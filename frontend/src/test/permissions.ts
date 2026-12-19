@@ -146,7 +146,7 @@ export const PERMISSION_CATALOG: CatalogEntry[] = [
   entry('POS menu', 'menu.view', 'See the menu, deals, add-ons, prices and departments'),
   entry('POS menu', 'menu.manage', "Create and edit categories, items, sizes, add-ons and deals; switch them on or off; set an item's department"),
   entry('POS menu', 'menu.price', 'Set and change prices of sizes, deals and add-ons; see price history'),
-  entry('POS menu', 'menu.availability', 'Switch an item or deal "not available today" and back'),
+  entry('POS menu', 'menu.availability', 'Switch an item or deal "not available today" and back; sell an item outside its food timing'),
   entry('POS setup', 'pos.setup', 'Departments, POS counters and tables'),
   entry('POS orders', 'pos.order.view', 'See the order board and orders, with prices; the POS start data (counters, tables)'),
   entry('POS orders', 'pos.order.create', 'Take orders and add items to a sent order'),

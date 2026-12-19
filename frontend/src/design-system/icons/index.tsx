@@ -270,6 +270,16 @@ export function HistoryIcon(props: IconProps) {
   );
 }
 
+/** Mahir 3.4 (food timing): the clock mark of a timed item or category. */
+export function ClockIcon(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <path d="M12 6v6l4 2" />
+      <circle cx="12" cy="12" r="10" />
+    </svg>
+  );
+}
+
 export function InfoIcon(props: IconProps) {
   return (
     <svg {...base} {...props}>

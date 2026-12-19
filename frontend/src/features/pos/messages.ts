@@ -195,6 +195,8 @@ export function existingIdOf(error: unknown): string | null {
 
 /** One message for any failed POS-1 read or save. */
 /** Mahir 2.3: the order lists take a time range of at most 31 days (the server's ORDER_LIST_MAX_RANGE_DAYS). */
+/** Mahir 3.4 (D-4): a timing the server refused (days 1 … 7 once, HH:MM). */
+export const TIMING_INVALID_MESSAGE = 'Timing theek nahi: kam se kam aik din chunein, aur waqt 24 ghante wala HH:MM ho (jaise 07:00).';
 export const ORDER_RANGE_MESSAGE = 'Pick a From time before the To time, at most 31 days apart.';
 
 export function describePosError(error: unknown): string {
@@ -221,6 +223,8 @@ export function describePosError(error: unknown): string {
     const max = typeof error.details?.max_rows === 'number' ? error.details.max_rows : null;
     return `Too many orders for one file${max !== null ? ` (at most ${max.toLocaleString('en-US')})` : ''}. Narrow the dates or filters, then download again. ${suffix}`;
   }
+  // Mahir 3.4 (D-4): the timing of a category, item or deal (checked here first: its path also has "from" / "to").
+  if (error.code === 'VALIDATION_ERROR' && error.issues?.[0]?.path.includes('timing')) return `${TIMING_INVALID_MESSAGE} ${suffix}`;
   if (error.code === 'VALIDATION_ERROR' && (error.issues?.[0]?.path.includes('from') || error.issues?.[0]?.path.includes('to'))) {
     return `${ORDER_RANGE_MESSAGE} ${suffix}`;
   }
@@ -267,6 +271,9 @@ export function describePosError(error: unknown): string {
     // Mahir 3.3 (mahir-3.3-addons-studio-contract.md D-1 … D-3).
     case 'ADDON_RULE_BROKEN':
       return `Kuch lines ke add-on group ka qaida (kam se kam / zyada se zyada) poora nahi. Laal line par tap karke add-on theek karein, phir bhejein. ${suffix}`;
+    // Mahir 3.4 (mahir-3.4-food-timing-contract.md D-6).
+    case 'ITEM_OUTSIDE_TIME':
+      return `Kuch lines ka waqt abhi nahi (time se bahar). Laal line hatayein (ya ijazat ho to "Time se bahar bechein" dabayein), phir bhejein. ${suffix}`;
     case 'ADDON_GROUP_MIN_TOO_HIGH': {
       const count = typeof error.details?.active_addon_count === 'number' ? error.details.active_addon_count : null;
       return `Kam se kam utne hi ho sakte hain jitne is group mein chalu add-on hain${count !== null ? ` (abhi ${count})` : ''}. Pehle add-on barhayein ya "Kam se kam" kam karein. ${suffix}`;

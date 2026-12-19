@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { Badge, Button, FormField, Input, Select } from '../../../design-system/components';
-import { HistoryIcon, XIcon } from '../../../design-system/icons';
+import { ClockIcon, HistoryIcon, XIcon } from '../../../design-system/icons';
 import { formatMoney, formatRs, paisaOf, taxLineText, type BillFigures } from '../money';
 import { COUNTER_ORDER_TYPES, isDeliveryLike, offeredOrderTypes, ORDER_REFERENCE_MAX, ORDER_TYPE_COLOURS, orderHandle, paysFirst } from '../order-types';
 import type { CounterCustomer, CustomerAddress, CustomerRow, DeliveryArea, HistoryOrder, Money, OrderType, PosOrder } from '../types';
@@ -122,6 +122,7 @@ export function CartPanel({
   onQuantity,
   onRemove,
   onEdit,
+  onSellOutside = null,
   onSend,
   onCancelAdd,
   sending,
@@ -161,6 +162,8 @@ export function CartPanel({
   onQuantity: (key: string, quantity: number) => void;
   onRemove: (key: string) => void;
   onEdit: (key: string) => void;
+  /** Mahir 3.4 (D-6): a holder of `menu.availability` sells a line marked outside its time anyway (null without it). */
+  onSellOutside?: ((key: string) => void) | null;
   onSend: () => void;
   onCancelAdd: () => void;
   sending: boolean;
@@ -255,6 +258,7 @@ export function CartPanel({
                 onQuantity={quantity => onQuantity(view.entry.key, quantity)}
                 onRemove={() => onRemove(view.entry.key)}
                 onEdit={() => onEdit(view.entry.key)}
+                onSellOutside={onSellOutside ? () => onSellOutside(view.entry.key) : null}
               />
             ))}
           </ul>
@@ -530,14 +534,18 @@ function CartLineRow({
   onQuantity,
   onRemove,
   onEdit,
+  onSellOutside,
 }: {
   view: EntryView;
   serverProblem: string | null;
   onQuantity: (quantity: number) => void;
   onRemove: () => void;
   onEdit: () => void;
+  onSellOutside: (() => void) | null;
 }) {
   const problem = serverProblem ?? (view.problem ? ENTRY_PROBLEM_TEXT[view.problem] : null);
+  // Mahir 3.4 (D-6): outside its time (marked here or refused by the server) — sold anyway only with `menu.availability`.
+  const outsideTime = problem === ENTRY_PROBLEM_TEXT.OUTSIDE_TIME;
   return (
     <li className={`flex flex-col gap-1 py-2 ${problem ? 'rounded-control bg-danger-50 px-2' : ''}`} data-testid={`cart-line-${view.entry.key}`} data-problem={problem ? 'true' : undefined}>
       <div className="flex items-center gap-2">
@@ -551,6 +559,12 @@ function CartLineRow({
           ))}
           {view.addonNames.length > 0 ? <span className="block text-[12px] text-ink-secondary">+ {view.addonNames.join(', ')}</span> : null}
           {view.instruction ? <span className="block text-[12px] font-medium text-warning-700">“{view.instruction}”</span> : null}
+          {view.entry.outsideTime ? (
+            <span className="mt-0.5 inline-flex items-center gap-1 rounded-full bg-warning-50 px-2 text-[11px] font-semibold text-warning-700" data-testid="outside-time-mark">
+              <ClockIcon className="h-3 w-3" />
+              Time se bahar
+            </span>
+          ) : null}
         </button>
         <Stepper
           value={view.entry.quantity}
@@ -580,6 +594,11 @@ function CartLineRow({
         <p className="text-[12.5px] font-semibold text-danger-700" data-testid="line-problem">
           {problem}
         </p>
+      ) : null}
+      {outsideTime && onSellOutside ? (
+        <Button size="xs" variant="secondary" className="self-start" onClick={onSellOutside}>
+          Time se bahar bechein
+        </Button>
       ) : null}
     </li>
   );

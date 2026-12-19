@@ -272,7 +272,7 @@ GRANT SELECT ON pos_payment_method, pos_customer, pos_shift, pos_doc_counter, po
   pos_customer_ledger, pos_payment_request, pos_credit_request, pos_credit_collection TO :"runtime_role";
 GRANT INSERT (id, branch_id, name, kind, reference_required, sort_order, active, created_by, account_no),
   UPDATE (name, reference_required, sort_order, active, updated_by, account_no) ON pos_payment_method TO :"runtime_role";
--- Mahir 1.9 (202612310110_pos_bank_methods): account_no (BANK only) is written by pos.bill.setup; account_last4 is generated (no grant).
+-- Mahir 1.9 (202612310120_pos_bank_methods): account_no (BANK only) is written by pos.bill.setup; account_last4 is generated (no grant).
 GRANT INSERT (id, branch_id, name, phone, credit_allowed, credit_limit, note, active, created_by, customer_type, alt_phone, landline, email,
   date_of_birth, city, ntn, blacklisted),
   UPDATE (name, phone, credit_allowed, credit_limit, note, active, updated_by, customer_type, alt_phone, landline, email, date_of_birth, city,
@@ -518,3 +518,7 @@ GRANT SELECT ON recipe_group, recipe_group_audit, menu_recipe_group_assignment T
 GRANT INSERT (id, branch_id, name), UPDATE (name, active, updated_at) ON recipe_group TO :"runtime_role";
 GRANT INSERT ON recipe_group_audit TO :"runtime_role";
 GRANT INSERT (branch_id, recipe_id, group_id, actor_id) ON menu_recipe_group_assignment TO :"runtime_role";
+-- Mahir parity slice 3.4 (migration 202612310110_menu_food_timing,
+-- docs/engineering/mahir-3.4-food-timing-contract.md D-1, D-4, 3). A category's
+-- or item's selling days and hours are editable columns (menu.manage; audited).
+GRANT INSERT (sell_days, sell_from, sell_to), UPDATE (sell_days, sell_from, sell_to) ON menu_category, menu_item TO :"runtime_role";

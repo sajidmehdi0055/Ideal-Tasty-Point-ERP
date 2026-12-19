@@ -255,7 +255,7 @@ export type BillSettingsInput = z.infer<typeof billSettingsSchema>;
 /**
  * Mahir 1.9 D-7: a bank's account number as typed, trimmed: 4 – 34 characters (34 = the longest IBAN) of letters,
  * digits, spaces and hyphens, starting and ending with a letter / digit, at least 4 letters / digits. Same rule as
- * the CHECK pos_payment_method_account (migration 202612310110).
+ * the CHECK pos_payment_method_account (migration 202612310120).
  */
 const ACCOUNT_NO = /^[A-Za-z0-9]([A-Za-z0-9 -]*[A-Za-z0-9])?$/;
 export const accountNoText = z.string().trim().min(4, 'Account number: 4 to 34 characters').max(34, 'Account number: 4 to 34 characters')

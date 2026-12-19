@@ -34,6 +34,8 @@ import {
   type PartDraft,
 } from './PartsEditor';
 import { ErrorBanner, UrduText } from './shared';
+import { timingText } from '../timing';
+import { TimingFields, timingDraftError, timingFromDraft, TIMING_OFF, type TimingDraft } from './timing-fields';
 
 /**
  * Mahir 3.2 (D-1, D-2): a NEW deal in four steps — 1 Details → 2 Parts →
@@ -62,6 +64,9 @@ function DealWizardSteps() {
   const [values, setValues] = useState<HeaderValues>(EMPTY_HEADER);
   const [parts, setParts] = useState<PartDraft[]>(() => [emptyPart('FIXED')]);
   const [price, setPrice] = useState('');
+  /** Mahir 3.4 (D-4): the deal's own timing, chosen with the details (step 1). */
+  const [timing, setTiming] = useState<TimingDraft>(TIMING_OFF);
+  const [timingError, setTimingError] = useState<string | null>(null);
   const [errors, setErrors] = useState<HeaderErrors>({});
   const [partErrors, setPartErrors] = useState<Record<number, string>>({});
   const [listError, setListError] = useState<string>();
@@ -72,13 +77,15 @@ function DealWizardSteps() {
   const [startParts] = useState(() => partsSignature(parts));
 
   const dirty =
-    JSON.stringify(values) !== JSON.stringify(EMPTY_HEADER) || partsSignature(parts) !== startParts || price.trim() !== '';
+    JSON.stringify(values) !== JSON.stringify(EMPTY_HEADER) || partsSignature(parts) !== startParts || price.trim() !== '' || timing.on;
   const guard = useLeaveGuard(dirty);
 
   function checkDetails(): boolean {
     const problems = validateHeader(values, 'DEAL');
+    const timingProblem = timingDraftError(timing);
     setErrors(problems);
-    return Object.keys(problems).length === 0;
+    setTimingError(timingProblem);
+    return Object.keys(problems).length === 0 && !timingProblem;
   }
   function checkParts(): boolean {
     const check = validateParts(parts);
@@ -107,7 +114,14 @@ function DealWizardSteps() {
     if (!checkDetails()) return setStep(1);
     if (!checkParts()) return setStep(2);
     if (!checkPrice()) return setStep(3);
-    const body: CreateDeal = { kind: 'DEAL', ...headerBody(values), price: normalizeMoney(price)!, parts: partsToInput(parts) };
+    const sellTiming = timingFromDraft(timing);
+    const body: CreateDeal = {
+      kind: 'DEAL',
+      ...headerBody(values),
+      price: normalizeMoney(price)!,
+      parts: partsToInput(parts),
+      ...(sellTiming ? { timing: sellTiming } : {}),
+    };
     setSaving(true);
     try {
       const { data, menuVersion } = await createMenuItem(body);
@@ -154,6 +168,11 @@ function DealWizardSteps() {
           ) : null}
         </Section>
       ) : null}
+      {step === 1 ? (
+        <Section title="Timing" description="Deal kis din, kis waqt bikegi (deal ke hisse deal ka waqt maante hain). Band ho to category ka waqt (agar ho), warna hamesha.">
+          <TimingFields value={timing} onChange={setTiming} inherited={category?.timing ?? null} error={timingError} />
+        </Section>
+      ) : null}
       {step === 2 ? (
         <Section title="Parts" description="Fixed: always the same item. Choice: the customer picks one of two or more items; an option may cost extra.">
           <PartsEditor parts={parts} onChange={setParts} errors={partErrors} readOnly={false} canPrice />
@@ -180,6 +199,10 @@ function DealWizardSteps() {
             <dd className="text-ink">{category?.name ?? '—'}</dd>
             <dt className="text-ink-muted">Code</dt>
             <dd className="text-ink">{values.code.trim() || '—'}</dd>
+            <dt className="text-ink-muted">Timing</dt>
+            <dd className="text-ink" data-testid="deal-summary-timing">
+              {timing.on ? timingText(timingFromDraft(timing)!) : category?.timing ? `Category ka waqt: ${timingText(category.timing)}` : 'Hamesha'}
+            </dd>
             <dt className="text-ink-muted">Deal price</dt>
             <dd className="font-bold tabular-nums text-ink">{formatRs(normalizeMoney(price) ?? '0.00')}</dd>
             <dt className="text-ink-muted">Parts&apos; normal price</dt>

@@ -41,6 +41,8 @@ import { plural } from '../../../lib/format';
 import { ErrorBanner, MenuStatusBadge, nameError, parseSortOrder, PosSetupScreen, UrduInput, UrduText, urduValue } from './shared';
 import { useMenuVersion } from './use-menu-version';
 import { AddSizeFromVariants } from './VariantPicker';
+import { sameTiming } from '../timing';
+import { TimingFields, timingDraftError, timingDraftOf, timingFromDraft, TIMING_OFF, type TimingDraft } from './timing-fields';
 import type { VariantRow } from '../types';
 
 /**
@@ -138,6 +140,8 @@ function CreateItemForm() {
   const [price, setPrice] = useState('');
   const [sizes, setSizes] = useState<SizeDraft[]>(() => [newSize('Medium'), newSize('Large')]);
   const [groupIds, setGroupIds] = useState<string[]>([]);
+  const [timing, setTiming] = useState<TimingDraft>(TIMING_OFF);
+  const [timingError, setTimingError] = useState<string | null>(null);
   const [errors, setErrors] = useState<HeaderErrors>({});
   const [priceError, setPriceError] = useState<string>();
   const [sizeErrors, setSizeErrors] = useState<Record<string, string>>({});
@@ -166,10 +170,12 @@ function CreateItemForm() {
         seen.add(lower);
       }
     }
+    const timingProblem = timingDraftError(timing);
     setErrors(header);
     setPriceError(priceProblem);
     setSizeErrors(sizeProblems);
-    return Object.keys(header).length === 0 && !priceProblem && Object.keys(sizeProblems).length === 0;
+    setTimingError(timingProblem);
+    return Object.keys(header).length === 0 && !priceProblem && Object.keys(sizeProblems).length === 0 && !timingProblem;
   }
 
   async function submit(event: FormEvent) {
@@ -193,6 +199,7 @@ function CreateItemForm() {
             })),
           }),
       addon_group_ids: groupIds,
+      ...(timing.on ? { timing: timingFromDraft(timing) } : {}),
     };
     setSaving(true);
     try {
@@ -282,6 +289,9 @@ function CreateItemForm() {
           onToggle={groupId => setGroupIds(ids => (ids.includes(groupId) ? ids.filter(entry => entry !== groupId) : [...ids, groupId]))}
           readOnly={false}
         />
+      </Section>
+      <Section title="Timing" description="Item kis din, kis waqt bikega. Band ho to category ka waqt (agar ho), warna hamesha.">
+        <TimingFields value={timing} onChange={setTiming} inherited={categories.find(row => row.id === values.categoryId)?.timing ?? null} error={timingError} />
       </Section>
       <ErrorBanner>{formError}</ErrorBanner>
       <div className="flex justify-end gap-2">
@@ -443,7 +453,50 @@ function EditItemContent({ item, onSaved, notice }: { item: MenuItem; onSaved: (
       ) : (
         <DealPartsSection item={item} readOnly={!canManage} canPrice={canPrice} onSaved={onSaved} />
       )}
+      <TimingSection item={item} inherited={categories.find(row => row.id === item.category_id)?.timing ?? null} readOnly={!canManage} onSaved={onSaved} />
     </div>
+  );
+}
+
+/** Mahir 3.4 (D-4): the item's / deal's own selling days and hours; saves on its own (PATCH `timing`, null = removed). */
+function TimingSection({ item, inherited, readOnly, onSaved }: { item: MenuItem; inherited: MenuItem['timing']; readOnly: boolean; onSaved: OnSaved }) {
+  const toast = useToast();
+  const [draft, setDraft] = useState<TimingDraft>(() => timingDraftOf(item.timing));
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const changed = draft.on !== !!item.timing || (draft.on && !sameTiming(timingFromDraft(draft), item.timing));
+
+  async function save() {
+    const problem = timingDraftError(draft);
+    setError(problem);
+    if (problem) return;
+    setSaving(true);
+    try {
+      const { data, menuVersion } = await updateMenuItem(item.id, { timing: timingFromDraft(draft) });
+      onSaved(data, menuVersion);
+      setDraft(timingDraftOf(data.timing));
+      toast.success({ title: 'Timing saved' });
+    } catch (failure) {
+      setError(describePosError(failure));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Section
+      title="Timing"
+      description={item.kind === 'ITEM' ? 'Item kis din, kis waqt bikega.' : 'Deal kis din, kis waqt bikegi (deal ke hisse deal ka waqt maante hain).'}
+      actions={
+        !readOnly ? (
+          <Button size="sm" loading={saving} disabled={!changed} onClick={() => void save()}>
+            Save timing
+          </Button>
+        ) : undefined
+      }
+    >
+      <TimingFields value={draft} onChange={setDraft} inherited={inherited ?? null} error={error} readOnly={readOnly} />
+    </Section>
   );
 }
 

@@ -1,8 +1,8 @@
-# Current Handoff — Mahir slice 1.8 discount popup with manager password — fast-forwarded to main f6d21c4
+# Current Handoff — Mahir slice 3.4 food timing — fast-forwarded to main 12def28
 
 ## Project status at a glance (read this first — no need to read old chats)
 
-_Updated by the Master after every merge. Last update: 2026-12-19 (Mahir slice 1.8 discount popup with manager password, f6d21c4)._
+_Updated by the Master after every merge. Last update: 2026-12-19 (Mahir slice 3.4 food timing, 12def28)._
 
 **On main (done, pushed to GitHub):**
 - Platform: users, login, roles, per-user permissions; notifications (in-app + phone push); data import; demo data; local-server install scripts; nightly backup + restore test; laptop test copy (`deploy/laptop-test`, `Run-Laptop-Test.cmd` on the owner's laptop).
@@ -47,10 +47,11 @@ _Updated by the Master after every merge. Last update: 2026-12-19 (Mahir slice 1
 - **Mahir slice 5.5 wastage** (cca9d8d, 2026-12-18; Phase 5 design OK; PKQ-111 CONFIRMED): Stock → Wastage page: kinds raw item, WIP batch item, food (menu size, raw reduced by its recipe in force for a chosen order type, Dine-in default); location, quantity, reason (fixed list: Kharab, Gir gaya, Expiry, Jal gaya, Doosri), note; Kitchen login (its kitchen + its freezers) / Store Keeper (store) / Owner, Manager (any) record; Owner / Manager approve or reject (their own entries approve on save, DEFAULT); stock moves only at approval (new ledger type WASTAGE), one transaction, idempotent; count cover: only a FINALISED count counted after the entry covers it (no movement, no double cut); approval refused 409 WASTAGE_COUNT_OPEN while an open count counted the item; value (last purchase rate / batch unit cost) only with purchase.view; list with filters, CSV export (shared platform/text/csv.ts), "wastage waiting" notification, live type WASTAGE; old POS-5 spare-wasted rows read-only via POS view pos_spare_wastage_read (MODULE-BOUNDARIES line added). New permissions wastage.view / wastage.record / wastage.approve. One shared below-zero switch outflow-stock.ts (allow) for 5.4 / 5.5 while the owner card is open. Migration 202612310070. Contract docs/engineering/mahir-5.5-wastage-contract.md.
 - **Mahir slice 5.2 recipe tools** (9cbe33b, 2026-12-18): recipe groups per branch (named list sharing one generic branch-named-list code with Item categories — moved, not copied; Item category behaviour unchanged), group set on a recipe head through insert-only menu_recipe_group_assignment (no new version, no approval; DEFAULT), group filter on menu and batch lists; Scale % in the editor (half-up to 6 decimals, saved as a normal version with approval); Copy from any recipe (order types only menu→menu, waste % only batch→batch; batch copy multiplies output, keeps extra cost); CSV import of menu and batch recipes through the data-import module (Owner only, data.import; same RecipeService.save path; all-or-nothing per file; existing recipes skipped as ALREADY_EXISTS; xlsx not supported without a new dependency — save Excel as CSV UTF-8). PKQ-75 "no import" superseded by the parity roadmap. Migration 202612310090. Contract docs/engineering/mahir-5.2-recipe-tools-contract.md.
 - **Mahir slice 1.8 discount popup with manager password** (f6d21c4, 2026-12-19; PKQ-91): a Cashier's discount can be approved at the counter by a Manager / Owner typing user name + password in the popup ("Manager se pakka"), or sent as the existing remote request ("Request bhejein"). On a sent order the password is in the Discount popup; on a new order the popup comes at Send / Send & Print / Pay & Send / Cash & Send and order + discount + payment are written together (D-3). Password checked with the login's scrypt and lockout, never stored, logged or echoed (not in request hashes, audit, sessionStorage or the Retry copy); no session or token for the approver; one uniform 403, 423 locked, 429 per-cashier limit (counted before any password work). DEFAULTs (Master): same branch only, not the cashier himself, not STATION / KITCHEN, not a user who must change password; per-cashier limit = login lock numbers. Audit APPROVER_VERIFIED; day report / order money show "(counter)". requestMeta moved to backend/src/http/. Migration 202612310100. Contract docs/engineering/mahir-1.8-discount-popup-contract.md.
+- **Mahir slice 3.4 food timing** (12def28, 2026-12-19; PKQ-109 design OK): a category or an item / deal can have selling days + from / to time (Asia/Karachi, DB clock; item's own timing replaces its category's; deal parts follow the deal; a window may cross midnight and belongs to its start day; from = to = whole day; one window each). Setup: Timing fields in the category dialog, item form, deal wizard and edit page (menu.manage, audited, menu version). Counter: tile greyed "Abhi nahi · 07:00–11:30" (start offset + minute tick); a holder of `menu.availability` confirms once and sells it, line marked "Time se bahar" and `sold_outside_time` in the order audit; server refuses with 409 ITEM_OUTSIDE_TIME, 403 for the flag without permission; repeat order / held draft re-check. PKQ-116 CONFIRMED "Wohi ijazat, naam badlo": label of `menu.availability` now also says selling outside food timing. Migration 202612310110 (Down refuses with timing data). Contract docs/engineering/mahir-3.4-food-timing-contract.md.
 
 **Built, in final review / waiting to merge:** nothing.
 
-**Next (parallel chats, no fixed limit — PKQ-106, 2026-12-18; order = ERP-ROADMAP section 4a):** threads running: Counter (Phase 1: 1.1–1.8 done; next 1.9 Pay in Bank, 1.10 top bar, 1.11), Order lists (Phase 2 done: 2.2–2.8; small follow-ups only), Menu (Phase 3: 3.1–3.3 done; next 3.4 food timing, then 3.5 changes + undo, 3.6 bulk edit / price groups, 3.7 export / import; 3.8 QR after the trial), Stock and purchase (Phase 4: 4.1 done; next 4.2 purchase bill), Recipes and wastage (Phase 5: 5.1, 5.2, 5.3, 5.5 done; next 5.4 production (owner cards open: several Manual outputs and cost split; below-zero inputs), then 5.2 tools and 5.6 label setting); held: Phases 6–12.
+**Next (parallel chats, no fixed limit — PKQ-106, 2026-12-18; order = ERP-ROADMAP section 4a):** threads running: Counter (Phase 1: 1.1–1.8 done; next 1.9 Pay in Bank, 1.10 top bar, 1.11), Order lists (Phase 2 done: 2.2–2.8; small follow-ups only), Menu (Phase 3: 3.1–3.4 and 3.3a done; next 3.5 changes + undo, 3.6 bulk edit / price groups, 3.7 export / import; 3.8 QR after the trial), Stock and purchase (Phase 4: 4.1 done; next 4.2 purchase bill), Recipes and wastage (Phase 5: 5.1, 5.2, 5.3, 5.5 done; next 5.4 production (owner cards open: several Manual outputs and cost split; below-zero inputs), then 5.2 tools and 5.6 label setting); held: Phases 6–12.
 0. Phase 0 done: AGENTS.md parity bullet merged (2eb03fe, owner approved 2026-12-17 "Haan, dono daal do"; reviewer PASS); owner pastes the new project-instructions text himself (given in thread "Redesign cashier POS screen"); project instructions updated; owner said "kam shoror kro" (coding started). Baseline on b0098f2: backend 1854/1855 (flaky: pos-approvals-postgres.test.ts:173 regex /1200|price/ matches a random UUID; fix with word boundaries), frontend 1403.
 1. Phase 1 POS and Counter: 1.1–1.6 done; next 1.7 Place Order, Place & Print, Quick Order, then 1.8–1.11 ( continues PKQ-87 Parts 2–4: Hold → 1.6, Pay in Bank → 1.9, discount → 1.8). Each slice: Mahir screen list → design artifact → owner OK → contract → build.
 2. Phase 2 order lists and KDS: 2.1 done; next 2.2 Cancelled and type-wise lists → Phase 4 stock/purchase → Phase 5 recipe/production/wastage → installation and store trial (PKQ-88) → Phases 3, 6–12.
@@ -66,6 +67,27 @@ _Updated by the Master after every merge. Last update: 2026-12-19 (Mahir slice 1
 
 
 ---
+
+Date: 2026-12-19. Branch `feat/mahir-3-menu` (contract b478dba → backend 0e22f74 → frontend 317f840 → review fix → main merges 609a53b (5.5) and 12def28 (1.8, 5.2); migration renumbered 0070 → 0090 → 0110). Authority: ERP-ROADMAP 4a Phase 3; PKQ-109; PKQ-116. Merge under AGENTS.md by the Master.
+
+## What
+
+- Backend: migration 202612310110_menu_food_timing.sql (sell_days / sell_from / sell_to on menu_category and menu_item, all-or-none CHECKs, column grants; Down refuses with data); domain/timing.ts (isWithinTiming), persistence/menu-timing.ts (shared SQL + Karachi clock); cart check in buildCart (create, add items, Pay & Send, draft send); setup routes take `timing`; selling menu carries the applying timing.
+- Frontend: features/pos/timing.ts (same rule), setup/timing-fields.tsx in category dialog / item form / deal wizard / edit page; Counter greyed tiles, override confirm, cart mark, 409 handling, repeat / draft re-check; ClockIcon.
+- `menu.availability` label (PKQ-116). Other slices' tests changed only for migration order (lists, LIMIT 20, 1.8 Down test rolls 3.4 back around each Down).
+
+## Verification and review
+
+Not money (decides whether an item may be sold, not its price): one combined QA + Security reviewer. PASS WITH NOTES on 317f840 (10 mutations killed; MINOR: Enter in search on a greyed item, fixed with a hint + test); re-check PASS WITH NOTES on 12def28: backend unit 1320, integration 1038, frontend 1808, typecheck / lint / build both sides, db:reference check up to date. Reviewers are Claude agents like the implementers.
+
+## Notes / later
+
+- No DB trigger re-checks timing (cart check only, like the 3.3 add-on rules).
+- Tiles change state up to ~59 s late (minute tick); the server decides at send.
+- Integration "whole day today" case could be flaky right at Karachi midnight.
+- Still open from 3.3: sum of group mins > 10 makes an item unsellable (refuse at save in a later 3.x slice).
+
+## Previous handoff — Mahir slice 1.8 discount popup with manager password — fast-forwarded to main f6d21c4
 
 Date: 2026-12-19. Branch `feat/mahir-1.8-discount-popup` (+ `feat/mahir-1.8-fe`): docs 4d18949 → backend d27346b → main merges 64bfe3d / 003bd37 / 187cd94 → frontend f750544, 09f8af1 → review fixes f997ead → main merge f6d21c4 (5.2). Migration renumbered 202612280010 → 310060 → 310090 → 310100. Authority: ERP-ROADMAP 4a Phase 1; PKQ-91; owner resumed Counter work "han kro" (Anas, 2026-12-19 01:26 PKT). Merge under AGENTS.md by the Master.
 
@@ -86,23 +108,3 @@ Node 24, throwaway PostgreSQL 16. Money + authentication: separate reviewers on 
 - Per-cashier limit lives in one API process (accepted, S-5). Timing differs slightly between refusal paths, like login.
 - NOTE: unit test "a success does not count" does not assert the answers after the success (integration test covers it).
 - No running-app screenshots taken.
-
-## Previous handoff — Mahir slice 5.2 recipe tools — fast-forwarded to main 9cbe33b
-
-Date: 2026-12-18. Branch `feat/mahir-5-recipe-production` (contract 174a12d → build 9cbe33b). Authority: ERP-ROADMAP 4a Phase 5; design OK "ok start". Merge under AGENTS.md by the Master.
-
-## What
-
-- Backend: migration 202612310090_inventory_recipe_tools.sql (+Down, refuses with data), grants, shared branch-named-list (domain / service / persistence / routes) with Item categories as one configuration, recipe-group.ts, evaluate-recipes.ts (import), templates + README section.
-- Frontend: catalog-settings/categories named-list.ts (shared panel / dialog), recipes RecipeGroups.tsx, ScaleDialog.tsx, CopyFromDialog / editor / list changes, data-import kinds menu_recipes / batch_recipes, public/import-templates.
-- Docs: contract 5.2.
-
-## Verification and review
-
-Node 24, throwaway PostgreSQL 16. 9cbe33b: backend unit 1293, integration 1015/1015 serial, db:reference --check up to date, frontend 1757, typecheck / lint / build. Combined QA + Security (not money) PASS WITH NOTES (1 NIT, 3 NOTE; mutation checks caught). Reviewers are Claude too (same provider).
-
-## Notes / later
-
-- Batch-to-batch copy multiplies the output but keeps extra cost, so unit cost changes — owner to know.
-- Demo loader skips the recipe import kinds (demo set has no menu).
-- Owner to check on the test copy (needs migrations up to 202612310090, owner approval).

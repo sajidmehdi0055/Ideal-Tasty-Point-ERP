@@ -1,7 +1,7 @@
 # Mahir parity slice 1.9 — Pay in Bank and banks list
 
-Status: **Design (Architect), for the owner's look before code** (parity rule: "a design the owner sees before code"). One owner question, **PKQ-116** (two parts), **asked, pending**; built to its Recommended options while it waits (PKQ-103). Section 13 says what changes with the other options.
-Authority: owner decision 2026-12-17 (Mahir A-to-Z parity, ERP-ROADMAP section 4a, Phase 1 slice 1.9 "Pay in Bank and banks list"); owner-approved Counter design artifact (Main.dc.html: "Pay in Bank" button, "Pay in Bank" window → "Bank chunein" → "Bank mein paid · Send"; note "banks are added by the Owner / Manager in setup"). **PKQ-05 / R-43** CONFIRMED (one Pay & Send; pay first or send first). **PKQ-66** CONFIRMED (card / JazzCash money may be refunded in cash with a Manager / Owner's approval) with its DEFAULT (approver with `pos.refund.approve`, reason, from the refunding cashier's own open shift). **PKQ-90** CONFIRMED (present refund rules stay). **PKQ-91** (slice 1.8 counter discount approval). **PKQ-113** (slice 1.7, Cash & Send kept). Stated to the owner with PKQ-116: a bank payment is **not** counted in the cashier's cash drawer (like card); the day report shows a total per bank. Owner: "code duplectae na krna".
+Status: **Design (Architect), for the owner's look before code** (parity rule: "a design the owner sees before code"). One owner question, **PKQ-117** (two parts), **asked, pending**; built to its Recommended options while it waits (PKQ-103). Section 13 says what changes with the other options.
+Authority: owner decision 2026-12-17 (Mahir A-to-Z parity, ERP-ROADMAP section 4a, Phase 1 slice 1.9 "Pay in Bank and banks list"); owner-approved Counter design artifact (Main.dc.html: "Pay in Bank" button, "Pay in Bank" window → "Bank chunein" → "Bank mein paid · Send"; note "banks are added by the Owner / Manager in setup"). **PKQ-05 / R-43** CONFIRMED (one Pay & Send; pay first or send first). **PKQ-66** CONFIRMED (card / JazzCash money may be refunded in cash with a Manager / Owner's approval) with its DEFAULT (approver with `pos.refund.approve`, reason, from the refunding cashier's own open shift). **PKQ-90** CONFIRMED (present refund rules stay). **PKQ-91** (slice 1.8 counter discount approval). **PKQ-113** (slice 1.7, Cash & Send kept). Stated to the owner with PKQ-117: a bank payment is **not** counted in the cashier's cash drawer (like card); the day report shows a total per bank. Owner: "code duplectae na krna".
 Module: POS (payment methods, Pay window, Counter cart). Screen list: [docs/requirements/mahir-parity/1.9-pay-in-bank.md](../requirements/mahir-parity/1.9-pay-in-bank.md).
 Money: **yes** (payments, refunds, shifts, day report). Review: **two separate reviewers** (section 12).
 
@@ -10,7 +10,7 @@ Money: **yes** (payments, refunds, shifts, day report). Review: **two separate r
 ## 1. Scope (allowed files)
 
 Backend (engineer A):
-- New migration `backend/migrations/202612310110_pos_bank_methods.sql` (section 5).
+- New migration `backend/migrations/202612310120_pos_bank_methods.sql` (section 5).
 - `backend/scripts/runtime-grants.sql`: `account_no` added to the INSERT and UPDATE column lists of `pos_payment_method` (section 5). Main's highest is `202612310100_pos_counter_discount_approval.sql`; **the number may be renumbered at merge** if another thread lands first (the helper of section 5 keeps other threads' values).
 - `backend/src/pos/domain/pay-types.ts` (`MethodKind` += `BANK`; `PaymentMethod` += `account_last4`, setup-only `account_no`), `pay-schemas.ts` (`methodCreateSchema`, `methodPatchSchema`: kind `BANK`, `account_no`), `approval-schemas.ts` (`PAY_KINDS` += `BANK`), `report-types.ts` (kind unions += `BANK`).
 - `backend/src/pos/persistence/bill-settings-store.ts` (`METHOD_COLUMNS`, create / patch rules), `bill-write.ts` (`readBillContext` JSON += `account_last4`; the reference message), `refund-write.ts` (lines with `'CARD' || 'ONLINE'`, section 8), `report-store.ts` (the `refunded_as_cash` kind cast), `rider-receipt.ts` (comment only; rule already generic), `customer-store.ts` (message text only).
@@ -30,15 +30,15 @@ Excluded: any change of an existing ONLINE / CARD method into BANK (kind is fixe
 
 | # | Rule | Status | Source |
 |---|---|---|---|
-| D-1 | **Banks list = a new payment-method kind `BANK`** in the existing payment methods (Billing setup, `pos.bill.setup`, Owner / Manager). Each bank: name (1–40, unique in the branch as every method) and account number. Pay in Bank offers only BANK methods. JazzCash / Easypaisa stay ONLINE | **PKQ-116 Q1 pending**, built to (a) Recommended | PKQ-116 |
-| D-2 | **Transaction / slip number** = the existing per-method setting `reference_required` (on / off per bank) and the existing payment reference (1–40 characters). When on, the payment is refused without it (existing guard) | **PKQ-116 Q2 pending**, built to (a) Recommended. New bank form starts with it **on** (DEFAULT (Master)) | PKQ-116, POS-39 |
+| D-1 | **Banks list = a new payment-method kind `BANK`** in the existing payment methods (Billing setup, `pos.bill.setup`, Owner / Manager). Each bank: name (1–40, unique in the branch as every method) and account number. Pay in Bank offers only BANK methods. JazzCash / Easypaisa stay ONLINE | **PKQ-117 Q1 pending**, built to (a) Recommended | PKQ-117 |
+| D-2 | **Transaction / slip number** = the existing per-method setting `reference_required` (on / off per bank) and the existing payment reference (1–40 characters). When on, the payment is refused without it (existing guard) | **PKQ-117 Q2 pending**, built to (a) Recommended. New bank form starts with it **on** (DEFAULT (Master)) | PKQ-117, POS-39 |
 | D-3 | **Pay in Bank = Pay & Send** of the cart with **one BANK part for the whole bill** (and the reference). Same route, key, pending pay, retry, refusals, receipt on PAID. No partial bank amount in this window | Design artifact · DEFAULT (Master) for the mechanics | R-43 |
 | D-4 | Offered wherever Pay & Send is offered for a **new** order: needs `pos.payment.take`, the cashier's own open shift, and at least one active bank; not on **Market Delivery** (credit only, 1.3 / PKQ-113) and not in Add-items mode | DEFAULT (Master) | R-43, 1.3, 1.7 D-5/D-6 |
 | D-5 | Banks are also ordinary methods in the **normal Pay window** (split bills: part cash, part bank; paying a sent order later). Nothing hides them there | DEFAULT (Master), reuse | POS-3 split parts |
-| D-6 | **Money**: a bank payment is recorded on the cashier's shift (`pos_payment.shift_id`) but is **not** cash: no `pos_cash_entry`, not in expected cash, no change, no amount given. Shift close and day report already list every method → **one line per bank**; the UI adds a "Bank" subtotal | Stated to the owner (PKQ-116 message) · existing per-method reports | PKQ-116 |
+| D-6 | **Money**: a bank payment is recorded on the cashier's shift (`pos_payment.shift_id`) but is **not** cash: no `pos_cash_entry`, not in expected cash, no change, no amount given. Shift close and day report already list every method → **one line per bank**; the UI adds a "Bank" subtotal | Stated to the owner (PKQ-117 message) · existing per-method reports | PKQ-117 |
 | D-7 | **Account number**: stored as text (4–34 characters after trimming: letters, digits, spaces and hyphens; at least 4 letters / digits; 34 = the longest IBAN). The database derives `account_last4` (last 4 letters / digits). The full number is returned only to holders of `pos.bill.setup` on the setup routes; the Counter, `pos/start`, receipts, reports and audits of payments show only "A/c …1234". Editable by `pos.bill.setup`, audited before / after | DEFAULT (Master) for limits and masking; masked display = design artifact | Design artifact |
 | D-8 | **Refunds** (PKQ-90 rules unchanged): a BANK part is refunded by its own method (BANK, with an optional reference) or, by the PKQ-66 rule extended to banks, in **cash** with an approver (`pos.refund.approve`), from the refunding cashier's own open shift, shown as "refunded as cash" in the day report | DEFAULT (Master): bank treated as card / JazzCash | PKQ-66, PKQ-90 |
-| D-9 | **Credit collection** (customer pays his udhaar) and **rider receipt** (rider brings back a bank-paid delivery): BANK accepted wherever CARD / ONLINE are accepted today. **Credit (Market Delivery)** keeps CREDIT only | DEFAULT (Master): "like card" | PKQ-116 message |
+| D-9 | **Credit collection** (customer pays his udhaar) and **rider receipt** (rider brings back a bank-paid delivery): BANK accepted wherever CARD / ONLINE are accepted today. **Credit (Market Delivery)** keeps CREDIT only | DEFAULT (Master): "like card" | PKQ-117 message |
 | D-10 | Shortcut **F8** = Pay in Bank (PKQ-49: shortcuts for payment), ignored while a dialog is open or the button is disabled (1.7 rule) | CONFIRMED (PKQ-49) · DEFAULT (Master) for the key | PKQ-49 |
 | D-11 | **1.8 counter discount** still works: a Cashier's cart discount marked "Manager approval needed" opens the approver popup at "Bank mein paid · Send", and the password travels in that one call | CONFIRMED (PKQ-91) | 1.8 D-3 |
 | D-12 | Labels are ours: "Pay in Bank", "Bank chunein", "Bank mein paid · Send", "A/c …1234" (design artifact), no Mahir text | parity rule | ADR 2026-12-17 |
@@ -52,7 +52,7 @@ Excluded: any change of an existing ONLINE / CARD method into BANK (kind is fixe
 - **Reports** = existing `by_method` rows (shift `shift-sql.ts`, day report `R2_methods`, `DaySummary80`): BANK rows appear automatically, one per bank.
 - **Refunds** = POS-5 refund per payment part; only the kind lists in the CHECK and in `refund-write.ts` gain BANK.
 
-Rejected: (a) a separate `pos_bank` table linked to an ONLINE method — two lists for one thing, and every payment / refund / report would need a join to know "bank"; (b) one list for all online methods (PKQ-116 Q1 option b) — Pay in Bank would then show JazzCash too (kept as the switch in section 13); (c) a new route "pay in bank" — duplicate of Pay & Send.
+Rejected: (a) a separate `pos_bank` table linked to an ONLINE method — two lists for one thing, and every payment / refund / report would need a join to know "bank"; (b) one list for all online methods (PKQ-117 Q1 option b) — Pay in Bank would then show JazzCash too (kept as the switch in section 13); (c) a new route "pay in bank" — duplicate of Pay & Send.
 
 ## 4. Every place that switches on payment kind
 
@@ -84,12 +84,12 @@ Found by grep on `c3bfd49` (`'ONLINE'`, `'CARD'`, `kind === '…'`, `method_kind
 
 ## 5. Database
 
-One migration, `202612310110_pos_bank_methods.sql`. Additive: no row is written or rewritten, no table or trigger is added. **Grants change**: `backend/scripts/runtime-grants.sql` grants `pos_payment_method` by column list (INSERT `id, branch_id, name, kind, reference_required, sort_order, active, created_by`; UPDATE `name, reference_required, sort_order, active, updated_by`); `account_no` is added to **both** lists. `account_last4` is generated and never granted for writing; SELECT is already table-wide. `DROP CONSTRAINT` only replaces a CHECK with a wider one in the same migration.
+One migration, `202612310120_pos_bank_methods.sql`. Additive: no row is written or rewritten, no table or trigger is added. **Grants change**: `backend/scripts/runtime-grants.sql` grants `pos_payment_method` by column list (INSERT `id, branch_id, name, kind, reference_required, sort_order, active, created_by`; UPDATE `name, reference_required, sort_order, active, updated_by`); `account_no` is added to **both** lists. `account_last4` is generated and never granted for writing; SELECT is already table-wide. `DROP CONSTRAINT` only replaces a CHECK with a wider one in the same migration.
 
 ```sql
 -- Up Migration
 -- Mahir parity slice 1.9, Pay in Bank and banks list (docs/engineering/mahir-1.9-pay-in-bank-contract.md 5;
--- PKQ-116 pending, built to its Recommended options). Additive only; no row is written or rewritten.
+-- PKQ-117 pending, built to its Recommended options). Additive only; no row is written or rewritten.
 -- 1. A payment method may be a BANK: the restaurant's bank account (name + account number), added by the
 --    Owner / Manager (pos.bill.setup). It may require a transaction / reference number. Not cash: never in the drawer.
 -- 2. Payments, credit collections and refund parts accept BANK where they accept CARD / ONLINE.
@@ -221,7 +221,7 @@ Frontend: `bankPlan` unit cases; Pay in Bank button only for new orders with `po
 
 ## 13. Open questions (for the Master → owner)
 
-**PKQ-116 (asked, pending)** — built to the Recommended options:
+**PKQ-117 (asked, pending)** — built to the Recommended options:
 - **Q1 Banks list.** (a, Recommended, built) a separate "Bank" kind: Owner / Manager add bank name + account number in setup; Pay in Bank shows only banks; JazzCash / Easypaisa stay Online. (b) all in one online list. *If (b)*: no BANK kind; Pay in Bank lists the ONLINE methods, `account_no` moves to ONLINE (optional), K-1…K-21 mostly fall away; about half a day of change, most of section 5 dropped.
 - **Q2 Transaction / slip number.** (a, Recommended, built) per-bank setting "number required" on / off (the existing `reference_required`). (b) always required: the bank form hides the setting and the API forces `reference_required = true` for BANK (plus a CHECK `kind <> 'BANK' OR reference_required`); about an hour. (c) never: the field is hidden in Pay in Bank and the setting is off for banks; about an hour.
 
@@ -229,10 +229,10 @@ DEFAULTs (Master) the owner sees in the design, not separate questions: D-4 (whe
 
 ## 14. Risks
 
-- **PKQ-116 pending**: option (b) of Q1 removes most of the migration; build the backend after the owner's look at the design, or accept the rework.
+- **PKQ-117 pending**: option (b) of Q1 removes most of the migration; build the backend after the owner's look at the design, or accept the rework.
 - **Existing ONLINE methods used as banks** (for example "Meezan transfer" created as Online) stay Online; their history stays under Online. The owner switches them off and adds banks; no data is converted (that would be a data rewrite).
 - **Shared files**: `PosPage.tsx`, `CartPanel.tsx`, `PayDialog.tsx`, `pay-plan.ts` (Counter thread; one engineer at a time); `messages.ts` (append only); `types.ts` (POS-wide). Slice 1.10 (top bar, cash handover) touches shift screens: coordinate F-9.
-- **Migration number** 202612310110 may be renumbered at merge; the value-list helper keeps other threads' values; constraint names must be confirmed (section 5).
+- **Migration number** 202612310120 (renumbered from 202612310110 at the merge of main 835e24e, where Menu 3.4 food timing took 202612310110); the value-list helper keeps other threads' values; constraint names must be confirmed (section 5).
 - **Widened CHECKs on `pos_payment`** re-validate all payment rows once (full scan) during the migration.
 - **Mahir fields not verified in the repository** (screen list evidence gap).
 - **Account number is visible to every holder of `pos.bill.setup`** and in the money audit of method changes; it is the restaurant's own receiving account (customers are given it to transfer), not a secret, so no encryption is proposed.

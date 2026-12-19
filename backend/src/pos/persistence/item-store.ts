@@ -6,12 +6,14 @@ import { likePattern, toPage, type Page } from '../../inventory/domain/paging.js
 import { readerFor } from '../../inventory/persistence/transaction.js';
 import { partOptions } from '../domain/deal-rules.js';
 import { paisa, type CreateMenuItem, type DealPartInput, type ItemListQuery, type ItemPatch, type SizeInput, type SizePatch } from '../domain/schemas.js';
+import type { SellTiming } from '../domain/timing.js';
 import type { DealPart, Kind, MenuItem, MenuItemRow, MenuSize, NotSellableReason, Versioned } from '../domain/types.js';
 import { appendMenuAudit } from './menu-audit.js';
 import {
   checkAddonGroups, checkCategory, checkDepartment, checkOptionSizes, checkVariants, duplicateItemCode, duplicateItemName, duplicateSizeName,
   itemWithCode, itemWithName,
 } from './menu-references.js';
+import { timingJson, timingValues, toTiming } from './menu-timing.js';
 import { menuWrite, Unchanged } from './menu-write.js';
 import { appendPriceHistory, type PriceHistoryEntry } from './price-history.js';
 import { validationError } from './pos-errors.js';
@@ -50,6 +52,7 @@ const ITEM_ROW_FROM = `FROM menu_item i
 
 /** The detail of one item (MenuItem): every size, the active links, the active parts with their active options. */
 const ITEM_DETAIL_COLUMNS = `,
+  ${timingJson('i')} AS timing,
   (SELECT COALESCE(jsonb_agg(jsonb_build_object('id', s.id, 'name', s.name, 'name_ur', s.name_ur, 'price', s.price::text,
        'sort_order', s.sort_order, 'active', s.active, 'variant_id', s.variant_id,
        'used_in_deals', (SELECT count(*)::int FROM menu_deal_part_option o
@@ -83,6 +86,8 @@ interface ItemDbRow {
   department_id: string | null; department_name: string | null; department_active: boolean | null;
   sort_order: number; active: boolean; available: boolean; created_at: Date; updated_at: Date; sort_name: string;
   size_count: number; price_from: string; price_to: string; addon_group_count: number; deal_parts_ok: boolean;
+  /** Detail only (Mahir 3.4). */
+  timing?: SellTiming | null;
   sizes?: MenuSize[]; addon_groups?: MenuItem['addon_groups']; deal_parts?: DealPart[] | null;
 }
 
@@ -115,7 +120,7 @@ function toItem(row: ItemDbRow): MenuItem {
     category_id: row.category_id, category_name: row.category_name, category_active: row.category_active,
     department_id: row.department_id, department_name: row.department_name,
     department_active: row.kind === 'ITEM' ? row.department_active : null,
-    sort_order: row.sort_order, active: row.active, available: row.available,
+    sort_order: row.sort_order, active: row.active, available: row.available, timing: toTiming(row.timing),
     sellable: reason === null, not_sellable_reason: reason,
     sizes: row.sizes ?? [], addon_groups: row.kind === 'ITEM' ? row.addon_groups ?? [] : [],
     deal_parts: row.kind === 'DEAL' ? row.deal_parts ?? [] : null,
@@ -140,20 +145,22 @@ export async function loadItemRow(db: Db, branchId: string, id: string): Promise
 interface ItemHeader {
   id: string; kind: Kind; code: string | null; name: string; name_ur: string | null; category_id: string;
   department_id: string | null; sort_order: number; active: boolean;
+  /** Mahir 3.4 (D-1): the item's own timing. */
+  timing: SellTiming | null;
 }
 
 async function lockItem(client: PoolClient, branchId: string, id: string): Promise<ItemHeader> {
   const row = (await client.query<ItemHeader>(
-    `SELECT id, kind, code, name, name_ur, category_id, department_id, sort_order, active
-     FROM menu_item WHERE id = $1 AND branch_id = $2 FOR UPDATE`, [id, branchId],
+    `SELECT i.id, i.kind, i.code, i.name, i.name_ur, i.category_id, i.department_id, i.sort_order, i.active, ${timingJson('i')} AS timing
+     FROM menu_item i WHERE i.id = $1 AND i.branch_id = $2 FOR UPDATE`, [id, branchId],
   )).rows[0];
   if (!row) throw itemNotFound();
-  return row;
+  return { ...row, timing: toTiming(row.timing) };
 }
 
 const headerSnapshot = (item: ItemHeader) => ({
   code: item.code, name: item.name, name_ur: item.name_ur, category_id: item.category_id, department_id: item.department_id,
-  sort_order: item.sort_order, active: item.active,
+  sort_order: item.sort_order, active: item.active, timing: item.timing,
 });
 
 async function insertSizes(client: PoolClient, auth: AuthContext, itemId: string, sizes: (SizeInput & { sort_order: number })[]): Promise<void> {
@@ -299,10 +306,10 @@ export class ItemStore {
 
       const id = randomUUID();
       await client.query(
-        `INSERT INTO menu_item (id, branch_id, code, category_id, name, name_ur, kind, department_id, sort_order)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+        `INSERT INTO menu_item (id, branch_id, code, category_id, name, name_ur, kind, department_id, sort_order, sell_days, sell_from, sell_to)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
         [id, branch, input.code ?? null, input.category_id, input.name, input.name_ur ?? null, input.kind,
-          input.kind === 'ITEM' ? input.department_id : null, input.sort_order ?? 0],
+          input.kind === 'ITEM' ? input.department_id : null, input.sort_order ?? 0, ...timingValues(input.timing ?? null)],
       );
       // Sizes keep the order they were given in (sort_order defaults to their position).
       const sizes = input.kind === 'ITEM' && input.sizes
@@ -339,6 +346,7 @@ export class ItemStore {
         department_id: patch.department_id ?? current.department_id,
         sort_order: patch.sort_order ?? current.sort_order,
         active: patch.active ?? current.active,
+        timing: patch.timing === undefined ? current.timing : patch.timing,
       };
       const before = headerSnapshot(current);
       const after = headerSnapshot(next);
@@ -359,8 +367,9 @@ export class ItemStore {
         if (!sizes.rowCount) throw lastActiveSize();
       }
       await client.query(
-        `UPDATE menu_item SET code = $2, name = $3, name_ur = $4, category_id = $5, department_id = $6, sort_order = $7, active = $8 WHERE id = $1`,
-        [id, next.code, next.name, next.name_ur, next.category_id, next.department_id, next.sort_order, next.active],
+        `UPDATE menu_item SET code = $2, name = $3, name_ur = $4, category_id = $5, department_id = $6, sort_order = $7, active = $8,
+           sell_days = $9, sell_from = $10, sell_to = $11 WHERE id = $1`,
+        [id, next.code, next.name, next.name_ur, next.category_id, next.department_id, next.sort_order, next.active, ...timingValues(next.timing)],
       );
       await appendMenuAudit(client, auth, { entityType: 'ITEM', entityId: id, action: 'UPDATE', menuVersion, before, after });
       return (await loadItem(client, branch, id))!;

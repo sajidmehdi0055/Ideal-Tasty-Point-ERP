@@ -1,5 +1,25 @@
 # Handoff Archive
 
+## Mahir slice 5.2 recipe tools — fast-forwarded to main 9cbe33b
+
+Date: 2026-12-18. Branch `feat/mahir-5-recipe-production` (contract 174a12d → build 9cbe33b). Authority: ERP-ROADMAP 4a Phase 5; design OK "ok start". Merge under AGENTS.md by the Master.
+
+## What
+
+- Backend: migration 202612310090_inventory_recipe_tools.sql (+Down, refuses with data), grants, shared branch-named-list (domain / service / persistence / routes) with Item categories as one configuration, recipe-group.ts, evaluate-recipes.ts (import), templates + README section.
+- Frontend: catalog-settings/categories named-list.ts (shared panel / dialog), recipes RecipeGroups.tsx, ScaleDialog.tsx, CopyFromDialog / editor / list changes, data-import kinds menu_recipes / batch_recipes, public/import-templates.
+- Docs: contract 5.2.
+
+## Verification and review
+
+Node 24, throwaway PostgreSQL 16. 9cbe33b: backend unit 1293, integration 1015/1015 serial, db:reference --check up to date, frontend 1757, typecheck / lint / build. Combined QA + Security (not money) PASS WITH NOTES (1 NIT, 3 NOTE; mutation checks caught). Reviewers are Claude too (same provider).
+
+## Notes / later
+
+- Batch-to-batch copy multiplies the output but keeps extra cost, so unit cost changes — owner to know.
+- Demo loader skips the recipe import kinds (demo set has no menu).
+- Owner to check on the test copy (needs migrations up to 202612310090, owner approval).
+
 ## Mahir slice 5.5 wastage — fast-forwarded to main cca9d8d
 
 Date: 2026-12-18. Branch `feat/mahir-5-recipe-production` (contract c7aa3a5 → build cb1ecf1 → main merges e2d9aa1 / 383cf68 → review MAJOR fix 99500de → main merge cca9d8d). Authority: ERP-ROADMAP 4a Phase 5; PKQ-111. Merge under AGENTS.md by the Master.
