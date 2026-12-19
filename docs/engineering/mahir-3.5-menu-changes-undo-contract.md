@@ -78,7 +78,7 @@ Orders, bills, receipts, KDS, reports and stock: an order keeps the price it was
 
 ## 3. Migration
 
-`202612310150_menu_change_undo.sql` (additive): `menu_audit.undo_of uuid` → `menu_audit(id)` and `menu_price_history.undo_of uuid` → `menu_price_history(id)`, each unique where set; an undo audit row is an UPDATE; an undo price row is SCREEN and has an old price; index `menu_price_history (branch_id, changed_at DESC, id DESC)` for the list. Runtime grants (scripts/runtime-grants.sql): INSERT (`undo_of`) on both tables, and SELECT on `menu_audit` (until now the runtime role only inserted it; the list reads it — DEFAULT (Master), the same as the other audit tables `item_category_audit`, `recipe_group_audit`). Both tables stay INSERT-only, immutable by trigger. Down refuses (changes nothing) once any undo row exists; otherwise drops the columns, checks and index.
+`202612310160_menu_change_undo.sql` (additive): `menu_audit.undo_of uuid` → `menu_audit(id)` and `menu_price_history.undo_of uuid` → `menu_price_history(id)`, each unique where set; an undo audit row is an UPDATE; an undo price row is SCREEN and has an old price; index `menu_price_history (branch_id, changed_at DESC, id DESC)` for the list. Runtime grants (scripts/runtime-grants.sql): INSERT (`undo_of`) on both tables, and SELECT on `menu_audit` (until now the runtime role only inserted it; the list reads it — DEFAULT (Master), the same as the other audit tables `item_category_audit`, `recipe_group_audit`). Both tables stay INSERT-only, immutable by trigger. Down refuses (changes nothing) once any undo row exists; otherwise drops the columns, checks and index.
 
 ## 4. Tests
 

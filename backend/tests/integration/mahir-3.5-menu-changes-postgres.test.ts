@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { BRANCH, createHarness, uniq } from './helpers/pos2-harness.js';
 import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeMigrateDownTo } from './helpers/migrate-cli.js';
 
-const LAST_35 = '202612310150_menu_change_undo';
+const LAST_35 = '202612310160_menu_change_undo';
 
 /**
  * Mahir parity slice 3.5 on real PostgreSQL (docs/engineering/mahir-3.5-menu-changes-undo-contract.md D-1 – D-11, 3,
@@ -418,7 +418,7 @@ describe('database (3)', () => {
   });
 });
 
-describe('migration 202612310150 Down', () => {
+describe('migration 202612310160 Down', () => {
   it('up → down → up on a fresh schema restores 3.4 exactly; refuses while an undo row exists', async () => {
     const connectionString = process.env.TEST_DATABASE_URL!;
     const schema = `mahir35down_${randomUUID().replaceAll('-', '')}`;
@@ -434,7 +434,7 @@ describe('migration 202612310150 Down', () => {
       UNION ALL SELECT 'I ' || indexname || ' ' || indexdef FROM pg_indexes WHERE schemaname = $1::text
       ORDER BY 1`, [schema])).rows.map(r => (r.d as string).replaceAll(schema, 'S'));
     const mainDir = mkdtempSync(join(tmpdir(), 'mahir35-main-'));
-    for (const file of readdirSync('migrations').filter(name => name < '202612310150')) copyFileSync(join('migrations', file), join(mainDir, file));
+    for (const file of readdirSync('migrations').filter(name => name < '202612310160')) copyFileSync(join('migrations', file), join(mainDir, file));
     const raw = async (sql: string, params: unknown[] = []) => {
       const client = await admin.connect();
       try {
