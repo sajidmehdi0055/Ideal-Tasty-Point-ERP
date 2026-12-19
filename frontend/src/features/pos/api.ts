@@ -121,6 +121,11 @@ import type {
   MenuChangeType,
   MenuItemRow,
   MenuUndoResult,
+  BulkCell,
+  BulkGrid,
+  BulkSaveResult,
+  BulkTool,
+  MenuCheck,
   PriceChange,
   PriceChangeResult,
   PriceHistoryRow,
@@ -306,6 +311,20 @@ export function listMenuChanges(query: MenuChangesQuery): Promise<MenuPage<MenuC
 }
 export function undoMenuChange(source: MenuChangeSource, changeId: string): Promise<Saved<MenuUndoResult>> {
   return write<MenuUndoResult>('POST', `/api/pos/menu/changes/${source === 'PRICE' ? 'price' : 'audit'}/${id(changeId)}/undo`, {});
+}
+
+// --- Mahir 3.6a: bulk edit and menu check (mahir-3.6a-bulk-edit-menu-check-contract.md B-1, B-2, C-1) ---
+export interface BulkGridQuery { category_id?: string | undefined; department_id?: string | undefined; kind?: Kind | undefined }
+export async function getBulkGrid(query: BulkGridQuery): Promise<Saved<BulkGrid>> {
+  const { data, headers } = await apiClient.getWithHeaders<BulkGrid>(`/api/pos/menu/bulk${queryString({ ...query })}`);
+  return { data, menuVersion: headers.get(MENU_VERSION_HEADER) };
+}
+export function saveBulk(cells: BulkCell[], tool: BulkTool = 'GRID'): Promise<Saved<BulkSaveResult>> {
+  return write<BulkSaveResult>('POST', '/api/pos/menu/bulk', { tool, cells });
+}
+export async function getMenuCheck(): Promise<Saved<MenuCheck>> {
+  const { data, headers } = await apiClient.getWithHeaders<MenuCheck>('/api/pos/menu/check');
+  return { data, menuVersion: headers.get(MENU_VERSION_HEADER) };
 }
 
 // ---------------------------------------------------------------------------

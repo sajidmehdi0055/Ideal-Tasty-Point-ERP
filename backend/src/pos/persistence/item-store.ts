@@ -263,9 +263,10 @@ function requirePriceRight(auth: AuthContext, prices: PriceHistoryEntry[]): void
 /**
  * The one writer of an item's or deal's header (PATCH /menu/items/:id and, Mahir 3.5 D-5, an undo with `undoOf`):
  * inside a menu write, locks the item and writes the changed fields with one ITEM audit row. Unchanged when equal.
+ * `audit` false (Mahir 3.6a B-4): a bulk save, whose one BULK_EDIT row records the change instead.
  */
 export async function writeItemUpdate(client: PoolClient, auth: AuthContext, menuVersion: string, id: string, patch: ItemPatch,
-  undoOf: string | null = null): Promise<MenuItem | Unchanged<MenuItem>> {
+  undoOf: string | null = null, audit = true): Promise<MenuItem | Unchanged<MenuItem>> {
   const branch = auth.branchId;
   const current = await lockItem(client, branch, id);
   if (patch.department_id !== undefined) {
@@ -306,13 +307,16 @@ export async function writeItemUpdate(client: PoolClient, auth: AuthContext, men
        sell_days = $9, sell_from = $10, sell_to = $11 WHERE id = $1`,
     [id, next.code, next.name, next.name_ur, next.category_id, next.department_id, next.sort_order, next.active, ...timingValues(next.timing)],
   );
-  await appendMenuAudit(client, auth, { entityType: 'ITEM', entityId: id, action: 'UPDATE', menuVersion, before, after, undoOf });
+  if (audit) await appendMenuAudit(client, auth, { entityType: 'ITEM', entityId: id, action: 'UPDATE', menuVersion, before, after, undoOf });
   return (await loadItem(client, branch, id))!;
 }
 
-/** The one writer of a size's name, Urdu name, order, on / off and variant link (size edit; Mahir 3.5 undo with `undoOf`). */
+/**
+ * The one writer of a size's name, Urdu name, order, on / off and variant link (size edit; Mahir 3.5 undo with `undoOf`;
+ * `audit` false: a Mahir 3.6a bulk save, recorded by its BULK_EDIT row).
+ */
 export async function writeSizeUpdate(client: PoolClient, auth: AuthContext, menuVersion: string, itemId: string, sizeId: string,
-  patch: SizePatch, undoOf: string | null = null): Promise<MenuItem | Unchanged<MenuItem>> {
+  patch: SizePatch, undoOf: string | null = null, audit = true): Promise<MenuItem | Unchanged<MenuItem>> {
   const branch = auth.branchId;
   const item = await lockItem(client, branch, itemId);
   const current = (await client.query<SizeRecord>(
@@ -350,8 +354,10 @@ export async function writeSizeUpdate(client: PoolClient, auth: AuthContext, men
   }
   await client.query('UPDATE menu_item_size SET name = $2, name_ur = $3, sort_order = $4, active = $5, variant_id = $6 WHERE id = $1',
     [sizeId, next.name, next.name_ur, next.sort_order, next.active, next.variant_id]);
-  await appendMenuAudit(client, auth, { entityType: 'SIZE', entityId: sizeId, action: 'UPDATE', menuVersion,
-    before: sizeSnapshot(current), after: sizeSnapshot(next), undoOf });
+  if (audit) {
+    await appendMenuAudit(client, auth, { entityType: 'SIZE', entityId: sizeId, action: 'UPDATE', menuVersion,
+      before: sizeSnapshot(current), after: sizeSnapshot(next), undoOf });
+  }
   return (await loadItem(client, branch, itemId))!;
 }
 

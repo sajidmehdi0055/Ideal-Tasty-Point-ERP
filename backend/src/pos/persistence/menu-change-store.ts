@@ -5,7 +5,7 @@ import { AppError } from '../../errors.js';
 import { likePattern, toPage, type Page } from '../../inventory/domain/paging.js';
 import { readerFor } from '../../inventory/persistence/transaction.js';
 import {
-  AUDIT_TYPES_OF, describeAudit, differsNow, overlapping, undoPatch, type AuditFacts, type ChangeSource, type FieldChange, type MenuChangeRow,
+  AUDIT_TYPES_OF, describeAudit, differsNow, overlapping, overlappingBulk, undoPatch, type AuditFacts, type ChangeSource, type FieldChange, type MenuChangeRow,
   type MenuChangesQuery, type NotUndoableReason, type UndoResult, type UndoState,
 } from '../domain/menu-changes.js';
 import {
@@ -158,6 +158,10 @@ async function undoStates(db: Db, auth: AuthContext, items: Described[]): Promis
       `SELECT entity_type, entity_id, action, menu_version::text AS menu_version, before_data, after_data FROM menu_audit
        WHERE branch_id = $1 AND entity_id = ANY($2::uuid[]) AND menu_version > $3::bigint`,
       [branch, [...new Set(audits.map(item => item.row.entity_id!))], minVersion.toString()])).rows;
+    // Mahir 3.6a: a later bulk edit save of the same record (no per-record row; its cells name the record).
+    const laterBulk = (await db.query<{ menu_version: string; after_data: unknown }>(
+      `SELECT menu_version::text AS menu_version, after_data FROM menu_audit
+       WHERE branch_id = $1 AND entity_type = 'BULK_EDIT' AND menu_version > $2::bigint`, [branch, minVersion.toString()])).rows;
     const current = new Map<string, Map<string, Json>>();
     for (const type of new Set(audits.map(item => item.row.entity_type))) {
       current.set(type, await currentValues(db, branch, type, [...new Set(audits.filter(item => item.row.entity_type === type).map(item => item.row.entity_id!))]));
@@ -167,7 +171,9 @@ async function undoStates(db: Db, auth: AuthContext, items: Described[]): Promis
       const newer = later.filter(row => row.entity_type === item.row.entity_type && row.entity_id === item.row.entity_id
         && BigInt(row.menu_version) > BigInt(item.row.menu_version!)).map(auditFacts);
       const now = current.get(item.row.entity_type)?.get(item.row.entity_id!);
-      const stale = now ? [...new Set([...overlapping(fields, newer), ...differsNow(item.changes, now)])] : fields;
+      const bulk = overlappingBulk(item.row.entity_type, item.row.entity_id!, fields,
+        laterBulk.filter(row => BigInt(row.menu_version) > BigInt(item.row.menu_version!)).map(row => row.after_data));
+      const stale = now ? [...new Set([...overlapping(fields, newer), ...bulk, ...differsNow(item.changes, now)])] : fields;
       result.set(item.row.id, { state: stale.length > 0 ? 'CHANGED_SINCE' : 'AVAILABLE', fields: stale });
     }
   }

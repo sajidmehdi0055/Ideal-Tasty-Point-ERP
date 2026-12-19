@@ -14,6 +14,8 @@ const NOT_FOUND: Record<string, string> = {
   POS_COUNTER_NOT_FOUND: 'This POS counter no longer exists for your branch.',
   POS_TABLE_NOT_FOUND: 'This table no longer exists for your branch.',
   MENU_CATEGORY_NOT_FOUND: 'This menu category no longer exists for your branch.',
+  // Mahir 3.6a (B-3).
+  MENU_BULK_TARGET_NOT_FOUND: 'An item or size in this bulk save no longer exists for your branch.',
   MENU_ITEM_NOT_FOUND: 'This menu item or deal no longer exists for your branch.',
   MENU_SIZE_NOT_FOUND: 'This size no longer exists on the item.',
   // Mahir 3.1 (mahir-3.1-variants-categories-contract.md).
@@ -306,6 +308,8 @@ export function describePosError(error: unknown): string {
       return `An item needs at least one active size. Switch off the item instead. ${suffix}`;
     case 'DEAL_SIZE_FIXED':
       return `A deal has exactly one price: its size cannot be added to or switched off. ${suffix}`;
+    case 'MENU_BULK_CHANGED':
+      return `Someone else changed some of these names or prices meanwhile. Nothing was saved — check the menu again, then save. ${suffix}`;
     case 'PRICE_CHANGED':
       return `Someone else changed this price while you were editing. The new price is shown — check it and save again. ${suffix}`;
     // POS-2 (pos-2-contract 6.13).
