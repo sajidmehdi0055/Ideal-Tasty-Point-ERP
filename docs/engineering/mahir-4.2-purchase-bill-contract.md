@@ -1,14 +1,14 @@
 # Mahir parity slice 4.2 — Purchase bill (discount, tax, charges, payment at receiving, bill photo, bills list)
 
 Status: **Design approved; build waits for the owner's "start".** Owner OK on the 4.2 design ("ok", 2026-12-19 09:41 Asia/Karachi). Q-1 CONFIRMED PKQ-118 (discount and charges into cost, tax kept apart). Q-2..Q-4 and Q-5..Q-7 run on the recommended answers (DEFAULT, PKQ-103 rule).
-Authority: owner decision 2026-12-17 (Mahir A-to-Z parity, ERP-ROADMAP 4a Phase 4 slice 4.2); owner "yes" to the 4.2 design (2026-12-19); ADR-0009 (one entry two effects, receipts insert-only, O-08 bill no), ADR-0010 (optional PO), ADR-0015 (permissions), ADR-0021 (speed), ADR-0022 (local server, nightly backup), ADR-0026 (branch on new tables); 4.1 contract (D-1 weighted average PKQ-116, D-2 formula, `applyReceiptLineCost`); decision 2026-12-15 remove-purchaser (its bill-photo code is in git history only); owner "code duplectae na krna".
+Authority: owner decision 2026-12-17 (Mahir A-to-Z parity, ERP-ROADMAP 4a Phase 4 slice 4.2); owner "yes" to the 4.2 design (2026-12-19); ADR-0009 (one entry two effects, receipts insert-only, O-08 bill no), ADR-0010 (optional PO), ADR-0015 (permissions), ADR-0021 (speed), ADR-0022 (local server, nightly backup), ADR-0026 (branch on new tables); 4.1 contract (D-1 weighted average PKQ-119, D-2 formula, `applyReceiptLineCost`); decision 2026-12-15 remove-purchaser (its bill-photo code is in git history only); owner "code duplectae na krna".
 Module: Inventory (receiving, purchase bill). Integration: Identity (no new code), Platform (file storage, health), deploy (backup), 4.4 supplier ledger (read groundwork only).
 Screen list: [docs/requirements/mahir-parity/4.2-purchase-bill.md](../requirements/mahir-parity/4.2-purchase-bill.md). Money: section 10.
 
 ## 1. Scope (allowed files)
 
 Backend (engineer A):
-- `backend/migrations/202612310050_inventory_purchase_bill.sql` (new; main already has a `202612310050_addon_group_rules` and runs to 202612310100 — renumber above main's highest at merge).
+- `backend/migrations/202612310130_inventory_purchase_bill.sql` (new; main already has a `202612310050_addon_group_rules` and runs to 202612310100; 0110 is slice 3.4, 0120 reserved by slice 1.9 — renumber above main's highest at merge).
 - `backend/scripts/runtime-grants.sql` (a 4.2 block at the end); `backend/.env.example` (`BILL_FILES_*`); `backend/README.md` (upgrade note).
 - `backend/src/inventory/domain/`: `goods-receipt.ts` (`bill` input / view), new `purchase-bill.ts` (schemas, types, `RECEIPT`-free list query).
 - `backend/src/inventory/application/`: `goods-receipt-service.ts` (bill permission split), new `purchase-bill-service.ts`, `purchase-bill-repository.ts`.
@@ -48,7 +48,7 @@ Excluded: features/pos, kitchen-screen, recipes (other chats); supplier payments
 - **Files**: the removed Purchaser photo code (folder checks, exclusive write, SHA-256 on serve, metadata stripping, rate / in-flight limits, raw-body upload without a multipart dependency, health state, backup mirror, restore script, browser shrink) is restored from `3fc8ae6^` into `platform/files` and `shared/files` and generalised (folder, limits, media types as options). Nothing of it exists in the tree today, so this is reuse, not a duplicate.
 - **List**: `paging.ts`, `paging-reply.ts`, `toPage`, `karachiMonthStart`, summary-header pattern of the receipts list.
 
-## 4. Migration outline (`202612310050_inventory_purchase_bill.sql`)
+## 4. Migration outline (`202612310130_inventory_purchase_bill.sql`)
 
 Additive only; no existing row is rewritten; receipts before 4.2 get no bill. Down refuses when 4.2 data exists.
 
@@ -145,4 +145,4 @@ Frontend: panel sums, Paid / Partly / Unpaid rules, hidden without permission, u
 - Disk use grows with files (5 MiB × 5 per bill worst case); the free-space floor refuses uploads before the disk fills; health shows it to the Owner.
 - Bill total is rounded to paisa while landed amounts keep 6 decimals: Σ landed differs from (bill total − tax) by < Rs 0.005 (stated, tested). Tax is stored per line but never enters landed cost (PKQ-118).
 - 4.3 return and 4.4 payments must read `purchase_bill_line.landed_amount` and `balance` rather than recompute; otherwise cost or balance drifts.
-- The migration comment of `202612310040` still names PKQ-113 for weighted average (now PKQ-116); left unchanged because that migration is on main.
+- The migration comment of `202612310040` still names PKQ-113 for weighted average (now PKQ-119); left unchanged because that migration is on main.
