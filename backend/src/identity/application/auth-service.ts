@@ -113,21 +113,25 @@ interface FailedAttempt {
 /**
  * Mahir 1.8 (docs/engineering/mahir-1.8-discount-popup-contract.md 4, 7): an
  * approver's user name and password typed on the caller's screen. The password
- * lives only in this object for the length of one check.
+ * lives only in this object for the length of one check. Mahir 1.10
+ * (mahir-1.10-top-bar-contract.md 4 H-1): the same check confirms the receiver
+ * of a cash handover (pos.shift.manage, CASH_HANDOVER, the shift in the audit).
  */
 export interface ApproverCheck {
   caller: AuthContext;
   username: string;
   password: string;
-  permission: 'pos.discount.approve';
-  purpose: 'DISCOUNT';
+  permission: 'pos.discount.approve' | 'pos.shift.manage';
+  purpose: 'DISCOUNT' | 'CASH_HANDOVER';
   orderId: string | null;
+  /** Mahir 1.10: the shift of a cash handover (audit details shift_id); null for a discount. */
+  shiftId: string | null;
 }
 export interface VerifiedApprover { id: string; display_name: string }
 
 /** S-3: one answer for every refusal except a locked account, so a user name cannot be probed. Never 401 (the browser would sign the caller out). */
 function approverNotAccepted(): AppError {
-  return new AppError(403, 'APPROVER_NOT_ACCEPTED', 'The user name or password is wrong, or this user may not approve a discount');
+  return new AppError(403, 'APPROVER_NOT_ACCEPTED', 'The user name or password is wrong, or this user may not approve this');
 }
 function approverLocked(lockedUntil: Date): AppError {
   return new AppError(423, 'APPROVER_LOCKED', 'Too many wrong passwords; this account is locked for now', { locked_until: lockedUntil.toISOString() });
@@ -359,7 +363,9 @@ export class AuthService {
     // Only a well-formed user name is kept in the log: a password typed into the user name field is not.
     const formatValid = USERNAME_PATTERN.test(check.username);
     const attempted = formatValid ? check.username : null;
-    const context = { source: 'counter-approval', purpose: check.purpose, order_id: check.orderId };
+    // Mahir 1.10: shift_id only for a cash handover, so a discount's audit keeps its 1.8 shape.
+    const about = { purpose: check.purpose, order_id: check.orderId, ...(check.shiftId !== null ? { shift_id: check.shiftId } : {}) };
+    const context = { source: 'counter-approval', ...about };
     const failed = (target: string | null, reason: string): AuditEvent => ({
       event_type: 'LOGIN_FAILED', actor, target_user_id: target, username_attempted: attempted, ip: meta.ip,
       details: { reason, ...context, ...(formatValid ? {} : { username_format_invalid: true }) },
@@ -388,7 +394,7 @@ export class AuthService {
     if (!await verifyPassword(check.password, user.password_hash)) {
       const outcome = await this.recordWrongPassword({
         userId: user.id, reason: 'WRONG_PASSWORD', actor, usernameAttempted: attempted, source: 'counter-approval', revokeSessionsOnLock: false,
-        details: { purpose: check.purpose, order_id: check.orderId },
+        details: about,
       }, meta, now);
       // The attempt that sets the lock still answers like any wrong password.
       if (outcome.lockedUntil && !outcome.newlyLocked) throw approverLocked(outcome.lockedUntil);
@@ -426,7 +432,7 @@ export class AuthService {
       }
       await tx.appendAudit({
         event_type: 'APPROVER_VERIFIED', actor, target_user_id: current.id, username_attempted: attempted, ip: meta.ip,
-        details: { purpose: check.purpose, order_id: check.orderId, caller_session_id: caller.sessionId ?? null },
+        details: { ...about, caller_session_id: caller.sessionId ?? null },
       });
       return { kind: 'OK' as const, user: current };
     });

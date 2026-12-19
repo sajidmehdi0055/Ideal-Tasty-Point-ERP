@@ -533,3 +533,8 @@ GRANT SELECT, INSERT (id, branch_id, batch_id, revision, line_no, item_id, recip
   reverses_line_id, rate, rate_source), UPDATE (stock_movement_id, rate, rate_source) ON production_batch_line TO :"runtime_role";
 GRANT SELECT, INSERT (id, branch_id, batch_id, revision, output_no, item_id, pack_variant_id, quantity, share_pct, stock_movement_id,
   reverses_output_id), UPDATE (stock_movement_id) ON production_batch_output TO :"runtime_role";
+-- Mahir parity slice 1.10 (migration 202612310180_pos_expenses_handover, docs/engineering/mahir-1.10-top-bar-contract.md 5).
+-- Stamped (no grant): pos_expense_head.created_at, updated_at. No DELETE or TRUNCATE.
+GRANT SELECT, INSERT (id, branch_id, name, sort_order, active, created_by),
+  UPDATE (name, sort_order, active, updated_by) ON pos_expense_head TO :"runtime_role";
+GRANT INSERT (expense_head_id, expense_head_name, handover_to, corrects_entry_id) ON pos_cash_entry TO :"runtime_role";

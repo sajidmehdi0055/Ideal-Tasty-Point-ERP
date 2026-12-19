@@ -102,7 +102,7 @@ describe('AuthService.verifyApprover (S-1 … S-8)', () => {
     const manager = addUser(repository, approverHash, { username: 'manager.one', role: 'MANAGER', display_name: 'Manager One' });
     const caller: AuthContext = { userId: cashier.id, role: 'CASHIER', branchId: 'branch-main', permissions: new Set(['pos.discount.request']), sessionId: randomUUID() };
     const check = (username: string, password = approverPassword, by: AuthContext = caller): ApproverCheck =>
-      ({ caller: by, username, password, permission: 'pos.discount.approve', purpose: 'DISCOUNT', orderId: 'order-1' });
+      ({ caller: by, username, password, permission: 'pos.discount.approve', purpose: 'DISCOUNT', orderId: 'order-1', shiftId: null });
     const meta = { ip: '10.0.0.5', userAgent: 'vitest' };
     const refusal = async (promise: Promise<unknown>) => promise.then(() => null, (error: { status: number; code: string; message: string; details?: unknown }) =>
       ({ status: error.status, code: error.code, message: error.message, details: error.details }));
@@ -155,7 +155,7 @@ describe('AuthService.verifyApprover (S-1 … S-8)', () => {
       expect(row.actor?.userId).toBe(caller.userId);
     }
     expect([...bodies]).toEqual([JSON.stringify({ status: 403, code: 'APPROVER_NOT_ACCEPTED',
-      message: 'The user name or password is wrong, or this user may not approve a discount', details: undefined })]);
+      message: 'The user name or password is wrong, or this user may not approve this', details: undefined })]);
     expect(ctx.repository.audit.at(-1)).toMatchObject({ username_attempted: null, target_user_id: null, details: { username_format_invalid: true } });
     expect(ctx.repository.audit.filter(row => row.details?.reason === 'UNKNOWN_USER')[0]).toMatchObject({ username_attempted: 'nobody.here', target_user_id: null });
     expect(JSON.stringify(ctx.repository.audit)).not.toContain(approverPassword);

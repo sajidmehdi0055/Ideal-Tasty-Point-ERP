@@ -3,8 +3,10 @@ import type { Pool, PoolClient } from 'pg';
 import type { AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import { readerFor, withRetriedTransaction } from '../../inventory/persistence/transaction.js';
-import type { BillSettingsInput, MethodCreateInput, MethodPatchInput } from '../domain/pay-schemas.js';
-import type { BillSettings, PaymentMethod } from '../domain/pay-types.js';
+import type { BillSettingsInput, ExpenseHeadCreateInput, ExpenseHeadPatchInput, MethodCreateInput, MethodPatchInput } from '../domain/pay-schemas.js';
+import type { BillSettings, ExpenseHead, PaymentMethod } from '../domain/pay-types.js';
+import { expenseHeadNotFound } from './shift-sql.js';
+import { ts } from './sql-time.js';
 import { validationError } from './pos-errors.js';
 import { readBillContext } from './bill-write.js';
 import { appendMoneyAudit } from './money-audit.js';
@@ -96,12 +98,12 @@ async function nameTaken(db: Db, branchId: string, name: string, exceptId: strin
   })).rowCount ?? 0) > 0;
 }
 
-async function mapDuplicateName<T>(work: () => Promise<T>): Promise<T> {
+async function mapDuplicateName<T>(work: () => Promise<T>, constraint = 'pos_payment_method_name_key_unique', duplicate = duplicateName): Promise<T> {
   try {
     return await work();
   } catch (error) {
     if (typeof error === 'object' && error !== null && 'code' in error && error.code === UNIQUE_VIOLATION && 'constraint' in error
-      && error.constraint === 'pos_payment_method_name_key_unique') throw duplicateName();
+      && error.constraint === constraint) throw duplicate();
     throw error;
   }
 }
@@ -153,4 +155,65 @@ export async function patchMethod(pool: Pool, auth: AuthContext, id: string, pat
     });
     return row;
   }));
+}
+
+/* ---------- Mahir 1.10 expense heads (mahir-1.10-top-bar-contract.md 6.1, D-3): the payment-methods pattern ---------- */
+
+const HEAD_COLUMNS = `id, name, sort_order, active, ${ts('created_at')} AS created_at, ${ts('updated_at')} AS updated_at`;
+const duplicateHeadName = () => new AppError(409, 'DUPLICATE_EXPENSE_HEAD_NAME', 'An expense head with this name already exists');
+const HEAD_NAME_UNIQUE = 'pos_expense_head_name_key_unique';
+
+/** Active heads (the Counter), or every head (`all`, the setup screen); order sort_order, name. */
+export async function listExpenseHeads(pool: Pool, branchId: string, all: boolean): Promise<ExpenseHead[]> {
+  return (await readerFor(pool).query<ExpenseHead>({
+    name: 'mahir110-expense-heads',
+    text: `SELECT ${HEAD_COLUMNS} FROM pos_expense_head WHERE branch_id = $1 AND ($2 OR active) ORDER BY sort_order, lower(name), id`,
+    values: [branchId, all],
+  })).rows;
+}
+
+async function headNameTaken(db: Db, branchId: string, name: string, exceptId: string | null): Promise<boolean> {
+  return ((await db.query({
+    name: 'mahir110-head-name-taken',
+    text: 'SELECT 1 FROM pos_expense_head WHERE branch_id = $1 AND pos_name_key(name) = pos_name_key($2) AND ($3::uuid IS NULL OR id <> $3)',
+    values: [branchId, name, exceptId],
+  })).rowCount ?? 0) > 0;
+}
+
+/** POST: audit EXPENSE_HEAD / CREATE; the same name in the branch (pos_name_key) -> 409. */
+export async function createExpenseHead(pool: Pool, auth: AuthContext, input: ExpenseHeadCreateInput): Promise<ExpenseHead> {
+  return mapDuplicateName(() => withRetriedTransaction(pool, async client => {
+    if (await headNameTaken(client, auth.branchId, input.name, null)) throw duplicateHeadName();
+    const row = (await client.query<ExpenseHead>({
+      name: 'mahir110-insert-head',
+      text: `INSERT INTO pos_expense_head (id, branch_id, name, sort_order, created_by) VALUES ($1, $2, $3, $4, $5) RETURNING ${HEAD_COLUMNS}`,
+      values: [randomUUID(), auth.branchId, input.name, input.sort_order ?? 0, auth.userId],
+    })).rows[0]!;
+    await appendMoneyAudit(client, auth, { entityType: 'EXPENSE_HEAD', entityId: row.id, action: 'CREATE', before: null, after: row });
+    return row;
+  }), HEAD_NAME_UNIQUE, duplicateHeadName);
+}
+
+/** PATCH: rename, reorder, switch off / on (never deleted); audit EXPENSE_HEAD / UPDATE with the changed fields; no change -> nothing written. */
+export async function patchExpenseHead(pool: Pool, auth: AuthContext, id: string, patch: ExpenseHeadPatchInput): Promise<ExpenseHead> {
+  return mapDuplicateName(() => withRetriedTransaction(pool, async client => {
+    const before = (await client.query<ExpenseHead>({
+      name: 'mahir110-lock-head', text: `SELECT ${HEAD_COLUMNS} FROM pos_expense_head WHERE id = $1 AND branch_id = $2 FOR UPDATE`, values: [id, auth.branchId],
+    })).rows[0];
+    if (!before) throw expenseHeadNotFound();
+    const next = { name: patch.name ?? before.name, sort_order: patch.sort_order ?? before.sort_order, active: patch.active ?? before.active };
+    const changed = (Object.keys(next) as (keyof typeof next)[]).filter(key => next[key] !== before[key]);
+    if (changed.length === 0) return before;
+    if (changed.includes('name') && await headNameTaken(client, auth.branchId, next.name, id)) throw duplicateHeadName();
+    const row = (await client.query<ExpenseHead>({
+      name: 'mahir110-update-head',
+      text: `UPDATE pos_expense_head SET name = $2, sort_order = $3, active = $4, updated_by = $5 WHERE id = $1 RETURNING ${HEAD_COLUMNS}`,
+      values: [id, next.name, next.sort_order, next.active, auth.userId],
+    })).rows[0]!;
+    await appendMoneyAudit(client, auth, {
+      entityType: 'EXPENSE_HEAD', entityId: id, action: 'UPDATE',
+      before: Object.fromEntries(changed.map(key => [key, before[key]])), after: Object.fromEntries(changed.map(key => [key, row[key]])),
+    });
+    return row;
+  }), HEAD_NAME_UNIQUE, duplicateHeadName);
 }

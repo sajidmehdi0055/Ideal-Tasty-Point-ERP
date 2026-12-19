@@ -67,7 +67,8 @@ afterAll(async () => { await h.tearDown(); });
 
 describe(`migration ${MIGRATION}`, () => {
   it('upgrade over POS-3 / 5 money; Down / Up without a bank; the new CHECKs; Down refuses once a bank exists', async () => {
-    expect(await latest()).toBe(MIGRATION);
+    // Later slices (1.10's 202612310180, …) stay up until the step back below, which rolls them back first.
+    expect(await h.count('SELECT count(*) AS n FROM pgmigrations WHERE name = $1', [MIGRATION])).toBe(1);
     const widened = await shapes();
     expect(widened.columns.slice(-2)).toEqual(['account_no', 'account_last4 (generated)']);
     expect(widened.checks.pos_payment_method_kind_check1).toContain(`'BANK'::text`);
@@ -113,6 +114,7 @@ describe(`migration ${MIGRATION}`, () => {
     await runAuthoritativeMigrate(url(), h.schema);
     await runAuthoritativeMigrate(url(), h.schema);
     await applyRuntimeGrants(h.admin, h.role, h.schema);
+    await runAuthoritativeMigrateDownTo(url(), h.schema, MIGRATION);
     expect([await latest(), await shapes()]).toEqual([MIGRATION, widened]);
     expect(await money()).toEqual(rows);
     expect(await h.count(`SELECT count(*) AS n FROM pos_payment_method WHERE account_no IS NOT NULL OR account_last4 IS NOT NULL`)).toBe(0);
