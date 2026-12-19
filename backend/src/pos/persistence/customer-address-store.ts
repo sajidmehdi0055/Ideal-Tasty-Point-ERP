@@ -8,7 +8,15 @@ import type {
   AddressCreateInput, AddressPatchInput, CounterCustomerInput, CustomerLookupQuery,
 } from '../domain/pay-schemas.js';
 import type { CounterCustomer, CustomerAddress, CustomerHistory, CustomerOrderStats, HistoryOrder } from '../domain/pay-types.js';
-import { customerNotFound, customerSearch, insertCustomer, mapPhoneRace, PROFILE_COLUMNS, setBlacklist, type BlacklistTarget } from './customer-store.js';
+import type { ApprovalRequest, ApprovalRequestRef } from '../domain/approval-types.js';
+import { insertApprovalRequest } from './approval-request-write.js';
+import { lockCustomer } from './bill-write.js';
+import {
+  blacklistApprovalPending, customerNotFound, customerSearch, insertCustomer, mapPhoneRace, pendingBlacklistRequest, PROFILE_COLUMNS, setBlacklist,
+  type BlacklistTarget,
+} from './customer-store.js';
+import { shareOpenDay } from './pos5-common.js';
+import { publicRequest, readApprovalRequests } from './pos5-sql.js';
 import { appendMoneyAudit } from './money-audit.js';
 import { ts } from './sql-time.js';
 
@@ -134,25 +142,84 @@ async function mapAddressRace<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
-/** A2: a new customer from the Counter (never credit), with an optional first address, in one transaction. */
-export async function createCounterCustomer(pool: Pool, auth: AuthContext, input: CounterCustomerInput): Promise<CounterCustomer> {
+/** Mahir 1.11 Amendment 1 (contract 13.4 A2): the reference of the BLACKLIST request raised with a Counter add. */
+const requestRef = (request: ApprovalRequest): ApprovalRequestRef => ({
+  id: request.id, request_number: request.request_number, kind: request.kind, status: request.status, requested_by_name: request.requested_by_name,
+  created_at: request.created_at,
+});
+
+/**
+ * A2: a new customer from the Counter (never credit), with an optional first address, in one transaction. Mahir 1.11
+ * Amendment 1 (E-5): with the Blacklist tick, `blacklist` DIRECT (a holder of customer.credit.manage) sets it at once;
+ * REQUEST (a Cashier) creates him not blacklisted and raises a BLACKLIST request in the same transaction.
+ */
+export async function createCounterCustomer(pool: Pool, auth: AuthContext, input: CounterCustomerInput, blacklist: 'DIRECT' | 'REQUEST'):
+  Promise<CounterCustomer & { blacklist_request: ApprovalRequestRef | null }> {
   const { address, ...profile } = input;
+  const asks = blacklist === 'REQUEST' && profile.blacklisted === true;
   return mapPhoneRace(pool, auth.branchId, input.phone, () => mapAddressRace(() => withRetriedTransaction(pool, async client => {
-    const id = await insertCustomer(client, auth, { ...profile, credit_allowed: false, credit_limit: '0.00' }, readCounterCustomer);
+    const id = await insertCustomer(client, auth, {
+      ...profile, credit_allowed: false, credit_limit: '0.00', ...(asks ? { blacklisted: false, blacklist_reason: null } : {}),
+    }, readCounterCustomer);
     if (address) await insertAddress(client, auth, id, address);
-    return (await readCounterCustomer(client, auth.branchId, id))!;
+    const request = asks ? await raiseBlacklistRequest(client, auth, id, profile.blacklist_reason!) : null;
+    return { ...(await readCounterCustomer(client, auth.branchId, id))!, blacklist_request: request ? requestRef(request) : null };
   })), readCounterCustomer);
 }
 
 /**
  * Mahir 1.11 (B2, D-5 – D-7): set (with a reason) or remove one customer's blacklist through the one write
- * (setBlacklist); the answer and a 409 ALREADY_BLACKLISTED carry the Counter's credit-free customer.
+ * (setBlacklist); the answer and a 409 ALREADY_BLACKLISTED carry the Counter's credit-free customer. Amendment 1: a
+ * Cashier's set approved at the counter carries `approvedBy` (the approver checked by Identity).
  */
-export async function setCustomerBlacklist(pool: Pool, auth: AuthContext, customerId: string, target: BlacklistTarget): Promise<CounterCustomer> {
+export async function setCustomerBlacklist(pool: Pool, auth: AuthContext, customerId: string, target: BlacklistTarget,
+  approvedBy: string | null = null): Promise<CounterCustomer> {
   return withRetriedTransaction(pool, async client => {
-    await setBlacklist(client, auth, customerId, target, readCounterCustomer);
+    await setBlacklist(client, auth, customerId, target, readCounterCustomer, approvedBy ? { by: auth.userId, approvedBy, request: null } : null);
     return (await readCounterCustomer(client, auth.branchId, customerId))!;
   });
+}
+
+/**
+ * The BLACKLIST request of a customer (the caller's transaction): the OPEN day FOR SHARE (409 NO_OPEN_DAY), the customer
+ * locked (404), not blacklisted (409 ALREADY_BLACKLISTED), no request of his waiting (409 APPROVAL_PENDING), then the one
+ * request write (number, row, audit REQUEST, NEED event). Contract 13.1 E-1, E-6. With `retry`, the same requester's
+ * waiting request with the same reason comes back instead (B2 retry; nothing written).
+ */
+async function raiseBlacklistRequest(client: PoolClient, auth: AuthContext, customerId: string, reason: string, retry = false): Promise<ApprovalRequest> {
+  await shareOpenDay(client, auth.branchId);
+  const locked = await lockCustomer(client, auth.branchId, customerId);
+  if (!locked) throw customerNotFound();
+  if (locked.blacklisted) {
+    throw new AppError(409, 'ALREADY_BLACKLISTED', `${locked.name} is already blacklisted`, { customer: await readCounterCustomer(client, auth.branchId, customerId) });
+  }
+  const pending = await pendingBlacklistRequest(client, customerId);
+  if (pending && retry && pending.requested_by === auth.userId && pending.reason === reason) {
+    return publicRequest((await readApprovalRequests(client, [pending.id]))[0]!);
+  }
+  if (pending) throw await blacklistApprovalPending(client, pending.id);
+  return insertApprovalRequest(client, auth, { kind: 'BLACKLIST', customer: { id: customerId, name: locked.name }, reason });
+}
+
+/**
+ * Mahir 1.11 Amendment 1 (contract 13.4 B2, E-1): a Cashier's blacklist without an approver waits for a Manager / Owner:
+ * the customer is unchanged. The same requester with the same reason and his request still waiting gets that request
+ * back (a retry; nothing written). A lost race on the one-waiting-per-customer index -> 409 APPROVAL_PENDING.
+ */
+export async function requestCustomerBlacklist(pool: Pool, auth: AuthContext, customerId: string, reason: string):
+  Promise<{ approval_request: ApprovalRequest; customer: CounterCustomer }> {
+  try {
+    return await withRetriedTransaction(pool, async client => {
+      const request = await raiseBlacklistRequest(client, auth, customerId, reason, true);
+      return { approval_request: request, customer: (await readCounterCustomer(client, auth.branchId, customerId))! };
+    });
+  } catch (error) {
+    if (isUniqueViolation(error) && fieldOf(error, 'constraint') === 'pos_approval_request_one_pending_customer') {
+      const pending = await pendingBlacklistRequest(readerFor(pool), customerId);
+      if (pending) throw await blacklistApprovalPending(readerFor(pool), pending.id);
+    }
+    throw error;
+  }
 }
 
 /** A3: the active addresses of a customer of this branch, first address first. */

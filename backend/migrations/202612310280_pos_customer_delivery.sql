@@ -14,13 +14,24 @@
 --    pos_guard_order (202612140010 text) and pos_guard_order_delivery (202612240010 text) for exactly the three
 --    delivery columns; 5b. the linked charge reset row (D-12, D-13).
 -- 6. pos_money_audit: ORDER / DELIVERY_CORRECTION and ORDER / RIDER_PLAN.
+-- 7. Amendment 1 (contract 13, PKQ-150): a Cashier's blacklist waits for a Manager / Owner as a fourth kind BLACKLIST of
+--    pos_approval_request (no order; its customer), one basis function for every kind, the approval's link on
+--    pos_customer (blacklist_approved_by, blacklist_request_id, part 1), and a waiting BLACKLIST request does not block
+--    a day close (contract 13.1 E-7, DEFAULT (Master)).
 
 -- 1. Blacklist reason, by, when (D-5).
 ALTER TABLE pos_customer
   ADD COLUMN blacklist_reason text CHECK (blacklist_reason IS NULL OR (char_length(blacklist_reason) BETWEEN 3 AND 200
     AND blacklist_reason = btrim(blacklist_reason) AND blacklist_reason !~ '[[:cntrl:]]')),
   ADD COLUMN blacklisted_by uuid REFERENCES app_user (id) ON DELETE RESTRICT,
-  ADD COLUMN blacklisted_at timestamptz;
+  ADD COLUMN blacklisted_at timestamptz,
+  -- Amendment 1 (contract 13.3 1, E-8): who approved a Cashier's blacklist and, through the queue, which request.
+  ADD COLUMN blacklist_approved_by uuid REFERENCES app_user (id) ON DELETE RESTRICT,
+  ADD COLUMN blacklist_request_id uuid,
+  ADD CONSTRAINT pos_customer_blacklist_request FOREIGN KEY (blacklist_request_id, branch_id)
+    REFERENCES pos_approval_request (id, branch_id) ON DELETE RESTRICT,
+  ADD CONSTRAINT pos_customer_blacklist_not_self CHECK (blacklist_approved_by IS NULL OR blacklist_approved_by <> blacklisted_by),
+  ADD CONSTRAINT pos_customer_blacklist_request_approved CHECK (blacklist_request_id IS NULL OR blacklist_approved_by IS NOT NULL);
 CREATE INDEX pos_customer_blacklisted_idx ON pos_customer (branch_id, lower(name), id) WHERE blacklisted;
 
 CREATE FUNCTION pos_guard_customer_blacklist() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -31,22 +42,39 @@ BEGIN
       RAISE EXCEPTION 'A customer is blacklisted with a reason and by whom (PKQ-150)';
     END IF;
     PERFORM pos_check_money_actor(NEW.blacklisted_by);
+    -- Amendment 1 (13.3 2): the approver is no department screen or kitchen user; through the queue the request is the
+    -- BLACKLIST request of this customer approved in this transaction, of the same requester, approver and reason.
+    PERFORM pos_check_money_actor(NEW.blacklist_approved_by);
+    IF NEW.blacklist_request_id IS NOT NULL AND NOT EXISTS (
+         SELECT 1 FROM pos_approval_request r WHERE r.id = NEW.blacklist_request_id AND r.kind = 'BLACKLIST' AND r.customer_id = NEW.id
+           AND r.status = 'APPROVED' AND r.decided_tx = pg_current_xact_id() AND r.requested_by = NEW.blacklisted_by
+           AND r.decided_by = NEW.blacklist_approved_by AND r.reason = NEW.blacklist_reason) THEN
+      RAISE EXCEPTION 'A blacklist through a request is set by its approval, in the same transaction, as asked (PKQ-150)';
+    END IF;
+    -- E-6 backstop: while a BLACKLIST request of this customer waits, it is decided (or withdrawn) instead.
+    IF EXISTS (SELECT 1 FROM pos_approval_request r WHERE r.customer_id = NEW.id AND r.kind = 'BLACKLIST' AND r.status = 'PENDING') THEN
+      RAISE EXCEPTION 'A blacklist request of this customer is waiting for approval: decide it first (PKQ-150)';
+    END IF;
     NEW.blacklisted_at := clock_timestamp();
   ELSIF NEW.blacklisted THEN
-    -- Stays blacklisted (D-7): the reason, by and when are not edited (remove, then set again).
+    -- Stays blacklisted (D-7): the reason, by, when and approval are not edited (remove, then set again).
     IF NEW.blacklist_reason IS DISTINCT FROM OLD.blacklist_reason OR NEW.blacklisted_by IS DISTINCT FROM OLD.blacklisted_by
-       OR NEW.blacklisted_at IS DISTINCT FROM OLD.blacklisted_at THEN
+       OR NEW.blacklisted_at IS DISTINCT FROM OLD.blacklisted_at OR NEW.blacklist_approved_by IS DISTINCT FROM OLD.blacklist_approved_by
+       OR NEW.blacklist_request_id IS DISTINCT FROM OLD.blacklist_request_id THEN
       RAISE EXCEPTION 'A blacklist reason is not edited; remove the blacklist and set it again';
     END IF;
   ELSE
-    -- Not blacklisted, or removed: the three are cleared (the money audit keeps the before / after).
+    -- Not blacklisted, or removed: the five are cleared (the money audit keeps the before / after).
     NEW.blacklist_reason := NULL;
     NEW.blacklisted_by := NULL;
     NEW.blacklisted_at := NULL;
+    NEW.blacklist_approved_by := NULL;
+    NEW.blacklist_request_id := NULL;
   END IF;
   RETURN NEW;
 END $$;
-CREATE TRIGGER pos_customer_blacklist_guard BEFORE INSERT OR UPDATE OF blacklisted, blacklist_reason, blacklisted_by, blacklisted_at
+CREATE TRIGGER pos_customer_blacklist_guard BEFORE INSERT OR UPDATE OF blacklisted, blacklist_reason, blacklisted_by, blacklisted_at,
+  blacklist_approved_by, blacklist_request_id
 ON pos_customer FOR EACH ROW EXECUTE FUNCTION pos_guard_customer_blacklist();
 
 -- 2a. No Market Delivery for a blacklisted customer (D-3): the 202612240010 body plus `blacklisted` and two lines.
@@ -452,20 +480,144 @@ ALTER TABLE pos_money_audit
     WHEN 'SPARE' THEN action IN ('USE', 'WASTE')
     ELSE action IN ('CREATE', 'UPDATE') END);
 
+-- 7. Amendment 1 (contract 13.3, PKQ-150): a Cashier's blacklist waits for a Manager / Owner.
+-- 7a. The fourth kind BLACKLIST: no order, no bill, no shift, no money; its customer. One waiting request per customer.
+SELECT pg_temp.mahir111_set_values('pos_approval_request', 'pos_approval_request_kind_check', 'kind', ARRAY['BLACKLIST'], ARRAY[]::text[]);
+ALTER TABLE pos_approval_request
+  ALTER COLUMN order_id DROP NOT NULL,
+  ADD COLUMN customer_id uuid,
+  ADD CONSTRAINT pos_approval_request_customer FOREIGN KEY (customer_id, branch_id) REFERENCES pos_customer (id, branch_id) ON DELETE RESTRICT,
+  ADD CONSTRAINT pos_approval_request_subject CHECK (CASE WHEN kind = 'BLACKLIST'
+    THEN order_id IS NULL AND customer_id IS NOT NULL AND bill_id IS NULL AND shift_id IS NULL AND amount = 0 AND bill_total_before = 0
+         AND bill_total_after = 0
+    ELSE order_id IS NOT NULL AND customer_id IS NULL END);
+CREATE UNIQUE INDEX pos_approval_request_one_pending_customer ON pos_approval_request (customer_id)
+  WHERE status = 'PENDING' AND customer_id IS NOT NULL;
+
+-- 7b. The basis of every kind: the order's fingerprint (202612200010) for an order kind; the customer's id, blacklist
+--     flag and active flag for BLACKLIST (a change of either makes the request stale).
+CREATE FUNCTION pos_approval_basis(p_kind text, p_order_id uuid, p_customer_id uuid) RETURNS text LANGUAGE sql STABLE AS $$
+  SELECT CASE WHEN p_kind = 'BLACKLIST'
+    THEN (SELECT md5(c.id::text || ':' || c.blacklisted::text || ':' || c.active::text) FROM pos_customer c WHERE c.id = p_customer_id)
+    ELSE pos_order_fingerprint(p_order_id, p_kind <> 'DISCOUNT') END
+$$;
+
+-- 7c. pos_guard_approval_request(): the 202612200010 text; a BLACKLIST request locks and checks its customer instead of
+--     its order (the credit-request and bill checks are the order kinds'); both basis comparisons use pos_approval_basis.
+CREATE OR REPLACE FUNCTION pos_guard_approval_request() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  s record;
+  o record;
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.status <> 'PENDING' OR NEW.decided_by IS NOT NULL THEN
+      RAISE EXCEPTION 'An approval request starts PENDING';
+    END IF;
+    IF NEW.shift_id IS NOT NULL THEN
+      SELECT status, cashier_id INTO s FROM pos_shift WHERE id = NEW.shift_id FOR UPDATE;
+      IF s.status IS DISTINCT FROM 'OPEN' OR s.cashier_id <> NEW.requested_by THEN
+        RAISE EXCEPTION 'A refund request names the requester''s own open shift';
+      END IF;
+    END IF;
+    PERFORM 1 FROM pos_business_day WHERE branch_id = NEW.branch_id AND status = 'OPEN' FOR SHARE;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'An approval request is made only while the business day is OPEN';
+    END IF;
+    IF NEW.kind = 'BLACKLIST' THEN
+      -- Mahir parity 1.11 Amendment 1 (E-1): a customer of the request's branch who is not blacklisted (locked).
+      SELECT id, blacklisted INTO o FROM pos_customer WHERE id = NEW.customer_id AND branch_id = NEW.branch_id FOR UPDATE;
+      IF NOT FOUND OR o.blacklisted THEN
+        RAISE EXCEPTION 'A blacklist request is for a customer of its branch who is not blacklisted (PKQ-150)';
+      END IF;
+    ELSE
+      SELECT id, branch_id INTO o FROM pos_order WHERE id = NEW.order_id FOR UPDATE;
+      IF NEW.kind = 'REFUND' AND NOT EXISTS (SELECT 1 FROM pos_bill b WHERE b.id = NEW.bill_id AND b.order_id = NEW.order_id) THEN
+        RAISE EXCEPTION 'A refund request names its order''s bill';
+      END IF;
+      IF EXISTS (SELECT 1 FROM pos_credit_request WHERE order_id = NEW.order_id AND status = 'PENDING') THEN
+        RAISE EXCEPTION 'An order waiting for a credit approval gets no other request';
+      END IF;
+    END IF;
+    IF NEW.basis <> pos_approval_basis(NEW.kind, NEW.order_id, NEW.customer_id) THEN
+      RAISE EXCEPTION 'An approval request records its order as it is now';
+    END IF;
+    PERFORM pos_check_money_actor(NEW.requested_by);
+    NEW.created_at := clock_timestamp();
+    RETURN NEW;
+  END IF;
+  IF (to_jsonb(NEW) - ARRAY['status', 'decided_by', 'decided_at', 'decided_tx', 'decision_note'])
+     IS DISTINCT FROM (to_jsonb(OLD) - ARRAY['status', 'decided_by', 'decided_at', 'decided_tx', 'decision_note']) THEN
+    RAISE EXCEPTION 'An approval request keeps what was asked';
+  END IF;
+  IF OLD.status <> 'PENDING' THEN
+    RAISE EXCEPTION 'A decided approval request never changes';
+  END IF;
+  IF NEW.status = 'PENDING' THEN
+    RAISE EXCEPTION 'An approval request changes only by its decision';
+  END IF;
+  IF NEW.kind = 'BLACKLIST' THEN
+    PERFORM 1 FROM pos_customer WHERE id = NEW.customer_id FOR UPDATE;
+  ELSE
+    PERFORM 1 FROM pos_order WHERE id = NEW.order_id FOR UPDATE;
+  END IF;
+  PERFORM pos_check_money_actor(NEW.decided_by);
+  IF NEW.status = 'APPROVED' AND NEW.basis <> pos_approval_basis(NEW.kind, NEW.order_id, NEW.customer_id) THEN
+    RAISE EXCEPTION 'The order changed since the request: it is stale, ask again';
+  END IF;
+  IF NEW.status = 'STALE' AND NEW.basis = pos_approval_basis(NEW.kind, NEW.order_id, NEW.customer_id) THEN
+    RAISE EXCEPTION 'A request is stale only when its order changed';
+  END IF;
+  NEW.decided_tx := pg_current_xact_id();
+  NEW.decided_at := clock_timestamp();
+  RETURN NEW;
+END $$;
+
+-- 7d. pos_check_approval_request_state(): the 202612200010 text plus the BLACKLIST line (an approval sets exactly its
+--     one customer).
+CREATE OR REPLACE FUNCTION pos_check_approval_request_state() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  written integer;
+BEGIN
+  IF NEW.status = 'APPROVED' THEN
+    written := CASE NEW.kind
+      WHEN 'DISCOUNT' THEN (SELECT count(*) FROM pos_discount WHERE approval_request_id = NEW.id)
+      WHEN 'CANCEL' THEN (SELECT count(*) FROM pos_cancellation WHERE approval_request_id = NEW.id AND refund_id IS NULL)
+      WHEN 'BLACKLIST' THEN (SELECT count(*) FROM pos_customer WHERE blacklist_request_id = NEW.id)
+      ELSE (SELECT count(*) FROM pos_refund WHERE approval_request_id = NEW.id) END;
+    IF written <> 1 THEN
+      RAISE EXCEPTION 'Approval request %: an approval carries out exactly what was asked (one document)', NEW.request_number;
+    END IF;
+  END IF;
+  RETURN NULL;
+END $$;
+
+-- 7e. pos_guard_business_day_approvals(): the 202612200010 text; a waiting BLACKLIST request (no money, no order) does
+--     not block a day close and stays waiting across days (contract 13.1 E-7, DEFAULT (Master)).
+CREATE OR REPLACE FUNCTION pos_guard_business_day_approvals() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF OLD.status = 'OPEN' AND NEW.status = 'CLOSED'
+     AND EXISTS (SELECT 1 FROM pos_approval_request WHERE branch_id = NEW.branch_id AND status = 'PENDING' AND kind <> 'BLACKLIST') THEN
+    RAISE EXCEPTION 'A business day with requests waiting for approval cannot be closed';
+  END IF;
+  RETURN NEW;
+END $$;
+
 -- Down Migration
 -- Refuses (and changes nothing) once any 1.11 record exists: a planned rider, a delivery correction, a charge row
--- linked to a correction, a 1.11 audit action, or a customer with a blacklist reason / by / when (records, never
--- deleted). Otherwise it restores the three function bodies and the audit checks exactly as before and drops the
+-- linked to a correction, a 1.11 audit action, a customer with a blacklist reason / by / when, or a BLACKLIST approval
+-- request of any status (records, never deleted). Otherwise it restores the three function bodies and the audit checks exactly as before and drops the
 -- empty objects. Legacy blacklisted customers (flag only) do not block it: the flag is 1.2's column. The pay-first
 -- and no-credit triggers hold no data of their own; removing them changes no row.
-LOCK TABLE pos_customer, pos_order_rider_plan, pos_order_delivery_correction, pos_delivery_charge_change, pos_money_audit IN SHARE MODE;
+LOCK TABLE pos_customer, pos_order_rider_plan, pos_order_delivery_correction, pos_delivery_charge_change, pos_money_audit,
+  pos_approval_request IN SHARE MODE;
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pos_order_rider_plan) OR EXISTS (SELECT 1 FROM pos_order_delivery_correction)
      OR EXISTS (SELECT 1 FROM pos_delivery_charge_change WHERE correction_id IS NOT NULL)
      OR EXISTS (SELECT 1 FROM pos_money_audit WHERE action IN ('DELIVERY_CORRECTION', 'RIDER_PLAN'))
-     OR EXISTS (SELECT 1 FROM pos_customer WHERE blacklist_reason IS NOT NULL OR blacklisted_by IS NOT NULL OR blacklisted_at IS NOT NULL) THEN
-    RAISE EXCEPTION 'Rollback of slice 1.11 refused: blacklist reasons, planned riders or delivery corrections exist';
+     OR EXISTS (SELECT 1 FROM pos_customer WHERE blacklist_reason IS NOT NULL OR blacklisted_by IS NOT NULL OR blacklisted_at IS NOT NULL)
+     OR EXISTS (SELECT 1 FROM pos_approval_request WHERE kind = 'BLACKLIST') THEN
+    RAISE EXCEPTION 'Rollback of slice 1.11 refused: blacklist reasons or requests, planned riders or delivery corrections exist';
   END IF;
 END $$;
 
@@ -517,6 +669,95 @@ ALTER TABLE pos_money_audit
     WHEN 'RIDER_DEBT_PAYMENT' THEN action = 'RECEIVE'
     WHEN 'SPARE' THEN action IN ('USE', 'WASTE')
     ELSE action IN ('CREATE', 'UPDATE') END);
+
+-- 7. Amendment 1 (proved: no BLACKLIST request, so no order_id NULL): the three functions of 202612200010, exactly; the
+--    basis function, the index, the subject CHECK, customer_id and the kind dropped; order_id NOT NULL again.
+CREATE OR REPLACE FUNCTION pos_guard_business_day_approvals() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF OLD.status = 'OPEN' AND NEW.status = 'CLOSED'
+     AND EXISTS (SELECT 1 FROM pos_approval_request WHERE branch_id = NEW.branch_id AND status = 'PENDING') THEN
+    RAISE EXCEPTION 'A business day with requests waiting for approval cannot be closed';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE OR REPLACE FUNCTION pos_check_approval_request_state() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  written integer;
+BEGIN
+  IF NEW.status = 'APPROVED' THEN
+    written := CASE NEW.kind
+      WHEN 'DISCOUNT' THEN (SELECT count(*) FROM pos_discount WHERE approval_request_id = NEW.id)
+      WHEN 'CANCEL' THEN (SELECT count(*) FROM pos_cancellation WHERE approval_request_id = NEW.id AND refund_id IS NULL)
+      ELSE (SELECT count(*) FROM pos_refund WHERE approval_request_id = NEW.id) END;
+    IF written <> 1 THEN
+      RAISE EXCEPTION 'Approval request %: an approval carries out exactly what was asked (one document)', NEW.request_number;
+    END IF;
+  END IF;
+  RETURN NULL;
+END $$;
+CREATE OR REPLACE FUNCTION pos_guard_approval_request() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  s record;
+  o record;
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.status <> 'PENDING' OR NEW.decided_by IS NOT NULL THEN
+      RAISE EXCEPTION 'An approval request starts PENDING';
+    END IF;
+    IF NEW.shift_id IS NOT NULL THEN
+      SELECT status, cashier_id INTO s FROM pos_shift WHERE id = NEW.shift_id FOR UPDATE;
+      IF s.status IS DISTINCT FROM 'OPEN' OR s.cashier_id <> NEW.requested_by THEN
+        RAISE EXCEPTION 'A refund request names the requester''s own open shift';
+      END IF;
+    END IF;
+    PERFORM 1 FROM pos_business_day WHERE branch_id = NEW.branch_id AND status = 'OPEN' FOR SHARE;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'An approval request is made only while the business day is OPEN';
+    END IF;
+    SELECT id, branch_id INTO o FROM pos_order WHERE id = NEW.order_id FOR UPDATE;
+    IF NEW.kind = 'REFUND' AND NOT EXISTS (SELECT 1 FROM pos_bill b WHERE b.id = NEW.bill_id AND b.order_id = NEW.order_id) THEN
+      RAISE EXCEPTION 'A refund request names its order''s bill';
+    END IF;
+    IF EXISTS (SELECT 1 FROM pos_credit_request WHERE order_id = NEW.order_id AND status = 'PENDING') THEN
+      RAISE EXCEPTION 'An order waiting for a credit approval gets no other request';
+    END IF;
+    IF NEW.basis <> pos_order_fingerprint(NEW.order_id, NEW.kind <> 'DISCOUNT') THEN
+      RAISE EXCEPTION 'An approval request records its order as it is now';
+    END IF;
+    PERFORM pos_check_money_actor(NEW.requested_by);
+    NEW.created_at := clock_timestamp();
+    RETURN NEW;
+  END IF;
+  IF (to_jsonb(NEW) - ARRAY['status', 'decided_by', 'decided_at', 'decided_tx', 'decision_note'])
+     IS DISTINCT FROM (to_jsonb(OLD) - ARRAY['status', 'decided_by', 'decided_at', 'decided_tx', 'decision_note']) THEN
+    RAISE EXCEPTION 'An approval request keeps what was asked';
+  END IF;
+  IF OLD.status <> 'PENDING' THEN
+    RAISE EXCEPTION 'A decided approval request never changes';
+  END IF;
+  IF NEW.status = 'PENDING' THEN
+    RAISE EXCEPTION 'An approval request changes only by its decision';
+  END IF;
+  PERFORM 1 FROM pos_order WHERE id = NEW.order_id FOR UPDATE;
+  PERFORM pos_check_money_actor(NEW.decided_by);
+  IF NEW.status = 'APPROVED' AND NEW.basis <> pos_order_fingerprint(NEW.order_id, NEW.kind <> 'DISCOUNT') THEN
+    RAISE EXCEPTION 'The order changed since the request: it is stale, ask again';
+  END IF;
+  IF NEW.status = 'STALE' AND NEW.basis = pos_order_fingerprint(NEW.order_id, NEW.kind <> 'DISCOUNT') THEN
+    RAISE EXCEPTION 'A request is stale only when its order changed';
+  END IF;
+  NEW.decided_tx := pg_current_xact_id();
+  NEW.decided_at := clock_timestamp();
+  RETURN NEW;
+END $$;
+DROP FUNCTION pos_approval_basis(text, uuid, uuid);
+DROP INDEX pos_approval_request_one_pending_customer;
+ALTER TABLE pos_approval_request
+  DROP CONSTRAINT pos_approval_request_subject,
+  DROP CONSTRAINT pos_approval_request_customer,
+  DROP COLUMN customer_id,
+  ALTER COLUMN order_id SET NOT NULL;
+SELECT pg_temp.mahir111_set_values('pos_approval_request', 'pos_approval_request_kind_check', 'kind', ARRAY[]::text[], ARRAY['BLACKLIST']);
 
 -- 5b. The charge reset row (proved absent above).
 DROP TRIGGER pos_delivery_charge_change_reset_guard ON pos_delivery_charge_change;
@@ -678,4 +919,5 @@ END $$;
 DROP TRIGGER pos_customer_blacklist_guard ON pos_customer;
 DROP FUNCTION pos_guard_customer_blacklist();
 DROP INDEX pos_customer_blacklisted_idx;
-ALTER TABLE pos_customer DROP COLUMN blacklisted_at, DROP COLUMN blacklisted_by, DROP COLUMN blacklist_reason;
+ALTER TABLE pos_customer DROP COLUMN blacklist_request_id, DROP COLUMN blacklist_approved_by, DROP COLUMN blacklisted_at,
+  DROP COLUMN blacklisted_by, DROP COLUMN blacklist_reason;

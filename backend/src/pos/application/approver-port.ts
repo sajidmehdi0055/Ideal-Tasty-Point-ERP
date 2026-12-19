@@ -12,8 +12,12 @@ import type { ApproverInput } from '../domain/order-schemas.js';
 export interface ApproverMeta { ip: string | null; userAgent: string | null }
 export interface ApproverCheck {
   caller: AuthContext; username: string; password: string;
-  /** Mahir 1.10 (mahir-1.10-top-bar-contract.md 4 H-1): a cash handover's receiver is checked by the same port. */
-  permission: 'pos.discount.approve' | 'pos.shift.manage'; purpose: 'DISCOUNT' | 'CASH_HANDOVER'; orderId: string | null; shiftId: string | null;
+  /**
+   * Mahir 1.10 (mahir-1.10-top-bar-contract.md 4 H-1): a cash handover's receiver is checked by the same port. Mahir
+   * 1.11 Amendment 1 (contract 13.4): a Cashier's blacklist (customer.credit.manage, BLACKLIST, the customer in the audit).
+   */
+  permission: 'pos.discount.approve' | 'pos.shift.manage' | 'customer.credit.manage'; purpose: 'DISCOUNT' | 'CASH_HANDOVER' | 'BLACKLIST';
+  orderId: string | null; shiftId: string | null; customerId?: string;
 }
 export interface Approver { id: string; display_name: string }
 export type ApproverVerifier = (check: ApproverCheck, meta: ApproverMeta) => Promise<Approver>;
@@ -21,8 +25,8 @@ export type ApproverVerifier = (check: ApproverCheck, meta: ApproverMeta) => Pro
 /** What a route hands its service for the approver path: the port (absent in apps without identity) and the caller's request meta. */
 export interface CounterApproval { verifier: ApproverVerifier | undefined; meta: ApproverMeta }
 
-export const approverNotNeeded = () =>
-  new AppError(400, 'APPROVER_NOT_NEEDED', 'You may give this discount yourself; do not send an approver');
+export const approverNotNeeded = (message = 'You may give this discount yourself; do not send an approver') =>
+  new AppError(400, 'APPROVER_NOT_NEEDED', message);
 export const approverPasswordRequired = () =>
   new AppError(409, 'APPROVER_PASSWORD_REQUIRED', 'The approver must type the password again');
 export const approverCheckUnavailable = () =>
@@ -46,6 +50,8 @@ export async function checkCounterApprover<R>(input: {
   replay: () => Promise<R | null>;
   /** Mahir 1.10: what is checked (the discount callers pass pos.discount.approve, DISCOUNT, null). */
   permission: ApproverCheck['permission']; purpose: ApproverCheck['purpose']; shiftId: string | null;
+  /** Mahir 1.11 Amendment 1: the customer of a blacklist (audit details customer_id). */
+  customerId?: string;
 }): Promise<{ replay: R } | { approver: Approver }> {
   const stored = await input.replay();
   if (stored !== null) return { replay: stored };
@@ -55,7 +61,7 @@ export async function checkCounterApprover<R>(input: {
   if (!verifier) throw approverCheckUnavailable();
   const approver = await verifier({
     caller: input.auth, username: input.approver.username, password, permission: input.permission, purpose: input.purpose, orderId: input.orderId,
-    shiftId: input.shiftId,
+    shiftId: input.shiftId, ...(input.customerId !== undefined ? { customerId: input.customerId } : {}),
   }, input.counter!.meta);
   return { approver };
 }

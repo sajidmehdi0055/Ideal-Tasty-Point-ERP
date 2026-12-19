@@ -119,7 +119,8 @@ export const approvalDecisionSchema = z.object({
 export const APPROVAL_STATUSES = ['PENDING', 'APPROVED', 'REJECTED', 'WITHDRAWN', 'STALE'] as const;
 export const approvalRequestsQuerySchema = z.object({
   status: z.enum(APPROVAL_STATUSES).default('PENDING'),
-  kind: z.enum(['DISCOUNT', 'CANCEL', 'REFUND']).optional(),
+  /** Mahir 1.11 Amendment 1: BLACKLIST lists the waiting blacklists (contract 13.4). */
+  kind: z.enum(['DISCOUNT', 'CANCEL', 'REFUND', 'BLACKLIST']).optional(),
   limit: limitParam.default(PAGE_DEFAULT_LIMIT),
   cursor: cursorParam(z.tuple([timestampText, z.uuid()])).optional(),
 }).strict();

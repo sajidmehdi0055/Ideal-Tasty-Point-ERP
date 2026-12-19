@@ -32,6 +32,16 @@ const shapes = async () => ({
   action: await constraintDef('pos_money_audit', 'pos_money_audit_action'), entity: await constraintDef('pos_money_audit', 'pos_money_audit_entity_type_check'),
   customer: await columns('pos_customer'), charge_change: await columns('pos_delivery_charge_change'),
   tables: (await h.admin.query(`SELECT to_regclass('pos_order_rider_plan')::text AS p, to_regclass('pos_order_delivery_correction')::text AS c`)).rows[0],
+  // Amendment 1 (contract 13.3): the BLACKLIST kind, the basis function, the three re-created approval functions.
+  guard_blacklist: await fn('pos_guard_customer_blacklist'), guard_approval: await fn('pos_guard_approval_request'),
+  approval_state: await fn('pos_check_approval_request_state'), day_approvals: await fn('pos_guard_business_day_approvals'),
+  basis: await fn('pos_approval_basis'), approval: await columns('pos_approval_request'),
+  kind: await constraintDef('pos_approval_request', 'pos_approval_request_kind_check'),
+  subject: await constraintDef('pos_approval_request', 'pos_approval_request_subject'),
+  order_nullable: (await h.admin.query(`SELECT is_nullable FROM information_schema.columns WHERE table_schema = $1 AND table_name = 'pos_approval_request'
+    AND column_name = 'order_id'`, [h.schema])).rows[0].is_nullable as string,
+  approval_indexes: (await h.admin.query(`SELECT indexname FROM pg_indexes WHERE schemaname = $1 AND tablename = 'pos_approval_request' ORDER BY indexname`,
+    [h.schema])).rows.map(r => r.indexname as string),
   triggers: (await h.admin.query(`SELECT t.tgname FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace
     WHERE n.nspname = $1 AND NOT t.tgisinternal AND (t.tgname LIKE '%blacklist%' OR t.tgname LIKE '%reset_guard%') ORDER BY t.tgname`, [h.schema]))
     .rows.map(r => r.tgname as string),
@@ -100,7 +110,14 @@ describe(`migration ${MIGRATION}`, () => {
     await runAuthoritativeMigrateDownTo(url(), h.schema, MIGRATION);
     expect(await latest()).toBe(MIGRATION);
     const widened = await shapes();
-    expect(widened.customer.slice(-3)).toEqual(['blacklist_reason', 'blacklisted_by', 'blacklisted_at']);
+    expect(widened.customer.slice(-5)).toEqual(['blacklist_reason', 'blacklisted_by', 'blacklisted_at', 'blacklist_approved_by', 'blacklist_request_id']);
+    expect(widened.approval.at(-1)).toBe('customer_id');
+    expect([widened.order_nullable, widened.basis !== null, widened.kind, widened.subject]).toEqual(['YES', true, expect.stringContaining(`'BLACKLIST'::text`),
+      expect.stringContaining('BLACKLIST')]);
+    expect(widened.approval_indexes).toContain('pos_approval_request_one_pending_customer');
+    expect(widened.guard_approval).toContain('pos_approval_basis(NEW.kind, NEW.order_id, NEW.customer_id)');
+    expect(widened.day_approvals).toContain(`kind <> 'BLACKLIST'`);
+    expect(widened.approval_state).toContain('blacklist_request_id = NEW.id');
     expect(widened.charge_change.at(-1)).toBe('correction_id');
     expect(widened.tables).toEqual({ p: 'pos_order_rider_plan', c: 'pos_order_delivery_correction' });
     expect(widened.guard_order).toContain('pos_order_delivery_corrected(OLD, NEW)');
@@ -117,7 +134,14 @@ describe(`migration ${MIGRATION}`, () => {
     // Down without 1.11 records: no tables, columns, triggers or helpers; the guards and audit checks of before.
     await runAuthoritativeMigrateDown(url(), h.schema);
     const restored = await shapes();
-    expect(restored.customer).toEqual(widened.customer.slice(0, -3));
+    expect(restored.customer).toEqual(widened.customer.slice(0, -5));
+    expect(restored.approval).toEqual(widened.approval.slice(0, -1));
+    expect([restored.order_nullable, restored.basis, restored.subject, restored.guard_blacklist]).toEqual(['NO', null, '', null]);
+    expect(restored.kind).not.toMatch(/BLACKLIST/);
+    expect(restored.approval_indexes).not.toContain('pos_approval_request_one_pending_customer');
+    for (const body of [restored.guard_approval, restored.approval_state, restored.day_approvals]) expect(body).not.toMatch(/BLACKLIST|pos_approval_basis/);
+    // The three approval functions are the 202612200010 texts exactly (their source compared as written).
+    expect(restored.guard_approval).toContain(`IF NEW.basis <> pos_order_fingerprint(NEW.order_id, NEW.kind <> 'DISCOUNT') THEN`);
     expect(restored.charge_change).toEqual(widened.charge_change.slice(0, -1));
     expect([restored.tables, restored.triggers, restored.planned, restored.corrected]).toEqual([{ p: null, c: null }, [], null, null]);
     for (const guard of [restored.guard_order, restored.guard_delivery, restored.guard_customer]) {
@@ -147,6 +171,16 @@ describe(`migration ${MIGRATION}`, () => {
     await runAuthoritativeMigrate(url(), h.schema);
     await applyRuntimeGrants(h.admin, h.role, h.schema);
     expect(await shapes()).toEqual(widened);
+
+    // Amendment 1: a BLACKLIST request (of any status; here withdrawn, no customer touched) refuses Down, which changes nothing.
+    const target = (await h.ok('Cashier', 'POST', '/api/pos/customers/counter', { name: uniq('Asked'), phone: nextPhone() })).json();
+    const request = await h.call('Cashier', 'PUT', `/api/pos/customers/${target.id}/blacklist`, { blacklisted: true, reason: 'Fake orders' });
+    expect(request.statusCode, request.body).toBe(202);
+    await h.ok('Cashier', 'POST', `/api/pos/approval-requests/${request.json().approval_request.id}/withdraw`, {}, 200);
+    expect(await h.count(`SELECT count(*) AS n FROM pos_customer WHERE blacklist_reason IS NOT NULL OR blacklisted_by IS NOT NULL`)).toBe(0);
+    await expect(runAuthoritativeMigrateDown(url(), h.schema)).rejects.toMatchObject({
+      stderr: expect.stringMatching(/^error: Rollback of slice 1\.11 refused: blacklist reasons or requests, planned riders or delivery corrections exist$/m) });
+    expect([await latest(), await shapes()]).toEqual([MIGRATION, widened]);
   }, 300_000);
 
   it('blacklist columns: set with a reason and by whom, never edited in place, CHECKed; the runtime role cannot stamp the time', async () => {
@@ -289,10 +323,85 @@ describe(`migration ${MIGRATION}`, () => {
       reason: 'Reset to area', changed_by: h.users.Cashier!.id, correction_id: id })).toMatch(/resets the charge to the new area's charge/);
   });
 
+  it('Amendment 1 proofs (13.3): the BLACKLIST request and the customer link hold in the database; a waiting one does not block the day close', async () => {
+    const cashier = h.users.Cashier!.id;
+    const manager = h.users.Manager!.id;
+    const c = (await h.ok('Cashier', 'POST', '/api/pos/customers/counter', { name: uniq('Proof'), phone: nextPhone() })).json() as Json;
+    const other = (await h.ok('Cashier', 'POST', '/api/pos/customers/counter', { name: uniq('Proof'), phone: nextPhone() })).json() as Json;
+    const order = await f.send('Cashier', deliveryTo(gulberg));
+    /** Statements in one transaction (rolled back), as the owner or the runtime role; the error message of the first failing one, or null. */
+    const tx = async (steps: [string, unknown[]][], runtime = false): Promise<string | null> => {
+      const client = await (runtime ? h.runtime : h.admin).connect();
+      try {
+        await client.query('BEGIN');
+        try {
+          for (const [sql, params] of steps) await client.query(sql, params);
+          await client.query('SET CONSTRAINTS ALL IMMEDIATE');
+        } catch (error) {
+          return (error as Error).message;
+        }
+        return null;
+      } finally {
+        await client.query('ROLLBACK');
+        client.release();
+      }
+    };
+    let number = 900_000 + Math.floor(Math.random() * 50_000);
+    const ask = (customer: string | null, extra: Json = {}, id: string = randomUUID()): [string, unknown[]] => {
+      const values: Json = { id, branch_id: 'branch-main', request_number: (number += 1), kind: 'BLACKLIST', order_id: null, customer_id: customer,
+        requested_by: cashier, action: JSON.stringify({ reason: 'Fake orders' }), amount: '0', bill_total_before: '0', bill_total_after: '0',
+        reason: 'Fake orders', ...extra };
+      const names = Object.keys(values);
+      const at = names.length;
+      return [`INSERT INTO pos_approval_request (${names.join(', ')}, basis) VALUES (${names.map((_, i) => `$${i + 1}`).join(', ')},
+        COALESCE(pos_approval_basis($${at + 1}, $${at + 2}::uuid, $${at + 3}::uuid), md5('x')))`,
+      [...names.map(n => values[n]), values.kind, values.order_id, values.customer_id]];
+    };
+    const decide = (id: string, status = 'APPROVED', by = manager): [string, unknown[]] =>
+      ['UPDATE pos_approval_request SET status = $2, decided_by = $3 WHERE id = $1', [id, status, by]];
+    const set = (customer: string, extra: Json = {}): [string, unknown[]] => {
+      const values: Json = { blacklisted: true, blacklist_reason: 'Fake orders', blacklisted_by: cashier, blacklist_approved_by: manager, ...extra };
+      const names = Object.keys(values);
+      return [`UPDATE pos_customer SET ${names.map((n, i) => `${n} = $${i + 2}`).join(', ')} WHERE id = $1`, [customer, ...names.map(n => values[n])]];
+    };
+
+    // A valid request, approved with its one effect: accepted, also for the runtime role (grants).
+    const id = randomUUID();
+    expect(await tx([ask(c.id, {}, id), decide(id), set(c.id, { blacklist_request_id: id })])).toBeNull();
+    expect(await tx([ask(c.id, {}, id), decide(id), set(c.id, { blacklist_request_id: id })], true)).toBeNull();
+    // The request: a customer of its branch who is not blacklisted; one waiting per customer; no order, bill, shift or money; order kinds keep their order.
+    expect(await tx([ask(randomUUID())])).toMatch(/customer of its branch who is not blacklisted/);
+    expect(await tx([set(c.id, { blacklist_approved_by: null }), ask(c.id)])).toMatch(/customer of its branch who is not blacklisted/);
+    expect(await tx([ask(c.id), ask(c.id)])).toMatch(/pos_approval_request_one_pending_customer/);
+    expect(await tx([ask(c.id, { order_id: order.id })])).toMatch(/pos_approval_request_subject/);
+    expect(await tx([ask(c.id, { amount: '10' })])).toMatch(/pos_approval_request_subject/);
+    expect(await tx([ask(c.id, { kind: 'DISCOUNT' })])).toMatch(/pos_approval_request_subject/);
+    expect(await tx([ask(null, { kind: 'DISCOUNT', order_id: null })])).toMatch(/pos_approval_request_subject/);
+    // APPROVED without its effect -> refused at COMMIT; the effect must be exactly the approved request's.
+    expect(await tx([ask(c.id, {}, id), decide(id)])).toMatch(/exactly what was asked/);
+    expect(await tx([ask(c.id, {}, id), decide(id), set(other.id, { blacklist_request_id: id })])).toMatch(/set by its approval/);
+    expect(await tx([ask(c.id, {}, id), decide(id), set(c.id, { blacklist_request_id: id, blacklist_reason: 'Other words' })])).toMatch(/set by its approval/);
+    expect(await tx([ask(c.id, {}, id), decide(id), set(c.id, { blacklist_request_id: id, blacklisted_by: h.users.Owner!.id })]))
+      .toMatch(/set by its approval/);
+    expect(await tx([ask(c.id, {}, id), decide(id, 'REJECTED'), set(c.id, { blacklist_request_id: id })])).toMatch(/set by its approval/);
+    expect(await tx([ask(c.id, {}, id), set(c.id, { blacklist_request_id: id })])).toMatch(/set by its approval/);
+    // While one waits, no other set (E-6 backstop); approver = requester refused; a request link needs an approver.
+    expect(await tx([ask(c.id), set(c.id, { blacklisted_by: manager, blacklist_approved_by: null })])).toMatch(/waiting for approval: decide it first/);
+    expect(await tx([set(c.id, { blacklist_approved_by: cashier })])).toMatch(/pos_customer_blacklist_not_self/);
+    expect(await tx([ask(c.id, {}, id), decide(id), set(c.id, { blacklist_request_id: id, blacklist_approved_by: null })]))
+      .toMatch(/pos_customer_blacklist_request_approved|set by its approval/);
+    // Stays blacklisted: the approval is not edited either.
+    expect(await tx([set(c.id), ['UPDATE pos_customer SET blacklist_approved_by = NULL WHERE id = $1', [c.id]]])).toMatch(/not edited/);
+    // A waiting BLACKLIST request does not block a day close (DEFAULT (Master)): the approvals guard (first by name) lets it pass.
+    const day = (await h.admin.query(`SELECT id FROM pos_business_day WHERE status = 'OPEN' AND branch_id = 'branch-main'`)).rows[0].id as string;
+    const close = await tx([ask(c.id), ["UPDATE pos_business_day SET status = 'CLOSED', closed_by = $2 WHERE id = $1", [day, manager]]]);
+    expect(close ?? '').not.toMatch(/requests waiting for approval/);
+  });
+
   it('Down refuses (and changes nothing) once a 1.11 record exists', async () => {
     const widened = await shapes();
     await expect(runAuthoritativeMigrateDown(url(), h.schema)).rejects.toMatchObject({
-      stderr: expect.stringMatching(/^error: Rollback of slice 1\.11 refused: blacklist reasons, planned riders or delivery corrections exist$/m) });
+      stderr: expect.stringMatching(/^error: Rollback of slice 1\.11 refused: blacklist reasons or requests, planned riders or delivery corrections exist$/m) });
     expect([await latest(), await shapes()]).toEqual([MIGRATION, widened]);
   }, 60_000);
 });

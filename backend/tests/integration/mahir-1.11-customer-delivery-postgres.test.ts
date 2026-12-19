@@ -1,5 +1,6 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { hashPassword } from '../../src/identity/crypto/password.js';
 import { mapDeliveryAreaRace } from '../../src/pos/persistence/pg-pos-order-repository.js';
 import { mapRiderRace } from '../../src/pos/persistence/rider-race.js';
 import { BRANCH, createHarness, uniq } from './helpers/pos2-harness.js';
@@ -60,6 +61,7 @@ beforeAll(async () => {
   await h.setUp();
   await h.addUser('Manager', 'MANAGER');
   await h.addUser('Cashier', 'CASHIER');
+  await h.addUser('Cashier2', 'CASHIER');
   await h.addUser('NoHandover', 'CASHIER', { overrides: [['pos.delivery.handover', 'DENY']] });
   await h.addUser('NoChargeEdit', 'CASHIER', { overrides: [['pos.delivery.charge.edit', 'DENY']] });
   await h.addUser('Other', 'OWNER', { branch: 'branch-other' });
@@ -77,16 +79,16 @@ beforeAll(async () => {
 afterAll(async () => { await h.tearDown(); });
 
 describe('B2 blacklist set / remove; A2 / A7 through the same write (D-5 – D-7)', () => {
-  it('Cashier sets with a reason (audit, by = Cashier); again 409; no reason 400; Cashier removes 403; Manager removes; again no write; other branch 404', async () => {
+  it('Manager sets with a reason (audit, by = Manager); again 409; no reason 400; Cashier removes 403; Manager removes; again no write; other branch 404', async () => {
     const c = await counterCustomer();
-    const set = await blacklist('Cashier', c.id, { blacklisted: true, reason: ' Fake orders ' });
+    const set = await blacklist('Manager', c.id, { blacklisted: true, reason: ' Fake orders ' });
     expect(set.statusCode, set.body).toBe(200);
     expect(set.json()).toMatchObject({ id: c.id, blacklisted: true, blacklist_reason: 'Fake orders', blacklisted_by_name: expect.any(String),
       blacklisted_at: expect.any(String) });
     expect(set.json()).not.toHaveProperty('credit_limit');
-    expect((await customerAudit(c.id)).slice(1)).toEqual([{ action: 'UPDATE', actor_id: h.users.Cashier!.id,
+    expect((await customerAudit(c.id)).slice(1)).toEqual([{ action: 'UPDATE', actor_id: h.users.Manager!.id,
       before_data: { blacklisted: false, blacklist_reason: null, blacklisted_by: null },
-      after_data: { blacklisted: true, blacklist_reason: 'Fake orders', blacklisted_by: h.users.Cashier!.id } }]);
+      after_data: { blacklisted: true, blacklist_reason: 'Fake orders', blacklisted_by: h.users.Manager!.id } }]);
     const again = await blacklist('Manager', c.id, { blacklisted: true, reason: 'Another reason' });
     expect([again.statusCode, again.json().error, again.json().customer.blacklist_reason]).toEqual([409, 'ALREADY_BLACKLISTED', 'Fake orders']);
     expect(again.json().customer).not.toHaveProperty('credit_limit');
@@ -96,7 +98,7 @@ describe('B2 blacklist set / remove; A2 / A7 through the same write (D-5 – D-7
     expect([removed.statusCode, removed.json()]).toEqual([200, expect.objectContaining({ blacklisted: false, blacklist_reason: null, blacklisted_by_name: null,
       blacklisted_at: null })]);
     expect((await customerAudit(c.id)).at(-1)).toEqual({ action: 'UPDATE', actor_id: h.users.Manager!.id,
-      before_data: { blacklisted: true, blacklist_reason: 'Fake orders', blacklisted_by: h.users.Cashier!.id },
+      before_data: { blacklisted: true, blacklist_reason: 'Fake orders', blacklisted_by: h.users.Manager!.id },
       after_data: { blacklisted: false, blacklist_reason: null, blacklisted_by: null } });
     const audits = (await customerAudit(c.id)).length;
     expect((await blacklist('Manager', c.id, { blacklisted: false })).statusCode).toBe(200);
@@ -121,12 +123,178 @@ describe('B2 blacklist set / remove; A2 / A7 through the same write (D-5 – D-7
   });
 });
 
+/* ---------- Amendment 1 (contract 13, PKQ-150): a Cashier's blacklist waits for a Manager / Owner ---------- */
+
+const passwords: Record<string, string> = {};
+async function setPassword(who: string) {
+  passwords[who] = randomBytes(18).toString('base64url');
+  await h.admin.query('UPDATE app_user SET password_hash = $2 WHERE id = $1', [h.users[who]!.id, await hashPassword(passwords[who]!)]);
+}
+const approverOf = (who: string, password: string | null = passwords[who]!) =>
+  ({ username: h.users[who]!.username, ...(password === null ? {} : { password }) });
+const decideRequest = (who: string, id: string, decision: string) => h.call(who, 'POST', `/api/pos/approval-requests/${id}/decision`, { decision });
+const requestRow = async (id: string) => (await h.admin.query(
+  'SELECT kind, status, order_id, customer_id, requested_by, decided_by, reason, amount::text AS amount FROM pos_approval_request WHERE id = $1', [id])).rows[0];
+const customerRow = async (id: string) => (await h.admin.query(`SELECT blacklisted, blacklist_reason, blacklisted_by, blacklist_approved_by, blacklist_request_id
+  FROM pos_customer WHERE id = $1`, [id])).rows[0];
+const requestAudit = async (id: string) => (await h.admin.query(
+  `SELECT action, actor_id, after_data FROM pos_money_audit WHERE entity_type = 'APPROVAL_REQUEST' AND entity_id = $1 ORDER BY occurred_at, id`, [id])).rows;
+const outbox = async (id: string) => (await h.admin.query(`SELECT event_type, facts FROM outbox_event WHERE entity_id = $1 ORDER BY entity_seq`, [id])).rows;
+const NOT_BLACKLISTED = { blacklisted: false, blacklist_reason: null, blacklisted_by: null, blacklist_approved_by: null, blacklist_request_id: null };
+
+describe('Amendment 1: a Cashier\'s blacklist waits for a Manager / Owner (E-1 – E-8)', () => {
+  beforeAll(async () => { for (const who of ['Manager', 'Cashier', 'Cashier2']) await setPassword(who); });
+
+  it('Cashier without approver -> 202, customer unchanged (orders as before); retry 202 same request; E-6 409s; list / get by role; Manager approves', async () => {
+    const c = await counterCustomer();
+    const asked = await blacklist('Cashier', c.id, { blacklisted: true, reason: ' Fake orders ' });
+    expect(asked.statusCode, asked.body).toBe(202);
+    const request = asked.json().approval_request;
+    expect(request).toMatchObject({ kind: 'BLACKLIST', status: 'PENDING', order: null, customer: { id: c.id, name: c.name, phone: c.phone },
+      reason: 'Fake orders', action: { reason: 'Fake orders' }, amount: '0.00', bill_total_before: '0.00', bill_total_after: '0.00', bill_number: null,
+      summary: `Blacklist: ${c.name}`, requested_by_name: expect.any(String) });
+    expect(asked.json().customer).toMatchObject({ id: c.id, blacklisted: false, blacklist_reason: null });
+    expect(asked.json().customer).not.toHaveProperty('credit_limit');
+    expect(await customerRow(c.id)).toEqual(NOT_BLACKLISTED);
+    expect(await requestRow(request.id)).toEqual({ kind: 'BLACKLIST', status: 'PENDING', order_id: null, customer_id: c.id, requested_by: h.users.Cashier!.id,
+      decided_by: null, reason: 'Fake orders', amount: '0.00' });
+    expect(await requestAudit(request.id)).toEqual([{ action: 'REQUEST', actor_id: h.users.Cashier!.id, after_data: {
+      request_number: request.request_number, kind: 'BLACKLIST', customer_id: c.id, action: { reason: 'Fake orders' }, basis: expect.stringMatching(/^[0-9a-f]{32}$/),
+      reason: 'Fake orders' } }]);
+    expect(await outbox(request.id)).toEqual([{ event_type: 'pos.blacklist_approval_needed', facts: { request_id: request.id,
+      request_number: request.request_number, kind: 'BLACKLIST', customer_name: c.name, requested_by_name: request.requested_by_name, reason: 'Fake orders' } }]);
+    // E-1: nothing changes for him meanwhile — an unpaid DELIVERY is sent.
+    expect((await sendOrder('Cashier', deliveryBody(c.id, gulberg))).statusCode).toBe(201);
+
+    // A retry (same requester, same reason) answers the same request; nothing written.
+    const again = await blacklist('Cashier', c.id, { blacklisted: true, reason: 'Fake orders' });
+    expect([again.statusCode, again.json().approval_request.id]).toEqual([202, request.id]);
+    expect(await h.count(`SELECT count(*) AS n FROM pos_approval_request WHERE customer_id = $1`, [c.id])).toBe(1);
+    // E-6: any other set while it waits -> 409 APPROVAL_PENDING (another reason, another Cashier, the Manager directly, A7, the password path).
+    for (const [who, body] of [['Cashier', { blacklisted: true, reason: 'Other words' }], ['Cashier2', { blacklisted: true, reason: 'Fake orders' }],
+      ['Manager', { blacklisted: true, reason: 'Fake orders' }], ['Cashier', { blacklisted: true, reason: 'Other words', approver: approverOf('Manager') }]] as const) {
+      const refused = await blacklist(who, c.id, body);
+      expect([who, refused.statusCode, refused.json().error, refused.json().approval_request]).toEqual([who, 409, 'APPROVAL_PENDING',
+        { id: request.id, request_number: request.request_number, kind: 'BLACKLIST', status: 'PENDING', requested_by_name: request.requested_by_name,
+          created_at: request.created_at }]);
+    }
+    const patched = await h.call('Manager', 'PATCH', `/api/pos/customers/${c.id}`, { blacklisted: true, blacklist_reason: 'Never pays' });
+    expect([patched.statusCode, patched.json().error]).toEqual([409, 'APPROVAL_PENDING']);
+    expect(await customerRow(c.id)).toEqual(NOT_BLACKLISTED);
+
+    // The list and the read: the requester sees his own, another Cashier nothing, the approver everything with `now`.
+    const list = async (who: string) => (await h.ok(who, 'GET', '/api/pos/approval-requests?kind=BLACKLIST')).json().map((r: Json) => r.id);
+    expect(await list('Cashier')).toContain(request.id);
+    expect(await list('Cashier2')).not.toContain(request.id);
+    expect(await list('Manager')).toContain(request.id);
+    expect((await h.call('Cashier2', 'GET', `/api/pos/approval-requests/${request.id}`)).statusCode).toBe(404);
+    expect((await h.ok('Cashier', 'GET', `/api/pos/approval-requests/${request.id}`)).json()).not.toHaveProperty('now');
+    const seen = (await h.ok('Manager', 'GET', `/api/pos/approval-requests/${request.id}`)).json();
+    expect(seen.now).toEqual({ stale: false, customer: expect.objectContaining({ id: c.id, blacklisted: false }) });
+
+    // Nobody decides his own; a Cashier decides none.
+    expect((await decideRequest('Cashier', request.id, 'APPROVE')).statusCode).toBe(403);
+    expect((await decideRequest('Cashier2', request.id, 'APPROVE')).statusCode).toBe(403);
+    const approved = await decideRequest('Manager', request.id, 'APPROVE');
+    expect(approved.statusCode, approved.body).toBe(200);
+    expect(approved.json().approval_request).toMatchObject({ id: request.id, status: 'APPROVED', decided_by_name: expect.any(String) });
+    expect(approved.json().customer).toMatchObject({ id: c.id, blacklisted: true, blacklist_reason: 'Fake orders', blacklisted_by_name: request.requested_by_name });
+    expect(approved.json()).not.toHaveProperty('order');
+    expect(await customerRow(c.id)).toEqual({ blacklisted: true, blacklist_reason: 'Fake orders', blacklisted_by: h.users.Cashier!.id,
+      blacklist_approved_by: h.users.Manager!.id, blacklist_request_id: request.id });
+    expect((await customerAudit(c.id)).at(-1)).toEqual({ action: 'UPDATE', actor_id: h.users.Manager!.id,
+      before_data: { blacklisted: false, blacklist_reason: null, blacklisted_by: null },
+      after_data: { blacklisted: true, blacklist_reason: 'Fake orders', blacklisted_by: h.users.Cashier!.id, blacklist_approved_by: h.users.Manager!.id,
+        approval_request_number: request.request_number } });
+    expect((await requestAudit(request.id)).map(r => [r.action, r.actor_id])).toEqual([['REQUEST', h.users.Cashier!.id], ['APPROVE', h.users.Manager!.id]]);
+    expect((await outbox(request.id)).map(r => r.event_type)).toEqual(['pos.blacklist_approval_needed', 'pos.blacklist_approval_resolved']);
+    // D-2 … D-4 apply now.
+    const send = await sendOrder('Cashier', deliveryBody(c.id, gulberg));
+    expect([send.statusCode, send.json().rule]).toEqual([409, 'PAY_FIRST']);
+    expect((await decideRequest('Manager', request.id, 'REJECT')).json().error).toBe('ALREADY_DECIDED');
+    // E-2: only a Manager / Owner removes it; removal clears the approval too.
+    expect((await blacklist('Cashier', c.id, { blacklisted: false })).statusCode).toBe(403);
+    expect((await blacklist('Manager', c.id, { blacklisted: false })).statusCode).toBe(200);
+    expect(await customerRow(c.id)).toEqual(NOT_BLACKLISTED);
+  });
+
+  it('reject and withdraw change nothing; another user cannot withdraw; a customer changed since -> 409 APPROVAL_STALE', async () => {
+    const c = await counterCustomer();
+    const first = (await blacklist('Cashier', c.id, { blacklisted: true, reason: 'Fake orders' })).json().approval_request;
+    const rejected = await decideRequest('Manager', first.id, 'REJECT');
+    expect([rejected.statusCode, rejected.json().approval_request.status, rejected.json().customer.blacklisted]).toEqual([200, 'REJECTED', false]);
+    expect(await customerRow(c.id)).toEqual(NOT_BLACKLISTED);
+    const second = (await blacklist('Cashier', c.id, { blacklisted: true, reason: 'Fake orders' })).json().approval_request;
+    expect(second.id).not.toBe(first.id);
+    expect((await h.call('Cashier2', 'POST', `/api/pos/approval-requests/${second.id}/withdraw`, {})).statusCode).toBe(404);
+    expect((await h.call('Manager', 'POST', `/api/pos/approval-requests/${second.id}/withdraw`, {})).statusCode).toBe(404);
+    const withdrawn = await h.call('Cashier', 'POST', `/api/pos/approval-requests/${second.id}/withdraw`, {});
+    expect([withdrawn.statusCode, withdrawn.json().approval_request.status, withdrawn.json().customer.id]).toEqual([200, 'WITHDRAWN', c.id]);
+    expect(await customerRow(c.id)).toEqual(NOT_BLACKLISTED);
+    expect((await outbox(second.id)).map(r => r.event_type)).toEqual(['pos.blacklist_approval_needed', 'pos.blacklist_approval_resolved']);
+
+    const third = (await blacklist('Cashier', c.id, { blacklisted: true, reason: 'Fake orders' })).json().approval_request;
+    await h.ok('Manager', 'PATCH', `/api/pos/customers/${c.id}`, { active: false }, 200);
+    expect((await h.ok('Manager', 'GET', `/api/pos/approval-requests/${third.id}`)).json().now.stale).toBe(true);
+    const stale = await decideRequest('Manager', third.id, 'APPROVE');
+    expect([stale.statusCode, stale.json().error, stale.json().approval_request.status, stale.json().customer.id]).toEqual([409, 'APPROVAL_STALE', 'STALE', c.id]);
+    expect(await customerRow(c.id)).toEqual(NOT_BLACKLISTED);
+    expect((await blacklist('Cashier', randomUUID(), { blacklisted: true, reason: 'Fake orders' })).statusCode).toBe(404);
+  });
+
+  it('Manager / Owner password at the counter -> 200 at once (APPROVER_VERIFIED with customer_id); refusals write nothing; a Manager sends none', async () => {
+    const c = await counterCustomer();
+    const refusals = [
+      [approverOf('Manager', 'wrong-password-x1'), 403, 'APPROVER_NOT_ACCEPTED'], [approverOf('Cashier2'), 403, 'APPROVER_NOT_ACCEPTED'],
+      [approverOf('Cashier'), 403, 'APPROVER_NOT_ACCEPTED'], [approverOf('Manager', null), 409, 'APPROVER_PASSWORD_REQUIRED'],
+    ] as const;
+    for (const [approver, status, error] of refusals) {
+      const refused = await blacklist('Cashier', c.id, { blacklisted: true, reason: 'Fake orders', approver });
+      expect([refused.statusCode, refused.json().error]).toEqual([status, error]);
+    }
+    expect(await customerRow(c.id)).toEqual(NOT_BLACKLISTED);
+    expect(await h.count(`SELECT count(*) AS n FROM pos_approval_request WHERE customer_id = $1`, [c.id])).toBe(0);
+    const notNeeded = await blacklist('Manager', c.id, { blacklisted: true, reason: 'Fake orders', approver: approverOf('Cashier') });
+    expect([notNeeded.statusCode, notNeeded.json().error]).toEqual([400, 'APPROVER_NOT_NEEDED']);
+    const done = await blacklist('Cashier', c.id, { blacklisted: true, reason: 'Fake orders', approver: approverOf('Manager') });
+    expect(done.statusCode, done.body).toBe(200);
+    expect(done.json()).toMatchObject({ id: c.id, blacklisted: true, blacklist_reason: 'Fake orders' });
+    expect(await customerRow(c.id)).toEqual({ blacklisted: true, blacklist_reason: 'Fake orders', blacklisted_by: h.users.Cashier!.id,
+      blacklist_approved_by: h.users.Manager!.id, blacklist_request_id: null });
+    expect((await customerAudit(c.id)).at(-1)).toMatchObject({ actor_id: h.users.Cashier!.id,
+      after_data: { blacklisted: true, blacklisted_by: h.users.Cashier!.id, blacklist_approved_by: h.users.Manager!.id, approval_request_number: null } });
+    const verified = (await h.admin.query(`SELECT actor_user_id, details FROM identity_audit WHERE event_type = 'APPROVER_VERIFIED'
+      AND details ->> 'customer_id' = $1`, [c.id])).rows;
+    expect(verified).toEqual([{ actor_user_id: h.users.Cashier!.id,
+      details: { purpose: 'BLACKLIST', order_id: null, customer_id: c.id, caller_session_id: expect.any(String) } }]);
+    const failed = (await h.admin.query(`SELECT details FROM identity_audit WHERE event_type = 'LOGIN_FAILED' AND details ->> 'customer_id' = $1`, [c.id])).rows;
+    expect(failed.length).toBeGreaterThanOrEqual(2);
+    expect(JSON.stringify(failed)).not.toContain(passwords.Manager!);
+  });
+
+  it('A2 quick-add with the tick: a Cashier -> not blacklisted + request (same transaction); a Manager -> blacklisted at once', async () => {
+    const byCashier = await counterCustomer({ blacklisted: true, blacklist_reason: 'Prank calls' });
+    expect(byCashier).toMatchObject({ blacklisted: false, blacklist_reason: null,
+      blacklist_request: { kind: 'BLACKLIST', status: 'PENDING', request_number: expect.any(Number), requested_by_name: expect.any(String) } });
+    expect(Object.keys(byCashier.blacklist_request).sort()).toEqual(['created_at', 'id', 'kind', 'request_number', 'requested_by_name', 'status']);
+    expect(await requestRow(byCashier.blacklist_request.id)).toMatchObject({ kind: 'BLACKLIST', status: 'PENDING', customer_id: byCashier.id,
+      reason: 'Prank calls' });
+    expect(await customerRow(byCashier.id)).toEqual(NOT_BLACKLISTED);
+    const plain = await counterCustomer();
+    expect(plain.blacklist_request).toBeNull();
+    const byManager = (await h.ok('Manager', 'POST', '/api/pos/customers/counter', { name: uniq('Cust'), phone: nextPhone(), blacklisted: true,
+      blacklist_reason: 'Prank calls' })).json();
+    expect(byManager).toMatchObject({ blacklisted: true, blacklist_reason: 'Prank calls', blacklist_request: null });
+  });
+});
+
 describe('B1 GET /api/pos/customers?blacklisted=true (D-8)', () => {
   it('only blacklisted, own branch, search by phone / name, paging; a legacy row (no reason) is listed', async () => {
     const tag = uniq('Bl').replace(' ', '');
-    const one = await counterCustomer({ name: `${tag} One`, blacklisted: true, blacklist_reason: 'Prank calls' });
+    const one = (await h.ok('Manager', 'POST', '/api/pos/customers/counter', { name: `${tag} One`, phone: nextPhone(), blacklisted: true,
+      blacklist_reason: 'Prank calls' })).json();
     const two = await counterCustomer({ name: `${tag} Two` });
-    await blacklist('Cashier', two.id, { blacklisted: true, reason: 'Fake address' });
+    await blacklist('Manager', two.id, { blacklisted: true, reason: 'Fake address' });
     const plain = await counterCustomer({ name: `${tag} Plain` });
     // A customer blacklisted before 1.11: the flag only (written with the guard triggers off, as the old rows are).
     const legacy = await counterCustomer({ name: `${tag} Legacy`, note: 'Old reason' });
@@ -143,7 +311,7 @@ describe('B1 GET /api/pos/customers?blacklisted=true (D-8)', () => {
     const page = (await h.ok('Cashier', 'GET', `/api/pos/customers?blacklisted=true&search=${encodeURIComponent(tag)}`)).json() as Json[];
     expect(page.map(r => r.id)).toEqual([legacy.id, one.id, two.id]);
     expect(page[0]).toMatchObject({ blacklisted: true, blacklist_reason: null, blacklisted_by: null, blacklisted_by_name: null, blacklisted_at: null, note: 'Old reason' });
-    expect(page[1]).toMatchObject({ blacklist_reason: 'Prank calls', blacklisted_by: h.users.Cashier!.id });
+    expect(page[1]).toMatchObject({ blacklist_reason: 'Prank calls', blacklisted_by: h.users.Manager!.id });
     const others = (await h.ok('Cashier', 'GET', `/api/pos/customers?blacklisted=false&search=${encodeURIComponent(tag)}`)).json();
     expect(others.map((r: Json) => r.id)).toEqual([plain.id]);
     const byPhone = (await h.ok('Cashier', 'GET', `/api/pos/customers?blacklisted=true&search=${two.phone}`)).json();
@@ -184,7 +352,7 @@ describe('order and credit rules of a blacklisted customer (D-1 – D-4, PENDING
   it('an order sent before the blacklist: pay later on credit 409, cash 201; credit request 409; a pending request cannot be approved; collection 201', async () => {
     const before = await creditCustomer();
     const sent = (await sendOrder('Cashier', deliveryBody(before.id, gulberg))).json();
-    await blacklist('Cashier', before.id, { blacklisted: true, reason: 'Fake orders' });
+    await blacklist('Manager', before.id, { blacklisted: true, reason: 'Fake orders' });
     const credit = await f.payLater('Cashier', sent.id, f.payment('1000.00', [f.credit('1000.00', before.id)]));
     expect([credit.statusCode, credit.json().rule]).toEqual([409, 'NO_CREDIT']);
     const request = await f.payLater('Cashier', sent.id, f.payment('1000.00', [f.credit('1000.00', before.id)], { credit_over_limit: 'REQUEST_APPROVAL' }));
@@ -195,14 +363,14 @@ describe('order and credit rules of a blacklisted customer (D-1 – D-4, PENDING
     const waiting = (await sendOrder('Cashier', f.takeaway(f.burger(1), '850.00', m.counter, { customer_id: small.id }))).json();
     const asked = await f.payLater('Cashier', waiting.id, f.payment('850.00', [f.credit('850.00', small.id)], { credit_over_limit: 'REQUEST_APPROVAL' }));
     expect(asked.statusCode, asked.body).toBe(202);
-    await blacklist('Cashier', small.id, { blacklisted: true, reason: 'Disputes' });
+    await blacklist('Manager', small.id, { blacklisted: true, reason: 'Disputes' });
     const approve = await h.call('Manager', 'POST', `/api/pos/credit-requests/${asked.json().credit_request.id}/decision`, { decision: 'APPROVE' });
     expect([approve.statusCode, approve.json().error, approve.json().rule]).toEqual([409, 'CUSTOMER_BLACKLISTED', 'NO_CREDIT']);
     expect((await h.call('Manager', 'POST', `/api/pos/credit-requests/${asked.json().credit_request.id}/decision`, { decision: 'REJECT' })).statusCode).toBe(200);
 
     const owes = await creditCustomer();
     await f.paid('Cashier', f.takeaway(f.burger(1), '850.00', m.counter, { customer_id: owes.id }), f.payment('850.00', [f.credit('850.00', owes.id)]));
-    await blacklist('Cashier', owes.id, { blacklisted: true, reason: 'Late payer' });
+    await blacklist('Manager', owes.id, { blacklisted: true, reason: 'Late payer' });
     const collected = await h.call('Cashier', 'POST', `/api/pos/customers/${owes.id}/collections`,
       { method_id: f.methods().cash, amount: '850', tendered: '850' }, { 'idempotency-key': key() });
     expect(collected.statusCode, collected.body).toBe(201);

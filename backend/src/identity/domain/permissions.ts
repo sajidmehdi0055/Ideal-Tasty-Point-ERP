@@ -181,7 +181,7 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = Object.freeze
   p('POS payments', 'pos.bill.setup', 'Payment methods, expense heads, receipt text and the tax setting'),
   p('Customers and credit', 'pos.credit.approve', "Approve or reject a credit bill over the customer's limit"),
   p('Customers and credit', 'customer.view', 'Find customers; see their outstanding, limit and ledger'),
-  p('Customers and credit', 'customer.credit.manage', 'Add and edit customers, credit allowed and limit, enter the opening balance'),
+  p('Customers and credit', 'customer.credit.manage', 'Add and edit customers, credit allowed and limit, enter the opening balance, approve or remove a blacklist'),
   p('Customers and credit', 'customer.credit.collect', "Receive a credit customer's payment at the counter (into my own shift)"),
   // POS-5 (docs/engineering/pos-5-contract.md 4.1): after "Customers and credit".
   p('POS approvals', 'pos.discount.request', 'Ask for a discount on an unpaid order (an Owner or Manager approves)'),

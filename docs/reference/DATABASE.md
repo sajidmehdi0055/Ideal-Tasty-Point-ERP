@@ -2597,7 +2597,7 @@ Generated from migrations up to `202612310280_pos_customer_delivery` (62 applied
 | `branch_id` | text | NOT NULL |  |
 | `request_number` | bigint | NOT NULL |  |
 | `kind` | text | NOT NULL |  |
-| `order_id` | uuid | NOT NULL |  |
+| `order_id` | uuid | null |  |
 | `bill_id` | uuid | null |  |
 | `shift_id` | uuid | null |  |
 | `requested_by` | uuid | NOT NULL |  |
@@ -2613,6 +2613,7 @@ Generated from migrations up to `202612310280_pos_customer_delivery` (62 applied
 | `decided_tx` | xid8 | null |  |
 | `decision_note` | text | null |  |
 | `created_at` | timestamp with time zone | NOT NULL | `clock_timestamp()` |
+| `customer_id` | uuid | null |  |
 
 **Primary key**
 
@@ -2621,6 +2622,7 @@ Generated from migrations up to `202612310280_pos_customer_delivery` (62 applied
 **Foreign keys**
 
 - `pos_approval_request_bill`: `FOREIGN KEY (bill_id, branch_id) REFERENCES pos_bill(id, branch_id) ON DELETE RESTRICT`
+- `pos_approval_request_customer`: `FOREIGN KEY (customer_id, branch_id) REFERENCES pos_customer(id, branch_id) ON DELETE RESTRICT`
 - `pos_approval_request_decided_by_fkey`: `FOREIGN KEY (decided_by) REFERENCES app_user(id) ON DELETE RESTRICT`
 - `pos_approval_request_order`: `FOREIGN KEY (order_id, branch_id) REFERENCES pos_order(id, branch_id) ON DELETE RESTRICT`
 - `pos_approval_request_requested_by_fkey`: `FOREIGN KEY (requested_by) REFERENCES app_user(id) ON DELETE RESTRICT`
@@ -2642,10 +2644,11 @@ Generated from migrations up to `202612310280_pos_customer_delivery` (62 applied
 - `pos_approval_request_by_kind`: `CHECK ((kind = 'REFUND'::text) = (bill_id IS NOT NULL) AND (shift_id IS NULL OR kind = 'REFUND'::text))`
 - `pos_approval_request_decision`: `CHECK ((status = 'PENDING'::text) = (decided_at IS NULL) AND (decided_at IS NULL) = (decided_by IS NULL) AND (decided_at IS NULL) = (decided_tx IS NULL) AND (decision_note IS NULL OR (status = ANY (ARRAY['APPROVED'::text, 'REJECTED'::text]))) AND ((status <> ALL (ARRAY['APPROVED'::text, 'REJECTED'::text, 'STALE'::text])) OR decided_by <> requested_by) AND (status <> 'WITHDRAWN'::text OR decided_by = requested_by))`
 - `pos_approval_request_decision_note_check`: `CHECK (decision_note IS NULL OR char_length(decision_note) >= 1 AND char_length(decision_note) <= 200 AND decision_note = btrim(decision_note))`
-- `pos_approval_request_kind_check`: `CHECK (kind = ANY (ARRAY['DISCOUNT'::text, 'CANCEL'::text, 'REFUND'::text]))`
+- `pos_approval_request_kind_check`: `CHECK (kind = ANY (ARRAY['DISCOUNT'::text, 'CANCEL'::text, 'REFUND'::text, 'BLACKLIST'::text]))`
 - `pos_approval_request_reason_check`: `CHECK (char_length(reason) >= 3 AND char_length(reason) <= 200 AND reason = btrim(reason))`
 - `pos_approval_request_request_number_check`: `CHECK (request_number > 0)`
 - `pos_approval_request_status_check`: `CHECK (status = ANY (ARRAY['PENDING'::text, 'APPROVED'::text, 'REJECTED'::text, 'WITHDRAWN'::text, 'STALE'::text]))`
+- `pos_approval_request_subject`: `CHECK ( CASE WHEN kind = 'BLACKLIST'::text THEN order_id IS NULL AND customer_id IS NOT NULL AND bill_id IS NULL AND shift_id IS NULL AND amount = 0::numeric AND bill_total_before = 0::numeric AND bill_total_after = 0::numeric ELSE order_id IS NOT NULL AND customer_id IS NULL END)`
 
 **Constraint triggers**
 
@@ -2659,6 +2662,7 @@ Generated from migrations up to `202612310280_pos_customer_delivery` (62 applied
 | `pos_approval_request_list_idx` | index | `USING btree (branch_id, created_at DESC, id DESC)` |
 | `pos_approval_request_number_unique` | unique, backs constraint `pos_approval_request_number_unique` | `USING btree (branch_id, request_number)` |
 | `pos_approval_request_one_pending` | unique, partial | `USING btree (order_id) WHERE (status = 'PENDING'::text)` |
+| `pos_approval_request_one_pending_customer` | unique, partial | `USING btree (customer_id) WHERE ((status = 'PENDING'::text) AND (customer_id IS NOT NULL))` |
 | `pos_approval_request_order_idx` | index | `USING btree (order_id)` |
 | `pos_approval_request_pending_idx` | index, partial | `USING btree (branch_id, created_at, id) WHERE (status = 'PENDING'::text)` |
 | `pos_approval_request_pkey` | primary key | `USING btree (id)` |
@@ -3271,6 +3275,8 @@ Generated from migrations up to `202612310280_pos_customer_delivery` (62 applied
 | `blacklist_reason` | text | null |  |
 | `blacklisted_by` | uuid | null |  |
 | `blacklisted_at` | timestamp with time zone | null |  |
+| `blacklist_approved_by` | uuid | null |  |
+| `blacklist_request_id` | uuid | null |  |
 
 **Primary key**
 
@@ -3278,6 +3284,8 @@ Generated from migrations up to `202612310280_pos_customer_delivery` (62 applied
 
 **Foreign keys**
 
+- `pos_customer_blacklist_approved_by_fkey`: `FOREIGN KEY (blacklist_approved_by) REFERENCES app_user(id) ON DELETE RESTRICT`
+- `pos_customer_blacklist_request`: `FOREIGN KEY (blacklist_request_id, branch_id) REFERENCES pos_approval_request(id, branch_id) ON DELETE RESTRICT`
 - `pos_customer_blacklisted_by_fkey`: `FOREIGN KEY (blacklisted_by) REFERENCES app_user(id) ON DELETE RESTRICT`
 - `pos_customer_created_by_fkey`: `FOREIGN KEY (created_by) REFERENCES app_user(id) ON DELETE RESTRICT`
 - `pos_customer_updated_by_fkey`: `FOREIGN KEY (updated_by) REFERENCES app_user(id) ON DELETE RESTRICT`
@@ -3289,7 +3297,9 @@ Generated from migrations up to `202612310280_pos_customer_delivery` (62 applied
 **Check constraints**
 
 - `pos_customer_alt_phone_check`: `CHECK (alt_phone IS NULL OR alt_phone ~ '^[+]?[0-9][0-9 -]{5,18}[0-9]$'::text)`
+- `pos_customer_blacklist_not_self`: `CHECK (blacklist_approved_by IS NULL OR blacklist_approved_by <> blacklisted_by)`
 - `pos_customer_blacklist_reason_check`: `CHECK (blacklist_reason IS NULL OR char_length(blacklist_reason) >= 3 AND char_length(blacklist_reason) <= 200 AND blacklist_reason = btrim(blacklist_reason) AND blacklist_reason !~ '[[:cntrl:]]'::text)`
+- `pos_customer_blacklist_request_approved`: `CHECK (blacklist_request_id IS NULL OR blacklist_approved_by IS NOT NULL)`
 - `pos_customer_branch_id_check`: `CHECK (length(btrim(branch_id)) > 0)`
 - `pos_customer_city_check`: `CHECK (city IS NULL OR char_length(city) >= 1 AND char_length(city) <= 60 AND city = btrim(city))`
 - `pos_customer_credit_limit_check`: `CHECK (credit_limit >= 0::numeric)`
@@ -3317,7 +3327,7 @@ Generated from migrations up to `202612310280_pos_customer_delivery` (62 applied
 
 | Name | Definition |
 | --- | --- |
-| `pos_customer_blacklist_guard` | `BEFORE INSERT OR UPDATE OF blacklisted, blacklist_reason, blacklisted_by, blacklisted_at FOR EACH ROW EXECUTE FUNCTION pos_guard_customer_blacklist()` |
+| `pos_customer_blacklist_guard` | `BEFORE INSERT OR UPDATE OF blacklisted, blacklist_reason, blacklisted_by, blacklisted_at, blacklist_approved_by, blacklist_request_id FOR EACH ROW EXECUTE FUNCTION pos_guard_customer_blacklist()` |
 | `pos_customer_guard` | `BEFORE UPDATE FOR EACH ROW EXECUTE FUNCTION pos_guard_money_master()` |
 | `pos_customer_no_delete` | `BEFORE DELETE FOR EACH ROW EXECUTE FUNCTION pos_reject_mutation()` |
 | `pos_customer_no_truncate` | `BEFORE TRUNCATE FOR EACH STATEMENT EXECUTE FUNCTION pos_reject_mutation()` |
@@ -8301,6 +8311,7 @@ Bodies are in the migration files.
 | `platform_guard_push_delivery_update` |  | `trigger` | plpgsql |
 | `platform_guard_push_subscription_update` |  | `trigger` | plpgsql |
 | `platform_reject_history_mutation` |  | `trigger` | plpgsql |
+| `pos_approval_basis` | `p_kind text, p_order_id uuid, p_customer_id uuid` | `text` | sql |
 | `pos_bill_tax` | `p_base numeric, p_mode text, p_rate numeric` | `numeric` | sql |
 | `pos_block_department_off_with_station_users` |  | `trigger` | plpgsql |
 | `pos_cancellation_matches` | `p_cancellation_id uuid, p_spec jsonb` | `boolean` | sql |

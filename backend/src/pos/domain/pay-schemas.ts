@@ -238,12 +238,17 @@ export const customerLookupSchema = z.object({
 }).strict();
 export type CustomerLookupQuery = z.infer<typeof customerLookupSchema>;
 
-/** Mahir 1.11 (B2, PKQ-150 (b)): set (with a reason) or remove the blacklist of one customer. */
+/**
+ * Mahir 1.11 (B2, PKQ-150): set (with a reason) or remove the blacklist of one customer. Amendment 1 (contract 13.4):
+ * a Cashier's set may name a Manager / Owner who types his password at the counter (`approver`, the 1.8 ApproverInput).
+ */
 export const blacklistSchema = z.discriminatedUnion('blacklisted', [
-  z.object({ blacklisted: z.literal(true), reason: requiredNote(3, 200, 'Reason') }).strict(),
+  z.object({ blacklisted: z.literal(true), reason: requiredNote(3, 200, 'Reason'), approver: approverSchema.optional() }).strict(),
   z.object({ blacklisted: z.literal(false) }).strict(),
 ]);
 export type BlacklistInput = z.infer<typeof blacklistSchema>;
+/** The target state of a customer's blacklist (B2, A2, A7, A8), without the approver. */
+export type BlacklistTarget = { blacklisted: true; reason: string } | { blacklisted: false };
 
 export const openingBalanceSchema = z.object({ amount: moneyPositiveCapped('Opening balance'), note: requiredNote(3, 200, 'Note') }).strict();
 

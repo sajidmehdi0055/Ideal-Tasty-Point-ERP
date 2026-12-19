@@ -4,10 +4,22 @@
  * decimal string; times are ISO strings (UTC, microseconds), as POS-2 … POS-4.
  */
 import type { Money, OrderType } from './order-types.js';
-import type { MethodKind, TaxSetting } from './pay-types.js';
+import type { CounterCustomer, MethodKind, TaxSetting } from './pay-types.js';
 import type { RiderHandoverBrief } from './rider-types.js';
 
-export type ApprovalKind = 'DISCOUNT' | 'CANCEL' | 'REFUND';
+/** Mahir 1.11 Amendment 1 (contract 13.2): BLACKLIST is a Cashier's blacklist of a customer; it has no order. */
+export type ApprovalKind = 'DISCOUNT' | 'CANCEL' | 'REFUND' | 'BLACKLIST';
+/** The kinds of an order (POS-5). */
+export type OrderApprovalKind = Exclude<ApprovalKind, 'BLACKLIST'>;
+export const APPROVAL_KINDS: readonly ApprovalKind[] = ['DISCOUNT', 'CANCEL', 'REFUND', 'BLACKLIST'];
+/** Who decides a request of each kind (contract 13.4: BLACKLIST = the code that removes a blacklist; no new permission). */
+export const APPROVE_CODE: Readonly<Record<ApprovalKind, string>> = {
+  DISCOUNT: 'pos.discount.approve', CANCEL: 'pos.cancel.approve', REFUND: 'pos.refund.approve', BLACKLIST: 'customer.credit.manage',
+};
+/** Who asks for each kind (BLACKLIST: whoever takes orders; COUNTER_CUSTOMER_ADD is checked by the route). */
+export const REQUEST_CODE: Readonly<Record<ApprovalKind, string>> = {
+  DISCOUNT: 'pos.discount.request', CANCEL: 'pos.cancel.request', REFUND: 'pos.refund.request', BLACKLIST: 'pos.order.create',
+};
 export type ApprovalStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN' | 'STALE';
 export type CancelStage = 'BEFORE_READY' | 'AFTER_READY' | 'AFTER_DONE';
 export type PayKind = MethodKind;
@@ -86,13 +98,19 @@ export interface RefundInput {
 
 export interface UnpaidBillPrinted { printed_at: string; total: Money }
 
+/** The `action` of a BLACKLIST request (contract 13.3 3: the same text as `reason`). */
+export interface BlacklistAction { reason: string }
+
 export interface ApprovalRequest {
   id: string; request_number: number; kind: ApprovalKind; status: ApprovalStatus;
-  order: { id: string; order_number: number; token_no: number | null; order_type: OrderType; table_name: string | null; counter_name: string };
+  /** Null for a BLACKLIST request (no order). */
+  order: { id: string; order_number: number; token_no: number | null; order_type: OrderType; table_name: string | null; counter_name: string } | null;
+  /** Mahir 1.11 Amendment 1: the customer of a BLACKLIST request; null for the order kinds. */
+  customer: { id: string; name: string; phone: string } | null;
   bill_number: number | null;
   shift_counter_name: string | null;
   requested_by_name: string; reason: string; created_at: string;
-  action: DiscountInput | CancelInput | RefundInput;
+  action: DiscountInput | CancelInput | RefundInput | BlacklistAction;
   summary: string;
   unpaid_bill_printed: UnpaidBillPrinted | null;
   amount: Money;
@@ -102,6 +120,9 @@ export interface ApprovalRequest {
     stale: boolean; figures: OrderFigures; drawer: Money | null;
     lines: { line_id: string; label: string; stage: CancelStage }[];
     unpaid_bill_printed: UnpaidBillPrinted | null;
+  } | {
+    /** BLACKLIST (contract 13.4): the customer as he is now (the Counter's credit-free shape). */
+    stale: boolean; customer: CounterCustomer;
   };
 }
 /**

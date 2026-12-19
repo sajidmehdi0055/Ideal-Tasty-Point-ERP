@@ -9,7 +9,8 @@ import { recipeChangeNeededFacts, recipeChangeResolvedFacts } from '../../invent
 import { WASTAGE_REASON_LABEL, wastageNeededFacts, wastageResolvedFacts } from '../../inventory/domain/wastage-events.js';
 import { roleLabel } from '../../inventory/domain/recipe.js';
 import {
-  approvalNeededFacts as posApprovalNeededFacts, approvalRequestLabel, approvalResolvedFacts as posApprovalResolvedFacts, dayClosedFacts,
+  approvalNeededFacts as posApprovalNeededFacts, approvalRequestLabel, approvalResolvedFacts as posApprovalResolvedFacts, blacklistApprovalNeededFacts,
+  dayClosedFacts,
   refundCashPayoutFacts, riderWrittenOffFacts,
 } from '../../pos/domain/approval-events.js';
 
@@ -400,6 +401,28 @@ export const EVENT_DEFINITIONS: Readonly<Record<string, EventDefinition>> = {
   'pos.refund_approval_resolved': {
     role: 'RESOLVE', resolves: 'pos.refund_approval_needed', resolution: resolutionOf(posApprovalResolvedFacts),
   },
+  /*
+   * Mahir 1.11 Amendment 1 (contract 13.4, PKQ-150): a Cashier's blacklist waits for a holder of customer.credit.manage.
+   * The customer's name and the reason are in the payload only; the lock screen shows neither (lock-screen.ts).
+   */
+  'pos.blacklist_approval_needed': {
+    role: 'NEED', kind: 'ACTION', requiredPermission: 'customer.credit.manage', kitchenOnly: false,
+    render: (raw) => {
+      const f = blacklistApprovalNeededFacts.parse(raw);
+      return finish({
+        title: `Blacklist approval: ${approvalRequestLabel(f.request_number)}`,
+        body: `${f.customer_name} · asked by ${f.requested_by_name}`,
+        payload: {
+          request_id: f.request_id, request_number: f.request_number, kind: f.kind, customer_name: f.customer_name,
+          requested_by_name: f.requested_by_name, reason: f.reason,
+        },
+        link: `/pos/approvals?open=${f.request_id}`, actions: ['APPROVE', 'REJECT'],
+      });
+    },
+  },
+  'pos.blacklist_approval_resolved': {
+    role: 'RESOLVE', resolves: 'pos.blacklist_approval_needed', resolution: resolutionOf(posApprovalResolvedFacts),
+  },
   /* POS-5 (11): the day closed (INFO to pos.report.view holders, not the closer). */
   'pos.day_closed': {
     role: 'INFO', kind: 'INFO', requiredPermission: 'pos.report.view', kitchenOnly: false,
@@ -479,6 +502,8 @@ export const PAYLOAD_ALLOW_LIST: Readonly<Record<string, readonly string[]>> = {
     'request_id', 'request_number', 'kind', 'order_number', 'token_no', 'table_name', 'counter_name', 'requested_by_name', 'bill_number', 'summary',
     'amount', 'bill_total_before', 'bill_total_after', 'reason', 'unpaid_bill_printed', 'unpaid_bill_printed.printed_at', 'unpaid_bill_printed.total',
   ]])),
+  // Mahir 1.11 Amendment 1: the customer's name and the reason, in-app only (no order, no money).
+  'pos.blacklist_approval_needed': ['request_id', 'request_number', 'kind', 'customer_name', 'requested_by_name', 'reason'],
   'pos.day_closed': ['day_id', 'business_date', 'closed_by_name', 'closed_at'],
   'pos.rider_written_off': ['writeoff_id', 'writeoff_number', 'rider_name', 'written_by_name', 'orders_count', 'total', 'before_due_confirmed', 'reason'],
   'pos.refund_cash_payout': ['refund_id', 'refund_number', 'bill_number', 'order_number', 'counter_name', 'refunded_by_name', 'approved_by_name',

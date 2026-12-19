@@ -21,7 +21,7 @@ import { riderOverdueFacts, riderOverdueResolvedFacts } from '../../src/pos/doma
 import { recipeChangeNeededFacts, recipeChangeResolvedFacts } from '../../src/inventory/domain/recipe-events.js';
 import { wastageNeededFacts, wastageResolvedFacts } from '../../src/inventory/domain/wastage-events.js';
 import {
-  approvalNeededFacts as posApprovalNeededFacts, approvalResolvedFacts as posApprovalResolvedFacts, dayClosedFacts, refundCashPayoutFacts,
+  approvalNeededFacts as posApprovalNeededFacts, approvalResolvedFacts as posApprovalResolvedFacts, blacklistApprovalNeededFacts, dayClosedFacts, refundCashPayoutFacts,
   riderWrittenOffFacts,
 } from '../../src/pos/domain/approval-events.js';
 
@@ -88,6 +88,10 @@ const SAMPLE_FACTS: Record<string, Record<string, unknown>> = {
     requested_by_name: 'Ali', bill_number: 1201, summary: '10 % on the order', amount: '255.00', bill_total_before: '2550.00',
     bill_total_after: '2295.00', reason: 'Regular customer', unpaid_bill_printed: null },
   'pos.refund_approval_resolved': { request_id: id(20), request_number: 12, outcome: 'APPROVED', by_name: 'Ahmed', at: AT },
+  // Mahir 1.11 Amendment 1 (contract 13.4): no order, no money.
+  'pos.blacklist_approval_needed': { request_id: id(24), request_number: 13, kind: 'BLACKLIST', customer_name: 'Sara Khan', requested_by_name: 'Ali',
+    reason: 'Fake orders' },
+  'pos.blacklist_approval_resolved': { request_id: id(24), request_number: 13, outcome: 'APPROVED', by_name: 'Ahmed', at: AT },
   'pos.day_closed': { day_id: id(21), business_date: '2026-12-13', closed_by_name: 'Ahmed', closed_at: AT },
   'pos.rider_written_off': { writeoff_id: id(22), writeoff_number: 3, rider_name: 'Imran', written_by_name: 'Ahmed', orders_count: 2, total: '1150.00',
     before_due_confirmed: false, reason: 'Never came back' },
@@ -113,6 +117,8 @@ const POS_EVENTS: Record<string, { facts: { safeParse: (v: unknown) => { success
   'pos.cancel_approval_resolved': { facts: posApprovalResolvedFacts },
   'pos.refund_approval_needed': { facts: posApprovalNeededFacts },
   'pos.refund_approval_resolved': { facts: posApprovalResolvedFacts },
+  'pos.blacklist_approval_needed': { facts: blacklistApprovalNeededFacts },
+  'pos.blacklist_approval_resolved': { facts: posApprovalResolvedFacts },
   'pos.day_closed': { facts: dayClosedFacts },
   'pos.rider_written_off': { facts: riderWrittenOffFacts },
   'pos.refund_cash_payout': { facts: refundCashPayoutFacts },
@@ -168,7 +174,7 @@ describe('P1a event and template rules (2.3, 6.1)', () => {
     for (const [type, d] of Object.entries(EVENT_DEFINITIONS)) {
       // POS-5 (pos-5-contract.md 11): the three approval requests have Approve / Reject (in the app) too.
       if (d.role !== 'RESOLVE' && type !== 'requisition.approval_needed' && type !== 'pos.credit_approval_needed' && type !== 'recipe.change_approval_needed'
-        && !['pos.discount_approval_needed', 'pos.cancel_approval_needed', 'pos.refund_approval_needed'].includes(type)) {
+        && !['pos.discount_approval_needed', 'pos.cancel_approval_needed', 'pos.refund_approval_needed', 'pos.blacklist_approval_needed'].includes(type)) {
         expect(d.render(SAMPLE_FACTS[type]).actions).toEqual([]);
       }
     }
@@ -228,6 +234,19 @@ describe('P1a event and template rules (2.3, 6.1)', () => {
     const lock = lockScreenText({ id: id(9), event_type: 'pos.credit_approval_needed', kind: 'ACTION', link: rendered.link, actions: rendered.actions,
       change_seq: '1', payload: rendered.payload });
     expect(lock).toEqual({ title: 'Credit approval needed', body: 'CR-12 at POS 2' });
+  });
+
+  it('Mahir 1.11 Amendment 1: a Cashier\'s blacklist waits for customer.credit.manage; the lock screen has no name or reason', () => {
+    const need = EVENT_DEFINITIONS['pos.blacklist_approval_needed']!;
+    if (need.role === 'RESOLVE') throw new Error('unexpected');
+    expect([need.kind, need.requiredPermission]).toEqual(['ACTION', 'customer.credit.manage']);
+    const rendered = need.render(SAMPLE_FACTS['pos.blacklist_approval_needed']);
+    expect(rendered).toMatchObject({ title: 'Blacklist approval: AR-13', body: 'Sara Khan · asked by Ali', actions: ['APPROVE', 'REJECT'],
+      link: `/pos/approvals?open=${id(24)}`, payload: { kind: 'BLACKLIST', customer_name: 'Sara Khan', reason: 'Fake orders' } });
+    const lock = lockScreenText({ id: id(24), event_type: 'pos.blacklist_approval_needed', kind: 'ACTION', link: rendered.link, actions: rendered.actions,
+      change_seq: '1', payload: rendered.payload });
+    expect(lock).toEqual({ title: 'Blacklist approval waiting', body: 'AR-13' });
+    expect(EVENT_DEFINITIONS['pos.blacklist_approval_resolved']).toMatchObject({ role: 'RESOLVE', resolves: 'pos.blacklist_approval_needed' });
   });
 
   it('POS-4 "rider late" (9.3, O-18): INFO to pos.rider.alert, no amount, no customer, no buttons; lock screen short', () => {

@@ -7,6 +7,7 @@ import {
   writeoffSchema, writeoffsQuerySchema, type ReportSection,
 } from '../domain/approval-schemas.js';
 import { approverNotNeeded, checkCounterApprover, type CounterApproval } from './approver-port.js';
+import { APPROVE_CODE, REQUEST_CODE } from '../domain/approval-types.js';
 import type { ApprovalRequest, Refund, RefundBrief, RefundReceipt, RiderWriteoff, Spare } from '../domain/approval-types.js';
 import { emptyBodySchema } from '../domain/pay-schemas.js';
 import { idempotencyKeyOf, requestHash } from '../../platform/idempotency/idempotency.js';
@@ -38,6 +39,9 @@ const NOT_FOUND = {
 };
 
 type Mode = 'DIRECT' | 'REQUEST';
+/** Who reaches the approval-request routes (6.7): any approve code decides; any approve or request code lists, reads, withdraws. */
+const DECIDE_CODES = [...new Set(Object.values(APPROVE_CODE))] as [string, ...string[]];
+const SEE_CODES = [...new Set([...Object.values(APPROVE_CODE), ...Object.values(REQUEST_CODE)])] as [string, ...string[]];
 /** PKQ-10 (4.1): the approve code acts directly, only the request code asks; neither -> 403. */
 function modeOf(context: unknown, action: 'discount' | 'cancel' | 'refund'): { auth: AuthContext; mode: Mode } {
   const auth = requireAnyPermission(context, [`pos.${action}.approve`, `pos.${action}.request`]);
@@ -55,12 +59,16 @@ function viewRefundReceipt(auth: AuthContext, receipt: RefundReceipt): RefundRec
   void _credit;
   return { ...rest, parts: rest.parts.map(part => ({ ...part, customer_name: null })) };
 }
-const viewAll = <T extends { order?: PosOrder; refund?: Refund; receipt?: RefundReceipt }>(auth: AuthContext, answer: T): T => ({
-  ...answer,
-  ...(answer.order ? { order: viewOrder(auth, answer.order) } : {}),
-  ...(answer.refund ? { refund: viewRefund(auth, answer.refund) } : {}),
-  ...(answer.receipt ? { receipt: viewRefundReceipt(auth, answer.receipt) } : {}),
-});
+/** Mahir 1.11 Amendment 1: a BLACKLIST answer has a `customer` (the Counter's credit-free shape) and none of these. */
+const viewAll = <T extends object>(auth: AuthContext, answer: T): T => {
+  const parts = answer as { order?: PosOrder; refund?: Refund; receipt?: RefundReceipt };
+  return {
+    ...answer,
+    ...(parts.order ? { order: viewOrder(auth, parts.order) } : {}),
+    ...(parts.refund ? { refund: viewRefund(auth, parts.refund) } : {}),
+    ...(parts.receipt ? { receipt: viewRefundReceipt(auth, parts.receipt) } : {}),
+  };
+};
 
 /**
  * POS-5 (docs/engineering/pos-5-contract.md 4.2, 6): permission first (403),
@@ -129,18 +137,17 @@ export class ApprovalService {
   }
 
   /* ---------- 6.7 approval requests ---------- */
+  /* Mahir 1.11 Amendment 1 (contract 13.4): BLACKLIST adds its approve code (customer.credit.manage) and its request code (pos.order.create). */
   listRequests(context: unknown, query: unknown): Promise<Page<ApprovalRequest>> {
-    const auth = requireAnyPermission(context, ['pos.discount.approve', 'pos.cancel.approve', 'pos.refund.approve', 'pos.discount.request',
-      'pos.cancel.request', 'pos.refund.request']);
+    const auth = requireAnyPermission(context, SEE_CODES);
     return this.repository.listRequests(approvalRequestsQuerySchema.parse(query ?? {}), auth);
   }
   getRequest(context: unknown, id: unknown): Promise<ApprovalRequest> {
-    const auth = requireAnyPermission(context, ['pos.discount.approve', 'pos.cancel.approve', 'pos.refund.approve', 'pos.discount.request',
-      'pos.cancel.request', 'pos.refund.request']);
+    const auth = requireAnyPermission(context, SEE_CODES);
     return this.repository.getRequest(idOf(id, NOT_FOUND.APPROVAL_REQUEST_NOT_FOUND), auth);
   }
   async decide(context: unknown, id: unknown, body: unknown) {
-    const auth = requireAnyPermission(context, ['pos.discount.approve', 'pos.cancel.approve', 'pos.refund.approve']);
+    const auth = requireAnyPermission(context, DECIDE_CODES);
     const requestId = idOf(id, NOT_FOUND.APPROVAL_REQUEST_NOT_FOUND);
     const input = approvalDecisionSchema.parse(body);
     const answer = await withCreditView(auth, () => this.repository.decide(requestId, input.decision, input.note ?? null, auth));
@@ -150,13 +157,17 @@ export class ApprovalService {
         approval_request: answer.approval_request, figures: answer.figures,
       });
     }
+    if (answer.kind === 'CUSTOMER_STALE') {
+      throw new AppError(409, 'APPROVAL_STALE', 'The customer changed since the request; ask again', {
+        approval_request: answer.approval_request, customer: answer.customer,
+      });
+    }
     const { kind: _kind, ...rest } = answer;
     void _kind;
     return viewAll(auth, rest);
   }
   async withdraw(context: unknown, id: unknown, body: unknown) {
-    const auth = requireAnyPermission(context, ['pos.discount.request', 'pos.cancel.request', 'pos.refund.request', 'pos.discount.approve',
-      'pos.cancel.approve', 'pos.refund.approve']);
+    const auth = requireAnyPermission(context, SEE_CODES);
     const requestId = idOf(id, NOT_FOUND.APPROVAL_REQUEST_NOT_FOUND);
     emptyBodySchema.parse(body ?? {});
     return viewAll(auth, await this.repository.withdraw(requestId, auth));

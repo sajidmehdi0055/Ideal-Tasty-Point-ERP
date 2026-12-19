@@ -4,7 +4,7 @@ import type { DueItem } from '../domain/due-orders.js';
 import type { CreateOrderInput } from '../domain/order-schemas.js';
 import type { PosOrder, PosOrderRow } from '../domain/order-types.js';
 import type {
-  AddressCreateInput, AddressPatchInput, BillSettingsInput, BlacklistInput, CollectionInput, CounterCustomerInput, CustomerLookupQuery, CreditRequestsQuery, CustomerCreateInput, CustomerPatchInput, CustomersQuery, LedgerQuery,
+  AddressCreateInput, AddressPatchInput, BillSettingsInput, BlacklistTarget, CollectionInput, CounterCustomerInput, CustomerLookupQuery, CreditRequestsQuery, CustomerCreateInput, CustomerPatchInput, CustomersQuery, LedgerQuery,
   CashEntryWrite, ExpenseHeadCreateInput, ExpenseHeadPatchInput, ExpensesQuery, MethodCreateInput, MethodPatchInput, PaymentInput, ShiftsQuery, UnpaidQuery,
 } from '../domain/pay-schemas.js';
 import type {
@@ -12,6 +12,7 @@ import type {
   ExpenseTotals, LedgerEntry, PaymentMethod, Receipt, ShiftDetail, ShiftSummary,
 } from '../domain/pay-types.js';
 import type { Approver } from './approver-port.js';
+import type { ApprovalRequest, ApprovalRequestRef } from '../domain/approval-types.js';
 
 export interface RetryKey { key: string; hash: string }
 
@@ -62,13 +63,18 @@ export interface PosPaymentRepository {
     Promise<{ collection: Collection; receipt: CollectionReceipt; customer: CustomerRow; replay: boolean }>;
   /* Mahir parity 1.2 (mahir-1.2-customer-address-contract.md 3, A1 – A6): the Counter's customer record and address book. */
   lookupCustomers(query: CustomerLookupQuery, auth: AuthContext): Promise<{ items: CounterCustomer[] }>;
-  createCounterCustomer(input: CounterCustomerInput, auth: AuthContext): Promise<CounterCustomer>;
+  /** Mahir 1.11 Amendment 1 (E-5): `blacklist` DIRECT sets a ticked blacklist at once; REQUEST raises a BLACKLIST request. */
+  createCounterCustomer(input: CounterCustomerInput, auth: AuthContext, blacklist: 'DIRECT' | 'REQUEST'):
+    Promise<CounterCustomer & { blacklist_request: ApprovalRequestRef | null }>;
   addresses(customerId: string, auth: AuthContext): Promise<{ items: CustomerAddress[] }>;
   addAddress(customerId: string, input: AddressCreateInput, auth: AuthContext): Promise<CustomerAddress>;
   updateAddress(customerId: string, addressId: string, patch: AddressPatchInput, auth: AuthContext): Promise<CustomerAddress>;
   customerHistory(customerId: string, auth: AuthContext): Promise<CustomerHistory>;
   /* Mahir parity 1.11 (mahir-1.11-customer-delivery-contract.md 5 B2): set or remove a customer's blacklist. */
-  setBlacklist(customerId: string, input: BlacklistInput, auth: AuthContext): Promise<CounterCustomer>;
+  /** Amendment 1: `approvedBy` = the approver checked at the counter for a Cashier's set (E-3 b). */
+  setBlacklist(customerId: string, input: BlacklistTarget, auth: AuthContext, approvedBy?: string): Promise<CounterCustomer>;
+  /** Amendment 1 (E-1): a Cashier's blacklist waits for a Manager / Owner (202; the customer unchanged). */
+  requestBlacklist(customerId: string, reason: string, auth: AuthContext): Promise<{ approval_request: ApprovalRequest; customer: CounterCustomer }>;
 
   billSettings(auth: AuthContext): Promise<BillSettings>;
   putBillSettings(input: BillSettingsInput, auth: AuthContext): Promise<BillSettings>;

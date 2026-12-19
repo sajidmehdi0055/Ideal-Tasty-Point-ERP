@@ -98,7 +98,11 @@ export function registerPosPaymentRoutes(
     customers.updateAddress(await auth(request), request.params.id, request.params.addressId, request.body));
   app.get<IdParams>('/api/pos/customers/:id/history', async request => customers.history(await auth(request), request.params.id));
   /* Mahir parity 1.11 (mahir-1.11-customer-delivery-contract.md 5 B2): set (with a reason) or remove the blacklist. */
-  app.put<IdParams>('/api/pos/customers/:id/blacklist', async request => customers.setBlacklist(await auth(request), request.params.id, request.body));
+  app.put<IdParams>('/api/pos/customers/:id/blacklist', async (request, reply) => {
+    // Amendment 1 (contract 13.4): 200 { customer } done at once; 202 { approval_request, customer } waiting for a Manager / Owner.
+    const { status, ...answer } = await customers.setBlacklist(await auth(request), request.params.id, request.body, { verifier, meta: requestMeta(request) });
+    return reply.code(status).send(status === 200 ? answer.customer : answer);
+  });
 
   /* Bill settings and payment methods (6.9). */
   app.get('/api/pos/bill-settings', async request => settings.get(await auth(request)));

@@ -119,19 +119,41 @@ describe('request shapes (strict)', () => {
 describe('B2 PUT /api/pos/customers/:id/blacklist (D-6, PENDING PKQ-150)', () => {
   const put = (app: FastifyInstance, payload: unknown) => app.inject({ method: 'PUT', url: `/api/pos/customers/${ID}/blacklist`, payload: payload as object });
 
-  it('a Cashier sets with a reason; removing is 403; a missing reason is 400', async () => {
-    const { app, calls } = setup(ctx('CASHIER'));
-    expect((await put(app, { blacklisted: true, reason: 'Fake orders' })).statusCode).toBe(200);
+  it('Amendment 1 (E-1): a Cashier\'s set waits for a Manager / Owner (202, requestBlacklist); removing is 403; a missing reason is 400', async () => {
+    const { app, calls } = setup(ctx('CASHIER'), { approval_request: { id: ID }, customer: { id: ID } });
+    const asked = await put(app, { blacklisted: true, reason: 'Fake orders' });
+    expect([asked.statusCode, asked.json()]).toEqual([202, { approval_request: { id: ID }, customer: { id: ID } }]);
     expect((await put(app, { blacklisted: false })).statusCode).toBe(403);
     expect((await put(app, { blacklisted: true })).statusCode).toBe(400);
-    expect(calls).toEqual([{ method: 'setBlacklist', args: [ID, { blacklisted: true, reason: 'Fake orders' }, expect.anything()] }]);
+    expect(calls).toEqual([{ method: 'requestBlacklist', args: [ID, 'Fake orders', expect.anything()] }]);
   });
 
-  it('a Manager sets and removes', async () => {
+  it('Amendment 1 (E-3 b): a Cashier with an approver is checked by Identity first (no verifier here -> 503, nothing written); a bad approver 400', async () => {
+    const { app, calls } = setup(ctx('CASHIER'));
+    const checked = await put(app, { blacklisted: true, reason: 'Fake orders', approver: { username: 'manager.one', password: 'secret-pass-1' } });
+    expect([checked.statusCode, checked.json().error]).toEqual([503, 'APPROVER_CHECK_UNAVAILABLE']);
+    expect((await put(app, { blacklisted: true, reason: 'Fake orders', approver: { username: 'manager.one', password: 'x', extra: 1 } })).statusCode).toBe(400);
+    expect((await put(app, { blacklisted: false, approver: { username: 'manager.one', password: 'secret-pass-1' } })).statusCode).toBe(400);
+    expect(calls).toEqual([]);
+  });
+
+  it('a Manager sets (200, the customer itself) and removes; with an approver 400 APPROVER_NOT_NEEDED (E-4)', async () => {
     const { app, calls } = setup(ctx('MANAGER'));
-    expect((await put(app, { blacklisted: true, reason: 'Fake orders' })).statusCode).toBe(200);
+    const set = await put(app, { blacklisted: true, reason: 'Fake orders' });
+    expect([set.statusCode, set.json()]).toEqual([200, { id: ID }]);
     expect((await put(app, { blacklisted: false })).statusCode).toBe(200);
-    expect(calls.map(c => c.args[1])).toEqual([{ blacklisted: true, reason: 'Fake orders' }, { blacklisted: false }]);
+    const extra = await put(app, { blacklisted: true, reason: 'Fake orders', approver: { username: 'cashier.one', password: 'secret-pass-1' } });
+    expect([extra.statusCode, extra.json().error]).toEqual([400, 'APPROVER_NOT_NEEDED']);
+    expect(calls.map(c => [c.method, c.args[1]])).toEqual([['setBlacklist', { blacklisted: true, reason: 'Fake orders' }], ['setBlacklist', { blacklisted: false }]]);
+  });
+
+  it('Amendment 1 (E-5): A2 passes REQUEST for a Cashier and DIRECT for a Manager', async () => {
+    const body = { name: 'Ali', phone: '0300 1234567', blacklisted: true, blacklist_reason: 'Fake orders' };
+    for (const [role, mode] of [['CASHIER', 'REQUEST'], ['MANAGER', 'DIRECT']] as const) {
+      const { app, calls } = setup(ctx(role));
+      expect((await app.inject({ method: 'POST', url: '/api/pos/customers/counter', payload: body })).statusCode).toBe(201);
+      expect(calls).toEqual([{ method: 'createCounterCustomer', args: [expect.objectContaining({ blacklisted: true }), expect.anything(), mode] }]);
+    }
   });
 
   it('only customer.view (no pos.order.create, no customer.credit.manage): 403 before the body; a bad id is 404', async () => {

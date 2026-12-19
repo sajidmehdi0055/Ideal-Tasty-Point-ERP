@@ -8,7 +8,7 @@ import { likePattern, toPage, type Page } from '../../inventory/domain/paging.js
 import { readerFor, withRetriedTransaction } from '../../inventory/persistence/transaction.js';
 import { money, signedPaisa, splitBalance } from '../domain/bill-math.js';
 import type {
-  CollectionInput, CustomerCreateInput, CustomerPatchInput, CustomersQuery, LedgerQuery,
+  BlacklistTarget, CollectionInput, CustomerCreateInput, CustomerPatchInput, CustomersQuery, LedgerQuery,
 } from '../domain/pay-schemas.js';
 import type { Collection, CollectionReceipt, CreditRequest, CustomerRow, LedgerEntry } from '../domain/pay-types.js';
 import { paisa } from '../domain/schemas.js';
@@ -181,8 +181,34 @@ export async function assertCustomerMayTakeCredit(db: Db, branchId: string,
   }
 }
 
-/** Mahir 1.11 (B2, A2, A7, A8): the target state of a customer's blacklist. */
-export type BlacklistTarget = { blacklisted: true; reason: string } | { blacklisted: false };
+export type { BlacklistTarget };
+
+/**
+ * Mahir 1.11 Amendment 1 (contract 13.1 E-3, E-8): a Cashier's blacklist approved by a holder of customer.credit.manage —
+ * at the counter with his password (`request` null) or through the queue (the APPROVED request). `by` is the Cashier.
+ */
+export interface BlacklistApproval { by: string; approvedBy: string; request: { id: string; number: number } | null }
+
+/** The waiting BLACKLIST request of a customer (locked by the caller), or null. */
+export async function pendingBlacklistRequest(db: Db, customerId: string): Promise<{ id: string; requested_by: string; reason: string } | null> {
+  return (await db.query<{ id: string; requested_by: string; reason: string }>({
+    name: 'mahir111-pending-blacklist-request',
+    text: `SELECT id, requested_by, reason FROM pos_approval_request WHERE customer_id = $1 AND kind = 'BLACKLIST' AND status = 'PENDING'`,
+    values: [customerId],
+  })).rows[0] ?? null;
+}
+
+/** E-6: 409 APPROVAL_PENDING with the waiting request's reference (no reason: it is for the approver and the requester). */
+export async function blacklistApprovalPending(db: Db, requestId: string): Promise<AppError> {
+  const ref = (await db.query({
+    name: 'mahir111-blacklist-request-ref',
+    text: `SELECT r.id, r.request_number::int AS request_number, r.kind, r.status, u.display_name AS requested_by_name, ${ts('r.created_at')} AS created_at
+           FROM pos_approval_request r JOIN app_user u ON u.id = r.requested_by WHERE r.id = $1`,
+    values: [requestId],
+  })).rows[0] ?? null;
+  return new AppError(409, 'APPROVAL_PENDING', 'A blacklist request of this customer is waiting for approval: a Manager or Owner decides it, or its cashier withdraws it',
+    { approval_request: ref });
+}
 
 /**
  * Mahir 1.11 (D-5 – D-7, contract 5 B2): the one write of a customer's blacklist, on the caller's transaction (B2, the
@@ -193,7 +219,7 @@ export type BlacklistTarget = { blacklisted: true; reason: string } | { blacklis
  * Who may set or remove is the service's (permissions stay in the API).
  */
 export async function setBlacklist(client: Db, auth: AuthContext, id: string, target: BlacklistTarget,
-  reader: CustomerReader = readCustomerRow): Promise<boolean> {
+  reader: CustomerReader = readCustomerRow, approval: BlacklistApproval | null = null): Promise<boolean> {
   const locked = await lockCustomer(client, auth.branchId, id);
   if (!locked) throw customerNotFound();
   const before = (await client.query<{ blacklisted: boolean; blacklist_reason: string | null; blacklisted_by: string | null }>({
@@ -203,13 +229,24 @@ export async function setBlacklist(client: Db, auth: AuthContext, id: string, ta
     throw new AppError(409, 'ALREADY_BLACKLISTED', `${locked.name} is already blacklisted`, { customer: await reader(client, auth.branchId, id) });
   }
   if (!target.blacklisted && !before.blacklisted) return false;
+  if (target.blacklisted) {
+    // Amendment 1 (E-6): while a BLACKLIST request of this customer waits, it is decided or withdrawn instead.
+    const pending = await pendingBlacklistRequest(client, id);
+    if (pending) throw await blacklistApprovalPending(client, pending.id);
+  }
+  const set = target.blacklisted;
   const after = (await client.query<{ blacklisted: boolean; blacklist_reason: string | null; blacklisted_by: string | null }>({
     name: 'mahir111-set-blacklist',
-    text: `UPDATE pos_customer SET blacklisted = $2, blacklist_reason = $3, blacklisted_by = $4, updated_by = $5 WHERE id = $1
+    text: `UPDATE pos_customer SET blacklisted = $2, blacklist_reason = $3, blacklisted_by = $4, updated_by = $5, blacklist_approved_by = $6,
+             blacklist_request_id = $7 WHERE id = $1
            RETURNING blacklisted, blacklist_reason, blacklisted_by`,
-    values: [id, target.blacklisted, target.blacklisted ? target.reason : null, target.blacklisted ? auth.userId : null, auth.userId],
+    values: [id, set, set ? target.reason : null, set ? approval?.by ?? auth.userId : null, auth.userId, set ? approval?.approvedBy ?? null : null,
+      set ? approval?.request?.id ?? null : null],
   })).rows[0]!;
-  await appendMoneyAudit(client, auth, { entityType: 'CUSTOMER', entityId: id, action: 'UPDATE', before, after });
+  await appendMoneyAudit(client, auth, {
+    entityType: 'CUSTOMER', entityId: id, action: 'UPDATE', before,
+    after: approval ? { ...after, blacklist_approved_by: approval.approvedBy, approval_request_number: approval.request?.number ?? null } : after,
+  });
   return true;
 }
 
