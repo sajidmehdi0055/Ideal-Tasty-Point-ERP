@@ -32,7 +32,7 @@ const saved: GoodsReceiptView = {
   supplier_name: 'Metro', location_name: 'Main Store', po_number: null,
   created_at: '2026-09-20T00:00:00Z',
   lines: [{ id: 'l1', line_no: 1, ...line, pack_quantity: '2.500000', rate: '1500.000000', conversion_factor: '16.000000', base_quantity: '40.000000', purchase_record_id: 'p1', stock_movement_id: 'm1', purchase_order_line_id: null,
-    item_code: 'ITM-000001', item_name: 'Ghee', base_uom: 'KG', brand_name: 'Dalda', pack_uom_name: 'TIN' }],
+    item_code: 'ITM-000001', item_name: 'Ghee', base_uom: 'KG', brand_name: 'Dalda', pack_uom_name: 'TIN', amount: '3750.000000' }],
 };
 
 const apps: FastifyInstance[] = [];

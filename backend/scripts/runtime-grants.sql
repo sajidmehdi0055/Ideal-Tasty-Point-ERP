@@ -551,6 +551,18 @@ GRANT INSERT (shelf_life_value, shelf_life_unit), UPDATE (shelf_life_value, shel
 GRANT SELECT, INSERT (id, branch_id, name, sort_order, active, created_by),
   UPDATE (name, sort_order, active, updated_by) ON pos_expense_head TO :"runtime_role";
 GRANT INSERT (expense_head_id, expense_head_name, handover_to, corrects_entry_id) ON pos_cash_entry TO :"runtime_role";
+-- Mahir parity slice 4.2 (migration 202612310300_inventory_purchase_bill,
+-- docs/engineering/mahir-4.2-purchase-bill-contract.md 4.6). Bills, their lines and files are insert-only
+-- (generated: balance, payment_status; stamped: created_at). The GR number counter grows by one. No UPDATE on the
+-- bill tables; no DELETE or TRUNCATE anywhere.
+GRANT SELECT ON inventory_doc_counter, purchase_bill, purchase_bill_line, purchase_bill_file TO :"runtime_role";
+GRANT INSERT (branch_id, doc_kind, last_number), UPDATE (last_number) ON inventory_doc_counter TO :"runtime_role";
+GRANT INSERT (id, branch_id, goods_receipt_id, supplier_id, receipt_date, bill_number, items_amount, discount_type, discount_value,
+  discount_amount, tax_amount, other_charges, bill_total, amount_paid, payment_method, created_by) ON purchase_bill TO :"runtime_role";
+GRANT INSERT (goods_receipt_line_id, purchase_bill_id, branch_id, line_amount, discount_share, tax_share, charges_share, landed_amount)
+  ON purchase_bill_line TO :"runtime_role";
+GRANT INSERT (id, branch_id, purchase_bill_id, media_type, size_bytes, original_size_bytes, sha256, storage_path, uploaded_by, request_key)
+  ON purchase_bill_file TO :"runtime_role";
 -- Mahir parity slice 3.6b (migration 202612310320_menu_price_groups,
 -- docs/engineering/mahir-3.6b-price-groups-contract.md 2). Price groups and
 -- their prices per size are MENU records (raise the menu version); switched

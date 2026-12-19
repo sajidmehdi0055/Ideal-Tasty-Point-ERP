@@ -136,6 +136,7 @@ describe(`migration ${MIGRATION}`, () => {
   }, 240_000);
 
   it('Down refuses (and changes nothing) with only a cash handover row', async () => {
+    await runAuthoritativeMigrateDownTo(url(), h.schema, MIGRATION);
     const widened = await shapes();
     const id = randomUUID();
     await h.admin.query(`INSERT INTO pos_cash_entry (id, branch_id, shift_id, kind, amount, request_key, request_hash, created_by, handover_to)
@@ -226,6 +227,7 @@ describe(`migration ${MIGRATION}`, () => {
   });
 
   it('Down refuses (and changes nothing) with a head, an expense or a handover', async () => {
+    await runAuthoritativeMigrateDownTo(url(), h.schema, MIGRATION);
     const widened = await shapes();
     await expect(runAuthoritativeMigrateDown(url(), h.schema)).rejects.toMatchObject({
       stderr: expect.stringMatching(/^error: Rollback of slice 1\.10 refused: expense heads, expenses, cash handovers or corrections exist$/m) });

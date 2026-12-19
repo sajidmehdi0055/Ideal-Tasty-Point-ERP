@@ -59,6 +59,8 @@ const loaders = {
   wastage: () => import('../features/stock/wastage/WastagePage'),
   // Mahir 4.1 (docs/engineering/mahir-4.1-prices-levels-contract.md F-6): the Reorder list.
   reorder: () => import('../features/stock/reorder/ReorderPage'),
+  // Mahir 4.2 (docs/engineering/mahir-4.2-purchase-bill-contract.md F-3): the Purchase bills list.
+  purchaseBills: () => import('../features/stock/purchase-bills/PurchaseBillsPage'),
 } satisfies Record<string, Loader>;
 
 type LoaderKey = keyof typeof loaders;
@@ -135,6 +137,7 @@ export const Screens = {
   SalesUsagePage: screen('salesUsage', 'SalesUsagePage'),
   WastagePage: screen('wastage', 'WastagePage'),
   ReorderPage: screen('reorder', 'ReorderPage'),
+  PurchaseBillsPage: screen('purchaseBills', 'PurchaseBillsPage'),
 };
 
 /** Sidebar path → the chunk to preload (the first path segment decides). */
@@ -155,6 +158,7 @@ const PRELOAD: [RegExp, LoaderKey][] = [
   [/^\/stock\/sales-usage/, 'salesUsage'],
   [/^\/stock\/wastage/, 'wastage'],
   [/^\/stock\/reorder/, 'reorder'],
+  [/^\/stock\/purchase-bills/, 'purchaseBills'],
   [/^\/admin\/users/, 'users'],
   [/^\/admin\/permissions/, 'permissions'],
   [/^\/admin\/import/, 'dataImport'],

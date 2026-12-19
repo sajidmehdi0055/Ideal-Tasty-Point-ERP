@@ -25,6 +25,72 @@ export interface GoodsReceiptInput {
   supplier_bill_no?: string;
   purchase_order_id?: string;
   lines: GoodsReceiptLineInput[];
+  /** Mahir 4.2 (contract 5.1): sent only by a `purchase.view` holder; absent → the server saves a zero bill. */
+  bill?: PurchaseBillInput;
+}
+
+// --- Mahir 4.2 purchase bill (docs/engineering/mahir-4.2-purchase-bill-contract.md 5.1–5.4) ---
+
+export const DISCOUNT_TYPES = ['AMOUNT', 'PERCENT'] as const;
+export type DiscountType = (typeof DISCOUNT_TYPES)[number];
+
+export const PAYMENT_METHODS = ['CASH', 'BANK', 'CHEQUE', 'CARD'] as const;
+export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
+export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = { CASH: 'Cash', BANK: 'Bank', CHEQUE: 'Cheque', CARD: 'Card' };
+
+export const PAYMENT_STATUSES = ['UNPAID', 'PARTLY', 'PAID'] as const;
+export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
+export const PAYMENT_STATUS_LABELS: Record<PaymentStatus, string> = { UNPAID: 'Unpaid', PARTLY: 'Kuch diya', PAID: 'Paid' };
+
+/** D-7: at most 5 files per bill, JPEG / PNG / WebP / PDF, each ≤ 5 MiB. */
+export const MAX_BILL_FILES = 5;
+export const MAX_BILL_FILE_BYTES = 5 * 1024 * 1024;
+export const BILL_FILE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'] as const;
+
+/** `bill` of `POST /api/inventory/receipts`: Rs as decimal strings (≤ 2 decimals); the method only when paid > 0. */
+export interface PurchaseBillInput {
+  discount_type: DiscountType;
+  discount_value: string;
+  tax_amount: string;
+  other_charges: string;
+  amount_paid: string;
+  payment_method?: PaymentMethod;
+}
+
+/** A saved bill file (`purchase.view`). */
+export interface BillFile {
+  id: string;
+  media_type: string;
+  size_bytes: number;
+  created_at: string;
+  uploaded_by_name: string;
+}
+
+/** The receipt's bill (`purchase.view` only; the key is absent otherwise). */
+export interface PurchaseBillView {
+  id: string;
+  /** The GR no (D-1); shown as `GR-000123` by `formatGrNumber`. */
+  gr_number: string | number;
+  items_amount: string;
+  discount_type: DiscountType;
+  discount_value: string;
+  discount_amount: string;
+  tax_amount: string;
+  other_charges: string;
+  bill_total: string;
+  amount_paid: string;
+  payment_method: PaymentMethod | null;
+  payment_status: PaymentStatus;
+  balance: string;
+  files: BillFile[];
+}
+
+/** A line's part of the bill (`purchase.view`). The tax share is kept apart and is not in the landed amount (PKQ-118). */
+export interface BillLineShares {
+  discount_share: string;
+  tax_share: string;
+  charges_share: string;
+  landed_amount: string;
 }
 
 export interface GoodsReceiptLine {
@@ -51,9 +117,14 @@ export interface GoodsReceiptLine {
    * per base unit. Sent only to an `item.cost.view` holder (absent otherwise).
    */
   cost?: GoodsReceiptLineCost;
+  /** Mahir 4.2: pack_quantity × rate (contract 5.2); absent from older servers. */
+  amount?: string;
+  /** Mahir 4.2: the line's discount / tax / charges shares and landed amount (`purchase.view`). */
+  bill_shares?: BillLineShares;
 }
 
 export interface GoodsReceiptLineCost {
+  /** Mahir 4.2: the landed unit cost (line value ÷ base quantity of the history row). */
   unit_rate: string;
   avg_before: string | null;
   avg_after: string;
@@ -72,6 +143,8 @@ export interface GoodsReceipt {
   po_number?: string | null;
   created_at: string;
   lines: GoodsReceiptLine[];
+  /** Mahir 4.2 (contract 5.2): the bill, `purchase.view` only. */
+  bill?: PurchaseBillView;
 }
 
 export interface GoodsReceiptSummary {
@@ -86,6 +159,10 @@ export interface GoodsReceiptSummary {
   po_number: string | null;
   line_count: number;
   created_at: string;
+  /** Mahir 4.2 (contract 5.2), `purchase.view` only; absent for receipts saved before 4.2. */
+  gr_number?: string | number;
+  bill_total?: string;
+  payment_status?: PaymentStatus;
 }
 
 // --- Purchase orders (read only here; backend/src/inventory/domain/purchase-order.ts) ---

@@ -8,10 +8,17 @@
   3. pg_restore --no-owner of the dump into it.
   4. Compares the row count of every table in schema public with the source database,
      prints a table and PASS or FAIL.
-  5. Drops <Database>_restore_check (always, also on failure).
+  5. With -BillFilesFolder (Mahir 4.2, docs/engineering/mahir-4.2-purchase-bill-contract.md 5.5; restored from PUR-1 7.7 point 3): reads
+     storage_path, size_bytes and sha256 of every purchase_bill_file row of the restored database and
+     checks that each file exists in the bill file folder with that size and SHA-256 (every file, every
+     run); prints "Bill files: n present, m missing, k changed"; missing or changed files FAIL.
+  6. Drops <Database>_restore_check (always, also on failure).
   The source database is only read (row counts). Nothing is restored over it.
   Run it soon after the backup: rows added to the source since the backup show up as
   differences. Exit code 0 = PASS, 1 = FAIL.
+
+.PARAMETER BillFilesFolder
+  Optional: the bill file mirror (<BackupFolder>\bill-files) to check against the restored rows.
 
   TRUST BOUNDARY: restore only backups from the owner's own protected backup folder
   (or the owner's own off-site copy). pg_restore runs as the database superuser, so a
@@ -42,7 +49,9 @@ param(
     [string]$Database = '',
 
     [ValidateSet('docker', 'local')]
-    [string]$Mode = 'docker'
+    [string]$Mode = 'docker',
+
+    [string]$BillFilesFolder = ''
 )
 
 Set-StrictMode -Version 2.0
@@ -208,7 +217,38 @@ try {
     }
     Write-Host "Tables: $($tables.Count), different: $diffs"
 
+    # --- 5. Bill files (Mahir 4.2 5.5, as PUR-1 7.7 point 3) ------------------------------------
+    $fileProblems = 0
+    if ($BillFilesFolder) {
+        $fileRoot = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($BillFilesFolder)
+        $hasFiles = @(Invoke-Psql $checkDb "SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relname = 'purchase_bill_file'")
+        $present = 0; $missing = 0; $changed = 0
+        if ($hasFiles.Count -gt 0) {
+            foreach ($line in @(Invoke-Psql $checkDb "SELECT storage_path || '|' || size_bytes || '|' || sha256 FROM public.purchase_bill_file ORDER BY storage_path")) {
+                $parts = $line.Split('|')
+                if ($parts.Count -ne 3 -or $parts[0] -cnotmatch '^[0-9]{4}/[0-9]{2}/[0-9a-f-]{36}\.(jpg|png|webp|pdf)$') { $missing++; continue }
+                $file = Join-Path $fileRoot ($parts[0] -replace '/', '\')
+                if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
+                    $missing++
+                    Write-Host "Bill file missing: $($parts[0])"
+                    continue
+                }
+                $size = (Get-Item -LiteralPath $file).Length
+                $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
+                if ([string]$size -ne $parts[1] -or $hash -ne $parts[2]) {
+                    $changed++
+                    Write-Host "Bill file changed: $($parts[0])"
+                    continue
+                }
+                $present++
+            }
+        }
+        Write-Host "Bill files: $present present, $missing missing, $changed changed"
+        $fileProblems = $missing + $changed
+    }
+
     if ($restoreExit -ne 0) { throw "pg_restore reported errors (exit code $restoreExit, see above)" }
+    if ($fileProblems -gt 0) { throw "$fileProblems bill file(s) missing or changed in $BillFilesFolder (restore them from an older USB copy and tell the Master)" }
     if ($tables.Count -eq 0) { throw 'no tables found in schema public' }
     if ($diffs -gt 0) {
         throw "$diffs table(s) have different row counts (if the ERP was used after the backup, run a new backup and test again)"

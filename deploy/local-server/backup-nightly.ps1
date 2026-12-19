@@ -14,12 +14,16 @@
      for SYSTEM and Administrators only. The copies are NOT encrypted: protect a USB drive
      with BitLocker To Go. A missing USB drive is reported, the backup itself
      still counts.
-  3. Writes logs\last-backup.json (time, file, result; no secrets) for status.ps1, and appends
-     everything to logs\backup-<yyyyMM>.log.
-  The Purchaser bill photos are no longer copied (Purchaser module removed, owner decision
-  2026-12-15); an existing <BackupFolder>\purchaser-photos mirror is left as it is.
+  3. Mahir 4.2 (docs/engineering/mahir-4.2-purchase-bill-contract.md 5.5; restored from PUR-1 7.7 point 2): after the dump succeeded, copies new
+     bill files from C:\ITP-ERP-Data\bill-files into <BackupFolder>\bill-files (and into
+     <CopyFolder>\bill-files when a copy folder is set) with robocopy /E /XJ /XC /XN /XO /XD _probe:
+     only files not yet in the mirror are copied, a file already there is never overwritten, nothing
+     is deleted in the target (never /MIR or /PURGE). Dump first, then bill files: every file a dump
+     references was on disk before its row committed. The bill file mirror is never pruned by retention.
+  4. Writes logs\last-backup.json (time, file, result, bill_files_ok / bill_files_copied / bill_files_message;
+     no secrets) for status.ps1, and appends everything to logs\backup-<yyyyMM>.log.
   Exit code 0 = backup written (and copied, if a copy folder is set), 1 = backup failed,
-  2 = backup written but the copy failed.
+  2 = backup written but a copy (dump or bill files) failed.
 #>
 [CmdletBinding()]
 param(
@@ -36,6 +40,7 @@ $exitCode = 1
 $record = [ordered]@{
     time = (Get-Date -Format 's'); ok = $false; file = $null; size_bytes = $null
     copy_target = $null; copy_ok = $false; copy_message = 'no copy folder set'
+    bill_files_ok = $false; bill_files_copied = 0; bill_files_message = 'not run'
 }
 try {
     Start-Transcript -LiteralPath (Join-Path $paths.Logs ('backup-{0}.log' -f (Get-Date -Format 'yyyyMM'))) -Append | Out-Null
@@ -88,6 +93,30 @@ try {
         }
     }
 
+    # Bill files (Mahir 4.2 5.5, as PUR-1 7.7 point 2), only after the dump succeeded.
+    try {
+        if (-not (Test-Path -LiteralPath $paths.BillFiles)) {
+            $record.bill_files_ok = $true
+            $record.bill_files_message = 'no bill file folder'
+        } else {
+            $targets = @(Join-Path $settings.BackupFolder 'bill-files')
+            if ($settings.CopyFolder -and $record.copy_ok) { $targets += (Join-Path $settings.CopyFolder 'bill-files') }
+            $copied = 0
+            foreach ($target in $targets) {
+                $fileCopy = Copy-ItpBillFiles $paths.BillFiles $target
+                if (-not $fileCopy.Ok) { throw "robocopy into $target failed (exit code $($fileCopy.Code))" }
+                if ($target -eq $targets[0]) { $copied = $fileCopy.Copied }
+                Write-Host "BILL FILES OK: $target ($($fileCopy.Copied) new)"
+            }
+            $record.bill_files_ok = $true
+            $record.bill_files_copied = $copied
+            $record.bill_files_message = 'copied'
+        }
+    } catch {
+        $record.bill_files_message = $_.Exception.Message
+        Write-Host ('BILL FILE COPY FAILED: ' + $_.Exception.Message)
+        $exitCode = 2
+    }
 } catch {
     Write-Host ('NIGHTLY BACKUP FAILED: ' + $_.Exception.Message)
     $exitCode = 1

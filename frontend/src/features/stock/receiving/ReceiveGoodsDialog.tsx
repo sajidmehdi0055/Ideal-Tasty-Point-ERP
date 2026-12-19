@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import type { ItemLevels } from '../../items/types';
-import { Badge, Button, Input, Modal, Select } from '../../../design-system/components';
+import { Badge, Button, Input, Modal, Select, useToast } from '../../../design-system/components';
 import { CircleAlertIcon, InfoIcon, PlusIcon } from '../../../design-system/icons';
 import { ApiError, SERVER_UNREACHABLE_MESSAGE } from '../../../lib/api-client';
 import { INACTIVE_MASTER_MESSAGES, inactiveMasterMessage } from '../../../lib/inactive-masters';
@@ -12,13 +12,28 @@ import { ItemPicker } from '../ledger/ItemPicker';
 import { locationPath, orderLocationTree } from '../locations-tree';
 import { formatQuantityValue, parseQuantity } from '../quantity';
 import type { StockLocation } from '../types';
-import { createReceipt, getItemWithLevels, getPurchaseOrder, getRateComparison, listPurchaseOrders, listSuppliers } from './api';
+import {
+  createReceipt,
+  getItemWithLevels,
+  getPurchaseOrder,
+  getRateComparison,
+  getSupplierBalance,
+  listPurchaseOrders,
+  listSuppliers,
+} from './api';
+import { BillFilePicker, PHOTO_NOT_SAVED_MESSAGE, uploadBillFiles } from './components/BillFiles';
+import { BillTotalsPanel, type SupplierBalanceState } from './components/BillTotalsPanel';
 import { useCan } from '../../../lib/auth';
 import {
   checkPositiveDecimal,
+  computeBill,
+  EMPTY_BILL_FORM,
   formatPlainDate,
+  formatRs,
   lineIndexFromMessage,
   multiplyQuantities,
+  type BillErrors,
+  type BillForm,
 } from './helpers';
 import { newIdempotencyKey } from '../../../lib/idempotency';
 import type { PackLookup } from './pack-lookup';
@@ -72,6 +87,8 @@ interface FieldErrors {
   lines?: string | undefined;
   /** By direct-line key or PO line id. */
   line?: Record<string, LineErrors>;
+  /** Mahir 4.2: the bill panel's fields. */
+  bill?: BillErrors;
 }
 
 export interface ReceiptSaved {
@@ -139,8 +156,30 @@ export function ReceiveGoodsDialog({
   const [errors, setErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState<string>();
   const [submitting, setSubmitting] = useState(false);
+  // Mahir 4.2 F-1 (contract D-8): the bill panel and files need purchase.view; without it the server saves a zero bill.
+  const can = useCan();
+  const canBill = can('purchase.view');
+  const toast = useToast();
+  const [billForm, setBillForm] = useState<BillForm>(EMPTY_BILL_FORM);
+  const [billFiles, setBillFiles] = useState<File[]>([]);
+  const [supplierBalance, setSupplierBalance] = useState<(SupplierBalanceState & { supplierId: string }) | null>(null);
 
   const ensureItems = items.ensure;
+
+  useEffect(() => {
+    if (!canBill || !supplierId) return;
+    let ignore = false;
+    getSupplierBalance(supplierId)
+      .then(value => {
+        if (!ignore) setSupplierBalance({ status: 'live', value, supplierId });
+      })
+      .catch(() => {
+        if (!ignore) setSupplierBalance({ status: 'error', supplierId });
+      });
+    return () => {
+      ignore = true;
+    };
+  }, [canBill, supplierId]);
 
   useEffect(() => {
     let ignore = false;
@@ -212,6 +251,8 @@ export function ReceiveGoodsDialog({
 
   const dirty =
     locationId !== '' ||
+    billFiles.length > 0 ||
+    (canBill && (billForm.discount.trim() !== '' || billForm.tax.trim() !== '' || billForm.charges.trim() !== '' || billForm.payment !== 'UNPAID')) ||
     billNo.trim() !== '' ||
     receiptDate !== today ||
     (mode === 'direct' && (supplierId !== '' || directLines.some(line => line.item || line.quantity.trim() || line.rate.trim()))) ||
@@ -290,6 +331,31 @@ export function ReceiveGoodsDialog({
   const location = locationById.get(locationId);
   const locationLabel = location ? locationPath(location, locationById) : '';
 
+  /** D-2: Σ round(pack_quantity × rate, 6) of the lines typed so far (a sum only; shares and landed cost come from the server). */
+  const itemsAmount = useMemo(() => {
+    const typed = mode === 'direct' ? directLines : Object.values(poInputs);
+    let total = 0n;
+    for (const line of typed) total += lineAmount(line.quantity, line.rate) ?? 0n;
+    return total;
+  }, [mode, directLines, poInputs]);
+  const bill = useMemo(() => computeBill(itemsAmount, billForm), [itemsAmount, billForm]);
+
+  function changeBill(patch: Partial<BillForm>) {
+    setBillForm(current => ({ ...current, ...patch }));
+    setErrors(current => {
+      if (!current.bill) return current;
+      const next = { ...current.bill };
+      for (const field of Object.keys(patch)) {
+        if (field === 'discount' || field === 'discountType') delete next.discount;
+        else if (field === 'payment') {
+          delete next.paid;
+          delete next.method;
+        } else delete next[field as keyof BillErrors];
+      }
+      return { ...current, bill: next };
+    });
+  }
+
   /** Client checks mirror the server's rules; the server stays the final guard. Returns the body and line keys in body order. */
   function validate(): { errors: FieldErrors; body?: GoodsReceiptInput; keys: string[] } {
     const next: FieldErrors = {};
@@ -367,6 +433,7 @@ export function ReceiveGoodsDialog({
       }
     }
     if (Object.keys(lineErrors).length > 0) next.line = lineErrors;
+    if (canBill && Object.keys(bill.errors).length > 0) next.bill = bill.errors;
     if (Object.keys(next).length > 0) return { errors: next, keys };
 
     const body: GoodsReceiptInput = {
@@ -376,6 +443,7 @@ export function ReceiveGoodsDialog({
       ...(billNo.trim() ? { supplier_bill_no: billNo.trim() } : {}),
       ...(mode === 'po' && order ? { purchase_order_id: order.id } : {}),
       lines,
+      ...(canBill && bill.input ? { bill: bill.input } : {}),
     };
     return { errors: next, body, keys };
   }
@@ -446,6 +514,22 @@ export function ReceiveGoodsDialog({
       case 'PURCHASE_ORDER_NOT_FOUND':
         setErrors({ po: `This purchase order was not found in your branch. ${suffix}` });
         return;
+      case 'INVALID_BILL': {
+        const reason = error.details?.reason;
+        if (reason === 'DISCOUNT_NOT_BELOW_ITEMS') setErrors({ bill: { discount: `The discount must be less than the items amount. ${suffix}` } });
+        else if (reason === 'PERCENT_OVER_100') setErrors({ bill: { discount: `A discount percent cannot be over 100. ${suffix}` } });
+        else if (reason === 'PAID_OVER_TOTAL') setErrors({ bill: { paid: `The amount paid cannot be more than the bill total. ${suffix}` } });
+        else if (reason === 'METHOD_REQUIRED') setErrors({ bill: { method: `Choose how it was paid. ${suffix}` } });
+        else if (reason === 'METHOD_WITHOUT_PAYMENT') setErrors({ bill: { method: `No method without an amount paid. ${suffix}` } });
+        else if (reason === 'LINE_NOT_POSITIVE') {
+          const lineNo = Number(error.details?.line_no);
+          const key = Number.isInteger(lineNo) && lineNo >= 1 ? keys[lineNo - 1] : undefined;
+          const text = `After the discount this line's cost would be zero or less. Lower the discount. ${suffix}`;
+          if (key) setErrors({ line: { [key]: { line: text } }, bill: { discount: `Too large for line ${lineNo}. ${suffix}` } });
+          else setErrors({ bill: { discount: text } });
+        } else setFormError(`${error.message} ${suffix}`);
+        return;
+      }
       case 'PO_SUPPLIER_MISMATCH':
       case 'PO_LINE_MISMATCH':
         setFormError(`The purchase order has changed since this form loaded it. Choose it again and re-enter the lines. ${suffix}`);
@@ -463,6 +547,20 @@ export function ReceiveGoodsDialog({
         else if (field === 'receipt_date') mapped.date = issue.message;
         else if (field === 'supplier_bill_no') mapped.billNo = issue.message;
         else if (field === 'purchase_order_id') mapped.po = issue.message;
+        else if (field === 'bill') {
+          const billField = position;
+          const target: keyof BillErrors =
+            billField === 'discount_value' || billField === 'discount_type'
+              ? 'discount'
+              : billField === 'tax_amount'
+                ? 'tax'
+                : billField === 'other_charges'
+                  ? 'charges'
+                  : billField === 'payment_method'
+                    ? 'method'
+                    : 'paid';
+          mapped.bill = { ...mapped.bill, [target]: issue.message };
+        }
         else if (field === 'lines' && typeof position === 'number' && keys[position]) {
           const key = keys[position];
           const target: keyof LineErrors =
@@ -507,13 +605,23 @@ export function ReceiveGoodsDialog({
     setFormError(undefined);
     if (!result.body) return;
     setSubmitting(true);
+    let receipt: GoodsReceipt;
     try {
-      const receipt = await createReceipt(result.body, idempotencyKey);
-      onSaved({ receipt, supplierName: supplierName(supplierId), locationLabel, poNumber: order?.po_number ?? null });
+      receipt = await createReceipt(result.body, idempotencyKey);
     } catch (error) {
       setSubmitting(false);
       handleServerError(error, result.keys);
+      return;
     }
+    // F-1: the files go right after a successful save; a failed upload leaves the bill saved and says so.
+    if (canBill && billFiles.length > 0) {
+      const saved = receipt.bill;
+      const upload = saved ? await uploadBillFiles(saved.id, billFiles) : null;
+      if (saved && upload) receipt = { ...receipt, bill: { ...saved, files: [...saved.files, ...upload.saved] } };
+      const failed = upload ? upload.failed.map(entry => entry.message) : ['The server sent no bill for this receipt.'];
+      if (failed.length > 0) toast.error({ title: PHOTO_NOT_SAVED_MESSAGE, detail: failed.join(' ') });
+    }
+    onSaved({ receipt, supplierName: supplierName(supplierId), locationLabel, poNumber: order?.po_number ?? null });
   }
 
   const segment = (value: Mode, label: string) => {
@@ -771,6 +879,20 @@ export function ReceiveGoodsDialog({
           )}
         </section>
 
+        {canBill ? (
+          <>
+            <BillTotalsPanel
+              form={billForm}
+              sums={bill.sums}
+              errors={errors.bill ?? {}}
+              supplierBalance={supplierId ? (supplierBalance?.supplierId === supplierId ? supplierBalance : { status: 'loading' }) : null}
+              disabled={submitting}
+              onChange={changeBill}
+            />
+            <BillFilePicker files={billFiles} onChange={setBillFiles} disabled={submitting} />
+          </>
+        ) : null}
+
         <p className="flex gap-2 text-xs leading-[17px] text-ink-muted">
           <InfoIcon className="mt-px h-3.5 w-3.5 shrink-0" />
           {mode === 'po'
@@ -853,6 +975,7 @@ function DirectLineRow({ index, line, packs, errors, canRemove, disabled, onItem
           disabled={disabled}
         />
       </div>
+      <LineAmount quantity={line.quantity} rate={line.rate} />
       {line.item ? (
         <LineCostHints itemId={line.item.id} brandId={pack?.brand_id ?? ''} packId={pack?.id ?? ''} rate={line.rate} unit={unit} />
       ) : null}
@@ -937,6 +1060,7 @@ function PoLineRow({ line, input, items, packs, errors, disabled, onChange }: Po
           disabled={disabled}
         />
       </div>
+      <LineAmount quantity={input?.quantity ?? ''} rate={input?.rate ?? ''} />
       <LineCostHints itemId={line.item_id} brandId={line.brand_id} packId={line.pack_variant_id} rate={input?.rate ?? ''} unit={unit} />
       {after !== null ? (
         <p className="flex flex-wrap items-center gap-2 text-xs text-ink-secondary" data-testid={`po-line-after-${line.id}`}>
@@ -955,6 +1079,25 @@ function PoLineRow({ line, input, items, packs, errors, disabled, onChange }: Po
         </p>
       ) : null}
     </li>
+  );
+}
+
+/** D-2 line amount: round(pack_quantity × rate, 6), or null while either is not a valid number. */
+function lineAmount(quantity: string, rate: string): bigint | null {
+  const packs = checkPositiveDecimal(quantity, '');
+  const perPack = checkPositiveDecimal(rate, '');
+  return 'value' in packs && 'value' in perPack ? multiplyQuantities(packs.value, perPack.value) : null;
+}
+
+/** Mahir 4.2 F-1: the line's Amount (packs × rate) while typing. */
+function LineAmount({ quantity, rate }: { quantity: string; rate: string }) {
+  const amount = lineAmount(quantity, rate);
+  if (amount === null) return null;
+  return (
+    <p className="flex justify-end gap-1.5 text-xs" data-testid="line-amount">
+      <span className="text-ink-muted">Amount</span>
+      <span className="font-semibold tabular-nums text-ink">{formatRs(amount)}</span>
+    </p>
   );
 }
 

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { positiveDecimalSchema } from '../../platform/validation/schemas.js';
 import { cursorParam, dateParam, limitParam, searchParam, timestampText } from './paging.js';
 import { isValidCalendarDate } from './purchase-record.js';
+import { billInputSchema, type BillLineShares, type PaymentStatus, type PurchaseBillView } from './purchase-bill.js';
 
 // ADR-0009 (owner decisions 2026-09-27). Quantities and rates travel as
 // decimal strings end to end (never JSON numbers), matching NUMERIC(18,6).
@@ -33,6 +34,8 @@ export const goodsReceiptInputSchema = z.object({
   // S-06 (ADR-0010 O-02): optional link to a Purchase Order; without it this is an S-05 direct receipt.
   purchase_order_id: z.uuid().optional(),
   lines: z.array(goodsReceiptLineInputSchema).min(1, 'A receipt needs at least one line').max(MAX_RECEIPT_LINES),
+  // Mahir 4.2 (contract 5.1, D-8): discount, tax, other charges and payment; absent -> a zero bill.
+  bill: billInputSchema.optional(),
 }).strict().superRefine((receipt, ctx) => {
   const linked = receipt.purchase_order_id !== undefined;
   const seen = new Set<string>();
@@ -93,10 +96,15 @@ export interface GoodsReceiptSummary {
   po_number: string | null;
   line_count: number;
   created_at: string;
+  /** Mahir 4.2 (5.2): purchase.view only; absent for receipts saved before slice 4.2. */
+  gr_number?: string;
+  bill_total?: string;
+  payment_status?: PaymentStatus;
 }
 
 /**
  * Mahir 4.1 (contract 5.5): the line's effect on the item's average cost (from its history row), per base unit.
+ * Mahir 4.2 (5.2): `unit_rate` is the landed unit cost (history line_value ÷ quantity).
  * Only for callers with item.cost.view; absent for receipts made before slice 4.1.
  */
 export interface GoodsReceiptLineCost {
@@ -112,7 +120,11 @@ export interface GoodsReceiptLineView extends GoodsReceiptLine {
   base_uom: string;
   brand_name: string;
   pack_uom_name: string;
+  /** Mahir 4.2 (5.2): round(pack_quantity × rate, 6), shown with the rate. */
+  amount: string;
   cost?: GoodsReceiptLineCost;
+  /** Mahir 4.2 (5.2): purchase.view only; absent for receipts saved before slice 4.2. */
+  bill_shares?: BillLineShares;
 }
 
 export interface GoodsReceiptView extends Omit<GoodsReceipt, 'lines'> {
@@ -120,6 +132,8 @@ export interface GoodsReceiptView extends Omit<GoodsReceipt, 'lines'> {
   location_name: string;
   po_number: string | null;
   lines: GoodsReceiptLineView[];
+  /** Mahir 4.2 (5.2): purchase.view only; absent for receipts saved before slice 4.2. */
+  bill?: PurchaseBillView;
 }
 
 /**

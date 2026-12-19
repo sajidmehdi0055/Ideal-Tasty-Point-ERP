@@ -1,5 +1,24 @@
 # Handoff Archive
 
+## Mahir slice 3.6a bulk edit and menu check — fast-forwarded to main cc6f8d7
+
+Date: 2026-12-19. Branch `feat/mahir-3-menu` (build 0c79604 → review fixes → renumber 0180 → 0250 → main merge cc6f8d7 (5.6, 1.10)). Authority: ERP-ROADMAP 4a Phase 3; PKQ-109. Merge under AGENTS.md by the Master.
+
+## What
+
+- Backend: GET / POST /api/pos/menu/bulk, GET /api/pos/menu/check (bulk-store.ts, domain/bulk-edit.ts); writeItemUpdate / writeSizeUpdate take `audit` (bulk passes false and writes one BULK_EDIT row); 3.5 changed-since also counts later bulk saves; migration 202612310250_menu_bulk_edit.sql (menu_audit checks accept BULK_EDIT; Down refuses with such rows).
+- Frontend: setup/BulkEditPage.tsx, MenuCheckPanel.tsx, bulk-price.ts (paisa maths).
+
+## Verification and review
+
+Separate QA (PASS WITH NOTES; 4 parallel saves → one 200 + three 409; 14 mutations killed) and Security (PASS WITH NOTES) on 0c79604; fixes (menu.price before body parse; one exact half-up rounding) → combined re-check PASS WITH NOTES on cc6f8d7: backend unit 1371, integration 1118, frontend 1923, db:reference check. Reviewers are Claude agents like the implementers.
+
+## Notes / later
+
+- "Code bharo" waits for the owner (PKQ-134 card: code format).
+- Names / on-off changed in the grid cannot be undone one by one (one BULK row); swapping two names or codes in one save needs two saves.
+- Audit `tool` label is client-chosen (audit text only).
+
 ## Mahir slice 1.10 top bar (expense, expense list, cash handover, register detail) — fast-forwarded to main 2f34f2c
 
 Date: 2026-12-19. Branch `feat/mahir-1.10-top-bar` (+ `feat/mahir-1.10-fe`): screen list 48c9681 → PKQ rows 258db5a → contract 578e7ee → backend da94e35, frontend e75b82e → owner answers d3e097b → main merges f922eb4 (3.5), 5ce4e8c (5.6) → review notes 5b5ee56 → renumber 2f34f2c. Migration renumbered 0180 → 0190 → 0210 → 0230. Authority: ERP-ROADMAP 4a Phase 1; owner "haan kr do" / start remaining work (2026-12-19); PKQ-126..129 CONFIRMED (a); design added to the Counter design artifact (https://claude.ai/artifact/EETs8edFVSShANteTYwFgJ). Merge under AGENTS.md by the Master.

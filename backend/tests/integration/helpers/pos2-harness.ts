@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import { expect } from 'vitest';
-import { buildApp } from '../../../src/app.js';
+import { buildApp, type AppOptions } from '../../../src/app.js';
+import { PgPurchaseBillRepository } from '../../../src/inventory/persistence/pg-purchase-bill-repository.js';
 import type { AuthContext } from '../../../src/auth/context.js';
 import type { IdentityConfig } from '../../../src/identity/config.js';
 import { hashPassword } from '../../../src/identity/crypto/password.js';
@@ -48,7 +49,9 @@ export interface SseEvent { id: string | undefined; event: string; data: Record<
 export type Method = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
 export interface User { id: string; username: string; token: string; cookie: string }
 
-export function createHarness(prefix: string, options: { clock?: { now: Date | null }; quickTestLogin?: boolean } = {}) {
+export function createHarness(prefix: string, options: {
+  clock?: { now: Date | null }; quickTestLogin?: boolean; billFiles?: AppOptions['billFiles'];
+} = {}) {
   const connectionString = process.env.TEST_DATABASE_URL;
   if (!connectionString) throw new Error('TEST_DATABASE_URL is required for real PostgreSQL integration tests');
   const suffix = randomUUID().replaceAll('-', '');
@@ -67,6 +70,7 @@ export function createHarness(prefix: string, options: { clock?: { now: Date | n
     packVariantRepository: new PgPackVariantRepository(runtime), supplierRepository: new PgSupplierRepository(runtime),
     purchaseRecordRepository: new PgPurchaseRecordRepository(runtime), stockLocationRepository: new PgStockLocationRepository(runtime),
     stockRepository: new PgStockRepository(runtime), goodsReceiptRepository: new PgGoodsReceiptRepository(runtime),
+    purchaseBillRepository: new PgPurchaseBillRepository(runtime), ...(options.billFiles ? { billFiles: options.billFiles } : {}),
     purchaseOrderRepository: new PgPurchaseOrderRepository(runtime), stockTransferRepository: new PgStockTransferRepository(runtime),
     requisitionRepository: new PgRequisitionRepository(runtime), stockCountRepository: new PgStockCountRepository(runtime),
     recipeRepository: new PgRecipeRepository(runtime), productionRepository: new PgProductionRepository(runtime),
