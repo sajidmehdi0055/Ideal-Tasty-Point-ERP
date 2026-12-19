@@ -2,14 +2,15 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type
 import { Badge, Button, EmptyState, ErrorState, Input, LoadingState, LoadMore, Select, useToast } from '../../../design-system/components';
 import { DownloadIcon, PrinterIcon, SlidersHorizontalIcon } from '../../../design-system/icons';
 import { saveDownload } from '../../../lib/api-client';
-import { formatDateTime, formatTime, karachiDayKey } from '../../../lib/format';
+import { formatDateTime, formatTime } from '../../../lib/format';
 import { useLiveRows } from '../../../lib/live';
 import { usePagedList } from '../../../lib/paging';
 import { ActionMenu, type ActionMenuItem } from '../../stock/components/ActionMenu';
 import { downloadOrdersCsv, getOrder, getOrderSummary, listOrderRows, listShifts, type OrderListFilters } from '../api';
 import { RefundDialog } from '../approvals/RefundDialog';
 import { orderClosed } from '../approvals/OrderMoney';
-import { describePosError, ORDER_RANGE_MESSAGE } from '../messages';
+import { describePosError } from '../messages';
+import { rangeErrors, rangeQuery, todayRange } from '../time-range';
 import { formatMoney, formatRs, paisaOf } from '../money';
 import { offeredOrderTypes, ORDER_TYPES } from '../order-types';
 import { ResizableHeader } from '../order/OrderBoard';
@@ -35,9 +36,6 @@ export const DONE_ORDERS_PAGE_SIZE = 50;
 export const DONE_COLUMNS_KEY = 'pos.done_orders.columns';
 /** A burst of live rows gives one re-read, this long after the last. */
 export const DONE_LIVE_DEBOUNCE_MS = 400;
-const MAX_RANGE_MS = 31 * 24 * 60 * 60 * 1000;
-/** Asia/Karachi has no daylight saving: the offset of every local time the cashier types. */
-const KARACHI_OFFSET = '+05:00';
 
 type ColumnId =
   | 'type' | 'order' | 'bill' | 'token' | 'order_time' | 'paid_time' | 'waiter' | 'customer' | 'payment' | 'subtotal' | 'discount' | 'tax'
@@ -103,10 +101,8 @@ export interface DoneFilterDraft {
 
 /** Today, 00:00 to 23:59 in Asia/Karachi. */
 export function todayDraft(now: Date = new Date()): DoneFilterDraft {
-  const day = karachiDayKey(now);
   return {
-    from: `${day}T00:00`,
-    to: `${day}T23:59`,
+    ...todayRange(now),
     orderTypes: [],
     paymentStates: [],
     method: '',
@@ -130,12 +126,7 @@ const NUMBER = /^[0-9]{1,15}$/;
 
 /** The form's mistakes (field → message); none means it can be shown. */
 export function draftErrors(draft: DoneFilterDraft): Partial<Record<keyof DoneFilterDraft, string>> {
-  const errors: Partial<Record<keyof DoneFilterDraft, string>> = {};
-  const from = Date.parse(`${draft.from}:00${KARACHI_OFFSET}`);
-  const to = Date.parse(`${draft.to}:59${KARACHI_OFFSET}`);
-  if (Number.isNaN(from)) errors.from = 'Pick a From time.';
-  if (Number.isNaN(to)) errors.to = 'Pick a To time.';
-  else if (!Number.isNaN(from) && (to <= from || to - from > MAX_RANGE_MS)) errors.to = ORDER_RANGE_MESSAGE;
+  const errors: Partial<Record<keyof DoneFilterDraft, string>> = rangeErrors(draft);
   for (const key of ['token', 'billNo', 'orderNo'] as const) {
     if (draft[key].trim() !== '' && !NUMBER.test(draft[key].trim())) errors[key] = 'Numbers only.';
   }
@@ -146,8 +137,7 @@ export function draftErrors(draft: DoneFilterDraft): Partial<Record<keyof DoneFi
 export function filtersOf(draft: DoneFilterDraft): OrderListFilters {
   const text = (value: string) => (value.trim() === '' ? undefined : value.trim());
   return {
-    from: `${draft.from}:00${KARACHI_OFFSET}`,
-    to: `${draft.to}:59.999${KARACHI_OFFSET}`,
+    ...rangeQuery(draft),
     order_type: draft.orderTypes.length > 0 ? draft.orderTypes : undefined,
     payment_state: draft.paymentStates.length > 0 ? draft.paymentStates : undefined,
     method: text(draft.method),

@@ -107,7 +107,11 @@ import type {
   KitchenStatus,
   Kind,
   MenuItem,
+  MenuChangeRow,
+  MenuChangeSource,
+  MenuChangeType,
   MenuItemRow,
+  MenuUndoResult,
   PriceChange,
   PriceChangeResult,
   PriceHistoryRow,
@@ -276,6 +280,23 @@ export function savePrices(changes: PriceChange[]): Promise<Saved<PriceChangeRes
 export type PriceHistoryOf = { size_id: string } | { addon_id: string } | { item_id: string };
 export function listPriceHistory(of: PriceHistoryOf, query: { limit?: number; cursor?: string | null } = {}): Promise<MenuPage<PriceHistoryRow>> {
   return page<PriceHistoryRow>('/api/pos/menu/price-history', { ...of, ...query });
+}
+
+// --- Mahir 3.5: menu changes and undo (mahir-3.5-menu-changes-undo-contract.md D-3, D-5) ---
+export interface MenuChangesQuery {
+  from?: string | undefined;
+  to?: string | undefined;
+  actor_id?: string | undefined;
+  type?: MenuChangeType | undefined;
+  search?: string | undefined;
+  limit?: number | undefined;
+  cursor?: string | null | undefined;
+}
+export function listMenuChanges(query: MenuChangesQuery): Promise<MenuPage<MenuChangeRow>> {
+  return page<MenuChangeRow>('/api/pos/menu/changes', { ...query });
+}
+export function undoMenuChange(source: MenuChangeSource, changeId: string): Promise<Saved<MenuUndoResult>> {
+  return write<MenuUndoResult>('POST', `/api/pos/menu/changes/${source === 'PRICE' ? 'price' : 'audit'}/${id(changeId)}/undo`, {});
 }
 
 // ---------------------------------------------------------------------------

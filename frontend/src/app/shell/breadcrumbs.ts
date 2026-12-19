@@ -80,6 +80,7 @@ const POS_TAB_TITLES: Record<string, string> = {
   'ready-notes': 'Ready notes',
   variants: 'Variants',
   preview: 'Preview',
+  changes: 'Menu changes',
 };
 
 /** POS-1: "POS setup › Menu", "POS setup › Menu › New item" … */

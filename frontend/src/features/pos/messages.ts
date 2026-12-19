@@ -18,6 +18,8 @@ const NOT_FOUND: Record<string, string> = {
   MENU_SIZE_NOT_FOUND: 'This size no longer exists on the item.',
   // Mahir 3.1 (mahir-3.1-variants-categories-contract.md).
   MENU_VARIANT_NOT_FOUND: 'This variant no longer exists for your branch.',
+  // Mahir 3.5 (mahir-3.5-menu-changes-undo-contract.md D-11).
+  MENU_CHANGE_NOT_FOUND: 'Yeh tabdeeli list mein nahi mili (shayad kisi aur branch ki hai).',
   ADDON_GROUP_NOT_FOUND: 'This add-on group no longer exists for your branch.',
   ADDON_NOT_FOUND: 'This add-on no longer exists in its group.',
   PRICE_TARGET_NOT_FOUND: 'One of the prices you changed belongs to a size or add-on that no longer exists.',
@@ -199,6 +201,54 @@ export function existingIdOf(error: unknown): string | null {
 export const TIMING_INVALID_MESSAGE = 'Timing theek nahi: kam se kam aik din chunein, aur waqt 24 ghante wala HH:MM ho (jaise 07:00).';
 export const ORDER_RANGE_MESSAGE = 'Pick a From time before the To time, at most 31 days apart.';
 
+/** Mahir 3.5 (D-4, D-6): the names of the menu fields a change wrote (list, undo dialog, MENU_CHANGED_SINCE). */
+export const MENU_FIELD_TEXT: Record<string, string> = {
+  code: 'code',
+  name: 'naam',
+  name_ur: 'Urdu naam',
+  category_id: 'category',
+  department_id: 'department',
+  sort_order: 'tarteeb (sort order)',
+  active: 'chalu / band',
+  timing: 'timing',
+  addon_group_ids: 'add-on groups',
+  variant_id: 'variant',
+  color: 'rang',
+  min_select: 'kam se kam',
+  max_select: 'zyada se zyada',
+  letter: 'letter',
+  stock_location_id: 'store location',
+  price: 'qeemat',
+  available: 'aaj milta hai',
+  deal_parts: 'deal parts',
+};
+export const menuFieldText = (field: string) => MENU_FIELD_TEXT[field] ?? field;
+
+/** Mahir 3.5 (D-6): why a change cannot be undone (409 MENU_CHANGE_NOT_UNDOABLE `reason`). */
+export const MENU_UNDO_REASON_TEXT: Record<string, string> = {
+  CREATE: 'Nayi banayi hui cheez ka Undo nahi hota; zaroorat na ho to usay band (switch off) karein.',
+  IMPORT: 'Import ka Undo nahi hota; theek file dobara import karein ya cheez khud badlein.',
+  BULK: 'Ikathi tabdeeli (sizes ko variant se jorna, categories ki tarteeb) ka Undo nahi hota.',
+  DEAL_PARTS: 'Deal ke parts ka Undo nahi hota; deal khol kar parts khud theek karein.',
+  AVAILABILITY: '"Aaj nahi milta" ka Undo yahan nahi hota; Counter par usay wapas chalu karein.',
+  NO_CHANGE: 'Is tabdeeli mein wapas likhne ko kuch nahi.',
+  OLD_VALUE_INVALID: 'Purani value aaj ke qaide par poori nahi utarti, is liye wapas nahi likhi ja sakti.',
+};
+
+/** Mahir 3.5 (D-6, D-7): the two undo refusals, with the reason / the fields changed since. */
+export function describeMenuUndo(error: ApiError): string | null {
+  if (error.code === 'MENU_CHANGE_NOT_UNDOABLE') {
+    const reason = typeof error.details?.reason === 'string' ? error.details.reason : '';
+    return MENU_UNDO_REASON_TEXT[reason] ?? 'Is tabdeeli ka Undo nahi ho sakta.';
+  }
+  if (error.code === 'MENU_CHANGED_SINCE') {
+    const fields = Array.isArray(error.details?.fields) ? error.details.fields.filter((field): field is string => typeof field === 'string') : [];
+    const named = fields.length > 0 ? ` (${fields.map(menuFieldText).join(', ')})` : '';
+    return `Yeh cheez baad mein phir badli gayi${named}, is liye Undo band hai. Nayi tabdeeli list mein upar hai.`;
+  }
+  return null;
+}
+
 export function describePosError(error: unknown): string {
   if (!(error instanceof ApiError)) return 'Something went wrong.';
   const suffix = codeSuffix(error);
@@ -230,6 +280,8 @@ export function describePosError(error: unknown): string {
   }
   const draft = describeDraftCode(error);
   if (draft) return `${draft} ${suffix}`;
+  const undo = describeMenuUndo(error);
+  if (undo) return `${undo} ${suffix}`;
   const notFound = NOT_FOUND[error.code];
   if (notFound) return `${notFound} Reload the page. ${suffix}`;
   const duplicate = DUPLICATE[error.code];
