@@ -10,7 +10,7 @@ Money: **yes** (shifts and cash, day close, an approval-style password check). R
 ## 1. Scope (allowed files)
 
 Backend (engineer A):
-- New migration `backend/migrations/202612310180_pos_expenses_handover.sql` (section 5). 0160 (Menu 3.5) and 0170 (Stock 4.2) are taken / reserved; **the number may be renumbered at merge** (the value-list helper keeps other threads' values).
+- New migration `backend/migrations/202612310190_pos_expenses_handover.sql` (section 5). Renumbered from 0180 to 0190 at the merge of main (coordinator allocation: 0160 Menu 3.5, 0170 Stock 4.2, 0180 Menu 3.6, 0190 this slice, 0200 Phase 5.6); the value-list helper keeps other threads' values.
 - `backend/scripts/runtime-grants.sql`: grants of `pos_expense_head` and the new `pos_cash_entry` insert columns (section 5.4).
 - `backend/src/identity/application/auth-service.ts`: `ApproverCheck.permission` / `purpose` widened, `shiftId` added, the 403 message made purpose-neutral (section 4). Nothing else in Identity.
 - `backend/src/pos/application/approver-port.ts`: the same widening; `checkCounterApprover` takes `permission`, `purpose`, `shiftId` (the discount callers pass today's values). No second verifier.
@@ -78,7 +78,7 @@ Rejected: (a) new kinds `EXPENSE` / `HANDOVER` — every sum of CASH_OUT (applic
 
 ## 5. Database
 
-One migration, `202612310180_pos_expenses_handover.sql`. Additive: one new table, four nullable columns, one new trigger, widened value lists. No existing row is written or rewritten. `DROP CONSTRAINT` only replaces a CHECK with a wider one in the same statement.
+One migration, `202612310190_pos_expenses_handover.sql`. Additive: one new table, four nullable columns, one new trigger, widened value lists. No existing row is written or rewritten. `DROP CONSTRAINT` only replaces a CHECK with a wider one in the same statement.
 
 ### 5.1 Up
 
@@ -227,7 +227,7 @@ The engineer writes the restored `pos_cash_entry_by_kind` in full (the 202612200
 ### 5.4 Runtime grants
 
 ```sql
--- Mahir parity slice 1.10 (migration 202612310180_pos_expenses_handover, docs/engineering/mahir-1.10-top-bar-contract.md 5).
+-- Mahir parity slice 1.10 (migration 202612310190_pos_expenses_handover, docs/engineering/mahir-1.10-top-bar-contract.md 5).
 -- Stamped (no grant): pos_expense_head.created_at, updated_at. No DELETE or TRUNCATE.
 GRANT SELECT, INSERT (id, branch_id, name, sort_order, active, created_by),
   UPDATE (name, sort_order, active, updated_by) ON pos_expense_head TO :"runtime_role";
@@ -374,5 +374,5 @@ DEFAULTs (Master) the owner sees in the design, not separate questions: D-3 (no 
 - **A cashier can lock a Manager out** by wrong passwords in the handover box, the same exposure as the 1.8 popup and the login screen.
 - **Rename of a head** does not rename past entries (name copied, as payment methods); the head id still groups them in the list and the report.
 - **Widened CHECK** re-validates all `pos_cash_entry` rows once during the migration.
-- **Migration number** 202612310180 may be renumbered at merge; the `mahir110_set_values` helper keeps other threads' audit values; confirm constraint names on a fresh database.
+- **Migration number** 202612310190 (allocated by the coordinator; was 0180 before the merge of main); the `mahir110_set_values` helper keeps other threads' audit values; confirm constraint names on a fresh database.
 - **Mahir fields not verified in the repository** (screen list evidence gap): the fields follow the owner-approved design artifact.

@@ -275,7 +275,7 @@ export const PAYMENT_STATES = ['UNPAID', 'APPROVAL_PENDING', 'WITH_RIDER', 'PAID
  */
 export const ORDER_LIST_MAX_RANGE_DAYS = 31;
 const MAX_RANGE_MS = ORDER_LIST_MAX_RANGE_DAYS * 24 * 60 * 60 * 1000;
-const instant = z.iso.datetime({ offset: true });
+export const instant = z.iso.datetime({ offset: true });
 /** A repeated parameter (`?x=A&x=B`) or a comma list (`?x=A,B`) of allowed values, each once. */
 function listParam<T extends readonly [string, ...string[]]>(values: T) {
   return z.union([z.string(), z.array(z.string()).max(values.length)])
@@ -287,7 +287,7 @@ const numberParam = z.string().trim().regex(/^[0-9]{1,15}$/, 'must be a whole nu
 const textParam = (max: number) => z.string().trim().min(1).max(max).refine(value => !value.includes('\u0000'), 'NUL characters are invalid');
 
 /** from / to: both or neither; from before to; at most 31 days apart (else 400 VALIDATION_ERROR). */
-function checkRange(value: { from?: string | undefined; to?: string | undefined }, ctx: z.RefinementCtx) {
+export function checkRange(value: { from?: string | undefined; to?: string | undefined }, ctx: z.RefinementCtx) {
   if ((value.from === undefined) !== (value.to === undefined)) {
     ctx.addIssue({ code: 'custom', path: [value.from === undefined ? 'from' : 'to'], message: 'Send from and to together' });
     return;

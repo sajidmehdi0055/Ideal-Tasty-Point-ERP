@@ -33,7 +33,7 @@ Order rows and badges (`shared.tsx`), resizable header (`OrderBoard.tsx`), bill 
 
 1. Export: CSV + Print/PDF (Recommended) or .xlsx (new library). **CONFIRMED 2026-12-18 11:51 UTC: owner tapped "CSV (Excel) + Print/PDF"** (built in Part A).
 2. Edit order: before payment only (Recommended) or after payment with approval. **CONFIRMED 2026-12-18 11:53 UTC: owner tapped "Sirf payment se pehle"** → Done orders "Edit order" opens the existing Add items / line cancel only while unpaid; after payment only Refund (existing) + new order.
-3. Mark as unpaid: with manager approval (Recommended) or not built. **CONFIRMED 2026-12-18 11:53 UTC: owner tapped "Haan, manager approval se"** (payment reversed in the open shift, bill due again; every time a manager's approval).
+3. Mark as unpaid: with manager approval (Recommended) or not built. **CONFIRMED 2026-12-18 11:53 UTC: owner tapped "Haan, manager approval se"** (payment reversed in the open shift, bill due again; every time a manager's approval). **Asked again 14:26 UTC** (it needs the PKQ-27 paid-bill rule changed): owner picked "Abhi nahi, refund + naya order" → **not built** (PKQ-132). Records: PKQ-130 export, PKQ-131 edit order, PKQ-132 mark unpaid, PKQ-133 delivered.
 4. Delivered button for riders (Recommended) or only out / back. **CONFIRMED 2026-12-18 09:43 UTC: owner tapped "Haan, Delivered button"** → 2.8 adds a Delivered step with its time (migration in Part B).
 
 ## 6. Must / must not / done when

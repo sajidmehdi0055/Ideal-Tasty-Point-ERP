@@ -6,7 +6,9 @@ import type {
   ItemPatch, PriceChanges, PriceHistoryQuery, PriceListQuery, SetupCreate, SetupKind, SetupListQuery, SetupPatch, SizeInput, SizePatch,
 } from '../domain/schemas.js';
 import { AddonStore } from './addon-store.js';
+import type { ChangeSource, MenuChangesQuery } from '../domain/menu-changes.js';
 import { ItemStore } from './item-store.js';
+import { MenuChangeStore } from './menu-change-store.js';
 import { currentMenuVersion } from './menu-version.js';
 import { PriceStore } from './price-store.js';
 import { readSellingMenu } from './selling-menu-sql.js';
@@ -18,12 +20,14 @@ export class PgPosRepository implements PosRepository {
   private readonly items: ItemStore;
   private readonly addons: AddonStore;
   private readonly prices: PriceStore;
+  private readonly changes: MenuChangeStore;
 
   constructor(private readonly pool: Pool) {
     this.setup = new SetupStore(pool);
     this.items = new ItemStore(pool);
     this.addons = new AddonStore(pool);
     this.prices = new PriceStore(pool);
+    this.changes = new MenuChangeStore(pool);
   }
 
   menuVersion(branchId: string) { return currentMenuVersion(this.pool, branchId); }
@@ -59,4 +63,7 @@ export class PgPosRepository implements PosRepository {
   listPrices(query: PriceListQuery, auth: AuthContext) { return this.prices.list(query, auth); }
   changePrices(input: PriceChanges, auth: AuthContext) { return this.prices.change(input, auth); }
   priceHistory(query: PriceHistoryQuery, auth: AuthContext) { return this.prices.history(query, auth); }
+
+  listMenuChanges(query: MenuChangesQuery, auth: AuthContext, prices: boolean) { return this.changes.list(query, auth, prices); }
+  undoMenuChange(source: ChangeSource, id: string, auth: AuthContext) { return this.changes.undo(source, id, auth); }
 }

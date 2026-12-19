@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { Badge, Button, Checkbox, ErrorState, Input, LoadingState, PageIntro, useToast } from '../../../design-system/components';
+import { Badge, Button, Checkbox, ErrorState, getButtonClassName, Input, LoadingState, PageIntro, useToast } from '../../../design-system/components';
 import { useCan } from '../../../lib/auth';
 import { ApiError } from '../../../lib/api-client';
 import {
@@ -422,16 +422,24 @@ function EditItemContent({ item, onSaved, notice }: { item: MenuItem; onSaved: (
           </span>
         }
         actions={
-          canManage ? (
-            item.active ? (
-              <Button variant="secondary" loading={activeBusy} onClick={() => void setActive(false)}>
-                Switch off
-              </Button>
-            ) : (
-              <Button loading={activeBusy} onClick={() => void setActive(true)}>
-                Switch on
-              </Button>
-            )
+          canManage || canPrice ? (
+            <>
+              {/* Mahir 3.5: this item's menu changes (the list's search is the item's name). */}
+              <Link to={`/pos-setup/changes?search=${encodeURIComponent(item.name)}`} className={getButtonClassName({ variant: 'ghost' })}>
+                Changes
+              </Link>
+              {canManage ? (
+                item.active ? (
+                  <Button variant="secondary" loading={activeBusy} onClick={() => void setActive(false)}>
+                    Switch off
+                  </Button>
+                ) : (
+                  <Button loading={activeBusy} onClick={() => void setActive(true)}>
+                    Switch on
+                  </Button>
+                )
+              ) : null}
+            </>
           ) : undefined
         }
       />

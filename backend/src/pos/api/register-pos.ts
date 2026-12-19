@@ -132,4 +132,13 @@ export function registerPosRoutes(app: FastifyInstance, repository: PosRepositor
     reply.header(MENU_VERSION_HEADER, menuVersion);
     return sendPage(reply, page);
   });
+
+  /* Mahir 3.5: menu changes and undo (docs/engineering/mahir-3.5-menu-changes-undo-contract.md). */
+  app.get('/api/pos/menu/changes', async (request, reply) => {
+    const { page, menuVersion } = await menu.listChanges(request.query, await auth(request));
+    reply.header(MENU_VERSION_HEADER, menuVersion);
+    return sendPage(reply, page);
+  });
+  app.post<{ Params: { source: string; id: string } }>('/api/pos/menu/changes/:source/:id/undo', async (request, reply) =>
+    versioned(reply, await menu.undoChange(request.params.source, request.params.id, request.body, await auth(request))));
 }

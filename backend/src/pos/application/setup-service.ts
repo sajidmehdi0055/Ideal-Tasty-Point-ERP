@@ -3,7 +3,7 @@ import type { Page } from '../../inventory/domain/paging.js';
 import { idSchema, linkSizesSchema, setupCreateSchema, setupListQuerySchema, setupPatchSchema, type SetupKind } from '../domain/schemas.js';
 import type { DepartmentRow, LinkSizesResult, SetupRow, Versioned } from '../domain/types.js';
 import type { PosRepository, SetupResult } from './pos-repository.js';
-import { requireAnyPermission } from './pos-permissions.js';
+import { requireAllPermissions, requireAnyPermission, setupEditPermissions } from './pos-permissions.js';
 
 /**
  * Departments, POS counters and tables (contract 5.4). Reads: departments
@@ -26,14 +26,13 @@ export class SetupService {
   }
 
   async create(kind: SetupKind, body: unknown, context: unknown): Promise<SetupResult> {
-    const auth = requirePermission(context, changePermission(kind));
+    const auth = requirePermission(context, setupEditPermissions(kind, [])[0]);
     return this.repository.createSetup(kind, setupCreateSchema(kind).parse(body), auth);
   }
 
   async update(kind: SetupKind, id: unknown, body: unknown, context: unknown): Promise<SetupResult> {
-    let auth = requirePermission(context, changePermission(kind));
     // RCP-1 8.6 (build review Nit-2): linking a department to a stock location also needs location.view.
-    if (kind === 'DEPARTMENT' && typeof body === 'object' && body !== null && 'stock_location_id' in body) auth = requirePermission(auth, 'location.view');
+    const auth = requireAllPermissions(context, setupEditPermissions(kind, typeof body === 'object' && body !== null ? Object.keys(body) : []));
     const setupId = idSchema.parse(id);
     return this.repository.updateSetup(kind, setupId, setupPatchSchema(kind).parse(body), auth);
   }
@@ -50,6 +49,3 @@ export class SetupService {
     return this.repository.linkSizes(auth);
   }
 }
-
-/** Who changes a setup list: pos.setup, except variants (menu records, Mahir 3.1 D-2): menu.manage. */
-const changePermission = (kind: SetupKind) => (kind === 'VARIANT' ? 'menu.manage' : 'pos.setup');
