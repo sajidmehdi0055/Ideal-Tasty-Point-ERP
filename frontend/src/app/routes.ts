@@ -45,7 +45,8 @@ const loaders = {
   kds: () => import('../features/kitchen-screen'),
   // RCP-1 / PRD-0 (docs/engineering/rcp-1-prd-0-contract.md 12): recipes (list, editor, approvals) and batch entry.
   recipes: () => import('../features/recipes'),
-  batches: () => import('../features/stock/batches/BatchesPage'),
+  // Mahir 5.4: Production (replaces PRD-0 batch entry).
+  production: () => import('../features/stock/production/ProductionPage'),
   // POS-6 (docs/engineering/pos-6-contract.md 11): the department-location report.
   salesUsage: () => import('../features/stock/sales-usage/SalesUsagePage'),
   // Mahir 5.5 (docs/engineering/mahir-5.5-wastage-contract.md 5): wastage entry and list.
@@ -121,7 +122,7 @@ export const Screens = {
   // Mahir 5.3: the same chunk (the recipe pages with mode BATCH).
   BatchRecipesListPage: screen('recipes', 'BatchRecipesListPage'),
   BatchRecipeEditorPage: screen('recipes', 'BatchRecipeEditorPage'),
-  BatchesPage: screen('batches', 'BatchesPage'),
+  ProductionPage: screen('production', 'ProductionPage'),
   SalesUsagePage: screen('salesUsage', 'SalesUsagePage'),
   WastagePage: screen('wastage', 'WastagePage'),
   ReorderPage: screen('reorder', 'ReorderPage'),
@@ -141,7 +142,7 @@ const PRELOAD: [RegExp, LoaderKey][] = [
   [/^\/stock\/demands/, 'demands'],
   [/^\/stock\/counts/, 'counts'],
   [/^\/stock\/(recipes|recipe-approvals|batch-recipes)/, 'recipes'],
-  [/^\/stock\/batches/, 'batches'],
+  [/^\/stock\/(production|batches)/, 'production'],
   [/^\/stock\/sales-usage/, 'salesUsage'],
   [/^\/stock\/wastage/, 'wastage'],
   [/^\/stock\/reorder/, 'reorder'],

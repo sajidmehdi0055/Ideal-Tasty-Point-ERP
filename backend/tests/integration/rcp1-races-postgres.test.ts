@@ -164,12 +164,13 @@ describe('recipe races (2.6 C1, C2, C9, C12)', () => {
 
 describe('batch races (2.6 C5)', () => {
   it('C5: two reversals of one batch queued on the stock pair -> one REVERSAL, the other 409 BATCH_ALREADY_REVERSED; stock taken back once', async () => {
-    const batch = (await h.ok('Upper', 'POST', '/api/inventory/batches', { item_id: f.sauce.id, quantity: '4' }, 201, key())).json();
+    const batch = (await h.ok('Upper', 'POST', '/api/inventory/productions', { mode: 'MANUAL', outputs: [{ item_id: f.sauce.id, quantity: '4' }],
+      lines: [{ item_id: f.cheese.id, quantity: '1' }], finalize: true }, 201, key())).json();
     const balance = async () => Number((await h.admin.query(
       'SELECT COALESCE(sum(quantity_delta), 0) AS b FROM stock_movement WHERE item_id = $1 AND location_id = $2', [f.sauce.id, f.upper.id])).rows[0].b);
     const before = await balance();
     const pair = await holdLock("SELECT pg_advisory_xact_lock(hashtextextended($1::text || ':' || $2::text, 0))", [f.sauce.id, f.upper.id]);
-    const reverse = (who: string) => () => h.call(who, 'POST', `/api/inventory/batches/${batch.id}/reverse`, { reason: 'Double entry' }, key());
+    const reverse = (who: string) => () => h.call(who, 'POST', `/api/inventory/productions/${batch.id}/reverse`, { reason: 'Double entry' }, key());
     const [first, second] = await race(pair, reverse('Upper'), reverse('Manager'));
     expect(first.statusCode).toBe(201);
     expect([second.statusCode, second.json().error]).toEqual([409, 'BATCH_ALREADY_REVERSED']);

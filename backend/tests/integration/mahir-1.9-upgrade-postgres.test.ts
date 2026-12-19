@@ -5,7 +5,7 @@ import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeM
 import { applyRuntimeGrants } from './helpers/runtime-grants.js';
 
 /**
- * Mahir parity slice 1.9, migration 202612310120 (docs/engineering/mahir-1.9-pay-in-bank-contract.md 5 "Proof"), on a
+ * Mahir parity slice 1.9, migration 202612310150 (docs/engineering/mahir-1.9-pay-in-bank-contract.md 5 "Proof"), on a
  * disposable per-run schema: POS-3 / POS-5 money made before (cash, card, online and credit payments, a card
  * collection, a card part refunded in cash); 1.9 stepped back (no bank: every CHECK and the column list restored,
  * BANK refused) and applied again over them (a re-run is a no-op, the shipped grants applied again); the new CHECKs
@@ -15,7 +15,7 @@ import { applyRuntimeGrants } from './helpers/runtime-grants.js';
 const h = createHarness('mahir19up');
 const f = pos3(h);
 let m: Menu;
-const MIGRATION = '202612310120_pos_bank_methods';
+const MIGRATION = '202612310150_pos_bank_methods';
 const url = () => process.env.TEST_DATABASE_URL!;
 const CHECKS: [string, string][] = [
   ['pos_payment_method', 'pos_payment_method_kind_check'], ['pos_payment_method', 'pos_payment_method_reference'],

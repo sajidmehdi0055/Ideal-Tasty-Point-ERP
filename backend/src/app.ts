@@ -112,8 +112,8 @@ export interface AppOptions {
    */
   recipeRepository?: RecipeRepository;
   /**
-   * Registers the PRD-0 batch routes (/api/inventory/batches*, batch-items;
-   * contract 8.8). Must use the same pool as the notifications module (live
+   * Registers the production routes (/api/inventory/productions*, production-items, production-plan;
+   * mahir-5.4-production-contract.md 4, replacing PRD-0's batch routes). Must use the same pool as the notifications module (live
    * STOCK_POSITION through the movement audit).
    */
   productionRepository?: ProductionRepository;

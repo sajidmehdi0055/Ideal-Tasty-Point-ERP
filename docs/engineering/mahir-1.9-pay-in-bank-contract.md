@@ -10,7 +10,7 @@ Money: **yes** (payments, refunds, shifts, day report). Review: **two separate r
 ## 1. Scope (allowed files)
 
 Backend (engineer A):
-- New migration `backend/migrations/202612310120_pos_bank_methods.sql` (section 5).
+- New migration `backend/migrations/202612310150_pos_bank_methods.sql` (section 5).
 - `backend/scripts/runtime-grants.sql`: `account_no` added to the INSERT and UPDATE column lists of `pos_payment_method` (section 5). Main's highest is `202612310100_pos_counter_discount_approval.sql`; **the number may be renumbered at merge** if another thread lands first (the helper of section 5 keeps other threads' values).
 - `backend/src/pos/domain/pay-types.ts` (`MethodKind` += `BANK`; `PaymentMethod` += `account_last4`, setup-only `account_no`), `pay-schemas.ts` (`methodCreateSchema`, `methodPatchSchema`: kind `BANK`, `account_no`), `approval-schemas.ts` (`PAY_KINDS` += `BANK`), `report-types.ts` (kind unions += `BANK`).
 - `backend/src/pos/persistence/bill-settings-store.ts` (`METHOD_COLUMNS`, create / patch rules), `bill-write.ts` (`readBillContext` JSON += `account_last4`; the reference message), `refund-write.ts` (lines with `'CARD' || 'ONLINE'`, section 8), `report-store.ts` (the `refunded_as_cash` kind cast), `rider-receipt.ts` (comment only; rule already generic), `customer-store.ts` (message text only).
@@ -84,7 +84,7 @@ Found by grep on `c3bfd49` (`'ONLINE'`, `'CARD'`, `kind === '…'`, `method_kind
 
 ## 5. Database
 
-One migration, `202612310120_pos_bank_methods.sql`. Additive: no row is written or rewritten, no table or trigger is added. **Grants change**: `backend/scripts/runtime-grants.sql` grants `pos_payment_method` by column list (INSERT `id, branch_id, name, kind, reference_required, sort_order, active, created_by`; UPDATE `name, reference_required, sort_order, active, updated_by`); `account_no` is added to **both** lists. `account_last4` is generated and never granted for writing; SELECT is already table-wide. `DROP CONSTRAINT` only replaces a CHECK with a wider one in the same migration.
+One migration, `202612310150_pos_bank_methods.sql`. Additive: no row is written or rewritten, no table or trigger is added. **Grants change**: `backend/scripts/runtime-grants.sql` grants `pos_payment_method` by column list (INSERT `id, branch_id, name, kind, reference_required, sort_order, active, created_by`; UPDATE `name, reference_required, sort_order, active, updated_by`); `account_no` is added to **both** lists. `account_last4` is generated and never granted for writing; SELECT is already table-wide. `DROP CONSTRAINT` only replaces a CHECK with a wider one in the same migration.
 
 ```sql
 -- Up Migration
@@ -232,7 +232,7 @@ DEFAULTs (Master) the owner sees in the design, not separate questions: D-4 (whe
 - **PKQ-117 pending**: option (b) of Q1 removes most of the migration; build the backend after the owner's look at the design, or accept the rework.
 - **Existing ONLINE methods used as banks** (for example "Meezan transfer" created as Online) stay Online; their history stays under Online. The owner switches them off and adds banks; no data is converted (that would be a data rewrite).
 - **Shared files**: `PosPage.tsx`, `CartPanel.tsx`, `PayDialog.tsx`, `pay-plan.ts` (Counter thread; one engineer at a time); `messages.ts` (append only); `types.ts` (POS-wide). Slice 1.10 (top bar, cash handover) touches shift screens: coordinate F-9.
-- **Migration number** 202612310120 (renumbered from 202612310110 at the merge of main 835e24e, where Menu 3.4 food timing took 202612310110); the value-list helper keeps other threads' values; constraint names must be confirmed (section 5).
+- **Migration number** 202612310150 (renumbered from 202612310110 at the merge of main 835e24e, where Menu 3.4 food timing took 202612310110, and again from ...0120 at the merge of main c2c9544, where Recipe 5.4 production took 202612310140); the value-list helper keeps other threads' values; constraint names must be confirmed (section 5).
 - **Widened CHECKs on `pos_payment`** re-validate all payment rows once (full scan) during the migration.
 - **Mahir fields not verified in the repository** (screen list evidence gap).
 - **Account number is visible to every holder of `pos.bill.setup`** and in the money audit of method changes; it is the restaurant's own receiving account (customers are given it to transfer), not a secret, so no encryption is proposed.

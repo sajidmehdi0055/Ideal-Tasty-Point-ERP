@@ -50,6 +50,7 @@ export function RecipeItemPicker({
   disabled = false,
   autoFocus = false,
   excludeId,
+  excludeIds,
   accept,
 }: {
   value: PickedItem | null;
@@ -61,6 +62,8 @@ export function RecipeItemPicker({
   autoFocus?: boolean;
   /** Mahir 5.3: an item not offered (a batch recipe's own output item). */
   excludeId?: string | undefined;
+  /** Mahir 5.4: more items not offered (a production's outputs and its other input lines); filtered on display. */
+  excludeIds?: readonly string[] | undefined;
   /** Mahir 5.5: only items of these types are offered (wastage: WIP only, or everything but WIP). */
   accept?: ((type: PickedItem['type']) => boolean) | undefined;
 }) {
@@ -97,7 +100,7 @@ export function RecipeItemPicker({
     };
   }, [open, term, excludeId, accept]);
 
-  const items = answer?.term === term ? answer.items : [];
+  const items = answer?.term === term ? (excludeIds?.length ? answer.items.filter(item => !excludeIds.includes(item.id)) : answer.items) : [];
   const status = answer?.term !== term ? 'Searching items…' : answer.error ? answer.error : items.length === 0 ? 'No active item matches.' : null;
 
   function choose(item: PickedItem) {
