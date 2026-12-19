@@ -5,6 +5,8 @@
  * `reversal_of`, `reversed_by`, `recorded_by`, and a pack `{ id, label,
  * conversion_factor }` as the old `batch-items` row. A shape change needs the Master.
  */
+import type { ShelfLifeUnit } from '../../items/shelf-life';
+
 export type Qty = string; // decimal string, up to 6 decimals
 export type Money = string; // 2 decimals
 
@@ -99,6 +101,10 @@ export interface DetailOutput extends OutputRow {
   stock_now?: Qty; // drafts, stock.view
   cost?: Money | null; // purchase.view
   unit_cost?: Money | null; // purchase.view
+  /** Mahir 5.6 (mahir-5.6-expiry-label-contract.md 4): the item's shelf life now; absent from older servers. */
+  shelf_life?: { value: number; unit: ShelfLifeUnit } | null;
+  /** Made at + shelf life (ISO timestamp, computed by the server); null unless a FINALIZED BATCH and the item has a shelf life. */
+  use_before?: string | null;
 }
 
 export interface DetailLine {
@@ -120,6 +126,8 @@ export interface ProductionDetail extends Omit<ProductionRow, 'outputs'> {
   recipe: { version_id: string; version_no: number; output_quantity: Qty; scale: Qty } | null;
   outputs: DetailOutput[];
   lines: DetailLine[];
+  /** Mahir 5.6: `finalized_at` ?? `created_at` (PRD-0 rows). Absent from older servers. */
+  made_at?: string;
   costs?: { input_cost: Money; extra_cost: Money; total_cost: Money | null; unpriced_lines: number } | null;
 }
 
@@ -131,6 +139,13 @@ export interface ProductionQuery {
   date_to?: string | undefined;
   limit?: number | undefined;
   cursor?: string | null | undefined;
+}
+
+/** `GET / PATCH /api/inventory/settings` (Mahir 5.6 contract 4; no row = defaults, label OFF). */
+export interface InventorySettings {
+  expiry_label_enabled: boolean;
+  updated_at: string | null;
+  updated_by: { id: string; name: string } | null;
 }
 
 export interface ReverseBody { reason: string }
