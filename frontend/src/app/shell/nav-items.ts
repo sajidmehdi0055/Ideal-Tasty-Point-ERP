@@ -102,6 +102,8 @@ export const NAV_SECTIONS: NavSection[] = [
       { to: '/stock/ledger', label: 'Stock Ledger', pending: false, icon: BoxesIcon, permissions: ['stock.view'] },
       // Phase 2E / 2F: appended after the existing Stock entries.
       { to: '/receiving', label: 'Goods Receiving', pending: false, icon: PackageCheckIcon, permissions: ['receipt.view'] },
+      // Mahir 4.2 F-3 (contract D-8): the page needs receipt.view and purchase.view.
+      { to: '/stock/purchase-bills', label: 'Purchase bills', pending: false, icon: ReceiptTextIcon, permissions: ['receipt.view'], alsoRequires: ['purchase.view'] },
       { to: '/transfers', label: 'Stock Transfers', pending: false, icon: ArrowLeftRightIcon, permissions: ['transfer.view'] },
       // ADR-0019 D-03.
       { to: '/stock/demands', label: 'Kitchen demands', pending: false, icon: ClipboardPenIcon, permissions: ['requisition.view'] },
