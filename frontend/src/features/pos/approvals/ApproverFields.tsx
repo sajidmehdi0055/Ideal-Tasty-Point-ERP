@@ -18,6 +18,8 @@ export function ApproverFields({
   disabled,
   problem,
   autoFocus = false,
+  heading = APPROVER_TEXT.heading,
+  note = APPROVER_TEXT.note,
 }: {
   username: string;
   onUsername: (value: string) => void;
@@ -29,6 +31,9 @@ export function ApproverFields({
   problem: string | null;
   /** In the popup (ApproverDialog): the first empty field takes the focus when it opens. */
   autoFocus?: boolean;
+  /** Mahir 1.10 (F-2): the cash handover's box ("Lene wala … pakka kare") and note; default the discount's. */
+  heading?: string;
+  note?: string;
 }) {
   const enter = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'Enter') {
@@ -38,7 +43,7 @@ export function ApproverFields({
   };
   return (
     <div className="flex flex-col gap-2 rounded-control border border-line bg-canvas-muted px-3 py-3" data-testid="approver-fields">
-      <p className="text-[14px] font-bold text-ink">{APPROVER_TEXT.heading}</p>
+      <p className="text-[14px] font-bold text-ink">{heading}</p>
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         <Input
           label={APPROVER_TEXT.username}
@@ -64,7 +69,7 @@ export function ApproverFields({
           {...(autoFocus && username !== '' ? { 'data-autofocus': true } : {})}
         />
       </div>
-      <p className="text-[12px] text-ink-secondary">{APPROVER_TEXT.note}</p>
+      <p className="text-[12px] text-ink-secondary">{note}</p>
       {problem ? (
         <p role="alert" className="text-[13px] font-medium text-danger-700" data-testid="approver-problem">
           {problem}

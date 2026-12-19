@@ -650,3 +650,120 @@ export function accountNoError(value: string): string | null {
   const ok = text.length >= 4 && text.length <= 34 && /^[A-Za-z0-9]([A-Za-z0-9 -]*[A-Za-z0-9])?$/.test(text) && text.replace(/[^A-Za-z0-9]/g, '').length >= 4;
   return ok ? null : BANK_TEXT.accountError;
 }
+
+/* ---- Mahir 1.10: top bar — expense, expense list, cash handover, register detail (mahir-1.10-top-bar-contract.md 6, 9) ---- */
+
+export const TOP_BAR_TEXT = {
+  register: 'Register',
+  shiftSince: (time: string) => `Shift ${time} se`,
+  addExpense: '+ Add Expense',
+  expenseList: 'Expense List',
+  cashHandover: 'Cash Handover',
+  registerDetail: 'Register Detail',
+  drawer: 'Drawer mein cash',
+  noShift: 'Pehle shift kholein',
+  // Add Expense (F-2 EXPENSE).
+  expenseTitle: 'Add Expense',
+  head: 'Expense head',
+  chooseHead: 'Head chunein',
+  noHeads: 'Koi head nahi — Owner / Manager setup mein head banayein',
+  amount: 'Raqam (Rs)',
+  amountPlaceholder: 'Maslan 850',
+  detail: 'Tafseel / wajah',
+  detailPlaceholder: 'Maslan 2 dabbe doodh, Ali Store',
+  expenseNote: 'Paise aap ke drawer se nikal kar shift mein "Expense" likhe jayenge. Heads ki list Owner/Manager setup mein banayenge.',
+  saveExpense: 'Expense save karein',
+  expenseSaved: (amount: string) => `Expense save ho gaya · ${amount} drawer se`,
+  // Cash Handover (F-2 HANDOVER).
+  handoverTitle: 'Cash Handover',
+  handoverAmount: 'Kitne paise de rahe hain (Rs)',
+  handoverAmountPlaceholder: 'Maslan 20,000',
+  handoverReason: 'Wajah (optional)',
+  handoverReasonPlaceholder: 'Maslan drawer bhar gaya',
+  receiverHeading: 'Lene wala (Manager / Owner) pakka kare',
+  receiverNote: 'Password sirf is handover ki tasdeeq ke liye check hota hai, save nahi hota. Ghalat password baar baar dene par kuch der ke liye band.',
+  receiverNotAccepted: 'User name ya password ghalat hai, ya yeh user cash nahi le sakta.',
+  saveHandover: 'Paise de diye · Pakka',
+  handoverSaved: (amount: string) => `${amount} de diye · pakka`,
+  // Correction (F-2 CORRECTION, D-9).
+  correctionTitle: 'Expense wapas',
+  correctionNote: 'Yeh expense ki poori raqam ka ulta "Cash in" hai. Phir sahi expense dobara likhein.',
+  correctionReason: 'Wajah (kya ghalat tha)',
+  saveCorrection: 'Wapas karein',
+  correctionSaved: 'Expense wapas ho gaya',
+  // Expense List (F-3).
+  listTitle: 'Expense List',
+  day: 'Din',
+  myOpenShift: 'Meri khuli shift',
+  allHeads: 'Sab heads',
+  myShift: 'Meri shift',
+  allCashiers: 'Sab cashiers',
+  colTime: 'Waqt',
+  colHead: 'Head',
+  colDetail: 'Tafseel',
+  colBy: 'Kis ne',
+  colAmount: 'Raqam',
+  corrected: 'corrected',
+  total: 'Kul expense',
+  gross: 'Kul likha',
+  correctedTotal: 'Wapas',
+  byHead: 'Head ke hisaab se',
+  listNote: 'Ghalat expense mitaya nahi jata: ulta "Cash in" wajah ke saath likha jata hai.',
+  undo: 'Ghalat hai — wapas karein',
+  noExpenses: 'Koi expense nahi.',
+  noOpenShiftList: 'Aap ki koi khuli shift nahi. Pichla din dekhne ke liye din chunein.',
+  loadMore: 'Aur dikhayein',
+  close: 'Band karein',
+  print: 'Print',
+  // Register Detail (F-6).
+  detailTitle: 'Register Detail',
+  openTag: '(khuli)',
+  printSlip: 'Print (80 mm)',
+  pickShift: 'Khuli shift',
+  noOpenShifts: 'Abhi koi khuli shift nahi.',
+  // Figures (section 8, F-4).
+  expenseLine: 'Expense',
+  handoverLine: 'Cash handover',
+  otherOutLine: 'Other cash out',
+  cashOutTotal: 'Cash out (total)',
+  correctedSuffix: (amount: string) => `(${amount} corrected)`,
+  expensesByHead: 'Expenses by head',
+  handedOver: 'Cash handed over',
+  entryExpense: (head: string) => `Expense · ${head}`,
+  entryHandover: (name: string) => `Cash handover → ${name} (pakka)`,
+  entryCorrection: 'Expense wapas',
+  // Billing setup (F-5).
+  headsSection: 'Expense heads',
+  addHead: 'Head add karein',
+  editHead: (name: string) => `Edit ${name}`,
+  headName: 'Head ka naam',
+  headNameHint: '1 se 40 haroof, maslan Kitchen saamaan',
+  headNameError: 'Naam 1 se 40 haroof ka likhein.',
+  headOrder: 'Order',
+  headActive: 'Active (Add Expense mein dikhe)',
+  headsNote: 'Head kabhi delete nahi hota: band karein to naye expense mein nahi dikhega; purane expense apna naam rakhte hain.',
+  noHeadsYet: 'Abhi koi expense head nahi.',
+} as const;
+
+const TOP_BAR_CODES: Record<string, string> = {
+  EXPENSE_HEAD_NOT_FOUND: 'Yeh expense head is branch mein nahi mila. Page dobara kholein.',
+  DUPLICATE_EXPENSE_HEAD_NAME: 'Is naam ka expense head pehle se hai (shayad band hai — usay on karein).',
+  EXPENSE_HEAD_INACTIVE: 'Yeh expense head band ho chuka. Doosra head chunein.',
+  NOT_A_CORRECTABLE_EXPENSE: 'Yeh is khuli shift ka expense nahi, is liye wapas nahi ho sakta.',
+  EXPENSE_ALREADY_CORRECTED: 'Yeh expense pehle hi wapas ho chuka.',
+};
+
+/** Mahir 1.10 (6.1 – 6.3): the top bar's own codes in Roman Urdu; every other error as describePosError. */
+export function describeTopBarError(error: unknown): string {
+  if (error instanceof ApiError) {
+    const text = TOP_BAR_CODES[error.code];
+    if (text) return `${text} ${codeSuffix(error)}`;
+  }
+  return describePosError(error);
+}
+
+/** Mahir 1.10 (F-2, H-2): the handover's receiver refusals, with the handover's own 403 text; null for any other error. */
+export function describeReceiverError(error: unknown): string | null {
+  if (error instanceof ApiError && error.code === 'APPROVER_NOT_ACCEPTED') return `${TOP_BAR_TEXT.receiverNotAccepted} ${codeSuffix(error)}`;
+  return describeApproverError(error);
+}

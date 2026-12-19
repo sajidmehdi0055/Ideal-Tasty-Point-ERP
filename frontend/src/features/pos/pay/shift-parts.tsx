@@ -1,13 +1,16 @@
-import { useMemo, useRef, useState, type ReactNode } from 'react';
-import { Badge, Button, Input, Modal } from '../../../design-system/components';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Badge, Button, Input, Modal, Select } from '../../../design-system/components';
 import { ApiError } from '../../../lib/api-client';
 import { formatDateTime, formatTime } from '../../../lib/format';
 import { newIdempotencyKey } from '../../stock/receiving/idempotency';
-import { addCashEntry, closeShift, openShift } from '../api';
-import { BANK_TEXT, describePosError } from '../messages';
+import { addCashEntry, closeShift, listExpenseHeads, openShift } from '../api';
+import { ApproverFields } from '../approvals/ApproverFields';
+import { useApproverEntry } from '../approvals/use-approver-entry';
+import { BANK_TEXT, describePosError, describeReceiverError, describeTopBarError, TOP_BAR_TEXT } from '../messages';
 import { bankRowsOf, formatMoney, formatRs, fromPaisa, paisaOf, parseAmount, sumMoney } from '../money';
 import { retryable } from '../order/send-utils';
-import type { CashEntry, ShiftDetail, ShiftFigures, ShiftSummary } from '../types';
+import { cashOutSplit, topBarEntryLabel } from './receipt/Receipts';
+import type { CashEntry, CashEntryBody, ExpenseHead, ShiftDetail, ShiftFigures, ShiftSummary } from '../types';
 
 /**
  * Shift pieces shared by the Counter, My shift and Shifts
@@ -161,105 +164,274 @@ export function OpenShiftDialog({
   );
 }
 
-// --- Cash in / out (13.6) --------------------------------------------------------------------------
+// --- Cash in / out (13.6); Mahir 1.10 (F-2): expense, cash handover, correction ------------------
+/**
+ * The purpose of a cash entry (Mahir 1.10, mahir-1.10-top-bar-contract.md 9 F-2). PLAIN = the POS-3 Cash in / out;
+ * EXPENSE = a Cash out with an expense head; HANDOVER = a Cash out to a Manager / Owner who confirms on this screen
+ * (the 1.8 approver fields); CORRECTION = a Cash in that undoes one expense in full (D-9). One route for all of them.
+ */
+export type CashPurpose = 'PLAIN' | 'EXPENSE' | 'HANDOVER' | 'CORRECTION';
+/** The expense a CORRECTION undoes (from the Expense List). */
+export interface CorrectionTarget {
+  entry_id: string;
+  head_name: string;
+  amount: string;
+  reason: string;
+}
+
+type HeadsLoad = { status: 'loading' } | { status: 'error'; message: string } | { status: 'live'; heads: ExpenseHead[] };
+
 export function CashEntryDialog({
   shift,
-  kind,
+  kind: plainKind = 'CASH_OUT',
+  purpose = 'PLAIN',
+  correction,
   onSaved,
   onClose,
 }: {
   shift: ShiftDetail;
-  kind: 'CASH_IN' | 'CASH_OUT';
+  /** PLAIN only: Cash in or Cash out. EXPENSE / HANDOVER are a Cash out, CORRECTION a Cash in. */
+  kind?: 'CASH_IN' | 'CASH_OUT';
+  purpose?: CashPurpose;
+  /** CORRECTION: the expense undone (its amount is fixed). */
+  correction?: CorrectionTarget;
   onSaved: (shift: ShiftDetail) => void;
   onClose: () => void;
 }) {
-  const [amount, setAmount] = useState('');
+  const kind: 'CASH_IN' | 'CASH_OUT' = purpose === 'PLAIN' ? plainKind : purpose === 'CORRECTION' ? 'CASH_IN' : 'CASH_OUT';
+  const fixedAmount = purpose === 'CORRECTION' && correction ? correction.amount.replace(/^-/, '') : null;
+  const [amount, setAmount] = useState(fixedAmount ?? '');
   const [reason, setReason] = useState('');
+  const [headId, setHeadId] = useState('');
+  const [heads, setHeads] = useState<HeadsLoad>({ status: 'loading' });
+  const [headsToken, setHeadsToken] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [retry, setRetry] = useState(false);
   const [saving, setSaving] = useState(false);
-  /** 13.9: one key per dialog submission, kept for Retry while the body is the same. */
+  /** 13.9: one key per dialog submission, kept for Retry while the body (without a password) is the same. */
   const keyRef = useRef<{ key: string; body: string } | null>(null);
+  // Mahir 1.10 (F-2, H-3): the receiver's user name + password, the 1.8 entry (password cleared after every try).
+  const receiver = useApproverEntry({ describe: describeReceiverError });
+
+  useEffect(() => {
+    if (purpose !== 'EXPENSE') return undefined;
+    let ignore = false;
+    listExpenseHeads().then(
+      list => {
+        if (ignore) return;
+        const active = list.filter(head => head.active);
+        setHeads({ status: 'live', heads: active });
+        setHeadId(current => (active.some(head => head.id === current) ? current : active.length === 1 ? active[0]!.id : ''));
+      },
+      (failure: unknown) => {
+        if (!ignore) setHeads({ status: 'error', message: describeTopBarError(failure) });
+      },
+    );
+    return () => {
+      ignore = true;
+    };
+  }, [purpose, headsToken]);
+
   const drawer = paisaOf(shift.figures.expected_cash);
   const amountPaisa = amount.trim() === '' ? null : parseAmount(amount);
   let amountError: string | undefined;
   if (amount.trim() !== '' && (amountPaisa === null || amountPaisa === 0n)) amountError = 'Type an amount above 0, like 500.';
   else if (kind === 'CASH_OUT' && amountPaisa !== null && amountPaisa > drawer) amountError = `The drawer has only ${formatRs(drawer)}.`;
   const reasonText = reason.trim();
+  const reasonOptional = purpose === 'HANDOVER';
   const reasonError = reason !== '' && reasonText.length < REASON_MIN ? `Write at least ${REASON_MIN} characters.` : reasonText.length > REASON_MAX ? `At most ${REASON_MAX} characters.` : undefined;
-  const valid = amountPaisa !== null && amountPaisa > 0n && !amountError && reasonText.length >= REASON_MIN && !reasonError;
+  const reasonOk = reasonOptional ? reasonText.length === 0 || !reasonError : reasonText.length >= REASON_MIN && !reasonError;
+  const headOk = purpose !== 'EXPENSE' || (heads.status === 'live' && heads.heads.some(head => head.id === headId));
+  const valid = amountPaisa !== null && amountPaisa > 0n && !amountError && reasonOk && headOk && (purpose !== 'CORRECTION' || correction !== undefined);
+  const busy = saving || receiver.busy;
 
-  async function save() {
-    if (!valid || amountPaisa === null) return;
-    const body = { kind, amount: fromPaisa(amountPaisa), reason: reasonText };
+  function bodyOf(paisa: bigint): CashEntryBody {
+    const body: CashEntryBody = { kind, amount: fromPaisa(paisa) };
+    if (reasonText.length > 0) body.reason = reasonText;
+    if (purpose === 'EXPENSE') body.expense_head_id = headId;
+    if (purpose === 'CORRECTION' && correction) body.corrects_entry_id = correction.entry_id;
+    return body;
+  }
+
+  /** The key for this body: the same body (the receiver's name included, never the password) keeps its key. */
+  function keyFor(body: CashEntryBody): string {
     const text = JSON.stringify(body);
     if (!keyRef.current || keyRef.current.body !== text) keyRef.current = { key: newIdempotencyKey(), body: text };
-    setSaving(true);
+    return keyRef.current.key;
+  }
+
+  function failed(failure: unknown) {
+    if (retryable(failure)) {
+      setRetry(true);
+      setError('The entry did not reach the server (or its answer was lost). Retry saves it once — never twice.');
+    } else {
+      keyRef.current = null;
+      setError(purpose === 'PLAIN' ? describePosError(failure) : describeTopBarError(failure));
+    }
+  }
+
+  async function save() {
+    if (!valid || amountPaisa === null || busy) return;
+    const body = bodyOf(amountPaisa);
     setError(null);
     setRetry(false);
-    try {
-      onSaved(await addCashEntry(shift.id, body, keyRef.current.key));
-    } catch (failure) {
-      if (retryable(failure)) {
-        setRetry(true);
-        setError('The entry did not reach the server (or its answer was lost). Retry saves it once — never twice.');
-      } else {
-        keyRef.current = null;
-        setError(describePosError(failure));
+    if (purpose === 'HANDOVER') {
+      const key = keyFor({ ...body, receiver: { username: receiver.username.trim() } });
+      try {
+        await receiver.attempt(async credentials => {
+          onSaved(await addCashEntry(shift.id, { ...body, receiver: credentials }, key));
+        });
+      } catch (failure) {
+        failed(failure);
       }
+      return;
+    }
+    const key = keyFor(body);
+    setSaving(true);
+    try {
+      onSaved(await addCashEntry(shift.id, body, key));
+    } catch (failure) {
+      failed(failure);
     } finally {
       setSaving(false);
     }
   }
 
-  const title = kind === 'CASH_IN' ? 'Cash in' : 'Cash out';
+  const title =
+    purpose === 'EXPENSE' ? TOP_BAR_TEXT.expenseTitle : purpose === 'HANDOVER' ? TOP_BAR_TEXT.handoverTitle : purpose === 'CORRECTION' ? TOP_BAR_TEXT.correctionTitle : kind === 'CASH_IN' ? 'Cash in' : 'Cash out';
+  const action =
+    purpose === 'EXPENSE' ? TOP_BAR_TEXT.saveExpense : purpose === 'HANDOVER' ? TOP_BAR_TEXT.saveHandover : purpose === 'CORRECTION' ? TOP_BAR_TEXT.saveCorrection : title;
+  const errorLine = error ? (
+    <p role="alert" className="text-[13px] font-medium text-danger-700">
+      {error}
+    </p>
+  ) : null;
+  const amountField =
+    purpose === 'CORRECTION' ? (
+      <Input label={TOP_BAR_TEXT.amount} value={formatMoney(amount)} readOnly aria-readonly="true" />
+    ) : (
+      <Input
+        label={purpose === 'EXPENSE' ? TOP_BAR_TEXT.amount : purpose === 'HANDOVER' ? TOP_BAR_TEXT.handoverAmount : 'Amount'}
+        inputMode="decimal"
+        value={amount}
+        onChange={event => setAmount(event.target.value)}
+        error={amountError}
+        required
+        autoFocus={purpose !== 'EXPENSE'}
+        {...(purpose !== 'EXPENSE' ? { 'data-autofocus': true } : {})}
+        {...(purpose === 'EXPENSE' ? { placeholder: TOP_BAR_TEXT.amountPlaceholder } : purpose === 'HANDOVER' ? { placeholder: TOP_BAR_TEXT.handoverAmountPlaceholder } : {})}
+      />
+    );
+  const reasonField = (
+    <Input
+      label={purpose === 'EXPENSE' ? TOP_BAR_TEXT.detail : purpose === 'HANDOVER' ? TOP_BAR_TEXT.handoverReason : purpose === 'CORRECTION' ? TOP_BAR_TEXT.correctionReason : 'Reason'}
+      value={reason}
+      maxLength={REASON_MAX + 20}
+      onChange={event => setReason(event.target.value)}
+      error={reasonError}
+      required={!reasonOptional}
+      {...(purpose === 'EXPENSE' ? { placeholder: TOP_BAR_TEXT.detailPlaceholder } : purpose === 'HANDOVER' ? { placeholder: TOP_BAR_TEXT.handoverReasonPlaceholder } : {})}
+      {...(purpose === 'PLAIN' ? { hint: kind === 'CASH_OUT' ? 'e.g. "Milk bought", "Drop to the safe"' : 'e.g. "Change from the safe"' } : {})}
+      {...(purpose === 'CORRECTION' ? { autoFocus: true, 'data-autofocus': true } : {})}
+    />
+  );
+
   return (
     <Modal
       open
       size="small"
       title={title}
       onClose={onClose}
-      dismissible={!saving}
+      dismissible={!busy}
       footer={
         <>
-          <Button variant="secondary" onClick={onClose} disabled={saving}>
+          <Button variant="secondary" onClick={onClose} disabled={busy}>
             Cancel
           </Button>
-          <Button onClick={() => void save()} loading={saving} disabled={!valid}>
-            {retry ? 'Retry' : title}
+          <Button onClick={() => void save()} loading={busy} disabled={!valid}>
+            {retry ? 'Retry' : action}
           </Button>
         </>
       }
     >
-      <form
-        className="flex flex-col gap-3"
-        onSubmit={event => {
-          event.preventDefault();
-          void save();
-        }}
-      >
-        {kind === 'CASH_OUT' ? (
-          <p className="text-[13.5px] text-ink-secondary" data-testid="drawer-now">
-            In the drawer now: <strong className="text-ink">{formatRs(drawer)}</strong>
+      {purpose === 'HANDOVER' ? (
+        // H-3 (1.8 S-4): no <form> around the receiver's password.
+        <div className="flex flex-col gap-3" data-testid="handover-dialog">
+          <p className="flex justify-between text-[14px] text-ink" data-testid="drawer-now">
+            <span>{TOP_BAR_TEXT.drawer}</span>
+            <strong className="tabular-nums">{formatRs(drawer)}</strong>
           </p>
-        ) : null}
-        <Input label="Amount" inputMode="decimal" value={amount} onChange={event => setAmount(event.target.value)} error={amountError} required autoFocus data-autofocus />
-        <Input
-          label="Reason"
-          value={reason}
-          maxLength={REASON_MAX + 20}
-          onChange={event => setReason(event.target.value)}
-          error={reasonError}
-          hint={kind === 'CASH_OUT' ? 'e.g. "Milk bought", "Drop to the safe"' : 'e.g. "Change from the safe"'}
-          required
-        />
-        {error ? (
-          <p role="alert" className="text-[13px] font-medium text-danger-700">
-            {error}
-          </p>
-        ) : null}
-        <button type="submit" hidden />
-      </form>
+          {amountField}
+          {reasonField}
+          <ApproverFields
+            heading={TOP_BAR_TEXT.receiverHeading}
+            note={TOP_BAR_TEXT.receiverNote}
+            username={receiver.username}
+            onUsername={receiver.setUsername}
+            password={receiver.password}
+            onPassword={receiver.setPassword}
+            onEnter={() => void save()}
+            disabled={busy}
+            problem={receiver.problem}
+          />
+          {errorLine}
+        </div>
+      ) : (
+        <form
+          className="flex flex-col gap-3"
+          onSubmit={event => {
+            event.preventDefault();
+            void save();
+          }}
+        >
+          {kind === 'CASH_OUT' ? (
+            <p className="text-[13.5px] text-ink-secondary" data-testid="drawer-now">
+              In the drawer now: <strong className="text-ink">{formatRs(drawer)}</strong>
+            </p>
+          ) : null}
+          {purpose === 'CORRECTION' && correction ? (
+            <p className="rounded-control border border-line bg-canvas-muted px-3 py-2 text-[13.5px] text-ink" data-testid="correction-of">
+              {TOP_BAR_TEXT.entryExpense(correction.head_name)} · <strong className="tabular-nums">{formatRs(correction.amount.replace(/^-/, ''))}</strong>
+              <span className="block text-[12.5px] text-ink-secondary">{correction.reason}</span>
+            </p>
+          ) : null}
+          {purpose === 'EXPENSE' ? (
+            heads.status === 'loading' ? (
+              <p className="text-[13px] text-ink-muted" role="status">
+                Loading heads…
+              </p>
+            ) : heads.status === 'error' ? (
+              <p role="alert" className="flex flex-wrap items-center gap-2 text-[13px] font-medium text-danger-700">
+                {heads.message}
+                <Button size="xs" variant="secondary" onClick={() => setHeadsToken(value => value + 1)}>
+                  Try again
+                </Button>
+              </p>
+            ) : heads.heads.length === 0 ? (
+              <p className="rounded-control bg-warning-50 px-3 py-2 text-[13px] font-semibold text-warning-700" data-testid="no-heads">
+                {TOP_BAR_TEXT.noHeads}
+              </p>
+            ) : (
+              <Select
+                label={TOP_BAR_TEXT.head}
+                value={headId}
+                onChange={event => setHeadId(event.target.value)}
+                placeholder={TOP_BAR_TEXT.chooseHead}
+                options={heads.heads.map(head => ({ value: head.id, label: head.name }))}
+                required
+                autoFocus
+                data-autofocus
+              />
+            )
+          ) : null}
+          {amountField}
+          {reasonField}
+          {purpose === 'EXPENSE' ? <p className="text-[12px] text-ink-muted">{TOP_BAR_TEXT.expenseNote}</p> : null}
+          {purpose === 'CORRECTION' ? <p className="text-[12px] text-ink-muted">{TOP_BAR_TEXT.correctionNote}</p> : null}
+          {errorLine}
+          <button type="submit" hidden />
+        </form>
+      )}
     </Modal>
   );
 }
@@ -502,6 +674,8 @@ function Tile({ label, value, big = false, wrap = false, testId }: { label: stri
 export function ShiftFiguresView({ shift, compact = false }: { shift: ShiftDetail; compact?: boolean }) {
   const f = shift.figures;
   const closed = shift.status === 'CLOSED';
+  const split = cashOutSplit(f);
+  const heads = f.expenses_by_head ?? [];
   return (
     <div className="flex flex-col gap-4">
       <dl aria-label="Shift figures" className={`grid grid-cols-2 gap-3 ${compact ? 'sm:grid-cols-3' : 'md:grid-cols-3 xl:grid-cols-6'}`} data-compact={compact || undefined}>
@@ -511,7 +685,15 @@ export function ShiftFiguresView({ shift, compact = false }: { shift: ShiftDetai
         <Tile label="Cash sales" value={formatRs(f.cash_sales)} wrap={compact} testId="tile-cash-sales" />
         <Tile label="Collections (cash)" value={formatRs(f.cash_collections)} wrap={compact} testId="tile-collections" />
         <Tile label="Cash in" value={formatRs(f.cash_in)} wrap={compact} testId="tile-cash-in" />
-        <Tile label="Cash out" value={formatRs(f.cash_out)} wrap={compact} testId="tile-cash-out" />
+        {/* Mahir 1.10 (F-4, section 8): Expense, Cash handover, Other cash out replace the single Cash out (total below). */}
+        <Tile
+          label={paisaOf(split.corrections) > 0n ? `${TOP_BAR_TEXT.expenseLine} ${TOP_BAR_TEXT.correctedSuffix(formatMoney(split.corrections))}` : TOP_BAR_TEXT.expenseLine}
+          value={formatRs(split.expense)}
+          wrap={compact}
+          testId="tile-expense"
+        />
+        <Tile label={TOP_BAR_TEXT.handoverLine} value={formatRs(split.handover)} wrap={compact} testId="tile-handover" />
+        <Tile label={TOP_BAR_TEXT.otherOutLine} value={formatRs(split.other)} wrap={compact} testId="tile-other-out" />
         <Tile label="Float" value={formatRs(f.opening_float)} wrap={compact} testId="tile-float" />
         {/* POS-4 (14.9): change to riders, change back, cash from riders (part of the cash sales). */}
         <Tile label="Change to riders" value={formatRs(f.rider_change_out ?? '0.00')} wrap={compact} testId="tile-rider-change-out" />
@@ -521,6 +703,21 @@ export function ShiftFiguresView({ shift, compact = false }: { shift: ShiftDetai
         <Tile label="Cash refunds" value={formatRs(f.cash_refunds ?? '0.00')} wrap={compact} testId="tile-cash-refunds" />
         {paisaOf(f.rider_debt_received ?? '0.00') > 0n ? <Tile label="Rider debt paid" value={formatRs(f.rider_debt_received)} wrap={compact} testId="tile-rider-debt" /> : null}
       </dl>
+      <div className="flex flex-wrap gap-x-5 gap-y-1 text-[13px] text-ink-secondary">
+        <span data-testid="tile-cash-out">
+          {TOP_BAR_TEXT.cashOutTotal} <strong className="tabular-nums text-ink">{formatRs(f.cash_out)}</strong>
+        </span>
+        {heads.length > 0 ? (
+          <span className="flex flex-wrap gap-x-3" data-testid="expenses-by-head" aria-label={TOP_BAR_TEXT.expensesByHead}>
+            <span className="font-semibold text-ink-secondary">{TOP_BAR_TEXT.expensesByHead}:</span>
+            {heads.map(head => (
+              <span key={head.head_id} data-testid={`head-total-${head.head_id}`}>
+                {head.head_name} ({head.count}) <strong className="tabular-nums text-ink">{formatRs(head.net)}</strong>
+              </span>
+            ))}
+          </span>
+        ) : null}
+      </div>
       {closed ? (
         <div className="flex flex-wrap items-center gap-4 rounded-card border border-line bg-canvas px-4 py-3 text-[14px]" data-testid="shift-close-result">
           <span>
@@ -589,7 +786,14 @@ export function ShiftFiguresView({ shift, compact = false }: { shift: ShiftDetai
               <span className="w-28 font-semibold text-ink">{ENTRY_LABELS[entry.kind] ?? entry.kind}</span>
               <span className={`w-28 text-right font-semibold tabular-nums ${paisaOf(entry.amount) < 0n ? 'text-danger-700' : 'text-ink'}`}>{formatRs(entry.amount)}</span>
               <span className="min-w-0 flex-1 text-ink-secondary">
+                {/* Mahir 1.10 (F-4): the expense's head, the handover's receiver, a correction. */}
+                {topBarEntryLabel(entry) ? <span className="mr-1.5 font-semibold text-ink">{topBarEntryLabel(entry)}</span> : null}
                 {entryRef(entry)}
+                {entry.corrected ? (
+                  <Badge tone="warning" className="ml-1.5">
+                    {TOP_BAR_TEXT.corrected}
+                  </Badge>
+                ) : null}
               </span>
             </li>
           ))}

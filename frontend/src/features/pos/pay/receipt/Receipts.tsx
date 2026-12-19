@@ -3,7 +3,8 @@ import { formatDateTime, formatTime } from '../../../../lib/format';
 import { formatMoney, fromPaisa, paisaOf, taxLineText } from '../../money';
 import { URDU_FONT_STACK } from '../../setup/shared';
 import { dineInText, hasTable, ORDER_TYPE_LABELS, referenceText } from '../../order-types';
-import type { Bill, CollectionReceipt, OrderType, Receipt, ReceiptLine, ShiftDetail } from '../../types';
+import { TOP_BAR_TEXT } from '../../messages';
+import type { Bill, CashEntry, CollectionReceipt, ExpenseRow, Money, OrderType, Receipt, ReceiptLine, ShiftDetail } from '../../types';
 
 /**
  * The 80 mm print layouts (docs/engineering/pos-3-contract.md 10.3, DEFAULT
@@ -292,9 +293,31 @@ export function CollectionReceiptView({ receipt: collection }: { receipt: Collec
 
 const ENTRY_LABELS: Record<string, string> = { FLOAT: 'Float', SALE: 'Cash sale', COLLECTION: 'Collection', CASH_IN: 'Cash in', CASH_OUT: 'Cash out', RIDER_CHANGE: 'Change to rider', RIDER_CHANGE_BACK: 'Change back' };
 
-/** The shift report after a close (10.3). */
+/**
+ * Mahir 1.10 (mahir-1.10-top-bar-contract.md 6.4, 8): the split of a shift's cash out — Expense, Cash handover,
+ * Other cash out (their sum = cash out) — and the expense corrections inside cash in. A server before 1.10 sends
+ * none of them: then all the cash out is "Other".
+ */
+export interface CashOutSplit { expense: Money; handover: Money; other: Money; corrections: Money }
+export function cashOutSplit(row: { cash_out: Money; cash_out_expense?: Money | undefined; cash_out_handover?: Money | undefined; cash_out_other?: Money | undefined; expense_corrections?: Money | undefined }): CashOutSplit {
+  if (row.cash_out_expense === undefined && row.cash_out_handover === undefined && row.cash_out_other === undefined) {
+    return { expense: '0.00', handover: '0.00', other: row.cash_out, corrections: row.expense_corrections ?? '0.00' };
+  }
+  return { expense: row.cash_out_expense ?? '0.00', handover: row.cash_out_handover ?? '0.00', other: row.cash_out_other ?? '0.00', corrections: row.expense_corrections ?? '0.00' };
+}
+
+/** Mahir 1.10 (F-4, F-7): "Expense · Gas", "Cash handover → Bilal Khan (pakka)", "Expense wapas"; null for any other entry. */
+export function topBarEntryLabel(entry: Pick<CashEntry, 'kind' | 'expense_head_name' | 'handover_to_name' | 'corrects_entry_id'>): string | null {
+  if (entry.kind === 'CASH_OUT' && entry.expense_head_name) return TOP_BAR_TEXT.entryExpense(entry.expense_head_name);
+  if (entry.kind === 'CASH_OUT' && entry.handover_to_name) return TOP_BAR_TEXT.entryHandover(entry.handover_to_name);
+  if (entry.kind === 'CASH_IN' && entry.corrects_entry_id) return TOP_BAR_TEXT.entryCorrection;
+  return null;
+}
+
+/** The shift report after a close (10.3); Mahir 1.10: the split cash out lines, per head, and the entries' heads / receivers. */
 export function ShiftReport({ shift }: { shift: ShiftDetail }) {
   const f = shift.figures;
+  const split = cashOutSplit(f);
   const reasons = shift.entries.filter(entry => entry.kind === 'CASH_IN' || entry.kind === 'CASH_OUT');
   return (
     <div style={S.page} data-testid="shift-report">
@@ -314,10 +337,21 @@ export function ShiftReport({ shift }: { shift: ShiftDetail }) {
       <Row left="Cash sales" right={formatMoney(f.cash_sales)} />
       <Row left="Collections (cash)" right={formatMoney(f.cash_collections)} />
       <Row left="Cash in" right={formatMoney(f.cash_in)} />
-      <Row left="Cash out" right={formatMoney(f.cash_out)} />
+      <Row
+        left={`${TOP_BAR_TEXT.expenseLine}${paisaOf(split.corrections) > 0n ? ` ${TOP_BAR_TEXT.correctedSuffix(formatMoney(split.corrections))}` : ''}`}
+        right={formatMoney(split.expense)}
+      />
+      {(f.expenses_by_head ?? []).map(head => (
+        <Row key={head.head_id} left={`  ${head.head_name} (${head.count})`} right={formatMoney(head.net)} style={{ fontSize: '11px' }} />
+      ))}
+      <Row left={TOP_BAR_TEXT.handoverLine} right={formatMoney(split.handover)} />
+      <Row left={TOP_BAR_TEXT.otherOutLine} right={formatMoney(split.other)} />
+      <Row left={TOP_BAR_TEXT.cashOutTotal} right={formatMoney(f.cash_out)} style={{ fontSize: '11px' }} />
       {reasons.map(entry => (
         <div key={entry.id} style={{ fontSize: '11px', paddingLeft: '8px' }}>
-          {ENTRY_LABELS[entry.kind]} {formatMoney(entry.amount.replace(/^-/, ''))}: {entry.reason}
+          {topBarEntryLabel(entry) ?? ENTRY_LABELS[entry.kind]} {formatMoney(entry.amount.replace(/^-/, ''))}
+          {entry.reason ? `: ${entry.reason}` : ''}
+          {entry.corrected ? ` (${TOP_BAR_TEXT.corrected})` : ''}
         </div>
       ))}
       {/* POS-4 13.5. */}
@@ -335,6 +369,51 @@ export function ShiftReport({ shift }: { shift: ShiftDetail }) {
       ))}
       <Row left="Bills" right={String(f.bill_count)} />
       <Row left="Sales total" right={formatMoney(f.sales_total)} />
+    </div>
+  );
+}
+
+/** Mahir 1.10 (F-3, F-7): the Expense List on 80 mm — the filter, each expense, per head, gross / corrected / net. */
+export function ExpenseListSlip({
+  title,
+  rows,
+  totals,
+  printedAt,
+  printedBy,
+}: {
+  /** The filter as shown ("Din 13 Dec · Sab heads · Sab cashiers"). */
+  title: string;
+  rows: ExpenseRow[];
+  totals: { count: number; gross: Money; corrected: Money; net: Money; by_head: { head_id: string; head_name: string; count: number; net: Money }[] };
+  printedAt: string;
+  printedBy: string;
+}) {
+  return (
+    <div style={S.page} data-testid="expense-list-slip">
+      <div style={{ ...S.center, fontWeight: 800, fontSize: '15px' }}>{TOP_BAR_TEXT.listTitle}</div>
+      <div style={S.center}>{title}</div>
+      <hr style={S.rule} />
+      {rows.map(row => (
+        <div key={row.entry_id}>
+          <Row left={`${formatTime(row.created_at)} ${row.head_name}`} right={formatMoney(row.amount.replace(/^-/, ''))} />
+          <div style={{ fontSize: '11px', paddingLeft: '8px' }}>
+            {row.reason} · {row.cashier_name}
+            {row.corrected ? ` (${TOP_BAR_TEXT.corrected})` : ''}
+          </div>
+        </div>
+      ))}
+      {rows.length < totals.count ? <div style={{ fontSize: '11px' }}>({rows.length} / {totals.count})</div> : null}
+      <hr style={S.rule} />
+      {totals.by_head.map(head => (
+        <Row key={head.head_id} left={`${head.head_name} (${head.count})`} right={formatMoney(head.net)} />
+      ))}
+      <Row left={TOP_BAR_TEXT.gross} right={formatMoney(totals.gross)} />
+      <Row left={TOP_BAR_TEXT.correctedTotal} right={`-${formatMoney(totals.corrected.replace(/^-/, ''))}`} />
+      <Row left={<strong>{TOP_BAR_TEXT.total}</strong>} right={<strong>{formatMoney(totals.net)}</strong>} style={{ fontSize: '14px' }} />
+      <hr style={S.rule} />
+      <div style={S.center}>
+        Printed {formatTime(printedAt)} by {printedBy}
+      </div>
     </div>
   );
 }
