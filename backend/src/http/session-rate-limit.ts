@@ -36,10 +36,18 @@ export class SlidingWindowLimiter {
     return allowed;
   }
 
-  /** Read-only: would `hit` allow `key` now? Records nothing (Mahir 1.8 S-5: failures are counted, the check before is not). */
-  peek(key: string): boolean {
+  /**
+   * Takes back the newest hit still in the window for `key` (Mahir 1.8 S-5: a try is reserved by `hit`
+   * before the password work, so parallel tries cannot pass the limit together, and given back on success).
+   */
+  release(key: string): void {
     const at = this.now();
-    return (this.hits.get(key)?.times ?? []).filter(time => at - time < this.windowMs).length < this.limit;
+    const entry = this.hits.get(key);
+    if (!entry) return;
+    const times = entry.times.filter(time => at - time < this.windowMs);
+    times.pop();
+    if (times.length === 0) this.hits.delete(key);
+    else this.hits.set(key, { times, last: entry.last });
   }
 
   get size(): number {

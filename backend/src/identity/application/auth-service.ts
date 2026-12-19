@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
+import type { RequestMeta } from '../../http/request-meta.js';
 import { OncePerWindow, SlidingWindowLimiter } from '../../http/session-rate-limit.js';
 import type { IdentityConfig } from '../config.js';
 import { signAccessToken, verifyAccessToken } from '../crypto/jwt.js';
@@ -19,7 +20,7 @@ import {
 import type { AuditActor, AuditEvent, IdentityRepository, PermissionGrants, SessionRecord, StandardLifetimes } from './identity-repository.js';
 import type { QuickTestSessions } from '../quick-login.js';
 
-export interface RequestMeta { ip: string | null; userAgent: string | null }
+export type { RequestMeta };
 
 /** A login/refresh/change-password outcome: the JSON body plus the refresh cookie to set. */
 export interface IssuedSession {
@@ -364,12 +365,13 @@ export class AuthService {
       details: { reason, ...context, ...(formatValid ? {} : { username_format_invalid: true }) },
     });
     const refuse = async (target: string | null, reason: string, error: AppError = approverNotAccepted()): Promise<AppError> => {
-      this.approverFailures.hit(throttleKey);
       await this.repository.appendAudit(failed(target, reason));
       return error;
     };
 
-    if (!this.approverFailures.peek(throttleKey)) {
+    // S-5: the try is counted before any password work (parallel tries cannot pass the limit together);
+    // only a success gives it back. An unexpected error keeps it counted.
+    if (!this.approverFailures.hit(throttleKey)) {
       if (this.approverThrottleLog.take(throttleKey) !== null) await this.repository.appendAudit(failed(null, 'TOO_MANY_TRIES'));
       throw approverTooManyTries();
     }
@@ -388,7 +390,6 @@ export class AuthService {
         userId: user.id, reason: 'WRONG_PASSWORD', actor, usernameAttempted: attempted, source: 'counter-approval', revokeSessionsOnLock: false,
         details: { purpose: check.purpose, order_id: check.orderId },
       }, meta, now);
-      this.approverFailures.hit(throttleKey);
       // The attempt that sets the lock still answers like any wrong password.
       if (outcome.lockedUntil && !outcome.newlyLocked) throw approverLocked(outcome.lockedUntil);
       throw approverNotAccepted();
@@ -429,14 +430,9 @@ export class AuthService {
       });
       return { kind: 'OK' as const, user: current };
     });
-    if (outcome.kind === 'INVALID') {
-      this.approverFailures.hit(throttleKey);
-      throw approverNotAccepted();
-    }
-    if (outcome.kind === 'LOCKED') {
-      this.approverFailures.hit(throttleKey);
-      throw approverLocked(outcome.lockedUntil);
-    }
+    if (outcome.kind === 'INVALID') throw approverNotAccepted();
+    if (outcome.kind === 'LOCKED') throw approverLocked(outcome.lockedUntil);
+    this.approverFailures.release(throttleKey);
     return { id: outcome.user.id, display_name: outcome.user.display_name };
   }
 

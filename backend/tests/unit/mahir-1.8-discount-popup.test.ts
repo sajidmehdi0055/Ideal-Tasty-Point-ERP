@@ -26,7 +26,7 @@ import { InMemoryIdentityRepository } from './helpers/in-memory-identity-reposit
 
 /**
  * Mahir parity slice 1.8 without a database (docs/engineering/mahir-1.8-discount-popup-contract.md 4, 6, 7, 11):
- * the limiter's read-only peek, the body copy without the approver's password, Identity's step-up check
+ * the limiter's release, the body copy without the approver's password, Identity's step-up check
  * (uniform 403, one scrypt run per refusal, the shared lock, the per-caller throttle, the audit, no session) and
  * the POS routes' approver path through Fastify inject with fake repositories.
  */
@@ -34,20 +34,25 @@ const newPassword = () => randomBytes(18).toString('base64url');
 const scrypt = () => vi.mocked(verifyPassword).mock.calls.length + vi.mocked(verifyDummy).mock.calls.length;
 beforeEach(() => { vi.mocked(verifyPassword).mockClear(); vi.mocked(verifyDummy).mockClear(); });
 
-describe('SlidingWindowLimiter.peek (B-2)', () => {
-  it('answers what hit would answer and records nothing', () => {
+describe('SlidingWindowLimiter.release (S-5)', () => {
+  it('takes back the newest hit in the window; nothing to take back is a no-op', () => {
     let now = 0;
     const limiter = new SlidingWindowLimiter(2, 1000, () => now);
-    expect(limiter.peek('a')).toBe(true);
+    limiter.release('a');
     expect(limiter.size).toBe(0);
     expect(limiter.hit('a')).toBe(true);
-    expect(limiter.peek('a')).toBe(true);
-    expect(limiter.peek('a')).toBe(true);
     expect(limiter.hit('a')).toBe(true);
-    expect(limiter.peek('a')).toBe(false);
-    expect(limiter.peek('b')).toBe(true);
+    expect(limiter.hit('a')).toBe(false);
+    limiter.release('a');
+    expect(limiter.hit('a')).toBe(true);
+    expect(limiter.hit('a')).toBe(false);
+    limiter.release('a');
+    limiter.release('a');
+    expect(limiter.size).toBe(0);
+    expect(limiter.hit('b')).toBe(true);
     now = 1000;
-    expect(limiter.peek('a')).toBe(true);
+    limiter.release('b');
+    expect(limiter.size).toBe(0);
   });
 });
 
@@ -194,6 +199,16 @@ describe('AuthService.verifyApprover (S-1 … S-8)', () => {
     // The window passes.
     ctx.clock.now = new Date(now.getTime() + testConfig.lockoutMinutes * 60_000 + 1);
     await expect(ctx.auth.verifyApprover(ctx.check('manager.one'), ctx.meta)).resolves.toMatchObject({ id: ctx.manager.id });
+  });
+
+  it('parallel tries from one caller cannot pass the limit together: the tries beyond it get 429 without password work', async () => {
+    const ctx = setup();
+    const before = scrypt();
+    const tries = Array.from({ length: testConfig.lockoutThreshold + 3 }, () => ctx.refusal(ctx.auth.verifyApprover(ctx.check('manager.one', newPassword()), ctx.meta)));
+    const statuses = (await Promise.all(tries)).map(refused => refused?.status);
+    expect(statuses.filter(status => status === 403)).toHaveLength(testConfig.lockoutThreshold);
+    expect(statuses.filter(status => status === 429)).toHaveLength(3);
+    expect(scrypt() - before).toBe(testConfig.lockoutThreshold);
   });
 
   it('a password or permission change between the check and the record refuses (the locked row is re-checked)', async () => {

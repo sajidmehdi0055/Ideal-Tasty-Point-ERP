@@ -6,7 +6,7 @@ import type { PosOrderRepository } from '../application/order-repository.js';
 import { KdsService, OrderService, type StationRefusalPort } from '../application/order-service.js';
 import { MENU_VERSION_HEADER } from './register-pos.js';
 import type { ApproverVerifier } from '../application/approver-port.js';
-import { requestMeta } from '../../identity/api/auth-routes.js';
+import { requestMeta } from '../../http/request-meta.js';
 
 export type { StationRefusalPort };
 

@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { AuthService } from '../application/auth-service.js';
 import { refreshCookie } from './cookies.js';
-import { requestMeta } from './auth-routes.js';
+import { requestMeta } from '../../http/request-meta.js';
 
 export const QUICK_LOGIN_USERS_PATH = '/api/auth/quick-login/users';
 export const QUICK_LOGIN_PATH = '/api/auth/quick-login';

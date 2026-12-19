@@ -4,7 +4,7 @@ import { sendPage } from '../../inventory/api/paging-reply.js';
 import { ApprovalService } from '../application/approval-service.js';
 import type { PosApprovalRepository } from '../persistence/pg-pos-approval-repository.js';
 import type { ApproverVerifier } from '../application/approver-port.js';
-import { requestMeta } from '../../identity/api/auth-routes.js';
+import { requestMeta } from '../../http/request-meta.js';
 
 type IdParams = { Params: { id: string } };
 const REPLAY_HEADER = 'idempotent-replay';
