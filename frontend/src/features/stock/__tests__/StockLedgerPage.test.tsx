@@ -687,8 +687,11 @@ describe('Movements — item search and type filter (UI-REFRESH-001-FIGMA-ALIGN,
       'Transfer in',
       'Transfer return',
       'Transfer extra out',
-      'Batch made',
-      'Batch reversed',
+      'Production made',
+      'Production reversed',
+      // Mahir 5.4.
+      'Used in production',
+      'Production reversed (input back)',
       'Sale',
       'Sale taken back',
       // Mahir 5.5.

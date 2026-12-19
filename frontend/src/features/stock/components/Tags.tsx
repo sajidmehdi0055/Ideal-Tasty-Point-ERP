@@ -14,8 +14,10 @@ export const MOVEMENT_TYPE_LABELS: Record<MovementType, string> = {
   TRANSFER_IN: 'Transfer in',
   TRANSFER_RETURN: 'Transfer return',
   TRANSFER_EXCESS_OUT: 'Transfer extra out',
-  PRODUCTION_OUTPUT: 'Batch made',
-  PRODUCTION_REVERSAL: 'Batch reversed',
+  PRODUCTION_OUTPUT: 'Production made',
+  PRODUCTION_REVERSAL: 'Production reversed',
+  PRODUCTION_INPUT: 'Used in production',
+  PRODUCTION_INPUT_REVERSAL: 'Production reversed (input back)',
   SALE: 'Sale',
   SALE_REVERSAL: 'Sale taken back',
   WASTAGE: 'Wastage',
@@ -36,6 +38,9 @@ export const MOVEMENT_TYPE_TONES: Record<MovementType, BadgeTone> = {
   TRANSFER_EXCESS_OUT: 'neutral',
   PRODUCTION_OUTPUT: 'success',
   PRODUCTION_REVERSAL: 'warning',
+  // Mahir 5.4: an input used goes out (neutral, like a sale); its return comes back in (info).
+  PRODUCTION_INPUT: 'neutral',
+  PRODUCTION_INPUT_REVERSAL: 'info',
   // POS-6: a sale goes out like a transfer out (neutral); its take-back comes back in (info, like a transfer in).
   SALE: 'neutral',
   SALE_REVERSAL: 'info',

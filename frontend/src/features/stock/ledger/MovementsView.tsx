@@ -350,7 +350,7 @@ function itemLabel(movement: StockMovementRow) {
 function batchLink(movement: Pick<StockMovementRow, 'location_id' | 'created_at'>, batchNumber: string): string {
   const day = karachiDayKey(movement.created_at);
   const params = new URLSearchParams({ kitchen: movement.location_id, date: day, batch: batchNumber });
-  return `/stock/batches?${params.toString()}`;
+  return `/stock/production?${params.toString()}`;
 }
 
 function Reason({ movement }: { movement: StockMovementRow }) {
