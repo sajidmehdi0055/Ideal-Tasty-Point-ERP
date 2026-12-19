@@ -31,6 +31,15 @@ export interface HealthOptions {
   worker?: () => HealthWorkerState | undefined;
   /** How long the database check may take before the database counts as down. */
   databaseTimeoutMs?: number;
+  /** Mahir 4.2 (contract 5.5): the bill files folder (checked again on every details request), its integrity flag and uploads in flight. */
+  billFiles?: () => HealthFileStorage | undefined;
+}
+
+export interface HealthFileStorage {
+  check(): Promise<string>;
+  readonly integrity: { mismatches: number; last_file_id: string | null; last_at: string | null };
+  /** Uploads in flight now and how many users hold them (counts only, never a user id). */
+  uploads(): { inFlight: number; users: number };
 }
 
 type Status = 'ok' | 'degraded' | 'down';
@@ -121,8 +130,13 @@ export function registerHealthRoutes(app: FastifyInstance, options: HealthOption
     const database = await checkDatabase(options.pool, timeoutMs);
     const worker = options.worker?.();
     const status = overall(database, worker);
+    const files = options.billFiles?.();
+    const uploads = files?.uploads();
     reply.header('cache-control', 'no-store');
     return reply.code(200).send({
+      ...(files && uploads ? {
+        bill_files: { storage: await files.check(), integrity: { ...files.integrity }, uploads: { in_flight: uploads.inFlight, users: uploads.users } },
+      } : {}),
       status,
       checked_at: new Date().toISOString(),
       uptime_seconds: Math.floor((Date.now() - startedAt) / 1000),

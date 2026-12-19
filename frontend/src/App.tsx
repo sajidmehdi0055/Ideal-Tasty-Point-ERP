@@ -99,6 +99,7 @@ function SignedInApp() {
           <Route path="/stock/sales-usage" element={<Screens.SalesUsagePage />} />
           <Route path="/stock/wastage" element={<Screens.WastagePage />} />
           <Route path="/stock/reorder" element={<Screens.ReorderPage />} />
+          <Route path="/stock/purchase-bills" element={<Screens.PurchaseBillsPage />} />
           <Route path="/admin/users" element={<Screens.UsersPage />} />
           <Route path="/admin/permissions" element={<Screens.RolesPermissionsPage />} />
           <Route path="/admin/import" element={<Screens.DataImportPage />} />

@@ -313,10 +313,10 @@ export async function writeItemUpdate(client: PoolClient, auth: AuthContext, men
 
 /**
  * The one writer of a size's name, Urdu name, order, on / off and variant link (size edit; Mahir 3.5 undo with `undoOf`;
- * `audit` false: a Mahir 3.6a bulk save, recorded by its BULK_EDIT row).
+ * `audit` false: a Mahir 3.6a bulk save, recorded by its BULK_EDIT row; Mahir 3.7 menu import with `importBatchId` on its audit row).
  */
 export async function writeSizeUpdate(client: PoolClient, auth: AuthContext, menuVersion: string, itemId: string, sizeId: string,
-  patch: SizePatch, undoOf: string | null = null, audit = true): Promise<MenuItem | Unchanged<MenuItem>> {
+  patch: SizePatch, undoOf: string | null = null, audit = true, importBatchId: string | null = null): Promise<MenuItem | Unchanged<MenuItem>> {
   const branch = auth.branchId;
   const item = await lockItem(client, branch, itemId);
   const current = (await client.query<SizeRecord>(
@@ -356,7 +356,7 @@ export async function writeSizeUpdate(client: PoolClient, auth: AuthContext, men
     [sizeId, next.name, next.name_ur, next.sort_order, next.active, next.variant_id]);
   if (audit) {
     await appendMenuAudit(client, auth, { entityType: 'SIZE', entityId: sizeId, action: 'UPDATE', menuVersion,
-      before: sizeSnapshot(current), after: sizeSnapshot(next), undoOf });
+      before: sizeSnapshot(current), after: sizeSnapshot(next), undoOf, importBatchId });
   }
   return (await loadItem(client, branch, itemId))!;
 }

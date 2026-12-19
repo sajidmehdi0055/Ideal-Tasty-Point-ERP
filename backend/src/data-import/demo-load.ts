@@ -5,7 +5,7 @@ import type { AuthContext } from '../auth/context.js';
 import { effectivePermissions } from '../identity/domain/permissions.js';
 import { decodeUtf8, readCsvTable } from './domain/csv.js';
 import { exactKey } from './domain/evaluate.js';
-import { IMPORT_KINDS, isRecipeImportKind, KIND_COLUMNS, type ImportKind } from './domain/kinds.js';
+import { IMPORT_KINDS, isMenuImportKind, isRecipeImportKind, KIND_COLUMNS, type ImportKind } from './domain/kinds.js';
 import { createImportService } from './persistence/compose.js';
 
 /**
@@ -127,8 +127,8 @@ export async function loadDemoData(options: {
   const service = createImportService(options.pool);
   const results: DemoLoadResult[] = [];
   log(`Loading demo data into "${database}" as Owner "${options.ownerUsername}" (branch ${auth.branchId}).`);
-  // The demo set has no menu and no recipes: the recipe kinds of Mahir 5.2 have no demo file.
-  for (const kind of IMPORT_KINDS.filter(kind => !isRecipeImportKind(kind))) {
+  // The demo set has no menu and no recipes: the recipe kinds of Mahir 5.2 and the menu kinds of 3.7 have no demo file.
+  for (const kind of IMPORT_KINDS.filter(kind => !isRecipeImportKind(kind) && !isMenuImportKind(kind))) {
     const fileName = `${kind}.csv`;
     const csv = decodeUtf8(await readFile(join(options.dataDir, fileName)));
     const preview = await service.preview({ kind, file_name: fileName, csv }, auth);

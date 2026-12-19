@@ -9,6 +9,8 @@ import type {
 } from '../domain/types.js';
 import type { ChangeSource, MenuChangeRow, MenuChangesQuery, UndoResult } from '../domain/menu-changes.js';
 import type { BulkGrid, BulkGridQuery, BulkSave, BulkSaveResult, MenuCheck } from '../domain/bulk-edit.js';
+import type { MenuExportPart, MenuExportRows } from '../domain/menu-export.js';
+import type { MenuImportPort } from '../domain/menu-import.js';
 
 /** A setup write's answer; menuVersion is null for counters and tables (no menu version, contract 5.4). */
 export interface SetupResult { value: SetupRow | DepartmentRow; menuVersion: string | null }
@@ -20,7 +22,7 @@ export interface SetupResult { value: SetupRow | DepartmentRow; menuVersion: str
  * and the MENU live change in the same transaction. Permissions and request
  * shapes are checked by the services before any call.
  */
-export interface PosRepository {
+export interface PosRepository extends MenuImportPort {
   /** The branch's menu version, "0" before the first menu change (primary-key lookup). */
   menuVersion(branchId: string): Promise<string>;
   /** The selling menu (5.3) built by one statement in a READ ONLY transaction: its version and JSON body. */
@@ -71,4 +73,6 @@ export interface PosRepository {
   bulkSave(input: BulkSave, auth: AuthContext): Promise<Versioned<BulkSaveResult>>;
   /** Mahir 3.6a (C-1): the menu check findings. */
   menuCheck(auth: AuthContext): Promise<MenuCheck>;
+  /** Mahir 3.7 (E-5 – E-7): one part of the menu export, auth's branch, at most `limit` rows (one statement). */
+  menuExport(part: MenuExportPart, limit: number, auth: AuthContext): Promise<MenuExportRows>;
 }

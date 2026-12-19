@@ -1,5 +1,46 @@
 # Handoff Archive
 
+## Mahir slice 3.6a bulk edit and menu check — fast-forwarded to main cc6f8d7
+
+Date: 2026-12-19. Branch `feat/mahir-3-menu` (build 0c79604 → review fixes → renumber 0180 → 0250 → main merge cc6f8d7 (5.6, 1.10)). Authority: ERP-ROADMAP 4a Phase 3; PKQ-109. Merge under AGENTS.md by the Master.
+
+## What
+
+- Backend: GET / POST /api/pos/menu/bulk, GET /api/pos/menu/check (bulk-store.ts, domain/bulk-edit.ts); writeItemUpdate / writeSizeUpdate take `audit` (bulk passes false and writes one BULK_EDIT row); 3.5 changed-since also counts later bulk saves; migration 202612310250_menu_bulk_edit.sql (menu_audit checks accept BULK_EDIT; Down refuses with such rows).
+- Frontend: setup/BulkEditPage.tsx, MenuCheckPanel.tsx, bulk-price.ts (paisa maths).
+
+## Verification and review
+
+Separate QA (PASS WITH NOTES; 4 parallel saves → one 200 + three 409; 14 mutations killed) and Security (PASS WITH NOTES) on 0c79604; fixes (menu.price before body parse; one exact half-up rounding) → combined re-check PASS WITH NOTES on cc6f8d7: backend unit 1371, integration 1118, frontend 1923, db:reference check. Reviewers are Claude agents like the implementers.
+
+## Notes / later
+
+- "Code bharo" waits for the owner (PKQ-134 card: code format).
+- Names / on-off changed in the grid cannot be undone one by one (one BULK row); swapping two names or codes in one save needs two saves.
+- Audit `tool` label is client-chosen (audit text only).
+
+## Mahir slice 1.10 top bar (expense, expense list, cash handover, register detail) — fast-forwarded to main 2f34f2c
+
+Date: 2026-12-19. Branch `feat/mahir-1.10-top-bar` (+ `feat/mahir-1.10-fe`): screen list 48c9681 → PKQ rows 258db5a → contract 578e7ee → backend da94e35, frontend e75b82e → owner answers d3e097b → main merges f922eb4 (3.5), 5ce4e8c (5.6) → review notes 5b5ee56 → renumber 2f34f2c. Migration renumbered 0180 → 0190 → 0210 → 0230. Authority: ERP-ROADMAP 4a Phase 1; owner "haan kr do" / start remaining work (2026-12-19); PKQ-126..129 CONFIRMED (a); design added to the Counter design artifact (https://claude.ai/artifact/EETs8edFVSShANteTYwFgJ). Merge under AGENTS.md by the Master.
+
+## What
+
+- Backend: migration 202612310230_pos_expenses_handover.sql (pos_expense_head; pos_cash_entry expense_head_id / name copy, handover_to, corrects_entry_id; CHECK rewrite only lets a handover skip the reason; trigger pos_cash_entry_top_bar_guard; EXPENSE_HEAD audit; Down refuses with 1.10 data), runtime grants, expense-heads routes, widened cash-entries route, GET /api/pos/expenses, CASH_OUT_SPLIT_SQL / expenseByHeadSql, verifyApprover purpose CASH_HANDOVER (pos.shift.manage), pos.bill.setup description.
+- Frontend: RegisterBar, ExpenseListDialog, RegisterDetailDialog, CashEntryDialog purpose prop, ApproverFields heading / note, use-approver-entry describe, Billing setup expense heads, shift / day report / 80 mm split (cashOutSplit), api.ts clients, messages TOP_BAR_TEXT.
+- Tests in other slices' files for the migration order (item, uom-brand-pack, pos5-migration, pos6-db, 1.8 403 text, 1.9 upgrade, 3.5, 5.6 inventory-settings, pos-name-key index count).
+
+## Verification and review
+
+Node 24, throwaway PostgreSQL 16. Money: separate QA PASS WITH NOTES (f922eb4: backend unit 1357, integration 1096, frontend 1886; 9 own probes incl. parallel drawer / correction races; mutations) and Security PASS WITH NOTES (f922eb4). Notes fixed 5b5ee56; combined re-check PASS WITH NOTES on 2f34f2c: backend unit 1364, integration 1107 (88 files), frontend 1912, typecheck / lint / build both sides. Reviewers are Claude agents like the implementers.
+
+## Notes / later
+
+- A correct receiver password on a closed or other cashier's shift writes APPROVER_VERIFIED and uses a throttle slot, then 404 / 409 with nothing written in POS (accepted).
+- The DB trigger does not check the receiver's pos.shift.manage; the app does (same as 1.8).
+- Expense List day filter is a business-day select (design showed a date input); cashier without pos.day.manage sees "Meri khuli shift".
+- totals.count counts corrected expenses too; by_head[].count does not (documented in the contract).
+- No running-app screenshots taken; owner has not yet said OK to the 1.10 design (he answered the questions and asked to keep working).
+
 ## Mahir slice 5.6 expiry labels — fast-forwarded to main 761a315
 
 Date: 2026-12-19. Branch `feat/mahir-5-recipe-production` (+ `feat/mahir-5.6-fe`): contract 8a95e73 → backend a097172, frontend c4f7b07 → renumbers 79a982f, review MINOR fix → main merge e2b6bf2 (3.5) → 761a315. Migration renumbered 0160 → 0170 → 0200 (coordinator allocation). Authority: ERP-ROADMAP 4a Phase 5; PKQ-112. No new owner question. Merge under AGENTS.md by the Master.

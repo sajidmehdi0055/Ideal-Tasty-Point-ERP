@@ -13,6 +13,7 @@ import type {
 import { checkDealPartOptions } from '../domain/deal-rules.js';
 import { menuChangesQuerySchema, undoBodySchema, undoParamsSchema, type MenuChangeRow, type UndoResult } from '../domain/menu-changes.js';
 import { bulkGridQuerySchema, bulkSaveSchema, type BulkGrid, type BulkSaveResult, type MenuCheck } from '../domain/bulk-edit.js';
+import { MENU_EXPORT_MAX_ROWS, menuExportCsv, menuExportQuerySchema } from '../domain/menu-export.js';
 import type { PosRepository } from './pos-repository.js';
 import { requireAllPermissions, requireAnyPermission, undoPermissions } from './pos-permissions.js';
 
@@ -254,6 +255,23 @@ export class MenuService {
     const changeSource = params.source === 'price' ? 'PRICE' : 'AUDIT';
     requirePermission(auth, undoPermissions(changeSource, null, [])[0]);
     return this.repository.undoMenuChange(changeSource, params.id, auth);
+  }
+
+  /* ---------- export (Mahir 3.7) ---------- */
+
+  /**
+   * E-1 – E-8: one part of the menu as CSV (menu.view, then the query). Prices are in it (menu.view, as GET /prices);
+   * who changed a price is not (O-4). More than MENU_EXPORT_MAX_ROWS rows -> 400 MENU_EXPORT_TOO_LARGE.
+   */
+  async exportMenu(query: unknown, context: unknown): Promise<{ filename: string; body: string; menuVersion: string }> {
+    const auth = requirePermission(context, 'menu.view');
+    const { part } = menuExportQuerySchema.parse(query ?? {});
+    const menuVersion = await this.repository.menuVersion(auth.branchId);
+    const data = await this.repository.menuExport(part, MENU_EXPORT_MAX_ROWS + 1, auth);
+    if (data.rows.length > MENU_EXPORT_MAX_ROWS) {
+      throw new AppError(400, 'MENU_EXPORT_TOO_LARGE', `At most ${MENU_EXPORT_MAX_ROWS} rows in one file`, { max_rows: MENU_EXPORT_MAX_ROWS });
+    }
+    return { filename: `menu-${part}.csv`, body: menuExportCsv(data), menuVersion };
   }
 }
 

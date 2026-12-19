@@ -323,6 +323,7 @@ describe('migration 202612310250 Down', () => {
       await runAuthoritativeMigrateDown(connectionString, schema);
       expect(await shape()).toEqual(before);
       await runAuthoritativeMigrate(connectionString, schema);
+      // The Up also applies later slices (e.g. 3.7); step them back to compare 3.6a's own shape.
       await runAuthoritativeMigrateDownTo(connectionString, schema, LAST_36A);
       expect(await shape()).toEqual(full);
     } finally {

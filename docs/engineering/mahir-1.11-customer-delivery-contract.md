@@ -10,7 +10,7 @@ Money: **yes** (credit refused, pay-first delivery, delivery charge after an are
 ## 1. Scope (allowed files)
 
 Backend:
-- New migration `backend/migrations/202612310280_pos_customer_delivery.sql` (section 4; coordinator allotment; renumbered above main's highest at merge if needed, so it stays the newest).
+- New migration `backend/migrations/202612310310_pos_customer_delivery.sql` (section 4; allotted as 202612310280, renumbered to 0310 at the merge of main f98df0f so it stays the newest).
 - `backend/scripts/runtime-grants.sql`: a 1.11 block (4.4).
 - `backend/src/pos/domain/pay-schemas.ts` (`customersQuerySchema` + `blacklisted`; `blacklistSchema`; A2 / A7 / A8 schemas take `blacklist_reason`), `pay-types.ts` (`CustomerRow`, `CounterCustomer` + the three blacklist fields), `order-schemas.ts` (`planned_rider_id` on `createOrderSchema`), `order-live.ts` (`planned_rider_id`), a rider / delivery schema file next to the PKQ-41 body schema (`plannedRiderSchema`, `deliveryCorrectionSchema`).
 - `backend/src/pos/application/customer-service.ts` (one `setBlacklist`, used by B2, A2, A7, A8), `rider-service.ts`, `rider-repository.ts`, `order-service.ts` only to pass `planned_rider_id` and the pay-now flag, `credit-view.ts` only if the new 409 needs narrowing (it carries no credit fields, so expected: no change).
@@ -81,7 +81,7 @@ Rejected: (a) a `pos_customer_blacklist` history table — the money audit alrea
 
 ## 4. Database
 
-One migration, `202612310280_pos_customer_delivery.sql`. Additive: three nullable columns on `pos_customer`, two new tables, one nullable column on `pos_delivery_charge_change`, new triggers, three replaced function bodies (each the current text plus the lines named here), widened audit lists. No existing row is written or rewritten.
+One migration, `202612310310_pos_customer_delivery.sql`. Additive: three nullable columns on `pos_customer`, two new tables, one nullable column on `pos_delivery_charge_change`, new triggers, three replaced function bodies (each the current text plus the lines named here), widened audit lists. No existing row is written or rewritten.
 
 ### 4.1 Up (outline; the engineer writes the full text)
 
@@ -305,7 +305,7 @@ Note on the Down guard: once the pay-first trigger has worked, removing it chang
 ### 4.4 Runtime grants
 
 ```sql
--- Mahir parity slice 1.11 (migration 202612310280_pos_customer_delivery, docs/engineering/mahir-1.11-customer-delivery-contract.md 4).
+-- Mahir parity slice 1.11 (migration 202612310310_pos_customer_delivery, docs/engineering/mahir-1.11-customer-delivery-contract.md 4).
 -- Stamped by triggers (no grant): blacklisted_at, plan_no, created_tx, planned_at, correction_no, corrected_at. No DELETE or TRUNCATE.
 GRANT UPDATE (blacklist_reason, blacklisted_by) ON pos_customer TO :"runtime_role";
 GRANT SELECT, INSERT (id, branch_id, order_id, rider_id, planned_by) ON pos_order_rider_plan TO :"runtime_role";
@@ -416,7 +416,7 @@ DEFAULTs (Architect / Master) the owner sees in the design, not separate questio
 - **POS-5 reports** list the linked charge row of an area correction as a delivery charge change (with the correction's reason); it may be a raise. `correction_id` lets a later report label it; `REPORT_SQL` is not changed here.
 - **Live row size**: `planned_rider_id` adds ~55 bytes to POS_ORDER; the 1 KB budget test must still pass.
 - **Shared files**: `RegisterBar.tsx` (1.10), `CartPanel.tsx`, `OrderDetail.tsx`, `PosPage.tsx` (Counter thread; one engineer at a time), `HandoverDialog.tsx`, `Dispatcher.tsx`, `messages.ts`, `types.ts` (append only).
-- **Migration number** 202612310280 (coordinator allotment); renumber above main's highest at merge.
+- **Migration number** 202612310310 (allotted as 202612310280; renumbered above main's 202612310300 at the merge of main f98df0f).
 - **Mahir fields not verified in the repository** (screen list evidence gap): the fields follow the owner-approved design artifact.
 
 ## 13. Amendment 1 (2026-12-19): a Cashier's blacklist waits for a Manager / Owner (PKQ-150)
@@ -442,7 +442,7 @@ Chosen: a fourth kind **`BLACKLIST`** of the existing approval request (one queu
 
 Cost of the choice (Security reviewer checks): `pos_approval_request` is a money table; every reader that joins `pos_order` must become a LEFT JOIN or filter kind ≠ BLACKLIST (list 13.4). `REPORT_SQL` (R3_approvals) is not edited; its consumer accepts `order_id` NULL.
 
-### 13.3 Database (inside `202612310280_pos_customer_delivery.sql`; unmerged, so edited in place)
+### 13.3 Database (inside `202612310310_pos_customer_delivery.sql`; unmerged, so edited in place)
 
 Up, added after part 1 (all additive; no row written):
 1. `pos_customer` + `blacklist_approved_by uuid REFERENCES app_user ON DELETE RESTRICT`, `blacklist_request_id uuid`, FK `(blacklist_request_id, branch_id) → pos_approval_request (id, branch_id) ON DELETE RESTRICT`; CHECK `blacklist_approved_by IS NULL OR blacklist_approved_by <> blacklisted_by`; CHECK `blacklist_request_id IS NULL OR blacklist_approved_by IS NOT NULL`. (The FK is added after step 3 so the table order works.)

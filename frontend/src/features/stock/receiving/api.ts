@@ -5,9 +5,12 @@ import * as packVariantsApi from '../../catalog-settings/pack-variants/api';
 import * as purchasingApi from '../../purchasing/api';
 import * as suppliersApi from '../../suppliers/api';
 import * as itemsApi from '../../items/api';
+import { fetchBytes, uploadBytes } from '../../../shared/files/file-transfer';
+import * as purchaseBillsApi from '../purchase-bills/api';
 import type { Item } from '../../items/types';
 import type { RateComparisonQuery, RateComparisonResult } from '../../purchasing/types';
 import type {
+  BillFile,
   Brand,
   GoodsReceipt,
   GoodsReceiptCounts,
@@ -87,4 +90,25 @@ export function getRateComparison(query: RateComparisonQuery): Promise<RateCompa
 /** `GET /api/inventory/items/:id?levels=true` (stock.view): the item's average cost now (Mahir 4.1 F-4, item.cost.view). */
 export function getItemWithLevels(id: string): Promise<Item> {
   return itemsApi.getItem(id, { levels: true });
+}
+
+// --- Mahir 4.2 purchase bill (contract 5.3, 5.4) ---
+
+function billFilesPath(billId: string): string {
+  return `${purchaseBillsApi.PURCHASE_BILLS_PATH}/${encodeURIComponent(billId)}/files`;
+}
+
+/** The supplier's open balance of 4.2 bills before this one (receipt.view + purchase.view). */
+export function getSupplierBalance(supplierId: string): Promise<string> {
+  return purchaseBillsApi.getSupplierBalance(supplierId);
+}
+
+/** `POST /api/inventory/purchase-bills/:id/files` — the file's bytes as the body (receipt.create + purchase.view). `201 BillFile`. */
+export function uploadBillFile(billId: string, body: Blob, mediaType: string, idempotencyKey: string): Promise<BillFile> {
+  return uploadBytes<BillFile>(billFilesPath(billId), body, mediaType, idempotencyKey);
+}
+
+/** `GET /api/inventory/purchase-bills/:id/files/:fileId` — the file's bytes (receipt.view + purchase.view). */
+export function fetchBillFile(billId: string, fileId: string): Promise<Blob> {
+  return fetchBytes(`${billFilesPath(billId)}/${encodeURIComponent(fileId)}`);
 }

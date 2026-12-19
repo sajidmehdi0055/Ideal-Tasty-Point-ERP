@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { requirePermission, type AuthContext } from '../../auth/context.js';
+import { hasPermission, requirePermission, type AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import type { BrandService } from '../../inventory/application/brand-service.js';
 import type { ItemService } from '../../inventory/application/item-service.js';
@@ -10,9 +10,11 @@ import type { StockLocationService } from '../../inventory/application/stock-loc
 import type { StockService } from '../../inventory/application/stock-service.js';
 import type { SupplierService } from '../../inventory/application/supplier-service.js';
 import type { UomService } from '../../inventory/application/uom-service.js';
+import { MenuImportRowFailure, type MenuImportPort, type MenuImportPriceChange, type MenuImportSizeChange } from '../../pos/domain/menu-import.js';
 import { MAX_DATA_ROWS, readCsvTable } from '../domain/csv.js';
+import { evaluateMenuRows, type MenuRight } from '../domain/evaluate-menu.js';
 import { evaluateRows, summarise, type EvaluatedRow, type ImportCommand } from '../domain/evaluate.js';
-import { IMPORT_KINDS, KIND_COLUMNS, SNAPSHOT_PARTS, type ImportKind, type ImportSnapshot } from '../domain/kinds.js';
+import { IMPORT_KINDS, isMenuImportKind, KIND_COLUMNS, SNAPSHOT_PARTS, type ImportKind, type ImportSnapshot } from '../domain/kinds.js';
 import type { ImportBatch, ImportRepository } from './import-repository.js';
 
 /** The screens' services; every imported row is created through them (same rules, same audit rows). */
@@ -26,6 +28,8 @@ export interface ImportTargets {
   stock: Pick<StockService, 'createOpening'>;
   /** 5.2: recipes are saved through the screen's own save (approval rule included), then given their group. */
   recipes: Pick<RecipeService, 'save' | 'setGroup'>;
+  /** Mahir 3.7: menu sizes and prices are changed through POS's own writers, one menu write per import. */
+  menu: MenuImportPort;
 }
 
 const fileNameSchema = z.string().trim().min(1).max(255)
@@ -68,6 +72,24 @@ export function importChecksum(kind: ImportKind, branchId: string, fileSha256: s
 }
 
 const rowList = (rows: EvaluatedRow[]) => rows.map(row => row.row);
+
+/** The rows of a file; for menu kinds (3.7) also the rights its changes need (rows needing a right the user lacks are ERROR). */
+function evaluate(kind: ImportKind, table: ReturnType<typeof readCsvTable>, snapshot: ImportSnapshot, auth: AuthContext):
+  { rows: EvaluatedRow[]; needs: Set<MenuRight> } {
+  if (!isMenuImportKind(kind)) return { rows: evaluateRows(kind, table, snapshot), needs: new Set() };
+  return evaluateMenuRows(kind, table, snapshot, { price: hasPermission(auth, 'menu.price'), manage: hasPermission(auth, 'menu.manage') });
+}
+
+/** A refused write of row `row`: the whole import is rolled back; the answer names the row and the reason. */
+function rowFailed(row: number, error: unknown): never {
+  if (error instanceof AppError) {
+    throw new AppError(422, 'IMPORT_ROW_FAILED', `Row ${row}: ${error.message}; nothing was imported`, { row, reason: error.code });
+  }
+  if (error instanceof z.ZodError) {
+    throw new AppError(422, 'IMPORT_ROW_FAILED', `Row ${row}: invalid values; nothing was imported`, { row, reason: 'VALIDATION_ERROR' });
+  }
+  throw error;
+}
 /** The row as the client sees it: without the internal insert command. */
 const publicRow = (row: EvaluatedRow): Omit<EvaluatedRow, 'command'> => ({ row: row.row, status: row.status, values: row.values, issues: row.issues });
 
@@ -80,7 +102,7 @@ export class ImportService {
     const table = readCsvTable(input.csv, KIND_COLUMNS[input.kind]);
     const fileSha256 = sha256(input.csv);
     const snapshot = await this.repository.loadSnapshot(input.kind, auth);
-    const rows = evaluateRows(input.kind, table, snapshot);
+    const { rows } = evaluate(input.kind, table, snapshot, auth);
     return {
       kind: input.kind,
       file_name: input.file_name,
@@ -97,6 +119,8 @@ export class ImportService {
    * preview (409) or a file that still has errors or unconfirmed possible
    * duplicates (422), then creates every NEW and confirmed row through the
    * screens' services and appends the import_batch row, all in one transaction.
+   * Menu kinds (3.7): a missing menu.price / menu.manage the file needs is 403; the UPDATE rows are written in one
+   * menu write through POS (version raised once), UNCHANGED rows are counted as skipped.
    */
   async commit(body: unknown, context: unknown): Promise<ImportBatch> {
     const auth = requirePermission(context, 'data.import');
@@ -110,7 +134,11 @@ export class ImportService {
       if (importChecksum(input.kind, auth.branchId, fileSha256, snapshot) !== input.checksum) {
         throw new AppError(409, 'IMPORT_PREVIEW_STALE', 'The file or the data changed since the preview; preview the file again');
       }
-      const rows = evaluateRows(input.kind, table, snapshot);
+      const { rows, needs } = evaluate(input.kind, table, snapshot, auth);
+      // 3.7 (contract I-1): a menu file that changes prices needs menu.price (sizes: menu.manage) on top of data.import.
+      for (const right of [...needs].sort()) {
+        if (!hasPermission(auth, right)) throw new AppError(403, 'FORBIDDEN', `This import needs the permission "${right}"`);
+      }
       const errors = rows.filter(row => row.status === 'ERROR');
       if (errors.length > 0) {
         throw new AppError(422, 'IMPORT_HAS_ERRORS', 'Correct the rows with errors and preview again; nothing was imported', { rows: rowList(errors) });
@@ -127,6 +155,31 @@ export class ImportService {
           'Confirm each possible duplicate as new, or remove it from the file and preview again; nothing was imported', { rows: rowList(unconfirmed) });
       }
 
+      if (isMenuImportKind(input.kind)) {
+        // 3.7: the batch id is chosen first; the price history and audit rows point to it (deferred foreign keys).
+        const batchId = randomUUID();
+        const updates = rows.filter(row => row.status === 'UPDATE');
+        const sizes: MenuImportSizeChange[] = [];
+        const prices: MenuImportPriceChange[] = [];
+        for (const row of updates) {
+          if (row.command?.kind !== input.kind) throw new Error(`Row ${row.row} has no menu change`);
+          if (row.command.size) sizes.push({ row: row.row, ...row.command.size });
+          if (row.command.price) prices.push({ row: row.row, ...row.command.price });
+        }
+        if (updates.length > 0) {
+          try {
+            await this.targets.menu.applyMenuImport({ batch_id: batchId, kind: input.kind, file_name: input.file_name, sizes, prices }, auth);
+          } catch (error) {
+            if (error instanceof MenuImportRowFailure) rowFailed(error.row, error.failure);
+            throw error;
+          }
+        }
+        return tx.insertBatch({
+          kind: input.kind, file_name: input.file_name, file_sha256: fileSha256,
+          rows_total: rows.length, rows_new: updates.length, rows_skipped: rows.length - updates.length,
+        }, auth, batchId);
+      }
+
       const toInsert = rows.filter(row => row.status === 'NEW' || row.status === 'POSSIBLE_DUPLICATE');
       const createdLocations = new Map<number, string>();
       for (const row of toInsert) {
@@ -136,13 +189,7 @@ export class ImportService {
           await this.insert(row.command, auth, row.row, createdLocations);
         } catch (error) {
           // The transaction is rolled back; report which row failed and why.
-          if (error instanceof AppError) {
-            throw new AppError(422, 'IMPORT_ROW_FAILED', `Row ${row.row}: ${error.message}; nothing was imported`, { row: row.row, reason: error.code });
-          }
-          if (error instanceof z.ZodError) {
-            throw new AppError(422, 'IMPORT_ROW_FAILED', `Row ${row.row}: invalid values; nothing was imported`, { row: row.row, reason: 'VALIDATION_ERROR' });
-          }
-          throw error;
+          rowFailed(row.row, error);
         }
       }
       return tx.insertBatch({
@@ -164,6 +211,9 @@ export class ImportService {
       case 'items': await this.targets.items.create(command.body, auth); return;
       case 'pack_variants': await this.targets.packVariants.create(command.body, auth); return;
       case 'opening_stock': await this.targets.stock.createOpening(command.body, auth); return;
+      case 'menu_sizes':
+      case 'menu_prices':
+        throw new Error('Menu imports are written in one menu write, not row by row');
       case 'menu_recipes':
       case 'batch_recipes': {
         // The import's own retry identity per recipe; base_version_id null: only first recipes are imported (ADR-0017).

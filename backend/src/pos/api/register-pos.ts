@@ -133,6 +133,13 @@ export function registerPosRoutes(app: FastifyInstance, repository: PosRepositor
     return sendPage(reply, page);
   });
 
+  /* Mahir 3.7: menu export, one CSV file per part (docs/engineering/mahir-3.7-menu-export-import-contract.md E-1). */
+  app.get('/api/pos/menu/export.csv', async (request, reply) => {
+    const csv = await menu.exportMenu(request.query, await auth(request));
+    return reply.header(MENU_VERSION_HEADER, csv.menuVersion).header('content-type', 'text/csv; charset=utf-8')
+      .header('content-disposition', `attachment; filename="${csv.filename}"`).send(csv.body);
+  });
+
   /* Mahir 3.5: menu changes and undo (docs/engineering/mahir-3.5-menu-changes-undo-contract.md). */
   app.get('/api/pos/menu/changes', async (request, reply) => {
     const { page, menuVersion } = await menu.listChanges(request.query, await auth(request));

@@ -200,7 +200,7 @@ describe('row statuses', () => {
 
   it('summarises counts per status', () => {
     const rows = run('units', 'name,unit_type\nA,COUNT\nkg,WEIGHT\na,COUNT\nK G,WEIGHT\nB,X\n');
-    expect(summarise(rows)).toEqual({ total: 5, new: 1, already_exists: 1, duplicate_in_file: 1, possible_duplicate: 1, error: 1 });
+    expect(summarise(rows)).toEqual({ total: 5, new: 1, already_exists: 1, duplicate_in_file: 1, possible_duplicate: 1, error: 1, update: 0, unchanged: 0 });
   });
 });
 
