@@ -8,7 +8,7 @@ import { raiseMenuVersion } from '../../src/pos/persistence/menu-version.js';
 import { BRANCH, createHarness, uniq } from './helpers/pos2-harness.js';
 import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeMigrateDownTo } from './helpers/migrate-cli.js';
 
-const LAST_36A = '202612310180_menu_bulk_edit';
+const LAST_36A = '202612310250_menu_bulk_edit';
 
 /**
  * Mahir parity slice 3.6a on real PostgreSQL (docs/engineering/mahir-3.6a-bulk-edit-menu-check-contract.md B-1 – B-5,
@@ -281,7 +281,7 @@ describe('grants', () => {
   });
 });
 
-describe('migration 202612310180 Down', () => {
+describe('migration 202612310250 Down', () => {
   it('up → down → up on a fresh schema restores 3.5 exactly; refuses while a BULK_EDIT row exists', async () => {
     const connectionString = process.env.TEST_DATABASE_URL!;
     const schema = `mahir36adown_${randomUUID().replaceAll('-', '')}`;
@@ -294,7 +294,7 @@ describe('migration 202612310180 Down', () => {
       UNION ALL SELECT 'I ' || indexname || ' ' || indexdef FROM pg_indexes WHERE schemaname = $1::text
       ORDER BY 1`, [schema])).rows.map(r => (r.d as string).replaceAll(schema, 'S'));
     const mainDir = mkdtempSync(join(tmpdir(), 'mahir36a-main-'));
-    for (const file of readdirSync('migrations').filter(name => name < '202612310180')) copyFileSync(join('migrations', file), join(mainDir, file));
+    for (const file of readdirSync('migrations').filter(name => name < '202612310250')) copyFileSync(join('migrations', file), join(mainDir, file));
     const raw = async (sql: string, params: unknown[] = []) => {
       const client = await admin.connect();
       try {

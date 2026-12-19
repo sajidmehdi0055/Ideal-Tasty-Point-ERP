@@ -52,7 +52,7 @@ Grid and check read: `menu.manage`. Save: `menu.manage` + `menu.price` for price
 
 ## 4. Migration
 
-`202612310180_menu_bulk_edit.sql`: `menu_audit` takes entity type `BULK_EDIT` (no entity id, action UPDATE, with menu version). No new table, column or grant (the runtime role already inserts and reads `menu_audit`). Down refuses (changes nothing) once a BULK_EDIT row exists, otherwise restores the three checks of 202612280010.
+`202612310250_menu_bulk_edit.sql`: `menu_audit` takes entity type `BULK_EDIT` (no entity id, action UPDATE, with menu version). No new table, column or grant (the runtime role already inserts and reads `menu_audit`). Down refuses (changes nothing) once a BULK_EDIT row exists, otherwise restores the three checks of 202612280010.
 
 ## 5. Tests
 
