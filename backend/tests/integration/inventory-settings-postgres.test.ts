@@ -12,7 +12,7 @@ import { applyRuntimeGrants } from './helpers/runtime-grants.js';
  * re-run no-op, upgrade from 202612310150, Down refused with a shelf life / a setting row and clean without; the
  * shipped grants; GET / PATCH /api/inventory/settings by role, the audit, and a concurrent first change.
  */
-const MIGRATION = '202612310160_inventory_expiry_label';
+const MIGRATION = '202612310170_inventory_expiry_label';
 const BEFORE = '202612310150_pos_bank_methods';
 const h = createHarness('lbl56');
 let f: Awaited<ReturnType<typeof rcp1Fixtures>>;

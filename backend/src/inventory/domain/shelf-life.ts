@@ -3,7 +3,7 @@ import { z } from 'zod';
 /**
  * Mahir parity slice 5.6, expiry labels (docs/engineering/mahir-5.6-expiry-label-contract.md 1.2, 4; DEFAULT D-2):
  * the shelf life of an item, a whole number of hours (1 … 720) or days (1 … 365); value and unit set together or
- * both empty. The same ranges as the CHECK item_master_shelf_life (migration 202612310160).
+ * both empty. The same ranges as the CHECK item_master_shelf_life (migration 202612310170).
  */
 export const SHELF_LIFE_UNITS = ['HOURS', 'DAYS'] as const;
 export type ShelfLifeUnit = typeof SHELF_LIFE_UNITS[number];
