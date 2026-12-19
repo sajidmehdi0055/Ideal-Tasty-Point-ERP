@@ -309,7 +309,11 @@ export function buildApp(options: AppOptions) {
       save: () => Promise.reject(new Error('Recipes are not available in this application')),
       setGroup: () => Promise.reject(new Error('Recipes are not available in this application')),
     };
-    registerImportRoutes(app, new ImportService(options.importRepository, { ...services, recipes }), authProvider);
+    // 3.7: menu imports write through the POS repository on the same pool; without it they fail loudly.
+    const menu = options.posRepository ?? {
+      applyMenuImport: () => Promise.reject(new Error('The menu is not available in this application')),
+    };
+    registerImportRoutes(app, new ImportService(options.importRepository, { ...services, recipes, menu }), authProvider);
   }
   if (options.notifications) {
     // With an injected test provider the identity stream check would not know its users.

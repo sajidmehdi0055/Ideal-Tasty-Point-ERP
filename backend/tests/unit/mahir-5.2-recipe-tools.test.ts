@@ -255,7 +255,7 @@ describe('recipe import evaluation (contract 3.3)', () => {
   });
 
   it('the checksum covers the new parts and leaves the other kinds\' checksums as they were', () => {
-    expect(IMPORT_KINDS.slice(-2)).toEqual(['menu_recipes', 'batch_recipes']);
+    expect(IMPORT_KINDS.slice(7, 9)).toEqual(['menu_recipes', 'batch_recipes']);
     const base = importChecksum('menu_recipes', 'b', 'f', SNAPSHOT);
     for (const part of ['recipeTargets', 'recipeItems', 'recipePacks', 'recipeHeads', 'recipeGroups'] as const) {
       expect(importChecksum('menu_recipes', 'b', 'f', { ...SNAPSHOT, [part]: [] }), part).not.toBe(base);

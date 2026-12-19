@@ -64,4 +64,14 @@ describe('Menu export (Mahir 3.7)', () => {
     renderWithAuth(<PosMenuPage />, { route: '/pos-setup/menu', permissions: ['menu.view'] });
     expect(await screen.findByRole('button', { name: /Export/ })).toBeInTheDocument();
   });
+
+  it('Import (data.import) opens Data import on the menu sizes step; hidden without data.import', async () => {
+    stubPosApi();
+    const first = renderWithAuth(<PosMenuPage />, { route: '/pos-setup/menu', permissions: [...ALL_POS, 'data.import'] });
+    expect(await screen.findByRole('link', { name: 'Import' })).toHaveAttribute('href', '/admin/import?kind=menu_sizes');
+    first.unmount();
+    renderWithAuth(<PosMenuPage />, { route: '/pos-setup/menu', permissions: ALL_POS });
+    await screen.findByRole('button', { name: /Export/ });
+    expect(screen.queryByRole('link', { name: 'Import' })).not.toBeInTheDocument();
+  });
 });

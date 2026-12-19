@@ -2,7 +2,7 @@
 
 Module: POS menu setup (export) and data-import (import). Requirement: docs/requirements/mahir-parity/3-menu.md, rows "Export" and "Import" (PKQ-109 approved scope). Design: "Menu setup design (Phase 3)", artboard "Changes (3.5+3.7)" (Export card: four tick boxes and one Download; Import card: "the same file, changed, back in; first a check, then Save").
 
-Status: **export built; import STOPPED (needs a migration, see I-0).** Routine choices are marked **DEFAULT (Master)**.
+Status: **export and import built** (import: migration 202612310220, allocated by the Master 2026-12-19). Routine choices are marked **DEFAULT (Master)**.
 
 ## E. Export
 
@@ -33,18 +33,24 @@ E-8 **Size limit.** At most 20 000 data rows per file (the import's row limit, s
 
 E-9 **Screen.** Menu setup gets an **Export** button that opens the design's card: four tick boxes (all ticked), **Download**. Shown to users with `menu.view`. A failed download shows the server's message; nothing is faked.
 
-## I. Import (STOPPED)
+## I. Import
 
-I-0 **Blocker: a migration is needed.** Every data-import commit writes an `import_batch` row, and price history rows of source IMPORT must point to it (`menu_price_history_import` check + foreign key). `import_batch.kind` is limited by `import_batch_kind_check` to `units, brands, suppliers, locations, items, pack_variants, opening_stock, menu_recipes, batch_recipes` (migration 202612310090). New kinds (proposed `menu_sizes`, `menu_prices`) can only be stored after a migration widens that check (same guarded pattern as 202612310090 section 3, with a Down that refuses when such batches exist). Migration numbers are allocated centrally, so the import part waits for the Master.
+I-0 **Migration 202612310220_menu_import_kinds.** `import_batch_kind_check` gains `menu_sizes` and `menu_prices` (the guarded pattern of 202612310090 section 3: the Up checks the current text first). Its Down refuses while a batch of either kind exists (`Rollback of slice 3.7 refused`). Nothing else changes: price history (source IMPORT + `import_batch_id`) and `menu_audit.import_batch_id` already allowed imports; the runtime grants already cover every write (no change to runtime-grants.sql).
 
-Note: 3-menu.md says the data-import kinds `menu_category`, `menu_item`, `menu_addon_group` exist. They do not exist in `backend/src/data-import/domain/kinds.ts` on main 3aef860 (the only menu-related kind is `menu_recipes`). The requirement text should be corrected, or the Master decides whether 3.7 also adds category / item kinds (more scope).
+The requirement text that named kinds `menu_category`, `menu_item`, `menu_addon_group` was wrong (the only menu-related kind was `menu_recipes`); 3-menu.md is corrected.
 
-I-1 **Proposed design once the migration exists** (for the Master; not built):
-- Kinds `menu_sizes` (columns of the items part, update by item `code` + `size` name: name_ur, variant, active, price) and `menu_prices` (`code, size, price` only; addon prices by `group, addon, price`) — the export files read back as is.
-- Same preview / commit flow, checksum, lock and `import_batch` row (import-service.ts); rows are NEW / UPDATE / UNCHANGED / ERROR. An item without a code cannot be updated (ERROR "give the item a code").
-- Writes through the existing menu writers (`menuWrite`, `writeItemUpdate`, `writeSizeUpdate`, `writePriceChanges` with source IMPORT and the batch id, `appendMenuAudit` with `importBatchId`), **one `menuWrite` per import** = the menu version raised once.
-- Price changes need `menu.price` in addition to `data.import` (403 otherwise; a preview without `menu.price` marks price changes as ERROR).
+I-1 **Kinds, rows and writes.**
+- `menu_sizes`: the columns of the items export (required in the header: `code`, `size`). A row is one size, found by item `code` (any letter case) + `size` name (name key). It changes `size_name_ur`, `variant` (variant name; empty = no variant), `size_active` (`true` / `false`) and `price`.
+- `menu_prices`: the columns of the items **and** addons exports (required: `price`). A row is a size (`code` + `size`) or an add-on (`group` + `addon`), never both. It changes `price` only.
+- Every other column may be left as exported or empty; a different value is an ERROR ("this import does not change …; leave it as exported or change it on the menu screen") — DEFAULT (Master), so an edit is never silently ignored. Names are compared by name key, numbers by value, flags case-insensitively. The export's formula guard (`'` before `= + - @`) is removed when reading (`csvTextValue`, next to the shared CSV writer).
+- Statuses: `UPDATE` (something changes), `UNCHANGED`, `ERROR`. The same size or add-on twice in a file is an ERROR on the later row — DEFAULT (Master). An export row of an item without sizes / a group without add-ons is `UNCHANGED` ("nothing to change"). An item without a code: ERROR "give the item a code". A row of the other form's columns: ERROR.
+- Empty cells — DEFAULT (Master): empty `price` / `size_active` = not changed; empty `size_name_ur` / `variant` = none (as the export writes a missing value), only when that column is in the file.
+- The writers' rules are checked in the preview too: a deal's size is not switched off or linked to a variant; a new variant link needs an active variant; an active item keeps at least one active size after the whole file.
+- Same preview / commit flow, checksum (the parts `menuSizes` + `menuVariants`, or `menuSizes` + `menuAddons`, POS-owned SQL in `pos/persistence/menu-export-store.ts`), import lock and `import_batch` row (`rows_new` = UPDATE rows, `rows_skipped` = the rest). The batch id is chosen first so the price history and audit rows point to it (deferred foreign keys).
+- Writes: POS's `applyMenuImport` (`PosRepository`, contract type `pos/domain/menu-import.ts`) = **one `menuWrite`** (version raised once): `writeSizeUpdate` per size (sizes switched on first), one `writePriceChanges` (expected_price = the preview's price; history source IMPORT + batch id; PRICES audit row with the batch id), SIZE audit rows with the batch id, one `IMPORT` audit row. A file that changes nothing writes no menu change. A writer refusal is `422 IMPORT_ROW_FAILED` with the row.
+- Permissions: `data.import` (Owner only), plus `menu.price` for a price change and `menu.manage` for a size change (the screens' rules). Preview: such rows are ERROR; commit: `403 FORBIDDEN` before anything is written.
+- Screen: the two kinds are steps 10 and 11 of Administration → Data import (templates = the export's header rows), with the UPDATE / UNCHANGED counts.
 
 ## Open questions for the owner
 
-None for the export. For the import, none of business: the only open point (I-0) is technical (migration number) and goes to the Master.
+None. The import adds no business rule: it uses the screens' own permissions and writers.

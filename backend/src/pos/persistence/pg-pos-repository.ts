@@ -11,6 +11,8 @@ import { ItemStore } from './item-store.js';
 import { MenuChangeStore } from './menu-change-store.js';
 import { readMenuExport } from './menu-export-store.js';
 import type { MenuExportPart } from '../domain/menu-export.js';
+import type { MenuImportApply } from '../domain/menu-import.js';
+import { applyMenuImport } from './menu-import-store.js';
 import { currentMenuVersion } from './menu-version.js';
 import { PriceStore } from './price-store.js';
 import { readSellingMenu } from './selling-menu-sql.js';
@@ -70,4 +72,6 @@ export class PgPosRepository implements PosRepository {
   undoMenuChange(source: ChangeSource, id: string, auth: AuthContext) { return this.changes.undo(source, id, auth); }
 
   menuExport(part: MenuExportPart, limit: number, auth: AuthContext) { return readMenuExport(this.pool, auth.branchId, part, limit); }
+  /** Mahir 3.7 (contract I-1): the menu import's one menu write. */
+  applyMenuImport(input: MenuImportApply, auth: AuthContext) { return applyMenuImport(this.pool, input, auth); }
 }

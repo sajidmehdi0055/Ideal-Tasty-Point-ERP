@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Button, Checkbox, Modal } from '../../../design-system/components';
+import { Link } from 'react-router-dom';
+import { Button, Checkbox, Modal, getButtonClassName } from '../../../design-system/components';
 import { DownloadIcon } from '../../../design-system/icons';
 import { saveDownload } from '../../../lib/api-client';
 import { useCan } from '../../../lib/auth';
@@ -28,6 +29,12 @@ export function MenuExportButton() {
       <Button variant="secondary" onClick={() => setOpen(true)}>
         <DownloadIcon className="h-4 w-4" /> Export
       </Button>
+      {/* Mahir 3.7 (contract I-1): the same file, changed, back in through Data import (Owner, data.import). */}
+      {can('data.import') ? (
+        <Link to="/admin/import?kind=menu_sizes" className={getButtonClassName({ variant: 'secondary' })}>
+          Import
+        </Link>
+      ) : null}
       {open ? <MenuExportDialog onClose={() => setOpen(false)} /> : null}
     </>
   );

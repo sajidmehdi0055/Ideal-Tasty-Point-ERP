@@ -9,6 +9,7 @@ import type {
 } from '../domain/types.js';
 import type { ChangeSource, MenuChangeRow, MenuChangesQuery, UndoResult } from '../domain/menu-changes.js';
 import type { MenuExportPart, MenuExportRows } from '../domain/menu-export.js';
+import type { MenuImportPort } from '../domain/menu-import.js';
 
 /** A setup write's answer; menuVersion is null for counters and tables (no menu version, contract 5.4). */
 export interface SetupResult { value: SetupRow | DepartmentRow; menuVersion: string | null }
@@ -20,7 +21,7 @@ export interface SetupResult { value: SetupRow | DepartmentRow; menuVersion: str
  * and the MENU live change in the same transaction. Permissions and request
  * shapes are checked by the services before any call.
  */
-export interface PosRepository {
+export interface PosRepository extends MenuImportPort {
   /** The branch's menu version, "0" before the first menu change (primary-key lookup). */
   menuVersion(branchId: string): Promise<string>;
   /** The selling menu (5.3) built by one statement in a READ ONLY transaction: its version and JSON body. */

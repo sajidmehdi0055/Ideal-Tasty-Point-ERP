@@ -44,3 +44,13 @@ export const CSV_EXPORT_MAX_ROWS = 5000;
 export function csvFile(columns: readonly string[], rows: readonly Cell[][]): string {
   return `\ufeff${[columns.join(','), ...rows.map(csvRow)].join('\r\n')}\r\n`;
 }
+
+/**
+ * Rule 1 undone (Mahir 3.7 import reads exported files back): a text cell that starts with the ' rule 1 added, followed
+ * by a trigger character (after any LRM, RLM, ZWNJ, ZWJ), loses that one '. Any other text is returned unchanged.
+ */
+export function csvTextValue(value: string): string {
+  if (!value.startsWith("'")) return value;
+  const first = value.slice(1).replace(INVISIBLE_LEAD, '')[0];
+  return first !== undefined && TRIGGERS.includes(first) ? value.slice(1) : value;
+}
