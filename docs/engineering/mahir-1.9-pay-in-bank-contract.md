@@ -89,7 +89,7 @@ One migration, `202612310150_pos_bank_methods.sql`. Additive: no row is written 
 ```sql
 -- Up Migration
 -- Mahir parity slice 1.9, Pay in Bank and banks list (docs/engineering/mahir-1.9-pay-in-bank-contract.md 5;
--- PKQ-117 pending, built to its Recommended options). Additive only; no row is written or rewritten.
+-- PKQ-117 skipped → DEFAULT (Master), built to its Recommended options). Additive only; no row is written or rewritten.
 -- 1. A payment method may be a BANK: the restaurant's bank account (name + account number), added by the
 --    Owner / Manager (pos.bill.setup). It may require a transaction / reference number. Not cash: never in the drawer.
 -- 2. Payments, credit collections and refund parts accept BANK where they accept CARD / ONLINE.
@@ -221,7 +221,7 @@ Frontend: `bankPlan` unit cases; Pay in Bank button only for new orders with `po
 
 ## 13. Open questions (for the Master → owner)
 
-**PKQ-117 (asked, pending)** — built to the Recommended options:
+**PKQ-117 (skipped by the owner 2026-12-19 → DEFAULT (Master) 1a, 2a)** — built to the Recommended options:
 - **Q1 Banks list.** (a, Recommended, built) a separate "Bank" kind: Owner / Manager add bank name + account number in setup; Pay in Bank shows only banks; JazzCash / Easypaisa stay Online. (b) all in one online list. *If (b)*: no BANK kind; Pay in Bank lists the ONLINE methods, `account_no` moves to ONLINE (optional), K-1…K-21 mostly fall away; about half a day of change, most of section 5 dropped.
 - **Q2 Transaction / slip number.** (a, Recommended, built) per-bank setting "number required" on / off (the existing `reference_required`). (b) always required: the bank form hides the setting and the API forces `reference_required = true` for BANK (plus a CHECK `kind <> 'BANK' OR reference_required`); about an hour. (c) never: the field is hidden in Pay in Bank and the setting is off for banks; about an hour.
 
@@ -229,7 +229,7 @@ DEFAULTs (Master) the owner sees in the design, not separate questions: D-4 (whe
 
 ## 14. Risks
 
-- **PKQ-117 pending**: option (b) of Q1 removes most of the migration; build the backend after the owner's look at the design, or accept the rework.
+- **PKQ-117 (DEFAULT, owner may still change)**: option (b) of Q1 removes most of the migration; build the backend after the owner's look at the design, or accept the rework.
 - **Existing ONLINE methods used as banks** (for example "Meezan transfer" created as Online) stay Online; their history stays under Online. The owner switches them off and adds banks; no data is converted (that would be a data rewrite).
 - **Shared files**: `PosPage.tsx`, `CartPanel.tsx`, `PayDialog.tsx`, `pay-plan.ts` (Counter thread; one engineer at a time); `messages.ts` (append only); `types.ts` (POS-wide). Slice 1.10 (top bar, cash handover) touches shift screens: coordinate F-9.
 - **Migration number** 202612310150 (renumbered from 202612310110 at the merge of main 835e24e, where Menu 3.4 food timing took 202612310110, and again from ...0120 at the merge of main c2c9544, where Recipe 5.4 production took 202612310140); the value-list helper keeps other threads' values; constraint names must be confirmed (section 5).
