@@ -92,7 +92,7 @@ export function cancellationOf(overrides: Partial<Cancellation> = {}): Cancellat
 export function approvalRequest(overrides: Partial<ApprovalRequest> = {}): ApprovalRequest {
   return {
     id: 'ar12', request_number: 12, kind: 'DISCOUNT', status: 'PENDING',
-    order: { id: 'o9', order_number: 1043, token_no: 23, order_type: 'TAKEAWAY', table_name: null, counter_name: 'POS 2' },
+    order: { id: 'o9', order_number: 1043, token_no: 23, order_type: 'TAKEAWAY', table_name: null, counter_name: 'POS 2' }, customer: null,
     bill_number: null, shift_counter_name: null, requested_by_name: 'Sana Riaz', reason: 'Regular customer', created_at: '2026-12-13T11:58:00.000Z',
     action: { line_id: null, kind: 'PERCENT', value: '10.00', reason: 'Regular customer', expected_amount: '255.00' },
     summary: '10 % on the order', unpaid_bill_printed: null, amount: '255.00', bill_total_before: '2550.00', bill_total_after: '2295.00',

@@ -604,12 +604,11 @@ function PendingRequests({
         {requests.map(request => {
           const full = isFullApprovalRequest(request as ApprovalRequest) ? (request as ApprovalRequest) : null;
           const brief = full ? null : (request as PendingApprovalBrief);
-          // Mahir 1.11 (13.5): a BLACKLIST request has no order — "Blacklist: <name>".
+          // Mahir 1.11 (13.1 E-7): the day close never lists a BLACKLIST request (no order); a full request without one is shown by its customer.
           const orderNumber = full ? (full.order?.order_number ?? null) : brief!.order_number;
           const token = full ? (full.order?.token_no ?? null) : brief!.token_no;
-          const customerName = full ? (full.customer?.name ?? null) : (brief!.customer_name ?? null);
           const own = full ? full.requested_by_name === me : brief!.own;
-          const subject = request.kind === 'BLACKLIST' || orderNumber === null ? blacklistSubject(customerName) : `${token !== null ? `Token ${token} · ` : ''}#${orderNumber}`;
+          const subject = orderNumber === null ? blacklistSubject(full?.customer?.name) : `${token !== null ? `Token ${token} · ` : ''}#${orderNumber}`;
           return (
             <li key={request.id} className="flex items-center gap-2 py-1.5" data-testid={`waiting-${request.id}`}>
               <span className="min-w-0 flex-1">

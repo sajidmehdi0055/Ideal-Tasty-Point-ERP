@@ -54,9 +54,10 @@ export async function listApprovalRequests(pool: Pool, auth: AuthContext, query:
            WHERE r.branch_id = $1 AND r.status = $2 AND ($3::text IS NULL OR r.kind = $3)
              AND (r.kind = ANY($4::text[]) OR (r.requested_by = $5 AND r.kind = ANY($6::text[])))
              AND ($7::timestamptz IS NULL OR (r.created_at, r.id) ${pending ? '>' : '<'} ($7::timestamptz, $8::uuid))
+             AND ($10::uuid IS NULL OR r.customer_id = $10)
            ORDER BY r.created_at ${pending ? 'ASC' : 'DESC'}, r.id ${pending ? 'ASC' : 'DESC'} LIMIT $9`,
     values: [auth.branchId, query.status, query.kind ?? null, approveKinds(auth), auth.userId, requestKinds(auth), cursor?.[0] ?? null, cursor?.[1] ?? null,
-      query.limit + 1],
+      query.limit + 1, query.customer_id ?? null],
   })).rows;
   const page = toPage(ids, query.limit, row => [row.created_text, row.id], row => row.id);
   const requests = new Map((await readApprovalRequests(db, page.rows)).map(r => [r.id, publicRequest(r)]));

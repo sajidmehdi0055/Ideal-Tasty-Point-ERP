@@ -69,7 +69,7 @@ export function WaitingPanel({
     setProblem(null);
     try {
       const answer = await withdrawApprovalRequest(request!.id);
-      onChanged(answer.order);
+      if (answer.order) onChanged(answer.order);
     } catch (error) {
       setProblem(describePosError(error));
     } finally {

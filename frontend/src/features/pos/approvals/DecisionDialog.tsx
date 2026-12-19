@@ -5,7 +5,7 @@ import { useCurrentUser } from '../../../lib/auth';
 import { can } from '../../../lib/auth-types';
 import { formatDateTime, formatTime } from '../../../lib/format';
 import { decideApprovalRequest, getApprovalRequest } from '../api';
-import { BLACKLIST_APPROVAL_TEXT, describePosError } from '../messages';
+import { BLACKLIST_APPROVAL_TEXT, describeBlacklistError, describePosError } from '../messages';
 import { formatMoney, formatRs } from '../money';
 import { orderHandle } from '../order/shared';
 import { orderNowOf, type ApprovalKind, type ApprovalRequest, type RefundInput } from '../types';
@@ -53,7 +53,11 @@ export async function decideRequest(request: ApprovalRequest, decision: 'APPROVE
       const fresh = (error.details?.approval_request as ApprovalRequest | undefined) ?? null;
       if (error.code === 'ALREADY_DECIDED') return { result: { tone: 'neutral', text: fresh ? alreadyText(fresh, me) : 'Already decided' }, request: fresh };
       if (error.code === 'APPROVAL_STALE') return { result: { tone: 'danger', text: request.kind === 'BLACKLIST' ? BLACKLIST_APPROVAL_TEXT.staleClosed : 'The order changed; it cannot be approved. The request is closed — the cashier asks again.' }, request: fresh };
-      if (error.status === 409) return { result: { tone: 'danger', text: `${describePosError(error)} The request stays open.`, stillOpen: true }, request: null };
+      if (error.status === 409) {
+        // Mahir 1.11 (13.4): a BLACKLIST request's 409s (APPROVAL_NOT_STALE, ...) in the blacklist's own words.
+        const text = request.kind === 'BLACKLIST' ? describeBlacklistError(error) : describePosError(error);
+        return { result: { tone: 'danger', text: `${text} The request stays open.`, stillOpen: true }, request: null };
+      }
     }
     return { result: { tone: 'danger', text: describePosError(error), stillOpen: true }, request: null };
   }

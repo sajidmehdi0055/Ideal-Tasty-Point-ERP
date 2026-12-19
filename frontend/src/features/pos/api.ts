@@ -142,6 +142,7 @@ import type {
   SizeInput,
   SizePatch,
   VariantRow,
+  WithdrawResult,
 } from './types';
 
 /**
@@ -760,6 +761,8 @@ export function getRefund(refundId: string): Promise<{ refund: Refund; receipt: 
 export interface ApprovalListQuery {
   status?: ApprovalStatus | undefined;
   kind?: ApprovalKind | undefined;
+  /** Mahir 1.11 Amendment 1: one customer's requests (BLACKLIST). */
+  customer_id?: string | undefined;
   limit?: number | undefined;
   cursor?: string | null | undefined;
 }
@@ -780,9 +783,9 @@ export function decideApprovalRequest(requestId: string, body: ApprovalDecisionB
     notification ? { headers: { 'X-Notification-Id': notification.id, 'X-Notification-Channel': notification.channel } } : {},
   );
 }
-/** Mahir 1.11 (13.4): a BLACKLIST request's withdraw answers without an order (`order` absent or null). */
-export function withdrawApprovalRequest(requestId: string): Promise<{ approval_request: ApprovalRequest; order: PosOrder }> {
-  return apiClient.post<{ approval_request: ApprovalRequest; order: PosOrder }>(`/api/pos/approval-requests/${id(requestId)}/withdraw`, {});
+/** Mahir 1.11 (13.4): a BLACKLIST request's withdraw answers `{ approval_request, customer }` (no order). */
+export function withdrawApprovalRequest(requestId: string): Promise<WithdrawResult> {
+  return apiClient.post<WithdrawResult>(`/api/pos/approval-requests/${id(requestId)}/withdraw`, {});
 }
 
 // --- Spares (6.13), the unpaid-bill print (6.15) ----------------------------------

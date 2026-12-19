@@ -17,10 +17,11 @@ export function canSeeBlacklistRequests(user: Parameters<typeof can>[0]): boolea
 
 /**
  * Mahir 1.11 amendment 1 (contract 13.5): the PENDING BLACKLIST requests (`GET /api/pos/approval-requests?kind=BLACKLIST
- * &status=PENDING`), read on open and again after each action (no live channel for customers, section 7). Shared by
- * the Blacklist dialog and the Customers screen. `add` / `drop` keep the list right at once after an answer.
+ * &status=PENDING`, with `customer_id` for one customer), read on open and again after each action (no live channel for
+ * customers, section 7). Shared by the Blacklist dialog (all) and the Customers screen (one customer). `add` / `drop`
+ * keep the list right at once after an answer.
  */
-export function usePendingBlacklistRequests() {
+export function usePendingBlacklistRequests(customerId?: string) {
   const user = useCurrentUser();
   const enabled = canSeeBlacklistRequests(user);
   const [state, setState] = useState<PendingBlacklist>(enabled ? { status: 'loading' } : { status: 'off' });
@@ -29,7 +30,7 @@ export function usePendingBlacklistRequests() {
   useEffect(() => {
     if (!enabled) return;
     let ignore = false;
-    listApprovalRequests({ kind: 'BLACKLIST', status: 'PENDING', limit: PENDING_BLACKLIST_LIMIT }).then(
+    listApprovalRequests({ kind: 'BLACKLIST', status: 'PENDING', ...(customerId ? { customer_id: customerId } : {}), limit: PENDING_BLACKLIST_LIMIT }).then(
       page => {
         if (!ignore) setState({ status: 'live', rows: page.rows.filter(row => row.kind === 'BLACKLIST' && row.status === 'PENDING') });
       },
@@ -40,7 +41,7 @@ export function usePendingBlacklistRequests() {
     return () => {
       ignore = true;
     };
-  }, [enabled, token]);
+  }, [enabled, token, customerId]);
 
   const reload = useCallback(() => setToken(value => value + 1), []);
   const add = useCallback((request: ApprovalRequest) => {

@@ -225,8 +225,8 @@ export function CustomerDrawer({
   // `cursor`: the X-Next-Cursor of the last ledger page read (6.1 paging); null until the first "More" (the detail's newest 20 carry none).
   const [ledger, setLedger] = useState<{ rows: LedgerEntry[]; more: 'idle' | 'loading' | 'error'; done: boolean; cursor: string | null }>({ rows: [], more: 'idle', done: false, cursor: null });
   const [dialog, setDialog] = useState<'EDIT' | 'COLLECT' | 'OPENING' | null>(null);
-  // Mahir 1.11 amendment 1 (13.5): the waiting BLACKLIST requests (read when the customer opens).
-  const pendingBlacklist = usePendingBlacklistRequests();
+  // Mahir 1.11 amendment 1 (13.5): this customer's waiting BLACKLIST request (read when the customer opens).
+  const pendingBlacklist = usePendingBlacklistRequests(customerId);
   const [printing, setPrinting] = useState<ReactNode | null>(null);
   const donePrinting = useCallback(() => setPrinting(null), []);
 

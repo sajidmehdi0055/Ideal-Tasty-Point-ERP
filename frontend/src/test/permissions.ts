@@ -162,7 +162,7 @@ export const PERMISSION_CATALOG: CatalogEntry[] = [
   entry('POS payments', 'pos.bill.setup', 'Payment methods, receipt text and the tax setting'),
   entry('Customers and credit', 'pos.credit.approve', "Approve or reject a credit bill over the customer's limit"),
   entry('Customers and credit', 'customer.view', 'Find customers; see their outstanding, limit and ledger'),
-  entry('Customers and credit', 'customer.credit.manage', 'Add and edit customers, credit allowed and limit, enter the opening balance'),
+  entry('Customers and credit', 'customer.credit.manage', 'Add and edit customers, credit allowed and limit, enter the opening balance, approve or remove a blacklist'),
   entry('Customers and credit', 'customer.credit.collect', "Receive a credit customer's payment at the counter (into my own shift)"),
   // POS-5 (pos-5-contract 4.1): "POS approvals" after "Customers and credit".
   entry('POS approvals', 'pos.discount.request', 'Ask for a discount on an unpaid order (an Owner or Manager approves)'),

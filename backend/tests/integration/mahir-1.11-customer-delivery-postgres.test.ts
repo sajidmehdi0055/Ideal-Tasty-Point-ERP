@@ -187,6 +187,13 @@ describe('Amendment 1: a Cashier\'s blacklist waits for a Manager / Owner (E-1 â
     expect(await list('Cashier')).toContain(request.id);
     expect(await list('Cashier2')).not.toContain(request.id);
     expect(await list('Manager')).toContain(request.id);
+    // customer_id narrows the list to one customer's requests (the Customers screen); an unknown id lists none; a bad one is 400.
+    const ofCustomer = async (who: string, id: string) => (await h.ok(who, 'GET', `/api/pos/approval-requests?kind=BLACKLIST&customer_id=${id}`)).json().map((r: Json) => r.id);
+    expect(await ofCustomer('Manager', c.id)).toEqual([request.id]);
+    expect(await ofCustomer('Cashier', c.id)).toEqual([request.id]);
+    expect(await ofCustomer('Cashier2', c.id)).toEqual([]);
+    expect(await ofCustomer('Manager', '00000000-0000-4000-8000-000000000000')).toEqual([]);
+    expect((await h.call('Manager', 'GET', '/api/pos/approval-requests?customer_id=nope')).statusCode).toBe(400);
     expect((await h.call('Cashier2', 'GET', `/api/pos/approval-requests/${request.id}`)).statusCode).toBe(404);
     expect((await h.ok('Cashier', 'GET', `/api/pos/approval-requests/${request.id}`)).json()).not.toHaveProperty('now');
     const seen = (await h.ok('Manager', 'GET', `/api/pos/approval-requests/${request.id}`)).json();

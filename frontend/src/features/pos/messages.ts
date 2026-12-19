@@ -977,6 +977,8 @@ export const BLACKLIST_APPROVAL_TEXT = {
   effect: 'Approve karne par customer blacklist ho jayega: laal nishan; udhaar aur Market Delivery band; delivery sirf pehle payment.',
   stale: 'Customer ki halat badal gayi (pehle se blacklist ya band) — approve nahi ho sakta. "Mark stale" se band karein.',
   staleClosed: 'Customer badal gaya; yeh request band ho gayi. Zaroorat ho to cashier dobara bheje.',
+  notStale: 'Customer waisa hi hai jaisa request ke waqt tha. Approve ya Reject karein.',
+  passwordAgain: 'Manager / Owner apna password dobara likhe.',
   pendingExists: (requestNumber: number | null) =>
     `Is customer ki blacklist request pehle se manzoori ke intezar mein hai${requestNumber !== null ? ` (#${requestNumber})` : ''}. Manager / Owner faisla kare, ya mangne wala wapas le.`,
 } as const;
@@ -989,6 +991,8 @@ export function describeBlacklistError(error: unknown): string {
       return `${BLACKLIST_APPROVAL_TEXT.pendingExists(typeof request?.request_number === 'number' ? request.request_number : null)} ${codeSuffix(error)}`;
     }
     if (error.code === 'APPROVAL_STALE') return `${BLACKLIST_APPROVAL_TEXT.staleClosed} ${codeSuffix(error)}`;
+    if (error.code === 'APPROVAL_NOT_STALE') return `${BLACKLIST_APPROVAL_TEXT.notStale} ${codeSuffix(error)}`;
+    if (error.code === 'APPROVER_PASSWORD_REQUIRED') return `${BLACKLIST_APPROVAL_TEXT.passwordAgain} ${codeSuffix(error)}`;
   }
   return describePosError(error);
 }
@@ -996,5 +1000,6 @@ export function describeBlacklistError(error: unknown): string {
 /** Amendment 1 (E-3 b): the counter password's refusals with the blacklist's own 403 text; null for any other error. */
 export function describeBlacklistApproverError(error: unknown): string | null {
   if (error instanceof ApiError && error.code === 'APPROVER_NOT_ACCEPTED') return `${BLACKLIST_APPROVAL_TEXT.approverNotAccepted} ${codeSuffix(error)}`;
+  if (error instanceof ApiError && error.code === 'APPROVER_PASSWORD_REQUIRED') return `${BLACKLIST_APPROVAL_TEXT.passwordAgain} ${codeSuffix(error)}`;
   return describeApproverError(error);
 }

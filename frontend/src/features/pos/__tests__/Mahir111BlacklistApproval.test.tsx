@@ -4,12 +4,14 @@ import userEvent from '@testing-library/user-event';
 import { renderWithAuth } from '../../../test/auth';
 import { apiError, stubApi, type RouteHandler } from '../../catalog-settings/__tests__/fetch-routes';
 import { ApprovalsPage } from '../approvals/ApprovalsPage';
-import { BLACKLIST_APPROVAL_TEXT as A, CUSTOMER_DELIVERY_TEXT as T } from '../messages';
+import { ApiError } from '../../../lib/api-client';
+import { BLACKLIST_APPROVAL_TEXT as A, CUSTOMER_DELIVERY_TEXT as T, describeBlacklistApproverError, describeBlacklistError } from '../messages';
 import { CustomerQuickAdd } from '../order/CustomerQuickAdd';
+import { CustomersPage } from '../pay/CustomersPage';
 import { RegisterBar } from '../pay/RegisterBar';
 import type { ApprovalRequest, CustomerRow } from '../types';
 import { counterCustomer } from './pos2-fixtures';
-import { customer, json, shiftDetail } from './pos3-fixtures';
+import { customer, customerDetail, json, shiftDetail } from './pos3-fixtures';
 import { approvalRequest } from './pos5-fixtures';
 import { DHA, GULBERG } from './pos4-fixtures';
 
@@ -76,7 +78,7 @@ describe('13.5 BlacklistDialog: a Cashier asks, a Manager decides', () => {
       },
       'POST /api/pos/approval-requests/ar31/withdraw': () => {
         waiting = [];
-        return json({ approval_request: blacklistRequest({ status: 'WITHDRAWN' }) });
+        return json({ approval_request: blacklistRequest({ status: 'WITHDRAWN' }), customer: SARA });
       },
     });
     const { user, box } = await openNewBlacklist('CASHIER');
@@ -165,7 +167,7 @@ describe('13.5 approvals list and decision: a BLACKLIST request has no order', (
   it('lists it as "Blacklist: <name>" with phone, reason and who asked; the decision panel shows the customer and approves', async () => {
     const api = stubApi({
       'GET /api/pos/approval-requests': () => json([blacklistRequest()]),
-      'GET /api/pos/approval-requests/ar31': () => json(blacklistRequest({ now: { stale: false, customer: { id: 'cu7', name: 'Sara Ahmed', phone: '0321 0000101', blacklisted: false } } })),
+      'GET /api/pos/approval-requests/ar31': () => json(blacklistRequest({ now: { stale: false, customer: SARA } })),
       'POST /api/pos/approval-requests/ar31/decision': () => json({ approval_request: blacklistRequest({ status: 'APPROVED', decided_by_name: 'Bilal Khan' }), customer: { ...SARA, blacklisted: true } }),
     });
     const user = userEvent.setup();
@@ -184,6 +186,26 @@ describe('13.5 approvals list and decision: a BLACKLIST request has no order', (
     await user.click(within(panel).getByRole('button', { name: 'Approve' }));
     expect(await within(panel).findByTestId('decision-result')).toHaveTextContent('Approved');
     expect(api.calls('POST', '/api/pos/approval-requests/ar31/decision')).toHaveLength(1);
+  });
+
+  it('409 APPROVAL_STALE (customer changed) and APPROVAL_NOT_STALE answer in the blacklist\'s own words', async () => {
+    let answer = 0;
+    stubApi({
+      'GET /api/pos/approval-requests': () => json([blacklistRequest()]),
+      'GET /api/pos/approval-requests/ar31': () => json(blacklistRequest({ now: { stale: false, customer: SARA } })),
+      'POST /api/pos/approval-requests/ar31/decision': () =>
+        ++answer === 1
+          ? apiError(409, 'APPROVAL_NOT_STALE', 'Not stale', { approval_request: blacklistRequest() })
+          : apiError(409, 'APPROVAL_STALE', 'Changed', { approval_request: blacklistRequest({ status: 'STALE' }), customer: { ...SARA, blacklisted: true } }),
+    });
+    const user = userEvent.setup();
+    renderWithAuth(<ApprovalsPage />, { role: 'MANAGER', route: '/pos/approvals' });
+    await user.click(within(await screen.findByTestId('approval-ar31')).getByRole('button', { name: 'Open AR-31' }));
+    const panel = await screen.findByTestId('decision-panel');
+    await user.click(within(panel).getByRole('button', { name: 'Approve' }));
+    expect(await within(panel).findByTestId('decision-result')).toHaveTextContent(A.notStale);
+    await user.click(within(panel).getByRole('button', { name: 'Approve' }));
+    await waitFor(() => expect(within(panel).getByTestId('decision-result')).toHaveTextContent(A.staleClosed));
   });
 
   it('a holder of customer.credit.manage alone may open Approvals', async () => {
@@ -228,5 +250,33 @@ describe('13.5 quick add: a Cashier ticks Blacklist', () => {
     await user.click(screen.getByText('Mazeed (optional)'));
     expect(screen.getByLabelText(T.tickLabel)).toBeInTheDocument();
     expect(screen.queryByLabelText(A.tickLabel)).toBeNull();
+  });
+});
+
+describe('13.5 Customers screen: the waiting request of one customer', () => {
+  it('reads only his BLACKLIST request (customer_id) and shows "Manzoori ka intezar"', async () => {
+    const api = stubApi({
+      'GET /api/pos/customers': () => json([customer({ id: 'cu7', name: 'Sara Ahmed', phone: '0321 0000101' })]),
+      'GET /api/pos/customers/cu7': () => json(customerDetail({ id: 'cu7', name: 'Sara Ahmed', phone: '0321 0000101' })),
+      'GET /api/pos/customers/cu7/addresses': () => json({ items: [] }),
+      'GET /api/pos/approval-requests': () => json([blacklistRequest()]),
+    });
+    const user = userEvent.setup();
+    renderWithAuth(<CustomersPage />, { role: 'MANAGER', route: '/pos/customers' });
+    await screen.findByRole('table', { name: 'Customers' });
+    await user.click(within(screen.getByTestId('customer-cu7')).getByRole('button', { name: 'Sara Ahmed' }));
+    const drawer = await screen.findByRole('dialog', { name: 'Customer' });
+    expect(await within(drawer).findByTestId('customer-blacklist-pending')).toHaveTextContent('Manzoori ka intezar · #31');
+    const query = api.calls('GET', '/api/pos/approval-requests')[0]!.url.searchParams;
+    expect([query.get('kind'), query.get('status'), query.get('customer_id')]).toEqual(['BLACKLIST', 'PENDING', 'cu7']);
+  });
+});
+
+describe('13.4 blacklist error texts', () => {
+  it('409 APPROVER_PASSWORD_REQUIRED keeps the password popup open with Roman Urdu text; APPROVAL_STALE / APPROVAL_PENDING have their own', () => {
+    expect(describeBlacklistApproverError(new ApiError(409, 'APPROVER_PASSWORD_REQUIRED', 'Again'))).toContain(A.passwordAgain);
+    expect(describeBlacklistError(new ApiError(409, 'APPROVER_PASSWORD_REQUIRED', 'Again'))).toContain(A.passwordAgain);
+    expect(describeBlacklistError(new ApiError(409, 'APPROVAL_STALE', 'Changed', undefined, { approval_request: { id: 'ar31' }, customer: SARA }))).toContain(A.staleClosed);
+    expect(describeBlacklistError(new ApiError(409, 'APPROVAL_PENDING', 'Pending', undefined, { approval_request: { id: 'ar30', request_number: 30 } }))).toContain(A.pendingExists(30));
   });
 });
