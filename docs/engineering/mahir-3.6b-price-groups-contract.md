@@ -16,7 +16,7 @@ Labels: **CONFIRMED** = owner (PKQ-109 / screen list); **DEFAULT (Master)** = a 
 - G-6 (DEFAULT (Master), OPEN Q-1) Only **size prices** (items and deals) have a group price. Add-ons and deal choice extras (3.2) keep their normal prices for every order type.
 - G-7 (DEFAULT (Master), OPEN Q-3) A group price is typed exactly (0 … 9 999 999.99, two decimals, as a size price). No rounding, no "% of normal" rule in this slice.
 
-## 2. Data model (migration `202612310290_menu_price_groups`)
+## 2. Data model (migration `202612310320_menu_price_groups`)
 
 - `menu_price_group` (id, branch_id, name 1–40, name_ur ≤ 40, `order_types text[]` 0 … 5 distinct values of the order-type list sorted in "C" order (check function `pos_price_group_types_ok`), sort_order, active default true, created_at, updated_at). Unique `(branch_id, pos_name_key(name))`, `UNIQUE (id, branch_id)`. Guard update (id, branch, created_at fixed), no DELETE / TRUNCATE, raises the menu version (deferred backstop `pos_check_menu_version_raised`).
 - `menu_price_group_price` (id, branch_id, price_group_id, menu_item_size_id, `price numeric(14,2) NULL` (NULL = empty), created_at, updated_at). `UNIQUE (price_group_id, menu_item_size_id)`; same-branch foreign keys to the group and the size; group and size fixed after insert; no DELETE / TRUNCATE; raises the menu version. A row is made the first time a price is typed for that group and size.

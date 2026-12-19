@@ -13,10 +13,10 @@ import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeM
  * groups (create, change, on / off, the one-active-group-per-order-type rule in the API and in the database), group
  * prices (history, audit, optimistic 409, empty = normal), the selling menu, the server's pricing per order type
  * (new order, add items, Pay & Send, deal), MENU_CHANGED after a group price change, the order-line backstop,
- * permissions, branch isolation, the "Menu changes" list, and migration 202612310290 (Down refused with data, exact
+ * permissions, branch isolation, the "Menu changes" list, and migration 202612310320 (Down refused with data, exact
  * shape back without). Real login, the shipped runtime-grants.sql, the real CLI migration.
  */
-const MIGRATION = '202612310290_menu_price_groups';
+const MIGRATION = '202612310320_menu_price_groups';
 const h = createHarness('mahir36b');
 const f = pos3(h);
 let m: Menu;
@@ -306,7 +306,7 @@ describe(`migration ${MIGRATION} Down`, () => {
         JOIN pg_class c ON c.oid = t.tgrelid WHERE c.relnamespace = $1::text::regnamespace AND NOT t.tgisinternal
       ORDER BY 1`, [schema])).rows.map(r => (r.d as string).replaceAll(schema, 'S'));
     const mainDir = mkdtempSync(join(tmpdir(), 'mahir36b-main-'));
-    for (const file of readdirSync('migrations').filter(name => name < '202612310290')) copyFileSync(join('migrations', file), join(mainDir, file));
+    for (const file of readdirSync('migrations').filter(name => name < '202612310320')) copyFileSync(join('migrations', file), join(mainDir, file));
     const raw = async (sql: string, params: unknown[] = []) => {
       const client = await admin.connect();
       try {
