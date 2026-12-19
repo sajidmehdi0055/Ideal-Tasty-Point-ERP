@@ -84,6 +84,68 @@ async function priceRowsByIds(db: Db, branchId: string, sizeIds: string[], addon
 
 interface HistoryDbRow extends Omit<PriceHistoryRow, 'changed_at'> { changed_at: Date; changed_at_text: string }
 
+/**
+ * The one price writer (PUT /prices and, Mahir 3.5 D-5, a price undo with `undoOf` on its history row): inside a
+ * menu write, the targets FOR UPDATE in id order. An unknown target -> 404 PRICE_TARGET_NOT_FOUND; any
+ * expected_price that is not the current price -> 409 PRICE_CHANGED and nothing is saved. One history row per
+ * changed target, one PRICES audit row for the request. Unchanged when no price differs.
+ */
+export async function writePriceChanges(client: PoolClient, auth: AuthContext, menuVersion: string, input: PriceChanges,
+  undoOf: string | null = null): Promise<PriceChangeResult | Unchanged<PriceChangeResult>> {
+  const changes = [...input.changes].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const sizeIds = changes.filter(c => c.target === 'SIZE').map(c => c.id);
+  const addonIds = changes.filter(c => c.target === 'ADDON').map(c => c.id);
+  const optionIds = changes.filter(c => c.target === 'DEAL_OPTION').map(c => c.id);
+  // Locks in id order, after the version row (which already orders every menu writer of the branch).
+  const locked = [
+    ...(await client.query<{ id: string; price: string }>(
+      'SELECT id, price::text AS price FROM menu_item_size WHERE branch_id = $1 AND id = ANY($2::uuid[]) ORDER BY id FOR UPDATE',
+      [auth.branchId, sizeIds])).rows.map(row => ({ ...row, target: 'SIZE' as const })),
+    ...(await client.query<{ id: string; price: string }>(
+      'SELECT id, price::text AS price FROM menu_addon WHERE branch_id = $1 AND id = ANY($2::uuid[]) ORDER BY id FOR UPDATE',
+      [auth.branchId, addonIds])).rows.map(row => ({ ...row, target: 'ADDON' as const })),
+    // Mahir 3.2 (D-3): a deal option's extra amount.
+    ...(await client.query<{ id: string; price: string; kind: 'FIXED' | 'CHOICE' }>(
+      `SELECT o.id, o.extra_price::text AS price, p.kind FROM menu_deal_part_option o JOIN menu_deal_part p ON p.id = o.deal_part_id
+       WHERE o.branch_id = $1 AND o.id = ANY($2::uuid[]) ORDER BY o.id FOR UPDATE OF o`,
+      [auth.branchId, optionIds])).rows.map(row => ({ ...row, target: 'DEAL_OPTION' as const })),
+  ];
+  const current = new Map(locked.map(row => [`${row.target}:${row.id}`, row.price]));
+  const missing = changes.filter(c => !current.has(`${c.target}:${c.id}`)).map(c => ({ target: c.target, id: c.id }));
+  if (missing.length > 0) throw new AppError(404, 'PRICE_TARGET_NOT_FOUND', 'A size, add-on or deal option to price was not found', { targets: missing });
+  const fixed = new Set(locked.filter(row => 'kind' in row && row.kind === 'FIXED').map(row => row.id));
+  const onFixed = input.changes.findIndex(c => c.target === 'DEAL_OPTION' && fixed.has(c.id));
+  if (onFixed >= 0) throw validationError(['changes', onFixed, 'id'], 'Only an option of a choice deal part has an extra amount');
+  const stale = changes.filter(c => paisa(current.get(`${c.target}:${c.id}`)!) !== paisa(c.expected_price))
+    .map(c => ({ target: c.target, id: c.id, current_price: current.get(`${c.target}:${c.id}`)! }));
+  if (stale.length > 0) {
+    throw new AppError(409, 'PRICE_CHANGED', 'Someone else changed a price since it was shown; nothing was saved', { targets: stale });
+  }
+  const changed = changes.filter(c => paisa(current.get(`${c.target}:${c.id}`)!) !== paisa(c.price))
+    .map(c => ({ target: c.target, id: c.id, old_price: current.get(`${c.target}:${c.id}`)!, new_price: c.price }));
+  const unchanged = input.changes.filter(c => !changed.some(x => x.target === c.target && x.id === c.id)).map(c => ({ target: c.target, id: c.id }));
+  if (changed.length === 0) return new Unchanged({ menu_version: '', changed: [], unchanged, rows: [] });
+  const set = (target: PriceTarget) => changed.filter(c => c.target === target);
+  if (set('SIZE').length > 0) {
+    await client.query(`UPDATE menu_item_size s SET price = c.price FROM unnest($1::uuid[], $2::numeric[]) AS c(id, price) WHERE s.id = c.id`,
+      [set('SIZE').map(c => c.id), set('SIZE').map(c => c.new_price)]);
+  }
+  if (set('ADDON').length > 0) {
+    await client.query(`UPDATE menu_addon a SET price = c.price FROM unnest($1::uuid[], $2::numeric[]) AS c(id, price) WHERE a.id = c.id`,
+      [set('ADDON').map(c => c.id), set('ADDON').map(c => c.new_price)]);
+  }
+  if (set('DEAL_OPTION').length > 0) {
+    await client.query(`UPDATE menu_deal_part_option o SET extra_price = c.price FROM unnest($1::uuid[], $2::numeric[]) AS c(id, price) WHERE o.id = c.id`,
+      [set('DEAL_OPTION').map(c => c.id), set('DEAL_OPTION').map(c => c.new_price)]);
+  }
+  await appendPriceHistory(client, auth, changed.map(c => ({ target: c.target, id: c.id, oldPrice: c.old_price, newPrice: c.new_price, undoOf })));
+  await appendMenuAudit(client, auth, { entityType: 'PRICES', entityId: null, action: 'PRICE_CHANGE', menuVersion,
+    before: changed.map(c => ({ target: c.target, id: c.id, price: c.old_price })),
+    after: changed.map(c => ({ target: c.target, id: c.id, price: c.new_price })) });
+  const rows = await priceRowsByIds(client, auth.branchId, set('SIZE').map(c => c.id), set('ADDON').map(c => c.id), set('DEAL_OPTION').map(c => c.id));
+  return { menu_version: menuVersion, changed, unchanged, rows };
+}
+
 /** Prices (contract 5.6): the grid, one save for many prices with expected_price, and the history. */
 export class PriceStore {
   constructor(private readonly pool: Pool) {}
@@ -142,60 +204,7 @@ export class PriceStore {
    * history row per changed target, one PRICES audit row for the request.
    */
   async change(input: PriceChanges, auth: AuthContext): Promise<PriceChangeResult> {
-    const result = await menuWrite<PriceChangeResult>(this.pool, auth, async (client, menuVersion) => {
-      const changes = [...input.changes].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-      const sizeIds = changes.filter(c => c.target === 'SIZE').map(c => c.id);
-      const addonIds = changes.filter(c => c.target === 'ADDON').map(c => c.id);
-      const optionIds = changes.filter(c => c.target === 'DEAL_OPTION').map(c => c.id);
-      // Locks in id order, after the version row (which already orders every menu writer of the branch).
-      const locked = [
-        ...(await client.query<{ id: string; price: string }>(
-          'SELECT id, price::text AS price FROM menu_item_size WHERE branch_id = $1 AND id = ANY($2::uuid[]) ORDER BY id FOR UPDATE',
-          [auth.branchId, sizeIds])).rows.map(row => ({ ...row, target: 'SIZE' as const })),
-        ...(await client.query<{ id: string; price: string }>(
-          'SELECT id, price::text AS price FROM menu_addon WHERE branch_id = $1 AND id = ANY($2::uuid[]) ORDER BY id FOR UPDATE',
-          [auth.branchId, addonIds])).rows.map(row => ({ ...row, target: 'ADDON' as const })),
-        // Mahir 3.2 (D-3): a deal option's extra amount.
-        ...(await client.query<{ id: string; price: string; kind: 'FIXED' | 'CHOICE' }>(
-          `SELECT o.id, o.extra_price::text AS price, p.kind FROM menu_deal_part_option o JOIN menu_deal_part p ON p.id = o.deal_part_id
-           WHERE o.branch_id = $1 AND o.id = ANY($2::uuid[]) ORDER BY o.id FOR UPDATE OF o`,
-          [auth.branchId, optionIds])).rows.map(row => ({ ...row, target: 'DEAL_OPTION' as const })),
-      ];
-      const current = new Map(locked.map(row => [`${row.target}:${row.id}`, row.price]));
-      const missing = changes.filter(c => !current.has(`${c.target}:${c.id}`)).map(c => ({ target: c.target, id: c.id }));
-      if (missing.length > 0) throw new AppError(404, 'PRICE_TARGET_NOT_FOUND', 'A size, add-on or deal option to price was not found', { targets: missing });
-      const fixed = new Set(locked.filter(row => 'kind' in row && row.kind === 'FIXED').map(row => row.id));
-      const onFixed = input.changes.findIndex(c => c.target === 'DEAL_OPTION' && fixed.has(c.id));
-      if (onFixed >= 0) throw validationError(['changes', onFixed, 'id'], 'Only an option of a choice deal part has an extra amount');
-      const stale = changes.filter(c => paisa(current.get(`${c.target}:${c.id}`)!) !== paisa(c.expected_price))
-        .map(c => ({ target: c.target, id: c.id, current_price: current.get(`${c.target}:${c.id}`)! }));
-      if (stale.length > 0) {
-        throw new AppError(409, 'PRICE_CHANGED', 'Someone else changed a price since it was shown; nothing was saved', { targets: stale });
-      }
-      const changed = changes.filter(c => paisa(current.get(`${c.target}:${c.id}`)!) !== paisa(c.price))
-        .map(c => ({ target: c.target, id: c.id, old_price: current.get(`${c.target}:${c.id}`)!, new_price: c.price }));
-      const unchanged = input.changes.filter(c => !changed.some(x => x.target === c.target && x.id === c.id)).map(c => ({ target: c.target, id: c.id }));
-      if (changed.length === 0) return new Unchanged({ menu_version: '', changed: [], unchanged, rows: [] });
-      const set = (target: PriceTarget) => changed.filter(c => c.target === target);
-      if (set('SIZE').length > 0) {
-        await client.query(`UPDATE menu_item_size s SET price = c.price FROM unnest($1::uuid[], $2::numeric[]) AS c(id, price) WHERE s.id = c.id`,
-          [set('SIZE').map(c => c.id), set('SIZE').map(c => c.new_price)]);
-      }
-      if (set('ADDON').length > 0) {
-        await client.query(`UPDATE menu_addon a SET price = c.price FROM unnest($1::uuid[], $2::numeric[]) AS c(id, price) WHERE a.id = c.id`,
-          [set('ADDON').map(c => c.id), set('ADDON').map(c => c.new_price)]);
-      }
-      if (set('DEAL_OPTION').length > 0) {
-        await client.query(`UPDATE menu_deal_part_option o SET extra_price = c.price FROM unnest($1::uuid[], $2::numeric[]) AS c(id, price) WHERE o.id = c.id`,
-          [set('DEAL_OPTION').map(c => c.id), set('DEAL_OPTION').map(c => c.new_price)]);
-      }
-      await appendPriceHistory(client, auth, changed.map(c => ({ target: c.target, id: c.id, oldPrice: c.old_price, newPrice: c.new_price })));
-      await appendMenuAudit(client, auth, { entityType: 'PRICES', entityId: null, action: 'PRICE_CHANGE', menuVersion,
-        before: changed.map(c => ({ target: c.target, id: c.id, price: c.old_price })),
-        after: changed.map(c => ({ target: c.target, id: c.id, price: c.new_price })) });
-      const rows = await priceRowsByIds(client, auth.branchId, set('SIZE').map(c => c.id), set('ADDON').map(c => c.id), set('DEAL_OPTION').map(c => c.id));
-      return { menu_version: menuVersion, changed, unchanged, rows };
-    });
+    const result = await menuWrite<PriceChangeResult>(this.pool, auth, (client, menuVersion) => writePriceChanges(client, auth, menuVersion, input));
     return { ...result.value, menu_version: result.menuVersion };
   }
 

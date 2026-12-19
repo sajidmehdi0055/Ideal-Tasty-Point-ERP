@@ -533,6 +533,13 @@ GRANT SELECT, INSERT (id, branch_id, batch_id, revision, line_no, item_id, recip
   reverses_line_id, rate, rate_source), UPDATE (stock_movement_id, rate, rate_source) ON production_batch_line TO :"runtime_role";
 GRANT SELECT, INSERT (id, branch_id, batch_id, revision, output_no, item_id, pack_variant_id, quantity, share_pct, stock_movement_id,
   reverses_output_id), UPDATE (stock_movement_id) ON production_batch_output TO :"runtime_role";
+-- Mahir parity slice 3.5 (migration 202612310160_menu_change_undo,
+-- docs/engineering/mahir-3.5-menu-changes-undo-contract.md D-1, D-5, 3). The
+-- "Menu changes" list reads the menu audit (until now written only); an undo
+-- row names the change it undid. Both tables stay insert-only (no UPDATE /
+-- DELETE / TRUNCATE; triggers refuse them too).
+GRANT SELECT ON menu_audit TO :"runtime_role";
+GRANT INSERT (undo_of) ON menu_audit, menu_price_history TO :"runtime_role";
 -- Mahir parity slice 4.2 (migration 202612310170_inventory_purchase_bill,
 -- docs/engineering/mahir-4.2-purchase-bill-contract.md 4.6). Bills, their lines and files are insert-only
 -- (generated: balance, payment_status; stamped: created_at). The GR number counter grows by one. No UPDATE on the

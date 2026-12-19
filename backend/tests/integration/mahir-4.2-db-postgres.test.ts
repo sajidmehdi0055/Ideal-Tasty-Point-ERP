@@ -61,7 +61,7 @@ describe('upgrade from main\'s head with existing receipts, re-run, Down (real P
   beforeAll(async () => {
     await admin.query(`CREATE SCHEMA ${schema}`);
     await runAuthoritativeMigrate(connectionString, schema, MAIN_HEAD);
-    expect(await latest()).toBe('202612310150_pos_bank_methods');
+    expect(await latest()).toBe('202612310160_menu_change_undo');
     await inTx(admin, async c => {
       await c.query(`INSERT INTO stock_location (id, branch_id, name, location_type) VALUES ($1, 'branch-a', 'Store', 'STORE')`, [ids.store]);
       await c.query(`INSERT INTO supplier_master (id, name, type) VALUES ($1, 'Supplier', 'CREDIT')`, [ids.supplier]);
@@ -99,7 +99,7 @@ describe('upgrade from main\'s head with existing receipts, re-run, Down (real P
   it('Down works without 4.2 data, and refuses (nothing changed) with a bill or a used counter', async () => {
     await runAuthoritativeMigrateDownTo(connectionString, schema, MIGRATION);
     await runAuthoritativeMigrateDown(connectionString, schema);
-    expect(await latest()).toBe('202612310150_pos_bank_methods');
+    expect(await latest()).toBe('202612310160_menu_change_undo');
     expect(await n(`SELECT count(*) AS n FROM pg_tables WHERE schemaname = $1 AND tablename LIKE 'purchase_bill%'`, [schema])).toBe(0);
     await runAuthoritativeMigrate(connectionString, schema);
     // A used counter alone (as left by a bill's transaction) refuses.

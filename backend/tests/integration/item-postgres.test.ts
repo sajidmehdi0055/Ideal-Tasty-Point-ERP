@@ -122,6 +122,7 @@ describe('S-01 real PostgreSQL migration and persistence', () => {
       '202612310110_menu_food_timing',
       '202612310140_inventory_production',
       '202612310150_pos_bank_methods',
+      '202612310160_menu_change_undo',
       '202612310170_inventory_purchase_bill',
     ]);
     // Re-running the same authoritative command against an up-to-date schema

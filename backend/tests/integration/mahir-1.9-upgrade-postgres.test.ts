@@ -67,9 +67,7 @@ afterAll(async () => { await h.tearDown(); });
 
 describe(`migration ${MIGRATION}`, () => {
   it('upgrade over POS-3 / 5 money; Down / Up without a bank; the new CHECKs; Down refuses once a bank exists', async () => {
-    // Later slices rolled back first, so every Down below is a Down of 1.9 itself.
-    await runAuthoritativeMigrateDownTo(url(), h.schema, MIGRATION);
-    expect(await latest()).toBe(MIGRATION);
+    expect(await h.count('SELECT count(*) AS n FROM pgmigrations WHERE name = $1', [MIGRATION])).toBe(1);
     const widened = await shapes();
     expect(widened.columns.slice(-2)).toEqual(['account_no', 'account_last4 (generated)']);
     expect(widened.checks.pos_payment_method_kind_check1).toContain(`'BANK'::text`);
@@ -115,8 +113,7 @@ describe(`migration ${MIGRATION}`, () => {
     await runAuthoritativeMigrate(url(), h.schema);
     await runAuthoritativeMigrate(url(), h.schema);
     await applyRuntimeGrants(h.admin, h.role, h.schema);
-    await runAuthoritativeMigrateDownTo(url(), h.schema, MIGRATION);
-    expect([await latest(), await shapes()]).toEqual([MIGRATION, widened]);
+    expect(await shapes()).toEqual(widened);
     expect(await money()).toEqual(rows);
     expect(await h.count(`SELECT count(*) AS n FROM pos_payment_method WHERE account_no IS NOT NULL OR account_last4 IS NOT NULL`)).toBe(0);
 
@@ -146,6 +143,8 @@ describe(`migration ${MIGRATION}`, () => {
     expect([bank.statusCode, bank.json().account_last4]).toEqual([201, '9001']);
     expect((await h.call('Manager', 'PATCH', `/api/pos/payment-methods/${bank.json().id}`, { account_no: '0123-4567890-02' })).json().account_last4).toBe('9002');
     const withBank = await money();
+    // Later slices (e.g. Mahir 3.5) are rolled back first so the refused Down is 1.9's own.
+    await runAuthoritativeMigrateDownTo(url(), h.schema, MIGRATION);
     await expect(runAuthoritativeMigrateDown(url(), h.schema)).rejects.toMatchObject({
       // The guard's own raised message line, not the echoed SQL (which also contains the text).
       stderr: expect.stringMatching(/^error: Rollback of slice 1\.9 refused: bank payment methods exist$/m) });

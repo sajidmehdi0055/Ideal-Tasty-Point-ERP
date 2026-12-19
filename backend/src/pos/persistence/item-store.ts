@@ -192,7 +192,7 @@ async function insertLinks(client: PoolClient, branchId: string, itemId: string,
  * inserted; nothing deleted; a group newly offered must be active) with one ITEM audit row. False when nothing changed.
  */
 export async function writeItemAddonGroups(client: PoolClient, auth: AuthContext, menuVersion: string, itemId: string,
-  wanted: (current: string[]) => string[]): Promise<boolean> {
+  wanted: (current: string[]) => string[], undoOf: string | null = null): Promise<boolean> {
   const branch = auth.branchId;
   const item = await lockItem(client, branch, itemId);
   if (item.kind === 'DEAL') throw validationError(['addon_group_ids'], 'A deal offers no add-on groups (the items in its parts do)');
@@ -223,7 +223,7 @@ export async function writeItemAddonGroups(client: PoolClient, auth: AuthContext
   }
   await insertLinks(client, branch, itemId, inserts);
   await appendMenuAudit(client, auth, { entityType: 'ITEM', entityId: itemId, action: 'UPDATE', menuVersion,
-    before: { addon_group_ids: beforeIds }, after: { addon_group_ids: groupIds } });
+    before: { addon_group_ids: beforeIds }, after: { addon_group_ids: groupIds }, undoOf });
   return true;
 }
 
@@ -258,6 +258,101 @@ function requirePriceRight(auth: AuthContext, prices: PriceHistoryEntry[]): void
   if (prices.length > 0 && !hasPermission(auth, 'menu.price')) {
     throw new AppError(403, 'FORBIDDEN', 'This action needs the permission "menu.price"');
   }
+}
+
+/**
+ * The one writer of an item's or deal's header (PATCH /menu/items/:id and, Mahir 3.5 D-5, an undo with `undoOf`):
+ * inside a menu write, locks the item and writes the changed fields with one ITEM audit row. Unchanged when equal.
+ */
+export async function writeItemUpdate(client: PoolClient, auth: AuthContext, menuVersion: string, id: string, patch: ItemPatch,
+  undoOf: string | null = null): Promise<MenuItem | Unchanged<MenuItem>> {
+  const branch = auth.branchId;
+  const current = await lockItem(client, branch, id);
+  if (patch.department_id !== undefined) {
+    if (current.kind === 'DEAL') throw validationError(['department_id'], 'A deal has no department (its parts\' items have theirs)');
+    if (patch.department_id === null) throw departmentRequired();
+  }
+  const next: ItemHeader = {
+    ...current,
+    code: patch.code === undefined ? current.code : patch.code,
+    name: patch.name ?? current.name,
+    name_ur: patch.name_ur === undefined ? current.name_ur : patch.name_ur,
+    category_id: patch.category_id ?? current.category_id,
+    department_id: patch.department_id ?? current.department_id,
+    sort_order: patch.sort_order ?? current.sort_order,
+    active: patch.active ?? current.active,
+    timing: patch.timing === undefined ? current.timing : patch.timing,
+  };
+  const before = headerSnapshot(current);
+  const after = headerSnapshot(next);
+  if (JSON.stringify(before) === JSON.stringify(after)) return new Unchanged((await loadItem(client, branch, id))!);
+  if (next.category_id !== current.category_id) await checkCategory(client, branch, next.category_id);
+  if (next.department_id !== current.department_id && next.department_id !== null) await checkDepartment(client, branch, next.department_id);
+  if (next.name !== current.name) {
+    const sameName = await itemWithName(client, branch, next.name, id);
+    if (sameName) throw duplicateItemName(sameName);
+  }
+  if (next.code !== null && next.code.toLowerCase() !== current.code?.toLowerCase()) {
+    const sameCode = await itemWithCode(client, branch, next.code, id);
+    if (sameCode) throw duplicateItemCode(sameCode);
+  }
+  if (next.active && !current.active) {
+    // Switching an item on needs an active size (an item switched off may have had them all switched off).
+    const sizes = await client.query('SELECT 1 FROM menu_item_size WHERE menu_item_id = $1 AND active LIMIT 1', [id]);
+    if (!sizes.rowCount) throw lastActiveSize();
+  }
+  await client.query(
+    `UPDATE menu_item SET code = $2, name = $3, name_ur = $4, category_id = $5, department_id = $6, sort_order = $7, active = $8,
+       sell_days = $9, sell_from = $10, sell_to = $11 WHERE id = $1`,
+    [id, next.code, next.name, next.name_ur, next.category_id, next.department_id, next.sort_order, next.active, ...timingValues(next.timing)],
+  );
+  await appendMenuAudit(client, auth, { entityType: 'ITEM', entityId: id, action: 'UPDATE', menuVersion, before, after, undoOf });
+  return (await loadItem(client, branch, id))!;
+}
+
+/** The one writer of a size's name, Urdu name, order, on / off and variant link (size edit; Mahir 3.5 undo with `undoOf`). */
+export async function writeSizeUpdate(client: PoolClient, auth: AuthContext, menuVersion: string, itemId: string, sizeId: string,
+  patch: SizePatch, undoOf: string | null = null): Promise<MenuItem | Unchanged<MenuItem>> {
+  const branch = auth.branchId;
+  const item = await lockItem(client, branch, itemId);
+  const current = (await client.query<SizeRecord>(
+    `SELECT id, name, name_ur, price::text AS price, sort_order, active, variant_id FROM menu_item_size
+     WHERE id = $1 AND menu_item_id = $2 AND branch_id = $3 FOR UPDATE`, [sizeId, itemId, branch],
+  )).rows[0];
+  if (!current) throw sizeNotFound();
+  const next: SizeRecord = {
+    ...current,
+    name: patch.name ?? current.name,
+    name_ur: patch.name_ur === undefined ? current.name_ur : patch.name_ur,
+    sort_order: patch.sort_order ?? current.sort_order,
+    active: patch.active ?? current.active,
+    variant_id: patch.variant_id === undefined ? current.variant_id : patch.variant_id,
+  };
+  if (JSON.stringify(sizeSnapshot(current)) === JSON.stringify(sizeSnapshot(next))) return new Unchanged((await loadItem(client, branch, itemId))!);
+  if (current.active && !next.active) {
+    if (item.kind === 'DEAL') throw dealSizeFixed();
+    if (item.active) {
+      const others = await client.query('SELECT 1 FROM menu_item_size WHERE menu_item_id = $1 AND active AND id <> $2 LIMIT 1', [itemId, sizeId]);
+      if (!others.rowCount) throw lastActiveSize();
+    }
+  }
+  if (next.name !== current.name) {
+    const same = (await client.query<{ id: string }>(
+      'SELECT id FROM menu_item_size WHERE menu_item_id = $1 AND pos_name_key(name) = pos_name_key($2) AND id <> $3', [itemId, next.name, sizeId],
+    )).rows[0];
+    if (same) throw duplicateSizeName(same.id);
+  }
+  // Mahir 3.1 (D-3): a new or changed link needs an active variant of the branch (unlinking needs nothing);
+  // a deal's one size is never linked (review MINOR 1: link-by-name and items using skip deals too).
+  if (next.variant_id !== null && next.variant_id !== current.variant_id) {
+    if (item.kind === 'DEAL') throw validationError(['variant_id'], 'A deal\'s size is not linked to a variant');
+    await checkVariants(client, branch, [next.variant_id]);
+  }
+  await client.query('UPDATE menu_item_size SET name = $2, name_ur = $3, sort_order = $4, active = $5, variant_id = $6 WHERE id = $1',
+    [sizeId, next.name, next.name_ur, next.sort_order, next.active, next.variant_id]);
+  await appendMenuAudit(client, auth, { entityType: 'SIZE', entityId: sizeId, action: 'UPDATE', menuVersion,
+    before: sizeSnapshot(current), after: sizeSnapshot(next), undoOf });
+  return (await loadItem(client, branch, itemId))!;
 }
 
 /** Items and deals (contract 5.5): list, detail, create, edit, sizes, add-on links, deal parts. */
@@ -330,50 +425,7 @@ export class ItemStore {
   }
 
   async update(id: string, patch: ItemPatch, auth: AuthContext): Promise<Versioned<MenuItem>> {
-    return menuWrite(this.pool, auth, async (client, menuVersion) => {
-      const branch = auth.branchId;
-      const current = await lockItem(client, branch, id);
-      if (patch.department_id !== undefined) {
-        if (current.kind === 'DEAL') throw validationError(['department_id'], 'A deal has no department (its parts\' items have theirs)');
-        if (patch.department_id === null) throw departmentRequired();
-      }
-      const next: ItemHeader = {
-        ...current,
-        code: patch.code === undefined ? current.code : patch.code,
-        name: patch.name ?? current.name,
-        name_ur: patch.name_ur === undefined ? current.name_ur : patch.name_ur,
-        category_id: patch.category_id ?? current.category_id,
-        department_id: patch.department_id ?? current.department_id,
-        sort_order: patch.sort_order ?? current.sort_order,
-        active: patch.active ?? current.active,
-        timing: patch.timing === undefined ? current.timing : patch.timing,
-      };
-      const before = headerSnapshot(current);
-      const after = headerSnapshot(next);
-      if (JSON.stringify(before) === JSON.stringify(after)) return new Unchanged((await loadItem(client, branch, id))!);
-      if (next.category_id !== current.category_id) await checkCategory(client, branch, next.category_id);
-      if (next.department_id !== current.department_id && next.department_id !== null) await checkDepartment(client, branch, next.department_id);
-      if (next.name !== current.name) {
-        const sameName = await itemWithName(client, branch, next.name, id);
-        if (sameName) throw duplicateItemName(sameName);
-      }
-      if (next.code !== null && next.code.toLowerCase() !== current.code?.toLowerCase()) {
-        const sameCode = await itemWithCode(client, branch, next.code, id);
-        if (sameCode) throw duplicateItemCode(sameCode);
-      }
-      if (next.active && !current.active) {
-        // Switching an item on needs an active size (an item switched off may have had them all switched off).
-        const sizes = await client.query('SELECT 1 FROM menu_item_size WHERE menu_item_id = $1 AND active LIMIT 1', [id]);
-        if (!sizes.rowCount) throw lastActiveSize();
-      }
-      await client.query(
-        `UPDATE menu_item SET code = $2, name = $3, name_ur = $4, category_id = $5, department_id = $6, sort_order = $7, active = $8,
-           sell_days = $9, sell_from = $10, sell_to = $11 WHERE id = $1`,
-        [id, next.code, next.name, next.name_ur, next.category_id, next.department_id, next.sort_order, next.active, ...timingValues(next.timing)],
-      );
-      await appendMenuAudit(client, auth, { entityType: 'ITEM', entityId: id, action: 'UPDATE', menuVersion, before, after });
-      return (await loadItem(client, branch, id))!;
-    });
+    return menuWrite(this.pool, auth, (client, menuVersion) => writeItemUpdate(client, auth, menuVersion, id, patch));
   }
 
   async addSize(itemId: string, input: SizeInput, auth: AuthContext): Promise<Versioned<MenuItem>> {
@@ -404,48 +456,7 @@ export class ItemStore {
   }
 
   async updateSize(itemId: string, sizeId: string, patch: SizePatch, auth: AuthContext): Promise<Versioned<MenuItem>> {
-    return menuWrite(this.pool, auth, async (client, menuVersion) => {
-      const branch = auth.branchId;
-      const item = await lockItem(client, branch, itemId);
-      const current = (await client.query<SizeRecord>(
-        `SELECT id, name, name_ur, price::text AS price, sort_order, active, variant_id FROM menu_item_size
-         WHERE id = $1 AND menu_item_id = $2 AND branch_id = $3 FOR UPDATE`, [sizeId, itemId, branch],
-      )).rows[0];
-      if (!current) throw sizeNotFound();
-      const next: SizeRecord = {
-        ...current,
-        name: patch.name ?? current.name,
-        name_ur: patch.name_ur === undefined ? current.name_ur : patch.name_ur,
-        sort_order: patch.sort_order ?? current.sort_order,
-        active: patch.active ?? current.active,
-        variant_id: patch.variant_id === undefined ? current.variant_id : patch.variant_id,
-      };
-      if (JSON.stringify(sizeSnapshot(current)) === JSON.stringify(sizeSnapshot(next))) return new Unchanged((await loadItem(client, branch, itemId))!);
-      if (current.active && !next.active) {
-        if (item.kind === 'DEAL') throw dealSizeFixed();
-        if (item.active) {
-          const others = await client.query('SELECT 1 FROM menu_item_size WHERE menu_item_id = $1 AND active AND id <> $2 LIMIT 1', [itemId, sizeId]);
-          if (!others.rowCount) throw lastActiveSize();
-        }
-      }
-      if (next.name !== current.name) {
-        const same = (await client.query<{ id: string }>(
-          'SELECT id FROM menu_item_size WHERE menu_item_id = $1 AND pos_name_key(name) = pos_name_key($2) AND id <> $3', [itemId, next.name, sizeId],
-        )).rows[0];
-        if (same) throw duplicateSizeName(same.id);
-      }
-      // Mahir 3.1 (D-3): a new or changed link needs an active variant of the branch (unlinking needs nothing);
-      // a deal's one size is never linked (review MINOR 1: link-by-name and items using skip deals too).
-      if (next.variant_id !== null && next.variant_id !== current.variant_id) {
-        if (item.kind === 'DEAL') throw validationError(['variant_id'], 'A deal\'s size is not linked to a variant');
-        await checkVariants(client, branch, [next.variant_id]);
-      }
-      await client.query('UPDATE menu_item_size SET name = $2, name_ur = $3, sort_order = $4, active = $5, variant_id = $6 WHERE id = $1',
-        [sizeId, next.name, next.name_ur, next.sort_order, next.active, next.variant_id]);
-      await appendMenuAudit(client, auth, { entityType: 'SIZE', entityId: sizeId, action: 'UPDATE', menuVersion,
-        before: sizeSnapshot(current), after: sizeSnapshot(next) });
-      return (await loadItem(client, branch, itemId))!;
-    });
+    return menuWrite(this.pool, auth, (client, menuVersion) => writeSizeUpdate(client, auth, menuVersion, itemId, sizeId, patch));
   }
 
   /** PUT …/addon-groups: the item's links become exactly this list, in order (by difference; nothing is deleted). */

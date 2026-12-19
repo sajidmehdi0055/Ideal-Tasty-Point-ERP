@@ -32,6 +32,8 @@ export const POS_TABS: readonly PosTab[] = [
   { to: '/pos-setup/waiters', label: 'Waiters', permissions: ['pos.setup'] },
   { to: '/pos-setup/ready-notes', label: 'Ready notes', permissions: ['pos.setup'] },
   { to: '/pos-setup/preview', label: 'Preview', permissions: ['menu.view'] },
+  // Mahir 3.5 (D-2): who changed what — menu.manage or menu.price (menu.view alone is not enough).
+  { to: '/pos-setup/changes', label: 'Menu changes', permissions: ['menu.manage', 'menu.price'] },
 ];
 
 export function posTabsFor(user: Pick<CurrentUser, 'permissions'>): PosTab[] {
