@@ -266,6 +266,9 @@ export function describePosError(error: unknown): string {
   if (error.code === 'VALIDATION_ERROR' && error.issues?.[0]?.path.includes('covers')) return `${COVERS_RANGE_MESSAGE} ${suffix}`;
   const readyNote = READY_NOTE_TEXT[error.code];
   if (readyNote) return `${readyNote} ${suffix}`;
+  // Mahir 1.11 (contract 5): the blacklist, planned rider and correction codes (block at the end of this file).
+  const customerDelivery = describeCustomerDeliveryCode(error);
+  if (customerDelivery) return `${customerDelivery} ${suffix}`;
   const remarkPath = error.issues?.[0]?.path;
   if (error.code === 'VALIDATION_ERROR' && (remarkPath?.includes('kitchen_remark') || remarkPath?.includes('bill_remark'))) return `${REMARK_TEXT_MESSAGE} ${suffix}`;
   // Mahir 2.3 (mahir-2-order-lists-contract.md 4): the Done-orders CSV and the order-list time range.
@@ -818,4 +821,119 @@ export function describeTopBarError(error: unknown): string {
 export function describeReceiverError(error: unknown): string | null {
   if (error instanceof ApiError && error.code === 'APPROVER_NOT_ACCEPTED') return `${TOP_BAR_TEXT.receiverNotAccepted} ${codeSuffix(error)}`;
   return describeApproverError(error);
+}
+
+// ---------------------------------------------------------------------------
+// Mahir 1.11 (docs/engineering/mahir-1.11-customer-delivery-contract.md 2 D-15, 5, 6): Blacklist, Customer addresses,
+// Rider aur area, the area / address correction and the Counter's blacklist rules. Our own labels (no Mahir text).
+// ---------------------------------------------------------------------------
+export const CUSTOMER_DELIVERY_TEXT = {
+  // Register bar (F-1).
+  blacklistButton: 'Blacklist',
+  addressesButton: 'Customer addresses',
+  riderAreaButton: 'Rider aur area',
+  close: 'Band karein',
+  tryAgain: 'Dobara koshish',
+  loadMore: 'Aur dikhayein',
+  // Blacklist (F-2).
+  blacklistTitle: 'Blacklist customers',
+  blacklistSearch: 'Naam ya phone se dhoondein',
+  colCustomer: 'Customer',
+  colPhone: 'Phone',
+  colReason: 'Wajah',
+  colWho: 'Kis ne / kab',
+  remove: 'Hatayen (Manager)',
+  removeConfirm: (name: string) => `${name} ka blacklist hatayen? Yeh record mein likha jayega.`,
+  yesRemove: 'Haan, hatayen',
+  back: 'Wapas',
+  noBlacklisted: 'Koi blacklist customer nahi.',
+  noMatch: 'Is naam ya phone ka koi blacklist customer nahi.',
+  newBlacklist: 'Naya blacklist',
+  customerField: 'Customer (naam / phone)',
+  reason: 'Wajah (zaroori)',
+  setBlacklist: 'Blacklist karein',
+  pickCustomer: 'Pehle customer chunein.',
+  alreadyListed: 'Yeh customer pehle se blacklist mein hai.',
+  blacklistNote: 'Blacklist customer: laal nishan; udhaar aur Market Delivery band; delivery sirf pehle payment par.',
+  blacklistSaved: 'Customer blacklist ho gaya',
+  blacklistRemoved: 'Blacklist hat gaya',
+  alreadyBlacklisted: (reason: string | null, who: string | null) =>
+    `Yeh customer pehle se blacklist mein hai${reason ? `: ${reason}` : ''}${who ? ` (${who})` : ''}.`,
+  // Customer addresses (F-3).
+  addressesTitle: 'Customer addresses',
+  addressesCustomer: 'Customer: naam ya phone',
+  noAddress: 'Is customer ka koi saved address nahi.',
+  landmark: (text: string) => `Nishani: ${text}`,
+  noArea: 'Area nahi',
+  saveAddress: 'Address save karein',
+  addressSaved: 'Address save ho gaya',
+  addressLimit: 'Is customer ke 20 address ho chuke; purana band karein (Manager) phir naya likhein.',
+  // Rider aur area (F-4).
+  riderAreaTitle: 'Rider aur area',
+  colOrder: 'Order',
+  colCustomerArea: 'Customer · area',
+  colFood: 'Khana',
+  colPlan: 'Rider tay',
+  noPlan: 'Rider tay nahi',
+  fixDelivery: 'Area / address theek karein',
+  handOver: 'Hand over',
+  save: 'Save karein',
+  riderAreaNote:
+    '"Rider tay" se paisa ya order Done nahi hota; hand-over par wohi rider pehle se chuna aata hai. Area / address sirf payment aur hand-over se pehle, wajah ke saath.',
+  noWaiting: 'Koi delivery order rider ka intezar nahi kar raha.',
+  nothingChanged: 'Koi rider tay nahi badla.',
+  planSaved: (count: number) => (count === 1 ? '1 order ka rider tay ho gaya' : `${count} orders ka rider tay ho gaya`),
+  planLabel: (name: string) => `Rider tay: ${name}`,
+  planNow: (name: string | null) => `Ab rider tay: ${name ?? 'koi nahi'}`,
+  // Correction (F-5).
+  correctionTitle: 'Area / address theek karein',
+  chargeNow: 'Charge abhi',
+  area: 'Area',
+  savedAddress: 'Saved address',
+  typedAddress: 'Address (likhein)',
+  typeOwn: 'Khud likhein',
+  newCharge: (rs: string) => `Naya charge: ${rs}`,
+  lowerGone: 'pehle ki kami khatam',
+  sameCharge: 'Charge wohi rahega',
+  correctionReason: 'Wajah (zaroori)',
+  correctionSave: 'Save',
+  correctionSaved: (rs: string) => `Area / address theek ho gaya · charge ${rs}`,
+  correctionChanged: 'Is order ka area / address ya charge abhi badla hai; naye values dikhaye gaye hain. Dekh kar dobara save karein.',
+  areaChargeChanged: (rs: string) => `Is area ka charge setup mein badal gaya: ab ${rs}. Dekh kar dobara save karein.`,
+  addressError: 'Address 1 se 300 haroof ka likhein (ek line).',
+  nothingToCorrect: 'Area aur address pehle jaise hain; kuch badlein ya band karein.',
+  correctionAreaLine: (from: string, to: string, oldRs: string, newRs: string) => `Area ${from} → ${to} · ${oldRs} → ${newRs}`,
+  correctionAddressLine: 'Address theek kiya',
+  // Counter (F-7) and quick add / Customers screen (F-8).
+  flag: (reason: string | null) => `Blacklist${reason ? `: ${reason}` : ''}`,
+  marketBlocked: 'Blacklist: Market Delivery band',
+  payFirst: 'Blacklist: pehle payment (Pay & Send)',
+  noCredit: 'Blacklist: udhaar band',
+  tickLabel: 'Blacklist (laal nishan; udhaar / Market Delivery band; delivery sirf pehle payment)',
+  reasonRequired: 'Wajah 3 se 200 haroof ki likhein (ek line).',
+  badgeBy: (who: string, when: string) => `${who} · ${when}`,
+} as const;
+
+/** Mahir 1.11 (5): the 1.11 codes in Roman Urdu (the suffix is added by describePosError). */
+export function describeCustomerDeliveryCode(error: ApiError): string | null {
+  const details = error.details ?? {};
+  switch (error.code) {
+    case 'CUSTOMER_BLACKLISTED':
+      if (details.rule === 'NO_MARKET_DELIVERY') return `${CUSTOMER_DELIVERY_TEXT.marketBlocked}.`;
+      if (details.rule === 'PAY_FIRST') return `${CUSTOMER_DELIVERY_TEXT.payFirst}.`;
+      return 'Yeh customer blacklist mein hai: udhaar band. Cash, card ya online se payment lein.';
+    case 'ALREADY_BLACKLISTED': {
+      const customer = (details.customer ?? {}) as { blacklist_reason?: unknown; note?: unknown; blacklisted_by_name?: unknown };
+      const reason = typeof customer.blacklist_reason === 'string' ? customer.blacklist_reason : typeof customer.note === 'string' ? customer.note : null;
+      return CUSTOMER_DELIVERY_TEXT.alreadyBlacklisted(reason, typeof customer.blacklisted_by_name === 'string' ? customer.blacklisted_by_name : null);
+    }
+    case 'PLANNED_RIDER_CHANGED':
+      return 'Kisi aur ne is order ka rider tay badal diya; naya rider dikhaya gaya hai.';
+    case 'DELIVERY_CHANGED':
+      return CUSTOMER_DELIVERY_TEXT.correctionChanged;
+    case 'NOTHING_TO_CORRECT':
+      return CUSTOMER_DELIVERY_TEXT.nothingToCorrect;
+    default:
+      return null;
+  }
 }

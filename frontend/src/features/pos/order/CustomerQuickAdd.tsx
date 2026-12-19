@@ -5,7 +5,8 @@ import { ApiError } from '../../../lib/api-client';
 import { karachiToday } from '../../../lib/format';
 import { useDebouncedValue } from '../../../lib/paging';
 import { createCounterCustomer, lookupCustomers } from '../api';
-import { describePosError } from '../messages';
+import { CUSTOMER_DELIVERY_TEXT, describePosError } from '../messages';
+import { reasonError } from '../riders/DeliveryChargeDialog';
 import { CUSTOMER_SEARCH_DELAY_MS } from '../pay/CustomerPicker';
 import { REASON_MAX, REASON_MIN } from '../pay/shift-parts';
 import type { CounterCustomer, CustomerProfile, CustomerType, DeliveryArea } from '../types';
@@ -29,6 +30,10 @@ export interface ProfileDraft {
   city: string;
   ntn: string;
   blacklisted: boolean;
+  /** Mahir 1.11 (F-8, D-5; PENDING PKQ-150): the reason, required when the blacklist is ticked now. */
+  blacklistReason: string;
+  /** Blacklisted already when the form opened: the reason is not edited in place (D-7). */
+  blacklistedBefore: boolean;
 }
 export type ProfileErrors = Partial<Record<keyof ProfileDraft, string>>;
 
@@ -47,7 +52,14 @@ export function profileDraftOf(customer: Partial<CustomerProfile> | null): Profi
     city: customer?.city ?? '',
     ntn: customer?.ntn ?? '',
     blacklisted: customer?.blacklisted ?? false,
+    blacklistReason: '',
+    blacklistedBefore: customer?.blacklisted ?? false,
   };
+}
+
+/** A reason is asked when the tick is set now (not for a customer blacklisted already). */
+function asksBlacklistReason(draft: ProfileDraft): boolean {
+  return draft.blacklisted && !draft.blacklistedBefore;
 }
 
 export function validateProfile(draft: ProfileDraft, today: string = karachiToday()): ProfileErrors {
@@ -61,13 +73,15 @@ export function validateProfile(draft: ProfileDraft, today: string = karachiToda
   if (dob && (!/^\d{4}-\d{2}-\d{2}$/.test(dob) || dob < '1900-01-01' || dob > today)) errors.dateOfBirth = 'Choose a date between 1900 and today.';
   if (draft.city.trim().length > CITY_MAX) errors.city = `At most ${CITY_MAX} characters.`;
   if (draft.ntn.trim() && !NTN_PATTERN.test(draft.ntn.trim())) errors.ntn = 'Up to 20 letters, digits or dashes.';
+  if (asksBlacklistReason(draft) && reasonError(draft.blacklistReason)) errors.blacklistReason = CUSTOMER_DELIVERY_TEXT.reasonRequired;
   return errors;
 }
 
-/** The API's profile fields (empty → null). */
-export function profileValues(draft: ProfileDraft): CustomerProfile {
+/** The API's profile fields (empty → null); Mahir 1.11: `blacklist_reason` when the blacklist is set now. */
+export function profileValues(draft: ProfileDraft): CustomerProfile & { blacklist_reason?: string } {
   const text = (value: string) => value.trim() || null;
   return {
+    ...(asksBlacklistReason(draft) ? { blacklist_reason: draft.blacklistReason.trim() } : {}),
     customer_type: draft.customerType,
     alt_phone: text(draft.altPhone),
     landline: text(draft.landline),
@@ -80,9 +94,9 @@ export function profileValues(draft: ProfileDraft): CustomerProfile {
 }
 
 /** Only the profile fields that differ from the saved customer (A7 patch). */
-export function profilePatch(draft: ProfileDraft, customer: Partial<CustomerProfile>): Partial<CustomerProfile> {
-  const next = profileValues(draft);
-  const patch: Partial<CustomerProfile> = {};
+export function profilePatch(draft: ProfileDraft, customer: Partial<CustomerProfile>): Partial<CustomerProfile> & { blacklist_reason?: string } {
+  const { blacklist_reason: reason, ...next } = profileValues(draft);
+  const patch: Partial<CustomerProfile> & { blacklist_reason?: string } = reason !== undefined ? { blacklist_reason: reason } : {};
   for (const key of Object.keys(next) as (keyof CustomerProfile)[]) {
     const before = customer[key] ?? (key === 'customer_type' ? 'INDIVIDUAL' : key === 'blacklisted' ? false : null);
     if (next[key] !== before) Object.assign(patch, { [key]: next[key] });
@@ -129,8 +143,19 @@ export function ProfileFields({ draft, onChange, errors }: { draft: ProfileDraft
         <Input label="NTN (business)" value={draft.ntn} maxLength={30} placeholder="Sirf business ke liye" onChange={event => onChange({ ntn: event.target.value })} error={errors.ntn} autoComplete="off" />
       </div>
       <div className="text-danger-700">
-        <Checkbox label="Blacklist (order par laal nishan, order rukega nahi)" checked={draft.blacklisted} onChange={blacklisted => onChange({ blacklisted })} />
+        <Checkbox label={CUSTOMER_DELIVERY_TEXT.tickLabel} checked={draft.blacklisted} onChange={blacklisted => onChange({ blacklisted })} />
       </div>
+      {asksBlacklistReason(draft) ? (
+        <Input
+          label={CUSTOMER_DELIVERY_TEXT.reason}
+          value={draft.blacklistReason}
+          maxLength={210}
+          onChange={event => onChange({ blacklistReason: event.target.value })}
+          error={errors.blacklistReason}
+          required
+          autoComplete="off"
+        />
+      ) : null}
     </div>
   );
 }

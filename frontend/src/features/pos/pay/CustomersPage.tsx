@@ -36,8 +36,9 @@ import {
   updateCustomerAddress,
 } from '../api';
 import { ADDRESS_LABELS, addressLine, AddressPopup } from '../order/AddressPopup';
+import { blacklistedByText, blacklistReasonOf } from '../order/BlacklistDialog';
 import { CustomerTypeSwitch, ProfileFields, profileDraftOf, profilePatch, profileValues, validateProfile, type ProfileDraft } from '../order/CustomerQuickAdd';
-import { describePosError } from '../messages';
+import { CUSTOMER_DELIVERY_TEXT, describePosError } from '../messages';
 import { formatRs, fromPaisa, paisaOf, parseAmount } from '../money';
 import { retryable } from '../order/send-utils';
 import type { CustomerAddress, CustomerDetail, CustomerInput, CustomerPatch, CustomerRow, DeliveryArea, LedgerEntry, PaymentMethod } from '../types';
@@ -607,6 +608,12 @@ function ProfileSummary({ customer }: { customer: CustomerRow }) {
         <Badge>{customer.customer_type === 'BUSINESS' ? 'Business' : 'Individual'}</Badge>
         {customer.blacklisted ? <Badge tone="danger">Blacklist</Badge> : null}
       </div>
+      {customer.blacklisted ? (
+        // Mahir 1.11 (F-8): the reason, by and when ("—" for a customer blacklisted before 1.11, D-5).
+        <p className="text-[13px] font-semibold text-danger-700" data-testid="customer-blacklist">
+          {CUSTOMER_DELIVERY_TEXT.flag(blacklistReasonOf(customer))} · {blacklistedByText(customer)}
+        </p>
+      ) : null}
       {shown.length > 0 ? (
         <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[13px]">
           {shown.map(([label, value]) => (
@@ -621,8 +628,23 @@ function ProfileSummary({ customer }: { customer: CustomerRow }) {
   );
 }
 
-/** The customer's active addresses (A3); edit and switch off (A5) with `customer.credit.manage`. */
-function AddressBook({ customerId, customerName, canManage }: { customerId: string; customerName: string; canManage: boolean }) {
+/**
+ * The customer's active addresses (A3); edit and switch off (A5) with `customer.credit.manage`. Mahir 1.11 (F-3): also
+ * the Counter's "Customer addresses" window — `areas` adds each address's area charge, `refreshToken` reads the list again.
+ */
+export function AddressBook({
+  customerId,
+  customerName,
+  canManage,
+  areas: chargeAreas,
+  refreshToken = 0,
+}: {
+  customerId: string;
+  customerName: string;
+  canManage: boolean;
+  areas?: readonly DeliveryArea[] | undefined;
+  refreshToken?: number;
+}) {
   const toast = useToast();
   const [state, setState] = useState<{ status: 'loading' } | { status: 'error'; message: string } | { status: 'live'; rows: CustomerAddress[] }>({ status: 'loading' });
   const [token, setToken] = useState(0);
@@ -645,7 +667,7 @@ function AddressBook({ customerId, customerName, canManage }: { customerId: stri
     return () => {
       ignore = true;
     };
-  }, [customerId, token]);
+  }, [customerId, token, refreshToken]);
 
   function edit(address: CustomerAddress) {
     setEditing(address);
@@ -692,6 +714,7 @@ function AddressBook({ customerId, customerName, canManage }: { customerId: stri
                 <span className="font-semibold text-ink">{ADDRESS_LABELS[address.label]}</span> · {addressLine(address)}
                 {address.delivery_area_name ? <span className="text-ink-secondary"> · {address.delivery_area_name}{address.delivery_area_active === false ? ' (switched off)' : ''}</span> : null}
               </span>
+              {chargeAreas ? <AreaChargeOf areas={chargeAreas} areaId={address.delivery_area_id} /> : null}
               {canManage ? (
                 <>
                   <Button size="xs" variant="secondary" onClick={() => edit(address)}>
@@ -749,6 +772,13 @@ function AddressBook({ customerId, customerName, canManage }: { customerId: stri
       ) : null}
     </section>
   );
+}
+
+/** Mahir 1.11 (F-3): the address's area charge ("Rs 150"), when the area is on. */
+function AreaChargeOf({ areas, areaId }: { areas: readonly DeliveryArea[]; areaId: string | null }) {
+  const area = areaId ? areas.find(entry => entry.id === areaId && entry.active) : undefined;
+  if (!area) return null;
+  return <span className="shrink-0 text-[13px] font-bold tabular-nums text-ink" data-testid="address-charge">{formatRs(area.delivery_charge)}</span>;
 }
 
 // --- Opening balance (9.4) ------------------------------------------------------------------------

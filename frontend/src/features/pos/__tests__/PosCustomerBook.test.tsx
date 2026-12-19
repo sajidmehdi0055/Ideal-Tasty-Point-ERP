@@ -8,6 +8,7 @@ import { PosPage } from '../order/PosPage';
 import { repeatOrder } from '../order/repeat-order';
 import { COUNTER_STORAGE_KEY } from '../order/send-store';
 import { resetReadySound } from '../order/sound';
+import { CUSTOMER_DELIVERY_TEXT } from '../messages';
 import { CustomersPage } from '../pay/CustomersPage';
 import type { CounterCustomer, CustomerAddress, HistoryOrder } from '../types';
 import { counterCustomer, createdOrder, json, menuHolder, POS2_MENU, stubCounterApi } from './pos2-fixtures';
@@ -191,10 +192,15 @@ describe('Mahir 1.2: "Naya customer" (A2, contract 6.2)', () => {
     await user.clear(within(popup).getByLabelText('Email'));
     await user.type(within(popup).getByLabelText('NTN (business)'), '1234567-8');
     await user.click(within(popup).getByLabelText(/^Blacklist/));
+    // Mahir 1.11 (F-8, PENDING PKQ-150): ticking the blacklist asks a reason (3 … 200) before saving.
+    await user.click(within(popup).getByRole('button', { name: 'Save karein' }));
+    expect(within(popup).getByText(CUSTOMER_DELIVERY_TEXT.reasonRequired)).toBeInTheDocument();
+    expect(api.calls('POST', '/api/pos/customers/counter')).toHaveLength(0);
+    await user.type(within(popup).getByLabelText(/^Wajah \(zaroori\)/), 'Fake order');
     await user.click(within(popup).getByRole('button', { name: 'Save karein' }));
     await waitFor(() => expect(search()).toHaveValue('Hamza · 0333 5551234'));
     const body = api.calls('POST', '/api/pos/customers/counter')[0]!.body as Record<string, unknown>;
-    expect(body).toMatchObject({ name: 'Hamza', phone: '0333 5551234', customer_type: 'BUSINESS', ntn: '1234567-8', blacklisted: true, address: { label: 'GHAR', address_text: 'House 1', delivery_area_id: 'ar1' } });
+    expect(body).toMatchObject({ name: 'Hamza', phone: '0333 5551234', customer_type: 'BUSINESS', ntn: '1234567-8', blacklisted: true, blacklist_reason: 'Fake order', address: { label: 'GHAR', address_text: 'House 1', delivery_area_id: 'ar1' } });
     expect(body).not.toHaveProperty('credit_allowed');
     expect(body).not.toHaveProperty('credit_limit');
     expect(within(cart()).getByRole('combobox', { name: /^Address/ })).toHaveValue('ad9');

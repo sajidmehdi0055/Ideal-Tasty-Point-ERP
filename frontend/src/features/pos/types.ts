@@ -296,6 +296,8 @@ export interface PosOrderRow {
   waiter_id: string | null;
   waiter_name: string | null;
   covers: number | null;
+  /** Mahir 1.11 (contract 5, D-10): the planned rider ("Rider tay") of a delivery-like order, or null (absent from an older server). */
+  planned_rider_id?: string | null;
 }
 
 /**
@@ -361,6 +363,8 @@ export interface PosOrder extends PosOrderRow {
   /** Mahir 1.5 (5.3, D-6 … D-8): the order's kitchen and bill remarks, written at send and never changed. Not on the board row. */
   kitchen_remark: string | null;
   bill_remark: string | null;
+  /** Mahir 1.11 (B6): the area / address corrections after send, oldest first (absent from an older server). */
+  delivery_corrections?: DeliveryCorrection[];
 }
 
 /** POS-2 line name used by the POS-5 contract (6.2). */
@@ -413,6 +417,8 @@ export interface CreateOrderBody {
   delivery_area_id?: string;
   expected_delivery_charge?: Money; // the area's charge as shown
   delivery_charge_change?: { delivery_charge: Money; reason: string }; // PKQ-41: lowered / removed in the cart
+  /** Mahir 1.11 (A9, D-10): delivery-like only, with `pos.delivery.handover`: the planned rider ("Rider tay"). */
+  planned_rider_id?: string;
   /** POS-5 (pos-5-contract 5.2): an order discount by a holder of `pos.discount.approve` (Pay & Send / Send). */
   discount?: { kind: 'AMOUNT' | 'PERCENT'; value: Money; reason: string; expected_amount: Money;
               approver?: ApproverInput };   // Mahir 1.8 (D-3): a Cashier's cart discount, approved at the counter at Send / Pay & Send
@@ -555,6 +561,11 @@ export interface CustomerRow extends Partial<CustomerProfile> {
   has_opening_balance: boolean;
   opening_balance_allowed: boolean; // no ledger entry yet (review MINOR-1): the button shows only then
   note: string | null;
+  /** Mahir 1.11 (B1): who blacklisted him and why (NULL on a customer blacklisted before 1.11; absent from an older server). */
+  blacklist_reason?: string | null;
+  blacklisted_by?: string | null;
+  blacklisted_by_name?: string | null;
+  blacklisted_at?: string | null;
 }
 
 // --- Mahir 1.2: customer record and address book (mahir-1.2-customer-address-contract.md 3) -------------
@@ -579,10 +590,16 @@ export interface CounterCustomer extends CustomerProfile {
   id: string; name: string; phone: string; note: string | null; active: boolean;
   addresses: CustomerAddress[];
   stats: CustomerStats;
+  /** Mahir 1.11 (5): the blacklist reason, by, when (absent from an older server). */
+  blacklist_reason?: string | null;
+  blacklisted_by_name?: string | null;
+  blacklisted_at?: string | null;
 }
 /** A2 body (strict: no credit_allowed / credit_limit / active). */
 export interface CounterCustomerInput extends Partial<CustomerProfile> {
   name: string; phone: string; note?: string | null;
+  /** Mahir 1.11 (A2): required with `blacklisted: true` (3 … 200). */
+  blacklist_reason?: string;
   address?: AddressInput;
 }
 /** A4 body. */
@@ -767,8 +784,8 @@ export interface CashEntryBody {
   corrects_entry_id?: string;
 }
 export interface CloseShiftBody { counted_cash: Money; expected_cash: Money; note?: string }
-export interface CustomerInput extends Partial<CustomerProfile> { name: string; phone: string; credit_allowed: boolean; credit_limit: Money; note?: string | null }
-export interface CustomerPatch extends Partial<CustomerProfile> { name?: string; phone?: string; credit_allowed?: boolean; credit_limit?: Money; note?: string | null; active?: boolean }
+export interface CustomerInput extends Partial<CustomerProfile> { name: string; phone: string; credit_allowed: boolean; credit_limit: Money; note?: string | null; blacklist_reason?: string }
+export interface CustomerPatch extends Partial<CustomerProfile> { name?: string; phone?: string; credit_allowed?: boolean; credit_limit?: Money; note?: string | null; active?: boolean; blacklist_reason?: string }
 export interface CollectionBody { method_id: string; amount: Money; tendered?: Money; reference?: string | null; note?: string | null }
 export interface PaymentMethodInput { name: string; kind: 'CARD' | 'ONLINE' | 'BANK'; reference_required: boolean; sort_order?: number; account_no?: string }   // 1.9: account_no iff BANK
 export interface PaymentMethodPatch { name?: string; reference_required?: boolean; sort_order?: number; active?: boolean; account_no?: string }
@@ -1214,3 +1231,36 @@ export interface ExpenseListAnswer {
   /** Over the whole filter, not the page. */
   totals: { count: number; gross: Money; corrected: Money; net: Money; by_head: ExpenseHeadTotal[] };
 }
+
+// ---------------------------------------------------------------------------
+// Mahir 1.11 shapes — docs/engineering/mahir-1.11-customer-delivery-contract.md 5
+// (blacklist, planned rider, area / address correction after send).
+// ---------------------------------------------------------------------------
+/** B2 body: set needs a reason (3 … 200); remove has none. */
+export type BlacklistBody = { blacklisted: true; reason: string } | { blacklisted: false };
+/** B5: a hand-over candidate row = the live row plus its area, address, charge now and plan (absent from an older server). */
+export interface HandoverCandidate extends PosOrderRow {
+  delivery_area_id?: string | null;
+  delivery_area_name?: string | null;
+  delivery_address?: string | null;
+  delivery_charge?: Money;
+}
+/** B3 body. */
+export interface PlannedRiderBody { rider_id: string | null; expected_rider_id: string | null }
+/** One area / address correction of an order (B4, B6). */
+export interface DeliveryCorrection {
+  id: string; correction_no: number;
+  old_area_id: string; old_area_name: string; new_area_id: string; new_area_name: string;
+  old_area_charge: Money; new_area_charge: Money; old_delivery_charge: Money;
+  old_address: string; new_address: string; reason: string;
+  corrected_by: string; corrected_by_name: string; corrected_at: string;
+}
+/** B4 body. `expected_new_area_charge` is required when the area changes. */
+export interface DeliveryCorrectionBody {
+  delivery_area_id: string;
+  delivery_address: string;
+  reason: string;
+  expected: { delivery_area_id: string; delivery_address: string; delivery_charge: Money };
+  expected_new_area_charge?: Money;
+}
+export interface DeliveryCorrectionResult { order: PosOrderRow; correction: DeliveryCorrection; delivery_charge: Money }

@@ -1,4 +1,5 @@
 import { formatPlain, formatRs, fromPaisa, paisaOf, parseAmount } from '../money';
+import { CUSTOMER_DELIVERY_TEXT } from '../messages';
 import type { CustomerRow, MethodKind, Money, PaymentInput, PaymentMethod, PaymentPartInput } from '../types';
 
 /**
@@ -161,6 +162,8 @@ export function checkPlan(parts: readonly PartDraft[], total: Money): PlanCheck 
     if (part.reference.trim().length > REFERENCE_MAX) problem ??= `A reference has at most ${REFERENCE_MAX} characters.`;
     if (part.kind === 'CREDIT') {
       if (!part.customer) problem ??= 'Choose the credit customer.';
+      // Mahir 1.11 (D-2; PENDING PKQ-62): a blacklisted customer gets no credit (the server refuses it too).
+      else if (part.customer.blacklisted) problem ??= `${CUSTOMER_DELIVERY_TEXT.noCredit}: ${part.customer.name}.`;
       else if (amount !== null) {
         const available = paisaOf(part.customer.available_credit);
         if (amount > available) overBy = amount - available;

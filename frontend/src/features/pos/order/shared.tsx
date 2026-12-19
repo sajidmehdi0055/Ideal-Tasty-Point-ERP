@@ -62,6 +62,7 @@ export function rowOf(order: PosOrder | PosOrderRow): PosOrderRow {
     waiter_id: order.waiter_id ?? null,
     waiter_name: order.waiter_name ?? null,
     covers: order.covers ?? null,
+    planned_rider_id: order.planned_rider_id ?? null,
   };
 }
 
