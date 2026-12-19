@@ -1,8 +1,8 @@
-# Current Handoff — Mahir slice 3.6b price groups + "Code bharo" — fast-forwarded to main 5b6c031
+# Current Handoff — Mahir slice 1.11 customer blacklist, addresses, rider and area — fast-forwarded to main d333614
 
 ## Project status at a glance (read this first — no need to read old chats)
 
-_Updated by the Master after every merge. Last update: 2026-12-19 (Mahir slice 3.6b price groups + Code bharo, 5b6c031)._
+_Updated by the Master after every merge. Last update: 2026-12-19 (Mahir slice 1.11 customer blacklist, addresses, rider and area, d333614)._
 
 **On main (done, pushed to GitHub):**
 - Platform: users, login, roles, per-user permissions; notifications (in-app + phone push); data import; demo data; local-server install scripts; nightly backup + restore test; laptop test copy (`deploy/laptop-test`, `Run-Laptop-Test.cmd` on the owner's laptop).
@@ -59,10 +59,11 @@ _Updated by the Master after every merge. Last update: 2026-12-19 (Mahir slice 3
 - **Mahir slice 3.7 menu export and import** (1e4ee52, 2026-12-19; PKQ-109 design OK; price writes: two reviewers): Menu setup "Export": CSV per part (categories, items + sizes + prices, add-ons, deals; UTF-8 BOM, formula-safe; menu.view, as GET /prices; ≤20 000 rows). Data import kinds menu_sizes and menu_prices (update by item code + size name / group + add-on; preview UPDATE / UNCHANGED / ERROR; one menu version per import; price history source IMPORT + batch id; SIZE audit rows undoable in 3.5, IMPORT row not; data.import + menu.price for prices, + menu.manage for sizes). New port POS → data-import recorded in MODULE-BOUNDARIES.md. Shared CSV writer now doubles a leading ' before a formula character (exact read-back). Migration 202612310270 (import kinds). Contract docs/engineering/mahir-3.7-menu-export-import-contract.md.
 - **Mahir slice 4.2 purchase bill** (46d19be, 2026-12-19; design OK "ok", "start", push approved on the card; PKQ-118 CONFIRMED "Discount aur kiraya, tax alag"; money change, two reviewers): goods receiving gets a bill: discount (amount or %), tax, other charges, amount paid + method (CASH / BANK / CHEQUE / CARD), status UNPAID / PARTLY / PAID and balance derived; per-branch GR number without gaps; new tables purchase_bill, purchase_bill_line, bill files (written in the receipt transaction, insert-only). Discount, tax and charges are spread over lines by line amount (remainder to the largest line); **landed amount = line − discount share + charges share (tax stored, not in cost)**; the 4.1 weighted average now uses the landed amount through the one applyReceiptLineCost (lineValue); rate history keeps the supplier rate. Bill photos / PDFs (max 5) reuse the removed Purchaser file code in platform/files and shared/files, in the nightly backup and restore. New Stock → Purchase bills page (filters, month total, open balance, without files). Permissions unchanged (D-8: purchase.view for bill amounts, item.cost.view for landed cost; without purchase.view a zero bill). PKQ-116/117 of the 4.1 rows renumbered to PKQ-119 (weighted average) and PKQ-120 (station "My stock"). Migration 202612310300. Contract docs/engineering/mahir-4.2-purchase-bill-contract.md.
 - **Mahir slice 3.6b selling price groups + "Code bharo"** (5b6c031, 2026-12-19; PKQ-109 design OK "Price group sirf Owner banayega"; PKQ-134 CONFIRMED "Category + number"; price change: two reviewers): Menu setup "Price groups": a named price list for one or more order types (e.g. Delivery), each order type in at most one active group (deferred check PRICE_GROUP_TYPE_TAKEN); per-size group price or blank = normal price; switched off, never deleted; price history and audit (PRICE_GROUP), menu version. Create / edit / prices are **Owner only** (menu.price + role OWNER; others read with menu.view). The Counter and the server price a line by the order type's group (cart shows "<group> price"); Add items uses the existing order's type. Add-on prices stay the same in every group (PKQ-135 PENDING, recommended default in force). "Code bharo" in Menu check / Bulk edit fills missing item codes as category prefix + number (Pizza→PZ01). Migration 202612310320_menu_price_groups. Contract docs/engineering/mahir-3.6b-price-groups-contract.md.
+- **Mahir slice 1.11 customer blacklist, addresses, rider and area** (d333614, 2026-12-19; owner answers "1b, 2 cashier waja likh kr blacklist kry aor manger ya owner approve kary air manger ya owner hata saky, 3b, 4a": PKQ-62 (b), PKQ-150 owner's own option, PKQ-151 (b), PKQ-152 (a) CONFIRMED; money change, two reviewers): register strip buttons **Blacklist**, **Customer addresses**, **Rider aur area**. Blacklist has a reason (3–200), by, when; a blacklisted customer gets no credit (NO_CREDIT), no Market Delivery (NO_MARKET_DELIVERY) and delivery only paid first (PAY_FIRST), 409 CUSTOMER_BLACKLISTED, backed by DB triggers. PKQ-150: a Cashier's blacklist is a BLACKLIST request in the existing approvals queue (order_id nullable, customer_id; one waiting per customer) approved by a Manager / Owner (customer.credit.manage) in the queue or by password at the counter (verifyApprover purpose BLACKLIST, 1.8 throttle / lockout); Manager / Owner set directly; only they remove; a waiting request does not block day close (DEFAULT Master); notifications pos.blacklist_approval_needed / _resolved; approvals list customer_id filter. Planned rider ("Rider tay", no money; append-only pos_order_rider_plan; PUT /orders/:id/planned-rider, pos.delivery.handover; hand-over preselects it). Area / address correction before payment and hand-over (PUT /orders/:id/delivery, pos.delivery.charge.edit, reason, new area's charge, append-only pos_order_delivery_correction, shown in order detail). Rider aur area window lists In-kitchen (live board rows) + Ready / Done delivery orders. Migration 202612310340 (allotted 0280, renumbered 0310 → 0340 as 4.2 / 3.6b landed; Down refuses with 1.11 data). Contract docs/engineering/mahir-1.11-customer-delivery-contract.md; screen list docs/requirements/mahir-parity/1.11-customer-delivery.md. **Phase 1 Counter (1.1–1.11) complete.**
 
 **Built, in final review / waiting to merge:** nothing.
 
-**Next (parallel chats, no fixed limit — PKQ-106, 2026-12-18; order = ERP-ROADMAP section 4a):** threads running: Counter (Phase 1: 1.1–1.10 done; next 1.11 blacklist customer, delivery addresses, assign rider & area), Order lists (Phase 2 done: 2.2–2.8; small follow-ups only), Menu (Phase 3: 3.1–3.7 incl. 3.3a, 3.6a, 3.6b done; PKQ-135 add-on group prices pending; 3.8 QR after the trial), Stock and purchase (Phase 4: 4.1 done; next 4.2 purchase bill), Recipes and wastage (Phase 5 done: 5.1–5.6); held: Phases 6–12.
+**Next (parallel chats, no fixed limit — PKQ-106, 2026-12-18; order = ERP-ROADMAP section 4a):** threads running: Counter (Phase 1: 1.1–1.11 done; Phase 1 complete), Order lists (Phase 2 done: 2.2–2.8; small follow-ups only), Menu (Phase 3: 3.1–3.7 incl. 3.3a, 3.6a, 3.6b done; PKQ-135 add-on group prices pending; 3.8 QR after the trial), Stock and purchase (Phase 4: 4.1 done; next 4.2 purchase bill), Recipes and wastage (Phase 5 done: 5.1–5.6); held: Phases 6–12.
 0. Phase 0 done: AGENTS.md parity bullet merged (2eb03fe, owner approved 2026-12-17 "Haan, dono daal do"; reviewer PASS); owner pastes the new project-instructions text himself (given in thread "Redesign cashier POS screen"); project instructions updated; owner said "kam shoror kro" (coding started). Baseline on b0098f2: backend 1854/1855 (flaky: pos-approvals-postgres.test.ts:173 regex /1200|price/ matches a random UUID; fix with word boundaries), frontend 1403.
 1. Phase 1 POS and Counter: 1.1–1.6 done; next 1.7 Place Order, Place & Print, Quick Order, then 1.8–1.11 ( continues PKQ-87 Parts 2–4: Hold → 1.6, Pay in Bank → 1.9, discount → 1.8). Each slice: Mahir screen list → design artifact → owner OK → contract → build.
 2. Phase 2 order lists and KDS: 2.1 done; next 2.2 Cancelled and type-wise lists → Phase 4 stock/purchase → Phase 5 recipe/production/wastage → installation and store trial (PKQ-88) → Phases 3, 6–12.
@@ -81,6 +82,24 @@ _Updated by the Master after every merge. Last update: 2026-12-19 (Mahir slice 3
 
 ---
 
+Date: 2026-12-19. Branch `feat/mahir-1.11-customer-delivery`: screen list 6323a09 → contract 5b210fa → backend 51bdb58 + frontend 14570d5 (merged bbfc293) → main merged 48d588d → gap fixes a9682af → review fixes 4ae854b → owner answers + amendment 1 contract 2b93d6d → amendment backend 7be97a9 + frontend 70b59ae (merged 725766e) → reconcile db521b8 → main (3.7, 4.2) merged 8977234, a3cfc1b, d586887 (migration 0280 → 0310) → main (3.6b) merged 0d70fac (0310 → 0340), d333614. Authority: ERP-ROADMAP 4a Phase 1; owner answers 2026-12-19 16:44 UTC. Merge under AGENTS.md by the Master.
+
+## What
+
+- Backend: migration 202612310340_pos_customer_delivery.sql; customer-service / customer-store setBlacklist + BLACKLIST approval request; assertCustomerMayTakeCredit and PAY_FIRST in order, Pay & Send, settle and approval paths; rider-store planned rider; delivery-charge correctDelivery; approvals queue for requests without an order (pos_approval_basis); rider / area race mapping; runtime grants; notifications event types; docs/reference regenerated.
+- Frontend: BlacklistDialog, CustomerAddressesDialog, RiderAreaDialog, DeliveryCorrectionDialog, blacklist-requests.ts; RegisterBar buttons; HandoverDialog preselect; CartPanel blacklist rules; PayDialog noCredit; CustomerQuickAdd reason + request; Customers screen; Approvals page / Decision dialog / Waiting panel for BLACKLIST rows; OrderDetail correction lines.
+
+## Verification and review
+
+Separate QA (FAIL: 3.6a test, pending owner answers) and Security (FAIL: pending owner answers; MINORs) on a9682af → fixes 4ae854b → combined re-check PASS WITH NOTES. After the owner's PKQ-150 answer: separate QA and Security PASS WITH NOTES on db521b8. After main (3.7, 4.2, 3.6b) merged in: combined re-check PASS WITH NOTES on d333614 (backend unit 1516, integration 97 files / 1206, frontend 2019; typecheck, lint, build, db:reference --check clean). Reviewers are Claude (same provider).
+
+## Notes / later
+
+- Notes left: a Cashier's quick-add with the Blacklist tick fails as a whole (409 NO_OPEN_DAY) when no day is open; a cashier may raise a request for an inactive customer; holders of pos.order.create get an empty approvals list (200) instead of 403; BLACKLIST requests and reasons appear in the day report for pos.report.view; mahir-1.10-migration test now enters money on the latest schema before stepping back (small coverage loss); in the 4-byte worst case the POS_ORDER live row drops order_reference.
+- No running-app screenshots for 1.4–1.11; owner design OK for 1.10 / 1.11 not explicitly given (he answered the questions).
+
+## Previous handoff — Mahir slice 3.6b price groups + "Code bharo" — fast-forwarded to main 5b6c031
+
 Date: 2026-12-19. Branch `feat/mahir-3-menu`: price groups 933e665 → migration renumber 0290 → 0320 (coordinator allocation) 87cbc67 → "Code bharo" 31de4b6 → review fixes 03fa603 → main (4.2) merged in 5b6c031. Authority: ERP-ROADMAP 4a Phase 3; PKQ-109 design OK; owner instruction 2026-12-19 to continue the remaining slices. Merge under AGENTS.md by the Master.
 
 ## What
@@ -97,25 +116,3 @@ Separate QA (PASS WITH NOTES) and Security (FAIL: Manager could make price group
 - backend/tests/integration/negative-stock-postgres.test.ts:443 (ADR-0018 Down) runs ~15 s, at the default limit; it timed out in the full suite and passes alone. Same on main before this merge. Next branch: give the two ADR-0018 Down tests an explicit 120_000 timeout.
 - PKQ-135 (add-on prices per group) pending; if "Haan", add add-on group prices as a follow-up.
 - From 3.3: sum of group minimums > 10 makes an item unsellable; day report R4 values a deal at the deal price only.
-
-## Previous handoff — Mahir slice 4.2 purchase bill — fast-forwarded to main 46d19be
-Date: 2026-12-19. Branch `feat/mahir-4.2-purchase-bill` (+ `-fe`): screen list → contract 6eef536 → PKQ-118 c3a0b4a → start → backend 3373743 + frontend bdce970 → main merges and migration renumbers 0050 → 0130 → 0150 → 0160 → 0170 → 0240 → 0280 → 0300 (coordinator allocation) → review fixes 5eded0e → 46d19be. Authority: ERP-ROADMAP 4a Phase 4; owner "start" 2026-12-19; main push approved on the card 16:40 UTC. Merge under AGENTS.md by the Master.
-
-## What
-
-- Backend: migration 202612310300_inventory_purchase_bill.sql (purchase_bill, purchase_bill_line, bill file table, GR counter; checks, immutability, Down refuses with data); computeBill in persistence/purchase-bill.ts (one SQL allocation); goods receipt step 4/6; item-cost.ts lineValue; GET /api/inventory/purchase-bills (+ X-Purchase-Bill-Summary), POST/GET purchase-bills/:id/files; platform/files restored from 3fc8ae6; BILL_FILES_* config; deploy/local-server common.ps1 + backup/restore of bill-files (C:\ITP-ERP-Data\bill-files).
-- Frontend: ReceiveGoodsDialog totals + payment panel, BillFiles, ReceiptDetailDialog bill block + landed column ("Asal qeemat / unit", item.cost.view), PurchaseBillsPage, shared/files.
-- INVALID_BILL reasons added in build: ALLOCATION_NOT_POSSIBLE, TOTAL_NOT_POSITIVE, AMOUNT_TOO_LARGE (contract updated).
-
-## Verification and review
-
-Separate QA (PASS WITH NOTES; 9 ad-hoc probes incl. 10 parallel receipts → GR numbers without gap, idempotent replay, branch / permission 404 / 403; 8 mutations killed) and Security (PASS WITH NOTES; no BLOCKER / MAJOR) on 4ebba97; fixes 5eded0e; combined re-checks PASS on b1bc0bb, 47448ff and 46d19be (after main merges). Final: backend unit 1484, integration 1166 (serial), frontend 1960; typecheck, lint, build, db:reference clean. Reviewers are Claude (same provider).
-
-## Notes / later
-
-- deploy/local-server/status.ps1 and LOCAL-SERVER.md do not yet report bill_files (with the installation work); PowerShell changes not run on Windows yet.
-- backup.ps1 keeps its own Get-BillFileCount (standalone script; reason in the comment).
-- Orphan bill file after a failed COMMIT is not reported (Security MINOR); LOCAL SERVICE can overwrite a stored file (SHA-256 checked on serve).
-- 5.3 cost preview still uses last-purchase rate; switch to readItemUnitCosts later. 4.3 / 4.4 must read purchase_bill_line.landed_amount and balance.
-- frontend ItemLevelsLive.test.tsx is timing-sensitive under heavy CPU load (passes alone).
-- Next stock slice 4.3 (purchase demand → PO, purchase return): screen list + design done on branch feat/mahir-4.3-purchase-demand-return; PO approval = Owner or Manager (owner card 2026-12-19, PKQ-140 to record on that branch); migration 202612310210 was allocated but is below main now — take a new number at merge.

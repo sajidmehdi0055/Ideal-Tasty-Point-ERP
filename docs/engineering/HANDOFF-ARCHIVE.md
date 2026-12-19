@@ -1,5 +1,28 @@
 # Handoff Archive
 
+## Mahir slice 4.2 purchase bill — fast-forwarded to main 46d19be
+
+Date: 2026-12-19. Branch `feat/mahir-4.2-purchase-bill` (+ `-fe`): screen list → contract 6eef536 → PKQ-118 c3a0b4a → start → backend 3373743 + frontend bdce970 → main merges and migration renumbers 0050 → 0130 → 0150 → 0160 → 0170 → 0240 → 0280 → 0300 (coordinator allocation) → review fixes 5eded0e → 46d19be. Authority: ERP-ROADMAP 4a Phase 4; owner "start" 2026-12-19; main push approved on the card 16:40 UTC. Merge under AGENTS.md by the Master.
+
+## What
+
+- Backend: migration 202612310300_inventory_purchase_bill.sql (purchase_bill, purchase_bill_line, bill file table, GR counter; checks, immutability, Down refuses with data); computeBill in persistence/purchase-bill.ts (one SQL allocation); goods receipt step 4/6; item-cost.ts lineValue; GET /api/inventory/purchase-bills (+ X-Purchase-Bill-Summary), POST/GET purchase-bills/:id/files; platform/files restored from 3fc8ae6; BILL_FILES_* config; deploy/local-server common.ps1 + backup/restore of bill-files (C:\ITP-ERP-Data\bill-files).
+- Frontend: ReceiveGoodsDialog totals + payment panel, BillFiles, ReceiptDetailDialog bill block + landed column ("Asal qeemat / unit", item.cost.view), PurchaseBillsPage, shared/files.
+- INVALID_BILL reasons added in build: ALLOCATION_NOT_POSSIBLE, TOTAL_NOT_POSITIVE, AMOUNT_TOO_LARGE (contract updated).
+
+## Verification and review
+
+Separate QA (PASS WITH NOTES; 9 ad-hoc probes incl. 10 parallel receipts → GR numbers without gap, idempotent replay, branch / permission 404 / 403; 8 mutations killed) and Security (PASS WITH NOTES; no BLOCKER / MAJOR) on 4ebba97; fixes 5eded0e; combined re-checks PASS on b1bc0bb, 47448ff and 46d19be (after main merges). Final: backend unit 1484, integration 1166 (serial), frontend 1960; typecheck, lint, build, db:reference clean. Reviewers are Claude (same provider).
+
+## Notes / later
+
+- deploy/local-server/status.ps1 and LOCAL-SERVER.md do not yet report bill_files (with the installation work); PowerShell changes not run on Windows yet.
+- backup.ps1 keeps its own Get-BillFileCount (standalone script; reason in the comment).
+- Orphan bill file after a failed COMMIT is not reported (Security MINOR); LOCAL SERVICE can overwrite a stored file (SHA-256 checked on serve).
+- 5.3 cost preview still uses last-purchase rate; switch to readItemUnitCosts later. 4.3 / 4.4 must read purchase_bill_line.landed_amount and balance.
+- frontend ItemLevelsLive.test.tsx is timing-sensitive under heavy CPU load (passes alone).
+- Next stock slice 4.3 (purchase demand → PO, purchase return): screen list + design done on branch feat/mahir-4.3-purchase-demand-return; PO approval = Owner or Manager (owner card 2026-12-19, PKQ-140 to record on that branch); migration 202612310210 was allocated but is below main now — take a new number at merge.
+
 ## Mahir slice 3.7 menu export and import — fast-forwarded to main 1e4ee52
 
 Date: 2026-12-19. Branch `feat/mahir-3.7-export-import` (worktree; export 9679a5f → import b93fd99 → renumber 0220 → 0270 → main merge 2a7b24d (3.6a, 5.6, 1.10) → review fixes dbda43e, 1e4ee52). Authority: ERP-ROADMAP 4a Phase 3; PKQ-109. Merge under AGENTS.md by the Master.
