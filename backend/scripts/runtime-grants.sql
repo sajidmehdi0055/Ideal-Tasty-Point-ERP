@@ -533,7 +533,7 @@ GRANT SELECT, INSERT (id, branch_id, batch_id, revision, line_no, item_id, recip
   reverses_line_id, rate, rate_source), UPDATE (stock_movement_id, rate, rate_source) ON production_batch_line TO :"runtime_role";
 GRANT SELECT, INSERT (id, branch_id, batch_id, revision, output_no, item_id, pack_variant_id, quantity, share_pct, stock_movement_id,
   reverses_output_id), UPDATE (stock_movement_id) ON production_batch_output TO :"runtime_role";
--- Mahir parity slice 4.2 (migration 202612310160_inventory_purchase_bill,
+-- Mahir parity slice 4.2 (migration 202612310170_inventory_purchase_bill,
 -- docs/engineering/mahir-4.2-purchase-bill-contract.md 4.6). Bills, their lines and files are insert-only
 -- (generated: balance, payment_status; stamped: created_at). The GR number counter grows by one. No UPDATE on the
 -- bill tables; no DELETE or TRUNCATE anywhere.
