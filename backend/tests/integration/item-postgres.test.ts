@@ -122,6 +122,7 @@ describe('S-01 real PostgreSQL migration and persistence', () => {
       '202612310110_menu_food_timing',
       '202612310140_inventory_production',
       '202612310150_pos_bank_methods',
+      '202612310160_inventory_expiry_label',
     ]);
     // Re-running the same authoritative command against an up-to-date schema
     // must be a genuine no-op: same migrations recorded, nothing duplicated.
@@ -291,9 +292,9 @@ describe('INV-ITEM-LIST-001 item list/search and get-by-id (real PostgreSQL)', (
     const listedFlour = items.find(item => item.id === flour.id);
     expect(listedFlour).toEqual(flour);
     expect(Object.keys(listedFlour ?? {}).sort()).toEqual(
-      // Mahir 4.1 (5.2): category, levels and (for item.cost.view) the default price.
+      // Mahir 4.1 (5.2): category, levels and (for item.cost.view) the default price; Mahir 5.6: the shelf life.
       ['active', 'alert_qty', 'base_uom', 'branch_id', 'brand', 'category_id', 'category_name', 'created_at', 'default_price', 'id', 'item_code',
-        'item_name', 'max_qty', 'name_ur', 'needs_kitchen_approval', 'primary_item_type', 'reorder_qty', 'updated_at']);
+        'item_name', 'max_qty', 'name_ur', 'needs_kitchen_approval', 'primary_item_type', 'reorder_qty', 'shelf_life_unit', 'shelf_life_value', 'updated_at']);
     const other = await getList(listManager);
     expect(other.items.map(item => item.id)).toEqual([otherBranch.id]);
   });
@@ -347,5 +348,43 @@ describe('INV-ITEM-LIST-001 item list/search and get-by-id (real PostgreSQL)', (
     } finally { await ownerApp.close(); }
     expect(await repository.get(flour.id, listManager)).toBeNull();
     expect(await repository.get(otherBranch.id, listManager)).toEqual(otherBranch);
+  });
+});
+
+describe('Mahir 5.6 shelf life on an item (mahir-5.6-expiry-label-contract.md 3.1, 4, 7)', () => {
+  it('create / edit / remove through HTTP with item.edit; audited before / after; one key alone or out of range 400; without item.edit 403', async () => {
+    const app = buildTestApp(owner);
+    const keeper = buildTestApp({ ...owner, userId: 'keeper-a', role: 'STORE_KEEPER', permissions: new Set(['item.view', 'item.create']) });
+    try {
+      const created = await app.inject({ method: 'POST', url: '/api/inventory/items',
+        payload: { ...input, item_name: 'Tikka marinade', shelf_life_value: 8, shelf_life_unit: 'HOURS' } });
+      expect(created.statusCode).toBe(201);
+      const item = created.json<Item>();
+      expect([item.shelf_life_value, item.shelf_life_unit]).toEqual([8, 'HOURS']);
+      const days = await app.inject({ method: 'PATCH', url: `/api/inventory/items/${item.id}`, payload: { shelf_life_value: 2, shelf_life_unit: 'DAYS' } });
+      expect([days.statusCode, days.json().shelf_life_value, days.json().shelf_life_unit]).toEqual([200, 2, 'DAYS']);
+      const other = await app.inject({ method: 'PATCH', url: `/api/inventory/items/${item.id}`, payload: { brand: 'House' } });
+      expect([other.json().shelf_life_value, other.json().shelf_life_unit]).toEqual([2, 'DAYS']);
+      const removed = await app.inject({ method: 'PATCH', url: `/api/inventory/items/${item.id}`, payload: { shelf_life_value: null, shelf_life_unit: null } });
+      expect([removed.statusCode, removed.json().shelf_life_value, removed.json().shelf_life_unit]).toEqual([200, null, null]);
+      expect((await app.inject({ method: 'GET', url: `/api/inventory/items/${item.id}` })).json()).toMatchObject({ shelf_life_value: null, shelf_life_unit: null });
+      const audit = (await admin.query('SELECT before_data, after_data FROM inventory_audit WHERE item_id = $1 ORDER BY occurred_at', [item.id])).rows;
+      expect(audit.map(r => [r.before_data?.shelf_life_value ?? null, r.before_data?.shelf_life_unit ?? null, r.after_data.shelf_life_value, r.after_data.shelf_life_unit]))
+        .toEqual([[null, null, 8, 'HOURS'], [8, 'HOURS', 2, 'DAYS'], [2, 'DAYS', 2, 'DAYS'], [2, 'DAYS', null, null]]);
+      for (const payload of [{ shelf_life_value: 8 }, { shelf_life_unit: 'HOURS' }, { shelf_life_value: 721, shelf_life_unit: 'HOURS' },
+        { shelf_life_value: 366, shelf_life_unit: 'DAYS' }, { shelf_life_value: 0, shelf_life_unit: 'DAYS' }, { shelf_life_value: 1.5, shelf_life_unit: 'DAYS' }]) {
+        const bad = await app.inject({ method: 'PATCH', url: `/api/inventory/items/${item.id}`, payload });
+        expect([JSON.stringify(payload), bad.statusCode, bad.json().error]).toEqual([JSON.stringify(payload), 400, 'VALIDATION_ERROR']);
+      }
+      const refused = await keeper.inject({ method: 'POST', url: '/api/inventory/items',
+        payload: { ...input, item_name: 'Keeper item', shelf_life_value: 2, shelf_life_unit: 'DAYS' } });
+      expect([refused.statusCode, refused.json().error]).toEqual([403, 'FORBIDDEN']);
+      expect((await admin.query('SELECT count(*)::int AS n FROM inventory_audit WHERE item_id = $1', [item.id])).rows[0].n).toBe(4);
+      // The database repeats the ranges (CHECK item_master_shelf_life) for the runtime role.
+      for (const [value, unit] of [[721, 'HOURS'], [366, 'DAYS'], [8, null], [null, 'DAYS'], [8, 'WEEKS']]) {
+        await expect(runtime.query('UPDATE item_master SET shelf_life_value = $2, shelf_life_unit = $3 WHERE id = $1', [item.id, value, unit]))
+          .rejects.toMatchObject({ constraint: 'item_master_shelf_life' });
+      }
+    } finally { await app.close(); await keeper.close(); }
   });
 });

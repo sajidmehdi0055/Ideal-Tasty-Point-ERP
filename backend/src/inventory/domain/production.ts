@@ -5,6 +5,7 @@ import { cursorParam, dateParam, timestampText } from './paging.js';
 import { plainText } from '../../platform/text/plain-text.js';
 import { MAX_QUANTITY, quantitySchema, RECIPE_PAGE_DEFAULT, recipeLimitParam, type Money, type Person, type Qty } from './recipe.js';
 import { toMicro } from './recipe-totals.js';
+import type { ShelfLifeUnit } from './shelf-life.js';
 
 /**
  * Mahir parity slice 5.4, production (docs/engineering/mahir-5.4-production-contract.md), extending PRD-0's batch
@@ -253,6 +254,10 @@ export interface ProductionDetailOutput extends ProductionOutputRow {
   /** purchase.view. */
   cost?: Money | null;
   unit_cost?: Money | null;
+  /** Mahir 5.6 (4): the item's shelf life now; null when it has none. */
+  shelf_life: { value: number; unit: ShelfLifeUnit } | null;
+  /** Made at + shelf life (ISO); null unless a FINALIZED BATCH whose item has a shelf life. */
+  use_before: string | null;
 }
 
 export interface ProductionDetailLine {
@@ -266,6 +271,8 @@ export interface ProductionDetailLine {
 
 export interface ProductionDetail extends Omit<ProductionRow, 'outputs'> {
   recipe: { version_id: string; version_no: number; output_quantity: Qty; scale: Qty } | null;
+  /** Mahir 5.6 (4): finalized_at, else created_at (PRD-0 rows). */
+  made_at: string;
   outputs: ProductionDetailOutput[];
   lines: ProductionDetailLine[];
   /** Finalized, purchase.view. */

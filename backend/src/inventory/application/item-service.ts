@@ -21,17 +21,17 @@ function visibleItem(item: Item, visibility: CostVisibility): Item {
   return copy;
 }
 
-const SETTING_KEYS = ['category_id', 'alert_qty', 'reorder_qty', 'max_qty'] as const;
+const SETTING_KEYS = ['category_id', 'alert_qty', 'reorder_qty', 'max_qty', 'shelf_life_value', 'shelf_life_unit'] as const;
 
 /**
- * Mahir 4.1 (D-9): category and levels need item.edit (also when set on create, as "Needs approval"); the
+ * Mahir 4.1 (D-9): category and levels (and Mahir 5.6 the shelf life) need item.edit (also when set on create, as "Needs approval"); the
  * default price needs item.edit and item.cost.view (403 FORBIDDEN otherwise).
  */
 function assertSettingPermissions(auth: AuthContext, input: Partial<ItemInput>, creating: boolean): void {
   const setsLevels = SETTING_KEYS.some(key => (creating ? input[key] != null : input[key] !== undefined));
   const setsPrice = creating ? input.default_price != null : input.default_price !== undefined;
   if ((setsLevels || setsPrice) && !hasPermission(auth, 'item.edit')) {
-    throw new AppError(403, 'FORBIDDEN', 'Setting the category, levels or default price needs the permission "item.edit"');
+    throw new AppError(403, 'FORBIDDEN', 'Setting the category, levels, shelf life or default price needs the permission "item.edit"');
   }
   if (setsPrice && !hasPermission(auth, 'item.cost.view')) {
     throw new AppError(403, 'FORBIDDEN', 'Setting the default price needs the permission "item.cost.view"');
@@ -76,6 +76,9 @@ export class ItemService {
     if (parsed.reorder_qty !== undefined) patch.reorder_qty = parsed.reorder_qty;
     if (parsed.max_qty !== undefined) patch.max_qty = parsed.max_qty;
     if (parsed.default_price !== undefined) patch.default_price = parsed.default_price;
+    // Mahir 5.6 (4): both keys or neither (the schema); null + null removes the shelf life.
+    if (parsed.shelf_life_value !== undefined) patch.shelf_life_value = parsed.shelf_life_value;
+    if (parsed.shelf_life_unit !== undefined) patch.shelf_life_unit = parsed.shelf_life_unit;
     assertSettingPermissions(auth, patch, false);
     const item = await this.repository.update(itemIdSchema.parse(id), patch, auth);
     if (!item) throw new AppError(404, 'ITEM_NOT_FOUND', 'Item not found');
