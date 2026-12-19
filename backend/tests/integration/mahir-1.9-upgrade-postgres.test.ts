@@ -143,7 +143,9 @@ describe(`migration ${MIGRATION}`, () => {
     expect([bank.statusCode, bank.json().account_last4]).toEqual([201, '9001']);
     expect((await h.call('Manager', 'PATCH', `/api/pos/payment-methods/${bank.json().id}`, { account_no: '0123-4567890-02' })).json().account_last4).toBe('9002');
     const withBank = await money();
-    await expect(runAuthoritativeMigrateDown(url(), h.schema)).rejects.toMatchObject({ stderr: expect.stringContaining('Rollback of slice 1.9 refused') });
+    await expect(runAuthoritativeMigrateDown(url(), h.schema)).rejects.toMatchObject({
+      // The guard's own raised message line, not the echoed SQL (which also contains the text).
+      stderr: expect.stringMatching(/^error: Rollback of slice 1\.9 refused: bank payment methods exist$/m) });
     expect([await latest(), await shapes(), await money()]).toEqual([MIGRATION, widened, withBank]);
   }, 240_000);
 });

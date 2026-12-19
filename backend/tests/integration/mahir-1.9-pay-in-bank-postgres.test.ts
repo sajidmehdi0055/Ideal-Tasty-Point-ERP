@@ -213,6 +213,11 @@ describe('credit collection, rider receipt and refunds by bank (D-8, D-9)', () =
       { parts: [{ payment_id: part, amount: '200', payout_kind: 'CASH' }], reason: 'Returned', expected_refundable: '1600' });
     expect(direct.statusCode).toBe(201);
     expect(direct.json().refund.parts[0]).toMatchObject({ method_kind: 'BANK', payout_kind: 'CASH' });
+    // Revision 3 (11) / D-8: a bank part paid out in cash tells the Owners (the refund cash payout alert).
+    const alert = (await h.admin.query(`SELECT entity_type, facts FROM outbox_event WHERE event_type = 'pos.refund_cash_payout' AND entity_id = $1`,
+      [direct.json().refund.id])).rows;
+    expect(alert).toEqual([{ entity_type: 'POS_REFUND', facts: expect.objectContaining({ cash_paid_out: '200.00',
+      parts: [{ method_name: 'Meezan Bank', amount: '200.00' }] }) }]);
     expect(await drawer('Manager')).toBe((Number(managerDrawer) - 200).toFixed(2));
     const report = (await h.ok('Owner', 'GET', '/api/pos/reports/day')).json();
     expect(report.money.refunded_as_cash).toEqual(expect.arrayContaining([{ method_name: 'Meezan Bank', kind: 'BANK', amount: '200.00', count: 1 }]));
