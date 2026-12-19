@@ -1,5 +1,25 @@
 # Handoff Archive
 
+## Mahir slice 3.7 menu export and import — fast-forwarded to main 1e4ee52
+
+Date: 2026-12-19. Branch `feat/mahir-3.7-export-import` (worktree; export 9679a5f → import b93fd99 → renumber 0220 → 0270 → main merge 2a7b24d (3.6a, 5.6, 1.10) → review fixes dbda43e, 1e4ee52). Authority: ERP-ROADMAP 4a Phase 3; PKQ-109. Merge under AGENTS.md by the Master.
+
+## What
+
+- Backend: GET /api/pos/menu/export.csv (menu-export.ts, menu-export-store.ts); data-import kinds menu_sizes / menu_prices (kinds.ts, evaluate-menu.ts) → PosRepository.applyMenuImport (menu-import.ts, menu-import-store.ts); writeSizeUpdate(…, undoOf, audit, importBatchId), writePriceChanges(…, undoOf, importBatchId); csv.ts guard + csvTextValue; templates menu_sizes.csv / menu_prices.csv; migration 202612310270_menu_import_kinds.sql.
+- Frontend: setup/MenuExport.tsx card, import screen kinds 10–11, Import link in menu setup.
+- Docs: 3-menu.md lines 12 / 31 corrected (only menu_recipes existed before); MODULE-BOUNDARIES.md POS port record; 3.5 D-7 wording.
+
+## Verification and review
+
+Separate QA and Security on 2a7b24d: code sound (QA 10 mutations killed; round trip, 20 000 row limit, concurrent commits 201 + 409) but FAIL on a BLOCKER: node_modules symlinks committed by the Master's renumber commit (`git add -A` in a worktree with linked node_modules) → untracked + .gitignore `node_modules` (dbda43e); MINORs fixed (1e4ee52) → combined re-check PASS WITH NOTES on 1e4ee52: backend unit 1398, integration 1131, frontend 1932, db:reference check. Reviewers are Claude agents like the implementers.
+
+## Notes / later
+
+- For a refusal naming several targets the reported row is the first by id, not by file row.
+- data.import is Owner-only today, so the extra menu.price / menu.manage checks are tested at service level.
+- Lesson: in a worktree with symlinked node_modules, add files by name.
+
 ## Mahir slice 3.6a bulk edit and menu check — fast-forwarded to main cc6f8d7
 
 Date: 2026-12-19. Branch `feat/mahir-3-menu` (build 0c79604 → review fixes → renumber 0180 → 0250 → main merge cc6f8d7 (5.6, 1.10)). Authority: ERP-ROADMAP 4a Phase 3; PKQ-109. Merge under AGENTS.md by the Master.
