@@ -17,6 +17,7 @@ import { defaultDayId, readCancellationList, readOrderList, readOrderSummary, to
 import type { DayCloseBlockers } from '../domain/pay-types.js';
 import type { DayCloseInput } from '../domain/rider-schemas.js';
 import type { DeliveryArea } from '../domain/rider-types.js';
+import { RIDER_SWITCHED_OFF, riderSwitchedOff } from './rider-race.js';
 import { AREA_COLUMNS, listAreas, listRiderRows, readRidersOut } from './rider-sql.js';
 import { appendOutboxEvent } from '../../platform/outbox/outbox-writer.js';
 import { DAY_CLOSED, dayClosedFacts } from '../domain/approval-events.js';
@@ -91,11 +92,13 @@ export async function mapDeliveryAreaRace<T>(pool: Pool, branchId: string, areaI
     const message = messageOf(error);
     if (message !== null && /Car Service is switched off/.test(message)) throw orderTypeOff('CAR_SERVICE');
     if (message !== null && message.startsWith('WAITER_INACTIVE')) throw await waiterRace(pool, branchId, error);
+    // Mahir 1.11 (D-10): the planned rider switched off between the read and the plan row.
+    if (message !== null && RIDER_SWITCHED_OFF.test(message)) throw riderSwitchedOff();
     if (message === null || areaId === undefined) throw error;
     const reread = async () => (await readerFor(pool).query<DeliveryArea>({
       name: 'pos4-area-race', text: `SELECT ${AREA_COLUMNS} FROM pos_delivery_area WHERE id = $1 AND branch_id = $2`, values: [areaId, branchId],
     })).rows[0] ?? null;
-    if (/takes its area's delivery charge of this moment/.test(message)) {
+    if (/takes its (?:new )?area's delivery charge of this moment/.test(message)) {
       throw new AppError(409, 'DELIVERY_CHARGE_CHANGED', 'The delivery charge of this area changed; check the new charge', { delivery_area: await reread() });
     }
     if (/names an active delivery area/.test(message)) {

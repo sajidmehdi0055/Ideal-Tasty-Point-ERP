@@ -9,6 +9,7 @@ import type { ChargeChangeInput, DeliveryCorrectionInput } from '../domain/rider
 import type { DeliveryChargeChange, DeliveryCorrection } from '../domain/rider-types.js';
 import { paisa } from '../domain/schemas.js';
 import { readCreditRequest } from './credit-request-sql.js';
+import { mapDeliveryAreaRace } from './pg-pos-order-repository.js';
 import { appendMoneyAudit } from './money-audit.js';
 import { publishOrderRow } from './order-publish.js';
 import { readDeliveryCorrection, readDeliveryCorrections, readOrder } from './order-sql.js';
@@ -159,7 +160,8 @@ export interface CorrectionAnswer { order: PosOrderFull; correction: DeliveryCor
  * Pending approval requests become stale by their fingerprint, exactly as after a PKQ-41 change.
  */
 export async function correctDelivery(pool: Pool, auth: AuthContext, orderId: string, input: DeliveryCorrectionInput): Promise<CorrectionAnswer> {
-  return withRetriedTransaction(pool, async client => {
+  // The new area switched off or re-priced between the read and the correction row (the guard's refusal) -> its 409.
+  return mapDeliveryAreaRace(pool, auth.branchId, input.delivery_area_id, () => withRetriedTransaction(pool, async client => {
     const order = await lockUnpaidDeliveryOrder(client, auth, orderId, 'delivery');
     const area = (await client.query<{ id: string; name: string; active: boolean; delivery_charge: string }>({
       name: 'mahir111-correction-area', text: 'SELECT id, name, active, delivery_charge::text AS delivery_charge FROM pos_delivery_area WHERE id = $1 AND branch_id = $2',
@@ -229,5 +231,5 @@ export async function correctDelivery(pool: Pool, auth: AuthContext, orderId: st
     // LAST: the order's POS_ORDER row (version bump: the row has no money and no address).
     await publishOrderRow(client, auth.branchId, orderId);
     return { order: (await readOrder(client, auth.branchId, orderId))!, correction: await readDeliveryCorrection(client, id), delivery_charge: chargeAfter };
-  });
+  }));
 }

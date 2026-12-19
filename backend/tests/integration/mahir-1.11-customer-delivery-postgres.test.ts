@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createHarness, uniq } from './helpers/pos2-harness.js';
+import { mapDeliveryAreaRace } from '../../src/pos/persistence/pg-pos-order-repository.js';
+import { mapRiderRace } from '../../src/pos/persistence/rider-race.js';
+import { BRANCH, createHarness, uniq } from './helpers/pos2-harness.js';
 import { key, pos3, type Menu } from './helpers/pos3-fixtures.js';
 
 /**
@@ -207,6 +209,21 @@ describe('order and credit rules of a blacklisted customer (D-1 – D-4, PENDING
     expect(collected.json().customer.outstanding).toBe('0.00');
   });
 
+  it('Pay & Send DELIVERY of a blacklisted customer paid with another customer\'s credit over its limit: 409 PAY_FIRST, nothing written', async () => {
+    const c = await counterCustomer();
+    await blacklist('Manager', c.id, { blacklisted: true, reason: 'Fake orders' });
+    const payer = await creditCustomer('100');
+    const lastNumber = async () => (await h.admin.query('SELECT max(last_order_number)::text AS n FROM pos_order_counter')).rows[0].n as string;
+    const orderNumbers = await lastNumber();
+    const requests = () => h.count('SELECT count(*) AS n FROM pos_credit_request WHERE customer_id = $1', [payer.id]);
+    const ledger = () => h.count('SELECT count(*) AS n FROM pos_customer_ledger WHERE customer_id = $1', [payer.id]);
+    const ledgerBefore = await ledger();
+    const refused = await f.payAndSend('Cashier', deliveryBody(c.id, gulberg),
+      f.payment('1000.00', [f.credit('1000.00', payer.id)], { credit_over_limit: 'REQUEST_APPROVAL' }));
+    expect([refused.statusCode, refused.json().error, refused.json().rule, refused.json().customer_id]).toEqual([409, 'CUSTOMER_BLACKLISTED', 'PAY_FIRST', c.id]);
+    expect([await ordersOf(c.id), await lastNumber(), await requests(), await ledger()]).toEqual([0, orderNumbers, 0, ledgerBefore]);
+  });
+
   it('a customer not blacklisted: unchanged (unpaid delivery, credit Pay & Send)', async () => {
     const c = await creditCustomer();
     expect((await sendOrder('Cashier', deliveryBody(c.id, gulberg))).statusCode).toBe(201);
@@ -363,5 +380,34 @@ describe('B4 area / address correction (D-11 – D-13, PENDING PKQ-152 (a))', ()
     const notDelivery = await correct('Cashier', dineIn.id, { delivery_area_id: dha.id, delivery_address: 'X', reason: 'Wrong one',
       expected: { delivery_area_id: dha.id, delivery_address: 'X', delivery_charge: '0' } });
     expect(notDelivery.json().error).toBe('NOT_A_DELIVERY_ORDER');
+  });
+});
+
+describe('races mapped to their 409 (a rider / area switched off between the read and the row)', () => {
+  it("the plan guard's and the correction guard's refusals -> 409 RIDER_INACTIVE / DELIVERY_AREA_INACTIVE / DELIVERY_CHARGE_CHANGED", async () => {
+    // The race itself cannot be timed from outside, so its two halves: the guard's refusal and its mapping.
+    const order = (await sendOrder('Cashier', deliveryBody(sara, gulberg))).json();
+    const planError = await h.admin.query('INSERT INTO pos_order_rider_plan (id, branch_id, order_id, rider_id, planned_by) VALUES ($1, $2, $3, $4, $5)',
+      [randomUUID(), BRANCH, order.id, offRider, h.users.Cashier!.id]).catch((e: Json) => e);
+    expect(planError).toMatchObject({ code: 'P0001', message: 'A planned rider is an active rider of the branch' });
+    const auth = { branchId: BRANCH } as Json;
+    for (const mapped of [await mapRiderRace(h.runtime, auth as never, () => Promise.reject(planError)).catch((e: Json) => e),
+      await mapDeliveryAreaRace(h.runtime, BRANCH, gulberg.id, () => Promise.reject(planError)).catch((e: Json) => e)]) {
+      expect([mapped.status, mapped.code]).toEqual([409, 'RIDER_INACTIVE']);
+    }
+    const off = (await h.ok('Manager', 'POST', '/api/pos/delivery-areas', { name: uniq('Gone'), delivery_charge: '10', return_minutes: 30 })).json();
+    await h.ok('Manager', 'PATCH', `/api/pos/delivery-areas/${off.id}`, { active: false }, 200);
+    const insertCorrection = (area: string, charge: string) => h.admin.query(`INSERT INTO pos_order_delivery_correction (id, branch_id, order_id, old_area_id,
+        new_area_id, old_area_charge, new_area_charge, old_delivery_charge, old_address, new_address, reason, corrected_by)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $6, $8, 'X 1', 'Wrong area typed', $9)`,
+    [randomUUID(), BRANCH, order.id, gulberg.id, area, order.delivery_charge, charge, order.delivery_address, h.users.Cashier!.id]).catch((e: Json) => e);
+    const areaError = await insertCorrection(off.id, '10');
+    expect(areaError).toMatchObject({ code: 'P0001', message: expect.stringContaining('names an active delivery area') });
+    const areaMapped = await mapDeliveryAreaRace(h.runtime, BRANCH, off.id, () => Promise.reject(areaError)).catch((e: Json) => e);
+    expect([areaMapped.status, areaMapped.code, areaMapped.details.delivery_area.id]).toEqual([409, 'DELIVERY_AREA_INACTIVE', off.id]);
+    const chargeError = await insertCorrection(dha.id, '200');
+    expect(chargeError).toMatchObject({ code: 'P0001', message: expect.stringContaining("takes its new area's delivery charge of this moment") });
+    const chargeMapped = await mapDeliveryAreaRace(h.runtime, BRANCH, dha.id, () => Promise.reject(chargeError)).catch((e: Json) => e);
+    expect([chargeMapped.status, chargeMapped.code, chargeMapped.details.delivery_area.id]).toEqual([409, 'DELIVERY_CHARGE_CHANGED', dha.id]);
   });
 });

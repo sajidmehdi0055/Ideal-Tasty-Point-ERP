@@ -12,7 +12,7 @@ import type { DeliveryArea, RiderRow } from '../domain/rider-types.js';
 import { appendMoneyAudit } from './money-audit.js';
 import { publishOrderRow } from './order-publish.js';
 import { readOrderRow } from './order-sql.js';
-import { riderInactive } from './rider-race.js';
+import { mapRiderRace, riderInactive } from './rider-race.js';
 import { AREA_COLUMNS, brief, listAreas, listRiderRows, readArea, readHandoversOfOrders, readRiderRow } from './rider-sql.js';
 
 /**
@@ -212,7 +212,8 @@ export async function insertRiderPlan(client: Db, auth: AuthContext, input: {
  * showed (409 PLANNED_RIDER_CHANGED) -> plan row + audit -> POS_ORDER row LAST.
  */
 export async function setPlannedRider(pool: Pool, auth: AuthContext, orderId: string, input: PlannedRiderInput): Promise<PosOrderRow> {
-  return withRetriedTransaction(pool, async client => {
+  // A rider switched off between the read and the plan row (the guard's refusal) -> 409 RIDER_INACTIVE (mapRiderRace).
+  return mapRiderRace(pool, auth, () => withRetriedTransaction(pool, async client => {
     const known = (await client.query({ name: 'pos4-order-known', text: 'SELECT 1 FROM pos_order WHERE id = $1 AND branch_id = $2', values: [orderId, auth.branchId] })).rowCount;
     if (!known) throw new AppError(404, 'POS_ORDER_NOT_FOUND', 'Order not found');
     const order = (await client.query<{ order_number: string; order_type: OrderType }>({
@@ -237,5 +238,5 @@ export async function setPlannedRider(pool: Pool, auth: AuthContext, orderId: st
     }
     await insertRiderPlan(client, auth, { orderId, orderNumber: Number(order.order_number), riderId: input.rider_id, previous: current });
     return publishOrderRow(client, auth.branchId, orderId);
-  });
+  }));
 }

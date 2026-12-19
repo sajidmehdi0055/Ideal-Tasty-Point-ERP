@@ -307,7 +307,7 @@ Note on the Down guard: once the pay-first trigger has worked, removing it chang
 ```sql
 -- Mahir parity slice 1.11 (migration 202612310280_pos_customer_delivery, docs/engineering/mahir-1.11-customer-delivery-contract.md 4).
 -- Stamped by triggers (no grant): blacklisted_at, plan_no, created_tx, planned_at, correction_no, corrected_at. No DELETE or TRUNCATE.
-GRANT INSERT (blacklist_reason, blacklisted_by), UPDATE (blacklist_reason, blacklisted_by) ON pos_customer TO :"runtime_role";
+GRANT UPDATE (blacklist_reason, blacklisted_by) ON pos_customer TO :"runtime_role";
 GRANT SELECT, INSERT (id, branch_id, order_id, rider_id, planned_by) ON pos_order_rider_plan TO :"runtime_role";
 GRANT SELECT, INSERT (id, branch_id, order_id, old_area_id, new_area_id, old_area_charge, new_area_charge, old_delivery_charge,
   old_address, new_address, reason, corrected_by) ON pos_order_delivery_correction TO :"runtime_role";

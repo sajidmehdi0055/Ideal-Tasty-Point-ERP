@@ -323,6 +323,7 @@ describe('migration 202612310250 Down', () => {
       await runAuthoritativeMigrateDown(connectionString, schema);
       expect(await shape()).toEqual(before);
       await runAuthoritativeMigrate(connectionString, schema);
+      await runAuthoritativeMigrateDownTo(connectionString, schema, LAST_36A);
       expect(await shape()).toEqual(full);
     } finally {
       rmSync(mainDir, { recursive: true, force: true });

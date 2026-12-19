@@ -164,7 +164,7 @@ export async function payAndSend(pool: Pool, auth: AuthContext, body: { order: C
       const owner = (await lockCustomer(client, auth.branchId, body.order.customer_id))!;
       if (owner.blacklisted) throw customerBlacklisted(owner, 'PAY_FIRST');
     }
-        const paymentState = settled.kind === 'PAID' ? 'PAID' as const : 'APPROVAL_PENDING' as const;
+    const paymentState = settled.kind === 'PAID' ? 'PAID' as const : 'APPROVAL_PENDING' as const;
     const row: PosOrderRow = { ...created.live.order, payment_state: paymentState };
     // LAST: the POS_ORDER row (with the payment state) and the new tickets (7.2: the kitchen sees them only at COMMIT).
     const versions = await appendPosChanges(client, auth.branchId, {

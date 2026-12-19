@@ -555,7 +555,7 @@ GRANT INSERT (expense_head_id, expense_head_name, handover_to, corrects_entry_id
 -- Stamped by triggers (no grant): blacklisted_at, plan_no, created_tx, planned_at, correction_no, corrected_at. No DELETE or TRUNCATE.
 -- The pos_order UPDATE on the three delivery columns is accepted by both order guards only with the matching
 -- correction row of the same transaction (pos_order_delivery_corrected); any other update of them is refused.
-GRANT INSERT (blacklist_reason, blacklisted_by), UPDATE (blacklist_reason, blacklisted_by) ON pos_customer TO :"runtime_role";
+GRANT UPDATE (blacklist_reason, blacklisted_by) ON pos_customer TO :"runtime_role";
 GRANT SELECT, INSERT (id, branch_id, order_id, rider_id, planned_by) ON pos_order_rider_plan TO :"runtime_role";
 GRANT SELECT, INSERT (id, branch_id, order_id, old_area_id, new_area_id, old_area_charge, new_area_charge, old_delivery_charge,
   old_address, new_address, reason, corrected_by) ON pos_order_delivery_correction TO :"runtime_role";
