@@ -464,6 +464,8 @@ describe('migration 202612310160 Down', () => {
       await runAuthoritativeMigrateDown(connectionString, schema);
       expect(await shape()).toEqual(before);
       await runAuthoritativeMigrate(connectionString, schema);
+      // The Up also applies later slices (e.g. 5.6); step them back to compare 3.5's own shape.
+      await runAuthoritativeMigrateDownTo(connectionString, schema, LAST_35);
       expect(await shape()).toEqual(full);
     } finally {
       rmSync(mainDir, { recursive: true, force: true });

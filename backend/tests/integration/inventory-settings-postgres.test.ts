@@ -9,11 +9,11 @@ import { applyRuntimeGrants } from './helpers/runtime-grants.js';
 /**
  * Mahir parity slice 5.6, expiry labels: the Inventory settings store and the migration
  * (docs/engineering/mahir-5.6-expiry-label-contract.md 2, 3, 4, 7) on a disposable per-run schema — migration fresh,
- * re-run no-op, upgrade from 202612310150, Down refused with a shelf life / a setting row and clean without; the
+ * re-run no-op, upgrade from 202612310160, Down refused with a shelf life / a setting row and clean without; the
  * shipped grants; GET / PATCH /api/inventory/settings by role, the audit, and a concurrent first change.
  */
 const MIGRATION = '202612310200_inventory_expiry_label';
-const BEFORE = '202612310150_pos_bank_methods';
+const BEFORE = '202612310160_menu_change_undo';
 const h = createHarness('lbl56');
 let f: Awaited<ReturnType<typeof rcp1Fixtures>>;
 const url = () => process.env.TEST_DATABASE_URL!;
@@ -69,7 +69,7 @@ beforeAll(async () => {
 afterAll(() => h.tearDown());
 
 describe(`migration ${MIGRATION}`, () => {
-  it('fresh and re-run no-op; Down clean without data back to 202612310150 and Up again identical; Down refused while a shelf life exists', async () => {
+  it('fresh and re-run no-op; Down clean without data back to 202612310160 and Up again identical; Down refused while a shelf life exists', async () => {
     await runAuthoritativeMigrateDownTo(url(), h.schema, MIGRATION);
     expect(await latest()).toBe(MIGRATION);
     const up = await shape();
@@ -87,7 +87,7 @@ describe(`migration ${MIGRATION}`, () => {
     expect(down).toMatchObject({ setting: null, audit: null, functions: 0 });
     expect(down.columns).not.toContain('shelf_life');
     expect(down.checks).not.toContain('item_master_shelf_life');
-    // Upgrade from 202612310150 with items present; a re-run and the shipped grants twice are no-ops.
+    // Upgrade from 202612310160 with items present; a re-run and the shipped grants twice are no-ops.
     await runAuthoritativeMigrate(url(), h.schema);
     await runAuthoritativeMigrate(url(), h.schema);
     await applyRuntimeGrants(h.admin, h.role, h.schema);
