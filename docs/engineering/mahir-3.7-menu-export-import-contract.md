@@ -2,7 +2,7 @@
 
 Module: POS menu setup (export) and data-import (import). Requirement: docs/requirements/mahir-parity/3-menu.md, rows "Export" and "Import" (PKQ-109 approved scope). Design: "Menu setup design (Phase 3)", artboard "Changes (3.5+3.7)" (Export card: four tick boxes and one Download; Import card: "the same file, changed, back in; first a check, then Save").
 
-Status: **export and import built** (import: migration 202612310220, allocated by the Master 2026-12-19). Routine choices are marked **DEFAULT (Master)**.
+Status: **export and import built** (import: migration 202612310270, allocated by the Master 2026-12-19). Routine choices are marked **DEFAULT (Master)**.
 
 ## E. Export
 
@@ -35,7 +35,7 @@ E-9 **Screen.** Menu setup gets an **Export** button that opens the design's car
 
 ## I. Import
 
-I-0 **Migration 202612310220_menu_import_kinds.** `import_batch_kind_check` gains `menu_sizes` and `menu_prices` (the guarded pattern of 202612310090 section 3: the Up checks the current text first). Its Down refuses while a batch of either kind exists (`Rollback of slice 3.7 refused`). Nothing else changes: price history (source IMPORT + `import_batch_id`) and `menu_audit.import_batch_id` already allowed imports; the runtime grants already cover every write (no change to runtime-grants.sql).
+I-0 **Migration 202612310270_menu_import_kinds.** `import_batch_kind_check` gains `menu_sizes` and `menu_prices` (the guarded pattern of 202612310090 section 3: the Up checks the current text first). Its Down refuses while a batch of either kind exists (`Rollback of slice 3.7 refused`). Nothing else changes: price history (source IMPORT + `import_batch_id`) and `menu_audit.import_batch_id` already allowed imports; the runtime grants already cover every write (no change to runtime-grants.sql).
 
 The requirement text that named kinds `menu_category`, `menu_item`, `menu_addon_group` was wrong (the only menu-related kind was `menu_recipes`); 3-menu.md is corrected.
 

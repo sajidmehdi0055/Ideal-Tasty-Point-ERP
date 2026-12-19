@@ -12,9 +12,9 @@ import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeM
  * the round trip (export, edit in the file, import back) through the real routes, login and the shipped
  * runtime-grants.sql; one menu version per import; price history source IMPORT with the batch id; SIZE and IMPORT audit
  * rows with the batch id; the import_batch row of the new kinds; a stale preview; branch isolation; and migration
- * 202612310220 (Up / Down, Down refused while a menu import exists).
+ * 202612310270 (Up / Down, Down refused while a menu import exists).
  */
-const MIGRATION = '202612310220_menu_import_kinds';
+const MIGRATION = '202612310270_menu_import_kinds';
 const h = createHarness('mahir37i');
 let m: Awaited<ReturnType<typeof h.menuFixtures>>;
 
