@@ -22,7 +22,7 @@ Money: no bill, payment, cash or price; it changes stock and stores a cost figur
 - **Every other role with the code** (Owner, Manager, Store Keeper, …): any **active `STORE` or `KITCHEN`** location of the branch (no location scope exists for them in code); `location_id` required (`400 LOCATION_REQUIRED`). `FREEZER` → `409 PRODUCTION_LOCATION_INVALID`.
 - Editing, finalizing or cancelling a draft: anyone who may record at its location (DEFAULT). Output item needing kitchen approval **at a KITCHEN location**: Finalize only by Owner / Manager (Q-046 / PKQ-72; at a Store no limit, as receiving). Role always from the caller's `app_user` row (M-1); the database repeats every rule.
 
-## 3. Database — migration `202612310080_inventory_production.sql`
+## 3. Database — migration `202612310110_inventory_production.sql`
 
 Next above the branch's highest (`202612300010`); renumbered above main's highest at merge. Schema choice: **`production_batch` becomes the header** (new rows `mode` NOT NULL; PRD-0 rows `mode` NULL, `status` FINALIZED), one new line table. The PRD-0 insert trigger keeps PRD-0-shaped rows (`WHEN mode IS NULL`); new rows get their own insert trigger; `UPDATE` is allowed only on drafts. Up starts with `pg_temp.prd54_set_values` = `pg_temp.pos6_set_values` copied verbatim from `202612210010` section 0, renamed. Run as written below on PG 16.15 (section 3.4).
 
@@ -350,7 +350,7 @@ END $$;
 **Grants** — append to `backend/scripts/runtime-grants.sql` (SELECT on `production_batch` exists; no DELETE / TRUNCATE):
 
 ```sql
--- Mahir parity slice 5.4 (migration 202612310080_inventory_production, docs/engineering/mahir-5.4-production-contract.md 3.2).
+-- Mahir parity slice 5.4 (migration 202612310110_inventory_production, docs/engineering/mahir-5.4-production-contract.md 3.2).
 -- Stamped (no grant): scale, updated_at, finalized_role, finalized_at, extra_cost, input_cost, unpriced_lines, total_cost,
 -- unit_cost, business_date; lines: planned_quantity_base, conversion_factor, quantity_base, base_uom_id, cost.
 GRANT INSERT (mode, recipe_version_id, make_quantity_base) ON production_batch TO :"runtime_role";
