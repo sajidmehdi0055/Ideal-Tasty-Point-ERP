@@ -1,6 +1,6 @@
 -- Up Migration
 -- Mahir parity slice 1.10, top bar: expenses, expense heads, cash handover (docs/engineering/mahir-1.10-top-bar-contract.md 5;
--- PKQ-126..129 pending, built to their Recommended options). Additive only; no row is written or rewritten.
+-- PKQ-126..129 CONFIRMED (a) by the owner 2026-12-19). Additive only; no row is written or rewritten.
 -- 1. pos_expense_head: the branch's expense heads, kept by pos.bill.setup; never deleted, switched off.
 -- 2. pos_cash_entry: a CASH_OUT may name an expense head (an expense) or a receiver (a cash handover confirmed
 --    by his password, slice 1.8 check); a CASH_IN may name the expense it corrects. Still one cash account.

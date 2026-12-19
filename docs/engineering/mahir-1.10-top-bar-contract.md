@@ -286,6 +286,7 @@ type ExpenseRow = { entry_id; shift_id; business_date; counter_name; cashier_id;
 type ExpenseListAnswer = { items: ExpenseRow[]; next_cursor: string | null;
                            totals: { count: number; gross: Money; corrected: Money; net: Money;
                                      by_head: { head_id; head_name; count: number; net: Money }[] } };   // totals over the whole filter, not the page
+// totals.count counts every expense row (corrected ones too); by_head[].count counts only uncorrected expenses, so it agrees with by_head[].net
 ```
 
 ### 6.4 Figures, entries, day report (shapes widened, nothing removed)
