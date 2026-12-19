@@ -26,9 +26,9 @@ export interface DayReport {
            by_order_type: (SalesRow & { order_type: OrderType })[];
            refunds_today: Money; sales_less_refunds: Money };                          // labelled: refunds of bills up to 7 days old (PKQ-67)
   money: {
-    by_method: { method_id: string; method_name: string; kind: 'CASH' | 'CARD' | 'ONLINE' | 'CREDIT';
+    by_method: { method_id: string; method_name: string; kind: 'CASH' | 'CARD' | 'ONLINE' | 'CREDIT' | 'BANK';
                  received: Money; refunded: Money; net: Money; parts: number; from_riders: Money }[];   // bills of this day (cash basis)
-    refunded_as_cash: { method_name: string; kind: 'CARD' | 'ONLINE'; amount: Money; count: number }[];   // "Card/JazzCash refunded as cash" (PKQ-66)
+    refunded_as_cash: { method_name: string; kind: 'CARD' | 'ONLINE' | 'BANK'; amount: Money; count: number }[];   // "Card/JazzCash/bank refunded as cash" (PKQ-66, 1.9 D-8)
     rider_debt_received: { rider_id: string; name: string; amount: Money; count: number }[];             // PKQ-70: cash of this day
     collections: { method_name: string; kind: string; amount: Money; count: number }[];
     tax_collected: Money;                                                                // Σ bills' tax − Σ refunds' tax of the day

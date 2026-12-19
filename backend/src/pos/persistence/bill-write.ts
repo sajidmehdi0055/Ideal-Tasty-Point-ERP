@@ -44,7 +44,7 @@ export async function readBillContext(client: Db, branchId: string): Promise<Bil
     name: 'pos3-bill-context',
     text: `SELECT s.tax_mode, s.tax_rate::text AS tax_rate, s.tax_label, s.receipt_header, s.receipt_footer,
                   COALESCE((SELECT jsonb_agg(jsonb_build_object('id', m.id, 'name', m.name, 'kind', m.kind, 'reference_required', m.reference_required,
-                              'sort_order', m.sort_order, 'active', m.active) ORDER BY m.sort_order, lower(m.name), m.id)
+                              'sort_order', m.sort_order, 'active', m.active, 'account_last4', m.account_last4) ORDER BY m.sort_order, lower(m.name), m.id)
                             FROM pos_payment_method m WHERE m.branch_id = $1), '[]'::jsonb) AS methods
            FROM (SELECT 1) one LEFT JOIN pos_setting s ON s.branch_id = $1`,
     values: [branchId],
@@ -99,7 +99,7 @@ export function validatePlan(payment: PaymentInput, context: BillContext, auth: 
     if (method.kind === 'CREDIT') {
       if (part.customer_id === undefined) issues.push(issue(path('customer_id'), 'a credit part needs the customer'));
     } else if (part.customer_id !== undefined) issues.push(issue(path('customer_id'), 'only a credit part has a customer'));
-    if ((method.kind === 'CASH' || method.kind === 'CREDIT') && reference !== null) issues.push(issue(path('reference'), 'only a card or online part has a reference'));
+    if ((method.kind === 'CASH' || method.kind === 'CREDIT') && reference !== null) issues.push(issue(path('reference'), 'only a card, online or bank part has a reference'));
     const tendered = method.kind === 'CASH' && part.tendered !== undefined ? part.tendered : null;
     plan.push({
       part_no: index + 1, method, amount: part.amount, tendered,

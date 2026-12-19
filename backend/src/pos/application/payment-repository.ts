@@ -5,7 +5,7 @@ import type { CreateOrderInput } from '../domain/order-schemas.js';
 import type { PosOrder, PosOrderRow } from '../domain/order-types.js';
 import type {
   AddressCreateInput, AddressPatchInput, BillSettingsInput, CollectionInput, CounterCustomerInput, CustomerLookupQuery, CreditRequestsQuery, CustomerCreateInput, CustomerPatchInput, CustomersQuery, LedgerQuery,
-  MethodPatchInput, PaymentInput, ShiftsQuery, UnpaidQuery,
+  MethodCreateInput, MethodPatchInput, PaymentInput, ShiftsQuery, UnpaidQuery,
 } from '../domain/pay-schemas.js';
 import type {
   Bill, BillSettings, Collection, CollectionReceipt, CounterCustomer, CreditRequest, CustomerAddress, CustomerHistory, CustomerRow, LedgerEntry, PaymentMethod, Receipt, ShiftDetail, ShiftSummary,
@@ -64,7 +64,7 @@ export interface PosPaymentRepository {
   billSettings(auth: AuthContext): Promise<BillSettings>;
   putBillSettings(input: BillSettingsInput, auth: AuthContext): Promise<BillSettings>;
   methods(active: boolean | undefined, auth: AuthContext): Promise<PaymentMethod[]>;
-  createMethod(input: { name: string; kind: string; reference_required: boolean; sort_order?: number | undefined }, auth: AuthContext): Promise<PaymentMethod>;
+  createMethod(input: MethodCreateInput, auth: AuthContext): Promise<PaymentMethod>;
   patchMethod(id: string, patch: MethodPatchInput, auth: AuthContext): Promise<PaymentMethod>;
 
   listCreditRequests(query: CreditRequestsQuery, auth: AuthContext): Promise<Page<CreditRequest>>;

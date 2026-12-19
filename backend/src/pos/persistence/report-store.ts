@@ -159,7 +159,7 @@ async function assemble(client: PoolClient, auth: AuthContext, dayId: string, r:
     row.net = money(paisa(row.received) - paisa(row.refunded));
     byMethod.set(key, row);
   }
-  const refundedAsCash = new Map<string, { method_name: string; kind: 'CARD' | 'ONLINE'; amount: string; count: number }>();
+  const refundedAsCash = new Map<string, { method_name: string; kind: 'CARD' | 'ONLINE' | 'BANK'; amount: string; count: number }>();
   for (const x of r.R2_refunds.filter(x => x.non_cash_refunded_as_cash === true)) {
     const key = `${x.method_kind}:${x.method_name}`;
     const row = refundedAsCash.get(key) ?? { method_name: String(x.method_name), kind: x.method_kind as 'CARD', amount: '0.00', count: 0 };

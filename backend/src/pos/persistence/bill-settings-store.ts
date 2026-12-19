@@ -3,7 +3,7 @@ import type { Pool, PoolClient } from 'pg';
 import type { AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import { readerFor, withRetriedTransaction } from '../../inventory/persistence/transaction.js';
-import type { BillSettingsInput, MethodPatchInput } from '../domain/pay-schemas.js';
+import type { BillSettingsInput, MethodCreateInput, MethodPatchInput } from '../domain/pay-schemas.js';
 import type { BillSettings, PaymentMethod } from '../domain/pay-types.js';
 import { validationError } from './pos-errors.js';
 import { readBillContext } from './bill-write.js';
@@ -17,7 +17,8 @@ import { appendOrderAudit } from './order-write.js';
 type Db = Pick<PoolClient, 'query'>;
 const UNIQUE_VIOLATION = '23505';
 
-const METHOD_COLUMNS = 'id, name, kind, reference_required, sort_order, active';
+/** Mahir 1.9 (D-7): the setup routes answer the full account_no; the service strips it for a caller without pos.bill.setup. */
+const METHOD_COLUMNS = 'id, name, kind, reference_required, sort_order, active, account_last4, account_no';
 const methodNotFound = () => new AppError(404, 'PAYMENT_METHOD_NOT_FOUND', 'Payment method not found');
 const duplicateName = () => new AppError(409, 'DUPLICATE_PAYMENT_METHOD_NAME', 'A payment method with this name already exists');
 
@@ -105,16 +106,16 @@ async function mapDuplicateName<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
-export async function createMethod(pool: Pool, auth: AuthContext, input: { name: string; kind: string; reference_required: boolean; sort_order?: number | undefined }): Promise<PaymentMethod> {
+export async function createMethod(pool: Pool, auth: AuthContext, input: MethodCreateInput): Promise<PaymentMethod> {
   return mapDuplicateName(() => withRetriedTransaction(pool, async client => {
     // POS-4 review fix (22): Cash and Credit first, if missing (an Owner adding JazzCash before the first day start).
     await seedPaymentMethods(client, auth.branchId, false);
     if (await nameTaken(client, auth.branchId, input.name, null)) throw duplicateName();
     const row = (await client.query<PaymentMethod>({
       name: 'pos3-insert-method',
-      text: `INSERT INTO pos_payment_method (id, branch_id, name, kind, reference_required, sort_order, created_by)
-             VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING ${METHOD_COLUMNS}`,
-      values: [randomUUID(), auth.branchId, input.name, input.kind, input.reference_required, input.sort_order ?? 0, auth.userId],
+      text: `INSERT INTO pos_payment_method (id, branch_id, name, kind, reference_required, sort_order, created_by, account_no)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING ${METHOD_COLUMNS}`,
+      values: [randomUUID(), auth.branchId, input.name, input.kind, input.reference_required, input.sort_order ?? 0, auth.userId, input.account_no ?? null],
     })).rows[0]!;
     await appendMoneyAudit(client, auth, { entityType: 'PAYMENT_METHOD', entityId: row.id, action: 'CREATE', before: null, after: row });
     return row;
@@ -128,11 +129,13 @@ export async function patchMethod(pool: Pool, auth: AuthContext, id: string, pat
     })).rows[0];
     if (!before) throw methodNotFound();
     if (patch.reference_required === true && (before.kind === 'CASH' || before.kind === 'CREDIT')) {
-      throw validationError(['reference_required'], 'only a card or online method can require a reference');
+      throw validationError(['reference_required'], 'only a card, online or bank method can require a reference');
     }
+    // Mahir 1.9 (D-7, K-10): only a bank has an account number; its kind never changes.
+    if (patch.account_no !== undefined && before.kind !== 'BANK') throw validationError(['account_no'], 'Only a bank has an account number');
     if (patch.active === false && before.kind === 'CASH') throw new AppError(409, 'CASH_METHOD_REQUIRED', 'Cash cannot be switched off: every POS takes cash');
     const next = {
-      name: patch.name ?? before.name, reference_required: patch.reference_required ?? before.reference_required,
+      name: patch.name ?? before.name, account_no: patch.account_no ?? before.account_no ?? null, reference_required: patch.reference_required ?? before.reference_required,
       sort_order: patch.sort_order ?? before.sort_order, active: patch.active ?? before.active,
     };
     const changed = (Object.keys(next) as (keyof typeof next)[]).filter(key => next[key] !== before[key]);
@@ -140,9 +143,9 @@ export async function patchMethod(pool: Pool, auth: AuthContext, id: string, pat
     if (changed.includes('name') && await nameTaken(client, auth.branchId, next.name, id)) throw duplicateName();
     const row = (await client.query<PaymentMethod>({
       name: 'pos3-update-method',
-      text: `UPDATE pos_payment_method SET name = $2, reference_required = $3, sort_order = $4, active = $5, updated_by = $6 WHERE id = $1
-             RETURNING ${METHOD_COLUMNS}`,
-      values: [id, next.name, next.reference_required, next.sort_order, next.active, auth.userId],
+      text: `UPDATE pos_payment_method SET name = $2, reference_required = $3, sort_order = $4, active = $5, updated_by = $6, account_no = $7
+             WHERE id = $1 RETURNING ${METHOD_COLUMNS}`,
+      values: [id, next.name, next.reference_required, next.sort_order, next.active, auth.userId, next.account_no],
     })).rows[0]!;
     await appendMoneyAudit(client, auth, {
       entityType: 'PAYMENT_METHOD', entityId: id, action: 'UPDATE',
