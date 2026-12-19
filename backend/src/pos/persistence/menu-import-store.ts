@@ -1,6 +1,8 @@
 import type { Pool } from 'pg';
+import { z } from 'zod';
+import { AppError } from '../../errors.js';
 import type { AuthContext } from '../../auth/context.js';
-import { MenuImportRowFailure, type MenuImportApply } from '../domain/menu-import.js';
+import { MenuImportRowFailure, type MenuImportApply, type MenuImportPriceChange } from '../domain/menu-import.js';
 import { writeSizeUpdate } from './item-store.js';
 import { appendMenuAudit } from './menu-audit.js';
 import { menuWrite } from './menu-write.js';
@@ -28,7 +30,7 @@ export async function applyMenuImport(pool: Pool, input: MenuImportApply, auth: 
           changes: input.prices.map(change => ({ target: change.target, id: change.id, price: change.price, expected_price: change.expected_price })),
         }, null, input.batch_id);
       } catch (error) {
-        throw new MenuImportRowFailure(input.prices[0]!.row, error);
+        throw new MenuImportRowFailure(refusedPriceRow(input.prices, error), error);
       }
     }
     await appendMenuAudit(client, auth, {
@@ -37,4 +39,22 @@ export async function applyMenuImport(pool: Pool, input: MenuImportApply, auth: 
     });
     return null;
   });
+}
+
+/**
+ * The file row of the price change writePriceChanges refused (3.7 review): its 404 / 409 name the refused targets
+ * (details.targets, first one used) and its 400 names the index into the changes it was given (path ['changes', i]).
+ * Only when the error names neither is the first price row reported.
+ */
+export function refusedPriceRow(prices: readonly MenuImportPriceChange[], error: unknown): number {
+  if (error instanceof AppError && Array.isArray(error.details?.targets)) {
+    const first = (error.details.targets as unknown[])[0] as { target?: unknown; id?: unknown } | undefined;
+    const match = prices.find(change => change.target === first?.target && change.id === first?.id);
+    if (match) return match.row;
+  }
+  if (error instanceof z.ZodError) {
+    const [key, index] = error.issues[0]?.path ?? [];
+    if (key === 'changes' && typeof index === 'number' && prices[index]) return prices[index].row;
+  }
+  return prices[0]!.row;
 }

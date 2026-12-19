@@ -8,10 +8,12 @@ import { readCsvTable } from '../../src/data-import/domain/csv.js';
 import { evaluateMenuRows } from '../../src/data-import/domain/evaluate-menu.js';
 import { evaluateRows } from '../../src/data-import/domain/evaluate.js';
 import { IMPORT_KINDS, KIND_COLUMNS, SNAPSHOT_PARTS, type ImportSnapshot } from '../../src/data-import/domain/kinds.js';
-import { csvTextValue } from '../../src/platform/text/csv.js';
+import { csvFile, csvTextValue, text } from '../../src/platform/text/csv.js';
 import type { PosRepository } from '../../src/pos/application/pos-repository.js';
 import { menuExportCsv } from '../../src/pos/domain/menu-export.js';
-import { MenuImportRowFailure, type MenuImportApply, type MenuImportSize } from '../../src/pos/domain/menu-import.js';
+import { MenuImportRowFailure, type MenuImportApply, type MenuImportPriceChange, type MenuImportSize } from '../../src/pos/domain/menu-import.js';
+import { refusedPriceRow } from '../../src/pos/persistence/menu-import-store.js';
+import { validationError } from '../../src/pos/persistence/pos-errors.js';
 import { withRoleDefaults } from '../helpers/role-defaults.js';
 
 /**
@@ -77,6 +79,15 @@ describe('kinds and columns', () => {
     expect(csvTextValue("'\u200e-x")).toBe('\u200e-x');
     expect(csvTextValue("'quoted")).toBe("'quoted");
     expect(csvTextValue('plain')).toBe('plain');
+    // A value really stored with a leading ' before a trigger keeps it (3.7 review): the export adds one more '.
+    expect(csvTextValue("''=x")).toBe("'=x");
+  });
+
+  it('every text cell the export writes reads back exactly, a leading \' included', () => {
+    const values = ['=Family deal', "'=x", "''=x", "'\u200e-x", '\u200e\'@y', "'quoted", "'", "''", 'plain', 'a=b', '-', "'+1,2", 'say "hi"', 'پیزا'];
+    const file = csvFile(['name'], values.map(value => [text(value)]));
+    const read = readCsvTable(file, [{ name: 'name', required: true }]).rows.map(row => csvTextValue(row.values.name!));
+    expect(read).toEqual(values);
   });
 });
 
@@ -233,6 +244,20 @@ describe('preview / commit routes', () => {
     expect((await post(setup(limited(['menu.price', 'menu.manage'])).app, 'preview', { kind: 'menu_sizes', file_name: 'm.csv', csv: CSV })).statusCode).toBe(403);
   });
 
+  it('commit is 403 before anything is written: price rows without menu.price, size rows without menu.manage', async () => {
+    const prices = 'code,size,price\nP1,Small,950\n';
+    const noPrice = setup(limited(['data.import', 'menu.view', 'menu.manage']));
+    const checksum = (await post(noPrice.app, 'preview', { kind: 'menu_prices', file_name: 'p.csv', csv: prices })).json().checksum;
+    const commit = await post(noPrice.app, 'commit', { kind: 'menu_prices', file_name: 'p.csv', csv: prices, checksum });
+    expect([commit.statusCode, commit.json().message]).toEqual([403, 'This import needs the permission "menu.price"']);
+    const sizes = 'code,size,size_active\nP1,Large,false\n';
+    const noManage = setup(limited(['data.import', 'menu.view', 'menu.price']));
+    const again = (await post(noManage.app, 'preview', { kind: 'menu_sizes', file_name: 's.csv', csv: sizes })).json().checksum;
+    const refused = await post(noManage.app, 'commit', { kind: 'menu_sizes', file_name: 's.csv', csv: sizes, checksum: again });
+    expect([refused.statusCode, refused.json().message]).toEqual([403, 'This import needs the permission "menu.manage"']);
+    expect([noPrice.applied, noPrice.batches, noManage.applied, noManage.batches]).toEqual([[], [], [], []]);
+  });
+
   it('a writer refusal is IMPORT_ROW_FAILED with the row; other errors stay visible', async () => {
     const refused = setup(owner, SNAPSHOT, new MenuImportRowFailure(3, new AppError(409, 'MENU_LAST_ACTIVE_SIZE', 'Keep one size on')));
     const checksum = (await post(refused.app, 'preview', { kind: 'menu_sizes', file_name: 'm.csv', csv: CSV })).json().checksum;
@@ -253,5 +278,25 @@ describe('preview / commit routes', () => {
     const confirmed = await post(app, 'commit', { kind: 'menu_sizes', file_name: 'm.csv', csv: CSV, checksum: ok, confirmed_rows: [2] });
     expect(confirmed.json().error).toBe('IMPORT_CONFIRMATION_INVALID');
     expect(applied).toEqual([]);
+  });
+});
+
+describe('the refused price row (3.7 review)', () => {
+  const change = (row: number, target: 'SIZE' | 'ADDON', id: string): MenuImportPriceChange => ({ row, target, id, price: '1.00', expected_price: '2.00' });
+  const prices = [change(2, 'SIZE', S_SMALL), change(5, 'SIZE', S_LARGE), change(9, 'ADDON', A_CHEESE)];
+
+  it('is the row of the target the writer named (409 PRICE_CHANGED, 404) or of the change index it named (400)', () => {
+    const stale = new AppError(409, 'PRICE_CHANGED', 'changed', { targets: [{ target: 'ADDON', id: A_CHEESE, current_price: '160.00' }] });
+    expect(refusedPriceRow(prices, stale)).toBe(9);
+    expect(refusedPriceRow(prices, new AppError(404, 'PRICE_TARGET_NOT_FOUND', 'gone', { targets: [{ target: 'SIZE', id: S_LARGE }] }))).toBe(5);
+    // The same id under another target is not the refused row.
+    expect(refusedPriceRow(prices, new AppError(404, 'PRICE_TARGET_NOT_FOUND', 'gone', { targets: [{ target: 'ADDON', id: S_LARGE }] }))).toBe(2);
+    expect(refusedPriceRow(prices, validationError(['changes', 1, 'id'], 'no'))).toBe(5);
+  });
+
+  it('falls back to the first price row when the error names no change', () => {
+    expect(refusedPriceRow(prices, new Error('database down'))).toBe(2);
+    expect(refusedPriceRow(prices, validationError(['changes', 7, 'id'], 'no'))).toBe(2);
+    expect(refusedPriceRow(prices, new AppError(409, 'X', 'x'))).toBe(2);
   });
 });
