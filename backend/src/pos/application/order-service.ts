@@ -6,7 +6,7 @@ import { idempotencyKeyOf, requestHash } from '../../platform/idempotency/idempo
 import type { Page } from '../../inventory/domain/paging.js';
 import {
   addLinesSchema, availabilitySchema, requireDeliveryCustomer, boardQuerySchema, createOrderSchema, daysQuerySchema, doneSchema, lineIdsSchema,
-  ordersQuerySchema, settingsSchema, orderFiltersSchema, cancellationsQuerySchema,
+  ordersQuerySchema, settingsSchema, orderFiltersSchema, cancellationsQuerySchema, withoutApproverPassword,
 } from '../domain/order-schemas.js';
 import type {
   BusinessDay, KdsBoard, KdsTicket, OrderCancellationRow, OrderListSummary, OrderSettings, PosOrder, PosOrderListRow, PosOrderRow, PosStart,
@@ -21,6 +21,7 @@ import { TicketOutOfScope, type DepartmentCounts, type OrderAnswer, type PosOrde
 import { useSpareSchema } from '../domain/approval-schemas.js';
 import type { Spare } from '../domain/approval-types.js';
 import { emptyBodySchema } from '../domain/pay-schemas.js';
+import { orderDiscountApproval, withoutApprover, type CounterApproval } from './approver-port.js';
 import { viewHistoryEvent, type OrderHistory } from '../domain/order-history.js';
 
 /** Mahir 2.3: the most orders one CSV export holds (contract 4: "row cap"); the shared export limit since 5.5. */
@@ -79,8 +80,8 @@ export class OrderService {
     return this.repository.listDays(daysQuerySchema.parse(query ?? {}), auth);
   }
 
-  /** 6.5: Idempotency-Key required; the request hash covers the route and the body as sent. */
-  createOrder(context: unknown, body: unknown, keyHeader: string | string[] | undefined): Promise<OrderAnswer> {
+  /** 6.5: Idempotency-Key required; the request hash covers the route and the body as sent (Mahir 1.8: without an approver's password). */
+  async createOrder(context: unknown, body: unknown, keyHeader: string | string[] | undefined, counter?: CounterApproval): Promise<OrderAnswer> {
     const auth = requirePermission(context, 'pos.order.create');
     const key = idempotencyKeyOf(keyHeader);
     // Mahir 1.7 (contract 13 Q-2, PKQ-113): a Market Delivery order may be sent unpaid (replaces 1.3 D-6); its customer is
@@ -88,10 +89,14 @@ export class OrderService {
     const input = requireDeliveryCustomer(createOrderSchema.parse(body));
     // PKQ-41 (6.4): a change of the charge in the cart needs pos.delivery.charge.edit.
     if (input.delivery_charge_change) requirePermission(auth, 'pos.delivery.charge.edit');
-    // POS-5 (5.2, O-17): an order discount with the order only for a holder of pos.discount.approve.
-    if (input.discount) requirePermission(auth, 'pos.discount.approve');
+    const retry = { key, hash: requestHash('CREATE', withoutApproverPassword(body)) };
+    // POS-5 (5.2, O-17) and Mahir 1.8 (D-3): who may send an order discount with the order.
     // A Market Delivery customer without credit answers 409 CREDIT_NOT_ALLOWED with the customer's row: narrowed as on Pay & Send.
-    return withCreditView(auth, async () => viewAnswer(auth, await this.repository.createOrder(input, { key, hash: requestHash('CREATE', body) }, auth)));
+    return withCreditView(auth, async () => {
+      const approval = await orderDiscountApproval(auth, input.discount, counter, () => this.repository.findCreateReplay(retry, auth));
+      const answer = 'replay' in approval ? approval.replay : await this.repository.createOrder(withoutApprover(input), retry, auth, approval.approvedBy);
+      return viewAnswer(auth, answer);
+    });
   }
 
   addLines(context: unknown, id: unknown, body: unknown, keyHeader: string | string[] | undefined): Promise<OrderAnswer> {

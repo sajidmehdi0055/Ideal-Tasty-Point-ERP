@@ -18,6 +18,8 @@ import { applyRuntimeGrants } from './helpers/runtime-grants.js';
  */
 const MIGRATION = '202612310070_inventory_wastage';
 const MAIN_HEAD = '202612310060_deal_cancel_addons';
+/** The newest migration file: later slices (e.g. Mahir 1.8) follow 5.5 and are rolled back first so a Down targets 5.5 itself. */
+const NEWEST = readdirSync('migrations').filter(name => name.endsWith('.sql')).sort().at(-1)!.replace(/\.sql$/, '');
 const h = createHarness('wst55db');
 let f: Awaited<ReturnType<typeof rcp1Fixtures>>;
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -103,9 +105,9 @@ beforeAll(async () => {
 afterAll(() => h.tearDown());
 
 describe('migration (contract 3, 3.4)', () => {
-  it('is the latest; Down without wastage data removes only 5.5 and keeps stock, menu and recipes; upgrade from main\'s head; re-run is a no-op', async () => {
+  it('later slices rolled back first; Down without wastage data removes only 5.5 and keeps stock, menu and recipes; upgrade from main\'s head; re-run is a no-op', async () => {
     const latest = async () => (await h.admin.query('SELECT name FROM pgmigrations ORDER BY run_on DESC, id DESC LIMIT 1')).rows[0].name;
-    // Later slices (e.g. Mahir 3.4) are rolled back first so the Down below targets 5.5 itself.
+    expect(await latest()).toBe(NEWEST);
     await runAuthoritativeMigrateDownTo(connectionString(), h.schema, MIGRATION);
     expect(await latest()).toBe(MIGRATION);
     const data = async () => ({
@@ -128,6 +130,7 @@ describe('migration (contract 3, 3.4)', () => {
     expect(await data()).toEqual({ ...before, seeds: [] });
     await runAuthoritativeMigrate(connectionString(), h.schema);
     await applyRuntimeGrants(h.admin, h.role, h.schema);
+    expect(await latest()).toBe(NEWEST);
     expect(await h.count('SELECT count(*) AS n FROM pgmigrations WHERE name = $1', [MIGRATION])).toBe(1);
     expect(await data()).toEqual(before);
     const names = async () => (await h.admin.query('SELECT name FROM pgmigrations ORDER BY name')).rows.map((r: Json) => r.name);
@@ -160,8 +163,8 @@ describe('migration (contract 3, 3.4)', () => {
       await admin.query(`CREATE SCHEMA ${schema}`);
       await runAuthoritativeMigrate(connectionString(), schema, undefined, mainDir);
       const before = await shape();
-      await runAuthoritativeMigrate(connectionString(), schema);
-      await runAuthoritativeMigrateDownTo(connectionString(), schema, MIGRATION);
+      // Up to 5.5 only (later slices follow it), so each single Down below is 5.5's own.
+      await runAuthoritativeMigrate(connectionString(), schema, MIGRATION);
       const up = await phrases();
       expect(up.check).toContain(`'SALE'::text, 'WASTAGE'::text]`);
       expect(up.fn).toContain(`NOT IN ('TRANSFER_OUT', 'TRANSFER_EXCESS_OUT', 'SALE', 'WASTAGE')`);
@@ -179,8 +182,7 @@ describe('migration (contract 3, 3.4)', () => {
         EXECUTE replace(src, '''SALE'')', '''SALE'', ''PRODUCTION_INPUT'')');
       END $$`);
       const with54 = await phrases();
-      await runAuthoritativeMigrate(connectionString(), schema);
-      await runAuthoritativeMigrateDownTo(connectionString(), schema, MIGRATION);
+      await runAuthoritativeMigrate(connectionString(), schema, MIGRATION);
       const both = await phrases();
       expect(both.check).toContain(`'SALE'::text, 'WASTAGE'::text, 'PRODUCTION_INPUT'::text]`);
       expect(both.fn).toContain(`NOT IN ('TRANSFER_OUT', 'TRANSFER_EXCESS_OUT', 'SALE', 'WASTAGE', 'PRODUCTION_INPUT')`);
@@ -399,7 +401,11 @@ describe('database rules (contract 3.1, 3.4) as the schema owner', () => {
     await runAuthoritativeMigrateDownTo(connectionString(), h.schema, MIGRATION);
     await expect(runAuthoritativeMigrateDown(connectionString(), h.schema)).rejects.toThrow(/Rollback of slice 5\.5 refused/);
     expect(await h.count(`SELECT count(*) AS n FROM pgmigrations WHERE name = $1`, [MIGRATION])).toBe(1);
-  }, 60_000);
+    expect((await h.admin.query('SELECT name FROM pgmigrations ORDER BY run_on DESC, id DESC LIMIT 1')).rows[0].name).toBe(MIGRATION);
+    // Later slices back up for the tests that follow.
+    await runAuthoritativeMigrate(connectionString(), h.schema);
+    await applyRuntimeGrants(h.admin, h.role, h.schema);
+  }, 120_000);
 });
 
 describe('POS-5 spare rows through pos_spare_wastage_read (contract 1.7, D-11)', () => {

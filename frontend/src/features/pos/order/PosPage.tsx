@@ -13,7 +13,7 @@ import { useExtraLiveTopics } from '../../notifications/NotificationsProvider';
 import { newIdempotencyKey } from '../../stock/receiving/idempotency';
 import { addOrderLines, createOrder, discardDraft, getCustomer, getOrder, getPosStart, holdDraft, lookupCustomers, printUnpaidBill, resumeDraft } from '../api';
 import { readSellingMenu, useSellingMenu } from '../menu-cache';
-import { COVERS_RANGE_MESSAGE, describePosError, HOLD_TEXT, PLACE_TEXT, WAITER_TEXT } from '../messages';
+import { COVERS_RANGE_MESSAGE, describeApproverError, describePosError, HOLD_TEXT, PLACE_TEXT, WAITER_TEXT } from '../messages';
 import type {
   AddLinesBody,
   CounterCustomer,
@@ -37,7 +37,9 @@ import type {
 import { computeBill, formatRs, paisaOf } from '../money';
 import { isOutsideTiming, karachiClock, timingText } from '../timing';
 import { isDeliveryLike, ORDER_TYPE_LABELS, paysFirst } from '../order-types';
+import { ApproverDialog } from '../approvals/ApproverDialog';
 import { DiscountDialog, type CartDiscount } from '../approvals/DiscountDialog';
+import { cartDiscountSummary, type ApproverCredentials, type ApproverSummary } from '../approvals/use-approver-entry';
 import { discountAmount } from '../approvals/discount-math';
 import { SparesDialog } from '../approvals/SparesDialog';
 import { DeliveryChargeDialog } from '../riders/DeliveryChargeDialog';
@@ -89,7 +91,7 @@ import { DeliveryList } from '../lists/DeliveryList';
 import { Dispatcher } from '../lists/Dispatcher';
 import { DueOrders } from '../lists/DueOrders';
 import { SellPanel } from './SellPanel';
-import { clearPendingSend, loadCounterId, loadPendingSend, saveCounterId, savePendingSend, type PendingPay, type PendingSend } from './send-store';
+import { clearPendingSend, loadCounterId, loadPendingSend, saveCounterId, savePendingSend, withoutApproverPassword, type PendingPay, type PendingSend } from './send-store';
 import { orderHandle, orderLabel, shortDate, TouchButton } from './shared';
 import { usePosBoard } from './use-board';
 import { retryable, SEND_TIMEOUT_MS, withTimeout } from './send-utils';
@@ -132,6 +134,7 @@ export function PosPage() {
 }
 
 type SendPending = Extract<PendingSend, { kind: 'CREATE' | 'ADD_LINES' }>;
+type CreatePending = Extract<PendingSend, { kind: 'CREATE' }>;
 
 type StartState = { status: 'loading' } | { status: 'error'; error: unknown } | { status: 'live'; start: PosStart; offsetMs: number };
 
@@ -169,6 +172,8 @@ function PosScreen() {
     creditOnly?: CreditOnly | null;
     /** Mahir 1.7 (F-4): Cash & Send. */
     quick?: 'CONFIRM';
+    /** Mahir 1.8 (F-5): a Cashier's cart discount: Pay opens the approver popup first. */
+    counterApproval?: ApproverSummary;
   } | null>(null);
   /** Credit requests waiting for an approval, asked from this screen: followed on the live rows (9.2 step 6). */
   const [watching, setWatching] = useState<
@@ -293,6 +298,11 @@ function PosScreen() {
   /** POS-5 (5.2): the order discount given in the cart by a holder of `pos.discount.approve`, sent with the order. */
   const [cartDiscount, setCartDiscount] = useState<CartDiscount | null>(null);
   const [cartDiscountDialog, setCartDiscountDialog] = useState(false);
+  /**
+   * Mahir 1.8 (D-3, F-4): the new order waiting for the approver's password (Send / Send & Print with a Cashier's
+   * cart discount, or a retry answered 409 APPROVER_PASSWORD_REQUIRED). The kept send never holds the password.
+   */
+  const [approval, setApproval] = useState<{ pending: CreatePending; sentKeys: string[]; summary: ApproverSummary } | null>(null);
   /** Mahir 1.4 (D-6, F-7): adding to a dine-in order: its waiter and covers, prefilled from the order; only changes are sent. */
   const [addFields, setAddFields] = useState<{ waiterId: string; covers: string }>({ waiterId: '', covers: '' });
   const [addErrors, setAddErrors] = useState<Pick<CustomerErrors, 'waiterId' | 'covers'>>({});
@@ -640,7 +650,7 @@ function PosScreen() {
   }
 
   // --- Send (6.5 / 6.6, 11.7) ------------------------------------------------------
-  async function deliver(pending: SendPending, sentKeys: string[]) {
+  async function deliver(pending: SendPending, sentKeys: string[], { fromApprover = false }: { fromApprover?: boolean } = {}) {
     setSending(true);
     setFailure(null);
     try {
@@ -661,7 +671,16 @@ function PosScreen() {
           error instanceof ApiError && error.code === 'TIMEOUT'
             ? error.message
             : 'The order did not reach the server (or its answer was lost). Retry sends the same order again safely — it is never taken twice.';
-        setFailure({ message, pending });
+        // Mahir 1.8 (S-4): the send kept for Retry has no password; the retry asks for it again (409 below).
+        setFailure({ message, pending: withoutApproverPassword(pending) });
+        return;
+      }
+      // Mahir 1.8 (F-1): an approver refusal stays in the popup (same key, the kept send has no password).
+      if (fromApprover && describeApproverError(error) !== null) throw error;
+      // Mahir 1.8 (F-4): a retry (or a reload's "Send again") without the password: the popup opens with the same key.
+      if (pending.kind === 'CREATE' && error instanceof ApiError && error.code === 'APPROVER_PASSWORD_REQUIRED' && pending.body.discount) {
+        setRestored(null);
+        setApproval({ pending: withoutApproverPassword(pending), sentKeys, summary: cartDiscountSummary(pending.body.discount, null) });
         return;
       }
       clearPendingSend();
@@ -797,7 +816,9 @@ function PosScreen() {
           }
         : {}),
       // POS-5 (5.2): the order discount, its money as shown (recomputed on the cart total now).
-      ...(cartDiscountNow ? { discount: cartDiscountNow } : {}),
+      ...(cartDiscountNow
+        ? { discount: { kind: cartDiscountNow.kind, value: cartDiscountNow.value, reason: cartDiscountNow.reason, expected_amount: cartDiscountNow.expected_amount } }
+        : {}),
       menu_version: index.menu.menu_version,
       expected_total: total,
       lines: entries.map(entry => toCartLine(entry, index)),
@@ -828,8 +849,22 @@ function PosScreen() {
     const bodyText = JSON.stringify(pending.body);
     if (!keyRef.current || keyRef.current.body !== bodyText) keyRef.current = { key: newIdempotencyKey(), body: bodyText };
     pending = { ...pending, key: keyRef.current.key };
+    // Mahir 1.8 (D-3, F-4): a Cashier's cart discount: the call is made from the approver popup (the key is kept across tries).
+    if (pending.kind === 'CREATE' && pending.body.discount && cartDiscountNow?.approval === 'COUNTER') {
+      setApproval({ pending, sentKeys, summary: cartDiscountSummary(pending.body.discount, bill.total) });
+      return;
+    }
     savePendingSend(pending);
     void deliver(pending, sentKeys);
+  }
+
+  /** Mahir 1.8 (F-1, F-4): the approver typed his user name and password: the one call with `discount.approver`. */
+  async function sendApproved(credentials: ApproverCredentials) {
+    if (!approval?.pending.body.discount) return;
+    const pending: CreatePending = { ...approval.pending, body: { ...approval.pending.body, discount: { ...approval.pending.body.discount, approver: credentials } } };
+    savePendingSend(pending);
+    await deliver(pending, approval.sentKeys, { fromApprover: true });
+    setApproval(null);
   }
 
   /**
@@ -854,10 +889,15 @@ function PosScreen() {
   // POS-4 (5.1, 14.2): a delivery's charge is a line of its own, in the tax base.
   const cartArea = isDeliveryLike(orderType) && customer.areaId ? (areas.find(area => area.id === customer.areaId && area.active) ?? null) : null;
   const deliveryCharge: Money = mode.kind === 'NEW' && cartArea ? (chargeChange?.charge ?? cartArea.delivery_charge) : '0.00';
-  const canGiveDiscount = (start?.can?.discount ?? null) === 'DIRECT';
+  // Mahir 1.8 (D-3, F-3): the cart's Discount is offered to a giver (DIRECT) and to a Cashier (REQUEST: approved at Send / Pay).
+  const discountRight = start?.can?.discount ?? null;
+  const canCartDiscount = discountRight === 'DIRECT' || discountRight === 'REQUEST';
+  const cartApproval: CartDiscount['approval'] = discountRight === 'DIRECT' ? 'SELF' : 'COUNTER';
   // The cart's order discount follows the cart: its money is recomputed on the items now (5.2, never the delivery charge).
   const cartDiscountNow: CartDiscount | null =
-    canGiveDiscount && mode.kind === 'NEW' && cartDiscount ? { ...cartDiscount, expected_amount: discountAmount(total, cartDiscount.kind, cartDiscount.value) } : null;
+    canCartDiscount && mode.kind === 'NEW' && cartDiscount
+      ? { ...cartDiscount, approval: cartApproval, expected_amount: discountAmount(total, cartDiscount.kind, cartDiscount.value) }
+      : null;
   const discountMoney = cartDiscountNow?.expected_amount ?? '0.00';
   const bill = useMemo(
     () => computeBill(total, start?.bill_settings ?? null, deliveryCharge, '0.00', discountMoney),
@@ -892,6 +932,8 @@ function PosScreen() {
       },
       sentKeys: entries.map(entry => entry.key),
       ...(quick ? { quick } : {}),
+      // Mahir 1.8 (F-5): the PayDialog shows the new total itself.
+      ...(cartDiscountNow?.approval === 'COUNTER' && body.discount ? { counterApproval: cartDiscountSummary(body.discount, null) } : {}),
     });
   }
 
@@ -1057,11 +1099,12 @@ function PosScreen() {
             onChangeCharge: canEditCharge && cartArea && paisaOf(cartArea.delivery_charge) > 0n ? () => setChargeDialog(true) : null,
           }}
           discount={
-            canGiveDiscount && mode.kind === 'NEW'
+            canCartDiscount && mode.kind === 'NEW'
               ? {
                   amount: cartDiscountNow ? cartDiscountNow.expected_amount : null,
                   label: cartDiscountNow ? (cartDiscountNow.kind === 'PERCENT' ? `${cartDiscountNow.value.replace(/\.00$/, '')} %` : null) : null,
                   onEdit: () => setCartDiscountDialog(true),
+                  approvalNeeded: cartDiscountNow?.approval === 'COUNTER',
                 }
               : null
           }
@@ -1558,6 +1601,7 @@ function PosScreen() {
             deliveryCharge,
             settings: liveStart.bill_settings ?? null,
             current: cartDiscount,
+            approval: cartApproval,
             onApply: next => {
               setCartDiscount(next);
               touched();
@@ -1565,6 +1609,19 @@ function PosScreen() {
             },
           }}
           onClose={() => setCartDiscountDialog(false)}
+        />
+      ) : null}
+
+      {approval ? (
+        <ApproverDialog
+          summary={approval.summary}
+          initialUsername={approval.pending.body.discount?.approver?.username ?? ''}
+          onSubmit={sendApproved}
+          onClose={() => {
+            // Nothing was written with this key (no answer stored before the password): the kept send goes.
+            clearPendingSend();
+            setApproval(null);
+          }}
         />
       ) : null}
 
@@ -1671,6 +1728,7 @@ function PosScreen() {
           resume={pay.resume}
           quick={pay.quick}
           retry={pay.retry}
+          counterApproval={pay.counterApproval}
           methods={liveStart.payment_methods ?? []}
           billSettings={liveStart.bill_settings ?? { tax: null, receipt_header: null, receipt_footer: null }}
           canCredit={canCredit}

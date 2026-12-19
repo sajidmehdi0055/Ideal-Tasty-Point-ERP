@@ -26,7 +26,10 @@ export type PayLaterResult =
  * Permissions and request shapes are checked by the services first.
  */
 export interface PosPaymentRepository {
-  payAndSend(body: { order: CreateOrderInput; payment: PaymentInput }, retry: RetryKey, auth: AuthContext): Promise<PayAndSendResult>;
+  /** `approvedBy`: Mahir 1.8, the approver of a Cashier's order discount, checked by Identity before the call. */
+  payAndSend(body: { order: CreateOrderInput; payment: PaymentInput }, retry: RetryKey, auth: AuthContext, approvedBy?: string | null): Promise<PayAndSendResult>;
+  /** Mahir 1.8 (B-6): the stored answer of this key and hash, read-only, or null. */
+  findPayAndSendReplay(retry: RetryKey, auth: AuthContext): Promise<PayAndSendResult | null>;
   payLater(orderId: string, payment: PaymentInput, retry: RetryKey, auth: AuthContext): Promise<PayLaterResult>;
   orderBill(orderId: string, auth: AuthContext): Promise<{ bill: Bill | null; receipt: Receipt }>;
   getBill(id: string, auth: AuthContext): Promise<{ bill: Bill; receipt: Receipt }>;

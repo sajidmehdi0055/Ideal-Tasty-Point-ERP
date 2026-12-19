@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { boolParam, idSchema } from '../../platform/validation/schemas.js';
 import { cursorParam, searchParam, timestampText } from './paging.js';
 import { codePoints, hasVisible, noRefused, plainText, stripVariationSelectors } from '../../platform/text/plain-text.js';
+import { recipeGroupFilterSchema, type RecipeGroupRef } from './recipe-group.js';
 
 /**
  * RCP-1 menu recipes (docs/engineering/rcp-1-prd-0-contract.md 5, 8.2 – 8.4).
@@ -55,6 +56,8 @@ export const recipeListQuerySchema = z.object({
   kind: z.enum(RECIPE_TARGET_KINDS).default('SIZE'),
   state: z.enum(RECIPE_STATES).optional(),
   department_id: idSchema.optional(),
+  /** 5.2: a recipe group, or `none` (no group). */
+  group_id: recipeGroupFilterSchema.optional(),
   active: boolParam.default(true),
   search: searchParam.optional(),
   limit: recipeLimitParam.default(RECIPE_PAGE_DEFAULT),
@@ -232,6 +235,8 @@ export interface RecipeListRow {
   active_version: { id: string; version_no: number; line_count: number; effective_from: string; uses_no_stock: boolean; output_quantity: Qty | null } | null;
   waiting_change: { id: string; version_no: number; proposed_by_name: string; proposed_at: string } | null;
   has_inactive_item: false;
+  /** 5.2 (additive): the recipe's current group; null without one. */
+  group: RecipeGroupRef | null;
 }
 
 export interface RecipeSummary {
@@ -298,6 +303,8 @@ export interface RecipeDetail {
   can_decide: boolean;
   can_withdraw: boolean;
   server_time: string;
+  /** 5.2 (additive): the recipe's current group; null without one. */
+  group: RecipeGroupRef | null;
 }
 
 export interface RecipeVersionSummary {

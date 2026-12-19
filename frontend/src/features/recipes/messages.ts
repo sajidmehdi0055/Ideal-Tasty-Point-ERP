@@ -25,6 +25,10 @@ const TEXT: Record<string, string> = {
   BATCH_ITEM_NOT_WIP: 'A batch recipe is only for a WIP / semi-finished item.',
   ITEM_INACTIVE: 'This WIP item is switched off, so its batch recipe cannot change.',
   RECIPE_CYCLE: 'A line uses this batch item itself (directly or through another batch recipe) — a recipe cannot contain itself.',
+  // Mahir 5.2 recipe groups (mahir-5.2-recipe-tools-contract.md 3).
+  RECIPE_GROUP_NOT_FOUND: 'This recipe group no longer exists in your branch. Reload the page.',
+  RECIPE_GROUP_INACTIVE: 'This recipe group is switched off, so it cannot be given to a recipe. Choose another.',
+  DUPLICATE_RECIPE_GROUP_NAME: 'A recipe group with this name already exists in this branch.',
 };
 
 export function describeRecipeError(error: unknown, batch = false): string {

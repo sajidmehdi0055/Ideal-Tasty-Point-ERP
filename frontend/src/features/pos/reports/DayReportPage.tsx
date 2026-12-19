@@ -9,7 +9,7 @@ import { can, NO_PERMISSION_MESSAGE } from '../../../lib/auth-types';
 import { formatTime } from '../../../lib/format';
 import { downloadDayCsv, getBillSettings, getDayReport, listDays } from '../api';
 import { STAGE_TEXT } from '../approvals/parts';
-import { describePosError, unpaidPrintText } from '../messages';
+import { APPROVER_TEXT, describePosError, unpaidPrintText } from '../messages';
 import { formatMoney, paisaOf } from '../money';
 import { ORDER_TYPE_LABELS } from '../order/shared';
 import { PrintPortal, usePrintOnce } from '../pay/receipt/print';
@@ -474,7 +474,7 @@ function ReportBody({ report, seesCustomers }: { report: DayReport; seesCustomer
               label: 'Asked / approved',
               render: row => (
                 <span>
-                  {row.requested_by_name} / {row.approved_by_name ? `${row.approved_by_name} (AR-${row.approval_request_number ?? ''})` : 'direct'}
+                  {row.requested_by_name} / {row.approved_by_name ? `${row.approved_by_name} (${row.approval_request_number === null ? APPROVER_TEXT.counterLabel : `AR-${row.approval_request_number}`})` : 'direct'}
                   {row.status === 'REMOVED' ? <span className="block text-[12px] text-ink-secondary">removed by {row.removed_by_name}: {row.remove_reason}</span> : null}
                 </span>
               ),

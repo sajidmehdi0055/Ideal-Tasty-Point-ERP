@@ -9,6 +9,8 @@ export const AUDIT_EVENTS = [
   'PERMISSIONS_CHANGED', 'APPROVAL_PHONE_STARTED', 'APPROVAL_PHONE_ENDED', 'SESSION_REVOKED',
   // POS-2 (pos-2-contract.md 4.4, 5.7): a department screen's refused request.
   'STATION_ACCESS_REFUSED',
+  // Mahir 1.8 (mahir-1.8-discount-popup-contract.md 4 S-7): an approver's password accepted on another user's screen.
+  'APPROVER_VERIFIED',
 ] as const;
 export type AuditEventType = typeof AUDIT_EVENTS[number];
 

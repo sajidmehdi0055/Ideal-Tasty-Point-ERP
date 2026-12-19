@@ -29,6 +29,7 @@ import { PgPosPaymentRepository } from '../../../src/pos/persistence/pg-pos-paym
 import { PgPosRiderRepository } from '../../../src/pos/persistence/pg-pos-rider-repository.js';
 import { PgPosDraftRepository } from '../../../src/pos/persistence/pg-pos-draft-repository.js';
 import { PgPosApprovalRepository } from '../../../src/pos/persistence/pg-pos-approval-repository.js';
+import { PgImportRepository } from '../../../src/data-import/persistence/pg-import-repository.js';
 import { applyRuntimeGrants } from './runtime-grants.js';
 import { runAuthoritativeMigrate } from './migrate-cli.js';
 
@@ -46,7 +47,7 @@ export interface SseEvent { id: string | undefined; event: string; data: Record<
 export type Method = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
 export interface User { id: string; username: string; token: string; cookie: string }
 
-export function createHarness(prefix: string, options: { clock?: { now: Date | null } } = {}) {
+export function createHarness(prefix: string, options: { clock?: { now: Date | null }; quickTestLogin?: boolean } = {}) {
   const connectionString = process.env.TEST_DATABASE_URL;
   if (!connectionString) throw new Error('TEST_DATABASE_URL is required for real PostgreSQL integration tests');
   const suffix = randomUUID().replaceAll('-', '');
@@ -68,11 +69,14 @@ export function createHarness(prefix: string, options: { clock?: { now: Date | n
     purchaseOrderRepository: new PgPurchaseOrderRepository(runtime), stockTransferRepository: new PgStockTransferRepository(runtime),
     requisitionRepository: new PgRequisitionRepository(runtime), stockCountRepository: new PgStockCountRepository(runtime),
     recipeRepository: new PgRecipeRepository(runtime), productionRepository: new PgProductionRepository(runtime),
-    wastageRepository: new PgWastageRepository(runtime),
+    wastageRepository: new PgWastageRepository(runtime), importRepository: new PgImportRepository(runtime),
     posRepository: new PgPosRepository(runtime), posOrderRepository: new PgPosOrderRepository(runtime),
     posPaymentRepository: new PgPosPaymentRepository(runtime), posRiderRepository: new PgPosRiderRepository(runtime),
     posApprovalRepository: new PgPosApprovalRepository(runtime), posDraftRepository: new PgPosDraftRepository(runtime),
-    identity: { repository: identityRepository, config, ...(clock ? { clock: () => clock.now ?? new Date() } : {}) },
+    identity: {
+      repository: identityRepository, config, ...(clock ? { clock: () => clock.now ?? new Date() } : {}),
+      ...(options.quickTestLogin ? { quickTestLogin: true } : {}),
+    },
     notifications: {
       pool: runtime, directory: identityRepository, node: 'main', worker: false, workerPollMs: 200,
       stream: { recheckMs: 60_000, pollMs: 30_000, pingMs: 5000 },

@@ -4,6 +4,8 @@ import type {
   RecipeChangeRow, RecipeChangesQuery, RecipeDecisionInput, RecipeDetail, RecipeListQuery, RecipeListRow, RecipeRate, RecipeReview,
   RecipeSaveInput, RecipeSaveResult, RecipeSummary, RecipeTargetRef, RecipeVersionSummary, RecipeVersionsQuery,
 } from '../domain/recipe.js';
+import type { RecipeGroup, RecipeGroupRef } from '../domain/recipe-group.js';
+import type { BranchNamedListRepository } from './branch-named-list-service.js';
 
 /** What the caller's permissions allow (the service decides them; the repository reads the user row for the role). */
 export interface RecipeAccess {
@@ -40,4 +42,12 @@ export interface RecipeRepository {
   decide(versionId: string, input: RecipeDecisionInput, auth: AuthContext, access: RecipeAccess): Promise<RecipeReview>;
   withdraw(versionId: string, auth: AuthContext, access: RecipeAccess): Promise<RecipeReview>;
   rates(itemIds: string[], auth: AuthContext): Promise<RecipeRate[]>;
+  /**
+   * 5.2: sets (or clears, null) the group of the target's recipe head; no version, no approval. A target without a
+   * head gets one (no version). The same value writes nothing. 404 RECIPE_TARGET_NOT_FOUND / RECIPE_GROUP_NOT_FOUND,
+   * 409 RECIPE_GROUP_INACTIVE (a switched-off group is never given), 409 BATCH_ITEM_NOT_WIP.
+   */
+  setGroup(target: RecipeTargetRef, groupId: string | null, auth: AuthContext): Promise<{ group: RecipeGroupRef | null }>;
+  /** 5.2: the branch's recipe groups (a branch named list); absent in apps built without PostgreSQL. */
+  readonly groups?: BranchNamedListRepository<RecipeGroup>;
 }

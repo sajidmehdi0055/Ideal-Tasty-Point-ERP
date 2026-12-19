@@ -32,7 +32,24 @@ export interface RecipeListRow {
   active_version: { id: string; version_no: number; line_count: number; effective_from: string; uses_no_stock: boolean; output_quantity: Qty | null } | null;
   waiting_change: { id: string; version_no: number; proposed_by_name: string; proposed_at: string } | null;
   has_inactive_item: false;      // always false today (items cannot be switched off while in a recipe, 3.13); kept for the archive feature
+  /** Mahir 5.2: the recipe's current group (null = none). */
+  group: RecipeGroupRef | null;
 }
+
+/**
+ * Mahir 5.2 recipe groups (docs/engineering/mahir-5.2-recipe-tools-contract.md 3.1):
+ * a branch list, switched off instead of deleted; one optional group per recipe head.
+ */
+export interface RecipeGroup {
+  id: string;
+  name: string;
+  active: boolean;
+  /** Recipes whose current group it is. */
+  recipe_count: number;
+  created_at: string;
+  updated_at: string;
+}
+export interface RecipeGroupRef { id: string; name: string; active: boolean }
 
 export interface RecipeSummary {
   sizes: { total_active: number; missing: number; waiting: number };
@@ -98,6 +115,8 @@ export interface RecipeDetail {
   /** The caller proposed the waiting change. */
   can_withdraw: boolean;
   server_time: string;
+  /** Mahir 5.2: the recipe's current group (null = none); set without a version or approval. */
+  group: RecipeGroupRef | null;
 }
 
 export interface RecipeVersionSummary {

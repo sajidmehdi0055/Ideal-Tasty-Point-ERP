@@ -26,7 +26,7 @@ import { readOrderFigures, readOrderMoney } from './pos5-sql.js';
 import { approvalPending, orderCancelled, orderWrittenOff } from './pos5-common.js';
 import { mapDeliveryAreaRace } from './pg-pos-order-repository.js';
 import { ORDER_ROW_FROM, ORDER_ROW_SELECT, readOrder, readOrderRow, toOrderRow, type OrderRowDb } from './order-sql.js';
-import { claimRetryIdentity, createOrderInTransaction, withVersions, type RetryIdentity } from './order-write.js';
+import { claimRetryIdentity, createOrderInTransaction, findRetryIdentity, withVersions, type RetryIdentity } from './order-write.js';
 import { billReceipt, readBill, readBillOfOrder, unpaidReceipt } from './receipt-sql.js';
 
 /**
@@ -127,8 +127,17 @@ async function payAndSendReplay(client: Db, auth: AuthContext, orderId: string):
 }
 
 /** 7.1: retry identity -> own shift -> context and plan -> createOrderInTransaction (unchanged) -> bill or request -> live LAST. */
+/** Mahir 1.8 (B-6): the stored answer of this key and hash, read-only, or null (another hash: 409 IDEMPOTENCY_CONFLICT). */
+export async function findPayAndSendReplay(pool: Pool, auth: AuthContext, retry: RetryIdentity): Promise<PayAndSendAnswer | null> {
+  return withRetriedTransaction(pool, async client => {
+    const stored = await findRetryIdentity(client, auth, retry);
+    return stored ? payAndSendReplay(client, auth, stored) : null;
+  });
+}
+
+/** `approvedBy`: Mahir 1.8, the approver of a Cashier's order discount, checked by Identity before this transaction. */
 export async function payAndSend(pool: Pool, auth: AuthContext, body: { order: CreateOrderInput; payment: PaymentInput }, retry: RetryIdentity,
-  mapMenuRace: <T>(work: () => Promise<T>) => Promise<T>): Promise<PayAndSendAnswer> {
+  mapMenuRace: <T>(work: () => Promise<T>) => Promise<T>, approvedBy: string | null = null): Promise<PayAndSendAnswer> {
   return mapPaymentRace(pool, auth.branchId, () => mapDeliveryAreaRace(pool, auth.branchId, body.order.delivery_area_id, () => mapMenuRace(() => withRetriedTransaction(pool, async client => {
     const stored = await claimRetryIdentity(client, auth, retry);
     if (stored) return payAndSendReplay(client, auth, stored);
@@ -142,7 +151,7 @@ export async function payAndSend(pool: Pool, auth: AuthContext, body: { order: C
     const plan = validatePlan(body.payment, context, auth);
     // Mahir 1.3 (7.1, PKQ-104): a Market Delivery bill is one CREDIT part for the order's own customer; before the order insert.
     assertMarketDeliveryPlan(body.order, plan);
-    const created = await createOrderInTransaction(client, { body: body.order, retry }, auth);
+    const created = await createOrderInTransaction(client, { body: body.order, retry, approvedBy }, auth);
     // POS-4 (5.1): the bill takes the order's charge (the area's, or the cart's change, written right after the order insert);
     // POS-5 (5.2): and the order discount given with it.
     const money = await readOrderMoney(client, created.order.id);

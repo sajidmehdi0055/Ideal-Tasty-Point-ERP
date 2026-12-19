@@ -11,7 +11,7 @@ import type { Receipt } from '../domain/pay-types.js';
 import type { DayReport } from '../domain/report-types.js';
 import { decideApproval, getApprovalRequest, listApprovalRequests, withdrawApproval } from './approval-store.js';
 import { cancelOrder } from './cancel-write.js';
-import { giveDiscount, removeDiscount } from './discount-write.js';
+import { findDiscountReplay, giveDiscount, removeDiscount, type DiscountMode } from './discount-write.js';
 import { readRefund } from './pos5-sql.js';
 import type { RetryKey } from './pos5-common.js';
 import { refundBill, refundReceipt } from './refund-write.js';
@@ -29,8 +29,12 @@ import { printUnpaidBill } from './unpaid-print.js';
 export class PgPosApprovalRepository {
   constructor(private readonly pool: Pool) {}
 
-  giveDiscount(orderId: string, body: DiscountBody, retry: RetryKey, mode: 'DIRECT' | 'REQUEST', auth: AuthContext) {
+  giveDiscount(orderId: string, body: Omit<DiscountBody, 'approver'>, retry: RetryKey, mode: DiscountMode, auth: AuthContext) {
     return giveDiscount(this.pool, auth, orderId, body, retry, mode);
+  }
+  /** Mahir 1.8 (B-6): the stored answer of this key and hash, read-only, or null. */
+  findDiscountReplay(orderId: string, retry: RetryKey, auth: AuthContext) {
+    return findDiscountReplay(this.pool, auth, orderId, retry);
   }
   removeDiscount(id: string, reason: string, auth: AuthContext) { return removeDiscount(this.pool, auth, id, reason); }
   cancel(orderId: string, body: CancelBody, retry: RetryKey, mode: 'DIRECT' | 'REQUEST', auth: AuthContext) {

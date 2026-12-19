@@ -117,6 +117,8 @@ describe('S-01 real PostgreSQL migration and persistence', () => {
       '202612310050_addon_group_rules',
       '202612310060_deal_cancel_addons',
       '202612310070_inventory_wastage',
+      '202612310090_inventory_recipe_tools',
+      '202612310100_pos_counter_discount_approval',
       '202612310110_menu_food_timing',
     ]);
     // Re-running the same authoritative command against an up-to-date schema

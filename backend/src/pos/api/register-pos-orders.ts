@@ -5,6 +5,8 @@ import { sendPage } from '../../inventory/api/paging-reply.js';
 import type { PosOrderRepository } from '../application/order-repository.js';
 import { KdsService, OrderService, type StationRefusalPort } from '../application/order-service.js';
 import { MENU_VERSION_HEADER } from './register-pos.js';
+import type { ApproverVerifier } from '../application/approver-port.js';
+import { requestMeta } from '../../http/request-meta.js';
 
 export type { StationRefusalPort };
 
@@ -17,6 +19,7 @@ type IdParams = { Params: { id: string } };
  */
 export function registerPosOrderRoutes(
   app: FastifyInstance, repository: PosOrderRepository, authProvider: AuthContextProvider, stationRefused: StationRefusalPort,
+  verifier?: ApproverVerifier,
 ) {
   const orders = new OrderService(repository);
   const kds = new KdsService(repository, stationRefused);
@@ -37,7 +40,7 @@ export function registerPosOrderRoutes(
     return reply.send(answer.order);
   };
   app.post('/api/pos/orders', async (request, reply) =>
-    sendOrder(reply, await orders.createOrder(await auth(request), request.body, request.headers['idempotency-key'])));
+    sendOrder(reply, await orders.createOrder(await auth(request), request.body, request.headers['idempotency-key'], { verifier, meta: requestMeta(request) })));
   app.post<IdParams>('/api/pos/orders/:id/lines', async (request, reply) =>
     sendOrder(reply, await orders.addLines(await auth(request), request.params.id, request.body, request.headers['idempotency-key'])));
   app.post<IdParams>('/api/pos/orders/:id/done', async request => orders.done(await auth(request), request.params.id, request.body));

@@ -7,6 +7,8 @@ import type { Bill, Receipt } from '../domain/pay-types.js';
 import type { PayAndSendResult, PayLaterResult, PosPaymentRepository } from './payment-repository.js';
 import { billId, orderId } from './pay-ids.js';
 import { viewAnswer, withCreditView } from './credit-view.js';
+import { orderDiscountApproval, withoutApprover, type CounterApproval } from './approver-port.js';
+import { withoutApproverPassword } from '../domain/order-schemas.js';
 
 /**
  * Pay & Send, pay later, bills and the unpaid list (docs/engineering/pos-3-contract.md
@@ -17,15 +19,21 @@ export class PaymentService {
   constructor(private readonly repository: PosPaymentRepository) {}
 
   /** 6.4: pos.order.create + pos.payment.take (+ pos.payment.credit for a credit part, checked with the methods). */
-  payAndSend(context: unknown, body: unknown, keyHeader: string | string[] | undefined): Promise<PayAndSendResult> {
+  payAndSend(context: unknown, body: unknown, keyHeader: string | string[] | undefined, counter?: CounterApproval): Promise<PayAndSendResult> {
     const auth = requirePermission(requirePermission(context, 'pos.order.create'), 'pos.payment.take');
     const key = idempotencyKeyOf(keyHeader);
     const input = parsePayAndSend(body);
     // PKQ-41 (6.4): a change of the charge in the cart needs pos.delivery.charge.edit.
     if (input.order.delivery_charge_change) requirePermission(auth, 'pos.delivery.charge.edit');
-    // POS-5 (5.2, O-17): an order discount with the order only for a holder of pos.discount.approve.
-    if (input.order.discount) requirePermission(auth, 'pos.discount.approve');
-    return withCreditView(auth, async () => viewAnswer(auth, await this.repository.payAndSend(input, { key, hash: requestHash('PAY_AND_SEND', body) }, auth)));
+    // Mahir 1.8 (contract 6): the hash leaves an approver's password out.
+    const retry = { key, hash: requestHash('PAY_AND_SEND', withoutApproverPassword(body)) };
+    return withCreditView(auth, async () => {
+      // POS-5 (5.2, O-17) and Mahir 1.8 (D-3): who may send an order discount with the order; order, discount and payment in one transaction.
+      const approval = await orderDiscountApproval(auth, input.order.discount, counter, () => this.repository.findPayAndSendReplay(retry, auth));
+      const answer = 'replay' in approval ? approval.replay
+        : await this.repository.payAndSend({ ...input, order: withoutApprover(input.order) }, retry, auth, approval.approvedBy);
+      return viewAnswer(auth, answer);
+    });
   }
 
   payLater(context: unknown, id: unknown, body: unknown, keyHeader: string | string[] | undefined): Promise<PayLaterResult> {

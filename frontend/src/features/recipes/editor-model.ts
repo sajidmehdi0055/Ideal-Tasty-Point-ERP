@@ -113,8 +113,18 @@ export function previewBase(line: EditorLine, packs: PackOption[] | undefined, s
   return factor === null ? null : baseOf(line.quantity, factor);
 }
 
-/** Line errors before saving: an item, a quantity, each item once (12.2 "Duplicate items are flagged at once"). */
-export function lineErrors(lines: EditorLine[], { includeEmpty, batch = false }: { includeEmpty: boolean; batch?: boolean }): Record<string, LineErrors> {
+/** Mahir 5.2: a line of a batch recipe naming the item the batch makes (e.g. after "Copy from…"). */
+export const SELF_ITEM_ERROR = 'This is the item being made — a batch recipe cannot use its own item.';
+
+/**
+ * Line errors before saving: an item, a quantity, each item once (12.2
+ * "Duplicate items are flagged at once"); on a batch recipe (`outputItemId`)
+ * not the item being made.
+ */
+export function lineErrors(
+  lines: EditorLine[],
+  { includeEmpty, batch = false, outputItemId }: { includeEmpty: boolean; batch?: boolean; outputItemId?: string | undefined },
+): Record<string, LineErrors> {
   const errors: Record<string, LineErrors> = {};
   const seen = new Map<string, number>();
   lines.forEach((line, index) => {
@@ -122,6 +132,8 @@ export function lineErrors(lines: EditorLine[], { includeEmpty, batch = false }:
     const errs: LineErrors = {};
     if (!line.item) {
       if (includeEmpty) errs.item = 'Choose a stock item.';
+    } else if (outputItemId !== undefined && line.item.id === outputItemId) {
+      errs.item = SELF_ITEM_ERROR;
     } else if (seen.has(line.item.id)) {
       errs.item = `${line.item.name} is already on line ${(seen.get(line.item.id) ?? 0) + 1} — one line per item.`;
     } else seen.set(line.item.id, index);
@@ -158,6 +170,8 @@ export interface FormState {
   note: string;
   /** Present on a batch recipe (the body becomes `BatchRecipeSaveBody`). */
   batch?: BatchForm | undefined;
+  /** Mahir 5.2: the WIP item a batch recipe makes (a line naming it is refused). */
+  outputItemId?: string | undefined;
 }
 
 export interface FormErrors {
@@ -192,7 +206,7 @@ export function buildBody(
   const filled = state.lines.filter(line => !isBlank(line));
   const batch = state.batch;
   const errors: FormErrors = batch ? batchErrors(batch) : {};
-  const perLine = lineErrors(state.lines, { includeEmpty: true, batch: Boolean(batch) });
+  const perLine = lineErrors(state.lines, { includeEmpty: true, batch: Boolean(batch), outputItemId: state.outputItemId });
   if (Object.keys(perLine).length > 0) errors.lines = perLine;
   if (filled.length === 0 && batch) errors.form = 'Add at least one line — a batch recipe uses stock.';
   else if (filled.length === 0 && !state.usesNoStock) errors.form = 'Add at least one line, or tick "This item uses no stock".';
@@ -239,4 +253,40 @@ export function buildBody(
       ...(note ? { change_note: note } : {}),
     },
   };
+}
+
+/**
+ * Mahir 5.2 "Scale %": every filled quantity × the multiplier (half up to 6
+ * decimals, as "Copy from…"); pack lines keep their pack. A scaled line is
+ * the user's own (no stored base, QA M1). A result of 0 or above 100 000
+ * shows as that line's usual error.
+ */
+export function scaleLines(lines: EditorLine[], multiplier: bigint): EditorLine[] {
+  return lines.map(line =>
+    line.quantity.trim() === '' ? line : { ...line, quantity: multiplyText(line.quantity.trim(), multiplier), stored: undefined },
+  );
+}
+
+/** Mahir 5.2 "Scale %" on a batch recipe: output per batch scales too; extra cost and waste % stay. */
+export function scaleBatchForm(form: BatchForm, multiplier: bigint): BatchForm {
+  return form.output.trim() === '' ? form : { ...form, output: multiplyText(form.output.trim(), multiplier) };
+}
+
+/**
+ * Mahir 5.2 "Copy from…" any recipe into the editor: item, pack, quantity ×
+ * multiplier; waste % only batch → batch (else 0); order types only menu →
+ * menu (else all).
+ */
+export function copiedLines(source: RecipeLine[], sourceBatch: boolean, editorBatch: boolean, multiplier: bigint): EditorLine[] {
+  return linesFromVersion(source, multiplier).map(line => ({
+    ...line,
+    waste: sourceBatch && editorBatch ? line.waste : '0',
+    orderTypes: !sourceBatch && !editorBatch ? line.orderTypes : null,
+  }));
+}
+
+/** Batch → batch: the header is copied, output × multiplier. */
+export function copiedBatchForm(header: BatchHeader, multiplier: bigint): BatchForm {
+  const form = batchFormOf(header);
+  return { ...form, output: multiplyText(header.output_quantity, multiplier) };
 }

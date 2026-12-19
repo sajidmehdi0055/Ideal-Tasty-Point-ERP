@@ -27,8 +27,23 @@ const PART_QUERIES: Record<keyof ImportSnapshot, string> = {
   stockPairs: `SELECT m.item_id, m.location_id, bool_or(m.movement_type = 'OPENING') AS has_opening
     FROM stock_movement m JOIN stock_location l ON l.id = m.location_id
     WHERE l.branch_id = $1 GROUP BY m.item_id, m.location_id ORDER BY m.item_id, m.location_id`,
+  // Mahir 5.2 (mahir-5.2-recipe-tools-contract.md 3.3): what a recipe import reads.
+  recipeTargets: `SELECT target_kind, target_id, menu_item_id, item_code, item_name, size_name, active
+    FROM pos_menu_recipe_target WHERE branch_id = $1 ORDER BY target_id`,
+  recipeItems: `SELECT im.id, im.item_code, im.item_name, im.primary_item_type, u.name AS base_uom, im.active
+    FROM item_master im JOIN uom_master u ON u.id = im.base_uom_id WHERE im.branch_id = $1 ORDER BY im.id`,
+  recipePacks: `SELECT pv.id, pv.item_id, u.name AS pack_unit, pv.conversion_factor::text AS conversion_factor, pv.active
+    FROM pack_variant pv JOIN item_master im ON im.id = pv.item_id JOIN uom_master u ON u.id = pv.pack_uom_id
+    WHERE im.branch_id = $1 ORDER BY pv.id`,
+  recipeHeads: `SELECT COALESCE(r.target_id, r.wip_item_id) AS target_id, a.version_no AS active_no, p.version_no AS pending_no
+    FROM menu_recipe r
+    LEFT JOIN menu_recipe_version a ON a.recipe_id = r.id AND a.status = 'ACTIVE'
+    LEFT JOIN menu_recipe_version p ON p.recipe_id = r.id AND p.status = 'PENDING'
+    WHERE r.branch_id = $1 AND (a.id IS NOT NULL OR p.id IS NOT NULL) ORDER BY 1`,
+  recipeGroups: 'SELECT id, name, active FROM recipe_group WHERE branch_id = $1 ORDER BY id',
 };
-const BRANCH_SCOPED: ReadonlySet<keyof ImportSnapshot> = new Set(['locations', 'items', 'packVariants', 'stockPairs']);
+const BRANCH_SCOPED: ReadonlySet<keyof ImportSnapshot> = new Set(['locations', 'items', 'packVariants', 'stockPairs',
+  'recipeTargets', 'recipeItems', 'recipePacks', 'recipeHeads', 'recipeGroups']);
 
 async function loadSnapshot(db: Queryable, kind: ImportKind, auth: AuthContext): Promise<ImportSnapshot> {
   const snapshot: Record<string, unknown> = {};

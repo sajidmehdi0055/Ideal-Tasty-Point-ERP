@@ -42,7 +42,34 @@ function storage(): Storage | null {
 
 export function savePendingSend(pending: PendingSend): void {
   const store = storage();
-  if (store) safeStorageSet(store, PENDING_SEND_KEY, JSON.stringify(pending));
+  if (store) safeStorageSet(store, PENDING_SEND_KEY, JSON.stringify(withoutApproverPassword(pending)));
+}
+
+/**
+ * Mahir 1.8 (mahir-1.8-discount-popup-contract.md 4 S-4, 9 F-6): a copy of the send without the approver's password
+ * (`approver.password`, `discount.approver.password`); the user name stays, so a retry with the same key asks only
+ * for the password again (409 `APPROVER_PASSWORD_REQUIRED`). Used at the storage boundary and for a send kept for Retry.
+ */
+export function withoutApproverPassword<T extends PendingSend>(pending: T): T {
+  return { ...pending, body: stripBody(pending.body) };
+}
+
+function stripBody<B>(body: B): B {
+  if (!isRecord(body)) return body;
+  const copy: Record<string, unknown> = { ...body };
+  if (isRecord(copy.approver)) copy.approver = withoutPassword(copy.approver);
+  if (isRecord(copy.discount) && isRecord(copy.discount.approver)) copy.discount = { ...copy.discount, approver: withoutPassword(copy.discount.approver) };
+  return copy as B;
+}
+
+function withoutPassword(approver: Record<string, unknown>): Record<string, unknown> {
+  const rest = { ...approver };
+  delete rest.password;
+  return rest;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /** The kept send of this user and branch; an entry of anyone else (or without an owner) is removed. */

@@ -576,3 +576,42 @@ export function describeDeliveredError(error: unknown): string {
   }
   return describePosError(error);
 }
+
+/* ---- Mahir 1.8: discount popup with manager password (mahir-1.8-discount-popup-contract.md 4, 6, 9 F-1) ---- */
+
+export const APPROVER_TEXT = {
+  heading: 'Manager / Owner ki manzoori',
+  username: 'Manager user name',
+  password: 'Manager password',
+  note: 'Password sirf is discount ke liye check hota hai, save nahi hota. Ghalat password baar baar dene par kuch der ke liye band.',
+  approve: 'Manager se pakka',
+  request: 'Request bhejein',
+  missing: 'Manager ka user name aur password likhein.',
+  notAccepted: 'User name ya password ghalat hai, ya is user ko discount manzoor karne ki ijazat nahi.',
+  tooMany: 'Bohat ghalat koshishen — thori der baad dobara karein.',
+  passwordAgain: 'Password dobara likhein.',
+  printedSince: 'Is dauran unpaid bill print hua — banner dekh kar Manager dobara password de.',
+  counterLabel: 'counter',
+  // Cart (new order, D-3, F-1, F-3): the discount waits in the cart; the popup comes at Send / Pay & Send.
+  dialogTitle: 'Discount ki manzoori',
+  back: 'Wapas',
+  cartBadge: 'Manager approval needed',
+  cartNote: 'Yeh discount cart mein rahega. Send ya Pay & Send par Manager / Owner apna user name aur password dega.',
+  summaryDiscount: 'Discount',
+  summaryNewTotal: 'Naya total',
+  summaryReason: 'Wajah',
+} as const;
+
+/** The approver refusals that keep the popup open (403 / 423 / 429 / 409 APPROVER_PASSWORD_REQUIRED), or null for any other error. */
+export function describeApproverError(error: unknown): string | null {
+  if (!(error instanceof ApiError)) return null;
+  const suffix = codeSuffix(error);
+  if (error.code === 'APPROVER_NOT_ACCEPTED') return `${APPROVER_TEXT.notAccepted} ${suffix}`;
+  if (error.code === 'APPROVER_LOCKED') {
+    const at = clockText(error.details?.locked_until);
+    return `Account band hai${at ? ` ${at} tak` : ''}. ${suffix}`;
+  }
+  if (error.code === 'APPROVER_TOO_MANY_TRIES') return `${APPROVER_TEXT.tooMany} ${suffix}`;
+  if (error.code === 'APPROVER_PASSWORD_REQUIRED') return `${APPROVER_TEXT.passwordAgain} ${suffix}`;
+  return null;
+}

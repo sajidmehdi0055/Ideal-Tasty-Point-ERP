@@ -27,9 +27,13 @@ export const branchIdSchema = z.string().trim().min(1).max(100).refine(noNul, 'N
 /** Length against AUTH_PASSWORD_MIN_LENGTH is checked separately (400 PASSWORD_TOO_SHORT). */
 export const passwordFieldSchema = z.string().max(PASSWORD_MAX_LENGTH);
 
+/** The login's two fields; also what an approver types on another user's screen (Mahir 1.8, verifyApprover). */
+export const loginUsernameSchema = z.string().trim().toLowerCase().min(1).max(200);
+export const loginPasswordSchema = z.string().min(1).max(PASSWORD_MAX_LENGTH);
+
 export const loginSchema = z.object({
-  username: z.string().trim().toLowerCase().min(1).max(200),
-  password: z.string().min(1).max(PASSWORD_MAX_LENGTH),
+  username: loginUsernameSchema,
+  password: loginPasswordSchema,
 }).strict();
 
 export const changePasswordSchema = z.object({

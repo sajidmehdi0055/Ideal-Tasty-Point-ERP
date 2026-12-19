@@ -1,18 +1,11 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { AppError } from '../../errors.js';
-import type { AuthService, RequestMeta, ResolvedSession } from '../application/auth-service.js';
+import { requestMeta } from '../../http/request-meta.js';
+import type { AuthService, ResolvedSession } from '../application/auth-service.js';
 import { toCurrentUser } from '../domain/user.js';
 import { clearRefreshCookie, parseCookies, REFRESH_COOKIE, refreshCookie } from './cookies.js';
 
 export type SessionResolver = (request: FastifyRequest) => Promise<ResolvedSession | null>;
-
-export function requestMeta(request: FastifyRequest): RequestMeta {
-  const userAgent = request.headers['user-agent'];
-  return {
-    ip: request.ip ? request.ip.slice(0, 100) : null,
-    userAgent: typeof userAgent === 'string' && userAgent.length > 0 ? userAgent.slice(0, 300) : null,
-  };
-}
 
 function refreshTokenOf(request: FastifyRequest): string | undefined {
   return parseCookies(request.headers.cookie).get(REFRESH_COOKIE);

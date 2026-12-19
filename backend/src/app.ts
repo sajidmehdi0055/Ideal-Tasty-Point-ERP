@@ -27,7 +27,7 @@ import { SupplierService } from './inventory/application/supplier-service.js';
 import type { PurchaseRecordRepository } from './inventory/application/purchase-record-repository.js';
 import { PurchaseRecordService } from './inventory/application/purchase-record-service.js';
 import { registerItemRoutes } from './inventory/api/item-routes.js';
-import { ItemCategoryService } from './inventory/application/item-category-service.js';
+import { itemCategoryService } from './inventory/application/item-category-service.js';
 import { registerItemCategoryRoutes } from './inventory/api/item-category-routes.js';
 import { registerReorderRoutes } from './inventory/api/reorder-routes.js';
 import { registerUomRoutes } from './inventory/api/uom-routes.js';
@@ -234,6 +234,9 @@ export function buildApp(options: AppOptions) {
       method, route, reason)
     : Promise.resolve();
   const authProvider = remembered.provider;
+  // Mahir 1.8 (mahir-1.8-discount-popup-contract.md 7): the approver check of the counter discount, only with the real
+  // identity (an app with an injected test provider answers 503 APPROVER_CHECK_UNAVAILABLE on that path).
+  const approverVerifier = identity ? identity.verifyApprover : undefined;
   const services = {
     items: new ItemService(options.repository),
     uoms: new UomService(options.uomRepository),
@@ -249,7 +252,7 @@ export function buildApp(options: AppOptions) {
   };
   registerItemRoutes(app, services.items, authProvider);
   // Mahir 4.1 (contract 5.1, 5.4): categories (on the item repository's pool) and the reorder list.
-  registerItemCategoryRoutes(app, new ItemCategoryService(options.repository.categories ?? null), authProvider);
+  registerItemCategoryRoutes(app, itemCategoryService(options.repository.categories ?? null), authProvider);
   registerReorderRoutes(app, services.items, authProvider);
   registerUomRoutes(app, services.uoms, authProvider);
   registerBrandRoutes(app, services.brands, authProvider);
@@ -286,7 +289,7 @@ export function buildApp(options: AppOptions) {
     registerPosRoutes(app, options.posRepository, authProvider);
   }
   if (options.posOrderRepository) {
-    registerPosOrderRoutes(app, options.posOrderRepository, authProvider, stationRefusal);
+    registerPosOrderRoutes(app, options.posOrderRepository, authProvider, stationRefusal, approverVerifier);
   }
   if (options.posRiderRepository) {
     registerPosRiderRoutes(app, options.posRiderRepository, authProvider);
@@ -295,13 +298,18 @@ export function buildApp(options: AppOptions) {
     registerPosDraftRoutes(app, options.posDraftRepository, authProvider);
   }
   if (options.posApprovalRepository) {
-    registerPosApprovalRoutes(app, options.posApprovalRepository, authProvider);
+    registerPosApprovalRoutes(app, options.posApprovalRepository, authProvider, approverVerifier);
   }
   if (options.posPaymentRepository) {
-    registerPosPaymentRoutes(app, options.posPaymentRepository, authProvider);
+    registerPosPaymentRoutes(app, options.posPaymentRepository, authProvider, approverVerifier);
   }
   if (options.importRepository) {
-    registerImportRoutes(app, new ImportService(options.importRepository, services), authProvider);
+    // 5.2: recipe imports save through the recipe service on the same pool (recipeRepository); without it they fail loudly.
+    const recipes = options.recipeRepository ? new RecipeService(options.recipeRepository) : {
+      save: () => Promise.reject(new Error('Recipes are not available in this application')),
+      setGroup: () => Promise.reject(new Error('Recipes are not available in this application')),
+    };
+    registerImportRoutes(app, new ImportService(options.importRepository, { ...services, recipes }), authProvider);
   }
   if (options.notifications) {
     // With an injected test provider the identity stream check would not know its users.

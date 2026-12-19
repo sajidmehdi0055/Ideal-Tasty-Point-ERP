@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { AuthContextProvider } from '../../auth/context.js';
 import type { UserService } from '../application/user-service.js';
-import { requestMeta } from './auth-routes.js';
+import { requestMeta } from '../../http/request-meta.js';
 
 /** /api/users/* — Owner only; the gated provider answers 403 PASSWORD_CHANGE_REQUIRED first when needed. */
 export function registerUserRoutes(app: FastifyInstance, users: UserService, authProvider: AuthContextProvider) {

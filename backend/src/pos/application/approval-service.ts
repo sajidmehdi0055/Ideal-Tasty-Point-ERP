@@ -3,9 +3,10 @@ import { AppError } from '../../errors.js';
 import type { Page } from '../../inventory/domain/paging.js';
 import {
   approvalDecisionSchema, approvalRequestsQuerySchema, cancelSchema, debtPaymentSchema, discountSchema, refundSchema, refundsQuerySchema,
-  removeDiscountSchema, REPORT_SECTIONS, reportCsvQuerySchema, reportQuerySchema, sparesQuerySchema, wasteSpareSchema, writeoffSchema,
-  writeoffsQuerySchema, type ReportSection,
+  removeDiscountSchema, REPORT_SECTIONS, reportCsvQuerySchema, reportQuerySchema, sparesQuerySchema, wasteSpareSchema, withoutApproverPassword,
+  writeoffSchema, writeoffsQuerySchema, type ReportSection,
 } from '../domain/approval-schemas.js';
+import { approverNotNeeded, checkCounterApprover, type CounterApproval } from './approver-port.js';
 import type { ApprovalRequest, Refund, RefundBrief, RefundReceipt, RiderWriteoff, Spare } from '../domain/approval-types.js';
 import { emptyBodySchema } from '../domain/pay-schemas.js';
 import { idempotencyKeyOf, requestHash } from '../../platform/idempotency/idempotency.js';
@@ -70,12 +71,28 @@ export class ApprovalService {
   constructor(private readonly repository: PosApprovalRepository) {}
 
   /* ---------- 6.4 discounts ---------- */
-  async discount(context: unknown, id: unknown, body: unknown, keyHeader: string | string[] | undefined) {
+  /**
+   * Mahir 1.8 (contract 6): with `approver` a Cashier's discount is approved
+   * at the counter (mode COUNTER) — step 1 a holder of the approve code gives
+   * directly (400 APPROVER_NOT_NEEDED); the hash leaves the password out; a
+   * stored answer replays without it; else the password is required and
+   * checked by Identity before the unit of work.
+   */
+  async discount(context: unknown, id: unknown, body: unknown, keyHeader: string | string[] | undefined, counter?: CounterApproval) {
     const { auth, mode } = modeOf(context, 'discount');
     const orderId = idOf(id, orderNotFound);
     const key = idempotencyKeyOf(keyHeader);
-    const input = discountSchema.parse(body);
-    return withCreditView(auth, async () => viewAll(auth, await this.repository.giveDiscount(orderId, input, { key, hash: requestHash(`DISCOUNT:${orderId}`, body) }, mode, auth)));
+    const { approver, ...input } = discountSchema.parse(body);
+    const retry = { key, hash: requestHash(`DISCOUNT:${orderId}`, withoutApproverPassword(body)) };
+    if (!approver) return withCreditView(auth, async () => viewAll(auth, await this.repository.giveDiscount(orderId, input, retry, mode, auth)));
+    if (mode === 'DIRECT') throw approverNotNeeded();
+    return withCreditView(auth, async () => {
+      const checked = await checkCounterApprover({
+        auth, approver, orderId, counter, replay: () => this.repository.findDiscountReplay(orderId, retry, auth),
+      });
+      const answer = 'replay' in checked ? checked.replay : await this.repository.giveDiscount(orderId, input, retry, { counter: checked.approver.id }, auth);
+      return viewAll(auth, answer);
+    });
   }
   async removeDiscount(context: unknown, id: unknown, body: unknown) {
     const auth = requireAnyPermission(context, ['pos.discount.request', 'pos.discount.approve']);

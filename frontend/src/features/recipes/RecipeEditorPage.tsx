@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { Badge, Button, ErrorState, LoadingState, NoAccessState, useToast } from '../../design-system/components';
+import { Badge, Button, ErrorState, LoadingState, NoAccessState, Select, useToast } from '../../design-system/components';
 import { CircleAlertIcon, InfoIcon, PlusIcon } from '../../design-system/icons';
 import { ApiError } from '../../lib/api-client';
 import { useCan } from '../../lib/auth';
@@ -8,18 +8,22 @@ import { NO_PERMISSION_MESSAGE } from '../../lib/auth-types';
 import { formatDate, formatQuantity, unitLabel } from '../../lib/format';
 import { newIdempotencyKey } from '../stock/receiving/idempotency';
 import { useNotifications } from '../notifications/NotificationsProvider';
-import { getRecipe, getRecipeRates, listItemPacks, saveRecipe, type RecipeMode } from './api';
+import { getRecipe, getRecipeRates, listItemPacks, saveRecipe, setRecipeGroup, type RecipeMode } from './api';
 import { BatchCostCard, BatchHeaderCard, BatchTag } from './BatchRecipeParts';
 import { CopyFromDialog } from './CopyFromDialog';
 import {
   batchFormOf,
   buildBody,
+  copiedBatchForm,
+  copiedLines,
   isBlank,
   lineErrors as liveLineErrors,
   linesFromVersion,
   newLine,
   packChangeOf,
   previewBase,
+  scaleBatchForm,
+  scaleLines,
   type BatchForm,
   type EditorLine,
   type FormErrors,
@@ -47,7 +51,9 @@ import { RecipeHistory } from './RecipeHistory';
 import { RecipeItemPicker } from './RecipeItemPicker';
 import { OrderTypeCell, ReadyPreview } from './OrderTypePicker';
 import { RecipeReviewDialog } from './RecipeReview';
-import type { RecipeDetail, RecipeLine } from './types';
+import { groupChoiceOptions, groupLabel, useRecipeGroups } from './RecipeGroups';
+import { ScaleDialog } from './ScaleDialog';
+import type { RecipeDetail, RecipeGroupRef, RecipeLine } from './types';
 
 /**
  * Recipe editor `/stock/recipes/:targetId` (docs/engineering/rcp-1-prd-0-contract.md
@@ -62,7 +68,11 @@ import type { RecipeDetail, RecipeLine } from './types';
  * batch recipe of a WIP item `/stock/batch-recipes/:itemId` — a header card
  * (output per batch, extra cost, instructions), waste % and "Stock se kam
  * hoga" per line, the "Batch ki qeemat" card; no order types, "Ready par kya
- * kam hoga", "uses no stock" or "Copy from…".
+ * kam hoga" or "uses no stock".
+ *
+ * Mahir 5.2 (mahir-5.2-recipe-tools-contract.md 4), both modes: "Recipe
+ * group" select in the header (saved at once, no version, no approval),
+ * "Scale %" and "Copy from…" any recipe while editable.
  */
 export function RecipeEditorPage({ mode = 'MENU' }: { mode?: RecipeMode }) {
   const can = useCan();
@@ -155,6 +165,11 @@ function RecipeEditorScreen({ mode }: { mode: RecipeMode }) {
           )}
           {!target.active ? <Badge tone="neutral">Switched off</Badge> : null}
         </div>
+        <GroupSelect
+          detail={detail}
+          mode={mode}
+          onSaved={group => setLoaded({ status: 'live', detail: { ...detail, group } })}
+        />
         <p className="text-[13px] text-ink-secondary">
           {target.kind === 'SIZE'
             ? `Category: ${target.category_name ?? '—'} · Department: ${target.department_name ?? '—'}`
@@ -283,6 +298,7 @@ function RecipeForm({ detail, mode, initial, onSaved, onStale, onPending }: Reci
   const [formError, setFormError] = useState<{ text: string; stale?: boolean } | null>(null);
   const [saving, setSaving] = useState(false);
   const [copying, setCopying] = useState(false);
+  const [scaling, setScaling] = useState(false);
   /** QA M3: the line whose item picker takes the focus (a row added with Enter). */
   const [focusKey, setFocusKey] = useState<string | null>(null);
   /** One Idempotency-Key per form; kept until success or until the body changes (8.1). */
@@ -334,7 +350,8 @@ function RecipeForm({ detail, mode, initial, onSaved, onStale, onPending }: Reci
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [itemIds, editable, showCost]);
 
-  const shownErrors: Record<string, LineErrors> = { ...liveLineErrors(lines, { includeEmpty: false, batch: isBatch }), ...(errors.lines ?? {}) };
+  const outputItemId = isBatch ? detail.target.id : undefined;
+  const shownErrors: Record<string, LineErrors> = { ...liveLineErrors(lines, { includeEmpty: false, batch: isBatch, outputItemId }), ...(errors.lines ?? {}) };
   const filled = lines.filter(line => !isBlank(line));
   const baseVersionId = active?.id ?? null;
 
@@ -475,7 +492,7 @@ function RecipeForm({ detail, mode, initial, onSaved, onStale, onPending }: Reci
       const change = line.item ? packChangeOf(line, packs.get(line.item.id)) : null;
       if (change) kept.set(line.key, change.quantityBase);
     }
-    const built = buildBody({ lines, usesNoStock, note, batch: isBatch ? batchForm : undefined }, baseVersionId, kept);
+    const built = buildBody({ lines, usesNoStock, note, batch: isBatch ? batchForm : undefined, outputItemId }, baseVersionId, kept);
     if ('errors' in built) {
       setErrors(built.errors);
       setFormError(built.errors.form ? { text: built.errors.form } : null);
@@ -778,11 +795,12 @@ function RecipeForm({ detail, mode, initial, onSaved, onStale, onPending }: Reci
               <PlusIcon className="h-3.5 w-3.5" />
               Add line
             </Button>
-            {isBatch ? null : (
-              <Button variant="secondary" size="sm" onClick={() => setCopying(true)} disabled={saving}>
-                Copy from…
-              </Button>
-            )}
+            <Button variant="secondary" size="sm" onClick={() => setCopying(true)} disabled={saving}>
+              Copy from…
+            </Button>
+            <Button variant="secondary" size="sm" onClick={() => setScaling(true)} disabled={saving || filled.length === 0}>
+              Scale %
+            </Button>
             {filled.length === 0 && !isBatch ? (
               <label className="ml-2 flex items-center gap-2 text-[13px] font-semibold text-ink">
                 <input type="checkbox" checked={usesNoStock} onChange={event => setUsesNoStock(event.target.checked)} className="h-4 w-4 accent-action" />
@@ -832,9 +850,11 @@ function RecipeForm({ detail, mode, initial, onSaved, onStale, onPending }: Reci
           currentTargetId={detail.target.id}
           onClose={() => setCopying(false)}
           onApply={(source, multiplier) => {
-            const copied = linesFromVersion(source.active?.lines ?? [], multiplier);
+            const sourceBatch = source.target.kind === 'BATCH';
+            const copied = copiedLines(source.active?.lines ?? [], sourceBatch, isBatch, multiplier);
             setLines(copied.length > 0 ? copied : [newLine()]);
-            setUsesNoStock(copied.length === 0 && Boolean(source.active?.uses_no_stock));
+            setUsesNoStock(!isBatch && copied.length === 0 && Boolean(source.active?.uses_no_stock));
+            if (isBatch && sourceBatch && source.active?.batch) setBatchForm(copiedBatchForm(source.active.batch, multiplier));
             setKnownPacks(current => new Map([...current, ...packsOfLines(source.active?.lines ?? [])]));
             setRates(current => {
               const next = new Map(current);
@@ -848,10 +868,80 @@ function RecipeForm({ detail, mode, initial, onSaved, onStale, onPending }: Reci
           }}
         />
       ) : null}
+      {scaling ? (
+        <ScaleDialog
+          batch={isBatch}
+          onClose={() => setScaling(false)}
+          onApply={multiplier => {
+            setLines(current => scaleLines(current, multiplier));
+            if (isBatch) setBatchForm(current => scaleBatchForm(current, multiplier));
+            setErrors({});
+            setFormError(null);
+            setScaling(false);
+            toast.success({ title: 'Quantities scaled', detail: 'Check them, then save.' });
+          }}
+        />
+      ) : null}
     </form>
   );
 }
 
 function packsOfLines(lines: RecipeLine[]): Map<string, { factor: string; label: string }> {
   return new Map(lines.filter(line => line.pack_variant_id).map(line => [line.pack_variant_id ?? '', { factor: line.conversion_factor, label: line.pack_label ?? 'pack' }]));
+}
+
+/**
+ * Mahir 5.2 "Recipe group" (mahir-5.2-recipe-tools-contract.md 1.2, 4): the
+ * recipe head's group, saved at once with `PUT …/group` — no version, no
+ * approval, also while a change waits. Active groups, the current one when
+ * switched off, and "No group"; read-only without `recipe.manage`.
+ */
+function GroupSelect({ detail, mode, onSaved }: { detail: RecipeDetail; mode: RecipeMode; onSaved: (group: RecipeGroupRef | null) => void }) {
+  const can = useCan();
+  const toast = useToast();
+  const [token, setToken] = useState(0);
+  const mayManage = can('recipe.manage');
+  const groups = useRecipeGroups(token, mayManage);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string>();
+  const current = detail.group ?? null;
+
+  if (!mayManage) {
+    return (
+      <p className="text-[13px] text-ink-secondary" data-testid="recipe-group">
+        Recipe group: <span className="font-semibold text-ink">{current ? groupLabel(current) : 'No group'}</span>
+      </p>
+    );
+  }
+
+  async function choose(value: string) {
+    const next = value === '' ? null : value;
+    if (next === (current?.id ?? null)) return;
+    setSaving(true);
+    setError(undefined);
+    try {
+      const result = await setRecipeGroup(detail.target.id, next, mode);
+      onSaved(result.group);
+      toast.success({ title: 'Group saved — no approval needed', detail: result.group ? groupLabel(result.group) : 'No group' });
+    } catch (reason) {
+      setError(describeRecipeError(reason, mode === 'BATCH'));
+      if (reason instanceof ApiError && (reason.code === 'RECIPE_GROUP_INACTIVE' || reason.code === 'RECIPE_GROUP_NOT_FOUND')) setToken(value => value + 1);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="mt-1 w-[240px]">
+      <Select
+        label="Recipe group"
+        options={groupChoiceOptions(groups.status === 'live' ? groups.groups : [], current)}
+        value={current?.id ?? ''}
+        onChange={event => void choose(event.target.value)}
+        disabled={saving || groups.status !== 'live'}
+        hint={groups.status === 'error' ? `Couldn't load the groups: ${groups.message}` : undefined}
+        error={error}
+      />
+    </div>
+  );
 }

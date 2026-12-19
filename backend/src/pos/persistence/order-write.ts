@@ -54,6 +54,15 @@ export async function claimRetryIdentity(client: PoolClient, auth: AuthContext, 
     name: 'pos2-idempotency-lock', text: 'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
     values: [`pos-order:${auth.branchId}:${auth.userId}:${retry.key}`],
   });
+  return findRetryIdentity(client, auth, retry);
+}
+
+/**
+ * Mahir 1.8 (B-6): the order id of a stored identical request of (branch,
+ * user, key), read-only (no lock), or null; another body -> 409
+ * IDEMPOTENCY_CONFLICT. Used before a counter approval's password is required.
+ */
+export async function findRetryIdentity(client: Pick<PoolClient, 'query'>, auth: AuthContext, retry: RetryIdentity): Promise<string | null> {
   const stored = (await client.query<{ request_hash: string; order_id: string }>({
     name: 'pos2-idempotency-read',
     text: 'SELECT request_hash, order_id FROM pos_order_request WHERE branch_id = $1 AND actor_id = $2 AND request_key = $3',
@@ -164,7 +173,7 @@ function orderNotFound(): AppError {
 
 /** Steps (2) – (10) of "Create order" (2.4) on the caller's transaction. */
 export async function createOrderInTransaction(
-  client: PoolClient, input: { body: CreateOrderInput; retry: RetryIdentity }, auth: AuthContext,
+  client: PoolClient, input: { body: CreateOrderInput; retry: RetryIdentity; approvedBy?: string | null }, auth: AuthContext,
 ): Promise<CreatedOrder> {
   const body = input.body;
   const branch = auth.branchId;
@@ -288,8 +297,11 @@ export async function createOrderInTransaction(
     instruction: line.instruction, status: line.kind === 'DEAL' ? null : 'NEW', ready_at: null, ready_by_name: null,
     cancelled_quantity: 0, left_quantity: line.quantity,
   }));
-  // POS-5 (pos-5-contract.md 5.2): an order discount given with the order (a holder of pos.discount.approve), right after the insert.
-  const discounts = body.discount ? [await applyCreateDiscount(client, auth, { orderId, itemsTotal: cart.total, orderNumber: Number(orderNumber), discount: body.discount })] : [];
+  // POS-5 (pos-5-contract.md 5.2): an order discount given with the order (a holder of pos.discount.approve), right after the insert;
+  // Mahir 1.8 (D-3): or a Cashier's, approved at the counter (approvedBy, checked by Identity before this transaction).
+  const discounts = body.discount ? [await applyCreateDiscount(client, auth, {
+    orderId, itemsTotal: cart.total, orderNumber: Number(orderNumber), discount: body.discount, approvedBy: input.approvedBy ?? null,
+  })] : [];
   // POS-5 (10.2, 14.5): the cards carry the cancel and spare fields; read in this transaction (its own writes).
   const cards: KdsTicket[] = await readCards(client, tickets.map(ticket => ticket.id));
   const figures = await readOrderFigures(client, orderId);

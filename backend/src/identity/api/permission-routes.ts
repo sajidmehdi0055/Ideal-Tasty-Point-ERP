@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { AuthContextProvider } from '../../auth/context.js';
 import type { PermissionService } from '../application/permission-service.js';
-import { requestMeta } from './auth-routes.js';
+import { requestMeta } from '../../http/request-meta.js';
 
 /** /api/permissions* and /api/users/:id/permissions — need users.manage (Owner only). */
 export function registerPermissionRoutes(app: FastifyInstance, permissions: PermissionService, authProvider: AuthContextProvider) {

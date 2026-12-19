@@ -16,7 +16,7 @@ One CSV file per kind. Each template here holds only the header row; copy it, fi
 
 Import in this order, one file at a time (each file is previewed and committed before the next):
 
-1. `units` 2. `brands` 3. `suppliers` 4. `locations` 5. `items` 6. `pack_variants` 7. `opening_stock`
+1. `units` 2. `brands` 3. `suppliers` 4. `locations` 5. `items` 6. `pack_variants` 7. `opening_stock` 8. `menu_recipes` 9. `batch_recipes`
 
 A later file refers to records of an earlier one **by name or code, never by database id**:
 
@@ -105,3 +105,24 @@ The same item, brand and pack unit may have several sizes (different factors).
 | `quantity` | yes | Quantity in the item's **base unit**, decimal greater than 0, at most 6 decimals: `250`, `12.5` |
 
 Opening stock is entered once per item and location (ADR-0008); a pair that already has it is `ALREADY_EXISTS`. A pair that already has other stock entries (e.g. a goods receipt) cannot get opening stock any more (error); correct it with a stock adjustment instead.
+
+### menu_recipes.csv and batch_recipes.csv (Mahir slice 5.2)
+
+Recipes are imported as **first** recipes only ([contract 3.3](../../docs/engineering/mahir-5.2-recipe-tools-contract.md)). **One row = one recipe line**; the rows of one recipe are found by their target (menu size, add-on or WIP item) and need not be next to each other. Each recipe is saved through the same rules as the recipe screen (an Owner's first recipe takes effect at once).
+
+| Column | menu_recipes | batch_recipes | Format |
+|---|---|---|---|
+| `menu_item`, `size` | for a menu size | — | Menu item code or name in your branch, and the name of one of its sizes. Deal sizes are not recipe targets. |
+| `addon_group`, `addon` | for an add-on | — | Add-on group name and add-on name. A row has either `menu_item` + `size` or `addon_group` + `addon`, never both. |
+| `wip_item` | — | yes | Stock item code or name; an active WIP / semi-finished item |
+| `output_quantity` | — | yes, first row | Output per batch in the WIP item's base unit, decimal greater than 0, at most 6 decimals |
+| `extra_cost` | — | no, first row | Rupees, e.g. `150` or `150.50`; empty = 0 |
+| `instructions` | — | no, first row | Text up to 2 000 characters |
+| `group` | no, first row | no, first row | Name of an existing, switched-on recipe group |
+| `stock_item` | yes | yes | Stock item code or name; active. A batch recipe cannot contain its own WIP item. The same item once per recipe. |
+| `quantity` | yes | yes | Decimal greater than 0, at most 100 000 and 6 decimals: `0.18` |
+| `unit` | no | no | Empty or the item's base unit name = base unit; otherwise the pack unit name of exactly **one** active pack of the item (if several packs use that unit, use the base unit) |
+| `order_types` | no | — | Empty = all order types; else codes separated by `;`, any letter case: `DINE_IN;TAKEAWAY` (`DINE_IN`, `TAKEAWAY`, `DELIVERY`, `MARKET_DELIVERY`, `CAR_SERVICE`) |
+| `waste_pct` | — | no | Waste % `0` … `99.99`, at most 2 decimals; empty = 0 |
+
+"First row" columns are written on the recipe's first row; on its later rows leave them empty or write the same value. At most 40 lines per recipe. A recipe with any error marks all its rows `ERROR` ("Recipe has errors in row N"). A target that already has a recipe in force or waiting for approval is `ALREADY_EXISTS` (all its rows; never overwritten: change it on the recipe screen). A recipe without stock ("uses no stock") is entered on the screen only. `DUPLICATE_IN_FILE` and `POSSIBLE_DUPLICATE` are not used for recipes. If a save is refused at import (e.g. two batch recipes of the file containing each other), nothing is imported (`IMPORT_ROW_FAILED` with the recipe's first row).

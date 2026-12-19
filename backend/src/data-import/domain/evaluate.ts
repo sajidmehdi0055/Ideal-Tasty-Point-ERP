@@ -7,7 +7,8 @@ import { openingStockInputSchema, type OpeningStockInput } from '../../inventory
 import { supplierInputSchema, type SupplierInput } from '../../inventory/domain/supplier.js';
 import { uomInputSchema, type UomInput } from '../../inventory/domain/uom.js';
 import type { CsvRow, CsvTable } from './csv.js';
-import { KIND_COLUMNS, type ImportKind, type ImportSnapshot } from './kinds.js';
+import { evaluateRecipeRows } from './evaluate-recipes.js';
+import { isRecipeImportKind, KIND_COLUMNS, type ImportKind, type ImportSnapshot, type RecipeImportKind } from './kinds.js';
 
 export const ROW_STATUSES = ['NEW', 'ALREADY_EXISTS', 'DUPLICATE_IN_FILE', 'POSSIBLE_DUPLICATE', 'ERROR'] as const;
 export type RowStatus = typeof ROW_STATUSES[number];
@@ -23,7 +24,9 @@ export type ImportCommand =
   | { kind: 'locations'; body: Omit<StockLocationInput, 'parent_id'>; parent: { id: string } | { row: number } | null }
   | { kind: 'items'; body: ItemInput }
   | { kind: 'pack_variants'; body: PackVariantInput }
-  | { kind: 'opening_stock'; body: OpeningStockInput };
+  | { kind: 'opening_stock'; body: OpeningStockInput }
+  /** 5.2: on a recipe's first row only: the save body of the screen (RecipeService.save) and the group to set after it. */
+  | { kind: RecipeImportKind; target_id: string; body: Record<string, unknown>; group_id: string | null };
 
 export interface EvaluatedRow {
   row: number;
@@ -83,7 +86,7 @@ interface Analyser {
   existingLoose?: Map<string, string>;
 }
 
-function schemaIssues<T>(schema: z.ZodType<T>, body: Record<string, unknown>, fieldFor: Record<string, string> = {}):
+export function schemaIssues<T>(schema: z.ZodType<T>, body: Record<string, unknown>, fieldFor: Record<string, string> = {}):
   { data?: T; issues: RowIssue[] } {
   const result = schema.safeParse(body);
   if (result.success) return { data: result.data, issues: [] };
@@ -99,7 +102,7 @@ const optional = (value: string | undefined) => (value === undefined || value ==
 /** Fixed choices (unit_type, type, location_type, primary_item_type) are accepted in any letter case. */
 const upper = (value: string | undefined) => value?.toUpperCase();
 
-function groupBy<T>(rows: readonly T[], key: (row: T) => string): Map<string, T[]> {
+export function groupBy<T>(rows: readonly T[], key: (row: T) => string): Map<string, T[]> {
   const map = new Map<string, T[]>();
   for (const row of rows) {
     const k = key(row);
@@ -109,7 +112,7 @@ function groupBy<T>(rows: readonly T[], key: (row: T) => string): Map<string, T[
   return map;
 }
 
-function looseIndex<T>(rows: readonly T[], name: (row: T) => string): Map<string, string> {
+export function looseIndex<T>(rows: readonly T[], name: (row: T) => string): Map<string, string> {
   const map = new Map<string, string>();
   for (const row of rows) {
     const k = looseKey(name(row));
@@ -130,11 +133,12 @@ function namedLookup<T extends { name: string }>(rows: readonly T[], what: strin
   };
 }
 
-function itemLookup(items: NonNullable<ImportSnapshot['items']>) {
+/** Finds a stock item by its code (ITM-…) or its exact name; several items of the name -> use the code. */
+export function itemLookup<T extends { item_code: string; item_name: string }>(items: readonly T[]) {
   const byCode = new Map(items.map(item => [item.item_code.toUpperCase(), item]));
   const byName = groupBy(items, item => exactKey(item.item_name));
   const byLoose = looseIndex(items, item => item.item_name);
-  return (value: string, field: string): { record?: typeof items[number]; issue?: RowIssue } => {
+  return (value: string, field: string): { record?: T; issue?: RowIssue } => {
     if (ITEM_CODE.test(value)) {
       const record = byCode.get(value.toUpperCase());
       return record ? { record } : { issue: { field, message: `Unknown item code "${value}"` } };
@@ -170,7 +174,7 @@ function namedMasterAnalyser<T>(
   };
 }
 
-function createAnalyser(kind: ImportKind, snapshot: ImportSnapshot): Analyser {
+function createAnalyser(kind: Exclude<ImportKind, RecipeImportKind>, snapshot: ImportSnapshot): Analyser {
   switch (kind) {
     case 'units':
       return namedMasterAnalyser(snapshot.units ?? [], uomInputSchema,
@@ -320,9 +324,11 @@ function openingStockAnalyser(snapshot: ImportSnapshot): Analyser {
  * database (skipped, never overwritten); DUPLICATE_IN_FILE when an earlier row
  * has the same identity (skipped); ERROR for any other problem;
  * POSSIBLE_DUPLICATE when the name differs from an existing record or an earlier
- * new row only by case, spaces or punctuation; otherwise NEW.
+ * new row only by case, spaces or punctuation; otherwise NEW. Recipe kinds (5.2): evaluate-recipes.ts.
  */
 export function evaluateRows(kind: ImportKind, table: CsvTable, snapshot: ImportSnapshot): EvaluatedRow[] {
+  // 5.2: recipe kinds are evaluated per recipe (rows grouped by target), not per row.
+  if (isRecipeImportKind(kind)) return evaluateRecipeRows(kind, table, snapshot);
   const analyser = createAnalyser(kind, snapshot);
   const required = KIND_COLUMNS[kind].filter(column => column.required).map(column => column.name);
   const results: EvaluatedRow[] = [];
