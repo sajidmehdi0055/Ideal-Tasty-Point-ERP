@@ -59,7 +59,8 @@ afterAll(async () => { await h.tearDown(); });
 describe('A2 / A8 / A7: customer record with the profile fields', () => {
   it('a Cashier adds a customer at the Counter, with and without a first address; never credit; audit row', async () => {
     const plain = await counterCustomer({ customer_type: 'BUSINESS', alt_phone: '0321 7000001', email: 'shop@example.pk', date_of_birth: '1985-05-01',
-      city: 'Karachi', ntn: '1234567-8', note: 'Rings twice', blacklisted: true });
+      city: 'Karachi', ntn: '1234567-8', note: 'Rings twice', blacklisted: true, blacklist_reason: 'Fake orders' });
+    expect(plain).toMatchObject({ blacklist_reason: 'Fake orders', blacklisted_by_name: expect.any(String), blacklisted_at: expect.any(String) });
     expect(plain).toMatchObject({ customer_type: 'BUSINESS', alt_phone: '0321 7000001', landline: null, email: 'shop@example.pk', date_of_birth: '1985-05-01',
       city: 'Karachi', ntn: '1234567-8', note: 'Rings twice', blacklisted: true, active: true, addresses: [],
       stats: { first_order_at: null, last_order_at: null, order_count: 0 } });
@@ -67,7 +68,12 @@ describe('A2 / A8 / A7: customer record with the profile fields', () => {
     const stored = (await h.admin.query('SELECT credit_allowed, credit_limit::text AS l, created_by FROM pos_customer WHERE id = $1', [plain.id])).rows[0];
     expect(stored).toEqual({ credit_allowed: false, l: '0.00', created_by: h.users.Cashier!.id });
     const audit = (await h.admin.query(`SELECT action, actor_id, after_data FROM pos_money_audit WHERE entity_type = 'CUSTOMER' AND entity_id = $1`, [plain.id])).rows;
-    expect(audit).toEqual([{ action: 'CREATE', actor_id: h.users.Cashier!.id, after_data: expect.objectContaining({ credit_allowed: false, blacklisted: true, city: 'Karachi' }) }]);
+    // Mahir 1.11 (A2): added, then blacklisted through the one blacklist write (its own UPDATE row with the reason).
+    expect(audit).toEqual([
+      { action: 'CREATE', actor_id: h.users.Cashier!.id, after_data: expect.objectContaining({ credit_allowed: false, blacklisted: false, city: 'Karachi' }) },
+      { action: 'UPDATE', actor_id: h.users.Cashier!.id,
+        after_data: { blacklisted: true, blacklist_reason: 'Fake orders', blacklisted_by: h.users.Cashier!.id } },
+    ]);
 
     const withAddress = await counterCustomer({ address: { label: 'GHAR', address_text: 'House 1, Block 2', landmark: 'Near mosque', delivery_area_id: area.delivery_area_id } });
     expect(withAddress.addresses).toEqual([expect.objectContaining({ label: 'GHAR', address_text: 'House 1, Block 2', landmark: 'Near mosque',
@@ -94,15 +100,19 @@ describe('A2 / A8 / A7: customer record with the profile fields', () => {
       customer_type: 'BUSINESS', landline: '021 3456789' })).json();
     expect(created).toMatchObject({ credit_allowed: true, credit_limit: '500.00', available_credit: '500.00', customer_type: 'BUSINESS', landline: '021 3456789',
       blacklisted: false, city: null });
-    const patched = (await h.ok('Manager', 'PATCH', `/api/pos/customers/${created.id}`, { landline: null, blacklisted: true, city: 'Lahore', date_of_birth: '2000-01-31' })).json();
-    expect(patched).toMatchObject({ landline: null, blacklisted: true, city: 'Lahore', date_of_birth: '2000-01-31', credit_limit: '500.00' });
-    const audit = (await h.admin.query(`SELECT before_data, after_data FROM pos_money_audit WHERE entity_type = 'CUSTOMER' AND entity_id = $1 AND action = 'UPDATE'`,
-      [created.id])).rows[0];
-    expect(audit.before_data).toEqual({ landline: '021 3456789', blacklisted: false, city: null, date_of_birth: null });
+    const patched = (await h.ok('Manager', 'PATCH', `/api/pos/customers/${created.id}`, { landline: null, blacklisted: true, blacklist_reason: 'Fake orders',
+      city: 'Lahore', date_of_birth: '2000-01-31' })).json();
+    expect(patched).toMatchObject({ landline: null, blacklisted: true, blacklist_reason: 'Fake orders', blacklisted_by: h.users.Manager!.id, city: 'Lahore',
+      date_of_birth: '2000-01-31', credit_limit: '500.00' });
+    // Mahir 1.11 (A7): the blacklist goes through the one blacklist write (its own audit row); the rest in the edit's row.
+    const audit = (await h.admin.query(`SELECT before_data, after_data FROM pos_money_audit WHERE entity_type = 'CUSTOMER' AND entity_id = $1 AND action = 'UPDATE'
+      ORDER BY occurred_at, id`, [created.id])).rows;
+    expect(audit.map(row => row.before_data)).toEqual(expect.arrayContaining([{ landline: '021 3456789', city: null, date_of_birth: null },
+      { blacklisted: false, blacklist_reason: null, blacklisted_by: null }]));
     expect((await h.call('Cashier', 'PATCH', `/api/pos/customers/${created.id}`, { blacklisted: false })).statusCode).toBe(403);
     // Same values: nothing written.
     await h.ok('Manager', 'PATCH', `/api/pos/customers/${created.id}`, { city: 'Lahore' });
-    expect(await h.count(`SELECT count(*) AS n FROM pos_money_audit WHERE entity_type = 'CUSTOMER' AND entity_id = $1`, [created.id])).toBe(2);
+    expect(await h.count(`SELECT count(*) AS n FROM pos_money_audit WHERE entity_type = 'CUSTOMER' AND entity_id = $1`, [created.id])).toBe(3);
   });
 });
 
@@ -177,15 +187,18 @@ describe('A3 / A4 / A5: address book', () => {
 });
 
 describe('A9: the order customer', () => {
-  it('delivery without customer 422; dine-in with one 400; name / phone copied; blacklisted allowed; inactive 409; other branch 404', async () => {
+  // Mahir 1.11 (D-4, PKQ-62 (b)): a blacklisted customer's DELIVERY is sent paid; his takeaway as before.
+  it('delivery without customer 422; dine-in with one 400; name / phone copied; blacklisted allowed (paid delivery); inactive 409; other branch 404', async () => {
     const response = await createOrder('Cashier', deliveryOf(undefined, { customer_name: 'Sara', customer_phone: '0300 1234567' }));
     expect([response.statusCode, response.json().error]).toEqual([422, 'CUSTOMER_REQUIRED']);
     const paySend = await f.payAndSend('Cashier', deliveryOf(undefined, { customer_name: 'Sara', customer_phone: '0300 1234567' }), f.payment('300.00', [f.cash('300.00')]));
     expect(paySend.statusCode).toBe(422);
-    const c = await counterCustomer({ blacklisted: true, note: 'Argues' });
+    const c = await counterCustomer({ blacklisted: true, blacklist_reason: 'Argues', note: 'Argues' });
     const dineIn = await createOrder('Cashier', order({ order_type: 'DINE_IN', pos_table_id: m.table, customer_id: c.id }));
     expect(dineIn.statusCode).toBe(400);
-    const sent = (await createOrder('Cashier', deliveryOf(c.id))).json();
+    const unpaid = await createOrder('Cashier', deliveryOf(c.id));
+    expect([unpaid.statusCode, unpaid.json().error, unpaid.json().rule]).toEqual([409, 'CUSTOMER_BLACKLISTED', 'PAY_FIRST']);
+    const sent = (await f.paid('Cashier', deliveryOf(c.id), f.payment('300.00', [f.cash('300.00')]))).order;
     expect([sent.customer_name, sent.customer_phone]).toEqual([c.name, c.phone]);
     expect((await h.admin.query('SELECT customer_id FROM pos_order WHERE id = $1', [sent.id])).rows[0].customer_id).toBe(c.id);
     const takeaway = await f.paid('Cashier', order({ customer_id: c.id }), f.payment('300.00', [f.cash('300.00')]));

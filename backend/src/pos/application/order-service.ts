@@ -89,6 +89,8 @@ export class OrderService {
     const input = requireDeliveryCustomer(createOrderSchema.parse(body));
     // PKQ-41 (6.4): a change of the charge in the cart needs pos.delivery.charge.edit.
     if (input.delivery_charge_change) requirePermission(auth, 'pos.delivery.charge.edit');
+    // Mahir 1.11 (A9, D-10): a planned rider sent with the order needs pos.delivery.handover (the cashier assigns, PKQ-39).
+    if (input.planned_rider_id !== undefined) requirePermission(auth, 'pos.delivery.handover');
     const retry = { key, hash: requestHash('CREATE', withoutApproverPassword(body)) };
     // POS-5 (5.2, O-17) and Mahir 1.8 (D-3): who may send an order discount with the order.
     // A Market Delivery customer without credit answers 409 CREDIT_NOT_ALLOWED with the customer's row: narrowed as on Pay & Send.

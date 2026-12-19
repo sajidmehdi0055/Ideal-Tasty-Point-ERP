@@ -8,7 +8,7 @@ import type {
   AddressCreateInput, AddressPatchInput, CounterCustomerInput, CustomerLookupQuery,
 } from '../domain/pay-schemas.js';
 import type { CounterCustomer, CustomerAddress, CustomerHistory, CustomerOrderStats, HistoryOrder } from '../domain/pay-types.js';
-import { customerNotFound, customerSearch, insertCustomer, mapPhoneRace, PROFILE_COLUMNS } from './customer-store.js';
+import { customerNotFound, customerSearch, insertCustomer, mapPhoneRace, PROFILE_COLUMNS, setBlacklist, type BlacklistTarget } from './customer-store.js';
 import { appendMoneyAudit } from './money-audit.js';
 import { ts } from './sql-time.js';
 
@@ -142,6 +142,17 @@ export async function createCounterCustomer(pool: Pool, auth: AuthContext, input
     if (address) await insertAddress(client, auth, id, address);
     return (await readCounterCustomer(client, auth.branchId, id))!;
   })), readCounterCustomer);
+}
+
+/**
+ * Mahir 1.11 (B2, D-5 – D-7): set (with a reason) or remove one customer's blacklist through the one write
+ * (setBlacklist); the answer and a 409 ALREADY_BLACKLISTED carry the Counter's credit-free customer.
+ */
+export async function setCustomerBlacklist(pool: Pool, auth: AuthContext, customerId: string, target: BlacklistTarget): Promise<CounterCustomer> {
+  return withRetriedTransaction(pool, async client => {
+    await setBlacklist(client, auth, customerId, target, readCounterCustomer);
+    return (await readCounterCustomer(client, auth.branchId, customerId))!;
+  });
 }
 
 /** A3: the active addresses of a customer of this branch, first address first. */

@@ -551,3 +551,13 @@ GRANT INSERT (shelf_life_value, shelf_life_unit), UPDATE (shelf_life_value, shel
 GRANT SELECT, INSERT (id, branch_id, name, sort_order, active, created_by),
   UPDATE (name, sort_order, active, updated_by) ON pos_expense_head TO :"runtime_role";
 GRANT INSERT (expense_head_id, expense_head_name, handover_to, corrects_entry_id) ON pos_cash_entry TO :"runtime_role";
+-- Mahir parity slice 1.11 (migration 202612310280_pos_customer_delivery, docs/engineering/mahir-1.11-customer-delivery-contract.md 4).
+-- Stamped by triggers (no grant): blacklisted_at, plan_no, created_tx, planned_at, correction_no, corrected_at. No DELETE or TRUNCATE.
+-- The pos_order UPDATE on the three delivery columns is accepted by both order guards only with the matching
+-- correction row of the same transaction (pos_order_delivery_corrected); any other update of them is refused.
+GRANT INSERT (blacklist_reason, blacklisted_by), UPDATE (blacklist_reason, blacklisted_by) ON pos_customer TO :"runtime_role";
+GRANT SELECT, INSERT (id, branch_id, order_id, rider_id, planned_by) ON pos_order_rider_plan TO :"runtime_role";
+GRANT SELECT, INSERT (id, branch_id, order_id, old_area_id, new_area_id, old_area_charge, new_area_charge, old_delivery_charge,
+  old_address, new_address, reason, corrected_by) ON pos_order_delivery_correction TO :"runtime_role";
+GRANT UPDATE (delivery_area_id, area_delivery_charge, delivery_address) ON pos_order TO :"runtime_role";
+GRANT INSERT (correction_id) ON pos_delivery_charge_change TO :"runtime_role";

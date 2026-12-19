@@ -25,6 +25,8 @@ export class PaymentService {
     const input = parsePayAndSend(body);
     // PKQ-41 (6.4): a change of the charge in the cart needs pos.delivery.charge.edit.
     if (input.order.delivery_charge_change) requirePermission(auth, 'pos.delivery.charge.edit');
+    // Mahir 1.11 (A9, D-10): a planned rider sent with the order needs pos.delivery.handover (the cashier assigns, PKQ-39).
+    if (input.order.planned_rider_id !== undefined) requirePermission(auth, 'pos.delivery.handover');
     // Mahir 1.8 (contract 6): the hash leaves an approver's password out.
     const retry = { key, hash: requestHash('PAY_AND_SEND', withoutApproverPassword(body)) };
     return withCreditView(auth, async () => {

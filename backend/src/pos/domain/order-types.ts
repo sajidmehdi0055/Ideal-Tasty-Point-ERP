@@ -6,7 +6,7 @@
  */
 import { AppError } from '../../errors.js';
 import type { BillSettings, CreditRequest, CreditRequestRef, PaymentMethod, ShiftSummary } from './pay-types.js';
-import type { DeliveryArea, DeliveryChargeChange, RiderHandoverBrief, RiderHandoverRef, RiderRow, RidersCarried } from './rider-types.js';
+import type { DeliveryArea, DeliveryChargeChange, DeliveryCorrection, RiderHandoverBrief, RiderHandoverRef, RiderRow, RidersCarried } from './rider-types.js';
 import type {
   ActionMode, ApprovalKind, ApprovalRequest, ApprovalRequestRef, Cancellation, Discount, OrderFigures, RefundBrief, Spare, UnpaidBillPrinted,
 } from './approval-types.js';
@@ -74,6 +74,8 @@ export interface PosOrderRow {
   customer_id: string | null;
   /** Mahir 1.4 (5.4): a dine-in order's waiter (id and name now) and covers, else null. */
   waiter_id: string | null; waiter_name: string | null; covers: number | null;
+  /** Mahir 1.11 (D-10, PKQ-151 (b)): the planned rider ("Rider tay") of a delivery order, else null; no name, no money. */
+  planned_rider_id: string | null;
   live_version: string;
 }
 
@@ -141,6 +143,8 @@ export interface PosOrder extends PosOrderRow {
   area_delivery_charge: Money;
   delivery_charge: Money;
   delivery_charge_changes: DeliveryChargeChange[];
+  /** Mahir 1.11 (D-11, B6): the area / address corrections after send (oldest first). */
+  delivery_corrections: DeliveryCorrection[];
   /** The brief, or only `{ rider_id, status }` for a caller without `pos.rider.view` (review fix MINOR-1, 22). */
   rider_handover: RiderHandoverBrief | RiderHandoverRef | null;
   /** POS-5 (6.2): the figures now; discounts, cancellations, refunds (oldest first); the PENDING request, else the newest. */

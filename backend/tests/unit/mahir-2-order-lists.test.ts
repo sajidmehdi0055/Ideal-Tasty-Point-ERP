@@ -94,7 +94,7 @@ const listRow = (extra: Partial<PosOrderListRow> = {}): PosOrderListRow => ({
   id: ID, order_number: 1001, business_day_id: ID, token_no: 3, order_type: 'TAKEAWAY', table_name: null, customer_name: 'Sara', counter_name: 'Counter 1',
   kitchen_status: 'DONE', tickets_total: 1, tickets_ready: 1, items_total: '850.00', created_at: '2026-12-18T10:00:00.000000Z', ready_at: null,
   done_at: '2026-12-18T10:10:00.000000Z', payment_state: 'PAID', rider_id: null, pending_approval: null, order_reference: null, customer_id: null,
-  waiter_id: null, waiter_name: null, covers: null, live_version: '3', pos_table_id: null, placed_by: ID, placed_by_name: 'Ali', bill_id: ID,
+  waiter_id: null, waiter_name: null, covers: null, planned_rider_id: null, live_version: '3', pos_table_id: null, placed_by: ID, placed_by_name: 'Ali', bill_id: ID,
   bill_number: 55, paid_at: '2026-12-18T10:05:00.000000Z', shift_id: ID, received_by: ID, received_by_name: 'Ali', payment_methods: ['Cash', 'Card'],
   rider_name: null, delivery_area_id: null, area_name: null, area_name_ur: null, subtotal: '850.00', cancelled_total: '0.00', discount_total: '0.00',
   tax_amount: '0.00', delivery_charge: '0.00', grand_total: '850.00', paid: '850.00', due: '0.00', ...extra,

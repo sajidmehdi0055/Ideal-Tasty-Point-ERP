@@ -41,6 +41,10 @@ export function registerPosRiderRoutes(app: FastifyInstance, repository: PosRide
   app.put<IdParams>('/api/pos/orders/:id/delivery-charge', async request =>
     service.changeDeliveryCharge(await auth(request), request.params.id, request.body));
 
+  /* Mahir parity 1.11 (mahir-1.11-customer-delivery-contract.md 5 B3, B4): the planned rider and the area / address correction. */
+  app.put<IdParams>('/api/pos/orders/:id/planned-rider', async request => service.setPlannedRider(await auth(request), request.params.id, request.body));
+  app.put<IdParams>('/api/pos/orders/:id/delivery', async request => service.correctDelivery(await auth(request), request.params.id, request.body));
+
   /* Reads (6.8). The static /orders/handover-candidates route (review fix Nit-2, 22) wins over /orders/:id. */
   app.get('/api/pos/orders/handover-candidates', async request => service.handoverCandidates(await auth(request)));
   app.get('/api/pos/riders/outstanding', async request => service.outstandingList(await auth(request)));

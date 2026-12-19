@@ -115,7 +115,7 @@ describe('live shapes (5.4)', () => {
     id: ID, order_number: 1, business_day_id: ID, token_no: 23, order_type: 'DINE_IN', table_name: null, customer_name: null, counter_name: 'POS 1',
     kitchen_status: 'IN_KITCHEN', tickets_total: 1, tickets_ready: 0, items_total: '100.00', created_at: iso, ready_at: null, done_at: null,
     payment_state: 'UNPAID', rider_id: null, pending_approval: null, order_reference: null, customer_id: null,
-    waiter_id: WAITER, waiter_name: 'Ali', covers: 4, live_version: '1',
+    waiter_id: WAITER, waiter_name: 'Ali', covers: 4, planned_rider_id: null, live_version: '1',
   };
 
   it('POS_ORDER carries waiter_id, waiter_name and covers; covers out of range or a name over 40 are refused', () => {

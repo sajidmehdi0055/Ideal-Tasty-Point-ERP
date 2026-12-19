@@ -3,14 +3,17 @@ import type { Page } from '../../inventory/domain/paging.js';
 import type { PosOrderFull, PosOrderRow } from '../domain/order-types.js';
 import type { Receipt } from '../domain/pay-types.js';
 import type {
-  AreaCreateInput, AreaPatchInput, ChargeChangeInput, DispatcherQuery, HandoverInput, HandoversQuery, ReceiptInput, ReceiptsQuery, RiderCreateInput, RiderPatchInput,
+  AreaCreateInput, AreaPatchInput, ChargeChangeInput, DeliveryCorrectionInput, DispatcherQuery, HandoverInput, HandoversQuery, PlannedRiderInput, ReceiptInput,
+  ReceiptsQuery, RiderCreateInput, RiderPatchInput,
 } from '../domain/rider-schemas.js';
-import type { DeliveryArea, Dispatcher, RiderHandover, RiderHandoverBrief, RiderOutstanding, RiderReceipt, RiderRow, RiderSlip } from '../domain/rider-types.js';
+import type { DeliveryArea, DeliveryCorrection, Dispatcher, HandoverCandidate, RiderHandover, RiderHandoverBrief, RiderOutstanding, RiderReceipt, RiderRow, RiderSlip } from '../domain/rider-types.js';
 
 export interface RetryKey { key: string; hash: string }
 export interface HandoverResult { slip: RiderSlip; rider: RiderRow; orders: PosOrderRow[]; customer_bills: Receipt[]; replay: boolean }
 export interface ReceiptResult { receipt: RiderReceipt; rider: RiderRow; orders: PosOrderRow[]; replay: boolean }
 export interface DeliveredResult { handover: RiderHandover; replay: boolean }
+/** Mahir 1.11 (B4): the order, the correction (the newest one on a no-write retry) and the charge now. */
+export interface CorrectionResult { order: PosOrderFull; correction: DeliveryCorrection | null; delivery_charge: string }
 
 /**
  * Persistence of POS-4 (docs/engineering/pos-4-contract.md 2.4, 6). Every
@@ -27,7 +30,10 @@ export interface PosRiderRepository {
   handOver(riderId: string, input: HandoverInput, retry: RetryKey, auth: AuthContext): Promise<HandoverResult>;
   receive(riderId: string, input: ReceiptInput, retry: RetryKey, auth: AuthContext): Promise<ReceiptResult>;
   changeDeliveryCharge(orderId: string, input: ChargeChangeInput, auth: AuthContext): Promise<PosOrderFull>;
-  handoverCandidates(auth: AuthContext): Promise<PosOrderRow[]>;
+  handoverCandidates(auth: AuthContext): Promise<HandoverCandidate[]>;
+  /* Mahir parity 1.11 (mahir-1.11-customer-delivery-contract.md 5 B3, B4): the planned rider and the area / address correction. */
+  setPlannedRider(orderId: string, input: PlannedRiderInput, auth: AuthContext): Promise<PosOrderRow>;
+  correctDelivery(orderId: string, input: DeliveryCorrectionInput, auth: AuthContext): Promise<CorrectionResult>;
   outstandingList(auth: AuthContext): Promise<{ riders: RiderRow[]; server_time: string }>;
   outstanding(riderId: string, auth: AuthContext): Promise<RiderOutstanding>;
   handovers(query: HandoversQuery, auth: AuthContext): Promise<Page<RiderHandoverBrief>>;

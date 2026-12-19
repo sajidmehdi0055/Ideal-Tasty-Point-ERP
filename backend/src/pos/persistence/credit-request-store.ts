@@ -17,7 +17,7 @@ import {
   lockCustomer, overBy, planJson, readBillContext, writeBill, type CustomerLock, type PlannedPart, type ShiftRow,
 } from './bill-write.js';
 import { CREDIT_REQUEST_SELECT, readCreditRequest } from './credit-request-sql.js';
-import { readCustomerRow } from './customer-store.js';
+import { assertCustomerMayTakeCredit } from './customer-store.js';
 import { appendMoneyAudit, drawDocNumber, userName } from './money-audit.js';
 import { publishOrderRow } from './order-publish.js';
 import { readOrderMoney } from './pos5-sql.js';
@@ -213,11 +213,8 @@ export async function decideCreditRequest(pool: Pool, auth: AuthContext, id: str
     if (inactive.length > 0) throw new AppError(409, 'PAYMENT_METHOD_INACTIVE', 'A payment method of this request is switched off', { method_ids: inactive });
     // (6) the customer, and the staleness check (review M-1).
     const customer = (await lockCustomer(client, auth.branchId, request.customer_id))!;
-    if (!customer.active || !customer.credit_allowed) {
-      throw new AppError(409, 'CREDIT_NOT_ALLOWED', `${customer.name} is not allowed credit now`, {
-        customer: await readCustomerRow(client, auth.branchId, customer.id),
-      });
-    }
+    // Mahir 1.11 (D-2): a customer blacklisted while the request waited -> 409 CUSTOMER_BLACKLISTED (the approver rejects it).
+    await assertCustomerMayTakeCredit(client, auth.branchId, customer, `${customer.name} is not allowed credit now`);
     const staleFigures = async () => {
       const now = splitBalance(customer.balance);
       return new AppError(409, 'CREDIT_REQUEST_STALE', "The customer's balance or limit changed since the request; ask the cashier to send it again", {

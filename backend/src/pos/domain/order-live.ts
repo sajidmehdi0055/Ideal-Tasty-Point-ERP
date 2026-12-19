@@ -29,6 +29,8 @@ export const posOrderLiveFields = z.object({
   order_reference: z.string().max(30).nullable(), customer_id: uuid.nullable(),
   /** Mahir 1.4 (5.4): a dine-in order's waiter (id, name at most 40 characters) and covers (1 … 99); waiter_name null with names_omitted. */
   waiter_id: uuid.nullable(), waiter_name: waiterName, covers,
+  /** Mahir 1.11 (D-10, 7): the planned rider's id (no name, no money); the screens name it from their POS_RIDER rows. */
+  planned_rider_id: uuid.nullable(),
   /**
    * Build review fix (pos-5-contract.md 21.2, Security MINOR-4): set when the customer, table, counter (and, Mahir 1.4,
    * waiter) names were left out (null) to keep the row within 1 KB; the board / detail then reads the order for them.
@@ -93,14 +95,18 @@ const fitsLiveRow = (fields: unknown) => jsonbTextBytes(fields) + LIVE_ROW_MARGI
 /**
  * The POS_ORDER live fields of a board row (validated). Never fails for size (21.2, Security MINOR-4): a row that
  * would exceed 1 KB (long names in 3- or 4-byte characters) is sent with customer_name, table_name, counter_name and
- * waiter_name null and `names_omitted: true`; the screens then read the order.
+ * waiter_name null and `names_omitted: true`; the screens then read the order. Mahir 1.11 (7): with the planned
+ * rider's id the longest row in 4-byte characters still does not fit; then the reference is left out too (null,
+ * same flag; the order read brings it back).
  */
 export function posOrderFields(row: PosOrderRow): Record<string, unknown> {
   const { live_version: _version, ...fields } = row;
   void _version;
   const full = posOrderLiveFields.parse(fields);
   if (fitsLiveRow(full)) return full;
-  return posOrderLiveFields.parse({ ...fields, customer_name: null, table_name: null, counter_name: null, waiter_name: null, names_omitted: true });
+  const named = posOrderLiveFields.parse({ ...fields, customer_name: null, table_name: null, counter_name: null, waiter_name: null, names_omitted: true });
+  if (fitsLiveRow(named)) return named;
+  return posOrderLiveFields.parse({ ...named, order_reference: null });
 }
 
 /**

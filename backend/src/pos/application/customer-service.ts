@@ -1,15 +1,15 @@
-import { requirePermission } from '../../auth/context.js';
+import { hasPermission, requirePermission } from '../../auth/context.js';
 import type { Page } from '../../inventory/domain/paging.js';
 import { idempotencyKeyOf, requestHash } from '../../platform/idempotency/idempotency.js';
 import {
-  addressCreateSchema, addressPatchSchema, collectionSchema, counterCustomerSchema, customerCreateSchema, customerLookupSchema, customerPatchSchema, customersQuerySchema, ledgerQuerySchema, openingBalanceSchema,
+  addressCreateSchema, addressPatchSchema, blacklistSchema, collectionSchema, counterCustomerSchema, customerCreateSchema, customerLookupSchema, customerPatchSchema, customersQuerySchema, ledgerQuerySchema, openingBalanceSchema,
 } from '../domain/pay-schemas.js';
 import type {
   Collection, CollectionReceipt, CounterCustomer, CreditRequest, CustomerAddress, CustomerHistory, CustomerRow, LedgerEntry,
 } from '../domain/pay-types.js';
 import type { PosPaymentRepository } from './payment-repository.js';
 import { addressId, customerId } from './pay-ids.js';
-import { requireAllPermissions } from './pos-permissions.js';
+import { requireAllPermissions, requireAnyPermission } from './pos-permissions.js';
 
 /**
  * Who may add a customer or an address at the Counter (mahir-1.2 contract 5, Q-1 option a: whoever takes orders and
@@ -76,6 +76,22 @@ export class CustomerService {
     const customer = customerId(id);
     const target = addressId(address);
     return this.repository.updateAddress(customer, target, addressPatchSchema.parse(body), auth);
+  }
+
+  /**
+   * Mahir 1.11 (B2, D-6, PKQ-150 (b)): set the blacklist (with a reason) with COUNTER_CUSTOMER_ADD or
+   * customer.credit.manage; remove it only with customer.credit.manage. 403 before the body is read for a caller with
+   * neither; the remove check after (it depends on the body).
+   */
+  setBlacklist(context: unknown, id: unknown, body: unknown): Promise<CounterCustomer> {
+    const auth = requireAnyPermission(context, ['customer.credit.manage', COUNTER_CUSTOMER_ADD[0]]);
+    const customer = customerId(id);
+    const input = blacklistSchema.parse(body);
+    if (!hasPermission(auth, 'customer.credit.manage')) {
+      if (input.blacklisted) requireAllPermissions(auth, COUNTER_CUSTOMER_ADD);
+      else requirePermission(auth, 'customer.credit.manage');
+    }
+    return this.repository.setBlacklist(customer, input, auth);
   }
 
   history(context: unknown, id: unknown): Promise<CustomerHistory> {

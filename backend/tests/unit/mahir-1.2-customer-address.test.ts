@@ -116,12 +116,15 @@ describe('Counter customer requests (contract 4)', () => {
   it('profile fields: type, phones, email, date of birth, city, NTN, blacklist; empty optional text is null', () => {
     const base = { name: 'Ali', phone: '0300 1234567' };
     expect(counterCustomerSchema.parse({ ...base, customer_type: 'BUSINESS', alt_phone: '0321-1234567', landline: '', email: ' a@b.pk ',
-      date_of_birth: '1990-02-28', city: ' Karachi ', ntn: '1234567-8', blacklisted: true, note: 'Late payer' }))
+      date_of_birth: '1990-02-28', city: ' Karachi ', ntn: '1234567-8', blacklisted: true, blacklist_reason: ' Fake orders ', note: 'Late payer' }))
       .toEqual({ ...base, customer_type: 'BUSINESS', alt_phone: '0321-1234567', landline: null, email: 'a@b.pk', date_of_birth: '1990-02-28',
-        city: 'Karachi', ntn: '1234567-8', blacklisted: true, note: 'Late payer' });
+        city: 'Karachi', ntn: '1234567-8', blacklisted: true, blacklist_reason: 'Fake orders', note: 'Late payer' });
     const bad = [{ customer_type: 'SHOP' }, { alt_phone: '12' }, { email: 'a@@b' }, { email: 'ab' }, { email: 'a b@c' }, { date_of_birth: '1899-12-31' },
       { date_of_birth: '2990-01-01' }, { date_of_birth: '1990-02-30' }, { ntn: '12 34' }, { ntn: 'x'.repeat(21) }, { city: 'c'.repeat(61) },
-      { blacklisted: 'yes' }];
+      { blacklisted: 'yes' },
+      // Mahir 1.11 (A2 / A7 / A8): blacklisted needs its reason (3 … 200); a reason goes only with blacklisted: true.
+      { blacklisted: true }, { blacklisted: true, blacklist_reason: 'ab' }, { blacklisted: true, blacklist_reason: 'x'.repeat(201) },
+      { blacklisted: false, blacklist_reason: 'Fake orders' }, { blacklist_reason: 'Fake orders' }];
     for (const extra of bad) expect({ extra, ok: counterCustomerSchema.safeParse({ ...base, ...extra }).success }).toEqual({ extra, ok: false });
     // A7 / A8 take the same fields; a PATCH clears an optional field with null.
     expect(customerCreateSchema.parse({ ...base, credit_allowed: false, credit_limit: '0', city: 'Lahore' }).city).toBe('Lahore');

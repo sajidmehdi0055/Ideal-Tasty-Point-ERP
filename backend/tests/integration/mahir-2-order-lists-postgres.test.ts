@@ -18,7 +18,7 @@ type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-ex
 const OTHER_BRANCH = 'branch-other';
 const BOARD_KEYS = ['id', 'order_number', 'business_day_id', 'token_no', 'order_type', 'table_name', 'customer_name', 'counter_name', 'kitchen_status',
   'tickets_total', 'tickets_ready', 'items_total', 'created_at', 'ready_at', 'done_at', 'payment_state', 'rider_id', 'pending_approval',
-  'order_reference', 'customer_id', 'waiter_id', 'waiter_name', 'covers', 'live_version'];
+  'order_reference', 'customer_id', 'waiter_id', 'waiter_name', 'covers', 'planned_rider_id', 'live_version'];
 const MONEY = ['subtotal', 'cancelled_total', 'discount_total', 'tax_amount', 'delivery_charge', 'grand_total', 'paid', 'due'] as const;
 
 const post = (who: string, url: string, body: Json) => h.call(who, 'POST', url, body, { 'idempotency-key': key() });

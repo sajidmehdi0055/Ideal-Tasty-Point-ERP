@@ -3,12 +3,26 @@
  * the frontend copies them into src/features/pos/types.ts). Money is a decimal
  * string; times are ISO strings (UTC, microseconds), as POS-2 / POS-3.
  */
-import type { Money, OrderType } from './order-types.js';
+import type { Money, OrderType, PosOrderRow } from './order-types.js';
 import type { MethodKind, TaxSetting } from './pay-types.js';
 
 /** PKQ-41: one change of an order's delivery charge. */
 export interface DeliveryChargeChange {
   change_no: number; old_charge: Money; new_charge: Money; reason: string; changed_by_name: string; changed_at: string;
+}
+
+/** Mahir 1.11 (D-11, contract 5): one area / address correction of an order after send. */
+export interface DeliveryCorrection {
+  id: string; correction_no: number;
+  old_area_id: string; old_area_name: string; new_area_id: string; new_area_name: string;
+  old_area_charge: Money; new_area_charge: Money; old_delivery_charge: Money;
+  old_address: string; new_address: string; reason: string;
+  corrected_by: string; corrected_by_name: string; corrected_at: string;
+}
+
+/** Mahir 1.11 (B5): a hand-over candidate = the board row + the area, address and charge now (the plan is on the row). */
+export interface HandoverCandidate extends PosOrderRow {
+  delivery_area_id: string | null; delivery_area_name: string | null; delivery_address: string | null; delivery_charge: Money;
 }
 
 export interface DeliveryArea {

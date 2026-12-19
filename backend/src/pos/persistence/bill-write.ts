@@ -147,6 +147,8 @@ export function checkBill(itemsTotal: string, payment: PaymentInput, plan: Plann
 
 export interface CustomerLock {
   id: string; name: string; phone: string; active: boolean; credit_allowed: boolean; credit_limit: string;
+  /** Mahir 1.11 (D-2): read under the same lock (assertCustomerMayTakeCredit). */
+  blacklisted: boolean; blacklist_reason: string | null;
   /** Signed ledger balance (PKQ-38): > 0 owed, < 0 advance. */
   balance: string;
 }
@@ -155,7 +157,7 @@ export interface CustomerLock {
 export async function lockCustomer(client: Db, branchId: string, customerId: string): Promise<CustomerLock | null> {
   const row = (await client.query<Omit<CustomerLock, 'balance'>>({
     name: 'pos3-lock-customer',
-    text: `SELECT id, name, phone, active, credit_allowed, credit_limit::text AS credit_limit FROM pos_customer
+    text: `SELECT id, name, phone, active, credit_allowed, credit_limit::text AS credit_limit, blacklisted, blacklist_reason FROM pos_customer
            WHERE id = $1 AND branch_id = $2 FOR UPDATE`,
     values: [customerId, branchId],
   })).rows[0];

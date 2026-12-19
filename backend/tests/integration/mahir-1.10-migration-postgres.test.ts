@@ -82,13 +82,6 @@ afterAll(async () => { await h.tearDown(); });
 
 describe(`migration ${MIGRATION}`, () => {
   it('upgrade over POS-3 / 4 / 5 money: Down / Up without 1.10 rows restores and re-widens; figures unchanged; re-run no-op', async () => {
-    await runAuthoritativeMigrateDownTo(url(), h.schema, MIGRATION);
-    expect(await latest()).toBe(MIGRATION);
-    const widened = await shapes();
-    expect(widened.columns.slice(-4)).toEqual(['expense_head_id', 'expense_head_name', 'handover_to', 'corrects_entry_id']);
-    expect(widened.by_kind).toContain(`WHEN 'CASH_OUT'::text THEN ((amount < (0)::numeric) AND ((reason IS NOT NULL) OR (handover_to IS NOT NULL)) AND (request_key IS NOT NULL))`);
-    expect(widened.audit).toContain(`'EXPENSE_HEAD'::text`);
-
     // POS-3 / 4 / 5 money before the step back: cash sales, plain cash in / out, a rider's change, a cash refund.
     const sale = await f.paid('Cashier', f.takeaway(f.burger(), '850.00'), f.payment('850.00', [f.cash('850.00', '1000.00')]));
     await f.paid('Cashier', f.takeaway(f.burger(), '850.00'), f.payment('850.00', [f.cash('850.00')]));
@@ -109,6 +102,14 @@ describe(`migration ${MIGRATION}`, () => {
     expect(before.map((r: Json) => r.kind)).toEqual(['CASH_IN', 'CASH_OUT', 'FLOAT', 'REFUND', 'RIDER_CHANGE', 'SALE']);
     const figures = await oldFigures('Cashier', shift);
     expect(figures.other).toBe('300.00');
+    // Stepped back to this migration only now: the money above goes through the current order code, which needs the later
+    // migrations (slice 1.11 reads the planned rider of an order).
+    await runAuthoritativeMigrateDownTo(url(), h.schema, MIGRATION);
+    expect(await latest()).toBe(MIGRATION);
+    const widened = await shapes();
+    expect(widened.columns.slice(-4)).toEqual(['expense_head_id', 'expense_head_name', 'handover_to', 'corrects_entry_id']);
+    expect(widened.by_kind).toContain(`WHEN 'CASH_OUT'::text THEN ((amount < (0)::numeric) AND ((reason IS NOT NULL) OR (handover_to IS NOT NULL)) AND (request_key IS NOT NULL))`);
+    expect(widened.audit).toContain(`'EXPENSE_HEAD'::text`);
 
     // Down without 1.10 rows: the 202612200010 CHECK, the column list, no table, no trigger, the audit list without EXPENSE_HEAD.
     await runAuthoritativeMigrateDown(url(), h.schema);

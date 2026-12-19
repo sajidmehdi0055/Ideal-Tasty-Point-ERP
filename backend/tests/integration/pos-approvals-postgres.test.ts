@@ -50,7 +50,7 @@ const liveRow = async (orderId: string): Promise<Json> =>
   (await h.admin.query(`SELECT fields FROM data_change WHERE entity_type = 'POS_ORDER' AND entity_key = $1`, [orderId])).rows[0].fields;
 const BOARD_KEYS = ['id', 'order_number', 'business_day_id', 'token_no', 'order_type', 'table_name', 'customer_name', 'counter_name', 'kitchen_status',
   'tickets_total', 'tickets_ready', 'items_total', 'created_at', 'ready_at', 'done_at', 'payment_state', 'rider_id', 'pending_approval',
-  'order_reference', 'customer_id', 'waiter_id', 'waiter_name', 'covers'];
+  'order_reference', 'customer_id', 'waiter_id', 'waiter_name', 'covers', 'planned_rider_id'];
 const boardRow = (order: Json) => Object.fromEntries(BOARD_KEYS.map(k => [k, order[k]]));
 
 beforeAll(async () => {

@@ -49,7 +49,7 @@ const getOrder = async (id: string) => (await h.ok('Owner', 'GET', `/api/pos/ord
 /** The PosOrderRow fields (6.2) of the order detail. */
 const ROW_KEYS = ['id', 'order_number', 'business_day_id', 'token_no', 'order_type', 'table_name', 'customer_name', 'counter_name', 'kitchen_status',
   'tickets_total', 'tickets_ready', 'items_total', 'created_at', 'ready_at', 'done_at', 'payment_state', 'rider_id', 'pending_approval',
-  'order_reference', 'customer_id', 'waiter_id', 'waiter_name', 'covers', 'live_version'];
+  'order_reference', 'customer_id', 'waiter_id', 'waiter_name', 'covers', 'planned_rider_id', 'live_version'];
 const boardRow = async (orderId: string) => {
   const order = await getOrder(orderId);
   return Object.fromEntries(ROW_KEYS.map(k => [k, order[k]]));
@@ -436,7 +436,7 @@ describe('Ready, take back, add items (plan points 4, 5) and live data', () => {
       // Mahir 1.3 (6.4): + the reference at its maximum and the customer id.
       order_reference: 'ر'.repeat(30), customer_id: randomUUID(),
       // Mahir 1.4 (5.4): + the waiter at its maximum name and the most covers.
-      waiter_id: randomUUID(), waiter_name: 'و'.repeat(40), covers: 99, live_version: '9223372036854775807',
+      waiter_id: randomUUID(), waiter_name: 'و'.repeat(40), covers: 99, planned_rider_id: randomUUID(), live_version: '9223372036854775807',
     });
     const size = (await h.admin.query(`SELECT octet_length(($1::jsonb || jsonb_build_object('live_version', '9223372036854775807'))::text) AS n`,
       [JSON.stringify(worst)])).rows[0].n;

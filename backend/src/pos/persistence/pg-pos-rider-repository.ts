@@ -5,17 +5,17 @@ import { toPage, type Page } from '../../inventory/domain/paging.js';
 import { readerFor } from '../../inventory/persistence/transaction.js';
 import type { PosRiderRepository } from '../application/rider-repository.js';
 import type {
-  AreaCreateInput, AreaPatchInput, ChargeChangeInput, DispatcherQuery, HandoverInput, HandoversQuery, ReceiptInput, ReceiptsQuery, RiderCreateInput, RiderPatchInput,
+  AreaCreateInput, AreaPatchInput, ChargeChangeInput, DeliveryCorrectionInput, DispatcherQuery, HandoverInput, HandoversQuery, PlannedRiderInput, ReceiptInput,
+  ReceiptsQuery, RiderCreateInput, RiderPatchInput,
 } from '../domain/rider-schemas.js';
-import type { PosOrderRow } from '../domain/order-types.js';
-import type { RiderHandoverBrief, RiderOutstanding, RiderReceipt, RiderRow, RiderSlip } from '../domain/rider-types.js';
-import { changeDeliveryCharge } from './delivery-charge.js';
+import type { HandoverCandidate, RiderHandoverBrief, RiderOutstanding, RiderReceipt, RiderRow, RiderSlip } from '../domain/rider-types.js';
+import { changeDeliveryCharge, correctDelivery } from './delivery-charge.js';
 import { handOver } from './rider-handover.js';
 import { receiveFromRider } from './rider-receipt.js';
 import { markDelivered } from './rider-delivered.js';
 import { readDispatcher } from './rider-dispatcher-sql.js';
 import { brief, HANDOVER_SELECT, listRiderRows, readOutstanding, readReceipt, readSlip, RECEIPT_SELECT, toHandover, type HandoverDb } from './rider-sql.js';
-import { areas, createArea, createRider, patchArea, patchRider, riderNotFound, riders } from './rider-store.js';
+import { areas, createArea, createRider, patchArea, patchRider, riderNotFound, riders, setPlannedRider } from './rider-store.js';
 import { ts } from './sql-time.js';
 import { ORDER_ROW_FROM, ORDER_ROW_SELECT, toOrderRow, type OrderRowDb } from './order-sql.js';
 
@@ -37,16 +37,22 @@ export class PgPosRiderRepository implements PosRiderRepository {
     return receiveFromRider(this.pool, auth, riderId, input, retry);
   }
   changeDeliveryCharge(orderId: string, input: ChargeChangeInput, auth: AuthContext) { return changeDeliveryCharge(this.pool, auth, orderId, input); }
+  /** Mahir parity 1.11 (B3, B4). */
+  setPlannedRider(orderId: string, input: PlannedRiderInput, auth: AuthContext) { return setPlannedRider(this.pool, auth, orderId, input); }
+  correctDelivery(orderId: string, input: DeliveryCorrectionInput, auth: AuthContext) { return correctDelivery(this.pool, auth, orderId, input); }
 
   /**
    * Review fix Nit-2 (22): the OPEN day's delivery orders Ready or Done with a
    * delivery area, no hand-over and no credit approval waiting; oldest first,
    * at most 50 (the dialog adds them to the board's rows). No open day -> [].
+   * Mahir 1.11 (B5): each row + its area, address and charge now (the plan is on the board row).
    */
-  async handoverCandidates(auth: AuthContext): Promise<PosOrderRow[]> {
-    const rows = (await readerFor(this.pool).query<OrderRowDb>({
-      name: 'mahir13-handover-candidates',
-      text: `${ORDER_ROW_SELECT} ${ORDER_ROW_FROM}
+  async handoverCandidates(auth: AuthContext): Promise<HandoverCandidate[]> {
+    const rows = (await readerFor(this.pool).query<OrderRowDb & Omit<HandoverCandidate, keyof OrderRowDb>>({
+      name: 'mahir111-handover-candidates',
+      text: `${ORDER_ROW_SELECT}, o.delivery_area_id, (SELECT a.name FROM pos_delivery_area a WHERE a.id = o.delivery_area_id) AS delivery_area_name,
+               o.delivery_address, pos_order_delivery_charge(o.id)::numeric(14,2)::text AS delivery_charge
+             ${ORDER_ROW_FROM}
              JOIN pos_business_day d ON d.id = o.business_day_id AND d.status = 'OPEN'
              WHERE o.branch_id = $1 AND pos_order_delivery_like(o.order_type) AND (o.order_type <> 'MARKET_DELIVERY' OR o.paid_at IS NOT NULL)
                AND o.delivery_area_id IS NOT NULL AND rh.id IS NULL
@@ -55,7 +61,10 @@ export class PgPosRiderRepository implements PosRiderRepository {
              ORDER BY o.created_at, o.id LIMIT 50`,
       values: [auth.branchId],
     })).rows;
-    return rows.map(toOrderRow);
+    return rows.map(row => ({
+      ...toOrderRow(row), delivery_area_id: row.delivery_area_id, delivery_area_name: row.delivery_area_name,
+      delivery_address: row.delivery_address, delivery_charge: row.delivery_charge,
+    }));
   }
 
   /** 6.8: every rider who owes or is out (late first), then the other active riders; one statement. */

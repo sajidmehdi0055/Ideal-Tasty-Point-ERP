@@ -6,10 +6,14 @@ import { readerFor, withRetriedTransaction } from '../../inventory/persistence/t
 import { appendPosChanges } from '../../platform/outbox/data-change-writer.js';
 import { markRecordLocked } from '../../platform/outbox/record-locks.js';
 import { posRiderFields } from '../domain/rider-live.js';
-import type { AreaCreateInput, AreaPatchInput, RiderCreateInput, RiderPatchInput } from '../domain/rider-schemas.js';
+import { isDeliveryLike, type OrderType, type PosOrderRow } from '../domain/order-types.js';
+import type { AreaCreateInput, AreaPatchInput, PlannedRiderInput, RiderCreateInput, RiderPatchInput } from '../domain/rider-schemas.js';
 import type { DeliveryArea, RiderRow } from '../domain/rider-types.js';
 import { appendMoneyAudit } from './money-audit.js';
-import { AREA_COLUMNS, listAreas, listRiderRows, readArea, readRiderRow } from './rider-sql.js';
+import { publishOrderRow } from './order-publish.js';
+import { readOrderRow } from './order-sql.js';
+import { riderInactive } from './rider-race.js';
+import { AREA_COLUMNS, brief, listAreas, listRiderRows, readArea, readHandoversOfOrders, readRiderRow } from './rider-sql.js';
 
 /**
  * Delivery areas and riders (docs/engineering/pos-4-contract.md 6.5; PKQ-09b,
@@ -172,3 +176,66 @@ export async function patchRider(pool: Pool, auth: AuthContext, id: string, patc
 }
 
 export { readArea };
+
+/* ---------- Mahir parity 1.11: the planned rider (mahir-1.11-customer-delivery-contract.md D-10, 5 A9 / B3) ---------- */
+
+/**
+ * One plan row of an order the caller has locked (its own insert, or B3's lock) with its money audit (ORDER /
+ * RIDER_PLAN: order number, old and new rider). No money, no Done, no hand-over. The rider (when set) is of this
+ * branch (404) and active (409 RIDER_INACTIVE); the guard re-checks everything. Returns the new plan.
+ */
+export async function insertRiderPlan(client: Db, auth: AuthContext, input: {
+  orderId: string; orderNumber: number; riderId: string | null; previous: string | null;
+}): Promise<string | null> {
+  if (input.riderId !== null) {
+    const rider = (await client.query<{ name: string; active: boolean }>({
+      name: 'mahir111-plan-rider', text: 'SELECT name, active FROM pos_rider WHERE id = $1 AND branch_id = $2', values: [input.riderId, auth.branchId],
+    })).rows[0];
+    if (!rider) throw riderNotFound();
+    if (!rider.active) throw riderInactive(rider.name);
+  }
+  await client.query({
+    name: 'mahir111-insert-rider-plan',
+    text: 'INSERT INTO pos_order_rider_plan (id, branch_id, order_id, rider_id, planned_by) VALUES ($1, $2, $3, $4, $5)',
+    values: [randomUUID(), auth.branchId, input.orderId, input.riderId, auth.userId],
+  });
+  await appendMoneyAudit(client, auth, {
+    entityType: 'ORDER', entityId: input.orderId, action: 'RIDER_PLAN', before: { planned_rider_id: input.previous },
+    after: { order_number: input.orderNumber, planned_rider_id: input.riderId },
+  });
+  return input.riderId;
+}
+
+/**
+ * B3: plain read -> lock the order (the hand-over's lock, so a plan and a hand-over of one order serialise) -> a
+ * delivery order, not handed over, not cancelled whole -> the same plan: 200, nothing written -> the plan the screen
+ * showed (409 PLANNED_RIDER_CHANGED) -> plan row + audit -> POS_ORDER row LAST.
+ */
+export async function setPlannedRider(pool: Pool, auth: AuthContext, orderId: string, input: PlannedRiderInput): Promise<PosOrderRow> {
+  return withRetriedTransaction(pool, async client => {
+    const known = (await client.query({ name: 'pos4-order-known', text: 'SELECT 1 FROM pos_order WHERE id = $1 AND branch_id = $2', values: [orderId, auth.branchId] })).rowCount;
+    if (!known) throw new AppError(404, 'POS_ORDER_NOT_FOUND', 'Order not found');
+    const order = (await client.query<{ order_number: string; order_type: OrderType }>({
+      name: 'mahir111-lock-order-plan', text: 'SELECT order_number::text AS order_number, order_type FROM pos_order WHERE id = $1 FOR UPDATE', values: [orderId],
+    })).rows[0]!;
+    markRecordLocked(client, 'POS_ORDER', orderId);
+    if (!isDeliveryLike(order.order_type)) throw new AppError(409, 'NOT_A_DELIVERY_ORDER', 'Only a delivery order has a planned rider');
+    const handovers = await readHandoversOfOrders(client, [orderId]);
+    if (handovers.length > 0) {
+      throw new AppError(409, 'ALREADY_HANDED_OVER', 'This order is already handed to a rider; its rider is the hand-over', { handovers: handovers.map(brief) });
+    }
+    const cancelled = (await client.query({
+      name: 'pos5-order-cancelled-whole', text: `SELECT 1 FROM pos_cancellation WHERE order_id = $1 AND scope = 'ORDER'`, values: [orderId],
+    })).rowCount;
+    if (cancelled) throw new AppError(409, 'ORDER_CANCELLED', 'This order is cancelled');
+    const current = (await client.query<{ rider_id: string | null }>({
+      name: 'mahir111-planned-rider', text: 'SELECT pos_order_planned_rider($1) AS rider_id', values: [orderId],
+    })).rows[0]!.rider_id;
+    if (input.rider_id === current) return readOrderRow(client, orderId);
+    if (input.expected_rider_id !== current) {
+      throw new AppError(409, 'PLANNED_RIDER_CHANGED', 'The planned rider was changed meanwhile', { planned_rider_id: current });
+    }
+    await insertRiderPlan(client, auth, { orderId, orderNumber: Number(order.order_number), riderId: input.rider_id, previous: current });
+    return publishOrderRow(client, auth.branchId, orderId);
+  });
+}

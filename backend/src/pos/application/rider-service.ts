@@ -4,14 +4,14 @@ import type { Page } from '../../inventory/domain/paging.js';
 import { idempotencyKeyOf, requestHash } from '../../platform/idempotency/idempotency.js';
 import type { PosOrder, PosOrderRow } from '../domain/order-types.js';
 import {
-  activeQuerySchema, areaCreateSchema, areaPatchSchema, chargeChangeSchema, dispatcherQuerySchema, handoverSchema, handoversQuerySchema, receiptSchema, receiptsQuerySchema,
-  riderCreateSchema, riderPatchSchema,
+  activeQuerySchema, areaCreateSchema, areaPatchSchema, chargeChangeSchema, deliveryCorrectionSchema, dispatcherQuerySchema, handoverSchema, handoversQuerySchema,
+  plannedRiderSchema, receiptSchema, receiptsQuerySchema, riderCreateSchema, riderPatchSchema,
 } from '../domain/rider-schemas.js';
-import type { DeliveryArea, Dispatcher, RiderHandoverBrief, RiderOutstanding, RiderReceipt, RiderRow, RiderSlip } from '../domain/rider-types.js';
+import type { DeliveryArea, Dispatcher, HandoverCandidate, RiderHandoverBrief, RiderOutstanding, RiderReceipt, RiderRow, RiderSlip } from '../domain/rider-types.js';
 import { idSchema } from '../domain/schemas.js';
 import { emptyBodySchema } from '../domain/pay-schemas.js';
 import { seesCredit, viewOrder, viewReceipt, withCreditView } from './credit-view.js';
-import type { DeliveredResult, HandoverResult, PosRiderRepository, ReceiptResult } from './rider-repository.js';
+import type { CorrectionResult, DeliveredResult, HandoverResult, PosRiderRepository, ReceiptResult } from './rider-repository.js';
 
 /** A malformed id is just an unknown record (404, like another branch's). */
 function idOf(id: unknown, notFound: () => AppError): string {
@@ -89,8 +89,32 @@ export class RiderService {
     return withCreditView(auth, async () => viewOrder(auth, await this.repository.changeDeliveryCharge(orderId, input, auth)));
   }
 
+  /**
+   * Mahir 1.11 (B3, D-10, PKQ-151 (b)): the planned rider of one delivery order, with the hand-over permission (the
+   * cashier assigns, PKQ-39); no Idempotency-Key (a PUT of the final state with the plan the screen showed).
+   */
+  setPlannedRider(context: unknown, id: unknown, body: unknown): Promise<PosOrderRow> {
+    const auth = requirePermission(context, 'pos.delivery.handover');
+    const orderId = idOf(id, () => new AppError(404, 'POS_ORDER_NOT_FOUND', 'Order not found'));
+    return this.repository.setPlannedRider(orderId, plannedRiderSchema.parse(body), auth);
+  }
+
+  /**
+   * Mahir 1.11 (B4, D-11, D-14, PKQ-152 (a)): the area / address correction of one order after send, with PKQ-41's
+   * permission; no Idempotency-Key (the body names the target and the values the screen showed).
+   */
+  correctDelivery(context: unknown, id: unknown, body: unknown): Promise<CorrectionResult> {
+    const auth = requirePermission(context, 'pos.delivery.charge.edit');
+    const orderId = idOf(id, () => new AppError(404, 'POS_ORDER_NOT_FOUND', 'Order not found'));
+    const input = deliveryCorrectionSchema.parse(body);
+    return withCreditView(auth, async () => {
+      const answer = await this.repository.correctDelivery(orderId, input, auth);
+      return { ...answer, order: viewOrder(auth, answer.order) };
+    });
+  }
+
   /** Review fix Nit-2 (22): the OPEN day's Ready / Done delivery orders not handed over, for the hand-over dialog. */
-  handoverCandidates(context: unknown): Promise<PosOrderRow[]> {
+  handoverCandidates(context: unknown): Promise<HandoverCandidate[]> {
     return this.repository.handoverCandidates(requirePermission(context, 'pos.delivery.handover'));
   }
 

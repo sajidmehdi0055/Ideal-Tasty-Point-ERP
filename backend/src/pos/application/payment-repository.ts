@@ -4,7 +4,7 @@ import type { DueItem } from '../domain/due-orders.js';
 import type { CreateOrderInput } from '../domain/order-schemas.js';
 import type { PosOrder, PosOrderRow } from '../domain/order-types.js';
 import type {
-  AddressCreateInput, AddressPatchInput, BillSettingsInput, CollectionInput, CounterCustomerInput, CustomerLookupQuery, CreditRequestsQuery, CustomerCreateInput, CustomerPatchInput, CustomersQuery, LedgerQuery,
+  AddressCreateInput, AddressPatchInput, BillSettingsInput, BlacklistInput, CollectionInput, CounterCustomerInput, CustomerLookupQuery, CreditRequestsQuery, CustomerCreateInput, CustomerPatchInput, CustomersQuery, LedgerQuery,
   CashEntryWrite, ExpenseHeadCreateInput, ExpenseHeadPatchInput, ExpensesQuery, MethodCreateInput, MethodPatchInput, PaymentInput, ShiftsQuery, UnpaidQuery,
 } from '../domain/pay-schemas.js';
 import type {
@@ -67,6 +67,8 @@ export interface PosPaymentRepository {
   addAddress(customerId: string, input: AddressCreateInput, auth: AuthContext): Promise<CustomerAddress>;
   updateAddress(customerId: string, addressId: string, patch: AddressPatchInput, auth: AuthContext): Promise<CustomerAddress>;
   customerHistory(customerId: string, auth: AuthContext): Promise<CustomerHistory>;
+  /* Mahir parity 1.11 (mahir-1.11-customer-delivery-contract.md 5 B2): set or remove a customer's blacklist. */
+  setBlacklist(customerId: string, input: BlacklistInput, auth: AuthContext): Promise<CounterCustomer>;
 
   billSettings(auth: AuthContext): Promise<BillSettings>;
   putBillSettings(input: BillSettingsInput, auth: AuthContext): Promise<BillSettings>;
