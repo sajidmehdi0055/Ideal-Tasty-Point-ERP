@@ -221,7 +221,8 @@ describe('batch rules in the database (2.2 part 6)', () => {
       await movement(c, id, f.dough.id, f.upper.id, 'PRODUCTION_OUTPUT', '5');
       await batch(c, { movement: id, by: user('Upper'), session: own });
     })).toBeNull();
-    expect(await asRuntime(c => c.query(`UPDATE production_batch SET note = 'x' WHERE recorded_by = $1`, [user('Upper')]))).toMatch(/permission denied/);
+    // Mahir 5.4 grants UPDATE of a draft's columns; a PRD-0 row (no mode) is still never changed.
+    expect(await asRuntime(c => c.query(`UPDATE production_batch SET note = 'x' WHERE recorded_by = $1`, [user('Upper')]))).toMatch(/PRODUCTION_NOT_DRAFT/);
     expect(await asOwner(c => c.query(`DELETE FROM production_batch WHERE recorded_by = $1`, [user('Upper')]))).not.toBeNull();
   });
 });
@@ -300,9 +301,17 @@ describe('races (2.6 C1, C5)', () => {
   });
 
   it('C5: two reversals of one batch at once -> one REVERSAL, the other 409 BATCH_ALREADY_REVERSED', async () => {
-    const batch = (await h.ok('Upper', 'POST', '/api/inventory/batches', { item_id: f.sauce.id, quantity: '4' }, 201, key())).json();
+    // A PRD-0-shaped batch (its entry route is gone with Mahir 5.4; no 5.4 data, so the RCP-1 Down test below still reaches RCP-1).
+    const batch = { id: randomUUID() };
+    expect(await asRuntime(async c => {
+      const m = randomUUID();
+      await c.query(`INSERT INTO stock_movement (id, item_id, location_id, movement_type, quantity_delta) VALUES ($1, $2, $3, 'PRODUCTION_OUTPUT', 4)`,
+        [m, f.sauce.id, f.upper.id]);
+      await c.query(`INSERT INTO production_batch (id, branch_id, kind, location_id, item_id, quantity, stock_movement_id, request_key, request_hash, recorded_by)
+        VALUES ($1, 'branch-main', 'BATCH', $2, $3, 4, $4, $5, $6, $7)`, [batch.id, f.upper.id, f.sauce.id, m, `k-${randomUUID()}`, 'a'.repeat(64), user('Upper')]);
+    })).toBeNull();
     const [a, b] = await Promise.all(['Upper', 'Manager'].map(who =>
-      h.call(who, 'POST', `/api/inventory/batches/${batch.id}/reverse`, { reason: 'Double entry' }, key())));
+      h.call(who, 'POST', `/api/inventory/productions/${batch.id}/reverse`, { reason: 'Double entry' }, key())));
     expect([a!.statusCode, b!.statusCode].sort()).toEqual([201, 409]);
     expect([a, b].find(r => r!.statusCode === 409)!.json().error).toBe('BATCH_ALREADY_REVERSED');
     expect(await h.count(`SELECT count(*) AS n FROM production_batch WHERE reversal_of = $1`, [batch.id])).toBe(1);

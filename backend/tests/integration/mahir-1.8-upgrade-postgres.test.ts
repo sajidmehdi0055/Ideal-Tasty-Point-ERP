@@ -57,7 +57,7 @@ afterAll(async () => { await h.tearDown(); });
 
 describe(`migration ${MIGRATION}`, () => {
   it('upgrade over POS-5 discounts; Down / Up without 1.8 data; the widened CHECK; Down refuses while 1.8 data exists', async () => {
-    // Later slices (e.g. Mahir 3.4) are rolled back just before each Down so it targets 1.8 itself, and brought back
+    // Later slices (e.g. Mahir 3.4, 5.4) are rolled back just before each Down so it targets 1.8 itself, and brought back
     // (with the grants) before the API is used again.
     const downTo18 = () => runAuthoritativeMigrateDownTo(url(), h.schema, MIGRATION);
     const upAgain = async () => { await runAuthoritativeMigrate(url(), h.schema); await applyRuntimeGrants(h.admin, h.role, h.schema); };

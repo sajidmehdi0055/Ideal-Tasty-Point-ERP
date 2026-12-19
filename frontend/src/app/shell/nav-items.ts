@@ -109,7 +109,7 @@ export const NAV_SECTIONS: NavSection[] = [
       { to: '/stock/negative', label: 'Minus stock', pending: false, icon: TrendingDownIcon, permissions: ['stock.negative.view'] },
       // ADR-0019 D-04 (S3). A Kitchen user sees it only if an Owner grants count.view (own kitchen only).
       { to: '/stock/counts', label: 'Stock counts', pending: false, icon: ClipboardCheckIcon, permissions: ['count.view'] },
-      // RCP-1 / PRD-0 (rcp-1-prd-0-contract 12): Recipes, Recipe approvals (Owner; badge = waiting changes), Batches.
+      // RCP-1 / PRD-0 (rcp-1-prd-0-contract 12): Recipes, Recipe approvals (Owner; badge = waiting changes); Production (Mahir 5.4, was Batches).
       { to: '/stock/recipes', label: 'Recipes', pending: false, icon: UtensilsIcon, permissions: ['recipe.view'] },
       // Mahir 5.3 (mahir-5.3-batch-recipe-contract.md 4): batch recipes of WIP items.
       { to: '/stock/batch-recipes', label: 'Batch recipes', pending: false, icon: UtensilsIcon, permissions: ['recipe.view'] },
@@ -121,7 +121,7 @@ export const NAV_SECTIONS: NavSection[] = [
         permissions: ['recipe.approve'],
         badgeNoun: 'waiting',
       },
-      { to: '/stock/batches', label: 'Batches', pending: false, icon: PackageCheckIcon, permissions: ['production.batch.view'] },
+      { to: '/stock/production', label: 'Production', pending: false, icon: PackageCheckIcon, permissions: ['production.batch.view'] },
       // Mahir 5.5 (mahir-5.5-wastage-contract 5): badge = waiting entries, set for approvers by the page.
       { to: '/stock/wastage', label: 'Wastage', pending: false, icon: TriangleAlertIcon, permissions: ['wastage.view'], badgeNoun: 'waiting' },
       // POS-6 (pos-6-contract 11, 7.2): what sales took from each department location.

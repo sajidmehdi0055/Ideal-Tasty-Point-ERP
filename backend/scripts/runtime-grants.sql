@@ -521,6 +521,17 @@ GRANT INSERT (branch_id, recipe_id, group_id, actor_id) ON menu_recipe_group_ass
 -- docs/engineering/mahir-3.4-food-timing-contract.md D-1, D-4, 3). A category's
 -- or item's selling days and hours are editable columns (menu.manage; audited).
 GRANT INSERT (sell_days, sell_from, sell_to), UPDATE (sell_days, sell_from, sell_to) ON menu_category, menu_item TO :"runtime_role";
+-- Mahir parity slice 5.4 (migration 202612310140_inventory_production, docs/engineering/mahir-5.4-production-contract.md 3.2).
+-- Stamped (no grant): scale, updated_at, finalized_role, finalized_at, extra_cost, input_cost, unpriced_lines, total_cost,
+-- unit_cost, output_cost, business_date; lines: planned_quantity_base, conversion_factor, quantity_base, base_uom_id, cost;
+-- outputs 2 …: conversion_factor, quantity_base, base_uom_id, cost, unit_cost.
+GRANT INSERT (mode, recipe_version_id, make_quantity_base, share_pct) ON production_batch TO :"runtime_role";
+GRANT UPDATE (pack_variant_id, quantity, note, make_quantity_base, share_pct, revision, status, stock_movement_id, updated_by, finalized_by,
+  finalize_key, finalize_hash) ON production_batch TO :"runtime_role";
+GRANT SELECT, INSERT (id, branch_id, batch_id, revision, line_no, item_id, recipe_line_id, pack_variant_id, quantity, stock_movement_id,
+  reverses_line_id, rate, rate_source), UPDATE (stock_movement_id, rate, rate_source) ON production_batch_line TO :"runtime_role";
+GRANT SELECT, INSERT (id, branch_id, batch_id, revision, output_no, item_id, pack_variant_id, quantity, share_pct, stock_movement_id,
+  reverses_output_id), UPDATE (stock_movement_id) ON production_batch_output TO :"runtime_role";
 -- Mahir parity slice 3.5 (migration 202612310150_menu_change_undo,
 -- docs/engineering/mahir-3.5-menu-changes-undo-contract.md D-1, D-5, 3). The
 -- "Menu changes" list reads the menu audit (until now written only); an undo

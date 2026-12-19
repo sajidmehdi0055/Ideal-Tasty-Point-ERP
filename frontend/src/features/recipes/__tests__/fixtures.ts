@@ -1,7 +1,6 @@
 import { json, type RouteHandler } from '../../catalog-settings/__tests__/fetch-routes';
 import type { Item } from '../../items/types';
 import type { PackVariantView } from '../../catalog-settings/pack-variants/types';
-import type { BatchItem, BatchRow } from '../../stock/batches/types';
 import type {
   RecipeChangeRow,
   RecipeDetail,
@@ -157,24 +156,6 @@ export const PACK_BOX10: PackVariantView = {
   item_code: 'PK-002', item_name: 'Pizza box', base_uom: 'PCS', item_active: true, brand_name: 'Generic / No Brand', brand_active: true, pack_uom_name: 'BOX', pack_uom_active: true,
 };
 
-// --- Batches (8.8) -----------------------------------------------------------
-
-export const BATCH_ITEMS: BatchItem[] = [
-  { item_id: 'item-dough', code: 'WIP-001', name: 'Dough ball', base_uom: 'PCS', packs: [{ id: 'pv-tray10', label: 'TRAY of 10', conversion_factor: '10.000000' }], last_used_at: T1 },
-  { item_id: 'item-sauce', code: 'WIP-002', name: 'Pizza sauce', base_uom: 'KG', packs: [], last_used_at: null },
-  { item_id: 'item-gravy', code: 'WIP-003', name: 'Karahi gravy', base_uom: 'KG', packs: [], last_used_at: null },
-];
-
-export function batchRow(overrides: Partial<BatchRow> = {}): BatchRow {
-  return {
-    id: 'b1', batch_number: 'PB-000123', kind: 'BATCH', location: { id: 'loc-upper-kitchen', name: 'Upper Kitchen' },
-    item: { id: 'item-dough', code: 'WIP-001', name: 'Dough ball', base_uom: 'PCS' }, pack_variant_id: null, pack_label: null,
-    quantity: '20.000000', quantity_base: '20.000000', note: null, reason: null, reversal_of: null, reversed_by: null,
-    recorded_by: { id: 'user-kitchen', name: 'Upper Kitchen Login', role: 'KITCHEN' }, created_at: T1, business_date: '2026-12-13', can_reverse: true,
-    ...overrides,
-  };
-}
-
 /** POS-6 7.1 (docs/engineering/pos-6-contract.md): "Sold without recipe" answers. */
 export const SOLD_NO_RECIPE: SoldWithoutRecipeRow = {
   kind: 'NO_RECIPE', target_kind: 'SIZE', target_id: 'size-tikka-s', item_name: 'Tikka Pizza', size_name: 'Small', department_name: 'Pizza',
@@ -198,7 +179,7 @@ export const GROUP_PIZZA: RecipeGroup = { id: 'g-pizza', name: 'Pizza', active: 
 export const GROUP_OLD: RecipeGroup = { id: 'g-old', name: 'Old menu', active: false, recipe_count: 1, created_at: T0, updated_at: T1 };
 export const GROUPS: RecipeGroup[] = [GROUP_BIRYANI, GROUP_OLD, GROUP_PIZZA];
 
-/** Default handlers for every route of 8.3, 8.4 and 8.8 (a test replaces what it checks). */
+/** Default handlers for every route of 8.3 and 8.4 (a test replaces what it checks; Production has its own, mahir-5.4). */
 export function rcpRoutes(routes: Record<string, RouteHandler> = {}): Record<string, RouteHandler> {
   return {
     'GET /api/inventory/recipes/summary': () => json(SUMMARY),
@@ -212,8 +193,6 @@ export function rcpRoutes(routes: Record<string, RouteHandler> = {}): Record<str
     'GET /api/inventory/recipe-changes': () => json([CHANGE_V4]),
     'GET /api/inventory/items': () => json(ITEMS),
     'GET /api/inventory/pack-variants': ({ url }) => json(url.searchParams.get('item_id') === 'item-box' ? [PACK_BOX10] : []),
-    'GET /api/inventory/batch-items': () => json(BATCH_ITEMS),
-    'GET /api/inventory/batches': () => json([batchRow()]),
     'GET /api/inventory/sales-without-recipe': () => json(SOLD_EMPTY),
     'GET /api/inventory/recipe-groups': () => json(GROUPS),
     ...routes,

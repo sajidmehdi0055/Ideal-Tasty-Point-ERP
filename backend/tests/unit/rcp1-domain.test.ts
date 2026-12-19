@@ -6,7 +6,7 @@ import { plainText, REFUSED_CHARACTERS as PLATFORM_REFUSED_CHARACTERS } from '..
 import {
   diffCounts, diffLines, duplicateLines, quantitySchema, recipeSaveSchema, sameLines, saveModeFor, type RecipeLine,
 } from '../../src/inventory/domain/recipe.js';
-import { batchBodySchema } from '../../src/inventory/domain/production.js';
+import { productionCreateSchema } from '../../src/inventory/domain/production.js';
 
 /** RCP-1 / PRD-0 domain rules (docs/engineering/rcp-1-prd-0-contract.md 5.3, 8.1, 8.2, 3.10). */
 const cp = (...codes: number[]) => String.fromCodePoint(...codes);
@@ -82,13 +82,15 @@ describe('recipe rules', () => {
   });
 });
 
-describe('batch body (8.8)', () => {
+describe('production body (8.8, extended in place by Mahir 5.4)', () => {
+  const body = (output: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
+    ({ mode: 'MANUAL', outputs: [{ item_id: ID(1), ...output }], lines: [{ item_id: ID(3), quantity: '1' }], ...extra });
   it('strict; quantity rules; note plain text 1 … 200', () => {
-    expect(batchBodySchema.safeParse({ item_id: ID(1), quantity: '20' }).success).toBe(true);
-    expect(batchBodySchema.safeParse({ item_id: ID(1), quantity: '20', recorded_by: ID(2) }).success).toBe(false);
-    expect(batchBodySchema.safeParse({ item_id: ID(1), quantity: '0' }).success).toBe(false);
-    expect(batchBodySchema.safeParse({ item_id: ID(1), quantity: '1', note: `a${cp(0x2067)}b` }).success).toBe(false);
-    expect(batchBodySchema.safeParse({ item_id: ID(1), quantity: '1', note: 'x'.repeat(201) }).success).toBe(false);
+    expect(productionCreateSchema.safeParse(body({ quantity: '20' })).success).toBe(true);
+    expect(productionCreateSchema.safeParse(body({ quantity: '20' }, { recorded_by: ID(2) })).success).toBe(false);
+    expect(productionCreateSchema.safeParse(body({ quantity: '0' })).success).toBe(false);
+    expect(productionCreateSchema.safeParse(body({ quantity: '1' }, { note: `a${cp(0x2067)}b` })).success).toBe(false);
+    expect(productionCreateSchema.safeParse(body({ quantity: '1' }, { note: 'x'.repeat(201) })).success).toBe(false);
   });
 });
 

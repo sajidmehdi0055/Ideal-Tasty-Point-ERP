@@ -12,6 +12,7 @@ import { NotificationsProvider } from './features/notifications/NotificationsPro
 import { usePushSync } from './features/notifications/push/usePushSync';
 import { Screens } from './app/routes';
 import { RouteError } from './app/RouteError';
+import { BatchesRedirect } from './app/legacy-redirects';
 
 export default function App() {
   // A data router (not <BrowserRouter>) so screens can guard unsaved changes
@@ -91,7 +92,10 @@ function SignedInApp() {
           <Route path="/stock/batch-recipes" element={<Screens.BatchRecipesListPage />} />
           <Route path="/stock/batch-recipes/:itemId" element={<Screens.BatchRecipeEditorPage />} />
           <Route path="/stock/recipe-approvals" element={<Screens.RecipeApprovalsPage />} />
-          <Route path="/stock/batches" element={<Screens.BatchesPage />} />
+          {/* Mahir 5.4 (docs/engineering/mahir-5.4-production-contract.md 5): Production replaces PRD-0 batch entry; old links keep their query. */}
+          <Route path="/stock/production" element={<Screens.ProductionPage />} />
+          <Route path="/stock/production/:id" element={<Screens.ProductionPage />} />
+          <Route path="/stock/batches" element={<BatchesRedirect />} />
           <Route path="/stock/sales-usage" element={<Screens.SalesUsagePage />} />
           <Route path="/stock/wastage" element={<Screens.WastagePage />} />
           <Route path="/stock/reorder" element={<Screens.ReorderPage />} />
@@ -146,3 +150,4 @@ function SignedInApp() {
     </NotificationsProvider>
   );
 }
+
