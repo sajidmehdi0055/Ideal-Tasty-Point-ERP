@@ -1,8 +1,8 @@
-# Current Handoff — Mahir slice 5.4 production — fast-forwarded to main 22c8f85
+# Current Handoff — Mahir slice 1.9 Pay in Bank and banks list — fast-forwarded to main 0c1ce46
 
 ## Project status at a glance (read this first — no need to read old chats)
 
-_Updated by the Master after every merge. Last update: 2026-12-19 (Mahir slice 5.4 production, 22c8f85)._
+_Updated by the Master after every merge. Last update: 2026-12-19 (Mahir slice 1.9 Pay in Bank and banks list, 0c1ce46)._
 
 **On main (done, pushed to GitHub):**
 - Platform: users, login, roles, per-user permissions; notifications (in-app + phone push); data import; demo data; local-server install scripts; nightly backup + restore test; laptop test copy (`deploy/laptop-test`, `Run-Laptop-Test.cmd` on the owner's laptop).
@@ -49,10 +49,11 @@ _Updated by the Master after every merge. Last update: 2026-12-19 (Mahir slice 5
 - **Mahir slice 1.8 discount popup with manager password** (f6d21c4, 2026-12-19; PKQ-91): a Cashier's discount can be approved at the counter by a Manager / Owner typing user name + password in the popup ("Manager se pakka"), or sent as the existing remote request ("Request bhejein"). On a sent order the password is in the Discount popup; on a new order the popup comes at Send / Send & Print / Pay & Send / Cash & Send and order + discount + payment are written together (D-3). Password checked with the login's scrypt and lockout, never stored, logged or echoed (not in request hashes, audit, sessionStorage or the Retry copy); no session or token for the approver; one uniform 403, 423 locked, 429 per-cashier limit (counted before any password work). DEFAULTs (Master): same branch only, not the cashier himself, not STATION / KITCHEN, not a user who must change password; per-cashier limit = login lock numbers. Audit APPROVER_VERIFIED; day report / order money show "(counter)". requestMeta moved to backend/src/http/. Migration 202612310100. Contract docs/engineering/mahir-1.8-discount-popup-contract.md.
 - **Mahir slice 3.4 food timing** (12def28, 2026-12-19; PKQ-109 design OK): a category or an item / deal can have selling days + from / to time (Asia/Karachi, DB clock; item's own timing replaces its category's; deal parts follow the deal; a window may cross midnight and belongs to its start day; from = to = whole day; one window each). Setup: Timing fields in the category dialog, item form, deal wizard and edit page (menu.manage, audited, menu version). Counter: tile greyed "Abhi nahi · 07:00–11:30" (start offset + minute tick); a holder of `menu.availability` confirms once and sells it, line marked "Time se bahar" and `sold_outside_time` in the order audit; server refuses with 409 ITEM_OUTSIDE_TIME, 403 for the flag without permission; repeat order / held draft re-check. PKQ-116 CONFIRMED "Wohi ijazat, naam badlo": label of `menu.availability` now also says selling outside food timing. Migration 202612310110 (Down refuses with timing data). Contract docs/engineering/mahir-3.4-food-timing-contract.md.
 - **Mahir slice 5.4 production** (22c8f85, 2026-12-19; PKQ-110, PKQ-112, PKQ-121 "Har cheez ka % khud likho", PKQ-122 "Hone do, warning dikhao"): one Production screen (Stock → Production; /stock/batches redirects) replaces PRD-0 batch entry (old PRD-0 rows stay listed as "Batch (old)" and reversible; old entry routes and screen removed). Jagah = any active Store or Kitchen (Kitchen login: its main kitchen only); mode Recipe (batch recipe in force scaled to "Kitna banana hai", planned lines editable, extra lines) or Manual (inputs typed; several outputs, each with cost share %, total exactly 100). Draft (revisions kept) → Finalize in one idempotent transaction: + outputs, − inputs at the same location; inputs may go below zero with a red "Stock abhi" warning (stock.view); costs stamped by the 5.3 rule (batchLineRate), split by share with the remainder on output 1 (409 PRODUCTION_OUTPUT_COST_NEGATIVE if that would go negative), shown only with purchase.view; approval items at a kitchen need Owner / Manager; Cancel draft (never deleted); Reverse with reason (PRD-0 / PKQ-76 rules, every output and input, output may not go below zero). Migration 202612310140. Contract docs/engineering/mahir-5.4-production-contract.md.
+- **Mahir slice 1.9 Pay in Bank and banks list** (0c1ce46, 2026-12-19; PKQ-117 skipped by the owner → DEFAULT (Master) 1a, 2a): new payment-method kind **BANK** in Billing setup (`pos.bill.setup`, Owner / Manager): bank name + account number (4–34, letters / digits / spaces / hyphens), DB-generated last 4; full number only to `pos.bill.setup` holders on setup routes, everyone else sees "A/c …1234"; per-bank "Transaction number zaroori" (existing reference_required, on for a new bank). Counter **Pay in Bank** (F8; not on Market Delivery / Add items) = Pay & Send with one BANK part for the whole bill (same pattern as 1.7 Cash & Send, bankPlan in pay-plan.ts); banks also in the ordinary Pay window (split cash + bank). Bank money is on the shift but never in the cash drawer / expected cash; shift and day report list each bank plus "Bank (total)". Refunds: to the bank, or in cash with approval (PKQ-66 rule applied to banks; Owners alerted). Collections and rider receipts accept banks. Receipts print no account number. Migration 202612310150. Contract docs/engineering/mahir-1.9-pay-in-bank-contract.md.
 
 **Built, in final review / waiting to merge:** nothing.
 
-**Next (parallel chats, no fixed limit — PKQ-106, 2026-12-18; order = ERP-ROADMAP section 4a):** threads running: Counter (Phase 1: 1.1–1.8 done; next 1.9 Pay in Bank, 1.10 top bar, 1.11), Order lists (Phase 2 done: 2.2–2.8; small follow-ups only), Menu (Phase 3: 3.1–3.4 and 3.3a done; next 3.5 changes + undo, 3.6 bulk edit / price groups, 3.7 export / import; 3.8 QR after the trial), Stock and purchase (Phase 4: 4.1 done; next 4.2 purchase bill), Recipes and wastage (Phase 5: 5.1–5.5 done; next 5.6 expiry label setting, default OFF); held: Phases 6–12.
+**Next (parallel chats, no fixed limit — PKQ-106, 2026-12-18; order = ERP-ROADMAP section 4a):** threads running: Counter (Phase 1: 1.1–1.9 done; next 1.10 top bar: Add Expense, Expense List, Cash Handover, Register Detail; then 1.11), Order lists (Phase 2 done: 2.2–2.8; small follow-ups only), Menu (Phase 3: 3.1–3.4 and 3.3a done; next 3.5 changes + undo, 3.6 bulk edit / price groups, 3.7 export / import; 3.8 QR after the trial), Stock and purchase (Phase 4: 4.1 done; next 4.2 purchase bill), Recipes and wastage (Phase 5: 5.1–5.5 done; next 5.6 expiry label setting, default OFF); held: Phases 6–12.
 0. Phase 0 done: AGENTS.md parity bullet merged (2eb03fe, owner approved 2026-12-17 "Haan, dono daal do"; reviewer PASS); owner pastes the new project-instructions text himself (given in thread "Redesign cashier POS screen"); project instructions updated; owner said "kam shoror kro" (coding started). Baseline on b0098f2: backend 1854/1855 (flaky: pos-approvals-postgres.test.ts:173 regex /1200|price/ matches a random UUID; fix with word boundaries), frontend 1403.
 1. Phase 1 POS and Counter: 1.1–1.6 done; next 1.7 Place Order, Place & Print, Quick Order, then 1.8–1.11 ( continues PKQ-87 Parts 2–4: Hold → 1.6, Pay in Bank → 1.9, discount → 1.8). Each slice: Mahir screen list → design artifact → owner OK → contract → build.
 2. Phase 2 order lists and KDS: 2.1 done; next 2.2 Cancelled and type-wise lists → Phase 4 stock/purchase → Phase 5 recipe/production/wastage → installation and store trial (PKQ-88) → Phases 3, 6–12.
@@ -68,6 +69,28 @@ _Updated by the Master after every merge. Last update: 2026-12-19 (Mahir slice 5
 
 
 ---
+
+Date: 2026-12-19. Branch `feat/mahir-1.9-pay-in-bank` (+ `feat/mahir-1.9-fe`): contract 31b0540 → backend c738aef, frontend c3bf44d → main merges fe61484 (3.4), 6a78c55 (5.4) → review MINORs 7519fb3 → PKQ-117 docs 0bd0ba9, 0c1ce46. Migration renumbered 202612310110 → 0120 → 0150; owner question renumbered PKQ-116 → PKQ-117. Authority: ERP-ROADMAP 4a Phase 1; owner "haan kr do" (Anas, 2026-12-19 09:36 PKT) to start 1.9; PKQ-117 skipped → DEFAULT. Merge under AGENTS.md by the Master.
+
+## What
+
+- Backend: migration 202612310150_pos_bank_methods.sql (widens kind lists on pos_payment_method, pos_payment, pos_credit_collection, pos_refund_part; account_no + generated account_last4; rebuilt reference / refund checks; Down refuses with a bank method), runtime-grants account_no, BillSettingsService forCaller masking, bill / refund / report / rider / customer stores.
+- Frontend: PayDialog quick 'BANK', bankPlan, CartPanel Pay in Bank button, F8, BillingSetupPage bank kind + account number, RefundDialog, day report / 80 mm summary / shift "Bank (total)", money.ts sumMoney / bankRowsOf, messages BANK_TEXT.
+- Tests in other slices' files for the migration order (item, uom-brand-pack, pos5-migration, pos6-db, 1.7, 1.8 upgrade, production-db).
+
+## Verification and review
+
+Node 24, throwaway PostgreSQL 16. Money: separate QA PASS WITH NOTES (fe61484: integration 1050, frontend 1835; own probes; 3 mutations survived → MINORs) and Security PASS WITH NOTES (fe61484). Fixes 7519fb3; combined re-check PASS on 6a78c55 (backend unit 1338, integration 1057 in 84 files, frontend 1843, typecheck / lint / build both sides). Docs-only PKQ-117 commits re-checked by one reviewer (PASS). Reviewers are Claude agents like the implementers.
+
+## Notes / later
+
+- MINOR (docs): docs/requirements/mahir-parity/1.9-pay-in-bank.md line 7 still says "while it waits"; drop it next time the file is touched.
+- NOTE: GET /api/pos/payment-methods gives the full account number to any pos.bill.setup holder, also when the Counter calls it (UI masks it). The money audit keeps full account numbers (allowed, D-7); mask them if an audit-read route is added.
+- Contract section 6 says a missing reference is 400; the code keeps the existing 409 REFERENCE_REQUIRED.
+- Existing ONLINE methods that are really banks stay ONLINE; the owner can switch them off and add banks.
+- No running-app screenshots taken.
+
+## Previous handoff — Mahir slice 5.4 production — fast-forwarded to main 22c8f85
 
 Date: 2026-12-19. Branch `feat/mahir-5-recipe-production` (+ `feat/mahir-5.4-fe`): owner answers 15c1579 → contract c2d8af6 → backend 1cf5d21 → frontend f152f2b → main merge 22c8f85 (3.4); migration renumbered 0080 → 0110 → 0140; owner numbers 116/117 → PKQ-121/122 (collisions with other chats). Authority: ERP-ROADMAP 4a Phase 5; PKQ-110, 112, 121, 122. Merge under AGENTS.md by the Master.
 
@@ -87,24 +110,3 @@ Not on the money list (stock and stored cost only): one combined QA + Security r
 - Codes PRODUCTION_OUTPUT_COST_NEGATIVE and PRODUCTION_STOCK_SHORT (cannot happen while below zero is allowed) are in ERROR-CODES.md but not in the contract.
 - DEFAULTs (Master): at most 10 outputs; an approval item as any output needs Owner / Manager for the whole production; hand-added lines show "Stock abhi" after save; no cost estimate before Finalize.
 - As in PRD-0, the database trusts the updated_by the app sends. Screens not checked in a browser against the design.
-
-## Previous handoff — Mahir slice 3.4 food timing — fast-forwarded to main 12def28
-
-Date: 2026-12-19. Branch `feat/mahir-3-menu` (contract b478dba → backend 0e22f74 → frontend 317f840 → review fix → main merges 609a53b (5.5) and 12def28 (1.8, 5.2); migration renumbered 0070 → 0090 → 0110). Authority: ERP-ROADMAP 4a Phase 3; PKQ-109; PKQ-116. Merge under AGENTS.md by the Master.
-
-## What
-
-- Backend: migration 202612310110_menu_food_timing.sql (sell_days / sell_from / sell_to on menu_category and menu_item, all-or-none CHECKs, column grants; Down refuses with data); domain/timing.ts (isWithinTiming), persistence/menu-timing.ts (shared SQL + Karachi clock); cart check in buildCart (create, add items, Pay & Send, draft send); setup routes take `timing`; selling menu carries the applying timing.
-- Frontend: features/pos/timing.ts (same rule), setup/timing-fields.tsx in category dialog / item form / deal wizard / edit page; Counter greyed tiles, override confirm, cart mark, 409 handling, repeat / draft re-check; ClockIcon.
-- `menu.availability` label (PKQ-116). Other slices' tests changed only for migration order (lists, LIMIT 20, 1.8 Down test rolls 3.4 back around each Down).
-
-## Verification and review
-
-Not money (decides whether an item may be sold, not its price): one combined QA + Security reviewer. PASS WITH NOTES on 317f840 (10 mutations killed; MINOR: Enter in search on a greyed item, fixed with a hint + test); re-check PASS WITH NOTES on 12def28: backend unit 1320, integration 1038, frontend 1808, typecheck / lint / build both sides, db:reference check up to date. Reviewers are Claude agents like the implementers.
-
-## Notes / later
-
-- No DB trigger re-checks timing (cart check only, like the 3.3 add-on rules).
-- Tiles change state up to ~59 s late (minute tick); the server decides at send.
-- Integration "whole day today" case could be flaky right at Karachi midnight.
-- Still open from 3.3: sum of group mins > 10 makes an item unsellable (refuse at save in a later 3.x slice).
