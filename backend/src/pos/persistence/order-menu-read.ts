@@ -1,4 +1,5 @@
 import type { MenuAddonRow, MenuDealRow, MenuGroupRule, MenuPartRow, MenuSizeRow, MenuSnapshot } from '../domain/cart.js';
+import type { OrderType } from '../domain/order-types.js';
 import type { LocalClock, SellTiming } from '../domain/timing.js';
 import { appliedTimingJson, KARACHI_CLOCK_JSON, toTiming } from './menu-timing.js';
 import type { Db } from './order-sql.js';
@@ -13,7 +14,8 @@ import type { Db } from './order-sql.js';
  * them now, the min / max rules of the groups those sizes' items offer now (Mahir 3.3 D-3: active link, active group
  * with an active add-on, as the selling menu shows them; a group without a rule is left out), the selling timing that
  * applies to each named item and deal (Mahir 3.4 D-2: own, else its category's; only those with one), the Asia/Karachi
- * clock (D-3), and the branch's menu version of the same snapshot.
+ * clock (D-3), and the branch's menu version of the same snapshot. Mahir 3.6b (S-2): each size (and each deal's size) with
+ * its price for the cart's order type `$5` from its active price group (`pos_group_price`, null = none).
  */
 const CART_MENU_SQL = `
 WITH parts AS (
@@ -28,12 +30,14 @@ SELECT
   (SELECT version::text FROM pos_menu_version WHERE branch_id = $1) AS menu_version,
   COALESCE((SELECT jsonb_agg(jsonb_build_object('size_id', s.id, 'item_id', i.id, 'kind', i.kind, 'item_name', i.name, 'item_name_ur', i.name_ur,
       'size_name', s.name, 'size_name_ur', s.name_ur, 'price', s.price::text, 'size_active', s.active, 'item_active', i.active,
-      'item_available', i.available, 'department_id', i.department_id, 'department_active', d.active))
+      'item_available', i.available, 'department_id', i.department_id, 'department_active', d.active,
+      'group_price', pos_group_price(s.id, $5)::text))
     FROM menu_item_size s JOIN menu_item i ON i.id = s.menu_item_id LEFT JOIN pos_department d ON d.id = i.department_id
     WHERE s.branch_id = $1 AND s.id IN (SELECT id FROM size_ids)), '[]'::jsonb) AS sizes,
   COALESCE((SELECT jsonb_agg(jsonb_build_object('item_id', i.id, 'kind', i.kind, 'name', i.name, 'name_ur', i.name_ur, 'active', i.active,
       'available', i.available,
-      'size', (SELECT jsonb_build_object('id', s.id, 'name', s.name, 'name_ur', s.name_ur, 'price', s.price::text, 'active', s.active)
+      'size', (SELECT jsonb_build_object('id', s.id, 'name', s.name, 'name_ur', s.name_ur, 'price', s.price::text, 'active', s.active,
+                                         'group_price', pos_group_price(s.id, $5)::text)
                FROM menu_item_size s WHERE s.menu_item_id = i.id ORDER BY s.active DESC, s.sort_order, s.id LIMIT 1)))
     FROM menu_item i WHERE i.branch_id = $1 AND i.id = ANY($3::uuid[])), '[]'::jsonb) AS deals,
   COALESCE((SELECT jsonb_agg(jsonb_build_object('id', p.id, 'deal_item_id', p.deal_item_id, 'label', p.label, 'quantity', p.quantity,
@@ -57,12 +61,14 @@ SELECT
       AND (i.id = ANY($3::uuid[]) OR i.id IN (SELECT s.menu_item_id FROM menu_item_size s WHERE s.id = ANY($2::uuid[])))), '[]'::jsonb) AS timings,
   ${KARACHI_CLOCK_JSON} AS clock`;
 
-export async function readCartMenu(db: Db, branchId: string, refs: { sizeIds: string[]; dealIds: string[]; addonIds: string[] }): Promise<MenuSnapshot> {
+export async function readCartMenu(
+  db: Db, branchId: string, refs: { sizeIds: string[]; dealIds: string[]; addonIds: string[] }, orderType: OrderType,
+): Promise<MenuSnapshot> {
   const row = (await db.query<{
     menu_version: string | null; sizes: MenuSizeRow[]; deals: MenuDealRow[]; parts: MenuPartRow[]; addons: MenuAddonRow[];
     group_rules: (MenuGroupRule & { item_id: string })[]; timings: { item_id: string; timing: SellTiming }[]; clock: LocalClock;
   }>({
-    name: 'pos2-cart-menu', text: CART_MENU_SQL, values: [branchId, refs.sizeIds, refs.dealIds, refs.addonIds],
+    name: 'mahir36b-cart-menu', text: CART_MENU_SQL, values: [branchId, refs.sizeIds, refs.dealIds, refs.addonIds, orderType],
   })).rows[0]!;
   const parts = new Map<string, MenuPartRow[]>();
   for (const part of row.parts) parts.set(part.deal_item_id, [...(parts.get(part.deal_item_id) ?? []), part]);

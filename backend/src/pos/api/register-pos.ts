@@ -2,7 +2,9 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { AuthContextProvider } from '../../auth/context.js';
 import { requireAuthenticated } from '../../auth/context.js';
 import { sendPage } from '../../inventory/api/paging-reply.js';
-import { bulkGrid, bulkSave, menuCheck, MenuService } from '../application/menu-service.js';
+import {
+  bulkGrid, bulkSave, createPriceGroup, menuCheck, MenuService, priceGroupGrid, priceGroups, savePriceGroupPrices, updatePriceGroup,
+} from '../application/menu-service.js';
 import type { PosRepository } from '../application/pos-repository.js';
 import { SetupService } from '../application/setup-service.js';
 import type { SetupKind } from '../domain/schemas.js';
@@ -153,4 +155,15 @@ export function registerPosRoutes(app: FastifyInstance, repository: PosRepositor
   app.get('/api/pos/menu/bulk', async (request, reply) => versioned(reply, await bulkGrid(repository, request.query, await auth(request))));
   app.post('/api/pos/menu/bulk', async (request, reply) => versioned(reply, await bulkSave(repository, request.body, await auth(request))));
   app.get('/api/pos/menu/check', async (request, reply) => versioned(reply, await menuCheck(repository, await auth(request))));
+
+  /* Mahir 3.6b: selling price groups (docs/engineering/mahir-3.6b-price-groups-contract.md 3). */
+  app.get('/api/pos/menu/price-groups', async (request, reply) => versioned(reply, await priceGroups(repository, await auth(request))));
+  app.post('/api/pos/menu/price-groups', async (request, reply) =>
+    reply.code(201).send(versioned(reply, await createPriceGroup(repository, request.body, await auth(request)))));
+  app.get('/api/pos/menu/price-groups/grid', async (request, reply) =>
+    versioned(reply, await priceGroupGrid(repository, request.query, await auth(request))));
+  app.put('/api/pos/menu/price-groups/prices', async (request, reply) =>
+    versioned(reply, await savePriceGroupPrices(repository, request.body, await auth(request))));
+  app.patch<IdParams>('/api/pos/menu/price-groups/:id', async (request, reply) =>
+    versioned(reply, await updatePriceGroup(repository, request.params.id, request.body, await auth(request))));
 }

@@ -31,6 +31,7 @@ import type {
   PosStart,
   ReceiveResult,
   SellingItem,
+  SellingMenu,
   ShiftDetail,
   ShiftSummary,
 } from '../types';
@@ -60,6 +61,9 @@ import {
   describeEntry,
   indexMenu,
   newEntryKey,
+  priceGroupFor,
+  priceMenu,
+  repricedLines,
   sameItem,
   snapshotPrices,
   toCartLine,
@@ -110,6 +114,11 @@ const LINE_REFUSALS: Record<string, { problem: EntryProblem; title: string } | u
 };
 
 const EMPTY_CUSTOMER: CustomerFields = { tableId: '', name: '', phone: '', address: '', reference: '' };
+
+/** Mahir 3.6b (S-3): the cart's notice after a new order type re-priced its lines. */
+export function typeNoticeText(lines: number, groupName: string | null): string {
+  return `Qeemat badli: ${lines} ${lines === 1 ? 'line' : 'lines'} ab ${groupName ? `${groupName} price` : 'normal qeemat'} par`;
+}
 
 /**
  * The Counter — the POS selling screen and the order board
@@ -243,7 +252,6 @@ function PosScreen() {
   // --- Menu (POS-1 cache) -------------------------------------------------------
   const { state: menuState, retry: retryMenu } = useSellingMenu();
   const menu = menuState.status === 'live' ? menuState.menu : null;
-  const index = useMemo<MenuIndex | null>(() => (menu ? indexMenu(menu) : null), [menu]);
   // Mahir 3.4 (D-5): the server's Asia/Karachi clock (start offset), moved on by the shared one-minute tick (ADR-0021).
   const clockOffsetMs = startState.status === 'live' ? startState.offsetMs : null;
   const clock = useMemo(() => (clockOffsetMs === null ? null : karachiClock(minuteNow + clockOffsetMs)), [clockOffsetMs, minuteNow]);
@@ -279,6 +287,15 @@ function PosScreen() {
   const [entries, setEntries] = useState<CartEntry[]>([]);
   const [mode, setMode] = useState<CartMode>({ kind: 'NEW' });
   const [orderType, setOrderType] = useState<OrderType>('TAKEAWAY');
+  /**
+   * Mahir 3.6b (S-2, S-3): the order type that prices the cart — the new order's type, or the order's own type when
+   * adding items — and the menu at those prices (one rule: cart.ts `priceMenu` / `sizePrice`).
+   */
+  const sellType: OrderType = mode.kind === 'ADD' ? mode.order.order_type : orderType;
+  const pricedMenu = useMemo<SellingMenu | null>(() => (menu ? priceMenu(menu, sellType) : null), [menu, sellType]);
+  const index = useMemo<MenuIndex | null>(() => (pricedMenu ? indexMenu(pricedMenu) : null), [pricedMenu]);
+  /** S-3: "the lines were re-priced for the new order type", until dismissed. */
+  const [typeNotice, setTypeNotice] = useState<string | null>(null);
   const [customer, setCustomer] = useState<CustomerFields>(EMPTY_CUSTOMER);
   const [customerErrors, setCustomerErrors] = useState<CustomerErrors>({});
   /** Mahir 1.2: the saved customer picked for the new order (its id is sent; name and phone come from the record). */
@@ -452,7 +469,7 @@ function PosScreen() {
     setCartDiscount(null);
     // Car Service only while it is switched on (D-8).
     const carOff = order.order_type === 'CAR_SERVICE' && start?.car_service_enabled !== true;
-    if (order.order_type !== 'DINE_IN' && !carOff && order.order_type !== orderType) changeOrderType(order.order_type);
+    if (order.order_type !== 'DINE_IN' && !carOff && order.order_type !== orderType) changeOrderType(order.order_type, { quiet: true });
     setRepeatNotice(repeatNoticeText(result, 'order'));
     if (result.entries.length === 0) toast.error({ title: `Order #${order.order_number}: koi item aaj menu par nahi` });
     else toast.success({ title: `Order #${order.order_number} cart mein, aaj ki qeemat par` });
@@ -575,7 +592,12 @@ function PosScreen() {
     if (code === 'DRAFT_NOT_OPEN' || code === 'POS_DRAFT_NOT_FOUND' || code === 'DRAFT_OTHER_COUNTER') drafts.reload();
   }
 
-  function changeOrderType(type: OrderType) {
+  /** S-3: a new order type re-prices every line at once; when a line total changes the cart says so (not for "Dobara order": `quiet`). */
+  function changeOrderType(type: OrderType, { quiet = false }: { quiet?: boolean } = {}) {
+    if (!quiet && menu && index && mode.kind === 'NEW' && type !== orderType) {
+      const changed = repricedLines(entries, index, indexMenu(priceMenu(menu, type)));
+      setTypeNotice(changed === 0 ? null : typeNoticeText(changed, priceGroupFor(menu, type)?.name ?? null));
+    }
     setOrderType(type);
     setCustomerErrors({});
     touched();
@@ -615,6 +637,7 @@ function PosScreen() {
     setCartDiscount(null);
     setCounterCustomer(null);
     setRepeatNotice(null);
+    setTypeNotice(null);
     setRemarks(NO_REMARKS);
     keyRef.current = null;
     restoreSeq.current += 1;
@@ -1056,7 +1079,7 @@ function PosScreen() {
           {menu.categories.length === 0 ? (
             <p className="p-6 text-center text-[13.5px] text-ink-muted">Nothing is offered on the POS yet. An Owner sets up the menu under POS setup.</p>
           ) : (
-            <SellPanel menu={menu} onPick={item => pick(item)} clock={clock} canSellOutside={canAvailability} />
+            <SellPanel menu={pricedMenu ?? menu} onPick={item => pick(item)} clock={clock} canSellOutside={canAvailability} />
           )}
         </div>
         <CartPanel
@@ -1129,7 +1152,13 @@ function PosScreen() {
             onRepeat: mode.kind === 'NEW' ? repeat : null,
             repeatNote: entries.length > 0 ? `Cart ki ${entries.length} line${entries.length === 1 ? '' : 's'} hat kar naya cart banega.` : null,
           }}
-          notice={repeatNotice ? { text: repeatNotice, onDismiss: () => setRepeatNotice(null) } : null}
+          notice={
+            repeatNotice
+              ? { text: repeatNotice, onDismiss: () => setRepeatNotice(null) }
+              : typeNotice
+                ? { text: typeNotice, onDismiss: () => setTypeNotice(null) }
+                : null
+          }
           carServiceEnabled={liveStart.car_service_enabled === true}
           marketCredit={cartCredit}
           remarks={

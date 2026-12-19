@@ -15,6 +15,7 @@ import type {
   SellingDealPart,
   SellingItem,
   SellingMenu,
+  SellingPriceGroup,
   SellingSize,
 } from '../types';
 
@@ -66,6 +67,59 @@ export interface CartDealEntry {
 }
 
 export type CartEntry = CartItemEntry | CartDealEntry;
+
+// ---------------------------------------------------------------------------
+// Selling price groups (Mahir 3.6b, docs/engineering/mahir-3.6b-price-groups-contract.md S-2 – S-4)
+// ---------------------------------------------------------------------------
+/**
+ * THE price an item or deal size is sold at for an order type: its active price group's price for that type, else
+ * its own price (an empty group price is not sent: the normal price applies). The server's `sellingPrice` is the
+ * same rule. Add-ons and deal choice extras are never priced by groups (G-6).
+ */
+export function sizePrice(size: Pick<SellingSize, 'price' | 'group_prices'>, orderType: OrderType): Money {
+  return size.group_prices?.[orderType] ?? size.price;
+}
+
+/** The active price group that prices `orderType`, else null (at most one: G-3). */
+export function priceGroupFor(menu: SellingMenu, orderType: OrderType): SellingPriceGroup | null {
+  return menu.price_groups?.find(group => group.order_types.includes(orderType)) ?? null;
+}
+
+/**
+ * The menu as the Counter sells it for an order type: every item and deal size at `sizePrice`, a size priced by a
+ * group marked with the group's name (`priced_by`, S-4). The same object when no group prices that type, so the
+ * cart, the tiles, the item and deal sheets and the request all read one price.
+ */
+export function priceMenu(menu: SellingMenu, orderType: OrderType): SellingMenu {
+  const group = priceGroupFor(menu, orderType);
+  if (!group) return menu;
+  return {
+    ...menu,
+    categories: menu.categories.map(category => ({
+      ...category,
+      items: category.items.map(item => ({
+        ...item,
+        sizes: item.sizes.map(size => {
+          const price = size.group_prices?.[orderType];
+          return price === undefined ? size : { ...size, price, priced_by: group.name };
+        }),
+      })),
+    })),
+  };
+}
+
+/**
+ * S-3: the lines whose total changes when the cart's order type changes (old menu prices → new), for the cart's
+ * notice (each such line also shows "Price changed: old → new" against the price it was added at). Lines without a
+ * price on either side are left out.
+ */
+export function repricedLines(entries: readonly CartEntry[], before: MenuIndex, after: MenuIndex): number {
+  return entries.filter(entry => {
+    const old = lineTotalWith(entry, menuPrices(before));
+    const now = lineTotalWith(entry, menuPrices(after));
+    return old !== null && now !== null && old !== now;
+  }).length;
+}
 
 // ---------------------------------------------------------------------------
 // Menu index
@@ -340,6 +394,8 @@ export interface EntryView {
   total: Money | null;
   /** "Price changed: 1,200 → 1,250", when the menu price differs from the price when added. */
   priceNote: string | null;
+  /** Mahir 3.6b (S-4): the price group whose price the line's item / deal size has now, else null. */
+  pricedBy: string | null;
   problem: EntryProblem | null;
   /** A deal whose quantity can be changed with the stepper (every part has one choice). */
   scalable: boolean;
@@ -370,6 +426,7 @@ export function describeEntry(entry: CartEntry, index: MenuIndex, clock: LocalCl
       instruction: entry.instruction,
       total: current === null ? null : fromPaisa(current),
       priceNote,
+      pricedBy: found?.size.priced_by ?? null,
       problem,
       scalable: true,
     };
@@ -404,6 +461,7 @@ export function describeEntry(entry: CartEntry, index: MenuIndex, clock: LocalCl
     instruction,
     total: current === null ? null : fromPaisa(current),
     priceNote,
+    pricedBy: deal?.sizes[0]?.priced_by ?? null,
     problem,
     scalable: [...grouped.values()].every(choices => choices.length === 1),
   };

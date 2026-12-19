@@ -118,6 +118,12 @@ import type {
   MenuUndoResult,
   BulkCell,
   BulkGrid,
+  PriceGroup,
+  PriceGroupGrid,
+  PriceGroupInput,
+  PriceGroupPatch,
+  PriceGroupPriceChange,
+  PriceGroupPricesResult,
   BulkSaveResult,
   BulkTool,
   MenuCheck,
@@ -316,6 +322,24 @@ export async function getBulkGrid(query: BulkGridQuery): Promise<Saved<BulkGrid>
 }
 export function saveBulk(cells: BulkCell[], tool: BulkTool = 'GRID'): Promise<Saved<BulkSaveResult>> {
   return write<BulkSaveResult>('POST', '/api/pos/menu/bulk', { tool, cells });
+}
+/** Mahir 3.6b (P-1 – P-5): selling price groups and their prices per size. */
+export async function listPriceGroups(): Promise<Saved<{ rows: PriceGroup[] }>> {
+  const { data, headers } = await apiClient.getWithHeaders<{ rows: PriceGroup[] }>('/api/pos/menu/price-groups');
+  return { data, menuVersion: headers.get(MENU_VERSION_HEADER) };
+}
+export function createPriceGroup(body: PriceGroupInput): Promise<Saved<PriceGroup>> {
+  return write<PriceGroup>('POST', '/api/pos/menu/price-groups', body);
+}
+export function updatePriceGroup(groupId: string, body: PriceGroupPatch): Promise<Saved<PriceGroup>> {
+  return write<PriceGroup>('PATCH', `/api/pos/menu/price-groups/${id(groupId)}`, body);
+}
+export async function getPriceGroupGrid(query: BulkGridQuery): Promise<Saved<PriceGroupGrid>> {
+  const { data, headers } = await apiClient.getWithHeaders<PriceGroupGrid>(`/api/pos/menu/price-groups/grid${queryString({ ...query })}`);
+  return { data, menuVersion: headers.get(MENU_VERSION_HEADER) };
+}
+export function savePriceGroupPrices(changes: PriceGroupPriceChange[]): Promise<Saved<PriceGroupPricesResult>> {
+  return write<PriceGroupPricesResult>('PUT', '/api/pos/menu/price-groups/prices', { changes });
 }
 export async function getMenuCheck(): Promise<Saved<MenuCheck>> {
   const { data, headers } = await apiClient.getWithHeaders<MenuCheck>('/api/pos/menu/check');

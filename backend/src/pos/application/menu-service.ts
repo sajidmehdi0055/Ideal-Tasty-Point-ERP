@@ -14,6 +14,9 @@ import { checkDealPartOptions } from '../domain/deal-rules.js';
 import { menuChangesQuerySchema, undoBodySchema, undoParamsSchema, type MenuChangeRow, type UndoResult } from '../domain/menu-changes.js';
 import { bulkGridQuerySchema, bulkSaveSchema, type BulkGrid, type BulkSaveResult, type MenuCheck } from '../domain/bulk-edit.js';
 import { MENU_EXPORT_MAX_ROWS, menuExportCsv, menuExportQuerySchema } from '../domain/menu-export.js';
+import {
+  priceGroupCreateSchema, priceGroupPatchSchema, priceGroupPricesSchema, type PriceGroup, type PriceGroupGrid, type PriceGroupPricesResult,
+} from '../domain/price-groups.js';
 import type { PosRepository } from './pos-repository.js';
 import { requireAllPermissions, requireAnyPermission, undoPermissions } from './pos-permissions.js';
 
@@ -300,6 +303,43 @@ export async function menuCheck(repository: PosRepository, context: unknown): Pr
   const auth = requirePermission(context, 'menu.manage');
   const menuVersion = await repository.menuVersion(auth.branchId);
   return { value: await repository.menuCheck(auth), menuVersion };
+}
+
+/* ---------- selling price groups (Mahir 3.6b) ---------- */
+
+/** P-1: the groups (menu.view). */
+export async function priceGroups(repository: PosRepository, context: unknown): Promise<Versioned<{ rows: PriceGroup[] }>> {
+  const auth = requirePermission(context, 'menu.view');
+  const menuVersion = await repository.menuVersion(auth.branchId);
+  return { value: { rows: await repository.listPriceGroups(auth) }, menuVersion };
+}
+
+/** P-2: a new group (menu.price, DEFAULT (Master); 403 before 400). */
+export async function createPriceGroup(repository: PosRepository, body: unknown, context: unknown): Promise<Versioned<PriceGroup>> {
+  const auth = requirePermission(context, 'menu.price');
+  return repository.createPriceGroup(priceGroupCreateSchema.parse(body), auth);
+}
+
+/** P-3: change a group (menu.price). */
+export async function updatePriceGroup(repository: PosRepository, id: unknown, body: unknown, context: unknown): Promise<Versioned<PriceGroup>> {
+  const auth = requirePermission(context, 'menu.price');
+  const groupId = idSchema.parse(id);
+  return repository.updatePriceGroup(groupId, priceGroupPatchSchema.parse(body), auth);
+}
+
+/** P-4: the grid of sizes with their group prices (menu.view; the 3.6a grid filters). */
+export async function priceGroupGrid(repository: PosRepository, query: unknown, context: unknown): Promise<Versioned<PriceGroupGrid>> {
+  const auth = requirePermission(context, 'menu.view');
+  const input = bulkGridQuerySchema.parse(query ?? {});
+  const menuVersion = await repository.menuVersion(auth.branchId);
+  return { value: await repository.priceGroupGrid(input, auth), menuVersion };
+}
+
+/** P-5: one save of group prices (menu.price). */
+export async function savePriceGroupPrices(repository: PosRepository, body: unknown, context: unknown): Promise<Versioned<PriceGroupPricesResult>> {
+  const auth = requirePermission(context, 'menu.price');
+  const result = await repository.savePriceGroupPrices(priceGroupPricesSchema.parse(body), auth);
+  return { value: { ...result.value, menu_version: result.menuVersion }, menuVersion: result.menuVersion };
 }
 
 /** `W/"pos-menu-1-<branch>-<version>"`; the branch id is URI-encoded so the tag stays a valid header value. */

@@ -11,6 +11,7 @@ import type { ChangeSource, MenuChangeRow, MenuChangesQuery, UndoResult } from '
 import type { BulkGrid, BulkGridQuery, BulkSave, BulkSaveResult, MenuCheck } from '../domain/bulk-edit.js';
 import type { MenuExportPart, MenuExportRows } from '../domain/menu-export.js';
 import type { MenuImportPort } from '../domain/menu-import.js';
+import type { PriceGroup, PriceGroupCreate, PriceGroupGrid, PriceGroupPatch, PriceGroupPrices, PriceGroupPricesResult } from '../domain/price-groups.js';
 
 /** A setup write's answer; menuVersion is null for counters and tables (no menu version, contract 5.4). */
 export interface SetupResult { value: SetupRow | DepartmentRow; menuVersion: string | null }
@@ -73,6 +74,12 @@ export interface PosRepository extends MenuImportPort {
   bulkSave(input: BulkSave, auth: AuthContext): Promise<Versioned<BulkSaveResult>>;
   /** Mahir 3.6a (C-1): the menu check findings. */
   menuCheck(auth: AuthContext): Promise<MenuCheck>;
+  /** Mahir 3.6b (P-1 – P-5): price groups, the grid of sizes with group prices and one save of group prices. */
+  listPriceGroups(auth: AuthContext): Promise<PriceGroup[]>;
+  createPriceGroup(input: PriceGroupCreate, auth: AuthContext): Promise<Versioned<PriceGroup>>;
+  updatePriceGroup(id: string, patch: PriceGroupPatch, auth: AuthContext): Promise<Versioned<PriceGroup>>;
+  priceGroupGrid(query: BulkGridQuery, auth: AuthContext): Promise<PriceGroupGrid>;
+  savePriceGroupPrices(input: PriceGroupPrices, auth: AuthContext): Promise<Versioned<PriceGroupPricesResult>>;
   /** Mahir 3.7 (E-5 – E-7): one part of the menu export, auth's branch, at most `limit` rows (one statement). */
   menuExport(part: MenuExportPart, limit: number, auth: AuthContext): Promise<MenuExportRows>;
 }

@@ -82,6 +82,12 @@ afterAll(async () => { await h.tearDown(); });
 
 describe(`migration ${MIGRATION}`, () => {
   it('upgrade over POS-3 / 4 / 5 money: Down / Up without 1.10 rows restores and re-widens; figures unchanged; re-run no-op', async () => {
+    // POS-3 / 4 / 5 money before the step back: cash sales, plain cash in / out, a rider's change, a cash refund.
+    // The sales and the delivery order are taken first, on the latest schema: since Mahir 3.6b the selling path reads
+    // the price group functions, which a schema rolled back to this migration does not have.
+    const sale = await f.paid('Cashier', f.takeaway(f.burger(), '850.00'), f.payment('850.00', [f.cash('850.00', '1000.00')]));
+    await f.paid('Cashier', f.takeaway(f.burger(), '850.00'), f.payment('850.00', [f.cash('850.00')]));
+    const order = await f.send('Cashier', f.delivery(f.burger(), '850.00'));
     await runAuthoritativeMigrateDownTo(url(), h.schema, MIGRATION);
     expect(await latest()).toBe(MIGRATION);
     const widened = await shapes();
@@ -89,15 +95,11 @@ describe(`migration ${MIGRATION}`, () => {
     expect(widened.by_kind).toContain(`WHEN 'CASH_OUT'::text THEN ((amount < (0)::numeric) AND ((reason IS NOT NULL) OR (handover_to IS NOT NULL)) AND (request_key IS NOT NULL))`);
     expect(widened.audit).toContain(`'EXPENSE_HEAD'::text`);
 
-    // POS-3 / 4 / 5 money before the step back: cash sales, plain cash in / out, a rider's change, a cash refund.
-    const sale = await f.paid('Cashier', f.takeaway(f.burger(), '850.00'), f.payment('850.00', [f.cash('850.00', '1000.00')]));
-    await f.paid('Cashier', f.takeaway(f.burger(), '850.00'), f.payment('850.00', [f.cash('850.00')]));
     expect((await h.call('Cashier', 'POST', `/api/pos/shifts/${shift}/cash-entries`, { kind: 'CASH_IN', amount: '100', reason: 'Change from bank' },
       { 'idempotency-key': key() })).statusCode).toBe(201);
     expect((await h.call('Cashier', 'POST', `/api/pos/shifts/${shift}/cash-entries`, { kind: 'CASH_OUT', amount: '300', reason: 'Purchaser cash' },
       { 'idempotency-key': key() })).statusCode).toBe(201);
     const rider = (await h.ok('Manager', 'POST', '/api/pos/riders', { name: uniq('Imran'), phone: '0300 1112223' })).json().id as string;
-    const order = await f.send('Cashier', f.delivery(f.burger(), '850.00'));
     const handed = await h.call('Cashier', 'POST', `/api/pos/riders/${rider}/handovers`, { order_ids: [order.id], change_amount: '500', confirm_not_ready: true },
       { 'idempotency-key': key() });
     expect([handed.statusCode, handed.body]).toEqual([201, expect.any(String)]);

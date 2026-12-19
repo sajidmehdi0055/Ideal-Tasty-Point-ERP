@@ -551,3 +551,13 @@ GRANT INSERT (shelf_life_value, shelf_life_unit), UPDATE (shelf_life_value, shel
 GRANT SELECT, INSERT (id, branch_id, name, sort_order, active, created_by),
   UPDATE (name, sort_order, active, updated_by) ON pos_expense_head TO :"runtime_role";
 GRANT INSERT (expense_head_id, expense_head_name, handover_to, corrects_entry_id) ON pos_cash_entry TO :"runtime_role";
+-- Mahir parity slice 3.6b (migration 202612310290_menu_price_groups,
+-- docs/engineering/mahir-3.6b-price-groups-contract.md 2). Price groups and
+-- their prices per size are MENU records (raise the menu version); switched
+-- off / emptied, never deleted. A group price is a price (history required);
+-- price history takes it as its fourth target. INSERT-only as before.
+GRANT SELECT, INSERT (id, branch_id, name, name_ur, order_types, sort_order, active),
+  UPDATE (name, name_ur, order_types, sort_order, active) ON menu_price_group TO :"runtime_role";
+GRANT SELECT, INSERT (id, branch_id, price_group_id, menu_item_size_id, price), UPDATE (price) ON menu_price_group_price TO :"runtime_role";
+GRANT INSERT (menu_price_group_price_id) ON menu_price_history TO :"runtime_role";
+GRANT EXECUTE ON FUNCTION pos_group_prices(uuid), pos_group_price(uuid, text) TO :"runtime_role";

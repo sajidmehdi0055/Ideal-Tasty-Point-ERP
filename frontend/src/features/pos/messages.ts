@@ -52,6 +52,9 @@ const NOT_FOUND: Record<string, string> = {
   BUSINESS_DAY_NOT_FOUND: 'This business day does not exist for your branch.',
   SPARE_NOT_FOUND: 'This spare no longer exists for your branch.',
   RIDER_DEBT_PAYMENT_NOT_FOUND: "This rider's debt payment no longer exists for your branch.",
+  // Mahir 3.6b (mahir-3.6b-price-groups-contract.md P-3 … P-5).
+  PRICE_GROUP_NOT_FOUND: 'This price group no longer exists for your branch.',
+  PRICE_GROUP_TARGET_NOT_FOUND: 'A price group or size of this save no longer exists for your branch.',
 };
 
 const DUPLICATE: Record<string, string> = {
@@ -66,6 +69,7 @@ const DUPLICATE: Record<string, string> = {
   DUPLICATE_ADDON_NAME: 'This group already has an add-on with this name',
   DUPLICATE_PAYMENT_METHOD_NAME: 'A payment method with this name already exists',
   DUPLICATE_DELIVERY_AREA_NAME: 'A delivery area with this name already exists',
+  DUPLICATE_PRICE_GROUP_NAME: 'A price group with this name already exists',
   DUPLICATE_RIDER_NAME: 'A rider with this name already exists',
   // Mahir 1.4 (contract 5.5): its own Roman Urdu text in WAITER_TEXT.
   DUPLICATE_WAITER_NAME: 'Is naam ka waiter pehle se hai',
@@ -212,6 +216,7 @@ export const MENU_FIELD_TEXT: Record<string, string> = {
   department_id: 'department',
   sort_order: 'tarteeb (sort order)',
   active: 'chalu / band',
+  order_types: 'order types',
   timing: 'timing',
   addon_group_ids: 'add-on groups',
   variant_id: 'variant',
@@ -235,6 +240,7 @@ export const MENU_UNDO_REASON_TEXT: Record<string, string> = {
   AVAILABILITY: '"Aaj nahi milta" ka Undo yahan nahi hota; Counter par usay wapas chalu karein.',
   NO_CHANGE: 'Is tabdeeli mein wapas likhne ko kuch nahi.',
   OLD_VALUE_INVALID: 'Purani value aaj ke qaide par poori nahi utarti, is liye wapas nahi likhi ja sakti.',
+  PRICE_GROUP: 'Price group aur group qeemat ka Undo nahi hota; Price groups page par khud badlein.',
 };
 
 /** Mahir 3.5 (D-6, D-7): the two undo refusals, with the reason / the fields changed since. */
@@ -307,6 +313,8 @@ export function describePosError(error: unknown): string {
       return `A deal has exactly one price: its size cannot be added to or switched off. ${suffix}`;
     case 'MENU_BULK_CHANGED':
       return `Someone else changed some of these names or prices meanwhile. Nothing was saved — check the menu again, then save. ${suffix}`;
+    case 'PRICE_GROUP_TYPE_TAKEN':
+      return `An order type can be in only one price group that is on. Take it out of the other group (or switch that group off) first. ${suffix}`;
     case 'PRICE_CHANGED':
       return `Someone else changed this price while you were editing. The new price is shown — check it and save again. ${suffix}`;
     // POS-2 (pos-2-contract 6.13).

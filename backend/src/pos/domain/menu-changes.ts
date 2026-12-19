@@ -10,12 +10,14 @@ import { idSchema } from './schemas.js';
  */
 
 /** D-3: the `type` filter. BULK = the one-row bulk writes and imports. */
-export const MENU_CHANGE_TYPES = ['CATEGORY', 'ITEM', 'SIZE', 'ADDON_GROUP', 'ADDON', 'VARIANT', 'DEPARTMENT', 'PRICE', 'BULK'] as const;
+export const MENU_CHANGE_TYPES = ['CATEGORY', 'ITEM', 'SIZE', 'ADDON_GROUP', 'ADDON', 'VARIANT', 'DEPARTMENT', 'PRICE', 'BULK', 'PRICE_GROUP'] as const;
 export type MenuChangeType = typeof MENU_CHANGE_TYPES[number];
 /** The menu_audit entity types each audit `type` stands for (PRICE reads menu_price_history). */
 export const AUDIT_TYPES_OF: Record<Exclude<MenuChangeType, 'PRICE'>, string[]> = {
   CATEGORY: ['CATEGORY'], ITEM: ['ITEM'], SIZE: ['SIZE'], ADDON_GROUP: ['ADDON_GROUP'], ADDON: ['ADDON'], VARIANT: ['VARIANT'],
   DEPARTMENT: ['DEPARTMENT'], BULK: ['SIZE_LINK', 'CATEGORY_ORDER', 'IMPORT', 'BULK_EDIT'],
+  // Mahir 3.6b (contract 5): a price group's create / update.
+  PRICE_GROUP: ['PRICE_GROUP'],
 };
 
 /** D-3: every filter optional and ANDed; from / to as the order lists (both or neither, at most 31 days). */
@@ -37,7 +39,9 @@ export const undoBodySchema = z.object({}).strict();
 export type ChangeSource = 'AUDIT' | 'PRICE';
 export type UndoState = 'AVAILABLE' | 'NOT_UNDOABLE' | 'UNDONE' | 'CHANGED_SINCE' | 'FORBIDDEN';
 /** D-6: why a row is not undoable (409 MENU_CHANGE_NOT_UNDOABLE details.reason). */
-export type NotUndoableReason = 'CREATE' | 'IMPORT' | 'BULK' | 'DEAL_PARTS' | 'AVAILABILITY' | 'NO_CHANGE' | 'OLD_VALUE_INVALID';
+export type NotUndoableReason = 'CREATE' | 'IMPORT' | 'BULK' | 'DEAL_PARTS' | 'AVAILABILITY' | 'NO_CHANGE' | 'OLD_VALUE_INVALID'
+  /** Mahir 3.6b (contract 5, S-7): a price group change or a group price is listed, not undone in this slice. */
+  | 'PRICE_GROUP';
 
 export interface FieldChange { field: string; old: unknown; new: unknown; old_label: string | null; new_label: string | null }
 
@@ -52,7 +56,8 @@ export interface MenuChangeRow {
   entity_type: string;
   action: 'CREATE' | 'UPDATE' | 'IMPORT';
   entity_id: string | null;
-  price_target: 'SIZE' | 'ADDON' | 'DEAL_OPTION' | null;
+  /** GROUP_PRICE (Mahir 3.6b): a price group's price of a size (its old / new price may be null: empty). */
+  price_target: 'SIZE' | 'ADDON' | 'DEAL_OPTION' | 'GROUP_PRICE' | null;
   parent_name: string | null;
   name: string | null;
   changes: FieldChange[];
@@ -77,6 +82,9 @@ export const UNDO_FIELDS: Record<string, readonly string[]> = {
   DEPARTMENT: ['name', 'sort_order', 'active', 'stock_location_id'],
 };
 
+/** Mahir 3.6b: the audited fields of a price group (listed, not undone). */
+const PRICE_GROUP_FIELDS = ['name', 'name_ur', 'order_types', 'sort_order', 'active'] as const;
+
 type Json = Record<string, unknown>;
 const isObject = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value);
 export const sameValue = (a: unknown, b: unknown) => canonicalJson(a ?? null) === canonicalJson(b ?? null);
@@ -100,6 +108,11 @@ export function describeAudit(row: AuditFacts): {
   if (row.action === 'CREATE') return { changes: [], count: null, group: null, reason: 'CREATE' };
   const before = isObject(row.before) ? row.before : {};
   const after = isObject(row.after) ? row.after : {};
+  if (row.entity_type === 'PRICE_GROUP') {
+    const changes = PRICE_GROUP_FIELDS.filter(field => !sameValue(before[field], after[field]))
+      .map(field => ({ field, old: before[field] ?? null, new: after[field] ?? null }));
+    return { changes, count: null, group: null, reason: 'PRICE_GROUP' };
+  }
   if (row.entity_type === 'ITEM' && 'available' in after) {
     return { changes: [{ field: 'available', old: before.available ?? null, new: after.available ?? null }], count: null, group: null, reason: 'AVAILABILITY' };
   }
