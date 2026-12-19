@@ -1,8 +1,8 @@
-# Current Handoff — Mahir slice 3.5 menu changes and undo — fast-forwarded to main 8722b59
+# Current Handoff — Mahir slice 5.6 expiry labels — fast-forwarded to main 761a315
 
 ## Project status at a glance (read this first — no need to read old chats)
 
-_Updated by the Master after every merge. Last update: 2026-12-19 (Mahir slice 3.5 menu changes and undo, 8722b59)._
+_Updated by the Master after every merge. Last update: 2026-12-19 (Mahir slice 5.6 expiry labels, 761a315)._
 
 **On main (done, pushed to GitHub):**
 - Platform: users, login, roles, per-user permissions; notifications (in-app + phone push); data import; demo data; local-server install scripts; nightly backup + restore test; laptop test copy (`deploy/laptop-test`, `Run-Laptop-Test.cmd` on the owner's laptop).
@@ -53,10 +53,11 @@ _Updated by the Master after every merge. Last update: 2026-12-19 (Mahir slice 3
 
 - Phase 2 follow-up (1b25b57, 2026-12-19, docs + test only): owner answers of the order lists recorded as PKQ-130 (export CSV + Print/PDF), PKQ-131 (Edit order only before payment), PKQ-132 (Mark as unpaid not built: refund + new order), PKQ-133 (Delivered button); ERP-ROADMAP 4a Phase 2 marked Done; flaky regex checks in pos-approvals-postgres.test.ts anchored. Combined review PASS. PKQ-124..129 left free (PKQ-123 used on the unmerged menu branch).
 - **Mahir slice 3.5 menu changes and undo** (8722b59, 2026-12-19; PKQ-109 design OK; PKQ-123 CONFIRMED "Owner aur Manager"): Menu setup → "Menu changes" tab (menu.manage or menu.price; price rows only with menu.price): who changed what, old → new, filters (≤31 days, who, type, search), Load more. Undo writes the old value back as a NEW change through the existing write paths (now shared functions), with undo_of, menu version raised first; refused if the record changed again since (MENU_CHANGED_SINCE), for creations / imports / bulk / deal parts / availability (MENU_CHANGE_NOT_UNDOABLE) and when the old value fails today's rules; price undo needs menu.price, department undo also pos.setup (+ location.view for its store link) via one shared rule (pos-permissions.ts setupEditPermissions / undoPermissions); orders keep their own price. Migration 202612310160 (undo_of columns; Down refuses once undo rows exist; SELECT on menu_audit). Contract docs/engineering/mahir-3.5-menu-changes-undo-contract.md.
+- **Mahir slice 5.6 expiry labels** (761a315, 2026-12-19; PKQ-112: label behind a setting, default OFF): new Inventory settings (inventory_setting per branch + append-only inventory_setting_audit; Catalog settings → "Labels"; `item.edit` switches it, view with production.batch.view or item.edit); shelf life on items (1–720 hours or 1–365 days, item form); when ON, a finalized, not-reversed production shows "Label print" (0–20 copies per output) printed on the receipt printer through the existing PrintPortal: item, Urdu name, made at, use before (made at + current shelf life, "—" if none), PB- number, quantity, location; no price or cost. Also two 5.4 tests (no cost on output 2+ without purchase.view; DB refuses shares 70 + 29). Migration 202612310200. Contract docs/engineering/mahir-5.6-expiry-label-contract.md.
 
 **Built, in final review / waiting to merge:** nothing.
 
-**Next (parallel chats, no fixed limit — PKQ-106, 2026-12-18; order = ERP-ROADMAP section 4a):** threads running: Counter (Phase 1: 1.1–1.9 done; next 1.10 top bar: Add Expense, Expense List, Cash Handover, Register Detail; then 1.11), Order lists (Phase 2 done: 2.2–2.8; small follow-ups only), Menu (Phase 3: 3.1–3.5 and 3.3a done; next 3.6 bulk edit / price groups, 3.7 export / import; 3.8 QR after the trial), Stock and purchase (Phase 4: 4.1 done; next 4.2 purchase bill), Recipes and wastage (Phase 5: 5.1–5.5 done; next 5.6 expiry label setting, default OFF); held: Phases 6–12.
+**Next (parallel chats, no fixed limit — PKQ-106, 2026-12-18; order = ERP-ROADMAP section 4a):** threads running: Counter (Phase 1: 1.1–1.9 done; next 1.10 top bar: Add Expense, Expense List, Cash Handover, Register Detail; then 1.11), Order lists (Phase 2 done: 2.2–2.8; small follow-ups only), Menu (Phase 3: 3.1–3.5 and 3.3a done; next 3.6 bulk edit / price groups, 3.7 export / import; 3.8 QR after the trial), Stock and purchase (Phase 4: 4.1 done; next 4.2 purchase bill), Recipes and wastage (Phase 5 done: 5.1–5.6); held: Phases 6–12.
 0. Phase 0 done: AGENTS.md parity bullet merged (2eb03fe, owner approved 2026-12-17 "Haan, dono daal do"; reviewer PASS); owner pastes the new project-instructions text himself (given in thread "Redesign cashier POS screen"); project instructions updated; owner said "kam shoror kro" (coding started). Baseline on b0098f2: backend 1854/1855 (flaky: pos-approvals-postgres.test.ts:173 regex /1200|price/ matches a random UUID; fix with word boundaries), frontend 1403.
 1. Phase 1 POS and Counter: 1.1–1.6 done; next 1.7 Place Order, Place & Print, Quick Order, then 1.8–1.11 ( continues PKQ-87 Parts 2–4: Hold → 1.6, Pay in Bank → 1.9, discount → 1.8). Each slice: Mahir screen list → design artifact → owner OK → contract → build.
 2. Phase 2 order lists and KDS: 2.1 done; next 2.2 Cancelled and type-wise lists → Phase 4 stock/purchase → Phase 5 recipe/production/wastage → installation and store trial (PKQ-88) → Phases 3, 6–12.
@@ -74,6 +75,26 @@ _Updated by the Master after every merge. Last update: 2026-12-19 (Mahir slice 3
 
 
 ---
+
+
+Date: 2026-12-19. Branch `feat/mahir-5-recipe-production` (+ `feat/mahir-5.6-fe`): contract 8a95e73 → backend a097172, frontend c4f7b07 → renumbers 79a982f, review MINOR fix → main merge e2b6bf2 (3.5) → 761a315. Migration renumbered 0160 → 0170 → 0200 (coordinator allocation). Authority: ERP-ROADMAP 4a Phase 5; PKQ-112. No new owner question. Merge under AGENTS.md by the Master.
+
+## What
+
+- Backend: migration 202612310200_inventory_expiry_label.sql (inventory_setting, inventory_setting_audit, item_master shelf_life_value / shelf_life_unit with CHECKs; Down refuses with data); settings service / routes (GET / PATCH /api/inventory/settings), item schema shelf life, production detail use_before; runtime grants; docs/reference regenerated.
+- Frontend: catalog-settings/labels/LabelsPanel, items/shelf-life.ts + item form fields, stock/production ExpiryLabel, LabelPrintDialog, useInventorySettings (a failed read is logged, button stays off).
+
+## Verification and review
+
+Not money: one combined QA + Security reviewer. PASS WITH NOTES on 79a982f (8 mutations killed; MINOR: failed setting read hidden → fixed); re-check PASS WITH NOTES on 761a315: backend unit 1355, integration 1087 (86 files), frontend 1888, typecheck / lint / build, Up / Down / Up identical, db:reference up to date. Reviewers are Claude agents like the implementers.
+
+## Notes / later
+
+- "Use before" follows the item's current shelf life when read (a later change alters reprints).
+- The console warning on a failed setting read has no test.
+- Labels use dd-mm-yyyy hh:mm; no label printer (owner: later, if needed).
+
+## Previous handoff — Mahir slice 3.5 menu changes and undo — fast-forwarded to main 8722b59
 
 Date: 2026-12-19. Branch `feat/mahir-3-menu` (backend deca72e → frontend 15addf8 → security fixes 397d2b9 → PKQ-123 + renumbers → main merges 29a5c29 (5.4), b531e66 (1.9), 8722b59 (Phase 2 docs); migration renumbered 0140 → 0150 → 0160). Authority: ERP-ROADMAP 4a Phase 3; PKQ-109; PKQ-123. Merge under AGENTS.md by the Master.
 
@@ -93,25 +114,3 @@ Price undo changes a selling price → money rules: separate QA (PASS WITH NOTES
 - "Kis ne" filter lists only people seen in loaded rows (no staff list endpoint).
 - No route-level test for VARIANT edit refusing pos.setup without menu.manage (unit test covers it).
 - Still open from 3.3: sum of group mins > 10 makes an item unsellable.
-
-## Previous handoff — Mahir slice 1.9 Pay in Bank and banks list — fast-forwarded to main 0c1ce46
-
-Date: 2026-12-19. Branch `feat/mahir-1.9-pay-in-bank` (+ `feat/mahir-1.9-fe`): contract 31b0540 → backend c738aef, frontend c3bf44d → main merges fe61484 (3.4), 6a78c55 (5.4) → review MINORs 7519fb3 → PKQ-117 docs 0bd0ba9, 0c1ce46. Migration renumbered 202612310110 → 0120 → 0150; owner question renumbered PKQ-116 → PKQ-117. Authority: ERP-ROADMAP 4a Phase 1; owner "haan kr do" (Anas, 2026-12-19 09:36 PKT) to start 1.9; PKQ-117 skipped → DEFAULT. Merge under AGENTS.md by the Master.
-
-## What
-
-- Backend: migration 202612310150_pos_bank_methods.sql (widens kind lists on pos_payment_method, pos_payment, pos_credit_collection, pos_refund_part; account_no + generated account_last4; rebuilt reference / refund checks; Down refuses with a bank method), runtime-grants account_no, BillSettingsService forCaller masking, bill / refund / report / rider / customer stores.
-- Frontend: PayDialog quick 'BANK', bankPlan, CartPanel Pay in Bank button, F8, BillingSetupPage bank kind + account number, RefundDialog, day report / 80 mm summary / shift "Bank (total)", money.ts sumMoney / bankRowsOf, messages BANK_TEXT.
-- Tests in other slices' files for the migration order (item, uom-brand-pack, pos5-migration, pos6-db, 1.7, 1.8 upgrade, production-db).
-
-## Verification and review
-
-Node 24, throwaway PostgreSQL 16. Money: separate QA PASS WITH NOTES (fe61484: integration 1050, frontend 1835; own probes; 3 mutations survived → MINORs) and Security PASS WITH NOTES (fe61484). Fixes 7519fb3; combined re-check PASS on 6a78c55 (backend unit 1338, integration 1057 in 84 files, frontend 1843, typecheck / lint / build both sides). Docs-only PKQ-117 commits re-checked by one reviewer (PASS). Reviewers are Claude agents like the implementers.
-
-## Notes / later
-
-- MINOR (docs): docs/requirements/mahir-parity/1.9-pay-in-bank.md line 7 still says "while it waits"; drop it next time the file is touched.
-- NOTE: GET /api/pos/payment-methods gives the full account number to any pos.bill.setup holder, also when the Counter calls it (UI masks it). The money audit keeps full account numbers (allowed, D-7); mask them if an audit-read route is added.
-- Contract section 6 says a missing reference is 400; the code keeps the existing 409 REFERENCE_REQUIRED.
-- Existing ONLINE methods that are really banks stay ONLINE; the owner can switch them off and add banks.
-- No running-app screenshots taken.

@@ -1,5 +1,27 @@
 # Handoff Archive
 
+## Mahir slice 1.9 Pay in Bank and banks list — fast-forwarded to main 0c1ce46
+
+Date: 2026-12-19. Branch `feat/mahir-1.9-pay-in-bank` (+ `feat/mahir-1.9-fe`): contract 31b0540 → backend c738aef, frontend c3bf44d → main merges fe61484 (3.4), 6a78c55 (5.4) → review MINORs 7519fb3 → PKQ-117 docs 0bd0ba9, 0c1ce46. Migration renumbered 202612310110 → 0120 → 0150; owner question renumbered PKQ-116 → PKQ-117. Authority: ERP-ROADMAP 4a Phase 1; owner "haan kr do" (Anas, 2026-12-19 09:36 PKT) to start 1.9; PKQ-117 skipped → DEFAULT. Merge under AGENTS.md by the Master.
+
+## What
+
+- Backend: migration 202612310150_pos_bank_methods.sql (widens kind lists on pos_payment_method, pos_payment, pos_credit_collection, pos_refund_part; account_no + generated account_last4; rebuilt reference / refund checks; Down refuses with a bank method), runtime-grants account_no, BillSettingsService forCaller masking, bill / refund / report / rider / customer stores.
+- Frontend: PayDialog quick 'BANK', bankPlan, CartPanel Pay in Bank button, F8, BillingSetupPage bank kind + account number, RefundDialog, day report / 80 mm summary / shift "Bank (total)", money.ts sumMoney / bankRowsOf, messages BANK_TEXT.
+- Tests in other slices' files for the migration order (item, uom-brand-pack, pos5-migration, pos6-db, 1.7, 1.8 upgrade, production-db).
+
+## Verification and review
+
+Node 24, throwaway PostgreSQL 16. Money: separate QA PASS WITH NOTES (fe61484: integration 1050, frontend 1835; own probes; 3 mutations survived → MINORs) and Security PASS WITH NOTES (fe61484). Fixes 7519fb3; combined re-check PASS on 6a78c55 (backend unit 1338, integration 1057 in 84 files, frontend 1843, typecheck / lint / build both sides). Docs-only PKQ-117 commits re-checked by one reviewer (PASS). Reviewers are Claude agents like the implementers.
+
+## Notes / later
+
+- MINOR (docs): docs/requirements/mahir-parity/1.9-pay-in-bank.md line 7 still says "while it waits"; drop it next time the file is touched.
+- NOTE: GET /api/pos/payment-methods gives the full account number to any pos.bill.setup holder, also when the Counter calls it (UI masks it). The money audit keeps full account numbers (allowed, D-7); mask them if an audit-read route is added.
+- Contract section 6 says a missing reference is 400; the code keeps the existing 409 REFERENCE_REQUIRED.
+- Existing ONLINE methods that are really banks stay ONLINE; the owner can switch them off and add banks.
+- No running-app screenshots taken.
+
 ## Mahir slice 5.4 production — fast-forwarded to main 22c8f85
 
 Date: 2026-12-19. Branch `feat/mahir-5-recipe-production` (+ `feat/mahir-5.4-fe`): owner answers 15c1579 → contract c2d8af6 → backend 1cf5d21 → frontend f152f2b → main merge 22c8f85 (3.4); migration renumbered 0080 → 0110 → 0140; owner numbers 116/117 → PKQ-121/122 (collisions with other chats). Authority: ERP-ROADMAP 4a Phase 5; PKQ-110, 112, 121, 122. Merge under AGENTS.md by the Master.
