@@ -77,7 +77,8 @@ describe('upgrade from main\'s head with existing receipts, re-run, Down (real P
   });
 
   it('fresh upgrade: no bill rows, the old receipt is readable without a bill; re-run is a no-op', async () => {
-    await runAuthoritativeMigrate(connectionString, schema);
+    // Up to 4.2 itself: later slices (e.g. 1.11) sit on top and are not part of this upgrade.
+    await runAuthoritativeMigrate(connectionString, schema, MIGRATION);
     expect(await latest()).toBe(MIGRATION);
     expect(await n('SELECT count(*) AS n FROM purchase_bill')).toBe(0);
     expect(await n('SELECT count(*) AS n FROM inventory_doc_counter')).toBe(0);
@@ -87,7 +88,7 @@ describe('upgrade from main\'s head with existing receipts, re-run, Down (real P
     expect('bill' in old!).toBe(false);
     expect(old!.lines[0]).toMatchObject({ amount: '1000.000000' });
     expect('bill_shares' in old!.lines[0]!).toBe(false);
-    const rerun = await runAuthoritativeMigrate(connectionString, schema);
+    const rerun = await runAuthoritativeMigrate(connectionString, schema, MIGRATION);
     expect(rerun.stdout).toMatch(/No migrations to run/);
   });
 
