@@ -6,9 +6,15 @@ import type {
   ItemPatch, PriceChanges, PriceHistoryQuery, PriceListQuery, SetupCreate, SetupKind, SetupListQuery, SetupPatch, SizeInput, SizePatch,
 } from '../domain/schemas.js';
 import { AddonStore } from './addon-store.js';
+import type { BulkGridQuery, BulkSave } from '../domain/bulk-edit.js';
+import { BulkStore } from './bulk-store.js';
 import type { ChangeSource, MenuChangesQuery } from '../domain/menu-changes.js';
 import { ItemStore } from './item-store.js';
 import { MenuChangeStore } from './menu-change-store.js';
+import { readMenuExport } from './menu-export-store.js';
+import type { MenuExportPart } from '../domain/menu-export.js';
+import type { MenuImportApply } from '../domain/menu-import.js';
+import { applyMenuImport } from './menu-import-store.js';
 import { currentMenuVersion } from './menu-version.js';
 import { PriceStore } from './price-store.js';
 import { readSellingMenu } from './selling-menu-sql.js';
@@ -21,6 +27,7 @@ export class PgPosRepository implements PosRepository {
   private readonly addons: AddonStore;
   private readonly prices: PriceStore;
   private readonly changes: MenuChangeStore;
+  private readonly bulk: BulkStore;
 
   constructor(private readonly pool: Pool) {
     this.setup = new SetupStore(pool);
@@ -28,6 +35,7 @@ export class PgPosRepository implements PosRepository {
     this.addons = new AddonStore(pool);
     this.prices = new PriceStore(pool);
     this.changes = new MenuChangeStore(pool);
+    this.bulk = new BulkStore(pool);
   }
 
   menuVersion(branchId: string) { return currentMenuVersion(this.pool, branchId); }
@@ -66,4 +74,11 @@ export class PgPosRepository implements PosRepository {
 
   listMenuChanges(query: MenuChangesQuery, auth: AuthContext, prices: boolean) { return this.changes.list(query, auth, prices); }
   undoMenuChange(source: ChangeSource, id: string, auth: AuthContext) { return this.changes.undo(source, id, auth); }
+  bulkGrid(query: BulkGridQuery, auth: AuthContext) { return this.bulk.grid(query, auth); }
+  bulkSave(input: BulkSave, auth: AuthContext) { return this.bulk.save(input, auth); }
+  menuCheck(auth: AuthContext) { return this.bulk.check(auth); }
+
+  menuExport(part: MenuExportPart, limit: number, auth: AuthContext) { return readMenuExport(this.pool, auth.branchId, part, limit); }
+  /** Mahir 3.7 (contract I-1): the menu import's one menu write. */
+  applyMenuImport(input: MenuImportApply, auth: AuthContext) { return applyMenuImport(this.pool, input, auth); }
 }

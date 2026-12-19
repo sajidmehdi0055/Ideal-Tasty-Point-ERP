@@ -8,6 +8,9 @@ import type {
   AddonGroupRow, CategoryOrderResult, CategoryRow, DepartmentRow, LinkSizesResult, MenuItem, MenuItemRow, PriceChangeResult, PriceHistoryRow, PriceRow, SetupRow, Versioned,
 } from '../domain/types.js';
 import type { ChangeSource, MenuChangeRow, MenuChangesQuery, UndoResult } from '../domain/menu-changes.js';
+import type { BulkGrid, BulkGridQuery, BulkSave, BulkSaveResult, MenuCheck } from '../domain/bulk-edit.js';
+import type { MenuExportPart, MenuExportRows } from '../domain/menu-export.js';
+import type { MenuImportPort } from '../domain/menu-import.js';
 
 /** A setup write's answer; menuVersion is null for counters and tables (no menu version, contract 5.4). */
 export interface SetupResult { value: SetupRow | DepartmentRow; menuVersion: string | null }
@@ -19,7 +22,7 @@ export interface SetupResult { value: SetupRow | DepartmentRow; menuVersion: str
  * and the MENU live change in the same transaction. Permissions and request
  * shapes are checked by the services before any call.
  */
-export interface PosRepository {
+export interface PosRepository extends MenuImportPort {
   /** The branch's menu version, "0" before the first menu change (primary-key lookup). */
   menuVersion(branchId: string): Promise<string>;
   /** The selling menu (5.3) built by one statement in a READ ONLY transaction: its version and JSON body. */
@@ -63,4 +66,13 @@ export interface PosRepository {
   listMenuChanges(query: MenuChangesQuery, auth: AuthContext, prices: boolean): Promise<Page<MenuChangeRow>>;
   /** Mahir 3.5 (D-5 – D-11): undo one change through the record's own write path (one menu write). */
   undoMenuChange(source: ChangeSource, id: string, auth: AuthContext): Promise<Versioned<UndoResult>>;
+
+  /** Mahir 3.6a (B-1): the bulk edit grid (items and deals with every size). */
+  bulkGrid(query: BulkGridQuery, auth: AuthContext): Promise<BulkGrid>;
+  /** Mahir 3.6a (B-2 – B-5): one bulk save through the menu writers (one menu write, one BULK_EDIT audit row). */
+  bulkSave(input: BulkSave, auth: AuthContext): Promise<Versioned<BulkSaveResult>>;
+  /** Mahir 3.6a (C-1): the menu check findings. */
+  menuCheck(auth: AuthContext): Promise<MenuCheck>;
+  /** Mahir 3.7 (E-5 – E-7): one part of the menu export, auth's branch, at most `limit` rows (one statement). */
+  menuExport(part: MenuExportPart, limit: number, auth: AuthContext): Promise<MenuExportRows>;
 }

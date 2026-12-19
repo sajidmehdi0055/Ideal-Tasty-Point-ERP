@@ -4,7 +4,9 @@ import type { AuthContext } from '../../auth/context.js';
 
 export type MenuAuditEntity = 'DEPARTMENT' | 'COUNTER' | 'TABLE' | 'WAITER' | 'READY_NOTE' | 'CATEGORY' | 'ITEM' | 'SIZE' | 'ADDON_GROUP' | 'ADDON' | 'PRICES' | 'IMPORT'
   /** Mahir 3.1: a variant; the one-row bulk writes "link sizes by name" and the category drag order (no entity id). */
-  | 'VARIANT' | 'SIZE_LINK' | 'CATEGORY_ORDER';
+  | 'VARIANT' | 'SIZE_LINK' | 'CATEGORY_ORDER'
+  /** Mahir 3.6a (B-4): one row per bulk edit save (no entity id). */
+  | 'BULK_EDIT';
 export type MenuAuditAction = 'CREATE' | 'UPDATE' | 'PRICE_CHANGE' | 'IMPORT';
 
 /**

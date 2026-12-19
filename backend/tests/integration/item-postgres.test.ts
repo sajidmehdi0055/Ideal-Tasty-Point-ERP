@@ -125,7 +125,9 @@ describe('S-01 real PostgreSQL migration and persistence', () => {
       '202612310160_menu_change_undo',
       '202612310200_inventory_expiry_label',
       '202612310230_pos_expenses_handover',
-      '202612310240_inventory_purchase_bill',
+      '202612310250_menu_bulk_edit',
+      '202612310270_menu_import_kinds',
+      '202612310280_inventory_purchase_bill',
     ]);
     // Re-running the same authoritative command against an up-to-date schema
     // must be a genuine no-op: same migrations recorded, nothing duplicated.

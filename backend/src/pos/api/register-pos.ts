@@ -2,7 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { AuthContextProvider } from '../../auth/context.js';
 import { requireAuthenticated } from '../../auth/context.js';
 import { sendPage } from '../../inventory/api/paging-reply.js';
-import { MenuService } from '../application/menu-service.js';
+import { bulkGrid, bulkSave, menuCheck, MenuService } from '../application/menu-service.js';
 import type { PosRepository } from '../application/pos-repository.js';
 import { SetupService } from '../application/setup-service.js';
 import type { SetupKind } from '../domain/schemas.js';
@@ -133,6 +133,13 @@ export function registerPosRoutes(app: FastifyInstance, repository: PosRepositor
     return sendPage(reply, page);
   });
 
+  /* Mahir 3.7: menu export, one CSV file per part (docs/engineering/mahir-3.7-menu-export-import-contract.md E-1). */
+  app.get('/api/pos/menu/export.csv', async (request, reply) => {
+    const csv = await menu.exportMenu(request.query, await auth(request));
+    return reply.header(MENU_VERSION_HEADER, csv.menuVersion).header('content-type', 'text/csv; charset=utf-8')
+      .header('content-disposition', `attachment; filename="${csv.filename}"`).send(csv.body);
+  });
+
   /* Mahir 3.5: menu changes and undo (docs/engineering/mahir-3.5-menu-changes-undo-contract.md). */
   app.get('/api/pos/menu/changes', async (request, reply) => {
     const { page, menuVersion } = await menu.listChanges(request.query, await auth(request));
@@ -141,4 +148,9 @@ export function registerPosRoutes(app: FastifyInstance, repository: PosRepositor
   });
   app.post<{ Params: { source: string; id: string } }>('/api/pos/menu/changes/:source/:id/undo', async (request, reply) =>
     versioned(reply, await menu.undoChange(request.params.source, request.params.id, request.body, await auth(request))));
+
+  /* Mahir 3.6a: bulk edit and menu check (docs/engineering/mahir-3.6a-bulk-edit-menu-check-contract.md). */
+  app.get('/api/pos/menu/bulk', async (request, reply) => versioned(reply, await bulkGrid(repository, request.query, await auth(request))));
+  app.post('/api/pos/menu/bulk', async (request, reply) => versioned(reply, await bulkSave(repository, request.body, await auth(request))));
+  app.get('/api/pos/menu/check', async (request, reply) => versioned(reply, await menuCheck(repository, await auth(request))));
 }

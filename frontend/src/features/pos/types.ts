@@ -127,7 +127,7 @@ export interface MenuChangeRow {
   source: MenuChangeSource;
   id: string;
   changed_at: string; changed_by: string; changed_by_name: string | null; changed_by_role: string;
-  entity_type: 'CATEGORY' | 'ITEM' | 'SIZE' | 'ADDON_GROUP' | 'ADDON' | 'VARIANT' | 'DEPARTMENT' | 'SIZE_LINK' | 'CATEGORY_ORDER' | 'IMPORT' | 'PRICE';
+  entity_type: 'CATEGORY' | 'ITEM' | 'SIZE' | 'ADDON_GROUP' | 'ADDON' | 'VARIANT' | 'DEPARTMENT' | 'SIZE_LINK' | 'CATEGORY_ORDER' | 'BULK_EDIT' | 'IMPORT' | 'PRICE';
   action: 'CREATE' | 'UPDATE' | 'IMPORT';
   entity_id: string | null;
   price_target: PriceTarget | null;
@@ -139,6 +139,36 @@ export interface MenuChangeRow {
   undone_by: string | null;
   undo_state: MenuUndoState;
 }
+// --- Mahir 3.6a: bulk edit and menu check (mahir-3.6a-bulk-edit-menu-check-contract.md B-1 – B-5, C-1) ---
+export interface BulkSize { id: string; name: string; name_ur: string | null; price: Money; active: boolean }
+export interface BulkItem {
+  id: string; kind: Kind; code: string | null; name: string; name_ur: string | null;
+  category_id: string; category_name: string; department_id: string | null; department_name: string | null; active: boolean;
+  sizes: BulkSize[];
+}
+export interface BulkGrid { rows: BulkItem[]; truncated: boolean }
+export type BulkItemField = 'code' | 'name' | 'name_ur' | 'category_id' | 'department_id' | 'active';
+export type BulkSizeField = 'price' | 'active' | 'name' | 'name_ur';
+export type BulkCell =
+  | { target: 'ITEM'; id: string; field: BulkItemField; expected: string | boolean | null; value: string | boolean | null }
+  | { target: 'SIZE'; id: string; field: BulkSizeField; expected: string | boolean | null; value: string | boolean | null };
+export type BulkTool = 'GRID' | 'PRICE_CHANGE' | 'TIDY_SPACES';
+export interface BulkSummary { prices: number; names: number; urdu_names: number; codes: number; categories: number; departments: number; on_off: number }
+export interface BulkSaveResult { menu_version: string; changed: number; summary: BulkSummary }
+export interface BulkChangedRow {
+  target: 'ITEM' | 'SIZE'; id: string; field: string; expected: unknown; current: unknown; item_id: string; item_name: string; size_name: string | null;
+}
+export interface MenuCheckItem { id: string; kind: Kind; name: string }
+export interface MenuCheckSpaces {
+  target: 'ITEM' | 'SIZE'; id: string; item_id: string; item_name: string; field: 'name' | 'name_ur'; value: string; tidy: string;
+}
+export interface MenuCheck {
+  missing_code: MenuCheckItem[]; missing_code_total: number;
+  missing_urdu: MenuCheckItem[]; missing_urdu_total: number;
+  same_urdu_name: { name_ur: string; items: MenuCheckItem[] }[];
+  extra_spaces: MenuCheckSpaces[];
+}
+
 export interface MenuUndoResult { menu_version: string; already_undone: boolean; undo: MenuChangeRow; undone: MenuChangeRow }
 
 // ---------------------------------------------------------------------------

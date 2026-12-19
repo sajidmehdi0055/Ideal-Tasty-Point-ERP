@@ -8,7 +8,7 @@ Screen list: [docs/requirements/mahir-parity/4.2-purchase-bill.md](../requiremen
 ## 1. Scope (allowed files)
 
 Backend (engineer A):
-- `backend/migrations/202612310240_inventory_purchase_bill.sql` (new; main already has a `202612310050_addon_group_rules` and runs to 202612310100; 0110 is slice 3.4, 0120 reserved by slice 1.9, 0140 is slice 5.4, 0150 is slice 1.9 pos_bank_methods (renumbered from 0150 to 0160 at the merge of main that brought 1.9) — renumber above main's highest at merge).
+- `backend/migrations/202612310280_inventory_purchase_bill.sql` (new; main already has a `202612310050_addon_group_rules` and runs to 202612310100; 0110 is slice 3.4, 0120 reserved by slice 1.9, 0140 is slice 5.4, 0150 is slice 1.9 pos_bank_methods (renumbered from 0150 to 0160 at the merge of main that brought 1.9) — renumber above main's highest at merge).
 - `backend/scripts/runtime-grants.sql` (a 4.2 block at the end); `backend/.env.example` (`BILL_FILES_*`); `backend/README.md` (upgrade note).
 - `backend/src/inventory/domain/`: `goods-receipt.ts` (`bill` input / view), new `purchase-bill.ts` (schemas, types, `RECEIPT`-free list query).
 - `backend/src/inventory/application/`: `goods-receipt-service.ts` (bill permission split), new `purchase-bill-service.ts`, `purchase-bill-repository.ts`.
@@ -48,7 +48,7 @@ Excluded: features/pos, kitchen-screen, recipes (other chats); supplier payments
 - **Files**: the removed Purchaser photo code (folder checks, exclusive write, SHA-256 on serve, metadata stripping, rate / in-flight limits, raw-body upload without a multipart dependency, health state, backup mirror, restore script, browser shrink) is restored from `3fc8ae6^` into `platform/files` and `shared/files` and generalised (folder, limits, media types as options). Nothing of it exists in the tree today, so this is reuse, not a duplicate.
 - **List**: `paging.ts`, `paging-reply.ts`, `toPage`, `karachiMonthStart`, summary-header pattern of the receipts list.
 
-## 4. Migration outline (`202612310240_inventory_purchase_bill.sql`)
+## 4. Migration outline (`202612310280_inventory_purchase_bill.sql`)
 
 Additive only; no existing row is rewritten; receipts before 4.2 get no bill. Down refuses when 4.2 data exists.
 

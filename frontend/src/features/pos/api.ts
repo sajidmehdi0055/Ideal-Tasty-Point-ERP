@@ -116,6 +116,11 @@ import type {
   MenuChangeType,
   MenuItemRow,
   MenuUndoResult,
+  BulkCell,
+  BulkGrid,
+  BulkSaveResult,
+  BulkTool,
+  MenuCheck,
   PriceChange,
   PriceChangeResult,
   PriceHistoryRow,
@@ -303,6 +308,20 @@ export function undoMenuChange(source: MenuChangeSource, changeId: string): Prom
   return write<MenuUndoResult>('POST', `/api/pos/menu/changes/${source === 'PRICE' ? 'price' : 'audit'}/${id(changeId)}/undo`, {});
 }
 
+// --- Mahir 3.6a: bulk edit and menu check (mahir-3.6a-bulk-edit-menu-check-contract.md B-1, B-2, C-1) ---
+export interface BulkGridQuery { category_id?: string | undefined; department_id?: string | undefined; kind?: Kind | undefined }
+export async function getBulkGrid(query: BulkGridQuery): Promise<Saved<BulkGrid>> {
+  const { data, headers } = await apiClient.getWithHeaders<BulkGrid>(`/api/pos/menu/bulk${queryString({ ...query })}`);
+  return { data, menuVersion: headers.get(MENU_VERSION_HEADER) };
+}
+export function saveBulk(cells: BulkCell[], tool: BulkTool = 'GRID'): Promise<Saved<BulkSaveResult>> {
+  return write<BulkSaveResult>('POST', '/api/pos/menu/bulk', { tool, cells });
+}
+export async function getMenuCheck(): Promise<Saved<MenuCheck>> {
+  const { data, headers } = await apiClient.getWithHeaders<MenuCheck>('/api/pos/menu/check');
+  return { data, menuVersion: headers.get(MENU_VERSION_HEADER) };
+}
+
 // ---------------------------------------------------------------------------
 // POS-2 (docs/engineering/pos-2-contract.md 6.3 – 6.9): the Counter, the order
 // board, the business day and "not available today".
@@ -401,6 +420,11 @@ export function getOrderSummary(filters: OrderListFilters): Promise<OrderListSum
 /** Mahir 2.3: the filtered list as a CSV file (pos.report.view; `400 ORDER_EXPORT_TOO_LARGE` with `max_rows`). */
 export function downloadOrdersCsv(filters: OrderListFilters): Promise<{ blob: Blob; filename: string }> {
   return downloadCsv(`/api/pos/orders/export.csv${queryString(orderFilterParams(filters))}`, 'orders.csv');
+}
+/** Mahir 3.7 (mahir-3.7-menu-export-import-contract.md E-1, E-2): one part of the menu as a CSV file (menu.view). */
+export type MenuExportPart = 'categories' | 'items' | 'addons' | 'deals';
+export function downloadMenuCsv(part: MenuExportPart): Promise<{ blob: Blob; filename: string }> {
+  return downloadCsv(`/api/pos/menu/export.csv${queryString({ part })}`, `menu-${part}.csv`);
 }
 /** Mahir 2.2: the cancellations of a business day (default: the open or newest) or of a time range, newest first. */
 export async function listCancellations(

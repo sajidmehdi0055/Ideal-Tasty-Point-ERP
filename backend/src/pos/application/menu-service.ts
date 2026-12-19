@@ -12,6 +12,8 @@ import type {
 } from '../domain/types.js';
 import { checkDealPartOptions } from '../domain/deal-rules.js';
 import { menuChangesQuerySchema, undoBodySchema, undoParamsSchema, type MenuChangeRow, type UndoResult } from '../domain/menu-changes.js';
+import { bulkGridQuerySchema, bulkSaveSchema, type BulkGrid, type BulkSaveResult, type MenuCheck } from '../domain/bulk-edit.js';
+import { MENU_EXPORT_MAX_ROWS, menuExportCsv, menuExportQuerySchema } from '../domain/menu-export.js';
 import type { PosRepository } from './pos-repository.js';
 import { requireAllPermissions, requireAnyPermission, undoPermissions } from './pos-permissions.js';
 
@@ -254,6 +256,50 @@ export class MenuService {
     requirePermission(auth, undoPermissions(changeSource, null, [])[0]);
     return this.repository.undoMenuChange(changeSource, params.id, auth);
   }
+
+  /* ---------- export (Mahir 3.7) ---------- */
+
+  /**
+   * E-1 – E-8: one part of the menu as CSV (menu.view, then the query). Prices are in it (menu.view, as GET /prices);
+   * who changed a price is not (O-4). More than MENU_EXPORT_MAX_ROWS rows -> 400 MENU_EXPORT_TOO_LARGE.
+   */
+  async exportMenu(query: unknown, context: unknown): Promise<{ filename: string; body: string; menuVersion: string }> {
+    const auth = requirePermission(context, 'menu.view');
+    const { part } = menuExportQuerySchema.parse(query ?? {});
+    const menuVersion = await this.repository.menuVersion(auth.branchId);
+    const data = await this.repository.menuExport(part, MENU_EXPORT_MAX_ROWS + 1, auth);
+    if (data.rows.length > MENU_EXPORT_MAX_ROWS) {
+      throw new AppError(400, 'MENU_EXPORT_TOO_LARGE', `At most ${MENU_EXPORT_MAX_ROWS} rows in one file`, { max_rows: MENU_EXPORT_MAX_ROWS });
+    }
+    return { filename: `menu-${part}.csv`, body: menuExportCsv(data), menuVersion };
+  }
+}
+
+/* ---------- bulk edit and menu check (Mahir 3.6a) ---------- */
+
+/** B-1: the grid (menu.manage; then the query). */
+export async function bulkGrid(repository: PosRepository, query: unknown, context: unknown): Promise<Versioned<BulkGrid>> {
+  const auth = requirePermission(context, 'menu.manage');
+  const input = bulkGridQuerySchema.parse(query ?? {});
+  const menuVersion = await repository.menuVersion(auth.branchId);
+  return { value: await repository.bulkGrid(input, auth), menuVersion };
+}
+
+/** B-2: menu.manage first (403), then menu.price when any cell names the price field (403, even if the body is
+ * otherwise malformed: review MINOR), then the body (400). */
+export async function bulkSave(repository: PosRepository, body: unknown, context: unknown): Promise<Versioned<BulkSaveResult>> {
+  const auth = requirePermission(context, 'menu.manage');
+  const cells = (body as { cells?: unknown } | null)?.cells;
+  if (Array.isArray(cells) && cells.some(cell => (cell as { field?: unknown } | null)?.field === 'price')) requirePermission(auth, 'menu.price');
+  const input = bulkSaveSchema.parse(body);
+  return repository.bulkSave(input, auth);
+}
+
+/** C-1: menu.manage. */
+export async function menuCheck(repository: PosRepository, context: unknown): Promise<Versioned<MenuCheck>> {
+  const auth = requirePermission(context, 'menu.manage');
+  const menuVersion = await repository.menuVersion(auth.branchId);
+  return { value: await repository.menuCheck(auth), menuVersion };
 }
 
 /** `W/"pos-menu-1-<branch>-<version>"`; the branch id is URI-encoded so the tag stays a valid header value. */

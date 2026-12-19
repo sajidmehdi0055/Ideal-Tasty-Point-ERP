@@ -16,7 +16,7 @@ One CSV file per kind. Each template here holds only the header row; copy it, fi
 
 Import in this order, one file at a time (each file is previewed and committed before the next):
 
-1. `units` 2. `brands` 3. `suppliers` 4. `locations` 5. `items` 6. `pack_variants` 7. `opening_stock` 8. `menu_recipes` 9. `batch_recipes`
+1. `units` 2. `brands` 3. `suppliers` 4. `locations` 5. `items` 6. `pack_variants` 7. `opening_stock` 8. `menu_recipes` 9. `batch_recipes` 10. `menu_sizes` 11. `menu_prices`
 
 A later file refers to records of an earlier one **by name or code, never by database id**:
 
@@ -126,3 +126,17 @@ Recipes are imported as **first** recipes only ([contract 3.3](../../docs/engine
 | `waste_pct` | — | no | Waste % `0` … `99.99`, at most 2 decimals; empty = 0 |
 
 "First row" columns are written on the recipe's first row; on its later rows leave them empty or write the same value. At most 40 lines per recipe. A recipe with any error marks all its rows `ERROR` ("Recipe has errors in row N"). A target that already has a recipe in force or waiting for approval is `ALREADY_EXISTS` (all its rows; never overwritten: change it on the recipe screen). A recipe without stock ("uses no stock") is entered on the screen only. `DUPLICATE_IN_FILE` and `POSSIBLE_DUPLICATE` are not used for recipes. If a save is refused at import (e.g. two batch recipes of the file containing each other), nothing is imported (`IMPORT_ROW_FAILED` with the recipe's first row).
+
+### menu_sizes.csv and menu_prices.csv (Mahir slice 3.7)
+
+These two kinds **change existing** menu sizes and prices; they never create a record ([contract I-1](../../docs/engineering/mahir-3.7-menu-export-import-contract.md)). The easiest file is the menu export itself (Menu setup → Export): download *Items* (or *Add-ons*), change cells in Excel, save as CSV UTF-8 and import it back. The rows get `UPDATE` (something changes), `UNCHANGED` or `ERROR`.
+
+| Kind | A row is | It changes | Required columns |
+|---|---|---|---|
+| `menu_sizes` | a size: item `code` + `size` name (columns of the Items export) | `size_name_ur`, `variant` (variant name; empty = none), `size_active` (`true` / `false`), `price` | `code`, `size` |
+| `menu_prices` | a size (`code` + `size`) or an add-on (`group` + `addon`; columns of the Add-ons export) | `price` only | `price` |
+
+- Every other column of the export may stay as exported or be empty; a changed value there is an error (change it on the menu screen).
+- An item without a code cannot be updated: give it a code on the menu screen and export again.
+- Empty `price` or `size_active` = not changed. The same size or add-on twice in a file is an error.
+- A price change needs the permission `menu.price`, a size change `menu.manage` (the Owner has both). The whole file is saved as one menu change (every Counter updates once); prices go to the price history marked as an import.

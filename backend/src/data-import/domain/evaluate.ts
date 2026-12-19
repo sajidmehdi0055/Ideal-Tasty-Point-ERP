@@ -8,9 +8,11 @@ import { supplierInputSchema, type SupplierInput } from '../../inventory/domain/
 import { uomInputSchema, type UomInput } from '../../inventory/domain/uom.js';
 import type { CsvRow, CsvTable } from './csv.js';
 import { evaluateRecipeRows } from './evaluate-recipes.js';
-import { isRecipeImportKind, KIND_COLUMNS, type ImportKind, type ImportSnapshot, type RecipeImportKind } from './kinds.js';
+import type { MenuImportPriceChange, MenuImportSizeChange } from '../../pos/domain/menu-import.js';
+import { isMenuImportKind, isRecipeImportKind, KIND_COLUMNS, type ImportKind, type ImportSnapshot, type MenuImportKind, type RecipeImportKind } from './kinds.js';
 
-export const ROW_STATUSES = ['NEW', 'ALREADY_EXISTS', 'DUPLICATE_IN_FILE', 'POSSIBLE_DUPLICATE', 'ERROR'] as const;
+/** UPDATE / UNCHANGED: Mahir 3.7 menu imports only (they change existing records; they never create one). */
+export const ROW_STATUSES = ['NEW', 'ALREADY_EXISTS', 'DUPLICATE_IN_FILE', 'POSSIBLE_DUPLICATE', 'ERROR', 'UPDATE', 'UNCHANGED'] as const;
 export type RowStatus = typeof ROW_STATUSES[number];
 
 /** `field` is the CSV column the issue is about, or null for the whole row. */
@@ -26,7 +28,9 @@ export type ImportCommand =
   | { kind: 'pack_variants'; body: PackVariantInput }
   | { kind: 'opening_stock'; body: OpeningStockInput }
   /** 5.2: on a recipe's first row only: the save body of the screen (RecipeService.save) and the group to set after it. */
-  | { kind: RecipeImportKind; target_id: string; body: Record<string, unknown>; group_id: string | null };
+  | { kind: RecipeImportKind; target_id: string; body: Record<string, unknown>; group_id: string | null }
+  /** 3.7: on an UPDATE row: its size change and / or its price change (the row number is added at commit). */
+  | { kind: MenuImportKind; size?: Omit<MenuImportSizeChange, 'row'>; price?: Omit<MenuImportPriceChange, 'row'> };
 
 export interface EvaluatedRow {
   row: number;
@@ -174,7 +178,7 @@ function namedMasterAnalyser<T>(
   };
 }
 
-function createAnalyser(kind: Exclude<ImportKind, RecipeImportKind>, snapshot: ImportSnapshot): Analyser {
+function createAnalyser(kind: Exclude<ImportKind, RecipeImportKind | MenuImportKind>, snapshot: ImportSnapshot): Analyser {
   switch (kind) {
     case 'units':
       return namedMasterAnalyser(snapshot.units ?? [], uomInputSchema,
@@ -329,6 +333,8 @@ function openingStockAnalyser(snapshot: ImportSnapshot): Analyser {
 export function evaluateRows(kind: ImportKind, table: CsvTable, snapshot: ImportSnapshot): EvaluatedRow[] {
   // 5.2: recipe kinds are evaluated per recipe (rows grouped by target), not per row.
   if (isRecipeImportKind(kind)) return evaluateRecipeRows(kind, table, snapshot);
+  // 3.7: menu kinds depend on the user's rights: evaluate-menu.ts (called by the import service).
+  if (isMenuImportKind(kind)) throw new Error('Menu import kinds are evaluated by evaluateMenuRows');
   const analyser = createAnalyser(kind, snapshot);
   const required = KIND_COLUMNS[kind].filter(column => column.required).map(column => column.name);
   const results: EvaluatedRow[] = [];
@@ -391,5 +397,7 @@ export function summarise(rows: readonly EvaluatedRow[]) {
     duplicate_in_file: count('DUPLICATE_IN_FILE'),
     possible_duplicate: count('POSSIBLE_DUPLICATE'),
     error: count('ERROR'),
+    update: count('UPDATE'),
+    unchanged: count('UNCHANGED'),
   };
 }

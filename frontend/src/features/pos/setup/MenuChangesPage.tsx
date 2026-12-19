@@ -76,6 +76,7 @@ const ENTITY_TEXT: Record<MenuChangeRow['entity_type'], string> = {
   DEPARTMENT: 'Department',
   SIZE_LINK: 'Sizes variant se jore',
   CATEGORY_ORDER: 'Categories ki tarteeb',
+  BULK_EDIT: 'Bulk edit',
   IMPORT: 'Menu import',
   PRICE: 'Qeemat',
 };
@@ -346,6 +347,8 @@ function ChangeList({ row }: { row: MenuChangeRow }) {
     let text = 'Naya banaya';
     if (row.action === 'IMPORT' || row.entity_type === 'IMPORT') text = 'Import se aaya';
     else if (row.entity_type === 'SIZE_LINK' || row.entity_type === 'CATEGORY_ORDER') text = row.count !== null ? `${row.count} records` : 'Ikathi tabdeeli';
+    // Mahir 3.6a (B-4): one row per bulk save; its prices are listed (and undone) as their own rows.
+    else if (row.entity_type === 'BULK_EDIT') text = row.count !== null ? `${row.count} tabdeeliyan ek save mein` : 'Ikathi tabdeeli';
     return <span className="text-[13px] text-ink-secondary">{text}</span>;
   }
   return (

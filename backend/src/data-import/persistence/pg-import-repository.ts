@@ -3,6 +3,7 @@ import type { Pool, PoolClient } from 'pg';
 import type { AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import { runInSharedTransaction } from '../../inventory/persistence/transaction.js';
+import { MENU_IMPORT_SNAPSHOT_SQL } from '../../pos/persistence/menu-export-store.js';
 import type { ImportBatch, ImportBatchInput, ImportRepository, ImportTransaction } from '../application/import-repository.js';
 import { SNAPSHOT_PARTS, type ImportKind, type ImportSnapshot } from '../domain/kinds.js';
 
@@ -41,9 +42,11 @@ const PART_QUERIES: Record<keyof ImportSnapshot, string> = {
     LEFT JOIN menu_recipe_version p ON p.recipe_id = r.id AND p.status = 'PENDING'
     WHERE r.branch_id = $1 AND (a.id IS NOT NULL OR p.id IS NOT NULL) ORDER BY 1`,
   recipeGroups: 'SELECT id, name, active FROM recipe_group WHERE branch_id = $1 ORDER BY id',
+  // Mahir 3.7 (mahir-3.7-menu-export-import-contract.md I-1): what a menu import reads, POS's own statements.
+  ...MENU_IMPORT_SNAPSHOT_SQL,
 };
 const BRANCH_SCOPED: ReadonlySet<keyof ImportSnapshot> = new Set(['locations', 'items', 'packVariants', 'stockPairs',
-  'recipeTargets', 'recipeItems', 'recipePacks', 'recipeHeads', 'recipeGroups']);
+  'recipeTargets', 'recipeItems', 'recipePacks', 'recipeHeads', 'recipeGroups', 'menuSizes', 'menuAddons', 'menuVariants']);
 
 async function loadSnapshot(db: Queryable, kind: ImportKind, auth: AuthContext): Promise<ImportSnapshot> {
   const snapshot: Record<string, unknown> = {};
@@ -72,18 +75,18 @@ export class PgImportRepository implements ImportRepository {
       }
       return work({
         loadSnapshot: (kind, auth) => loadSnapshot(client, kind, auth),
-        insertBatch: (batch, auth) => insertBatch(client, batch, auth),
+        insertBatch: (batch, auth, id) => insertBatch(client, batch, auth, id),
       });
     });
   }
 }
 
-async function insertBatch(client: PoolClient, batch: ImportBatchInput, auth: AuthContext): Promise<ImportBatch> {
+async function insertBatch(client: PoolClient, batch: ImportBatchInput, auth: AuthContext, id: string = randomUUID()): Promise<ImportBatch> {
   const result = await client.query<BatchRow>(
     `INSERT INTO import_batch (id, branch_id, kind, file_name, file_sha256, rows_total, rows_new, rows_skipped, actor_user_id, actor_role)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
      RETURNING id, branch_id, kind, file_name, file_sha256, rows_total, rows_new, rows_skipped, actor_user_id, created_at`,
-    [randomUUID(), auth.branchId, batch.kind, batch.file_name, batch.file_sha256, batch.rows_total, batch.rows_new,
+    [id, auth.branchId, batch.kind, batch.file_name, batch.file_sha256, batch.rows_total, batch.rows_new,
       batch.rows_skipped, auth.userId, auth.role],
   );
   const row = result.rows[0];

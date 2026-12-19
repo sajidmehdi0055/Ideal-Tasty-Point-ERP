@@ -21,7 +21,8 @@ Both requests accept a JSON body up to 6 MB (these two routes only); the CSV tex
 
 ```ts
 type ImportKind = 'units' | 'brands' | 'suppliers' | 'locations' | 'items' | 'pack_variants' | 'opening_stock';
-type RowStatus = 'NEW' | 'ALREADY_EXISTS' | 'DUPLICATE_IN_FILE' | 'POSSIBLE_DUPLICATE' | 'ERROR';
+type RowStatus = 'NEW' | 'ALREADY_EXISTS' | 'DUPLICATE_IN_FILE' | 'POSSIBLE_DUPLICATE' | 'ERROR'
+  | 'UPDATE' | 'UNCHANGED';               // Mahir 3.7 menu_sizes / menu_prices only (mahir-3.7 contract I-1)
 
 interface ImportRow {
   row: number;                         // spreadsheet row number; the header is row 1
@@ -39,7 +40,8 @@ interface ImportPreview {
   file_sha256: string;                 // SHA-256 (hex) of the CSV text as UTF-8
   checksum: string;                    // hex; send back unchanged to /commit
   columns: string[];                   // the file's columns, normalised (trimmed, lower case)
-  summary: { total: number; new: number; already_exists: number; duplicate_in_file: number; possible_duplicate: number; error: number };
+  summary: { total: number; new: number; already_exists: number; duplicate_in_file: number; possible_duplicate: number; error: number;
+    update: number; unchanged: number };  // 3.7: UPDATE / UNCHANGED rows (0 for the other kinds)
   rows: ImportRow[];                   // every data row, in file order (blank rows are left out)
 }
 
