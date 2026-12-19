@@ -463,7 +463,7 @@ describe('migration 202612310160 Down', () => {
       await raw('DELETE FROM menu_audit WHERE id = $1', [a]);
       await runAuthoritativeMigrateDown(connectionString, schema);
       expect(await shape()).toEqual(before);
-      await runAuthoritativeMigrate(connectionString, schema);
+      await runAuthoritativeMigrate(connectionString, schema, LAST_35);
       expect(await shape()).toEqual(full);
     } finally {
       rmSync(mainDir, { recursive: true, force: true });

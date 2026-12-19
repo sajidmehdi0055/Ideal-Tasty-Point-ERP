@@ -12,6 +12,7 @@ import type {
 } from '../domain/types.js';
 import { checkDealPartOptions } from '../domain/deal-rules.js';
 import { menuChangesQuerySchema, undoBodySchema, undoParamsSchema, type MenuChangeRow, type UndoResult } from '../domain/menu-changes.js';
+import { bulkGridQuerySchema, bulkSaveSchema, type BulkGrid, type BulkSaveResult, type MenuCheck } from '../domain/bulk-edit.js';
 import type { PosRepository } from './pos-repository.js';
 import { requireAllPermissions, requireAnyPermission, undoPermissions } from './pos-permissions.js';
 
@@ -254,6 +255,31 @@ export class MenuService {
     requirePermission(auth, undoPermissions(changeSource, null, [])[0]);
     return this.repository.undoMenuChange(changeSource, params.id, auth);
   }
+}
+
+/* ---------- bulk edit and menu check (Mahir 3.6a) ---------- */
+
+/** B-1: the grid (menu.manage; then the query). */
+export async function bulkGrid(repository: PosRepository, query: unknown, context: unknown): Promise<Versioned<BulkGrid>> {
+  const auth = requirePermission(context, 'menu.manage');
+  const input = bulkGridQuerySchema.parse(query ?? {});
+  const menuVersion = await repository.menuVersion(auth.branchId);
+  return { value: await repository.bulkGrid(input, auth), menuVersion };
+}
+
+/** B-2: menu.manage first (403), then the body (400), then menu.price when any cell is a price (403). */
+export async function bulkSave(repository: PosRepository, body: unknown, context: unknown): Promise<Versioned<BulkSaveResult>> {
+  const auth = requirePermission(context, 'menu.manage');
+  const input = bulkSaveSchema.parse(body);
+  if (input.cells.some(cell => cell.field === 'price')) requirePermission(auth, 'menu.price');
+  return repository.bulkSave(input, auth);
+}
+
+/** C-1: menu.manage. */
+export async function menuCheck(repository: PosRepository, context: unknown): Promise<Versioned<MenuCheck>> {
+  const auth = requirePermission(context, 'menu.manage');
+  const menuVersion = await repository.menuVersion(auth.branchId);
+  return { value: await repository.menuCheck(auth), menuVersion };
 }
 
 /** `W/"pos-menu-1-<branch>-<version>"`; the branch id is URI-encoded so the tag stays a valid header value. */
