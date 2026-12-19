@@ -117,6 +117,16 @@ export function paisaOf(value: Money | null | undefined): bigint {
   return (value ? toSignedPaisa(value) : null) ?? 0n;
 }
 
+/** Σ of server amounts, as a server amount ("0.00" for none). */
+export function sumMoney(values: readonly (Money | null | undefined)[]): Money {
+  return fromPaisa(values.reduce((sum, value) => sum + paisaOf(value), 0n));
+}
+
+/** Mahir 1.9 (F-9): the BANK rows of a per-method list (shift, day report), for the "Bank (total)" row. */
+export function bankRowsOf<T extends { kind: string }>(rows: readonly T[]): T[] {
+  return rows.filter(row => row.kind === 'BANK');
+}
+
 /** "Rs 1,700" / "Rs 1,700.50" (a negative value keeps its sign: "Rs -50"). */
 export function formatRs(value: Money | bigint): string {
   const paisa = typeof value === 'bigint' ? value : paisaOf(value);

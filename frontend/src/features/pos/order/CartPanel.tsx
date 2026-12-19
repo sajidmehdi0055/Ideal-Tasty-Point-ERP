@@ -8,7 +8,7 @@ import { addressCartFields, addressOption, AddressPopup } from './AddressPopup';
 import { CustomerHistoryPopup, CustomerStatsRow } from './CustomerHistory';
 import { CustomerQuickAdd, CustomerSearch, looksLikePhone } from './CustomerQuickAdd';
 import { ADDRESS_MAX, ENTRY_PROBLEM_TEXT, LINE_QUANTITY_MAX, type CustomerErrors, type CustomerFields, type EntryView } from './cart';
-import { APPROVER_TEXT, HOLD_TEXT, PLACE_TEXT, REMARKS_TEXT } from '../messages';
+import { APPROVER_TEXT, BANK_TEXT, HOLD_TEXT, PLACE_TEXT, REMARKS_TEXT } from '../messages';
 import { ORDER_TYPE_LABELS, orderLabel, Stepper, Urdu } from './shared';
 
 export type CartMode = { kind: 'NEW' } | { kind: 'ADD'; order: PosOrder };
@@ -141,6 +141,7 @@ export function CartPanel({
   hold = null,
   sendAndPrint = null,
   quickCash = null,
+  payInBank = null,
 }: {
   views: EntryView[];
   /** Lines the server refused at the last Send (409 ITEM_NOT_AVAILABLE / DEAL_CHOICE_INVALID): entry key → text. */
@@ -197,6 +198,11 @@ export function CartPanel({
   sendAndPrint?: { onClick: () => void } | null;
   /** Mahir 1.7 (F-5, D-7): "Cash & Send" — Pay & Send with the whole bill in exact cash (absent without `pos.payment.take` or on a send-first type). */
   quickCash?: { blocked: string | null; onClick: () => void } | null;
+  /**
+   * Mahir 1.9 (F-4, D-4): "Pay in Bank" — Pay & Send with the whole bill in one bank (absent without `pos.payment.take`,
+   * on Market Delivery and while adding). `blocked`: no shift, or no active bank.
+   */
+  payInBank?: { blocked: string | null; onClick: () => void } | null;
 }) {
   const adding = mode.kind === 'ADD';
   // Mahir 1.3 (D-4, 7.2): a Market Delivery bill is paid only on the customer's credit: its pay button is "Send (udhaar)".
@@ -212,6 +218,9 @@ export function CartPanel({
   const offerPrint = !adding && !creditOnly && sendAndPrint !== null;
   const offerCash = payFirst && quickCash !== null;
   const cashBlocked = offerCash ? (quickCash?.blocked ?? null) : null;
+  // Mahir 1.9 (F-4): Pay in Bank wherever Pay & Send is offered for a new order, except Market Delivery.
+  const offerBank = offerPay && !creditOnly && payInBank !== null;
+  const bankBlocked = offerBank ? (payInBank?.blocked ?? null) : null;
   const tax = !adding && bill?.tax ? taxLineText(bill.tax) : null;
   // POS-4 14.2: "Delivery charge (Gulberg) Rs 150" under the items (in the tax base, money.ts).
   const deliveryLine = !adding && isDeliveryLike(orderType) && delivery?.area ? delivery : null;
@@ -379,6 +388,11 @@ export function CartPanel({
             {cashBlocked}
           </p>
         ) : null}
+        {bankBlocked && !payAndSend?.blocked && views.length > 0 && !sendBlocked && !failure ? (
+          <p className="text-[12.5px] font-medium text-warning-700" data-testid="bank-blocked-hint">
+            {bankBlocked}
+          </p>
+        ) : null}
         {remarksSet ? (
           // Mahir 1.5 (F-5): the set remarks, one muted line each.
           <div className="flex flex-col px-1 text-[12.5px] text-ink-secondary" data-testid="cart-remarks">
@@ -466,10 +480,11 @@ export function CartPanel({
           </div>
         ) : null}
         {/*
-          Row 2: Quick Order (PKQ-113), then Pay & Send (POS-3 13.3) — "Send (udhaar)" on Market Delivery (Mahir 1.3). The
-          filled button is the default of the order type (DEFAULT R-43: takeaway pays first; the other types send first).
+          Row 2: Quick Order (PKQ-113), Pay in Bank (Mahir 1.9 F-4), then Pay & Send (POS-3 13.3) — "Send (udhaar)" on Market
+          Delivery (Mahir 1.3). The filled button is the default of the order type (DEFAULT R-43: takeaway pays first; the
+          other types send first).
         */}
-        <div className={`grid gap-2 ${offerPay ? 'grid-cols-[1fr_1.2fr]' : 'grid-cols-1'}`}>
+        <div className={`grid gap-2 ${offerBank ? 'grid-cols-[1fr_1fr_1.2fr]' : offerPay ? 'grid-cols-[1fr_1.2fr]' : 'grid-cols-1'}`} data-testid="pay-row">
           <Button
             variant="ghost"
             onClick={onSend}
@@ -483,6 +498,21 @@ export function CartPanel({
               {PLACE_TEXT.quickOrderKeys}
             </span>
           </Button>
+          {offerBank ? (
+            <Button
+              variant="ghost"
+              onClick={payInBank?.onClick}
+              disabled={payDisabled || sending || bankBlocked !== null}
+              className={`${SEND_OUTLINE} flex-wrap gap-x-2!`}
+              aria-keyshortcuts="F8"
+              title={bankBlocked ?? undefined}
+            >
+              {BANK_TEXT.payInBank}
+              <span aria-hidden="true" className={KEY_HINT}>
+                {BANK_TEXT.payInBankKeys}
+              </span>
+            </Button>
+          ) : null}
           {offerPay ? (
             <Button variant="ghost" onClick={payAndSend.onClick} disabled={payDisabled} className={`${payFirst ? SEND_SOLID : SEND_OUTLINE} text-[20px]!`}>
               {creditOnly ? 'Send (udhaar)' : 'Pay & Send'}
