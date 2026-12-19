@@ -1,8 +1,8 @@
-# Current Handoff — Mahir slice 4.2 purchase bill — fast-forwarded to main 46d19be
+# Current Handoff — Mahir slice 3.6b price groups + "Code bharo" — fast-forwarded to main 5b6c031
 
 ## Project status at a glance (read this first — no need to read old chats)
 
-_Updated by the Master after every merge. Last update: 2026-12-19 (Mahir slice 4.2 purchase bill, 46d19be)._
+_Updated by the Master after every merge. Last update: 2026-12-19 (Mahir slice 3.6b price groups + Code bharo, 5b6c031)._
 
 **On main (done, pushed to GitHub):**
 - Platform: users, login, roles, per-user permissions; notifications (in-app + phone push); data import; demo data; local-server install scripts; nightly backup + restore test; laptop test copy (`deploy/laptop-test`, `Run-Laptop-Test.cmd` on the owner's laptop).
@@ -58,10 +58,11 @@ _Updated by the Master after every merge. Last update: 2026-12-19 (Mahir slice 4
 - **Mahir slice 3.6a bulk edit and menu check** (cc6f8d7, 2026-12-19; PKQ-109 design OK; money: two reviewers): Menu setup tab "Bulk edit" (menu.manage; price cells menu.price): grid of items × sizes (code, name, Urdu, category, department, price, on / off), filters, yellow changed cells, one Save = one transaction + one menu version through the shared writers, expected old values (409 MENU_BULK_CHANGED, nothing saved), one BULK_EDIT audit row (not undoable) + normal price-history rows (undoable one by one in 3.5); bulk % / Rs price change with preview and rounding to 5 / 10 (half up). "Menu check" panel: missing code / Urdu name, same Urdu name twice, extra spaces (Tidy spaces fix), items without recipe (from RCP-1). "Code bharo" not built: owner card PKQ-134 (code format) open. Migration 202612310250. Contract docs/engineering/mahir-3.6a-bulk-edit-menu-check-contract.md.
 - **Mahir slice 3.7 menu export and import** (1e4ee52, 2026-12-19; PKQ-109 design OK; price writes: two reviewers): Menu setup "Export": CSV per part (categories, items + sizes + prices, add-ons, deals; UTF-8 BOM, formula-safe; menu.view, as GET /prices; ≤20 000 rows). Data import kinds menu_sizes and menu_prices (update by item code + size name / group + add-on; preview UPDATE / UNCHANGED / ERROR; one menu version per import; price history source IMPORT + batch id; SIZE audit rows undoable in 3.5, IMPORT row not; data.import + menu.price for prices, + menu.manage for sizes). New port POS → data-import recorded in MODULE-BOUNDARIES.md. Shared CSV writer now doubles a leading ' before a formula character (exact read-back). Migration 202612310270 (import kinds). Contract docs/engineering/mahir-3.7-menu-export-import-contract.md.
 - **Mahir slice 4.2 purchase bill** (46d19be, 2026-12-19; design OK "ok", "start", push approved on the card; PKQ-118 CONFIRMED "Discount aur kiraya, tax alag"; money change, two reviewers): goods receiving gets a bill: discount (amount or %), tax, other charges, amount paid + method (CASH / BANK / CHEQUE / CARD), status UNPAID / PARTLY / PAID and balance derived; per-branch GR number without gaps; new tables purchase_bill, purchase_bill_line, bill files (written in the receipt transaction, insert-only). Discount, tax and charges are spread over lines by line amount (remainder to the largest line); **landed amount = line − discount share + charges share (tax stored, not in cost)**; the 4.1 weighted average now uses the landed amount through the one applyReceiptLineCost (lineValue); rate history keeps the supplier rate. Bill photos / PDFs (max 5) reuse the removed Purchaser file code in platform/files and shared/files, in the nightly backup and restore. New Stock → Purchase bills page (filters, month total, open balance, without files). Permissions unchanged (D-8: purchase.view for bill amounts, item.cost.view for landed cost; without purchase.view a zero bill). PKQ-116/117 of the 4.1 rows renumbered to PKQ-119 (weighted average) and PKQ-120 (station "My stock"). Migration 202612310300. Contract docs/engineering/mahir-4.2-purchase-bill-contract.md.
+- **Mahir slice 3.6b selling price groups + "Code bharo"** (5b6c031, 2026-12-19; PKQ-109 design OK "Price group sirf Owner banayega"; PKQ-134 CONFIRMED "Category + number"; price change: two reviewers): Menu setup "Price groups": a named price list for one or more order types (e.g. Delivery), each order type in at most one active group (deferred check PRICE_GROUP_TYPE_TAKEN); per-size group price or blank = normal price; switched off, never deleted; price history and audit (PRICE_GROUP), menu version. Create / edit / prices are **Owner only** (menu.price + role OWNER; others read with menu.view). The Counter and the server price a line by the order type's group (cart shows "<group> price"); Add items uses the existing order's type. Add-on prices stay the same in every group (PKQ-135 PENDING, recommended default in force). "Code bharo" in Menu check / Bulk edit fills missing item codes as category prefix + number (Pizza→PZ01). Migration 202612310320_menu_price_groups. Contract docs/engineering/mahir-3.6b-price-groups-contract.md.
 
 **Built, in final review / waiting to merge:** nothing.
 
-**Next (parallel chats, no fixed limit — PKQ-106, 2026-12-18; order = ERP-ROADMAP section 4a):** threads running: Counter (Phase 1: 1.1–1.10 done; next 1.11 blacklist customer, delivery addresses, assign rider & area), Order lists (Phase 2 done: 2.2–2.8; small follow-ups only), Menu (Phase 3: 3.1–3.5, 3.3a, 3.6a, 3.7 done; next 3.6b price groups; 3.8 QR after the trial), Stock and purchase (Phase 4: 4.1 done; next 4.2 purchase bill), Recipes and wastage (Phase 5 done: 5.1–5.6); held: Phases 6–12.
+**Next (parallel chats, no fixed limit — PKQ-106, 2026-12-18; order = ERP-ROADMAP section 4a):** threads running: Counter (Phase 1: 1.1–1.10 done; next 1.11 blacklist customer, delivery addresses, assign rider & area), Order lists (Phase 2 done: 2.2–2.8; small follow-ups only), Menu (Phase 3: 3.1–3.7 incl. 3.3a, 3.6a, 3.6b done; PKQ-135 add-on group prices pending; 3.8 QR after the trial), Stock and purchase (Phase 4: 4.1 done; next 4.2 purchase bill), Recipes and wastage (Phase 5 done: 5.1–5.6); held: Phases 6–12.
 0. Phase 0 done: AGENTS.md parity bullet merged (2eb03fe, owner approved 2026-12-17 "Haan, dono daal do"; reviewer PASS); owner pastes the new project-instructions text himself (given in thread "Redesign cashier POS screen"); project instructions updated; owner said "kam shoror kro" (coding started). Baseline on b0098f2: backend 1854/1855 (flaky: pos-approvals-postgres.test.ts:173 regex /1200|price/ matches a random UUID; fix with word boundaries), frontend 1403.
 1. Phase 1 POS and Counter: 1.1–1.6 done; next 1.7 Place Order, Place & Print, Quick Order, then 1.8–1.11 ( continues PKQ-87 Parts 2–4: Hold → 1.6, Pay in Bank → 1.9, discount → 1.8). Each slice: Mahir screen list → design artifact → owner OK → contract → build.
 2. Phase 2 order lists and KDS: 2.1 done; next 2.2 Cancelled and type-wise lists → Phase 4 stock/purchase → Phase 5 recipe/production/wastage → installation and store trial (PKQ-88) → Phases 3, 6–12.
@@ -80,6 +81,24 @@ _Updated by the Master after every merge. Last update: 2026-12-19 (Mahir slice 4
 
 ---
 
+Date: 2026-12-19. Branch `feat/mahir-3-menu`: price groups 933e665 → migration renumber 0290 → 0320 (coordinator allocation) 87cbc67 → "Code bharo" 31de4b6 → review fixes 03fa603 → main (4.2) merged in 5b6c031. Authority: ERP-ROADMAP 4a Phase 3; PKQ-109 design OK; owner instruction 2026-12-19 to continue the remaining slices. Merge under AGENTS.md by the Master.
+
+## What
+
+- Backend: migration 202612310320_menu_price_groups.sql (menu_price_group, menu_price_group_price, pos_group_prices / pos_group_price, deferred overlap trigger, price history fourth target, pos_guard_order_line re-created, Down refuses with data); price-group-store.ts; requirePriceGroupOwner in menu-service.ts; sellingPrice by order type in cart.ts; categoryPrefix / fillCodes in domain/bulk-edit.ts and GET /api/pos/menu/check/codes + FILL_CODES bulk tool.
+- Frontend: PriceGroupsPage.tsx (writes hidden for non-Owners), sizePrice / priceMenu in features/pos/order/cart.ts, Code bharo in Menu check.
+
+## Verification and review
+
+Separate QA (PASS WITH NOTES) and Security (FAIL: Manager could make price groups, against PKQ-109) on 31de4b6; fixes 03fa603; combined re-check PASS WITH NOTES on 5b6c031 (after the 4.2 merge). Final: backend unit 1499, integration 1181/1182 (1 timeout, see notes), frontend 1977; typecheck, lint, build, db:reference clean. Reviewers are Claude (same provider).
+
+## Notes / later
+
+- backend/tests/integration/negative-stock-postgres.test.ts:443 (ADR-0018 Down) runs ~15 s, at the default limit; it timed out in the full suite and passes alone. Same on main before this merge. Next branch: give the two ADR-0018 Down tests an explicit 120_000 timeout.
+- PKQ-135 (add-on prices per group) pending; if "Haan", add add-on group prices as a follow-up.
+- From 3.3: sum of group minimums > 10 makes an item unsellable; day report R4 values a deal at the deal price only.
+
+## Previous handoff — Mahir slice 4.2 purchase bill — fast-forwarded to main 46d19be
 Date: 2026-12-19. Branch `feat/mahir-4.2-purchase-bill` (+ `-fe`): screen list → contract 6eef536 → PKQ-118 c3a0b4a → start → backend 3373743 + frontend bdce970 → main merges and migration renumbers 0050 → 0130 → 0150 → 0160 → 0170 → 0240 → 0280 → 0300 (coordinator allocation) → review fixes 5eded0e → 46d19be. Authority: ERP-ROADMAP 4a Phase 4; owner "start" 2026-12-19; main push approved on the card 16:40 UTC. Merge under AGENTS.md by the Master.
 
 ## What
@@ -100,23 +119,3 @@ Separate QA (PASS WITH NOTES; 9 ad-hoc probes incl. 10 parallel receipts → GR 
 - 5.3 cost preview still uses last-purchase rate; switch to readItemUnitCosts later. 4.3 / 4.4 must read purchase_bill_line.landed_amount and balance.
 - frontend ItemLevelsLive.test.tsx is timing-sensitive under heavy CPU load (passes alone).
 - Next stock slice 4.3 (purchase demand → PO, purchase return): screen list + design done on branch feat/mahir-4.3-purchase-demand-return; PO approval = Owner or Manager (owner card 2026-12-19, PKQ-140 to record on that branch); migration 202612310210 was allocated but is below main now — take a new number at merge.
-
-## Previous handoff — Mahir slice 3.7 menu export and import — fast-forwarded to main 1e4ee52
-
-Date: 2026-12-19. Branch `feat/mahir-3.7-export-import` (worktree; export 9679a5f → import b93fd99 → renumber 0220 → 0270 → main merge 2a7b24d (3.6a, 5.6, 1.10) → review fixes dbda43e, 1e4ee52). Authority: ERP-ROADMAP 4a Phase 3; PKQ-109. Merge under AGENTS.md by the Master.
-
-## What
-
-- Backend: GET /api/pos/menu/export.csv (menu-export.ts, menu-export-store.ts); data-import kinds menu_sizes / menu_prices (kinds.ts, evaluate-menu.ts) → PosRepository.applyMenuImport (menu-import.ts, menu-import-store.ts); writeSizeUpdate(…, undoOf, audit, importBatchId), writePriceChanges(…, undoOf, importBatchId); csv.ts guard + csvTextValue; templates menu_sizes.csv / menu_prices.csv; migration 202612310270_menu_import_kinds.sql.
-- Frontend: setup/MenuExport.tsx card, import screen kinds 10–11, Import link in menu setup.
-- Docs: 3-menu.md lines 12 / 31 corrected (only menu_recipes existed before); MODULE-BOUNDARIES.md POS port record; 3.5 D-7 wording.
-
-## Verification and review
-
-Separate QA and Security on 2a7b24d: code sound (QA 10 mutations killed; round trip, 20 000 row limit, concurrent commits 201 + 409) but FAIL on a BLOCKER: node_modules symlinks committed by the Master's renumber commit (`git add -A` in a worktree with linked node_modules) → untracked + .gitignore `node_modules` (dbda43e); MINORs fixed (1e4ee52) → combined re-check PASS WITH NOTES on 1e4ee52: backend unit 1398, integration 1131, frontend 1932, db:reference check. Reviewers are Claude agents like the implementers.
-
-## Notes / later
-
-- For a refusal naming several targets the reported row is the first by id, not by file row.
-- data.import is Owner-only today, so the extra menu.price / menu.manage checks are tested at service level.
-- Lesson: in a worktree with symlinked node_modules, add files by name.

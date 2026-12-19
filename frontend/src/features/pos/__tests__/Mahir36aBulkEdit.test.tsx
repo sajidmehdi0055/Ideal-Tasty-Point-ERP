@@ -15,7 +15,7 @@ import { fake, posError, posJson, stubPosApi } from './pos-fake-api';
  * Mahir 3.6a (docs/engineering/mahir-3.6a-bulk-edit-menu-check-contract.md B-1 – B-6, C-1 – C-4): the bulk edit grid
  * (changed cells marked, one Save with the summary, expected values sent, 409 keeps the other edits), the bulk price
  * change (preview, rounding, into the grid), the gating, live updates, and the Menu check panel (counts, recipe line
- * through RCP-1, the tidy-spaces preview and fix; no "fill codes" button).
+ * through RCP-1, the tidy-spaces preview and fix, and "Code bharo": the server's preview then one FILL_CODES save).
  */
 const PIZZA: BulkItem = {
   id: 'i1', kind: 'ITEM', code: 'CTP', name: 'Chicken Tikka Pizza', name_ur: 'چکن تکہ پیزا', category_id: 'c1', category_name: 'Pizza',
@@ -213,7 +213,7 @@ describe('Bulk edit (Mahir 3.6a)', () => {
     await waitFor(() => expect(api.calls('GET', '/api/pos/menu/check')).toHaveLength(2));
   });
 
-  it('Menu check: counts, the recipe line from RCP-1, no "Code bharo" button, and "Theek karo" previews then saves TIDY_SPACES', async () => {
+  it('Menu check: counts, the recipe line from RCP-1, and "Theek karo" previews then saves TIDY_SPACES', async () => {
     const api = stub({
       'GET /api/inventory/recipes': () => posJson([{ target: { kind: 'SIZE', id: 's9', item_id: 'i9', item_name: 'Zinger', item_name_ur: null, name: 'Regular',
         name_ur: null, category_name: null, department_id: null, department_name: null, active: true }, recipe_id: null, active_version: null,
@@ -229,9 +229,8 @@ describe('Bulk edit (Mahir 3.6a)', () => {
     expect(panel).toHaveTextContent('Aik naam do dafa: 1');
     expect(panel).toHaveTextContent('Naam mein faltu space: 1');
     await waitFor(() => expect(panel).toHaveTextContent('Recipe nahi: 2'));
-    expect(within(panel).queryByRole('button', { name: 'Code bharo' })).not.toBeInTheDocument();
     await user.click(within(panel).getAllByRole('button', { name: 'Dikhao' })[0]!);
-    expect(panel).toHaveTextContent('Code bharo” abhi nahi');
+    expect(panel).toHaveTextContent('Family Deal');
     await user.click(within(panel).getAllByRole('button', { name: 'Dikhao' })[2]!);
     expect(await within(panel).findByText(/Zinger · Regular/)).toBeInTheDocument();
     expect(api.calls('GET', '/api/inventory/recipes')[0]!.url.searchParams.get('state')).toBe('MISSING');
@@ -245,6 +244,70 @@ describe('Bulk edit (Mahir 3.6a)', () => {
       cells: [{ target: 'ITEM', id: 'i1', field: 'name', expected: 'Chicken  Tikka', value: 'Chicken Tikka' }] });
     expect(await screen.findByText('Tidied: 1 naam')).toBeInTheDocument();
     await waitFor(() => expect(api.calls('GET', '/api/pos/menu/check')).toHaveLength(2));
+  });
+
+  it('"Code bharo" (C-4, PKQ-134): the server\'s preview (item → code), then one FILL_CODES save expecting empty codes', async () => {
+    const api = stub({
+      'GET /api/pos/menu/check/codes': () => posJson({ rows: [
+        { id: 'i2', kind: 'DEAL', name: 'Family Deal', category_id: 'c2', category_name: 'Deals', code: 'DL-01' },
+        { id: 'i5', kind: 'ITEM', name: 'Fajita Pizza', category_id: 'c1', category_name: 'Pizza', code: 'PZ-08' },
+      ], total: 2, truncated: false }),
+      'POST /api/pos/menu/bulk': () => posJson({ menu_version: '71', changed: 2, summary: summaryOf([{ field: 'code' }, { field: 'code' }]) }, { menuVersion: '71' }),
+    });
+    const user = userEvent.setup();
+    render();
+    const panel = await screen.findByRole('complementary', { name: 'Menu check' });
+    await user.click(await within(panel).findByRole('button', { name: 'Code bharo' }));
+    const dialog = await screen.findByRole('dialog');
+    const list = await within(dialog).findByLabelText('Code preview');
+    expect(within(list).getByTestId('code-fill-i2')).toHaveTextContent('Family Deal · DealsDL-01');
+    expect(within(list).getByTestId('code-fill-i5')).toHaveTextContent('PZ-08');
+    expect(api.calls('POST', '/api/pos/menu/bulk')).toHaveLength(0);
+    await user.click(within(dialog).getByRole('button', { name: 'Code bharo (2)' }));
+    await waitFor(() => expect(api.calls('POST', '/api/pos/menu/bulk')).toHaveLength(1));
+    expect(api.calls('POST', '/api/pos/menu/bulk')[0]!.body).toEqual({ tool: 'FILL_CODES', cells: [
+      { target: 'ITEM', id: 'i2', field: 'code', expected: null, value: 'DL-01' },
+      { target: 'ITEM', id: 'i5', field: 'code', expected: null, value: 'PZ-08' }] });
+    expect(await screen.findByText('Codes filled: 2 codes')).toBeInTheDocument();
+    await waitFor(() => expect(api.calls('GET', '/api/pos/menu/check')).toHaveLength(2));
+  });
+
+  it('"Code bharo": a code typed meanwhile (409) shows the error and keeps the dialog; a truncated preview says so', async () => {
+    stub({
+      'GET /api/pos/menu/check/codes': () => posJson({ rows: [{ id: 'i2', kind: 'DEAL', name: 'Family Deal', category_id: 'c2', category_name: 'Deals', code: 'DL-01' }],
+        total: 1200, truncated: true }),
+      'POST /api/pos/menu/bulk': () => posError(409, 'MENU_BULK_CHANGED'),
+    });
+    const user = userEvent.setup();
+    render();
+    const panel = await screen.findByRole('complementary', { name: 'Menu check' });
+    await user.click(await within(panel).findByRole('button', { name: 'Code bharo' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByText(/kul 1200/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Code bharo (1)' }));
+    expect(await within(dialog).findByRole('alert')).toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('"Code bharo": no button when every item has a code', async () => {
+    stub({ 'GET /api/pos/menu/check': () => posJson({ ...CHECK, missing_code: [], missing_code_total: 0 }) });
+    render();
+    const panel = await screen.findByRole('complementary', { name: 'Menu check' });
+    await within(panel).findByText(/Code nahi/);
+    expect(panel).toHaveTextContent('Code nahi: 0');
+    expect(within(panel).queryByRole('button', { name: 'Code bharo' })).not.toBeInTheDocument();
+  });
+
+  it('"Code bharo": an empty preview (codes typed meanwhile) says so and cannot be saved', async () => {
+    const api = stub({ 'GET /api/pos/menu/check/codes': () => posJson({ rows: [], total: 0, truncated: false }) });
+    const user = userEvent.setup();
+    render();
+    const panel = await screen.findByRole('complementary', { name: 'Menu check' });
+    await user.click(await within(panel).findByRole('button', { name: 'Code bharo' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByText('Har item ka code maujood hai.')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Code bharo (0)' })).toBeDisabled();
+    expect(api.calls('POST', '/api/pos/menu/bulk')).toHaveLength(0);
   });
 
   it('the Menu changes list shows a bulk save as one row with its count, not undoable', async () => {

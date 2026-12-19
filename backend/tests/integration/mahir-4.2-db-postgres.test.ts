@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { Pool, type PoolClient } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createHarness, uniq } from './helpers/pos2-harness.js';
-import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeMigrateDownTo } from './helpers/migrate-cli.js';
+import { runAuthoritativeMigrate, runAuthoritativeMigrateDown } from './helpers/migrate-cli.js';
 import { PgGoodsReceiptRepository } from '../../src/inventory/persistence/pg-goods-receipt-repository.js';
 
 /**
@@ -98,13 +98,10 @@ describe('upgrade from main\'s head with existing receipts, re-run, Down (real P
   });
 
   it('Down works without 4.2 data, and refuses (nothing changed) with a bill or a used counter', async () => {
-    await runAuthoritativeMigrateDownTo(connectionString, schema, MIGRATION);
     await runAuthoritativeMigrateDown(connectionString, schema);
     expect(await latest()).toBe('202612310270_menu_import_kinds');
     expect(await n(`SELECT count(*) AS n FROM pg_tables WHERE schemaname = $1 AND tablename LIKE 'purchase_bill%'`, [schema])).toBe(0);
-    await runAuthoritativeMigrate(connectionString, schema);
-    // The Up also applies later slices (e.g. 1.11); step them back so the next Down is 4.2's own.
-    await runAuthoritativeMigrateDownTo(connectionString, schema, MIGRATION);
+    await runAuthoritativeMigrate(connectionString, schema, MIGRATION);
     // A used counter alone (as left by a bill's transaction) refuses.
     await admin.query(`INSERT INTO inventory_doc_counter (branch_id, doc_kind, last_number) VALUES ('branch-a', 'PURCHASE_BILL', 1)`);
     await expect(runAuthoritativeMigrateDown(connectionString, schema)).rejects.toThrow(/Rollback of slice 4\.2 refused: GR numbers/);

@@ -6,7 +6,7 @@ import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeM
 import { applyRuntimeGrants } from './helpers/runtime-grants.js';
 
 /**
- * Mahir parity slice 1.11, migration 202612310310 (docs/engineering/mahir-1.11-customer-delivery-contract.md 4.5 "Proof"),
+ * Mahir parity slice 1.11, migration 202612310340 (docs/engineering/mahir-1.11-customer-delivery-contract.md 4.5 "Proof"),
  * on a disposable per-run schema: Down / Up over earlier orders and a legacy blacklisted customer (flag only) restores the
  * three order guard functions and the audit checks exactly and applies again (re-run no-op, grants applied twice); the
  * blacklist, no-credit, no-Market-Delivery and pay-first rules, the planned rider and the delivery correction hold in the
@@ -15,7 +15,7 @@ import { applyRuntimeGrants } from './helpers/runtime-grants.js';
 const h = createHarness('mahir111m');
 const f = pos3(h);
 let m: Menu;
-const MIGRATION = '202612310310_pos_customer_delivery';
+const MIGRATION = '202612310340_pos_customer_delivery';
 const url = () => process.env.TEST_DATABASE_URL!;
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 

@@ -206,7 +206,7 @@ export async function createOrderInTransaction(
   // POS-4 (pos-4-contract.md 2.4 "Order create", 6.4): a delivery(-like) order's area (no lock; the guard re-checks) and its charge now.
   const area = isDeliveryLike(body.order_type) ? await readDeliveryAreaForOrder(client, branch, body) : null;
   // (2) the menu rows of the cart in one statement; every price from the menu.
-  const menu = await readCartMenu(client, branch, cartReferences(body.lines));
+  const menu = await readCartMenu(client, branch, cartReferences(body.lines), body.order_type);
   const cart = buildCart(body.lines, menu, { expectedTotal: body.expected_total, totalField: 'expected_total' }, cartAccess(auth));
   // (3) the day (and its token), (4) the order number: lock order day -> counter.
   // The day row is taken FOR NO KEY UPDATE (as the takeaway's token UPDATE does), never FOR UPDATE: the live writer of
@@ -332,11 +332,12 @@ export async function addLinesInTransaction(
   client: PoolClient, input: { orderId: string; body: AddLinesInput; retry: RetryIdentity }, auth: AuthContext,
 ): Promise<CreatedOrder> {
   const branch = auth.branchId;
-  const exists = (await client.query<{ id: string }>({
-    name: 'pos2-order-exists', text: 'SELECT id FROM pos_order WHERE id = $1 AND branch_id = $2', values: [input.orderId, branch],
+  // Mahir 3.6b (S-3): added lines are priced for the order's own type (fixed once sent).
+  const exists = (await client.query<{ id: string; order_type: OrderType }>({
+    name: 'mahir36b-order-exists', text: 'SELECT id, order_type FROM pos_order WHERE id = $1 AND branch_id = $2', values: [input.orderId, branch],
   })).rows[0];
   if (!exists) throw orderNotFound();
-  const menu = await readCartMenu(client, branch, cartReferences(input.body.lines));
+  const menu = await readCartMenu(client, branch, cartReferences(input.body.lines), exists.order_type);
   const cart = buildCart(input.body.lines, menu, { expectedTotal: input.body.expected_batch_total, totalField: 'expected_batch_total' },
     cartAccess(auth));
   const locked = (await client.query<{

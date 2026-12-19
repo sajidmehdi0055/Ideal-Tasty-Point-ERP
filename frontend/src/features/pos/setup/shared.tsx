@@ -28,6 +28,8 @@ export const POS_TABS: readonly PosTab[] = [
   { to: '/pos-setup/prices', label: 'Prices', permissions: ['menu.view'] },
   // Mahir 3.6a: the bulk edit grid and the Menu check panel (menu.manage; prices in it with menu.price).
   { to: '/pos-setup/bulk', label: 'Bulk edit', permissions: ['menu.manage'] },
+  // Mahir 3.6b: selling price groups (menu.view to see, menu.price to change).
+  { to: '/pos-setup/price-groups', label: 'Price groups', permissions: ['menu.view'] },
   { to: '/pos-setup/departments', label: 'Departments', permissions: ['menu.view', 'pos.setup'] },
   { to: '/pos-setup/counters', label: 'Counters', permissions: ['pos.setup'] },
   { to: '/pos-setup/tables', label: 'Tables', permissions: ['pos.setup'] },

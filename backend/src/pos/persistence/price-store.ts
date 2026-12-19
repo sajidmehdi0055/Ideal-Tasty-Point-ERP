@@ -241,7 +241,7 @@ export class PriceStore {
        LEFT JOIN menu_item_size os ON os.id = o.menu_item_size_id
        LEFT JOIN menu_item osi ON osi.id = os.menu_item_id
        LEFT JOIN app_user u ON u.id::text = h.actor_id
-       WHERE h.branch_id = $1
+       WHERE h.branch_id = $1 AND h.menu_price_group_price_id IS NULL -- Mahir 3.6b: group prices are listed on Menu changes
          AND ($2::uuid IS NULL OR h.menu_item_size_id = $2)
          AND ($3::uuid IS NULL OR h.menu_addon_id = $3)
          AND ($4::uuid IS NULL OR h.menu_item_size_id IN (SELECT id FROM menu_item_size WHERE menu_item_id = $4)

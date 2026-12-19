@@ -18,11 +18,13 @@ export interface MenuSizeRow {
   item_name: string; item_name_ur: string | null; size_name: string; size_name_ur: string | null; price: string;
   size_active: boolean; item_active: boolean; item_available: boolean;
   department_id: string | null; department_active: boolean | null;
+  /** Mahir 3.6b (S-2): the size's price for the cart's order type from its active price group; null / absent = none. */
+  group_price?: string | null;
 }
 /** A deal (by item id) with its one size. */
 export interface MenuDealRow {
   item_id: string; kind: 'ITEM' | 'DEAL'; name: string; name_ur: string | null; active: boolean; available: boolean;
-  size: { id: string; name: string; name_ur: string | null; price: string; active: boolean } | null;
+  size: { id: string; name: string; name_ur: string | null; price: string; active: boolean; group_price?: string | null } | null;
 }
 /**
  * An active part of a deal with its active options (size ids) and, at the same index, each option's extra amount per
@@ -51,6 +53,14 @@ export interface MenuSnapshot {
 }
 /** Mahir 3.4 (D-6): may the caller sell a line outside its timing (`sell_outside_time`)? (menu.availability) */
 export interface CartAccess { maySellOutsideTime: boolean }
+
+/**
+ * Mahir 3.6b (docs/engineering/mahir-3.6b-price-groups-contract.md S-2): THE price an item or deal size is sold at —
+ * its active price group's price for the cart's order type (read with the menu, `pos_group_price`), else its own
+ * price. An empty group price is no price (the normal one applies). Add-ons and deal choice extras are not priced by
+ * groups (G-6). The database guard of order lines checks the same rule.
+ */
+export const sellingPrice = (size: { price: string; group_price?: string | null }): string => size.group_price ?? size.price;
 
 /** What the menu read needs: every size, deal and add-on id the cart names. */
 export function cartReferences(lines: readonly CartLine[]): { sizeIds: string[]; dealIds: string[]; addonIds: string[] } {
@@ -251,7 +261,7 @@ export function buildCart(
     if (line.kind === 'ITEM') {
       const size = menu.sizes.get(line.size_id)!;
       const { addons, total: addonTotal } = addonsOf(line.addon_ids ?? []);
-      const price = paisa(size.price);
+      const price = paisa(sellingPrice(size));
       lineTotal = (price + addonTotal) * BigInt(line.quantity);
       built.push({
         kind: 'ITEM', parent: null, menu_item_id: size.item_id, menu_item_size_id: size.size_id, deal_part_id: null, department_id: size.department_id,
@@ -262,7 +272,7 @@ export function buildCart(
     } else {
       const deal = menu.deals.get(line.item_id)!;
       const parts = menu.parts.get(deal.item_id)!;
-      const price = paisa(deal.size!.price);
+      const price = paisa(sellingPrice(deal.size!));
       lineTotal = price * BigInt(line.quantity);
       const parent = built.length;
       built.push({

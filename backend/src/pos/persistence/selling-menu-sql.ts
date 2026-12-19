@@ -2,13 +2,18 @@ import type { Pool } from 'pg';
 import { inTransaction } from '../../platform/db/pg-transaction.js';
 import { appliedTimingJson } from './menu-timing.js';
 
+/** Mahir 3.6b (S-1): `group_prices` on a size only when it has one (an active group's non-empty price). */
+const GROUP_PRICES = (value: string) => `CASE WHEN ${value} IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('group_prices', ${value}) END`;
+
 /**
  * The selling menu in ONE statement (docs/engineering/pos-1-contract.md
  * 5.3.2, the reference statement unchanged): `$1` = branch id. Returns the
  * menu version of the same snapshot (NULL before the first menu change) and
  * the menu object (departments, categories with their offered items and
  * deals, add-on groups with their min / max rule, Mahir 3.3 D-3; every item and deal with the selling timing that
- * applies to it, Mahir 3.4 D-5). Offered only: the rules of 5.3.1.
+ * applies to it, Mahir 3.4 D-5). Offered only: the rules of 5.3.1. Mahir 3.6b (S-1): only while the branch has an
+ * active price group, `price_groups` (the active groups) and on each size that has one `group_prices` (order type ->
+ * price); without one the answer is as before.
  */
 export const SELLING_MENU_SQL = `
 WITH
@@ -22,7 +27,7 @@ grp AS (
   WHERE g.branch_id = $1 AND g.active
   GROUP BY g.id),
 sel_size AS (
-  SELECT s.id, s.menu_item_id, s.name, s.name_ur, s.price, s.sort_order
+  SELECT s.id, s.menu_item_id, s.name, s.name_ur, s.price, s.sort_order, pos_group_prices(s.id) AS group_prices
   FROM menu_item_size s
   JOIN menu_item i ON i.id = s.menu_item_id AND i.kind = 'ITEM' AND i.active AND i.available
   JOIN dept d ON d.id = i.department_id
@@ -52,7 +57,7 @@ deal AS (
   GROUP BY p.deal_item_id
   HAVING bool_and(COALESCE(opt.n, 0) >= 1)),
 item_sizes AS (
-  SELECT menu_item_id, jsonb_agg(jsonb_build_object('id', id, 'name', name, 'name_ur', name_ur, 'price', price::text)
+  SELECT menu_item_id, jsonb_agg(jsonb_build_object('id', id, 'name', name, 'name_ur', name_ur, 'price', price::text) || ${GROUP_PRICES('group_prices')}
                                  ORDER BY sort_order, lower(name), id) AS sizes
   FROM sel_size GROUP BY menu_item_id),
 items AS (
@@ -60,7 +65,8 @@ items AS (
          jsonb_agg(jsonb_build_object('id', i.id, 'code', i.code, 'name', i.name, 'name_ur', i.name_ur, 'kind', i.kind,
            'department_id', i.department_id, 'timing', ${appliedTimingJson('i', 'cat')},
            'sizes', CASE WHEN i.kind = 'ITEM' THEN isz.sizes
-                         ELSE jsonb_build_array(jsonb_build_object('id', ds.id, 'name', ds.name, 'name_ur', ds.name_ur, 'price', ds.price::text)) END,
+                         ELSE jsonb_build_array(jsonb_build_object('id', ds.id, 'name', ds.name, 'name_ur', ds.name_ur, 'price', ds.price::text)
+                                                || ${GROUP_PRICES('pos_group_prices(ds.id)')}) END,
            'addon_group_ids', COALESCE(ig.ids, '[]'::jsonb),
            'deal_parts', d.parts) ORDER BY i.sort_order, lower(i.name), i.id) AS items
   FROM menu_item i
@@ -81,7 +87,10 @@ SELECT (SELECT version FROM pos_menu_version WHERE branch_id = $1)::text AS menu
     'addon_groups', COALESCE((SELECT jsonb_agg(jsonb_build_object('id', id, 'name', name, 'name_ur', name_ur,
                                                                   'min_select', min_select, 'max_select', max_select, 'addons', addons)
                                                ORDER BY sort_order, lower(name), id) FROM grp), '[]'::jsonb)
-  ) AS menu;
+  ) || COALESCE((SELECT jsonb_build_object('price_groups', jsonb_agg(jsonb_build_object('id', g.id, 'name', g.name, 'name_ur', g.name_ur,
+                                                                                       'order_types', to_jsonb(g.order_types))
+                                                                    ORDER BY g.sort_order, lower(g.name), g.id))
+                 FROM menu_price_group g WHERE g.branch_id = $1 AND g.active HAVING count(*) > 0), '{}'::jsonb) AS menu;
 `;
 
 /**

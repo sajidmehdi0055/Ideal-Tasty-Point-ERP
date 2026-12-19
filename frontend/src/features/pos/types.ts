@@ -118,7 +118,7 @@ export interface PriceHistoryRow {
 }
 
 // Mahir 3.5 (docs/engineering/mahir-3.5-menu-changes-undo-contract.md D-3, D-4, D-11): menu changes and undo.
-export const MENU_CHANGE_TYPES = ['CATEGORY', 'ITEM', 'SIZE', 'ADDON_GROUP', 'ADDON', 'VARIANT', 'DEPARTMENT', 'PRICE', 'BULK'] as const;
+export const MENU_CHANGE_TYPES = ['CATEGORY', 'ITEM', 'SIZE', 'ADDON_GROUP', 'ADDON', 'VARIANT', 'DEPARTMENT', 'PRICE', 'BULK', 'PRICE_GROUP'] as const;
 export type MenuChangeType = (typeof MENU_CHANGE_TYPES)[number];
 export type MenuChangeSource = 'AUDIT' | 'PRICE';
 export type MenuUndoState = 'AVAILABLE' | 'NOT_UNDOABLE' | 'UNDONE' | 'CHANGED_SINCE' | 'FORBIDDEN';
@@ -127,10 +127,13 @@ export interface MenuChangeRow {
   source: MenuChangeSource;
   id: string;
   changed_at: string; changed_by: string; changed_by_name: string | null; changed_by_role: string;
-  entity_type: 'CATEGORY' | 'ITEM' | 'SIZE' | 'ADDON_GROUP' | 'ADDON' | 'VARIANT' | 'DEPARTMENT' | 'SIZE_LINK' | 'CATEGORY_ORDER' | 'BULK_EDIT' | 'IMPORT' | 'PRICE';
+  entity_type:
+    | 'CATEGORY' | 'ITEM' | 'SIZE' | 'ADDON_GROUP' | 'ADDON' | 'VARIANT' | 'DEPARTMENT' | 'SIZE_LINK' | 'CATEGORY_ORDER' | 'BULK_EDIT' | 'IMPORT' | 'PRICE'
+    | 'PRICE_GROUP';
   action: 'CREATE' | 'UPDATE' | 'IMPORT';
   entity_id: string | null;
-  price_target: PriceTarget | null;
+  /** GROUP_PRICE (Mahir 3.6b): a price group's price of a size; its old / new price may be null (empty). */
+  price_target: PriceTarget | 'GROUP_PRICE' | null;
   parent_name: string | null;
   name: string | null;
   changes: MenuFieldChange[];
@@ -147,12 +150,28 @@ export interface BulkItem {
   sizes: BulkSize[];
 }
 export interface BulkGrid { rows: BulkItem[]; truncated: boolean }
+// --- Mahir 3.6b: selling price groups (mahir-3.6b-price-groups-contract.md 3) ---
+export interface PriceGroup {
+  id: string; name: string; name_ur: string | null; order_types: OrderType[]; active: boolean; sort_order: number;
+  price_count: number; created_at: string; updated_at: string;
+}
+export interface PriceGroupInput { name: string; name_ur?: string | null; order_types: OrderType[]; active?: boolean; sort_order?: number }
+export type PriceGroupPatch = Partial<PriceGroupInput>;
+export interface PriceGroupGridSize extends BulkSize { group_prices: Record<string, Money> }
+export interface PriceGroupGridItem extends Omit<BulkItem, 'sizes'> { sizes: PriceGroupGridSize[] }
+export interface PriceGroupGrid { groups: PriceGroup[]; rows: PriceGroupGridItem[]; truncated: boolean }
+export interface PriceGroupPriceChange { group_id: string; size_id: string; price: Money | null; expected_price: Money | null }
+export interface PriceGroupPricesResult {
+  menu_version: string;
+  changed: { group_id: string; size_id: string; old_price: Money | null; new_price: Money | null }[];
+  unchanged: { group_id: string; size_id: string }[];
+}
 export type BulkItemField = 'code' | 'name' | 'name_ur' | 'category_id' | 'department_id' | 'active';
 export type BulkSizeField = 'price' | 'active' | 'name' | 'name_ur';
 export type BulkCell =
   | { target: 'ITEM'; id: string; field: BulkItemField; expected: string | boolean | null; value: string | boolean | null }
   | { target: 'SIZE'; id: string; field: BulkSizeField; expected: string | boolean | null; value: string | boolean | null };
-export type BulkTool = 'GRID' | 'PRICE_CHANGE' | 'TIDY_SPACES';
+export type BulkTool = 'GRID' | 'PRICE_CHANGE' | 'TIDY_SPACES' | 'FILL_CODES';
 export interface BulkSummary { prices: number; names: number; urdu_names: number; codes: number; categories: number; departments: number; on_off: number }
 export interface BulkSaveResult { menu_version: string; changed: number; summary: BulkSummary }
 export interface BulkChangedRow {
@@ -168,13 +187,24 @@ export interface MenuCheck {
   same_urdu_name: { name_ur: string; items: MenuCheckItem[] }[];
   extra_spaces: MenuCheckSpaces[];
 }
+/** Mahir 3.6a (C-4, PKQ-134): one item / deal without a code and the code "Code bharo" gives it (computed by the server). */
+export interface CodeFill { id: string; kind: Kind; name: string; category_id: string; category_name: string; code: string }
+export interface CodeFillPreview { rows: CodeFill[]; total: number; truncated: boolean }
 
 export interface MenuUndoResult { menu_version: string; already_undone: boolean; undo: MenuChangeRow; undone: MenuChangeRow }
 
 // ---------------------------------------------------------------------------
 // The selling menu (5.3): GET /api/pos/menu.
 // ---------------------------------------------------------------------------
-export interface SellingSize { id: string; name: string; name_ur: string | null; price: Money }
+export interface SellingSize {
+  id: string; name: string; name_ur: string | null; price: Money;
+  /** Mahir 3.6b (S-1): the active price groups' prices of this size by order type (absent = none; empty group price = absent). */
+  group_prices?: Partial<Record<OrderType, Money>>;
+  /** Mahir 3.6b (S-4): set by `priceMenu` only (never sent by the server): the group whose price `price` is now. */
+  priced_by?: string;
+}
+/** Mahir 3.6b (S-1): an active price group of the selling menu. */
+export interface SellingPriceGroup { id: string; name: string; name_ur: string | null; order_types: OrderType[] }
 export interface SellingDealOption {
   size_id: string; item_id: string; item_name: string; item_name_ur: string | null;
   size_name: string; size_name_ur: string | null; department_id: string; addon_group_ids: string[];
@@ -212,6 +242,8 @@ export interface SellingMenu {
   departments: { id: string; name: string }[];
   categories: SellingCategory[];
   addon_groups: SellingAddonGroup[];
+  /** Mahir 3.6b (S-1): the branch's active price groups (absent when none). */
+  price_groups?: SellingPriceGroup[];
 }
 
 // ---------------------------------------------------------------------------

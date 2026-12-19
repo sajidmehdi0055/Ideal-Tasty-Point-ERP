@@ -31,6 +31,7 @@ import { CATEGORY_COLOR_LABEL, categoryColorOf } from '../category-colors';
 import { describePosError, menuFieldText } from '../messages';
 import { formatRs } from '../money';
 import { localDayRange, rangeErrors, rangeQuery, type LocalRange } from '../time-range';
+import { ORDER_TYPE_LABELS, type OrderType } from '../order-types';
 import { timingText, type SellTiming } from '../timing';
 import { MENU_CHANGE_TYPES, type MenuChangeRow, type MenuChangeType, type MenuFieldChange } from '../types';
 import { SEARCH_DEBOUNCE_MS } from './PlacesPages';
@@ -64,6 +65,7 @@ const TYPE_TEXT: Record<MenuChangeType, string> = {
   DEPARTMENT: 'Departments',
   PRICE: 'Qeematein',
   BULK: 'Ikathi tabdeeli aur import',
+  PRICE_GROUP: 'Price groups',
 };
 
 const ENTITY_TEXT: Record<MenuChangeRow['entity_type'], string> = {
@@ -79,11 +81,13 @@ const ENTITY_TEXT: Record<MenuChangeRow['entity_type'], string> = {
   BULK_EDIT: 'Bulk edit',
   IMPORT: 'Menu import',
   PRICE: 'Qeemat',
+  PRICE_GROUP: 'Price group',
 };
 const PRICE_TEXT: Record<NonNullable<MenuChangeRow['price_target']>, string> = {
   SIZE: 'Qeemat',
   ADDON: 'Add-on qeemat',
   DEAL_OPTION: 'Deal choice extra',
+  GROUP_PRICE: 'Group qeemat',
 };
 
 const keyOf = (row: Pick<MenuChangeRow, 'source' | 'id'>) => `${row.source}:${row.id}`;
@@ -105,7 +109,10 @@ export function changeValueText(change: MenuFieldChange, side: 'old' | 'new'): s
   if (label) return label;
   switch (change.field) {
     case 'price':
-      return typeof value === 'string' ? formatRs(value) : '—';
+      // Mahir 3.6b: only a group price is ever empty (the normal price applies).
+      return typeof value === 'string' ? formatRs(value) : value === null ? 'Khali (normal qeemat)' : '—';
+    case 'order_types':
+      return Array.isArray(value) ? (value.length > 0 ? value.map(type => ORDER_TYPE_LABELS[type as OrderType] ?? String(type)).join(', ') : 'Koi nahi') : '—';
     case 'timing':
       return isTiming(value) ? timingText(value) : 'Har waqt';
     case 'active':

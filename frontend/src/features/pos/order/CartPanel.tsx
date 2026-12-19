@@ -10,7 +10,7 @@ import { CustomerQuickAdd, CustomerSearch, looksLikePhone } from './CustomerQuic
 import { ADDRESS_MAX, ENTRY_PROBLEM_TEXT, LINE_QUANTITY_MAX, type CustomerErrors, type CustomerFields, type EntryView } from './cart';
 import { APPROVER_TEXT, BANK_TEXT, CUSTOMER_DELIVERY_TEXT, HOLD_TEXT, PLACE_TEXT, REMARKS_TEXT } from '../messages';
 import { NO_BLACKLIST_RULE, type BlacklistRule } from './send-utils';
-import { ORDER_TYPE_LABELS, orderLabel, Stepper, Urdu } from './shared';
+import { GroupPriceMark, ORDER_TYPE_LABELS, orderLabel, Stepper, Urdu } from './shared';
 
 export type CartMode = { kind: 'NEW' } | { kind: 'ADD'; order: PosOrder };
 
@@ -582,6 +582,7 @@ function CartLineRow({
               Time se bahar
             </span>
           ) : null}
+          {view.pricedBy ? <GroupPriceMark name={view.pricedBy} className="mt-0.5" /> : null}
         </button>
         <Stepper
           value={view.entry.quantity}

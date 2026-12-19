@@ -83,14 +83,16 @@ afterAll(async () => { await h.tearDown(); });
 describe(`migration ${MIGRATION}`, () => {
   it('upgrade over POS-3 / 4 / 5 money: Down / Up without 1.10 rows restores and re-widens; figures unchanged; re-run no-op', async () => {
     // POS-3 / 4 / 5 money before the step back: cash sales, plain cash in / out, a rider's change, a cash refund.
+    // The sales and the delivery order go through the current selling path (Mahir 3.6b price group functions, slice 1.11
+    // planned rider), so all money below is taken on the latest schema and the step back to this migration comes after it.
     const sale = await f.paid('Cashier', f.takeaway(f.burger(), '850.00'), f.payment('850.00', [f.cash('850.00', '1000.00')]));
     await f.paid('Cashier', f.takeaway(f.burger(), '850.00'), f.payment('850.00', [f.cash('850.00')]));
+    const order = await f.send('Cashier', f.delivery(f.burger(), '850.00'));
     expect((await h.call('Cashier', 'POST', `/api/pos/shifts/${shift}/cash-entries`, { kind: 'CASH_IN', amount: '100', reason: 'Change from bank' },
       { 'idempotency-key': key() })).statusCode).toBe(201);
     expect((await h.call('Cashier', 'POST', `/api/pos/shifts/${shift}/cash-entries`, { kind: 'CASH_OUT', amount: '300', reason: 'Purchaser cash' },
       { 'idempotency-key': key() })).statusCode).toBe(201);
     const rider = (await h.ok('Manager', 'POST', '/api/pos/riders', { name: uniq('Imran'), phone: '0300 1112223' })).json().id as string;
-    const order = await f.send('Cashier', f.delivery(f.burger(), '850.00'));
     const handed = await h.call('Cashier', 'POST', `/api/pos/riders/${rider}/handovers`, { order_ids: [order.id], change_amount: '500', confirm_not_ready: true },
       { 'idempotency-key': key() });
     expect([handed.statusCode, handed.body]).toEqual([201, expect.any(String)]);
