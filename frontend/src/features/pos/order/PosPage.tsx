@@ -35,6 +35,7 @@ import type {
   ShiftSummary,
 } from '../types';
 import { computeBill, formatRs, paisaOf } from '../money';
+import { isOutsideTiming, karachiClock, timingText } from '../timing';
 import { isDeliveryLike, ORDER_TYPE_LABELS, paysFirst } from '../order-types';
 import { ApproverDialog } from '../approvals/ApproverDialog';
 import { DiscountDialog, type CartDiscount } from '../approvals/DiscountDialog';
@@ -103,6 +104,8 @@ const LINE_REFUSALS: Record<string, { problem: EntryProblem; title: string } | u
   DEAL_CHOICE_INVALID: { problem: 'DEAL_CHANGED', title: 'A deal changed' },
   // Mahir 3.3 (D-3).
   ADDON_RULE_BROKEN: { problem: 'ADDON_RULE', title: 'Add-on ka qaida poora nahi' },
+  // Mahir 3.4 (D-6).
+  ITEM_OUTSIDE_TIME: { problem: 'OUTSIDE_TIME', title: 'Time se bahar' },
 };
 
 const EMPTY_CUSTOMER: CustomerFields = { tableId: '', name: '', phone: '', address: '', reference: '' };
@@ -240,6 +243,9 @@ function PosScreen() {
   const { state: menuState, retry: retryMenu } = useSellingMenu();
   const menu = menuState.status === 'live' ? menuState.menu : null;
   const index = useMemo<MenuIndex | null>(() => (menu ? indexMenu(menu) : null), [menu]);
+  // Mahir 3.4 (D-5): the server's Asia/Karachi clock (start offset), moved on by the shared one-minute tick (ADR-0021).
+  const clockOffsetMs = startState.status === 'live' ? startState.offsetMs : null;
+  const clock = useMemo(() => (clockOffsetMs === null ? null : karachiClock(minuteNow + clockOffsetMs)), [clockOffsetMs, minuteNow]);
 
   // --- Counter of this device (O-15) ------------------------------------------
   const [counterId, setCounterIdState] = useState<string | null>(loadCounterId);
@@ -279,7 +285,9 @@ function PosScreen() {
   /** Mahir 1.2: what "Dobara order" changed or left out, shown on the cart until dismissed. */
   const [repeatNotice, setRepeatNotice] = useState<string | null>(null);
   const [serverBlocked, setServerBlocked] = useState<ReadonlyMap<string, string>>(new Map());
-  const [sheet, setSheet] = useState<{ item: SellingItem; editKey: string | null } | null>(null);
+  const [sheet, setSheet] = useState<{ item: SellingItem; editKey: string | null; outside?: true } | null>(null);
+  /** Mahir 3.4 (D-6): the item or deal tapped outside its time, waiting for "Time se bahar bechein?". */
+  const [outsideAsk, setOutsideAsk] = useState<SellingItem | null>(null);
   const [sending, setSending] = useState(false);
   const [failure, setFailure] = useState<{ message: string; pending: SendPending } | null>(null);
   const owner = { userId: user.id, branchId: user.branch_id };
@@ -321,43 +329,69 @@ function PosScreen() {
     [touched],
   );
 
-  const views = useMemo(() => (index ? entries.map(entry => describeEntry(entry, index)) : []), [entries, index]);
+  const views = useMemo(() => (index ? entries.map(entry => describeEntry(entry, index, clock)) : []), [entries, index, clock]);
   const total = useMemo(() => (index ? cartTotal(entries, index) : '0.00'), [entries, index]);
 
-  function addItem(item: SellingItem, choice: ItemChoice, editKey: string | null) {
+  /** Mahir 3.4 (D-6): `outside` = sold outside its time (asked first); a changed line keeps its own mark. */
+  function addItem(item: SellingItem, choice: ItemChoice, editKey: string | null, outside = false) {
     if (!index) return;
     const base = { kind: 'ITEM' as const, itemId: item.id, sizeId: choice.sizeId, addonIds: choice.addonIds, instruction: choice.instruction };
+    const mark = (keep: boolean) => (keep ? { outsideTime: true as const } : {});
     changeEntries(current => {
       if (editKey) {
         return current.map(entry =>
-          entry.key === editKey ? { ...base, key: editKey, quantity: choice.quantity, seen: { ...snapshotPrices({ ...base, key: editKey, quantity: choice.quantity }, index), ...entry.seen } } : entry,
+          entry.key === editKey
+            ? { ...base, ...mark(outside || entry.outsideTime === true), key: editKey, quantity: choice.quantity, seen: { ...snapshotPrices({ ...base, key: editKey, quantity: choice.quantity }, index), ...entry.seen } }
+            : entry,
         );
       }
       const same = current.find(entry => sameItem(entry, base));
-      if (same) return current.map(entry => (entry === same ? { ...entry, quantity: Math.min(99, entry.quantity + choice.quantity) } : entry));
+      if (same) return current.map(entry => (entry === same ? { ...entry, ...mark(outside || entry.outsideTime === true), quantity: Math.min(99, entry.quantity + choice.quantity) } : entry));
       const key = newEntryKey();
-      return [...current, { ...base, key, quantity: choice.quantity, seen: snapshotPrices({ ...base, key, quantity: choice.quantity }, index) }];
+      return [...current, { ...base, ...mark(outside), key, quantity: choice.quantity, seen: snapshotPrices({ ...base, key, quantity: choice.quantity }, index) }];
     });
     setServerBlocked(current => (editKey && current.has(editKey) ? withoutKey(current, editKey) : current));
   }
 
-  function addDeal(deal: SellingItem, choice: DealChoice, editKey: string | null) {
+  function addDeal(deal: SellingItem, choice: DealChoice, editKey: string | null, outside = false) {
     if (!index) return;
     const key = editKey ?? newEntryKey();
     const base = { kind: 'DEAL' as const, key, itemId: deal.id, quantity: choice.quantity, parts: choice.parts };
-    const entry = { ...base, seen: snapshotPrices(base, index) };
-    changeEntries(current => (editKey ? current.map(existing => (existing.key === editKey ? { ...entry, seen: { ...entry.seen, ...existing.seen } } : existing)) : [...current, entry]));
+    const entry = { ...base, seen: snapshotPrices(base, index), ...(outside ? { outsideTime: true as const } : {}) };
+    changeEntries(current =>
+      editKey
+        ? current.map(existing =>
+            existing.key === editKey ? { ...entry, ...(existing.outsideTime ? { outsideTime: true as const } : {}), seen: { ...entry.seen, ...existing.seen } } : existing,
+          )
+        : [...current, entry],
+    );
     setServerBlocked(current => (editKey && current.has(editKey) ? withoutKey(current, editKey) : current));
   }
 
-  /** A tile tap: one size and no add-ons → added at once (another tap adds 1); otherwise the sheet. */
-  function pick(item: SellingItem) {
+  /**
+   * A tile tap: one size and no add-ons → added at once (another tap adds 1); otherwise the sheet. Mahir 3.4 (D-6):
+   * outside its time only a holder of `menu.availability` goes on, after "Time se bahar bechein?" (`outside`).
+   */
+  function pick(item: SellingItem, outside = false) {
     if (!canSell || sending) return;
-    if (item.kind === 'ITEM' && item.sizes.length === 1 && item.addon_group_ids.length === 0) {
-      addItem(item, { sizeId: item.sizes[0]!.id, addonIds: [], instruction: '', quantity: 1 }, null);
+    if (!outside && isOutsideTiming(item.timing, clock)) {
+      // A greyed tile cannot be tapped, but Enter in the search can still pick it: say why nothing is added.
+      if (canAvailability) setOutsideAsk(item);
+      else if (item.timing) toast.error({ title: `${item.name}: abhi nahi · ${timingText(item.timing)}` });
       return;
     }
-    setSheet({ item, editKey: null });
+    if (item.kind === 'ITEM' && item.sizes.length === 1 && item.addon_group_ids.length === 0) {
+      addItem(item, { sizeId: item.sizes[0]!.id, addonIds: [], instruction: '', quantity: 1 }, null, outside);
+      return;
+    }
+    setSheet({ item, editKey: null, ...(outside ? { outside: true as const } : {}) });
+  }
+
+  /** Mahir 3.4 (D-6): a cart line marked outside its time, sold anyway by a holder of `menu.availability`. */
+  function sellOutside(key: string) {
+    if (!canAvailability) return;
+    changeEntries(current => current.map(entry => (entry.key === key ? { ...entry, outsideTime: true as const } : entry)));
+    setServerBlocked(current => (current.get(key) === ENTRY_PROBLEM_TEXT.OUTSIDE_TIME ? withoutKey(current, key) : current));
   }
 
   function editEntry(key: string) {
@@ -409,7 +443,7 @@ function PosScreen() {
   /** "Dobara order" (contract 3, 6.5): a new cart from the old order's lines at today's prices; changed prices marked on the lines. */
   function repeat(order: HistoryOrder) {
     if (!index || mode.kind !== 'NEW' || sending) return;
-    const result = repeatOrder(order, index);
+    const result = repeatOrder(order, index, clock);
     changeEntries(() => result.entries);
     setServerBlocked(new Map());
     setCartDiscount(null);
@@ -452,7 +486,7 @@ function PosScreen() {
   /** 7.4: the cart becomes the held order (lines at today's prices through "Dobara order"; no discount or charge change, D-7). */
   function restoreDraft(draft: PosDraft): RepeatResult | null {
     if (!index) return null;
-    const result = repeatOrder({ lines: draftLines(draft) }, index);
+    const result = repeatOrder({ lines: draftLines(draft) }, index, clock);
     const fields = draftCartFields(draft.snapshot, start?.car_service_enabled === true);
     resetCart();
     changeEntries(() => result.entries);
@@ -1010,7 +1044,7 @@ function PosScreen() {
           {menu.categories.length === 0 ? (
             <p className="p-6 text-center text-[13.5px] text-ink-muted">Nothing is offered on the POS yet. An Owner sets up the menu under POS setup.</p>
           ) : (
-            <SellPanel menu={menu} onPick={pick} />
+            <SellPanel menu={menu} onPick={item => pick(item)} clock={clock} canSellOutside={canAvailability} />
           )}
         </div>
         <CartPanel
@@ -1044,6 +1078,7 @@ function PosScreen() {
           onQuantity={setQuantity}
           onRemove={removeEntry}
           onEdit={editEntry}
+          onSellOutside={canAvailability ? sellOutside : null}
           onSend={() => send()}
           onCancelAdd={() => {
             setMode({ kind: 'NEW' });
@@ -1435,7 +1470,7 @@ function PosScreen() {
             initial={sheetInitialDeal(entries, sheet.editKey)}
             onClose={() => setSheet(null)}
             onAdd={choice => {
-              addDeal(sheet.item, choice, sheet.editKey);
+              addDeal(sheet.item, choice, sheet.editKey, sheet.outside === true);
               setSheet(null);
             }}
           />
@@ -1447,11 +1482,40 @@ function PosScreen() {
             initial={sheetInitialItem(entries, sheet.editKey)}
             onClose={() => setSheet(null)}
             onAdd={choice => {
-              addItem(sheet.item, choice, sheet.editKey);
+              addItem(sheet.item, choice, sheet.editKey, sheet.outside === true);
               setSheet(null);
             }}
           />
         )
+      ) : null}
+
+      {outsideAsk && outsideAsk.timing ? (
+        <Modal
+          open
+          size="small"
+          title="Time se bahar bechein?"
+          onClose={() => setOutsideAsk(null)}
+          footer={
+            <>
+              <Button variant="secondary" onClick={() => setOutsideAsk(null)}>
+                Nahi
+              </Button>
+              <Button
+                onClick={() => {
+                  const item = outsideAsk;
+                  setOutsideAsk(null);
+                  pick(item, true);
+                }}
+              >
+                Haan, bechein
+              </Button>
+            </>
+          }
+        >
+          <p className="text-[13.5px] text-ink-secondary" data-testid="outside-ask">
+            <b className="text-ink">{outsideAsk.name}</b> ka waqt {timingText(outsideAsk.timing)} hai. Is order mein yeh line &quot;time se bahar&quot; likhi jayegi.
+          </p>
+        </Modal>
       ) : null}
 
       {holdOpen && canSell ? (

@@ -6,6 +6,7 @@ import type { SellingItem, SellingMenu } from '../types';
 import { fromPrice } from './cart';
 import { Urdu } from './shared';
 import { CategoryColorMark } from '../category-colors';
+import { isOutsideTiming, timingWindow, type LocalClock } from '../timing';
 
 /**
  * Left and centre of the Counter (docs/engineering/pos-2-contract.md 11.2):
@@ -15,8 +16,21 @@ import { CategoryColorMark } from '../category-colors';
  * search) and larger tiles (130 px) as in the approved design. The search box looks across all the
  * categories of the cached menu locally — no request. Keyboard:
  * "/" focuses the search, Enter in the search picks the first match.
+ * Mahir 3.4 (D-5): a tile outside its timing (on the Counter's server clock,
+ * re-rendered every minute by the page) is greyed "Abhi nahi · 07:00–11:30";
+ * only a holder of `menu.availability` can still tap it (the page asks first).
  */
-export function SellPanel({ menu, onPick }: { menu: SellingMenu; onPick: (item: SellingItem) => void }) {
+export function SellPanel({
+  menu,
+  onPick,
+  clock = null,
+  canSellOutside = false,
+}: {
+  menu: SellingMenu;
+  onPick: (item: SellingItem) => void;
+  clock?: LocalClock | null;
+  canSellOutside?: boolean;
+}) {
   const [categoryId, setCategoryId] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const searchRef = useRef<HTMLInputElement>(null);
@@ -121,20 +135,31 @@ export function SellPanel({ menu, onPick }: { menu: SellingMenu; onPick: (item: 
           <ul className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] items-start gap-3" aria-label="Menu items">
             {items.map(item => {
               const price = fromPrice(item);
+              const outside = isOutsideTiming(item.timing, clock) ? item.timing! : null;
               return (
                 <li key={item.id}>
                   <button
                     type="button"
                     onClick={() => onPick(item)}
+                    disabled={outside !== null && !canSellOutside}
                     data-testid={`tile-${item.id}`}
-                    className="flex min-h-[130px] w-full flex-col overflow-hidden rounded-card border border-line bg-canvas text-left text-ink shadow-card hover:bg-canvas-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus"
+                    data-outside={outside ? 'true' : undefined}
+                    title={outside ? (canSellOutside ? 'Time se bahar — tap karke phir bhi bech sakte hain' : 'Is waqt nahi bikta') : undefined}
+                    className={`flex min-h-[130px] w-full flex-col overflow-hidden rounded-card border border-line text-left shadow-card focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus ${
+                      outside ? 'bg-canvas-sunken text-ink-muted disabled:cursor-not-allowed' : 'bg-canvas text-ink hover:bg-canvas-hover'
+                    }`}
                   >
                     <span className="flex flex-1 flex-col gap-1 px-3.5 pb-2 pt-3">
                       <span className="text-[18px] font-bold leading-[1.3]">{item.name}</span>
                       <Urdu className="text-[16px] leading-snug text-ink-secondary">{item.name_ur}</Urdu>
                       {item.kind === 'DEAL' ? <span className="self-start rounded-full bg-info-50 px-2 text-[11px] font-semibold text-info-700">Deal</span> : null}
+                      {outside ? (
+                        <span className="text-[13px] font-semibold text-ink-secondary" data-testid="tile-outside">
+                          Abhi nahi · {timingWindow(outside)}
+                        </span>
+                      ) : null}
                     </span>
-                    <span className="flex flex-col items-end self-stretch whitespace-nowrap bg-canvas-hover px-3 py-2 text-[18px] font-extrabold leading-tight tabular-nums">
+                    <span className={`flex flex-col items-end self-stretch whitespace-nowrap px-3 py-2 text-[18px] font-extrabold leading-tight tabular-nums ${outside ? '' : 'bg-canvas-hover'}`}>
                       {price && item.sizes.length > 1 ? <span className="text-[12px] font-semibold text-ink-secondary">from</span> : null}
                       {price ? formatMoney(price) : ''}
                     </span>

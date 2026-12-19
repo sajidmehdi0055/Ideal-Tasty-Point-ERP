@@ -27,7 +27,11 @@ const MOVEMENT_LIST_SELECT = `
   SELECT sm.id, sm.item_id, sm.location_id, sm.movement_type, sm.quantity_delta, sm.reason, sm.created_at,
          sm.created_at::text AS created_at_text, sm.ledger_seq::text AS ledger_seq,
          im.item_code, im.item_name, um.name AS base_uom, sl.name AS location_name,
-         (SELECT pb.batch_number FROM production_batch pb WHERE pb.stock_movement_id = sm.id) AS batch_number,
+         CASE WHEN sm.movement_type LIKE 'PRODUCTION%' THEN COALESCE(
+           (SELECT pb.batch_number FROM production_batch pb WHERE pb.stock_movement_id = sm.id),
+           (SELECT pb.batch_number FROM production_batch_line pl JOIN production_batch pb ON pb.id = pl.batch_id WHERE pl.stock_movement_id = sm.id),
+           (SELECT pb.batch_number FROM production_batch_output po JOIN production_batch pb ON pb.id = po.batch_id WHERE po.stock_movement_id = sm.id))
+         END AS batch_number,
          (SELECT we.wastage_number FROM wastage_line wl JOIN wastage_entry we ON we.id = wl.wastage_id
           WHERE wl.stock_movement_id = sm.id) AS wastage_number
   FROM stock_movement sm

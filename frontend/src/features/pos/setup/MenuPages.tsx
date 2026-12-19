@@ -36,6 +36,8 @@ import { activeQuery, SEARCH_DEBOUNCE_MS } from './PlacesPages';
 import { plural } from '../../../lib/format';
 import { ErrorBanner, MenuStatusBadge, PosSetupScreen, UrduText } from './shared';
 import { useMenuVersion } from './use-menu-version';
+import { sameTiming } from '../timing';
+import { TimingBadge, TimingFields, timingDraftError, timingDraftOf, timingFromDraft, TIMING_OFF, type TimingDraft } from './timing-fields';
 
 export { PosSetupHome } from './shared';
 
@@ -133,6 +135,9 @@ function CategoryPanel({
   const canManage = can('menu.manage');
   const [dialog, setDialog] = useState<CategoryDialog | null>(null);
   const [color, setColor] = useState<CategoryColor | null>(null);
+  /** Mahir 3.4 (D-4): the category's timing in the form; its error shows after a Save attempt. */
+  const [timing, setTiming] = useState<TimingDraft>(TIMING_OFF);
+  const [timingTried, setTimingTried] = useState(false);
   const [busyId, setBusyId] = useState<string>();
   const [error, setError] = useState<string>();
   const [dragIndex, setDragIndex] = useState<number | null>(null);
@@ -145,6 +150,8 @@ function CategoryPanel({
 
   function openDialog(next: CategoryDialog) {
     setColor(next.kind === 'edit' ? categoryColorOf(next.row.color) : null);
+    setTiming(timingDraftOf(next.kind === 'edit' ? next.row.timing : null));
+    setTimingTried(false);
     setDialog(next);
   }
 
@@ -169,7 +176,8 @@ function CategoryPanel({
 
   async function save(values: NameFormValues) {
     if (dialog?.kind === 'create') {
-      const { data, menuVersion } = await createCategory({ ...values, ...(color ? { color } : {}) });
+      const sellTiming = timingFromDraft(timing);
+      const { data, menuVersion } = await createCategory({ ...values, ...(color ? { color } : {}), ...(sellTiming ? { timing: sellTiming } : {}) });
       onSaved(data, menuVersion);
       toast.success({ title: `${data.name} added` });
     } else if (dialog?.kind === 'edit') {
@@ -179,6 +187,7 @@ function CategoryPanel({
         ...(values.name_ur !== row.name_ur ? { name_ur: values.name_ur } : {}),
         ...(values.sort_order !== row.sort_order ? { sort_order: values.sort_order } : {}),
         ...(color !== categoryColorOf(row.color) ? { color } : {}),
+        ...(sameTiming(timingFromDraft(timing), row.timing) ? {} : { timing: timingFromDraft(timing) }),
       };
       if (Object.keys(patch).length > 0) {
         const { data, menuVersion } = await updateCategory(row.id, patch);
@@ -291,6 +300,8 @@ function CategoryPanel({
                     <span className="block truncate">{row.name}</span>
                   </span>
                   <UrduText className="truncate">{row.name_ur}</UrduText>
+                  {/* Mahir 3.4 (D-4): the category's selling days and hours, when it has them. */}
+                  <TimingBadge timing={row.timing} />
                 </span>
                 <span className="flex shrink-0 items-center gap-1">
                   {row.active ? <span className="text-[12px] tabular-nums text-ink-muted">{row.active_item_count}</span> : <Badge>Off</Badge>}
@@ -354,7 +365,15 @@ function CategoryPanel({
           maxName={80}
           withUrdu
           initial={dialog.kind === 'edit' ? dialog.row : undefined}
-          extraDirty={color !== (dialog.kind === 'edit' ? categoryColorOf(dialog.row.color) : null)}
+          extraDirty={
+            color !== (dialog.kind === 'edit' ? categoryColorOf(dialog.row.color) : null) ||
+            !sameTiming(timing.on ? timingFromDraft(timing) : null, dialog.kind === 'edit' ? dialog.row.timing : null) ||
+            (timing.on && timingDraftError(timing) !== null)
+          }
+          extraCheck={() => {
+            setTimingTried(true);
+            return timingDraftError(timing) === null;
+          }}
           submitLabel={dialog.kind === 'create' ? 'Add category' : 'Save'}
           onSubmit={save}
           onOpenExisting={existingId => {
@@ -364,6 +383,11 @@ function CategoryPanel({
           onClose={() => setDialog(null)}
         >
           <CategoryColorPicker value={color} onChange={setColor} />
+          <div className="flex flex-col gap-1.5">
+            <span className="text-[13px] font-semibold text-ink">Timing</span>
+            <p className="text-[12px] text-ink-muted">Category ki har cheez kis din, kis waqt bikegi (jis item ka apna waqt ho, us par woh lagega).</p>
+            <TimingFields value={timing} onChange={setTiming} error={timingTried ? timingDraftError(timing) : null} />
+          </div>
         </NameFormDialog>
       ) : null}
       {dialog?.kind === 'off' ? (

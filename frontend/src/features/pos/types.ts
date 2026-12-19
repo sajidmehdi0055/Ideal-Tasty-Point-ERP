@@ -1,4 +1,5 @@
 import type { OrderType } from './order-types';
+import type { SellTiming } from './timing';
 
 /**
  * POS-1 shapes — docs/engineering/pos-1-contract.md section 5.2 verbatim
@@ -38,6 +39,8 @@ export interface CategoryRow {
   id: string; name: string; name_ur: string | null; sort_order: number; active: boolean;
   /** Mahir 3.1 (D-6): one of the 10 colour keys, or null (today's look). */
   color: CategoryColor | null;
+  /** Mahir 3.4 (D-4): the category's own selling days and hours, or null (sold all the time); absent from an older server. */
+  timing?: SellTiming | null;
   active_item_count: number; // active items and deals in it
   created_at: string; updated_at: string;
 }
@@ -78,6 +81,8 @@ export interface MenuItem extends Omit<MenuItemRow, 'size_count' | 'price_from' 
   sizes: MenuSize[]; // all sizes, active first, then sort_order, name
   addon_groups: ItemAddonGroupLink[]; // active links only, in order ([] for a deal)
   deal_parts: DealPart[] | null; // active parts in order; null for an ITEM
+  /** Mahir 3.4 (D-4): the item's / deal's OWN timing (not its category's), or null; absent from an older server. */
+  timing?: SellTiming | null;
   created_at: string;
 }
 export interface AddonRow { id: string; name: string; name_ur: string | null; price: Money; sort_order: number; active: boolean }
@@ -132,6 +137,8 @@ export interface SellingItem {
   sizes: SellingSize[];
   addon_group_ids: string[];
   deal_parts: SellingDealPart[] | null;
+  /** Mahir 3.4 (D-5): the timing that applies (own, else its category's), or null = always; absent from a menu cached before 3.4. */
+  timing?: SellTiming | null;
 }
 export interface SellingCategory {
   id: string; name: string; name_ur: string | null;
@@ -162,8 +169,9 @@ export interface SetupInput { name: string; name_ur?: string | null; letter?: st
 export interface SetupPatch { name?: string; name_ur?: string | null; letter?: string | null; sort_order?: number; active?: boolean }
 /** RCP-1 8.6: `PATCH /api/pos/departments/:id` also takes the stock location (or null to clear it). */
 export interface DepartmentPatch extends SetupPatch { stock_location_id?: string | null }
-export interface CategoryInput { name: string; name_ur?: string | null; sort_order?: number; color?: CategoryColor | null }
-export interface CategoryPatch { name?: string; name_ur?: string | null; sort_order?: number; active?: boolean; color?: CategoryColor | null }
+/** Mahir 3.4 (D-4): `timing` absent = unchanged, null = removed. */
+export interface CategoryInput { name: string; name_ur?: string | null; sort_order?: number; color?: CategoryColor | null; timing?: SellTiming | null }
+export interface CategoryPatch { name?: string; name_ur?: string | null; sort_order?: number; active?: boolean; color?: CategoryColor | null; timing?: SellTiming | null }
 /** Mahir 3.1 (D-7): `PUT /api/pos/menu/categories/order`, 1 … 500 rows, each id once. */
 export interface CategoryOrderInput { categories: { id: string; sort_order: number }[] }
 
@@ -176,6 +184,7 @@ export interface CreateItem {
   sizes?: SizeInput[]; // 1 … 20, names unique (ignoring case)
   price?: Money; // → one size "Regular"
   addon_group_ids?: string[]; // 0 … 20, active groups
+  timing?: SellTiming | null; // Mahir 3.4 (D-4)
 }
 export interface DealPartInput {
   id?: string; // PUT only: an existing active part of this deal (kept, edited); absent = new part
@@ -189,10 +198,13 @@ export interface CreateDeal {
   category_id: string; sort_order?: number;
   price: Money; // → its one size "Regular"
   parts: DealPartInput[]; // 1 … 20
+  timing?: SellTiming | null; // Mahir 3.4 (D-4)
 }
 export interface ItemPatch {
   code?: string | null; name?: string; name_ur?: string | null; category_id?: string;
   department_id?: string; sort_order?: number; active?: boolean;
+  /** Mahir 3.4 (D-4): absent = unchanged, null = removed. */
+  timing?: SellTiming | null;
 }
 export interface SizePatch { name?: string; name_ur?: string | null; sort_order?: number; active?: boolean; variant_id?: string | null }
 
@@ -393,12 +405,16 @@ export interface CartItemLine {
   addon_ids?: string[]; // 0 … 10, each once
   instruction?: string | null;
   expected_line_total: Money; // (size price + add-ons) × quantity, as shown
+  /** Mahir 3.4 (D-6): sell this line outside its timing (needs `menu.availability`); sent only when true. */
+  sell_outside_time?: true;
 }
 export interface CartDealLine {
   kind: 'DEAL'; item_id: string;
   quantity: number; // 1 … 99 (deals)
   parts: DealPartChoice[]; // 1 … 40 entries
   expected_line_total: Money; // deal price × quantity + Σ part quantity × (option extra + add-ons) (Mahir 3.2 D-4)
+  /** Mahir 3.4 (D-6): sell this deal outside its timing (needs `menu.availability`); sent only when true. */
+  sell_outside_time?: true;
 }
 export interface DealPartChoice {
   part_id: string;

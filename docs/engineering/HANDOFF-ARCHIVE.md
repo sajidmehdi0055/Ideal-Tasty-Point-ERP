@@ -1,5 +1,48 @@
 # Handoff Archive
 
+## Mahir slice 1.8 discount popup with manager password — fast-forwarded to main f6d21c4
+
+Date: 2026-12-19. Branch `feat/mahir-1.8-discount-popup` (+ `feat/mahir-1.8-fe`): docs 4d18949 → backend d27346b → main merges 64bfe3d / 003bd37 / 187cd94 → frontend f750544, 09f8af1 → review fixes f997ead → main merge f6d21c4 (5.2). Migration renumbered 202612280010 → 310060 → 310090 → 310100. Authority: ERP-ROADMAP 4a Phase 1; PKQ-91; owner resumed Counter work "han kro" (Anas, 2026-12-19 01:26 PKT). Merge under AGENTS.md by the Master.
+
+## What
+
+- Backend: identity port verifyApprover (scrypt + lockout, dummy check for unknown users, per-cashier SlidingWindowLimiter hit/release), COUNTER discount mode on POS-5 discounts, order create / Pay & Send with discount.approver, withoutApproverPassword for request hashes, APPROVER_* error codes, audit type, migration 202612310100 (widens checks only; Down refuses with 1.8 rows), shared src/http/request-meta.ts.
+- Frontend: approvals/ApproverFields.tsx, ApproverDialog.tsx, use-approver-entry.ts (one shared hook for both popups), DiscountDialog "Request bhejein" / "Manager se pakka", CartPanel badge "Manager approval needed", PosPage / PayDialog send paths, send-store strips the password.
+- Tests in other slices' files only for the migration order (item, uom-brand-pack, pos5-migration, pos6-db, wastage-db, recipe-tools).
+
+## Verification and review
+
+Node 24, throwaway PostgreSQL 16. Money + authentication: separate reviewers on 187cd94 — Security PASS WITH NOTES (MINOR throttle not atomic; MINOR POS imported requestMeta from identity), QA FAIL (BLOCKER: wastage Down test assumed 0070 newest; 9 mutations killed). Fixed in f997ead; combined re-check PASS WITH NOTES on f6d21c4: backend unit 1306, integration 1027 (80 files), frontend 1787, typecheck / lint / build both sides. Reviewers are Claude agents like the implementers.
+
+## Notes / later
+
+- Migration 0080 was reserved for Recipe 5.4, but 0100 is now applied: 5.4 must take a number above 0100 (node-pg-migrate order check).
+- Button reads "Manager se pakka" (owner design) instead of the contract's "Manzoor karein".
+- Per-cashier limit lives in one API process (accepted, S-5). Timing differs slightly between refusal paths, like login.
+- NOTE: unit test "a success does not count" does not assert the answers after the success (integration test covers it).
+- No running-app screenshots taken.
+
+
+## Mahir slice 5.2 recipe tools — fast-forwarded to main 9cbe33b
+
+Date: 2026-12-18. Branch `feat/mahir-5-recipe-production` (contract 174a12d → build 9cbe33b). Authority: ERP-ROADMAP 4a Phase 5; design OK "ok start". Merge under AGENTS.md by the Master.
+
+## What
+
+- Backend: migration 202612310090_inventory_recipe_tools.sql (+Down, refuses with data), grants, shared branch-named-list (domain / service / persistence / routes) with Item categories as one configuration, recipe-group.ts, evaluate-recipes.ts (import), templates + README section.
+- Frontend: catalog-settings/categories named-list.ts (shared panel / dialog), recipes RecipeGroups.tsx, ScaleDialog.tsx, CopyFromDialog / editor / list changes, data-import kinds menu_recipes / batch_recipes, public/import-templates.
+- Docs: contract 5.2.
+
+## Verification and review
+
+Node 24, throwaway PostgreSQL 16. 9cbe33b: backend unit 1293, integration 1015/1015 serial, db:reference --check up to date, frontend 1757, typecheck / lint / build. Combined QA + Security (not money) PASS WITH NOTES (1 NIT, 3 NOTE; mutation checks caught). Reviewers are Claude too (same provider).
+
+## Notes / later
+
+- Batch-to-batch copy multiplies the output but keeps extra cost, so unit cost changes — owner to know.
+- Demo loader skips the recipe import kinds (demo set has no menu).
+- Owner to check on the test copy (needs migrations up to 202612310090, owner approval).
+
 ## Mahir slice 5.5 wastage — fast-forwarded to main cca9d8d
 
 Date: 2026-12-18. Branch `feat/mahir-5-recipe-production` (contract c7aa3a5 → build cb1ecf1 → main merges e2d9aa1 / 383cf68 → review MAJOR fix 99500de → main merge cca9d8d). Authority: ERP-ROADMAP 4a Phase 5; PKQ-111. Merge under AGENTS.md by the Master.

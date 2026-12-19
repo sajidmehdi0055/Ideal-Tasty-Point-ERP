@@ -1,3 +1,4 @@
+import type { LocalClock } from '../timing';
 import type { HistoryOrder, HistoryOrderLine, Money } from '../types';
 import { describeEntry, entryProblem, extraKey, LINE_QUANTITY_MAX, newEntryKey, offeredAddons, type CartDealPartEntry, type CartEntry, type MenuIndex } from './cart';
 
@@ -10,6 +11,8 @@ import { describeEntry, entryProblem, extraKey, LINE_QUANTITY_MAX, newEntryKey, 
  * sizes, add-ons or deals no longer on sale are left out and named. Mahir 3.3
  * (D-3): a line whose add-ons now break a group rule is kept, marked on the
  * cart (cart.ts ADDON_RULE, Send waits) and counted, for the cashier to fix.
+ * Mahir 3.4 (D-6): with the Counter's clock, a line outside its timing now is
+ * kept, marked (cart.ts OUTSIDE_TIME) and counted the same way.
  */
 export interface RepeatResult {
   entries: CartEntry[];
@@ -19,6 +22,8 @@ export interface RepeatResult {
   skipped: string[];
   /** Mahir 3.3: lines kept whose add-ons break a group rule today (fixed by tapping the line). */
   ruleBroken: number;
+  /** Mahir 3.4: lines kept that are outside their timing now (removed, or sold outside time with `menu.availability`). */
+  outsideTime: number;
 }
 
 function lineName(line: HistoryOrderLine): string {
@@ -51,7 +56,7 @@ function partsOf(order: Pick<HistoryOrder, 'lines'>, at: number): HistoryOrderLi
 }
 
 /** Mahir 1.6 (F-3): a held order's lines (`drafts.ts` `draftLines`) are rebuilt by the same code. */
-export function repeatOrder(order: Pick<HistoryOrder, 'lines'>, index: MenuIndex): RepeatResult {
+export function repeatOrder(order: Pick<HistoryOrder, 'lines'>, index: MenuIndex, clock: LocalClock | null = null): RepeatResult {
   const entries: CartEntry[] = [];
   const skipped: string[] = [];
   order.lines.forEach((line, at) => {
@@ -110,7 +115,8 @@ export function repeatOrder(order: Pick<HistoryOrder, 'lines'>, index: MenuIndex
   });
   const changed = entries.filter(entry => describeEntry(entry, index).priceNote !== null).length;
   const ruleBroken = entries.filter(entry => entryProblem(entry, index) === 'ADDON_RULE').length;
-  return { entries, changed, skipped, ruleBroken };
+  const outsideTime = entries.filter(entry => entryProblem(entry, index, clock) === 'OUTSIDE_TIME').length;
+  return { entries, changed, skipped, ruleBroken, outsideTime };
 }
 
 /**
@@ -125,6 +131,7 @@ export function repeatNotice(result: RepeatResult, since: 'order' | 'hold'): str
     result.ruleBroken > 0
       ? `${result.ruleBroken} line${result.ruleBroken === 1 ? '' : 's'}: add-on ka qaida poora nahi — line par tap karke theek karein, phir bhejein.`
       : null,
+    result.outsideTime > 0 ? `${result.outsideTime} line${result.outsideTime === 1 ? '' : 's'}: abhi in ka waqt nahi (time se bahar) — line par nishan.` : null,
   ].filter((part): part is string => part !== null);
   return parts.length > 0 ? parts.join(' ') : null;
 }

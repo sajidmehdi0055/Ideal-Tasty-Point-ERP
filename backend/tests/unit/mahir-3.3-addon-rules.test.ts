@@ -99,6 +99,8 @@ describe('the cart rule (D-3: ADDON_RULE_BROKEN)', () => {
       [id(21), [{ addon_group_id: SAUCE, min_select: 1, max_select: 2 }, { addon_group_id: DIP, min_select: 0, max_select: 1 }]],
       [id(22), [{ addon_group_id: SAUCE, min_select: 1, max_select: 2 }]],
     ]),
+    timings: new Map(),
+    clock: { iso_day: 1, minute: 0 },
   });
   const burger = (addons: number[], quantity = 1) =>
     ({ kind: 'ITEM' as const, size_id: id(11), quantity, addon_ids: addons.map(id), expected_line_total: `${(850 + 10 * addons.length) * quantity}.00` });

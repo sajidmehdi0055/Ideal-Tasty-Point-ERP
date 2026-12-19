@@ -64,7 +64,9 @@ export function identityApp(config: IdentityConfig = testConfig, authProvider?: 
       list: vi.fn(), summary: vi.fn(), detail: vi.fn(), save: vi.fn(), versions: vi.fn(), review: vi.fn(), changes: vi.fn(), decide: vi.fn(),
       withdraw: vi.fn(), rates: vi.fn(), setGroup: vi.fn(),
     } satisfies RecipeRepository,
-    productionRepository: { record: vi.fn(), reverse: vi.fn(), list: vi.fn(), get: vi.fn(), items: vi.fn() } satisfies ProductionRepository,
+    productionRepository: {
+      create: vi.fn(), edit: vi.fn(), finalize: vi.fn(), cancel: vi.fn(), reverse: vi.fn(), list: vi.fn(), get: vi.fn(), items: vi.fn(), plan: vi.fn(),
+    } satisfies ProductionRepository,
     wastageRepository: { create: vi.fn(), decide: vi.fn(), list: vi.fn(), exportRows: vi.fn(), summary: vi.fn(), preview: vi.fn(), get: vi.fn() } satisfies WastageRepository,
     identity: { repository, config, clock: () => new Date(clock.now.getTime()), ...(options.quickTestLogin ? { quickTestLogin: true } : {}) },
     ...(authProvider ? { authProvider } : {}),

@@ -2,6 +2,7 @@ import { addonRule, ruleStatus, type AddonRule } from '../addon-rules';
 import { formatMoney, fromPaisa, toPaisa } from '../money';
 import { COVERS_RANGE_MESSAGE, REMARK_TOO_LONG } from '../messages';
 import { COVERS_MAX, COVERS_MIN, isDeliveryLike, ORDER_REFERENCE_MAX, type OrderType } from '../order-types';
+import { isOutsideTiming, type LocalClock } from '../timing';
 import type {
   CartDealLine,
   CartItemLine,
@@ -39,6 +40,8 @@ export interface CartItemEntry {
   quantity: number;
   /** Prices when added: `size:<id>` / `addon:<id>` → price. */
   seen: Record<string, Money>;
+  /** Mahir 3.4 (D-6): sold outside its timing by a holder of `menu.availability` (sent as `sell_outside_time`). */
+  outsideTime?: true;
 }
 
 export interface CartDealPartEntry {
@@ -58,6 +61,8 @@ export interface CartDealEntry {
   parts: CartDealPartEntry[];
   /** Prices when added: `deal:<item id>`, `extra:<part id>:<size id>` (Mahir 3.2) and `addon:<id>` → price. */
   seen: Record<string, Money>;
+  /** Mahir 3.4 (D-6): sold outside its timing by a holder of `menu.availability` (sent as `sell_outside_time`). */
+  outsideTime?: true;
 }
 
 export type CartEntry = CartItemEntry | CartDealEntry;
@@ -263,13 +268,14 @@ export function snapshotPrices(entry: Omit<CartItemEntry, 'seen'> | Omit<CartDea
 // ---------------------------------------------------------------------------
 // Checking an entry against the current menu
 // ---------------------------------------------------------------------------
-export type EntryProblem = 'NOT_AVAILABLE' | 'DEAL_CHANGED' | 'ADDON_RULE';
+export type EntryProblem = 'NOT_AVAILABLE' | 'DEAL_CHANGED' | 'ADDON_RULE' | 'OUTSIDE_TIME';
 
 /** What a cart line with a problem says (also the text of the server's refusal of that line). */
 export const ENTRY_PROBLEM_TEXT: Record<EntryProblem, string> = {
   NOT_AVAILABLE: 'Not available today',
   DEAL_CHANGED: 'This deal changed on the menu — remove it and add it again',
   ADDON_RULE: 'Add-on ka qaida poora nahi — line par tap karke add-on theek karein',
+  OUTSIDE_TIME: 'Abhi is ka waqt nahi (time se bahar) — line hatayein',
 };
 
 /**
@@ -278,9 +284,18 @@ export const ENTRY_PROBLEM_TEXT: Record<EntryProblem, string> = {
  * NOT_AVAILABLE; a deal whose parts no longer match (a part added, removed
  * or its quantity changed) → DEAL_CHANGED; Mahir 3.3 (D-3): an add-on group's
  * count outside its min … max (e.g. a held draft from before the rule) →
- * ADDON_RULE, fixed by opening the line. All block Send.
+ * ADDON_RULE, fixed by opening the line. Mahir 3.4 (D-6): with the Counter's
+ * clock, an ITEM or DEAL outside the timing that applies to it (a deal's parts
+ * follow the deal) → OUTSIDE_TIME, unless the line is sold outside its time
+ * (`outsideTime`). All block Send.
  */
-export function entryProblem(entry: CartEntry, index: MenuIndex): EntryProblem | null {
+export function entryProblem(entry: CartEntry, index: MenuIndex, clock: LocalClock | null = null): EntryProblem | null {
+  const problem = menuProblem(entry, index);
+  if (problem !== null || entry.outsideTime) return problem;
+  return isOutsideTiming(index.items.get(entry.itemId)?.timing, clock) ? 'OUTSIDE_TIME' : null;
+}
+
+function menuProblem(entry: CartEntry, index: MenuIndex): EntryProblem | null {
   if (entry.kind === 'ITEM') {
     const found = index.sizes.get(entry.sizeId);
     if (!found || found.item.id !== entry.itemId) return 'NOT_AVAILABLE';
@@ -334,8 +349,8 @@ function addonName(index: MenuIndex, id: string): string {
   return index.addons.get(id)?.name ?? 'Add-on no longer offered';
 }
 
-export function describeEntry(entry: CartEntry, index: MenuIndex): EntryView {
-  const problem = entryProblem(entry, index);
+export function describeEntry(entry: CartEntry, index: MenuIndex, clock: LocalClock | null = null): EntryView {
+  const problem = entryProblem(entry, index, clock);
   const current = lineTotalWith(entry, menuPrices(index));
   const before = lineTotalWith(entry, seenPrices(entry));
   const priceNote =
@@ -461,6 +476,7 @@ export function toCartLine(entry: CartEntry, index: MenuIndex): CartLine {
     if (entry.addonIds.length > 0) line.addon_ids = [...entry.addonIds];
     const instruction = cleanInstruction(entry.instruction);
     if (instruction) line.instruction = instruction;
+    if (entry.outsideTime) line.sell_outside_time = true;
     return line;
   }
   const parts = entry.parts
@@ -473,6 +489,7 @@ export function toCartLine(entry: CartEntry, index: MenuIndex): CartLine {
       return part;
     });
   const line: CartDealLine = { kind: 'DEAL', item_id: entry.itemId, quantity: entry.quantity, parts, expected_line_total: total };
+  if (entry.outsideTime) line.sell_outside_time = true;
   return line;
 }
 
