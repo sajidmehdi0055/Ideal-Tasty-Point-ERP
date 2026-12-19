@@ -9,8 +9,8 @@ import { can, NO_PERMISSION_MESSAGE } from '../../../lib/auth-types';
 import { formatTime } from '../../../lib/format';
 import { downloadDayCsv, getBillSettings, getDayReport, listDays } from '../api';
 import { STAGE_TEXT } from '../approvals/parts';
-import { APPROVER_TEXT, describePosError, unpaidPrintText } from '../messages';
-import { formatMoney, paisaOf } from '../money';
+import { APPROVER_TEXT, BANK_TEXT, describePosError, unpaidPrintText } from '../messages';
+import { bankRowsOf, formatMoney, paisaOf, sumMoney } from '../money';
 import { ORDER_TYPE_LABELS } from '../order/shared';
 import { PrintPortal, usePrintOnce } from '../pay/receipt/print';
 import type { BillSettings, BusinessDay, DayReport, DayReportSection, DayReportStockLinks, Money, SalesRow } from '../types';
@@ -299,6 +299,20 @@ export function ReportTable<T>({ label, columns, rows, rowKey, totals }: { label
 
 const num = (value: Money) => Number(paisaOf(value));
 
+/** Mahir 1.9 (F-9): the "Bank (total)" row under the per-bank lines (undefined without a bank). */
+function bankTotalCells(rows: DayReport['money']['by_method']): ReactNode[] | undefined {
+  const banks = bankRowsOf(rows);
+  if (banks.length === 0) return undefined;
+  return [
+    <span key="label" data-testid="bank-total">{BANK_TEXT.bankTotal}</span>,
+    money(sumMoney(banks.map(row => row.received))),
+    money(sumMoney(banks.map(row => row.refunded))),
+    money(sumMoney(banks.map(row => row.net))),
+    banks.reduce((sum, row) => sum + row.parts, 0),
+    money(sumMoney(banks.map(row => row.from_riders))),
+  ];
+}
+
 function salesColumns<T extends SalesRow>(first: Column<T>): Column<T>[] {
   return [
     first,
@@ -323,6 +337,7 @@ const printedFlag = (print: { printed_at: string; total: Money } | null) =>
 function ReportBody({ report, seesCustomers }: { report: DayReport; seesCustomers: boolean }) {
   const { sales, money: cash, actions, items, outstanding } = report;
   const open = report.day.status === 'OPEN';
+  const bankTotals = bankTotalCells(cash.by_method);
   return (
     <div className="flex flex-col gap-5">
       <Card title="1 · Sales — by POS, cashier and order type" testId="report-sales">
@@ -362,6 +377,7 @@ function ReportBody({ report, seesCustomers }: { report: DayReport; seesCustomer
             { key: 'parts', label: 'Payments', numeric: true, sort: row => row.parts, render: row => row.parts },
             { key: 'riders', label: 'From riders', numeric: true, sort: row => num(row.from_riders), render: row => money(row.from_riders) },
           ]}
+          {...(bankTotals ? { totals: bankTotals } : {})}
         />
         {cash.refunded_as_cash.length > 0 ? (
           <div data-testid="refunded-as-cash">
