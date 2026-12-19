@@ -6,25 +6,50 @@ import { formatDateTime, formatQuantity } from '../../../lib/format';
 import { lineName, lineUnit, unlabelledIds, type ItemLookup } from '../item-lookup';
 import { describeStockError } from '../format';
 import { getReceipt } from './api';
-import { formatPlainDate } from './helpers';
+import { BillFiles } from './components/BillFiles';
+import { formatGrNumber, formatPlainDate, formatRsText } from './helpers';
 import type { PackLookup } from './pack-lookup';
-import type { GoodsReceipt, GoodsReceiptSummary } from './types';
+import {
+  PAYMENT_METHOD_LABELS,
+  PAYMENT_STATUS_LABELS,
+  type BillFile,
+  type GoodsReceipt,
+  type GoodsReceiptSummary,
+  type PaymentStatus,
+  type PurchaseBillView,
+} from './types';
+
+/** What the detail needs from a list row (a receipt row, or a purchase bill row with `receipt_id` as `id`). */
+export type ReceiptHeader = Pick<GoodsReceiptSummary, 'id' | 'receipt_date' | 'supplier_name' | 'po_number'>;
+
+const STATUS_TONES: Record<PaymentStatus, 'danger' | 'warning' | 'success'> = { UNPAID: 'danger', PARTLY: 'warning', PAID: 'success' };
+
+/** Mahir 4.2: Unpaid / Kuch diya / Paid. */
+export function PaymentStatusBadge({ status }: { status: PaymentStatus }) {
+  return (
+    <Badge tone={STATUS_TONES[status]} dot>
+      {PAYMENT_STATUS_LABELS[status]}
+    </Badge>
+  );
+}
 
 type DetailState = { status: 'loading' } | { status: 'error'; message: string } | { status: 'live'; receipt: GoodsReceipt };
 
 interface ReceiptDetailDialogProps {
-  summary: GoodsReceiptSummary;
+  summary: ReceiptHeader;
   /** "Main Store › Freezer 1" for the receipt's location. */
   locationLabel: string;
   items: ItemLookup;
   packs: PackLookup;
   /** An older server sent lines without names: the page then reads the pack lookups for the labels. */
   onUnlabelled?: () => void;
+  /** Mahir 4.2: a file was added to the bill (the bills list updates its row). */
+  onBillChanged?: (bill: PurchaseBillView) => void;
   onClose: () => void;
 }
 
 /** Read-only receipt with its lines (`GET /api/inventory/receipts/:id`). Receipts are never edited (ADR-0009 O-04). */
-export function ReceiptDetailDialog({ summary, locationLabel, items, packs, onUnlabelled, onClose }: ReceiptDetailDialogProps) {
+export function ReceiptDetailDialog({ summary, locationLabel, items, packs, onUnlabelled, onBillChanged, onClose }: ReceiptDetailDialogProps) {
   const [state, setState] = useState<DetailState>({ status: 'loading' });
   const [retry, setRetry] = useState(0);
   const can = useCan();
@@ -54,6 +79,13 @@ export function ReceiptDetailDialog({ summary, locationLabel, items, packs, onUn
 
   const title = `Receipt · ${formatPlainDate(summary.receipt_date)} · ${summary.supplier_name}`;
 
+  function filesAdded(added: BillFile[]) {
+    if (state.status !== 'live' || !state.receipt.bill) return;
+    const bill = { ...state.receipt.bill, files: [...state.receipt.bill.files, ...added] };
+    setState({ status: 'live', receipt: { ...state.receipt, bill } });
+    onBillChanged?.(bill);
+  }
+
   let body;
   if (state.status === 'loading') body = <LoadingState label="Loading receipt…" rows={3} />;
   else if (state.status === 'error') {
@@ -70,7 +102,13 @@ export function ReceiptDetailDialog({ summary, locationLabel, items, packs, onUn
   } else {
     const { receipt } = state;
     // Mahir 4.1 F-5: cost columns only for item.cost.view, and only when the server sent the figures.
+    // The landed unit cost (4.2: cost.unit_rate) only for item.cost.view, and only when the server sent the figures.
     const showCost = can('item.cost.view') && receipt.lines.some(line => line.cost);
+    // Mahir 4.2 F-2: amounts and the bill's shares when the server sent them (purchase.view).
+    const showAmount = receipt.lines.some(line => line.amount !== undefined);
+    const showShares = receipt.lines.some(line => line.bill_shares);
+    const { bill } = receipt;
+    const extraColumns = (showAmount ? 1 : 0) + (showShares ? 3 : 0) + (showCost ? 2 : 0);
     body = (
       <div className="flex flex-col gap-4">
         <dl className="grid grid-cols-[130px_1fr] gap-x-2 gap-y-2 rounded-control bg-canvas-sunken px-3.5 py-3 text-xs leading-[normal]">
@@ -90,8 +128,10 @@ export function ReceiptDetailDialog({ summary, locationLabel, items, packs, onUn
           <dd className="text-[13px] font-medium text-ink">{formatDateTime(receipt.created_at)}</dd>
         </dl>
 
+        {bill ? <BillBlock bill={bill} /> : null}
+
         <div className="overflow-x-auto rounded-control border border-line">
-          <table className={`w-full text-left text-xs ${showCost ? 'min-w-[760px]' : 'min-w-[540px]'}`}>
+          <table className="w-full text-left text-xs" style={{ minWidth: `${540 + extraColumns * 100}px` }}>
             <caption className="sr-only">Receipt lines</caption>
             <thead className="bg-canvas-sunken text-[11px] font-semibold uppercase tracking-wide text-ink-muted">
               <tr>
@@ -110,10 +150,28 @@ export function ReceiptDetailDialog({ summary, locationLabel, items, packs, onUn
                 <th scope="col" className="px-3 py-2 text-right">
                   Rate / pack
                 </th>
-                {showCost ? (
+                {showAmount ? (
+                  <th scope="col" className="px-3 py-2 text-right">
+                    Amount
+                  </th>
+                ) : null}
+                {showShares ? (
                   <>
                     <th scope="col" className="px-3 py-2 text-right">
-                      Unit rate
+                      Discount share
+                    </th>
+                    <th scope="col" className="px-3 py-2 text-right">
+                      Tax share
+                    </th>
+                    <th scope="col" className="px-3 py-2 text-right">
+                      Charges share
+                    </th>
+                  </>
+                ) : null}
+                {showCost ? (
+                  <>
+                    <th scope="col" className="bg-primary-50 px-3 py-2 text-right text-primary-700">
+                      Asal qeemat / unit
                     </th>
                     <th scope="col" className="px-3 py-2 text-right">
                       Avg cost: pehle → baad
@@ -145,10 +203,28 @@ export function ReceiptDetailDialog({ summary, locationLabel, items, packs, onUn
                       {formatQuantity(line.base_quantity).text} {unit}
                     </td>
                     <td className="px-3 py-2 text-right tabular-nums text-ink">{formatQuantity(line.rate).text}</td>
+                    {showAmount ? (
+                      <td className="px-3 py-2 text-right tabular-nums text-ink">{line.amount ? formatRsText(line.amount) : '—'}</td>
+                    ) : null}
+                    {showShares ? (
+                      line.bill_shares ? (
+                        <>
+                          <td className="px-3 py-2 text-right tabular-nums text-ink-secondary">{formatRsText(line.bill_shares.discount_share)}</td>
+                          <td className="px-3 py-2 text-right tabular-nums text-ink-secondary">{formatRsText(line.bill_shares.tax_share)}</td>
+                          <td className="px-3 py-2 text-right tabular-nums text-ink-secondary">{formatRsText(line.bill_shares.charges_share)}</td>
+                        </>
+                      ) : (
+                        <>
+                          <td className="px-3 py-2 text-right text-ink-muted">—</td>
+                          <td className="px-3 py-2 text-right text-ink-muted">—</td>
+                          <td className="px-3 py-2 text-right text-ink-muted">—</td>
+                        </>
+                      )
+                    ) : null}
                     {showCost ? (
                       line.cost ? (
                         <>
-                          <td className="px-3 py-2 text-right tabular-nums text-ink-secondary" title={formatQuantity(line.cost.unit_rate).full}>
+                          <td className="bg-primary-50 px-3 py-2 text-right tabular-nums font-semibold text-ink" title={formatQuantity(line.cost.unit_rate).full}>
                             {formatQuantity(line.cost.unit_rate).text}
                             {unit ? <span className="text-ink-muted"> / {unit}</span> : null}
                           </td>
@@ -172,6 +248,22 @@ export function ReceiptDetailDialog({ summary, locationLabel, items, packs, onUn
           </table>
         </div>
 
+        {showCost && bill ? (
+          <p className="text-[11px] leading-[15px] text-ink-muted">
+            Asal qeemat = rate − discount ka hissa + kiraye ka hissa, per base unit; tax is kept apart. The average cost is made from it.
+          </p>
+        ) : null}
+
+        {bill ? (
+          <BillFiles
+            billId={bill.id}
+            label={formatGrNumber(bill.gr_number)}
+            files={bill.files}
+            canAdd={can('receipt.create') && can('purchase.view')}
+            onAdded={filesAdded}
+          />
+        ) : null}
+
         <p className="flex gap-2 text-xs leading-[17px] text-ink-muted">
           <InfoIcon className="mt-px h-3.5 w-3.5 shrink-0" />
           Receipts are final and cannot be edited or deleted. To correct a quantity, use Adjust on the item's balance in the
@@ -185,5 +277,41 @@ export function ReceiptDetailDialog({ summary, locationLabel, items, packs, onUn
     <Modal open size="medium" title={title} onClose={onClose} footer={<Button variant="secondary" onClick={onClose}>Close</Button>}>
       {body}
     </Modal>
+  );
+}
+
+/** Mahir 4.2 F-2: the bill's figures as the server saved them. */
+function BillBlock({ bill }: { bill: PurchaseBillView }) {
+  const row = (label: string, value: string, strong = false) => (
+    <div className="flex items-baseline justify-between gap-3">
+      <dt className="text-ink-muted">{label}</dt>
+      <dd className={`tabular-nums ${strong ? 'text-[14px] font-extrabold text-ink' : 'text-[13px] font-medium text-ink'}`}>{value}</dd>
+    </div>
+  );
+  return (
+    <section aria-label="Purchase bill" className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <dl className="flex flex-col gap-1.5 rounded-control border border-line px-3.5 py-3 text-xs">
+        {row('GR no.', formatGrNumber(bill.gr_number))}
+        {row('Items ki raqam', formatRsText(bill.items_amount))}
+        {row(bill.discount_type === 'PERCENT' ? `Discount (${bill.discount_value}%)` : 'Discount', formatRsText(bill.discount_amount))}
+        {row('Tax (GST)', formatRsText(bill.tax_amount))}
+        {row('Kiraya / doosre kharche', formatRsText(bill.other_charges))}
+        <div className="border-t border-line pt-1.5">{row('Bill total', formatRsText(bill.bill_total), true)}</div>
+      </dl>
+      <dl className="flex flex-col gap-1.5 rounded-control border border-line px-3.5 py-3 text-xs">
+        <div className="flex items-baseline justify-between gap-3">
+          <dt className="text-ink-muted">Payment</dt>
+          <dd>
+            <PaymentStatusBadge status={bill.payment_status} />
+          </dd>
+        </div>
+        {row('Diya', formatRsText(bill.amount_paid))}
+        {row('Kaise', bill.payment_method ? PAYMENT_METHOD_LABELS[bill.payment_method] : '—')}
+        <div className="flex items-baseline justify-between gap-3 font-bold text-warning-700">
+          <dt>Baqaya</dt>
+          <dd className="tabular-nums text-[13px]">{formatRsText(bill.balance)}</dd>
+        </div>
+      </dl>
+    </section>
   );
 }

@@ -79,6 +79,7 @@ describe('Goods receiving — rate badge and average cost (Mahir 4.1)', () => {
     });
     vi.mocked(api.getItemWithLevels).mockResolvedValue(gheeWithLevels('312.5'));
     vi.mocked(api.createReceipt).mockResolvedValue({ ...RECEIPT_DIRECT_DETAIL, id: 'rcpt-new' });
+    vi.mocked(api.getSupplierBalance).mockResolvedValue('0.00');
   });
 
   afterEach(() => {
@@ -144,13 +145,13 @@ describe('Goods receiving — rate badge and average cost (Mahir 4.1)', () => {
       })),
     };
 
-    it('shows Unit rate and "Avg cost: pehle → baad" to an item.cost.view holder', async () => {
+    it('shows the landed unit cost ("Asal qeemat / unit") and "Avg cost: pehle → baad" to an item.cost.view holder', async () => {
       vi.mocked(api.getReceipt).mockResolvedValue(withCost);
       renderPage(WITH_RATES_AND_COST);
       await userEvent.click(await screen.findByRole('button', { name: 'View receipt from Al-Rehman Traders, 08 Dec 2026' }));
       const lines = await within(screen.getByRole('dialog')).findByRole('table', { name: 'Receipt lines' });
       expect(within(lines).getByRole('columnheader', { name: 'Avg cost: pehle → baad' })).toBeInTheDocument();
-      expect(within(lines).getByRole('columnheader', { name: 'Unit rate' })).toBeInTheDocument();
+      expect(within(lines).getByRole('columnheader', { name: 'Asal qeemat / unit' })).toBeInTheDocument();
       const rows = within(lines).getAllByRole('row');
       expect(rows[1]).toHaveTextContent('300 → 312.5');
       expect(rows[2]).toHaveTextContent('none → 290');
@@ -162,7 +163,7 @@ describe('Goods receiving — rate badge and average cost (Mahir 4.1)', () => {
       await userEvent.click(await screen.findByRole('button', { name: 'View receipt from Al-Rehman Traders, 08 Dec 2026' }));
       const lines = await within(screen.getByRole('dialog')).findByRole('table', { name: 'Receipt lines' });
       expect(within(lines).queryByRole('columnheader', { name: /Avg cost/ })).not.toBeInTheDocument();
-      expect(within(lines).queryByRole('columnheader', { name: 'Unit rate' })).not.toBeInTheDocument();
+      expect(within(lines).queryByRole('columnheader', { name: 'Asal qeemat / unit' })).not.toBeInTheDocument();
     });
   });
 });
