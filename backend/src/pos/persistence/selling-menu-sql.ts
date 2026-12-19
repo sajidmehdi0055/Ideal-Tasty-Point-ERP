@@ -1,17 +1,19 @@
 import type { Pool } from 'pg';
 import { inTransaction } from '../../platform/db/pg-transaction.js';
+import { appliedTimingJson } from './menu-timing.js';
 
 /**
  * The selling menu in ONE statement (docs/engineering/pos-1-contract.md
  * 5.3.2, the reference statement unchanged): `$1` = branch id. Returns the
  * menu version of the same snapshot (NULL before the first menu change) and
  * the menu object (departments, categories with their offered items and
- * deals, add-on groups with their min / max rule, Mahir 3.3 D-3). Offered only: the rules of 5.3.1.
+ * deals, add-on groups with their min / max rule, Mahir 3.3 D-3; every item and deal with the selling timing that
+ * applies to it, Mahir 3.4 D-5). Offered only: the rules of 5.3.1.
  */
 export const SELLING_MENU_SQL = `
 WITH
 dept AS (SELECT id, name, sort_order FROM pos_department WHERE branch_id = $1 AND active),
-cat AS (SELECT id, name, name_ur, color, sort_order FROM menu_category WHERE branch_id = $1 AND active),
+cat AS (SELECT id, name, name_ur, color, sort_order, sell_days, sell_from, sell_to FROM menu_category WHERE branch_id = $1 AND active),
 grp AS (
   SELECT g.id, g.name, g.name_ur, g.sort_order, g.min_select, g.max_select,
          jsonb_agg(jsonb_build_object('id', a.id, 'name', a.name, 'name_ur', a.name_ur, 'price', a.price::text)
@@ -56,7 +58,7 @@ item_sizes AS (
 items AS (
   SELECT i.category_id,
          jsonb_agg(jsonb_build_object('id', i.id, 'code', i.code, 'name', i.name, 'name_ur', i.name_ur, 'kind', i.kind,
-           'department_id', i.department_id,
+           'department_id', i.department_id, 'timing', ${appliedTimingJson('i', 'cat')},
            'sizes', CASE WHEN i.kind = 'ITEM' THEN isz.sizes
                          ELSE jsonb_build_array(jsonb_build_object('id', ds.id, 'name', ds.name, 'name_ur', ds.name_ur, 'price', ds.price::text)) END,
            'addon_group_ids', COALESCE(ig.ids, '[]'::jsonb),

@@ -517,7 +517,11 @@ GRANT SELECT ON recipe_group, recipe_group_audit, menu_recipe_group_assignment T
 GRANT INSERT (id, branch_id, name), UPDATE (name, active, updated_at) ON recipe_group TO :"runtime_role";
 GRANT INSERT ON recipe_group_audit TO :"runtime_role";
 GRANT INSERT (branch_id, recipe_id, group_id, actor_id) ON menu_recipe_group_assignment TO :"runtime_role";
--- Mahir parity slice 5.4 (migration 202612310110_inventory_production, docs/engineering/mahir-5.4-production-contract.md 3.2).
+-- Mahir parity slice 3.4 (migration 202612310110_menu_food_timing,
+-- docs/engineering/mahir-3.4-food-timing-contract.md D-1, D-4, 3). A category's
+-- or item's selling days and hours are editable columns (menu.manage; audited).
+GRANT INSERT (sell_days, sell_from, sell_to), UPDATE (sell_days, sell_from, sell_to) ON menu_category, menu_item TO :"runtime_role";
+-- Mahir parity slice 5.4 (migration 202612310140_inventory_production, docs/engineering/mahir-5.4-production-contract.md 3.2).
 -- Stamped (no grant): scale, updated_at, finalized_role, finalized_at, extra_cost, input_cost, unpriced_lines, total_cost,
 -- unit_cost, output_cost, business_date; lines: planned_quantity_base, conversion_factor, quantity_base, base_uom_id, cost;
 -- outputs 2 …: conversion_factor, quantity_base, base_uom_id, cost, unit_cost.

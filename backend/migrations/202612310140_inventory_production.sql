@@ -2,8 +2,8 @@
 -- Mahir parity slice 5.4, production (draft -> Finalize, recipe or manual);
 -- docs/engineering/mahir-5.4-production-contract.md 3 (SQL of 3.1 as written there, run on PG 16.15, 3.4).
 -- Owner answers PKQ-110 (Finalize lowers the inputs; recipe scaled to "how much to make", or manual),
--- PKQ-112 (one Production screen, location Store or Kitchen), PKQ-116 (MANUAL production makes 1 … 10
--- outputs, each with a typed cost share %, total exactly 100 %; RECIPE one output) and PKQ-117 (an input may
+-- PKQ-112 (one Production screen, location Store or Kitchen), PKQ-121 (MANUAL production makes 1 … 10
+-- outputs, each with a typed cost share %, total exactly 100 %; RECIPE one output) and PKQ-122 (an input may
 -- go below zero, with a red warning). production_batch (PRD-0) becomes the header (= output 1); new tables:
 -- input lines, outputs 2 … 10. PRD-0 rows (mode NULL) stay as they are, readable and reversible by the PRD-0
 -- trigger. Changed existing objects by phrase, each replaced exactly once (5.5's way): the ledger type list
@@ -57,7 +57,7 @@ BEGIN
   EXECUTE 'ALTER TABLE stock_movement DROP CONSTRAINT stock_movement_check, ADD CONSTRAINT stock_movement_check '
     || replace(replace(def, plus_old, plus_new), minus_old, minus_new);
 END $$;
--- 2. A PRODUCTION_INPUT may go below zero (CONFIRMED, PKQ-117; as SALE, ADR-0025): one phrase replaced, refused if not there once.
+-- 2. A PRODUCTION_INPUT may go below zero (CONFIRMED, PKQ-122; as SALE, ADR-0025): one phrase replaced, refused if not there once.
 DO $$ DECLARE src text := pg_get_functiondef('inventory_validate_stock_movement'::regproc);
   old_phrase text := 'NOT IN (''TRANSFER_OUT'', ''TRANSFER_EXCESS_OUT'', ''SALE''';
   new_phrase text := 'NOT IN (''TRANSFER_OUT'', ''TRANSFER_EXCESS_OUT'', ''SALE'', ''PRODUCTION_INPUT''';
@@ -344,7 +344,7 @@ CREATE TRIGGER production_batch_line_update BEFORE UPDATE ON production_batch_li
 CREATE TRIGGER production_batch_line_no_delete BEFORE DELETE ON production_batch_line FOR EACH ROW EXECUTE FUNCTION inventory_reject_history_mutation();
 CREATE TRIGGER production_batch_line_no_truncate BEFORE TRUNCATE ON production_batch_line FOR EACH STATEMENT EXECUTE FUNCTION inventory_reject_history_mutation();
 
--- 4a. Outputs 2 … 10 of a MANUAL production (PKQ-116; output 1 is the header), per revision like the lines; a reversal's copy them.
+-- 4a. Outputs 2 … 10 of a MANUAL production (PKQ-121; output 1 is the header), per revision like the lines; a reversal's copy them.
 --     Stamped (no grant): conversion_factor, quantity_base, base_uom_id, cost, unit_cost.
 CREATE TABLE production_batch_output (
   id uuid PRIMARY KEY, branch_id text NOT NULL CHECK (length(btrim(branch_id)) > 0),

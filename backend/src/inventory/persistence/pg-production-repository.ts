@@ -626,7 +626,7 @@ export class PgProductionRepository implements ProductionRepository {
       ...used.map(line => ({ itemId: line.item_id, type: 'PRODUCTION_INPUT' as const, delta: `-${line.quantity_base}` })),
     ].sort((a, b) => (a.itemId < b.itemId ? -1 : 1));
     await lockStockPairs(client, moves.map(move => ({ itemId: move.itemId, locationId: header.location_id })));
-    // PKQ-117: inputs may go below zero (the one switch shared with wastage); a no-op while it allows it.
+    // PKQ-122: inputs may go below zero (the one switch shared with wastage); a no-op while it allows it.
     await checkOutflowStock(client, header.location_id, used.map(line => ({ itemId: line.item_id, quantityBase: line.quantity_base })),
       short => new AppError(409, 'PRODUCTION_STOCK_SHORT', 'Not enough stock at this location for this production', { lines: short }));
     const mover = withActorRole(auth, actor);

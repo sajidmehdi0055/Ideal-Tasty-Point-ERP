@@ -15,7 +15,7 @@ import { checkShare, quickSizes, scalePercent, shareSummary } from '../model';
 import { ProductionPage } from '../ProductionPage';
 import type { CreateBody, EditBody, ProductionDetail, ProductionItem, ProductionPlan, ProductionRow } from '../types';
 
-/* Mahir 5.4 Production (docs/engineering/mahir-5.4-production-contract.md 5; PKQ-116, PKQ-117). */
+/* Mahir 5.4 Production (docs/engineering/mahir-5.4-production-contract.md 5; PKQ-121, PKQ-122). */
 
 const T = '2026-12-19T05:30:00.000Z';
 const STORE = location('loc-main', 'Main Store', 'STORE');
@@ -233,7 +233,7 @@ describe('Production form — Recipe se', () => {
     expect(api.calls('GET', '/api/inventory/production-plan').at(-1)!.url.searchParams.get('make_quantity')).toBe('40');
     expect(within(form).getByTestId('line-1')).toHaveTextContent('16.32 kg');
     expect(within(form).getByLabelText('Asal laga Basmati rice')).toHaveValue('16.32');
-    // Onion: 6.6 planned against 4 in stock → red, finalize still allowed (PKQ-117)
+    // Onion: 6.6 planned against 4 in stock → red, finalize still allowed (PKQ-122)
     expect(within(form).getByTestId('stock-now-2')).toHaveTextContent('stock minus mein jayega');
     expect(within(form).getByTestId('stock-now-1')).not.toHaveTextContent('minus');
     expect(within(form).getByTestId('below-zero-warning')).toBeInTheDocument();
@@ -276,7 +276,7 @@ describe('Production form — Recipe se', () => {
   });
 });
 
-describe('Production form — Manual, several outputs (PKQ-116)', () => {
+describe('Production form — Manual, several outputs (PKQ-121)', () => {
   it('70 / 30 shares total 100 → Finalize allowed and sent; 70 / 29 = 99 → red "kul 100% hona zaroori" and Finalize disabled', async () => {
     let body: CreateBody | undefined;
     stubApi(

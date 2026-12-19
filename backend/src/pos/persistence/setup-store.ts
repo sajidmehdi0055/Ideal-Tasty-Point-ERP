@@ -5,6 +5,7 @@ import { AppError } from '../../errors.js';
 import { likePattern, toPage, type Page } from '../../inventory/domain/paging.js';
 import { readerFor } from '../../inventory/persistence/transaction.js';
 import { readLocationForDepartmentLink } from '../../inventory/application/location-read-contract.js';
+import type { SellTiming } from '../domain/timing.js';
 import type { SetupResult } from '../application/pos-repository.js';
 import type {
   CategoryCreate, CategoryOrder, CategoryPatch, SetupCreate, SetupKind, SetupListQuery, SetupPatch,
@@ -14,6 +15,7 @@ import type {
 } from '../domain/types.js';
 import { appendMenuAudit } from './menu-audit.js';
 import { menuWrite, setupWrite, Unchanged } from './menu-write.js';
+import { timingJson, timingValues, toTiming } from './menu-timing.js';
 
 type Db = Pick<PoolClient, 'query'>;
 
@@ -70,7 +72,7 @@ export const categoryNotFound = () => new AppError(404, 'MENU_CATEGORY_NOT_FOUND
 interface SetupDbRow {
   id: string; name: string; sort_order: number; active: boolean; created_at: Date; updated_at: Date; sort_name: string;
   active_item_count?: number; name_ur?: string | null; stock_location_id?: string | null;
-  letter?: string | null; items_using?: number; color?: CategoryRow['color'];
+  letter?: string | null; items_using?: number; color?: CategoryRow['color']; timing?: SellTiming | null;
 }
 
 const setupColumns = (kind: SetupKind) => `t.id, t.name, t.sort_order, t.active, t.created_at, t.updated_at, lower(t.name) AS sort_name${
@@ -79,8 +81,8 @@ const setupColumns = (kind: SetupKind) => `t.id, t.name, t.sort_order, t.active,
   // Mahir 3.1 (D-5): items using = active items (never deals) with an active size linked to the variant.
   kind === 'VARIANT' ? `, t.letter, (SELECT count(DISTINCT s.menu_item_id)::int FROM menu_item_size s JOIN menu_item i ON i.id = s.menu_item_id
     WHERE s.variant_id = t.id AND s.active AND i.active AND i.kind = 'ITEM') AS items_using` : ''}`;
-const CATEGORY_COLUMNS = `t.id, t.name, t.name_ur, t.sort_order, t.active, t.color, t.created_at, t.updated_at, lower(t.name) AS sort_name,
-  (SELECT count(*)::int FROM menu_item i WHERE i.category_id = t.id AND i.active) AS active_item_count`;
+const CATEGORY_COLUMNS = `t.id, t.name, t.name_ur, t.sort_order, t.active, t.color, ${timingJson('t')} AS timing, t.created_at, t.updated_at,
+  lower(t.name) AS sort_name, (SELECT count(*)::int FROM menu_item i WHERE i.category_id = t.id AND i.active) AS active_item_count`;
 
 function toSetupRow(row: SetupDbRow): SetupRow | DepartmentRow | ReadyNoteRow | VariantRow {
   // Mahir 3.1 (D-1, D-5): a variant carries its Urdu name, letter and items-using count.
@@ -168,7 +170,7 @@ export function mapLinkRace(error: unknown): unknown {
 function toCategoryRow(row: SetupDbRow): CategoryRow {
   return {
     id: row.id, name: row.name, name_ur: row.name_ur ?? null, sort_order: row.sort_order, active: row.active, color: row.color ?? null,
-    active_item_count: row.active_item_count ?? 0, created_at: row.created_at.toISOString(), updated_at: row.updated_at.toISOString(),
+    timing: toTiming(row.timing), active_item_count: row.active_item_count ?? 0, created_at: row.created_at.toISOString(), updated_at: row.updated_at.toISOString(),
   };
 }
 
@@ -349,8 +351,9 @@ export class SetupStore {
       const existing = await sameName(client, 'menu_category', auth.branchId, input.name, null);
       if (existing) throw new AppError(409, 'DUPLICATE_MENU_CATEGORY_NAME', 'A menu category with this name already exists', { existing_id: existing });
       const id = randomUUID();
-      await client.query('INSERT INTO menu_category (id, branch_id, name, name_ur, sort_order, color) VALUES ($1, $2, $3, $4, $5, $6)',
-        [id, auth.branchId, input.name, input.name_ur ?? null, input.sort_order ?? 0, input.color ?? null]);
+      await client.query(`INSERT INTO menu_category (id, branch_id, name, name_ur, sort_order, color, sell_days, sell_from, sell_to)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+        [id, auth.branchId, input.name, input.name_ur ?? null, input.sort_order ?? 0, input.color ?? null, ...timingValues(input.timing ?? null)]);
       const row = toCategoryRow((await readOne(client, 'menu_category', CATEGORY_COLUMNS, auth.branchId, id, false))!);
       await appendMenuAudit(client, auth, { entityType: 'CATEGORY', entityId: id, action: 'CREATE', menuVersion, before: null, after: row });
       return row;
@@ -366,17 +369,19 @@ export class SetupStore {
         name: patch.name ?? before.name, name_ur: patch.name_ur === undefined ? before.name_ur : patch.name_ur,
         sort_order: patch.sort_order ?? before.sort_order, active: patch.active ?? before.active,
         color: patch.color === undefined ? before.color : patch.color,
+        timing: patch.timing === undefined ? before.timing : patch.timing,
       };
       if (next.name === before.name && next.name_ur === before.name_ur && next.sort_order === before.sort_order && next.active === before.active
-        && next.color === before.color) {
+        && next.color === before.color && JSON.stringify(next.timing) === JSON.stringify(before.timing)) {
         return new Unchanged(before);
       }
       if (next.name !== before.name) {
         const existing = await sameName(client, 'menu_category', auth.branchId, next.name, id);
         if (existing) throw new AppError(409, 'DUPLICATE_MENU_CATEGORY_NAME', 'A menu category with this name already exists', { existing_id: existing });
       }
-      await client.query('UPDATE menu_category SET name = $2, name_ur = $3, sort_order = $4, active = $5, color = $6 WHERE id = $1',
-        [id, next.name, next.name_ur, next.sort_order, next.active, next.color]);
+      await client.query(`UPDATE menu_category SET name = $2, name_ur = $3, sort_order = $4, active = $5, color = $6,
+        sell_days = $7, sell_from = $8, sell_to = $9 WHERE id = $1`,
+        [id, next.name, next.name_ur, next.sort_order, next.active, next.color, ...timingValues(next.timing)]);
       const after = toCategoryRow((await readOne(client, 'menu_category', CATEGORY_COLUMNS, auth.branchId, id, false))!);
       await appendMenuAudit(client, auth, { entityType: 'CATEGORY', entityId: id, action: 'UPDATE', menuVersion, before, after });
       return after;

@@ -174,7 +174,7 @@ describe('RECIPE production (contract 1.2 – 1.5, 3.4)', () => {
   });
 });
 
-describe('MANUAL production with several outputs (PKQ-116) and below zero (PKQ-117)', () => {
+describe('MANUAL production with several outputs (PKQ-121) and below zero (PKQ-122)', () => {
   it('whole chicken 10 kg at 333.33 -> boneless 6 kg (70 %) + haddi 3 kg (30 %): costs split, remainder on output 1; reversal takes back every output', async () => {
     const whole = await item('Whole chicken', 'RAW_MATERIAL', '333.33');
     const boneless = await item('Boneless', 'RAW_MATERIAL');

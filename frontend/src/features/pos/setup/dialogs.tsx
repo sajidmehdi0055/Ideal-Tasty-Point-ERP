@@ -27,6 +27,8 @@ interface NameFormDialogProps {
   initial?: { name: string; name_ur?: string | null; letter?: string | null; sort_order: number } | undefined;
   /** A change made in `children` (e.g. the category colour): asks before closing like the fields do. */
   extraDirty?: boolean;
+  /** Mahir 3.4: checks the fields in `children` at Save (they show their own errors); false stops the save. */
+  extraCheck?: () => boolean;
   submitLabel: string;
   /** Throws the ApiError of a refused save; resolves once the row is shown. */
   onSubmit: (values: NameFormValues) => Promise<void>;
@@ -45,6 +47,7 @@ export function NameFormDialog({
   withLetter = false,
   initial,
   extraDirty = false,
+  extraCheck,
   submitLabel,
   onSubmit,
   onOpenExisting,
@@ -80,7 +83,8 @@ export function NameFormDialog({
     setErrors(next);
     setFormError(undefined);
     setExistingId(null);
-    if (Object.keys(next).length > 0 || 'error' in order) return;
+    const extraOk = extraCheck ? extraCheck() : true;
+    if (Object.keys(next).length > 0 || 'error' in order || !extraOk) return;
     setSaving(true);
     try {
       await onSubmit({

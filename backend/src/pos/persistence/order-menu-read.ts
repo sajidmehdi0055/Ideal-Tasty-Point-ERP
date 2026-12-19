@@ -1,4 +1,6 @@
 import type { MenuAddonRow, MenuDealRow, MenuGroupRule, MenuPartRow, MenuSizeRow, MenuSnapshot } from '../domain/cart.js';
+import type { LocalClock, SellTiming } from '../domain/timing.js';
+import { appliedTimingJson, KARACHI_CLOCK_JSON, toTiming } from './menu-timing.js';
 import type { Db } from './order-sql.js';
 
 /**
@@ -9,8 +11,9 @@ import type { Db } from './order-sql.js';
  * department), the deals with their one size, their active parts with active
  * options (and each option's extra amount, Mahir 3.2), the named add-ons with their group and the items that offer
  * them now, the min / max rules of the groups those sizes' items offer now (Mahir 3.3 D-3: active link, active group
- * with an active add-on, as the selling menu shows them; a group without a rule is left out), and the branch's menu
- * version of the same snapshot.
+ * with an active add-on, as the selling menu shows them; a group without a rule is left out), the selling timing that
+ * applies to each named item and deal (Mahir 3.4 D-2: own, else its category's; only those with one), the Asia/Karachi
+ * clock (D-3), and the branch's menu version of the same snapshot.
  */
 const CART_MENU_SQL = `
 WITH parts AS (
@@ -47,12 +50,17 @@ SELECT
     FROM menu_item_addon_group l JOIN menu_addon_group g ON g.id = l.addon_group_id AND g.active
     WHERE l.branch_id = $1 AND l.active AND (g.min_select > 0 OR g.max_select IS NOT NULL)
       AND EXISTS (SELECT 1 FROM menu_addon a WHERE a.addon_group_id = g.id AND a.active)
-      AND l.menu_item_id IN (SELECT s.menu_item_id FROM menu_item_size s WHERE s.id IN (SELECT id FROM size_ids))), '[]'::jsonb) AS group_rules`;
+      AND l.menu_item_id IN (SELECT s.menu_item_id FROM menu_item_size s WHERE s.id IN (SELECT id FROM size_ids))), '[]'::jsonb) AS group_rules,
+  COALESCE((SELECT jsonb_agg(jsonb_build_object('item_id', i.id, 'timing', ${appliedTimingJson('i', 'c')}))
+    FROM menu_item i JOIN menu_category c ON c.id = i.category_id
+    WHERE i.branch_id = $1 AND (i.sell_days IS NOT NULL OR c.sell_days IS NOT NULL)
+      AND (i.id = ANY($3::uuid[]) OR i.id IN (SELECT s.menu_item_id FROM menu_item_size s WHERE s.id = ANY($2::uuid[])))), '[]'::jsonb) AS timings,
+  ${KARACHI_CLOCK_JSON} AS clock`;
 
 export async function readCartMenu(db: Db, branchId: string, refs: { sizeIds: string[]; dealIds: string[]; addonIds: string[] }): Promise<MenuSnapshot> {
   const row = (await db.query<{
     menu_version: string | null; sizes: MenuSizeRow[]; deals: MenuDealRow[]; parts: MenuPartRow[]; addons: MenuAddonRow[];
-    group_rules: (MenuGroupRule & { item_id: string })[];
+    group_rules: (MenuGroupRule & { item_id: string })[]; timings: { item_id: string; timing: SellTiming }[]; clock: LocalClock;
   }>({
     name: 'pos2-cart-menu', text: CART_MENU_SQL, values: [branchId, refs.sizeIds, refs.dealIds, refs.addonIds],
   })).rows[0]!;
@@ -67,5 +75,7 @@ export async function readCartMenu(db: Db, branchId: string, refs: { sizeIds: st
     parts,
     addons: new Map(row.addons.map(addon => [addon.id, addon])),
     groupRules,
+    timings: new Map(row.timings.map(entry => [entry.item_id, toTiming(entry.timing)!])),
+    clock: row.clock,
   };
 }

@@ -144,9 +144,9 @@ export interface ProductionFormProps {
 /**
  * The Production form (docs/engineering/mahir-5.4-production-contract.md 5; design
  * Production.dc.html): Jagah, mode Recipe se / Manual, "Kya bana" (RECIPE one
- * row; MANUAL 1 … 10 rows with "Kharcha %", total exactly 100, PKQ-116), the
+ * row; MANUAL 1 … 10 rows with "Kharcha %", total exactly 100, PKQ-121), the
  * kacha maal table (planned vs actual, "Stock abhi" red below zero for
- * `stock.view`, PKQ-117 — Finalize still allowed), Save draft / Finalize /
+ * `stock.view`, PKQ-122 — Finalize still allowed), Save draft / Finalize /
  * Cancel draft. The server plans, scales and costs; this form only previews.
  */
 export function ProductionForm({ draft, locations, kitchen, onSaved, onConflict }: ProductionFormProps) {

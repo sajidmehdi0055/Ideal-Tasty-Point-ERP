@@ -163,7 +163,7 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = Object.freeze
   p('POS menu', 'menu.manage', "Create and edit categories, items, sizes, add-ons and deals; switch them on or off; set an item's department"),
   p('POS menu', 'menu.price', 'Set and change prices of sizes, deals and add-ons; see price history'),
   // POS-2 (docs/engineering/pos-2-contract.md 4.2).
-  p('POS menu', 'menu.availability', 'Switch an item or deal "not available today" and back'),
+  p('POS menu', 'menu.availability', 'Switch an item or deal "not available today" and back; sell an item outside its food timing'),
   p('POS setup', 'pos.setup', 'Departments, POS counters and tables'),
   p('POS orders', 'pos.order.view', 'See the order board and orders, with prices; the POS start data (counters, tables)'),
   p('POS orders', 'pos.order.create', 'Take orders and add items to a sent order'),

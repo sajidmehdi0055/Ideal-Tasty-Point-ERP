@@ -11,8 +11,8 @@ import { toMicro } from './recipe-totals.js';
  * entry in place (rcp-1-prd-0-contract.md 7, 8.8). A production is saved as a draft (every edit a new revision),
  * then finalized once: + each output, − each used input at the same Store or Kitchen location, costs stamped by the
  * database (PKQ-110). RECIPE makes the one WIP item of a batch recipe scaled to "Kitna banana hai"; MANUAL makes
- * 1 … 10 outputs, each with a typed cost share % totalling exactly 100.00 (PKQ-116). An input may go below zero
- * (PKQ-117). A finalized production is taken back as a whole by one linked reversal with a reason; PRD-0 rows
+ * 1 … 10 outputs, each with a typed cost share % totalling exactly 100.00 (PKQ-121). An input may go below zero
+ * (PKQ-122). A finalized production is taken back as a whole by one linked reversal with a reason; PRD-0 rows
  * (mode null) stay readable and reversible under their old rules.
  */
 export const batchIdSchema = idSchema;
@@ -34,7 +34,7 @@ const usedQuantitySchema = z.string()
 /** Hundredths of a share text ("70" -> 7000n, "33.33" -> 3333n). */
 export const shareHundredths = (share: string): bigint => (toMicro(share) + 5_000n) / 10_000n;
 
-/** A cost share %: "0.01" … "100", up to two decimals (PKQ-116). */
+/** A cost share %: "0.01" … "100", up to two decimals (PKQ-121). */
 export const shareSchema = z.string()
   .regex(/^[0-9]{1,3}(\.[0-9]{1,2})?$/, 'share_pct must be a percentage from "0.01" to "100" with up to 2 decimals')
   .refine(value => shareHundredths(value) >= 1n && shareHundredths(value) <= 10_000n, 'share_pct must be from 0.01 to 100');
@@ -201,7 +201,7 @@ export const scaleMicro = (makeQuantity: string, outputQuantity: string): bigint
 export const plannedMicro = (quantityStockBase: string, scale: bigint): bigint => divRound(toMicro(quantityStockBase) * scale, MICRO);
 
 /**
- * PKQ-116 cost split, in cents: output k ≥ 2 = round(total × share ÷ 100, 2); output 1 = total − the others (the
+ * PKQ-121 cost split, in cents: output k ≥ 2 = round(total × share ÷ 100, 2); output 1 = total − the others (the
  * rounding remainder), so the outputs sum to the total. The database stamps the same figures (3.1).
  */
 export function splitOutputCosts(totalCents: bigint, otherShares: readonly string[]): { first: bigint; others: bigint[] } {

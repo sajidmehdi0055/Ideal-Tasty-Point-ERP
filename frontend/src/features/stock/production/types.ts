@@ -1,6 +1,6 @@
 /**
  * Mahir 5.4 Production shapes: docs/engineering/mahir-5.4-production-contract.md 4
- * (PKQ-110, PKQ-116, PKQ-117). Where the contract names a field without its
+ * (PKQ-110, PKQ-121, PKQ-122). Where the contract names a field without its
  * shape, the PRD-0 shape is kept (rcp-1-prd-0-contract.md 8.2): `location`,
  * `reversal_of`, `reversed_by`, `recorded_by`, and a pack `{ id, label,
  * conversion_factor }` as the old `batch-items` row. A shape change needs the Master.

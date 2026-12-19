@@ -57,9 +57,11 @@ afterAll(async () => { await h.tearDown(); });
 
 describe(`migration ${MIGRATION}`, () => {
   it('upgrade over POS-5 discounts; Down / Up without 1.8 data; the widened CHECK; Down refuses while 1.8 data exists', async () => {
-    // Later slices (e.g. Mahir 5.4's 202612310110) are rolled back first (no data of theirs) so that 1.8 is the newest.
-    await runAuthoritativeMigrateDownTo(url(), h.schema, MIGRATION);
-    expect(await latest()).toBe(MIGRATION);
+    // Later slices (e.g. Mahir 3.4, 5.4) are rolled back just before each Down so it targets 1.8 itself, and brought back
+    // (with the grants) before the API is used again.
+    const downTo18 = () => runAuthoritativeMigrateDownTo(url(), h.schema, MIGRATION);
+    const upAgain = async () => { await runAuthoritativeMigrate(url(), h.schema); await applyRuntimeGrants(h.admin, h.role, h.schema); };
+    expect(await h.count('SELECT count(*) AS n FROM pgmigrations WHERE name = $1', [MIGRATION])).toBe(1);
     const widened = await shapes();
     expect(widened.approval).toBe('CHECK ((((approval_request_id IS NULL) OR (approved_by IS NOT NULL)) AND ((approved_by IS NULL) OR (approved_by <> requested_by))))');
     expect(widened.events).toContain(`'APPROVER_VERIFIED'::text`);
@@ -77,6 +79,7 @@ describe(`migration ${MIGRATION}`, () => {
     const discounts = await h.count('SELECT count(*) AS n FROM pos_discount');
 
     // Down without 1.8 data restores both CHECKs: a counter row is refused again, the event list loses APPROVER_VERIFIED only.
+    await downTo18();
     await runAuthoritativeMigrateDown(url(), h.schema);
     const restored = await shapes();
     expect(restored.approval).toBe('CHECK ((((approved_by IS NULL) = (approval_request_id IS NULL)) AND ((approved_by IS NULL) OR (approved_by <> requested_by))))');
@@ -87,7 +90,6 @@ describe(`migration ${MIGRATION}`, () => {
     await runAuthoritativeMigrate(url(), h.schema);
     await runAuthoritativeMigrate(url(), h.schema);
     await applyRuntimeGrants(h.admin, h.role, h.schema);
-    await runAuthoritativeMigrateDownTo(url(), h.schema, MIGRATION);
     expect(await shapes()).toEqual(widened);
     expect(await h.count('SELECT count(*) AS n FROM pos_discount')).toBe(discounts);
     const comment = (await h.admin.query(`SELECT obj_description(c.oid, 'pg_constraint') AS d FROM pg_constraint c WHERE c.conname = 'pos_discount_approval'
@@ -102,9 +104,11 @@ describe(`migration ${MIGRATION}`, () => {
 
     // Down refuses with a counter discount (a fixture row, no audit row yet) and changes nothing.
     expect(await asFixture('UPDATE pos_discount SET approved_by = $2 WHERE id = $1', [id, h.users.Manager2!.id], true)).toBeNull();
+    await downTo18();
     await expect(runAuthoritativeMigrateDown(url(), h.schema)).rejects.toMatchObject({ stderr: expect.stringContaining('Rollback of slice 1.8 refused') });
     expect([await latest(), await shapes()]).toEqual([MIGRATION, widened]);
     expect(await asFixture('UPDATE pos_discount SET approved_by = NULL WHERE id = $1', [id], true)).toBeNull();
+    await upAgain();
 
     // Down refuses with only an APPROVER_VERIFIED row: an approver accepted, then the discount refused (the order is paid).
     const paid = await f.paid('Cashier', f.takeaway(f.burger(), '850.00'), f.payment('850.00', [f.cash('850.00')]));
@@ -113,9 +117,11 @@ describe(`migration ${MIGRATION}`, () => {
     expect([late.statusCode, late.json().error]).toEqual([409, 'ORDER_ALREADY_PAID']);
     expect(await h.count(`SELECT count(*) AS n FROM pos_discount WHERE approved_by IS NOT NULL AND approval_request_id IS NULL`)).toBe(0);
     expect(await h.count(`SELECT count(*) AS n FROM identity_audit WHERE event_type = 'APPROVER_VERIFIED'`)).toBe(1);
+    await downTo18();
     await expect(runAuthoritativeMigrateDown(url(), h.schema)).rejects.toMatchObject({ stderr: expect.stringContaining('Rollback of slice 1.8 refused') });
     expect([await latest(), await shapes()]).toEqual([MIGRATION, widened]);
 
+    await upAgain();
     // The software still works after all this: a counter discount through the API.
     const next = await f.send('Cashier', f.takeaway(f.burger(), '850.00'));
     const counter = await post('Cashier', `/api/pos/orders/${next.id}/discounts`, { line_id: null, kind: 'AMOUNT', value: '50', reason: 'Old friend',

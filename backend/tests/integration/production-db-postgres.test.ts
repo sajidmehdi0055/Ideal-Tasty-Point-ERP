@@ -7,12 +7,12 @@ import { runAuthoritativeMigrate, runAuthoritativeMigrateDown } from './helpers/
 import { applyRuntimeGrants } from './helpers/runtime-grants.js';
 
 /**
- * Mahir parity slice 5.4, migration 202612310110 (docs/engineering/mahir-5.4-production-contract.md 3, 7) on a
- * disposable per-run schema: upgrade from 202612310100 with PRD-0 batches present (kept, readable, reversible),
+ * Mahir parity slice 5.4, migration 202612310140 (docs/engineering/mahir-5.4-production-contract.md 3, 7) on a
+ * disposable per-run schema: upgrade from 202612310110 with PRD-0 batches present (kept, readable, reversible),
  * Down clean without 5.4 data and refused with it, re-run a no-op, the shipped grants (stamped columns, no DELETE),
  * the database repeating the rules (draft only, below zero for inputs only, the output-cost guard).
  */
-const MIGRATION = '202612310110_inventory_production';
+const MIGRATION = '202612310140_inventory_production';
 const h = createHarness('prd54db');
 let f: Awaited<ReturnType<typeof rcp1Fixtures>>;
 const url = () => process.env.TEST_DATABASE_URL!;
@@ -55,7 +55,7 @@ describe(`migration ${MIGRATION}`, () => {
     expect(await asRuntime(c => prd0(c, f.dough.id, '7'))).toBeNull();
     const before = await h.count('SELECT count(*) AS n FROM production_batch');
     await runAuthoritativeMigrateDown(url(), h.schema);
-    expect(await latest()).toBe('202612310100_pos_counter_discount_approval');
+    expect(await latest()).toBe('202612310110_menu_food_timing');
     expect((await h.admin.query(`SELECT to_regclass('production_batch_line') AS l, to_regclass('production_batch_output') AS o`)).rows[0]).toEqual({ l: null, o: null });
     expect((await h.admin.query(`SELECT is_nullable FROM information_schema.columns WHERE table_schema = $1 AND table_name = 'production_batch'
       AND column_name = 'stock_movement_id'`, [h.schema])).rows[0].is_nullable).toBe('NO');
@@ -111,7 +111,7 @@ describe('the database repeats the rules (contract 3.1, 3.2)', () => {
       VALUES ($1, 'branch-main', $2, 0, 3, $3, 1)`, [randomUUID(), id, f.oil.id]))).toMatch(/permission denied/);
   });
 
-  it('below zero: a PRODUCTION_INPUT may take a balance below zero (PKQ-117); an output reversal may not; each movement is linked at COMMIT', async () => {
+  it('below zero: a PRODUCTION_INPUT may take a balance below zero (PKQ-122); an output reversal may not; each movement is linked at COMMIT', async () => {
     expect(await asRuntime(c => movement(c, randomUUID(), f.oil.id, 'PRODUCTION_INPUT', '-5'))).toMatch(/not linked to a batch/);
     expect(await asRuntime(c => movement(c, randomUUID(), f.oil.id, 'PRODUCTION_INPUT', '5'))).toMatch(/stock_movement_check/);
     expect(await asRuntime(c => movement(c, randomUUID(), f.oil.id, 'PRODUCTION_INPUT_REVERSAL', '-5'))).toMatch(/below zero/);

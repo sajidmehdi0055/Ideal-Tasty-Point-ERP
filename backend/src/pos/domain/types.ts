@@ -3,6 +3,7 @@
  * the frontend copies them into src/features/pos/types.ts).
  */
 import type { CategoryColor } from './schemas.js';
+import type { SellTiming } from './timing.js';
 
 export type Money = string;
 export type Kind = 'ITEM' | 'DEAL';
@@ -23,6 +24,8 @@ export interface CategoryRow {
   id: string; name: string; name_ur: string | null; sort_order: number; active: boolean;
   /** Mahir 3.1 (D-6): one of the 10 colour keys (CATEGORY_COLORS), or null. */
   color: CategoryColor | null;
+  /** Mahir 3.4 (D-1): the category's selling days and hours, or null (always). */
+  timing: SellTiming | null;
   active_item_count: number;
   created_at: string; updated_at: string;
 }
@@ -59,6 +62,8 @@ export interface DealPart {
 }
 export interface MenuItem extends Omit<MenuItemRow, 'size_count' | 'price_from' | 'price_to' | 'addon_group_count'> {
   category_active: boolean; department_active: boolean | null;
+  /** Mahir 3.4 (D-1, D-2): the item's or deal's OWN selling days and hours (null: its category's apply, or none). */
+  timing: SellTiming | null;
   sizes: MenuSize[];
   addon_groups: ItemAddonGroupLink[];
   deal_parts: DealPart[] | null;

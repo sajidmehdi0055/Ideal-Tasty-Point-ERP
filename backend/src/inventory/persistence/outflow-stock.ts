@@ -4,7 +4,7 @@ import type { AppError } from '../../errors.js';
 type Db = Pick<PoolClient, 'query'>;
 
 /**
- * Q-2, answered PKQ-117 (2026-12-19, "Hone do, warning dikhao"; mahir-5.4-production-contract.md 1.7,
+ * Q-2, answered PKQ-122 (2026-12-19, "Hone do, warning dikhao"; mahir-5.4-production-contract.md 1.7,
  * mahir-5.5-wastage-contract.md 1.5): the ONE switch of the below-zero rule
  * shared by production inputs (5.4, PRODUCTION_INPUT) and wastage (5.5, WASTAGE). CONFIRMED true: such a movement may
  * take a balance below zero, with a warning on the form ("Stock abhi" for stock.view holders), as SALE (ADR-0025).

@@ -95,7 +95,7 @@ export function baseQuantity(quantity: string, pack: PackOption | null): bigint 
   return factor === null ? null : multiplyQuantities(checked.value, factor);
 }
 
-/** PKQ-117: an input may take stock below zero — the form only warns. */
+/** PKQ-122: an input may take stock below zero — the form only warns. */
 export function goesBelowZero(stockNow: Qty | undefined, base: bigint | null): boolean {
   if (stockNow === undefined || base === null || base <= 0n) return false;
   const now = parseQuantity(stockNow);

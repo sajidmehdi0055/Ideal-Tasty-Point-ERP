@@ -27,7 +27,7 @@ const CHANGED_TEXT = 'Someone changed this draft first. The current draft is sho
 /**
  * Production `/stock/production` (+ `/:id`) — docs/engineering/mahir-5.4-production-contract.md 5;
  * design docs/design/mahir-5/Production.dc.html; owner PKQ-110, PKQ-112,
- * PKQ-116, PKQ-117. Replaces the PRD-0 batch entry (its old rows stay in the
+ * PKQ-121, PKQ-122. Replaces the PRD-0 batch entry (its old rows stay in the
  * list as "Batch (old)", readable and reversible). List on the left (tabs
  * Aaj / Draft / Finalized / Reversed / Cancelled), the form or the record on
  * the right. The ledger's link (`?kitchen=` or `?location=`, `&date=&batch=`)
