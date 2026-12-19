@@ -168,7 +168,8 @@ export function paidOrder(overrides: Partial<PosOrder> = {}): PosOrder {
 
 /** The Counter's routes with a cashier's open shift and the four methods. */
 export function payRoutes(routes: Record<string, RouteHandler> = {}, start: PosStart = payStart()): Record<string, RouteHandler> {
-  return counterRoutes({ 'GET /api/pos/start': () => json(start), ...routes });
+  // Mahir 1.10 (F-1): the Register bar reads the open shift for its drawer figure.
+  return counterRoutes({ 'GET /api/pos/start': () => json(start), 'GET /api/pos/shifts/current': () => json({ shift: start.my_shift ? shiftDetail() : null }), ...routes });
 }
 
 export { json, orderRow };
