@@ -398,6 +398,11 @@ export function getOrderSummary(filters: OrderListFilters): Promise<OrderListSum
 export function downloadOrdersCsv(filters: OrderListFilters): Promise<{ blob: Blob; filename: string }> {
   return downloadCsv(`/api/pos/orders/export.csv${queryString(orderFilterParams(filters))}`, 'orders.csv');
 }
+/** Mahir 3.7 (mahir-3.7-menu-export-import-contract.md E-1, E-2): one part of the menu as a CSV file (menu.view). */
+export type MenuExportPart = 'categories' | 'items' | 'addons' | 'deals';
+export function downloadMenuCsv(part: MenuExportPart): Promise<{ blob: Blob; filename: string }> {
+  return downloadCsv(`/api/pos/menu/export.csv${queryString({ part })}`, `menu-${part}.csv`);
+}
 /** Mahir 2.2: the cancellations of a business day (default: the open or newest) or of a time range, newest first. */
 export async function listCancellations(
   query: { day_id?: string | undefined; from?: string | undefined; to?: string | undefined; limit?: number; cursor?: string | null } = {},

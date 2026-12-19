@@ -9,6 +9,8 @@ import { AddonStore } from './addon-store.js';
 import type { ChangeSource, MenuChangesQuery } from '../domain/menu-changes.js';
 import { ItemStore } from './item-store.js';
 import { MenuChangeStore } from './menu-change-store.js';
+import { readMenuExport } from './menu-export-store.js';
+import type { MenuExportPart } from '../domain/menu-export.js';
 import { currentMenuVersion } from './menu-version.js';
 import { PriceStore } from './price-store.js';
 import { readSellingMenu } from './selling-menu-sql.js';
@@ -66,4 +68,6 @@ export class PgPosRepository implements PosRepository {
 
   listMenuChanges(query: MenuChangesQuery, auth: AuthContext, prices: boolean) { return this.changes.list(query, auth, prices); }
   undoMenuChange(source: ChangeSource, id: string, auth: AuthContext) { return this.changes.undo(source, id, auth); }
+
+  menuExport(part: MenuExportPart, limit: number, auth: AuthContext) { return readMenuExport(this.pool, auth.branchId, part, limit); }
 }

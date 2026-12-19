@@ -8,6 +8,7 @@ import type {
   AddonGroupRow, CategoryOrderResult, CategoryRow, DepartmentRow, LinkSizesResult, MenuItem, MenuItemRow, PriceChangeResult, PriceHistoryRow, PriceRow, SetupRow, Versioned,
 } from '../domain/types.js';
 import type { ChangeSource, MenuChangeRow, MenuChangesQuery, UndoResult } from '../domain/menu-changes.js';
+import type { MenuExportPart, MenuExportRows } from '../domain/menu-export.js';
 
 /** A setup write's answer; menuVersion is null for counters and tables (no menu version, contract 5.4). */
 export interface SetupResult { value: SetupRow | DepartmentRow; menuVersion: string | null }
@@ -63,4 +64,6 @@ export interface PosRepository {
   listMenuChanges(query: MenuChangesQuery, auth: AuthContext, prices: boolean): Promise<Page<MenuChangeRow>>;
   /** Mahir 3.5 (D-5 – D-11): undo one change through the record's own write path (one menu write). */
   undoMenuChange(source: ChangeSource, id: string, auth: AuthContext): Promise<Versioned<UndoResult>>;
+  /** Mahir 3.7 (E-5 – E-7): one part of the menu export, auth's branch, at most `limit` rows (one statement). */
+  menuExport(part: MenuExportPart, limit: number, auth: AuthContext): Promise<MenuExportRows>;
 }
