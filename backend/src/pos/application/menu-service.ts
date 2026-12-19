@@ -267,11 +267,13 @@ export async function bulkGrid(repository: PosRepository, query: unknown, contex
   return { value: await repository.bulkGrid(input, auth), menuVersion };
 }
 
-/** B-2: menu.manage first (403), then the body (400), then menu.price when any cell is a price (403). */
+/** B-2: menu.manage first (403), then menu.price when any cell names the price field (403, even if the body is
+ * otherwise malformed: review MINOR), then the body (400). */
 export async function bulkSave(repository: PosRepository, body: unknown, context: unknown): Promise<Versioned<BulkSaveResult>> {
   const auth = requirePermission(context, 'menu.manage');
+  const cells = (body as { cells?: unknown } | null)?.cells;
+  if (Array.isArray(cells) && cells.some(cell => (cell as { field?: unknown } | null)?.field === 'price')) requirePermission(auth, 'menu.price');
   const input = bulkSaveSchema.parse(body);
-  if (input.cells.some(cell => cell.field === 'price')) requirePermission(auth, 'menu.price');
   return repository.bulkSave(input, auth);
 }
 

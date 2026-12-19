@@ -35,10 +35,11 @@ export function newPrice(old: Money, mode: BulkPriceMode, change: bigint, roundi
   const base = toPaisa(old);
   if (base === null) return null;
   // A % is at least -99 (parseChange), so the factor stays above 0.
-  const raw = mode === 'PERCENT' ? divideHalfUp(base * (10_000n + change), 10_000n) : base + change;
-  if (raw < 0n) return null;
+  // One exact half-up rounding (review NOTE): a % is rounded straight to the step, not first to the paisa.
   const step = BigInt(rounding) * 100n;
-  const rounded = step === 0n ? raw : divideHalfUp(raw, step) * step;
+  const scaled = mode === 'PERCENT' ? base * (10_000n + change) : (base + change) * 10_000n;
+  if (scaled < 0n) return null;
+  const rounded = divideHalfUp(scaled, (step === 0n ? 1n : step) * 10_000n) * (step === 0n ? 1n : step);
   return rounded > PRICE_MAX_PAISA ? null : fromPaisa(rounded);
 }
 

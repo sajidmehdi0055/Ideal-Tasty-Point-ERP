@@ -55,6 +55,8 @@ describe('bulk price maths (B-6)', () => {
     expect(newPrice('1199.00', 'PERCENT', pct('7.5'), 5)).toBe('1290.00');
     expect(newPrice('1202.00', 'PERCENT', pct('0.1'), 10)).toBe('1200.00');
     expect(newPrice('1205.00', 'RS', 0n, 10)).toBe('1210.00');
+    // One exact half-up rounding: 494.99 − 50% = 247.495 → 245, not 247.50 → 250 (review NOTE).
+    expect(newPrice('494.99', 'PERCENT', pct('-50'), 5)).toBe('245.00');
     expect(newPrice('100.00', 'RS', -15000n, 0)).toBeNull();
     expect(newPrice('9999999.00', 'RS', 100n, 0)).toBeNull();
     expect(parseChange('PERCENT', '-100')).toEqual({ error: 'Use a % from -99 to 1000.' });

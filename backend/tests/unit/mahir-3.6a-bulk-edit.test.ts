@@ -116,13 +116,16 @@ describe('routes (B-1, B-2, C-1)', () => {
     expect([check.statusCode, check.headers['x-menu-version']]).toEqual([200, '7']);
   });
 
-  it('save: menu.manage first, then the body (400), then menu.price for price cells; the parsed body reaches the repository', async () => {
+  it('save: menu.manage first, then menu.price for price cells, then the body (400); the parsed body reaches the repository', async () => {
     const cashier = setup(ctx('CASHIER'));
     expect((await cashier.app.inject({ method: 'POST', url: '/api/pos/menu/bulk', payload: { cells: 'x' } })).statusCode).toBe(403);
     const noPrice = setup(ctx('MANAGER', ['menu.view', 'menu.manage']));
     expect((await noPrice.app.inject({ method: 'POST', url: '/api/pos/menu/bulk', payload: { cells: [] } })).statusCode).toBe(400);
     const refused = await noPrice.app.inject({ method: 'POST', url: '/api/pos/menu/bulk', payload: { cells: [cell(), priceCell()] } });
     expect([refused.statusCode, refused.json().error]).toEqual([403, 'FORBIDDEN']);
+    // A malformed price cell without menu.price is still 403, not 400 (review MINOR).
+    const malformed = await noPrice.app.inject({ method: 'POST', url: '/api/pos/menu/bulk', payload: { cells: [{ ...priceCell(), value: 'abc' }] } });
+    expect([malformed.statusCode, malformed.json().error]).toEqual([403, 'FORBIDDEN']);
     expect(noPrice.calls.filter(c => c.method === 'bulkSave')).toEqual([]);
     const names = await noPrice.app.inject({ method: 'POST', url: '/api/pos/menu/bulk', payload: { cells: [cell()] } });
     expect([names.statusCode, names.headers['x-menu-version'], names.json().changed]).toEqual([200, '8', 1]);
