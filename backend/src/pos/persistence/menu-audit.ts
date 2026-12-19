@@ -12,7 +12,7 @@ export type MenuAuditAction = 'CREATE' | 'UPDATE' | 'PRICE_CHANGE' | 'IMPORT';
  * in the same transaction as the change. `menuVersion` is the version the
  * change raised; null only for counters, tables, waiters and ready notes. Read by the "Menu changes" list (Mahir 3.5).
  * `undoOf` (Mahir 3.5 D-5): the audit row an undo wrote back; the column is named only then, so every other write
- * keeps its statement (and works on a schema rolled back before 202612310140).
+ * keeps its statement (and works on a schema rolled back before 202612310150).
  */
 export async function appendMenuAudit(client: PoolClient, auth: AuthContext, entry: {
   entityType: MenuAuditEntity; entityId: string | null; action: MenuAuditAction; menuVersion: string | null;

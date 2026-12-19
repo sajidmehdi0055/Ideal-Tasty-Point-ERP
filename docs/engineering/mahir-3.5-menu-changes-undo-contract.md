@@ -1,6 +1,6 @@
 # Mahir slice 3.5 — Menu changes and Undo: contract
 
-Status: **Approved for build** — owner OK of the Phase 3 design 2026-12-18 (PKQ-109). Design: "Menu setup design (Phase 3)" artboard "Changes (3.5 + 3.7)": list "Waqt · Kis ne · Kya · Pehle → Ab · Undo", filters "Aaj" / "Sab log"; "Undo purani value wapas likhta hai aur yeh bhi aik nayi tabdeeli ki tarah list mein aata hai; history kabhi delete nahi hoti. Agar us cheez ko baad mein phir badla gaya ho to Undo band" ("Baad mein badla").
+Status: **Approved for build** — owner OK of the Phase 3 design 2026-12-18 (PKQ-1 (answered: PKQ-123 CONFIRMED "Owner aur Manager", 2026-12-19, as built)09). Design: "Menu setup design (Phase 3)" artboard "Changes (3.5 + 3.7)": list "Waqt · Kis ne · Kya · Pehle → Ab · Undo", filters "Aaj" / "Sab log"; "Undo purani value wapas likhta hai aur yeh bhi aik nayi tabdeeli ki tarah list mein aata hai; history kabhi delete nahi hoti. Agar us cheez ko baad mein phir badla gaya ho to Undo band" ("Baad mein badla").
 Screen list: [docs/requirements/mahir-parity/3-menu.md](../requirements/mahir-parity/3-menu.md) row "Menu changes with undo".
 Branch: `feat/mahir-3-menu`. Module: POS menu setup (read of `menu_audit` + `menu_price_history`; undo through the existing menu write paths). A price undo changes a selling price: **money-related, two separate reviewers** (QA, Security / Review).
 
@@ -78,7 +78,7 @@ Orders, bills, receipts, KDS, reports and stock: an order keeps the price it was
 
 ## 3. Migration
 
-`202612310140_menu_change_undo.sql` (additive): `menu_audit.undo_of uuid` → `menu_audit(id)` and `menu_price_history.undo_of uuid` → `menu_price_history(id)`, each unique where set; an undo audit row is an UPDATE; an undo price row is SCREEN and has an old price; index `menu_price_history (branch_id, changed_at DESC, id DESC)` for the list. Runtime grants (scripts/runtime-grants.sql): INSERT (`undo_of`) on both tables, and SELECT on `menu_audit` (until now the runtime role only inserted it; the list reads it — DEFAULT (Master), the same as the other audit tables `item_category_audit`, `recipe_group_audit`). Both tables stay INSERT-only, immutable by trigger. Down refuses (changes nothing) once any undo row exists; otherwise drops the columns, checks and index.
+`202612310150_menu_change_undo.sql` (additive): `menu_audit.undo_of uuid` → `menu_audit(id)` and `menu_price_history.undo_of uuid` → `menu_price_history(id)`, each unique where set; an undo audit row is an UPDATE; an undo price row is SCREEN and has an old price; index `menu_price_history (branch_id, changed_at DESC, id DESC)` for the list. Runtime grants (scripts/runtime-grants.sql): INSERT (`undo_of`) on both tables, and SELECT on `menu_audit` (until now the runtime role only inserted it; the list reads it — DEFAULT (Master), the same as the other audit tables `item_category_audit`, `recipe_group_audit`). Both tables stay INSERT-only, immutable by trigger. Down refuses (changes nothing) once any undo row exists; otherwise drops the columns, checks and index.
 
 ## 4. Tests
 

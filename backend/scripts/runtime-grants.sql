@@ -521,7 +521,7 @@ GRANT INSERT (branch_id, recipe_id, group_id, actor_id) ON menu_recipe_group_ass
 -- docs/engineering/mahir-3.4-food-timing-contract.md D-1, D-4, 3). A category's
 -- or item's selling days and hours are editable columns (menu.manage; audited).
 GRANT INSERT (sell_days, sell_from, sell_to), UPDATE (sell_days, sell_from, sell_to) ON menu_category, menu_item TO :"runtime_role";
--- Mahir parity slice 3.5 (migration 202612310140_menu_change_undo,
+-- Mahir parity slice 3.5 (migration 202612310150_menu_change_undo,
 -- docs/engineering/mahir-3.5-menu-changes-undo-contract.md D-1, D-5, 3). The
 -- "Menu changes" list reads the menu audit (until now written only); an undo
 -- row names the change it undid. Both tables stay insert-only (no UPDATE /

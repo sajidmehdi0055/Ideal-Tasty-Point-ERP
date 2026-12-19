@@ -35,7 +35,7 @@ const changedSince = (fields: string[]) =>
  * D-1: the branch's menu changes — menu_audit rows that raised the menu version (not the PRICES rows) and price
  * history rows that changed a price — each with the record's current name. $1 branch; the filters are numbered
  * by `filters` below. The audit table is read through its (branch_id, occurred_at) index, prices through
- * (branch_id, changed_at, id) (migration 202612310140).
+ * (branch_id, changed_at, id) (migration 202612310150).
  */
 const CHANGES_SQL = `
   SELECT c.*, c.at::text AS at_text, u.display_name AS actor_name,
