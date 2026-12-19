@@ -132,7 +132,8 @@ function Get-ReparseTarget($Item) {
 }
 
 # Real files below a folder, counted without ever entering a junction or symbolic link (PUR-1 build
-# review Security MINOR-2; the same walk as Get-ItpBillFileCount in deploy/local-server/common.ps1).
+# review Security MINOR-2; the same walk as Get-ItpBillFileCount in deploy/local-server/common.ps1). Kept here on
+# purpose: backup.ps1 runs as a standalone script (scheduled task, restore test) and does not load deploy/ files.
 function Get-BillFileCount([string]$Root) {
     if (-not (Test-Path -LiteralPath $Root -PathType Container)) { return 0 }
     $count = 0

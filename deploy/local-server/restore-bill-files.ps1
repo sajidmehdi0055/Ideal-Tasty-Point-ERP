@@ -12,7 +12,7 @@
      a file that is already there is never overwritten here.
   2. For EVERY purchase_bill_file row of the restored database: a live file whose SHA-256 differs
      from its row (re-check N-4) is replaced by the backup copy whose SHA-256 matches. The old file
-     is first moved to C:\ITP-ERP\bill-files-replaced\<date>\ so nothing is lost. A row
+     is first moved to C:\ITP-ERP-Data\bill-files-replaced\<date>\ so nothing is lost. A row
      whose backup copy does not match either is listed for the Master (restore it from an older
      USB copy).
   3. Applies the bill file folder rights again (Set-ItpBillFilesAcl).
