@@ -231,6 +231,83 @@ async function sameName(db: Db, table: string, branchId: string, name: string, e
 }
 
 /**
+ * The one writer of a department, counter, table, waiter, ready note or variant edit (PATCH /api/pos/<kind>/:id and,
+ * Mahir 3.5 D-5, an undo with `undoOf`): locks the row, checks its rules, writes it and its audit row. `menuVersion`
+ * is null for the kinds outside the menu. Unchanged when equal.
+ */
+export async function writeSetupUpdate(client: PoolClient, auth: AuthContext, menuVersion: string | null, kind: SetupKind, id: string,
+  patch: SetupPatch, undoOf: string | null = null): Promise<SetupRow | Unchanged<SetupRow>> {
+  const table = TABLE[kind];
+  const current = await readOne(client, table, setupColumns(kind), auth.branchId, id, true);
+  if (!current) throw notFound[kind]();
+  const before = toSetupRow(current);
+  const beforeLocation = 'stock_location_id' in before ? before.stock_location_id : null;
+  const beforeUrdu = 'name_ur' in before ? before.name_ur : null;
+  const beforeLetter = 'letter' in before ? before.letter : null;
+  const next = {
+    name: patch.name ?? before.name, sort_order: patch.sort_order ?? before.sort_order, active: patch.active ?? before.active,
+    stock_location_id: patch.stock_location_id === undefined ? beforeLocation : patch.stock_location_id,
+    name_ur: patch.name_ur === undefined ? beforeUrdu : patch.name_ur,
+    letter: patch.letter === undefined ? beforeLetter : patch.letter,
+  };
+  if (next.name === before.name && next.sort_order === before.sort_order && next.active === before.active
+    && next.stock_location_id === beforeLocation && next.name_ur === beforeUrdu && next.letter === beforeLetter) return new Unchanged(before);
+  if (next.name !== before.name) {
+    const existing = await sameName(client, table, auth.branchId, next.name, id);
+    if (existing) throw duplicate[kind](existing);
+  }
+  if (next.letter !== null && next.letter.toLowerCase() !== beforeLetter?.toLowerCase()) {
+    const taken = await sameLetter(client, auth.branchId, next.letter, id);
+    if (taken) throw duplicateLetter(taken);
+  }
+  if (kind === 'DEPARTMENT' && before.active && !next.active) await checkNoStationUsers(client, id);
+  if (kind === 'DEPARTMENT') {
+    await checkStockLocation(client, auth.branchId, id, before as DepartmentRow, next);
+    await client.query('UPDATE pos_department SET name = $2, sort_order = $3, active = $4, stock_location_id = $5 WHERE id = $1',
+      [id, next.name, next.sort_order, next.active, next.stock_location_id]);
+  } else if (kind === 'VARIANT') {
+    await client.query('UPDATE menu_variant SET name = $2, name_ur = $3, letter = $4, sort_order = $5, active = $6 WHERE id = $1',
+      [id, next.name, next.name_ur, next.letter, next.sort_order, next.active]);
+  } else if (withUrdu(kind)) {
+    await client.query(`UPDATE ${table} SET name = $2, name_ur = $3, sort_order = $4, active = $5 WHERE id = $1`,
+      [id, next.name, next.name_ur, next.sort_order, next.active]);
+  } else {
+    await client.query(`UPDATE ${table} SET name = $2, sort_order = $3, active = $4 WHERE id = $1`, [id, next.name, next.sort_order, next.active]);
+  }
+  const after = toSetupRow((await readOne(client, table, setupColumns(kind), auth.branchId, id, false))!);
+  await appendMenuAudit(client, auth, { entityType: kind, entityId: id, action: 'UPDATE', menuVersion, before, after, undoOf });
+  return after;
+}
+
+/** The one writer of a category edit (PATCH /menu/categories/:id; Mahir 3.5 undo with `undoOf`). Unchanged when equal. */
+export async function writeCategoryUpdate(client: PoolClient, auth: AuthContext, menuVersion: string, id: string, patch: CategoryPatch,
+  undoOf: string | null = null): Promise<CategoryRow | Unchanged<CategoryRow>> {
+  const current = await readOne(client, 'menu_category', CATEGORY_COLUMNS, auth.branchId, id, true);
+  if (!current) throw categoryNotFound();
+  const before = toCategoryRow(current);
+  const next = {
+    name: patch.name ?? before.name, name_ur: patch.name_ur === undefined ? before.name_ur : patch.name_ur,
+    sort_order: patch.sort_order ?? before.sort_order, active: patch.active ?? before.active,
+    color: patch.color === undefined ? before.color : patch.color,
+    timing: patch.timing === undefined ? before.timing : patch.timing,
+  };
+  if (next.name === before.name && next.name_ur === before.name_ur && next.sort_order === before.sort_order && next.active === before.active
+    && next.color === before.color && JSON.stringify(next.timing) === JSON.stringify(before.timing)) {
+    return new Unchanged(before);
+  }
+  if (next.name !== before.name) {
+    const existing = await sameName(client, 'menu_category', auth.branchId, next.name, id);
+    if (existing) throw new AppError(409, 'DUPLICATE_MENU_CATEGORY_NAME', 'A menu category with this name already exists', { existing_id: existing });
+  }
+  await client.query(`UPDATE menu_category SET name = $2, name_ur = $3, sort_order = $4, active = $5, color = $6,
+    sell_days = $7, sell_from = $8, sell_to = $9 WHERE id = $1`,
+    [id, next.name, next.name_ur, next.sort_order, next.active, next.color, ...timingValues(next.timing)]);
+  const after = toCategoryRow((await readOne(client, 'menu_category', CATEGORY_COLUMNS, auth.branchId, id, false))!);
+  await appendMenuAudit(client, auth, { entityType: 'CATEGORY', entityId: id, action: 'UPDATE', menuVersion, before, after, undoOf });
+  return after;
+}
+
+/**
  * Departments, POS counters, tables (contract 5.4), waiters (Mahir 1.4), ready
  * notes (Mahir 1.5) and menu categories. Department and category writes raise
  * the menu version (they are part of the selling menu); counter, table, waiter
@@ -273,48 +350,7 @@ export class SetupStore {
   }
 
   async update(kind: SetupKind, id: string, patch: SetupPatch, auth: AuthContext): Promise<SetupResult> {
-    const table = TABLE[kind];
-    const write = async (client: PoolClient, menuVersion: string | null) => {
-      const current = await readOne(client, table, setupColumns(kind), auth.branchId, id, true);
-      if (!current) throw notFound[kind]();
-      const before = toSetupRow(current);
-      const beforeLocation = 'stock_location_id' in before ? before.stock_location_id : null;
-      const beforeUrdu = 'name_ur' in before ? before.name_ur : null;
-      const beforeLetter = 'letter' in before ? before.letter : null;
-      const next = {
-        name: patch.name ?? before.name, sort_order: patch.sort_order ?? before.sort_order, active: patch.active ?? before.active,
-        stock_location_id: patch.stock_location_id === undefined ? beforeLocation : patch.stock_location_id,
-        name_ur: patch.name_ur === undefined ? beforeUrdu : patch.name_ur,
-        letter: patch.letter === undefined ? beforeLetter : patch.letter,
-      };
-      if (next.name === before.name && next.sort_order === before.sort_order && next.active === before.active
-        && next.stock_location_id === beforeLocation && next.name_ur === beforeUrdu && next.letter === beforeLetter) return new Unchanged(before);
-      if (next.name !== before.name) {
-        const existing = await sameName(client, table, auth.branchId, next.name, id);
-        if (existing) throw duplicate[kind](existing);
-      }
-      if (next.letter !== null && next.letter.toLowerCase() !== beforeLetter?.toLowerCase()) {
-        const taken = await sameLetter(client, auth.branchId, next.letter, id);
-        if (taken) throw duplicateLetter(taken);
-      }
-      if (kind === 'DEPARTMENT' && before.active && !next.active) await checkNoStationUsers(client, id);
-      if (kind === 'DEPARTMENT') {
-        await checkStockLocation(client, auth.branchId, id, before as DepartmentRow, next);
-        await client.query('UPDATE pos_department SET name = $2, sort_order = $3, active = $4, stock_location_id = $5 WHERE id = $1',
-          [id, next.name, next.sort_order, next.active, next.stock_location_id]);
-      } else if (kind === 'VARIANT') {
-        await client.query('UPDATE menu_variant SET name = $2, name_ur = $3, letter = $4, sort_order = $5, active = $6 WHERE id = $1',
-          [id, next.name, next.name_ur, next.letter, next.sort_order, next.active]);
-      } else if (withUrdu(kind)) {
-        await client.query(`UPDATE ${table} SET name = $2, name_ur = $3, sort_order = $4, active = $5 WHERE id = $1`,
-          [id, next.name, next.name_ur, next.sort_order, next.active]);
-      } else {
-        await client.query(`UPDATE ${table} SET name = $2, sort_order = $3, active = $4 WHERE id = $1`, [id, next.name, next.sort_order, next.active]);
-      }
-      const after = toSetupRow((await readOne(client, table, setupColumns(kind), auth.branchId, id, false))!);
-      await appendMenuAudit(client, auth, { entityType: kind, entityId: id, action: 'UPDATE', menuVersion, before, after });
-      return after;
-    };
+    const write = (client: PoolClient, menuVersion: string | null) => writeSetupUpdate(client, auth, menuVersion, kind, id, patch);
     if (kind === 'VARIANT') return menuWrite(this.pool, auth, write);
     if (kind === 'DEPARTMENT') {
       try {
@@ -361,31 +397,7 @@ export class SetupStore {
   }
 
   async updateCategory(id: string, patch: CategoryPatch, auth: AuthContext): Promise<Versioned<CategoryRow>> {
-    return menuWrite(this.pool, auth, async (client, menuVersion) => {
-      const current = await readOne(client, 'menu_category', CATEGORY_COLUMNS, auth.branchId, id, true);
-      if (!current) throw categoryNotFound();
-      const before = toCategoryRow(current);
-      const next = {
-        name: patch.name ?? before.name, name_ur: patch.name_ur === undefined ? before.name_ur : patch.name_ur,
-        sort_order: patch.sort_order ?? before.sort_order, active: patch.active ?? before.active,
-        color: patch.color === undefined ? before.color : patch.color,
-        timing: patch.timing === undefined ? before.timing : patch.timing,
-      };
-      if (next.name === before.name && next.name_ur === before.name_ur && next.sort_order === before.sort_order && next.active === before.active
-        && next.color === before.color && JSON.stringify(next.timing) === JSON.stringify(before.timing)) {
-        return new Unchanged(before);
-      }
-      if (next.name !== before.name) {
-        const existing = await sameName(client, 'menu_category', auth.branchId, next.name, id);
-        if (existing) throw new AppError(409, 'DUPLICATE_MENU_CATEGORY_NAME', 'A menu category with this name already exists', { existing_id: existing });
-      }
-      await client.query(`UPDATE menu_category SET name = $2, name_ur = $3, sort_order = $4, active = $5, color = $6,
-        sell_days = $7, sell_from = $8, sell_to = $9 WHERE id = $1`,
-        [id, next.name, next.name_ur, next.sort_order, next.active, next.color, ...timingValues(next.timing)]);
-      const after = toCategoryRow((await readOne(client, 'menu_category', CATEGORY_COLUMNS, auth.branchId, id, false))!);
-      await appendMenuAudit(client, auth, { entityType: 'CATEGORY', entityId: id, action: 'UPDATE', menuVersion, before, after });
-      return after;
-    });
+    return menuWrite(this.pool, auth, (client, menuVersion) => writeCategoryUpdate(client, auth, menuVersion, id, patch));
   }
 
   /**

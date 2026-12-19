@@ -11,8 +11,9 @@ import type {
   AddonGroupRow, CategoryOrderResult, CategoryRow, MenuItem, MenuItemRow, PriceChangeResult, PriceHistoryRow, PriceRow, Versioned,
 } from '../domain/types.js';
 import { checkDealPartOptions } from '../domain/deal-rules.js';
+import { menuChangesQuerySchema, undoBodySchema, undoParamsSchema, type MenuChangeRow, type UndoResult } from '../domain/menu-changes.js';
 import type { PosRepository } from './pos-repository.js';
-import { requireAllPermissions } from './pos-permissions.js';
+import { requireAllPermissions, requireAnyPermission } from './pos-permissions.js';
 
 /** `1` = the answer format of GET /api/pos/menu; raise it when the shape changes (contract 5.3). */
 const MENU_FORMAT = 1;
@@ -223,6 +224,29 @@ export class MenuService {
     const input = priceHistoryQuerySchema.parse(query ?? {});
     const menuVersion = await this.repository.menuVersion(auth.branchId);
     return { page: await this.repository.priceHistory(input, auth), menuVersion };
+  }
+
+  /* ---------- menu changes and undo (Mahir 3.5) ---------- */
+
+  /**
+   * D-2: menu.manage or menu.price; price rows only with menu.price (O-4), so `type=PRICE` without it is 403.
+   * Permission first (403), then the query (400).
+   */
+  async listChanges(query: unknown, context: unknown): Promise<VersionedPage<MenuChangeRow>> {
+    const auth = requireAnyPermission(context, ['menu.manage', 'menu.price']);
+    const input = menuChangesQuerySchema.parse(query ?? {});
+    const prices = hasPermission(auth, 'menu.price');
+    if (input.type === 'PRICE' && !prices) throw new AppError(403, 'FORBIDDEN', 'This action needs the permission "menu.price"');
+    const menuVersion = await this.repository.menuVersion(auth.branchId);
+    return { page: await this.repository.listMenuChanges(input, auth, prices), menuVersion };
+  }
+
+  /** D-5, D-9: menu.manage or menu.price to start; the row's own right (price: menu.price, other: menu.manage) is checked on the row. */
+  async undoChange(source: unknown, id: unknown, body: unknown, context: unknown): Promise<Versioned<UndoResult>> {
+    const auth = requireAnyPermission(context, ['menu.manage', 'menu.price']);
+    const params = undoParamsSchema.parse({ source, id });
+    undoBodySchema.parse(body ?? {});
+    return this.repository.undoMenuChange(params.source === 'price' ? 'PRICE' : 'AUDIT', params.id, auth);
   }
 }
 

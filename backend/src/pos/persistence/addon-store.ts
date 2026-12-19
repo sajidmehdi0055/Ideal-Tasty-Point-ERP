@@ -105,6 +105,63 @@ interface AddonRecord extends NamedRecord { price: string }
 const ITEM_GROUP_LIMIT = 20;
 const GROUP_RECORD = 'id, name, name_ur, sort_order, active, min_select, max_select';
 
+/** The one writer of an add-on group edit (PATCH /menu/addon-groups/:id; Mahir 3.5 undo with `undoOf`). Unchanged when equal. */
+export async function writeAddonGroupUpdate(client: PoolClient, auth: AuthContext, menuVersion: string, id: string, patch: AddonGroupPatch,
+  undoOf: string | null = null): Promise<AddonGroupRow | Unchanged<AddonGroupRow>> {
+  const current = await lockGroup(client, auth.branchId, id);
+  const next: GroupRecord = {
+    ...current, name: patch.name ?? current.name, name_ur: patch.name_ur === undefined ? current.name_ur : patch.name_ur,
+    sort_order: patch.sort_order ?? current.sort_order, active: patch.active ?? current.active,
+    min_select: patch.min_select ?? current.min_select, max_select: patch.max_select === undefined ? current.max_select : patch.max_select,
+  };
+  if (JSON.stringify(current) === JSON.stringify(next)) return new Unchanged((await loadGroup(client, auth.branchId, id))!);
+  if (next.name !== current.name) {
+    const existing = await groupWithName(client, auth.branchId, next.name, id);
+    if (existing) throw duplicateGroupName(existing);
+  }
+  await checkRule(client, id, current, next);
+  await client.query(
+    'UPDATE menu_addon_group SET name = $2, name_ur = $3, sort_order = $4, active = $5, min_select = $6, max_select = $7 WHERE id = $1',
+    [id, next.name, next.name_ur, next.sort_order, next.active, next.min_select, next.max_select]);
+  await appendMenuAudit(client, auth, { entityType: 'ADDON_GROUP', entityId: id, action: 'UPDATE', menuVersion, before: current, after: next, undoOf });
+  return (await loadGroup(client, auth.branchId, id))!;
+}
+
+/** The one writer of an add-on edit (PATCH …/addons/:addonId; Mahir 3.5 undo with `undoOf`). Unchanged when equal. */
+export async function writeAddonUpdate(client: PoolClient, auth: AuthContext, menuVersion: string, groupId: string, addonId: string,
+  patch: AddonPatch, undoOf: string | null = null): Promise<AddonGroupRow | Unchanged<AddonGroupRow>> {
+  // FOR SHARE: the group's rule stays as read while an add-on is switched off (menu writes are also ordered by the version raise).
+  const group = (await client.query<{ min_select: number }>(
+    'SELECT min_select FROM menu_addon_group WHERE id = $1 AND branch_id = $2 FOR SHARE', [groupId, auth.branchId],
+  )).rows[0];
+  if (!group) throw addonGroupNotFound();
+  const current = (await client.query<AddonRecord>(
+    `SELECT id, name, name_ur, price::text AS price, sort_order, active FROM menu_addon
+     WHERE id = $1 AND addon_group_id = $2 AND branch_id = $3 FOR UPDATE`, [addonId, groupId, auth.branchId],
+  )).rows[0];
+  if (!current) throw addonNotFound();
+  const next: AddonRecord = {
+    ...current, name: patch.name ?? current.name, name_ur: patch.name_ur === undefined ? current.name_ur : patch.name_ur,
+    sort_order: patch.sort_order ?? current.sort_order, active: patch.active ?? current.active,
+  };
+  if (JSON.stringify(current) === JSON.stringify(next)) return new Unchanged((await loadGroup(client, auth.branchId, groupId))!);
+  if (next.name !== current.name) {
+    const same = (await client.query<{ id: string }>(
+      'SELECT id FROM menu_addon WHERE addon_group_id = $1 AND pos_name_key(name) = pos_name_key($2) AND id <> $3', [groupId, next.name, addonId],
+    )).rows[0];
+    if (same) throw duplicateAddonName(same.id);
+  }
+  if (current.active && !next.active) {
+    // Mahir 3.3 (D-1): refused when it would leave the group fewer active add-ons than its "at least" rule.
+    const left = (await activeAddonCount(client, groupId)) - 1;
+    if (left < group.min_select) throw minTooHigh(groupId, group.min_select, left);
+  }
+  await client.query('UPDATE menu_addon SET name = $2, name_ur = $3, sort_order = $4, active = $5 WHERE id = $1',
+    [addonId, next.name, next.name_ur, next.sort_order, next.active]);
+  await appendMenuAudit(client, auth, { entityType: 'ADDON', entityId: addonId, action: 'UPDATE', menuVersion, before: current, after: next, undoOf });
+  return (await loadGroup(client, auth.branchId, groupId))!;
+}
+
 /** Add-on groups and add-ons (contract 5.6). Answers are the group row with all its add-ons. */
 export class AddonStore {
   constructor(private readonly pool: Pool) {}
@@ -145,25 +202,7 @@ export class AddonStore {
   }
 
   async update(id: string, patch: AddonGroupPatch, auth: AuthContext): Promise<Versioned<AddonGroupRow>> {
-    return menuWrite(this.pool, auth, async (client, menuVersion) => {
-      const current = await lockGroup(client, auth.branchId, id);
-      const next: GroupRecord = {
-        ...current, name: patch.name ?? current.name, name_ur: patch.name_ur === undefined ? current.name_ur : patch.name_ur,
-        sort_order: patch.sort_order ?? current.sort_order, active: patch.active ?? current.active,
-        min_select: patch.min_select ?? current.min_select, max_select: patch.max_select === undefined ? current.max_select : patch.max_select,
-      };
-      if (JSON.stringify(current) === JSON.stringify(next)) return new Unchanged((await loadGroup(client, auth.branchId, id))!);
-      if (next.name !== current.name) {
-        const existing = await groupWithName(client, auth.branchId, next.name, id);
-        if (existing) throw duplicateGroupName(existing);
-      }
-      await checkRule(client, id, current, next);
-      await client.query(
-        'UPDATE menu_addon_group SET name = $2, name_ur = $3, sort_order = $4, active = $5, min_select = $6, max_select = $7 WHERE id = $1',
-        [id, next.name, next.name_ur, next.sort_order, next.active, next.min_select, next.max_select]);
-      await appendMenuAudit(client, auth, { entityType: 'ADDON_GROUP', entityId: id, action: 'UPDATE', menuVersion, before: current, after: next });
-      return (await loadGroup(client, auth.branchId, id))!;
-    });
+    return menuWrite(this.pool, auth, (client, menuVersion) => writeAddonGroupUpdate(client, auth, menuVersion, id, patch));
   }
 
   /**
@@ -252,37 +291,6 @@ export class AddonStore {
   }
 
   async updateAddon(groupId: string, addonId: string, patch: AddonPatch, auth: AuthContext): Promise<Versioned<AddonGroupRow>> {
-    return menuWrite(this.pool, auth, async (client, menuVersion) => {
-      // FOR SHARE: the group's rule stays as read while an add-on is switched off (menu writes are also ordered by the version raise).
-      const group = (await client.query<{ min_select: number }>(
-        'SELECT min_select FROM menu_addon_group WHERE id = $1 AND branch_id = $2 FOR SHARE', [groupId, auth.branchId],
-      )).rows[0];
-      if (!group) throw addonGroupNotFound();
-      const current = (await client.query<AddonRecord>(
-        `SELECT id, name, name_ur, price::text AS price, sort_order, active FROM menu_addon
-         WHERE id = $1 AND addon_group_id = $2 AND branch_id = $3 FOR UPDATE`, [addonId, groupId, auth.branchId],
-      )).rows[0];
-      if (!current) throw addonNotFound();
-      const next: AddonRecord = {
-        ...current, name: patch.name ?? current.name, name_ur: patch.name_ur === undefined ? current.name_ur : patch.name_ur,
-        sort_order: patch.sort_order ?? current.sort_order, active: patch.active ?? current.active,
-      };
-      if (JSON.stringify(current) === JSON.stringify(next)) return new Unchanged((await loadGroup(client, auth.branchId, groupId))!);
-      if (next.name !== current.name) {
-        const same = (await client.query<{ id: string }>(
-          'SELECT id FROM menu_addon WHERE addon_group_id = $1 AND pos_name_key(name) = pos_name_key($2) AND id <> $3', [groupId, next.name, addonId],
-        )).rows[0];
-        if (same) throw duplicateAddonName(same.id);
-      }
-      if (current.active && !next.active) {
-        // Mahir 3.3 (D-1): refused when it would leave the group fewer active add-ons than its "at least" rule.
-        const left = (await activeAddonCount(client, groupId)) - 1;
-        if (left < group.min_select) throw minTooHigh(groupId, group.min_select, left);
-      }
-      await client.query('UPDATE menu_addon SET name = $2, name_ur = $3, sort_order = $4, active = $5 WHERE id = $1',
-        [addonId, next.name, next.name_ur, next.sort_order, next.active]);
-      await appendMenuAudit(client, auth, { entityType: 'ADDON', entityId: addonId, action: 'UPDATE', menuVersion, before: current, after: next });
-      return (await loadGroup(client, auth.branchId, groupId))!;
-    });
+    return menuWrite(this.pool, auth, (client, menuVersion) => writeAddonUpdate(client, auth, menuVersion, groupId, addonId, patch));
   }
 }
