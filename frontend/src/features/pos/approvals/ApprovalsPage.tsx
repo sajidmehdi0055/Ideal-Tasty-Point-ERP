@@ -13,14 +13,16 @@ import { formatRs } from '../money';
 import { orderHandle } from '../order/shared';
 import type { ApprovalRequest, ApprovalStatus } from '../types';
 import { actionValue, DecisionDialog } from './DecisionDialog';
-import { KIND_LABELS } from './parts';
+import { blacklistSubject, KIND_LABELS } from './parts';
 import { outcomeText } from './WaitingPanel';
 
 /** The codes that open this page (14.1): an approve code (its kinds' requests) or a request code (his own). */
-export const APPROVALS_CODES = ['pos.discount.approve', 'pos.cancel.approve', 'pos.refund.approve', 'pos.discount.request', 'pos.cancel.request', 'pos.refund.request'];
+export const APPROVALS_CODES = ['pos.discount.approve', 'pos.cancel.approve', 'pos.refund.approve', 'pos.discount.request', 'pos.cancel.request', 'pos.refund.request',
+  // Mahir 1.11 amendment 1 (13.4): the approver of a Cashier's BLACKLIST request.
+  'customer.credit.manage'];
 
 /** The notification events whose arrival re-reads the list (10.5, 11). */
-export const APPROVAL_EVENT_PREFIXES = ['pos.discount_approval_', 'pos.cancel_approval_', 'pos.refund_approval_'];
+export const APPROVAL_EVENT_PREFIXES = ['pos.discount_approval_', 'pos.cancel_approval_', 'pos.refund_approval_', 'pos.blacklist_approval_'];
 
 const TABS: { id: ApprovalStatus; label: string }[] = [
   { id: 'PENDING', label: 'Waiting' },
@@ -82,7 +84,7 @@ function ApprovalsScreen() {
   if (state.status === 'loading') body = <LoadingState label="Loading requests…" rows={3} />;
   else if (state.status === 'error') body = <ErrorState title="Couldn't load the requests" message={state.message} onRetry={retry} />;
   else if (state.rows.length === 0)
-    body = <EmptyState title={status === 'PENDING' ? 'No request is waiting' : 'Nothing here'} message="A cashier's discount, cancel or refund request appears here and as a notification." />;
+    body = <EmptyState title={status === 'PENDING' ? 'No request is waiting' : 'Nothing here'} message="A cashier's discount, cancel, refund or blacklist request appears here and as a notification." />;
   else
     body = (
       <ul className="flex flex-col divide-y divide-line rounded-card border border-line bg-canvas shadow-card" aria-label="Requests">
@@ -91,18 +93,26 @@ function ApprovalsScreen() {
             <span className="min-w-0 flex-1">
               <span className="flex flex-wrap items-center gap-2">
                 <span className="text-[15px] font-bold text-ink">
-                  AR-{request.request_number} · {KIND_LABELS[request.kind]} {actionValue(request)}
+                  AR-{request.request_number} · {request.order ? `${KIND_LABELS[request.kind]} ${actionValue(request)}` : blacklistSubject(request.customer?.name)}
                 </span>
                 <span className="text-[13px] text-ink-secondary">
-                  {orderHandle(request.order)} · #{request.order.order_number}
-                  {request.bill_number !== null ? ` · Bill ${request.bill_number}` : ''} · {request.order.counter_name}
+                  {request.order ? (
+                    <>
+                      {orderHandle(request.order)} · #{request.order.order_number}
+                      {request.bill_number !== null ? ` · Bill ${request.bill_number}` : ''} · {request.order.counter_name}
+                    </>
+                  ) : (
+                    // Mahir 1.11 (13.4): a BLACKLIST request has no order — the customer's phone instead.
+                    (request.customer?.phone ?? '')
+                  )}
                 </span>
                 {request.unpaid_bill_printed ? <Badge tone="warning">Unpaid bill printed</Badge> : null}
                 {request.status !== 'PENDING' ? <Badge tone={request.status === 'APPROVED' ? 'success' : 'danger'}>{outcomeText(request)}</Badge> : null}
               </span>
               <span className="block text-[13px] text-ink">{request.summary}</span>
               <span className="block text-[12.5px] text-ink-secondary">
-                {request.requested_by_name} · {formatTime(request.created_at)} · {request.reason} · {formatRs(request.amount)}
+                {request.requested_by_name} · {formatTime(request.created_at)} · {request.reason}
+                {request.kind === 'BLACKLIST' ? '' : ` · ${formatRs(request.amount)}`}
               </span>
             </span>
             <Button onClick={() => setOpened(request.id)} className="min-h-11" aria-label={`Open AR-${request.request_number}`}>

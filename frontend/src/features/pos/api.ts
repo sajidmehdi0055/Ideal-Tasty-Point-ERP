@@ -2,6 +2,8 @@ import { apiClient, downloadCsv } from '../../lib/api-client';
 import { getPage, queryString, type PageResult } from '../../lib/paging';
 import type {
   BlacklistBody,
+  BlacklistResult,
+  CreatedCounterCustomer,
   DeliveryCorrectionBody,
   DeliveryCorrectionResult,
   HandoverCandidate,
@@ -558,8 +560,8 @@ export function updateCustomer(customerId: string, body: CustomerPatch): Promise
 export async function lookupCustomers(q: string, limit = 8): Promise<CounterCustomer[]> {
   return (await apiClient.get<{ items: CounterCustomer[] }>(`/api/pos/customers/lookup${queryString({ q, limit })}`)).items;
 }
-export function createCounterCustomer(body: CounterCustomerInput): Promise<CounterCustomer> {
-  return apiClient.post<CounterCustomer>('/api/pos/customers/counter', body);
+export function createCounterCustomer(body: CounterCustomerInput): Promise<CreatedCounterCustomer> {
+  return apiClient.post<CreatedCounterCustomer>('/api/pos/customers/counter', body);
 }
 export async function listCustomerAddresses(customerId: string): Promise<CustomerAddress[]> {
   return (await apiClient.get<{ items: CustomerAddress[] }>(`/api/pos/customers/${id(customerId)}/addresses`)).items;
@@ -778,6 +780,7 @@ export function decideApprovalRequest(requestId: string, body: ApprovalDecisionB
     notification ? { headers: { 'X-Notification-Id': notification.id, 'X-Notification-Channel': notification.channel } } : {},
   );
 }
+/** Mahir 1.11 (13.4): a BLACKLIST request's withdraw answers without an order (`order` absent or null). */
 export function withdrawApprovalRequest(requestId: string): Promise<{ approval_request: ApprovalRequest; order: PosOrder }> {
   return apiClient.post<{ approval_request: ApprovalRequest; order: PosOrder }>(`/api/pos/approval-requests/${id(requestId)}/withdraw`, {});
 }
@@ -879,8 +882,15 @@ export function listExpenses(query: ExpenseListQuery = {}): Promise<ExpenseListA
 // Mahir 1.11 (docs/engineering/mahir-1.11-customer-delivery-contract.md 5): blacklist (B2), planned rider (B3) and
 // the area / address correction after send (B4). No Idempotency-Key: each PUT names the final state and the expected one.
 // ---------------------------------------------------------------------------
-export function setCustomerBlacklist(customerId: string, body: BlacklistBody): Promise<CounterCustomer> {
-  return apiClient.put<CounterCustomer>(`/api/pos/customers/${id(customerId)}/blacklist`, body);
+/**
+ * B2. Amendment 1 (13.4): a Cashier's set without `approver` answers `202 { approval_request, customer }` (waits for a
+ * Manager / Owner); a set by a `customer.credit.manage` holder, a Cashier's set with the approver, and a remove answer
+ * `200 CounterCustomer`. Told apart by the answer's shape (the client returns the body only).
+ */
+export async function setCustomerBlacklist(customerId: string, body: BlacklistBody): Promise<BlacklistResult> {
+  const answer = await apiClient.put<CounterCustomer | { approval_request: ApprovalRequest; customer: CounterCustomer }>(`/api/pos/customers/${id(customerId)}/blacklist`, body);
+  if ('approval_request' in answer) return { kind: 'ASKED', request: answer.approval_request, customer: answer.customer };
+  return { kind: 'SET', customer: answer };
 }
 export function setPlannedRider(orderId: string, body: PlannedRiderBody): Promise<PosOrderRow> {
   return apiClient.put<PosOrderRow>(`/api/pos/orders/${id(orderId)}/planned-rider`, body);
