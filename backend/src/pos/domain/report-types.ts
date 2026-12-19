@@ -36,7 +36,10 @@ export interface DayReport {
               opening_float: Money; cash_sales: Money; cash_collections: Money; cash_in: Money; cash_out: Money;
               rider_change_out: Money; rider_change_back: Money; rider_debt_received: Money; cash_refunds: Money;
               expected_cash: Money; counted_cash: Money | null; difference: Money | null; close_note: string | null;
-              closed_by_name: string | null; reviewed_by_name: string | null; reviewed_at: string | null; review_note: string | null }[];   // review as at as_at (MINOR A)
+              closed_by_name: string | null; reviewed_by_name: string | null; reviewed_at: string | null; review_note: string | null;   // review as at as_at (MINOR A)
+              cash_out_expense: Money; cash_out_handover: Money; cash_out_other: Money; expense_corrections: Money }[];   // Mahir 1.10: cash_out = expense + handover + other
+    expenses_by_head: { head_id: string; head_name: string; count: number; net: Money }[];   // Mahir 1.10 (D-12): net of corrections, as at as_at
+    handovers_by_receiver: { user_id: string; name: string; count: number; amount: Money }[];
     cash_total: { expected: Money; counted: Money | null; difference: Money | null };
   };
   actions: {

@@ -52,6 +52,7 @@ import { PayDialog, type CreditOnly, type PayResume, type PayTarget } from '../p
 import { PrintPortal } from '../pay/receipt/print';
 import { BillReceipt } from '../pay/receipt/Receipts';
 import { OpenShiftDialog } from '../pay/shift-parts';
+import { RegisterBar } from '../pay/RegisterBar';
 import { AvailabilityPanel } from './AvailabilityPanel';
 import {
   CART_LINES_MAX,
@@ -1226,6 +1227,8 @@ function PosScreen() {
 
   return (
     <div className="pos-counter flex min-h-[calc(100vh-124px)] flex-col gap-3">
+      {/* Mahir 1.10 (F-1): the Register toolbar under the header; the drawer figure follows the Counter's live refresh. */}
+      <RegisterBar refreshKey={`${startToken}|${myShift?.id ?? ''}|${board.unpaidCount}|${board.done.length}`} shiftOpen={myShift !== null} />
 
       {restored && !failure ? (
         <div role="alert" className="flex flex-wrap items-center gap-2 rounded-control border border-warning-50 bg-warning-50 px-3 py-2 text-[13px] text-warning-700">

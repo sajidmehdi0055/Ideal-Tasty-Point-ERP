@@ -35,7 +35,14 @@ export function cartDiscountSummary(discount: NonNullable<CreateOrderBody['disco
  * try), and keeps an approver refusal (403 / 423 / 429 / 409 APPROVER_PASSWORD_REQUIRED) in `problem`. Any other
  * error is the caller's: it is thrown on.
  */
-export function useApproverEntry(options: { initialUsername?: string; guard?: MutableRefObject<boolean> } = {}) {
+export function useApproverEntry(
+  options: {
+    initialUsername?: string;
+    guard?: MutableRefObject<boolean>;
+    /** Mahir 1.10 (F-2): the refusal texts of another purpose (the cash handover's receiver); default the discount's. */
+    describe?: (error: unknown) => string | null;
+  } = {},
+) {
   const own = useRef(false);
   const guard = options.guard ?? own;
   const [username, setUsername] = useState(options.initialUsername ?? '');
@@ -58,7 +65,7 @@ export function useApproverEntry(options: { initialUsername?: string; guard?: Mu
     try {
       await call({ username: name, password: secret });
     } catch (error) {
-      const refused = describeApproverError(error);
+      const refused = (options.describe ?? describeApproverError)(error);
       if (refused === null) throw error;
       setProblem(refused);
     } finally {

@@ -540,7 +540,18 @@ GRANT SELECT, INSERT (id, branch_id, batch_id, revision, output_no, item_id, pac
 -- DELETE / TRUNCATE; triggers refuse them too).
 GRANT SELECT ON menu_audit TO :"runtime_role";
 GRANT INSERT (undo_of) ON menu_audit, menu_price_history TO :"runtime_role";
--- Mahir parity slice 4.2 (migration 202612310170_inventory_purchase_bill,
+-- Mahir parity slice 5.6 (migration 202612310200_inventory_expiry_label, docs/engineering/mahir-5.6-expiry-label-contract.md 3.2).
+-- Stamped (no grant): inventory_setting.updated_at; audit: actor_role, occurred_at. No DELETE / TRUNCATE; the audit gets no UPDATE.
+GRANT SELECT ON inventory_setting, inventory_setting_audit TO :"runtime_role";
+GRANT INSERT (branch_id, expiry_label_enabled, updated_by), UPDATE (expiry_label_enabled, updated_by) ON inventory_setting TO :"runtime_role";
+GRANT INSERT (id, branch_id, actor_id, session_id, before_data, after_data) ON inventory_setting_audit TO :"runtime_role";
+GRANT INSERT (shelf_life_value, shelf_life_unit), UPDATE (shelf_life_value, shelf_life_unit) ON item_master TO :"runtime_role";
+-- Mahir parity slice 1.10 (migration 202612310230_pos_expenses_handover, docs/engineering/mahir-1.10-top-bar-contract.md 5).
+-- Stamped (no grant): pos_expense_head.created_at, updated_at. No DELETE or TRUNCATE.
+GRANT SELECT, INSERT (id, branch_id, name, sort_order, active, created_by),
+  UPDATE (name, sort_order, active, updated_by) ON pos_expense_head TO :"runtime_role";
+GRANT INSERT (expense_head_id, expense_head_name, handover_to, corrects_entry_id) ON pos_cash_entry TO :"runtime_role";
+-- Mahir parity slice 4.2 (migration 202612310240_inventory_purchase_bill,
 -- docs/engineering/mahir-4.2-purchase-bill-contract.md 4.6). Bills, their lines and files are insert-only
 -- (generated: balance, payment_status; stamped: created_at). The GR number counter grows by one. No UPDATE on the
 -- bill tables; no DELETE or TRUNCATE anywhere.

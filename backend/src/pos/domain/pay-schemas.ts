@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { boolParam } from '../../platform/validation/schemas.js';
 import { cursorParam, dateParam, limitParam, PAGE_DEFAULT_LIMIT, searchParam, timestampText } from '../../inventory/domain/paging.js';
-import { createOrderSchema, freeText, requireDeliveryCustomer } from './order-schemas.js';
+import { approverSchema, createOrderSchema, freeText, requireDeliveryCustomer } from './order-schemas.js';
 import { idSchema, nameText, noRefused, normaliseMoney, refusedMessage } from './schemas.js';
 import { codePoints } from '../../platform/text/plain-text.js';
 
@@ -77,11 +77,38 @@ export const shiftOpenSchema = z.object({
   opening_float: moneyZero.refine(value => Number(value) <= 10_000_000, 'at most 10000000'),
 }).strict();
 
+/**
+ * A cash in / out (POS-3 6.7) and, Mahir 1.10 (mahir-1.10-top-bar-contract.md 6.2), an expense
+ * (CASH_OUT + expense_head_id), a cash handover (CASH_OUT + receiver, the 1.8 approver fields; reason
+ * optional) or the correction of an expense (CASH_IN + corrects_entry_id). A body of today is unchanged.
+ */
 export const cashEntrySchema = z.object({
   kind: z.enum(['CASH_IN', 'CASH_OUT']),
   amount: moneyPositiveCapped('Amount'),
-  reason: requiredNote(3, 200, 'Reason'),
-}).strict();
+  reason: optionalNote(3, 200, 'Reason'),
+  expense_head_id: idSchema.optional(),
+  receiver: approverSchema.optional(),
+  corrects_entry_id: idSchema.optional(),
+}).strict().superRefine((value, ctx) => {
+  if (value.expense_head_id !== undefined && value.receiver !== undefined) {
+    ctx.addIssue({ code: 'custom', path: ['receiver'], message: 'An entry is an expense or a cash handover, not both' });
+  }
+  if (value.kind !== 'CASH_OUT' && value.expense_head_id !== undefined) {
+    ctx.addIssue({ code: 'custom', path: ['expense_head_id'], message: 'Only a cash out is an expense' });
+  }
+  if (value.kind !== 'CASH_OUT' && value.receiver !== undefined) {
+    ctx.addIssue({ code: 'custom', path: ['receiver'], message: 'Only a cash out is a cash handover' });
+  }
+  if (value.kind !== 'CASH_IN' && value.corrects_entry_id !== undefined) {
+    ctx.addIssue({ code: 'custom', path: ['corrects_entry_id'], message: 'Only a cash in corrects an expense' });
+  }
+  if ((value.reason === null || value.reason === undefined) && value.receiver === undefined) {
+    ctx.addIssue({ code: 'custom', path: ['reason'], message: 'Reason: 3 … 200 characters' });
+  }
+});
+export type CashEntryInput = z.infer<typeof cashEntrySchema>;
+/** A cash entry body without the receiver (its password goes no further than the 1.8 check). */
+export type CashEntryWrite = Omit<CashEntryInput, 'receiver'>;
 
 export const shiftCloseSchema = z.object({
   counted_cash: moneyZero,
@@ -285,6 +312,33 @@ export const methodPatchSchema = z.object({
 export type MethodPatchInput = z.infer<typeof methodPatchSchema>;
 
 export const methodsQuerySchema = z.object({ active: boolParam.optional() }).strict();
+
+/* ---------- Mahir 1.10 expense heads and the expense list (mahir-1.10-top-bar-contract.md 6.1, 6.3) ---------- */
+
+export const expenseHeadCreateSchema = z.object({
+  name: nameText(40),
+  sort_order: z.number().int().min(0).max(9999).optional(),
+}).strict();
+export type ExpenseHeadCreateInput = z.infer<typeof expenseHeadCreateSchema>;
+
+export const expenseHeadPatchSchema = z.object({
+  name: nameText(40).optional(),
+  sort_order: z.number().int().min(0).max(9999).optional(),
+  active: z.boolean().optional(),
+}).strict().refine(value => Object.values(value).some(field => field !== undefined), 'At least one editable field is required');
+export type ExpenseHeadPatchInput = z.infer<typeof expenseHeadPatchSchema>;
+
+export const expenseHeadsQuerySchema = z.object({ all: boolParam.optional() }).strict();
+
+export const expensesQuerySchema = z.object({
+  day_id: idSchema.optional(),
+  head_id: idSchema.optional(),
+  cashier_id: idSchema.optional(),
+  shift_id: idSchema.optional(),
+  limit: limitParam.default(PAGE_DEFAULT_LIMIT),
+  cursor: cursorParam(z.tuple([timestampText, z.uuid()])).optional(),
+}).strict();
+export type ExpensesQuery = z.infer<typeof expensesQuerySchema>;
 
 /* ---------- credit requests (6.10) and bills (6.6) ---------- */
 

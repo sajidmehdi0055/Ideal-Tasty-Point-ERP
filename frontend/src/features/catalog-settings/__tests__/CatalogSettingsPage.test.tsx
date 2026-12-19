@@ -85,10 +85,10 @@ describe('CatalogSettingsPage', () => {
     expect(await screen.findByText('No UOMs yet')).toBeInTheDocument();
   });
 
-  it('uses the Figma tab labels: "Units of measure", "Brands", "Pack variants" (132:14179), then Categories (Mahir 4.1)', async () => {
+  it('uses the Figma tab labels: "Units of measure", "Brands", "Pack variants" (132:14179), then Categories (Mahir 4.1) and Labels (Mahir 5.6)', async () => {
     vi.mocked(uomApi.listUoms).mockResolvedValue([]);
     renderPage();
-    expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['Units of measure', 'Brands', 'Pack variants', 'Categories']);
+    expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['Units of measure', 'Brands', 'Pack variants', 'Categories', 'Labels']);
     await screen.findByText('No UOMs yet');
   });
 

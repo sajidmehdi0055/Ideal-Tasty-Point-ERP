@@ -1,3 +1,5 @@
+import type { ShelfLifeUnit } from './shelf-life';
+
 /**
  * Mirrors backend/src/inventory/domain/item.ts and the API contract in
  * backend/README.md. `base_uom` is resolved through the UOM Master
@@ -50,6 +52,12 @@ export interface ItemInput {
   reorder_qty?: string | null;
   max_qty?: string | null;
   default_price?: string | null;
+  /**
+   * Mahir 5.6 (mahir-5.6-expiry-label-contract.md 4): shelf life, both keys together
+   * (null + null removes it). Needs item.edit; sent only when it changes.
+   */
+  shelf_life_value?: number | null;
+  shelf_life_unit?: ShelfLifeUnit | null;
 }
 
 /** ADR-0019 D-01: on-screen label and the owner's Urdu wording (help text). */

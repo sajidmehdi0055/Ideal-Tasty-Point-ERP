@@ -17,7 +17,9 @@ import type { StockLocation } from '../types';
 import { getProduction, listProductions, reverseProduction } from './api';
 import { describeProductionError, MODE_SHORT, PRODUCTION_TEXT } from './messages';
 import { NOTE_MAX, qtyLabel } from './model';
+import { LabelPrintDialog } from './LabelPrintDialog';
 import { Bi, ProductionForm } from './ProductionForm';
+import { useExpiryLabelEnabled } from './useInventorySettings';
 import type { ProductionDetail, ProductionFilterStatus, ProductionRow } from './types';
 
 export const PRODUCTION_PATH = '/stock/production';
@@ -96,6 +98,8 @@ function ProductionScreen() {
   }, []);
   const places = useMemo(() => (locations ?? []).filter(entry => entry.active && (entry.location_type === 'STORE' || entry.location_type === 'KITCHEN')), [locations]);
   const kitchen = isKitchen ? (user.kitchen_location ?? null) : null;
+  // Mahir 5.6: "Label print" only while the branch's setting is ON (PKQ-112, default OFF).
+  const labelEnabled = useExpiryLabelEnabled();
 
   // --- list ---
   const [tab, setTab] = useState<Tab>('TODAY');
@@ -271,7 +275,7 @@ function ProductionScreen() {
                   />
                 )
               ) : (
-                <ProductionView detail={current.value} locations={locations ?? []} onReverse={() => setReversing(toRow(current.value!))} />
+                <ProductionView detail={current.value} locations={locations ?? []} labelEnabled={labelEnabled} onReverse={() => setReversing(toRow(current.value!))} />
               )}
             </>
           ) : null
@@ -388,13 +392,27 @@ function Heading({ detail }: { detail: ProductionDetail }) {
 }
 
 /** A finalized, cancelled, reversal or old PRD-0 production (or a draft the caller may not edit): read-only. */
-function ProductionView({ detail, locations, onReverse }: { detail: ProductionDetail; locations: StockLocation[]; onReverse: () => void }) {
+function ProductionView({
+  detail,
+  locations,
+  labelEnabled,
+  onReverse,
+}: {
+  detail: ProductionDetail;
+  locations: StockLocation[];
+  labelEnabled: boolean;
+  onReverse: () => void;
+}) {
   const can = useCan();
   const toast = useToast();
   const showCost = can('purchase.view');
   const several = detail.outputs.length > 1;
   const [sending, setSending] = useState<{ item: Item; quantity: string }[] | null>(null);
   const atKitchen = locations.find(entry => entry.id === detail.location.id)?.location_type === 'KITCHEN';
+  const [labelling, setLabelling] = useState(false);
+  const closeLabels = useCallback(() => setLabelling(false), []);
+  // Mahir 5.6 (contract 1.3, D-5): a finalized, not reversed batch (incl. PRD-0 "Batch (old)"); never a reversal.
+  const mayLabel = labelEnabled && detail.kind === 'BATCH' && detail.status === 'FINALIZED' && !detail.reversed_by;
   const maySend = detail.kind === 'BATCH' && detail.status === 'FINALIZED' && !detail.reversed_by && atKitchen && can('transfer.send');
 
   async function openSend() {
@@ -500,7 +518,13 @@ function ProductionView({ detail, locations, onReverse }: { detail: ProductionDe
             <Bi text={PRODUCTION_TEXT.send} />
           </Button>
         ) : null}
+        {mayLabel ? (
+          <Button variant="secondary" onClick={() => setLabelling(true)}>
+            Label print
+          </Button>
+        ) : null}
       </div>
+      {labelling ? <LabelPrintDialog production={detail} onClose={closeLabels} /> : null}
       {sending ? (
         <SendTransferDialog
           locations={locations}
