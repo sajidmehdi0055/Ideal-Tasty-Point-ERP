@@ -6,7 +6,7 @@ import { isNewer, LIVE_REFETCH_DEBOUNCE_MS } from '../../../lib/live';
 import { getOrder, getOrderBill, printUnpaidBill as recordUnpaidPrint, reprintBill } from '../api';
 import { OrderMoney, type Pos5Actions } from '../approvals/OrderMoney';
 import { newestPrint, type UnpaidPrint } from '../approvals/parts';
-import { describePosError } from '../messages';
+import { CUSTOMER_DELIVERY_TEXT, describePosError } from '../messages';
 import { formatMoney, formatRs, paisaOf } from '../money';
 import { dineInText, isDeliveryLike, referenceLabel, riderCanTake } from '../order-types';
 import { sumMoney } from '../riders/rider-math';
@@ -429,6 +429,19 @@ function DeliveryBlock({
             <li key={change.change_no}>
               Delivery charge {formatMoney(change.old_charge)} → {formatMoney(change.new_charge)} · {change.changed_by_name} · {change.reason} ·{' '}
               {formatTime(change.changed_at)}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {order.delivery_corrections && order.delivery_corrections.length > 0 ? (
+        // Mahir 1.11 (F-5): the area / address corrections after send, oldest first.
+        <ul className="flex flex-col text-[13px] text-ink-secondary" aria-label="Delivery corrections" data-testid="detail-corrections">
+          {order.delivery_corrections.map(correction => (
+            <li key={correction.id}>
+              {correction.new_area_id !== correction.old_area_id
+                ? CUSTOMER_DELIVERY_TEXT.correctionAreaLine(correction.old_area_name, correction.new_area_name, formatRs(correction.old_delivery_charge), formatRs(correction.new_area_charge))
+                : CUSTOMER_DELIVERY_TEXT.correctionAddressLine}{' '}
+              · {correction.corrected_by_name} · {correction.reason} · {formatTime(correction.corrected_at)}
             </li>
           ))}
         </ul>

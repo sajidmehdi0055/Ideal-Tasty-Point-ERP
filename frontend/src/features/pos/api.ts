@@ -1,6 +1,11 @@
 import { apiClient, downloadCsv } from '../../lib/api-client';
 import { getPage, queryString, type PageResult } from '../../lib/paging';
 import type {
+  BlacklistBody,
+  DeliveryCorrectionBody,
+  DeliveryCorrectionResult,
+  HandoverCandidate,
+  PlannedRiderBody,
   Dispatcher,
   DueAging,
   DueGroup,
@@ -508,6 +513,8 @@ export interface CustomerListQuery {
   search?: string | undefined;
   credit_allowed?: boolean | undefined;
   active?: boolean | undefined;
+  /** Mahir 1.11 (B1): only blacklisted customers. */
+  blacklisted?: boolean | undefined;
   limit?: number | undefined;
   cursor?: string | null | undefined;
 }
@@ -644,8 +651,8 @@ export function receiveFromRider(riderId: string, body: ReceiveBody, idempotency
 
 // --- Reads (6.8) -------------------------------------------------------------
 /** Review fix Nit-2 (22): the OPEN day's Ready / Done delivery orders with an area and no hand-over (≤ 50, oldest first). */
-export function listHandoverCandidates(): Promise<PosOrderRow[]> {
-  return apiClient.get<PosOrderRow[]>('/api/pos/orders/handover-candidates');
+export function listHandoverCandidates(): Promise<HandoverCandidate[]> {
+  return apiClient.get<HandoverCandidate[]>('/api/pos/orders/handover-candidates');
 }
 /** Mahir 2.8 (owner answer 4): "Delivered" on one hand-over still OUT (pos.delivery.handover; no money changes). */
 export function markHandoverDelivered(handoverId: string, idempotencyKey: string): Promise<{ handover: RiderHandover }> {
@@ -847,4 +854,18 @@ export interface ExpenseListQuery {
 /** 6.3: a Cashier sees his own shifts only (no filter: his open shift); `pos.shift.manage` every shift. */
 export function listExpenses(query: ExpenseListQuery = {}): Promise<ExpenseListAnswer> {
   return apiClient.get<ExpenseListAnswer>(`/api/pos/expenses${queryString({ ...query })}`);
+}
+
+// ---------------------------------------------------------------------------
+// Mahir 1.11 (docs/engineering/mahir-1.11-customer-delivery-contract.md 5): blacklist (B2), planned rider (B3) and
+// the area / address correction after send (B4). No Idempotency-Key: each PUT names the final state and the expected one.
+// ---------------------------------------------------------------------------
+export function setCustomerBlacklist(customerId: string, body: BlacklistBody): Promise<CounterCustomer> {
+  return apiClient.put<CounterCustomer>(`/api/pos/customers/${id(customerId)}/blacklist`, body);
+}
+export function setPlannedRider(orderId: string, body: PlannedRiderBody): Promise<PosOrderRow> {
+  return apiClient.put<PosOrderRow>(`/api/pos/orders/${id(orderId)}/planned-rider`, body);
+}
+export function correctOrderDelivery(orderId: string, body: DeliveryCorrectionBody): Promise<DeliveryCorrectionResult> {
+  return apiClient.put<DeliveryCorrectionResult>(`/api/pos/orders/${id(orderId)}/delivery`, body);
 }

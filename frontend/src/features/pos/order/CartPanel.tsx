@@ -3,12 +3,13 @@ import { Badge, Button, FormField, Input, Select } from '../../../design-system/
 import { ClockIcon, HistoryIcon, XIcon } from '../../../design-system/icons';
 import { formatMoney, formatRs, paisaOf, taxLineText, type BillFigures } from '../money';
 import { COUNTER_ORDER_TYPES, isDeliveryLike, offeredOrderTypes, ORDER_REFERENCE_MAX, ORDER_TYPE_COLOURS, orderHandle, paysFirst } from '../order-types';
-import type { CounterCustomer, CustomerAddress, CustomerRow, DeliveryArea, HistoryOrder, Money, OrderType, PosOrder } from '../types';
+import type { CounterCustomer, CustomerAddress, CustomerRow, DeliveryArea, HistoryOrder, Money, OrderType, PosOrder, RiderRow } from '../types';
 import { addressCartFields, addressOption, AddressPopup } from './AddressPopup';
 import { CustomerHistoryPopup, CustomerStatsRow } from './CustomerHistory';
 import { CustomerQuickAdd, CustomerSearch, looksLikePhone } from './CustomerQuickAdd';
 import { ADDRESS_MAX, ENTRY_PROBLEM_TEXT, LINE_QUANTITY_MAX, type CustomerErrors, type CustomerFields, type EntryView } from './cart';
-import { APPROVER_TEXT, BANK_TEXT, HOLD_TEXT, PLACE_TEXT, REMARKS_TEXT } from '../messages';
+import { APPROVER_TEXT, BANK_TEXT, CUSTOMER_DELIVERY_TEXT, HOLD_TEXT, PLACE_TEXT, REMARKS_TEXT } from '../messages';
+import { NO_BLACKLIST_RULE, type BlacklistRule } from './send-utils';
 import { ORDER_TYPE_LABELS, orderLabel, Stepper, Urdu } from './shared';
 
 export type CartMode = { kind: 'NEW' } | { kind: 'ADD'; order: PosOrder };
@@ -21,6 +22,8 @@ export interface CartDelivery {
   changed: boolean;
   /** "Change delivery charge" (absent without `pos.delivery.charge.edit`). */
   onChangeCharge: (() => void) | null;
+  /** Mahir 1.11 (F-7, D-10): the optional "Rider tay" select (absent without `pos.delivery.handover`); '' = none. */
+  plan?: { riders: readonly RiderRow[]; riderId: string; onChange: (riderId: string) => void } | null;
 }
 
 /**
@@ -143,6 +146,7 @@ export function CartPanel({
   sendAndPrint = null,
   quickCash = null,
   payInBank = null,
+  blacklist = NO_BLACKLIST_RULE,
 }: {
   views: EntryView[];
   /** Lines the server refused at the last Send (409 ITEM_NOT_AVAILABLE / DEAL_CHOICE_INVALID): entry key → text. */
@@ -206,6 +210,8 @@ export function CartPanel({
    * on Market Delivery and while adding). `blocked`: no shift, or no active bank.
    */
   payInBank?: { blocked: string | null; onClick: () => void } | null;
+  /** Mahir 1.11 (F-7; PENDING PKQ-62): the picked blacklisted customer's rules (blacklistRule). */
+  blacklist?: BlacklistRule;
 }) {
   const adding = mode.kind === 'ADD';
   // Mahir 1.3 (D-4, 7.2): a Market Delivery bill is paid only on the customer's credit: its pay button is "Send (udhaar)".
@@ -217,6 +223,9 @@ export function CartPanel({
   const sendLabel = adding ? 'Send added items' : PLACE_TEXT.quickOrder;
   const sendDisabled = views.length === 0 || sendBlocked !== null || failure !== null;
   const payDisabled = sendDisabled || (payAndSend?.blocked ?? null) !== null;
+  // Mahir 1.11 (F-7, D-3, D-4): a blacklisted customer's delivery is sent only paid; Market Delivery is closed to him.
+  const unpaidBlocked = adding ? null : blacklist.unpaidSend;
+  const blacklistNote = adding ? null : (unpaidBlocked ?? (orderType === 'MARKET_DELIVERY' ? blacklist.marketDelivery : null));
   // Mahir 1.7 (F-5): Send & Print wherever Send is offered for a new order (not Market Delivery); Cash & Send only on the pay-first types.
   const offerPrint = !adding && !creditOnly && sendAndPrint !== null;
   const offerCash = payFirst && quickCash !== null;
@@ -308,6 +317,7 @@ export function CartPanel({
           errors={customerErrors}
           delivery={delivery}
           book={customerBook}
+          blacklist={blacklist}
         >
           {middle}
         </OrderTypeFields>
@@ -449,6 +459,11 @@ export function CartPanel({
             </Button>
           ) : null}
         </div>
+        {blacklistNote ? (
+          <p role="note" className="rounded-control bg-danger-50 px-3 py-1.5 text-[13.5px] font-bold text-danger-700" data-testid="blacklist-rule">
+            {blacklistNote}
+          </p>
+        ) : null}
         {offerPrint || offerCash ? (
           // Mahir 1.7 (F-5, approved Counter design): Send & Print (blue) and, on Takeaway / Car Service, Cash & Send (green), above row 2.
           <div className={`grid gap-2 ${offerPrint && offerCash ? 'grid-cols-[1fr_1.2fr]' : 'grid-cols-1'}`} data-testid="place-row">
@@ -456,7 +471,8 @@ export function CartPanel({
               <Button
                 variant="ghost"
                 onClick={sendAndPrint?.onClick}
-                disabled={sendDisabled || sending}
+                disabled={sendDisabled || sending || unpaidBlocked !== null}
+                title={unpaidBlocked ?? undefined}
                 className={PRINT_OUTLINE}
                 aria-keyshortcuts="Control+Shift+Enter"
               >
@@ -493,7 +509,8 @@ export function CartPanel({
             variant="ghost"
             onClick={onSend}
             loading={sending && !failure}
-            disabled={sendDisabled}
+            disabled={sendDisabled || unpaidBlocked !== null}
+            title={unpaidBlocked ?? undefined}
             className={`${payFirst ? SEND_OUTLINE : SEND_SOLID} flex-wrap gap-x-2!`}
             aria-keyshortcuts="Control+Enter"
           >
@@ -616,8 +633,10 @@ function OrderTypeFields({
   errors,
   delivery,
   book,
+  blacklist,
   children,
 }: {
+  blacklist: BlacklistRule;
   orderType: OrderType;
   onOrderType: (type: OrderType) => void;
   carServiceEnabled: boolean;
@@ -675,7 +694,7 @@ function OrderTypeFields({
             />
           </>
         )}
-        <OrderTypeSelect value={orderType} onChange={onOrderType} carServiceEnabled={carServiceEnabled} />
+        <OrderTypeSelect value={orderType} onChange={onOrderType} carServiceEnabled={carServiceEnabled} marketBlocked={blacklist.marketDelivery} />
       </div>
       <div className={CART_MIDDLE}>
         {/* Mahir 1.3 (8.2): the Reference / Token / Car no. box is on every order, so the details are always shown. */}
@@ -731,6 +750,21 @@ function OrderTypeFields({
                 {/* Read-only: the area's charge, or the cashier's changed one (POS-4 14.2, 14.2a; changed through "Change delivery charge"). */}
                 <Input label="Delivery charge" value={delivery?.area ? formatRs(delivery.charge) : ''} readOnly tabIndex={-1} className={`${FIELD} bg-canvas-muted`} />
               </div>
+              {delivery?.plan ? (
+                <div className="w-1/2 shrink-0">
+                  <Select
+                    label={CUSTOMER_DELIVERY_TEXT.colPlan}
+                    options={[
+                      { value: '', label: CUSTOMER_DELIVERY_TEXT.noPlan },
+                      ...delivery.plan.riders.filter(rider => rider.active).map(rider => ({ value: rider.id, label: rider.name })),
+                    ]}
+                    value={delivery.plan.riderId}
+                    onChange={event => delivery.plan?.onChange(event.target.value)}
+                    data-testid="cart-plan"
+                    className={FIELD}
+                  />
+                </div>
+              ) : null}
             </>
           ) : null}
           {orderType === 'MARKET_DELIVERY' ? (
@@ -804,10 +838,10 @@ function OrderTypeFields({
   );
 }
 
-/** Red for a blacklisted customer, amber for a note (PKQ-44); it never blocks sending. */
+/** Red for a blacklisted customer with his blacklist reason (Mahir 1.11 F-7; his note before 1.11), amber for a note (PKQ-44). */
 function CustomerFlag({ customer }: { customer: CounterCustomer }) {
   if (!customer.blacklisted && !customer.note) return null;
-  const text = customer.blacklisted ? `Blacklist${customer.note ? `: ${customer.note}` : ''}` : `Note: ${customer.note}`;
+  const text = customer.blacklisted ? CUSTOMER_DELIVERY_TEXT.flag(customer.blacklist_reason ?? customer.note) : `Note: ${customer.note}`;
   return (
     <div
       role="note"
@@ -923,7 +957,18 @@ function DineInRow({
   );
 }
 
-function OrderTypeSelect({ value, onChange, carServiceEnabled }: { value: OrderType; onChange: (type: OrderType) => void; carServiceEnabled: boolean }) {
+function OrderTypeSelect({
+  value,
+  onChange,
+  carServiceEnabled,
+  marketBlocked = null,
+}: {
+  value: OrderType;
+  onChange: (type: OrderType) => void;
+  carServiceEnabled: boolean;
+  /** Mahir 1.11 (F-7, D-3): "Blacklist: Market Delivery band" — the option is disabled (unless the cart is on it already). */
+  marketBlocked?: string | null;
+}) {
   // A cart already on Car Service keeps its option while the switch is turned off (the next send is refused, 8.4).
   const types = offeredOrderTypes(COUNTER_ORDER_TYPES, carServiceEnabled, [value]);
   return (
@@ -938,8 +983,15 @@ function OrderTypeSelect({ value, onChange, carServiceEnabled }: { value: OrderT
             className={`h-[46px] w-full rounded-control border-0 px-2.5 text-[17px] font-extrabold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus ${ORDER_TYPE_COLOURS[value]}`}
           >
             {types.map(type => (
-              <option key={type} value={type} className="bg-canvas text-ink">
+              <option
+                key={type}
+                value={type}
+                className="bg-canvas text-ink"
+                disabled={type === 'MARKET_DELIVERY' && marketBlocked !== null && value !== type}
+                title={type === 'MARKET_DELIVERY' && marketBlocked !== null ? marketBlocked : undefined}
+              >
                 {ORDER_TYPE_LABELS[type]}
+                {type === 'MARKET_DELIVERY' && marketBlocked !== null ? ` (${marketBlocked})` : ''}
               </option>
             ))}
           </select>
