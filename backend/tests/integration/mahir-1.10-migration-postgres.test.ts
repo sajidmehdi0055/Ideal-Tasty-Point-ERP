@@ -6,7 +6,7 @@ import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeM
 import { applyRuntimeGrants } from './helpers/runtime-grants.js';
 
 /**
- * Mahir parity slice 1.10, migration 202612310190 (docs/engineering/mahir-1.10-top-bar-contract.md 5.5 "Proof"), on a
+ * Mahir parity slice 1.10, migration 202612310210 (docs/engineering/mahir-1.10-top-bar-contract.md 5.5 "Proof"), on a
  * disposable per-run schema: POS-3 / 4 / 5 money made before (float, cash sales, plain cash in / out, rider change, a
  * cash refund); 1.10 stepped back (CHECK, column list, table, trigger and audit list restored) and applied again over
  * them (re-run no-op, grants applied again) with every figure unchanged; the CHECKs and the trigger refuse every bad
@@ -15,7 +15,7 @@ import { applyRuntimeGrants } from './helpers/runtime-grants.js';
 const h = createHarness('mahir110m');
 const f = pos3(h);
 let m: Menu;
-const MIGRATION = '202612310190_pos_expenses_handover';
+const MIGRATION = '202612310210_pos_expenses_handover';
 const url = () => process.env.TEST_DATABASE_URL!;
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 

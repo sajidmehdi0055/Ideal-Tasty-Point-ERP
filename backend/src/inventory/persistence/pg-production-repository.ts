@@ -18,6 +18,7 @@ import {
 import { fromMicro, toMicro } from '../domain/recipe-totals.js';
 import { APPROVAL_ITEM_KITCHEN_OWNER_MANAGER_ONLY_MESSAGE } from '../domain/stock.js';
 import { centsText, lineCostCents } from '../domain/wastage.js';
+import { useBeforeSql, type ShelfLifeUnit } from '../domain/shelf-life.js';
 import { trimQuantity } from '../domain/events.js';
 import { readActor, withActorRole, type ActorRow } from './actor-row.js';
 import { checkOutflowStock } from './outflow-stock.js';
@@ -43,7 +44,7 @@ const kitchenOf = (actor: ActorRow): string | null | 'NONE' => (actor.role === '
 
 /* ---------- reads ---------- */
 
-interface HeaderDbRow {
+type HeaderDbRow = {
   id: string; branch_id: string; batch_number: string; kind: 'BATCH' | 'REVERSAL'; mode: ProductionMode | null; status: ProductionStatus; revision: number;
   location_id: string; location_name: string; location_type: string; location_active: boolean;
   item_id: string; item_code: string; item_name: string; item_name_ur: string | null; base_uom: string; needs_kitchen_approval: boolean;
@@ -56,7 +57,18 @@ interface HeaderDbRow {
   created_at: Date; created_at_text: string; business_date: string; today: boolean;
   extra_cost: string | null; input_cost: string | null; unpriced_lines: number | null; total_cost: string | null; unit_cost: string | null;
   output_cost: string | null; approval_output: boolean;
-}
+} & ShelfLifeColumns & { made_at: Date };
+
+/** Mahir 5.6 (contract 4): the output item's shelf life now and the use-before time (a FINALIZED BATCH only). */
+interface ShelfLifeColumns { shelf_life_value: number | null; shelf_life_unit: ShelfLifeUnit | null; use_before: Date | null }
+/** Made at = finalized_at, else created_at (PRD-0 rows); use before = made at + the item's shelf life, of a FINALIZED BATCH only. */
+const MADE_AT = 'COALESCE(b.finalized_at, b.created_at)';
+const shelfLifeSelect = (item: string) => `${item}.shelf_life_value, ${item}.shelf_life_unit,
+  CASE WHEN b.kind = 'BATCH' AND b.status = 'FINALIZED' THEN ${useBeforeSql(MADE_AT, `${item}.shelf_life_value`, `${item}.shelf_life_unit`)} END AS use_before`;
+const labelFields = (row: ShelfLifeColumns) => ({
+  shelf_life: row.shelf_life_value === null || row.shelf_life_unit === null ? null : { value: row.shelf_life_value, unit: row.shelf_life_unit },
+  use_before: row.use_before === null ? null : row.use_before.toISOString(),
+});
 
 const PACK_LABEL = (pack: string, factor: string, uom: string) =>
   `CASE WHEN ${pack} IS NULL THEN NULL ELSE pu.name || ' of ' || trim_scale(${factor})::text || ' ' || ${uom}.name END`;
@@ -77,6 +89,7 @@ const HEADER_SELECT = `
          b.business_date::text AS business_date, b.business_date = (now() AT TIME ZONE 'Asia/Karachi')::date AS today,
          b.extra_cost::text AS extra_cost, b.input_cost::text AS input_cost, b.unpriced_lines, b.total_cost::text AS total_cost,
          trim_scale(b.unit_cost)::text AS unit_cost, b.output_cost::text AS output_cost,
+         ${MADE_AT} AS made_at, ${shelfLifeSelect('im')},
          EXISTS (SELECT 1 FROM production_batch_output po JOIN item_master oi ON oi.id = po.item_id
                  WHERE po.batch_id = b.id AND po.revision = b.revision AND oi.needs_kitchen_approval) AS approval_output
   FROM production_batch b
@@ -92,11 +105,11 @@ const HEADER_SELECT = `
   LEFT JOIN production_batch rv ON rv.reversal_of = b.id
   LEFT JOIN app_user ru ON ru.id = rv.recorded_by`;
 
-interface OutputDbRow {
+type OutputDbRow = {
   id: string; batch_id: string; output_no: number; item_id: string; item_code: string; item_name: string; item_name_ur: string | null; base_uom: string;
   needs_kitchen_approval: boolean; active: boolean; pack_variant_id: string | null; pack_label: string | null; quantity: string | null;
   quantity_base: string | null; share_pct: string | null; cost: string | null; unit_cost: string | null; stock_movement_id: string | null;
-}
+} & ShelfLifeColumns;
 
 /** Outputs 2 … of these rows' own revisions, in output order. */
 async function readOutputs(db: Db, batchIds: readonly string[]): Promise<Map<string, OutputDbRow[]>> {
@@ -106,7 +119,7 @@ async function readOutputs(db: Db, batchIds: readonly string[]): Promise<Map<str
     `SELECT po.id, po.batch_id, po.output_no, po.item_id, im.item_code, im.item_name, im.name_ur AS item_name_ur, bu.name AS base_uom,
             im.needs_kitchen_approval, im.active, po.pack_variant_id, ${PACK_LABEL('po.pack_variant_id', 'po.conversion_factor', 'bu')} AS pack_label,
             trim_scale(po.quantity)::text AS quantity, trim_scale(po.quantity_base)::text AS quantity_base, trim_scale(po.share_pct)::text AS share_pct,
-            po.cost::text AS cost, trim_scale(po.unit_cost)::text AS unit_cost, po.stock_movement_id
+            po.cost::text AS cost, trim_scale(po.unit_cost)::text AS unit_cost, po.stock_movement_id, ${shelfLifeSelect('im')}
      FROM production_batch_output po
      JOIN production_batch b ON b.id = po.batch_id AND po.revision = b.revision
      JOIN item_master im ON im.id = po.item_id
@@ -221,10 +234,12 @@ async function detailOf(db: Db, branchId: string, header: HeaderDbRow, actor: Ac
       output_no: 1, item: itemRef(header), quantity: header.quantity, quantity_base: header.quantity_base, pack_label: header.pack_label,
       share_pct: header.share_pct, pack_variant_id: header.pack_variant_id, ...stockOf(header.item_id),
       ...(access.canSeeCost ? { cost: header.output_cost, unit_cost: header.output_cost === null ? null : header.unit_cost } : {}),
+      ...labelFields(header),
     },
     ...others.map(o => ({
       output_no: o.output_no, item: itemRef(o), quantity: o.quantity, quantity_base: o.quantity_base, pack_label: o.pack_label, share_pct: o.share_pct,
       pack_variant_id: o.pack_variant_id, ...stockOf(o.item_id), ...(access.canSeeCost ? { cost: o.cost, unit_cost: o.unit_cost } : {}),
+      ...labelFields(o),
     })),
   ];
   const detailLines: ProductionDetailLine[] = lines.map(line => {
@@ -245,7 +260,7 @@ async function detailOf(db: Db, branchId: string, header: HeaderDbRow, actor: Ac
     };
   });
   const detail: ProductionDetail = {
-    ...row,
+    ...row, made_at: header.made_at.toISOString(),
     recipe: header.recipe_version_id === null ? null : {
       version_id: header.recipe_version_id, version_no: header.recipe_version_no!, output_quantity: header.recipe_output!, scale: header.scale!,
     },

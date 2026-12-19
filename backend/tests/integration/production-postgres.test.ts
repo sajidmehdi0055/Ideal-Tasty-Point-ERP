@@ -464,3 +464,75 @@ describe('department stock locations (13.2 items 11, 12, 21)', () => {
     expect([other.statusCode, other.json().error]).toEqual([403, 'NOT_YOUR_KITCHEN']);
   });
 });
+
+describe('Mahir 5.6 expiry label fields of the detail (mahir-5.6-expiry-label-contract.md 1.4, 1.5, 4, 7)', () => {
+  const ms = (iso: string) => new Date(iso).getTime();
+  const HOUR = 3_600_000;
+
+  it('use_before = finalized_at + 8 h / + 2 days by the item\'s shelf life now; null without one, on a DRAFT and on the REVERSAL row; made_at', async () => {
+    const whole = await item('Label chicken', 'RAW_MATERIAL', '100');
+    const tikka = await item('Label tikka', 'RAW_MATERIAL');
+    const gravy = await item('Label gravy', 'RAW_MATERIAL');
+    const bones = await item('Label bones', 'RAW_MATERIAL');
+    await h.ok('Owner', 'PATCH', `/api/inventory/items/${tikka}`, { shelf_life_value: 8, shelf_life_unit: 'HOURS' });
+    await h.ok('Owner', 'PATCH', `/api/inventory/items/${gravy}`, { shelf_life_value: 2, shelf_life_unit: 'DAYS' });
+    const made = await create('Owner', manual([{ item_id: tikka, quantity: '5', share_pct: '50' }, { item_id: gravy, quantity: '3', share_pct: '30' },
+      { item_id: bones, quantity: '1', share_pct: '20' }], [{ item_id: whole, quantity: '10' }], { location_id: f.upper.id, finalize: true }));
+    expect(made.statusCode).toBe(201);
+    const p = await get('Upper', made.json().id);
+    expect(p.made_at).toBe(p.finalized_at);
+    expect(p.outputs.map((o: Json) => o.shelf_life)).toEqual([{ value: 8, unit: 'HOURS' }, { value: 2, unit: 'DAYS' }, null]);
+    expect(ms(p.outputs[0].use_before) - ms(p.finalized_at)).toBe(8 * HOUR);
+    expect(ms(p.outputs[1].use_before) - ms(p.finalized_at)).toBe(48 * HOUR);
+    expect(p.outputs[2].use_before).toBeNull();
+    // Read at read time from the item's shelf life now (D-4): a later change shows on a reprint of this production.
+    await h.ok('Owner', 'PATCH', `/api/inventory/items/${tikka}`, { shelf_life_value: 12, shelf_life_unit: 'HOURS' });
+    expect(ms((await get('Owner', p.id)).outputs[0].use_before) - ms(p.finalized_at)).toBe(12 * HOUR);
+    // The list row is unchanged (detail only).
+    const listed = ((await h.ok('Owner', 'GET', `${P}?item_id=${tikka}`)).json() as Json[]).find(r => r.id === p.id)!;
+    expect(listed).not.toHaveProperty('made_at');
+    expect(listed.outputs[0]).not.toHaveProperty('use_before');
+
+    const draft = (await create('Owner', manual([{ item_id: tikka, quantity: '1', share_pct: '100' }], [{ item_id: whole, quantity: '1' }],
+      { location_id: f.upper.id }))).json();
+    expect((await get('Owner', draft.id)).outputs[0]).toMatchObject({ shelf_life: { value: 12, unit: 'HOURS' }, use_before: null });
+    expect((await get('Owner', draft.id)).made_at).toBe(draft.created_at);
+
+    const back = await reverse('Owner', p.id);
+    expect(back.statusCode).toBe(201);
+    const reversal = await get('Owner', back.json().id);
+    expect(reversal.outputs.map((o: Json) => o.use_before)).toEqual([null, null, null]);
+    // The reversed production itself still answers its use-before (the screen offers no label for it).
+    expect((await get('Owner', p.id)).outputs[0].use_before).not.toBeNull();
+
+    // A PRD-0 row: made at = created_at (no finalized_at); use before from it.
+    const base = await item('Label base', 'WIP_SEMI_FINISHED');
+    await h.ok('Owner', 'PATCH', `/api/inventory/items/${base}`, { shelf_life_value: 12, shelf_life_unit: 'HOURS' });
+    const old = await prd0Batch(base, '2');
+    const prd0 = await get('Upper', old);
+    expect([prd0.finalized_at, prd0.made_at]).toEqual([null, prd0.created_at]);
+    expect(ms(prd0.outputs[0].use_before) - ms(prd0.created_at)).toBe(12 * HOUR);
+    // Kitchen scope unchanged: another kitchen's login cannot read the detail.
+    expect(err(await h.call('Pizza', 'GET', `${P}/${p.id}`))).toEqual([404, 'BATCH_NOT_FOUND']);
+  });
+
+  it('5.4 review: purchase.view DENY (Plain) -> no cost / unit_cost on output 1 and outputs 2 …, no costs; the label fields stay', async () => {
+    const whole = await item('Plain chicken', 'RAW_MATERIAL', '333.33');
+    const boneless = await item('Plain boneless', 'RAW_MATERIAL');
+    const haddi = await item('Plain haddi', 'RAW_MATERIAL');
+    const made = await create('Owner', manual([{ item_id: boneless, quantity: '6', share_pct: '70' }, { item_id: haddi, quantity: '3', share_pct: '30' }],
+      [{ item_id: whole, quantity: '10' }], { location_id: f.upper.id, finalize: true }));
+    expect(made.statusCode).toBe(201);
+    expect(made.json().outputs[1]).toMatchObject({ cost: '999.99', unit_cost: '333.33' });
+    const plain = await get('Plain', made.json().id);
+    expect(plain.outputs).toHaveLength(2);
+    for (const output of plain.outputs as Json[]) {
+      expect(output).not.toHaveProperty('cost');
+      expect(output).not.toHaveProperty('unit_cost');
+      expect(output).toMatchObject({ shelf_life: null, use_before: null });
+    }
+    expect(plain).not.toHaveProperty('costs');
+    expect(plain).not.toHaveProperty('total_cost');
+    expect(plain.lines[0]).not.toHaveProperty('cost');
+  });
+});

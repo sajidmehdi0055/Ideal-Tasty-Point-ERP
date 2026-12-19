@@ -25,11 +25,11 @@ type ItemRow = Omit<Item, 'created_at' | 'updated_at' | 'levels'> & {
   updated_at: Date;
 };
 
-// Mahir 4.1: category, levels and the default price (the service removes default_price for callers without item.cost.view).
+// Mahir 4.1: category, levels and the default price; Mahir 5.6: the shelf life (the service removes default_price for callers without item.cost.view).
 const ITEM_SELECT_COLUMNS = `im.id, im.item_code, im.branch_id, im.item_name, im.primary_item_type,
   um.name AS base_uom, im.brand, im.needs_kitchen_approval, im.name_ur, im.category_id, cat.name AS category_name,
   im.alert_qty::text AS alert_qty, im.reorder_qty::text AS reorder_qty, im.max_qty::text AS max_qty, im.default_price::text AS default_price,
-  im.active, im.created_at, im.updated_at`;
+  im.shelf_life_value, im.shelf_life_unit, im.active, im.created_at, im.updated_at`;
 /** item_master im with its base unit and category. */
 const ITEM_FROM = 'item_master im JOIN uom_master um ON um.id = im.base_uom_id LEFT JOIN item_category cat ON cat.id = im.category_id';
 
@@ -170,10 +170,11 @@ export class PgItemRepository implements ItemRepository {
         const id = randomUUID();
         await client.query(
           `INSERT INTO item_master (id, branch_id, item_name, primary_item_type, base_uom_id, brand, needs_kitchen_approval, name_ur,
-             category_id, default_price, alert_qty, reorder_qty, max_qty)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+             category_id, default_price, alert_qty, reorder_qty, max_qty, shelf_life_value, shelf_life_unit)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
           [id, auth.branchId, input.item_name, input.primary_item_type, uom.id, input.brand, input.needs_kitchen_approval ?? false,
-            input.name_ur ?? null, settings.category_id, settings.default_price, settings.alert_qty, settings.reorder_qty, settings.max_qty],
+            input.name_ur ?? null, settings.category_id, settings.default_price, settings.alert_qty, settings.reorder_qty, settings.max_qty,
+            input.shelf_life_value ?? null, input.shelf_life_unit ?? null],
         );
         const item = await this.selectItem(client, id, auth.branchId);
         if (!item) throw new Error('Item insert did not return a record');
@@ -278,13 +279,17 @@ export class PgItemRepository implements ItemRepository {
     const result = await client.query(
       `UPDATE item_master SET item_name = $3, primary_item_type = $4,
         base_uom_id = COALESCE($5, base_uom_id), brand = $6, needs_kitchen_approval = $7, name_ur = $8,
-        category_id = $9, default_price = $10, alert_qty = $11, reorder_qty = $12, max_qty = $13, updated_at = clock_timestamp()
+        category_id = $9, default_price = $10, alert_qty = $11, reorder_qty = $12, max_qty = $13,
+        shelf_life_value = $14, shelf_life_unit = $15, updated_at = clock_timestamp()
        WHERE id = $1 AND branch_id = $2`,
       [id, auth.branchId, input.item_name ?? before.item_name,
         input.primary_item_type ?? before.primary_item_type, newUom?.id ?? null,
         input.brand ?? before.brand, input.needs_kitchen_approval ?? before.needs_kitchen_approval,
         input.name_ur === undefined ? before.name_ur : input.name_ur,
-        settings.category_id, settings.default_price, settings.alert_qty, settings.reorder_qty, settings.max_qty],
+        settings.category_id, settings.default_price, settings.alert_qty, settings.reorder_qty, settings.max_qty,
+        // Mahir 5.6: undefined keeps, null removes (both keys together, the schema).
+        input.shelf_life_value === undefined ? before.shelf_life_value : input.shelf_life_value,
+        input.shelf_life_unit === undefined ? before.shelf_life_unit : input.shelf_life_unit],
     );
     if (result.rowCount !== 1) throw new Error('Locked item update did not change a record');
     const after = await this.selectItem(client, id, auth.branchId);
