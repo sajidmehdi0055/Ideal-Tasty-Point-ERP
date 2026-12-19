@@ -85,6 +85,10 @@ import type {
   Receipt,
   ShiftDetail,
   ShiftSummary,
+  ExpenseHead,
+  ExpenseHeadInput,
+  ExpenseHeadPatch,
+  ExpenseListAnswer,
   AddonGroupInput,
   AddonGroupPatch,
   AddonGroupRow,
@@ -834,4 +838,32 @@ export function resumeDraft(draftId: string, counterId: string): Promise<PosDraf
 /** 5.3: remove a held order ("Hatayen"; the record is kept). */
 export function discardDraft(draftId: string, counterId: string): Promise<PosDraft> {
   return apiClient.post<PosDraft>(`/api/pos/drafts/${id(draftId)}/discard`, { pos_counter_id: counterId });
+}
+
+// ---------------------------------------------------------------------------
+// Mahir 1.10 (docs/engineering/mahir-1.10-top-bar-contract.md 6.1, 6.3): expense heads and the expense list.
+// Expenses, cash handovers and corrections go through `addCashEntry` (the one cash route, 6.2).
+// ---------------------------------------------------------------------------
+/** 6.1: active heads (sort order, name); `all` (switched-off too) only for `pos.bill.setup`. */
+export async function listExpenseHeads(query: { all?: boolean } = {}): Promise<ExpenseHead[]> {
+  return (await apiClient.get<{ items: ExpenseHead[] }>(`/api/pos/expense-heads${queryString({ all: query.all ? 'true' : undefined })}`)).items;
+}
+export function createExpenseHead(body: ExpenseHeadInput): Promise<ExpenseHead> {
+  return apiClient.post<ExpenseHead>('/api/pos/expense-heads', body);
+}
+/** 6.1: rename, reorder, switch off / on (no delete route). */
+export function updateExpenseHead(headId: string, body: ExpenseHeadPatch): Promise<ExpenseHead> {
+  return apiClient.patch<ExpenseHead>(`/api/pos/expense-heads/${id(headId)}`, body);
+}
+export interface ExpenseListQuery {
+  day_id?: string | undefined;
+  head_id?: string | undefined;
+  cashier_id?: string | undefined;
+  shift_id?: string | undefined;
+  limit?: number | undefined;
+  cursor?: string | null | undefined;
+}
+/** 6.3: a Cashier sees his own shifts only (no filter: his open shift); `pos.shift.manage` every shift. */
+export function listExpenses(query: ExpenseListQuery = {}): Promise<ExpenseListAnswer> {
+  return apiClient.get<ExpenseListAnswer>(`/api/pos/expenses${queryString({ ...query })}`);
 }

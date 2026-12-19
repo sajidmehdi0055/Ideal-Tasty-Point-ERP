@@ -12,6 +12,7 @@ import {
   type PricesLevelsField,
   type PricesLevelsValues,
 } from '../validation';
+import { checkShelfLife, shelfLifeValues, type ShelfLifeValues } from '../shelf-life';
 import { checkUrduName, URDU_FONT_STACK } from '../urdu';
 import { PRICES_LEVELS_TAB_LABEL, PricesLevelsTab } from './PricesLevelsTab';
 
@@ -91,12 +92,19 @@ export function ItemForm({
   // PUR-1 9.4: the optional Urdu name (right to left).
   const [nameUr, setNameUr] = useState(initialValues?.name_ur ?? '');
   const [nameUrError, setNameUrError] = useState<string>();
+  // Mahir 5.6: shelf life (item.edit), beside the levels.
+  const [initialShelfLife] = useState(() => shelfLifeValues(initialValues?.shelf_life_value, initialValues?.shelf_life_unit));
+  const [shelfLife, setShelfLife] = useState<ShelfLifeValues>(initialShelfLife);
+  const [shelfLifeError, setShelfLifeError] = useState<string>();
 
   const fieldErrors: ItemFieldErrors = { ...clientErrors, ...serverFieldErrors };
   const urduError = nameUrError ?? (serverFieldErrors as Record<string, string | undefined> | undefined)?.name_ur;
   const shownPricesErrors: PricesLevelsErrors = { ...pricesErrors };
   for (const name of PRICES_LEVELS_FIELDS) if (serverFieldErrors?.[name]) shownPricesErrors[name] = serverFieldErrors[name];
-  const pricesHaveErrors = Object.values(shownPricesErrors).some(Boolean);
+  const serverShelfLifeError = (serverFieldErrors as Record<string, string | undefined> | undefined)?.shelf_life_value
+    ?? (serverFieldErrors as Record<string, string | undefined> | undefined)?.shelf_life_unit;
+  const shownShelfLifeError = shelfLifeError ?? serverShelfLifeError;
+  const pricesHaveErrors = Object.values(shownPricesErrors).some(Boolean) || Boolean(shownShelfLifeError);
 
   function openTab(next: FormTab) {
     setTab(next);
@@ -108,7 +116,8 @@ export function ItemForm({
   const [seenServerErrors, setSeenServerErrors] = useState(serverFieldErrors);
   if (seenServerErrors !== serverFieldErrors) {
     setSeenServerErrors(serverFieldErrors);
-    if (serverFieldErrors && PRICES_LEVELS_FIELDS.some(name => serverFieldErrors[name])) {
+    const keyed = serverFieldErrors as Record<string, string | undefined> | undefined;
+    if (keyed && ([...PRICES_LEVELS_FIELDS, 'shelf_life_value', 'shelf_life_unit'] as const).some(name => keyed[name])) {
       setTab('prices');
       setPricesOpened(true);
     }
@@ -133,6 +142,13 @@ export function ItemForm({
       if (text === initialPrices[name].trim()) continue;
       patch[name] = text === '' ? null : text;
     }
+    // Mahir 5.6: both shelf-life keys, only when the shelf life changed.
+    const checked = checkShelfLife(shelfLife);
+    const before = checkShelfLife(initialShelfLife);
+    if ('body' in checked && 'body' in before
+      && (checked.body.shelf_life_value !== before.body.shelf_life_value || checked.body.shelf_life_unit !== before.body.shelf_life_unit)) {
+      Object.assign(patch, checked.body);
+    }
     return patch;
   }
   function handleChange(field: keyof typeof values) {
@@ -150,11 +166,14 @@ export function ItemForm({
     setNameUrError('error' in urdu ? urdu.error : undefined);
     const levelErrors = canEditLevels ? validatePricesLevels(prices) : {};
     setPricesErrors(levelErrors);
+    const shelf = canEditLevels ? checkShelfLife(shelfLife) : null;
+    const shelfError = shelf && 'error' in shelf ? shelf.error : undefined;
+    setShelfLifeError(shelfError);
     if (!data || 'error' in urdu) {
       openTab('details');
       return;
     }
-    if (Object.keys(levelErrors).length > 0) {
+    if (Object.keys(levelErrors).length > 0 || shelfError) {
       openTab('prices');
       return;
     }
@@ -296,6 +315,12 @@ export function ItemForm({
             canViewCost={canViewCost}
             canViewRates={canViewRates}
             disabled={submitting}
+            shelfLife={shelfLife}
+            onShelfLifeChange={next => {
+              setShelfLife(next);
+              setShelfLifeError(undefined);
+            }}
+            shelfLifeError={shownShelfLifeError}
           />
         </div>
       ) : null}

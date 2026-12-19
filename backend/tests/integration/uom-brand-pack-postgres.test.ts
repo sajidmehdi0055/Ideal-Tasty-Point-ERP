@@ -565,6 +565,8 @@ describe('S-02 base_uom migration safety refinement (real authoritative CLI comm
         '202612310140_inventory_production',
         '202612310150_pos_bank_methods',
         '202612310160_menu_change_undo',
+        '202612310200_inventory_expiry_label',
+        '202612310230_pos_expenses_handover',
         '202612310250_menu_bulk_edit',
       ]);
 

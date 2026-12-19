@@ -1,8 +1,9 @@
+import { Fragment } from 'react';
 import { formatTime, MONTHS } from '../../../lib/format';
-import { BANK_TEXT } from '../messages';
+import { BANK_TEXT, TOP_BAR_TEXT } from '../messages';
 import { bankRowsOf, formatMoney, paisaOf, sumMoney } from '../money';
 import { ORDER_TYPE_LABELS } from '../order/shared';
-import { Lines, Row, S } from '../pay/receipt/Receipts';
+import { cashOutSplit, Lines, Row, S } from '../pay/receipt/Receipts';
 import type { DayReport } from '../types';
 
 /** "2026-12-13" → "13 Dec 2026". */
@@ -80,14 +81,30 @@ export function DaySummary80({ report, printedBy, printedAt, header = null, foot
       <Section title="Shifts" />
       {money.shifts.map(shift => {
         const off = shift.difference !== null && paisaOf(shift.difference) !== 0n;
+        const split = cashOutSplit(shift);
         return (
-          <div key={shift.shift_id} style={{ fontWeight: off ? 800 : 400 }} data-testid="summary-shift">
-            {shift.counter_name} · {shift.cashier_name} exp {m(shift.expected_cash)} · cnt {shift.counted_cash !== null ? m(shift.counted_cash) : '—'} · diff{' '}
-            {shift.difference !== null ? m(shift.difference) : '—'}
-            {off && shift.close_note ? <div style={{ fontWeight: 400 }}>“{shift.close_note}”</div> : null}
-          </div>
+          <Fragment key={shift.shift_id}>
+            <div style={{ fontWeight: off ? 800 : 400 }} data-testid="summary-shift">
+              {shift.counter_name} · {shift.cashier_name} exp {m(shift.expected_cash)} · cnt {shift.counted_cash !== null ? m(shift.counted_cash) : '—'} · diff{' '}
+              {shift.difference !== null ? m(shift.difference) : '—'}
+              {off && shift.close_note ? <div style={{ fontWeight: 400 }}>“{shift.close_note}”</div> : null}
+            </div>
+            {/* Mahir 1.10 (F-8, section 8): the shift's cash in and its cash out split (expense / handover / other). */}
+            <div style={{ fontSize: '11px', paddingLeft: '8px' }} data-testid="summary-shift-cash">
+              in {m(shift.cash_in)} · expense {m(split.expense)} · handover {m(split.handover)} · other out {m(split.other)}
+            </div>
+          </Fragment>
         );
       })}
+
+      {(money.expenses_by_head ?? []).length > 0 ? <Section title={TOP_BAR_TEXT.expensesByHead} /> : null}
+      {(money.expenses_by_head ?? []).map(entry => (
+        <Row key={entry.head_id} left={`${entry.head_name} (${entry.count})`} right={m(entry.net)} />
+      ))}
+      {(money.handovers_by_receiver ?? []).length > 0 ? <Section title={TOP_BAR_TEXT.handedOver} /> : null}
+      {(money.handovers_by_receiver ?? []).map(entry => (
+        <Row key={entry.user_id} left={`${entry.name} (${entry.count})`} right={m(entry.amount)} />
+      ))}
 
       <Section title="Actions" />
       <Row left={`Discounts ${actions.discounts.length}${totals.discounts_after_unpaid_print ? ` (${totals.discounts_after_unpaid_print} after unpaid bill)` : ''}`} right={m(totals.discounts)} />

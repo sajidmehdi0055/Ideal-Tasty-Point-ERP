@@ -62,6 +62,9 @@ import { registerProductionRoutes } from './inventory/api/production-routes.js';
 import type { WastageRepository } from './inventory/application/wastage-repository.js';
 import { WastageService } from './inventory/application/wastage-service.js';
 import { registerWastageRoutes } from './inventory/api/wastage-routes.js';
+import type { InventorySettingsRepository } from './inventory/application/inventory-settings-repository.js';
+import { InventorySettingsService } from './inventory/application/inventory-settings-service.js';
+import { registerInventorySettingsRoutes } from './inventory/api/inventory-settings-routes.js';
 import { registerSaleReportRoutes } from './inventory/api/sale-report-routes.js';
 import { SaleReportService } from './inventory/application/sale-report-service.js';
 import { registerIdentity, type IdentityOptions } from './identity/api/register-identity.js';
@@ -119,6 +122,8 @@ export interface AppOptions {
   productionRepository?: ProductionRepository;
   /** Mahir 5.5 wastage (docs/engineering/mahir-5.5-wastage-contract.md 4). */
   wastageRepository?: WastageRepository;
+  /** Registers /api/inventory/settings (Mahir 5.6, docs/engineering/mahir-5.6-expiry-label-contract.md 4). */
+  inventorySettingsRepository?: InventorySettingsRepository;
   /**
    * Registers /api/pos/* (POS-1: menu, departments, POS counters, tables;
    * docs/engineering/pos-1-contract.md). Must use the same pool as the
@@ -272,6 +277,9 @@ export function buildApp(options: AppOptions) {
   }
   if (options.recipeRepository) {
     registerRecipeRoutes(app, new RecipeService(options.recipeRepository), authProvider);
+  }
+  if (options.inventorySettingsRepository) {
+    registerInventorySettingsRoutes(app, new InventorySettingsService(options.inventorySettingsRepository), authProvider);
   }
   if (options.wastageRepository) {
     registerWastageRoutes(app, new WastageService(options.wastageRepository), authProvider);

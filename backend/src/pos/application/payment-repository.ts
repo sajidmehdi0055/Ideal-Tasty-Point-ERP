@@ -5,11 +5,13 @@ import type { CreateOrderInput } from '../domain/order-schemas.js';
 import type { PosOrder, PosOrderRow } from '../domain/order-types.js';
 import type {
   AddressCreateInput, AddressPatchInput, BillSettingsInput, CollectionInput, CounterCustomerInput, CustomerLookupQuery, CreditRequestsQuery, CustomerCreateInput, CustomerPatchInput, CustomersQuery, LedgerQuery,
-  MethodCreateInput, MethodPatchInput, PaymentInput, ShiftsQuery, UnpaidQuery,
+  CashEntryWrite, ExpenseHeadCreateInput, ExpenseHeadPatchInput, ExpensesQuery, MethodCreateInput, MethodPatchInput, PaymentInput, ShiftsQuery, UnpaidQuery,
 } from '../domain/pay-schemas.js';
 import type {
-  Bill, BillSettings, Collection, CollectionReceipt, CounterCustomer, CreditRequest, CustomerAddress, CustomerHistory, CustomerRow, LedgerEntry, PaymentMethod, Receipt, ShiftDetail, ShiftSummary,
+  Bill, BillSettings, Collection, CollectionReceipt, CounterCustomer, CreditRequest, CustomerAddress, CustomerHistory, CustomerRow, ExpenseHead, ExpenseRow,
+  ExpenseTotals, LedgerEntry, PaymentMethod, Receipt, ShiftDetail, ShiftSummary,
 } from '../domain/pay-types.js';
+import type { Approver } from './approver-port.js';
 
 export interface RetryKey { key: string; hash: string }
 
@@ -39,8 +41,13 @@ export interface PosPaymentRepository {
   openShift(input: { pos_counter_id: string; opening_float: string }, auth: AuthContext): Promise<ShiftDetail>;
   currentShift(auth: AuthContext): Promise<ShiftDetail | null>;
   getShift(id: string, auth: AuthContext): Promise<ShiftDetail>;
-  cashEntry(shiftId: string, input: { kind: 'CASH_IN' | 'CASH_OUT'; amount: string; reason: string }, retry: RetryKey, auth: AuthContext):
+  /** Mahir 1.10: `receiver` = a cash handover's receiver, checked by Identity before the call. */
+  cashEntry(shiftId: string, input: CashEntryWrite, retry: RetryKey, auth: AuthContext, receiver?: Approver | null):
     Promise<{ shift: ShiftDetail; replay: boolean }>;
+  /** Mahir 1.10 (6.2 step 3): the stored answer of this key and hash, read-only, or null (another hash -> 409). */
+  findCashReplay(retry: RetryKey, auth: AuthContext): Promise<{ shift: ShiftDetail; replay: boolean } | null>;
+  /** Mahir 1.10 (6.3): `cashierId` set = only that cashier's shifts. */
+  listExpenses(query: ExpensesQuery & { cashierId: string | null }, auth: AuthContext): Promise<{ page: Page<ExpenseRow>; totals: ExpenseTotals }>;
   closeShift(id: string, input: { counted_cash: string; expected_cash: string; note?: string | null | undefined }, auth: AuthContext): Promise<ShiftDetail>;
   reviewShift(id: string, note: string | null, auth: AuthContext): Promise<ShiftDetail>;
   listShifts(query: ShiftsQuery, auth: AuthContext): Promise<{ page: Page<ShiftSummary>; notReviewed: number }>;
@@ -66,6 +73,10 @@ export interface PosPaymentRepository {
   methods(active: boolean | undefined, auth: AuthContext): Promise<PaymentMethod[]>;
   createMethod(input: MethodCreateInput, auth: AuthContext): Promise<PaymentMethod>;
   patchMethod(id: string, patch: MethodPatchInput, auth: AuthContext): Promise<PaymentMethod>;
+  /* Mahir 1.10 (mahir-1.10-top-bar-contract.md 6.1): expense heads, the payment-methods pattern. */
+  expenseHeads(all: boolean, auth: AuthContext): Promise<ExpenseHead[]>;
+  createExpenseHead(input: ExpenseHeadCreateInput, auth: AuthContext): Promise<ExpenseHead>;
+  patchExpenseHead(id: string, patch: ExpenseHeadPatchInput, auth: AuthContext): Promise<ExpenseHead>;
 
   listCreditRequests(query: CreditRequestsQuery, auth: AuthContext): Promise<Page<CreditRequest>>;
   creditRequest(id: string, auth: AuthContext): Promise<CreditRequest>;

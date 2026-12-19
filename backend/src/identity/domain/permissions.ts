@@ -178,7 +178,7 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = Object.freeze
   p('POS payments', 'pos.payment.credit', 'Use Credit (udhaar) in a payment, and ask for approval over the limit'),
   p('POS payments', 'pos.bill.reprint', 'Reprint a receipt (printed "Duplicate")'),
   p('POS payments', 'pos.shift.manage', 'See every shift with its cash figures, close a shift left open, review closed shifts'),
-  p('POS payments', 'pos.bill.setup', 'Payment methods, receipt text and the tax setting'),
+  p('POS payments', 'pos.bill.setup', 'Payment methods, expense heads, receipt text and the tax setting'),
   p('Customers and credit', 'pos.credit.approve', "Approve or reject a credit bill over the customer's limit"),
   p('Customers and credit', 'customer.view', 'Find customers; see their outstanding, limit and ledger'),
   p('Customers and credit', 'customer.credit.manage', 'Add and edit customers, credit allowed and limit, enter the opening balance'),
