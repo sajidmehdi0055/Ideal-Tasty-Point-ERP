@@ -511,7 +511,7 @@ GRANT SELECT, INSERT (id, branch_id, wastage_id, line_no, item_id, quantity_base
 GRANT INSERT (id, branch_id, wastage_id, action, actor_id, session_id, after_data) ON wastage_audit TO :"runtime_role";
 GRANT USAGE ON SEQUENCE wastage_no_seq TO :"runtime_role";
 GRANT SELECT ON pos_spare_wastage_read TO :"runtime_role";
--- Mahir parity slice 3.4 (migration 202612310090_menu_food_timing,
+-- Mahir parity slice 3.4 (migration 202612310110_menu_food_timing,
 -- docs/engineering/mahir-3.4-food-timing-contract.md D-1, D-4, 3). A category's
 -- or item's selling days and hours are editable columns (menu.manage; audited).
 GRANT INSERT (sell_days, sell_from, sell_to), UPDATE (sell_days, sell_from, sell_to) ON menu_category, menu_item TO :"runtime_role";

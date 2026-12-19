@@ -8,7 +8,7 @@ import { BRANCH, createHarness, uniq } from './helpers/pos2-harness.js';
 import { ITEM, key, pos3, type Menu } from './helpers/pos3-fixtures.js';
 import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeMigrateDownTo } from './helpers/migrate-cli.js';
 
-const LAST_34 = '202612310090_menu_food_timing';
+const LAST_34 = '202612310110_menu_food_timing';
 
 /**
  * Mahir parity slice 3.4 on real PostgreSQL (docs/engineering/mahir-3.4-food-timing-contract.md D-1 – D-8, 3, 4):
@@ -255,7 +255,7 @@ describe('database checks and grants', () => {
   });
 });
 
-describe('migration 202612310090 Down', () => {
+describe('migration 202612310110 Down', () => {
   it('up → down → up on a fresh schema restores 3.3a exactly; refuses while a category or item has a timing', async () => {
     const connectionString = process.env.TEST_DATABASE_URL!;
     const schema = `mahir34down_${randomUUID().replaceAll('-', '')}`;
@@ -272,7 +272,7 @@ describe('migration 202612310090 Down', () => {
       ORDER BY 1`, [schema])).rows.map(r => (r.d as string).replaceAll(schema, 'S'));
     const refused = /Rollback of slice 3\.4 refused/;
     const mainDir = mkdtempSync(join(tmpdir(), 'mahir34-main-'));
-    for (const file of readdirSync('migrations').filter(name => name < '202612310090')) copyFileSync(join('migrations', file), join(mainDir, file));
+    for (const file of readdirSync('migrations').filter(name => name < '202612310110')) copyFileSync(join('migrations', file), join(mainDir, file));
     /** As the owner with every trigger and foreign key off (a fixture row only). */
     const raw = async (sql: string, params: unknown[] = []) => {
       const client = await admin.connect();

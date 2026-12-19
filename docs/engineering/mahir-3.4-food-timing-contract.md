@@ -21,7 +21,7 @@ Prices and price history, add-ons, deal pricing, discounts, cancellations, payme
 
 ## 3. Migration
 
-`202612310090_menu_food_timing.sql`: the three columns on `menu_category` and on `menu_item` with CHECKs (all-or-none, days 1–127, whole minutes). Runtime grants: INSERT / UPDATE of the three columns on both tables. Down refuses (changes nothing) once any category or item has a timing; otherwise drops the columns and checks.
+`202612310110_menu_food_timing.sql`: the three columns on `menu_category` and on `menu_item` with CHECKs (all-or-none, days 1–127, whole minutes). Runtime grants: INSERT / UPDATE of the three columns on both tables. Down refuses (changes nothing) once any category or item has a timing; otherwise drops the columns and checks.
 
 ## 4. Tests
 
@@ -34,3 +34,5 @@ One window per item / category (days + from / to); item timing replaces (not nar
 ## 6. Questions for the owner (do not block the build)
 
 Q-1 (D-8): the override uses the existing permission `menu.availability`. Its label in the Permissions screen still says only "Switch an item or deal 'not available today' and back"; if the Owner grants it to a Cashier, that Cashier can also sell outside timing. Should the label say so (a permission-text change needs owner OK), or should selling outside timing get its own permission?
+
+**Answered (PKQ-116, CONFIRMED 2026-12-19):** owner picked "Wohi ijazat, naam badlo" — keep `menu.availability` for the override and change its label to: Switch an item or deal "not available today" and back; sell an item outside its food timing.
