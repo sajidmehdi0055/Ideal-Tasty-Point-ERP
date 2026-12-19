@@ -9,10 +9,12 @@ import {
   type MenuChangesQuery, type NotUndoableReason, type UndoResult, type UndoState,
 } from '../domain/menu-changes.js';
 import {
-  addonGroupLinksSchema, addonGroupPatchSchema, addonPatchSchema, categoryPatchSchema, itemPatchSchema, paisa, setupPatchSchema, sizePatchSchema,
+  addonGroupLinksSchema, addonGroupPatchSchema, addonPatchSchema, categoryPatchSchema, itemPatchSchema, paisa, priceChangesSchema, setupPatchSchema,
+  sizePatchSchema,
 } from '../domain/schemas.js';
 import type { SellTiming } from '../domain/timing.js';
 import type { Versioned } from '../domain/types.js';
+import { requireAllPermissions, undoPermissions } from '../application/pos-permissions.js';
 import { writeAddonGroupUpdate, writeAddonUpdate } from './addon-store.js';
 import { writeItemAddonGroups, writeItemUpdate, writeSizeUpdate } from './item-store.js';
 import { timingJson, toTiming } from './menu-timing.js';
@@ -189,13 +191,13 @@ async function undoStates(db: Db, auth: AuthContext, items: Described[]): Promis
   }
   for (const item of items) {
     const state = result.get(item.row.id)!;
-    if (state.state === 'AVAILABLE' && !hasPermission(auth, undoPermission(item.row.source))) result.set(item.row.id, { state: 'FORBIDDEN', fields: [] });
+    if (state.state === 'AVAILABLE' && !rightsOf(item).every(code => hasPermission(auth, code))) result.set(item.row.id, { state: 'FORBIDDEN', fields: [] });
   }
   return result;
 }
 
-/** D-9: a price change is undone with menu.price, every other change with menu.manage. */
-const undoPermission = (source: ChangeSource) => (source === 'PRICE' ? 'menu.price' : 'menu.manage');
+/** D-9: the rights the undo of a described row needs (the source's, then the record's edit route's for the fields written back). */
+const rightsOf = (item: Described) => undoPermissions(item.row.source, item.group, item.changes.map(change => change.field));
 
 /** The current names of the records the changes point to (D-4 labels), branch-scoped. */
 async function labels(db: Db, branchId: string, items: Described[]): Promise<Map<string, string>> {
@@ -282,13 +284,12 @@ export class MenuChangeStore {
       const result = await menuWrite<UndoResult>(this.pool, auth, async (client, menuVersion) => {
         const row = await readOneChange(client, auth, source, id);
         if (!row) throw changeNotFound();
-        const permission = undoPermission(source);
-        if (!hasPermission(auth, permission)) throw new AppError(403, 'FORBIDDEN', `This action needs the permission "${permission}"`);
+        const item = describe(row);
+        requireAllPermissions(auth, rightsOf(item));
         if (row.undone_by !== null) {
           const [undo, undone] = await toRows(client, auth, [(await readOneChange(client, auth, source, row.undone_by))!, row]);
           return new Unchanged({ menu_version: '', already_undone: true, undo: undo!, undone: undone! });
         }
-        const item = describe(row);
         if (item.group === null) throw notUndoable(item.reason ?? 'NO_CHANGE');
         const state = (await undoStates(client, auth, [item])).get(row.id)!;
         if (state.state === 'CHANGED_SINCE') throw changedSince(state.fields);
@@ -312,9 +313,9 @@ export class MenuChangeStore {
     const patch = undoPatch(item.changes);
     switch (item.group) {
       case 'PRICE':
-        return writePriceChanges(client, auth, menuVersion, {
+        return writePriceChanges(client, auth, menuVersion, parsePatch(priceChangesSchema, {
           changes: [{ target: row.price_target!, id: entityId, price: row.old_price!, expected_price: row.new_price! }],
-        }, row.id);
+        }), row.id);
       case 'ITEM':
         return writeItemUpdate(client, auth, menuVersion, entityId, parsePatch(itemPatchSchema, patch), row.id);
       case 'ITEM_LINKS': {

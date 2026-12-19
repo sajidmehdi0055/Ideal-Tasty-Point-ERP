@@ -13,7 +13,7 @@ import type {
 import { checkDealPartOptions } from '../domain/deal-rules.js';
 import { menuChangesQuerySchema, undoBodySchema, undoParamsSchema, type MenuChangeRow, type UndoResult } from '../domain/menu-changes.js';
 import type { PosRepository } from './pos-repository.js';
-import { requireAllPermissions, requireAnyPermission } from './pos-permissions.js';
+import { requireAllPermissions, requireAnyPermission, undoPermissions } from './pos-permissions.js';
 
 /** `1` = the answer format of GET /api/pos/menu; raise it when the shape changes (contract 5.3). */
 const MENU_FORMAT = 1;
@@ -241,12 +241,18 @@ export class MenuService {
     return { page: await this.repository.listMenuChanges(input, auth, prices), menuVersion };
   }
 
-  /** D-5, D-9: menu.manage or menu.price to start; the row's own right (price: menu.price, other: menu.manage) is checked on the row. */
+  /**
+   * D-5, D-9: menu.manage or menu.price to start; then the source's right (price: menu.price, audit: menu.manage) before
+   * the row is looked up, so an unknown id and a real one answer the same 403; the record type's own rights are
+   * checked on the row (undoPermissions).
+   */
   async undoChange(source: unknown, id: unknown, body: unknown, context: unknown): Promise<Versioned<UndoResult>> {
     const auth = requireAnyPermission(context, ['menu.manage', 'menu.price']);
     const params = undoParamsSchema.parse({ source, id });
     undoBodySchema.parse(body ?? {});
-    return this.repository.undoMenuChange(params.source === 'price' ? 'PRICE' : 'AUDIT', params.id, auth);
+    const changeSource = params.source === 'price' ? 'PRICE' : 'AUDIT';
+    requirePermission(auth, undoPermissions(changeSource, null, [])[0]);
+    return this.repository.undoMenuChange(changeSource, params.id, auth);
   }
 }
 

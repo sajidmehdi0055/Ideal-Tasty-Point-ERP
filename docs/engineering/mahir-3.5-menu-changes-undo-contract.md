@@ -58,7 +58,15 @@ D-7 **"Not changed again since"** (else `409 MENU_CHANGED_SINCE` with `fields` i
 
 D-8 **Already undone / idempotent retry**: a change that already has its undo (`undone_by` set) is not written again: `200` with the existing undo row and `already_undone: true`, menu version not raised (the same rule as every menu write: a repeat changes nothing). `undo_of` is unique per table (backstop). An undo row is itself a change and can be undone (writes the value back again) under the same rules.
 
-D-9 **Permissions** (reuse): a PRICE row needs `menu.price` (as `PUT /menu/prices`); every other row `menu.manage` (as the edit routes). 403 FORBIDDEN otherwise. Read rights of D-2 also apply (a 401 / 403 before any lookup).
+D-9 **Permissions** (reuse; one rule in `backend/src/pos/application/pos-permissions.ts` `undoPermissions`, the department / variant part shared with the setup edit route through `setupEditPermissions`). An undo needs exactly what the record's edit route needs for the fields it writes back, on top of the source's right:
+
+| Row | Needs | As the edit route |
+|---|---|---|
+| PRICE (size, add-on, deal choice extra) | `menu.price` | `PUT /menu/prices` |
+| ITEM (header, add-on group links), SIZE, CATEGORY, ADDON_GROUP, ADDON, VARIANT | `menu.manage` | `PATCH` of items, sizes, `PUT …/addon-groups` links, categories, add-on groups, add-ons, variants |
+| DEPARTMENT | `menu.manage` + `pos.setup`; + `location.view` when the undo writes `stock_location_id` | `PATCH /departments/:id` (`pos.setup`, + `location.view` for `stock_location_id`, RCP-1 8.6) |
+
+Order: read rights of D-2 (401 / 403), then the params (400), then the source's right (`price` → `menu.price`, `audit` → `menu.manage`; 403) **before** the row is looked up, so an unknown id and a real one answer the same 403; then the row (404 unknown / another branch), then the row type's further rights (403). The list shows `undo_state: FORBIDDEN` when the caller lacks any of them. A price undo also passes today's price input rules (`priceChangesSchema`: price format and limit, a deal choice extra at most 999999), else `409 MENU_CHANGE_NOT_UNDOABLE` `OLD_VALUE_INVALID` (D-6).
 
 D-10 **Concurrency**: the undo runs in one menu write: the branch's menu version is raised first (the lock that orders every menu writer of the branch), then the change row is read and D-6 / D-7 / D-8 checked, then the record's own write path locks the row FOR UPDATE and writes. Two undos of the same change: the second waits for the version lock and then answers D-8.
 

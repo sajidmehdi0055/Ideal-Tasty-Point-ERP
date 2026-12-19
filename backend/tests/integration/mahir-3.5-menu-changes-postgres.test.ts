@@ -52,6 +52,9 @@ beforeAll(async () => {
   await h.addUser('NoPrice', 'MANAGER', { overrides: [['menu.price', 'DENY']] });
   await h.addUser('PriceOnly', 'MANAGER', { overrides: [['menu.manage', 'DENY']] });
   await h.addUser('OtherOwner', 'OWNER', { branch: OTHER_BRANCH });
+  await h.addUser('NoSetup', 'MANAGER', { overrides: [['pos.setup', 'DENY']] });
+  // menu.manage + pos.setup without location.view (a MANAGER keeps location.view through stock.view and others).
+  await h.addUser('NoLocation', 'CASHIER', { overrides: [['menu.manage', 'GRANT'], ['pos.setup', 'GRANT']] });
   m = await h.menuFixtures();
 }, 60_000);
 afterAll(async () => { await h.tearDown(); });
@@ -304,6 +307,54 @@ describe('refusals (D-6 – D-9)', () => {
     expect((await h.call('Manager', 'POST', `/api/pos/menu/changes/audit/${a.id}/undo`, undefined, { authorization: '' })).statusCode).toBe(401);
     await undoOk('price', p.id, 'PriceOnly');
     await undoOk('audit', a.id, 'NoPrice');
+  });
+
+  it("a department undo needs the department edit route's rights too: pos.setup, and location.view for stock_location_id", async () => {
+    await h.ok('Manager', 'PATCH', `/api/pos/departments/${m.juiceDept}`, { sort_order: 7 }, 200);
+    const sort = await lastAudit('DEPARTMENT', m.juiceDept);
+    expect((await rowOf(sort.id, 'NoSetup'))!.undo_state).toBe('FORBIDDEN');
+    expect(errorOf(await undo('audit', sort.id, 'NoSetup'))).toEqual([403, 'FORBIDDEN']);
+    expect((await rowOf(sort.id, 'NoLocation'))!.undo_state).toBe('AVAILABLE');
+    const location = randomUUID();
+    await h.admin.query(`INSERT INTO stock_location (id, branch_id, name, location_type) VALUES ($1, $2, $3, 'KITCHEN')`, [location, BRANCH, uniq('Juice bar')]);
+    await h.ok('Manager', 'PATCH', `/api/pos/departments/${m.juiceDept}`, { stock_location_id: location }, 200);
+    const linked = await lastAudit('DEPARTMENT', m.juiceDept);
+    const before = await version();
+    expect((await rowOf(linked.id, 'NoLocation'))!.undo_state).toBe('FORBIDDEN');
+    expect(errorOf(await undo('audit', linked.id, 'NoLocation'))).toEqual([403, 'FORBIDDEN']);
+    expect(errorOf(await undo('audit', linked.id, 'NoSetup'))).toEqual([403, 'FORBIDDEN']);
+    expect(await version()).toBe(before);
+    expect((await rowOf(linked.id))!.undo_state).toBe('AVAILABLE');
+    await undoOk('audit', linked.id);
+    expect((await h.ok('Manager', 'GET', '/api/pos/departments?limit=500')).json().find((d: Json) => d.id === m.juiceDept).stock_location_id).toBeNull();
+    // Other record types keep menu.manage alone (their edit routes): NoSetup undoes an item change.
+    await h.ok('Manager', 'PATCH', `/api/pos/menu/items/${m.mango.id}`, { sort_order: 9 });
+    await undoOk('audit', (await lastAudit('ITEM', m.mango.id)).id, 'NoSetup');
+  });
+
+  it("the source's right comes before the lookup: an unknown id and a real one both answer 403", async () => {
+    const real = await lastAudit('ITEM', m.mango.id);
+    expect(errorOf(await undo('audit', real.id, 'PriceOnly'))).toEqual([403, 'FORBIDDEN']);
+    expect(errorOf(await undo('audit', randomUUID(), 'PriceOnly'))).toEqual([403, 'FORBIDDEN']);
+    const p = await lastPrice('menu_item_size_id', m.mango.size);
+    expect(errorOf(await undo('price', p.id, 'NoPrice'))).toEqual([403, 'FORBIDDEN']);
+    expect(errorOf(await undo('price', randomUUID(), 'NoPrice'))).toEqual([403, 'FORBIDDEN']);
+    expect(errorOf(await undo('price', randomUUID()))).toEqual([404, 'MENU_CHANGE_NOT_FOUND']);
+  });
+
+  it("a price undo passes today's price rules: an old price above the limit is OLD_VALUE_INVALID, nothing written", async () => {
+    const wrap = await newItem('Wrap', '500');
+    const size = wrap.sizes[0].id as string;
+    const forced = randomUUID();
+    // Admin SQL: a history row whose old price is above 9999999.99 (the column allows it, the price input rule does not).
+    await h.admin.query(`INSERT INTO menu_price_history (id, branch_id, menu_item_size_id, old_price, new_price, source, actor_id, actor_role)
+      VALUES ($1, $2, $3, 12345678.00, 500.00, 'SCREEN', $4, 'MANAGER')`, [forced, BRANCH, size, h.users.Manager!.id]);
+    const before = await version();
+    const r = await undo('price', forced);
+    expect([r.statusCode, r.json().error, r.json().reason]).toEqual([409, 'MENU_CHANGE_NOT_UNDOABLE', 'OLD_VALUE_INVALID']);
+    expect(await version()).toBe(before);
+    expect((await lastPrice('menu_item_size_id', size)).id).toBe(forced);
+    expect((await item(wrap.id)).sizes[0].price).toBe('500.00');
   });
 
   it('the write path keeps its own rules (a name taken since → DUPLICATE_MENU_ITEM_NAME, nothing written)', async () => {

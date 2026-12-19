@@ -3,6 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../../src/app.js';
 import type { AuthContext } from '../../src/auth/context.js';
 import type { PosRepository } from '../../src/pos/application/pos-repository.js';
+import { setupEditPermissions, undoPermissions } from '../../src/pos/application/pos-permissions.js';
 import {
   describeAudit, differsNow, menuChangesQuerySchema, overlapping, undoParamsSchema, undoPatch,
 } from '../../src/pos/domain/menu-changes.js';
@@ -162,5 +163,24 @@ describe('routes (D-2, D-5, D-9)', () => {
     expect(owner.calls.filter(c => c.method === 'undoMenuChange').map(c => c.args.slice(0, 2))).toEqual([['PRICE', id(1)], ['AUDIT', id(2)]]);
     const priceOnly = setup(ctx('MANAGER', ['menu.view', 'menu.price']));
     expect((await priceOnly.app.inject({ method: 'POST', url: `/api/pos/menu/changes/price/${id(1)}/undo`, payload: {} })).statusCode).toBe(200);
+    // The source's right is checked before the repository looks the row up (any id: the same 403).
+    const audit = await priceOnly.app.inject({ method: 'POST', url: `/api/pos/menu/changes/audit/${id(3)}/undo`, payload: {} });
+    expect([audit.statusCode, audit.json().error]).toEqual([403, 'FORBIDDEN']);
+    const manageOnly = setup(ctx('MANAGER', ['menu.view', 'menu.manage']));
+    const priced = await manageOnly.app.inject({ method: 'POST', url: `/api/pos/menu/changes/price/${id(4)}/undo`, payload: {} });
+    expect([priced.statusCode, priced.json().error]).toEqual([403, 'FORBIDDEN']);
+    expect([...priceOnly.calls, ...manageOnly.calls].filter(c => c.method === 'undoMenuChange').map(c => c.args[1])).toEqual([id(1)]);
+  });
+
+  it('D-9 undoPermissions: the source right, then the edit route\'s rights of the record type (one rule with the setup edit route)', () => {
+    expect(undoPermissions('PRICE', 'PRICE', ['price'])).toEqual(['menu.price']);
+    for (const group of ['ITEM', 'ITEM_LINKS', 'SIZE', 'CATEGORY', 'ADDON_GROUP', 'ADDON', 'VARIANT', null]) {
+      expect(undoPermissions('AUDIT', group, ['name'])).toEqual(['menu.manage']);
+    }
+    expect(undoPermissions('AUDIT', 'DEPARTMENT', ['name'])).toEqual(['menu.manage', 'pos.setup']);
+    expect(undoPermissions('AUDIT', 'DEPARTMENT', ['name', 'stock_location_id'])).toEqual(['menu.manage', 'pos.setup', 'location.view']);
+    expect(setupEditPermissions('DEPARTMENT', ['stock_location_id'])).toEqual(['pos.setup', 'location.view']);
+    expect(setupEditPermissions('VARIANT', ['stock_location_id'])).toEqual(['menu.manage']);
+    expect(setupEditPermissions('COUNTER', ['name'])).toEqual(['pos.setup']);
   });
 });
