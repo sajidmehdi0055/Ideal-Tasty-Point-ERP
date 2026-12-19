@@ -68,7 +68,7 @@ export function carriedFrom(businessDate: string, openDate: string | null): stri
   return businessDate < openDate ? `from ${shortDate(businessDate)}` : null;
 }
 
-export type ReceiveMethodKind = 'CASH' | 'CARD' | 'ONLINE';
+export type ReceiveMethodKind = 'CASH' | 'CARD' | 'ONLINE' | 'BANK';   // Mahir 1.9 D-9: + BANK
 
 /** One ticked line of the receive dialog. */
 export interface ReceiveLine {

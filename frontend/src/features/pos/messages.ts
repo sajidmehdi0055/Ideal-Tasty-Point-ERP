@@ -615,3 +615,38 @@ export function describeApproverError(error: unknown): string | null {
   if (error.code === 'APPROVER_PASSWORD_REQUIRED') return `${APPROVER_TEXT.passwordAgain} ${suffix}`;
   return null;
 }
+
+/* ---- Mahir 1.9: Pay in Bank and banks list (mahir-1.9-pay-in-bank-contract.md 2, 9 F-2 – F-9) ---- */
+
+export const BANK_TEXT = {
+  payInBank: 'Pay in Bank',
+  payInBankKeys: 'F8',
+  chooseBank: 'Bank chunein',
+  reference: 'Transaction / reference no.',
+  referencePlaceholder: 'Maslan TRX-123456',
+  referenceMissing: 'Is bank ke liye transaction / reference no. likhein.',
+  confirm: 'Bank mein paid · Send',
+  cancel: 'Cancel',
+  total: 'Total',
+  /** F-3: no active BANK method (the button's hint and the dialog's note). */
+  bankOff: 'Koi bank set nahi — Owner / Manager setup mein bank add karein',
+  kindLabel: 'Bank',
+  accountNo: 'Account number',
+  accountHint: '4 se 34 haroof: number, letters, space ya hyphen (IBAN bhi chalega)',
+  accountError: 'Account number 4 se 34 haroof ka ho: letters, digits, space ya hyphen; kam az kam 4 letters / digits.',
+  referenceRequired: 'Transaction number zaroori',
+  /** F-9: the subtotal row under the per-bank lines. */
+  bankTotal: 'Bank (total)',
+} as const;
+
+/** D-7: the masked account, e.g. "A/c …1234"; null without the last 4. */
+export function maskedAccount(last4: string | null | undefined): string | null {
+  return last4 ? `A/c …${last4}` : null;
+}
+
+/** D-7: the client's copy of the server's account number rule (the server checks again). */
+export function accountNoError(value: string): string | null {
+  const text = value.trim();
+  const ok = text.length >= 4 && text.length <= 34 && /^[A-Za-z0-9]([A-Za-z0-9 -]*[A-Za-z0-9])?$/.test(text) && text.replace(/[^A-Za-z0-9]/g, '').length >= 4;
+  return ok ? null : BANK_TEXT.accountError;
+}

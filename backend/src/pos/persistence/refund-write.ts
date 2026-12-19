@@ -72,7 +72,9 @@ export function normalizeRefund(body: RefundBody, payments: PaymentRow[]): Norma
       else if (payout !== 'CASH' || payment.method_kind === 'CASH') issues.push(issue(['parts', index, 'payout_kind'], 'paid back by its own method, or in cash'));
     }
     const reference = part.reference ?? null;
-    if (reference !== null && payout !== 'CARD' && payout !== 'ONLINE') issues.push(issue(['parts', index, 'reference'], 'only a card or online payout has a reference'));
+    if (reference !== null && payout !== 'CARD' && payout !== 'ONLINE' && payout !== 'BANK') {
+      issues.push(issue(['parts', index, 'reference'], 'only a card, online or bank payout has a reference'));
+    }
     return { payment_id: payment.id, amount: part.amount, payout_kind: payout, reference };
   });
   if (issues.length > 0) throw new z.ZodError(issues);
@@ -215,8 +217,9 @@ export async function applyRefund(client: PoolClient, auth: AuthContext, input: 
       cancellation_id: applied?.id ?? null,
     },
   });
-  // Revision 3 (11): a card / JazzCash part paid out in cash tells the Owners (not the actor).
-  const cashOut = written.filter(w => w.part.payout_kind === 'CASH' && (w.payment.method_kind === 'CARD' || w.payment.method_kind === 'ONLINE'));
+  // Revision 3 (11): a card / JazzCash (Mahir 1.9 D-8: or bank) part paid out in cash tells the Owners (not the actor).
+  const cashOut = written.filter(w => w.part.payout_kind === 'CASH'
+    && (w.payment.method_kind === 'CARD' || w.payment.method_kind === 'ONLINE' || w.payment.method_kind === 'BANK'));
   if (cashOut.length > 0) {
     const counter = input.shiftId ? (await client.query<{ name: string }>({
       name: 'pos5-shift-counter', text: 'SELECT c.name FROM pos_shift s JOIN pos_counter c ON c.id = s.pos_counter_id WHERE s.id = $1', values: [input.shiftId],

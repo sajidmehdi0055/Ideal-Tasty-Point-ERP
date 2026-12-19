@@ -9,12 +9,18 @@ import type { RidersOut } from './rider-types.js';
 import type { ApprovalRequest, PendingApprovalBrief, RefundBrief, Spare } from './approval-types.js';
 
 export type { PaymentState } from './order-types.js';
-export type MethodKind = 'CASH' | 'CARD' | 'ONLINE' | 'CREDIT';
+export type MethodKind = 'CASH' | 'CARD' | 'ONLINE' | 'CREDIT' | 'BANK';
 
 export interface TaxSetting { mode: TaxMode; rate: Money; label: string }
 export interface BillSettings { tax: TaxSetting | null; receipt_header: string | null; receipt_footer: string | null }
 
-export interface PaymentMethod { id: string; name: string; kind: MethodKind; reference_required: boolean; sort_order: number; active: boolean }
+export interface PaymentMethod {
+  id: string; name: string; kind: MethodKind; reference_required: boolean; sort_order: number; active: boolean;
+  /** Mahir 1.9 (mahir-1.9-pay-in-bank-contract.md 6, D-7): last 4 letters / digits of a BANK's account number, else null. */
+  account_last4: string | null;
+  /** The full account number (BANK, else null): only on the setup routes and only for a holder of pos.bill.setup (key absent otherwise). */
+  account_no?: string | null;
+}
 
 export interface BillPayment {
   /** POS-5 (pos-5-contract.md 20 a): the payment part's id (RefundInput.parts[].payment_id) and what refunds took from it. */

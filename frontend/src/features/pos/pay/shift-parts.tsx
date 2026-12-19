@@ -4,8 +4,8 @@ import { ApiError } from '../../../lib/api-client';
 import { formatDateTime, formatTime } from '../../../lib/format';
 import { newIdempotencyKey } from '../../stock/receiving/idempotency';
 import { addCashEntry, closeShift, openShift } from '../api';
-import { describePosError } from '../messages';
-import { formatMoney, formatRs, fromPaisa, paisaOf, parseAmount } from '../money';
+import { BANK_TEXT, describePosError } from '../messages';
+import { bankRowsOf, formatMoney, formatRs, fromPaisa, paisaOf, parseAmount, sumMoney } from '../money';
 import { retryable } from '../order/send-utils';
 import type { CashEntry, ShiftDetail, ShiftFigures, ShiftSummary } from '../types';
 
@@ -554,6 +554,15 @@ export function ShiftFiguresView({ shift, compact = false }: { shift: ShiftDetai
               </span>
             </li>
           ))}
+          {bankRowsOf(f.by_method).length > 0 ? (
+            // Mahir 1.9 (F-9): the subtotal of the per-bank lines (not cash: never in the expected cash).
+            <li className="flex justify-between gap-3 font-semibold" data-testid="method-bank-total">
+              <span>
+                {BANK_TEXT.bankTotal} <span className="font-normal text-ink-muted">({bankRowsOf(f.by_method).reduce((sum, row) => sum + row.count, 0)})</span>
+              </span>
+              <span className="tabular-nums">{formatRs(sumMoney(bankRowsOf(f.by_method).map(row => row.sales)))}</span>
+            </li>
+          ) : null}
           {f.by_method.length === 0 ? <li className="text-ink-muted">No payment yet.</li> : null}
         </ul>
         <p className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-[13px] text-ink-secondary">

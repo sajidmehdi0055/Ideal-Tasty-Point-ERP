@@ -3,7 +3,7 @@ import { ActiveStatusBadge, Badge, Button, Checkbox, ErrorState, Input, LoadingS
 import { useCurrentUser } from '../../../lib/auth';
 import { can, NO_PERMISSION_MESSAGE } from '../../../lib/auth-types';
 import { createPaymentMethod, getBillSettings, listPaymentMethods, saveBillSettings, updatePaymentMethod } from '../api';
-import { describePosError } from '../messages';
+import { accountNoError, BANK_TEXT, describePosError, maskedAccount } from '../messages';
 import { computeBill, fromPaisa, toPaisa } from '../money';
 import type { BillSettings, PaymentMethod, PaymentMethodPatch, Receipt, TaxSetting } from '../types';
 import { BillReceipt } from './receipt/Receipts';
@@ -34,7 +34,7 @@ function receiptTextError(value: string, max: number): string | undefined {
   return undefined;
 }
 const RATE_PATTERN = /^(0|[1-9][0-9]?)(\.[0-9]{1,2})?$/;
-const KIND_LABELS: Record<PaymentMethod['kind'], string> = { CASH: 'Cash', CARD: 'Card', ONLINE: 'Online', CREDIT: 'Credit (udhaar)' };
+const KIND_LABELS: Record<PaymentMethod['kind'], string> = { CASH: 'Cash', CARD: 'Card', ONLINE: 'Online', BANK: BANK_TEXT.kindLabel, CREDIT: 'Credit (udhaar)' };
 
 export function BillingSetupPage() {
   const user = useCurrentUser();
@@ -147,7 +147,14 @@ function BillingScreen() {
               <tbody className="divide-y divide-line">
                 {methods.map(method => (
                   <tr key={method.id} data-testid={`method-${method.id}`}>
-                    <td className="px-4 py-2 font-semibold text-ink">{method.name}</td>
+                    <td className="px-4 py-2 font-semibold text-ink">
+                      {method.name}
+                      {method.kind === 'BANK' && maskedAccount(method.account_last4) ? (
+                        <span className="block text-[12px] font-normal text-ink-secondary" data-testid={`account-${method.id}`}>
+                          {maskedAccount(method.account_last4)}
+                        </span>
+                      ) : null}
+                    </td>
                     <td className="px-4 py-2">{KIND_LABELS[method.kind]}</td>
                     <td className="px-4 py-2">{method.reference_required ? <Badge tone="info">Required</Badge> : <span className="text-ink-muted">—</span>}</td>
                     <td className="px-4 py-2 text-right tabular-nums">{method.sort_order}</td>
@@ -296,28 +303,45 @@ export function sampleReceipt(settings: BillSettings): Receipt {
 
 function MethodDialog({ method, onSaved, onClose }: { method: PaymentMethod | null; onSaved: (method: PaymentMethod) => void; onClose: () => void }) {
   const [name, setName] = useState(method?.name ?? '');
-  const [kind, setKind] = useState<'CARD' | 'ONLINE'>(method?.kind === 'ONLINE' ? 'ONLINE' : 'CARD');
+  const [kind, setKind] = useState<'CARD' | 'ONLINE' | 'BANK'>(method?.kind === 'ONLINE' || method?.kind === 'BANK' ? method.kind : 'CARD');
   const [referenceRequired, setReferenceRequired] = useState(method?.reference_required ?? false);
+  // Mahir 1.9 (F-5, D-7): the full account number is on the setup route only (`pos.bill.setup`).
+  const [accountNo, setAccountNo] = useState(method?.account_no ?? '');
+  const [accountTouched, setAccountTouched] = useState(false);
   const [sortOrder, setSortOrder] = useState(String(method?.sort_order ?? 5));
   const [active, setActive] = useState(method?.active ?? true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const referenceAllowed = method === null || method.kind === 'CARD' || method.kind === 'ONLINE';
+  const referenceAllowed = method === null || method.kind === 'CARD' || method.kind === 'ONLINE' || method.kind === 'BANK';
+  const isBank = (method?.kind ?? kind) === 'BANK';
+  const accountError = isBank ? accountNoError(accountNo) : null;
   const isCash = method?.kind === 'CASH';
   const nameError = name.trim() === '' || name.trim().length > 40 ? 'Type a name of 1 to 40 characters.' : undefined;
   const orderError = !/^\d{1,4}$/.test(sortOrder.trim()) ? 'A number from 0 to 9999.' : undefined;
 
   async function save() {
-    if (nameError || orderError) return;
+    if (nameError || orderError || accountError) {
+      setAccountTouched(true);
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
       if (!method) {
-        onSaved(await createPaymentMethod({ name: name.trim(), kind, reference_required: referenceRequired, sort_order: Number(sortOrder) }));
+        onSaved(
+          await createPaymentMethod({
+            name: name.trim(),
+            kind,
+            reference_required: referenceRequired,
+            sort_order: Number(sortOrder),
+            ...(kind === 'BANK' ? { account_no: accountNo.trim() } : {}),
+          }),
+        );
       } else {
         const patch: PaymentMethodPatch = {};
         if (name.trim() !== method.name) patch.name = name.trim();
         if (referenceAllowed && referenceRequired !== method.reference_required) patch.reference_required = referenceRequired;
+        if (isBank && accountNo.trim() !== (method.account_no ?? '')) patch.account_no = accountNo.trim();
         if (Number(sortOrder) !== method.sort_order) patch.sort_order = Number(sortOrder);
         if (active !== method.active) patch.active = active;
         onSaved(Object.keys(patch).length === 0 ? method : await updatePaymentMethod(method.id, patch));
@@ -350,14 +374,18 @@ function MethodDialog({ method, onSaved, onClose }: { method: PaymentMethod | nu
       <div className="flex flex-col gap-3">
         <Input label="Name" value={name} maxLength={45} onChange={event => setName(event.target.value)} error={nameError} required autoFocus data-autofocus hint="e.g. JazzCash, Easypaisa, Bank card" />
         {!method ? (
-          <div role="radiogroup" aria-label="Kind" className="grid grid-cols-2 gap-2">
-            {(['CARD', 'ONLINE'] as const).map(value => (
+          <div role="radiogroup" aria-label="Kind" className="grid grid-cols-3 gap-2">
+            {(['CARD', 'ONLINE', 'BANK'] as const).map(value => (
               <button
                 key={value}
                 type="button"
                 role="radio"
                 aria-checked={kind === value}
-                onClick={() => setKind(value)}
+                onClick={() => {
+                  // D-2: a new bank starts with the transaction number required (DEFAULT (Master)).
+                  if (value === 'BANK' && kind !== 'BANK') setReferenceRequired(true);
+                  setKind(value);
+                }}
                 className={`min-h-11 rounded-control border text-[14px] font-semibold ${kind === value ? 'border-action bg-action text-on-action' : 'border-line-strong bg-canvas text-ink'}`}
               >
                 {KIND_LABELS[value]}
@@ -367,7 +395,22 @@ function MethodDialog({ method, onSaved, onClose }: { method: PaymentMethod | nu
         ) : (
           <p className="text-[13px] text-ink-secondary">Kind: {KIND_LABELS[method.kind]} (a method keeps its kind).</p>
         )}
-        {referenceAllowed ? <Checkbox label="Reference required (slip or transaction number)" checked={referenceRequired} onChange={setReferenceRequired} /> : null}
+        {isBank ? (
+          <Input
+            label={BANK_TEXT.accountNo}
+            value={accountNo}
+            maxLength={40}
+            onChange={event => setAccountNo(event.target.value)}
+            onBlur={() => setAccountTouched(true)}
+            error={accountTouched && accountError ? accountError : undefined}
+            hint={BANK_TEXT.accountHint}
+            required
+            autoComplete="off"
+          />
+        ) : null}
+        {referenceAllowed ? (
+          <Checkbox label={isBank ? BANK_TEXT.referenceRequired : 'Reference required (slip or transaction number)'} checked={referenceRequired} onChange={setReferenceRequired} />
+        ) : null}
         <Input label="Order" value={sortOrder} inputMode="numeric" onChange={event => setSortOrder(event.target.value)} error={orderError} />
         {method ? (
           isCash ? (

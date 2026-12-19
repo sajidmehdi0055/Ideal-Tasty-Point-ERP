@@ -13,7 +13,7 @@ import { useExtraLiveTopics } from '../../notifications/NotificationsProvider';
 import { newIdempotencyKey } from '../../stock/receiving/idempotency';
 import { addOrderLines, createOrder, discardDraft, getCustomer, getOrder, getPosStart, holdDraft, lookupCustomers, printUnpaidBill, resumeDraft } from '../api';
 import { readSellingMenu, useSellingMenu } from '../menu-cache';
-import { COVERS_RANGE_MESSAGE, describeApproverError, describePosError, HOLD_TEXT, PLACE_TEXT, WAITER_TEXT } from '../messages';
+import { BANK_TEXT, COVERS_RANGE_MESSAGE, describeApproverError, describePosError, HOLD_TEXT, PLACE_TEXT, WAITER_TEXT } from '../messages';
 import type {
   AddLinesBody,
   CounterCustomer,
@@ -170,8 +170,8 @@ function PosScreen() {
     retry?: PendingPay;
     sentKeys: string[];
     creditOnly?: CreditOnly | null;
-    /** Mahir 1.7 (F-4): Cash & Send. */
-    quick?: 'CONFIRM';
+    /** Mahir 1.7 (F-4): Cash & Send; Mahir 1.9 (F-3): 'BANK' = Pay in Bank. */
+    quick?: 'CONFIRM' | 'BANK';
     /** Mahir 1.8 (F-5): a Cashier's cart discount: Pay opens the approver popup first. */
     counterApproval?: ApproverSummary;
   } | null>(null);
@@ -261,6 +261,8 @@ function PosScreen() {
   const payBlocked = !myShift ? 'Open your shift to take payments.' : null;
   // Mahir 1.7 (F-5): Cash & Send needs an active Cash method.
   const cashOff = (start?.payment_methods ?? []).some(method => method.active && method.kind === 'CASH') ? null : PLACE_TEXT.cashOff;
+  // Mahir 1.9 (F-3, D-4): Pay in Bank needs at least one active bank.
+  const bankOff = (start?.payment_methods ?? []).some(method => method.active && method.kind === 'BANK') ? null : BANK_TEXT.bankOff;
   // Mahir 1.6 (F-5, D-3): this counter's held orders, read again on every start reload and on its live row.
   const drafts = useDrafts(counter?.id ?? null, canSell, startToken);
   const canSeeAllDrafts = can(user, 'pos.shift.manage');
@@ -910,10 +912,14 @@ function PosScreen() {
     return canCredit ? null : 'You cannot take credit payments: send it with Quick Order (unpaid).';
   }
 
-  /** Pay & Send; with `quick` (Mahir 1.7 F-4, D-7) "Cash & Send": Takeaway / Car Service only, with an active Cash method. */
-  function payAndSend(quick?: 'CONFIRM') {
+  /**
+   * Pay & Send; with `quick` (Mahir 1.7 F-4, D-7) "Cash & Send": Takeaway / Car Service only, with an active Cash method;
+   * with 'BANK' (Mahir 1.9 F-3, D-4) "Pay in Bank": every type but Market Delivery, with an active bank.
+   */
+  function payAndSend(quick?: 'CONFIRM' | 'BANK') {
     if (!index || sending || sendBlocked || payBlocked || failure || mode.kind !== 'NEW') return;
-    if (quick && (!paysFirst(orderType) || cashOff)) return;
+    if (quick === 'CONFIRM' && (!paysFirst(orderType) || cashOff)) return;
+    if (quick === 'BANK' && (orderType === 'MARKET_DELIVERY' || bankOff)) return;
     if (marketBlocked()) return;
     const body = createBody();
     if (!body) return;
@@ -981,19 +987,24 @@ function PosScreen() {
     return false;
   }
 
-  // Keyboard (PKQ-49; Mahir 1.7 F-4, D-10): Ctrl+Enter = Quick Order (every type), Ctrl+Shift+Enter sends and prints, F9 = Cash & Send.
+  // Keyboard (PKQ-49; Mahir 1.7 F-4, D-10): Ctrl+Enter = Quick Order (every type), Ctrl+Shift+Enter sends and prints, F9 = Cash & Send;
+  // Mahir 1.9 (F-3, D-10): F8 = Pay in Bank.
   // Never while a dialog is open or while the cart's buttons are disabled: an empty cart here; a failed send waiting
   // for Retry inside send() and payAndSend() themselves, so every entry point (buttons, keys) is guarded.
   const shortcutRef = useRef<(event: KeyboardEvent) => void>(() => undefined);
   useEffect(() => {
     shortcutRef.current = (event: KeyboardEvent) => {
       const enter = event.key === 'Enter' && (event.ctrlKey || event.metaKey);
-      const f9 = event.key === 'F9' && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey;
-      if ((!enter && !f9) || document.querySelector('dialog[open]')) return;
+      const plain = !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey;
+      const f9 = event.key === 'F9' && plain;
+      const f8 = event.key === 'F8' && plain;
+      if ((!enter && !f9 && !f8) || document.querySelector('dialog[open]')) return;
       event.preventDefault();
       if (entries.length === 0) return;
       if (f9) {
         if (canTakePayment) payAndSend('CONFIRM');
+      } else if (f8) {
+        if (canTakePayment) payAndSend('BANK');
       } else send({ print: event.shiftKey });
     };
   });
@@ -1128,6 +1139,7 @@ function PosScreen() {
           hold={canSell && mode.kind === 'NEW' ? { onClick: () => void hold(), busy: holding } : null}
           sendAndPrint={mode.kind === 'NEW' && orderType !== 'MARKET_DELIVERY' ? { onClick: () => send({ print: true }) } : null}
           quickCash={canTakePayment && mode.kind === 'NEW' && paysFirst(orderType) ? { blocked: payBlocked ?? cashOff, onClick: () => payAndSend('CONFIRM') } : null}
+          payInBank={canTakePayment && mode.kind === 'NEW' && orderType !== 'MARKET_DELIVERY' ? { blocked: payBlocked ?? bankOff, onClick: () => payAndSend('BANK') } : null}
         />
       </div>
     );

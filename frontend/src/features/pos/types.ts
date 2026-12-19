@@ -453,12 +453,18 @@ export interface NotReadyTicket { id: string; department_name: string; batch_no:
 // (bills, payments, shifts, customers and credit, receipts).
 // ---------------------------------------------------------------------------
 export type PaymentState = 'UNPAID' | 'APPROVAL_PENDING' | 'WITH_RIDER' | 'PAID' | 'CANCELLED' | 'WRITTEN_OFF';   // POS-4: + WITH_RIDER; POS-5: + CANCELLED, WRITTEN_OFF
-export type MethodKind = 'CASH' | 'CARD' | 'ONLINE' | 'CREDIT';
+export type MethodKind = 'CASH' | 'CARD' | 'ONLINE' | 'BANK' | 'CREDIT';   // Mahir 1.9: + BANK
 
 export interface TaxSetting { mode: 'EXCLUSIVE' | 'INCLUSIVE'; rate: Money; label: string }
 export interface BillSettings { tax: TaxSetting | null; receipt_header: string | null; receipt_footer: string | null }
 
-export interface PaymentMethod { id: string; name: string; kind: MethodKind; reference_required: boolean; sort_order: number; active: boolean }
+export interface PaymentMethod {
+  id: string; name: string; kind: MethodKind; reference_required: boolean; sort_order: number; active: boolean;
+  /** Mahir 1.9 (contract 6): last 4 letters / digits of a BANK's account number; null otherwise. */
+  account_last4?: string | null;
+  /** Mahir 1.9: the full BANK account number, present only for holders of `pos.bill.setup` on the setup routes. */
+  account_no?: string | null;
+}
 
 export interface PaymentPartInput {
   method_id: string; amount: Money;
@@ -720,8 +726,8 @@ export interface CloseShiftBody { counted_cash: Money; expected_cash: Money; not
 export interface CustomerInput extends Partial<CustomerProfile> { name: string; phone: string; credit_allowed: boolean; credit_limit: Money; note?: string | null }
 export interface CustomerPatch extends Partial<CustomerProfile> { name?: string; phone?: string; credit_allowed?: boolean; credit_limit?: Money; note?: string | null; active?: boolean }
 export interface CollectionBody { method_id: string; amount: Money; tendered?: Money; reference?: string | null; note?: string | null }
-export interface PaymentMethodInput { name: string; kind: 'CARD' | 'ONLINE'; reference_required: boolean; sort_order?: number }
-export interface PaymentMethodPatch { name?: string; reference_required?: boolean; sort_order?: number; active?: boolean }
+export interface PaymentMethodInput { name: string; kind: 'CARD' | 'ONLINE' | 'BANK'; reference_required: boolean; sort_order?: number; account_no?: string }   // 1.9: account_no iff BANK
+export interface PaymentMethodPatch { name?: string; reference_required?: boolean; sort_order?: number; active?: boolean; account_no?: string }
 export interface CreditDecisionBody { decision: 'APPROVE' | 'REJECT'; note?: string }
 
 // ---------------------------------------------------------------------------
@@ -778,7 +784,7 @@ export interface RiderSlip {
 }
 export interface RiderReceiptLine {
   handover_id: string; order_number: number; token_no: number | null; customer_name: string; area_name: string;
-  paid_before: boolean; amount: Money; method_name: string | null; method_kind: 'CASH' | 'CARD' | 'ONLINE' | null;
+  paid_before: boolean; amount: Money; method_name: string | null; method_kind: 'CASH' | 'CARD' | 'ONLINE' | 'BANK' | null;
   reference: string | null; bill_number: number | null;
 }
 export interface RiderReceipt {
@@ -834,7 +840,7 @@ export interface ReceiveResult { receipt: RiderReceipt; rider: RiderRow; orders:
 export type ApprovalKind = 'DISCOUNT' | 'CANCEL' | 'REFUND';
 export type ApprovalStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN' | 'STALE';
 export type CancelStage = 'BEFORE_READY' | 'AFTER_READY' | 'AFTER_DONE';
-export type PayKind = 'CASH' | 'CARD' | 'ONLINE' | 'CREDIT';
+export type PayKind = 'CASH' | 'CARD' | 'ONLINE' | 'BANK' | 'CREDIT';
 
 /** The order's money now (read after the lock; for a paid order: its bill's figures and the refunds). */
 export interface OrderFigures {
@@ -986,9 +992,9 @@ export interface DayReport {
            by_order_type: (SalesRow & { order_type: OrderType })[];
            refunds_today: Money; sales_less_refunds: Money };                          // labelled: refunds of bills up to 7 days old (PKQ-67)
   money: {
-    by_method: { method_id: string; method_name: string; kind: 'CASH' | 'CARD' | 'ONLINE' | 'CREDIT';
+    by_method: { method_id: string; method_name: string; kind: 'CASH' | 'CARD' | 'ONLINE' | 'BANK' | 'CREDIT';
                  received: Money; refunded: Money; net: Money; parts: number; from_riders: Money }[];   // bills of this day (cash basis)
-    refunded_as_cash: { method_name: string; kind: 'CARD' | 'ONLINE'; amount: Money; count: number }[];   // "Card/JazzCash refunded as cash" (PKQ-66)
+    refunded_as_cash: { method_name: string; kind: 'CARD' | 'ONLINE' | 'BANK'; amount: Money; count: number }[];   // "Card/JazzCash refunded as cash" (PKQ-66)
     rider_debt_received: { rider_id: string; name: string; amount: Money; count: number }[];             // PKQ-70: cash of this day
     collections: { method_name: string; kind: string; amount: Money; count: number }[];
     tax_collected: Money;                                                                // Σ bills' tax − Σ refunds' tax of the day

@@ -270,7 +270,7 @@ export function RefundDialog({
                     {kind === 'CASH' ? (
                       <p className="text-[12.5px] text-ink-secondary">{hasShift ? `From my drawer${drawer ? ` (${formatRs(drawer)})` : ''}` : 'Open your shift to refund cash.'}</p>
                     ) : null}
-                    {kind === 'CARD' || kind === 'ONLINE' ? (
+                    {kind === 'CARD' || kind === 'ONLINE' || kind === 'BANK' ? (
                       <div className="flex flex-wrap items-end gap-2">
                         <label className="inline-flex min-h-10 items-center gap-2 text-[13px] font-semibold text-ink">
                           <input
