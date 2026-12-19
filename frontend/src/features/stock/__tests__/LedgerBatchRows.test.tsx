@@ -28,14 +28,14 @@ describe('Stock ledger: batch movements', () => {
     vi.clearAllMocks();
   });
 
-  it('shows "Batch made" / "Batch reversed" with the PB number, and filters by the new types', async () => {
+  it('shows "Production made" / "Production reversed" with the PB number, and filters by the new types', async () => {
     renderWithProviders(<StockLedgerPage />, 'OWNER');
     await userEvent.click(await screen.findByRole('tab', { name: 'Movements' }));
     const link = await screen.findByRole('link', { name: 'PB-000123' });
-    expect(link).toHaveAttribute('href', `/stock/batches?kitchen=${LOWER.id}&date=2026-12-13&batch=PB-000123`);
+    expect(link).toHaveAttribute('href', `/stock/production?kitchen=${LOWER.id}&date=2026-12-13&batch=PB-000123`);
     const row = link.closest('[role="row"], tr') as HTMLElement;
-    expect(row).toHaveTextContent('Batch made');
-    expect((screen.getByRole('link', { name: 'PB-000124' }).closest('[role="row"], tr') as HTMLElement)).toHaveTextContent('Batch reversed');
+    expect(row).toHaveTextContent('Production made');
+    expect((screen.getByRole('link', { name: 'PB-000124' }).closest('[role="row"], tr') as HTMLElement)).toHaveTextContent('Production reversed');
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Movement type' }), 'PRODUCTION_OUTPUT');
     expect(stockApi.listMovementPage).toHaveBeenLastCalledWith(expect.objectContaining({ movement_type: 'PRODUCTION_OUTPUT' }));
   });

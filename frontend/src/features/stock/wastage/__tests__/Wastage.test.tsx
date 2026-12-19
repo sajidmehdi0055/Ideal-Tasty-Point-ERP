@@ -406,10 +406,10 @@ describe('Wastage likhein (contract 5)', () => {
 });
 
 describe('Shared pieces (contract 5)', () => {
-  it('the sidebar has Wastage for wastage.view after Batches', () => {
+  it('the sidebar has Wastage for wastage.view after Production', () => {
     const stock = navSectionsFor(fakeUser('OWNER').permissions, 'OWNER').find(section => section.label === 'Stock')!;
     const labels = stock.items.map(item => item.label);
-    expect(labels.indexOf('Wastage')).toBe(labels.indexOf('Batches') + 1);
+    expect(labels.indexOf('Wastage')).toBe(labels.indexOf('Production') + 1);
     expect(navSectionsFor(['item.view'], 'CASHIER').flatMap(section => section.items).some(item => item.to === '/stock/wastage')).toBe(false);
   });
 
