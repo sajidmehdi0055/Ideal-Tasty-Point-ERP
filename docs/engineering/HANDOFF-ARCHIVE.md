@@ -1,5 +1,26 @@
 # Handoff Archive
 
+## Mahir slice 3.5 menu changes and undo — fast-forwarded to main 8722b59
+
+Date: 2026-12-19. Branch `feat/mahir-3-menu` (backend deca72e → frontend 15addf8 → security fixes 397d2b9 → PKQ-123 + renumbers → main merges 29a5c29 (5.4), b531e66 (1.9), 8722b59 (Phase 2 docs); migration renumbered 0140 → 0150 → 0160). Authority: ERP-ROADMAP 4a Phase 3; PKQ-109; PKQ-123. Merge under AGENTS.md by the Master.
+
+## What
+
+- Backend: GET /api/pos/menu/changes, POST /api/pos/menu/changes/:source/:id/undo (menu-change-store.ts, menu-service.ts); existing write bodies moved into shared writers (item-store, setup-store, addon-store, price-store) with optional undoOf; shared setupEditPermissions / undoPermissions (SetupService uses it too, same rights as before); migration 202612310160_menu_change_undo.sql + grants.
+- Frontend: setup/MenuChangesPage.tsx (tab "Menu changes"), Changes link on the item edit page, shared features/pos/time-range.ts (Done orders now uses it).
+- Other slices' tests changed only for migration order (lists, LIMIT 23; 5.4 and 1.9 Down tests roll 3.5 back first).
+
+## Verification and review
+
+Price undo changes a selling price → money rules: separate QA (PASS WITH NOTES, 8 mutations killed) and Security (FAIL: MAJOR department undo without pos.setup; MINOR price undo without price schema; MINOR 404/403 order) on 15addf8 → fixed 397d2b9 → combined re-checks PASS WITH NOTES on 29a5c29 (7 mutations killed) and b531e66 (backend unit 1348, integration 1076, frontend 1862, db:reference check); docs-only merge 8722b59 checked by a reviewer, its one changed test file (pos-approvals word-boundary fix from main) run: 17/17. Reviewers are Claude agents like the implementers.
+
+## Notes / later
+
+- Department undo needs menu.manage on top of pos.setup (stricter than its edit route; Owner / Manager hold both by default).
+- "Kis ne" filter lists only people seen in loaded rows (no staff list endpoint).
+- No route-level test for VARIANT edit refusing pos.setup without menu.manage (unit test covers it).
+- Still open from 3.3: sum of group mins > 10 makes an item unsellable.
+
 ## Mahir slice 1.9 Pay in Bank and banks list — fast-forwarded to main 0c1ce46
 
 Date: 2026-12-19. Branch `feat/mahir-1.9-pay-in-bank` (+ `feat/mahir-1.9-fe`): contract 31b0540 → backend c738aef, frontend c3bf44d → main merges fe61484 (3.4), 6a78c55 (5.4) → review MINORs 7519fb3 → PKQ-117 docs 0bd0ba9, 0c1ce46. Migration renumbered 202612310110 → 0120 → 0150; owner question renumbered PKQ-116 → PKQ-117. Authority: ERP-ROADMAP 4a Phase 1; owner "haan kr do" (Anas, 2026-12-19 09:36 PKT) to start 1.9; PKQ-117 skipped → DEFAULT. Merge under AGENTS.md by the Master.
