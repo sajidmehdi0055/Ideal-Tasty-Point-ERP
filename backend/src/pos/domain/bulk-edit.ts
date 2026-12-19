@@ -23,7 +23,7 @@ export type BulkSizeField = typeof BULK_SIZE_FIELDS[number];
 /** B-2 DEFAULT (Master): cells per save; price cells at most as PUT /prices (500). */
 export const BULK_MAX_CELLS = 1000;
 export const BULK_MAX_PRICE_CELLS = 500;
-export const BULK_TOOLS = ['GRID', 'PRICE_CHANGE', 'TIDY_SPACES'] as const;
+export const BULK_TOOLS = ['GRID', 'PRICE_CHANGE', 'TIDY_SPACES', 'FILL_CODES'] as const;
 
 /** The value the screen showed: text, a price string, an id, on / off, or null (no code / Urdu name). */
 const expectedValue = z.union([z.string().max(400), z.boolean(), z.null()]);
@@ -87,6 +87,14 @@ export const bulkSaveSchema = z.object({
     cells.push({ ...cell, value: parsed.value } as BulkCell);
   });
   if (prices > BULK_MAX_PRICE_CELLS) ctx.addIssue({ code: 'custom', path: ['cells'], message: `at most ${BULK_MAX_PRICE_CELLS} prices in one save` });
+  // C-4: "Code bharo" only gives a code to an item / deal that has none.
+  if (body.tool === 'FILL_CODES') {
+    body.cells.forEach((cell, index) => {
+      if (cell.target !== 'ITEM' || cell.field !== 'code' || cell.expected !== null || cell.value === null) {
+        ctx.addIssue({ code: 'custom', path: ['cells', index], message: 'FILL_CODES: only an item code that is empty now (expected null) gets a code' });
+      }
+    });
+  }
   return { tool: body.tool, cells };
 });
 export type BulkSave = z.output<typeof bulkSaveSchema>;
@@ -137,3 +145,65 @@ export interface MenuCheck {
 }
 /** C-1 DEFAULT (Master): at most this many items per list (the totals count all). */
 export const CHECK_LIST_MAX = 500;
+
+/* ---------- fill missing codes (C-4, owner PKQ-134 "Category + number") ---------- */
+
+/** C-4 DEFAULT (Master): the prefix of a category whose English name has no Latin letter (e.g. an Urdu-only name). */
+export const CODE_PREFIX_FALLBACK = 'MN';
+/** C-4 DEFAULT (Master): the letter after a one-letter name (e.g. "Q" -> "QX"). */
+const CODE_PREFIX_PAD = 'X';
+const VOWELS = new Set(['A', 'E', 'I', 'O', 'U']);
+/** C-4: numbers longer than this are not continued (a code is at most 20 characters); such a code is still never reused. */
+const CODE_NUMBER_MAX_DIGITS = 6;
+
+/**
+ * C-4 (PKQ-134, owner examples Pizza = PZ, Drinks = DR): two capital letters from the category's English name — the
+ * first Latin letter, then the next consonant after it (Y counts as a consonant); with no consonant after it, the
+ * second letter; a name with one letter takes "X" as the second; a name with no Latin letter takes "MN". Accents are
+ * dropped first (é -> E), every other character (spaces, digits, signs, non-Latin script) is skipped.
+ */
+export function categoryPrefix(name: string): string {
+  const letters = name.normalize('NFKD').replace(/\p{M}/gu, '').toUpperCase().replace(/[^A-Z]/g, '');
+  const first = letters[0];
+  if (first === undefined) return CODE_PREFIX_FALLBACK;
+  if (letters.length === 1) return first + CODE_PREFIX_PAD;
+  const consonant = [...letters.slice(1)].find(letter => !VOWELS.has(letter));
+  return first + (consonant ?? letters[1]!);
+}
+
+/** C-4: `<prefix>-<number>`, the number at least 2 digits (01 … 99, then 100 …). */
+export const fillCode = (prefix: string, serial: number) => `${prefix}-${String(serial).padStart(2, '0')}`;
+
+export interface CodeFillSource { id: string; kind: 'ITEM' | 'DEAL'; name: string; category_id: string; category_name: string }
+export interface CodeFill extends CodeFillSource { code: string }
+
+/**
+ * C-4: a code for each item / deal (in the given order) from its category's prefix. Per prefix the number continues
+ * after the highest existing `<prefix>-<number>` code of the branch (any category, any case, switched-off items too);
+ * two categories with the same prefix share that one series, so every number stays unique. A code already used (case
+ * not counted) is never given again. `existingCodes` = every code of the branch.
+ */
+export function fillCodes(items: readonly CodeFillSource[], existingCodes: readonly string[]): CodeFill[] {
+  const taken = new Set(existingCodes.map(code => code.toLowerCase()));
+  const highest = new Map<string, number>();
+  const pattern = new RegExp(`^([A-Za-z]{2})-(\\d{1,${CODE_NUMBER_MAX_DIGITS}})$`);
+  for (const code of existingCodes) {
+    const match = pattern.exec(code);
+    if (!match) continue;
+    const prefix = match[1]!.toUpperCase();
+    highest.set(prefix, Math.max(highest.get(prefix) ?? 0, Number(match[2])));
+  }
+  const next = new Map<string, number>();
+  return items.map(item => {
+    const prefix = categoryPrefix(item.category_name);
+    let serial = next.get(prefix) ?? (highest.get(prefix) ?? 0) + 1;
+    while (taken.has(fillCode(prefix, serial).toLowerCase())) serial += 1;
+    const code = fillCode(prefix, serial);
+    taken.add(code.toLowerCase());
+    next.set(prefix, serial + 1);
+    return { ...item, code };
+  });
+}
+
+/** C-4: the preview — the active items / deals without a code (at most BULK_MAX_CELLS, one save) and their new codes. */
+export interface CodeFillPreview { rows: CodeFill[]; total: number; truncated: boolean }

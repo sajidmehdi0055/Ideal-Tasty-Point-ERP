@@ -12,7 +12,7 @@ import type {
 } from '../domain/types.js';
 import { checkDealPartOptions } from '../domain/deal-rules.js';
 import { menuChangesQuerySchema, undoBodySchema, undoParamsSchema, type MenuChangeRow, type UndoResult } from '../domain/menu-changes.js';
-import { bulkGridQuerySchema, bulkSaveSchema, type BulkGrid, type BulkSaveResult, type MenuCheck } from '../domain/bulk-edit.js';
+import { bulkGridQuerySchema, bulkSaveSchema, type BulkGrid, type BulkSaveResult, type CodeFillPreview, type MenuCheck } from '../domain/bulk-edit.js';
 import { MENU_EXPORT_MAX_ROWS, menuExportCsv, menuExportQuerySchema } from '../domain/menu-export.js';
 import {
   priceGroupCreateSchema, priceGroupPatchSchema, priceGroupPricesSchema, type PriceGroup, type PriceGroupGrid, type PriceGroupPricesResult,
@@ -303,6 +303,13 @@ export async function menuCheck(repository: PosRepository, context: unknown): Pr
   const auth = requirePermission(context, 'menu.manage');
   const menuVersion = await repository.menuVersion(auth.branchId);
   return { value: await repository.menuCheck(auth), menuVersion };
+}
+
+/** C-4 (PKQ-134): the "Code bharo" preview (menu.manage, as the save of its codes). */
+export async function codeFillPreview(repository: PosRepository, context: unknown): Promise<Versioned<CodeFillPreview>> {
+  const auth = requirePermission(context, 'menu.manage');
+  const menuVersion = await repository.menuVersion(auth.branchId);
+  return { value: await repository.codeFillPreview(auth), menuVersion };
 }
 
 /* ---------- selling price groups (Mahir 3.6b) ---------- */

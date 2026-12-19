@@ -171,7 +171,7 @@ export type BulkSizeField = 'price' | 'active' | 'name' | 'name_ur';
 export type BulkCell =
   | { target: 'ITEM'; id: string; field: BulkItemField; expected: string | boolean | null; value: string | boolean | null }
   | { target: 'SIZE'; id: string; field: BulkSizeField; expected: string | boolean | null; value: string | boolean | null };
-export type BulkTool = 'GRID' | 'PRICE_CHANGE' | 'TIDY_SPACES';
+export type BulkTool = 'GRID' | 'PRICE_CHANGE' | 'TIDY_SPACES' | 'FILL_CODES';
 export interface BulkSummary { prices: number; names: number; urdu_names: number; codes: number; categories: number; departments: number; on_off: number }
 export interface BulkSaveResult { menu_version: string; changed: number; summary: BulkSummary }
 export interface BulkChangedRow {
@@ -187,6 +187,9 @@ export interface MenuCheck {
   same_urdu_name: { name_ur: string; items: MenuCheckItem[] }[];
   extra_spaces: MenuCheckSpaces[];
 }
+/** Mahir 3.6a (C-4, PKQ-134): one item / deal without a code and the code "Code bharo" gives it (computed by the server). */
+export interface CodeFill { id: string; kind: Kind; name: string; category_id: string; category_name: string; code: string }
+export interface CodeFillPreview { rows: CodeFill[]; total: number; truncated: boolean }
 
 export interface MenuUndoResult { menu_version: string; already_undone: boolean; undo: MenuChangeRow; undone: MenuChangeRow }
 

@@ -3,7 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../../src/app.js';
 import type { AuthContext } from '../../src/auth/context.js';
 import type { PosRepository } from '../../src/pos/application/pos-repository.js';
-import { bulkGridQuerySchema, bulkSaveSchema, summarize, tidySpaces } from '../../src/pos/domain/bulk-edit.js';
+import { bulkGridQuerySchema, bulkSaveSchema, categoryPrefix, CODE_PREFIX_FALLBACK, fillCode, fillCodes, summarize, tidySpaces } from '../../src/pos/domain/bulk-edit.js';
 import { AUDIT_TYPES_OF, bulkCells, describeAudit, overlappingBulk } from '../../src/pos/domain/menu-changes.js';
 import { withRoleDefaults } from '../helpers/role-defaults.js';
 
@@ -29,6 +29,7 @@ function setup(auth: AuthContext) {
       calls.push({ method, args });
       if (method === 'menuVersion') return '7';
       if (method === 'bulkGrid') return { rows: [], truncated: false };
+      if (method === 'codeFillPreview') return { rows: [], total: 0, truncated: false };
       if (method === 'menuCheck') return { missing_code: [], missing_code_total: 0, missing_urdu: [], missing_urdu_total: 0, same_urdu_name: [], extra_spaces: [] };
       return { value: { menu_version: '8', changed: 1, summary: summarize([{ field: 'name' }]) }, menuVersion: '8' };
     }),
@@ -135,5 +136,80 @@ describe('routes (B-1, B-2, C-1)', () => {
     await owner.app.inject({ method: 'POST', url: '/api/pos/menu/bulk', payload: { tool: 'PRICE_CHANGE', cells: [priceCell()] } });
     expect(owner.calls.find(c => c.method === 'bulkSave')!.args[0]).toEqual({ tool: 'PRICE_CHANGE',
       cells: [{ target: 'SIZE', id: id(2), field: 'price', expected: '500', value: '550.00' }] });
+  });
+});
+
+describe('fill missing codes (C-4, PKQ-134 "Category + number")', () => {
+  const source = (n: number, category: string, extra: object = {}) =>
+    ({ id: id(n), kind: 'ITEM' as const, name: `Item ${n}`, category_id: id(100 + category.length), category_name: category, ...extra });
+
+  it('prefix: first letter and the next consonant (owner examples Pizza = PZ, Drinks = DR), fallbacks', () => {
+    expect(categoryPrefix('Pizza')).toBe('PZ');
+    expect(categoryPrefix('Drinks')).toBe('DR');
+    expect(categoryPrefix('Burgers')).toBe('BR');
+    expect(categoryPrefix('Deals')).toBe('DL');
+    expect(categoryPrefix('ice cream')).toBe('IC');
+    expect(categoryPrefix('Soya')).toBe('SY');
+    expect(categoryPrefix('  2 Pizzas ')).toBe('PZ');
+    expect(categoryPrefix('Crêpes')).toBe('CR');
+    expect(categoryPrefix('Éclairs')).toBe('EC');
+    // No consonant after the first letter: the second letter; one letter: "X"; no Latin letter: the fallback.
+    expect(categoryPrefix('Pie')).toBe('PI');
+    expect(categoryPrefix('Aaa')).toBe('AA');
+    expect(categoryPrefix('Q')).toBe('QX');
+    expect(categoryPrefix('7 Q')).toBe('QX');
+    expect(categoryPrefix('مشروبات')).toBe(CODE_PREFIX_FALLBACK);
+    expect(categoryPrefix('123')).toBe('MN');
+    expect(categoryPrefix('پیزا Pizza')).toBe('PZ');
+  });
+
+  it('numbers: from 01 in category order, 2 digits widening to 3; the code fits the menu code rule', () => {
+    expect(fillCode('PZ', 1)).toBe('PZ-01');
+    expect(fillCode('PZ', 99)).toBe('PZ-99');
+    expect(fillCode('PZ', 100)).toBe('PZ-100');
+    const filled = fillCodes([source(1, 'Pizza'), source(2, 'Drinks'), source(3, 'Pizza')], []);
+    expect(filled.map(row => [row.id, row.code])).toEqual([[id(1), 'PZ-01'], [id(2), 'DR-01'], [id(3), 'PZ-02']]);
+    expect(filled[0]).toEqual({ ...source(1, 'Pizza'), code: 'PZ-01' });
+    expect(bulkSaveSchema.safeParse({ tool: 'FILL_CODES', cells: filled.map(row => ({ target: 'ITEM', id: row.id, field: 'code', expected: null, value: row.code })) }).success).toBe(true);
+  });
+
+  it('continues after the highest existing <prefix>-NN of the branch (any case, gaps kept), widening past 99; existing codes never given again', () => {
+    const existing = ['PZ-07', 'pz-03', 'Dr-99', 'ZNG', 'PZ-X1', 'PZA-50', 'PZ-1234567', 'DL-100'];
+    const filled = fillCodes([source(1, 'Pizza'), source(2, 'Drinks'), source(3, 'Drinks'), source(4, 'Deals')], existing);
+    expect(filled.map(row => row.code)).toEqual(['PZ-08', 'DR-100', 'DR-101', 'DL-101']);
+    // A number too long to continue (7 digits) is skipped, but the code itself is still never reused.
+    expect(fillCodes([source(1, 'Pizza')], ['PZ-999999']).map(row => row.code)).toEqual(['PZ-1000000']);
+    expect(fillCodes([source(1, 'Pizza')], ['PZ-999999', 'pz-1000000']).map(row => row.code)).toEqual(['PZ-1000001']);
+    // Leading zeros count by value.
+    expect(fillCodes([source(1, 'Pizza')], ['PZ-009']).map(row => row.code)).toEqual(['PZ-10']);
+  });
+
+  it('two categories with the same prefix share one series, so the numbers stay unique', () => {
+    const filled = fillCodes([source(1, 'Pizza'), source(2, 'Pizzeria Specials'), source(3, 'Pizza')], ['PZ-02']);
+    expect(filled.map(row => row.code)).toEqual(['PZ-03', 'PZ-04', 'PZ-05']);
+    const codes = fillCodes([source(1, 'مشروبات'), source(2, 'Menu'), source(3, 'میٹھا')], []).map(row => row.code);
+    expect(codes).toEqual(['MN-01', 'MN-02', 'MN-03']);
+    expect(new Set(codes).size).toBe(3);
+  });
+
+  it('a FILL_CODES save carries only item codes that are empty now (expected null)', () => {
+    const ok = { target: 'ITEM', id: id(1), field: 'code', expected: null, value: 'PZ-01' };
+    expect(bulkSaveSchema.parse({ tool: 'FILL_CODES', cells: [ok] })).toEqual({ tool: 'FILL_CODES', cells: [ok] });
+    for (const bad of [{ ...ok, expected: 'OLD' }, { ...ok, field: 'name', value: 'X' }, { ...ok, value: null }, { ...ok, target: 'SIZE', field: 'name', value: 'X' }]) {
+      expect({ bad, ok: bulkSaveSchema.safeParse({ tool: 'FILL_CODES', cells: [bad] }).success }).toEqual({ bad, ok: false });
+    }
+    expect(bulkSaveSchema.safeParse({ tool: 'FILL_CODES', cells: [{ ...ok, value: 'PZ 01' }] }).success).toBe(false);
+  });
+
+  it('route GET /api/pos/menu/check/codes: menu.manage (403 before any read), X-Menu-Version', async () => {
+    const cashier = setup(ctx('CASHIER'));
+    expect((await cashier.app.inject({ method: 'GET', url: '/api/pos/menu/check/codes' })).statusCode).toBe(403);
+    expect(cashier.calls).toEqual([]);
+    const priceOnly = setup(ctx('MANAGER', ['menu.view', 'menu.price']));
+    expect((await priceOnly.app.inject({ method: 'GET', url: '/api/pos/menu/check/codes' })).statusCode).toBe(403);
+    const manager = setup(ctx('MANAGER'));
+    const preview = await manager.app.inject({ method: 'GET', url: '/api/pos/menu/check/codes' });
+    expect([preview.statusCode, preview.headers['x-menu-version'], preview.json()]).toEqual([200, '7', { rows: [], total: 0, truncated: false }]);
+    expect(manager.calls.find(c => c.method === 'codeFillPreview')!.args[0]).toMatchObject({ branchId: 'branch-1' });
   });
 });

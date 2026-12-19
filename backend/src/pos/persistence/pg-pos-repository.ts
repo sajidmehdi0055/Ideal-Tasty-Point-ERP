@@ -81,6 +81,7 @@ export class PgPosRepository implements PosRepository {
   bulkGrid(query: BulkGridQuery, auth: AuthContext) { return this.bulk.grid(query, auth); }
   bulkSave(input: BulkSave, auth: AuthContext) { return this.bulk.save(input, auth); }
   menuCheck(auth: AuthContext) { return this.bulk.check(auth); }
+  codeFillPreview(auth: AuthContext) { return this.bulk.codeFillPreview(auth); }
   listPriceGroups(auth: AuthContext) { return this.priceGroups.list(auth); }
   createPriceGroup(input: PriceGroupCreate, auth: AuthContext) { return this.priceGroups.create(input, auth); }
   updatePriceGroup(id: string, patch: PriceGroupPatch, auth: AuthContext) { return this.priceGroups.update(id, patch, auth); }

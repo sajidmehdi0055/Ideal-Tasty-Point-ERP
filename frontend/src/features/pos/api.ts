@@ -127,6 +127,7 @@ import type {
   BulkSaveResult,
   BulkTool,
   MenuCheck,
+  CodeFillPreview,
   PriceChange,
   PriceChangeResult,
   PriceHistoryRow,
@@ -343,6 +344,11 @@ export function savePriceGroupPrices(changes: PriceGroupPriceChange[]): Promise<
 }
 export async function getMenuCheck(): Promise<Saved<MenuCheck>> {
   const { data, headers } = await apiClient.getWithHeaders<MenuCheck>('/api/pos/menu/check');
+  return { data, menuVersion: headers.get(MENU_VERSION_HEADER) };
+}
+/** Mahir 3.6a (C-4, PKQ-134): the codes "Code bharo" would give; applied with saveBulk(…, 'FILL_CODES'). */
+export async function getCodeFillPreview(): Promise<Saved<CodeFillPreview>> {
+  const { data, headers } = await apiClient.getWithHeaders<CodeFillPreview>('/api/pos/menu/check/codes');
   return { data, menuVersion: headers.get(MENU_VERSION_HEADER) };
 }
 

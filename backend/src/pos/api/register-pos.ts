@@ -3,7 +3,7 @@ import type { AuthContextProvider } from '../../auth/context.js';
 import { requireAuthenticated } from '../../auth/context.js';
 import { sendPage } from '../../inventory/api/paging-reply.js';
 import {
-  bulkGrid, bulkSave, createPriceGroup, menuCheck, MenuService, priceGroupGrid, priceGroups, savePriceGroupPrices, updatePriceGroup,
+  bulkGrid, bulkSave, codeFillPreview, createPriceGroup, menuCheck, MenuService, priceGroupGrid, priceGroups, savePriceGroupPrices, updatePriceGroup,
 } from '../application/menu-service.js';
 import type { PosRepository } from '../application/pos-repository.js';
 import { SetupService } from '../application/setup-service.js';
@@ -155,6 +155,7 @@ export function registerPosRoutes(app: FastifyInstance, repository: PosRepositor
   app.get('/api/pos/menu/bulk', async (request, reply) => versioned(reply, await bulkGrid(repository, request.query, await auth(request))));
   app.post('/api/pos/menu/bulk', async (request, reply) => versioned(reply, await bulkSave(repository, request.body, await auth(request))));
   app.get('/api/pos/menu/check', async (request, reply) => versioned(reply, await menuCheck(repository, await auth(request))));
+  app.get('/api/pos/menu/check/codes', async (request, reply) => versioned(reply, await codeFillPreview(repository, await auth(request))));
 
   /* Mahir 3.6b: selling price groups (docs/engineering/mahir-3.6b-price-groups-contract.md 3). */
   app.get('/api/pos/menu/price-groups', async (request, reply) => versioned(reply, await priceGroups(repository, await auth(request))));

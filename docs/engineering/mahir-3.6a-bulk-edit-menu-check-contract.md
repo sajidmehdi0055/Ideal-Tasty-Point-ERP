@@ -18,7 +18,7 @@ The screen shows one line per item × size: code, item, Urdu, category, departme
 
 B-2 **Save** `POST /api/pos/menu/bulk` (`menu.manage`, and `menu.price` when any cell is a price; 403 first, then 400). Body (strict):
 ```ts
-{ tool?: 'GRID' | 'PRICE_CHANGE' | 'TIDY_SPACES';     // default GRID; recorded in the audit row only
+{ tool?: 'GRID' | 'PRICE_CHANGE' | 'TIDY_SPACES' | 'FILL_CODES';     // default GRID; recorded in the audit row only
   cells: { target: 'ITEM' | 'SIZE'; id: string; field: string; expected: string | boolean | null; value: unknown }[] }  // 1 … 1000
 ```
 Fields: ITEM `code`, `name`, `name_ur`, `category_id`, `department_id`, `active`; SIZE `price`, `active`, `name`, `name_ur`. Each `value` passes the same rule as the record's own edit route (`itemPatchSchema`, `sizePatchSchema`, price format of `priceChangesSchema`; at most 500 price cells, as `PUT /prices`). One cell per target, id and field (400). `expected` is the value the screen showed.
@@ -42,7 +42,12 @@ C-2 **Item without recipe**: read by the screen from the existing RCP-1 list `GE
 
 C-3 **Fix "Tidy spaces"**: preview (old → new) of every `extra_spaces` row, then Apply = `POST /api/pos/menu/bulk` with `tool: 'TIDY_SPACES'`, the current value as `expected` and `tidy` as `value` (same writers, same one BULK_EDIT audit row, same 409 when changed since).
 
-C-4 **Fill missing codes: not built** — there is no approved code format for menu items (a menu code today is free text, 1–20 letters / digits / `. _ / -`, optional, unique per branch; ADR-0006's `ITM-000001` format is for stock items, not menu items). The panel lists the items without a code with a link to the grid, and shows "Code format not decided yet (owner question)". See Q-1.
+C-4 **Fill missing codes ("Code bharo")** — owner PKQ-134 (CONFIRMED 2026-12-19, "Category + number": "Pizza = PZ-01, PZ-02; Drinks = DR-01"). Built 2026-12-19.
+- **Preview** `GET /api/pos/menu/check/codes` (`menu.manage`; 403 otherwise), branch from the session, with `X-Menu-Version`. Answer `{ rows: { id, kind, name, category_id, category_name, code }[], total, truncated }`: the **active** items / deals without a code (the same set as `missing_code`), ordered by category order, category name, item name; at most 1000 rows (one save, `BULK_MAX_CELLS`; `truncated` when more — run it again after the save). The codes are computed on the server by one pure function (`fillCodes`, `categoryPrefix` in `backend/src/pos/domain/bulk-edit.ts`); the screen only shows them and sends the save.
+- **Apply** = `POST /api/pos/menu/bulk` with `tool: 'FILL_CODES'` and one cell per row `{ target: 'ITEM', id, field: 'code', expected: null, value: code }` — same writers, same one BULK_EDIT audit row, one version raise; a code typed meanwhile → 409 `MENU_BULK_CHANGED` and nothing is saved; a code taken meanwhile → the writer's `DUPLICATE_MENU_ITEM_CODE`. A `FILL_CODES` body may carry only item `code` cells with `expected: null` and a code (400 otherwise). Existing codes are never changed. No migration: the tool is stored only in the audit row's JSON.
+- **Code** = `<prefix>-<number>`, within the menu code rule (1–20 of `A-Z a-z 0-9 . _ / -`, unique per branch, case not counted).
+- **Prefix** (DEFAULT (Master), from the owner's examples Pizza → PZ, Drinks → DR): from the category's English name, accents dropped (é → E) and every non-Latin-letter character skipped; the first letter, then the next consonant after it (A E I O U are vowels; Y is a consonant), upper case. Fallbacks: no consonant after the first letter → the second letter (Pie → PI); one letter only → that letter + `X` (Q → QX); no Latin letter (e.g. an Urdu-only name) → `MN`.
+- **Number** (DEFAULT (Master)): per prefix, continue after the highest existing `<prefix>-<digits>` code of the branch (any category, any case, switched-off items included; 1–6 digits are read, longer numbers are not continued); 2 digits (01 … 99), then 3 (100 …) and more as needed. **Two categories with the same prefix** (Pizza, Pizzeria) share one number series, so every code stays unique. A code already in the branch is never given again (skipped).
 
 C-5 **Merge same-name items: not built** (orders keep their item; history rule).
 
@@ -56,7 +61,7 @@ Grid and check read: `menu.manage`. Save: `menu.manage` + `menu.price` for price
 
 ## 5. Tests
 
-Unit (Fastify inject, fake repository): schemas (fields, value rules, one cell per field, limits, strict), permission order (menu.manage, menu.price for prices), `tidySpaces`, the summary, the bulk price maths. Integration (real PostgreSQL, shipped grants, CLI migration): grid read with filters and branch isolation; one save of names, Urdu, code, category, department, on / off and prices raises the version once, writes one BULK_EDIT row and the price history rows; the list shows BULK (not undoable) and price rows (undoable); 409 with the changed rows when one expected value is stale (nothing saved); writers' errors roll back; menu check findings; tidy spaces through the save; Down refuses with a BULK_EDIT row, up → down → up.
+Unit (Fastify inject, fake repository): schemas (fields, value rules, one cell per field, limits, strict, FILL_CODES cells), the code prefix and numbering (C-4), permission order (menu.manage, menu.price for prices), `tidySpaces`, the summary, the bulk price maths. Integration (real PostgreSQL, shipped grants, CLI migration): grid read with filters and branch isolation; one save of names, Urdu, code, category, department, on / off and prices raises the version once, writes one BULK_EDIT row and the price history rows; the list shows BULK (not undoable) and price rows (undoable); 409 with the changed rows when one expected value is stale (nothing saved); writers' errors roll back; menu check findings; tidy spaces through the save; fill codes (preview numbering, other branch, apply: one BULK_EDIT row with tool FILL_CODES, version +1, existing codes kept, 409 on the same preview again); Down refuses with a BULK_EDIT row, up → down → up.
 
 ## 6. DEFAULTS (Master)
 
@@ -64,4 +69,4 @@ Grid limit 1000 items; read right `menu.manage`; save limit 1000 cells / 500 pri
 
 ## 7. Questions for the owner (do not block the build)
 
-Q-1 (C-4): "Code bharo" (fill missing codes) needs a code format for menu items — for example the first letters of the name (Chicken Tikka Pizza → CTP, as in the design picture), or a number series (M-001, M-002…), or per category. Which format? Until answered the button is not built; codes are typed in the grid.
+Q-1 (C-4): **Answered** — PKQ-134 (2026-12-19) "Category + number"; built as C-4.

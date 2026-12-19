@@ -3,8 +3,8 @@ import type { AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import { readerFor } from '../../inventory/persistence/transaction.js';
 import {
-  BULK_GRID_MAX_ITEMS, CHECK_LIST_MAX, summarize, tidySpaces, type BulkCell, type BulkChangedRow, type BulkGrid, type BulkGridQuery, type BulkItem,
-  type BulkSave, type BulkSaveResult, type CheckItem, type ExtraSpaces, type MenuCheck,
+  BULK_GRID_MAX_ITEMS, BULK_MAX_CELLS, CHECK_LIST_MAX, fillCodes, summarize, tidySpaces, type BulkCell, type BulkChangedRow, type BulkGrid, type BulkGridQuery, type BulkItem,
+  type BulkSave, type BulkSaveResult, type CheckItem, type CodeFillPreview, type CodeFillSource, type ExtraSpaces, type MenuCheck,
 } from '../domain/bulk-edit.js';
 import { nameKey, paisa, type ItemPatch, type SizePatch } from '../domain/schemas.js';
 import type { Versioned } from '../domain/types.js';
@@ -127,6 +127,24 @@ export class BulkStore {
   /** C-1: the findings of the active items / deals and their active sizes, computed from two reads. */
   async check(auth: AuthContext): Promise<MenuCheck> {
     return menuCheck(readerFor(this.pool), auth.branchId);
+  }
+
+  /**
+   * C-4: the codes "Code bharo" would give — the active items / deals without a code (as the check's missing_code),
+   * by category order then name, numbered after every code of the branch (fillCodes, the one rule). Applied by the
+   * screen through save() with tool FILL_CODES.
+   */
+  async codeFillPreview(auth: AuthContext): Promise<CodeFillPreview> {
+    const db = readerFor(this.pool);
+    const items = (await db.query<CodeFillSource>(
+      `SELECT i.id, i.kind, i.name, i.category_id, c.name AS category_name
+       FROM menu_item i JOIN menu_category c ON c.id = i.category_id
+       WHERE i.branch_id = $1 AND i.active AND i.code IS NULL
+       ORDER BY c.sort_order, lower(c.name), c.id, lower(i.name), i.id`, [auth.branchId])).rows;
+    const codes = (await db.query<{ code: string }>(
+      'SELECT code FROM menu_item WHERE branch_id = $1 AND code IS NOT NULL', [auth.branchId])).rows.map(row => row.code);
+    const rows = fillCodes(items.slice(0, BULK_MAX_CELLS), codes);
+    return { rows, total: items.length, truncated: items.length > BULK_MAX_CELLS };
   }
 }
 
