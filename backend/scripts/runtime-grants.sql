@@ -533,7 +533,7 @@ GRANT SELECT, INSERT (id, branch_id, batch_id, revision, line_no, item_id, recip
   reverses_line_id, rate, rate_source), UPDATE (stock_movement_id, rate, rate_source) ON production_batch_line TO :"runtime_role";
 GRANT SELECT, INSERT (id, branch_id, batch_id, revision, output_no, item_id, pack_variant_id, quantity, share_pct, stock_movement_id,
   reverses_output_id), UPDATE (stock_movement_id) ON production_batch_output TO :"runtime_role";
--- Mahir parity slice 5.6 (migration 202612310170_inventory_expiry_label, docs/engineering/mahir-5.6-expiry-label-contract.md 3.2).
+-- Mahir parity slice 5.6 (migration 202612310200_inventory_expiry_label, docs/engineering/mahir-5.6-expiry-label-contract.md 3.2).
 -- Stamped (no grant): inventory_setting.updated_at; audit: actor_role, occurred_at. No DELETE / TRUNCATE; the audit gets no UPDATE.
 GRANT SELECT ON inventory_setting, inventory_setting_audit TO :"runtime_role";
 GRANT INSERT (branch_id, expiry_label_enabled, updated_by), UPDATE (expiry_label_enabled, updated_by) ON inventory_setting TO :"runtime_role";

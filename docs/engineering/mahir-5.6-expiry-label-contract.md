@@ -19,7 +19,7 @@ Money: none (no bill, payment, cash, price or cost is shown or stored). One revi
 - **Shelf life:** read with the item (`item.view`); set with `item.edit` (create and edit, as the levels; 403 FORBIDDEN otherwise).
 - **Print a label:** `production.batch.view` (the detail answer it prints from; a Kitchen login only its own kitchen, as 5.4 2). The server does not see or record the print.
 
-## 3. Database — migration `202612310170_inventory_expiry_label.sql`
+## 3. Database — migration `202612310200_inventory_expiry_label.sql`
 
 Number: main's highest is `202612310150`; renumber above main's highest at merge if main moves. Additive only. Uses the existing `inventory_actor_role` (active user of the branch, never STATION) and `inventory_reject_history_mutation`.
 
@@ -123,7 +123,7 @@ GRANT INSERT (shelf_life_value, shelf_life_unit), UPDATE (shelf_life_value, shel
 ### 3.3 Run while writing this contract (PG 16, own cluster on a temp socket, superuser role `lbl56su`, databases `lbl56_tmp` / `lbl56_fresh`, runtime role `lbl56rt`; all dropped and the cluster removed afterwards; never `erp_local`, `backend/.env` not read)
 
 - `lbl56_tmp` migrated with the repo's node-pg-migrate to main's head (`202612310150`) → `pg_dump -s` → Up (3.1) in one transaction: OK → Down (3.2) in one transaction: OK, dump **identical** to before Up (`\restrict` lines dropped) → Up again: OK, dump identical to the first Up. `runtime-grants.sql` + the 3.2 block applied **twice**: OK.
-- `lbl56_fresh`: node-pg-migrate on a temporary copy of `migrations/` with this file added: up OK (incl. `202612310170`), second up "No migrations to run!", down (only `202612310170`) OK, up OK.
+- `lbl56_fresh`: node-pg-migrate on a temporary copy of `migrations/` with this file added: up OK (incl. `202612310200`), second up "No migrations to run!", down (only `202612310200`) OK, up OK.
 - As the runtime role: shelf life 8 HOURS, 720 HOURS, 365 DAYS, 2 DAYS, both NULL accepted; 721 HOURS, 366 DAYS, 0, unit `WEEKS`, unit NULL with a value, value NULL with a unit → `item_master_shelf_life`. (First draft of the CHECK let "value with NULL unit" through — three-valued logic — fixed by the leading `(value IS NULL) = (unit IS NULL)`, re-run.) Setting by a user of another branch → `ACTOR_INVALID`; setting `updated_at` → permission denied; upsert ON then OFF (the 6.3 statement shape): OK, `updated_at` stamped; branch change / DELETE → permission denied; as superuser branch change → "belongs to one branch", DELETE → immutable. Audit: right actor OK with `actor_role` stamped OWNER; wrong actor → "names the user of the change"; array `before_data` → CHECK; setting `actor_role` → permission denied; as superuser UPDATE / DELETE / TRUNCATE → immutable. Down with a setting row and a shelf life present → "Rollback of slice 5.6 refused", nothing changed.
 - Use-before expression (4): `2026-12-18 10:30+05` + 8 hours → `18-12-2026 18:30`; + 2 days → `20-12-2026 10:30` (Asia/Karachi has no daylight saving, so day = 24 h; the expression uses `make_interval(days => …)` anyway).
 
