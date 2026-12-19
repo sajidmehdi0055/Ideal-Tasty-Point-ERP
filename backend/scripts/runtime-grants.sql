@@ -532,3 +532,15 @@ GRANT SELECT, INSERT (id, branch_id, batch_id, revision, line_no, item_id, recip
   reverses_line_id, rate, rate_source), UPDATE (stock_movement_id, rate, rate_source) ON production_batch_line TO :"runtime_role";
 GRANT SELECT, INSERT (id, branch_id, batch_id, revision, output_no, item_id, pack_variant_id, quantity, share_pct, stock_movement_id,
   reverses_output_id), UPDATE (stock_movement_id) ON production_batch_output TO :"runtime_role";
+-- Mahir parity slice 4.2 (migration 202612310150_inventory_purchase_bill,
+-- docs/engineering/mahir-4.2-purchase-bill-contract.md 4.6). Bills, their lines and files are insert-only
+-- (generated: balance, payment_status; stamped: created_at). The GR number counter grows by one. No UPDATE on the
+-- bill tables; no DELETE or TRUNCATE anywhere.
+GRANT SELECT ON inventory_doc_counter, purchase_bill, purchase_bill_line, purchase_bill_file TO :"runtime_role";
+GRANT INSERT (branch_id, doc_kind, last_number), UPDATE (last_number) ON inventory_doc_counter TO :"runtime_role";
+GRANT INSERT (id, branch_id, goods_receipt_id, supplier_id, receipt_date, bill_number, items_amount, discount_type, discount_value,
+  discount_amount, tax_amount, other_charges, bill_total, amount_paid, payment_method, created_by) ON purchase_bill TO :"runtime_role";
+GRANT INSERT (goods_receipt_line_id, purchase_bill_id, branch_id, line_amount, discount_share, tax_share, charges_share, landed_amount)
+  ON purchase_bill_line TO :"runtime_role";
+GRANT INSERT (id, branch_id, purchase_bill_id, media_type, size_bytes, original_size_bytes, sha256, storage_path, uploaded_by, request_key)
+  ON purchase_bill_file TO :"runtime_role";

@@ -11,6 +11,9 @@
   database again. The real database is only read.
   Without -DumpFile the newest backup in the backup folder is checked. Best right after a
   backup, before the restaurant opens (rows added after the backup show as differences).
+  Mahir 4.2 (docs/engineering/mahir-4.2-purchase-bill-contract.md 5.5; restored from PUR-1 7.7 point 3): also checks that every bill file the
+  restored database names is in <BackupFolder>\bill-files with its size and SHA-256 (every
+  file, every run) and prints "Bill files: n present, m missing, k changed"; missing or changed fails.
 
 .EXAMPLE
   powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\ITP-ERP\app\deploy\local-server\restore-test.ps1
@@ -39,8 +42,9 @@ try {
     Set-ItpOwnerPgEnv $settings $paths
     $checker = Join-Path $paths.App 'backend\scripts\backup\restore-test.ps1'
     $shell = (Get-Process -Id $PID).Path
+    $fileMirror = Join-Path $settings.BackupFolder 'bill-files'
     $exitCode = Invoke-ItpNative -FilePath $shell -ArgumentList @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
-        '-File', $checker, '-DumpFile', $DumpFile, '-Database', $settings.Database, '-Mode', 'local')
+        '-File', $checker, '-DumpFile', $DumpFile, '-Database', $settings.Database, '-Mode', 'local', '-BillFilesFolder', $fileMirror)
 } catch {
     Write-Host ('RESTORE TEST NOT RUN: ' + $_.Exception.Message) -ForegroundColor Red
     $exitCode = 1

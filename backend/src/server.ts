@@ -33,6 +33,9 @@ import { PgPosDraftRepository } from './pos/persistence/pg-pos-draft-repository.
 import { PgPosApprovalRepository } from './pos/persistence/pg-pos-approval-repository.js';
 import { QUICK_LOGIN_FLAG, QuickLoginConfigError, resolveQuickLogin } from './identity/quick-login.js';
 import { DEMO_DATABASE_NAME } from './data-import/demo-load.js';
+import { PgPurchaseBillRepository } from './inventory/persistence/pg-purchase-bill-repository.js';
+import { loadBillFilesConfig } from './inventory/domain/purchase-bill.js';
+import { FileConfigError, type FileStorageConfig } from './platform/files/file-storage.js';
 
 const env = z.object({
   DATABASE_URL: z.string().min(1),
@@ -70,6 +73,15 @@ try {
   console.error(`${error.message}\nThe API was not started. See backend/README.md, "Phone notifications (P1b)".`);
   process.exit(1);
 }
+let billFiles: FileStorageConfig;
+try {
+  billFiles = loadBillFilesConfig(process.env);
+} catch (error) {
+  if (!(error instanceof FileConfigError)) throw error;
+  // A limit above the database ceiling is a configuration error (mahir-4.2-purchase-bill-contract.md 5.5).
+  console.error(`${error.message}\nThe API was not started. See backend/README.md, "Purchase bill files (Mahir 4.2)".`);
+  process.exit(1);
+}
 const pool = new Pool({ connectionString: env.DATABASE_URL });
 // TEST COPY ONLY: password-free quick login. Off unless TEST_QUICK_LOGIN is set; set but not on the
 // laptop test copy (loopback HOST, NODE_ID laptop-test, a _test / _demo database) -> the API does not start.
@@ -99,6 +111,8 @@ const app = buildApp({
   stockLocationRepository: new PgStockLocationRepository(pool),
   stockRepository: new PgStockRepository(pool),
   goodsReceiptRepository: new PgGoodsReceiptRepository(pool),
+  purchaseBillRepository: new PgPurchaseBillRepository(pool),
+  billFiles,
   purchaseOrderRepository: new PgPurchaseOrderRepository(pool),
   stockTransferRepository: new PgStockTransferRepository(pool),
   requisitionRepository: new PgRequisitionRepository(pool),

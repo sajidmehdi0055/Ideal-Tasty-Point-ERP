@@ -225,7 +225,8 @@ try {
         if (-not (Test-Path -LiteralPath $paths.Marker -PathType Leaf)) {
             throw "$($paths.Root) already exists and was not created by this installer. Move it away (or choose another -InstallRoot) and run again."
         }
-        foreach ($dir in @($paths.Root, $paths.App, $paths.Config, $paths.Logs, $paths.ApiLogs, $paths.Run, $paths.Control)) {
+        foreach ($dir in @($paths.Root, $paths.App, $paths.Config, $paths.Logs, $paths.ApiLogs, $paths.Run, $paths.Control,
+                $paths.Data, $paths.BillFiles, $paths.BillFilesProbe)) {
             if (Test-ItpReparsePoint $dir) { throw "$dir is a link, not a real folder. Nothing was changed. Ask the Master." }
         }
         $rootOwner = Get-ItpOwnerSid $paths.Root
@@ -252,11 +253,30 @@ try {
     Set-ItpAcl -Path $paths.Run -ModifySids @($ItpSidLocalService) -Directory
     # control: stop.flag. The API account can read it, never create or remove it.
     Set-ItpAcl -Path $paths.Control -ReadSids @($ItpSidLocalService) -Directory
-    # The Purchaser module (and its bill photos) was removed (owner decision 2026-12-15): this installer no
-    # longer creates or manages data\purchaser-photos. A folder left by an earlier version is not touched
-    # (its files are kept); it can be removed by hand once nobody needs the old bill photos.
+    # <InstallRoot>-Data\bill-files, by default C:\ITP-ERP-Data\bill-files (Mahir 4.2,
+    # docs/engineering/mahir-4.2-purchase-bill-contract.md 5.5; restored from PUR-1 7.7 point 1): bill files. The API
+    # account may read and create files there, never delete, rename away or re-permission them. Re-running
+    # the installer keeps the folder and its files (the rights are applied again). _probe is the health
+    # check's own subfolder (7.4): LOCAL SERVICE may create and remove its probe file there, nothing else.
+    foreach ($dir in @($paths.Data, $paths.BillFiles, $paths.BillFilesProbe)) {
+        if (-not (Test-Path -LiteralPath $dir)) { [void](New-Item -ItemType Directory -Path $dir) }
+        if (Test-ItpReparsePoint $dir) { throw "$dir is a link, not a real folder. Ask the Master." }
+    }
+    Set-ItpAcl -Path $paths.Data -ReadSids @($ItpSidLocalService) -Directory
+    Set-ItpBillFilesAcl $paths.BillFiles
+    Set-ItpProbeFolderAcl $paths.BillFilesProbe
+    Set-ItpOwnerRecursive $paths.Data
     Set-ItpOwnerRecursive $paths.Root
-    Ok "$($paths.Root) (config, logs, run, control), owner Administrators"
+    Ok "$($paths.Root) (config, logs, run, control) and $($paths.BillFiles), owner Administrators"
+    # Security MINOR-2: no junction or symbolic link may sit inside the bill file folder (the copies skip them
+    # with robocopy /XJ; their presence means someone planted one). Reported, not removed.
+    $fileLinks = @(Find-ItpReparsePoints $paths.BillFiles)
+    if ($fileLinks.Count -gt 0) {
+        Warn "$($fileLinks.Count) link(s) (junction / symbolic link) inside $($paths.BillFiles); they are never copied. Ask the Master:"
+        foreach ($link in $fileLinks) { Warn "  $link" }
+    } else {
+        Ok "no link inside $($paths.BillFiles)"
+    }
     $transcriptPath = Join-Path $paths.Logs ('install-{0}.log' -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
     Start-Transcript -LiteralPath $transcriptPath | Out-Null
     $transcript = $true
@@ -371,6 +391,8 @@ try {
     if (Test-ItpQuickLoginLine $paths.EnvFile) {
         throw "SAFETY STOP: erp.env contains TEST_QUICK_LOGIN (password-free test login, laptop test copy only). Remove that line from $($paths.EnvFile), then run install.ps1 again."
     }
+    # Mahir 4.2 (5.5): the bill file folder.
+    Set-EnvLine $paths.EnvFile 'BILL_FILES_DIR' $paths.BillFiles
 
     # ------------------------------------------------------------------------------
     Step 5 'Database'

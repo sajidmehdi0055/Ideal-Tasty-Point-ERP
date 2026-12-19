@@ -23,6 +23,8 @@ import {
 import type { PurchaseOrder } from '../domain/purchase-order.js';
 import { lockStockPair } from './pair-lock.js';
 import { applyReceiptLineCost, lockItemCosts } from './item-cost.js';
+import { computeBill, loadReceiptBill, writeBill } from './purchase-bill.js';
+import { formatGrNumber, ZERO_BILL, type PaymentStatus } from '../domain/purchase-bill.js';
 
 /**
  * Business date for "not in the future" and "not before opening stock"
@@ -35,7 +37,9 @@ const HEADER_COLUMNS = `gr.id, gr.supplier_id, gr.location_id, to_char(gr.receip
 const LINE_COLUMNS = 'id, line_no, item_id, brand_id, pack_variant_id, pack_quantity, conversion_factor, base_quantity, rate, purchase_record_id, stock_movement_id, purchase_order_line_id';
 
 type HeaderRow = Omit<GoodsReceipt, 'created_at' | 'lines'> & { created_at: Date };
-type SummaryRow = Omit<GoodsReceiptSummary, 'created_at'> & { created_at: Date };
+type SummaryRow = Omit<GoodsReceiptSummary, 'created_at' | 'gr_number' | 'bill_total' | 'payment_status'> & {
+  created_at: Date; bill_number: string | null; bill_total: string | null; payment_status: PaymentStatus | null;
+};
 type TimestampRow<T> = Omit<T, 'created_at'> & { created_at: Date };
 
 function iso<T extends { created_at: Date }>(row: T): Omit<T, 'created_at'> & { created_at: string } {
@@ -61,11 +65,13 @@ async function withReceiptLabels(client: Pool | PoolClient, receipt: GoodsReceip
     [receipt.supplier_id, receipt.location_id, receipt.purchase_order_id],
   );
   // Mahir 4.1 (5.5, B-2): the line's cost row; the service removes `cost` for callers without item.cost.view.
-  const labels = await client.query<Omit<GoodsReceiptLineView, keyof GoodsReceiptLine | 'cost'> & {
+  // Mahir 4.2 (5.2): the line amount; `cost.unit_rate` is the landed unit cost of the history row (line_value ÷ quantity).
+  const labels = await client.query<Omit<GoodsReceiptLineView, keyof GoodsReceiptLine | 'cost' | 'bill_shares'> & {
     id: string; unit_rate: string; avg_before: string | null; avg_after: string | null;
   }>(
     `SELECT l.id, im.item_code, im.item_name, bu.name AS base_uom, b.name AS brand_name, pu.name AS pack_uom_name,
-            round(l.pack_quantity * l.rate / l.base_quantity, 6)::text AS unit_rate, h.avg_before::text AS avg_before,
+            round(l.pack_quantity * l.rate, 6)::text AS amount,
+            round(h.line_value / h.quantity, 6)::text AS unit_rate, h.avg_before::text AS avg_before,
             h.avg_after::text AS avg_after
      FROM goods_receipt_line l
      JOIN item_master im ON im.id = l.item_id
@@ -82,14 +88,19 @@ async function withReceiptLabels(client: Pool | PoolClient, receipt: GoodsReceip
   }]));
   const names = header.rows[0];
   if (!names) throw new Error('Goods receipt references a missing supplier or location');
+  // Mahir 4.2 (5.2, B-3): the bill, its files and the line shares; the service removes them without purchase.view.
+  const billed = await loadReceiptBill(client, receipt.id);
   return {
     ...receipt,
     ...names,
     lines: receipt.lines.map(line => {
       const label = byLine.get(line.id);
       if (!label) throw new Error('Goods receipt line could not be labelled');
-      return { ...line, ...label };
+      const shares = billed?.shares.get(line.id);
+      if (billed && !shares) throw new Error('Goods receipt line has no purchase bill line');
+      return { ...line, ...label, ...(shares ? { bill_shares: shares } : {}) };
     }),
+    ...(billed ? { bill: billed.bill } : {}),
   };
 }
 
@@ -210,6 +221,8 @@ export class PgGoodsReceiptRepository implements GoodsReceiptRepository {
       quantities.rows.forEach((q, i) => {
         if (!q.positive || !q.fits) throw new AppError(400, 'INVALID_QUANTITY', `lines[${i}]: base quantity must be greater than 0 and below 1,000,000,000,000`);
       });
+      // Mahir 4.2 (B-1, D-2..D-4): the bill (line amounts, discount, shares, landed amounts, total), before any write.
+      const bill = await computeBill(client, input.lines, input.bill ?? ZERO_BILL);
 
       // 5. Serialise against every other writer of these item+location pairs
       // (same advisory lock as S-04 and the ledger trigger), in a fixed order.
@@ -264,13 +277,16 @@ export class PgGoodsReceiptRepository implements GoodsReceiptRepository {
             line.purchase_order_line_id ?? null],
         );
         const savedLine = saved.rows[0]!;
-        // Mahir 4.1 (D-2, B-1): the item's weighted average cost, line by line in line order.
-        await applyReceiptLineCost(client, auth, savedLine);
+        // Mahir 4.1 (D-2, B-1): the item's weighted average cost, line by line in line order;
+        // Mahir 4.2 (B-2, D-4): from the line's landed amount (discount and charges in, tax out; PKQ-118).
+        await applyReceiptLineCost(client, auth, savedLine, bill.lines[i]!.landed_amount);
         lines.push(savedLine);
       }
       const receipt: GoodsReceipt = { ...iso(headerRow), lines };
+      // Mahir 4.2 (B-3): the GR number and the bill with its lines, in this transaction.
+      const saved = await writeBill(client, auth, receipt.id, input.supplier_id, input.receipt_date, lines, bill);
       if (po && poBefore) await refreshPurchaseOrderAfterReceipt(client, po, poBefore, receipt.id, auth);
-      await appendGoodsReceiptAudit(client, auth, receipt);
+      await appendGoodsReceiptAudit(client, auth, receipt, { id: saved.id, gr_number: formatGrNumber(saved.bill_number), ...bill });
       if (idempotencyKey !== undefined) {
         await client.query('INSERT INTO goods_receipt_request (branch_id, actor_id, request_key, request_hash, receipt_id) VALUES ($1,$2,$3,$4,$5)',
           [auth.branchId, auth.userId, idempotencyKey, requestHash, receipt.id]);
@@ -284,11 +300,13 @@ export class PgGoodsReceiptRepository implements GoodsReceiptRepository {
     const cursor = query.cursor ?? null;
     const result = await this.pool.query<SummaryRow & { created_at_text: string }>(
       `SELECT ${HEADER_COLUMNS}, gr.created_at::text AS created_at_text, sm.name AS supplier_name, sl.name AS location_name, po.po_number,
-              (SELECT count(*) FROM goods_receipt_line l WHERE l.goods_receipt_id = gr.id)::int AS line_count
+              (SELECT count(*) FROM goods_receipt_line l WHERE l.goods_receipt_id = gr.id)::int AS line_count,
+              pb.bill_number::text AS bill_number, pb.bill_total::text AS bill_total, pb.payment_status
        FROM goods_receipt gr
        JOIN stock_location sl ON sl.id = gr.location_id
        JOIN supplier_master sm ON sm.id = gr.supplier_id
        LEFT JOIN purchase_order po ON po.id = gr.purchase_order_id
+       LEFT JOIN purchase_bill pb ON pb.goods_receipt_id = gr.id
        WHERE sl.branch_id = $1
          AND ($2::uuid IS NULL OR gr.supplier_id = $2) AND ($3::uuid IS NULL OR gr.location_id = $3)
          AND ($4::uuid IS NULL OR gr.purchase_order_id = $4)
@@ -305,7 +323,13 @@ export class PgGoodsReceiptRepository implements GoodsReceiptRepository {
         query.origin ?? null,
       ],
     );
-    const map = (row: (typeof result.rows)[number]): GoodsReceiptSummary => iso(withoutCursorText(row));
+    // Mahir 4.2 (5.2): gr_number, bill_total and payment_status when the receipt has a bill (the service keeps them for purchase.view).
+    const map = (row: (typeof result.rows)[number]): GoodsReceiptSummary => {
+      const { bill_number: billNumber, bill_total: billTotal, payment_status: paymentStatus, ...rest } = iso(withoutCursorText(row));
+      return billNumber === null || billTotal === null || paymentStatus === null
+        ? rest
+        : { ...rest, gr_number: formatGrNumber(billNumber), bill_total: billTotal, payment_status: paymentStatus };
+    };
     if (limit === undefined) return { rows: result.rows.map(map), next_cursor: null };
     return toPage(result.rows, limit, row => [row.receipt_date, row.created_at_text, row.id], map);
   }

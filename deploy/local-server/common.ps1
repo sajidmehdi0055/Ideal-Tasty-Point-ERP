@@ -46,6 +46,9 @@ function Get-ItpPaths([string]$InstallRoot) {
     $config = Join-Path $root 'config'
     $logs = Join-Path $root 'logs'
     $run = Join-Path $root 'run'
+    # Mahir 4.2 (contract 5.5): the data folder sits beside the install root (C:\ITP-ERP -> C:\ITP-ERP-Data), so an
+    # update or a new install of C:\ITP-ERP never touches the bill files.
+    $data = "$root-Data"
     return [pscustomobject]@{
         Root       = $root
         App        = Join-Path $root 'app'
@@ -65,6 +68,10 @@ function Get-ItpPaths([string]$InstallRoot) {
         StopFlag   = Join-Path (Join-Path $root 'control') 'stop.flag'
         PidFile    = Join-Path $run 'api.pid'
         LastBackup = Join-Path $logs 'last-backup.json'
+        # Mahir 4.2 (docs/engineering/mahir-4.2-purchase-bill-contract.md 5.5; restored from PUR-1 7.4, 7.7): bill files and their write-probe subfolder.
+        Data       = $data
+        BillFiles = Join-Path $data 'bill-files'
+        BillFilesProbe = Join-Path (Join-Path $data 'bill-files') '_probe'
     }
 }
 
@@ -130,6 +137,98 @@ function Set-ItpAcl {
         $acl.AddAccessRule($rule)
     }
     Set-Acl -LiteralPath $Path -AclObject $acl
+}
+
+# Bill file folder (Mahir 4.2, docs/engineering/mahir-4.2-purchase-bill-contract.md 5.5; restored from PUR-1 7.7 point 1, review MAJOR-2):
+# the API account (LOCAL SERVICE) may read and create, never delete or re-permission.
+function Set-ItpBillFilesAcl([string]$Path) {
+    $acl = New-Object System.Security.AccessControl.DirectorySecurity
+    $acl.SetAccessRuleProtection($true, $false)             # nothing inherited from C:\ITP-ERP-Data
+    $oici = [System.Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit'
+    $none = [System.Security.AccessControl.PropagationFlags]::None
+    $only = [System.Security.AccessControl.PropagationFlags]::InheritOnly
+    $allow = [System.Security.AccessControl.AccessControlType]::Allow
+    $full = [System.Security.AccessControl.FileSystemRights]::FullControl
+    $fileRights = [System.Security.AccessControl.FileSystemRights]'ReadAndExecute, CreateFiles, CreateDirectories, WriteData, AppendData, WriteAttributes'
+    foreach ($sid in @($script:ItpSidSystem, $script:ItpSidAdministrators)) {
+        $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule((New-Object System.Security.Principal.SecurityIdentifier($sid)), $full, $oici, $none, $allow)))
+    }
+    $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule((New-Object System.Security.Principal.SecurityIdentifier($script:ItpSidLocalService)), $fileRights, $oici, $none, $allow)))
+    # OWNER RIGHTS (S-1-3-4), inherited by every file and folder created inside: the API account owns what it
+    # creates, and this entry replaces the owner's implicit READ_CONTROL / WRITE_DAC, so it cannot re-permission
+    # its own files to give itself Delete.
+    $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule((New-Object System.Security.Principal.SecurityIdentifier('S-1-3-4')), $fileRights, $oici, $only, $allow)))
+    Set-Acl -LiteralPath $Path -AclObject $acl
+}
+
+# The health probe folder bill-files\_probe (Mahir 4.2 5.5, as PUR-1 7.4; build review Security MINOR-3), protected
+# (nothing inherited from the bill file folder). LOCAL SERVICE gets ReadAndExecute and CreateFiles on the
+# folder itself only (no Delete, no subfolders, no re-permission), and Modify only through an inherit-only
+# (OI)(IO) entry that applies to the files created inside: it can write and remove its probe file, never
+# remove or rename the folder.
+function Set-ItpProbeFolderAcl([string]$Path) {
+    $acl = New-Object System.Security.AccessControl.DirectorySecurity
+    $acl.SetAccessRuleProtection($true, $false)
+    $oici = [System.Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit'
+    $noInherit = [System.Security.AccessControl.InheritanceFlags]::None
+    $oi = [System.Security.AccessControl.InheritanceFlags]::ObjectInherit
+    $none = [System.Security.AccessControl.PropagationFlags]::None
+    $only = [System.Security.AccessControl.PropagationFlags]::InheritOnly
+    $allow = [System.Security.AccessControl.AccessControlType]::Allow
+    $full = [System.Security.AccessControl.FileSystemRights]::FullControl
+    $folder = [System.Security.AccessControl.FileSystemRights]'ReadAndExecute, CreateFiles'
+    $files = [System.Security.AccessControl.FileSystemRights]::Modify
+    $localService = New-Object System.Security.Principal.SecurityIdentifier($script:ItpSidLocalService)
+    foreach ($sid in @($script:ItpSidSystem, $script:ItpSidAdministrators)) {
+        $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule((New-Object System.Security.Principal.SecurityIdentifier($sid)), $full, $oici, $none, $allow)))
+    }
+    $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($localService, $folder, $noInherit, $none, $allow)))
+    $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($localService, $files, $oi, $only, $allow)))
+    Set-Acl -LiteralPath $Path -AclObject $acl
+}
+
+# Mahir 4.2 (5.5, as PUR-1 7.7 point 2): copies bill files not yet in the mirror; a file already there is never overwritten
+# (robocopy /XC /XN /XO; never /MIR or /PURGE, nothing is deleted in the target). /XJ (build review
+# Security MINOR-2): junctions and symbolic links are never followed or copied, so a link planted in the
+# bill file folder cannot pull other files into the backup. Exit codes 0 - 7 are success, 8 and above failure.
+# Returns the robocopy exit code and the number of files copied (real files only, counted without
+# entering any link).
+function Copy-ItpBillFiles([string]$Source, [string]$Target) {
+    if (-not (Test-Path -LiteralPath $Target)) { [void](New-Item -ItemType Directory -Path $Target) }
+    $before = Get-ItpBillFileCount $Target
+    $code = Invoke-ItpNative -FilePath 'robocopy.exe' -ArgumentList @($Source, $Target, '/E', '/XJ', '/XC', '/XN', '/XO', '/XD', '_probe', '/R:1', '/W:1', '/NP', '/NFL', '/NDL')
+    $after = Get-ItpBillFileCount $Target
+    return [pscustomobject]@{ Code = $code; Copied = ($after - $before); Ok = ($code -ge 0 -and $code -lt 8) }
+}
+
+# Every item below a folder, walked without ever entering a junction or symbolic link (a link itself is
+# returned, its target is not). Top-level folders named in $SkipTop are neither returned nor entered.
+function Get-ItpTreeItems([string]$Root, [string[]]$SkipTop = @()) {
+    if (-not (Test-Path -LiteralPath $Root -PathType Container)) { return }
+    $pending = New-Object System.Collections.Stack
+    $pending.Push($Root)
+    while ($pending.Count -gt 0) {
+        $dir = [string]$pending.Pop()
+        foreach ($item in @(Get-ChildItem -LiteralPath $dir -Force -ErrorAction SilentlyContinue)) {
+            if ($dir -eq $Root -and $item.PSIsContainer -and ($SkipTop -contains $item.Name)) { continue }
+            $item
+            if ($item.PSIsContainer -and -not ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint)) { $pending.Push($item.FullName) }
+        }
+    }
+}
+
+# Number of real bill files below a folder (no link, nothing behind a link, not _probe).
+function Get-ItpBillFileCount([string]$Root) {
+    $files = @(Get-ItpTreeItems $Root @('_probe') | Where-Object {
+        -not $_.PSIsContainer -and -not ($_.Attributes -band [System.IO.FileAttributes]::ReparsePoint) })
+    return $files.Count
+}
+
+# Full paths of every junction, symbolic link or other reparse point below a folder (Security MINOR-2):
+# the installer and status.ps1 report them; nothing in the bill file folder should ever be one.
+function Find-ItpReparsePoints([string]$Root) {
+    return @(Get-ItpTreeItems $Root | Where-Object { $_.Attributes -band [System.IO.FileAttributes]::ReparsePoint } |
+        ForEach-Object { $_.FullName })
 }
 
 # Owner of a file or folder as a SID string.

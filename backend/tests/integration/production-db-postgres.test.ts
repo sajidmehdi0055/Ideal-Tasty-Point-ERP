@@ -3,7 +3,7 @@ import type { PoolClient } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createHarness } from './helpers/pos2-harness.js';
 import { key, rcp1Fixtures } from './helpers/rcp1-fixtures.js';
-import { runAuthoritativeMigrate, runAuthoritativeMigrateDown } from './helpers/migrate-cli.js';
+import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeMigrateDownTo } from './helpers/migrate-cli.js';
 import { applyRuntimeGrants } from './helpers/runtime-grants.js';
 
 /**
@@ -17,6 +17,8 @@ const h = createHarness('prd54db');
 let f: Awaited<ReturnType<typeof rcp1Fixtures>>;
 const url = () => process.env.TEST_DATABASE_URL!;
 const latest = async () => (await h.admin.query('SELECT name FROM pgmigrations ORDER BY run_on DESC, id DESC LIMIT 1')).rows[0].name as string;
+/** Later slices (e.g. 4.2's 202612310150) are rolled back first so that 5.4 is the newest. */
+const downTo54 = () => runAuthoritativeMigrateDownTo(url(), h.schema, MIGRATION);
 const user = (name: string) => h.users[name]!.id;
 
 beforeAll(async () => {
@@ -51,6 +53,7 @@ const prd0 = async (c: PoolClient, item: string, quantity: string) => {
 
 describe(`migration ${MIGRATION}`, () => {
   it('upgrade with PRD-0 batches present: Down without 5.4 data restores PRD-0, Up again keeps the rows (mode null, FINALIZED); re-run no-op', async () => {
+    await downTo54();
     expect(await latest()).toBe(MIGRATION);
     expect(await asRuntime(c => prd0(c, f.dough.id, '7'))).toBeNull();
     const before = await h.count('SELECT count(*) AS n FROM production_batch');
@@ -64,7 +67,7 @@ describe(`migration ${MIGRATION}`, () => {
     await runAuthoritativeMigrate(url(), h.schema);
     await applyRuntimeGrants(h.admin, h.role, h.schema);
     await applyRuntimeGrants(h.admin, h.role, h.schema);
-    expect(await latest()).toBe(MIGRATION);
+    expect(await h.count('SELECT count(*) AS n FROM pgmigrations WHERE name = $1', [MIGRATION])).toBe(1);
     expect(await h.count(`SELECT count(*) AS n FROM production_batch WHERE mode IS NULL AND status = 'FINALIZED' AND revision = 0`)).toBe(before);
     const old = (await h.ok('Upper', 'GET', `/api/inventory/productions?item_id=${f.dough.id}`)).json() as { id: string; mode: null; status: string }[];
     expect(old.map(r => [r.mode, r.status])).toEqual([[null, 'FINALIZED']]);
@@ -75,8 +78,12 @@ describe(`migration ${MIGRATION}`, () => {
     const draft = await h.call('Owner', 'POST', '/api/inventory/productions', { location_id: f.upper.id, mode: 'MANUAL',
       outputs: [{ item_id: f.sauce.id, quantity: '1' }], lines: [{ item_id: f.cheese.id, quantity: '1' }] }, key());
     expect(draft.statusCode).toBe(201);
+    await downTo54();
     await expect(runAuthoritativeMigrateDown(url(), h.schema)).rejects.toMatchObject({ stderr: expect.stringContaining('Rollback of slice 5.4 refused') });
     expect(await latest()).toBe(MIGRATION);
+    // Back to the full set (and its grants) for the tests below.
+    await runAuthoritativeMigrate(url(), h.schema);
+    await applyRuntimeGrants(h.admin, h.role, h.schema);
   }, 60_000);
 });
 

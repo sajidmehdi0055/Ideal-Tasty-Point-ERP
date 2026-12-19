@@ -44,6 +44,12 @@ import { registerStockRoutes } from './inventory/api/stock-routes.js';
 import type { GoodsReceiptRepository } from './inventory/application/goods-receipt-repository.js';
 import { GoodsReceiptService } from './inventory/application/goods-receipt-service.js';
 import { registerGoodsReceiptRoutes } from './inventory/api/goods-receipt-routes.js';
+import type { PurchaseBillRepository } from './inventory/application/purchase-bill-repository.js';
+import { PurchaseBillService } from './inventory/application/purchase-bill-service.js';
+import { registerPurchaseBillRoutes } from './inventory/api/purchase-bill-routes.js';
+import { BILL_FILES_DEFAULTS, BILL_FILE_EXTENSIONS } from './inventory/domain/purchase-bill.js';
+import { FileStorage, type FileStorageConfig } from './platform/files/file-storage.js';
+import { InFlightSlots, UploadLimits } from './platform/files/upload-limits.js';
 import type { PurchaseOrderRepository } from './inventory/application/purchase-order-repository.js';
 import { PurchaseOrderService } from './inventory/application/purchase-order-service.js';
 import { registerPurchaseOrderRoutes } from './inventory/api/purchase-order-routes.js';
@@ -89,6 +95,13 @@ export interface AppOptions {
   stockLocationRepository: StockLocationRepository;
   stockRepository: StockRepository;
   goodsReceiptRepository: GoodsReceiptRepository;
+  /**
+   * Mahir 4.2 (mahir-4.2-purchase-bill-contract.md 5.3, 5.4): registers /api/inventory/purchase-bills* (list and
+   * bill files). Same pool as goodsReceiptRepository.
+   */
+  purchaseBillRepository?: PurchaseBillRepository;
+  /** Bill files (5.5): BILL_FILES_* settings; without a folder the file routes answer 503 and the rest works. */
+  billFiles?: Partial<FileStorageConfig> & { freeBytes?: (dir: string) => Promise<number> };
   purchaseOrderRepository: PurchaseOrderRepository;
   stockTransferRepository: StockTransferRepository;
   /**
@@ -180,6 +193,14 @@ export interface AppOptions {
 
 const runtimes = new WeakMap<object, NotificationRuntime>();
 
+/** The bill file storage and limits of an app built with `purchaseBillRepository` (tests, health). */
+export interface BillFilesRuntime { storage: FileStorage; limits: UploadLimits; serving: InFlightSlots }
+const billFileRuntimes = new WeakMap<object, BillFilesRuntime>();
+
+export function billFilesRuntimeOf(app: object): BillFilesRuntime | undefined {
+  return billFileRuntimes.get(app);
+}
+
 /** The notification worker, listener and stream hub of an app built with `notifications` (tests, server). */
 export function notificationRuntimeOf(app: object): NotificationRuntime | undefined {
   return runtimes.get(app);
@@ -262,6 +283,24 @@ export function buildApp(options: AppOptions) {
   registerStockLocationRoutes(app, services.stockLocations, authProvider);
   registerStockRoutes(app, services.stock, authProvider);
   registerGoodsReceiptRoutes(app, services.goodsReceipts, authProvider);
+  if (options.purchaseBillRepository) {
+    const config = { ...BILL_FILES_DEFAULTS, dir: null, ...options.billFiles };
+    const storage = new FileStorage(config.dir, {
+      extensions: BILL_FILE_EXTENSIONS, frontendDist: options.frontendDist, ...(config.freeBytes ? { freeBytes: config.freeBytes } : {}),
+    });
+    const limits = new UploadLimits(config.ratePerHour, config.maxConcurrent, config.maxPerUser);
+    const serving = new InFlightSlots(config.serveMaxConcurrent, config.serveMaxPerUser);
+    billFileRuntimes.set(app, { storage, limits, serving });
+    // 5.5: checked at start; if it fails the API still starts and only the file routes answer 503.
+    app.addHook('onReady', async () => {
+      const state = await storage.check();
+      if (state !== 'ok') app.log.warn({ billFileStorage: state }, 'Bill file storage is not usable; bill file routes answer 503');
+    });
+    registerPurchaseBillRoutes(app, new PurchaseBillService(options.purchaseBillRepository), authProvider, {
+      storage, limits, serving, maxBytes: config.maxBytes, bodyDeadlineMs: config.bodyDeadlineMs, serveDeadlineMs: config.serveDeadlineMs,
+      minFreeBytes: config.minFreeBytes,
+    });
+  }
   registerPurchaseOrderRoutes(app, services.purchaseOrders, authProvider);
   registerStockTransferRoutes(app, services.stockTransfers, authProvider);
   if (options.requisitionRepository) {
@@ -326,6 +365,12 @@ export function buildApp(options: AppOptions) {
     const workerEnabled = options.notifications?.worker !== false;
     registerHealthRoutes(app, {
       ...options.health,
+      billFiles: () => {
+        const runtime = billFileRuntimes.get(app);
+        return runtime ? {
+          check: () => runtime.storage.check(), integrity: runtime.storage.integrity, uploads: () => runtime.limits.state,
+        } : undefined;
+      },
       worker: () => {
         const runtime = runtimes.get(app);
         if (!runtime) return undefined;

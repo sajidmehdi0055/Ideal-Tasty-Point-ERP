@@ -16,6 +16,9 @@ export interface GoodsReceiptRepository {
    * With purchase_order_id (S-06, ADR-0010): 404 PURCHASE_ORDER_NOT_FOUND,
    * 409 PO_NOT_OPEN, 400 PO_SUPPLIER_MISMATCH, 400 PO_LINE_MISMATCH,
    * 409 RECEIPT_BEFORE_ORDER; the PO status is updated in the same transaction.
+   * Mahir 4.2 (mahir-4.2-purchase-bill-contract.md D-1..D-5): the purchase bill (`input.bill`, else a zero bill)
+   * and its GR number are written in the same transaction and the item cost uses each line's landed amount;
+   * 400 INVALID_BILL (`reason`, `line_no`) before any write.
    */
   create(input: GoodsReceiptInput, auth: AuthContext, idempotencyKey?: string): Promise<GoodsReceiptView | null>;
   /**

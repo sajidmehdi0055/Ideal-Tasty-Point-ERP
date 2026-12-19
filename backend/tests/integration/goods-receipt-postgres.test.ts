@@ -106,9 +106,12 @@ describe('S-05 Goods Receiving (real PostgreSQL)', () => {
       expect(audit.rows).toHaveLength(1);
       // The answer adds names (ADR-0021 A5); the audit keeps the plain receipt.
       const omit = (row: Record<string, unknown>, keys: string[]) => Object.fromEntries(Object.entries(row).filter(([key]) => !keys.includes(key)));
-      const plainReceipt = { ...omit(receipt, ['supplier_name', 'location_name', 'po_number']),
-        lines: receipt.lines.map((line: Record<string, unknown>) => omit(line, ['item_code', 'item_name', 'base_uom', 'brand_name', 'pack_uom_name', 'cost'])) };
+      // Mahir 4.2 (B-3): the audit adds the bill as computed; the answer's line amount and bill shares are labels.
+      const plainReceipt = { ...omit(receipt, ['supplier_name', 'location_name', 'po_number', 'bill']),
+        lines: receipt.lines.map((line: Record<string, unknown>) => omit(line, ['item_code', 'item_name', 'base_uom', 'brand_name', 'pack_uom_name', 'cost',
+          'amount', 'bill_shares'])) };
       expect(audit.rows[0]).toMatchObject({ action: 'CREATE', before_data: null, after_data: plainReceipt, actor_role: 'MANAGER', branch_id: 'branch-a' });
+      expect(audit.rows[0].after_data.bill).toMatchObject({ gr_number: receipt.bill.gr_number, bill_total: '3870.00', items_amount: '3870.000000' });
       expect((await admin.query('SELECT 1 FROM purchase_record_audit WHERE purchase_record_id = ANY($1)', [receipt.lines.map((l: { purchase_record_id: string }) => l.purchase_record_id)])).rows).toHaveLength(2);
       expect((await admin.query('SELECT 1 FROM stock_movement_audit WHERE stock_movement_id = ANY($1)', [receipt.lines.map((l: { stock_movement_id: string }) => l.stock_movement_id)])).rows).toHaveLength(2);
       // Rate history picks the receipt up (S-03 Rate Comparison).

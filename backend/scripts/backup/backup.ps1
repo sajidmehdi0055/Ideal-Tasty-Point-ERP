@@ -24,6 +24,13 @@
 .PARAMETER Database
   Database name. Default erp_local.
 
+.PARAMETER BillFilesFolder
+  Optional (Mahir 4.2, docs/engineering/mahir-4.2-purchase-bill-contract.md 5.5; restored from PUR-1 7.7 point 5): after a successful dump the
+  bill file folder is mirrored into <BackupFolder>\bill-files with robocopy /E /XJ /XC /XN /XO /XD _probe:
+  a file already in the mirror is never overwritten and nothing is deleted there; junctions and
+  symbolic links are never followed or copied (/XJ), and the files copied are counted without
+  entering any link.
+
 .PARAMETER RetentionDays
   Keep backups this many days (1-365). Default 14.
 
@@ -48,7 +55,9 @@ param(
     [int]$RetentionDays = 14,
 
     [ValidateSet('docker', 'local')]
-    [string]$Mode = 'docker'
+    [string]$Mode = 'docker',
+
+    [string]$BillFilesFolder = ''
 )
 
 Set-StrictMode -Version 2.0
@@ -120,6 +129,27 @@ function Get-ReparseTarget($Item) {
         }
     }
     return $null
+}
+
+# Real files below a folder, counted without ever entering a junction or symbolic link (PUR-1 build
+# review Security MINOR-2; the same walk as Get-ItpBillFileCount in deploy/local-server/common.ps1).
+function Get-BillFileCount([string]$Root) {
+    if (-not (Test-Path -LiteralPath $Root -PathType Container)) { return 0 }
+    $count = 0
+    $pending = New-Object System.Collections.Stack
+    $pending.Push($Root)
+    while ($pending.Count -gt 0) {
+        $dir = [string]$pending.Pop()
+        foreach ($item in @(Get-ChildItem -LiteralPath $dir -Force -ErrorAction SilentlyContinue)) {
+            if ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) { continue }
+            if ($item.PSIsContainer) {
+                if (-not ($dir -eq $Root -and $item.Name -eq '_probe')) { $pending.Push($item.FullName) }
+            } else {
+                $count++
+            }
+        }
+    }
+    return $count
 }
 
 # Real path of $Path: each existing part that is a junction or symbolic link is
@@ -307,6 +337,20 @@ try {
         $removed++
     }
     Write-Host "Retention: $removed old backup(s) removed (keep $RetentionDays days)."
+    # --- Bill files (Mahir 4.2 5.5, as PUR-1 7.7 point 5): dump first, then bill files ----------------------
+    if ($BillFilesFolder) {
+        if (-not (Test-Path -LiteralPath $BillFilesFolder -PathType Container)) { throw "bill file folder '$BillFilesFolder' does not exist (the database backup above was written)" }
+        $fileTarget = Join-Path $folderAbs 'bill-files'
+        if (-not (Test-Path -LiteralPath $fileTarget)) { [void](New-Item -ItemType Directory -Path $fileTarget) }
+        $filesBefore = Get-BillFileCount $fileTarget
+        $ErrorActionPreference = 'Continue'
+        & robocopy.exe $BillFilesFolder $fileTarget /E /XJ /XC /XN /XO /XD _probe /R:1 /W:1 /NP /NFL /NDL | Out-Host
+        $fileCode = $LASTEXITCODE
+        $ErrorActionPreference = 'Stop'
+        if ($fileCode -ge 8) { throw "copying the bill files failed (robocopy exit code $fileCode; the database backup above was written)" }
+        $filesCopied = (Get-BillFileCount $fileTarget) - $filesBefore
+        Write-Host "Bill files: mirrored into $fileTarget, $filesCopied new (existing files never overwritten, links skipped)"
+    }
     Write-Host 'BACKUP OK'
     $exitCode = 0
 } catch {

@@ -13,6 +13,7 @@ import type { PurchaseRecordRepository } from '../../../src/inventory/applicatio
 import type { StockLocationRepository } from '../../../src/inventory/application/stock-location-repository.js';
 import type { StockRepository } from '../../../src/inventory/application/stock-repository.js';
 import type { GoodsReceiptRepository } from '../../../src/inventory/application/goods-receipt-repository.js';
+import type { PurchaseBillRepository } from '../../../src/inventory/application/purchase-bill-repository.js';
 import type { PurchaseOrderRepository } from '../../../src/inventory/application/purchase-order-repository.js';
 import type { StockTransferRepository } from '../../../src/inventory/application/stock-transfer-repository.js';
 import type { RequisitionRepository } from '../../../src/inventory/application/requisition-repository.js';
@@ -51,6 +52,7 @@ export function identityApp(config: IdentityConfig = testConfig, authProvider?: 
     stockLocationRepository: { create: vi.fn(), update: vi.fn(), list: vi.fn() } satisfies StockLocationRepository,
     stockRepository: { createOpening: vi.fn(), createAdjustment: vi.fn(), listBalances: vi.fn(), listMovements: vi.fn(), listNegativeBalances: vi.fn() } satisfies StockRepository,
     goodsReceiptRepository: { create: vi.fn(), list: vi.fn(), get: vi.fn() } satisfies GoodsReceiptRepository,
+    purchaseBillRepository: { list: vi.fn(), summary: vi.fn(), addFile: vi.fn(), file: vi.fn() } satisfies PurchaseBillRepository,
     purchaseOrderRepository: { create: vi.fn(), update: vi.fn(), cancel: vi.fn(), close: vi.fn(), list: vi.fn(), get: vi.fn() } satisfies PurchaseOrderRepository,
     stockTransferRepository: { send: vi.fn(), receive: vi.fn(), cancel: vi.fn(), list: vi.fn(), get: vi.fn() } satisfies StockTransferRepository,
     requisitionRepository: {
