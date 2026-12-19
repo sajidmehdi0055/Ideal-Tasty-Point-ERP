@@ -1,37 +1,21 @@
-import { z } from 'zod';
-import { boolParam, requiredTextMax } from '../../platform/validation/schemas.js';
-import { searchParam } from './paging.js';
+import { AppError } from '../../errors.js';
+import type { NamedListEntry, NamedListErrors } from './branch-named-list.js';
 
 /**
- * Item categories (Mahir parity slice 4.1, contract D-12, 5.1): a branch list with a unique name per branch
- * (case-insensitive), switched on / off, never deleted. Same shape and guards as the brand master, plus branch.
+ * Item categories (Mahir parity slice 4.1, contract D-12, 5.1): a branch named list (branch-named-list.ts, shared
+ * with the recipe groups of 5.2). Same shape and guards as the brand master, plus branch.
  */
-const categoryName = requiredTextMax(60).refine(value => !/[\p{Cc}]/u.test(value), 'Control characters are invalid');
+export {
+  namedListInputSchema as itemCategoryInputSchema, namedListPatchSchema as itemCategoryPatchSchema,
+  namedListIdSchema as itemCategoryIdSchema, namedListQuerySchema as itemCategoryListQuerySchema,
+  type NamedListInput as ItemCategoryInput, type NamedListPatch as ItemCategoryPatch, type NamedListQuery as ItemCategoryListQuery,
+} from './branch-named-list.js';
 
-export const itemCategoryInputSchema = z.object({ name: categoryName }).strict();
+/** `item_count`: items of the branch in this category (active or not). */
+export type ItemCategory = NamedListEntry<'item_count'>;
 
-export const itemCategoryPatchSchema = z.object({
-  name: categoryName.optional(),
-  active: z.boolean().optional(),
-}).strict().refine(value => Object.values(value).some(field => field !== undefined), 'At least one editable field is required');
-
-export const itemCategoryIdSchema = z.uuid();
-
-export const itemCategoryListQuerySchema = z.object({
-  active: boolParam.optional(),
-  search: searchParam.optional(),
-}).strict();
-
-export type ItemCategoryInput = z.infer<typeof itemCategoryInputSchema>;
-export type ItemCategoryPatch = z.infer<typeof itemCategoryPatchSchema>;
-export type ItemCategoryListQuery = z.infer<typeof itemCategoryListQuerySchema>;
-
-export interface ItemCategory {
-  id: string;
-  name: string;
-  active: boolean;
-  /** Items of the branch in this category (active or not). */
-  item_count: number;
-  created_at: string;
-  updated_at: string;
-}
+export const ITEM_CATEGORY_ERRORS: NamedListErrors = {
+  duplicate: existingId => new AppError(409, 'DUPLICATE_ITEM_CATEGORY_NAME', 'A category with this name already exists',
+    existingId ? { existing_id: existingId } : {}),
+  notFound: () => new AppError(404, 'ITEM_CATEGORY_NOT_FOUND', 'Item category not found'),
+};

@@ -2,6 +2,7 @@ import type { Pool } from 'pg';
 import { BrandService } from '../../inventory/application/brand-service.js';
 import { ItemService } from '../../inventory/application/item-service.js';
 import { PackVariantService } from '../../inventory/application/pack-variant-service.js';
+import { RecipeService } from '../../inventory/application/recipe-service.js';
 import { StockLocationService } from '../../inventory/application/stock-location-service.js';
 import { StockService } from '../../inventory/application/stock-service.js';
 import { SupplierService } from '../../inventory/application/supplier-service.js';
@@ -9,6 +10,7 @@ import { UomService } from '../../inventory/application/uom-service.js';
 import { PgBrandRepository } from '../../inventory/persistence/pg-brand-repository.js';
 import { PgItemRepository } from '../../inventory/persistence/pg-item-repository.js';
 import { PgPackVariantRepository } from '../../inventory/persistence/pg-pack-variant-repository.js';
+import { PgRecipeRepository } from '../../inventory/persistence/pg-recipe-repository.js';
 import { PgStockLocationRepository } from '../../inventory/persistence/pg-stock-location-repository.js';
 import { PgStockRepository } from '../../inventory/persistence/pg-stock-repository.js';
 import { PgSupplierRepository } from '../../inventory/persistence/pg-supplier-repository.js';
@@ -26,5 +28,6 @@ export function createImportService(pool: Pool): ImportService {
     items: new ItemService(new PgItemRepository(pool)),
     packVariants: new PackVariantService(new PgPackVariantRepository(pool)),
     stock: new StockService(new PgStockRepository(pool)),
+    recipes: new RecipeService(new PgRecipeRepository(pool)),
   });
 }

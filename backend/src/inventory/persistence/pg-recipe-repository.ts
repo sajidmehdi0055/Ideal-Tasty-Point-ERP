@@ -18,16 +18,18 @@ import {
   RECIPE_CHANGE_APPROVAL_NEEDED, RECIPE_CHANGE_APPROVAL_RESOLVED, recipeChangeNeededFacts, recipeChangeResolvedFacts,
   type RECIPE_CHANGE_OUTCOMES,
 } from '../domain/recipe-events.js';
+import { RECIPE_GROUP_ERRORS, recipeGroupInactive, type RecipeGroup, type RecipeGroupRef } from '../domain/recipe-group.js';
 import { readActor, type ActorRow } from './actor-row.js';
+import { PgBranchNamedList } from './pg-branch-named-list.js';
 import { appendRecipeAudit } from './recipe-audit.js';
 import {
-  HEAD_TARGET, listChanges, listRecipes, listVersions, readDetail, readRates, readRecipeState, readReview, readTarget, readVersions,
+  HEAD_TARGET, listChanges, listRecipes, listVersions, readCurrentGroup, readDetail, readRates, readRecipeState, readReview, readTarget, readVersions,
   readVersionSummary, recipeSummary, refOfTarget, type Db, type RecipeViewer, type TargetRow,
 } from './recipe-sql.js';
 import { readerFor, withTransaction } from './transaction.js';
 
 const RAISED = 'P0001';
-
+const FOREIGN_KEY_VIOLATION = '23503';
 
 const targetNotFound = () => new AppError(404, 'RECIPE_TARGET_NOT_FOUND', 'Menu size, add-on or WIP item not found');
 const versionNotFound = () => new AppError(404, 'RECIPE_VERSION_NOT_FOUND', 'Recipe version not found');
@@ -48,6 +50,33 @@ async function readOwnTarget(db: Db, branchId: string, ref: RecipeTargetRef): Pr
 const lockBatchGraph = (client: Db, branchId: string) =>
   client.query("SELECT pg_advisory_xact_lock(hashtextextended('batch_recipe_graph:' || $1::text, 0))", [branchId]);
 
+/** 5.2: the advisory lock of a recipe's group (the assignment trigger takes it again). */
+const lockRecipeGroup = (client: Db, recipeId: string) =>
+  client.query("SELECT pg_advisory_xact_lock(hashtextextended('recipe_group_assignment:' || $1::text, 0))", [recipeId]);
+
+/**
+ * The recipe head of a target (one per target), created when missing with no version (a batch head's trigger reads
+ * the WIP item FOR SHARE). Used by a save (2.4 step 3) and by a group set (5.2).
+ */
+async function ensureHead(client: Db, branchId: string, ref: RecipeTargetRef, target: TargetRow): Promise<string> {
+  if (ref.kind === 'BATCH') {
+    await client.query(
+      `INSERT INTO menu_recipe (id, branch_id, target_kind, wip_item_id) VALUES ($1, $2, 'BATCH', $3)
+       ON CONFLICT (wip_item_id) WHERE wip_item_id IS NOT NULL DO NOTHING`,
+      [randomUUID(), branchId, ref.id],
+    );
+  } else {
+    await client.query(
+      `INSERT INTO menu_recipe (id, branch_id, target_kind, menu_item_size_id, menu_addon_id) VALUES ($1, $2, $3, $4, $5)
+       ON CONFLICT (target_id) DO NOTHING`,
+      [randomUUID(), branchId, target.target_kind, target.target_kind === 'SIZE' ? ref.id : null, target.target_kind === 'ADDON' ? ref.id : null],
+    );
+  }
+  return (await client.query<{ id: string }>(
+    `SELECT id FROM menu_recipe r WHERE ${ref.kind === 'BATCH' ? 'r.wip_item_id' : 'r.target_id'} = $1`, [ref.id],
+  )).rows[0]!.id;
+}
+
 /** The advisory lock of one recipe: the same key the version triggers take (2.4). */
 const lockRecipe = (client: Db, recipeId: string) =>
   client.query("SELECT pg_advisory_xact_lock(hashtextextended('menu_recipe:' || $1::text, 0))", [recipeId]);
@@ -65,7 +94,18 @@ type Outcome = typeof RECIPE_CHANGE_OUTCOMES[number];
  * user row and checks the output item and the cycle (contract 2.2).
  */
 export class PgRecipeRepository implements RecipeRepository {
-  constructor(private readonly pool: Pool) {}
+  /** 5.2: the branch's recipe groups, the branch named list of recipe_group (shared code with item categories). */
+  readonly groups: PgBranchNamedList<RecipeGroup>;
+
+  constructor(private readonly pool: Pool) {
+    this.groups = new PgBranchNamedList<RecipeGroup>(pool, {
+      table: 'recipe_group', audit: 'recipe_group_audit', auditKey: 'group_id', countColumn: 'recipe_count',
+      // Recipes whose current group (their newest assignment row) is this group.
+      count: `SELECT count(*) FROM menu_recipe_group_assignment a WHERE a.group_id = c.id
+        AND NOT EXISTS (SELECT 1 FROM menu_recipe_group_assignment n WHERE n.recipe_id = a.recipe_id AND n.id > a.id)`,
+      errors: RECIPE_GROUP_ERRORS,
+    });
+  }
 
   private async viewer(db: Db, auth: AuthContext, access: RecipeAccess, lock = false): Promise<RecipeViewer> {
     return { actor: await readActor(db, auth, { lock }), ...access };
@@ -118,6 +158,56 @@ export class PgRecipeRepository implements RecipeRepository {
 
   /* ---------- writes ---------- */
 
+  /**
+   * 5.2 (contract 2.2 lock order): the head (created when missing; clearing a target without a head writes
+   * nothing) -> the recipe's group lock -> the group row FOR SHARE -> the caller's user row FOR SHARE. The recipe
+   * version lock is not taken: a group is independent of the versions and of a waiting change.
+   */
+  async setGroup(ref: RecipeTargetRef, groupId: string | null, auth: AuthContext): Promise<{ group: RecipeGroupRef | null }> {
+    let recipeId: string | null = null;
+    try {
+      return await withTransaction(this.pool, async client => {
+        const target = await readOwnTarget(client, auth.branchId, ref);
+        if (!target) throw targetNotFound();
+        if (groupId === null) {
+          recipeId = (await readRecipeState(client, ref)).recipeId;
+          if (recipeId === null) {
+            await readActor(client, auth, { lock: false });
+            return { group: null };
+          }
+        } else {
+          recipeId = await ensureHead(client, auth.branchId, ref, target);
+        }
+        await lockRecipeGroup(client, recipeId);
+        const group = groupId === null ? null : (await client.query<RecipeGroupRef>(
+          'SELECT id, name, active FROM recipe_group WHERE id = $1 AND branch_id = $2 FOR SHARE', [groupId, auth.branchId],
+        )).rows[0];
+        if (group === undefined) throw RECIPE_GROUP_ERRORS.notFound();
+        await readActor(client, auth, { lock: true });
+        const current = await readCurrentGroup(client, recipeId);
+        // The same value: its answer, nothing written (no empty history rows).
+        if ((current?.id ?? null) === groupId) return { group: current };
+        if (group !== null && !group.active) throw recipeGroupInactive();
+        await client.query(
+          'INSERT INTO menu_recipe_group_assignment (branch_id, recipe_id, group_id, actor_id) VALUES ($1, $2, $3, $4)',
+          [auth.branchId, recipeId, groupId, auth.userId],
+        );
+        return { group };
+      });
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      const message = fieldOf(error, 'message') ?? '';
+      if (fieldOf(error, 'code') === FOREIGN_KEY_VIOLATION && fieldOf(error, 'constraint') === 'menu_recipe_group_assignment_group') throw RECIPE_GROUP_ERRORS.notFound();
+      if (fieldOf(error, 'code') !== RAISED) throw error;
+      if (message.startsWith('RECIPE_GROUP_INACTIVE')) throw recipeGroupInactive();
+      if (message.startsWith('ACTOR_INVALID')) throw new AppError(403, 'FORBIDDEN', 'Your user cannot do this now; sign in again');
+      // A race of two equal sets: the second answers the group as it now is (contract 2.2).
+      if (message.startsWith('RECIPE_GROUP_UNCHANGED') && recipeId !== null) return { group: await readCurrentGroup(readerFor(this.pool), recipeId) };
+      if (message.startsWith('BATCH_ITEM_NOT_WIP')) throw notWip();
+      throw error;
+    }
+  }
+
   async save(ref: RecipeTargetRef, input: RecipeSaveInput, retry: RetryIdentity, auth: AuthContext, access: RecipeAccess) {
     if (isBatchSave(input) !== (ref.kind === 'BATCH')) throw new Error('A batch recipe body goes with a WIP item target, a menu body with a menu target');
     for (let attempt = 0; ; attempt += 1) {
@@ -156,22 +246,7 @@ export class PgRecipeRepository implements RecipeRepository {
     const target = await readOwnTarget(client, auth.branchId, ref);
     if (!target) throw targetNotFound();
     // (3) The recipe head (one per target; a batch head's trigger reads the WIP item FOR SHARE).
-    if (ref.kind === 'BATCH') {
-      await client.query(
-        `INSERT INTO menu_recipe (id, branch_id, target_kind, wip_item_id) VALUES ($1, $2, 'BATCH', $3)
-         ON CONFLICT (wip_item_id) WHERE wip_item_id IS NOT NULL DO NOTHING`,
-        [randomUUID(), auth.branchId, ref.id],
-      );
-    } else {
-      await client.query(
-        `INSERT INTO menu_recipe (id, branch_id, target_kind, menu_item_size_id, menu_addon_id) VALUES ($1, $2, $3, $4, $5)
-         ON CONFLICT (target_id) DO NOTHING`,
-        [randomUUID(), auth.branchId, target.target_kind, target.target_kind === 'SIZE' ? ref.id : null, target.target_kind === 'ADDON' ? ref.id : null],
-      );
-    }
-    const recipeId = (await client.query<{ id: string }>(
-      `SELECT id FROM menu_recipe r WHERE ${ref.kind === 'BATCH' ? 'r.wip_item_id' : 'r.target_id'} = $1`, [ref.id],
-    )).rows[0]!.id;
+    const recipeId = await ensureHead(client, auth.branchId, ref, target);
     // (4) The recipe lock; (5) the caller's user row FOR SHARE and the versions.
     await lockRecipe(client, recipeId);
     const viewer = await this.viewer(client, auth, access, true);

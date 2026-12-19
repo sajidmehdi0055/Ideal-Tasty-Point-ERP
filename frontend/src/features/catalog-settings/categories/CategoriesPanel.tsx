@@ -25,47 +25,63 @@ import {
 } from '../../../design-system/data-table';
 import { formatDate } from '../../../lib/format';
 import { byName, describeMasterError } from '../shared';
-import { createItemCategory, listItemCategories, updateItemCategory } from './api';
 import { CategoryFormDialog } from './CategoryFormDialog';
-import type { ItemCategory, ItemCategoryPatch } from './types';
+import { capitalise, ITEM_CATEGORY_LIST, type NamedListConfig, type NamedListPatch, type NamedListRow } from './named-list';
+import type { ItemCategory } from './types';
 
 type Status = 'loading' | 'live' | 'error';
 
-/** Categories columns (screenId 'item-categories'). Category and Actions can never be hidden. */
-export const CATEGORY_COLUMNS: readonly ColumnDef[] = [
-  { id: 'category', label: 'Category', required: true, minWidth: 180 },
-  { id: 'items', label: 'Items', minWidth: 80, defaultWidth: 110, align: 'right' },
-  { id: 'status', label: 'Status', minWidth: 100, defaultWidth: 160 },
-  { id: 'updated', label: 'Last changed', minWidth: 120, defaultWidth: 160 },
-  { id: 'actions', label: 'Actions', required: true, minWidth: 180, defaultWidth: 220, align: 'right', resizable: false },
-];
-/** Without `item.edit` there are no row actions, so no Actions column. */
-export const CATEGORY_COLUMNS_READ_ONLY: readonly ColumnDef[] = CATEGORY_COLUMNS.filter(column => column.id !== 'actions');
+/**
+ * The list's columns (item categories: screenId 'item-categories'). The name
+ * and Actions can never be hidden; without the manage permission there are
+ * no row actions, so no Actions column.
+ */
+export function namedListColumns(config: Pick<NamedListConfig<NamedListRow>, 'noun' | 'countLabel'>, canManage: boolean): ColumnDef[] {
+  return [
+    { id: 'category', label: capitalise(config.noun[0]), required: true, minWidth: 180 },
+    { id: 'items', label: config.countLabel, minWidth: 80, defaultWidth: 110, align: 'right' },
+    { id: 'status', label: 'Status', minWidth: 100, defaultWidth: 160 },
+    { id: 'updated', label: 'Last changed', minWidth: 120, defaultWidth: 160 },
+    ...(canManage ? [{ id: 'actions', label: 'Actions', required: true, minWidth: 180, defaultWidth: 220, align: 'right' as const, resizable: false }] : []),
+  ];
+}
 
-interface CategoriesPanelProps {
+interface CategoriesPanelProps<T extends NamedListRow> {
   /** Catalog Settings tab strip, shown at the top of the table card. */
   tabs?: ReactNode;
-  /** `item.edit` (contract 5.1): New category, Edit (rename), Activate / Deactivate. */
+  /** The manage permission (item categories: `item.edit`, contract 5.1): New, Edit (rename), Activate / Deactivate. */
   canManage: boolean;
+  /** Which branch named list (default: item categories; Mahir 5.2: recipe groups). */
+  config?: NamedListConfig<T>;
+  /** Inside a dialog: no page heading; "New …" sits in the toolbar. */
+  embedded?: boolean;
 }
 
 /**
  * Catalog Settings → Categories (Mahir 4.1 F-3, contract 5.1, D-12): the
  * branch's item categories; never deleted, made inactive instead. Built from
- * the Categories tab.
+ * the Categories tab. Mahir 5.2 (mahir-5.2-recipe-tools-contract.md 4): the
+ * same panel lists the recipe groups (`config`), embedded in their dialog.
  */
-export function CategoriesPanel({ tabs, canManage }: CategoriesPanelProps) {
+export function CategoriesPanel<T extends NamedListRow = ItemCategory>({
+  tabs,
+  canManage,
+  config = ITEM_CATEGORY_LIST as unknown as NamedListConfig<T>,
+  embedded = false,
+}: CategoriesPanelProps<T>) {
   const toast = useToast();
-  const settings = useTableSettings('item-categories', canManage ? CATEGORY_COLUMNS : CATEGORY_COLUMNS_READ_ONLY);
+  const [singular, plural] = config.noun;
+  const columns = useMemo(() => namedListColumns(config, canManage), [config, canManage]);
+  const settings = useTableSettings(config.screenId, columns);
   const searchRef = useRef<HTMLInputElement>(null);
-  const [categories, setCategories] = useState<ItemCategory[]>([]);
+  const [categories, setCategories] = useState<T[]>([]);
   const [status, setStatus] = useState<Status>('loading');
   const [error, setError] = useState('');
   const [reloadToken, setReloadToken] = useState(0);
   const [search, setSearch] = useState('');
   // Same default as the UOM tab: inactive entries stay hidden until ticked.
   const [showInactive, setShowInactive] = useState(false);
-  const [dialog, setDialog] = useState<{ mode: 'create' } | { mode: 'edit'; category: ItemCategory } | null>(null);
+  const [dialog, setDialog] = useState<{ mode: 'create' } | { mode: 'edit'; category: T } | null>(null);
   const [togglingId, setTogglingId] = useState<string>();
   const [toggleError, setToggleError] = useState<string>();
 
@@ -76,7 +92,7 @@ export function CategoriesPanel({ tabs, canManage }: CategoriesPanelProps) {
     async function load() {
       setStatus(current => (current === 'live' ? 'live' : 'loading'));
       try {
-        const result = await listItemCategories();
+        const result = await config.list();
         if (ignore) return;
         setCategories([...result].sort(byName));
         setStatus('live');
@@ -90,42 +106,42 @@ export function CategoriesPanel({ tabs, canManage }: CategoriesPanelProps) {
     return () => {
       ignore = true;
     };
-  }, [reloadToken]);
+  }, [reloadToken, config]);
 
   const reload = () => setReloadToken(token => token + 1);
   /** ADR-0021 D-01.1: a save puts its own row (the server answer) in place; the list is not read again. */
-  const putCategory = (saved: ItemCategory) => setCategories(current => upsertRow(current, saved).sort(byName));
+  const putCategory = (saved: T) => setCategories(current => upsertRow(current, saved).sort(byName));
   const listed = useMemo(() => (showInactive ? categories : categories.filter(category => category.active)), [categories, showInactive]);
   const shown = useMemo(() => {
     const query = search.trim().toLowerCase();
     return query ? listed.filter(category => category.name.toLowerCase().includes(query)) : listed;
   }, [listed, search]);
 
-  async function handleSubmit(values: ItemCategoryPatch) {
+  async function handleSubmit(values: NamedListPatch) {
     if (dialog?.mode === 'edit') {
-      const updated = await updateItemCategory(dialog.category.id, values);
+      const updated = await config.update(dialog.category.id, values);
       const changes: string[] = [];
       if (values.name !== undefined) changes.push(`${dialog.category.name} → ${updated.name}`);
       if (values.active !== undefined) changes.push(updated.active ? 'Inactive → Active' : 'Active → Inactive');
-      toast.success({ title: 'Category updated', detail: changes.join(' · ') });
+      toast.success({ title: `${capitalise(singular)} updated`, detail: changes.join(' · ') });
       putCategory(updated);
     } else {
-      const created = await createItemCategory({ name: values.name ?? '' });
-      toast.success({ title: 'Category created', detail: `${created.name} was added.` });
+      const created = await config.create({ name: values.name ?? '' });
+      toast.success({ title: `${capitalise(singular)} created`, detail: `${created.name} was added.` });
       putCategory(created);
     }
     setDialog(null);
   }
 
-  async function toggleActive(category: ItemCategory) {
+  async function toggleActive(category: T) {
     setTogglingId(category.id);
     setToggleError(undefined);
     try {
-      const updated = await updateItemCategory(category.id, { active: !category.active });
+      const updated = await config.update(category.id, { active: !category.active });
       toast.success(
         category.active
-          ? { title: 'Category deactivated', detail: `${category.name} is now inactive.` }
-          : { title: 'Category activated', detail: `${category.name} is now active.` },
+          ? { title: `${capitalise(singular)} deactivated`, detail: `${category.name} is now inactive.` }
+          : { title: `${capitalise(singular)} activated`, detail: `${category.name} is now active.` },
       );
       putCategory(updated);
     } catch (err) {
@@ -137,7 +153,7 @@ export function CategoriesPanel({ tabs, canManage }: CategoriesPanelProps) {
 
   const openCreate = () => setDialog({ mode: 'create' });
   const searching = search.trim() !== '';
-  const categoriesText = (count: number) => `${count} ${count === 1 ? 'category' : 'categories'}`;
+  const categoriesText = (count: number) => `${count} ${count === 1 ? singular : plural}`;
   const countText = searching ? `${shown.length} of ${categoriesText(listed.length)}` : categoriesText(listed.length);
   const inactiveCount = categories.filter(category => !category.active).length;
   const footerText = `${categoriesText(categories.length)} · ${
@@ -146,23 +162,23 @@ export function CategoriesPanel({ tabs, canManage }: CategoriesPanelProps) {
   const show = settings.isVisible;
 
   let body: ReactNode = null;
-  if (status === 'loading') body = <LoadingState label="Loading categories…" />;
+  if (status === 'loading') body = <LoadingState label={`Loading ${plural}…`} />;
   else if (status === 'error') body = <ErrorState message={error} onRetry={reload} />;
   else if (shown.length === 0) {
     body = (
       <EmptyState
-        title={categories.length === 0 ? 'No categories yet' : searching ? 'No categories match your search' : 'No active categories'}
+        title={categories.length === 0 ? `No ${plural} yet` : searching ? `No ${plural} match your search` : `No active ${plural}`}
         message={
           categories.length === 0
-            ? 'Add categories to group your items, for example Dairy or Spices.'
+            ? config.emptyMessage
             : searching
               ? 'Check the spelling or clear the search.'
-              : 'Tick “Show inactive” to see the inactive categories.'
+              : `Tick “Show inactive” to see the inactive ${plural}.`
         }
         action={
           categories.length === 0 && canManage ? (
             <Button size="sm" onClick={openCreate}>
-              New category
+              New {singular}
             </Button>
           ) : undefined
         }
@@ -170,13 +186,13 @@ export function CategoriesPanel({ tabs, canManage }: CategoriesPanelProps) {
     );
   } else {
     body = (
-      <DataTable settings={settings} ariaLabel="Categories" maxHeight="calc(100vh - 340px)">
+      <DataTable settings={settings} ariaLabel={capitalise(plural)} maxHeight={embedded ? 'calc(100vh - 380px)' : 'calc(100vh - 340px)'}>
         {shown.map(category => (
           <DataRow key={category.id} className={category.active ? '' : 'opacity-60'}>
             {show('category') ? <DataCell className="text-[13.5px]! font-semibold">{category.name}</DataCell> : null}
             {show('items') ? (
               <DataCell align="right" className="tabular-nums text-ink-secondary">
-                {category.item_count}
+                {config.countOf(category)}
               </DataCell>
             ) : null}
             {show('status') ? (
@@ -216,11 +232,15 @@ export function CategoriesPanel({ tabs, canManage }: CategoriesPanelProps) {
 
   return (
     <div className="flex flex-col gap-5">
-      <PageIntro
-        title="Categories"
-        description="Groups for the items of this branch. Names are unique; a category is never deleted, only made inactive."
-        actions={canManage ? <Button onClick={openCreate}>New category</Button> : undefined}
-      />
+      {embedded ? (
+        <p className="text-[13.5px] text-ink-secondary">{config.description}</p>
+      ) : (
+        <PageIntro
+          title={capitalise(plural)}
+          description={config.description}
+          actions={canManage ? <Button onClick={openCreate}>New {singular}</Button> : undefined}
+        />
+      )}
 
       <div className="rounded-card border border-line bg-canvas shadow-card">
         {tabs}
@@ -230,8 +250,8 @@ export function CategoriesPanel({ tabs, canManage }: CategoriesPanelProps) {
               <SearchField
                 ref={searchRef}
                 shortcutHint="/"
-                label="Search categories by name"
-                placeholder="Search categories"
+                label={`Search ${plural} by name`}
+                placeholder={`Search ${plural}`}
                 value={search}
                 onChange={event => setSearch(event.target.value)}
                 onClear={() => setSearch('')}
@@ -243,6 +263,11 @@ export function CategoriesPanel({ tabs, canManage }: CategoriesPanelProps) {
           end={
             <>
               {status === 'live' ? <ResultCount>{countText}</ResultCount> : null}
+              {embedded && canManage ? (
+                <Button size="sm" onClick={openCreate}>
+                  New {singular}
+                </Button>
+              ) : null}
               <ColumnsMenu settings={settings} />
               <DensityToggle settings={settings} />
             </>
@@ -261,6 +286,7 @@ export function CategoriesPanel({ tabs, canManage }: CategoriesPanelProps) {
 
       {dialog ? (
         <CategoryFormDialog
+          config={config}
           mode={dialog.mode}
           category={dialog.mode === 'edit' ? dialog.category : undefined}
           onSubmit={handleSubmit}

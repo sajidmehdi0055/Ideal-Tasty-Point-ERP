@@ -5,6 +5,7 @@ import {
   type RecipeLine, type RecipeListQuery, type RecipeListRow, type RecipeOrderType, type RecipeRate, type RecipeReview, type RecipeSummary, type RecipeTarget,
   type RecipeTargetKind, type RecipeTargetRef, type RecipeVersion, type RecipeVersionStatus, type RecipeVersionSummary, type RecipeVersionsQuery, type StockItemType,
 } from '../domain/recipe.js';
+import type { RecipeGroupRef } from '../domain/recipe-group.js';
 import type { ActorRow } from './actor-row.js';
 
 /**
@@ -337,6 +338,25 @@ const mayDecide = (viewer: RecipeViewer, version: RecipeVersion | null) =>
 const mayWithdraw = (viewer: RecipeViewer, version: RecipeVersion | null) =>
   version !== null && version.status === 'PENDING' && viewer.canManage && version.proposed_by.id === viewer.actor.id;
 
+/**
+ * 5.2: the current group of a recipe head (alias r) — the newest assignment row (highest id); its group, or none.
+ * Joined as g (g_id, g_name, g_active null when the recipe has no group).
+ */
+const CURRENT_GROUP_JOIN = `
+  LEFT JOIN LATERAL (SELECT ga.group_id FROM menu_recipe_group_assignment ga WHERE ga.recipe_id = r.id ORDER BY ga.id DESC LIMIT 1) cg ON true
+  LEFT JOIN recipe_group g ON g.id = cg.group_id`;
+const groupOf = (row: { g_id: string | null; g_name: string | null; g_active: boolean | null }): RecipeGroupRef | null =>
+  (row.g_id === null ? null : { id: row.g_id, name: row.g_name!, active: row.g_active! });
+
+/** 5.2: the current group of this recipe head (null: none, or no head). */
+export async function readCurrentGroup(db: Db, recipeId: string | null): Promise<RecipeGroupRef | null> {
+  if (recipeId === null) return null;
+  const row = (await db.query<{ g_id: string | null; g_name: string | null; g_active: boolean | null }>(
+    `SELECT g.id AS g_id, g.name AS g_name, g.active AS g_active FROM menu_recipe r ${CURRENT_GROUP_JOIN} WHERE r.id = $1`, [recipeId],
+  )).rows[0];
+  return row ? groupOf(row) : null;
+}
+
 export async function readDetail(db: Db, target: TargetRow, viewer: RecipeViewer): Promise<RecipeDetail> {
   const state = await readRecipeState(db, refOfTarget(target));
   const versions = await readVersions(db, [state.activeId, state.pendingId], viewer.withCost);
@@ -345,6 +365,7 @@ export async function readDetail(db: Db, target: TargetRow, viewer: RecipeViewer
   return {
     target: toTarget(target), recipe_id: state.recipeId, active, waiting, save_mode: saveModeOf(viewer, state),
     can_decide: mayDecide(viewer, waiting), can_withdraw: mayWithdraw(viewer, waiting), server_time: new Date().toISOString(),
+    group: await readCurrentGroup(db, state.recipeId),
   };
 }
 
@@ -376,6 +397,7 @@ interface ListDbRow extends TargetRow {
   sort_name: string; recipe_id: string | null;
   a_id: string | null; a_no: number | null; a_lines: number | null; a_from: Date | null; a_output: string | null;
   p_id: string | null; p_no: number | null; p_by: string | null; p_at: Date | null;
+  g_id: string | null; g_name: string | null; g_active: boolean | null;
 }
 
 /** 5.3: a list of kind BATCH has the branch's WIP items as rows (searched by name / code, no department). */
@@ -387,9 +409,10 @@ export async function listRecipes(db: Db, branchId: string, query: RecipeListQue
     `SELECT ${TARGET_COLUMNS}, lower(t.item_name) AS sort_name, r.id AS recipe_id,
             a.id AS a_id, a.version_no AS a_no, a.line_count AS a_lines, a.effective_from AS a_from,
             trim_scale(a.output_quantity)::text AS a_output,
-            p.id AS p_id, p.version_no AS p_no, pu.display_name AS p_by, p.proposed_at AS p_at
+            p.id AS p_id, p.version_no AS p_no, pu.display_name AS p_by, p.proposed_at AS p_at,
+            g.id AS g_id, g.name AS g_name, g.active AS g_active
      FROM ${targetsOf(kind)}
-     LEFT JOIN menu_recipe r ON ${headColumn(kind)} = t.target_id
+     LEFT JOIN menu_recipe r ON ${headColumn(kind)} = t.target_id ${CURRENT_GROUP_JOIN}
      LEFT JOIN menu_recipe_version a ON a.recipe_id = r.id AND a.status = 'ACTIVE'
      LEFT JOIN menu_recipe_version p ON p.recipe_id = r.id AND p.status = 'PENDING'
      LEFT JOIN app_user pu ON pu.id = p.proposed_by
@@ -399,10 +422,12 @@ export async function listRecipes(db: Db, branchId: string, query: RecipeListQue
        AND ($5::text IS NULL OR t.item_name ILIKE $5 ${kind === 'BATCH' ? '' : 'OR t.size_name ILIKE $5'} OR t.item_code ILIKE $5)
        AND ($6::text IS NULL OR ($6 = 'MISSING' AND a.id IS NULL) OR ($6 = 'DONE' AND a.id IS NOT NULL) OR ($6 = 'WAITING' AND p.id IS NOT NULL))
        AND ($7::text IS NULL OR (lower(t.item_name), t.size_sort, t.target_id) > ($7::text, $8::int, $9::uuid))
+       AND (NOT $11::boolean OR g.id IS NULL) AND ($12::uuid IS NULL OR g.id = $12)
      ORDER BY lower(t.item_name), t.size_sort, t.target_id
      LIMIT $10`,
     [branchId, query.kind, query.active, query.department_id ?? null, query.search ? likePattern(query.search) : null, state,
-      cursor?.[0] ?? null, cursor?.[1] ?? null, cursor?.[2] ?? null, query.limit + 1],
+      cursor?.[0] ?? null, cursor?.[1] ?? null, cursor?.[2] ?? null, query.limit + 1,
+      query.group_id === 'none', query.group_id === undefined || query.group_id === 'none' ? null : query.group_id],
   );
   return toPage(result.rows, query.limit, row => [row.sort_name, row.size_sort, row.target_id], (row): RecipeListRow => ({
     target: toTarget(row),
@@ -413,6 +438,7 @@ export async function listRecipes(db: Db, branchId: string, query: RecipeListQue
     },
     waiting_change: row.p_id === null ? null : { id: row.p_id, version_no: row.p_no!, proposed_by_name: row.p_by ?? '', proposed_at: ISO(row.p_at!) },
     has_inactive_item: false,
+    group: groupOf(row),
   }));
 }
 

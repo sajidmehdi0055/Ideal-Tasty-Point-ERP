@@ -1,8 +1,8 @@
-# Current Handoff — Mahir slice 5.5 wastage — fast-forwarded to main cca9d8d
+# Current Handoff — Mahir slice 5.2 recipe tools — fast-forwarded to main 9cbe33b
 
 ## Project status at a glance (read this first — no need to read old chats)
 
-_Updated by the Master after every merge. Last update: 2026-12-18 (Mahir slice 5.5 wastage, cca9d8d)._
+_Updated by the Master after every merge. Last update: 2026-12-18 (Mahir slice 5.2 recipe tools, 9cbe33b)._
 
 **On main (done, pushed to GitHub):**
 - Platform: users, login, roles, per-user permissions; notifications (in-app + phone push); data import; demo data; local-server install scripts; nightly backup + restore test; laptop test copy (`deploy/laptop-test`, `Run-Laptop-Test.cmd` on the owner's laptop).
@@ -45,10 +45,11 @@ _Updated by the Master after every merge. Last update: 2026-12-18 (Mahir slice 5
 - **Duplicate-code cleanup** (47b19d1, 2026-12-18, owner "han kr kr do sf" on the audit offer incl. removing the old Done tab): old "Done" tab removed from the Orders board (Done orders list stays; Delivery list still loads done orders); KDS title uses orderHandle for tables (no "Table Table 3"); unused hasRemarks, KDS_TEXT.ready, HOLD_TEXT.retry, WAITING_LABELS removed; one MONTHS list (lib/format.ts); formatPlain moved into pos/money.ts (output byte-identical); offeredOrderTypes helper; one usePrintOnce for receipt / kitchen slip / A4 print; backend draft-schemas reuse order-schemas fields (same limits and messages); new agreement test order list vs readOrderFigures. No migration, API, permission or money-rule change.
 - **Mahir slice 3.3a deal cancel includes parts' add-ons** (1e6dfc7, 2026-12-18; PKQ-115 CONFIRMED "han sab kuch he wapis ho ga"; money change, two reviewers): a cancelled deal now takes off the deal price + parts' choice extras + parts' add-ons; the same value is the deal's discount base. One rule in TS (pos5-sql.ts cancelLineValue / dealValue), SQL (pos_guard_cancellation_line, pos_guard_discount) and the browser (approvals/discount-math.ts dealValuePaisa), so the Cancel / Discount dialogs show what the server expects (also fixes a 409 CANCEL_CHANGED on deals with choice extras since 3.2). Old cancellations unchanged. Migration 202612310060. Contract docs/engineering/mahir-3.3a-deal-cancel-addons-contract.md.
 - **Mahir slice 5.5 wastage** (cca9d8d, 2026-12-18; Phase 5 design OK; PKQ-111 CONFIRMED): Stock → Wastage page: kinds raw item, WIP batch item, food (menu size, raw reduced by its recipe in force for a chosen order type, Dine-in default); location, quantity, reason (fixed list: Kharab, Gir gaya, Expiry, Jal gaya, Doosri), note; Kitchen login (its kitchen + its freezers) / Store Keeper (store) / Owner, Manager (any) record; Owner / Manager approve or reject (their own entries approve on save, DEFAULT); stock moves only at approval (new ledger type WASTAGE), one transaction, idempotent; count cover: only a FINALISED count counted after the entry covers it (no movement, no double cut); approval refused 409 WASTAGE_COUNT_OPEN while an open count counted the item; value (last purchase rate / batch unit cost) only with purchase.view; list with filters, CSV export (shared platform/text/csv.ts), "wastage waiting" notification, live type WASTAGE; old POS-5 spare-wasted rows read-only via POS view pos_spare_wastage_read (MODULE-BOUNDARIES line added). New permissions wastage.view / wastage.record / wastage.approve. One shared below-zero switch outflow-stock.ts (allow) for 5.4 / 5.5 while the owner card is open. Migration 202612310070. Contract docs/engineering/mahir-5.5-wastage-contract.md.
+- **Mahir slice 5.2 recipe tools** (9cbe33b, 2026-12-18): recipe groups per branch (named list sharing one generic branch-named-list code with Item categories — moved, not copied; Item category behaviour unchanged), group set on a recipe head through insert-only menu_recipe_group_assignment (no new version, no approval; DEFAULT), group filter on menu and batch lists; Scale % in the editor (half-up to 6 decimals, saved as a normal version with approval); Copy from any recipe (order types only menu→menu, waste % only batch→batch; batch copy multiplies output, keeps extra cost); CSV import of menu and batch recipes through the data-import module (Owner only, data.import; same RecipeService.save path; all-or-nothing per file; existing recipes skipped as ALREADY_EXISTS; xlsx not supported without a new dependency — save Excel as CSV UTF-8). PKQ-75 "no import" superseded by the parity roadmap. Migration 202612310090. Contract docs/engineering/mahir-5.2-recipe-tools-contract.md.
 
 **Built, in final review / waiting to merge:** nothing.
 
-**Next (parallel chats, no fixed limit — PKQ-106, 2026-12-18; order = ERP-ROADMAP section 4a):** threads running: Counter (Phase 1, 1.8 next), Order lists (Phase 2 done: 2.2–2.8; small follow-ups only), Menu (Phase 3: 3.1–3.3 done; next 3.4 food timing, then 3.5 changes + undo, 3.6 bulk edit / price groups, 3.7 export / import; 3.8 QR after the trial), Stock and purchase (Phase 4: 4.1 done; next 4.2 purchase bill), Recipes and wastage (Phase 5: 5.1, 5.3, 5.5 done; next 5.4 production (owner cards open: several Manual outputs and cost split; below-zero inputs), then 5.2 tools and 5.6 label setting); held: Phases 6–12.
+**Next (parallel chats, no fixed limit — PKQ-106, 2026-12-18; order = ERP-ROADMAP section 4a):** threads running: Counter (Phase 1, 1.8 next), Order lists (Phase 2 done: 2.2–2.8; small follow-ups only), Menu (Phase 3: 3.1–3.3 done; next 3.4 food timing, then 3.5 changes + undo, 3.6 bulk edit / price groups, 3.7 export / import; 3.8 QR after the trial), Stock and purchase (Phase 4: 4.1 done; next 4.2 purchase bill), Recipes and wastage (Phase 5: 5.1, 5.2, 5.3, 5.5 done; next 5.4 production (owner cards open: several Manual outputs and cost split; below-zero inputs), then 5.2 tools and 5.6 label setting); held: Phases 6–12.
 0. Phase 0 done: AGENTS.md parity bullet merged (2eb03fe, owner approved 2026-12-17 "Haan, dono daal do"; reviewer PASS); owner pastes the new project-instructions text himself (given in thread "Redesign cashier POS screen"); project instructions updated; owner said "kam shoror kro" (coding started). Baseline on b0098f2: backend 1854/1855 (flaky: pos-approvals-postgres.test.ts:173 regex /1200|price/ matches a random UUID; fix with word boundaries), frontend 1403.
 1. Phase 1 POS and Counter: 1.1–1.6 done; next 1.7 Place Order, Place & Print, Quick Order, then 1.8–1.11 ( continues PKQ-87 Parts 2–4: Hold → 1.6, Pay in Bank → 1.9, discount → 1.8). Each slice: Mahir screen list → design artifact → owner OK → contract → build.
 2. Phase 2 order lists and KDS: 2.1 done; next 2.2 Cancelled and type-wise lists → Phase 4 stock/purchase → Phase 5 recipe/production/wastage → installation and store trial (PKQ-88) → Phases 3, 6–12.
@@ -62,7 +63,28 @@ _Updated by the Master after every merge. Last update: 2026-12-18 (Mahir slice 5
 
 
 
+
 ---
+
+Date: 2026-12-18. Branch `feat/mahir-5-recipe-production` (contract 174a12d → build 9cbe33b). Authority: ERP-ROADMAP 4a Phase 5; design OK "ok start". Merge under AGENTS.md by the Master.
+
+## What
+
+- Backend: migration 202612310090_inventory_recipe_tools.sql (+Down, refuses with data), grants, shared branch-named-list (domain / service / persistence / routes) with Item categories as one configuration, recipe-group.ts, evaluate-recipes.ts (import), templates + README section.
+- Frontend: catalog-settings/categories named-list.ts (shared panel / dialog), recipes RecipeGroups.tsx, ScaleDialog.tsx, CopyFromDialog / editor / list changes, data-import kinds menu_recipes / batch_recipes, public/import-templates.
+- Docs: contract 5.2.
+
+## Verification and review
+
+Node 24, throwaway PostgreSQL 16. 9cbe33b: backend unit 1293, integration 1015/1015 serial, db:reference --check up to date, frontend 1757, typecheck / lint / build. Combined QA + Security (not money) PASS WITH NOTES (1 NIT, 3 NOTE; mutation checks caught). Reviewers are Claude too (same provider).
+
+## Notes / later
+
+- Batch-to-batch copy multiplies the output but keeps extra cost, so unit cost changes — owner to know.
+- Demo loader skips the recipe import kinds (demo set has no menu).
+- Owner to check on the test copy (needs migrations up to 202612310090, owner approval).
+
+## Previous handoff — Mahir slice 5.5 wastage — fast-forwarded to main cca9d8d
 
 Date: 2026-12-18. Branch `feat/mahir-5-recipe-production` (contract c7aa3a5 → build cb1ecf1 → main merges e2d9aa1 / 383cf68 → review MAJOR fix 99500de → main merge cca9d8d). Authority: ERP-ROADMAP 4a Phase 5; PKQ-111. Merge under AGENTS.md by the Master.
 
@@ -81,22 +103,3 @@ Node 24, throwaway PostgreSQL 16 (superuser role). 383cf68: backend unit 1277, i
 - For the owner: a wastage entry written after the night count for a loss before it is still cut twice (rule as written in the contract).
 - Wastage value uses the last purchase rate / batch unit cost; Stock 4.1 added an average-cost reader (item-cost-read-contract.ts) — switching recipes / wastage value to average cost is a later decision.
 - Owner to check on the test copy (needs migrations up to 202612310070 there, owner approval).
-
-## Previous handoff — Mahir slice 3.3a deal cancel includes parts' add-ons (PKQ-115) — fast-forwarded to main 1e6dfc7
-
-Date: 2026-12-18. Branch `feat/mahir-3-menu` (backend + frontend be91a46 → PKQ-115 record 685d45f → main merge 1e6dfc7). Authority: owner answer PKQ-115 (typed by the member Anas, relayed by the coordinator). Merge under AGENTS.md by the Master.
-
-## What
-
-- Migration 202612310060_deal_cancel_addons.sql (+Down restores the 3.2 bodies exactly): pos_guard_discount and pos_guard_cancellation_line value a DEAL_PART at (unit_price + addons_unit_total) × quantity. No table, grant or permission change.
-- Backend cancelLineValue / dealValue (pos5-sql.ts), cancel-write.ts; frontend discount-math.ts dealValuePaisa, CancelDialog, DiscountDialog. PKQ-115 row in OWNER-QUESTIONS.md.
-
-## Verification and review
-
-Money change: separate QA (PASS: backend unit 1265, integration 975/976 with the pos-approvals flake passing on rerun, frontend 1713; own probes with deal qty 2, mixed discount + cancel; 4 mutations killed) and Security (PASS: guards identical except the formula, no SECURITY / grant change, no over-refund possible) on 685d45f; combined re-check PASS on 1e6dfc7 after main (Counter cleanup) was merged in: unit 1265, integration 977, frontend 1715. Reviewers are Claude agents like the implementers.
-
-## Notes / later
-
-- A cancel approval asked before this migration for a deal with add-ons is refused as CANCEL_CHANGED; the cashier asks again (switch-over only).
-- Day report R4 (item-wise) still values a deal at the deal price only (parts' extras / add-ons not in item value, same on sold and cancelled sides); a question for the owner only if he wants them there.
-- The 3.3 security note (sum of group mins > 10 makes an item unsellable) is still open for a later 3.x slice.

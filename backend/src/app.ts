@@ -27,7 +27,7 @@ import { SupplierService } from './inventory/application/supplier-service.js';
 import type { PurchaseRecordRepository } from './inventory/application/purchase-record-repository.js';
 import { PurchaseRecordService } from './inventory/application/purchase-record-service.js';
 import { registerItemRoutes } from './inventory/api/item-routes.js';
-import { ItemCategoryService } from './inventory/application/item-category-service.js';
+import { itemCategoryService } from './inventory/application/item-category-service.js';
 import { registerItemCategoryRoutes } from './inventory/api/item-category-routes.js';
 import { registerReorderRoutes } from './inventory/api/reorder-routes.js';
 import { registerUomRoutes } from './inventory/api/uom-routes.js';
@@ -252,7 +252,7 @@ export function buildApp(options: AppOptions) {
   };
   registerItemRoutes(app, services.items, authProvider);
   // Mahir 4.1 (contract 5.1, 5.4): categories (on the item repository's pool) and the reorder list.
-  registerItemCategoryRoutes(app, new ItemCategoryService(options.repository.categories ?? null), authProvider);
+  registerItemCategoryRoutes(app, itemCategoryService(options.repository.categories ?? null), authProvider);
   registerReorderRoutes(app, services.items, authProvider);
   registerUomRoutes(app, services.uoms, authProvider);
   registerBrandRoutes(app, services.brands, authProvider);
@@ -304,7 +304,12 @@ export function buildApp(options: AppOptions) {
     registerPosPaymentRoutes(app, options.posPaymentRepository, authProvider, approverVerifier);
   }
   if (options.importRepository) {
-    registerImportRoutes(app, new ImportService(options.importRepository, services), authProvider);
+    // 5.2: recipe imports save through the recipe service on the same pool (recipeRepository); without it they fail loudly.
+    const recipes = options.recipeRepository ? new RecipeService(options.recipeRepository) : {
+      save: () => Promise.reject(new Error('Recipes are not available in this application')),
+      setGroup: () => Promise.reject(new Error('Recipes are not available in this application')),
+    };
+    registerImportRoutes(app, new ImportService(options.importRepository, { ...services, recipes }), authProvider);
   }
   if (options.notifications) {
     // With an injected test provider the identity stream check would not know its users.

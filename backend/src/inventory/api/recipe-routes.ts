@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import type { AuthContextProvider } from '../../auth/context.js';
 import { requireAuthenticated } from '../../auth/context.js';
 import type { RecipeService } from '../application/recipe-service.js';
+import { registerBranchNamedListRoutes } from './branch-named-list-routes.js';
 import { sendPage } from './paging-reply.js';
 
 /**
@@ -58,6 +59,19 @@ export function registerRecipeRoutes(app: FastifyInstance, service: RecipeServic
   app.get<{ Params: { id: string } }>('/api/inventory/batch-recipes/:id/versions', async (request, reply) => {
     const context = requireAuthenticated(await authProvider(request));
     return sendPage(reply, await service.versions('BATCH', request.params.id, request.query, context));
+  });
+
+  // 5.2 (mahir-5.2-recipe-tools-contract.md 3.1): recipe groups and the group of a recipe (no version, no approval).
+  registerBranchNamedListRoutes(app, '/api/inventory/recipe-groups', service.groups(), authProvider);
+
+  app.put<{ Params: { id: string } }>('/api/inventory/recipes/:id/group', async request => {
+    const context = requireAuthenticated(await authProvider(request));
+    return service.setGroup('MENU', request.params.id, request.body, context);
+  });
+
+  app.put<{ Params: { id: string } }>('/api/inventory/batch-recipes/:id/group', async request => {
+    const context = requireAuthenticated(await authProvider(request));
+    return service.setGroup('BATCH', request.params.id, request.body, context);
   });
 
   app.get<{ Params: { id: string } }>('/api/inventory/recipe-versions/:id', async request => {

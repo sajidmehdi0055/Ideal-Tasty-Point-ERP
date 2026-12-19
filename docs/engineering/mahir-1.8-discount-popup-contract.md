@@ -10,7 +10,7 @@ Money: **yes**. Security-relevant: **yes** (a password typed on another user's s
 ## 1. Scope (allowed files)
 
 Backend (engineer A):
-- New migration `backend/migrations/202612310090_pos_counter_discount_approval.sql` (section 5). (Renumbered from 202612280010, then 202612310060, at merges of main: above main's 202612310060_deal_cancel_addons; 0070 and 0080 are reserved for Recipe slices 5.5 and 5.4.)
+- New migration `backend/migrations/202612310100_pos_counter_discount_approval.sql` (section 5). (Renumbered from 202612280010, then 202612310060, then 202612310090, at merges of main: above main's 202612310090_inventory_recipe_tools (Recipe slice 5.2); 0070 is Recipe slice 5.5 and 0080 is reserved for Recipe slice 5.4.)
 - `backend/src/identity/application/auth-service.ts` (`verifyApprover`, section 4), `backend/src/identity/api/register-identity.ts` (expose it), `backend/src/identity/domain/user.ts` (export the credential field schemas if they are not exported already).
 - `backend/src/http/session-rate-limit.ts`: add `SlidingWindowLimiter.peek(key)`, a read-only "would `hit` allow?". This is a shared file; the change only adds that method.
 - `backend/src/pos/domain/approval-schemas.ts` (`approverSchema`, `withoutApproverPassword`), `backend/src/pos/domain/order-schemas.ts` (`discount.approver`).
@@ -66,7 +66,7 @@ Policy view: this is the owner's PKQ-91 ("manager password") built on the existi
 
 ## 5. Database
 
-One migration, `202612310090_pos_counter_discount_approval.sql`. It is additive: no row is written or rewritten, and no new table or grant is added (`runtime-grants.sql` unchanged). `DROP CONSTRAINT` here only replaces a CHECK with a wider one in the same statement. It deletes no data.
+One migration, `202612310100_pos_counter_discount_approval.sql`. It is additive: no row is written or rewritten, and no new table or grant is added (`runtime-grants.sql` unchanged). `DROP CONSTRAINT` here only replaces a CHECK with a wider one in the same statement. It deletes no data.
 
 ```sql
 -- Up Migration

@@ -1,10 +1,11 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { requirePermission, type AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import type { BrandService } from '../../inventory/application/brand-service.js';
 import type { ItemService } from '../../inventory/application/item-service.js';
 import type { PackVariantService } from '../../inventory/application/pack-variant-service.js';
+import type { RecipeService } from '../../inventory/application/recipe-service.js';
 import type { StockLocationService } from '../../inventory/application/stock-location-service.js';
 import type { StockService } from '../../inventory/application/stock-service.js';
 import type { SupplierService } from '../../inventory/application/supplier-service.js';
@@ -23,6 +24,8 @@ export interface ImportTargets {
   items: Pick<ItemService, 'create'>;
   packVariants: Pick<PackVariantService, 'create'>;
   stock: Pick<StockService, 'createOpening'>;
+  /** 5.2: recipes are saved through the screen's own save (approval rule included), then given their group. */
+  recipes: Pick<RecipeService, 'save' | 'setGroup'>;
 }
 
 const fileNameSchema = z.string().trim().min(1).max(255)
@@ -127,8 +130,10 @@ export class ImportService {
       const toInsert = rows.filter(row => row.status === 'NEW' || row.status === 'POSSIBLE_DUPLICATE');
       const createdLocations = new Map<number, string>();
       for (const row of toInsert) {
+        // 5.2: a recipe's command is on its first row; its other rows (also counted as new) have none.
+        if (!row.command) continue;
         try {
-          await this.insert(row.command!, auth, row.row, createdLocations);
+          await this.insert(row.command, auth, row.row, createdLocations);
         } catch (error) {
           // The transaction is rolled back; report which row failed and why.
           if (error instanceof AppError) {
@@ -159,6 +164,14 @@ export class ImportService {
       case 'items': await this.targets.items.create(command.body, auth); return;
       case 'pack_variants': await this.targets.packVariants.create(command.body, auth); return;
       case 'opening_stock': await this.targets.stock.createOpening(command.body, auth); return;
+      case 'menu_recipes':
+      case 'batch_recipes': {
+        // The import's own retry identity per recipe; base_version_id null: only first recipes are imported (ADR-0017).
+        const kind = command.kind === 'batch_recipes' ? 'BATCH' : 'MENU';
+        await this.targets.recipes.save(kind, command.target_id, command.body, `import-${randomUUID()}`, auth);
+        if (command.group_id !== null) await this.targets.recipes.setGroup(kind, command.target_id, { group_id: command.group_id }, auth);
+        return;
+      }
       case 'locations': {
         const parentId = command.parent === null ? undefined
           : 'id' in command.parent ? command.parent.id : createdLocations.get(command.parent.row);

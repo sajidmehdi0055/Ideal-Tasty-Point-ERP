@@ -5,6 +5,8 @@ import {
   batchRecipeSaveSchema, duplicateLines, recipeChangesQuerySchema, recipeDecisionSchema, recipeIdSchema, recipeListQuerySchema, recipeRatesQuerySchema,
   recipeSaveSchema, recipeVersionsQuerySchema, recipeWithdrawSchema, type RecipeSaveInput, type RecipeTargetRef,
 } from '../domain/recipe.js';
+import { RECIPE_GROUP_ERRORS, recipeGroupSetSchema, type RecipeGroup } from '../domain/recipe-group.js';
+import { BranchNamedListService } from './branch-named-list-service.js';
 import type { RecipeAccess, RecipeRepository } from './recipe-repository.js';
 
 const targetNotFound = () => new AppError(404, 'RECIPE_TARGET_NOT_FOUND', 'Menu size, add-on or WIP item not found');
@@ -103,6 +105,22 @@ export class RecipeService {
     const auth = requirePermission(context, 'recipe.manage');
     recipeWithdrawSchema.parse(body ?? {});
     return this.repository.withdraw(pathId(versionId, versionNotFound), auth, this.access(auth));
+  }
+
+  /**
+   * 5.2 (contract 3.1): set or clear the group of a recipe (size, add-on or batch); recipe.manage, no approval.
+   * Idempotent by value: the same group again answers it and writes nothing.
+   */
+  async setGroup(kind: RecipeTargetRef['kind'], targetId: unknown, body: unknown, context: unknown) {
+    const auth = requirePermission(context, 'recipe.manage');
+    const input = recipeGroupSetSchema.parse(body);
+    return this.repository.setGroup({ kind, id: pathId(targetId, targetNotFound) }, input.group_id, auth);
+  }
+
+  /** 5.2: the recipe groups list (recipe.view to see, recipe.manage to create, rename, switch off / on). */
+  groups(): BranchNamedListService<RecipeGroup> {
+    return new BranchNamedListService(this.repository.groups ?? null,
+      { label: 'Recipe groups', view: 'recipe.view', manage: 'recipe.manage', errors: RECIPE_GROUP_ERRORS });
   }
 
   /** 8.3: rates need recipe.view and purchase.view (403 without either). */

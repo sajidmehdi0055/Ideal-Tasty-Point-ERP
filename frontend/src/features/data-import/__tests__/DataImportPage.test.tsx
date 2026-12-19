@@ -148,7 +148,7 @@ describe('Data import — access', () => {
 });
 
 describe('Data import — steps', () => {
-  it('lists the seven kinds in import order with a template download each and the CSV UTF-8 hint', () => {
+  it('lists the nine kinds in import order with a template download each and the CSV UTF-8 hint', () => {
     renderPage();
     const steps = screen.getAllByTestId(/^step-/).map(element => element.getAttribute('data-testid'));
     expect(steps).toEqual([
@@ -159,11 +159,13 @@ describe('Data import — steps', () => {
       'step-items',
       'step-pack_variants',
       'step-opening_stock',
+      'step-menu_recipes',
+      'step-batch_recipes',
     ]);
     const link = screen.getByRole('link', { name: 'Download template: Pack variants' });
     expect(link).toHaveAttribute('href', '/import-templates/pack_variants.csv');
     expect(link).toHaveAttribute('download', 'pack_variants.csv');
-    expect(screen.getAllByRole('link', { name: /^Download template:/ })).toHaveLength(7);
+    expect(screen.getAllByRole('link', { name: /^Download template:/ })).toHaveLength(9);
     expect(screen.getAllByText(/CSV UTF-8 \(Comma delimited\)/).length).toBeGreaterThan(0);
     expect(screen.getByTestId('step-units')).toHaveAttribute('aria-current', 'step');
   });
@@ -459,5 +461,58 @@ describe('Data import — commit refused', () => {
     expect(await screen.findByText(SERVER_UNREACHABLE_MESSAGE)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Preview again' })).not.toBeInTheDocument();
     expect(importButton()).toBeEnabled();
+  });
+});
+
+describe('Data import — recipes (Mahir 5.2)', () => {
+  const RECIPE_PREVIEW: ImportPreview = {
+    kind: 'menu_recipes',
+    file_name: 'menu_recipes.csv',
+    file_sha256: 'f'.repeat(64),
+    checksum: CHECKSUM,
+    columns: ['menu_item', 'size', 'addon_group', 'addon', 'group', 'stock_item', 'quantity', 'unit', 'order_types'],
+    summary: { total: 3, new: 2, already_exists: 1, duplicate_in_file: 0, possible_duplicate: 0, error: 0 },
+    rows: [
+      { row: 2, status: 'NEW', values: { menu_item: 'Tikka Pizza', size: 'Large', group: 'Pizza', stock_item: 'Cheese', quantity: '0.18', unit: 'kg' }, issues: [] },
+      { row: 3, status: 'NEW', values: { menu_item: 'Tikka Pizza', size: 'Large', stock_item: 'Pizza box', quantity: '1', order_types: 'TAKEAWAY' }, issues: [] },
+      {
+        row: 4,
+        status: 'ALREADY_EXISTS',
+        values: { menu_item: 'Zinger', size: 'Regular', stock_item: 'Bun', quantity: '1' },
+        issues: [{ field: null, message: 'Recipe already exists (v2); change it on the recipe screen' }],
+      },
+    ],
+  };
+
+  it('offers Menu recipes and Batch recipes after Opening stock, with their templates', () => {
+    renderPage();
+    expect(screen.getByRole('link', { name: 'Download template: Menu recipes' })).toHaveAttribute('href', '/import-templates/menu_recipes.csv');
+    expect(screen.getByRole('link', { name: 'Download template: Batch recipes' })).toHaveAttribute('href', '/import-templates/batch_recipes.csv');
+  });
+
+  it('?kind=batch_recipes (from the recipe list) opens that step; an unknown kind falls back to Units', () => {
+    const first = renderWithAuth(<DataImportPage />, { route: '/admin/import?kind=batch_recipes' });
+    expect(screen.getByLabelText('What does the file hold?')).toHaveValue('batch_recipes');
+    expect(screen.getByTestId('step-batch_recipes')).toHaveAttribute('aria-current', 'step');
+    first.unmount();
+    renderWithAuth(<DataImportPage />, { route: '/admin/import?kind=nonsense' });
+    expect(screen.getByLabelText('What does the file hold?')).toHaveValue('units');
+  });
+
+  it('previews a menu recipe file: line columns, recipe-line nouns, commit with the checksum', async () => {
+    routes[`POST ${PREVIEW_URL}`] = () => jsonResponse(RECIPE_PREVIEW);
+    routes[`POST ${COMMIT_URL}`] = () => jsonResponse({ ...BATCH, kind: 'menu_recipes', file_name: 'menu_recipes.csv', rows_total: 3, rows_new: 2, rows_skipped: 1 }, 201);
+    renderWithAuth(<DataImportPage />, { route: '/admin/import?kind=menu_recipes' });
+    await chooseFile(csvFile('menu_item,size,addon_group,addon,group,stock_item,quantity,unit,order_types\n', 'menu_recipes.csv'));
+    await userEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    const table = await screen.findByRole('table', { name: 'Preview rows' });
+    expect(within(table).getByRole('columnheader', { name: 'stock_item' })).toBeInTheDocument();
+    expect(within(table).getByText('Recipe already exists (v2); change it on the recipe screen')).toBeInTheDocument();
+    expect(screen.getByText('Ready: 2 recipe lines will be added, 1 row skipped.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Import 2 recipe lines' }));
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Import' }));
+    expect(await screen.findByText('Menu recipes imported: 2 recipe lines added, 1 row skipped')).toBeInTheDocument();
+    expect(bodyOf(COMMIT_URL)).toMatchObject({ kind: 'menu_recipes', checksum: CHECKSUM });
+    expect(screen.getByRole('button', { name: 'Next: Batch recipes' })).toBeInTheDocument();
   });
 });

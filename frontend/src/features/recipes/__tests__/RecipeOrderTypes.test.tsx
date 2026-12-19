@@ -142,7 +142,7 @@ describe('Recipe line order types (Mahir 5.1)', () => {
     await user.click(await screen.findByRole('button', { name: 'Copy from…' }));
     const dialog = await screen.findByRole('dialog');
     await user.click(await within(dialog).findByRole('button', { name: /Tikka Pizza · Medium/ }));
-    await user.click(within(dialog).getByRole('button', { name: 'Replace lines' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Replace recipe' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(screen.getByRole('button', { name: 'Order types, line 2: Takeaway, Delivery' })).toBeInTheDocument();
   });

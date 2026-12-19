@@ -1,5 +1,24 @@
 # Handoff Archive
 
+## Mahir slice 3.3a deal cancel includes parts' add-ons (PKQ-115) — fast-forwarded to main 1e6dfc7
+
+Date: 2026-12-18. Branch `feat/mahir-3-menu` (backend + frontend be91a46 → PKQ-115 record 685d45f → main merge 1e6dfc7). Authority: owner answer PKQ-115 (typed by the member Anas, relayed by the coordinator). Merge under AGENTS.md by the Master.
+
+## What
+
+- Migration 202612310060_deal_cancel_addons.sql (+Down restores the 3.2 bodies exactly): pos_guard_discount and pos_guard_cancellation_line value a DEAL_PART at (unit_price + addons_unit_total) × quantity. No table, grant or permission change.
+- Backend cancelLineValue / dealValue (pos5-sql.ts), cancel-write.ts; frontend discount-math.ts dealValuePaisa, CancelDialog, DiscountDialog. PKQ-115 row in OWNER-QUESTIONS.md.
+
+## Verification and review
+
+Money change: separate QA (PASS: backend unit 1265, integration 975/976 with the pos-approvals flake passing on rerun, frontend 1713; own probes with deal qty 2, mixed discount + cancel; 4 mutations killed) and Security (PASS: guards identical except the formula, no SECURITY / grant change, no over-refund possible) on 685d45f; combined re-check PASS on 1e6dfc7 after main (Counter cleanup) was merged in: unit 1265, integration 977, frontend 1715. Reviewers are Claude agents like the implementers.
+
+## Notes / later
+
+- A cancel approval asked before this migration for a deal with add-ons is refused as CANCEL_CHANGED; the cashier asks again (switch-over only).
+- Day report R4 (item-wise) still values a deal at the deal price only (parts' extras / add-ons not in item value, same on sold and cancelled sides); a question for the owner only if he wants them there.
+- The 3.3 security note (sum of group mins > 10 makes an item unsellable) is still open for a later 3.x slice.
+
 ## Duplicate-code cleanup (old Done tab removed) — fast-forwarded to main 47b19d1
 
 Date: 2026-12-18. Branch `chore/dup-code-cleanup` (build bf7def1 → main merge 549f4d0 → review MINORs 99c5d47 → main merge 47b19d1 (3.3)). Authority: owner "han kr kr do sf" (Anas, 23:08) on the audit offer in thread "Build Mahir-style Counter (Phase 1)". Merge under AGENTS.md by the Master.

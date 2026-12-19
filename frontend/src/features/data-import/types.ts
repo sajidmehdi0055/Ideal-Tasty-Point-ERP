@@ -1,6 +1,15 @@
 /** Types from docs/engineering/import-contract.md (ADR-0017 D-01). */
 
-export type ImportKind = 'units' | 'brands' | 'suppliers' | 'locations' | 'items' | 'pack_variants' | 'opening_stock';
+export type ImportKind =
+  | 'units'
+  | 'brands'
+  | 'suppliers'
+  | 'locations'
+  | 'items'
+  | 'pack_variants'
+  | 'opening_stock'
+  | 'menu_recipes'
+  | 'batch_recipes';
 export type RowStatus = 'NEW' | 'ALREADY_EXISTS' | 'DUPLICATE_IN_FILE' | 'POSSIBLE_DUPLICATE' | 'ERROR';
 
 export interface ImportIssue {
@@ -100,7 +109,24 @@ export const IMPORT_STEPS: readonly ImportStep[] = [
     noun: ['opening stock row', 'opening stock rows'],
     hint: 'Starting quantity of an item at a location, in its base unit.',
   },
+  // Mahir 5.2 (mahir-5.2-recipe-tools-contract.md 3.3): one row = one recipe line; first recipes only.
+  {
+    kind: 'menu_recipes',
+    label: 'Menu recipes',
+    noun: ['recipe line', 'recipe lines'],
+    hint: 'Recipe lines of menu sizes and add-ons: stock item and quantity per line. Recipes that already exist are skipped.',
+  },
+  {
+    kind: 'batch_recipes',
+    label: 'Batch recipes',
+    noun: ['recipe line', 'recipe lines'],
+    hint: 'Batch recipes of WIP items: output per batch, then stock item, quantity and waste % per line.',
+  },
 ];
+
+export function isImportKind(value: string | null): value is ImportKind {
+  return IMPORT_STEPS.some(step => step.kind === value);
+}
 
 export function stepFor(kind: ImportKind): ImportStep {
   return IMPORT_STEPS.find(step => step.kind === kind) ?? IMPORT_STEPS[0]!;
