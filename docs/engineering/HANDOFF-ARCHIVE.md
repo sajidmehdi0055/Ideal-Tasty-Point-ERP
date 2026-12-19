@@ -1,5 +1,25 @@
 # Handoff Archive
 
+## Mahir slice 5.5 wastage — fast-forwarded to main cca9d8d
+
+Date: 2026-12-18. Branch `feat/mahir-5-recipe-production` (contract c7aa3a5 → build cb1ecf1 → main merges e2d9aa1 / 383cf68 → review MAJOR fix 99500de → main merge cca9d8d). Authority: ERP-ROADMAP 4a Phase 5; PKQ-111. Merge under AGENTS.md by the Master.
+
+## What
+
+- Backend: migration 202612310070_inventory_wastage.sql (+Down), wastage domain / service / repository / routes / events, recipe-totals.ts, outflow-stock.ts (shared below-zero switch), platform/text/csv.ts (CSV rules moved, not copied), lockStockPairs / appendMovement moved to shared stock code, permissions, notification template, live writer.
+- Frontend: features/stock/wastage/* (page, form, detail, reject dialog), RecipeTargetSearch.tsx, downloadCsv / saveDownload moved to lib/api-client.ts (POS CSV screens reuse it).
+- Docs: contract 5.5, MODULE-BOUNDARIES line for pos_spare_wastage_read.
+
+## Verification and review
+
+Node 24, throwaway PostgreSQL 16 (superuser role). 383cf68: backend unit 1277, integration 992/992 serial, frontend 1730; combined QA + Security FAIL (MAJOR: cancelled count left approved wastage uncut) + 2 NIT. Fix 99500de. Head cca9d8d: backend unit 1280, integration 1004/1004, frontend 1734, typecheck / lint / build; combined re-check PASS (probe re-run, mutation caught). Reviewers are Claude too (same provider).
+
+## Notes / later
+
+- For the owner: a wastage entry written after the night count for a loss before it is still cut twice (rule as written in the contract).
+- Wastage value uses the last purchase rate / batch unit cost; Stock 4.1 added an average-cost reader (item-cost-read-contract.ts) — switching recipes / wastage value to average cost is a later decision.
+- Owner to check on the test copy (needs migrations up to 202612310070 there, owner approval).
+
 ## Mahir slice 3.3a deal cancel includes parts' add-ons (PKQ-115) — fast-forwarded to main 1e6dfc7
 
 Date: 2026-12-18. Branch `feat/mahir-3-menu` (backend + frontend be91a46 → PKQ-115 record 685d45f → main merge 1e6dfc7). Authority: owner answer PKQ-115 (typed by the member Anas, relayed by the coordinator). Merge under AGENTS.md by the Master.
