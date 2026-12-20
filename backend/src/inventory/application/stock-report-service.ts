@@ -23,8 +23,10 @@ const stockValueCells = (line: StockValueLine): Cell[] => [
 
 const COST_HISTORY_COLUMNS = ['time', 'source', 'item_code', 'item_name', 'unit', 'receipt_date', 'gr_number', 'return_number', 'supplier', 'location',
   'stock_before', 'average_before', 'quantity', 'rate', 'average_after', 'user'] as const;
+/** "2026-12-21 01:00:00" in Karachi time, the day the report goes by (the ISO instant would read as the UTC day in Excel). */
+const karachiTime = (iso: string) => new Date(iso).toLocaleString('sv-SE', { timeZone: 'Asia/Karachi' });
 const costHistoryCells = (row: CostHistoryReportRow): Cell[] => [
-  text(row.created_at), text(row.source), text(row.item_code), text(row.item_name), text(row.base_uom), text(row.receipt_date), text(row.gr_number),
+  text(karachiTime(row.created_at)), text(row.source), text(row.item_code), text(row.item_name), text(row.base_uom), text(row.receipt_date), text(row.gr_number),
   text(row.return_number), text(row.supplier_name), text(row.location_name), num(row.stock_before), num(row.avg_before), num(row.quantity),
   num(row.unit_rate), num(row.avg_after), text(row.actor_name),
 ];
@@ -76,7 +78,9 @@ export class StockReportService {
     return { filename: 'average-cost-history.csv', body: csvFile(COST_HISTORY_COLUMNS, page.rows.map(costHistoryCells)) };
   }
 
-  async costHistoryUsers(context: unknown) {
-    return this.repository().costHistoryUsers(this.costAuth(context).auth);
+  async costHistoryUsers(context: unknown, rawQuery: unknown) {
+    const { auth } = this.costAuth(context);
+    z.object({}).strict().parse(rawQuery ?? {});
+    return this.repository().costHistoryUsers(auth);
   }
 }

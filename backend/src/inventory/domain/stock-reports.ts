@@ -74,7 +74,8 @@ const costHistoryFilters = {
   search: searchParam.optional(),
   location_id: z.uuid().optional(),
   source: z.enum(COST_HISTORY_SOURCES).optional(),
-  user_id: z.uuid().optional(),
+  /** Compared as text with actor_id, which is stored in lower case. */
+  user_id: z.uuid().toLowerCase().optional(),
   date_from: dateParam.optional(),
   date_to: dateParam.optional(),
 };

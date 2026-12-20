@@ -258,6 +258,7 @@ describe('Average cost history', () => {
     expect(await ids(`&location_id=${store}`)).toEqual([rows[2]!.id]);
     expect(await ids('&source=PURCHASE_RETURN')).toEqual([rows[0]!.id]);
     expect(await ids(`&user_id=${h.users.Manager!.id}`)).toEqual([rows[2]!.id]);
+    expect(await ids(`&user_id=${h.users.Manager!.id.toUpperCase()}`)).toEqual([rows[2]!.id]);
     expect(await ids(`&date_from=${today}&date_to=${today}`)).toHaveLength(3);
     expect(await ids(`&date_from=${day(1)}`)).toEqual([]);
     expect(await ids(`&date_to=${day(-1)}`)).toEqual([]);
@@ -281,7 +282,7 @@ describe('Average cost history', () => {
     expect(perItem[0].supplier_name).toBe(rows[0]!.supplier_name);
   });
 
-  it('a day runs from 12 to 12 in Karachi (PKQ-155)', async () => {
+  it('a day runs from 12 to 12 in Karachi (PKQ-164)', async () => {
     const { item, line } = await product();
     await receive([line('1', '10')]);
     const shift = (time: string) => raw('UPDATE item_cost_history SET created_at = $2 WHERE item_id = $1', [item.id, time]);
@@ -289,6 +290,8 @@ describe('Average cost history', () => {
     await shift(`${day(-2)}T23:59:59.999999+05:00`);
     expect([await on(day(-2)), await on(day(-1))]).toEqual([1, 0]);
     await shift(`${day(-1)}T00:00:00+05:00`);
+    // The file shows the same day as the report, not the UTC day before.
+    expect((await h.ok('Owner', 'GET', `${HISTORY}/export.csv${of(item)}`)).body.split('\r\n')[1]).toMatch(new RegExp(`^${day(-1)} 00:00:00,RECEIPT,`));
     expect([await on(day(-2)), await on(day(-1))]).toEqual([0, 1]);
   });
 
@@ -305,6 +308,7 @@ describe('Average cost history', () => {
     expect(cook.length).toBeGreaterThan(0);
     expect(cook.every(r => [kitchen, freezer].includes(r.location_id))).toBe(true);
     expect((await h.call('Cook', 'GET', `${HISTORY}?location_id=${store}`)).statusCode).toBe(404);
+    expect((await h.call('Owner', 'GET', `${HISTORY}/users?x=1`)).statusCode).toBe(400);
     for (const query of [`?date_from=${today}&date_to=${day(-1)}`, '?source=SALE', '?cursor=abc', '?x=1', '?user_id=1']) {
       expect([query, (await h.call('Owner', 'GET', `${HISTORY}${query}`)).statusCode]).toEqual([query, 400]);
     }

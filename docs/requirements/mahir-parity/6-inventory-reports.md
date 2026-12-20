@@ -2,7 +2,7 @@
 
 Source: read-only review of Mahir RMS on 2026-12-20 (two passes; the second opened the result tables of the five reports marked ✔). Features only, our own words; no Mahir code, text, picture or data. Roadmap: [ERP-ROADMAP](../../engineering/ERP-ROADMAP.md) section 4a, Phase 6.
 
-Status: screen list (step 1) and design of slice 6.1 (step 2, Design artifact "Phase 6.1: Stock value aur average cost history design", https://claude.ai/artifact/NBZV2RhyzRr79LJqYwYE4w). **Design approved by the owner on 2026-12-20 (PKQ-155); build contract [mahir-6.1-stock-value-contract.md](../../engineering/mahir-6.1-stock-value-contract.md).** This file replaces the draft of the same name on the unmerged branch `feat/mahir-6-inventory-reports`.
+Status: screen list (step 1) and design of slice 6.1 (step 2, Design artifact "Phase 6.1: Stock value aur average cost history design", https://claude.ai/artifact/NBZV2RhyzRr79LJqYwYE4w). **Design approved by the owner on 2026-12-20 (PKQ-164); build contract [mahir-6.1-stock-value-contract.md](../../engineering/mahir-6.1-stock-value-contract.md).** This file replaces the draft of the same name on the unmerged branch `feat/mahir-6-inventory-reports`.
 
 Phase 6 is read-only: no report changes stock, cost or a bill.
 
@@ -73,7 +73,7 @@ The other reports' filters are in the Project doc `claude/PHASE-6-INVENTORY-REPO
 
 | No. | Question | Recommended | Answer |
 |---|---|---|---|
-| Q-1 | Mahir shows selling price and possible profit per stock item. Our raw items have no selling price. Leave these columns out? | Leave out; profit per dish comes in Food cost (6.5) | Leave out (PKQ-155) |
-| Q-2 | What is a "day" in the stock reports? | The restaurant's day, from day start to day close | The calendar day, 12 to 12 (PKQ-155); may become a setting later |
+| Q-1 | Mahir shows selling price and possible profit per stock item. Our raw items have no selling price. Leave these columns out? | Leave out; profit per dish comes in Food cost (6.5) | Leave out (PKQ-164) |
+| Q-2 | What is a "day" in the stock reports? | The restaurant's day, from day start to day close | The calendar day, 12 to 12 (PKQ-164); may become a setting later |
 
 Asked later, with their slices: who sees food cost and margin, target food cost %, which price comes first (6.5); variance limit (6.6).
