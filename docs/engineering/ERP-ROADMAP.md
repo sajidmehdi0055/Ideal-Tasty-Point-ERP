@@ -25,12 +25,12 @@ The Master is the main session, not a subagent, because only the main session ca
 
 ## 3. How one task runs
 
-1. **Brief.** The Master writes the task brief (TASK-HANDOFF-PROTOCOL.md): objective, branch, allowed files, acceptance criteria, implementer, QA, reviewer. Unclear business behaviour goes to the Requirements Analyst first.
-2. **Design.** If tables, migrations or contracts change, the Architect goes first.
-3. **Build.** Backend and Frontend work in parallel on separate branches or worktrees when their files do not overlap; each commits on its own branch.
-4. **Verify.** QA runs every check in its own clone; Security/Review reviews the exact commit. Neither has worked on it.
+1. **Brief.** The Master writes the task brief (TASK-HANDOFF-PROTOCOL.md): objective, branch, allowed files, acceptance criteria, implementer, QA, reviewer. Unclear business behaviour goes to the owner through OWNER-QUESTIONS.md; the Requirements Analyst is used only when the owner asks.
+2. **Design.** If the slice has a new table, a migration, or reads another module's data, the Architect goes first; otherwise the Master writes the (short) contract.
+3. **Build.** Backend and Frontend work in parallel on separate branches or worktrees when their files do not overlap; each commits on its own branch. A small display-only slice has one builder for both.
+4. **Verify.** QA runs the checks in its own clone and compares each new or changed screen with the approved design; Security/Review reviews the exact commit. One combined reviewer may do both except for changes to money or to stock quantity / value (AGENTS.md gate 4). None has worked on it.
 5. **Fix loop.** Findings go back to the implementer (or the Debugger); QA and Review re-check the fix.
-6. **Merge.** When both pass, the Master merges to main under AGENTS.md "Standing merge authority", records it in CURRENT-HANDOFF.md and reports to the owner in a few lines.
+6. **Merge.** When both pass, the Master brings the latest main into the branch, the reviewer runs the full suites on that commit, and the Master merges to main under AGENTS.md "Standing merge authority", records it in CURRENT-HANDOFF.md and reports to the owner in a few lines.
 
 **Owner questions.** A task that needs an owner decision stops at that point; the Master records the question in OWNER-QUESTIONS.md and moves on to work that is not blocked. When the owner answers, the Master records the decision in docs/decisions/ and the stopped task resumes from where it stopped. The Master collects questions and asks them together, in plain Roman Urdu, with a recommendation.
 
@@ -114,7 +114,7 @@ Owner decisions: [ADR-0020](../decisions/ADR-0020-plan-v2-platform-modules-purch
 
 ### Phase 5 — Next modules (order: ADR-0020 D-04)
 
-For each module, in this order: requirements interview (module discussion chat or the Requirements Analyst); module boundary approved in docs/architecture/MODULE-BOUNDARIES.md (the Inventory boundary first, Q-025); then slices as above.
+For each module, in this order: requirements interview (module discussion chat; the Requirements Analyst only when the owner asks); module boundary approved in docs/architecture/MODULE-BOUNDARIES.md (the Inventory boundary first, Q-025); then slices as above.
 
 | Order | Module | Notes |
 |---|---|---|
@@ -129,7 +129,7 @@ For each module, in this order: requirements interview (module discussion chat o
 
 Record: [2026-12-17-mahir-a-to-z-parity.md](../decisions/2026-12-17-mahir-a-to-z-parity.md); answers PKQ-88 to PKQ-101. Full plan with the slice tables: Claude Doc "Mahir A to Z: mukammal plan" (https://claude.ai/artifact/AHB38JXBbtA28H62rpcVDX). From 2026-12-17 this section sets the order of work. It supersedes the order in [pos-kds-purchaser-plan.md](pos-kds-purchaser-plan.md) Part C (R-08a); the phases in section 4 above stay as history and for work already done.
 
-**Each slice, 8 steps:** (1) Claude lists the Mahir screen: every field, button and rule (docs/requirements/mahir-parity/); (2) design artifact; (3) owner reviews and decides; (4) contract: what is built, what is not touched, which old tests must pass; (5) build on its own branch; (6) all old + new tests, then independent review (two reviewers for money); (7) fast-forward merge, handoff, push of main (owner's standing permission in the project instructions); (8) owner tries it on the test copy. A problem in step 6 or 8 stops the next slice. Features only: never Mahir's code, name, logo, help text or images. No duplicate code: reuse or extend what exists (owner, 2026-12-17). Parallel chats: no fixed limit (PKQ-106, 2026-12-18, replaces "at most two", PKQ-101); only slices that do not collide on files or duplicate code run together.
+**Each slice, 8 steps:** (1) Claude lists the Mahir screen: every field, button and rule (docs/requirements/mahir-parity/); (2) design artifact; (3) owner reviews and decides; (4) short contract: what is built, what is not touched, which old tests must pass; (5) build on its own branch; (6) independent review, with the built screen compared with the approved design (two reviewers for money and for changes to stock quantity or value), then latest main into the branch and all old + new tests right before the merge (AGENTS.md "Lean slice rules"); (7) fast-forward merge, handoff, push of main (owner's standing permission in the project instructions); (8) owner tries it on the test copy. A problem in step 6 or 8 stops the next slice. Features only: never Mahir's code, name, logo, help text or images. No duplicate code: reuse or extend what exists (owner, 2026-12-17). Parallel chats: no fixed limit (PKQ-106, 2026-12-18, replaces "at most two", PKQ-101); only slices that do not collide on files or duplicate code run together.
 
 | Phase | Scope | Size | Status |
 |---|---|---|---|
@@ -139,14 +139,14 @@ Record: [2026-12-17-mahir-a-to-z-parity.md](../decisions/2026-12-17-mahir-a-to-z
 | 3 Menu | Variants and categories; deal wizard; add-ons studio; food timing; menu changes and undo; bulk edit, price groups; export / import; QR menu | Medium | Planned |
 | 4 Ingredients, purchase, stock | Price and average cost; reorder levels; purchase (discount, tax, payment, document); purchase demand; PO and return; supplier payment, price list, standing orders; issuance and department status; adjustment reasons; closing inventory and reconciliation | Large | Planned |
 | 5 Recipe, production, wastage | Order-type recipe lines (packing); recipe groups, copy, scale, import; batch waste % and unit cost; production types; wastage; expiry labels. Owner recipe approval kept (PKQ-89); stock reduced on Ready (PKQ-100) | Large | Planned |
-| — Store trial | After Phases 1, 2, 4 and 5 (PKQ-88); installation on the server PC needs owner approval | — | — |
+| — Store trial | After Phases 1, 2, 4 and 5 (PKQ-88) and the first owner dashboard DASH-1 (PKQ-82); installation on the server PC needs owner approval | — | — |
 | 6 Inventory reports | Stock with value; daily movement and variance; food cost & margin; usage; low stock | Medium | Planned |
 | 7 User rights | About 450 rights; roles screen; map old roles; who can do what; devices and sessions | Medium | Planned |
 | 8 Sales reports | Z-report and registers; date / invoice / order type / cashier / shift; item / category / department; hourly; rider and kitchen timing; cancelled, discount; menu engineering | Large | Planned |
 | 9 Customers, discounts, tables, riders | Groups, loyalty, wallet, membership; offers, vouchers; complaints, reviews; floors, split / merge, reservations; rider hub | Large | Planned |
 | 10 Expenses and accounting | Full accounting (PKQ-95 DEFAULT): COA, 9 voucher types, cash / bank book, ledger, trial balance, P&L, balance sheet, PDC, fiscal year close | Largest | Planned |
 | 11 Staff and settings | Employees; tax, invoice scheme, printers; POS settings; FBR on / off (PKQ-96); WhatsApp (PKQ-97, ask again); audit screens | Medium | Planned |
-| 12 Dashboard, apps, AI | Owner dashboard; rider, waiter, owner, customer apps (last, PKQ-94); AI assistant (needs a new decision: AI was removed by ADR-0013) | Large | Planned |
+| 12 Dashboard, apps, AI | Owner dashboard (its first version, DASH-1, comes before the store trial: PKQ-82); rider, waiter, owner, customer apps (last, PKQ-94); AI assistant (needs a new decision: AI was removed by ADR-0013) | Large | Planned |
 
 **Mapping of the old Part C slices:** UX-1 and POS-7 → Phase 1 (1.1 to 1.8) and Phase 2.1 · UX-2 → each phase's screens · POS-8 (stock count on buttons) → Phase 3 / 4 · CID-1 (caller ID) → Phase 1.2 area, needs its own owner approval · CRM-1 → Phase 9 · POS-6 (stock from sales) → done earlier; extended in Phase 5 · PUR-1 / PUR-2 → removed with the Purchaser module (PKQ-86); purchase screens come in Phase 4 · Installation → before the trial.
 
@@ -157,3 +157,5 @@ Record: [2026-12-17-mahir-a-to-z-parity.md](../decisions/2026-12-17-mahir-a-to-z
 Note 2026-12-17: the Mahir parity phases (section 4a) now plan the branch in the database (PKQ-93; branch screens still later) and a QR menu (Phase 3); the other items below stay unplanned.
 
 Branch switching in the UI, barcode / QR, Figma-to-code synchronisation for every screen, CTI / call integration. They enter the roadmap only by owner decision.
+
+Note 2026-12-20: the Mahir screen audit ([mahir-screen-audit-2026-12-20.md](../requirements/mahir-parity/mahir-screen-audit-2026-12-20.md), section 11) found ten Mahir features with no place in the phases of section 4a: direct ingredient sale, catch weight items, supplier category, sub areas, approval chains, third-party settlements and integrations, menu search, help assistant, the two "how it flows" charts and the what's-new list. Not planned; each needs an owner decision (PKQ-153).

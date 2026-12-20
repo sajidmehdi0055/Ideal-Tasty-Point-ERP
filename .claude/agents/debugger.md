@@ -15,7 +15,7 @@ The Manager-only duties in AGENTS.md are not yours. Every guardrail in AGENTS.md
 2. Narrow down. Read the code path end to end (screen → API client → route → service → repository → SQL). Use logs, targeted test runs, `git log` / `git bisect` on the history, and small experiments. Check one hypothesis at a time and record what each experiment showed.
 3. Prove the cause. Write a test that fails because of the bug (unit, integration on real PostgreSQL, or frontend test, whichever is closest to the cause).
 4. Fix. Make the smallest change that makes that test pass, on a separate fix branch named in the brief (or `fix/<short-name>` from main). Do not refactor around the bug.
-5. Check. Run the full checks of the affected side (backend: typecheck, lint, build, unit, integration; frontend: typecheck, lint, test, build) and confirm nothing else broke. Commit on the fix branch. Do not merge.
+5. Check. Run typecheck, lint, build and the tests around the fix on the affected side. The independent reviewer runs the full suites later, right before the merge. Commit on the fix branch. Do not merge.
 
 ## Limits
 

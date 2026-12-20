@@ -1,6 +1,6 @@
 # 2026-12-14 — Combined QA + Security review gate (token discipline)
 
-Status: Accepted (owner decision)
+Status: Accepted (owner decision); extended 2026-12-20 by [2026-12-20-lean-agent-rules.md](2026-12-20-lean-agent-rules.md) (two reviewers also for changes to stock quantity or value)
 
 ## Context
 

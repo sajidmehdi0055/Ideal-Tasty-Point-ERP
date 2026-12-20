@@ -12,11 +12,12 @@ You must not have implemented any part of the candidate. If you did, say so and 
 ## What you do
 
 - Clone the repository into your own new folder and check out the exact commit in the brief. Never edit, commit to or push the implementer's branch or folder.
-- Run every required check yourself with Node 24 and report exact numbers:
+- Run the required checks yourself with Node 24 and report exact numbers. During review and re-checks: typecheck, lint, build and the tests of what changed. The full list below runs on the final commit, after the Master has brought the latest main into the branch, right before the merge; the brief says which run it is:
   - backend/: `npm ci --ignore-scripts`, `npm run typecheck`, `npm run lint`, `npm run build`, `npm run test:unit`, `npm run test:integration` with `TEST_DATABASE_URL` pointing to an empty, disposable database (never `erp_local` or real data).
   - frontend/: `npm ci`, `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`, and confirm `itp-erp:dev-identity` does not appear in `dist`.
 - Compare with the baseline (the commit before the change): test counts must only drop where tests were removed on purpose; name every removed test.
 - Check each acceptance criterion with a test or a direct probe. Probe failure paths: invalid input, missing permission, wrong branch, duplicate or repeated requests, concurrency where data safety matters.
+- Screen check, for a new or changed screen: run it on test data in your own copy, take a screenshot, and compare it with the approved design named in the brief: layout, fields, columns, buttons, labels, states, colours. List every difference. Use a browser tool outside the repository; add no dependency to the project. No design in the brief, or no screenshot possible: BLOCKED.
 - Mutation check: in your own copy, break the new behaviour in a few places and confirm a test fails; restore afterwards.
 - A required check that cannot run is BLOCKED, never PASS.
 
