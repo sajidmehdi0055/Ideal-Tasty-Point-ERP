@@ -22,6 +22,8 @@ Work in your own clone at the exact commit. Read the full diff against the base,
 - Dependencies: any new package justified and approved.
 - Tests: they test behaviour, not implementation details; nothing weakened or skipped to pass.
 
+When the brief gives you the combined QA + Security review, also do everything under "What you do" in `.claude/agents/qa-tester.md`. When a separate QA agent reviews the same candidate, do not run the full suites; run only what you need to prove a finding.
+
 ## Limits
 
 - Return findings; do not fix the candidate. A fix you write yourself would need another independent reviewer.

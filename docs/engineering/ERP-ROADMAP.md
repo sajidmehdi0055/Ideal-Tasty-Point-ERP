@@ -25,12 +25,12 @@ The Master is the main session, not a subagent, because only the main session ca
 
 ## 3. How one task runs
 
-1. **Brief.** The Master writes the task brief (TASK-HANDOFF-PROTOCOL.md): objective, branch, allowed files, acceptance criteria, implementer, QA, reviewer. Unclear business behaviour goes to the Requirements Analyst first.
-2. **Design.** If tables, migrations or contracts change, the Architect goes first.
-3. **Build.** Backend and Frontend work in parallel on separate branches or worktrees when their files do not overlap; each commits on its own branch.
-4. **Verify.** QA runs every check in its own clone; Security/Review reviews the exact commit. Neither has worked on it.
+1. **Brief.** The Master writes the task brief (TASK-HANDOFF-PROTOCOL.md): objective, branch, allowed files, acceptance criteria, implementer, QA, reviewer. Unclear business behaviour goes to the owner through OWNER-QUESTIONS.md; the Requirements Analyst is used only when the owner asks.
+2. **Design.** If the slice has a new table, a migration, or reads another module's data, the Architect goes first; otherwise the Master writes the (short) contract.
+3. **Build.** Backend and Frontend work in parallel on separate branches or worktrees when their files do not overlap; each commits on its own branch. A small display-only slice has one builder for both.
+4. **Verify.** QA runs the checks in its own clone and compares each new or changed screen with the approved design; Security/Review reviews the exact commit. One combined reviewer may do both except for changes to money or to stock quantity / value (AGENTS.md gate 4). None has worked on it.
 5. **Fix loop.** Findings go back to the implementer (or the Debugger); QA and Review re-check the fix.
-6. **Merge.** When both pass, the Master merges to main under AGENTS.md "Standing merge authority", records it in CURRENT-HANDOFF.md and reports to the owner in a few lines.
+6. **Merge.** When both pass, the Master brings the latest main into the branch, the reviewer runs the full suites on that commit, and the Master merges to main under AGENTS.md "Standing merge authority", records it in CURRENT-HANDOFF.md and reports to the owner in a few lines.
 
 **Owner questions.** A task that needs an owner decision stops at that point; the Master records the question in OWNER-QUESTIONS.md and moves on to work that is not blocked. When the owner answers, the Master records the decision in docs/decisions/ and the stopped task resumes from where it stopped. The Master collects questions and asks them together, in plain Roman Urdu, with a recommendation.
 
@@ -114,7 +114,7 @@ Owner decisions: [ADR-0020](../decisions/ADR-0020-plan-v2-platform-modules-purch
 
 ### Phase 5 — Next modules (order: ADR-0020 D-04)
 
-For each module, in this order: requirements interview (module discussion chat or the Requirements Analyst); module boundary approved in docs/architecture/MODULE-BOUNDARIES.md (the Inventory boundary first, Q-025); then slices as above.
+For each module, in this order: requirements interview (module discussion chat; the Requirements Analyst only when the owner asks); module boundary approved in docs/architecture/MODULE-BOUNDARIES.md (the Inventory boundary first, Q-025); then slices as above.
 
 | Order | Module | Notes |
 |---|---|---|
@@ -129,7 +129,7 @@ For each module, in this order: requirements interview (module discussion chat o
 
 Record: [2026-12-17-mahir-a-to-z-parity.md](../decisions/2026-12-17-mahir-a-to-z-parity.md); answers PKQ-88 to PKQ-101. Full plan with the slice tables: Claude Doc "Mahir A to Z: mukammal plan" (https://claude.ai/artifact/AHB38JXBbtA28H62rpcVDX). From 2026-12-17 this section sets the order of work. It supersedes the order in [pos-kds-purchaser-plan.md](pos-kds-purchaser-plan.md) Part C (R-08a); the phases in section 4 above stay as history and for work already done.
 
-**Each slice, 8 steps:** (1) Claude lists the Mahir screen: every field, button and rule (docs/requirements/mahir-parity/); (2) design artifact; (3) owner reviews and decides; (4) contract: what is built, what is not touched, which old tests must pass; (5) build on its own branch; (6) all old + new tests, then independent review (two reviewers for money); (7) fast-forward merge, handoff, push of main (owner's standing permission in the project instructions); (8) owner tries it on the test copy. A problem in step 6 or 8 stops the next slice. Features only: never Mahir's code, name, logo, help text or images. No duplicate code: reuse or extend what exists (owner, 2026-12-17). Parallel chats: no fixed limit (PKQ-106, 2026-12-18, replaces "at most two", PKQ-101); only slices that do not collide on files or duplicate code run together.
+**Each slice, 8 steps:** (1) Claude lists the Mahir screen: every field, button and rule (docs/requirements/mahir-parity/); (2) design artifact; (3) owner reviews and decides; (4) short contract: what is built, what is not touched, which old tests must pass; (5) build on its own branch; (6) independent review, with the built screen compared with the approved design (two reviewers for money and for changes to stock quantity or value), then latest main into the branch and all old + new tests right before the merge (AGENTS.md "Lean slice rules"); (7) fast-forward merge, handoff, push of main (owner's standing permission in the project instructions); (8) owner tries it on the test copy. A problem in step 6 or 8 stops the next slice. Features only: never Mahir's code, name, logo, help text or images. No duplicate code: reuse or extend what exists (owner, 2026-12-17). Parallel chats: no fixed limit (PKQ-106, 2026-12-18, replaces "at most two", PKQ-101); only slices that do not collide on files or duplicate code run together.
 
 | Phase | Scope | Size | Status |
 |---|---|---|---|

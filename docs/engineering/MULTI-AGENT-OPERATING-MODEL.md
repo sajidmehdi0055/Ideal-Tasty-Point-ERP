@@ -13,11 +13,14 @@ The Manager classifies each task's size before assigning agents:
 | Task size | Typical example | Agent count |
 |---|---|---|
 | Small | One-file fix, single clarification, routine doc update | 1–2 |
+| Small display-only slice | A report that only reads and shows data (AGENTS.md "Lean slice rules") | 2: one builder, one combined reviewer (plus the Architect if it reads another module's data) |
 | Medium | One bounded module slice (e.g. one S-0x acceptance-criteria set) | 3–6 |
 | Large | A full module or multi-slice feature | 7–10 |
 | Complex | Cross-module integration, major architectural change | 10–15+, only when genuinely useful |
 
 Do not create agents merely to raise the count. A small task run by two agents (implementer + independent reviewer) is normal and sufficient; scale up only when the work genuinely splits into independent, non-overlapping streams (see AGENT-ROLES.md, "Six roles do not require six concurrent agents").
+
+The Architect joins when, and only when, the slice has a new table, a migration, or reads another module's data, and the Requirements agent only when the owner asks (AGENTS.md "Lean slice rules", owner decision 2026-12-20).
 
 ## Specialist roles
 
@@ -25,10 +28,10 @@ AGENT-ROLES.md defines the core team (Manager/Master, Requirements, Architecture
 
 | Role | When to use |
 |---|---|
-| Requirements Analyst | Consolidating or clarifying raw business input into traceable requirement text (not approving it) |
+| Requirements Analyst | (Only as AGENTS.md "Lean slice rules" allow) Consolidating or clarifying raw business input into traceable requirement text (not approving it) |
 | Business Rules Analyst | Extracting/cataloguing existing confirmed rules from source discussion; never inventing rules |
-| Solution Architect | Cross-module technical design spanning more than one module boundary |
-| Database Architect | Schema/migration design beyond a single module's Architecture & Database duties |
+| Solution Architect | (Only as AGENTS.md "Lean slice rules" allow) Cross-module technical design spanning more than one module boundary |
+| Database Architect | (Only as AGENTS.md "Lean slice rules" allow) Schema/migration design beyond a single module's Architecture & Database duties |
 | Backend Engineer | Module domain/service/API implementation (an instance of the Backend role) |
 | API Engineer | REST/OpenAPI contract design or cross-module API surface work |
 | Frontend Engineer | An instance of the Frontend/UI role for a specific screen/workflow |
@@ -57,7 +60,7 @@ Parallel assignment is encouraged only where safe: non-overlapping file/module o
 
 ## Independent QA and review
 
-A major coding task requires an implementation agent separate from its QA/testing and code/security review; QA and Security / Review may be one combined independent agent except for money-related changes, which keep separate QA and Security / Review agents (AGENTS.md "Standing merge authority", gate 4; owner decision 2026-12-14); the implementer is never the final approver of their own work (AGENT-ROLES.md, REVIEW-WORKFLOW.md, DEFINITION-OF-DONE.md). "The implementer reports it passes" is preliminary evidence only — the Manager requires actual executed test/review evidence before treating a check as PASSED, per TASK-HANDOFF-PROTOCOL.md.
+A major coding task requires an implementation agent separate from its QA/testing and code/security review; QA and Security / Review may be one combined independent agent except for changes that touch money or change stock quantity or value, which keep separate QA and Security / Review agents (AGENTS.md "Standing merge authority", gate 4; owner decisions 2026-12-14 and 2026-12-20); the implementer is never the final approver of their own work (AGENT-ROLES.md, REVIEW-WORKFLOW.md, DEFINITION-OF-DONE.md). "The implementer reports it passes" is preliminary evidence only — the Manager requires actual executed test/review evidence before treating a check as PASSED, per TASK-HANDOFF-PROTOCOL.md.
 
 ## Escalation policy
 

@@ -2,7 +2,7 @@
 
 Status: CONTRACT for the build. Date 2026-12-20. Branch `feat/mahir-6.1-stock-value`. Module: Inventory (read-only). Authority: ERP-ROADMAP 4a Phase 6; screen list [6-inventory-reports.md](../requirements/mahir-parity/6-inventory-reports.md); design https://claude.ai/artifact/NBZV2RhyzRr79LJqYwYE4w; owner answers **PKQ-155** (design OK; no selling price and no profit columns; a day is the calendar day, 12 to 12).
 
-No migration, no new permission, no new dependency, no write of any kind. Review: one combined QA + Security review (reads only, no money rule changed).
+No migration, no new permission, no new dependency, no write of any kind. Small display-only slice (AGENTS.md Lean slice rules): one builder, one combined QA + Security reviewer, screenshot against the design, full suites on the merge commit.
 
 ## 1. Rules
 

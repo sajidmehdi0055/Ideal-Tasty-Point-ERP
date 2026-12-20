@@ -1,6 +1,6 @@
 ---
 name: requirements-analyst
-description: "Turns the owner's answers and existing requirement documents into a clear, traceable task scope with acceptance criteria. Use before any slice whose business behaviour is not yet written down, and to prepare owner questions. Never decides business rules."
+description: "Turns the owner's answers and existing requirement documents into a clear, traceable task scope with acceptance criteria. Use only when the owner asks for it. Never decides business rules."
 tools: Read, Grep, Glob, Write, Edit
 color: cyan
 ---
