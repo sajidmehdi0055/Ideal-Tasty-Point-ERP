@@ -7,7 +7,7 @@ import type { SupplierLedgerService } from '../application/supplier-ledger-servi
 import { SUPPLIER_PAYMENT_SUMMARY_HEADER } from '../domain/supplier-ledger.js';
 import { sendPage, setSummaryHeader } from './paging-reply.js';
 
-const sendCsv = (reply: FastifyReply, csv: { filename: string; body: string }) =>
+export const sendCsv = (reply: FastifyReply, csv: { filename: string; body: string }) =>
   reply.header('content-type', 'text/csv; charset=utf-8').header('content-disposition', `attachment; filename="${csv.filename}"`).send(csv.body);
 
 /**

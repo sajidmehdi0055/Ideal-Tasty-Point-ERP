@@ -44,6 +44,9 @@ const REQUIRES: Readonly<Record<string, readonly string[]>> = {
   'supplier.payment.clear': ['supplier.payment.view'],
   'supplier.payment.reverse': ['supplier.payment.view'],
   'supplier.balance.total': ['supplier.payment.record'],
+  // Mahir 4.4 Part B (mahir-4.4b-price-list-contract.md 6).
+  'supplier.price.view': ['purchase.view'],
+  'supplier.price.manage': ['supplier.price.view'],
   'location.manage': ['location.view'],
   'stock.view': ['location.view', 'item.view'],
   'stock.opening': ['stock.view'],
@@ -146,6 +149,9 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = Object.freeze
   p('Supplier payments', 'supplier.balance.view', 'See supplier balances and statements, with CSV'),
   p('Supplier payments', 'supplier.payment.approve', 'Approve or reject supplier payments and reversals', true),
   p('Supplier payments', 'supplier.opening.manage', "Enter and correct a supplier's opening balance", true),
+  // Mahir 4.4 Part B (contract 6, PKQ-160): .manage works only for Owner and Manager logins (as purchase.return).
+  p('Price list', 'supplier.price.view', 'See the price list and the agreed rate in PO, receiving and rate comparison'),
+  p('Price list', 'supplier.price.manage', 'Set, change and stop an agreed rate (works only for Owner and Manager logins)'),
   p('Locations', 'location.view', 'List stock locations'),
   p('Locations', 'location.manage', 'Create and edit locations (not active status)'),
   p('Locations', 'location.deactivate', "Change a location's active status", true),
@@ -240,9 +246,10 @@ const KNOWN_CODES: ReadonlySet<string> = new Set(ALL_PERMISSION_CODES);
  * Mahir 4.3 O-14 (PKQ-145 "Sirf Owner aur Manager"): codes only an Owner or a Manager can ever hold. Seeded to the
  * Manager; the matrix refuses them for another role and a GRANT override for another role's user (400
  * MANAGER_ONLY_PERMISSION); effectivePermissions drops them for every other role, whatever is stored. The database
- * repeats the rule (purchase_return.created_role). To make one an ordinary grantable code, remove it from this list.
+ * repeats the rule (purchase_return.created_role, supplier_price.created_role). To make one an ordinary grantable code,
+ * remove it from this list.
  */
-export const OWNER_MANAGER_ONLY_CODES: ReadonlySet<string> = new Set(['purchase.return']);
+export const OWNER_MANAGER_ONLY_CODES: ReadonlySet<string> = new Set(['purchase.return', 'supplier.price.manage']);
 
 export function isOwnerManagerOnly(code: string): boolean {
   return OWNER_MANAGER_ONLY_CODES.has(code);
@@ -373,6 +380,8 @@ export const ACCOUNTANT_STARTING_CODES: readonly string[] = Object.freeze([
   'supplier.payment.record', 'supplier.payment.view', 'supplier.payment.clear', 'supplier.payment.reverse', 'supplier.balance.total',
   'supplier.balance.view', 'item.view', 'uom.view', 'brand.view', 'pack_variant.view', 'supplier.view', 'location.view', 'purchase.view',
   'receipt.view', 'pos.report.view',
+  // Mahir 4.4 Part B (contract 6; seeded by 202612310400).
+  'supplier.price.view',
 ]);
 
 /** Department screen starting permissions (ADR-0023 D-01; seeded by 202612130010): the two kds.* codes. */

@@ -199,14 +199,15 @@ describe('S-03 Rate Comparison', () => {
       item_id: itemId, brand_id: brandId, pack_variant_id: packVariantId, records_considered: 3,
       current_rate: '13.000000', previous_rate: '12.000000', average_rate_last_3: '12.333333',
       current_rate_per_base_uom: '0.812500', percentage_change: '8.333333',
-      supplier_breakdown: [{ supplier_id: supplierId, supplier_name: 'Supplier A', purchase_count: 2, latest_rate: '13.000000', average_rate: '12.500000' }],
+      supplier_breakdown: [{ supplier_id: supplierId, supplier_name: 'Supplier A', purchase_count: 2, latest_rate: '13.000000', average_rate: '12.500000',
+        min_rate: '12.000000', max_rate: '13.000000', last_purchase_date: '2026-09-20', agreed_rate: null }],
     };
     const { app, repository } = setup(); repository.getRateComparison.mockResolvedValue(populated);
     const response = await app.inject({ method: 'GET', url: `/api/inventory/purchases/rate-comparison?${query}` });
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual(populated);
     expect(repository.getRateComparison).toHaveBeenCalledWith(
-      { item_id: itemId, brand_id: brandId, pack_variant_id: packVariantId }, owner,
+      { item_id: itemId, brand_id: brandId, pack_variant_id: packVariantId }, owner, true,
     );
   });
 });

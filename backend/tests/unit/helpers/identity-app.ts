@@ -17,6 +17,7 @@ import type { PurchaseBillRepository } from '../../../src/inventory/application/
 import type { PurchaseOrderRepository } from '../../../src/inventory/application/purchase-order-repository.js';
 import type { PurchaseDemandRepository } from '../../../src/inventory/application/purchase-demand-repository.js';
 import type { SupplierLedgerRepository } from '../../../src/inventory/application/supplier-ledger-repository.js';
+import type { SupplierPriceRepository } from '../../../src/inventory/application/supplier-price-repository.js';
 import type { PurchaseReturnRepository } from '../../../src/inventory/application/purchase-return-repository.js';
 import type { StockTransferRepository } from '../../../src/inventory/application/stock-transfer-repository.js';
 import type { RequisitionRepository } from '../../../src/inventory/application/requisition-repository.js';
@@ -47,6 +48,7 @@ export function identityApp(config: IdentityConfig = testConfig, authProvider?: 
     brandRepository: { create: vi.fn(), update: vi.fn(), list: vi.fn(), findActiveByName: vi.fn() } satisfies BrandRepository,
     packVariantRepository: { create: vi.fn(), update: vi.fn(), list: vi.fn() } satisfies PackVariantRepository,
     purchaseRecordRepository: { create: vi.fn(), list: vi.fn(), getRateComparison: vi.fn() } satisfies PurchaseRecordRepository,
+    supplierPriceRepository: { list: vi.fn(), history: vi.fn(), inForce: vi.fn(), save: vi.fn() } satisfies SupplierPriceRepository,
   };
   const app = buildApp({
     repository: { create: vi.fn(), update: vi.fn(), list: vi.fn(), get: vi.fn() } satisfies ItemRepository,

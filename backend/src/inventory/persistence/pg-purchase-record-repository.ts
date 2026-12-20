@@ -10,6 +10,7 @@ import type {
 } from '../domain/purchase-record.js';
 import { appendPurchaseRecordAudit } from './purchase-record-audit.js';
 import { assertPackBrandAndUnitActive } from './active-references.js';
+import { AGREED_IN_FORCE, KARACHI_TODAY } from './pg-supplier-price-repository.js';
 import { readerFor, withTransaction } from './transaction.js';
 
 // purchase_date is formatted server-side via to_char(...) rather than left to
@@ -155,7 +156,7 @@ export class PgPurchaseRecordRepository implements PurchaseRecordRepository {
     };
   }
 
-  async getRateComparison(query: RateComparisonQuery, auth: AuthContext): Promise<RateComparisonResult | null> {
+  async getRateComparison(query: RateComparisonQuery, auth: AuthContext, withAgreed = false): Promise<RateComparisonResult | null> {
     const itemCheck = await this.pool.query<{ branch_id: string }>(
       'SELECT branch_id FROM item_master WHERE id = $1',
       [query.item_id],
@@ -217,28 +218,34 @@ export class PgPurchaseRecordRepository implements PurchaseRecordRepository {
       percentageChange = pctResult.rows[0]?.pct ?? null;
     }
 
+    // Mahir 4.4 Part B (contract 4, D-8): the one breakdown query; the dates filter only it. With `withAgreed`: the
+    // agreed rate in force today (supplier_price_period, AGREED_IN_FORCE) and the suppliers that have one but no purchase.
     const breakdownResult = await this.pool.query<{
-      supplier_id: string; supplier_name: string; purchase_count: string; latest_rate: string; average_rate: string;
+      supplier_id: string; supplier_name: string; purchase_count: number; latest_rate: string | null; average_rate: string | null;
+      min_rate: string | null; max_rate: string | null; last_purchase_date: string | null; agreed_rate: string | null;
     }>(
-      `SELECT s.id AS supplier_id, s.name AS supplier_name,
-              count(pr.id)::text AS purchase_count,
-              (array_agg(pr.rate ORDER BY pr.purchase_date DESC, pr.created_at DESC))[1] AS latest_rate,
-              round(avg(pr.rate), 6)::text AS average_rate
+      `WITH bought AS (
+         SELECT pr.supplier_id, count(pr.id)::int AS purchase_count,
+                (array_agg(pr.rate ORDER BY pr.purchase_date DESC, pr.created_at DESC))[1] AS latest_rate,
+                round(avg(pr.rate), 6) AS average_rate, min(pr.rate) AS min_rate, max(pr.rate) AS max_rate, max(pr.purchase_date) AS last_purchase_date
          FROM purchase_record pr
-         JOIN supplier_master s ON s.id = pr.supplier_id
-        WHERE pr.item_id = $1 AND pr.brand_id = $2 AND pr.pack_variant_id = $3
-        GROUP BY s.id, s.name
-        ORDER BY s.name`,
-      [query.item_id, query.brand_id, query.pack_variant_id],
+         WHERE pr.item_id = $1 AND pr.brand_id = $2 AND pr.pack_variant_id = $3
+           AND ($4::date IS NULL OR pr.purchase_date >= $4::date) AND ($5::date IS NULL OR pr.purchase_date <= $5::date)
+         GROUP BY pr.supplier_id),
+       agreed AS (
+         SELECT p.supplier_id, p.rate FROM supplier_price_period p
+         WHERE $6::boolean AND p.branch_id = $7 AND p.pack_variant_id = $3 AND ${AGREED_IN_FORCE('p', KARACHI_TODAY)} AND p.rate IS NOT NULL)
+       SELECT s.id AS supplier_id, s.name AS supplier_name, COALESCE(b.purchase_count, 0) AS purchase_count, b.latest_rate::text AS latest_rate,
+              b.average_rate::text AS average_rate, b.min_rate::text AS min_rate, b.max_rate::text AS max_rate,
+              to_char(b.last_purchase_date, 'YYYY-MM-DD') AS last_purchase_date, a.rate::text AS agreed_rate
+       FROM bought b FULL JOIN agreed a ON a.supplier_id = b.supplier_id
+       JOIN supplier_master s ON s.id = COALESCE(b.supplier_id, a.supplier_id)
+       ORDER BY b.latest_rate ASC NULLS LAST, s.name, s.id`,
+      [query.item_id, query.brand_id, query.pack_variant_id, query.date_from ?? null, query.date_to ?? null, withAgreed, auth.branchId],
     );
 
-    const supplierBreakdown: SupplierRateBreakdownEntry[] = breakdownResult.rows.map(r => ({
-      supplier_id: r.supplier_id,
-      supplier_name: r.supplier_name,
-      purchase_count: Number(r.purchase_count),
-      latest_rate: r.latest_rate,
-      average_rate: r.average_rate,
-    }));
+    const supplierBreakdown: SupplierRateBreakdownEntry[] = breakdownResult.rows.map(({ agreed_rate: agreedRate, ...entry }) =>
+      (withAgreed ? { ...entry, agreed_rate: agreedRate } : entry));
 
     return {
       item_id: query.item_id,

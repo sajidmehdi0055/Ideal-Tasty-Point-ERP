@@ -33,6 +33,7 @@ const ADR_ORDER = [
   'po.view', 'po.manage', 'receipt.view', 'receipt.create', 'purchase.demand.view', 'purchase.demand.create', 'purchase.return',
   'supplier.payment.record', 'supplier.payment.view', 'supplier.payment.clear', 'supplier.payment.reverse',
   'supplier.balance.total', 'supplier.balance.view', 'supplier.payment.approve', 'supplier.opening.manage',
+  'supplier.price.view', 'supplier.price.manage',
   'location.view', 'location.manage', 'location.deactivate',
   'stock.view', 'stock.opening', 'stock.adjust', 'stock.negative.view', 'stock.level.alert', 'transfer.view', 'transfer.send', 'transfer.receive',
   'transfer.receive_excess', 'transfer.cancel',
@@ -78,14 +79,14 @@ describe('permission catalog (ADR-0015)', () => {
     expect(ALL_PERMISSION_CODES).toEqual(ADR_ORDER);
     expect(new Set(ALL_PERMISSION_CODES).size).toBe(ALL_PERMISSION_CODES.length);
     const groups = PERMISSION_CATALOG.map(d => d.group).filter((group, i, all) => i === 0 || all[i - 1] !== group);
-    expect(groups).toEqual(['Items', 'Catalog', 'Suppliers', 'Purchases', 'Purchase orders', 'Receiving', 'Purchase demands', 'Purchase returns', 'Supplier payments', 'Locations', 'Stock', 'Transfers', 'Kitchen demands', 'Stock count', 'Recipes', 'Production', 'Wastage', 'POS menu', 'POS setup', 'POS orders', 'POS payments', 'Customers and credit', 'POS approvals', 'Riders and delivery', 'POS reports', 'Kitchen screens', 'Administration']);
+    expect(groups).toEqual(['Items', 'Catalog', 'Suppliers', 'Purchases', 'Purchase orders', 'Receiving', 'Purchase demands', 'Purchase returns', 'Supplier payments', 'Price list', 'Locations', 'Stock', 'Transfers', 'Kitchen demands', 'Stock count', 'Recipes', 'Production', 'Wastage', 'POS menu', 'POS setup', 'POS orders', 'POS payments', 'Customers and credit', 'POS approvals', 'Riders and delivery', 'POS reports', 'Kitchen screens', 'Administration']);
     expect(PERMISSION_CATALOG.every(d => d.label.length > 0 && /^[a-z_]+(\.[a-z_]+)+$/.test(d.code))).toBe(true);
   });
 
   it('marks exactly the nine Owner-only codes (RCP-1: recipe.approve, PKQ-26; POS-5: the two alerts; Mahir 4.4: supplier approval and opening balance)', () => {
     expect([...OWNER_ONLY_CODES].sort()).toEqual(['data.import', 'location.deactivate', 'pos.refund.cash_alert', 'pos.writeoff.alert', 'recipe.approve',
       'supplier.deactivate', 'supplier.opening.manage', 'supplier.payment.approve', 'users.manage']);
-    expect(GRANTABLE_CODES).toHaveLength(91);
+    expect(GRANTABLE_CODES).toHaveLength(93);
   });
 
   it('starting values: Owner all, Manager every grantable code, Store Keeper its OQ-5 set, Kitchen its ADR-0019 D-02 set', () => {
@@ -102,7 +103,7 @@ describe('permission catalog (ADR-0015)', () => {
       'pos.rider.view', 'pos.delivery.handover', 'pos.rider.receive', 'pos.delivery.charge.edit']);
     // Mahir 4.4 (contract 6, PKQ-165): no item cost, stock, POS order, shift or customer code.
     expect(defaultRolePermissions('ACCOUNTANT')).toEqual(['item.view', 'uom.view', 'brand.view', 'pack_variant.view', 'supplier.view', 'purchase.view', 'receipt.view',
-      ...LEDGER_CODES, 'location.view', 'pos.report.view']);
+      ...LEDGER_CODES, 'supplier.price.view', 'location.view', 'pos.report.view']);
     expect(defaultRolePermissions('STATION')).toEqual(['kds.ticket.view', 'kds.ticket.ready']);
     expect(defaultRolePermissions('STAFF')).toEqual([]);
     // The retired PURCHASER role (Purchaser module removed, owner 2026-12-15): nothing, and nothing a grant could add.
@@ -161,12 +162,14 @@ describe('permission catalog (ADR-0015)', () => {
       '202612120010_pos_menu_setup.sql', '202612130010_pos_orders_kds.sql', '202612140010_pos_bills_payments_shifts.sql',
       '202612150010_pos_riders_delivery.sql', '202612160030_inventory_recipes_production.sql',
       '202612200010_pos_discounts_cancels_refunds.sql', '202612310040_inventory_prices_levels.sql', '202612310070_inventory_wastage.sql',
-      '202612310370_inventory_purchase_demand_return.sql', '202612310390_inventory_supplier_ledger.sql']);
+      '202612310370_inventory_purchase_demand_return.sql', '202612310390_inventory_supplier_ledger.sql',
+      '202612310400_inventory_supplier_price_list.sql']);
     expect(seeded.sort()).toEqual([...GRANTABLE_CODES].sort());
   });
 
   it('Mahir 4.4 (contract 6): the Accountant seed equals ACCOUNTANT_STARTING_CODES, closed; never purchase.return, never an Owner-only code', () => {
-    expect(seededFor('ACCOUNTANT', ['202612310390_inventory_supplier_ledger.sql']).sort()).toEqual([...ACCOUNTANT_STARTING_CODES].sort());
+    expect(seededFor('ACCOUNTANT', ['202612310390_inventory_supplier_ledger.sql', '202612310400_inventory_supplier_price_list.sql']).sort())
+      .toEqual([...ACCOUNTANT_STARTING_CODES].sort());
     expect(missingRequirements(ACCOUNTANT_STARTING_CODES)).toEqual([]);
     expect(effectivePermissions('ACCOUNTANT', ACCOUNTANT_STARTING_CODES, [{ code: 'purchase.return', effect: 'GRANT' },
       { code: 'supplier.payment.approve', effect: 'GRANT' }])).toEqual(defaultRolePermissions('ACCOUNTANT'));
@@ -174,6 +177,23 @@ describe('permission catalog (ADR-0015)', () => {
     for (const code of ['supplier.payment.clear', 'supplier.payment.reverse']) expect(requiredBy(code)).toEqual(['supplier.payment.view']);
     expect(requiredBy('supplier.balance.total')).toEqual(['supplier.payment.record']);
     for (const code of ['supplier.payment.record', 'supplier.payment.view', 'supplier.balance.view', 'pos.report.view']) expect(requiredBy(code)).toEqual([]);
+  });
+
+  it('Mahir 4.4 Part B (contract 6): price list codes, requires, seeds; .manage only for Owner and Manager, never effective for an Accountant', () => {
+    expect(PERMISSION_CATALOG.filter(d => d.group === 'Price list').map(d => [d.code, d.owner_only, [...d.requires]])).toEqual([
+      ['supplier.price.view', false, ['purchase.view']], ['supplier.price.manage', false, ['supplier.price.view']],
+    ]);
+    expect(OWNER_MANAGER_ONLY_CODES.has('supplier.price.manage')).toBe(true);
+    expect(OWNER_MANAGER_ONLY_CODES.has('supplier.price.view')).toBe(false);
+    const file = ['202612310400_inventory_supplier_price_list.sql'];
+    expect(seededFor('MANAGER', file).sort()).toEqual(['supplier.price.manage', 'supplier.price.view']);
+    expect(seededFor('ACCOUNTANT', file)).toEqual(['supplier.price.view']);
+    for (const role of ['CASHIER', 'STORE_KEEPER', 'KITCHEN', 'STATION']) expect(seededFor(role, file)).toEqual([]);
+    expect(effectivePermissions('ACCOUNTANT', ACCOUNTANT_STARTING_CODES, [{ code: 'supplier.price.manage', effect: 'GRANT' }]))
+      .toEqual(defaultRolePermissions('ACCOUNTANT'));
+    expect(effectivePermissions('MANAGER', GRANTABLE_CODES, [{ code: 'supplier.price.view', effect: 'DENY' }]))
+      .not.toContain('supplier.price.manage');
+    for (const role of ['CASHIER', 'STORE_KEEPER']) expect(defaultRolePermissions(role)).not.toContain('supplier.price.view');
   });
 
   it('Purchaser removed (202612220010): no code of it in the catalog; its Up deletes every grant PUR-1 / PUR-2 seeded', () => {
@@ -369,7 +389,7 @@ describe('permission catalog (ADR-0015)', () => {
     expect(requiredBy('purchase.demand.view')).toEqual(['item.view', 'location.view']);
     expect(requiredBy('purchase.demand.create')).toEqual(['purchase.demand.view']);
     expect(requiredBy('purchase.return')).toEqual(['receipt.view', 'purchase.view']);
-    expect(PERMISSION_CATALOG.filter(d => d.requires.length > 0)).toHaveLength(79);
+    expect(PERMISSION_CATALOG.filter(d => d.requires.length > 0)).toHaveLength(81);
     expect(missingRequirements(GRANTABLE_CODES)).toEqual([]);
     expect(closeUnderRequirements(GRANTABLE_CODES)).toEqual([...GRANTABLE_CODES]);
     expect(defaultRolePermissions('MANAGER')).toEqual(GRANTABLE_CODES);
@@ -575,6 +595,13 @@ const INVENTORY_ROUTES: { method: 'GET' | 'POST' | 'PATCH' | 'PUT'; url: string;
   { method: 'GET', url: `/api/inventory/supplier-balances/${ID}/statement.csv`, code: 'supplier.balance.view' },
   { method: 'GET', url: `/api/inventory/supplier-balances/${ID}/opening`, code: 'supplier.balance.view' },
   { method: 'POST', url: `/api/inventory/supplier-balances/${ID}/opening`, code: 'supplier.opening.manage' },
+  // Mahir 4.4 Part B (contract 4).
+  { method: 'GET', url: '/api/inventory/supplier-prices', code: 'supplier.price.view' },
+  { method: 'GET', url: '/api/inventory/supplier-prices/export.csv', code: 'supplier.price.view' },
+  { method: 'GET', url: '/api/inventory/supplier-prices/history', code: 'supplier.price.view' },
+  { method: 'GET', url: '/api/inventory/supplier-prices/in-force', code: 'supplier.price.view' },
+  { method: 'POST', url: '/api/inventory/supplier-prices', code: 'supplier.price.manage' },
+  { method: 'GET', url: '/api/inventory/purchases/rate-comparison/export.csv', code: 'purchase.view' },
   // Mahir 5.6 expiry labels (mahir-5.6-expiry-label-contract.md 2, 4; D-1).
   { method: 'GET', url: '/api/inventory/settings', code: ['production.batch.view', 'item.edit'] },
   { method: 'PATCH', url: '/api/inventory/settings', code: 'item.edit' },

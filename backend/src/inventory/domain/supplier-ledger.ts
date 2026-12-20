@@ -27,7 +27,7 @@ export const OPEN_STATES: readonly PaymentState[] = ['WAITING_APPROVAL', 'REVERS
 /* ---------- requests (5) ---------- */
 
 /** Free text of a person: trimmed, 1 … 500 characters, at least one visible character (as the database CHECKs). */
-const sentence = requiredTextMax(500).refine(hasVisible, VISIBLE_MESSAGE);
+export const sentence = requiredTextMax(500).refine(hasVisible, VISIBLE_MESSAGE);
 const positiveRupees = (field: string) => rupees(field).refine(value => Number(value) > 0, `${field} must be greater than 0`);
 
 export const supplierPaymentInputSchema = z.object({
