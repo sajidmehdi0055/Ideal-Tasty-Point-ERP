@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ur-Latn">
+<head>
+<meta charset="utf-8">
+<title>Nayi payment</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#3346d3}a:hover{color:#2a3bb8}
+[data-theme=light]{--app:#f6f7fb;--surf:#fff;--sunk:#fafbfd;--ink:#0f172a;--ink2:#475569;--mut:#5f6b7e;--line:#e6e9f0;--line2:#cfd5e0;--act:#3346d3;--actbg:#eef2ff;--acttx:#3346d3;--okbg:#e3f6ec;--ok:#0b7a4b;--wbg:#fff2dc;--w:#8f5200;--dbg:#fde8e8;--d:#b3232a}
+[data-theme=dark]{--app:#0d1017;--surf:#151a24;--sunk:#121721;--ink:#e7eaf2;--ink2:#b4bccb;--mut:#98a2b5;--line:#252c3a;--line2:#343c4d;--act:#5566f0;--actbg:#1e2547;--acttx:#aab6ff;--okbg:#12332a;--ok:#5fd3a1;--wbg:#3a2a10;--w:#f2b95c;--dbg:#3b1a1f;--d:#ff9a9f}
+[data-theme=light]{color-scheme:light}[data-theme=dark]{color-scheme:dark}
+button,input,select{font-family:inherit}button{cursor:pointer}
+.f{height:44px;box-sizing:border-box;border:1px solid var(--line2);border-radius:9px;background:var(--surf);color:var(--ink);padding:0 12px;font-size:14px;font-weight:600;width:100%}
+.l{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:700;color:var(--ink2)}
+.t{border-collapse:separate;border-spacing:0;overflow:clip;font-variant-numeric:tabular-nums}
+.t th,.t td{border-bottom:1px solid var(--line);padding:11px 12px;font-size:14px;vertical-align:middle}
+.t thead th{background:var(--sunk);color:var(--mut);font-size:12.5px;font-weight:700;vertical-align:bottom}
+.t tbody tr:last-child>*{border-bottom:0}.t tfoot td,.t tfoot th{border-top:1px solid var(--line2);border-bottom:0;background:var(--sunk);font-weight:800}
+.n{color:var(--ink2);text-decoration:none;font-weight:600;font-size:14px;padding:10px 12px;border-radius:9px}
+</style>
+</helmet>
+<div data-theme="{{theme}}" style="min-height: 920px; box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: stretch; background: var(--app); color: var(--ink); font-family: Manrope, system-ui, sans-serif">
+<nav aria-label="Menu" style="flex: 1 0 200px; max-width: 100%; box-sizing: border-box; padding: 20px 12px; background: var(--surf); border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 4px"><span style="font-size: 15px; font-weight: 800; padding: 4px 12px 2px">Ideal Tasty Point</span><span style="font-size: 13px; color: var(--mut); padding: 0 12px 14px">Login: Owner</span><span style="font-size: 12.5px; font-weight: 700; color: var(--mut); padding: 4px 12px">Purchasing</span><a class="n" href="#">Suppliers</a><a class="n" href="Main.dc.html">Supplier balances</a><a class="n" href="Payments.dc.html" aria-current="page" style="background: var(--actbg); color: var(--acttx)">Supplier payments</a><a class="n" href="PriceList.dc.html">Price list</a><a class="n" href="Comparison.dc.html">Purchases &amp; Rates</a><a class="n" href="#">Purchase Orders</a><a class="n" href="Repeat.dc.html">Repeating orders</a><a class="n" href="Opening.dc.html">Purchase bills</a></nav>
+<main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 26px 28px 32px; display: flex; flex-direction: column; gap: 18px">
+<header style="display: flex; flex-wrap: wrap; gap: 14px; justify-content: space-between; align-items: flex-end"><div style="display: flex; flex-direction: column; gap: 4px"><h1 style="margin: 0; font-size: 26px; font-weight: 800; letter-spacing: -0.01em">Nayi supplier payment</h1><p style="margin: 0; font-size: 15px; color: var(--ink2); max-width: 72ch">Buttons daba kar dekhein: likhne wala ya tareeqa badalne se form badalta hai.</p></div><div style="display: flex; flex-wrap: wrap; gap: 8px"></div></header>
+<section style="background: var(--surf); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; display: flex; flex-direction: column; gap: 14px; "><h2 style="margin: 0; font-size: 17px; font-weight: 800">Kaun likh raha hai? (sirf design dekhne ke liye)</h2><div role="group" aria-label="Login" style="display: flex; flex-direction: column; gap: 6px"><span style="font-size: 13px; font-weight: 700; color: var(--ink2)">Login</span><div style="display: flex; flex-wrap: wrap; gap: 8px"><sc-for list="{{who}}" as="o" hint-placeholder-count="2"><button type="button" onClick="{{o.pick}}" aria-pressed="{{o.pressed}}" style="min-height: 44px; padding: 0 16px; border-radius: 9px; border: 1.5px solid {{o.bd}}; background: {{o.bg}}; color: {{o.fg}}; font-size: 14px; font-weight: 700">{{o.label}}</button></sc-for></div></div></section><div style="display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start"><section style="background: var(--surf); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; display: flex; flex-direction: column; gap: 14px; flex: 3 1 520px; min-width: 0; box-sizing: border-box"><h2 style="margin: 0; font-size: 17px; font-weight: 800">Nayi payment</h2><div role="group" aria-label="Kya hua" style="display: flex; flex-direction: column; gap: 6px"><span style="font-size: 13px; font-weight: 700; color: var(--ink2)">Kya hua</span><div style="display: flex; flex-wrap: wrap; gap: 8px"><sc-for list="{{dirs}}" as="o" hint-placeholder-count="2"><button type="button" onClick="{{o.pick}}" aria-pressed="{{o.pressed}}" style="min-height: 44px; padding: 0 16px; border-radius: 9px; border: 1.5px solid {{o.bd}}; background: {{o.bg}}; color: {{o.fg}}; font-size: 14px; font-weight: 700">{{o.label}}</button></sc-for></div></div><div style="display: flex; flex-wrap: wrap; gap: 12px"><label class="l" style="flex: 1 1 240px">Supplier<select class="f"><option>Karachi Poultry</option><option>Bismillah Grocers</option><option>Al-Madina Dairy</option><option>Pack House</option></select></label><label class="l" style="flex: 1 1 160px">Raqam (Rs)<input class="f" type="text" value="40,000" placeholder=""></label></div><div role="group" aria-label="Tareeqa" style="display: flex; flex-direction: column; gap: 6px"><span style="font-size: 13px; font-weight: 700; color: var(--ink2)">Tareeqa</span><div style="display: flex; flex-wrap: wrap; gap: 8px"><sc-for list="{{methods}}" as="o" hint-placeholder-count="2"><button type="button" onClick="{{o.pick}}" aria-pressed="{{o.pressed}}" style="min-height: 44px; padding: 0 16px; border-radius: 9px; border: 1.5px solid {{o.bd}}; background: {{o.bg}}; color: {{o.fg}}; font-size: 14px; font-weight: 700">{{o.label}}</button></sc-for></div></div><sc-if value="{{hasBank}}" hint-placeholder-val="{{false}}"><div style="display: flex; flex-wrap: wrap; gap: 12px"><label class="l" style="flex: 1 1 220px">Bank<select class="f"><option>Bank chunein</option></select></label><label class="l" style="flex: 1 1 220px">{{refLabel}}<input class="f" type="text" placeholder="Lazmi"></label></div></sc-if><label class="l" style="flex: none">Note (marzi)<input class="f" type="text" value="" placeholder="Maslan: December ki adaigi"></label><sc-if value="{{isCash}}" hint-placeholder-val="{{true}}"><p style="margin: 0; background: var(--wbg); color: var(--ink); border-radius: 10px; padding: 12px 14px; font-size: 14.5px; line-height: 1.5">Counter ke cash se diya hai? Cashier apni shift mein Cash out bhi likhe. Yeh form counter ka cash nahi badalta.</p></sc-if><div style="display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; border-top: 1px solid var(--line); padding-top: 14px"><button type="button" style="min-height: 44px; padding: 0 15px; border-radius: 9px; border: 1px solid var(--line2); background: var(--surf); color: var(--ink); font-size: 14px; font-weight: 700; white-space: nowrap">Wapas</button><sc-if value="{{staff}}" hint-placeholder-val="{{true}}"><button type="button" style="min-height: 44px; padding: 0 15px; border-radius: 9px; border: 1px solid var(--line2); background: var(--surf); color: var(--ink); font-size: 14px; font-weight: 700; white-space: nowrap">Owner yahin password se OK kare</button></sc-if><button type="button" style="min-height: 44px; padding: 0 15px; border-radius: 9px; border: 1px solid var(--act); background: var(--act); color: #fff; font-size: 14px; font-weight: 700; white-space: nowrap">{{save}}</button></div></section><div style="flex: 2 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 18px"><section style="background: var(--surf); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; display: flex; flex-direction: column; gap: 14px; "><h2 style="margin: 0; font-size: 17px; font-weight: 800">Save ke baad kya hoga</h2><p aria-live="polite" style="margin: 0; font-size: 16px; line-height: 1.5; font-weight: 600">{{after}}</p><p style="margin: 0; font-size: 14.5px; line-height: 1.55; color: var(--ink2)">Tareekh hamesha aaj ki lagti hai. Save ke baad payment badalti ya mitti nahi.</p></section><section style="background: var(--surf); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; display: flex; flex-direction: column; gap: 14px; "><h2 style="margin: 0; font-size: 17px; font-weight: 800">Ghalti ho jaye to</h2><p style="margin: 0; font-size: 14.5px; line-height: 1.55; color: var(--ink2)">Ghalat payment par "Ulti entry" banti hai, wajah ke saath. Owner ki OK ke baad baqaya wapas theek ho jata hai. Dono lines statement mein rehti hain.</p></section></div></div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":false},"$preview":{"width":1440,"height":920}}'>
+class Component extends DCLogic {
+state = { who: 'staff', m: 'Cash', dir: 'out' };
+form() {
+const s = this.state, on = 'var(--act)', off = 'var(--line2)';
+const pick = (k, v) => () => this.setState({ [k]: v });
+const opt = (k, v, label) => ({ label, pick: pick(k, v), pressed: s[k] === v, bd: s[k] === v ? on : off, bg: s[k] === v ? 'var(--actbg)' : 'var(--surf)', fg: s[k] === v ? 'var(--acttx)' : 'var(--ink)' });
+const owner = s.who === 'owner', chq = s.m === 'Cheque', out = s.dir === 'out';
+const move = out ? 'kam' : 'zyada';
+let after = owner ? (chq ? 'Cheque "clear hona baqi" mein jayega. Clear hone par baqaya ' + move + ' hoga.' : 'Baqaya foran ' + move + ' ho jayega. Kisi aur ki OK nahi chahiye.')
+: (chq ? 'Pehle Owner OK karega, phir cheque clear hoga, tab baqaya ' + move + ' hoga.' : 'Owner ko notification jayegi. Us ki OK ke baad baqaya ' + move + ' hoga.');
+return { who: [opt('who','staff','Cashier / Manager / Accountant'), opt('who','owner','Owner')], dirs: [opt('dir','out','Supplier ko diya'), opt('dir','in','Supplier ne wapas diya')],
+methods: ['Cash','Bank','Cheque','Card'].map(m => opt('m', m, m)), hasBank: s.m === 'Bank' || chq, isCash: s.m === 'Cash', refLabel: chq ? 'Cheque number' : 'Transaction number', after, staff: !owner,
+save: owner ? 'Save karein' : 'Owner ko bhejein' };
+}
+renderVals() { return { theme: this.props.dark ? 'dark' : 'light', ...this.form() }; }
+}
+</script>
+</body>
+</html>
