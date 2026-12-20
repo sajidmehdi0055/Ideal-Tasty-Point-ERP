@@ -223,7 +223,7 @@ async function sizesToLink(db: Db, branchId: string, lock: boolean): Promise<{ s
   )).rows;
 }
 
-async function sameName(db: Db, table: string, branchId: string, name: string, exceptId: string | null): Promise<string | null> {
+export async function sameName(db: Db, table: string, branchId: string, name: string, exceptId: string | null): Promise<string | null> {
   const result = await db.query<{ id: string }>(
     `SELECT id FROM ${table} WHERE branch_id = $1 AND pos_name_key(name) = pos_name_key($2) AND ($3::uuid IS NULL OR id <> $3)`, [branchId, name, exceptId],
   );

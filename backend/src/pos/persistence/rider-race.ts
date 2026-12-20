@@ -18,6 +18,9 @@ import { brief, readHandoversOfOrders } from './rider-sql.js';
 const RAISED = 'P0001';
 
 export const riderInactive = (name: string) => new AppError(409, 'RIDER_INACTIVE', `${name} is switched off; choose another rider`);
+/** The rider guards' refusal (a rider switched off between the read and the row) -> 409 RIDER_INACTIVE. */
+export const RIDER_SWITCHED_OFF = /only to an active rider|A planned rider is an active rider/;
+export const riderSwitchedOff = () => new AppError(409, 'RIDER_INACTIVE', 'This rider was switched off; choose another rider');
 
 
 export async function mapRiderRace<T>(pool: Pool, auth: AuthContext, work: () => Promise<T>, context: { orderIds?: string[] } = {}): Promise<T> {
@@ -44,7 +47,7 @@ export async function mapRiderRace<T>(pool: Pool, auth: AuthContext, work: () =>
         const settings = (await readBillContext(readerFor(pool), auth.branchId)).settings;
         throw new AppError(409, 'BILL_TOTAL_CHANGED', 'The bill settings changed; check the new total', { bill_settings: settings });
       }
-      if (/only to an active rider/.test(message)) throw new AppError(409, 'RIDER_INACTIVE', 'This rider was switched off; choose another rider');
+      if (RIDER_SWITCHED_OFF.test(message)) throw riderSwitchedOff();
       if (/only in the OPEN business day/.test(message)) throw new AppError(409, 'NO_OPEN_DAY', 'The business day was closed; start the day first');
       if (/Change for a rider cannot be more than the cash in the drawer/.test(message)) {
         const drawer = /\(([0-9.-]+)\)/.exec(message)?.[1] ?? null;

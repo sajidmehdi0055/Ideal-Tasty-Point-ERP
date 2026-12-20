@@ -82,22 +82,17 @@ afterAll(async () => { await h.tearDown(); });
 
 describe(`migration ${MIGRATION}`, () => {
   it('upgrade over POS-3 / 4 / 5 money: Down / Up without 1.10 rows restores and re-widens; figures unchanged; re-run no-op', async () => {
-    await runAuthoritativeMigrateDownTo(url(), h.schema, MIGRATION);
-    expect(await latest()).toBe(MIGRATION);
-    const widened = await shapes();
-    expect(widened.columns.slice(-4)).toEqual(['expense_head_id', 'expense_head_name', 'handover_to', 'corrects_entry_id']);
-    expect(widened.by_kind).toContain(`WHEN 'CASH_OUT'::text THEN ((amount < (0)::numeric) AND ((reason IS NOT NULL) OR (handover_to IS NOT NULL)) AND (request_key IS NOT NULL))`);
-    expect(widened.audit).toContain(`'EXPENSE_HEAD'::text`);
-
     // POS-3 / 4 / 5 money before the step back: cash sales, plain cash in / out, a rider's change, a cash refund.
+    // The sales and the delivery order go through the current selling path (Mahir 3.6b price group functions, slice 1.11
+    // planned rider), so all money below is taken on the latest schema and the step back to this migration comes after it.
     const sale = await f.paid('Cashier', f.takeaway(f.burger(), '850.00'), f.payment('850.00', [f.cash('850.00', '1000.00')]));
     await f.paid('Cashier', f.takeaway(f.burger(), '850.00'), f.payment('850.00', [f.cash('850.00')]));
+    const order = await f.send('Cashier', f.delivery(f.burger(), '850.00'));
     expect((await h.call('Cashier', 'POST', `/api/pos/shifts/${shift}/cash-entries`, { kind: 'CASH_IN', amount: '100', reason: 'Change from bank' },
       { 'idempotency-key': key() })).statusCode).toBe(201);
     expect((await h.call('Cashier', 'POST', `/api/pos/shifts/${shift}/cash-entries`, { kind: 'CASH_OUT', amount: '300', reason: 'Purchaser cash' },
       { 'idempotency-key': key() })).statusCode).toBe(201);
     const rider = (await h.ok('Manager', 'POST', '/api/pos/riders', { name: uniq('Imran'), phone: '0300 1112223' })).json().id as string;
-    const order = await f.send('Cashier', f.delivery(f.burger(), '850.00'));
     const handed = await h.call('Cashier', 'POST', `/api/pos/riders/${rider}/handovers`, { order_ids: [order.id], change_amount: '500', confirm_not_ready: true },
       { 'idempotency-key': key() });
     expect([handed.statusCode, handed.body]).toEqual([201, expect.any(String)]);
@@ -109,6 +104,14 @@ describe(`migration ${MIGRATION}`, () => {
     expect(before.map((r: Json) => r.kind)).toEqual(['CASH_IN', 'CASH_OUT', 'FLOAT', 'REFUND', 'RIDER_CHANGE', 'SALE']);
     const figures = await oldFigures('Cashier', shift);
     expect(figures.other).toBe('300.00');
+    // Stepped back to this migration only now: the money above goes through the current order code, which needs the later
+    // migrations (slice 1.11 reads the planned rider of an order).
+    await runAuthoritativeMigrateDownTo(url(), h.schema, MIGRATION);
+    expect(await latest()).toBe(MIGRATION);
+    const widened = await shapes();
+    expect(widened.columns.slice(-4)).toEqual(['expense_head_id', 'expense_head_name', 'handover_to', 'corrects_entry_id']);
+    expect(widened.by_kind).toContain(`WHEN 'CASH_OUT'::text THEN ((amount < (0)::numeric) AND ((reason IS NOT NULL) OR (handover_to IS NOT NULL)) AND (request_key IS NOT NULL))`);
+    expect(widened.audit).toContain(`'EXPENSE_HEAD'::text`);
 
     // Down without 1.10 rows: the 202612200010 CHECK, the column list, no table, no trigger, the audit list without EXPENSE_HEAD.
     await runAuthoritativeMigrateDown(url(), h.schema);

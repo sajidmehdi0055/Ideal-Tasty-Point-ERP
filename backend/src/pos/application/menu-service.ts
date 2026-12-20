@@ -12,8 +12,11 @@ import type {
 } from '../domain/types.js';
 import { checkDealPartOptions } from '../domain/deal-rules.js';
 import { menuChangesQuerySchema, undoBodySchema, undoParamsSchema, type MenuChangeRow, type UndoResult } from '../domain/menu-changes.js';
-import { bulkGridQuerySchema, bulkSaveSchema, type BulkGrid, type BulkSaveResult, type MenuCheck } from '../domain/bulk-edit.js';
+import { bulkGridQuerySchema, bulkSaveSchema, type BulkGrid, type BulkSaveResult, type CodeFillPreview, type MenuCheck } from '../domain/bulk-edit.js';
 import { MENU_EXPORT_MAX_ROWS, menuExportCsv, menuExportQuerySchema } from '../domain/menu-export.js';
+import {
+  priceGroupCreateSchema, priceGroupPatchSchema, priceGroupPricesSchema, type PriceGroup, type PriceGroupGrid, type PriceGroupPricesResult,
+} from '../domain/price-groups.js';
 import type { PosRepository } from './pos-repository.js';
 import { requireAllPermissions, requireAnyPermission, undoPermissions } from './pos-permissions.js';
 
@@ -300,6 +303,62 @@ export async function menuCheck(repository: PosRepository, context: unknown): Pr
   const auth = requirePermission(context, 'menu.manage');
   const menuVersion = await repository.menuVersion(auth.branchId);
   return { value: await repository.menuCheck(auth), menuVersion };
+}
+
+/** C-4 (PKQ-134): the "Code bharo" preview (menu.manage, as the save of its codes). */
+export async function codeFillPreview(repository: PosRepository, context: unknown): Promise<Versioned<CodeFillPreview>> {
+  const auth = requirePermission(context, 'menu.manage');
+  const menuVersion = await repository.menuVersion(auth.branchId);
+  return { value: await repository.codeFillPreview(auth), menuVersion };
+}
+
+/* ---------- selling price groups (Mahir 3.6b) ---------- */
+
+/**
+ * P-2 / P-3 / P-5: Owner only (PKQ-109 design: "Price group sirf Owner
+ * banayega"). `menu.price` first (403 before 400), then the role read from
+ * the database on every request, as the Owner-only health details
+ * (platform/health/health-routes.ts).
+ */
+function requirePriceGroupOwner(context: unknown) {
+  const auth = requirePermission(context, 'menu.price');
+  if (auth.role !== 'OWNER') throw new AppError(403, 'FORBIDDEN', 'Only an Owner can make, change or price price groups');
+  return auth;
+}
+
+/** P-1: the groups (menu.view). */
+export async function priceGroups(repository: PosRepository, context: unknown): Promise<Versioned<{ rows: PriceGroup[] }>> {
+  const auth = requirePermission(context, 'menu.view');
+  const menuVersion = await repository.menuVersion(auth.branchId);
+  return { value: { rows: await repository.listPriceGroups(auth) }, menuVersion };
+}
+
+/** P-2: a new group (Owner only; 403 before 400). */
+export async function createPriceGroup(repository: PosRepository, body: unknown, context: unknown): Promise<Versioned<PriceGroup>> {
+  const auth = requirePriceGroupOwner(context);
+  return repository.createPriceGroup(priceGroupCreateSchema.parse(body), auth);
+}
+
+/** P-3: change a group (Owner only). */
+export async function updatePriceGroup(repository: PosRepository, id: unknown, body: unknown, context: unknown): Promise<Versioned<PriceGroup>> {
+  const auth = requirePriceGroupOwner(context);
+  const groupId = idSchema.parse(id);
+  return repository.updatePriceGroup(groupId, priceGroupPatchSchema.parse(body), auth);
+}
+
+/** P-4: the grid of sizes with their group prices (menu.view; the 3.6a grid filters). */
+export async function priceGroupGrid(repository: PosRepository, query: unknown, context: unknown): Promise<Versioned<PriceGroupGrid>> {
+  const auth = requirePermission(context, 'menu.view');
+  const input = bulkGridQuerySchema.parse(query ?? {});
+  const menuVersion = await repository.menuVersion(auth.branchId);
+  return { value: await repository.priceGroupGrid(input, auth), menuVersion };
+}
+
+/** P-5: one save of group prices (Owner only). */
+export async function savePriceGroupPrices(repository: PosRepository, body: unknown, context: unknown): Promise<Versioned<PriceGroupPricesResult>> {
+  const auth = requirePriceGroupOwner(context);
+  const result = await repository.savePriceGroupPrices(priceGroupPricesSchema.parse(body), auth);
+  return { value: { ...result.value, menu_version: result.menuVersion }, menuVersion: result.menuVersion };
 }
 
 /** `W/"pos-menu-1-<branch>-<version>"`; the branch id is URI-encoded so the tag stays a valid header value. */

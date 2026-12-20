@@ -31,7 +31,12 @@ export const CANCEL_REASON_CHIPS = ['Customer changed mind', 'Wrong item', 'Cust
 /** 14.4 quick reasons (the refund reason is free text; these only help). */
 export const REFUND_REASON_CHIPS = ['Wrong item', 'Bad quality', 'Customer complaint', 'Charged twice'] as const;
 
-export const KIND_LABELS: Record<ApprovalKind, string> = { DISCOUNT: 'Discount', CANCEL: 'Cancel', REFUND: 'Refund' };
+export const KIND_LABELS: Record<ApprovalKind, string> = { DISCOUNT: 'Discount', CANCEL: 'Cancel', REFUND: 'Refund', BLACKLIST: 'Blacklist' };
+
+/** Mahir 1.11 (13.5): a BLACKLIST request names its customer, not an order — "Blacklist: Bilal". */
+export function blacklistSubject(customerName: string | null | undefined): string {
+  return `Blacklist: ${customerName ?? '—'}`;
+}
 
 /** 14.3: the kitchen state of a line at the cancel (R-74). */
 export const STAGE_TEXT: Record<CancelStage, string> = {

@@ -160,11 +160,26 @@ const profileFields = {
   ntn: ntnText,
   note: optionalNote(3, 200, 'Note'),
   blacklisted: z.boolean().optional(),
+  /** Mahir 1.11 (D-5, PKQ-150 (b)): the reason, required with `blacklisted: true` (blacklistReasonRule). */
+  blacklist_reason: optionalNote(3, 200, 'Blacklist reason'),
 };
+/**
+ * Mahir 1.11 (contract 5 A2 / A7 / A8): `blacklisted: true` needs `blacklist_reason`; a reason goes only with
+ * `blacklisted: true`. The write itself goes through setBlacklist (customer-store.ts).
+ */
+function blacklistReasonRule(value: { blacklisted?: boolean | undefined; blacklist_reason?: string | null | undefined }, ctx: z.RefinementCtx) {
+  const hasReason = value.blacklist_reason !== undefined && value.blacklist_reason !== null;
+  if (value.blacklisted === true && !hasReason) {
+    ctx.addIssue({ code: 'custom', path: ['blacklist_reason'], message: 'Blacklist reason: 3 … 200 characters (required to blacklist)' });
+  }
+  if (value.blacklisted !== true && hasReason) {
+    ctx.addIssue({ code: 'custom', path: ['blacklist_reason'], message: 'A blacklist reason goes only with blacklisted: true' });
+  }
+}
 export type CustomerProfileInput = {
   customer_type?: 'INDIVIDUAL' | 'BUSINESS' | undefined; alt_phone?: string | null | undefined; landline?: string | null | undefined;
   email?: string | null | undefined; date_of_birth?: string | null | undefined; city?: string | null | undefined; ntn?: string | null | undefined;
-  note?: string | null | undefined; blacklisted?: boolean | undefined;
+  note?: string | null | undefined; blacklisted?: boolean | undefined; blacklist_reason?: string | null | undefined;
 };
 
 export const customerCreateSchema = z.object({
@@ -173,7 +188,7 @@ export const customerCreateSchema = z.object({
   credit_allowed: z.boolean(),
   credit_limit: moneyZeroCapped('Credit limit'),
   ...profileFields,
-}).strict();
+}).strict().superRefine(blacklistReasonRule);
 export type CustomerCreateInput = z.infer<typeof customerCreateSchema>;
 
 export const customerPatchSchema = z.object({
@@ -183,7 +198,8 @@ export const customerPatchSchema = z.object({
   credit_limit: moneyZeroCapped('Credit limit').optional(),
   active: z.boolean().optional(),
   ...profileFields,
-}).strict().refine(value => Object.values(value).some(field => field !== undefined), 'At least one editable field is required');
+}).strict().refine(value => Object.values(value).some(field => field !== undefined), 'At least one editable field is required')
+  .superRefine(blacklistReasonRule);
 export type CustomerPatchInput = z.infer<typeof customerPatchSchema>;
 
 /* ---------- Counter address book (Mahir parity 1.2, contract 3 – 4) ---------- */
@@ -212,7 +228,7 @@ export const counterCustomerSchema = z.object({
   phone: phoneText,
   ...profileFields,
   address: addressCreateSchema.optional(),
-}).strict();
+}).strict().superRefine(blacklistReasonRule);
 export type CounterCustomerInput = z.infer<typeof counterCustomerSchema>;
 
 /** A1: the Counter search by phone or name. */
@@ -221,6 +237,18 @@ export const customerLookupSchema = z.object({
   limit: z.string().regex(/^[0-9]+$/, 'limit must be a positive integer').transform(Number).pipe(z.number().int().min(1).max(10)).default(8),
 }).strict();
 export type CustomerLookupQuery = z.infer<typeof customerLookupSchema>;
+
+/**
+ * Mahir 1.11 (B2, PKQ-150): set (with a reason) or remove the blacklist of one customer. Amendment 1 (contract 13.4):
+ * a Cashier's set may name a Manager / Owner who types his password at the counter (`approver`, the 1.8 ApproverInput).
+ */
+export const blacklistSchema = z.discriminatedUnion('blacklisted', [
+  z.object({ blacklisted: z.literal(true), reason: requiredNote(3, 200, 'Reason'), approver: approverSchema.optional() }).strict(),
+  z.object({ blacklisted: z.literal(false) }).strict(),
+]);
+export type BlacklistInput = z.infer<typeof blacklistSchema>;
+/** The target state of a customer's blacklist (B2, A2, A7, A8), without the approver. */
+export type BlacklistTarget = { blacklisted: true; reason: string } | { blacklisted: false };
 
 export const openingBalanceSchema = z.object({ amount: moneyPositiveCapped('Opening balance'), note: requiredNote(3, 200, 'Note') }).strict();
 
@@ -237,6 +265,8 @@ export const customersQuerySchema = z.object({
   search: searchParam.optional(),
   credit_allowed: boolParam.optional(),
   active: boolParam.optional(),
+  /** Mahir 1.11 (B1, D-8): the blacklist list (`true`) or the others (`false`). */
+  blacklisted: boolParam.optional(),
   limit: limitParam.default(PAGE_DEFAULT_LIMIT),
   cursor: cursorParam(z.tuple([z.string().max(400), z.uuid()])).optional(),
 }).strict();

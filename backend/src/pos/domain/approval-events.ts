@@ -20,9 +20,14 @@ const at = z.iso.datetime({ offset: true });
 export const DISCOUNT_APPROVAL_NEEDED = 'pos.discount_approval_needed';
 export const CANCEL_APPROVAL_NEEDED = 'pos.cancel_approval_needed';
 export const REFUND_APPROVAL_NEEDED = 'pos.refund_approval_needed';
-export const NEED_EVENT_OF = { DISCOUNT: DISCOUNT_APPROVAL_NEEDED, CANCEL: CANCEL_APPROVAL_NEEDED, REFUND: REFUND_APPROVAL_NEEDED } as const;
+/** Mahir 1.11 Amendment 1 (contract 13.4): a Cashier's blacklist of a customer waits for a Manager / Owner. */
+export const BLACKLIST_APPROVAL_NEEDED = 'pos.blacklist_approval_needed';
+export const NEED_EVENT_OF = {
+  DISCOUNT: DISCOUNT_APPROVAL_NEEDED, CANCEL: CANCEL_APPROVAL_NEEDED, REFUND: REFUND_APPROVAL_NEEDED, BLACKLIST: BLACKLIST_APPROVAL_NEEDED,
+} as const;
 export const RESOLVED_EVENT_OF = {
   DISCOUNT: 'pos.discount_approval_resolved', CANCEL: 'pos.cancel_approval_resolved', REFUND: 'pos.refund_approval_resolved',
+  BLACKLIST: 'pos.blacklist_approval_resolved',
 } as const;
 export const DAY_CLOSED = 'pos.day_closed';
 export const RIDER_WRITTEN_OFF = 'pos.rider_written_off';
@@ -47,6 +52,20 @@ export const approvalNeededFacts = z.object({
   unpaid_bill_printed: z.object({ printed_at: at, total: amount }).strict().nullable(),
 }).strict();
 export type ApprovalNeededFacts = z.infer<typeof approvalNeededFacts>;
+
+/**
+ * Mahir 1.11 Amendment 1 (contract 13.4): the NEED facts of a BLACKLIST request (no order, no money). The customer's
+ * name and the reason are in-app payload only; the lock screen shows neither.
+ */
+export const blacklistApprovalNeededFacts = z.object({
+  request_id: id,
+  request_number: z.number().int().positive(),
+  kind: z.literal('BLACKLIST'),
+  customer_name: name,
+  requested_by_name: name,
+  reason: z.string().min(3).max(200),
+}).strict();
+export type BlacklistApprovalNeededFacts = z.infer<typeof blacklistApprovalNeededFacts>;
 
 export const APPROVAL_OUTCOMES = ['APPROVED', 'REJECTED', 'WITHDRAWN', 'STALE'] as const;
 export const approvalResolvedFacts = z.object({

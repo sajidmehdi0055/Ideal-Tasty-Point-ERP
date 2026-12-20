@@ -15,7 +15,7 @@ import {
   type CartItemEntry,
   type MenuIndex,
 } from './cart';
-import { AddonGroupRuleLegend, Stepper, TouchButton, Urdu } from './shared';
+import { AddonGroupRuleLegend, GroupPriceMark, Stepper, TouchButton, Urdu } from './shared';
 
 export type ItemChoice = Pick<CartItemEntry, 'sizeId' | 'addonIds' | 'instruction' | 'quantity'>;
 
@@ -51,7 +51,9 @@ export function ItemSheet({
   const [touched, setTouched] = useState(false);
   const groups = addonGroupCounts(index, item.addon_group_ids, addonIds);
   const rulesMet = addonRulesMet(index, item.addon_group_ids, addonIds);
-  const size = item.sizes.find(candidate => candidate.id === sizeId);
+  // Mahir 3.6b (S-2, S-4): the sizes at the cart's prices (the index is the menu priced for the order type).
+  const sizes = index.items.get(item.id)?.sizes ?? item.sizes;
+  const size = sizes.find(candidate => candidate.id === sizeId);
   const instructionProblem = instructionError(instruction);
 
   let unit = size ? (toPaisa(size.price) ?? 0n) : 0n;
@@ -78,6 +80,7 @@ export function ItemSheet({
         <>
           <span className="mr-auto text-[15px] font-bold tabular-nums" data-testid="sheet-total">
             {size ? formatMoney(total) : '—'}
+            {size?.priced_by ? <GroupPriceMark name={size.priced_by} className="ml-2" /> : null}
           </span>
           <Button variant="secondary" onClick={onClose}>
             Cancel
@@ -100,11 +103,12 @@ export function ItemSheet({
           <fieldset className="flex flex-col gap-2">
             <legend className="mb-1 text-[13px] font-semibold text-ink">Size</legend>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-              {item.sizes.map(option => (
+              {sizes.map(option => (
                 <TouchButton key={option.id} pressed={option.id === sizeId} onClick={() => setSizeId(option.id)} label={`${option.name} ${formatMoney(option.price)}`}>
                   <span className="block">{option.name}</span>
                   <Urdu className="block text-[13px] font-normal">{option.name_ur}</Urdu>
                   <span className="block text-[13px] font-normal tabular-nums">{formatMoney(option.price)}</span>
+                  {option.priced_by ? <GroupPriceMark name={option.priced_by} /> : null}
                 </TouchButton>
               ))}
             </div>

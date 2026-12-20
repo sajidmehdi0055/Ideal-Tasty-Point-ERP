@@ -563,3 +563,25 @@ GRANT INSERT (goods_receipt_line_id, purchase_bill_id, branch_id, line_amount, d
   ON purchase_bill_line TO :"runtime_role";
 GRANT INSERT (id, branch_id, purchase_bill_id, media_type, size_bytes, original_size_bytes, sha256, storage_path, uploaded_by, request_key)
   ON purchase_bill_file TO :"runtime_role";
+-- Mahir parity slice 3.6b (migration 202612310320_menu_price_groups,
+-- docs/engineering/mahir-3.6b-price-groups-contract.md 2). Price groups and
+-- their prices per size are MENU records (raise the menu version); switched
+-- off / emptied, never deleted. A group price is a price (history required);
+-- price history takes it as its fourth target. INSERT-only as before.
+GRANT SELECT, INSERT (id, branch_id, name, name_ur, order_types, sort_order, active),
+  UPDATE (name, name_ur, order_types, sort_order, active) ON menu_price_group TO :"runtime_role";
+GRANT SELECT, INSERT (id, branch_id, price_group_id, menu_item_size_id, price), UPDATE (price) ON menu_price_group_price TO :"runtime_role";
+GRANT INSERT (menu_price_group_price_id) ON menu_price_history TO :"runtime_role";
+GRANT EXECUTE ON FUNCTION pos_group_prices(uuid), pos_group_price(uuid, text) TO :"runtime_role";
+-- Mahir parity slice 1.11 (migration 202612310340_pos_customer_delivery, docs/engineering/mahir-1.11-customer-delivery-contract.md 4).
+-- Stamped by triggers (no grant): blacklisted_at, plan_no, created_tx, planned_at, correction_no, corrected_at. No DELETE or TRUNCATE.
+-- The pos_order UPDATE on the three delivery columns is accepted by both order guards only with the matching
+-- correction row of the same transaction (pos_order_delivery_corrected); any other update of them is refused.
+GRANT UPDATE (blacklist_reason, blacklisted_by, blacklist_approved_by, blacklist_request_id) ON pos_customer TO :"runtime_role";
+-- Amendment 1 (contract 13.3, PKQ-150): a BLACKLIST approval request names its customer (no order).
+GRANT INSERT (customer_id) ON pos_approval_request TO :"runtime_role";
+GRANT SELECT, INSERT (id, branch_id, order_id, rider_id, planned_by) ON pos_order_rider_plan TO :"runtime_role";
+GRANT SELECT, INSERT (id, branch_id, order_id, old_area_id, new_area_id, old_area_charge, new_area_charge, old_delivery_charge,
+  old_address, new_address, reason, corrected_by) ON pos_order_delivery_correction TO :"runtime_role";
+GRANT UPDATE (delivery_area_id, area_delivery_charge, delivery_address) ON pos_order TO :"runtime_role";
+GRANT INSERT (correction_id) ON pos_delivery_charge_change TO :"runtime_role";

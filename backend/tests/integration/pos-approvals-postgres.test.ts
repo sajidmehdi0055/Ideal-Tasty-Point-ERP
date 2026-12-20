@@ -50,7 +50,7 @@ const liveRow = async (orderId: string): Promise<Json> =>
   (await h.admin.query(`SELECT fields FROM data_change WHERE entity_type = 'POS_ORDER' AND entity_key = $1`, [orderId])).rows[0].fields;
 const BOARD_KEYS = ['id', 'order_number', 'business_day_id', 'token_no', 'order_type', 'table_name', 'customer_name', 'counter_name', 'kitchen_status',
   'tickets_total', 'tickets_ready', 'items_total', 'created_at', 'ready_at', 'done_at', 'payment_state', 'rider_id', 'pending_approval',
-  'order_reference', 'customer_id', 'waiter_id', 'waiter_name', 'covers'];
+  'order_reference', 'customer_id', 'waiter_id', 'waiter_name', 'covers', 'planned_rider_id'];
 const boardRow = (order: Json) => Object.fromEntries(BOARD_KEYS.map(k => [k, order[k]]));
 
 beforeAll(async () => {
@@ -514,6 +514,11 @@ describe('day close and the day report (6.10, 6.11, 9; plan acceptance 7, 8; PKQ
     const day = (await h.ok('Owner', 'GET', '/api/pos/start')).json().day.id as string;
     const pending = (await h.admin.query(`SELECT id FROM pos_approval_request WHERE status = 'PENDING'`)).rows.map(r => r.id as string);
     for (const id of pending) expect((await decide('Owner', id, 'REJECT', { note: 'Not today' })).statusCode).toBe(200);
+    // Mahir 1.11 Amendment 1 (contract 13.1 E-7, DEFAULT (Master)): a Cashier's waiting BLACKLIST request does not block the close.
+    const listed = (await h.ok('Cashier', 'POST', '/api/pos/customers/counter', { name: uniq('Asked'), phone: '0333 9990001', blacklisted: true,
+      blacklist_reason: 'Fake orders' }, 201)).json();
+    const blacklistRequest = listed.blacklist_request.id as string;
+    expect(listed.blacklisted).toBe(false);
     const notDone = (await h.admin.query(`SELECT id FROM pos_order WHERE business_day_id = $1 AND kitchen_status <> 'DONE'`, [day])).rows.map(r => r.id as string);
     for (const id of notDone) await h.ok('Owner', 'POST', `/api/pos/orders/${id}/done`, { confirm_not_ready: true }, 200);
     const blockers = (await post('Owner', `/api/pos/days/${day}/close`, {})).json().blockers;
@@ -535,6 +540,10 @@ describe('day close and the day report (6.10, 6.11, 9; plan acceptance 7, 8; PKQ
     expect(told[0]).toMatchObject({ event_type: 'pos.day_closed', title: expect.stringMatching(/^Day closed: /) });
     const report = (await h.ok('Owner', 'GET', `/api/pos/reports/day?day_id=${day}`)).json();
     expect(report.day.status).toBe('CLOSED');
+    // The BLACKLIST request stays waiting across the close (in the report with no order) and is decided with no open day.
+    expect(report.actions.approvals.find((a: Json) => a.kind === 'BLACKLIST')).toMatchObject({ order_number: null, status: 'PENDING', amount: '0.00' });
+    const approvedLate = await decide('Manager', blacklistRequest, 'APPROVE');
+    expect([approvedLate.statusCode, approvedLate.json().customer.blacklisted]).toEqual([200, true]);
     // A card part (no shift needed: the cash one would answer NO_OPEN_SHIFT first, 2.4 step 3).
     const card = (await h.admin.query(`SELECT p.id, p.bill_id FROM pos_payment p JOIN pos_bill b ON b.id = p.bill_id
       WHERE b.business_day_id = $1 AND p.method_kind = 'CARD' LIMIT 1`, [day])).rows[0];

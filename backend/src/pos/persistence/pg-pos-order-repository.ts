@@ -17,10 +17,11 @@ import { defaultDayId, readCancellationList, readOrderList, readOrderSummary, to
 import type { DayCloseBlockers } from '../domain/pay-types.js';
 import type { DayCloseInput } from '../domain/rider-schemas.js';
 import type { DeliveryArea } from '../domain/rider-types.js';
+import { RIDER_SWITCHED_OFF, riderSwitchedOff } from './rider-race.js';
 import { AREA_COLUMNS, listAreas, listRiderRows, readRidersOut } from './rider-sql.js';
 import { appendOutboxEvent } from '../../platform/outbox/outbox-writer.js';
 import { DAY_CLOSED, dayClosedFacts } from '../domain/approval-events.js';
-import type { ApprovalKind, PendingApprovalBrief } from '../domain/approval-types.js';
+import { APPROVAL_KINDS, APPROVE_CODE, type ApprovalKind, type PendingApprovalBrief } from '../domain/approval-types.js';
 import { publicRequest, readApprovalRequests, readOpenSpares, SPARE_SELECT } from './pos5-sql.js';
 import { useSpare, wasteDaySpares } from './spare-write.js';
 import { ackCancel } from './kds-cancel-ack.js';
@@ -91,11 +92,13 @@ export async function mapDeliveryAreaRace<T>(pool: Pool, branchId: string, areaI
     const message = messageOf(error);
     if (message !== null && /Car Service is switched off/.test(message)) throw orderTypeOff('CAR_SERVICE');
     if (message !== null && message.startsWith('WAITER_INACTIVE')) throw await waiterRace(pool, branchId, error);
+    // Mahir 1.11 (D-10): the planned rider switched off between the read and the plan row.
+    if (message !== null && RIDER_SWITCHED_OFF.test(message)) throw riderSwitchedOff();
     if (message === null || areaId === undefined) throw error;
     const reread = async () => (await readerFor(pool).query<DeliveryArea>({
       name: 'pos4-area-race', text: `SELECT ${AREA_COLUMNS} FROM pos_delivery_area WHERE id = $1 AND branch_id = $2`, values: [areaId, branchId],
     })).rows[0] ?? null;
-    if (/takes its area's delivery charge of this moment/.test(message)) {
+    if (/takes its (?:new )?area's delivery charge of this moment/.test(message)) {
       throw new AppError(409, 'DELIVERY_CHARGE_CHANGED', 'The delivery charge of this area changed; check the new charge', { delivery_area: await reread() });
     }
     if (/names an active delivery area/.test(message)) {
@@ -158,9 +161,12 @@ async function readDayBlockers(db: Db, auth: AuthContext, dayId: string): Promis
   const shifts = await openShiftsOfDay(db, dayId);
   const openCount = open.rows[0]?.n ?? 0;
   // POS-5 (6.10): every PENDING request of the branch (any day's); a Cashier (no approve code) sees the reduced shape (nit).
+  // Mahir 1.11 Amendment 1 (contract 13.1 E-7, DEFAULT (Master)): a waiting BLACKLIST request (no order, no money) does
+  // not block the close and is not listed here; it stays waiting across days (pos_guard_business_day_approvals agrees).
   const pendingIds = (await db.query<{ id: string; n: number }>({
     name: 'pos5-day-pending-requests',
-    text: `SELECT id, count(*) OVER ()::int AS n FROM pos_approval_request WHERE branch_id = $1 AND status = 'PENDING' ORDER BY created_at, id LIMIT 50`,
+    text: `SELECT id, count(*) OVER ()::int AS n FROM pos_approval_request WHERE branch_id = $1 AND status = 'PENDING' AND kind <> 'BLACKLIST'
+           ORDER BY created_at, id LIMIT 50`,
     values: [auth.branchId],
   })).rows;
   const requests = (await readApprovalRequests(db, pendingIds.map(r => r.id))).map(publicRequest);
@@ -170,7 +176,7 @@ async function readDayBlockers(db: Db, auth: AuthContext, dayId: string): Promis
     values: [auth.branchId, auth.userId],
   })).rows.map(r => r.id));
   const briefs: PendingApprovalBrief[] = requests.map(r => ({
-    id: r.id, request_number: r.request_number, kind: r.kind as ApprovalKind, order_number: r.order.order_number, token_no: r.order.token_no,
+    id: r.id, request_number: r.request_number, kind: r.kind as ApprovalKind, order_number: r.order!.order_number, token_no: r.order!.token_no,
     requested_by_name: r.requested_by_name, created_at: r.created_at, own: own.has(r.id),
   }));
   const spares: Spare[] = (await db.query<Spare>({
@@ -220,7 +226,7 @@ function modeOf(auth: AuthContext, action: 'discount' | 'cancel' | 'refund'): 'D
 
 /** POS-5 (6.3): PENDING requests of the kinds the caller may decide, not his own. */
 async function countDecidable(db: Db, auth: AuthContext): Promise<number> {
-  const kinds = (['DISCOUNT', 'CANCEL', 'REFUND'] as const).filter(kind => hasPermission(auth, `pos.${kind.toLowerCase()}.approve`));
+  const kinds = APPROVAL_KINDS.filter(kind => hasPermission(auth, APPROVE_CODE[kind]));
   if (kinds.length === 0) return 0;
   return (await db.query<{ n: number }>({
     name: 'pos5-start-pending-approvals',

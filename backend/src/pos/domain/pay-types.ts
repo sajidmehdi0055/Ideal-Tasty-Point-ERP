@@ -73,8 +73,12 @@ export interface CustomerProfile {
   customer_type: 'INDIVIDUAL' | 'BUSINESS'; alt_phone: string | null; landline: string | null; email: string | null;
   /** YYYY-MM-DD */
   date_of_birth: string | null; city: string | null; ntn: string | null; blacklisted: boolean;
+  /** Mahir 1.11 (D-5): why, who and when (ISO) of the blacklist; null when not blacklisted or blacklisted before 1.11. */
+  blacklist_reason: string | null; blacklisted_by_name: string | null; blacklisted_at: string | null;
 }
 export interface CustomerRow extends CustomerProfile {
+  /** Mahir 1.11 (D-5): the user who set the blacklist (Customers screen only; the Counter shows the name). */
+  blacklisted_by: string | null;
   id: string; name: string; phone: string; credit_allowed: boolean; credit_limit: Money; active: boolean;
   outstanding: Money; advance: Money;
   available_credit: Money;

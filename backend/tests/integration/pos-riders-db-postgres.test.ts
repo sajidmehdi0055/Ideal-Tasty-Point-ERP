@@ -72,8 +72,10 @@ describe('runtime role: grants and guards (2.2, 2.3)', () => {
     expect(await asRuntime(c => c.query(`UPDATE pos_rider_handover SET due_at = now() WHERE id = $1`, [handover.id]).then(() => undefined)))
       .toMatch(/permission denied/);
     expect(await asRuntime(c => c.query(`DELETE FROM pos_rider_slip WHERE id = $1`, [slip.id]).then(() => undefined))).toMatch(/permission denied/);
+    // Mahir 1.11 (4.4): the runtime role may UPDATE the three delivery columns, but only with a correction row of the same
+    // transaction; without one both order guards refuse.
     expect(await asRuntime(c => c.query(`UPDATE pos_order SET delivery_area_id = NULL WHERE id = $1`, [order.id]).then(() => undefined)))
-      .toMatch(/permission denied/);
+      .toMatch(/keeps its delivery area/);
     expect(await asRuntime(c => c.query(`UPDATE pos_rider_handover SET status = 'SETTLED' WHERE id = $1`, [handover.id]).then(() => undefined)))
       .toMatch(/settled by a rider receipt of this transaction|settlement/);
     expect(await asRuntime(c => c.query(`UPDATE pos_setting SET tax_mode = 'EXCLUSIVE', tax_rate = 16, tax_label = 'GST' WHERE branch_id = 'branch-main'`)

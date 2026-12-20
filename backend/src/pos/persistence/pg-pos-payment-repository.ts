@@ -4,7 +4,7 @@ import { readerFor } from '../../inventory/persistence/transaction.js';
 import type { PosPaymentRepository, RetryKey } from '../application/payment-repository.js';
 import type { CreateOrderInput } from '../domain/order-schemas.js';
 import type {
-  AddressCreateInput, AddressPatchInput, BillSettingsInput, CollectionInput, CounterCustomerInput, CustomerLookupQuery, CreditRequestsQuery, CustomerCreateInput, CustomerPatchInput, CustomersQuery, LedgerQuery,
+  AddressCreateInput, AddressPatchInput, BillSettingsInput, BlacklistTarget, CollectionInput, CounterCustomerInput, CustomerLookupQuery, CreditRequestsQuery, CustomerCreateInput, CustomerPatchInput, CustomersQuery, LedgerQuery,
   CashEntryWrite, ExpenseHeadCreateInput, ExpenseHeadPatchInput, ExpensesQuery, MethodCreateInput, MethodPatchInput, PaymentInput, ShiftsQuery, UnpaidQuery,
 } from '../domain/pay-schemas.js';
 import type { Approver } from '../application/approver-port.js';
@@ -16,7 +16,9 @@ import {
   collect, createCustomer, customerDetail, customerLedger, listCustomers, openingBalance, updateCustomer,
 } from './customer-store.js';
 import { readDueItems } from './due-orders-sql.js';
-import { addAddress, createCounterCustomer, customerHistory, listAddresses, lookupCustomers, updateAddress } from './customer-address-store.js';
+import {
+  addAddress, createCounterCustomer, customerHistory, listAddresses, lookupCustomers, requestCustomerBlacklist, setCustomerBlacklist, updateAddress,
+} from './customer-address-store.js';
 import { findPayAndSendReplay, getBill, orderBill, payAndSend, payLater, reprintBill, unpaidOrders } from './pay-and-send.js';
 import { mapMenuRace } from './pg-pos-order-repository.js';
 import {
@@ -59,13 +61,19 @@ export class PgPosPaymentRepository implements PosPaymentRepository {
   openingBalance(id: string, input: { amount: string; note: string }, auth: AuthContext) { return openingBalance(this.pool, auth, id, input); }
   collect(id: string, input: CollectionInput, retry: RetryKey, auth: AuthContext) { return collect(this.pool, auth, id, input, retry); }
   lookupCustomers(query: CustomerLookupQuery, auth: AuthContext) { return lookupCustomers(this.pool, auth.branchId, query); }
-  createCounterCustomer(input: CounterCustomerInput, auth: AuthContext) { return createCounterCustomer(this.pool, auth, input); }
+  createCounterCustomer(input: CounterCustomerInput, auth: AuthContext, blacklist: 'DIRECT' | 'REQUEST') {
+    return createCounterCustomer(this.pool, auth, input, blacklist);
+  }
   addresses(customerId: string, auth: AuthContext) { return listAddresses(this.pool, auth.branchId, customerId); }
   addAddress(customerId: string, input: AddressCreateInput, auth: AuthContext) { return addAddress(this.pool, auth, customerId, input); }
   updateAddress(customerId: string, addressId: string, patch: AddressPatchInput, auth: AuthContext) {
     return updateAddress(this.pool, auth, customerId, addressId, patch);
   }
   customerHistory(customerId: string, auth: AuthContext) { return customerHistory(this.pool, auth.branchId, customerId); }
+  setBlacklist(customerId: string, input: BlacklistTarget, auth: AuthContext, approvedBy?: string) {
+    return setCustomerBlacklist(this.pool, auth, customerId, input, approvedBy ?? null);
+  }
+  requestBlacklist(customerId: string, reason: string, auth: AuthContext) { return requestCustomerBlacklist(this.pool, auth, customerId, reason); }
 
   billSettings(auth: AuthContext) { return readBillSettings(readerFor(this.pool), auth.branchId); }
   putBillSettings(input: BillSettingsInput, auth: AuthContext) { return putBillSettings(this.pool, auth, input); }

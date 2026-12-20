@@ -1,6 +1,6 @@
 import { hasPermission, type AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
-import type { ApprovalRequest, ApprovalRequestRef } from '../domain/approval-types.js';
+import { APPROVE_CODE, type ApprovalRequest, type ApprovalRequestRef } from '../domain/approval-types.js';
 import type { PosOrder } from '../domain/order-types.js';
 import { requesterOf } from '../persistence/pos5-sql.js';
 import type { Bill, CreditRequest, CreditRequestRef, Receipt } from '../domain/pay-types.js';
@@ -41,7 +41,7 @@ export function riderHandoverRef(handover: RiderHandoverBrief | RiderHandoverRef
  * `PosOrder.approval_request` and in the details of `409 APPROVAL_PENDING`.
  */
 export const seesApproval = (auth: AuthContext, request: Pick<ApprovalRequest, 'kind'>) =>
-  hasPermission(auth, `pos.${request.kind.toLowerCase()}.approve`) || requesterOf(request) === auth.userId;
+  hasPermission(auth, APPROVE_CODE[request.kind]) || requesterOf(request) === auth.userId;
 
 export function viewApprovalRequest<T extends ApprovalRequest | ApprovalRequestRef>(auth: AuthContext, request: T): T | ApprovalRequestRef {
   if (seesApproval(auth, request)) return request;

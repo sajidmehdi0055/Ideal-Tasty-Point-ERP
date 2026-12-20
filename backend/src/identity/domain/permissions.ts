@@ -181,7 +181,7 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = Object.freeze
   p('POS payments', 'pos.bill.setup', 'Payment methods, expense heads, receipt text and the tax setting'),
   p('Customers and credit', 'pos.credit.approve', "Approve or reject a credit bill over the customer's limit"),
   p('Customers and credit', 'customer.view', 'Find customers; see their outstanding, limit and ledger'),
-  p('Customers and credit', 'customer.credit.manage', 'Add and edit customers, credit allowed and limit, enter the opening balance'),
+  p('Customers and credit', 'customer.credit.manage', 'Add and edit customers, credit allowed and limit, enter the opening balance, approve or remove a blacklist'),
   p('Customers and credit', 'customer.credit.collect', "Receive a credit customer's payment at the counter (into my own shift)"),
   // POS-5 (docs/engineering/pos-5-contract.md 4.1): after "Customers and credit".
   p('POS approvals', 'pos.discount.request', 'Ask for a discount on an unpaid order (an Owner or Manager approves)'),
@@ -197,7 +197,8 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = Object.freeze
   p('Riders and delivery', 'pos.delivery.handover', 'Hand delivery orders to a rider (and give him change from my shift)'),
   p('Riders and delivery', 'pos.rider.receive', "Receive a rider's money for his orders (into my own shift)"),
   p('Riders and delivery', 'pos.rider.alert', 'Get the "rider late" notification'),
-  p('Riders and delivery', 'pos.delivery.charge.edit', 'Change or remove the delivery charge of one order (with a reason)'),
+  // Mahir 1.11 (D-14, PENDING PKQ-152): the same code also corrects one order's area / address after send.
+  p('Riders and delivery', 'pos.delivery.charge.edit', 'Change or remove the delivery charge of one order, or correct its area / address (with a reason)'),
   // POS-5 (pos-5-contract.md 4.1): at the end of "Riders and delivery", then "POS reports".
   p('Riders and delivery', 'pos.rider.writeoff', 'Write off what a rider never brought back (orders and change), with a reason'),
   p('Riders and delivery', 'pos.writeoff.alert', 'Get the "rider written off" notification', true),

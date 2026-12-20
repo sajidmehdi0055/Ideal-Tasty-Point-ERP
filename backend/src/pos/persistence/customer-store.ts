@@ -8,7 +8,7 @@ import { likePattern, toPage, type Page } from '../../inventory/domain/paging.js
 import { readerFor, withRetriedTransaction } from '../../inventory/persistence/transaction.js';
 import { money, signedPaisa, splitBalance } from '../domain/bill-math.js';
 import type {
-  CollectionInput, CustomerCreateInput, CustomerPatchInput, CustomersQuery, LedgerQuery,
+  BlacklistTarget, CollectionInput, CustomerCreateInput, CustomerPatchInput, CustomersQuery, LedgerQuery,
 } from '../domain/pay-schemas.js';
 import type { Collection, CollectionReceipt, CreditRequest, CustomerRow, LedgerEntry } from '../domain/pay-types.js';
 import { paisa } from '../domain/schemas.js';
@@ -29,9 +29,11 @@ export const customerNotFound = () => new AppError(404, 'CUSTOMER_NOT_FOUND', 'C
 
 /** Mahir parity 1.2 (contract 2.1): the profile columns of a customer, shared by the Customers screen and the Counter reads. */
 export const PROFILE_COLUMNS = `c.customer_type, c.alt_phone, c.landline, c.email, to_char(c.date_of_birth, 'YYYY-MM-DD') AS date_of_birth, c.city, c.ntn,
-  c.blacklisted`;
+  c.blacklisted, c.blacklist_reason, (SELECT bu.display_name FROM app_user bu WHERE bu.id = c.blacklisted_by) AS blacklisted_by_name,
+  ${ts('c.blacklisted_at')} AS blacklisted_at`;
 
 const CUSTOMER_SELECT = `SELECT c.id, c.name, c.phone, c.credit_allowed, c.credit_limit::text AS credit_limit, c.active, c.note, ${PROFILE_COLUMNS},
+  c.blacklisted_by,
   GREATEST(b.balance, 0)::numeric(14,2)::text AS outstanding, GREATEST(-b.balance, 0)::numeric(14,2)::text AS advance,
   (CASE WHEN c.active AND c.credit_allowed THEN GREATEST(c.credit_limit - b.balance, 0) ELSE 0 END)::numeric(14,2)::text AS available_credit,
   EXISTS (SELECT 1 FROM pos_customer_ledger l WHERE l.customer_id = c.id AND l.kind = 'OPENING') AS has_opening_balance,
@@ -69,10 +71,12 @@ const LIST_SEARCH = customerSearch(null, 2).where;
 export async function listCustomers(pool: Pool, branchId: string, query: CustomersQuery): Promise<Page<CustomerRow>> {
   const search = customerSearch(query.search ?? null, 2);
   const cursor = query.cursor ?? null;
+  // Mahir 1.11 (B1, 7): the blacklist filter as a literal condition, so the list uses pos_customer_blacklisted_idx.
+  const blacklisted = query.blacklisted === undefined ? '' : query.blacklisted ? 'AND c.blacklisted' : 'AND NOT c.blacklisted';
   const rows = (await readerFor(pool).query<CustomerRow & { sort_name: string }>({
-    name: 'mahir12-customers',
+    name: `mahir12-customers${query.blacklisted === undefined ? '' : query.blacklisted ? '-blacklisted' : '-not-blacklisted'}`,
     text: `${CUSTOMER_SELECT.replace('SELECT c.id,', 'SELECT lower(c.name) AS sort_name, c.id,')}
-           WHERE c.branch_id = $1 AND ${LIST_SEARCH}
+           WHERE c.branch_id = $1 AND ${LIST_SEARCH} ${blacklisted}
              AND ($6::boolean IS NULL OR c.credit_allowed = $6) AND ($7::boolean IS NULL OR c.active = $7)
              AND ($8::text IS NULL OR (lower(c.name), c.id) > ($8::text, $9::uuid))
            ORDER BY lower(c.name), c.id LIMIT $10`,
@@ -155,6 +159,97 @@ const auditFields = (row: CustomerRow) => ({
   city: row.city, ntn: row.ntn, blacklisted: row.blacklisted,
 });
 
+/** Mahir 1.11 (5 B2): the 409 of a blacklisted customer; the details carry no credit field. */
+export const customerBlacklisted = (customer: { id: string; name: string; blacklist_reason: string | null },
+  rule: 'NO_CREDIT' | 'NO_MARKET_DELIVERY' | 'PAY_FIRST') => new AppError(409, 'CUSTOMER_BLACKLISTED', {
+  NO_CREDIT: `${customer.name} is blacklisted: no credit`,
+  NO_MARKET_DELIVERY: `${customer.name} is blacklisted: no Market Delivery`,
+  PAY_FIRST: `${customer.name} is blacklisted: a delivery is sent paid (Pay & Send)`,
+}[rule], { rule, customer_id: customer.id, blacklist_reason: customer.blacklist_reason });
+
+/**
+ * Mahir 1.11 (D-2, D-3): the one check before credit is given to a customer (Pay & Send, pay later, a credit request,
+ * its approval, a Market Delivery order), on the customer locked FOR UPDATE: a blacklisted customer -> 409
+ * CUSTOMER_BLACKLISTED (`rule`, NO_CREDIT unless the caller names NO_MARKET_DELIVERY), before CREDIT_NOT_ALLOWED.
+ */
+export async function assertCustomerMayTakeCredit(db: Db, branchId: string,
+  customer: { id: string; name: string; active: boolean; credit_allowed: boolean; blacklisted: boolean; blacklist_reason: string | null },
+  message: string, rule: 'NO_CREDIT' | 'NO_MARKET_DELIVERY' = 'NO_CREDIT'): Promise<void> {
+  if (customer.blacklisted) throw customerBlacklisted(customer, rule);
+  if (!customer.active || !customer.credit_allowed) {
+    throw new AppError(409, 'CREDIT_NOT_ALLOWED', message, { customer: await readCustomerRow(db, branchId, customer.id) });
+  }
+}
+
+export type { BlacklistTarget };
+
+/**
+ * Mahir 1.11 Amendment 1 (contract 13.1 E-3, E-8): a Cashier's blacklist approved by a holder of customer.credit.manage —
+ * at the counter with his password (`request` null) or through the queue (the APPROVED request). `by` is the Cashier.
+ */
+export interface BlacklistApproval { by: string; approvedBy: string; request: { id: string; number: number } | null }
+
+/** The waiting BLACKLIST request of a customer (locked by the caller), or null. */
+export async function pendingBlacklistRequest(db: Db, customerId: string): Promise<{ id: string; requested_by: string; reason: string } | null> {
+  return (await db.query<{ id: string; requested_by: string; reason: string }>({
+    name: 'mahir111-pending-blacklist-request',
+    text: `SELECT id, requested_by, reason FROM pos_approval_request WHERE customer_id = $1 AND kind = 'BLACKLIST' AND status = 'PENDING'`,
+    values: [customerId],
+  })).rows[0] ?? null;
+}
+
+/** E-6: 409 APPROVAL_PENDING with the waiting request's reference (no reason: it is for the approver and the requester). */
+export async function blacklistApprovalPending(db: Db, requestId: string): Promise<AppError> {
+  const ref = (await db.query({
+    name: 'mahir111-blacklist-request-ref',
+    text: `SELECT r.id, r.request_number::int AS request_number, r.kind, r.status, u.display_name AS requested_by_name, ${ts('r.created_at')} AS created_at
+           FROM pos_approval_request r JOIN app_user u ON u.id = r.requested_by WHERE r.id = $1`,
+    values: [requestId],
+  })).rows[0] ?? null;
+  return new AppError(409, 'APPROVAL_PENDING', 'A blacklist request of this customer is waiting for approval: a Manager or Owner decides it, or its cashier withdraws it',
+    { approval_request: ref });
+}
+
+/**
+ * Mahir 1.11 (D-5 – D-7, contract 5 B2): the one write of a customer's blacklist, on the caller's transaction (B2, the
+ * Counter and Customers-screen add, the Customers-screen edit). Locks the customer (the lock of the order path and
+ * settle, so a blacklist and an order of the same customer serialise). Set: 409 ALREADY_BLACKLISTED when he already is
+ * (the reason is not edited in place); the trigger stamps the time. Remove when not blacklisted: nothing written.
+ * Audit CUSTOMER / UPDATE with before / after of blacklisted, blacklist_reason, blacklisted_by. Returns whether it wrote.
+ * Who may set or remove is the service's (permissions stay in the API).
+ */
+export async function setBlacklist(client: Db, auth: AuthContext, id: string, target: BlacklistTarget,
+  reader: CustomerReader = readCustomerRow, approval: BlacklistApproval | null = null): Promise<boolean> {
+  const locked = await lockCustomer(client, auth.branchId, id);
+  if (!locked) throw customerNotFound();
+  const before = (await client.query<{ blacklisted: boolean; blacklist_reason: string | null; blacklisted_by: string | null }>({
+    name: 'mahir111-customer-blacklist', text: 'SELECT blacklisted, blacklist_reason, blacklisted_by FROM pos_customer WHERE id = $1', values: [id],
+  })).rows[0]!;
+  if (target.blacklisted && before.blacklisted) {
+    throw new AppError(409, 'ALREADY_BLACKLISTED', `${locked.name} is already blacklisted`, { customer: await reader(client, auth.branchId, id) });
+  }
+  if (!target.blacklisted && !before.blacklisted) return false;
+  if (target.blacklisted) {
+    // Amendment 1 (E-6): while a BLACKLIST request of this customer waits, it is decided or withdrawn instead.
+    const pending = await pendingBlacklistRequest(client, id);
+    if (pending) throw await blacklistApprovalPending(client, pending.id);
+  }
+  const set = target.blacklisted;
+  const after = (await client.query<{ blacklisted: boolean; blacklist_reason: string | null; blacklisted_by: string | null }>({
+    name: 'mahir111-set-blacklist',
+    text: `UPDATE pos_customer SET blacklisted = $2, blacklist_reason = $3, blacklisted_by = $4, updated_by = $5, blacklist_approved_by = $6,
+             blacklist_request_id = $7 WHERE id = $1
+           RETURNING blacklisted, blacklist_reason, blacklisted_by`,
+    values: [id, set, set ? target.reason : null, set ? approval?.by ?? auth.userId : null, auth.userId, set ? approval?.approvedBy ?? null : null,
+      set ? approval?.request?.id ?? null : null],
+  })).rows[0]!;
+  await appendMoneyAudit(client, auth, {
+    entityType: 'CUSTOMER', entityId: id, action: 'UPDATE', before,
+    after: approval ? { ...after, blacklist_approved_by: approval.approvedBy, approval_request_number: approval.request?.number ?? null } : after,
+  });
+  return true;
+}
+
 /**
  * The insert of a new customer with its CREATE audit row, on the caller's transaction (Customers screen and Counter,
  * mahir-1.2 contract 3 A2 / A8). 409 DUPLICATE_CUSTOMER_PHONE carries the existing customer read by `reader`.
@@ -170,10 +265,12 @@ export async function insertCustomer(client: Db, auth: AuthContext, input: Custo
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
     values: [id, auth.branchId, input.name, input.phone, input.credit_allowed, input.credit_limit, input.note ?? null, auth.userId,
       input.customer_type ?? 'INDIVIDUAL', input.alt_phone ?? null, input.landline ?? null, input.email ?? null, input.date_of_birth ?? null,
-      input.city ?? null, input.ntn ?? null, input.blacklisted ?? false],
+      input.city ?? null, input.ntn ?? null, false],
   });
   const row = (await readCustomerRow(client, auth.branchId, id))!;
   await appendMoneyAudit(client, auth, { entityType: 'CUSTOMER', entityId: id, action: 'CREATE', before: null, after: auditFields(row) });
+  // Mahir 1.11 (A2 / A8): a customer added blacklisted goes through the one blacklist write (reason, by, its own audit row).
+  if (input.blacklisted === true) await setBlacklist(client, auth, id, { blacklisted: true, reason: input.blacklist_reason! }, reader);
   return id;
 }
 
@@ -199,7 +296,7 @@ export async function updateCustomer(pool: Pool, auth: AuthContext, id: string, 
       name: patch.name ?? before.name, phone: patch.phone ?? before.phone, credit_allowed: patch.credit_allowed ?? before.credit_allowed,
       credit_limit: patch.credit_limit ?? before.credit_limit, note: patch.note === undefined ? before.note : patch.note,
       active: patch.active ?? before.active,
-      customer_type: patch.customer_type ?? before.customer_type, blacklisted: patch.blacklisted ?? before.blacklisted,
+      customer_type: patch.customer_type ?? before.customer_type,
       alt_phone: patch.alt_phone === undefined ? before.alt_phone : patch.alt_phone,
       landline: patch.landline === undefined ? before.landline : patch.landline,
       email: patch.email === undefined ? before.email : patch.email,
@@ -209,7 +306,10 @@ export async function updateCustomer(pool: Pool, auth: AuthContext, id: string, 
     };
     const changed = (Object.keys(next) as (keyof typeof next)[]).filter(key =>
       key === 'credit_limit' ? paisa(next.credit_limit) !== paisa(before.credit_limit) : next[key] !== before[key]);
-    if (changed.length === 0) return before;
+    // Mahir 1.11 (A7): the blacklist through the one blacklist write (set with a reason, remove; its own audit row).
+    const blacklistWritten = patch.blacklisted === undefined ? false : await setBlacklist(client, auth, id,
+      patch.blacklisted ? { blacklisted: true, reason: patch.blacklist_reason! } : { blacklisted: false });
+    if (changed.length === 0) return blacklistWritten ? (await readCustomerRow(client, auth.branchId, id))! : before;
     if (changed.includes('phone')) {
       const owner = await phoneOwner(client, auth.branchId, next.phone, id);
       if (owner) throw await duplicatePhone(client, auth.branchId, owner);
@@ -217,10 +317,10 @@ export async function updateCustomer(pool: Pool, auth: AuthContext, id: string, 
     await client.query({
       name: 'mahir12-update-customer',
       text: `UPDATE pos_customer SET name = $2, phone = $3, credit_allowed = $4, credit_limit = $5, note = $6, active = $7, updated_by = $8,
-               customer_type = $9, alt_phone = $10, landline = $11, email = $12, date_of_birth = $13, city = $14, ntn = $15, blacklisted = $16
+               customer_type = $9, alt_phone = $10, landline = $11, email = $12, date_of_birth = $13, city = $14, ntn = $15
              WHERE id = $1`,
       values: [id, next.name, next.phone, next.credit_allowed, next.credit_limit, next.note, next.active, auth.userId, next.customer_type,
-        next.alt_phone, next.landline, next.email, next.date_of_birth, next.city, next.ntn, next.blacklisted],
+        next.alt_phone, next.landline, next.email, next.date_of_birth, next.city, next.ntn],
     });
     const after = (await readCustomerRow(client, auth.branchId, id))!;
     const creditStopped = (before.credit_allowed && !after.credit_allowed) || (before.active && !after.active);

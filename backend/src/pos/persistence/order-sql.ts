@@ -2,7 +2,7 @@ import type { PoolClient } from 'pg';
 import type {
   BusinessDay, KdsTicket, KdsTicketLine, OrderLine, OrderTicket, PosOrder, PosOrderFull, PosOrderRow,
 } from '../domain/order-types.js';
-import type { DeliveryChargeChange } from '../domain/rider-types.js';
+import type { DeliveryChargeChange, DeliveryCorrection } from '../domain/rider-types.js';
 import { readOrderCreditRequest } from './credit-request-sql.js';
 import { newestUnpaidPrint, readCancellations, readDiscounts, readOrderApprovalRequest, readOrderFigures, readRefundBriefsOfOrder } from './pos5-sql.js';
 import { brief, readHandoversOfOrders } from './rider-sql.js';
@@ -31,7 +31,8 @@ export const ORDER_ROW_SELECT = `SELECT o.id, o.order_number::text AS order_numb
        ELSE 'UNPAID' END AS payment_state,
   rh.rider_id,
   (SELECT ar.kind FROM pos_approval_request ar WHERE ar.order_id = o.id AND ar.status = 'PENDING') AS pending_approval,
-  o.order_reference, o.customer_id, o.waiter_id, w.name AS waiter_name, o.covers::int AS covers, o.live_version::text AS live_version`;
+  o.order_reference, o.customer_id, o.waiter_id, w.name AS waiter_name, o.covers::int AS covers,
+  pos_order_planned_rider(o.id) AS planned_rider_id, o.live_version::text AS live_version`;
 /** POS-4 (pos-4-contract.md 11.1): the order's hand-over (unique per order), for WITH_RIDER and rider_id. Mahir 1.4 (5.4): + the waiter. */
 export const ORDER_ROW_FROM = `FROM pos_order o
   JOIN pos_counter c ON c.id = o.pos_counter_id
@@ -48,8 +49,30 @@ export const toOrderRow = (row: OrderRowDb): PosOrderRow => ({
   kitchen_status: row.kitchen_status, tickets_total: row.tickets_total, tickets_ready: row.tickets_ready, items_total: row.items_total,
   created_at: row.created_at, ready_at: row.ready_at, done_at: row.done_at, payment_state: row.payment_state, rider_id: row.rider_id,
   pending_approval: row.pending_approval, order_reference: row.order_reference, customer_id: row.customer_id,
-  waiter_id: row.waiter_id, waiter_name: row.waiter_name, covers: row.covers, live_version: row.live_version,
+  waiter_id: row.waiter_id, waiter_name: row.waiter_name, covers: row.covers, planned_rider_id: row.planned_rider_id,
+  live_version: row.live_version,
 });
+
+/** Mahir 1.11 (D-11, B4, B6): an order's area / address corrections, oldest first (`$1` = order id; or one by id). */
+const DELIVERY_CORRECTION_SELECT = `SELECT x.id, x.correction_no, x.old_area_id, oa.name AS old_area_name, x.new_area_id, na.name AS new_area_name,
+  x.old_area_charge::text AS old_area_charge, x.new_area_charge::text AS new_area_charge, x.old_delivery_charge::text AS old_delivery_charge,
+  x.old_address, x.new_address, x.reason, x.corrected_by, u.display_name AS corrected_by_name, ${ts('x.corrected_at')} AS corrected_at
+FROM pos_order_delivery_correction x
+JOIN pos_delivery_area oa ON oa.id = x.old_area_id
+JOIN pos_delivery_area na ON na.id = x.new_area_id
+JOIN app_user u ON u.id = x.corrected_by`;
+
+export async function readDeliveryCorrections(db: Db, orderId: string): Promise<DeliveryCorrection[]> {
+  return (await db.query<DeliveryCorrection>({
+    name: 'mahir111-order-corrections', text: `${DELIVERY_CORRECTION_SELECT} WHERE x.order_id = $1 ORDER BY x.correction_no`, values: [orderId],
+  })).rows;
+}
+
+export async function readDeliveryCorrection(db: Db, id: string): Promise<DeliveryCorrection> {
+  return (await db.query<DeliveryCorrection>({
+    name: 'mahir111-order-correction', text: `${DELIVERY_CORRECTION_SELECT} WHERE x.id = $1`, values: [id],
+  })).rows[0]!;
+}
 
 /** The extra header fields of the order detail. */
 const ORDER_DETAIL_SELECT = `${ORDER_ROW_SELECT}, o.pos_table_id, o.pos_counter_id, o.customer_phone, o.delivery_address,
@@ -96,7 +119,7 @@ export function ticketOrder(a: Pick<OrderTicket, 'batch_no' | 'department_name' 
 /** One order of the branch with its lines and tickets, or null. */
 export async function readOrder(db: Db, branchId: string, id: string): Promise<PosOrderFull | null> {
   const header = (await db.query<OrderRowDb & Omit<PosOrder, keyof PosOrderRow | 'lines' | 'tickets' | 'credit_request' | 'rider_handover'
-    | 'figures' | 'discounts' | 'cancellations' | 'refunds' | 'approval_request'> & { delivery_charge_changes: DeliveryChargeChange[] }>({
+    | 'figures' | 'discounts' | 'cancellations' | 'refunds' | 'approval_request' | 'delivery_corrections'> & { delivery_charge_changes: DeliveryChargeChange[] }>({
     name: 'pos2-order-detail', text: `${ORDER_DETAIL_SELECT} ${ORDER_DETAIL_FROM} WHERE o.id = $1 AND o.branch_id = $2`, values: [id, branchId],
   })).rows[0];
   if (!header) return null;
@@ -110,7 +133,8 @@ export async function readOrder(db: Db, branchId: string, id: string): Promise<P
     taken_by: header.taken_by, taken_by_name: header.taken_by_name, done_by_name: header.done_by_name,
     last_batch_no: header.last_batch_no, lines, tickets, bill: header.bill, credit_request: creditRequest,
     delivery_area: header.delivery_area, area_delivery_charge: header.area_delivery_charge, delivery_charge: header.delivery_charge,
-    delivery_charge_changes: header.delivery_charge_changes, rider_handover: handover ? brief(handover) : null,
+    delivery_charge_changes: header.delivery_charge_changes, delivery_corrections: await readDeliveryCorrections(db, id),
+    rider_handover: handover ? brief(handover) : null,
     // POS-5 (pos-5-contract.md 6.2).
     figures: await readOrderFigures(db, id), discounts: await readDiscounts(db, id), cancellations: await readCancellations(db, id),
     refunds: await readRefundBriefsOfOrder(db, id), approval_request: await readOrderApprovalRequest(db, id),

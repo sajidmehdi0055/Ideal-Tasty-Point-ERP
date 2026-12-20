@@ -18,7 +18,7 @@ import {
 } from './bill-write.js';
 import { readCreditRequest } from './credit-request-sql.js';
 import { cancelPaidOtherwise, lockPendingRequest, writeCreditRequest } from './credit-request-store.js';
-import { customerNotFound, readCustomerRow } from './customer-store.js';
+import { assertCustomerMayTakeCredit, customerBlacklisted, customerNotFound, readCustomerRow } from './customer-store.js';
 import { appendMoneyAudit } from './money-audit.js';
 import { currentMenuVersion } from './menu-version.js';
 import { publishOrderRow } from './order-publish.js';
@@ -82,9 +82,7 @@ async function settle(client: Db, auth: AuthContext, input: {
   if (credit) {
     const customer = await lockCustomer(client, auth.branchId, credit.customer_id!);
     if (!customer) throw customerNotFound();
-    if (!customer.active || !customer.credit_allowed) {
-      throw new AppError(409, 'CREDIT_NOT_ALLOWED', `${customer.name} is not allowed credit`, { customer: await readCustomerRow(client, auth.branchId, customer.id) });
-    }
+    await assertCustomerMayTakeCredit(client, auth.branchId, customer, `${customer.name} is not allowed credit`);
     const over = overBy(customer, credit.amount);
     if (over > 0n) {
       if (input.payment.credit_over_limit === 'REQUEST_APPROVAL') {
@@ -151,7 +149,8 @@ export async function payAndSend(pool: Pool, auth: AuthContext, body: { order: C
     const plan = validatePlan(body.payment, context, auth);
     // Mahir 1.3 (7.1, PKQ-104): a Market Delivery bill is one CREDIT part for the order's own customer; before the order insert.
     assertMarketDeliveryPlan(body.order, plan);
-    const created = await createOrderInTransaction(client, { body: body.order, retry, approvedBy }, auth);
+    // Mahir 1.11 (D-4): the order is paid in this request (a blacklisted customer's DELIVERY is sent only this way).
+    const created = await createOrderInTransaction(client, { body: body.order, retry, approvedBy, paysNow: true }, auth);
     // POS-4 (5.1): the bill takes the order's charge (the area's, or the cart's change, written right after the order insert);
     // POS-5 (5.2): and the order discount given with it.
     const money = await readOrderMoney(client, created.order.id);
@@ -159,6 +158,12 @@ export async function payAndSend(pool: Pool, auth: AuthContext, body: { order: C
       shift, orderId: created.order.id, itemsTotal: created.order.items_total, deliveryCharge: money.delivery, payment: body.payment,
       context, plan, pending: null, cancelled: money.cancelled, discount: money.discount,
     });
+    // Mahir 1.11 (D-4): a credit request (another customer's credit over his limit) leaves the order unpaid: a blacklisted
+    // customer's DELIVERY is then refused here, before the deferred check would refuse the COMMIT.
+    if (settled.kind === 'REQUEST' && body.order.order_type === 'DELIVERY' && body.order.customer_id !== undefined) {
+      const owner = (await lockCustomer(client, auth.branchId, body.order.customer_id))!;
+      if (owner.blacklisted) throw customerBlacklisted(owner, 'PAY_FIRST');
+    }
     const paymentState = settled.kind === 'PAID' ? 'PAID' as const : 'APPROVAL_PENDING' as const;
     const row: PosOrderRow = { ...created.live.order, payment_state: paymentState };
     // LAST: the POS_ORDER row (with the payment state) and the new tickets (7.2: the kitchen sees them only at COMMIT).

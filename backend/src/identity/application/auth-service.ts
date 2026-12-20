@@ -121,11 +121,13 @@ export interface ApproverCheck {
   caller: AuthContext;
   username: string;
   password: string;
-  permission: 'pos.discount.approve' | 'pos.shift.manage';
-  purpose: 'DISCOUNT' | 'CASH_HANDOVER';
+  permission: 'pos.discount.approve' | 'pos.shift.manage' | 'customer.credit.manage';
+  purpose: 'DISCOUNT' | 'CASH_HANDOVER' | 'BLACKLIST';
   orderId: string | null;
   /** Mahir 1.10: the shift of a cash handover (audit details shift_id); null for a discount. */
   shiftId: string | null;
+  /** Mahir 1.11 Amendment 1 (contract 13.4): the customer of a Cashier's blacklist (audit details customer_id). */
+  customerId?: string;
 }
 export interface VerifiedApprover { id: string; display_name: string }
 
@@ -364,7 +366,11 @@ export class AuthService {
     const formatValid = USERNAME_PATTERN.test(check.username);
     const attempted = formatValid ? check.username : null;
     // Mahir 1.10: shift_id only for a cash handover, so a discount's audit keeps its 1.8 shape.
-    const about = { purpose: check.purpose, order_id: check.orderId, ...(check.shiftId !== null ? { shift_id: check.shiftId } : {}) };
+    // Mahir 1.11 Amendment 1: customer_id only for a blacklist (the same pattern).
+    const about = {
+      purpose: check.purpose, order_id: check.orderId, ...(check.shiftId !== null ? { shift_id: check.shiftId } : {}),
+      ...(check.customerId !== undefined ? { customer_id: check.customerId } : {}),
+    };
     const context = { source: 'counter-approval', ...about };
     const failed = (target: string | null, reason: string): AuditEvent => ({
       event_type: 'LOGIN_FAILED', actor, target_user_id: target, username_attempted: attempted, ip: meta.ip,

@@ -118,7 +118,7 @@ export interface PriceHistoryRow {
 }
 
 // Mahir 3.5 (docs/engineering/mahir-3.5-menu-changes-undo-contract.md D-3, D-4, D-11): menu changes and undo.
-export const MENU_CHANGE_TYPES = ['CATEGORY', 'ITEM', 'SIZE', 'ADDON_GROUP', 'ADDON', 'VARIANT', 'DEPARTMENT', 'PRICE', 'BULK'] as const;
+export const MENU_CHANGE_TYPES = ['CATEGORY', 'ITEM', 'SIZE', 'ADDON_GROUP', 'ADDON', 'VARIANT', 'DEPARTMENT', 'PRICE', 'BULK', 'PRICE_GROUP'] as const;
 export type MenuChangeType = (typeof MENU_CHANGE_TYPES)[number];
 export type MenuChangeSource = 'AUDIT' | 'PRICE';
 export type MenuUndoState = 'AVAILABLE' | 'NOT_UNDOABLE' | 'UNDONE' | 'CHANGED_SINCE' | 'FORBIDDEN';
@@ -127,10 +127,13 @@ export interface MenuChangeRow {
   source: MenuChangeSource;
   id: string;
   changed_at: string; changed_by: string; changed_by_name: string | null; changed_by_role: string;
-  entity_type: 'CATEGORY' | 'ITEM' | 'SIZE' | 'ADDON_GROUP' | 'ADDON' | 'VARIANT' | 'DEPARTMENT' | 'SIZE_LINK' | 'CATEGORY_ORDER' | 'BULK_EDIT' | 'IMPORT' | 'PRICE';
+  entity_type:
+    | 'CATEGORY' | 'ITEM' | 'SIZE' | 'ADDON_GROUP' | 'ADDON' | 'VARIANT' | 'DEPARTMENT' | 'SIZE_LINK' | 'CATEGORY_ORDER' | 'BULK_EDIT' | 'IMPORT' | 'PRICE'
+    | 'PRICE_GROUP';
   action: 'CREATE' | 'UPDATE' | 'IMPORT';
   entity_id: string | null;
-  price_target: PriceTarget | null;
+  /** GROUP_PRICE (Mahir 3.6b): a price group's price of a size; its old / new price may be null (empty). */
+  price_target: PriceTarget | 'GROUP_PRICE' | null;
   parent_name: string | null;
   name: string | null;
   changes: MenuFieldChange[];
@@ -147,12 +150,28 @@ export interface BulkItem {
   sizes: BulkSize[];
 }
 export interface BulkGrid { rows: BulkItem[]; truncated: boolean }
+// --- Mahir 3.6b: selling price groups (mahir-3.6b-price-groups-contract.md 3) ---
+export interface PriceGroup {
+  id: string; name: string; name_ur: string | null; order_types: OrderType[]; active: boolean; sort_order: number;
+  price_count: number; created_at: string; updated_at: string;
+}
+export interface PriceGroupInput { name: string; name_ur?: string | null; order_types: OrderType[]; active?: boolean; sort_order?: number }
+export type PriceGroupPatch = Partial<PriceGroupInput>;
+export interface PriceGroupGridSize extends BulkSize { group_prices: Record<string, Money> }
+export interface PriceGroupGridItem extends Omit<BulkItem, 'sizes'> { sizes: PriceGroupGridSize[] }
+export interface PriceGroupGrid { groups: PriceGroup[]; rows: PriceGroupGridItem[]; truncated: boolean }
+export interface PriceGroupPriceChange { group_id: string; size_id: string; price: Money | null; expected_price: Money | null }
+export interface PriceGroupPricesResult {
+  menu_version: string;
+  changed: { group_id: string; size_id: string; old_price: Money | null; new_price: Money | null }[];
+  unchanged: { group_id: string; size_id: string }[];
+}
 export type BulkItemField = 'code' | 'name' | 'name_ur' | 'category_id' | 'department_id' | 'active';
 export type BulkSizeField = 'price' | 'active' | 'name' | 'name_ur';
 export type BulkCell =
   | { target: 'ITEM'; id: string; field: BulkItemField; expected: string | boolean | null; value: string | boolean | null }
   | { target: 'SIZE'; id: string; field: BulkSizeField; expected: string | boolean | null; value: string | boolean | null };
-export type BulkTool = 'GRID' | 'PRICE_CHANGE' | 'TIDY_SPACES';
+export type BulkTool = 'GRID' | 'PRICE_CHANGE' | 'TIDY_SPACES' | 'FILL_CODES';
 export interface BulkSummary { prices: number; names: number; urdu_names: number; codes: number; categories: number; departments: number; on_off: number }
 export interface BulkSaveResult { menu_version: string; changed: number; summary: BulkSummary }
 export interface BulkChangedRow {
@@ -168,13 +187,24 @@ export interface MenuCheck {
   same_urdu_name: { name_ur: string; items: MenuCheckItem[] }[];
   extra_spaces: MenuCheckSpaces[];
 }
+/** Mahir 3.6a (C-4, PKQ-134): one item / deal without a code and the code "Code bharo" gives it (computed by the server). */
+export interface CodeFill { id: string; kind: Kind; name: string; category_id: string; category_name: string; code: string }
+export interface CodeFillPreview { rows: CodeFill[]; total: number; truncated: boolean }
 
 export interface MenuUndoResult { menu_version: string; already_undone: boolean; undo: MenuChangeRow; undone: MenuChangeRow }
 
 // ---------------------------------------------------------------------------
 // The selling menu (5.3): GET /api/pos/menu.
 // ---------------------------------------------------------------------------
-export interface SellingSize { id: string; name: string; name_ur: string | null; price: Money }
+export interface SellingSize {
+  id: string; name: string; name_ur: string | null; price: Money;
+  /** Mahir 3.6b (S-1): the active price groups' prices of this size by order type (absent = none; empty group price = absent). */
+  group_prices?: Partial<Record<OrderType, Money>>;
+  /** Mahir 3.6b (S-4): set by `priceMenu` only (never sent by the server): the group whose price `price` is now. */
+  priced_by?: string;
+}
+/** Mahir 3.6b (S-1): an active price group of the selling menu. */
+export interface SellingPriceGroup { id: string; name: string; name_ur: string | null; order_types: OrderType[] }
 export interface SellingDealOption {
   size_id: string; item_id: string; item_name: string; item_name_ur: string | null;
   size_name: string; size_name_ur: string | null; department_id: string; addon_group_ids: string[];
@@ -212,6 +242,8 @@ export interface SellingMenu {
   departments: { id: string; name: string }[];
   categories: SellingCategory[];
   addon_groups: SellingAddonGroup[];
+  /** Mahir 3.6b (S-1): the branch's active price groups (absent when none). */
+  price_groups?: SellingPriceGroup[];
 }
 
 // ---------------------------------------------------------------------------
@@ -326,6 +358,8 @@ export interface PosOrderRow {
   waiter_id: string | null;
   waiter_name: string | null;
   covers: number | null;
+  /** Mahir 1.11 (contract 5, D-10): the planned rider ("Rider tay") of a delivery-like order, or null (absent from an older server). */
+  planned_rider_id?: string | null;
 }
 
 /**
@@ -391,6 +425,8 @@ export interface PosOrder extends PosOrderRow {
   /** Mahir 1.5 (5.3, D-6 … D-8): the order's kitchen and bill remarks, written at send and never changed. Not on the board row. */
   kitchen_remark: string | null;
   bill_remark: string | null;
+  /** Mahir 1.11 (B6): the area / address corrections after send, oldest first (absent from an older server). */
+  delivery_corrections?: DeliveryCorrection[];
 }
 
 /** POS-2 line name used by the POS-5 contract (6.2). */
@@ -443,6 +479,8 @@ export interface CreateOrderBody {
   delivery_area_id?: string;
   expected_delivery_charge?: Money; // the area's charge as shown
   delivery_charge_change?: { delivery_charge: Money; reason: string }; // PKQ-41: lowered / removed in the cart
+  /** Mahir 1.11 (A9, D-10): delivery-like only, with `pos.delivery.handover`: the planned rider ("Rider tay"). */
+  planned_rider_id?: string;
   /** POS-5 (pos-5-contract 5.2): an order discount by a holder of `pos.discount.approve` (Pay & Send / Send). */
   discount?: { kind: 'AMOUNT' | 'PERCENT'; value: Money; reason: string; expected_amount: Money;
               approver?: ApproverInput };   // Mahir 1.8 (D-3): a Cashier's cart discount, approved at the counter at Send / Pay & Send
@@ -585,6 +623,11 @@ export interface CustomerRow extends Partial<CustomerProfile> {
   has_opening_balance: boolean;
   opening_balance_allowed: boolean; // no ledger entry yet (review MINOR-1): the button shows only then
   note: string | null;
+  /** Mahir 1.11 (B1): who blacklisted him and why (NULL on a customer blacklisted before 1.11; absent from an older server). */
+  blacklist_reason?: string | null;
+  blacklisted_by?: string | null;
+  blacklisted_by_name?: string | null;
+  blacklisted_at?: string | null;
 }
 
 // --- Mahir 1.2: customer record and address book (mahir-1.2-customer-address-contract.md 3) -------------
@@ -609,12 +652,20 @@ export interface CounterCustomer extends CustomerProfile {
   id: string; name: string; phone: string; note: string | null; active: boolean;
   addresses: CustomerAddress[];
   stats: CustomerStats;
+  /** Mahir 1.11 (5): the blacklist reason, by, when (absent from an older server). */
+  blacklist_reason?: string | null;
+  blacklisted_by_name?: string | null;
+  blacklisted_at?: string | null;
 }
 /** A2 body (strict: no credit_allowed / credit_limit / active). */
 export interface CounterCustomerInput extends Partial<CustomerProfile> {
   name: string; phone: string; note?: string | null;
+  /** Mahir 1.11 (A2): required with `blacklisted: true` (3 … 200). */
+  blacklist_reason?: string;
   address?: AddressInput;
 }
+/** A2 answer: Amendment 1 (13.4) adds the BLACKLIST request a Cashier's tick raised (null / absent when none). */
+export type CreatedCounterCustomer = CounterCustomer & { blacklist_request: ApprovalRequestRef | null };
 /** A4 body. */
 export interface AddressInput { label: AddressLabel; address_text: string; landmark?: string | null; delivery_area_id?: string | null }
 /** A5 body (Customers screen, `customer.credit.manage`). */
@@ -797,8 +848,8 @@ export interface CashEntryBody {
   corrects_entry_id?: string;
 }
 export interface CloseShiftBody { counted_cash: Money; expected_cash: Money; note?: string }
-export interface CustomerInput extends Partial<CustomerProfile> { name: string; phone: string; credit_allowed: boolean; credit_limit: Money; note?: string | null }
-export interface CustomerPatch extends Partial<CustomerProfile> { name?: string; phone?: string; credit_allowed?: boolean; credit_limit?: Money; note?: string | null; active?: boolean }
+export interface CustomerInput extends Partial<CustomerProfile> { name: string; phone: string; credit_allowed: boolean; credit_limit: Money; note?: string | null; blacklist_reason?: string }
+export interface CustomerPatch extends Partial<CustomerProfile> { name?: string; phone?: string; credit_allowed?: boolean; credit_limit?: Money; note?: string | null; active?: boolean; blacklist_reason?: string }
 export interface CollectionBody { method_id: string; amount: Money; tendered?: Money; reference?: string | null; note?: string | null }
 export interface PaymentMethodInput { name: string; kind: 'CARD' | 'ONLINE' | 'BANK'; reference_required: boolean; sort_order?: number; account_no?: string }   // 1.9: account_no iff BANK
 export interface PaymentMethodPatch { name?: string; reference_required?: boolean; sort_order?: number; active?: boolean; account_no?: string }
@@ -911,7 +962,7 @@ export interface ReceiveResult { receipt: RiderReceipt; rider: RiderRow; orders:
 // the rider write-off and debt, the day-close report). The fields POS-5 adds
 // to earlier shapes are written into those shapes above, marked "POS-5".
 // ---------------------------------------------------------------------------
-export type ApprovalKind = 'DISCOUNT' | 'CANCEL' | 'REFUND';
+export type ApprovalKind = 'DISCOUNT' | 'CANCEL' | 'REFUND' | 'BLACKLIST';   // Mahir 1.11 amendment 1 (13.2): BLACKLIST has no order
 export type ApprovalStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN' | 'STALE';
 export type CancelStage = 'BEFORE_READY' | 'AFTER_READY' | 'AFTER_DONE';
 export type PayKind = 'CASH' | 'CARD' | 'ONLINE' | 'BANK' | 'CREDIT';
@@ -981,19 +1032,30 @@ export interface RefundInput { parts: { payment_id: string; amount: Money; payou
 export interface ApprovalRequest {
   id: string; request_number: number; kind: ApprovalKind; status: ApprovalStatus;
   order: { id: string; order_number: number; token_no: number | null; order_type: OrderType; table_name: string | null;
-           counter_name: string };
+           counter_name: string } | null;               // Mahir 1.11 (13.4): null for a BLACKLIST request
+  customer: { id: string; name: string; phone: string } | null;    // Mahir 1.11 (13.4): BLACKLIST's customer; null for the order kinds
   bill_number: number | null;                       // REFUND
   shift_counter_name: string | null;                // REFUND with cash: whose drawer pays
   requested_by_name: string; reason: string; created_at: string;
-  action: DiscountInput | CancelInput | RefundInput;
+  action: DiscountInput | CancelInput | RefundInput | BlacklistAction;
   summary: string;                                  // server-made: "10 % on the order", "1 × Pizza Large (Ready), 1 × Combo (in kitchen)" — each line with its stage (MINOR-4), "Cash 300 · Card 200 → cash"; a DISCOUNT or CANCEL request of an order with a print ends "· Unpaid bill printed 21:05 for Rs 2,550" (N-1)
   unpaid_bill_printed: { printed_at: string; total: Money } | null;   // DISCOUNT / CANCEL: the newest unpaid-bill print before the request (M-3, N-1): "Unpaid bill printed 21:05 for Rs 2,550"; REFUND: null
   amount: Money;                                    // the discount, the value cancelled, the refund
   bill_total_before: Money; bill_total_after: Money;   // REFUND: what is left of the bill before / after
   decided_by_name: string | null; decided_at: string | null; decision_note: string | null;
-  now?: { stale: boolean; figures: OrderFigures; drawer: Money | null;      // on GET by an approver: fresh figures (7.2); drawer: the request's shift (REFUND with cash)
+  now?: OrderRequestNow | BlacklistRequestNow;
+}
+/** `now` of an order kind (DISCOUNT / CANCEL / REFUND) on GET by an approver. */
+export interface OrderRequestNow { stale: boolean; figures: OrderFigures; drawer: Money | null;      // on GET by an approver: fresh figures (7.2); drawer: the request's shift (REFUND with cash)
           lines: { line_id: string; label: string; stage: CancelStage }[];   // each line's stage now (MINOR-4)
-          unpaid_bill_printed: { printed_at: string; total: Money } | null };  // the newest print now (M-3)
+          unpaid_bill_printed: { printed_at: string; total: Money } | null }  // the newest print now (M-3)
+/** Mahir 1.11 (13.4): `now` of a BLACKLIST request (the customer as he is now). */
+export interface BlacklistRequestNow { stale: boolean; customer: CounterCustomer }
+/** Mahir 1.11 (13.3): the `action` of a BLACKLIST request. */
+export interface BlacklistAction { reason: string }
+/** The order-kind `now` (figures, lines), or null for a BLACKLIST request / none. */
+export function orderNowOf(request: Pick<ApprovalRequest, 'now'>): OrderRequestNow | null {
+  return request.now && 'figures' in request.now ? request.now : null;
 }
 /**
  * `PosOrder.approval_request` (and the request of `409 APPROVAL_PENDING`) for a caller who is neither its requester
@@ -1025,7 +1087,7 @@ export interface RiderDebtPayment { id: string; payment_number: number; rider: {
 export interface RiderDebtReceipt { kind: 'RIDER_DEBT'; duplicate: boolean; printed_at: string; header: string | null; footer: string | null;
   payment_number: number; rider_name: string; amount: Money; debt_after: Money; received_by_name: string; counter_name: string }
 
-/** The reduced Cashier shape (nit): no amount, action, reason or figures. */
+/** The reduced Cashier shape (nit): no amount, action, reason or figures. Never a BLACKLIST request (day close leaves them out, 13.1 E-7). */
 export interface PendingApprovalBrief { id: string; request_number: number; kind: ApprovalKind; order_number: number; token_no: number | null;
   requested_by_name: string; created_at: string; own: boolean }   // own: he may withdraw it
 
@@ -1041,8 +1103,14 @@ export type CancelResult = { cancellation: Cancellation; order: PosOrder; approv
 export type RefundResult =
   | { refund: Refund; receipt: RefundReceipt; order: PosOrder; approval_request?: undefined }
   | { approval_request: ApprovalRequest; order: PosOrder; refund?: undefined; receipt?: undefined };
+/** 6.8 withdraw: the order kinds answer the order; Mahir 1.11 (13.4) a BLACKLIST request answers its customer. */
+export type WithdrawResult =
+  | { approval_request: ApprovalRequest; order: PosOrder; customer?: undefined }
+  | { approval_request: ApprovalRequest; customer: CounterCustomer; order?: undefined };
 export interface DecisionResult {
-  approval_request: ApprovalRequest; order: PosOrder;
+  approval_request: ApprovalRequest;
+  order?: PosOrder;                 // the order kinds; Mahir 1.11 (13.4): absent for BLACKLIST
+  customer?: CounterCustomer;       // Mahir 1.11 (13.4): BLACKLIST, the customer after the decision
   discount?: Discount; cancellation?: Cancellation; refund?: Refund; receipt?: RefundReceipt;
 }
 
@@ -1096,7 +1164,7 @@ export interface DayReport {
     refunds: Refund[];
     spares: Spare[];                       // kept, used, wasted; wasted = "Unused spare (counted as wastage)"
     rider_writeoffs: RiderWriteoff[];
-    approvals: { request_number: number; kind: ApprovalKind; order_number: number; amount: Money; reason: string; status: ApprovalStatus;
+    approvals: { request_number: number; kind: ApprovalKind; order_number: number | null; amount: Money; reason: string; status: ApprovalStatus;
                  requested_by_name: string; decided_by_name: string | null; created_at: string; decided_at: string | null; decision_note: string | null }[];
     totals: { discounts: Money; discounts_after_unpaid_print: number; cancellations_after_unpaid_print: number;
               charge_reductions_after_unpaid_print: number; cancelled_before_payment: Money; unused_spares: Money;   // wastage = unused spares only
@@ -1244,3 +1312,41 @@ export interface ExpenseListAnswer {
   /** Over the whole filter, not the page. */
   totals: { count: number; gross: Money; corrected: Money; net: Money; by_head: ExpenseHeadTotal[] };
 }
+
+// ---------------------------------------------------------------------------
+// Mahir 1.11 shapes — docs/engineering/mahir-1.11-customer-delivery-contract.md 5
+// (blacklist, planned rider, area / address correction after send).
+// ---------------------------------------------------------------------------
+/** B2 body: set needs a reason (3 … 200); remove has none. */
+export type BlacklistBody = { blacklisted: true; reason: string; approver?: ApproverInput } | { blacklisted: false };
+/**
+ * Amendment 1 (13.4): B2's answer — `200 CounterCustomer` when set (or removed) at once, or `202 { approval_request,
+ * customer }` when a Cashier's set waits for a Manager / Owner (the customer unchanged).
+ */
+export type BlacklistResult = { kind: 'SET'; customer: CounterCustomer } | { kind: 'ASKED'; request: ApprovalRequest; customer: CounterCustomer };
+/** B5: a hand-over candidate row = the live row plus its area, address, charge now and plan (absent from an older server). */
+export interface HandoverCandidate extends PosOrderRow {
+  delivery_area_id?: string | null;
+  delivery_area_name?: string | null;
+  delivery_address?: string | null;
+  delivery_charge?: Money;
+}
+/** B3 body. */
+export interface PlannedRiderBody { rider_id: string | null; expected_rider_id: string | null }
+/** One area / address correction of an order (B4, B6). */
+export interface DeliveryCorrection {
+  id: string; correction_no: number;
+  old_area_id: string; old_area_name: string; new_area_id: string; new_area_name: string;
+  old_area_charge: Money; new_area_charge: Money; old_delivery_charge: Money;
+  old_address: string; new_address: string; reason: string;
+  corrected_by: string; corrected_by_name: string; corrected_at: string;
+}
+/** B4 body. `expected_new_area_charge` is required when the area changes. */
+export interface DeliveryCorrectionBody {
+  delivery_area_id: string;
+  delivery_address: string;
+  reason: string;
+  expected: { delivery_area_id: string; delivery_address: string; delivery_charge: Money };
+  expected_new_area_charge?: Money;
+}
+export interface DeliveryCorrectionResult { order: PosOrderRow; correction: DeliveryCorrection; delivery_charge: Money }

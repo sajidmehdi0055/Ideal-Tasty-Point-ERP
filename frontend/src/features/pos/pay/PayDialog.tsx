@@ -97,6 +97,8 @@ export interface PayDialogProps {
   billSettings: BillSettings;
   /** `pos.payment.credit`: the Credit method is offered and approval can be asked. */
   canCredit: boolean;
+  /** Mahir 1.11 (F-7, D-2; PENDING PKQ-62): the cart's customer is blacklisted — no Credit method is offered. */
+  noCredit?: boolean | undefined;
   owner: { userId: string; branchId: string };
   /** The live board row of the order being paid / waited for (POS_ORDER). */
   liveRowOf: (orderId: string) => PosOrderRow | undefined;
@@ -146,8 +148,9 @@ const CART_ERRORS = new Set([
 ]);
 
 export function PayDialog(props: PayDialogProps) {
-  const { methods, billSettings, canCredit, owner, liveRowOf, onOrder, onCartSent, onCartRefusal, onStartChanged, onWatch, print, onClose } = props;
+  const { methods, billSettings, owner, liveRowOf, onOrder, onCartSent, onCartRefusal, onStartChanged, onWatch, print, onClose } = props;
   const [target, setTarget] = useState<PayTarget>(props.target);
+  const canCredit = props.canCredit && props.noCredit !== true;
   const creditOnly = props.creditOnly ?? null;
   const creditMode = creditOnly !== null;
   // Mahir 1.7 (F-6): only a cart's Pay & Send, never credit-only.

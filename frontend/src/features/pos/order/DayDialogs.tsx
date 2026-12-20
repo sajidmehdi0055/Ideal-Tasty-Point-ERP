@@ -6,7 +6,7 @@ import { useCurrentUser } from '../../../lib/auth';
 import { can } from '../../../lib/auth-types';
 import { formatTime } from '../../../lib/format';
 import { closeDay, getBillSettings, getDayReport, getDepartmentCounts, listDays, startDay, withdrawApprovalRequest } from '../api';
-import { KIND_LABELS } from '../approvals/parts';
+import { blacklistSubject, KIND_LABELS } from '../approvals/parts';
 import { PrintPortal } from '../pay/receipt/print';
 import { DaySummary80 } from '../reports/DaySummary80';
 import { describePosError } from '../messages';
@@ -604,15 +604,17 @@ function PendingRequests({
         {requests.map(request => {
           const full = isFullApprovalRequest(request as ApprovalRequest) ? (request as ApprovalRequest) : null;
           const brief = full ? null : (request as PendingApprovalBrief);
-          const orderNumber = full ? full.order.order_number : brief!.order_number;
-          const token = full ? full.order.token_no : brief!.token_no;
+          // Mahir 1.11 (13.1 E-7): the day close never lists a BLACKLIST request (no order); a full request without one is shown by its customer.
+          const orderNumber = full ? (full.order?.order_number ?? null) : brief!.order_number;
+          const token = full ? (full.order?.token_no ?? null) : brief!.token_no;
           const own = full ? full.requested_by_name === me : brief!.own;
+          const subject = orderNumber === null ? blacklistSubject(full?.customer?.name) : `${token !== null ? `Token ${token} · ` : ''}#${orderNumber}`;
           return (
             <li key={request.id} className="flex items-center gap-2 py-1.5" data-testid={`waiting-${request.id}`}>
               <span className="min-w-0 flex-1">
                 <span className="block font-semibold text-ink">
-                  AR-{request.request_number} · {KIND_LABELS[request.kind]} · {token !== null ? `Token ${token} · ` : ''}#{orderNumber}
-                  {full ? ` · ${formatRs(full.amount)}` : ''}
+                  AR-{request.request_number} · {request.kind === 'BLACKLIST' ? subject : `${KIND_LABELS[request.kind]} · ${subject}`}
+                  {full && request.kind !== 'BLACKLIST' ? ` · ${formatRs(full.amount)}` : ''}
                 </span>
                 <span className="block text-[12px]">
                   {request.requested_by_name} · asked {formatTime(request.created_at)}

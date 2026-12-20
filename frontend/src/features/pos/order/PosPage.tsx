@@ -31,6 +31,7 @@ import type {
   PosStart,
   ReceiveResult,
   SellingItem,
+  SellingMenu,
   ShiftDetail,
   ShiftSummary,
 } from '../types';
@@ -60,6 +61,9 @@ import {
   describeEntry,
   indexMenu,
   newEntryKey,
+  priceGroupFor,
+  priceMenu,
+  repricedLines,
   sameItem,
   snapshotPrices,
   toCartLine,
@@ -95,7 +99,7 @@ import { SellPanel } from './SellPanel';
 import { clearPendingSend, loadCounterId, loadPendingSend, saveCounterId, savePendingSend, withoutApproverPassword, type PendingPay, type PendingSend } from './send-store';
 import { orderHandle, orderLabel, shortDate, TouchButton } from './shared';
 import { usePosBoard } from './use-board';
-import { retryable, SEND_TIMEOUT_MS, withTimeout } from './send-utils';
+import { blacklistRule, retryable, SEND_TIMEOUT_MS, withTimeout } from './send-utils';
 
 export { SEND_TIMEOUT_MS } from './send-utils';
 
@@ -110,6 +114,11 @@ const LINE_REFUSALS: Record<string, { problem: EntryProblem; title: string } | u
 };
 
 const EMPTY_CUSTOMER: CustomerFields = { tableId: '', name: '', phone: '', address: '', reference: '' };
+
+/** Mahir 3.6b (S-3): the cart's notice after a new order type re-priced its lines. */
+export function typeNoticeText(lines: number, groupName: string | null): string {
+  return `Qeemat badli: ${lines} ${lines === 1 ? 'line' : 'lines'} ab ${groupName ? `${groupName} price` : 'normal qeemat'} par`;
+}
 
 /**
  * The Counter — the POS selling screen and the order board
@@ -157,6 +166,8 @@ function PosScreen() {
   const canHandoverRider = can(user, 'pos.delivery.handover');
   const canReceiveRider = can(user, 'pos.rider.receive');
   const canEditCharge = can(user, 'pos.delivery.charge.edit');
+  // Mahir 1.11 (F-7, D-10): the cart's "Rider tay" (the riders come from the start data, pos.rider.view).
+  const canPlanRider = canHandoverRider && canViewRiders;
   // Mahir 1.2 (contract 5; Q-1 assumed): search with `customer.view`; add a customer or an address with `pos.order.create` + `customer.view`.
   const canViewCustomers = can(user, 'customer.view');
   const canAddCustomer = canSell && canViewCustomers;
@@ -243,7 +254,6 @@ function PosScreen() {
   // --- Menu (POS-1 cache) -------------------------------------------------------
   const { state: menuState, retry: retryMenu } = useSellingMenu();
   const menu = menuState.status === 'live' ? menuState.menu : null;
-  const index = useMemo<MenuIndex | null>(() => (menu ? indexMenu(menu) : null), [menu]);
   // Mahir 3.4 (D-5): the server's Asia/Karachi clock (start offset), moved on by the shared one-minute tick (ADR-0021).
   const clockOffsetMs = startState.status === 'live' ? startState.offsetMs : null;
   const clock = useMemo(() => (clockOffsetMs === null ? null : karachiClock(minuteNow + clockOffsetMs)), [clockOffsetMs, minuteNow]);
@@ -279,10 +289,21 @@ function PosScreen() {
   const [entries, setEntries] = useState<CartEntry[]>([]);
   const [mode, setMode] = useState<CartMode>({ kind: 'NEW' });
   const [orderType, setOrderType] = useState<OrderType>('TAKEAWAY');
+  /**
+   * Mahir 3.6b (S-2, S-3): the order type that prices the cart — the new order's type, or the order's own type when
+   * adding items — and the menu at those prices (one rule: cart.ts `priceMenu` / `sizePrice`).
+   */
+  const sellType: OrderType = mode.kind === 'ADD' ? mode.order.order_type : orderType;
+  const pricedMenu = useMemo<SellingMenu | null>(() => (menu ? priceMenu(menu, sellType) : null), [menu, sellType]);
+  const index = useMemo<MenuIndex | null>(() => (pricedMenu ? indexMenu(pricedMenu) : null), [pricedMenu]);
+  /** S-3: "the lines were re-priced for the new order type", until dismissed. */
+  const [typeNotice, setTypeNotice] = useState<string | null>(null);
   const [customer, setCustomer] = useState<CustomerFields>(EMPTY_CUSTOMER);
   const [customerErrors, setCustomerErrors] = useState<CustomerErrors>({});
   /** Mahir 1.2: the saved customer picked for the new order (its id is sent; name and phone come from the record). */
   const [counterCustomer, setCounterCustomer] = useState<CounterCustomer | null>(null);
+  /** Mahir 1.11 (F-7, D-10): the planned rider ("Rider tay") of a new delivery-like cart ('' = none). */
+  const [plannedRiderId, setPlannedRiderId] = useState('');
   /** Mahir 1.3 (7.2): the picked Market Delivery customer's credit, read with `GET /api/pos/customers/:id`. */
   const [marketCredit, setMarketCredit] = useState<{ customerId: string; credit: MarketCredit } | null>(null);
   /** Mahir 1.2: what "Dobara order" changed or left out, shown on the cart until dismissed. */
@@ -452,7 +473,7 @@ function PosScreen() {
     setCartDiscount(null);
     // Car Service only while it is switched on (D-8).
     const carOff = order.order_type === 'CAR_SERVICE' && start?.car_service_enabled !== true;
-    if (order.order_type !== 'DINE_IN' && !carOff && order.order_type !== orderType) changeOrderType(order.order_type);
+    if (order.order_type !== 'DINE_IN' && !carOff && order.order_type !== orderType) changeOrderType(order.order_type, { quiet: true });
     setRepeatNotice(repeatNoticeText(result, 'order'));
     if (result.entries.length === 0) toast.error({ title: `Order #${order.order_number}: koi item aaj menu par nahi` });
     else toast.success({ title: `Order #${order.order_number} cart mein, aaj ki qeemat par` });
@@ -575,7 +596,12 @@ function PosScreen() {
     if (code === 'DRAFT_NOT_OPEN' || code === 'POS_DRAFT_NOT_FOUND' || code === 'DRAFT_OTHER_COUNTER') drafts.reload();
   }
 
-  function changeOrderType(type: OrderType) {
+  /** S-3: a new order type re-prices every line at once; when a line total changes the cart says so (not for "Dobara order": `quiet`). */
+  function changeOrderType(type: OrderType, { quiet = false }: { quiet?: boolean } = {}) {
+    if (!quiet && menu && index && mode.kind === 'NEW' && type !== orderType) {
+      const changed = repricedLines(entries, index, indexMenu(priceMenu(menu, type)));
+      setTypeNotice(changed === 0 ? null : typeNoticeText(changed, priceGroupFor(menu, type)?.name ?? null));
+    }
     setOrderType(type);
     setCustomerErrors({});
     touched();
@@ -614,7 +640,9 @@ function PosScreen() {
     setChargeChange(null);
     setCartDiscount(null);
     setCounterCustomer(null);
+    setPlannedRiderId('');
     setRepeatNotice(null);
+    setTypeNotice(null);
     setRemarks(NO_REMARKS);
     keyRef.current = null;
     restoreSeq.current += 1;
@@ -632,6 +660,8 @@ function PosScreen() {
     touched();
   }
 
+  // Mahir 1.11 (F-7; PENDING PKQ-62): what a blacklisted customer's new order may not do.
+  const cartBlacklist = blacklistRule(mode.kind === 'NEW' && orderType !== 'DINE_IN' ? counterCustomer : null, orderType);
   const lineProblem = views.some(view => view.problem !== null || view.total === null) || entries.some(entry => serverBlocked.has(entry.key));
   let sendBlocked: string | null = null;
   if (!index) sendBlocked = 'The menu is loading.';
@@ -647,6 +677,8 @@ function PosScreen() {
    */
   function marketCustomerBlocked(): string | null {
     if (orderType !== 'MARKET_DELIVERY' || mode.kind !== 'NEW' || !counterCustomer) return null;
+    // Mahir 1.11 (F-7, D-3; PENDING PKQ-62): no Market Delivery for a blacklisted customer.
+    if (cartBlacklist.marketDelivery) return cartBlacklist.marketDelivery;
     if (!cartCredit || cartCredit.status === 'loading') return 'Udhaar check ho raha hai…';
     if (cartCredit.status === 'error') return cartCredit.message;
     return creditUsable(cartCredit.customer) ? null : 'Yeh customer udhaar wala nahi: Market Delivery sirf udhaar wale customer ke liye hai.';
@@ -748,6 +780,13 @@ function PosScreen() {
       }
       return;
     }
+    // Mahir 1.11 (F-7): the customer was blacklisted meanwhile (another POS): the cart marks him and shows the rule.
+    if (code === 'CUSTOMER_BLACKLISTED' && error instanceof ApiError) {
+      const reason = typeof error.details?.blacklist_reason === 'string' ? error.details.blacklist_reason : null;
+      setCounterCustomer(current => (current ? { ...current, blacklisted: true, blacklist_reason: reason ?? current.blacklist_reason ?? null } : current));
+      toast.error({ title: "The order was not sent", detail: describePosError(error) });
+      return;
+    }
     // Mahir 1.3 (8.4): Car Service was switched off meanwhile: the cart goes to Takeaway and keeps its lines.
     if (code === 'ORDER_TYPE_OFF') {
       reloadStart();
@@ -818,6 +857,8 @@ function PosScreen() {
             ...(chargeChange ? { delivery_charge_change: { delivery_charge: chargeChange.charge, reason: chargeChange.reason } } : {}),
           }
         : {}),
+      // Mahir 1.11 (A9, D-10): the planned rider, with pos.delivery.handover, on a delivery-like order only.
+      ...(isDeliveryLike(orderType) && canPlanRider && plannedRiderId ? { planned_rider_id: plannedRiderId } : {}),
       // POS-5 (5.2): the order discount, its money as shown (recomputed on the cart total now).
       ...(cartDiscountNow
         ? { discount: { kind: cartDiscountNow.kind, value: cartDiscountNow.value, reason: cartDiscountNow.reason, expected_amount: cartDiscountNow.expected_amount } }
@@ -835,6 +876,11 @@ function PosScreen() {
   function send({ print: printAfter = false }: { print?: boolean } = {}) {
     if (!index || sending || sendBlocked || failure) return;
     if (printAfter && (mode.kind !== 'NEW' || orderType === 'MARKET_DELIVERY')) return;
+    // Mahir 1.11 (F-7, D-4): a blacklisted customer's delivery goes only with Pay & Send (every entry point, keys too).
+    if (mode.kind === 'NEW' && cartBlacklist.unpaidSend) {
+      toast.error({ title: cartBlacklist.unpaidSend });
+      return;
+    }
     const lines = entries.map(entry => toCartLine(entry, index));
     const sentKeys = entries.map(entry => entry.key);
     let pending: SendPending;
@@ -1056,7 +1102,7 @@ function PosScreen() {
           {menu.categories.length === 0 ? (
             <p className="p-6 text-center text-[13.5px] text-ink-muted">Nothing is offered on the POS yet. An Owner sets up the menu under POS setup.</p>
           ) : (
-            <SellPanel menu={menu} onPick={item => pick(item)} clock={clock} canSellOutside={canAvailability} />
+            <SellPanel menu={pricedMenu ?? menu} onPick={item => pick(item)} clock={clock} canSellOutside={canAvailability} />
           )}
         </div>
         <CartPanel
@@ -1109,7 +1155,9 @@ function PosScreen() {
             charge: deliveryCharge,
             changed: chargeChange !== null,
             onChangeCharge: canEditCharge && cartArea && paisaOf(cartArea.delivery_charge) > 0n ? () => setChargeDialog(true) : null,
+            plan: canPlanRider && mode.kind === 'NEW' ? { riders: riders.rows, riderId: plannedRiderId, onChange: setPlannedRiderId } : null,
           }}
+          blacklist={cartBlacklist}
           discount={
             canCartDiscount && mode.kind === 'NEW'
               ? {
@@ -1129,7 +1177,13 @@ function PosScreen() {
             onRepeat: mode.kind === 'NEW' ? repeat : null,
             repeatNote: entries.length > 0 ? `Cart ki ${entries.length} line${entries.length === 1 ? '' : 's'} hat kar naya cart banega.` : null,
           }}
-          notice={repeatNotice ? { text: repeatNotice, onDismiss: () => setRepeatNotice(null) } : null}
+          notice={
+            repeatNotice
+              ? { text: repeatNotice, onDismiss: () => setRepeatNotice(null) }
+              : typeNotice
+                ? { text: typeNotice, onDismiss: () => setTypeNotice(null) }
+                : null
+          }
           carServiceEnabled={liveStart.car_service_enabled === true}
           marketCredit={cartCredit}
           remarks={
@@ -1228,7 +1282,11 @@ function PosScreen() {
   return (
     <div className="pos-counter flex min-h-[calc(100vh-124px)] flex-col gap-3">
       {/* Mahir 1.10 (F-1): the Register toolbar under the header; the drawer figure follows the Counter's live refresh. */}
-      <RegisterBar refreshKey={`${startToken}|${myShift?.id ?? ''}|${board.unpaidCount}|${board.done.length}`} shiftOpen={myShift !== null} />
+      <RegisterBar
+        refreshKey={`${startToken}|${myShift?.id ?? ''}|${board.unpaidCount}|${board.done.length}`}
+        shiftOpen={myShift !== null}
+        delivery={{ riders: riders.rows, areas, inKitchen: board.inKitchen, onHandOver: canHandoverRider && canViewRiders ? row => setHandoverFor(row) : undefined }}
+      />
 
       {restored && !failure ? (
         <div role="alert" className="flex flex-wrap items-center gap-2 rounded-control border border-warning-50 bg-warning-50 px-3 py-2 text-[13px] text-warning-700">
@@ -1339,6 +1397,7 @@ function PosScreen() {
           print={print}
           receiptText={{ header: liveStart.bill_settings?.receipt_header ?? null, footer: liveStart.bill_settings?.receipt_footer ?? null }}
           onRiderOut={canHandoverRider ? row => setHandoverFor(row) : undefined}
+          riders={riders.rows}
           onRiderBack={entry => setReceiveFor(entry)}
         />
       ) : view === 'DINE_IN' ? (
@@ -1643,6 +1702,7 @@ function PosScreen() {
       {handoverFor ? (
         <HandoverDialog
           initial={handoverFor}
+          initialRiderId={handoverFor.planned_rider_id ?? null}
           candidates={[...board.ready, ...board.inKitchen]}
           riders={riders.rows}
           areas={areas}
@@ -1747,6 +1807,7 @@ function PosScreen() {
           methods={liveStart.payment_methods ?? []}
           billSettings={liveStart.bill_settings ?? { tax: null, receipt_header: null, receipt_footer: null }}
           canCredit={canCredit}
+          noCredit={pay.target.kind === 'CART' && cartBlacklist.credit !== null}
           owner={owner}
           liveRowOf={board.rowById}
           onOrder={order => board.applySaved(order)}

@@ -6,7 +6,9 @@ export type MenuAuditEntity = 'DEPARTMENT' | 'COUNTER' | 'TABLE' | 'WAITER' | 'R
   /** Mahir 3.1: a variant; the one-row bulk writes "link sizes by name" and the category drag order (no entity id). */
   | 'VARIANT' | 'SIZE_LINK' | 'CATEGORY_ORDER'
   /** Mahir 3.6a (B-4): one row per bulk edit save (no entity id). */
-  | 'BULK_EDIT';
+  | 'BULK_EDIT'
+  /** Mahir 3.6b: a price group's create / update (its prices are PRICES rows). */
+  | 'PRICE_GROUP';
 export type MenuAuditAction = 'CREATE' | 'UPDATE' | 'PRICE_CHANGE' | 'IMPORT';
 
 /**

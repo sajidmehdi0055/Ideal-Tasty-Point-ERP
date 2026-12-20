@@ -93,6 +93,34 @@ export const chargeChangeSchema = z.object({
 }).strict();
 export type ChargeChangeInput = z.infer<typeof chargeChangeSchema>;
 
+/** Mahir 1.11 (B3, D-10): the planned rider of one order (null = cleared) and the plan the screen showed. */
+export const plannedRiderSchema = z.object({
+  rider_id: idSchema.nullable(),
+  expected_rider_id: idSchema.nullable(),
+}).strict();
+export type PlannedRiderInput = z.infer<typeof plannedRiderSchema>;
+
+/**
+ * Mahir 1.11 (B4, D-11, D-12): the area / address correction of one order after send, with the values the screen
+ * showed (`expected`) and, when the area changes, the new area's charge it showed.
+ */
+export const deliveryCorrectionSchema = z.object({
+  delivery_area_id: idSchema,
+  delivery_address: requiredNote(1, 300, 'Address'),
+  reason: requiredNote(3, 200, 'Reason'),
+  expected: z.object({
+    delivery_area_id: idSchema,
+    delivery_address: z.string().max(300),
+    delivery_charge: moneyZero,
+  }).strict(),
+  expected_new_area_charge: moneyZero.optional(),
+}).strict().superRefine((value, ctx) => {
+  if (value.delivery_area_id !== value.expected.delivery_area_id && value.expected_new_area_charge === undefined) {
+    ctx.addIssue({ code: 'custom', path: ['expected_new_area_charge'], message: "Send the new area's charge the screen showed" });
+  }
+});
+export type DeliveryCorrectionInput = z.infer<typeof deliveryCorrectionSchema>;
+
 /* ---------- reads (6.8) ---------- */
 
 export const handoversQuerySchema = z.object({

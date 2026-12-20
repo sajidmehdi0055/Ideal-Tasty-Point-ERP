@@ -5,7 +5,7 @@ import { formatTime } from '../../../lib/format';
 import { safeStorageGet, safeStorageSet } from '../../../lib/safe-storage';
 import { newIdempotencyKey } from '../../stock/receiving/idempotency';
 import { getCurrentShift, getOrder, handOverToRider, listHandoverCandidates } from '../api';
-import { describePosError } from '../messages';
+import { CUSTOMER_DELIVERY_TEXT, describePosError } from '../messages';
 import { formatRs, fromPaisa, paisaOf, parseAmount } from '../money';
 import { riderCanTake } from '../order-types';
 import { orderLabel } from '../order/shared';
@@ -91,7 +91,13 @@ export function HandoverDialog({
   onDone,
   print,
   onClose,
+  initialRiderId,
 }: {
+  /**
+   * Mahir 1.11 (F-6, D-10): the opening order's planned rider ("Rider tay"): preselected when he is active; the
+   * cashier may pick another (the hand-over is the record of who took it).
+   */
+  initialRiderId?: string | null | undefined;
   /** The order the dialog was opened from (row or detail). */
   initial: PosOrderRow | PosOrder;
   /** The board's rows (other delivery orders are offered from them). */
@@ -118,7 +124,9 @@ export function HandoverDialog({
     const active = riders.filter(rider => rider.active);
     return [...active].sort((a, b) => (a.id === lastRider ? -1 : b.id === lastRider ? 1 : a.name.localeCompare(b.name)));
   }, [riders, lastRider]);
-  const [riderId, setRiderId] = useState<string | null>(null);
+  const [riderId, setRiderId] = useState<string | null>(() =>
+    initialRiderId && riders.some(rider => rider.id === initialRiderId && rider.active) ? initialRiderId : null,
+  );
   const [change, setChange] = useState('');
   const [confirmed, setConfirmed] = useState(false);
   const [drawer, setDrawer] = useState<Money | null>(null);
@@ -431,6 +439,11 @@ export function HandoverDialog({
                         {kitchen === 'READY' ? <Badge tone="success">Ready</Badge> : kitchen === 'DONE' ? <Badge tone="neutral">Done</Badge> : <Badge tone="warning">In kitchen</Badge>}
                         {detail?.status === 'live' && detail.order.delivery_area ? <span>{detail.order.delivery_area.name}</span> : null}
                         {ticked && kitchen !== 'READY' && kitchen !== 'DONE' ? <span className="font-semibold text-warning-700">Kitchen has not pressed Ready</span> : null}
+                        {index > 0 && row.planned_rider_id ? (
+                          <span className="font-semibold text-info-700" data-testid="handover-plan">
+                            {CUSTOMER_DELIVERY_TEXT.planLabel(riders.find(entry => entry.id === row.planned_rider_id)?.name ?? '—')}
+                          </span>
+                        ) : null}
                         {waiting && waiting.length > 0 ? <span className="text-warning-700">({waiting.map(ticket => ticket.department_name).join(', ')})</span> : null}
                         {detail?.status === 'live' && !detail.order.delivery_area ? <span className="font-semibold text-danger-700">No delivery area</span> : null}
                       </span>

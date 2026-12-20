@@ -54,6 +54,9 @@ export function lockScreenText(row: PushNotificationRow): { title: string; body:
       return { title: 'Cancel approval needed', body: `AR-${n(p.request_number)} at ${s(p.counter_name)}` };
     case 'pos.refund_approval_needed':
       return { title: 'Refund approval needed', body: `AR-${n(p.request_number)} at ${s(p.counter_name)}` };
+    case 'pos.blacklist_approval_needed':
+      // Mahir 1.11 Amendment 1 (contract 13.4): no customer name, no reason on a lock screen.
+      return { title: 'Blacklist approval waiting', body: `AR-${n(p.request_number)}` };
     case 'pos.refund_cash_payout':
       return { title: 'Card/JazzCash refunded in cash', body: `REFUND ${n(p.refund_number)}${s(p.counter_name) ? ` at ${s(p.counter_name)}` : ''}` };
     case 'pos.rider_written_off':

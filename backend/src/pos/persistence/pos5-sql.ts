@@ -225,22 +225,25 @@ export async function readRefund(db: Db, branchId: string, id: string): Promise<
 /* ---------- approval requests ---------- */
 
 export interface ApprovalRequestDb extends Omit<ApprovalRequest, 'summary' | 'now'> {
-  requested_by: string; order_id: string; shift_id: string | null; bill_id: string | null; basis: string;
+  /** order_id null and customer_id set for a BLACKLIST request (Mahir 1.11 Amendment 1); the reverse for the order kinds. */
+  requested_by: string; order_id: string | null; customer_id: string | null; shift_id: string | null; bill_id: string | null; basis: string;
 }
 
 export const APPROVAL_SELECT = `SELECT r.id, r.request_number::int AS request_number, r.kind, r.status,
-  jsonb_build_object('id', o.id, 'order_number', o.order_number::int, 'token_no', o.token_no, 'order_type', o.order_type, 'table_name', tb.name,
-    'counter_name', c.name) AS "order",
+  CASE WHEN o.id IS NULL THEN NULL ELSE jsonb_build_object('id', o.id, 'order_number', o.order_number::int, 'token_no', o.token_no,
+    'order_type', o.order_type, 'table_name', tb.name, 'counter_name', c.name) END AS "order",
+  CASE WHEN cu.id IS NULL THEN NULL ELSE jsonb_build_object('id', cu.id, 'name', cu.name, 'phone', cu.phone) END AS customer,
   b.bill_number::int AS bill_number, sc.name AS shift_counter_name, ru.display_name AS requested_by_name, r.reason, ${ts('r.created_at')} AS created_at,
   r.action, r.amount::text AS amount, r.bill_total_before::text AS bill_total_before, r.bill_total_after::text AS bill_total_after,
   du.display_name AS decided_by_name, ${ts('r.decided_at')} AS decided_at, r.decision_note,
   (SELECT jsonb_build_object('printed_at', ${ts('u.printed_at')}, 'total', u.printed_total::text) FROM pos_unpaid_print u
     WHERE r.kind <> 'REFUND' AND u.order_id = r.order_id AND u.printed_at < r.created_at ORDER BY u.printed_at DESC LIMIT 1) AS unpaid_bill_printed,
-  r.requested_by, r.order_id, r.shift_id, r.bill_id, r.basis
+  r.requested_by, r.order_id, r.customer_id, r.shift_id, r.bill_id, r.basis
 FROM pos_approval_request r
-JOIN pos_order o ON o.id = r.order_id
-JOIN pos_counter c ON c.id = o.pos_counter_id
+LEFT JOIN pos_order o ON o.id = r.order_id
+LEFT JOIN pos_counter c ON c.id = o.pos_counter_id
 LEFT JOIN pos_table tb ON tb.id = o.pos_table_id
+LEFT JOIN pos_customer cu ON cu.id = r.customer_id
 LEFT JOIN pos_bill b ON b.id = r.bill_id
 LEFT JOIN pos_shift sh ON sh.id = r.shift_id
 LEFT JOIN pos_counter sc ON sc.id = sh.pos_counter_id
@@ -275,7 +278,7 @@ const STAGE_TEXT: Record<CancelStage, string> = { BEFORE_READY: 'in kitchen', AF
 
 /** The server-made summary of a request (6.2): the action, each cancelled line with its stage, the payouts; the unpaid-bill print. */
 export function approvalSummary(kind: ApprovalKind, action: Record<string, unknown>, lines: LineNow[], print: UnpaidBillPrinted | null,
-  clock: (iso: string) => string, payments: { id: string; method_name: string; method_kind: string }[] = []): string {
+  clock: (iso: string) => string, payments: { id: string; method_name: string; method_kind: string }[] = [], customerName: string | null = null): string {
   const byId = new Map(lines.map(line => [line.id, line]));
   const printed = print && kind !== 'REFUND' ? ` · Unpaid bill printed ${clock(print.printed_at)} for Rs ${rupees(print.total)}` : '';
   const cancelText = (spec: { scope?: unknown; lines?: unknown; food_came_back?: unknown } | null | undefined) => {
@@ -294,6 +297,7 @@ export function approvalSummary(kind: ApprovalKind, action: Record<string, unkno
     return `${action.kind === 'PERCENT' ? `${rupees(value)} %` : `Rs ${rupees(value)}`} on ${target}${printed}`;
   }
   if (kind === 'CANCEL') return `${cancelText(action as { scope?: unknown; lines?: unknown })}${printed}`;
+  if (kind === 'BLACKLIST') return `Blacklist: ${customerName ?? '?'}`;
   const methods = new Map(payments.map(p => [p.id, p]));
   const parts = (Array.isArray(action.parts) ? action.parts as { payment_id: string; amount: string; payout_kind: string }[] : []).map(part => {
     const payment = methods.get(part.payment_id);
@@ -347,16 +351,16 @@ export async function readApprovalRequests(db: Db, ids: string[]): Promise<(Appr
   const payments = new Map<string, { id: string; method_name: string; method_kind: string }[]>();
   const result: (ApprovalRequest & { _db: ApprovalRequestDb })[] = [];
   for (const row of rows) {
-    if (!lines.has(row.order_id)) lines.set(row.order_id, await readLinesNow(db, row.order_id));
+    if (row.order_id && !lines.has(row.order_id)) lines.set(row.order_id, await readLinesNow(db, row.order_id));
     if (row.bill_id && !payments.has(row.bill_id)) {
       payments.set(row.bill_id, (await db.query<{ id: string; method_name: string; method_kind: string }>({
         name: 'pos5-bill-payment-names', text: 'SELECT id, method_name, method_kind FROM pos_payment WHERE bill_id = $1', values: [row.bill_id],
       })).rows);
     }
-    const summary = approvalSummary(row.kind, row.action as unknown as Record<string, unknown>, lines.get(row.order_id)!, row.unpaid_bill_printed,
-      karachiClock, row.bill_id ? payments.get(row.bill_id) : []);
-    const { requested_by: _r, order_id: _o, shift_id: _s, bill_id: _b, basis: _x, ...shape } = row;
-    void _r; void _o; void _s; void _b; void _x;
+    const summary = approvalSummary(row.kind, row.action as unknown as Record<string, unknown>, row.order_id ? lines.get(row.order_id)! : [],
+      row.unpaid_bill_printed, karachiClock, row.bill_id ? payments.get(row.bill_id) : [], row.customer?.name ?? null);
+    const { requested_by: _r, order_id: _o, customer_id: _c, shift_id: _s, bill_id: _b, basis: _x, ...shape } = row;
+    void _r; void _o; void _c; void _s; void _b; void _x;
     result.push({ ...shape, summary, _db: row });
   }
   return result;

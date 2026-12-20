@@ -1,21 +1,25 @@
-import { requirePermission } from '../../auth/context.js';
+import { hasPermission, requirePermission } from '../../auth/context.js';
 import type { Page } from '../../inventory/domain/paging.js';
 import { idempotencyKeyOf, requestHash } from '../../platform/idempotency/idempotency.js';
 import {
-  addressCreateSchema, addressPatchSchema, collectionSchema, counterCustomerSchema, customerCreateSchema, customerLookupSchema, customerPatchSchema, customersQuerySchema, ledgerQuerySchema, openingBalanceSchema,
+  addressCreateSchema, addressPatchSchema, blacklistSchema, collectionSchema, counterCustomerSchema, customerCreateSchema, customerLookupSchema, customerPatchSchema, customersQuerySchema, ledgerQuerySchema, openingBalanceSchema,
 } from '../domain/pay-schemas.js';
 import type {
   Collection, CollectionReceipt, CounterCustomer, CreditRequest, CustomerAddress, CustomerHistory, CustomerRow, LedgerEntry,
 } from '../domain/pay-types.js';
+import type { ApprovalRequest, ApprovalRequestRef } from '../domain/approval-types.js';
+import { approverNotNeeded, checkCounterApprover, type CounterApproval } from './approver-port.js';
 import type { PosPaymentRepository } from './payment-repository.js';
 import { addressId, customerId } from './pay-ids.js';
-import { requireAllPermissions } from './pos-permissions.js';
+import { requireAllPermissions, requireAnyPermission } from './pos-permissions.js';
 
 /**
  * Who may add a customer or an address at the Counter (mahir-1.2 contract 5, Q-1 option a: whoever takes orders and
  * sees customers; no credit, no editing of existing customers). The one place to change if the owner answers otherwise.
  */
 export const COUNTER_CUSTOMER_ADD: readonly [string, ...string[]] = ['pos.order.create', 'customer.view'];
+/** Mahir 1.11 (E-2, E-3): who removes a blacklist, sets it directly and approves a Cashier's (the existing code; no new permission). */
+const BLACKLIST_APPROVE = 'customer.credit.manage';
 
 /** Customers, credit ledger, opening balance and collection (docs/engineering/pos-3-contract.md 6.8; PKQ-08, PKQ-33, PKQ-34, PKQ-38). */
 export class CustomerService {
@@ -55,9 +59,10 @@ export class CustomerService {
     return this.repository.lookupCustomers(customerLookupSchema.parse(query ?? {}), auth);
   }
 
-  createAtCounter(context: unknown, body: unknown): Promise<CounterCustomer> {
+  /** A2; Mahir 1.11 Amendment 1 (E-5): a Cashier's Blacklist tick raises a request, a holder of customer.credit.manage sets it. */
+  createAtCounter(context: unknown, body: unknown): Promise<CounterCustomer & { blacklist_request: ApprovalRequestRef | null }> {
     const auth = requireAllPermissions(context, COUNTER_CUSTOMER_ADD);
-    return this.repository.createCounterCustomer(counterCustomerSchema.parse(body), auth);
+    return this.repository.createCounterCustomer(counterCustomerSchema.parse(body), auth, hasPermission(auth, BLACKLIST_APPROVE) ? 'DIRECT' : 'REQUEST');
   }
 
   addresses(context: unknown, id: unknown): Promise<{ items: CustomerAddress[] }> {
@@ -76,6 +81,38 @@ export class CustomerService {
     const customer = customerId(id);
     const target = addressId(address);
     return this.repository.updateAddress(customer, target, addressPatchSchema.parse(body), auth);
+  }
+
+  /**
+   * Mahir 1.11 (B2, D-6) and Amendment 1 (contract 13, PKQ-150): a holder of customer.credit.manage sets (with a
+   * reason) or removes the blacklist at once (200; an `approver` -> 400 APPROVER_NOT_NEEDED). A Cashier
+   * (COUNTER_CUSTOMER_ADD) only sets: with `approver` a Manager / Owner types his password here (Identity checks it
+   * before anything of POS is written) -> 200 at once; without, the set waits for a Manager / Owner -> 202
+   * { approval_request, customer } (the customer unchanged). Removal needs customer.credit.manage. 403 before the body
+   * is read for a caller with neither code; the other checks after (they depend on the body).
+   */
+  async setBlacklist(context: unknown, id: unknown, body: unknown, counter?: CounterApproval):
+    Promise<{ status: 200; customer: CounterCustomer } | { status: 202; approval_request: ApprovalRequest; customer: CounterCustomer }> {
+    const auth = requireAnyPermission(context, [BLACKLIST_APPROVE, COUNTER_CUSTOMER_ADD[0]]);
+    const customer = customerId(id);
+    const input = blacklistSchema.parse(body);
+    if (!input.blacklisted) {
+      requirePermission(auth, BLACKLIST_APPROVE);
+      return { status: 200, customer: await this.repository.setBlacklist(customer, input, auth) };
+    }
+    const target = { blacklisted: true as const, reason: input.reason };
+    if (hasPermission(auth, BLACKLIST_APPROVE)) {
+      if (input.approver) throw approverNotNeeded('You may set this blacklist yourself; do not send an approver');
+      return { status: 200, customer: await this.repository.setBlacklist(customer, target, auth) };
+    }
+    requireAllPermissions(auth, COUNTER_CUSTOMER_ADD);
+    if (!input.approver) return { status: 202, ...await this.repository.requestBlacklist(customer, input.reason, auth) };
+    const checked = await checkCounterApprover<never>({
+      auth, approver: input.approver, orderId: null, counter, replay: async () => null, permission: BLACKLIST_APPROVE, purpose: 'BLACKLIST',
+      shiftId: null, customerId: customer,
+    });
+    if ('replay' in checked) throw new Error('A blacklist has no stored answer to replay');
+    return { status: 200, customer: await this.repository.setBlacklist(customer, target, auth, checked.approver.id) };
   }
 
   history(context: unknown, id: unknown): Promise<CustomerHistory> {

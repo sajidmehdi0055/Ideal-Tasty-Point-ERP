@@ -885,7 +885,11 @@ describe('review fixes (22)', () => {
     expect(listed).not.toContain(inKitchen.id);
     expect(listed).not.toContain(takeaway.id);
     const rows = (await h.ok('Cashier', 'GET', '/api/pos/orders/handover-candidates')).json() as Json[];
-    expect(rows.find(o => o.id === done.id)).toEqual((await h.ok('Cashier', 'GET', '/api/pos/orders?state=DONE&limit=500')).json().find((o: Json) => o.id === done.id));
+    // Mahir 1.11 (B5): the board row + the area, address and charge now.
+    expect(rows.find(o => o.id === done.id)).toEqual({
+      ...(await h.ok('Cashier', 'GET', '/api/pos/orders?state=DONE&limit=500')).json().find((o: Json) => o.id === done.id),
+      delivery_area_id: dha.id, delivery_area_name: dha.name, delivery_address: done.delivery_address, delivery_charge: '200.00',
+    });
     // A Done order offered here is handed over (7.1: already Done skips the Done write), then leaves the list.
     await handed('Cashier', imran, { order_ids: [done.id, ready.id] });
     const after = await candidates();

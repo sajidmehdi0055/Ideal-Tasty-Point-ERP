@@ -268,6 +268,74 @@ describe('menu check (C-1 – C-3)', () => {
   });
 });
 
+describe('fill missing codes (C-4, PKQ-134 "Category + number")', () => {
+  it('preview numbers after the branch\'s highest <prefix>-NN; apply through the bulk save: one BULK_EDIT row, version +1, existing codes kept, branch isolated', async () => {
+    const category = async (name: string, who = 'Manager') => (await h.ok(who, 'POST', '/api/pos/menu/categories', { name: uniq(name) })).json().id as string;
+    const pizzaCat = await category('Pizza');
+    const drinksCat = await category('Drinks');
+    const add = async (name: string, categoryId: string, extra: Json = {}, who = 'Manager', department = m.drinksDept) =>
+      (await h.ok(who, 'POST', '/api/pos/menu/items', { kind: 'ITEM', name: uniq(name), category_id: categoryId, department_id: department, price: '100', ...extra })).json() as Json;
+    const a = await add('A pizza', pizzaCat);
+    const b = await add('B pizza', pizzaCat);
+    const kept = await add('C pizza', pizzaCat, { code: 'PZ-07' });
+    const d = await add('D drink', drinksCat);
+    await add('E drink', drinksCat, { code: 'dr-12' });
+    const off = await add('F drink', drinksCat);
+    await saveOk([{ target: 'ITEM', id: off.id, field: 'active', expected: true, value: false }]);
+    // Another branch: its own PZ-50 does not move our numbers; it never sees our items.
+    const otherDept = (await h.ok('OtherOwner', 'POST', '/api/pos/departments', { name: uniq('Other') })).json().id as string;
+    const otherCat = await category('Pizza', 'OtherOwner');
+    await add('Other coded', otherCat, { code: 'PZ-50' }, 'OtherOwner', otherDept);
+    const otherItem = await add('Other plain', otherCat, {}, 'OtherOwner', otherDept);
+
+    const response = await h.ok('Manager', 'GET', '/api/pos/menu/check/codes');
+    expect(response.headers['x-menu-version']).toBe(await h.menuVersion());
+    const preview = response.json() as Json;
+    const codeOf = (id: string) => preview.rows.find((row: Json) => row.id === id)?.code;
+    expect([codeOf(a.id), codeOf(b.id), codeOf(d.id)]).toEqual(['PZ-08', 'PZ-09', 'DR-13']);
+    expect(preview.rows.find((row: Json) => row.id === a.id)).toMatchObject({ kind: 'ITEM', name: a.name, category_id: pizzaCat });
+    expect(codeOf(kept.id)).toBeUndefined();
+    expect(codeOf(off.id)).toBeUndefined();
+    expect(codeOf(otherItem.id)).toBeUndefined();
+    expect(preview.truncated).toBe(false);
+    expect(preview.total).toBe(preview.rows.length);
+    expect(preview.total).toBe((await h.ok('Manager', 'GET', '/api/pos/menu/check')).json().missing_code_total);
+    expect(new Set(preview.rows.map((row: Json) => row.code.toLowerCase())).size).toBe(preview.rows.length);
+    const other = (await h.ok('OtherOwner', 'GET', '/api/pos/menu/check/codes')).json() as Json;
+    expect(other.rows.map((row: Json) => [row.id, row.code])).toEqual([[otherItem.id, 'PZ-51']]);
+    expect(errorOf(await h.call('Cashier', 'GET', '/api/pos/menu/check/codes'))).toEqual([403, 'FORBIDDEN']);
+    expect(errorOf(await h.call('PriceOnly', 'GET', '/api/pos/menu/check/codes'))).toEqual([403, 'FORBIDDEN']);
+
+    // FILL_CODES carries only empty item codes.
+    expect(errorOf(await save([{ target: 'ITEM', id: kept.id, field: 'code', expected: 'PZ-07', value: 'PZ-99' }], 'Manager', 'FILL_CODES'))).toEqual([400, 'VALIDATION_ERROR']);
+
+    const cells = preview.rows.map((row: Json) => ({ target: 'ITEM', id: row.id, field: 'code', expected: null, value: row.code }));
+    const before = await h.menuVersion();
+    const applied = await saveOk(cells, 'Manager', 'FILL_CODES');
+    const version = await h.menuVersion();
+    expect(BigInt(version)).toBe(BigInt(before) + 1n);
+    expect(applied.json()).toEqual({ menu_version: version, changed: cells.length,
+      summary: { prices: 0, names: 0, urdu_names: 0, codes: cells.length, categories: 0, departments: 0, on_off: 0 } });
+    expect([(await item(a.id)).code, (await item(b.id)).code, (await item(d.id)).code, (await item(kept.id)).code, (await item(off.id)).code])
+      .toEqual(['PZ-08', 'PZ-09', 'DR-13', 'PZ-07', null]);
+    const audits = (await h.admin.query(`SELECT entity_type, entity_id, before_data, after_data FROM menu_audit WHERE menu_version = $1 AND branch_id = $2`, [version, BRANCH])).rows;
+    expect(audits.map(row => row.entity_type)).toEqual(['BULK_EDIT']);
+    expect(audits[0].entity_id).toBeNull();
+    expect(audits[0].after_data).toMatchObject({ tool: 'FILL_CODES', summary: { codes: cells.length } });
+    expect(audits[0].before_data.cells).toContainEqual({ target: 'ITEM', id: a.id, field: 'code', value: null });
+    expect(audits[0].after_data.cells).toContainEqual({ target: 'ITEM', id: a.id, field: 'code', value: 'PZ-08' });
+    expect((await h.ok('Manager', 'GET', '/api/pos/menu/check')).json().missing_code_total).toBe(0);
+    expect((await h.ok('Manager', 'GET', '/api/pos/menu/check/codes')).json()).toEqual({ rows: [], total: 0, truncated: false });
+    // The other branch is untouched.
+    expect((await h.ok('OtherOwner', 'GET', '/api/pos/menu/check/codes')).json().rows.map((row: Json) => row.code)).toEqual(['PZ-51']);
+
+    // The same preview again: every code is no longer empty -> 409, nothing saved, version not raised.
+    const stale = await save(cells.slice(0, 2), 'Manager', 'FILL_CODES');
+    expect([stale.statusCode, stale.json().error]).toEqual([409, 'MENU_BULK_CHANGED']);
+    expect(await h.menuVersion()).toBe(version);
+  });
+});
+
 describe('grants', () => {
   it('the runtime role inserts a BULK_EDIT row and cannot change or delete it', async () => {
     const id = (await h.admin.query(`SELECT id FROM menu_audit WHERE entity_type = 'BULK_EDIT' LIMIT 1`)).rows[0].id;

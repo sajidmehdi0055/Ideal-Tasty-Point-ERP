@@ -641,7 +641,7 @@ function ReportBody({ report, seesCustomers }: { report: DayReport; seesCustomer
           rows={actions.approvals}
           rowKey={row => String(row.request_number)}
           columns={[
-            { key: 'no', label: 'Request', sort: row => row.request_number, render: row => `AR-${row.request_number} · ${row.kind.toLowerCase()} · #${row.order_number}` },
+            { key: 'no', label: 'Request', sort: row => row.request_number, render: row => `AR-${row.request_number} · ${row.kind.toLowerCase()}${row.order_number !== null ? ` · #${row.order_number}` : ''}` },
             { key: 'amount', label: 'Amount', numeric: true, sort: row => num(row.amount), render: row => money(row.amount) },
             { key: 'why', label: 'Reason', render: row => row.reason },
             { key: 'status', label: 'Outcome', sort: row => row.status, render: row => `${row.status.toLowerCase()}${row.decided_by_name ? ` by ${row.decided_by_name}` : ''}${row.decision_note ? `: ${row.decision_note}` : ''}` },

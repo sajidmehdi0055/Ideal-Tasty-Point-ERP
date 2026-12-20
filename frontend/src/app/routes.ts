@@ -39,6 +39,8 @@ const loaders = {
   posMenuChanges: () => import('../features/pos/setup/MenuChangesPage'),
   // Mahir 3.6a: Bulk edit and Menu check.
   posBulkEdit: () => import('../features/pos/setup/BulkEditPage'),
+  // Mahir 3.6b: Price groups.
+  posPriceGroups: () => import('../features/pos/setup/PriceGroupsPage'),
   // POS-2 (docs/engineering/pos-2-contract.md 11.1): the Counter and Business days share the chunk `posOrder`;
   // `/kds` (Kitchen screens) loads from the kitchen-screen chunk entry, so it shares the `kds` chunk with the STATION app.
   posOrder: () => import('../features/pos/order'),
@@ -110,6 +112,7 @@ export const Screens = {
   PosPreviewPage: screen('posPreview', 'PosPreviewPage'),
   PosMenuChangesPage: screen('posMenuChanges', 'PosMenuChangesPage'),
   PosBulkEditPage: screen('posBulkEdit', 'PosBulkEditPage'),
+  PosPriceGroupsPage: screen('posPriceGroups', 'PosPriceGroupsPage'),
   PosPage: screen('posOrder', 'PosPage'),
   PosDaysPage: screen('posOrder', 'DaysPage'),
   PosMyShiftPage: screen('posOrder', 'MyShiftPage'),

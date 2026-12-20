@@ -55,6 +55,8 @@ describe('POS_ORDER live row (21.2, Security MINOR-4)', () => {
     order_type: 'MARKET_DELIVERY', order_reference: text(30), customer_id: uuid,
     // Mahir 1.4 (5.4): + the waiter at its maximum name (40) and the most covers.
     waiter_id: uuid, waiter_name: text(40), covers: 99,
+    // Mahir 1.11 (7): + the planned rider's id.
+    planned_rider_id: uuid,
     live_version: '9223372036854775807',
   });
 
@@ -62,6 +64,9 @@ describe('POS_ORDER live row (21.2, Security MINOR-4)', () => {
     const fields = posOrderFields(order(text));
     expect(withVersion(fields)).toBeLessThanOrEqual(LIVE_ROW_MAX_FIELD_BYTES);
     expect(fields).toMatchObject({ customer_name: null, table_name: null, counter_name: null, waiter_name: null, names_omitted: true, order_number: 999999999999 });
+    // Mahir 1.11 (7): the planned rider's id stays; the reference stays in 3-byte characters, and is left out (null) only
+    // when the 4-byte row still does not fit without the names.
+    expect(fields).toMatchObject({ planned_rider_id: uuid, order_reference: text === three ? three(30) : null });
   });
 
   it('a row that fits keeps its names (no flag)', () => {

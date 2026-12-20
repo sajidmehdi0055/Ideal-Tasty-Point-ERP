@@ -169,6 +169,8 @@ export const createOrderSchema = z.object({
   delivery_area_id: idSchema.optional(),
   expected_delivery_charge: deliveryMoney.optional(),
   /** PKQ-41 (6.4): the cashier lowers or removes the charge in the cart (DELIVERY only; pos.delivery.charge.edit). */
+  /** Mahir 1.11 (D-10, A9): the planned rider ("Rider tay") of a delivery-like order; needs pos.delivery.handover. */
+  planned_rider_id: idSchema.optional(),
   delivery_charge_change: z.object({
     delivery_charge: deliveryMoney.refine(value => value.split('.')[0]!.length <= 6 && Number(value) <= 100000, 'Delivery charge can be at most Rs 100,000'),
     reason: freeText(200, 'Reason').refine(value => value !== null && codePoints(value) >= 3 && codePoints(value) <= 200, 'Reason: 3 … 200 characters')
@@ -221,7 +223,7 @@ export const createOrderSchema = z.object({
     if (!has(value.delivery_area_id)) issue('delivery_area_id', 'A delivery order needs its delivery area');
     if (!has(value.expected_delivery_charge)) issue('expected_delivery_charge', 'Send the delivery charge the screen showed');
   } else {
-    for (const field of ['delivery_area_id', 'expected_delivery_charge', 'delivery_charge_change'] as const) {
+    for (const field of ['delivery_area_id', 'expected_delivery_charge', 'delivery_charge_change', 'planned_rider_id'] as const) {
       if (has(value[field])) issue(field, 'Only a delivery order has a delivery area and charge');
     }
   }

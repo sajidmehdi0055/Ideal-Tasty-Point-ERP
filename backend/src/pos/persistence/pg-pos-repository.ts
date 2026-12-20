@@ -17,6 +17,8 @@ import type { MenuImportApply } from '../domain/menu-import.js';
 import { applyMenuImport } from './menu-import-store.js';
 import { currentMenuVersion } from './menu-version.js';
 import { PriceStore } from './price-store.js';
+import type { PriceGroupCreate, PriceGroupPatch, PriceGroupPrices } from '../domain/price-groups.js';
+import { PriceGroupStore } from './price-group-store.js';
 import { readSellingMenu } from './selling-menu-sql.js';
 import { SetupStore } from './setup-store.js';
 
@@ -28,6 +30,7 @@ export class PgPosRepository implements PosRepository {
   private readonly prices: PriceStore;
   private readonly changes: MenuChangeStore;
   private readonly bulk: BulkStore;
+  private readonly priceGroups: PriceGroupStore;
 
   constructor(private readonly pool: Pool) {
     this.setup = new SetupStore(pool);
@@ -36,6 +39,7 @@ export class PgPosRepository implements PosRepository {
     this.prices = new PriceStore(pool);
     this.changes = new MenuChangeStore(pool);
     this.bulk = new BulkStore(pool);
+    this.priceGroups = new PriceGroupStore(pool);
   }
 
   menuVersion(branchId: string) { return currentMenuVersion(this.pool, branchId); }
@@ -77,6 +81,12 @@ export class PgPosRepository implements PosRepository {
   bulkGrid(query: BulkGridQuery, auth: AuthContext) { return this.bulk.grid(query, auth); }
   bulkSave(input: BulkSave, auth: AuthContext) { return this.bulk.save(input, auth); }
   menuCheck(auth: AuthContext) { return this.bulk.check(auth); }
+  codeFillPreview(auth: AuthContext) { return this.bulk.codeFillPreview(auth); }
+  listPriceGroups(auth: AuthContext) { return this.priceGroups.list(auth); }
+  createPriceGroup(input: PriceGroupCreate, auth: AuthContext) { return this.priceGroups.create(input, auth); }
+  updatePriceGroup(id: string, patch: PriceGroupPatch, auth: AuthContext) { return this.priceGroups.update(id, patch, auth); }
+  priceGroupGrid(query: BulkGridQuery, auth: AuthContext) { return this.priceGroups.grid(query, auth); }
+  savePriceGroupPrices(input: PriceGroupPrices, auth: AuthContext) { return this.priceGroups.savePrices(input, auth); }
 
   menuExport(part: MenuExportPart, limit: number, auth: AuthContext) { return readMenuExport(this.pool, auth.branchId, part, limit); }
   /** Mahir 3.7 (contract I-1): the menu import's one menu write. */

@@ -4,9 +4,12 @@ import { useCurrentUser } from '../../../lib/auth';
 import { can } from '../../../lib/auth-types';
 import { formatTime } from '../../../lib/format';
 import { getCurrentShift } from '../api';
-import { describePosError, TOP_BAR_TEXT } from '../messages';
+import { CUSTOMER_DELIVERY_TEXT, describePosError, TOP_BAR_TEXT } from '../messages';
 import { formatMoney, formatRs, paisaOf } from '../money';
-import type { ShiftDetail } from '../types';
+import { BlacklistDialog } from '../order/BlacklistDialog';
+import { CustomerAddressesDialog } from '../order/CustomerAddressesDialog';
+import { RiderAreaDialog } from '../riders/RiderAreaDialog';
+import type { DeliveryArea, HandoverCandidate, PosOrderRow, RiderRow, ShiftDetail } from '../types';
 import { ExpenseListDialog } from './ExpenseListDialog';
 import { RegisterDetailDialog } from './RegisterDetailDialog';
 import { CashEntryDialog, type CorrectionTarget } from './shift-parts';
@@ -19,15 +22,32 @@ import { CashEntryDialog, type CorrectionTarget } from './shift-parts';
  * every save (ADR-0021). Add Expense / Cash Handover: `pos.cash.inout`, disabled without an open shift. Expense List:
  * `pos.shift.own` or `pos.shift.manage`. Register Detail: `pos.shift.own` (and `pos.shift.manage` for the picker).
  * No bar for a session with none of them.
+ *
+ * Mahir 1.11 (mahir-1.11-customer-delivery-contract.md 6 F-1): after Register Detail, Blacklist and Customer
+ * addresses (`customer.view`) and Rider aur area (`pos.delivery.handover`); none needs an open shift. One dialog at a time.
  */
 type Load = { status: 'loading' } | { status: 'error'; message: string } | { status: 'live'; shift: ShiftDetail | null };
-type Dialog = { kind: 'EXPENSE' } | { kind: 'HANDOVER' } | { kind: 'LIST' } | { kind: 'DETAIL' } | { kind: 'CORRECTION'; target: CorrectionTarget };
+type Dialog =
+  | { kind: 'EXPENSE' } | { kind: 'HANDOVER' } | { kind: 'LIST' } | { kind: 'DETAIL' } | { kind: 'CORRECTION'; target: CorrectionTarget }
+  | { kind: 'BLACKLIST' } | { kind: 'ADDRESSES' } | { kind: 'RIDER_AREA' };
+
+/** Mahir 1.11: what the Counter gives the customer / delivery windows (riders live, the start data's areas, the hand-over). */
+export interface RegisterBarDelivery {
+  riders: readonly RiderRow[];
+  areas: readonly DeliveryArea[];
+  /** The board's In-kitchen rows (live): Rider aur area lists their delivery orders too (B5 has Ready / Done only). */
+  inKitchen?: readonly PosOrderRow[] | undefined;
+  onHandOver?: ((row: HandoverCandidate) => void) | undefined;
+}
 
 export function RegisterBar({
   refreshKey = '',
   shiftOpen = true,
+  delivery,
 }: {
   refreshKey?: string | number;
+  /** Mahir 1.11 (F-1, F-4): the Counter's riders, areas and hand-over (absent: no riders, areas read by the window, no Hand over). */
+  delivery?: RegisterBarDelivery | undefined;
   /** The Counter's start data says whether the caller has an open shift: without one nothing is read. */
   shiftOpen?: boolean;
 }) {
@@ -37,6 +57,8 @@ export function RegisterBar({
   const canOwn = can(user, 'pos.shift.own');
   const reads = canOwn && shiftOpen;
   const canManage = can(user, 'pos.shift.manage');
+  const canCustomers = can(user, 'customer.view');
+  const canRiderArea = can(user, 'pos.delivery.handover');
   const [load, setLoad] = useState<Load>({ status: 'loading' });
   const [token, setToken] = useState(0);
   const [dialog, setDialog] = useState<Dialog | null>(null);
@@ -60,7 +82,7 @@ export function RegisterBar({
     };
   }, [reads, refreshKey, token]);
 
-  if (!canCash && !canOwn && !canManage) return null;
+  if (!canCash && !canOwn && !canManage && !canCustomers && !canRiderArea) return null;
   // Without pos.shift.own, or without an open shift, there is no own shift to read.
   const shift = reads && load.status === 'live' ? load.shift : null;
   const open = shift !== null && shift.status === 'OPEN';
@@ -91,6 +113,21 @@ export function RegisterBar({
       {canOwn || canManage ? (
         <Button size="sm" variant="secondary" className={buttonClass} disabled={!open && !canManage} title={open || canManage ? undefined : TOP_BAR_TEXT.noShift} onClick={() => setDialog({ kind: 'DETAIL' })}>
           {TOP_BAR_TEXT.registerDetail}
+        </Button>
+      ) : null}
+      {canCustomers ? (
+        <Button size="sm" variant="secondary" className={buttonClass} onClick={() => setDialog({ kind: 'BLACKLIST' })}>
+          {CUSTOMER_DELIVERY_TEXT.blacklistButton}
+        </Button>
+      ) : null}
+      {canCustomers ? (
+        <Button size="sm" variant="secondary" className={buttonClass} onClick={() => setDialog({ kind: 'ADDRESSES' })}>
+          {CUSTOMER_DELIVERY_TEXT.addressesButton}
+        </Button>
+      ) : null}
+      {canRiderArea ? (
+        <Button size="sm" variant="secondary" className={buttonClass} onClick={() => setDialog({ kind: 'RIDER_AREA' })}>
+          {CUSTOMER_DELIVERY_TEXT.riderAreaButton}
         </Button>
       ) : null}
       <span className="flex-1" />
@@ -162,6 +199,24 @@ export function RegisterBar({
         />
       ) : null}
       {dialog?.kind === 'DETAIL' ? <RegisterDetailDialog ownShift={open ? shift : null} canManage={canManage} onClose={() => setDialog(null)} /> : null}
+      {dialog?.kind === 'BLACKLIST' ? <BlacklistDialog onClose={() => setDialog(null)} /> : null}
+      {dialog?.kind === 'ADDRESSES' ? <CustomerAddressesDialog areas={delivery?.areas} onClose={() => setDialog(null)} /> : null}
+      {dialog?.kind === 'RIDER_AREA' ? (
+        <RiderAreaDialog
+          riders={delivery?.riders ?? []}
+          areas={delivery?.areas ?? []}
+          inKitchen={delivery?.inKitchen}
+          onHandOver={
+            delivery?.onHandOver
+              ? row => {
+                  setDialog(null);
+                  delivery.onHandOver?.(row);
+                }
+              : undefined
+          }
+          onClose={() => setDialog(null)}
+        />
+      ) : null}
     </div>
   );
 }

@@ -39,8 +39,9 @@ const changedSince = (fields: string[]) =>
  */
 const CHANGES_SQL = `
   SELECT c.*, c.at::text AS at_text, u.display_name AS actor_name,
-    COALESCE(si.name, ag.name, od.name) AS parent_name,
-    COALESCE(i.name, s.name, cat.name, g.name, ad.name, v.name, d.name, op.label || ': ' || osi.name || ' ' || os.name) AS name
+    COALESCE(si.name, ag.name, od.name, gpg.name) AS parent_name,
+    COALESCE(i.name, s.name, cat.name, g.name, ad.name, v.name, d.name, op.label || ': ' || osi.name || ' ' || os.name, pg.name,
+      gpi.name || ' ' || gps.name) AS name
   FROM (
     SELECT 'AUDIT'::text AS source, a.id, a.occurred_at AS at, a.actor_id, a.actor_role, a.entity_type, a.action, a.entity_id,
       NULL::text AS price_target, a.before_data, a.after_data, NULL::text AS old_price, NULL::text AS new_price, a.undo_of,
@@ -53,12 +54,13 @@ const CHANGES_SQL = `
       AND ($10::uuid[] IS NULL OR a.id = ANY($10::uuid[]))
     UNION ALL
     SELECT 'PRICE', h.id, h.changed_at, h.actor_id, h.actor_role, 'PRICE', 'UPDATE',
-      COALESCE(h.menu_item_size_id, h.menu_addon_id, h.menu_deal_part_option_id),
-      CASE WHEN h.menu_item_size_id IS NOT NULL THEN 'SIZE' WHEN h.menu_addon_id IS NOT NULL THEN 'ADDON' ELSE 'DEAL_OPTION' END,
+      COALESCE(h.menu_item_size_id, h.menu_addon_id, h.menu_deal_part_option_id, h.menu_price_group_price_id),
+      CASE WHEN h.menu_item_size_id IS NOT NULL THEN 'SIZE' WHEN h.menu_addon_id IS NOT NULL THEN 'ADDON'
+           WHEN h.menu_deal_part_option_id IS NOT NULL THEN 'DEAL_OPTION' ELSE 'GROUP_PRICE' END,
       NULL, NULL, h.old_price::text, h.new_price::text, h.undo_of,
       (SELECT x.id FROM menu_price_history x WHERE x.undo_of = h.id), NULL
     FROM menu_price_history h
-    WHERE $8::boolean AND h.branch_id = $1 AND h.old_price IS NOT NULL
+    WHERE $8::boolean AND h.branch_id = $1 AND (h.old_price IS NOT NULL OR h.menu_price_group_price_id IS NOT NULL)
       AND ($2::timestamptz IS NULL OR h.changed_at >= $2::timestamptz) AND ($3::timestamptz IS NULL OR h.changed_at < $3::timestamptz)
       AND ($4::text IS NULL OR h.actor_id = $4) AND ($5::text[] IS NULL OR 'PRICE' = ANY($5::text[]))
       AND ($6::timestamptz IS NULL OR (h.changed_at, h.id) < ($6::timestamptz, $7::uuid))
@@ -79,9 +81,14 @@ const CHANGES_SQL = `
   LEFT JOIN menu_item od ON od.id = op.deal_item_id
   LEFT JOIN menu_item_size os ON os.id = o.menu_item_size_id
   LEFT JOIN menu_item osi ON osi.id = os.menu_item_id
+  LEFT JOIN menu_price_group pg ON c.entity_type = 'PRICE_GROUP' AND pg.id = c.entity_id
+  LEFT JOIN menu_price_group_price gp ON c.price_target = 'GROUP_PRICE' AND gp.id = c.entity_id
+  LEFT JOIN menu_price_group gpg ON gpg.id = gp.price_group_id
+  LEFT JOIN menu_item_size gps ON gps.id = gp.menu_item_size_id
+  LEFT JOIN menu_item gpi ON gpi.id = gps.menu_item_id
   WHERE ($9::text IS NULL OR i.name ILIKE $9 OR i.name_ur ILIKE $9 OR i.code ILIKE $9 OR s.name ILIKE $9 OR si.name ILIKE $9
     OR cat.name ILIKE $9 OR g.name ILIKE $9 OR ad.name ILIKE $9 OR ag.name ILIKE $9 OR v.name ILIKE $9 OR d.name ILIKE $9
-    OR od.name ILIKE $9 OR op.label ILIKE $9 OR osi.name ILIKE $9)
+    OR od.name ILIKE $9 OR op.label ILIKE $9 OR osi.name ILIKE $9 OR pg.name ILIKE $9 OR gpg.name ILIKE $9 OR gpi.name ILIKE $9)
   ORDER BY c.at DESC, c.id DESC
   LIMIT $12`;
 
@@ -103,7 +110,11 @@ interface Described {
 }
 
 function describe(row: ChangeDbRow): Described {
-  if (row.source === 'PRICE') return { row, changes: [{ field: 'price', old: row.old_price, new: row.new_price }], count: null, group: 'PRICE', reason: null };
+  if (row.source === 'PRICE') {
+    // Mahir 3.6b (contract 5): a group price is listed, not undone.
+    const group = row.price_target === 'GROUP_PRICE' ? null : 'PRICE';
+    return { row, changes: [{ field: 'price', old: row.old_price, new: row.new_price }], count: null, group, reason: group ? null : 'PRICE_GROUP' };
+  }
   return { row, ...describeAudit({ entity_type: row.entity_type, action: row.action, before: row.before_data, after: row.after_data }) };
 }
 

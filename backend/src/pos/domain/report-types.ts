@@ -54,7 +54,8 @@ export interface DayReport {
     refunds: Refund[];
     spares: Spare[];                       // kept, used, wasted; wasted = "Unused spare (counted as wastage)"
     rider_writeoffs: RiderWriteoff[];
-    approvals: { request_number: number; kind: ApprovalKind; order_number: number; amount: Money; reason: string; status: ApprovalStatus;
+    /** order_number null for a BLACKLIST request (Mahir 1.11 Amendment 1: no order). */
+    approvals: { request_number: number; kind: ApprovalKind; order_number: number | null; amount: Money; reason: string; status: ApprovalStatus;
                  requested_by_name: string; decided_by_name: string | null; created_at: string; decided_at: string | null; decision_note: string | null }[];
     totals: { discounts: Money; discounts_after_unpaid_print: number; cancellations_after_unpaid_print: number;
               charge_reductions_after_unpaid_print: number; cancelled_before_payment: Money; unused_spares: Money;   // wastage = unused spares only

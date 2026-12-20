@@ -237,7 +237,9 @@ async function assemble(client: PoolClient, auth: AuthContext, dayId: string, r:
   };
 
   /* 3. Actions. */
-  const orderIds = [...new Set([...r.R3_discounts, ...r.R3_cancellations, ...r.R3_charge_changes, ...r.R3_approvals].map(x => String(x.order_id)))];
+  // Mahir 1.11 Amendment 1: a BLACKLIST request has no order (order_id NULL).
+  const orderIds = [...new Set([...r.R3_discounts, ...r.R3_cancellations, ...r.R3_charge_changes, ...r.R3_approvals]
+    .filter(x => x.order_id !== null).map(x => String(x.order_id)))];
   const orders = new Map((await client.query<{ id: string; order_number: number; token_no: number | null; area_name: string | null }>({
     name: 'pos5-report-orders',
     text: `SELECT o.id, o.order_number::int AS order_number, o.token_no, a.name AS area_name FROM pos_order o LEFT JOIN pos_delivery_area a ON a.id = o.delivery_area_id
@@ -307,7 +309,8 @@ async function assemble(client: PoolClient, auth: AuthContext, dayId: string, r:
   });
   const writeoffs = await readWriteoffs(client, r.R3_writeoffs.map(x => String(x.id)));
   const approvals = r.R3_approvals.map(x => ({
-    request_number: n(x.request_number), kind: x.kind as ApprovalKind, order_number: orders.get(String(x.order_id))?.order_number ?? 0, amount: m(x.amount),
+    request_number: n(x.request_number), kind: x.kind as ApprovalKind,
+    order_number: x.order_id === null ? null : orders.get(String(x.order_id))?.order_number ?? 0, amount: m(x.amount),
     reason: String(x.reason), status: x.status as ApprovalStatus, requested_by_name: user(x.requested_by) ?? '', decided_by_name: user(x.decided_by),
     created_at: iso(x.created_at)!, decided_at: iso(x.decided_at),
     decision_note: x.decided_at ? requestNumbers.get(String(x.id))?.note ?? null : null,

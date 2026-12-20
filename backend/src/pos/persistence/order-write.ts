@@ -10,7 +10,8 @@ import { isDeliveryLike, type KdsTicket, type OrderLine, type OrderTicket, type 
 import { paisa } from '../domain/schemas.js';
 import { readCartMenu } from './order-menu-read.js';
 import { readCreditRequest } from './credit-request-sql.js';
-import { readCustomerRow } from './customer-store.js';
+import { assertCustomerMayTakeCredit, customerBlacklisted } from './customer-store.js';
+import { insertRiderPlan } from './rider-store.js';
 import { waiterNotFound } from './setup-store.js';
 import { writeChargeChange } from './delivery-charge.js';
 import { readCards, readOrder, ticketOrder, ts } from './order-sql.js';
@@ -173,7 +174,7 @@ function orderNotFound(): AppError {
 
 /** Steps (2) – (10) of "Create order" (2.4) on the caller's transaction. */
 export async function createOrderInTransaction(
-  client: PoolClient, input: { body: CreateOrderInput; retry: RetryIdentity; approvedBy?: string | null }, auth: AuthContext,
+  client: PoolClient, input: { body: CreateOrderInput; retry: RetryIdentity; approvedBy?: string | null; paysNow?: boolean }, auth: AuthContext,
 ): Promise<CreatedOrder> {
   const body = input.body;
   const branch = auth.branchId;
@@ -205,7 +206,7 @@ export async function createOrderInTransaction(
   // POS-4 (pos-4-contract.md 2.4 "Order create", 6.4): a delivery(-like) order's area (no lock; the guard re-checks) and its charge now.
   const area = isDeliveryLike(body.order_type) ? await readDeliveryAreaForOrder(client, branch, body) : null;
   // (2) the menu rows of the cart in one statement; every price from the menu.
-  const menu = await readCartMenu(client, branch, cartReferences(body.lines));
+  const menu = await readCartMenu(client, branch, cartReferences(body.lines), body.order_type);
   const cart = buildCart(body.lines, menu, { expectedTotal: body.expected_total, totalField: 'expected_total' }, cartAccess(auth));
   // (3) the day (and its token), (4) the order number: lock order day -> counter.
   // The day row is taken FOR NO KEY UPDATE (as the takeaway's token UPDATE does), never FOR UPDATE: the live writer of
@@ -221,7 +222,8 @@ export async function createOrderInTransaction(
   // Mahir parity 1.2 (contract 3 A9): the customer record of the order; its name and phone are the order's snapshot.
   // Locked AFTER the day row (lock order day -> customer, as refund-to-credit and settle take it; re-check MAJOR: a
   // customer-first lock deadlocked against refunds to credit).
-  const customer = body.customer_id === undefined ? null : await readCustomerForOrder(client, branch, body.customer_id, body.order_type);
+  const customer = body.customer_id === undefined ? null
+    : await readCustomerForOrder(client, branch, body.customer_id, body.order_type, input.paysNow === true);
   const customerName = customer ? customer.name : body.customer_name ?? null;
   const customerPhone = customer ? customer.phone : body.customer_phone ?? null;
   const orderNumber = (await client.query<{ last_order_number: string }>({
@@ -248,6 +250,10 @@ export async function createOrderInTransaction(
       kitchenRemark, billRemark],
   })).rows[0]!;
   markRecordLocked(client, 'POS_ORDER', orderId);
+  // Mahir 1.11 (D-10, A9): the planned rider sent with the order (no money, no Done, no hand-over).
+  const plannedRiderId = body.planned_rider_id
+    ? await insertRiderPlan(client, auth, { orderId, orderNumber: Number(orderNumber), riderId: body.planned_rider_id, previous: null })
+    : null;
   // PKQ-41 (6.4): the cashier's change of the charge, right after the order insert (the order is locked by its own insert).
   const change = area && body.delivery_charge_change
     ? await writeChargeChange(client, auth, {
@@ -282,7 +288,7 @@ export async function createOrderInTransaction(
     kitchen_status: 'IN_KITCHEN', tickets_total: tickets.length, tickets_ready: 0, items_total: cart.total,
     created_at: inserted.created_at, ready_at: null, done_at: null, payment_state: 'UNPAID', rider_id: null, pending_approval: null,
     order_reference: orderReference, customer_id: customer?.id ?? null, waiter_id: waiter?.id ?? null, waiter_name: waiter?.name ?? null, covers,
-    live_version: '0',
+    planned_rider_id: plannedRiderId, live_version: '0',
   };
   const orderTickets: OrderTicket[] = tickets.map(ticket => ({
     id: ticket.id, department_id: ticket.department_id, department_name: ticket.department_name, batch_no: 1, status: 'NEW' as const,
@@ -313,7 +319,7 @@ export async function createOrderInTransaction(
       last_batch_no: 1, lines: orderLines, tickets: orderTickets, bill: null, credit_request: null,
       delivery_area: area ? { id: area.id, name: area.name, name_ur: area.name_ur } : null,
       area_delivery_charge: area?.delivery_charge ?? '0.00', delivery_charge: change?.new_charge ?? area?.delivery_charge ?? '0.00',
-      delivery_charge_changes: change ? [change] : [], rider_handover: null,
+      delivery_charge_changes: change ? [change] : [], delivery_corrections: [], rider_handover: null,
       figures, discounts, cancellations: [], refunds: [], approval_request: null, unpaid_bill_printed: null,
     },
     menuVersion: cart.menuVersion,
@@ -326,11 +332,12 @@ export async function addLinesInTransaction(
   client: PoolClient, input: { orderId: string; body: AddLinesInput; retry: RetryIdentity }, auth: AuthContext,
 ): Promise<CreatedOrder> {
   const branch = auth.branchId;
-  const exists = (await client.query<{ id: string }>({
-    name: 'pos2-order-exists', text: 'SELECT id FROM pos_order WHERE id = $1 AND branch_id = $2', values: [input.orderId, branch],
+  // Mahir 3.6b (S-3): added lines are priced for the order's own type (fixed once sent).
+  const exists = (await client.query<{ id: string; order_type: OrderType }>({
+    name: 'mahir36b-order-exists', text: 'SELECT id, order_type FROM pos_order WHERE id = $1 AND branch_id = $2', values: [input.orderId, branch],
   })).rows[0];
   if (!exists) throw orderNotFound();
-  const menu = await readCartMenu(client, branch, cartReferences(input.body.lines));
+  const menu = await readCartMenu(client, branch, cartReferences(input.body.lines), exists.order_type);
   const cart = buildCart(input.body.lines, menu, { expectedTotal: input.body.expected_batch_total, totalField: 'expected_batch_total' },
     cartAccess(auth));
   const locked = (await client.query<{
@@ -400,7 +407,8 @@ export function rowOf(order: PosOrder): PosOrderRow {
     tickets_total: order.tickets_total, tickets_ready: order.tickets_ready, items_total: order.items_total, created_at: order.created_at,
     ready_at: order.ready_at, done_at: order.done_at, payment_state: order.payment_state, rider_id: order.rider_id,
     pending_approval: order.pending_approval, order_reference: order.order_reference, customer_id: order.customer_id,
-    waiter_id: order.waiter_id, waiter_name: order.waiter_name, covers: order.covers, live_version: order.live_version,
+    waiter_id: order.waiter_id, waiter_name: order.waiter_name, covers: order.covers, planned_rider_id: order.planned_rider_id,
+    live_version: order.live_version,
   };
 }
 
@@ -443,21 +451,27 @@ async function dineInChange(
 }
 
 /**
- * The order's customer (contract 3 A9): another branch's or an unknown id is "not found"; a blacklisted one is allowed (PKQ-44).
+ * The order's customer (contract 3 A9): another branch's or an unknown id is "not found".
  * Locked FOR UPDATE, the same lock as lockCustomer (bill-write.ts), so a concurrent edit waits instead of failing the order
  * trigger with a 500, and pay-and-send (which locks the customer again in settle) cannot deadlock on a shared lock (re-check MAJOR).
  * Mahir 1.3 (D-3, PKQ-104): a Market Delivery order's customer is allowed credit (409 CREDIT_NOT_ALLOWED, as settle answers).
+ * Mahir 1.11 (D-1, D-3, D-4, PKQ-62 (b)): a blacklisted customer may order, but has no Market Delivery (409
+ * CUSTOMER_BLACKLISTED NO_MARKET_DELIVERY) and his DELIVERY is sent only paid in this request (PAY_FIRST otherwise).
  */
-async function readCustomerForOrder(client: PoolClient, branchId: string, customerId: string, orderType: OrderType): Promise<{ id: string; name: string; phone: string }> {
-  const customer = (await client.query<{ id: string; name: string; phone: string; active: boolean; credit_allowed: boolean }>({
-    name: 'mahir13-order-customer', text: 'SELECT id, name, phone, active, credit_allowed FROM pos_customer WHERE id = $1 AND branch_id = $2 FOR UPDATE',
+async function readCustomerForOrder(client: PoolClient, branchId: string, customerId: string, orderType: OrderType, paysNow: boolean):
+  Promise<{ id: string; name: string; phone: string }> {
+  const customer = (await client.query<{ id: string; name: string; phone: string; active: boolean; credit_allowed: boolean; blacklisted: boolean;
+    blacklist_reason: string | null }>({
+    name: 'mahir111-order-customer',
+    text: 'SELECT id, name, phone, active, credit_allowed, blacklisted, blacklist_reason FROM pos_customer WHERE id = $1 AND branch_id = $2 FOR UPDATE',
     values: [customerId, branchId],
   })).rows[0];
   if (!customer) throw new AppError(404, 'CUSTOMER_NOT_FOUND', 'Customer not found');
   if (!customer.active) throw new AppError(409, 'CUSTOMER_INACTIVE', `${customer.name} is switched off; choose another customer`);
-  if (orderType === 'MARKET_DELIVERY' && !customer.credit_allowed) {
-    throw new AppError(409, 'CREDIT_NOT_ALLOWED', `${customer.name} is not allowed credit`, { customer: await readCustomerRow(client, branchId, customer.id) });
+  if (orderType === 'MARKET_DELIVERY') {
+    await assertCustomerMayTakeCredit(client, branchId, customer, `${customer.name} is not allowed credit`, 'NO_MARKET_DELIVERY');
   }
+  if (orderType === 'DELIVERY' && customer.blacklisted && !paysNow) throw customerBlacklisted(customer, 'PAY_FIRST');
   return { id: customer.id, name: customer.name, phone: customer.phone };
 }
 

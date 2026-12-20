@@ -52,6 +52,9 @@ const NOT_FOUND: Record<string, string> = {
   BUSINESS_DAY_NOT_FOUND: 'This business day does not exist for your branch.',
   SPARE_NOT_FOUND: 'This spare no longer exists for your branch.',
   RIDER_DEBT_PAYMENT_NOT_FOUND: "This rider's debt payment no longer exists for your branch.",
+  // Mahir 3.6b (mahir-3.6b-price-groups-contract.md P-3 … P-5).
+  PRICE_GROUP_NOT_FOUND: 'This price group no longer exists for your branch.',
+  PRICE_GROUP_TARGET_NOT_FOUND: 'A price group or size of this save no longer exists for your branch.',
 };
 
 const DUPLICATE: Record<string, string> = {
@@ -66,6 +69,7 @@ const DUPLICATE: Record<string, string> = {
   DUPLICATE_ADDON_NAME: 'This group already has an add-on with this name',
   DUPLICATE_PAYMENT_METHOD_NAME: 'A payment method with this name already exists',
   DUPLICATE_DELIVERY_AREA_NAME: 'A delivery area with this name already exists',
+  DUPLICATE_PRICE_GROUP_NAME: 'A price group with this name already exists',
   DUPLICATE_RIDER_NAME: 'A rider with this name already exists',
   // Mahir 1.4 (contract 5.5): its own Roman Urdu text in WAITER_TEXT.
   DUPLICATE_WAITER_NAME: 'Is naam ka waiter pehle se hai',
@@ -212,6 +216,7 @@ export const MENU_FIELD_TEXT: Record<string, string> = {
   department_id: 'department',
   sort_order: 'tarteeb (sort order)',
   active: 'chalu / band',
+  order_types: 'order types',
   timing: 'timing',
   addon_group_ids: 'add-on groups',
   variant_id: 'variant',
@@ -235,6 +240,7 @@ export const MENU_UNDO_REASON_TEXT: Record<string, string> = {
   AVAILABILITY: '"Aaj nahi milta" ka Undo yahan nahi hota; Counter par usay wapas chalu karein.',
   NO_CHANGE: 'Is tabdeeli mein wapas likhne ko kuch nahi.',
   OLD_VALUE_INVALID: 'Purani value aaj ke qaide par poori nahi utarti, is liye wapas nahi likhi ja sakti.',
+  PRICE_GROUP: 'Price group aur group qeemat ka Undo nahi hota; Price groups page par khud badlein.',
 };
 
 /** Mahir 3.5 (D-6, D-7): the two undo refusals, with the reason / the fields changed since. */
@@ -268,6 +274,9 @@ export function describePosError(error: unknown): string {
   if (error.code === 'VALIDATION_ERROR' && error.issues?.[0]?.path.includes('covers')) return `${COVERS_RANGE_MESSAGE} ${suffix}`;
   const readyNote = READY_NOTE_TEXT[error.code];
   if (readyNote) return `${readyNote} ${suffix}`;
+  // Mahir 1.11 (contract 5): the blacklist, planned rider and correction codes (block at the end of this file).
+  const customerDelivery = describeCustomerDeliveryCode(error);
+  if (customerDelivery) return `${customerDelivery} ${suffix}`;
   const remarkPath = error.issues?.[0]?.path;
   if (error.code === 'VALIDATION_ERROR' && (remarkPath?.includes('kitchen_remark') || remarkPath?.includes('bill_remark'))) return `${REMARK_TEXT_MESSAGE} ${suffix}`;
   // Mahir 2.3 (mahir-2-order-lists-contract.md 4): the Done-orders CSV and the order-list time range.
@@ -307,6 +316,8 @@ export function describePosError(error: unknown): string {
       return `A deal has exactly one price: its size cannot be added to or switched off. ${suffix}`;
     case 'MENU_BULK_CHANGED':
       return `Someone else changed some of these names or prices meanwhile. Nothing was saved — check the menu again, then save. ${suffix}`;
+    case 'PRICE_GROUP_TYPE_TAKEN':
+      return `An order type can be in only one price group that is on. Take it out of the other group (or switch that group off) first. ${suffix}`;
     case 'PRICE_CHANGED':
       return `Someone else changed this price while you were editing. The new price is shown — check it and save again. ${suffix}`;
     // POS-2 (pos-2-contract 6.13).
@@ -821,5 +832,182 @@ export function describeTopBarError(error: unknown): string {
 /** Mahir 1.10 (F-2, H-2): the handover's receiver refusals, with the handover's own 403 text; null for any other error. */
 export function describeReceiverError(error: unknown): string | null {
   if (error instanceof ApiError && error.code === 'APPROVER_NOT_ACCEPTED') return `${TOP_BAR_TEXT.receiverNotAccepted} ${codeSuffix(error)}`;
+  return describeApproverError(error);
+}
+
+// ---------------------------------------------------------------------------
+// Mahir 1.11 (docs/engineering/mahir-1.11-customer-delivery-contract.md 2 D-15, 5, 6): Blacklist, Customer addresses,
+// Rider aur area, the area / address correction and the Counter's blacklist rules. Our own labels (no Mahir text).
+// ---------------------------------------------------------------------------
+export const CUSTOMER_DELIVERY_TEXT = {
+  // Register bar (F-1).
+  blacklistButton: 'Blacklist',
+  addressesButton: 'Customer addresses',
+  riderAreaButton: 'Rider aur area',
+  close: 'Band karein',
+  tryAgain: 'Dobara koshish',
+  loadMore: 'Aur dikhayein',
+  // Blacklist (F-2).
+  blacklistTitle: 'Blacklist customers',
+  blacklistSearch: 'Naam ya phone se dhoondein',
+  colCustomer: 'Customer',
+  colPhone: 'Phone',
+  colReason: 'Wajah',
+  colWho: 'Kis ne / kab',
+  remove: 'Hatayen (Manager)',
+  removeConfirm: (name: string) => `${name} ka blacklist hatayen? Yeh record mein likha jayega.`,
+  yesRemove: 'Haan, hatayen',
+  back: 'Wapas',
+  noBlacklisted: 'Koi blacklist customer nahi.',
+  noMatch: 'Is naam ya phone ka koi blacklist customer nahi.',
+  newBlacklist: 'Naya blacklist',
+  customerField: 'Customer (naam / phone)',
+  reason: 'Wajah (zaroori)',
+  setBlacklist: 'Blacklist karein',
+  pickCustomer: 'Pehle customer chunein.',
+  alreadyListed: 'Yeh customer pehle se blacklist mein hai.',
+  blacklistNote: 'Blacklist customer: laal nishan; udhaar aur Market Delivery band; delivery sirf pehle payment par.',
+  blacklistSaved: 'Customer blacklist ho gaya',
+  blacklistRemoved: 'Blacklist hat gaya',
+  alreadyBlacklisted: (reason: string | null, who: string | null) =>
+    `Yeh customer pehle se blacklist mein hai${reason ? `: ${reason}` : ''}${who ? ` (${who})` : ''}.`,
+  // Customer addresses (F-3).
+  addressesTitle: 'Customer addresses',
+  addressesCustomer: 'Customer: naam ya phone',
+  noAddress: 'Is customer ka koi saved address nahi.',
+  landmark: (text: string) => `Nishani: ${text}`,
+  noArea: 'Area nahi',
+  saveAddress: 'Address save karein',
+  addressSaved: 'Address save ho gaya',
+  addressLimit: 'Is customer ke 20 address ho chuke; purana band karein (Manager) phir naya likhein.',
+  // Rider aur area (F-4).
+  riderAreaTitle: 'Rider aur area',
+  colOrder: 'Order',
+  colCustomerArea: 'Customer · area',
+  colFood: 'Khana',
+  colPlan: 'Rider tay',
+  noPlan: 'Rider tay nahi',
+  fixDelivery: 'Area / address theek karein',
+  handOver: 'Hand over',
+  save: 'Save karein',
+  riderAreaNote:
+    '"Rider tay" se paisa ya order Done nahi hota; hand-over par wohi rider pehle se chuna aata hai. Area / address sirf payment aur hand-over se pehle, wajah ke saath.',
+  noWaiting: 'Koi delivery order rider ka intezar nahi kar raha.',
+  nothingChanged: 'Koi rider tay nahi badla.',
+  planSaved: (count: number) => (count === 1 ? '1 order ka rider tay ho gaya' : `${count} orders ka rider tay ho gaya`),
+  planLabel: (name: string) => `Rider tay: ${name}`,
+  planNow: (name: string | null) => `Ab rider tay: ${name ?? 'koi nahi'}`,
+  // Correction (F-5).
+  correctionTitle: 'Area / address theek karein',
+  chargeNow: 'Charge abhi',
+  area: 'Area',
+  savedAddress: 'Saved address',
+  typedAddress: 'Address (likhein)',
+  typeOwn: 'Khud likhein',
+  newCharge: (rs: string) => `Naya charge: ${rs}`,
+  lowerGone: 'pehle ki kami khatam',
+  sameCharge: 'Charge wohi rahega',
+  correctionReason: 'Wajah (zaroori)',
+  correctionSave: 'Save',
+  correctionSaved: (rs: string) => `Area / address theek ho gaya · charge ${rs}`,
+  correctionChanged: 'Is order ka area / address ya charge abhi badla hai; naye values dikhaye gaye hain. Dekh kar dobara save karein.',
+  areaChargeChanged: (rs: string) => `Is area ka charge setup mein badal gaya: ab ${rs}. Dekh kar dobara save karein.`,
+  addressError: 'Address 1 se 300 haroof ka likhein (ek line).',
+  nothingToCorrect: 'Area aur address pehle jaise hain; kuch badlein ya band karein.',
+  correctionAreaLine: (from: string, to: string, oldRs: string, newRs: string) => `Area ${from} → ${to} · ${oldRs} → ${newRs}`,
+  correctionAddressLine: 'Address theek kiya',
+  // Counter (F-7) and quick add / Customers screen (F-8).
+  flag: (reason: string | null) => `Blacklist${reason ? `: ${reason}` : ''}`,
+  marketBlocked: 'Blacklist: Market Delivery band',
+  payFirst: 'Blacklist: pehle payment (Pay & Send)',
+  noCredit: 'Blacklist: udhaar band',
+  tickLabel: 'Blacklist (laal nishan; udhaar / Market Delivery band; delivery sirf pehle payment)',
+  reasonRequired: 'Wajah 3 se 200 haroof ki likhein (ek line).',
+  badgeBy: (who: string, when: string) => `${who} · ${when}`,
+} as const;
+
+/** Mahir 1.11 (5): the 1.11 codes in Roman Urdu (the suffix is added by describePosError). */
+export function describeCustomerDeliveryCode(error: ApiError): string | null {
+  const details = error.details ?? {};
+  switch (error.code) {
+    case 'CUSTOMER_BLACKLISTED':
+      if (details.rule === 'NO_MARKET_DELIVERY') return `${CUSTOMER_DELIVERY_TEXT.marketBlocked}.`;
+      if (details.rule === 'PAY_FIRST') return `${CUSTOMER_DELIVERY_TEXT.payFirst}.`;
+      return 'Yeh customer blacklist mein hai: udhaar band. Cash, card ya online se payment lein.';
+    case 'ALREADY_BLACKLISTED': {
+      const customer = (details.customer ?? {}) as { blacklist_reason?: unknown; note?: unknown; blacklisted_by_name?: unknown };
+      const reason = typeof customer.blacklist_reason === 'string' ? customer.blacklist_reason : typeof customer.note === 'string' ? customer.note : null;
+      return CUSTOMER_DELIVERY_TEXT.alreadyBlacklisted(reason, typeof customer.blacklisted_by_name === 'string' ? customer.blacklisted_by_name : null);
+    }
+    case 'PLANNED_RIDER_CHANGED':
+      return 'Kisi aur ne is order ka rider tay badal diya; naya rider dikhaya gaya hai.';
+    case 'DELIVERY_CHANGED':
+      return CUSTOMER_DELIVERY_TEXT.correctionChanged;
+    case 'NOTHING_TO_CORRECT':
+      return CUSTOMER_DELIVERY_TEXT.nothingToCorrect;
+    default:
+      return null;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Mahir 1.11 amendment 1 (docs/engineering/mahir-1.11-customer-delivery-contract.md 13, PKQ-150): a Cashier's blacklist
+// waits for a Manager / Owner (the approvals queue, or his user name and password at the counter). Our own labels.
+// ---------------------------------------------------------------------------
+export const BLACKLIST_APPROVAL_TEXT = {
+  // BlacklistDialog / Customers screen (13.5).
+  sendRequest: 'Manzoori ke liye bhejein',
+  passwordNow: 'Manager password abhi',
+  asked: (requestNumber: number) => `Manzoori ka intezar · #${requestNumber}`,
+  pendingTitle: 'Manzoori ka intezar',
+  pendingTag: 'Manzoori ka intezar',
+  noPending: 'Koi blacklist request manzoori ke intezar mein nahi.',
+  pendingLoadFailed: 'Manzoori ki list nahi parh sake.',
+  approve: 'Approve',
+  reject: 'Reject',
+  withdraw: 'Wapas lein',
+  approved: 'Blacklist manzoor ho gaya',
+  rejected: 'Request rad kar di',
+  withdrawn: 'Request wapas le li',
+  cashierNote: 'Cashier ka blacklist Manager / Owner ki manzoori ke baad lagta hai; tab tak customer par koi pabandi nahi.',
+  askedBy: 'Kis ne manga',
+  // Quick add (13.5, E-5).
+  tickLabel: 'Blacklist (Manager / Owner ki manzoori ke baad)',
+  quickAddSent: (requestNumber: number) => `Blacklist manzoori ke liye bheja (#${requestNumber})`,
+  // The counter password (1.8 ApproverDialog fields, E-3 b).
+  approverTitle: 'Blacklist ki manzoori',
+  approverNote: 'Password sirf is blacklist ke liye check hota hai, save nahi hota. Ghalat password baar baar dene par kuch der ke liye band.',
+  approverNotAccepted: 'User name ya password ghalat hai, ya is user ko blacklist manzoor karne ki ijazat nahi.',
+  // The approver's decision (approvals list, notification, approval phone).
+  customer: 'Customer',
+  phone: 'Phone',
+  reason: 'Wajah',
+  effect: 'Approve karne par customer blacklist ho jayega: laal nishan; udhaar aur Market Delivery band; delivery sirf pehle payment.',
+  stale: 'Customer ki halat badal gayi (pehle se blacklist ya band) — approve nahi ho sakta. "Mark stale" se band karein.',
+  staleClosed: 'Customer badal gaya; yeh request band ho gayi. Zaroorat ho to cashier dobara bheje.',
+  notStale: 'Customer waisa hi hai jaisa request ke waqt tha. Approve ya Reject karein.',
+  passwordAgain: 'Manager / Owner apna password dobara likhe.',
+  pendingExists: (requestNumber: number | null) =>
+    `Is customer ki blacklist request pehle se manzoori ke intezar mein hai${requestNumber !== null ? ` (#${requestNumber})` : ''}. Manager / Owner faisla kare, ya mangne wala wapas le.`,
+} as const;
+
+/** Amendment 1 (13.4): the blacklist's own texts of the reused approval codes; every other error as describePosError. */
+export function describeBlacklistError(error: unknown): string {
+  if (error instanceof ApiError) {
+    const request = isRecord(error.details?.approval_request) ? error.details.approval_request : null;
+    if (error.code === 'APPROVAL_PENDING') {
+      return `${BLACKLIST_APPROVAL_TEXT.pendingExists(typeof request?.request_number === 'number' ? request.request_number : null)} ${codeSuffix(error)}`;
+    }
+    if (error.code === 'APPROVAL_STALE') return `${BLACKLIST_APPROVAL_TEXT.staleClosed} ${codeSuffix(error)}`;
+    if (error.code === 'APPROVAL_NOT_STALE') return `${BLACKLIST_APPROVAL_TEXT.notStale} ${codeSuffix(error)}`;
+    if (error.code === 'APPROVER_PASSWORD_REQUIRED') return `${BLACKLIST_APPROVAL_TEXT.passwordAgain} ${codeSuffix(error)}`;
+  }
+  return describePosError(error);
+}
+
+/** Amendment 1 (E-3 b): the counter password's refusals with the blacklist's own 403 text; null for any other error. */
+export function describeBlacklistApproverError(error: unknown): string | null {
+  if (error instanceof ApiError && error.code === 'APPROVER_NOT_ACCEPTED') return `${BLACKLIST_APPROVAL_TEXT.approverNotAccepted} ${codeSuffix(error)}`;
+  if (error instanceof ApiError && error.code === 'APPROVER_PASSWORD_REQUIRED') return `${BLACKLIST_APPROVAL_TEXT.passwordAgain} ${codeSuffix(error)}`;
   return describeApproverError(error);
 }

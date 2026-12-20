@@ -162,7 +162,7 @@ export const PERMISSION_CATALOG: CatalogEntry[] = [
   entry('POS payments', 'pos.bill.setup', 'Payment methods, receipt text and the tax setting'),
   entry('Customers and credit', 'pos.credit.approve', "Approve or reject a credit bill over the customer's limit"),
   entry('Customers and credit', 'customer.view', 'Find customers; see their outstanding, limit and ledger'),
-  entry('Customers and credit', 'customer.credit.manage', 'Add and edit customers, credit allowed and limit, enter the opening balance'),
+  entry('Customers and credit', 'customer.credit.manage', 'Add and edit customers, credit allowed and limit, enter the opening balance, approve or remove a blacklist'),
   entry('Customers and credit', 'customer.credit.collect', "Receive a credit customer's payment at the counter (into my own shift)"),
   // POS-5 (pos-5-contract 4.1): "POS approvals" after "Customers and credit".
   entry('POS approvals', 'pos.discount.request', 'Ask for a discount on an unpaid order (an Owner or Manager approves)'),
@@ -177,7 +177,7 @@ export const PERMISSION_CATALOG: CatalogEntry[] = [
   entry('Riders and delivery', 'pos.delivery.handover', 'Hand delivery orders to a rider (and give him change from my shift)'),
   entry('Riders and delivery', 'pos.rider.receive', "Receive a rider's money for his orders (into my own shift)"),
   entry('Riders and delivery', 'pos.rider.alert', 'Get the "rider late" notification'),
-  entry('Riders and delivery', 'pos.delivery.charge.edit', 'Change or remove the delivery charge of one order (with a reason)'),
+  entry('Riders and delivery', 'pos.delivery.charge.edit', 'Change or remove the delivery charge of one order, or correct its area / address (with a reason)'),
   entry('Riders and delivery', 'pos.rider.writeoff', 'Write off what a rider never brought back (orders and change), with a reason'),
   entry('Riders and delivery', 'pos.writeoff.alert', 'Get the "rider written off" notification', true),
   entry('POS reports', 'pos.report.view', 'See and print the day-close report (sales, payments and cash, discounts / cancels / refunds, items, outstanding)'),

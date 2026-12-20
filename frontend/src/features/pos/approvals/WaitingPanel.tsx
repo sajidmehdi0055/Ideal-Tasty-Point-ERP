@@ -6,7 +6,7 @@ import { withdrawApprovalRequest } from '../api';
 import { describePosError } from '../messages';
 import { formatMoney, formatRs } from '../money';
 import { isFullApprovalRequest, type ApprovalRequest, type ApprovalRequestRef, type PosOrder } from '../types';
-import { KIND_LABELS } from './parts';
+import { blacklistSubject, KIND_LABELS } from './parts';
 
 /** "10 % discount", "1 × Pizza Large (Ready)", "Refund Rs 500" — the waiting line's short text (14.6). */
 export function requestText(request: ApprovalRequest | ApprovalRequestRef): string {
@@ -16,6 +16,7 @@ export function requestText(request: ApprovalRequest | ApprovalRequestRef): stri
     return action.kind === 'PERCENT' ? `${formatMoney(action.value)} % discount` : `${formatRs(action.value)} discount`;
   }
   if (request.kind === 'REFUND') return `Refund ${formatRs(request.amount)}`;
+  if (request.kind === 'BLACKLIST') return blacklistSubject(request.customer?.name);
   return `Cancel ${formatRs(request.amount)}`;
 }
 
@@ -68,7 +69,7 @@ export function WaitingPanel({
     setProblem(null);
     try {
       const answer = await withdrawApprovalRequest(request!.id);
-      onChanged(answer.order);
+      if (answer.order) onChanged(answer.order);
     } catch (error) {
       setProblem(describePosError(error));
     } finally {

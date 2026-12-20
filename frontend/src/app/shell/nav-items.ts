@@ -158,7 +158,9 @@ export const NAV_SECTIONS: NavSection[] = [
         label: 'Approvals',
         pending: false,
         icon: ShieldCheckIcon,
-        permissions: ['pos.discount.approve', 'pos.cancel.approve', 'pos.refund.approve', 'pos.discount.request', 'pos.cancel.request', 'pos.refund.request'],
+        permissions: ['pos.discount.approve', 'pos.cancel.approve', 'pos.refund.approve', 'pos.discount.request', 'pos.cancel.request', 'pos.refund.request',
+          // Mahir 1.11 amendment 1 (13.4): the approver of a Cashier's BLACKLIST request (APPROVALS_CODES).
+          'customer.credit.manage'],
         hiddenForKitchen: true,
         hiddenForRoles: ['STATION'],
         badgeNoun: 'waiting',
