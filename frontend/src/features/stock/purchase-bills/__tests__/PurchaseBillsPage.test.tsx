@@ -156,4 +156,19 @@ describe('Purchase bills page', () => {
     await screen.findByRole('table', { name: 'Purchase bills' });
     expect(screen.queryByRole('button', { name: 'New purchase bill' })).not.toBeInTheDocument();
   });
+
+  it('shows Returned and Net baqaya (Mahir 4.3 D-12); a negative net reads "Supplier owes us"', async () => {
+    vi.mocked(api.listPurchaseBillPage).mockResolvedValue({
+      rows: [bill('b1', { returned_value: '2760.00', net_balance: '20000.00' }), bill('b2', { gr_number: 244, payment_status: 'PAID', balance: '0.00', returned_value: '1200.00', net_balance: '-1200.00' })],
+      nextCursor: null,
+      totals: TOTALS,
+    });
+    renderPage();
+    const table = await screen.findByRole('table', { name: 'Purchase bills' });
+    expect(within(table).getByRole('columnheader', { name: 'Returned' })).toBeInTheDocument();
+    expect(within(table).getByRole('columnheader', { name: 'Net baqaya' })).toBeInTheDocument();
+    expect(screen.getByTestId('bill-row-b1')).toHaveTextContent('2,760');
+    expect(screen.getByTestId('bill-row-b1')).toHaveTextContent('Rs 20,000');
+    expect(screen.getByTestId('bill-row-b2')).toHaveTextContent('Supplier owes us Rs 1,200');
+  });
 });

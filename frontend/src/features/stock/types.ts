@@ -53,6 +53,8 @@ export const MOVEMENT_TYPES = [
   'SALE_REVERSAL',
   // Mahir 5.5 (mahir-5.5-wastage-contract 1.3): an approved wastage entry's deduction (WST-000001).
   'WASTAGE',
+  // Mahir 4.3 (mahir-4.3-purchase-demand-return-contract 4.1): goods sent back to the supplier (RT-000001).
+  'PURCHASE_RETURN',
 ] as const;
 export type MovementType = (typeof MOVEMENT_TYPES)[number];
 

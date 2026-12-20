@@ -27,8 +27,9 @@ import { usePackCatalog, useSuppliers } from '../../purchasing/lookups';
 import { PurchaseOrderFormDialog, type PurchaseOrderDraft } from '../../purchasing/purchase-orders/PurchaseOrderFormDialog';
 import { ToolbarSelect } from '../components/ToolbarSelect';
 import { describeStockError } from '../format';
-import { formatQuantityValue, parseQuantity, toDecimalString } from '../quantity';
+import { formatQuantityValue, packsNeeded, parseQuantity, toDecimalString } from '../quantity';
 import { multiplyQuantities } from '../receiving/helpers';
+import { NewPurchaseDemandDialog, type DemandPrefillLine } from '../purchase-demands/NewPurchaseDemandDialog';
 import { getReorderList } from './api';
 import type { ReorderRow } from './types';
 
@@ -36,18 +37,6 @@ const SEARCH_DEBOUNCE_MS = 300;
 const SCALE = 1_000_000n;
 
 type LoadState = { status: 'loading' } | { status: 'error'; message: string } | { status: 'live'; rows: ReorderRow[] };
-
-/**
- * Whole packs that cover the suggested quantity: ceil(suggested ÷ factor)
- * (contract D-7). Null when there is no suggestion or no usable factor.
- */
-export function packsNeeded(suggested: string | null, factor: string | undefined): bigint | null {
-  if (suggested === null || factor === undefined) return null;
-  const need = parseQuantity(suggested);
-  const perPack = parseQuantity(factor);
-  if (need === null || perPack === null || need <= 0n || perPack <= 0n) return null;
-  return (need + perPack - 1n) / perPack;
-}
 
 interface SupplierGroup {
   /** '' = no previous supplier (listed last). */
@@ -99,16 +88,55 @@ function draftFor(group: SupplierGroup, ticked: Set<string>): PurchaseOrderDraft
   };
 }
 
-/** Reorder list (Mahir 4.1 F-6, contract 5.4). Needs stock.view and po.view; "Make PO" needs po.manage. */
+/**
+ * Mahir 4.3 "Make demand": the same selection and suggested quantity as Make
+ * PO — the last pack (when still active) in whole packs, otherwise the
+ * suggested quantity in the base unit. No rate and no supplier on a demand.
+ */
+function demandPrefill(rows: ReorderRow[], ticked: Set<string>): DemandPrefillLine[] {
+  return rows
+    .filter(row => ticked.has(row.item_id))
+    .map(row => {
+      const last = row.last_purchase;
+      const pack = last?.pack_active ? last : null;
+      const packs = pack ? packsNeeded(row.suggested_qty, pack.conversion_factor) : null;
+      const suggested = row.suggested_qty === null ? null : parseQuantity(row.suggested_qty);
+      return {
+        item: { id: row.item_id, item_code: row.item_code, item_name: row.item_name, base_uom: row.base_uom },
+        pack_variant_id: pack && packs !== null ? pack.pack_variant_id : null,
+        quantity: pack && packs !== null ? toDecimalString(packs * SCALE) : suggested !== null && suggested > 0n ? toDecimalString(suggested) : '',
+        levels: { store_stock: row.store_stock, reorder_qty: row.reorder_qty, suggested_qty: row.suggested_qty },
+      };
+    });
+}
+
+/**
+ * Reorder list (Mahir 4.1 F-6, contract 5.4). Needs stock.view and po.view;
+ * "Make PO" needs po.manage; "Make demand" (Mahir 4.3) needs purchase.demand.create.
+ */
 export function ReorderPage() {
   const can = useCan();
   if (!can('stock.view') || !can('po.view')) {
     return <NoAccessState title="You don't have access to the Reorder list" who="" message={NO_PERMISSION_MESSAGE} />;
   }
-  return <ReorderContent canMakePo={can('po.manage')} canSeeRates={can('purchase.view')} canCatalog={can('pack_variant.view')} />;
+  return (
+    <ReorderContent
+      canMakePo={can('po.manage')}
+      canMakeDemand={can('purchase.demand.create')}
+      canSeeRates={can('purchase.view')}
+      canCatalog={can('pack_variant.view')}
+    />
+  );
 }
 
-function ReorderContent({ canMakePo, canSeeRates, canCatalog }: { canMakePo: boolean; canSeeRates: boolean; canCatalog: boolean }) {
+interface ReorderContentProps {
+  canMakePo: boolean;
+  canMakeDemand: boolean;
+  canSeeRates: boolean;
+  canCatalog: boolean;
+}
+
+function ReorderContent({ canMakePo, canMakeDemand, canSeeRates, canCatalog }: ReorderContentProps) {
   const toast = useToast();
   const searchRef = useRef<HTMLInputElement>(null);
   const [state, setState] = useState<LoadState>({ status: 'loading' });
@@ -120,6 +148,7 @@ function ReorderContent({ canMakePo, canSeeRates, canCatalog }: { canMakePo: boo
   /** Make PO: the supplier groups still to open, in turn; the first is open. */
   const [queue, setQueue] = useState<PurchaseOrderDraft[]>([]);
   const [issued, setIssued] = useState<string[]>([]);
+  const [demandLines, setDemandLines] = useState<DemandPrefillLine[] | null>(null);
   useSlashFocus(searchRef, { onClear: () => setSearch('') });
   const appliedSearch = useDebouncedValue(search.trim(), SEARCH_DEBOUNCE_MS);
 
@@ -221,17 +250,26 @@ function ReorderContent({ canMakePo, canSeeRates, canCatalog }: { canMakePo: boo
     }
   }
 
-  const tickedCount = [...ticked].filter(id => rows.some(row => row.item_id === id && row.last_purchase)).length;
+  const tickedCount = [...ticked].filter(id => rows.some(row => row.item_id === id)).length;
 
   const intro = (
     <PageIntro
       title="Reorder list"
       description="Items at or below their reorder level in the stores, grouped by the supplier they were last bought from."
       actions={
-        canMakePo ? (
-          <Button onClick={makePo} disabled={tickedGroups.length === 0}>
-            Make PO{tickedGroups.length > 1 ? ` (${tickedGroups.length} suppliers)` : ''}
-          </Button>
+        canMakePo || canMakeDemand ? (
+          <>
+            {canMakeDemand ? (
+              <Button variant={canMakePo ? 'secondary' : 'primary'} onClick={() => setDemandLines(demandPrefill(rows, ticked))} disabled={tickedCount === 0}>
+                Make demand{tickedCount > 0 ? ` (${tickedCount} ${tickedCount === 1 ? 'item' : 'items'})` : ''}
+              </Button>
+            ) : null}
+            {canMakePo ? (
+              <Button onClick={makePo} disabled={tickedGroups.length === 0}>
+                Make PO{tickedGroups.length > 1 ? ` (${tickedGroups.length} suppliers)` : ''}
+              </Button>
+            ) : null}
+          </>
         ) : undefined
       }
     />
@@ -259,7 +297,8 @@ function ReorderContent({ canMakePo, canSeeRates, canCatalog }: { canMakePo: boo
             key={group.supplierId || 'none'}
             group={group}
             ticked={ticked}
-            canTick={canMakePo}
+            canTick={canMakePo || canMakeDemand}
+            canTickUnsupplied={canMakeDemand}
             canSeeRates={canSeeRates}
             onToggle={toggle}
             onToggleGroup={toggleGroup}
@@ -306,7 +345,7 @@ function ReorderContent({ canMakePo, canSeeRates, canCatalog }: { canMakePo: boo
             state.status === 'live' ? (
               <ResultCount>
                 {rows.length} {rows.length === 1 ? 'item' : 'items'}
-                {canMakePo && tickedCount > 0 ? ` · ${tickedCount} ticked` : ''}
+                {(canMakePo || canMakeDemand) && tickedCount > 0 ? ` · ${tickedCount} ticked` : ''}
               </ResultCount>
             ) : null
           }
@@ -340,6 +379,17 @@ function ReorderContent({ canMakePo, canSeeRates, canCatalog }: { canMakePo: boo
           onClose={() => finishQueue(issued)}
         />
       ) : null}
+      {demandLines ? (
+        <NewPurchaseDemandDialog
+          prefill={demandLines}
+          onCreated={demand => {
+            setDemandLines(null);
+            setTicked(new Set());
+            toast.success({ title: `Demand ${demand.demand_number} saved`, detail: 'It is listed under Purchase demands.' });
+          }}
+          onClose={() => setDemandLines(null)}
+        />
+      ) : null}
     </div>
   );
 }
@@ -348,13 +398,15 @@ interface SupplierSectionProps {
   group: SupplierGroup;
   ticked: Set<string>;
   canTick: boolean;
+  /** Mahir 4.3: rows without a previous supplier can be ticked for a demand. */
+  canTickUnsupplied: boolean;
   canSeeRates: boolean;
   onToggle: (itemId: string, on: boolean) => void;
   onToggleGroup: (group: SupplierGroup, on: boolean) => void;
 }
 
-function SupplierSection({ group, ticked, canTick, canSeeRates, onToggle, onToggleGroup }: SupplierSectionProps) {
-  const orderable = Boolean(group.supplierId) && canTick;
+function SupplierSection({ group, ticked, canTick, canTickUnsupplied, canSeeRates, onToggle, onToggleGroup }: SupplierSectionProps) {
+  const orderable = canTick && (Boolean(group.supplierId) || canTickUnsupplied);
   const allTicked = group.rows.every(row => ticked.has(row.item_id));
   let total = 0n;
   let totalKnown = canSeeRates;

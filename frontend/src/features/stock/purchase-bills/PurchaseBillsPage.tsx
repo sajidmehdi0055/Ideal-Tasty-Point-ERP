@@ -41,6 +41,8 @@ import { usePackLookup } from '../receiving/pack-lookup';
 import { PaymentStatusBadge, ReceiptDetailDialog } from '../receiving/ReceiptDetailDialog';
 import { ReceiveGoodsDialog, type ReceiptSaved } from '../receiving/ReceiveGoodsDialog';
 import { PAYMENT_STATUS_LABELS, type PurchaseBillView, type Supplier } from '../receiving/types';
+import { balanceTextOf } from '../purchase-returns/PurchaseReturnDialog';
+import type { PurchaseReturnView } from '../purchase-returns/types';
 import type { StockLocation } from '../types';
 import { listPurchaseBillPage } from './api';
 import type { PurchaseBillListQuery, PurchaseBillStatusFilter, PurchaseBillSummary, PurchaseBillTotals } from './types';
@@ -49,7 +51,7 @@ export const PURCHASE_BILLS_PAGE_SIZE = 50;
 export const PURCHASE_BILLS_SEARCH_DEBOUNCE_MS = 250;
 
 type StatusFilter = 'all' | PurchaseBillStatusFilter;
-type PeriodFilter = 'month' | 'last-month' | 'all';
+export type PeriodFilter = 'month' | 'last-month' | 'all';
 type PhotoFilter = 'all' | 'yes' | 'no';
 
 const STATUS_OPTIONS: { value: StatusFilter; label: string }[] = [
@@ -59,7 +61,7 @@ const STATUS_OPTIONS: { value: StatusFilter; label: string }[] = [
   { value: 'PARTLY', label: PAYMENT_STATUS_LABELS.PARTLY },
   { value: 'PAID', label: PAYMENT_STATUS_LABELS.PAID },
 ];
-const PERIOD_OPTIONS: { value: PeriodFilter; label: string }[] = [
+export const PERIOD_OPTIONS: { value: PeriodFilter; label: string }[] = [
   { value: 'month', label: 'Date: Is mahina' },
   { value: 'last-month', label: 'Date: Pichla mahina' },
   { value: 'all', label: 'Date: All' },
@@ -83,13 +85,16 @@ export const PURCHASE_BILL_COLUMNS: readonly ColumnDef[] = [
   { id: 'total', label: 'Total', minWidth: 96, defaultWidth: 112, align: 'right' },
   { id: 'paid', label: 'Diya', minWidth: 90, defaultWidth: 104, align: 'right' },
   { id: 'balance', label: 'Baqaya', minWidth: 90, defaultWidth: 104, align: 'right' },
+  // Mahir 4.3 (contract 5.4, D-12): returns of the bill and the balance net of them.
+  { id: 'returned', label: 'Returned', minWidth: 84, defaultWidth: 100, align: 'right' },
+  { id: 'net', label: 'Net baqaya', minWidth: 110, defaultWidth: 150, align: 'right' },
   { id: 'status', label: 'Status', minWidth: 96, defaultWidth: 110 },
   { id: 'photo', label: 'Photo', minWidth: 64, defaultWidth: 76 },
   { id: 'actions', label: 'Actions', required: true, minWidth: 80, defaultWidth: 88, align: 'right', resizable: false, hideLabel: true },
 ];
 
 /** date_from / date_to of a period (Asia/Karachi calendar). */
-function periodDates(period: PeriodFilter, today: string): { date_from?: string; date_to?: string } {
+export function periodDates(period: PeriodFilter, today: string): { date_from?: string; date_to?: string } {
   const monthStart = `${today.slice(0, 7)}-01`;
   if (period === 'month') return { date_from: monthStart };
   if (period === 'last-month') {
@@ -99,8 +104,8 @@ function periodDates(period: PeriodFilter, today: string): { date_from?: string;
   return {};
 }
 
-function addMoney(a: string, b: string): string {
-  return toDecimalString((parseQuantity(a) ?? 0n) + (parseQuantity(b) ?? 0n));
+function addMoney(a: string, b: string, sign: 1n | -1n = 1n): string {
+  return toDecimalString((parseQuantity(a) ?? 0n) + sign * (parseQuantity(b) ?? 0n));
 }
 
 function billTiles(totals: PurchaseBillTotals | null): SummaryTile[] {
@@ -274,6 +279,19 @@ function PurchaseBillsContent({ canCreate, canViewPurchaseOrders, canViewPacks }
     );
   }
 
+  /** Mahir 4.3: a return saved from the detail — the row's Returned / Net and the balance tile follow the saved figures. */
+  function handleReturned(saved: PurchaseReturnView, billId: string) {
+    const before = rows.find(entry => entry.bill_id === billId);
+    list.patch(current =>
+      current.map(entry =>
+        entry.bill_id === billId
+          ? { ...entry, returned_value: addMoney(entry.returned_value ?? '0', saved.return_value), net_balance: saved.bill_net_balance_after }
+          : entry,
+      ),
+    );
+    if (before) setTotals(current => (current ? { ...current, balance_total: addMoney(current.balance_total, saved.return_value, -1n) } : current));
+  }
+
   /** A file was added in the detail: the row's photo count and the "without photo" tile follow. */
   function handleBillChanged(bill: PurchaseBillView) {
     const before = rows.find(entry => entry.bill_id === bill.id);
@@ -378,6 +396,7 @@ function PurchaseBillsContent({ canCreate, canViewPurchaseOrders, canViewPacks }
           packs={packs}
           onUnlabelled={() => setPacksWanted(true)}
           onBillChanged={handleBillChanged}
+          onReturned={handleReturned}
           onClose={() => setDialog(null)}
         />
       ) : null}
@@ -427,6 +446,20 @@ function PurchaseBillsTable({
           total: money('total', row.bill_total, 'font-semibold text-ink'),
           paid: money('paid', row.amount_paid),
           balance: money('balance', row.balance, parseQuantity(row.balance) ? 'font-semibold text-warning-700' : 'text-ink-secondary'),
+          returned: (
+            <DataCell key="returned" numeric className="text-ink-secondary">
+              {row.returned_value && parseQuantity(row.returned_value) ? formatRsText(row.returned_value).slice(3) : '—'}
+            </DataCell>
+          ),
+          net: (
+            <DataCell
+              key="net"
+              numeric
+              className={(parseQuantity(row.net_balance ?? row.balance) ?? 0n) < 0n ? 'font-semibold text-success-700' : 'text-ink-secondary'}
+            >
+              {balanceTextOf(row.net_balance ?? row.balance)}
+            </DataCell>
+          ),
           status: (
             <DataCell key="status">
               <PaymentStatusBadge status={row.payment_status} />

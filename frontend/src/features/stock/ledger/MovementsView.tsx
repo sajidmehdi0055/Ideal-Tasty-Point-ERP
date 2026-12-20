@@ -354,7 +354,7 @@ function batchLink(movement: Pick<StockMovementRow, 'location_id' | 'created_at'
 }
 
 function Reason({ movement }: { movement: StockMovementRow }) {
-  const { reason, batch_number: batchNumber, wastage_number: wastageNumber } = movement;
+  const { reason, batch_number: batchNumber, wastage_number: wastageNumber, return_number: returnNumber } = movement;
   // RCP-1 / PRD-0 12.7: a batch movement names its batch ("PB-000123").
   if (batchNumber) {
     return (
@@ -365,6 +365,8 @@ function Reason({ movement }: { movement: StockMovementRow }) {
   }
   // Mahir 5.5: a wastage movement names its entry ("WST-000001").
   if (wastageNumber) return <span className="font-medium text-ink">{wastageNumber}</span>;
+  // Mahir 4.3: a purchase return movement names its return ("RT-000001").
+  if (returnNumber) return <span className="font-medium text-ink">{returnNumber}</span>;
   if (!reason) return <span className="text-ink-muted">—</span>;
   // ADR-0019 D-04 (design 4, Stock ledger): a count adjustment links to its count.
   const count = COUNT_REASON_PATTERN.exec(reason);
@@ -452,7 +454,7 @@ function MovementCards({ movements, showItem, locationName }: CardsProps) {
               <span className="text-[13px] text-ink">{locationName(movement)}</span>
               <SignedQuantity value={movement.quantity_delta} unit={movement.base_uom} />
             </div>
-            {movement.reason || movement.batch_number || movement.wastage_number ? (
+            {movement.reason || movement.batch_number || movement.wastage_number || movement.return_number ? (
               <p className="break-words text-[13px] text-ink-secondary">
                 <Reason movement={movement} />
               </p>

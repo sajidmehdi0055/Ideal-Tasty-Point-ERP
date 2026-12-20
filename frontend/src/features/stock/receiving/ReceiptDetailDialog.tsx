@@ -5,8 +5,11 @@ import { useCan } from '../../../lib/auth';
 import { formatDateTime, formatQuantity } from '../../../lib/format';
 import { lineName, lineUnit, unlabelledIds, type ItemLookup } from '../item-lookup';
 import { describeStockError } from '../format';
+import { balanceTextOf, PurchaseReturnDialog } from '../purchase-returns/PurchaseReturnDialog';
+import type { PurchaseReturnView } from '../purchase-returns/types';
 import { getReceipt } from './api';
 import { BillFiles } from './components/BillFiles';
+import { parseQuantity } from '../quantity';
 import { formatGrNumber, formatPlainDate, formatRsText } from './helpers';
 import type { PackLookup } from './pack-lookup';
 import {
@@ -45,13 +48,16 @@ interface ReceiptDetailDialogProps {
   onUnlabelled?: () => void;
   /** Mahir 4.2: a file was added to the bill (the bills list updates its row). */
   onBillChanged?: (bill: PurchaseBillView) => void;
+  /** Mahir 4.3: a return was saved from this receipt (the bills list updates its row). */
+  onReturned?: (saved: PurchaseReturnView, billId: string) => void;
   onClose: () => void;
 }
 
 /** Read-only receipt with its lines (`GET /api/inventory/receipts/:id`). Receipts are never edited (ADR-0009 O-04). */
-export function ReceiptDetailDialog({ summary, locationLabel, items, packs, onUnlabelled, onBillChanged, onClose }: ReceiptDetailDialogProps) {
+export function ReceiptDetailDialog({ summary, locationLabel, items, packs, onUnlabelled, onBillChanged, onReturned, onClose }: ReceiptDetailDialogProps) {
   const [state, setState] = useState<DetailState>({ status: 'loading' });
   const [retry, setRetry] = useState(0);
+  const [returning, setReturning] = useState(false);
   const can = useCan();
   const ensureItems = items.ensure;
   const unlabelledRef = useRef(onUnlabelled);
@@ -78,6 +84,24 @@ export function ReceiptDetailDialog({ summary, locationLabel, items, packs, onUn
   }, [summary.id, retry, ensureItems]);
 
   const title = `Receipt · ${formatPlainDate(summary.receipt_date)} · ${summary.supplier_name}`;
+  // Mahir 4.3 F-4 (PKQ-145, PKQ-148): returns by purchase.return holders, only of a receipt with a 4.2 bill.
+  const canReturn = can('purchase.return') && state.status === 'live' && state.receipt.bill !== undefined;
+
+  if (returning) {
+    return (
+      <PurchaseReturnDialog
+        receiptId={summary.id}
+        onSaved={saved => {
+          if (state.status === 'live' && state.receipt.bill) onReturned?.(saved, state.receipt.bill.id);
+        }}
+        onClose={() => {
+          setReturning(false);
+          // The receipt is read again so "Returned" and the bill's net balance show the saved return.
+          setRetry(token => token + 1);
+        }}
+      />
+    );
+  }
 
   function filesAdded(added: BillFile[]) {
     if (state.status !== 'live' || !state.receipt.bill) return;
@@ -107,8 +131,9 @@ export function ReceiptDetailDialog({ summary, locationLabel, items, packs, onUn
     // Mahir 4.2 F-2: amounts and the bill's shares when the server sent them (purchase.view).
     const showAmount = receipt.lines.some(line => line.amount !== undefined);
     const showShares = receipt.lines.some(line => line.bill_shares);
+    const showReturned = receipt.lines.some(line => line.returned_pack_quantity !== undefined);
     const { bill } = receipt;
-    const extraColumns = (showAmount ? 1 : 0) + (showShares ? 3 : 0) + (showCost ? 2 : 0);
+    const extraColumns = (showAmount ? 1 : 0) + (showShares ? 3 : 0) + (showCost ? 2 : 0) + (showReturned ? 1 : 0);
     body = (
       <div className="flex flex-col gap-4">
         <dl className="grid grid-cols-[130px_1fr] gap-x-2 gap-y-2 rounded-control bg-canvas-sunken px-3.5 py-3 text-xs leading-[normal]">
@@ -147,6 +172,11 @@ export function ReceiptDetailDialog({ summary, locationLabel, items, packs, onUn
                 <th scope="col" className="px-3 py-2 text-right">
                   In stock
                 </th>
+                {showReturned ? (
+                  <th scope="col" className="px-3 py-2 text-right">
+                    Returned
+                  </th>
+                ) : null}
                 <th scope="col" className="px-3 py-2 text-right">
                   Rate / pack
                 </th>
@@ -202,6 +232,11 @@ export function ReceiptDetailDialog({ summary, locationLabel, items, packs, onUn
                     <td className="px-3 py-2 text-right tabular-nums text-ink-secondary" title={formatQuantity(line.base_quantity).full}>
                       {formatQuantity(line.base_quantity).text} {unit}
                     </td>
+                    {showReturned ? (
+                      <td className="px-3 py-2 text-right tabular-nums text-ink-secondary">
+                        {line.returned_pack_quantity && parseQuantity(line.returned_pack_quantity) ? formatQuantity(line.returned_pack_quantity).text : '—'}
+                      </td>
+                    ) : null}
                     <td className="px-3 py-2 text-right tabular-nums text-ink">{formatQuantity(line.rate).text}</td>
                     {showAmount ? (
                       <td className="px-3 py-2 text-right tabular-nums text-ink">{line.amount ? formatRsText(line.amount) : '—'}</td>
@@ -267,14 +302,31 @@ export function ReceiptDetailDialog({ summary, locationLabel, items, packs, onUn
         <p className="flex gap-2 text-xs leading-[17px] text-ink-muted">
           <InfoIcon className="mt-px h-3.5 w-3.5 shrink-0" />
           Receipts are final and cannot be edited or deleted. To correct a quantity, use Adjust on the item's balance in the
-          Stock Ledger.
+          Stock Ledger{canReturn ? '; goods sent back to the supplier are recorded with Return goods' : ''}.
         </p>
       </div>
     );
   }
 
   return (
-    <Modal open size="medium" title={title} onClose={onClose} footer={<Button variant="secondary" onClick={onClose}>Close</Button>}>
+    <Modal
+      open
+      size="medium"
+      title={title}
+      onClose={onClose}
+      footer={
+        <>
+          {canReturn ? (
+            <Button variant="secondary" onClick={() => setReturning(true)}>
+              Return goods
+            </Button>
+          ) : null}
+          <Button variant="secondary" onClick={onClose}>
+            Close
+          </Button>
+        </>
+      }
+    >
       {body}
     </Modal>
   );
@@ -311,6 +363,12 @@ function BillBlock({ bill }: { bill: PurchaseBillView }) {
           <dt>Baqaya</dt>
           <dd className="tabular-nums text-[13px]">{formatRsText(bill.balance)}</dd>
         </div>
+        {bill.returned_value !== undefined && parseQuantity(bill.returned_value) ? (
+          <>
+            {row('− Wapas maal (returns)', `− ${formatRsText(bill.returned_value)}`)}
+            {bill.net_balance !== undefined ? row('Net baqaya', balanceTextOf(bill.net_balance), true) : null}
+          </>
+        ) : null}
       </dl>
     </section>
   );

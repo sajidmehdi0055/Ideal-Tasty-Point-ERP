@@ -83,6 +83,9 @@ export interface PurchaseBillView {
   payment_status: PaymentStatus;
   balance: string;
   files: BillFile[];
+  /** Mahir 4.3 (contract 5.4, D-12): Σ return values of this bill, and balance − returned (below zero = the supplier owes us). */
+  returned_value?: string;
+  net_balance?: string;
 }
 
 /** A line's part of the bill (`purchase.view`). The tax share is kept apart and is not in the landed amount (PKQ-118). */
@@ -121,6 +124,8 @@ export interface GoodsReceiptLine {
   amount?: string;
   /** Mahir 4.2: the line's discount / tax / charges shares and landed amount (`purchase.view`). */
   bill_shares?: BillLineShares;
+  /** Mahir 4.3 (contract 5.4): packs already returned to the supplier; absent from older servers. */
+  returned_pack_quantity?: string;
 }
 
 export interface GoodsReceiptLineCost {

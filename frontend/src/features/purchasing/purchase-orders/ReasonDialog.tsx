@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { Button, Modal } from '../../../design-system/components';
 import { CircleAlertIcon, TriangleAlertIcon } from '../../../design-system/icons';
 import { ApiError } from '../../../lib/api-client';
@@ -36,12 +36,60 @@ const COPY: Record<ReasonAction, { title: (po: string) => string; confirm: strin
  * The server decides whether the status still allows it (409 PO_STATUS_CONFLICT).
  */
 export function ReasonDialog({ action, order, onDone, onClose }: ReasonDialogProps) {
+  const copy = COPY[action];
+  return (
+    <ReasonPrompt
+      title={copy.title(order.po_number)}
+      explain={copy.explain}
+      keepLabel="Keep order"
+      confirmLabel={copy.confirm}
+      hint="Required. Saved with the order’s history."
+      conflictCodes={['PO_STATUS_CONFLICT']}
+      conflictAdvice="Close this dialog and refresh the order."
+      onSubmit={async reason => {
+        const updated = action === 'cancel' ? await cancelPurchaseOrder(order.id, reason) : await closePurchaseOrder(order.id, reason);
+        onDone(updated);
+      }}
+      onClose={onClose}
+    />
+  );
+}
+
+interface ReasonPromptProps {
+  title: string;
+  explain: ReactNode;
+  keepLabel: string;
+  confirmLabel: string;
+  /** Shown under the box while there is no error. */
+  hint: string;
+  /** 409 codes whose message is shown with `conflictAdvice`. */
+  conflictCodes?: readonly string[];
+  conflictAdvice?: string;
+  /** Runs the write with the trimmed reason; a thrown error is shown in the dialog. */
+  onSubmit: (reason: string) => Promise<void>;
+  onClose: () => void;
+}
+
+/**
+ * A final, audited action that needs a reason (1–500 characters): PO cancel /
+ * close (ADR-0010 O-07) and Mahir 4.3 demand-line reject and demand cancel.
+ */
+export function ReasonPrompt({
+  title,
+  explain,
+  keepLabel,
+  confirmLabel,
+  hint,
+  conflictCodes = [],
+  conflictAdvice = 'Close this dialog and refresh.',
+  onSubmit,
+  onClose,
+}: ReasonPromptProps) {
   const reasonId = useId();
   const [reason, setReason] = useState('');
   const [reasonError, setReasonError] = useState<string>();
   const [formError, setFormError] = useState<string>();
   const [submitting, setSubmitting] = useState(false);
-  const copy = COPY[action];
 
   async function handleConfirm() {
     const trimmed = reason.trim();
@@ -57,16 +105,15 @@ export function ReasonDialog({ action, order, onDone, onClose }: ReasonDialogPro
     setReasonError(undefined);
     setSubmitting(true);
     try {
-      const updated = action === 'cancel' ? await cancelPurchaseOrder(order.id, trimmed) : await closePurchaseOrder(order.id, trimmed);
-      onDone(updated);
+      await onSubmit(trimmed);
     } catch (error) {
       setSubmitting(false);
       if (error instanceof ApiError && error.code === 'VALIDATION_ERROR' && error.issues?.length) {
         setReasonError(error.issues[0]?.message);
         return;
       }
-      if (error instanceof ApiError && error.code === 'PO_STATUS_CONFLICT') {
-        setFormError(`${error.message}${/[.!?]$/.test(error.message) ? '' : '.'} Close this dialog and refresh the order. ${codeSuffix(error)}`);
+      if (error instanceof ApiError && conflictCodes.includes(error.code)) {
+        setFormError(`${error.message}${/[.!?]$/.test(error.message) ? '' : '.'} ${conflictAdvice} ${codeSuffix(error)}`);
         return;
       }
       setFormError(describeStockError(error));
@@ -77,7 +124,7 @@ export function ReasonDialog({ action, order, onDone, onClose }: ReasonDialogPro
     <Modal
       open
       size="small"
-      title={copy.title(order.po_number)}
+      title={title}
       icon={<TriangleAlertIcon className="h-4 w-4 shrink-0 text-danger-700" />}
       onClose={onClose}
       dismissible={!submitting}
@@ -85,10 +132,10 @@ export function ReasonDialog({ action, order, onDone, onClose }: ReasonDialogPro
       footer={({ requestClose }) => (
         <>
           <Button variant="secondary" onClick={requestClose} disabled={submitting}>
-            Keep order
+            {keepLabel}
           </Button>
           <Button variant="danger" onClick={() => void handleConfirm()} loading={submitting}>
-            {copy.confirm}
+            {confirmLabel}
           </Button>
         </>
       )}
@@ -103,7 +150,7 @@ export function ReasonDialog({ action, order, onDone, onClose }: ReasonDialogPro
             {formError}
           </p>
         ) : null}
-        <p>{copy.explain}</p>
+        {typeof explain === 'string' ? <p>{explain}</p> : explain}
         <div className="flex flex-col gap-1.5">
           <label htmlFor={reasonId} className="text-xs font-semibold text-ink">
             Reason<span className="ml-0.5 text-danger-600">*</span>
@@ -127,7 +174,7 @@ export function ReasonDialog({ action, order, onDone, onClose }: ReasonDialogPro
                 {reasonError}
               </span>
             ) : (
-              <span className="text-ink-muted">Required. Saved with the order’s history.</span>
+              <span className="text-ink-muted">{hint}</span>
             )}
             <span className="shrink-0 text-ink-muted tabular-nums">
               {reason.length} / {REASON_MAX_LENGTH}

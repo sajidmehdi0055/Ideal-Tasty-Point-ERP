@@ -100,6 +100,10 @@ function SignedInApp() {
           <Route path="/stock/wastage" element={<Screens.WastagePage />} />
           <Route path="/stock/reorder" element={<Screens.ReorderPage />} />
           <Route path="/stock/purchase-bills" element={<Screens.PurchaseBillsPage />} />
+          {/* Mahir 4.3 (docs/engineering/mahir-4.3-purchase-demand-return-contract.md 6). */}
+          <Route path="/stock/purchase-demands" element={<Screens.PurchaseDemandsPage />} />
+          <Route path="/stock/purchase-demands/:id" element={<Screens.PurchaseDemandDetailPage />} />
+          <Route path="/stock/purchase-returns" element={<Screens.PurchaseReturnsPage />} />
           <Route path="/admin/users" element={<Screens.UsersPage />} />
           <Route path="/admin/permissions" element={<Screens.RolesPermissionsPage />} />
           <Route path="/admin/import" element={<Screens.DataImportPage />} />

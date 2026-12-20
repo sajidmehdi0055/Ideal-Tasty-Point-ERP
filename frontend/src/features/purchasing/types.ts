@@ -144,6 +144,8 @@ export interface PurchaseOrderLineInput {
   ordered_quantity: string;
   /** Optional estimate (O-04); the actual rate is entered on the receipt. */
   rate?: string;
+  /** Mahir 4.3 (contract 5.2): the purchase-demand lines this line covers (1..20, same item); create only. */
+  demand_line_ids?: string[];
 }
 
 export interface PurchaseOrderInput {
@@ -209,6 +211,15 @@ export interface PurchaseOrder {
 export interface PurchaseOrderView extends Omit<PurchaseOrder, 'lines'> {
   supplier_name: string;
   lines: PurchaseOrderLineView[];
+  /** Mahir 4.3 (contract 5.2): the demand lines the order covers; absent from older servers. */
+  demand_links?: PurchaseOrderDemandLink[];
+}
+
+export interface PurchaseOrderDemandLink {
+  line_no: number;
+  demand_number: string;
+  demand_line_id: string;
+  quantity_base: string;
 }
 
 /** `X-Purchase-Order-Summary`: the branch's POs per status. */

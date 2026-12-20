@@ -6,7 +6,7 @@ import { INACTIVE_MASTER_MESSAGES, inactiveMasterMessage } from '../../../lib/in
 import type { Item } from '../../items/types';
 import { ItemPicker } from '../../stock/ledger/ItemPicker';
 import { codeSuffix, describeStockError } from '../../stock/format';
-import { parseQuantity, toDecimalString } from '../../stock/quantity';
+import { packsNeeded, parseQuantity, toDecimalString } from '../../stock/quantity';
 import { createPurchaseOrder, updatePurchaseOrder } from '../api';
 import { karachiToday } from '../../../lib/format';
 import { packSizeLabel, validateBusinessDate, validatePositiveDecimal } from '../format';
@@ -31,6 +31,12 @@ interface LineDraft {
   packUnit: string | undefined;
   quantity: string;
   rate: string;
+  /** Mahir 4.3: the demand lines this PO line covers, and their label ("DM-000030 · 2"). */
+  demandLineIds?: string[] | undefined;
+  demandLabel?: string | undefined;
+  /** Mahir 4.3: a demand line without a pack — the brand and pack are chosen here; packs cover `neededBase`. */
+  baseUom?: string | undefined;
+  neededBase?: string | undefined;
 }
 
 interface LineErrors {
@@ -55,6 +61,8 @@ interface FormErrors {
 export interface PurchaseOrderDraft {
   supplier_id: string;
   lines: PurchaseOrderDraftLine[];
+  /** Mahir 4.3: where the prefill came from, e.g. "From demand DM-000030 · 1 of 2". */
+  source_label?: string;
 }
 
 export interface PurchaseOrderDraftLine {
@@ -67,6 +75,19 @@ export interface PurchaseOrderDraftLine {
   pack_label: string;
   pack_uom_name?: string | undefined;
   ordered_quantity: string;
+  /** Mahir 4.3 (contract D-4): an estimate rate per pack (the last rate). */
+  rate?: string | undefined;
+  /** Mahir 4.3: sent as `demand_line_ids` of the saved PO line; `demand_label` fills the "Demand line" column. */
+  demand_line_ids?: string[] | undefined;
+  demand_label?: string | undefined;
+  /**
+   * Mahir 4.3: the demand line names no pack — the line is kept and its brand
+   * and pack are chosen in the dialog (`pack_variant_id: null`); the quantity
+   * then covers `needed_base` (base unit) in whole packs.
+   */
+  choose_pack?: boolean | undefined;
+  base_uom?: string | undefined;
+  needed_base?: string | undefined;
 }
 
 interface PurchaseOrderFormDialogProps {
@@ -99,18 +120,22 @@ const nextKey = () => `line-${++keySeed}`;
 function initialLines(order: PurchaseOrderView | undefined, draft?: PurchaseOrderDraft): LineDraft[] {
   if (!order) {
     return (draft?.lines ?? [])
-      .filter((line): line is PurchaseOrderDraftLine & { pack_variant_id: string } => line.pack_variant_id !== null)
+      .filter(line => line.pack_variant_id !== null || line.choose_pack)
       .map(line => ({
         key: nextKey(),
         itemId: line.item_id,
         itemName: line.item_name,
         itemCode: line.item_code,
-        brandId: line.brand_id,
-        packId: line.pack_variant_id,
-        packLabel: line.pack_label,
-        packUnit: line.pack_uom_name,
+        brandId: line.pack_variant_id === null ? '' : line.brand_id,
+        packId: line.pack_variant_id ?? '',
+        packLabel: line.pack_variant_id === null ? '' : line.pack_label,
+        packUnit: line.pack_variant_id === null ? undefined : line.pack_uom_name,
         quantity: line.ordered_quantity,
-        rate: '',
+        rate: line.rate ?? '',
+        demandLineIds: line.demand_line_ids,
+        demandLabel: line.demand_label,
+        baseUom: line.base_uom,
+        neededBase: line.needed_base,
       }));
   }
   return order.lines.map(line => ({
@@ -151,7 +176,7 @@ export function PurchaseOrderFormDialog({
   const [today] = useState(() => karachiToday(now));
   const [original] = useState(() => initialLines(order));
   const [draftLines] = useState(() => (fromDraft ? initialLines(undefined, fromDraft) : []));
-  const leftOut = fromDraft?.lines.filter(line => line.pack_variant_id === null) ?? [];
+  const leftOut = fromDraft?.lines.filter(line => line.pack_variant_id === null && !line.choose_pack) ?? [];
   const [supplierId, setSupplierId] = useState(order?.supplier_id ?? fromDraft?.supplier_id ?? '');
   const [date, setDate] = useState(order?.order_date ?? today);
   const [dateUnreadable, setDateUnreadable] = useState(false);
@@ -184,6 +209,7 @@ export function PurchaseOrderFormDialog({
       ? packOptionsFor(catalogData, addItem, true).filter(option => !usedPacks.has(option.pack.id))
       : [];
   const full = lines.length >= MAX_PURCHASE_ORDER_LINES;
+  const showDemand = lines.some(line => line.demandLabel);
 
   const supplierChanged = supplierId !== (order?.supplier_id ?? '');
   const dateChanged = date !== (order?.order_date ?? today);
@@ -219,6 +245,33 @@ export function PurchaseOrderFormDialog({
     setErrors(current => ({ ...current, add: undefined, lines: undefined }));
   }
 
+  /** Mahir 4.3: a demand line's brand and pack chosen here; an empty quantity becomes the packs that cover the demand. */
+  function choosePack(key: string, packId: string) {
+    if (!catalogData) return;
+    const pack = catalogData.packsById.get(packId);
+    setLines(current =>
+      current.map(line => {
+        if (line.key !== key) return line;
+        if (!pack) return { ...line, brandId: '', packId: '', packLabel: '', packUnit: undefined };
+        const option = packOptionsFor(catalogData, { id: line.itemId, base_uom: line.baseUom ?? '', active: true }, true).find(entry => entry.pack.id === packId);
+        const packs = line.quantity.trim() ? null : packsNeeded(line.neededBase ?? null, pack.conversion_factor);
+        return {
+          ...line,
+          brandId: pack.brand_id,
+          packId: pack.id,
+          packLabel: option?.label ?? '',
+          packUnit: catalogData.uomsById.get(pack.pack_uom_id)?.name,
+          quantity: packs === null ? line.quantity : toDecimalString(packs * 1_000_000n),
+        };
+      }),
+    );
+    setLineErrors(current => {
+      const next = { ...current };
+      delete next[key];
+      return next;
+    });
+  }
+
   function updateLine(key: string, patch: Partial<Pick<LineDraft, 'quantity' | 'rate'>>) {
     setLines(current => current.map(line => (line.key === key ? { ...line, ...patch } : line)));
   }
@@ -242,7 +295,10 @@ export function PurchaseOrderFormDialog({
     for (const line of lines) {
       const quantity = validatePositiveDecimal(line.quantity, 'quantity');
       const rate = validatePositiveDecimal(line.rate, 'rate', false);
-      if (quantity || rate) perLine[line.key] = { ...(quantity ? { quantity } : {}), ...(rate ? { rate } : {}) };
+      const general = line.packId ? undefined : 'Choose the brand and pack.';
+      if (quantity || rate || general) {
+        perLine[line.key] = { ...(quantity ? { quantity } : {}), ...(rate ? { rate } : {}), ...(general ? { general } : {}) };
+      }
     }
     return { form, perLine };
   }
@@ -255,6 +311,7 @@ export function PurchaseOrderFormDialog({
       pack_variant_id: line.packId,
       ordered_quantity: line.quantity.trim(),
       ...(rate ? { rate } : {}),
+      ...(line.demandLineIds?.length ? { demand_line_ids: line.demandLineIds } : {}),
     };
   }
 
@@ -299,6 +356,22 @@ export function PurchaseOrderFormDialog({
         });
         return;
       }
+    }
+    // Mahir 4.3 (contract 5.2): a demand line closed, cancelled or changed meanwhile.
+    if (error.code.startsWith('DEMAND_')) {
+      const demandLineId = typeof error.details?.demand_line_id === 'string' ? error.details.demand_line_id : undefined;
+      const target = demandLineId ? lines.find(line => line.demandLineIds?.includes(demandLineId)) : undefined;
+      const advice =
+        error.code === 'DEMAND_LINE_NOT_OPEN'
+          ? 'This demand line is no longer open (ordered or rejected meanwhile) — remove the line and save again.'
+          : error.code === 'DEMAND_CANCELLED'
+          ? 'The demand was cancelled meanwhile — close this dialog; the demand page shows it.'
+          : error.code === 'DEMAND_LINE_ITEM_MISMATCH'
+          ? 'A demand line can only be ordered as the same item.'
+          : 'A demand line no longer exists for your branch — close this dialog and open the demand again.';
+      if (target) setLineErrors({ [target.key]: { general: `${advice} ${codeSuffix(error)}` } });
+      else setFormError(`${advice} ${codeSuffix(error)}`);
+      return;
     }
     switch (error.code) {
       case 'SUPPLIER_INACTIVE':
@@ -399,6 +472,7 @@ export function PurchaseOrderFormDialog({
             {formError}
           </p>
         ) : null}
+        {fromDraft?.source_label ? <p className="text-xs font-medium text-ink-secondary">{fromDraft.source_label}</p> : null}
 
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <SupplierSelect
@@ -504,6 +578,7 @@ export function PurchaseOrderFormDialog({
                   <col />
                   <col className="w-[110px]" />
                   <col className="w-[120px]" />
+                  {showDemand ? <col className="w-[130px]" /> : null}
                   <col className="w-10" />
                 </colgroup>
                 <thead className="bg-canvas-sunken text-left text-[11px] font-semibold uppercase tracking-wide text-ink-muted">
@@ -511,6 +586,7 @@ export function PurchaseOrderFormDialog({
                     <th scope="col" className="px-3 py-2">Item · brand · pack</th>
                     <th scope="col" className="px-2 py-2 text-right">Quantity</th>
                     <th scope="col" className="px-2 py-2 text-right">Rate (estimate)</th>
+                    {showDemand ? <th scope="col" className="px-2 py-2">Demand line</th> : null}
                     <th scope="col" className="px-1 py-2">
                       <span className="sr-only">Remove</span>
                     </th>
@@ -526,9 +602,30 @@ export function PurchaseOrderFormDialog({
                             {line.itemName}
                             {line.itemCode ? <span className="ml-1.5 text-xs font-medium text-ink-muted">{line.itemCode}</span> : null}
                           </span>
-                          <span className="block truncate text-xs text-ink-secondary" title={line.packLabel}>
-                            {line.packLabel}
-                          </span>
+                          {line.packId || !line.demandLabel ? (
+                            <span className="block truncate text-xs text-ink-secondary" title={line.packLabel}>
+                              {line.packLabel}
+                            </span>
+                          ) : (
+                            <select
+                              aria-label={`Brand and pack of ${line.itemName}`}
+                              value=""
+                              disabled={submitting || !catalogData}
+                              onChange={event => choosePack(line.key, event.target.value)}
+                              className="mt-1 h-8 w-full rounded-control border border-line-strong bg-canvas px-2 text-xs text-ink outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-100"
+                            >
+                              <option value="">{catalogData ? 'Choose brand and pack' : 'Loading packs…'}</option>
+                              {catalogData
+                                ? packOptionsFor(catalogData, { id: line.itemId, base_uom: line.baseUom ?? '', active: true }, true)
+                                    .filter(option => !usedPacks.has(option.pack.id))
+                                    .map(option => (
+                                      <option key={option.pack.id} value={option.pack.id}>
+                                        {option.label}
+                                      </option>
+                                    ))
+                                : null}
+                            </select>
+                          )}
                           {lineError?.general ? (
                             <span role="alert" className="mt-1 block text-xs font-medium text-danger-600">
                               {lineError.general}
@@ -575,6 +672,9 @@ export function PurchaseOrderFormDialog({
                             </span>
                           ) : null}
                         </td>
+                        {showDemand ? (
+                          <td className="px-2 py-2 pt-3 text-xs text-ink-secondary">{line.demandLabel ?? '—'}</td>
+                        ) : null}
                         <td className="px-1 py-2 text-center">
                           <button
                             type="button"
@@ -599,7 +699,9 @@ export function PurchaseOrderFormDialog({
           <InfoIcon className="mt-px h-3.5 w-3.5 shrink-0" />
           {editing
             ? 'Changing lines saves them as a new revision; earlier revisions are kept. An order can be edited only until its first receipt.'
-            : 'The order is final and open for receiving as soon as it is saved — there is no draft or approval step. Quantity is in packs; the rate is an optional estimate (the bill rate is entered when goods are received).'}
+            : `The order is final and open for receiving as soon as it is saved — there is no draft or approval step. Quantity is in packs; the rate is an optional estimate (the bill rate is entered when goods are received).${
+                showDemand ? ' A lower quantity than the demand leaves the rest of the demand line open.' : ''
+              }`}
         </p>
       </form>
     </Modal>
