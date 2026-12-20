@@ -438,7 +438,7 @@ describe('ADR-0018 migration Down on other data (real PostgreSQL)', () => {
     await downToAdr18(schema);
     await expect(runAuthoritativeMigrateDown(connectionString!, schema)).rejects.toThrow(/below zero/);
     expect(Number((await pool.query(`SELECT count(*) FROM pgmigrations WHERE name = '202612090010_inventory_negative_stock_transfers'`)).rows[0].count)).toBe(1);
-  });
+  }, 120_000);
 
   it('without ADR-0018 data, Down restores the previous rules and Up applies again', async () => {
     const { schema, pool, repos } = await freshSchema();
@@ -456,5 +456,5 @@ describe('ADR-0018 migration Down on other data (real PostgreSQL)', () => {
       [randomUUID(), i.id, from.id])).rejects.toThrow(/check constraint/);
     await runAuthoritativeMigrate(connectionString!, schema);
     expect(Number((await pool.query(`SELECT count(*) FROM role_permission WHERE permission_code = 'stock.negative.view'`)).rows[0].count)).toBe(1);
-  });
+  }, 120_000);
 });

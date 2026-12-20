@@ -13,7 +13,7 @@ Labels: **CONFIRMED** = owner (PKQ-109 / screen list); **DEFAULT (Master)** = a 
 - G-3 (DEFAULT (Master)) An order type belongs to **at most one active group** (else the price would be ambiguous). A group may have no order type (the design's "Food app · Off"). A switched-off group keeps its types and prices; switching it on again checks G-3.
 - G-4 (DEFAULT (Master)) Any of the five order types (`order-types.ts` `ORDER_TYPES`; DB check list `pos_order_order_type_check`) may be in a group, Dine-in included (OPEN Q-2).
 - G-5 (DEFAULT (Master)) Groups and their prices are per branch (ADR-0026), never deleted (switched off; a price is emptied, not deleted). Group names unique per branch (`pos_name_key`).
-- G-6 (DEFAULT (Master), OPEN Q-1 = PKQ-135) Only **size prices** (items and deals) have a group price. Add-ons and deal choice extras (3.2) keep their normal prices for every order type.
+- G-6 (CONFIRMED PKQ-135, 2026-12-20, "Haan, add-ons bhi alag"; slice 3.6c, section 10) **Size prices** (items and deals) and **add-on prices** have a group price; an empty add-on group price = the add-on's normal price, used for the group's order types exactly as size prices. Deal choice extras (3.2) keep their normal price for every order type (DEFAULT (Master): not in the PKQ-135 question). *(Until 2026-12-20: DEFAULT (Master) "sizes only", superseded.)*
 - G-7 (DEFAULT (Master), OPEN Q-3) A group price is typed exactly (0 … 9 999 999.99, two decimals, as a size price). No rounding, no "% of normal" rule in this slice.
 
 ## 2. Data model (migration `202612310320_menu_price_groups`)
@@ -66,13 +66,52 @@ Unit (Fastify inject + pure): schemas, permissions order (403 before 400), cart 
 
 ## 8. DEFAULTs (Master) in one place
 
-G-2, G-3, G-4, G-5, G-6, G-7; new group active by default; S-7 exclusions.
+G-2, G-3, G-4, G-5, G-7; G-6's deal-extras part; new group active by default; S-7 exclusions; the 3.6c DEFAULTs of section 10.6.
 
 Not a DEFAULT any more: P-2 / P-3 / P-5 are **Owner only** (CONFIRMED, PKQ-109 design note "Price group sirf Owner banayega"; review finding 2026-12-19). Section 3 describes the check.
 
 ## 9. Owner questions (business rules, not decided here)
 
-- Q-1 = **PKQ-135** (asked 2026-12-19 on a card: "Delivery jaisi alag qeemat list mein add-ons ki qeemat bhi alag ho?" — "Nahi, add-ons wohi rahen" (Recommended) / "Haan, add-ons bhi alag"; PENDING, the build follows "no"). **Do add-ons and deal choice extras get group prices?** Options: (a) no, normal price for every order type (built, DEFAULT); (b) yes, a group price per add-on / extra too. Recommended: (a) for the store trial; add (b) later if a food app needs it.
+- Q-1 = **PKQ-135** — **CONFIRMED 2026-12-20**: the owner tapped "Haan, add-ons bhi alag" on the card "Delivery jaisi alag qeemat list mein add-ons ki qeemat bhi alag ho?". Add-ons get a group price (built in slice 3.6c, section 10). Deal choice extras were not in the question and keep their normal price (DEFAULT (Master)). *(Asked 2026-12-19 with options "Nahi, add-ons wohi rahen" (Recommended) / "Haan, add-ons bhi alag"; the 3.6b build followed "no" until the answer.)*
 - Q-2 (DEFAULT (Master), recorded here only) **May a group cover Dine-in?** Options: (a) yes, any order type (built, DEFAULT); (b) only Takeaway / Delivery / Market Delivery / Car Service. Recommended: (a) — the Owner simply does not tick Dine-in.
 - Q-3 (DEFAULT (Master), recorded here only) **Rounding / "% of normal"?** Options: (a) each group price typed exactly, no rounding (built, DEFAULT); (b) a group rule like "normal + 10 %, rounded to 10". Recommended: (a) now; (b) can reuse the 3.6a +/- % tool later.
 - Q-4 **Who may make and switch price groups?** — **Answered by the approved design (PKQ-109)**: "Price group sirf Owner banayega", so only the Owner creates, changes (name, order types, on / off) and prices groups. Built that way (section 3); no new permission code. The earlier DEFAULT (`menu.price`, Owner and Manager) is withdrawn.
+
+## 10. Slice 3.6c — add-on prices in price groups (PKQ-135)
+
+Status: **Approved for build** — owner PKQ-135, 2026-12-20, "Haan, add-ons bhi alag" (docs/engineering/OWNER-QUESTIONS.md). Same branch, same rules and permissions as 3.6b; only what differs is listed. **Money: two separate reviewers.**
+
+### 10.1 Rule
+
+- A-1 (CONFIRMED) A price group has a price per add-on; empty = the add-on's normal price. It applies for the group's order types exactly as a size's group price (active groups only, G-3 unchanged).
+- A-2 (DEFAULT (Master)) Deal choice extras (3.2 `extra_price`) have no group price: normal for every order type.
+- A-3 (DEFAULT (Master)) One price per add-on and order type wherever it is sold: on an ITEM line and on a deal part (DEAL_PART line) alike (the add-on is the same record; two prices for it in one order would be ambiguous).
+
+### 10.2 Data model (migration `202612310360_menu_price_group_addons`)
+
+- `menu_price_group_price` is extended (no second table): new `menu_addon_id uuid NULL` (same-branch foreign key to `menu_addon`), `menu_item_size_id` becomes nullable, check `menu_price_group_price_one_target` = exactly one of size / add-on, `UNIQUE (price_group_id, menu_addon_id)`, partial index on the add-on. The update guard keeps group, size **and add-on** fixed. All other 3.6b rules of the table hold unchanged: per branch, no DELETE / TRUNCATE, raises the menu version, history required (`pos_check_group_price_history`), and the **price history target is the same** `menu_price_history.menu_price_group_price_id` (no new column; `price_target = 'GROUP_PRICE'`).
+- The one rule in SQL for add-ons: `pos_group_addon_prices(addon_id) → jsonb` and `pos_group_addon_price(addon_id, order_type) → numeric` (same shape as the size functions; `GRANT EXECUTE` to the runtime role).
+- **DB backstop**: the add-on guard `pos_guard_order_line_addon()` (202612130010; add-ons are checked there, not in `pos_guard_order_line`) is re-created with one change: the add-on's price must equal `COALESCE(pos_group_addon_price(addon, the order's order_type), add-on price)`. Message unchanged ("An add-on is one the item offers now, at its menu price").
+- **Down** refuses (changes nothing) once any group add-on price row exists; otherwise it restores the add-on guard exactly as 202612130010 and `menu_price_group_price` exactly as 202612310320.
+- Grants: `INSERT (menu_addon_id)` on `menu_price_group_price`; EXECUTE on the two functions. UPDATE stays `(price)` only.
+
+### 10.3 API (extends P-4 and P-5; no new route)
+
+- P-4 adds `addon_groups: [{ id, name, name_ur, active, addons: [{ id, name, name_ur, price, active, group_prices: { [group_id]: price } }] }]` — every add-on group of the branch with all its add-ons (DEFAULT (Master): not narrowed by the item filters, add-ons belong to no category). `price_count` of a group counts its non-empty size **and** add-on prices.
+- P-5: each change names **exactly one** of `size_id` / `addon_id` (`{ group_id, size_id | addon_id, price, expected_price }`; each group + size / group + add-on once). `PRICE_GROUP_TARGET_NOT_FOUND`, `PRICE_CHANGED` targets and `changed` / `unchanged` entries name the same key. The PRICES audit entries carry `addon_id` instead of `size_id`. Owner only (unchanged check), reads `menu.view`.
+- Selling menu (S-1): an add-on with an active group price carries `group_prices: { [order_type]: price }`; without any, the payload is as before.
+
+### 10.4 Selling
+
+- Backend `domain/cart.ts` `sellingPrice` is used for add-ons too (`readCartMenu` reads `pos_group_addon_price` for the cart's order type; Add items = the order's own type). `MENU_CHANGED` unchanged.
+- Frontend `cart.ts` `priceMenu` prices add-ons with `sizePrice` as sizes; an add-on priced by a group carries `priced_by` and shows the "<group> price" mark (item / deal sheet add-on buttons; the cart line's mark when its size or one of its add-ons is group-priced) only when the price differs.
+
+### 10.5 Frontend
+
+- Price groups page: an "Add-ons" section below the items grid (add-on group × add-on, Normal Rs read only, one column per group, same cells, same yellow changes, same one "Save sab", same 409 handling). Read only for anyone but an Owner.
+- "Menu changes" lists an add-on group price as a price row with `name` = the add-on's name, not undoable (as 3.6b).
+
+### 10.6 DEFAULTs (Master) of 3.6c
+
+A-2, A-3; the add-on list of P-4 not filtered; `price_count` counts add-on prices.
+

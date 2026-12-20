@@ -8,7 +8,7 @@ Screen list: [docs/requirements/mahir-parity/4.3-purchase-demand-po-return.md](.
 ## 1. Scope (allowed files)
 
 Backend (engineer A):
-- `backend/migrations/202612310350_inventory_purchase_demand_return.sql` (new; coordinator allocation; main's highest at writing is `202612310340_pos_customer_delivery` — renumber above main's highest at merge).
+- `backend/migrations/202612310370_inventory_purchase_demand_return.sql` (new; coordinator allocation; main's highest at writing was `202612310340_pos_customer_delivery`; renumbered from 202612310350 at the merge that brought `202612310360_menu_price_group_addons`).
 - `backend/scripts/runtime-grants.sql` (a 4.3 block at the end); `backend/README.md` (upgrade note).
 - `backend/src/identity/domain/permissions.ts` (three codes, `REQUIRES`, new `STORE_KEEPER_PURCHASE_DEMAND_CODES` joined into `STORE_KEEPER_STARTING_CODES`; the catalog rule "new Inventory actions add their code here").
 - `backend/src/inventory/domain/`: new `purchase-demand.ts`, new `purchase-return.ts` (schemas, types, statuses); `purchase-order.ts` (optional `demand_line_ids` on a create line only); `stock.ts` (`PURCHASE_RETURN` in `STOCK_MOVEMENT_TYPES`).
@@ -57,7 +57,7 @@ Why new codes: no existing code means "write a purchase demand" (Store Keeper mu
 - **Bill figures**: `purchase_bill_line` (line_amount, discount_share, tax_share, landed_amount) and `purchase_bill.balance` are read, never recomputed; the 4.2 summary SQL gains the return subtraction in one place (`purchase-bill.ts`), used by the bills list KPI and the receive dialog's supplier balance.
 - **Numbers / counters / lists**: `inventory_doc_counter` (two new kinds), `paging.ts`, `paging-reply.ts`, `toPage`, `karachiMonthStart`, summary-header pattern, `inventory_actor_role`, `inventory_reject_history_mutation`, the `_set_values` helper pattern (`pg_temp`, own prefix `pdr43_`).
 
-## 4. Migration outline (`202612310350_inventory_purchase_demand_return.sql`)
+## 4. Migration outline (`202612310370_inventory_purchase_demand_return.sql`)
 
 Additive only; no existing row rewritten. Down refuses when 4.3 data exists.
 
@@ -191,4 +191,4 @@ Frontend: demand form (with / without `stock.view`, `pack_variant.view`), Make d
 - Supplier balance becomes a cross-table sum (bills − returns); 4.4 must reuse `returnedBySql`, not a second formula.
 - Coverage spread (D-5) and cancelled-PO release make demand status time-dependent (derived); list filters by status run on the view — index `purchase_demand_order_link (purchase_order_id)` and the PO status index must keep it fast (ADR-0021 budget; test with 1,000 demands).
 - Migration rewrites three CHECK lists and one constraint by phrase replace (as 5.4 / 5.5); a parallel slice touching `stock_movement_check` or `item_cost_history` at the same time needs a merge by hand (the shape check refuses instead of guessing).
-- Numbering: `202612310350` must stay above main's highest at merge.
+- Numbering: `202612310370` must stay above main's highest at merge.

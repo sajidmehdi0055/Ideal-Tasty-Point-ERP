@@ -5,7 +5,7 @@ import { Pool, type PoolClient } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createHarness, uniq } from './helpers/pos2-harness.js';
 import { hashPassword } from '../../src/identity/crypto/password.js';
-import { runAuthoritativeMigrate, runAuthoritativeMigrateDown } from './helpers/migrate-cli.js';
+import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeMigrateDownTo } from './helpers/migrate-cli.js';
 
 /**
  * Mahir parity slice 4.3, the database (docs/engineering/mahir-4.3-purchase-demand-return-contract.md 4, 8 "Done
@@ -16,7 +16,7 @@ import { runAuthoritativeMigrate, runAuthoritativeMigrateDown } from './helpers/
  */
 const connectionString = process.env.TEST_DATABASE_URL!;
 if (!connectionString) throw new Error('TEST_DATABASE_URL is required for real PostgreSQL integration tests');
-const MIGRATION = '202612310350_inventory_purchase_demand_return';
+const MIGRATION = '202612310370_inventory_purchase_demand_return';
 const KG = 'a0000000-0000-4000-8000-000000000001';
 const TIN = 'a0000000-0000-4000-8000-000000000009';
 const GENERIC = 'b0000000-0000-4000-8000-000000000001';
@@ -106,13 +106,15 @@ describe('upgrade from main\'s head with receipts, bills and cost rows; re-run; 
   });
 
   it('Down works without 4.3 data (the old checks back), and refuses (nothing changed) with a DM number, an override or a demand', async () => {
+    // Later slices may sit on top: step back to 4.3 first, then Down 4.3 itself.
+    await runAuthoritativeMigrateDownTo(connectionString, schema, MIGRATION);
     await runAuthoritativeMigrateDown(connectionString, schema);
     expect(await latest()).toBe(BEFORE);
     expect(await snapshot()).toEqual(before);
     expect(Number((await admin.query(`SELECT count(*) AS n FROM pg_tables WHERE schemaname = $1 AND tablename LIKE 'purchase_demand%'`, [schema])).rows[0].n)).toBe(0);
-    expect((await admin.query(`SELECT pg_get_constraintdef(oid) AS d FROM pg_constraint WHERE conname = 'inventory_doc_counter_doc_kind_check'`)).rows[0].d)
+    expect((await admin.query(`SELECT pg_get_constraintdef(oid) AS d FROM pg_constraint WHERE conname = 'inventory_doc_counter_doc_kind_check' AND connamespace = $1::regnamespace`, [schema])).rows[0].d)
       .toBe(`CHECK ((doc_kind = 'PURCHASE_BILL'::text))`);
-    expect((await admin.query(`SELECT pg_get_constraintdef(oid) AS d FROM pg_constraint WHERE conname = 'stock_movement_check'`)).rows[0].d)
+    expect((await admin.query(`SELECT pg_get_constraintdef(oid) AS d FROM pg_constraint WHERE conname = 'stock_movement_check' AND connamespace = $1::regnamespace`, [schema])).rows[0].d)
       .not.toMatch(/PURCHASE_RETURN/);
     expect(Number((await admin.query(`SELECT count(*) AS n FROM role_permission WHERE permission_code IN ('purchase.return', 'purchase.demand.view')`)).rows[0].n)).toBe(0);
     await runAuthoritativeMigrate(connectionString, schema, MIGRATION);

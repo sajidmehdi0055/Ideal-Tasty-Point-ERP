@@ -72,12 +72,18 @@ export type CartEntry = CartItemEntry | CartDealEntry;
 // Selling price groups (Mahir 3.6b, docs/engineering/mahir-3.6b-price-groups-contract.md S-2 – S-4)
 // ---------------------------------------------------------------------------
 /**
- * THE price an item or deal size is sold at for an order type: its active price group's price for that type, else
- * its own price (an empty group price is not sent: the normal price applies). The server's `sellingPrice` is the
- * same rule. Add-ons and deal choice extras are never priced by groups (G-6).
+ * THE price an item or deal size — and, since Mahir 3.6c (PKQ-135), an add-on — is sold at for an order type: its
+ * active price group's price for that type, else its own price (an empty group price is not sent: the normal price
+ * applies). The server's `sellingPrice` is the same rule. Deal choice extras are never priced by groups (G-6).
  */
 export function sizePrice(size: Pick<SellingSize, 'price' | 'group_prices'>, orderType: OrderType): Money {
   return size.group_prices?.[orderType] ?? size.price;
+}
+
+/** `row` at its price for `orderType`, marked with the group's name only when that price differs from its own. */
+function priced<T extends Pick<SellingSize, 'price' | 'group_prices'> & { priced_by?: string }>(row: T, orderType: OrderType, groupName: string): T {
+  const price = sizePrice(row, orderType);
+  return price === row.price ? row : { ...row, price, priced_by: groupName };
 }
 
 /** The active price group that prices `orderType`, else null (at most one: G-3). */
@@ -86,9 +92,9 @@ export function priceGroupFor(menu: SellingMenu, orderType: OrderType): SellingP
 }
 
 /**
- * The menu as the Counter sells it for an order type: every item and deal size at `sizePrice`, a size priced by a
- * group marked with the group's name (`priced_by`, S-4). The same object when no group prices that type, so the
- * cart, the tiles, the item and deal sheets and the request all read one price.
+ * The menu as the Counter sells it for an order type: every item and deal size and every add-on (Mahir 3.6c) at
+ * `sizePrice`, one priced by a group marked with the group's name (`priced_by`, S-4). The same object when no group
+ * prices that type, so the cart, the tiles, the item and deal sheets and the request all read one price.
  */
 export function priceMenu(menu: SellingMenu, orderType: OrderType): SellingMenu {
   const group = priceGroupFor(menu, orderType);
@@ -99,11 +105,12 @@ export function priceMenu(menu: SellingMenu, orderType: OrderType): SellingMenu 
       ...category,
       items: category.items.map(item => ({
         ...item,
-        sizes: item.sizes.map(size => {
-          const price = sizePrice(size, orderType);
-          return price === size.price ? size : { ...size, price, priced_by: group.name };
-        }),
+        sizes: item.sizes.map(size => priced(size, orderType, group.name)),
       })),
+    })),
+    addon_groups: menu.addon_groups.map(addonGroup => ({
+      ...addonGroup,
+      addons: addonGroup.addons.map(addon => priced(addon, orderType, group.name)),
     })),
   };
 }
@@ -394,7 +401,7 @@ export interface EntryView {
   total: Money | null;
   /** "Price changed: 1,200 → 1,250", when the menu price differs from the price when added. */
   priceNote: string | null;
-  /** Mahir 3.6b (S-4): the price group whose price the line's item / deal size has now, else null. */
+  /** Mahir 3.6b (S-4): the price group whose price the line's item / deal size (3.6c: or one of its add-ons) has now, else null. */
   pricedBy: string | null;
   problem: EntryProblem | null;
   /** A deal whose quantity can be changed with the stepper (every part has one choice). */
@@ -403,6 +410,15 @@ export interface EntryView {
 
 function addonName(index: MenuIndex, id: string): string {
   return index.addons.get(id)?.name ?? 'Add-on no longer offered';
+}
+
+/** Mahir 3.6c (S-4): the group pricing any of these add-ons now, else null. */
+function addonsPricedBy(index: MenuIndex, ids: readonly string[]): string | null {
+  for (const id of ids) {
+    const by = index.addons.get(id)?.priced_by;
+    if (by) return by;
+  }
+  return null;
 }
 
 export function describeEntry(entry: CartEntry, index: MenuIndex, clock: LocalClock | null = null): EntryView {
@@ -426,7 +442,7 @@ export function describeEntry(entry: CartEntry, index: MenuIndex, clock: LocalCl
       instruction: entry.instruction,
       total: current === null ? null : fromPaisa(current),
       priceNote,
-      pricedBy: found?.size.priced_by ?? null,
+      pricedBy: found?.size.priced_by ?? addonsPricedBy(index, entry.addonIds),
       problem,
       scalable: true,
     };
@@ -461,7 +477,7 @@ export function describeEntry(entry: CartEntry, index: MenuIndex, clock: LocalCl
     instruction,
     total: current === null ? null : fromPaisa(current),
     priceNote,
-    pricedBy: deal?.sizes[0]?.priced_by ?? null,
+    pricedBy: deal?.sizes[0]?.priced_by ?? addonsPricedBy(index, entry.parts.flatMap(choice => choice.addonIds)),
     problem,
     scalable: [...grouped.values()].every(choices => choices.length === 1),
   };

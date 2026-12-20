@@ -15,7 +15,8 @@ import type { Db } from './order-sql.js';
  * with an active add-on, as the selling menu shows them; a group without a rule is left out), the selling timing that
  * applies to each named item and deal (Mahir 3.4 D-2: own, else its category's; only those with one), the Asia/Karachi
  * clock (D-3), and the branch's menu version of the same snapshot. Mahir 3.6b (S-2): each size (and each deal's size) with
- * its price for the cart's order type `$5` from its active price group (`pos_group_price`, null = none).
+ * its price for the cart's order type `$5` from its active price group (`pos_group_price`, null = none); Mahir 3.6c: each
+ * add-on likewise (`pos_group_addon_price`).
  */
 const CART_MENU_SQL = `
 WITH parts AS (
@@ -44,7 +45,7 @@ SELECT
       'kind', p.kind, 'option_size_ids', to_jsonb(p.option_size_ids), 'option_extra_prices', to_jsonb(p.option_extra_prices))
       ORDER BY p.sort_order, p.id) FROM parts p), '[]'::jsonb) AS parts,
   COALESCE((SELECT jsonb_agg(jsonb_build_object('id', a.id, 'name', a.name, 'name_ur', a.name_ur, 'price', a.price::text,
-      'addon_group_id', a.addon_group_id,
+      'addon_group_id', a.addon_group_id, 'group_price', pos_group_addon_price(a.id, $5)::text,
       'offered_by', COALESCE((SELECT jsonb_agg(l.menu_item_id) FROM menu_item_addon_group l
                               JOIN menu_addon_group g ON g.id = l.addon_group_id AND g.active
                               WHERE l.addon_group_id = a.addon_group_id AND l.active AND a.active), '[]'::jsonb)))
@@ -68,7 +69,7 @@ export async function readCartMenu(
     menu_version: string | null; sizes: MenuSizeRow[]; deals: MenuDealRow[]; parts: MenuPartRow[]; addons: MenuAddonRow[];
     group_rules: (MenuGroupRule & { item_id: string })[]; timings: { item_id: string; timing: SellTiming }[]; clock: LocalClock;
   }>({
-    name: 'mahir36b-cart-menu', text: CART_MENU_SQL, values: [branchId, refs.sizeIds, refs.dealIds, refs.addonIds, orderType],
+    name: 'mahir36c-cart-menu', text: CART_MENU_SQL, values: [branchId, refs.sizeIds, refs.dealIds, refs.addonIds, orderType],
   })).rows[0]!;
   const parts = new Map<string, MenuPartRow[]>();
   for (const part of row.parts) parts.set(part.deal_item_id, [...(parts.get(part.deal_item_id) ?? []), part]);

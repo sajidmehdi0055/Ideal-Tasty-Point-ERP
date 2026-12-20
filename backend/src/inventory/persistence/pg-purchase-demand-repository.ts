@@ -45,7 +45,7 @@ const DEMAND_ROWS = (extra = '') => `
   WHERE pd.branch_id = $1${extra}
   GROUP BY pd.id`;
 
-/** The demand lock (migration 202612310350 section 5): cancel, rejection and links take it, in demand id order. */
+/** The demand lock (migration 202612310370 section 5): cancel, rejection and links take it, in demand id order. */
 async function lockDemands(client: Db, demandIds: readonly string[]): Promise<void> {
   for (const id of [...new Set(demandIds)].sort()) await client.query('SELECT inventory_lock_purchase_demand($1::uuid)', [id]);
 }

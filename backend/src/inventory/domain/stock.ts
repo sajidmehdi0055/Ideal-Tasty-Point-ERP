@@ -55,7 +55,7 @@ export type StockQuery = z.infer<typeof stockQuerySchema>;
  * WASTAGE: an approved wastage entry (mahir-5.5-wastage-contract.md 1, migration 202612310070).
  * PRODUCTION_INPUT / PRODUCTION_INPUT_REVERSAL: an input used by a finalized production and its return by the
  * reversal (mahir-5.4-production-contract.md 1.4, 1.6, migration 202612310140).
- * PURCHASE_RETURN: goods sent back to the supplier from a receipt (mahir-4.3-purchase-demand-return-contract.md D-8, migration 202612310350).
+ * PURCHASE_RETURN: goods sent back to the supplier from a receipt (mahir-4.3-purchase-demand-return-contract.md D-8, migration 202612310370).
  */
 export const STOCK_MOVEMENT_TYPES = ['OPENING', 'ADJUSTMENT', 'RECEIPT', 'TRANSFER_OUT', 'TRANSFER_IN', 'TRANSFER_RETURN', 'TRANSFER_EXCESS_OUT',
   'PRODUCTION_OUTPUT', 'PRODUCTION_REVERSAL', 'SALE', 'SALE_REVERSAL', 'WASTAGE', 'PRODUCTION_INPUT', 'PRODUCTION_INPUT_REVERSAL',

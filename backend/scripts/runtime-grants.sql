@@ -573,6 +573,10 @@ GRANT SELECT, INSERT (id, branch_id, name, name_ur, order_types, sort_order, act
 GRANT SELECT, INSERT (id, branch_id, price_group_id, menu_item_size_id, price), UPDATE (price) ON menu_price_group_price TO :"runtime_role";
 GRANT INSERT (menu_price_group_price_id) ON menu_price_history TO :"runtime_role";
 GRANT EXECUTE ON FUNCTION pos_group_prices(uuid), pos_group_price(uuid, text) TO :"runtime_role";
+-- Mahir parity slice 3.6c (migration 202612310360_menu_price_group_addons, owner PKQ-135): a group price may be an
+-- add-on's (menu_addon_id instead of menu_item_size_id); same rules, still INSERT / UPDATE (price) only.
+GRANT INSERT (menu_addon_id) ON menu_price_group_price TO :"runtime_role";
+GRANT EXECUTE ON FUNCTION pos_group_addon_prices(uuid), pos_group_addon_price(uuid, text) TO :"runtime_role";
 -- Mahir parity slice 1.11 (migration 202612310340_pos_customer_delivery, docs/engineering/mahir-1.11-customer-delivery-contract.md 4).
 -- Stamped by triggers (no grant): blacklisted_at, plan_no, created_tx, planned_at, correction_no, corrected_at. No DELETE or TRUNCATE.
 -- The pos_order UPDATE on the three delivery columns is accepted by both order guards only with the matching
@@ -585,7 +589,7 @@ GRANT SELECT, INSERT (id, branch_id, order_id, old_area_id, new_area_id, old_are
   old_address, new_address, reason, corrected_by) ON pos_order_delivery_correction TO :"runtime_role";
 GRANT UPDATE (delivery_area_id, area_delivery_charge, delivery_address) ON pos_order TO :"runtime_role";
 GRANT INSERT (correction_id) ON pos_delivery_charge_change TO :"runtime_role";
--- Mahir parity slice 4.3 (migration 202612310350_inventory_purchase_demand_return,
+-- Mahir parity slice 4.3 (migration 202612310370_inventory_purchase_demand_return,
 -- docs/engineering/mahir-4.3-purchase-demand-return-contract.md 4.9). Demands, their lines, cancels, rejections,
 -- PO links, returns, their lines and both audit tables are insert-only. Stamped by triggers (no grant):
 -- created_role, cancelled_role, rejected_role, rejected_quantity_base, return_date, base_quantity, actor_role,

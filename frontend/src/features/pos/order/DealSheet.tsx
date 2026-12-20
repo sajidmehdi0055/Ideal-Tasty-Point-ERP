@@ -17,7 +17,7 @@ import {
   type MenuIndex,
 } from './cart';
 import { InstructionField } from './ItemSheet';
-import { AddonGroupRuleLegend, Stepper, TouchButton, Urdu } from './shared';
+import { AddonGroupRuleLegend, GroupPriceMark, Stepper, TouchButton, Urdu } from './shared';
 
 export interface DealChoice {
   quantity: number;
@@ -223,6 +223,7 @@ export function DealSheet({
                                   onClick={() => update(part.id, option.size_id, { addonIds: pickAddon(index, option.addon_group_ids, state.addonIds, addon.id) })}
                                 >
                                   {addon.name} <span className="font-normal tabular-nums">+{formatMoney(addon.price)}</span>
+                                  {addon.priced_by ? <GroupPriceMark name={addon.priced_by} className="ml-1" /> : null}
                                   {state.quantity > 1 ? <span className="font-normal"> ×{state.quantity}</span> : null}
                                 </TouchButton>
                               ))}

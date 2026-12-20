@@ -1,5 +1,24 @@
 # Handoff Archive
 
+## Mahir slice 3.6b price groups + "Code bharo" — fast-forwarded to main 5b6c031
+
+Date: 2026-12-19. Branch `feat/mahir-3-menu`: price groups 933e665 → migration renumber 0290 → 0320 (coordinator allocation) 87cbc67 → "Code bharo" 31de4b6 → review fixes 03fa603 → main (4.2) merged in 5b6c031. Authority: ERP-ROADMAP 4a Phase 3; PKQ-109 design OK; owner instruction 2026-12-19 to continue the remaining slices. Merge under AGENTS.md by the Master.
+
+## What
+
+- Backend: migration 202612310320_menu_price_groups.sql (menu_price_group, menu_price_group_price, pos_group_prices / pos_group_price, deferred overlap trigger, price history fourth target, pos_guard_order_line re-created, Down refuses with data); price-group-store.ts; requirePriceGroupOwner in menu-service.ts; sellingPrice by order type in cart.ts; categoryPrefix / fillCodes in domain/bulk-edit.ts and GET /api/pos/menu/check/codes + FILL_CODES bulk tool.
+- Frontend: PriceGroupsPage.tsx (writes hidden for non-Owners), sizePrice / priceMenu in features/pos/order/cart.ts, Code bharo in Menu check.
+
+## Verification and review
+
+Separate QA (PASS WITH NOTES) and Security (FAIL: Manager could make price groups, against PKQ-109) on 31de4b6; fixes 03fa603; combined re-check PASS WITH NOTES on 5b6c031 (after the 4.2 merge). Final: backend unit 1499, integration 1181/1182 (1 timeout, see notes), frontend 1977; typecheck, lint, build, db:reference clean. Reviewers are Claude (same provider).
+
+## Notes / later
+
+- backend/tests/integration/negative-stock-postgres.test.ts:443 (ADR-0018 Down) runs ~15 s, at the default limit; it timed out in the full suite and passes alone. Same on main before this merge. Next branch: give the two ADR-0018 Down tests an explicit 120_000 timeout.
+- PKQ-135 (add-on prices per group) pending; if "Haan", add add-on group prices as a follow-up.
+- From 3.3: sum of group minimums > 10 makes an item unsellable; day report R4 values a deal at the deal price only.
+
 ## Mahir slice 4.2 purchase bill — fast-forwarded to main 46d19be
 
 Date: 2026-12-19. Branch `feat/mahir-4.2-purchase-bill` (+ `-fe`): screen list → contract 6eef536 → PKQ-118 c3a0b4a → start → backend 3373743 + frontend bdce970 → main merges and migration renumbers 0050 → 0130 → 0150 → 0160 → 0170 → 0240 → 0280 → 0300 (coordinator allocation) → review fixes 5eded0e → 46d19be. Authority: ERP-ROADMAP 4a Phase 4; owner "start" 2026-12-19; main push approved on the card 16:40 UTC. Merge under AGENTS.md by the Master.

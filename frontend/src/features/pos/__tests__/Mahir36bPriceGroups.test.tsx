@@ -76,6 +76,7 @@ const GROUP: PriceGroup = {
 const GRID: PriceGroupGrid = {
   groups: [GROUP],
   truncated: false,
+  addon_groups: [],
   rows: [{
     id: 'i1', kind: 'ITEM', code: 'CTP', name: 'Pizza', name_ur: null, category_id: 'c1', category_name: 'Pizza', department_id: 'd1', department_name: 'Pizza', active: true,
     sizes: [
@@ -141,7 +142,7 @@ describe('Price groups page (Mahir 3.6b)', () => {
   });
 
   it('no group yet: says every type sells at the normal price', async () => {
-    stub({ 'GET /api/pos/menu/price-groups/grid': () => posJson({ groups: [], rows: GRID.rows, truncated: false }) });
+    stub({ 'GET /api/pos/menu/price-groups/grid': () => posJson({ groups: [], rows: GRID.rows, truncated: false, addon_groups: [] }) });
     render();
     expect(await screen.findByText('No price groups yet')).toBeInTheDocument();
   });
@@ -274,6 +275,108 @@ describe('Counter sells at the group price (S-2 – S-4)', () => {
     await screen.findByText('Added to Token 21 · #1041');
     expect(api.calls('POST', '/api/pos/orders/o1/lines')[0]!.body).toMatchObject({
       expected_batch_total: '120.00', lines: [{ kind: 'ITEM', size_id: 'b3', quantity: 1, expected_line_total: '120.00' }],
+    });
+  });
+});
+
+describe('Mahir 3.6c (PKQ-135): add-on prices in price groups', () => {
+  /** POS2_MENU with a Delivery group pricing only the add-on "Extra cheese" (f2, normal 150) at 180. */
+  const ADDON_GROUPED: SellingMenu = {
+    ...POS2_MENU,
+    menu_version: '91',
+    price_groups: [{ id: 'g1', name: 'Delivery', name_ur: null, order_types: ['DELIVERY'] }],
+    addon_groups: POS2_MENU.addon_groups.map(group => ({
+      ...group,
+      addons: group.addons.map(addon => (addon.id === 'f2' ? { ...addon, group_prices: { DELIVERY: '180.00' } } : addon)),
+    })),
+  };
+  const cheese = (menu: SellingMenu) => menu.addon_groups.flatMap(group => group.addons).find(addon => addon.id === 'f2')!;
+
+  it('priceMenu prices add-ons by the order type and marks them only when different; the cart line total and mark follow', () => {
+    expect(priceMenu(ADDON_GROUPED, 'TAKEAWAY')).toBe(ADDON_GROUPED);
+    const delivery = priceMenu(ADDON_GROUPED, 'DELIVERY');
+    expect(cheese(delivery)).toMatchObject({ price: '180.00', priced_by: 'Delivery' });
+    expect(sizePrice(cheese(ADDON_GROUPED), 'TAKEAWAY')).toBe('150.00');
+    const takeawayIndex = indexMenu(ADDON_GROUPED);
+    const deliveryIndex = indexMenu(delivery);
+    const base = { key: 'x1', kind: 'ITEM' as const, itemId: 'a1', sizeId: 'b1', addonIds: ['f2'], instruction: '', quantity: 1 };
+    const line: CartItemEntry = { ...base, seen: snapshotPrices(base, takeawayIndex) };
+    expect([describeEntry(line, takeawayIndex).total, describeEntry(line, takeawayIndex).pricedBy]).toEqual(['1350.00', null]);
+    expect([describeEntry(line, deliveryIndex).total, describeEntry(line, deliveryIndex).pricedBy]).toEqual(['1380.00', 'Delivery']);
+    expect(repricedLines([line], takeawayIndex, deliveryIndex)).toBe(1);
+  });
+
+  const ADDON_GRID: PriceGroupGrid = {
+    ...GRID,
+    addon_groups: [{ id: 'f1', name: 'Extras', name_ur: null, active: true, addons: [
+      { id: 'f2', name: 'Extra cheese', name_ur: null, price: '150.00', active: true, group_prices: { g1: '180.00' } },
+      { id: 'f3', name: 'Olives', name_ur: null, price: '80.00', active: true, group_prices: {} },
+    ] }],
+  };
+
+  it('the grid has an Add-ons section (normal price, one column per group); Save sab sends add-on changes with addon_id', async () => {
+    const api = stub({ 'GET /api/pos/menu/price-groups/grid': () => posJson(ADDON_GRID) });
+    const user = userEvent.setup();
+    render();
+    const section = await screen.findByRole('region', { name: 'Add-on prices' });
+    expect(within(section).getByTestId('group-addon-row-f2')).toHaveTextContent('150');
+    expect(within(section).getByLabelText('Extras Extra cheese Delivery price')).toHaveValue('180.00');
+    await user.clear(within(section).getByLabelText('Extras Extra cheese Delivery price'));
+    await user.type(within(section).getByLabelText('Extras Extra cheese Delivery price'), '190');
+    await user.type(within(section).getByLabelText('Extras Olives Delivery price'), '100');
+    await user.type(screen.getByLabelText('Pizza M Delivery price'), '1250');
+    expect(screen.getByTestId('price-groups-footer')).toHaveTextContent('3 tabdeeliyan');
+    await user.click(screen.getByRole('button', { name: 'Save sab' }));
+    await waitFor(() => expect(api.calls('PUT', '/api/pos/menu/price-groups/prices')).toHaveLength(1));
+    const body = api.calls('PUT', '/api/pos/menu/price-groups/prices')[0]!.body as { changes: unknown[] };
+    expect(body.changes).toHaveLength(3);
+    expect(body.changes).toEqual(expect.arrayContaining([
+      { group_id: 'g1', addon_id: 'f2', price: '190.00', expected_price: '180.00' },
+      { group_id: 'g1', addon_id: 'f3', price: '100.00', expected_price: null },
+      { group_id: 'g1', size_id: 's2', price: '1250.00', expected_price: null },
+    ]));
+  });
+
+  it('a Manager sees the add-on prices read only', async () => {
+    stub({ 'GET /api/pos/menu/price-groups/grid': () => posJson(ADDON_GRID) });
+    render([...ALL_POS], 'MANAGER');
+    const section = await screen.findByRole('region', { name: 'Add-on prices' });
+    expect(within(section).getByLabelText('Extras Extra cheese Delivery price')).toHaveTextContent('180');
+    expect(within(section).getByLabelText('Extras Olives Delivery price')).toHaveTextContent('—');
+    expect(within(section).queryByRole('textbox')).not.toBeInTheDocument();
+  });
+
+  describe('Counter', () => {
+    beforeEach(() => {
+      localStorage.setItem('pos.counter_id', 'k1');
+      menuHolder.menu = ADDON_GROUPED;
+    });
+    afterEach(() => {
+      menuHolder.menu = POS2_MENU;
+      vi.unstubAllGlobals();
+      localStorage.clear();
+      sessionStorage.clear();
+    });
+
+    it('a Delivery cart shows the add-on at its group price with the mark; Takeaway at the normal price', async () => {
+      stubApi(counterRoutes());
+      const user = userEvent.setup();
+      renderWithAuth(<PosPage />, { role: 'CASHIER', route: '/pos' });
+      await screen.findByTestId('tile-a1');
+      const cart = screen.getByRole('complementary', { name: 'Cart' });
+      const type = within(cart).getByRole('combobox', { name: 'Order type' });
+      await user.selectOptions(type, 'DELIVERY');
+      await user.click(screen.getByTestId('tile-a1'));
+      await user.click(await screen.findByRole('button', { name: 'Medium 1,200' }));
+      const addon = screen.getByRole('button', { name: 'Extra cheese + 180' });
+      expect(within(addon).getByTestId('group-price-mark')).toHaveTextContent('Delivery price');
+      await user.click(addon);
+      await user.click(screen.getByRole('button', { name: 'Add' }));
+      expect(await within(cart).findByTestId('group-price-mark')).toHaveTextContent('Delivery price');
+      expect(cart).toHaveTextContent('1,380');
+      await user.selectOptions(type, 'TAKEAWAY');
+      await waitFor(() => expect(within(cart).queryByTestId('group-price-mark')).not.toBeInTheDocument());
+      expect(cart).toHaveTextContent('1,350');
     });
   });
 });

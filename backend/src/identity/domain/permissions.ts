@@ -317,7 +317,7 @@ export const STORE_KEEPER_COUNT_CODES: readonly string[] = Object.freeze(['item.
 /** Store Keeper starting permissions for wastage (Mahir 5.5, seeded by migration 202612310070_inventory_wastage, PKQ-111). */
 export const STORE_KEEPER_WASTAGE_CODES: readonly string[] = Object.freeze(['item.view', 'location.view', 'wastage.view', 'wastage.record']);
 
-/** Store Keeper starting permissions for purchase demands (Mahir 4.3, seeded by migration 202612310350, PKQ-140). */
+/** Store Keeper starting permissions for purchase demands (Mahir 4.3, seeded by migration 202612310370, PKQ-140). */
 export const STORE_KEEPER_PURCHASE_DEMAND_CODES: readonly string[] = Object.freeze([
   'item.view', 'location.view', 'purchase.demand.view', 'purchase.demand.create',
 ]);

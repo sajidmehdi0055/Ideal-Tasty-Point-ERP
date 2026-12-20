@@ -107,6 +107,11 @@ const deliveryTo = (area: Json) => ({ ...f.delivery(f.burger(), '850.00'), deliv
 
 describe(`migration ${MIGRATION}`, () => {
   it('Down / Up over earlier orders and a legacy blacklisted customer: exact restore, re-widen, re-run no-op, rows unchanged', async () => {
+    // Earlier data: an unpaid delivery order, a credit customer (made through today's API at the latest migration, before
+    // the later slices are stepped back).
+    const order = await f.send('Cashier', deliveryTo(gulberg));
+    const legacy = await creditCustomer();
+    const orderBefore = await row('pos_order', order.id);
     await runAuthoritativeMigrateDownTo(url(), h.schema, MIGRATION);
     expect(await latest()).toBe(MIGRATION);
     const widened = await shapes();
@@ -125,11 +130,6 @@ describe(`migration ${MIGRATION}`, () => {
     expect(widened.guard_customer).toContain('A blacklisted customer has no Market Delivery (PKQ-62)');
     expect(widened.action).toContain(`'RIDER_PLAN'::text`);
     expect(widened.action).toContain(`'DELIVERY_CORRECTION'::text`);
-
-    // Earlier data: an unpaid delivery order, a credit customer (made through today's API at the latest migration).
-    const order = await f.send('Cashier', deliveryTo(gulberg));
-    const legacy = await creditCustomer();
-    const orderBefore = await row('pos_order', order.id);
 
     // Down without 1.11 records: no tables, columns, triggers or helpers; the guards and audit checks of before.
     await runAuthoritativeMigrateDown(url(), h.schema);
@@ -181,9 +181,13 @@ describe(`migration ${MIGRATION}`, () => {
     expect(request.statusCode, request.body).toBe(202);
     await h.ok('Cashier', 'POST', `/api/pos/approval-requests/${request.json().approval_request.id}/withdraw`, {}, 200);
     expect(await h.count(`SELECT count(*) AS n FROM pos_customer WHERE blacklist_reason IS NOT NULL OR blacklisted_by IS NOT NULL`)).toBe(0);
+    await runAuthoritativeMigrateDownTo(url(), h.schema, MIGRATION);
     await expect(runAuthoritativeMigrateDown(url(), h.schema)).rejects.toMatchObject({
       stderr: expect.stringMatching(/^error: Rollback of slice 1\.11 refused: blacklist reasons or requests, planned riders or delivery corrections exist$/m) });
     expect([await latest(), await shapes()]).toEqual([MIGRATION, widened]);
+    // Back to the latest schema (later slices) for the tests below.
+    await runAuthoritativeMigrate(url(), h.schema);
+    await applyRuntimeGrants(h.admin, h.role, h.schema);
   }, 300_000);
 
   it('blacklist columns: set with a reason and by whom, never edited in place, CHECKed; the runtime role cannot stamp the time', async () => {
@@ -402,6 +406,7 @@ describe(`migration ${MIGRATION}`, () => {
   });
 
   it('Down refuses (and changes nothing) once a 1.11 record exists', async () => {
+    await runAuthoritativeMigrateDownTo(url(), h.schema, MIGRATION);
     const widened = await shapes();
     await expect(runAuthoritativeMigrateDown(url(), h.schema)).rejects.toMatchObject({
       stderr: expect.stringMatching(/^error: Rollback of slice 1\.11 refused: blacklist reasons or requests, planned riders or delivery corrections exist$/m) });

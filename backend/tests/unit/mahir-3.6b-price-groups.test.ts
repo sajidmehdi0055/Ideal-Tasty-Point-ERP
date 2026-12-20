@@ -196,3 +196,60 @@ describe('routes (P-1 – P-5)', () => {
       changes: [{ group_id: id(1), size_id: id(2), price: null, expected_price: '10.00' }] });
   });
 });
+
+describe('Mahir 3.6c (PKQ-135): add-on prices in price groups', () => {
+  it('P-5 body: each change names exactly one of size_id / addon_id; each group + add-on once', () => {
+    const change = (extra: object = {}) => ({ group_id: id(1), addon_id: id(5), price: '180', expected_price: null, ...extra });
+    expect(priceGroupPricesSchema.parse({ changes: [change()] }).changes[0]).toEqual({ group_id: id(1), addon_id: id(5), price: '180.00', expected_price: null });
+    // A size and an add-on with the same id are two targets.
+    expect(priceGroupPricesSchema.safeParse({ changes: [change(), { group_id: id(1), size_id: id(5), price: '1', expected_price: null }] }).success).toBe(true);
+    for (const bad of [{ changes: [change(), change()] }, { changes: [change({ size_id: id(2) })] },
+      { changes: [{ group_id: id(1), price: '1', expected_price: null }] }, { changes: [change({ addon_id: 'nope' })] }]) {
+      expect(priceGroupPricesSchema.safeParse(bad).success).toBe(false);
+    }
+  });
+
+  it('the cart: an add-on at its group price for the order type (item lines and deal parts), else its normal price; extras stay normal', () => {
+    const size = (n: number, price: string) => ({
+      size_id: id(n), item_id: id(20 + n), kind: 'ITEM' as const, item_name: `Item ${n}`, item_name_ur: null, size_name: 'Regular', size_name_ur: null,
+      price, size_active: true, item_active: true, item_available: true, department_id: DEPT, department_active: true,
+    });
+    const menu = (addonGroupPrice: string | null): MenuSnapshot => ({
+      version: '9',
+      sizes: new Map([[id(11), size(11, '1200')], [id(12), size(12, '100')]]),
+      deals: new Map([[id(30), { item_id: id(30), kind: 'DEAL', name: 'Deal', name_ur: null, active: true, available: true,
+        size: { id: id(31), name: 'Regular', name_ur: null, price: '2000.00', active: true } }]]),
+      parts: new Map([[id(30), [
+        { id: id(41), deal_item_id: id(30), label: 'Pizza', quantity: 1, kind: 'CHOICE', option_size_ids: [id(11)], option_extra_prices: ['50.00'] },
+      ]]]),
+      addons: new Map([[id(51), { id: id(51), name: 'Cheese', name_ur: null, price: '150.00', addon_group_id: id(50), offered_by: [id(31)], group_price: addonGroupPrice }]]),
+      groupRules: new Map(),
+      timings: new Map(),
+      clock: { iso_day: 1, minute: 0 },
+    });
+    const lines = (item: string, deal: string) => [
+      { kind: 'ITEM' as const, size_id: id(11), quantity: 2, addon_ids: [id(51)], expected_line_total: item },
+      { kind: 'DEAL' as const, item_id: id(30), quantity: 1, expected_line_total: deal,
+        parts: [{ part_id: id(41), size_id: id(11), quantity: 1, addon_ids: [id(51)] }] },
+    ];
+    const grouped = buildCart(lines('2760.00', '2230.00'), menu('180.00'), { expectedTotal: '4990.00', totalField: 'expected_total' });
+    expect(grouped.lines.map(l => [l.kind, l.unit_price, l.addons_unit_total, l.line_total, l.addons.map(a => a.unit_price)])).toEqual([
+      ['ITEM', '1200.00', '180.00', '2760.00', ['180.00']], ['DEAL', '2000.00', '0.00', '2000.00', []], ['DEAL_PART', '50.00', '180.00', '230.00', ['180.00']],
+    ]);
+    expect(buildCart(lines('2700.00', '2200.00'), menu(null), { expectedTotal: '4900.00', totalField: 'expected_total' }).total).toBe('4900.00');
+    expect(() => buildCart(lines('2700.00', '2200.00'), menu('180.00'), { expectedTotal: '4900.00', totalField: 'expected_total' }))
+      .toThrow(expect.objectContaining({ code: 'MENU_CHANGED' }));
+  });
+
+  it('P-5 with an add-on: Owner only — a Manager holding menu.price gets 403 and the repository is not called; the Owner\'s body reaches it', async () => {
+    const payload = { changes: [{ group_id: id(1), addon_id: id(5), price: '180', expected_price: null }] };
+    const manager = setup(ctx('MANAGER', ['menu.view', 'menu.manage', 'menu.price']));
+    const refused = await manager.app.inject({ method: 'PUT', url: '/api/pos/menu/price-groups/prices', payload });
+    expect([refused.statusCode, refused.json().error]).toEqual([403, 'FORBIDDEN']);
+    expect(manager.calls).toEqual([]);
+    const owner = setup(ctx('OWNER'));
+    expect((await owner.app.inject({ method: 'PUT', url: '/api/pos/menu/price-groups/prices', payload })).statusCode).toBe(200);
+    expect(owner.calls.find(c => c.method === 'savePriceGroupPrices')!.args[0]).toEqual({
+      changes: [{ group_id: id(1), addon_id: id(5), price: '180.00', expected_price: null }] });
+  });
+});
