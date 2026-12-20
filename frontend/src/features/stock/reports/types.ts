@@ -48,6 +48,46 @@ export interface StockValueReport {
   summary: StockValueSummary;
 }
 
+/** Mahir 6.2 (docs/engineering/mahir-6.2-stock-report-contract.md). */
+export const STOCK_REPORT_COLUMNS = ['opening', 'purchase', 'production', 'transfer_in', 'adjust_in', 'purchase_return', 'transfer_out',
+  'production_used', 'sold', 'wasted', 'adjust_out', 'closing'] as const;
+export type StockReportColumn = (typeof STOCK_REPORT_COLUMNS)[number];
+export type ItemType = 'RAW_MATERIAL' | 'WIP_SEMI_FINISHED' | 'FINISHED_SELLING_PRODUCT' | 'DIRECT_PURCHASE_SALE';
+
+export interface StockReportFilters {
+  date_from: string;
+  date_to: string;
+  view?: 'ITEM' | 'LOCATION' | undefined;
+  location_id?: string | undefined;
+  category_id?: string | undefined;
+  item_type?: ItemType | undefined;
+  search?: string | undefined;
+  include_idle?: 'true' | undefined;
+}
+
+export interface StockReportRow {
+  item_id: string;
+  item_code: string;
+  item_name: string;
+  category_name: string | null;
+  base_uom: string;
+  location_id: string | null;
+  location_name: string | null;
+  quantity: Record<StockReportColumn, string>;
+  in_transit: string;
+  unit_cost?: string | null;
+  cost_source?: 'AVERAGE' | 'DEFAULT' | null;
+  value?: Record<StockReportColumn, string> | null;
+}
+
+export interface StockReport {
+  date_from: string;
+  date_to: string;
+  view: 'ITEM' | 'LOCATION';
+  rows: StockReportRow[];
+  totals?: { value: Record<StockReportColumn, string>; no_rate_rows: number };
+}
+
 export type CostHistorySource = 'START' | 'RECEIPT' | 'PURCHASE_RETURN';
 
 export interface CostHistoryFilters {

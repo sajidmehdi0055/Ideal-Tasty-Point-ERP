@@ -61,6 +61,21 @@ The per-item history on the Item page (4.1) stays; both use one query.
 5. What a "day end" is: Q-2, answered.
 6. Speed with a year of ledger rows (ADR-0021).
 
+## 6.2 Stock report (Mahir "Stock Report" ✔)
+
+Design https://claude.ai/artifact/UpDGA7nWte43UepVrUPET3, approved 2026-12-21 (PKQ-165); contract [mahir-6.2-stock-report-contract.md](../../engineering/mahir-6.2-stock-report-contract.md).
+
+| Mahir | Ours in 6.2 |
+|---|---|
+| Location, department | Location (departments are kitchen locations here) |
+| Category, product, made in production | Category, item search, item type |
+| Unit type main / purchase | Base unit only (items have several packs) |
+| Zero stock, hide zero stock "having no activity" | Items without entries are hidden unless "include idle" |
+| Report type default / department wise / current stock only / with amount only | Item wise / Location wise / Sirf closing; Miqdar or Rs |
+| Price method actual cost / default purchase price | Rs at the average at the end of the range, else default price |
+| Opening, +variation, purchase / production, transferred in, total, purchase return, transferred / production out, departments status, sold, wastage, −variance, closing, in transit | Opening; in: purchase, production, transfer, adjust / count; out: return, transfer, production used, sold, wasted, adjust / count; closing; on the way |
+| Physical closing, variance, variance methods, "is special", food category | Not in 6.2: variance with 6.6; the others' meaning not known |
+
 ## Result columns of the later reports (read ✔, for their own slices)
 
 - **Stock report (6.2):** category, SKU, product, unit; then quantity and amount for: opening, plus-variation, purchase / production, transferred in, total stock, purchase return, transferred / production out, departments (issued, returned, remaining), sold, wastage, minus-variance, net variance, store closing (with rate); quantity only for in transit (in and out), physical closing and variance. Excel, print.

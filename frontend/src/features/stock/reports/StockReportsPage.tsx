@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom';
 import { Badge, NoAccessState, PageIntro } from '../../../design-system/components';
 import { useCan } from '../../../lib/auth';
 import { NO_PERMISSION_MESSAGE } from '../../../lib/auth-types';
-import { COST_HISTORY_PATH, ReportTabs, STOCK_VALUE_PATH, useCanOpenReport } from './shared';
+import { COST_HISTORY_PATH, ReportTabs, STOCK_REPORT_PATH, STOCK_VALUE_PATH, useCanOpenReport } from './shared';
 
 /** The stock reports of Mahir parity Phase 6, by group; an entry without `to` is a later slice. */
 const GROUPS: { title: string; reports: { name: string; about: string; to?: string }[] }[] = [
@@ -11,7 +11,7 @@ const GROUPS: { title: string; reports: { name: string; about: string; to?: stri
     reports: [
       { name: 'Stock value', about: 'Kitna stock, kis rate par, kitne Rs', to: STOCK_VALUE_PATH },
       { name: 'Average cost history', about: 'Average rate kab aur kyun badla', to: COST_HISTORY_PATH },
-      { name: 'Stock report', about: 'Opening, aaya, gaya, closing: har item' },
+      { name: 'Stock report', about: 'Opening, aaya, gaya, closing: har item', to: STOCK_REPORT_PATH },
       { name: 'Daily stock movement', about: 'Har din Rs mein: pehle, aaya, gaya, bacha' },
     ],
   },

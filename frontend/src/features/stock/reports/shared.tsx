@@ -12,11 +12,13 @@ import { describeStockError } from '../format';
 export const REPORTS_PATH = '/stock/reports';
 export const STOCK_VALUE_PATH = '/stock/reports/value';
 export const COST_HISTORY_PATH = '/stock/reports/cost-history';
+export const STOCK_REPORT_PATH = '/stock/reports/stock-report';
 
 /** D-7: the permissions each report needs (the server checks the same). */
 export const REPORT_PERMISSIONS: Record<string, PermissionCode[]> = {
   [STOCK_VALUE_PATH]: ['stock.view', 'item.cost.view'],
   [COST_HISTORY_PATH]: ['item.cost.view'],
+  [STOCK_REPORT_PATH]: ['stock.view', 'item.cost.view'],
 };
 
 export function useCanOpenReport(): (path: string) => boolean {
@@ -28,6 +30,7 @@ const TABS = [
   { to: REPORTS_PATH, label: 'All reports' },
   { to: STOCK_VALUE_PATH, label: 'Stock value' },
   { to: COST_HISTORY_PATH, label: 'Average cost history' },
+  { to: STOCK_REPORT_PATH, label: 'Stock report' },
 ];
 
 /** The report tabs on top of every stock report page; only the ones the user may open. */
@@ -110,7 +113,7 @@ export interface PrintColumn<Row> {
   text: (row: Row) => string;
 }
 
-export function PrintTable<Row>({ label, columns, rows, total }: { label: string; columns: PrintColumn<Row>[]; rows: Row[]; total?: string[] }) {
+export function PrintTable<Row>({ label, columns, rows, total }: { label: string; columns: PrintColumn<Row>[]; rows: Row[]; total?: string[] | undefined }) {
   const align = (column: PrintColumn<Row>) => (column.numeric ? 'right' : 'left') as 'right' | 'left';
   return (
     <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '10px' }} aria-label={label}>

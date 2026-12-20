@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { PRIMARY_ITEM_TYPES } from './item.js';
 import { cursorParam, dateParam, limitParam, searchParam, timestampText } from './paging.js';
 
 /** Mahir slice 6.1 (docs/engineering/mahir-6.1-stock-value-contract.md): Stock value and Average cost history. Read-only. */
@@ -118,3 +119,52 @@ export interface CostHistoryReportRow {
 }
 
 export interface CostHistoryUser { id: string; name: string }
+
+/** Mahir 6.2 Stock report (docs/engineering/mahir-6.2-stock-report-contract.md). */
+export const STOCK_REPORT_MAX_DAYS = 366;
+export const STOCK_REPORT_COLUMNS = ['opening', 'purchase', 'production', 'transfer_in', 'adjust_in', 'purchase_return', 'transfer_out',
+  'production_used', 'sold', 'wasted', 'adjust_out', 'closing'] as const;
+export type StockReportColumn = typeof STOCK_REPORT_COLUMNS[number];
+
+export const stockReportQuerySchema = z.object({
+  date_from: dateParam,
+  date_to: dateParam,
+  view: z.enum(['ITEM', 'LOCATION']).optional(),
+  location_id: z.uuid().optional(),
+  category_id: z.uuid().optional(),
+  item_type: z.enum(PRIMARY_ITEM_TYPES).optional(),
+  search: searchParam.optional(),
+  /** true: also items without any entry in the range (their opening is their closing). */
+  include_idle: z.enum(['true', 'false']).optional(),
+}).strict().refine(query => query.date_from <= query.date_to, { path: ['date_to'], message: 'date_from must be on or before date_to' })
+  .refine(query => (Date.parse(query.date_to) - Date.parse(query.date_from)) / 86_400_000 < STOCK_REPORT_MAX_DAYS,
+    { path: ['date_to'], message: `At most ${STOCK_REPORT_MAX_DAYS} days` });
+export type StockReportQuery = z.infer<typeof stockReportQuerySchema>;
+
+export interface StockReportRow {
+  item_id: string;
+  item_code: string;
+  item_name: string;
+  category_name: string | null;
+  base_uom: string;
+  /** LOCATION view only; null in the ITEM view. */
+  location_id: string | null;
+  location_name: string | null;
+  /** Quantities in the base unit (signed text, 6 decimals). */
+  quantity: Record<StockReportColumn, string>;
+  /** Sent from the rows's location(s) and still on the way at the end of the range. */
+  in_transit: string;
+  /** Only with item.cost.view: the rate at the end of the range and each column in Rs (round(quantity × rate, 2)). */
+  unit_cost?: string | null;
+  cost_source?: 'AVERAGE' | 'DEFAULT' | null;
+  value?: Record<StockReportColumn, string> | null;
+}
+
+export interface StockReport {
+  date_from: string;
+  date_to: string;
+  view: 'ITEM' | 'LOCATION';
+  rows: StockReportRow[];
+  /** Only with item.cost.view: Σ of each Rs column over the rows with a rate, and how many rows have none. */
+  totals?: { value: Record<StockReportColumn, string>; no_rate_rows: number };
+}

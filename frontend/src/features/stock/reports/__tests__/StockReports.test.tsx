@@ -14,9 +14,10 @@ import * as receivingApi from '../../receiving/api';
 import * as reportsApi from '../api';
 import { changeOf, CostHistoryPage } from '../CostHistoryPage';
 import { periodDays } from '../periods';
+import { StockReportPage } from '../StockReportPage';
 import { StockReportsPage } from '../StockReportsPage';
 import { ROWS_STEP, StockValuePage } from '../StockValuePage';
-import type { CostHistoryRow, StockValueLine, StockValueReport } from '../types';
+import type { CostHistoryRow, StockReport, StockReportColumn, StockValueLine, StockValueReport } from '../types';
 
 vi.mock('../api');
 vi.mock('../../api');
@@ -78,7 +79,8 @@ describe('Stock reports page', () => {
     const { unmount } = renderWithAuth(<StockReportsPage />, { route: '/stock/reports', permissions: [...VIEW] });
     expect(screen.getByRole('link', { name: /Stock value.*Kholen/ })).toHaveAttribute('href', '/stock/reports/value');
     expect(screen.getByRole('link', { name: /Average cost history.*Kholen/ })).toHaveAttribute('href', '/stock/reports/cost-history');
-    expect(screen.getAllByText('Baad mein')).toHaveLength(8);
+    expect(screen.getByRole('link', { name: /Stock report.*Kholen/ })).toHaveAttribute('href', '/stock/reports/stock-report');
+    expect(screen.getAllByText('Baad mein')).toHaveLength(7);
     unmount();
     renderWithAuth(<StockReportsPage />, { route: '/stock/reports', permissions: ['item.cost.view', 'item.view'] });
     expect(screen.queryByRole('link', { name: /Stock value/ })).not.toBeInTheDocument();
@@ -301,5 +303,68 @@ describe('periods and change', () => {
     expect(changeOf({ avg_before: '100', avg_after: '100' })).toEqual({ text: 'Wohi', tone: 'neutral' });
     expect(changeOf({ avg_before: '1000', avg_after: '1000.1' }).text).toBe('▲ <0.1%');
     expect(changeOf({ avg_before: null, avg_after: '5' }).text).toBe('Pehla rate');
+  });
+});
+
+const Q = (o: number, p: number, s: number, c: number): Record<StockReportColumn, string> => ({
+  opening: String(o), purchase: String(p), production: '0', transfer_in: '0', adjust_in: '0', purchase_return: '0', transfer_out: String(s),
+  production_used: '0', sold: '0', wasted: '0', adjust_out: '0', closing: String(c),
+});
+const STOCK: StockReport = {
+  date_from: '2026-12-01', date_to: '2026-12-21', view: 'ITEM',
+  rows: [
+    { item_id: 'i1', item_code: 'ITM-1', item_name: 'Chicken', category_name: 'Meat', base_uom: 'KG', location_id: null, location_name: null,
+      quantity: Q(30, 55, 38.2, 46.8), in_transit: '6', unit_cost: '920', cost_source: 'AVERAGE', value: Q(27600, 50600, 35144, 43056) },
+    { item_id: 'i2', item_code: 'ITM-2', item_name: 'Colour', category_name: null, base_uom: 'KG', location_id: null, location_name: null,
+      quantity: Q(0.3, 0, 0, 0.3), in_transit: '0', unit_cost: null, cost_source: null, value: null },
+  ],
+  totals: { value: Q(27600, 50600, 35144, 43056), no_rate_rows: 1 },
+};
+
+describe('Stock report (6.2)', () => {
+  beforeEach(() => {
+    vi.mocked(reportsApi.getStockReport).mockResolvedValue(STOCK);
+  });
+  const lastStock = () => vi.mocked(reportsApi.getStockReport).mock.calls.at(-1)![0];
+
+  it('shows quantities by column group, then Rs with the totals of the server', async () => {
+    const user = userEvent.setup();
+    renderWithAuth(<StockReportPage />, { route: '/stock/reports/stock-report', permissions: [...VIEW] });
+    const chicken = await screen.findByTestId('stock-i1:all');
+    expect(cells(chicken)).toEqual(['30', '55', '–', '–', '–', '–', '38.2', '–', '–', '–', '–', '46.8', '6']);
+    expect(lastStock()).toEqual({ date_from: '2026-12-01', date_to: '2026-12-21' });
+    await user.selectOptions(filter('Dikhao'), 'RS');
+    expect(cells(screen.getByTestId('stock-i1:all'))).toEqual(['27,600', '50,600', '–', '–', '–', '–', '35,144', '–', '–', '–', '–', '43,056', '920']);
+    expect(cells(screen.getByTestId('stock-i2:all')).slice(-2)).toEqual(['–', 'Rate nahi']);
+    expect(cells(screen.getByTestId('stock-total'))).toEqual(['27,600', '50,600', '0', '0', '0', '0', '35,144', '0', '0', '0', '0', '43,056', '']);
+    expect(screen.getByText('1 item bina rate: Rs mein “–”, kul mein shamil nahi.')).toBeInTheDocument();
+    expect(reportsApi.getStockReport).toHaveBeenCalledTimes(1);
+  });
+
+  it('filters and report kinds ask the server; Sirf closing only hides columns; a reversed range asks nothing', async () => {
+    const user = userEvent.setup();
+    renderWithAuth(<StockReportPage />, { route: '/stock/reports/stock-report', permissions: [...VIEW] });
+    await screen.findByTestId('stock-i1:all');
+    await user.selectOptions(filter('Period'), 'LAST_MONTH');
+    await user.selectOptions(filter('Location'), MAIN.id);
+    await user.selectOptions(filter('Report'), 'LOCATION');
+    await user.selectOptions(filter('Item ki qism'), 'WIP_SEMI_FINISHED');
+    await user.click(screen.getByRole('checkbox', { name: /Bina aamad-o-raft/ }));
+    await waitFor(() => expect(lastStock()).toEqual({ date_from: '2026-11-01', date_to: '2026-11-30', view: 'LOCATION', location_id: MAIN.id, item_type: 'WIP_SEMI_FINISHED', include_idle: 'true' }));
+    const asked = vi.mocked(reportsApi.getStockReport).mock.calls.length;
+    await user.selectOptions(filter('Report'), 'CLOSING');
+    expect(await screen.findByTestId('stock-i1:all')).toBeInTheDocument();
+    expect(cells(screen.getByTestId('stock-i1:all'))).toEqual(['30', '46.8', '6']);
+    await user.selectOptions(filter('Period'), 'CUSTOM');
+    await user.clear(screen.getByLabelText('To day'));
+    await user.type(screen.getByLabelText('To day'), '2026-10-01');
+    expect(screen.getByRole('alert')).toHaveTextContent('Pehla din aakhri din ke baad nahi ho sakta.');
+    expect(reportsApi.getStockReport).toHaveBeenCalledTimes(asked + 1);
+  });
+
+  it('no access without item.cost.view', () => {
+    renderWithAuth(<StockReportPage />, { route: '/stock/reports/stock-report', permissions: ['stock.view'] });
+    expect(screen.getByText("You don't have access to the Stock report")).toBeInTheDocument();
+    expect(reportsApi.getStockReport).not.toHaveBeenCalled();
   });
 });

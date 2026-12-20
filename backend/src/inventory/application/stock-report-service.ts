@@ -5,8 +5,9 @@ import { AppError } from '../../errors.js';
 import { csvFile, num, text, type Cell } from '../../platform/text/csv.js';
 import { PAGE_DEFAULT_LIMIT } from '../domain/paging.js';
 import {
-  costHistoryExportSchema, costHistoryReportSchema, endOfKarachiDay, STOCK_REPORT_MAX_ROWS, stockValueQuerySchema,
-  type CostHistoryReportRow, type StockValueLine, type StockValueReport,
+  costHistoryExportSchema, costHistoryReportSchema, endOfKarachiDay, STOCK_REPORT_COLUMNS, STOCK_REPORT_MAX_ROWS, stockReportQuerySchema,
+  stockValueQuerySchema, type CostHistoryReportRow, type StockReport, type StockReportColumn, type StockReportRow, type StockValueLine,
+  type StockValueReport,
 } from '../domain/stock-reports.js';
 import { PgStockReportRepository } from '../persistence/pg-stock-report-repository.js';
 
@@ -30,6 +31,26 @@ const costHistoryCells = (row: CostHistoryReportRow): Cell[] => [
   text(row.return_number), text(row.supplier_name), text(row.location_name), num(row.stock_before), num(row.avg_before), num(row.quantity),
   num(row.unit_rate), num(row.avg_after), text(row.actor_name),
 ];
+
+const REPORT_HEADERS = ['item_code', 'item_name', 'category', 'location', 'unit', ...STOCK_REPORT_COLUMNS, 'in_transit', 'rate', 'rate_source',
+  ...STOCK_REPORT_COLUMNS.map(column => `${column}_rs`)];
+const reportCells = (row: StockReportRow): Cell[] => [
+  text(row.item_code), text(row.item_name), text(row.category_name), text(row.location_name), text(row.base_uom),
+  ...STOCK_REPORT_COLUMNS.map(column => num(row.quantity[column])), num(row.in_transit), num(row.unit_cost ?? null), text(row.cost_source ?? null),
+  ...STOCK_REPORT_COLUMNS.map(column => num(row.value?.[column] ?? null)),
+];
+
+/** "-12.50" → -1250n (paisa); the Rs columns are numeric(20,2) text. */
+const paisa = (value: string) => {
+  const negative = value.startsWith('-');
+  const [whole, fraction = ''] = value.replace('-', '').split('.');
+  const amount = BigInt(whole!) * 100n + BigInt(fraction.padEnd(2, '0').slice(0, 2));
+  return negative ? -amount : amount;
+};
+const rupees = (amount: bigint) => {
+  const absolute = amount < 0n ? -amount : amount;
+  return `${amount < 0n ? '-' : ''}${absolute / 100n}.${String(absolute % 100n).padStart(2, '0')}`;
+};
 
 /** Mahir 6.1 stock reports (docs/engineering/mahir-6.1-stock-value-contract.md): permission, then query, then read. */
 export class StockReportService {
@@ -58,6 +79,34 @@ export class StockReportService {
   async stockValueCsv(context: unknown, rawQuery: unknown): Promise<{ filename: string; body: string }> {
     const report = await this.stockValue(context, rawQuery);
     return { filename: 'stock-value.csv', body: csvFile(STOCK_VALUE_COLUMNS, report.lines.map(stockValueCells)) };
+  }
+
+  /** Mahir 6.2 Stock report (contract D-1..D-6): stock.view and item.cost.view, as Stock value. */
+  async stockReport(context: unknown, rawQuery: unknown): Promise<StockReport> {
+    const auth = requirePermission(context, 'stock.view');
+    requirePermission(auth, 'item.cost.view');
+    const query = stockReportQuerySchema.parse(rawQuery ?? {});
+    const to = endOfKarachiDay(query.date_to);
+    if (to.getTime() - 24 * 60 * 60 * 1000 > this.now().getTime()) {
+      throw new z.ZodError([{ code: 'custom', path: ['date_to'], message: 'date_to must not be in the future', input: query.date_to }]);
+    }
+    const from = new Date(Date.parse(`${query.date_from}T00:00:00+05:00`));
+    const rows = await this.repository().stockReport(query, from, to, true, STOCK_REPORT_MAX_ROWS, auth);
+    if (rows.length > STOCK_REPORT_MAX_ROWS) throw tooLarge();
+    const sums = new Map<StockReportColumn, bigint>(STOCK_REPORT_COLUMNS.map(column => [column, 0n]));
+    for (const row of rows) for (const column of STOCK_REPORT_COLUMNS) if (row.value) sums.set(column, sums.get(column)! + paisa(row.value[column]));
+    return {
+      date_from: query.date_from, date_to: query.date_to, view: query.view ?? 'ITEM', rows,
+      totals: {
+        value: Object.fromEntries(STOCK_REPORT_COLUMNS.map(column => [column, rupees(sums.get(column)!)])) as Record<StockReportColumn, string>,
+        no_rate_rows: rows.filter(row => !row.value).length,
+      },
+    };
+  }
+
+  async stockReportCsv(context: unknown, rawQuery: unknown): Promise<{ filename: string; body: string }> {
+    const report = await this.stockReport(context, rawQuery);
+    return { filename: 'stock-report.csv', body: csvFile(REPORT_HEADERS, report.rows.map(reportCells)) };
   }
 
   private costAuth(context: unknown): { auth: AuthContext; withGrNumber: boolean } {

@@ -1,5 +1,6 @@
 import { apiClient, downloadCsv } from '../../../lib/api-client';
 import { getPage, queryString, type PageResult } from '../../../lib/paging';
+import type { StockReport, StockReportFilters } from './types';
 import type { CostHistoryFilters, CostHistoryRow, CostHistoryUser, StockValueFilters, StockValueReport } from './types';
 
 /** Mahir 6.1 API client (docs/engineering/mahir-6.1-stock-value-contract.md 2): reads only. */
@@ -23,4 +24,12 @@ export function downloadCostHistoryCsv(filters: CostHistoryFilters): Promise<{ b
 
 export function listCostHistoryUsers(): Promise<CostHistoryUser[]> {
   return apiClient.get<CostHistoryUser[]>(`${BASE}/cost-history/users`);
+}
+
+export function getStockReport(filters: StockReportFilters): Promise<StockReport> {
+  return apiClient.get<StockReport>(`${BASE}/stock-report${queryString({ ...filters })}`);
+}
+
+export function downloadStockReportCsv(filters: StockReportFilters): Promise<{ blob: Blob; filename: string }> {
+  return downloadCsv(`${BASE}/stock-report/export.csv${queryString({ ...filters })}`, 'stock-report.csv');
 }
