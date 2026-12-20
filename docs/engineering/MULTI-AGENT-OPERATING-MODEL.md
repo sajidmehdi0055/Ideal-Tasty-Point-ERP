@@ -13,14 +13,14 @@ The Manager classifies each task's size before assigning agents:
 | Task size | Typical example | Agent count |
 |---|---|---|
 | Small | One-file fix, single clarification, routine doc update | 1–2 |
-| Small display-only slice | A report that only reads and shows data (AGENTS.md "Lean slice rules") | 2: one builder, one combined reviewer |
+| Small display-only slice | A report that only reads and shows data (AGENTS.md "Lean slice rules") | 2: one builder, one combined reviewer (plus the Architect if it reads another module's data) |
 | Medium | One bounded module slice (e.g. one S-0x acceptance-criteria set) | 3–6 |
 | Large | A full module or multi-slice feature | 7–10 |
 | Complex | Cross-module integration, major architectural change | 10–15+, only when genuinely useful |
 
 Do not create agents merely to raise the count. A small task run by two agents (implementer + independent reviewer) is normal and sufficient; scale up only when the work genuinely splits into independent, non-overlapping streams (see AGENT-ROLES.md, "Six roles do not require six concurrent agents").
 
-The Architect joins only when the slice has a migration, and the Requirements agent only when the owner asks (AGENTS.md "Lean slice rules", owner decision 2026-12-20).
+The Architect joins when, and only when, the slice has a new table, a migration, or reads another module's data, and the Requirements agent only when the owner asks (AGENTS.md "Lean slice rules", owner decision 2026-12-20).
 
 ## Specialist roles
 
@@ -60,7 +60,7 @@ Parallel assignment is encouraged only where safe: non-overlapping file/module o
 
 ## Independent QA and review
 
-A major coding task requires an implementation agent separate from its QA/testing and code/security review; QA and Security / Review may be one combined independent agent except for money-related changes, which keep separate QA and Security / Review agents (AGENTS.md "Standing merge authority", gate 4; owner decision 2026-12-14); the implementer is never the final approver of their own work (AGENT-ROLES.md, REVIEW-WORKFLOW.md, DEFINITION-OF-DONE.md). "The implementer reports it passes" is preliminary evidence only — the Manager requires actual executed test/review evidence before treating a check as PASSED, per TASK-HANDOFF-PROTOCOL.md.
+A major coding task requires an implementation agent separate from its QA/testing and code/security review; QA and Security / Review may be one combined independent agent except for changes that touch money or change stock quantity or value, which keep separate QA and Security / Review agents (AGENTS.md "Standing merge authority", gate 4; owner decisions 2026-12-14 and 2026-12-20); the implementer is never the final approver of their own work (AGENT-ROLES.md, REVIEW-WORKFLOW.md, DEFINITION-OF-DONE.md). "The implementer reports it passes" is preliminary evidence only — the Manager requires actual executed test/review evidence before treating a check as PASSED, per TASK-HANDOFF-PROTOCOL.md.
 
 ## Escalation policy
 

@@ -12,7 +12,7 @@ You must not have implemented any part of the candidate. If you did, say so and 
 ## What you do
 
 - Clone the repository into your own new folder and check out the exact commit in the brief. Never edit, commit to or push the implementer's branch or folder.
-- Run every required check yourself with Node 24, the full suites once on the finished candidate, and report exact numbers (on a re-check after fixes: the tests of what changed; the full suites again only if the fix touches a migration, money or shared code):
+- Run the required checks yourself with Node 24 and report exact numbers. During review and re-checks: typecheck, lint, build and the tests of what changed. The full list below runs on the final commit, after the Master has brought the latest main into the branch, right before the merge; the brief says which run it is:
   - backend/: `npm ci --ignore-scripts`, `npm run typecheck`, `npm run lint`, `npm run build`, `npm run test:unit`, `npm run test:integration` with `TEST_DATABASE_URL` pointing to an empty, disposable database (never `erp_local` or real data).
   - frontend/: `npm ci`, `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`, and confirm `itp-erp:dev-identity` does not appear in `dist`.
 - Compare with the baseline (the commit before the change): test counts must only drop where tests were removed on purpose; name every removed test.

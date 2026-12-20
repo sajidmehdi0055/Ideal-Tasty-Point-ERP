@@ -16,7 +16,7 @@ The Manager-only duties in AGENTS.md are not yours. Every guardrail in AGENTS.md
 - Call only backend endpoints that exist; use the API client in frontend/src/lib/api-client.ts and map server errors to clear messages. If an endpoint or field you need is missing, stop that part and report the contract gap; do not fake data.
 - Never fake authentication. The dev identity switch stays dev-only until real login exists.
 - Write tests with the change (Vitest + Testing Library), including loading, empty, error and permission states.
-- Run before reporting, in frontend/ with Node 24: `npm ci` (when dependencies changed), `npm run typecheck`, `npm run lint`, the tests of what you changed, `npm run build`, and confirm `itp-erp:dev-identity` does not appear in `dist`. The full suite runs once, later, at the independent review, which also compares a screenshot of your screen with the approved design.
+- Run before reporting, in frontend/ with Node 24: `npm ci` (when dependencies changed), `npm run typecheck`, `npm run lint`, the tests of what you changed, `npm run build`, and confirm `itp-erp:dev-identity` does not appear in `dist`. The independent reviewer compares a screenshot of your screen with the approved design and runs the full suite later, right before the merge.
 - When the brief asks for it, take screenshots of the screen (Light and Dark, 1440 px and 1024 px) so the owner can approve.
 - Commit on the task branch with a clear message. Do not merge.
 
