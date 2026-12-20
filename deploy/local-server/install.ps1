@@ -298,6 +298,7 @@ try {
         if (-not $Bundle) { throw "No program in $($paths.App). Give the bundle: -Bundle E:\itp-erp.bundle -ExpectedCommit <id from the Master>" }
         if (-not (Test-Path -LiteralPath $Bundle -PathType Leaf)) { throw "Bundle not found: $Bundle" }
         if (-not $ExpectedCommit) { throw '-ExpectedCommit is required with -Bundle: the full commit id the Master sent you separately from the bundle file.' }
+        $Bundle = (Resolve-Path -LiteralPath $Bundle).ProviderPath
         Assert-ItpBundleCommit $gitCmd.Source $Bundle $Branch $ExpectedCommit
         # 'git bundle verify' needs a repository to run in (outside one it fails with
         # "need a repository to verify a bundle"), so verify inside a fresh empty one.
