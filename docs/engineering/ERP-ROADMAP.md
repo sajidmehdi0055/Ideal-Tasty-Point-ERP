@@ -139,14 +139,14 @@ Record: [2026-12-17-mahir-a-to-z-parity.md](../decisions/2026-12-17-mahir-a-to-z
 | 3 Menu | Variants and categories; deal wizard; add-ons studio; food timing; menu changes and undo; bulk edit, price groups; export / import; QR menu | Medium | Planned |
 | 4 Ingredients, purchase, stock | Price and average cost; reorder levels; purchase (discount, tax, payment, document); purchase demand; PO and return; supplier payment, price list, standing orders; issuance and department status; adjustment reasons; closing inventory and reconciliation | Large | Planned |
 | 5 Recipe, production, wastage | Order-type recipe lines (packing); recipe groups, copy, scale, import; batch waste % and unit cost; production types; wastage; expiry labels. Owner recipe approval kept (PKQ-89); stock reduced on Ready (PKQ-100) | Large | Planned |
-| — Store trial | After Phases 1, 2, 4 and 5 (PKQ-88); installation on the server PC needs owner approval | — | — |
+| — Store trial | After Phases 1, 2, 4 and 5 (PKQ-88) and the first owner dashboard DASH-1 (PKQ-82); installation on the server PC needs owner approval | — | — |
 | 6 Inventory reports | Stock with value; daily movement and variance; food cost & margin; usage; low stock | Medium | Planned |
 | 7 User rights | About 450 rights; roles screen; map old roles; who can do what; devices and sessions | Medium | Planned |
 | 8 Sales reports | Z-report and registers; date / invoice / order type / cashier / shift; item / category / department; hourly; rider and kitchen timing; cancelled, discount; menu engineering | Large | Planned |
 | 9 Customers, discounts, tables, riders | Groups, loyalty, wallet, membership; offers, vouchers; complaints, reviews; floors, split / merge, reservations; rider hub | Large | Planned |
 | 10 Expenses and accounting | Full accounting (PKQ-95 DEFAULT): COA, 9 voucher types, cash / bank book, ledger, trial balance, P&L, balance sheet, PDC, fiscal year close | Largest | Planned |
 | 11 Staff and settings | Employees; tax, invoice scheme, printers; POS settings; FBR on / off (PKQ-96); WhatsApp (PKQ-97, ask again); audit screens | Medium | Planned |
-| 12 Dashboard, apps, AI | Owner dashboard; rider, waiter, owner, customer apps (last, PKQ-94); AI assistant (needs a new decision: AI was removed by ADR-0013) | Large | Planned |
+| 12 Dashboard, apps, AI | Owner dashboard (its first version, DASH-1, comes before the store trial: PKQ-82); rider, waiter, owner, customer apps (last, PKQ-94); AI assistant (needs a new decision: AI was removed by ADR-0013) | Large | Planned |
 
 **Mapping of the old Part C slices:** UX-1 and POS-7 → Phase 1 (1.1 to 1.8) and Phase 2.1 · UX-2 → each phase's screens · POS-8 (stock count on buttons) → Phase 3 / 4 · CID-1 (caller ID) → Phase 1.2 area, needs its own owner approval · CRM-1 → Phase 9 · POS-6 (stock from sales) → done earlier; extended in Phase 5 · PUR-1 / PUR-2 → removed with the Purchaser module (PKQ-86); purchase screens come in Phase 4 · Installation → before the trial.
 
