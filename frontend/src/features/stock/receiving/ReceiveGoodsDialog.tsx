@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import type { ItemLevels } from '../../items/types';
 import { Badge, Button, Input, Modal, Select, useToast } from '../../../design-system/components';
 import { CircleAlertIcon, InfoIcon, PlusIcon } from '../../../design-system/icons';
@@ -7,6 +7,7 @@ import { INACTIVE_MASTER_MESSAGES, inactiveMasterMessage } from '../../../lib/in
 import { formatQuantity, isValidCalendarDate, karachiToday, unitLabel } from '../../../lib/format';
 import type { Item } from '../../items/types';
 import type { ItemLookup } from '../item-lookup';
+import { AgreedRateNote, useAgreedRatePrefill, useAgreedRates } from '../../purchasing/price-list/agreed-rate';
 import { codeSuffix, describeStockError } from '../format';
 import { ItemPicker } from '../ledger/ItemPicker';
 import { locationPath, orderLocationTree } from '../locations-tree';
@@ -30,8 +31,10 @@ import {
   EMPTY_BILL_FORM,
   formatPlainDate,
   formatRs,
+  lineAmount,
   lineIndexFromMessage,
   multiplyQuantities,
+  RATE_LOOKUP_DEBOUNCE_MS,
   type BillErrors,
   type BillForm,
 } from './helpers';
@@ -153,6 +156,8 @@ export function ReceiveGoodsDialog({
   const [billNo, setBillNo] = useState('');
   const [directLines, setDirectLines] = useState<DirectLine[]>(() => [newDirectLine()]);
   const [typedInputs, setTypedInputs] = useState<Record<string, Partial<PoLineInput>>>({});
+  /** Mahir 4.4 Part B: agreed rates put into untouched PO-line rate fields (not typed, so the line stays untouched). */
+  const [agreedFill, setAgreedFill] = useState<Record<string, string>>({});
   const [errors, setErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState<string>();
   const [submitting, setSubmitting] = useState(false);
@@ -272,6 +277,7 @@ export function ReceiveGoodsDialog({
     setPoId('');
     setPo(null);
     setTypedInputs({});
+    setAgreedFill({});
     setSupplierId('');
     setDirectLines([newDirectLine()]);
     clearErrors();
@@ -281,6 +287,7 @@ export function ReceiveGoodsDialog({
     setPoId(id);
     setPo(id ? { status: 'loading' } : null);
     setTypedInputs({});
+    setAgreedFill({});
     setSupplierId('');
     clearErrors();
   }
@@ -325,10 +332,28 @@ export function ReceiveGoodsDialog({
     const inputs: Record<string, PoLineInput> = {};
     for (const poLine of order?.lines ?? []) {
       const typed = typedInputs[poLine.id] ?? {};
-      inputs[poLine.id] = { quantity: typed.quantity ?? '', rate: typed.rate ?? '' };
+      inputs[poLine.id] = { quantity: typed.quantity ?? '', rate: typed.rate ?? agreedFill[poLine.id] ?? '' };
     }
     return inputs;
-  }, [order, typedInputs]);
+  }, [order, typedInputs, agreedFill]);
+
+  // Mahir 4.4 Part B (contract 5, D-6, D-7): the agreed rate of the chosen supplier fills an empty rate field once.
+  const agreed = useAgreedRates(supplierId, mode === 'direct' ? directLines.map(line => line.packId) : (order?.lines ?? []).map(line => line.pack_variant_id));
+  const fillRate = useCallback(
+    (slot: string, rate: string) => {
+      if (mode === 'direct') setDirectLines(lines => lines.map(line => (line.key === slot && !line.rate.trim() ? { ...line, rate } : line)));
+      else setAgreedFill(current => ({ ...current, [slot]: rate }));
+    },
+    [mode],
+  );
+  useAgreedRatePrefill(
+    supplierId,
+    agreed,
+    mode === 'direct'
+      ? directLines.map(line => ({ slot: line.key, packId: line.packId, rate: line.rate }))
+      : (order?.lines ?? []).map(line => ({ slot: line.id, packId: line.pack_variant_id, rate: poInputs[line.id]?.rate ?? '' })),
+    fillRate,
+  );
 
   const location = locationById.get(locationId);
   const locationLabel = location ? locationPath(location, locationById) : '';
@@ -409,7 +434,8 @@ export function ReceiveGoodsDialog({
       for (const poLine of order.lines) {
         const input = poInputs[poLine.id];
         const hasQuantity = Boolean(input?.quantity.trim());
-        const hasRate = Boolean(input?.rate.trim());
+        // Only a typed rate touches a line: an agreed rate put in by the form does not ask for a quantity.
+        const hasRate = Boolean(typedInputs[poLine.id]?.rate?.trim());
         if (!hasQuantity && !hasRate) continue;
         const errs: LineErrors = {};
         const quantity = checkPositiveDecimal(input?.quantity ?? '', 'Enter the quantity received, or clear the rate.');
@@ -813,6 +839,7 @@ export function ReceiveGoodsDialog({
                   packs={packs}
                   errors={errors.line?.[line.key]}
                   canRemove={directLines.length > 1}
+                  agreedRate={line.packId ? agreed?.get(line.packId) : undefined}
                   disabled={submitting}
                   onItem={item => chooseItem(line.key, item)}
                   onChange={patch => updateDirectLine(line.key, patch)}
@@ -863,6 +890,7 @@ export function ReceiveGoodsDialog({
                     items={items}
                     packs={packs}
                     errors={errors.line?.[poLine.id]}
+                    agreedRate={agreed?.get(poLine.pack_variant_id)}
                     disabled={submitting}
                     onChange={patch => setPoInput(poLine.id, patch)}
                   />
@@ -914,13 +942,22 @@ interface DirectLineRowProps {
   packs: PackLookup;
   errors: LineErrors | undefined;
   canRemove: boolean;
+  /** Mahir 4.4 Part B: the supplier's agreed rate of this pack, when the user may see it. */
+  agreedRate: string | undefined;
   disabled: boolean;
   onItem: (item: Item | null) => void;
   onChange: (patch: Partial<DirectLine>) => void;
   onRemove: () => void;
 }
 
-function DirectLineRow({ index, line, packs, errors, canRemove, disabled, onItem, onChange, onRemove }: DirectLineRowProps) {
+/** The pack unit's name ("kg", "BAG") for the agreed-rate note. */
+function packUnitName(packs: PackLookup, packId: string): string {
+  if (packs.state.status !== 'live') return 'pack';
+  const pack = packs.state.packs.find(candidate => candidate.id === packId);
+  return (pack && packs.state.uoms.get(pack.pack_uom_id)?.name) ?? 'pack';
+}
+
+function DirectLineRow({ index, line, packs, errors, canRemove, agreedRate, disabled, onItem, onChange, onRemove }: DirectLineRowProps) {
   const unit = line.item ? unitLabel(line.item.base_uom) : '';
   const choices = line.item ? packs.activePacksFor(line.item) : [];
   const pack = choices.find(candidate => candidate.id === line.packId);
@@ -978,6 +1015,7 @@ function DirectLineRow({ index, line, packs, errors, canRemove, disabled, onItem
         />
       </div>
       <LineAmount quantity={line.quantity} rate={line.rate} />
+      <AgreedRateNote agreed={agreedRate} typed={line.rate} quantity={line.quantity} unit={packUnitName(packs, line.packId)} where="bill" />
       {line.item ? (
         <LineCostHints itemId={line.item.id} brandId={pack?.brand_id ?? ''} packId={pack?.id ?? ''} rate={line.rate} unit={unit} />
       ) : null}
@@ -996,11 +1034,12 @@ interface PoLineRowProps {
   items: ItemLookup;
   packs: PackLookup;
   errors: LineErrors | undefined;
+  agreedRate: string | undefined;
   disabled: boolean;
   onChange: (patch: Partial<PoLineInput>) => void;
 }
 
-function PoLineRow({ line, input, items, packs, errors, disabled, onChange }: PoLineRowProps) {
+function PoLineRow({ line, input, items, packs, errors, agreedRate, disabled, onChange }: PoLineRowProps) {
   const name = items.nameOf(line.item_id);
   const unit = items.unitOf(line.item_id);
   const ordered = parseQuantity(line.ordered_quantity) ?? 0n;
@@ -1063,6 +1102,7 @@ function PoLineRow({ line, input, items, packs, errors, disabled, onChange }: Po
         />
       </div>
       <LineAmount quantity={input?.quantity ?? ''} rate={input?.rate ?? ''} />
+      <AgreedRateNote agreed={agreedRate} typed={input?.rate ?? ''} quantity={input?.quantity ?? ''} unit={packUnitName(packs, line.pack_variant_id)} where="bill" />
       <LineCostHints itemId={line.item_id} brandId={line.brand_id} packId={line.pack_variant_id} rate={input?.rate ?? ''} unit={unit} />
       {after !== null ? (
         <p className="flex flex-wrap items-center gap-2 text-xs text-ink-secondary" data-testid={`po-line-after-${line.id}`}>
@@ -1084,13 +1124,6 @@ function PoLineRow({ line, input, items, packs, errors, disabled, onChange }: Po
   );
 }
 
-/** D-2 line amount: round(pack_quantity × rate, 6), or null while either is not a valid number. */
-function lineAmount(quantity: string, rate: string): bigint | null {
-  const packs = checkPositiveDecimal(quantity, '');
-  const perPack = checkPositiveDecimal(rate, '');
-  return 'value' in packs && 'value' in perPack ? multiplyQuantities(packs.value, perPack.value) : null;
-}
-
 /** Mahir 4.2 F-1: the line's Amount (packs × rate) while typing. */
 function LineAmount({ quantity, rate }: { quantity: string; rate: string }) {
   const amount = lineAmount(quantity, rate);
@@ -1104,7 +1137,7 @@ function LineAmount({ quantity, rate }: { quantity: string; rate: string }) {
 }
 
 /** The rate badge reads the last rate this long after the pack is chosen (contract F-4: fetched once per pack, debounced). */
-export const RATE_LOOKUP_DEBOUNCE_MS = 300;
+export { RATE_LOOKUP_DEBOUNCE_MS };
 
 type Lookup<T> = { status: 'idle' | 'loading' } | { status: 'error' } | { status: 'live'; value: T };
 

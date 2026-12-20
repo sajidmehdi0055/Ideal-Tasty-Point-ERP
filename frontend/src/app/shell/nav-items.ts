@@ -90,6 +90,8 @@ export const NAV_SECTIONS: NavSection[] = [
         badgeNoun: 'waiting',
         notLanding: true,
       },
+      // Mahir 4.4 Part B (contract 5, 6): the Accountant sees it read-only.
+      { to: '/price-list', label: 'Price list', pending: false, icon: ClipboardPenIcon, permissions: ['supplier.price.view'] },
       {
         to: '/purchases',
         label: 'Purchases & Rates',

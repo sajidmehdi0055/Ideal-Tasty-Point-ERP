@@ -15,6 +15,8 @@ const loaders = {
   purchasing: () => import('../features/purchasing'),
   // Mahir 4.4 (docs/engineering/mahir-4.4-supplier-ledger-contract.md 7): balances, statement and payments share a chunk.
   supplierLedger: () => import('../features/purchasing/supplier-ledger'),
+  // Mahir 4.4 Part B (docs/engineering/mahir-4.4b-price-list-contract.md 5).
+  priceList: () => import('../features/purchasing/price-list'),
   locations: () => import('../features/stock/locations/StockLocationsPage'),
   ledger: () => import('../features/stock/ledger/StockLedgerPage'),
   receiving: () => import('../features/stock/receiving/GoodsReceivingPage'),
@@ -91,6 +93,7 @@ export const Screens = {
   SupplierBalancesPage: screen('supplierLedger', 'SupplierBalancesPage'),
   SupplierStatementPage: screen('supplierLedger', 'SupplierStatementPage'),
   SupplierPaymentsPage: screen('supplierLedger', 'SupplierPaymentsPage'),
+  PriceListPage: screen('priceList', 'PriceListPage'),
   StockLocationsPage: screen('locations', 'StockLocationsPage'),
   StockLedgerPage: screen('ledger', 'StockLedgerPage'),
   GoodsReceivingPage: screen('receiving', 'GoodsReceivingPage'),
@@ -158,6 +161,7 @@ const PRELOAD: [RegExp, LoaderKey][] = [
   [/^\/catalog-settings/, 'catalog'],
   [/^\/suppliers/, 'suppliers'],
   [/^\/supplier-(balances|payments)/, 'supplierLedger'],
+  [/^\/price-list/, 'priceList'],
   [/^\/(purchases|purchase-orders)/, 'purchasing'],
   [/^\/stock\/locations/, 'locations'],
   [/^\/stock\/ledger/, 'ledger'],

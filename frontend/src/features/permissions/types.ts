@@ -18,7 +18,7 @@ export const STATION_KDS_ONLY_HINT = 'Department screens can only have Kitchen s
  * them for any other role or user (400 MANAGER_ONLY_PERMISSION); the catalog it sends does not mark them, so this
  * list mirrors backend OWNER_MANAGER_ONLY_CODES (identity/domain/permissions.ts).
  */
-export const OWNER_MANAGER_ONLY_CODES: ReadonlySet<PermissionCode> = new Set<PermissionCode>(['purchase.return']);
+export const OWNER_MANAGER_ONLY_CODES: ReadonlySet<PermissionCode> = new Set<PermissionCode>(['purchase.return', 'supplier.price.manage']);
 export function ownerManagerOnlyBlocks(role: Role, code: PermissionCode): boolean {
   return OWNER_MANAGER_ONLY_CODES.has(code) && role !== 'OWNER' && role !== 'MANAGER';
 }

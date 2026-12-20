@@ -77,6 +77,7 @@ function SignedInApp() {
           <Route path="/supplier-balances" element={<Screens.SupplierBalancesPage />} />
           <Route path="/supplier-balances/:supplierId" element={<Screens.SupplierStatementPage />} />
           <Route path="/supplier-payments" element={<Screens.SupplierPaymentsPage />} />
+          <Route path="/price-list" element={<Screens.PriceListPage />} />
           <Route path="/purchases" element={<Screens.PurchasesPage />} />
           <Route path="/purchase-orders" element={<Screens.PurchaseOrdersPage />} />
           <Route path="/purchase-orders/:id" element={<Screens.PurchaseOrderDetailPage />} />

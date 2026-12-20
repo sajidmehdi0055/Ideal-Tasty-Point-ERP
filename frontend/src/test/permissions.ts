@@ -95,6 +95,9 @@ export const REQUIRES: Record<PermissionCode, PermissionCode[]> = {
   'supplier.payment.clear': ['supplier.payment.view'],
   'supplier.payment.reverse': ['supplier.payment.view'],
   'supplier.balance.total': ['supplier.payment.record'],
+  // Mahir 4.4 Part B (docs/engineering/mahir-4.4b-price-list-contract.md 6).
+  'supplier.price.view': ['purchase.view'],
+  'supplier.price.manage': ['supplier.price.view'],
   'pos.writeoff.alert': ['pos.rider.view'],
   'pos.refund.cash_alert': ['pos.order.view'],
 };
@@ -134,6 +137,8 @@ export const PERMISSION_CATALOG: CatalogEntry[] = [
   entry('Supplier payments', 'supplier.balance.view', 'See supplier balances and statements, with CSV'),
   entry('Supplier payments', 'supplier.payment.approve', 'Approve or reject supplier payments and reversals', true),
   entry('Supplier payments', 'supplier.opening.manage', "Enter and correct a supplier's opening balance", true),
+  entry('Price list', 'supplier.price.view', 'See the price list and the agreed rate in PO, receiving and rate comparison'),
+  entry('Price list', 'supplier.price.manage', 'Set, change and stop an agreed rate'),
   entry('Locations', 'location.view', 'List stock locations'),
   entry('Locations', 'location.manage', 'Create and edit locations'),
   entry('Locations', 'location.deactivate', "Change a location's active status", true),
@@ -241,6 +246,8 @@ export const CASHIER_CODES: PermissionCode[] = [
 export const ACCOUNTANT_CODES: PermissionCode[] = [
   'supplier.payment.record', 'supplier.payment.view', 'supplier.payment.clear', 'supplier.payment.reverse', 'supplier.balance.total', 'supplier.balance.view',
   'item.view', 'uom.view', 'brand.view', 'pack_variant.view', 'supplier.view', 'location.view', 'purchase.view', 'receipt.view', 'pos.report.view',
+  // Mahir 4.4 Part B (contract 6).
+  'supplier.price.view',
 ];
 
 /** POS-2 4.1 Department screen (STATION) starting values: only kds.* codes, ever (4.3). */

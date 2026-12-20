@@ -115,6 +115,7 @@ describe('Roles & permissions — the matrix', () => {
       'Purchase orders',
       'Receiving',
       'Supplier payments',
+      'Price list',
       'Locations',
       'Stock',
       'Transfers',
