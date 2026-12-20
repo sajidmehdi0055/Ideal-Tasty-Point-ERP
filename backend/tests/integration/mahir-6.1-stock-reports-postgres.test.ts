@@ -281,7 +281,7 @@ describe('Average cost history', () => {
     expect(perItem[0].supplier_name).toBe(rows[0]!.supplier_name);
   });
 
-  it('a day runs from 12 to 12 in Karachi (PKQ-154)', async () => {
+  it('a day runs from 12 to 12 in Karachi (PKQ-155)', async () => {
     const { item, line } = await product();
     await receive([line('1', '10')]);
     const shift = (time: string) => raw('UPDATE item_cost_history SET created_at = $2 WHERE item_id = $1', [item.id, time]);

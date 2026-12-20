@@ -1,6 +1,6 @@
 import { addDays } from '../../../lib/format';
 
-/** The ready periods of the stock reports: calendar days, Asia/Karachi (PKQ-154). A week starts on Monday. */
+/** The ready periods of the stock reports: calendar days, Asia/Karachi (PKQ-155). A week starts on Monday. */
 export const PERIODS = [
   { value: 'LAST_7', label: 'Last 7 days' },
   { value: 'TODAY', label: 'Today' },
