@@ -54,6 +54,11 @@ export const REJECTED = payment({
 });
 export const COUNTED = payment({ id: 'sp-15', number: 'SP-000015', amount: '50000.00', state: 'COUNTED', counted_on: '2026-12-15', allowed: { ...NOT_ALLOWED, reverse: true } });
 
+export const REVERSAL_WAITING = payment({
+  id: 'sp-12', number: 'SP-000012', amount: '60000.00', state: 'REVERSAL_WAITING', counted_on: '2026-12-08',
+  reversal: { id: 'rev-12', reason: 'Ghalat supplier', by: 'Hina Malik', at: '2026-12-20T08:00:00Z', reversed_at: null },
+});
+
 export const SUMMARY: PaymentSummary = {
   waiting: { count: 2, amount: '65000.00' },
   cheques: { count: 2, amount: '125000.00' },

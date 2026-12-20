@@ -43,6 +43,20 @@ export function FilterLabel({ label, children, className = '' }: { label: string
   );
 }
 
+/** A tile's number that opens its list: the whole tile is the button (the tile is the positioned box). */
+export function TileButton({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      onClick={onClick}
+      className="text-left after:absolute after:inset-0 after:rounded-card hover:underline hover:underline-offset-4 focus-visible:outline-none focus-visible:after:outline focus-visible:after:outline-2 focus-visible:after:outline-focus"
+    >
+      {children}
+    </button>
+  );
+}
+
 /** Pressed / not pressed buttons of the payment form ("Kya hua", "Tareeqa"). */
 export function ChoiceGroup<T extends string>({
   label,

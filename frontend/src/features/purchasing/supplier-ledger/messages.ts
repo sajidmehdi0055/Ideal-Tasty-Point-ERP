@@ -6,7 +6,7 @@ import { describeStockError } from '../../stock/format';
 import { isNegativeQuantity } from '../../stock/quantity';
 import { formatPlainDate, formatRsText } from '../../stock/receiving/helpers';
 import { PAYMENT_METHOD_LABELS } from '../../stock/receiving/types';
-import type { PaymentRow, PaymentState, StatementLine, StatementLineKind } from './types';
+import type { PaymentRow, PaymentState, StatementAnswer, StatementLine, StatementLineKind } from './types';
 
 /* Texts of Mahir 4.4 (owner-approved pictures docs/design/mahir-4.4/*.dc.html; contract 5 for the codes). */
 
@@ -28,6 +28,15 @@ export const LINE_LABELS: Record<StatementLineKind, string> = {
   PAYMENT: 'Payment',
   REVERSAL: 'Ulti entry',
 };
+
+export const OPENING_AFTER_FIRST = 'Purana baqaya ki tareekh pehle bill ke baad ki hai: check karein, kahin do dafa na gina jaye.';
+
+/** A waiting reversal stays in the balance (D-4); the other waiting entries are not in it. */
+export function splitPending(statement: Pick<StatementAnswer, 'pending' | 'reversals_waiting'>): { pending: PaymentRow[]; reversals: PaymentRow[] } {
+  const waiting = statement.pending.filter(row => row.state !== 'REVERSAL_WAITING');
+  const reversals = statement.reversals_waiting ?? statement.pending.filter(row => row.state === 'REVERSAL_WAITING');
+  return { pending: waiting, reversals };
+}
 
 export const MONEY_BACK = 'Supplier ne wapas diya';
 
@@ -96,6 +105,7 @@ const CODES: Record<string, string> = {
   SUPPLIER_EXPORT_TOO_LARGE: 'File mein 5000 se zyada lines aa rahi hain. Tareekh ya filter kam karein.',
   STATEMENT_TOO_LARGE: 'Statement mein 5000 se zyada lines hain. Tareekh kam karein.',
   OPENING_CHANGED: 'Is dauran purana baqaya badal gaya. Nayi raqam neeche hai, dekh kar dobara save karein.',
+  OPENING_DATE_INVALID: 'Tareekh 01 Jan 2000 ya us ke baad ki honi chahiye.',
   OPENING_DATE_IN_FUTURE: 'Tareekh aaj ke baad ki nahi ho sakti.',
   APPROVER_NOT_ACCEPTED: 'User name ya password ghalat hai, ya yeh user Owner nahi.',
   APPROVER_PASSWORD_REQUIRED: 'Owner apna password dobara likhe.',

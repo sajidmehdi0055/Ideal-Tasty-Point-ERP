@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Button, ErrorState, Input, LoadingState, NoAccessState, PageIntro, Select } from '../../../design-system/components';
 import { DataCell, DataRow, DataTable, useTableSettings, type ColumnDef } from '../../../design-system/data-table';
@@ -9,20 +9,20 @@ import { useItemLookup } from '../../stock/item-lookup';
 import { formatPlainDate } from '../../stock/receiving/helpers';
 import { usePackLookup } from '../../stock/receiving/pack-lookup';
 import { ReceiptDetailDialog } from '../../stock/receiving/ReceiptDetailDialog';
-import { downloadStatementCsv, getStatement } from './api';
+import { downloadStatementCsv, getOpening, getStatement } from './api';
 import { useAnswer, useRefetchOnFocus } from './hooks';
-import { amountText, balanceWords, lineLabel, methodText, shortDay, STATE_CHIP } from './messages';
+import { amountText, balanceWords, lineLabel, methodText, OPENING_AFTER_FIRST, shortDay, splitPending, STATE_CHIP } from './messages';
 import { OpeningBalanceDialog } from './OpeningBalanceDialog';
-import { ExportButtons, StateChip } from './parts';
+import { ErrorBox, ExportButtons, StateChip } from './parts';
 import { SupplierPaymentDialog } from './SupplierPaymentDialog';
 import { SUPPLIER_PAYMENTS_PATH } from './SupplierPaymentsPage';
 import type { PaymentRow, StatementAnswer, StatementFilters, StatementKindFilter, StatementLine } from './types';
 
 const LINE_COLUMNS: readonly ColumnDef[] = [
   { id: 'date', label: 'Tareekh', required: true, minWidth: 80, defaultWidth: 100 },
-  { id: 'kind', label: 'Kya hua', required: true, minWidth: 140 },
+  { id: 'kind', label: 'Kya hua', required: true, minWidth: 140, defaultWidth: 170 },
   { id: 'number', label: 'Number', minWidth: 114, defaultWidth: 130 },
-  { id: 'details', label: 'Tafseel', minWidth: 140, defaultWidth: 220 },
+  { id: 'details', label: 'Tafseel', minWidth: 160 },
   { id: 'up', label: 'Barha (Rs)', minWidth: 100, defaultWidth: 120, align: 'right' },
   { id: 'down', label: 'Kam hua (Rs)', minWidth: 110, defaultWidth: 130, align: 'right' },
   { id: 'balance', label: 'Baqaya (Rs)', required: true, minWidth: 110, defaultWidth: 130, align: 'right' },
@@ -62,6 +62,46 @@ const broughtForwardTexts = ({ date, balance }: NonNullable<StatementAnswer['bro
 ];
 const totalTexts = (statement: StatementAnswer) => ['Kul', '', '', '', amountText(statement.totals.up), amountText(statement.totals.down), amountText(statement.closing_balance)];
 const pendingTexts = (row: PaymentRow) => [shortDay(row.date), row.number, methodText(row), STATE_CHIP[row.state].label, amountText(row.amount)];
+
+const PENDING_HEADING = 'Abhi baqaya mein shamil nahi';
+const REVERSALS_HEADING = 'Ulti entry ka intezar (abhi baqaya mein shamil hai)';
+
+/** Waiting payments and cheques, or waiting reversals, under their own heading. */
+function WaitingTable({ id, heading, rows, settings, linkable }: { id: string; heading: string; rows: PaymentRow[]; settings: ReturnType<typeof useTableSettings>; linkable: boolean }) {
+  return (
+    <section aria-labelledby={id} className="flex flex-col gap-3">
+      <h2 id={id} className="text-base font-bold text-ink">
+        {heading}
+      </h2>
+      <div className="overflow-hidden rounded-card border border-line bg-canvas shadow-card">
+        <DataTable settings={settings} ariaLabel={heading}>
+          {rows.map(row => {
+            const [date, number, method, , amount] = pendingTexts(row);
+            return (
+              <DataRow key={`${row.source}:${row.id}`}>
+                <DataCell className="font-bold">{date}</DataCell>
+                <DataCell>
+                  {row.source === 'PAYMENT' && linkable ? (
+                    <Link to={`${SUPPLIER_PAYMENTS_PATH}?open=${encodeURIComponent(row.id)}`} className="underline underline-offset-2">
+                      {number}
+                    </Link>
+                  ) : (
+                    number
+                  )}
+                </DataCell>
+                <DataCell title={method}>{method}</DataCell>
+                <DataCell>
+                  <StateChip state={row.state} />
+                </DataCell>
+                <DataCell numeric>{amount}</DataCell>
+              </DataRow>
+            );
+          })}
+        </DataTable>
+      </div>
+    </section>
+  );
+}
 
 /** "Dono lag jayein to baqaya Rs 51,600 reh jayega." (the figure is the server's `balance_if_all_count`). */
 export function ifAllCountText(pending: number, balance: string): string {
@@ -103,6 +143,23 @@ function Statement({ supplierId }: { supplierId: string }) {
   const [supplier, setSupplier] = useState<StatementAnswer['supplier'] | null>(null);
   if (statement && statement.supplier !== supplier) setSupplier(statement.supplier);
 
+  // `after_first_entry` comes with the opening balance (GET .../opening), read once there is one.
+  const [afterFirstEntry, setAfterFirstEntry] = useState(false);
+  const openingVersion = statement?.opening?.version_no ?? null;
+  useEffect(() => {
+    if (openingVersion === null) return;
+    let ignore = false;
+    getOpening(supplierId).then(
+      opening => {
+        if (!ignore) setAfterFirstEntry(opening.after_first_entry === true);
+      },
+      () => undefined,
+    );
+    return () => {
+      ignore = true;
+    };
+  }, [supplierId, openingVersion]);
+
   function changed() {
     setDialog(null);
     retry();
@@ -113,7 +170,7 @@ function Statement({ supplierId }: { supplierId: string }) {
       const text = texts[LINE_COLUMNS.findIndex(entry => entry.id === column.id)];
       const opens = column.id === 'number' && line?.receipt_id && can('receipt.view');
       return (
-        <DataCell key={column.id} numeric={column.align === 'right'} title={column.id === 'details' ? text : undefined} className={column.id === 'balance' || column.id === 'date' ? 'font-bold' : ''}>
+        <DataCell key={column.id} numeric={column.align === 'right'} wrap={column.id === 'details'} className={column.id === 'balance' || column.id === 'date' ? 'font-bold' : ''}>
           {opens ? (
             <button
               type="button"
@@ -153,6 +210,9 @@ function Statement({ supplierId }: { supplierId: string }) {
     );
   }
 
+  const split = statement ? splitPending(statement) : null;
+  const openingWarning = statement?.opening?.after_first_entry === true || afterFirstEntry;
+  const waitingCount = split ? split.pending.length + split.reversals.length : 0;
   const rangeText = `${valid.date_from ? formatPlainDate(valid.date_from) : 'Shuru'} se ${valid.date_to ? formatPlainDate(valid.date_to) : 'aaj'} tak · ${KINDS.find(entry => entry.value === (valid.kind ?? ''))!.label}`;
   const noBills = 'Payment kisi khaas bill se nahi jurti, sirf kul baqaya kam hota hai.';
 
@@ -179,9 +239,8 @@ function Statement({ supplierId }: { supplierId: string }) {
                           rows: [...(statement.brought_forward ? [broughtForwardTexts(statement.brought_forward)] : []), ...statement.lines.map(lineTexts)],
                           foot: totalTexts(statement),
                         },
-                        ...(statement.pending.length > 0
-                          ? [{ heading: 'Abhi baqaya mein shamil nahi', columns: printColumns(PENDING_COLUMNS), rows: statement.pending.map(pendingTexts) }]
-                          : []),
+                        ...(split && split.pending.length > 0 ? [{ heading: PENDING_HEADING, columns: printColumns(PENDING_COLUMNS), rows: split.pending.map(pendingTexts) }] : []),
+                        ...(split && split.reversals.length > 0 ? [{ heading: REVERSALS_HEADING, columns: printColumns(PENDING_COLUMNS), rows: split.reversals.map(pendingTexts) }] : []),
                       ],
                     }
                   : null
@@ -200,6 +259,7 @@ function Statement({ supplierId }: { supplierId: string }) {
           </>
         }
       />
+      {openingWarning ? <ErrorBox>{OPENING_AFTER_FIRST}</ErrorBox> : null}
       <form aria-label="Filter" onSubmit={event => event.preventDefault()} className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <Input label="Kab se" type="date" value={from} max={to || undefined} onChange={event => setFrom(event.target.value)} error={rangeError} className="bg-canvas" />
         <Input label="Kab tak" type="date" value={to} onChange={event => setTo(event.target.value)} className="bg-canvas" />
@@ -208,42 +268,15 @@ function Statement({ supplierId }: { supplierId: string }) {
       <section aria-label="Statement" className="overflow-hidden rounded-card border border-line bg-canvas shadow-card">
         {body}
       </section>
-      {statement && statement.pending.length > 0 ? (
-        <section aria-labelledby="statement-pending" className="flex flex-col gap-3">
-          <h2 id="statement-pending" className="text-base font-bold text-ink">
-            Abhi baqaya mein shamil nahi
-          </h2>
-          <div className="overflow-hidden rounded-card border border-line bg-canvas shadow-card">
-            <DataTable settings={pendingSettings} ariaLabel="Intezar mein">
-              {statement.pending.map(row => {
-                const [date, number, method, , amount] = pendingTexts(row);
-                return (
-                  <DataRow key={`${row.source}:${row.id}`}>
-                    <DataCell className="font-bold">{date}</DataCell>
-                    <DataCell>
-                      {row.source === 'PAYMENT' && (can('supplier.payment.view') || can('supplier.payment.record')) ? (
-                        <Link to={`${SUPPLIER_PAYMENTS_PATH}?open=${encodeURIComponent(row.id)}`} className="underline underline-offset-2">
-                          {number}
-                        </Link>
-                      ) : (
-                        number
-                      )}
-                    </DataCell>
-                    <DataCell title={method}>{method}</DataCell>
-                    <DataCell>
-                      <StateChip state={row.state} />
-                    </DataCell>
-                    <DataCell numeric>{amount}</DataCell>
-                  </DataRow>
-                );
-              })}
-            </DataTable>
-          </div>
-        </section>
+      {split && split.pending.length > 0 ? (
+        <WaitingTable id="statement-pending" heading={PENDING_HEADING} rows={split.pending} settings={pendingSettings} linkable={can('supplier.payment.view') || can('supplier.payment.record')} />
+      ) : null}
+      {split && split.reversals.length > 0 ? (
+        <WaitingTable id="statement-reversals" heading={REVERSALS_HEADING} rows={split.reversals} settings={pendingSettings} linkable={can('supplier.payment.view') || can('supplier.payment.record')} />
       ) : null}
       {statement ? (
         <p className="text-[13.5px] text-ink-secondary">
-          {statement.pending.length > 0 ? `${ifAllCountText(statement.pending.length, statement.balance_if_all_count)} ` : ''}
+          {waitingCount > 0 ? `${ifAllCountText(waitingCount, statement.balance_if_all_count)} ` : ''}
           {noBills}
         </p>
       ) : null}
@@ -252,7 +285,7 @@ function Statement({ supplierId }: { supplierId: string }) {
       {dialog === 'opening' && supplier ? <OpeningBalanceDialog supplier={supplier} onSaved={changed} onClose={() => setDialog(null)} /> : null}
       {dialog && typeof dialog === 'object' && dialog.receipt_id && supplier ? (
         <ReceiptDetailDialog
-          summary={{ id: dialog.receipt_id, receipt_date: dialog.date, supplier_name: supplier.name, po_number: null }}
+          summary={{ id: dialog.receipt_id, receipt_date: dialog.kind === 'BILL' || dialog.kind === 'PAID_AT_RECEIVING' ? dialog.date : '', supplier_name: supplier.name, po_number: null }}
           locationLabel="—"
           items={items}
           packs={packs}

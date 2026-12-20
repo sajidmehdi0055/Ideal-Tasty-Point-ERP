@@ -9,7 +9,8 @@ import { renderWithAuth } from '../../../../test/auth';
 import { stubMatchMedia } from '../../../../test/media';
 import * as api from '../api';
 import { SupplierBalancesPage, SupplierPaymentsPage, SupplierStatementPage } from '..';
-import { BALANCES, CHEQUE, COUNTED, KARACHI, NO_OPENING, OPENING, OPTIONS, payment, RECEIVING_CHEQUE, REJECTED, STATEMENT, SUMMARY, WAITING } from './fixtures';
+import { OPENING_AFTER_FIRST } from '../messages';
+import { BALANCES, CHEQUE, COUNTED, KARACHI, REVERSAL_WAITING, NO_OPENING, OPENING, OPTIONS, payment, RECEIVING_CHEQUE, REJECTED, STATEMENT, SUMMARY, WAITING } from './fixtures';
 
 /* Mahir 4.4 (docs/engineering/mahir-4.4-supplier-ledger-contract.md 5–8; pictures Main, Statement, Payment, Payments, Opening). */
 vi.mock('../api');
@@ -31,7 +32,8 @@ function open(route: string, role: Role, permissions?: PermissionCode[]) {
 beforeEach(() => {
   stubMatchMedia({ wide: true, hover: true });
   vi.mocked(api.getBalances).mockResolvedValue(BALANCES);
-  vi.mocked(api.getStatement).mockResolvedValue(STATEMENT);
+  vi.mocked(api.getStatement).mockResolvedValue({ ...STATEMENT, reversals_waiting: [REVERSAL_WAITING], opening: { version_no: 1, amount: '1.00', as_of_date: '2026-12-10' } });
+  vi.mocked(api.getOpening).mockResolvedValue({ ...OPENING, after_first_entry: true });
   vi.mocked(api.getPaymentOptions).mockResolvedValue(OPTIONS);
   vi.mocked(api.getSupplierTotal).mockResolvedValue('171600.00');
   vi.mocked(api.listPayments).mockResolvedValue({ rows: [WAITING, CHEQUE, RECEIVING_CHEQUE, REJECTED, COUNTED], nextCursor: null, summary: SUMMARY });
@@ -49,7 +51,7 @@ describe('Supplier balances', () => {
     const tiles = screen.getByLabelText('Supplier balances ka khulasa');
     expect(tiles).toHaveTextContent('Suppliers ko dena haiRs 364,7503 suppliers');
     expect(tiles).toHaveTextContent('Suppliers se lena haiRs 3,2001 supplier ko zyada diya');
-    expect(tiles).toHaveTextContent('Owner ki OK ka intezarRs 65,0002 payments, baqaya abhi kam nahi hua');
+    expect(tiles).toHaveTextContent('Owner ki OK ka intezarRs 65,0002 entries, OK baqi');
     expect(tiles).toHaveTextContent('Cheque clear hona baqiRs 125,0002 cheque, baqaya abhi kam nahi hua');
     for (const name of ['Supplier', 'Aakhri bill', 'Aakhri payment', 'Intezar mein', 'Baqaya (Rs)']) expect(within(table).getByRole('columnheader', { name })).toBeInTheDocument();
     const first = screen.getByTestId('balance-sup-karachi');
@@ -114,10 +116,16 @@ describe('Statement', () => {
     expect(lines[1]).toHaveTextContent('Maal lete waqt diya');
     expect(lines[3]).toHaveTextContent('Supplier ne wapas diya');
     expect(screen.getByTestId('statement-total')).toHaveTextContent('Kul89,40070,00069,400');
-    const waiting = screen.getByRole('table', { name: 'Intezar mein' });
+    const waiting = screen.getByRole('table', { name: 'Abhi baqaya mein shamil nahi' });
     expect(waiting).toHaveTextContent('SP-000018Cheque · no. 003412Cheque clear hona baqi80,000');
     expect(within(waiting).getByRole('link', { name: 'SP-000018' })).toHaveAttribute('href', '/supplier-payments?open=sp-18');
-    expect(screen.getByText(/Dono lag jayein to supplier se Rs 50,600 lena hoga/)).toBeInTheDocument();
+    expect(screen.getByText(/Yeh sab lag jayein to supplier se Rs 50,600 lena hoga/)).toBeInTheDocument();
+    // A waiting reversal is still in the balance: its own heading, never under "not included" (review M1).
+    const reversals = screen.getByRole('table', { name: 'Ulti entry ka intezar (abhi baqaya mein shamil hai)' });
+    expect(reversals).toHaveTextContent('SP-000012');
+    expect(waiting).not.toHaveTextContent('SP-000012');
+    expect(await screen.findByText(OPENING_AFTER_FIRST)).toBeInTheDocument();
+    expect(api.getOpening).toHaveBeenCalledWith('sup-karachi');
     // Only the Owner writes the opening balance.
     expect(screen.queryByRole('button', { name: 'Purana baqaya' })).not.toBeInTheDocument();
   });
@@ -152,6 +160,21 @@ describe('Statement', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(api.saveOpening).toHaveBeenCalledWith('sup-karachi', { side: 'WE_OWE', amount: '42000.00', as_of_date: '2026-12-01', expected_version: 0 }, expect.any(String));
     expect(api.getStatement).toHaveBeenCalledTimes(2);
+  });
+
+  it('splits the waiting reversals out of an older answer too; an opening date before 2000 is refused at the field', async () => {
+    vi.mocked(api.getStatement).mockResolvedValue({ ...STATEMENT, pending: [...STATEMENT.pending, REVERSAL_WAITING] });
+    vi.mocked(api.getOpening).mockResolvedValue({ ...NO_OPENING, after_first_entry: false });
+    open('/supplier-balances/sup-karachi', 'OWNER');
+    expect(await screen.findByRole('table', { name: 'Ulti entry ka intezar (abhi baqaya mein shamil hai)' })).toHaveTextContent('SP-000012');
+    expect(screen.getByRole('table', { name: 'Abhi baqaya mein shamil nahi' })).not.toHaveTextContent('SP-000012');
+    expect(screen.queryByText(OPENING_AFTER_FIRST)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Purana baqaya' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    await userEvent.type(await dialog.findByLabelText('Raqam (Rs)'), '100');
+    vi.mocked(api.saveOpening).mockRejectedValueOnce(refuse(400, 'OPENING_DATE_INVALID', { earliest: '2000-01-01' }));
+    await userEvent.click(dialog.getByRole('button', { name: 'Save karein' }));
+    expect(await dialog.findByText(/Tareekh 01 Jan 2000 ya us ke baad ki honi chahiye/)).toBeInTheDocument();
   });
 
   it('a correction needs a reason; OPENING_CHANGED loads the new version', async () => {
@@ -372,6 +395,18 @@ describe('Supplier payments', () => {
     await userEvent.type(popup.getByLabelText('Owner password'), 'test-only{Enter}');
     await waitFor(() => expect(api.createReversal).toHaveBeenCalledWith('sp-15', { reason: 'Ghalat supplier', approver: { username: 'owner', password: 'test-only' } }, expect.any(String)));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('the waiting tiles open their entries of every date; the month cannot hide them (review a)', async () => {
+    open('/supplier-payments', 'OWNER');
+    await screen.findByTestId('payment-SP-000019');
+    await userEvent.click(screen.getByRole('button', { name: 'Aap ki OK ka intezar: dikhayein' }));
+    await waitFor(() => expect(api.listPayments).toHaveBeenLastCalledWith({ state: 'OPEN' }, { limit: 50, summary: true }));
+    expect(screen.getByRole('combobox', { name: 'Tareekh' })).toBeDisabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Cheque clear hona baqi: dikhayein' }));
+    await waitFor(() => expect(api.listPayments).toHaveBeenLastCalledWith({ state: 'CHEQUE_TO_CLEAR' }, { limit: 50, summary: true }));
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Halat' }), 'COUNTED');
+    await waitFor(() => expect(api.listPayments).toHaveBeenLastCalledWith({ state: 'COUNTED', date_from: month }, { limit: 50, summary: true }));
   });
 
   it('a waiting state opens all dates; search, method and ?supplier= go to the server', async () => {

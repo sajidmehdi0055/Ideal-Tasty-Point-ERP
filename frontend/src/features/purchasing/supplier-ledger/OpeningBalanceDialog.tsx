@@ -7,7 +7,7 @@ import { isNegativeQuantity } from '../../stock/quantity';
 import { formatPlainDate } from '../../stock/receiving/helpers';
 import { getOpening, saveOpening } from './api';
 import { useRequestKeys } from './hooks';
-import { amountText, balanceLine, describeLedgerError, REASON_LABELS } from './messages';
+import { amountText, balanceLine, describeLedgerError, OPENING_AFTER_FIRST, REASON_LABELS } from './messages';
 import { ErrorBox } from './parts';
 import { NOTE_MAX, type OpeningAnswer, type OpeningInput, type OpeningSide } from './types';
 
@@ -74,6 +74,8 @@ export function OpeningBalanceDialog({ supplier, onSaved, onClose }: { supplier:
   const opening = load.status === 'live' ? load.opening : null;
   const current = opening?.versions[0];
   const today = karachiToday();
+  // The server's flag; before it sends one, the saved dates say the same (a comparison of two dates, no sum).
+  const afterFirst = Boolean(opening?.after_first_entry ?? (current && opening?.first_entry_date && current.as_of_date > opening.first_entry_date));
   const latest = opening?.first_entry_date && opening.first_entry_date < today ? opening.first_entry_date : today;
   const dateHint = opening?.first_entry_date
     ? `Software ke pehle bill ya payment (${formatPlainDate(opening.first_entry_date)}) se pehle ka baqaya.`
@@ -116,6 +118,9 @@ export function OpeningBalanceDialog({ supplier, onSaved, onClose }: { supplier:
       if (error instanceof ApiError && error.code === 'OPENING_AFTER_FIRST_ENTRY') {
         const first = error.details?.first_entry_date;
         setErrors({ date: `Tareekh pehle bill ya payment${typeof first === 'string' ? ` (${formatPlainDate(first)})` : ''} ke baad ki nahi ho sakti. ${codeSuffix(error)}` });
+      } else if (error instanceof ApiError && error.code === 'OPENING_DATE_INVALID') {
+        const earliest = error.details?.earliest;
+        setErrors({ date: `Tareekh ${typeof earliest === 'string' ? formatPlainDate(earliest) : '01 Jan 2000'} ya us ke baad ki honi chahiye. ${codeSuffix(error)}` });
       } else if (error instanceof ApiError && error.code === 'OPENING_DATE_IN_FUTURE') setErrors({ date: describeLedgerError(error) });
       else {
         setFormError(describeLedgerError(error));
@@ -162,6 +167,7 @@ export function OpeningBalanceDialog({ supplier, onSaved, onClose }: { supplier:
         <div className="flex flex-col gap-5 md:flex-row md:items-start">
           <div className="flex min-w-0 flex-col gap-4 md:flex-[3]">
             {formError ? <ErrorBox>{formError}</ErrorBox> : null}
+            {afterFirst ? <ErrorBox>{OPENING_AFTER_FIRST}</ErrorBox> : null}
             <Select
               label="Kis ne dena hai"
               options={SIDES}
@@ -184,6 +190,7 @@ export function OpeningBalanceDialog({ supplier, onSaved, onClose }: { supplier:
               <Input
                 label="Kis tareekh tak ka"
                 type="date"
+                min="2000-01-01"
                 max={latest}
                 value={form.date}
                 onChange={event => edit({ date: event.target.value })}

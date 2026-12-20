@@ -13,7 +13,7 @@ import { PAYMENT_METHOD_LABELS, PAYMENT_METHODS, type PaymentMethod } from '../.
 import { downloadPaymentsCsv, getPayment, listPayments } from './api';
 import { useAnswer, useRefetchOnFocus } from './hooks';
 import { amountText, describeLedgerError, methodText, MONEY_BACK, shortDay, STATE_CHIP, stateNote } from './messages';
-import { ExportButtons, FilterLabel, StateChip, TwoLine } from './parts';
+import { ExportButtons, FilterLabel, StateChip, TileButton, TwoLine } from './parts';
 import { PaymentButtons, usePaymentActions } from './payment-actions';
 import { SupplierPaymentDialog } from './SupplierPaymentDialog';
 import type { PaymentFilters, PaymentRow, PaymentStateFilter, PaymentSummary, PaymentView } from './types';
@@ -26,10 +26,10 @@ const COLUMNS: readonly ColumnDef[] = [
   { id: 'number', label: 'Number', required: true, minWidth: 112, defaultWidth: 120 },
   { id: 'supplier', label: 'Supplier', required: true, minWidth: 112 },
   { id: 'method', label: 'Tareeqa', minWidth: 88, defaultWidth: 130 },
-  { id: 'amount', label: 'Rs', required: true, minWidth: 84, defaultWidth: 110, align: 'right' },
+  { id: 'amount', label: 'Rs', required: true, minWidth: 130, defaultWidth: 130, align: 'right' },
   { id: 'by', label: 'Kis ne likha', minWidth: 100, defaultWidth: 130 },
   { id: 'state', label: 'Halat', required: true, minWidth: 178, defaultWidth: 220 },
-  { id: 'actions', label: 'Actions', required: true, hideLabel: true, minWidth: 226, defaultWidth: 230, resizable: false },
+  { id: 'actions', label: 'Actions', required: true, hideLabel: true, minWidth: 130, defaultWidth: 230, resizable: false },
 ];
 
 const STATES: { value: PaymentStateFilter | ''; label: string }[] = [
@@ -52,11 +52,23 @@ const PERIODS: { value: PeriodFilter; label: string }[] = [
   { value: 'all', label: 'Sab' },
 ];
 
-function tiles(summary: PaymentSummary | null, owner: boolean): SummaryTile[] {
+/** The two waiting tiles open their entries, whatever their day. */
+function tiles(summary: PaymentSummary | null, owner: boolean, show: (state: PaymentStateFilter) => void): SummaryTile[] {
   const rs = (amount: string | undefined) => (amount === undefined ? '' : formatRsText(amount));
+  const label = owner ? 'Aap ki OK ka intezar' : 'Owner ki OK ka intezar';
   return [
-    { id: 'waiting', label: owner ? 'Aap ki OK ka intezar' : 'Owner ki OK ka intezar', value: summary?.waiting.count ?? '—', note: rs(summary?.waiting.amount) },
-    { id: 'cheques', label: 'Cheque clear hona baqi', value: summary?.cheques.count ?? '—', note: rs(summary?.cheques.amount) },
+    {
+      id: 'waiting',
+      label,
+      value: <TileButton label={`${label}: dikhayein`} onClick={() => show('OPEN')}>{summary?.waiting.count ?? '—'}</TileButton>,
+      note: summary ? `${rs(summary.waiting.amount)} · ${plural(summary.waiting.count, 'entry', 'entries')}, OK baqi` : '',
+    },
+    {
+      id: 'cheques',
+      label: 'Cheque clear hona baqi',
+      value: <TileButton label="Cheque clear hona baqi: dikhayein" onClick={() => show('CHEQUE_TO_CLEAR')}>{summary?.cheques.count ?? '—'}</TileButton>,
+      note: rs(summary?.cheques.amount),
+    },
     { id: 'month', label: 'Is mahine lag gayi', value: rs(summary?.month.amount) || '—', note: summary ? plural(summary.month.count, 'payment', 'payments') : '' },
   ];
 }
@@ -98,12 +110,15 @@ function Payments() {
   const settings = useTableSettings('supplier-payments', COLUMNS);
 
   const applied = useDebouncedValue(search.trim(), SEARCH_DEBOUNCE_MS);
+  const waitingFilter = WAITING_STATES.includes(status);
+  const shownPeriod: PeriodFilter = waitingFilter ? 'all' : period;
   const filters: PaymentFilters = {
     ...(applied ? { search: applied } : {}),
     ...(supplierId ? { supplier_id: supplierId } : {}),
     ...(status ? { state: status } : {}),
     ...(method ? { method } : {}),
-    ...periodDates(period, today),
+    // A waiting entry is shown whatever its day: the month never hides it.
+    ...(waitingFilter ? {} : periodDates(period, today)),
   };
   const { state, loadMore, retry, patch } = usePagedList<PaymentRow>(
     JSON.stringify(filters),
@@ -134,7 +149,7 @@ function Payments() {
 
   const rows = state.status === 'live' ? state.rows : [];
   const more = state.status === 'live' && state.nextCursor ? state.more : null;
-  const filtered = Boolean(applied || status || method || supplierId || period !== 'all');
+  const filtered = Boolean(applied || status || method || supplierId || shownPeriod !== 'all');
 
   function cell(row: PaymentRow, id: string): ReactNode {
     switch (id) {
@@ -232,7 +247,7 @@ function Payments() {
                     ? {
                         title: 'Supplier payments',
                         lines: [
-                          `Tareekh: ${PERIODS.find(entry => entry.value === period)!.label} · Halat: ${STATES.find(entry => entry.value === status)!.label}${applied ? ` · Talash: ${applied}` : ''}`,
+                          `Tareekh: ${PERIODS.find(entry => entry.value === shownPeriod)!.label} · Halat: ${STATES.find(entry => entry.value === status)!.label}${applied ? ` · Talash: ${applied}` : ''}`,
                           ...(more ? [`Sirf pehli ${rows.length} payments. Poori list CSV mein hai.`] : []),
                         ],
                         tables: [
@@ -262,7 +277,7 @@ function Payments() {
           </>
         }
       />
-      {seesAll ? <SummaryTiles tiles={tiles(summary, owner)} ariaLabel="Supplier payments ka khulasa" columns={3} /> : null}
+      {seesAll ? <SummaryTiles tiles={tiles(summary, owner, state => setStatus(state))} ariaLabel="Supplier payments ka khulasa" columns={3} /> : null}
       <form aria-label="Filter" onSubmit={event => event.preventDefault()} className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-[2fr_1.4fr_1fr_1fr]">
         <FilterLabel label="Talash">
           <SearchField
@@ -283,11 +298,17 @@ function Payments() {
           onChange={event => {
             const next = event.target.value as PaymentStateFilter | '';
             setStatus(next);
-            if (WAITING_STATES.includes(next)) setPeriod('all');
           }}
         />
         <Select label="Tareeqa" options={METHODS} value={method} onChange={event => setMethod(event.target.value as PaymentMethod | '')} />
-        <Select label="Tareekh" options={PERIODS} value={period} onChange={event => setPeriod(event.target.value as PeriodFilter)} />
+        <Select
+          label="Tareekh"
+          options={PERIODS}
+          value={shownPeriod}
+          disabled={waitingFilter}
+          hint={waitingFilter ? 'Intezar wali har tareekh ki' : undefined}
+          onChange={event => setPeriod(event.target.value as PeriodFilter)}
+        />
       </form>
       {supplierId ? (
         <p className="flex flex-wrap items-center gap-3 text-[13px] text-ink-secondary">

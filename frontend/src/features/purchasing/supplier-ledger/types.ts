@@ -157,13 +157,18 @@ export interface StatementAnswer {
   totals: { up: string; down: string };
   closing_balance: string;
   current_balance: string;
+  /** WAITING_APPROVAL payments and cheques to clear: not in the balance. (Answers before ae388130 also carried the waiting reversals here.) */
   pending: PaymentRow[];
+  /** Reversals waiting for the Owner: still in the balance (D-4). */
+  reversals_waiting?: PaymentRow[];
   balance_if_all_count: string;
-  opening: { version_no: number; amount: string; as_of_date: string } | null;
+  opening: { version_no: number; amount: string; as_of_date: string; after_first_entry?: boolean } | null;
 }
 
 export interface OpeningAnswer {
   first_entry_date: string | null;
+  /** The opening's as-of date is after the supplier's first bill or payment (it may count twice). */
+  after_first_entry?: boolean;
   /** Newest first; an amount below zero = the supplier owed us. */
   versions: { version_no: number; amount: string; as_of_date: string; note: string | null; reason: string | null; by: string; at: string }[];
 }

@@ -248,9 +248,9 @@ function MatrixContent() {
     return (
       <DataRow key={item.code} data-testid={`permission-row-${item.code}`}>
         {show('permission') ? (
-          <DataCell>
-            <span className="flex min-w-0 items-center gap-2">
-              <span className="truncate font-medium">{item.label}</span>
+          <DataCell wrap>
+            <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 py-1.5">
+              <span className="font-medium">{item.label}</span>
               <span className="shrink-0 font-mono text-[11px] text-ink-muted">{item.code}</span>
               {item.owner_only ? (
                 <Badge tone="warning" className="shrink-0">
@@ -353,7 +353,7 @@ function MatrixContent() {
         <DataTableToolbar
           start={
             <p className="text-[13px] text-ink-secondary">
-              Tick what Managers, Store Keepers, Kitchen users, Cashiers and Department screens may do. “Owner only” rows cannot be
+              Tick what Managers, Store Keepers, Kitchen users, Cashiers, Accountants and Department screens may do. “Owner only” rows cannot be
               given to other roles.
             </p>
           }

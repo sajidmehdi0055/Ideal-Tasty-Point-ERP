@@ -92,7 +92,9 @@ export function ReceiptDetailDialog({ summary, locationLabel, items, packs, onUn
     };
   }, [summary.id, retry, ensureItems]);
 
-  const title = `Receipt · ${formatPlainDate(summary.receipt_date)} · ${summary.supplier_name}`;
+  // The loaded receipt's own date; before it loads, the caller's (none when the caller does not know it, Mahir 4.4).
+  const receiptDate = state.status === 'live' ? state.receipt.receipt_date : summary.receipt_date;
+  const title = ['Receipt', receiptDate ? formatPlainDate(receiptDate) : '', summary.supplier_name].filter(Boolean).join(' · ');
   // Mahir 4.3 F-4 (PKQ-145, PKQ-148): returns by purchase.return holders, only of a receipt with a 4.2 bill.
   const canReturn = can('purchase.return') && state.status === 'live' && state.receipt.bill !== undefined;
 

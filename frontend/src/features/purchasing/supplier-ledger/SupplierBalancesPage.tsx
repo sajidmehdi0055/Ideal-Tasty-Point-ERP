@@ -47,7 +47,7 @@ function tiles(totals: BalancesAnswer['totals']): SummaryTile[] {
   return [
     { id: 'we-owe', label: 'Suppliers ko dena hai', value: formatRsText(totals.we_owe), note: plural(totals.we_owe_count, 'supplier', 'suppliers') },
     { id: 'they-owe', label: 'Suppliers se lena hai', value: formatRsText(totals.they_owe.replace('-', '')), note: `${plural(totals.they_owe_count, 'supplier', 'suppliers')} ko zyada diya` },
-    { id: 'waiting', label: 'Owner ki OK ka intezar', value: formatRsText(totals.waiting.amount), note: `${plural(totals.waiting.count, 'payment', 'payments')}, ${pendingNote}` },
+    { id: 'waiting', label: 'Owner ki OK ka intezar', value: formatRsText(totals.waiting.amount), note: `${plural(totals.waiting.count, 'entry', 'entries')}, OK baqi` },
     { id: 'cheques', label: 'Cheque clear hona baqi', value: formatRsText(totals.cheques.amount), note: `${totals.cheques.count} cheque, ${pendingNote}` },
   ];
 }
@@ -231,7 +231,7 @@ function Balances() {
       <section aria-label="Supplier balances" className="overflow-hidden rounded-card border border-line bg-canvas shadow-card">
         {body}
       </section>
-      <p className="text-[13.5px] text-ink-secondary">Baqaya = purana baqaya + bills − maal wapas − jo paisa diya. Jo payment intezar mein hai woh baqaya se nahi kati.</p>
+      <p className="text-[13.5px] text-ink-secondary">Baqaya = purana baqaya + bills − maal wapas − jo paisa diya. Jo payment intezar mein hai woh abhi baqaya se nahi kati; ulti entry OK hone tak baqaya mein rehti hai.</p>
       {paying ? (
         <SupplierPaymentDialog
           supplierId={paying.supplierId}
