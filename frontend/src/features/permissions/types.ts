@@ -13,6 +13,17 @@ export function stationMayHold(code: PermissionCode): boolean {
 }
 export const STATION_KDS_ONLY_HINT = 'Department screens can only have Kitchen screen permissions';
 
+/**
+ * Mahir 4.3 O-14 (PKQ-145 "Sirf Owner aur Manager"): codes only an Owner or a Manager can hold. The server refuses
+ * them for any other role or user (400 MANAGER_ONLY_PERMISSION); the catalog it sends does not mark them, so this
+ * list mirrors backend OWNER_MANAGER_ONLY_CODES (identity/domain/permissions.ts).
+ */
+export const OWNER_MANAGER_ONLY_CODES: ReadonlySet<PermissionCode> = new Set<PermissionCode>(['purchase.return']);
+export function ownerManagerOnlyBlocks(role: Role, code: PermissionCode): boolean {
+  return OWNER_MANAGER_ONLY_CODES.has(code) && role !== 'OWNER' && role !== 'MANAGER';
+}
+export const OWNER_MANAGER_ONLY_HINT = 'Sirf Owner aur Manager';
+
 export interface PermissionInfo {
   code: PermissionCode;
   group: string;

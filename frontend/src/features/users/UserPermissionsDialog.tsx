@@ -7,6 +7,8 @@ import { describePermissionError } from '../permissions/messages';
 import { closeUnderRequirements, missingRequirements } from '../permissions/requires';
 import {
   groupCatalog,
+  OWNER_MANAGER_ONLY_HINT,
+  ownerManagerOnlyBlocks,
   STATION_KDS_ONLY_HINT,
   stationMayHold,
   type OverrideEffect,
@@ -239,6 +241,8 @@ export function UserPermissionsDialog({
                 const effective = effectiveSet.has(item.code);
                 // Allowed by role or choice, but switched off because something it needs is not allowed.
                 const missing = beforeClosure.has(item.code) && !effective ? missingRequirements(item.code, effectiveSet, catalog) : [];
+                // Mahir 4.3 O-14: fixed for every role but Manager (the server refuses an Allow with MANAGER_ONLY_PERMISSION).
+                const fixed = ownerManagerOnlyBlocks(user.role, item.code);
                 return (
                   <tr key={item.code} className="border-b border-line last:border-b-0" data-testid={`user-permission-${item.code}`}>
                     <td className="py-1.5 pr-2 text-ink">
@@ -246,6 +250,11 @@ export function UserPermissionsDialog({
                       {missing.length > 0 ? (
                         <span className="block text-[11px] text-warning-700" data-testid="needs-hint">
                           needs {missing.map(labelOf).join(', ')}
+                        </span>
+                      ) : null}
+                      {fixed ? (
+                        <span className="block text-[11px] text-ink-muted" data-testid="owner-manager-only-hint">
+                          {OWNER_MANAGER_ONLY_HINT}
                         </span>
                       ) : null}
                     </td>
@@ -257,7 +266,7 @@ export function UserPermissionsDialog({
                         name={`perm-${item.code}`}
                         label={item.label}
                         value={choice}
-                        disabled={saving}
+                        disabled={saving || fixed}
                         onChange={value => setChoice(item.code, value)}
                       />
                     </td>

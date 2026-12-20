@@ -27,6 +27,8 @@ export function describePermissionError(error: unknown, catalog: readonly Permis
       const parts = missing.map(entry => `${listOf([entry.code], catalog)} needs ${listOf(entry.requires, catalog)}`);
       return `${parts.join('; ')}. Tick what they need and try again.`;
     }
+    case 'MANAGER_ONLY_PERMISSION':
+      return `${listOf(error.details?.codes, catalog)} can only belong to the Owner and the Manager (Sirf Owner aur Manager). Untick it for other roles and save again.`;
     case 'STATION_KDS_ONLY':
       return 'Department screens can only have Kitchen screen permissions. Untick the others and save again.';
     case 'ROLE_NOT_EDITABLE':

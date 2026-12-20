@@ -342,6 +342,40 @@ describe('purchase return: value, remainder, cost (D-10, D-11; PKQ-143, PKQ-144)
     expect(bill.net_balance).toBe('5.55');
   });
 
+  it('remainder rule when a per-pack share rounds down: 3 packs for 1.00, returned one pack at a time -> the last takes the rest (1.00 / 0.10 / 0.20)', async () => {
+    const tin = await product('1');
+    const receipt = await receive([tin.line('3', '0.333334')], { ...zero, discount_value: '0.10', tax_amount: '0.20' });
+    const line = receipt.lines[0];
+    expect(line.bill_shares).toMatchObject({ discount_share: '0.10', tax_share: '0.20' });
+    const parts = [];
+    for (let i = 0; i < 3; i += 1) parts.push(await returned('Owner', receipt.id, [{ goods_receipt_line_id: line.id, pack_quantity: '1', reason: 'Damaged' }]));
+    // A third rounds to 0.33 / 0.03 / 0.07: the first two take the rounded share, the last the rest of the bill line.
+    expect(parts.map(p => [p.goods_amount, p.discount_amount, p.tax_amount])).toEqual([['0.33', '0.03', '0.07'], ['0.33', '0.03', '0.07'], ['0.34', '0.04', '0.06']]);
+    const s = (await h.admin.query(`SELECT sum(goods_amount)::text AS g, sum(discount_amount)::text AS d, sum(tax_amount)::text AS t, sum(cost_value)::text AS c
+      FROM purchase_return_line WHERE goods_receipt_line_id = $1`, [line.id])).rows[0];
+    expect(s).toEqual({ g: '1.00', d: '0.10', t: '0.20', c: line.bill_shares.landed_amount });
+    expect((await get('Owner', `/api/inventory/receipts/${receipt.id}`)).bill).toMatchObject({ returned_value: '1.10', net_balance: '0.00' });
+  });
+
+  it('a receipt saved before 4.2 (no purchase bill) -> 409 RECEIPT_HAS_NO_BILL on the draft and on a return (O-3, PKQ-148 pending, default Nahi)', async () => {
+    const tin = await product('1');
+    // As saved before 4.2: the bill-required check (added by 4.2 for new receipts) is skipped for this one test insert only.
+    const c = await h.admin.connect();
+    let receipt = '';
+    try {
+      await c.query('BEGIN');
+      await c.query('SET LOCAL session_replication_role = replica');
+      receipt = (await c.query(`INSERT INTO goods_receipt (id, supplier_id, location_id, receipt_date) VALUES (gen_random_uuid(), $1, $2, $3::date - 1)
+        RETURNING id`, [supplierId, store, today])).rows[0].id as string;
+      await c.query('COMMIT');
+    } finally { c.release(); }
+    expect(await refused('Owner', 'GET', `/api/inventory/purchase-returns/draft?receipt_id=${receipt}`)).toMatchObject({ status: 409, body: { error: 'RECEIPT_HAS_NO_BILL' } });
+    const response = await giveBack('Owner', receipt, [{ goods_receipt_line_id: tin.pack.id, pack_quantity: '1', reason: 'Damaged' }]);
+    expect(response.statusCode, response.body).toBe(409);
+    expect(response.json()).toMatchObject({ error: 'RECEIPT_HAS_NO_BILL' });
+    expect(Number((await h.admin.query('SELECT count(*) AS n FROM purchase_return WHERE goods_receipt_id = $1', [receipt])).rows[0].n)).toBe(0);
+  });
+
   it('cost board example: 150 kg @ 126.40, return 50 kg at landed 123.28 -> 127.96; rate history unchanged; tax not in cost', async () => {
     const p = await product('1');
     await receive([p.line('100', '127.96')]);

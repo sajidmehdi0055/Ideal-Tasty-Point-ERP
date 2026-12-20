@@ -26,6 +26,9 @@ import { withDependents, withRequirements } from './requires';
 import {
   EDITABLE_ROLES,
   groupCatalog,
+  OWNER_MANAGER_ONLY_CODES,
+  OWNER_MANAGER_ONLY_HINT,
+  ownerManagerOnlyBlocks,
   STATION_KDS_ONLY_HINT,
   stationMayHold,
   type EditableRole,
@@ -65,7 +68,7 @@ function draftFrom(matrix: PermissionMatrix): Draft {
 
 /** POS-2 4.3: a cell the role can never hold (owner-only rows; non-kds.* rows of the Department screen column). */
 function blockedFor(role: EditableRole, item: Pick<PermissionInfo, 'code' | 'owner_only'>): boolean {
-  return item.owner_only || (role === 'STATION' && !stationMayHold(item.code));
+  return item.owner_only || (role === 'STATION' && !stationMayHold(item.code)) || ownerManagerOnlyBlocks(role, item.code);
 }
 
 function sameSet(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
@@ -186,7 +189,7 @@ function MatrixContent() {
       const next = new Set(current[role]);
       if (checked) {
         for (const code of withRequirements(codes, catalog)) {
-          if (!ownerOnly.has(code) && (role !== 'STATION' || stationMayHold(code))) next.add(code);
+          if (!blockedFor(role, { code, owner_only: ownerOnly.has(code) })) next.add(code);
         }
         // ADR-0018 update: giving a role "Receive a transfer" also pre-ticks
         // "Receive more than was sent" (the Owner can untick it before saving).
@@ -251,6 +254,11 @@ function MatrixContent() {
                   Owner only
                 </Badge>
               ) : null}
+              {OWNER_MANAGER_ONLY_CODES.has(item.code) ? (
+                <Badge tone="warning" className="shrink-0">
+                  {OWNER_MANAGER_ONLY_HINT}
+                </Badge>
+              ) : null}
               {item.code === RECEIVE_EXCESS ? (
                 <span className="shrink-0 text-[11px] text-ink-muted" data-testid="receive-excess-kitchen-hint">
                   Not meant for Kitchen users
@@ -271,7 +279,9 @@ function MatrixContent() {
                 checked={!blocked && draft[role].has(item.code)}
                 disabled={blocked || saving}
                 changed={!!saved && draft[role].has(item.code) !== saved[role].has(item.code)}
-                {...(role === 'STATION' && !item.owner_only && blocked ? { hint: STATION_KDS_ONLY_HINT } : {})}
+                {...(ownerManagerOnlyBlocks(role, item.code) && !item.owner_only
+                  ? { hint: OWNER_MANAGER_ONLY_HINT }
+                  : role === 'STATION' && !item.owner_only && blocked ? { hint: STATION_KDS_ONLY_HINT } : {})}
                 onChange={checked => setCodes(role, [item.code], checked)}
               />
             </DataCell>

@@ -534,3 +534,35 @@ describe('Roles & permissions — Cashier and Department screen (POS-2 contract 
     expect(box('See department tickets (a department screen: only its own department)', 'Department screen')).not.toBeChecked();
   });
 });
+
+describe('Roles & permissions — Owner and Manager only (Mahir 4.3 O-14, PKQ-145)', () => {
+  const RETURN = { code: 'purchase.return', group: 'Purchases', label: 'Return goods to a supplier', owner_only: false, requires: [] };
+
+  it('purchase.return is grantable for the Manager only: other roles show a disabled box with "Sirf Owner aur Manager"', async () => {
+    server = { catalog: [...PERMISSION_CATALOG, RETURN], roles: { OWNER: [...ALL_CODES, RETURN.code], MANAGER: [...GRANTABLE_CODES, RETURN.code], STORE_KEEPER: KEEPER_START } };
+    await renderPage();
+    expect(box(RETURN.label, 'Manager')).toBeEnabled();
+    expect(box(RETURN.label, 'Manager')).toBeChecked();
+    for (const role of ['Store Keeper', 'Kitchen', 'Cashier', 'Department screen'] as const) {
+      expect(box(RETURN.label, role)).toBeDisabled();
+      expect(box(RETURN.label, role)).not.toBeChecked();
+      expect(box(RETURN.label, role)).toHaveAttribute('title', 'Sirf Owner aur Manager');
+    }
+    expect(within(screen.getByTestId('permission-row-purchase.return')).getByText('Sirf Owner aur Manager')).toBeInTheDocument();
+    // A group tick for the Store Keeper never ticks it.
+    await userEvent.click(boxNamed('All Purchases permissions — Store Keeper'));
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(calls('PUT', '/api/permissions/roles/STORE_KEEPER')).toHaveLength(1));
+    expect(bodyOf(calls('PUT', '/api/permissions/roles/STORE_KEEPER')[0]!).permissions).not.toContain(RETURN.code);
+  });
+
+  it('maps 400 MANAGER_ONLY_PERMISSION to a clear message', async () => {
+    server = { catalog: [...PERMISSION_CATALOG, RETURN], roles: { OWNER: ALL_CODES, MANAGER: GRANTABLE_CODES, STORE_KEEPER: KEEPER_START } };
+    routes['PUT /api/permissions/roles/STORE_KEEPER'] = () => errorResponse(400, 'MANAGER_ONLY_PERMISSION', { codes: [RETURN.code] });
+    await renderPage();
+    await userEvent.click(box('Create items', 'Store Keeper'));
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Couldn\'t save the Store Keeper permissions: “Return goods to a supplier” can only belong to the Owner and the Manager (Sirf Owner aur Manager).');
+  });
+});

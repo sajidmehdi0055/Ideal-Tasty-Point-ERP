@@ -201,7 +201,7 @@ export async function linkDemandLines(client: PoolClient, auth: AuthContext, pur
   )).rows[0];
   if (cancelled) throw new AppError(409, 'DEMAND_CANCELLED', 'The demand of this line was cancelled', { demand_line_id: cancelled.id });
   // The spread, NUMERIC in PostgreSQL, per PO line (revision 1, line no = index + 1), under the demand locks.
-  const spread = (await client.query<{ n: number; po_line_id: string; demand_line_id: string; open_base: string; quantity_base: string }>(
+  const spread = (await client.query<{ n: number; po_line_id: string; demand_line_id: string; quantity_base: string; is_open: boolean; covered: boolean }>(
     `WITH w AS (
        SELECT t.po_line_no::int AS po_line_no, t.demand_line_id, t.n::int AS n
        FROM unnest($2::int[], $3::uuid[]) WITH ORDINALITY AS t(po_line_no, demand_line_id, n)
@@ -213,18 +213,19 @@ export async function linkDemandLines(client: PoolClient, auth: AuthContext, pur
        FROM w JOIN purchase_order_line pol ON pol.purchase_order_id = $1 AND pol.revision = 1 AND pol.line_no = w.po_line_no
        JOIN pack_variant pv ON pv.id = pol.pack_variant_id
        JOIN purchase_demand_line_progress p ON p.demand_line_id = w.demand_line_id
+     ), q AS (
+       SELECT x.*, CASE WHEN last THEN greatest(po_base - before, 0) ELSE least(open_base, greatest(po_base - before, 0)) END AS quantity FROM x
      )
-     SELECT n, po_line_id, demand_line_id, open_base::text AS open_base,
-            (CASE WHEN last THEN greatest(po_base - before, 0) ELSE least(open_base, greatest(po_base - before, 0)) END)::text AS quantity_base
-     FROM x ORDER BY n`,
+     SELECT n, po_line_id, demand_line_id, quantity::text AS quantity_base, open_base > 0 AS is_open, quantity > 0 AS covered
+     FROM q ORDER BY n`,
     [purchaseOrderId, wanted.map(w => w.index + 1), wanted.map(w => w.id)],
   )).rows;
   if (spread.length !== wanted.length) throw new Error('Demand link spread did not return every demand line');
   for (const row of spread) {
-    if (Number(row.open_base) <= 0) {
+    if (!row.is_open) {
       throw new AppError(409, 'DEMAND_LINE_NOT_OPEN', 'Nothing of this demand line is open any more', { demand_line_id: row.demand_line_id });
     }
-    if (Number(row.quantity_base) <= 0) {
+    if (!row.covered) {
       throw new AppError(400, 'DEMAND_LINE_NOT_COVERED', 'The purchase order line quantity runs out before this demand line; raise it or remove the demand line',
         { demand_line_id: row.demand_line_id });
     }
@@ -410,8 +411,10 @@ export class PgPurchaseDemandRepository implements PurchaseDemandRepository {
       await lockDemands(client, [id]);
       const before = (await loadDemandView(client, id, auth.branchId))!;
       if (before.status === 'CANCELLED') throw new AppError(409, 'DEMAND_CANCELLED', `Demand ${before.demand_number} was cancelled`);
-      const line = before.lines.find(l => l.id === lineId)!;
-      if (Number(line.open_base) <= 0) {
+      // Compared as NUMERIC in PostgreSQL, under the demand lock.
+      const open = (await client.query<{ is_open: boolean }>(
+        'SELECT open_base > 0 AS is_open FROM purchase_demand_line_progress WHERE demand_line_id = $1', [lineId])).rows[0];
+      if (!open?.is_open) {
         throw new AppError(409, 'DEMAND_LINE_NOT_OPEN', 'Nothing of this demand line is open any more', { demand_line_id: lineId });
       }
       const saved = (await client.query<{ rejected_quantity_base: string }>(

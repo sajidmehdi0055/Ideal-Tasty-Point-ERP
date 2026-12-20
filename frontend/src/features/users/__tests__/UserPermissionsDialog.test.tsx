@@ -257,3 +257,24 @@ describe('Users → Permissions for a Department screen (POS-2 contract 4.3)', (
     expect(screen.queryByTestId('user-permission-pos.order.view')).not.toBeInTheDocument();
   });
 });
+
+describe('Users → Permissions: Owner and Manager only (Mahir 4.3 O-14, PKQ-145)', () => {
+  const RETURN = { code: 'purchase.return', group: 'Purchases', label: 'Return goods to a supplier', owner_only: false, requires: [] };
+  beforeEach(() => {
+    routes['GET /api/permissions'] = () =>
+      jsonResponse({ catalog: [...PERMISSION_CATALOG, RETURN], roles: { OWNER: ALL_CODES, MANAGER: GRANTABLE_CODES, STORE_KEEPER: ['item.view'] } });
+  });
+
+  it('is fixed for a Store Keeper: disabled, with "Sirf Owner aur Manager"', async () => {
+    await openFor('Asad Ali');
+    expect(row(RETURN.code).getByTestId('owner-manager-only-hint')).toHaveTextContent('Sirf Owner aur Manager');
+    expect(choice(RETURN.label, 'Allow')).toBeDisabled();
+    expect(choice(RETURN.label, 'Role default')).toBeChecked();
+  });
+
+  it('is open for a Manager', async () => {
+    await openFor('Bilal Khan');
+    expect(row(RETURN.code).queryByTestId('owner-manager-only-hint')).not.toBeInTheDocument();
+    expect(choice(RETURN.label, 'Allow')).toBeEnabled();
+  });
+});
