@@ -63,7 +63,7 @@ The per-item history on the Item page (4.1) stays; both use one query.
 
 ## 6.2 Stock report (Mahir "Stock Report" ✔)
 
-Design https://claude.ai/artifact/UpDGA7nWte43UepVrUPET3, approved 2026-12-21 (PKQ-165); contract [mahir-6.2-stock-report-contract.md](../../engineering/mahir-6.2-stock-report-contract.md).
+Design https://claude.ai/artifact/UpDGA7nWte43UepVrUPET3, approved 2026-12-21 (PKQ-169); contract [mahir-6.2-stock-report-contract.md](../../engineering/mahir-6.2-stock-report-contract.md).
 
 | Mahir | Ours in 6.2 |
 |---|---|

@@ -1,6 +1,6 @@
 # Mahir slice 6.2 — Stock report: contract
 
-Status: CONTRACT for the build. Date 2026-12-21. Branch `feat/mahir-6.2-stock-report`. Module: Inventory (read-only). Authority: ERP-ROADMAP 4a Phase 6; screen list [6-inventory-reports.md](../requirements/mahir-parity/6-inventory-reports.md) section 6.2; design https://claude.ai/artifact/UpDGA7nWte43UepVrUPET3; owner OK **PKQ-165** ("ok next", 2026-12-21), day rule PKQ-164.
+Status: CONTRACT for the build. Date 2026-12-21. Branch `feat/mahir-6.2-stock-report`. Module: Inventory (read-only). Authority: ERP-ROADMAP 4a Phase 6; screen list [6-inventory-reports.md](../requirements/mahir-parity/6-inventory-reports.md) section 6.2; design https://claude.ai/artifact/UpDGA7nWte43UepVrUPET3; owner OK **PKQ-169** ("ok next", 2026-12-21), day rule PKQ-164.
 
 Small display-only slice (AGENTS.md Lean slice rules): no migration, no new permission, no write, no change to an existing calculation. One builder, one combined QA + Security reviewer, screenshot against the design, full suites on the merge commit. Reuses the 6.1 report code (average at a moment, goods on the way, scope, CSV, print).
 
