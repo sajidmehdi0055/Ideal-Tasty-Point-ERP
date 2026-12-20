@@ -120,7 +120,7 @@ For each module, in this order: requirements interview (module discussion chat; 
 |---|---|---|
 | 1 | POS + Waiter app + Kitchen screen | Orders core; sale reduces stock by recipe without double counting (design with the owner) |
 | 2 | Purchaser app | ADR-0020 D-05: assigned POs only, no stock (changed 2026-12-10: sees stock and prices of his PO items, ADR-0020 update), last two prices (permission), records rate / quantity / shop / bill photo, advance cash account |
-| 3 | Delivery + Rider app | Q-024 (`restaurant-cash-control`) |
+| 3 | Delivery + Rider app | Q-024 answered 2026-12-20: `restaurant-cash-control` is the cash control app, not delivery (decision 2026-12-20-cash-control-approval-hub) |
 | 4 | Customer app + Website | Separate customer login and narrow API; needs P3 / P4 |
 | 5 | Recovery app | Collects from credit customers (Q-043); rider cash is collected at the POS counter |
 | 6 | Production / recipes, Accounts, HR, CRM | Production links Upper Kitchen preparation to Inventory (INV-02, INV-21, INV-34) |
@@ -144,7 +144,7 @@ Record: [2026-12-17-mahir-a-to-z-parity.md](../decisions/2026-12-17-mahir-a-to-z
 | 7 User rights | About 450 rights; roles screen; map old roles; who can do what; devices and sessions | Medium | Planned |
 | 8 Sales reports | Z-report and registers; date / invoice / order type / cashier / shift; item / category / department; hourly; rider and kitchen timing; cancelled, discount; menu engineering | Large | Planned |
 | 9 Customers, discounts, tables, riders | Groups, loyalty, wallet, membership; offers, vouchers; complaints, reviews; floors, split / merge, reservations; rider hub | Large | Planned |
-| 10 Expenses and accounting | Full accounting (PKQ-95 DEFAULT): COA, 9 voucher types, cash / bank book, ledger, trial balance, P&L, balance sheet, PDC, fiscal year close | Largest | Planned |
+| 10 Expenses and accounting | Money-out approval moves to the cash control app at joining time (PKQ-164; open points in docs/decisions/2026-12-20-cash-control-approval-hub.md). Full accounting (PKQ-95 DEFAULT): COA, 9 voucher types, cash / bank book, ledger, trial balance, P&L, balance sheet, PDC, fiscal year close | Largest | Planned |
 | 11 Staff and settings | Employees; tax, invoice scheme, printers; POS settings; FBR on / off (PKQ-96); WhatsApp (PKQ-97, ask again); audit screens | Medium | Planned |
 | 12 Dashboard, apps, AI | Owner dashboard (its first version, DASH-1, comes before the store trial: PKQ-82); rider, waiter, owner, customer apps (last, PKQ-94); AI assistant (needs a new decision: AI was removed by ADR-0013) | Large | Planned |
 

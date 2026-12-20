@@ -58,6 +58,7 @@ A recommendation is the Master's proposal, not an approved rule.
 ### Q-024 — The `restaurant-cash-control` repository
 - Blocks: Phase 5 planning only.
 - Question: is this (delivery counter, live board, rider app) a separate system that keeps running, or should it later become part of the ERP?
+- **Answered 2026-12-20 (PKQ-164):** the description above was wrong; the repository is the restaurant's cash control app (accounts, expense approval and payment, ledgers, closing), not delivery. It stays a separate app for now, entries stay in their own apps, and in the end every app sends its payment requests to it for approval. Record: [2026-12-20-cash-control-approval-hub.md](../decisions/2026-12-20-cash-control-approval-hub.md).
 
 ### Q-025 — Inventory module boundary
 - Blocks: Phase 5 (a second module must not start before boundaries are approved, docs/architecture/MODULE-BOUNDARIES.md).
@@ -180,6 +181,12 @@ PKQ-22 to PKQ-25 were answered on 2026-12-10, PKQ-05 to PKQ-08, PKQ-12, PKQ-13, 
 | PKQ-161 (4.4 Q-7) | Repeating order: (b) "software kacha order banaye, aap confirm karein" (not the recommended option) | 2026-12-20 | CONFIRMED. Saved repeating order per supplier makes a draft PO on its days; nothing goes to the supplier by itself. DEFAULT (Master): built as its own part after payments and price list; confirming follows the existing PO permission |
 | PKQ-162 (new) | Accountant: the software has no such role. Options: (a) "Naya "Accountant" role banayein" (recommended); (b) no role, give a chosen user the right to write supplier payments | 2026-12-20 | CONFIRMED (a): owner reply in the Master chat, 23:38 PKT: "Naya "Accountant" role banayein . Bc aor chat 4 kon c h?". Known rights so far: writes supplier payments (PKQ-155), marks cheques cleared (PKQ-163). OPEN: what else the Accountant sees or does; the 4.4 design shows him the list for his OK |
 | PKQ-163 (new) | Who marks a supplier's cheque as cleared? Options: (a) "Aap aur Manager" (recommended); (b) "Sirf aap"; (c) "Accountant bhi" | 2026-12-20 | CONFIRMED (c), same reply ("Bc"): Owner, Manager and Accountant |
+
+**Owner answer 2026-12-20, cash control app and the ERP** (Claude chat "App Accounts Control", asked as options in Roman Urdu; he typed his own answer).
+
+| ID | Question and answer | Date | Effect |
+|---|---|---|---|
+| PKQ-164 (new; renumber at merge if another branch took the number) | How do the cash control app and the ERP join, and should the ERP still build supplier payment (4.4) and the counter expense (1.10)? "Es k jorny sy erp main error aye ga. Esko hum as a cash control app bnaen gy cashier or accountant k liye alg sy or end pr erp sy jor den gy" and "Entry sari usi erp pr honi hain cash out humny es app sy control krna k pory resturent ka mtlb request hrms sy aye erp sy aye staff payment ho stock ho expenses hon sary apni apni app sy request bhjen or approval es app sy hon" | 2026-12-20 | CONFIRMED. Answers Q-024. Separate now; entries in their own apps (4.4 and 1.10 built in the ERP); in the end money-out requests go to the cash control app for approval. Record: [2026-12-20-cash-control-approval-hub.md](../decisions/2026-12-20-cash-control-approval-hub.md) |
 
 ### PKQ-71 (POS-5 O-23) — Discount, cancellation or delivery-charge decrease after a printed unpaid bill
 - Blocks: nothing in the POS-5 build (the default below is built). Raised by the Security / Design review of the POS-5 contract (M-3), widened by its re-check (N-1: a cancellation or a delivery-charge decrease after the print is the same risk).
