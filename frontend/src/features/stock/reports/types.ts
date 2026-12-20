@@ -128,3 +128,85 @@ export interface CostHistoryUser {
   id: string;
   name: string;
 }
+
+/** Mahir 6.4 Ingredient usage (docs/engineering/mahir-6.4-ingredient-usage-contract.md 3). */
+export interface IngredientUsageFilters {
+  date_from: string;
+  date_to: string;
+  location_id?: string | undefined;
+  category_id?: string | undefined;
+  search?: string | undefined;
+  only_short?: 'true' | undefined;
+  with_dishes?: 'true' | undefined;
+}
+
+export interface IngredientUsageDish {
+  target_kind: 'SIZE' | 'ADDON' | 'PRODUCTION';
+  target_id: string | null;
+  item_name: string | null;
+  size_name: string | null;
+  order_types: string[] | null;
+  sold: string | null;
+  per_unit: string | null;
+  used: string;
+  used_value: string | null;
+}
+
+export interface IngredientUsageRow {
+  item_id: string;
+  item_code: string;
+  item_name: string;
+  category_name: string | null;
+  base_uom: string;
+  came_in: string;
+  used: string;
+  used_production: string;
+  wasted: string;
+  count_diff: string;
+  count_part: string;
+  balance: string;
+  unit_cost: string | null;
+  cost_source: 'AVERAGE' | 'DEFAULT' | null;
+  used_value: string | null;
+  balance_value: string | null;
+  dishes?: IngredientUsageDish[];
+}
+
+export interface IngredientUsageReport {
+  date_from: string;
+  date_to: string;
+  location_id: string | null;
+  rows: IngredientUsageRow[];
+  totals: { used_value: string; balance_value: string; rows: number; no_rate_rows: number };
+  no_recipe_dishes: number;
+}
+
+/** Mahir 6.4 Recipe mein kahan. */
+export interface WhereUsedFilters {
+  item_id: string;
+  date_from: string;
+  date_to: string;
+  department_id?: string | undefined;
+}
+
+export interface WhereUsedRow {
+  kind: 'SIZE' | 'ADDON' | 'BATCH';
+  target_id: string;
+  item_name: string;
+  size_name: string | null;
+  department_name: string | null;
+  active: boolean;
+  version_no: number;
+  per_unit: string;
+  order_types: string[] | null;
+  output_quantity: string | null;
+  output_uom: string | null;
+  sold: number | null;
+}
+
+export interface WhereUsedReport {
+  date_from: string;
+  date_to: string;
+  item: { id: string; code: string; name: string; base_uom: string };
+  rows: WhereUsedRow[];
+}

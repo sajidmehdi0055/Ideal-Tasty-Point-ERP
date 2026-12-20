@@ -13,12 +13,16 @@ export const REPORTS_PATH = '/stock/reports';
 export const STOCK_VALUE_PATH = '/stock/reports/value';
 export const COST_HISTORY_PATH = '/stock/reports/cost-history';
 export const STOCK_REPORT_PATH = '/stock/reports/stock-report';
+export const INGREDIENT_USAGE_PATH = '/stock/reports/ingredient-usage';
+export const WHERE_USED_PATH = '/stock/reports/where-used';
 
 /** D-7: the permissions each report needs (the server checks the same). */
 export const REPORT_PERMISSIONS: Record<string, PermissionCode[]> = {
   [STOCK_VALUE_PATH]: ['stock.view', 'item.cost.view'],
   [COST_HISTORY_PATH]: ['item.cost.view'],
   [STOCK_REPORT_PATH]: ['stock.view', 'item.cost.view'],
+  [INGREDIENT_USAGE_PATH]: ['stock.view', 'item.cost.view'],
+  [WHERE_USED_PATH]: ['recipe.view'],
 };
 
 export function useCanOpenReport(): (path: string) => boolean {
@@ -31,6 +35,8 @@ const TABS = [
   { to: STOCK_VALUE_PATH, label: 'Stock value' },
   { to: COST_HISTORY_PATH, label: 'Average cost history' },
   { to: STOCK_REPORT_PATH, label: 'Stock report' },
+  { to: INGREDIENT_USAGE_PATH, label: 'Ingredient usage' },
+  { to: WHERE_USED_PATH, label: 'Recipe mein kahan' },
 ];
 
 /** The report tabs on top of every stock report page; only the ones the user may open. */
