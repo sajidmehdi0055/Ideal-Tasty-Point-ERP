@@ -90,9 +90,9 @@ describe('Stock report (D-1..D-6)', () => {
     const rate = Number(row.unit_cost);
     for (const c of COLUMNS) expect(row.value[c]).toBe((Math.round(Number(row.quantity[c]) * rate * 100) / 100).toFixed(2));
     expect(r.totals.value.closing).toBe(row.value.closing);
-    // Whole branch: the store's transfer out and the kitchen's transfer in both show (rows are per item, all locations summed).
+    // Whole branch: transfers between our own locations cancel out; only the 6 still on the way show, as transfer out (D-3).
     const all = (await stock(`search=${item.item_code}`)).rows[0];
-    expect(qtys(all)).toEqual([30, 55, 0, 8, 2, 0, 14, 3, 2, 2, 1.5, 72.5]);
+    expect(qtys(all)).toEqual([30, 55, 0, 0, 2, 0, 6, 3, 2, 2, 1.5, 72.5]);
     expect(all.in_transit).toBe('6.000000');
     // By location.
     const places = (await stock(`view=LOCATION&search=${item.item_code}`)).rows.map((x: Json) => [x.location_name, x.quantity.closing, x.in_transit]);

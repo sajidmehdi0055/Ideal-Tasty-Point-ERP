@@ -176,11 +176,19 @@ export class PgStockReportRepository {
          SELECT item_id, ${byLocation ? 'from_location_id' : 'NULL::uuid'} AS location_id, sum(quantity) AS quantity
          FROM (${inTransitSql('$3', '($7::uuid IS NULL OR t.from_location_id = $7) AND ($8::uuid[] IS NULL OR t.from_location_id = ANY($8::uuid[]))')}) w
          GROUP BY 1, 2
+       ), netted AS (
+         -- D-3: summed over several locations (item view without a location), transfers between them cancel out; only their net shows.
+         SELECT m.item_id, m.location_id, m.opening, m.purchase, m.production,
+                CASE WHEN $11::boolean THEN greatest(m.transfer_in - m.transfer_out, 0) ELSE m.transfer_in END AS transfer_in,
+                m.adjust_in, m.purchase_return,
+                CASE WHEN $11::boolean THEN greatest(m.transfer_out - m.transfer_in, 0) ELSE m.transfer_out END AS transfer_out,
+                m.production_used, m.sold, m.wasted, m.adjust_out, m.closing, m.entries
+         FROM moves m
        ), rows AS (
          SELECT m.*, i.item_code, i.item_name, i.category_name, i.base_uom, l.name AS location_name, COALESCE(w.quantity, 0) AS in_transit,
                 COALESCE(i.avg_cost, i.default_price) AS unit_cost,
                 CASE WHEN i.avg_cost IS NOT NULL THEN 'AVERAGE' WHEN i.default_price IS NOT NULL THEN 'DEFAULT' END AS cost_source
-         FROM moves m JOIN items i ON i.id = m.item_id LEFT JOIN stock_location l ON l.id = m.location_id
+         FROM netted m JOIN items i ON i.id = m.item_id LEFT JOIN stock_location l ON l.id = m.location_id
          LEFT JOIN on_the_way w ON w.item_id = m.item_id AND w.location_id IS NOT DISTINCT FROM m.location_id
          WHERE m.entries > 0 OR ($9::boolean AND (m.opening <> 0 OR m.closing <> 0))
        )
@@ -190,7 +198,7 @@ export class PgStockReportRepository {
               CASE WHEN unit_cost IS NOT NULL THEN json_build_object(${['opening', ...columns, 'closing'].map(c => `'${c}', round(${c} * unit_cost, 2)::numeric(20,2)::text`).join(', ')}) END AS v
        FROM rows ORDER BY lower(item_name), item_code, lower(location_name), location_id LIMIT $10`,
       [auth.branchId, from, to, query.search === undefined ? null : likePattern(query.search), query.category_id ?? null, query.item_type ?? null,
-        query.location_id ?? null, scope, query.include_idle === 'true', max + 1],
+        query.location_id ?? null, scope, query.include_idle === 'true', max + 1, !byLocation && query.location_id === undefined],
     );
     return result.rows.map(row => ({
       item_id: row.item_id, item_code: row.item_code, item_name: row.item_name, category_name: row.category_name, base_uom: row.base_uom,

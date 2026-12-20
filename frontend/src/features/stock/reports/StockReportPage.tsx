@@ -268,9 +268,10 @@ function StockReportScreen() {
       </section>
       {body}
       <p className="max-w-[100ch] text-[12.5px] leading-5 text-ink-secondary">
-        Din = calendar ka din, raat 12 se 12. Rs = miqdar × aakhri din ke aakhir ka rate (average, warna default price), is liye jor hamesha milta hai.
-        “Adjust / ginti” mein haath se kiya adjustment, opening entry aur roz ki ginti ka farq aate hain. Sab locations ke jor mein ek jagah se doosri jagah
-        ka transfer aaya aur gaya dono mein nazar aata hai. Physical closing aur variance Daily variance (6.6) ke saath aayenge.
+        Din = calendar ka din, raat 12 se 12. Rs = miqdar × aakhri din ke aakhir ka rate (average, warna default price); har khana alag round hota hai, is liye
+        Rs ke jor mein kuch paise ka farq ho sakta hai. “Adjust / ginti” mein haath se kiya adjustment, opening entry aur roz ki ginti ka farq aate hain. Sab
+        locations ke jor mein andar ke transfer ek doosre ko kaat dete hain; sirf raaste mein pare maal ka farq transfer mein nazar aata hai. Location wise ya
+        ek location chunne par har transfer nazar aata hai. Physical closing aur variance Daily variance (6.6) ke saath aayenge.
       </p>
     </div>
   );
@@ -290,11 +291,11 @@ function ReportTable({ report, columns, inRs, byLocation }: { report: StockRepor
         <table className="w-full min-w-[1100px] border-separate border-spacing-0 text-[13px] tabular-nums" aria-label="Stock report">
           <thead className="sticky top-0 z-10 bg-canvas">
             <tr>
-              <th scope="col" className={`${head} sticky left-0 z-20 bg-canvas text-left`}>
+              <th scope="col" className={`${head.replace('text-right', 'text-left')} sticky left-0 z-20 bg-canvas`}>
                 Item
               </th>
               {byLocation ? (
-                <th scope="col" className={`${head} text-left`}>
+                <th scope="col" className={head.replace('text-right', 'text-left')}>
                   Location
                 </th>
               ) : null}
