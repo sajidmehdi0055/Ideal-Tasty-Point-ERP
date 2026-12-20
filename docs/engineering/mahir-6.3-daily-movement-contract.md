@@ -1,0 +1,133 @@
+# Mahir slice 6.3 — Daily stock movement and day-end stock snapshot (PERF-3): contract
+
+Status: CONTRACT for the build (Architect, 2026-12-21). Branch `feat/mahir-6.3-daily-movement` (from 4aad873). Module: Inventory (reads Inventory data only; no other module). Authority: ERP-ROADMAP 4a Phase 6; screen list [6-inventory-reports.md](../requirements/mahir-parity/6-inventory-reports.md) row 6.3; PERF-3 (CURRENT-HANDOFF item 3: "before one month of live use"; HANDOFF-ARCHIVE: minus list 2.3–2.7 s at 600 000 movements); speed targets [ADR-0021](../decisions/ADR-0021-speed-first.md); day rule PKQ-164; owner night instruction **PKQ-170** (design without his OK, Architect, build, two reviewers, **not merged**; no new permission, no new package, never `erp_local` or a real-data database). Design (not yet seen by the owner): https://claude.ai/artifact/TtD2pepUyqP8hCe7EjU1Yq — `Main.dc.html` "Ek item, har din" and `Day.dc.html` "Ek din, sab items".
+
+Not a display-only slice (Lean rule 1): it adds a migration, two derived tables, one ledger index and two database functions. **Two separate reviewers** (QA, Security) per PKQ-170. No stock quantity, stock value, cost or bill changes; nothing is written except the derived snapshot.
+
+## 1. What is built, what is not touched
+
+Built:
+- Migration `backend/migrations/202612310400_inventory_stock_day_snapshot.sql` (Master renumbers if another branch took the number): section 3.
+- `backend/scripts/runtime-grants.sql`: SELECT on the two snapshot tables, EXECUTE on `inventory_stock_snapshot_refresh` only.
+- Backend, in the existing 6.1 / 6.2 files (no new module): `PgStockReportRepository.dailyMovement` / `dayMovement`, `StockReportService` methods, routes in `stock-report-routes.ts`, query schemas in `domain/stock-reports.ts`. Reuse `scope()`, `averageAtSql`, `COLUMN_SQL` (export it; text unchanged), `STOCK_REPORT_COLUMNS`, `endOfKarachiDay`, the CSV helpers, `STOCK_REPORT_TOO_LARGE`.
+- Script `backend/scripts/stock-snapshot.ts` + npm script `stock:snapshot` (tsx, already a dev dependency): `verify` (default, read-only) and `build` (fill all missing days). Runs with the migration-owner connection, like migrations.
+- Frontend: tab "Daily movement" on the Stock reports page (`frontend/src/features/stock/reports/`), the two views of the design, CSV, Print / PDF as 6.2.
+
+Not touched: `stock_movement` columns, CHECKs, triggers and grants (no trigger is added on the ledger; every stock write path stays exactly as it is); the 6.1 Stock value, 6.2 Stock report and POS-6 minus list code paths and numbers; permissions; packages. Not in 6.3: goods on the way per day ("Raaste mein", 6.2 D-3), purchase-unit display, physical closing / variance (6.6).
+
+## 2. Rules
+
+| # | Rule |
+|---|---|
+| M-1 | Day = calendar day in Asia/Karachi (PKQ-164); a ledger entry counts on the day of its `created_at`. "Band" = a day before today; "Aaj (khula)" = today. This is not the POS business day. |
+| M-2 | Columns per row = the 6.2 columns (6.2 D-2) from `COLUMN_SQL`, so opening + in − out = closing on every row. Summed over several locations (no location, or a Kitchen login's set) transfers net out per row (6.2 D-3). |
+| M-3 | Opening of a day = closing of the day before. Closing of day D = Σ ledger up to D's end. |
+| M-4 | Rs = round(closing × rate, 2), rate = the average at the row's end (that day's end; for a week / month row, the end of its last day), else today's default price, else none (6.1 D-2 / D-5, `averageAtSql`). Day view total = Σ of the rows with a rate; rows without one are counted. |
+| M-5 | Item view: one item, one location or all (in scope), `date_from` … `date_to` ≤ 366 days, `date_to` ≤ today; one row per day (all days, also days without entries), or per week / month (opening of its first day, Σ columns, closing of its last day; periods cut at the range ends). |
+| M-6 | Day view: one day ≤ today, one location or all, filters category and search; rows = items with an entry that day or a non-zero opening or closing (Q-C); > 5 000 rows → `400 STOCK_REPORT_TOO_LARGE`. |
+| M-7 | Who: `stock.view` and `item.cost.view`, as 6.2 (no new permission). Kitchen login: its kitchen set only; another branch: nothing (404). |
+
+## 3. Snapshot (PERF-3)
+
+### 3.1 Tables (derived data, not history, not audited)
+
+```
+stock_snapshot_day                      -- one row per branch and built day
+  branch_id text NOT NULL CHECK (length(btrim(branch_id)) > 0),
+  business_day date NOT NULL,
+  ledger_rows bigint NOT NULL CHECK (ledger_rows >= 0),   -- ledger entries of the branch on that day
+  built_seq bigint NOT NULL,              -- max(stock_movement.ledger_seq) visible when built (0 if none)
+  built_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  PRIMARY KEY (branch_id, business_day)
+
+stock_day_snapshot                      -- closing per location, item and built day; absent row = 0
+  business_day date NOT NULL,
+  location_id uuid NOT NULL REFERENCES stock_location(id) ON DELETE RESTRICT,
+  item_id uuid NOT NULL REFERENCES item_master(id) ON DELETE RESTRICT,
+  closing numeric(18,6) NOT NULL CHECK (closing <> 0),
+  PRIMARY KEY (business_day, location_id, item_id)        -- day view
+INDEX stock_day_snapshot_item_idx (item_id, location_id, business_day)   -- item view
+INDEX stock_movement_created_at_idx ON stock_movement (created_at)       -- new, ledger: rows of one day
+```
+
+- Only the closing is kept. The columns of any range are cheap from the ledger (only that range's rows, through `stock_movement_location_item_idx` for one item, the new `created_at` index for one day); what is slow today is the opening (Σ of all history), which the snapshot replaces. No per-column sums: less to keep equal, nothing duplicated from `COLUMN_SQL`.
+- No `branch_id` on `stock_day_snapshot`: inherited from the location (as the ledger); every read joins `stock_location` on the caller's branch. The marker carries it because it is per branch.
+- Built days of a branch are contiguous from its first ledger day to its last built day S ("built through S"). Today is never built.
+- **Writes only through the database**: the runtime role gets SELECT on both tables and no INSERT / UPDATE / DELETE / TRUNCATE; rows are written only by `inventory_stock_snapshot_refresh` (SECURITY DEFINER, owner = migration owner, fixed `search_path` (schema, pg_temp), no EXECUTE for PUBLIC: the precedent of `pos_day_stock_links`). The application can never write a wrong number into it. Deleting snapshot rows (rebuild) is allowed inside the function: derived data, rebuilt from the ledger; no ledger, audit or business row is ever deleted.
+
+### 3.2 When a day is built (no new job infrastructure)
+
+There is no scheduler or day-close hook in Inventory (the only background loop is the notification worker of ADR-0020; not reused). So: **lazily on read**, plus the maintenance command.
+
+`inventory_stock_snapshot_refresh(p_branch_id text, p_max_days integer) RETURNS TABLE (built_through date, built_days integer, rebuilt_from date)` — returns no figures. The two report endpoints call it first, as its own autocommit statement (`SELECT … FROM inventory_stock_snapshot_refresh($branch, 7)`), then read in one statement. Steps:
+
+1. `pg_try_advisory_xact_lock(hashtextextended('stock_snapshot:' || p_branch_id, 0))`; not got → return at once (another request is building; the read falls back, 3.3). Never waits.
+2. **Guards** (3.4 G-2, G-3): find the earliest stale built day; if any, delete that day and all later days of the branch (markers and their snapshot rows) and set `rebuilt_from`.
+3. **Settle rule** (G-1) for new days: day D may be built only if `clock_timestamp() ≥ end of D + 10 minutes` and, after `pg_current_xact_id()` gave this call its xid, `pg_snapshot_xip(pg_current_snapshot())` holds no xid smaller than it (no transaction older than this call is still running). Else build nothing new this time.
+4. Build forward from S + 1 (or the branch's first ledger day), at most `p_max_days` days (read path 7; the command: no cap), each day in one set-based statement: closing(D) = closing(D − 1) rows ∪ that day's ledger rows of the branch's locations, grouped by (location, item), kept when ≠ 0; then the marker with `ledger_rows` and `built_seq`.
+
+The command `npm run stock:snapshot -- build` fills a long backlog once (first install; after a rebuild).
+
+### 3.3 How the reports read
+
+One statement: base B = min(day before the first needed day, S), its closing from `stock_day_snapshot` (0 when no built day ≤ B); plus the ledger rows with `created_at` from B's end to the range end, grouped per day with `COLUMN_SQL`; a running sum gives each day's opening and closing. When the snapshot is behind (lock busy, settle rule, first use) the same statement simply reads more ledger rows: **the answer is always the ledger's**, the snapshot only makes it faster. Today is always from the ledger.
+
+### 3.4 Correctness guard: snapshot = ledger
+
+Invariant: for every built day D of branch b and every (location of b, item), `closing` (0 if absent) = Σ `quantity_delta` of the ledger with `created_at` < end of D.
+
+How a built day could become wrong, and the guard:
+- **Late commit**: `created_at` is `clock_timestamp()` at insert, but the transaction may commit after midnight. G-1 (settle rule): no transaction older than the builder may be open; plus 10 minutes, because `created_at` is taken a moment before the xid is assigned.
+- **Back-dated entry**: today no path writes `created_at` (all six writers omit it; the runtime role has no INSERT grant on that column: runtime-grants.sql line 51). Only the migration owner could (a future import or migration). G-2 (tripwire, every refresh): any ledger row of the branch with `ledger_seq` > the last marker's `built_seq` and `created_at` < end of S → rebuild from its day. Cheap: unique index on `ledger_seq`, only rows since the last build.
+- **Anything else** (a late row whose `ledger_seq` is below `built_seq`): G-3 (recount, every refresh): the ledger count of the last 2 built days (new `created_at` index) must equal their `ledger_rows`; else rebuild from that day. The ledger is append-only, so equal count = same rows.
+- **Proof**: `inventory_stock_snapshot_diff(p_branch_id text, p_from date, p_to date)` returns every (day, location, item, snapshot, ledger) that differs; no EXECUTE for the runtime role. Used by the tests and by `npm run stock:snapshot -- verify [--from --to]` (exit code 1 and the list on any difference). Rule for any future owner-level write with a past `created_at`: run `verify`, then `build`.
+
+## 4. API
+
+| Route | Query (strict) | Answer |
+|---|---|---|
+| `GET /api/inventory/reports/daily-movement` | `item_id` (required), `location_id`, `date_from`, `date_to`, `group` = `DAY` (default) \| `WEEK` \| `MONTH` | `{ item: {id, item_code, item_name, base_uom}, location_id, date_from, date_to, group, rows: [{ period_start, period_end, state: 'CLOSED' \| 'TODAY', quantity: {opening, …6.2 columns…, closing}, unit_cost, cost_source, closing_value }] }` |
+| `GET /api/inventory/reports/day-movement` | `day`, `location_id`, `category_id`, `search` | `{ day, location_id, state, rows: [{ item_id, item_code, item_name, category_name, base_uom, quantity: {…}, unit_cost, cost_source, closing_value }], totals: { closing_value, no_rate_rows } }` |
+| `…/export.csv` of each | same | the same rows; CSV = JSON (all columns, adjust in and out separately) |
+
+Quantities `numeric(18,6)` text, Rs `numeric(20,2)` text, as 6.2. Errors: 400 validation (future date, > 366 days, unknown `group`, extra field), 403 (permissions), 404 `ITEM_NOT_FOUND` / `LOCATION_NOT_FOUND` (other branch, outside the Kitchen scope), 400 `STOCK_REPORT_TOO_LARGE`. Row order: item view by period; day view as 6.2.
+
+## 5. Later, not this slice
+
+The snapshot can later speed up: 6.2 Stock report (opening and closing from the snapshot, columns from the range's rows only), 6.1 Stock value at a past day end (quantity only; its all-time sold / transferred / adjusted / wasted columns would need cumulative per-type sums: a new column set and rebuild), the POS-6 minus list and the 4.1 stock levels (balance = snapshot of yesterday + today's rows). Each changes an existing code path, so it is a later slice ("PERF-3b") with its own tests, comparing old and new answers on the same data.
+
+## 6. Migration safety
+
+- Up: additive (2 tables with primary keys, 2 more indexes, 2 functions, REVOKE from PUBLIC). The `created_at` index is built inside the migration (writes to `stock_movement` wait for it; seconds at today's size; migrations run with the API stopped). Re-run: no-op (node-pg-migrate).
+- Down: drops the two functions, the two tables and the new index, **without refusal**: derived data, no history is lost, Up + `stock:snapshot build` rebuilds it exactly (Q-D). The Down never touches `stock_movement` rows.
+- Size, assumptions stated: 1 500 items × 6 locations = 9 000 possible pairs, about 2 500 with stock on a given day → ≈ 0.9 M rows a year ≈ 80 MB table + ≈ 90 MB for the two indexes; worst case (all 9 000 pairs non-zero) ≈ 3.3 M rows ≈ 600 MB a year. Markers: 366 rows a year per branch. `created_at` index ≈ 25 MB per million ledger rows.
+- Speed targets on a disposable database with 1 M ledger rows and one built year (seed with `scripts/perf/seed-bulk.mjs`, time with `time-endpoints.mjs`): both endpoints ≤ 200 ms p95 (ADR-0021) with the snapshot built, including the per-day Rs; refresh of one new day ≤ 300 ms; a read with 7 days to build ≤ 1.5 s (once); `stock:snapshot build` of a year: report the time. 6.2 / 6.1 / minus list timings: reported, unchanged.
+
+## 7. Tests the builder writes (real PostgreSQL, the runtime grants of runtime-grants.sql)
+
+1. **Snapshot = ledger, random**: seeded random movements of every ledger type over ~40 days, several items and locations (migration-owner inserts with chosen `created_at`); `stock:snapshot build`; `inventory_stock_snapshot_diff` returns nothing; every daily row equals the 6.2 `stockReport` for that single day (item, location and all locations), and the day view equals 6.2 with `date_from = date_to = day` (6.2 is the oracle).
+2. **Back-dated**: after a build, insert (owner) a row with `created_at` in an old built day → the next refresh returns `rebuilt_from` = that day, diff empty, report changed accordingly. Also a back-dated row with `ledger_seq` below `built_seq` caught by the recount (G-3) when in the last 2 days.
+3. **Settle rule**: with another open transaction holding an older xid, refresh builds no new day; after its commit it does; a day ended < 10 minutes ago is not built.
+4. **Fallback**: lock held by another session → refresh returns at once; the report is still equal to the ledger.
+5. Concurrency: two refreshes at once → one builds, no duplicate, no error.
+6. Grants: runtime SELECT yes; INSERT / UPDATE / DELETE / TRUNCATE on both tables refused; EXECUTE refresh yes, diff no; PUBLIC none; the functions' owner and `search_path` as 3.1.
+7. Branch and scope: other branch's item / location → 404; refresh of branch A writes nothing of B; Kitchen login: own set only, "all" = its set, netting inside it.
+8. Rows and Rs: per-day rate changing inside the range; default price; no rate; week (Q-B) / month periods cut at the range ends; netting with no location; today row from the ledger; calendar borders at 00:00 Karachi; limits (366 days, future, 5 000 rows); strict query; 403 without either permission; CSV = JSON.
+9. Migration: up / down / up on a disposable database gives the same schema (`pg_dump --schema-only` diff), down with snapshot rows present succeeds, ledger untouched; re-run no-op; runtime-grants.sql applies.
+10. Frontend: both views, group select, state badge, Rs total, CSV / Print; screenshot against the design (Lean rule 6).
+
+Old tests that must still pass: all of 6.1 / 6.2 (unchanged numbers), stock ledger, counts (`ledger_seq`), wastage, production, purchase return, POS-6 stock-from-sales, migrations; then the full backend and frontend suites (Lean rule 5).
+
+## 8. Reviewers (two, separate, PKQ-170)
+
+- **QA**: runs typecheck, lint, the full suites on the exact commit; re-runs test 1 with its own random seed and more days; makes its own back-dated and late-commit cases; checks the identity on every row, the per-day Rs, week / month, today; the speed targets of section 6 with 1 M rows (actual numbers); screenshot against the design.
+- **Security / Review**: runtime grants (no write on the snapshot, no EXECUTE on diff, PUBLIC revoked), the SECURITY DEFINER functions (owner, fixed `search_path`, parameters only, no dynamic SQL, return no figures, bounded work per call), branch isolation of reads and of refresh, Kitchen scope, 403 / 404 paths, no ledger trigger / grant / row changed, migration up / down / up on a disposable database, no new permission or package.
+
+## 9. Open questions (business; DEFAULT used for the build, Master numbers them)
+
+| # | Question | DEFAULT |
+|---|---|---|
+| Q-A | Item view columns: the design shows Khareed, Aaya, Gaya, Zaya, Ginti / adjust; the ledger also has production, used in production, sold and purchase return. | All 6.2 columns; on screen a column that is zero in every row is hidden; Ginti / adjust shown as one signed column (CSV keeps in and out separately). |
+| Q-B | "Har hafta": which day starts the week? | Monday; month = calendar month. |
+| Q-C | Day view rows: also items with stock but no entry that day? | Yes: items with an entry, or a non-zero opening or closing; items at zero and idle are hidden. |
+| Q-D | Rollback of this migration drops the snapshot (derived, rebuilt from the ledger; no stock history lost). Allowed without asking again? | Yes, for this derived data only (guardrail 7 still applies to every ledger, audit and business table). |
