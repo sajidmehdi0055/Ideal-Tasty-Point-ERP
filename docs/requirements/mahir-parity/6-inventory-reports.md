@@ -1,0 +1,79 @@
+# Phase 6 — Inventory reports: Mahir screen list
+
+Source: read-only review of Mahir RMS on 2026-12-20 (two passes; the second opened the result tables of the five reports marked ✔). Features only, our own words; no Mahir code, text, picture or data. Roadmap: [ERP-ROADMAP](../../engineering/ERP-ROADMAP.md) section 4a, Phase 6.
+
+Status: screen list (step 1) and design of slice 6.1 (step 2, Design artifact "Phase 6.1: Stock value aur average cost history design", https://claude.ai/artifact/NBZV2RhyzRr79LJqYwYE4w). **Waiting for the owner's OK. No code yet.** This file replaces the draft of the same name on the unmerged branch `feat/mahir-6-inventory-reports`.
+
+Phase 6 is read-only: no report changes stock, cost or a bill.
+
+## Slices (Master proposal, order of work)
+
+| Slice | Reports | Review |
+|---|---|---|
+| 6.1 | Stock reports page (list of reports), Stock value, Average cost history | Combined |
+| 6.2 | Stock report: opening, in, out, closing | Combined |
+| 6.3 | Daily stock movement with a day-end stock snapshot (PERF-3) | Combined; Architect first |
+| 6.4 | Ingredient usage, Estimated consumption, ingredient-wise recipe detail | Combined |
+| 6.5 | Food cost and margin | Two reviewers |
+| 6.6 | Daily variance (with or after 4.7; agree with chat 4) | Combined |
+| 6.7 | Purchase reports; product-wise sums of the document lists | Combined |
+| 6.8 | Demand forecasting (after the store trial) | Combined |
+
+Not in Phase 6: Stock need to be issued, Department issuance status (4.5). Done before: Low stock and Purchase demand sheet (Reorder list, 4.1 / 4.3).
+
+## 6.1 Stock value (Mahir "Stock Report For Value" ✔)
+
+| Mahir element | Ours in 6.1 |
+|---|---|
+| Filters: location, category, unit, as of a day end (default now) | Same, plus item search |
+| Stock status: all, in stock, out of stock, negative, not tracked | In stock, out, minus, no rate. "Not tracked" does not exist here: every item is tracked |
+| Option: all-time units sold, transferred, adjusted | Same, plus wasted (own ledger type here) |
+| Cards: stock lines (out / negative), value at cost, value at selling price, potential profit | Value at cost, with the lines left out of it; value per location. Selling price and profit: see Q-1 |
+| Columns: Sr., SKU, product, location, base unit, status, current stock, stock rate, selling price, value at purchase price, value at selling price, potential profit, sold, transferred, adjusted, manufacturing stock | Item (code, category), location, status, stock with unit, rate with its source, value, sold, transferred, adjusted, wasted. "Manufacturing stock": batch items are ordinary stock items here, so they are rows of their own |
+| Search in the table; totals follow it | Item filter; totals follow all filters |
+| Excel, CSV, PDF, print, column choice | CSV (opens in Excel), Print / PDF (PKQ-130 pattern, no new dependency). Column choice: only the all-time columns switch on and off |
+
+Rules proposed:
+
+- **V-1** Rate = the weighted average (PKQ-119), else the default price, else "no rate": the rule of 4.1 D-13, so the total equals the Item Master's stock value. The average is one per item for the branch, not per location.
+- **V-2** Minus stock and lines without a rate have no value; the page says how many were left out.
+- **V-3** Goods in transit are a line of their own ("Raaste mein"), because 4.1 counts them in the branch stock.
+- **V-4** "As of" a day: quantities from the ledger up to that day's end, and the average in force at that moment (`item_cost_history`).
+- **V-5** Who: `stock.view` with `item.cost.view` (today Owner and Manager). No new permission.
+
+## 6.1 Average cost history (Mahir ✔)
+
+| Mahir element | Ours in 6.1 |
+|---|---|
+| Filters: product, user, location, department, date range with ready periods (today … last fiscal year) | Item, user, location (departments are stock locations here), period; plus kind (receiving / return) |
+| Columns: ID, product, previous average, previous quantity, new average, added quantity, unit cost, location, user, notes, created, updated, action | Item and time, kind, document (opens it) with supplier, previous stock, previous average, quantity in / out, this rate, new average, change %, location and user |
+| Notes, updated at, action | No such thing here: a history row is never edited. Mahir held no records in the review, so what its "action" does was not seen |
+| — | CSV, Print / PDF |
+
+The per-item history on the Item page (4.1) stays; both use one query.
+
+## Points the 6.1 contract must settle
+
+1. Reuse `itemLevelsCtes` / `readItemUnitCosts`; per-location values are rounded per line, so a rounding rule must keep the total equal to the Item Master.
+2. Goods in transit as of a past day: `inventory_item_in_transit` gives only the present.
+3. The default price has no dated history: for a past day it is today's default price, and the page must say so.
+4. Batch (WIP) items have no average from receipts; without a default price they read "no rate". Valuing them from the batch recipe would change the 4.1 value as well, so it is not part of 6.1.
+5. What a "day end" is: Q-2.
+6. Speed with a year of ledger rows (ADR-0021).
+
+## Result columns of the later reports (read ✔, for their own slices)
+
+- **Stock report (6.2):** category, SKU, product, unit; then quantity and amount for: opening, plus-variation, purchase / production, transferred in, total stock, purchase return, transferred / production out, departments (issued, returned, remaining), sold, wastage, minus-variance, net variance, store closing (with rate); quantity only for in transit (in and out), physical closing and variance. Excel, print.
+- **Demand forecasting (6.8):** SKU, product, unit, sold in the period, average per day, closing stock, days the stock lasts, expected need for the chosen days, required stock (or surplus), status.
+- **Estimated consumption (6.4):** per ingredient: issued quantity, recipe need, difference, and the same three in amounts; under it per food item: department, category, order type, recipe quantity per unit, number sold, ingredient used.
+
+The other reports' filters are in the Project doc `claude/PHASE-6-INVENTORY-REPORTS-BRIEF.md` and are copied here when their slice starts.
+
+## Owner questions
+
+| No. | Question | Recommended | Answer |
+|---|---|---|---|
+| Q-1 | Mahir shows selling price and possible profit per stock item. Our raw items have no selling price. Leave these columns out? | Leave out; profit per dish comes in Food cost (6.5) | open |
+| Q-2 | What is a "day" in the stock reports? | The restaurant's day, from day start to day close | open |
+
+Asked later, with their slices: who sees food cost and margin, target food cost %, which price comes first (6.5); variance limit (6.6).
