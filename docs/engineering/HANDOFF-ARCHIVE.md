@@ -1,5 +1,22 @@
 # Handoff Archive
 
+## Mahir slice 1.11 customer blacklist, addresses, rider and area — fast-forwarded to main d333614
+Date: 2026-12-19. Branch `feat/mahir-1.11-customer-delivery`: screen list 6323a09 → contract 5b210fa → backend 51bdb58 + frontend 14570d5 (merged bbfc293) → main merged 48d588d → gap fixes a9682af → review fixes 4ae854b → owner answers + amendment 1 contract 2b93d6d → amendment backend 7be97a9 + frontend 70b59ae (merged 725766e) → reconcile db521b8 → main (3.7, 4.2) merged 8977234, a3cfc1b, d586887 (migration 0280 → 0310) → main (3.6b) merged 0d70fac (0310 → 0340), d333614. Authority: ERP-ROADMAP 4a Phase 1; owner answers 2026-12-19 16:44 UTC. Merge under AGENTS.md by the Master.
+
+## What
+
+- Backend: migration 202612310340_pos_customer_delivery.sql; customer-service / customer-store setBlacklist + BLACKLIST approval request; assertCustomerMayTakeCredit and PAY_FIRST in order, Pay & Send, settle and approval paths; rider-store planned rider; delivery-charge correctDelivery; approvals queue for requests without an order (pos_approval_basis); rider / area race mapping; runtime grants; notifications event types; docs/reference regenerated.
+- Frontend: BlacklistDialog, CustomerAddressesDialog, RiderAreaDialog, DeliveryCorrectionDialog, blacklist-requests.ts; RegisterBar buttons; HandoverDialog preselect; CartPanel blacklist rules; PayDialog noCredit; CustomerQuickAdd reason + request; Customers screen; Approvals page / Decision dialog / Waiting panel for BLACKLIST rows; OrderDetail correction lines.
+
+## Verification and review
+
+Separate QA (FAIL: 3.6a test, pending owner answers) and Security (FAIL: pending owner answers; MINORs) on a9682af → fixes 4ae854b → combined re-check PASS WITH NOTES. After the owner's PKQ-150 answer: separate QA and Security PASS WITH NOTES on db521b8. After main (3.7, 4.2, 3.6b) merged in: combined re-check PASS WITH NOTES on d333614 (backend unit 1516, integration 97 files / 1206, frontend 2019; typecheck, lint, build, db:reference --check clean). Reviewers are Claude (same provider).
+
+## Notes / later
+
+- Notes left: a Cashier's quick-add with the Blacklist tick fails as a whole (409 NO_OPEN_DAY) when no day is open; a cashier may raise a request for an inactive customer; holders of pos.order.create get an empty approvals list (200) instead of 403; BLACKLIST requests and reasons appear in the day report for pos.report.view; mahir-1.10-migration test now enters money on the latest schema before stepping back (small coverage loss); in the 4-byte worst case the POS_ORDER live row drops order_reference.
+- No running-app screenshots for 1.4–1.11; owner design OK for 1.10 / 1.11 not explicitly given (he answered the questions).
+
 ## Mahir slice 3.6b price groups + "Code bharo" — fast-forwarded to main 5b6c031
 
 Date: 2026-12-19. Branch `feat/mahir-3-menu`: price groups 933e665 → migration renumber 0290 → 0320 (coordinator allocation) 87cbc67 → "Code bharo" 31de4b6 → review fixes 03fa603 → main (4.2) merged in 5b6c031. Authority: ERP-ROADMAP 4a Phase 3; PKQ-109 design OK; owner instruction 2026-12-19 to continue the remaining slices. Merge under AGENTS.md by the Master.

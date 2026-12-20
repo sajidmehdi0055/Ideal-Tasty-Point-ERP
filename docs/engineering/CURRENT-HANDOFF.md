@@ -1,8 +1,8 @@
-# Current Handoff — Mahir slice 3.6c add-on prices in price groups — fast-forwarded to main 622f500c
+# Current Handoff — Mahir slice 4.3 purchase demand, PO and purchase return — fast-forwarded to main 67a985a
 
 ## Project status at a glance (read this first — no need to read old chats)
 
-_Updated by the Master after every merge. Last update: 2026-12-20 (Mahir slice 3.6c add-on prices in price groups, 622f500c)._
+_Updated by the Master after every merge. Last update: 2026-12-20 (Mahir slice 4.3 purchase demand, PO and purchase return, 67a985a)._
 
 **On main (done, pushed to GitHub):**
 - Platform: users, login, roles, per-user permissions; notifications (in-app + phone push); data import; demo data; local-server install scripts; nightly backup + restore test; laptop test copy (`deploy/laptop-test`, `Run-Laptop-Test.cmd` on the owner's laptop).
@@ -61,6 +61,7 @@ _Updated by the Master after every merge. Last update: 2026-12-20 (Mahir slice 3
 - **Mahir slice 3.6b selling price groups + "Code bharo"** (5b6c031, 2026-12-19; PKQ-109 design OK "Price group sirf Owner banayega"; PKQ-134 CONFIRMED "Category + number"; price change: two reviewers): Menu setup "Price groups": a named price list for one or more order types (e.g. Delivery), each order type in at most one active group (deferred check PRICE_GROUP_TYPE_TAKEN); per-size group price or blank = normal price; switched off, never deleted; price history and audit (PRICE_GROUP), menu version. Create / edit / prices are **Owner only** (menu.price + role OWNER; others read with menu.view). The Counter and the server price a line by the order type's group (cart shows "<group> price"); Add items uses the existing order's type. Add-on prices stay the same in every group (PKQ-135 PENDING, recommended default in force). "Code bharo" in Menu check / Bulk edit fills missing item codes as category prefix + number (Pizza→PZ01). Migration 202612310320_menu_price_groups. Contract docs/engineering/mahir-3.6b-price-groups-contract.md.
 - **Mahir slice 1.11 customer blacklist, addresses, rider and area** (d333614, 2026-12-19; owner answers "1b, 2 cashier waja likh kr blacklist kry aor manger ya owner approve kary air manger ya owner hata saky, 3b, 4a": PKQ-62 (b), PKQ-150 owner's own option, PKQ-151 (b), PKQ-152 (a) CONFIRMED; money change, two reviewers): register strip buttons **Blacklist**, **Customer addresses**, **Rider aur area**. Blacklist has a reason (3–200), by, when; a blacklisted customer gets no credit (NO_CREDIT), no Market Delivery (NO_MARKET_DELIVERY) and delivery only paid first (PAY_FIRST), 409 CUSTOMER_BLACKLISTED, backed by DB triggers. PKQ-150: a Cashier's blacklist is a BLACKLIST request in the existing approvals queue (order_id nullable, customer_id; one waiting per customer) approved by a Manager / Owner (customer.credit.manage) in the queue or by password at the counter (verifyApprover purpose BLACKLIST, 1.8 throttle / lockout); Manager / Owner set directly; only they remove; a waiting request does not block day close (DEFAULT Master); notifications pos.blacklist_approval_needed / _resolved; approvals list customer_id filter. Planned rider ("Rider tay", no money; append-only pos_order_rider_plan; PUT /orders/:id/planned-rider, pos.delivery.handover; hand-over preselects it). Area / address correction before payment and hand-over (PUT /orders/:id/delivery, pos.delivery.charge.edit, reason, new area's charge, append-only pos_order_delivery_correction, shown in order detail). Rider aur area window lists In-kitchen (live board rows) + Ready / Done delivery orders. Migration 202612310340 (allotted 0280, renumbered 0310 → 0340 as 4.2 / 3.6b landed; Down refuses with 1.11 data). Contract docs/engineering/mahir-1.11-customer-delivery-contract.md; screen list docs/requirements/mahir-parity/1.11-customer-delivery.md. **Phase 1 Counter (1.1–1.11) complete.**
 - **Mahir slice 3.6c add-on prices in price groups** (622f500c, 2026-12-20; PKQ-135 CONFIRMED "Haan, add-ons bhi alag"; price change: two reviewers): a price group now also has a group price per add-on (blank = normal price), used for the group's order types on new orders, Add items and deal parts (deal parts: DEFAULT (Master)); deal choice extras keep normal prices (DEFAULT (Master)). menu_price_group_price takes menu_addon_id (exactly one of size / add-on); pos_group_addon_prices / pos_group_addon_price; DB guard pos_guard_order_line_addon checks the group price; Owner-only writes as in 3.6b; Price groups page "Add-ons" section. Migration 202612310360_menu_price_group_addons. Contract docs/engineering/mahir-3.6b-price-groups-contract.md section 10.
+- **Mahir slice 4.3 purchase demand, PO and purchase return** (67a985a, 2026-12-20; design OK + "ok start"; PKQ-140..148 CONFIRMED; money change, two reviewers; main push approved on the card): Stock → Purchase demands: Store Keeper / Manager write a demand (also "Make demand" from the Reorder list), seeing stock / reorder / suggested for the form's items only, no price (PKQ-146, GET /purchase-demands/item-levels); Owner or Manager turn lines into POs through the existing PO dialog (`demand_line_ids`, per supplier; po.manage) or reject with a reason (PKQ-140); the rest stays open, a cancelled PO frees its quantity. Purchase return from a saved receipt that has a 4.2 bill only (PKQ-141, PKQ-148 "Nahi": 409 RECEIPT_HAS_NO_BILL), part of a line up to received − returned; value = line after discount share + tax share, charges not refunded (PKQ-143), read from purchase_bill_line, last return takes the rounding remainder; goods leave at the receipt line's landed cost and the weighted average is recalculated through one cost function applyItemCostChange (applyReceiptLineCost is a thin wrapper) (PKQ-144); supplier balance goes down (bill net_balance; cash back later via 4.4 / Cash in, PKQ-142); new ledger type PURCHASE_RETURN, never below zero; no reversal (PKQ-147). Permissions purchase.demand.view / purchase.demand.create (Store Keeper, Manager) and purchase.return (Owner and Manager only, not grantable to others: OWNER_MANAGER_ONLY_CODES, DB check; PKQ-145). Migration 202612310370. Contract docs/engineering/mahir-4.3-purchase-demand-return-contract.md.
 
 **Built, in final review / waiting to merge:** nothing.
 
@@ -85,6 +86,27 @@ _Updated by the Master after every merge. Last update: 2026-12-20 (Mahir slice 3
 
 ---
 
+Date: 2026-12-20. Branch `feat/mahir-4.3-purchase-demand-return` (+ `-fe`): screen list 2be0da3 → design boards → PKQ-140..145 → contract 0af029f → "ok start" → backend bf5936d + frontend f09c4a4 → integration 4240738 → main merge + renumber 0350 → 0370 ad2b4c7 → PKQ-147 → review fixes e3810c5 → PKQ-148 67a985a. Authority: ERP-ROADMAP 4a Phase 4; owner "ok start" 2026-12-20 09:44 PKT; main push approved on the card 15:52 PKT. Merge under AGENTS.md by the Master.
+
+## What
+
+- Backend: migration 202612310370_inventory_purchase_demand_return.sql (purchase_demand, _line, _cancel, _line_rejection, _order_link, progress view, purchase_return, _line, audit tables; insert-only; Down refuses with data); demand and return domain / persistence / routes; PO lines accept demand_line_ids and the PO view has demand_links; item-cost.ts applyItemCostChange; bills gain returned_value / net_balance, receipt lines returned_pack_quantity.
+- Frontend: features/stock/purchase-demands and purchase-returns; PurchaseOrderFormDialog `draft` carries demand lines (last_pack prefill); shared ReasonPrompt; ReorderPage "Make demand"; ReceiptDetailDialog "Return goods"; PurchaseBillsPage Returned / Net baqaya; purchase.return shown fixed "Sirf Owner aur Manager" in role and user permission editors.
+
+## Verification and review
+
+Separate QA (PASS WITH NOTES; probes: remainder over 6 uneven parts sums exactly, parallel returns never below zero, average after return, Store Keeper 403; 6 of 7 mutations caught) and Security (FAIL on one process MAJOR: PKQ-148 not recorded; no code defect) on 2fd060c → fixes e3810c5 (remainder and no-bill tests, NUMERIC demand checks, permission UI) → combined re-check PASS WITH NOTES → PKQ-148 answered → comment-only re-check PASS on 67a985a. Final: backend unit 1533, integration 1240 (serial), frontend 2062; typecheck, lint, build, db:reference clean. Reviewers are Claude (same provider).
+
+## Notes / later
+
+- frontend permissions/types.ts mirrors backend OWNER_MANAGER_ONLY_CODES (could drift; server still refuses). Later: permission catalog flags these codes.
+- PO view returns demand_links (DM numbers) also to po.view users without purchase.demand.view.
+- A bill's payment_status does not change after returns; net_balance does (4.4 supplier ledger to settle).
+- No live topic for demands / returns yet (screens refresh after own actions).
+- Next stock slice: 4.4 supplier balance, statement, payment, price list, comparison, standing orders (money, two reviewers).
+
+## Previous handoff — Mahir slice 3.6c add-on prices in price groups — fast-forwarded to main 622f500c
+
 Date: 2026-12-20. Branch `feat/mahir-3-menu`: PKQ-135 answered 04:38 UTC → build 395d68b6 → main (install bundle-verify fix) merged in 622f500c. Authority: ERP-ROADMAP 4a Phase 3; owner answer PKQ-135. Merge under AGENTS.md by the Master.
 
 ## What
@@ -101,20 +123,3 @@ Separate QA (PASS WITH NOTES: backend unit 1519, full integration 1212/1212, fro
 
 - Test gaps (MINOR): switched-off group's add-on price not tested at integration level (removing `AND g.active` in pos_group_addon_prices goes unnoticed); deal-part add-on + cancel only unit-tested; no frontend test for 409 PRICE_CHANGED on an add-on cell; no cross-branch add-on id test (code and FK refuse it).
 - Owner may want to confirm the two defaults: add-on group price also on deal parts; deal choice extras stay normal.
-
-## Previous handoff — Mahir slice 1.11 customer blacklist, addresses, rider and area — fast-forwarded to main d333614
-Date: 2026-12-19. Branch `feat/mahir-1.11-customer-delivery`: screen list 6323a09 → contract 5b210fa → backend 51bdb58 + frontend 14570d5 (merged bbfc293) → main merged 48d588d → gap fixes a9682af → review fixes 4ae854b → owner answers + amendment 1 contract 2b93d6d → amendment backend 7be97a9 + frontend 70b59ae (merged 725766e) → reconcile db521b8 → main (3.7, 4.2) merged 8977234, a3cfc1b, d586887 (migration 0280 → 0310) → main (3.6b) merged 0d70fac (0310 → 0340), d333614. Authority: ERP-ROADMAP 4a Phase 1; owner answers 2026-12-19 16:44 UTC. Merge under AGENTS.md by the Master.
-
-## What
-
-- Backend: migration 202612310340_pos_customer_delivery.sql; customer-service / customer-store setBlacklist + BLACKLIST approval request; assertCustomerMayTakeCredit and PAY_FIRST in order, Pay & Send, settle and approval paths; rider-store planned rider; delivery-charge correctDelivery; approvals queue for requests without an order (pos_approval_basis); rider / area race mapping; runtime grants; notifications event types; docs/reference regenerated.
-- Frontend: BlacklistDialog, CustomerAddressesDialog, RiderAreaDialog, DeliveryCorrectionDialog, blacklist-requests.ts; RegisterBar buttons; HandoverDialog preselect; CartPanel blacklist rules; PayDialog noCredit; CustomerQuickAdd reason + request; Customers screen; Approvals page / Decision dialog / Waiting panel for BLACKLIST rows; OrderDetail correction lines.
-
-## Verification and review
-
-Separate QA (FAIL: 3.6a test, pending owner answers) and Security (FAIL: pending owner answers; MINORs) on a9682af → fixes 4ae854b → combined re-check PASS WITH NOTES. After the owner's PKQ-150 answer: separate QA and Security PASS WITH NOTES on db521b8. After main (3.7, 4.2, 3.6b) merged in: combined re-check PASS WITH NOTES on d333614 (backend unit 1516, integration 97 files / 1206, frontend 2019; typecheck, lint, build, db:reference --check clean). Reviewers are Claude (same provider).
-
-## Notes / later
-
-- Notes left: a Cashier's quick-add with the Blacklist tick fails as a whole (409 NO_OPEN_DAY) when no day is open; a cashier may raise a request for an inactive customer; holders of pos.order.create get an empty approvals list (200) instead of 403; BLACKLIST requests and reasons appear in the day report for pos.report.view; mahir-1.10-migration test now enters money on the latest schema before stepping back (small coverage loss); in the 4-byte worst case the POS_ORDER live row drops order_reference.
-- No running-app screenshots for 1.4–1.11; owner design OK for 1.10 / 1.11 not explicitly given (he answered the questions).
