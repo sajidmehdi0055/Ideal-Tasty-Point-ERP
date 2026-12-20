@@ -1,4 +1,4 @@
-import { requirePermission, type AuthContext } from '../../auth/context.js';
+import { hasPermission, requirePermission, type AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import type { FileStorage } from '../../platform/files/file-storage.js';
 import { PAGE_DEFAULT_LIMIT } from '../domain/paging.js';
@@ -40,7 +40,11 @@ export class PurchaseBillService {
     const { summary: wantSummary, ...parsed } = purchaseBillListQuerySchema.parse(query ?? {});
     const paged = parsed.cursor && parsed.limit === undefined ? { ...parsed, limit: PAGE_DEFAULT_LIMIT } : parsed;
     const page = await this.repository.list(paged, auth);
-    return { page, summary: wantSummary ? await this.repository.summary(parsed, auth) : null };
+    if (!wantSummary) return { page, summary: null };
+    // Mahir 4.4 (contract 5): what we owe all suppliers only for supplier.balance.view (the key is absent otherwise).
+    const summary = { ...await this.repository.summary(parsed, auth) };
+    if (!hasPermission(auth, 'supplier.balance.view')) delete summary.we_owe;
+    return { page, summary };
   }
 
   async addFile(billId: unknown, upload: BillFileUpload, context: unknown, storage: FileStorage, minFreeBytes: number,

@@ -4,6 +4,7 @@ import type { AuthContext } from '../../auth/context.js';
 import type { GoodsReceiptLine } from '../domain/goods-receipt.js';
 import { karachiMonthStart } from '../domain/calendar-date.js';
 import { likePattern, toPage, withoutCursorText, type Page } from '../domain/paging.js';
+import { SUPPLIER_TOTALS_SQL } from './supplier-ledger.js';
 import {
   formatGrNumber, invalidBill, type BillFile, type BillInput, type BillLineShares, type PaymentMethod, type PurchaseBillListQuery,
   type PurchaseBillRow, type PurchaseBillSummary, type PurchaseBillView,
@@ -131,10 +132,10 @@ export async function computeBill(client: Db, lines: readonly { pack_quantity: s
 }
 
 /**
- * The next number of an Inventory document kind in the branch (4.2 GR, 4.3 DM / RT): the counter row is locked by the
+ * The next number of an Inventory document kind in the branch (4.2 GR, 4.3 DM / RT, 4.4 SP): the counter row is locked by the
  * upsert until commit, so parallel documents get no gap and no duplicate.
  */
-export async function nextDocNumber(client: Db, branchId: string, kind: 'PURCHASE_BILL' | 'PURCHASE_DEMAND' | 'PURCHASE_RETURN'): Promise<string> {
+export async function nextDocNumber(client: Db, branchId: string, kind: 'PURCHASE_BILL' | 'PURCHASE_DEMAND' | 'PURCHASE_RETURN' | 'SUPPLIER_PAYMENT'): Promise<string> {
   const counter = await client.query<{ last_number: string }>(
     `INSERT INTO inventory_doc_counter AS c (branch_id, doc_kind, last_number) VALUES ($1, $2, 1)
      ON CONFLICT (branch_id, doc_kind) DO UPDATE SET last_number = c.last_number + 1
@@ -152,6 +153,10 @@ export async function nextDocNumber(client: Db, branchId: string, kind: 'PURCHAS
 export function returnedBySql(bill: string): string {
   return `LEFT JOIN LATERAL (SELECT sum(r.return_value) AS returned_value FROM purchase_return r WHERE r.purchase_bill_id = ${bill}.id) ret ON true`;
 }
+
+/** Mahir 4.4 (contract 5): the state of the cheque given at receiving, from the one payment-state view; NULL for any other bill. */
+const billChequeStateSql = (bill: string) => `(SELECT CASE s.state WHEN 'CHEQUE_TO_CLEAR' THEN 'TO_CLEAR' WHEN 'COUNTED' THEN 'CLEARED' ELSE s.state END
+  FROM supplier_payment_state s WHERE s.source = 'RECEIVING' AND s.id = ${bill}.id)`;
 
 /**
  * B-3: the next GR number of the branch (the counter row is locked by the upsert until commit: no gap, no
@@ -186,7 +191,7 @@ const BILL_COLUMNS = `b.id, b.bill_number::text AS bill_number, b.items_amount::
   b.discount_value::text AS discount_value, b.discount_amount::text AS discount_amount, b.tax_amount::text AS tax_amount,
   b.other_charges::text AS other_charges, b.bill_total::text AS bill_total, b.amount_paid::text AS amount_paid, b.payment_method,
   b.payment_status, b.balance::text AS balance, COALESCE(ret.returned_value, 0)::numeric(18,2)::text AS returned_value,
-  (b.balance - COALESCE(ret.returned_value, 0))::numeric(18,2)::text AS net_balance`;
+  (b.balance - COALESCE(ret.returned_value, 0))::numeric(18,2)::text AS net_balance, ${billChequeStateSql('b')} AS cheque_state`;
 
 /** The files of a bill, oldest first. */
 export async function loadBillFiles(db: Db, billId: string): Promise<BillFile[]> {
@@ -225,7 +230,7 @@ export function grNumberOf(search: string): string | null {
 
 /**
  * The WHERE conditions of the bills list (5.3) after `b.branch_id = $1`, with their parameters from $2; `dates`
- * false leaves the date filters out (the summary's balance_total). Aliases: b bill, gr receipt, sm supplier.
+ * false leaves the date filters out (the summary applies them itself). Aliases: b bill, gr receipt, sm supplier.
  */
 function listFilters(query: Omit<PurchaseBillListQuery, 'summary'>, dates: boolean): { sql: string; params: unknown[] } {
   const params: unknown[] = [];
@@ -280,7 +285,7 @@ export async function listPurchaseBills(db: Db, query: Omit<PurchaseBillListQuer
             b.other_charges::text AS other_charges, b.bill_total::text AS bill_total, b.amount_paid::text AS amount_paid,
             b.balance::text AS balance, b.payment_status,
             COALESCE(ret.returned_value, 0)::numeric(18,2)::text AS returned_value,
-            (b.balance - COALESCE(ret.returned_value, 0))::numeric(18,2)::text AS net_balance,
+            (b.balance - COALESCE(ret.returned_value, 0))::numeric(18,2)::text AS net_balance, ${billChequeStateSql('b')} AS cheque_state,
             (SELECT count(*) FROM purchase_bill_file f WHERE f.purchase_bill_id = b.id)::int AS file_count
      ${LIST_FROM}
      WHERE b.branch_id = $1${filters.sql}${cursor}
@@ -310,10 +315,10 @@ export async function purchaseBillSummary(
   const to = query.date_to ? at(query.date_to) : null;
   const inDates = `${from ? `b.receipt_date >= ${from}::date` : 'true'} AND ${to ? `b.receipt_date <= ${to}::date` : 'true'}`;
   const month = at(karachiMonthStart(now));
-  const result = await db.query<{ month_total: string; balance_total: string; without_files: number }>(
+  const result = await db.query<{ month_total: string; we_owe: string; without_files: number }>(
     `SELECT COALESCE(sum(b.bill_total) FILTER (WHERE ${inDates} AND b.receipt_date >= ${month}::date
                                                  AND b.receipt_date < ${month}::date + interval '1 month'), 0)::numeric(18,2)::text AS month_total,
-            COALESCE(sum(b.balance - COALESCE(ret.returned_value, 0)), 0)::numeric(18,2)::text AS balance_total,
+            (SELECT t.we_owe::text FROM (${SUPPLIER_TOTALS_SQL}) t) AS we_owe,
             count(*) FILTER (WHERE ${inDates} AND NOT EXISTS (SELECT 1 FROM purchase_bill_file f WHERE f.purchase_bill_id = b.id))::int AS without_files
      ${LIST_FROM}
      WHERE b.branch_id = $1${all.sql}`,

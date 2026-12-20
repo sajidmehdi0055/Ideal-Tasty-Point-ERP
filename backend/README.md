@@ -207,6 +207,14 @@ Contract: [mahir-4.3-purchase-demand-return-contract.md](../docs/engineering/mah
 
 **Upgrading to 4.3:** stop the API, run `npm run migrate` (migration `202612310370_inventory_purchase_demand_return`; owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (without the 4.3 grants demands and returns fail), then start the new build and the new frontend together. The Down migration refuses while any demand, return, DM / RT counter or override of the three new codes exists.
 
+## Supplier ledger (Mahir 4.4)
+
+Contract: [mahir-4.4-supplier-ledger-contract.md](../docs/engineering/mahir-4.4-supplier-ledger-contract.md). `/api/inventory/supplier-payments` writes payments to or from a supplier (SP number per branch). A payment counts in the balance when the Owner wrote or approved it (in the list, or with his password on the writer's screen through the Mahir 1.8 approver check, `src/auth/approver-check.ts`); a cheque, also one given at receiving, only when it is marked cleared. A wrong payment gets a reversal, never an edit. `/api/inventory/supplier-balances` gives balances, the statement and the opening balance (Owner only, versioned). Every figure comes from the views `supplier_payment_state` and `supplier_ledger_line` (`src/inventory/persistence/supplier-ledger.ts`); the database writes the audit row itself. Every 4.4 table is insert-only. Every POST needs an `Idempotency-Key`.
+
+The role `ACCOUNTANT` (PKQ-162, PKQ-165) is new. `pos.report.view` no longer needs `pos.order.view`; in exchange `GET /api/pos/orders/export.csv` needs both, and `GET /api/pos/days` and `GET /api/pos/bill-settings` also answer a holder of `pos.report.view`. `X-Purchase-Bill-Summary` has no `balance_total` any more (`we_owe` with `supplier.balance.view`), and a receipt line's `landed_amount` needs `item.cost.view`.
+
+**Upgrading to 4.4:** stop the API, take a backup, run `npm run migrate` (migration `202612310390_inventory_supplier_ledger`; owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (without the 4.4 grants the purchase bills, receipts and supplier pages fail), then start the new build and the new frontend together. Bills paid by cheque before the upgrade show as "cheque to clear" and stay in the balance until an Owner, Manager or Accountant marks each one cleared once. The Down migration refuses once any payment, opening balance, cheque event, SP number, Accountant user or override of the new codes exists: fix forward, or restore the backup.
+
 ## Import and demo data (ADR-0017 D-01, D-02)
 
 Endpoints, statuses and error codes: [docs/engineering/import-contract.md](../docs/engineering/import-contract.md). File format and columns: [import-templates/README.md](import-templates/README.md). Code: `src/data-import/`.

@@ -22,6 +22,7 @@ import { useSpareSchema } from '../domain/approval-schemas.js';
 import type { Spare } from '../domain/approval-types.js';
 import { emptyBodySchema } from '../domain/pay-schemas.js';
 import { orderDiscountApproval, withoutApprover, type CounterApproval } from './approver-port.js';
+import { requireAllPermissions, requireAnyPermission } from './pos-permissions.js';
 import { viewHistoryEvent, type OrderHistory } from '../domain/order-history.js';
 
 /** Mahir 2.3: the most orders one CSV export holds (contract 4: "row cap"); the shared export limit since 5.5. */
@@ -75,8 +76,9 @@ export class OrderService {
     return this.repository.departmentCounts(dayId.data, auth);
   }
 
+  /** Mahir 4.4 (contract 6): also pos.report.view, the day picker of the day report. */
   listDays(context: unknown, query: unknown): Promise<Page<BusinessDay>> {
-    const auth = requirePermission(context, 'pos.day.manage');
+    const auth = requireAnyPermission(context, ['pos.day.manage', 'pos.report.view']);
     return this.repository.listDays(daysQuerySchema.parse(query ?? {}), auth);
   }
 
@@ -130,11 +132,11 @@ export class OrderService {
   }
 
   /**
-   * Mahir 2.3: the filtered list as CSV (report-csv.ts), with the day report CSV's permission (pos.report.view); more
+   * Mahir 2.3: the filtered list as CSV (report-csv.ts), with pos.order.view and the day report CSV's pos.report.view (both, Mahir 4.4 6); more
    * than ORDER_EXPORT_MAX_ROWS orders -> 400 ORDER_EXPORT_TOO_LARGE (narrow the filters).
    */
   async exportOrders(context: unknown, query: unknown): Promise<{ filename: string; body: string }> {
-    const auth = requirePermission(context, 'pos.report.view');
+    const auth = requireAllPermissions(context, ['pos.order.view', 'pos.report.view']);
     const filters = orderFiltersSchema.parse(query ?? {});
     const rows = await this.repository.exportOrders(filters, ORDER_EXPORT_MAX_ROWS, auth);
     if (rows.length > ORDER_EXPORT_MAX_ROWS) {

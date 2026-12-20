@@ -16,6 +16,7 @@ import type { GoodsReceiptRepository } from '../../../src/inventory/application/
 import type { PurchaseBillRepository } from '../../../src/inventory/application/purchase-bill-repository.js';
 import type { PurchaseOrderRepository } from '../../../src/inventory/application/purchase-order-repository.js';
 import type { PurchaseDemandRepository } from '../../../src/inventory/application/purchase-demand-repository.js';
+import type { SupplierLedgerRepository } from '../../../src/inventory/application/supplier-ledger-repository.js';
 import type { PurchaseReturnRepository } from '../../../src/inventory/application/purchase-return-repository.js';
 import type { StockTransferRepository } from '../../../src/inventory/application/stock-transfer-repository.js';
 import type { RequisitionRepository } from '../../../src/inventory/application/requisition-repository.js';
@@ -62,6 +63,11 @@ export function identityApp(config: IdentityConfig = testConfig, authProvider?: 
       create: vi.fn(), list: vi.fn(), summary: vi.fn(), get: vi.fn(), cancel: vi.fn(), reject: vi.fn(), itemLevels: vi.fn(),
     } satisfies PurchaseDemandRepository,
     purchaseReturnRepository: { draft: vi.fn(), create: vi.fn(), list: vi.fn(), summary: vi.fn(), get: vi.fn() } satisfies PurchaseReturnRepository,
+    supplierLedgerRepository: {
+      options: vi.fn(), listPayments: vi.fn(), exportPayments: vi.fn(), paymentSummary: vi.fn(), getPayment: vi.fn(), findReplay: vi.fn(),
+      createPayment: vi.fn(), createReversal: vi.fn(), decide: vi.fn(), markCheque: vi.fn(), total: vi.fn(), balances: vi.fn(), statement: vi.fn(),
+      openings: vi.fn(), saveOpening: vi.fn(),
+    } satisfies SupplierLedgerRepository,
     requisitionRepository: {
       create: vi.fn(), list: vi.fn(), get: vi.fn(), decide: vi.fn(), send: vi.fn(), closeLines: vi.fn(), cancel: vi.fn(),
     } satisfies RequisitionRepository,

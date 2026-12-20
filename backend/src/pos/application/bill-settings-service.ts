@@ -21,8 +21,9 @@ export function forCaller(method: PaymentMethod, auth: AuthContext): PaymentMeth
 export class BillSettingsService {
   constructor(private readonly repository: PosPaymentRepository) {}
 
+  /** Mahir 4.4 (contract 6): also pos.report.view, the print header of the day report. */
   get(context: unknown): Promise<BillSettings> {
-    return this.repository.billSettings(requirePermission(context, 'pos.order.view'));
+    return this.repository.billSettings(requireAnyPermission(context, ['pos.order.view', 'pos.report.view']));
   }
 
   put(context: unknown, body: unknown): Promise<BillSettings> {

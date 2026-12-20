@@ -19,6 +19,7 @@ import { lockScreenText } from '../../src/notifications/push/lock-screen.js';
 import { creditApprovalNeededFacts, creditApprovalResolvedFacts } from '../../src/pos/domain/credit-events.js';
 import { riderOverdueFacts, riderOverdueResolvedFacts } from '../../src/pos/domain/rider-events.js';
 import { recipeChangeNeededFacts, recipeChangeResolvedFacts } from '../../src/inventory/domain/recipe-events.js';
+import { supplierPaymentNeededFacts, supplierPaymentResolvedFacts } from '../../src/inventory/domain/supplier-ledger-events.js';
 import { wastageNeededFacts, wastageResolvedFacts } from '../../src/inventory/domain/wastage-events.js';
 import {
   approvalNeededFacts as posApprovalNeededFacts, approvalResolvedFacts as posApprovalResolvedFacts, blacklistApprovalNeededFacts, dayClosedFacts, refundCashPayoutFacts,
@@ -69,6 +70,12 @@ const SAMPLE_FACTS: Record<string, Record<string, unknown>> = {
     proposed_role: 'MANAGER', lines_added: 2, lines_removed: 0, lines_changed: 1, change_note: 'More cheese 0.18 kg per owner taste',
   },
   'recipe.change_approval_resolved': { version_id: id(12), outcome: 'APPROVED', by_name: 'Imran', at: AT },
+  // Mahir 4.4 (mahir-4.4-supplier-ledger-contract.md 5): no balance, no reason; the amount only in the payload.
+  'supplier.payment_approval_needed': {
+    payment_id: id(24), kind: 'PAYMENT', payment_number: 'SP-000012', supplier_name: 'Karachi Poultry', direction: 'TO_SUPPLIER', method: 'CASH',
+    amount: '40000.00', written_by_name: 'Bilal', written_role: 'CASHIER',
+  },
+  'supplier.payment_approval_resolved': { payment_id: id(24), outcome: 'APPROVED', by_name: 'Imran', at: AT },
   // Mahir 5.5 (mahir-5.5-wastage-contract.md): no value, no note.
   'wastage.approval_needed': {
     wastage_id: id(14), wastage_number: 'WST-000007', kind: 'FOOD', item_name: 'Tikka Pizza', size_name: 'Large', quantity: '2', unit: 'plate',
@@ -108,6 +115,9 @@ const POS_EVENTS: Record<string, { facts: { safeParse: (v: unknown) => { success
   // RCP-1 recipe events (Inventory facts outside INVENTORY_EVENTS: their producer is the recipe repository).
   'recipe.change_approval_needed': { facts: recipeChangeNeededFacts },
   'recipe.change_approval_resolved': { facts: recipeChangeResolvedFacts },
+  // Mahir 4.4 supplier payment events (producer: the supplier ledger repository).
+  'supplier.payment_approval_needed': { facts: supplierPaymentNeededFacts },
+  'supplier.payment_approval_resolved': { facts: supplierPaymentResolvedFacts },
   // Mahir 5.5 wastage events (producer: the wastage repository).
   'wastage.approval_needed': { facts: wastageNeededFacts },
   'wastage.approval_resolved': { facts: wastageResolvedFacts },

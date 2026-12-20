@@ -216,7 +216,8 @@ describe('permissions (D-8) and branch isolation', () => {
   it('Store Keeper with purchase.view types the bill and sees it, but no landed unit cost (item.cost.view)', async () => {
     const saved = await receive(await lines3(['100']), { ...zero, other_charges: '10' }, 'Buyer');
     expect(saved.bill.bill_total).toBe('110.00');
-    expect(saved.lines[0].bill_shares.landed_amount).toBe('110.000000');
+    // Mahir 4.4 (contract 5): the landed share too is item.cost.view only.
+    expect(saved.lines[0].bill_shares).toEqual({ discount_share: '0.00', tax_share: '0.00', charges_share: '10.00' });
     expect('cost' in saved.lines[0]).toBe(false);
     expect((await h.ok('Buyer', 'GET', '/api/inventory/purchase-bills')).statusCode).toBe(200);
   });
@@ -255,7 +256,7 @@ describe('bills list (5.3): filters, paging, summary, supplier balance', () => {
       supplier_name: expect.stringContaining('Second Supplier'), supplier_bill_no: 'INV-77', location_name: expect.stringContaining('Main Store'),
       po_number: null, line_count: 1, items_amount: '1000.000000', discount_amount: '0.00', tax_amount: '0.00', other_charges: '0.00',
       bill_total: '1000.00', amount_paid: '400.00', balance: '600.00', payment_status: 'PARTLY', file_count: 0,
-      returned_value: '0.00', net_balance: '600.00',
+      returned_value: '0.00', net_balance: '600.00', cheque_state: null,
     });
     const statusOf = async (status: string) => (await get('Owner', `/api/inventory/purchase-bills?supplier_id=${supplier2}&status=${status}`)).map((r: Json) => r.payment_status);
     expect(await statusOf('OPEN')).toEqual(['UNPAID', 'PARTLY']);
@@ -285,12 +286,14 @@ describe('bills list (5.3): filters, paging, summary, supplier balance', () => {
     expect(seen).toEqual(all.map((r: Json) => r.bill_id));
   });
 
-  it('summary: month total, balance total (the supplier balance) and bills without files', async () => {
+  it('summary: month total, bills without files, what we owe all suppliers (Mahir 4.4: the balances tile, no filter)', async () => {
+    const weOwe = (await get('Owner', '/api/inventory/supplier-balances')).totals.we_owe;
     const response = await h.ok('Owner', 'GET', `/api/inventory/purchase-bills?supplier_id=${supplier2}&limit=1&summary=true`);
-    expect(JSON.parse(String(response.headers['x-purchase-bill-summary']))).toEqual({ month_total: '1550.00', balance_total: '850.00', without_files: 3 });
-    // Dates do not narrow the balance total; they narrow the month total and the count.
+    expect(JSON.parse(String(response.headers['x-purchase-bill-summary']))).toEqual({ month_total: '1550.00', we_owe: weOwe, without_files: 3 });
+    expect((await get('Owner', `/api/inventory/supplier-balances/${supplier2}/total`)).balance).toBe('850.00');
+    // Dates do not narrow what we owe; they narrow the month total and the count.
     const old = await h.ok('Owner', 'GET', `/api/inventory/purchase-bills?supplier_id=${supplier2}&date_to=2020-01-01&summary=true`);
-    expect(JSON.parse(String(old.headers['x-purchase-bill-summary']))).toEqual({ month_total: '0.00', balance_total: '850.00', without_files: 0 });
+    expect(JSON.parse(String(old.headers['x-purchase-bill-summary']))).toEqual({ month_total: '0.00', we_owe: weOwe, without_files: 0 });
   });
 
   it('Karachi month edge: a bill dated in the previous month is outside month_total', async () => {

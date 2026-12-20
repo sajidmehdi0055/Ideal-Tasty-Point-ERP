@@ -7,7 +7,7 @@ import type { ApprovalDevice } from '../../../src/identity/application/push-devi
 import { approvalPhoneUserEligible, type ApprovalPhoneEndReason } from '../../../src/identity/domain/session-class.js';
 import type { Role, UserRecord } from '../../../src/identity/domain/user.js';
 import {
-  CASHIER_STARTING_CODES, effectivePermissions, GRANTABLE_CODES, KITCHEN_STARTING_CODES, STATION_STARTING_CODES, type EditableRole, type PermissionOverride,
+  ACCOUNTANT_STARTING_CODES, CASHIER_STARTING_CODES, effectivePermissions, GRANTABLE_CODES, KITCHEN_STARTING_CODES, STATION_STARTING_CODES, type EditableRole, type PermissionOverride,
 } from '../../../src/identity/domain/permissions.js';
 
 interface StoredSession extends SessionRecord {
@@ -32,7 +32,7 @@ export class InMemoryIdentityRepository implements IdentityRepository {
   /** Seeded like the migrations: Manager every grantable code, Store Keeper none, Kitchen its starting codes. */
   rolePermissions: Record<EditableRole, Set<string>> = {
     MANAGER: new Set(GRANTABLE_CODES), STORE_KEEPER: new Set(), KITCHEN: new Set(KITCHEN_STARTING_CODES),
-    CASHIER: new Set(CASHIER_STARTING_CODES), STATION: new Set(STATION_STARTING_CODES),
+    CASHIER: new Set(CASHIER_STARTING_CODES), ACCOUNTANT: new Set(ACCOUNTANT_STARTING_CODES), STATION: new Set(STATION_STARTING_CODES),
   };
   /** Stock locations the kitchen-link check can see (ADR-0019 D-02). */
   locations = new Map<string, KitchenLinkLocation>();
@@ -75,7 +75,8 @@ export class InMemoryIdentityRepository implements IdentityRepository {
       history: new Map(this.history),
       rolePermissions: {
         MANAGER: new Set(this.rolePermissions.MANAGER), STORE_KEEPER: new Set(this.rolePermissions.STORE_KEEPER),
-        KITCHEN: new Set(this.rolePermissions.KITCHEN), CASHIER: new Set(this.rolePermissions.CASHIER), STATION: new Set(this.rolePermissions.STATION),
+        KITCHEN: new Set(this.rolePermissions.KITCHEN), CASHIER: new Set(this.rolePermissions.CASHIER),
+        ACCOUNTANT: new Set(this.rolePermissions.ACCOUNTANT), STATION: new Set(this.rolePermissions.STATION),
       },
       overrides: new Map(this.overrides),
     };
@@ -227,7 +228,8 @@ export class InMemoryIdentityRepository implements IdentityRepository {
   async listRolePermissions() {
     return {
       MANAGER: [...this.rolePermissions.MANAGER], STORE_KEEPER: [...this.rolePermissions.STORE_KEEPER],
-      KITCHEN: [...this.rolePermissions.KITCHEN], CASHIER: [...this.rolePermissions.CASHIER], STATION: [...this.rolePermissions.STATION],
+      KITCHEN: [...this.rolePermissions.KITCHEN], CASHIER: [...this.rolePermissions.CASHIER],
+      ACCOUNTANT: [...this.rolePermissions.ACCOUNTANT], STATION: [...this.rolePermissions.STATION],
     };
   }
   async touchSession(sessionId: string, now: Date, idleExpiresAt: Date) {

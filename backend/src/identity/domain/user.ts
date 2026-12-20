@@ -1,17 +1,17 @@
 import { z } from 'zod';
 
-/** POS-2 (pos-2-contract.md 4.1): CASHIER (own login per person) and STATION (one login per department screen, ADR-0023). */
+/** Mahir 4.4 (PKQ-162): ACCOUNTANT. POS-2 (pos-2-contract.md 4.1): CASHIER (own login per person) and STATION (one login per department screen, ADR-0023). */
 /**
  * Every role a stored user may hold. PURCHASER is retired (Purchaser module
  * removed, owner decision 2026-12-15): kept here and in the database CHECK
  * because value lists are only widened, so an existing Purchaser user still
  * loads and signs in (with no permission); it can no longer be given to anyone.
  */
-export const ROLES = ['OWNER', 'MANAGER', 'STORE_KEEPER', 'KITCHEN', 'CASHIER', 'STATION', 'PURCHASER'] as const;
+export const ROLES = ['OWNER', 'MANAGER', 'STORE_KEEPER', 'KITCHEN', 'CASHIER', 'ACCOUNTANT', 'STATION', 'PURCHASER'] as const;
 export type Role = typeof ROLES[number];
 export const RETIRED_ROLE = 'PURCHASER' satisfies Role;
 /** The roles a user can be created with or changed to (400 VALIDATION_ERROR otherwise). */
-export const ASSIGNABLE_ROLES = ['OWNER', 'MANAGER', 'STORE_KEEPER', 'KITCHEN', 'CASHIER', 'STATION'] as const satisfies readonly Role[];
+export const ASSIGNABLE_ROLES = ['OWNER', 'MANAGER', 'STORE_KEEPER', 'KITCHEN', 'CASHIER', 'ACCOUNTANT', 'STATION'] as const satisfies readonly Role[];
 
 /** Hard upper bound for every password field (identity-1a-contract.md). */
 export const PASSWORD_MAX_LENGTH = 200;

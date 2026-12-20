@@ -8,7 +8,8 @@ import type { GoodsReceiptRepository } from './goods-receipt-repository.js';
 
 /**
  * Mahir 4.1 (5.5, 7.2): the lines' `cost` only for callers with item.cost.view; Mahir 4.2 (5.2, D-8): the `bill`
- * and the lines' `bill_shares` only for callers with purchase.view (keys absent otherwise).
+ * and the lines' `bill_shares` only for callers with purchase.view; Mahir 4.4 (contract 5): their `landed_amount` only
+ * with item.cost.view as well (keys absent otherwise).
  */
 function withVisibility(receipt: GoodsReceiptView, auth: AuthContext): GoodsReceiptView {
   const cost = hasPermission(auth, 'item.cost.view');
@@ -20,6 +21,10 @@ function withVisibility(receipt: GoodsReceiptView, auth: AuthContext): GoodsRece
     const visible = { ...line };
     if (!cost) delete visible.cost;
     if (!bill) delete visible.bill_shares;
+    else if (!cost && visible.bill_shares) {
+      visible.bill_shares = { ...visible.bill_shares };
+      delete visible.bill_shares.landed_amount;
+    }
     return visible;
   });
   return copy;

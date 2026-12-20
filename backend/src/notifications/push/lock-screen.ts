@@ -47,6 +47,9 @@ export function lockScreenText(row: PushNotificationRow): { title: string; body:
     case 'wastage.approval_needed':
       // Mahir 5.5: number and place only (NQ-4); no item, no quantity; the push only opens the app (no token).
       return { title: 'Wastage to approve', body: `${s(p.wastage_number)} at ${s(p.location_name)}` };
+    case 'supplier.payment_approval_needed':
+      // Mahir 4.4 (contract 5): the number only; no amount, no supplier (NQ-4); the push only opens the app (no token).
+      return { title: p.kind === 'REVERSAL' ? 'Payment reversal to approve' : 'Supplier payment to approve', body: s(p.payment_number) };
     // POS-5 (pos-5-contract.md 11): no amount, no reason; the push only opens the app (no token).
     case 'pos.discount_approval_needed':
       return { title: 'Discount approval needed', body: `AR-${n(p.request_number)} at ${s(p.counter_name)}` };

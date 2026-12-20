@@ -16,6 +16,7 @@ import { PgGoodsReceiptRepository } from './inventory/persistence/pg-goods-recei
 import { PgPurchaseOrderRepository } from './inventory/persistence/pg-purchase-order-repository.js';
 import { PgPurchaseDemandRepository } from './inventory/persistence/pg-purchase-demand-repository.js';
 import { PgPurchaseReturnRepository } from './inventory/persistence/pg-purchase-return-repository.js';
+import { PgSupplierLedgerRepository } from './inventory/persistence/pg-supplier-ledger-repository.js';
 import { PgStockTransferRepository } from './inventory/persistence/pg-stock-transfer-repository.js';
 import { PgRequisitionRepository } from './inventory/persistence/pg-requisition-repository.js';
 import { PgRecipeRepository } from './inventory/persistence/pg-recipe-repository.js';
@@ -119,6 +120,7 @@ const app = buildApp({
   purchaseOrderRepository: new PgPurchaseOrderRepository(pool),
   purchaseDemandRepository: new PgPurchaseDemandRepository(pool),
   purchaseReturnRepository: new PgPurchaseReturnRepository(pool),
+  supplierLedgerRepository: new PgSupplierLedgerRepository(pool),
   stockTransferRepository: new PgStockTransferRepository(pool),
   requisitionRepository: new PgRequisitionRepository(pool),
   importRepository: new PgImportRepository(pool),
