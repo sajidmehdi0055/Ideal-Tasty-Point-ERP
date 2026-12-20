@@ -134,10 +134,12 @@ export type CostHistoryQuery = z.infer<typeof costHistoryQuerySchema>;
 
 export interface CostHistoryRow {
   id: string;
-  source: 'START' | 'RECEIPT';
+  source: 'START' | 'RECEIPT' | 'PURCHASE_RETURN';
   created_at: string;
   receipt_id: string | null;
   receipt_date: string | null;
+  /** Mahir 6.1: `RT-000012` of a purchase return (4.3 D-11), else null. */
+  return_number: string | null;
   supplier_name: string | null;
   stock_before: string | null;
   avg_before: string | null;

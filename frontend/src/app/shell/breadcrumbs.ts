@@ -45,6 +45,10 @@ export function getBreadcrumb(pathname: string): Breadcrumb {
   if (pathname === '/stock/wastage') return { title: 'Wastage', crumbs: ['Stock', 'Wastage'] };
   // POS-6 (pos-6-contract 11).
   if (pathname === '/stock/sales-usage') return { title: 'Sales usage', crumbs: ['Stock', 'Sales usage'] };
+  // Mahir 6.1.
+  if (pathname === '/stock/reports') return { title: 'Stock reports', crumbs: ['Stock', 'Stock reports'] };
+  if (pathname === '/stock/reports/value') return { title: 'Stock value', crumbs: ['Stock', 'Stock reports', 'Stock value'] };
+  if (pathname === '/stock/reports/cost-history') return { title: 'Average cost history', crumbs: ['Stock', 'Stock reports', 'Average cost history'] };
   // Mahir 4.1 F-6.
   if (pathname === '/stock/reorder') return { title: 'Reorder list', crumbs: ['Stock', 'Reorder list'] };
   // Mahir 4.2 F-3.

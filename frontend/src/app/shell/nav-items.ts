@@ -14,6 +14,7 @@ import {
   ShieldCheckIcon,
   ShoppingCartIcon,
   TrendingDownIcon,
+  TrendingUpIcon,
   TriangleAlertIcon,
   TruckIcon,
   UploadIcon,
@@ -154,6 +155,8 @@ export const NAV_SECTIONS: NavSection[] = [
       { to: '/stock/sales-usage', label: 'Sales usage', pending: false, icon: TrendingDownIcon, permissions: ['stock.view'] },
       // Mahir 4.1 F-6: the page needs stock.view and po.view.
       { to: '/stock/reorder', label: 'Reorder list', pending: false, icon: ClipboardListIcon, permissions: ['stock.view'], alsoRequires: ['po.view'], hiddenForKitchen: true },
+      // Mahir 6.1: the stock reports; each report checks its own permissions.
+      { to: '/stock/reports', label: 'Stock reports', pending: false, icon: TrendingUpIcon, permissions: ['item.cost.view'], hiddenForKitchen: true },
     ],
   },
   {

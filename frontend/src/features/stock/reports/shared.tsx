@@ -1,0 +1,150 @@
+import { useCallback, useState, type ReactNode } from 'react';
+import { NavLink } from 'react-router-dom';
+import { Button, useToast } from '../../../design-system/components';
+import { DownloadIcon, PrinterIcon } from '../../../design-system/icons';
+import { ApiError, saveDownload } from '../../../lib/api-client';
+import { useCan } from '../../../lib/auth';
+import type { PermissionCode } from '../../../lib/auth-types';
+import { formatDateTime } from '../../../lib/format';
+import { A4Print } from '../../pos/reports/DayReportPage';
+import { describeStockError } from '../format';
+
+export const REPORTS_PATH = '/stock/reports';
+export const STOCK_VALUE_PATH = '/stock/reports/value';
+export const COST_HISTORY_PATH = '/stock/reports/cost-history';
+
+/** D-7: the permissions each report needs (the server checks the same). */
+export const REPORT_PERMISSIONS: Record<string, PermissionCode[]> = {
+  [STOCK_VALUE_PATH]: ['stock.view', 'item.cost.view'],
+  [COST_HISTORY_PATH]: ['item.cost.view'],
+};
+
+export function useCanOpenReport(): (path: string) => boolean {
+  const can = useCan();
+  return path => (REPORT_PERMISSIONS[path] ?? []).every(code => can(code));
+}
+
+const TABS = [
+  { to: REPORTS_PATH, label: 'All reports' },
+  { to: STOCK_VALUE_PATH, label: 'Stock value' },
+  { to: COST_HISTORY_PATH, label: 'Average cost history' },
+];
+
+/** The report tabs on top of every stock report page; only the ones the user may open. */
+export function ReportTabs() {
+  const canOpen = useCanOpenReport();
+  return (
+    <nav aria-label="Stock reports" className="flex flex-wrap gap-1 border-b border-line">
+      {TABS.filter(tab => tab.to === REPORTS_PATH || canOpen(tab.to)).map(tab => (
+        <NavLink
+          key={tab.to}
+          to={tab.to}
+          end
+          className={({ isActive }) =>
+            `-mb-px border-b-[3px] px-3.5 py-2.5 text-[13.5px] font-bold ${isActive ? 'border-action text-info-700' : 'border-transparent text-ink-secondary hover:text-ink'}`
+          }
+        >
+          {tab.label}
+        </NavLink>
+      ))}
+    </nav>
+  );
+}
+
+export function describeReportError(error: unknown): string {
+  if (error instanceof ApiError && error.code === 'STOCK_REPORT_TOO_LARGE') return 'Report bohat bari hai. Filter laga kar dobara dekhen.';
+  if (error instanceof ApiError && error.code === 'LOCATION_NOT_FOUND') return 'This location is not one you can see. Choose another location.';
+  if (error instanceof ApiError && error.code === 'VALIDATION_ERROR') return error.issues?.[0]?.message ?? error.message;
+  return describeStockError(error);
+}
+
+interface ReportActionsProps {
+  disabled: boolean;
+  download: () => Promise<{ blob: Blob; filename: string }>;
+  /** The printed page: heading, one line about the filters, the table. */
+  print: { title: string; about: string; table: ReactNode };
+}
+
+/** CSV (Excel) and Print / PDF (the browser's print, PKQ-130) of a report. */
+export function ReportActions({ disabled, download, print }: ReportActionsProps) {
+  const toast = useToast();
+  const [downloading, setDownloading] = useState(false);
+  const [printedAt, setPrintedAt] = useState<string | null>(null);
+  const donePrinting = useCallback(() => setPrintedAt(null), []);
+
+  async function exportCsv() {
+    setDownloading(true);
+    try {
+      saveDownload(await download());
+    } catch (error) {
+      toast.error({ title: "Couldn't download the file", detail: describeReportError(error) });
+    } finally {
+      setDownloading(false);
+    }
+  }
+
+  return (
+    <div className="flex flex-wrap gap-2">
+      <Button variant="secondary" size="sm" onClick={() => void exportCsv()} loading={downloading} disabled={disabled}>
+        <DownloadIcon className="h-4 w-4" /> CSV (Excel)
+      </Button>
+      <Button variant="secondary" size="sm" onClick={() => setPrintedAt(new Date().toISOString())} disabled={disabled}>
+        <PrinterIcon className="h-4 w-4" /> Print / PDF
+      </Button>
+      {printedAt ? (
+        <A4Print onDone={donePrinting}>
+          <h1 style={{ fontSize: '14px', fontWeight: 800 }}>{print.title}</h1>
+          <p>
+            {print.about} · printed {formatDateTime(printedAt)}
+          </p>
+          {print.table}
+        </A4Print>
+      ) : null}
+    </div>
+  );
+}
+
+export interface PrintColumn<Row> {
+  label: string;
+  numeric?: boolean;
+  text: (row: Row) => string;
+}
+
+export function PrintTable<Row>({ label, columns, rows, total }: { label: string; columns: PrintColumn<Row>[]; rows: Row[]; total?: string[] }) {
+  const align = (column: PrintColumn<Row>) => (column.numeric ? 'right' : 'left') as 'right' | 'left';
+  return (
+    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '10px' }} aria-label={label}>
+      <thead>
+        <tr>
+          {columns.map(column => (
+            <th key={column.label} style={{ textAlign: align(column), borderBottom: '1px solid #000', padding: '2px 4px' }}>
+              {column.label}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((row, index) => (
+          <tr key={index}>
+            {columns.map(column => (
+              <td key={column.label} style={{ textAlign: align(column), padding: '2px 4px' }}>
+                {column.text(row)}
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+      {total ? (
+        <tfoot>
+          <tr>
+            {columns.map((column, index) => (
+              <td key={column.label} style={{ textAlign: align(column), borderTop: '1px solid #000', fontWeight: 800, padding: '2px 4px' }}>
+                {total[index] ?? ''}
+              </td>
+            ))}
+          </tr>
+        </tfoot>
+      ) : null}
+    </table>
+  );
+}
