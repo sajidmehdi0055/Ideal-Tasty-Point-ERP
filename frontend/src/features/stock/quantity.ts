@@ -68,3 +68,15 @@ export function isNegativeQuantity(text: string): boolean {
   const value = parseQuantity(text);
   return value !== null && value < 0n;
 }
+
+/**
+ * Whole packs that cover the suggested quantity: ceil(suggested ÷ factor)
+ * (Mahir 4.1 contract D-7; also the 4.3 demand → PO prefill). Null when there is no suggestion or no usable factor.
+ */
+export function packsNeeded(suggested: string | null, factor: string | undefined): bigint | null {
+  if (suggested === null || factor === undefined) return null;
+  const need = parseQuantity(suggested);
+  const perPack = parseQuantity(factor);
+  if (need === null || perPack === null || need <= 0n || perPack <= 0n) return null;
+  return (need + perPack - 1n) / perPack;
+}

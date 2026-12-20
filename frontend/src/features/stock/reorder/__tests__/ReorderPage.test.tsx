@@ -9,8 +9,12 @@ import * as categoriesApi from '../../../catalog-settings/categories/api';
 import * as uomApi from '../../../catalog-settings/uom/api';
 import * as purchasingApi from '../../../purchasing/api';
 import type { PurchaseOrderView } from '../../../purchasing/types';
+import * as stockApi from '../../api';
+import { LOCATIONS } from '../../__tests__/fixtures';
+import * as demandApi from '../../purchase-demands/api';
 import * as reorderApi from '../api';
-import { packsNeeded, ReorderPage } from '../ReorderPage';
+import { packsNeeded } from '../../quantity';
+import { ReorderPage } from '../ReorderPage';
 import type { ReorderRow } from '../types';
 
 vi.mock('../api');
@@ -18,6 +22,8 @@ vi.mock('../../../items/api');
 vi.mock('../../../catalog-settings/categories/api');
 vi.mock('../../../catalog-settings/uom/api');
 vi.mock('../../../purchasing/api');
+vi.mock('../../api');
+vi.mock('../../purchase-demands/api');
 
 /* Mahir 4.1 F-6 / F-7 (contract 5.4, D-7, 7.4): Reorder list and "Make PO". */
 
@@ -226,5 +232,51 @@ describe('Reorder list', () => {
       'Flour (Dalda · Tin of 16 kg): This pack variant is inactive and cannot be used for new records.',
     );
     expect(within(dialog).getByText(/No lines yet/)).toBeInTheDocument();
+  });
+});
+
+/* Mahir 4.3 F-2: "Make demand" next to "Make PO" (same selection and suggested quantity). */
+describe('Reorder list → Make demand', () => {
+  const WRITER = [...VIEWER, 'purchase.demand.view', 'purchase.demand.create'];
+
+  it('a demand writer without po.manage ticks rows (also without a supplier) and gets a prefilled demand form', async () => {
+    vi.mocked(reorderApi.getReorderList).mockResolvedValue([GHEE, SALT]);
+    vi.mocked(stockApi.listLocations).mockResolvedValue(LOCATIONS);
+    vi.mocked(demandApi.createPurchaseDemand).mockResolvedValue({ id: 'dm-1', demand_number: 'DM-000001' } as never);
+    renderPage(WRITER);
+    await screen.findByRole('region', { name: 'Supplier Al-Rehman Traders' });
+    expect(screen.queryByRole('button', { name: /Make PO/ })).not.toBeInTheDocument();
+    const make = screen.getByRole('button', { name: /Make demand/ });
+    expect(make).toBeDisabled();
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Tick Ghee' }));
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Tick Salt' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Make demand (2 items)' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'New purchase demand' });
+    const ghee = within(dialog).getByRole('group', { name: /Ghee/ });
+    expect(within(ghee).getByTestId('levels-ghee')).toHaveTextContent('Stock abhi 8 kg');
+    expect(within(ghee).getByTestId('levels-ghee')).toHaveTextContent('Suggested 42 kg');
+    // No pack catalog without pack_variant.view, but the last pack stays chosen: 42 kg ÷ 16 → 3 tins.
+    expect(within(ghee).getByRole('combobox', { name: /Brand \/ pack/ })).toHaveValue('pack-ghee');
+    expect(within(ghee).getByRole('textbox', { name: /Qty/ })).toHaveValue('3');
+    const salt = within(dialog).getByRole('group', { name: /Salt/ });
+    expect(within(salt).getByRole('textbox', { name: 'Qty (kg)' })).toHaveValue('42');
+
+    await waitFor(() => expect(within(dialog).getByRole('combobox', { name: /Store/ })).toBeEnabled());
+    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: /Store/ }), 'loc-main');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save demand' }));
+    await waitFor(() => expect(demandApi.createPurchaseDemand).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(demandApi.createPurchaseDemand).mock.calls[0]![0].lines).toEqual([
+      { item_id: 'ghee', pack_variant_id: 'pack-ghee', quantity: '3' },
+      { item_id: 'salt', quantity: '42' },
+    ]);
+    expect(await screen.findByText('Demand DM-000001 saved')).toBeInTheDocument();
+  });
+
+  it('without purchase.demand.create there is no Make demand', async () => {
+    vi.mocked(reorderApi.getReorderList).mockResolvedValue([GHEE]);
+    renderPage();
+    await screen.findByRole('region', { name: 'Supplier Al-Rehman Traders' });
+    expect(screen.queryByRole('button', { name: /Make demand/ })).not.toBeInTheDocument();
   });
 });

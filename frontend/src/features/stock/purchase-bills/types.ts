@@ -23,13 +23,16 @@ export interface PurchaseBillSummary {
   balance: string;
   payment_status: PaymentStatus;
   file_count: number;
+  /** Mahir 4.3 (contract 5.4, D-12): Σ returns of the bill and balance − returned; absent from older servers. */
+  returned_value?: string;
+  net_balance?: string;
 }
 
 /** `X-Purchase-Bill-Summary` (with `summary=true`). */
 export interface PurchaseBillTotals {
   /** Σ bill_total of the current Asia/Karachi month. */
   month_total: string;
-  /** Σ balance (the filters except the dates). */
+  /** Σ balance (the filters except the dates); Mahir 4.3: net of returns (D-12). */
   balance_total: string;
   /** Bills without a file. */
   without_files: number;
