@@ -5,7 +5,7 @@
 1. Before each feature/fix, inspect Git status and preserve existing work. The Manager records module scope, requirement references, allowed files, acceptance criteria, and a reviewer distinct from the implementer.
 2. Use a separate Git branch for every feature/fix; use an isolated worktree on that branch when feasible, especially for concurrent agents. A worktree is not a substitute for a separate branch. Suggested names: feature/<scope>-<task> or fix/<scope>-<task>.
 3. No feature development directly on master/main. No mixing unrelated features or moving another agent's changes into a task. Obtain explicit scope authorization for any cross-module change.
-4. Implement the smallest correct change and run required checks from DEFINITION-OF-DONE.md.
+4. Implement the smallest correct change and run typecheck, lint and the tests of what changed; the independent reviewer runs the full suites once on the finished candidate (AGENTS.md "Lean slice rules").
 5. An independent reviewer examines the final diff/new files, requirement traceability, boundaries, data/security implications, tests, and regression evidence. Record reviewer identity and findings. The implementer cannot be their own final reviewer.
 6. Fix findings and have changed parts re-reviewed. Any blocking finding or missing required check prevents completion/merge readiness.
 7. Report files, test results, DB changes, risks, open items, and Git status to the Manager. Commit on the task branch; merge to main only under AGENTS.md "Standing merge authority" or with owner approval; no push without owner approval; no force push or destructive history rewrite without explicit authorization.

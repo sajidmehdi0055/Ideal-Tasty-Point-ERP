@@ -15,7 +15,7 @@ The Manager-only duties in AGENTS.md are not yours. Every guardrail in AGENTS.md
 - Follow the existing structure in backend/src/inventory/: domain → application (service + repository interface) → persistence (Pg repository) → api (routes); wire new routes in backend/src/app.ts.
 - Validate every input with Zod; enforce permissions and branch isolation in the backend, never only in the UI; return the project's error shapes; never swallow errors or fake success.
 - Write tests with the change: unit tests with Fastify inject in backend/tests/unit/, and integration tests on real PostgreSQL in backend/tests/integration/ for anything that touches SQL, transactions, concurrency or grants.
-- Run before reporting, in backend/ with Node 24: `npm ci --ignore-scripts` (when dependencies changed), `npm run typecheck`, `npm run lint`, `npm run build`, `npm run test:unit`, and `npm run test:integration` with `TEST_DATABASE_URL` pointing to an empty, disposable database.
+- Run before reporting, in backend/ with Node 24: `npm ci --ignore-scripts` (when dependencies changed), `npm run typecheck`, `npm run lint`, `npm run build`, and the unit and integration tests of what you changed (integration with `TEST_DATABASE_URL` pointing to an empty, disposable database). The full suites run once, later, at the independent review.
 - Commit on the task branch with a clear message. Do not merge.
 
 ## Limits

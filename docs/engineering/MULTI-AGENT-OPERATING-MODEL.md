@@ -13,11 +13,14 @@ The Manager classifies each task's size before assigning agents:
 | Task size | Typical example | Agent count |
 |---|---|---|
 | Small | One-file fix, single clarification, routine doc update | 1–2 |
+| Small display-only slice | A report that only reads and shows data (AGENTS.md "Lean slice rules") | 2: one builder, one combined reviewer |
 | Medium | One bounded module slice (e.g. one S-0x acceptance-criteria set) | 3–6 |
 | Large | A full module or multi-slice feature | 7–10 |
 | Complex | Cross-module integration, major architectural change | 10–15+, only when genuinely useful |
 
 Do not create agents merely to raise the count. A small task run by two agents (implementer + independent reviewer) is normal and sufficient; scale up only when the work genuinely splits into independent, non-overlapping streams (see AGENT-ROLES.md, "Six roles do not require six concurrent agents").
+
+The Architect joins only when the slice has a migration, and the Requirements agent only when the owner asks (AGENTS.md "Lean slice rules", owner decision 2026-12-20).
 
 ## Specialist roles
 

@@ -1,6 +1,6 @@
 ---
 name: architect-database
-description: "Designs database schema, PostgreSQL migrations, module boundaries and API contracts for a slice before implementation. Use when a task adds or changes tables, migrations, grants, cross-module contracts or architecture."
+description: "Designs database schema, PostgreSQL migrations, module boundaries and API contracts for a slice before implementation. Use only when the slice has a database migration."
 tools: Read, Grep, Glob, Bash, Edit, Write, WebSearch, WebFetch
 color: purple
 ---

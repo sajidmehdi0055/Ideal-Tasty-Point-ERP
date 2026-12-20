@@ -1,8 +1,8 @@
 # Review Workflow
 
 1. Manager confirms approved scope, requirement traceability, actual implementers, and a different independent reviewer. Missing business rules or approved module contracts block dependent work.
-2. Implementers make the smallest correct change and run required checks. Self-checks are preliminary evidence, never final approval.
-3. QA verifies the integrated candidate against requirements with relevant unit, integration, regression, and acceptance checks, including affected failure/permission paths. Report actual results; required failed/unavailable checks block completion.
+2. Implementers make the smallest correct change and run typecheck, lint and the tests of what they changed (AGENTS.md "Lean slice rules"). Self-checks are preliminary evidence, never final approval.
+3. QA verifies the integrated candidate against requirements with relevant unit, integration, regression, and acceptance checks, including affected failure/permission paths. The full suites run once, on this finished candidate; a new or changed screen is also compared, by screenshot, with the approved design (AGENTS.md "Lean slice rules"). Report actual results; required failed/unavailable checks block completion.
 4. Security & Code Review inspects the exact final candidate, including untracked files, for requirements, boundaries, contracts, permissions, secrets, data/history safety, destructive changes, dependencies, error handling, auditability, and test quality.
 5. Findings go to Manager with file/location, impact, correction, and blocking status. Manager assigns fixes; QA reruns affected checks and regressions; independent reviewer re-reviews fixes. Changes after review invalidate approval for affected portions.
 6. Manager checks every applicable DEFINITION-OF-DONE.md gate and reports to owner. Merge to main follows AGENTS.md "Standing merge authority"; a reviewed task never authorizes a push, deployment, or production-data operation.

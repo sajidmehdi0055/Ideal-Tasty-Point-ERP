@@ -39,6 +39,7 @@ Use ADR-0001-short-title.md and subsequent unique numbers for new records. Inven
 | [2026-12-09](2026-12-09-team-roadmap-merge-authority.md) | Team, roadmap and merge authority | 2026-12-09 |
 | [2026-12-14](2026-12-14-combined-review-gate.md) | Combined QA + Security review gate, except money changes | 2026-12-14 |
 | [2026-12-15](2026-12-15-remove-purchaser-module.md) | Purchaser module (PUR-1, PUR-2) removed, tables dropped (PKQ-86) | 2026-12-15 |
+| [2026-12-20](2026-12-20-lean-agent-rules.md) | Lean slice rules: fewer agents, short contracts, full tests once, screen compared with design (PKQ-154) | 2026-12-20 |
 | [2026-12-17](2026-12-17-mahir-a-to-z-parity.md) | Mahir RMS A-to-Z feature parity; parity phases replace the Part C order (PKQ-88 to PKQ-101) | 2026-12-17 |
 
 ## Record template
