@@ -611,3 +611,9 @@ GRANT INSERT (id, purchase_return_id, branch_id, line_no, goods_receipt_line_id,
 GRANT INSERT (id, purchase_demand_id, branch_id, actor_id, action, demand_line_id, after_data) ON purchase_demand_audit TO :"runtime_role";
 GRANT INSERT (id, purchase_return_id, branch_id, actor_id, action, after_data) ON purchase_return_audit TO :"runtime_role";
 GRANT INSERT (purchase_return_line_id) ON item_cost_history TO :"runtime_role";
+-- Mahir parity slice 6.3 (migration 202612310400_inventory_stock_day_snapshot,
+-- docs/engineering/mahir-6.3-daily-movement-contract.md 3.1). The day-end snapshot is derived data written only by
+-- the SECURITY DEFINER refresh: SELECT on both tables, no INSERT, UPDATE, DELETE or TRUNCATE; EXECUTE on the refresh
+-- only (not on inventory_stock_snapshot_diff or inventory_stock_snapshot_settled).
+GRANT SELECT ON stock_snapshot_day, stock_day_snapshot TO :"runtime_role";
+GRANT EXECUTE ON FUNCTION inventory_stock_snapshot_refresh(text, integer) TO :"runtime_role";

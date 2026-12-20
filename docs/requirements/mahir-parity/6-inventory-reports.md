@@ -76,6 +76,21 @@ Design https://claude.ai/artifact/UpDGA7nWte43UepVrUPET3, approved 2026-12-21 (P
 | Opening, +variation, purchase / production, transferred in, total, purchase return, transferred / production out, departments status, sold, wastage, −variance, closing, in transit | Opening; in: purchase, production, transfer, adjust / count; out: return, transfer, production used, sold, wasted, adjust / count; closing; on the way |
 | Physical closing, variance, variance methods, "is special", food category | Not in 6.2: variance with 6.6; the others' meaning not known |
 
+## 6.3 Daily stock movement (Mahir "Daily Stock Movement" ✔) and the day-end stock snapshot (PERF-3)
+
+Design https://claude.ai/artifact/TtD2pepUyqP8hCe7EjU1Yq (`Main.dc.html` "Ek item, har din", `Day.dc.html` "Ek din, sab items"; not yet seen by the owner, PKQ-170); contract [mahir-6.3-daily-movement-contract.md](../../engineering/mahir-6.3-daily-movement-contract.md). Open questions PKQ-177..180 are built with their DEFAULTs; the slice is not merged until the owner decides (PKQ-170).
+
+| Mahir | Ours in 6.3 |
+|---|---|
+| One product, every day of a range: opening, in, out, closing | "Ek item, har din": one item, one location or all, up to 366 days; per day, week (from Monday, PKQ-178) or month, cut at the range ends |
+| Closing in amount per day | Closing Rs at the average at each day's end, else default price; "Rate nahi" without either |
+| One day, every product | "Ek din, sab items": items with an entry that day or a non-zero opening or closing (PKQ-179); category and search; Kul Rs of the rows with a rate |
+| Columns | The 6.2 columns; on screen a column that is zero in every row is hidden and Ginti / adjust is one signed column; the CSV keeps every column, adjust in and out apart (PKQ-177) |
+| Day closed / open | "Band" (a day before today) / "Aaj (khula)" (today); calendar day in Karachi (PKQ-164) |
+| Speed with years of entries | The closing of every closed day is kept (derived, rebuilt from the ledger, checked against it on every read); today always from the ledger |
+
+Not in 6.3: goods on the way per day, purchase-unit display, physical closing and variance (6.6). Using the snapshot to speed up 6.1, 6.2, the minus list and the stock levels is a later slice (PERF-3b).
+
 ## Result columns of the later reports (read ✔, for their own slices)
 
 - **Stock report (6.2):** category, SKU, product, unit; then quantity and amount for: opening, plus-variation, purchase / production, transferred in, total stock, purchase return, transferred / production out, departments (issued, returned, remaining), sold, wastage, minus-variance, net variance, store closing (with rate); quantity only for in transit (in and out), physical closing and variance. Excel, print.

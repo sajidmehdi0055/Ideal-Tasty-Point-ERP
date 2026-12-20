@@ -1,6 +1,7 @@
 import { apiClient, downloadCsv } from '../../../lib/api-client';
 import { getPage, queryString, type PageResult } from '../../../lib/paging';
 import type { StockReport, StockReportFilters } from './types';
+import type { DailyMovementFilters, DailyMovementReport, DayMovementFilters, DayMovementReport } from './types';
 import type { CostHistoryFilters, CostHistoryRow, CostHistoryUser, StockValueFilters, StockValueReport } from './types';
 
 /** Mahir 6.1 API client (docs/engineering/mahir-6.1-stock-value-contract.md 2): reads only. */
@@ -32,4 +33,21 @@ export function getStockReport(filters: StockReportFilters): Promise<StockReport
 
 export function downloadStockReportCsv(filters: StockReportFilters): Promise<{ blob: Blob; filename: string }> {
   return downloadCsv(`${BASE}/stock-report/export.csv${queryString({ ...filters })}`, 'stock-report.csv');
+}
+
+/** Mahir 6.3 (docs/engineering/mahir-6.3-daily-movement-contract.md 4). */
+export function getDailyMovement(filters: DailyMovementFilters): Promise<DailyMovementReport> {
+  return apiClient.get<DailyMovementReport>(`${BASE}/daily-movement${queryString({ ...filters })}`);
+}
+
+export function downloadDailyMovementCsv(filters: DailyMovementFilters): Promise<{ blob: Blob; filename: string }> {
+  return downloadCsv(`${BASE}/daily-movement/export.csv${queryString({ ...filters })}`, 'daily-stock-movement.csv');
+}
+
+export function getDayMovement(filters: DayMovementFilters): Promise<DayMovementReport> {
+  return apiClient.get<DayMovementReport>(`${BASE}/day-movement${queryString({ ...filters })}`);
+}
+
+export function downloadDayMovementCsv(filters: DayMovementFilters): Promise<{ blob: Blob; filename: string }> {
+  return downloadCsv(`${BASE}/day-movement/export.csv${queryString({ ...filters })}`, 'day-stock-movement.csv');
 }

@@ -1,5 +1,5 @@
 import { useCallback, useState, type ReactNode } from 'react';
-import { NavLink } from 'react-router-dom';
+import { NavLink, useLocation } from 'react-router-dom';
 import { Button, useToast } from '../../../design-system/components';
 import { DownloadIcon, PrinterIcon } from '../../../design-system/icons';
 import { ApiError, saveDownload } from '../../../lib/api-client';
@@ -13,12 +13,16 @@ export const REPORTS_PATH = '/stock/reports';
 export const STOCK_VALUE_PATH = '/stock/reports/value';
 export const COST_HISTORY_PATH = '/stock/reports/cost-history';
 export const STOCK_REPORT_PATH = '/stock/reports/stock-report';
+export const DAILY_MOVEMENT_PATH = '/stock/reports/daily-movement';
+export const DAY_MOVEMENT_PATH = '/stock/reports/day-movement';
 
 /** D-7: the permissions each report needs (the server checks the same). */
 export const REPORT_PERMISSIONS: Record<string, PermissionCode[]> = {
   [STOCK_VALUE_PATH]: ['stock.view', 'item.cost.view'],
   [COST_HISTORY_PATH]: ['item.cost.view'],
   [STOCK_REPORT_PATH]: ['stock.view', 'item.cost.view'],
+  [DAILY_MOVEMENT_PATH]: ['stock.view', 'item.cost.view'],
+  [DAY_MOVEMENT_PATH]: ['stock.view', 'item.cost.view'],
 };
 
 export function useCanOpenReport(): (path: string) => boolean {
@@ -26,16 +30,19 @@ export function useCanOpenReport(): (path: string) => boolean {
   return path => (REPORT_PERMISSIONS[path] ?? []).every(code => can(code));
 }
 
-const TABS = [
+/** `also`: other pages that belong to the same tab (Mahir 6.3: the day view is part of Daily movement). */
+const TABS: { to: string; label: string; also?: string[] }[] = [
   { to: REPORTS_PATH, label: 'All reports' },
   { to: STOCK_VALUE_PATH, label: 'Stock value' },
   { to: COST_HISTORY_PATH, label: 'Average cost history' },
   { to: STOCK_REPORT_PATH, label: 'Stock report' },
+  { to: DAILY_MOVEMENT_PATH, label: 'Daily movement', also: [DAY_MOVEMENT_PATH] },
 ];
 
 /** The report tabs on top of every stock report page; only the ones the user may open. */
 export function ReportTabs() {
   const canOpen = useCanOpenReport();
+  const { pathname } = useLocation();
   return (
     <nav aria-label="Stock reports" className="flex flex-wrap gap-1 border-b border-line">
       {TABS.filter(tab => tab.to === REPORTS_PATH || canOpen(tab.to)).map(tab => (
@@ -44,7 +51,7 @@ export function ReportTabs() {
           to={tab.to}
           end
           className={({ isActive }) =>
-            `-mb-px border-b-[3px] px-3.5 py-2.5 text-[13.5px] font-bold ${isActive ? 'border-action text-info-700' : 'border-transparent text-ink-secondary hover:text-ink'}`
+            `-mb-px border-b-[3px] px-3.5 py-2.5 text-[13.5px] font-bold ${isActive || tab.also?.includes(pathname) ? 'border-action text-info-700' : 'border-transparent text-ink-secondary hover:text-ink'}`
           }
         >
           {tab.label}

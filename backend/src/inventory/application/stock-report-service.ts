@@ -6,7 +6,8 @@ import { csvFile, num, text, type Cell } from '../../platform/text/csv.js';
 import { PAGE_DEFAULT_LIMIT } from '../domain/paging.js';
 import {
   costHistoryExportSchema, costHistoryReportSchema, endOfKarachiDay, STOCK_REPORT_COLUMNS, STOCK_REPORT_MAX_ROWS, stockReportQuerySchema,
-  stockValueQuerySchema, type CostHistoryReportRow, type StockReport, type StockReportColumn, type StockReportRow, type StockValueLine,
+  stockValueQuerySchema, dailyMovementQuerySchema, dayMovementQuerySchema, karachiDay, type CostHistoryReportRow, type DailyMovementReport,
+  type DailyMovementRow, type DayMovementReport, type DayMovementRow, type StockReport, type StockReportColumn, type StockReportRow, type StockValueLine,
   type StockValueReport,
 } from '../domain/stock-reports.js';
 import { PgStockReportRepository } from '../persistence/pg-stock-report-repository.js';
@@ -39,6 +40,21 @@ const reportCells = (row: StockReportRow): Cell[] => [
   ...STOCK_REPORT_COLUMNS.map(column => num(row.quantity[column])), num(row.in_transit), num(row.unit_cost ?? null), text(row.cost_source ?? null),
   ...STOCK_REPORT_COLUMNS.map(column => num(row.value?.[column] ?? null)),
 ];
+
+/** Mahir 6.3 (contract 4): CSV = JSON, every column (adjust in and out separately). */
+const DAILY_MOVEMENT_HEADERS = ['period_start', 'period_end', 'state', 'item_code', 'item_name', 'unit', ...STOCK_REPORT_COLUMNS, 'rate', 'rate_source',
+  'closing_rs'];
+const dailyMovementCells = (report: DailyMovementReport) => (row: DailyMovementRow): Cell[] => [
+  text(row.period_start), text(row.period_end), text(row.state), text(report.item.item_code), text(report.item.item_name), text(report.item.base_uom),
+  ...STOCK_REPORT_COLUMNS.map(column => num(row.quantity[column])), num(row.unit_cost), text(row.cost_source), num(row.closing_value),
+];
+const DAY_MOVEMENT_HEADERS = ['item_code', 'item_name', 'category', 'unit', ...STOCK_REPORT_COLUMNS, 'rate', 'rate_source', 'closing_rs'];
+const dayMovementCells = (row: DayMovementRow): Cell[] => [
+  text(row.item_code), text(row.item_name), text(row.category_name), text(row.base_uom), ...STOCK_REPORT_COLUMNS.map(column => num(row.quantity[column])),
+  num(row.unit_cost), text(row.cost_source), num(row.closing_value),
+];
+const futureDay = (path: string, input: string) =>
+  new z.ZodError([{ code: 'custom', path: [path], message: `${path} must not be in the future`, input }]);
 
 /** "-12.50" → -1250n (paisa); the Rs columns are numeric(20,2) text. */
 const paisa = (value: string) => {
@@ -107,6 +123,44 @@ export class StockReportService {
   async stockReportCsv(context: unknown, rawQuery: unknown): Promise<{ filename: string; body: string }> {
     const report = await this.stockReport(context, rawQuery);
     return { filename: 'stock-report.csv', body: csvFile(REPORT_HEADERS, report.rows.map(reportCells)) };
+  }
+
+  /** Mahir 6.3 item view (contract M-5, M-7): stock.view and item.cost.view, as 6.2. */
+  async dailyMovement(context: unknown, rawQuery: unknown): Promise<DailyMovementReport> {
+    const auth = requirePermission(context, 'stock.view');
+    requirePermission(auth, 'item.cost.view');
+    const query = dailyMovementQuerySchema.parse(rawQuery ?? {});
+    const today = karachiDay(this.now());
+    if (query.date_to > today) throw futureDay('date_to', query.date_to);
+    const result = await this.repository().dailyMovement(query, today, auth);
+    return { item: result.item, location_id: query.location_id ?? null, date_from: query.date_from, date_to: query.date_to, group: query.group ?? 'DAY', rows: result.rows };
+  }
+
+  async dailyMovementCsv(context: unknown, rawQuery: unknown): Promise<{ filename: string; body: string }> {
+    const report = await this.dailyMovement(context, rawQuery);
+    return { filename: 'daily-stock-movement.csv', body: csvFile(DAILY_MOVEMENT_HEADERS, report.rows.map(dailyMovementCells(report))) };
+  }
+
+  /** Mahir 6.3 day view (contract M-6, M-7). */
+  async dayMovement(context: unknown, rawQuery: unknown): Promise<DayMovementReport> {
+    const auth = requirePermission(context, 'stock.view');
+    requirePermission(auth, 'item.cost.view');
+    const query = dayMovementQuerySchema.parse(rawQuery ?? {});
+    const today = karachiDay(this.now());
+    if (query.day > today) throw futureDay('day', query.day);
+    const rows = await this.repository().dayMovement(query, STOCK_REPORT_MAX_ROWS, auth);
+    if (rows.length > STOCK_REPORT_MAX_ROWS) throw tooLarge();
+    let sum = 0n;
+    for (const row of rows) if (row.closing_value !== null) sum += paisa(row.closing_value);
+    return {
+      day: query.day, location_id: query.location_id ?? null, state: query.day === today ? 'TODAY' : 'CLOSED', rows,
+      totals: { closing_value: rupees(sum), no_rate_rows: rows.filter(row => row.closing_value === null).length },
+    };
+  }
+
+  async dayMovementCsv(context: unknown, rawQuery: unknown): Promise<{ filename: string; body: string }> {
+    const report = await this.dayMovement(context, rawQuery);
+    return { filename: 'day-stock-movement.csv', body: csvFile(DAY_MOVEMENT_HEADERS, report.rows.map(dayMovementCells)) };
   }
 
   private costAuth(context: unknown): { auth: AuthContext; withGrNumber: boolean } {
