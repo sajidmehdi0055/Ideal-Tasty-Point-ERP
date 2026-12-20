@@ -13,7 +13,7 @@ const GROUP_PRICES = (value: string) => `CASE WHEN ${value} IS NULL THEN '{}'::j
  * deals, add-on groups with their min / max rule, Mahir 3.3 D-3; every item and deal with the selling timing that
  * applies to it, Mahir 3.4 D-5). Offered only: the rules of 5.3.1. Mahir 3.6b (S-1): only while the branch has an
  * active price group, `price_groups` (the active groups) and on each size that has one `group_prices` (order type ->
- * price); without one the answer is as before.
+ * price); Mahir 3.6c: each add-on likewise; without one the answer is as before.
  */
 export const SELLING_MENU_SQL = `
 WITH
@@ -22,6 +22,7 @@ cat AS (SELECT id, name, name_ur, color, sort_order, sell_days, sell_from, sell_
 grp AS (
   SELECT g.id, g.name, g.name_ur, g.sort_order, g.min_select, g.max_select,
          jsonb_agg(jsonb_build_object('id', a.id, 'name', a.name, 'name_ur', a.name_ur, 'price', a.price::text)
+                   || ${GROUP_PRICES('pos_group_addon_prices(a.id)')}
                    ORDER BY a.sort_order, lower(a.name), a.id) AS addons
   FROM menu_addon_group g JOIN menu_addon a ON a.addon_group_id = g.id AND a.active
   WHERE g.branch_id = $1 AND g.active

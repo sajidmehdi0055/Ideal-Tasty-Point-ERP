@@ -34,7 +34,11 @@ export interface MenuPartRow {
   id: string; deal_item_id: string; label: string; quantity: number; kind: 'FIXED' | 'CHOICE'; option_size_ids: string[]; option_extra_prices: string[];
 }
 /** An add-on, its group, and the items that offer it now (active add-on, active group, active link). */
-export interface MenuAddonRow { id: string; name: string; name_ur: string | null; price: string; addon_group_id: string; offered_by: string[] }
+export interface MenuAddonRow {
+  id: string; name: string; name_ur: string | null; price: string; addon_group_id: string; offered_by: string[];
+  /** Mahir 3.6c (PKQ-135): the add-on's price for the cart's order type from its active price group; null / absent = none. */
+  group_price?: string | null;
+}
 /** Mahir 3.3 (D-1, D-3): the min / max rule of a group an item offers now (only groups with a rule). */
 export interface MenuGroupRule { addon_group_id: string; min_select: number; max_select: number | null }
 
@@ -55,12 +59,13 @@ export interface MenuSnapshot {
 export interface CartAccess { maySellOutsideTime: boolean }
 
 /**
- * Mahir 3.6b (docs/engineering/mahir-3.6b-price-groups-contract.md S-2): THE price an item or deal size is sold at —
- * its active price group's price for the cart's order type (read with the menu, `pos_group_price`), else its own
- * price. An empty group price is no price (the normal one applies). Add-ons and deal choice extras are not priced by
- * groups (G-6). The database guard of order lines checks the same rule.
+ * Mahir 3.6b (docs/engineering/mahir-3.6b-price-groups-contract.md S-2): THE price an item or deal size — and, since
+ * 3.6c (PKQ-135), an add-on — is sold at: its active price group's price for the cart's order type (read with the
+ * menu, `pos_group_price` / `pos_group_addon_price`), else its own price. An empty group price is no price (the
+ * normal one applies). Deal choice extras are not priced by groups (G-6). The database guards of order lines and of
+ * their add-ons check the same rule.
  */
-export const sellingPrice = (size: { price: string; group_price?: string | null }): string => size.group_price ?? size.price;
+export const sellingPrice = (row: { price: string; group_price?: string | null }): string => row.group_price ?? row.price;
 
 /** What the menu read needs: every size, deal and add-on id the cart names. */
 export function cartReferences(lines: readonly CartLine[]): { sizeIds: string[]; dealIds: string[]; addonIds: string[] } {
@@ -250,7 +255,7 @@ export function buildCart(
   const addonsOf = (ids: readonly string[]): { addons: BuiltAddon[]; total: bigint } => {
     const addons = ids.map((id, sortOrder) => {
       const addon = menu.addons.get(id)!;
-      return { addon_id: addon.id, name: addon.name, name_ur: addon.name_ur, unit_price: money(paisa(addon.price)), sort_order: sortOrder };
+      return { addon_id: addon.id, name: addon.name, name_ur: addon.name_ur, unit_price: money(paisa(sellingPrice(addon))), sort_order: sortOrder };
     });
     return { addons, total: addons.reduce((n, a) => n + paisa(a.unit_price), 0n) };
   };

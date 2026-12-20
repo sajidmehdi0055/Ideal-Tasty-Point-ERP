@@ -41,7 +41,7 @@ const CHANGES_SQL = `
   SELECT c.*, c.at::text AS at_text, u.display_name AS actor_name,
     COALESCE(si.name, ag.name, od.name, gpg.name) AS parent_name,
     COALESCE(i.name, s.name, cat.name, g.name, ad.name, v.name, d.name, op.label || ': ' || osi.name || ' ' || os.name, pg.name,
-      gpi.name || ' ' || gps.name) AS name
+      gpi.name || ' ' || gps.name, gpa.name) AS name
   FROM (
     SELECT 'AUDIT'::text AS source, a.id, a.occurred_at AS at, a.actor_id, a.actor_role, a.entity_type, a.action, a.entity_id,
       NULL::text AS price_target, a.before_data, a.after_data, NULL::text AS old_price, NULL::text AS new_price, a.undo_of,
@@ -86,9 +86,10 @@ const CHANGES_SQL = `
   LEFT JOIN menu_price_group gpg ON gpg.id = gp.price_group_id
   LEFT JOIN menu_item_size gps ON gps.id = gp.menu_item_size_id
   LEFT JOIN menu_item gpi ON gpi.id = gps.menu_item_id
+  LEFT JOIN menu_addon gpa ON gpa.id = gp.menu_addon_id -- Mahir 3.6c: a group's price of an add-on
   WHERE ($9::text IS NULL OR i.name ILIKE $9 OR i.name_ur ILIKE $9 OR i.code ILIKE $9 OR s.name ILIKE $9 OR si.name ILIKE $9
     OR cat.name ILIKE $9 OR g.name ILIKE $9 OR ad.name ILIKE $9 OR ag.name ILIKE $9 OR v.name ILIKE $9 OR d.name ILIKE $9
-    OR od.name ILIKE $9 OR op.label ILIKE $9 OR osi.name ILIKE $9 OR pg.name ILIKE $9 OR gpg.name ILIKE $9 OR gpi.name ILIKE $9)
+    OR od.name ILIKE $9 OR op.label ILIKE $9 OR osi.name ILIKE $9 OR pg.name ILIKE $9 OR gpg.name ILIKE $9 OR gpi.name ILIKE $9 OR gpa.name ILIKE $9)
   ORDER BY c.at DESC, c.id DESC
   LIMIT $12`;
 

@@ -132,6 +132,7 @@ export function ItemSheet({
                   label={`${addon.name} + ${formatMoney(addon.price)}`}
                 >
                   {addon.name} <span className="font-normal tabular-nums">+{formatMoney(addon.price)}</span>
+                  {addon.priced_by ? <GroupPriceMark name={addon.priced_by} className="ml-1" /> : null}
                   <Urdu className="block text-[12.5px] font-normal">{addon.name_ur}</Urdu>
                 </TouchButton>
               ))}

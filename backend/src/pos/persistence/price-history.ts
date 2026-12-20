@@ -3,12 +3,12 @@ import type { PoolClient } from 'pg';
 import type { AuthContext } from '../../auth/context.js';
 
 export interface PriceHistoryEntry {
-  /** DEAL_OPTION (Mahir 3.2, D-3): a deal choice option's extra amount. GROUP_PRICE (Mahir 3.6b): a price group's price of a size. */
+  /** DEAL_OPTION (Mahir 3.2, D-3): a deal choice option's extra amount. GROUP_PRICE (Mahir 3.6b): a price group's price of a size (3.6c: or of an add-on). */
   target: 'SIZE' | 'ADDON' | 'DEAL_OPTION' | 'GROUP_PRICE';
   id: string;
   /** null: the first price (record created); for a GROUP_PRICE also "was empty". */
   oldPrice: string | null;
-  /** null only for a GROUP_PRICE: emptied (the size's normal price applies again). */
+  /** null only for a GROUP_PRICE: emptied (the size's or add-on's normal price applies again). */
   newPrice: string | null;
   /** Mahir 3.5 (D-5): the price row this change undoes (written back as a new SCREEN change). */
   undoOf?: string | null;

@@ -159,12 +159,21 @@ export interface PriceGroupInput { name: string; name_ur?: string | null; order_
 export type PriceGroupPatch = Partial<PriceGroupInput>;
 export interface PriceGroupGridSize extends BulkSize { group_prices: Record<string, Money> }
 export interface PriceGroupGridItem extends Omit<BulkItem, 'sizes'> { sizes: PriceGroupGridSize[] }
-export interface PriceGroupGrid { groups: PriceGroup[]; rows: PriceGroupGridItem[]; truncated: boolean }
-export interface PriceGroupPriceChange { group_id: string; size_id: string; price: Money | null; expected_price: Money | null }
+/** Mahir 3.6c (PKQ-135): an add-on of the grid with its normal price and its group prices by group id. */
+export interface PriceGroupGridAddon { id: string; name: string; name_ur: string | null; price: Money; active: boolean; group_prices: Record<string, Money> }
+export interface PriceGroupGridAddonGroup { id: string; name: string; name_ur: string | null; active: boolean; addons: PriceGroupGridAddon[] }
+export interface PriceGroupGrid {
+  groups: PriceGroup[]; rows: PriceGroupGridItem[]; truncated: boolean;
+  /** Mahir 3.6c: every add-on group with its add-ons (not narrowed by the item filters). */
+  addon_groups: PriceGroupGridAddonGroup[];
+}
+/** What a group price is the price of: a size, or (Mahir 3.6c) an add-on. */
+export type PriceGroupTarget = { group_id: string; size_id: string; addon_id?: undefined } | { group_id: string; addon_id: string; size_id?: undefined };
+export type PriceGroupPriceChange = PriceGroupTarget & { price: Money | null; expected_price: Money | null };
 export interface PriceGroupPricesResult {
   menu_version: string;
-  changed: { group_id: string; size_id: string; old_price: Money | null; new_price: Money | null }[];
-  unchanged: { group_id: string; size_id: string }[];
+  changed: (PriceGroupTarget & { old_price: Money | null; new_price: Money | null })[];
+  unchanged: PriceGroupTarget[];
 }
 export type BulkItemField = 'code' | 'name' | 'name_ur' | 'category_id' | 'department_id' | 'active';
 export type BulkSizeField = 'price' | 'active' | 'name' | 'name_ur';
@@ -230,7 +239,13 @@ export interface SellingCategory {
   color?: CategoryColor | null;
   items: SellingItem[];
 }
-export interface SellingAddon { id: string; name: string; name_ur: string | null; price: Money }
+export interface SellingAddon {
+  id: string; name: string; name_ur: string | null; price: Money;
+  /** Mahir 3.6c (PKQ-135): the active price groups' prices of this add-on by order type (absent = none), as on a size. */
+  group_prices?: Partial<Record<OrderType, Money>>;
+  /** Mahir 3.6c: set by `priceMenu` only (never sent by the server): the group whose price `price` is now. */
+  priced_by?: string;
+}
 export interface SellingAddonGroup {
   id: string; name: string; name_ur: string | null; addons: SellingAddon[];
   /** Mahir 3.3 (D-3): the group's rule per line (absent from a menu cached before 3.3 = 0 / no limit). */
