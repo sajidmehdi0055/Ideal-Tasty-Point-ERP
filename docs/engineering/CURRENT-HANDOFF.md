@@ -1,8 +1,8 @@
-# Current Handoff — Mahir slice 4.3 purchase demand, PO and purchase return — fast-forwarded to main 67a985a
+# Current Handoff — Mahir slice 6.1 stock reports (Stock value, Average cost history) — fast-forwarded to main 1236eb4
 
 ## Project status at a glance (read this first — no need to read old chats)
 
-_Updated by the Master after every merge. Last update: 2026-12-20 (owner answers for slice 4.4, docs only, dda1dbd; last code slice: 4.3, 67a985a)._
+_Updated by the Master after every merge. Last update: 2026-12-21 (Mahir slice 6.1 stock reports, 1236eb4)._
 
 **On main (done, pushed to GitHub):**
 - Platform: users, login, roles, per-user permissions; notifications (in-app + phone push); data import; demo data; local-server install scripts; nightly backup + restore test; laptop test copy (`deploy/laptop-test`, `Run-Laptop-Test.cmd` on the owner's laptop).
@@ -66,6 +66,8 @@ _Updated by the Master after every merge. Last update: 2026-12-20 (owner answers
 - **Lean slice rules** (59b1bb2, 2026-12-20, governance docs; owner approval PKQ-154): AGENTS.md "Lean slice rules" now sets agents, contracts and tests for every slice, also slices already running: display-only slice = one builder + one combined reviewer; Architect required for a new table, a migration or reading another module's data, otherwise not used; Requirements agent only when the owner asks; short contracts; full suites right before the merge, after main is brought into the branch; screenshot compared with the approved design; two reviewers for money **and** for changes to stock quantity or value. Record docs/decisions/2026-12-20-lean-agent-rules.md. One independent reviewer (Claude, same provider): PASS WITH NOTES on 0281a6e, notes fixed, re-check PASS on 59b1bb2; application tests NOT APPLICABLE (no application code, reviewer agrees).
 - **Owner answers for slice 4.4** (2f98fb3, 2026-12-20, docs only): PKQ-155 to PKQ-161 CONFIRMED in OWNER-QUESTIONS.md; three differ from the recommendation (PKQ-157 payment not linked to bills, PKQ-158 cheque counts only when cleared, PKQ-161 repeating order makes a draft PO). Then dda1dbd: PKQ-162 CONFIRMED a new Accountant role, PKQ-163 CONFIRMED Owner, Manager and Accountant mark a cheque cleared ("Bc" read as B (c)); OPEN: what else the Accountant may see or do (Master's proposal: shown with the design). 4.4 may go on to design; the new role needs a migration (Architect). One independent reviewer (Claude, same provider): PASS WITH NOTES on 92dcc58, fixed, re-check PASS on 2f98fb3; application tests NOT APPLICABLE (docs only, reviewer agrees). dda1dbd: PASS WITH NOTES (two wording notes, no change needed).
 
+- **Mahir slice 6.1 stock reports** (1236eb4, 2026-12-21, chat "6"; owner design OK + PKQ-164: no selling price / profit columns, a day is the calendar day 12 to 12; merge and push "ok next"): Stock → **Stock reports** page (Phase 6 reports by group, later ones "Baad mein"); **Stock value** (per item and location: stock, rate = average else default price else "Rate nahi", value; now or at the end of a calendar day; goods in transit as their own line; minus and no-rate lines left out of the total and named; value per location; all-time sold / transferred / adjusted / wasted; CSV, Print / PDF); **Average cost history** over all items (receipts, purchase returns, start rows; document opens the receiving; period, location, kind, user filters; CSV in Karachi time). stock.view + item.cost.view (history: item.cost.view); Kitchen scope. Read-only: no migration, no permission, no write. The Item page history now names purchase returns. Contract docs/engineering/mahir-6.1-stock-value-contract.md.
+
 **Built, in final review / waiting to merge:** nothing.
 
 **Next (parallel chats, no fixed limit — PKQ-106, 2026-12-18; order = ERP-ROADMAP section 4a):** threads running: Counter (Phase 1: 1.1–1.11 done; Phase 1 complete), Order lists (Phase 2 done: 2.2–2.8; small follow-ups only), Menu (Phase 3: 3.1–3.7 incl. 3.3a, 3.6a, 3.6b, 3.6c done; 3.8 QR after the trial), Stock and purchase (Phase 4: 4.1 done; next 4.2 purchase bill), Recipes and wastage (Phase 5 done: 5.1–5.6); held: Phases 6–12.
@@ -89,6 +91,29 @@ _Updated by the Master after every merge. Last update: 2026-12-20 (owner answers
 
 ---
 
+
+## Mahir slice 6.1 stock reports — fast-forwarded to main 1236eb4
+
+Date: 2026-12-21. Branch `feat/mahir-6.1-stock-value`: screen list 14e9afc → design https://claude.ai/artifact/NBZV2RhyzRr79LJqYwYE4w → owner OK (PKQ-164) → contract + backend f25c59b + frontend 5b9db84 → main (lean slice rules) merged b44040f → review fixes e6ac7fc → main 546bc86 merged 1236eb4 (tree identical to e6ac7fc). Authority: ERP-ROADMAP 4a Phase 6; small display-only slice (AGENTS.md Lean slice rules).
+
+## What
+
+- Backend: GET /api/inventory/reports/stock-value (+ /export.csv), /reports/cost-history (+ /export.csv, /users); domain/stock-reports.ts, persistence/pg-stock-report-repository.ts, application/stock-report-service.ts, api/stock-report-routes.ts; cost-history-sql.ts shared with the per-item history (now names returns).
+- Frontend: features/stock/reports (StockReportsPage, StockValuePage, CostHistoryPage, periods, shared print/CSV); sidebar "Stock reports" (item.cost.view, not for Kitchen).
+- Docs: screen list docs/requirements/mahir-parity/6-inventory-reports.md; PKQ-164; ERROR-CODES.md (STOCK_REPORT_TOO_LARGE).
+
+## Verification and review
+
+One combined QA + Security reviewer (Claude, same provider): PASS WITH NOTES on b44040f (own probes: random ledger of ~210 operations, 23 as-of days against an independent calculation; screens against the design in Chrome); fixes re-checked PASS on e6ac7fc; full suites on 1236eb4: backend unit 1533, integration 1252, frontend 2079, typecheck, lint, build — PASS. PostgreSQL 16 in the cloud, not 17. Speed: 1 million ledger rows, Stock value 0.4–0.6 s.
+
+## Notes / later
+
+- "Stock before" in the history is a whole-branch figure, also for a Kitchen login given item.cost.view (as the 4.1 per-item history).
+- Days before an item's first cost row use today's default price (contract D-5).
+- Next in chat "6": slice 6.2 Stock report (design approved 2026-12-21, "ok next"), branch feat/mahir-6.2-stock-report.
+
+## Previous handoff — Mahir slice 4.3 purchase demand, PO and purchase return — fast-forwarded to main 67a985a
+
 Date: 2026-12-20. Branch `feat/mahir-4.3-purchase-demand-return` (+ `-fe`): screen list 2be0da3 → design boards → PKQ-140..145 → contract 0af029f → "ok start" → backend bf5936d + frontend f09c4a4 → integration 4240738 → main merge + renumber 0350 → 0370 ad2b4c7 → PKQ-147 → review fixes e3810c5 → PKQ-148 67a985a. Authority: ERP-ROADMAP 4a Phase 4; owner "ok start" 2026-12-20 09:44 PKT; main push approved on the card 15:52 PKT. Merge under AGENTS.md by the Master.
 
 ## What
@@ -108,21 +133,3 @@ Separate QA (PASS WITH NOTES; probes: remainder over 6 uneven parts sums exactly
 - No live topic for demands / returns yet (screens refresh after own actions).
 - Next stock slice: 4.4 supplier balance, statement, payment, price list, comparison, standing orders (money, two reviewers).
 
-## Previous handoff — Mahir slice 3.6c add-on prices in price groups — fast-forwarded to main 622f500c
-
-Date: 2026-12-20. Branch `feat/mahir-3-menu`: PKQ-135 answered 04:38 UTC → build 395d68b6 → main (install bundle-verify fix) merged in 622f500c. Authority: ERP-ROADMAP 4a Phase 3; owner answer PKQ-135. Merge under AGENTS.md by the Master.
-
-## What
-
-- Backend: migration 202612310360_menu_price_group_addons.sql (menu_price_group_price.menu_addon_id, exactly one target, unique per group and add-on, link fixed; add-on group price functions; add-on order-line guard re-created; Down refuses with data); price-group-store.ts P-4 addon_groups and P-5 size_id / addon_id; cart.ts and order-menu-read.ts price add-ons by order type; Menu changes list names add-on group prices.
-- Frontend: PriceGroupsPage.tsx Add-ons section (shared cells, one Save sab, read-only for non-Owners); features/pos/order/cart.ts priceMenu prices add-ons with the group mark.
-- Tests: migration lists (LIMIT 31); mahir-1.11 migration test steps down to its own migration; negative-stock ADR-0018 Down tests timeout 120 s.
-
-## Verification and review
-
-Separate QA (PASS WITH NOTES: backend unit 1519, full integration 1212/1212, frontend 2023; typecheck, lint, build, db:reference clean; 6 mutations, 4 killed) and Security (PASS WITH NOTES, no BLOCKER / MAJOR) on 395d68b6; combined re-check PASS on 622f500c (merge of main, install.ps1 and handoff only). Reviewers are Claude (same provider).
-
-## Notes / later
-
-- Test gaps (MINOR): switched-off group's add-on price not tested at integration level (removing `AND g.active` in pos_group_addon_prices goes unnoticed); deal-part add-on + cancel only unit-tested; no frontend test for 409 PRICE_CHANGED on an add-on cell; no cross-branch add-on id test (code and FK refuse it).
-- Owner may want to confirm the two defaults: add-on group price also on deal parts; deal choice extras stay normal.

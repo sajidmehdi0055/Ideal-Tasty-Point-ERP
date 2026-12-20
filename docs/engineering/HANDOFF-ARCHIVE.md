@@ -1,5 +1,24 @@
 # Handoff Archive
 
+## Mahir slice 3.6c add-on prices in price groups — fast-forwarded to main 622f500c
+
+Date: 2026-12-20. Branch `feat/mahir-3-menu`: PKQ-135 answered 04:38 UTC → build 395d68b6 → main (install bundle-verify fix) merged in 622f500c. Authority: ERP-ROADMAP 4a Phase 3; owner answer PKQ-135. Merge under AGENTS.md by the Master.
+
+## What
+
+- Backend: migration 202612310360_menu_price_group_addons.sql (menu_price_group_price.menu_addon_id, exactly one target, unique per group and add-on, link fixed; add-on group price functions; add-on order-line guard re-created; Down refuses with data); price-group-store.ts P-4 addon_groups and P-5 size_id / addon_id; cart.ts and order-menu-read.ts price add-ons by order type; Menu changes list names add-on group prices.
+- Frontend: PriceGroupsPage.tsx Add-ons section (shared cells, one Save sab, read-only for non-Owners); features/pos/order/cart.ts priceMenu prices add-ons with the group mark.
+- Tests: migration lists (LIMIT 31); mahir-1.11 migration test steps down to its own migration; negative-stock ADR-0018 Down tests timeout 120 s.
+
+## Verification and review
+
+Separate QA (PASS WITH NOTES: backend unit 1519, full integration 1212/1212, frontend 2023; typecheck, lint, build, db:reference clean; 6 mutations, 4 killed) and Security (PASS WITH NOTES, no BLOCKER / MAJOR) on 395d68b6; combined re-check PASS on 622f500c (merge of main, install.ps1 and handoff only). Reviewers are Claude (same provider).
+
+## Notes / later
+
+- Test gaps (MINOR): switched-off group's add-on price not tested at integration level (removing `AND g.active` in pos_group_addon_prices goes unnoticed); deal-part add-on + cancel only unit-tested; no frontend test for 409 PRICE_CHANGED on an add-on cell; no cross-branch add-on id test (code and FK refuse it).
+- Owner may want to confirm the two defaults: add-on group price also on deal parts; deal choice extras stay normal.
+
 ## Mahir slice 1.11 customer blacklist, addresses, rider and area — fast-forwarded to main d333614
 Date: 2026-12-19. Branch `feat/mahir-1.11-customer-delivery`: screen list 6323a09 → contract 5b210fa → backend 51bdb58 + frontend 14570d5 (merged bbfc293) → main merged 48d588d → gap fixes a9682af → review fixes 4ae854b → owner answers + amendment 1 contract 2b93d6d → amendment backend 7be97a9 + frontend 70b59ae (merged 725766e) → reconcile db521b8 → main (3.7, 4.2) merged 8977234, a3cfc1b, d586887 (migration 0280 → 0310) → main (3.6b) merged 0d70fac (0310 → 0340), d333614. Authority: ERP-ROADMAP 4a Phase 1; owner answers 2026-12-19 16:44 UTC. Merge under AGENTS.md by the Master.
 
