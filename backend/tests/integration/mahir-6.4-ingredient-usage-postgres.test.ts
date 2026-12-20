@@ -264,10 +264,10 @@ describe('Ingredient usage: days, limits, strict queries (U-1, U-4)', () => {
   it('strict queries and range limits → 400; more than 5 000 rows → 400 STOCK_REPORT_TOO_LARGE', async () => {
     for (const q of [`date_from=${day(0)}&date_to=${day(1)}`, `date_from=${day(-1)}&date_to=${day(-2)}`, `date_from=${day(-400)}&date_to=${day(0)}`,
       `date_from=${day(0)}`, `date_from=${day(0)}&date_to=${day(0)}&x=1`, `date_from=${day(0)}&date_to=${day(0)}&with_dishes=1`,
-      `date_from=${day(-92)}&date_to=${day(0)}&with_dishes=true`]) {
+      `date_from=${day(-31)}&date_to=${day(0)}&with_dishes=true`]) {
       expect([q, (await h.call('Owner', 'GET', `${USAGE}?${q}`)).statusCode]).toEqual([q, 400]);
     }
-    expect((await h.call('Owner', 'GET', `${USAGE}?date_from=${day(-91)}&date_to=${day(0)}&with_dishes=true`)).statusCode).toBe(200);
+    expect((await h.call('Owner', 'GET', `${USAGE}?date_from=${day(-30)}&date_to=${day(0)}&with_dishes=true`)).statusCode).toBe(200);
     const seed = await stockItem('Bulk', f.kg.name);
     const word = `Bulk${randomUUID().slice(0, 8)}`;
     await raw(`INSERT INTO item_master (id, item_code, item_name, primary_item_type, base_uom_id, brand, branch_id)

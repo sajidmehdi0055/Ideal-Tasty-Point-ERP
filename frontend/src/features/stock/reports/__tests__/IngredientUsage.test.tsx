@@ -114,10 +114,10 @@ describe('Ingredient usage', () => {
       search: 'mozz', only_short: 'true', with_dishes: 'true' }));
     expect(cells(await screen.findByTestId('dish-ch-1'))).toEqual(['Pizza · Large (Takeaway, Delivery): 115 bike × 0.24 kg', '', '27.6', '', '', '', '', '40,848', '']);
     expect(cells(screen.getByTestId('dish-ch-2'))[0]).toBe('Batch banane mein');
-    // Dishes for at most 92 days: a longer period asks nothing and says why.
+    // Dishes for at most 31 days: a longer period asks nothing and says why.
     const asked = vi.mocked(reportsApi.getIngredientUsage).mock.calls.length;
     await user.selectOptions(filter('Period'), 'LAST_6_MONTHS');
-    expect(screen.getByRole('alert')).toHaveTextContent('Dishes ke saath zyada se zyada 92 din.');
+    expect(screen.getByRole('alert')).toHaveTextContent('Dishes ke saath zyada se zyada 31 din.');
     expect(reportsApi.getIngredientUsage).toHaveBeenCalledTimes(asked);
     await user.selectOptions(filter('Period'), 'THIS_MONTH');
     expect(await screen.findByTestId('dish-ch-1')).toBeInTheDocument();

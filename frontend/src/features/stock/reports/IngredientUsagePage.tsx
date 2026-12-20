@@ -33,7 +33,7 @@ export function IngredientUsagePage() {
 
 const SEARCH_DEBOUNCE_MS = 300;
 /** Contract 6 fallback (the server's INGREDIENT_DISHES_MAX_DAYS). */
-const DISHES_MAX_DAYS = 92;
+const DISHES_MAX_DAYS = 31;
 
 const quantityText = (value: string, zeroAsDash = true) => (zeroAsDash && Number(value) === 0 ? '–' : formatQuantity(value).text);
 const moneyText = (value: string | null, zeroAsDash = true) => (value === null ? '–' : zeroAsDash && Number(value) === 0 ? '–' : formatMoney(value));
@@ -78,7 +78,7 @@ function IngredientUsageScreen() {
             : (Date.parse(to) - Date.parse(from)) / 86_400_000 >= 366
               ? 'Zyada se zyada 366 din.'
               : undefined;
-  // Contract 6: dish rows for at most 92 days (speed); the server refuses more.
+  // Contract 6: dish rows for at most 31 days (speed); the server refuses more.
   const dishesError =
     withDishes && !rangeError && (Date.parse(days.to) - Date.parse(days.from)) / 86_400_000 >= DISHES_MAX_DAYS
       ? `Dishes ke saath zyada se zyada ${DISHES_MAX_DAYS} din. Chhota arsa chunen ya dishes band karen.`

@@ -44,9 +44,9 @@ describe('queries (U-1, 3)', () => {
   it('a range of calendar days in order, at most 366; strict', () => {
     const ok = (query: Record<string, string>) => ingredientUsageQuerySchema.safeParse(query).success;
     expect(ok({ date_from: '2025-12-31', date_to: '2026-12-31', with_dishes: 'false', only_short: 'false' })).toBe(true);
-    // Contract 6 fallback: dishes for at most 92 days.
-    expect(ok({ date_from: '2026-10-01', date_to: '2026-12-31', with_dishes: 'true' })).toBe(true);
-    expect(ok({ date_from: '2026-09-30', date_to: '2026-12-31', with_dishes: 'true' })).toBe(false);
+    // Contract 6 fallback: dishes for at most 31 days (Master, speed).
+    expect(ok({ date_from: '2026-12-01', date_to: '2026-12-31', with_dishes: 'true' })).toBe(true);
+    expect(ok({ date_from: '2026-11-30', date_to: '2026-12-31', with_dishes: 'true' })).toBe(false);
     expect(ok({ date_from: '2026-09-30', date_to: '2026-12-31' })).toBe(true);
     expect(ok({ date_from: '2025-12-30', date_to: '2026-12-31' })).toBe(false);
     expect(ok({ date_from: '2026-12-02', date_to: '2026-12-01' })).toBe(false);

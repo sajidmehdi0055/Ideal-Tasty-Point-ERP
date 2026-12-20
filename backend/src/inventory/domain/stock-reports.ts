@@ -176,7 +176,7 @@ export interface StockReport {
 
 /** Mahir 6.4 Ingredient usage (docs/engineering/mahir-6.4-ingredient-usage-contract.md U-1..U-7). */
 /** Contract 6 fallback: the dish rows (with_dishes) for a range of at most this many days (speed; no index may be added in 6.4). */
-export const INGREDIENT_DISHES_MAX_DAYS = 92;
+export const INGREDIENT_DISHES_MAX_DAYS = 31;
 export const ingredientUsageQuerySchema = dayRange(z.object({
   date_from: dateParam,
   date_to: dateParam,

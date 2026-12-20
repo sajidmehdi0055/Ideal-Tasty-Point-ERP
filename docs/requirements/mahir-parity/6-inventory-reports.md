@@ -89,7 +89,7 @@ Design https://claude.ai/artifact/MAXHuhgaY6EL1TcRYVyCpd (boards "Ingredient usa
 | Recipe need | "Recipe se laga": what Ready took by recipe, take-backs minus on their day, plus ingredients used to make batches at the kitchen (one row "Batch banane mein", Q-2) |
 | Difference | "Zaya", "Ginti ka farq" (counts, hand adjustments, opening; the count part shown apart, Q-3) and "Bacha / kami" = aaya − laga − zaya ± ginti = the real change of the kitchen's stock |
 | Amounts | Rs per cell at the average at the end of the range, else default price; cards Σ Rs laga, Σ Rs bacha / kami; card "Bina recipe biki dishes" |
-| Expand per food item (order type, per unit, sold, used) | "Har ingredient ke neeche dishes bhi dikhao": size or add-on, the recipe line's order-type limit (not the sale's order type, Q-4), sold, per unit, used, Rs; a recipe change in the range gives two rows; deal parts as their size; at most 92 days (speed) |
+| Expand per food item (order type, per unit, sold, used) | "Har ingredient ke neeche dishes bhi dikhao": size or add-on, the recipe line's order-type limit (not the sale's order type, Q-4), sold, per unit, used, Rs; a recipe change in the range gives two rows; deal parts as their size; at most 31 days (speed) |
 | Ingredient-wise recipe detail | "Recipe mein kahan": every recipe in force with the ingredient (sizes, add-ons, batch recipes), quantity per unit, order types, version, units sold in the range; department filter; `recipe.view` (Q-5) |
 | Filters category, ingredient, "only short" | Category, search, "Sirf kami wale" |
 | Excel, print | CSV (one line per ingredient and per dish row), Print / PDF |
