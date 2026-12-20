@@ -28,10 +28,10 @@ AGENT-ROLES.md defines the core team (Manager/Master, Requirements, Architecture
 
 | Role | When to use |
 |---|---|
-| Requirements Analyst | Consolidating or clarifying raw business input into traceable requirement text (not approving it) |
+| Requirements Analyst | (Only as AGENTS.md "Lean slice rules" allow) Consolidating or clarifying raw business input into traceable requirement text (not approving it) |
 | Business Rules Analyst | Extracting/cataloguing existing confirmed rules from source discussion; never inventing rules |
-| Solution Architect | Cross-module technical design spanning more than one module boundary |
-| Database Architect | Schema/migration design beyond a single module's Architecture & Database duties |
+| Solution Architect | (Only as AGENTS.md "Lean slice rules" allow) Cross-module technical design spanning more than one module boundary |
+| Database Architect | (Only as AGENTS.md "Lean slice rules" allow) Schema/migration design beyond a single module's Architecture & Database duties |
 | Backend Engineer | Module domain/service/API implementation (an instance of the Backend role) |
 | API Engineer | REST/OpenAPI contract design or cross-module API surface work |
 | Frontend Engineer | An instance of the Frontend/UI role for a specific screen/workflow |
