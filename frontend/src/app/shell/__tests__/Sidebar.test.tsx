@@ -208,6 +208,22 @@ describe('Sidebar visibility by permission (Identity 1B)', () => {
     expect(linkNames()).toEqual(['Item Master', 'Suppliers', 'Purchases & Rates', 'Purchase Orders']);
   });
 
+  it('Mahir 4.4: the supplier ledger entries follow Suppliers; payments also show with only the record code', () => {
+    const { unmount } = renderWith(['supplier.view', 'supplier.balance.view', 'supplier.payment.view', 'purchase.view']);
+    expect(linkNames()).toEqual(['Suppliers', 'Supplier balances', 'Supplier payments', 'Purchases & Rates']);
+    unmount();
+    renderWith(['supplier.payment.record']);
+    expect(linkNames()).toEqual(['Supplier payments']);
+  });
+
+  it('Mahir 4.4: the Accountant sees exactly the six screens of the contract, the Cashier only his payments under Purchasing', () => {
+    const names = (role: Role) => navSectionsFor(defaultPermissions(role), role).flatMap(section => section.items.map(item => item.label));
+    expect(names('ACCOUNTANT')).toEqual(['Supplier balances', 'Supplier payments', 'Purchases & Rates', 'Purchase bills', 'Purchase returns', 'Day report']);
+    expect(names('CASHIER')[0]).toBe('Supplier payments');
+    expect(names('CASHIER')).not.toContain('Supplier balances');
+    expect(names('STORE_KEEPER')).not.toContain('Supplier payments');
+  });
+
   it('shows Administration → Users and Roles & permissions only with users.manage', () => {
     const { unmount } = renderWith(defaultPermissions('MANAGER'));
     expect(screen.queryByRole('link', { name: 'Roles & permissions' })).not.toBeInTheDocument();

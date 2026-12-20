@@ -15,10 +15,3 @@ export async function listPurchaseBillPage(
   const header = page.headers.get(PURCHASE_BILL_SUMMARY_HEADER);
   return { rows: page.rows, nextCursor: page.nextCursor, totals: header ? (JSON.parse(header) as PurchaseBillTotals) : null };
 }
-
-/** The supplier's balance of 4.2 bills in the branch (contract 5.3: `summary` with `supplier_id`, `limit=1`). */
-export async function getSupplierBalance(supplierId: string): Promise<string> {
-  const page = await listPurchaseBillPage({ supplier_id: supplierId, limit: 1, summary: true });
-  if (!page.totals) throw new Error('The server sent no bill summary.');
-  return page.totals.balance_total;
-}

@@ -43,6 +43,8 @@ interface DataTableProps {
   caption?: ReactNode;
   /** Body rows (DataRow / DataGroupRow or plain <tr>). Render cells for `settings.visibleColumns` only. */
   children: ReactNode;
+  /** Total row(s) under the body, in a <tfoot> (Mahir 4.4 "Kul"). */
+  footer?: ReactNode;
   /** Bounds the scroll container so the sticky header has something to stick in (e.g. "calc(100vh - 320px)"). */
   maxHeight?: CSSProperties['maxHeight'];
   className?: string;
@@ -53,7 +55,7 @@ interface DataTableProps {
  * 40px header with resize handles (desktop only), and a <tbody> for the rows
  * the screen renders.
  */
-export function DataTable({ settings, ariaLabel, caption, children, maxHeight, className = '' }: DataTableProps) {
+export function DataTable({ settings, ariaLabel, caption, children, footer, maxHeight, className = '' }: DataTableProps) {
   const { visibleColumns, enabled, storedWidthOf, setWidth, density } = settings;
   const tableRef = useRef<HTMLTableElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -176,6 +178,7 @@ export function DataTable({ settings, ariaLabel, caption, children, maxHeight, c
             </tr>
           </thead>
           <tbody className="divide-y divide-line">{children}</tbody>
+          {footer ? <tfoot className="border-t border-line-strong bg-canvas-sunken font-bold">{footer}</tfoot> : null}
         </table>
       </div>
     </DataTableContext.Provider>

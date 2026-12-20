@@ -91,7 +91,10 @@ export const REQUIRES: Record<PermissionCode, PermissionCode[]> = {
   'pos.refund.request': ['pos.order.view'],
   'pos.refund.approve': ['pos.order.view'],
   'pos.rider.writeoff': ['pos.rider.view'],
-  'pos.report.view': ['pos.order.view'],
+  // Mahir 4.4 (docs/engineering/mahir-4.4-supplier-ledger-contract.md 6): `pos.report.view` requires nothing any more.
+  'supplier.payment.clear': ['supplier.payment.view'],
+  'supplier.payment.reverse': ['supplier.payment.view'],
+  'supplier.balance.total': ['supplier.payment.record'],
   'pos.writeoff.alert': ['pos.rider.view'],
   'pos.refund.cash_alert': ['pos.order.view'],
 };
@@ -123,6 +126,14 @@ export const PERMISSION_CATALOG: CatalogEntry[] = [
   entry('Purchase orders', 'po.manage', 'Create, edit, cancel, close purchase orders'),
   entry('Receiving', 'receipt.view', 'List and open goods receipts'),
   entry('Receiving', 'receipt.create', 'Receive goods'),
+  entry('Supplier payments', 'supplier.payment.record', 'Write a supplier payment (the Owner approves it); see own payments'),
+  entry('Supplier payments', 'supplier.payment.view', 'See all supplier payments, with CSV'),
+  entry('Supplier payments', 'supplier.payment.clear', 'Mark a supplier cheque cleared or bounced'),
+  entry('Supplier payments', 'supplier.payment.reverse', 'Ask for the reversal of a supplier payment (the Owner approves it)'),
+  entry('Supplier payments', 'supplier.balance.total', "See a supplier's total balance in the payment form (no details)"),
+  entry('Supplier payments', 'supplier.balance.view', 'See supplier balances and statements, with CSV'),
+  entry('Supplier payments', 'supplier.payment.approve', 'Approve or reject supplier payments and reversals', true),
+  entry('Supplier payments', 'supplier.opening.manage', "Enter and correct a supplier's opening balance", true),
   entry('Locations', 'location.view', 'List stock locations'),
   entry('Locations', 'location.manage', 'Create and edit locations'),
   entry('Locations', 'location.deactivate', "Change a location's active status", true),
@@ -222,18 +233,27 @@ export const CASHIER_CODES: PermissionCode[] = [
   'pos.rider.view', 'pos.delivery.handover', 'pos.rider.receive', 'pos.delivery.charge.edit',
   // POS-5 4.1 (PKQ-10: a Cashier always asks).
   'pos.discount.request', 'pos.cancel.request', 'pos.refund.request',
+  // Mahir 4.4 (contract 6): writes supplier payments and sees the supplier's total.
+  'supplier.payment.record', 'supplier.balance.total',
+];
+
+/** Mahir 4.4 (contract 6) Accountant starting values. */
+export const ACCOUNTANT_CODES: PermissionCode[] = [
+  'supplier.payment.record', 'supplier.payment.view', 'supplier.payment.clear', 'supplier.payment.reverse', 'supplier.balance.total', 'supplier.balance.view',
+  'item.view', 'uom.view', 'brand.view', 'pack_variant.view', 'supplier.view', 'location.view', 'purchase.view', 'receipt.view', 'pos.report.view',
 ];
 
 /** POS-2 4.1 Department screen (STATION) starting values: only kds.* codes, ever (4.3). */
 export const STATION_CODES: PermissionCode[] = ['kds.ticket.view', 'kds.ticket.ready'];
 
-/** Starting values: Owner everything, Manager every grantable code, Store Keeper, Kitchen, Cashier and Station their lists. */
+/** Starting values: Owner everything, Manager every grantable code, Store Keeper, Kitchen, Cashier, Accountant and Station their lists. */
 export function defaultPermissions(role: Role): PermissionCode[] {
   if (role === 'OWNER') return [...ALL_CODES];
   if (role === 'MANAGER') return [...GRANTABLE_CODES];
   if (role === 'KITCHEN') return [...KITCHEN_CODES];
   if (role === 'STORE_KEEPER') return [...STORE_KEEPER_CODES];
   if (role === 'CASHIER') return [...CASHIER_CODES];
+  if (role === 'ACCOUNTANT') return [...ACCOUNTANT_CODES];
   if (role === 'STATION') return [...STATION_CODES];
   return [];
 }

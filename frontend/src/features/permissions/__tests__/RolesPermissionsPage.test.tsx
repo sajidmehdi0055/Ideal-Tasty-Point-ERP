@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { RolesPermissionsPage } from '../RolesPermissionsPage';
 import type { PermissionMatrix } from '../types';
 import { errorResponse, jsonResponse, renderWithAuth } from '../../../test/auth';
-import { ALL_CODES, CASHIER_CODES, GRANTABLE_CODES, PERMISSION_CATALOG, STATION_CODES } from '../../../test/permissions';
+import { ALL_CODES, ACCOUNTANT_CODES, CASHIER_CODES, GRANTABLE_CODES, PERMISSION_CATALOG, STATION_CODES } from '../../../test/permissions';
 import { stubMatchMedia } from '../../../test/media';
 import { SERVER_UNREACHABLE_MESSAGE } from '../../../lib/api-client';
 
@@ -32,7 +32,7 @@ const puts = () => fetchMock.mock.calls.filter(call => (call[1] as RequestInit |
 const bodyOf = (call: unknown[]) => JSON.parse(String((call[1] as RequestInit).body)) as { permissions: string[] };
 
 /** A PUT that the "server" accepts: stores the list and answers the whole matrix. */
-const acceptPut = (role: 'MANAGER' | 'STORE_KEEPER' | 'KITCHEN' | 'CASHIER' | 'STATION'): Handler => init => {
+const acceptPut = (role: 'MANAGER' | 'STORE_KEEPER' | 'KITCHEN' | 'CASHIER' | 'ACCOUNTANT' | 'STATION'): Handler => init => {
   server = { ...server, roles: { ...server.roles, [role]: (JSON.parse(String(init?.body)) as { permissions: string[] }).permissions } };
   return jsonResponse(server);
 };
@@ -81,7 +81,7 @@ const boxNamed = (name: string): HTMLInputElement => {
   if (!found) throw new Error(`No tick box is named "${name}"`);
   return found;
 };
-const box = (label: string, role: 'Owner' | 'Manager' | 'Store Keeper' | 'Kitchen' | 'Cashier' | 'Department screen') =>
+const box = (label: string, role: 'Owner' | 'Manager' | 'Store Keeper' | 'Kitchen' | 'Cashier' | 'Accountant' | 'Department screen') =>
   boxNamed(`${label} — ${role}`);
 
 describe('Roles & permissions — access and loading', () => {
@@ -114,6 +114,7 @@ describe('Roles & permissions — the matrix', () => {
       'Purchases',
       'Purchase orders',
       'Receiving',
+      'Supplier payments',
       'Locations',
       'Stock',
       'Transfers',
@@ -150,7 +151,8 @@ describe('Roles & permissions — the matrix', () => {
     expect(box('Users, password resets, permissions', 'Store Keeper')).toBeDisabled();
     // RCP-1 4.1: recipe.approve is Owner only (shown locked like the others); POS-5 4.1: + pos.writeoff.alert and pos.refund.cash_alert.
     expect(box('Approve or reject recipe changes', 'Manager')).toBeDisabled();
-    expect(screen.getAllByText('Owner only')).toHaveLength(7);
+    // Mahir 4.4 (contract 6): + supplier.payment.approve and supplier.opening.manage.
+    expect(screen.getAllByText('Owner only')).toHaveLength(9);
 
     expect(box('Create items', 'Manager')).toBeChecked();
     expect(box('List and open items', 'Store Keeper')).toBeChecked();
@@ -532,6 +534,23 @@ describe('Roles & permissions — Cashier and Department screen (POS-2 contract 
     await renderPage();
     expect(box('Take orders and add items to a sent order', 'Cashier')).not.toBeChecked();
     expect(box('See department tickets (a department screen: only its own department)', 'Department screen')).not.toBeChecked();
+  });
+});
+
+describe('Roles & permissions — Accountant and supplier payments (Mahir 4.4 contract 6)', () => {
+  it('shows the Accountant column with its starting values; approving stays Owner only; Save sends PUT /roles/ACCOUNTANT', async () => {
+    server = matrix({ ACCOUNTANT: ACCOUNTANT_CODES });
+    routes['PUT /api/permissions/roles/ACCOUNTANT'] = acceptPut('ACCOUNTANT');
+    await renderPage();
+    expect(screen.getByRole('columnheader', { name: 'Accountant' })).toBeInTheDocument();
+    expect(box('Write a supplier payment (the Owner approves it); see own payments', 'Accountant')).toBeChecked();
+    const approve = box('Approve or reject supplier payments and reversals', 'Accountant');
+    expect(approve).toBeDisabled();
+    expect(approve).not.toBeChecked();
+    await userEvent.click(box("See a supplier's total balance in the payment form (no details)", 'Accountant'));
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(await screen.findByText('Permissions saved')).toBeInTheDocument();
+    expect(bodyOf(calls('PUT', '/api/permissions/roles/ACCOUNTANT')[0]!).permissions.sort()).toEqual(ACCOUNTANT_CODES.filter(code => code !== 'supplier.balance.total').sort());
   });
 });
 

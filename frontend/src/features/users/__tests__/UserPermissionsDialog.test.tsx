@@ -102,6 +102,7 @@ describe('Users → Permissions', () => {
       'Purchases',
       'Purchase orders',
       'Receiving',
+      'Supplier payments',
       'Locations',
       'Stock',
       'Transfers',

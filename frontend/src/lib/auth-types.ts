@@ -3,7 +3,7 @@
  * Kept in their own file so both the API client and the AuthProvider can use
  * them without importing each other.
  */
-export type Role = 'OWNER' | 'MANAGER' | 'STORE_KEEPER' | 'KITCHEN' | 'CASHIER' | 'STATION' | LegacyRole;
+export type Role = 'OWNER' | 'MANAGER' | 'STORE_KEEPER' | 'KITCHEN' | 'CASHIER' | 'ACCOUNTANT' | 'STATION' | LegacyRole;
 
 /**
  * The Purchaser module was removed (owner decision 2026-12-15). A user saved
@@ -16,8 +16,9 @@ export type LegacyRole = 'PURCHASER';
 /**
  * The roles that can be chosen for a user.
  * POS-2 (docs/engineering/pos-2-contract.md 4.1, 5.4): CASHIER and STATION ("Department screen") added.
+ * Mahir 4.4 (mahir-4.4-supplier-ledger-contract.md 6): ACCOUNTANT added.
  */
-export const ROLES: readonly Role[] = ['OWNER', 'MANAGER', 'STORE_KEEPER', 'KITCHEN', 'CASHIER', 'STATION'];
+export const ROLES: readonly Role[] = ['OWNER', 'MANAGER', 'STORE_KEEPER', 'KITCHEN', 'CASHIER', 'ACCOUNTANT', 'STATION'];
 
 export const ROLE_LABELS: Record<Role, string> = {
   OWNER: 'Owner',
@@ -25,6 +26,7 @@ export const ROLE_LABELS: Record<Role, string> = {
   STORE_KEEPER: 'Store Keeper',
   KITCHEN: 'Kitchen',
   CASHIER: 'Cashier',
+  ACCOUNTANT: 'Accountant',
   STATION: 'Department screen',
   PURCHASER: 'Purchaser',
 };

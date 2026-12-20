@@ -159,6 +159,8 @@ export function ReceiveGoodsDialog({
   // Mahir 4.2 F-1 (contract D-8): the bill panel and files need purchase.view; without it the server saves a zero bill.
   const can = useCan();
   const canBill = can('purchase.view');
+  // Mahir 4.4 (contract 7): the supplier's total is hidden without either balance code.
+  const seesBalance = canBill && (can('supplier.balance.total') || can('supplier.balance.view'));
   const toast = useToast();
   const [billForm, setBillForm] = useState<BillForm>(EMPTY_BILL_FORM);
   const [billFiles, setBillFiles] = useState<File[]>([]);
@@ -167,7 +169,7 @@ export function ReceiveGoodsDialog({
   const ensureItems = items.ensure;
 
   useEffect(() => {
-    if (!canBill || !supplierId) return;
+    if (!seesBalance || !supplierId) return;
     let ignore = false;
     getSupplierBalance(supplierId)
       .then(value => {
@@ -179,7 +181,7 @@ export function ReceiveGoodsDialog({
     return () => {
       ignore = true;
     };
-  }, [canBill, supplierId]);
+  }, [seesBalance, supplierId]);
 
   useEffect(() => {
     let ignore = false;
@@ -885,7 +887,7 @@ export function ReceiveGoodsDialog({
               form={billForm}
               sums={bill.sums}
               errors={errors.bill ?? {}}
-              supplierBalance={supplierId ? (supplierBalance?.supplierId === supplierId ? supplierBalance : { status: 'loading' }) : null}
+              supplierBalance={seesBalance && supplierId ? (supplierBalance?.supplierId === supplierId ? supplierBalance : { status: 'loading' }) : null}
               disabled={submitting}
               onChange={changeBill}
             />

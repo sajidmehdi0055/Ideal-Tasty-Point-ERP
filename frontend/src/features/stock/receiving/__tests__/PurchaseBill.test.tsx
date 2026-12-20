@@ -23,7 +23,7 @@ vi.mock('../../../catalog-settings/uom/api');
 
 /** Mahir 4.2 (docs/engineering/mahir-4.2-purchase-bill-contract.md F-1, F-2, D-8). */
 const STORE_KEEPER = ['receipt.view', 'supplier.view', 'item.view', 'location.view', 'receipt.create', 'pack_variant.view', 'brand.view', 'uom.view'];
-const WITH_BILL = [...STORE_KEEPER, 'purchase.view'];
+const WITH_BILL = [...STORE_KEEPER, 'purchase.view', 'supplier.balance.total'];
 const WITH_COST = [...WITH_BILL, 'item.cost.view', 'stock.view'];
 
 const BILL: PurchaseBillView = {
@@ -209,6 +209,20 @@ describe('Receive goods with the purchase bill (F-1)', () => {
     expect(await within(dialog).findByText(/The amount paid cannot be more than the bill total. \(400 · INVALID_BILL\)/)).toBeInTheDocument();
   });
 
+  it('hides the supplier balance without either balance code (Mahir 4.4); below zero it reads "Supplier se lena hai"', async () => {
+    const view = renderPage([...STORE_KEEPER, 'purchase.view']);
+    const { dialog } = await openFilled();
+    expect(within(dialog).getByRole('region', { name: 'Payment' })).toBeInTheDocument();
+    expect(within(dialog).queryByTestId('supplier-balance')).not.toBeInTheDocument();
+    expect(api.getSupplierBalance).not.toHaveBeenCalled();
+    view.unmount();
+
+    vi.mocked(api.getSupplierBalance).mockResolvedValue('-3200.00');
+    renderPage(WITH_BILL);
+    const second = await openFilled();
+    expect(await within(second.dialog).findByText('Supplier se lena hai Rs 3,200')).toBeInTheDocument();
+  });
+
   it('without purchase.view: no panel, no files, no bill block and no balance read (zero bill on the server)', async () => {
     vi.mocked(api.createReceipt).mockResolvedValue({ ...RECEIPT_DIRECT_DETAIL, id: 'rcpt-new' });
     renderPage(STORE_KEEPER);
@@ -282,8 +296,8 @@ describe('Receipt detail with the bill (F-2)', () => {
     const bill = within(dialog).getByRole('region', { name: 'Purchase bill' });
     expect(bill).toHaveTextContent('GR-000245');
     expect(bill).toHaveTextContent('Bill totalRs 39,302');
-    expect(bill).toHaveTextContent('Kuch diya');
-    expect(bill).toHaveTextContent('BaqayaRs 9,302');
+    expect(bill).toHaveTextContent('Us waqt kuch diya');
+    expect(bill).not.toHaveTextContent('Baqaya');
     expect(bill).toHaveTextContent('KaiseCash');
     for (const name of ['Amount', 'Discount share', 'Tax share', 'Charges share', 'Asal qeemat / unit']) {
       expect(within(lines).getByRole('columnheader', { name })).toBeInTheDocument();

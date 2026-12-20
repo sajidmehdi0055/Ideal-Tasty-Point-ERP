@@ -49,11 +49,13 @@ const COLUMNS: readonly ColumnDef[] = [
   { id: 'KITCHEN', label: 'Kitchen', required: true, minWidth: 110, defaultWidth: 140, resizable: false },
   // POS-2 11.5: two new columns.
   { id: 'CASHIER', label: 'Cashier', required: true, minWidth: 110, defaultWidth: 140, resizable: false },
+  // Mahir 4.4 (contract 6).
+  { id: 'ACCOUNTANT', label: 'Accountant', required: true, minWidth: 120, defaultWidth: 140, resizable: false },
   { id: 'STATION', label: 'Department screen', required: true, minWidth: 150, defaultWidth: 170, resizable: false },
 ];
 
 const EMPTY_DRAFT: Draft = {
-  MANAGER: new Set(), STORE_KEEPER: new Set(), KITCHEN: new Set(), CASHIER: new Set(), STATION: new Set(),
+  MANAGER: new Set(), STORE_KEEPER: new Set(), KITCHEN: new Set(), CASHIER: new Set(), ACCOUNTANT: new Set(), STATION: new Set(),
 };
 
 function draftFrom(matrix: PermissionMatrix): Draft {
@@ -62,6 +64,7 @@ function draftFrom(matrix: PermissionMatrix): Draft {
     STORE_KEEPER: new Set(matrix.roles.STORE_KEEPER),
     KITCHEN: new Set(matrix.roles.KITCHEN ?? []),
     CASHIER: new Set(matrix.roles.CASHIER ?? []),
+    ACCOUNTANT: new Set(matrix.roles.ACCOUNTANT ?? []),
     STATION: new Set(matrix.roles.STATION ?? []),
   };
 }
