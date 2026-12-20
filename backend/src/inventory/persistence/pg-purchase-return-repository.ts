@@ -27,8 +27,8 @@ import { readerFor, withTransaction } from './transaction.js';
 type Db = Pick<PoolClient, 'query'>;
 
 /**
- * O-3: a receipt saved before 4.2 has no bill to read a value from. PKQ-148 asked 2026-12-20, answer pending; runs on the
- * recommended 'Nahi' (DEFAULT).
+ * O-3: a receipt saved before 4.2 has no bill to read a value from. PKQ-148 CONFIRMED 2026-12-20: owner picked
+ * 'Nahi' (no return without a bill).
  */
 const receiptHasNoBill = () => new AppError(409, 'RECEIPT_HAS_NO_BILL',
   'This receipt was saved before purchase bills existed; its goods cannot be returned here because there is no bill value to return');
