@@ -22,8 +22,8 @@ export class PgPurchaseBillRepository implements PurchaseBillRepository {
     return listPurchaseBills(readerFor(this.pool), query, auth.branchId);
   }
 
-  summary(query: Omit<PurchaseBillListQuery, 'summary'>, auth: AuthContext, now?: Date): Promise<PurchaseBillSummary> {
-    return purchaseBillSummary(readerFor(this.pool), query, auth.branchId, now);
+  summary(query: Omit<PurchaseBillListQuery, 'summary'>, auth: AuthContext, withWeOwe: boolean, now?: Date): Promise<PurchaseBillSummary> {
+    return purchaseBillSummary(readerFor(this.pool), query, auth.branchId, withWeOwe, now);
   }
 
   async addFile(

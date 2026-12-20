@@ -213,7 +213,17 @@ Contract: [mahir-4.4-supplier-ledger-contract.md](../docs/engineering/mahir-4.4-
 
 The role `ACCOUNTANT` (PKQ-162, PKQ-165) is new. `pos.report.view` no longer needs `pos.order.view`; in exchange `GET /api/pos/orders/export.csv` needs both, and `GET /api/pos/days` and `GET /api/pos/bill-settings` also answer a holder of `pos.report.view`. `X-Purchase-Bill-Summary` has no `balance_total` any more (`we_owe` with `supplier.balance.view`), and a receipt line's `landed_amount` needs `item.cost.view`.
 
-**Upgrading to 4.4:** stop the API, take a backup, run `npm run migrate` (migration `202612310390_inventory_supplier_ledger`; owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (without the 4.4 grants the purchase bills, receipts and supplier pages fail), then start the new build and the new frontend together. Bills paid by cheque before the upgrade show as "cheque to clear" and stay in the balance until an Owner, Manager or Accountant marks each one cleared once. The Down migration refuses once any payment, opening balance, cheque event, SP number, Accountant user or override of the new codes exists: fix forward, or restore the backup.
+**Upgrading to 4.4:** stop the API, take a backup, run `npm run migrate` (migration `202612310390_inventory_supplier_ledger`; owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (without the 4.4 grants the purchase bills, receipts and supplier pages fail), then start the new build and the new frontend together. After the upgrade, `pos.report.view` alone opens the day report (it no longer needs `pos.order.view`): check the roles and per-user overrides that hold it without `pos.order.view`, for example with
+
+```sql
+SELECT 'role' AS kind, rp.role AS who FROM role_permission rp WHERE rp.permission_code = 'pos.report.view'
+  AND NOT EXISTS (SELECT 1 FROM role_permission o WHERE o.role = rp.role AND o.permission_code = 'pos.order.view')
+UNION ALL
+SELECT 'user', u.username FROM user_permission_override g JOIN app_user u ON u.id = g.user_id
+WHERE g.permission_code = 'pos.report.view' AND g.effect = 'GRANT';
+```
+
+(a user listed by the second part still sees the report only if a DENY does not remove it; the Accountant role is listed on purpose). Holders of `pos.report.view`, the Accountant included, also get the "Day closed" notification. Bills paid by cheque before the upgrade show as "cheque to clear" and stay in the balance until an Owner, Manager or Accountant marks each one cleared once. The Down migration refuses once any payment, opening balance, cheque event, SP number, Accountant user or override of the new codes exists: fix forward, or restore the backup.
 
 ## Import and demo data (ADR-0017 D-01, D-02)
 

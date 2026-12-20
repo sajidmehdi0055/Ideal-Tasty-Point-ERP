@@ -129,7 +129,7 @@ export const STATEMENT_FILTER_KINDS = ['BILL', 'PAYMENT', 'RETURN'] as const;
 export const supplierStatementQuerySchema = z.object({
   date_from: dateParam.optional(),
   date_to: dateParam.optional(),
-  /** Hides the other lines only; the running balance, the totals and the closing balance stay those of every line. */
+  /** Hides the other lines and narrows the totals to them; the running balance and the closing balance stay those of every line. */
   kind: z.enum(STATEMENT_FILTER_KINDS).optional(),
 }).strict().refine(inOrder, ORDER_ISSUE);
 export type SupplierStatementQuery = z.infer<typeof supplierStatementQuerySchema>;
@@ -237,10 +237,14 @@ export interface SupplierStatementData<Payment = SupplierPaymentRecord> {
   supplier: { id: string; name: string; type: SupplierType; active: boolean };
   brought_forward: { date: string; balance: string } | null;
   lines: StatementLine[];
+  /** Of the lines shown: with `kind`, only those lines; brought forward and closing balance stay those of every line. */
   totals: { up: string; down: string };
   closing_balance: string;
   current_balance: string;
+  /** Not in the balance yet: waiting for the Owner, or a cheque to clear (oldest first). */
   pending: Payment[];
+  /** Reversals waiting for the Owner: the payment still counts in the balance (oldest first). */
+  reversals_waiting: Payment[];
   balance_if_all_count: string;
   opening: { version_no: number; amount: string; as_of_date: string } | null;
 }
@@ -248,6 +252,8 @@ export type SupplierStatement = SupplierStatementData<PaymentRow>;
 
 export interface SupplierOpenings {
   first_entry_date: string | null;
+  /** The opening in force is dated after the first bill or payment (a receipt saved later for an older day): the screen warns. */
+  after_first_entry: boolean;
   /** Newest first; `amount` signed: more than 0 = we owe, below 0 = the supplier owes us. */
   versions: { version_no: number; amount: string; as_of_date: string; note: string | null; reason: string | null; by: string | null; at: string }[];
 }
@@ -287,13 +293,13 @@ export function statementNumber(line: Pick<StatementLineFacts, 'kind' | 'doc_num
 
 export function statementDetails(line: StatementLineFacts): string {
   switch (line.kind) {
-    case 'OPENING': return joined([line.by === null ? null : `Written by ${line.by}`, line.note]);
+    case 'OPENING': return joined(['Owner ne likha', line.note]);
     case 'BILL': return line.supplier_bill_no === null ? '' : `Bill no. ${line.supplier_bill_no}`;
-    case 'RETURN': return line.of_bill_number === null ? '' : `Goods of ${formatGrNumber(line.of_bill_number)}`;
-    case 'REVERSAL': return joined([`Reversal of ${statementNumber(line) ?? ''}`, line.reason]);
+    case 'RETURN': return line.of_bill_number === null ? '' : `${formatGrNumber(line.of_bill_number)} se`;
+    case 'REVERSAL': return joined([`${statementNumber(line) ?? ''} ki ulti entry`, line.reason]);
     default: return joined([
-      line.direction === 'FROM_SUPPLIER' ? 'Received from the supplier' : null, line.method === null ? null : METHOD_LABEL[line.method],
-      line.bank_name, line.reference, line.note, line.written_on === null ? null : `written ${line.written_on}`,
+      line.direction === 'FROM_SUPPLIER' ? 'Supplier se wapas mila' : null, line.method === null ? null : METHOD_LABEL[line.method],
+      line.bank_name, line.reference, line.note, line.written_on === null ? null : `likhi: ${line.written_on}`,
     ]);
   }
 }
@@ -330,7 +336,7 @@ export const STATEMENT_CSV_COLUMNS = ['Date', 'What', 'Number', 'Details', 'Up',
 const KIND_LABEL: Readonly<Record<StatementKind, string>> = {
   OPENING: 'Opening balance', BILL: 'Bill', PAID_AT_RECEIVING: 'Given at receiving', RETURN: 'Goods returned', PAYMENT: 'Payment', REVERSAL: 'Reversal',
 };
-/** The lines, the totals, then what is not in the balance yet under its own heading row (contract 5). */
+/** The lines, the totals, then what is not in the balance yet and the waiting reversals, each under its own heading row (contract 5). */
 export function statementCells(statement: SupplierStatementData): Cell[][] {
   const rows: Cell[][] = [];
   if (statement.brought_forward) {
@@ -341,13 +347,17 @@ export function statementCells(statement: SupplierStatementData): Cell[][] {
     rows.push([text(line.date), text(KIND_LABEL[line.kind]), text(line.number), text(line.details), num(line.up), num(line.down), num(line.balance)]);
   }
   rows.push([text(null), text('Total'), text(null), text(null), num(statement.totals.up), num(statement.totals.down), num(statement.closing_balance)]);
-  rows.push([text('Not in the balance yet'), text('State'), text('Number'), text('Details'), text('Amount')]);
-  for (const row of statement.pending) {
-    rows.push([
-      text(row.date), text(STATE_LABEL[row.state]), text(row.number),
-      text(joined([row.direction === 'FROM_SUPPLIER' ? 'Received from the supplier' : null, METHOD_LABEL[row.method], row.bank_name, row.reference])),
-      num(row.amount),
-    ]);
-  }
+  const section = (heading: string, entries: readonly SupplierPaymentRecord[]) => {
+    rows.push([text(heading), text('State'), text('Number'), text('Details'), text('Amount')]);
+    for (const row of entries) {
+      rows.push([
+        text(row.date), text(STATE_LABEL[row.state]), text(row.number),
+        text(joined([row.direction === 'FROM_SUPPLIER' ? 'Supplier se wapas mila' : null, METHOD_LABEL[row.method], row.bank_name, row.reference])),
+        num(row.amount),
+      ]);
+    }
+  };
+  section('Not in the balance yet', statement.pending);
+  section('Reversal waiting for the Owner (still in the balance)', statement.reversals_waiting);
   return rows;
 }

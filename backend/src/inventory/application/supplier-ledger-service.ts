@@ -15,6 +15,9 @@ import {
 import { requiredRequestKey } from './purchase-bill-service.js';
 import type { ChequeSubject, LedgerRetry, PaymentScope, SupplierLedgerRepository } from './supplier-ledger-repository.js';
 
+/** A typing guard for the opening balance's date (a year such as 0202 is a mistake). */
+export const OPENING_EARLIEST_DATE = '2000-01-01';
+
 const paymentNotFound = () => new AppError(404, 'SUPPLIER_PAYMENT_NOT_FOUND', 'Supplier payment not found');
 const supplierNotFound = () => new AppError(404, 'SUPPLIER_NOT_FOUND', 'Supplier not found');
 const exportTooLarge = () => new AppError(400, 'SUPPLIER_EXPORT_TOO_LARGE', `At most ${CSV_EXPORT_MAX_ROWS} rows in one file; narrow the dates or filters`,
@@ -162,7 +165,10 @@ export class SupplierLedgerService {
     const auth = requirePermission(context, 'supplier.balance.view');
     const statement = found(
       await this.repository.statement(idOf(supplierId, supplierNotFound), supplierStatementQuerySchema.parse(query ?? {}), auth), supplierNotFound);
-    return { ...statement, pending: statement.pending.map(payment => row(payment, auth)) };
+    return {
+      ...statement, pending: statement.pending.map(payment => row(payment, auth)),
+      reversals_waiting: statement.reversals_waiting.map(payment => row(payment, auth)),
+    };
   }
 
   async statementCsv(supplierId: unknown, query: unknown, context: unknown) {
@@ -178,6 +184,9 @@ export class SupplierLedgerService {
     const auth = requirePermission(context, 'supplier.opening.manage');
     const key = requiredRequestKey(keyHeader);
     const input = supplierOpeningSchema.parse(body);
+    if (input.as_of_date < OPENING_EARLIEST_DATE) {
+      throw new AppError(400, 'OPENING_DATE_INVALID', `The date of an opening balance cannot be before ${OPENING_EARLIEST_DATE}`, { earliest: OPENING_EARLIEST_DATE });
+    }
     const supplier = idOf(supplierId, supplierNotFound);
     return found(await this.repository.saveOpening(supplier, input, { key, hash: requestHash(`OPENING:${supplier}`, input) }, auth), supplierNotFound);
   }

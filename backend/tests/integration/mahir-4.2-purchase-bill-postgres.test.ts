@@ -302,9 +302,9 @@ describe('bills list (5.3): filters, paging, summary, supplier balance', () => {
     // As if today were the first day of next month (Asia/Karachi): this month's bills fall out.
     const [y, m] = karachiMonthStart(new Date()).split('-').map(Number) as [number, number];
     const nextMonth = new Date(Date.UTC(m === 12 ? y + 1 : y, m === 12 ? 0 : m, 1, 0, 30) - 5 * 3_600_000);
-    expect((await repository.summary({ supplier_id: supplier2 }, owner, nextMonth)).month_total).toBe('0.00');
+    expect((await repository.summary({ supplier_id: supplier2 }, owner, false, nextMonth)).month_total).toBe('0.00');
     // 23:30 UTC on the last day of the previous month is already this month in Karachi.
     const edge = new Date(Date.UTC(y, m - 1, 1, 0, 0) - 30 * 60_000);
-    expect((await repository.summary({ supplier_id: supplier2 }, owner, edge)).month_total).toBe('1550.00');
+    expect((await repository.summary({ supplier_id: supplier2 }, owner, false, edge)).month_total).toBe('1550.00');
   });
 });

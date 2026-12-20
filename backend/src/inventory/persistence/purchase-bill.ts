@@ -301,9 +301,9 @@ export async function listPurchaseBills(db: Db, query: Omit<PurchaseBillListQuer
   return toPage(result.rows, limit, row => [row.receipt_date, row.created_at_text, row.bill_id], map);
 }
 
-/** 5.3 `X-Purchase-Bill-Summary`; `now`: test seam for the Asia/Karachi month. */
+/** 5.3 `X-Purchase-Bill-Summary`; `withWeOwe`: Mahir 4.4, only for supplier.balance.view (not even computed otherwise); `now`: test seam. */
 export async function purchaseBillSummary(
-  db: Db, query: Omit<PurchaseBillListQuery, 'summary'>, branchId: string, now: Date = new Date(),
+  db: Db, query: Omit<PurchaseBillListQuery, 'summary'>, branchId: string, withWeOwe: boolean, now: Date = new Date(),
 ): Promise<PurchaseBillSummary> {
   const all = listFilters(query, false);
   const params: unknown[] = [branchId, ...all.params];
@@ -315,10 +315,10 @@ export async function purchaseBillSummary(
   const to = query.date_to ? at(query.date_to) : null;
   const inDates = `${from ? `b.receipt_date >= ${from}::date` : 'true'} AND ${to ? `b.receipt_date <= ${to}::date` : 'true'}`;
   const month = at(karachiMonthStart(now));
-  const result = await db.query<{ month_total: string; we_owe: string; without_files: number }>(
+  const result = await db.query<{ month_total: string; we_owe?: string; without_files: number }>(
     `SELECT COALESCE(sum(b.bill_total) FILTER (WHERE ${inDates} AND b.receipt_date >= ${month}::date
                                                  AND b.receipt_date < ${month}::date + interval '1 month'), 0)::numeric(18,2)::text AS month_total,
-            (SELECT t.we_owe::text FROM (${SUPPLIER_TOTALS_SQL}) t) AS we_owe,
+            ${withWeOwe ? `(SELECT t.we_owe::text FROM (${SUPPLIER_TOTALS_SQL}) t) AS we_owe,` : ''}
             count(*) FILTER (WHERE ${inDates} AND NOT EXISTS (SELECT 1 FROM purchase_bill_file f WHERE f.purchase_bill_id = b.id))::int AS without_files
      ${LIST_FROM}
      WHERE b.branch_id = $1${all.sql}`,

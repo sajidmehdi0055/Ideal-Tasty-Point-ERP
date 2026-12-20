@@ -221,7 +221,7 @@ interface StatementHead { brought: string; closing: string; current: string; tot
 
 /**
  * GET …/statement (one snapshot). The balance runs over ALL lines of the supplier in the order of contract 3; the dates
- * cut a piece out of it and `kind` hides lines, so brought forward + up − down = closing always holds. The opening line
+ * cut a piece out of it, so brought forward + up − down = closing holds; `kind` hides lines and narrows the totals to them. The opening line
  * is always the first one: for the dates it stands on its own date or, if a bill was later saved for an older day, on that day.
  */
 export async function supplierStatement(db: Db, supplierId: string, query: SupplierStatementQuery, branchId: string): Promise<SupplierStatementData | null> {
@@ -236,17 +236,20 @@ export async function supplierStatement(db: Db, supplierId: string, query: Suppl
        FROM supplier_ledger_line l WHERE l.branch_id = $1 AND l.supplier_id = $2
        WINDOW ordered AS (ORDER BY (l.kind_order = 0) DESC, l.entry_date, l.happened_at, l.kind_order, l.source_id ROWS UNBOUNDED PRECEDING)
      ), ranged AS (
-       SELECT *, ($3::date IS NOT NULL AND range_date < $3::date) AS before, ($4::date IS NOT NULL AND range_date > $4::date) AS after FROM line
+       SELECT *, ($3::date IS NOT NULL AND range_date < $3::date) AS before, ($4::date IS NOT NULL AND range_date > $4::date) AS after,
+              ($5::text[] IS NULL OR kind = ANY ($5::text[])) AS in_kind FROM line
+     ), marked AS (
+       SELECT *, (NOT before AND NOT after AND in_kind) AS shown FROM ranged
      ), head AS (
        SELECT COALESCE(sum(balance_delta) FILTER (WHERE before), 0.00)::text AS brought, COALESCE(sum(balance_delta) FILTER (WHERE NOT after), 0.00)::text AS closing,
               COALESCE(sum(balance_delta), 0.00)::text AS current,
-              COALESCE(sum(balance_delta) FILTER (WHERE NOT before AND NOT after AND balance_delta > 0), 0.00)::text AS total_up,
-              COALESCE(-sum(balance_delta) FILTER (WHERE NOT before AND NOT after AND balance_delta < 0), 0.00)::text AS total_down,
+              COALESCE(sum(balance_delta) FILTER (WHERE shown AND balance_delta > 0), 0.00)::text AS total_up,
+              COALESCE(-sum(balance_delta) FILTER (WHERE shown AND balance_delta < 0), 0.00)::text AS total_down,
               (COALESCE(sum(balance_delta), 0.00)
                 + COALESCE((SELECT sum(CASE state WHEN 'REVERSAL_WAITING' THEN -balance_delta ELSE balance_delta END) FROM pay WHERE state IN (${OPEN})), 0.00))::text AS if_all
-       FROM ranged
+       FROM marked
      ), shown AS (
-       SELECT * FROM ranged WHERE NOT before AND NOT after AND ($5::text[] IS NULL OR kind = ANY ($5::text[])) ORDER BY n LIMIT ${MAX_STATEMENT_LINES + 1}
+       SELECT * FROM marked WHERE shown ORDER BY n LIMIT ${MAX_STATEMENT_LINES + 1}
      )
      SELECT head.*, l.kind, ${ymd('l.entry_date')} AS date, l.doc_number::text AS doc_number, l.running::text AS balance,
             CASE WHEN l.balance_delta >= 0 THEN l.balance_delta::text END AS up, CASE WHEN l.balance_delta < 0 THEN (-l.balance_delta)::text END AS down,
@@ -268,7 +271,7 @@ export async function supplierStatement(db: Db, supplierId: string, query: Suppl
   if (lines.length > MAX_STATEMENT_LINES) {
     throw new AppError(400, 'STATEMENT_TOO_LARGE', `At most ${MAX_STATEMENT_LINES} lines in one statement; choose fewer days`, { max_lines: MAX_STATEMENT_LINES });
   }
-  const pending = await paymentRows(db, branchId, { supplier_id: supplierId, state: 'OPEN', oldestFirst: true });
+  const open = (await paymentRows(db, branchId, { supplier_id: supplierId, state: 'OPEN', oldestFirst: true })).map(entry => entry.row);
   return {
     supplier,
     brought_forward: query.date_from === undefined ? null : { date: query.date_from, balance: head.brought },
@@ -277,7 +280,8 @@ export async function supplierStatement(db: Db, supplierId: string, query: Suppl
       up: row.up, down: row.down, balance: row.balance,
     })),
     totals: { up: head.total_up, down: head.total_down },
-    closing_balance: head.closing, current_balance: head.current, pending: pending.map(entry => entry.row), balance_if_all_count: head.if_all,
+    closing_balance: head.closing, current_balance: head.current, pending: open.filter(row => row.state !== 'REVERSAL_WAITING'),
+    reversals_waiting: open.filter(row => row.state === 'REVERSAL_WAITING'), balance_if_all_count: head.if_all,
     opening: (await openingOf(db, supplierId, branchId)),
   };
 }
@@ -307,5 +311,11 @@ export async function supplierOpenings(db: Db, supplierId: string, branchId: str
      WHERE o.branch_id = $1 AND o.supplier_id = $2 ORDER BY o.version_no DESC`,
     [branchId, supplierId],
   );
-  return { first_entry_date: first.first_entry_date, versions: versions.rows.map(row => ({ ...row, at: row.at.toISOString() })) };
+  const latest = versions.rows[0];
+  return {
+    first_entry_date: first.first_entry_date,
+    // Dates as YYYY-MM-DD text compare as dates.
+    after_first_entry: latest !== undefined && first.first_entry_date !== null && latest.as_of_date > first.first_entry_date,
+    versions: versions.rows.map(row => ({ ...row, at: row.at.toISOString() })),
+  };
 }

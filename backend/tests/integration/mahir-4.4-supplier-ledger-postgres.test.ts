@@ -273,7 +273,7 @@ describe('4. reversal (D-4)', () => {
     const statement = await get('Owner', `${BAL}/${s}/statement`);
     expect(statement.lines.map((l: Json) => [l.kind, l.number, l.up, l.down, l.balance])).toEqual([
       ['BILL', expect.stringMatching(/^GR-/), '1000.00', null, '1000.00'], ['PAYMENT', paid.number, null, '400.00', '600.00'], ['REVERSAL', paid.number, '400.00', null, '1000.00']]);
-    expect(statement.lines[2].details).toBe(`Reversal of ${paid.number} · Really wrong`);
+    expect(statement.lines[2].details).toBe(`${paid.number} ki ulti entry · Really wrong`);
     const row = (await get('Owner', `${BAL}?filter=ALL`)).rows.find((r: Json) => r.supplier.id === s);
     expect(row.last_payment).toBeNull();
   });
@@ -328,16 +328,18 @@ describe('5. statement = list = total over mixed data', () => {
       ['RETURN', today, back.return_number, null, '210.00', '1740.00'], ['PAYMENT', today, paid.number, null, '250.00', '1490.00'],
       ['PAID_AT_RECEIVING', today, b.bill.gr_number, null, '300.00', '1190.00'], ['REVERSAL', today, paid.number, '250.00', null, '1440.00'],
       ['PAYMENT', today, counted.number, null, '25.00', '1415.00']]);
-    expect(all.lines[0]).toMatchObject({ details: 'Written by Owner Person · Old book' });
+    expect(all.lines[0]).toMatchObject({ details: 'Owner ne likha · Old book' });
     expect(all.lines[1].receipt_id).toBe(a.id);
-    expect(all.lines[4]).toMatchObject({ details: `Goods of ${a.bill.gr_number}`, receipt_id: a.id });
+    expect(all.lines[4]).toMatchObject({ details: `${a.bill.gr_number} se`, receipt_id: a.id });
     // D-2: the cheque of receiving stands on the day it cleared and says when it was given.
     const writtenOn = (await h.admin.query(`SELECT to_char($1::date, 'DD Mon') AS d`, [d3])).rows[0].d;
-    expect(all.lines[6].details).toContain(`written ${writtenOn}`);
+    expect(all.lines[6].details).toContain(`likhi: ${writtenOn}`);
     expect(all).toMatchObject({ supplier: { id: s, type: 'CREDIT', active: true }, brought_forward: null, totals: { up: '2400.00', down: '985.00' }, closing_balance: '1415.00',
       current_balance: '1415.00', opening: { version_no: 1, amount: '500.00', as_of_date: d10 } });
-    // Pending, oldest first: the waiting payment (−40), the cheque (−60) and the waiting reversal (+25).
-    expect(all.pending.map((p: Json) => [p.id, p.state])).toEqual([[waiting.id, 'WAITING_APPROVAL'], [toClear.id, 'CHEQUE_TO_CLEAR'], [asked.id, 'REVERSAL_WAITING']]);
+    // Not in the balance yet, oldest first: the waiting payment (−40) and the cheque (−60); the waiting reversal (+25) on its own: it still counts
+    // (read by the Accountant: he may not decide it).
+    expect(all.pending.map((p: Json) => [p.id, p.state])).toEqual([[waiting.id, 'WAITING_APPROVAL'], [toClear.id, 'CHEQUE_TO_CLEAR']]);
+    expect(all.reversals_waiting.map((p: Json) => [p.id, p.state, p.allowed.decide_reversal])).toEqual([[asked.id, 'REVERSAL_WAITING', false]]);
     expect(all.balance_if_all_count).toBe('1340.00');
 
     const part = await get('Owner', `${BAL}/${s}/statement?date_from=${await day(4)}&date_to=${await day(1)}`);
@@ -345,10 +347,11 @@ describe('5. statement = list = total over mixed data', () => {
     expect(part.lines.map((l: Json) => l.balance)).toEqual(['1950.00']);
     const before = await get('Owner', `${BAL}/${s}/statement?date_to=${await day(20)}`);
     expect([before.lines, before.closing_balance, before.totals]).toEqual([[], '0.00', { up: '0.00', down: '0.00' }]);
-    // `kind` hides lines only.
+    // `kind` hides lines and narrows the totals to them; the running and closing balance stay those of every line.
     const bills = await get('Owner', `${BAL}/${s}/statement?kind=BILL`);
     expect(bills.lines.map((l: Json) => l.balance)).toEqual(['1550.00', '1950.00']);
-    expect([bills.closing_balance, bills.totals]).toEqual([all.closing_balance, all.totals]);
+    expect([bills.closing_balance, bills.totals]).toEqual([all.closing_balance, { up: '1650.00', down: '0.00' }]);
+    expect((await get('Owner', `${BAL}/${s}/statement?kind=RETURN&date_from=${await day(4)}`)).totals).toEqual({ up: '0.00', down: '210.00' });
     expect((await get('Owner', `${BAL}/${s}/statement?kind=PAYMENT`)).lines.map((l: Json) => l.kind)).toEqual(
       ['PAID_AT_RECEIVING', 'PAYMENT', 'PAID_AT_RECEIVING', 'REVERSAL', 'PAYMENT']);
     expect((await get('Owner', `${BAL}/${s}/statement?kind=RETURN`)).lines).toHaveLength(1);
@@ -369,7 +372,7 @@ describe('5. statement = list = total over mixed data', () => {
       expect(cut.closing_balance).toBe(row.balance);
       const payments = (await get('Owner', `${PAY}?supplier_id=${row.supplier.id}&state=OPEN`)) as Json[];
       expect(row.waiting.count + row.cheques.count).toBe(payments.length);
-      expect(all.pending.map((p: Json) => p.id).sort()).toEqual(payments.map(p => p.id).sort());
+      expect([...all.pending, ...all.reversals_waiting].map((p: Json) => p.id).sort()).toEqual(payments.map(p => p.id).sort());
     }
     const balances = list.rows.map((r: Json) => r.balance as string);
     expect(balances.map(Number)).toEqual([...balances.map(Number)].sort((x: number, y: number) => y - x));
@@ -430,7 +433,12 @@ describe('5. statement = list = total over mixed data', () => {
     expect(await csv(`${PAY}/export.csv?supplier_id=${s}`)).toContain(",'=1+1,250.00,");
     expect(await csv(`${BAL}/export.csv?filter=ALL`)).toContain("'=Mixed");
     const lines = (await csv(`${BAL}/${s}/statement.csv`)).trim().split('\r\n');
-    expect(lines.slice(-5, -3)).toEqual([',Total,,,2400.00,985.00,1415.00', 'Not in the balance yet,State,Number,Details,Amount']);
+    expect(lines.slice(-6)).toEqual([',Total,,,2400.00,985.00,1415.00', 'Not in the balance yet,State,Number,Details,Amount',
+      expect.stringMatching(/^\d{4}-\d{2}-\d{2},Waiting for the Owner,SP-\d{6},Cash,40\.00$/), expect.stringMatching(/,Cheque to clear,SP-\d{6},Cheque · .*,60\.00$/),
+      'Reversal waiting for the Owner (still in the balance),State,Number,Details,Amount',
+      expect.stringMatching(/,Reversal waiting for the Owner,SP-\d{6},Cash,25\.00$/)]);
+    const kindCsv = (await csv(`${BAL}/${s}/statement.csv?kind=BILL`)).trim().split('\r\n');
+    expect(kindCsv).toContain(',Total,,,1650.00,0.00,1415.00');
   });
 });
 
@@ -575,15 +583,16 @@ describe('9. opening balance (D-5)', () => {
     const s = await supplier();
     const url = `${BAL}/${s}/opening`;
     const body = (extra: Json = {}) => ({ side: 'SUPPLIER_OWES', amount: '70', as_of_date: today, expected_version: 0, ...extra });
-    expect(await get('Manager', url)).toEqual({ first_entry_date: null, versions: [] });
+    expect(await get('Manager', url)).toEqual({ first_entry_date: null, after_first_entry: false, versions: [] });
     for (const who of ['Manager', 'Accountant', 'Cashier']) expect((await tried(who, 'POST', url, body())).status).toBe(403);
     const tomorrow = await day(-1);
     expect((await tried('Owner', 'POST', url, body({ as_of_date: tomorrow })))).toMatchObject({ status: 400, error: 'OPENING_DATE_IN_FUTURE' });
     expect((await tried('Owner', 'POST', url, body({ amount: '0' }))).error).toBe('VALIDATION_ERROR');
+    expect((await tried('Owner', 'POST', url, body({ as_of_date: '1999-12-31' })))).toMatchObject({ status: 400, error: 'OPENING_DATE_INVALID' });
     const [d5, d6] = [await day(5), await day(6)];
     await receive(s, '1', {}, d5);
     expect((await tried('Owner', 'POST', url, body()))).toMatchObject({ status: 409, error: 'OPENING_AFTER_FIRST_ENTRY', body: { first_entry_date: d5 } });
-    expect(await post('Owner', url, body({ as_of_date: d6, note: 'Book' }))).toEqual({ first_entry_date: d5,
+    expect(await post('Owner', url, body({ as_of_date: d6, note: 'Book' }))).toEqual({ first_entry_date: d5, after_first_entry: false,
       versions: [{ version_no: 1, amount: '-70.00', as_of_date: d6, note: 'Book', reason: null, by: 'Owner Person', at: expect.any(String) }] });
     expect(await total(s)).toBe('30.00');
     expect((await tried('Owner', 'POST', url, body({ as_of_date: d6 })))).toMatchObject({ status: 409, error: 'OPENING_CHANGED', body: { current_version: 1 } });
@@ -599,6 +608,7 @@ describe('9. opening balance (D-5)', () => {
     // A bill saved later for an older day: the opening stays the first line and the dates still add up.
     const d8 = await day(8);
     await receive(s, '2', {}, d8);
+    expect(await get('Owner', url)).toMatchObject({ first_entry_date: d8, after_first_entry: true });
     const cut = await get('Owner', `${BAL}/${s}/statement?date_from=${await day(7)}`);
     expect([cut.brought_forward.balance, cut.lines.map((l: Json) => l.kind), cut.closing_balance]).toEqual(['200.00', ['BILL'], '300.00']);
   });

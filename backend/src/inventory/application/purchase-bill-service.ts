@@ -42,8 +42,9 @@ export class PurchaseBillService {
     const page = await this.repository.list(paged, auth);
     if (!wantSummary) return { page, summary: null };
     // Mahir 4.4 (contract 5): what we owe all suppliers only for supplier.balance.view (the key is absent otherwise).
-    const summary = { ...await this.repository.summary(parsed, auth) };
-    if (!hasPermission(auth, 'supplier.balance.view')) delete summary.we_owe;
+    const weOwe = hasPermission(auth, 'supplier.balance.view');
+    const summary = { ...await this.repository.summary(parsed, auth, weOwe) };
+    if (!weOwe) delete summary.we_owe;
     return { page, summary };
   }
 

@@ -96,9 +96,11 @@ describe('numbers and texts (5)', () => {
   it('D-2, D-4: details name the day a payment was written and the payment a reversal is of', () => {
     const line: StatementLineFacts = { kind: 'PAYMENT', doc_number: '15', direction: 'TO_SUPPLIER', method: 'CHEQUE', bank_name: 'Meezan', reference: '003401', note: null,
       reason: null, written_on: '15 Dec', supplier_bill_no: null, of_bill_number: null, by: null };
-    expect(statementDetails(line)).toBe('Cheque · Meezan · 003401 · written 15 Dec');
-    expect(statementDetails({ ...line, kind: 'REVERSAL', reason: 'Wrong supplier' })).toBe('Reversal of SP-000015 · Wrong supplier');
-    expect(statementDetails({ ...line, kind: 'RETURN', of_bill_number: '131' })).toBe('Goods of GR-000131');
+    expect(statementDetails(line)).toBe('Cheque · Meezan · 003401 · likhi: 15 Dec');
+    expect(statementDetails({ ...line, direction: 'FROM_SUPPLIER', method: 'CASH', bank_name: null, reference: null, written_on: null })).toBe('Supplier se wapas mila · Cash');
+    expect(statementDetails({ ...line, kind: 'REVERSAL', reason: 'Wrong supplier' })).toBe('SP-000015 ki ulti entry · Wrong supplier');
+    expect(statementDetails({ ...line, kind: 'RETURN', of_bill_number: '131' })).toBe('GR-000131 se');
+    expect(statementDetails({ ...line, kind: 'OPENING', note: 'Purana khata' })).toBe('Owner ne likha · Purana khata');
     expect(statementDetails({ ...line, kind: 'BILL', supplier_bill_no: '4410' })).toBe('Bill no. 4410');
   });
 
@@ -110,11 +112,13 @@ describe('numbers and texts (5)', () => {
       pending: [{ source: 'PAYMENT', id: SUPPLIER, number: 'SP-000002', direction: 'TO_SUPPLIER', supplier: { id: SUPPLIER, name: 'Metro' }, amount: '3.00', method: 'BANK',
         bank_name: 'Meezan', reference: '+1', note: null, date: '2026-12-03', created_by_name: 'Bilal', created_role: 'CASHIER', created_at: '2026-12-03T00:00:00Z',
         state: 'WAITING_APPROVAL', counted_on: null, decision: null, cheque: null, reversal: null }],
+      reversals_waiting: [],
     };
     expect(csvFile(['Date', 'What', 'Number', 'Details', 'Up', 'Down', 'Balance'], statementCells(statement)).split('\r\n')).toEqual([
       '\ufeffDate,What,Number,Details,Up,Down,Balance', '2026-12-01,Brought forward,,,,,-5.00',
       `2026-12-02,Reversal,SP-000001,"'=HYPERLINK(""http://x"")",10.00,,5.00`, ',Total,,,10.00,0.00,5.00',
-      'Not in the balance yet,State,Number,Details,Amount', '2026-12-03,Waiting for the Owner,SP-000002,Bank · Meezan · +1,3.00', '',
+      'Not in the balance yet,State,Number,Details,Amount', '2026-12-03,Waiting for the Owner,SP-000002,Bank · Meezan · +1,3.00',
+      'Reversal waiting for the Owner (still in the balance),State,Number,Details,Amount', '',
     ]);
   });
 
