@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { Badge, Button, ErrorState, LoadingState, NoAccessState, PageIntro, Select } from '../../../design-system/components';
 import { DataCell, DataRow, DataTable, useTableSettings, type ColumnDef } from '../../../design-system/data-table';
-import { DownloadIcon, HistoryIcon, PlusIcon } from '../../../design-system/icons';
+import { DownloadIcon, HistoryIcon, PlusIcon, PowerIcon } from '../../../design-system/icons';
 import { useCan } from '../../../lib/auth';
 import { NO_PERMISSION_MESSAGE } from '../../../lib/auth-types';
 import { plural } from '../../../lib/format';
@@ -20,18 +20,19 @@ import type { PriceFilters, PriceList, PriceRow, PriceView } from './types';
 
 export const PRICE_LIST_PATH = '/price-list';
 
+// Item, supplier, pack and the period note wrap instead of truncating, so the table fits 1024 px without scrolling.
 const VIEW_COLUMNS: readonly ColumnDef[] = [
-  { id: 'item', label: 'Item', required: true, minWidth: 140, defaultWidth: 200 },
-  { id: 'supplier', label: 'Supplier', required: true, minWidth: 120, defaultWidth: 180 },
-  { id: 'pack', label: 'Pack', minWidth: 96, defaultWidth: 130 },
-  { id: 'rate', label: 'Tay rate (Rs)', required: true, minWidth: 104, defaultWidth: 130, align: 'right' },
-  { id: 'from', label: 'Kab se', minWidth: 110, defaultWidth: 170 },
-  { id: 'bill', label: 'Aakhri bill (Rs)', minWidth: 110, defaultWidth: 140, align: 'right' },
-  { id: 'farq', label: 'Farq', required: true, minWidth: 110, defaultWidth: 130 },
+  { id: 'item', label: 'Item', required: true, minWidth: 104, defaultWidth: 200 },
+  { id: 'supplier', label: 'Supplier', required: true, minWidth: 100, defaultWidth: 190 },
+  { id: 'pack', label: 'Pack', minWidth: 92, defaultWidth: 130 },
+  { id: 'rate', label: 'Tay rate (Rs)', required: true, minWidth: 84, defaultWidth: 120, align: 'right' },
+  { id: 'from', label: 'Kab se', minWidth: 96, defaultWidth: 150 },
+  { id: 'bill', label: 'Aakhri bill (Rs)', minWidth: 84, defaultWidth: 130, align: 'right' },
+  { id: 'farq', label: 'Farq', required: true, minWidth: 124, defaultWidth: 130 },
 ];
 const MANAGE_COLUMNS: readonly ColumnDef[] = [
   ...VIEW_COLUMNS,
-  { id: 'actions', label: 'Actions', required: true, hideLabel: true, minWidth: 290, defaultWidth: 290, resizable: false },
+  { id: 'actions', label: 'Actions', required: true, hideLabel: true, minWidth: 214, defaultWidth: 214, resizable: false },
 ];
 
 type Open = { kind: 'new' } | { kind: 'change' | 'stop' | 'history'; row: PriceRow } | null;
@@ -71,21 +72,21 @@ function Prices({ manage }: { manage: boolean }) {
     switch (id) {
       case 'item':
         return (
-          <DataCell key={id} className="font-bold" title={`${row.item.name} · ${row.item.code}`}>
-            <TwoLine main={row.item.name} sub={row.item.code} />
+          <DataCell key={id} wrap className="font-bold">
+            <TwoLine wrap main={row.item.name} sub={row.item.code} />
           </DataCell>
         );
       case 'supplier':
         return (
-          <DataCell key={id} title={row.supplier.name}>
-            <TwoLine main={row.supplier.name} sub={row.supplier.active ? null : 'Band supplier'} />
+          <DataCell key={id} wrap>
+            <TwoLine wrap main={row.supplier.name} sub={row.supplier.active ? null : 'Band supplier'} />
           </DataCell>
         );
       case 'pack': {
         const pack = packText(row.pack);
         return (
-          <DataCell key={id} title={`${pack.brand} · ${pack.main}`}>
-            <TwoLine main={pack.main} sub={pack.brand} />
+          <DataCell key={id} wrap>
+            <TwoLine wrap main={pack.main} sub={pack.brand} />
           </DataCell>
         );
       }
@@ -97,8 +98,8 @@ function Prices({ manage }: { manage: boolean }) {
         );
       case 'from':
         return (
-          <DataCell key={id} title={periodNote(row) ?? undefined}>
-            <TwoLine main={formatPlainDate(row.start_date)} sub={periodNote(row)} />
+          <DataCell key={id} wrap>
+            <TwoLine wrap main={formatPlainDate(row.start_date)} sub={periodNote(row)} />
           </DataCell>
         );
       case 'bill':
@@ -123,8 +124,8 @@ function Prices({ manage }: { manage: boolean }) {
                 </Button>
               ) : null}
               {live ? (
-                <Button size="xs" variant="secondary" aria-label={`Band karein: ${label}`} onClick={() => setOpen({ kind: 'stop', row })}>
-                  Band karein
+                <Button size="xs" variant="ghost" aria-label={`Band karein: ${label}`} title="Band karein" onClick={() => setOpen({ kind: 'stop', row })}>
+                  <PowerIcon className="h-4 w-4" />
                 </Button>
               ) : null}
               <Button size="xs" variant="ghost" aria-label={`History: ${label}`} title="History" onClick={() => setOpen({ kind: 'history', row })}>
@@ -182,7 +183,7 @@ function Prices({ manage }: { manage: boolean }) {
         }
       />
       <form aria-label="Filter" onSubmit={event => event.preventDefault()} className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1.3fr]">
-        <ItemPicker value={item} onChange={setItem} includeInactive />
+        <ItemPicker value={item} onChange={setItem} includeInactive placeholder="Naam ya code" />
         <Select label="Supplier" options={supplierOptions} value={supplierId} onChange={event => setSupplierId(event.target.value)} />
         <Select label="Dikhayein" options={VIEW_OPTIONS} value={view} onChange={event => setView(event.target.value as PriceView)} />
       </form>

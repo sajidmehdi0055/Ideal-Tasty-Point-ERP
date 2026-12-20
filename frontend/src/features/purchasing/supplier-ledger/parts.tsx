@@ -8,11 +8,12 @@ import { STATE_CHIP } from './messages';
 import type { PaymentState } from './types';
 
 /** A cell's main text with a small line under it (picture: every table). */
-export function TwoLine({ main, sub }: { main: ReactNode; sub?: ReactNode }) {
+export function TwoLine({ main, sub, wrap = false }: { main: ReactNode; sub?: ReactNode; wrap?: boolean }) {
+  const fit = wrap ? 'whitespace-normal break-words' : 'truncate';
   return (
     <span className="flex min-w-0 flex-col gap-0.5 py-1.5">
-      <span className="truncate">{main}</span>
-      {sub ? <span className="truncate text-xs font-medium text-ink-muted">{sub}</span> : null}
+      <span className={fit}>{main}</span>
+      {sub ? <span className={`${fit} text-xs font-medium text-ink-muted`}>{sub}</span> : null}
     </span>
   );
 }

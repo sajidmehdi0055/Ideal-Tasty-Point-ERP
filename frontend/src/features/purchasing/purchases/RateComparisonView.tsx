@@ -241,8 +241,8 @@ function supplierCell(entry: SupplierRateBreakdownEntry, id: string, cheapest: b
     case 'supplier':
       return (
         <DataCell key={id} className="font-semibold" title={entry.supplier_name}>
-          <span className="inline-flex max-w-full items-center gap-2">
-            <span className="truncate">{entry.supplier_name}</span>
+          <span className="flex min-w-0 flex-col items-start gap-1 py-1.5">
+            <span className="max-w-full truncate">{entry.supplier_name}</span>
             {cheapest ? <Badge tone="success">Sab se sasta</Badge> : null}
           </span>
         </DataCell>
