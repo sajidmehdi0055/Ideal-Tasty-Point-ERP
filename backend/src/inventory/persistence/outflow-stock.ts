@@ -23,7 +23,17 @@ export interface OutflowShort { item_id: string; balance: string; quantity_base:
  */
 export async function checkOutflowStock(db: Db, locationId: string, lines: readonly OutflowLine[],
   refuse: (short: OutflowShort[]) => AppError): Promise<void> {
-  if (OUTFLOW_BELOW_ZERO_ALLOWED || lines.length === 0) return;
+  if (OUTFLOW_BELOW_ZERO_ALLOWED) return;
+  await refuseShortOutflow(db, locationId, lines, refuse);
+}
+
+/**
+ * The check itself, always applied (Mahir 4.3 D-9: a purchase return never takes a balance below zero, whatever
+ * OUTFLOW_BELOW_ZERO_ALLOWED says). Lines of the same item are added up by the caller.
+ */
+export async function refuseShortOutflow(db: Db, locationId: string, lines: readonly OutflowLine[],
+  refuse: (short: OutflowShort[]) => AppError): Promise<void> {
+  if (lines.length === 0) return;
   const short = (await db.query<OutflowShort>(
     `SELECT l.item_id::text AS item_id, trim_scale(COALESCE(b.balance, 0))::text AS balance, trim_scale(l.q)::text AS quantity_base
      FROM unnest($2::uuid[], $3::numeric[]) AS l(item_id, q)

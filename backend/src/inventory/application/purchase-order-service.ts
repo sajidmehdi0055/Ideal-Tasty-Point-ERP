@@ -15,6 +15,8 @@ export class PurchaseOrderService {
   async create(body: unknown, context: unknown) {
     const auth = requirePermission(context, 'po.manage');
     const input = purchaseOrderInputSchema.parse(body);
+    // Mahir 4.3 (5.2, PKQ-140): a PO made from demand lines needs to see demands as well.
+    if (input.lines.some(line => line.demand_line_ids !== undefined)) requirePermission(auth, 'purchase.demand.view');
     const order = await this.repository.create(input, auth);
     if (!order) throw new AppError(404, 'NOT_FOUND', 'Referenced item not found');
     return order;

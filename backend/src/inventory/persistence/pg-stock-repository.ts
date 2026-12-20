@@ -33,7 +33,9 @@ const MOVEMENT_LIST_SELECT = `
            (SELECT pb.batch_number FROM production_batch_output po JOIN production_batch pb ON pb.id = po.batch_id WHERE po.stock_movement_id = sm.id))
          END AS batch_number,
          (SELECT we.wastage_number FROM wastage_line wl JOIN wastage_entry we ON we.id = wl.wastage_id
-          WHERE wl.stock_movement_id = sm.id) AS wastage_number
+          WHERE wl.stock_movement_id = sm.id) AS wastage_number,
+         (SELECT 'RT-' || lpad(pr.return_number::text, greatest(6, length(pr.return_number::text)), '0') FROM purchase_return_line prl JOIN purchase_return pr ON pr.id = prl.purchase_return_id
+          WHERE prl.stock_movement_id = sm.id) AS return_number
   FROM stock_movement sm
   JOIN stock_location sl ON sl.id = sm.location_id
   JOIN item_master im ON im.id = sm.item_id

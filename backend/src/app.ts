@@ -47,6 +47,12 @@ import { registerGoodsReceiptRoutes } from './inventory/api/goods-receipt-routes
 import type { PurchaseBillRepository } from './inventory/application/purchase-bill-repository.js';
 import { PurchaseBillService } from './inventory/application/purchase-bill-service.js';
 import { registerPurchaseBillRoutes } from './inventory/api/purchase-bill-routes.js';
+import type { PurchaseDemandRepository } from './inventory/application/purchase-demand-repository.js';
+import { PurchaseDemandService } from './inventory/application/purchase-demand-service.js';
+import { registerPurchaseDemandRoutes } from './inventory/api/purchase-demand-routes.js';
+import type { PurchaseReturnRepository } from './inventory/application/purchase-return-repository.js';
+import { PurchaseReturnService } from './inventory/application/purchase-return-service.js';
+import { registerPurchaseReturnRoutes } from './inventory/api/purchase-return-routes.js';
 import { BILL_FILES_DEFAULTS, BILL_FILE_EXTENSIONS } from './inventory/domain/purchase-bill.js';
 import { FileStorage, type FileStorageConfig } from './platform/files/file-storage.js';
 import { InFlightSlots, UploadLimits } from './platform/files/upload-limits.js';
@@ -106,6 +112,10 @@ export interface AppOptions {
   /** Bill files (5.5): BILL_FILES_* settings; without a folder the file routes answer 503 and the rest works. */
   billFiles?: Partial<FileStorageConfig> & { freeBytes?: (dir: string) => Promise<number> };
   purchaseOrderRepository: PurchaseOrderRepository;
+  /** Mahir 4.3 (contract 5.1): registers /api/inventory/purchase-demands*. Same pool as purchaseOrderRepository. */
+  purchaseDemandRepository?: PurchaseDemandRepository;
+  /** Mahir 4.3 (contract 5.3): registers /api/inventory/purchase-returns*. Same pool as goodsReceiptRepository. */
+  purchaseReturnRepository?: PurchaseReturnRepository;
   stockTransferRepository: StockTransferRepository;
   /**
    * Registers /api/inventory/requisitions/* (ADR-0019 D-03, kitchen demands).
@@ -307,6 +317,12 @@ export function buildApp(options: AppOptions) {
     });
   }
   registerPurchaseOrderRoutes(app, services.purchaseOrders, authProvider);
+  if (options.purchaseDemandRepository) {
+    registerPurchaseDemandRoutes(app, new PurchaseDemandService(options.purchaseDemandRepository), authProvider);
+  }
+  if (options.purchaseReturnRepository) {
+    registerPurchaseReturnRoutes(app, new PurchaseReturnService(options.purchaseReturnRepository), authProvider);
+  }
   registerStockTransferRoutes(app, services.stockTransfers, authProvider);
   if (options.requisitionRepository) {
     registerRequisitionRoutes(app, new RequisitionService(options.requisitionRepository), authProvider);

@@ -158,6 +158,8 @@ describe(`migration ${MIGRATION}`, () => {
     await runAuthoritativeMigrate(url(), h.schema);
     await applyRuntimeGrants(h.admin, h.role, h.schema);
     await applyRuntimeGrants(h.admin, h.role, h.schema);
+    // Later slices (e.g. 4.3) sit on top: the grants need them; step back to 1.11 for its checks.
+    await runAuthoritativeMigrateDownTo(url(), h.schema, MIGRATION);
     expect([await latest(), await shapes()]).toEqual([MIGRATION, widened]);
     expect(await row('pos_order', order.id)).toEqual(orderBefore);
     expect(await row('pos_customer', legacy.id)).toMatchObject({ blacklisted: true, blacklist_reason: null, blacklisted_by: null, blacklisted_at: null });
@@ -170,6 +172,7 @@ describe(`migration ${MIGRATION}`, () => {
     expect(await shapes()).toEqual(restored);
     await runAuthoritativeMigrate(url(), h.schema);
     await applyRuntimeGrants(h.admin, h.role, h.schema);
+    await runAuthoritativeMigrateDownTo(url(), h.schema, MIGRATION);
     expect(await shapes()).toEqual(widened);
 
     // Amendment 1: a BLACKLIST request (of any status; here withdrawn, no customer touched) refuses Down, which changes nothing.

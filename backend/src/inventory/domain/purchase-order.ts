@@ -25,31 +25,47 @@ export const purchaseOrderLineInputSchema = z.object({
   rate: positiveDecimalSchema('rate').optional(),
 }).strict();
 
-const linesSchema = z.array(purchaseOrderLineInputSchema)
-  .min(1, 'A purchase order needs at least one line')
-  .max(MAX_PURCHASE_ORDER_LINES)
-  .superRefine((lines, ctx) => {
-    // One pack variant at most once per PO (ADR-0010 A-03), so receipts match a single line.
-    const seen = new Set<string>();
-    lines.forEach((line, i) => {
-      if (seen.has(line.pack_variant_id)) {
-        ctx.addIssue({ code: 'custom', path: [i, 'pack_variant_id'], message: 'The same pack variant appears more than once; combine the quantities into one line' });
-      }
-      seen.add(line.pack_variant_id);
+/** Mahir 4.3 (contract 5.2, D-4): a create line may name the demand lines it covers (same item; 1 … 20, unique). */
+export const purchaseOrderCreateLineInputSchema = purchaseOrderLineInputSchema.extend({
+  demand_line_ids: z.array(z.uuid()).min(1).max(20)
+    .refine(ids => new Set(ids.map(id => id.toLowerCase())).size === ids.length, 'Each demand line may appear only once').optional(),
+}).strict();
+
+function linesSchema<T extends z.ZodType<z.infer<typeof purchaseOrderLineInputSchema>>>(line: T) {
+  return z.array(line)
+    .min(1, 'A purchase order needs at least one line')
+    .max(MAX_PURCHASE_ORDER_LINES)
+    .superRefine((lines, ctx) => {
+      // One pack variant at most once per PO (ADR-0010 A-03), so receipts match a single line.
+      const seen = new Set<string>();
+      // Mahir 4.3: a demand line at most once per PO (one link per demand line and order).
+      const demandLines = new Set<string>();
+      lines.forEach((value, i) => {
+        if (seen.has(value.pack_variant_id)) {
+          ctx.addIssue({ code: 'custom', path: [i, 'pack_variant_id'], message: 'The same pack variant appears more than once; combine the quantities into one line' });
+        }
+        seen.add(value.pack_variant_id);
+        for (const id of (value as { demand_line_ids?: string[] }).demand_line_ids ?? []) {
+          if (demandLines.has(id.toLowerCase())) {
+            ctx.addIssue({ code: 'custom', path: [i, 'demand_line_ids'], message: 'A demand line can be on only one line of a purchase order' });
+          }
+          demandLines.add(id.toLowerCase());
+        }
+      });
     });
-  });
+}
 
 export const purchaseOrderInputSchema = z.object({
   supplier_id: z.uuid(),
   order_date: orderDateSchema,
-  lines: linesSchema,
+  lines: linesSchema(purchaseOrderCreateLineInputSchema),
 }).strict();
 
 /** Edit (only while no receipt exists): nonempty subset; `lines` replaces the whole line set. */
 export const purchaseOrderPatchSchema = z.object({
   supplier_id: z.uuid().optional(),
   order_date: orderDateSchema.optional(),
-  lines: linesSchema.optional(),
+  lines: linesSchema(purchaseOrderLineInputSchema).optional(),
 }).strict().refine(value => Object.keys(value).length > 0, 'At least one of supplier_id, order_date, lines is required');
 
 export const purchaseOrderReasonSchema = z.object({
@@ -82,7 +98,7 @@ export const purchaseOrderListQuerySchema = z.object({
 export const purchaseOrderIdSchema = z.uuid();
 export type PurchaseOrderInput = z.infer<typeof purchaseOrderInputSchema>;
 export type PurchaseOrderPatch = z.infer<typeof purchaseOrderPatchSchema>;
-export type PurchaseOrderLineInput = z.infer<typeof purchaseOrderLineInputSchema>;
+export type PurchaseOrderLineInput = z.infer<typeof purchaseOrderCreateLineInputSchema>;
 export type PurchaseOrderListQuery = z.infer<typeof purchaseOrderListQuerySchema>;
 
 export interface PurchaseOrderLine {
@@ -135,10 +151,15 @@ export const PURCHASE_ORDER_SUMMARY_HEADER = 'x-purchase-order-summary';
 /** `X-Purchase-Order-Summary` (JSON): number of the branch's POs in each status, every status present. */
 export type PurchaseOrderStatusCounts = Record<PurchaseOrderStatus, number>;
 
+/** Mahir 4.3 (5.2): a demand line this PO covers (PO line no, DM number, base quantity covered). */
+export interface PurchaseOrderDemandLink { line_no: number; demand_number: string; demand_line_id: string; quantity_base: string }
+
 /** Every PO detail response (get, create, edit, cancel, close) carries the supplier name and line labels. */
 export interface PurchaseOrderView extends Omit<PurchaseOrder, 'lines'> {
   supplier_name: string;
   lines: PurchaseOrderLineView[];
+  /** Mahir 4.3 (5.2): empty when the PO was not made from a demand. */
+  demand_links: PurchaseOrderDemandLink[];
 }
 
 export interface PurchaseOrderSummary {

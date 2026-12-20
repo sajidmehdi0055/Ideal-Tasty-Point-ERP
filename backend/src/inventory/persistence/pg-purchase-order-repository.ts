@@ -13,6 +13,7 @@ import type {
 import { appendPurchaseOrderAudit } from './purchase-order-audit.js';
 import { assertPackBrandAndUnitActive } from './active-references.js';
 import { withTransaction } from './transaction.js';
+import { linkDemandLines, loadDemandLinks } from './pg-purchase-demand-repository.js';
 
 /** Business date for "order date not in the future" (ADR-0010 A-01, same as ADR-0009 A-01). */
 const BUSINESS_TIME_ZONE = 'Asia/Karachi';
@@ -96,6 +97,7 @@ export async function withPurchaseOrderLabels(client: Queryable, order: Purchase
   return {
     ...order,
     supplier_name: supplier.rows[0]?.name ?? '',
+    demand_links: await loadDemandLinks(client, order.id),
     lines: order.lines.map(line => {
       const label = byPack.get(line.pack_variant_id);
       if (!label) throw new Error('Purchase order line references a missing pack variant');
@@ -202,8 +204,12 @@ export class PgPurchaseOrderRepository implements PurchaseOrderRepository {
       const header = inserted.rows[0];
       if (!header) throw new Error('Purchase order insert did not return a record');
       await insertLines(client, header.id, header.revision, input.lines);
+      // Mahir 4.3 (B-2, D-4, D-5): the demand lines these lines cover; any refusal rolls the whole PO back.
+      const demandLinks = await linkDemandLines(client, auth, header.id, input.lines);
       const order = await loadPurchaseOrderDetail(client, header);
-      await appendPurchaseOrderAudit(client, auth, 'CREATE', null, order);
+      // The CREATE after_data names the links (contract 4.8; no new audit action).
+      const audited: PurchaseOrder = demandLinks.length > 0 ? Object.assign({ ...order }, { demand_links: demandLinks }) : order;
+      await appendPurchaseOrderAudit(client, auth, 'CREATE', null, audited);
       return withPurchaseOrderLabels(client, order);
     });
   }

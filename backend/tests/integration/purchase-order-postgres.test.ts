@@ -24,6 +24,8 @@ const LINE_LABELS = ['item_code', 'item_name', 'base_uom', 'brand_name', 'pack_u
 function plain<T extends { supplier_name?: string; lines: object[] }>(order: T): Record<string, unknown> {
   const header: Record<string, unknown> = { ...order };
   delete header.supplier_name;
+  // Mahir 4.3: demand links are a display field (the CREATE audit carries them only when the PO orders demand lines).
+  delete header.demand_links;
   header.lines = order.lines.map(line => {
     const copy: Record<string, unknown> = { ...line };
     for (const key of LINE_LABELS) delete copy[key];

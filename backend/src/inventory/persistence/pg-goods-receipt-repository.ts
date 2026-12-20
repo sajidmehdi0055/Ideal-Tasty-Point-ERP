@@ -65,12 +65,14 @@ async function withReceiptLabels(client: Pool | PoolClient, receipt: GoodsReceip
     [receipt.supplier_id, receipt.location_id, receipt.purchase_order_id],
   );
   // Mahir 4.1 (5.5, B-2): the line's cost row; the service removes `cost` for callers without item.cost.view.
-  // Mahir 4.2 (5.2): the line amount; `cost.unit_rate` is the landed unit cost of the history row (line_value ÷ quantity).
+  // Mahir 4.3 (5.4): packs already returned. Mahir 4.2 (5.2): the line amount; `cost.unit_rate` is the landed unit cost of the history row (line_value ÷ quantity).
   const labels = await client.query<Omit<GoodsReceiptLineView, keyof GoodsReceiptLine | 'cost' | 'bill_shares'> & {
     id: string; unit_rate: string; avg_before: string | null; avg_after: string | null;
   }>(
     `SELECT l.id, im.item_code, im.item_name, bu.name AS base_uom, b.name AS brand_name, pu.name AS pack_uom_name,
             round(l.pack_quantity * l.rate, 6)::text AS amount,
+            (SELECT COALESCE(sum(prl.pack_quantity), 0)::numeric(18,6) FROM purchase_return_line prl
+             WHERE prl.goods_receipt_line_id = l.id)::text AS returned_pack_quantity,
             round(h.line_value / h.quantity, 6)::text AS unit_rate, h.avg_before::text AS avg_before,
             h.avg_after::text AS avg_after
      FROM goods_receipt_line l

@@ -201,6 +201,12 @@ Contract: [mahir-4.2-purchase-bill-contract.md](../docs/engineering/mahir-4.2-pu
 
 **Upgrading to 4.2:** stop the API, run `npm run migrate` (migration `202612310300_inventory_purchase_bill`; owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (without the 4.2 grants **every goods receipt fails**), set `BILL_FILES_DIR` (the local-server installer does it), then start the new build and the new frontend together. Any script or fixture that inserts `goods_receipt` rows by raw SQL must now add the bill in the same transaction (deferred check).
 
+## Purchase demand and purchase return (Mahir 4.3)
+
+Contract: [mahir-4.3-purchase-demand-return-contract.md](../docs/engineering/mahir-4.3-purchase-demand-return-contract.md). `/api/inventory/purchase-demands` writes demands (DM number per branch; `purchase.demand.create` / `.view`, Store Keeper has both by default), cancels them and rejects lines; a PO line takes `demand_line_ids` to order demand lines (needs `purchase.demand.view`). `/api/inventory/purchase-returns` returns goods of a receipt that has a bill (RT number per branch; `purchase.return`, Owner and Manager only, refused for any other role by the API, the permission matrix and the database). Return values come from the bill line (discount after, tax included, charges not refunded, last return takes the rounding remainder), the stock leaves as a `PURCHASE_RETURN` movement (never below zero) and the average cost is recalculated in `src/inventory/persistence/item-cost.ts`. The bill's `net_balance` = balance − returns. Every 4.3 table is insert-only.
+
+**Upgrading to 4.3:** stop the API, run `npm run migrate` (migration `202612310350_inventory_purchase_demand_return`; owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (without the 4.3 grants demands and returns fail), then start the new build and the new frontend together. The Down migration refuses while any demand, return, DM / RT counter or override of the three new codes exists.
+
 ## Import and demo data (ADR-0017 D-01, D-02)
 
 Endpoints, statuses and error codes: [docs/engineering/import-contract.md](../docs/engineering/import-contract.md). File format and columns: [import-templates/README.md](import-templates/README.md). Code: `src/data-import/`.

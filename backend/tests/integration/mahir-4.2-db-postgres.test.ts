@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { Pool, type PoolClient } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createHarness, uniq } from './helpers/pos2-harness.js';
-import { runAuthoritativeMigrate, runAuthoritativeMigrateDown } from './helpers/migrate-cli.js';
+import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeMigrateDownTo } from './helpers/migrate-cli.js';
 import { PgGoodsReceiptRepository } from '../../src/inventory/persistence/pg-goods-receipt-repository.js';
 
 /**
@@ -82,14 +82,18 @@ describe('upgrade from main\'s head with existing receipts, re-run, Down (real P
     expect(await latest()).toBe(MIGRATION);
     expect(await n('SELECT count(*) AS n FROM purchase_bill')).toBe(0);
     expect(await n('SELECT count(*) AS n FROM inventory_doc_counter')).toBe(0);
+    const rerun = await runAuthoritativeMigrate(connectionString, schema, MIGRATION);
+    expect(rerun.stdout).toMatch(/No migrations to run/);
+    // Today's code reads the newest schema (Mahir 4.3 returned packs): read the old receipt there, then back to 4.2.
+    await runAuthoritativeMigrate(connectionString, schema);
     const owner = { userId: randomUUID(), role: 'OWNER' as const, branchId: 'branch-a' };
     const old = await new PgGoodsReceiptRepository(admin).get(ids.receipt, owner);
     expect(old).not.toBeNull();
     expect('bill' in old!).toBe(false);
     expect(old!.lines[0]).toMatchObject({ amount: '1000.000000' });
     expect('bill_shares' in old!.lines[0]!).toBe(false);
-    const rerun = await runAuthoritativeMigrate(connectionString, schema, MIGRATION);
-    expect(rerun.stdout).toMatch(/No migrations to run/);
+    await runAuthoritativeMigrateDownTo(connectionString, schema, MIGRATION);
+    expect(await latest()).toBe(MIGRATION);
   });
 
   it('a new receipt without a bill (raw SQL) fails the deferred check at commit', async () => {

@@ -36,10 +36,11 @@ const saved: GoodsReceiptView = {
   purchase_order_id: null, supplier_name: 'Metro', location_name: 'Store', po_number: null, created_at: '2026-12-01T00:00:00Z',
   lines: [{ id: 'l1', line_no: 1, ...line, pack_quantity: '2.000000', rate: '100.000000', conversion_factor: '1.000000', base_quantity: '2.000000',
     purchase_record_id: 'p1', stock_movement_id: 'm1', purchase_order_line_id: null, item_code: 'ITM-1', item_name: 'Oil', base_uom: 'KG', brand_name: 'X',
-    pack_uom_name: 'TIN', amount: '200.000000', cost: { unit_rate: '100.000000', avg_before: null, avg_after: '100.000000' },
+    pack_uom_name: 'TIN', amount: '200.000000', returned_pack_quantity: '0.000000', cost: { unit_rate: '100.000000', avg_before: null, avg_after: '100.000000' },
     bill_shares: { discount_share: '0.00', tax_share: '0.00', charges_share: '0.00', landed_amount: '200.000000' } }],
   bill: { id: BILL_ID, gr_number: 'GR-000001', items_amount: '200.000000', discount_type: 'AMOUNT', discount_value: '0.00', discount_amount: '0.00',
-    tax_amount: '0.00', other_charges: '0.00', bill_total: '200.00', amount_paid: '0.00', payment_method: null, payment_status: 'UNPAID', balance: '200.00', files: [] },
+    tax_amount: '0.00', other_charges: '0.00', bill_total: '200.00', amount_paid: '0.00', payment_method: null, payment_status: 'UNPAID', balance: '200.00',
+    returned_value: '0.00', net_balance: '200.00', files: [] },
 };
 
 const unused = {

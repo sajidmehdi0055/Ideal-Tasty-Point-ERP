@@ -15,6 +15,8 @@ import type { StockRepository } from '../../../src/inventory/application/stock-r
 import type { GoodsReceiptRepository } from '../../../src/inventory/application/goods-receipt-repository.js';
 import type { PurchaseBillRepository } from '../../../src/inventory/application/purchase-bill-repository.js';
 import type { PurchaseOrderRepository } from '../../../src/inventory/application/purchase-order-repository.js';
+import type { PurchaseDemandRepository } from '../../../src/inventory/application/purchase-demand-repository.js';
+import type { PurchaseReturnRepository } from '../../../src/inventory/application/purchase-return-repository.js';
 import type { StockTransferRepository } from '../../../src/inventory/application/stock-transfer-repository.js';
 import type { RequisitionRepository } from '../../../src/inventory/application/requisition-repository.js';
 import type { StockCountRepository } from '../../../src/inventory/application/stock-count-repository.js';
@@ -56,6 +58,10 @@ export function identityApp(config: IdentityConfig = testConfig, authProvider?: 
     purchaseBillRepository: { list: vi.fn(), summary: vi.fn(), addFile: vi.fn(), file: vi.fn() } satisfies PurchaseBillRepository,
     purchaseOrderRepository: { create: vi.fn(), update: vi.fn(), cancel: vi.fn(), close: vi.fn(), list: vi.fn(), get: vi.fn() } satisfies PurchaseOrderRepository,
     stockTransferRepository: { send: vi.fn(), receive: vi.fn(), cancel: vi.fn(), list: vi.fn(), get: vi.fn() } satisfies StockTransferRepository,
+    purchaseDemandRepository: {
+      create: vi.fn(), list: vi.fn(), summary: vi.fn(), get: vi.fn(), cancel: vi.fn(), reject: vi.fn(), itemLevels: vi.fn(),
+    } satisfies PurchaseDemandRepository,
+    purchaseReturnRepository: { draft: vi.fn(), create: vi.fn(), list: vi.fn(), summary: vi.fn(), get: vi.fn() } satisfies PurchaseReturnRepository,
     requisitionRepository: {
       create: vi.fn(), list: vi.fn(), get: vi.fn(), decide: vi.fn(), send: vi.fn(), closeLines: vi.fn(), cancel: vi.fn(),
     } satisfies RequisitionRepository,

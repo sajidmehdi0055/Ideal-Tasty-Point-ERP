@@ -3,6 +3,8 @@ import { resolve } from 'node:path';
 import { promisify } from 'node:util';
 
 const execFileAsync = promisify(execFile);
+/** The CLI prints every migration's SQL: the whole set is over the 1 MiB default of execFile (Mahir 4.3). */
+const MAX_BUFFER = 64 * 1024 * 1024;
 const MIGRATE_BIN = resolve('node_modules/node-pg-migrate/bin/node-pg-migrate.js');
 
 export interface MigrateCliResult { stdout: string; stderr: string }
@@ -33,6 +35,7 @@ export async function runAuthoritativeMigrate(
   return execFileAsync(process.execPath, [MIGRATE_BIN, ...args], {
     cwd: resolve('.'),
     env: { ...process.env, DATABASE_URL: connectionString },
+    maxBuffer: MAX_BUFFER,
   });
 }
 
@@ -46,6 +49,7 @@ export async function runAuthoritativeMigrateDown(connectionString: string, sche
   return execFileAsync(process.execPath, [MIGRATE_BIN, ...args], {
     cwd: resolve('.'),
     env: { ...process.env, DATABASE_URL: connectionString },
+    maxBuffer: MAX_BUFFER,
   });
 }
 

@@ -22,47 +22,80 @@ export async function lockItemCosts(client: Db, itemIds: readonly string[]): Pro
 }
 
 /**
- * D-2 / D-3 for one receipt line, after its movement and line are written (under lockItemCosts):
- * old stock = the item's branch stock before this line's movement (all locations plus goods in transit between
- * them, SQL inventory_item_in_transit; earlier lines of the same receipt included); old stock ≤ 0 → new avg = the line's unit rate (line value ÷ base_quantity);
- * otherwise new avg = round((old stock × old avg + line value) ÷ (old stock + base_quantity), 6), where
- * an unknown old avg is the default price, else the line's unit rate. Writes one RECEIPT history row and the
- * current row. Never refuses: a failure is an error and rolls the receipt back.
- * Mahir 4.2 (contract D-4, B-2, PKQ-118): the line value is the bill line's landed amount (line amount − discount
- * share + charges share; tax is not cost); without one it is round(pack_quantity × rate, 6).
+ * One change of an item's weighted average cost (4.1 D-2 / D-3; Mahir 4.3 B-3, D-11), after its movement and source
+ * line are written (under lockItemCosts). `quantity` and `value` are signed (base unit, rupees): a RECEIPT brings
+ * goods in (> 0), a PURCHASE_RETURN takes them out at the receipt line's landed cost (< 0). `value` null: the
+ * receipt's round(pack_quantity × rate, 6). Old stock = the item's branch stock before this movement (all locations
+ * plus goods in transit between them, SQL inventory_item_in_transit; earlier lines of the same document included).
+ * RECEIPT: old stock ≤ 0 → new avg = the line's unit rate (value ÷ quantity); otherwise
+ * round((old stock × old avg + value) ÷ (old stock + quantity), 6), an unknown old avg being the default price, else
+ * the unit rate. PURCHASE_RETURN (D-11, O-8): the same formula with the old average; when the stock after is ≤ 0 or
+ * the result ≤ 0 the average stays the old one (the history row records avg_before = avg_after). Writes one history
+ * row and the current row. Never refuses: a failure is an error and rolls the document back.
  */
-export async function applyReceiptLineCost(client: Db, auth: AuthContext, line: GoodsReceiptLine, lineValue?: string): Promise<void> {
+export interface ItemCostChange {
+  source: 'RECEIPT' | 'PURCHASE_RETURN';
+  item_id: string;
+  stock_movement_id: string;
+  quantity: string;
+  value: string | null;
+  /** RECEIPT: the line, its purchase record and, for a null value, its packs and rate. */
+  goods_receipt_line_id?: string;
+  purchase_record_id?: string;
+  pack_quantity?: string;
+  rate?: string;
+  /** PURCHASE_RETURN: the return line. */
+  purchase_return_line_id?: string;
+}
+
+export async function applyItemCostChange(client: Db, auth: AuthContext, change: ItemCostChange): Promise<void> {
   const history = await client.query<{ id: string; branch_id: string; avg_after: string }>(
     `WITH facts AS (
        SELECT im.branch_id, im.default_price, ic.avg_cost AS avg_before,
               (SELECT COALESCE(sum(sm.quantity_delta), 0) FROM stock_movement sm WHERE sm.item_id = im.id AND sm.id <> $2)
                 + inventory_item_in_transit(im.id) AS stock_before,
-              COALESCE($10::numeric, round($3::numeric * $4::numeric, 6)) AS line_value, $5::numeric AS base_quantity
+              COALESCE($10::numeric, round($3::numeric * $4::numeric, 6)) AS line_value, $5::numeric AS quantity
        FROM item_master im LEFT JOIN item_cost ic ON ic.item_id = im.id
        WHERE im.id = $1 AND im.branch_id = $6
      ), calc AS (
-       SELECT f.*, round(f.line_value / f.base_quantity, 6) AS unit_rate FROM facts f
+       SELECT f.*, round(f.line_value / f.quantity, 6) AS unit_rate,
+              CASE WHEN f.stock_before + f.quantity > 0
+                   THEN round((f.stock_before * COALESCE(f.avg_before, f.default_price, round(f.line_value / f.quantity, 6)) + f.line_value)
+                              / (f.stock_before + f.quantity), 6) END AS weighted
+       FROM facts f
      )
-     INSERT INTO item_cost_history (id, branch_id, item_id, source, goods_receipt_line_id, purchase_record_id,
+     INSERT INTO item_cost_history (id, branch_id, item_id, source, goods_receipt_line_id, purchase_record_id, purchase_return_line_id,
        stock_before, avg_before, quantity, line_value, avg_after, actor_id)
-     SELECT gen_random_uuid(), c.branch_id, $1, 'RECEIPT', $7, $8, c.stock_before, c.avg_before, c.base_quantity,
-            c.line_value,
-            CASE WHEN c.stock_before <= 0 THEN c.unit_rate
-                 ELSE round((c.stock_before * COALESCE(c.avg_before, c.default_price, c.unit_rate) + c.line_value)
-                            / (c.stock_before + c.base_quantity), 6) END,
+     SELECT gen_random_uuid(), c.branch_id, $1, $11::text, $7::uuid, $8::uuid, $12::uuid, c.stock_before, c.avg_before, c.quantity, c.line_value,
+            CASE WHEN $11::text = 'RECEIPT' THEN CASE WHEN c.stock_before <= 0 THEN c.unit_rate ELSE c.weighted END
+                 WHEN c.weighted IS NULL OR c.weighted <= 0 THEN c.avg_before
+                 ELSE c.weighted END,
             $9
      FROM calc c
      RETURNING id, branch_id, avg_after::text AS avg_after`,
-    [line.item_id, line.stock_movement_id, line.pack_quantity, line.rate, line.base_quantity, auth.branchId, line.id,
-      line.purchase_record_id, auth.userId, lineValue ?? null],
+    [change.item_id, change.stock_movement_id, change.pack_quantity ?? null, change.rate ?? null, change.quantity, auth.branchId,
+      change.goods_receipt_line_id ?? null, change.purchase_record_id ?? null, auth.userId, change.value, change.source,
+      change.purchase_return_line_id ?? null],
   );
   const row = history.rows[0];
-  if (!row) throw new Error('Receipt line cost: the item of the line was not found in the branch');
+  if (!row) throw new Error('Item cost: the item was not found in the branch');
   await client.query(
     `INSERT INTO item_cost (item_id, branch_id, avg_cost, last_history_id) VALUES ($1, $2, $3, $4)
      ON CONFLICT (item_id) DO UPDATE SET avg_cost = EXCLUDED.avg_cost, last_history_id = EXCLUDED.last_history_id, updated_at = clock_timestamp()`,
-    [line.item_id, row.branch_id, row.avg_after, row.id],
+    [change.item_id, row.branch_id, row.avg_after, row.id],
   );
+}
+
+/**
+ * A receipt line's cost change (4.1 D-2, B-1). Mahir 4.2 (contract D-4, B-2, PKQ-118): the line value is the bill
+ * line's landed amount (line amount − discount share + charges share; tax is not cost); without one it is
+ * round(pack_quantity × rate, 6).
+ */
+export async function applyReceiptLineCost(client: Db, auth: AuthContext, line: GoodsReceiptLine, lineValue?: string): Promise<void> {
+  await applyItemCostChange(client, auth, {
+    source: 'RECEIPT', item_id: line.item_id, stock_movement_id: line.stock_movement_id, quantity: line.base_quantity, value: lineValue ?? null,
+    goods_receipt_line_id: line.id, purchase_record_id: line.purchase_record_id, pack_quantity: line.pack_quantity, rate: line.rate,
+  });
 }
 
 /**

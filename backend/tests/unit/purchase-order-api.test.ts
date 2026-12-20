@@ -34,6 +34,7 @@ const saved: PurchaseOrderView = {
     received_quantity: '0.000000', pending_quantity: '10.000000', excess_quantity: '0.000000',
     item_code: 'ITM-000001', item_name: 'Ghee', base_uom: 'kg', brand_name: 'Dalda', pack_uom_name: 'TIN', conversion_factor: '16.000000' }],
   receipts: [],
+  demand_links: [],
 };
 
 const apps: FastifyInstance[] = [];

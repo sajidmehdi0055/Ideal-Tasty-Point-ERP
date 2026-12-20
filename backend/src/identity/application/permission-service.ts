@@ -2,7 +2,8 @@ import { z } from 'zod';
 import type { AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import {
-  ALL_PERMISSION_CODES, EDITABLE_ROLES, effectivePermissions, inCatalogOrder, isKnownPermission, isOwnerOnly, isStationCode, missingRequirements,
+  ALL_PERMISSION_CODES, EDITABLE_ROLES, effectivePermissions, inCatalogOrder, isKnownPermission, isOwnerManagerOnly, isOwnerOnly, isStationCode,
+  missingRequirements,
   OVERRIDE_EFFECTS, PERMISSION_CATALOG, type EditableRole, type PermissionDefinition, type PermissionOverride,
 } from '../domain/permissions.js';
 import { userIdSchema, type Role } from '../domain/user.js';
@@ -52,6 +53,14 @@ function checkStationCodes(codes: string[]): void {
   }
 }
 
+/** 400 MANAGER_ONLY_PERMISSION (Mahir 4.3 O-14, PKQ-145): only a Manager (and the Owner) may hold these codes; nothing is saved. */
+function checkOwnerManagerOnly(codes: string[]): void {
+  const refused = inCatalogOrder(codes.filter(isOwnerManagerOnly));
+  if (refused.length > 0) {
+    throw new AppError(400, 'MANAGER_ONLY_PERMISSION', 'Only the Owner and the Manager can have these permissions', { codes: refused });
+  }
+}
+
 function overrideOrder(list: PermissionOverride[]): PermissionOverride[] {
   const index = new Map(ALL_PERMISSION_CODES.map((code, position) => [code, position]));
   return [...list].sort((a, b) => (index.get(a.code) ?? 999) - (index.get(b.code) ?? 999));
@@ -96,6 +105,7 @@ export class PermissionService {
     const input = rolePermissionsSchema.parse(body);
     checkCodes(input.permissions);
     if (role === 'STATION') checkStationCodes(input.permissions);
+    if (role !== 'MANAGER') checkOwnerManagerOnly(input.permissions);
     const missing = missingRequirements(input.permissions);
     if (missing.length > 0) {
       throw new AppError(400, 'PERMISSION_REQUIRES', 'Some permissions need others that are not in the list', { missing });
@@ -154,6 +164,8 @@ export class PermissionService {
       }
       // Allow or Block, either way (4.3 point 3).
       if (target.role === 'STATION') checkStationCodes(input.overrides.map(o => o.code));
+      // A Block of them stays allowed for anyone (it changes nothing outside a Manager).
+      if (target.role !== 'MANAGER') checkOwnerManagerOnly(input.overrides.filter(o => o.effect === 'GRANT').map(o => o.code));
       const before = await tx.findOverrides(userId);
       const key = (o: PermissionOverride) => `${o.code}:${o.effect}`;
       const beforeKeys = new Set(before.map(key));

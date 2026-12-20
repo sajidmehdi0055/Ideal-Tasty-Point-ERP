@@ -109,7 +109,7 @@ describe('S-05 Goods Receiving (real PostgreSQL)', () => {
       // Mahir 4.2 (B-3): the audit adds the bill as computed; the answer's line amount and bill shares are labels.
       const plainReceipt = { ...omit(receipt, ['supplier_name', 'location_name', 'po_number', 'bill']),
         lines: receipt.lines.map((line: Record<string, unknown>) => omit(line, ['item_code', 'item_name', 'base_uom', 'brand_name', 'pack_uom_name', 'cost',
-          'amount', 'bill_shares'])) };
+          'amount', 'bill_shares', 'returned_pack_quantity'])) };
       expect(audit.rows[0]).toMatchObject({ action: 'CREATE', before_data: null, after_data: plainReceipt, actor_role: 'MANAGER', branch_id: 'branch-a' });
       expect(audit.rows[0].after_data.bill).toMatchObject({ gr_number: receipt.bill.gr_number, bill_total: '3870.00', items_amount: '3870.000000' });
       expect((await admin.query('SELECT 1 FROM purchase_record_audit WHERE purchase_record_id = ANY($1)', [receipt.lines.map((l: { purchase_record_id: string }) => l.purchase_record_id)])).rows).toHaveLength(2);

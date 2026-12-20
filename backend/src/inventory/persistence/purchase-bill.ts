@@ -131,19 +131,36 @@ export async function computeBill(client: Db, lines: readonly { pack_quantity: s
 }
 
 /**
+ * The next number of an Inventory document kind in the branch (4.2 GR, 4.3 DM / RT): the counter row is locked by the
+ * upsert until commit, so parallel documents get no gap and no duplicate.
+ */
+export async function nextDocNumber(client: Db, branchId: string, kind: 'PURCHASE_BILL' | 'PURCHASE_DEMAND' | 'PURCHASE_RETURN'): Promise<string> {
+  const counter = await client.query<{ last_number: string }>(
+    `INSERT INTO inventory_doc_counter AS c (branch_id, doc_kind, last_number) VALUES ($1, $2, 1)
+     ON CONFLICT (branch_id, doc_kind) DO UPDATE SET last_number = c.last_number + 1
+     RETURNING last_number::text AS last_number`,
+    [branchId, kind],
+  );
+  return counter.rows[0]!.last_number;
+}
+
+/**
+ * Mahir 4.3 (B-5, D-12, PKQ-142): Σ return value per bill, the one definition of "returned" (the bills list, its
+ * summary, the receipt's bill block; 4.4 reuses it): a join adding `ret.returned_value` (NULL: nothing returned) to
+ * the bill row aliased `bill`.
+ */
+export function returnedBySql(bill: string): string {
+  return `LEFT JOIN LATERAL (SELECT sum(r.return_value) AS returned_value FROM purchase_return r WHERE r.purchase_bill_id = ${bill}.id) ret ON true`;
+}
+
+/**
  * B-3: the next GR number of the branch (the counter row is locked by the upsert until commit: no gap, no
  * duplicate under parallel receipts), then the bill and one bill line per receipt line.
  */
 export async function writeBill(
   client: Db, auth: AuthContext, receiptId: string, supplierId: string, receiptDate: string, lines: readonly GoodsReceiptLine[], bill: ComputedBill,
 ): Promise<{ id: string; bill_number: string }> {
-  const counter = await client.query<{ last_number: string }>(
-    `INSERT INTO inventory_doc_counter AS c (branch_id, doc_kind, last_number) VALUES ($1, 'PURCHASE_BILL', 1)
-     ON CONFLICT (branch_id, doc_kind) DO UPDATE SET last_number = c.last_number + 1
-     RETURNING last_number::text AS last_number`,
-    [auth.branchId],
-  );
-  const billNumber = counter.rows[0]!.last_number;
+  const billNumber = await nextDocNumber(client, auth.branchId, 'PURCHASE_BILL');
   const id = randomUUID();
   await client.query(
     `INSERT INTO purchase_bill (id, branch_id, goods_receipt_id, supplier_id, receipt_date, bill_number, items_amount, discount_type,
@@ -168,7 +185,8 @@ type BillRow = Omit<PurchaseBillView, 'files' | 'gr_number'> & { bill_number: st
 const BILL_COLUMNS = `b.id, b.bill_number::text AS bill_number, b.items_amount::text AS items_amount, b.discount_type,
   b.discount_value::text AS discount_value, b.discount_amount::text AS discount_amount, b.tax_amount::text AS tax_amount,
   b.other_charges::text AS other_charges, b.bill_total::text AS bill_total, b.amount_paid::text AS amount_paid, b.payment_method,
-  b.payment_status, b.balance::text AS balance`;
+  b.payment_status, b.balance::text AS balance, COALESCE(ret.returned_value, 0)::numeric(18,2)::text AS returned_value,
+  (b.balance - COALESCE(ret.returned_value, 0))::numeric(18,2)::text AS net_balance`;
 
 /** The files of a bill, oldest first. */
 export async function loadBillFiles(db: Db, billId: string): Promise<BillFile[]> {
@@ -183,7 +201,7 @@ export async function loadBillFiles(db: Db, billId: string): Promise<BillFile[]>
 
 /** The receipt's bill with its files and the per-line shares (by receipt line id); null for a receipt before 4.2. */
 export async function loadReceiptBill(db: Db, receiptId: string): Promise<{ bill: PurchaseBillView; shares: Map<string, BillLineShares> } | null> {
-  const result = await db.query<BillRow>(`SELECT ${BILL_COLUMNS} FROM purchase_bill b WHERE b.goods_receipt_id = $1`, [receiptId]);
+  const result = await db.query<BillRow>(`SELECT ${BILL_COLUMNS} FROM purchase_bill b ${returnedBySql('b')} WHERE b.goods_receipt_id = $1`, [receiptId]);
   const row = result.rows[0];
   if (!row) return null;
   const lines = await db.query<BillLineShares & { goods_receipt_line_id: string }>(
@@ -236,7 +254,8 @@ const LIST_FROM = `FROM purchase_bill b
   JOIN goods_receipt gr ON gr.id = b.goods_receipt_id
   JOIN stock_location sl ON sl.id = gr.location_id
   JOIN supplier_master sm ON sm.id = b.supplier_id
-  LEFT JOIN purchase_order po ON po.id = gr.purchase_order_id`;
+  LEFT JOIN purchase_order po ON po.id = gr.purchase_order_id
+  ${returnedBySql('b')}`;
 
 type ListRow = Omit<PurchaseBillRow, 'gr_number'> & { bill_number: string; created_at_text: string };
 
@@ -260,6 +279,8 @@ export async function listPurchaseBills(db: Db, query: Omit<PurchaseBillListQuer
             b.items_amount::text AS items_amount, b.discount_amount::text AS discount_amount, b.tax_amount::text AS tax_amount,
             b.other_charges::text AS other_charges, b.bill_total::text AS bill_total, b.amount_paid::text AS amount_paid,
             b.balance::text AS balance, b.payment_status,
+            COALESCE(ret.returned_value, 0)::numeric(18,2)::text AS returned_value,
+            (b.balance - COALESCE(ret.returned_value, 0))::numeric(18,2)::text AS net_balance,
             (SELECT count(*) FROM purchase_bill_file f WHERE f.purchase_bill_id = b.id)::int AS file_count
      ${LIST_FROM}
      WHERE b.branch_id = $1${filters.sql}${cursor}
@@ -292,7 +313,7 @@ export async function purchaseBillSummary(
   const result = await db.query<{ month_total: string; balance_total: string; without_files: number }>(
     `SELECT COALESCE(sum(b.bill_total) FILTER (WHERE ${inDates} AND b.receipt_date >= ${month}::date
                                                  AND b.receipt_date < ${month}::date + interval '1 month'), 0)::numeric(18,2)::text AS month_total,
-            COALESCE(sum(b.balance), 0)::numeric(18,2)::text AS balance_total,
+            COALESCE(sum(b.balance - COALESCE(ret.returned_value, 0)), 0)::numeric(18,2)::text AS balance_total,
             count(*) FILTER (WHERE ${inDates} AND NOT EXISTS (SELECT 1 FROM purchase_bill_file f WHERE f.purchase_bill_id = b.id))::int AS without_files
      ${LIST_FROM}
      WHERE b.branch_id = $1${all.sql}`,

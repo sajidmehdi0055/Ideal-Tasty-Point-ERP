@@ -122,6 +122,8 @@ export interface GoodsReceiptLineView extends GoodsReceiptLine {
   pack_uom_name: string;
   /** Mahir 4.2 (5.2): round(pack_quantity × rate, 6), shown with the rate. */
   amount: string;
+  /** Mahir 4.3 (5.4): packs of this line already returned to the supplier ("0.000000" when none). */
+  returned_pack_quantity: string;
   cost?: GoodsReceiptLineCost;
   /** Mahir 4.2 (5.2): purchase.view only; absent for receipts saved before slice 4.2. */
   bill_shares?: BillLineShares;

@@ -255,6 +255,7 @@ describe('bills list (5.3): filters, paging, summary, supplier balance', () => {
       supplier_name: expect.stringContaining('Second Supplier'), supplier_bill_no: 'INV-77', location_name: expect.stringContaining('Main Store'),
       po_number: null, line_count: 1, items_amount: '1000.000000', discount_amount: '0.00', tax_amount: '0.00', other_charges: '0.00',
       bill_total: '1000.00', amount_paid: '400.00', balance: '600.00', payment_status: 'PARTLY', file_count: 0,
+      returned_value: '0.00', net_balance: '600.00',
     });
     const statusOf = async (status: string) => (await get('Owner', `/api/inventory/purchase-bills?supplier_id=${supplier2}&status=${status}`)).map((r: Json) => r.payment_status);
     expect(await statusOf('OPEN')).toEqual(['UNPAID', 'PARTLY']);

@@ -87,6 +87,9 @@ export interface PurchaseBillView {
   payment_method: PaymentMethod | null;
   payment_status: PaymentStatus;
   balance: string;
+  /** Mahir 4.3 (5.4, D-12): Σ return value of this bill; net_balance = balance − returned_value (below 0: the supplier owes us). */
+  returned_value: string;
+  net_balance: string;
   files: BillFile[];
 }
 
@@ -142,14 +145,17 @@ export interface PurchaseBillRow {
   amount_paid: string;
   balance: string;
   payment_status: PaymentStatus;
+  /** Mahir 4.3 (5.4, D-12): as PurchaseBillView. */
+  returned_value: string;
+  net_balance: string;
   file_count: number;
 }
 
 export const PURCHASE_BILL_SUMMARY_HEADER = 'x-purchase-bill-summary';
 /**
  * `X-Purchase-Bill-Summary` (`?summary=true`), over the list filters: `month_total` = Σ bill total of the current
- * Asia/Karachi month (and inside the date filters, if any); `balance_total` = Σ balance (date filters ignored: what is
- * owed now); `without_files` = bills without a file (all filters).
+ * Asia/Karachi month (and inside the date filters, if any); `balance_total` = Σ balance − Σ returns (Mahir 4.3 D-12;
+ * date filters ignored: what is owed now); `without_files` = bills without a file (all filters).
  */
 export interface PurchaseBillSummary {
   month_total: string;

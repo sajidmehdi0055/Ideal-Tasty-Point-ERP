@@ -13,6 +13,8 @@ import { PgGoodsReceiptRepository } from '../../../src/inventory/persistence/pg-
 import { PgItemRepository } from '../../../src/inventory/persistence/pg-item-repository.js';
 import { PgPackVariantRepository } from '../../../src/inventory/persistence/pg-pack-variant-repository.js';
 import { PgPurchaseOrderRepository } from '../../../src/inventory/persistence/pg-purchase-order-repository.js';
+import { PgPurchaseDemandRepository } from '../../../src/inventory/persistence/pg-purchase-demand-repository.js';
+import { PgPurchaseReturnRepository } from '../../../src/inventory/persistence/pg-purchase-return-repository.js';
 import { PgPurchaseRecordRepository } from '../../../src/inventory/persistence/pg-purchase-record-repository.js';
 import { PgRequisitionRepository } from '../../../src/inventory/persistence/pg-requisition-repository.js';
 import { PgRecipeRepository } from '../../../src/inventory/persistence/pg-recipe-repository.js';
@@ -71,7 +73,9 @@ export function createHarness(prefix: string, options: {
     purchaseRecordRepository: new PgPurchaseRecordRepository(runtime), stockLocationRepository: new PgStockLocationRepository(runtime),
     stockRepository: new PgStockRepository(runtime), goodsReceiptRepository: new PgGoodsReceiptRepository(runtime),
     purchaseBillRepository: new PgPurchaseBillRepository(runtime), ...(options.billFiles ? { billFiles: options.billFiles } : {}),
-    purchaseOrderRepository: new PgPurchaseOrderRepository(runtime), stockTransferRepository: new PgStockTransferRepository(runtime),
+    purchaseOrderRepository: new PgPurchaseOrderRepository(runtime),
+    purchaseDemandRepository: new PgPurchaseDemandRepository(runtime), purchaseReturnRepository: new PgPurchaseReturnRepository(runtime),
+    stockTransferRepository: new PgStockTransferRepository(runtime),
     requisitionRepository: new PgRequisitionRepository(runtime), stockCountRepository: new PgStockCountRepository(runtime),
     recipeRepository: new PgRecipeRepository(runtime), productionRepository: new PgProductionRepository(runtime),
     wastageRepository: new PgWastageRepository(runtime), inventorySettingsRepository: new PgInventorySettingsRepository(runtime),

@@ -36,6 +36,10 @@ const REQUIRES: Readonly<Record<string, readonly string[]>> = {
   'po.manage': ['po.view'],
   'receipt.view': ['supplier.view', 'item.view', 'location.view', 'pack_variant.view'],
   'receipt.create': ['receipt.view', 'po.view'],
+  // Mahir 4.3 (mahir-4.3-purchase-demand-return-contract.md B-6, PKQ-140, PKQ-145).
+  'purchase.demand.view': ['item.view', 'location.view'],
+  'purchase.demand.create': ['purchase.demand.view'],
+  'purchase.return': ['receipt.view', 'purchase.view'],
   'location.manage': ['location.view'],
   'stock.view': ['location.view', 'item.view'],
   'stock.opening': ['stock.view'],
@@ -125,6 +129,10 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = Object.freeze
   p('Purchase orders', 'po.manage', 'Create, edit, cancel and close purchase orders'),
   p('Receiving', 'receipt.view', 'List and open goods receipts'),
   p('Receiving', 'receipt.create', 'Receive goods (direct or against a PO)'),
+  // Mahir 4.3 (contract D-3, D-13; PKQ-140, PKQ-145): purchase.return works only for Owner and Manager logins (O-14).
+  p('Purchase demands', 'purchase.demand.view', 'List and open purchase demands'),
+  p('Purchase demands', 'purchase.demand.create', 'Write a purchase demand; cancel own demand while nothing is ordered or rejected'),
+  p('Purchase returns', 'purchase.return', 'Return goods of a receipt to the supplier (works only for Owner and Manager logins)'),
   p('Locations', 'location.view', 'List stock locations'),
   p('Locations', 'location.manage', 'Create and edit locations (not active status)'),
   p('Locations', 'location.deactivate', "Change a location's active status", true),
@@ -215,6 +223,18 @@ export const OWNER_ONLY_CODES: ReadonlySet<string> = new Set(PERMISSION_CATALOG.
 export const GRANTABLE_CODES: readonly string[] = Object.freeze(ALL_PERMISSION_CODES.filter(code => !OWNER_ONLY_CODES.has(code)));
 const KNOWN_CODES: ReadonlySet<string> = new Set(ALL_PERMISSION_CODES);
 
+/**
+ * Mahir 4.3 O-14 (PKQ-145 "Sirf Owner aur Manager"): codes only an Owner or a Manager can ever hold. Seeded to the
+ * Manager; the matrix refuses them for another role and a GRANT override for another role's user (400
+ * MANAGER_ONLY_PERMISSION); effectivePermissions drops them for every other role, whatever is stored. The database
+ * repeats the rule (purchase_return.created_role). To make one an ordinary grantable code, remove it from this list.
+ */
+export const OWNER_MANAGER_ONLY_CODES: ReadonlySet<string> = new Set(['purchase.return']);
+
+export function isOwnerManagerOnly(code: string): boolean {
+  return OWNER_MANAGER_ONLY_CODES.has(code);
+}
+
 export const EDITABLE_ROLES = ['MANAGER', 'STORE_KEEPER', 'KITCHEN', 'CASHIER', 'STATION'] as const;
 export type EditableRole = typeof EDITABLE_ROLES[number];
 export const OVERRIDE_EFFECTS = ['GRANT', 'DENY'] as const;
@@ -297,12 +317,18 @@ export const STORE_KEEPER_COUNT_CODES: readonly string[] = Object.freeze(['item.
 /** Store Keeper starting permissions for wastage (Mahir 5.5, seeded by migration 202612310070_inventory_wastage, PKQ-111). */
 export const STORE_KEEPER_WASTAGE_CODES: readonly string[] = Object.freeze(['item.view', 'location.view', 'wastage.view', 'wastage.record']);
 
+/** Store Keeper starting permissions for purchase demands (Mahir 4.3, seeded by migration 202612310350, PKQ-140). */
+export const STORE_KEEPER_PURCHASE_DEMAND_CODES: readonly string[] = Object.freeze([
+  'item.view', 'location.view', 'purchase.demand.view', 'purchase.demand.create',
+]);
+
 /**
- * Store Keeper starting permissions (ADR-0019 OQ-5): what the S2, S3 and
- * Mahir 5.5 migrations seed together, in catalog order.
+ * Store Keeper starting permissions (ADR-0019 OQ-5): what the S2, S3,
+ * Mahir 5.5 and Mahir 4.3 migrations seed together, in catalog order.
  */
 export const STORE_KEEPER_STARTING_CODES: readonly string[] = Object.freeze(
-  inCatalogOrder([...STORE_KEEPER_DEMAND_CODES, ...STORE_KEEPER_COUNT_CODES, ...STORE_KEEPER_WASTAGE_CODES]),
+  inCatalogOrder([...STORE_KEEPER_DEMAND_CODES, ...STORE_KEEPER_COUNT_CODES, ...STORE_KEEPER_WASTAGE_CODES,
+    ...STORE_KEEPER_PURCHASE_DEMAND_CODES]),
 );
 
 /**
@@ -351,7 +377,8 @@ export function defaultRolePermissions(role: string): readonly string[] {
 /**
  * Effective = (role permissions ∪ GRANT) − DENY, then codes whose required
  * codes are not all effective are dropped, repeatedly; Owner always has every
- * code. Owner-only codes are never effective for anyone else, whatever is stored.
+ * code. Owner-only codes are never effective for anyone else, whatever is stored;
+ * Owner-and-Manager-only codes (Mahir 4.3 O-14) never for a role other than MANAGER.
  * A STATION user keeps only kds.* codes, whatever the matrix or an override
  * says (ADR-0023 D-01, pos-2-contract.md 4.3 point 1). A user still holding
  * the retired PURCHASER role (Purchaser module removed, owner 2026-12-15) has
@@ -364,5 +391,6 @@ export function effectivePermissions(role: string, rolePermissions: Iterable<str
   const list = [...overrides];
   for (const override of list) if (override.effect === 'GRANT') result.add(override.code);
   for (const override of list) if (override.effect === 'DENY') result.delete(override.code);
-  return closeUnderRequirements([...result].filter(code => !OWNER_ONLY_CODES.has(code) && (role !== 'STATION' || isStationCode(code))));
+  return closeUnderRequirements([...result].filter(code => !OWNER_ONLY_CODES.has(code) && (role !== 'STATION' || isStationCode(code))
+    && (role === 'MANAGER' || !OWNER_MANAGER_ONLY_CODES.has(code))));
 }

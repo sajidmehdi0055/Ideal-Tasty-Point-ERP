@@ -585,3 +585,25 @@ GRANT SELECT, INSERT (id, branch_id, order_id, old_area_id, new_area_id, old_are
   old_address, new_address, reason, corrected_by) ON pos_order_delivery_correction TO :"runtime_role";
 GRANT UPDATE (delivery_area_id, area_delivery_charge, delivery_address) ON pos_order TO :"runtime_role";
 GRANT INSERT (correction_id) ON pos_delivery_charge_change TO :"runtime_role";
+-- Mahir parity slice 4.3 (migration 202612310350_inventory_purchase_demand_return,
+-- docs/engineering/mahir-4.3-purchase-demand-return-contract.md 4.9). Demands, their lines, cancels, rejections,
+-- PO links, returns, their lines and both audit tables are insert-only. Stamped by triggers (no grant):
+-- created_role, cancelled_role, rejected_role, rejected_quantity_base, return_date, base_quantity, actor_role,
+-- created_at, occurred_at. No UPDATE, DELETE or TRUNCATE on any 4.3 table.
+GRANT SELECT ON purchase_demand, purchase_demand_line, purchase_demand_cancel, purchase_demand_line_rejection,
+  purchase_demand_order_link, purchase_demand_line_progress, purchase_demand_audit, purchase_return, purchase_return_line,
+  purchase_return_audit TO :"runtime_role";
+GRANT INSERT (id, branch_id, demand_number, location_id, needed_by, note, created_by, request_key, request_hash) ON purchase_demand TO :"runtime_role";
+GRANT INSERT (id, purchase_demand_id, branch_id, line_no, item_id, brand_id, pack_variant_id, quantity, conversion_factor, quantity_base, note)
+  ON purchase_demand_line TO :"runtime_role";
+GRANT INSERT (purchase_demand_id, branch_id, reason, cancelled_by) ON purchase_demand_cancel TO :"runtime_role";
+GRANT INSERT (id, demand_line_id, branch_id, reason, rejected_by) ON purchase_demand_line_rejection TO :"runtime_role";
+GRANT INSERT (id, demand_line_id, branch_id, purchase_order_id, purchase_order_line_id, quantity_base, created_by)
+  ON purchase_demand_order_link TO :"runtime_role";
+GRANT INSERT (id, branch_id, return_number, goods_receipt_id, purchase_bill_id, supplier_id, location_id, goods_amount, discount_amount,
+  tax_amount, return_value, created_by, request_key, request_hash) ON purchase_return TO :"runtime_role";
+GRANT INSERT (id, purchase_return_id, branch_id, line_no, goods_receipt_line_id, item_id, pack_quantity, goods_amount, discount_amount,
+  tax_amount, return_value, cost_value, reason, stock_movement_id) ON purchase_return_line TO :"runtime_role";
+GRANT INSERT (id, purchase_demand_id, branch_id, actor_id, action, demand_line_id, after_data) ON purchase_demand_audit TO :"runtime_role";
+GRANT INSERT (id, purchase_return_id, branch_id, actor_id, action, after_data) ON purchase_return_audit TO :"runtime_role";
+GRANT INSERT (purchase_return_line_id) ON item_cost_history TO :"runtime_role";
