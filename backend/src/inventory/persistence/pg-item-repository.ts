@@ -10,6 +10,8 @@ import {
 } from '../domain/item-levels.js';
 import { toPage, withoutCursorText, type Page } from '../domain/paging.js';
 import { fieldOf } from '../../platform/pg-errors.js';
+import { COST_HISTORY_COLUMNS, COST_HISTORY_FROM } from './cost-history-sql.js';
+import { formatReturnNumber } from '../domain/purchase-return.js';
 import { itemLevelsCtes, LEVELS_COLUMNS, type LevelsColumns } from './item-cost.js';
 import { syncStockAlertState } from './store-levels.js';
 import { pgItemCategoryRepository } from './pg-item-category-repository.js';
@@ -374,15 +376,8 @@ export class PgItemRepository implements ItemRepository {
     if (item.rowCount === 0) return null;
     const cursor = query.cursor ?? null;
     const result = await db.query<Omit<CostHistoryRow, 'created_at'> & { created_at: Date; created_at_text: string }>(
-      `SELECT h.id, h.source, h.created_at, h.created_at::text AS created_at_text, gr.id AS receipt_id,
-              to_char(gr.receipt_date, 'YYYY-MM-DD') AS receipt_date, sm.name AS supplier_name,
-              h.stock_before::text AS stock_before, h.avg_before::text AS avg_before, h.quantity::text AS quantity,
-              h.line_value::text AS line_value, h.avg_after::text AS avg_after, u.display_name AS actor_name
-       FROM item_cost_history h
-       LEFT JOIN goods_receipt_line l ON l.id = h.goods_receipt_line_id
-       LEFT JOIN goods_receipt gr ON gr.id = l.goods_receipt_id
-       LEFT JOIN supplier_master sm ON sm.id = gr.supplier_id
-       LEFT JOIN app_user u ON u.id::text = h.actor_id
+      `SELECT ${COST_HISTORY_COLUMNS}
+       FROM ${COST_HISTORY_FROM}
        WHERE h.branch_id = $1 AND h.item_id = $2
          AND ($3::timestamptz IS NULL OR (h.created_at, h.id) < ($3::timestamptz, $4::uuid))
        ORDER BY h.created_at DESC, h.id DESC
@@ -390,7 +385,12 @@ export class PgItemRepository implements ItemRepository {
       [auth.branchId, id, cursor?.[0] ?? null, cursor?.[1] ?? null, query.limit + 1],
     );
     return toPage(result.rows, query.limit, row => [row.created_at_text, row.id],
-      row => ({ ...withoutCursorText(row), created_at: row.created_at.toISOString() }));
+      row => ({
+        ...withoutCursorText(row), created_at: row.created_at.toISOString(),
+        // A return's receipt is the receiving it came from, not its own date.
+        receipt_date: row.source === 'PURCHASE_RETURN' ? null : row.receipt_date,
+        return_number: row.return_number === null ? null : formatReturnNumber(row.return_number),
+      }));
   }
 
   /**

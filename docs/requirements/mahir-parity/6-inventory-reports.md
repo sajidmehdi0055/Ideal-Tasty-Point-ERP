@@ -2,7 +2,7 @@
 
 Source: read-only review of Mahir RMS on 2026-12-20 (two passes; the second opened the result tables of the five reports marked ✔). Features only, our own words; no Mahir code, text, picture or data. Roadmap: [ERP-ROADMAP](../../engineering/ERP-ROADMAP.md) section 4a, Phase 6.
 
-Status: screen list (step 1) and design of slice 6.1 (step 2, Design artifact "Phase 6.1: Stock value aur average cost history design", https://claude.ai/artifact/NBZV2RhyzRr79LJqYwYE4w). **Waiting for the owner's OK. No code yet.** This file replaces the draft of the same name on the unmerged branch `feat/mahir-6-inventory-reports`.
+Status: screen list (step 1) and design of slice 6.1 (step 2, Design artifact "Phase 6.1: Stock value aur average cost history design", https://claude.ai/artifact/NBZV2RhyzRr79LJqYwYE4w). **Design approved by the owner on 2026-12-20 (PKQ-154); build contract [mahir-6.1-stock-value-contract.md](../../engineering/mahir-6.1-stock-value-contract.md).** This file replaces the draft of the same name on the unmerged branch `feat/mahir-6-inventory-reports`.
 
 Phase 6 is read-only: no report changes stock, cost or a bill.
 
@@ -35,7 +35,7 @@ Not in Phase 6: Stock need to be issued, Department issuance status (4.5). Done 
 
 Rules proposed:
 
-- **V-1** Rate = the weighted average (PKQ-119), else the default price, else "no rate": the rule of 4.1 D-13, so the total equals the Item Master's stock value. The average is one per item for the branch, not per location.
+- **V-1** Rate = the weighted average (PKQ-119), else the default price, else "no rate": the rule of 4.1 D-13 on the Item Master. (Corrected while writing the contract: the two totals differ when an item is minus at one place, see the contract D-3.) The average is one per item for the branch, not per location.
 - **V-2** Minus stock and lines without a rate have no value; the page says how many were left out.
 - **V-3** Goods in transit are a line of their own ("Raaste mein"), because 4.1 counts them in the branch stock.
 - **V-4** "As of" a day: quantities from the ledger up to that day's end, and the average in force at that moment (`item_cost_history`).
@@ -54,11 +54,11 @@ The per-item history on the Item page (4.1) stays; both use one query.
 
 ## Points the 6.1 contract must settle
 
-1. Reuse `itemLevelsCtes` / `readItemUnitCosts`; per-location values are rounded per line, so a rounding rule must keep the total equal to the Item Master.
+1. Reuse of the 4.1 cost rule; per-location values are rounded per line.
 2. Goods in transit as of a past day: `inventory_item_in_transit` gives only the present.
 3. The default price has no dated history: for a past day it is today's default price, and the page must say so.
 4. Batch (WIP) items have no average from receipts; without a default price they read "no rate". Valuing them from the batch recipe would change the 4.1 value as well, so it is not part of 6.1.
-5. What a "day end" is: Q-2.
+5. What a "day end" is: Q-2, answered.
 6. Speed with a year of ledger rows (ADR-0021).
 
 ## Result columns of the later reports (read ✔, for their own slices)
@@ -73,7 +73,7 @@ The other reports' filters are in the Project doc `claude/PHASE-6-INVENTORY-REPO
 
 | No. | Question | Recommended | Answer |
 |---|---|---|---|
-| Q-1 | Mahir shows selling price and possible profit per stock item. Our raw items have no selling price. Leave these columns out? | Leave out; profit per dish comes in Food cost (6.5) | open |
-| Q-2 | What is a "day" in the stock reports? | The restaurant's day, from day start to day close | open |
+| Q-1 | Mahir shows selling price and possible profit per stock item. Our raw items have no selling price. Leave these columns out? | Leave out; profit per dish comes in Food cost (6.5) | Leave out (PKQ-154) |
+| Q-2 | What is a "day" in the stock reports? | The restaurant's day, from day start to day close | The calendar day, 12 to 12 (PKQ-154); may become a setting later |
 
 Asked later, with their slices: who sees food cost and margin, target food cost %, which price comes first (6.5); variance limit (6.6).
