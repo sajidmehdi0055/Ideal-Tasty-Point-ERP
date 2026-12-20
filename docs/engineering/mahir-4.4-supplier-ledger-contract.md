@@ -117,3 +117,8 @@ Must pass unchanged: 4.1, 4.2, 4.3, 1.8 / 1.10 / 1.11 (approver), POS report, pe
 
 - **Backend:** `backend/**`, `docs/reference/*` (regenerate), `backend/README.md`. New: `inventory/domain/supplier-ledger.ts`, `supplier-ledger-events.ts`, `application/supplier-ledger-{service,repository}.ts`, `persistence/{supplier-ledger.ts,pg-supplier-ledger-repository.ts}`, `api/supplier-ledger-routes.ts`. The migration changes only through the Architect / Master.
 - **Frontend:** `frontend/**`. New: `features/purchasing/supplier-ledger/`. It codes against section 5 and mocks it until the backend is ready.
+
+## 11. Build and review record (Part A)
+
+Built: backend 96bda12e, frontend 180f7490; fixes ae388130, 1df9f040; latest main merged e0c2372b. Reviews (two separate, money): QA FAIL on 96bda12e (2 MAJOR display/wording, 4 MINOR), Security / Review PASS WITH NOTES (2 MINOR, 5 NOTE); all MAJOR / MINOR fixed, NOTE 3 fixed, NOTES 4–7 accepted (balances list speed at 20k+20k lines, landed cost derivable from shares as per 4.2, Accountant gets "Day closed", old typo dates now refused below 2000). Combined re-check of the fixes on e0c2372b: PASS. Full suites on e0c2372b: backend typecheck, lint, 183 files / 2803 tests, build; frontend typecheck, lint, 174 files / 2095 tests, build: all passed. Upgrade: re-run `runtime-grants.sql` after the migration (README).
+Open for later: O-1 a receiving cheque marked cleared by mistake cannot be undone (confirm step shown); Parts B and C.
