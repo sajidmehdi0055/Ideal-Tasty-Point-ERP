@@ -4,6 +4,10 @@
 - Source: read-only review of the restaurant's own Mahir RMS account (app.mahirrms.com, version 2.134), 2026-12-17. The owner logged in himself; nothing was saved or changed in Mahir. Full notes: Claude Doc "Mahir RMS ka screen-by-screen analysis" (https://claude.ai/artifact/8eCyjD8BbgrMgob1enXbzT).
 - Rule: features only. Do not copy Mahir's code, name, logo, help text or images. Do not copy customer names or phone numbers from Mahir into the repository.
 
+## Screen-level audit (2026-12-20)
+
+Every menu screen of Mahir against what is on main: [mahir-screen-audit-2026-12-20.md](mahir-screen-audit-2026-12-20.md). It refreshes the "Ours" and "Work" columns of the table below, which describe main at 46dffdc (2026-12-17), and lists ten Mahir features that have no place in the roadmap yet.
+
 ## Facts from the review
 
 - About 110 pages, 575 settings, 453 user rights in 4 groups, 9 voucher types, 24 WhatsApp templates.

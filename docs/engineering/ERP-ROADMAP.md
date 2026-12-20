@@ -157,3 +157,5 @@ Record: [2026-12-17-mahir-a-to-z-parity.md](../decisions/2026-12-17-mahir-a-to-z
 Note 2026-12-17: the Mahir parity phases (section 4a) now plan the branch in the database (PKQ-93; branch screens still later) and a QR menu (Phase 3); the other items below stay unplanned.
 
 Branch switching in the UI, barcode / QR, Figma-to-code synchronisation for every screen, CTI / call integration. They enter the roadmap only by owner decision.
+
+Note 2026-12-20: the Mahir screen audit ([mahir-screen-audit-2026-12-20.md](../requirements/mahir-parity/mahir-screen-audit-2026-12-20.md), section 11) found ten Mahir features with no place in the phases of section 4a: direct ingredient sale, catch weight items, supplier category, sub areas, approval chains, third-party settlements and integrations, menu search, help assistant, the two "how it flows" charts and the what's-new list. Not planned; each needs an owner decision (PKQ-153).
