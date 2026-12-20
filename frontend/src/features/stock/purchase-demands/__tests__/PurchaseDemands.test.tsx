@@ -37,6 +37,7 @@ beforeEach(() => {
   vi.mocked(purchasingApi.listBrands).mockResolvedValue(BRANDS as never);
   vi.mocked(uomApi.listUoms).mockResolvedValue(UOMS);
   vi.mocked(api.createPurchaseDemand).mockResolvedValue(demand());
+  vi.mocked(api.getPurchaseDemandItemLevels).mockResolvedValue([]);
 });
 
 afterEach(() => {
@@ -62,12 +63,10 @@ describe('storeLocations', () => {
 });
 
 describe('New purchase demand form (F-2)', () => {
-  it('shows stock, reorder level and suggested from the item (stock.view), no price, and saves with one Idempotency-Key', async () => {
-    vi.mocked(itemsApi.getItem).mockResolvedValue({
-      ...RICE,
-      reorder_qty: '100.000000',
-      levels: { store_stock: '40.000000', branch_stock: '40', status: 'REORDER', suggested_qty: '160.000000', last_rate: '9000' },
-    });
+  it('shows stock, reorder level and suggested of the item (item-levels), no price, and saves with one Idempotency-Key', async () => {
+    vi.mocked(api.getPurchaseDemandItemLevels).mockResolvedValue([
+      { item_id: RICE.id, base_uom: 'kg', store_stock: '40.000000', reorder_qty: '100.000000', suggested_qty: '160.000000' },
+    ]);
     const { dialog, onCreated } = renderForm(KEEPER_WITH_STOCK);
     await waitFor(() => expect(within(dialog).getByRole('combobox', { name: /Store/ })).toBeEnabled());
     await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: /Store/ }), 'loc-main');
@@ -77,8 +76,8 @@ describe('New purchase demand form (F-2)', () => {
     await waitFor(() => expect(levels).toHaveTextContent('Stock abhi 40 kg'));
     expect(levels).toHaveTextContent('Reorder level 100 kg');
     expect(levels).toHaveTextContent('Suggested 160 kg');
-    expect(dialog).not.toHaveTextContent('9,000');
-    expect(itemsApi.getItem).toHaveBeenCalledWith('item-rice', { levels: true });
+    expect(api.getPurchaseDemandItemLevels).toHaveBeenCalledWith(['item-rice']);
+    expect(itemsApi.getItem).not.toHaveBeenCalled();
 
     const line = within(dialog).getByRole('group', { name: /Basmati Rice/ });
     await waitFor(() => expect(within(line).getByRole('combobox', { name: /Brand \/ pack/ })).toBeEnabled());
@@ -92,14 +91,35 @@ describe('New purchase demand form (F-2)', () => {
     expect(key).toMatch(/^[A-Za-z0-9_-]{1,128}$/);
   });
 
-  it('without stock.view or pack_variant.view: no stock figures, base unit only, and nothing extra is read', async () => {
+  it('Store Keeper without stock.view (PKQ-146): sees the levels of the items on the form; without pack_variant.view, base unit only', async () => {
+    vi.mocked(api.getPurchaseDemandItemLevels).mockResolvedValue([
+      { item_id: GHEE.id, base_uom: 'kg', store_stock: '4.000000', reorder_qty: null, suggested_qty: '12.000000' },
+    ]);
     const { dialog } = renderForm(KEEPER);
     await addItem(dialog, 'gh', 'Ghee');
-    expect(within(dialog).queryByTestId(`levels-${GHEE.id}`)).not.toBeInTheDocument();
+    const levels = await within(dialog).findByTestId(`levels-${GHEE.id}`);
+    await waitFor(() => expect(levels).toHaveTextContent('Stock abhi 4 kg'));
+    expect(levels).toHaveTextContent('Reorder level —');
+    expect(levels).toHaveTextContent('Suggested 12 kg');
+    expect(api.getPurchaseDemandItemLevels).toHaveBeenCalledWith([GHEE.id]);
     expect(itemsApi.getItem).not.toHaveBeenCalled();
     expect(purchasingApi.listPackVariants).not.toHaveBeenCalled();
     expect(within(dialog).getByText(/needs the “List pack variants” permission/)).toBeInTheDocument();
     expect(within(dialog).getByRole('textbox', { name: 'Qty (kg)' })).toBeInTheDocument();
+  });
+
+  it('says so when the stock figures cannot be loaded', async () => {
+    vi.mocked(api.getPurchaseDemandItemLevels).mockRejectedValue(new ApiError(500, 'INTERNAL_ERROR', 'boom'));
+    const { dialog } = renderForm(KEEPER);
+    await addItem(dialog, 'gh', 'Ghee');
+    expect(await within(dialog).findByText('Stock figures could not be loaded.')).toBeInTheDocument();
+  });
+
+  it('without stock.view or purchase.demand.create: no stock figures and nothing extra is read', async () => {
+    const { dialog } = renderForm(['purchase.demand.view', 'item.view', 'location.view']);
+    await addItem(dialog, 'gh', 'Ghee');
+    expect(within(dialog).queryByTestId(`levels-${GHEE.id}`)).not.toBeInTheDocument();
+    expect(api.getPurchaseDemandItemLevels).not.toHaveBeenCalled();
   });
 
   it('checks store, quantity and duplicate items before sending', async () => {
@@ -118,7 +138,12 @@ describe('New purchase demand form (F-2)', () => {
 
   it('shows a server refusal on its line', async () => {
     vi.mocked(api.createPurchaseDemand).mockRejectedValue(
-      new ApiError(400, 'INVALID_DEMAND', 'lines[0]: item is inactive', undefined, { error: 'INVALID_DEMAND', reason: 'ITEM_INACTIVE' }),
+      new ApiError(400, 'INVALID_DEMAND', 'An inactive item cannot be put on a demand', undefined, {
+        error: 'INVALID_DEMAND',
+        reason: 'ITEM_INACTIVE',
+        line_index: 0,
+        item_id: GHEE.id,
+      }),
     );
     const { dialog } = renderForm(KEEPER);
     await waitFor(() => expect(within(dialog).getByRole('combobox', { name: /Store/ })).toBeEnabled());
@@ -128,6 +153,21 @@ describe('New purchase demand form (F-2)', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save demand' }));
     const line = within(dialog).getByRole('group', { name: /Ghee/ });
     expect(await within(line).findByText(/\(400 · INVALID_DEMAND\)/)).toBeInTheDocument();
+  });
+});
+
+describe('New purchase demand form: idempotency conflict', () => {
+  it('explains a reused Idempotency-Key (409 IDEMPOTENCY_CONFLICT)', async () => {
+    vi.mocked(api.createPurchaseDemand).mockRejectedValue(
+      new ApiError(409, 'IDEMPOTENCY_CONFLICT', 'Idempotency-Key was already used with a different demand'),
+    );
+    const { dialog } = renderForm(KEEPER);
+    await waitFor(() => expect(within(dialog).getByRole('combobox', { name: /Store/ })).toBeEnabled());
+    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: /Store/ }), 'loc-main');
+    await addItem(dialog, 'gh', 'Ghee');
+    await userEvent.type(within(dialog).getByRole('textbox', { name: 'Qty (kg)' }), '5');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save demand' }));
+    expect(await within(dialog).findByText(/already saved a demand with other details/)).toBeInTheDocument();
   });
 });
 

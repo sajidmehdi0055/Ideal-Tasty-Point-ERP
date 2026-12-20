@@ -34,6 +34,14 @@ export const OIL_LINE = demandLine('oil', {
   open_packs: '4.000000',
   levels: { store_stock: '20.000000', reorder_qty: '48.000000', suggested_qty: '44.000000' },
   last_supplier: { id: 'sup-1', name: 'Al-Rehman Traders' },
+  last_pack: {
+    brand_id: 'brand-dalda',
+    brand_name: 'Dalda',
+    pack_variant_id: 'pack-oil-tin',
+    pack_uom_name: 'Tin',
+    conversion_factor: '16.000000',
+    active: true,
+  },
   last_rate: '5400.000000',
 });
 

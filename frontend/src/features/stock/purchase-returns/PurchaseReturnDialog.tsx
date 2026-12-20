@@ -192,7 +192,7 @@ export function PurchaseReturnDialog({ receiptId, onSaved, onClose }: PurchaseRe
       case 'RECEIPT_HAS_NO_BILL':
         setFormError(`This receipt has no purchase bill, so it cannot be returned. ${suffix}`);
         return;
-      case 'IDEMPOTENCY_KEY_REUSED':
+      case 'IDEMPOTENCY_CONFLICT':
         setFormError(`This form already saved a return with other details. Close it and check the returns list before saving again. ${suffix}`);
         return;
       case 'GOODS_RECEIPT_NOT_FOUND':

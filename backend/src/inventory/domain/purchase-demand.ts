@@ -51,7 +51,7 @@ export const purchaseDemandListQuerySchema = z.object({
 );
 export type PurchaseDemandListQuery = z.infer<typeof purchaseDemandListQuerySchema>;
 
-/** O-1 (PKQ-146 pending): GET …/purchase-demands/item-levels?item_ids=a,b (at most 100 ids). */
+/** O-1 (PKQ-146 confirmed): GET …/purchase-demands/item-levels?item_ids=a,b (at most 100 ids). */
 export const demandItemLevelsQuerySchema = z.object({
   item_ids: z.string().transform(value => value.split(',').map(part => part.trim()))
     .pipe(z.array(z.uuid()).min(1).max(MAX_PURCHASE_DEMAND_LINES)),
@@ -83,7 +83,7 @@ export function demandNumberOf(search: string): string | null {
 }
 
 /**
- * O-1 (PKQ-146, recommended default, owner answer pending): who sees Stock abhi / Reorder level / Suggested on the
+ * O-1 (PKQ-146, confirmed by the owner): who sees Stock abhi / Reorder level / Suggested on the
  * demand form and detail. Any one of these codes is enough. To show them only with a general stock view, keep
  * 'stock.view' alone here.
  */
@@ -98,9 +98,9 @@ export interface DemandLineRejection { quantity_base: string; reason: string; by
 export interface PurchaseDemandLineView {
   id: string;
   line_no: number;
-  item: { id: string; code: string; name: string; base_uom: string };
+  item: { id: string; item_code: string; item_name: string; base_uom: string };
   brand: { id: string; name: string } | null;
-  pack: { id: string; uom_name: string; conversion_factor: string; active: boolean } | null;
+  pack: { id: string; pack_uom_name: string; conversion_factor: string; active: boolean } | null;
   quantity: string;
   /** The pack unit's name, or the item's base unit. */
   unit_label: string;

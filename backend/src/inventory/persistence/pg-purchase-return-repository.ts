@@ -60,9 +60,9 @@ interface LabelColumns {
   pack_uom_name: string; conversion_factor: string;
 }
 const labelled = (row: LabelColumns) => ({
-  item: { id: row.item_id, code: row.item_code, name: row.item_name, base_uom: row.base_uom },
+  item: { id: row.item_id, item_code: row.item_code, item_name: row.item_name, base_uom: row.base_uom },
   brand: { id: row.brand_id, name: row.brand_name },
-  pack: { id: row.pack_variant_id, uom_name: row.pack_uom_name, conversion_factor: row.conversion_factor },
+  pack: { id: row.pack_variant_id, pack_uom_name: row.pack_uom_name, conversion_factor: row.conversion_factor },
 });
 
 /** 5.3: a return of the branch with its lines, cost (removed by the service without item.cost.view) and the bill's net after it. */

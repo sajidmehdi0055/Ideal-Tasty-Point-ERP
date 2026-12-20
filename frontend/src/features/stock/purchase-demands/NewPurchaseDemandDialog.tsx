@@ -6,7 +6,6 @@ import { useCan, useCurrentUser } from '../../../lib/auth';
 import { addDays, formatQuantity, karachiToday, unitLabel } from '../../../lib/format';
 import { newIdempotencyKey } from '../../../lib/idempotency';
 import { INACTIVE_MASTER_MESSAGES } from '../../../lib/inactive-masters';
-import { getItem } from '../../items/api';
 import type { Item } from '../../items/types';
 import { packOptionsFor, usePackCatalog } from '../../purchasing/lookups';
 import { listLocations } from '../api';
@@ -14,7 +13,7 @@ import { codeSuffix, describeStockError } from '../format';
 import { ItemPicker } from '../ledger/ItemPicker';
 import { checkPositiveDecimal, lineIndexFromMessage } from '../receiving/helpers';
 import type { StockLocation } from '../types';
-import { createPurchaseDemand } from './api';
+import { createPurchaseDemand, getPurchaseDemandItemLevels } from './api';
 import {
   MAX_PURCHASE_DEMAND_LINE_NOTE_CHARS,
   MAX_PURCHASE_DEMAND_LINES,
@@ -87,11 +86,6 @@ export function storeLocations(locations: StockLocation[]): StockLocation[] {
   );
 }
 
-function levelsOf(item: Item): DemandLineLevels | null {
-  if (!item.levels) return null;
-  return { store_stock: item.levels.store_stock, reorder_qty: item.reorder_qty ?? null, suggested_qty: item.levels.suggested_qty };
-}
-
 interface NewPurchaseDemandDialogProps {
   prefill?: DemandPrefillLine[] | undefined;
   onCreated: (demand: PurchaseDemandView) => void;
@@ -103,12 +97,14 @@ interface NewPurchaseDemandDialogProps {
  * location, an optional needed-by date, a note, and 1–100 lines (item,
  * optional brand / pack, quantity, note). No rate — the rate belongs to the
  * PO. A saved demand is never edited. Stock / reorder level / suggested are
- * shown for holders of `stock.view` (read from the item, no price).
+ * shown for the items on the form to holders of `stock.view` or
+ * `purchase.demand.create` (PKQ-146; `…/purchase-demands/item-levels`, no price).
  */
 export function NewPurchaseDemandDialog({ prefill, onCreated, onClose }: NewPurchaseDemandDialogProps) {
   const can = useCan();
   const user = useCurrentUser();
-  const canLevels = can('stock.view');
+  // PKQ-146 (owner confirmed): the demand's writer sees the levels of the items on the form, no price.
+  const canLevels = can('stock.view') || can('purchase.demand.create');
   const catalog = usePackCatalog(can('pack_variant.view'));
   const catalogData = catalog.state.status === 'live' ? catalog.state.data : null;
   const [today] = useState(() => karachiToday());
@@ -168,8 +164,14 @@ export function NewPurchaseDemandDialog({ prefill, onCreated, onClose }: NewPurc
   }
 
   function loadLevels(key: string, itemId: string) {
-    getItem(itemId, { levels: true })
-      .then(item => setLines(current => current.map(line => (line.key === key ? { ...line, levels: levelsOf(item) } : line))))
+    getPurchaseDemandItemLevels([itemId])
+      .then(rows => {
+        const row = rows.find(entry => entry.item_id === itemId);
+        const levels: DemandLineLevels | null = row
+          ? { store_stock: row.store_stock, reorder_qty: row.reorder_qty, suggested_qty: row.suggested_qty }
+          : null;
+        setLines(current => current.map(line => (line.key === key ? { ...line, levels } : line)));
+      })
       .catch(() => setLines(current => current.map(line => (line.key === key ? { ...line, levels: 'error' } : line))));
   }
 
@@ -223,7 +225,8 @@ export function NewPurchaseDemandDialog({ prefill, onCreated, onClose }: NewPurc
       return;
     }
     const suffix = codeSuffix(error);
-    const index = lineIndexFromMessage(error.message);
+    const detailIndex = error.details?.line_index;
+    const index = typeof detailIndex === 'number' ? detailIndex : lineIndexFromMessage(error.message);
     const line = index === null ? undefined : lines[index];
     if (error.code === 'INVALID_DEMAND') {
       const reason = typeof error.details?.reason === 'string' ? error.details.reason : '';
@@ -245,7 +248,7 @@ export function NewPurchaseDemandDialog({ prefill, onCreated, onClose }: NewPurc
       setFormError(`${error.message} ${suffix}`);
       return;
     }
-    if (error.code === 'IDEMPOTENCY_KEY_REUSED') {
+    if (error.code === 'IDEMPOTENCY_CONFLICT') {
       setFormError(`This form already saved a demand with other details. Close it and check the demands list before saving again. ${suffix}`);
       return;
     }

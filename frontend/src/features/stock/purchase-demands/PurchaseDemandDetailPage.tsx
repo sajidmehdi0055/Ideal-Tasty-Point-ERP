@@ -40,12 +40,49 @@ export function lineStatus(line: Pick<PurchaseDemandLine, 'ordered_base' | 'reje
 
 const isOpenLine = (line: PurchaseDemandLine) => isPositiveQuantity(line.open_base);
 
-/** The packs the PO line starts with: the open remainder in the demand's packs (D-4), whole packs. */
-function openPacks(line: PurchaseDemandLine): string {
-  if (!line.pack) return '';
-  const packs = line.open_packs ? parseQuantity(line.open_packs) : null;
+interface PrefillPack {
+  brandId: string;
+  brandName: string;
+  packId: string;
+  packUomName: string;
+  factor: string;
+  /** The demand's own pack (its open_packs apply) rather than the item's last one. */
+  own: boolean;
+}
+
+/**
+ * D-4: the PO line starts with the demand line's brand / pack, else the item's
+ * last one when still active (`last_pack`, po.view); null = chosen in the dialog.
+ */
+function prefillPack(line: PurchaseDemandLine): PrefillPack | null {
+  if (line.pack) {
+    return {
+      brandId: line.brand?.id ?? '',
+      brandName: line.brand?.name ?? '',
+      packId: line.pack.id,
+      packUomName: line.pack.pack_uom_name,
+      factor: line.pack.conversion_factor,
+      own: true,
+    };
+  }
+  const last = line.last_pack;
+  if (!last?.active) return null;
+  return {
+    brandId: last.brand_id,
+    brandName: last.brand_name,
+    packId: last.pack_variant_id,
+    packUomName: last.pack_uom_name,
+    factor: last.conversion_factor,
+    own: false,
+  };
+}
+
+/** The packs the PO line starts with: the open remainder in the chosen packs (D-4), whole packs. */
+function openPacks(line: PurchaseDemandLine, pack: PrefillPack | null): string {
+  if (!pack) return '';
+  const packs = pack.own && line.open_packs ? parseQuantity(line.open_packs) : null;
   if (packs !== null && packs > 0n) return toDecimalString(packs);
-  const whole = packsNeeded(line.open_base, line.pack.conversion_factor);
+  const whole = packsNeeded(line.open_base, pack.factor);
   return whole === null ? '' : toDecimalString(whole * 1_000_000n);
 }
 
@@ -61,22 +98,27 @@ export function draftsFor(demand: PurchaseDemandView, picked: string[], supplier
   return [...groups.entries()].map(([supplierId, lines], index) => ({
     supplier_id: supplierId,
     source_label: `From demand ${demand.demand_number} · ${suppliers.find(entry => entry.id === supplierId)?.name ?? 'supplier'} · ${index + 1} of ${total}`,
-    lines: lines.map(line => ({
-      item_id: line.item.id,
-      item_name: line.item.item_name,
-      item_code: line.item.item_code,
-      brand_id: line.brand?.id ?? '',
-      pack_variant_id: line.pack?.id ?? null,
-      pack_label: line.pack ? `${line.brand?.name ?? ''} · ${packSizeLabel(line.pack.pack_uom_name, line.pack.conversion_factor, line.item.base_uom)}` : '',
-      pack_uom_name: line.pack?.pack_uom_name,
-      ordered_quantity: openPacks(line),
-      ...(line.last_rate ? { rate: toDecimalString(parseQuantity(line.last_rate) ?? 0n) } : {}),
-      demand_line_ids: [line.id],
-      demand_label: `${demand.demand_number} · ${line.line_no}`,
-      choose_pack: !line.pack,
-      base_uom: line.item.base_uom,
-      needed_base: line.open_base,
-    })),
+    lines: lines.map(line => {
+      const pack = prefillPack(line);
+      // last_rate is per pack of the item's last pack: an estimate only when that same pack is ordered.
+      const rate = line.last_rate && line.last_pack && pack?.packId === line.last_pack.pack_variant_id ? line.last_rate : null;
+      return {
+        item_id: line.item.id,
+        item_name: line.item.item_name,
+        item_code: line.item.item_code,
+        brand_id: pack?.brandId ?? '',
+        pack_variant_id: pack?.packId ?? null,
+        pack_label: pack ? `${pack.brandName} · ${packSizeLabel(pack.packUomName, pack.factor, line.item.base_uom)}` : '',
+        pack_uom_name: pack?.packUomName,
+        ordered_quantity: openPacks(line, pack),
+        ...(rate ? { rate: toDecimalString(parseQuantity(rate) ?? 0n) } : {}),
+        demand_line_ids: [line.id],
+        demand_label: `${demand.demand_number} · ${line.line_no}`,
+        choose_pack: !pack,
+        base_uom: line.item.base_uom,
+        needed_base: line.open_base,
+      };
+    }),
   }));
 }
 
@@ -378,7 +420,7 @@ function PurchaseDemandDetail({ id }: { id: string }) {
                       ) : null}
                       {line.rejections.map(rejection => (
                         <span key={`${rejection.at}-${rejection.by_name}`} className="mt-1 block max-w-[260px] text-xs text-ink-muted" title={rejection.reason}>
-                          Rejected “{rejection.reason}” · {rejection.by_name}
+                          Rejected “{rejection.reason}”{rejection.by_name ? ` · ${rejection.by_name}` : ''}
                         </span>
                       ))}
                     </td>

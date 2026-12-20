@@ -31,7 +31,7 @@ const demandView: PurchaseDemandView = {
   id: ids.demand, demand_number: 'DM-000001', status: 'OPEN', location: { id: ids.location, name: 'Store' }, needed_by: null, note: null,
   created_by: 'keeper-1', created_by_name: 'Keeper', created_role: 'STORE_KEEPER', created_at: '2026-12-01T00:00:00Z', cancel: null,
   lines: [{
-    id: ids.demandLine, line_no: 1, item: { id: ids.item, code: 'ITM-1', name: 'Oil', base_uom: 'KG' }, brand: null, pack: null, quantity: '5.000000',
+    id: ids.demandLine, line_no: 1, item: { id: ids.item, item_code: 'ITM-1', item_name: 'Oil', base_uom: 'KG' }, brand: null, pack: null, quantity: '5.000000',
     unit_label: 'KG', conversion_factor: '1.000000', quantity_base: '5.000000', note: null, ordered_base: '0.000000', rejected_base: '0.000000',
     open_base: '5.000000', open_packs: null, rejections: [], links: [],
     levels: { store_stock: '1.000000', reorder_qty: '4.000000', suggested_qty: '3.000000' },
@@ -42,8 +42,8 @@ const demandView: PurchaseDemandView = {
 const draft: PurchaseReturnDraft = {
   receipt: { id: ids.receipt, gr_number: 'GR-000001', receipt_date: '2026-12-01', supplier: { id: 's1', name: 'Metro' }, location: { id: ids.location, name: 'Store' },
     supplier_bill_no: null, bill_total: '200.00', amount_paid: '0.00', net_balance: '200.00' },
-  lines: [{ goods_receipt_line_id: ids.grl, line_no: 1, item: { id: ids.item, code: 'ITM-1', name: 'Oil', base_uom: 'KG' }, brand: { id: 'b1', name: 'X' },
-    pack: { id: 'p1', uom_name: 'TIN', conversion_factor: '1.000000' }, pack_quantity: '2.000000', base_quantity: '2.000000', returned_pack_quantity: '0.000000',
+  lines: [{ goods_receipt_line_id: ids.grl, line_no: 1, item: { id: ids.item, item_code: 'ITM-1', item_name: 'Oil', base_uom: 'KG' }, brand: { id: 'b1', name: 'X' },
+    pack: { id: 'p1', pack_uom_name: 'TIN', conversion_factor: '1.000000' }, pack_quantity: '2.000000', base_quantity: '2.000000', returned_pack_quantity: '0.000000',
     returnable_pack_quantity: '2.000000', location_balance_base: '2.000000',
     per_pack: { rate: '100.00', discount: '0.00', tax: '0.00', charges_not_refunded: '0.00', return_value: '100.00' }, landed_unit_cost: '100.000000' }],
 };
@@ -51,8 +51,8 @@ const draft: PurchaseReturnDraft = {
 const returnView: PurchaseReturnView = {
   id: ids.ret, return_number: 'RT-000001', return_date: '2026-12-02', receipt: { id: ids.receipt, gr_number: 'GR-000001', receipt_date: '2026-12-01', supplier_bill_no: null },
   supplier: { id: 's1', name: 'Metro' }, location: { id: ids.location, name: 'Store' },
-  lines: [{ id: 'rl1', line_no: 1, goods_receipt_line_id: ids.grl, item: { id: ids.item, code: 'ITM-1', name: 'Oil', base_uom: 'KG' }, brand: { id: 'b1', name: 'X' },
-    pack: { id: 'p1', uom_name: 'TIN', conversion_factor: '1.000000' }, pack_quantity: '1.000000', base_quantity: '1.000000', goods_amount: '100.00',
+  lines: [{ id: 'rl1', line_no: 1, goods_receipt_line_id: ids.grl, item: { id: ids.item, item_code: 'ITM-1', item_name: 'Oil', base_uom: 'KG' }, brand: { id: 'b1', name: 'X' },
+    pack: { id: 'p1', pack_uom_name: 'TIN', conversion_factor: '1.000000' }, pack_quantity: '1.000000', base_quantity: '1.000000', goods_amount: '100.00',
     discount_amount: '0.00', tax_amount: '0.00', return_value: '100.00', reason: 'Damaged', cost: { cost_value: '100.000000', avg_before: '100.000000', avg_after: '100.000000' } }],
   goods_amount: '100.00', discount_amount: '0.00', tax_amount: '0.00', return_value: '100.00', bill_net_balance_after: '100.00', created_by_name: 'Manager',
   created_role: 'MANAGER', created_at: '2026-12-02T00:00:00Z',

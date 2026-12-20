@@ -79,10 +79,19 @@ export interface PurchaseDemandListQuery {
   cursor?: string;
 }
 
+/** `GET …/purchase-demands/item-levels` row (PKQ-146): base unit, no price. */
+export interface PurchaseDemandItemLevels {
+  item_id: string;
+  base_uom: string;
+  store_stock: string;
+  reorder_qty: string | null;
+  suggested_qty: string | null;
+}
+
 export interface PurchaseDemandRejection {
   quantity_base: string;
   reason: string;
-  by_name: string;
+  by_name: string | null;
   at: string;
 }
 
@@ -98,7 +107,7 @@ export interface PurchaseDemandLine {
   line_no: number;
   item: { id: string; item_code: string; item_name: string; base_uom: string };
   brand?: { id: string; name: string } | null;
-  pack?: { id: string; pack_uom_name: string; conversion_factor: string } | null;
+  pack?: { id: string; pack_uom_name: string; conversion_factor: string; active?: boolean } | null;
   /** In packs with a pack, else in the base unit. */
   quantity: string;
   unit_label: string;
@@ -111,11 +120,20 @@ export interface PurchaseDemandLine {
   open_packs?: string | null;
   rejections: PurchaseDemandRejection[];
   links: PurchaseDemandLink[];
-  /** stock.view (PKQ-146 default: also the demand's writer). Base unit. */
+  /** stock.view or purchase.demand.create (PKQ-146). Base unit. */
   levels?: { store_stock: string; reorder_qty: string | null; suggested_qty: string | null };
   /** po.view: the item's last supplier (prefill of "Make POs"). */
   last_supplier?: { id: string; name: string } | null;
-  /** purchase.view: the last rate per pack, an estimate for the PO. */
+  /** po.view: the item's last brand / pack (PO prefill of a pack-less line, D-4). */
+  last_pack?: {
+    brand_id: string;
+    brand_name: string;
+    pack_variant_id: string;
+    pack_uom_name: string;
+    conversion_factor: string;
+    active: boolean;
+  } | null;
+  /** purchase.view: the last rate per pack of `last_pack`, an estimate for the PO. */
   last_rate?: string | null;
 }
 

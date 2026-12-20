@@ -10,7 +10,7 @@ import type { PurchaseDemandRepository } from './purchase-demand-repository.js';
 
 const notFound = () => new AppError(404, 'PURCHASE_DEMAND_NOT_FOUND', 'Purchase demand not found');
 
-/** O-1: the levels on the form and detail for any one of DEMAND_LEVELS_PERMISSIONS (PKQ-146 default). */
+/** O-1: the levels on the form and detail for any one of DEMAND_LEVELS_PERMISSIONS (PKQ-146, confirmed by the owner). */
 export function canSeeDemandLevels(auth: AuthContext): boolean {
   return DEMAND_LEVELS_PERMISSIONS.some(code => hasPermission(auth, code));
 }
@@ -99,7 +99,7 @@ export class PurchaseDemandService {
     return withVisibility(view, auth);
   }
 
-  /** O-1 (PKQ-146 default): Stock abhi / Reorder level / Suggested for the items on the demand form. */
+  /** O-1 (PKQ-146, confirmed by the owner): Stock abhi / Reorder level / Suggested for the items on the demand form. */
   async itemLevels(query: unknown, context: unknown) {
     const auth = requirePermission(context, 'item.view');
     if (!canSeeDemandLevels(auth)) {

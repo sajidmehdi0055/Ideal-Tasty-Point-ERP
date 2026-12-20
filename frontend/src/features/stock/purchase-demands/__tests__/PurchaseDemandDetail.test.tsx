@@ -10,7 +10,7 @@ import * as purchasingApi from '../../../purchasing/api';
 import type { PurchaseOrderView } from '../../../purchasing/types';
 import { SUPPLIERS } from '../../receiving/__tests__/fixtures';
 import * as api from '../api';
-import { lineStatus, PurchaseDemandDetailPage } from '../PurchaseDemandDetailPage';
+import { draftsFor, lineStatus, PurchaseDemandDetailPage } from '../PurchaseDemandDetailPage';
 import { CHICKEN_LINE, demand, KETCHUP_REJECTED, OIL_LINE, T } from './fixtures';
 
 vi.mock('../api');
@@ -160,6 +160,20 @@ describe('Purchase demand detail', () => {
     expect(await within(dialog).findByText(/This demand line is no longer open/)).toBeInTheDocument();
   });
 
+  it('shows DEMAND_LINE_NOT_COVERED on the PO line it names', async () => {
+    vi.mocked(purchasingApi.createPurchaseOrder).mockRejectedValue(
+      new ApiError(400, 'DEMAND_LINE_NOT_COVERED', 'runs out', undefined, { error: 'DEMAND_LINE_NOT_COVERED', demand_line_id: 'oil' }),
+    );
+    renderPage(MANAGER);
+    const table = await screen.findByRole('table', { name: /Lines of DM-000030/ });
+    await waitFor(() => expect(within(table).getByRole('combobox', { name: 'Supplier for Cooking oil' })).toHaveValue('sup-1'));
+    await userEvent.click(within(table).getByRole('checkbox', { name: 'Pick Cooking oil' }));
+    await userEvent.click(screen.getByRole('button', { name: /Make POs/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'New purchase order' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Issue order' }));
+    expect(await within(dialog).findByText(/does not reach this demand line/)).toBeInTheDocument();
+  });
+
   it('rejects picked lines with a required reason', async () => {
     const rejected = demand({
       status: 'PARTLY_ORDERED',
@@ -181,5 +195,47 @@ describe('Purchase demand detail', () => {
     await waitFor(() => expect(api.rejectPurchaseDemandLine).toHaveBeenCalledWith('dm-30', 'chicken', 'Stock kaafi hai'));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(screen.getByRole('table', { name: /Lines of DM-000030/ })).toHaveTextContent('Rejected “Stock kaafi hai” · Bilal Khan');
+  });
+});
+
+describe('draftsFor (D-4 prefill)', () => {
+  const LAST_TIN = {
+    brand_id: 'brand-dalda',
+    brand_name: 'Dalda',
+    pack_variant_id: 'pack-oil-tin',
+    pack_uom_name: 'Tin',
+    conversion_factor: '16.000000',
+    active: true,
+  };
+
+  it("gives a pack-less demand line the item's last brand / pack, whole packs covering the open quantity, and its last rate", () => {
+    const line = { ...OIL_LINE, brand: null, pack: null, open_packs: null, quantity: '40.000000', quantity_base: '40.000000', open_base: '40.000000', last_pack: LAST_TIN };
+    const [draft] = draftsFor(demand({ lines: [line] }), [line.id], { [line.id]: 'sup-1' }, []);
+    expect(draft!.lines[0]).toMatchObject({
+      brand_id: 'brand-dalda',
+      pack_variant_id: 'pack-oil-tin',
+      pack_uom_name: 'Tin',
+      ordered_quantity: '3',
+      rate: '5400',
+      choose_pack: false,
+      demand_line_ids: [line.id],
+    });
+  });
+
+  it('leaves the pack to be chosen when the last pack is inactive or unknown', () => {
+    const inactive = { ...OIL_LINE, brand: null, pack: null, open_packs: null, last_pack: { ...LAST_TIN, active: false } };
+    const unknown = { ...CHICKEN_LINE, last_pack: null };
+    const [draft] = draftsFor(demand({ lines: [unknown, inactive] }), [inactive.id, unknown.id], { [inactive.id]: 'sup-1', [unknown.id]: 'sup-1' }, []);
+    for (const entry of draft!.lines) {
+      expect(entry).toMatchObject({ pack_variant_id: null, choose_pack: true, ordered_quantity: '' });
+      expect(entry).not.toHaveProperty('rate');
+    }
+  });
+
+  it("does not use the last rate for another pack than the last one", () => {
+    const line = { ...OIL_LINE, last_pack: { ...LAST_TIN, pack_variant_id: 'pack-oil-can' } };
+    const [draft] = draftsFor(demand({ lines: [line] }), [line.id], { [line.id]: 'sup-1' }, []);
+    expect(draft!.lines[0]).toMatchObject({ pack_variant_id: 'pack-oil-tin', ordered_quantity: '4' });
+    expect(draft!.lines[0]).not.toHaveProperty('rate');
   });
 });

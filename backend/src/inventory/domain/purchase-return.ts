@@ -75,9 +75,9 @@ export interface ReturnPerPack { rate: string; discount: string; tax: string; ch
 export interface PurchaseReturnDraftLine {
   goods_receipt_line_id: string;
   line_no: number;
-  item: { id: string; code: string; name: string; base_uom: string };
+  item: { id: string; item_code: string; item_name: string; base_uom: string };
   brand: { id: string; name: string };
-  pack: { id: string; uom_name: string; conversion_factor: string };
+  pack: { id: string; pack_uom_name: string; conversion_factor: string };
   pack_quantity: string;
   base_quantity: string;
   returned_pack_quantity: string;
@@ -101,9 +101,9 @@ export interface PurchaseReturnLineView {
   id: string;
   line_no: number;
   goods_receipt_line_id: string;
-  item: { id: string; code: string; name: string; base_uom: string };
+  item: { id: string; item_code: string; item_name: string; base_uom: string };
   brand: { id: string; name: string };
-  pack: { id: string; uom_name: string; conversion_factor: string };
+  pack: { id: string; pack_uom_name: string; conversion_factor: string };
   pack_quantity: string;
   base_quantity: string;
   goods_amount: string;

@@ -368,6 +368,8 @@ export function PurchaseOrderFormDialog({
           ? 'The demand was cancelled meanwhile — close this dialog; the demand page shows it.'
           : error.code === 'DEMAND_LINE_ITEM_MISMATCH'
           ? 'A demand line can only be ordered as the same item.'
+          : error.code === 'DEMAND_LINE_NOT_COVERED'
+          ? 'The order quantity of this line does not reach this demand line — raise the quantity and save again.'
           : 'A demand line no longer exists for your branch — close this dialog and open the demand again.';
       if (target) setLineErrors({ [target.key]: { general: `${advice} ${codeSuffix(error)}` } });
       else setFormError(`${advice} ${codeSuffix(error)}`);

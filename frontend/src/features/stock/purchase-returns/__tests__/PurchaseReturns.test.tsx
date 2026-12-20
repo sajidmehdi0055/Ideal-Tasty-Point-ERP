@@ -256,6 +256,19 @@ describe('Return goods from a receipt (F-4)', () => {
     expect(within(dialog).getByRole('button', { name: 'Save return' })).toBeInTheDocument();
   });
 
+  it('explains a reused Idempotency-Key (409 IDEMPOTENCY_CONFLICT)', async () => {
+    vi.mocked(api.createPurchaseReturn).mockRejectedValue(
+      new ApiError(409, 'IDEMPOTENCY_CONFLICT', 'This Idempotency-Key was already used for another request'),
+    );
+    const dialog = await openReturn();
+    const table = within(dialog).getByRole('table', { name: 'Lines that can go back' });
+    await userEvent.type(within(table).getByRole('textbox', { name: 'Return quantity of Atta (flour) (Bag)' }), '1');
+    await userEvent.type(within(table).getByRole('textbox', { name: 'Reason for Atta (flour)' }), 'Bori phati');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save return' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Confirm return' }));
+    expect(await within(dialog).findByText(/already saved a return with other details/)).toBeInTheDocument();
+  });
+
   it('explains a receipt without a bill (PKQ-148 default)', async () => {
     vi.mocked(api.getPurchaseReturnDraft).mockRejectedValue(new ApiError(409, 'RECEIPT_HAS_NO_BILL', 'no bill'));
     const detail = await openReceipt(MANAGER);

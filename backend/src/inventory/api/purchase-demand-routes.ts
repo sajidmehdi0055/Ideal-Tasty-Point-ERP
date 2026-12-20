@@ -23,7 +23,7 @@ export function registerPurchaseDemandRoutes(app: FastifyInstance, service: Purc
     return sendPage(reply, page);
   });
 
-  // O-1 (PKQ-146 default): levels of the items on the demand form.
+  // O-1 (PKQ-146, confirmed by the owner): levels of the items on the demand form.
   app.get('/api/inventory/purchase-demands/item-levels', async request => {
     const context = requireAuthenticated(await authProvider(request));
     return service.itemLevels(request.query, context);

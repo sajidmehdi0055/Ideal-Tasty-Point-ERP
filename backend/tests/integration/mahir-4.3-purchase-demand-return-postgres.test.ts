@@ -523,3 +523,74 @@ describe('purchase return: limits, money, permissions, isolation, idempotency, r
     for (let i = 1; i < rows.length; i += 1) expect(Number(rows[i].s)).toBeCloseTo(Number(rows[i - 1].s) + Number(rows[i - 1].q), 6);
   });
 });
+
+describe('frontend contract end to end (the shapes the 4.3 screens read and send)', () => {
+  it('Store Keeper demand without a pack -> PO prefilled from last_pack -> receipt with bill -> partial return; every field the UI reads', async () => {
+    const a = await product('10');
+    const first = await receive([a.line('1', '500')]);
+    expect(first.bill).toBeTruthy();
+
+    // New demand form (PKQ-146): the Store Keeper has no stock.view and still reads the levels of the items on the form.
+    expect((await get('Keeper', `/api/inventory/purchase-demands/item-levels?item_ids=${a.item.id}`))[0])
+      .toEqual({ item_id: a.item.id, base_uom: 'KG', store_stock: '10.000000', reorder_qty: null, suggested_qty: null });
+    const saved = await demand('Keeper', [{ item_id: a.item.id, quantity: '25' }]);
+    expect(saved.lines[0].item).toEqual({ id: a.item.id, item_code: a.item.item_code, item_name: a.item.item_name, base_uom: 'KG' });
+    expect(saved.lines[0]).toMatchObject({ brand: null, pack: null, unit_label: 'KG', open_base: '25.000000', open_packs: null });
+    expect(saved.lines[0].levels).toEqual({ store_stock: '10.000000', reorder_qty: null, suggested_qty: null });
+    expect(saved.created_by).toBeTruthy();
+
+    // Detail for the Manager (po.view, purchase.view): last supplier, last pack and its rate for the PO prefill (D-4).
+    const detail = await demandOf('Manager', saved.id);
+    expect(detail.lines[0].last_supplier).toEqual({ id: supplierId, name: expect.any(String) });
+    expect(detail.lines[0].last_pack).toEqual({ brand_id: a.brand.id, brand_name: a.brand.name, pack_variant_id: a.pack.id,
+      pack_uom_name: 'TIN', conversion_factor: '10.000000', active: true });
+    expect(detail.lines[0].last_rate).toBe('500.000000');
+
+    // The PO dialog sends the prefilled line: last pack, whole packs covering 25 kg (3 tins), last rate, the demand line id.
+    const order = await post('Manager', '/api/inventory/purchase-orders', { supplier_id: supplierId, order_date: today, lines: [
+      { item_id: a.item.id, brand_id: a.brand.id, pack_variant_id: a.pack.id, ordered_quantity: '3', rate: '500', demand_line_ids: [saved.lines[0].id] }] });
+    expect(order.demand_links).toEqual([{ line_no: 1, demand_number: saved.demand_number, demand_line_id: saved.lines[0].id, quantity_base: '30.000000' }]);
+    const ordered = await demandOf('Keeper', saved.id);
+    expect(ordered.status).toBe('ORDERED');
+    expect(ordered.lines[0].links).toEqual([{ po_id: order.id, po_number: order.po_number, po_status: 'ISSUED', quantity_base: '30.000000' }]);
+
+    // List: the comma status list of the "Rejected / Closed" tab and the summary header.
+    const other = await demand('Keeper', [{ item_id: a.item.id, quantity: '1' }]);
+    await post('Manager', `/api/inventory/purchase-demands/${other.id}/lines/${other.lines[0].id}/reject`, { reason: 'Kaafi hai' }, 200);
+    const tab = await h.ok('Manager', 'GET', '/api/inventory/purchase-demands?status=REJECTED,CLOSED');
+    expect(tab.json().map((row: Json) => row.id)).toContain(other.id);
+    expect(tab.json().every((row: Json) => ['REJECTED', 'CLOSED'].includes(row.status))).toBe(true);
+    expect(JSON.parse(String(tab.headers['x-purchase-demand-summary']))).toEqual({ open: expect.any(Number), partly_ordered: expect.any(Number) });
+    const rejected = await demandOf('Manager', other.id);
+    expect(rejected.lines[0].rejections).toEqual([{ quantity_base: '1.000000', reason: 'Kaafi hai', by_name: expect.any(String), at: expect.any(String) }]);
+
+    // Receive the PO with a bill (tax 150), then return 1 of the 3 tins.
+    const receipt = await receive([{ ...a.line('3', '500'), purchase_order_line_id: order.lines[0].id }],
+      { ...zero, tax_amount: '150' }, { purchase_order_id: order.id });
+    const draft = await get('Manager', `/api/inventory/purchase-returns/draft?receipt_id=${receipt.id}`);
+    expect(draft.receipt).toMatchObject({ id: receipt.id, gr_number: receipt.bill.gr_number, supplier: { id: supplierId }, location: { id: store },
+      bill_total: '1650.00', amount_paid: '0.00', net_balance: '1650.00' });
+    expect(draft.lines[0]).toMatchObject({ goods_receipt_line_id: receipt.lines[0].id, line_no: 1,
+      item: { id: a.item.id, item_code: a.item.item_code, item_name: a.item.item_name, base_uom: 'KG' },
+      brand: { id: a.brand.id, name: a.brand.name }, pack: { id: a.pack.id, pack_uom_name: 'TIN', conversion_factor: '10.000000' },
+      pack_quantity: '3.000000', returned_pack_quantity: '0.000000', returnable_pack_quantity: '3.000000', location_balance_base: '40.000000' });
+    expect(Number(draft.lines[0].per_pack.return_value)).toBe(550);
+
+    const back = await returned('Manager', receipt.id, [{ goods_receipt_line_id: receipt.lines[0].id, pack_quantity: '1', reason: 'Damaged' }]);
+    expect(back.return_number).toMatch(/^RT-\d{6}$/);
+    expect(back).toMatchObject({ receipt: { id: receipt.id, gr_number: receipt.bill.gr_number }, supplier: { id: supplierId }, location: { id: store },
+      goods_amount: '500.00', tax_amount: '50.00', return_value: '550.00', bill_net_balance_after: '1100.00' });
+    expect(back.lines[0]).toMatchObject({ item: { item_code: a.item.item_code, item_name: a.item.item_name }, pack: { pack_uom_name: 'TIN' },
+      pack_quantity: '1.000000', base_quantity: '10.000000', return_value: '550.00', reason: 'Damaged' });
+
+    // Receipt detail, bills list and the ledger show the return.
+    const after = await get('Manager', `/api/inventory/receipts/${receipt.id}`);
+    expect(after.lines[0].returned_pack_quantity).toBe('1.000000');
+    expect(after.bill).toMatchObject({ returned_value: '550.00', net_balance: '1100.00' });
+    const bills = await get('Manager', `/api/inventory/purchase-bills?supplier_id=${supplierId}`);
+    expect(bills.find((row: Json) => row.goods_receipt_id === receipt.id || row.gr_number === receipt.bill.gr_number))
+      .toMatchObject({ returned_value: '550.00', net_balance: '1100.00' });
+    const ledger = await get('Manager', `/api/inventory/stock/movements?item_id=${a.item.id}&movement_type=PURCHASE_RETURN`);
+    expect(ledger).toEqual([expect.objectContaining({ movement_type: 'PURCHASE_RETURN', quantity_delta: '-10.000000', return_number: back.return_number })]);
+  });
+});

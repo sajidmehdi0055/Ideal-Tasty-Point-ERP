@@ -87,8 +87,8 @@ export interface PurchaseReturnLineView {
   tax_amount: string;
   return_value: string;
   reason: string;
-  /** item.cost.view: the cost that left stock. */
-  cost?: string;
+  /** item.cost.view: the landed cost that left stock and the item's average before / after (PKQ-144). */
+  cost?: { cost_value: string; avg_before: string | null; avg_after: string };
 }
 
 export interface PurchaseReturnView {

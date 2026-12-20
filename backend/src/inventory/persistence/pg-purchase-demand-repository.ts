@@ -129,10 +129,10 @@ export async function loadDemandView(db: Db, id: string, branchId: string): Prom
   )).rows;
   const viewLines: PurchaseDemandLineView[] = lines.map(row => ({
     id: row.id, line_no: row.line_no,
-    item: { id: row.item_id, code: row.item_code, name: row.item_name, base_uom: row.base_uom },
+    item: { id: row.item_id, item_code: row.item_code, item_name: row.item_name, base_uom: row.base_uom },
     brand: row.brand_id === null ? null : { id: row.brand_id, name: row.brand_name! },
     pack: row.pack_variant_id === null ? null
-      : { id: row.pack_variant_id, uom_name: row.pack_uom_name!, conversion_factor: row.conversion_factor, active: row.pack_active! },
+      : { id: row.pack_variant_id, pack_uom_name: row.pack_uom_name!, conversion_factor: row.conversion_factor, active: row.pack_active! },
     quantity: row.quantity, unit_label: row.pack_uom_name ?? row.base_uom, conversion_factor: row.conversion_factor,
     quantity_base: row.quantity_base, note: row.note,
     ordered_base: row.ordered_base, rejected_base: row.rejected_base, open_base: row.open_base, open_packs: row.open_packs,
