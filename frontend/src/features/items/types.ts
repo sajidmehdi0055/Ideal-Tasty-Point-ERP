@@ -128,10 +128,12 @@ export interface ItemValueSummary {
 /** One row of `GET /items/:id/cost-history` (contract 5.3), newest first. */
 export interface ItemCostHistoryEntry {
   id: string;
-  source: 'START' | 'RECEIPT';
+  source: 'START' | 'RECEIPT' | 'PURCHASE_RETURN';
   created_at: string;
   receipt_id: string | null;
   receipt_date: string | null;
+  /** Mahir 6.1: the number of a purchase return; absent from an older server. */
+  return_number?: string | null;
   supplier_name: string | null;
   stock_before: string | null;
   avg_before: string | null;

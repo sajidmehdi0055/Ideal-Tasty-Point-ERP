@@ -21,7 +21,7 @@ function amount(value: string | null) {
 
 /**
  * Average-cost history of one item (Mahir 4.1 F-2, contract 5.3; item.cost.view):
- * every receipt line that changed the average, and the start row, newest first.
+ * every receipt line and purchase return that changed the average, and the start row, newest first.
  */
 export function CostHistoryTable({ itemId, unit }: { itemId: string; unit: string }) {
   const [state, setState] = useState<HistoryState>({ status: 'loading' });
@@ -96,7 +96,9 @@ export function CostHistoryTable({ itemId, unit }: { itemId: string; unit: strin
                   </td>
                   <td className="max-w-0 px-3 py-2">
                     <span className="block truncate font-medium text-ink">
-                      {row.source === 'START' ? 'Start (last purchase price)' : `Receipt${row.supplier_name ? ` · ${row.supplier_name}` : ''}`}
+                      {row.source === 'START'
+                        ? 'Start (last purchase price)'
+                        : `${row.source === 'PURCHASE_RETURN' ? `Return${row.return_number ? ` ${row.return_number}` : ''}` : 'Receipt'}${row.supplier_name ? ` · ${row.supplier_name}` : ''}`}
                     </span>
                     {row.actor_name ? <span className="block truncate text-ink-muted">{row.actor_name}</span> : null}
                   </td>

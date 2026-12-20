@@ -55,6 +55,8 @@ const loaders = {
   production: () => import('../features/stock/production/ProductionPage'),
   // POS-6 (docs/engineering/pos-6-contract.md 11): the department-location report.
   salesUsage: () => import('../features/stock/sales-usage/SalesUsagePage'),
+  // Mahir 6.1 (docs/engineering/mahir-6.1-stock-value-contract.md 3): the stock reports.
+  stockReports: () => import('../features/stock/reports'),
   // Mahir 5.5 (docs/engineering/mahir-5.5-wastage-contract.md 5): wastage entry and list.
   wastage: () => import('../features/stock/wastage/WastagePage'),
   // Mahir 4.1 (docs/engineering/mahir-4.1-prices-levels-contract.md F-6): the Reorder list.
@@ -139,6 +141,9 @@ export const Screens = {
   BatchRecipeEditorPage: screen('recipes', 'BatchRecipeEditorPage'),
   ProductionPage: screen('production', 'ProductionPage'),
   SalesUsagePage: screen('salesUsage', 'SalesUsagePage'),
+  StockReportsPage: screen('stockReports', 'StockReportsPage'),
+  StockValuePage: screen('stockReports', 'StockValuePage'),
+  CostHistoryPage: screen('stockReports', 'CostHistoryPage'),
   WastagePage: screen('wastage', 'WastagePage'),
   ReorderPage: screen('reorder', 'ReorderPage'),
   PurchaseBillsPage: screen('purchaseBills', 'PurchaseBillsPage'),
@@ -163,6 +168,7 @@ const PRELOAD: [RegExp, LoaderKey][] = [
   [/^\/stock\/(recipes|recipe-approvals|batch-recipes)/, 'recipes'],
   [/^\/stock\/(production|batches)/, 'production'],
   [/^\/stock\/sales-usage/, 'salesUsage'],
+  [/^\/stock\/reports/, 'stockReports'],
   [/^\/stock\/wastage/, 'wastage'],
   [/^\/stock\/reorder/, 'reorder'],
   [/^\/stock\/purchase-bills/, 'purchaseBills'],

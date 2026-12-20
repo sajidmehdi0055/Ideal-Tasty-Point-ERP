@@ -290,6 +290,18 @@ describe('Item form — "Qeemat aur levels" (F-2)', () => {
     expect(body).not.toHaveProperty('default_price');
   });
 
+  it('names a purchase return as a return, not as a receipt (Mahir 6.1)', async () => {
+    vi.mocked(itemsApi.getItemCostHistory).mockResolvedValue({
+      rows: [{
+        id: 'h-3', source: 'PURCHASE_RETURN', created_at: T, receipt_id: 'r-1', receipt_date: null, return_number: 'RT-000012', supplier_name: 'Al-Rehman Traders',
+        stock_before: '20', avg_before: '312.5', quantity: '-5', line_value: '-1500', avg_after: '316.666667', actor_name: 'Asad Ali',
+      }],
+      nextCursor: null,
+    });
+    await openTab(COST_VIEWER);
+    expect(within(await screen.findByRole('table', { name: 'Average cost history' })).getByText('Return RT-000012 · Al-Rehman Traders')).toBeInTheDocument();
+  });
+
   it('shows a cost-history error with Try again', async () => {
     vi.mocked(itemsApi.getItemCostHistory).mockRejectedValueOnce(new ApiError(500, 'INTERNAL_ERROR', 'History failed'));
     await openTab(COST_VIEWER);
