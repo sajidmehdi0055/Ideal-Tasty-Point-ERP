@@ -169,7 +169,7 @@ Frontend: demand form (with / without `stock.view`, `pack_variant.view`), Make d
 | # | Item | Recommended default (build runs on it) | Owner? |
 |---|---|---|---|
 | O-1 | Store Keeper writing a demand has no `stock.view` / `po.view` (no Reorder list, no Stock / Suggested columns) | Show Stock abhi / Reorder level / Suggested on the demand form for the items on it to `purchase.demand.create` holders, without a general `stock.view` | **PKQ-146** |
-| O-2 | Can a saved return be reversed (mistake) | Not in 4.3; later a whole-return reversal record by Owner / Manager with reason (stock back at the same cost, balance restored). Until then a wrong return is avoided by the confirm step | **PKQ-147** |
+| O-2 | Can a saved return be reversed (mistake) | Not in 4.3; later a whole-return reversal record by Owner / Manager with reason (stock back at the same cost, balance restored). Until then a wrong return is avoided by the confirm step | CONFIRMED PKQ-147 "Abhi nahi" |
 | O-3 | Receipts saved before 4.2 (no bill) | Cannot be returned in 4.3 (409 `RECEIPT_HAS_NO_BILL`); no value can be read (consistent with 4.2 Q-5) | **PKQ-148** |
 | O-4 | Return reason | Free text per line, required, with quick-pick chips (Damaged, Expired, Wrong item, Quality, Excess); no coded list | DEFAULT |
 | O-5 | Return date | Today only (no back-dating; cost history is time-ordered) | DEFAULT |
