@@ -7,14 +7,13 @@ import { formatDate, formatQuantity, formatTime, isValidCalendarDate, karachiTod
 import { useDebouncedValue } from '../../../lib/paging';
 import { listItemCategories } from '../../catalog-settings/categories/api';
 import type { OrderType } from '../../pos/order-types';
-import { formatMoney } from '../../pos/money';
 import { orderTypesText } from '../../recipes/line-order-types';
 import { listLocations } from '../api';
 import { ToolbarSelect } from '../components/ToolbarSelect';
 import type { StockLocation } from '../types';
 import { downloadIngredientUsageCsv, getIngredientUsage } from './api';
 import { periodDays, PERIODS, type Period } from './periods';
-import { describeReportError, INGREDIENT_USAGE_PATH, PrintTable, ReportActions, ReportTabs, useCanOpenReport, type PrintColumn } from './shared';
+import { describeReportError, formatSignedMoney, INGREDIENT_USAGE_PATH, PrintTable, ReportActions, ReportTabs, useCanOpenReport, type PrintColumn } from './shared';
 import type { IngredientUsageDish, IngredientUsageFilters, IngredientUsageReport, IngredientUsageRow } from './types';
 
 /**
@@ -36,7 +35,7 @@ const SEARCH_DEBOUNCE_MS = 300;
 const DISHES_MAX_DAYS = 31;
 
 const quantityText = (value: string, zeroAsDash = true) => (zeroAsDash && Number(value) === 0 ? '–' : formatQuantity(value).text);
-const moneyText = (value: string | null, zeroAsDash = true) => (value === null ? '–' : zeroAsDash && Number(value) === 0 ? '–' : formatMoney(value));
+const moneyText = (value: string | null, zeroAsDash = true) => (value === null ? '–' : zeroAsDash && Number(value) === 0 ? '–' : formatSignedMoney(value));
 
 /** "Pizza · Large (Delivery, Takeaway): 115 bike × 0.24 kg"; the production row "Batch banane mein". */
 export function dishLabel(dish: IngredientUsageDish, unit: string): string {
@@ -172,7 +171,7 @@ function IngredientUsageScreen() {
     { label: 'Recipe se laga (Rs)', numeric: true, text: entry => moneyText(entry.dish ? entry.dish.used_value : entry.row.used_value) },
     { label: 'Bacha / kami (Rs)', numeric: true, text: ingredientOnly(row => moneyText(row.balance_value, false)) },
   ];
-  const printTotal = live ? ['Kul (Rs)', '', '', '', '', '', '', formatMoney(live.report.totals.used_value), formatMoney(live.report.totals.balance_value)] : undefined;
+  const printTotal = live ? ['Kul (Rs)', '', '', '', '', '', '', formatSignedMoney(live.report.totals.used_value), formatSignedMoney(live.report.totals.balance_value)] : undefined;
 
   return (
     <div className="flex flex-col gap-5">
@@ -246,8 +245,8 @@ function IngredientUsageScreen() {
       </section>
       {live ? (
         <section aria-label="Khulasa" className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
-          <Card label="Recipe se laga" value={`Rs ${formatMoney(live.report.totals.used_value)}`} note="Bikne wali dishes ki recipe se (aur batch banane mein)" testId="card-used" />
-          <Card label="Bacha / kami" value={`Rs ${formatMoney(live.report.totals.balance_value)}`} note="Kitchen mein aaya − laga − zaya ± ginti" testId="card-balance" />
+          <Card label="Recipe se laga" value={`Rs ${formatSignedMoney(live.report.totals.used_value)}`} note="Bikne wali dishes ki recipe se (aur batch banane mein)" testId="card-used" />
+          <Card label="Bacha / kami" value={`Rs ${formatSignedMoney(live.report.totals.balance_value)}`} note="Kitchen mein aaya − laga − zaya ± ginti" testId="card-balance" />
           <Card
             label="Bina recipe biki dishes"
             value={String(live.report.no_recipe_dishes)}
@@ -361,8 +360,8 @@ function UsageTable({ report }: { report: IngredientUsageReport }) {
                 Kul (Rs)
               </th>
               <td colSpan={6} />
-              <td className="px-3 py-2 text-right">{formatMoney(totals.used_value)}</td>
-              <td className="px-3 py-2 text-right">{formatMoney(totals.balance_value)}</td>
+              <td className="px-3 py-2 text-right">{formatSignedMoney(totals.used_value)}</td>
+              <td className="px-3 py-2 text-right">{formatSignedMoney(totals.balance_value)}</td>
             </tr>
           </tfoot>
         </table>

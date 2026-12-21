@@ -12,6 +12,7 @@ import * as stockApi from '../../api';
 import { LOCATIONS, LOWER } from '../../__tests__/fixtures';
 import * as reportsApi from '../api';
 import { dishLabel, IngredientUsagePage } from '../IngredientUsagePage';
+import { formatSignedMoney } from '../shared';
 import { StockReportsPage } from '../StockReportsPage';
 import type { IngredientUsageReport, WhereUsedReport } from '../types';
 import { WhereUsedPage } from '../WhereUsedPage';
@@ -149,6 +150,19 @@ describe('Ingredient usage', () => {
     renderWithAuth(<IngredientUsagePage />, { route: '/stock/reports/ingredient-usage', permissions: ['stock.view', 'recipe.view'] });
     expect(screen.getByText("You don't have access to Ingredient usage")).toBeInTheDocument();
     expect(reportsApi.getIngredientUsage).not.toHaveBeenCalled();
+  });
+
+  it('a minus Rs figure keeps its thousands grouping: cells, totals and cards', async () => {
+    expect([formatSignedMoney('-9113.16'), formatSignedMoney('-0.50'), formatSignedMoney('9113.16'), formatSignedMoney('-1250.00')])
+      .toEqual(['-9,113.16', '-0.50', '9,113.16', '-1,250']);
+    const short = { ...USAGE, rows: [{ ...USAGE.rows[0]!, balance: '-6.157541', balance_value: '-9113.16' }],
+      totals: { ...USAGE.totals, balance_value: '-9113.16' } };
+    delete short.rows[0]!.dishes;
+    vi.mocked(reportsApi.getIngredientUsage).mockResolvedValue(short);
+    renderWithAuth(<IngredientUsagePage />, { route: '/stock/reports/ingredient-usage', permissions: [...VIEW] });
+    expect(cells(await screen.findByTestId('usage-ch')).at(-1)).toBe('-9,113.16');
+    expect(cells(screen.getByTestId('usage-total')).at(-1)).toBe('-9,113.16');
+    expect(screen.getByTestId('card-balance')).toHaveTextContent('Rs -9,113.16');
   });
 
   it('dish label', () => {

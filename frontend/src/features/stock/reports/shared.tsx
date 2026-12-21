@@ -6,6 +6,7 @@ import { ApiError, saveDownload } from '../../../lib/api-client';
 import { useCan } from '../../../lib/auth';
 import type { PermissionCode } from '../../../lib/auth-types';
 import { formatDateTime } from '../../../lib/format';
+import { formatMoney } from '../../pos/money';
 import { A4Print } from '../../pos/reports/DayReportPage';
 import { describeStockError } from '../format';
 
@@ -58,6 +59,12 @@ export function ReportTabs() {
       ))}
     </nav>
   );
+}
+
+/** A Rs figure that may be below zero: "-9113.16" → "-9,113.16" (POS's formatMoney reads only amounts of zero or more). */
+export function formatSignedMoney(value: string): string {
+  const text = value.trim();
+  return text.startsWith('-') ? `-${formatMoney(text.slice(1))}` : formatMoney(text);
 }
 
 export function describeReportError(error: unknown): string {

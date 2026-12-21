@@ -321,4 +321,16 @@ describe('Recipe mein kahan (U-8, U-9)', () => {
       expect([q, (await h.call('Owner', 'GET', `${WHERE}?${q}`)).statusCode]).toEqual([q, 400]);
     }
   });
+
+  it('sold counts only the sales whose stored version has the item: an item added in v2 counts v2 sales only', async () => {
+    const olive = await stockItem('Olive', f.kg.name);
+    // Medium so far: the deal's pizza part (v1). One more Medium under v1, then v2 adds olives, then two Mediums under v2.
+    await ready(ticketOf(await send('TAKEAWAY', [ITEM(f.menu.pizza.medium, 1, '1200.00')], '1200.00'), f.menu.pizzaDept));
+    await saveRecipe(f.menu.pizza.medium, [line(dg.id, '1'), line(ch.id, '0.1'), line(olive.id, '0.02')]);
+    await ready(ticketOf(await send('TAKEAWAY', [ITEM(f.menu.pizza.medium, 2, '2400.00')], '2400.00'), f.menu.pizzaDept));
+    const olives = await get('Owner', `${WHERE}?item_id=${olive.id}&date_from=${today}&date_to=${today}`);
+    expect(olives.rows.map((r: Json) => [r.size_name, r.version_no, r.per_unit, r.sold])).toEqual([['Medium', 2, '0.02', 2]]);
+    // Cheese is in both versions: every Medium sale counts.
+    expect((await where(`&department_id=${f.menu.pizzaDept}`)).rows.map((r: Json) => [r.size_name, r.version_no, r.sold])).toEqual([['Medium', 2, 4], ['Large', 2, 4]]);
+  });
 });
