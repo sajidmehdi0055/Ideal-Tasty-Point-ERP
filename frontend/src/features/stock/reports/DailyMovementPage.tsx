@@ -254,7 +254,8 @@ function ItemDaysScreen() {
           <Labeled label="Location">
             <LocationFilter locations={locations} value={locationId} onChange={setLocationId} className="h-9 w-[200px]" />
           </Labeled>
-          <div className="w-[300px]">
+          {/* One line with the other filters (design): the picker's hint stays for screen readers only, the box is 36 px high like them. */}
+          <div className="w-[300px] [&>div>p]:sr-only [&_input]:h-9 [&_input+svg]:top-2.5">
             <ItemPicker value={item} onChange={setItem} includeInactive />
           </div>
           <Labeled label="Dikhao">
@@ -430,7 +431,7 @@ function DayItemsScreen() {
             />
           </Labeled>
           <Labeled label="Item">
-            <SearchField label="Search item" placeholder="Naam ya code" value={search} onChange={event => setSearch(event.target.value)} onClear={() => setSearch('')} className="w-[200px]" />
+            <SearchField label="Search item" placeholder="Naam ya code" value={search} onChange={event => setSearch(event.target.value)} onClear={() => setSearch('')} className="w-[200px] [&_input]:h-9" />
           </Labeled>
           {live ? (
             <span className="pb-2">

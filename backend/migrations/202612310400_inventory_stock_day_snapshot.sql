@@ -61,8 +61,6 @@ DECLARE
   v_xid xid8;
   v_settled boolean;
   v_seq bigint;
-  v_rows bigint;
-  v_nulls bigint;
   v_built integer := 0;
 BEGIN
   IF p_branch_id IS NULL OR length(btrim(p_branch_id)) = 0 OR p_max_days IS NULL OR p_max_days < 0 OR p_max_days > 366 THEN
@@ -141,26 +139,29 @@ BEGIN
     END IF;
     WHILE v_next IS NOT NULL AND v_next < v_today AND v_built < p_max_days
           AND inventory_stock_snapshot_settled(v_next, clock_timestamp()) LOOP
-      INSERT INTO stock_day_snapshot (business_day, location_id, item_id, closing)
-      SELECT v_next, c.location_id, c.item_id, sum(c.quantity)
-      FROM (
-        SELECT s.location_id, s.item_id, s.closing AS quantity
-        FROM stock_day_snapshot s JOIN stock_location l ON l.id = s.location_id AND l.branch_id = p_branch_id
-        WHERE s.business_day = v_next - 1
-        UNION ALL
-        SELECT sm.location_id, sm.item_id, sm.quantity_delta
+      -- One statement (one snapshot): the closing rows and the marker's counts see exactly the same ledger rows, so a
+      -- row committed meanwhile is either in both or in neither (then G-2 / G-3 see it).
+      WITH day_rows AS MATERIALIZED (
+        SELECT sm.location_id, sm.item_id, sm.quantity_delta, sm.ledger_seq
         FROM stock_movement sm JOIN stock_location l ON l.id = sm.location_id AND l.branch_id = p_branch_id
         WHERE sm.created_at >= (v_next::timestamp AT TIME ZONE 'Asia/Karachi')
           AND sm.created_at < ((v_next + 1)::timestamp AT TIME ZONE 'Asia/Karachi')
-      ) c
-      GROUP BY c.location_id, c.item_id
-      HAVING sum(c.quantity) <> 0;
-      SELECT count(*), count(*) FILTER (WHERE sm.ledger_seq IS NULL) INTO v_rows, v_nulls
-      FROM stock_movement sm JOIN stock_location l ON l.id = sm.location_id AND l.branch_id = p_branch_id
-      WHERE sm.created_at >= (v_next::timestamp AT TIME ZONE 'Asia/Karachi')
-        AND sm.created_at < ((v_next + 1)::timestamp AT TIME ZONE 'Asia/Karachi');
+      ), closing AS (
+        INSERT INTO stock_day_snapshot (business_day, location_id, item_id, closing)
+        SELECT v_next, c.location_id, c.item_id, sum(c.quantity)
+        FROM (
+          SELECT s.location_id, s.item_id, s.closing AS quantity
+          FROM stock_day_snapshot s JOIN stock_location l ON l.id = s.location_id AND l.branch_id = p_branch_id
+          WHERE s.business_day = v_next - 1
+          UNION ALL
+          SELECT r.location_id, r.item_id, r.quantity_delta FROM day_rows r
+        ) c
+        GROUP BY c.location_id, c.item_id
+        HAVING sum(c.quantity) <> 0
+        RETURNING 1
+      )
       INSERT INTO stock_snapshot_day (branch_id, business_day, ledger_rows, built_seq, null_seq_rows)
-      VALUES (p_branch_id, v_next, v_rows, v_seq, v_nulls);
+      SELECT p_branch_id, v_next, count(*), v_seq, count(*) FILTER (WHERE r.ledger_seq IS NULL) FROM day_rows r;
       v_last := v_next;
       v_next := v_next + 1;
       v_built := v_built + 1;

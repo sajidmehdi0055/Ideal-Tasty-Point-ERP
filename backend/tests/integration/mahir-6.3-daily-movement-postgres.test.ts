@@ -274,6 +274,22 @@ describe('settle rule, concurrency, grants (tests 3, 5, 6, 7)', () => {
       await today2.query('COMMIT');
     } finally { today2.release(); }
     expect((await refresh('branch-repair')).rebuilt_from).toBeNull();
+    // A new row without a ledger_seq dated before the first built day: every built day is stale, rebuilt from that day.
+    const firstDay = async () => (await h.admin.query(`SELECT to_char(min(business_day), 'YYYY-MM-DD') AS d FROM stock_snapshot_day WHERE branch_id = 'branch-repair'`)).rows[0].d;
+    expect(await firstDay()).toBe(day(-10));
+    const early = await h.admin.connect();
+    try {
+      await early.query('BEGIN');
+      await early.query('SET LOCAL session_replication_role = replica');
+      await early.query(`INSERT INTO stock_movement (id, item_id, location_id, movement_type, quantity_delta, created_at) VALUES ($1, $2, $3, 'RECEIPT', 4, $4)`,
+        [randomUUID(), item, location, at(-12, '10:00:00')]);
+      await early.query('COMMIT');
+    } finally { early.release(); }
+    expect((await refresh('branch-repair', 0)).rebuilt_from).toBe(day(-12));
+    expect(await h.count(`SELECT count(*) AS n FROM stock_snapshot_day WHERE branch_id = 'branch-repair'`)).toBe(0);
+    await buildAll('branch-repair');
+    expect(await firstDay()).toBe(day(-12));
+    expect(await verifyStockSnapshot(h.admin, { branch: 'branch-repair' })).toEqual([]);
     // Triggers off, an explicit ledger_seq below built_seq, more than two built days back: no guard sees it.
     await insertRows([[item, location, 'RECEIPT', '5', at(-8, '09:00:00')]], -7000);
     expect((await refresh('branch-repair')).rebuilt_from).toBeNull();
