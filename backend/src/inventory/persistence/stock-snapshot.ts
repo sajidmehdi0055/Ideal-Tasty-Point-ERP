@@ -62,3 +62,28 @@ export async function verifyStockSnapshot(pool: Pool, options: { branch?: string
   }
   return differences;
 }
+
+/**
+ * The owner's repair (contract 3.4): drops the branch's snapshot days from `from` on, then builds them again from the
+ * ledger. For a difference `verify` found that the guards cannot see (a row written with triggers off and an explicit
+ * ledger_seq). Returns false when the build could not finish (run `build` again).
+ */
+export async function rebuildStockSnapshot(pool: Pool, options: { branch?: string | undefined; from: string; log: (line: string) => void; attempts?: number }): Promise<boolean> {
+  let complete = true;
+  for (const branch of await branches(pool, options.branch)) {
+    const dropped = (await pool.query<{ days: number }>('SELECT inventory_stock_snapshot_rebuild_from($1, $2::date) AS days', [branch, options.from])).rows[0]!.days;
+    options.log(`${branch}: dropped ${dropped} snapshot day(s) from ${options.from}`);
+    complete = (await buildStockSnapshot(pool, { branch, log: options.log, ...(options.attempts ? { attempts: options.attempts } : {}) })) && complete;
+  }
+  return complete;
+}
+
+/**
+ * The command's database guard (Security review NOTE 5): only a database whose name ends in `_test` or `_demo`, or the
+ * one the operator names exactly with `--database-name` (a real install is named on purpose). Returns the refusal, or null.
+ */
+export function databaseRefusal(connected: string, named: string | undefined): string | null {
+  if (named !== undefined) return named === connected ? null : 'The connected database is not the one named with --database-name; nothing was done.';
+  if (/_(test|demo)$/.test(connected)) return null;
+  return 'This database is not a *_test or *_demo database. To run on it on purpose, add --database-name <its exact name>; nothing was done.';
+}

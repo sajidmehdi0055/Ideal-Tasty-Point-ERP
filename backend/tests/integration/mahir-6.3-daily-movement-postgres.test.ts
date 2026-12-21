@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { BRANCH, createHarness, sleep, uniq } from './helpers/pos2-harness.js';
-import { buildStockSnapshot, verifyStockSnapshot } from '../../src/inventory/persistence/stock-snapshot.js';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { buildStockSnapshot, rebuildStockSnapshot, verifyStockSnapshot } from '../../src/inventory/persistence/stock-snapshot.js';
 
 /**
  * Mahir slice 6.3 (docs/engineering/mahir-6.3-daily-movement-contract.md 7, tests 1-8), on real PostgreSQL through the
@@ -247,6 +249,42 @@ describe('settle rule, concurrency, grants (tests 3, 5, 6, 7)', () => {
     expect(await settled('2026-12-20', '2026-12-21T00:10:00+05:00')).toBe(true);
   }, 120_000);
 
+  it('owner writes the guards cannot see: no ledger_seq is a tripwire; an explicit low ledger_seq is found by verify and repaired by rebuild --from', async () => {
+    const { location, item } = await otherBranch('branch-repair', [-10, -9, -8, -2]);
+    await buildAll('branch-repair');
+    expect(await verifyStockSnapshot(h.admin, { branch: 'branch-repair' })).toEqual([]);
+    // Triggers off, no ledger_seq: the marker's count of such rows changes, the next refresh rebuilds from that day.
+    const client = await h.admin.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('SET LOCAL session_replication_role = replica');
+      await client.query(`INSERT INTO stock_movement (id, item_id, location_id, movement_type, quantity_delta, created_at) VALUES ($1, $2, $3, 'RECEIPT', 3, $4)`,
+        [randomUUID(), item, location, at(-9, '08:00:00')]);
+      await client.query('COMMIT');
+    } finally { client.release(); }
+    expect((await refresh('branch-repair')).rebuilt_from).toBe(day(-9));
+    await buildAll('branch-repair');
+    expect(await verifyStockSnapshot(h.admin, { branch: 'branch-repair' })).toEqual([]);
+    // Triggers off, an explicit ledger_seq below built_seq, more than two built days back: no guard sees it.
+    await insertRows([[item, location, 'RECEIPT', '5', at(-8, '09:00:00')]], -7000);
+    expect((await refresh('branch-repair')).rebuilt_from).toBeNull();
+    const differences = await verifyStockSnapshot(h.admin, { branch: 'branch-repair' });
+    expect(differences.length).toBeGreaterThan(0);
+    expect(differences.map(d => d.business_day).sort()[0]).toBe(day(-8));
+    expect(await rebuildStockSnapshot(h.admin, { branch: 'branch-repair', from: day(-8), log: () => undefined, attempts: 60 })).toBe(true);
+    expect(await verifyStockSnapshot(h.admin, { branch: 'branch-repair' })).toEqual([]);
+    expect((await builtThrough('branch-repair') ?? '') >= day(-2)).toBe(true);
+  }, 120_000);
+
+  it('the command refuses a database it was not told to use, without printing the connection', async () => {
+    const run = promisify(execFile);
+    const result = await run(process.execPath, ['node_modules/tsx/dist/cli.mjs', 'scripts/stock-snapshot.ts', 'verify', '--database-name', `not-${randomUUID()}`],
+      { env: { ...process.env, DATABASE_URL: process.env.TEST_DATABASE_URL! } }).then(() => null, (error: { code: number; stdout: string; stderr: string }) => error);
+    expect(result?.code).toBe(65);
+    expect(`${result?.stdout}${result?.stderr}`).toMatch(/not the one named with --database-name; nothing was done/);
+    expect(`${result?.stdout}${result?.stderr}`).not.toContain(process.env.TEST_DATABASE_URL!);
+  }, 60_000);
+
   it('two refreshes at once: one builds, no duplicate, no error; refreshing one branch writes nothing of another', async () => {
     const { location } = await otherBranch('branch-two', [-5, -4, -2]);
     expect(await h.count('SELECT count(*) AS n FROM stock_day_snapshot WHERE location_id = $1', [location])).toBe(0);
@@ -286,6 +324,7 @@ describe('settle rule, concurrency, grants (tests 3, 5, 6, 7)', () => {
         `DELETE FROM stock_snapshot_day`, `DELETE FROM stock_day_snapshot`, 'TRUNCATE stock_snapshot_day', 'TRUNCATE stock_day_snapshot',
         `SELECT * FROM inventory_stock_snapshot_diff('${BRANCH}', '2026-01-01', '2026-12-31')`,
         `SELECT inventory_stock_snapshot_settled('2026-01-01', now())`,
+        `SELECT inventory_stock_snapshot_rebuild_from('${BRANCH}', '2026-01-01')`,
       ]) expect([sql, await refused(sql)]).toEqual([sql, '42501']);
       await runtime.query(`SELECT * FROM inventory_stock_snapshot_refresh($1, 0)`, [BRANCH]);
       await runtime.query('ROLLBACK');
@@ -295,6 +334,7 @@ describe('settle rule, concurrency, grants (tests 3, 5, 6, 7)', () => {
     const owner = (await h.admin.query('SELECT current_user AS u')).rows[0].u;
     expect(functions.map(f => [f.proname, f.prosecdef, f.owner, f.proconfig])).toEqual([
       ['inventory_stock_snapshot_diff', true, owner, [`search_path=${h.schema}, pg_temp`]],
+      ['inventory_stock_snapshot_rebuild_from', false, owner, [`search_path=${h.schema}, pg_temp`]],
       ['inventory_stock_snapshot_refresh', true, owner, [`search_path=${h.schema}, pg_temp`]],
       ['inventory_stock_snapshot_settled', false, owner, [`search_path=${h.schema}, pg_temp`]],
     ]);

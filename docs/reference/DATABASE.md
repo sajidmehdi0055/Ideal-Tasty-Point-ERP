@@ -8318,6 +8318,7 @@ Mahir 6.3 (PERF-3): one marker per branch and built day of the day-end stock sna
 | `business_day` | date | NOT NULL |  |
 | `ledger_rows` | bigint | NOT NULL |  |
 | `built_seq` | bigint | NOT NULL |  |
+| `null_seq_rows` | bigint | NOT NULL | `0` |
 | `built_at` | timestamp with time zone | NOT NULL | `clock_timestamp()` |
 
 **Primary key**
@@ -8328,6 +8329,7 @@ Mahir 6.3 (PERF-3): one marker per branch and built day of the day-end stock sna
 
 - `stock_snapshot_day_branch_id_check`: `CHECK (length(btrim(branch_id)) > 0)`
 - `stock_snapshot_day_ledger_rows_check`: `CHECK (ledger_rows >= 0)`
+- `stock_snapshot_day_null_seq_rows_check`: `CHECK (null_seq_rows >= 0)`
 
 **Indexes**
 
@@ -9206,6 +9208,7 @@ Bodies are in the migration files.
 | `inventory_stamp_wastage_audit` |  | `trigger` | plpgsql |
 | `inventory_stock_count_line_update` |  | `trigger` | plpgsql |
 | `inventory_stock_snapshot_diff` | `p_branch_id text, p_from date, p_to date` | `TABLE(business_day date, location_id uuid, item_id uuid, snapshot numeric, ledger numeric)` | sql |
+| `inventory_stock_snapshot_rebuild_from` | `p_branch_id text, p_from date` | `integer` | plpgsql |
 | `inventory_stock_snapshot_refresh` | `p_branch_id text, p_max_days integer` | `TABLE(built_through date, built_days integer, rebuilt_from date)` | plpgsql |
 | `inventory_stock_snapshot_settled` | `p_day date, p_at timestamp with time zone` | `boolean` | sql |
 | `inventory_validate_batch_recipe_head` |  | `trigger` | plpgsql |

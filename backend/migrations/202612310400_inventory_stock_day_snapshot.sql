@@ -16,6 +16,9 @@ CREATE TABLE stock_snapshot_day (
   ledger_rows bigint NOT NULL CHECK (ledger_rows >= 0),
   -- max(stock_movement.ledger_seq) visible when built, 0 if none (the tripwire G-2 looks above it).
   built_seq bigint NOT NULL,
+  -- Ledger rows of the branch without a ledger_seq when built (older than ledger_seq, or written by the owner with
+  -- triggers off); a change makes the tripwire G-2 rebuild from the first such row's day.
+  null_seq_rows bigint NOT NULL DEFAULT 0 CHECK (null_seq_rows >= 0),
   built_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   PRIMARY KEY (branch_id, business_day)
 );
@@ -59,6 +62,8 @@ DECLARE
   v_settled boolean;
   v_seq bigint;
   v_rows bigint;
+  v_last_nulls bigint;
+  v_nulls bigint;
   v_built integer := 0;
 BEGIN
   IF p_branch_id IS NULL OR length(btrim(p_branch_id)) = 0 OR p_max_days IS NULL OR p_max_days < 0 OR p_max_days > 366 THEN
@@ -70,14 +75,24 @@ BEGIN
     RETURN;
   END IF;
 
-  SELECT d.business_day, d.built_seq INTO v_last, v_last_seq
+  SELECT d.business_day, d.built_seq, d.null_seq_rows INTO v_last, v_last_seq, v_last_nulls
   FROM stock_snapshot_day d WHERE d.branch_id = p_branch_id ORDER BY d.business_day DESC LIMIT 1;
 
   IF v_last IS NOT NULL THEN
-    -- G-2 (tripwire): a ledger row written after the last build but dated on or before S (a back-dated entry).
+    -- G-2 (tripwire): a ledger row written after the last build but dated on or before S (a back-dated entry with a
+    -- ledger_seq from its trigger), or a change in the rows without a ledger_seq (written with triggers off: rebuild
+    -- from the first such row's day). A row written with triggers off AND an explicit ledger_seq at or below built_seq
+    -- is not seen here (only by G-3 in the last two days): `npm run stock:snapshot -- verify`, then `rebuild --from`.
     SELECT (min(sm.created_at) AT TIME ZONE 'Asia/Karachi')::date INTO v_stale
     FROM stock_movement sm JOIN stock_location l ON l.id = sm.location_id AND l.branch_id = p_branch_id
     WHERE sm.ledger_seq > v_last_seq AND sm.created_at < ((v_last + 1)::timestamp AT TIME ZONE 'Asia/Karachi');
+    SELECT count(*), (min(sm.created_at) AT TIME ZONE 'Asia/Karachi')::date INTO v_nulls, v_next
+    FROM stock_movement sm JOIN stock_location l ON l.id = sm.location_id AND l.branch_id = p_branch_id
+    WHERE sm.ledger_seq IS NULL;
+    IF v_nulls <> v_last_nulls AND v_next <= v_last THEN
+      v_stale := least(v_stale, v_next);
+    END IF;
+    v_next := NULL;
     -- G-3 (recount): the last two built days still hold exactly the rows they were built from (append-only ledger).
     SELECT least(v_stale, min(d.business_day)) INTO v_stale
     FROM stock_snapshot_day d
@@ -98,13 +113,28 @@ BEGIN
   -- end is visible to the statements below. Otherwise nothing new is built this time. After this call has its xid, the
   -- next statement's snapshot has xmin = the oldest xid still running (an older one may also sit at or above xmax, not
   -- in the in-progress list): xmin >= our xid means every older transaction has ended.
-  v_xid := pg_current_xact_id();
-  SELECT pg_snapshot_xmin(pg_current_snapshot()) >= v_xid INTO v_settled;
+  -- No transaction id is taken when no day could be built now (nothing written, nothing to wait for).
   v_today := (clock_timestamp() AT TIME ZONE 'Asia/Karachi')::date;
+  IF p_max_days > 0 AND v_last IS NOT NULL
+     AND (v_last + 1 >= v_today OR NOT inventory_stock_snapshot_settled(v_last + 1, clock_timestamp())) THEN
+    v_settled := false;
+  ELSIF p_max_days > 0 AND v_last IS NULL
+     AND NOT EXISTS (SELECT 1 FROM stock_location l WHERE l.branch_id = p_branch_id
+                     AND EXISTS (SELECT 1 FROM stock_movement sm WHERE sm.location_id = l.id)) THEN
+    v_settled := false;
+  ELSIF p_max_days > 0 THEN
+    v_xid := pg_current_xact_id();
+    SELECT pg_snapshot_xmin(pg_current_snapshot()) >= v_xid INTO v_settled;
+  ELSE
+    v_settled := false;
+  END IF;
 
-  IF v_settled AND p_max_days > 0 THEN
+  IF v_settled THEN
     -- Taken before any day is read: a row above it is checked by G-2 at the next call.
     SELECT COALESCE(max(sm.ledger_seq), 0) INTO v_seq FROM stock_movement sm;
+    SELECT count(*) INTO v_nulls
+    FROM stock_movement sm JOIN stock_location l ON l.id = sm.location_id AND l.branch_id = p_branch_id
+    WHERE sm.ledger_seq IS NULL;
     IF v_last IS NULL THEN
       SELECT (min(f.created_at) AT TIME ZONE 'Asia/Karachi')::date INTO v_next
       FROM stock_location l
@@ -133,7 +163,8 @@ BEGIN
       FROM stock_movement sm JOIN stock_location l ON l.id = sm.location_id AND l.branch_id = p_branch_id
       WHERE sm.created_at >= (v_next::timestamp AT TIME ZONE 'Asia/Karachi')
         AND sm.created_at < ((v_next + 1)::timestamp AT TIME ZONE 'Asia/Karachi');
-      INSERT INTO stock_snapshot_day (branch_id, business_day, ledger_rows, built_seq) VALUES (p_branch_id, v_next, v_rows, v_seq);
+      INSERT INTO stock_snapshot_day (branch_id, business_day, ledger_rows, built_seq, null_seq_rows)
+      VALUES (p_branch_id, v_next, v_rows, v_seq, v_nulls);
       v_last := v_next;
       v_next := v_next + 1;
       v_built := v_built + 1;
@@ -143,7 +174,28 @@ BEGIN
   RETURN QUERY SELECT v_last, v_built, v_rebuilt;
 END $$;
 
--- 6. The proof (3.4): every (built day, location, item) of the branch in [p_from, p_to] where the snapshot (0 if
+-- 6. The owner's repair (3.4): drops the branch's snapshot days from p_from on (markers and their rows), so the next
+-- refresh or `npm run stock:snapshot -- rebuild --from` builds them again from the ledger. For a difference the guards
+-- cannot see (a row written by the owner with triggers off and an explicit ledger_seq). Waits for a running build of
+-- the branch. Not SECURITY DEFINER and no EXECUTE for the runtime role or PUBLIC: the migration owner only. Returns the
+-- number of days dropped; never touches a ledger, audit or business row.
+CREATE FUNCTION inventory_stock_snapshot_rebuild_from(p_branch_id text, p_from date) RETURNS integer
+LANGUAGE plpgsql VOLATILE AS $$
+DECLARE
+  v_days integer;
+BEGIN
+  IF p_branch_id IS NULL OR p_from IS NULL THEN
+    RAISE EXCEPTION 'inventory_stock_snapshot_rebuild_from: a branch and a day are required' USING ERRCODE = '22023';
+  END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended('stock_snapshot:' || p_branch_id, 0));
+  DELETE FROM stock_day_snapshot s USING stock_location l
+  WHERE l.id = s.location_id AND l.branch_id = p_branch_id AND s.business_day >= p_from;
+  DELETE FROM stock_snapshot_day d WHERE d.branch_id = p_branch_id AND d.business_day >= p_from;
+  GET DIAGNOSTICS v_days = ROW_COUNT;
+  RETURN v_days;
+END $$;
+
+-- 7. The proof (3.4): every (built day, location, item) of the branch in [p_from, p_to] where the snapshot (0 if
 -- absent) differs from Σ ledger up to that day's end. Not for the runtime role (tests and `npm run stock:snapshot`).
 CREATE FUNCTION inventory_stock_snapshot_diff(p_branch_id text, p_from date, p_to date)
 RETURNS TABLE (business_day date, location_id uuid, item_id uuid, snapshot numeric, ledger numeric)
@@ -189,15 +241,18 @@ DO $$ BEGIN
   EXECUTE format('ALTER FUNCTION inventory_stock_snapshot_settled(date, timestamptz) SET search_path = %I, pg_temp', current_schema());
   EXECUTE format('ALTER FUNCTION inventory_stock_snapshot_refresh(text, integer) SET search_path = %I, pg_temp', current_schema());
   EXECUTE format('ALTER FUNCTION inventory_stock_snapshot_diff(text, date, date) SET search_path = %I, pg_temp', current_schema());
+  EXECUTE format('ALTER FUNCTION inventory_stock_snapshot_rebuild_from(text, date) SET search_path = %I, pg_temp', current_schema());
 END $$;
 REVOKE ALL ON FUNCTION inventory_stock_snapshot_settled(date, timestamptz) FROM PUBLIC;
 REVOKE ALL ON FUNCTION inventory_stock_snapshot_refresh(text, integer) FROM PUBLIC;
 REVOKE ALL ON FUNCTION inventory_stock_snapshot_diff(text, date, date) FROM PUBLIC;
+REVOKE ALL ON FUNCTION inventory_stock_snapshot_rebuild_from(text, date) FROM PUBLIC;
 
 -- Down Migration
 -- Drops the snapshot without refusal (contract 6, Q-D / PKQ-180): derived data, no history is lost; Up and
 -- `npm run stock:snapshot -- build` rebuild it exactly from the ledger. Never touches stock_movement rows.
 DROP FUNCTION inventory_stock_snapshot_diff(text, date, date);
+DROP FUNCTION inventory_stock_snapshot_rebuild_from(text, date);
 DROP FUNCTION inventory_stock_snapshot_refresh(text, integer);
 DROP FUNCTION inventory_stock_snapshot_settled(date, timestamptz);
 DROP TABLE stock_day_snapshot;

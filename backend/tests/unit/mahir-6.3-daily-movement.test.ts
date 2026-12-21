@@ -3,6 +3,7 @@ import { ZodError } from 'zod';
 import { StockReportService } from '../../src/inventory/application/stock-report-service.js';
 import { dailyMovementQuerySchema, dayMovementQuerySchema, karachiDay } from '../../src/inventory/domain/stock-reports.js';
 import { COLUMN_SQL } from '../../src/inventory/persistence/pg-stock-report-repository.js';
+import { databaseRefusal } from '../../src/inventory/persistence/stock-snapshot.js';
 
 /* Mahir 6.3 (docs/engineering/mahir-6.3-daily-movement-contract.md 2, 4): strict queries, limits, permissions, days. */
 const ITEM = '00000000-0000-4000-8000-000000000001';
@@ -48,5 +49,15 @@ describe('Daily movement queries', () => {
   it('reuses the 6.2 column sums unchanged (range start = $2)', () => {
     expect(Object.keys(COLUMN_SQL)).toEqual(['purchase', 'production', 'transfer_in', 'adjust_in', 'purchase_return', 'transfer_out', 'production_used', 'sold', 'wasted', 'adjust_out']);
     for (const sql of Object.values(COLUMN_SQL)) expect(sql).toContain('sm.created_at >= $2');
+  });
+
+  it('stock:snapshot runs only on a *_test / *_demo database, or the one named exactly (Security review NOTE 5)', () => {
+    expect(databaseRefusal('erp_test', undefined)).toBeNull();
+    expect(databaseRefusal('itp_demo', undefined)).toBeNull();
+    expect(databaseRefusal('erp_local', undefined)).toMatch(/--database-name/);
+    expect(databaseRefusal('erp_test_b63', undefined)).toMatch(/not a \*_test or \*_demo/);
+    expect(databaseRefusal('erp_local', 'erp_local')).toBeNull();
+    expect(databaseRefusal('erp_local', 'erp_test')).toMatch(/not the one named/);
+    expect(databaseRefusal('itp_test', 'erp_local')).toMatch(/not the one named/);
   });
 });
