@@ -1,8 +1,8 @@
-# Current Handoff — Mahir slice 6.1 stock reports (Stock value, Average cost history) — fast-forwarded to main 1236eb4
+# Current Handoff — Mahir slice 6.2 Stock report — fast-forwarded to main 4aad873
 
 ## Project status at a glance (read this first — no need to read old chats)
 
-_Updated by the Master after every merge. Last update: 2026-12-21 (Mahir slice 6.1 stock reports, 1236eb4)._
+_Updated by the Master after every merge. Last update: 2026-12-21 (Mahir slice 6.2 Stock report, 4aad873)._
 
 **On main (done, pushed to GitHub):**
 - Platform: users, login, roles, per-user permissions; notifications (in-app + phone push); data import; demo data; local-server install scripts; nightly backup + restore test; laptop test copy (`deploy/laptop-test`, `Run-Laptop-Test.cmd` on the owner's laptop).
@@ -92,7 +92,28 @@ _Updated by the Master after every merge. Last update: 2026-12-21 (Mahir slice 6
 ---
 
 
-## Mahir slice 6.1 stock reports — fast-forwarded to main 1236eb4
+## Mahir slice 6.2 Stock report — fast-forwarded to main 4aad873
+
+Date: 2026-12-21. Branch `feat/mahir-6.2-stock-report`: design https://claude.ai/artifact/UpDGA7nWte43UepVrUPET3 → owner OK PKQ-169 ("ok next") → contract + build → combined review PASS WITH NOTES on 47ea5b2 → fixes 4aad873 (transfers net out across locations, paisa note, header alignment; PKQ-170 recorded). Authority: ERP-ROADMAP 4a Phase 6; small display-only slice (AGENTS.md Lean slice rules); merge and push by owner night instruction PKQ-170.
+
+## What
+
+- Backend: GET /api/inventory/reports/stock-report (+ /export.csv): opening, 10 in/out columns by ledger type, closing; item or item-and-location view; Rs at the range-end average (else default price); calendar days Asia/Karachi, at most 366; stock.view + item.cost.view; Kitchen scope. Helpers averageAtSql / inTransitSql shared with Stock value.
+- Frontend: Stock reports → "Stock report" tab (grouped columns, Miqdar / Rs, Sirf closing, totals, CSV, Print / PDF).
+- Docs: contract docs/engineering/mahir-6.2-stock-report-contract.md; screen list 6.2; PKQ-169, PKQ-170.
+
+## Verification and review
+
+One combined QA + Security reviewer (Claude, same provider): random-ledger probe (646 rows against an independent calculation; identity in every view; item closing equals Stock value), re-check of the fixes PASS on 4aad873; full suites on 4aad873: backend unit 1535, integration 1255, frontend 2082; typecheck, lint, build; dev identity absent from dist. PostgreSQL 16 in the cloud, not 17. Speed with a year of rows not measured for this report.
+
+## Notes / later
+
+- For a Kitchen login in the item view, netting also cancels transfers with locations outside its kitchen set (identity still holds).
+- STOCK_REPORT_TYPES is a separate list from the SQL columns (a unit test checks it covers every ledger type).
+- Rs row identity may differ by up to a few paisa (each cell rounded; page note says so).
+- Next in chat "6" (PKQ-170): 6.4 Ingredient usage and 6.7 Purchase reports (merge after review), 6.3 Daily movement (two reviewers, not merged), 6.5 design and questions only.
+
+## Previous handoff — Mahir slice 6.1 stock reports — fast-forwarded to main 1236eb4
 
 Date: 2026-12-21. Branch `feat/mahir-6.1-stock-value`: screen list 14e9afc → design https://claude.ai/artifact/NBZV2RhyzRr79LJqYwYE4w → owner OK (PKQ-164) → contract + backend f25c59b + frontend 5b9db84 → main (lean slice rules) merged b44040f → review fixes e6ac7fc → main 546bc86 merged 1236eb4 (tree identical to e6ac7fc). Authority: ERP-ROADMAP 4a Phase 6; small display-only slice (AGENTS.md Lean slice rules).
 
@@ -111,25 +132,3 @@ One combined QA + Security reviewer (Claude, same provider): PASS WITH NOTES on 
 - "Stock before" in the history is a whole-branch figure, also for a Kitchen login given item.cost.view (as the 4.1 per-item history).
 - Days before an item's first cost row use today's default price (contract D-5).
 - Next in chat "6": slice 6.2 Stock report (design approved 2026-12-21, "ok next"), branch feat/mahir-6.2-stock-report.
-
-## Previous handoff — Mahir slice 4.3 purchase demand, PO and purchase return — fast-forwarded to main 67a985a
-
-Date: 2026-12-20. Branch `feat/mahir-4.3-purchase-demand-return` (+ `-fe`): screen list 2be0da3 → design boards → PKQ-140..145 → contract 0af029f → "ok start" → backend bf5936d + frontend f09c4a4 → integration 4240738 → main merge + renumber 0350 → 0370 ad2b4c7 → PKQ-147 → review fixes e3810c5 → PKQ-148 67a985a. Authority: ERP-ROADMAP 4a Phase 4; owner "ok start" 2026-12-20 09:44 PKT; main push approved on the card 15:52 PKT. Merge under AGENTS.md by the Master.
-
-## What
-
-- Backend: migration 202612310370_inventory_purchase_demand_return.sql (purchase_demand, _line, _cancel, _line_rejection, _order_link, progress view, purchase_return, _line, audit tables; insert-only; Down refuses with data); demand and return domain / persistence / routes; PO lines accept demand_line_ids and the PO view has demand_links; item-cost.ts applyItemCostChange; bills gain returned_value / net_balance, receipt lines returned_pack_quantity.
-- Frontend: features/stock/purchase-demands and purchase-returns; PurchaseOrderFormDialog `draft` carries demand lines (last_pack prefill); shared ReasonPrompt; ReorderPage "Make demand"; ReceiptDetailDialog "Return goods"; PurchaseBillsPage Returned / Net baqaya; purchase.return shown fixed "Sirf Owner aur Manager" in role and user permission editors.
-
-## Verification and review
-
-Separate QA (PASS WITH NOTES; probes: remainder over 6 uneven parts sums exactly, parallel returns never below zero, average after return, Store Keeper 403; 6 of 7 mutations caught) and Security (FAIL on one process MAJOR: PKQ-148 not recorded; no code defect) on 2fd060c → fixes e3810c5 (remainder and no-bill tests, NUMERIC demand checks, permission UI) → combined re-check PASS WITH NOTES → PKQ-148 answered → comment-only re-check PASS on 67a985a. Final: backend unit 1533, integration 1240 (serial), frontend 2062; typecheck, lint, build, db:reference clean. Reviewers are Claude (same provider).
-
-## Notes / later
-
-- frontend permissions/types.ts mirrors backend OWNER_MANAGER_ONLY_CODES (could drift; server still refuses). Later: permission catalog flags these codes.
-- PO view returns demand_links (DM numbers) also to po.view users without purchase.demand.view.
-- A bill's payment_status does not change after returns; net_balance does (4.4 supplier ledger to settle).
-- No live topic for demands / returns yet (screens refresh after own actions).
-- Next stock slice: 4.4 supplier balance, statement, payment, price list, comparison, standing orders (money, two reviewers).
-

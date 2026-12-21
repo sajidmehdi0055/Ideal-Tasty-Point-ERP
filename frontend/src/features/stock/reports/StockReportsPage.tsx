@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom';
 import { Badge, NoAccessState, PageIntro } from '../../../design-system/components';
 import { useCan } from '../../../lib/auth';
 import { NO_PERMISSION_MESSAGE } from '../../../lib/auth-types';
-import { COST_HISTORY_PATH, PURCHASE_REPORTS_PATH, ReportTabs, STOCK_REPORT_PATH, STOCK_VALUE_PATH, useCanOpenReport } from './shared';
+import { COST_HISTORY_PATH, INGREDIENT_USAGE_PATH, PURCHASE_REPORTS_PATH, ReportTabs, STOCK_REPORT_PATH, STOCK_VALUE_PATH, useCanOpenReport, WHERE_USED_PATH } from './shared';
 
 /** The stock reports of Mahir parity Phase 6, by group; an entry without `to` is a later slice. */
 const GROUPS: { title: string; reports: { name: string; about: string; to?: string }[] }[] = [
@@ -18,8 +18,9 @@ const GROUPS: { title: string; reports: { name: string; about: string; to?: stri
   {
     title: 'Istemal aur farq',
     reports: [
-      { name: 'Ingredient usage', about: 'Recipe ke hisaab se kitna lagna tha, kitna laga' },
-      { name: 'Estimated consumption', about: 'Kis dish ne kaunsa saamaan kitna liya' },
+      { name: 'Ingredient usage', about: 'Recipe ke hisaab se kitna lagna tha, kitna laga', to: INGREDIENT_USAGE_PATH },
+      { name: 'Estimated consumption', about: 'Kis dish ne kaunsa saamaan kitna liya (Ingredient usage, dishes ke saath)', to: INGREDIENT_USAGE_PATH },
+      { name: 'Recipe mein kahan', about: 'Ek ingredient kin recipes mein kitna lagta hai', to: WHERE_USED_PATH },
       { name: 'Daily variance', about: 'Ginti aur recipe ka farq' },
     ],
   },

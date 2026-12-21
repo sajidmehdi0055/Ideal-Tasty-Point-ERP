@@ -1,5 +1,26 @@
 # Handoff Archive
 
+## Mahir slice 4.3 purchase demand, PO and purchase return — fast-forwarded to main 67a985a
+
+Date: 2026-12-20. Branch `feat/mahir-4.3-purchase-demand-return` (+ `-fe`): screen list 2be0da3 → design boards → PKQ-140..145 → contract 0af029f → "ok start" → backend bf5936d + frontend f09c4a4 → integration 4240738 → main merge + renumber 0350 → 0370 ad2b4c7 → PKQ-147 → review fixes e3810c5 → PKQ-148 67a985a. Authority: ERP-ROADMAP 4a Phase 4; owner "ok start" 2026-12-20 09:44 PKT; main push approved on the card 15:52 PKT. Merge under AGENTS.md by the Master.
+
+## What
+
+- Backend: migration 202612310370_inventory_purchase_demand_return.sql (purchase_demand, _line, _cancel, _line_rejection, _order_link, progress view, purchase_return, _line, audit tables; insert-only; Down refuses with data); demand and return domain / persistence / routes; PO lines accept demand_line_ids and the PO view has demand_links; item-cost.ts applyItemCostChange; bills gain returned_value / net_balance, receipt lines returned_pack_quantity.
+- Frontend: features/stock/purchase-demands and purchase-returns; PurchaseOrderFormDialog `draft` carries demand lines (last_pack prefill); shared ReasonPrompt; ReorderPage "Make demand"; ReceiptDetailDialog "Return goods"; PurchaseBillsPage Returned / Net baqaya; purchase.return shown fixed "Sirf Owner aur Manager" in role and user permission editors.
+
+## Verification and review
+
+Separate QA (PASS WITH NOTES; probes: remainder over 6 uneven parts sums exactly, parallel returns never below zero, average after return, Store Keeper 403; 6 of 7 mutations caught) and Security (FAIL on one process MAJOR: PKQ-148 not recorded; no code defect) on 2fd060c → fixes e3810c5 (remainder and no-bill tests, NUMERIC demand checks, permission UI) → combined re-check PASS WITH NOTES → PKQ-148 answered → comment-only re-check PASS on 67a985a. Final: backend unit 1533, integration 1240 (serial), frontend 2062; typecheck, lint, build, db:reference clean. Reviewers are Claude (same provider).
+
+## Notes / later
+
+- frontend permissions/types.ts mirrors backend OWNER_MANAGER_ONLY_CODES (could drift; server still refuses). Later: permission catalog flags these codes.
+- PO view returns demand_links (DM numbers) also to po.view users without purchase.demand.view.
+- A bill's payment_status does not change after returns; net_balance does (4.4 supplier ledger to settle).
+- No live topic for demands / returns yet (screens refresh after own actions).
+- Next stock slice: 4.4 supplier balance, statement, payment, price list, comparison, standing orders (money, two reviewers).
+
 ## Mahir slice 3.6c add-on prices in price groups — fast-forwarded to main 622f500c
 
 Date: 2026-12-20. Branch `feat/mahir-3-menu`: PKQ-135 answered 04:38 UTC → build 395d68b6 → main (install bundle-verify fix) merged in 622f500c. Authority: ERP-ROADMAP 4a Phase 3; owner answer PKQ-135. Merge under AGENTS.md by the Master.

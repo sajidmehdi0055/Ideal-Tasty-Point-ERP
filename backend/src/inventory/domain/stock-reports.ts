@@ -126,14 +126,14 @@ export const STOCK_REPORT_COLUMNS = ['opening', 'purchase', 'production', 'trans
   'production_used', 'sold', 'wasted', 'adjust_out', 'closing'] as const;
 export type StockReportColumn = typeof STOCK_REPORT_COLUMNS[number];
 
-/** A range of calendar days (PKQ-164): both days given, in order, at most STOCK_REPORT_MAX_DAYS (6.2 and 6.7). */
-type DayRange = { date_from: string; date_to: string };
-const daysInOrder = (query: DayRange) => query.date_from <= query.date_to;
-const IN_ORDER_ISSUE = { path: ['date_to'], message: 'date_from must be on or before date_to' };
-const daysAtMost = (query: DayRange) => (Date.parse(query.date_to) - Date.parse(query.date_from)) / 86_400_000 < STOCK_REPORT_MAX_DAYS;
-const AT_MOST_ISSUE = { path: ['date_to'], message: `At most ${STOCK_REPORT_MAX_DAYS} days` };
+/** A range of calendar days (6.2 D-1, 6.4 U-1, 6.7 D-1): in order, at most STOCK_REPORT_MAX_DAYS days. */
+function dayRange<S extends z.ZodType<{ date_from: string; date_to: string }>>(schema: S) {
+  return schema.refine(query => query.date_from <= query.date_to, { path: ['date_to'], message: 'date_from must be on or before date_to' })
+    .refine(query => (Date.parse(query.date_to) - Date.parse(query.date_from)) / 86_400_000 < STOCK_REPORT_MAX_DAYS,
+      { path: ['date_to'], message: `At most ${STOCK_REPORT_MAX_DAYS} days` });
+}
 
-export const stockReportQuerySchema = z.object({
+export const stockReportQuerySchema = dayRange(z.object({
   date_from: dateParam,
   date_to: dateParam,
   view: z.enum(['ITEM', 'LOCATION']).optional(),
@@ -143,7 +143,7 @@ export const stockReportQuerySchema = z.object({
   search: searchParam.optional(),
   /** true: also items without any entry in the range (their opening is their closing). */
   include_idle: z.enum(['true', 'false']).optional(),
-}).strict().refine(daysInOrder, IN_ORDER_ISSUE).refine(daysAtMost, AT_MOST_ISSUE);
+}).strict());
 export type StockReportQuery = z.infer<typeof stockReportQuerySchema>;
 
 export interface StockReportRow {
@@ -174,11 +174,112 @@ export interface StockReport {
   totals?: { value: Record<StockReportColumn, string>; no_rate_rows: number };
 }
 
+/** Mahir 6.4 Ingredient usage (docs/engineering/mahir-6.4-ingredient-usage-contract.md U-1..U-7). */
+/** Contract 6 fallback: the dish rows (with_dishes) for a range of at most this many days (speed; no index may be added in 6.4). */
+export const INGREDIENT_DISHES_MAX_DAYS = 31;
+export const ingredientUsageQuerySchema = dayRange(z.object({
+  date_from: dateParam,
+  date_to: dateParam,
+  /** One KITCHEN location; missing = every kitchen of the caller's set ("Sab kitchens"). */
+  location_id: z.uuid().optional(),
+  category_id: z.uuid().optional(),
+  search: searchParam.optional(),
+  /** "Sirf kami wale": Bacha / kami below zero. */
+  only_short: z.enum(['true', 'false']).optional(),
+  /** "Har ingredient ke neeche dishes bhi dikhao" (U-6). */
+  with_dishes: z.enum(['true', 'false']).optional(),
+}).strict()).refine(query => query.with_dishes !== 'true' || (Date.parse(query.date_to) - Date.parse(query.date_from)) / 86_400_000 < INGREDIENT_DISHES_MAX_DAYS,
+  { path: ['with_dishes'], message: `Dishes for at most ${INGREDIENT_DISHES_MAX_DAYS} days; choose a shorter range` });
+export type IngredientUsageQuery = z.infer<typeof ingredientUsageQuerySchema>;
+
+export interface IngredientUsageDish {
+  /** PRODUCTION: the one row "Batch banane mein" (Q-2); no target, names, sold count or quantity per unit. */
+  target_kind: 'SIZE' | 'ADDON' | 'PRODUCTION';
+  target_id: string | null;
+  item_name: string | null;
+  size_name: string | null;
+  /** The recipe line's order-type limit (5.1); null = every type. */
+  order_types: string[] | null;
+  /** Σ ± units sold over the parts that got a share (a take-back counts minus on its own day); null for PRODUCTION. */
+  sold: string | null;
+  per_unit: string | null;
+  used: string;
+  used_value: string | null;
+}
+
+export interface IngredientUsageRow {
+  item_id: string;
+  item_code: string;
+  item_name: string;
+  category_name: string | null;
+  base_uom: string;
+  /** U-3, base unit, signed text with 6 decimals; balance = came_in − used − wasted + count_diff. */
+  came_in: string;
+  used: string;
+  used_production: string;
+  wasted: string;
+  count_diff: string;
+  count_part: string;
+  balance: string;
+  unit_cost: string | null;
+  cost_source: 'AVERAGE' | 'DEFAULT' | null;
+  used_value: string | null;
+  balance_value: string | null;
+  dishes?: IngredientUsageDish[];
+}
+
+export interface IngredientUsageReport {
+  date_from: string;
+  date_to: string;
+  location_id: string | null;
+  rows: IngredientUsageRow[];
+  /** U-5: Σ Rs over the rows with a rate, and how many rows have none. */
+  totals: { used_value: string; balance_value: string; rows: number; no_rate_rows: number };
+  /** U-7: units sold without a recipe in the range at the location(s), not taken back. */
+  no_recipe_dishes: number;
+}
+
+/** Mahir 6.4 "Recipe mein kahan" (U-8, U-9). */
+export const ingredientWhereUsedQuerySchema = dayRange(z.object({
+  item_id: z.uuid(),
+  date_from: dateParam,
+  date_to: dateParam,
+  /** Menu rows of this POS department; batch rows only without it. */
+  department_id: z.uuid().optional(),
+}).strict());
+export type IngredientWhereUsedQuery = z.infer<typeof ingredientWhereUsedQuerySchema>;
+
+export interface IngredientWhereUsedRow {
+  kind: 'SIZE' | 'ADDON' | 'BATCH';
+  target_id: string;
+  item_name: string;
+  /** Size or add-on name; null for a batch recipe. */
+  size_name: string | null;
+  department_name: string | null;
+  active: boolean;
+  version_no: number;
+  /** quantity_base (menu) or quantity_stock_base (batch, waste included), base unit. */
+  per_unit: string;
+  order_types: string[] | null;
+  /** Batch only: what one batch makes. */
+  output_quantity: string | null;
+  output_uom: string | null;
+  /** Sizes and add-ons: units sold in the range at the caller's locations whose stored version has the item; null for a batch. */
+  sold: number | null;
+}
+
+export interface IngredientWhereUsed {
+  date_from: string;
+  date_to: string;
+  item: { id: string; code: string; name: string; base_uom: string };
+  rows: IngredientWhereUsedRow[];
+}
+
 /** Mahir 6.7 Purchase reports (docs/engineering/mahir-6.7-purchase-reports-contract.md). Rs as numeric(20,2) text, quantities and rates 6 decimals. */
 export const PURCHASE_REPORT_VIEWS = ['ITEM', 'SUPPLIER', 'DATE'] as const;
 export type PurchaseReportView = typeof PURCHASE_REPORT_VIEWS[number];
 
-export const purchaseReportQuerySchema = z.object({
+export const purchaseReportQuerySchema = dayRange(z.object({
   date_from: dateParam,
   date_to: dateParam,
   view: z.enum(PURCHASE_REPORT_VIEWS).optional(),
@@ -187,7 +288,7 @@ export const purchaseReportQuerySchema = z.object({
   location_id: z.uuid().optional(),
   category_id: z.uuid().optional(),
   search: searchParam.optional(),
-}).strict().refine(daysInOrder, IN_ORDER_ISSUE).refine(daysAtMost, AT_MOST_ISSUE);
+}).strict());
 export type PurchaseReportQuery = z.infer<typeof purchaseReportQuerySchema>;
 
 /** D-3: one item. Quantities in the base unit; rates per base unit, null when nothing was bought. */
