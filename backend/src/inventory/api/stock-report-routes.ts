@@ -17,6 +17,9 @@ export function registerStockReportRoutes(app: FastifyInstance, service: StockRe
   app.get(`${BASE}/stock-report`, async request => service.stockReport(requireAuthenticated(await authProvider(request)), request.query));
   app.get(`${BASE}/stock-report/export.csv`, async (request, reply) =>
     sendCsv(reply, await service.stockReportCsv(requireAuthenticated(await authProvider(request)), request.query)));
+  app.get(`${BASE}/purchases`, async request => service.purchaseReport(requireAuthenticated(await authProvider(request)), request.query));
+  app.get(`${BASE}/purchases/export.csv`, async (request, reply) =>
+    sendCsv(reply, await service.purchaseReportCsv(requireAuthenticated(await authProvider(request)), request.query)));
   app.get(`${BASE}/cost-history`, async (request, reply) =>
     sendPage(reply, await service.costHistory(requireAuthenticated(await authProvider(request)), request.query)));
   app.get(`${BASE}/cost-history/export.csv`, async (request, reply) =>

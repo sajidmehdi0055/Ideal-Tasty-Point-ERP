@@ -128,3 +128,85 @@ export interface CostHistoryUser {
   id: string;
   name: string;
 }
+
+/** Mahir 6.7 Purchase reports (docs/engineering/mahir-6.7-purchase-reports-contract.md 2). Rs with 2 decimals, quantities and rates with 6. */
+export type PurchaseReportView = 'ITEM' | 'SUPPLIER' | 'DATE';
+
+export interface PurchaseReportFilters {
+  date_from: string;
+  date_to: string;
+  view?: PurchaseReportView | undefined;
+  supplier_id?: string | undefined;
+  location_id?: string | undefined;
+  category_id?: string | undefined;
+  search?: string | undefined;
+}
+
+export interface PurchaseItemRow {
+  item_id: string;
+  item_code: string;
+  item_name: string;
+  category_name: string | null;
+  base_uom: string;
+  bought_quantity: string;
+  returned_quantity: string;
+  bought_value: string;
+  returned_value: string;
+  net_value: string;
+  average_rate: string | null;
+  lowest_rate: string | null;
+  highest_rate: string | null;
+  receipts: number;
+  suppliers: number;
+}
+
+export interface PurchaseSupplierItem {
+  item_id: string;
+  item_code: string;
+  item_name: string;
+  base_uom: string;
+  bought_quantity: string;
+  average_rate: string | null;
+  bought_value: string;
+  returned_value: string;
+}
+
+export interface PurchaseSupplierRow {
+  supplier_id: string;
+  supplier_name: string;
+  bought_value: string;
+  returned_value: string;
+  net_value: string;
+  items: PurchaseSupplierItem[];
+}
+
+export interface PurchaseDayFigures {
+  receipts: number;
+  unbilled_receipts: number;
+  items_value: string;
+  discount: string;
+  tax: string;
+  charges: string;
+  bill_total: string;
+  returned_value: string;
+  net_value: string;
+}
+
+export interface PurchaseDayRow extends PurchaseDayFigures {
+  day: string;
+}
+
+export interface PurchaseTotals {
+  bought_value: string;
+  returned_value: string;
+  net_value: string;
+  receipts: number;
+  suppliers: number;
+  returns: number;
+}
+
+export type PurchaseReport = { date_from: string; date_to: string } & (
+  | { view: 'ITEM'; rows: PurchaseItemRow[]; totals: PurchaseTotals }
+  | { view: 'SUPPLIER'; rows: PurchaseSupplierRow[]; totals: PurchaseTotals }
+  | { view: 'DATE'; rows: PurchaseDayRow[]; totals: PurchaseDayFigures & { returns: number } }
+);

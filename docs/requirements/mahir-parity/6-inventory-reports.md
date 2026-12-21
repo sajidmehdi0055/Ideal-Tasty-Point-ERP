@@ -76,6 +76,20 @@ Design https://claude.ai/artifact/UpDGA7nWte43UepVrUPET3, approved 2026-12-21 (P
 | Opening, +variation, purchase / production, transferred in, total, purchase return, transferred / production out, departments status, sold, wastage, −variance, closing, in transit | Opening; in: purchase, production, transfer, adjust / count; out: return, transfer, production used, sold, wasted, adjust / count; closing; on the way |
 | Physical closing, variance, variance methods, "is special", food category | Not in 6.2: variance with 6.6; the others' meaning not known |
 
+## 6.7 Purchase reports (Mahir purchase reports ✔)
+
+Design https://claude.ai/artifact/BvoXkNde89xNa6xWD36NG5 (PKQ-170: built per Mahir without waiting for the owner's OK); contract [mahir-6.7-purchase-reports-contract.md](../../engineering/mahir-6.7-purchase-reports-contract.md).
+
+| Mahir | Ours in 6.7 |
+|---|---|
+| Item wise purchase report (product-wise sums of the purchase documents) | Item wise: bought, returned, Rs bought, Rs returned, net Rs, average, lowest and highest rate per base unit, number of bills and suppliers; cards |
+| Supplier wise purchase report | Supplier wise: each supplier (Rs bought, returned, net) and under it its items |
+| Date wise purchase report | Date wise: per calendar day bills, items Rs, discount, tax, charges, bill total, returns Rs, net |
+| Filters (as in the 6.7 design) | Date range (calendar days, PKQ-164), supplier, receiving location, category, item search |
+| Paid and balance per supplier | Not in 6.7: Supplier ledger (4.4) |
+| Purchase orders, demands | Not in 6.7: their own lists (4.3) |
+| Unit type main / purchase | Base unit only, as 6.2 |
+
 ## Result columns of the later reports (read ✔, for their own slices)
 
 - **Stock report (6.2):** category, SKU, product, unit; then quantity and amount for: opening, plus-variation, purchase / production, transferred in, total stock, purchase return, transferred / production out, departments (issued, returned, remaining), sold, wastage, minus-variance, net variance, store closing (with rate); quantity only for in transit (in and out), physical closing and variance. Excel, print.

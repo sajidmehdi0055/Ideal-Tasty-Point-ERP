@@ -26,6 +26,14 @@ Not in 6.7: payments and balances (4.4), purchase orders and demands, landed cos
 
 `/stock/reports/purchases`, tab "Purchase reports" on the Stock reports page (shown with `receipt.view` + `purchase.view`), Item wise / Supplier wise / Date wise buttons, filters, cards, totals row, CSV, Print / PDF.
 
+## Builder notes (2026-12-21)
+
+- **Date wise with a category or item filter.** D-5 takes discount, tax, charges and bill total from the bills, which are per bill, not per item. When a bill's lines are only partly inside the filter, the Date wise row uses that bill's stored shares of the matching lines (`purchase_bill_line.discount_share`, `tax_share`, `charges_share`, slice 4.2) and bill total = their items Rs − discount + tax + charges. With no category or item filter (or when every line of the bill matches) the bill's own figures are used. The screen note says so. Closest safe reading; no new rule.
+- **Rounding.** Every Rs figure (each row, each supplier, each day, each total) is the exact numeric sum of its lines rounded once (D-2), so a Kul row may differ by a few paisa from the sum of the rounded rows; the screen note says so (as 6.2). Net = the shown (rounded) bought − returned, so each row adds up.
+- **Counts.** Item wise "receipts" and "suppliers" count the receipts in the range; an item with only a return in the range shows 0. The cards also give the number of returns. Date wise returns `unbilled_receipts` per day and in the totals.
+- **Supplier wise row limit.** The 5 000-row limit counts the item lines under the suppliers. The CSV of Supplier wise has one line per supplier and item (the supplier's name on each line).
+- **Cards** are shown on Item wise only, as in the design.
+
 ## 4. Tests
 
 Each view's numbers from a known set of receipts, bills and returns (including a receipt with no bill and a return in a later range); D-2 rounding; average, lowest and highest rate; filters; day borders (receipt date, not entry time); strict query and range limits; permissions (each of the two missing), other branch, Kitchen scope; CSV equals JSON. Frontend: each view renders, totals, empty state, permission hides the tab.

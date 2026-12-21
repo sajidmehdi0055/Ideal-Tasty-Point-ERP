@@ -1,4 +1,5 @@
-import { addDays } from '../../../lib/format';
+import { useState } from 'react';
+import { addDays, isValidCalendarDate } from '../../../lib/format';
 
 /** The ready periods of the stock reports: calendar days, Asia/Karachi (PKQ-164). A week starts on Monday. */
 export const PERIODS = [
@@ -52,3 +53,30 @@ export function periodDays(period: Exclude<Period, 'CUSTOM'>, today: string): { 
       return { from: `${Number(year) - 1}-01-01`, to: `${Number(year) - 1}-12-31` };
   }
 }
+
+/** Why a chosen range cannot be asked (the server's rules: both days, in order, not after today, at most 366 days); undefined when it can. */
+export function rangeErrorOf(period: Period, from: string, to: string, today: string): string | undefined {
+  if (period !== 'CUSTOM') return undefined;
+  if (!isValidCalendarDate(from) || !isValidCalendarDate(to)) return 'Dono din chunen.';
+  if (from > to) return 'Pehla din aakhri din ke baad nahi ho sakta.';
+  if (to > today) return 'Aane wala din nahi ho sakta.';
+  if ((Date.parse(to) - Date.parse(from)) / 86_400_000 >= 366) return 'Zyada se zyada 366 din.';
+  return undefined;
+}
+
+/** The period of a report page (6.2, 6.7): a ready period or two chosen days; "Custom…" starts from the days shown before. */
+export function usePeriod(today: string, initial: Period = 'THIS_MONTH') {
+  const [period, setPeriod] = useState<Period>(initial);
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const days = period === 'CUSTOM' ? { from, to } : periodDays(period, today);
+  function choose(next: Period) {
+    if (next === 'CUSTOM' && period !== 'CUSTOM') {
+      setFrom(days.from);
+      setTo(days.to);
+    }
+    setPeriod(next);
+  }
+  return { period, from, to, days, rangeError: rangeErrorOf(period, from, to, today), choose, setFrom, setTo, today };
+}
+export type PeriodState = ReturnType<typeof usePeriod>;
