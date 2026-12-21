@@ -1,5 +1,25 @@
 # Handoff Archive
 
+## Mahir slice 6.1 stock reports — fast-forwarded to main 1236eb4
+
+Date: 2026-12-21. Branch `feat/mahir-6.1-stock-value`: screen list 14e9afc → design https://claude.ai/artifact/NBZV2RhyzRr79LJqYwYE4w → owner OK (PKQ-164) → contract + backend f25c59b + frontend 5b9db84 → main (lean slice rules) merged b44040f → review fixes e6ac7fc → main 546bc86 merged 1236eb4 (tree identical to e6ac7fc). Authority: ERP-ROADMAP 4a Phase 6; small display-only slice (AGENTS.md Lean slice rules).
+
+## What
+
+- Backend: GET /api/inventory/reports/stock-value (+ /export.csv), /reports/cost-history (+ /export.csv, /users); domain/stock-reports.ts, persistence/pg-stock-report-repository.ts, application/stock-report-service.ts, api/stock-report-routes.ts; cost-history-sql.ts shared with the per-item history (now names returns).
+- Frontend: features/stock/reports (StockReportsPage, StockValuePage, CostHistoryPage, periods, shared print/CSV); sidebar "Stock reports" (item.cost.view, not for Kitchen).
+- Docs: screen list docs/requirements/mahir-parity/6-inventory-reports.md; PKQ-164; ERROR-CODES.md (STOCK_REPORT_TOO_LARGE).
+
+## Verification and review
+
+One combined QA + Security reviewer (Claude, same provider): PASS WITH NOTES on b44040f (own probes: random ledger of ~210 operations, 23 as-of days against an independent calculation; screens against the design in Chrome); fixes re-checked PASS on e6ac7fc; full suites on 1236eb4: backend unit 1533, integration 1252, frontend 2079, typecheck, lint, build — PASS. PostgreSQL 16 in the cloud, not 17. Speed: 1 million ledger rows, Stock value 0.4–0.6 s.
+
+## Notes / later
+
+- "Stock before" in the history is a whole-branch figure, also for a Kitchen login given item.cost.view (as the 4.1 per-item history).
+- Days before an item's first cost row use today's default price (contract D-5).
+- Next in chat "6": slice 6.2 Stock report (design approved 2026-12-21, "ok next"), branch feat/mahir-6.2-stock-report.
+
 ## Mahir slice 4.3 purchase demand, PO and purchase return — fast-forwarded to main 67a985a
 
 Date: 2026-12-20. Branch `feat/mahir-4.3-purchase-demand-return` (+ `-fe`): screen list 2be0da3 → design boards → PKQ-140..145 → contract 0af029f → "ok start" → backend bf5936d + frontend f09c4a4 → integration 4240738 → main merge + renumber 0350 → 0370 ad2b4c7 → PKQ-147 → review fixes e3810c5 → PKQ-148 67a985a. Authority: ERP-ROADMAP 4a Phase 4; owner "ok start" 2026-12-20 09:44 PKT; main push approved on the card 15:52 PKT. Merge under AGENTS.md by the Master.

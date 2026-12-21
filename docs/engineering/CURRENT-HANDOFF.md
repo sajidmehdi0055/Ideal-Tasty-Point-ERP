@@ -1,8 +1,8 @@
-# Current Handoff — Mahir slice 6.2 Stock report — fast-forwarded to main 4aad873
+# Current Handoff — Mahir slice 6.4 Ingredient usage and Recipe mein kahan — fast-forwarded to main 8ebe91c
 
 ## Project status at a glance (read this first — no need to read old chats)
 
-_Updated by the Master after every merge. Last update: 2026-12-21 (Mahir slice 6.2 Stock report, 4aad873)._
+_Updated by the Master after every merge. Last update: 2026-12-21 (Mahir slice 6.4 Ingredient usage, 8ebe91c)._
 
 **On main (done, pushed to GitHub):**
 - Platform: users, login, roles, per-user permissions; notifications (in-app + phone push); data import; demo data; local-server install scripts; nightly backup + restore test; laptop test copy (`deploy/laptop-test`, `Run-Laptop-Test.cmd` on the owner's laptop).
@@ -92,7 +92,28 @@ _Updated by the Master after every merge. Last update: 2026-12-21 (Mahir slice 6
 ---
 
 
-## Mahir slice 6.2 Stock report — fast-forwarded to main 4aad873
+## Mahir slice 6.4 Ingredient usage and Recipe mein kahan — fast-forwarded to main 8ebe91c
+
+Date: 2026-12-21 (night, owner instruction PKQ-170: design per Mahir without waiting for an OK; merge and push after review). Branch `feat/mahir-6.4-ingredient-usage`: design https://claude.ai/artifact/MAXHuhgaY6EL1TcRYVyCpd → Architect contract ceb03ff (reads POS data only through `pos_menu_recipe_target`) → open questions PKQ-171..176 with DEFAULTs (3c1f80a) → build 017337f → Master: dish rows at most 31 days for speed (327cb25) → main merged c104d94 → combined review FAIL (stale ERROR-CODES.md) → fixes 8ebe91c → re-check PASS.
+
+## What
+
+- Backend: GET /api/inventory/reports/ingredient-usage (+ /export.csv) per kitchen: aaya (net), recipe se laga (sales and batch making), zaya, ginti ka farq (count part), bacha / kami = closing − opening, Rs; per dish rows from the stored sale consumption and recipe version (at most 31 days); GET /api/inventory/reports/ingredient-where-used (+ /export.csv): recipes in force using an item and how many sold (recipe.view). recipe-sql.ts recipesUsingItem; shared range helper.
+- Frontend: Stock reports tabs "Ingredient usage" and "Recipe mein kahan"; shared formatSignedMoney (negative Rs grouped) also used by the 6.2 Stock report; ItemPicker optional label.
+- Docs: contract docs/engineering/mahir-6.4-ingredient-usage-contract.md; screen list 6.4; PKQ-171..176 (OPEN, DEFAULT built); ERROR-CODES.md regenerated.
+
+## Verification and review
+
+Combined QA + Security reviewer (Claude, same provider) on c104d94: numbers on a random ledger with real POS sales, take-backs, two recipe versions, add-on sharing, batch, counts and transfers all matched; security (permissions, Kitchen scope, other branch, strict queries, limits, CSV guard, POS read only through the allowed view) passed; one BLOCKER (stale generated doc) and 3 MINOR. Fixes re-checked PASS on 8ebe91c with full suites: backend unit 1540, integration 1266; frontend 2091; typecheck, lint, build; dev identity absent. PostgreSQL 16, not 17.
+
+## Notes / later
+
+- Speed with a year of sales: report without dishes 31 days ~0.4 s, 366 days ~2.2 s; with dishes 31 days 2.6–4.7 s on the loaded build machine. A longer dish range needs an index on the ledger-to-sale link (migration, later slice if wanted).
+- The order type of each sale is not shown (needs a POS view = migration; PKQ-174). "Is arse mein bike" for an order-type-limited recipe line also counts sales whose order type skipped that line.
+- StockValuePage still uses formatMoney (no negative values expected there).
+- Next (PKQ-170): 6.7 Purchase reports (review passed with notes, re-check after this merge); 6.3 Daily movement reviewed, not merged (owner looks); 6.5 design and questions PKQ-181..184 only.
+
+## Previous handoff — Mahir slice 6.2 Stock report — fast-forwarded to main 4aad873
 
 Date: 2026-12-21. Branch `feat/mahir-6.2-stock-report`: design https://claude.ai/artifact/UpDGA7nWte43UepVrUPET3 → owner OK PKQ-169 ("ok next") → contract + build → combined review PASS WITH NOTES on 47ea5b2 → fixes 4aad873 (transfers net out across locations, paisa note, header alignment; PKQ-170 recorded). Authority: ERP-ROADMAP 4a Phase 6; small display-only slice (AGENTS.md Lean slice rules); merge and push by owner night instruction PKQ-170.
 
@@ -112,23 +133,3 @@ One combined QA + Security reviewer (Claude, same provider): random-ledger probe
 - STOCK_REPORT_TYPES is a separate list from the SQL columns (a unit test checks it covers every ledger type).
 - Rs row identity may differ by up to a few paisa (each cell rounded; page note says so).
 - Next in chat "6" (PKQ-170): 6.4 Ingredient usage and 6.7 Purchase reports (merge after review), 6.3 Daily movement (two reviewers, not merged), 6.5 design and questions only.
-
-## Previous handoff — Mahir slice 6.1 stock reports — fast-forwarded to main 1236eb4
-
-Date: 2026-12-21. Branch `feat/mahir-6.1-stock-value`: screen list 14e9afc → design https://claude.ai/artifact/NBZV2RhyzRr79LJqYwYE4w → owner OK (PKQ-164) → contract + backend f25c59b + frontend 5b9db84 → main (lean slice rules) merged b44040f → review fixes e6ac7fc → main 546bc86 merged 1236eb4 (tree identical to e6ac7fc). Authority: ERP-ROADMAP 4a Phase 6; small display-only slice (AGENTS.md Lean slice rules).
-
-## What
-
-- Backend: GET /api/inventory/reports/stock-value (+ /export.csv), /reports/cost-history (+ /export.csv, /users); domain/stock-reports.ts, persistence/pg-stock-report-repository.ts, application/stock-report-service.ts, api/stock-report-routes.ts; cost-history-sql.ts shared with the per-item history (now names returns).
-- Frontend: features/stock/reports (StockReportsPage, StockValuePage, CostHistoryPage, periods, shared print/CSV); sidebar "Stock reports" (item.cost.view, not for Kitchen).
-- Docs: screen list docs/requirements/mahir-parity/6-inventory-reports.md; PKQ-164; ERROR-CODES.md (STOCK_REPORT_TOO_LARGE).
-
-## Verification and review
-
-One combined QA + Security reviewer (Claude, same provider): PASS WITH NOTES on b44040f (own probes: random ledger of ~210 operations, 23 as-of days against an independent calculation; screens against the design in Chrome); fixes re-checked PASS on e6ac7fc; full suites on 1236eb4: backend unit 1533, integration 1252, frontend 2079, typecheck, lint, build — PASS. PostgreSQL 16 in the cloud, not 17. Speed: 1 million ledger rows, Stock value 0.4–0.6 s.
-
-## Notes / later
-
-- "Stock before" in the history is a whole-branch figure, also for a Kitchen login given item.cost.view (as the 4.1 per-item history).
-- Days before an item's first cost row use today's default price (contract D-5).
-- Next in chat "6": slice 6.2 Stock report (design approved 2026-12-21, "ok next"), branch feat/mahir-6.2-stock-report.
