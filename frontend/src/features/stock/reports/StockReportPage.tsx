@@ -4,14 +4,13 @@ import { NO_PERMISSION_MESSAGE } from '../../../lib/auth-types';
 import { formatDate, formatQuantity, formatTime, karachiToday, plural, unitLabel } from '../../../lib/format';
 import { useDebouncedValue } from '../../../lib/paging';
 import { listItemCategories } from '../../catalog-settings/categories/api';
-import { formatMoney } from '../../pos/money';
 import { listLocations } from '../api';
 import { ToolbarSelect } from '../components/ToolbarSelect';
 import { LocationFilter } from '../ledger/LocationFilter';
 import type { StockLocation } from '../types';
 import { downloadStockReportCsv, getStockReport } from './api';
 import { usePeriod } from './periods';
-import { describeReportError, PeriodFields, PrintTable, ReportActions, ReportTabs, STOCK_REPORT_PATH, useCanOpenReport, type PrintColumn } from './shared';
+import { describeReportError, formatSignedMoney, PeriodFields, PrintTable, ReportActions, ReportTabs, STOCK_REPORT_PATH, useCanOpenReport, type PrintColumn } from './shared';
 import { STOCK_REPORT_COLUMNS, type ItemType, type StockReport, type StockReportColumn, type StockReportFilters, type StockReportRow } from './types';
 
 /**
@@ -79,7 +78,7 @@ const TYPE_OPTIONS: { value: ItemType | ''; label: string }[] = [
 ];
 
 const quantityText = (value: string, zeroAsDash = true) => (zeroAsDash && Number(value) === 0 ? '–' : formatQuantity(value).text);
-const moneyText = (value: string | undefined, zeroAsDash = true) => (value === undefined ? '–' : zeroAsDash && Number(value) === 0 ? '–' : formatMoney(value));
+const moneyText = (value: string | undefined, zeroAsDash = true) => (value === undefined ? '–' : zeroAsDash && Number(value) === 0 ? '–' : formatSignedMoney(value));
 const rowKey = (row: StockReportRow) => `${row.item_id}:${row.location_id ?? 'all'}`;
 
 type Load = { status: 'loading' } | { status: 'error'; message: string } | { status: 'live'; report: StockReport; readAt: string };
@@ -183,7 +182,7 @@ function StockReportScreen() {
   ];
   const printTotal =
     inRs && live?.report.totals
-      ? ['Kul (Rs)', ...(report === 'LOCATION' ? [''] : []), '', ...columns.map(column => formatMoney(live.report.totals!.value[column])), '']
+      ? ['Kul (Rs)', ...(report === 'LOCATION' ? [''] : []), '', ...columns.map(column => formatSignedMoney(live.report.totals!.value[column])), '']
       : undefined;
 
   return (
@@ -313,7 +312,7 @@ function ReportTable({ report, columns, inRs, byLocation }: { report: StockRepor
                 {byLocation ? <td /> : null}
                 {columns.map(column => (
                   <td key={column} className="px-3 py-2 text-right">
-                    {formatMoney(totals.value[column])}
+                    {formatSignedMoney(totals.value[column])}
                   </td>
                 ))}
                 <td />

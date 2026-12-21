@@ -75,6 +75,7 @@ let R1: Json;
 let R2: Json;
 let backX: Json;
 let backY: Json;
+let lineX: (packs: string, rate: string) => Json;
 const query = (extra = '', from = day(-2), to = today) => `?date_from=${from}&date_to=${to}&search=${word}${extra}`;
 
 describe('Purchase reports (D-1..D-7)', () => {
@@ -86,6 +87,7 @@ describe('Purchase reports (D-1..D-7)', () => {
     const x = await product(`${word} Xmaida`, '1', { category_id: category });
     const y = await product(`${word} Yoil`, '5');
     X = x.item;
+    lineX = x.line;
     Y = y.item;
     R1 = await receive(alpha, store, day(-2), [x.line('1', '10.005'), y.line('2', '500')], { ...zero, discount_value: '5', tax_amount: '10', other_charges: '3' });
     R2 = await receive(alpha, kitchen, day(-1), [x.line('1', '10.005')]);
@@ -212,5 +214,30 @@ describe('Purchase reports (D-1..D-7)', () => {
     const cook = await get('Cook', `${REPORT}${query()}`);
     expect(cook.rows.map((x: Json) => [x.item_id, x.bought_value, x.returned_value])).toEqual([[X.id, '10.01', '0.00']]);
     expect(cook.totals).toMatchObject({ receipts: 1, returns: 0 });
+  });
+
+  it('a receipt and a return of another branch never count, even for an item the filters would let through', async () => {
+    const before = await Promise.all(['ITEM', 'SUPPLIER', 'DATE'].map(view => get('Owner', `${REPORT}${query(`&view=${view}`)}`)));
+    // Written as the schema owner with the guards off: another branch's location, our item X and supplier Alpha (disposable schema only).
+    const place = (await post('Elsewhere', '/api/inventory/locations', { name: uniq('Far Store'), location_type: 'STORE' })).id;
+    const receipt = randomUUID();
+    const line = randomUUID();
+    const pack = lineX('3', '50');
+    await raw('INSERT INTO goods_receipt (id, supplier_id, location_id, receipt_date) VALUES ($1, $2, $3, $4)', [receipt, alpha, place, day(-1)]);
+    await raw(`INSERT INTO goods_receipt_line (id, goods_receipt_id, line_no, item_id, brand_id, pack_variant_id, pack_quantity, conversion_factor, base_quantity,
+      rate, purchase_record_id, stock_movement_id) VALUES ($1, $2, 1, $3, $4, $5, 3, 1, 3, 50, $6, $7)`,
+    [line, receipt, X.id, pack.brand_id, pack.pack_variant_id, randomUUID(), randomUUID()]);
+    const back = randomUUID();
+    await raw(`INSERT INTO purchase_return (id, branch_id, return_number, goods_receipt_id, purchase_bill_id, supplier_id, location_id, return_date,
+      goods_amount, discount_amount, tax_amount, return_value, created_by, created_role, request_key, request_hash)
+      VALUES ($1, 'branch-two', 999999, $2, $3, $4, $5, $6, 50, 0, 0, 50, $7, 'OWNER', 'k67-far', $8)`,
+    [back, receipt, randomUUID(), alpha, place, today, h.users.Elsewhere!.id, '0'.repeat(64)]);
+    await raw(`INSERT INTO purchase_return_line (id, purchase_return_id, branch_id, line_no, goods_receipt_line_id, item_id, pack_quantity, base_quantity,
+      goods_amount, discount_amount, tax_amount, return_value, cost_value, reason, stock_movement_id)
+      VALUES ($1, $2, 'branch-two', 1, $3, $4, 1, 1, 50, 0, 0, 50, 50, 'Kharab', $5)`, [randomUUID(), back, line, X.id, randomUUID()]);
+    // The same filters would take both in (item X by its name, supplier Alpha, days in range): only the branch keeps them out.
+    const after = await Promise.all(['ITEM', 'SUPPLIER', 'DATE'].map(view => get('Owner', `${REPORT}${query(`&view=${view}`)}`)));
+    expect(after).toEqual(before);
+    expect((await get('Owner', `${REPORT}${query(`&supplier_id=${alpha}&view=DATE`, day(-1), today)}`)).totals).toMatchObject({ receipts: 1, returns: 1 });
   });
 });

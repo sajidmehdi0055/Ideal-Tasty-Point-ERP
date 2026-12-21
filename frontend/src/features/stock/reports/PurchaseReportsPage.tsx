@@ -4,7 +4,7 @@ import { NO_PERMISSION_MESSAGE } from '../../../lib/auth-types';
 import { formatDate, formatQuantity, formatTime, karachiToday, plural, unitLabel } from '../../../lib/format';
 import { useDebouncedValue } from '../../../lib/paging';
 import { listItemCategories } from '../../catalog-settings/categories/api';
-import { formatMoney, formatRs } from '../../pos/money';
+import { formatRs } from '../../pos/money';
 import { listLocations } from '../api';
 import { ToolbarSelect } from '../components/ToolbarSelect';
 import { LocationFilter } from '../ledger/LocationFilter';
@@ -12,7 +12,7 @@ import { listSuppliers } from '../receiving/api';
 import type { StockLocation } from '../types';
 import { downloadPurchaseReportCsv, getPurchaseReport } from './api';
 import { usePeriod } from './periods';
-import { describeReportError, PeriodFields, PrintTable, PURCHASE_REPORTS_PATH, ReportActions, ReportTabs, useCanOpenReport, type PrintColumn } from './shared';
+import { describeReportError, formatSignedMoney, PeriodFields, PrintTable, PURCHASE_REPORTS_PATH, ReportActions, ReportTabs, useCanOpenReport, type PrintColumn } from './shared';
 import type { PurchaseDayRow, PurchaseItemRow, PurchaseReport, PurchaseReportFilters, PurchaseReportView, PurchaseSupplierRow, PurchaseTotals } from './types';
 
 /**
@@ -37,10 +37,7 @@ const VIEWS: { value: PurchaseReportView; label: string; about: string }[] = [
 ];
 
 /** Rs as in the design ("50,460"; a minus keeps its sign); zero as "–" unless asked otherwise. */
-const rs = (value: string, zeroAsDash = true): string => {
-  if (zeroAsDash && Number(value) === 0) return '–';
-  return value.startsWith('-') ? `-${formatMoney(value.slice(1))}` : formatMoney(value);
-};
+const rs = (value: string, zeroAsDash = true): string => (zeroAsDash && Number(value) === 0 ? '–' : formatSignedMoney(value));
 const RATE = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 /** A rate per base unit with two decimals ("917.45"); none = "–". */
 const rateText = (value: string | null): string => (value === null ? '–' : RATE.format(Number(value)));
@@ -243,6 +240,7 @@ const HEAD = 'border-b border-line bg-canvas-sunken px-3 py-2 text-right align-b
 const HEAD_LEFT = HEAD.replace('text-right', 'text-left');
 const CELL = 'border-b border-line px-3 py-2 text-right';
 const FOOT = 'bg-canvas-sunken px-3 py-2 text-right font-extrabold';
+const FOOT_LEFT = FOOT.replace('text-right', 'text-left');
 
 function TableBox({ label, count, children }: { label: string; count: string; children: ReactNode }) {
   return (
@@ -301,7 +299,7 @@ function ItemTable({ rows, totals }: { rows: PurchaseItemRow[]; totals: Purchase
       </tbody>
       <tfoot>
         <tr data-testid="purchase-total">
-          <th scope="row" className={`${FOOT} text-left`}>
+          <th scope="row" className={FOOT_LEFT}>
             Kul
           </th>
           <td className={FOOT} />
@@ -362,7 +360,7 @@ function SupplierTable({ rows, totals }: { rows: PurchaseSupplierRow[]; totals: 
       </tbody>
       <tfoot>
         <tr data-testid="purchase-total">
-          <th scope="row" colSpan={4} className={`${FOOT} text-left`}>
+          <th scope="row" colSpan={4} className={FOOT_LEFT}>
             Kul
           </th>
           <td className={FOOT}>{rs(totals.bought_value, false)}</td>
@@ -421,7 +419,7 @@ function DayTable({ rows, totals }: { rows: PurchaseDayRow[]; totals: Omit<Purch
       </tbody>
       <tfoot>
         <tr data-testid="purchase-total">
-          <th scope="row" className={`${FOOT} text-left`}>
+          <th scope="row" className={FOOT_LEFT}>
             Kul
           </th>
           {DAY_COLUMNS.map(column => (

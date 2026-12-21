@@ -33,6 +33,8 @@ Not in 6.7: payments and balances (4.4), purchase orders and demands, landed cos
 - **Counts.** Item wise "receipts" and "suppliers" count the receipts in the range; an item with only a return in the range shows 0. The cards also give the number of returns. Date wise returns `unbilled_receipts` per day and in the totals.
 - **Supplier wise row limit.** The 5 000-row limit counts the item lines under the suppliers. The CSV of Supplier wise has one line per supplier and item (the supplier's name on each line).
 - **Cards** are shown on Item wise only, as in the design.
+- **Differences from the design (house report layout, review of f6b3702).** The page uses the layout the 6.2 and 6.4 reports share, not a layout of its own: a Period select (ready periods, "Custom…" for two days) instead of one date field; the location filter reads "All locations" (the shared location filter); days in the Date wise table and the print show the full date ("18 Dec 2026"); the item cell also shows the item code; the tabs on top list every stock report the user may open (also Average cost history, Ingredient usage, Recipe mein kahan), not only the design's five.
+- **No menu path without item.cost.view.** The tab and the page need `receipt.view` + `purchase.view` (D-7), but the "Stock reports" menu item and the All reports page need `item.cost.view` (unchanged; no permission change in 6.7). A user with the purchase permissions only can open `/stock/reports/purchases` by its address, not from the menu. Whether the menu item should also show for them is a later decision.
 
 ## 4. Tests
 

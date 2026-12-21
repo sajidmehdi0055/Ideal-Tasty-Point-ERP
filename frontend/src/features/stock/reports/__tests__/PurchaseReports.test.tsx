@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { getBreadcrumb } from '../../../../app/shell/breadcrumbs';
 import { renderWithAuth } from '../../../../test/auth';
@@ -24,6 +24,12 @@ vi.mock('../../../catalog-settings/categories/api');
 const NOW = new Date('2026-12-20T19:30:00.000Z'); // 21 December, 00:30 in Karachi
 const VIEW = ['receipt.view', 'purchase.view', 'supplier.view', 'location.view', 'item.view'] as const;
 const cells = (row: HTMLElement) => [...row.querySelectorAll('td')].map(cell => cell.textContent);
+/** The "Kul" cell of the totals row stands on the left, as the item column above it. */
+const expectKulLeft = () => {
+  const kul = within(screen.getByTestId('purchase-total')).getByRole('rowheader', { name: 'Kul' });
+  expect(kul).toHaveClass('text-left');
+  expect(kul).not.toHaveClass('text-right');
+};
 
 const ITEMS: PurchaseReport = {
   date_from: '2026-12-01', date_to: '2026-12-21', view: 'ITEM',
@@ -86,6 +92,7 @@ describe('Purchase reports (6.7)', () => {
     expect(cells(chicken)).toEqual(['55', '–', '50,460', '–', '50,460', '917.45', '905.00 – 930.00', '2', '1']);
     expect(cells(screen.getByTestId('purchase-item-i2'))).toEqual(['–', '10', '–', '1,245', '-1,245', '–', '–', '0', '0']);
     expect(cells(screen.getByTestId('purchase-total'))).toEqual(['', '', '50,460', '1,245', '49,215', '', '', '2', '']);
+    expectKulLeft();
     expect(screen.getByTestId('purchase-card-Kul khareed')).toHaveTextContent('Rs 50,460');
     expect(screen.getByText('2 bills, 1 supplier')).toBeInTheDocument();
     expect(screen.getByTestId('purchase-card-Wapsi')).toHaveTextContent('Rs 1,245');
@@ -104,12 +111,14 @@ describe('Purchase reports (6.7)', () => {
     expect(cells(madina)).toEqual(['54,240', '1,245', '52,995']);
     expect(cells(screen.getByTestId('purchase-supplier-s1-i2'))).toEqual(['kg', '150', '119.20', '17,880', '1,245', '']);
     expect(cells(screen.getByTestId('purchase-total'))).toEqual(['54,240', '1,245', '52,995']);
+    expectKulLeft();
     expect(screen.queryByTestId('purchase-card-Kul khareed')).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Date wise' }));
     const first = await screen.findByTestId('purchase-day-2026-12-18');
     expect(cells(first)).toEqual(['3', '52,700', '–', '1,240', '100', '54,040', '–', '54,040']);
     expect(cells(screen.getByTestId('purchase-day-2026-12-19'))).toEqual(['0', '–', '–', '–', '–', '–', '1,245', '-1,245']);
     expect(cells(screen.getByTestId('purchase-total'))).toEqual(['3', '52,700', '0', '1,240', '100', '54,040', '1,245', '52,795']);
+    expectKulLeft();
     expect(screen.getByText(/1 receipt bina bill/)).toBeInTheDocument();
   });
 
