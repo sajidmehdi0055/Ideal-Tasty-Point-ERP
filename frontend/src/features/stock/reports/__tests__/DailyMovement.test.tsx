@@ -84,6 +84,13 @@ describe('Daily movement: Ek item, har din', () => {
     const table = await screen.findByRole('table', { name: 'Daily stock movement' });
     expect(reportsApi.getDailyMovement).toHaveBeenLastCalledWith({ item_id: GHEE.id, location_id: undefined, date_from: '2026-12-14', date_to: '2026-12-20', group: undefined });
     expect(headers(table)).toEqual(['Din', 'Opening', 'Khareed', 'Gaya (transfer)', 'Ginti / adjust', 'Closing', 'Closing Rs', 'Din']);
+    // QA: the text columns are left-aligned like their cells; every filter has its visible label (design).
+    const dinHeaders = [...table.querySelectorAll('thead th')].filter(cell => cell.textContent === 'Din');
+    for (const header of dinHeaders) {
+      expect(header.className).toMatch(/text-left/);
+      expect(header.className).not.toMatch(/text-right/);
+    }
+    for (const label of ['Tareekh', 'Location', 'Item', 'Dikhao']) expect(screen.getAllByText(label, { selector: 'span, label' }).length).toBeGreaterThan(0);
     const first = screen.getByTestId('day-2026-12-19');
     expect(within(first).getByRole('link', { name: /19 Dec Sat/ })).toHaveAttribute('href', '/stock/reports/day-movement?day=2026-12-19');
     expect(cells(first)).toEqual(['22', '–', '6', '–', '16', '8,080', 'Band']);
@@ -128,6 +135,8 @@ describe('Daily movement: Ek din, sab items', () => {
     const table = await screen.findByRole('table', { name: 'One day all items' });
     expect(reportsApi.getDayMovement).toHaveBeenLastCalledWith({ day: '2026-12-19', location_id: MAIN.id, category_id: undefined, search: undefined });
     expect(headers(table)).toEqual(['Item', 'Opening', 'Aaya (transfer)', 'Gaya (transfer)', 'Closing', 'Closing Rs']);
+    expect(table.querySelector('thead th')!.className).not.toMatch(/text-right/);
+    for (const label of ['Din', 'Location', 'Category', 'Item']) expect(screen.getAllByText(label, { selector: 'span' }).length).toBeGreaterThan(0);
     expect(cells(screen.getByTestId('item-i-oil'))).toEqual(['33.5', '2', '11', '24.5', '12,372.50']);
     expect(cells(screen.getByTestId('item-i-col'))).toEqual(['1', '–', '–', '1', 'Rate nahi']);
     expect(screen.getByTestId('day-total')).toHaveTextContent('Kul Rs12,372.50');

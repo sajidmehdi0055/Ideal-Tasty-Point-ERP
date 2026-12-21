@@ -265,6 +265,15 @@ describe('settle rule, concurrency, grants (tests 3, 5, 6, 7)', () => {
     expect((await refresh('branch-repair')).rebuilt_from).toBe(day(-9));
     await buildAll('branch-repair');
     expect(await verifyStockSnapshot(h.admin, { branch: 'branch-repair' })).toEqual([]);
+    // QA note 3: a new row without a ledger_seq dated today (not built yet) rebuilds nothing, although an older one (day -9) exists.
+    const today2 = await h.admin.connect();
+    try {
+      await today2.query('BEGIN');
+      await today2.query('SET LOCAL session_replication_role = replica');
+      await today2.query(`INSERT INTO stock_movement (id, item_id, location_id, movement_type, quantity_delta) VALUES ($1, $2, $3, 'RECEIPT', 1)`, [randomUUID(), item, location]);
+      await today2.query('COMMIT');
+    } finally { today2.release(); }
+    expect((await refresh('branch-repair')).rebuilt_from).toBeNull();
     // Triggers off, an explicit ledger_seq below built_seq, more than two built days back: no guard sees it.
     await insertRows([[item, location, 'RECEIPT', '5', at(-8, '09:00:00')]], -7000);
     expect((await refresh('branch-repair')).rebuilt_from).toBeNull();

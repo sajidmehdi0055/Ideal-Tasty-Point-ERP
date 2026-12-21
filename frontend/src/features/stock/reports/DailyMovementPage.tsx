@@ -99,7 +99,20 @@ function ViewSwitch() {
 
 const field = 'h-9 rounded-control border border-line-strong bg-canvas px-3 text-[13px] font-medium text-ink outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-100';
 const head = 'border-b border-line bg-canvas-sunken px-3 py-2 text-right align-bottom text-[12px] font-bold text-ink-muted';
+const headLeft = head.replace('text-right', 'text-left');
 const cell = 'border-b border-line px-3 py-2.5 text-right';
+
+/** A filter with its visible label, as in the design (the control keeps its own accessible name). */
+function Labeled({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span aria-hidden="true" className="text-xs font-semibold text-ink">
+        {label}
+      </span>
+      {children}
+    </div>
+  );
+}
 
 function useLocations(): StockLocation[] {
   const [locations, setLocations] = useState<StockLocation[]>([]);
@@ -228,19 +241,25 @@ function ItemDaysScreen() {
       </div>
       <ViewSwitch />
       <section aria-label="Filters" className="flex flex-col gap-3 rounded-card border border-line bg-canvas px-4 py-3.5 shadow-card">
-        <div className="flex flex-wrap items-center gap-3">
-          <ToolbarSelect label="Tareekh" value={period} options={PERIODS.map(entry => ({ ...entry }))} onChange={choosePeriod} className="w-[160px]" />
+        <div className="flex flex-wrap items-end gap-3">
+          <Labeled label="Tareekh">
+            <ToolbarSelect label="Tareekh" value={period} options={PERIODS.map(entry => ({ ...entry }))} onChange={choosePeriod} className="w-[160px]" />
+          </Labeled>
           {period === 'CUSTOM' ? (
             <>
               <input type="date" aria-label="From day" value={from} max={today} onChange={event => setFrom(event.target.value)} className={field} />
               <input type="date" aria-label="To day" value={to} max={today} onChange={event => setTo(event.target.value)} className={field} />
             </>
           ) : null}
-          <LocationFilter locations={locations} value={locationId} onChange={setLocationId} className="h-9 w-[200px]" />
+          <Labeled label="Location">
+            <LocationFilter locations={locations} value={locationId} onChange={setLocationId} className="h-9 w-[200px]" />
+          </Labeled>
           <div className="w-[300px]">
             <ItemPicker value={item} onChange={setItem} includeInactive />
           </div>
-          <ToolbarSelect label="Dikhao" value={group} options={GROUP_OPTIONS} onChange={setGroup} className="w-[150px]" />
+          <Labeled label="Dikhao">
+            <ToolbarSelect label="Dikhao" value={group} options={GROUP_OPTIONS} onChange={setGroup} className="w-[150px]" />
+          </Labeled>
         </div>
         {rangeError ? (
           <p role="alert" className="text-[13px] font-medium text-danger-700">
@@ -273,7 +292,7 @@ function ItemDaysTable({ report, columns, locationId }: { report: DailyMovementR
       <table className="w-full min-w-[960px] border-separate border-spacing-0 text-[13.5px] tabular-nums" aria-label="Daily stock movement">
         <thead>
           <tr>
-            <th scope="col" className={`${head} text-left`}>Din</th>
+            <th scope="col" className={headLeft}>Din</th>
             <th scope="col" className={head}>Opening</th>
             {columns.map(column => (
               <th key={column.id} scope="col" className={head}>
@@ -282,7 +301,7 @@ function ItemDaysTable({ report, columns, locationId }: { report: DailyMovementR
             ))}
             <th scope="col" className={head}>Closing</th>
             <th scope="col" className={head}>Closing Rs</th>
-            <th scope="col" className={`${head} text-left`}>Din</th>
+            <th scope="col" className={headLeft}>Din</th>
           </tr>
         </thead>
         <tbody>
@@ -394,18 +413,30 @@ function DayItemsScreen() {
       </div>
       <ViewSwitch />
       <section aria-label="Filters" className="flex flex-col gap-3 rounded-card border border-line bg-canvas px-4 py-3.5 shadow-card">
-        <div className="flex flex-wrap items-center gap-3">
-          <input type="date" aria-label="Din" value={day} max={today} onChange={event => setDay(event.target.value)} className={field} />
-          <LocationFilter locations={locations} value={locationId} onChange={setLocationId} className="h-9 w-[200px]" />
-          <ToolbarSelect
-            label="Category"
-            value={categoryId}
-            options={[{ value: '', label: 'Category: Sab' }, ...categories.map(category => ({ value: category.id, label: category.name }))]}
-            onChange={setCategoryId}
-            className="w-[160px]"
-          />
-          <SearchField label="Search item" placeholder="Naam ya code" value={search} onChange={event => setSearch(event.target.value)} onClear={() => setSearch('')} className="w-[200px]" />
-          {live ? <StateBadge state={live.report.state} /> : null}
+        <div className="flex flex-wrap items-end gap-3">
+          <Labeled label="Din">
+            <input type="date" aria-label="Din" value={day} max={today} onChange={event => setDay(event.target.value)} className={field} />
+          </Labeled>
+          <Labeled label="Location">
+            <LocationFilter locations={locations} value={locationId} onChange={setLocationId} className="h-9 w-[200px]" />
+          </Labeled>
+          <Labeled label="Category">
+            <ToolbarSelect
+              label="Category"
+              value={categoryId}
+              options={[{ value: '', label: 'Category: Sab' }, ...categories.map(category => ({ value: category.id, label: category.name }))]}
+              onChange={setCategoryId}
+              className="w-[160px]"
+            />
+          </Labeled>
+          <Labeled label="Item">
+            <SearchField label="Search item" placeholder="Naam ya code" value={search} onChange={event => setSearch(event.target.value)} onClear={() => setSearch('')} className="w-[200px]" />
+          </Labeled>
+          {live ? (
+            <span className="pb-2">
+              <StateBadge state={live.report.state} />
+            </span>
+          ) : null}
         </div>
         {dayError ? (
           <p role="alert" className="text-[13px] font-medium text-danger-700">
@@ -441,7 +472,7 @@ function DayItemsTable({ report, columns }: { report: DayMovementReport; columns
         <table className="w-full min-w-[900px] border-separate border-spacing-0 text-[13.5px] tabular-nums" aria-label="One day all items">
           <thead className="sticky top-0 z-10">
             <tr>
-              <th scope="col" className={`${head} text-left`}>Item</th>
+              <th scope="col" className={headLeft}>Item</th>
               <th scope="col" className={head}>Opening</th>
               {columns.map(column => (
                 <th key={column.id} scope="col" className={head}>

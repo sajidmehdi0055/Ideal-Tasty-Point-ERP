@@ -16,8 +16,8 @@ CREATE TABLE stock_snapshot_day (
   ledger_rows bigint NOT NULL CHECK (ledger_rows >= 0),
   -- max(stock_movement.ledger_seq) visible when built, 0 if none (the tripwire G-2 looks above it).
   built_seq bigint NOT NULL,
-  -- Ledger rows of the branch without a ledger_seq when built (older than ledger_seq, or written by the owner with
-  -- triggers off); a change makes the tripwire G-2 rebuild from the first such row's day.
+  -- Of those, the rows without a ledger_seq (older than ledger_seq, or written by the owner with triggers off); a
+  -- different count for a built day makes the tripwire G-2 rebuild from that day.
   null_seq_rows bigint NOT NULL DEFAULT 0 CHECK (null_seq_rows >= 0),
   built_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   PRIMARY KEY (branch_id, business_day)
@@ -62,7 +62,6 @@ DECLARE
   v_settled boolean;
   v_seq bigint;
   v_rows bigint;
-  v_last_nulls bigint;
   v_nulls bigint;
   v_built integer := 0;
 BEGIN
@@ -75,24 +74,24 @@ BEGIN
     RETURN;
   END IF;
 
-  SELECT d.business_day, d.built_seq, d.null_seq_rows INTO v_last, v_last_seq, v_last_nulls
+  SELECT d.business_day, d.built_seq INTO v_last, v_last_seq
   FROM stock_snapshot_day d WHERE d.branch_id = p_branch_id ORDER BY d.business_day DESC LIMIT 1;
 
   IF v_last IS NOT NULL THEN
     -- G-2 (tripwire): a ledger row written after the last build but dated on or before S (a back-dated entry with a
-    -- ledger_seq from its trigger), or a change in the rows without a ledger_seq (written with triggers off: rebuild
-    -- from the first such row's day). A row written with triggers off AND an explicit ledger_seq at or below built_seq
+    -- ledger_seq from its trigger), or a built day (or a day before the first built one) whose rows without a
+    -- ledger_seq (written with triggers off) are not the ones counted when it was built. A row written with triggers off AND an explicit ledger_seq at or below built_seq
     -- is not seen here (only by G-3 in the last two days): `npm run stock:snapshot -- verify`, then `rebuild --from`.
     SELECT (min(sm.created_at) AT TIME ZONE 'Asia/Karachi')::date INTO v_stale
     FROM stock_movement sm JOIN stock_location l ON l.id = sm.location_id AND l.branch_id = p_branch_id
     WHERE sm.ledger_seq > v_last_seq AND sm.created_at < ((v_last + 1)::timestamp AT TIME ZONE 'Asia/Karachi');
-    SELECT count(*), (min(sm.created_at) AT TIME ZONE 'Asia/Karachi')::date INTO v_nulls, v_next
-    FROM stock_movement sm JOIN stock_location l ON l.id = sm.location_id AND l.branch_id = p_branch_id
-    WHERE sm.ledger_seq IS NULL;
-    IF v_nulls <> v_last_nulls AND v_next <= v_last THEN
-      v_stale := least(v_stale, v_next);
-    END IF;
-    v_next := NULL;
+    SELECT least(v_stale, min(n.business_day)) INTO v_stale
+    FROM (SELECT (sm.created_at AT TIME ZONE 'Asia/Karachi')::date AS business_day, count(*) AS rows
+          FROM stock_movement sm JOIN stock_location l ON l.id = sm.location_id AND l.branch_id = p_branch_id
+          WHERE sm.ledger_seq IS NULL AND sm.created_at < ((v_last + 1)::timestamp AT TIME ZONE 'Asia/Karachi')
+          GROUP BY 1) n
+    LEFT JOIN stock_snapshot_day d ON d.branch_id = p_branch_id AND d.business_day = n.business_day
+    WHERE n.rows <> COALESCE(d.null_seq_rows, 0);
     -- G-3 (recount): the last two built days still hold exactly the rows they were built from (append-only ledger).
     SELECT least(v_stale, min(d.business_day)) INTO v_stale
     FROM stock_snapshot_day d
@@ -132,9 +131,6 @@ BEGIN
   IF v_settled THEN
     -- Taken before any day is read: a row above it is checked by G-2 at the next call.
     SELECT COALESCE(max(sm.ledger_seq), 0) INTO v_seq FROM stock_movement sm;
-    SELECT count(*) INTO v_nulls
-    FROM stock_movement sm JOIN stock_location l ON l.id = sm.location_id AND l.branch_id = p_branch_id
-    WHERE sm.ledger_seq IS NULL;
     IF v_last IS NULL THEN
       SELECT (min(f.created_at) AT TIME ZONE 'Asia/Karachi')::date INTO v_next
       FROM stock_location l
@@ -159,7 +155,7 @@ BEGIN
       ) c
       GROUP BY c.location_id, c.item_id
       HAVING sum(c.quantity) <> 0;
-      SELECT count(*) INTO v_rows
+      SELECT count(*), count(*) FILTER (WHERE sm.ledger_seq IS NULL) INTO v_rows, v_nulls
       FROM stock_movement sm JOIN stock_location l ON l.id = sm.location_id AND l.branch_id = p_branch_id
       WHERE sm.created_at >= (v_next::timestamp AT TIME ZONE 'Asia/Karachi')
         AND sm.created_at < ((v_next + 1)::timestamp AT TIME ZONE 'Asia/Karachi');
