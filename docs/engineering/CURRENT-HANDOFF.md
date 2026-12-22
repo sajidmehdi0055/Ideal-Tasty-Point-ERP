@@ -2,7 +2,7 @@
 
 ## Project status at a glance (read this first — no need to read old chats)
 
-_Updated by the Master after every merge. Last update: 2026-12-22 (Mahir slice 4.4 Parts A + B, 6af72de)._
+_Updated by the Master after every merge. Last update: 2026-12-22 (PKQ-177 Phases 7 and 8 start, docs, 5e0662c; last code slice: 4.4 Parts A + B, 6af72de)._
 
 **On main (done, pushed to GitHub):**
 - Platform: users, login, roles, per-user permissions; notifications (in-app + phone push); data import; demo data; local-server install scripts; nightly backup + restore test; laptop test copy (`deploy/laptop-test`, `Run-Laptop-Test.cmd` on the owner's laptop).
@@ -68,6 +68,7 @@ _Updated by the Master after every merge. Last update: 2026-12-22 (Mahir slice 4
 
 - **Mahir slice 6.1 stock reports** (1236eb4, 2026-12-21, chat "6"; owner design OK + PKQ-164: no selling price / profit columns, a day is the calendar day 12 to 12; merge and push "ok next"): Stock → **Stock reports** page (Phase 6 reports by group, later ones "Baad mein"); **Stock value** (per item and location: stock, rate = average else default price else "Rate nahi", value; now or at the end of a calendar day; goods in transit as their own line; minus and no-rate lines left out of the total and named; value per location; all-time sold / transferred / adjusted / wasted; CSV, Print / PDF); **Average cost history** over all items (receipts, purchase returns, start rows; document opens the receiving; period, location, kind, user filters; CSV in Karachi time). stock.view + item.cost.view (history: item.cost.view); Kitchen scope. Read-only: no migration, no permission, no write. The Item page history now names purchase returns. Contract docs/engineering/mahir-6.1-stock-value-contract.md.
 - **Mahir slice 4.4 supplier ledger, Parts A + B** (6af72de, 2026-12-22; owner answers PKQ-155..163 and 165..168, design OK 2026-12-21; money: two reviewers): Part A — supplier payments written by Cashier / Manager / Accountant, Owner approval, cheques counted when cleared, reversal, opening balance, balances, statement, new ACCOUNTANT role (migration 202612310390). Part B — supplier price list (agreed rate per supplier, item and pack, dated), prefilled in PO and receiving with a warning, extended rate comparison (migration 202612310400). Built in chat "4" (no push access; handed over as a laptop bundle).
+- **Phases 7 and 8 start now** (5e0662c, 2026-12-22, docs only; owner PKQ-177 "ab agla kam shoro krty han 7 aor 8"): chats "7" (user rights) and "8" (sales reports); briefs are Project docs `claude/PHASE-7-USER-RIGHTS-BRIEF.md`, `claude/PHASE-8-SALES-REPORTS-BRIEF.md`. Phase 7 code waits for nothing now that 4.4 (Accountant role) is on main; other chats add permission codes additively. One independent reviewer: PASS WITH NOTES on 2acbe31, fixed, re-checks PASS on 64128fe and 5e0662c; application tests N/A.
 
 **Built, in final review / waiting to merge:** nothing.
 
