@@ -126,7 +126,7 @@ function RegistersBody({ report, title, filtered, link }: { report: RegistersRep
   ];
   const different = rows.filter(row => row.difference !== null && !isZero(row.difference));
   const stillOpen = rows.filter(row => row.status === 'OPEN').length;
-  const day: SheetColumn<RegisterRow>[] = manyDays ? [{ label: 'Din', render: row => dayShort(row.business_date) }] : [];
+  const day: SheetColumn<RegisterRow>[] = manyDays ? [{ label: 'Din', render: row => <span className="whitespace-nowrap">{dayShort(row.business_date)}</span> }] : [];
   return (
     <>
       <Card title={title}>
