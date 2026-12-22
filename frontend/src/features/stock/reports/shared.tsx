@@ -6,17 +6,24 @@ import { ApiError, saveDownload } from '../../../lib/api-client';
 import { useCan } from '../../../lib/auth';
 import type { PermissionCode } from '../../../lib/auth-types';
 import { formatDateTime } from '../../../lib/format';
+import { formatMoney } from '../../pos/money';
 import { A4Print } from '../../pos/reports/DayReportPage';
 import { describeStockError } from '../format';
 
 export const REPORTS_PATH = '/stock/reports';
 export const STOCK_VALUE_PATH = '/stock/reports/value';
 export const COST_HISTORY_PATH = '/stock/reports/cost-history';
+export const STOCK_REPORT_PATH = '/stock/reports/stock-report';
+export const INGREDIENT_USAGE_PATH = '/stock/reports/ingredient-usage';
+export const WHERE_USED_PATH = '/stock/reports/where-used';
 
 /** D-7: the permissions each report needs (the server checks the same). */
 export const REPORT_PERMISSIONS: Record<string, PermissionCode[]> = {
   [STOCK_VALUE_PATH]: ['stock.view', 'item.cost.view'],
   [COST_HISTORY_PATH]: ['item.cost.view'],
+  [STOCK_REPORT_PATH]: ['stock.view', 'item.cost.view'],
+  [INGREDIENT_USAGE_PATH]: ['stock.view', 'item.cost.view'],
+  [WHERE_USED_PATH]: ['recipe.view'],
 };
 
 export function useCanOpenReport(): (path: string) => boolean {
@@ -28,6 +35,9 @@ const TABS = [
   { to: REPORTS_PATH, label: 'All reports' },
   { to: STOCK_VALUE_PATH, label: 'Stock value' },
   { to: COST_HISTORY_PATH, label: 'Average cost history' },
+  { to: STOCK_REPORT_PATH, label: 'Stock report' },
+  { to: INGREDIENT_USAGE_PATH, label: 'Ingredient usage' },
+  { to: WHERE_USED_PATH, label: 'Recipe mein kahan' },
 ];
 
 /** The report tabs on top of every stock report page; only the ones the user may open. */
@@ -49,6 +59,12 @@ export function ReportTabs() {
       ))}
     </nav>
   );
+}
+
+/** A Rs figure that may be below zero: "-9113.16" → "-9,113.16" (POS's formatMoney reads only amounts of zero or more). */
+export function formatSignedMoney(value: string): string {
+  const text = value.trim();
+  return text.startsWith('-') ? `-${formatMoney(text.slice(1))}` : formatMoney(text);
 }
 
 export function describeReportError(error: unknown): string {
@@ -110,7 +126,7 @@ export interface PrintColumn<Row> {
   text: (row: Row) => string;
 }
 
-export function PrintTable<Row>({ label, columns, rows, total }: { label: string; columns: PrintColumn<Row>[]; rows: Row[]; total?: string[] }) {
+export function PrintTable<Row>({ label, columns, rows, total }: { label: string; columns: PrintColumn<Row>[]; rows: Row[]; total?: string[] | undefined }) {
   const align = (column: PrintColumn<Row>) => (column.numeric ? 'right' : 'left') as 'right' | 'left';
   return (
     <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '10px' }} aria-label={label}>

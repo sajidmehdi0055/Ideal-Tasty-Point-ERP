@@ -540,3 +540,35 @@ export async function readRates(db: Db, branchId: string, itemIds: string[]): Pr
   );
   return result.rows;
 }
+
+/* ---------- Mahir 6.4: where an item is used ---------- */
+
+export interface RecipeUsingItemRow extends TargetRow {
+  version_no: number; quantity_base: string; quantity_stock_base: string; order_types: RecipeOrderType[] | null;
+  output_quantity: string | null; output_uom: string | null;
+}
+
+/**
+ * Mahir 6.4 U-8 (docs/engineering/mahir-6.4-ingredient-usage-contract.md): every recipe in force (ACTIVE version) of the
+ * branch with a line of this stock item — sizes and add-ons (POS's read contract), and batch recipes unless a department is
+ * chosen (a batch has none). Order: size, add-on, batch; item name; size order.
+ */
+export async function recipesUsingItem(db: Db, branchId: string, itemId: string, departmentId: string | null): Promise<RecipeUsingItemRow[]> {
+  const rows: RecipeUsingItemRow[] = [];
+  for (const kind of departmentId === null ? (['MENU', 'BATCH'] as const) : (['MENU'] as const)) {
+    const result = await db.query<RecipeUsingItemRow>(
+      `SELECT ${TARGET_COLUMNS}, v.version_no, trim_scale(l.quantity_base)::text AS quantity_base,
+              trim_scale(l.quantity_stock_base)::text AS quantity_stock_base, l.order_types, ${BATCH_HEADER_COLUMNS}
+       FROM ${targetsOf(kind)}
+       JOIN menu_recipe r ON ${headColumn(kind)} = t.target_id
+       JOIN menu_recipe_version v ON v.recipe_id = r.id AND v.status = 'ACTIVE'
+       JOIN menu_recipe_line l ON l.version_id = v.id AND l.item_id = $2
+       LEFT JOIN uom_master ou ON ou.id = v.output_uom_id
+       WHERE t.branch_id = $1 AND ($3::uuid IS NULL OR t.department_id = $3)
+       ORDER BY CASE t.target_kind WHEN 'SIZE' THEN 0 WHEN 'ADDON' THEN 1 ELSE 2 END, lower(t.item_name), t.item_sort, t.size_sort, t.target_id`,
+      [branchId, itemId, departmentId],
+    );
+    rows.push(...result.rows);
+  }
+  return rows;
+}

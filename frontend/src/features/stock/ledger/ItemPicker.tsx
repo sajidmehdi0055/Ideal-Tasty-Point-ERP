@@ -33,6 +33,8 @@ interface ItemPickerProps {
   includeInactive?: boolean;
   /** Mahir 4.4 Part B: a screen's own placeholder ("Naam ya code"); with it, no help line under the field. */
   placeholder?: string | undefined;
+  /** The field label (default "Item"). */
+  label?: string;
 }
 
 export function itemLabel(item: Item): string {
@@ -44,7 +46,7 @@ export function itemLabel(item: Item): string {
  * Only active items are offered (stock cannot be recorded for an inactive
  * item); the server stays the final guard (409 ITEM_INACTIVE).
  */
-export function ItemPicker({ value, onChange, error, disabled = false, includeInactive = false, placeholder }: ItemPickerProps) {
+export function ItemPicker({ value, onChange, error, disabled = false, includeInactive = false, placeholder, label = 'Item' }: ItemPickerProps) {
   const inputId = useId();
   const listId = useId();
   const hintId = useId();
@@ -132,7 +134,7 @@ export function ItemPicker({ value, onChange, error, disabled = false, includeIn
   return (
     <div className="flex flex-col gap-1.5">
       <label htmlFor={inputId} className="text-xs font-semibold text-ink">
-        Item
+        {label}
       </label>
       <div className="relative">
         <input

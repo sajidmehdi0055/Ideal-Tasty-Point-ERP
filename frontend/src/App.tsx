@@ -105,6 +105,9 @@ function SignedInApp() {
           <Route path="/stock/reports" element={<Screens.StockReportsPage />} />
           <Route path="/stock/reports/value" element={<Screens.StockValuePage />} />
           <Route path="/stock/reports/cost-history" element={<Screens.CostHistoryPage />} />
+          <Route path="/stock/reports/stock-report" element={<Screens.StockReportPage />} />
+          <Route path="/stock/reports/ingredient-usage" element={<Screens.IngredientUsagePage />} />
+          <Route path="/stock/reports/where-used" element={<Screens.WhereUsedPage />} />
           <Route path="/stock/wastage" element={<Screens.WastagePage />} />
           <Route path="/stock/reorder" element={<Screens.ReorderPage />} />
           <Route path="/stock/purchase-bills" element={<Screens.PurchaseBillsPage />} />

@@ -1,5 +1,6 @@
 import { apiClient, downloadCsv } from '../../../lib/api-client';
 import { getPage, queryString, type PageResult } from '../../../lib/paging';
+import type { IngredientUsageFilters, IngredientUsageReport, StockReport, StockReportFilters, WhereUsedFilters, WhereUsedReport } from './types';
 import type { CostHistoryFilters, CostHistoryRow, CostHistoryUser, StockValueFilters, StockValueReport } from './types';
 
 /** Mahir 6.1 API client (docs/engineering/mahir-6.1-stock-value-contract.md 2): reads only. */
@@ -23,4 +24,29 @@ export function downloadCostHistoryCsv(filters: CostHistoryFilters): Promise<{ b
 
 export function listCostHistoryUsers(): Promise<CostHistoryUser[]> {
   return apiClient.get<CostHistoryUser[]>(`${BASE}/cost-history/users`);
+}
+
+export function getStockReport(filters: StockReportFilters): Promise<StockReport> {
+  return apiClient.get<StockReport>(`${BASE}/stock-report${queryString({ ...filters })}`);
+}
+
+export function downloadStockReportCsv(filters: StockReportFilters): Promise<{ blob: Blob; filename: string }> {
+  return downloadCsv(`${BASE}/stock-report/export.csv${queryString({ ...filters })}`, 'stock-report.csv');
+}
+
+/** Mahir 6.4 (docs/engineering/mahir-6.4-ingredient-usage-contract.md 3). */
+export function getIngredientUsage(filters: IngredientUsageFilters): Promise<IngredientUsageReport> {
+  return apiClient.get<IngredientUsageReport>(`${BASE}/ingredient-usage${queryString({ ...filters })}`);
+}
+
+export function downloadIngredientUsageCsv(filters: IngredientUsageFilters): Promise<{ blob: Blob; filename: string }> {
+  return downloadCsv(`${BASE}/ingredient-usage/export.csv${queryString({ ...filters })}`, 'ingredient-usage.csv');
+}
+
+export function getWhereUsed(filters: WhereUsedFilters): Promise<WhereUsedReport> {
+  return apiClient.get<WhereUsedReport>(`${BASE}/ingredient-where-used${queryString({ ...filters })}`);
+}
+
+export function downloadWhereUsedCsv(filters: WhereUsedFilters): Promise<{ blob: Blob; filename: string }> {
+  return downloadCsv(`${BASE}/ingredient-where-used/export.csv${queryString({ ...filters })}`, 'recipe-where-used.csv');
 }

@@ -5,8 +5,10 @@ import { AppError } from '../../errors.js';
 import { csvFile, num, text, type Cell } from '../../platform/text/csv.js';
 import { PAGE_DEFAULT_LIMIT } from '../domain/paging.js';
 import {
-  costHistoryExportSchema, costHistoryReportSchema, endOfKarachiDay, STOCK_REPORT_MAX_ROWS, stockValueQuerySchema,
-  type CostHistoryReportRow, type StockValueLine, type StockValueReport,
+  costHistoryExportSchema, costHistoryReportSchema, endOfKarachiDay, ingredientUsageQuerySchema, ingredientWhereUsedQuerySchema,
+  STOCK_REPORT_COLUMNS, STOCK_REPORT_MAX_ROWS, stockReportQuerySchema, stockValueQuerySchema, type CostHistoryReportRow,
+  type IngredientUsageDish, type IngredientUsageReport, type IngredientUsageRow, type IngredientWhereUsed, type IngredientWhereUsedRow,
+  type StockReport, type StockReportColumn, type StockReportRow, type StockValueLine, type StockValueReport,
 } from '../domain/stock-reports.js';
 import { PgStockReportRepository } from '../persistence/pg-stock-report-repository.js';
 
@@ -31,6 +33,49 @@ const costHistoryCells = (row: CostHistoryReportRow): Cell[] => [
   num(row.unit_rate), num(row.avg_after), text(row.actor_name),
 ];
 
+const REPORT_HEADERS = ['item_code', 'item_name', 'category', 'location', 'unit', ...STOCK_REPORT_COLUMNS, 'in_transit', 'rate', 'rate_source',
+  ...STOCK_REPORT_COLUMNS.map(column => `${column}_rs`)];
+const reportCells = (row: StockReportRow): Cell[] => [
+  text(row.item_code), text(row.item_name), text(row.category_name), text(row.location_name), text(row.base_uom),
+  ...STOCK_REPORT_COLUMNS.map(column => num(row.quantity[column])), num(row.in_transit), num(row.unit_cost ?? null), text(row.cost_source ?? null),
+  ...STOCK_REPORT_COLUMNS.map(column => num(row.value?.[column] ?? null)),
+];
+
+/** Mahir 6.4: one line per ingredient and, with dishes, one per dish row under it (column "dish"). */
+const USAGE_HEADERS = ['item_code', 'item_name', 'category', 'unit', 'dish', 'order_types', 'sold', 'per_unit', 'came_in', 'used', 'used_production',
+  'wasted', 'count_diff', 'count_part', 'balance', 'rate', 'rate_source', 'used_rs', 'balance_rs'] as const;
+/** The dish name as on the screen: "Pizza · Large", an add-on "Toppings · Extra cheese", the production row "Batch banane mein". */
+export const dishName = (dish: Pick<IngredientUsageDish, 'target_kind' | 'item_name' | 'size_name'>) =>
+  (dish.target_kind === 'PRODUCTION' ? 'Batch banane mein' : [dish.item_name, dish.size_name].filter(Boolean).join(' · '));
+const usageCells = (row: IngredientUsageRow): Cell[] => [
+  text(row.item_code), text(row.item_name), text(row.category_name), text(row.base_uom), text(null), text(null), num(null), num(null),
+  num(row.came_in), num(row.used), num(row.used_production), num(row.wasted), num(row.count_diff), num(row.count_part), num(row.balance),
+  num(row.unit_cost), text(row.cost_source), num(row.used_value), num(row.balance_value),
+];
+const dishCells = (row: IngredientUsageRow, dish: IngredientUsageDish): Cell[] => [
+  text(row.item_code), text(row.item_name), text(row.category_name), text(row.base_uom), text(dishName(dish)), text(dish.order_types?.join(' ') ?? null),
+  num(dish.sold), num(dish.per_unit), num(null), num(dish.used), num(null), num(null), num(null), num(null), num(null), num(null), text(null),
+  num(dish.used_value), num(null),
+];
+const WHERE_USED_HEADERS = ['kind', 'item_name', 'size_name', 'department', 'active', 'version_no', 'per_unit', 'unit', 'order_types', 'batch_output', 'sold'] as const;
+const whereUsedCells = (unit: string) => (row: IngredientWhereUsedRow): Cell[] => [
+  text(row.kind), text(row.item_name), text(row.size_name), text(row.department_name), text(row.active ? 'yes' : 'no'), num(row.version_no),
+  num(row.per_unit), text(unit), text(row.order_types?.join(' ') ?? null),
+  text(row.output_quantity === null ? null : `${row.output_quantity} ${row.output_uom ?? ''}`.trim()), num(row.sold),
+];
+
+/** "-12.50" → -1250n (paisa); the Rs columns are numeric(20,2) text. */
+const paisa = (value: string) => {
+  const negative = value.startsWith('-');
+  const [whole, fraction = ''] = value.replace('-', '').split('.');
+  const amount = BigInt(whole!) * 100n + BigInt(fraction.padEnd(2, '0').slice(0, 2));
+  return negative ? -amount : amount;
+};
+const rupees = (amount: bigint) => {
+  const absolute = amount < 0n ? -amount : amount;
+  return `${amount < 0n ? '-' : ''}${absolute / 100n}.${String(absolute % 100n).padStart(2, '0')}`;
+};
+
 /** Mahir 6.1 stock reports (docs/engineering/mahir-6.1-stock-value-contract.md): permission, then query, then read. */
 export class StockReportService {
   constructor(private readonly pool: Pool | undefined, private readonly now: () => Date = () => new Date()) {}
@@ -38,6 +83,15 @@ export class StockReportService {
   private repository(): PgStockReportRepository {
     if (!this.pool) throw new Error('The stock reports need the database pool of the notifications module');
     return new PgStockReportRepository(this.pool);
+  }
+
+  /** 6.2 D-1 / 6.4 U-1: the borders of a range of calendar days (Asia/Karachi); date_to not after today. */
+  private days(query: { date_from: string; date_to: string }): { from: Date; to: Date } {
+    const to = endOfKarachiDay(query.date_to);
+    if (to.getTime() - 24 * 60 * 60 * 1000 > this.now().getTime()) {
+      throw new z.ZodError([{ code: 'custom', path: ['date_to'], message: 'date_to must not be in the future', input: query.date_to }]);
+    }
+    return { from: new Date(Date.parse(`${query.date_from}T00:00:00+05:00`)), to };
   }
 
   async stockValue(context: unknown, rawQuery: unknown): Promise<StockValueReport> {
@@ -58,6 +112,69 @@ export class StockReportService {
   async stockValueCsv(context: unknown, rawQuery: unknown): Promise<{ filename: string; body: string }> {
     const report = await this.stockValue(context, rawQuery);
     return { filename: 'stock-value.csv', body: csvFile(STOCK_VALUE_COLUMNS, report.lines.map(stockValueCells)) };
+  }
+
+  /** Mahir 6.2 Stock report (contract D-1..D-6): stock.view and item.cost.view, as Stock value. */
+  async stockReport(context: unknown, rawQuery: unknown): Promise<StockReport> {
+    const auth = requirePermission(context, 'stock.view');
+    requirePermission(auth, 'item.cost.view');
+    const query = stockReportQuerySchema.parse(rawQuery ?? {});
+    const { from, to } = this.days(query);
+    const rows = await this.repository().stockReport(query, from, to, true, STOCK_REPORT_MAX_ROWS, auth);
+    if (rows.length > STOCK_REPORT_MAX_ROWS) throw tooLarge();
+    const sums = new Map<StockReportColumn, bigint>(STOCK_REPORT_COLUMNS.map(column => [column, 0n]));
+    for (const row of rows) for (const column of STOCK_REPORT_COLUMNS) if (row.value) sums.set(column, sums.get(column)! + paisa(row.value[column]));
+    return {
+      date_from: query.date_from, date_to: query.date_to, view: query.view ?? 'ITEM', rows,
+      totals: {
+        value: Object.fromEntries(STOCK_REPORT_COLUMNS.map(column => [column, rupees(sums.get(column)!)])) as Record<StockReportColumn, string>,
+        no_rate_rows: rows.filter(row => !row.value).length,
+      },
+    };
+  }
+
+  async stockReportCsv(context: unknown, rawQuery: unknown): Promise<{ filename: string; body: string }> {
+    const report = await this.stockReport(context, rawQuery);
+    return { filename: 'stock-report.csv', body: csvFile(REPORT_HEADERS, report.rows.map(reportCells)) };
+  }
+
+  /** Mahir 6.4 Ingredient usage (contract U-1..U-7, U-9): stock.view and item.cost.view, as 6.1 / 6.2. */
+  async ingredientUsage(context: unknown, rawQuery: unknown): Promise<IngredientUsageReport> {
+    const auth = requirePermission(context, 'stock.view');
+    requirePermission(auth, 'item.cost.view');
+    const query = ingredientUsageQuerySchema.parse(rawQuery ?? {});
+    const { from, to } = this.days(query);
+    const { rows, noRecipe } = await this.repository().ingredientUsage(query, from, to, STOCK_REPORT_MAX_ROWS, auth);
+    if (rows.length > STOCK_REPORT_MAX_ROWS) throw tooLarge();
+    const priced = rows.filter(row => row.used_value !== null);
+    return {
+      date_from: query.date_from, date_to: query.date_to, location_id: query.location_id ?? null, rows,
+      totals: {
+        used_value: rupees(priced.reduce((sum, row) => sum + paisa(row.used_value!), 0n)),
+        balance_value: rupees(priced.reduce((sum, row) => sum + paisa(row.balance_value!), 0n)),
+        rows: rows.length, no_rate_rows: rows.length - priced.length,
+      },
+      no_recipe_dishes: noRecipe,
+    };
+  }
+
+  async ingredientUsageCsv(context: unknown, rawQuery: unknown): Promise<{ filename: string; body: string }> {
+    const report = await this.ingredientUsage(context, rawQuery);
+    const lines = report.rows.flatMap(row => [usageCells(row), ...(row.dishes ?? []).map(dish => dishCells(row, dish))]);
+    return { filename: 'ingredient-usage.csv', body: csvFile(USAGE_HEADERS, lines) };
+  }
+
+  /** Mahir 6.4 Recipe mein kahan (U-8, U-9): recipe.view, as the Recipe screens [Q-5]; sold counts within the caller's locations. */
+  async ingredientWhereUsed(context: unknown, rawQuery: unknown): Promise<IngredientWhereUsed> {
+    const auth = requirePermission(context, 'recipe.view');
+    const query = ingredientWhereUsedQuerySchema.parse(rawQuery ?? {});
+    const { from, to } = this.days(query);
+    return { date_from: query.date_from, date_to: query.date_to, ...(await this.repository().whereUsed(query, from, to, auth)) };
+  }
+
+  async ingredientWhereUsedCsv(context: unknown, rawQuery: unknown): Promise<{ filename: string; body: string }> {
+    const report = await this.ingredientWhereUsed(context, rawQuery);
+    return { filename: 'recipe-where-used.csv', body: csvFile(WHERE_USED_HEADERS, report.rows.map(whereUsedCells(report.item.base_uom))) };
   }
 
   private costAuth(context: unknown): { auth: AuthContext; withGrNumber: boolean } {

@@ -48,6 +48,46 @@ export interface StockValueReport {
   summary: StockValueSummary;
 }
 
+/** Mahir 6.2 (docs/engineering/mahir-6.2-stock-report-contract.md). */
+export const STOCK_REPORT_COLUMNS = ['opening', 'purchase', 'production', 'transfer_in', 'adjust_in', 'purchase_return', 'transfer_out',
+  'production_used', 'sold', 'wasted', 'adjust_out', 'closing'] as const;
+export type StockReportColumn = (typeof STOCK_REPORT_COLUMNS)[number];
+export type ItemType = 'RAW_MATERIAL' | 'WIP_SEMI_FINISHED' | 'FINISHED_SELLING_PRODUCT' | 'DIRECT_PURCHASE_SALE';
+
+export interface StockReportFilters {
+  date_from: string;
+  date_to: string;
+  view?: 'ITEM' | 'LOCATION' | undefined;
+  location_id?: string | undefined;
+  category_id?: string | undefined;
+  item_type?: ItemType | undefined;
+  search?: string | undefined;
+  include_idle?: 'true' | undefined;
+}
+
+export interface StockReportRow {
+  item_id: string;
+  item_code: string;
+  item_name: string;
+  category_name: string | null;
+  base_uom: string;
+  location_id: string | null;
+  location_name: string | null;
+  quantity: Record<StockReportColumn, string>;
+  in_transit: string;
+  unit_cost?: string | null;
+  cost_source?: 'AVERAGE' | 'DEFAULT' | null;
+  value?: Record<StockReportColumn, string> | null;
+}
+
+export interface StockReport {
+  date_from: string;
+  date_to: string;
+  view: 'ITEM' | 'LOCATION';
+  rows: StockReportRow[];
+  totals?: { value: Record<StockReportColumn, string>; no_rate_rows: number };
+}
+
 export type CostHistorySource = 'START' | 'RECEIPT' | 'PURCHASE_RETURN';
 
 export interface CostHistoryFilters {
@@ -87,4 +127,86 @@ export interface CostHistoryRow {
 export interface CostHistoryUser {
   id: string;
   name: string;
+}
+
+/** Mahir 6.4 Ingredient usage (docs/engineering/mahir-6.4-ingredient-usage-contract.md 3). */
+export interface IngredientUsageFilters {
+  date_from: string;
+  date_to: string;
+  location_id?: string | undefined;
+  category_id?: string | undefined;
+  search?: string | undefined;
+  only_short?: 'true' | undefined;
+  with_dishes?: 'true' | undefined;
+}
+
+export interface IngredientUsageDish {
+  target_kind: 'SIZE' | 'ADDON' | 'PRODUCTION';
+  target_id: string | null;
+  item_name: string | null;
+  size_name: string | null;
+  order_types: string[] | null;
+  sold: string | null;
+  per_unit: string | null;
+  used: string;
+  used_value: string | null;
+}
+
+export interface IngredientUsageRow {
+  item_id: string;
+  item_code: string;
+  item_name: string;
+  category_name: string | null;
+  base_uom: string;
+  came_in: string;
+  used: string;
+  used_production: string;
+  wasted: string;
+  count_diff: string;
+  count_part: string;
+  balance: string;
+  unit_cost: string | null;
+  cost_source: 'AVERAGE' | 'DEFAULT' | null;
+  used_value: string | null;
+  balance_value: string | null;
+  dishes?: IngredientUsageDish[];
+}
+
+export interface IngredientUsageReport {
+  date_from: string;
+  date_to: string;
+  location_id: string | null;
+  rows: IngredientUsageRow[];
+  totals: { used_value: string; balance_value: string; rows: number; no_rate_rows: number };
+  no_recipe_dishes: number;
+}
+
+/** Mahir 6.4 Recipe mein kahan. */
+export interface WhereUsedFilters {
+  item_id: string;
+  date_from: string;
+  date_to: string;
+  department_id?: string | undefined;
+}
+
+export interface WhereUsedRow {
+  kind: 'SIZE' | 'ADDON' | 'BATCH';
+  target_id: string;
+  item_name: string;
+  size_name: string | null;
+  department_name: string | null;
+  active: boolean;
+  version_no: number;
+  per_unit: string;
+  order_types: string[] | null;
+  output_quantity: string | null;
+  output_uom: string | null;
+  sold: number | null;
+}
+
+export interface WhereUsedReport {
+  date_from: string;
+  date_to: string;
+  item: { id: string; code: string; name: string; base_uom: string };
+  rows: WhereUsedRow[];
 }
