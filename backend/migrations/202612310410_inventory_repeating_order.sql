@@ -203,10 +203,16 @@ BEGIN
   LOOP
     PERFORM inventory_lock_supplier_ledger('repeat_order:' || r.repeat_order_id::text);
     IF inventory_repeat_order_block(r.repeat_order_id, today) IS NULL THEN
-      INSERT INTO repeat_order_draft (id, branch_id, repeat_order_id) VALUES (gen_random_uuid(), p_branch_id, r.repeat_order_id)
-      ON CONFLICT ON CONSTRAINT repeat_order_draft_one_a_day DO NOTHING;
-      GET DIAGNOSTICS n = ROW_COUNT;
-      made := made + n;
+      -- The guard stamps its own date and re-checks: midnight passing, or a supplier / item / pack switched off (no
+      -- order lock) between the check and the insert, makes it refuse. Then this order gets no draft now; the read goes on.
+      BEGIN
+        INSERT INTO repeat_order_draft (id, branch_id, repeat_order_id) VALUES (gen_random_uuid(), p_branch_id, r.repeat_order_id)
+        ON CONFLICT ON CONSTRAINT repeat_order_draft_one_a_day DO NOTHING;
+        GET DIAGNOSTICS n = ROW_COUNT;
+        made := made + n;
+      EXCEPTION WHEN raise_exception THEN
+        IF SQLERRM NOT LIKE 'REPEAT_DRAFT_NOT_POSSIBLE:%' THEN RAISE; END IF;
+      END;
     END IF;
   END LOOP;
   RETURN made;
