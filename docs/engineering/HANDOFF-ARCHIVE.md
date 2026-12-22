@@ -1,5 +1,26 @@
 # Handoff Archive
 
+## Mahir slice 6.2 Stock report — fast-forwarded to main 4aad873
+
+Date: 2026-12-21. Branch `feat/mahir-6.2-stock-report`: design https://claude.ai/artifact/UpDGA7nWte43UepVrUPET3 → owner OK PKQ-169 ("ok next") → contract + build → combined review PASS WITH NOTES on 47ea5b2 → fixes 4aad873 (transfers net out across locations, paisa note, header alignment; PKQ-170 recorded). Authority: ERP-ROADMAP 4a Phase 6; small display-only slice (AGENTS.md Lean slice rules); merge and push by owner night instruction PKQ-170.
+
+## What
+
+- Backend: GET /api/inventory/reports/stock-report (+ /export.csv): opening, 10 in/out columns by ledger type, closing; item or item-and-location view; Rs at the range-end average (else default price); calendar days Asia/Karachi, at most 366; stock.view + item.cost.view; Kitchen scope. Helpers averageAtSql / inTransitSql shared with Stock value.
+- Frontend: Stock reports → "Stock report" tab (grouped columns, Miqdar / Rs, Sirf closing, totals, CSV, Print / PDF).
+- Docs: contract docs/engineering/mahir-6.2-stock-report-contract.md; screen list 6.2; PKQ-169, PKQ-170.
+
+## Verification and review
+
+One combined QA + Security reviewer (Claude, same provider): random-ledger probe (646 rows against an independent calculation; identity in every view; item closing equals Stock value), re-check of the fixes PASS on 4aad873; full suites on 4aad873: backend unit 1535, integration 1255, frontend 2082; typecheck, lint, build; dev identity absent from dist. PostgreSQL 16 in the cloud, not 17. Speed with a year of rows not measured for this report.
+
+## Notes / later
+
+- For a Kitchen login in the item view, netting also cancels transfers with locations outside its kitchen set (identity still holds).
+- STOCK_REPORT_TYPES is a separate list from the SQL columns (a unit test checks it covers every ledger type).
+- Rs row identity may differ by up to a few paisa (each cell rounded; page note says so).
+- Next in chat "6" (PKQ-170): 6.4 Ingredient usage and 6.7 Purchase reports (merge after review), 6.3 Daily movement (two reviewers, not merged), 6.5 design and questions only.
+
 ## Mahir slice 6.1 stock reports — fast-forwarded to main 1236eb4
 
 Date: 2026-12-21. Branch `feat/mahir-6.1-stock-value`: screen list 14e9afc → design https://claude.ai/artifact/NBZV2RhyzRr79LJqYwYE4w → owner OK (PKQ-164) → contract + backend f25c59b + frontend 5b9db84 → main (lean slice rules) merged b44040f → review fixes e6ac7fc → main 546bc86 merged 1236eb4 (tree identical to e6ac7fc). Authority: ERP-ROADMAP 4a Phase 6; small display-only slice (AGENTS.md Lean slice rules).
