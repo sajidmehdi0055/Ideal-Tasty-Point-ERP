@@ -2,7 +2,7 @@
 
 Source: read-only look at Mahir RMS on 2026-12-22 (Users, Add user form, Roles, Add role, Who can do what, Assign role, Devices & sessions). Nothing was saved there. Features only; no staff data here. Brief: Project doc `claude/PHASE-7-USER-RIGHTS-BRIEF.md`.
 
-Status: screen list (step 1) and design (step 2, Design artifact "User rights design (Phase 7)", https://claude.ai/artifact/6EGSBoLRhGfEiTNGWdCmkE). **Waits for the owner's OK and his answers to Q-1..Q-5.** No code before that, and not before slice 4.4 (Accountant role) is on main.
+Status: screen list (step 1) and design (step 2, Design artifact "User rights design (Phase 7)", https://claude.ai/artifact/6EGSBoLRhGfEiTNGWdCmkE). Owner 2026-12-22 15:10 PKT, after the design and the five questions with recommendations were shown: "ab strt kro". Taken as OK for the design. He did not answer Q-1..Q-5 one by one, so the recommended options are **DEFAULTS (PKQ-103), not confirmed answers**. No code before slice 4.4 (Accountant role) is on main.
 
 ## Screens
 
