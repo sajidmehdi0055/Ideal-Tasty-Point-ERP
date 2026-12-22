@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="ur-Latn">
+<head>
+<meta charset="utf-8">
+<title>Din ka pack</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#3346d3}a:hover{color:#2a3bb8}
+button,select,input{font-family:inherit}
+.t{width:100%;border-collapse:separate;border-spacing:0;overflow:clip;font-size:14px;font-variant-numeric:tabular-nums}
+.t th,.t td{padding:9px 8px;text-align:left;border-bottom:1px solid #e6e9f0;font-weight:500}
+.t thead th{font-size:12.5px;font-weight:700;color:#475569;background:#fafbfd}
+.t .n{text-align:right}
+.t tfoot th,.t tfoot td{font-weight:800;background:#eef2ff;border-bottom:0}
+.c{background:#fff;border:1px solid #e6e9f0;border-radius:12px;padding:16px 18px;box-sizing:border-box;min-width:0}
+.c h2{margin:0 0 10px;font-size:16px;font-weight:800}
+.f{display:flex;flex-direction:column;gap:4px;font-size:12.5px;font-weight:600;color:#475569}
+.f select{height:44px;min-width:170px;border:1px solid #cfd5e0;border-radius:8px;background:#fff;padding:0 10px;font-size:14px;color:#0f172a}
+.b{height:44px;padding:0 14px;border:1px solid #cfd5e0;border-radius:8px;background:#fff;font-weight:700;font-size:14px;color:#0f172a}
+</style>
+</helmet>
+<div style="min-height:1240px;box-sizing:border-box;display:flex;flex-wrap:wrap;font-family:Manrope,system-ui,sans-serif;background:#f6f7fb;color:#0f172a;font-size:14px">
+<nav style="flex:1 0 210px;max-width:100%;background:#fff;border-right:1px solid #e6e9f0;padding:20px 12px;box-sizing:border-box;display:flex;flex-direction:column;gap:4px">
+<div style="font-weight:800;font-size:16px;padding:0 10px 14px">Ideal Tasty Point</div>
+<div style="font-size:12px;font-weight:700;color:#5f6b7e;padding:8px 10px 4px">Sales reports</div>
+<a href="Main.dc.html" style="padding:12px 10px;border-radius:8px;color:#475569;font-weight:600;text-decoration:none">Z-report</a>
+<a href="Registers.dc.html" style="padding:12px 10px;border-radius:8px;color:#475569;font-weight:600;text-decoration:none">Registers</a>
+<a href="DayPack.dc.html" style="padding:12px 10px;border-radius:8px;background:#eef2ff;color:#3346d3;font-weight:700;text-decoration:none">Din ka pack</a>
+<div style="padding:12px 10px;color:#475569;font-weight:600">Day report</div>
+</nav>
+<main style="flex:999 1 560px;min-width:0;padding:22px 26px;box-sizing:border-box;display:flex;flex-direction:column;gap:16px">
+<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between"><div><h1 style="margin:0;font-size:24px;font-weight:800">Din ka pack</h1><div style="color:#475569;margin-top:4px">Ek din ka muqabla: pichle hafte ka wohi din, aur pichle mahine ki wohi tareekh.</div></div><div style="display:flex;flex-wrap:wrap;gap:8px"><button class="b">Print / PDF</button><button class="b">CSV (Excel)</button></div></div>
+<div class="c" style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end"><label class="f">Din<select><option>Sun 20 Dec 2026</option><option>Sat 19 Dec 2026</option></select></label><button class="b">Pichla din</button><button class="b">Agla din</button></div>
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px"><div class="c"><div style="color:#475569;font-weight:600">Sale</div><div style="font-size:26px;font-weight:800">Rs 200,000</div><div style="color:#0b7a4b;font-weight:700;margin-top:2px">+5.3% <span style="color:#475569;font-weight:500">pichle Sunday se</span></div></div><div class="c"><div style="color:#475569;font-weight:600">Orders</div><div style="font-size:26px;font-weight:800">200</div><div style="color:#0b7a4b;font-weight:700;margin-top:2px">+2.0% <span style="color:#475569;font-weight:500">pichle Sunday se</span></div></div><div class="c"><div style="color:#475569;font-weight:600">Ausat bill</div><div style="font-size:26px;font-weight:800">Rs 1,000</div><div style="color:#0b7a4b;font-weight:700;margin-top:2px">+3.2% <span style="color:#475569;font-weight:500">pichle Sunday se</span></div></div><div class="c"><div style="color:#475569;font-weight:600">Delivery orders</div><div style="font-size:26px;font-weight:800">96</div><div style="color:#0b7a4b;font-weight:700;margin-top:2px">+1.1% <span style="color:#475569;font-weight:500">pichle Sunday se</span></div></div></div>
+<div class="c" style="overflow-x:auto"><h2>Din ki sale</h2><table class="t" style="min-width:700px"><thead><tr><th scope="col" style="width:26%"></th><th scope="col" class="n" style="width:15%">Sun 20 Dec</th><th scope="col" class="n" style="width:15%">Sun 13 Dec</th><th scope="col" class="n" style="width:14%">Farq</th><th scope="col" class="n" style="width:15%">Fri 20 Nov</th><th scope="col" class="n" style="width:15%">Farq</th></tr></thead>
+<tbody>
+<tr><th scope="row">Sale (Rs)</th><td class="n">200,000</td><td class="n">190,000</td><td class="n">+5.3%</td><td class="n">171,000</td><td class="n">+17.0%</td></tr>
+<tr><th scope="row">Dine-in orders</th><td class="n">40</td><td class="n">38</td><td class="n">+5.3%</td><td class="n">44</td><td class="n">−9.1%</td></tr>
+<tr><th scope="row">Takeaway orders</th><td class="n">60</td><td class="n">60</td><td class="n">0%</td><td class="n">52</td><td class="n">+15.4%</td></tr>
+<tr><th scope="row">Delivery orders</th><td class="n">96</td><td class="n">95</td><td class="n">+1.1%</td><td class="n">80</td><td class="n">+20.0%</td></tr>
+<tr><th scope="row">Market Delivery orders</th><td class="n">4</td><td class="n">3</td><td class="n">+33.3%</td><td class="n">4</td><td class="n">0%</td></tr>
+<tr><th scope="row">Car Service orders</th><td class="n">0</td><td class="n">0</td><td class="n">0%</td><td class="n">0</td><td class="n">0%</td></tr>
+<tr><th scope="row">Sab orders</th><td class="n">200</td><td class="n">196</td><td class="n">+2.0%</td><td class="n">180</td><td class="n">+11.1%</td></tr>
+<tr><th scope="row">Ausat bill (Rs)</th><td class="n">1,000</td><td class="n">969</td><td class="n">+3.2%</td><td class="n">950</td><td class="n">+5.3%</td></tr>
+</tbody></table></div>
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:16px;align-items:start"><div class="c"><h2>Mahina ab tak: 1 se 20 Dec</h2><table class="t" style="min-width:0px"><thead><tr><th scope="col" style="width:46%">Orders</th><th scope="col" class="n" style="width:27%">Ab tak</th><th scope="col" class="n" style="width:27%">Rozana ausat</th></tr></thead>
+<tbody>
+<tr><th scope="row">Dine-in</th><td class="n">760</td><td class="n">38</td></tr>
+<tr><th scope="row">Takeaway</th><td class="n">1,180</td><td class="n">59</td></tr>
+<tr><th scope="row">Delivery</th><td class="n">1,880</td><td class="n">94</td></tr>
+<tr><th scope="row">Market Delivery</th><td class="n">80</td><td class="n">4</td></tr>
+<tr><th scope="row">Car Service</th><td class="n">0</td><td class="n">0</td></tr>
+<tr><th scope="row">Sale (Rs)</th><td class="n">3,840,000</td><td class="n">192,000</td></tr>
+</tbody><tfoot><tr><th scope="row">Sab orders</th><td class="n">3,900</td><td class="n">195</td></tr></tfoot></table><p style="margin:10px 0 0;color:#475569">Ausat bill Rs 985. Rozana ausat = ab tak ÷ 20 din.</p></div><div class="c"><h2>Pichle saal se muqabla</h2><p style="margin:0;line-height:1.6">Dec 2025 ka record is software mein nahi, is liye yeh hissa khali rahega. Jab yahan pichle saal ka data hoga, sale aur orders ka farq % mein khud dikhega.</p></div></div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1240}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

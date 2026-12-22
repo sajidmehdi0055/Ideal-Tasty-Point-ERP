@@ -2,7 +2,7 @@
 
 Source: read-only review of Mahir RMS on 2026-12-22. Features only, our own words; no Mahir code, text, picture or data. Roadmap: [ERP-ROADMAP](../../engineering/ERP-ROADMAP.md) section 4a, Phase 8. Owner started the phase on 2026-12-22.
 
-Status: screen list and design of slice 8.1 (Design artifact "Phase 8.1: Z-report, registers aur din ka pack design", https://claude.ai/artifact/UvV4BXQm2nSiVf6ceqh4xr). **Not approved yet; no code before the owner's OK.**
+Status: screen list and design of slice 8.1 (Design artifact "Phase 8.1: Z-report, registers aur din ka pack design", https://claude.ai/artifact/UvV4BXQm2nSiVf6ceqh4xr). **Approved by the owner 2026-12-22 (PKQ-178); build contract [mahir-8.1-z-report-contract.md](../../engineering/mahir-8.1-z-report-contract.md).**
 
 Phase 8 is read-only: no report changes an order, bill, payment or stock.
 
@@ -60,7 +60,7 @@ Per order type: invoices, amount, tax, discount, service charge, sale. Covered b
 | Month to date and per day | Same |
 | Same dates last year, change in % | Same; empty until this software holds last year's days |
 
-## Owner questions for 8.1
+## Owner questions for 8.1 (all answered as recommended, PKQ-178)
 
 - **Q-1** The day of the sales reports: the restaurant's business day (opening to day close, as the day report and Mahir's 9 AM to 3 AM window), or the calendar day, 12 to 12 (as the stock reports, PKQ-164)? Recommended: business day.
 - **Q-2** Who sees these reports: the roles that see the day report today (`pos.report.view`: Owner, Manager, and the Accountant when 4.4 is merged)? Recommended: yes, no new permission.
