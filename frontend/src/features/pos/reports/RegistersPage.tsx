@@ -186,7 +186,7 @@ function RegistersBody({ report, title, filtered, link }: { report: RegistersRep
       ) : null}
       {!filtered ? (
         <p className="text-ink-secondary" data-testid="registers-note">
-          Total sale Rs {amount(totals.sale)}, jo shifts ne wasool ki.
+          Total sale Rs {amount(totals.sale)}, jo shifts ne wasool ki (pehle ke dinon ke orders ka rider se mila paisa bhi).
           {report.with_rider.orders > 0 ? ` Rs ${amount(report.with_rider.amount)} abhi riders ke paas hai, is liye kisi shift mein nahi.` : ''}
         </p>
       ) : null}

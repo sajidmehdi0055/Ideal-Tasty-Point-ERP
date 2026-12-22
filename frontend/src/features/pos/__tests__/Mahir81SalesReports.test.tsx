@@ -11,7 +11,6 @@ import { RegistersPage } from '../reports/RegistersPage';
 import { amount, changeText, clock, rangeText, wholeRupees } from '../reports/sales-format';
 import { ZReportPage } from '../reports/ZReportPage';
 import { ZSlip80 } from '../reports/ZSlip80';
-import { DAY } from './pos2-fixtures';
 import { packReport, registersReport, zReport } from './sales-report-fixtures';
 
 /* Mahir 8.1 (docs/engineering/mahir-8.1-z-report-contract.md): Z-report, its 80 mm slip, Registers, Din ka pack. */
@@ -29,12 +28,13 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const days = () => json([{ ...DAY, business_date: '2026-12-20' }]);
+/** "Aaj" comes from the pack without a date; the days list needs a permission a report reader may lack. */
+const days = () => json({ ...packReport(), date: '2026-12-20' });
 const rowOf = (table: string, name: string) => within(screen.getByRole('table', { name: table })).getByRole('rowheader', { name }).closest('tr')!;
 const cells = (table: string, name: string) => [...rowOf(table, name).querySelectorAll('td')].map(cell => cell.textContent);
 
 describe('Z-report', () => {
-  const routes = (report = zReport()) => ({ 'GET /api/pos/days': days, 'GET /api/pos/reports/z': () => json(report) });
+  const routes = (report = zReport()) => ({ 'GET /api/pos/reports/pack': days, 'GET /api/pos/reports/z': () => json(report) });
 
   it('opens on the business day (not the calendar day) and shows the design\'s tables', async () => {
     const stub = stubApi(routes());
@@ -149,9 +149,17 @@ describe('80 mm slip', () => {
   });
 });
 
+describe('80 mm slip with tax inside the prices', () => {
+  it('adds up: the tax inside is named under the total, not added', () => {
+    const report = zReport();
+    render(<ZSlip80 report={{ ...report, total: { ...report.total, tax: '662.00' } }} shift="sab" cashier="sab" printedBy="Ahmed" printedAt="2026-12-20T21:42:00.000Z" />);
+    expect(screen.getByTestId('z-slip-80')).toHaveTextContent('Tax0TOTAL SALE200,000Qeemat mein shamil tax662');
+  });
+});
+
 describe('Registers', () => {
   it('one line per shift, both tables with totals, the reason of the difference; a line opens the shift', async () => {
-    stubApi({ 'GET /api/pos/days': days, 'GET /api/pos/reports/registers': () => json(registersReport()) });
+    stubApi({ 'GET /api/pos/reports/pack': days, 'GET /api/pos/reports/registers': () => json(registersReport()) });
     renderWithAuth(<RegistersPage />, { role: 'MANAGER' });
     expect(await screen.findByRole('heading', { name: 'Sun 20 Dec 2026 · 3 shifts' })).toBeInTheDocument();
     expect([...within(screen.getByRole('table', { name: 'Shifts' })).getAllByRole('row')[1]!.querySelectorAll('td')].map(cell => cell.textContent))
@@ -164,7 +172,7 @@ describe('Registers', () => {
   });
 
   it('the Shifts page opens the shift of the link', async () => {
-    const stub = stubApi({ 'GET /api/pos/days': days, 'GET /api/pos/shifts': () => json([]), 'GET /api/pos/shifts/s2': () => apiError(404, 'POS_SHIFT_NOT_FOUND') });
+    const stub = stubApi({ 'GET /api/pos/reports/pack': days, 'GET /api/pos/shifts': () => json([]), 'GET /api/pos/shifts/s2': () => apiError(404, 'POS_SHIFT_NOT_FOUND') });
     renderWithAuth(<ShiftsPage />, { role: 'MANAGER', route: '/pos/shifts?open=s2' });
     expect(await screen.findByRole('dialog', { name: 'Shift' })).toBeInTheDocument();
     await waitFor(() => expect(stub.calls('GET', '/api/pos/shifts/s2')).toHaveLength(1));
@@ -174,7 +182,7 @@ describe('Registers', () => {
     const report = registersReport();
     const [first, ...rest] = report.rows;
     stubApi({
-      'GET /api/pos/days': days,
+      'GET /api/pos/reports/pack': days,
       'GET /api/pos/reports/registers': () => json({ ...report, rows: [{ ...first!, status: 'OPEN', closed_at: null, closed_by_name: null, counted: null, difference: null, rider_change_out: '500.00' }, ...rest] }),
     });
     renderWithAuth(<RegistersPage />, { permissions: ['pos.order.view', 'pos.report.view'], role: 'MANAGER' });
@@ -185,7 +193,7 @@ describe('Registers', () => {
   });
 
   it('sends the filters', async () => {
-    const stub = stubApi({ 'GET /api/pos/days': days, 'GET /api/pos/reports/registers': () => json(registersReport()) });
+    const stub = stubApi({ 'GET /api/pos/reports/pack': days, 'GET /api/pos/reports/registers': () => json(registersReport()) });
     renderWithAuth(<RegistersPage />, { role: 'MANAGER' });
     await screen.findByTestId('differences');
     await userEvent.selectOptions(screen.getByLabelText('Haalat'), 'Band');

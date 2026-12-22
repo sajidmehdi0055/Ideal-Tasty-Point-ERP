@@ -126,7 +126,7 @@ function ZReportBody({ report }: { report: ZReport }) {
     <>
       {report.chosen ? (
         <Note testId="chosen-note">
-          Sirf chuni hui shift / cashier ke wasool kiye hue bills. Jo order abhi paid nahi, rider ke paas hai, ya paisa lene se pehle poora cancel hua, woh kisi shift mein nahi, is liye yahan shamil nahi.
+          Sirf chuni hui shift / cashier ke wasool kiye hue bills. Jo order abhi paid nahi, rider ke paas hai, ya paisa lene se pehle poora cancel hua, woh kisi shift mein nahi, is liye yahan shamil nahi. Refund mein sirf shift se diya hua cash hai; card ya bank par wapas kiya hua refund "Sab shifts" mein dikhta hai.
         </Note>
       ) : null}
       <KpiGrid>

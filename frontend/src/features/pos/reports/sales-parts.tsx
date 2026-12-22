@@ -6,9 +6,9 @@ import { can, NO_PERMISSION_MESSAGE } from '../../../lib/auth-types';
 import { isValidCalendarDate, karachiToday } from '../../../lib/format';
 import { periodDays } from '../../stock/reports/periods';
 import { useCsvDownload } from '../../stock/reports/shared';
-import { listDays } from '../api';
 import { describePosError } from '../messages';
 import { A4Print } from './DayReportPage';
+import { getPack } from './sales-api';
 
 /**
  * Mahir 8.1 (docs/engineering/mahir-8.1-z-report-contract.md): the parts the Z-report, Registers and Din ka pack
@@ -68,9 +68,10 @@ export function useBusinessToday(): string | null {
   const [today, setToday] = useState<string | null>(null);
   useEffect(() => {
     let ignore = false;
-    listDays({ limit: 1 }).then(
-      page => {
-        if (!ignore) setToday(page.rows[0]?.business_date ?? karachiToday());
+    // The pack's own day, not `/api/pos/days`: that list needs `pos.day.manage`, these pages only `pos.report.view`.
+    getPack().then(
+      pack => {
+        if (!ignore) setToday(pack.date);
       },
       () => {
         if (!ignore) setToday(karachiToday());

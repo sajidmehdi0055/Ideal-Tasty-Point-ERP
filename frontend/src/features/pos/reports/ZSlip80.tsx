@@ -1,4 +1,5 @@
 import { ORDER_TYPE_LABELS } from '../order-types';
+import { fromPaisa, paisaOf } from '../money';
 import { Row, S } from '../pay/receipt/Receipts';
 import { Section } from './DaySummary80';
 import { amount, clock, count, dayMonth, isZero, rangeText } from './sales-format';
@@ -12,6 +13,10 @@ export function ZSlip80({ report, shift, cashier, printedBy, printedAt }: { repo
   const { total, cash, cancelled } = report;
   const only = report.days.length === 1 ? report.days[0] : undefined;
   const minus = (value: string) => (isZero(value) ? '0' : `−${amount(value)}`);
+  // Tax inside the prices is part of the items already: only the rest is added, so that the block adds up.
+  const inside =
+    paisaOf(total.items_sent) - paisaOf(total.cancelled) - paisaOf(total.discounts) + paisaOf(total.delivery_charges) + paisaOf(total.tax) - paisaOf(report.not_paid?.amount) - paisaOf(total.sale);
+  const taxInside = inside > 0n && inside <= paisaOf(total.tax) ? inside : 0n;
   return (
     <div style={S.page} data-testid="z-slip-80">
       <div style={S.center}>
@@ -35,9 +40,10 @@ export function ZSlip80({ report, shift, cashier, printedBy, printedAt }: { repo
       <Row left="Cancel" right={minus(total.cancelled)} />
       <Row left="Discount" right={minus(total.discounts)} />
       <Row left="Delivery charges" right={isZero(total.delivery_charges) ? '0' : `+${amount(total.delivery_charges)}`} />
-      <Row left="Tax" right={amount(total.tax)} />
+      <Row left="Tax" right={amount(fromPaisa(paisaOf(total.tax) - taxInside))} />
       {report.not_paid ? <Row left={`Abhi paid nahi (${count(report.not_paid.orders)})`} right={minus(report.not_paid.amount)} /> : null}
       <Row left="TOTAL SALE" right={amount(total.sale)} style={BOLD} />
+      {taxInside > 0n ? <Row left="Qeemat mein shamil tax" right={amount(fromPaisa(taxInside))} /> : null}
       <Row left="Orders" right={count(total.orders)} />
       <Row left="Refund" right={minus(report.refunds)} />
 
