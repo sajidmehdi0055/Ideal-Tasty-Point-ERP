@@ -39,6 +39,10 @@ import {
 
 type Draft = Record<EditableRole, ReadonlySet<PermissionCode>>;
 
+const columnLabel = (entry: { name: string; active: boolean }) => (entry.active ? entry.name : `${entry.name} (switched off)`);
+/** Wide enough for the capitals of the heading; a very long name is cut. */
+const columnWidth = (label: string) => Math.min(360, Math.max(170, 56 + label.length * 10));
+
 const COLUMNS: readonly ColumnDef[] = [
   { id: 'permission', label: 'Permission', required: true, minWidth: 260 },
   { id: 'OWNER', label: 'Owner', required: true, minWidth: 110, defaultWidth: 130, resizable: false },
@@ -151,7 +155,7 @@ function MatrixContent() {
 
   const customRoles = useMemo(() => (matrix?.role_list ?? []).filter(entry => entry.kind === 'CUSTOM'), [matrix]);
   const columns = useMemo(() => [...COLUMNS, ...customRoles.map((entry): ColumnDef => (
-    { id: entry.key, label: entry.active ? entry.name : `${entry.name} (switched off)`, required: true, minWidth: 130, defaultWidth: 170, resizable: false }
+    { id: entry.key, label: columnLabel(entry), required: true, minWidth: 130, defaultWidth: columnWidth(columnLabel(entry)), resizable: false }
   ))], [customRoles]);
   const settings = useTableSettings('admin-permissions', columns);
 
