@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { AppError } from '../../errors.js';
 import type { PatchUserInput, UserRecord } from './user.js';
 
-export type UserPatchPlan = Partial<Pick<UserRecord, 'display_name' | 'role' | 'active' | 'kitchen_location_id' | 'pos_department_id'>>;
+export type UserPatchPlan = Partial<Pick<UserRecord, 'display_name' | 'role' | 'active' | 'kitchen_location_id' | 'pos_department_id' | 'custom_role_id'>>;
 
 export const kitchenLocationRequired = () =>
   new AppError(400, 'KITCHEN_LOCATION_REQUIRED', 'Choose the kitchen this Kitchen user works in');
@@ -89,18 +89,35 @@ export function isStationChange(before: Pick<UserRecord, 'role'>, changes: UserP
   return touchesStation && (roleChanged || changes.pos_department_id !== undefined);
 }
 
+/** A person's rights start afresh: another kind of login, or another list on the same one. */
+export function isRoleChange(changes: UserPatchPlan): boolean {
+  return changes.role !== undefined || changes.custom_role_id !== undefined;
+}
+
+/** 400 VALIDATION_ERROR (Mahir 7.1): a `role` sent with a custom role must be its base. */
+export function checkRoleMatchesBase(role: string | undefined, baseRole: string): void {
+  if (role !== undefined && role !== baseRole) {
+    throw new z.ZodError([{ code: 'custom', path: ['role'], message: 'The role must be the one the custom role is based on', input: undefined }]);
+  }
+}
+
 /**
  * Decides what an Owner's PATCH actually changes (contract rules):
  * - an Owner may not change their own role or active flag (409 CANNOT_CHANGE_SELF);
  * - no change may leave the system without an active Owner (409 LAST_OWNER).
  * Fields sent with their current value are not changes.
+ * Mahir 7.1: `patch.role` is already the base of a custom role sent with it.
+ * Changing the role alone clears the custom role; the same role sent without
+ * `custom_role_id` keeps it (an old screen must not silently widen a person).
  */
 export function planUserUpdate(actorUserId: string, before: UserRecord, patch: PatchUserInput, activeOwnerIds: string[]): UserPatchPlan {
   const changes: UserPatchPlan = {};
   if (patch.display_name !== undefined && patch.display_name !== before.display_name) changes.display_name = patch.display_name;
   if (patch.role !== undefined && patch.role !== before.role) changes.role = patch.role;
+  const customRoleId = patch.custom_role_id !== undefined ? patch.custom_role_id : changes.role !== undefined ? null : before.custom_role_id;
+  if (customRoleId !== before.custom_role_id) changes.custom_role_id = customRoleId;
   if (patch.active !== undefined && patch.active !== before.active) changes.active = patch.active;
-  if (before.id === actorUserId && (changes.role !== undefined || changes.active !== undefined)) {
+  if (before.id === actorUserId && (isRoleChange(changes) || changes.active !== undefined)) {
     throw new AppError(409, 'CANNOT_CHANGE_SELF', 'An Owner cannot change their own role or active status');
   }
   const wasActiveOwner = before.active && before.role === 'OWNER';
