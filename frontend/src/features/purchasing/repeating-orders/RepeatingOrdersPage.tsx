@@ -11,7 +11,6 @@ import { formatPlainDate } from '../../stock/receiving/helpers';
 import { usePackCatalog, useSuppliers } from '../lookups';
 import { PurchaseOrderFormDialog, type PurchaseOrderDraft } from '../purchase-orders/PurchaseOrderFormDialog';
 import { useRefetchOnFocus } from '../supplier-ledger/hooks';
-import { amountText } from '../supplier-ledger/messages';
 import { TwoLine } from '../supplier-ledger/parts';
 import type { PurchaseOrderView } from '../types';
 import { getRepeatDraft, listRepeatingOrders } from './api';
@@ -20,6 +19,7 @@ import {
   describeRepeatError,
   draftSourceLabel,
   DRAFT_STATE,
+  estimateText,
   openDraftsText,
   plain,
   RATE_SOURCE,
@@ -156,7 +156,7 @@ function RepeatingOrders({ manage, canCatalog, now }: { manage: boolean; canCata
       case 'estimate':
         return (
           <DataCell key={id} numeric className="font-semibold">
-            {amountText(draft.estimate)}
+            {estimateText(draft.estimate)}
           </DataCell>
         );
       default: {
@@ -217,7 +217,7 @@ function RepeatingOrders({ manage, canCatalog, now }: { manage: boolean; canCata
       case 'estimate':
         return (
           <DataCell key={id} numeric>
-            {amountText(order.estimate)}
+            {estimateText(order.estimate)}
           </DataCell>
         );
       case 'today': {

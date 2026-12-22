@@ -8,13 +8,14 @@ import { formatDateTime, formatQuantity } from '../../../lib/format';
 import type { Item } from '../../items/types';
 import { ItemPicker } from '../../stock/ledger/ItemPicker';
 import { QUANTITY_INPUT_PATTERN, parseQuantity } from '../../stock/quantity';
-import { packOptionsFor, usePackCatalog, useSuppliers } from '../lookups';
+import { packOptionsFor, usePackCatalog, useSuppliers, type LoadState } from '../lookups';
+import type { Supplier } from '../types';
 import { ReasonPrompt } from '../purchase-orders/ReasonDialog';
 import { useRequestKeys } from '../supplier-ledger/hooks';
 import { amountText } from '../supplier-ledger/messages';
 import { ErrorBox } from '../supplier-ledger/parts';
 import { SupplierSelect } from '../SupplierPicker';
-import { changeRepeatingOrder, createRepeatingOrder, getRepeatingOrder, skipRepeatDraft, stopRepeatingOrder } from './api';
+import { changeRepeatingOrder, createRepeatingOrder, getRepeatingOrder, listRepeatingOrders, skipRepeatDraft, stopRepeatingOrder } from './api';
 import { DAY_LABELS, daysText, describeRepeatError, isRepeatCode, plain, repeatPackLabel, WEEK } from './messages';
 import { REPEAT_MAX_LINES, type RepeatDraft, type RepeatLineInput, type RepeatOrder, type RepeatOrderDetail, type RLine } from './types';
 
@@ -97,6 +98,36 @@ function DayButtons({ value, onChange, error, disabled }: { value: number[]; onC
   );
 }
 
+/**
+ * D-6: suppliers that already have a running order (null while unknown). If they cannot be read, every supplier is
+ * offered and the server still refuses a second one (409 REPEAT_ORDER_EXISTS).
+ */
+function useRunningSuppliers(wanted: boolean): ReadonlySet<string> | 'loading' | null {
+  const [running, setRunning] = useState<ReadonlySet<string> | 'loading' | null>(wanted ? 'loading' : null);
+  useEffect(() => {
+    if (!wanted) return;
+    let ignore = false;
+    listRepeatingOrders('RUNNING').then(
+      list => {
+        if (!ignore) setRunning(new Set(list.orders.filter(entry => !entry.stopped).map(entry => entry.supplier.id)));
+      },
+      () => {
+        if (!ignore) setRunning(null);
+      },
+    );
+    return () => {
+      ignore = true;
+    };
+  }, [wanted]);
+  return running;
+}
+
+function withoutRunning(state: LoadState<Supplier[]>, running: ReadonlySet<string> | 'loading' | null): LoadState<Supplier[]> {
+  if (state.status !== 'live') return state;
+  if (running === 'loading') return { status: 'loading' };
+  return running ? { status: 'live', data: state.data.filter(supplier => !running.has(supplier.id)) } : state;
+}
+
 const cellInput =
   'h-9 w-full rounded-control border bg-canvas px-2 text-right text-[13px] tabular-nums text-ink outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-100';
 
@@ -110,6 +141,7 @@ export function RepeatOrderFormDialog({ order, onSaved, onClose }: { order?: Rep
   const toast = useToast();
   const keyFor = useRequestKeys();
   const suppliers = useSuppliers(!order);
+  const running = useRunningSuppliers(!order);
   const catalog = usePackCatalog(can('pack_variant.view'));
   const [original] = useState(() => (order ? order.lines.map(fromServer) : []));
   const [supplierId, setSupplierId] = useState(order?.supplier.id ?? '');
@@ -263,7 +295,7 @@ export function RepeatOrderFormDialog({ order, onSaved, onClose }: { order?: Rep
                 clear();
               }}
               activeOnly
-              state={suppliers.state}
+              state={withoutRunning(suppliers.state, running)}
               onRetry={suppliers.retry}
               hint="Ek supplier ka ek hi chalta repeating order. Supplier baad mein nahi badalta."
               error={errors.supplier}
@@ -429,7 +461,7 @@ export function RepeatOrderFormDialog({ order, onSaved, onClose }: { order?: Rep
                     Kul andazan
                   </th>
                   <td colSpan={3} className="px-2 py-2 text-right" data-testid="repeat-estimate">
-                    {order && !changed ? `Rs ${amountText(order.estimate)}` : <span className="text-xs font-medium text-ink-muted">Save ke baad aayega</span>}
+                    {order && !changed ? (order.estimate === null ? '–' : `Rs ${amountText(order.estimate)}`) : <span className="text-xs font-medium text-ink-muted">Save ke baad aayega</span>}
                   </td>
                   <td />
                 </tr>

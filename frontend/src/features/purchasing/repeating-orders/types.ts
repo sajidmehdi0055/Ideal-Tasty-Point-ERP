@@ -37,8 +37,8 @@ export interface RepeatOrder {
   stop_reason: string | null;
   days: number[];
   lines: RLine[];
-  /** Σ quantity × rate of the lines with a rate (the server's). */
-  estimate: string;
+  /** Σ quantity × rate of the lines with a rate (the server's); null when no line has a rate. */
+  estimate: string | null;
   today: RepeatToday;
   created: RepeatWho;
   changed: RepeatWho;
@@ -72,7 +72,8 @@ export interface RepeatDraft {
   state: DraftState;
   /** Usable lines. */
   item_count: number;
-  estimate: string;
+  /** Null when no usable line has a rate. */
+  estimate: string | null;
   decision: {
     decision: 'CONFIRMED' | 'SKIPPED';
     reason: string | null;

@@ -1,6 +1,7 @@
 import type { BadgeTone } from '../../../design-system/components';
 import { ApiError, codeSuffix } from '../../../lib/api-client';
 import { describeStockError } from '../../stock/format';
+import { amountText } from '../supplier-ledger/messages';
 import { parseQuantity, toDecimalString } from '../../stock/quantity';
 import { packText } from '../price-list/messages';
 import type { DraftState, RateSource, RepeatDraft, RepeatPack, RepeatToday, SkipReason } from './types';
@@ -18,6 +19,9 @@ export function plain(value: string): string {
   const parsed = parseQuantity(value);
   return parsed === null ? value : toDecimalString(parsed);
 }
+
+/** The server's estimate, or "–" when no line has a rate. */
+export const estimateText = (estimate: string | null) => (estimate === null ? '–' : amountText(estimate));
 
 /** "Generic · kg", "Dalda · ltr tin × 16". */
 export function repeatPackLabel(pack: RepeatPack): string {

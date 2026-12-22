@@ -45,6 +45,9 @@ const RUNNING = order('ro-1');
 const BLOCKED = order('ro-2', {
   supplier: { id: 'sup-khi', name: 'Karachi Wholesale', active: false },
   days: [1, 2, 3, 4, 5, 6, 7],
+  lines: [GHEE_LINE],
+  // No line has a rate: the server sends no estimate.
+  estimate: null,
   today: { state: 'BLOCKED', block_reason: 'SUPPLIER_INACTIVE', draft_id: null },
 });
 
@@ -64,7 +67,7 @@ function draft(id: string, overrides: Partial<RepeatDraft> = {}): RepeatDraft {
 }
 
 const OPEN_DRAFT = draft('d-1');
-const SECOND = draft('d-2', { repeat_order_id: 'ro-3', supplier: { id: 'sup-madina', name: 'Al-Madina Dairy', active: true }, estimate: '21300.000000' });
+const SECOND = draft('d-2', { repeat_order_id: 'ro-3', supplier: { id: 'sup-madina', name: 'Al-Madina Dairy', active: true }, estimate: null });
 const DONE = draft('d-3', {
   repeat_order_id: 'ro-4',
   supplier: { id: 'sup-x', name: 'Bismillah Grocers', active: true },
@@ -119,12 +122,13 @@ describe('Repeating orders page', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Aaj 2 kache order bane hain. Dekh kar confirm karein, tab PO banega.');
     for (const name of ['Supplier', 'Bana', 'Items', 'Andazan Rs']) expect(within(drafts).getByRole('columnheader', { name })).toBeInTheDocument();
     expect(screen.getByTestId('draft-d-1')).toHaveTextContent('Al-Rehman Traders09 Dec 2026, 08:10264,800');
-    expect(screen.getByTestId('draft-d-2')).toHaveTextContent('21,300');
+    // Estimate null (no line with a rate): "–", no crash.
+    expect(screen.getByTestId('draft-d-2')).toHaveTextContent('Al-Madina Dairy09 Dec 2026, 08:102–');
     expect(within(screen.getByTestId('draft-d-3')).getByRole('link', { name: 'PO-000009' })).toHaveAttribute('href', '/purchase-orders/po-9');
     expect(screen.getByTestId('draft-d-3')).toHaveTextContent('PO ban gaya');
 
     expect(screen.getByTestId('order-ro-1')).toHaveTextContent('Al-Rehman TradersBudh, Itwar234,400Aaj kacha order bana');
-    expect(screen.getByTestId('order-ro-2')).toHaveTextContent('Band supplierHar din');
+    expect(screen.getByTestId('order-ro-2')).toHaveTextContent('Band supplierHar din1–');
     expect(screen.getByTestId('order-ro-2')).toHaveTextContent('Supplier band hai');
     expect(screen.getByRole('button', { name: /Naya repeating order/ })).toBeInTheDocument();
     expect(screen.getByText('Confirm wahi karta hai jo aaj PO banata hai: Owner aur Manager. Confirm karte waqt miqdar badal sakte hain.')).toBeInTheDocument();
@@ -233,6 +237,8 @@ describe('Confirm and skip a draft (po.manage)', () => {
 
 describe('Create, change, stop and history (po.manage)', () => {
   it('"Naya repeating order": checks, then sends supplier, days and lines with a request key', async () => {
+    // Only Karachi Wholesale has a running order: it is not offered (D-6).
+    vi.mocked(api.listRepeatingOrders).mockResolvedValue({ today: '2026-12-09', drafts: [], orders: [BLOCKED] });
     open();
     await userEvent.click(await screen.findByRole('button', { name: /Naya repeating order/ }));
     const dialog = screen.getByRole('dialog', { name: 'Naya repeating order' });
@@ -242,6 +248,9 @@ describe('Create, change, stop and history (po.manage)', () => {
     expect(within(dialog).getByText('Kam se kam ek item daalein.')).toBeInTheDocument();
 
     await waitFor(() => expect(within(dialog).getByRole('combobox', { name: /Supplier/ })).toBeEnabled());
+    expect(api.listRepeatingOrders).toHaveBeenLastCalledWith('RUNNING');
+    const offered = within(within(dialog).getByRole('combobox', { name: /Supplier/ })).getAllByRole('option').map(option => option.getAttribute('value'));
+    expect(offered).toEqual(['', 'sup-alrehman']);
     await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: /Supplier/ }), 'sup-alrehman');
     const days = within(dialog).getByRole('group', { name: 'Kis din' });
     expect(within(days).getAllByRole('button').map(button => button.textContent)).toEqual(['Pir', 'Mangal', 'Budh', 'Jumerat', 'Juma', 'Hafta', 'Itwar']);
@@ -296,6 +305,13 @@ describe('Create, change, stop and history (po.manage)', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save karein' }));
     await waitFor(() => expect(api.changeRepeatingOrder).toHaveBeenLastCalledWith('ro-1', expect.objectContaining({ expected_version: 3 }), expect.any(String)));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('an order without any rate: the editor shows "–" as estimate', async () => {
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: 'Badlein: Karachi Wholesale' }));
+    const dialog = screen.getByRole('dialog', { name: 'Repeating order: Karachi Wholesale' });
+    expect(within(dialog).getByTestId('repeat-estimate')).toHaveTextContent(/^–$/);
   });
 
   it('"Band karein" asks first, reason optional, sends expected_version', async () => {
