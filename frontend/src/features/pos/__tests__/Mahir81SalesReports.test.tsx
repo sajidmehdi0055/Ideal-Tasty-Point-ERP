@@ -157,6 +157,15 @@ describe('80 mm slip with tax inside the prices', () => {
   });
 });
 
+describe('Z-report with tax inside the prices', () => {
+  it('says so under the order type table', async () => {
+    const report = zReport();
+    stubApi({ 'GET /api/pos/days': days, 'GET /api/pos/reports/z': () => json({ ...report, total: { ...report.total, tax: '662.00' } }) });
+    renderWithAuth(<ZReportPage />, { role: 'OWNER' });
+    expect(await screen.findByTestId('items-note')).toHaveTextContent('Tax mein se Rs 662 qeemat mein pehle se shamil hai.');
+  });
+});
+
 describe('Registers', () => {
   it('one line per shift, both tables with totals, the reason of the difference; a line opens the shift', async () => {
     stubApi({ 'GET /api/pos/days': days, 'GET /api/pos/reports/registers': () => json(registersReport()) });

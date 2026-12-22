@@ -1,4 +1,5 @@
 import type { Money } from '../types';
+import { fromPaisa, paisaOf } from '../money';
 import { amount, isNegative, isZero } from './sales-format';
 import type { CashParts, PaymentRow, ZReport } from './sales-types';
 
@@ -57,4 +58,11 @@ export function cashLines(cash: ZReport['cash'], heads = true): CashLine[] {
     { key: 'expected', label: '= Hona chahiye', value: cash.expected, strong: true },
     { key: 'counted', label: 'Gina gaya', value: cash.counted },
   ];
+}
+
+/** The tax that is inside the prices ("0.00" when it is added on top): the items hold it already, so it is not added again. */
+export function taxInside({ total, not_paid }: Pick<ZReport, 'total' | 'not_paid'>): Money {
+  const inside =
+    paisaOf(total.items_sent) - paisaOf(total.cancelled) - paisaOf(total.discounts) + paisaOf(total.delivery_charges) + paisaOf(total.tax) - paisaOf(not_paid?.amount) - paisaOf(total.sale);
+  return fromPaisa(inside > 0n && inside <= paisaOf(total.tax) ? inside : 0n);
 }

@@ -8,7 +8,7 @@ import { downloadZCsv, getZReport } from './sales-api';
 import { amount, clock, count, dayMonth, dayShort, isNegative, isZero, rangeText, unique, wholeRupees } from './sales-format';
 import { Card, Choice, FilterBar, Kpi, KpiGrid, Note, ReportGate, ReportHeader, Sheet, Signed, useDayRange, useReport } from './sales-parts';
 import type { PaymentRow, ShiftBrief, ZReport, ZReportFilters } from './sales-types';
-import { cashLines, cashDifferenceText, departmentName, paymentName } from './z-lines';
+import { cashLines, cashDifferenceText, departmentName, paymentName, taxInside } from './z-lines';
 import { ZSlip80 } from './ZSlip80';
 
 /**
@@ -159,6 +159,7 @@ function ZReportBody({ report }: { report: ZReport }) {
         <Note testId="items-note">
           Items mein se cancel nikal diya hai ({amount(total.items_sent)} − {amount(total.cancelled)}). Refund Rs {amount(report.refunds)}, alag dikhta hai.
           {report.not_paid ? ` ${count(report.not_paid.orders)} order abhi paid nahi (items Rs ${amount(report.not_paid.amount)}): Items mein hain, Orders aur Sale mein nahi.` : ''}
+          {isZero(taxInside(report)) ? '' : ` Tax mein se Rs ${amount(taxInside(report))} qeemat mein pehle se shamil hai.`}
         </Note>
       </Card>
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(340px,100%),1fr))] items-start gap-4 print:grid-cols-2 print:gap-2">
