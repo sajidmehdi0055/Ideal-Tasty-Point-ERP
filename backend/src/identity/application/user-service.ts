@@ -239,7 +239,8 @@ export class UserService {
         const known = await tx.findCustomRole(input.custom_role_id);
         if (!known) throw roleNotFound();
         checkRoleMatchesBase(input.role, known.base_role);
-        patch = { ...input, role: known.base_role };
+        // The stored id: the same role written in capitals is not a role change (which would clear Allow / Block).
+        patch = { ...input, role: known.base_role, custom_role_id: known.id };
       }
       const changes = planUserUpdate(actor.userId, before, patch, activeOwnerIds);
       // Given a custom role, or coming back on the one they kept: it must be active.
@@ -289,6 +290,7 @@ export class UserService {
     const passwordHash = await hashPassword(input.temporary_password);
     const now = this.clock();
     const user = await this.repository.transaction(async tx => {
+      await tx.lockActiveOwnerIds(); // Same order as update(): Owners, then the person.
       const before = await tx.lockUser(userId);
       if (!before) throw userNotFound();
       const after = await tx.updateUser(userId, {
@@ -309,6 +311,7 @@ export class UserService {
     const userId = parseUserId(id);
     const now = this.clock();
     await this.repository.transaction(async tx => {
+      await tx.lockActiveOwnerIds(); // Same order as update(): Owners, then the person.
       if (!await tx.lockUser(userId)) throw userNotFound();
       const sessionsRevoked = await tx.revokeUserSessions(userId, 'REVOKED_BY_OWNER', now);
       await tx.appendAudit({

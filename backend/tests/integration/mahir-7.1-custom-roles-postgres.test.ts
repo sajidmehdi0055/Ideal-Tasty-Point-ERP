@@ -575,6 +575,33 @@ describe('races (criterion 10)', () => {
     expect((await h.call('AssignB', 'GET', '/api/auth/me')).json().permissions).toEqual(['item.view']);
   });
 
+  it('Allow / Block, password reset and sign-out against an edit of the same person: none ends in a deadlock (review MINOR 1)', async () => {
+    const entry = await newRole('CASHIER', ['menu.view']);
+    const user = await newUser('SamePerson', entry);
+    const seen: number[] = [];
+    for (let round = 0; round < 30; round += 1) {
+      const edit = () => h.call('Owner2', 'PATCH', `/api/users/${user.id}`, { display_name: `Same ${randomUUID().slice(0, 6)}` });
+      const others = [
+        () => h.call('Owner', 'PUT', `/api/users/${user.id}/permissions`, { overrides: round % 2 ? [] : [{ code: 'menu.view', effect: 'DENY' }] }),
+        () => h.call('Owner', 'POST', `/api/users/${user.id}/reset-password`, { temporary_password: 'temporary-1' }),
+        () => h.call('Owner', 'POST', `/api/users/${user.id}/revoke-sessions`, {}),
+      ];
+      for (const other of others) seen.push(...(await Promise.all([other(), edit()])).map(r => r.statusCode));
+    }
+    expect([...new Set(seen)].sort()).toEqual([200, 204]);
+  });
+
+  it('PATCH with the current custom role id in capitals changes nothing: a Block stays (review MINOR 2)', async () => {
+    const entry = await newRole('CASHIER', ['menu.view', 'item.view']);
+    const user = await newUser('Capitals', entry);
+    const url = `/api/users/${user.id}`;
+    expect((await h.call('Owner', 'PUT', `${url}/permissions`, { overrides: [{ code: 'item.view', effect: 'DENY' }] })).statusCode).toBe(200);
+    expect((await h.call('Owner', 'PATCH', url, { custom_role_id: entry.key.toUpperCase() })).statusCode).toBe(200);
+    expect((await h.call('Owner', 'GET', `${url}/permissions`)).json()).toMatchObject({
+      overrides: [{ code: 'item.view', effect: 'DENY' }], effective: ['menu.view'],
+    });
+  });
+
   it('role edits against user edits by two Owners, many at once: every request is answered, none with a deadlock', async () => {
     const pair = [await newRole('CASHIER', ['menu.view'], 'Pair'), await newRole('CASHIER', ['item.view'], 'Pair')] as const;
     for (const who of ['BusyA', 'BusyB']) await h.addUser(who, 'CASHIER');

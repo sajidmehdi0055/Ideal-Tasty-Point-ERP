@@ -151,6 +151,9 @@ export class PermissionService {
     checkCodes(input.overrides.map(o => o.code));
     const now = this.clock();
     const user = await this.repository.transaction(async tx => {
+      // Same order as UserService.update (Owners, then the person): the new rows name the acting Owner (foreign key),
+      // so the other way round deadlocks with an edit of the same person.
+      await tx.lockActiveOwnerIds();
       const target = await tx.lockUser(userId);
       if (!target) throw new AppError(404, 'USER_NOT_FOUND', 'User not found');
       if (target.role === 'OWNER') {
