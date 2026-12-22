@@ -231,6 +231,12 @@ Contract: [mahir-4.4b-price-list-contract.md](../docs/engineering/mahir-4.4b-pri
 
 **Upgrading to 4.4 Part B:** stop the API, take a backup, run `npm run migrate` (migration `202612310400_inventory_supplier_price_list`; owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (without the new grants the price list and **the rate comparison** fail), then start the new build and the new frontend together. The Down migration refuses once any agreed rate or an override of the two new codes exists: fix forward, or restore the backup.
 
+## Repeating order (Mahir 4.4 Part C)
+
+Contract: [mahir-4.4c-repeating-order-contract.md](../docs/engineering/mahir-4.4c-repeating-order-contract.md). `/api/inventory/repeating-orders` keeps one running order per supplier (weekdays + lines) as insert-only versions (a change or a final stop is a new version, `expected_version`, `Idempotency-Key`). There is no timer: every read of the list, a draft or `open-count` first calls `inventory_make_repeat_drafts(branch)`, which makes at most one draft per order and Asia/Karachi day, never for missed days; an undecided draft of an earlier day, or of an order stopped today, is `LAPSED`. Draft line rates, states and every estimate come from the views `repeat_order_draft_line` / `repeat_order_draft_state` (`src/inventory/persistence/pg-repeat-order-repository.ts`); the agreed rate is sent only with `supplier.price.view`, otherwise the typed rate. `po.view` reads, `po.manage` writes and skips; confirm is `POST /api/inventory/purchase-orders` with `repeat_draft_id` (same transaction; a second confirm gets 409 `REPEAT_DRAFT_DECIDED` with the PO id). No permission code was added; the database writes the audit rows.
+
+**Upgrading to 4.4 Part C:** stop the API, take a backup, run `npm run migrate` (migration `202612310410_inventory_repeating_order`; owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (without the new grants the repeating-order screens and a PO confirmed from a draft fail), then start the new build and the new frontend together. The Down migration refuses once any repeating order exists: fix forward, or restore the backup.
+
 ## Import and demo data (ADR-0017 D-01, D-02)
 
 Endpoints, statuses and error codes: [docs/engineering/import-contract.md](../docs/engineering/import-contract.md). File format and columns: [import-templates/README.md](import-templates/README.md). Code: `src/data-import/`.
