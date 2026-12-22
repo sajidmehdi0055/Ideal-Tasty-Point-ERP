@@ -46,8 +46,9 @@ const COMPARISON: RateComparisonResult = {
   current_rate_per_base_uom: '312.000000',
   percentage_change: '4.000000',
   supplier_breakdown: [
-    { supplier_id: 'sup-alrehman', supplier_name: 'Al-Rehman Traders', purchase_count: 1, latest_rate: '7800.000000', average_rate: '7800.000000' },
+    // Mahir 4.4 Part B: the server orders by the last rate, lowest first.
     { supplier_id: 'sup-khi', supplier_name: 'Karachi Wholesale', purchase_count: 1, latest_rate: '7500.000000', average_rate: '7500.000000' },
+    { supplier_id: 'sup-alrehman', supplier_name: 'Al-Rehman Traders', purchase_count: 1, latest_rate: '7800.000000', average_rate: '7800.000000' },
   ],
 };
 
@@ -302,10 +303,9 @@ describe('Purchases & Rates (Phase 2C)', () => {
       .getAllByRole('row')
       .slice(1)
       .map(row => row.querySelector('td')?.textContent);
-    // Server order (by name) is kept: the screen never ranks or recommends a supplier.
-    expect(names).toEqual(['Al-Rehman Traders', 'Karachi Wholesale']);
-    expect(screen.getByText(/does not choose or recommend a supplier/)).toBeInTheDocument();
-    expect(screen.queryByText(/best|cheapest|recommended supplier/i)).not.toBeInTheDocument();
+    // Mahir 4.4 Part B (picture Comparison): the server's order (last rate) is kept; the first row is "Sab se sasta".
+    expect(names).toEqual(['Karachi WholesaleSab se sasta', 'Al-Rehman Traders']);
+    expect(screen.getByText(/Tarteeb aakhri rate ke hisab se hai/)).toBeInTheDocument();
   });
 
   it('shows "—" for figures the server cannot compute yet and no highlight for a decrease', async () => {

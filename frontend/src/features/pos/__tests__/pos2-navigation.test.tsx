@@ -38,7 +38,7 @@ describe('POS-2 navigation (contract 11.1)', () => {
 
   it('roles and labels: Cashier and Department screen', () => {
     // The Purchaser module was removed (owner 2026-12-15): PURCHASER is no longer offered.
-    expect(ROLES).toEqual(['OWNER', 'MANAGER', 'STORE_KEEPER', 'KITCHEN', 'CASHIER', 'STATION']);
+    expect(ROLES).toEqual(['OWNER', 'MANAGER', 'STORE_KEEPER', 'KITCHEN', 'CASHIER', 'ACCOUNTANT', 'STATION']);
     expect(ROLE_LABELS.CASHIER).toBe('Cashier');
     expect(ROLE_LABELS.STATION).toBe('Department screen');
   });

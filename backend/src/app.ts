@@ -53,6 +53,12 @@ import { registerPurchaseDemandRoutes } from './inventory/api/purchase-demand-ro
 import type { PurchaseReturnRepository } from './inventory/application/purchase-return-repository.js';
 import { PurchaseReturnService } from './inventory/application/purchase-return-service.js';
 import { registerPurchaseReturnRoutes } from './inventory/api/purchase-return-routes.js';
+import type { SupplierLedgerRepository } from './inventory/application/supplier-ledger-repository.js';
+import { SupplierLedgerService } from './inventory/application/supplier-ledger-service.js';
+import { registerSupplierLedgerRoutes } from './inventory/api/supplier-ledger-routes.js';
+import type { SupplierPriceRepository } from './inventory/application/supplier-price-repository.js';
+import { SupplierPriceService } from './inventory/application/supplier-price-service.js';
+import { registerSupplierPriceRoutes } from './inventory/api/supplier-price-routes.js';
 import { BILL_FILES_DEFAULTS, BILL_FILE_EXTENSIONS } from './inventory/domain/purchase-bill.js';
 import { FileStorage, type FileStorageConfig } from './platform/files/file-storage.js';
 import { InFlightSlots, UploadLimits } from './platform/files/upload-limits.js';
@@ -118,6 +124,10 @@ export interface AppOptions {
   purchaseDemandRepository?: PurchaseDemandRepository;
   /** Mahir 4.3 (contract 5.3): registers /api/inventory/purchase-returns*. Same pool as goodsReceiptRepository. */
   purchaseReturnRepository?: PurchaseReturnRepository;
+  /** Mahir 4.4 (contract 5): registers /api/inventory/supplier-payments* and supplier-balances*. Same pool as goodsReceiptRepository. */
+  supplierLedgerRepository?: SupplierLedgerRepository;
+  /** Mahir 4.4 Part B (contract 4): registers /api/inventory/supplier-prices*. */
+  supplierPriceRepository?: SupplierPriceRepository;
   stockTransferRepository: StockTransferRepository;
   /**
    * Registers /api/inventory/requisitions/* (ADR-0019 D-03, kitchen demands).
@@ -324,6 +334,12 @@ export function buildApp(options: AppOptions) {
   }
   if (options.purchaseReturnRepository) {
     registerPurchaseReturnRoutes(app, new PurchaseReturnService(options.purchaseReturnRepository), authProvider);
+  }
+  if (options.supplierLedgerRepository) {
+    registerSupplierLedgerRoutes(app, new SupplierLedgerService(options.supplierLedgerRepository), authProvider, approverVerifier);
+  }
+  if (options.supplierPriceRepository) {
+    registerSupplierPriceRoutes(app, new SupplierPriceService(options.supplierPriceRepository), authProvider);
   }
   registerStockTransferRoutes(app, services.stockTransfers, authProvider);
   if (options.requisitionRepository) {

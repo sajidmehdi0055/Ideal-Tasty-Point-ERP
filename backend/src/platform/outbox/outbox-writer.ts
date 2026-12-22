@@ -13,9 +13,10 @@ import { nodeId } from '../node.js';
  */
 /** POS-5 (pos-5-contract.md 11, migration 202612200010 part 14): approval requests, the day close, write-offs, card refunded in cash. */
 /** WASTAGE: Mahir 5.5 wastage approvals (mahir-5.5-wastage-contract.md 4, migration 202612310070 part 8); entity id = the entry id. */
+/** SUPPLIER_PAYMENT: Mahir 4.4 supplier payment approvals (mahir-4.4-supplier-ledger-contract.md 5, migration 202612310390 part 2); entity id = the payment or reversal id. */
 export const ENTITY_TYPES = [
   'REQUISITION', 'TRANSFER', 'COUNT', 'STOCK_POSITION', 'POS_CREDIT_REQUEST', 'POS_RIDER_HANDOVER', 'RECIPE_CHANGE',
-  'POS_APPROVAL_REQUEST', 'POS_BUSINESS_DAY', 'POS_RIDER_WRITEOFF', 'POS_REFUND', 'WASTAGE',
+  'POS_APPROVAL_REQUEST', 'POS_BUSINESS_DAY', 'POS_RIDER_WRITEOFF', 'POS_REFUND', 'WASTAGE', 'SUPPLIER_PAYMENT',
 ] as const;
 export type OutboxEntityType = typeof ENTITY_TYPES[number];
 

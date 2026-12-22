@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ur-Latn">
+<head>
+<meta charset="utf-8">
+<title>Supplier statement</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#3346d3}a:hover{color:#2a3bb8}
+[data-theme=light]{--app:#f6f7fb;--surf:#fff;--sunk:#fafbfd;--ink:#0f172a;--ink2:#475569;--mut:#5f6b7e;--line:#e6e9f0;--line2:#cfd5e0;--act:#3346d3;--actbg:#eef2ff;--acttx:#3346d3;--okbg:#e3f6ec;--ok:#0b7a4b;--wbg:#fff2dc;--w:#8f5200;--dbg:#fde8e8;--d:#b3232a}
+[data-theme=dark]{--app:#0d1017;--surf:#151a24;--sunk:#121721;--ink:#e7eaf2;--ink2:#b4bccb;--mut:#98a2b5;--line:#252c3a;--line2:#343c4d;--act:#5566f0;--actbg:#1e2547;--acttx:#aab6ff;--okbg:#12332a;--ok:#5fd3a1;--wbg:#3a2a10;--w:#f2b95c;--dbg:#3b1a1f;--d:#ff9a9f}
+[data-theme=light]{color-scheme:light}[data-theme=dark]{color-scheme:dark}
+button,input,select{font-family:inherit}button{cursor:pointer}
+.f{height:44px;box-sizing:border-box;border:1px solid var(--line2);border-radius:9px;background:var(--surf);color:var(--ink);padding:0 12px;font-size:14px;font-weight:600;width:100%}
+.l{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:700;color:var(--ink2)}
+.t{border-collapse:separate;border-spacing:0;overflow:clip;font-variant-numeric:tabular-nums}
+.t th,.t td{border-bottom:1px solid var(--line);padding:11px 12px;font-size:14px;vertical-align:middle}
+.t thead th{background:var(--sunk);color:var(--mut);font-size:12.5px;font-weight:700;vertical-align:bottom}
+.t tbody tr:last-child>*{border-bottom:0}.t tfoot td,.t tfoot th{border-top:1px solid var(--line2);border-bottom:0;background:var(--sunk);font-weight:800}
+.n{color:var(--ink2);text-decoration:none;font-weight:600;font-size:14px;padding:10px 12px;border-radius:9px}
+</style>
+</helmet>
+<div data-theme="{{theme}}" style="min-height: 890px; box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: stretch; background: var(--app); color: var(--ink); font-family: Manrope, system-ui, sans-serif">
+<nav aria-label="Menu" style="flex: 1 0 200px; max-width: 100%; box-sizing: border-box; padding: 20px 12px; background: var(--surf); border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 4px"><span style="font-size: 15px; font-weight: 800; padding: 4px 12px 2px">Ideal Tasty Point</span><span style="font-size: 13px; color: var(--mut); padding: 0 12px 14px">Login: Owner</span><span style="font-size: 12.5px; font-weight: 700; color: var(--mut); padding: 4px 12px">Purchasing</span><a class="n" href="#">Suppliers</a><a class="n" href="Main.dc.html" aria-current="page" style="background: var(--actbg); color: var(--acttx)">Supplier balances</a><a class="n" href="Payments.dc.html">Supplier payments</a><a class="n" href="PriceList.dc.html">Price list</a><a class="n" href="Comparison.dc.html">Purchases &amp; Rates</a><a class="n" href="#">Purchase Orders</a><a class="n" href="Repeat.dc.html">Repeating orders</a><a class="n" href="Opening.dc.html">Purchase bills</a></nav>
+<main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 26px 28px 32px; display: flex; flex-direction: column; gap: 18px">
+<header style="display: flex; flex-wrap: wrap; gap: 14px; justify-content: space-between; align-items: flex-end"><div style="display: flex; flex-direction: column; gap: 4px"><h1 style="margin: 0; font-size: 26px; font-weight: 800; letter-spacing: -0.01em">Karachi Poultry: statement</h1><p style="margin: 0; font-size: 15px; color: var(--ink2); max-width: 72ch">Tareekh ke hisab se har bill, wapsi aur payment, aur har line ke baad ka baqaya.</p></div><div style="display: flex; flex-wrap: wrap; gap: 8px"><button type="button" style="min-height: 44px; padding: 0 15px; border-radius: 9px; border: 1px solid var(--line2); background: var(--surf); color: var(--ink); font-size: 14px; font-weight: 700; white-space: nowrap">CSV (Excel)</button><button type="button" style="min-height: 44px; padding: 0 15px; border-radius: 9px; border: 1px solid var(--line2); background: var(--surf); color: var(--ink); font-size: 14px; font-weight: 700; white-space: nowrap">Print / PDF</button><a href="Payment.dc.html" style="box-sizing: border-box; min-height: 44px; display: inline-flex; align-items: center; padding: 0 15px; border-radius: 9px; border: 1px solid var(--act); background: var(--act); color: #fff; font-size: 14px; font-weight: 700; white-space: nowrap; text-decoration: none">Nayi payment</a></div></header>
+<form aria-label="Filter" style="display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end"><label class="l" style="flex: 1 1 150px">Kab se<input class="f" type="date" value="2026-12-01" placeholder=""></label><label class="l" style="flex: 1 1 150px">Kab tak<input class="f" type="date" value="2026-12-20" placeholder=""></label><label class="l" style="flex: 1 1 180px">Dikhayein<select class="f"><option>Sab lines</option><option>Sirf bills</option><option>Sirf payments</option><option>Sirf wapsi</option></select></label></form><div style="overflow-x: auto; background: var(--surf); border: 1px solid var(--line); border-radius: 14px"><table class="t" aria-label="Statement" style="width: 100%; min-width: 760px"><thead><tr><th scope="col" style="width: 12%; text-align: left">Tareekh</th><th scope="col" style="width: 20%; text-align: left">Kya hua</th><th scope="col" style="width: 14%; text-align: left">Number</th><th scope="col" style="width: 20%; text-align: left">Tafseel</th><th scope="col" style="width: 11%; text-align: right">Barha (Rs)</th><th scope="col" style="width: 11%; text-align: right">Kam hua (Rs)</th><th scope="col" style="width: 12%; text-align: right">Baqaya (Rs)</th></tr></thead><tbody>
+<tr><th scope="row" style="text-align: left; font-weight: 700">01 Dec</th><td style="text-align: left">Purana baqaya</td><td style="text-align: left">–</td><td style="text-align: left">Owner ne likha</td><td style="text-align: right"><br></td><td style="text-align: right"><br></td><td style="text-align: right"><b>50,000</b></td></tr>
+<tr><th scope="row" style="text-align: left; font-weight: 700">05 Dec</th><td style="text-align: left">Bill</td><td style="text-align: left">GR-000131</td><td style="text-align: left">Bill no. 4410</td><td style="text-align: right">96,000</td><td style="text-align: right"><br></td><td style="text-align: right"><b>146,000</b></td></tr>
+<tr><th scope="row" style="text-align: left; font-weight: 700">06 Dec</th><td style="text-align: left">Maal wapas</td><td style="text-align: left">PR-000007</td><td style="text-align: left">GR-000131 se</td><td style="text-align: right"><br></td><td style="text-align: right">4,800</td><td style="text-align: right"><b>141,200</b></td></tr>
+<tr><th scope="row" style="text-align: left; font-weight: 700">08 Dec</th><td style="text-align: left">Payment</td><td style="text-align: left">SP-000012</td><td style="text-align: left">Bank · TRX 88120</td><td style="text-align: right"><br></td><td style="text-align: right">60,000</td><td style="text-align: right"><b>81,200</b></td></tr>
+<tr><th scope="row" style="text-align: left; font-weight: 700">12 Dec</th><td style="text-align: left">Bill</td><td style="text-align: left">GR-000139</td><td style="text-align: left">Bill no. 4467</td><td style="text-align: right">88,400</td><td style="text-align: right"><br></td><td style="text-align: right"><b>169,600</b></td></tr>
+<tr><th scope="row" style="text-align: left; font-weight: 700">12 Dec</th><td style="text-align: left">Maal lete waqt diya</td><td style="text-align: left">GR-000139</td><td style="text-align: left">Cash</td><td style="text-align: right"><br></td><td style="text-align: right">20,000</td><td style="text-align: right"><b>149,600</b></td></tr>
+<tr><th scope="row" style="text-align: left; font-weight: 700">15 Dec</th><td style="text-align: left">Payment</td><td style="text-align: left">SP-000015</td><td style="text-align: left">Cash</td><td style="text-align: right"><br></td><td style="text-align: right">50,000</td><td style="text-align: right"><b>99,600</b></td></tr>
+<tr><th scope="row" style="text-align: left; font-weight: 700">18 Dec</th><td style="text-align: left">Bill</td><td style="text-align: left">GR-000146</td><td style="text-align: left">Bill no. 4502</td><td style="text-align: right">72,000</td><td style="text-align: right"><br></td><td style="text-align: right"><b>171,600</b></td></tr>
+</tbody><tfoot><tr><th scope="row" style="text-align: left; font-weight: 700">Kul</th><td style="text-align: left"><br></td><td style="text-align: left"><br></td><td style="text-align: left"><br></td><td style="text-align: right">256,400</td><td style="text-align: right">134,800</td><td style="text-align: right">171,600</td></tr>
+</tfoot></table></div><h2 style="margin: 4px 0 -6px; font-size: 17px; font-weight: 800">Abhi baqaya mein shamil nahi</h2><div style="overflow-x: auto; background: var(--surf); border: 1px solid var(--line); border-radius: 14px"><table class="t" aria-label="Intezar mein" style="width: 100%; min-width: 760px"><thead><tr><th scope="col" style="width: 12%; text-align: left">Tareekh</th><th scope="col" style="width: 14%; text-align: left">Number</th><th scope="col" style="width: 26%; text-align: left">Tareeqa</th><th scope="col" style="width: 28%; text-align: left">Halat</th><th scope="col" style="width: 20%; text-align: right">Rs</th></tr></thead><tbody>
+<tr><th scope="row" style="text-align: left; font-weight: 700">19 Dec</th><td style="text-align: left">SP-000018</td><td style="text-align: left">Cheque · no. 003412</td><td style="text-align: left"><span style="display: inline-block; white-space: nowrap; font-size: 12.5px; font-weight: 700; padding: 3px 9px; border-radius: 99px; background: var(--wbg); color: var(--w)">Cheque clear hona baqi</span></td><td style="text-align: right">80,000</td></tr>
+<tr><th scope="row" style="text-align: left; font-weight: 700">20 Dec</th><td style="text-align: left">SP-000019</td><td style="text-align: left">Cash</td><td style="text-align: left"><span style="display: inline-block; white-space: nowrap; font-size: 12.5px; font-weight: 700; padding: 3px 9px; border-radius: 99px; background: var(--actbg); color: var(--acttx)">Owner ki OK ka intezar</span></td><td style="text-align: right">40,000</td></tr>
+</tbody></table></div><p style="margin: 0; font-size: 14.5px; line-height: 1.55; color: var(--ink2)">Dono lag jayein to baqaya Rs 51,600 reh jayega. Payment kisi khaas bill se nahi jurti, sirf kul baqaya kam hota hai.</p>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":false},"$preview":{"width":1440,"height":890}}'>
+class Component extends DCLogic {
+renderVals() { return { theme: this.props.dark ? 'dark' : 'light' }; }
+}
+</script>
+</body>
+</html>

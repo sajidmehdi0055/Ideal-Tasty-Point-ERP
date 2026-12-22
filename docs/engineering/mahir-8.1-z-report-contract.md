@@ -42,6 +42,6 @@ Day report figures, API and print; shifts, bills, payments, orders; permissions;
 
 ## 6. Record
 
-- Built 2026-12-22 (e780115, 73c9169, 49a7ebd). Combined review on f3bb7ce: PASS WITH NOTES, 3 MINOR, all fixed after it: the note of a chosen shift names card / bank refunds; tax inside the prices is not added again on the slip; "Aaj" needs only `pos.report.view`.
+- Built 2026-12-22 (e780115, 73c9169, 49a7ebd). Combined review on f3bb7ce: PASS WITH NOTES, 3 MINOR, all fixed after it: the note of a chosen shift names card / bank refunds; tax inside the prices is not added again on the slip; "Aaj" reads the days list, which main opened to `pos.report.view` in 4.4 (PKQ-165), so the Accountant gets the right day.
 - D-4 as built: "not paid yet" is a note outside the total, because the day report's sale leaves unpaid orders out. Extra rows only when present: written off, cancelled later, earlier days' orders.
 - Speed (31 days, about 14,000 orders): registers, pack and a one-day Z-report are under 200 ms; the 31-day Z-report took 148 to 370 ms. This is a miss against ADR-0021 for the longest range only; cause: the day report's statements run once per day (D-2).

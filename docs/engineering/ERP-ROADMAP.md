@@ -141,8 +141,8 @@ Record: [2026-12-17-mahir-a-to-z-parity.md](../decisions/2026-12-17-mahir-a-to-z
 | 5 Recipe, production, wastage | Order-type recipe lines (packing); recipe groups, copy, scale, import; batch waste % and unit cost; production types; wastage; expiry labels. Owner recipe approval kept (PKQ-89); stock reduced on Ready (PKQ-100) | Large | Planned |
 | — Store trial | After Phases 1, 2, 4 and 5 (PKQ-88) and the first owner dashboard DASH-1 (PKQ-82); installation on the server PC needs owner approval | — | — |
 | 6 Inventory reports | Stock with value; daily movement and variance; food cost & margin; usage; low stock | Medium | Planned |
-| 7 User rights | About 450 rights; roles screen; map old roles; who can do what; devices and sessions | Medium | Planned |
-| 8 Sales reports | Z-report and registers; date / invoice / order type / cashier / shift; item / category / department; hourly; rider and kitchen timing; cancelled, discount; menu engineering | Large | Planned |
+| 7 User rights | About 450 rights; roles screen; map old roles; who can do what; devices and sessions | Medium | Started 2026-12-22, before the trial (PKQ-177) |
+| 8 Sales reports | Z-report and registers; date / invoice / order type / cashier / shift; item / category / department; hourly; rider and kitchen timing; cancelled, discount; menu engineering | Large | Started 2026-12-22 (PKQ-177) |
 | 9 Customers, discounts, tables, riders | Groups, loyalty, wallet, membership; offers, vouchers; complaints, reviews; floors, split / merge, reservations; rider hub | Large | Planned |
 | 10 Expenses and accounting | Full accounting (PKQ-95 DEFAULT): COA, 9 voucher types, cash / bank book, ledger, trial balance, P&L, balance sheet, PDC, fiscal year close | Largest | Planned |
 | 11 Staff and settings | Employees; tax, invoice scheme, printers; POS settings; FBR on / off (PKQ-96); WhatsApp (PKQ-97, ask again); audit screens | Medium | Planned |

@@ -405,7 +405,7 @@ export class PgIdentityRepository implements IdentityRepository {
     const result = await this.pool.query<{ role: EditableRole; permission_code: string }>(
       'SELECT role, permission_code FROM role_permission WHERE role = ANY($1::text[]) ORDER BY role, permission_code', [[...EDITABLE_ROLES]],
     );
-    const roles: Record<EditableRole, string[]> = { MANAGER: [], STORE_KEEPER: [], KITCHEN: [], CASHIER: [], STATION: [] };
+    const roles: Record<EditableRole, string[]> = { MANAGER: [], STORE_KEEPER: [], KITCHEN: [], CASHIER: [], ACCOUNTANT: [], STATION: [] };
     for (const row of result.rows) roles[row.role].push(row.permission_code);
     return roles;
   }

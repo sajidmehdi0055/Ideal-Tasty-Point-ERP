@@ -11,6 +11,13 @@ export function getBreadcrumb(pathname: string): Breadcrumb {
   }
   if (pathname === '/catalog-settings') return { title: 'Catalog Settings', crumbs: ['Inventory', 'Catalog Settings'] };
   if (pathname === '/suppliers') return { title: 'Suppliers', crumbs: ['Purchasing', 'Suppliers'] };
+  // Mahir 4.4 (mahir-4.4-supplier-ledger-contract 7).
+  if (pathname === '/supplier-balances') return { title: 'Supplier balances', crumbs: ['Purchasing', 'Supplier balances'] };
+  if (/^\/supplier-balances\/[^/]+$/.test(pathname)) {
+    return { title: 'Statement', crumbs: ['Purchasing', 'Supplier balances', 'Statement'] };
+  }
+  if (pathname === '/supplier-payments') return { title: 'Supplier payments', crumbs: ['Purchasing', 'Supplier payments'] };
+  if (pathname === '/price-list') return { title: 'Price list', crumbs: ['Purchasing', 'Price list'] };
   if (pathname === '/purchases') return { title: 'Purchases & Rates', crumbs: ['Purchasing', 'Purchases & Rates'] };
   if (pathname === '/purchase-orders') return { title: 'Purchase Orders', crumbs: ['Purchasing', 'Purchase Orders'] };
   if (/^\/purchase-orders\/[^/]+$/.test(pathname)) {

@@ -18,16 +18,6 @@ import {
   type PurchaseReturnView,
 } from './types';
 
-/** "Rs 8,739.60", or "Supplier owes us Rs 1,200" below zero (D-12, O-13). */
-export function balanceText(value: bigint): string {
-  return value < 0n ? `Supplier owes us ${formatRs(-value)}` : formatRs(value);
-}
-
-export function balanceTextOf(text: string): string {
-  const value = parseQuantity(text);
-  return value === null ? text : balanceText(value);
-}
-
 type LoadState = { status: 'loading' } | { status: 'error'; message: string; noBill: boolean } | { status: 'live'; draft: PurchaseReturnDraft };
 type Step = 'edit' | 'confirm' | { saved: PurchaseReturnView };
 
@@ -332,7 +322,6 @@ interface ReturnFormProps {
 function ReturnForm({ draft, entries, lineErrors, formError, focus, total, chosenCount, confirming, showCost, disabled, onUpdate, onFocus }: ReturnFormProps) {
   const { receipt } = draft;
   const breakdown = draft.lines.find(line => line.goods_receipt_line_id === focus) ?? draft.lines[0];
-  const balanceBefore = parseQuantity(receipt.net_balance) ?? 0n;
   const info = (label: string, value: string) => (
     <>
       <dt className="text-ink-muted">{label}</dt>
@@ -492,17 +481,11 @@ function ReturnForm({ draft, entries, lineErrors, formError, focus, total, chose
           </section>
         ) : null}
         <section aria-label="Supplier balance" className="rounded-control border border-line px-3.5 py-3 text-xs">
-          <h3 className="mb-1.5 font-semibold text-ink">Supplier balance on this bill</h3>
-          <dl className="flex flex-col gap-1">
-            <Row label="Bill total" value={formatRsText(receipt.bill_total)} />
-            <Row label="Paid" value={formatRsText(receipt.amount_paid)} />
-            <Row label="Balance now" value={balanceTextOf(receipt.net_balance)} />
-            <Row label="− This return (preview)" value={`− ${formatRs(total)}`} />
-            <div className="border-t border-line pt-1">
-              <Row label="Balance after" value={balanceText(balanceBefore - total)} strong />
-            </div>
-          </dl>
-          <p className="mt-1.5 text-[11px] text-ink-muted">Cash the supplier hands back is recorded later as Cash in, not here.</p>
+          <h3 className="mb-1.5 font-semibold text-ink">Supplier balance</h3>
+          <p className="text-[13px] font-semibold tabular-nums text-ink">Supplier balance goes down by {formatRs(total)} (preview)</p>
+          <p className="mt-1.5 text-[11px] text-ink-muted">
+            Money the supplier hands back is written in Supplier payments as &quot;Supplier ne wapas diya&quot;, not here.
+          </p>
         </section>
       </div>
 
@@ -568,8 +551,8 @@ function SavedReturn({ saved }: { saved: PurchaseReturnView }) {
         <Row label="− Discount" value={`− ${formatRsText(saved.discount_amount)}`} />
         <Row label="+ Tax" value={`+ ${formatRsText(saved.tax_amount)}`} />
         <Row label="Return value" value={formatRsText(saved.return_value)} strong />
-        <Row label="Bill balance after" value={balanceTextOf(saved.bill_net_balance_after)} strong />
       </dl>
+      <p className="text-[13px] font-semibold text-ink">Supplier balance goes down by {formatRsText(saved.return_value)}.</p>
     </div>
   );
 }

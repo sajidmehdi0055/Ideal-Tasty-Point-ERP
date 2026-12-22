@@ -103,14 +103,25 @@ export interface RateComparisonQuery {
   item_id: string;
   brand_id: string;
   pack_variant_id: string;
+  /** Mahir 4.4 Part B: filter the supplier breakdown only (D-8). */
+  date_from?: string | undefined;
+  date_to?: string | undefined;
 }
 
+/**
+ * Mahir 4.4 Part B (contract 4): rates are null for a supplier with an agreed rate and no purchase in the range;
+ * `agreed_rate` is present only for a user with `supplier.price.view`.
+ */
 export interface SupplierRateBreakdownEntry {
   supplier_id: string;
   supplier_name: string;
   purchase_count: number;
-  latest_rate: string;
-  average_rate: string;
+  latest_rate: string | null;
+  average_rate: string | null;
+  min_rate?: string | null;
+  max_rate?: string | null;
+  last_purchase_date?: string | null;
+  agreed_rate?: string | null;
 }
 
 /** Every stat that cannot be computed yet (fewer than 1–3 records) is `null`. */

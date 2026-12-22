@@ -65,6 +65,12 @@ interface ReasonPromptProps {
   /** 409 codes whose message is shown with `conflictAdvice`. */
   conflictCodes?: readonly string[];
   conflictAdvice?: string;
+  /** Mahir 4.4: the box's label and the text when it is empty; default English. */
+  labels?: { reason: string; missing: string };
+  /** Mahir 4.4: the module's own error texts; default `describeStockError`. */
+  describe?: (error: unknown) => string;
+  /** Mahir 4.4: a second way to go on with the same (checked) reason, shown between the two buttons. */
+  alternative?: { label: string; onSelect: (reason: string) => void };
   /** Runs the write with the trimmed reason; a thrown error is shown in the dialog. */
   onSubmit: (reason: string) => Promise<void>;
   onClose: () => void;
@@ -82,6 +88,9 @@ export function ReasonPrompt({
   hint,
   conflictCodes = [],
   conflictAdvice = 'Close this dialog and refresh.',
+  labels = { reason: 'Reason', missing: 'Enter a reason.' },
+  describe = describeStockError,
+  alternative,
   onSubmit,
   onClose,
 }: ReasonPromptProps) {
@@ -91,18 +100,25 @@ export function ReasonPrompt({
   const [formError, setFormError] = useState<string>();
   const [submitting, setSubmitting] = useState(false);
 
-  async function handleConfirm() {
+  /** The trimmed reason, or null with the error shown. */
+  function checkedReason(): string | null {
     const trimmed = reason.trim();
     setFormError(undefined);
     if (!trimmed) {
-      setReasonError('Enter a reason.');
-      return;
+      setReasonError(labels.missing);
+      return null;
     }
     if (trimmed.length > REASON_MAX_LENGTH) {
       setReasonError(`Keep the reason to ${REASON_MAX_LENGTH} characters or fewer.`);
-      return;
+      return null;
     }
     setReasonError(undefined);
+    return trimmed;
+  }
+
+  async function handleConfirm() {
+    const trimmed = checkedReason();
+    if (trimmed === null) return;
     setSubmitting(true);
     try {
       await onSubmit(trimmed);
@@ -116,7 +132,7 @@ export function ReasonPrompt({
         setFormError(`${error.message}${/[.!?]$/.test(error.message) ? '' : '.'} ${conflictAdvice} ${codeSuffix(error)}`);
         return;
       }
-      setFormError(describeStockError(error));
+      setFormError(describe(error));
     }
   }
 
@@ -134,6 +150,18 @@ export function ReasonPrompt({
           <Button variant="secondary" onClick={requestClose} disabled={submitting}>
             {keepLabel}
           </Button>
+          {alternative ? (
+            <Button
+              variant="secondary"
+              disabled={submitting}
+              onClick={() => {
+                const trimmed = checkedReason();
+                if (trimmed !== null) alternative.onSelect(trimmed);
+              }}
+            >
+              {alternative.label}
+            </Button>
+          ) : null}
           <Button variant="danger" onClick={() => void handleConfirm()} loading={submitting}>
             {confirmLabel}
           </Button>
@@ -153,7 +181,7 @@ export function ReasonPrompt({
         {typeof explain === 'string' ? <p>{explain}</p> : explain}
         <div className="flex flex-col gap-1.5">
           <label htmlFor={reasonId} className="text-xs font-semibold text-ink">
-            Reason<span className="ml-0.5 text-danger-600">*</span>
+            {labels.reason}<span className="ml-0.5 text-danger-600">*</span>
           </label>
           <textarea
             id={reasonId}

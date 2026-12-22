@@ -13,7 +13,6 @@ import * as receivingApi from '../../receiving/api';
 import { AL_REHMAN, RECEIPT_DIRECT_DETAIL, SUPPLIERS } from '../../receiving/__tests__/fixtures';
 import type { GoodsReceipt } from '../../receiving/types';
 import * as api from '../api';
-import { balanceText } from '../PurchaseReturnDialog';
 import { PurchaseReturnsPage } from '../PurchaseReturnsPage';
 import type { PurchaseReturnDraft, PurchaseReturnView } from '../types';
 
@@ -149,7 +148,7 @@ beforeEach(() => {
   vi.mocked(billsApi.listPurchaseBillPage).mockResolvedValue({
     rows: [BILL_ROW],
     nextCursor: null,
-    totals: { month_total: '44107.20', balance_total: '24107.20', without_files: 1 },
+    totals: { month_total: '44107.20', without_files: 1 },
   });
   vi.mocked(receivingApi.listSuppliers).mockResolvedValue(SUPPLIERS);
   vi.mocked(receivingApi.getReceipt).mockResolvedValue(DETAIL);
@@ -178,13 +177,6 @@ async function openReturn() {
   await within(dialog).findByRole('table', { name: 'Lines that can go back' });
   return dialog;
 }
-
-describe('balanceText', () => {
-  it('shows a negative balance as what the supplier owes us (D-12)', () => {
-    expect(balanceText(-1_200_000_000n)).toBe('Supplier owes us Rs 1,200');
-    expect(balanceText(8_739_600_000n)).toBe('Rs 8,739.60');
-  });
-});
 
 describe('Return goods from a receipt (F-4)', () => {
   it('is offered only with purchase.return; the receipt shows the Returned column', async () => {
@@ -220,8 +212,8 @@ describe('Return goods from a receipt (F-4)', () => {
     expect(breakdown).toHaveTextContent('Charges share (Rs 88.07): not refunded');
     expect(breakdown).not.toHaveTextContent('123.28'); // cost only for item.cost.view
     const balance = within(dialog).getByRole('region', { name: 'Supplier balance' });
-    expect(balance).toHaveTextContent('Balance nowRs 24,107.20');
-    expect(balance).toHaveTextContent('Balance afterRs 17,721.20');
+    expect(balance).toHaveTextContent('Supplier balance goes down by Rs 6,386 (preview)');
+    expect(balance).not.toHaveTextContent('24,107.20');
 
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save return' }));
     expect(within(dialog).getByText(/cannot be edited or deleted/)).toBeInTheDocument();
@@ -232,13 +224,15 @@ describe('Return goods from a receipt (F-4)', () => {
     expect(body).toEqual({ receipt_id: 'rcpt-1', lines: [{ goods_receipt_line_id: 'rl-atta', pack_quantity: '1', reason: 'Damaged' }] });
     expect(key).toMatch(/^[A-Za-z0-9_-]{1,128}$/);
     const saved = await screen.findByRole('dialog', { name: 'Return RT-000014 saved' });
-    expect(saved).toHaveTextContent('Bill balance afterRs 17,721.20');
+    expect(saved).toHaveTextContent('Supplier balance goes down by Rs 6,386.');
+    expect(saved).not.toHaveTextContent('17,721.20');
 
     // The bills list row follows the saved figures, without reading the list again.
     await userEvent.click(within(saved).getByRole('button', { name: 'Close' }));
     const row = screen.getByTestId('bill-row-bill-1');
     expect(row).toHaveTextContent('6,386');
-    expect(row).toHaveTextContent('Rs 17,721.20');
+    // Mahir 4.4: no balance per bill.
+    expect(row).not.toHaveTextContent('17,721.20');
     expect(billsApi.listPurchaseBillPage).toHaveBeenCalledTimes(1);
   });
 

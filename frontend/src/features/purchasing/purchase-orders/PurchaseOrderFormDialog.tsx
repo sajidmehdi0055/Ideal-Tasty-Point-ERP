@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { Fragment, useCallback, useState, type FormEvent } from 'react';
 import { Button, Input, Modal, Select } from '../../../design-system/components';
 import { CircleAlertIcon, InfoIcon, PlusIcon, XIcon } from '../../../design-system/icons';
 import { ApiError } from '../../../lib/api-client';
@@ -11,6 +11,7 @@ import { createPurchaseOrder, updatePurchaseOrder } from '../api';
 import { karachiToday } from '../../../lib/format';
 import { packSizeLabel, validateBusinessDate, validatePositiveDecimal } from '../format';
 import { packOptionsFor, type CatalogState, type LoadState } from '../lookups';
+import { AgreedRateNote, useAgreedRatePrefill, useAgreedRates } from '../price-list/agreed-rate';
 import { SupplierSelect } from '../SupplierPicker';
 import {
   MAX_PURCHASE_ORDER_LINES,
@@ -188,6 +189,14 @@ export function PurchaseOrderFormDialog({
   const [lineErrors, setLineErrors] = useState<Record<string, LineErrors>>({});
   const [formError, setFormError] = useState<string>();
   const [submitting, setSubmitting] = useState(false);
+  // Mahir 4.4 Part B (contract 5, D-6): the agreed rate fills an empty rate once; the saved lines of an edited order
+  // keep what they have, so opening an order to edit changes nothing by itself.
+  const agreed = useAgreedRates(supplierId, lines.map(line => line.packId));
+  const [savedSlots] = useState(() => new Set(editing ? original.map(line => line.key) : []));
+  const fillRate = useCallback((key: string, rate: string) => {
+    setLines(current => current.map(line => (line.key === key && !line.rate.trim() ? { ...line, rate } : line)));
+  }, []);
+  useAgreedRatePrefill(supplierId, agreed, lines.map(line => ({ slot: line.key, packId: line.packId, rate: line.rate })), fillRate, savedSlots);
 
   // A drafted supplier that is no longer active is left out, with the inactive-master message (contract 7.4).
   const draftSupplierInactive =
@@ -597,8 +606,10 @@ export function PurchaseOrderFormDialog({
                 <tbody className="divide-y divide-line">
                   {lines.map(line => {
                     const lineError = lineErrors[line.key];
+                    const agreedRate = line.packId ? agreed?.get(line.packId) : undefined;
                     return (
-                      <tr key={line.key} className="align-top">
+                      <Fragment key={line.key}>
+                      <tr className="align-top">
                         <td className="px-3 py-2">
                           <span className="block truncate font-semibold text-ink" title={line.itemName}>
                             {line.itemName}
@@ -689,6 +700,14 @@ export function PurchaseOrderFormDialog({
                           </button>
                         </td>
                       </tr>
+                      {agreedRate !== undefined ? (
+                        <tr style={{ borderTopWidth: 0 }}>
+                          <td colSpan={showDemand ? 5 : 4} className="px-3 pb-2 empty:hidden">
+                            <AgreedRateNote agreed={agreedRate} typed={line.rate} quantity={line.quantity} unit={line.packUnit ?? 'pack'} where="po" />
+                          </td>
+                        </tr>
+                      ) : null}
+                      </Fragment>
                     );
                   })}
                 </tbody>

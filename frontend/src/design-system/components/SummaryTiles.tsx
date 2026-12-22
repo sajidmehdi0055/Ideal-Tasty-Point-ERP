@@ -5,6 +5,7 @@ export type SummaryTileTone = 'default' | 'neutral' | 'info';
 export interface SummaryTile {
   id: string;
   label: string;
+  /** A link here may cover the whole tile (`after:absolute after:inset-0`, Mahir 4.4): the tile is its positioned box. */
   value: ReactNode;
   note?: ReactNode;
   tone?: SummaryTileTone;
@@ -31,7 +32,7 @@ export function SummaryTiles({ tiles, ariaLabel = 'Summary', columns = 4 }: Summ
       {tiles.map(tile => (
         <div
           key={tile.id}
-          className="flex min-w-0 flex-col gap-0.5 rounded-card border border-line bg-canvas px-[18px] py-4 shadow-card"
+          className="relative flex min-w-0 flex-col gap-0.5 rounded-card border border-line bg-canvas px-[18px] py-4 shadow-card"
         >
           <dt className="truncate text-[12.5px] leading-[normal] font-semibold text-ink-muted">{tile.label}</dt>
           <dd className={`text-[26px] leading-[normal] font-extrabold tabular-nums ${valueTone[tile.tone ?? 'default']}`}>
