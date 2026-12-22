@@ -71,6 +71,8 @@ interface ReasonPromptProps {
   describe?: (error: unknown) => string;
   /** Mahir 4.4: a second way to go on with the same (checked) reason, shown between the two buttons. */
   alternative?: { label: string; onSelect: (reason: string) => void };
+  /** Mahir 4.4 Part C: the reason may stay empty (then `onSubmit` gets ''). */
+  optional?: boolean;
   /** Runs the write with the trimmed reason; a thrown error is shown in the dialog. */
   onSubmit: (reason: string) => Promise<void>;
   onClose: () => void;
@@ -91,6 +93,7 @@ export function ReasonPrompt({
   labels = { reason: 'Reason', missing: 'Enter a reason.' },
   describe = describeStockError,
   alternative,
+  optional = false,
   onSubmit,
   onClose,
 }: ReasonPromptProps) {
@@ -104,7 +107,7 @@ export function ReasonPrompt({
   function checkedReason(): string | null {
     const trimmed = reason.trim();
     setFormError(undefined);
-    if (!trimmed) {
+    if (!trimmed && !optional) {
       setReasonError(labels.missing);
       return null;
     }
@@ -181,7 +184,8 @@ export function ReasonPrompt({
         {typeof explain === 'string' ? <p>{explain}</p> : explain}
         <div className="flex flex-col gap-1.5">
           <label htmlFor={reasonId} className="text-xs font-semibold text-ink">
-            {labels.reason}<span className="ml-0.5 text-danger-600">*</span>
+            {labels.reason}
+            {optional ? null : <span className="ml-0.5 text-danger-600">*</span>}
           </label>
           <textarea
             id={reasonId}
