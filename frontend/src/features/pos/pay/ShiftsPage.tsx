@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Badge, Button, EmptyState, ErrorState, LoadingState, LoadMore, Modal, NoAccessState, PageIntro, Select, useToast } from '../../../design-system/components';
 import { useCurrentUser } from '../../../lib/auth';
 import { can, NO_PERMISSION_MESSAGE } from '../../../lib/auth-types';
@@ -50,7 +50,9 @@ function ShiftsScreen() {
   const [dayId, setDayId] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>('ALL');
   const [notReviewed, setNotReviewed] = useState<number | null>(null);
-  const [openId, setOpenId] = useState<string | null>(null);
+  // Mahir 8.1: a row of the Registers report opens its shift here (`?open=<shift id>`).
+  const [params] = useSearchParams();
+  const [openId, setOpenId] = useState<string | null>(params.get('open'));
 
   useEffect(() => {
     let ignore = false;

@@ -83,13 +83,18 @@ SELECT whole, count(DISTINCT order_id) AS orders, COALESCE(sum(amount) FILTER (W
        COALESCE(sum(amount) FILTER (WHERE stage = 'BEFORE_READY'), 0) AS not_made, sum(amount) AS total
 FROM c GROUP BY whole`;
 
-/** D-6: the department stored on the line at the sale; deals have none; net of the cancellations before payment. */
+/**
+ * D-6: the department stored on the line at the sale; net of the cancellations before payment. Deals are one row: the
+ * deal's price and what its parts add to it (an option's extra amount, add-ons; Mahir 3.2, 3.3), counted as deals.
+ */
 const DEPARTMENTS_SQL = `WITH ${T_DAYS}, ${O_ORDERS},
 cq AS (SELECT cl.line_id, sum(cl.quantity) AS quantity, sum(cl.amount) AS amount
        FROM o JOIN pos_cancellation c ON c.order_id = o.id AND c.refund_id IS NULL AND c.created_at <= o.at
        JOIN pos_cancellation_line cl ON cl.cancellation_id = c.id GROUP BY cl.line_id),
-s AS (SELECT l.department_id, sum(l.quantity - COALESCE(cq.quantity, 0)) AS quantity, sum(l.line_total - COALESCE(cq.amount, 0)) AS amount
-      FROM o JOIN pos_order_line l ON l.order_id = o.id AND l.line_kind <> 'DEAL_PART' LEFT JOIN cq ON cq.line_id = l.id GROUP BY l.department_id)
+s AS (SELECT CASE WHEN l.line_kind = 'ITEM' THEN l.department_id END AS department_id,
+             sum(CASE WHEN l.line_kind = 'DEAL_PART' THEN 0 ELSE l.quantity - COALESCE(cq.quantity, 0) END) AS quantity,
+             sum(l.line_total - COALESCE(cq.amount, 0)) AS amount
+      FROM o JOIN pos_order_line l ON l.order_id = o.id LEFT JOIN cq ON cq.line_id = l.id GROUP BY 1)
 SELECT s.department_id, d.name, s.quantity, s.amount FROM s LEFT JOIN pos_department d ON d.id = s.department_id
 WHERE s.quantity <> 0 OR s.amount <> 0 ORDER BY s.department_id IS NULL, s.amount DESC, lower(d.name), s.department_id`;
 

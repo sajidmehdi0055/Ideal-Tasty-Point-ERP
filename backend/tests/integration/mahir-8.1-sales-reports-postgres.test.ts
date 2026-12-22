@@ -20,9 +20,10 @@ const days: string[] = [];
 const receiver = (who: string) => ({ username: h.users[who]!.username, password: 'pos2-integration-password-1' });
 const post = (who: string, url: string, body: unknown, status = 201) => h.ok(who, 'POST', url, body, status, { 'idempotency-key': key() });
 const cancel = (order: string, body: Json) => post('Manager', `/api/pos/orders/${order}/cancellations`, body);
+/** 2 000 and extra cheese on its pizza (150): the add-on is on the part's line. */
 const DEAL = () => ({
-  kind: 'DEAL', item_id: m.deal.id, quantity: 1, expected_line_total: '2000.00',
-  parts: [{ part_id: m.deal.pizzaPart, size_id: m.pizza.medium, quantity: 1 }, { part_id: m.deal.drinkPart, size_id: m.pepsi.size, quantity: 2 }],
+  kind: 'DEAL', item_id: m.deal.id, quantity: 1, expected_line_total: '2150.00',
+  parts: [{ part_id: m.deal.pizzaPart, size_id: m.pizza.medium, quantity: 1, addon_ids: [m.cheese] }, { part_id: m.deal.drinkPart, size_id: m.pepsi.size, quantity: 2 }],
 });
 const get = async (url: string, who = 'Manager'): Promise<Json> => (await h.ok(who, 'GET', url)).json();
 const z = (from: string, to = from, more = '') => get(`/api/pos/reports/z?from=${from}&to=${to}${more}`);
@@ -84,7 +85,7 @@ beforeAll(async () => {
   await f.openShift('Cashier2', m.counter2, '2000');
   await f.openShift('Manager', m.counter3, '1000');
   // A deal with an item; a discount and a split payment.
-  await f.paid('Cashier', f.takeaway([DEAL(), mango()], '2300.00'), f.payment('2300.00', [f.cash('2300.00')]));
+  await f.paid('Cashier', f.takeaway([DEAL(), mango()], '2450.00'), f.payment('2450.00', [f.cash('2450.00')]));
   const discounted = await f.send('Cashier', f.dineIn([ITEM(m.pizza.medium, 2, '2400.00')], '2400.00'));
   await post('Manager', `/api/pos/orders/${discounted.id}/discounts`, { line_id: null, kind: 'PERCENT', value: '10', reason: 'Regular customer', expected_amount: '240' });
   await f.payLater('Cashier', discounted.id, f.payment('2160.00', [f.cash('1160.00'), f.card('1000.00', 'A1')]));
@@ -125,6 +126,10 @@ beforeAll(async () => {
   await f.openShift('Manager', m.counter3, '0');
   await post('Cashier', `/api/pos/riders/${rider}/receipts`, { handovers: [{ handover_id: handover(b) }], change_slip_ids: [], expected_total: '450.00' });
   await cancel(d.id, { scope: 'ORDER', reason: 'Customer refused', expected_amount: '300', food_came_back: true });
+  // A deal with an add-on cancelled out of an order, the rest paid.
+  const dealGone = await f.send('Cashier', f.takeaway([DEAL(), mango()], '2450.00'));
+  await cancel(dealGone.id, { scope: 'LINES', lines: [{ line_id: dealGone.lines.find((l: Json) => l.kind === 'DEAL').id, quantity: 1 }], reason: 'Wrong item', expected_amount: '2150' });
+  await f.payLater('Cashier', dealGone.id, f.payment('300.00', [f.cash('300.00')]));
   // Past the guard: the API refuses a tax change while riders are out with unpaid orders.
   await asOwner(`UPDATE pos_setting SET tax_mode = 'EXCLUSIVE', tax_rate = 16, tax_label = 'GST' WHERE branch_id = 'branch-main'`, []);
   await f.paid('Cashier', f.takeaway([ITEM(m.pepsi.size, 1, '100.00')], '100.00'), f.payment('116.00', [f.cash('116.00')]));
@@ -187,27 +192,30 @@ describe('AC-2: the tables add up', () => {
 
   it('day 1: every figure by hand', async () => {
     const r = await z(DATES[0]!);
-    // 2 300 + 2 160 + 1 500 + 600 paid at the counter + 5 deliveries of 450.
-    expect(r.total).toMatchObject({ orders: 9, items_sent: '11300.00', cancelled: '3000.00', items: '8300.00', discounts: '240.00', delivery_charges: '750.00', tax: '0.00',
-      sale: '8810.00', average: '978.89' });
+    // 2 450 + 2 160 + 1 500 + 600 paid at the counter + 5 deliveries of 450.
+    expect(r.total).toMatchObject({ orders: 9, items_sent: '11450.00', cancelled: '3000.00', items: '8450.00', discounts: '240.00', delivery_charges: '750.00', tax: '0.00',
+      sale: '8960.00', average: '995.56' });
     expect(r.payments).toEqual([
-      expect.objectContaining({ kind: 'METHOD', method_kind: 'CASH', count: 4, amount: '4510.00' }), expect.objectContaining({ method_kind: 'CARD', count: 1, amount: '1000.00' }),
+      expect.objectContaining({ kind: 'METHOD', method_kind: 'CASH', count: 4, amount: '4660.00' }), expect.objectContaining({ method_kind: 'CARD', count: 1, amount: '1000.00' }),
       expect.objectContaining({ method_kind: 'CREDIT', count: 1, amount: '1500.00' }), expect.objectContaining({ kind: 'WITH_RIDER', count: 3, amount: '1350.00' }),
       expect.objectContaining({ kind: 'WRITTEN_OFF', count: 1, amount: '450.00' })]);
     expect(r.cancelled).toEqual({ whole: { orders: 1, made: '0.00', not_made: '600.00', total: '600.00' }, part: { orders: 1, made: '1200.00', not_made: '1200.00', total: '2400.00' },
       total: { orders: 2, made: '1200.00', not_made: '1800.00', total: '3000.00' } });
     expect(r.departments.map((x: Json) => [x.department_id, x.quantity, x.amount])).toEqual([
-      [m.pizzaDept, 3, '3600.00'], [m.juiceDept, 9, '2700.00'], [null, 1, '2000.00']]);
+      [m.pizzaDept, 3, '3600.00'], [m.juiceDept, 9, '2700.00'], [null, 1, '2150.00']]);
     expect(r).toMatchObject({ refunds: '300.00', not_paid: null, chosen: false, shift_count: 3 });
-    expect(r.cash).toMatchObject({ opening: '8000.00', cash_sales: '4510.00', collections: '300.00', refunds: '300.00', expenses: '500.00', handover: '1000.00', other_in: '100.00',
-      other_out: '50.00', rider_change_out: '500.00', rider_change_back: '500.00', rider_debt: '200.00', expected: '11260.00', counted: '11210.00', difference: '-50.00', open_shifts: 0 });
+    expect(r.cash).toMatchObject({ opening: '8000.00', cash_sales: '4660.00', collections: '300.00', refunds: '300.00', expenses: '500.00', handover: '1000.00', other_in: '100.00',
+      other_out: '50.00', rider_change_out: '500.00', rider_change_back: '500.00', rider_debt: '200.00', expected: '11410.00', counted: '11360.00', difference: '-50.00', open_shifts: 0 });
     expect(r.cash.expenses_by_head.map((x: Json) => [x.head_name, x.net])).toEqual([['Gas', '500.00']]);
   });
 
   it('a rider paying on a later day: day 2 alone takes yesterday\'s order off; over both days he no longer owes it', async () => {
     const second = await z(DATES[1]!);
     expect(second.payments.find((x: Json) => x.kind === 'EARLIER_ORDERS')).toEqual({ kind: 'EARLIER_ORDERS', name: null, method_kind: null, count: 1, amount: '-450.00' });
-    expect(second.total.sale).toBe('464.00');
+    expect(second.total.sale).toBe('764.00');
+    // The cancelled deal takes its add-on with it: nothing of it is left in the deals.
+    expect(second.cancelled.part).toMatchObject({ orders: 1, total: '2150.00' });
+    expect(second.departments.some((x: Json) => x.department_id === null)).toBe(false);
     const both = await z(DATES[0]!, DATES[1]!);
     const by = (kind: string) => both.payments.find((x: Json) => x.kind === kind);
     expect([by('WITH_RIDER').amount, by('WRITTEN_OFF').amount, by('CANCELLED_LATER').amount, by('EARLIER_ORDERS')]).toEqual(['450.00', '450.00', '450.00', undefined]);
@@ -253,8 +261,8 @@ describe('AC-3: shifts and cashiers chosen', () => {
   it('a cashier: his shifts of every day; with another\'s shift nothing', async () => {
     const mine = await z(DATES[0]!, today, `&cashier_id=${h.users.Cashier!.id}`);
     expect(mine.shift_count).toBe(3);
-    // 4 460 on day 1; 116 and yesterday's 450 on day 2; 232 on day 3.
-    expect(mine.total.sale).toBe('5258.00');
+    // 4 610 on day 1; 300, 116 and yesterday's 450 on day 2; 232 on day 3.
+    expect(mine.total.sale).toBe('5708.00');
     const other = mine.shift_options.find((x: Json) => x.cashier_id === h.users.Cashier2!.id).shift_id;
     expect(await z(DATES[0]!, today, `&cashier_id=${h.users.Cashier!.id}&shift_id=${other}`)).toMatchObject({ shift_count: 0, total: { orders: 0, sale: '0.00', average: null } });
   });
@@ -301,7 +309,7 @@ describe('AC-5: daily pack', () => {
     const pack = await get(`/api/pos/reports/pack?date=${DATES[1]}`);
     const report = await dayReport(1);
     expect(pack).toMatchObject({ date: DATES[1], status: 'CLOSED', week: null, last_year: null, week_date: addDays(DATES[1]!, -7) });
-    expect(pack.day).toMatchObject({ sale: report.sales.total.sales_total, orders: report.sales.total.orders, by_type: { TAKEAWAY: 2, DELIVERY: 0 } });
+    expect(pack.day).toMatchObject({ sale: report.sales.total.sales_total, orders: report.sales.total.orders, by_type: { TAKEAWAY: 3, DELIVERY: 0 } });
     expect(pack.changes.every((x: Json) => x.week === null)).toBe(true);
     const inMonth = [0, 1].filter(i => DATES[i]!.slice(0, 7) === DATES[1]!.slice(0, 7));
     const sales = [];
@@ -313,7 +321,7 @@ describe('AC-5: daily pack', () => {
     await asOwner('UPDATE pos_business_day SET business_date = $2 WHERE id = $1', [days[0], addDays(today, -7)]);
     try {
       const pack = await get('/api/pos/reports/pack');
-      expect(pack).toMatchObject({ date: today, status: 'OPEN', day: { sale: '232.00', orders: 1 }, week: { sale: '8810.00', orders: 9 } });
+      expect(pack).toMatchObject({ date: today, status: 'OPEN', day: { sale: '232.00', orders: 1 }, week: { sale: '8960.00', orders: 9 } });
       expect(pack.changes.find((x: Json) => x.key === 'sale').week).toBe('-97.4');
       expect(pack.changes.find((x: Json) => x.key === 'CAR_SERVICE').week).toBe('0.0');
       expect(pack.changes.find((x: Json) => x.key === 'DINE_IN').week).toBe('-100.0');
