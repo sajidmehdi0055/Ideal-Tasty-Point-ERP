@@ -1,7 +1,8 @@
 import { useId } from 'react';
 import { Input, Select } from '../../../../design-system/components';
 import { InfoIcon } from '../../../../design-system/icons';
-import { formatRs, formatRsText, type BillErrors, type BillForm, type BillSums, type PaymentChoice } from '../helpers';
+import { balanceLine } from '../../../purchasing/supplier-ledger/messages';
+import { formatRs, type BillErrors, type BillForm, type BillSums, type PaymentChoice } from '../helpers';
 import { PAYMENT_METHOD_LABELS, PAYMENT_METHODS, type DiscountType, type PaymentMethod } from '../types';
 
 export type SupplierBalanceState = { status: 'loading' } | { status: 'error' } | { status: 'live'; value: string };
@@ -10,14 +11,14 @@ interface BillTotalsPanelProps {
   form: BillForm;
   sums: BillSums;
   errors: BillErrors;
-  /** The chosen supplier's balance before this bill; null while no supplier is chosen. */
+  /** The chosen supplier's balance before this bill; null while no supplier is chosen, or without a balance code. */
   supplierBalance: SupplierBalanceState | null;
   disabled: boolean;
   onChange: (patch: Partial<BillForm>) => void;
 }
 
 const PAYMENT_CHOICES: { value: PaymentChoice; label: string }[] = [
-  { value: 'UNPAID', label: 'Unpaid' },
+  { value: 'UNPAID', label: 'Kuch nahi diya' },
   { value: 'PARTLY', label: 'Kuch diya' },
   { value: 'PAID', label: 'Poora diya' },
 ];
@@ -161,7 +162,7 @@ export function BillTotalsPanel({ form, sums, errors, supplierBalance, disabled,
             <span>Supplier ka pichla baqaya</span>
             <span className="tabular-nums font-semibold text-ink">
               {supplierBalance.status === 'live'
-                ? formatRsText(supplierBalance.value)
+                ? balanceLine(supplierBalance.value)
                 : supplierBalance.status === 'loading'
                   ? '…'
                   : 'Not available'}

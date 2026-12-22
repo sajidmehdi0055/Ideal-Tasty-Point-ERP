@@ -14,7 +14,7 @@ import { holdsApproverCode } from '../domain/approver.js';
 
 export interface PermissionMatrix {
   catalog: PermissionDefinition[];
-  roles: { OWNER: string[]; MANAGER: string[]; STORE_KEEPER: string[]; KITCHEN: string[]; CASHIER: string[]; STATION: string[] };
+  roles: { OWNER: string[]; MANAGER: string[]; STORE_KEEPER: string[]; KITCHEN: string[]; CASHIER: string[]; ACCOUNTANT: string[]; STATION: string[] };
 }
 
 export interface UserPermissions {
@@ -91,7 +91,7 @@ export class PermissionService {
       roles: {
         OWNER: [...ALL_PERMISSION_CODES], MANAGER: inCatalogOrder(roles.MANAGER),
         STORE_KEEPER: inCatalogOrder(roles.STORE_KEEPER), KITCHEN: inCatalogOrder(roles.KITCHEN),
-        CASHIER: inCatalogOrder(roles.CASHIER), STATION: inCatalogOrder(roles.STATION),
+        CASHIER: inCatalogOrder(roles.CASHIER), ACCOUNTANT: inCatalogOrder(roles.ACCOUNTANT), STATION: inCatalogOrder(roles.STATION),
       },
     };
   }

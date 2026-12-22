@@ -9,11 +9,13 @@ import { XIcon } from '../icons';
  * Legacy sizes are still accepted until every screen migrates:
  * @deprecated `md` and `lg` render as `small` (440px); `xl` keeps 520px.
  */
-export type ModalSize = 'small' | 'medium' | 'md' | 'lg' | 'xl';
+export type ModalSize = 'small' | 'medium' | 'wide' | 'md' | 'lg' | 'xl';
 
 const WIDTH_CLASS: Record<ModalSize, string> = {
   small: 'md:max-w-[440px]',
   medium: 'md:max-w-[640px]',
+  // Mahir 4.4: a form with its explanation beside it (Nayi supplier payment).
+  wide: 'md:max-w-[960px]',
   md: 'md:max-w-[440px]',
   lg: 'md:max-w-[440px]',
   xl: 'md:max-w-[520px]',

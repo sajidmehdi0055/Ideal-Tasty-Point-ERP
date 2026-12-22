@@ -1,4 +1,4 @@
-import { apiClient } from '../../lib/api-client';
+import { apiClient, downloadCsv } from '../../lib/api-client';
 import { getPage, queryString, type PageResult } from '../../lib/paging';
 import type {
   PurchaseListQuery,
@@ -43,14 +43,17 @@ export function createPurchase(input: PurchaseRecordInput): Promise<PurchaseReco
   return apiClient.post<PurchaseRecordView>(PURCHASES_PATH, input);
 }
 
-/** `GET /api/inventory/purchases/rate-comparison?item_id&brand_id&pack_variant_id` (purchase.view). */
+const comparisonQuery = (query: RateComparisonQuery) =>
+  queryString({ item_id: query.item_id, brand_id: query.brand_id, pack_variant_id: query.pack_variant_id, date_from: query.date_from, date_to: query.date_to });
+
+/** `GET /api/inventory/purchases/rate-comparison?item_id&brand_id&pack_variant_id[&date_from&date_to]` (purchase.view). */
 export function getRateComparison(query: RateComparisonQuery): Promise<RateComparisonResult> {
-  const params = new URLSearchParams({
-    item_id: query.item_id,
-    brand_id: query.brand_id,
-    pack_variant_id: query.pack_variant_id,
-  });
-  return apiClient.get<RateComparisonResult>(`${PURCHASES_PATH}/rate-comparison?${params.toString()}`);
+  return apiClient.get<RateComparisonResult>(`${PURCHASES_PATH}/rate-comparison${comparisonQuery(query)}`);
+}
+
+/** Mahir 4.4 Part B: the same comparison as a CSV file. */
+export function downloadRateComparisonCsv(query: RateComparisonQuery): Promise<{ blob: Blob; filename: string }> {
+  return downloadCsv(`${PURCHASES_PATH}/rate-comparison/export.csv${comparisonQuery(query)}`, 'rate-comparison.csv');
 }
 
 /** `GET /api/inventory/purchase-orders[?status=]` — every matching PO (no paging), for pickers. */

@@ -3,6 +3,7 @@ import type { AuthContextProvider } from '../../auth/context.js';
 import { requireAuthenticated } from '../../auth/context.js';
 import type { PurchaseRecordService } from '../application/purchase-record-service.js';
 import { sendPage, setSummaryHeader } from './paging-reply.js';
+import { sendCsv } from './supplier-ledger-routes.js';
 import { PURCHASE_SUMMARY_HEADER } from '../domain/purchase-record.js';
 
 export function registerPurchaseRecordRoutes(app: FastifyInstance, service: PurchaseRecordService, authProvider: AuthContextProvider) {
@@ -28,4 +29,8 @@ export function registerPurchaseRecordRoutes(app: FastifyInstance, service: Purc
     const context = requireAuthenticated(await authProvider(request));
     return service.rateComparison(request.query, context);
   });
+
+  // Mahir 4.4 Part B (contract 4): the same comparison as a file.
+  app.get('/api/inventory/purchases/rate-comparison/export.csv', async (request, reply) =>
+    sendCsv(reply, await service.rateComparisonCsv(request.query, requireAuthenticated(await authProvider(request)))));
 }

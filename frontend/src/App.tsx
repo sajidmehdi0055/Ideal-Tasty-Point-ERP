@@ -73,6 +73,11 @@ function SignedInApp() {
           />
 
           <Route path="/suppliers" element={<Screens.SuppliersPage />} />
+          {/* Mahir 4.4 (docs/engineering/mahir-4.4-supplier-ledger-contract.md 7). */}
+          <Route path="/supplier-balances" element={<Screens.SupplierBalancesPage />} />
+          <Route path="/supplier-balances/:supplierId" element={<Screens.SupplierStatementPage />} />
+          <Route path="/supplier-payments" element={<Screens.SupplierPaymentsPage />} />
+          <Route path="/price-list" element={<Screens.PriceListPage />} />
           <Route path="/purchases" element={<Screens.PurchasesPage />} />
           <Route path="/purchase-orders" element={<Screens.PurchaseOrdersPage />} />
           <Route path="/purchase-orders/:id" element={<Screens.PurchaseOrderDetailPage />} />

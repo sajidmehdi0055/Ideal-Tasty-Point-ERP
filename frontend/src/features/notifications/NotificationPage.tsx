@@ -28,6 +28,7 @@ const OPEN_LABEL: Record<Notification['entity_type'], string> = {
   POS_BUSINESS_DAY: 'Open day report',
   POS_RIDER_WRITEOFF: 'Open riders',
   POS_REFUND: 'Open day report',
+  SUPPLIER_PAYMENT: 'Open supplier payment',
 };
 
 /**

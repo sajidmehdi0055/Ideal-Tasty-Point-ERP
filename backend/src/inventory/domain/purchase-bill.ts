@@ -10,7 +10,7 @@ import { cursorParam, dateParam, limitParam, searchParam, timestampText } from '
  */
 
 /** Rupees: up to 12 digits and 2 decimals (below 1e12), "0" allowed. */
-const rupees = (field: string) => z.string()
+export const rupees = (field: string) => z.string()
   .regex(/^[0-9]{1,12}(\.[0-9]{1,2})?$/, `${field} must be an amount in rupees such as "150" or "150.50" (up to 2 decimals)`);
 
 export const PAYMENT_METHODS = ['CASH', 'BANK', 'CHEQUE', 'CARD'] as const;
@@ -71,6 +71,8 @@ export interface BillFile {
   uploaded_by_name: string | null;
 }
 
+export type BillChequeState = 'TO_CLEAR' | 'CLEARED' | 'BOUNCED';
+
 /** 5.2: the bill of a receipt (purchase.view). */
 export interface PurchaseBillView {
   id: string;
@@ -90,6 +92,8 @@ export interface PurchaseBillView {
   /** Mahir 4.3 (5.4, D-12): Σ return value of this bill; net_balance = balance − returned_value (below 0: the supplier owes us). */
   returned_value: string;
   net_balance: string;
+  /** Mahir 4.4 (contract 5, PKQ-167): the cheque given at receiving; null when the bill was not paid by cheque. */
+  cheque_state: BillChequeState | null;
   files: BillFile[];
 }
 
@@ -98,7 +102,8 @@ export interface BillLineShares {
   discount_share: string;
   tax_share: string;
   charges_share: string;
-  landed_amount: string;
+  /** item.cost.view only (Mahir 4.4 contract 5, 4.2 D-8); the key is absent otherwise. */
+  landed_amount?: string;
 }
 
 /** `GR-000123` (D-1). */
@@ -148,18 +153,20 @@ export interface PurchaseBillRow {
   /** Mahir 4.3 (5.4, D-12): as PurchaseBillView. */
   returned_value: string;
   net_balance: string;
+  /** Mahir 4.4: as PurchaseBillView. */
+  cheque_state: BillChequeState | null;
   file_count: number;
 }
 
 export const PURCHASE_BILL_SUMMARY_HEADER = 'x-purchase-bill-summary';
 /**
  * `X-Purchase-Bill-Summary` (`?summary=true`), over the list filters: `month_total` = Σ bill total of the current
- * Asia/Karachi month (and inside the date filters, if any); `balance_total` = Σ balance − Σ returns (Mahir 4.3 D-12;
- * date filters ignored: what is owed now); `without_files` = bills without a file (all filters).
+ * Asia/Karachi month (and inside the date filters, if any); `without_files` = bills without a file (all filters);
+ * `we_owe` (Mahir 4.4 contract 5; supplier.balance.view only, absent otherwise) = the supplier balances tile, whatever the filters.
  */
 export interface PurchaseBillSummary {
   month_total: string;
-  balance_total: string;
+  we_owe?: string;
   without_files: number;
 }
 

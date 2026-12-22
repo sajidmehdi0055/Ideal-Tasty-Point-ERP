@@ -338,7 +338,8 @@ describe('S-03 Supplier Master & Purchase Record (real PostgreSQL)', () => {
         average_rate_last_3: '100.000000', current_rate_per_base_uom: '10.000000', percentage_change: null,
       });
       expect(result!.supplier_breakdown).toEqual([
-        { supplier_id: supplier.id, supplier_name: 'Single Record Supplier', purchase_count: 1, latest_rate: '100.000000', average_rate: '100.000000' },
+        { supplier_id: supplier.id, supplier_name: 'Single Record Supplier', purchase_count: 1, latest_rate: '100.000000', average_rate: '100.000000',
+          min_rate: '100.000000', max_rate: '100.000000', last_purchase_date: '2026-01-01' },
       ]);
     });
 
@@ -397,8 +398,10 @@ describe('S-03 Supplier Master & Purchase Record (real PostgreSQL)', () => {
       const result = await purchaseRecordRepository.getRateComparison({ item_id: item.id, brand_id: brand.id, pack_variant_id: packVariant.id }, owner);
       const breakdown = result!.supplier_breakdown.sort((a, b) => a.supplier_name.localeCompare(b.supplier_name));
       expect(breakdown).toEqual([
-        { supplier_id: supplierX.id, supplier_name: 'Breakdown Supplier X', purchase_count: 2, latest_rate: '20.000000', average_rate: '15.000000' },
-        { supplier_id: supplierY.id, supplier_name: 'Breakdown Supplier Y', purchase_count: 1, latest_rate: '15.000000', average_rate: '15.000000' },
+        { supplier_id: supplierX.id, supplier_name: 'Breakdown Supplier X', purchase_count: 2, latest_rate: '20.000000', average_rate: '15.000000',
+          min_rate: '10.000000', max_rate: '20.000000', last_purchase_date: '2026-01-05' },
+        { supplier_id: supplierY.id, supplier_name: 'Breakdown Supplier Y', purchase_count: 1, latest_rate: '15.000000', average_rate: '15.000000',
+          min_rate: '15.000000', max_rate: '15.000000', last_purchase_date: '2026-01-03' },
       ]);
     });
 

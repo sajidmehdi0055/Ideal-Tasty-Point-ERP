@@ -49,11 +49,13 @@ const COLUMNS: readonly ColumnDef[] = [
   { id: 'KITCHEN', label: 'Kitchen', required: true, minWidth: 110, defaultWidth: 140, resizable: false },
   // POS-2 11.5: two new columns.
   { id: 'CASHIER', label: 'Cashier', required: true, minWidth: 110, defaultWidth: 140, resizable: false },
+  // Mahir 4.4 (contract 6).
+  { id: 'ACCOUNTANT', label: 'Accountant', required: true, minWidth: 120, defaultWidth: 140, resizable: false },
   { id: 'STATION', label: 'Department screen', required: true, minWidth: 150, defaultWidth: 170, resizable: false },
 ];
 
 const EMPTY_DRAFT: Draft = {
-  MANAGER: new Set(), STORE_KEEPER: new Set(), KITCHEN: new Set(), CASHIER: new Set(), STATION: new Set(),
+  MANAGER: new Set(), STORE_KEEPER: new Set(), KITCHEN: new Set(), CASHIER: new Set(), ACCOUNTANT: new Set(), STATION: new Set(),
 };
 
 function draftFrom(matrix: PermissionMatrix): Draft {
@@ -62,6 +64,7 @@ function draftFrom(matrix: PermissionMatrix): Draft {
     STORE_KEEPER: new Set(matrix.roles.STORE_KEEPER),
     KITCHEN: new Set(matrix.roles.KITCHEN ?? []),
     CASHIER: new Set(matrix.roles.CASHIER ?? []),
+    ACCOUNTANT: new Set(matrix.roles.ACCOUNTANT ?? []),
     STATION: new Set(matrix.roles.STATION ?? []),
   };
 }
@@ -245,9 +248,9 @@ function MatrixContent() {
     return (
       <DataRow key={item.code} data-testid={`permission-row-${item.code}`}>
         {show('permission') ? (
-          <DataCell>
-            <span className="flex min-w-0 items-center gap-2">
-              <span className="truncate font-medium">{item.label}</span>
+          <DataCell wrap>
+            <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 py-1.5">
+              <span className="font-medium">{item.label}</span>
               <span className="shrink-0 font-mono text-[11px] text-ink-muted">{item.code}</span>
               {item.owner_only ? (
                 <Badge tone="warning" className="shrink-0">
@@ -350,7 +353,7 @@ function MatrixContent() {
         <DataTableToolbar
           start={
             <p className="text-[13px] text-ink-secondary">
-              Tick what Managers, Store Keepers, Kitchen users, Cashiers and Department screens may do. “Owner only” rows cannot be
+              Tick what Managers, Store Keepers, Kitchen users, Cashiers, Accountants and Department screens may do. “Owner only” rows cannot be
               given to other roles.
             </p>
           }
