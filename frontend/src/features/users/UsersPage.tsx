@@ -23,7 +23,7 @@ import {
 } from '../../design-system/data-table';
 import { UsersIcon } from '../../design-system/icons';
 import { useCurrentUser } from '../../lib/auth';
-import { can, ROLE_LABELS } from '../../lib/auth-types';
+import { can, ROLE_LABELS, roleNameOf } from '../../lib/auth-types';
 import { formatDate, formatDateTime, formatTime, plural } from '../../lib/format';
 import { createUser, listUsers, resetUserPassword, revokeUserSessions, updateUser } from './api';
 import { describeUsersError, userStatus } from './messages';
@@ -101,7 +101,7 @@ function UsersContent({ currentUserId }: { currentUserId: string }) {
     const created = await createUser(input);
     toast.success({
       title: 'User added',
-      detail: `${created.display_name} (${created.username}) · ${ROLE_LABELS[created.role]}. They must change the temporary password when they first sign in.`,
+      detail: `${created.display_name} (${created.username}) · ${roleNameOf(created)}. They must change the temporary password when they first sign in.`,
     });
     closeDialog();
     reload();
@@ -111,12 +111,14 @@ function UsersContent({ currentUserId }: { currentUserId: string }) {
     const updated = await updateUser(target.id, patch);
     const changes: string[] = [];
     if (patch.display_name !== undefined) changes.push(`name → ${updated.display_name}`);
-    if (patch.role !== undefined) changes.push(`${ROLE_LABELS[target.role]} → ${ROLE_LABELS[updated.role]}`);
+    const roleChanged = patch.role !== undefined || patch.custom_role_id !== undefined;
+    if (roleChanged) changes.push(`${roleNameOf(target)} → ${roleNameOf(updated)}`);
     if (patch.active !== undefined) changes.push(updated.active ? 'Inactive → Active' : 'Active → Inactive');
     if (patch.kitchen_location_id && updated.kitchen_location) changes.push(`kitchen → ${updated.kitchen_location.name}`);
     if (patch.pos_department_id && updated.pos_department) changes.push(`department → ${updated.pos_department.name}`);
-    // The backend clears a user's personal Allow / Block settings when the role changes (Identity 1B).
-    const cleared = patch.role !== undefined ? '. Personal Allow / Block permission settings were cleared' : '';
+    // The backend clears a user's personal Allow / Block settings when the role changes (Identity 1B),
+    // also between two roles with the same base (Mahir 7.1 R-4).
+    const cleared = roleChanged ? '. Personal Allow / Block permission settings were cleared' : '';
     toast.success({ title: 'User updated', detail: `${target.display_name} · ${changes.join(' · ')}${cleared}` });
     closeDialog();
     reload();
@@ -176,7 +178,15 @@ function UsersContent({ currentUserId }: { currentUserId: string }) {
                 <DataCell>
                   {/* The kitchen / department on its own line under the role, so a narrow column never hides it (MINOR-1). */}
                   <span className="flex min-w-0 flex-col items-start gap-0.5 py-1">
-                    <Badge>{ROLE_LABELS[user.role]}</Badge>
+                    <Badge className="max-w-full">
+                      <span className="truncate" title={roleNameOf(user)}>
+                        {roleNameOf(user)}
+                      </span>
+                    </Badge>
+                    {user.custom_role ? (
+                      // Mahir 7.1: the kind of login of a custom role.
+                      <span className="block max-w-full truncate text-xs text-ink-secondary">Based on {ROLE_LABELS[user.role]}</span>
+                    ) : null}
                     {user.kitchen_location ? (
                       // ADR-0019 D-02: the kitchen a Kitchen user works in, under the role.
                       <span className="block max-w-full truncate text-xs text-ink-secondary" title={user.kitchen_location.name}>
@@ -340,7 +350,7 @@ function UsersContent({ currentUserId }: { currentUserId: string }) {
             const blocked = result.overrides.length - allowed;
             toast.success({
               title: 'Permissions saved',
-              detail: `${dialog.user.display_name}: ${allowed} allowed, ${blocked} blocked on top of the ${ROLE_LABELS[dialog.user.role]} role. They see it on their next action.`,
+              detail: `${dialog.user.display_name}: ${allowed} allowed, ${blocked} blocked on top of the ${roleNameOf(dialog.user)} role. They see it on their next action.`,
             });
             closeDialog();
           }}
