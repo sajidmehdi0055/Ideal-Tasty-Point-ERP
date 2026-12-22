@@ -3,7 +3,7 @@ import { cursorParam, limitParam, PAGE_DEFAULT_LIMIT, searchParam, timestampText
 import { AppError } from '../../errors.js';
 import { idSchema, normaliseMoney } from './schemas.js';
 import { isDeliveryLike, ORDER_TYPES, type PaymentState } from './order-types.js';
-import { loginPasswordSchema, loginUsernameSchema } from '../../identity/domain/user.js';
+import { approverSchema, type ApproverInput } from '../../auth/approver-check.js';
 
 export { stripVariationSelectors, freeText } from '../../platform/text/plain-text.js';
 import { codePoints, freeText } from '../../platform/text/plain-text.js';
@@ -15,17 +15,11 @@ import { codePoints, freeText } from '../../platform/text/plain-text.js';
 
 /**
  * Mahir 1.8 (mahir-1.8-discount-popup-contract.md 6): the approver a Cashier's
- * discount names — the login's user name and password fields. The password may
- * be left out only to replay a request already done (step 3 of 6); it is never
- * stored, logged or hashed into the retry row (withoutApproverPassword). Kept
- * here, not in approval-schemas.ts, because that file imports pay-schemas.ts,
- * which imports this one.
+ * discount names. Defined once in auth/approver-check.ts (Mahir 4.4), POS
+ * files import it from here; the password is never hashed into the retry row
+ * (withoutApproverPassword).
  */
-export const approverSchema = z.object({
-  username: loginUsernameSchema,
-  password: loginPasswordSchema.optional(),
-}).strict();
-export type ApproverInput = z.infer<typeof approverSchema>;
+export { approverSchema, type ApproverInput };
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 

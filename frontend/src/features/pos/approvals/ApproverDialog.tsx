@@ -21,6 +21,7 @@ export function ApproverDialog({
   heading,
   note,
   describe,
+  labels,
   initialUsername = '',
   onSubmit,
   onClose,
@@ -35,12 +36,14 @@ export function ApproverDialog({
   note?: string;
   /** The refusal texts of another purpose (useApproverEntry `describe`); default the discount's. */
   describe?: (error: unknown) => string | null;
+  /** Mahir 4.4: the field, button and "fill both" texts of an approval only an Owner gives; default the Manager's. */
+  labels?: { username: string; password: string; approve: string; missing: string };
   /** A retry after 409 APPROVER_PASSWORD_REQUIRED: the user name sent before (the password is asked again). */
   initialUsername?: string;
   onSubmit: (approver: ApproverCredentials) => Promise<void>;
   onClose: () => void;
 }) {
-  const entry = useApproverEntry({ initialUsername, ...(describe ? { describe } : {}) });
+  const entry = useApproverEntry({ initialUsername, ...(describe ? { describe } : {}), ...(labels ? { missing: labels.missing } : {}) });
   const submit = () => {
     entry.attempt(onSubmit).catch((error: unknown) => entry.setProblem(describePosError(error)));
   };
@@ -57,7 +60,7 @@ export function ApproverDialog({
             {APPROVER_TEXT.back}
           </Button>
           <Button onClick={submit} loading={entry.busy}>
-            {APPROVER_TEXT.approve}
+            {labels?.approve ?? APPROVER_TEXT.approve}
           </Button>
         </>
       }
@@ -92,6 +95,7 @@ export function ApproverDialog({
           autoFocus
           {...(heading ? { heading } : {})}
           {...(note ? { note } : {})}
+          {...(labels ? { usernameLabel: labels.username, passwordLabel: labels.password } : {})}
         />
       </div>
     </Modal>

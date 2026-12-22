@@ -16,7 +16,9 @@ import type { ActionRecord, NotificationRepository } from '../application/ports.
 interface ActionRoute {
   method: string;
   url: string;
-  entityType: 'REQUISITION' | 'POS_CREDIT_REQUEST' | 'RECIPE_CHANGE' | 'POS_APPROVAL_REQUEST' | 'WASTAGE';
+  entityType: 'REQUISITION' | 'POS_CREDIT_REQUEST' | 'RECIPE_CHANGE' | 'POS_APPROVAL_REQUEST' | 'WASTAGE' | 'SUPPLIER_PAYMENT';
+  /** The path parameter holding the entity id (`id` when absent). */
+  idParam?: string;
   /** APPROVE / REJECT read from the business body; null = no action (not recorded). */
   actionOf: (body: unknown) => 'APPROVE' | 'REJECT' | null;
   /** Error codes that mean "already handled by someone" (ALREADY_DONE) for this route. */
@@ -64,6 +66,15 @@ export const NOTIFICATION_ACTION_ROUTES: readonly ActionRoute[] = [
     method: 'POST', url: '/api/inventory/wastage/:id/decision', entityType: 'WASTAGE', actionOf: decisionActionOf,
     alreadyDone: new Set(['WASTAGE_NOT_PENDING']),
   },
+  // Mahir 4.4 (mahir-4.4-supplier-ledger-contract.md 5): the Owner's decision on a supplier payment, or on a reversal (entity = the reversal).
+  {
+    method: 'POST', url: '/api/inventory/supplier-payments/:id/decision', entityType: 'SUPPLIER_PAYMENT', actionOf: decisionActionOf,
+    alreadyDone: new Set(['SUPPLIER_PAYMENT_NOT_WAITING']),
+  },
+  {
+    method: 'POST', url: '/api/inventory/supplier-payments/:id/reversal/:reversalId/decision', entityType: 'SUPPLIER_PAYMENT', idParam: 'reversalId',
+    actionOf: decisionActionOf, alreadyDone: new Set(['SUPPLIER_PAYMENT_NOT_WAITING']),
+  },
 ];
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -98,7 +109,7 @@ export function registerActionAudit(
     if (notificationId === undefined && channel === undefined) return;
     const ignore = (reason: string) => request.log.info({ requestId: request.id, reason }, 'NOTIFICATION_LINK_IGNORED');
     try {
-      const entityId = String((request.params as { id?: unknown }).id ?? '').toLowerCase();
+      const entityId = String((request.params as Record<string, unknown>)[route.idParam ?? 'id'] ?? '').toLowerCase();
       const action = route.actionOf(request.body);
       if (!notificationId || !UUID.test(notificationId) || !UUID.test(entityId)) return ignore('INVALID_ID');
       if (!channel || !(NOTIFICATION_CHANNELS as readonly string[]).includes(channel)) return ignore('INVALID_CHANNEL');

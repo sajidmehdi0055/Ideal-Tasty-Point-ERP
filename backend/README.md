@@ -207,6 +207,30 @@ Contract: [mahir-4.3-purchase-demand-return-contract.md](../docs/engineering/mah
 
 **Upgrading to 4.3:** stop the API, run `npm run migrate` (migration `202612310370_inventory_purchase_demand_return`; owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (without the 4.3 grants demands and returns fail), then start the new build and the new frontend together. The Down migration refuses while any demand, return, DM / RT counter or override of the three new codes exists.
 
+## Supplier ledger (Mahir 4.4)
+
+Contract: [mahir-4.4-supplier-ledger-contract.md](../docs/engineering/mahir-4.4-supplier-ledger-contract.md). `/api/inventory/supplier-payments` writes payments to or from a supplier (SP number per branch). A payment counts in the balance when the Owner wrote or approved it (in the list, or with his password on the writer's screen through the Mahir 1.8 approver check, `src/auth/approver-check.ts`); a cheque, also one given at receiving, only when it is marked cleared. A wrong payment gets a reversal, never an edit. `/api/inventory/supplier-balances` gives balances, the statement and the opening balance (Owner only, versioned). Every figure comes from the views `supplier_payment_state` and `supplier_ledger_line` (`src/inventory/persistence/supplier-ledger.ts`); the database writes the audit row itself. Every 4.4 table is insert-only. Every POST needs an `Idempotency-Key`.
+
+The role `ACCOUNTANT` (PKQ-162, PKQ-165) is new. `pos.report.view` no longer needs `pos.order.view`; in exchange `GET /api/pos/orders/export.csv` needs both, and `GET /api/pos/days` and `GET /api/pos/bill-settings` also answer a holder of `pos.report.view`. `X-Purchase-Bill-Summary` has no `balance_total` any more (`we_owe` with `supplier.balance.view`), and a receipt line's `landed_amount` needs `item.cost.view`.
+
+**Upgrading to 4.4:** stop the API, take a backup, run `npm run migrate` (migration `202612310390_inventory_supplier_ledger`; owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (without the 4.4 grants the purchase bills, receipts and supplier pages fail), then start the new build and the new frontend together. After the upgrade, `pos.report.view` alone opens the day report (it no longer needs `pos.order.view`): check the roles and per-user overrides that hold it without `pos.order.view`, for example with
+
+```sql
+SELECT 'role' AS kind, rp.role AS who FROM role_permission rp WHERE rp.permission_code = 'pos.report.view'
+  AND NOT EXISTS (SELECT 1 FROM role_permission o WHERE o.role = rp.role AND o.permission_code = 'pos.order.view')
+UNION ALL
+SELECT 'user', u.username FROM user_permission_override g JOIN app_user u ON u.id = g.user_id
+WHERE g.permission_code = 'pos.report.view' AND g.effect = 'GRANT';
+```
+
+(a user listed by the second part still sees the report only if a DENY does not remove it; the Accountant role is listed on purpose). Holders of `pos.report.view`, the Accountant included, also get the "Day closed" notification. Bills paid by cheque before the upgrade show as "cheque to clear" and stay in the balance until an Owner, Manager or Accountant marks each one cleared once. The Down migration refuses once any payment, opening balance, cheque event, SP number, Accountant user or override of the new codes exists: fix forward, or restore the backup.
+
+## Supplier price list (Mahir 4.4 Part B)
+
+Contract: [mahir-4.4b-price-list-contract.md](../docs/engineering/mahir-4.4b-price-list-contract.md). `/api/inventory/supplier-prices` keeps one agreed rate per supplier + pack as insert-only versions with a start date (today or later, at most 366 days ahead; a stop is a version without a rate). Which rate is in force on a day comes only from the view `supplier_price_period` (`AGREED_IN_FORCE` in `src/inventory/persistence/pg-supplier-price-repository.ts`), also for `in-force` (PO and receiving prefill) and the rate comparison; the database writes the audit row. `supplier.price.view` (Owner, Manager, Accountant) sees the list and the agreed rate; `supplier.price.manage` works only for Owner and Manager logins (as `purchase.return`). The rate comparison takes `date_from` / `date_to` (they filter only `supplier_breakdown`), adds `min_rate`, `max_rate`, `last_purchase_date`, orders the breakdown by `latest_rate` (cheapest first, then name) instead of by name, and has `export.csv`; with `supplier.price.view` each entry also has `agreed_rate` and suppliers with an agreed rate but no purchase in the dates are listed (`latest_rate` / `average_rate` null).
+
+**Upgrading to 4.4 Part B:** stop the API, take a backup, run `npm run migrate` (migration `202612310400_inventory_supplier_price_list`; owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (without the new grants the price list and **the rate comparison** fail), then start the new build and the new frontend together. The Down migration refuses once any agreed rate or an override of the two new codes exists: fix forward, or restore the backup.
+
 ## Import and demo data (ADR-0017 D-01, D-02)
 
 Endpoints, statuses and error codes: [docs/engineering/import-contract.md](../docs/engineering/import-contract.md). File format and columns: [import-templates/README.md](import-templates/README.md). Code: `src/data-import/`.

@@ -36,6 +36,16 @@ export function multiplyQuantities(a: bigint, b: bigint): bigint {
   return negative ? -rounded : rounded;
 }
 
+/** D-2 line amount: round(pack_quantity × rate, 6), or null while either is not a valid number. */
+export function lineAmount(quantity: string, rate: string): bigint | null {
+  const packs = checkPositiveDecimal(quantity, '');
+  const perPack = checkPositiveDecimal(rate, '');
+  return 'value' in packs && 'value' in perPack ? multiplyQuantities(packs.value, perPack.value) : null;
+}
+
+/** A rate lookup while typing waits this long after the pack is chosen (contract F-4: once per pack, debounced). */
+export const RATE_LOOKUP_DEBOUNCE_MS = 300;
+
 /** Index from a server message such as "lines[2]: item is inactive". */
 export function lineIndexFromMessage(message: string): number | null {
   const match = /^lines\[(\d+)\]/.exec(message);

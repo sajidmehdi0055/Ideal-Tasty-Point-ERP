@@ -7,6 +7,7 @@ import { creditApprovalNeededFacts, creditApprovalResolvedFacts, creditRequestLa
 import { localClock, riderOverdueFacts, riderOverdueResolvedFacts } from '../../pos/domain/rider-events.js';
 import { recipeChangeNeededFacts, recipeChangeResolvedFacts } from '../../inventory/domain/recipe-events.js';
 import { WASTAGE_REASON_LABEL, wastageNeededFacts, wastageResolvedFacts } from '../../inventory/domain/wastage-events.js';
+import { supplierPaymentNeededFacts, supplierPaymentResolvedFacts } from '../../inventory/domain/supplier-ledger-events.js';
 import { roleLabel } from '../../inventory/domain/recipe.js';
 import {
   approvalNeededFacts as posApprovalNeededFacts, approvalRequestLabel, approvalResolvedFacts as posApprovalResolvedFacts, blacklistApprovalNeededFacts,
@@ -377,6 +378,28 @@ export const EVENT_DEFINITIONS: Readonly<Record<string, EventDefinition>> = {
   'wastage.approval_resolved': {
     role: 'RESOLVE', resolves: 'wastage.approval_needed', resolution: resolutionOf(wastageResolvedFacts),
   },
+  /*
+   * Mahir 4.4 supplier payment approval (mahir-4.4-supplier-ledger-contract.md 5, PKQ-155): to Owners (supplier.payment.approve
+   * is Owner-only), one per payment or reversal. The amount only in the payload. "Open" only: no buttons, no lock-screen token.
+   */
+  'supplier.payment_approval_needed': {
+    role: 'NEED', kind: 'ACTION', requiredPermission: 'supplier.payment.approve', kitchenOnly: false,
+    render: (raw) => {
+      const f = supplierPaymentNeededFacts.parse(raw);
+      return finish({
+        title: `${f.kind === 'REVERSAL' ? 'Payment reversal' : 'Supplier payment'} to approve: ${f.payment_number}`,
+        body: `${f.supplier_name} · by ${f.written_by_name} (${roleLabel(f.written_role)})`,
+        payload: {
+          payment_id: f.payment_id, kind: f.kind, payment_number: f.payment_number, supplier_name: f.supplier_name, direction: f.direction,
+          method: f.method, amount: f.amount, written_by_name: f.written_by_name,
+        },
+        link: `/supplier-payments?open=${f.payment_id}`, actions: [],
+      });
+    },
+  },
+  'supplier.payment_approval_resolved': {
+    role: 'RESOLVE', resolves: 'supplier.payment_approval_needed', resolution: resolutionOf(supplierPaymentResolvedFacts),
+  },
   'pos.rider_overdue_resolved': {
     role: 'RESOLVE', resolves: 'pos.rider_overdue',
     resolution: (raw) => {
@@ -497,6 +520,8 @@ export const PAYLOAD_ALLOW_LIST: Readonly<Record<string, readonly string[]>> = {
   // Mahir 5.5 (contract 4): what, how much, where, the fixed reason code and who; no value, no note.
   'wastage.approval_needed': ['wastage_id', 'wastage_number', 'kind', 'item_name', 'size_name', 'quantity', 'unit', 'location_name', 'reason',
     'recorded_by_name'],
+  // Mahir 4.4 (contract 5): which payment, how much and who, in-app only; no balance, no reason.
+  'supplier.payment_approval_needed': ['payment_id', 'kind', 'payment_number', 'supplier_name', 'direction', 'method', 'amount', 'written_by_name'],
   // POS-5 (pos-5-contract.md 11): the request's figures and reason, in-app only (C.0.4 exception, as POS-3 O-10).
   ...Object.fromEntries(['pos.discount_approval_needed', 'pos.cancel_approval_needed', 'pos.refund_approval_needed'].map(type => [type, [
     'request_id', 'request_number', 'kind', 'order_number', 'token_no', 'table_name', 'counter_name', 'requested_by_name', 'bill_number', 'summary',

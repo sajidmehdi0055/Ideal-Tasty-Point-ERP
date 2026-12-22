@@ -31,6 +31,8 @@ interface ItemPickerProps {
    * accepts an inactive item, e.g. Pack variants; stock screens keep the default.
    */
   includeInactive?: boolean;
+  /** Mahir 4.4 Part B: a screen's own placeholder ("Naam ya code"); with it, no help line under the field. */
+  placeholder?: string | undefined;
   /** The field label (default "Item"). */
   label?: string;
 }
@@ -44,7 +46,7 @@ export function itemLabel(item: Item): string {
  * Only active items are offered (stock cannot be recorded for an inactive
  * item); the server stays the final guard (409 ITEM_INACTIVE).
  */
-export function ItemPicker({ value, onChange, error, disabled = false, includeInactive = false, label = 'Item' }: ItemPickerProps) {
+export function ItemPicker({ value, onChange, error, disabled = false, includeInactive = false, placeholder, label = 'Item' }: ItemPickerProps) {
   const inputId = useId();
   const listId = useId();
   const hintId = useId();
@@ -147,7 +149,7 @@ export function ItemPicker({ value, onChange, error, disabled = false, includeIn
           aria-describedby={hintId}
           autoComplete="off"
           maxLength={SEARCH_MAX_LENGTH}
-          placeholder="Search item name or code…"
+          placeholder={placeholder ?? 'Search item name or code…'}
           value={text}
           disabled={disabled}
           onChange={event => {
@@ -220,6 +222,10 @@ export function ItemPicker({ value, onChange, error, disabled = false, includeIn
         <p id={hintId} role="alert" className="text-xs font-medium text-danger-600">
           {error}
         </p>
+      ) : placeholder ? (
+        <span id={hintId} className="sr-only">
+          {placeholder}
+        </span>
       ) : (
         <p id={hintId} className="text-[11px] text-ink-muted">
           {includeInactive ? 'Search by item name or code. Items of this branch.' : 'Search by item name or code. Only active items of this branch.'}

@@ -20,6 +20,8 @@ export function ApproverFields({
   autoFocus = false,
   heading = APPROVER_TEXT.heading,
   note = APPROVER_TEXT.note,
+  usernameLabel = APPROVER_TEXT.username,
+  passwordLabel = APPROVER_TEXT.password,
 }: {
   username: string;
   onUsername: (value: string) => void;
@@ -34,6 +36,9 @@ export function ApproverFields({
   /** Mahir 1.10 (F-2): the cash handover's box ("Lene wala … pakka kare") and note; default the discount's. */
   heading?: string;
   note?: string;
+  /** Mahir 4.4: an approval only an Owner gives (supplier payment) names the Owner; default the Manager's labels. */
+  usernameLabel?: string;
+  passwordLabel?: string;
 }) {
   const enter = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'Enter') {
@@ -46,7 +51,7 @@ export function ApproverFields({
       <p className="text-[14px] font-bold text-ink">{heading}</p>
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         <Input
-          label={APPROVER_TEXT.username}
+          label={usernameLabel}
           name="approver-user"
           value={username}
           onChange={event => onUsername(event.target.value)}
@@ -58,7 +63,7 @@ export function ApproverFields({
           {...(autoFocus && username === '' ? { 'data-autofocus': true } : {})}
         />
         <Input
-          label={APPROVER_TEXT.password}
+          label={passwordLabel}
           name="approver-secret"
           type="password"
           value={password}

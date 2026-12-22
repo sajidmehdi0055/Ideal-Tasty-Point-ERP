@@ -1,8 +1,8 @@
 import type { LegacyRole, PermissionCode, Role } from '../../lib/auth-types';
 
-/** Types from docs/engineering/identity-1b-contract.md; CASHIER and STATION added by POS-2 (pos-2-contract 4.1). */
-export type EditableRole = 'MANAGER' | 'STORE_KEEPER' | 'KITCHEN' | 'CASHIER' | 'STATION';
-export const EDITABLE_ROLES: readonly EditableRole[] = ['MANAGER', 'STORE_KEEPER', 'KITCHEN', 'CASHIER', 'STATION'];
+/** Types from docs/engineering/identity-1b-contract.md; CASHIER and STATION added by POS-2 (pos-2-contract 4.1), ACCOUNTANT by Mahir 4.4. */
+export type EditableRole = 'MANAGER' | 'STORE_KEEPER' | 'KITCHEN' | 'CASHIER' | 'ACCOUNTANT' | 'STATION';
+export const EDITABLE_ROLES: readonly EditableRole[] = ['MANAGER', 'STORE_KEEPER', 'KITCHEN', 'CASHIER', 'ACCOUNTANT', 'STATION'];
 
 /**
  * POS-2 4.3: a Department screen (STATION) can only hold Kitchen screen
@@ -18,7 +18,7 @@ export const STATION_KDS_ONLY_HINT = 'Department screens can only have Kitchen s
  * them for any other role or user (400 MANAGER_ONLY_PERMISSION); the catalog it sends does not mark them, so this
  * list mirrors backend OWNER_MANAGER_ONLY_CODES (identity/domain/permissions.ts).
  */
-export const OWNER_MANAGER_ONLY_CODES: ReadonlySet<PermissionCode> = new Set<PermissionCode>(['purchase.return']);
+export const OWNER_MANAGER_ONLY_CODES: ReadonlySet<PermissionCode> = new Set<PermissionCode>(['purchase.return', 'supplier.price.manage']);
 export function ownerManagerOnlyBlocks(role: Role, code: PermissionCode): boolean {
   return OWNER_MANAGER_ONLY_CODES.has(code) && role !== 'OWNER' && role !== 'MANAGER';
 }
@@ -35,10 +35,11 @@ export interface PermissionInfo {
 
 export interface PermissionMatrix {
   catalog: PermissionInfo[];
-  /** KITCHEN is missing from a server older than ADR-0019 S1, CASHIER / STATION before POS-2; treated as empty lists. Any other role in the answer is ignored. */
-  roles: Record<Exclude<Role, 'KITCHEN' | 'CASHIER' | 'STATION' | LegacyRole>, PermissionCode[]> & {
+  /** KITCHEN is missing from a server older than ADR-0019 S1, CASHIER / STATION before POS-2, ACCOUNTANT before Mahir 4.4; treated as empty lists. Any other role in the answer is ignored. */
+  roles: Record<Exclude<Role, 'KITCHEN' | 'CASHIER' | 'ACCOUNTANT' | 'STATION' | LegacyRole>, PermissionCode[]> & {
     KITCHEN?: PermissionCode[];
     CASHIER?: PermissionCode[];
+    ACCOUNTANT?: PermissionCode[];
     STATION?: PermissionCode[];
   };
 }

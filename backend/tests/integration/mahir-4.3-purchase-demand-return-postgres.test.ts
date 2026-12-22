@@ -444,8 +444,8 @@ describe('purchase return: limits, money, permissions, isolation, idempotency, r
     const p = await product('1');
     const paid = await receive([p.line('10', '100')], { ...zero, amount_paid: '1000', payment_method: 'CASH' }, { supplier_id: supplier });
     const open = await receive([p.line('5', '100')], zero, { supplier_id: supplier });
-    const balance = async () => JSON.parse(String((await h.ok('Owner', 'GET', `/api/inventory/purchase-bills?supplier_id=${supplier}&summary=true`))
-      .headers['x-purchase-bill-summary'])).balance_total;
+    // Mahir 4.4: the supplier's balance is the ledger's (the bill summary's balance_total is gone).
+    const balance = async () => (await get('Owner', `/api/inventory/supplier-balances/${supplier}/total`)).balance;
     expect(await balance()).toBe('500.00');
     const back = await returned('Manager', paid.id, [{ goods_receipt_line_id: paid.lines[0].id, pack_quantity: '3', reason: 'Expired' }]);
     expect(back.bill_net_balance_after).toBe('-300.00');
