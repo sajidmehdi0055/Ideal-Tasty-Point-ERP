@@ -13,13 +13,13 @@ Module: POS reports. Screen list: [8-sales-reports.md](../requirements/mahir-par
 
 - **D-1 Day** = the business day (`pos_business_day`), PKQ-178. A range is the business days whose `business_date` lies in it. An open day counts "so far"; a closed day is as at its close.
 - **D-2 One source of figures.** The day report's statements (`report-sql.ts`, `report-store.ts`) are reused unchanged and summed over the days. A range equals the sum of its day reports, to the paisa. No second formula for sales, methods or shift cash.
-- **D-3 Shift or cashier chosen** (Master's default): the figures are the bills paid in the chosen shifts; "cashier" is the cashier of the shift. Orders unpaid or with a rider belong to no shift and are left out; whole-order cancellations before payment belong to no shift and are left out. The page says so in one line. With all shifts chosen, D-2 holds.
+- **D-3 Shift or cashier chosen** (Master's default, confirmed by the owner 2026-12-22: "1 han theik ha"): the figures are the bills paid in the chosen shifts; "cashier" is the cashier of the shift. Orders unpaid or with a rider belong to no shift and are left out; whole-order cancellations before payment belong to no shift and are left out. The page says so in one line. With all shifts chosen, D-2 holds.
 - **D-4 Payment table** adds up to total sale: each method, credit, "with rider, not received yet", and on an open day "not paid yet". Refunds are shown apart and never subtracted from sales.
 - **D-5 Cancelled:** by order (whole / part) and by line stage: not made = `BEFORE_READY`; made = `AFTER_READY`, `AFTER_DONE`. Total equals the day report's cancelled figure in the sales.
 - **D-6 Department** = `pos_order_line.department_id`, stored at the sale (a later move of the item changes nothing). Net of cancellations, before order discounts and delivery; the total equals "Items" of the order type table. Deals are one row; deal parts have quantity 0 value and are not listed.
 - **D-7 Pack:** the day, the same weekday a week before, the same date a month before (no such date, or no business day that date: "—", never 0). Change % = (a − b) / b, one decimal; b missing or 0: "—", except 0 against 0: "0%". Month to date: per day = total ÷ business days held so far this month. Last year: same dates, only when every compared day period holds data; else the empty text of the design.
 - **D-8 Money** is exact (integer paisa / NUMERIC); no floats. Percentages are rounded for display only.
-- **D-9 Limit:** range at most 31 days; measured with a realistic load (31 days × 450 orders) and reported against ADR-0021.
+- **D-9 Limit:** range at most 31 days (owner 2026-12-22: 31 at most, the rest later); measured with a realistic load (31 days × 450 orders) and reported against ADR-0021.
 
 ## 3. API (GET only, `pos.report.view`, branch from the AuthContext)
 
