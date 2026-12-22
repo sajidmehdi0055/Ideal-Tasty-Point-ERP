@@ -634,3 +634,12 @@ GRANT INSERT (id, branch_id, supplier_id, amount, as_of_date, note, reason, crea
 GRANT SELECT ON supplier_price, supplier_price_period TO :"runtime_role";
 GRANT INSERT (id, branch_id, supplier_id, pack_variant_id, version_no, rate, start_date, note, created_by, request_key, request_hash)
   ON supplier_price TO :"runtime_role";
+-- Mahir parity slice 7.1 (migration 202612310410_identity_custom_roles, docs/engineering/mahir-7.1-custom-roles-contract.md 2).
+-- Custom roles are never deleted; DELETE is granted on their list only (rows are replaced like role_permission, always with a
+-- PERMISSIONS_CHANGED row). base_role and created_* are never updatable (also refused by the guard). No TRUNCATE.
+GRANT SELECT ON custom_role, custom_role_permission, role_permission_change TO :"runtime_role";
+GRANT INSERT (id, name, description, base_role, created_by, updated_by), UPDATE (name, description, active, updated_at, updated_by)
+  ON custom_role TO :"runtime_role";
+GRANT INSERT (custom_role_id, permission_code, granted_at, granted_by), DELETE ON custom_role_permission TO :"runtime_role";
+GRANT INSERT (role, changed_at, changed_by), UPDATE (changed_at, changed_by) ON role_permission_change TO :"runtime_role";
+GRANT INSERT (custom_role_id), UPDATE (custom_role_id) ON app_user TO :"runtime_role";
