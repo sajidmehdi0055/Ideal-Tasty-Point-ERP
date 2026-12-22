@@ -49,7 +49,7 @@ Most cashiers hold the first two roles together in Mahir; our Cashier already co
 
 Why a custom role is based on a built-in one: many existing checks depend on the kind of login (a Kitchen user sees only his kitchen, a Department screen never expires, approvals work only for Owner and Manager). The base keeps these checks working; the ticks decide the rest. No existing user's access changes when 7.1 is installed.
 
-## Owner answers (CONFIRMED 2026-12-22: the recommended option of each; PKQ numbers are added from the latest main at merge)
+## Owner answers (CONFIRMED 2026-12-22: the recommended option of each; PKQ-178)
 
 - Q-1 New roles: **keep the built-in roles and add custom ones (Recommended)** / replace all with custom roles.
 - Q-2 Roles per person: **one role plus personal allow / block, as now (Recommended)** / several roles as in Mahir.
