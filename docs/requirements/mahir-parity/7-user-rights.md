@@ -26,7 +26,7 @@ Status: screen list (step 1) and design (step 2, Design artifact "User rights de
 | Reports and screens | 4 | 124 |
 | Apps | 4 | 49 |
 
-We do not copy the 453 names. Our catalog (92 codes in 26 groups, `backend/src/identity/domain/permissions.ts`) stays the single source: a code exists only where our software has the action. Rights of features not built yet (reports, accounting, apps, reservations, vouchers) come with their own phases, added to the catalog there.
+We do not copy the 453 names. Our catalog (92 codes in 26 groups on main `95196a66`, 102 in 28 with slice 4.4, `backend/src/identity/domain/permissions.ts`) stays the single source: a code exists only where our software has the action. Rights of features not built yet (reports, accounting, apps, reservations, vouchers) come with their own phases, added to the catalog there.
 
 ## The owner's roles in Mahir today, and ours (proposal, he confirms)
 
@@ -56,3 +56,7 @@ Why a custom role is based on a built-in one: many existing checks depend on the
 - Q-3 Who makes roles and changes rights: **only the Owner, as now (Recommended)** / Manager too.
 - Q-4 Cashier logins: **no limit; the Owner sees all logins and can sign anyone out (Recommended)** / one device at a time.
 - Q-5 Per-person limits (for example a cashier who takes only delivery orders): **later, if the trial shows the need (Recommended)** / now, as slice 7.4.
+- Q-6 Custom role based on "Department screen": **no (Recommended)** / yes. (Contract Q-A.)
+- Q-7 Switching a role off when only inactive people still have it: **allowed; they get another role when they come back (Recommended)** / not allowed. (Contract Q-B.)
+
+Contract of slice 7.1: [mahir-7.1-custom-roles-contract.md](../../engineering/mahir-7.1-custom-roles-contract.md).
