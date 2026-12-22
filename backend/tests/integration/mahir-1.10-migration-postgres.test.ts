@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createHarness, uniq } from './helpers/pos2-harness.js';
 import { key, pos3, type Menu } from './helpers/pos3-fixtures.js';
+import { withCustomRoleColumns } from './helpers/custom-role-schema.js';
 import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeMigrateDownTo } from './helpers/migrate-cli.js';
 import { applyRuntimeGrants } from './helpers/runtime-grants.js';
 
@@ -133,7 +134,7 @@ describe(`migration ${MIGRATION}`, () => {
     await runAuthoritativeMigrateDownTo(url(), h.schema, MIGRATION);
     expect([await latest(), await shapes()]).toEqual([MIGRATION, widened]);
     expect(await rows()).toEqual(before);
-    expect(await oldFigures('Cashier', shift)).toEqual(figures);
+    expect(await withCustomRoleColumns(h.admin, () => oldFigures('Cashier', shift))).toEqual(figures);
   }, 240_000);
 
   it('Down refuses (and changes nothing) with only a cash handover row', async () => {

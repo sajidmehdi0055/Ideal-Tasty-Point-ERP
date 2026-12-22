@@ -587,6 +587,16 @@ describe('races (criterion 10)', () => {
         () => h.call('Owner', 'POST', `/api/users/${user.id}/revoke-sessions`, {}),
       ];
       for (const other of others) seen.push(...(await Promise.all([other(), edit()])).map(r => r.statusCode));
+      // "End session" of one login, against each of the four.
+      for (const other of [...others, edit]) {
+        const sessionId = randomUUID();
+        await h.admin.query(`INSERT INTO user_session (id, user_id, refresh_token_hash, idle_expires_at, absolute_expires_at)
+          VALUES ($1, $2, $3, now() + interval '1 hour', now() + interval '1 day')`, [sessionId, user.id, sessionId.replaceAll('-', '').repeat(2)]);
+        const [ended, answered] = await Promise.all([h.call('Owner2', 'POST', `/api/users/${user.id}/sessions/${sessionId}/revoke`, {}), other()]);
+        seen.push(answered.statusCode);
+        // 404: the password reset or sign-out ended it first.
+        expect([204, 404]).toContain(ended.statusCode);
+      }
     }
     expect([...new Set(seen)].sort()).toEqual([200, 204]);
   });

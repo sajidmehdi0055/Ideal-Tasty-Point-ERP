@@ -174,6 +174,7 @@ export class UserService {
     const sessionId = z.uuid().safeParse(sessionIdParam);
     const now = this.clock();
     await this.repository.transaction(async tx => {
+      await tx.lockActiveOwnerIds(); // Same order as update(): Owners, then the person.
       if (!await tx.lockUser(userId)) throw userNotFound();
       const session = sessionId.success ? await tx.lockSession(sessionId.data) : null;
       if (!session || session.user_id !== userId || session.revoked_at) throw sessionNotFound();

@@ -53,7 +53,7 @@ const COLUMNS: readonly ColumnDef[] = [
   { id: 'CASHIER', label: 'Cashier', required: true, minWidth: 110, defaultWidth: 140, resizable: false },
   // Mahir 4.4 (contract 6).
   { id: 'ACCOUNTANT', label: 'Accountant', required: true, minWidth: 120, defaultWidth: 140, resizable: false },
-  { id: 'STATION', label: 'Department screen', required: true, minWidth: 150, defaultWidth: 170, resizable: false },
+  { id: 'STATION', label: 'Department screen', required: true, minWidth: 190, defaultWidth: 190, resizable: false },
 ];
 
 const EMPTY_DRAFT: Draft = {
@@ -155,7 +155,7 @@ function MatrixContent() {
 
   const customRoles = useMemo(() => (matrix?.role_list ?? []).filter(entry => entry.kind === 'CUSTOM'), [matrix]);
   const columns = useMemo(() => [...COLUMNS, ...customRoles.map((entry): ColumnDef => (
-    { id: entry.key, label: columnLabel(entry), required: true, minWidth: 130, defaultWidth: columnWidth(columnLabel(entry)), resizable: false }
+    { id: entry.key, label: columnLabel(entry), required: true, minWidth: columnWidth(columnLabel(entry)), defaultWidth: columnWidth(columnLabel(entry)), resizable: false }
   ))], [customRoles]);
   const settings = useTableSettings('admin-permissions', columns);
 

@@ -4,7 +4,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { nameKey } from '../../src/pos/domain/schemas.js';
 import { raiseMenuVersion } from '../../src/pos/persistence/menu-version.js';
 import { BRANCH, createHarness, uniq } from './helpers/pos2-harness.js';
+import { withCustomRoleColumns } from './helpers/custom-role-schema.js';
 import { runAuthoritativeMigrate, runAuthoritativeMigrateDownTo } from './helpers/migrate-cli.js';
+import { applyRuntimeGrants } from './helpers/runtime-grants.js';
 
 /**
  * Review fixes S-MINOR-1 and MINOR-5 (pos-2-contract.md 20): pos_name_key()
@@ -105,7 +107,7 @@ describe('look-alike names already in the database (MINOR-5)', () => {
     // The program works on this database: a look-alike is still refused by the service (the name check runs before any
     // write), renames go through. (Department queries need the RCP-1 column and category queries the Mahir 3.1 colour,
     // so both are renamed as SQL here.)
-    const dup = await h.call('Owner', 'POST', '/api/pos/menu/categories', { name: `${cat.name}\u200c` });
+    const dup = await withCustomRoleColumns(h.admin, () => h.call('Owner', 'POST', '/api/pos/menu/categories', { name: `${cat.name}\u200c` }));
     expect([dup.statusCode, dup.json().error]).toEqual([409, 'DUPLICATE_MENU_CATEGORY_NAME']);
     const rename = await h.admin.connect();
     try {
@@ -136,11 +138,11 @@ describe('C-a / C-b look-alikes already in the database (202612140005 refuses th
     await runAuthoritativeMigrateDownTo(connectionString, h.schema, '202612130020_pos_name_key_unique');
     // With the 202612130020 key, NBSP and U+2800 are different names (U+2800 written as old rows could hold it).
     const base = uniq('Tikka');
-    const first = (await h.ok('Owner', 'POST', '/api/pos/tables', { name: `${base} Hall` })).json();
-    const second = (await h.ok('Owner', 'POST', '/api/pos/tables', { name: `${base} Room` })).json();
+    const first = (await withCustomRoleColumns(h.admin, () => h.ok('Owner', 'POST', '/api/pos/tables', { name: `${base} Hall` }))).json();
+    const second = (await withCustomRoleColumns(h.admin, () => h.ok('Owner', 'POST', '/api/pos/tables', { name: `${base} Room` }))).json();
     await h.admin.query('UPDATE pos_table SET name = $2 WHERE id = $1', [second.id, `${base} Hall`]);
-    const third = (await h.ok('Owner', 'POST', '/api/pos/counters', { name: `${base} Desk` })).json();
-    const fourth = (await h.ok('Owner', 'POST', '/api/pos/counters', { name: `${base} Front` })).json();
+    const third = (await withCustomRoleColumns(h.admin, () => h.ok('Owner', 'POST', '/api/pos/counters', { name: `${base} Desk` }))).json();
+    const fourth = (await withCustomRoleColumns(h.admin, () => h.ok('Owner', 'POST', '/api/pos/counters', { name: `${base} Front` }))).json();
     await h.admin.query('UPDATE pos_counter SET name = $2 WHERE id = $1', [fourth.id, `${base}⠀Desk`]);
     const expected = [
       `pos_counter (Counters): "${base} Desk" and "${base}<U+2800>Desk"`,
@@ -156,6 +158,8 @@ describe('C-a / C-b look-alikes already in the database (202612140005 refuses th
     await h.admin.query('UPDATE pos_counter SET name = $2 WHERE id = $1', [fourth.id, `${base} Front`]);
     expect((await h.admin.query(embedded('scripts/pre-update-check.sql'))).rows).toEqual([]);
     await runAuthoritativeMigrate(connectionString, h.schema);
+    // As every update does after its migrations: today's API reads the tables of 202612310410.
+    await applyRuntimeGrants(h.admin, h.role, h.schema);
     // The new key holds: the look-alike is refused by the service and by the index.
     const dup = await h.call('Owner', 'POST', '/api/pos/tables', { name: `${base}　　HALL` });
     expect([dup.statusCode, dup.json().error]).toEqual([409, 'DUPLICATE_TABLE_NAME']);
