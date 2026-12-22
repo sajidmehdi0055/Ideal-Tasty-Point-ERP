@@ -2,7 +2,7 @@
 
 Status: CONTRACT for the build. Date 2026-12-22. Branch `feat/mahir-7-user-rights`. Module: Identity, plus one Inventory database function (section 3, row 8). No code before slice 4.4 is on main; read at 4.4 head `6af72de5`.
 
-Authority: ERP-ROADMAP 4a Phase 7; [7-user-rights.md](../requirements/mahir-parity/7-user-rights.md) (design OK 2026-12-22; Q-1 to Q-5 are **DEFAULTS, not confirmed**). Extends [ADR-0015](../decisions/ADR-0015-permission-matrix.md); keeps ADR-0005, 0014, 0019, 0023. **Review: two separate reviewers** (QA, Security): it controls who may do money and stock actions.
+Authority: ERP-ROADMAP 4a Phase 7; [7-user-rights.md](../requirements/mahir-parity/7-user-rights.md) (design OK 2026-12-22; Q-1 to Q-7 **CONFIRMED** 2026-12-22, recommended options). Extends [ADR-0015](../decisions/ADR-0015-permission-matrix.md); keeps ADR-0005, 0014, 0019, 0023. **Review: two separate reviewers** (QA, Security): it controls who may do money and stock actions.
 
 Paths are relative to `backend/` unless they start with `frontend/`.
 
@@ -16,10 +16,10 @@ A custom role = a name, a note, a **base** built-in role and its own permission 
 | R-2 | A new role starts from its base's or source's current ticks and is then independent: a later edit of the base does not change it. |
 | R-3 | The base decides everything that is not a tick: kitchen scope, approval phone, "works only for Owner and Manager" actions. **It also brings the base's role-tied powers**, each still behind its own code: a Manager-based role that holds the code writes a first recipe without approval (`src/inventory/domain/recipe.ts:366`), adds approval-item stock at a kitchen (`domain/stock.ts:45`), decides wastage (`domain/wastage.ts:28`). |
 | R-4 | A change of role, also between two roles of the same base, clears the person's Allow / Block, as today (`user-service.ts:222`). |
-| R-5 | Never deleted; switched off only when no **active** user has it. An inactive user may keep it, but cannot be reactivated on a switched-off role (same pattern as the kitchen link, migration 202612090020). [DEFAULT, Q-B] |
+| R-5 | Never deleted; switched off only when no **active** user has it. An inactive user may keep it, but cannot be reactivated on a switched-off role (same pattern as the kitchen link, migration 202612090020). [CONFIRMED, Q-B] |
 | R-6 | Only `users.manage` (Owner only). |
 
-**Allowed bases: MANAGER, STORE_KEEPER, KITCHEN, CASHIER, ACCOUNTANT.** Not OWNER (always has every code, not editable), not PURCHASER (retired, `domain/user.ts:12`), not STATION [DEFAULT, Q-A]: only two `kds.*` codes exist, Block already covers "view only", and leaving it out keeps the station session rules untouched.
+**Allowed bases: MANAGER, STORE_KEEPER, KITCHEN, CASHIER, ACCOUNTANT.** Not OWNER (always has every code, not editable), not PURCHASER (retired, `domain/user.ts:12`), not STATION [CONFIRMED, Q-A]: only two `kds.*` codes exist, Block already covers "view only", and leaving it out keeps the station session rules untouched.
 
 **What the base caps:** the same checks as the built-in list, reused: unknown → `UNKNOWN_PERMISSION`; owner-only (9 codes) → `OWNER_ONLY_PERMISSION`; `OWNER_MANAGER_ONLY_CODES` (`purchase.return`, `supplier.price.manage`) unless the base is MANAGER → `MANAGER_ONLY_PERMISSION`; list not closed → `PERMISSION_REQUIRES`. The cap is **not** "only what the base holds now": the Owner can already tick any grantable code for a built-in role.
 
@@ -129,7 +129,7 @@ History keeps the base in `actor_role` (e.g. CASHIER). The custom role a person 
 
 Role checks of other modules, the permission catalog and its codes, built-in lists, Owner rules, station sessions, `effectivePermissions` itself, quick login's four fields, several roles per person, per-person limits, 7.2 and 7.3. "Menu Admin" and "Delivery Cashier" are made by the Owner in the screen, never by the migration.
 
-## 11. Open questions for the owner
+## 11. Owner questions (all CONFIRMED 2026-12-22 as recommended)
 
 | # | Question | Recommended default |
 |---|---|---|

@@ -2,7 +2,7 @@
 
 Source: read-only look at Mahir RMS on 2026-12-22 (Users, Add user form, Roles, Add role, Who can do what, Assign role, Devices & sessions). Nothing was saved there. Features only; no staff data here. Brief: Project doc `claude/PHASE-7-USER-RIGHTS-BRIEF.md`.
 
-Status: screen list (step 1) and design (step 2, Design artifact "User rights design (Phase 7)", https://claude.ai/artifact/6EGSBoLRhGfEiTNGWdCmkE). Owner 2026-12-22 15:10 PKT, after the design and the five questions with recommendations were shown: "ab strt kro". Taken as OK for the design. He did not answer Q-1..Q-5 one by one, so the recommended options are **DEFAULTS (PKQ-103), not confirmed answers**. No code before slice 4.4 (Accountant role) is on main.
+Status: screen list (step 1) and design (step 2, Design artifact "User rights design (Phase 7)", https://claude.ai/artifact/6EGSBoLRhGfEiTNGWdCmkE). Owner 2026-12-22 15:10 PKT, after the design and the five questions with recommendations were shown: "ab strt kro". Taken as OK for the design. Q-1..Q-7: owner 2026-12-22 15:21 PKT, "sab theik" to all recommended options: **CONFIRMED**. No code before slice 4.4 (Accountant role) is on main.
 
 ## Screens
 
@@ -49,7 +49,7 @@ Most cashiers hold the first two roles together in Mahir; our Cashier already co
 
 Why a custom role is based on a built-in one: many existing checks depend on the kind of login (a Kitchen user sees only his kitchen, a Department screen never expires, approvals work only for Owner and Manager). The base keeps these checks working; the ticks decide the rest. No existing user's access changes when 7.1 is installed.
 
-## Open questions for the owner (PKQ numbers are given when he answers, from the latest main)
+## Owner answers (CONFIRMED 2026-12-22: the recommended option of each; PKQ numbers are added from the latest main at merge)
 
 - Q-1 New roles: **keep the built-in roles and add custom ones (Recommended)** / replace all with custom roles.
 - Q-2 Roles per person: **one role plus personal allow / block, as now (Recommended)** / several roles as in Mahir.
