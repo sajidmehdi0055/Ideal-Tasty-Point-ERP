@@ -62,3 +62,7 @@ Architect (done): the migration, runtime-grants 4.5 block, `docs/reference/DATAB
 
 ## 9. OPEN (safe default in force)
 OPEN-1 "Kam" on the station: no per-department level exists (alert_qty is for the store) → no badge. OPEN-2 Production made at a department counted as "Mila"; adjustments shown as "Durusti". OPEN-3 "Aaj istemal" excludes stock sent onward. OPEN-4 Rs at current average cost, also for a past period.
+
+## 10. Build and review record
+
+On main 0b8d85c8, then 086fb071 (8.1) merged in (7f19474e): contract and migration bc0ebf08, backend 17d3e410 + d2303a15 (sender name through a column grant), frontend 0b875304. One combined QA + Security reviewer (read-only except the station categories setup): FAIL on 7f19474e (B-1: four old migration lists without 0430; minor screen points), fixed in 4d1d1d03 and 8457ae52; re-check PASS WITH NOTES on 8457ae52. Full suites on 8457ae52: backend typecheck, lint, build, 197 files / 2952 tests; frontend typecheck, lint, build, 186 files / 2222 tests. Accepted notes: the runtime role reads stock_transfer_id, action, actor_id of stock_transfer_audit (no before/after data); the amber / red transfer status colours also show on demand detail and the transfer dialog; "Mil gaya" shows the time only (the list has no receiver name); no "Kam" badge on the station (no per-department level). Merge order: after 4.4 Part C (0420); then the four migration lists also need 0420 and the full suites run again.
