@@ -83,23 +83,28 @@ interface ReportActionsProps {
   print?: { title: string; about: string; table: ReactNode };
 }
 
-/** CSV (Excel) and Print / PDF (the browser's print, PKQ-130) of a report. */
-export function ReportActions({ disabled, download, print }: ReportActionsProps) {
+/** Saves a report's CSV file; a failure is a toast. Also used by the sales reports (Mahir 8.1). */
+export function useCsvDownload(download: () => Promise<{ blob: Blob; filename: string }>, describe: (error: unknown) => string) {
   const toast = useToast();
   const [downloading, setDownloading] = useState(false);
-  const [printedAt, setPrintedAt] = useState<string | null>(null);
-  const donePrinting = useCallback(() => setPrintedAt(null), []);
-
   async function exportCsv() {
     setDownloading(true);
     try {
       saveDownload(await download());
     } catch (error) {
-      toast.error({ title: "Couldn't download the file", detail: describeReportError(error) });
+      toast.error({ title: "Couldn't download the file", detail: describe(error) });
     } finally {
       setDownloading(false);
     }
   }
+  return { downloading, exportCsv };
+}
+
+/** CSV (Excel) and Print / PDF (the browser's print, PKQ-130) of a report. */
+export function ReportActions({ disabled, download, print }: ReportActionsProps) {
+  const { downloading, exportCsv } = useCsvDownload(download, describeReportError);
+  const [printedAt, setPrintedAt] = useState<string | null>(null);
+  const donePrinting = useCallback(() => setPrintedAt(null), []);
 
   return (
     <div className="flex flex-wrap gap-2">

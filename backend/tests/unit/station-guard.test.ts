@@ -113,7 +113,10 @@ describe('STATION route guard (4.4)', () => {
     // POS-5 MINOR-2: every other POS-5 route was registered and refused above.
     for (const posFive of ['POST /api/pos/orders/:id/discounts', 'POST /api/pos/orders/:id/cancellations', 'POST /api/pos/bills/:id/refunds',
       'POST /api/pos/approval-requests/:id/decision', 'POST /api/pos/spares/:id/waste', 'POST /api/pos/riders/:id/writeoffs',
-      'POST /api/pos/riders/:id/debt-payments', 'POST /api/pos/orders/:id/unpaid-bill/print', 'GET /api/pos/reports/day', 'GET /api/pos/reports/day.csv']) {
+      'POST /api/pos/riders/:id/debt-payments', 'POST /api/pos/orders/:id/unpaid-bill/print', 'GET /api/pos/reports/day', 'GET /api/pos/reports/day.csv',
+      // Mahir 8.1: the sales reports.
+      'GET /api/pos/reports/z', 'GET /api/pos/reports/z.csv', 'GET /api/pos/reports/registers', 'GET /api/pos/reports/registers.csv',
+      'GET /api/pos/reports/pack', 'GET /api/pos/reports/pack.csv']) {
       expect([posFive, seen.has(posFive), STATION_ALLOWED_ROUTES.has(posFive)]).toEqual([posFive, true, false]);
     }
     const unknown = await ctx.app.inject({ method: 'GET', url: '/api/no/such/route?secret=1', headers: { authorization: headers.authorization } });

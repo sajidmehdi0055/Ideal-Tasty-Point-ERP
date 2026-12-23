@@ -3,3 +3,7 @@
  * Loaded lazily by app/routes.ts; nothing in the shell imports it statically.
  */
 export { DayReportPage } from './DayReportPage';
+// Mahir 8.1 (docs/engineering/mahir-8.1-z-report-contract.md): the sales reports.
+export { ZReportPage } from './ZReportPage';
+export { RegistersPage } from './RegistersPage';
+export { DayPackPage } from './DayPackPage';
