@@ -119,6 +119,8 @@ function SignedInApp() {
           <Route path="/admin/permissions" element={<Screens.RolesPermissionsPage />} />
           {/* Mahir 7.1 (docs/engineering/mahir-7.1-custom-roles-contract.md 7): `:role` is "new", a built-in role code or a custom role id. */}
           <Route path="/admin/permissions/compare" element={<Screens.CompareRolesPage />} />
+          {/* Mahir 7.2 (docs/engineering/mahir-7.2-who-can-do-what-contract.md 2). */}
+          <Route path="/admin/permissions/who" element={<Screens.WhoCanDoWhatPage />} />
           <Route path="/admin/permissions/roles/:role" element={<Screens.RoleEditorPage />} />
           <Route path="/admin/import" element={<Screens.DataImportPage />} />
 

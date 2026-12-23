@@ -109,6 +109,7 @@ export const Screens = {
   RolesPermissionsPage: screen('permissions', 'RolesPermissionsPage'),
   RoleEditorPage: screen('permissions', 'RoleEditorPage'),
   CompareRolesPage: screen('permissions', 'CompareRolesPage'),
+  WhoCanDoWhatPage: screen('permissions', 'WhoCanDoWhatPage'),
   DataImportPage: screen('dataImport', 'DataImportPage'),
   NotificationCentrePage: screen('notificationCentre', 'NotificationCentrePage'),
   NotificationPage: screen('notification', 'NotificationPage'),

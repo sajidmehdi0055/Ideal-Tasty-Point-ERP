@@ -77,7 +77,7 @@ describe('Roles list', () => {
 
     expect(screen.getByRole('link', { name: 'Compare all roles' })).toHaveAttribute('href', '/admin/permissions/compare');
     expect(screen.getByRole('link', { name: 'New role' })).toHaveAttribute('href', '/admin/permissions/roles/new');
-    expect(screen.queryByText('Who can do what')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Who can do what' })).toHaveAttribute('href', '/admin/permissions/who');
   });
 
   it('switching off sends the complete role with active false; ROLE_IN_USE names the people', async () => {
