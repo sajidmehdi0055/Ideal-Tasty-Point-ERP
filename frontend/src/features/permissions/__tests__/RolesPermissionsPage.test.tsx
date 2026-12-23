@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { RolesPermissionsPage } from '../RolesPermissionsPage';
+import { CompareRolesPage } from '../CompareRolesPage';
 import type { PermissionMatrix } from '../types';
 import { errorResponse, jsonResponse, renderWithAuth } from '../../../test/auth';
 import { ALL_CODES, ACCOUNTANT_CODES, CASHIER_CODES, GRANTABLE_CODES, PERMISSION_CATALOG, STATION_CODES } from '../../../test/permissions';
@@ -59,7 +59,7 @@ afterEach(() => {
 });
 
 async function renderPage() {
-  const view = renderWithAuth(<RolesPermissionsPage />, { route: '/admin/permissions' });
+  const view = renderWithAuth(<CompareRolesPage />, { route: '/admin/permissions/compare' });
   await screen.findByRole('table', { name: 'Permissions by role' });
   return view;
 }
@@ -86,14 +86,14 @@ const box = (label: string, role: 'Owner' | 'Manager' | 'Store Keeper' | 'Kitche
 
 describe('Roles & permissions — access and loading', () => {
   it.each(['MANAGER', 'STORE_KEEPER'] as const)('shows the no-access state to a %s without users.manage, no API call', role => {
-    renderWithAuth(<RolesPermissionsPage />, { role });
+    renderWithAuth(<CompareRolesPage />, { role });
     expect(screen.getByText("You don't have access to Roles & permissions")).toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('shows a load error with Try again', async () => {
     routes['GET /api/permissions'] = () => new Response('', { status: 502 });
-    renderWithAuth(<RolesPermissionsPage />);
+    renderWithAuth(<CompareRolesPage />);
     expect(await screen.findByText(SERVER_UNREACHABLE_MESSAGE)).toBeInTheDocument();
     routes['GET /api/permissions'] = () => jsonResponse(server);
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
@@ -334,7 +334,7 @@ describe('Roles & permissions — unsaved-changes guard', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Leave without saving?' });
     expect(within(dialog).getByText(/1 unsaved permission change/)).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Keep editing' }));
-    expect(router.state.location.pathname).toBe('/admin/permissions');
+    expect(router.state.location.pathname).toBe('/admin/permissions/compare');
     expect(box('Create items', 'Store Keeper')).toBeChecked();
 
     await act(() => router.navigate('/elsewhere'));

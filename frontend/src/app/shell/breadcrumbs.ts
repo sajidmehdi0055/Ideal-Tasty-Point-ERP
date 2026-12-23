@@ -67,6 +67,14 @@ export function getBreadcrumb(pathname: string): Breadcrumb {
   if (pathname === '/admin/permissions') {
     return { title: 'Roles & permissions', crumbs: ['Administration', 'Roles & permissions'] };
   }
+  // Mahir 7.1 (mahir-7.1-custom-roles-contract 7).
+  if (pathname === '/admin/permissions/compare') {
+    return { title: 'Compare all roles', crumbs: ['Administration', 'Roles & permissions', 'Compare all roles'] };
+  }
+  if (/^\/admin\/permissions\/roles\/[^/]+$/.test(pathname)) {
+    const title = pathname.endsWith('/new') ? 'New role' : 'Edit role';
+    return { title, crumbs: ['Administration', 'Roles & permissions', title] };
+  }
   if (pathname === '/admin/import') return { title: 'Data import', crumbs: ['Administration', 'Data import'] };
   // POS-2 (pos-2-contract 11.1).
   if (pathname === '/pos') return { title: 'Counter', crumbs: ['POS', 'Counter'] };

@@ -1,9 +1,9 @@
 import type { PermissionCode } from '../../lib/auth-types';
-import type { PermissionInfo } from './types';
+import { blockedFor, type EditableRole, type PermissionInfo } from './types';
 
 /*
- * ADR-0015 "Required permissions" closure rules, shared by the matrix screen
- * and the per-user dialog. `requires` comes from the server's catalog.
+ * ADR-0015 "Required permissions" closure rules, shared by the matrix screen,
+ * the role editor and the per-user dialog. `requires` comes from the server's catalog.
  */
 
 type Catalog = readonly Pick<PermissionInfo, 'code' | 'requires'>[];
@@ -60,4 +60,43 @@ export function closeUnderRequirements(codes: Iterable<PermissionCode>, catalog:
 /** Direct requirements of `code` that are not in `present`. */
 export function missingRequirements(code: PermissionCode, present: ReadonlySet<PermissionCode>, catalog: Catalog): PermissionCode[] {
   return requiresOf(catalog, code).filter(required => !present.has(required));
+}
+
+const RECEIVE = 'transfer.receive';
+export const RECEIVE_EXCESS = 'transfer.receive_excess';
+
+/**
+ * The ticks of `role` (or of a custom role based on it) after ticking or unticking `codes`.
+ * ADR-0015 "Required permissions": ticking also ticks what the codes require;
+ * unticking also unticks every code that requires them (both transitively).
+ * A code the role can never hold is never ticked.
+ */
+export function withTicks(
+  role: EditableRole,
+  current: ReadonlySet<PermissionCode>,
+  codes: readonly PermissionCode[],
+  checked: boolean,
+  catalog: readonly PermissionInfo[],
+): Set<PermissionCode> {
+  const next = new Set(current);
+  if (!checked) {
+    for (const code of withDependents(codes, catalog)) next.delete(code);
+    return next;
+  }
+  const ownerOnly = new Set(catalog.filter(item => item.owner_only).map(item => item.code));
+  for (const code of withRequirements(codes, catalog)) {
+    if (!blockedFor(role, { code, owner_only: ownerOnly.has(code) })) next.add(code);
+  }
+  // ADR-0018 update: giving a role "Receive a transfer" also pre-ticks
+  // "Receive more than was sent" (the Owner can untick it before saving).
+  // Not for Kitchen: its starting set leaves it out (design 1.4a). Never for a Department screen (kds.* only).
+  if (role !== 'KITCHEN' && role !== 'STATION' && codes.includes(RECEIVE) && !current.has(RECEIVE)
+    && catalog.some(item => item.code === RECEIVE_EXCESS)) {
+    next.add(RECEIVE_EXCESS);
+  }
+  return next;
+}
+
+export function sameSet(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
+  return a.size === b.size && [...a].every(code => b.has(code));
 }

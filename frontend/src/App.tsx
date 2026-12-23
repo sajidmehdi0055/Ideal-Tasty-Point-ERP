@@ -118,6 +118,9 @@ function SignedInApp() {
           <Route path="/stock/purchase-returns" element={<Screens.PurchaseReturnsPage />} />
           <Route path="/admin/users" element={<Screens.UsersPage />} />
           <Route path="/admin/permissions" element={<Screens.RolesPermissionsPage />} />
+          {/* Mahir 7.1 (docs/engineering/mahir-7.1-custom-roles-contract.md 7): `:role` is "new", a built-in role code or a custom role id. */}
+          <Route path="/admin/permissions/compare" element={<Screens.CompareRolesPage />} />
+          <Route path="/admin/permissions/roles/:role" element={<Screens.RoleEditorPage />} />
           <Route path="/admin/import" element={<Screens.DataImportPage />} />
 
           {/* POS-1 (docs/engineering/pos-1-contract.md 8.1): POS setup. */}

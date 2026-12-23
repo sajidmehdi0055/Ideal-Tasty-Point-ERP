@@ -156,7 +156,7 @@ export class AuthService {
   private async issue(stored: UserRecord, session: Pick<SessionRecord, 'id' | 'absolute_expires_at'>, refreshToken: string, now: Date): Promise<IssuedSession> {
     const user = this.viewFor(stored, session.id);
     const lifetime = this.config.accessTokenMinutes * 60;
-    const permissions = permissionsOf(user, await this.repository.findPermissionGrants(user.id, user.role));
+    const permissions = permissionsOf(user, await this.repository.findPermissionGrants(user));
     return {
       result: {
         access_token: signAccessToken({ sub: user.id, sid: session.id }, this.config.jwtSecret, now, lifetime),
@@ -391,7 +391,7 @@ export class AuthService {
       if (outcome.lockedUntil && !outcome.newlyLocked) throw approverLocked(outcome.lockedUntil);
       throw approverNotAccepted();
     }
-    const permissions = permissionsOf(user, await this.repository.findPermissionGrants(user.id, user.role));
+    const permissions = permissionsOf(user, await this.repository.findPermissionGrants(user));
     const ineligible = (candidate: UserRecord): string | null => {
       if (candidate.id === caller.userId) return 'SELF';
       if (candidate.branch_id !== caller.branchId) return 'OTHER_BRANCH';
@@ -508,7 +508,7 @@ export class AuthService {
       let current = session;
       if (user && current.session_class === 'APPROVAL_PHONE' && !current.revoked_at) {
         // 4.5: re-checked at every refresh; an ineligible approval phone is judged by the standard rule from now on.
-        const permissions = permissionsOf(user, await this.repository.findPermissionGrants(user.id, user.role));
+        const permissions = permissionsOf(user, await this.repository.findPermissionGrants(user));
         if (!approvalPhoneEligible(user, permissions, await tx.approvalDeviceOf(current.id))) {
           await tx.endApprovalPhone(current.id, 'NOT_ELIGIBLE_AT_USE', now, this.standard);
           current = (await tx.lockSession(current.id)) ?? current;
@@ -653,7 +653,7 @@ export class AuthService {
       if (session.session_class === 'APPROVAL_PHONE') return { kind: 'REFRESH' as const };
       const user = await tx.findUserById(session.user_id);
       if (!user) return { kind: 'MISMATCH' as const };
-      const permissions = permissionsOf(user, await this.repository.findPermissionGrants(user.id, user.role));
+      const permissions = permissionsOf(user, await this.repository.findPermissionGrants(user));
       const device = await tx.approvalDeviceOf(session.id);
       if (!approvalPhoneEligible(user, permissions, device)) return { kind: 'NOT_ELIGIBLE' as const };
       const days = Math.min(this.config.approvalPhoneMaxDays ?? APPROVAL_PHONE_MAX_DAYS, APPROVAL_PHONE_MAX_DAYS);

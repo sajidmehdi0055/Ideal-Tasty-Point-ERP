@@ -102,8 +102,8 @@ export function createHarness(prefix: string, options: {
   const users: Record<string, User> = {};
 
   async function contextOf(id: string): Promise<AuthContext> {
-    const user = (await admin.query('SELECT id, role, branch_id, kitchen_location_id, pos_department_id FROM app_user WHERE id = $1', [id])).rows[0];
-    const grants = await identityRepository.findPermissionGrants(id, user.role);
+    const user = (await admin.query('SELECT id, role, branch_id, kitchen_location_id, pos_department_id, custom_role_id FROM app_user WHERE id = $1', [id])).rows[0];
+    const grants = await identityRepository.findPermissionGrants(user);
     return {
       userId: user.id, role: user.role, branchId: user.branch_id, kitchenLocationId: user.kitchen_location_id, posDepartmentId: user.pos_department_id,
       permissions: new Set(effectivePermissions(user.role, grants.rolePermissions, grants.overrides)),
