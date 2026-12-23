@@ -1,6 +1,6 @@
 # Mahir 8.1 — Z-report, registers, daily pack: build contract
 
-Module: POS reports. Screen list: [8-sales-reports.md](../requirements/mahir-parity/8-sales-reports.md). Design approved by the owner 2026-12-22 (PKQ-178): `docs/design/mahir-8.1/*.dc.html`. Branch `feat/mahir-8.1-z-report`. Display-only slice (AGENTS.md lean rules): one builder, one combined QA + Security reviewer.
+Module: POS reports. Screen list: [8-sales-reports.md](../requirements/mahir-parity/8-sales-reports.md). Design approved by the owner 2026-12-22 (PKQ-179): `docs/design/mahir-8.1/*.dc.html`. Branch `feat/mahir-8.1-z-report`. Display-only slice (AGENTS.md lean rules): one builder, one combined QA + Security reviewer.
 
 ## 1. Built
 
@@ -11,7 +11,7 @@ Module: POS reports. Screen list: [8-sales-reports.md](../requirements/mahir-par
 
 ## 2. Rules
 
-- **D-1 Day** = the business day (`pos_business_day`), PKQ-178. A range is the business days whose `business_date` lies in it. An open day counts "so far"; a closed day is as at its close.
+- **D-1 Day** = the business day (`pos_business_day`), PKQ-179. A range is the business days whose `business_date` lies in it. An open day counts "so far"; a closed day is as at its close.
 - **D-2 One source of figures.** The day report's statements (`report-sql.ts`, `report-store.ts`) are reused unchanged and summed over the days. A range equals the sum of its day reports, to the paisa. No second formula for sales, methods or shift cash.
 - **D-3 Shift or cashier chosen** (Master's default, confirmed by the owner 2026-12-22: "1 han theik ha"): the figures are the bills paid in the chosen shifts; "cashier" is the cashier of the shift. Orders unpaid or with a rider belong to no shift and are left out; whole-order cancellations before payment belong to no shift and are left out. The page says so in one line. With all shifts chosen, D-2 holds.
 - **D-4 Payment table** adds up to total sale: each method, credit, "with rider, not received yet", and on an open day "not paid yet". Refunds are shown apart and never subtracted from sales.

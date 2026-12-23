@@ -83,3 +83,17 @@ New migration `202612090003_identity_permissions` (additive): `role_permission` 
 ## Not in 1B
 
 Branch-specific permissions; approval workflows (who approves an adjustment, B-06 / B-09); permissions for modules not built yet.
+
+## Update 2026-12-22: custom roles (Mahir slice 7.1)
+
+Source: owner answers Q-1 to Q-7 (CONFIRMED 2026-12-22, [7-user-rights.md](../requirements/mahir-parity/7-user-rights.md)); contract [mahir-7.1-custom-roles-contract.md](../engineering/mahir-7.1-custom-roles-contract.md). Migration `202612310410_identity_custom_roles`. No existing user's rights change.
+
+- Besides the built-in roles an Owner can make **custom roles**: a name, a note, a **base** (Manager, Store Keeper, Kitchen, Cashier or Accountant) and an own permission list. Never Owner, Department screen or the retired Purchaser as base.
+- One role per person: `app_user.role` holds the base (the kind of login), `app_user.custom_role_id` the custom role or null. Effective = (the custom role's list, or the built-in role's list without one) ∪ Allow − Block, then the same filters as before with the base role. The two lists are never added together.
+- "Which list applies" is defined once, in the database function `identity_role_codes`; every request, notifications and `inventory_sale_actor_role` use it. New code must not read `role_permission` directly to decide about a person.
+- A custom role starts from a copy and is then independent: editing the base, or a permission code added by a later migration to the built-in roles, does not reach it. An Owner ticks the new code. A slice that renames, splits or removes a code, or adds a requirement to one, must say in its contract what happens to `custom_role_permission`.
+- The caps are those of the built-in lists: Owner-only codes never; `purchase.return` and `supplier.price.manage` only on a Manager base; the list must hold what its codes require.
+- Custom roles are never deleted. A role can be switched off only when no active user has it; an inactive user who still has it needs another role to come back.
+- Any change of a person's role, also between two custom roles of the same base, clears his Allow / Block settings.
+- Lock order for role and user writes: `app_user`, then `custom_role`, then `user_session`.
+- **No `branch_id` (named exception under ADR-0026 D-01):** `custom_role`, `custom_role_permission` and `role_permission_change` have none. Like `role_permission` they are company-wide configuration and hold no branch data; branch-specific permissions stay out of scope.

@@ -868,7 +868,7 @@ describe('GET/PUT /api/users/:id/permissions', () => {
     });
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual({
-      user_id: ctx.manager.id, role: 'MANAGER', role_permissions: [...GRANTABLE_CODES],
+      user_id: ctx.manager.id, role: 'MANAGER', custom_role: null, role_permissions: [...GRANTABLE_CODES],
       overrides: [{ code: 'item.view', effect: 'DENY' }, { code: 'stock.view', effect: 'DENY' }],
       effective: closeUnderRequirements(GRANTABLE_CODES.filter(code => code !== 'item.view' && code !== 'stock.view')),
     });
@@ -933,7 +933,7 @@ describe('GET/PUT /api/users/:id/permissions', () => {
     const owner = await ctx.tokenFor('owner.one');
     await ctx.app.inject({ method: 'PUT', url: `/api/users/${ctx.keeper.id}/permissions`, headers: owner, payload: { overrides: [{ code: 'supplier.view', effect: 'GRANT' }] } });
     const read = await ctx.app.inject({ method: 'GET', url: `/api/users/${ctx.keeper.id}/permissions`, headers: owner });
-    expect(read.json()).toEqual({ user_id: ctx.keeper.id, role: 'STORE_KEEPER', role_permissions: [], overrides: [{ code: 'supplier.view', effect: 'GRANT' }], effective: ['supplier.view'] });
+    expect(read.json()).toEqual({ user_id: ctx.keeper.id, role: 'STORE_KEEPER', custom_role: null, role_permissions: [], overrides: [{ code: 'supplier.view', effect: 'GRANT' }], effective: ['supplier.view'] });
     const keeper = await ctx.tokenFor('keeper.one');
     const login = await ctx.app.inject({ method: 'POST', url: '/api/auth/login', payload: { username: 'keeper.one', password: PASSWORD } });
     expect(login.json().user.permissions).toEqual(['supplier.view']);
@@ -944,7 +944,7 @@ describe('GET/PUT /api/users/:id/permissions', () => {
     const ctx = await setup();
     const owner = await ctx.tokenFor('owner.one');
     const read = await ctx.app.inject({ method: 'GET', url: `/api/users/${ctx.owner.id}/permissions`, headers: owner });
-    expect(read.json()).toEqual({ user_id: ctx.owner.id, role: 'OWNER', role_permissions: ADR_ORDER, overrides: [], effective: ADR_ORDER });
+    expect(read.json()).toEqual({ user_id: ctx.owner.id, role: 'OWNER', custom_role: null, role_permissions: ADR_ORDER, overrides: [], effective: ADR_ORDER });
     const put = await ctx.app.inject({ method: 'PUT', url: `/api/users/${ctx.owner.id}/permissions`, headers: owner, payload: { overrides: [{ code: 'item.view', effect: 'DENY' }] } });
     expect(put.statusCode).toBe(409);
     expect(put.json().error).toBe('OWNER_PERMISSIONS_FIXED');
