@@ -322,6 +322,14 @@ export class InMemoryIdentityRepository implements IdentityRepository {
         };
       });
   }
+  async listAllActiveSessions(now: Date) {
+    const lists = await Promise.all([...this.users.values()].map(async stored => {
+      const { id, display_name, role, custom_role_id, custom_role_name } = this.withLocationName(stored);
+      const user = { id, display_name, role, custom_role_id, custom_role_name };
+      return (await this.listActiveSessions(id, now)).map(session => ({ session, user }));
+    }));
+    return lists.flat().sort((a, b) => b.session.last_used_at.getTime() - a.session.last_used_at.getTime());
+  }
   async listUsersWithPermission(branchId: string, code: string) {
     return [...this.users.values()]
       .filter(u => u.active && u.branch_id === branchId)

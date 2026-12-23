@@ -67,6 +67,12 @@ export interface SessionListRow {
   absolute_expires_at: Date;
 }
 
+/** A login with the person it belongs to (Mahir 7.3). */
+export interface SessionWithUser {
+  session: SessionListRow;
+  user: Pick<UserRecord, 'id' | 'display_name' | 'role' | 'custom_role_id' | 'custom_role_name'>;
+}
+
 /** The standard lifetimes an approval phone falls back to. */
 export interface StandardLifetimes { idleMinutes: number; maxHours: number }
 
@@ -270,6 +276,8 @@ export interface IdentityRepository {
   endApprovalPhone(sessionId: string, reason: ApprovalPhoneEndReason, now: Date, standard: StandardLifetimes): Promise<boolean>;
   /** The user's active (unrevoked, unexpired) sessions with their push device. */
   listActiveSessions(userId: string, now: Date): Promise<SessionListRow[]>;
+  /** The same logins of every user, last used first; the number of queries does not depend on how many there are. */
+  listAllActiveSessions(now: Date): Promise<SessionWithUser[]>;
 }
 
 export type { SessionDevice };
