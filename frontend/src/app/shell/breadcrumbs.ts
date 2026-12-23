@@ -66,6 +66,8 @@ export function getBreadcrumb(pathname: string): Breadcrumb {
   if (pathname === '/admin/permissions') {
     return { title: 'Roles & permissions', crumbs: ['Administration', 'Roles & permissions'] };
   }
+  // Mahir 7.3.
+  if (pathname === '/admin/devices') return { title: 'Devices and logins', crumbs: ['Administration', 'Devices and logins'] };
   // Mahir 7.1 (mahir-7.1-custom-roles-contract 7).
   if (pathname === '/admin/permissions/compare') {
     return { title: 'Compare all roles', crumbs: ['Administration', 'Roles & permissions', 'Compare all roles'] };

@@ -242,7 +242,8 @@ describe('Sidebar visibility by permission (Identity 1B)', () => {
     expect(screen.queryByRole('link', { name: 'Roles & permissions' })).not.toBeInTheDocument();
     unmount();
     renderWith(['users.manage']);
-    expect(linkNames()).toEqual(['Users', 'Roles & permissions']);
+    expect(linkNames()).toEqual(['Users', 'Roles & permissions', 'Devices and logins']);
+    expect(screen.getByRole('link', { name: 'Devices and logins' })).toHaveAttribute('href', '/admin/devices');
     expect(screen.getByRole('link', { name: 'Roles & permissions' })).toHaveAttribute('href', '/admin/permissions');
   });
 
