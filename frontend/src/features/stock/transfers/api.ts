@@ -1,4 +1,4 @@
-import { apiClient } from '../../../lib/api-client';
+import { apiClient, downloadCsv } from '../../../lib/api-client';
 import { getPage, queryString, type PageResult } from '../../../lib/paging';
 import type {
   StockTransfer,
@@ -7,6 +7,10 @@ import type {
   StockTransferReceiveInput,
   StockTransferStatusCounts,
   StockTransferSummary,
+  TransferItemRow,
+  TransferPairRow,
+  TransferView,
+  TransferViewFilters,
 } from './types';
 
 export { listTransfers } from '../api';
@@ -46,4 +50,19 @@ export function receiveTransfer(id: string, input: StockTransferReceiveInput): P
 /** `POST /api/inventory/transfers/:id/cancel` — only while in transit; stock returns to the source (transfer.cancel). */
 export function cancelTransfer(id: string, reason: string): Promise<StockTransfer> {
   return apiClient.post<StockTransfer>(`${transferPath(id)}/cancel`, { reason });
+}
+
+/** Mahir 4.5 (issuance contract 4.1b): sent / received / in transit / cancelled per item and route (transfer.view). */
+export function listTransfersByItem(filters: TransferViewFilters): Promise<TransferItemRow[]> {
+  return apiClient.get<TransferItemRow[]>(`${TRANSFERS_PATH}/by-item${queryString({ ...filters })}`);
+}
+
+/** Mahir 4.5 (issuance contract 4.1c): transfer counts per department pair (transfer.view). */
+export function listTransfersByPair(filters: TransferViewFilters): Promise<TransferPairRow[]> {
+  return apiClient.get<TransferPairRow[]>(`${TRANSFERS_PATH}/by-pair${queryString({ ...filters })}`);
+}
+
+/** `GET /api/inventory/transfers/export.csv?view=…` — the view on screen with the same filters. */
+export function downloadTransfersCsv(view: TransferView, filters: TransferViewFilters & { origin?: string }): Promise<{ blob: Blob; filename: string }> {
+  return downloadCsv(`${TRANSFERS_PATH}/export.csv${queryString({ view, ...filters })}`, `stock-transfers-${view}.csv`);
 }

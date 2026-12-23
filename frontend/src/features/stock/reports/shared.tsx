@@ -69,6 +69,8 @@ export function formatSignedMoney(value: string): string {
 
 export function describeReportError(error: unknown): string {
   if (error instanceof ApiError && error.code === 'STOCK_REPORT_TOO_LARGE') return 'Report bohat bari hai. Filter laga kar dobara dekhen.';
+  if (error instanceof ApiError && error.code === 'ISSUANCE_EXPORT_TOO_LARGE') return 'CSV bohat bari hai. Filter ya tareekh chhoti kar ke dobara banayen.';
+  if (error instanceof ApiError && error.code === 'DATE_RANGE_INVALID') return 'Tareekh theek nahi: pehla din aakhri se pehle, aaj tak, zyada se zyada 366 din.';
   if (error instanceof ApiError && error.code === 'LOCATION_NOT_FOUND') return 'This location is not one you can see. Choose another location.';
   if (error instanceof ApiError && error.code === 'VALIDATION_ERROR') return error.issues?.[0]?.message ?? error.message;
   return describeStockError(error);
@@ -77,8 +79,8 @@ export function describeReportError(error: unknown): string {
 interface ReportActionsProps {
   disabled: boolean;
   download: () => Promise<{ blob: Blob; filename: string }>;
-  /** The printed page: heading, one line about the filters, the table. */
-  print: { title: string; about: string; table: ReactNode };
+  /** The printed page: heading, one line about the filters, the table. Absent: CSV only (Mahir 4.5 transfers, pending). */
+  print?: { title: string; about: string; table: ReactNode };
 }
 
 /** CSV (Excel) and Print / PDF (the browser's print, PKQ-130) of a report. */
@@ -104,10 +106,12 @@ export function ReportActions({ disabled, download, print }: ReportActionsProps)
       <Button variant="secondary" size="sm" onClick={() => void exportCsv()} loading={downloading} disabled={disabled}>
         <DownloadIcon className="h-4 w-4" /> CSV (Excel)
       </Button>
-      <Button variant="secondary" size="sm" onClick={() => setPrintedAt(new Date().toISOString())} disabled={disabled}>
-        <PrinterIcon className="h-4 w-4" /> Print / PDF
-      </Button>
-      {printedAt ? (
+      {print ? (
+        <Button variant="secondary" size="sm" onClick={() => setPrintedAt(new Date().toISOString())} disabled={disabled}>
+          <PrinterIcon className="h-4 w-4" /> Print / PDF
+        </Button>
+      ) : null}
+      {print && printedAt ? (
         <A4Print onDone={donePrinting}>
           <h1 style={{ fontSize: '14px', fontWeight: 800 }}>{print.title}</h1>
           <p>

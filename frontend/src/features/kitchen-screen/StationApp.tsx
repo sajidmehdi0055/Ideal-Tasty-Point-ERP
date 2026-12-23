@@ -6,6 +6,7 @@ import { startNotificationStream, type StreamController, type StreamStatus } fro
 import { ConnectionDot, NotConnectedBar, useNotConnected } from './ConnectionBar';
 import { KdsBoardView } from './KdsBoardView';
 import { KDS_TEXT } from './messages';
+import { MyStock } from './MyStock';
 import { isSoundEnabled, setSoundEnabled, unlockSound } from './sound';
 import { forgetStationScreen, rememberStationScreen } from './station-gate';
 import { KDS_SPARE_TOPIC, KDS_TICKET_TOPIC, useKdsBoard } from './use-kds-board';
@@ -163,6 +164,9 @@ export function StationApp() {
   const departmentName = user?.pos_department?.name ?? user?.display_name ?? 'Kitchen screen';
   const [streamStatus, setStreamStatus] = useState<StreamStatus>('connecting');
   const [started, setStarted] = useState(false);
+  // Mahir 4.5 (issuance contract 4.4): Orders stays the first tab; "Mera stock" for the station's own department.
+  const [tab, setTab] = useState<'orders' | 'stock'>('orders');
+  const canSeeStock = user?.role === 'STATION' && Boolean(user.pos_department) && can(user, 'kds.ticket.view');
   const board = useKdsBoard({ departmentId: user?.pos_department?.id ?? null, autoLoad: false, askDepartment: false });
   const { reload } = board;
   const live = streamStatus === 'live';
@@ -253,13 +257,34 @@ export function StationApp() {
     <div className="flex min-h-screen flex-col bg-canvas-muted text-ink" data-testid="station-app">
       <header className="flex flex-wrap items-center gap-3 border-b border-line bg-canvas px-3 py-1">
         <HoldToSignOut name={departmentName} onSignOut={signOut} />
+        {canSeeStock ? (
+          <div role="tablist" aria-label="Station" className="flex gap-1">
+            {(
+              [
+                ['orders', 'Orders'],
+                ['stock', 'Mera stock'],
+              ] as const
+            ).map(([key, text]) => (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={tab === key}
+                onClick={() => setTab(key)}
+                className={`min-h-[52px] rounded-control px-4 text-[18px] font-bold ${tab === key ? 'bg-primary-50 text-info-700' : 'text-ink-secondary'}`}
+              >
+                {text}
+              </button>
+            ))}
+          </div>
+        ) : null}
         <span className="flex-1" />
         <ConnectionDot live={live} />
         <SoundToggle key={started ? 'started' : 'not-started'} />
       </header>
       <NotConnectedBar show={notConnected} />
       <main className="flex min-h-0 flex-1 flex-col">
-        <KdsBoardView controller={board} canAct={can(user, 'kds.ticket.ready')} showDepartment={false} />
+        {tab === 'stock' && canSeeStock ? <MyStock /> : <KdsBoardView controller={board} canAct={can(user, 'kds.ticket.ready')} showDepartment={false} />}
       </main>
       {started ? null : <StartOverlay onStart={start} />}
     </div>

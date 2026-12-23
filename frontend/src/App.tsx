@@ -88,6 +88,9 @@ function SignedInApp() {
           <Route path="/stock/negative" element={<Screens.MinusStockPage />} />
           <Route path="/stock/demands" element={<Screens.DemandsPage />} />
           <Route path="/stock/demands/:id" element={<Screens.DemandDetailPage />} />
+          {/* Mahir 4.5 (docs/engineering/mahir-4.5-issuance-contract.md 4.2, 4.3). */}
+          <Route path="/stock/pending" element={<Screens.PendingLinesPage />} />
+          <Route path="/stock/department-stock" element={<Screens.DepartmentStockPage />} />
           <Route path="/stock/counts" element={<Screens.StockCountsPage />} />
           <Route path="/stock/counts/:id" element={<Screens.StockCountPage />} />
           {/* RCP-1 / PRD-0 (docs/engineering/rcp-1-prd-0-contract.md 12). */}

@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { Button } from '../../../design-system/components';
 import { DataCell, DataRow, DataTable, type ColumnDef, type TableSettings } from '../../../design-system/data-table';
 import { ArrowRightIcon } from '../../../design-system/icons';
-import { formatDateTime } from '../../../lib/format';
+import { formatDateTime, formatTime } from '../../../lib/format';
 import { ActionMenu, type ActionMenuItem } from '../components/ActionMenu';
 import { TransferStatusBadge } from './TransferStatusBadge';
 import type { StockTransferSummary } from './types';
@@ -12,20 +12,51 @@ import type { StockTransferSummary } from './types';
  * Minimums fit "TRF-000006" and the widest status badge at 1024 px; the date columns shrink and wrap instead.
  */
 export const TRANSFER_COLUMNS: readonly ColumnDef[] = [
-  { id: 'number', label: 'Transfer', required: true, minWidth: 128, defaultWidth: 130 },
-  { id: 'from', label: 'From', minWidth: 100 },
-  { id: 'to', label: 'To', minWidth: 100, defaultWidth: 200 },
-  { id: 'lines', label: 'Lines', minWidth: 64, defaultWidth: 76, align: 'right' },
+  { id: 'number', label: 'Number', required: true, minWidth: 128, defaultWidth: 130 },
+  { id: 'from', label: 'Kahan se', minWidth: 100 },
+  { id: 'to', label: 'Kahan', minWidth: 100, defaultWidth: 180 },
+  { id: 'lines', label: 'Items', minWidth: 64, defaultWidth: 76, align: 'right' },
   // ADR-0019 D-03: the kitchen demand a transfer was sent from ("—" for a direct transfer).
   { id: 'demand', label: 'Demand', minWidth: 100, defaultWidth: 120 },
-  { id: 'status', label: 'Status', minWidth: 132, defaultWidth: 132 },
-  { id: 'sent', label: 'Sent', minWidth: 108, defaultWidth: 160 },
-  { id: 'updated', label: 'Received / cancelled', minWidth: 108, defaultWidth: 170 },
+  // Mahir 4.5 (issuance contract 4.1a, design Main).
+  { id: 'by', label: 'Kis ne bheja', minWidth: 100, defaultWidth: 140 },
+  { id: 'status', label: 'Halat', minWidth: 140, defaultWidth: 160 },
+  { id: 'sent', label: 'Bheja', minWidth: 108, defaultWidth: 150 },
+  { id: 'updated', label: 'Mila / radd', minWidth: 108, defaultWidth: 150 },
   { id: 'actions', label: 'Actions', required: true, minWidth: 150, defaultWidth: 170, align: 'right', resizable: false, hideLabel: true },
 ];
 
 /** Without transfer.receive and transfer.cancel there are no row actions, so no Actions column (the number opens the detail). */
 export const TRANSFER_COLUMNS_READ_ONLY: readonly ColumnDef[] = TRANSFER_COLUMNS.filter(column => column.id !== 'actions');
+
+/** "50 min se" / "3 ghante se" / "2 din se": how long a transfer has been in transit (design Main). */
+export function inTransitFor(createdAt: string, now: Date = new Date()): string {
+  const minutes = Math.max(0, Math.floor((now.getTime() - Date.parse(createdAt)) / 60_000));
+  if (minutes < 60) return `${minutes} min se`;
+  if (minutes < 24 * 60) return `${Math.floor(minutes / 60)} ghante se`;
+  return `${Math.floor(minutes / (24 * 60))} din se`;
+}
+
+/** The line under the status: in transit since, received at, or the cancel reason (contract 4.1a fields). */
+function statusNote(transfer: StockTransferSummary): string | null {
+  if (transfer.status === 'SENT') return inTransitFor(transfer.created_at);
+  if (transfer.status === 'RECEIVED') return transfer.settled_at ? formatTime(transfer.settled_at) : null;
+  return transfer.status_reason ?? null;
+}
+
+function StatusCell({ transfer }: { transfer: StockTransferSummary }) {
+  const note = statusNote(transfer);
+  return (
+    <span className="flex flex-col items-start gap-0.5">
+      <TransferStatusBadge status={transfer.status} />
+      {note ? (
+        <span className="max-w-full truncate text-[11.5px] text-ink-muted" title={note}>
+          {note}
+        </span>
+      ) : null}
+    </span>
+  );
+}
 
 export interface TransferRowActions {
   canReceive: boolean;
@@ -83,9 +114,14 @@ export function TransfersTable({ settings, rows, label, ...actions }: TransfersL
               {transfer.requisition_number ?? '—'}
             </DataCell>
           ),
+          by: (
+            <DataCell key="by" className={transfer.created_by_name ? 'font-medium' : 'text-ink-muted'}>
+              {transfer.created_by_name ?? '—'}
+            </DataCell>
+          ),
           status: (
-            <DataCell key="status">
-              <TransferStatusBadge status={transfer.status} />
+            <DataCell key="status" wrap className="py-1.5">
+              <StatusCell transfer={transfer} />
             </DataCell>
           ),
           sent: (

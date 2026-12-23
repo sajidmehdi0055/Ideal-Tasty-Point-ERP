@@ -30,6 +30,8 @@ export function getBreadcrumb(pathname: string): Breadcrumb {
   if (pathname === '/stock/negative') return { title: 'Minus stock', crumbs: ['Stock', 'Minus stock'] };
   if (pathname === '/stock/demands') return { title: 'Kitchen demands', crumbs: ['Stock', 'Kitchen demands'] };
   if (/^\/stock\/demands\/[^/]+$/.test(pathname)) return { title: 'Demand', crumbs: ['Stock', 'Kitchen demands', 'Demand'] };
+  if (pathname === '/stock/pending') return { title: 'Abhi bhejna hai', crumbs: ['Stock', 'Abhi bhejna hai'] };
+  if (pathname === '/stock/department-stock') return { title: 'Department ka stock', crumbs: ['Stock', 'Department ka stock'] };
   if (pathname === '/stock/counts') return { title: 'Stock counts', crumbs: ['Stock', 'Stock counts'] };
   if (/^\/stock\/counts\/[^/]+$/.test(pathname)) return { title: 'Stock count', crumbs: ['Stock', 'Stock counts', 'Stock count'] };
   // RCP-1 / PRD-0 (rcp-1-prd-0-contract 12).
