@@ -6,6 +6,18 @@ import {
 } from '../domain/requisition.js';
 import type { RequisitionRepository } from './requisition-repository.js';
 import { PAGE_DEFAULT_LIMIT } from '../domain/paging.js';
+import { csvFile, num, text, type Cell } from '../../platform/text/csv.js';
+import { pendingLinesQuerySchema, type PendingLine } from '../domain/issuance.js';
+import { refuseLargeExport } from './issuance-service.js';
+
+const PENDING_CSV = ['demand_number', 'demand_time', 'kitchen', 'line_no', 'item_code', 'item_name', 'unit', 'requested', 'allowed', 'sent',
+  'closed', 'pending'] as const;
+const karachiTime = (iso: string) => new Date(iso).toLocaleString('sv-SE', { timeZone: 'Asia/Karachi' });
+const pendingCells = (row: PendingLine, withStock: boolean): Cell[] => [
+  text(row.requisition_number), text(karachiTime(row.requisition_created_at)), text(row.kitchen_location_name), num(row.line_no),
+  text(row.item_code), text(row.item_name), text(row.base_uom), num(row.requested_quantity), num(row.allowed_quantity), num(row.sent_quantity),
+  num(row.closed_quantity), num(row.pending_quantity), ...(withStock ? [num(row.source_on_hand)] : []),
+];
 
 /**
  * P1b: the name of the phone an approval came from is shown only to people who manage users (Owner);
@@ -37,6 +49,23 @@ export class RequisitionService {
     if (!wantSummary) return { page, summary: null };
     if (!this.repository.counts) throw new Error('Demand counts are not available in this repository');
     return { page, summary: await this.repository.counts(auth) };
+  }
+
+  /** Mahir 4.5 (4.2) "Abhi bhejna hai": requisition.view; source_on_hand only with stock.view and a source (else null). */
+  async pendingLines(query: unknown, context: unknown): Promise<PendingLine[]> {
+    const auth = requirePermission(context, 'requisition.view');
+    const parsed = pendingLinesQuerySchema.parse(query ?? {});
+    if (!this.repository.pendingLines) throw new Error('Pending demand lines are not available in this repository');
+    return this.repository.pendingLines(parsed, hasPermission(auth, 'stock.view'), auth);
+  }
+
+  /** The same rows as CSV (same filters and permission); the source column only when source_on_hand is shown. */
+  async pendingLinesCsv(query: unknown, context: unknown): Promise<{ filename: string; body: string }> {
+    const rows = await this.pendingLines(query, context);
+    refuseLargeExport(rows.length);
+    const withStock = hasPermission(requireAuthenticated(context), 'stock.view') && pendingLinesQuerySchema.parse(query ?? {}).source_location_id !== undefined;
+    const columns = withStock ? [...PENDING_CSV, 'source_on_hand'] : PENDING_CSV;
+    return { filename: 'pending-demand-lines.csv', body: csvFile(columns, rows.map(row => pendingCells(row, withStock))) };
   }
 
   async get(id: unknown, context: unknown) {
