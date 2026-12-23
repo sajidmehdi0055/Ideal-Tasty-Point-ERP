@@ -1,5 +1,26 @@
 # Handoff Archive
 
+## Mahir slice 6.4 Ingredient usage and Recipe mein kahan — fast-forwarded to main 8ebe91c
+
+Date: 2026-12-21 (night, owner instruction PKQ-170: design per Mahir without waiting for an OK; merge and push after review). Branch `feat/mahir-6.4-ingredient-usage`: design https://claude.ai/artifact/MAXHuhgaY6EL1TcRYVyCpd → Architect contract ceb03ff (reads POS data only through `pos_menu_recipe_target`) → open questions PKQ-171..176 with DEFAULTs (3c1f80a) → build 017337f → Master: dish rows at most 31 days for speed (327cb25) → main merged c104d94 → combined review FAIL (stale ERROR-CODES.md) → fixes 8ebe91c → re-check PASS.
+
+## What
+
+- Backend: GET /api/inventory/reports/ingredient-usage (+ /export.csv) per kitchen: aaya (net), recipe se laga (sales and batch making), zaya, ginti ka farq (count part), bacha / kami = closing − opening, Rs; per dish rows from the stored sale consumption and recipe version (at most 31 days); GET /api/inventory/reports/ingredient-where-used (+ /export.csv): recipes in force using an item and how many sold (recipe.view). recipe-sql.ts recipesUsingItem; shared range helper.
+- Frontend: Stock reports tabs "Ingredient usage" and "Recipe mein kahan"; shared formatSignedMoney (negative Rs grouped) also used by the 6.2 Stock report; ItemPicker optional label.
+- Docs: contract docs/engineering/mahir-6.4-ingredient-usage-contract.md; screen list 6.4; PKQ-171..176 (OPEN, DEFAULT built); ERROR-CODES.md regenerated.
+
+## Verification and review
+
+Combined QA + Security reviewer (Claude, same provider) on c104d94: numbers on a random ledger with real POS sales, take-backs, two recipe versions, add-on sharing, batch, counts and transfers all matched; security (permissions, Kitchen scope, other branch, strict queries, limits, CSV guard, POS read only through the allowed view) passed; one BLOCKER (stale generated doc) and 3 MINOR. Fixes re-checked PASS on 8ebe91c with full suites: backend unit 1540, integration 1266; frontend 2091; typecheck, lint, build; dev identity absent. PostgreSQL 16, not 17.
+
+## Notes / later
+
+- Speed with a year of sales: report without dishes 31 days ~0.4 s, 366 days ~2.2 s; with dishes 31 days 2.6–4.7 s on the loaded build machine. A longer dish range needs an index on the ledger-to-sale link (migration, later slice if wanted).
+- The order type of each sale is not shown (needs a POS view = migration; PKQ-174). "Is arse mein bike" for an order-type-limited recipe line also counts sales whose order type skipped that line.
+- StockValuePage still uses formatMoney (no negative values expected there).
+- Next (PKQ-170): 6.7 Purchase reports (review passed with notes, re-check after this merge); 6.3 Daily movement reviewed, not merged (owner looks); 6.5 design and questions PKQ-181..184 only.
+
 ## Mahir slice 6.2 Stock report — fast-forwarded to main 4aad873
 
 Date: 2026-12-21. Branch `feat/mahir-6.2-stock-report`: design https://claude.ai/artifact/UpDGA7nWte43UepVrUPET3 → owner OK PKQ-169 ("ok next") → contract + build → combined review PASS WITH NOTES on 47ea5b2 → fixes 4aad873 (transfers net out across locations, paisa note, header alignment; PKQ-170 recorded). Authority: ERP-ROADMAP 4a Phase 6; small display-only slice (AGENTS.md Lean slice rules); merge and push by owner night instruction PKQ-170.

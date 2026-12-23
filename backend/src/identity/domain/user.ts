@@ -44,18 +44,23 @@ export const changePasswordSchema = z.object({
 export const createUserSchema = z.object({
   username: usernameSchema,
   display_name: displayNameSchema,
-  role: z.enum(ASSIGNABLE_ROLES),
+  /** Required without custom_role_id; with one the server takes its base, and a role sent too must equal it. */
+  role: z.enum(ASSIGNABLE_ROLES).optional(),
+  /** Mahir 7.1: a custom role (null = not sent). */
+  custom_role_id: z.uuid().nullable().optional(),
   branch_id: branchIdSchema.optional(),
   /** ADR-0019 D-02: required for KITCHEN, refused for other roles (null = not sent). */
   kitchen_location_id: z.uuid().nullable().optional(),
   /** ADR-0023 D-01: required for STATION, refused for other roles (null = not sent). */
   pos_department_id: z.uuid().nullable().optional(),
   temporary_password: passwordFieldSchema,
-}).strict();
+}).strict().refine(value => value.role !== undefined || typeof value.custom_role_id === 'string', { path: ['role'], message: 'Choose a role' });
 
 export const patchUserSchema = z.object({
   display_name: displayNameSchema.optional(),
   role: z.enum(ASSIGNABLE_ROLES).optional(),
+  /** Mahir 7.1: a custom role (the server sets `role` to its base); null = back to the built-in role. */
+  custom_role_id: z.uuid().nullable().optional(),
   active: z.boolean().optional(),
   /** ADR-0019 D-02: the Kitchen user's kitchen; null is only meaningful for a non-Kitchen role (no link). */
   kitchen_location_id: z.uuid().nullable().optional(),
@@ -84,6 +89,10 @@ export interface UserRecord {
   pos_department_id: string | null;
   /** Name of that department (read-only, joined). */
   pos_department_name: string | null;
+  /** Mahir 7.1: the custom role whose permission list applies; `role` is its base. Null = the built-in role itself. */
+  custom_role_id: string | null;
+  /** Name of that role (read-only, joined). */
+  custom_role_name: string | null;
   password_hash: string;
   must_change_password: boolean;
   active: boolean;
@@ -106,6 +115,8 @@ export interface UserBasics {
   kitchen_location: { id: string; name: string } | null;
   /** ADR-0023 D-01 (pos-2-contract.md 5.4): a department screen's department, null for every other role. */
   pos_department: { id: string; name: string } | null;
+  /** Mahir 7.1: null for a user of a built-in role; `role` is then the kind of login (the base). */
+  custom_role: { id: string; name: string } | null;
   must_change_password: boolean;
 }
 
@@ -128,12 +139,17 @@ export interface LoginResult {
   user: CurrentUser;
 }
 
+export function customRoleOf(user: Pick<UserRecord, 'custom_role_id' | 'custom_role_name'>): { id: string; name: string } | null {
+  return user.custom_role_id ? { id: user.custom_role_id, name: user.custom_role_name ?? '' } : null;
+}
+
 function toUserBasics(user: UserRecord): UserBasics {
   return {
     id: user.id, username: user.username, display_name: user.display_name, role: user.role,
     branch_id: user.branch_id,
     kitchen_location: user.kitchen_location_id ? { id: user.kitchen_location_id, name: user.kitchen_location_name ?? '' } : null,
     pos_department: user.pos_department_id ? { id: user.pos_department_id, name: user.pos_department_name ?? '' } : null,
+    custom_role: customRoleOf(user),
     must_change_password: user.must_change_password,
   };
 }

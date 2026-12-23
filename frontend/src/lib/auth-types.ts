@@ -31,6 +31,11 @@ export const ROLE_LABELS: Record<Role, string> = {
   PURCHASER: 'Purchaser',
 };
 
+/** The role as people know it: the custom role's name, else the built-in label (Mahir 7.1). */
+export function roleNameOf(user: { role: Role; custom_role?: { name: string } | null | undefined }): string {
+  return user.custom_role?.name ?? ROLE_LABELS[user.role];
+}
+
 /** A permission code from the ADR-0015 catalog, e.g. 'item.create'. */
 export type PermissionCode = string;
 
@@ -44,6 +49,8 @@ export interface CurrentUser {
   kitchen_location?: { id: string; name: string } | null;
   /** POS-2 5.4: the department a STATION ("Department screen") login belongs to; null for every other role (older servers: absent). */
   pos_department?: { id: string; name: string } | null;
+  /** Mahir 7.1: the custom role of this person; `role` is then the kind of login (its base). Null for a built-in role (older servers: absent). */
+  custom_role?: { id: string; name: string } | null;
   must_change_password: boolean;
   /** Effective permissions (Identity 1B): role permissions plus Allow, minus Block. Full catalog for an Owner. */
   permissions: PermissionCode[];

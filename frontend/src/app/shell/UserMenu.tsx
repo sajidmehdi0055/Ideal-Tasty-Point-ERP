@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { BellIcon, ChevronDownIcon, KeyRoundIcon, LogOutIcon } from '../../design-system/icons';
 import { useCurrentUser } from '../../lib/auth';
-import { ROLE_LABELS } from '../../lib/auth-types';
+import { roleNameOf } from '../../lib/auth-types';
 
 function initials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -23,7 +23,7 @@ interface UserMenuProps {
 export function UserMenu({ onChangePassword, onLogout }: UserMenuProps) {
   const user = useCurrentUser();
   const navigate = useNavigate();
-  const roleLabel = ROLE_LABELS[user.role];
+  const roleLabel = roleNameOf(user);
   const [open, setOpen] = useState(false);
   const menuId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -90,7 +90,7 @@ export function UserMenu({ onChangePassword, onLogout }: UserMenuProps) {
         </span>
         <span aria-hidden="true" className="hidden min-w-0 flex-col leading-tight md:flex">
           <span className="max-w-[180px] truncate text-[13px] font-semibold text-ink">{user.display_name}</span>
-          <span className="text-[11px] font-medium text-ink-muted">{roleLabel}</span>
+          <span className="max-w-[180px] truncate text-[11px] font-medium text-ink-muted">{roleLabel}</span>
         </span>
         <ChevronDownIcon aria-hidden="true" className="hidden h-4 w-4 text-ink-muted md:block" />
       </button>

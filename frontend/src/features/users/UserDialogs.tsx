@@ -3,6 +3,9 @@ import { Button, Input, Modal, Select, type SelectOption } from '../../design-sy
 import { CircleAlertIcon } from '../../design-system/icons';
 import { ApiError } from '../../lib/api-client';
 import { PASSWORD_MIN_LENGTH, ROLE_LABELS, ROLES, type Role } from '../../lib/auth-types';
+import { getPermissionMatrix } from '../permissions/api';
+import { describePermissionError } from '../permissions/messages';
+import type { CustomRoleEntry } from '../permissions/types';
 import { listLocations } from '../stock/api';
 import type { StockLocation } from '../stock/types';
 import { listStationDepartments } from './api';
@@ -100,6 +103,28 @@ const FIELD_NAMES = ['username', 'display_name', 'role', 'active', 'temporary_pa
 export const STATION_LOGIN_HINT =
   'One login per screen. It stays signed in until the screen signs out or an Owner ends it. Signing in with it on another device signs the first screen out.';
 
+/** Mahir 7.1: the custom roles, offered after the built-in ones. */
+type CustomRoleOptions = { status: 'loading' } | { status: 'error'; message: string } | { status: 'live'; roles: CustomRoleEntry[] };
+
+function useCustomRoles(needed: boolean): CustomRoleOptions {
+  const [state, setState] = useState<CustomRoleOptions>({ status: 'loading' });
+  useEffect(() => {
+    if (!needed) return;
+    let ignore = false;
+    getPermissionMatrix()
+      .then(matrix => {
+        if (!ignore) setState({ status: 'live', roles: (matrix.role_list ?? []).filter(entry => entry.kind === 'CUSTOM') });
+      })
+      .catch((error: unknown) => {
+        if (!ignore) setState({ status: 'error', message: describePermissionError(error) });
+      });
+    return () => {
+      ignore = true;
+    };
+  }, [needed]);
+  return state;
+}
+
 type DepartmentOptions = { status: 'loading' } | { status: 'error'; message: string } | { status: 'live'; departments: { id: string; name: string }[] };
 
 /** POS-2 11.5: the active POS departments a Department screen can belong to, loaded when the role is Department screen. */
@@ -174,6 +199,10 @@ function mapUserFormError(error: unknown): { fields: UserFieldErrors; form?: str
         return { fields: { pos_department_id: 'Choose the department whose tickets this screen shows.' } };
       case 'STATION_DEPARTMENT_INVALID':
         return { fields: { pos_department_id: 'Choose an active department of this branch (POS setup → Departments).' } };
+      case 'ROLE_INACTIVE':
+        return { fields: { role: 'This role is switched off. Choose an active role.' } };
+      case 'ROLE_NOT_FOUND':
+        return { fields: { role: 'This role no longer exists. Choose another one.' } };
       case 'CANNOT_CHANGE_SELF':
         return {
           fields: {},
@@ -209,7 +238,16 @@ export function UserFormDialog({ mode, user, isSelf = false, onCreate, onUpdate,
   const activeId = useId();
   const [username, setUsername] = useState(user?.username ?? '');
   const [displayName, setDisplayName] = useState(user?.display_name ?? '');
-  const [role, setRole] = useState<Role | ''>(user?.role ?? '');
+  // Mahir 7.1: a built-in role code or the id of a custom role. `role` is the kind of login: the base of a custom role.
+  const savedChoice = user ? (user.custom_role?.id ?? user.role) : '';
+  const [roleChoice, setRoleChoice] = useState<string>(savedChoice);
+  const customRoles = useCustomRoles(!isSelf);
+  const customRole = customRoles.status === 'live' ? customRoles.roles.find(entry => entry.key === roleChoice) : undefined;
+  let role: Role | '' = '';
+  if (isRole(roleChoice)) role = roleChoice;
+  else if (customRole) role = customRole.base_role;
+  else if (user && roleChoice === savedChoice) role = user.role;
+  const isCustomChoice = roleChoice !== '' && !isRole(roleChoice);
   const [active, setActive] = useState(user?.active ?? true);
   const [kitchenId, setKitchenId] = useState(user?.kitchen_location?.id ?? '');
   const kitchenOptions = useKitchenOptions(role === 'KITCHEN');
@@ -254,7 +292,9 @@ export function UserFormDialog({ mode, user, isSelf = false, onCreate, onUpdate,
     if (mode === 'edit' && user) {
       const display = displayName.trim();
       if (display !== user.display_name) patch = { ...patch, display_name: display };
-      if (!isSelf && role !== user.role) patch = { ...patch, role };
+      if (!isSelf && roleChoice !== savedChoice) {
+        patch = isCustomChoice ? { ...patch, custom_role_id: roleChoice } : { ...patch, role, ...(user.custom_role ? { custom_role_id: null } : {}) };
+      }
       if (!isSelf && active !== user.active) patch = { ...patch, active };
       if (role === 'KITCHEN' && kitchenId !== (user.kitchen_location?.id ?? '')) patch = { ...patch, kitchen_location_id: kitchenId };
       // POS-2 5.4: sent when the department changes, and with a change of role to Department screen.
@@ -273,7 +313,7 @@ export function UserFormDialog({ mode, user, isSelf = false, onCreate, onUpdate,
         await onCreate({
           username: username.trim(),
           display_name: displayName.trim(),
-          role,
+          ...(isCustomChoice ? { custom_role_id: roleChoice } : { role }),
           ...(role === 'KITCHEN' ? { kitchen_location_id: kitchenId } : {}),
           ...(role === 'STATION' ? { pos_department_id: departmentId } : {}),
           temporary_password: password,
@@ -293,10 +333,24 @@ export function UserFormDialog({ mode, user, isSelf = false, onCreate, onUpdate,
     mode === 'create'
       ? username !== '' || displayName.trim() !== '' || role !== '' || password !== '' || kitchenId !== '' || departmentId !== ''
       : displayName.trim() !== (user?.display_name ?? '') ||
-        role !== user?.role ||
+        roleChoice !== savedChoice ||
         active !== user?.active ||
         (role === 'KITCHEN' && kitchenId !== (user?.kitchen_location?.id ?? '')) ||
         (role === 'STATION' && departmentId !== (user?.pos_department?.id ?? ''));
+
+  const roleOptions: SelectOption[] = [...ROLE_OPTIONS];
+  if (customRoles.status === 'live') {
+    roleOptions.push(
+      ...customRoles.roles
+        .filter(entry => entry.active)
+        .map(entry => ({ value: entry.key, label: `${entry.name} (based on ${ROLE_LABELS[entry.base_role]})` })),
+    );
+  }
+  const currentCustom = user?.custom_role;
+  if (currentCustom && !roleOptions.some(option => option.value === currentCustom.id)) {
+    // Kept visible until changed: the list is still loading, or the role is switched off (an inactive person may keep it).
+    roleOptions.push({ value: currentCustom.id, label: customRoles.status === 'live' ? `${currentCustom.name} (switched off)` : currentCustom.name });
+  }
 
   let departmentSelectOptions: SelectOption[] = [];
   if (departmentOptions.status === 'live') {
@@ -390,11 +444,17 @@ export function UserFormDialog({ mode, user, isSelf = false, onCreate, onUpdate,
         <Select
           label="Role"
           placeholder="Choose a role"
-          options={ROLE_OPTIONS}
-          value={role}
-          onChange={event => setRole(isRole(event.target.value) ? event.target.value : '')}
+          options={roleOptions}
+          value={roleChoice}
+          onChange={event => setRoleChoice(event.target.value)}
           error={errors.role}
-          hint={isSelf ? "You can't change your own role." : undefined}
+          hint={
+            isSelf
+              ? "You can't change your own role."
+              : customRoles.status === 'error'
+                ? `Couldn't load the custom roles: ${customRoles.message}`
+                : undefined
+          }
           disabled={submitting || isSelf}
         />
 

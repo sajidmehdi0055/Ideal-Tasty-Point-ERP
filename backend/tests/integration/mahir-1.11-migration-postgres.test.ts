@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createHarness, uniq } from './helpers/pos2-harness.js';
 import { key, pos3, type Menu } from './helpers/pos3-fixtures.js';
+import { withCustomRoleColumns } from './helpers/custom-role-schema.js';
 import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeMigrateDownTo } from './helpers/migrate-cli.js';
 import { applyRuntimeGrants } from './helpers/runtime-grants.js';
 
@@ -176,10 +177,12 @@ describe(`migration ${MIGRATION}`, () => {
     expect(await shapes()).toEqual(widened);
 
     // Amendment 1: a BLACKLIST request (of any status; here withdrawn, no customer touched) refuses Down, which changes nothing.
-    const target = (await h.ok('Cashier', 'POST', '/api/pos/customers/counter', { name: uniq('Asked'), phone: nextPhone() })).json();
-    const request = await h.call('Cashier', 'PUT', `/api/pos/customers/${target.id}/blacklist`, { blacklisted: true, reason: 'Fake orders' });
-    expect(request.statusCode, request.body).toBe(202);
-    await h.ok('Cashier', 'POST', `/api/pos/approval-requests/${request.json().approval_request.id}/withdraw`, {}, 200);
+    await withCustomRoleColumns(h.admin, async () => {
+      const target = (await h.ok('Cashier', 'POST', '/api/pos/customers/counter', { name: uniq('Asked'), phone: nextPhone() })).json();
+      const request = await h.call('Cashier', 'PUT', `/api/pos/customers/${target.id}/blacklist`, { blacklisted: true, reason: 'Fake orders' });
+      expect(request.statusCode, request.body).toBe(202);
+      await h.ok('Cashier', 'POST', `/api/pos/approval-requests/${request.json().approval_request.id}/withdraw`, {}, 200);
+    });
     expect(await h.count(`SELECT count(*) AS n FROM pos_customer WHERE blacklist_reason IS NOT NULL OR blacklisted_by IS NOT NULL`)).toBe(0);
     await runAuthoritativeMigrateDownTo(url(), h.schema, MIGRATION);
     await expect(runAuthoritativeMigrateDown(url(), h.schema)).rejects.toMatchObject({
