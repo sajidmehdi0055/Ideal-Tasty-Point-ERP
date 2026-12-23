@@ -36,6 +36,7 @@ let logins: UserSessionRow[];
 let routes: Parameters<typeof stubServer>[0];
 let server: ReturnType<typeof stubServer>;
 const revoke = (user: string, session: string) => `POST /api/users/${user}/sessions/${session}/revoke`;
+const loginsOf = (user: string) => `GET /api/users/${user}/sessions`;
 const everywhere = (user: string) => `POST /api/users/${user}/revoke-sessions`;
 const lists = () => server.calls('GET', '/api/users/sessions').length;
 
@@ -94,7 +95,7 @@ describe('Devices and logins', () => {
   });
 
   it('on a narrow screen Notifications stands in the Device cell, so Actions stay in sight', async () => {
-    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(max-width: 1023px)', addEventListener: () => {}, removeEventListener: () => {} }));
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(max-width: 1099px)', addEventListener: () => {}, removeEventListener: () => {} }));
     await open();
     expect(screen.queryByRole('columnheader', { name: 'Notifications' })).not.toBeInTheDocument();
     expect(row('s-bilal-1').getByText('Notifications on')).toBeInTheDocument();
@@ -155,7 +156,9 @@ describe('Devices and logins', () => {
     expect(lists()).toBe(2);
   });
 
-  it('Sign out everywhere: says how many logins end, also those hidden by a filter', async () => {
+  it('Sign out everywhere: reads the logins again and names every one that ends, also one made after the list was read', async () => {
+    let answer: (response: Response) => void = () => {};
+    routes[loginsOf('u-bilal')] = () => new Promise<Response>(resolve => { answer = resolve; });
     routes[everywhere('u-bilal')] = () => {
       logins = LOGINS.filter(entry => entry.user.id !== 'u-bilal');
       return new Response(null, { status: 204 });
@@ -164,17 +167,29 @@ describe('Devices and logins', () => {
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Kind of device' }), 'Approval phones');
     await userEvent.click(row('s-bilal-1').getByRole('button', { name: 'Sign out Bilal Khan everywhere' }));
     const confirm = screen.getByRole('dialog', { name: 'Sign out Bilal Khan everywhere?' });
-    expect(confirm).toHaveTextContent("2 logins of Bilal Khan end now: Bilal's phone; Old tablet.");
+    // Not before he can see what ends.
+    expect(dialog().getByRole('button', { name: 'Sign out everywhere' })).toBeDisabled();
+    answer(jsonResponse([...LOGINS.slice(1, 3), login('s-bilal-3', ['u-bilal', 'Bilal Khan', 'MANAGER'])]));
+    await waitFor(() => expect(confirm).toHaveTextContent("3 logins of Bilal Khan end now: Bilal's phone; Old tablet; Windows, Chrome."));
     expect(confirm).not.toHaveTextContent('shift');
     await userEvent.click(dialog().getByRole('button', { name: 'Sign out everywhere' }));
     expect(await screen.findByText('Signed out everywhere')).toBeInTheDocument();
     await waitFor(() => expect(shownIds()).toEqual(['s-my-phone']));
   });
 
+  it('Sign out everywhere stays possible when the logins cannot be read; it claims no number', async () => {
+    routes[loginsOf('u-asad')] = () => errorResponse(500, 'INTERNAL_ERROR');
+    await open();
+    await userEvent.click(row('s-asad').getByRole('button', { name: 'Sign out Asad Ali everywhere' }));
+    await waitFor(() => expect(screen.getByRole('dialog')).toHaveTextContent('Every login of Asad Ali ends now.'));
+    expect(dialog().getByRole('button', { name: 'Sign out everywhere' })).toBeEnabled();
+  });
+
   it('a Department screen: must be signed in again on the spot', async () => {
+    routes[loginsOf('u-pizza')] = () => jsonResponse([LOGINS[6]]);
     await open();
     await userEvent.click(row('s-pizza').getByRole('button', { name: 'Sign out Pizza Screen everywhere' }));
-    expect(screen.getByRole('dialog')).toHaveTextContent('1 login of Pizza Screen ends now');
+    await waitFor(() => expect(screen.getByRole('dialog')).toHaveTextContent('1 login of Pizza Screen ends now'));
     expect(screen.getByRole('dialog')).toHaveTextContent('must be signed in again on the spot');
   });
 

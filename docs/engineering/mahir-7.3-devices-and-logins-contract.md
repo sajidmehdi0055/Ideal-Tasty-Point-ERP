@@ -22,7 +22,7 @@ Title "Devices and logins", under Administration in the side menu after Roles & 
 
 - Table as in the design: Person (name, role name), Device (name or browser, badge Approval phone / Department screen), Signed in, Last used, Notifications (On / Off), Actions. An expired login that still receives alerts keeps the badge of the user dialog.
 - Filters: search a person, role (built-in and custom), kind of device (All, Approval phones, Department screens). "n logins, m people" counts what is shown.
-- Actions: "Sign out" (this login) and "Sign out everywhere" (all logins of the person), each with a confirm that names the person and the device; everywhere also says how many logins end. A Department screen's confirm says it must be signed in again on the spot; a cashier's says an open shift stays open.
+- Actions: "Sign out" (this login) and "Sign out everywhere" (all logins of the person), each with a confirm that names the person and the device; everywhere also says how many logins end, read again when the dialog opens. A Department screen's confirm says it must be signed in again on the spot; a cashier's says an open shift stays open.
 - The current login shows "This device" and no "Sign out". On the Owner's own other logins only "Sign out" is offered, not "Sign out everywhere" (it would end the login he is using).
 - After a sign-out the list is read again. A login that ended meanwhile (404) is not an error. A refresh button; no automatic refresh.
 - Loading, empty and error states as on the other Administration screens. At 768 px without page overflow.

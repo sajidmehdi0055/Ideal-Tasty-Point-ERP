@@ -8,7 +8,7 @@ import { can, ROLE_LABELS, roleNameOf, ROLES } from '../../lib/auth-types';
 import { formatDate, formatDateTime, formatTime } from '../../lib/format';
 import { useMediaQuery } from '../../lib/use-media-query';
 import { ToolbarSelect } from '../stock/components/ToolbarSelect';
-import { endUserSession, listAllSessions, revokeUserSessions, type UserSessionRow } from './api';
+import { endUserSession, listAllSessions, listUserSessions, revokeUserSessions, type UserSessionRow, type UserSessionView } from './api';
 import { deviceNameOf, ExpiredLoginBadge, sessionEndText, SessionKindBadge } from './DevicesDialog';
 import { describeUsersError } from './messages';
 
@@ -21,7 +21,7 @@ const COLUMNS: readonly ColumnDef[] = [
   { id: 'actions', label: 'Actions', required: true, minWidth: 270, defaultWidth: 280, align: 'right', resizable: false },
 ];
 /** Here the six columns do not fit and Actions would be out of sight, so Notifications moves into the Device cell. */
-const NARROW_QUERY = '(max-width: 1023px)';
+const NARROW_QUERY = '(max-width: 1099px)';
 const NARROW_COLUMNS = COLUMNS.filter(column => column.id !== 'notifications');
 
 type Kind = 'ALL' | 'APPROVAL_PHONE' | 'STATION_SCREEN';
@@ -183,7 +183,6 @@ function DevicesContent({ ownId }: { ownId: string }) {
       {asking ? (
         <SignOutDialog
           asking={asking}
-          logins={sessions.filter(row => row.user.id === asking.row.user.id)}
           onDone={() => {
             setAsking(null);
             reload();
@@ -258,17 +257,26 @@ function SessionRow({ row, wide, own, onAsk }: { row: UserSessionRow; wide: bool
   );
 }
 
-function SignOutDialog({ asking: { row, everywhere }, logins, onDone, onClose }: {
+function SignOutDialog({ asking: { row, everywhere }, onDone, onClose }: {
   asking: Asking;
-  /** Every login of the person in the list, whatever the filters. */
-  logins: readonly UserSessionRow[];
   onDone: () => void;
   onClose: () => void;
 }) {
   const toast = useToast();
   const [submitting, setSubmitting] = useState(false);
   const [failure, setFailure] = useState<string>();
+  /** "Everywhere" names what really ends: read again now, because the list may be old. 'unknown' = that reading failed. */
+  const [fresh, setFresh] = useState<readonly UserSessionView[] | 'unknown'>();
   const { user } = row;
+  useEffect(() => {
+    if (!everywhere) return undefined;
+    let cancelled = false;
+    listUserSessions(user.id).then(
+      sessions => { if (!cancelled) setFresh(sessions); },
+      () => { if (!cancelled) setFresh('unknown'); },
+    );
+    return () => { cancelled = true; };
+  }, [everywhere, user.id]);
   const name = user.display_name;
   const device = deviceNameOf(row);
   const action = everywhere ? 'Sign out everywhere' : 'Sign out';
@@ -305,7 +313,7 @@ function SignOutDialog({ asking: { row, everywhere }, logins, onDone, onClose }:
           <Button variant="secondary" onClick={onClose} disabled={submitting}>
             Cancel
           </Button>
-          <Button variant="danger" onClick={() => void confirm()} loading={submitting}>
+          <Button variant="danger" onClick={() => void confirm()} loading={submitting} disabled={everywhere && fresh === undefined}>
             {action}
           </Button>
         </>
@@ -319,10 +327,18 @@ function SignOutDialog({ asking: { row, everywhere }, logins, onDone, onClose }:
           </p>
         ) : null}
         {everywhere ? (
-          <p>
-            {plural(logins.length, 'login', 'logins')} of <span className="font-semibold text-ink">{name}</span> {logins.length === 1 ? 'ends' : 'end'} now:{' '}
-            {logins.map(deviceNameOf).join('; ')}. Phone notifications stop there too.
-          </p>
+          fresh === undefined ? (
+            <p>Reading the logins of {name}…</p>
+          ) : fresh === 'unknown' ? (
+            <p>
+              Every login of <span className="font-semibold text-ink">{name}</span> ends now. Phone notifications stop there too. (How many could not be read.)
+            </p>
+          ) : (
+            <p>
+              {plural(fresh.length, 'login', 'logins')} of <span className="font-semibold text-ink">{name}</span> {fresh.length === 1 ? 'ends' : 'end'} now
+              {fresh.length > 0 ? `: ${fresh.map(deviceNameOf).join('; ')}` : ''}. Phone notifications stop there too.
+            </p>
+          )
         ) : (
           <p>
             <span className="font-semibold text-ink">{name}</span> is signed out on <span className="font-semibold text-ink">{device}</span> now, and its
