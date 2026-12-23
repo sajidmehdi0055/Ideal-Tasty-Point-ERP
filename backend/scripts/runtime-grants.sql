@@ -643,3 +643,10 @@ GRANT INSERT (id, name, description, base_role, created_by, updated_by), UPDATE 
 GRANT INSERT (custom_role_id, permission_code, granted_at, granted_by), DELETE ON custom_role_permission TO :"runtime_role";
 GRANT INSERT (role, changed_at, changed_by), UPDATE (changed_at, changed_by) ON role_permission_change TO :"runtime_role";
 GRANT INSERT (custom_role_id), UPDATE (custom_role_id) ON app_user TO :"runtime_role";
+-- Mahir parity slice 4.5 (migration 202612310430_inventory_station_stock_categories,
+-- docs/engineering/mahir-4.5-issuance-contract.md 3). Station category sets are insert-only versions. Stamped by the
+-- guard (no grant): created_role, created_at. No UPDATE, DELETE or TRUNCATE.
+GRANT SELECT ON station_stock_category_version, station_stock_category_line, station_stock_category_current TO :"runtime_role";
+GRANT INSERT (id, branch_id, pos_department_id, version_no, category_count, created_by, session_id)
+  ON station_stock_category_version TO :"runtime_role";
+GRANT INSERT (version_id, branch_id, item_category_id) ON station_stock_category_line TO :"runtime_role";
