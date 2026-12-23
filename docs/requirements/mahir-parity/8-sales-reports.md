@@ -73,3 +73,32 @@ Per order type: invoices, amount, tax, discount, service charge, sale. Covered b
 3. A shift belongs to one business day. A closed day's figures are as at its close.
 4. Department of a sold item: today's department, or the one at the time of the sale (items can move).
 5. Speed over long ranges is measured (ADR-0021) before the range limit is set.
+
+# Slice 8.2 — Sales by day, month, order type, shift, cashier, and bill
+
+Written 2026-12-23. Status: screen list and design (Design artifact "Phase 8.2: Sale report aur bill wise list design", https://claude.ai/artifact/PomgsYUD5bgNpCwpibjbSZ). **Not approved yet; no code before the owner's OK.** Source: section 9 of the [audit](mahir-screen-audit-2026-12-20.md); Mahir was signed out, so filters and columns are to be checked against its screens before the contract.
+
+| Mahir report | Ours in 8.2 |
+|---|---|
+| Date wise, date wise summary | Sale report, by "Din" |
+| Monthly summary | Sale report, by "Mahina" |
+| Order type wise | Sale report, by "Order type" |
+| Shift wise order type | Sale report, by "Shift", with its order type table |
+| Cashier wise | Sale report, by "Cashier" |
+| Invoice wise, all orders | Bill wise: list, filters, total of all pages. Orders not yet paid stay in the Counter's lists (Phase 2) |
+| Order type changed | Left out: the type of a placed order cannot be changed here |
+
+One screen with one choice replaces six reports; the columns are the same in each: orders, items, discount, delivery, tax, sale, average, cash, card / JazzCash, credit, not received. CSV and Print / PDF on both screens.
+
+Kept from 8.1 (PKQ-179): business day; `pos.report.view`; a cashier's or shift's sale is the bills paid in that shift; money with a rider is its own line; at most 31 days (by month: see Q-1).
+
+## Owner questions for 8.2
+
+- **Q-1** By month, may the report cover up to 12 months at once? Recommended: yes; the 31-day limit stays for the rest.
+- **Q-2** Is the design OK to start the code?
+
+## Points the contract must settle
+
+1. The figures of a day equal the day report's; a month equals the sum of its days. Twelve months cannot run the day report's statements per day: a measured way that gives the same figures is needed (ADR-0021), and any new table or migration needs the Architect.
+2. Bill wise shows no customer name or phone: readers with only `pos.report.view` have no customer right.
+3. Bill wise reuses the reading of the Done orders list where it can.
