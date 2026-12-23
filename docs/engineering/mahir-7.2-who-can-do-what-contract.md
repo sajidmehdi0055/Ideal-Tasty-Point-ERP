@@ -30,8 +30,8 @@ Title "Who can do what", crumbs Administration / Roles & permissions / Who can d
 | Has it, a personal Allow exists | Allowed for this person (also when the role has it too) |
 | Has it | Role: <custom role name, or built-in name> |
 | Not, a personal Block exists | Blocked for this person |
-| Not, in the role or allowed, but a needed code is missing | Off: needs "<label>" |
 | Not, and this kind of login can never hold it | Not possible for this role |
+| Not, in the role or allowed, but a needed code is missing | Off: needs "<label>" |
 | Not | Not in the role |
 
 - The counts in the summary use the same rule: "from the role" + "allowed personally" = permissions he has; "blocked personally" = Block rows of codes the role has or an Allow gives.

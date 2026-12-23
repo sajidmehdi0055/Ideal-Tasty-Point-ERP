@@ -37,7 +37,7 @@ const PEOPLE: PersonPermissions[] = [
   person('p-bilal', 'Bilal', 'CASHIER', { custom: 'Delivery Cashier', list: ['menu.view', 'pos.order.view', 'pos.order.create'],
     overrides: [['pos.order.view', 'DENY'], ['receipt.create', 'GRANT']], without: ['pos.order.view', 'pos.order.create'] }),
   person('p-imran', 'Imran', 'OWNER', { list: ALL_CODES }),
-  person('p-old', 'Old Login', 'PURCHASER', { list: [] }),
+  person('p-old', 'Old Login', 'PURCHASER', { list: [], overrides: [['item.create', 'GRANT']] }),
   person('p-screen', 'Pizza Screen', 'STATION'),
   person('p-tahir', 'Tahir', 'MANAGER'),
 ];
@@ -109,6 +109,7 @@ describe('Who can do what', () => {
     ['p-ayesha', 'purchase.return', 'No', 'Not possible for this role'],
     ['p-screen', 'menu.view', 'No', 'Not possible for this role'],
     ['p-old', 'menu.view', 'No', 'Not possible for this role'],
+    ['p-old', 'item.create', 'No', 'Not possible for this role'], // a stored Allow whose needed code is missing too
     ['p-ayesha', 'pos.discount.approve', 'No', 'Not in the role'],
   ])('%s, %s: %s, %s, in both views', async (id, code, yes, text) => {
     await open(`?person=${id}&permission=${code}`);

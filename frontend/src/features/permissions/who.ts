@@ -18,12 +18,13 @@ export function sourceOf(person: PersonPermissions, item: PermissionInfo, catalo
   const personal = person.overrides.find(override => override.code === item.code)?.effect;
   if (has) return { has, text: personal === 'GRANT' ? 'Allowed for this person' : `Role: ${roleNameOf(person)}` };
   if (personal === 'DENY') return { has, text: 'Blocked for this person' };
+  // A login of the removed Purchaser role never holds anything, whatever is stored; said before "needs", which would send the Owner to give
+  // a permission that changes nothing.
+  if (person.role === 'PURCHASER' || blockedFor(person.role, item)) return { has, text: 'Not possible for this role' };
   if (personal === 'GRANT' || person.role_permissions.includes(item.code)) {
     const missing = missingRequirements(item.code, new Set(person.effective), catalog);
     if (missing.length > 0) return { has, text: `Off: needs ${missing.map(code => `"${labelOf(code, catalog)}"`).join(', ')}` };
   }
-  // A login of the removed Purchaser role never holds anything, whatever is stored.
-  if (person.role === 'PURCHASER' || blockedFor(person.role, item)) return { has, text: 'Not possible for this role' };
   return { has, text: 'Not in the role' };
 }
 
