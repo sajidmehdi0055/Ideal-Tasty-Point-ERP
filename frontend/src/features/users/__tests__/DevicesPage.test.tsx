@@ -93,6 +93,16 @@ describe('Devices and logins', () => {
     expect(row('s-pizza').getAllByText('Department screen')).toHaveLength(2); // the role and the device
   });
 
+  it('on a narrow screen Notifications stands in the Device cell, so Actions stay in sight', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(max-width: 1023px)', addEventListener: () => {}, removeEventListener: () => {} }));
+    await open();
+    expect(screen.queryByRole('columnheader', { name: 'Notifications' })).not.toBeInTheDocument();
+    expect(row('s-bilal-1').getByText('Notifications on')).toBeInTheDocument();
+    expect(row('s-asad').getByText('Notifications off')).toBeInTheDocument();
+    expect(row('s-asad').getAllByRole('cell')).toHaveLength(screen.getAllByRole('columnheader').length);
+    expect(row('s-asad').getAllByRole('button')).toHaveLength(2);
+  });
+
   it('no way to end the current login: no button on it, and none "everywhere" on the own other login', async () => {
     await open();
     expect(row('s-me').getByText('This device')).toBeInTheDocument();

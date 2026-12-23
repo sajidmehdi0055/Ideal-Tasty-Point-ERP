@@ -6,6 +6,7 @@ import { ApiError } from '../../lib/api-client';
 import { useCurrentUser } from '../../lib/auth';
 import { can, ROLE_LABELS, roleNameOf, ROLES } from '../../lib/auth-types';
 import { formatDate, formatDateTime, formatTime } from '../../lib/format';
+import { useMediaQuery } from '../../lib/use-media-query';
 import { ToolbarSelect } from '../stock/components/ToolbarSelect';
 import { endUserSession, listAllSessions, revokeUserSessions, type UserSessionRow } from './api';
 import { deviceNameOf, ExpiredLoginBadge, sessionEndText, SessionKindBadge } from './DevicesDialog';
@@ -17,8 +18,11 @@ const COLUMNS: readonly ColumnDef[] = [
   { id: 'signed_in', label: 'Signed in', required: true, minWidth: 110, defaultWidth: 130 },
   { id: 'last_used', label: 'Last used', required: true, minWidth: 110, defaultWidth: 130 },
   { id: 'notifications', label: 'Notifications', required: true, minWidth: 125, defaultWidth: 135 },
-  { id: 'actions', label: 'Actions', required: true, minWidth: 250, defaultWidth: 260, align: 'right', resizable: false },
+  { id: 'actions', label: 'Actions', required: true, minWidth: 270, defaultWidth: 280, align: 'right', resizable: false },
 ];
+/** Here the six columns do not fit and Actions would be out of sight, so Notifications moves into the Device cell. */
+const NARROW_QUERY = '(max-width: 1023px)';
+const NARROW_COLUMNS = COLUMNS.filter(column => column.id !== 'notifications');
 
 type Kind = 'ALL' | 'APPROVAL_PHONE' | 'STATION_SCREEN';
 const KIND_OPTIONS: { value: Kind; label: string }[] = [
@@ -44,7 +48,8 @@ export function DevicesPage() {
 type Asking = { row: UserSessionRow; everywhere: boolean };
 
 function DevicesContent({ ownId }: { ownId: string }) {
-  const settings = useTableSettings('admin-devices', COLUMNS);
+  const wide = !useMediaQuery(NARROW_QUERY);
+  const settings = useTableSettings('admin-devices', wide ? COLUMNS : NARROW_COLUMNS);
   const [status, setStatus] = useState<'loading' | 'live' | 'error'>('loading');
   const [loadError, setLoadError] = useState('');
   const [reading, setReading] = useState(true);
@@ -123,7 +128,7 @@ function DevicesContent({ ownId }: { ownId: string }) {
     body = (
       <DataTable settings={settings} ariaLabel="Logins">
         {shown.map(row => (
-          <SessionRow key={row.id} row={row} own={row.user.id === ownId} onAsk={everywhere => setAsking({ row, everywhere })} />
+          <SessionRow key={row.id} row={row} wide={wide} own={row.user.id === ownId} onAsk={everywhere => setAsking({ row, everywhere })} />
         ))}
       </DataTable>
     );
@@ -140,7 +145,7 @@ function DevicesContent({ ownId }: { ownId: string }) {
           </Button>
         }
       />
-      <section aria-label="Devices and logins" className="overflow-hidden rounded-card border border-line bg-canvas shadow-card">
+      <section aria-label="Devices and logins" className="overflow-hidden rounded-card border max-lg:[&_td]:px-2.5! max-lg:[&_th]:px-2.5! border-line bg-canvas shadow-card">
         {status === 'live' ? (
           <DataTableToolbar
             start={
@@ -199,7 +204,7 @@ function TwoLines({ at }: { at: string }) {
   );
 }
 
-function SessionRow({ row, own, onAsk }: { row: UserSessionRow; own: boolean; onAsk: (everywhere: boolean) => void }) {
+function SessionRow({ row, wide, own, onAsk }: { row: UserSessionRow; wide: boolean; own: boolean; onAsk: (everywhere: boolean) => void }) {
   const name = row.user.display_name;
   return (
     <DataRow data-testid={`login-${row.id}`}>
@@ -210,21 +215,28 @@ function SessionRow({ row, own, onAsk }: { row: UserSessionRow; own: boolean; on
         </span>
       </DataCell>
       <DataCell wrap>
-        <span className="flex flex-wrap items-center gap-1.5 py-1 break-words" title={sessionEndText(row)}>
+        <span className="flex flex-wrap items-center gap-1.5 py-1 break-words [&>*]:whitespace-normal!" title={sessionEndText(row)}>
           {deviceNameOf(row)}
           <SessionKindBadge session={row} />
           <ExpiredLoginBadge session={row} />
+          {wide ? null : (
+            <Badge tone={row.push_on ? 'success' : 'neutral'} dot>
+              {row.push_on ? 'Notifications on' : 'Notifications off'}
+            </Badge>
+          )}
         </span>
       </DataCell>
       <DataCell className="text-ink-secondary!">
         <TwoLines at={row.created_at} />
       </DataCell>
       <DataCell className="text-ink-secondary!">{row.current ? 'Now' : <TwoLines at={row.last_used_at} />}</DataCell>
-      <DataCell>
-        <Badge tone={row.push_on ? 'success' : 'neutral'} dot>
-          {row.push_on ? 'On' : 'Off'}
-        </Badge>
-      </DataCell>
+      {wide ? (
+        <DataCell>
+          <Badge tone={row.push_on ? 'success' : 'neutral'} dot>
+            {row.push_on ? 'On' : 'Off'}
+          </Badge>
+        </DataCell>
+      ) : null}
       <DataCell align="right" wrap>
         {row.current ? (
           <span className="text-ink-muted">This device</span>
