@@ -1,0 +1,327 @@
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Button, NoAccessState } from '../../../design-system/components';
+import { DownloadIcon, PrinterIcon } from '../../../design-system/icons';
+import { useCurrentUser } from '../../../lib/auth';
+import { can, NO_PERMISSION_MESSAGE } from '../../../lib/auth-types';
+import { isValidCalendarDate, karachiToday } from '../../../lib/format';
+import { periodDays } from '../../stock/reports/periods';
+import { useCsvDownload } from '../../stock/reports/shared';
+import { listDays } from '../api';
+import { describePosError } from '../messages';
+import { A4Print } from './DayReportPage';
+
+/**
+ * Mahir 8.1 (docs/engineering/mahir-8.1-z-report-contract.md): the parts the Z-report, Registers and Din ka pack
+ * share: the permission gate, the range filter, the cards and tables of the approved design, Print / PDF and CSV.
+ */
+export function ReportGate({ title, children }: { title: string; children: ReactNode }) {
+  const user = useCurrentUser();
+  if (!can(user, 'pos.report.view')) {
+    return <NoAccessState title={`You don't have access to ${title}`} who="an Owner or Manager" message={NO_PERMISSION_MESSAGE} />;
+  }
+  return children;
+}
+
+export const CARD = 'min-w-0 rounded-card border border-line bg-canvas px-[18px] py-4 shadow-card';
+export const FIELD =
+  'h-11 w-full rounded-control border border-line-strong bg-canvas px-2.5 text-[14px] font-medium text-ink outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-100';
+
+export function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <label className="flex min-w-[150px] flex-1 flex-col gap-1 text-[12.5px] font-semibold text-ink-secondary sm:max-w-[200px]">
+      {label}
+      {children}
+    </label>
+  );
+}
+export function Choice({ label, value, options, onChange }: { label: string; value: string; options: { value: string; label: string }[]; onChange: (value: string) => void }) {
+  return (
+    <Field label={label}>
+      <select className={FIELD} value={value} onChange={event => onChange(event.target.value)}>
+        {options.map(option => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    </Field>
+  );
+}
+
+// --- The range of business days ------------------------------------------------------------------------------
+
+export const MAX_RANGE_DAYS = 31;
+const PERIOD_OPTIONS = [
+  { value: 'CUSTOM', label: 'Khud chunein' },
+  { value: 'TODAY', label: 'Aaj (ab tak)' },
+  { value: 'YESTERDAY', label: 'Kal' },
+  { value: 'THIS_WEEK', label: 'Is hafte' },
+  { value: 'THIS_MONTH', label: 'Is mahine' },
+] as const;
+type RangePeriod = (typeof PERIOD_OPTIONS)[number]['value'];
+
+/**
+ * The date of the open (else the newest) business day: after midnight the open day is still "aaj". Null while it is
+ * read; the calendar day when there is no business day or it cannot be read.
+ */
+export function useBusinessToday(): string | null {
+  const [today, setToday] = useState<string | null>(null);
+  useEffect(() => {
+    let ignore = false;
+    listDays({ limit: 1 }).then(
+      page => {
+        if (!ignore) setToday(page.rows[0]?.business_date ?? karachiToday());
+      },
+      () => {
+        if (!ignore) setToday(karachiToday());
+      },
+    );
+    return () => {
+      ignore = true;
+    };
+  }, []);
+  return today;
+}
+
+export interface DayRange {
+  /** Null while the business day is read, or when the range is wrong. */
+  days: { from: string; to: string } | null;
+  error: string | undefined;
+  fields: ReactNode;
+}
+
+export function useDayRange(): DayRange {
+  const today = useBusinessToday();
+  const [period, setPeriod] = useState<RangePeriod>('TODAY');
+  const [custom, setCustom] = useState({ from: '', to: '' });
+  const chosen = period === 'CUSTOM' ? custom : today === null ? null : periodDays(period, today);
+  const from = chosen?.from ?? '';
+  const to = chosen?.to ?? '';
+  let error: string | undefined;
+  if (chosen && period === 'CUSTOM') {
+    if (!isValidCalendarDate(from) || !isValidCalendarDate(to)) error = 'Dono din chunein.';
+    else if (from > to) error = 'Pehla din aakhri din ke baad nahi ho sakta.';
+    else if ((Date.parse(to) - Date.parse(from)) / 86_400_000 >= MAX_RANGE_DAYS) error = `Zyada se zyada ${MAX_RANGE_DAYS} din.`;
+  }
+  const ready = chosen !== null && error === undefined;
+  const days = useMemo(() => (ready ? { from, to } : null), [ready, from, to]);
+  const edit = (part: 'from' | 'to', value: string) => {
+    setCustom({ from, to, [part]: value });
+    setPeriod('CUSTOM');
+  };
+  return {
+    days,
+    error,
+    fields: (
+      <>
+        <Choice
+          label="Muddat"
+          value={period}
+          options={PERIOD_OPTIONS.map(option => ({ ...option }))}
+          onChange={value => {
+            if (value === 'CUSTOM') setCustom({ from, to });
+            setPeriod(value as RangePeriod);
+          }}
+        />
+        <Field label="Din se">
+          <input type="date" className={FIELD} value={from} onChange={event => edit('from', event.target.value)} />
+        </Field>
+        <Field label="Din tak">
+          <input type="date" className={FIELD} value={to} onChange={event => edit('to', event.target.value)} />
+        </Field>
+      </>
+    ),
+  };
+}
+
+export function FilterBar({ children, error }: { children: ReactNode; error?: string | undefined }) {
+  return (
+    <section aria-label="Filters" className={`${CARD} flex flex-wrap items-end gap-3`}>
+      {children}
+      {error ? (
+        <p role="alert" className="w-full text-[13px] font-medium text-danger-700">
+          {error}
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
+// --- Loading -------------------------------------------------------------------------------------------------
+
+export type Load<T> = { status: 'loading' } | { status: 'error'; message: string } | { status: 'live'; report: T };
+
+/** The report of `key` (null: nothing to read yet); an answer for an older key is dropped. */
+export function useReport<T>(key: string | null, read: () => Promise<T>): { load: Load<T>; retry: () => void } {
+  const [answer, setAnswer] = useState<{ key: string; load: Load<T> } | null>(null);
+  const [token, setToken] = useState(0);
+  useEffect(() => {
+    if (key === null) return undefined;
+    let ignore = false;
+    read().then(
+      report => {
+        if (!ignore) setAnswer({ key, load: { status: 'live', report } });
+      },
+      (error: unknown) => {
+        if (!ignore) setAnswer({ key, load: { status: 'error', message: describePosError(error) } });
+      },
+    );
+    return () => {
+      ignore = true;
+    };
+    // `key` names everything `read` depends on.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, token]);
+  return {
+    load: answer && answer.key === key ? answer.load : { status: 'loading' },
+    retry: () => {
+      setAnswer(null);
+      setToken(value => value + 1);
+    },
+  };
+}
+
+// --- Page header with Print / PDF and CSV ---------------------------------------------------------------------
+
+interface ReportHeaderProps {
+  title: string;
+  about: ReactNode;
+  disabled: boolean;
+  download: () => Promise<{ blob: Blob; filename: string }>;
+  printLabel?: string;
+  /** The printed page under its heading. */
+  print: { about: string; body: ReactNode };
+  lead?: ReactNode;
+}
+export function ReportHeader({ title, about, disabled, download, printLabel = 'Print / PDF', print, lead }: ReportHeaderProps) {
+  const { downloading, exportCsv } = useCsvDownload(download, describePosError);
+  const [printing, setPrinting] = useState(false);
+  const donePrinting = useCallback(() => setPrinting(false), []);
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="min-w-0">
+        <h2 className="text-[24px] leading-tight font-extrabold text-ink">{title}</h2>
+        <p className="mt-1 text-[14px] text-ink-secondary">{about}</p>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {lead}
+        <Button variant="secondary" onClick={() => setPrinting(true)} disabled={disabled}>
+          <PrinterIcon className="h-4 w-4" /> {printLabel}
+        </Button>
+        <Button variant="secondary" onClick={() => void exportCsv()} loading={downloading} disabled={disabled}>
+          <DownloadIcon className="h-4 w-4" /> CSV (Excel)
+        </Button>
+      </div>
+      {printing ? (
+        <A4Print onDone={donePrinting}>
+          <h1 style={{ fontSize: '18px', fontWeight: 800 }}>{title}</h1>
+          <p style={{ fontSize: '11px', marginBottom: '8px' }}>{print.about}</p>
+          <div className="flex flex-col gap-3">{print.body}</div>
+        </A4Print>
+      ) : null}
+    </div>
+  );
+}
+
+// --- Cards and tables ----------------------------------------------------------------------------------------
+
+export function Kpi({ label, value, tone, children }: { label: string; value: string; tone?: 'bad' | undefined; children?: ReactNode }) {
+  return (
+    <div className={CARD} data-testid={`kpi-${label}`}>
+      <div className="font-semibold text-ink-secondary">{label}</div>
+      <div className={`text-[26px] leading-snug font-extrabold print:text-[14px] ${tone === 'bad' ? 'text-danger-700' : 'text-ink'}`}>{value}</div>
+      {children}
+    </div>
+  );
+}
+export const KpiGrid = ({ children }: { children: ReactNode }) => (
+  <div className="grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-3 text-[14px] print:grid-cols-4 print:text-[10px]">{children}</div>
+);
+
+export interface SheetColumn<T> {
+  label: string;
+  numeric?: boolean;
+  width?: string;
+  render: (row: T) => ReactNode;
+}
+/** A table of the design: the first column names the row, the total row is tinted. Wide ones scroll inside their card on a phone. */
+export function Sheet<T>({ label, columns, rows, rowKey, total, minWidth = '', onRow }: {
+  label: string;
+  columns: SheetColumn<T>[];
+  rows: readonly T[];
+  rowKey: (row: T) => string;
+  total?: ReactNode[] | undefined;
+  /** A Tailwind min-width class for a wide table; never on paper. */
+  minWidth?: string;
+  /** A tap anywhere on a row; the row also holds a link for the keyboard. */
+  onRow?: ((row: T) => void) | undefined;
+}) {
+  const align = (column: SheetColumn<T>) => (column.numeric ? 'text-right' : 'text-left');
+  const cell = 'border-b border-line px-2 py-[9px] font-medium print:px-1 print:py-[3px]';
+  return (
+    <div className="overflow-x-auto print:overflow-visible">
+      <table className={`w-full border-separate border-spacing-0 text-[14px] tabular-nums text-ink print:min-w-0 print:text-[9.5px] ${minWidth}`} aria-label={label}>
+        <thead>
+          <tr>
+            {columns.map((column, index) => (
+              <th key={index} scope="col" style={{ width: column.width }} className={`border-b border-line bg-canvas-sunken px-2 py-[9px] align-bottom text-[12.5px] font-bold text-ink-secondary print:px-1 print:py-[3px] print:text-[9px] ${align(column)}`}>
+                {column.label}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(row => (
+            <tr key={rowKey(row)} className={onRow ? 'cursor-pointer hover:bg-canvas-hover' : undefined} onClick={onRow ? () => onRow(row) : undefined}>
+              {columns.map((column, index) =>
+                index === 0 ? (
+                  <th key={index} scope="row" className={`${cell} text-left`}>
+                    {column.render(row)}
+                  </th>
+                ) : (
+                  <td key={index} className={`${cell} ${align(column)}`}>
+                    {column.render(row)}
+                  </td>
+                ),
+              )}
+            </tr>
+          ))}
+        </tbody>
+        {total ? (
+          <tfoot>
+            <tr className="bg-info-50 font-extrabold">
+              {columns.map((column, index) =>
+                index === 0 ? (
+                  <th key={index} scope="row" className="px-2 py-[9px] text-left font-extrabold print:px-1 print:py-[3px]">
+                    {total[index]}
+                  </th>
+                ) : (
+                  <td key={index} className={`px-2 py-[9px] print:px-1 print:py-[3px] ${align(column)}`}>
+                    {total[index]}
+                  </td>
+                ),
+              )}
+            </tr>
+          </tfoot>
+        ) : null}
+      </table>
+    </div>
+  );
+}
+export function Card({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section aria-label={title} className={`${CARD} print:p-2`}>
+      <h3 className="mb-2.5 text-[16px] font-extrabold text-ink print:mb-1 print:text-[12px]">{title}</h3>
+      {children}
+    </section>
+  );
+}
+export const Note = ({ children, testId }: { children: ReactNode; testId?: string }) => (
+  <p className="mt-2.5 text-[14px] leading-normal text-ink-secondary print:mt-1 print:text-[9.5px]" data-testid={testId}>
+    {children}
+  </p>
+);
+/** A difference: short in red, with its sign. */
+export const Signed = ({ value, text }: { value: string | null; text: string }) => (
+  <span className={value?.startsWith('-') ? 'font-extrabold text-danger-700' : ''}>{text}</span>
+);

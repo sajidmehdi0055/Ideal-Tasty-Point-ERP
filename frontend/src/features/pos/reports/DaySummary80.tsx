@@ -13,7 +13,7 @@ export function longDate(businessDate: string): string {
 }
 
 const m = (value: string) => (value.startsWith('-') ? `-${formatMoney(value.slice(1))}` : formatMoney(value));
-const Section = ({ title }: { title: string }) => <div style={{ fontWeight: 800, marginTop: '6px', borderBottom: '1px solid #000' }}>{title}</div>;
+export const Section = ({ title }: { title: string }) => <div style={{ fontWeight: 800, marginTop: '6px', borderBottom: '1px solid #000' }}>{title}</div>;
 
 /**
  * The 80 mm day summary (docs/engineering/pos-5-contract.md 9.4; POS-3 10.1 mechanism): "DAY REPORT 13 Dec

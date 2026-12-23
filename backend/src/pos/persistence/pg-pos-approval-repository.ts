@@ -9,6 +9,7 @@ import type {
 import type { Refund, RefundBrief, RefundReceipt } from '../domain/approval-types.js';
 import type { Receipt } from '../domain/pay-types.js';
 import type { DayReport } from '../domain/report-types.js';
+import type { RegistersQuery, ZReportQuery } from '../domain/sales-report.js';
 import { decideApproval, getApprovalRequest, listApprovalRequests, withdrawApproval } from './approval-store.js';
 import { cancelOrder } from './cancel-write.js';
 import { findDiscountReplay, giveDiscount, removeDiscount, type DiscountMode } from './discount-write.js';
@@ -16,6 +17,7 @@ import { readRefund } from './pos5-sql.js';
 import type { RetryKey } from './pos5-common.js';
 import { refundBill, refundReceipt } from './refund-write.js';
 import { dayReport } from './report-store.js';
+import { packReport, registersReport, zReport } from './sales-report-store.js';
 import { getDebtPayment, getWriteoff, listWriteoffs, payRiderDebt, riderDebt, writeOffRider } from './rider-writeoff.js';
 import { listSpares, wasteSpare } from './spare-write.js';
 import { ts } from './sql-time.js';
@@ -79,6 +81,10 @@ export class PgPosApprovalRepository {
   listSpares(query: { day_id?: string | undefined; status?: string | undefined }, auth: AuthContext) { return listSpares(this.pool, auth, query); }
   printUnpaid(orderId: string, auth: AuthContext): Promise<{ receipt: Receipt }> { return printUnpaidBill(this.pool, auth, orderId); }
   dayReport(dayId: string | undefined, auth: AuthContext): Promise<DayReport> { return dayReport(this.pool, auth, dayId); }
+  /* Mahir 8.1: the sales reports. */
+  zReport(query: ZReportQuery, auth: AuthContext) { return zReport(this.pool, auth, query); }
+  registersReport(query: RegistersQuery, auth: AuthContext) { return registersReport(this.pool, auth, query); }
+  packReport(date: string | undefined, auth: AuthContext) { return packReport(this.pool, auth, date); }
 }
 
 export type PosApprovalRepository = PgPosApprovalRepository;

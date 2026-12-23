@@ -194,6 +194,10 @@ export const NAV_SECTIONS: NavSection[] = [
         hiddenForRoles: ['STATION'],
         badgeNoun: 'waiting',
       },
+      // Mahir 8.1: the sales reports, before the Day report, with its permission.
+      { to: '/pos/reports/z', label: 'Z-report', pending: false, icon: ReceiptTextIcon, permissions: ['pos.report.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
+      { to: '/pos/reports/registers', label: 'Registers', pending: false, icon: MonitorIcon, permissions: ['pos.report.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
+      { to: '/pos/reports/pack', label: 'Din ka pack', pending: false, icon: CalendarDaysIcon, permissions: ['pos.report.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
       {
         to: '/pos/reports/day',
         label: 'Day report',
