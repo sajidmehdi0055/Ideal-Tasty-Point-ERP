@@ -27,7 +27,8 @@ export interface PurchaseRecordRepository {
    * 404). Throws AppError(400, INVALID_REFERENCE) for the same pack-variant
    * mismatch reasons as create. Never errors merely because fewer than 3 (or
    * zero) purchase records exist yet -- callers get nulls for what cannot be
-   * computed.
+   * computed. `withAgreed` (the caller holds supplier.price.view, Mahir 4.4 Part B): each breakdown entry gets
+   * `agreed_rate` and suppliers with an agreed rate today and no purchase in the dates are added.
    */
-  getRateComparison(query: RateComparisonQuery, auth: AuthContext): Promise<RateComparisonResult | null>;
+  getRateComparison(query: RateComparisonQuery, auth: AuthContext, withAgreed?: boolean): Promise<RateComparisonResult | null>;
 }

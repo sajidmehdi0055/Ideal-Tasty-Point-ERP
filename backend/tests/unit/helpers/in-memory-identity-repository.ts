@@ -1,13 +1,14 @@
 import { AppError } from '../../../src/errors.js';
 import type {
-  AuditEvent, IdentityRepository, PermissionGrants, IdentityTransaction, KitchenLinkLocation, NewSession, NewUser, RefreshTokenMatch, RevokeReason, SessionRecord,
+  AuditEvent, BuiltInRoleChange, GrantsUser, IdentityRepository, PermissionGrants, IdentityTransaction, KitchenLinkLocation, NewSession, NewUser, RefreshTokenMatch, RevokeReason, SessionRecord,
   StandardLifetimes, StationLinkDepartment, UserChanges,
 } from '../../../src/identity/application/identity-repository.js';
+import { roleNameTaken, type CustomRole } from '../../../src/identity/domain/custom-role.js';
 import type { ApprovalDevice } from '../../../src/identity/application/push-device-port.js';
 import { approvalPhoneUserEligible, type ApprovalPhoneEndReason } from '../../../src/identity/domain/session-class.js';
 import type { Role, UserRecord } from '../../../src/identity/domain/user.js';
 import {
-  CASHIER_STARTING_CODES, effectivePermissions, GRANTABLE_CODES, KITCHEN_STARTING_CODES, STATION_STARTING_CODES, type EditableRole, type PermissionOverride,
+  ACCOUNTANT_STARTING_CODES, CASHIER_STARTING_CODES, effectivePermissions, GRANTABLE_CODES, KITCHEN_STARTING_CODES, STATION_STARTING_CODES, type EditableRole, type PermissionOverride,
 } from '../../../src/identity/domain/permissions.js';
 
 interface StoredSession extends SessionRecord {
@@ -32,7 +33,7 @@ export class InMemoryIdentityRepository implements IdentityRepository {
   /** Seeded like the migrations: Manager every grantable code, Store Keeper none, Kitchen its starting codes. */
   rolePermissions: Record<EditableRole, Set<string>> = {
     MANAGER: new Set(GRANTABLE_CODES), STORE_KEEPER: new Set(), KITCHEN: new Set(KITCHEN_STARTING_CODES),
-    CASHIER: new Set(CASHIER_STARTING_CODES), STATION: new Set(STATION_STARTING_CODES),
+    CASHIER: new Set(CASHIER_STARTING_CODES), ACCOUNTANT: new Set(ACCOUNTANT_STARTING_CODES), STATION: new Set(STATION_STARTING_CODES),
   };
   /** Stock locations the kitchen-link check can see (ADR-0019 D-02). */
   locations = new Map<string, KitchenLinkLocation>();
@@ -44,9 +45,24 @@ export class InMemoryIdentityRepository implements IdentityRepository {
     return {
       ...user, kitchen_location_name: user.kitchen_location_id ? this.locations.get(user.kitchen_location_id)?.name ?? null : null,
       pos_department_name: user.pos_department_id ? this.departments.get(user.pos_department_id)?.name ?? null : null,
+      custom_role_name: user.custom_role_id ? this.customRoles.get(user.custom_role_id)?.name ?? null : null,
     };
   }
+
+  private customRole(id: string): CustomRole | null {
+    const found = this.customRoles.get(id);
+    return found ? { id: found.id, name: found.name, description: found.description, base_role: found.base_role, active: found.active } : null;
+  }
+
+  private saveCustomRole(role: CustomRole, codes: string[], updated_by: string, updated_at: Date): void {
+    const taken = [...this.customRoles.values()].some(r => r.id !== role.id && r.name.toLowerCase() === role.name.toLowerCase());
+    if (taken) throw roleNameTaken();
+    this.customRoles.set(role.id, { ...role, codes: [...codes].sort(), updated_at, updated_by });
+  }
   overrides = new Map<string, PermissionOverride[]>();
+  /** Custom roles (Mahir 7.1) with their codes. */
+  customRoles = new Map<string, CustomRole & { codes: string[]; updated_at: Date; updated_by: string }>();
+  roleChanges = new Map<EditableRole, { changed_at: Date; changed_by: string }>();
   /** Push devices with the screen-lock tick, by session (what the Notifications port would answer). */
   approvalDevices = new Map<string, ApprovalDevice>();
 
@@ -60,10 +76,13 @@ export class InMemoryIdentityRepository implements IdentityRepository {
     return true;
   }
 
-  grantsOf(userId: string, role: Role): PermissionGrants {
+  /** Same rule as identity_role_codes: the custom role's list, or else the built-in one. */
+  grantsOf(user: GrantsUser): PermissionGrants {
+    const role = user.role;
+    const custom = user.custom_role_id ? this.customRoles.get(user.custom_role_id) : undefined;
     return {
-      rolePermissions: role === 'OWNER' || role === 'PURCHASER' ? [] : [...this.rolePermissions[role]],
-      overrides: (this.overrides.get(userId) ?? []).map(o => ({ ...o })),
+      rolePermissions: custom ? [...custom.codes] : role === 'OWNER' || role === 'PURCHASER' ? [] : [...this.rolePermissions[role]],
+      overrides: (this.overrides.get(user.id) ?? []).map(o => ({ ...o })),
     };
   }
 
@@ -75,9 +94,12 @@ export class InMemoryIdentityRepository implements IdentityRepository {
       history: new Map(this.history),
       rolePermissions: {
         MANAGER: new Set(this.rolePermissions.MANAGER), STORE_KEEPER: new Set(this.rolePermissions.STORE_KEEPER),
-        KITCHEN: new Set(this.rolePermissions.KITCHEN), CASHIER: new Set(this.rolePermissions.CASHIER), STATION: new Set(this.rolePermissions.STATION),
+        KITCHEN: new Set(this.rolePermissions.KITCHEN), CASHIER: new Set(this.rolePermissions.CASHIER),
+        ACCOUNTANT: new Set(this.rolePermissions.ACCOUNTANT), STATION: new Set(this.rolePermissions.STATION),
       },
       overrides: new Map(this.overrides),
+      customRoles: new Map(this.customRoles),
+      roleChanges: new Map(this.roleChanges),
     };
     try {
       return await work(this.tx());
@@ -88,6 +110,8 @@ export class InMemoryIdentityRepository implements IdentityRepository {
       this.history = snapshot.history;
       this.rolePermissions = snapshot.rolePermissions;
       this.overrides = snapshot.overrides;
+      this.customRoles = snapshot.customRoles;
+      this.roleChanges = snapshot.roleChanges;
       throw error;
     }
   }
@@ -108,7 +132,7 @@ export class InMemoryIdentityRepository implements IdentityRepository {
       insertUser: async (user: NewUser, now: Date) => {
         if (this.byUsername(user.username)) throw new AppError(409, 'USERNAME_TAKEN', 'This username is already in use');
         const record: UserRecord = this.withLocationName({
-          ...user, kitchen_location_name: null, pos_department_name: null, active: true, failed_login_count: 0, locked_until: null, last_login_at: null,
+          ...user, kitchen_location_name: null, pos_department_name: null, custom_role_name: null, active: true, failed_login_count: 0, locked_until: null, last_login_at: null,
           created_at: now, updated_at: now,
         });
         this.users.set(record.id, record);
@@ -175,7 +199,19 @@ export class InMemoryIdentityRepository implements IdentityRepository {
       },
       appendAudit: async (event: AuditEvent) => { this.audit.push(event); },
       lockRolePermissions: async (role: EditableRole) => [...this.rolePermissions[role]],
-      setRolePermissions: async (role: EditableRole, added: string[], removed: string[]) => {
+      lockForRoleWrite: async () => undefined,
+      findCustomRole: async (id: string) => this.customRole(id),
+      lockCustomRole: async (id: string) => this.customRole(id),
+      customRoleCodes: async (id: string) => [...this.customRoles.get(id)?.codes ?? []],
+      activeUsersOfCustomRole: async (id: string) =>
+        [...this.users.values()].filter(u => u.custom_role_id === id && u.active).map(u => u.display_name).sort(),
+      insertCustomRole: async (role: CustomRole, codes: string[], actorUserId: string, now: Date) => this.saveCustomRole(role, codes, actorUserId, now),
+      updateCustomRole: async (role: CustomRole, added: string[], removed: string[], actorUserId: string, now: Date) => {
+        const kept = (this.customRoles.get(role.id)?.codes ?? []).filter(code => !removed.includes(code));
+        this.saveCustomRole(role, [...kept, ...added], actorUserId, now);
+      },
+      setRolePermissions: async (role: EditableRole, added: string[], removed: string[], actorUserId: string, now: Date) => {
+        this.roleChanges.set(role, { changed_at: now, changed_by: actorUserId });
         const next = new Set(this.rolePermissions[role]);
         for (const code of removed) next.delete(code);
         for (const code of added) next.add(code);
@@ -206,7 +242,7 @@ export class InMemoryIdentityRepository implements IdentityRepository {
           const user = this.users.get(session.user_id);
           if (!user || session.session_class !== 'APPROVAL_PHONE' || session.revoked_at) continue;
           if ('userId' in scope ? user.id !== scope.userId : user.role !== scope.role) continue;
-          const g = this.grantsOf(user.id, user.role);
+          const g = this.grantsOf(user);
           if (approvalPhoneUserEligible(user, effectivePermissions(user.role, g.rolePermissions, g.overrides))) continue;
           if (this.endApprovalPhoneNow(session.id, reason, now, standard)) ended += 1;
         }
@@ -221,14 +257,41 @@ export class InMemoryIdentityRepository implements IdentityRepository {
   async findSessionWithUser(sessionId: string) {
     const session = this.sessions.get(sessionId);
     const user = session ? this.users.get(session.user_id) : undefined;
-    return session && user ? { session: copySession(session), user: copyUser(user), grants: this.grantsOf(user.id, user.role) } : null;
+    return session && user ? { session: copySession(session), user: copyUser(user), grants: this.grantsOf(user) } : null;
   }
-  async findPermissionGrants(userId: string, role: Role) { return this.grantsOf(userId, role); }
+  async findPermissionGrants(user: GrantsUser) { return this.grantsOf(user); }
   async listRolePermissions() {
     return {
       MANAGER: [...this.rolePermissions.MANAGER], STORE_KEEPER: [...this.rolePermissions.STORE_KEEPER],
-      KITCHEN: [...this.rolePermissions.KITCHEN], CASHIER: [...this.rolePermissions.CASHIER], STATION: [...this.rolePermissions.STATION],
+      KITCHEN: [...this.rolePermissions.KITCHEN], CASHIER: [...this.rolePermissions.CASHIER],
+      ACCOUNTANT: [...this.rolePermissions.ACCOUNTANT], STATION: [...this.rolePermissions.STATION],
     };
+  }
+  async listBuiltInRoleChanges(): Promise<BuiltInRoleChange[]> {
+    return [...this.roleChanges].map(([role, change]) => ({
+      role, changed_at: change.changed_at, changed_by_name: this.users.get(change.changed_by)?.display_name ?? null,
+    }));
+  }
+  async listCustomRoles() {
+    return [...this.customRoles.values()].sort((a, b) => a.name.localeCompare(b.name)).map(({ updated_by, ...role }) => ({
+      ...role, codes: [...role.codes], updated_by_name: this.users.get(updated_by)?.display_name ?? '',
+    }));
+  }
+  async findCustomRole(id: string) { return this.customRole(id); }
+  async countStaffByRole() {
+    const rows = new Map<string, { role: Role; custom_role_id: string | null; active: number; inactive: number }>();
+    for (const user of this.users.values()) {
+      const key = `${user.role}:${user.custom_role_id ?? ''}`;
+      const row = rows.get(key) ?? { role: user.role, custom_role_id: user.custom_role_id, active: 0, inactive: 0 };
+      row[user.active ? 'active' : 'inactive'] += 1;
+      rows.set(key, row);
+    }
+    return [...rows.values()];
+  }
+  async listRoleStaff(role: Role, customRoleId: string | null) {
+    return [...this.users.values()].filter(u => u.role === role && u.custom_role_id === customRoleId)
+      .sort((a, b) => a.display_name.localeCompare(b.display_name))
+      .map(u => ({ id: u.id, display_name: u.display_name, active: u.active, overrides: (this.overrides.get(u.id) ?? []).map(o => ({ ...o })) }));
   }
   async touchSession(sessionId: string, now: Date, idleExpiresAt: Date) {
     const session = this.sessions.get(sessionId);
@@ -256,7 +319,7 @@ export class InMemoryIdentityRepository implements IdentityRepository {
   async listUsersWithPermission(branchId: string, code: string) {
     return [...this.users.values()]
       .filter(u => u.active && u.branch_id === branchId)
-      .filter(u => { const g = this.grantsOf(u.id, u.role); return effectivePermissions(u.role, g.rolePermissions, g.overrides).includes(code); })
+      .filter(u => { const g = this.grantsOf(u); return effectivePermissions(u.role, g.rolePermissions, g.overrides).includes(code); })
       .map(u => ({ userId: u.id, role: u.role, kitchenLocationId: u.kitchen_location_id }))
       .sort((a, b) => (a.userId < b.userId ? -1 : 1));
   }

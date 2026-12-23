@@ -27,6 +27,13 @@ describe('firstAllowedPath (Identity 1B home screen)', () => {
     expect(firstAllowedPath(['item.create', 'stock.adjust'])).toBeNull();
   });
 
+  it('the Cashier still lands on the Counter, the Accountant on Supplier balances (Mahir 4.4 contract 7)', () => {
+    expect(firstAllowedPath(defaultPermissions('CASHIER'), 'CASHIER')).toBe('/pos');
+    expect(firstAllowedPath(defaultPermissions('ACCOUNTANT'), 'ACCOUNTANT')).toBe('/supplier-balances');
+    // Someone with nothing but the payment form still reaches it.
+    expect(firstAllowedPath(['supplier.payment.record'], 'STORE_KEEPER')).toBe('/supplier-payments');
+  });
+
   it('a user who still has the removed PURCHASER role gets the "No screens yet" page, not a crash', () => {
     expect(firstAllowedPath(['purchaser.po.view'], 'PURCHASER')).toBeNull();
     renderWithAuth(<HomeRedirect />, { role: 'PURCHASER', permissions: ['purchaser.po.view', 'purchaser.purchase.record'] });

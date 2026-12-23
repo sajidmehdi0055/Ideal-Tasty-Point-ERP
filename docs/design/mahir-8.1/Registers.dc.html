@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="ur-Latn">
+<head>
+<meta charset="utf-8">
+<title>Registers</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#3346d3}a:hover{color:#2a3bb8}
+button,select,input{font-family:inherit}
+.t{width:100%;border-collapse:separate;border-spacing:0;overflow:clip;font-size:14px;font-variant-numeric:tabular-nums}
+.t th,.t td{padding:9px 8px;text-align:left;border-bottom:1px solid #e6e9f0;font-weight:500}
+.t thead th{font-size:12.5px;font-weight:700;color:#475569;background:#fafbfd}
+.t .n{text-align:right}
+.t tfoot th,.t tfoot td{font-weight:800;background:#eef2ff;border-bottom:0}
+.c{background:#fff;border:1px solid #e6e9f0;border-radius:12px;padding:16px 18px;box-sizing:border-box;min-width:0}
+.c h2{margin:0 0 10px;font-size:16px;font-weight:800}
+.f{display:flex;flex-direction:column;gap:4px;font-size:12.5px;font-weight:600;color:#475569}
+.f select{height:44px;min-width:170px;border:1px solid #cfd5e0;border-radius:8px;background:#fff;padding:0 10px;font-size:14px;color:#0f172a}
+.b{height:44px;padding:0 14px;border:1px solid #cfd5e0;border-radius:8px;background:#fff;font-weight:700;font-size:14px;color:#0f172a}
+</style>
+</helmet>
+<div style="min-height:980px;box-sizing:border-box;display:flex;flex-wrap:wrap;font-family:Manrope,system-ui,sans-serif;background:#f6f7fb;color:#0f172a;font-size:14px">
+<nav style="flex:1 0 210px;max-width:100%;background:#fff;border-right:1px solid #e6e9f0;padding:20px 12px;box-sizing:border-box;display:flex;flex-direction:column;gap:4px">
+<div style="font-weight:800;font-size:16px;padding:0 10px 14px">Ideal Tasty Point</div>
+<div style="font-size:12px;font-weight:700;color:#5f6b7e;padding:8px 10px 4px">Sales reports</div>
+<a href="Main.dc.html" style="padding:12px 10px;border-radius:8px;color:#475569;font-weight:600;text-decoration:none">Z-report</a>
+<a href="Registers.dc.html" style="padding:12px 10px;border-radius:8px;background:#eef2ff;color:#3346d3;font-weight:700;text-decoration:none">Registers</a>
+<a href="DayPack.dc.html" style="padding:12px 10px;border-radius:8px;color:#475569;font-weight:600;text-decoration:none">Din ka pack</a>
+<div style="padding:12px 10px;color:#475569;font-weight:600">Day report</div>
+</nav>
+<main style="flex:999 1 560px;min-width:0;padding:22px 26px;box-sizing:border-box;display:flex;flex-direction:column;gap:16px">
+<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between"><div><h1 style="margin:0;font-size:24px;font-weight:800">Registers</h1><div style="color:#475569;margin-top:4px">Har shift ki ek line: kitni sale, kitna cash, kitna farq. Line dabayein to shift khulti hai.</div></div><div style="display:flex;flex-wrap:wrap;gap:8px"><button class="b">Print / PDF</button><button class="b">CSV (Excel)</button></div></div>
+<div class="c" style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end"><label class="f">Muddat<select><option>Khud chunein</option><option>Aaj (ab tak)</option><option>Kal</option><option>Is hafte</option><option>Is mahine</option></select></label><label class="f">Din se<select><option>20 Dec 2026</option></select></label><label class="f">Din tak<select><option>20 Dec 2026</option></select></label><label class="f">Haalat<select><option>Sab</option><option>Khuli</option><option>Band</option></select></label><label class="f">Counter<select><option>Sab</option><option>POS 1</option><option>POS 2</option><option>POS 3</option></select></label><label class="f">Cashier<select><option>Sab</option><option>Ali</option><option>Bilal</option><option>Hamza</option></select></label><label style="display:flex;align-items:center;gap:8px;height:44px;font-weight:600"><input type="checkbox" style="width:20px;height:20px">Sirf farq wali</label></div>
+<div class="c" style="overflow-x:auto"><h2>Sun 20 Dec 2026 · 3 shifts</h2><table class="t" style="min-width:760px"><thead><tr><th scope="col" style="width:10%">Counter</th><th scope="col" style="width:12%">Cashier</th><th scope="col" style="width:17%">Khula</th><th scope="col" style="width:17%">Band</th><th scope="col" class="n" style="width:11%">Cash</th><th scope="col" class="n" style="width:12%">Card / JazzCash</th><th scope="col" class="n" style="width:10%">Udhaar</th><th scope="col" class="n" style="width:11%">Total sale</th></tr></thead>
+<tbody>
+<tr><th scope="row">POS 1</th><td>Ali</td><td>20 Dec 9:05 AM</td><td>21 Dec 2:20 AM</td><td class="n">70,000</td><td class="n">12,000</td><td class="n">3,000</td><td class="n">85,000</td></tr>
+<tr><th scope="row">POS 2</th><td>Bilal</td><td>20 Dec 11:00 AM</td><td>21 Dec 2:25 AM</td><td class="n">58,000</td><td class="n">9,000</td><td class="n">4,000</td><td class="n">71,000</td></tr>
+<tr><th scope="row">POS 3</th><td>Hamza</td><td>20 Dec 5:10 PM</td><td>21 Dec 2:10 AM</td><td class="n">36,000</td><td class="n">5,000</td><td class="n">0</td><td class="n">41,000</td></tr>
+</tbody><tfoot><tr><th scope="row">Total</th><td><br></td><td><br></td><td><br></td><td class="n">164,000</td><td class="n">26,000</td><td class="n">7,000</td><td class="n">197,000</td></tr></tfoot></table></div>
+<div class="c" style="overflow-x:auto"><h2>Galle ka cash</h2><table class="t" style="min-width:760px"><thead><tr><th scope="col" style="width:9%">Counter</th><th scope="col" class="n" style="width:9%">Shuru</th><th scope="col" class="n" style="width:11%">+ Cash sale</th><th scope="col" class="n" style="width:13%">+ Udhaar wapas</th><th scope="col" class="n" style="width:9%">− Refund</th><th scope="col" class="n" style="width:10%">− Kharcha</th><th scope="col" class="n" style="width:11%">− Handover</th><th scope="col" class="n" style="width:12%">Hona chahiye</th><th scope="col" class="n" style="width:9%">Gina gaya</th><th scope="col" class="n" style="width:7%">Farq</th></tr></thead>
+<tbody>
+<tr><th scope="row">POS 1</th><td class="n">5,000</td><td class="n">70,000</td><td class="n">4,000</td><td class="n">700</td><td class="n">3,000</td><td class="n">65,000</td><td class="n">10,300</td><td class="n">10,300</td><td class="n">0</td></tr>
+<tr><th scope="row">POS 2</th><td class="n">5,000</td><td class="n">58,000</td><td class="n">2,000</td><td class="n">500</td><td class="n">1,000</td><td class="n">52,000</td><td class="n">11,500</td><td class="n">11,400</td><td class="n" style="color:#c0262d;font-weight:800">−100</td></tr>
+<tr><th scope="row">POS 3</th><td class="n">5,000</td><td class="n">36,000</td><td class="n">0</td><td class="n">0</td><td class="n">800</td><td class="n">33,000</td><td class="n">7,200</td><td class="n">7,200</td><td class="n">0</td></tr>
+</tbody><tfoot><tr><th scope="row">Total</th><td class="n">15,000</td><td class="n">164,000</td><td class="n">6,000</td><td class="n">1,200</td><td class="n">4,800</td><td class="n">150,000</td><td class="n">29,000</td><td class="n">28,900</td><td class="n" style="color:#c0262d;font-weight:800">−100</td></tr></tfoot></table></div>
+<div class="c"><h2>Farq ki wajah</h2><div style="line-height:1.6">POS 2 · Bilal: Rs 11,400 gine, Rs 11,500 hone chahiye thay. Note: "Khulla dene mein ghalti". Abhi Manager ne check nahi kiya.</div></div>
+<p style="margin:0;color:#475569">Total sale Rs 197,000. Baqi Rs 3,000 abhi riders ke paas hai, is liye kisi shift mein nahi.</p>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":980}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

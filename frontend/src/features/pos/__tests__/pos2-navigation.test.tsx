@@ -27,7 +27,7 @@ describe('POS-2 navigation (contract 11.1)', () => {
   it('Owner and Manager see all four in order; Kitchen sees none; a STATION never gets Kitchen screens in a sidebar', () => {
     // POS-3 13.1: the POS-2 entries keep their order around the new ones.
     // POS-5 14.1: + Approvals and Day report.
-    const all = ['Counter', 'My shift', 'Shifts', 'Customers', 'Credit approvals', 'Approvals', 'Day report', 'Riders', 'Delivery setup', 'Kitchen screens', 'Business days', 'Billing setup', 'POS setup'];
+    const all = ['Counter', 'My shift', 'Shifts', 'Customers', 'Credit approvals', 'Approvals', 'Z-report', 'Registers', 'Din ka pack', 'Day report', 'Riders', 'Delivery setup', 'Kitchen screens', 'Business days', 'Billing setup', 'POS setup'];
     expect(posItems('OWNER')).toEqual(all);
     expect(posItems('MANAGER')).toEqual(all);
     expect(posItems('KITCHEN', [...defaultPermissions('KITCHEN'), 'pos.order.view', 'kds.ticket.view'])).toEqual([]);
@@ -38,7 +38,7 @@ describe('POS-2 navigation (contract 11.1)', () => {
 
   it('roles and labels: Cashier and Department screen', () => {
     // The Purchaser module was removed (owner 2026-12-15): PURCHASER is no longer offered.
-    expect(ROLES).toEqual(['OWNER', 'MANAGER', 'STORE_KEEPER', 'KITCHEN', 'CASHIER', 'STATION']);
+    expect(ROLES).toEqual(['OWNER', 'MANAGER', 'STORE_KEEPER', 'KITCHEN', 'CASHIER', 'ACCOUNTANT', 'STATION']);
     expect(ROLE_LABELS.CASHIER).toBe('Cashier');
     expect(ROLE_LABELS.STATION).toBe('Department screen');
   });

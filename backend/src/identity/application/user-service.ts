@@ -10,8 +10,9 @@ import {
   toUserSummary, userIdSchema, usernameSchema, type Role, type UserRecord, type UserSummary,
 } from '../domain/user.js';
 import {
-  checkKitchenLinkOnCreate, checkStationLinkOnCreate, isStationChange, planKitchenLink, planStationLink, planUserUpdate,
+  checkKitchenLinkOnCreate, checkRoleMatchesBase, checkStationLinkOnCreate, isRoleChange, isStationChange, planKitchenLink, planStationLink, planUserUpdate,
 } from '../domain/user-rules.js';
+import { roleInactive, roleNotFound, type CustomRole } from '../domain/custom-role.js';
 import { isSessionNever } from '../domain/session-class.js';
 import { passwordTooShort, type RequestMeta } from './auth-service.js';
 import type { AuditActor, IdentityRepository, IdentityTransaction, SessionListRow, StandardLifetimes } from './identity-repository.js';
@@ -70,6 +71,7 @@ interface NewAccount {
   branch_id: string;
   kitchen_location_id: string | null;
   pos_department_id: string | null;
+  custom_role_id: string | null;
   must_change_password: boolean;
 }
 
@@ -100,18 +102,32 @@ async function checkStationDepartment(tx: IdentityTransaction, departmentId: str
   }
 }
 
+/**
+ * Mahir 7.1: the custom role a person is given or comes back on, locked FOR
+ * SHARE until the transaction ends: an edit or switch-off running at the same
+ * time is waited for, a later one waits for us. Call after the user row is
+ * locked (order: app_user, custom_role, user_session).
+ */
+async function lockCustomRoleToUse(tx: IdentityTransaction, roleId: string): Promise<CustomRole> {
+  const role = await tx.lockCustomRole(roleId, 'SHARE');
+  if (!role) throw roleNotFound();
+  if (!role.active) throw roleInactive(role.name);
+  return role;
+}
+
 /** Shared by the API and the create-owner CLI: duplicate check, insert and USER_CREATED in one transaction. */
 async function insertAccount(
   tx: IdentityTransaction, account: NewAccount, passwordHash: string, actor: AuditActor | null,
   meta: RequestMeta, source: 'api' | 'cli', now: Date,
 ): Promise<UserRecord> {
   if (await tx.findUserByUsername(account.username)) throw usernameTaken();
+  if (account.custom_role_id) await lockCustomRoleToUse(tx, account.custom_role_id);
   if (account.kitchen_location_id) await checkKitchenLocation(tx, account.kitchen_location_id, account.branch_id);
   if (account.pos_department_id) await checkStationDepartment(tx, account.pos_department_id, account.branch_id);
   const user = await tx.insertUser({
     id: randomUUID(), username: account.username, display_name: account.display_name, role: account.role,
     branch_id: account.branch_id, kitchen_location_id: account.kitchen_location_id, pos_department_id: account.pos_department_id,
-    password_hash: passwordHash, must_change_password: account.must_change_password,
+    custom_role_id: account.custom_role_id, password_hash: passwordHash, must_change_password: account.must_change_password,
     password_changed_at: account.must_change_password ? null : now,
   }, now);
   await tx.appendAudit({
@@ -120,6 +136,7 @@ async function insertAccount(
       source, username: user.username, display_name: user.display_name, role: user.role, branch_id: user.branch_id,
       ...(user.kitchen_location_id ? { kitchen_location_id: user.kitchen_location_id } : {}),
       ...(user.pos_department_id ? { pos_department_id: user.pos_department_id } : {}),
+      ...(user.custom_role_id ? { custom_role_id: user.custom_role_id, custom_role_name: user.custom_role_name } : {}),
     },
   });
   return user;
@@ -157,6 +174,7 @@ export class UserService {
     const sessionId = z.uuid().safeParse(sessionIdParam);
     const now = this.clock();
     await this.repository.transaction(async tx => {
+      await tx.lockActiveOwnerIds(); // Same order as update(): Owners, then the person.
       if (!await tx.lockUser(userId)) throw userNotFound();
       const session = sessionId.success ? await tx.lockSession(sessionId.data) : null;
       if (!session || session.user_id !== userId || session.revoked_at) throw sessionNotFound();
@@ -184,30 +202,51 @@ export class UserService {
   async create(context: unknown, body: unknown, meta: RequestMeta): Promise<UserSummary> {
     const actor = requireUserManager(context);
     const input = createUserSchema.parse(body);
-    const kitchenLocationId = checkKitchenLinkOnCreate(input.role, input.kitchen_location_id);
-    const posDepartmentId = checkStationLinkOnCreate(input.role, input.pos_department_id);
+    const customRoleId = input.custom_role_id ?? null;
+    // The base never changes, so it can be read before the transaction; the role itself is checked under its lock.
+    const customRole = customRoleId ? await this.repository.findCustomRole(customRoleId) : null;
+    if (customRoleId && !customRole) throw roleNotFound();
+    if (customRole) checkRoleMatchesBase(input.role, customRole.base_role);
+    const role = customRole?.base_role ?? input.role;
+    if (!role) throw new Error('Role missing after validation');
+    const kitchenLocationId = checkKitchenLinkOnCreate(role, input.kitchen_location_id);
+    const posDepartmentId = checkStationLinkOnCreate(role, input.pos_department_id);
     this.checkLength(input.temporary_password);
     const passwordHash = await hashPassword(input.temporary_password);
     const now = this.clock();
-    const user = await this.repository.transaction(tx => insertAccount(tx, {
-      username: input.username, display_name: input.display_name, role: input.role,
-      branch_id: input.branch_id ?? actor.branchId, kitchen_location_id: kitchenLocationId, pos_department_id: posDepartmentId,
-      must_change_password: true,
-    }, passwordHash, actor, meta, 'api', now));
+    const user = await this.repository.transaction(async tx => {
+      if (customRoleId) await tx.lockForRoleWrite(actor.userId, null);
+      return insertAccount(tx, {
+        username: input.username, display_name: input.display_name, role,
+        branch_id: input.branch_id ?? actor.branchId, kitchen_location_id: kitchenLocationId, pos_department_id: posDepartmentId,
+        custom_role_id: customRoleId, must_change_password: true,
+      }, passwordHash, actor, meta, 'api', now);
+    });
     return toUserSummary(user, now);
   }
 
   async update(context: unknown, id: unknown, body: unknown, meta: RequestMeta): Promise<UserSummary> {
     const actor = requireUserManager(context);
     const userId = parseUserId(id);
-    const patch = patchUserSchema.parse(body);
+    const input = patchUserSchema.parse(body);
     const now = this.clock();
     const user = await this.repository.transaction(async tx => {
       // Owners are locked first, in one fixed order, so concurrent demotions cannot both succeed or deadlock.
       const activeOwnerIds = await tx.lockActiveOwnerIds();
       const before = await tx.lockUser(userId);
       if (!before) throw userNotFound();
+      let patch = input;
+      if (typeof input.custom_role_id === 'string') {
+        const known = await tx.findCustomRole(input.custom_role_id);
+        if (!known) throw roleNotFound();
+        checkRoleMatchesBase(input.role, known.base_role);
+        // The stored id: the same role written in capitals is not a role change (which would clear Allow / Block).
+        patch = { ...input, role: known.base_role, custom_role_id: known.id };
+      }
       const changes = planUserUpdate(actor.userId, before, patch, activeOwnerIds);
+      // Given a custom role, or coming back on the one they kept: it must be active.
+      const customRoleId = changes.custom_role_id ?? (changes.active === true && !isRoleChange(changes) ? before.custom_role_id : null);
+      if (customRoleId) await lockCustomRoleToUse(tx, customRoleId);
       const linkToCheck = planKitchenLink(before, patch, changes);
       if (linkToCheck) await checkKitchenLocation(tx, linkToCheck, before.branch_id);
       const departmentToCheck = planStationLink(before, patch, changes);
@@ -218,19 +257,21 @@ export class UserService {
       // pos-2-contract.md 5.2: a role change to or from STATION, or a new department, ends every open session
       // in the same transaction (DB backstop: deferred identity_check_station_change).
       if (isStationChange(before, changes)) sessionsRevoked += await tx.revokeUserSessions(userId, 'STATION_CHANGED', now);
-      // A new role starts from that role's permissions: personal Allow/Block settings are cleared.
-      const overridesCleared = changes.role !== undefined ? await tx.findOverrides(userId) : [];
+      // A new role (also another custom role of the same base) starts from that role's permissions: personal Allow/Block settings are cleared.
+      const roleChange = isRoleChange(changes);
+      const overridesCleared = roleChange ? await tx.findOverrides(userId) : [];
       if (overridesCleared.length > 0) await tx.setOverrides(userId, overridesCleared.map(o => o.code), [], actor.userId, now);
       // 4.5: a role change away from Owner / Manager (or losing every approver code with it, approver.ts) ends approval phones now.
-      if (changes.role !== undefined) await tx.endIneligibleApprovalPhones({ userId }, 'ROLE_CHANGED', now, this.standard);
+      if (roleChange) await tx.endIneligibleApprovalPhones({ userId }, 'ROLE_CHANGED', now, this.standard);
+      const customRoleName = (user: UserRecord) => (changes.custom_role_id !== undefined ? { custom_role_name: user.custom_role_name } : {});
       const changed = Object.keys(changes) as (keyof typeof changes)[];
       await tx.appendAudit({
         event_type: 'USER_UPDATED', actor, target_user_id: userId, ip: meta.ip,
         details: {
-          before: Object.fromEntries(changed.map(key => [key, before[key]])),
-          after: Object.fromEntries(changed.map(key => [key, after[key]])),
+          before: { ...Object.fromEntries(changed.map(key => [key, before[key]])), ...customRoleName(before) },
+          after: { ...Object.fromEntries(changed.map(key => [key, after[key]])), ...customRoleName(after) },
           sessions_revoked: sessionsRevoked,
-          ...(changes.role !== undefined ? { overrides_cleared: overridesCleared } : {}),
+          ...(roleChange ? { overrides_cleared: overridesCleared } : {}),
         },
       });
       return after;
@@ -250,6 +291,7 @@ export class UserService {
     const passwordHash = await hashPassword(input.temporary_password);
     const now = this.clock();
     const user = await this.repository.transaction(async tx => {
+      await tx.lockActiveOwnerIds(); // Same order as update(): Owners, then the person.
       const before = await tx.lockUser(userId);
       if (!before) throw userNotFound();
       const after = await tx.updateUser(userId, {
@@ -270,6 +312,7 @@ export class UserService {
     const userId = parseUserId(id);
     const now = this.clock();
     await this.repository.transaction(async tx => {
+      await tx.lockActiveOwnerIds(); // Same order as update(): Owners, then the person.
       if (!await tx.lockUser(userId)) throw userNotFound();
       const sessionsRevoked = await tx.revokeUserSessions(userId, 'REVOKED_BY_OWNER', now);
       await tx.appendAudit({
@@ -300,6 +343,6 @@ export async function createOwnerAccount(
   const passwordHash = await hashPassword(account.password);
   return repository.transaction(tx => insertAccount(tx, {
     username: account.username, display_name: account.display_name, role: 'OWNER', branch_id: account.branch_id,
-    kitchen_location_id: null, pos_department_id: null, must_change_password: false,
+    kitchen_location_id: null, pos_department_id: null, custom_role_id: null, must_change_password: false,
   }, passwordHash, null, { ip: null, userAgent: null }, 'cli', now));
 }

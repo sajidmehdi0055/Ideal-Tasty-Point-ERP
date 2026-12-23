@@ -11,6 +11,11 @@ function listOf(codes: unknown, catalog: readonly PermissionInfo[]): string {
     .join(', ');
 }
 
+/** 409 ROLE_CHANGED: someone else saved this role while it was open here. */
+export function isRoleChanged(error: unknown): boolean {
+  return error instanceof ApiError && error.code === 'ROLE_CHANGED';
+}
+
 /** Message for a failed permission read or save (role matrix or a user's overrides). */
 export function describePermissionError(error: unknown, catalog: readonly PermissionInfo[] = []): string {
   if (!(error instanceof ApiError)) return 'Something went wrong.';
@@ -33,6 +38,18 @@ export function describePermissionError(error: unknown, catalog: readonly Permis
       return 'Department screens can only have Kitchen screen permissions. Untick the others and save again.';
     case 'ROLE_NOT_EDITABLE':
       return 'The Owner role always has every permission and cannot be changed.';
+    case 'ROLE_CHANGED':
+      return 'Someone else changed this role in the meantime, so nothing was saved. Your ticks are still on the screen. Loading it again shows the latest version and drops your own unsaved changes.';
+    case 'ROLE_NAME_TAKEN':
+      return 'Another role already has this name. Choose another one.';
+    case 'ROLE_IN_USE': {
+      const users = Array.isArray(error.details?.users) ? error.details.users.map(String).join(', ') : '';
+      return `Active people still have this role${users ? `: ${users}` : ''}. Give them another role first (Users → Edit).`;
+    }
+    case 'ROLE_INACTIVE':
+      return 'This role is switched off. Choose an active role, or switch it on first.';
+    case 'ROLE_NOT_FOUND':
+      return 'This role no longer exists. Go back to the list of roles.';
     case 'OWNER_PERMISSIONS_FIXED':
       return 'An Owner always has every permission, so their permissions cannot be changed.';
     case 'USER_NOT_FOUND':

@@ -40,7 +40,7 @@ const saved: GoodsReceiptView = {
     bill_shares: { discount_share: '0.00', tax_share: '0.00', charges_share: '0.00', landed_amount: '200.000000' } }],
   bill: { id: BILL_ID, gr_number: 'GR-000001', items_amount: '200.000000', discount_type: 'AMOUNT', discount_value: '0.00', discount_amount: '0.00',
     tax_amount: '0.00', other_charges: '0.00', bill_total: '200.00', amount_paid: '0.00', payment_method: null, payment_status: 'UNPAID', balance: '200.00',
-    returned_value: '0.00', net_balance: '200.00', files: [] },
+    returned_value: '0.00', net_balance: '200.00', cheque_state: null, files: [] },
 };
 
 const unused = {
@@ -73,7 +73,7 @@ function setup(auth: AuthContext, billFiles?: Parameters<typeof buildApp>[0]['bi
   } satisfies GoodsReceiptRepository;
   const bills = {
     list: vi.fn<PurchaseBillRepository['list']>().mockResolvedValue({ rows: [], next_cursor: null }),
-    summary: vi.fn<PurchaseBillRepository['summary']>().mockResolvedValue({ month_total: '0.00', balance_total: '0.00', without_files: 0 }),
+    summary: vi.fn<PurchaseBillRepository['summary']>().mockResolvedValue({ month_total: '0.00', we_owe: '0.00', without_files: 0 }),
     addFile: vi.fn<PurchaseBillRepository['addFile']>().mockResolvedValue(null),
     file: vi.fn<PurchaseBillRepository['file']>().mockResolvedValue(null),
   } satisfies PurchaseBillRepository;
@@ -152,7 +152,8 @@ describe('permissions (D-8) over the receipt routes', () => {
     const { app, receipts } = setup(keeper([...KEEPER_CODES, 'purchase.view']));
     const created = await app.inject({ method: 'POST', url: '/api/inventory/receipts', payload: receiptBody(zero) });
     expect(created.json().bill.gr_number).toBe('GR-000001');
-    expect(created.json().lines[0].bill_shares.landed_amount).toBe('200.000000');
+    // Mahir 4.4 (contract 5): the landed share is a cost figure, item.cost.view only.
+    expect(created.json().lines[0].bill_shares).toEqual({ discount_share: '0.00', tax_share: '0.00', charges_share: '0.00' });
     expect(created.json().lines[0]).not.toHaveProperty('cost');
     const bad = await app.inject({ method: 'POST', url: '/api/inventory/receipts', payload: receiptBody({ ...zero, amount_paid: '5' }) });
     expect(bad.statusCode).toBe(400);
@@ -166,7 +167,11 @@ describe('permissions (D-8) over the receipt routes', () => {
     expect((await app.inject({ method: 'GET', url: `/api/inventory/receipts/${saved.id}` })).json()).toEqual(saved);
     const listed = await app.inject({ method: 'GET', url: '/api/inventory/purchase-bills?summary=true&supplier_id=' + ids.supplier });
     expect(listed.statusCode).toBe(200);
-    expect(JSON.parse(String(listed.headers['x-purchase-bill-summary']))).toEqual({ month_total: '0.00', balance_total: '0.00', without_files: 0 });
+    expect(JSON.parse(String(listed.headers['x-purchase-bill-summary']))).toEqual({ month_total: '0.00', we_owe: '0.00', without_files: 0 });
+    // Mahir 4.4 (contract 5): we_owe only with supplier.balance.view.
+    const { app: other } = setup(keeper([...KEEPER_CODES, 'purchase.view']));
+    const plain = await other.inject({ method: 'GET', url: '/api/inventory/purchase-bills?summary=true' });
+    expect(JSON.parse(String(plain.headers['x-purchase-bill-summary']))).toEqual({ month_total: '0.00', without_files: 0 });
     expect(bills.summary.mock.calls[0]![0]).toEqual({ supplier_id: ids.supplier });
   });
 });

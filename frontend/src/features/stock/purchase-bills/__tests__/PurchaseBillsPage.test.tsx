@@ -49,7 +49,9 @@ const ROWS = [
   bill('b1'),
   bill('b2', { gr_number: 244, payment_status: 'UNPAID', amount_paid: '0.00', balance: '17979.00', bill_total: '17979.00', file_count: 0 }),
 ];
-const TOTALS = { month_total: '641300.00', balance_total: '118460.00', without_files: 4 };
+const TOTALS = { month_total: '641300.00', we_owe: '364750.00', without_files: 4 };
+
+const BALANCES = [...VIEWER, 'supplier.balance.view'];
 
 function renderPage(permissions: string[] = VIEWER) {
   return renderWithAuth(<PurchaseBillsPage />, { route: '/stock/purchase-bills', permissions });
@@ -74,23 +76,26 @@ describe('Purchase bills page', () => {
     expect(api.listPurchaseBillPage).not.toHaveBeenCalled();
   });
 
-  it('shows the tiles, the columns and each bill with its payment status and photo', async () => {
-    renderPage();
+  it('shows the tiles, the columns and each bill with what was given at receiving and its photo', async () => {
+    renderPage(BALANCES);
     const table = await screen.findByRole('table', { name: 'Purchase bills' });
     const tiles = screen.getByLabelText('Purchase bills summary');
     expect(tiles).toHaveTextContent('Is mahine ki khareedRs 641,300');
-    expect(tiles).toHaveTextContent('Suppliers ka baqayaRs 118,460');
+    // Mahir 4.4: the Supplier balances figure; the tile opens that page.
+    expect(tiles).toHaveTextContent('Suppliers ka baqayaRs 364,750');
+    expect(within(tiles).getByRole('link', { name: /Suppliers ka baqaya Rs 364,750/ })).toHaveAttribute('href', '/supplier-balances');
     expect(tiles).toHaveTextContent('Bina photo ke bills4');
-    for (const name of ['GR no.', 'Date', 'Supplier', 'Bill no.', 'Items', 'Discount', 'Tax', 'Kiraya', 'Total', 'Diya', 'Baqaya', 'Status', 'Photo']) {
+    for (const name of ['GR no.', 'Date', 'Supplier', 'Bill no.', 'Items', 'Discount', 'Tax', 'Kiraya', 'Total', 'Maal lete waqt diya', 'Returned', 'Status', 'Photo']) {
       expect(within(table).getByRole('columnheader', { name })).toBeInTheDocument();
     }
+    for (const name of ['Baqaya', 'Net baqaya', 'Diya']) expect(within(table).queryByRole('columnheader', { name })).not.toBeInTheDocument();
     const first = screen.getByTestId('bill-row-b1');
     expect(first).toHaveTextContent('GR-000245');
     expect(first).toHaveTextContent('52,760');
-    expect(first).toHaveTextContent('Kuch diya');
+    expect(first).toHaveTextContent('Us waqt kuch diya');
     expect(first).toHaveTextContent('Hai');
     const second = screen.getByTestId('bill-row-b2');
-    expect(second).toHaveTextContent('Unpaid');
+    expect(second).toHaveTextContent('Us waqt kuch nahi diya');
     expect(second).toHaveTextContent('Nahi');
     // First page: this month, with the summary.
     const month = `${karachiToday().slice(0, 7)}-01`;
@@ -157,18 +162,30 @@ describe('Purchase bills page', () => {
     expect(screen.queryByRole('button', { name: 'New purchase bill' })).not.toBeInTheDocument();
   });
 
-  it('shows Returned and Net baqaya (Mahir 4.3 D-12); a negative net reads "Supplier owes us"', async () => {
+  it('hides the balance tile without supplier.balance.view (Mahir 4.4)', async () => {
+    renderPage();
+    await screen.findByRole('table', { name: 'Purchase bills' });
+    expect(screen.getByLabelText('Purchase bills summary')).not.toHaveTextContent('Suppliers ka baqaya');
+  });
+
+  it('shows Returned and the state of a receiving cheque, and no balance per bill (Mahir 4.4, PKQ-157)', async () => {
     vi.mocked(api.listPurchaseBillPage).mockResolvedValue({
-      rows: [bill('b1', { returned_value: '2760.00', net_balance: '20000.00' }), bill('b2', { gr_number: 244, payment_status: 'PAID', balance: '0.00', returned_value: '1200.00', net_balance: '-1200.00' })],
+      rows: [
+        bill('b1', { returned_value: '2760.00', net_balance: '20000.00', cheque_state: 'TO_CLEAR' }),
+        bill('b2', { gr_number: 244, payment_status: 'PAID', balance: '0.00', returned_value: '1200.00', net_balance: '-1200.00', cheque_state: 'BOUNCED' }),
+      ],
       nextCursor: null,
       totals: TOTALS,
     });
     renderPage();
-    const table = await screen.findByRole('table', { name: 'Purchase bills' });
-    expect(within(table).getByRole('columnheader', { name: 'Returned' })).toBeInTheDocument();
-    expect(within(table).getByRole('columnheader', { name: 'Net baqaya' })).toBeInTheDocument();
-    expect(screen.getByTestId('bill-row-b1')).toHaveTextContent('2,760');
-    expect(screen.getByTestId('bill-row-b1')).toHaveTextContent('Rs 20,000');
-    expect(screen.getByTestId('bill-row-b2')).toHaveTextContent('Supplier owes us Rs 1,200');
+    await screen.findByRole('table', { name: 'Purchase bills' });
+    const first = screen.getByTestId('bill-row-b1');
+    expect(first).toHaveTextContent('2,760');
+    expect(first).toHaveTextContent('Cheque clear hona baqi');
+    expect(first).not.toHaveTextContent('20,000');
+    const second = screen.getByTestId('bill-row-b2');
+    expect(second).toHaveTextContent('Us waqt poora diya');
+    expect(second).toHaveTextContent('Cheque bounce');
+    expect(second).not.toHaveTextContent('owes us');
   });
 });

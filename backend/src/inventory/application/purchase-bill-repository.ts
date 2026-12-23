@@ -26,7 +26,8 @@ export interface BillFileUpload {
  */
 export interface PurchaseBillRepository {
   list(query: Omit<PurchaseBillListQuery, 'summary'>, auth: AuthContext): Promise<Page<PurchaseBillRow>>;
-  summary(query: Omit<PurchaseBillListQuery, 'summary'>, auth: AuthContext, now?: Date): Promise<PurchaseBillSummary>;
+  /** `withWeOwe` (Mahir 4.4): add `we_owe`, the caller holds supplier.balance.view. */
+  summary(query: Omit<PurchaseBillListQuery, 'summary'>, auth: AuthContext, withWeOwe: boolean, now?: Date): Promise<PurchaseBillSummary>;
   /**
    * Stores one file of a bill (insert-only). Null when the bill is missing or in another branch.
    * Throws AppError 409 BILL_FILE_LIMIT (5 per bill), 409 IDEMPOTENCY_CONFLICT, 503 BILL_FILE_STORAGE_UNAVAILABLE

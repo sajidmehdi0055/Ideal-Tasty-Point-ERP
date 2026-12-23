@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 import {
   Badge,
   Button,
@@ -41,7 +42,6 @@ import { usePackLookup } from '../receiving/pack-lookup';
 import { PaymentStatusBadge, ReceiptDetailDialog } from '../receiving/ReceiptDetailDialog';
 import { ReceiveGoodsDialog, type ReceiptSaved } from '../receiving/ReceiveGoodsDialog';
 import { PAYMENT_STATUS_LABELS, type PurchaseBillView, type Supplier } from '../receiving/types';
-import { balanceTextOf } from '../purchase-returns/PurchaseReturnDialog';
 import type { PurchaseReturnView } from '../purchase-returns/types';
 import type { StockLocation } from '../types';
 import { listPurchaseBillPage } from './api';
@@ -56,7 +56,7 @@ type PhotoFilter = 'all' | 'yes' | 'no';
 
 const STATUS_OPTIONS: { value: StatusFilter; label: string }[] = [
   { value: 'all', label: 'All bills' },
-  { value: 'OPEN', label: 'Not paid in full' },
+  { value: 'OPEN', label: 'Us waqt poora nahi diya' },
   { value: 'UNPAID', label: PAYMENT_STATUS_LABELS.UNPAID },
   { value: 'PARTLY', label: PAYMENT_STATUS_LABELS.PARTLY },
   { value: 'PAID', label: PAYMENT_STATUS_LABELS.PAID },
@@ -74,22 +74,20 @@ const PHOTO_OPTIONS: { value: PhotoFilter; label: string }[] = [
 
 /** Columns of the Purchase bills table (screenId `purchase-bills`). GR no + View can never be hidden. */
 export const PURCHASE_BILL_COLUMNS: readonly ColumnDef[] = [
-  { id: 'gr', label: 'GR no.', required: true, minWidth: 96, defaultWidth: 110 },
-  { id: 'date', label: 'Date', minWidth: 96, defaultWidth: 110 },
-  { id: 'supplier', label: 'Supplier', required: true, minWidth: 150 },
+  { id: 'gr', label: 'GR no.', required: true, minWidth: 120, defaultWidth: 110 },
+  { id: 'date', label: 'Date', minWidth: 94, defaultWidth: 110 },
+  { id: 'supplier', label: 'Supplier', required: true, minWidth: 130 },
   { id: 'bill', label: 'Bill no.', minWidth: 80, defaultWidth: 100 },
-  { id: 'items', label: 'Items', minWidth: 90, defaultWidth: 110, align: 'right' },
+  { id: 'items', label: 'Items', minWidth: 80, defaultWidth: 110, align: 'right' },
   { id: 'discount', label: 'Discount', minWidth: 84, defaultWidth: 96, align: 'right' },
-  { id: 'tax', label: 'Tax', minWidth: 72, defaultWidth: 88, align: 'right' },
-  { id: 'charges', label: 'Kiraya', minWidth: 72, defaultWidth: 88, align: 'right' },
+  { id: 'tax', label: 'Tax', minWidth: 66, defaultWidth: 88, align: 'right' },
+  { id: 'charges', label: 'Kiraya', minWidth: 66, defaultWidth: 88, align: 'right' },
   { id: 'total', label: 'Total', minWidth: 96, defaultWidth: 112, align: 'right' },
-  { id: 'paid', label: 'Diya', minWidth: 90, defaultWidth: 104, align: 'right' },
-  { id: 'balance', label: 'Baqaya', minWidth: 90, defaultWidth: 104, align: 'right' },
-  // Mahir 4.3 (contract 5.4, D-12): returns of the bill and the balance net of them.
+  { id: 'paid', label: 'Maal lete waqt diya', minWidth: 100, defaultWidth: 170, align: 'right' },
+  // Mahir 4.3 (contract 5.4): returns of the bill. Mahir 4.4: no balance per bill any more (PKQ-157).
   { id: 'returned', label: 'Returned', minWidth: 84, defaultWidth: 100, align: 'right' },
-  { id: 'net', label: 'Net baqaya', minWidth: 110, defaultWidth: 150, align: 'right' },
-  { id: 'status', label: 'Status', minWidth: 96, defaultWidth: 110 },
-  { id: 'photo', label: 'Photo', minWidth: 64, defaultWidth: 76 },
+  { id: 'status', label: 'Status', minWidth: 178, defaultWidth: 200 },
+  { id: 'photo', label: 'Photo', minWidth: 60, defaultWidth: 76 },
   { id: 'actions', label: 'Actions', required: true, minWidth: 80, defaultWidth: 88, align: 'right', resizable: false, hideLabel: true },
 ];
 
@@ -104,14 +102,29 @@ export function periodDates(period: PeriodFilter, today: string): { date_from?: 
   return {};
 }
 
-function addMoney(a: string, b: string, sign: 1n | -1n = 1n): string {
-  return toDecimalString((parseQuantity(a) ?? 0n) + sign * (parseQuantity(b) ?? 0n));
+function addMoney(a: string, b: string): string {
+  return toDecimalString((parseQuantity(a) ?? 0n) + (parseQuantity(b) ?? 0n));
 }
 
-function billTiles(totals: PurchaseBillTotals | null): SummaryTile[] {
+/** The whole tile opens Supplier balances (Mahir 4.4, picture Opening). */
+function BalanceLink({ weOwe }: { weOwe: string | undefined }) {
+  const amount = weOwe === undefined ? '—' : formatRsText(weOwe);
+  return (
+    <Link
+      to="/supplier-balances"
+      aria-label={`Suppliers ka baqaya ${amount}: Supplier balances kholein`}
+      className="after:absolute after:inset-0 after:rounded-card hover:underline hover:underline-offset-4 focus-visible:outline-none focus-visible:after:outline focus-visible:after:outline-2 focus-visible:after:outline-focus"
+    >
+      {amount}
+    </Link>
+  );
+}
+
+/** `seesBalance`: `supplier.balance.view`. The balance is the Supplier balances figure and opens that page (Mahir 4.4). */
+function billTiles(totals: PurchaseBillTotals | null, seesBalance: boolean): SummaryTile[] {
   return [
     { id: 'month', label: 'Is mahine ki khareed', value: totals ? formatRsText(totals.month_total) : '—', note: 'bill totals dated this month' },
-    { id: 'balance', label: 'Suppliers ka baqaya', value: totals ? formatRsText(totals.balance_total) : '—', note: 'all dates, these filters', tone: 'neutral' },
+    ...(seesBalance ? [{ id: 'balance', label: 'Suppliers ka baqaya', value: <BalanceLink weOwe={totals?.we_owe} />, note: 'sab suppliers, aaj tak' }] : []),
     {
       id: 'no-photo',
       label: 'Bina photo ke bills',
@@ -143,6 +156,7 @@ function rowFromSaved({ receipt, supplierName, locationLabel, poNumber }: Receip
     amount_paid: bill.amount_paid,
     balance: bill.balance,
     payment_status: bill.payment_status,
+    cheque_state: bill.cheque_state ?? null,
     file_count: bill.files.length,
   };
 }
@@ -170,6 +184,7 @@ type DialogState = { kind: 'new' } | { kind: 'detail'; row: PurchaseBillSummary 
 
 function PurchaseBillsContent({ canCreate, canViewPurchaseOrders, canViewPacks }: ContentProps) {
   const toast = useToast();
+  const seesBalance = useCan()('supplier.balance.view');
   const settings = useTableSettings('purchase-bills', PURCHASE_BILL_COLUMNS);
   const searchRef = useRef<HTMLInputElement>(null);
   const items = useItemLookup();
@@ -246,6 +261,18 @@ function PurchaseBillsContent({ canCreate, canViewPurchaseOrders, canViewPacks }
     [suppliers],
   );
 
+  /** Mahir 4.4: the suppliers' balance is the server's figure, read again after a bill or return changed it (no sum here). */
+  async function refreshWeOwe() {
+    if (!seesBalance) return;
+    try {
+      const page = await listPurchaseBillPage({ limit: 1, summary: true });
+      const weOwe = page.totals?.we_owe;
+      if (weOwe !== undefined) setTotals(current => (current ? { ...current, we_owe: weOwe } : current));
+    } catch {
+      // The tile keeps its last figure; the next load of the list brings the new one.
+    }
+  }
+
   function openNew() {
     setPacksWanted(true);
     setDialog({ kind: 'new' });
@@ -271,25 +298,21 @@ function PurchaseBillsContent({ canCreate, canViewPurchaseOrders, canViewPacks }
     setTotals(current =>
       current && sameSupplierScope
         ? {
+            ...current,
             month_total: row.receipt_date.slice(0, 7) === today.slice(0, 7) ? addMoney(current.month_total, row.bill_total) : current.month_total,
-            balance_total: addMoney(current.balance_total, row.balance),
             without_files: current.without_files + (row.file_count === 0 ? 1 : 0),
           }
         : current,
     );
+    void refreshWeOwe();
   }
 
-  /** Mahir 4.3: a return saved from the detail — the row's Returned / Net and the balance tile follow the saved figures. */
+  /** Mahir 4.3: a return saved from the detail — the row's Returned follows the saved figures. */
   function handleReturned(saved: PurchaseReturnView, billId: string) {
-    const before = rows.find(entry => entry.bill_id === billId);
     list.patch(current =>
-      current.map(entry =>
-        entry.bill_id === billId
-          ? { ...entry, returned_value: addMoney(entry.returned_value ?? '0', saved.return_value), net_balance: saved.bill_net_balance_after }
-          : entry,
-      ),
+      current.map(entry => (entry.bill_id === billId ? { ...entry, returned_value: addMoney(entry.returned_value ?? '0', saved.return_value) } : entry)),
     );
-    if (before) setTotals(current => (current ? { ...current, balance_total: addMoney(current.balance_total, saved.return_value, -1n) } : current));
+    void refreshWeOwe();
   }
 
   /** A file was added in the detail: the row's photo count and the "without photo" tile follow. */
@@ -317,7 +340,7 @@ function PurchaseBillsContent({ canCreate, canViewPurchaseOrders, canViewPacks }
             shortcutHint="/"
             className="w-[260px] [&_input]:h-9"
           />
-          <ToolbarSelect label="Payment status" value={status} options={STATUS_OPTIONS} onChange={setStatus} className="w-[150px]" />
+          <ToolbarSelect label="Payment status" value={status} options={STATUS_OPTIONS} onChange={setStatus} className="w-[190px]" />
           <ToolbarSelect label="Supplier" value={supplierId} options={supplierOptions} onChange={setSupplierId} className="w-[180px]" />
           <ToolbarSelect label="Date" value={period} options={PERIOD_OPTIONS} onChange={setPeriod} className="w-[170px]" />
           <ToolbarSelect label="Photo" value={photo} options={PHOTO_OPTIONS} onChange={setPhoto} className="w-[130px]" />
@@ -355,7 +378,7 @@ function PurchaseBillsContent({ canCreate, canViewPurchaseOrders, canViewPacks }
     <div className="flex flex-col gap-5">
       <PageIntro
         title="Purchase bills"
-        description="Supplier bills recorded with goods receiving: items, discount, tax, charges, what was paid and the balance. A saved bill is final."
+        description="Supplier bills recorded with goods receiving: items, discount, tax, charges, and what was given at receiving. A saved bill is final."
         actions={
           canCreate && state.status === 'live' ? (
             <Button onClick={openNew} className="font-semibold">
@@ -365,7 +388,7 @@ function PurchaseBillsContent({ canCreate, canViewPurchaseOrders, canViewPacks }
         }
       />
 
-      {state.status === 'live' ? <SummaryTiles tiles={billTiles(totals)} ariaLabel="Purchase bills summary" columns={3} /> : null}
+      {state.status === 'live' ? <SummaryTiles tiles={billTiles(totals, seesBalance)} ariaLabel="Purchase bills summary" columns={3} /> : null}
 
       <section aria-label="Purchase bills" className="rounded-card border border-line bg-canvas shadow-card">
         {toolbar}
@@ -445,24 +468,14 @@ function PurchaseBillsTable({
           charges: money('charges', row.other_charges),
           total: money('total', row.bill_total, 'font-semibold text-ink'),
           paid: money('paid', row.amount_paid),
-          balance: money('balance', row.balance, parseQuantity(row.balance) ? 'font-semibold text-warning-700' : 'text-ink-secondary'),
           returned: (
             <DataCell key="returned" numeric className="text-ink-secondary">
               {row.returned_value && parseQuantity(row.returned_value) ? formatRsText(row.returned_value).slice(3) : '—'}
             </DataCell>
           ),
-          net: (
-            <DataCell
-              key="net"
-              numeric
-              className={(parseQuantity(row.net_balance ?? row.balance) ?? 0n) < 0n ? 'font-semibold text-success-700' : 'text-ink-secondary'}
-            >
-              {balanceTextOf(row.net_balance ?? row.balance)}
-            </DataCell>
-          ),
           status: (
             <DataCell key="status">
-              <PaymentStatusBadge status={row.payment_status} />
+              <PaymentStatusBadge status={row.payment_status} cheque={row.cheque_state} />
             </DataCell>
           ),
           photo: (

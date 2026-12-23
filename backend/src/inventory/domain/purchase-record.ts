@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { num, text, type Cell } from '../../platform/text/csv.js';
 import { positiveDecimalSchema } from '../../platform/validation/schemas.js';
 import { isValidCalendarDate } from './calendar-date.js';
 import { cursorParam, dateParam, limitParam, searchParam, timestampText } from './paging.js';
@@ -91,19 +92,42 @@ export const rateComparisonQuerySchema = z.object({
   item_id: z.uuid(),
   brand_id: z.uuid(),
   pack_variant_id: z.uuid(),
+  /** Mahir 4.4 Part B (contract 4, D-8): filter only supplier_breakdown, by purchase_date (inclusive). */
+  date_from: dateParam.optional(),
+  date_to: dateParam.optional(),
 }).strict();
 export type RateComparisonQuery = z.infer<typeof rateComparisonQuerySchema>;
 
+/**
+ * One supplier of the pack (purchases within the dates). Mahir 4.4 Part B: with supplier.price.view a supplier with an
+ * agreed rate today and no purchase in the dates is listed too (purchase_count 0, the rates and the date null), and
+ * `agreed_rate` (in force today) is present; without that code the key is absent.
+ */
 export interface SupplierRateBreakdownEntry {
   supplier_id: string;
   supplier_name: string;
   purchase_count: number;
-  latest_rate: string;
-  average_rate: string;
+  latest_rate: string | null;
+  average_rate: string | null;
+  min_rate: string | null;
+  max_rate: string | null;
+  last_purchase_date: string | null;
+  agreed_rate?: string | null;
+}
+
+/** The rate comparison as a file (Mahir 4.4 Part B, contract 4, 5): the screen's columns; "Agreed rate" only with supplier.price.view. */
+export function rateComparisonCsvColumns(withAgreed: boolean): string[] {
+  return ['Supplier', ...(withAgreed ? ['Agreed rate'] : []), 'Last rate', 'Lowest rate', 'Highest rate', 'Average rate', 'Purchases', 'Last purchase'];
+}
+export function rateComparisonCells(entry: SupplierRateBreakdownEntry, withAgreed: boolean): Cell[] {
+  return [
+    text(entry.supplier_name), ...(withAgreed ? [num(entry.agreed_rate)] : []), num(entry.latest_rate), num(entry.min_rate), num(entry.max_rate),
+    num(entry.average_rate), num(entry.purchase_count), text(entry.last_purchase_date),
+  ];
 }
 
 /**
- * "Last 3 purchases" default view only, no custom date-range filtering (deferred).
+ * Header stats: "last 3 purchases" of the pack, whatever the dates (D-8: receiving's last-rate badge reads current_rate).
  * Any stat that cannot yet be computed (fewer than 2-3 purchase records exist
  * for the combination) is null rather than erroring.
  */

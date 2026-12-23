@@ -3,6 +3,7 @@ import type { PoolClient } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createHarness } from './helpers/pos2-harness.js';
 import { rcp1Fixtures } from './helpers/rcp1-fixtures.js';
+import { withCustomRoleColumns } from './helpers/custom-role-schema.js';
 import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeMigrateDownTo } from './helpers/migrate-cli.js';
 import { applyRuntimeGrants } from './helpers/runtime-grants.js';
 
@@ -99,13 +100,15 @@ describe(`migration ${MIGRATION}`, () => {
     expect(await h.count('SELECT count(*) AS n FROM item_master WHERE shelf_life_value IS NOT NULL OR shelf_life_unit IS NOT NULL')).toBe(0);
 
     // A shelf life set through the API: Down refuses and changes nothing; removed again, Down is clean.
-    expect((await h.ok('Owner', 'PATCH', `/api/inventory/items/${f.cheese.id}`, { shelf_life_value: 2, shelf_life_unit: 'DAYS' })).json())
+    expect((await withCustomRoleColumns(h.admin, () => h.ok('Owner', 'PATCH', `/api/inventory/items/${f.cheese.id}`, { shelf_life_value: 2, shelf_life_unit: 'DAYS' }))).json())
       .toMatchObject({ shelf_life_value: 2, shelf_life_unit: 'DAYS' });
     await expect(runAuthoritativeMigrateDown(url(), h.schema)).rejects.toMatchObject({
       stderr: expect.stringMatching(/^error: Rollback of slice 5\.6 refused: inventory settings or item shelf life values exist$/m) });
     expect([await latest(), await shape()]).toEqual([MIGRATION, up]);
-    expect((await h.ok('Owner', 'GET', `/api/inventory/items/${f.cheese.id}`)).json()).toMatchObject({ shelf_life_value: 2, shelf_life_unit: 'DAYS' });
-    await h.ok('Owner', 'PATCH', `/api/inventory/items/${f.cheese.id}`, { shelf_life_value: null, shelf_life_unit: null });
+    await withCustomRoleColumns(h.admin, async () => {
+      expect((await h.ok('Owner', 'GET', `/api/inventory/items/${f.cheese.id}`)).json()).toMatchObject({ shelf_life_value: 2, shelf_life_unit: 'DAYS' });
+      await h.ok('Owner', 'PATCH', `/api/inventory/items/${f.cheese.id}`, { shelf_life_value: null, shelf_life_unit: null });
+    });
     await runAuthoritativeMigrateDown(url(), h.schema);
     expect(await latest()).toBe(BEFORE);
     await runAuthoritativeMigrate(url(), h.schema);

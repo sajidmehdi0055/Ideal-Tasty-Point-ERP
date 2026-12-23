@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { Badge, Button, ErrorState, LoadingState, Modal } from '../../../design-system/components';
+import { Badge, Button, ErrorState, LoadingState, Modal, type BadgeTone } from '../../../design-system/components';
 import { InfoIcon } from '../../../design-system/icons';
 import { useCan } from '../../../lib/auth';
 import { formatDateTime, formatQuantity } from '../../../lib/format';
 import { lineName, lineUnit, unlabelledIds, type ItemLookup } from '../item-lookup';
 import { describeStockError } from '../format';
-import { balanceTextOf, PurchaseReturnDialog } from '../purchase-returns/PurchaseReturnDialog';
+import { PurchaseReturnDialog } from '../purchase-returns/PurchaseReturnDialog';
 import type { PurchaseReturnView } from '../purchase-returns/types';
 import { getReceipt } from './api';
 import { BillFiles } from './components/BillFiles';
@@ -15,6 +15,7 @@ import type { PackLookup } from './pack-lookup';
 import {
   PAYMENT_METHOD_LABELS,
   PAYMENT_STATUS_LABELS,
+  type ChequeState,
   type BillFile,
   type GoodsReceipt,
   type GoodsReceiptSummary,
@@ -25,14 +26,22 @@ import {
 /** What the detail needs from a list row (a receipt row, or a purchase bill row with `receipt_id` as `id`). */
 export type ReceiptHeader = Pick<GoodsReceiptSummary, 'id' | 'receipt_date' | 'supplier_name' | 'po_number'>;
 
-const STATUS_TONES: Record<PaymentStatus, 'danger' | 'warning' | 'success'> = { UNPAID: 'danger', PARTLY: 'warning', PAID: 'success' };
+const STATUS_TONES: Record<PaymentStatus, BadgeTone> = { UNPAID: 'neutral', PARTLY: 'info', PAID: 'success' };
+const CHEQUE_CHIP: Record<ChequeState, { label: string; tone: BadgeTone }> = {
+  TO_CLEAR: { label: 'Cheque clear hona baqi', tone: 'warning' },
+  CLEARED: { label: 'Cheque clear', tone: 'success' },
+  BOUNCED: { label: 'Cheque bounce', tone: 'danger' },
+};
 
-/** Mahir 4.2: Unpaid / Kuch diya / Paid. */
-export function PaymentStatusBadge({ status }: { status: PaymentStatus }) {
+/** Mahir 4.4: what was given at receiving, and the state of its cheque. Not whether the bill is settled. */
+export function PaymentStatusBadge({ status, cheque }: { status: PaymentStatus; cheque?: ChequeState | null | undefined }) {
   return (
-    <Badge tone={STATUS_TONES[status]} dot>
-      {PAYMENT_STATUS_LABELS[status]}
-    </Badge>
+    <span className="inline-flex flex-wrap gap-1">
+      <Badge tone={STATUS_TONES[status]} dot>
+        {PAYMENT_STATUS_LABELS[status]}
+      </Badge>
+      {cheque ? <Badge tone={CHEQUE_CHIP[cheque].tone}>{CHEQUE_CHIP[cheque].label}</Badge> : null}
+    </span>
   );
 }
 
@@ -83,7 +92,9 @@ export function ReceiptDetailDialog({ summary, locationLabel, items, packs, onUn
     };
   }, [summary.id, retry, ensureItems]);
 
-  const title = `Receipt · ${formatPlainDate(summary.receipt_date)} · ${summary.supplier_name}`;
+  // The loaded receipt's own date; before it loads, the caller's (none when the caller does not know it, Mahir 4.4).
+  const receiptDate = state.status === 'live' ? state.receipt.receipt_date : summary.receipt_date;
+  const title = ['Receipt', receiptDate ? formatPlainDate(receiptDate) : '', summary.supplier_name].filter(Boolean).join(' · ');
   // Mahir 4.3 F-4 (PKQ-145, PKQ-148): returns by purchase.return holders, only of a receipt with a 4.2 bill.
   const canReturn = can('purchase.return') && state.status === 'live' && state.receipt.bill !== undefined;
 
@@ -96,7 +107,7 @@ export function ReceiptDetailDialog({ summary, locationLabel, items, packs, onUn
         }}
         onClose={() => {
           setReturning(false);
-          // The receipt is read again so "Returned" and the bill's net balance show the saved return.
+          // The receipt is read again so "Returned" shows the saved return.
           setRetry(token => token + 1);
         }}
       />
@@ -142,7 +153,7 @@ export function ReceiptDetailDialog({ summary, locationLabel, items, packs, onUn
           <dt className="text-ink-muted">Supplier</dt>
           <dd className="text-[13px] font-semibold text-ink">{summary.supplier_name}</dd>
           <dt className="text-ink-muted">Received at</dt>
-          <dd className="text-[13px] font-medium text-ink">{locationLabel}</dd>
+          <dd className="text-[13px] font-medium text-ink">{receipt.location_name ?? locationLabel}</dd>
           <dt className="text-ink-muted">Supplier bill no.</dt>
           <dd className="text-[13px] font-medium text-ink">{receipt.supplier_bill_no ?? '—'}</dd>
           <dt className="text-ink-muted">Purchase order</dt>
@@ -354,21 +365,12 @@ function BillBlock({ bill }: { bill: PurchaseBillView }) {
         <div className="flex items-baseline justify-between gap-3">
           <dt className="text-ink-muted">Payment</dt>
           <dd>
-            <PaymentStatusBadge status={bill.payment_status} />
+            <PaymentStatusBadge status={bill.payment_status} cheque={bill.cheque_state} />
           </dd>
         </div>
-        {row('Diya', formatRsText(bill.amount_paid))}
+        {row('Maal lete waqt diya', formatRsText(bill.amount_paid))}
         {row('Kaise', bill.payment_method ? PAYMENT_METHOD_LABELS[bill.payment_method] : '—')}
-        <div className="flex items-baseline justify-between gap-3 font-bold text-warning-700">
-          <dt>Baqaya</dt>
-          <dd className="tabular-nums text-[13px]">{formatRsText(bill.balance)}</dd>
-        </div>
-        {bill.returned_value !== undefined && parseQuantity(bill.returned_value) ? (
-          <>
-            {row('− Wapas maal (returns)', `− ${formatRsText(bill.returned_value)}`)}
-            {bill.net_balance !== undefined ? row('Net baqaya', balanceTextOf(bill.net_balance), true) : null}
-          </>
-        ) : null}
+        {bill.returned_value !== undefined && parseQuantity(bill.returned_value) ? row('Maal wapas (returns)', formatRsText(bill.returned_value)) : null}
       </dl>
     </section>
   );

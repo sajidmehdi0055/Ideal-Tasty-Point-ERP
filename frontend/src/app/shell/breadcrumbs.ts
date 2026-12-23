@@ -11,6 +11,13 @@ export function getBreadcrumb(pathname: string): Breadcrumb {
   }
   if (pathname === '/catalog-settings') return { title: 'Catalog Settings', crumbs: ['Inventory', 'Catalog Settings'] };
   if (pathname === '/suppliers') return { title: 'Suppliers', crumbs: ['Purchasing', 'Suppliers'] };
+  // Mahir 4.4 (mahir-4.4-supplier-ledger-contract 7).
+  if (pathname === '/supplier-balances') return { title: 'Supplier balances', crumbs: ['Purchasing', 'Supplier balances'] };
+  if (/^\/supplier-balances\/[^/]+$/.test(pathname)) {
+    return { title: 'Statement', crumbs: ['Purchasing', 'Supplier balances', 'Statement'] };
+  }
+  if (pathname === '/supplier-payments') return { title: 'Supplier payments', crumbs: ['Purchasing', 'Supplier payments'] };
+  if (pathname === '/price-list') return { title: 'Price list', crumbs: ['Purchasing', 'Price list'] };
   if (pathname === '/purchases') return { title: 'Purchases & Rates', crumbs: ['Purchasing', 'Purchases & Rates'] };
   if (pathname === '/purchase-orders') return { title: 'Purchase Orders', crumbs: ['Purchasing', 'Purchase Orders'] };
   if (/^\/purchase-orders\/[^/]+$/.test(pathname)) {
@@ -60,6 +67,14 @@ export function getBreadcrumb(pathname: string): Breadcrumb {
   if (pathname === '/admin/permissions') {
     return { title: 'Roles & permissions', crumbs: ['Administration', 'Roles & permissions'] };
   }
+  // Mahir 7.1 (mahir-7.1-custom-roles-contract 7).
+  if (pathname === '/admin/permissions/compare') {
+    return { title: 'Compare all roles', crumbs: ['Administration', 'Roles & permissions', 'Compare all roles'] };
+  }
+  if (/^\/admin\/permissions\/roles\/[^/]+$/.test(pathname)) {
+    const title = pathname.endsWith('/new') ? 'New role' : 'Edit role';
+    return { title, crumbs: ['Administration', 'Roles & permissions', title] };
+  }
   if (pathname === '/admin/import') return { title: 'Data import', crumbs: ['Administration', 'Data import'] };
   // POS-2 (pos-2-contract 11.1).
   if (pathname === '/pos') return { title: 'Counter', crumbs: ['POS', 'Counter'] };
@@ -71,6 +86,9 @@ export function getBreadcrumb(pathname: string): Breadcrumb {
   if (pathname === '/pos/credit-approvals') return { title: 'Credit approvals', crumbs: ['POS', 'Credit approvals'] };
   // POS-5 (pos-5-contract 14.1).
   if (pathname === '/pos/approvals') return { title: 'Approvals', crumbs: ['POS', 'Approvals'] };
+  if (pathname === '/pos/reports/z') return { title: 'Z-report', crumbs: ['POS', 'Z-report'] };
+  if (pathname === '/pos/reports/registers') return { title: 'Registers', crumbs: ['POS', 'Registers'] };
+  if (pathname === '/pos/reports/pack') return { title: 'Din ka pack', crumbs: ['POS', 'Din ka pack'] };
   if (pathname === '/pos/reports/day') return { title: 'Day report', crumbs: ['POS', 'Day report'] };
   if (pathname === '/pos/billing') return { title: 'Billing setup', crumbs: ['POS', 'Billing setup'] };
   // POS-4 (pos-4-contract 14.1).

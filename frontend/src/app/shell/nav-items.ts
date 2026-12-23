@@ -42,6 +42,11 @@ export interface NavItem {
   hiddenForKitchen?: boolean;
   /** POS-2 11.1: roles that never see the entry in the sidebar ("POS setup" for a Cashier; "Kitchen screens" for a STATION). */
   hiddenForRoles?: readonly Role[];
+  /**
+   * Mahir 4.4 (contract 7): not the screen a user lands on while another entry is offered. A Cashier writes supplier
+   * payments, but still starts on the Counter.
+   */
+  notLanding?: boolean;
   /** What the sidebar badge counts (lib/nav-badges), for screen readers and the tooltip; default "late" (POS-4 riders). */
   badgeNoun?: string;
 }
@@ -59,20 +64,35 @@ export const NAV_SECTIONS: NavSection[] = [
   {
     label: 'Inventory',
     items: [
-      { to: '/items', label: 'Item Master', pending: false, icon: PackageIcon, permissions: ['item.view'], hiddenForKitchen: true },
+      { to: '/items', label: 'Item Master', pending: false, icon: PackageIcon, permissions: ['item.view'], hiddenForKitchen: true, hiddenForRoles: ['ACCOUNTANT'] },
       {
         to: '/catalog-settings',
         label: 'Catalog Settings',
         pending: false,
         icon: SlidersHorizontalIcon,
         permissions: ['uom.view', 'brand.view', 'pack_variant.view'],
+        hiddenForRoles: ['ACCOUNTANT'],
       },
     ],
   },
   {
     label: 'Purchasing',
     items: [
-      { to: '/suppliers', label: 'Suppliers', pending: false, icon: TruckIcon, permissions: ['supplier.view'] },
+      // Mahir 4.4 (contract 6): an Accountant holds item, catalog, supplier, location and receipt views only because
+      // purchase.view / receipt.view require them; those five entries are not offered (the pages stay permission-checked).
+      { to: '/suppliers', label: 'Suppliers', pending: false, icon: TruckIcon, permissions: ['supplier.view'], hiddenForRoles: ['ACCOUNTANT'] },
+      { to: '/supplier-balances', label: 'Supplier balances', pending: false, icon: ClipboardListIcon, permissions: ['supplier.balance.view'] },
+      {
+        to: '/supplier-payments',
+        label: 'Supplier payments',
+        pending: false,
+        icon: ArrowLeftRightIcon,
+        permissions: ['supplier.payment.view', 'supplier.payment.record'],
+        badgeNoun: 'waiting',
+        notLanding: true,
+      },
+      // Mahir 4.4 Part B (contract 5, 6): the Accountant sees it read-only.
+      { to: '/price-list', label: 'Price list', pending: false, icon: ClipboardPenIcon, permissions: ['supplier.price.view'] },
       {
         to: '/purchases',
         label: 'Purchases & Rates',
@@ -99,10 +119,11 @@ export const NAV_SECTIONS: NavSection[] = [
         icon: WarehouseIcon,
         permissions: ['location.view'],
         hiddenForKitchen: true,
+        hiddenForRoles: ['ACCOUNTANT'],
       },
       { to: '/stock/ledger', label: 'Stock Ledger', pending: false, icon: BoxesIcon, permissions: ['stock.view'] },
       // Phase 2E / 2F: appended after the existing Stock entries.
-      { to: '/receiving', label: 'Goods Receiving', pending: false, icon: PackageCheckIcon, permissions: ['receipt.view'] },
+      { to: '/receiving', label: 'Goods Receiving', pending: false, icon: PackageCheckIcon, permissions: ['receipt.view'], hiddenForRoles: ['ACCOUNTANT'] },
       // Mahir 4.2 F-3 (contract D-8): the page needs receipt.view and purchase.view.
       { to: '/stock/purchase-bills', label: 'Purchase bills', pending: false, icon: ReceiptTextIcon, permissions: ['receipt.view'], alsoRequires: ['purchase.view'] },
       // Mahir 4.3 (contract F-1, F-5): demands need purchase.demand.view; returns list receipt.view + purchase.view.
@@ -171,6 +192,10 @@ export const NAV_SECTIONS: NavSection[] = [
         hiddenForRoles: ['STATION'],
         badgeNoun: 'waiting',
       },
+      // Mahir 8.1: the sales reports, before the Day report, with its permission.
+      { to: '/pos/reports/z', label: 'Z-report', pending: false, icon: ReceiptTextIcon, permissions: ['pos.report.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
+      { to: '/pos/reports/registers', label: 'Registers', pending: false, icon: MonitorIcon, permissions: ['pos.report.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
+      { to: '/pos/reports/pack', label: 'Din ka pack', pending: false, icon: CalendarDaysIcon, permissions: ['pos.report.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
       {
         to: '/pos/reports/day',
         label: 'Day report',
