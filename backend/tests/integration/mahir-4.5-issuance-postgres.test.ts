@@ -306,7 +306,13 @@ describe('Transfer views (4.1; acceptance 3, 7)', () => {
     const list = await get('Owner', `/api/inventory/transfers?from_location_id=${store}&to_location_id=${kitchen}&date_from=${today}&date_to=${today}`);
     expect(list.map((r: Json) => r.id)).toEqual([t3.id, t2.id, t1.id]);
     const byId = Object.fromEntries(list.map((r: Json) => [r.id, r]));
-    expect(byId[t1.id]).toMatchObject({ status: 'RECEIVED', status_reason: null, created_by_name: null, settled_at: expect.any(String) });
+    expect(byId[t1.id]).toMatchObject({ status: 'RECEIVED', status_reason: null, created_by_name: 'Owner Person', settled_at: expect.any(String) });
+    expect(list.every((r: Json) => r.created_by_name === 'Owner Person')).toBe(true);
+    // The runtime role reads only who created a transfer, never the audit's other columns.
+    await expect(h.runtime.query('SELECT stock_transfer_id, action, actor_id FROM stock_transfer_audit LIMIT 1')).resolves.toBeDefined();
+    for (const column of ['before_data', 'after_data', 'actor_role', 'branch_id', 'occurred_at', 'id', '*']) {
+      await expect(h.runtime.query(`SELECT ${column} FROM stock_transfer_audit LIMIT 1`)).rejects.toThrow(/permission denied/);
+    }
     expect(byId[t2.id]).toMatchObject({ status: 'SENT', settled_at: null });
     expect(byId[t3.id]).toMatchObject({ status: 'CANCELLED', status_reason: 'Galat bheja' });
     expect(Object.keys(byId[t1.id]).sort()).toEqual(['created_at', 'created_by_name', 'from_location_id', 'from_location_name', 'id', 'line_count',

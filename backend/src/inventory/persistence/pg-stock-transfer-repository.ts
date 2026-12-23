@@ -376,15 +376,16 @@ export async function withTransferLabels(client: Queryable, transfer: StockTrans
  * for live data events (design 4.2: an event row and a list row never differ).
  */
 /**
- * Mahir 4.5 (contract 4.1a): the newest settlement of a transfer (receive or cancel); null while SENT. created_by_name is
- * null: the sender is recorded only in stock_transfer_audit, which the runtime role may not read (reported to the Architect).
+ * Mahir 4.5 (contract 4.1a): the newest settlement of a transfer (receive or cancel); null while SENT. The sender is the
+ * actor of the transfer's CREATE audit row (column grant: stock_transfer_id, action, actor_id only), by name.
  */
 const SETTLED_AT_SQL = `(SELECT max(s.created_at) FROM stock_transfer_line sl2
   JOIN stock_transfer_settlement s ON s.stock_transfer_line_id = sl2.id WHERE sl2.stock_transfer_id = st.id)`;
 const TRANSFER_ROW_COLUMNS = `st.id, st.transfer_number, st.from_location_id, sl.name AS from_location_name,
   st.to_location_id, tl.name AS to_location_name, st.status, rq.requisition_number,
   (SELECT count(*) FROM stock_transfer_line l WHERE l.stock_transfer_id = st.id)::int AS line_count,
-  NULL::text AS created_by_name, st.status_reason, ${SETTLED_AT_SQL} AS settled_at,
+  (SELECT u.display_name FROM stock_transfer_audit a JOIN app_user u ON u.id::text = a.actor_id
+   WHERE a.stock_transfer_id = st.id AND a.action = 'CREATE' LIMIT 1) AS created_by_name, st.status_reason, ${SETTLED_AT_SQL} AS settled_at,
   st.created_at, st.updated_at, st.live_version::text AS live_version`;
 const TRANSFER_ROW_FROM = `FROM stock_transfer st
   JOIN stock_location sl ON sl.id = st.from_location_id

@@ -292,7 +292,7 @@ describe('Live data L1: transfers and demands (real PostgreSQL)', () => {
       const tRow = (tList.rows ?? tList).find((r: { id: string }) => r.id === directSent.id);
       // Mahir 4.5: the list row also has created_by_name, status_reason and settled_at, which are not live fields (no reason in events).
       const { created_by_name: _by, status_reason: _reason, settled_at: _settled, ...tLive } = tRow;
-      expect([_by, _reason, typeof _settled]).toEqual([null, null, 'string']);
+      expect([_by, _reason, typeof _settled]).toEqual(['Keeper', null, 'string']);
       expect(tLive).toEqual((await change('TRANSFER', directSent.id)).fields);
     });
 

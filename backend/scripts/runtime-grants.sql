@@ -650,3 +650,5 @@ GRANT SELECT ON station_stock_category_version, station_stock_category_line, sta
 GRANT INSERT (id, branch_id, pos_department_id, version_no, category_count, created_by, session_id)
   ON station_stock_category_version TO :"runtime_role";
 GRANT INSERT (version_id, branch_id, item_category_id) ON station_stock_category_line TO :"runtime_role";
+-- 4.1a "sent by" on the transfer list: only who created a transfer (the CREATE row's actor), never before/after data.
+GRANT SELECT (stock_transfer_id, action, actor_id) ON stock_transfer_audit TO :"runtime_role";

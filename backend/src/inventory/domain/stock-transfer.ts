@@ -216,7 +216,7 @@ export interface StockTransferSummary {
   status: StockTransferStatus;
   requisition_number: string | null;
   line_count: number;
-  /** Mahir 4.5: who sent it; null when the sender cannot be read (see the 4.5 report). */
+  /** Mahir 4.5: who sent it (the actor of the CREATE audit row); null when that user is unknown. */
   created_by_name: string | null;
   /** The cancel reason; null unless CANCELLED. */
   status_reason: string | null;
