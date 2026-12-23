@@ -229,6 +229,12 @@ export interface IdentityTransaction {
   endIneligibleApprovalPhones(scope: { userId: string } | { role: string }, reason: ApprovalPhoneEndReason, now: Date, standard: StandardLifetimes): Promise<number>;
 }
 
+/** An active user with the grants his rights come from (Mahir 7.2); no login data. */
+export interface UserWithGrants {
+  user: Pick<UserRecord, 'id' | 'display_name' | 'role' | 'custom_role_id' | 'custom_role_name'>;
+  grants: PermissionGrants;
+}
+
 export interface IdentityRepository {
   transaction<T>(work: (tx: IdentityTransaction) => Promise<T>): Promise<T>;
   findUserByUsername(username: string): Promise<UserRecord | null>;
@@ -237,6 +243,8 @@ export interface IdentityRepository {
   /** Session, its user and the user's permission grants in one query. */
   findSessionWithUser(sessionId: string): Promise<{ session: SessionRecord; user: UserRecord; grants: PermissionGrants } | null>;
   findPermissionGrants(user: GrantsUser): Promise<PermissionGrants>;
+  /** Every active user with his grants, in one query (same rule as findPermissionGrants); no order. */
+  listActiveUsersWithGrants(): Promise<UserWithGrants[]>;
   /** Stored permissions of every editable role. */
   listRolePermissions(): Promise<Record<EditableRole, string[]>>;
   listBuiltInRoleChanges(): Promise<BuiltInRoleChange[]>;

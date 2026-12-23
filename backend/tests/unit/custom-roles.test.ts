@@ -368,6 +368,29 @@ describe('who may do it', () => {
   });
 });
 
+describe('GET /api/permissions/who (Mahir 7.2)', () => {
+  it('Owner only; active users by name, the same answer as per user; no login data', async () => {
+    const ctx = await setup();
+    addUser(ctx.repository, passwordHash, { username: 'gone.one', role: 'MANAGER', active: false });
+    ctx.repository.overrides.set(ctx.cashier.id, [{ code: 'customer.credit.manage', effect: 'GRANT' }, { code: 'pos.day.manage', effect: 'DENY' }]);
+    expect((await ctx.app.inject({ method: 'GET', url: '/api/permissions/who' })).statusCode).toBe(401);
+    for (const username of ['manager.one', 'cashier.one']) {
+      const { headers } = await ctx.login(username);
+      expect((await ctx.app.inject({ method: 'GET', url: '/api/permissions/who', headers })).statusCode).toBe(403);
+    }
+    const response = await ctx.as('GET', '/api/permissions/who');
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['cache-control']).toBe('no-store');
+    const { people } = response.json() as { people: Json[] };
+    expect(people.map(p => p.id).sort()).toEqual([ctx.owner.id, ctx.manager.id, ctx.cashier.id].sort());
+    expect(people.map(p => p.display_name)).toEqual(people.map(p => p.display_name as string).sort((a, b) => a.localeCompare(b)));
+    for (const { id, display_name: _name, ...rights } of people) {
+      void _name;
+      expect({ user_id: id, ...rights }).toEqual((await ctx.as('GET', `/api/users/${id}/permissions`)).json());
+    }
+  });
+});
+
 describe('fixed facts', () => {
   it('the built-in labels equal those the screens show', () => {
     const source = readFileSync(resolve('../frontend/src/lib/auth-types.ts'), 'utf8');

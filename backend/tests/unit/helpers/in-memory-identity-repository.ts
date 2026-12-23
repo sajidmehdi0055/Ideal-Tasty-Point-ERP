@@ -260,6 +260,12 @@ export class InMemoryIdentityRepository implements IdentityRepository {
     return session && user ? { session: copySession(session), user: copyUser(user), grants: this.grantsOf(user) } : null;
   }
   async findPermissionGrants(user: GrantsUser) { return this.grantsOf(user); }
+  async listActiveUsersWithGrants() {
+    return [...this.users.values()].filter(u => u.active).map(u => {
+      const { id, display_name, role, custom_role_id, custom_role_name } = this.withLocationName(u);
+      return { user: { id, display_name, role, custom_role_id, custom_role_name }, grants: this.grantsOf(u) };
+    });
+  }
   async listRolePermissions() {
     return {
       MANAGER: [...this.rolePermissions.MANAGER], STORE_KEEPER: [...this.rolePermissions.STORE_KEEPER],

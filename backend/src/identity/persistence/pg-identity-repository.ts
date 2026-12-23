@@ -4,7 +4,7 @@ import { AppError } from '../../errors.js';
 import { isUniqueViolation } from '../../platform/pg-errors.js';
 import { inTransaction } from '../../platform/db/pg-transaction.js';
 import type {
-  BuiltInRoleChange, CustomRoleDetails, GrantsUser, PermissionGrants, RoleStaffCount, RoleStaffMember, AuditEvent, IdentityRepository, IdentityTransaction, KitchenLinkLocation, NewSession, NewUser, RefreshTokenMatch, RevokeReason, SessionListRow, SessionRecord, StandardLifetimes, StationLinkDepartment, UserChanges,
+  BuiltInRoleChange, CustomRoleDetails, GrantsUser, PermissionGrants, RoleStaffCount, RoleStaffMember, AuditEvent, IdentityRepository, IdentityTransaction, KitchenLinkLocation, NewSession, NewUser, RefreshTokenMatch, RevokeReason, SessionListRow, SessionRecord, StandardLifetimes, StationLinkDepartment, UserChanges, UserWithGrants,
 } from '../application/identity-repository.js';
 import { roleNameTaken, type CustomRole } from '../domain/custom-role.js';
 import { EDITABLE_ROLES, effectivePermissions, type EditableRole, type PermissionOverride } from '../domain/permissions.js';
@@ -497,6 +497,14 @@ export class PgIdentityRepository implements IdentityRepository {
     const row = result.rows[0];
     if (!row) throw new Error('Permission query returned no row');
     return toGrants(row, user.role);
+  }
+
+  async listActiveUsersWithGrants(): Promise<UserWithGrants[]> {
+    const result = await this.pool.query<UserWithGrants['user'] & { role_permissions: string[]; overrides: PermissionOverride[] }>(
+      `SELECT u.id, u.display_name, u.role, u.custom_role_id, cr.name AS custom_role_name, ${GRANTS_SELECT}
+       FROM app_user u LEFT JOIN custom_role cr ON cr.id = u.custom_role_id WHERE u.active`,
+    );
+    return result.rows.map(({ role_permissions, overrides, ...user }) => ({ user, grants: toGrants({ role_permissions, overrides }, user.role) }));
   }
 
   async listRolePermissions(): Promise<Record<EditableRole, string[]>> {
