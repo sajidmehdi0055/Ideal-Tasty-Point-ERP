@@ -111,7 +111,8 @@ describe('Stock Transfers — 4.5 status words, tiles, three views, CSV', () => 
     await userEvent.click(screen.getByRole('button', { name: 'Item ke hisab se' }));
     expect(screen.getByRole('button', { name: 'Item ke hisab se' })).toHaveAttribute('aria-pressed', 'true');
     const items = await screen.findByRole('table', { name: 'Item ke hisab se' });
-    expect(within(items).getByText('Chicken boneless').closest('tr')).toHaveTextContent('Chicken bonelessCH-1Main storeBiryani kitchen1284');
+    expect(within(items).getByText('Chicken boneless').closest('tr')).toHaveTextContent('Chicken bonelessCH-1Main storeBiryani kitchen12840kg');
+    expect(within(items).getAllByRole('columnheader').map(cell => cell.textContent)).toEqual(['Item', 'Kahan se', 'Kahan', 'Bheja', 'Mila', 'Raste mein', 'Radd', 'Unit']);
     const query = calls('GET', '/api/inventory/transfers/by-item')[0]!.url.searchParams;
     expect(query.get('to_location_id')).toBe(BIRYANI.id);
     expect(query.get('date_from')).toMatch(/^\d{4}-\d{2}-\d{2}$/);
@@ -187,8 +188,10 @@ describe('Abhi bhejna hai (4.2)', () => {
     await userEvent.clear(screen.getByRole('searchbox', { name: 'Item' }));
 
     await userEvent.click(within(table).getByRole('button', { name: 'Bhejein Chicken boneless (KD-000088)' }));
-    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    const dialog = await screen.findByRole('dialog');
     expect(calls('GET', '/api/inventory/requisitions/req-88')).toHaveLength(1);
+    // N-3: the store chosen on the page starts as the source.
+    await waitFor(() => expect(within(dialog).getByRole('combobox', { name: 'From (source)' })).toHaveValue(STORE.id));
   });
 
   it('Store Keeper: Bhejein but no store column (no stock.view, no source asked)', async () => {
@@ -236,7 +239,7 @@ describe('Department ka stock (4.3)', () => {
     const { calls } = routes({
       'GET /api/pos/departments': departments,
       'GET /api/inventory/reports/department-stock': () =>
-        json({ ...REPORT, rows: REPORT.rows.map(row => ({ ...row, unit_cost: '900.000000', closing_value: '1350.00' })), closing_value_total: '1350.00' }),
+        json({ ...REPORT, rows: REPORT.rows.map(row => ({ ...row, unit_cost: '950.000000', closing_value: '-1350.50' })), closing_value_total: '-1350.50' }),
     });
     renderWithAuth(<DepartmentStockPage />, { route: '/stock/department-stock', ...as('MANAGER') });
     const table = await screen.findByRole('table', { name: 'Department ka stock' });
@@ -244,7 +247,9 @@ describe('Department ka stock (4.3)', () => {
     const heads = within(table).getAllByRole('columnheader').map(cell => cell.textContent);
     expect(heads).toEqual(['Item', 'Unit', 'Shuru mein', 'Mila', 'Bika (recipe se)', 'Production mein', 'Wastage', 'Aage bheja', 'Durusti', 'Ab bacha', 'Rate (Rs)', 'Ab bacha (Rs)']);
     expect(within(table).getByTestId('dept-item-chicken')).toHaveTextContent('kg389.200.3001.5');
-    expect(within(table).getByTestId('dept-total')).toHaveTextContent('1,350');
+    expect(within(table).getByTestId('dept-item-chicken')).toHaveTextContent('1.5950−1,350.50');
+    expect(within(table).getByTestId('dept-item-chicken')).not.toHaveTextContent('950.000000');
+    expect(within(table).getByTestId('dept-total')).toHaveTextContent('−1,350.50');
     await waitFor(() => expect(screen.getByRole('combobox', { name: 'Department' })).toHaveTextContent('Biryani'));
     expect(calls('GET', '/api/inventory/reports/department-stock').at(-1)!.url.searchParams.get('location_id')).toBe(BIRYANI.id);
   });

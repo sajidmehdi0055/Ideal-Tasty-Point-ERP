@@ -13,8 +13,8 @@ import type { StockTransferSummary } from './types';
  */
 export const TRANSFER_COLUMNS: readonly ColumnDef[] = [
   { id: 'number', label: 'Number', required: true, minWidth: 128, defaultWidth: 130 },
-  { id: 'from', label: 'Kahan se', minWidth: 100 },
-  { id: 'to', label: 'Kahan', minWidth: 100, defaultWidth: 180 },
+  { id: 'from', label: 'Kahan se', minWidth: 100, defaultWidth: 170 },
+  { id: 'to', label: 'Kahan', minWidth: 100, defaultWidth: 170 },
   { id: 'lines', label: 'Items', minWidth: 64, defaultWidth: 76, align: 'right' },
   // ADR-0019 D-03: the kitchen demand a transfer was sent from ("—" for a direct transfer).
   { id: 'demand', label: 'Demand', minWidth: 100, defaultWidth: 120 },
@@ -95,12 +95,12 @@ export function TransfersTable({ settings, rows, label, ...actions }: TransfersL
             </DataCell>
           ),
           from: (
-            <DataCell key="from" title={from} className="font-medium">
+            <DataCell key="from" title={from} wrap className="py-1.5 font-medium leading-tight">
               {from}
             </DataCell>
           ),
           to: (
-            <DataCell key="to" title={to} className="font-medium">
+            <DataCell key="to" title={to} wrap className="py-1.5 font-medium leading-tight">
               {to}
             </DataCell>
           ),

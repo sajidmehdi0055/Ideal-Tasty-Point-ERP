@@ -40,6 +40,7 @@ export function TransfersByItem({ filters }: { filters: TransferViewFilters }) {
               <TableHeaderCell className="text-right">Bheja</TableHeaderCell>
               <TableHeaderCell className="text-right">Mila</TableHeaderCell>
               <TableHeaderCell className="text-right">Raste mein</TableHeaderCell>
+              <TableHeaderCell className="text-right">Radd</TableHeaderCell>
               <TableHeaderCell>Unit</TableHeaderCell>
             </TableRow>
           </TableHead>
@@ -55,6 +56,7 @@ export function TransfersByItem({ filters }: { filters: TransferViewFilters }) {
                 <TableCell className={num}>{qty(row.sent_quantity)}</TableCell>
                 <TableCell className={num}>{qty(row.received_quantity)}</TableCell>
                 <TableCell className={`${num} font-semibold`}>{qty(row.in_transit_quantity)}</TableCell>
+                <TableCell className={`${num} text-ink-secondary`}>{qty(row.cancelled_quantity)}</TableCell>
                 <TableCell>{unitLabel(row.base_uom)}</TableCell>
               </tr>
             ))}

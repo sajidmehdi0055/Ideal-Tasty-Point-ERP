@@ -224,6 +224,7 @@ function PendingScreen({ canSend, canViewStock }: { canSend: boolean; canViewSto
       {demand ? (
         <SendFromDemandDialog
           demand={demand}
+          {...(sourceId ? { defaultFromId: sourceId } : {})}
           onSent={({ requisition, transfer }) => {
             setDemand(null);
             toast.success({ title: 'Transfer bhej diya', detail: `${transfer.transfer_number} · ${requisition.requisition_number}` });

@@ -21,6 +21,8 @@ interface SendFromDemandDialogProps {
   /** Live data: shown above the form when the demand changed elsewhere (design 7.3). */
   notice?: ReactNode;
   demand: Requisition;
+  /** Mahir 4.5 ("Abhi bhejna hai"): the store chosen on that page starts as "From". */
+  defaultFromId?: string;
   onSent: (result: { requisition: Requisition; transfer: StockTransfer }) => void;
   /** The demand changed meanwhile (approval, another send, cancel); the page reloads it. */
   onStale: () => void;
@@ -36,10 +38,10 @@ const plain = (value: string) => formatQuantity(value).full.replace(/,/g, '');
  * and can only be lowered (0 leaves the line out); waiting or rejected lines
  * are shown read-only. The minus-stock warning appears when needed.
  */
-export function SendFromDemandDialog({ demand, onSent, onStale, onClose, notice }: SendFromDemandDialogProps) {
+export function SendFromDemandDialog({ demand, defaultFromId, onSent, onStale, onClose, notice }: SendFromDemandDialogProps) {
   const canViewStock = useCan()('stock.view');
   const [locations, setLocations] = useState<StockLocation[] | 'loading' | 'error'>('loading');
-  const [fromId, setFromId] = useState('');
+  const [fromId, setFromId] = useState(defaultFromId ?? '');
   const [toId, setToId] = useState(demand.kitchen_location_id);
   const ready = demand.lines.filter(line => (parseQuantity(line.can_send_quantity) ?? 0n) > 0n);
   const blocked = demand.lines.filter(line => !line.closed && (line.approval_state === 'WAITING' || line.approval_state === 'REJECTED'));

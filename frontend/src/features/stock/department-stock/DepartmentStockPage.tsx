@@ -40,7 +40,11 @@ const FIGURES: { id: Figure; label: string }[] = [
 ];
 
 const figure = (value: string) => formatQuantity(value).text;
-const money = (value: string | null | undefined) => (value === null || value === undefined ? '–' : formatSignedMoney(value));
+/** Rs with the same minus sign as the quantities ("−"). */
+const rupees = (value: string) => formatSignedMoney(value).replace(/^-/, '−');
+const money = (value: string | null | undefined) => (value === null || value === undefined ? '–' : rupees(value));
+/** A rate is read like the other stock reports' rates: "950.000000" → "950". */
+const rate = (value: string | null | undefined) => (value === null || value === undefined ? '–' : formatQuantity(value).text);
 
 function DepartmentStockScreen({ canListDepartments }: { canListDepartments: boolean }) {
   const today = karachiToday();
@@ -116,7 +120,7 @@ function DepartmentStockScreen({ canListDepartments }: { canListDepartments: boo
     ...FIGURES.map(column => ({ label: column.label, numeric: true, text: (row: DepartmentStockRow) => figure(row[column.id]) })),
     ...(withRs
       ? [
-          { label: 'Rate (Rs)', numeric: true, text: (row: DepartmentStockRow) => money(row.unit_cost) },
+          { label: 'Rate (Rs)', numeric: true, text: (row: DepartmentStockRow) => rate(row.unit_cost) },
           { label: 'Ab bacha (Rs)', numeric: true, text: (row: DepartmentStockRow) => money(row.closing_value) },
         ]
       : []),
@@ -138,7 +142,7 @@ function DepartmentStockScreen({ canListDepartments }: { canListDepartments: boo
             title: `Department ka stock: ${name}`,
             about: rangeText,
             table: live ? (
-              <PrintTable label="Department ka stock print" columns={printColumns} rows={rows} total={withRs && live.closing_value_total !== undefined ? ['Kul (Rs)', ...printColumns.slice(1, -1).map(() => ''), formatSignedMoney(live.closing_value_total)] : undefined} />
+              <PrintTable label="Department ka stock print" columns={printColumns} rows={rows} total={withRs && live.closing_value_total !== undefined ? ['Kul (Rs)', ...printColumns.slice(1, -1).map(() => ''), rupees(live.closing_value_total)] : undefined} />
             ) : null,
           }}
         />
@@ -229,7 +233,7 @@ function StockTable({ rows, withRs, total }: { rows: DepartmentStockRow[]; withR
                 ))}
                 {withRs ? (
                   <>
-                    <td className={`${cell} text-ink-secondary`}>{money(row.unit_cost)}</td>
+                    <td className={`${cell} text-ink-secondary`}>{rate(row.unit_cost)}</td>
                     <td className={`${cell} font-bold`}>{money(row.closing_value)}</td>
                   </>
                 ) : null}
@@ -243,7 +247,7 @@ function StockTable({ rows, withRs, total }: { rows: DepartmentStockRow[]; withR
                   Kul (Rs)
                 </th>
                 <td colSpan={FIGURES.length + 2} />
-                <td className="px-3 py-2 text-right">{formatSignedMoney(total)}</td>
+                <td className="px-3 py-2 text-right">{rupees(total)}</td>
               </tr>
             </tfoot>
           ) : null}
