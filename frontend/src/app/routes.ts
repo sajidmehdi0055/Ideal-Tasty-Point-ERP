@@ -145,6 +145,10 @@ export const Screens = {
   // POS-5 (docs/engineering/pos-5-contract.md 14.1).
   PosApprovalsPage: screen('posPay', 'ApprovalsPage'),
   PosDayReportPage: screen('posReport', 'DayReportPage'),
+  // Mahir 8.1 (docs/engineering/mahir-8.1-z-report-contract.md).
+  PosZReportPage: screen('posReport', 'ZReportPage'),
+  PosRegistersPage: screen('posReport', 'RegistersPage'),
+  PosDayPackPage: screen('posReport', 'DayPackPage'),
   KdsPage: screen('kds', 'KdsPage'),
   RecipesListPage: screen('recipes', 'RecipesListPage'),
   RecipeEditorPage: screen('recipes', 'RecipeEditorPage'),

@@ -1,5 +1,23 @@
 # Handoff Archive
 
+## Mahir slice 4.4 supplier ledger, Parts A and B — fast-forwarded to main 6af72de
+
+Date: 2026-12-22. Chat "4": branch `feat/mahir-4.4-supplier-ledger` (screen list 078e940 → design → owner answers → contract and build, Part A head 28a685b2) and `feat/mahir-4.4b-price-list` on top (Part B, head f52e0640). Bundle `Claude outputs/mahir-4.4b-price-list.bundle` fetched by the Master; main 95196a6 (6.2, 6.4) merged in at 6af72de (one conflict, ItemPicker props `placeholder` + `label` both kept). Branch pushed. Authority: ERP-ROADMAP 4a Phase 4; owner OK 2026-12-21 00:05; owner "git pr push kr do" 2026-12-22 14:55. Merge by the Master under AGENTS.md.
+
+## What
+
+- Contracts: `docs/engineering/mahir-4.4-supplier-ledger-contract.md` (section 11 build and review record) and `mahir-4.4b-price-list-contract.md` (section 9). Migrations 202612310390 and 202612310400.
+
+## Verification and review
+
+- Part A: separate QA and Security review, fixes, re-check PASS, full suites green on e0c2372b. Part B: combined review (on top of reviewed Part A) and re-check PASS WITH NOTES, full suites green on 5b866fd7.
+- Merge head 6af72de: combined QA + Security re-check limited to the merge, full suites: backend unit 1557 passed, integration 1295/1295 (second run; first run had two Down/Up migration tests time out at 15 s while the frontend suite ran beside it), frontend 2144 passed; typecheck, lint, build clean; no dev-identity in dist; db:reference --check clean; test declarations add up across the merge; Accountant has no stock.view / item.cost.view / recipe.view, so no 6.x report. PASS WITH NOTES. Reviewers are Claude (same provider).
+
+## Notes / later
+
+- MINOR: `backend/tests/integration/stock-count-postgres.test.ts:780` and `kitchen-s2-postgres.test.ts:1077` migrate the whole database down and up inside a 15 s test limit (14.8 s alone); every new migration makes them slower. Give them a longer limit or move the migrate into a hook.
+- Part C (repeating order → draft PO, PKQ-161) and slice 4.5 continue in chat "4" from main 6af72de.
+
 ## Mahir slice 6.4 Ingredient usage and Recipe mein kahan — fast-forwarded to main 8ebe91c
 
 Date: 2026-12-21 (night, owner instruction PKQ-170: design per Mahir without waiting for an OK; merge and push after review). Branch `feat/mahir-6.4-ingredient-usage`: design https://claude.ai/artifact/MAXHuhgaY6EL1TcRYVyCpd → Architect contract ceb03ff (reads POS data only through `pos_menu_recipe_target`) → open questions PKQ-171..176 with DEFAULTs (3c1f80a) → build 017337f → Master: dish rows at most 31 days for speed (327cb25) → main merged c104d94 → combined review FAIL (stale ERROR-CODES.md) → fixes 8ebe91c → re-check PASS.

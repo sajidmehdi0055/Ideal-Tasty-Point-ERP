@@ -14,6 +14,10 @@ import { idempotencyKeyOf, requestHash } from '../../platform/idempotency/idempo
 import type { PosOrder } from '../domain/order-types.js';
 import { reportCsv } from '../domain/report-csv.js';
 import type { DayReport } from '../domain/report-types.js';
+import {
+  packQuerySchema, registersQuerySchema, zReportQuerySchema, type PackReport, type RegistersReport, type ZReport,
+} from '../domain/sales-report.js';
+import { packCsv, registersCsv, zReportCsv } from '../domain/sales-report-csv.js';
 import { idSchema } from '../domain/schemas.js';
 import type { PosApprovalRepository } from '../persistence/pg-pos-approval-repository.js';
 import { seesCredit, viewOrder, viewReceipt, withCreditView } from './credit-view.js';
@@ -237,5 +241,31 @@ export class ApprovalService {
     const section = input.section as ReportSection;
     const report = await this.repository.dayReport(input.day_id, auth);
     return { filename: `day-${report.day.business_date}-${section}.csv`, body: reportCsv(report, section, seesCredit(auth)) };
+  }
+
+  /* ---------- Mahir 8.1: Z-report, registers, daily pack ---------- */
+  zReport(context: unknown, query: unknown): Promise<ZReport> {
+    const auth = requirePermission(context, 'pos.report.view');
+    return this.repository.zReport(zReportQuerySchema.parse(query ?? {}), auth);
+  }
+  registersReport(context: unknown, query: unknown): Promise<RegistersReport> {
+    const auth = requirePermission(context, 'pos.report.view');
+    return this.repository.registersReport(registersQuerySchema.parse(query ?? {}), auth);
+  }
+  packReport(context: unknown, query: unknown): Promise<PackReport> {
+    const auth = requirePermission(context, 'pos.report.view');
+    return this.repository.packReport(packQuerySchema.parse(query ?? {}).date, auth);
+  }
+  async zCsv(context: unknown, query: unknown): Promise<{ filename: string; body: string }> {
+    const report = await this.zReport(context, query);
+    return { filename: `z-report-${report.from}-${report.to}.csv`, body: zReportCsv(report) };
+  }
+  async registersCsv(context: unknown, query: unknown): Promise<{ filename: string; body: string }> {
+    const report = await this.registersReport(context, query);
+    return { filename: `registers-${report.from}-${report.to}.csv`, body: registersCsv(report) };
+  }
+  async packCsv(context: unknown, query: unknown): Promise<{ filename: string; body: string }> {
+    const report = await this.packReport(context, query);
+    return { filename: `day-pack-${report.date}.csv`, body: packCsv(report) };
   }
 }

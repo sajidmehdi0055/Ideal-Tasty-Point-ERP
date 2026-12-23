@@ -162,6 +162,10 @@ function SignedInApp() {
           {/* POS-5 (docs/engineering/pos-5-contract.md 14.1). */}
           <Route path="/pos/approvals" element={<Screens.PosApprovalsPage />} />
           <Route path="/pos/reports/day" element={<Screens.PosDayReportPage />} />
+          {/* Mahir 8.1 (docs/engineering/mahir-8.1-z-report-contract.md). */}
+          <Route path="/pos/reports/z" element={<Screens.PosZReportPage />} />
+          <Route path="/pos/reports/registers" element={<Screens.PosRegistersPage />} />
+          <Route path="/pos/reports/pack" element={<Screens.PosDayPackPage />} />
           <Route path="/kds" element={<Screens.KdsPage />} />
 
           <Route path="/notifications" element={<Screens.NotificationCentrePage />} />
