@@ -16,6 +16,22 @@ export function browserOf(userAgent: string | null): string {
   return `${device}, ${browser}`;
 }
 
+/** The device as the Owner knows it: the name its user gave it, else its browser. */
+export function deviceNameOf(session: UserSessionView): string {
+  return session.device_label ?? browserOf(session.user_agent);
+}
+
+/** "Approval phone" / "Department screen"; nothing for an ordinary login. */
+export function SessionKindBadge({ session }: { session: UserSessionView }) {
+  if (session.session_class === 'APPROVAL_PHONE') return <Badge tone="info">Approval phone</Badge>;
+  if (session.session_class === 'STATION_SCREEN') return <Badge tone="info">Department screen</Badge>;
+  return null;
+}
+
+export function ExpiredLoginBadge({ session }: { session: UserSessionView }) {
+  return session.login_expired ? <Badge tone="warning">Login expired, still receives alerts</Badge> : null;
+}
+
 /** When the login ends by itself; a Department screen (POS-2 5.4: end times null) never does. */
 export function sessionEndText(session: UserSessionView): string {
   if (session.login_expired) return 'Logged out (unused too long). End session to stop its phone notifications.';
@@ -79,12 +95,11 @@ export function DevicesDialog({ user, onClose }: { user: UserSummary; onClose: (
               <li key={session.id} className="flex flex-wrap items-start justify-between gap-2 py-2.5 text-[13px]">
                 <div className="flex min-w-0 flex-col gap-1">
                   <span className="flex flex-wrap items-center gap-1.5 font-semibold text-ink">
-                    {session.device_label ?? browserOf(session.user_agent)}
-                    {session.session_class === 'APPROVAL_PHONE' ? <Badge tone="info">Approval phone</Badge> : null}
-                    {session.session_class === 'STATION_SCREEN' ? <Badge tone="info">Department screen</Badge> : null}
+                    {deviceNameOf(session)}
+                    <SessionKindBadge session={session} />
                     <Badge tone={session.push_on ? 'success' : 'neutral'} dot>{session.push_on ? 'Notifications on' : 'Notifications off'}</Badge>
                     {session.lock_screen_ack ? <Badge tone="neutral">Screen-lock tick</Badge> : null}
-                    {session.login_expired ? <Badge tone="warning">Login expired, still receives alerts</Badge> : null}
+                    <ExpiredLoginBadge session={session} />
                   </span>
                   <span className="text-ink-muted">
                     Logged in {formatDateTime(session.created_at)} · last used {formatDateTime(session.last_used_at)}
@@ -94,7 +109,7 @@ export function DevicesDialog({ user, onClose }: { user: UserSummary; onClose: (
                   </span>
                 </div>
                 <Button size="sm" variant="secondary" onClick={() => setConfirming(session)} disabled={ending}
-                  aria-label={`End session on ${session.device_label ?? browserOf(session.user_agent)}`}>
+                  aria-label={`End session on ${deviceNameOf(session)}`}>
                   End session
                 </Button>
               </li>

@@ -132,6 +132,9 @@ export interface UserPermissions {
   effective: PermissionCode[];
 }
 
+/** One active person of GET /api/permissions/who (mahir-7.2-who-can-do-what-contract.md 1). */
+export type PersonPermissions = Omit<UserPermissions, 'user_id'> & { id: string; display_name: string };
+
 export interface PermissionGroup {
   group: string;
   items: PermissionInfo[];
