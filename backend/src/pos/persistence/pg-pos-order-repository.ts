@@ -256,16 +256,18 @@ export class PgPosOrderRepository implements PosOrderRepository {
     const db = readerFor(this.pool);
     const day = await readOpenDay(db, auth.branchId);
     const lists = (await db.query<{
-      counters: PosStart['counters']; tables: { id: string; name: string }[]; waiters: { id: string; name: string }[];
+      counters: PosStart['counters']; tables: PosStart['tables']; waiters: { id: string; name: string }[];
       ready_notes: PosStart['ready_notes']; server_time: string;
     }>({
-      name: 'mahir15-start-lists',
+      name: 'mahir92-start-lists',
       text: `SELECT COALESCE((SELECT jsonb_agg(jsonb_build_object('id', c.id, 'name', c.name, 'open_shift',
                                 (SELECT jsonb_build_object('cashier_name', u.display_name) FROM pos_shift s JOIN app_user u ON u.id = s.cashier_id
                                  WHERE s.pos_counter_id = c.id AND s.status = 'OPEN')) ORDER BY c.sort_order, lower(c.name), c.id)
                               FROM pos_counter c WHERE c.branch_id = $1 AND c.active), '[]'::jsonb) AS counters,
-                    COALESCE((SELECT jsonb_agg(jsonb_build_object('id', id, 'name', name) ORDER BY sort_order, lower(name), id)
-                              FROM pos_table WHERE branch_id = $1 AND active), '[]'::jsonb) AS tables,
+                    COALESCE((SELECT jsonb_agg(jsonb_build_object('id', t.id, 'name', t.name, 'default_waiter_id',
+                                (SELECT CASE WHEN count(*) = 1 THEN (array_agg(w.id))[1] END FROM pos_waiter_hall wh JOIN pos_waiter w ON w.id = wh.waiter_id
+                                 WHERE wh.hall_id = t.hall_id AND wh.active AND w.active)) ORDER BY t.sort_order, lower(t.name), t.id)
+                              FROM pos_table t WHERE t.branch_id = $1 AND t.active), '[]'::jsonb) AS tables,
                     COALESCE((SELECT jsonb_agg(jsonb_build_object('id', id, 'name', name) ORDER BY sort_order, lower(name), id)
                               FROM pos_waiter WHERE branch_id = $1 AND active), '[]'::jsonb) AS waiters,
                     COALESCE((SELECT jsonb_agg(jsonb_build_object('id', id, 'name', name, 'name_ur', name_ur) ORDER BY sort_order, lower(name), id)

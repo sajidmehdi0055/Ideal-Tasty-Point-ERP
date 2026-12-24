@@ -657,3 +657,19 @@ GRANT INSERT (id, version_id, branch_id, line_no, pack_variant_id, quantity, rat
 GRANT INSERT (id, branch_id, repeat_order_id) ON repeat_order_draft TO :"runtime_role";
 GRANT INSERT (draft_id, branch_id, decision, purchase_order_id, reason, created_by) ON repeat_order_draft_decision TO :"runtime_role";
 GRANT EXECUTE ON FUNCTION inventory_make_repeat_drafts(text), inventory_repeat_order_block(uuid, date) TO :"runtime_role";
+
+-- Mahir parity slice 9.2 (migration 202612310610_pos_halls_bookings, docs/engineering/mahir-9.2-halls-bookings-contract.md 5).
+-- Halls and a waiter's halls are setup lists (switched off, never deleted). A booking changes only together with a history row
+-- (checked at COMMIT); the history is insert-only and its after_data is written by the database. Stamped by triggers (no grant):
+-- created_at, updated_at, ends_at, seated_at. No DELETE or TRUNCATE.
+GRANT SELECT ON pos_hall, pos_waiter_hall, pos_booking, pos_booking_table, pos_booking_event TO :"runtime_role";
+GRANT INSERT (id, branch_id, name, sort_order), UPDATE (name, sort_order, active) ON pos_hall TO :"runtime_role";
+GRANT INSERT (hall_id, seats), UPDATE (hall_id, seats) ON pos_table TO :"runtime_role";
+GRANT INSERT (id, branch_id, waiter_id, hall_id), UPDATE (active) ON pos_waiter_hall TO :"runtime_role";
+GRANT INSERT (id, branch_id, status, starts_at, stay_minutes, guests, guest_name, guest_phone, customer_id, kind, request, request_key,
+  request_hash, created_by),
+  UPDATE (status, starts_at, stay_minutes, guests, guest_name, guest_phone, customer_id, kind, request, released_at, version)
+  ON pos_booking TO :"runtime_role";
+GRANT INSERT (id, branch_id, booking_id, pos_table_id, position, chosen, held, hold_from, hold_until),
+  UPDATE (position, chosen, held, hold_from, hold_until) ON pos_booking_table TO :"runtime_role";
+GRANT INSERT (id, branch_id, booking_id, event_no, action, note, created_by) ON pos_booking_event TO :"runtime_role";

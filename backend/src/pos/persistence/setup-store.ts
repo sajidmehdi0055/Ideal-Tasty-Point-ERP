@@ -8,20 +8,23 @@ import { readLocationForDepartmentLink } from '../../inventory/application/locat
 import type { SellTiming } from '../domain/timing.js';
 import type { SetupResult } from '../application/pos-repository.js';
 import type {
-  CategoryCreate, CategoryOrder, CategoryPatch, SetupCreate, SetupKind, SetupListQuery, SetupPatch,
+  CategoryCreate, CategoryOrder, CategoryPatch, SetupCreate, SetupKind, SetupListQuery, SetupPatch, TableBulkAdd, TableBulkPatch,
 } from '../domain/schemas.js';
 import type {
-  CategoryOrderResult, CategoryRow, DepartmentRow, LinkSizesResult, ReadyNoteRow, SetupRow, VariantRow, Versioned,
+  CategoryOrderResult, CategoryRow, DepartmentRow, HallRow, LinkSizesResult, ReadyNoteRow, SetupRow, TableRow, VariantRow, Versioned, WaiterRow,
 } from '../domain/types.js';
+import { mapRaisedPrefix } from '../../platform/pg-errors.js';
+import { BOOKING_LAPSED } from './floor-sql.js';
 import { appendMenuAudit } from './menu-audit.js';
 import { menuWrite, setupWrite, Unchanged } from './menu-write.js';
 import { timingJson, timingValues, toTiming } from './menu-timing.js';
+import { ts } from './sql-time.js';
 
 type Db = Pick<PoolClient, 'query'>;
 
 const TABLE: Record<SetupKind, string> = {
   DEPARTMENT: 'pos_department', COUNTER: 'pos_counter', TABLE: 'pos_table', WAITER: 'pos_waiter', READY_NOTE: 'pos_ready_note',
-  VARIANT: 'menu_variant',
+  VARIANT: 'menu_variant', HALL: 'pos_hall',
 };
 /** Mahir parity 1.5 (contract 3, 5.1) and 3.1 (D-1): the kinds with an Urdu text (`name_ur`). */
 const withUrdu = (kind: SetupKind) => kind === 'READY_NOTE' || kind === 'VARIANT';
@@ -38,6 +41,7 @@ const notFound: Record<SetupKind, () => AppError> = {
   WAITER: () => waiterNotFound(),
   READY_NOTE: () => new AppError(404, 'POS_READY_NOTE_NOT_FOUND', 'Ready note not found'),
   VARIANT: () => variantNotFound(),
+  HALL: () => new AppError(404, 'POS_HALL_NOT_FOUND', 'Hall not found'),
 };
 const duplicate: Record<SetupKind, (existingId: string) => AppError> = {
   DEPARTMENT: existing_id => new AppError(409, 'DUPLICATE_DEPARTMENT_NAME', 'A department with this name already exists', { existing_id }),
@@ -46,6 +50,7 @@ const duplicate: Record<SetupKind, (existingId: string) => AppError> = {
   WAITER: existing_id => new AppError(409, 'DUPLICATE_WAITER_NAME', 'A waiter with this name already exists', { existing_id }),
   READY_NOTE: existing_id => new AppError(409, 'DUPLICATE_READY_NOTE_NAME', 'A ready note with this text already exists', { existing_id }),
   VARIANT: existing_id => new AppError(409, 'DUPLICATE_VARIANT_NAME', 'A variant with this name already exists', { existing_id }),
+  HALL: existing_id => new AppError(409, 'DUPLICATE_HALL_NAME', 'A hall with this name already exists', { existing_id }),
 };
 /** Mahir 3.1 (D-1): an unknown or another branch's variant (setup and size link). */
 const variantNotFound = () => new AppError(404, 'MENU_VARIANT_NOT_FOUND', 'Variant not found');
@@ -67,12 +72,50 @@ async function checkNoStationUsers(db: Db, departmentId: string): Promise<void> 
   }
 }
 
+/* ---------- Mahir 9.2: halls (mahir-9.2-halls-bookings-contract.md 2, 7) ---------- */
+
+const hallInvalid = () => new AppError(400, 'HALL_INVALID', 'This hall was not found or is switched off; choose another hall');
+const hallHasTables = (tables: string[]) =>
+  new AppError(409, 'HALL_HAS_TABLES', 'This hall still has active tables; move or switch them off first', { tables });
+const tableHasBookings = (bookings: { id: string; starts_at: string }[]) =>
+  new AppError(409, 'TABLE_HAS_BOOKINGS', 'A booking holds this table; change the booking first', { bookings });
+/** The guards of migration 202612310610, when a race passed the checks below. */
+const PLACE_RAISED = { HALL_INVALID: hallInvalid, HALL_HAS_TABLES: () => hallHasTables([]), TABLE_HAS_BOOKINGS: () => tableHasBookings([]) };
+
+/** The halls exist in the branch and are active; FOR SHARE, so none is switched off before this save ends. */
+async function checkHalls(db: Db, branchId: string, ids: readonly string[]): Promise<void> {
+  if (ids.length === 0) return;
+  const found = await db.query('SELECT 1 FROM pos_hall WHERE branch_id = $1 AND id = ANY($2::uuid[]) AND active ORDER BY id FOR SHARE', [branchId, ids]);
+  if (found.rowCount !== ids.length) throw hallInvalid();
+}
+
+/** H-2: a hall with active tables and a table held by a booking stay on (the caller holds the row's lock). */
+async function checkSwitchOff(db: Db, kind: SetupKind, id: string): Promise<void> {
+  if (kind === 'HALL') {
+    const tables = (await db.query<{ name: string }>('SELECT name FROM pos_table WHERE hall_id = $1 AND active ORDER BY sort_order, lower(name), id', [id])).rows;
+    if (tables.length > 0) throw hallHasTables(tables.map(row => row.name));
+  } else if (kind === 'TABLE') {
+    const bookings = (await db.query<{ id: string; starts_at: string }>(
+      `SELECT b.id, ${ts('b.starts_at')} AS starts_at FROM pos_booking_table bt JOIN pos_booking b ON b.id = bt.booking_id
+       WHERE bt.pos_table_id = $1 AND bt.held AND bt.hold_until > clock_timestamp() AND NOT ${BOOKING_LAPSED('clock_timestamp()')} ORDER BY b.starts_at, b.id`, [id])).rows;
+    if (bookings.length > 0) throw tableHasBookings(bookings);
+  }
+}
+
+/** H-5: makes `ids` the waiter's halls (links are switched, never deleted). */
+async function writeWaiterHalls(client: PoolClient, branchId: string, waiterId: string, ids: readonly string[]): Promise<void> {
+  await client.query('UPDATE pos_waiter_hall SET active = (hall_id = ANY($2::uuid[])) WHERE waiter_id = $1 AND active <> (hall_id = ANY($2::uuid[]))', [waiterId, ids]);
+  await client.query(`INSERT INTO pos_waiter_hall (id, branch_id, waiter_id, hall_id)
+    SELECT gen_random_uuid(), $1, $2, h.id FROM unnest($3::uuid[]) AS h(id) ON CONFLICT (waiter_id, hall_id) DO NOTHING`, [branchId, waiterId, ids]);
+}
+
 export const categoryNotFound = () => new AppError(404, 'MENU_CATEGORY_NOT_FOUND', 'Menu category not found');
 
 interface SetupDbRow {
   id: string; name: string; sort_order: number; active: boolean; created_at: Date; updated_at: Date; sort_name: string;
   active_item_count?: number; name_ur?: string | null; stock_location_id?: string | null;
   letter?: string | null; items_using?: number; color?: CategoryRow['color']; timing?: SellTiming | null;
+  active_table_count?: number; hall_id?: string | null; hall_name?: string | null; seats?: number | null; halls?: WaiterRow['halls'];
 }
 
 const setupColumns = (kind: SetupKind) => `t.id, t.name, t.sort_order, t.active, t.created_at, t.updated_at, lower(t.name) AS sort_name${
@@ -80,11 +123,16 @@ const setupColumns = (kind: SetupKind) => `t.id, t.name, t.sort_order, t.active,
   withUrdu(kind) ? ', t.name_ur' : ''}${
   // Mahir 3.1 (D-5): items using = active items (never deals) with an active size linked to the variant.
   kind === 'VARIANT' ? `, t.letter, (SELECT count(DISTINCT s.menu_item_id)::int FROM menu_item_size s JOIN menu_item i ON i.id = s.menu_item_id
-    WHERE s.variant_id = t.id AND s.active AND i.active AND i.kind = 'ITEM') AS items_using` : ''}`;
+    WHERE s.variant_id = t.id AND s.active AND i.active AND i.kind = 'ITEM') AS items_using` : ''}${
+  // Mahir 9.2 (contract 7).
+  kind === 'HALL' ? ', (SELECT count(*)::int FROM pos_table x WHERE x.hall_id = t.id AND x.active) AS active_table_count' : ''}${
+  kind === 'TABLE' ? ', t.hall_id, (SELECT h.name FROM pos_hall h WHERE h.id = t.hall_id) AS hall_name, t.seats::int AS seats' : ''}${
+  kind === 'WAITER' ? `, COALESCE((SELECT jsonb_agg(jsonb_build_object('id', h.id, 'name', h.name) ORDER BY h.sort_order, lower(h.name), h.id)
+    FROM pos_waiter_hall wh JOIN pos_hall h ON h.id = wh.hall_id WHERE wh.waiter_id = t.id AND wh.active AND h.active), '[]'::jsonb) AS halls` : ''}`;
 const CATEGORY_COLUMNS = `t.id, t.name, t.name_ur, t.sort_order, t.active, t.color, ${timingJson('t')} AS timing, t.created_at, t.updated_at,
   lower(t.name) AS sort_name, (SELECT count(*)::int FROM menu_item i WHERE i.category_id = t.id AND i.active) AS active_item_count`;
 
-function toSetupRow(row: SetupDbRow): SetupRow | DepartmentRow | ReadyNoteRow | VariantRow {
+function toSetupRow(row: SetupDbRow): SetupRow | DepartmentRow | ReadyNoteRow | VariantRow | HallRow | TableRow | WaiterRow {
   // Mahir 3.1 (D-1, D-5): a variant carries its Urdu name, letter and items-using count.
   if (row.letter !== undefined) {
     return {
@@ -103,6 +151,9 @@ function toSetupRow(row: SetupDbRow): SetupRow | DepartmentRow | ReadyNoteRow | 
     id: row.id, name: row.name, sort_order: row.sort_order, active: row.active,
     created_at: row.created_at.toISOString(), updated_at: row.updated_at.toISOString(),
   };
+  if (row.active_table_count !== undefined) return { ...base, active_table_count: row.active_table_count };
+  if (row.seats !== undefined) return { ...base, hall_id: row.hall_id ?? null, hall_name: row.hall_name ?? null, seats: row.seats };
+  if (row.halls !== undefined) return { ...base, halls: row.halls };
   return row.active_item_count === undefined ? base
     : { ...base, active_item_count: row.active_item_count, stock_location_id: row.stock_location_id ?? null };
 }
@@ -179,15 +230,17 @@ async function listOrdered(
   db: Db, table: string, columns: string, branchId: string, query: SetupListQuery, searchUrdu: boolean,
 ): Promise<SetupDbRow[]> {
   const cursor = query.cursor ?? null;
+  // Mahir 9.2: the tables of one hall, or without a hall.
+  const hall = query.hall_id === undefined ? '' : query.hall_id === 'none' ? ' AND t.hall_id IS NULL' : ' AND t.hall_id = $8::uuid';
   const result = await db.query<SetupDbRow>(
     `SELECT ${columns} FROM ${table} t
-     WHERE t.branch_id = $1 AND ($2::boolean IS NULL OR t.active = $2)
+     WHERE t.branch_id = $1 AND ($2::boolean IS NULL OR t.active = $2)${hall}
        AND ($3::text IS NULL OR t.name ILIKE $3${searchUrdu ? ' OR t.name_ur ILIKE $3' : ''})
        AND ($4::int IS NULL OR (t.sort_order, lower(t.name), t.id) > ($4::int, $5::text, $6::uuid))
      ORDER BY t.sort_order, lower(t.name), t.id
      LIMIT $7`,
     [branchId, query.active ?? null, query.search ? likePattern(query.search) : null,
-      cursor?.[0] ?? null, cursor?.[1] ?? null, cursor?.[2] ?? null, query.limit + 1],
+      cursor?.[0] ?? null, cursor?.[1] ?? null, cursor?.[2] ?? null, query.limit + 1, ...(hall.includes('$8') ? [query.hall_id] : [])],
   );
   return result.rows;
 }
@@ -223,6 +276,14 @@ async function sizesToLink(db: Db, branchId: string, lock: boolean): Promise<{ s
   )).rows;
 }
 
+/** Mahir 9.2: tables of the branch in the order of `ids`; locked (in id order) when `lock`. */
+async function readTables(db: Db, branchId: string, ids: readonly string[], lock: boolean): Promise<TableRow[]> {
+  const rows = (await db.query<SetupDbRow>(
+    `SELECT ${setupColumns('TABLE')} FROM pos_table t WHERE t.branch_id = $1 AND t.id = ANY($2::uuid[]) ORDER BY t.id${lock ? ' FOR UPDATE' : ''}`, [branchId, ids])).rows;
+  const byId = new Map(rows.map(row => [row.id, toSetupRow(row) as TableRow]));
+  return ids.flatMap(id => byId.get(id) ?? []);
+}
+
 export async function sameName(db: Db, table: string, branchId: string, name: string, exceptId: string | null): Promise<string | null> {
   const result = await db.query<{ id: string }>(
     `SELECT id FROM ${table} WHERE branch_id = $1 AND pos_name_key(name) = pos_name_key($2) AND ($3::uuid IS NULL OR id <> $3)`, [branchId, name, exceptId],
@@ -244,14 +305,21 @@ export async function writeSetupUpdate(client: PoolClient, auth: AuthContext, me
   const beforeLocation = 'stock_location_id' in before ? before.stock_location_id : null;
   const beforeUrdu = 'name_ur' in before ? before.name_ur : null;
   const beforeLetter = 'letter' in before ? before.letter : null;
+  const beforePlace = 'seats' in before ? before : { hall_id: null, seats: null };
+  const beforeHalls = 'halls' in before ? before.halls.map(hall => hall.id) : [];
   const next = {
     name: patch.name ?? before.name, sort_order: patch.sort_order ?? before.sort_order, active: patch.active ?? before.active,
     stock_location_id: patch.stock_location_id === undefined ? beforeLocation : patch.stock_location_id,
     name_ur: patch.name_ur === undefined ? beforeUrdu : patch.name_ur,
     letter: patch.letter === undefined ? beforeLetter : patch.letter,
+    hall_id: patch.hall_id === undefined ? beforePlace.hall_id : patch.hall_id,
+    seats: patch.seats === undefined ? beforePlace.seats : patch.seats,
+    hall_ids: patch.hall_ids ?? beforeHalls,
   };
+  const hallsChange = next.hall_ids.length !== beforeHalls.length || next.hall_ids.some(hall => !beforeHalls.includes(hall));
   if (next.name === before.name && next.sort_order === before.sort_order && next.active === before.active
-    && next.stock_location_id === beforeLocation && next.name_ur === beforeUrdu && next.letter === beforeLetter) return new Unchanged(before);
+    && next.stock_location_id === beforeLocation && next.name_ur === beforeUrdu && next.letter === beforeLetter
+    && next.hall_id === beforePlace.hall_id && next.seats === beforePlace.seats && !hallsChange) return new Unchanged(before);
   if (next.name !== before.name) {
     const existing = await sameName(client, table, auth.branchId, next.name, id);
     if (existing) throw duplicate[kind](existing);
@@ -261,6 +329,8 @@ export async function writeSetupUpdate(client: PoolClient, auth: AuthContext, me
     if (taken) throw duplicateLetter(taken);
   }
   if (kind === 'DEPARTMENT' && before.active && !next.active) await checkNoStationUsers(client, id);
+  if (before.active && !next.active) await checkSwitchOff(client, kind, id);
+  if (next.hall_id !== null && (next.hall_id !== beforePlace.hall_id || (next.active && !before.active))) await checkHalls(client, auth.branchId, [next.hall_id]);
   if (kind === 'DEPARTMENT') {
     await checkStockLocation(client, auth.branchId, id, before as DepartmentRow, next);
     await client.query('UPDATE pos_department SET name = $2, sort_order = $3, active = $4, stock_location_id = $5 WHERE id = $1',
@@ -271,8 +341,15 @@ export async function writeSetupUpdate(client: PoolClient, auth: AuthContext, me
   } else if (withUrdu(kind)) {
     await client.query(`UPDATE ${table} SET name = $2, name_ur = $3, sort_order = $4, active = $5 WHERE id = $1`,
       [id, next.name, next.name_ur, next.sort_order, next.active]);
+  } else if (kind === 'TABLE') {
+    await client.query('UPDATE pos_table SET name = $2, sort_order = $3, active = $4, hall_id = $5, seats = $6 WHERE id = $1',
+      [id, next.name, next.sort_order, next.active, next.hall_id, next.seats]);
   } else {
     await client.query(`UPDATE ${table} SET name = $2, sort_order = $3, active = $4 WHERE id = $1`, [id, next.name, next.sort_order, next.active]);
+  }
+  if (hallsChange) {
+    await checkHalls(client, auth.branchId, next.hall_ids);
+    await writeWaiterHalls(client, auth.branchId, id, next.hall_ids);
   }
   const after = toSetupRow((await readOne(client, table, setupColumns(kind), auth.branchId, id, false))!);
   await appendMenuAudit(client, auth, { entityType: kind, entityId: id, action: 'UPDATE', menuVersion, before, after, undoOf });
@@ -337,6 +414,10 @@ export class SetupStore {
       } else if (withUrdu(kind)) {
         await client.query(`INSERT INTO ${table} (id, branch_id, name, name_ur, sort_order) VALUES ($1, $2, $3, $4, $5)`,
           [id, auth.branchId, input.name, input.name_ur ?? null, input.sort_order ?? 0]);
+      } else if (kind === 'TABLE') {
+        if (input.hall_id) await checkHalls(client, auth.branchId, [input.hall_id]);
+        await client.query('INSERT INTO pos_table (id, branch_id, name, sort_order, hall_id, seats) VALUES ($1, $2, $3, $4, $5, $6)',
+          [id, auth.branchId, input.name, input.sort_order ?? 0, input.hall_id ?? null, input.seats ?? null]);
       } else {
         await client.query(`INSERT INTO ${table} (id, branch_id, name, sort_order) VALUES ($1, $2, $3, $4)`,
           [id, auth.branchId, input.name, input.sort_order ?? 0]);
@@ -371,9 +452,67 @@ export class SetupStore {
     } catch (error) {
       if (error instanceof AppError && error.status === 409 && error.details?.existing_id === undefined && name !== null) {
         const existing = await sameName(this.pool, TABLE[kind], auth.branchId, name, null);
-        if (existing) throw duplicate[kind](existing);
+        if (error.code.startsWith('DUPLICATE_') && existing) throw duplicate[kind](existing);
       }
-      throw error;
+      throw mapRaisedPrefix(error, PLACE_RAISED);
+    }
+  }
+
+  /** Mahir 9.2 (H-3): "<prefix> <n>" for every number, after the hall's last table; all or nothing, taken names are listed. */
+  async addTables(input: TableBulkAdd, auth: AuthContext): Promise<{ items: SetupRow[] }> {
+    const names = Array.from({ length: input.to - input.from + 1 }, (_, index) => `${input.prefix} ${input.from + index}`);
+    const takenNames = async (db: Db) => {
+      const taken = (await db.query<{ name: string }>(
+        `SELECT n.name FROM unnest($2::text[]) WITH ORDINALITY AS n(name, ord)
+         WHERE EXISTS (SELECT 1 FROM pos_table t WHERE t.branch_id = $1 AND pos_name_key(t.name) = pos_name_key(n.name)) ORDER BY n.ord`, [auth.branchId, names])).rows;
+      return taken.length === 0 ? null
+        : new AppError(409, 'DUPLICATE_TABLE_NAME', 'Some of these tables already exist; nothing was saved', { names: taken.map(row => row.name) });
+    };
+    try {
+      return await setupWrite(this.pool, async client => {
+        const taken = await takenNames(client);
+        if (taken) throw taken;
+        const hallId = input.hall_id ?? null;
+        if (hallId !== null) await checkHalls(client, auth.branchId, [hallId]);
+        const ids = names.map(() => randomUUID());
+        await client.query(
+          `INSERT INTO pos_table (id, branch_id, name, sort_order, hall_id, seats)
+           SELECT n.id, $1, n.name, LEAST(9999, n.ord + COALESCE((SELECT max(t.sort_order) FROM pos_table t WHERE t.branch_id = $1 AND t.hall_id IS NOT DISTINCT FROM $4::uuid), 0)), $4::uuid, $5::smallint
+           FROM unnest($2::uuid[], $3::text[]) WITH ORDINALITY AS n(id, name, ord)`, [auth.branchId, ids, names, hallId, input.seats ?? null]);
+        const rows = await readTables(client, auth.branchId, ids, false);
+        for (const row of rows) {
+          await appendMenuAudit(client, auth, { entityType: 'TABLE', entityId: row.id, action: 'CREATE', menuVersion: null, before: null, after: row });
+        }
+        return { items: rows };
+      });
+    } catch (error) {
+      // A name taken at the same moment (the unique index): the list of names as in the check.
+      if (error instanceof AppError && error.code === 'DUPLICATE_TABLE_NAME' && !error.details) throw await takenNames(this.pool) ?? error;
+      throw mapRaisedPrefix(error, PLACE_RAISED);
+    }
+  }
+
+  /** Mahir 9.2 (H-4): hall and / or seats of the chosen tables in one save, one audit row per changed table. */
+  async changeTables(input: TableBulkPatch, auth: AuthContext): Promise<{ items: SetupRow[] }> {
+    try {
+      return await setupWrite(this.pool, async client => {
+        const before = await readTables(client, auth.branchId, input.ids, true);
+        const missing = input.ids.filter(id => !before.some(row => row.id === id));
+        if (missing.length > 0) throw new AppError(400, 'BOOKING_TABLE_INVALID', 'A chosen table was not found; read the list again', { table_ids: missing });
+        const changed = before.filter(row => (input.hall_id !== undefined && input.hall_id !== row.hall_id) || (input.seats !== undefined && input.seats !== row.seats));
+        if (changed.length === 0) return new Unchanged({ items: before });
+        if (input.hall_id) await checkHalls(client, auth.branchId, [input.hall_id]);
+        await client.query(`UPDATE pos_table SET hall_id = CASE WHEN $2 THEN $3::uuid ELSE hall_id END, seats = CASE WHEN $4 THEN $5::smallint ELSE seats END
+          WHERE id = ANY($1::uuid[])`,
+          [changed.map(row => row.id), input.hall_id !== undefined, input.hall_id ?? null, input.seats !== undefined, input.seats ?? null]);
+        const items = await readTables(client, auth.branchId, input.ids, false);
+        for (const row of changed) {
+          await appendMenuAudit(client, auth, { entityType: 'TABLE', entityId: row.id, action: 'UPDATE', menuVersion: null, before: row, after: items.find(item => item.id === row.id)! });
+        }
+        return { items };
+      });
+    } catch (error) {
+      throw mapRaisedPrefix(error, PLACE_RAISED);
     }
   }
 

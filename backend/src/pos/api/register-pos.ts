@@ -38,10 +38,10 @@ export function registerPosRoutes(app: FastifyInstance, repository: PosRepositor
     return reply.type('application/json; charset=utf-8').send(answer.body);
   });
 
-  /* Departments (menu version), counters, tables, waiters (Mahir 1.4) and ready notes (Mahir 1.5) (none). */
+  /* Departments (menu version), counters, tables, waiters (Mahir 1.4), halls (Mahir 9.2) and ready notes (Mahir 1.5) (none). */
   const setupRoutes: [string, SetupKind][] = [
     ['departments', 'DEPARTMENT'], ['counters', 'COUNTER'], ['tables', 'TABLE'], ['waiters', 'WAITER'], ['ready-notes', 'READY_NOTE'],
-    ['variants', 'VARIANT'],
+    ['variants', 'VARIANT'], ['halls', 'HALL'],
   ];
   for (const [path, kind] of setupRoutes) {
     app.get(`/api/pos/${path}`, async (request, reply) => {
@@ -60,6 +60,10 @@ export function registerPosRoutes(app: FastifyInstance, repository: PosRepositor
       return value;
     });
   }
+
+  /* Mahir 9.2 (mahir-9.2-halls-bookings-contract.md H-3, H-4): many tables in one save. */
+  app.post('/api/pos/tables/bulk', async (request, reply) => reply.code(201).send(await setup.addTables(request.body, await auth(request))));
+  app.patch('/api/pos/tables/bulk', async request => setup.changeTables(request.body, await auth(request)));
 
   /* Mahir 3.1 (D-4): "Link sizes by name" on the Variants page: the count (GET), then the apply (POST). */
   app.get('/api/pos/variants/link-by-name', async request => setup.previewLinkSizes(await auth(request)));

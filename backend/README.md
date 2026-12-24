@@ -238,6 +238,12 @@ Contract: [mahir-4.4c-repeating-order-contract.md](../docs/engineering/mahir-4.4
 
 **Upgrading to 4.4 Part C:** stop the API, take a backup, run `npm run migrate` (migration `202612310420_inventory_repeating_order`; owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (without the new grants the repeating-order screens and a PO confirmed from a draft fail), then start the new build and the new frontend together. The Down migration refuses once any repeating order exists: fix forward, or restore the backup.
 
+## Halls, floor and bookings (Mahir 9.2)
+
+Contract: [mahir-9.2-halls-bookings-contract.md](../docs/engineering/mahir-9.2-halls-bookings-contract.md). Setup (`pos.setup`): `/api/pos/halls`, hall and seats on `/api/pos/tables`, many tables at once (`/api/pos/tables/bulk`), a waiter's halls (`hall_ids`). `/api/pos/floor` works out one state per table on every read (order, seated, held, free); `/api/pos/bookings` writes bookings and moves them by `POST /:id/steps` with the `expected_version` they were opened on. A booking holds its tables until 15 minutes after its start; after that it is `LAPSED` (computed, no timer), and the next save that wants the table releases it. Two holds of one table at overlapping times are refused by the database (`pos_booking_table_no_double`, no extension needed). Every change is one row of `pos_booking_event`, checked at COMMIT. Nothing here writes an order, a bill or a customer. Permissions `booking.view`, `booking.manage`: Manager and Cashier start with both.
+
+**Upgrading to 9.2:** stop the API, take a backup, run `npm run migrate` (migration `202612310610_pos_halls_bookings`; owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (without the 9.2 grants the Counter start, the tables setup, the floor and the bookings fail), then start the new build and the new frontend together. Existing tables keep no hall and no seats until somebody sets them. Custom roles do not get the two codes by themselves: an Owner ticks them. The Down migration refuses once a hall, a booking, a table with hall or seats, or a setting of the two codes exists: fix forward, or restore the backup.
+
 ## Import and demo data (ADR-0017 D-01, D-02)
 
 Endpoints, statuses and error codes: [docs/engineering/import-contract.md](../docs/engineering/import-contract.md). File format and columns: [import-templates/README.md](import-templates/README.md). Code: `src/data-import/`.

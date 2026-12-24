@@ -82,6 +82,9 @@ const REQUIRES: Readonly<Record<string, readonly string[]>> = {
   'pos.order.create': ['menu.view', 'pos.order.view'],
   'pos.order.done': ['pos.order.view'],
   'pos.day.manage': ['pos.order.view'],
+  // Mahir 9.2 (mahir-9.2-halls-bookings-contract.md 6).
+  'booking.view': ['pos.order.view'],
+  'booking.manage': ['booking.view'],
   'menu.availability': ['menu.view'],
   'kds.ticket.ready': ['kds.ticket.view'],
   // POS-3 (docs/engineering/pos-3-contract.md 4.1).
@@ -198,6 +201,9 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = Object.freeze
   p('POS orders', 'pos.day.manage', 'Start and close the business day'),
   // POS-4 (pos-4-contract.md 4.1): about the day, so right after pos.day.manage.
   p('POS orders', 'pos.day.close.override', 'Close the day while riders are still out (what they owe carries to the next day)'),
+  // Mahir 9.2 (contract 6, PKQ-236): Cashier, Manager and Owner.
+  p('Tables and bookings', 'booking.view', 'See the hall now and the bookings'),
+  p('Tables and bookings', 'booking.manage', 'Write, change, seat and cancel bookings'),
   // POS-3 (docs/engineering/pos-3-contract.md 4.1).
   p('POS payments', 'pos.shift.own', 'Open, see and close my own shift at a counter'),
   p('POS payments', 'pos.cash.inout', 'Cash in and cash out (with a reason) in my own shift'),
@@ -364,6 +370,8 @@ export const CASHIER_STARTING_CODES: readonly string[] = Object.freeze([
   // Mahir 4.4 (contract 6, PKQ-155, PKQ-166; seeded by 202612310390).
   'supplier.payment.record', 'supplier.balance.total',
   'menu.view', 'pos.order.view', 'pos.order.create', 'pos.order.done', 'pos.day.manage',
+  // Mahir 9.2 (contract 6, PKQ-236; seeded by 202612310610).
+  'booking.view', 'booking.manage',
   'pos.shift.own', 'pos.cash.inout', 'pos.payment.take', 'pos.payment.credit', 'pos.bill.reprint',
   'customer.view', 'customer.credit.collect',
   // POS-5 (pos-5-contract.md 4.1, PKQ-10: a Cashier always asks; seeded by 202612200010).

@@ -133,7 +133,7 @@ export type ShiftsQuery = z.infer<typeof shiftsQuerySchema>;
 /* ---------- customers (6.8) ---------- */
 
 const PHONE = /^[+]?[0-9][0-9 -]{5,18}[0-9]$/;
-const phoneText = z.string().trim().regex(PHONE, 'phone: digits, spaces or "-", 7 … 20 characters, may start with "+"');
+export const phoneText = z.string().trim().regex(PHONE, 'phone: digits, spaces or "-", 7 … 20 characters, may start with "+"');
 const customerName = z.string().trim().min(1).max(60).refine(noRefused, refusedMessage('Name'))
   .refine(value => codePoints(value) <= 60, 'at most 60 characters');
 

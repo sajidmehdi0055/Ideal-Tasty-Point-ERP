@@ -20,6 +20,10 @@ export interface ReadyNoteRow extends SetupRow { name_ur: string | null }
  * an active size linked to it.
  */
 export interface VariantRow extends ReadyNoteRow { letter: string | null; items_using: number }
+/** Mahir 9.2 (mahir-9.2-halls-bookings-contract.md 7): a hall, a table with its hall and seats, a waiter with his active halls. */
+export interface HallRow extends SetupRow { active_table_count: number }
+export interface TableRow extends SetupRow { hall_id: string | null; hall_name: string | null; seats: number | null }
+export interface WaiterRow extends SetupRow { halls: { id: string; name: string }[] }
 export interface CategoryRow {
   id: string; name: string; name_ur: string | null; sort_order: number; active: boolean;
   /** Mahir 3.1 (D-6): one of the 10 colour keys (CATEGORY_COLORS), or null. */
