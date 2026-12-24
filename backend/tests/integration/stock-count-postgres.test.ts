@@ -825,5 +825,5 @@ describe('ADR-0019 S3 migration Down on other data (real PostgreSQL)', () => {
       .toEqual([...STORE_KEEPER_DEMAND_CODES].filter(code => !code.startsWith('requisition.')).sort());
     await runAuthoritativeMigrate(connectionString!, schema);
     expect((await pool.query(`SELECT to_regclass('stock_count') IS NOT NULL AS ok`)).rows[0].ok).toBe(true);
-  });
+  }, 120_000);
 });

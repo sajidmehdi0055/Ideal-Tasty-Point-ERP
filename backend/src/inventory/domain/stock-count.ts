@@ -354,6 +354,8 @@ export interface CountReason {
   can_close: boolean;
   /** Posted lines that use it. */
   used_count: number;
+  /** False once any line (posted or still waiting) has chosen it: name, direction and note rule then stay (COUNT_REASON_IN_USE). */
+  can_rename: boolean;
 }
 
 export interface DailyListItem {

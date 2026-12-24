@@ -1,6 +1,6 @@
 import { hasPermission, requirePermission, type AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
-import { csvFile, CSV_EXPORT_MAX_ROWS, num, text, type Cell } from '../../platform/text/csv.js';
+import { csvFile, CSV_EXPORT_MAX_ROWS, karachiDateTime, num, text, type Cell } from '../../platform/text/csv.js';
 import { idSchema } from '../../platform/validation/schemas.js';
 import { reasonCreateSchema, reasonListQuerySchema, reasonUpdateSchema } from '../domain/stock-adjustment.js';
 import {
@@ -15,6 +15,8 @@ import { serializeCountSummary, serializeStockCount } from '../domain/stock-coun
 import type { StockCountRepository } from './stock-count-repository.js';
 
 const notFound = () => new AppError(404, 'COUNT_NOT_FOUND', 'Stock count not found');
+/** CSV times in Asia/Karachi (karachiDateTime), empty when there is none. */
+const karachi = (iso: string | null) => (iso === null ? null : karachiDateTime(iso));
 const reasonNotFound = () => new AppError(404, 'COUNT_REASON_NOT_FOUND', 'Count-difference reason not found');
 const locationNotFound = () => new AppError(404, 'NOT_FOUND', 'Referenced location not found');
 
@@ -82,8 +84,8 @@ export class StockCountService {
     const withValue = hasPermission(auth, 'count.finalise') && hasPermission(auth, 'item.cost.view');
     return { filename: 'stock-counts.csv', body: csvFile(withValue ? [...COUNT_LIST_CSV, ...COUNT_LIST_CSV_VALUE] : COUNT_LIST_CSV, rows.map(row => {
       const cells: Cell[] = [text(row.count_number), text(row.count_type), text(row.business_date), text(row.location_name), text(row.scope),
-        text(row.status), num(row.round), num(row.line_count), num(row.counted_line_count), text(row.started_by_name), text(row.created_at),
-        text(row.submitted_at), text(row.finalised_at)];
+        text(row.status), num(row.round), num(row.line_count), num(row.counted_line_count), text(row.started_by_name), text(karachi(row.created_at)),
+        text(karachi(row.submitted_at)), text(karachi(row.finalised_at))];
       if (withValue) {
         cells.push(num(row.difference_line_count), num(row.short_value), num(row.over_value),
           text(row.value_estimated === null || row.value_estimated === undefined ? null : row.value_estimated ? 'ESTIMATE' : 'STORED'));

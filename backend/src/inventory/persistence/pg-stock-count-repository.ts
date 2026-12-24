@@ -339,12 +339,16 @@ async function writeReasons(client: PoolClient, header: HeaderRow, lines: CountL
   }
   const noNote = failing(l => reasons.get(l.reason_id)!.note_required && l.note === null);
   if (noNote.length > 0) throw new AppError(400, 'COUNT_REASON_NOTE_REQUIRED', 'This reason needs a note', { line_ids: noNote });
+  // Unchanged lines are left alone, a chosen line is UPDATEd and only a new one INSERTed: the insert trigger refuses a
+  // closed reason before an ON CONFLICT is looked at, and a reason closed after it was chosen stays valid (4.6 D-3).
+  const existing = new Map(before.map(d => [d.line_id, d]));
   for (const line of [...lines].sort((a, b) => (a.line_id < b.line_id ? -1 : 1))) {
-    await client.query(
-      `INSERT INTO stock_count_line_reason (line_id, reason_id, note, chosen_by) VALUES ($1, $2, $3, $4)
-       ON CONFLICT (line_id) DO UPDATE SET reason_id = EXCLUDED.reason_id, note = EXCLUDED.note, chosen_by = EXCLUDED.chosen_by`,
-      [line.line_id, line.reason_id, line.note, auth.userId],
-    );
+    const old = existing.get(line.line_id);
+    if (old && old.reason_id === line.reason_id && old.note === line.note) continue;
+    await client.query(old
+      ? 'UPDATE stock_count_line_reason SET reason_id = $2, note = $3, chosen_by = $4 WHERE line_id = $1'
+      : 'INSERT INTO stock_count_line_reason (line_id, reason_id, note, chosen_by) VALUES ($1, $2, $3, $4)',
+    [line.line_id, line.reason_id, line.note, auth.userId]);
   }
   await audit(client, auth, 'SET_REASONS', header.id, { count_number: header.count_number, round: header.round, reasons: before },
     { count_number: header.count_number, round: header.round, reasons: await draftReasons(client, header.id) });
@@ -378,7 +382,10 @@ async function checkReasonsForPosting(client: PoolClient, countId: string): Prom
 const COUNT_REASON_SELECT = `
   SELECT r.id, r.name, r.direction, r.note_required, r.active, r.sort_order, r.seed_code IS NOT NULL AS seeded,
          r.seed_code IS DISTINCT FROM 'OTHER' AS can_close,
-         (SELECT count(*)::int FROM stock_count_result cr WHERE cr.reason_id = r.id) AS used_count
+         (SELECT count(*)::int FROM stock_count_result cr WHERE cr.reason_id = r.id) AS used_count,
+         -- The guard's rule (COUNT_REASON_IN_USE): chosen on any line, posted or not, keeps name, direction and note rule.
+         NOT EXISTS (SELECT 1 FROM stock_count_result cr WHERE cr.reason_id = r.id)
+           AND NOT EXISTS (SELECT 1 FROM stock_count_line_reason lr WHERE lr.reason_id = r.id) AS can_rename
   FROM stock_count_reason r`;
 
 /** The 10 starting reasons of the branch (D-5), written once by the database (idempotent). */
@@ -921,6 +928,12 @@ export class PgStockCountRepository implements StockCountRepository {
       // D-5: "Doosri wajah" stays open, for both directions, with a note (CHECK stock_count_reason_other_fixed).
       if (found.seed_code === 'OTHER' && (input.active === false || (input.direction !== undefined && input.direction !== 'BOTH')
         || input.note_required === false)) throw otherFixed();
+      const current = await readCountReason(client, id);
+      const renames = (input.name !== undefined && input.name !== current.name) || (input.direction !== undefined && input.direction !== current.direction)
+        || (input.note_required !== undefined && input.note_required !== current.note_required);
+      if (renames && !current.can_rename) {
+        throw new AppError(409, 'COUNT_REASON_IN_USE', 'A count already uses this reason: its name, direction and note rule stay; close it and add a new one');
+      }
       await client.query(
         `UPDATE stock_count_reason
          SET name = COALESCE($2, name), direction = COALESCE($3, direction), note_required = COALESCE($4, note_required), active = COALESCE($5, active),

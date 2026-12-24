@@ -2,7 +2,7 @@ import type { Pool } from 'pg';
 import { z } from 'zod';
 import { hasPermission, requirePermission, type AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
-import { csvFile, num, text, type Cell } from '../../platform/text/csv.js';
+import { csvFile, karachiDateTime, num, text, type Cell } from '../../platform/text/csv.js';
 import { PAGE_DEFAULT_LIMIT } from '../domain/paging.js';
 import {
   costHistoryExportSchema, costHistoryReportSchema, endOfKarachiDay, ingredientUsageQuerySchema, ingredientWhereUsedQuerySchema,
@@ -27,8 +27,8 @@ const stockValueCells = (line: StockValueLine): Cell[] => [
 
 const COST_HISTORY_COLUMNS = ['time', 'source', 'item_code', 'item_name', 'unit', 'receipt_date', 'gr_number', 'return_number', 'supplier', 'location',
   'stock_before', 'average_before', 'quantity', 'rate', 'average_after', 'user'] as const;
-/** "2026-12-21 01:00:00" in Karachi time, the day the report goes by (the ISO instant would read as the UTC day in Excel). */
-const karachiTime = (iso: string) => new Date(iso).toLocaleString('sv-SE', { timeZone: 'Asia/Karachi' });
+/** "2026-12-21 01:00:00" in Karachi time, the day the report goes by (the shared helper of platform/text/csv.ts). */
+const karachiTime = karachiDateTime;
 const costHistoryCells = (row: CostHistoryReportRow): Cell[] => [
   text(karachiTime(row.created_at)), text(row.source), text(row.item_code), text(row.item_name), text(row.base_uom), text(row.receipt_date), text(row.gr_number),
   text(row.return_number), text(row.supplier_name), text(row.location_name), num(row.stock_before), num(row.avg_before), num(row.quantity),

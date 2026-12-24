@@ -90,7 +90,8 @@ describe('reasons (PKQ-203, D-5)', () => {
       ['Recipe se kam laga', 'UP', false], ['Staff ka khana likhna reh gaya', 'DOWN', false], ['Receiving / transfer likhna reh gaya', 'DOWN', false],
       ['Receiving / transfer do dafa ya ghalat', 'UP', false], ['Chori / gum', 'DOWN', false], ['Pata nahi chala', 'BOTH', false],
       ['Doosri wajah', 'BOTH', true]]);
-    expect(Object.keys(list[0]!).sort()).toEqual(['active', 'can_close', 'direction', 'id', 'name', 'note_required', 'seeded', 'sort_order', 'used_count']);
+    expect(Object.keys(list[0]!).sort()).toEqual(['active', 'can_close', 'can_rename', 'direction', 'id', 'name', 'note_required', 'seeded', 'sort_order',
+      'used_count']);
     expect(list.at(-1)).toMatchObject({ seeded: true, can_close: false, active: true });
     expect(list.filter(r => r.can_close)).toHaveLength(9);
     expect(error(await h.call('Cashier', 'GET', `${BASE}/reasons`))).toEqual([403, 'FORBIDDEN']);
@@ -345,15 +346,40 @@ describe('reconciliation: reasons per line, required at posting, Rs stored (D-6 
     await h.ok('Manager', 'POST', `${BASE}/${count.id}/finalise`, { round: 2, reasons: [{ line_id: lines[0].id, reason_id: R('COUNT_ERROR') }] }, 200);
   });
 
-  it('a reason closed after it was chosen still posts; a closed reason cannot be chosen', async () => {
+  it('a reason closed after it was chosen stays: re-sent unchanged, a new note, posting with it in the body; only a NEW choice of it is refused', async () => {
     const reason = (await h.ok('Owner', 'POST', `${BASE}/reasons`, { name: uniq('Band hone wali'), direction: 'BOTH' })).json();
     const { count, lines } = await submitted(['10'], ['9']);
-    await h.ok('Manager', 'PUT', `${BASE}/${count.id}/reasons`, { lines: [{ line_id: lines[0].id, reason_id: reason.id }] }, 200);
+    const put = (body: Json) => h.call('Manager', 'PUT', `${BASE}/${count.id}/reasons`, { lines: [{ line_id: lines[0].id, ...body }] });
+    expect((await put({ reason_id: reason.id })).statusCode).toBe(200);
+    // Chosen on a waiting line: the reason keeps its name from now on (can_rename false), though nothing is posted yet.
+    const listed = ((await h.ok('Owner', 'GET', `${BASE}/reasons`)).json() as Json[]).find(r => r.id === reason.id)!;
+    expect(listed).toMatchObject({ used_count: 0, can_rename: false });
+    expect(error(await h.call('Owner', 'PATCH', `${BASE}/reasons/${reason.id}`, { name: uniq('Naya naam') }))).toEqual([409, 'COUNT_REASON_IN_USE']);
     await h.ok('Owner', 'PATCH', `${BASE}/reasons/${reason.id}`, { active: false }, 200);
+    // 1. the same reason again, unchanged; 2. the same reason with a new note: both kept.
+    const same = await put({ reason_id: reason.id });
+    expect(same.statusCode, same.body).toBe(200);
+    const noted = await put({ reason_id: reason.id, note: 'Bori phati thi' });
+    expect(noted.statusCode, noted.body).toBe(200);
+    expect(noted.json().lines[0].reason).toEqual({ id: reason.id, name: reason.name, note: 'Bori phati thi' });
+    // 3. a new choice of the closed reason (on another line, or back after changing away) is refused.
     const other = await submitted(['10'], ['9']);
     expect(error(await h.call('Manager', 'PUT', `${BASE}/${other.count.id}/reasons`, { lines: [{ line_id: other.lines[0].id, reason_id: reason.id }] })))
       .toEqual([409, 'COUNT_REASON_CLOSED']);
-    await h.ok('Manager', 'POST', `${BASE}/${count.id}/finalise`, { round: 1 }, 200);
+    const moved = await submitted(['10'], ['9']);
+    const movedPut = (reasonId: string) => h.call('Manager', 'PUT', `${BASE}/${moved.count.id}/reasons`, { lines: [{ line_id: moved.lines[0].id, reason_id: reasonId }] });
+    const reopened = (await h.ok('Owner', 'POST', `${BASE}/reasons`, { name: uniq('Kabhi kabhi'), direction: 'BOTH' })).json();
+    expect((await movedPut(reopened.id)).statusCode).toBe(200);
+    await h.ok('Owner', 'PATCH', `${BASE}/reasons/${reopened.id}`, { active: false }, 200);
+    expect((await movedPut(R('COUNT_ERROR'))).statusCode).toBe(200);
+    expect(error(await movedPut(reopened.id))).toEqual([409, 'COUNT_REASON_CLOSED']);
+    // Posting with the closed reason sent again in the body (as the screen does), and without a body: both post.
+    const posted = await h.call('Manager', 'POST', `${BASE}/${count.id}/finalise`, { round: 1, reasons: [{ line_id: lines[0].id, reason_id: reason.id,
+      note: 'Bori phati thi' }] });
+    expect(posted.statusCode, posted.body).toBe(200);
+    expect((await h.admin.query('SELECT reason_id, reason_note FROM stock_count_result WHERE stock_count_line_id = $1', [lines[0].id])).rows[0])
+      .toEqual({ reason_id: reason.id, reason_note: 'Bori phati thi' });
+    expect((await h.call('Manager', 'POST', `${BASE}/${moved.count.id}/finalise`, { round: 1 })).statusCode).toBe(200);
   });
 
   it('an adjustment posted while the count is open is flagged (adjusted_since_count) and listed with its ADJ- number (D-11)', async () => {
@@ -551,6 +577,9 @@ describe('Din ka hisaab (D-12, 5.3)', () => {
     const list = await h.ok('Manager', 'GET', `${BASE}/export.csv?location_id=${store}`);
     expect(list.body.split('\r\n')[0]).toContain('difference_lines,short_value,over_value,value_estimated');
     expect(list.body.split('\r\n')[1]).toContain(`"'=HYPERLINK(""x"")`);
+    // Times in Asia/Karachi, as the other exports give them (karachiDateTime), never the UTC ISO instant.
+    expect(list.body.split('\r\n')[1]).toMatch(/,\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},/);
+    expect(list.body).not.toMatch(/\d{2}:\d{2}:\d{2}\.\d{3}Z/);
     const counter = await h.ok('Keeper', 'GET', `${BASE}/export.csv?location_id=${store}`);
     expect(counter.body.split('\r\n')[0]).not.toMatch(/short_value|difference/);
   });
