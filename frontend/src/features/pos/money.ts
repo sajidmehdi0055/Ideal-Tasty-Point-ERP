@@ -50,8 +50,7 @@ export function normalizeMoney(input: string): Money | null {
   const text = input.trim();
   if (!MONEY_INPUT_PATTERN.test(text)) return null;
   const paisa = toPaisa(text);
-  if (paisa === null) return null;
-  return `${(paisa / 100n).toString()}.${(paisa % 100n).toString().padStart(2, '0')}`;
+  return paisa === null ? null : fromPaisa(paisa);
 }
 
 /** Equal amounts ("1700" and "1700.00"); false when either cannot be read. */

@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { Checkbox, EmptyState, ErrorState, LoadingState, NoAccessState, PageIntro, SearchField } from '../../../design-system/components';
 import { useCan } from '../../../lib/auth';
 import { NO_PERMISSION_MESSAGE } from '../../../lib/auth-types';
-import { formatDate, formatQuantity, formatTime, isValidCalendarDate, karachiToday, plural, unitLabel } from '../../../lib/format';
+import { formatDate, formatQuantity, formatTime, plural, unitLabel } from '../../../lib/format';
 import { useDebouncedValue } from '../../../lib/paging';
 import { listItemCategories } from '../../catalog-settings/categories/api';
 import type { OrderType } from '../../pos/order-types';
@@ -12,7 +12,8 @@ import { listLocations } from '../api';
 import { ToolbarSelect } from '../components/ToolbarSelect';
 import type { StockLocation } from '../types';
 import { downloadIngredientUsageCsv, getIngredientUsage } from './api';
-import { periodDays, PERIODS, type Period } from './periods';
+import { PERIODS } from './periods';
+import { useReportPeriod } from './use-report-period';
 import { describeReportError, formatSignedMoney, INGREDIENT_USAGE_PATH, PrintTable, ReportActions, ReportTabs, useCanOpenReport, type PrintColumn } from './shared';
 import type { IngredientUsageDish, IngredientUsageFilters, IngredientUsageReport, IngredientUsageRow } from './types';
 
@@ -49,10 +50,6 @@ type Load = { status: 'loading' } | { status: 'error'; message: string } | { sta
 
 function IngredientUsageScreen() {
   const can = useCan();
-  const today = karachiToday();
-  const [period, setPeriod] = useState<Period>('THIS_MONTH');
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
   const [locationId, setLocationId] = useState('');
   const [categoryId, setCategoryId] = useState('');
   const [search, setSearch] = useState('');
@@ -64,19 +61,7 @@ function IngredientUsageScreen() {
   const [token, setToken] = useState(0);
   const typed = useDebouncedValue(search.trim(), SEARCH_DEBOUNCE_MS);
 
-  const days = period === 'CUSTOM' ? { from, to } : periodDays(period, today);
-  const rangeError =
-    period !== 'CUSTOM'
-      ? undefined
-      : !isValidCalendarDate(from) || !isValidCalendarDate(to)
-        ? 'Dono din chunen.'
-        : from > to
-          ? 'Pehla din aakhri din ke baad nahi ho sakta.'
-          : to > today
-            ? 'Aane wala din nahi ho sakta.'
-            : (Date.parse(to) - Date.parse(from)) / 86_400_000 >= 366
-              ? 'Zyada se zyada 366 din.'
-              : undefined;
+  const { today, period, from, to, setFrom, setTo, days, rangeError, choosePeriod } = useReportPeriod('THIS_MONTH', true);
   // Contract 6: dish rows for at most 31 days (speed); the server refuses more.
   const dishesError =
     withDishes && !rangeError && (Date.parse(days.to) - Date.parse(days.from)) / 86_400_000 >= DISHES_MAX_DAYS
@@ -122,14 +107,6 @@ function IngredientUsageScreen() {
       ignore = true;
     };
   }, [key, token, blocked]);
-
-  function choosePeriod(next: Period) {
-    if (next === 'CUSTOM' && period !== 'CUSTOM') {
-      setFrom(days.from);
-      setTo(days.to);
-    }
-    setPeriod(next);
-  }
 
   const kitchens = locations.filter(location => location.location_type === 'KITCHEN');
   const load: Load = answer && answer.key === key && !blocked ? answer.load : { status: 'loading' };

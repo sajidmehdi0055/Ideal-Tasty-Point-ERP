@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Checkbox, EmptyState, ErrorState, LoadingState, NoAccessState, PageIntro, SearchField } from '../../../design-system/components';
 import { NO_PERMISSION_MESSAGE } from '../../../lib/auth-types';
-import { formatDate, formatQuantity, formatTime, isValidCalendarDate, karachiToday, plural, unitLabel } from '../../../lib/format';
+import { formatDate, formatQuantity, formatTime, plural, unitLabel } from '../../../lib/format';
 import { useDebouncedValue } from '../../../lib/paging';
 import { listItemCategories } from '../../catalog-settings/categories/api';
 import { listLocations } from '../api';
@@ -9,7 +9,8 @@ import { ToolbarSelect } from '../components/ToolbarSelect';
 import { LocationFilter } from '../ledger/LocationFilter';
 import type { StockLocation } from '../types';
 import { downloadStockReportCsv, getStockReport } from './api';
-import { periodDays, PERIODS, type Period } from './periods';
+import { PERIODS } from './periods';
+import { useReportPeriod } from './use-report-period';
 import { describeReportError, formatSignedMoney, PrintTable, ReportActions, ReportTabs, STOCK_REPORT_PATH, useCanOpenReport, type PrintColumn } from './shared';
 import { STOCK_REPORT_COLUMNS, type ItemType, type StockReport, type StockReportColumn, type StockReportFilters, type StockReportRow } from './types';
 
@@ -84,10 +85,6 @@ const rowKey = (row: StockReportRow) => `${row.item_id}:${row.location_id ?? 'al
 type Load = { status: 'loading' } | { status: 'error'; message: string } | { status: 'live'; report: StockReport; readAt: string };
 
 function StockReportScreen() {
-  const today = karachiToday();
-  const [period, setPeriod] = useState<Period>('THIS_MONTH');
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
   const [report, setReport] = useState<Report>('ITEM');
   const [locationId, setLocationId] = useState('');
   const [categoryId, setCategoryId] = useState('');
@@ -101,19 +98,7 @@ function StockReportScreen() {
   const [token, setToken] = useState(0);
   const typed = useDebouncedValue(search.trim(), SEARCH_DEBOUNCE_MS);
 
-  const days = period === 'CUSTOM' ? { from, to } : periodDays(period, today);
-  const rangeError =
-    period !== 'CUSTOM'
-      ? undefined
-      : !isValidCalendarDate(from) || !isValidCalendarDate(to)
-        ? 'Dono din chunen.'
-        : from > to
-          ? 'Pehla din aakhri din ke baad nahi ho sakta.'
-          : to > today
-            ? 'Aane wala din nahi ho sakta.'
-            : (Date.parse(to) - Date.parse(from)) / 86_400_000 >= 366
-              ? 'Zyada se zyada 366 din.'
-              : undefined;
+  const { today, period, from, to, setFrom, setTo, days, rangeError, choosePeriod } = useReportPeriod('THIS_MONTH', true);
   const filters = useMemo<StockReportFilters>(
     () => ({
       date_from: days.from,
@@ -154,14 +139,6 @@ function StockReportScreen() {
       ignore = true;
     };
   }, [key, token, rangeError]);
-
-  function choosePeriod(next: Period) {
-    if (next === 'CUSTOM' && period !== 'CUSTOM') {
-      setFrom(days.from);
-      setTo(days.to);
-    }
-    setPeriod(next);
-  }
 
   const load: Load = answer && answer.key === key && !rangeError ? answer.load : { status: 'loading' };
   const live = load.status === 'live' ? load : null;

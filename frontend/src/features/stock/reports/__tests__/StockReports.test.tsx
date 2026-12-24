@@ -13,7 +13,7 @@ import { LOCATIONS, MAIN } from '../../__tests__/fixtures';
 import * as receivingApi from '../../receiving/api';
 import * as reportsApi from '../api';
 import { changeOf, CostHistoryPage } from '../CostHistoryPage';
-import { periodDays } from '../periods';
+import { customRangeError, periodDays } from '../periods';
 import { StockReportPage } from '../StockReportPage';
 import { StockReportsPage } from '../StockReportsPage';
 import { ROWS_STEP, StockValuePage } from '../StockValuePage';
@@ -289,6 +289,18 @@ describe('Average cost history', () => {
 });
 
 describe('periods and change', () => {
+  it('one rule for a custom range: both days, in order; with limits not after today and at most 366 days', () => {
+    const limits = { today: '2026-12-24' };
+    expect(customRangeError('', '2026-12-01', limits)).toBe('Dono din chunen.');
+    expect(customRangeError('2026-02-30', '2026-12-01')).toBe('Dono din chunen.');
+    expect(customRangeError('2026-12-02', '2026-12-01', limits)).toBe('Pehla din aakhri din ke baad nahi ho sakta.');
+    expect(customRangeError('2026-12-01', '2026-12-25', limits)).toBe('Aane wala din nahi ho sakta.');
+    expect(customRangeError('2025-12-23', '2026-12-24', limits)).toBe('Zyada se zyada 366 din.');
+    expect(customRangeError('2025-12-24', '2026-12-24', limits)).toBeUndefined();
+    // Average cost history: no limit on the future or the length (as before).
+    expect(customRangeError('2020-01-01', '2030-01-01')).toBeUndefined();
+  });
+
   it('ready periods are calendar days; a week starts on Monday', () => {
     const sunday = '2026-12-20';
     expect(periodDays('THIS_WEEK', sunday)).toEqual({ from: '2026-12-14', to: sunday });

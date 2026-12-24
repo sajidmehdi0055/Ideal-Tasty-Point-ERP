@@ -1,4 +1,4 @@
-import { addDays } from '../../../lib/format';
+import { addDays, isValidCalendarDate } from '../../../lib/format';
 
 /** The ready periods of the stock reports: calendar days, Asia/Karachi (PKQ-164). A week starts on Monday. */
 export const PERIODS = [
@@ -51,4 +51,19 @@ export function periodDays(period: Exclude<Period, 'CUSTOM'>, today: string): { 
     case 'LAST_YEAR':
       return { from: `${Number(year) - 1}-01-01`, to: `${Number(year) - 1}-12-31` };
   }
+}
+
+/** At most this many days in a custom range of a stock report (the server's STOCK_REPORT_MAX_DAYS). */
+export const REPORT_MAX_DAYS = 366;
+
+/**
+ * What is wrong with a custom range typed by hand, or undefined: both days chosen and in order; with `limits`
+ * (stock report, ingredient usage, where used) also not after `today` and at most REPORT_MAX_DAYS days.
+ */
+export function customRangeError(from: string, to: string, limits?: { today: string }): string | undefined {
+  if (!isValidCalendarDate(from) || !isValidCalendarDate(to)) return 'Dono din chunen.';
+  if (from > to) return 'Pehla din aakhri din ke baad nahi ho sakta.';
+  if (!limits) return undefined;
+  if (to > limits.today) return 'Aane wala din nahi ho sakta.';
+  return (Date.parse(to) - Date.parse(from)) / 86_400_000 >= REPORT_MAX_DAYS ? `Zyada se zyada ${REPORT_MAX_DAYS} din.` : undefined;
 }

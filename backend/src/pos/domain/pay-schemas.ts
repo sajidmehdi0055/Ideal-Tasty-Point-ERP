@@ -3,6 +3,7 @@ import { boolParam } from '../../platform/validation/schemas.js';
 import { cursorParam, dateParam, limitParam, PAGE_DEFAULT_LIMIT, searchParam, timestampText } from '../../inventory/domain/paging.js';
 import { approverSchema, createOrderSchema, freeText, requireDeliveryCustomer } from './order-schemas.js';
 import { idSchema, nameText, noRefused, normaliseMoney, refusedMessage } from './schemas.js';
+import { karachiToday } from '../../platform/text/karachi-date.js';
 import { codePoints } from '../../platform/text/plain-text.js';
 
 /**
@@ -143,7 +144,6 @@ const optionalPhone = z.string().trim().transform(value => (value === '' ? null 
 const optionalEmail = z.string().trim().transform(value => (value === '' ? null : value))
   .pipe(z.string().min(3).max(120).regex(/^[^@\s]+@[^@\s]+$/, 'email: one "@" and no spaces').refine(noRefused, refusedMessage('Email')).nullable())
   .nullable().optional();
-const karachiToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Karachi', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 const dateOfBirth = dateParam.refine(value => value >= '1900-01-01', 'date_of_birth: from 1900-01-01')
   .refine(value => value <= karachiToday(), 'date_of_birth cannot be in the future').nullable().optional();
 const ntnText = z.string().trim().transform(value => (value === '' ? null : value))

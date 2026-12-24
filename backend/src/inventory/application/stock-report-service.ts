@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { hasPermission, requirePermission, type AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import { csvFile, num, text, type Cell } from '../../platform/text/csv.js';
+import { money, signedPaisa } from '../../platform/text/money.js';
 import { PAGE_DEFAULT_LIMIT } from '../domain/paging.js';
 import {
   costHistoryExportSchema, costHistoryReportSchema, endOfKarachiDay, ingredientUsageQuerySchema, ingredientWhereUsedQuerySchema,
@@ -64,17 +65,9 @@ const whereUsedCells = (unit: string) => (row: IngredientWhereUsedRow): Cell[] =
   text(row.output_quantity === null ? null : `${row.output_quantity} ${row.output_uom ?? ''}`.trim()), num(row.sold),
 ];
 
-/** "-12.50" → -1250n (paisa); the Rs columns are numeric(20,2) text. */
-const paisa = (value: string) => {
-  const negative = value.startsWith('-');
-  const [whole, fraction = ''] = value.replace('-', '').split('.');
-  const amount = BigInt(whole!) * 100n + BigInt(fraction.padEnd(2, '0').slice(0, 2));
-  return negative ? -amount : amount;
-};
-const rupees = (amount: bigint) => {
-  const absolute = amount < 0n ? -amount : amount;
-  return `${amount < 0n ? '-' : ''}${absolute / 100n}.${String(absolute % 100n).padStart(2, '0')}`;
-};
+/** "-12.50" → -1250n (paisa) and back; the Rs columns are numeric(20,2) text (platform/text/money). */
+const paisa = signedPaisa;
+const rupees = money;
 
 /** Mahir 6.1 stock reports (docs/engineering/mahir-6.1-stock-value-contract.md): permission, then query, then read. */
 export class StockReportService {

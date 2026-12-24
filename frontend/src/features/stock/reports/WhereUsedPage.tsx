@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Badge, EmptyState, ErrorState, LoadingState, NoAccessState, PageIntro } from '../../../design-system/components';
 import { useCan } from '../../../lib/auth';
 import { NO_PERMISSION_MESSAGE } from '../../../lib/auth-types';
-import { formatDate, formatQuantity, isValidCalendarDate, karachiToday, plural, unitLabel } from '../../../lib/format';
+import { formatDate, formatQuantity, plural, unitLabel } from '../../../lib/format';
 import type { Item } from '../../items/types';
 import { listPlaces } from '../../pos/api';
 import type { OrderType } from '../../pos/order-types';
@@ -10,7 +10,8 @@ import { orderTypesText } from '../../recipes/line-order-types';
 import { ToolbarSelect } from '../components/ToolbarSelect';
 import { ItemPicker } from '../ledger/ItemPicker';
 import { downloadWhereUsedCsv, getWhereUsed } from './api';
-import { periodDays, PERIODS, type Period } from './periods';
+import { PERIODS } from './periods';
+import { useReportPeriod } from './use-report-period';
 import { describeReportError, PrintTable, ReportActions, ReportTabs, useCanOpenReport, WHERE_USED_PATH, type PrintColumn } from './shared';
 import type { WhereUsedFilters, WhereUsedReport, WhereUsedRow } from './types';
 
@@ -44,29 +45,13 @@ type Load = { status: 'loading' } | { status: 'error'; message: string } | { sta
 
 function WhereUsedScreen() {
   const can = useCan();
-  const today = karachiToday();
   const [item, setItem] = useState<Item | null>(null);
-  const [period, setPeriod] = useState<Period>('THIS_MONTH');
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
   const [departmentId, setDepartmentId] = useState('');
   const [departments, setDepartments] = useState<{ value: string; label: string }[]>([]);
   const [answer, setAnswer] = useState<{ key: string; load: Load } | null>(null);
   const [token, setToken] = useState(0);
 
-  const days = period === 'CUSTOM' ? { from, to } : periodDays(period, today);
-  const rangeError =
-    period !== 'CUSTOM'
-      ? undefined
-      : !isValidCalendarDate(from) || !isValidCalendarDate(to)
-        ? 'Dono din chunen.'
-        : from > to
-          ? 'Pehla din aakhri din ke baad nahi ho sakta.'
-          : to > today
-            ? 'Aane wala din nahi ho sakta.'
-            : (Date.parse(to) - Date.parse(from)) / 86_400_000 >= 366
-              ? 'Zyada se zyada 366 din.'
-              : undefined;
+  const { today, period, from, to, setFrom, setTo, days, rangeError, choosePeriod } = useReportPeriod('THIS_MONTH', true);
   const filters = useMemo<WhereUsedFilters | null>(
     () => (item ? { item_id: item.id, date_from: days.from, date_to: days.to, department_id: departmentId || undefined } : null),
     [item, days.from, days.to, departmentId],
@@ -104,14 +89,6 @@ function WhereUsedScreen() {
       ignore = true;
     };
   }, [key, token, rangeError]);
-
-  function choosePeriod(next: Period) {
-    if (next === 'CUSTOM' && period !== 'CUSTOM') {
-      setFrom(days.from);
-      setTo(days.to);
-    }
-    setPeriod(next);
-  }
 
   const load: Load = answer && answer.key === key && !rangeError ? answer.load : { status: 'loading' };
   const live = load.status === 'live' ? load : null;

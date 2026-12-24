@@ -5,6 +5,7 @@ import { ApprovalService } from '../application/approval-service.js';
 import type { PosApprovalRepository } from '../persistence/pg-pos-approval-repository.js';
 import type { ApproverVerifier } from '../application/approver-port.js';
 import { requestMeta } from '../../http/request-meta.js';
+import { sendCsv } from '../../http/send-csv.js';
 
 type IdParams = { Params: { id: string } };
 const REPLAY_HEADER = 'idempotent-replay';
@@ -69,8 +70,6 @@ export function registerPosApprovalRoutes(
 
   /* The day report (6.11). The static day.csv route is its own path. */
   app.get('/api/pos/reports/day', async request => service.dayReport(await auth(request), request.query));
-  const sendCsv = (reply: FastifyReply, csv: { filename: string; body: string }) =>
-    reply.header('content-type', 'text/csv; charset=utf-8').header('content-disposition', `attachment; filename="${csv.filename}"`).send(csv.body);
   app.get('/api/pos/reports/day.csv', async (request, reply) => sendCsv(reply, await service.dayCsv(await auth(request), request.query)));
 
   /* Mahir 8.1 (docs/engineering/mahir-8.1-z-report-contract.md 3): Z-report, registers, daily pack, each also as CSV. */

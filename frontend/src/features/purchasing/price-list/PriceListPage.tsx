@@ -18,8 +18,6 @@ import { describePriceError, farqChip, packText, periodNote, rateText, VIEW_OPTI
 import { PriceFormDialog, PriceHistoryDialog, StopPriceDialog } from './PriceDialogs';
 import type { PriceFilters, PriceList, PriceRow, PriceView } from './types';
 
-export const PRICE_LIST_PATH = '/price-list';
-
 // Item, supplier, pack and the period note wrap instead of truncating, so the table fits 1024 px without scrolling.
 const VIEW_COLUMNS: readonly ColumnDef[] = [
   { id: 'item', label: 'Item', required: true, minWidth: 104, defaultWidth: 200 },

@@ -7,7 +7,6 @@ import type { Role } from '../../../lib/auth-types';
 export const MAX_PURCHASE_DEMAND_LINES = 100;
 export const MAX_PURCHASE_DEMAND_NOTE_CHARS = 500;
 export const MAX_PURCHASE_DEMAND_LINE_NOTE_CHARS = 200;
-export const PURCHASE_DEMAND_REASON_MAX = 500;
 
 /** D-7: derived by the server, never stored. */
 export const PURCHASE_DEMAND_STATUSES = ['OPEN', 'PARTLY_ORDERED', 'ORDERED', 'REJECTED', 'CLOSED', 'CANCELLED'] as const;

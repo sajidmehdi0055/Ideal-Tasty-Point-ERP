@@ -3,7 +3,7 @@ import { Badge, EmptyState, ErrorState, LoadingState, LoadMore, NoAccessState, P
 import { ColumnsMenu, DataCell, DataRow, DataTable, DensityToggle, ResultCount, useSlashFocus, useTableSettings, type ColumnDef } from '../../../design-system/data-table';
 import { useCan } from '../../../lib/auth';
 import { NO_PERMISSION_MESSAGE } from '../../../lib/auth-types';
-import { formatDate, formatDateTime, formatQuantity, formatSignedQuantity, isValidCalendarDate, karachiToday, plural, unitLabel } from '../../../lib/format';
+import { formatDate, formatDateTime, formatQuantity, formatSignedQuantity, plural, unitLabel } from '../../../lib/format';
 import { useDebouncedValue, usePagedList } from '../../../lib/paging';
 import { listLocations } from '../api';
 import { ToolbarSelect } from '../components/ToolbarSelect';
@@ -13,7 +13,8 @@ import { usePackLookup } from '../receiving/pack-lookup';
 import { ReceiptDetailDialog } from '../receiving/ReceiptDetailDialog';
 import type { StockLocation } from '../types';
 import { downloadCostHistoryCsv, listCostHistory, listCostHistoryUsers } from './api';
-import { periodDays, PERIODS, type Period } from './periods';
+import { PERIODS } from './periods';
+import { useReportPeriod } from './use-report-period';
 import { COST_HISTORY_PATH, describeReportError, PrintTable, ReportActions, ReportTabs, useCanOpenReport, type PrintColumn } from './shared';
 import type { CostHistoryFilters, CostHistoryRow, CostHistorySource, CostHistoryUser } from './types';
 
@@ -85,9 +86,6 @@ function CostHistoryScreen() {
   const canPacks = can('pack_variant.view');
   const searchRef = useRef<HTMLInputElement>(null);
   const [search, setSearch] = useState('');
-  const [period, setPeriod] = useState<Period>('LAST_7');
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
   const [locationId, setLocationId] = useState('');
   const [source, setSource] = useState<CostHistorySource | ''>('');
   const [userId, setUserId] = useState('');
@@ -102,10 +100,7 @@ function CostHistoryScreen() {
   useSlashFocus(searchRef, { onClear: () => setSearch('') });
 
   const typed = useDebouncedValue(search.trim(), SEARCH_DEBOUNCE_MS);
-  const today = karachiToday();
-  const days = period === 'CUSTOM' ? { from, to } : periodDays(period, today);
-  const rangeError =
-    period !== 'CUSTOM' ? undefined : !isValidCalendarDate(from) || !isValidCalendarDate(to) ? 'Dono din chunen.' : from > to ? 'Pehla din aakhri din ke baad nahi ho sakta.' : undefined;
+  const { period, from, to, setFrom, setTo, days, rangeError, choosePeriod } = useReportPeriod('LAST_7', false);
   const filters = useMemo<CostHistoryFilters>(
     () => ({
       search: typed || undefined,
@@ -126,15 +121,6 @@ function CostHistoryScreen() {
       ignore = true;
     };
   }, []);
-
-  function choosePeriod(next: Period) {
-    if (next === 'CUSTOM' && period !== 'CUSTOM') {
-      const shown = periodDays(period, today);
-      setFrom(shown.from);
-      setTo(shown.to);
-    }
-    setPeriod(next);
-  }
 
   const field = 'h-9 rounded-control border border-line-strong bg-canvas px-3 text-[13px] font-medium text-ink outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-100';
   return (
