@@ -28,7 +28,7 @@ const targetChanged = (departments: { department_id: string; current_pct: string
   new AppError(409, 'FOOD_COST_TARGET_CHANGED', 'A target was changed meanwhile; look at it again', { departments });
 export const ownerManagerOnly = () => new AppError(403, 'FORBIDDEN', 'Only an Owner or a Manager changes a target food cost');
 
-/** The trigger's refusals (migration 202612310460) as the API's errors; the raw text is never sent. */
+/** The trigger's refusals (migration 202612310630) as the API's errors; the raw text is never sent. */
 const GUARD_ERRORS: Readonly<Record<string, () => AppError>> = {
   FOOD_COST_TARGET_OWNER_MANAGER_ONLY: ownerManagerOnly,
   FOOD_COST_TARGET_UNCHANGED: () => targetChanged([]),

@@ -13,7 +13,7 @@ let f: Awaited<ReturnType<typeof rcp1Fixtures>>;
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 const REPORT = '/api/inventory/reports/food-cost';
 const TARGETS = '/api/inventory/food-cost/targets';
-const MIGRATION = '202612310460_inventory_food_cost_target';
+const MIGRATION = '202612310630_inventory_food_cost_target';
 
 const get = async (who: string, url: string) => (await h.ok(who, 'GET', url)).json();
 const post = async (who: string, url: string, body: unknown, status = 201) => (await h.ok(who, 'POST', url, body, status)).json();

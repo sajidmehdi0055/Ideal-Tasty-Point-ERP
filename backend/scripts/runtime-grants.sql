@@ -657,7 +657,7 @@ GRANT INSERT (id, version_id, branch_id, line_no, pack_variant_id, quantity, rat
 GRANT INSERT (id, branch_id, repeat_order_id) ON repeat_order_draft TO :"runtime_role";
 GRANT INSERT (draft_id, branch_id, decision, purchase_order_id, reason, created_by) ON repeat_order_draft_decision TO :"runtime_role";
 GRANT EXECUTE ON FUNCTION inventory_make_repeat_drafts(text), inventory_repeat_order_block(uuid, date) TO :"runtime_role";
--- Mahir slice 6.5 (migration 202612310460_inventory_food_cost_target, docs/engineering/mahir-6.5-food-cost-contract.md 3).
+-- Mahir slice 6.5 (migration 202612310630_inventory_food_cost_target, docs/engineering/mahir-6.5-food-cost-contract.md 3).
 -- Targets are insert-only. Stamped (no grant): id, actor_role, created_at. No UPDATE, DELETE or TRUNCATE.
 GRANT SELECT ON pos_menu_price_read, pos_department_read, food_cost_target TO :"runtime_role";
 GRANT INSERT (branch_id, department_id, target_pct, actor_id) ON food_cost_target TO :"runtime_role";

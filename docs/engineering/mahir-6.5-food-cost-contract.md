@@ -16,9 +16,9 @@ Status: CONTRACT for the build. Date 2026-12-24. Branch `feat/mahir-6.5-food-cos
 - **Departments are POS's; the target is Inventory's.** It is a costing rule that only this report uses. A column on `pos_department` was rejected: each change would raise the menu version, make every Counter reload its menu, and put a cost figure in a POS record. `pos_department_read` gives the department list (it includes departments without food items, such as BBQ on the design).
 - Inventory names no other POS table for this slice. The builder adds both read contracts to MODULE-BOUNDARIES.md.
 
-## 3. Migration `202612310460_inventory_food_cost_target`
+## 3. Migration `202612310630_inventory_food_cost_target`
 
-0430, 0440 and 0450 are reserved by other branches. The Master fixes the final number at merge: it must be higher than every migration already applied anywhere, because the migration tool refuses a lower number that arrives later.
+Number set by the owner 2026-12-25 ("6.5 ka migration number 202612310630 rakho"): it was 0460 until then, which chat 4 had also taken; the prototype and the first review ran under 0460. 0430, 0440 and 0450 are reserved by other branches. The Master fixes the final number at merge: it must be higher than every migration already applied anywhere, because the migration tool refuses a lower number that arrives later.
 
 ```sql
 -- Up Migration
@@ -202,7 +202,7 @@ Actual food cost from sales and variance; menu engineering (8.7); lowest / highe
 
 The SQL of section 3 was taken from this file and run with node-pg-migrate (`--no-single-transaction`), then the shipped grants plus the two new lines.
 
-- Fresh to 202612310420, then upgrade to 0460: applied. Re-run: "No migrations to run!". Down while empty, then a schema dump: identical to the dump before the upgrade. Up again: applied. Down with 3 target rows: refused, the 3 rows kept.
+- Fresh to 202612310420, then upgrade to this migration (0460 at that time): applied. Re-run: "No migrations to run!". Down while empty, then a schema dump: identical to the dump before the upgrade. Up again: applied. Down with 3 target rows: refused, the 3 rows kept.
 - As the runtime role: Owner sets 30 → stored 30.0, role stamped; Manager empties it → stored; the same value again, and emptying a never-set one → `FOOD_COST_TARGET_UNCHANGED`; Store Keeper → `FOOD_COST_TARGET_OWNER_MANAGER_ONLY`; department of another branch, 0 and 100.1 → refused by the constraints; 100 → stored. Update and delete → permission denied. As the owner of the tables, update, delete and truncate → "Inventory historical records are immutable".
 - `pos_menu_price_read`, 1 200 sizes, one price group on 400 of them: the group price appears for Delivery and Market Delivery only; reading one order type joined to `pos_menu_recipe_target` took 18 ms.
 - Not run here (the builder's tests): two saves at the same moment, the API, the whole report's speed. The project uses PostgreSQL 17; this container has 16.
