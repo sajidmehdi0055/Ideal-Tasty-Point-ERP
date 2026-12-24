@@ -172,3 +172,13 @@ Backend:
 - While reopening, person, due time and priority may change in the same step; while closing a resolved complaint they may not.
 - `status`, `category` and `priority` filters take one value or a comma list; CSV files hold the columns of the list rows with codes, not labels.
 - A repeated POST with the same key returns the complaint as it is now (as the price list does), with `idempotent-replay: true`.
+
+## 10. Review record (2026-12-24)
+
+One independent combined QA + Security reviewer (same AI provider as the builders): **PASS WITH NOTES on aa2f1cf5**, main 2535c3dd contained; no BLOCKER or MAJOR open.
+
+- Backend: typecheck, lint, build; unit 1612/1612. Frontend: typecheck, lint, build, 2277/2277. `migrate:check`, up, rerun, down, up pass.
+- **Integration had no clean full run.** Full run on 0f7b1d7c: 1364 passed, 9 failed in 4 files. One was a stale list, corrected in aa2f1cf5. Eight were 15 s timeouts and what followed from them; run alone the files pass, except one Down test of `stock-count-postgres.test.ts` that also times out on origin/main and passes with a 60 s limit. The full suites run again on the merge commit (Lean rule 5).
+- MINOR (older, outside this slice): the Down tests in `stock-count-postgres.test.ts` sit at the 15 s limit.
+- NOTES, accepted: chosen period is blue, not black; the last reviews column has a heading; the detail also shows status and due time; at 390 px the review figures stack above the list; "Order dekhein" opens the existing English dialog.
+- Not checked: Kitchen role through the live API, keyboard-only use, dark mode, real phones.
