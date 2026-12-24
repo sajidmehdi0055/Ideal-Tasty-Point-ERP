@@ -673,3 +673,17 @@ GRANT INSERT (id, branch_id, adjustment_id, line_no, item_id, pack_variant_id, d
 GRANT INSERT (id, branch_id, adjustment_id, decision, reason, decided_by, session_id, request_key, request_hash)
   ON stock_adjustment_decision TO :"runtime_role";
 GRANT INSERT (line_id, stock_movement_id) ON stock_adjustment_posting TO :"runtime_role";
+-- Mahir parity slice 4.7 (migration 202612310460_inventory_closing_reconciliation, docs/engineering/mahir-4.7-closing-contract.md 4).
+-- Count type and business date are given at start only (no UPDATE). Results stay insert-only; their reason and Rs
+-- columns (reason_id, reason_note, unit_cost, cost_source, difference_value) are stamped by the database (no grant).
+-- The finaliser's reason per line is saved / changed while SUBMITTED (stamped: stock_count_id, branch_id, chosen_at).
+-- Reasons: seed_code, created_at, updated_at stamped; daily list: created_at, updated_at stamped. stock_count_setup_audit
+-- is written by the database (no grant). No DELETE or TRUNCATE.
+GRANT INSERT (count_type, business_date) ON stock_count TO :"runtime_role";
+GRANT SELECT ON stock_count_reason, stock_count_line_reason, stock_count_daily_item TO :"runtime_role";
+GRANT INSERT (id, branch_id, name, direction, note_required, sort_order, created_by),
+  UPDATE (name, direction, note_required, sort_order, active, updated_by) ON stock_count_reason TO :"runtime_role";
+GRANT EXECUTE ON FUNCTION inventory_seed_count_reasons(text) TO :"runtime_role";
+GRANT INSERT (line_id, reason_id, note, chosen_by), UPDATE (reason_id, note, chosen_by) ON stock_count_line_reason TO :"runtime_role";
+GRANT INSERT (id, branch_id, location_id, item_id, created_by, updated_by), UPDATE (active, updated_by)
+  ON stock_count_daily_item TO :"runtime_role";
