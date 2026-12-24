@@ -8607,7 +8607,7 @@ Expense heads of a branch (slice 1.10, PKQ-126): kept by pos.bill.setup; never d
 **Check constraints**
 
 - `stock_count_line_reason_chosen_by_check`: `CHECK (length(btrim(chosen_by)) > 0)`
-- `stock_count_line_reason_note_check`: `CHECK (note IS NULL OR char_length(note) >= 1 AND char_length(note) <= 500 AND note = btrim(note) AND note !~ '[[:cntrl:]]'::text)`
+- `stock_count_line_reason_note_check`: `CHECK (note IS NULL OR char_length(note) >= 1 AND char_length(note) <= 500 AND note = btrim(note) AND note !~ '[[:cntrl:]]'::text AND note ~ '[^\t\n\v\f\r \u0085\u00a0\u00ad\u034f\u061c\u115f\u1160\u1680\u17b4\u17b5\u180b-\u180f\u2000-\u200f\u2028-\u202f\u205f-\u206f\u2800\u3000\u3164\ufe00-\ufe0f\ufeff\uffa0[:cntrl:]]'::text)`
 
 **Indexes**
 
@@ -8660,7 +8660,7 @@ Expense heads of a branch (slice 1.10, PKQ-126): kept by pos.bill.setup; never d
 
 - `stock_count_reason_branch_id_check`: `CHECK (length(btrim(branch_id)) > 0)`
 - `stock_count_reason_direction_check`: `CHECK (direction = ANY (ARRAY['DOWN'::text, 'UP'::text, 'BOTH'::text]))`
-- `stock_count_reason_name_check`: `CHECK (char_length(name) >= 1 AND char_length(name) <= 60 AND name = btrim(name) AND name !~ '[[:cntrl:]]'::text)`
+- `stock_count_reason_name_check`: `CHECK (char_length(name) >= 1 AND char_length(name) <= 60 AND name = btrim(name) AND name !~ '[[:cntrl:]]'::text AND name ~ '[^\t\n\v\f\r \u0085\u00a0\u00ad\u034f\u061c\u115f\u1160\u1680\u17b4\u17b5\u180b-\u180f\u2000-\u200f\u2028-\u202f\u205f-\u206f\u2800\u3000\u3164\ufe00-\ufe0f\ufeff\uffa0[:cntrl:]]'::text)`
 - `stock_count_reason_origin`: `CHECK ((seed_code IS NULL) = (created_by IS NOT NULL))`
 - `stock_count_reason_other_fixed`: `CHECK (seed_code IS DISTINCT FROM 'OTHER'::text OR active AND direction = 'BOTH'::text AND note_required)`
 - `stock_count_reason_seed_code_check`: `CHECK (seed_code ~ '^[A-Z_]{2,40}$'::text)`

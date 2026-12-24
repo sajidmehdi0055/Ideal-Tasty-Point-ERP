@@ -46,6 +46,7 @@ BEGIN
   EXECUTE format('ALTER TABLE %s ADD CONSTRAINT %I CHECK (%I IN (%s))', p_table, p_constraint, p_column,
     (SELECT string_agg(quote_literal(v), ', ') FROM unnest(wanted) AS v));
 END $$;
+ALTER FUNCTION pg_temp.cr47_set_values(regclass, text, text, text[], text[]) SET search_path = pg_catalog, pg_temp;
 
 -- 1. Scope LIST (the location's daily count list, PKQ-205) and the audit action SET_REASONS (the finaliser saves the
 --    reasons of a SUBMITTED count; written by the API like every other count audit row).
@@ -158,6 +159,9 @@ DO $$ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION inventory_write_count_setup_audit() FROM PUBLIC;
 
+-- Text rule (review NOTE-1): a reason name and a note hold at least one visible character, so a text of only
+--    white space, zero-width or other invisible marks (U+200B, U+2060, U+FEFF, Hangul fillers, U+2800 ...) is never a
+--    name or a "required" note; the API's plainText rule (platform/text/plain-text.ts) is the first check.
 -- 4. Count-difference reasons (PKQ-203), per branch, separate from the 4.6 adjustment reasons; same pattern. A seeded
 --    row has a seed_code and no creator; every other row is written by an Owner. name, direction and note_required
 --    change only before the first line uses the reason; close / open (active) and sort_order any time. "Doosri wajah"
@@ -167,7 +171,8 @@ CREATE TABLE stock_count_reason (
   id uuid PRIMARY KEY,
   branch_id text NOT NULL CHECK (length(btrim(branch_id)) > 0),
   seed_code text CHECK (seed_code ~ '^[A-Z_]{2,40}$'),
-  name text NOT NULL CHECK (char_length(name) BETWEEN 1 AND 60 AND name = btrim(name) AND name !~ '[[:cntrl:]]'),
+  name text NOT NULL CHECK (char_length(name) BETWEEN 1 AND 60 AND name = btrim(name) AND name !~ '[[:cntrl:]]'
+    AND name ~ '[^\t\n\v\f\r \u0085\u00a0\u00ad\u034f\u061c\u115f\u1160\u1680\u17b4\u17b5\u180b-\u180f\u2000-\u200f\u2028-\u202f\u205f-\u206f\u2800\u3000\u3164\ufe00-\ufe0f\ufeff\uffa0[:cntrl:]]'),
   direction text NOT NULL CHECK (direction IN ('DOWN', 'UP', 'BOTH')),
   note_required boolean NOT NULL DEFAULT false,
   sort_order integer NOT NULL DEFAULT 100 CHECK (sort_order BETWEEN 0 AND 100000),
@@ -192,7 +197,8 @@ CREATE TABLE stock_count_line_reason (
   stock_count_id uuid NOT NULL REFERENCES stock_count (id) ON DELETE RESTRICT,
   branch_id text NOT NULL,
   reason_id uuid NOT NULL,
-  note text CHECK (note IS NULL OR (char_length(note) BETWEEN 1 AND 500 AND note = btrim(note) AND note !~ '[[:cntrl:]]')),
+  note text CHECK (note IS NULL OR (char_length(note) BETWEEN 1 AND 500 AND note = btrim(note) AND note !~ '[[:cntrl:]]'
+    AND note ~ '[^\t\n\v\f\r \u0085\u00a0\u00ad\u034f\u061c\u115f\u1160\u1680\u17b4\u17b5\u180b-\u180f\u2000-\u200f\u2028-\u202f\u205f-\u206f\u2800\u3000\u3164\ufe00-\ufe0f\ufeff\uffa0[:cntrl:]]')),
   chosen_by text NOT NULL CHECK (length(btrim(chosen_by)) > 0),
   chosen_at timestamptz NOT NULL,
   CONSTRAINT stock_count_line_reason_reason FOREIGN KEY (reason_id, branch_id) REFERENCES stock_count_reason (id, branch_id) ON DELETE RESTRICT
@@ -329,6 +335,10 @@ FOR EACH ROW EXECUTE FUNCTION inventory_write_count_setup_audit('REASON');
 CREATE FUNCTION inventory_seed_count_reasons(p_branch_id text) RETURNS void LANGUAGE plpgsql SECURITY DEFINER AS $$
 BEGIN
   IF p_branch_id IS NULL OR length(btrim(p_branch_id)) = 0 THEN RAISE EXCEPTION 'A branch is required'; END IF;
+  -- Review NOTE-2: only a branch that exists (has a login or a stock location); the runtime may call this.
+  IF NOT EXISTS (SELECT 1 FROM app_user WHERE branch_id = p_branch_id) AND NOT EXISTS (SELECT 1 FROM stock_location WHERE branch_id = p_branch_id) THEN
+    RAISE EXCEPTION 'BRANCH_UNKNOWN: no such branch';
+  END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended('count-reason-seed:' || p_branch_id, 0));
   IF EXISTS (SELECT 1 FROM stock_count_reason WHERE branch_id = p_branch_id AND seed_code IS NOT NULL) THEN RETURN; END IF;
   INSERT INTO stock_count_reason (id, branch_id, seed_code, name, direction, note_required, sort_order)
@@ -399,6 +409,19 @@ FOR EACH STATEMENT EXECUTE FUNCTION inventory_reject_history_mutation();
 CREATE TRIGGER stock_count_daily_item_audit_write AFTER INSERT OR UPDATE ON stock_count_daily_item
 FOR EACH ROW EXECUTE FUNCTION inventory_write_count_setup_audit('DAILY_ITEM');
 
+-- Review MAJOR-1: every function of this migration runs with a fixed search_path (this schema, pg_temp last), so a
+--    TEMP table of the caller can never stand in for item_cost, app_user, stock_count_line_reason or any other table
+--    they read (nested calls such as inventory_actor_role / inventory_kitchen_of run under the same path).
+DO $$ DECLARE f text;
+BEGIN
+  FOREACH f IN ARRAY ARRAY['inventory_closing_validate_count_insert()', 'inventory_closing_guard_count_update()',
+    'inventory_closing_guard_count_entry()', 'inventory_write_count_setup_audit()', 'inventory_closing_validate_line_reason()',
+    'inventory_guard_count_reason()', 'inventory_closing_stamp_count_result()', 'inventory_seed_count_reasons(text)',
+    'inventory_guard_count_daily_item()'] LOOP
+    EXECUTE format('ALTER FUNCTION %s SET search_path = %I, pg_temp', f, current_schema());
+  END LOOP;
+END $$;
+
 -- 8. Permissions (PKQ-206). Kitchen views and enters counts (its own kitchen and freezers: the service's kitchen set,
 --    and the triggers of section 2 for start and entry); posting (count.finalise) is not given to it.
 --    count.reason.manage (the reason list) is Owner-only: catalog only, no seed. The daily count list reuses
@@ -439,6 +462,7 @@ BEGIN
   EXECUTE format('ALTER TABLE %s ADD CONSTRAINT %I CHECK (%I IN (%s))', p_table, p_constraint, p_column,
     (SELECT string_agg(quote_literal(v), ', ') FROM unnest(wanted) AS v));
 END $$;
+ALTER FUNCTION pg_temp.cr47_set_values(regclass, text, text, text[], text[]) SET search_path = pg_catalog, pg_temp;
 -- Refuses (and changes nothing) once any 4.7 history exists: a count started after Up (it has a type), a chosen
 -- reason, a result valued at posting, a SET_REASONS audit row, a reason an Owner added or changed, a daily list row,
 -- or a grant of count.reason.manage (role, custom role, per-user override). Count history is never deleted.
