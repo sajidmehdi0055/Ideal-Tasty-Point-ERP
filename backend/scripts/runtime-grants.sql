@@ -657,3 +657,19 @@ GRANT INSERT (id, version_id, branch_id, line_no, pack_variant_id, quantity, rat
 GRANT INSERT (id, branch_id, repeat_order_id) ON repeat_order_draft TO :"runtime_role";
 GRANT INSERT (draft_id, branch_id, decision, purchase_order_id, reason, created_by) ON repeat_order_draft_decision TO :"runtime_role";
 GRANT EXECUTE ON FUNCTION inventory_make_repeat_drafts(text), inventory_repeat_order_block(uuid, date) TO :"runtime_role";
+-- Mahir parity slice 4.6 (migration 202612310450_inventory_stock_adjustment, docs/engineering/mahir-4.6-adjustment-contract.md 3).
+-- Insert-only: document, lines, decision, posting (no UPDATE / DELETE / TRUNCATE). Stamped (no grant): adjustment_number,
+-- created_role, created_at, business_date; lines: conversion_factor, quantity_base, base_uom_id; decision: decided_role,
+-- decided_at; posting: branch_id, adjustment_id, unit_cost, cost_source, value, balance_after; reasons: seed_code,
+-- created_at, updated_at. stock_adjustment_reason_audit is written by the database (no grant). Reasons are never deleted.
+GRANT SELECT ON stock_adjustment_reason, stock_adjustment, stock_adjustment_line, stock_adjustment_decision, stock_adjustment_posting
+  TO :"runtime_role";
+GRANT INSERT (id, branch_id, name, direction, note_required, sort_order, created_by),
+  UPDATE (name, direction, note_required, sort_order, active, updated_by) ON stock_adjustment_reason TO :"runtime_role";
+GRANT EXECUTE ON FUNCTION inventory_seed_adjustment_reasons(text) TO :"runtime_role";
+GRANT INSERT (id, branch_id, location_id, line_count, created_by, session_id, request_key, request_hash) ON stock_adjustment TO :"runtime_role";
+GRANT INSERT (id, branch_id, adjustment_id, line_no, item_id, pack_variant_id, direction, quantity, reason_id, note)
+  ON stock_adjustment_line TO :"runtime_role";
+GRANT INSERT (id, branch_id, adjustment_id, decision, reason, decided_by, session_id, request_key, request_hash)
+  ON stock_adjustment_decision TO :"runtime_role";
+GRANT INSERT (line_id, stock_movement_id) ON stock_adjustment_posting TO :"runtime_role";

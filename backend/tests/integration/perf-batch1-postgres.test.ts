@@ -16,6 +16,7 @@ import { PgGoodsReceiptRepository } from '../../src/inventory/persistence/pg-goo
 import { PgPurchaseOrderRepository } from '../../src/inventory/persistence/pg-purchase-order-repository.js';
 import { PgStockTransferRepository } from '../../src/inventory/persistence/pg-stock-transfer-repository.js';
 import { applyRuntimeGrants } from './helpers/runtime-grants.js';
+import { insertUserRow } from './helpers/user-row.js';
 import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeMigrateDownTo } from './helpers/migrate-cli.js';
 import { removeNotificationRowsForDownTest } from './helpers/notification-rows.js';
 import { withRoleDefaults } from '../helpers/role-defaults.js';
@@ -51,6 +52,8 @@ describe('Performance batch 1 (real PostgreSQL)', () => {
   const pos = new PgPurchaseOrderRepository(runtime);
   const owner: AuthContext = { userId: 'owner-a', role: 'OWNER', branchId: 'branch-a' };
   const ownerB: AuthContext = { userId: 'owner-b', role: 'OWNER', branchId: 'branch-b' };
+  // Mahir 4.6 (contract 8): an adjustment is a document written by a real user row; the Owner of branch-a as such a row.
+  const adjuster: AuthContext = { ...owner, userId: randomUUID() };
   const uniq = (label: string) => `${label} ${randomUUID().slice(0, 8)}`;
   let tinId = '';
 
@@ -94,6 +97,7 @@ describe('Performance batch 1 (real PostgreSQL)', () => {
     await runAuthoritativeMigrate(connectionString, schema);
     await admin.query(`CREATE ROLE ${role} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT`);
     await applyRuntimeGrants(admin, role, schema);
+    await insertUserRow(admin, adjuster.userId, 'OWNER', 'branch-a');
     tinId = (await admin.query(`SELECT id FROM uom_master WHERE name = 'TIN'`)).rows[0].id;
   });
   afterAll(async () => { await runtime.end(); await admin.end(); });
@@ -106,7 +110,7 @@ describe('Performance batch 1 (real PostgreSQL)', () => {
         const location = await store();
         await stock.createOpening({ item_id: item.id, location_id: location.id, quantity: '5' }, owner);
         for (let i = 1; i <= 6; i++) {
-          await stock.createAdjustment({ item_id: item.id, location_id: location.id, quantity_delta: String(i), reason: `Paging ${i}` }, owner);
+          await stock.createAdjustment({ item_id: item.id, location_id: location.id, quantity_delta: String(i), reason: `Paging ${i}` }, adjuster);
         }
         const url = `/api/inventory/stock/movements?item_id=${item.id}&limit=3`;
         const first = await app.inject({ method: 'GET', url });
@@ -118,7 +122,7 @@ describe('Performance batch 1 (real PostgreSQL)', () => {
         });
         expect(firstRow.ledger_seq).toMatch(/^\d+$/);
         // A movement written after page 1 was read appears on a reload, never inside the following pages.
-        await stock.createAdjustment({ item_id: item.id, location_id: location.id, quantity_delta: '1', reason: 'Late' }, owner);
+        await stock.createAdjustment({ item_id: item.id, location_id: location.id, quantity_delta: '1', reason: 'Late' }, adjuster);
         const rest = await pageAll(app, url, first.headers['x-next-cursor'] as string);
         const rows = [first.json(), ...rest].flat() as { id: string; ledger_seq: string; reason: string | null }[];
         expect(rows).toHaveLength(7);
@@ -142,7 +146,7 @@ describe('Performance batch 1 (real PostgreSQL)', () => {
         const from = await store();
         const to = await store(owner, 'KITCHEN');
         await stock.createOpening({ item_id: item.id, location_id: from.id, quantity: '10' }, owner);
-        await stock.createAdjustment({ item_id: item.id, location_id: from.id, quantity_delta: '-1', reason: 'Spilled' }, owner);
+        await stock.createAdjustment({ item_id: item.id, location_id: from.id, quantity_delta: '-1', reason: 'Spilled' }, adjuster);
         await transfers.send({ from_location_id: from.id, to_location_id: to.id, lines: [{ item_id: item.id, quantity: '2' }] }, owner);
         const get = async (query: string) => {
           const response = await app.inject({ method: 'GET', url: `/api/inventory/stock/movements?${query}` });
@@ -181,8 +185,10 @@ describe('Performance batch 1 (real PostgreSQL)', () => {
       const { item } = await product(uniq('Legacy Item'));
       const location = await store();
       await stock.createOpening({ item_id: item.id, location_id: location.id, quantity: '1' }, owner);
-      // Simulate rows from before migration 202612090040: the stamping trigger is off for three inserts.
+      // Simulate rows from before migration 202612090040: the stamping trigger is off for three inserts. Such rows are also
+      // older than Mahir 4.6 (202612310450), whose "posting of an approved adjustment" check never ran for them: off as well.
       await admin.query('ALTER TABLE stock_movement DISABLE TRIGGER stock_movement_zz_ledger_seq');
+      await admin.query('ALTER TABLE stock_movement DISABLE TRIGGER stock_movement_adjustment_linked');
       try {
         for (const [i, minutes] of [[1, 30], [2, 20], [3, 10]] as const) {
           await admin.query(
@@ -193,8 +199,9 @@ describe('Performance batch 1 (real PostgreSQL)', () => {
         }
       } finally {
         await admin.query('ALTER TABLE stock_movement ENABLE TRIGGER stock_movement_zz_ledger_seq');
+        await admin.query('ALTER TABLE stock_movement ENABLE TRIGGER stock_movement_adjustment_linked');
       }
-      await stock.createAdjustment({ item_id: item.id, location_id: location.id, quantity_delta: '1', reason: 'New' }, owner);
+      await stock.createAdjustment({ item_id: item.id, location_id: location.id, quantity_delta: '1', reason: 'New' }, adjuster);
       const app = buildTestApp(owner);
       try {
         const rows = (await pageAll(app, `/api/inventory/stock/movements?item_id=${item.id}&limit=1`)).flat() as unknown as
@@ -209,14 +216,14 @@ describe('Performance batch 1 (real PostgreSQL)', () => {
 
   describe('E: opening and adjustment answers carry the balance after the save', () => {
     it('balance_after includes movements written by others in between (read under the pair lock)', async () => {
-      const app = buildTestApp(owner);
+      const app = buildTestApp(adjuster);
       try {
         const { item } = await product(uniq('Balance After'));
         const location = await store();
         const opened = await app.inject({ method: 'POST', url: '/api/inventory/stock/opening', payload: { item_id: item.id, location_id: location.id, quantity: '5' } });
         expect(opened.json()).toMatchObject({ quantity_delta: '5.000000', balance_after: '5.000000' });
         // Someone else adds 2 meanwhile (this screen still shows 5).
-        await stock.createAdjustment({ item_id: item.id, location_id: location.id, quantity_delta: '2', reason: 'Other device' }, owner);
+        await stock.createAdjustment({ item_id: item.id, location_id: location.id, quantity_delta: '2', reason: 'Other device' }, adjuster);
         const adjusted = await app.inject({ method: 'POST', url: '/api/inventory/stock/adjustments', payload: { item_id: item.id, location_id: location.id, quantity_delta: '-1', reason: 'Spilled' } });
         expect(adjusted.statusCode, adjusted.body).toBe(201);
         expect(adjusted.json()).toMatchObject({ quantity_delta: '-1.000000', balance_after: '6.000000' });
@@ -307,7 +314,7 @@ describe('Performance batch 1 (real PostgreSQL)', () => {
       await stock.createOpening({ item_id: b.item.id, location_id: from.id, quantity: '4' }, owner);
       // a: 1 -> -2 (negative) -> +5 back up -> -1 (negative again): the current run starts at the last send.
       await transfers.send({ from_location_id: from.id, to_location_id: kitchen.id, confirmNegative: true, lines: [{ item_id: a.item.id, quantity: '3' }] }, owner);
-      await stock.createAdjustment({ item_id: a.item.id, location_id: from.id, quantity_delta: '5', reason: 'Found' }, owner);
+      await stock.createAdjustment({ item_id: a.item.id, location_id: from.id, quantity_delta: '5', reason: 'Found' }, adjuster);
       await transfers.send({ from_location_id: from.id, to_location_id: kitchen.id, confirmNegative: true, lines: [{ item_id: a.item.id, quantity: '4' }] }, owner);
       // b: stays positive.
       await transfers.send({ from_location_id: from.id, to_location_id: kitchen.id, lines: [{ item_id: b.item.id, quantity: '1' }] }, owner);

@@ -24,7 +24,7 @@ describe('firstAllowedPath (Identity 1B home screen)', () => {
   it('follows sidebar order and returns null when nothing is viewable', () => {
     expect(firstAllowedPath(['supplier.view', 'location.view'])).toBe('/suppliers');
     expect(firstAllowedPath([])).toBeNull();
-    expect(firstAllowedPath(['item.create', 'stock.adjust'])).toBeNull();
+    expect(firstAllowedPath(['item.create', 'stock.opening'])).toBeNull();
   });
 
   it('the Cashier still lands on the Counter, the Accountant on Supplier balances (Mahir 4.4 contract 7)', () => {

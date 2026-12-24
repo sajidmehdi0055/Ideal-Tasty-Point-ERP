@@ -7,6 +7,8 @@ import { creditApprovalNeededFacts, creditApprovalResolvedFacts, creditRequestLa
 import { localClock, riderOverdueFacts, riderOverdueResolvedFacts } from '../../pos/domain/rider-events.js';
 import { recipeChangeNeededFacts, recipeChangeResolvedFacts } from '../../inventory/domain/recipe-events.js';
 import { WASTAGE_REASON_LABEL, wastageNeededFacts, wastageResolvedFacts } from '../../inventory/domain/wastage-events.js';
+import { ADJUSTMENT_DECIDER_ROLES } from '../../inventory/domain/stock-adjustment.js';
+import { adjustmentNeededFacts, adjustmentResolvedFacts } from '../../inventory/domain/stock-adjustment-events.js';
 import { supplierPaymentNeededFacts, supplierPaymentResolvedFacts } from '../../inventory/domain/supplier-ledger-events.js';
 import { roleLabel } from '../../inventory/domain/recipe.js';
 import {
@@ -45,6 +47,11 @@ interface NeedDefinition {
   requiredPermission: string;
   /** Only users with the Kitchen role whose kitchen set holds the event's location (transfer.arrived). */
   kitchenOnly: boolean;
+  /**
+   * Mahir 4.6: only holders whose login role (the base role of a custom role) is one of these, at selection and again at
+   * push delivery; absent = every holder. For approvals that the API and the database accept from these roles only.
+   */
+  recipientRoles?: readonly string[];
   render: (facts: unknown) => Rendered;
 }
 
@@ -379,6 +386,30 @@ export const EVENT_DEFINITIONS: Readonly<Record<string, EventDefinition>> = {
     role: 'RESOLVE', resolves: 'wastage.approval_needed', resolution: resolutionOf(wastageResolvedFacts),
   },
   /*
+   * Mahir 4.6 stock adjustment approval (mahir-4.6-adjustment-contract.md 1.6, PKQ-200): to the logins that can decide, Owner /
+   * Manager logins holding stock.adjust (recipientRoles; another login given stock.adjust by hand cannot decide and is not
+   * told), never the writer (the actor). No item, no
+   * quantity, no value, no note. "Open" only: a reject needs a reason, so no buttons and no lock-screen token.
+   */
+  'stock.adjustment_approval_needed': {
+    role: 'NEED', kind: 'ACTION', requiredPermission: 'stock.adjust', kitchenOnly: false, recipientRoles: ADJUSTMENT_DECIDER_ROLES,
+    render: (raw) => {
+      const f = adjustmentNeededFacts.parse(raw);
+      return finish({
+        title: `Stock adjustment to approve: ${f.adjustment_number}`,
+        body: `${items(f.line_count)} at ${f.location_name} · by ${f.written_by_name}`,
+        payload: {
+          adjustment_id: f.adjustment_id, adjustment_number: f.adjustment_number, location_name: f.location_name, line_count: f.line_count,
+          written_by_name: f.written_by_name,
+        },
+        link: `/stock/adjustments?open=${f.adjustment_id}`, actions: [],
+      });
+    },
+  },
+  'stock.adjustment_approval_resolved': {
+    role: 'RESOLVE', resolves: 'stock.adjustment_approval_needed', resolution: resolutionOf(adjustmentResolvedFacts),
+  },
+  /*
    * Mahir 4.4 supplier payment approval (mahir-4.4-supplier-ledger-contract.md 5, PKQ-155): to Owners (supplier.payment.approve
    * is Owner-only), one per payment or reversal. The amount only in the payload. "Open" only: no buttons, no lock-screen token.
    */
@@ -520,6 +551,8 @@ export const PAYLOAD_ALLOW_LIST: Readonly<Record<string, readonly string[]>> = {
   // Mahir 5.5 (contract 4): what, how much, where, the fixed reason code and who; no value, no note.
   'wastage.approval_needed': ['wastage_id', 'wastage_number', 'kind', 'item_name', 'size_name', 'quantity', 'unit', 'location_name', 'reason',
     'recorded_by_name'],
+  // Mahir 4.6 (contract 1.6): which document, where, how many lines and who; no item, no quantity, no value, no note.
+  'stock.adjustment_approval_needed': ['adjustment_id', 'adjustment_number', 'location_name', 'line_count', 'written_by_name'],
   // Mahir 4.4 (contract 5): which payment, how much and who, in-app only; no balance, no reason.
   'supplier.payment_approval_needed': ['payment_id', 'kind', 'payment_number', 'supplier_name', 'direction', 'method', 'amount', 'written_by_name'],
   // POS-5 (pos-5-contract.md 11): the request's figures and reason, in-app only (C.0.4 exception, as POS-3 O-10).

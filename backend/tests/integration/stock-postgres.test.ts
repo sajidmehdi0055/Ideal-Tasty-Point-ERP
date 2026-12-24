@@ -16,6 +16,7 @@ import { PgPurchaseOrderRepository } from '../../src/inventory/persistence/pg-pu
 import { PgStockTransferRepository } from '../../src/inventory/persistence/pg-stock-transfer-repository.js';
 import type { ItemInput } from '../../src/inventory/domain/item.js';
 import { applyRuntimeGrants } from './helpers/runtime-grants.js';
+import { insertUserRow } from './helpers/user-row.js';
 import { runAuthoritativeMigrate } from './helpers/migrate-cli.js';
 import { withRoleDefaults } from '../helpers/role-defaults.js';
 
@@ -34,6 +35,8 @@ describe('S-04 Stock Locations & Opening Stock (real PostgreSQL)', () => {
   const owner: AuthContext = { userId: 'owner-a', role: 'OWNER', branchId: 'branch-a' };
   const managerA: AuthContext = { userId: 'manager-a', role: 'MANAGER', branchId: 'branch-a' };
   const managerB: AuthContext = { userId: 'manager-b', role: 'MANAGER', branchId: 'branch-b' };
+  // Mahir 4.6 (contract 8): an adjustment is a document written by a real user row; the Owner of branch-a as such a row.
+  const adjuster: AuthContext = { ...owner, userId: randomUUID() };
 
   function buildTestApp(auth: AuthContext) {
     return buildApp({
@@ -63,6 +66,7 @@ describe('S-04 Stock Locations & Opening Stock (real PostgreSQL)', () => {
     await runAuthoritativeMigrate(connectionString, schema);
     await admin.query(`CREATE ROLE ${role} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT`);
     await applyRuntimeGrants(admin, role, schema);
+    await insertUserRow(admin, adjuster.userId, 'OWNER', 'branch-a');
   });
   afterAll(async () => { await runtime.end(); await admin.end(); });
 
@@ -153,7 +157,7 @@ describe('S-04 Stock Locations & Opening Stock (real PostgreSQL)', () => {
       await stockRepository.createOpening({ item_id: item.id, location_id: freezer.id, quantity: '4' }, owner);
       await expect(locationRepository.update(freezer.id, { active: false }, owner)).rejects.toMatchObject({ status: 409, code: 'LOCATION_HAS_STOCK' });
       await expect(locationRepository.update(location.id, { active: false }, owner)).rejects.toMatchObject({ status: 409, code: 'LOCATION_HAS_ACTIVE_CHILDREN' });
-      await stockRepository.createAdjustment({ item_id: item.id, location_id: freezer.id, quantity_delta: '-4', reason: 'Moved out before closing freezer' }, owner);
+      await stockRepository.createAdjustment({ item_id: item.id, location_id: freezer.id, quantity_delta: '-4', reason: 'Moved out before closing freezer' }, adjuster);
       await expect(locationRepository.update(freezer.id, { active: false }, owner)).resolves.toMatchObject({ active: false });
       await expect(locationRepository.update(location.id, { active: false }, owner)).resolves.toMatchObject({ active: false });
       await expect(locationRepository.update(freezer.id, { active: true }, owner)).rejects.toMatchObject({ status: 409, code: 'PARENT_INACTIVE' });
@@ -241,14 +245,14 @@ describe('S-04 Stock Locations & Opening Stock (real PostgreSQL)', () => {
   describe('Adjustments (corrections to opening stock)', () => {
     it('requires an opening entry first', async () => {
       const { item, location } = await itemAndStore();
-      await expect(stockRepository.createAdjustment({ item_id: item.id, location_id: location.id, quantity_delta: '1', reason: 'x' }, owner))
+      await expect(stockRepository.createAdjustment({ item_id: item.id, location_id: location.id, quantity_delta: '1', reason: 'x' }, adjuster))
         .rejects.toMatchObject({ status: 409, code: 'OPENING_REQUIRED' });
     });
 
     it('corrects opening stock without editing it: original row unchanged, balance = sum, reason kept', async () => {
       const { item, location } = await itemAndStore();
       const openingRow = await stockRepository.createOpening({ item_id: item.id, location_id: location.id, quantity: '10' }, owner);
-      const app = buildTestApp(owner);
+      const app = buildTestApp(adjuster);
       try {
         const adj = await app.inject({ method: 'POST', url: '/api/inventory/stock/adjustments', payload: { item_id: item.id, location_id: location.id, quantity_delta: '-2.25', reason: ' Miscounted sacks ' } });
         expect(adj.statusCode).toBe(201);
@@ -264,17 +268,17 @@ describe('S-04 Stock Locations & Opening Stock (real PostgreSQL)', () => {
     it('never lets the balance go below zero, even with concurrent adjustments', async () => {
       const { item, location } = await itemAndStore();
       await stockRepository.createOpening({ item_id: item.id, location_id: location.id, quantity: '10' }, owner);
-      await expect(stockRepository.createAdjustment({ item_id: item.id, location_id: location.id, quantity_delta: '-10.000001', reason: 'x' }, owner))
+      await expect(stockRepository.createAdjustment({ item_id: item.id, location_id: location.id, quantity_delta: '-10.000001', reason: 'x' }, adjuster))
         .rejects.toMatchObject({ status: 409, code: 'NEGATIVE_BALANCE' });
       const results = await Promise.allSettled(Array.from({ length: 5 }, () =>
-        stockRepository.createAdjustment({ item_id: item.id, location_id: location.id, quantity_delta: '-3', reason: 'Concurrent correction' }, owner)));
+        stockRepository.createAdjustment({ item_id: item.id, location_id: location.id, quantity_delta: '-3', reason: 'Concurrent correction' }, adjuster)));
       expect(results.filter(r => r.status === 'fulfilled')).toHaveLength(3);
       for (const r of results.filter(r => r.status === 'rejected')) {
         expect((r as PromiseRejectedResult).reason).toMatchObject({ status: 409, code: 'NEGATIVE_BALANCE' });
       }
       expect(await balance(item.id, location.id)).toBe('1.000000');
       // Exactly to zero is allowed.
-      await stockRepository.createAdjustment({ item_id: item.id, location_id: location.id, quantity_delta: '-1', reason: 'Last unit' }, owner);
+      await stockRepository.createAdjustment({ item_id: item.id, location_id: location.id, quantity_delta: '-1', reason: 'Last unit' }, adjuster);
       expect(await balance(item.id, location.id)).toBe('0.000000');
     });
 

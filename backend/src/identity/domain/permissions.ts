@@ -51,6 +51,8 @@ const REQUIRES: Readonly<Record<string, readonly string[]>> = {
   'stock.view': ['location.view', 'item.view'],
   'stock.opening': ['stock.view'],
   'stock.adjust': ['stock.view'],
+  'stock.adjust.request': ['item.view', 'location.view'],
+  'stock.adjust.reason.manage': ['stock.view'],
   'stock.negative.view': ['stock.view'],
   'transfer.view': ['location.view', 'item.view'],
   'transfer.send': ['transfer.view'],
@@ -157,7 +159,10 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = Object.freeze
   p('Locations', 'location.deactivate', "Change a location's active status", true),
   p('Stock', 'stock.view', 'Balances and movements'),
   p('Stock', 'stock.opening', 'Enter opening stock'),
-  p('Stock', 'stock.adjust', 'Stock adjustments'),
+  p('Stock', 'stock.adjust', 'Stock adjustments (adjust at once and approve: works only for Owner and Manager logins; others write for approval)'),
+  // Mahir 4.6 (docs/engineering/mahir-4.6-adjustment-contract.md 6, PKQ-191 / PKQ-200): stock.adjust = adjust at once and approve / reject, only for Owner and Manager logins.
+  p('Stock', 'stock.adjust.request', 'Write a stock adjustment for approval; see the adjustment lists (a Kitchen login: its own kitchen)'),
+  p('Stock', 'stock.adjust.reason.manage', 'Set up the adjustment reasons', true),
   p('Stock', 'stock.negative.view', 'See items below zero'),
   // Mahir 4.1 (contract D-8, 5.6): as pos.rider.alert.
   p('Stock', 'stock.level.alert', "Get the 'stock low' notification"),
@@ -313,10 +318,11 @@ export function inCatalogOrder(codes: Iterable<string>): string[] {
  * (migration 202612160030_inventory_recipes_production, contract 4.1, review
  * m-1): see batch entries only; the Owner grants "Record batches" per person.
  * Mahir 5.5 (migration 202612310070_inventory_wastage, PKQ-111): see and write wastage (own kitchen and its freezers).
+ * Mahir 4.6 (migration 202612310450_inventory_stock_adjustment, PKQ-200): write a stock adjustment for approval (own kitchen and its freezers).
  */
 export const KITCHEN_STARTING_CODES: readonly string[] = Object.freeze([
-  'item.view', 'location.view', 'transfer.view', 'transfer.receive', 'requisition.view', 'requisition.create', 'production.batch.view',
-  'wastage.view', 'wastage.record',
+  'item.view', 'location.view', 'stock.adjust.request', 'transfer.view', 'transfer.receive', 'requisition.view', 'requisition.create',
+  'production.batch.view', 'wastage.view', 'wastage.record',
 ]);
 
 /**
@@ -337,6 +343,9 @@ export const STORE_KEEPER_COUNT_CODES: readonly string[] = Object.freeze(['item.
 /** Store Keeper starting permissions for wastage (Mahir 5.5, seeded by migration 202612310070_inventory_wastage, PKQ-111). */
 export const STORE_KEEPER_WASTAGE_CODES: readonly string[] = Object.freeze(['item.view', 'location.view', 'wastage.view', 'wastage.record']);
 
+/** Store Keeper starting permissions for stock adjustments (Mahir 4.6, seeded by migration 202612310450_inventory_stock_adjustment, PKQ-200). */
+export const STORE_KEEPER_ADJUSTMENT_CODES: readonly string[] = Object.freeze(['item.view', 'location.view', 'stock.adjust.request']);
+
 /** Store Keeper starting permissions for purchase demands (Mahir 4.3, seeded by migration 202612310370, PKQ-140). */
 export const STORE_KEEPER_PURCHASE_DEMAND_CODES: readonly string[] = Object.freeze([
   'item.view', 'location.view', 'purchase.demand.view', 'purchase.demand.create',
@@ -344,11 +353,11 @@ export const STORE_KEEPER_PURCHASE_DEMAND_CODES: readonly string[] = Object.free
 
 /**
  * Store Keeper starting permissions (ADR-0019 OQ-5): what the S2, S3,
- * Mahir 5.5 and Mahir 4.3 migrations seed together, in catalog order.
+ * Mahir 5.5, Mahir 4.3 and Mahir 4.6 migrations seed together, in catalog order.
  */
 export const STORE_KEEPER_STARTING_CODES: readonly string[] = Object.freeze(
   inCatalogOrder([...STORE_KEEPER_DEMAND_CODES, ...STORE_KEEPER_COUNT_CODES, ...STORE_KEEPER_WASTAGE_CODES,
-    ...STORE_KEEPER_PURCHASE_DEMAND_CODES]),
+    ...STORE_KEEPER_PURCHASE_DEMAND_CODES, ...STORE_KEEPER_ADJUSTMENT_CODES]),
 );
 
 /**
