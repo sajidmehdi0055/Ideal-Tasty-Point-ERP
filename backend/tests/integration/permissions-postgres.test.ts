@@ -188,7 +188,10 @@ describe('Identity 1B: permission matrix (real PostgreSQL)', () => {
     expect((await app.inject({ method: 'GET', url: '/api/inventory/stock/balances', headers: managerA.headers })).statusCode).toBe(403);
     const meA = await app.inject({ method: 'GET', url: '/api/auth/me', headers: managerA.headers });
     // POS-1 … POS-5 codes need nothing from Inventory and stay.
-    expect(meA.json().permissions).toEqual(['uom.view', 'uom.manage', 'brand.view', 'brand.manage', 'supplier.view', 'supplier.manage', 'location.view', 'location.manage',
+    expect(meA.json().permissions).toEqual(['uom.view', 'uom.manage', 'brand.view', 'brand.manage', 'supplier.view', 'supplier.manage',
+      // Mahir 4.4 (mahir-4.4-supplier-ledger-contract.md 6).
+      'supplier.payment.record', 'supplier.payment.view', 'supplier.payment.clear', 'supplier.payment.reverse', 'supplier.balance.total', 'supplier.balance.view',
+      'location.view', 'location.manage',
       'menu.view', 'menu.manage', 'menu.price', 'menu.availability', 'pos.setup', 'pos.order.view', 'pos.order.create', 'pos.order.done', 'pos.day.manage',
       'pos.day.close.override',
       'pos.shift.own', 'pos.cash.inout', 'pos.payment.take', 'pos.payment.credit', 'pos.bill.reprint', 'pos.shift.manage', 'pos.bill.setup',

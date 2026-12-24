@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Badge, Button, ErrorState, LoadingState, Modal } from '../../design-system/components';
 import { CheckIcon, CircleAlertIcon, MinusIcon } from '../../design-system/icons';
-import { ROLE_LABELS, type PermissionCode } from '../../lib/auth-types';
+import { roleNameOf, type PermissionCode } from '../../lib/auth-types';
 import { getPermissionMatrix, getUserPermissions, putUserPermissions } from '../permissions/api';
 import { describePermissionError } from '../permissions/messages';
 import { closeUnderRequirements, missingRequirements } from '../permissions/requires';
@@ -187,7 +187,7 @@ export function UserPermissionsDialog({
 
   const allowed = nextOverrides.filter(override => override.effect === 'GRANT').length;
   const blocked = nextOverrides.length - allowed;
-  const roleLabel = ROLE_LABELS[user.role];
+  const roleLabel = roleNameOf(user);
 
   let body;
   if (status === 'loading') body = <LoadingState label="Loading permissions…" rows={6} />;

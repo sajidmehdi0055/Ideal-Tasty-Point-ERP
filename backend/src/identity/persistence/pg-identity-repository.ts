@@ -4,8 +4,9 @@ import { AppError } from '../../errors.js';
 import { isUniqueViolation } from '../../platform/pg-errors.js';
 import { inTransaction } from '../../platform/db/pg-transaction.js';
 import type {
-  PermissionGrants, AuditEvent, IdentityRepository, IdentityTransaction, KitchenLinkLocation, NewSession, NewUser, RefreshTokenMatch, RevokeReason, SessionListRow, SessionRecord, StandardLifetimes, StationLinkDepartment, UserChanges,
+  BuiltInRoleChange, CustomRoleDetails, GrantsUser, PermissionGrants, RoleStaffCount, RoleStaffMember, AuditEvent, IdentityRepository, IdentityTransaction, KitchenLinkLocation, NewSession, NewUser, RefreshTokenMatch, RevokeReason, SessionListRow, SessionRecord, SessionWithUser, StandardLifetimes, StationLinkDepartment, UserChanges, UserWithGrants,
 } from '../application/identity-repository.js';
+import { roleNameTaken, type CustomRole } from '../domain/custom-role.js';
 import { EDITABLE_ROLES, effectivePermissions, type EditableRole, type PermissionOverride } from '../domain/permissions.js';
 import type { Role, UserRecord } from '../domain/user.js';
 import { approvalPhoneUserEligible, type ApprovalPhoneEndReason } from '../domain/session-class.js';
@@ -19,22 +20,44 @@ import { fromDbTime, toDbTime } from './session-time.js';
 const USER_COLUMNS = `id, username, display_name, role, branch_id, kitchen_location_id,
   (SELECT sl.name FROM stock_location sl WHERE sl.id = kitchen_location_id) AS kitchen_location_name,
   pos_department_id, (SELECT pd.name FROM pos_department pd WHERE pd.id = pos_department_id) AS pos_department_name,
+  custom_role_id, (SELECT cr.name FROM custom_role cr WHERE cr.id = custom_role_id) AS custom_role_name,
   password_hash, must_change_password, active,
   failed_login_count, locked_until, last_login_at, password_changed_at, created_at, updated_at`;
 const SESSION_COLUMNS = 'id, user_id, created_at, last_used_at, idle_expires_at, absolute_expires_at, revoked_at, revoked_reason, session_class, class_changed_at';
 
-/** Role codes and per-user overrides of user `u` (used in the session query and on their own). */
-const GRANTS_SELECT = `
-  (SELECT coalesce(array_agg(rp.permission_code ORDER BY rp.permission_code), '{}') FROM role_permission rp WHERE rp.role = u.role) AS role_permissions,
+const OVERRIDES_SELECT = `
   (SELECT coalesce(json_agg(json_build_object('code', o.permission_code, 'effect', o.effect) ORDER BY o.permission_code), '[]')
      FROM user_permission_override o WHERE o.user_id = u.id) AS overrides`;
+
+/**
+ * Role codes and per-user overrides of user `u` (used in the session query and on their own). The database function
+ * identity_role_codes is the one rule for which list applies: the custom role's, or else the built-in role's (Mahir 7.1).
+ */
+const GRANTS_SELECT = `
+  identity_role_codes(u.role, u.custom_role_id) AS role_permissions,
+  ${OVERRIDES_SELECT}`;
+
+const CUSTOM_ROLE_COLUMNS = 'id, name, description, base_role, active';
+async function findCustomRole(db: Pool | PoolClient, id: string): Promise<CustomRole | null> {
+  return (await db.query<CustomRole>(`SELECT ${CUSTOM_ROLE_COLUMNS} FROM custom_role WHERE id = $1`, [id])).rows[0] ?? null;
+}
+
+/** custom_role_name_unique -> 409 ROLE_NAME_TAKEN. */
+async function refuseTakenName(write: () => Promise<unknown>): Promise<void> {
+  try {
+    await write();
+  } catch (error) {
+    if (isUniqueViolation(error)) throw roleNameTaken();
+    throw error;
+  }
+}
 
 function toGrants(row: { role_permissions: string[]; overrides: PermissionOverride[] }, role: string): PermissionGrants {
   return { rolePermissions: role === 'OWNER' ? [] : row.role_permissions, overrides: row.overrides };
 }
 
 const USER_UPDATABLE = new Set<keyof UserChanges>([
-  'display_name', 'role', 'active', 'kitchen_location_id', 'pos_department_id', 'password_hash', 'must_change_password', 'failed_login_count',
+  'display_name', 'role', 'active', 'kitchen_location_id', 'pos_department_id', 'custom_role_id', 'password_hash', 'must_change_password', 'failed_login_count',
   'locked_until', 'last_login_at', 'password_changed_at',
 ]);
 
@@ -62,7 +85,7 @@ async function appendAudit(db: Pool | PoolClient, event: AuditEvent): Promise<vo
 
 /** User fields whose change can end or narrow a user's live streams (live data design 6.4). */
 const STREAM_RELEVANT: readonly (keyof UserChanges)[] = [
-  'role', 'active', 'kitchen_location_id', 'pos_department_id', 'password_hash', 'must_change_password', 'locked_until',
+  'role', 'active', 'kitchen_location_id', 'pos_department_id', 'custom_role_id', 'password_hash', 'must_change_password', 'locked_until',
 ];
 
 /** A revoke reason -> why the session's push subscriptions are disabled (design 3.2). */
@@ -131,10 +154,10 @@ class PgIdentityTransaction implements IdentityTransaction {
       void now;
       const result = await this.client.query<UserRecord>(
         `INSERT INTO app_user (id, username, display_name, role, branch_id, kitchen_location_id, pos_department_id, password_hash,
-           must_change_password, password_changed_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING ${USER_COLUMNS}`,
+           must_change_password, password_changed_at, custom_role_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING ${USER_COLUMNS}`,
         [user.id, user.username, user.display_name, user.role, user.branch_id, user.kitchen_location_id, user.pos_department_id,
-          user.password_hash, user.must_change_password, user.password_changed_at],
+          user.password_hash, user.must_change_password, user.password_changed_at, user.custom_role_id],
       );
       const row = result.rows[0];
       if (!row) throw new Error('User insert did not return a record');
@@ -310,6 +333,74 @@ class PgIdentityTransaction implements IdentityTransaction {
     return ended;
   }
 
+  async lockForRoleWrite(actorUserId: string, phonesOf: EditableRole | null): Promise<void> {
+    // KEY SHARE is what the foreign keys of granted_by, updated_by and the security log take later: taken first, a role
+    // write never waits for a user row while it holds the role or a session. Two statements: Owners before other users.
+    await this.client.query('SELECT 1 FROM app_user WHERE id = $1 FOR KEY SHARE', [actorUserId]);
+    if (phonesOf) {
+      await this.client.query(
+        `SELECT 1 FROM app_user u WHERE u.role = $1 AND EXISTS (
+           SELECT 1 FROM user_session s WHERE s.user_id = u.id AND s.session_class = 'APPROVAL_PHONE' AND s.revoked_at IS NULL)
+         ORDER BY u.id FOR KEY SHARE OF u`,
+        [phonesOf],
+      );
+    }
+  }
+
+  findCustomRole(id: string): Promise<CustomRole | null> {
+    return findCustomRole(this.client, id);
+  }
+
+  async lockCustomRole(id: string, mode: 'UPDATE' | 'SHARE'): Promise<CustomRole | null> {
+    const result = await this.client.query<CustomRole>(
+      `SELECT ${CUSTOM_ROLE_COLUMNS} FROM custom_role WHERE id = $1 FOR ${mode === 'UPDATE' ? 'UPDATE' : 'SHARE'}`, [id],
+    );
+    return result.rows[0] ?? null;
+  }
+
+  async customRoleCodes(id: string): Promise<string[]> {
+    const result = await this.client.query<{ permission_code: string }>(
+      'SELECT permission_code FROM custom_role_permission WHERE custom_role_id = $1 ORDER BY permission_code', [id],
+    );
+    return result.rows.map(row => row.permission_code);
+  }
+
+  async activeUsersOfCustomRole(id: string): Promise<string[]> {
+    const result = await this.client.query<{ display_name: string }>(
+      'SELECT display_name FROM app_user WHERE custom_role_id = $1 AND active ORDER BY display_name, id', [id],
+    );
+    return result.rows.map(row => row.display_name);
+  }
+
+  async insertCustomRole(role: CustomRole, codes: string[], actorUserId: string, now: Date): Promise<void> {
+    await refuseTakenName(() => this.client.query(
+      'INSERT INTO custom_role (id, name, description, base_role, created_by, updated_by) VALUES ($1, $2, $3, $4, $5, $5)',
+      [role.id, role.name, role.description, role.base_role, actorUserId],
+    ));
+    await this.addCustomRoleCodes(role.id, codes, actorUserId, now);
+  }
+
+  async updateCustomRole(role: CustomRole, added: string[], removed: string[], actorUserId: string, now: Date): Promise<void> {
+    await refuseTakenName(() => this.client.query(
+      'UPDATE custom_role SET name = $2, description = $3, active = $4, updated_at = $5, updated_by = $6 WHERE id = $1',
+      [role.id, role.name, role.description, role.active, now, actorUserId],
+    ));
+    if (added.length > 0 || removed.length > 0) await this.identityChanged(`role:${role.base_role}`);
+    if (removed.length > 0) {
+      await this.client.query('DELETE FROM custom_role_permission WHERE custom_role_id = $1 AND permission_code = ANY($2::text[])', [role.id, removed]);
+    }
+    await this.addCustomRoleCodes(role.id, added, actorUserId, now);
+  }
+
+  private async addCustomRoleCodes(id: string, codes: string[], actorUserId: string, now: Date): Promise<void> {
+    if (codes.length === 0) return;
+    await this.client.query(
+      `INSERT INTO custom_role_permission (custom_role_id, permission_code, granted_at, granted_by)
+       SELECT $1, code, $3, $4 FROM unnest($2::text[]) AS code`,
+      [id, codes, now, actorUserId],
+    );
+  }
+
   async lockRolePermissions(role: EditableRole): Promise<string[]> {
     // Transaction-scoped advisory lock: concurrent edits of one role run one after the other.
     await this.client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`identity.role_permission.${role}`]);
@@ -320,7 +411,14 @@ class PgIdentityTransaction implements IdentityTransaction {
   }
 
   async setRolePermissions(role: EditableRole, added: string[], removed: string[], actorUserId: string, now: Date): Promise<void> {
-    if (added.length > 0 || removed.length > 0) await this.identityChanged(`role:${role}`);
+    if (added.length > 0 || removed.length > 0) {
+      await this.identityChanged(`role:${role}`);
+      await this.client.query(
+        `INSERT INTO role_permission_change (role, changed_at, changed_by) VALUES ($1, $2, $3)
+         ON CONFLICT (role) DO UPDATE SET changed_at = excluded.changed_at, changed_by = excluded.changed_by`,
+        [role, now, actorUserId],
+      );
+    }
     if (removed.length > 0) {
       await this.client.query('DELETE FROM role_permission WHERE role = $1 AND permission_code = ANY($2::text[])', [role, removed]);
     }
@@ -392,22 +490,67 @@ export class PgIdentityRepository implements IdentityRepository {
     return { session: reviveSession(row.session), user, grants: toGrants(row, user.role) };
   }
 
-  async findPermissionGrants(userId: string, role: Role): Promise<PermissionGrants> {
+  async findPermissionGrants(user: GrantsUser): Promise<PermissionGrants> {
     const result = await this.pool.query<{ role_permissions: string[]; overrides: PermissionOverride[] }>(
-      `SELECT ${GRANTS_SELECT} FROM (SELECT $1::uuid AS id, $2::text AS role) u`, [userId, role],
+      `SELECT ${GRANTS_SELECT} FROM (SELECT $1::uuid AS id, $2::text AS role, $3::uuid AS custom_role_id) u`, [user.id, user.role, user.custom_role_id],
     );
     const row = result.rows[0];
     if (!row) throw new Error('Permission query returned no row');
-    return toGrants(row, role);
+    return toGrants(row, user.role);
+  }
+
+  async listActiveUsersWithGrants(): Promise<UserWithGrants[]> {
+    const result = await this.pool.query<UserWithGrants['user'] & { role_permissions: string[]; overrides: PermissionOverride[] }>(
+      `SELECT u.id, u.display_name, u.role, u.custom_role_id, cr.name AS custom_role_name, ${GRANTS_SELECT}
+       FROM app_user u LEFT JOIN custom_role cr ON cr.id = u.custom_role_id WHERE u.active`,
+    );
+    return result.rows.map(({ role_permissions, overrides, ...user }) => ({ user, grants: toGrants({ role_permissions, overrides }, user.role) }));
   }
 
   async listRolePermissions(): Promise<Record<EditableRole, string[]>> {
     const result = await this.pool.query<{ role: EditableRole; permission_code: string }>(
       'SELECT role, permission_code FROM role_permission WHERE role = ANY($1::text[]) ORDER BY role, permission_code', [[...EDITABLE_ROLES]],
     );
-    const roles: Record<EditableRole, string[]> = { MANAGER: [], STORE_KEEPER: [], KITCHEN: [], CASHIER: [], STATION: [] };
+    const roles: Record<EditableRole, string[]> = { MANAGER: [], STORE_KEEPER: [], KITCHEN: [], CASHIER: [], ACCOUNTANT: [], STATION: [] };
     for (const row of result.rows) roles[row.role].push(row.permission_code);
     return roles;
+  }
+
+  async listBuiltInRoleChanges(): Promise<BuiltInRoleChange[]> {
+    const result = await this.pool.query<BuiltInRoleChange>(
+      `SELECT c.role, c.changed_at, u.display_name AS changed_by_name FROM role_permission_change c LEFT JOIN app_user u ON u.id = c.changed_by`,
+    );
+    return result.rows;
+  }
+
+  async listCustomRoles(): Promise<CustomRoleDetails[]> {
+    const result = await this.pool.query<CustomRoleDetails>(
+      `SELECT r.id, r.name, r.description, r.base_role, r.active, identity_role_codes(r.base_role, r.id) AS codes, r.updated_at,
+         u.display_name AS updated_by_name
+       FROM custom_role r JOIN app_user u ON u.id = r.updated_by ORDER BY lower(r.name), r.id`,
+    );
+    return result.rows;
+  }
+
+  findCustomRole(id: string): Promise<CustomRole | null> {
+    return findCustomRole(this.pool, id);
+  }
+
+  async countStaffByRole(): Promise<RoleStaffCount[]> {
+    const result = await this.pool.query<RoleStaffCount>(
+      `SELECT role, custom_role_id, (count(*) FILTER (WHERE active))::int AS active, (count(*) FILTER (WHERE NOT active))::int AS inactive
+       FROM app_user GROUP BY role, custom_role_id`,
+    );
+    return result.rows;
+  }
+
+  async listRoleStaff(role: Role, customRoleId: string | null): Promise<RoleStaffMember[]> {
+    const result = await this.pool.query<RoleStaffMember>(
+      `SELECT u.id, u.display_name, u.active, ${OVERRIDES_SELECT}
+       FROM app_user u WHERE u.role = $1 AND u.custom_role_id IS NOT DISTINCT FROM $2::uuid ORDER BY u.display_name, u.id`,
+      [role, customRoleId],
+    );
+    return result.rows;
   }
 
   async touchSession(sessionId: string, now: Date, idleExpiresAt: Date): Promise<void> {
@@ -433,25 +576,40 @@ export class PgIdentityRepository implements IdentityRepository {
   }
 
   async listActiveSessions(userId: string, now: Date): Promise<SessionListRow[]> {
+    return (await this.activeSessions(userId, now)).map(row => row.session);
+  }
+
+  async listAllActiveSessions(now: Date): Promise<SessionWithUser[]> {
+    return this.activeSessions(null, now);
+  }
+
+  /** The one rule for which logins are listed, of one user or (null) of everyone. */
+  private async activeSessions(userId: string | null, now: Date): Promise<SessionWithUser[]> {
     const result = await this.pool.query<{
       id: string; session_class: SessionListRow['session_class']; user_agent: string | null; created_at: Date; last_used_at: Date;
       idle_expires_at: unknown; absolute_expires_at: unknown;
+      user_id: string; display_name: string; role: Role; custom_role_id: string | null; custom_role_name: string | null;
     }>(
-      `SELECT id, session_class, user_agent, created_at, last_used_at, idle_expires_at, absolute_expires_at FROM user_session
-       WHERE user_id = $1 AND revoked_at IS NULL
-       ORDER BY last_used_at DESC`,
-      [userId],
+      `SELECT s.id, s.session_class, s.user_agent, s.created_at, s.last_used_at, s.idle_expires_at, s.absolute_expires_at,
+              s.user_id, u.display_name, u.role, u.custom_role_id, cr.name AS custom_role_name
+       FROM user_session s JOIN app_user u ON u.id = s.user_id LEFT JOIN custom_role cr ON cr.id = u.custom_role_id
+       WHERE s.revoked_at IS NULL${userId === null ? '' : ' AND s.user_id = $1'}
+       ORDER BY s.last_used_at DESC`,
+      userId === null ? [] : [userId],
     );
     const devices = await this.devices.devicesOf(this.pool, result.rows.map(row => row.id));
     // Active logins, plus expired ones whose device still receives alerts (the Owner can End those too).
-    return result.rows.flatMap(raw => {
+    return result.rows.flatMap(({ user_id, display_name, role, custom_role_id, custom_role_name, ...raw }) => {
       const row = { ...raw, idle_expires_at: fromDbTime(raw.idle_expires_at), absolute_expires_at: fromDbTime(raw.absolute_expires_at) };
       const device = devices.get(row.id);
       const expired = row.idle_expires_at <= now || row.absolute_expires_at <= now;
       if (expired && device === undefined) return [];
       return [{
-        ...row, device_label: device?.deviceLabel ?? null, push_on: device !== undefined, lock_screen_ack: device?.lockScreenAck ?? false,
-        login_expired: expired,
+        session: {
+          ...row, device_label: device?.deviceLabel ?? null, push_on: device !== undefined, lock_screen_ack: device?.lockScreenAck ?? false,
+          login_expired: expired,
+        },
+        user: { id: user_id, display_name, role, custom_role_id, custom_role_name },
       }];
     });
   }
@@ -488,6 +646,8 @@ function reviveUser(raw: Record<string, unknown>): UserRecord {
     kitchen_location_name: raw.kitchen_location_name == null ? null : String(raw.kitchen_location_name),
     pos_department_id: raw.pos_department_id == null ? null : String(raw.pos_department_id),
     pos_department_name: raw.pos_department_name == null ? null : String(raw.pos_department_name),
+    custom_role_id: raw.custom_role_id == null ? null : String(raw.custom_role_id),
+    custom_role_name: raw.custom_role_name == null ? null : String(raw.custom_role_name),
     password_hash: String(raw.password_hash),
     must_change_password: raw.must_change_password === true, active: raw.active === true,
     failed_login_count: Number(raw.failed_login_count), locked_until: nullableDate(raw.locked_until),

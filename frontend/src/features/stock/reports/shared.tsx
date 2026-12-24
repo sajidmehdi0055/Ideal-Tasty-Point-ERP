@@ -6,6 +6,7 @@ import { ApiError, saveDownload } from '../../../lib/api-client';
 import { useCan } from '../../../lib/auth';
 import type { PermissionCode } from '../../../lib/auth-types';
 import { formatDateTime } from '../../../lib/format';
+import { formatMoney } from '../../pos/money';
 import { A4Print } from '../../pos/reports/DayReportPage';
 import { describeStockError } from '../format';
 
@@ -15,6 +16,8 @@ export const COST_HISTORY_PATH = '/stock/reports/cost-history';
 export const STOCK_REPORT_PATH = '/stock/reports/stock-report';
 export const DAILY_MOVEMENT_PATH = '/stock/reports/daily-movement';
 export const DAY_MOVEMENT_PATH = '/stock/reports/day-movement';
+export const INGREDIENT_USAGE_PATH = '/stock/reports/ingredient-usage';
+export const WHERE_USED_PATH = '/stock/reports/where-used';
 
 /** D-7: the permissions each report needs (the server checks the same). */
 export const REPORT_PERMISSIONS: Record<string, PermissionCode[]> = {
@@ -23,6 +26,8 @@ export const REPORT_PERMISSIONS: Record<string, PermissionCode[]> = {
   [STOCK_REPORT_PATH]: ['stock.view', 'item.cost.view'],
   [DAILY_MOVEMENT_PATH]: ['stock.view', 'item.cost.view'],
   [DAY_MOVEMENT_PATH]: ['stock.view', 'item.cost.view'],
+  [INGREDIENT_USAGE_PATH]: ['stock.view', 'item.cost.view'],
+  [WHERE_USED_PATH]: ['recipe.view'],
 };
 
 export function useCanOpenReport(): (path: string) => boolean {
@@ -37,6 +42,8 @@ const TABS: { to: string; label: string; also?: string[] }[] = [
   { to: COST_HISTORY_PATH, label: 'Average cost history' },
   { to: STOCK_REPORT_PATH, label: 'Stock report' },
   { to: DAILY_MOVEMENT_PATH, label: 'Daily movement', also: [DAY_MOVEMENT_PATH] },
+  { to: INGREDIENT_USAGE_PATH, label: 'Ingredient usage' },
+  { to: WHERE_USED_PATH, label: 'Recipe mein kahan' },
 ];
 
 /** The report tabs on top of every stock report page; only the ones the user may open. */
@@ -61,6 +68,12 @@ export function ReportTabs() {
   );
 }
 
+/** A Rs figure that may be below zero: "-9113.16" → "-9,113.16" (POS's formatMoney reads only amounts of zero or more). */
+export function formatSignedMoney(value: string): string {
+  const text = value.trim();
+  return text.startsWith('-') ? `-${formatMoney(text.slice(1))}` : formatMoney(text);
+}
+
 export function describeReportError(error: unknown): string {
   if (error instanceof ApiError && error.code === 'STOCK_REPORT_TOO_LARGE') return 'Report bohat bari hai. Filter laga kar dobara dekhen.';
   if (error instanceof ApiError && error.code === 'LOCATION_NOT_FOUND') return 'This location is not one you can see. Choose another location.';
@@ -75,23 +88,28 @@ interface ReportActionsProps {
   print: { title: string; about: string; table: ReactNode };
 }
 
-/** CSV (Excel) and Print / PDF (the browser's print, PKQ-130) of a report. */
-export function ReportActions({ disabled, download, print }: ReportActionsProps) {
+/** Saves a report's CSV file; a failure is a toast. Also used by the sales reports (Mahir 8.1). */
+export function useCsvDownload(download: () => Promise<{ blob: Blob; filename: string }>, describe: (error: unknown) => string) {
   const toast = useToast();
   const [downloading, setDownloading] = useState(false);
-  const [printedAt, setPrintedAt] = useState<string | null>(null);
-  const donePrinting = useCallback(() => setPrintedAt(null), []);
-
   async function exportCsv() {
     setDownloading(true);
     try {
       saveDownload(await download());
     } catch (error) {
-      toast.error({ title: "Couldn't download the file", detail: describeReportError(error) });
+      toast.error({ title: "Couldn't download the file", detail: describe(error) });
     } finally {
       setDownloading(false);
     }
   }
+  return { downloading, exportCsv };
+}
+
+/** CSV (Excel) and Print / PDF (the browser's print, PKQ-130) of a report. */
+export function ReportActions({ disabled, download, print }: ReportActionsProps) {
+  const { downloading, exportCsv } = useCsvDownload(download, describeReportError);
+  const [printedAt, setPrintedAt] = useState<string | null>(null);
+  const donePrinting = useCallback(() => setPrintedAt(null), []);
 
   return (
     <div className="flex flex-wrap gap-2">

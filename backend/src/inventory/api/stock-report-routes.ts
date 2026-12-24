@@ -17,6 +17,13 @@ export function registerStockReportRoutes(app: FastifyInstance, service: StockRe
   app.get(`${BASE}/stock-report`, async request => service.stockReport(requireAuthenticated(await authProvider(request)), request.query));
   app.get(`${BASE}/stock-report/export.csv`, async (request, reply) =>
     sendCsv(reply, await service.stockReportCsv(requireAuthenticated(await authProvider(request)), request.query)));
+  // Mahir 6.4 (docs/engineering/mahir-6.4-ingredient-usage-contract.md 3).
+  app.get(`${BASE}/ingredient-usage`, async request => service.ingredientUsage(requireAuthenticated(await authProvider(request)), request.query));
+  app.get(`${BASE}/ingredient-usage/export.csv`, async (request, reply) =>
+    sendCsv(reply, await service.ingredientUsageCsv(requireAuthenticated(await authProvider(request)), request.query)));
+  app.get(`${BASE}/ingredient-where-used`, async request => service.ingredientWhereUsed(requireAuthenticated(await authProvider(request)), request.query));
+  app.get(`${BASE}/ingredient-where-used/export.csv`, async (request, reply) =>
+    sendCsv(reply, await service.ingredientWhereUsedCsv(requireAuthenticated(await authProvider(request)), request.query)));
   // Mahir 6.3 (docs/engineering/mahir-6.3-daily-movement-contract.md 4).
   app.get(`${BASE}/daily-movement`, async request => service.dailyMovement(requireAuthenticated(await authProvider(request)), request.query));
   app.get(`${BASE}/daily-movement/export.csv`, async (request, reply) =>

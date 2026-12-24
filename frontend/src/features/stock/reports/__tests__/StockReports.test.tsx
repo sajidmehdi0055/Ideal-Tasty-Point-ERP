@@ -80,7 +80,7 @@ describe('Stock reports page', () => {
     expect(screen.getByRole('link', { name: /Stock value.*Kholen/ })).toHaveAttribute('href', '/stock/reports/value');
     expect(screen.getByRole('link', { name: /Average cost history.*Kholen/ })).toHaveAttribute('href', '/stock/reports/cost-history');
     expect(screen.getByRole('link', { name: /Stock report.*Kholen/ })).toHaveAttribute('href', '/stock/reports/stock-report');
-    expect(screen.getAllByText('Baad mein')).toHaveLength(6); // Mahir 6.3 opened Daily stock movement.
+    expect(screen.getAllByText('Baad mein')).toHaveLength(4); // 6.3 Daily stock movement and 6.4 Ingredient usage open.
     unmount();
     renderWithAuth(<StockReportsPage />, { route: '/stock/reports', permissions: ['item.cost.view', 'item.view'] });
     expect(screen.queryByRole('link', { name: /Stock value/ })).not.toBeInTheDocument();

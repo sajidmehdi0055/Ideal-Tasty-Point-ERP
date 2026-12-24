@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="ur-Latn">
+<head>
+<meta charset="utf-8">
+<title>Z-report</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#3346d3}a:hover{color:#2a3bb8}
+button,select,input{font-family:inherit}
+.t{width:100%;border-collapse:separate;border-spacing:0;overflow:clip;font-size:14px;font-variant-numeric:tabular-nums}
+.t th,.t td{padding:9px 8px;text-align:left;border-bottom:1px solid #e6e9f0;font-weight:500}
+.t thead th{font-size:12.5px;font-weight:700;color:#475569;background:#fafbfd}
+.t .n{text-align:right}
+.t tfoot th,.t tfoot td{font-weight:800;background:#eef2ff;border-bottom:0}
+.c{background:#fff;border:1px solid #e6e9f0;border-radius:12px;padding:16px 18px;box-sizing:border-box;min-width:0}
+.c h2{margin:0 0 10px;font-size:16px;font-weight:800}
+.f{display:flex;flex-direction:column;gap:4px;font-size:12.5px;font-weight:600;color:#475569}
+.f select{height:44px;min-width:170px;border:1px solid #cfd5e0;border-radius:8px;background:#fff;padding:0 10px;font-size:14px;color:#0f172a}
+.b{height:44px;padding:0 14px;border:1px solid #cfd5e0;border-radius:8px;background:#fff;font-weight:700;font-size:14px;color:#0f172a}
+</style>
+</helmet>
+<div style="min-height:1340px;box-sizing:border-box;display:flex;flex-wrap:wrap;font-family:Manrope,system-ui,sans-serif;background:#f6f7fb;color:#0f172a;font-size:14px">
+<nav style="flex:1 0 210px;max-width:100%;background:#fff;border-right:1px solid #e6e9f0;padding:20px 12px;box-sizing:border-box;display:flex;flex-direction:column;gap:4px">
+<div style="font-weight:800;font-size:16px;padding:0 10px 14px">Ideal Tasty Point</div>
+<div style="font-size:12px;font-weight:700;color:#5f6b7e;padding:8px 10px 4px">Sales reports</div>
+<a href="Main.dc.html" style="padding:12px 10px;border-radius:8px;background:#eef2ff;color:#3346d3;font-weight:700;text-decoration:none">Z-report</a>
+<a href="Registers.dc.html" style="padding:12px 10px;border-radius:8px;color:#475569;font-weight:600;text-decoration:none">Registers</a>
+<a href="DayPack.dc.html" style="padding:12px 10px;border-radius:8px;color:#475569;font-weight:600;text-decoration:none">Din ka pack</a>
+<div style="padding:12px 10px;color:#475569;font-weight:600">Day report</div>
+</nav>
+<main style="flex:999 1 560px;min-width:0;padding:22px 26px;box-sizing:border-box;display:flex;flex-direction:column;gap:16px">
+<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between">
+<div><h1 style="margin:0;font-size:24px;font-weight:800">Z-report</h1><div style="color:#475569;margin-top:4px">Sun 20 Dec 2026 · din band 21 Dec, 2:40 AM · 3 shifts</div></div>
+<div style="display:flex;flex-wrap:wrap;gap:8px"><a href="Slip.dc.html" class="b" style="display:inline-flex;align-items:center;box-sizing:border-box;background:#3346d3;border-color:#3346d3;color:#fff;text-decoration:none">Slip print (80 mm)</a><button class="b">A4 / PDF</button><button class="b">CSV (Excel)</button></div>
+</div>
+<div class="c" style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end">
+<label class="f">Muddat<select><option>Khud chunein</option><option>Aaj (ab tak)</option><option>Kal</option><option>Is hafte</option><option>Is mahine</option></select></label>
+<label class="f">Din se<select><option>20 Dec 2026</option></select></label>
+<label class="f">Din tak<select><option>20 Dec 2026</option></select></label>
+<label class="f">Shift<select><option>Sab shifts</option><option>POS 1 · Ali</option><option>POS 2 · Bilal</option><option>POS 3 · Hamza</option></select></label>
+<label class="f">Cashier<select><option>Sab</option><option>Ali</option><option>Bilal</option><option>Hamza</option></select></label>
+</div>
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px">
+<div class="c"><div style="color:#475569;font-weight:600">Total sale</div><div style="font-size:26px;font-weight:800">Rs 200,000</div></div>
+<div class="c"><div style="color:#475569;font-weight:600">Orders</div><div style="font-size:26px;font-weight:800">200</div></div>
+<div class="c"><div style="color:#475569;font-weight:600">Ausat bill</div><div style="font-size:26px;font-weight:800">Rs 1,000</div></div>
+<div class="c"><div style="color:#475569;font-weight:600">Cash ka farq</div><div style="font-size:26px;font-weight:800;color:#c0262d">Rs 100 kam</div></div>
+</div>
+<div class="c" style="overflow-x:auto"><h2>Order type</h2>
+<table class="t" style="min-width:760px">
+<thead><tr><th scope="col" style="width:20%">Type</th><th scope="col" class="n" style="width:9%">Orders</th><th scope="col" class="n" style="width:13%">Items</th><th scope="col" class="n" style="width:12%">Discount</th><th scope="col" class="n" style="width:12%">Delivery</th><th scope="col" class="n" style="width:8%">Tax</th><th scope="col" class="n" style="width:12%">Sale</th><th scope="col" class="n" style="width:7%">%</th><th scope="col" class="n" style="width:7%">Ausat</th></tr></thead>
+<tbody>
+<tr><th scope="row">Dine-in</th><td class="n">40</td><td class="n">48,000</td><td class="n">1,000</td><td class="n">0</td><td class="n">0</td><td class="n">47,000</td><td class="n">23.5</td><td class="n">1,175</td></tr>
+<tr><th scope="row">Takeaway</th><td class="n">60</td><td class="n">42,500</td><td class="n">500</td><td class="n">0</td><td class="n">0</td><td class="n">42,000</td><td class="n">21.0</td><td class="n">700</td></tr>
+<tr><th scope="row">Delivery</th><td class="n">96</td><td class="n">96,800</td><td class="n">1,500</td><td class="n">4,700</td><td class="n">0</td><td class="n">100,000</td><td class="n">50.0</td><td class="n">1,042</td></tr>
+<tr><th scope="row">Market Delivery</th><td class="n">4</td><td class="n">11,000</td><td class="n">0</td><td class="n">0</td><td class="n">0</td><td class="n">11,000</td><td class="n">5.5</td><td class="n">2,750</td></tr>
+<tr><th scope="row">Car Service</th><td class="n">0</td><td class="n">0</td><td class="n">0</td><td class="n">0</td><td class="n">0</td><td class="n">0</td><td class="n">0.0</td><td class="n">0</td></tr>
+</tbody>
+<tfoot><tr><th scope="row">Total</th><td class="n">200</td><td class="n">198,300</td><td class="n">3,000</td><td class="n">4,700</td><td class="n">0</td><td class="n">200,000</td><td class="n">100</td><td class="n">1,000</td></tr></tfoot>
+</table>
+<p style="margin:10px 0 0;color:#475569">Items mein se cancel nikal diya hai (201,900 − 3,600). Refund aaj Rs 1,200, alag dikhta hai.</p></div>
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:16px;align-items:start">
+<div style="display:flex;flex-direction:column;gap:16px;min-width:0">
+<div class="c"><h2>Paisa kis tarah aaya</h2>
+<table class="t"><thead><tr><th scope="col" style="width:50%">Tareeqa</th><th scope="col" class="n" style="width:20%">Bills</th><th scope="col" class="n" style="width:30%">Rs</th></tr></thead>
+<tbody>
+<tr><th scope="row">Cash</th><td class="n">168</td><td class="n">164,000</td></tr>
+<tr><th scope="row">JazzCash</th><td class="n">15</td><td class="n">18,000</td></tr>
+<tr><th scope="row">Card</th><td class="n">5</td><td class="n">8,000</td></tr>
+<tr><th scope="row">Udhaar</th><td class="n">8</td><td class="n">7,000</td></tr>
+<tr><th scope="row">Rider ke paas, abhi nahi mila</th><td class="n">4</td><td class="n">3,000</td></tr>
+</tbody><tfoot><tr><th scope="row">Total sale</th><td class="n">200</td><td class="n">200,000</td></tr></tfoot></table></div>
+<div class="c"><h2>Cancel</h2>
+<table class="t"><thead><tr><th scope="col" style="width:32%">Kya</th><th scope="col" class="n" style="width:16%">Orders</th><th scope="col" class="n" style="width:18%">Bana hua</th><th scope="col" class="n" style="width:18%">Nahi bana</th><th scope="col" class="n" style="width:16%">Rs</th></tr></thead>
+<tbody>
+<tr><th scope="row">Poora order</th><td class="n">2</td><td class="n">800</td><td class="n">1,100</td><td class="n">1,900</td></tr>
+<tr><th scope="row">Order ka hissa</th><td class="n">3</td><td class="n">500</td><td class="n">1,200</td><td class="n">1,700</td></tr>
+</tbody><tfoot><tr><th scope="row">Total</th><td class="n">5</td><td class="n">1,300</td><td class="n">2,300</td><td class="n">3,600</td></tr></tfoot></table></div>
+</div>
+<div class="c"><h2>Galle ka cash</h2>
+<table class="t"><thead><tr><th scope="col" style="width:68%">Hisaab</th><th scope="col" class="n" style="width:32%">Rs</th></tr></thead>
+<tbody>
+<tr><th scope="row">Shuru ka cash</th><td class="n">15,000</td></tr>
+<tr><th scope="row">+ Cash sale</th><td class="n">164,000</td></tr>
+<tr><th scope="row">+ Udhaar wapas (cash)</th><td class="n">6,000</td></tr>
+<tr><th scope="row">− Refund (cash)</th><td class="n">1,200</td></tr>
+<tr><th scope="row">− Kharcha: Gas</th><td class="n">2,500</td></tr>
+<tr><th scope="row">− Kharcha: Sabzi</th><td class="n">1,500</td></tr>
+<tr><th scope="row">− Kharcha: Riksha</th><td class="n">800</td></tr>
+<tr><th scope="row">− Cash handover</th><td class="n">150,000</td></tr>
+<tr><th scope="row" style="font-weight:800">= Hona chahiye</th><td class="n" style="font-weight:800">29,000</td></tr>
+<tr><th scope="row">Gina gaya</th><td class="n">28,900</td></tr>
+</tbody><tfoot><tr><th scope="row">Farq</th><td class="n" style="color:#c0262d">−100</td></tr></tfoot></table></div>
+<div class="c"><h2>Department ki sale</h2>
+<table class="t"><thead><tr><th scope="col" style="width:40%">Department</th><th scope="col" class="n" style="width:18%">Tadaad</th><th scope="col" class="n" style="width:16%">%</th><th scope="col" class="n" style="width:26%">Rs</th></tr></thead>
+<tbody>
+<tr><th scope="row">Pizza</th><td class="n">64</td><td class="n">40.3</td><td class="n">80,000</td></tr>
+<tr><th scope="row">Fast food</th><td class="n">240</td><td class="n">30.3</td><td class="n">60,000</td></tr>
+<tr><th scope="row">Biryani</th><td class="n">110</td><td class="n">15.1</td><td class="n">30,000</td></tr>
+<tr><th scope="row">Juice bar</th><td class="n">80</td><td class="n">7.1</td><td class="n">14,000</td></tr>
+<tr><th scope="row">Cold drinks</th><td class="n">96</td><td class="n">4.7</td><td class="n">9,300</td></tr>
+<tr><th scope="row">Deals</th><td class="n">5</td><td class="n">2.5</td><td class="n">5,000</td></tr>
+</tbody><tfoot><tr><th scope="row">Total items</th><td class="n">595</td><td class="n">100</td><td class="n">198,300</td></tr></tfoot></table>
+<p style="margin:10px 0 0;color:#475569;line-height:1.5">Discount se pehle, delivery charges ke baghair. Upar "Items" ke barabar.</p></div>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1340}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

@@ -7,6 +7,21 @@ import { requestMeta } from '../../http/request-meta.js';
 export function registerPermissionRoutes(app: FastifyInstance, permissions: PermissionService, authProvider: AuthContextProvider) {
   app.get('/api/permissions', async request => permissions.matrix(await authProvider(request)));
 
+  // Mahir 7.2: who can do what; rights change at any time, so the answer is never kept.
+  app.get('/api/permissions/who', async (request, reply) => {
+    const answer = await permissions.who(await authProvider(request));
+    return reply.header('cache-control', 'no-store').send(answer);
+  });
+
+  app.post('/api/permissions/roles', async (request, reply) => {
+    const context = await authProvider(request);
+    return reply.code(201).send(await permissions.createRole(context, request.body, requestMeta(request)));
+  });
+
+  // Writes nothing: what a save would change, per person of the role.
+  app.post<{ Params: { role: string } }>('/api/permissions/roles/:role/preview', async request =>
+    permissions.previewRole(await authProvider(request), request.params.role, request.body));
+
   app.put<{ Params: { role: string } }>('/api/permissions/roles/:role', async request => {
     const context = await authProvider(request);
     return permissions.setRole(context, request.params.role, request.body, requestMeta(request));

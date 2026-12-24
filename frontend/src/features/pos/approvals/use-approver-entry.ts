@@ -41,6 +41,8 @@ export function useApproverEntry(
     guard?: MutableRefObject<boolean>;
     /** Mahir 1.10 (F-2): the refusal texts of another purpose (the cash handover's receiver); default the discount's. */
     describe?: (error: unknown) => string | null;
+    /** Mahir 4.4: the text when a field is empty (an Owner-only approval); default the Manager's. */
+    missing?: string;
   } = {},
 ) {
   const own = useRef(false);
@@ -55,7 +57,7 @@ export function useApproverEntry(
     const name = username.trim();
     const secret = password;
     if (name === '' || secret === '') {
-      setProblem(APPROVER_TEXT.missing);
+      setProblem(options.missing ?? APPROVER_TEXT.missing);
       return;
     }
     guard.current = true;

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
+import type { Approver, ApproverCheck } from '../../auth/approver-check.js';
 import type { RequestMeta } from '../../http/request-meta.js';
 import { OncePerWindow, SlidingWindowLimiter } from '../../http/session-rate-limit.js';
 import type { IdentityConfig } from '../config.js';
@@ -110,26 +111,9 @@ interface FailedAttempt {
   details?: Record<string, unknown>;
 }
 
-/**
- * Mahir 1.8 (docs/engineering/mahir-1.8-discount-popup-contract.md 4, 7): an
- * approver's user name and password typed on the caller's screen. The password
- * lives only in this object for the length of one check. Mahir 1.10
- * (mahir-1.10-top-bar-contract.md 4 H-1): the same check confirms the receiver
- * of a cash handover (pos.shift.manage, CASH_HANDOVER, the shift in the audit).
- */
-export interface ApproverCheck {
-  caller: AuthContext;
-  username: string;
-  password: string;
-  permission: 'pos.discount.approve' | 'pos.shift.manage' | 'customer.credit.manage';
-  purpose: 'DISCOUNT' | 'CASH_HANDOVER' | 'BLACKLIST';
-  orderId: string | null;
-  /** Mahir 1.10: the shift of a cash handover (audit details shift_id); null for a discount. */
-  shiftId: string | null;
-  /** Mahir 1.11 Amendment 1 (contract 13.4): the customer of a Cashier's blacklist (audit details customer_id). */
-  customerId?: string;
-}
-export interface VerifiedApprover { id: string; display_name: string }
+/** Mahir 1.8: the check's one definition is the port of auth/approver-check.ts. */
+export type { ApproverCheck };
+export type VerifiedApprover = Approver;
 
 /** S-3: one answer for every refusal except a locked account, so a user name cannot be probed. Never 401 (the browser would sign the caller out). */
 function approverNotAccepted(): AppError {
@@ -172,7 +156,7 @@ export class AuthService {
   private async issue(stored: UserRecord, session: Pick<SessionRecord, 'id' | 'absolute_expires_at'>, refreshToken: string, now: Date): Promise<IssuedSession> {
     const user = this.viewFor(stored, session.id);
     const lifetime = this.config.accessTokenMinutes * 60;
-    const permissions = permissionsOf(user, await this.repository.findPermissionGrants(user.id, user.role));
+    const permissions = permissionsOf(user, await this.repository.findPermissionGrants(user));
     return {
       result: {
         access_token: signAccessToken({ sub: user.id, sid: session.id }, this.config.jwtSecret, now, lifetime),
@@ -366,10 +350,11 @@ export class AuthService {
     const formatValid = USERNAME_PATTERN.test(check.username);
     const attempted = formatValid ? check.username : null;
     // Mahir 1.10: shift_id only for a cash handover, so a discount's audit keeps its 1.8 shape.
-    // Mahir 1.11 Amendment 1: customer_id only for a blacklist (the same pattern).
+    // Mahir 1.11 Amendment 1: customer_id only for a blacklist; Mahir 4.4: supplier_id only for a supplier payment (the same pattern).
     const about = {
       purpose: check.purpose, order_id: check.orderId, ...(check.shiftId !== null ? { shift_id: check.shiftId } : {}),
       ...(check.customerId !== undefined ? { customer_id: check.customerId } : {}),
+      ...(check.supplierId !== undefined ? { supplier_id: check.supplierId } : {}),
     };
     const context = { source: 'counter-approval', ...about };
     const failed = (target: string | null, reason: string): AuditEvent => ({
@@ -406,7 +391,7 @@ export class AuthService {
       if (outcome.lockedUntil && !outcome.newlyLocked) throw approverLocked(outcome.lockedUntil);
       throw approverNotAccepted();
     }
-    const permissions = permissionsOf(user, await this.repository.findPermissionGrants(user.id, user.role));
+    const permissions = permissionsOf(user, await this.repository.findPermissionGrants(user));
     const ineligible = (candidate: UserRecord): string | null => {
       if (candidate.id === caller.userId) return 'SELF';
       if (candidate.branch_id !== caller.branchId) return 'OTHER_BRANCH';
@@ -523,7 +508,7 @@ export class AuthService {
       let current = session;
       if (user && current.session_class === 'APPROVAL_PHONE' && !current.revoked_at) {
         // 4.5: re-checked at every refresh; an ineligible approval phone is judged by the standard rule from now on.
-        const permissions = permissionsOf(user, await this.repository.findPermissionGrants(user.id, user.role));
+        const permissions = permissionsOf(user, await this.repository.findPermissionGrants(user));
         if (!approvalPhoneEligible(user, permissions, await tx.approvalDeviceOf(current.id))) {
           await tx.endApprovalPhone(current.id, 'NOT_ELIGIBLE_AT_USE', now, this.standard);
           current = (await tx.lockSession(current.id)) ?? current;
@@ -668,7 +653,7 @@ export class AuthService {
       if (session.session_class === 'APPROVAL_PHONE') return { kind: 'REFRESH' as const };
       const user = await tx.findUserById(session.user_id);
       if (!user) return { kind: 'MISMATCH' as const };
-      const permissions = permissionsOf(user, await this.repository.findPermissionGrants(user.id, user.role));
+      const permissions = permissionsOf(user, await this.repository.findPermissionGrants(user));
       const device = await tx.approvalDeviceOf(session.id);
       if (!approvalPhoneEligible(user, permissions, device)) return { kind: 'NOT_ELIGIBLE' as const };
       const days = Math.min(this.config.approvalPhoneMaxDays ?? APPROVAL_PHONE_MAX_DAYS, APPROVAL_PHONE_MAX_DAYS);

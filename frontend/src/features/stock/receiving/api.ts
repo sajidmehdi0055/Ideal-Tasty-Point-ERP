@@ -3,6 +3,7 @@ import { getPage, queryString, type PageResult } from '../../../lib/paging';
 import * as brandsApi from '../../catalog-settings/brands/api';
 import * as packVariantsApi from '../../catalog-settings/pack-variants/api';
 import * as purchasingApi from '../../purchasing/api';
+import { getSupplierTotal } from '../../purchasing/supplier-ledger/api';
 import * as suppliersApi from '../../suppliers/api';
 import * as itemsApi from '../../items/api';
 import { fetchBytes, uploadBytes } from '../../../shared/files/file-transfer';
@@ -98,9 +99,9 @@ function billFilesPath(billId: string): string {
   return `${purchaseBillsApi.PURCHASE_BILLS_PATH}/${encodeURIComponent(billId)}/files`;
 }
 
-/** The supplier's open balance of 4.2 bills before this one (receipt.view + purchase.view). */
+/** The supplier's total balance before this bill (Mahir 4.4: supplier.balance.total or supplier.balance.view). */
 export function getSupplierBalance(supplierId: string): Promise<string> {
-  return purchaseBillsApi.getSupplierBalance(supplierId);
+  return getSupplierTotal(supplierId);
 }
 
 /** `POST /api/inventory/purchase-bills/:id/files` — the file's bytes as the body (receipt.create + purchase.view). `201 BillFile`. */

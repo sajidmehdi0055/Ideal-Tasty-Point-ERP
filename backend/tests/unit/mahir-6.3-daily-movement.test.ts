@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { ZodError } from 'zod';
 import { StockReportService } from '../../src/inventory/application/stock-report-service.js';
-import { dailyMovementQuerySchema, dayMovementQuerySchema, karachiDay } from '../../src/inventory/domain/stock-reports.js';
+import { karachiDay } from '../../src/inventory/domain/calendar-date.js';
+import { dailyMovementQuerySchema, dayMovementQuerySchema } from '../../src/inventory/domain/stock-reports.js';
 import { COLUMN_SQL } from '../../src/inventory/persistence/pg-stock-report-repository.js';
 import { databaseRefusal } from '../../src/inventory/persistence/stock-snapshot.js';
 

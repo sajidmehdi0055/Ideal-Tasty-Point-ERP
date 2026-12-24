@@ -63,7 +63,7 @@ describe('GET /api/users', () => {
     expect(response.statusCode).toBe(200);
     const users = response.json();
     expect(users.map((u: { display_name: string }) => u.display_name)).toEqual(['Asif', 'Bilal', 'Zara Owner']);
-    expect(Object.keys(users[0]).sort()).toEqual(['active', 'branch_id', 'created_at', 'display_name', 'id', 'kitchen_location', 'last_login_at', 'locked_until', 'must_change_password', 'pos_department', 'role', 'updated_at', 'username']);
+    expect(Object.keys(users[0]).sort()).toEqual(['active', 'branch_id', 'created_at', 'custom_role', 'display_name', 'id', 'kitchen_location', 'last_login_at', 'locked_until', 'must_change_password', 'pos_department', 'role', 'updated_at', 'username']);
     expect(users[0].locked_until).toBeNull();
     expect(users[1].locked_until).toBe('2030-01-01T00:00:00.000Z');
     expect(users[2].last_login_at).not.toBeNull();
@@ -194,7 +194,7 @@ describe('LAST_OWNER rule (service level)', () => {
     const now = new Date();
     const target = {
       id: 'target', username: 'owner.two', display_name: 'Two', role: 'OWNER' as const, branch_id: 'b',
-      kitchen_location_id: null, kitchen_location_name: null, pos_department_id: null, pos_department_name: null, password_hash: 'h',
+      kitchen_location_id: null, kitchen_location_name: null, pos_department_id: null, pos_department_name: null, custom_role_id: null, custom_role_name: null, password_hash: 'h',
       must_change_password: false, active: true, failed_login_count: 0, locked_until: null, last_login_at: null,
       password_changed_at: null, created_at: now, updated_at: now,
     };
@@ -265,6 +265,24 @@ describe('POST /api/users/:id/revoke-sessions', () => {
     const response = await ctx.app.inject({ method: 'POST', url: `/api/users/${missingId}/revoke-sessions`, headers: ctx.ownerAuth });
     expect(response.statusCode).toBe(404);
     expect(response.json().error).toBe('USER_NOT_FOUND');
+  });
+});
+
+describe('GET /api/users/sessions (Mahir 7.3)', () => {
+  it('Owner only; the logins of everyone by name, the current one first and marked; never stored', async () => {
+    const ctx = await setup();
+    addUser(ctx.repository, passwordHash, { username: 'manager.one', display_name: 'Bilal', role: 'MANAGER' });
+    const manager = await ctx.tokenFor('manager.one');
+    ctx.clock.now = new Date(ctx.clock.now.getTime() + 60_000);
+    await ctx.tokenFor('owner.one');
+    expect((await ctx.app.inject({ method: 'GET', url: '/api/users/sessions' })).statusCode).toBe(401);
+    expect((await ctx.app.inject({ method: 'GET', url: '/api/users/sessions', headers: manager })).statusCode).toBe(403);
+    const response = await ctx.app.inject({ method: 'GET', url: '/api/users/sessions', headers: ctx.ownerAuth });
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['cache-control']).toBe('no-store');
+    const { sessions } = response.json() as { sessions: { user: { display_name: string }; current: boolean }[] };
+    expect(sessions.map(row => [row.user.display_name, row.current])).toEqual([['Bilal', false], ['Zara Owner', true], ['Zara Owner', false]]);
+    expect(response.body).not.toMatch(/hash|token|password/i);
   });
 });
 

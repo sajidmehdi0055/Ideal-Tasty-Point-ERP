@@ -6,7 +6,6 @@ import { formatDate, formatQuantity, formatTime, isValidCalendarDate, karachiTod
 import { useDebouncedValue } from '../../../lib/paging';
 import { listItemCategories } from '../../catalog-settings/categories/api';
 import type { Item } from '../../items/types';
-import { formatMoney } from '../../pos/money';
 import { listLocations } from '../api';
 import { ToolbarSelect } from '../components/ToolbarSelect';
 import { ItemPicker } from '../ledger/ItemPicker';
@@ -14,7 +13,7 @@ import { LocationFilter } from '../ledger/LocationFilter';
 import type { StockLocation } from '../types';
 import { downloadDailyMovementCsv, downloadDayMovementCsv, getDailyMovement, getDayMovement } from './api';
 import { periodDays, PERIODS, type Period } from './periods';
-import { DAILY_MOVEMENT_PATH, DAY_MOVEMENT_PATH, describeReportError, PrintTable, ReportActions, ReportTabs, useCanOpenReport, type PrintColumn } from './shared';
+import { DAILY_MOVEMENT_PATH, DAY_MOVEMENT_PATH, describeReportError, formatSignedMoney, PrintTable, ReportActions, ReportTabs, useCanOpenReport, type PrintColumn } from './shared';
 import type {
   DailyMovementFilters, DailyMovementGroup, DailyMovementReport, DailyMovementRow, DayMovementFilters, DayMovementReport, DayMovementRow, DayState,
   StockReportColumn,
@@ -67,7 +66,7 @@ const shownColumns = (rows: { quantity: Record<StockReportColumn, string> }[]) =
   MOVE_COLUMNS.filter(column => rows.some(row => column.value(row.quantity) !== 0));
 
 const quantityText = (value: number | string, zeroAsDash = true) => (zeroAsDash && Number(value) === 0 ? '–' : formatQuantity(value).text);
-const moneyText = (value: string | null) => (value === null ? 'Rate nahi' : formatMoney(value));
+const moneyText = (value: string | null) => (value === null ? 'Rate nahi' : formatSignedMoney(value));
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 /** "14 Dec Sun" (a calendar day, Karachi). */
 function dayLabel(day: string): { date: string; weekday: string } {
@@ -406,7 +405,7 @@ function DayItemsScreen() {
                 label="Day movement print"
                 columns={printColumns}
                 rows={live.report.rows}
-                total={['Kul Rs', ...printColumns.slice(1, -1).map(() => ''), formatMoney(live.report.totals.closing_value)]}
+                total={['Kul Rs', ...printColumns.slice(1, -1).map(() => ''), formatSignedMoney(live.report.totals.closing_value)]}
               />
             ) : null,
           }}
@@ -510,7 +509,7 @@ function DayItemsTable({ report, columns }: { report: DayMovementReport; columns
                 Kul Rs
               </th>
               <td colSpan={columns.length + 2} />
-              <td className="px-3 py-2.5 text-right">{formatMoney(report.totals.closing_value)}</td>
+              <td className="px-3 py-2.5 text-right">{formatSignedMoney(report.totals.closing_value)}</td>
             </tr>
           </tfoot>
         </table>

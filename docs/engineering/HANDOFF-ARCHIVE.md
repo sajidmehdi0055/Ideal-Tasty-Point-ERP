@@ -1,5 +1,124 @@
 # Handoff Archive
 
+## Mahir slice 7.1 custom roles — fast-forwarded to main f086473
+
+Date: 2026-12-23. Chat "7", branch `feat/mahir-7.1-custom-roles` (pushed by chat 7 with the owner's OK), head f0864738 on main ad68d2f4 (main had not moved since the final re-check). Authority: ERP-ROADMAP 4a Phase 7, owner PKQ-177; design OK and answers PKQ-178. Merge by the Master on the owner's "7.1 merge karna hai" (2026-12-23 13:57).
+
+## What
+
+- Contract `docs/engineering/mahir-7.1-custom-roles-contract.md` (Architect); screen list `docs/requirements/mahir-parity/7-user-rights.md`; migration 202612310410_identity_custom_roles.sql; 70 files.
+
+## Verification and review
+
+- As recorded by chat "7" (Project doc `claude/PHASE-7-USER-RIGHTS-BRIEF.md`, State): first-pass QA and Security PASS WITH NOTES on 75f6b426, fixed; final re-check on 3b65e5ff QA FAIL (older migration tests, End-session deadlock, cut headings), fixed; re-check on f0864738: QA and Security PASS WITH NOTES, full suites green (backend unit 1590, integration 1316, frontend 2180; PostgreSQL 16, not 17). Reviewers are Claude (same provider). The Master checked: fast-forward from main, no governance file, no dependency change, only test passwords in tests.
+
+## Notes / later
+
+- Follow-up (MINOR, side effect of the lock order): an Owner-password supplier-payment approval racing a password reset or sign-out of the person entering it can deadlock now and then (one side 500 and rolls back). Older: logout against "sign out everywhere" or a password reset, same. Suggested: retry on 40P01.
+- Migration number 202612310410 is also used by 4.4 Part C (not on main): chat "4" renumbers and re-runs the full suites. PKQ-178 stayed with 7.1; 8.1 took PKQ-179.
+- 7.2 (who can do what, display-only) next on `feat/mahir-7.2-who-can-do-what`: bring main in, full suites, then merge.
+
+## Mahir slice 4.4 supplier ledger, Parts A and B — fast-forwarded to main 6af72de
+
+Date: 2026-12-22. Chat "4": branch `feat/mahir-4.4-supplier-ledger` (screen list 078e940 → design → owner answers → contract and build, Part A head 28a685b2) and `feat/mahir-4.4b-price-list` on top (Part B, head f52e0640). Bundle `Claude outputs/mahir-4.4b-price-list.bundle` fetched by the Master; main 95196a6 (6.2, 6.4) merged in at 6af72de (one conflict, ItemPicker props `placeholder` + `label` both kept). Branch pushed. Authority: ERP-ROADMAP 4a Phase 4; owner OK 2026-12-21 00:05; owner "git pr push kr do" 2026-12-22 14:55. Merge by the Master under AGENTS.md.
+
+## What
+
+- Contracts: `docs/engineering/mahir-4.4-supplier-ledger-contract.md` (section 11 build and review record) and `mahir-4.4b-price-list-contract.md` (section 9). Migrations 202612310390 and 202612310400.
+
+## Verification and review
+
+- Part A: separate QA and Security review, fixes, re-check PASS, full suites green on e0c2372b. Part B: combined review (on top of reviewed Part A) and re-check PASS WITH NOTES, full suites green on 5b866fd7.
+- Merge head 6af72de: combined QA + Security re-check limited to the merge, full suites: backend unit 1557 passed, integration 1295/1295 (second run; first run had two Down/Up migration tests time out at 15 s while the frontend suite ran beside it), frontend 2144 passed; typecheck, lint, build clean; no dev-identity in dist; db:reference --check clean; test declarations add up across the merge; Accountant has no stock.view / item.cost.view / recipe.view, so no 6.x report. PASS WITH NOTES. Reviewers are Claude (same provider).
+
+## Notes / later
+
+- MINOR: `backend/tests/integration/stock-count-postgres.test.ts:780` and `kitchen-s2-postgres.test.ts:1077` migrate the whole database down and up inside a 15 s test limit (14.8 s alone); every new migration makes them slower. Give them a longer limit or move the migrate into a hook.
+- Part C (repeating order → draft PO, PKQ-161) and slice 4.5 continue in chat "4" from main 6af72de.
+
+## Mahir slice 6.4 Ingredient usage and Recipe mein kahan — fast-forwarded to main 8ebe91c
+
+Date: 2026-12-21 (night, owner instruction PKQ-170: design per Mahir without waiting for an OK; merge and push after review). Branch `feat/mahir-6.4-ingredient-usage`: design https://claude.ai/artifact/MAXHuhgaY6EL1TcRYVyCpd → Architect contract ceb03ff (reads POS data only through `pos_menu_recipe_target`) → open questions PKQ-171..176 with DEFAULTs (3c1f80a) → build 017337f → Master: dish rows at most 31 days for speed (327cb25) → main merged c104d94 → combined review FAIL (stale ERROR-CODES.md) → fixes 8ebe91c → re-check PASS.
+
+## What
+
+- Backend: GET /api/inventory/reports/ingredient-usage (+ /export.csv) per kitchen: aaya (net), recipe se laga (sales and batch making), zaya, ginti ka farq (count part), bacha / kami = closing − opening, Rs; per dish rows from the stored sale consumption and recipe version (at most 31 days); GET /api/inventory/reports/ingredient-where-used (+ /export.csv): recipes in force using an item and how many sold (recipe.view). recipe-sql.ts recipesUsingItem; shared range helper.
+- Frontend: Stock reports tabs "Ingredient usage" and "Recipe mein kahan"; shared formatSignedMoney (negative Rs grouped) also used by the 6.2 Stock report; ItemPicker optional label.
+- Docs: contract docs/engineering/mahir-6.4-ingredient-usage-contract.md; screen list 6.4; PKQ-171..176 (OPEN, DEFAULT built); ERROR-CODES.md regenerated.
+
+## Verification and review
+
+Combined QA + Security reviewer (Claude, same provider) on c104d94: numbers on a random ledger with real POS sales, take-backs, two recipe versions, add-on sharing, batch, counts and transfers all matched; security (permissions, Kitchen scope, other branch, strict queries, limits, CSV guard, POS read only through the allowed view) passed; one BLOCKER (stale generated doc) and 3 MINOR. Fixes re-checked PASS on 8ebe91c with full suites: backend unit 1540, integration 1266; frontend 2091; typecheck, lint, build; dev identity absent. PostgreSQL 16, not 17.
+
+## Notes / later
+
+- Speed with a year of sales: report without dishes 31 days ~0.4 s, 366 days ~2.2 s; with dishes 31 days 2.6–4.7 s on the loaded build machine. A longer dish range needs an index on the ledger-to-sale link (migration, later slice if wanted).
+- The order type of each sale is not shown (needs a POS view = migration; PKQ-174). "Is arse mein bike" for an order-type-limited recipe line also counts sales whose order type skipped that line.
+- StockValuePage still uses formatMoney (no negative values expected there).
+- Next (PKQ-170): 6.7 Purchase reports (review passed with notes, re-check after this merge); 6.3 Daily movement reviewed, not merged (owner looks); 6.5 design and questions PKQ-181..184 only.
+
+## Mahir slice 6.2 Stock report — fast-forwarded to main 4aad873
+
+Date: 2026-12-21. Branch `feat/mahir-6.2-stock-report`: design https://claude.ai/artifact/UpDGA7nWte43UepVrUPET3 → owner OK PKQ-169 ("ok next") → contract + build → combined review PASS WITH NOTES on 47ea5b2 → fixes 4aad873 (transfers net out across locations, paisa note, header alignment; PKQ-170 recorded). Authority: ERP-ROADMAP 4a Phase 6; small display-only slice (AGENTS.md Lean slice rules); merge and push by owner night instruction PKQ-170.
+
+## What
+
+- Backend: GET /api/inventory/reports/stock-report (+ /export.csv): opening, 10 in/out columns by ledger type, closing; item or item-and-location view; Rs at the range-end average (else default price); calendar days Asia/Karachi, at most 366; stock.view + item.cost.view; Kitchen scope. Helpers averageAtSql / inTransitSql shared with Stock value.
+- Frontend: Stock reports → "Stock report" tab (grouped columns, Miqdar / Rs, Sirf closing, totals, CSV, Print / PDF).
+- Docs: contract docs/engineering/mahir-6.2-stock-report-contract.md; screen list 6.2; PKQ-169, PKQ-170.
+
+## Verification and review
+
+One combined QA + Security reviewer (Claude, same provider): random-ledger probe (646 rows against an independent calculation; identity in every view; item closing equals Stock value), re-check of the fixes PASS on 4aad873; full suites on 4aad873: backend unit 1535, integration 1255, frontend 2082; typecheck, lint, build; dev identity absent from dist. PostgreSQL 16 in the cloud, not 17. Speed with a year of rows not measured for this report.
+
+## Notes / later
+
+- For a Kitchen login in the item view, netting also cancels transfers with locations outside its kitchen set (identity still holds).
+- STOCK_REPORT_TYPES is a separate list from the SQL columns (a unit test checks it covers every ledger type).
+- Rs row identity may differ by up to a few paisa (each cell rounded; page note says so).
+- Next in chat "6" (PKQ-170): 6.4 Ingredient usage and 6.7 Purchase reports (merge after review), 6.3 Daily movement (two reviewers, not merged), 6.5 design and questions only.
+
+## Mahir slice 6.1 stock reports — fast-forwarded to main 1236eb4
+
+Date: 2026-12-21. Branch `feat/mahir-6.1-stock-value`: screen list 14e9afc → design https://claude.ai/artifact/NBZV2RhyzRr79LJqYwYE4w → owner OK (PKQ-164) → contract + backend f25c59b + frontend 5b9db84 → main (lean slice rules) merged b44040f → review fixes e6ac7fc → main 546bc86 merged 1236eb4 (tree identical to e6ac7fc). Authority: ERP-ROADMAP 4a Phase 6; small display-only slice (AGENTS.md Lean slice rules).
+
+## What
+
+- Backend: GET /api/inventory/reports/stock-value (+ /export.csv), /reports/cost-history (+ /export.csv, /users); domain/stock-reports.ts, persistence/pg-stock-report-repository.ts, application/stock-report-service.ts, api/stock-report-routes.ts; cost-history-sql.ts shared with the per-item history (now names returns).
+- Frontend: features/stock/reports (StockReportsPage, StockValuePage, CostHistoryPage, periods, shared print/CSV); sidebar "Stock reports" (item.cost.view, not for Kitchen).
+- Docs: screen list docs/requirements/mahir-parity/6-inventory-reports.md; PKQ-164; ERROR-CODES.md (STOCK_REPORT_TOO_LARGE).
+
+## Verification and review
+
+One combined QA + Security reviewer (Claude, same provider): PASS WITH NOTES on b44040f (own probes: random ledger of ~210 operations, 23 as-of days against an independent calculation; screens against the design in Chrome); fixes re-checked PASS on e6ac7fc; full suites on 1236eb4: backend unit 1533, integration 1252, frontend 2079, typecheck, lint, build — PASS. PostgreSQL 16 in the cloud, not 17. Speed: 1 million ledger rows, Stock value 0.4–0.6 s.
+
+## Notes / later
+
+- "Stock before" in the history is a whole-branch figure, also for a Kitchen login given item.cost.view (as the 4.1 per-item history).
+- Days before an item's first cost row use today's default price (contract D-5).
+- Next in chat "6": slice 6.2 Stock report (design approved 2026-12-21, "ok next"), branch feat/mahir-6.2-stock-report.
+
+## Mahir slice 4.3 purchase demand, PO and purchase return — fast-forwarded to main 67a985a
+
+Date: 2026-12-20. Branch `feat/mahir-4.3-purchase-demand-return` (+ `-fe`): screen list 2be0da3 → design boards → PKQ-140..145 → contract 0af029f → "ok start" → backend bf5936d + frontend f09c4a4 → integration 4240738 → main merge + renumber 0350 → 0370 ad2b4c7 → PKQ-147 → review fixes e3810c5 → PKQ-148 67a985a. Authority: ERP-ROADMAP 4a Phase 4; owner "ok start" 2026-12-20 09:44 PKT; main push approved on the card 15:52 PKT. Merge under AGENTS.md by the Master.
+
+## What
+
+- Backend: migration 202612310370_inventory_purchase_demand_return.sql (purchase_demand, _line, _cancel, _line_rejection, _order_link, progress view, purchase_return, _line, audit tables; insert-only; Down refuses with data); demand and return domain / persistence / routes; PO lines accept demand_line_ids and the PO view has demand_links; item-cost.ts applyItemCostChange; bills gain returned_value / net_balance, receipt lines returned_pack_quantity.
+- Frontend: features/stock/purchase-demands and purchase-returns; PurchaseOrderFormDialog `draft` carries demand lines (last_pack prefill); shared ReasonPrompt; ReorderPage "Make demand"; ReceiptDetailDialog "Return goods"; PurchaseBillsPage Returned / Net baqaya; purchase.return shown fixed "Sirf Owner aur Manager" in role and user permission editors.
+
+## Verification and review
+
+Separate QA (PASS WITH NOTES; probes: remainder over 6 uneven parts sums exactly, parallel returns never below zero, average after return, Store Keeper 403; 6 of 7 mutations caught) and Security (FAIL on one process MAJOR: PKQ-148 not recorded; no code defect) on 2fd060c → fixes e3810c5 (remainder and no-bill tests, NUMERIC demand checks, permission UI) → combined re-check PASS WITH NOTES → PKQ-148 answered → comment-only re-check PASS on 67a985a. Final: backend unit 1533, integration 1240 (serial), frontend 2062; typecheck, lint, build, db:reference clean. Reviewers are Claude (same provider).
+
+## Notes / later
+
+- frontend permissions/types.ts mirrors backend OWNER_MANAGER_ONLY_CODES (could drift; server still refuses). Later: permission catalog flags these codes.
+- PO view returns demand_links (DM numbers) also to po.view users without purchase.demand.view.
+- A bill's payment_status does not change after returns; net_balance does (4.4 supplier ledger to settle).
+- No live topic for demands / returns yet (screens refresh after own actions).
+- Next stock slice: 4.4 supplier balance, statement, payment, price list, comparison, standing orders (money, two reviewers).
+
 ## Mahir slice 3.6c add-on prices in price groups — fast-forwarded to main 622f500c
 
 Date: 2026-12-20. Branch `feat/mahir-3-menu`: PKQ-135 answered 04:38 UTC → build 395d68b6 → main (install bundle-verify fix) merged in 622f500c. Authority: ERP-ROADMAP 4a Phase 3; owner answer PKQ-135. Merge under AGENTS.md by the Master.

@@ -40,6 +40,13 @@ const REQUIRES: Readonly<Record<string, readonly string[]>> = {
   'purchase.demand.view': ['item.view', 'location.view'],
   'purchase.demand.create': ['purchase.demand.view'],
   'purchase.return': ['receipt.view', 'purchase.view'],
+  // Mahir 4.4 (mahir-4.4-supplier-ledger-contract.md 6).
+  'supplier.payment.clear': ['supplier.payment.view'],
+  'supplier.payment.reverse': ['supplier.payment.view'],
+  'supplier.balance.total': ['supplier.payment.record'],
+  // Mahir 4.4 Part B (mahir-4.4b-price-list-contract.md 6).
+  'supplier.price.view': ['purchase.view'],
+  'supplier.price.manage': ['supplier.price.view'],
   'location.manage': ['location.view'],
   'stock.view': ['location.view', 'item.view'],
   'stock.opening': ['stock.view'],
@@ -103,7 +110,7 @@ const REQUIRES: Readonly<Record<string, readonly string[]>> = {
   'pos.refund.request': ['pos.order.view'],
   'pos.refund.approve': ['pos.order.view'],
   'pos.rider.writeoff': ['pos.rider.view'],
-  'pos.report.view': ['pos.order.view'],
+  // pos.report.view requires nothing since Mahir 4.4 (contract 6, PKQ-165): the Accountant sees the day report without the POS orders.
   'pos.writeoff.alert': ['pos.rider.view'],
   'pos.refund.cash_alert': ['pos.order.view'],
 };
@@ -133,6 +140,18 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = Object.freeze
   p('Purchase demands', 'purchase.demand.view', 'List and open purchase demands'),
   p('Purchase demands', 'purchase.demand.create', 'Write a purchase demand; cancel own demand while nothing is ordered or rejected'),
   p('Purchase returns', 'purchase.return', 'Return goods of a receipt to the supplier (works only for Owner and Manager logins)'),
+  // Mahir 4.4 (contract 6; PKQ-155, PKQ-159, PKQ-163, PKQ-165, PKQ-166): the last two are Owner-only, never grantable.
+  p('Supplier payments', 'supplier.payment.record', 'Write a supplier payment (the Owner approves it); see own payments'),
+  p('Supplier payments', 'supplier.payment.view', 'See all supplier payments, with CSV'),
+  p('Supplier payments', 'supplier.payment.clear', 'Mark a supplier cheque cleared or bounced'),
+  p('Supplier payments', 'supplier.payment.reverse', 'Ask for the reversal of a supplier payment (the Owner approves it)'),
+  p('Supplier payments', 'supplier.balance.total', "See a supplier's total balance in the payment form (no details)"),
+  p('Supplier payments', 'supplier.balance.view', 'See supplier balances and statements, with CSV'),
+  p('Supplier payments', 'supplier.payment.approve', 'Approve or reject supplier payments and reversals', true),
+  p('Supplier payments', 'supplier.opening.manage', "Enter and correct a supplier's opening balance", true),
+  // Mahir 4.4 Part B (contract 6, PKQ-160): .manage works only for Owner and Manager logins (as purchase.return).
+  p('Price list', 'supplier.price.view', 'See the price list and the agreed rate in PO, receiving and rate comparison'),
+  p('Price list', 'supplier.price.manage', 'Set, change and stop an agreed rate (works only for Owner and Manager logins)'),
   p('Locations', 'location.view', 'List stock locations'),
   p('Locations', 'location.manage', 'Create and edit locations (not active status)'),
   p('Locations', 'location.deactivate', "Change a location's active status", true),
@@ -227,15 +246,16 @@ const KNOWN_CODES: ReadonlySet<string> = new Set(ALL_PERMISSION_CODES);
  * Mahir 4.3 O-14 (PKQ-145 "Sirf Owner aur Manager"): codes only an Owner or a Manager can ever hold. Seeded to the
  * Manager; the matrix refuses them for another role and a GRANT override for another role's user (400
  * MANAGER_ONLY_PERMISSION); effectivePermissions drops them for every other role, whatever is stored. The database
- * repeats the rule (purchase_return.created_role). To make one an ordinary grantable code, remove it from this list.
+ * repeats the rule (purchase_return.created_role, supplier_price.created_role). To make one an ordinary grantable code,
+ * remove it from this list.
  */
-export const OWNER_MANAGER_ONLY_CODES: ReadonlySet<string> = new Set(['purchase.return']);
+export const OWNER_MANAGER_ONLY_CODES: ReadonlySet<string> = new Set(['purchase.return', 'supplier.price.manage']);
 
 export function isOwnerManagerOnly(code: string): boolean {
   return OWNER_MANAGER_ONLY_CODES.has(code);
 }
 
-export const EDITABLE_ROLES = ['MANAGER', 'STORE_KEEPER', 'KITCHEN', 'CASHIER', 'STATION'] as const;
+export const EDITABLE_ROLES = ['MANAGER', 'STORE_KEEPER', 'KITCHEN', 'CASHIER', 'ACCOUNTANT', 'STATION'] as const;
 export type EditableRole = typeof EDITABLE_ROLES[number];
 export const OVERRIDE_EFFECTS = ['GRANT', 'DENY'] as const;
 export type OverrideEffect = typeof OVERRIDE_EFFECTS[number];
@@ -341,12 +361,27 @@ export const STORE_KEEPER_STARTING_CODES: readonly string[] = Object.freeze(
  * riders (view), hand-over, rider receipt and the delivery charge change.
  */
 export const CASHIER_STARTING_CODES: readonly string[] = Object.freeze([
+  // Mahir 4.4 (contract 6, PKQ-155, PKQ-166; seeded by 202612310390).
+  'supplier.payment.record', 'supplier.balance.total',
   'menu.view', 'pos.order.view', 'pos.order.create', 'pos.order.done', 'pos.day.manage',
   'pos.shift.own', 'pos.cash.inout', 'pos.payment.take', 'pos.payment.credit', 'pos.bill.reprint',
   'customer.view', 'customer.credit.collect',
   // POS-5 (pos-5-contract.md 4.1, PKQ-10: a Cashier always asks; seeded by 202612200010).
   'pos.discount.request', 'pos.cancel.request', 'pos.refund.request',
   'pos.rider.view', 'pos.delivery.handover', 'pos.rider.receive', 'pos.delivery.charge.edit',
+]);
+
+/**
+ * Accountant starting permissions (Mahir 4.4, contract 6, PKQ-162, PKQ-163, PKQ-165; seeded by migration
+ * 202612310390_inventory_supplier_ledger): the supplier ledger, and the view codes that the bills, returns, purchase
+ * rates and day report pages require. No write code of another module, no item.cost.view, no pos.order.view.
+ */
+export const ACCOUNTANT_STARTING_CODES: readonly string[] = Object.freeze([
+  'supplier.payment.record', 'supplier.payment.view', 'supplier.payment.clear', 'supplier.payment.reverse', 'supplier.balance.total',
+  'supplier.balance.view', 'item.view', 'uom.view', 'brand.view', 'pack_variant.view', 'supplier.view', 'location.view', 'purchase.view',
+  'receipt.view', 'pos.report.view',
+  // Mahir 4.4 Part B (contract 6; seeded by 202612310400).
+  'supplier.price.view',
 ]);
 
 /** Department screen starting permissions (ADR-0023 D-01; seeded by 202612130010): the two kds.* codes. */
@@ -360,7 +395,7 @@ export function isStationCode(code: string): boolean {
 /**
  * Starting values (ADR-0015, ADR-0019): Owner everything, Manager every
  * grantable code, Store Keeper STORE_KEEPER_STARTING_CODES (OQ-5), Kitchen
- * KITCHEN_STARTING_CODES, Cashier CASHIER_STARTING_CODES, Station
+ * KITCHEN_STARTING_CODES, Cashier CASHIER_STARTING_CODES, Accountant ACCOUNTANT_STARTING_CODES (Mahir 4.4), Station
  * STATION_STARTING_CODES (POS-2); the retired PURCHASER role none. Never applied implicitly at request time
  * (contexts without permissions get none); tests use it explicitly to build contexts.
  */
@@ -370,6 +405,7 @@ export function defaultRolePermissions(role: string): readonly string[] {
   if (role === 'KITCHEN') return closeUnderRequirements(KITCHEN_STARTING_CODES);
   if (role === 'STORE_KEEPER') return closeUnderRequirements(STORE_KEEPER_STARTING_CODES);
   if (role === 'CASHIER') return closeUnderRequirements(CASHIER_STARTING_CODES);
+  if (role === 'ACCOUNTANT') return closeUnderRequirements(ACCOUNTANT_STARTING_CODES);
   if (role === 'STATION') return closeUnderRequirements(STATION_STARTING_CODES);
   return [];
 }

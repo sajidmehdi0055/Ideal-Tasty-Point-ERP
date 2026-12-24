@@ -20,7 +20,7 @@ export function fakeUser(role: Role = 'OWNER', overrides: Partial<CurrentUser> =
     username: role.toLowerCase().replace('_', '.'),
     display_name: {
       OWNER: 'Imran Ahmed', MANAGER: 'Bilal Khan', STORE_KEEPER: 'Asad Ali', KITCHEN: 'Upper Kitchen Login',
-      CASHIER: 'Sana Riaz', STATION: 'Pizza Screen', PURCHASER: 'Aslam Purchaser',
+      CASHIER: 'Sana Riaz', ACCOUNTANT: 'Hina Malik', STATION: 'Pizza Screen', PURCHASER: 'Aslam Purchaser',
     }[role],
     role,
     branch_id: 'branch-main',

@@ -15,6 +15,8 @@ import { PgPackVariantRepository } from '../../../src/inventory/persistence/pg-p
 import { PgPurchaseOrderRepository } from '../../../src/inventory/persistence/pg-purchase-order-repository.js';
 import { PgPurchaseDemandRepository } from '../../../src/inventory/persistence/pg-purchase-demand-repository.js';
 import { PgPurchaseReturnRepository } from '../../../src/inventory/persistence/pg-purchase-return-repository.js';
+import { PgSupplierLedgerRepository } from '../../../src/inventory/persistence/pg-supplier-ledger-repository.js';
+import { PgSupplierPriceRepository } from '../../../src/inventory/persistence/pg-supplier-price-repository.js';
 import { PgPurchaseRecordRepository } from '../../../src/inventory/persistence/pg-purchase-record-repository.js';
 import { PgRequisitionRepository } from '../../../src/inventory/persistence/pg-requisition-repository.js';
 import { PgRecipeRepository } from '../../../src/inventory/persistence/pg-recipe-repository.js';
@@ -75,6 +77,8 @@ export function createHarness(prefix: string, options: {
     purchaseBillRepository: new PgPurchaseBillRepository(runtime), ...(options.billFiles ? { billFiles: options.billFiles } : {}),
     purchaseOrderRepository: new PgPurchaseOrderRepository(runtime),
     purchaseDemandRepository: new PgPurchaseDemandRepository(runtime), purchaseReturnRepository: new PgPurchaseReturnRepository(runtime),
+    supplierLedgerRepository: new PgSupplierLedgerRepository(runtime),
+    supplierPriceRepository: new PgSupplierPriceRepository(runtime),
     stockTransferRepository: new PgStockTransferRepository(runtime),
     requisitionRepository: new PgRequisitionRepository(runtime), stockCountRepository: new PgStockCountRepository(runtime),
     recipeRepository: new PgRecipeRepository(runtime), productionRepository: new PgProductionRepository(runtime),
@@ -96,8 +100,8 @@ export function createHarness(prefix: string, options: {
   const users: Record<string, User> = {};
 
   async function contextOf(id: string): Promise<AuthContext> {
-    const user = (await admin.query('SELECT id, role, branch_id, kitchen_location_id, pos_department_id FROM app_user WHERE id = $1', [id])).rows[0];
-    const grants = await identityRepository.findPermissionGrants(id, user.role);
+    const user = (await admin.query('SELECT id, role, branch_id, kitchen_location_id, pos_department_id, custom_role_id FROM app_user WHERE id = $1', [id])).rows[0];
+    const grants = await identityRepository.findPermissionGrants(user);
     return {
       userId: user.id, role: user.role, branchId: user.branch_id, kitchenLocationId: user.kitchen_location_id, posDepartmentId: user.pos_department_id,
       permissions: new Set(effectivePermissions(user.role, grants.rolePermissions, grants.overrides)),

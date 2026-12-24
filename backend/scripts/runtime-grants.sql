@@ -611,9 +611,41 @@ GRANT INSERT (id, purchase_return_id, branch_id, line_no, goods_receipt_line_id,
 GRANT INSERT (id, purchase_demand_id, branch_id, actor_id, action, demand_line_id, after_data) ON purchase_demand_audit TO :"runtime_role";
 GRANT INSERT (id, purchase_return_id, branch_id, actor_id, action, after_data) ON purchase_return_audit TO :"runtime_role";
 GRANT INSERT (purchase_return_line_id) ON item_cost_history TO :"runtime_role";
--- Mahir parity slice 6.3 (migration 202612310400_inventory_stock_day_snapshot,
+-- Mahir parity slice 4.4 Part A (migration 202612310390_inventory_supplier_ledger,
+-- docs/engineering/mahir-4.4-supplier-ledger-contract.md 4). Payments, reversals, decisions, cheque events and opening
+-- balances are insert-only. Stamped by triggers (no grant): bank_name, payment_date, supplier_id (reversal, decision,
+-- cheque event), version_no, created_role, created_at. supplier_ledger_audit is written by the database (no grant).
+-- No UPDATE, DELETE or TRUNCATE on any 4.4 table.
+GRANT SELECT ON supplier_payment, supplier_payment_reversal, supplier_payment_decision, supplier_cheque_event, supplier_opening_balance,
+  supplier_payment_state, supplier_ledger_line, pos_bank_account_read TO :"runtime_role";
+GRANT INSERT (id, branch_id, payment_number, direction, supplier_id, amount, method, bank_method_id, reference, note, created_by, request_key,
+  request_hash) ON supplier_payment TO :"runtime_role";
+GRANT INSERT (id, branch_id, payment_id, reason, created_by, request_key, request_hash) ON supplier_payment_reversal TO :"runtime_role";
+GRANT INSERT (id, branch_id, payment_id, reversal_id, decision, reason, via_password, created_by, request_key, request_hash)
+  ON supplier_payment_decision TO :"runtime_role";
+GRANT INSERT (id, branch_id, payment_id, purchase_bill_id, outcome, reason, created_by, request_key, request_hash)
+  ON supplier_cheque_event TO :"runtime_role";
+GRANT INSERT (id, branch_id, supplier_id, amount, as_of_date, note, reason, created_by, request_key, request_hash)
+  ON supplier_opening_balance TO :"runtime_role";
+-- Mahir parity slice 4.4 Part B (migration 202612310400_inventory_supplier_price_list,
+-- docs/engineering/mahir-4.4b-price-list-contract.md 4). Agreed rate versions are insert-only. Stamped by the guard
+-- (no grant): item_id, created_role, created_at. supplier_price_audit is written by the database (no grant).
+-- No UPDATE, DELETE or TRUNCATE.
+GRANT SELECT ON supplier_price, supplier_price_period TO :"runtime_role";
+GRANT INSERT (id, branch_id, supplier_id, pack_variant_id, version_no, rate, start_date, note, created_by, request_key, request_hash)
+  ON supplier_price TO :"runtime_role";
+-- Mahir parity slice 7.1 (migration 202612310410_identity_custom_roles, docs/engineering/mahir-7.1-custom-roles-contract.md 2).
+-- Custom roles are never deleted; DELETE is granted on their list only (rows are replaced like role_permission, always with a
+-- PERMISSIONS_CHANGED row). base_role and created_* are never updatable (also refused by the guard). No TRUNCATE.
+GRANT SELECT ON custom_role, custom_role_permission, role_permission_change TO :"runtime_role";
+GRANT INSERT (id, name, description, base_role, created_by, updated_by), UPDATE (name, description, active, updated_at, updated_by)
+  ON custom_role TO :"runtime_role";
+GRANT INSERT (custom_role_id, permission_code, granted_at, granted_by), DELETE ON custom_role_permission TO :"runtime_role";
+GRANT INSERT (role, changed_at, changed_by), UPDATE (changed_at, changed_by) ON role_permission_change TO :"runtime_role";
+GRANT INSERT (custom_role_id), UPDATE (custom_role_id) ON app_user TO :"runtime_role";
+-- Mahir parity slice 6.3 (migration 202612310440_inventory_stock_day_snapshot,
 -- docs/engineering/mahir-6.3-daily-movement-contract.md 3.1). The day-end snapshot is derived data written only by
 -- the SECURITY DEFINER refresh: SELECT on both tables, no INSERT, UPDATE, DELETE or TRUNCATE; EXECUTE on the refresh
--- only (not on inventory_stock_snapshot_diff or inventory_stock_snapshot_settled).
+-- only (not on inventory_stock_snapshot_diff, inventory_stock_snapshot_settled or inventory_stock_snapshot_rebuild_from).
 GRANT SELECT ON stock_snapshot_day, stock_day_snapshot TO :"runtime_role";
 GRANT EXECUTE ON FUNCTION inventory_stock_snapshot_refresh(text, integer) TO :"runtime_role";

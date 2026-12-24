@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="ur-Latn">
+<head>
+<meta charset="utf-8">
+<title>Purana baqaya aur Purchase bills</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#3346d3}a:hover{color:#2a3bb8}
+[data-theme=light]{--app:#f6f7fb;--surf:#fff;--sunk:#fafbfd;--ink:#0f172a;--ink2:#475569;--mut:#5f6b7e;--line:#e6e9f0;--line2:#cfd5e0;--act:#3346d3;--actbg:#eef2ff;--acttx:#3346d3;--okbg:#e3f6ec;--ok:#0b7a4b;--wbg:#fff2dc;--w:#8f5200;--dbg:#fde8e8;--d:#b3232a}
+[data-theme=dark]{--app:#0d1017;--surf:#151a24;--sunk:#121721;--ink:#e7eaf2;--ink2:#b4bccb;--mut:#98a2b5;--line:#252c3a;--line2:#343c4d;--act:#5566f0;--actbg:#1e2547;--acttx:#aab6ff;--okbg:#12332a;--ok:#5fd3a1;--wbg:#3a2a10;--w:#f2b95c;--dbg:#3b1a1f;--d:#ff9a9f}
+[data-theme=light]{color-scheme:light}[data-theme=dark]{color-scheme:dark}
+button,input,select{font-family:inherit}button{cursor:pointer}
+.f{height:44px;box-sizing:border-box;border:1px solid var(--line2);border-radius:9px;background:var(--surf);color:var(--ink);padding:0 12px;font-size:14px;font-weight:600;width:100%}
+.l{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:700;color:var(--ink2)}
+.t{border-collapse:separate;border-spacing:0;overflow:clip;font-variant-numeric:tabular-nums}
+.t th,.t td{border-bottom:1px solid var(--line);padding:11px 12px;font-size:14px;vertical-align:middle}
+.t thead th{background:var(--sunk);color:var(--mut);font-size:12.5px;font-weight:700;vertical-align:bottom}
+.t tbody tr:last-child>*{border-bottom:0}.t tfoot td,.t tfoot th{border-top:1px solid var(--line2);border-bottom:0;background:var(--sunk);font-weight:800}
+.n{color:var(--ink2);text-decoration:none;font-weight:600;font-size:14px;padding:10px 12px;border-radius:9px}
+</style>
+</helmet>
+<div data-theme="{{theme}}" style="min-height: 820px; box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: stretch; background: var(--app); color: var(--ink); font-family: Manrope, system-ui, sans-serif">
+<nav aria-label="Menu" style="flex: 1 0 200px; max-width: 100%; box-sizing: border-box; padding: 20px 12px; background: var(--surf); border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 4px"><span style="font-size: 15px; font-weight: 800; padding: 4px 12px 2px">Ideal Tasty Point</span><span style="font-size: 13px; color: var(--mut); padding: 0 12px 14px">Login: Owner</span><span style="font-size: 12.5px; font-weight: 700; color: var(--mut); padding: 4px 12px">Purchasing</span><a class="n" href="#">Suppliers</a><a class="n" href="Main.dc.html">Supplier balances</a><a class="n" href="Payments.dc.html">Supplier payments</a><a class="n" href="PriceList.dc.html">Price list</a><a class="n" href="Comparison.dc.html">Purchases &amp; Rates</a><a class="n" href="#">Purchase Orders</a><a class="n" href="Repeat.dc.html">Repeating orders</a><a class="n" href="Opening.dc.html" aria-current="page" style="background: var(--actbg); color: var(--acttx)">Purchase bills</a></nav>
+<main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 26px 28px 32px; display: flex; flex-direction: column; gap: 18px">
+<header style="display: flex; flex-wrap: wrap; gap: 14px; justify-content: space-between; align-items: flex-end"><div style="display: flex; flex-direction: column; gap: 4px"><h1 style="margin: 0; font-size: 26px; font-weight: 800; letter-spacing: -0.01em">Purana baqaya, aur Purchase bills mein tabdeeli</h1><p style="margin: 0; font-size: 15px; color: var(--ink2); max-width: 72ch">Software se pehle ka hisab ek dafa likha jata hai. Purchase bills ke alfaz is liye badlenge ke payment ab bill se nahi jurti.</p></div><div style="display: flex; flex-wrap: wrap; gap: 8px"></div></header>
+<div style="display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start"><section style="background: var(--surf); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; display: flex; flex-direction: column; gap: 14px; flex: 3 1 480px; min-width: 0; box-sizing: border-box"><h2 style="margin: 0; font-size: 17px; font-weight: 800">Purana baqaya: Al-Madina Dairy</h2><div style="display: flex; flex-wrap: wrap; gap: 12px"><label class="l" style="flex: 1 1 240px">Kis ne dena hai<select class="f"><option>Hum ne supplier ko dena hai</option><option>Supplier ne hamein dena hai</option></select></label><label class="l" style="flex: 1 1 140px">Raqam (Rs)<input class="f" type="text" value="42,000" placeholder=""></label><label class="l" style="flex: 1 1 160px">Kis tareekh tak ka<input class="f" type="date" value="2026-12-01" placeholder=""></label></div><label class="l" style="flex: none">Note<input class="f" type="text" value="" placeholder="Maslan: register ke mutabiq"></label><div style="display: flex; gap: 8px; justify-content: flex-end"><button type="button" style="min-height: 44px; padding: 0 15px; border-radius: 9px; border: 1px solid var(--line2); background: var(--surf); color: var(--ink); font-size: 14px; font-weight: 700; white-space: nowrap">Wapas</button><button type="button" style="min-height: 44px; padding: 0 15px; border-radius: 9px; border: 1px solid var(--act); background: var(--act); color: #fff; font-size: 14px; font-weight: 700; white-space: nowrap">Save karein</button></div></section><section style="background: var(--surf); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; display: flex; flex-direction: column; gap: 14px; flex: 2 1 320px; min-width: 0; box-sizing: border-box"><h2 style="margin: 0; font-size: 17px; font-weight: 800">Qaida</h2><p style="margin: 0; font-size: 14.5px; line-height: 1.55; color: var(--ink2)">Sirf Owner likhta hai, har supplier ka ek dafa. Statement ki pehli line yehi hoti hai.</p><p style="margin: 0; font-size: 14.5px; line-height: 1.55; color: var(--ink2)">Ghalti ho to sirf Owner theek karta hai, wajah likh kar. Purani raqam record mein rehti hai.</p><p style="margin: 0; font-size: 14.5px; line-height: 1.55; color: var(--ink2)">Bill wala system lagne se pehle ka receive kiya maal is mein khud nahi aata, woh raqam aap yahan shamil karein.</p></section></div><h2 style="margin: 4px 0 -6px; font-size: 17px; font-weight: 800">Purchase bills: pehle aur ab</h2><div style="overflow-x: auto; background: var(--surf); border: 1px solid var(--line); border-radius: 14px"><table class="t" aria-label="Purchase bills pehle aur ab" style="width: 100%; min-width: 760px"><thead><tr><th scope="col" style="width: 22%; text-align: left">Jagah</th><th scope="col" style="width: 34%; text-align: left">Pehle</th><th scope="col" style="width: 44%; text-align: left">Ab</th></tr></thead><tbody>
+<tr><th scope="row" style="text-align: left; font-weight: 700">Status column</th><td style="text-align: left">Unpaid / Partly / Paid</td><td style="text-align: left"><span style="display: flex; flex-wrap: wrap; gap: 8px"><span style="display: inline-block; white-space: nowrap; font-size: 12.5px; font-weight: 700; padding: 3px 9px; border-radius: 99px; background: var(--sunk); color: var(--mut); border: 1px solid var(--line2)">Us waqt kuch nahi diya</span><span style="display: inline-block; white-space: nowrap; font-size: 12.5px; font-weight: 700; padding: 3px 9px; border-radius: 99px; background: var(--sunk); color: var(--mut); border: 1px solid var(--line2)">Us waqt kuch diya</span><span style="display: inline-block; white-space: nowrap; font-size: 12.5px; font-weight: 700; padding: 3px 9px; border-radius: 99px; background: var(--sunk); color: var(--mut); border: 1px solid var(--line2)">Us waqt poora diya</span></span></td></tr>
+<tr><th scope="row" style="text-align: left; font-weight: 700">"Baqaya" aur "Net baqaya"</th><td style="text-align: left">Bill ka baqaya</td><td style="text-align: left">Column hat jate hain. "Maal lete waqt diya" rehta hai</td></tr>
+<tr><th scope="row" style="text-align: left; font-weight: 700">Tile "Suppliers ka baqaya"</th><td style="text-align: left">Sirf bills ka jor</td><td style="text-align: left">Supplier balances wala asli kul, dabane se wahi page khulta hai</td></tr>
+</tbody></table></div><p style="margin: 0; background: var(--actbg); color: var(--ink); border-radius: 10px; padding: 12px 14px; font-size: 14.5px; line-height: 1.5">Wajah: baad mein di gayi payment kisi bill par nahi lagti, is liye bill ko "Unpaid" dikhana ghalat hota.</p>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":false},"$preview":{"width":1440,"height":820}}'>
+class Component extends DCLogic {
+renderVals() { return { theme: this.props.dark ? 'dark' : 'light' }; }
+}
+</script>
+</body>
+</html>

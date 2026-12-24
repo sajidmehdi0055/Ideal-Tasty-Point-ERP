@@ -73,6 +73,11 @@ function SignedInApp() {
           />
 
           <Route path="/suppliers" element={<Screens.SuppliersPage />} />
+          {/* Mahir 4.4 (docs/engineering/mahir-4.4-supplier-ledger-contract.md 7). */}
+          <Route path="/supplier-balances" element={<Screens.SupplierBalancesPage />} />
+          <Route path="/supplier-balances/:supplierId" element={<Screens.SupplierStatementPage />} />
+          <Route path="/supplier-payments" element={<Screens.SupplierPaymentsPage />} />
+          <Route path="/price-list" element={<Screens.PriceListPage />} />
           <Route path="/purchases" element={<Screens.PurchasesPage />} />
           <Route path="/purchase-orders" element={<Screens.PurchaseOrdersPage />} />
           <Route path="/purchase-orders/:id" element={<Screens.PurchaseOrderDetailPage />} />
@@ -101,6 +106,8 @@ function SignedInApp() {
           <Route path="/stock/reports/value" element={<Screens.StockValuePage />} />
           <Route path="/stock/reports/cost-history" element={<Screens.CostHistoryPage />} />
           <Route path="/stock/reports/stock-report" element={<Screens.StockReportPage />} />
+          <Route path="/stock/reports/ingredient-usage" element={<Screens.IngredientUsagePage />} />
+          <Route path="/stock/reports/where-used" element={<Screens.WhereUsedPage />} />
           <Route path="/stock/reports/daily-movement" element={<Screens.DailyMovementPage />} />
           <Route path="/stock/reports/day-movement" element={<Screens.DayMovementPage />} />
           <Route path="/stock/wastage" element={<Screens.WastagePage />} />
@@ -112,6 +119,13 @@ function SignedInApp() {
           <Route path="/stock/purchase-returns" element={<Screens.PurchaseReturnsPage />} />
           <Route path="/admin/users" element={<Screens.UsersPage />} />
           <Route path="/admin/permissions" element={<Screens.RolesPermissionsPage />} />
+          {/* Mahir 7.1 (docs/engineering/mahir-7.1-custom-roles-contract.md 7): `:role` is "new", a built-in role code or a custom role id. */}
+          <Route path="/admin/permissions/compare" element={<Screens.CompareRolesPage />} />
+          {/* Mahir 7.2 (docs/engineering/mahir-7.2-who-can-do-what-contract.md 2). */}
+          <Route path="/admin/permissions/who" element={<Screens.WhoCanDoWhatPage />} />
+          <Route path="/admin/permissions/roles/:role" element={<Screens.RoleEditorPage />} />
+          {/* Mahir 7.3 (docs/engineering/mahir-7.3-devices-and-logins-contract.md 2). */}
+          <Route path="/admin/devices" element={<Screens.DevicesPage />} />
           <Route path="/admin/import" element={<Screens.DataImportPage />} />
 
           {/* POS-1 (docs/engineering/pos-1-contract.md 8.1): POS setup. */}
@@ -150,6 +164,10 @@ function SignedInApp() {
           {/* POS-5 (docs/engineering/pos-5-contract.md 14.1). */}
           <Route path="/pos/approvals" element={<Screens.PosApprovalsPage />} />
           <Route path="/pos/reports/day" element={<Screens.PosDayReportPage />} />
+          {/* Mahir 8.1 (docs/engineering/mahir-8.1-z-report-contract.md). */}
+          <Route path="/pos/reports/z" element={<Screens.PosZReportPage />} />
+          <Route path="/pos/reports/registers" element={<Screens.PosRegistersPage />} />
+          <Route path="/pos/reports/pack" element={<Screens.PosDayPackPage />} />
           <Route path="/kds" element={<Screens.KdsPage />} />
 
           <Route path="/notifications" element={<Screens.NotificationCentrePage />} />

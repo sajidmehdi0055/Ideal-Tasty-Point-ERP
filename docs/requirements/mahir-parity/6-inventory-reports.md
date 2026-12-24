@@ -76,16 +76,36 @@ Design https://claude.ai/artifact/UpDGA7nWte43UepVrUPET3, approved 2026-12-21 (P
 | Opening, +variation, purchase / production, transferred in, total, purchase return, transferred / production out, departments status, sold, wastage, −variance, closing, in transit | Opening; in: purchase, production, transfer, adjust / count; out: return, transfer, production used, sold, wasted, adjust / count; closing; on the way |
 | Physical closing, variance, variance methods, "is special", food category | Not in 6.2: variance with 6.6; the others' meaning not known |
 
+## 6.4 Ingredient usage and "Recipe mein kahan" (Mahir "Estimated consumption" ✔, ingredient-wise recipe detail ✔)
+
+Design https://claude.ai/artifact/MAXHuhgaY6EL1TcRYVyCpd (boards "Ingredient usage", "Recipe mein kahan"), built without waiting for an OK by owner instruction PKQ-170; contract [mahir-6.4-ingredient-usage-contract.md](../../engineering/mahir-6.4-ingredient-usage-contract.md) (rules U-1..U-9; open owner questions PKQ-171..176 run on their DEFAULTs).
+
+**Mahir screens:** *Ingredient usage / Estimated consumption*: per ingredient the issued quantity, what the recipes of the food sold needed, the difference, the same in amounts; each ingredient expands to the food items that took it (department, category, order type, recipe quantity per unit, number sold, used). *Ingredient-wise recipe detail*: one ingredient, every recipe it is in, with its quantity.
+
+| Mahir | Ours in 6.4 |
+|---|---|
+| Location / department | One kitchen, or "Sab kitchens" (kitchens only, not freezers or stores, Q-6); a Kitchen login sees its kitchen only |
+| Issued quantity | "Kitchen mein aaya": net of what the kitchen sent back or onward, purchase returns and batches made there (Q-1) |
+| Recipe need | "Recipe se laga": what Ready took by recipe, take-backs minus on their day, plus ingredients used to make batches at the kitchen (one row "Batch banane mein", Q-2) |
+| Difference | "Zaya", "Ginti ka farq" (counts, hand adjustments, opening; the count part shown apart, Q-3) and "Bacha / kami" = aaya − laga − zaya ± ginti = the real change of the kitchen's stock |
+| Amounts | Rs per cell at the average at the end of the range, else default price; cards Σ Rs laga, Σ Rs bacha / kami; card "Bina recipe biki dishes" |
+| Expand per food item (order type, per unit, sold, used) | "Har ingredient ke neeche dishes bhi dikhao": size or add-on, the recipe line's order-type limit (not the sale's order type, Q-4), sold, per unit, used, Rs; a recipe change in the range gives two rows; deal parts as their size; at most 31 days (speed) |
+| Ingredient-wise recipe detail | "Recipe mein kahan": every recipe in force with the ingredient (sizes, add-ons, batch recipes), quantity per unit, order types, version, units sold in the range; department filter; `recipe.view` (Q-5) |
+| Filters category, ingredient, "only short" | Category, search, "Sirf kami wale" |
+| Excel, print | CSV (one line per ingredient and per dish row), Print / PDF |
+
+**Not in 6.4:** the order type of each sale (needs a POS read view = a migration, Q-4); department and food category columns per food item; variance against a physical closing (6.6); food cost and margin (6.5).
+
 ## 6.3 Daily stock movement (Mahir "Daily Stock Movement" ✔) and the day-end stock snapshot (PERF-3)
 
-Design https://claude.ai/artifact/TtD2pepUyqP8hCe7EjU1Yq (`Main.dc.html` "Ek item, har din", `Day.dc.html` "Ek din, sab items"; not yet seen by the owner, PKQ-170); contract [mahir-6.3-daily-movement-contract.md](../../engineering/mahir-6.3-daily-movement-contract.md). Open questions PKQ-177..180 are built with their DEFAULTs; the slice is not merged until the owner decides (PKQ-170).
+Design https://claude.ai/artifact/TtD2pepUyqP8hCe7EjU1Yq (`Main.dc.html` "Ek item, har din", `Day.dc.html` "Ek din, sab items"; not yet seen by the owner, PKQ-170); contract [mahir-6.3-daily-movement-contract.md](../../engineering/mahir-6.3-daily-movement-contract.md). Open questions PKQ-186..189 are built with their DEFAULTs; the slice is not merged until the owner decides (PKQ-170).
 
 | Mahir | Ours in 6.3 |
 |---|---|
-| One product, every day of a range: opening, in, out, closing | "Ek item, har din": one item, one location or all, up to 366 days; per day, week (from Monday, PKQ-178) or month, cut at the range ends |
+| One product, every day of a range: opening, in, out, closing | "Ek item, har din": one item, one location or all, up to 366 days; per day, week (from Monday, PKQ-187) or month, cut at the range ends |
 | Closing in amount per day | Closing Rs at the average at each day's end, else default price; "Rate nahi" without either |
-| One day, every product | "Ek din, sab items": items with an entry that day or a non-zero opening or closing (PKQ-179); category and search; Kul Rs of the rows with a rate |
-| Columns | The 6.2 columns; on screen a column that is zero in every row is hidden and Ginti / adjust is one signed column; the CSV keeps every column, adjust in and out apart (PKQ-177) |
+| One day, every product | "Ek din, sab items": items with an entry that day or a non-zero opening or closing (PKQ-188); category and search; Kul Rs of the rows with a rate |
+| Columns | The 6.2 columns; on screen a column that is zero in every row is hidden and Ginti / adjust is one signed column; the CSV keeps every column, adjust in and out apart (PKQ-186) |
 | Day closed / open | "Band" (a day before today) / "Aaj (khula)" (today); calendar day in Karachi (PKQ-164) |
 | Speed with years of entries | The closing of every closed day is kept (derived, rebuilt from the ledger, checked against it on every read); today always from the ledger |
 

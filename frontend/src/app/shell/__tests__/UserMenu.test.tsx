@@ -3,6 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { Header } from '../Header';
+import { UserMenu } from '../UserMenu';
 import { ThemeProvider } from '../../../lib/theme';
 import { TestAuthProvider, fakeUser } from '../../../test/auth';
 import type { Role } from '../../../lib/auth-types';
@@ -118,5 +119,20 @@ describe('Header user menu (Identity 1A)', () => {
     expect(await screen.findByText('The current password is wrong.')).toBeInTheDocument();
     expect(changePassword).toHaveBeenCalledWith('not-right', 'new-pass-12');
     expect(screen.getByRole('dialog', { name: 'Change password' })).toBeInTheDocument();
+  });
+});
+
+describe('UserMenu — custom role (Mahir 7.1)', () => {
+  it('shows the name of the custom role instead of its base', () => {
+    render(
+      <ThemeProvider>
+        <TestAuthProvider user={fakeUser('CASHIER', { custom_role: { id: 'r-1', name: 'Delivery Cashier' } })}>
+          <MemoryRouter>
+            <UserMenu onChangePassword={() => {}} onLogout={() => {}} />
+          </MemoryRouter>
+        </TestAuthProvider>
+      </ThemeProvider>,
+    );
+    expect(screen.getByRole('button', { name: 'User menu: Sana Riaz, Delivery Cashier' })).toBeInTheDocument();
   });
 });

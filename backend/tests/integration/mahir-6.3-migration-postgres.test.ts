@@ -16,7 +16,7 @@ import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeM
  */
 const connectionString = process.env.TEST_DATABASE_URL!;
 if (!connectionString) throw new Error('TEST_DATABASE_URL is required for real PostgreSQL integration tests');
-const MIGRATION = '202612310400_inventory_stock_day_snapshot';
+const MIGRATION = '202612310440_inventory_stock_day_snapshot';
 const KG = 'a0000000-0000-4000-8000-000000000001';
 const PREVIOUS = String(readdirSync(resolve('migrations')).filter(name => name.endsWith('.sql') && name < MIGRATION).length);
 const execFileAsync = promisify(execFile);

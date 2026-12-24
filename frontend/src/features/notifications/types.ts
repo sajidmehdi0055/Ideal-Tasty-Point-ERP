@@ -46,7 +46,9 @@ export interface Notification {
   entity_type:
     | 'REQUISITION' | 'TRANSFER' | 'COUNT' | 'STOCK_POSITION' | 'POS_CREDIT_REQUEST' | 'POS_RIDER_HANDOVER' | 'RECIPE_CHANGE'
     // POS-5 (pos-5-contract 11): approval requests, the day closed, a rider written off, a card / JazzCash refund paid in cash.
-    | 'POS_APPROVAL_REQUEST' | 'POS_BUSINESS_DAY' | 'POS_RIDER_WRITEOFF' | 'POS_REFUND';
+    | 'POS_APPROVAL_REQUEST' | 'POS_BUSINESS_DAY' | 'POS_RIDER_WRITEOFF' | 'POS_REFUND'
+    // Mahir 4.4 (mahir-4.4-supplier-ledger-contract 5): a supplier payment or reversal waiting for the Owner; "Open" only, no buttons.
+    | 'SUPPLIER_PAYMENT';
   entity_id: string;
   payload: Record<string, unknown>;
   occurrences: number;

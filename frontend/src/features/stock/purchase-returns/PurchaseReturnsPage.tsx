@@ -209,7 +209,7 @@ function PurchaseReturnsContent({ canReturn }: { canReturn: boolean }) {
     <div className="flex flex-col gap-5">
       <PageIntro
         title="Purchase returns"
-        description="Goods sent back to suppliers. A return lowers what the business owes the supplier on that bill; cash handed back is recorded as Cash in. A saved return is final."
+        description="Goods sent back to suppliers. A return lowers the supplier's balance; money handed back is written in Supplier payments. A saved return is final."
         actions={
           canReturn ? (
             <Button onClick={() => setDialog({ kind: 'pick' })} className="font-semibold">

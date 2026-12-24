@@ -40,7 +40,11 @@ export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = { CASH: 'Cas
 
 export const PAYMENT_STATUSES = ['UNPAID', 'PARTLY', 'PAID'] as const;
 export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
-export const PAYMENT_STATUS_LABELS: Record<PaymentStatus, string> = { UNPAID: 'Unpaid', PARTLY: 'Kuch diya', PAID: 'Paid' };
+/** Mahir 4.4 (contract 7, picture Opening): what was given at receiving. A later payment never belongs to a bill (PKQ-157). */
+export const PAYMENT_STATUS_LABELS: Record<PaymentStatus, string> = { UNPAID: 'Us waqt kuch nahi diya', PARTLY: 'Us waqt kuch diya', PAID: 'Us waqt poora diya' };
+
+/** Mahir 4.4 (contract 5): the cheque given at receiving; null when the bill has none. */
+export type ChequeState = 'TO_CLEAR' | 'CLEARED' | 'BOUNCED';
 
 /** D-7: at most 5 files per bill, JPEG / PNG / WebP / PDF, each ≤ 5 MiB. */
 export const MAX_BILL_FILES = 5;
@@ -81,6 +85,7 @@ export interface PurchaseBillView {
   amount_paid: string;
   payment_method: PaymentMethod | null;
   payment_status: PaymentStatus;
+  cheque_state?: ChequeState | null;
   balance: string;
   files: BillFile[];
   /** Mahir 4.3 (contract 5.4, D-12): Σ return values of this bill, and balance − returned (below zero = the supplier owes us). */
@@ -93,7 +98,8 @@ export interface BillLineShares {
   discount_share: string;
   tax_share: string;
   charges_share: string;
-  landed_amount: string;
+  /** Mahir 4.4: only with `item.cost.view`. */
+  landed_amount?: string;
 }
 
 export interface GoodsReceiptLine {

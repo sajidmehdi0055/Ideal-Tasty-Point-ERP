@@ -5,16 +5,18 @@ import { likePattern, toPage, type Page } from '../domain/paging.js';
 import { formatGrNumber } from '../domain/purchase-bill.js';
 import { formatReturnNumber } from '../domain/purchase-return.js';
 import {
-  STOCK_REPORT_COLUMNS, type StockReportColumn, type StockReportQuery, type StockReportRow,
-} from '../domain/stock-reports.js';
-import type {
-  DailyMovementQuery, DailyMovementReport, DayMovementQuery, DayMovementRow,
+  STOCK_REPORT_COLUMNS, type IngredientUsageQuery, type IngredientUsageRow, type IngredientWhereUsed, type IngredientWhereUsedQuery,
+  type IngredientWhereUsedRow, type StockReportColumn, type StockReportQuery, type StockReportRow,
 } from '../domain/stock-reports.js';
 import type {
   CostHistoryFilters, CostHistoryReportRow, CostHistoryUser, StockValueLine, StockValueQuery, StockValueSummary,
 } from '../domain/stock-reports.js';
+import type {
+  DailyMovementQuery, DailyMovementReport, DayMovementQuery, DayMovementRow,
+} from '../domain/stock-reports.js';
 import { COST_HISTORY_COLUMNS, COST_HISTORY_FROM } from './cost-history-sql.js';
 import { allowedLocationIds } from './kitchen-scope.js';
+import { recipesUsingItem } from './recipe-sql.js';
 import { readerFor } from './transaction.js';
 
 /**
@@ -60,6 +62,28 @@ export const COLUMN_SQL: Record<Exclude<StockReportColumn, 'opening' | 'closing'
 /** The movement types the columns cover (a unit test checks this against every ledger type). */
 export const STOCK_REPORT_TYPES = ['RECEIPT', 'PRODUCTION_OUTPUT', 'PRODUCTION_REVERSAL', 'TRANSFER_IN', 'ADJUSTMENT', 'OPENING', 'PURCHASE_RETURN',
   'TRANSFER_OUT', 'TRANSFER_RETURN', 'TRANSFER_EXCESS_OUT', 'PRODUCTION_INPUT', 'PRODUCTION_INPUT_REVERSAL', 'SALE', 'SALE_REVERSAL', 'WASTAGE'];
+
+/**
+ * Mahir 6.4 U-3 (docs/engineering/mahir-6.4-ingredient-usage-contract.md): the ledger types of each Ingredient usage column and
+ * the sign that shows them; a regrouping of 6.2's types, every type in exactly one column, so Bacha / kami = Σ every entry =
+ * closing − opening of the location(s). A unit test checks it against every ledger type.
+ */
+export const USAGE_COLUMN_TYPES = {
+  came_in: { sign: 1, types: ['RECEIPT', 'TRANSFER_IN', 'TRANSFER_OUT', 'TRANSFER_RETURN', 'TRANSFER_EXCESS_OUT', 'PURCHASE_RETURN', 'PRODUCTION_OUTPUT', 'PRODUCTION_REVERSAL'] },
+  used: { sign: -1, types: ['SALE', 'SALE_REVERSAL', 'PRODUCTION_INPUT', 'PRODUCTION_INPUT_REVERSAL'] },
+  wasted: { sign: -1, types: ['WASTAGE'] },
+  count_diff: { sign: 1, types: ['ADJUSTMENT', 'OPENING'] },
+} as const;
+const typeList = (types: readonly string[]) => types.map(type => `'${type}'`).join(', ');
+const usageSum = (column: keyof typeof USAGE_COLUMN_TYPES) => {
+  const { sign, types } = USAGE_COLUMN_TYPES[column];
+  return `COALESCE(${sign < 0 ? '-' : ''}sum(sm.quantity_delta) FILTER (WHERE sm.movement_type IN (${typeList(types)})), 0)`;
+};
+const PRODUCTION_INPUT_TYPES = typeList(['PRODUCTION_INPUT', 'PRODUCTION_INPUT_REVERSAL']);
+/** The ledger rows of the range at the chosen kitchens ($2 from, $3 to, $6 locations). */
+const USAGE_RANGE = 'sm.location_id = ANY($6::uuid[]) AND sm.created_at >= $2 AND sm.created_at < $3';
+
+interface UsageDbRow { rows: (Omit<IngredientUsageRow, 'dishes'> & { dishes: IngredientUsageRow['dishes'] | null })[] | null; no_recipe: number }
 
 /** Mahir 6.3: the columns between opening and closing, in the 6.2 order. */
 const MOVE_COLUMNS = STOCK_REPORT_COLUMNS.filter(c => c !== 'opening' && c !== 'closing') as Exclude<StockReportColumn, 'opening' | 'closing'>[];
@@ -240,6 +264,164 @@ export class PgStockReportRepository {
     }));
   }
 
+  /**
+   * Mahir 6.4 U-2: one KITCHEN location, or every KITCHEN location of the branch in the caller's set. Another type, an unknown,
+   * foreign or out-of-scope id is 404 (as scope()).
+   */
+  private async kitchens(auth: AuthContext, locationId: string | undefined): Promise<string[]> {
+    const scope = await this.scope(auth, locationId);
+    const result = await readerFor(this.pool).query<{ id: string }>(
+      `SELECT id FROM stock_location WHERE branch_id = $1 AND location_type = 'KITCHEN' AND ($2::uuid IS NULL OR id = $2)
+         AND ($3::uuid[] IS NULL OR id = ANY($3::uuid[])) ORDER BY id`,
+      [auth.branchId, locationId ?? null, scope],
+    );
+    if (locationId !== undefined && result.rows.length === 0) throw new AppError(404, 'LOCATION_NOT_FOUND', 'Location not found');
+    return result.rows.map(row => row.id);
+  }
+
+  /**
+   * Mahir 6.4 U-2..U-7: per stock item the columns of the range at the kitchen(s), the rate at `to` and the Rs cells; with
+   * `withDishes` the dish rows of the sales part (U-6, an exact split per ledger row) and the production row; the no-recipe card.
+   * One statement (one snapshot). `max` + 1 rows are read at most; the caller refuses more than `max`.
+   */
+  async ingredientUsage(query: IngredientUsageQuery, from: Date, to: Date, max: number, auth: AuthContext): Promise<{ rows: IngredientUsageRow[]; noRecipe: number }> {
+    const locations = await this.kitchens(auth, query.location_id);
+    const result = await readerFor(this.pool).query<UsageDbRow>(
+      `WITH items AS (
+         SELECT im.id, im.item_code, im.item_name, cat.name AS category_name, um.name AS base_uom, im.default_price, ${averageAtSql('$3')} AS avg_cost
+         FROM item_master im JOIN uom_master um ON um.id = im.base_uom_id LEFT JOIN item_category cat ON cat.id = im.category_id
+         WHERE im.branch_id = $1 AND ($4::text IS NULL OR im.item_name ILIKE $4 OR im.item_code ILIKE $4) AND ($5::uuid IS NULL OR im.category_id = $5)
+       ), moves AS (
+         SELECT sm.item_id, ${usageSum('came_in')} AS came_in, ${usageSum('used')} AS used,
+                COALESCE(-sum(sm.quantity_delta) FILTER (WHERE sm.movement_type IN (${PRODUCTION_INPUT_TYPES})), 0) AS used_production,
+                count(*) FILTER (WHERE sm.movement_type IN (${PRODUCTION_INPUT_TYPES})) AS production_entries,
+                ${usageSum('wasted')} AS wasted, ${usageSum('count_diff')} AS count_diff,
+                COALESCE(sum(sm.quantity_delta) FILTER (WHERE sm.movement_type = 'ADJUSTMENT'
+                  AND EXISTS (SELECT 1 FROM stock_count_result r WHERE r.adjustment_movement_id = sm.id)), 0) AS count_part,
+                sum(sm.quantity_delta) AS balance
+         FROM stock_movement sm
+         WHERE sm.item_id IN (SELECT id FROM items) AND ${USAGE_RANGE}
+         GROUP BY sm.item_id
+       ), shown AS (
+         SELECT m.*, i.item_code, i.item_name, i.category_name, i.base_uom, COALESCE(i.avg_cost, i.default_price) AS unit_cost,
+                CASE WHEN i.avg_cost IS NOT NULL THEN 'AVERAGE' WHEN i.default_price IS NOT NULL THEN 'DEFAULT' END AS cost_source
+         FROM moves m JOIN items i ON i.id = m.item_id
+         WHERE NOT $7::boolean OR m.balance < 0
+         ORDER BY lower(i.item_name), i.item_code LIMIT $8
+       ), parts AS MATERIALIZED (
+         -- U-6: the SALE / SALE_REVERSAL rows of the sales part, each with the parts of its consumption whose stored version has a
+         -- line of the item; weight = units x quantity_base.
+         SELECT sm.id, sm.item_id, sm.movement_type, -sm.quantity_delta AS taken, p.part_no, p.target_kind, p.target_id, l.quantity_base,
+                l.order_types, c.quantity * p.quantity AS units, c.quantity * p.quantity * l.quantity_base AS weight
+         FROM stock_movement sm JOIN sale_movement smv ON smv.movement_id = sm.id
+         JOIN sale_consumption c ON c.id = smv.consumption_id
+         JOIN sale_consumption_part p ON p.consumption_id = c.id
+         JOIN menu_recipe_line l ON l.version_id = p.recipe_version_id AND l.item_id = sm.item_id
+         WHERE $9::boolean AND sm.item_id IN (SELECT item_id FROM shown) AND ${USAGE_RANGE} AND sm.movement_type IN ('SALE', 'SALE_REVERSAL')
+       ), totals AS (
+         SELECT id, sum(weight) AS total, max(part_no) AS last_part FROM parts GROUP BY id
+       ), checked AS (
+         SELECT pt.*, t.last_part, CASE WHEN pt.movement_type = 'SALE' THEN t.total ELSE -t.total END AS expected
+         FROM parts pt JOIN totals t ON t.id = pt.id
+       ), shares AS (
+         -- Each ledger row is split in proportion to the weights. Where it equals the sum of the weights (no order-type limit dropped a
+         -- line) each part's share is its weight exactly; otherwise shares are rounded and the last part takes what rounding left, so the
+         -- shares of each ledger row always add up to it exactly.
+         SELECT item_id, target_kind, target_id, quantity_base, order_types, CASE WHEN movement_type = 'SALE' THEN weight ELSE -weight END AS share,
+                CASE WHEN movement_type = 'SALE' THEN units ELSE -units END AS sold
+         FROM checked WHERE taken = expected
+         UNION ALL
+         SELECT item_id, target_kind, target_id, quantity_base, order_types,
+                CASE WHEN part_no = last_part THEN taken - (sum(rounded) OVER (PARTITION BY id) - rounded) ELSE rounded END,
+                CASE WHEN movement_type = 'SALE' THEN units ELSE -units END
+         FROM (SELECT ck.*, round(ck.taken * ck.weight / abs(ck.expected), 6) AS rounded FROM checked ck WHERE ck.taken <> ck.expected) uneven
+       ), dish_rows AS (
+         SELECT g.item_id, g.target_kind, g.target_id, t.item_name, t.size_name, g.order_types, g.sold::text AS sold,
+                g.quantity_base::numeric(18,6)::text AS per_unit, g.used, 0 AS place
+         FROM (SELECT item_id, target_kind, target_id, quantity_base, order_types, sum(share) AS used, sum(sold) AS sold
+               FROM shares GROUP BY item_id, target_kind, target_id, quantity_base, order_types) g
+         LEFT JOIN pos_menu_recipe_target t ON t.target_id = g.target_id AND t.target_kind = g.target_kind
+         UNION ALL
+         -- Q-2: the production part as one row "Batch banane mein".
+         SELECT item_id, 'PRODUCTION', NULL, NULL, NULL, NULL, NULL, NULL, used_production, 1 FROM shown WHERE $9::boolean AND production_entries > 0
+       ), dishes AS (
+         SELECT d.item_id, json_agg(json_build_object(
+                  'target_kind', d.target_kind, 'target_id', d.target_id, 'item_name', d.item_name, 'size_name', d.size_name,
+                  'order_types', d.order_types, 'sold', d.sold, 'per_unit', d.per_unit, 'used', d.used::numeric(18,6)::text,
+                  'used_value', round(d.used * s.unit_cost, 2)::numeric(20,2)::text)
+                ORDER BY d.place, lower(d.item_name), lower(d.size_name), d.target_id, d.per_unit, d.order_types::text) AS list
+         FROM dish_rows d JOIN shown s ON s.item_id = d.item_id
+         GROUP BY d.item_id
+       )
+       SELECT (SELECT json_agg(json_build_object(
+                'item_id', s.item_id, 'item_code', s.item_code, 'item_name', s.item_name, 'category_name', s.category_name, 'base_uom', s.base_uom,
+                'came_in', s.came_in::numeric(18,6)::text, 'used', s.used::numeric(18,6)::text,
+                'used_production', s.used_production::numeric(18,6)::text, 'wasted', s.wasted::numeric(18,6)::text,
+                'count_diff', s.count_diff::numeric(18,6)::text, 'count_part', s.count_part::numeric(18,6)::text,
+                'balance', s.balance::numeric(18,6)::text, 'unit_cost', s.unit_cost::text, 'cost_source', s.cost_source,
+                'used_value', round(s.used * s.unit_cost, 2)::numeric(20,2)::text, 'balance_value', round(s.balance * s.unit_cost, 2)::numeric(20,2)::text,
+                'dishes', CASE WHEN $9::boolean THEN COALESCE(d.list, '[]'::json) END)
+                ORDER BY lower(s.item_name), s.item_code)
+               FROM shown s LEFT JOIN dishes d ON d.item_id = s.item_id) AS rows,
+              -- U-7: units sold without a recipe in the range at the kitchen(s), not taken back.
+              (SELECT COALESCE(sum(c.quantity), 0)::int FROM sale_consumption c
+               WHERE c.branch_id = $1 AND c.kind = 'NO_RECIPE' AND c.location_id = ANY($6::uuid[]) AND c.created_at >= $2 AND c.created_at < $3
+                 AND c.reversed_at IS NULL) AS no_recipe`,
+      [auth.branchId, from, to, query.search === undefined ? null : likePattern(query.search), query.category_id ?? null, locations,
+        query.only_short === 'true', max + 1, query.with_dishes === 'true'],
+    );
+    const row = result.rows[0]!;
+    const withDishes = query.with_dishes === 'true';
+    return {
+      rows: (row.rows ?? []).map(({ dishes, ...rest }) => (withDishes ? { ...rest, dishes: dishes ?? [] } : rest)),
+      noRecipe: row.no_recipe,
+    };
+  }
+
+  /**
+   * Mahir 6.4 U-8: the recipes in force with a line of the item (recipe-sql's recipesUsingItem) and, for sizes and add-ons, the
+   * units sold in the range at the caller's locations, not taken back, whose stored version has the item. Another branch's
+   * or an unknown item is 404 ITEM_NOT_FOUND.
+   */
+  async whereUsed(query: IngredientWhereUsedQuery, from: Date, to: Date, auth: AuthContext): Promise<Omit<IngredientWhereUsed, 'date_from' | 'date_to'>> {
+    const db = readerFor(this.pool);
+    const item = (await db.query<IngredientWhereUsed['item']>(
+      `SELECT im.id, im.item_code AS code, im.item_name AS name, um.name AS base_uom
+       FROM item_master im JOIN uom_master um ON um.id = im.base_uom_id WHERE im.id = $1 AND im.branch_id = $2`,
+      [query.item_id, auth.branchId],
+    )).rows[0];
+    if (!item) throw new AppError(404, 'ITEM_NOT_FOUND', 'Stock item not found');
+    const scope = await this.scope(auth, undefined);
+    const recipes = await recipesUsingItem(db, auth.branchId, item.id, query.department_id ?? null);
+    const menuIds = recipes.filter(row => row.target_kind !== 'BATCH').map(row => row.target_id);
+    const sold = new Map<string, number>();
+    if (menuIds.length > 0) {
+      const result = await db.query<{ target_id: string; sold: number }>(
+        `SELECT p.target_id, sum(c.quantity * p.quantity)::int AS sold
+         FROM sale_consumption c JOIN sale_consumption_part p ON p.consumption_id = c.id
+         WHERE c.branch_id = $1 AND c.created_at >= $2 AND c.created_at < $3 AND c.reversed_at IS NULL
+           AND ($4::uuid[] IS NULL OR c.location_id = ANY($4::uuid[])) AND p.target_id = ANY($5::uuid[])
+           AND EXISTS (SELECT 1 FROM menu_recipe_line l WHERE l.version_id = p.recipe_version_id AND l.item_id = $6)
+         GROUP BY p.target_id`,
+        [auth.branchId, from, to, scope, menuIds, item.id],
+      );
+      for (const row of result.rows) sold.set(row.target_id, row.sold);
+    }
+    return {
+      item,
+      rows: recipes.map((row): IngredientWhereUsedRow => {
+        const batch = row.target_kind === 'BATCH';
+        return {
+          kind: row.target_kind as IngredientWhereUsedRow['kind'], target_id: row.target_id, item_name: row.item_name,
+          size_name: batch ? null : row.size_name, department_name: row.department_name, active: row.active, version_no: row.version_no,
+          per_unit: batch ? row.quantity_stock_base : row.quantity_base, order_types: batch ? null : row.order_types,
+          output_quantity: batch ? row.output_quantity : null, output_uom: batch ? row.output_uom : null,
+          sold: batch ? null : sold.get(row.target_id) ?? 0,
+        };
+      }),
+    };
+  }
+
   /** 6.3 (contract 3.2): brings the branch's day-end snapshot up to date (at most 7 new days); no figures come back. */
   async refreshSnapshot(branchId: string, maxDays = 7): Promise<{ built_through: string | null; built_days: number; rebuilt_from: string | null }> {
     const result = await readerFor(this.pool).query<{ built_through: string | null; built_days: number; rebuilt_from: string | null }>(
@@ -254,7 +436,7 @@ export class PgStockReportRepository {
    * Mahir 6.3 item view (M-1..M-5): one item, one row per day (or per week from Monday / calendar month, cut at the range
    * ends) of `query.date_from` .. `query.date_to`; `today` marks the open day. 404 for an item or location the caller cannot see.
    */
-  async dailyMovement(query: DailyMovementQuery, today: string, auth: AuthContext): Promise<Omit<DailyMovementReport, 'date_from' | 'date_to' | 'group' | 'location_id'>> {
+  async dailyMovement(query: DailyMovementQuery, from: Date, to: Date, today: string, auth: AuthContext): Promise<Omit<DailyMovementReport, 'date_from' | 'date_to' | 'group' | 'location_id'>> {
     const scope = await this.scope(auth, query.location_id);
     const db = readerFor(this.pool);
     const item = (await db.query<DailyMovementReport['item']>(
@@ -262,8 +444,6 @@ export class PgStockReportRepository {
        WHERE im.id = $1 AND im.branch_id = $2`, [query.item_id, auth.branchId])).rows[0];
     if (!item) throw new AppError(404, 'ITEM_NOT_FOUND', 'Stock item not found');
     await this.refreshSnapshot(auth.branchId);
-    const from = new Date(Date.parse(`${query.date_from}T00:00:00+05:00`));
-    const to = new Date(Date.parse(`${query.date_to}T00:00:00+05:00`) + 86_400_000);
     const result = await db.query<DailyMovementDbRow>(
       `WITH ${snapshotBaseSql('$1', '$5', '$6', '$7')}, opening AS (
          SELECT COALESCE((SELECT sum(s.closing) FROM stock_day_snapshot s, since
@@ -319,11 +499,9 @@ export class PgStockReportRepository {
    * Mahir 6.3 day view (M-6, Q-C): one day, every item of the filters with an entry that day or a non-zero opening or
    * closing, summed over the location or the caller's locations. `max` + 1 rows are read at most.
    */
-  async dayMovement(query: DayMovementQuery, max: number, auth: AuthContext): Promise<DayMovementRow[]> {
+  async dayMovement(query: DayMovementQuery, from: Date, to: Date, max: number, auth: AuthContext): Promise<DayMovementRow[]> {
     const scope = await this.scope(auth, query.location_id);
     await this.refreshSnapshot(auth.branchId);
-    const from = new Date(Date.parse(`${query.day}T00:00:00+05:00`));
-    const to = new Date(from.getTime() + 86_400_000);
     const result = await readerFor(this.pool).query<Omit<DayMovementRow, 'quantity'> & { q: Record<StockReportColumn, string> }>(
       `WITH items AS (
          SELECT im.id, im.item_code, im.item_name, cat.name AS category_name, um.name AS base_uom, im.default_price, ${averageAtSql('$3')} AS avg_cost

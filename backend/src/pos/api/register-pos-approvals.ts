@@ -69,8 +69,15 @@ export function registerPosApprovalRoutes(
 
   /* The day report (6.11). The static day.csv route is its own path. */
   app.get('/api/pos/reports/day', async request => service.dayReport(await auth(request), request.query));
-  app.get('/api/pos/reports/day.csv', async (request, reply) => {
-    const csv = await service.dayCsv(await auth(request), request.query);
-    return reply.header('content-type', 'text/csv; charset=utf-8').header('content-disposition', `attachment; filename="${csv.filename}"`).send(csv.body);
-  });
+  const sendCsv = (reply: FastifyReply, csv: { filename: string; body: string }) =>
+    reply.header('content-type', 'text/csv; charset=utf-8').header('content-disposition', `attachment; filename="${csv.filename}"`).send(csv.body);
+  app.get('/api/pos/reports/day.csv', async (request, reply) => sendCsv(reply, await service.dayCsv(await auth(request), request.query)));
+
+  /* Mahir 8.1 (docs/engineering/mahir-8.1-z-report-contract.md 3): Z-report, registers, daily pack, each also as CSV. */
+  app.get('/api/pos/reports/z', async request => service.zReport(await auth(request), request.query));
+  app.get('/api/pos/reports/z.csv', async (request, reply) => sendCsv(reply, await service.zCsv(await auth(request), request.query)));
+  app.get('/api/pos/reports/registers', async request => service.registersReport(await auth(request), request.query));
+  app.get('/api/pos/reports/registers.csv', async (request, reply) => sendCsv(reply, await service.registersCsv(await auth(request), request.query)));
+  app.get('/api/pos/reports/pack', async request => service.packReport(await auth(request), request.query));
+  app.get('/api/pos/reports/pack.csv', async (request, reply) => sendCsv(reply, await service.packCsv(await auth(request), request.query)));
 }

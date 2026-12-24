@@ -5,13 +5,13 @@ import { useCurrentUser } from '../../lib/auth';
 import type { Role } from '../../lib/auth-types';
 import { navSectionsFor } from './nav-items';
 
-/** First live (not pending) screen the user may view, in sidebar order; null when there is none. */
+/**
+ * First live (not pending) screen the user may view, in sidebar order; null when there is none.
+ * A `notLanding` entry (Supplier payments, Mahir 4.4) counts only when nothing else is offered.
+ */
 export function firstAllowedPath(permissions: readonly string[], role?: Role): string | null {
-  for (const section of navSectionsFor(permissions, role)) {
-    const item = section.items.find(candidate => !candidate.pending);
-    if (item) return item.to;
-  }
-  return null;
+  const live = navSectionsFor(permissions, role).flatMap(section => section.items.filter(item => !item.pending));
+  return (live.find(item => !item.notLanding) ?? live[0])?.to ?? null;
 }
 
 /**

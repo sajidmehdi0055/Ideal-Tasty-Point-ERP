@@ -20,10 +20,10 @@ import { ts } from './sql-time.js';
  * kind (users, counters, riders, customers). Computed on demand; nothing stored.
  */
 type Row = Record<string, unknown>;
-const m = (value: unknown): string => (value === null || value === undefined ? '0.00' : money(signed(String(value))));
-const n = (value: unknown): number => (value === null || value === undefined ? 0 : Number(value));
+export const m = (value: unknown): string => (value === null || value === undefined ? '0.00' : money(signed(String(value))));
+export const n = (value: unknown): number => (value === null || value === undefined ? 0 : Number(value));
 const s = (value: unknown): string | null => (value === null || value === undefined ? null : String(value));
-function signed(value: string): bigint {
+export function signed(value: string): bigint {
   const [whole, fraction = ''] = value.replace('-', '').split('.');
   const p = BigInt(whole!) * 100n + BigInt((fraction + '00').slice(0, 2));
   return value.startsWith('-') ? -p : p;
@@ -55,7 +55,7 @@ async function names(client: PoolClient, table: 'app_user' | 'pos_counter' | 'po
   return new Map(rows.map(r => [r.id, r.name]));
 }
 
-const salesRow = (r: Row): SalesRow => ({
+export const salesRow = (r: Row): SalesRow => ({
   orders: n(r.orders), orders_cancelled: n(r.orders_cancelled), orders_open: n(r.orders_open), gross_items: m(r.gross_items), cancelled: m(r.cancelled),
   discounts: m(r.discounts), delivery_charges: m(r.delivery_charges), tax: m(r.tax), sales_total: m(r.sales_total),
   with_rider_unpaid: m(r.with_rider_unpaid), written_off: m(r.written_off),
@@ -65,10 +65,8 @@ const salesRow = (r: Row): SalesRow => ({
 export async function dayReport(pool: Pool, auth: AuthContext, dayIdAsked: string | undefined): Promise<DayReport> {
   return inTransaction(pool, 'BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY', async client => {
     const dayId = await reportDayId(client, auth, dayIdAsked);
-    const run = async (name: ReportStatement): Promise<Row[]> =>
-      (await client.query<Row>({ name: `pos5-report-${name}`, text: REPORT_SQL[name], values: [dayId] })).rows;
     const results = {} as Record<ReportStatement, Row[]>;
-    for (const name of Object.keys(REPORT_SQL) as ReportStatement[]) results[name] = await run(name);
+    for (const name of Object.keys(REPORT_SQL) as ReportStatement[]) results[name] = await runReportStatement(client, name, dayId);
     const report = await assemble(client, auth, dayId, results);
     report.stock_links = await stockLinks(client, auth, dayId);
     await cashOutSplit(client, dayId, report);
@@ -76,16 +74,27 @@ export async function dayReport(pool: Pool, auth: AuthContext, dayIdAsked: strin
   }, 'Read and rollback failed', true);
 }
 
+export interface CashOutSplitRow {
+  shift_id: string; cash_out_expense: string; cash_out_handover: string; cash_out_other: string;
+  expense_corrections: string; by_head: { head_id: string; head_name: string; count: number; net: string }[];
+  by_receiver: { user_id: string; count: number; amount: string }[];
+}
+/** CASH_OUT_SPLIT_SQL of one day, one row per shift (the day report and the Mahir 8.1 sales reports). */
+export async function readCashOutSplit(client: PoolClient, dayId: string): Promise<CashOutSplitRow[]> {
+  return (await client.query<CashOutSplitRow>({ name: 'mahir110-report-cash-out-split', text: CASH_OUT_SPLIT_SQL, values: [dayId] })).rows;
+}
+
+/** One REPORT_SQL statement of one day (named, so the connection prepares it once). */
+export async function runReportStatement(client: PoolClient, name: ReportStatement, dayId: string): Promise<Record<string, unknown>[]> {
+  return (await client.query<Record<string, unknown>>({ name: `pos5-report-${name}`, text: REPORT_SQL[name], values: [dayId] })).rows;
+}
+
 /**
  * Mahir 1.10 (mahir-1.10-top-bar-contract.md 6.4, D-12): each shift's cash out split into expense / handover / other
  * and its expense corrections; the day's expenses per head (net) and handovers per receiver; as at the report's t.at.
  */
 async function cashOutSplit(client: PoolClient, dayId: string, report: DayReport): Promise<void> {
-  const rows = (await client.query<{ shift_id: string; cash_out_expense: string; cash_out_handover: string; cash_out_other: string;
-    expense_corrections: string; by_head: { head_id: string; head_name: string; count: number; net: string }[];
-    by_receiver: { user_id: string; count: number; amount: string }[] }>({
-    name: 'mahir110-report-cash-out-split', text: CASH_OUT_SPLIT_SQL, values: [dayId],
-  })).rows;
+  const rows = await readCashOutSplit(client, dayId);
   const split = new Map(rows.map(r => [r.shift_id, r]));
   report.money.shifts = report.money.shifts.map(x => {
     const r = split.get(x.shift_id);

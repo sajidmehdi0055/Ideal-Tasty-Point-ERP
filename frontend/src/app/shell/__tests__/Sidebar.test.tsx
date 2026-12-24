@@ -208,12 +208,43 @@ describe('Sidebar visibility by permission (Identity 1B)', () => {
     expect(linkNames()).toEqual(['Item Master', 'Suppliers', 'Purchases & Rates', 'Purchase Orders']);
   });
 
-  it('shows Administration → Users and Roles & permissions only with users.manage', () => {
+  it('Mahir 4.4: the supplier ledger entries follow Suppliers; payments also show with only the record code', () => {
+    const { unmount } = renderWith(['supplier.view', 'supplier.balance.view', 'supplier.payment.view', 'purchase.view']);
+    expect(linkNames()).toEqual(['Suppliers', 'Supplier balances', 'Supplier payments', 'Purchases & Rates']);
+    unmount();
+    renderWith(['supplier.payment.record']);
+    expect(linkNames()).toEqual(['Supplier payments']);
+  });
+
+  it('Mahir 4.4: the Accountant sees exactly the screens of the contract, the Cashier only his payments under Purchasing', () => {
+    const names = (role: Role) => navSectionsFor(defaultPermissions(role), role).flatMap(section => section.items.map(item => item.label));
+    // Mahir 4.4 Part B (contract 6): plus the Price list, read-only.
+    // Mahir 8.1 (PKQ-179): the sales reports are for whoever sees the day report.
+    expect(names('ACCOUNTANT')).toEqual(['Supplier balances', 'Supplier payments', 'Price list', 'Purchases & Rates', 'Purchase bills', 'Purchase returns', 'Z-report', 'Registers', 'Din ka pack', 'Day report']);
+    expect(names('CASHIER')[0]).toBe('Supplier payments');
+    expect(names('CASHIER')).not.toContain('Supplier balances');
+    expect(names('STORE_KEEPER')).not.toContain('Supplier payments');
+  });
+
+  it('Mahir 4.4 Part B: the Price list follows Supplier payments with supplier.price.view only', () => {
+    const { unmount } = renderWith(['supplier.view', 'supplier.payment.view', 'purchase.view', 'supplier.price.view']);
+    expect(linkNames()).toEqual(['Suppliers', 'Supplier payments', 'Price list', 'Purchases & Rates']);
+    unmount();
+    renderWith(['supplier.view', 'supplier.payment.view', 'purchase.view']);
+    expect(linkNames()).not.toContain('Price list');
+    const names = (role: Role) => navSectionsFor(defaultPermissions(role), role).flatMap(section => section.items.map(item => item.label));
+    expect(names('MANAGER')).toContain('Price list');
+    expect(names('STORE_KEEPER')).not.toContain('Price list');
+    expect(names('CASHIER')).not.toContain('Price list');
+  });
+
+    it('shows Administration → Users and Roles & permissions only with users.manage', () => {
     const { unmount } = renderWith(defaultPermissions('MANAGER'));
     expect(screen.queryByRole('link', { name: 'Roles & permissions' })).not.toBeInTheDocument();
     unmount();
     renderWith(['users.manage']);
-    expect(linkNames()).toEqual(['Users', 'Roles & permissions']);
+    expect(linkNames()).toEqual(['Users', 'Roles & permissions', 'Devices and logins']);
+    expect(screen.getByRole('link', { name: 'Devices and logins' })).toHaveAttribute('href', '/admin/devices');
     expect(screen.getByRole('link', { name: 'Roles & permissions' })).toHaveAttribute('href', '/admin/permissions');
   });
 

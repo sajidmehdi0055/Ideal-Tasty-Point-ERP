@@ -1,8 +1,8 @@
-# Current Handoff — Mahir slice 6.1 stock reports (Stock value, Average cost history) — fast-forwarded to main 1236eb4
+# Current Handoff — Mahir slices 7.2 who can do what and 7.3 devices and logins — fast-forwarded to main 17cc39b
 
 ## Project status at a glance (read this first — no need to read old chats)
 
-_Updated by the Master after every merge. Last update: 2026-12-21 (Mahir slice 6.1 stock reports, 1236eb4)._
+_Updated by the Master after every merge. Last update: 2026-12-24 (Mahir slices 7.2 + 7.3, 17cc39b)._
 
 **On main (done, pushed to GitHub):**
 - Platform: users, login, roles, per-user permissions; notifications (in-app + phone push); data import; demo data; local-server install scripts; nightly backup + restore test; laptop test copy (`deploy/laptop-test`, `Run-Laptop-Test.cmd` on the owner's laptop).
@@ -67,6 +67,11 @@ _Updated by the Master after every merge. Last update: 2026-12-21 (Mahir slice 6
 - **Owner answers for slice 4.4** (2f98fb3, 2026-12-20, docs only): PKQ-155 to PKQ-161 CONFIRMED in OWNER-QUESTIONS.md; three differ from the recommendation (PKQ-157 payment not linked to bills, PKQ-158 cheque counts only when cleared, PKQ-161 repeating order makes a draft PO). Then dda1dbd: PKQ-162 CONFIRMED a new Accountant role, PKQ-163 CONFIRMED Owner, Manager and Accountant mark a cheque cleared ("Bc" read as B (c)); OPEN: what else the Accountant may see or do (Master's proposal: shown with the design). 4.4 may go on to design; the new role needs a migration (Architect). One independent reviewer (Claude, same provider): PASS WITH NOTES on 92dcc58, fixed, re-check PASS on 2f98fb3; application tests NOT APPLICABLE (docs only, reviewer agrees). dda1dbd: PASS WITH NOTES (two wording notes, no change needed).
 
 - **Mahir slice 6.1 stock reports** (1236eb4, 2026-12-21, chat "6"; owner design OK + PKQ-164: no selling price / profit columns, a day is the calendar day 12 to 12; merge and push "ok next"): Stock → **Stock reports** page (Phase 6 reports by group, later ones "Baad mein"); **Stock value** (per item and location: stock, rate = average else default price else "Rate nahi", value; now or at the end of a calendar day; goods in transit as their own line; minus and no-rate lines left out of the total and named; value per location; all-time sold / transferred / adjusted / wasted; CSV, Print / PDF); **Average cost history** over all items (receipts, purchase returns, start rows; document opens the receiving; period, location, kind, user filters; CSV in Karachi time). stock.view + item.cost.view (history: item.cost.view); Kitchen scope. Read-only: no migration, no permission, no write. The Item page history now names purchase returns. Contract docs/engineering/mahir-6.1-stock-value-contract.md.
+- **Mahir slice 4.4 supplier ledger, Parts A + B** (6af72de, 2026-12-22; owner answers PKQ-155..163 and 165..168, design OK 2026-12-21; money: two reviewers): Part A — supplier payments written by Cashier / Manager / Accountant, Owner approval, cheques counted when cleared, reversal, opening balance, balances, statement, new ACCOUNTANT role (migration 202612310390). Part B — supplier price list (agreed rate per supplier, item and pack, dated), prefilled in PO and receiving with a warning, extended rate comparison (migration 202612310400). Built in chat "4" (no push access; handed over as a laptop bundle).
+- **Phases 7 and 8 start now** (5e0662c, 2026-12-22, docs only; owner PKQ-177 "ab agla kam shoro krty han 7 aor 8"): chats "7" (user rights) and "8" (sales reports); briefs are Project docs `claude/PHASE-7-USER-RIGHTS-BRIEF.md`, `claude/PHASE-8-SALES-REPORTS-BRIEF.md`. Phase 7 code waits for nothing now that 4.4 (Accountant role) is on main; other chats add permission codes additively. One independent reviewer: PASS WITH NOTES on 2acbe31, fixed, re-checks PASS on 64128fe and 5e0662c; application tests N/A.
+- **Mahir slice 7.1 custom roles** (f086473, 2026-12-23; owner design OK and Q-1..Q-7 PKQ-178, 2026-12-22): Owner-made roles, each based on a built-in role, with their own rights; one role per person; only the Owner changes rights; review before save; compare page; migration 202612310410; `inventory_sale_actor_role` follows custom roles; ADR-0015 updated. Permissions that control money: two reviewers.
+- **Mahir slice 8.1 Z-report, registers, daily pack** (5c5d2f4, 2026-12-23; owner design OK and answers PKQ-179): Z-report per business day, registers (shifts), daily pack (day, month to date, against last year), 80 mm slip, CSV and print; read-only, no migration, no new permission (`pos.report.view`, also custom roles that tick it).
+- **Mahir slices 7.2 who can do what + 7.3 devices and logins** (17cc39b, 2026-12-24): one page of every active user's rights (`GET /api/permissions/who`) and one page of every user's logins with "end session" (`GET /api/users/sessions`); no migration, no new permission code, no new PKQ. With this the agreed slices of Phase 7 are built.
 
 **Built, in final review / waiting to merge:** nothing.
 
@@ -92,44 +97,36 @@ _Updated by the Master after every merge. Last update: 2026-12-21 (Mahir slice 6
 ---
 
 
-## Mahir slice 6.1 stock reports — fast-forwarded to main 1236eb4
+## Mahir slices 7.2 and 7.3 — fast-forwarded to main 17cc39b
 
-Date: 2026-12-21. Branch `feat/mahir-6.1-stock-value`: screen list 14e9afc → design https://claude.ai/artifact/NBZV2RhyzRr79LJqYwYE4w → owner OK (PKQ-164) → contract + backend f25c59b + frontend 5b9db84 → main (lean slice rules) merged b44040f → review fixes e6ac7fc → main 546bc86 merged 1236eb4 (tree identical to e6ac7fc). Authority: ERP-ROADMAP 4a Phase 6; small display-only slice (AGENTS.md Lean slice rules).
-
-## What
-
-- Backend: GET /api/inventory/reports/stock-value (+ /export.csv), /reports/cost-history (+ /export.csv, /users); domain/stock-reports.ts, persistence/pg-stock-report-repository.ts, application/stock-report-service.ts, api/stock-report-routes.ts; cost-history-sql.ts shared with the per-item history (now names returns).
-- Frontend: features/stock/reports (StockReportsPage, StockValuePage, CostHistoryPage, periods, shared print/CSV); sidebar "Stock reports" (item.cost.view, not for Kitchen).
-- Docs: screen list docs/requirements/mahir-parity/6-inventory-reports.md; PKQ-164; ERROR-CODES.md (STOCK_REPORT_TOO_LARGE).
-
-## Verification and review
-
-One combined QA + Security reviewer (Claude, same provider): PASS WITH NOTES on b44040f (own probes: random ledger of ~210 operations, 23 as-of days against an independent calculation; screens against the design in Chrome); fixes re-checked PASS on e6ac7fc; full suites on 1236eb4: backend unit 1533, integration 1252, frontend 2079, typecheck, lint, build — PASS. PostgreSQL 16 in the cloud, not 17. Speed: 1 million ledger rows, Stock value 0.4–0.6 s.
-
-## Notes / later
-
-- "Stock before" in the history is a whole-branch figure, also for a Kitchen login given item.cost.view (as the 4.1 per-item history).
-- Days before an item's first cost row use today's default price (contract D-5).
-- Next in chat "6": slice 6.2 Stock report (design approved 2026-12-21, "ok next"), branch feat/mahir-6.2-stock-report.
-
-## Previous handoff — Mahir slice 4.3 purchase demand, PO and purchase return — fast-forwarded to main 67a985a
-
-Date: 2026-12-20. Branch `feat/mahir-4.3-purchase-demand-return` (+ `-fe`): screen list 2be0da3 → design boards → PKQ-140..145 → contract 0af029f → "ok start" → backend bf5936d + frontend f09c4a4 → integration 4240738 → main merge + renumber 0350 → 0370 ad2b4c7 → PKQ-147 → review fixes e3810c5 → PKQ-148 67a985a. Authority: ERP-ROADMAP 4a Phase 4; owner "ok start" 2026-12-20 09:44 PKT; main push approved on the card 15:52 PKT. Merge under AGENTS.md by the Master.
+Date: 2026-12-24. Chat "7", branch `feat/mahir-7.3-devices-and-logins` (7.2 stacked under 7.3), head 17cc39b5 = main 086fb071 merged in; pushed by chat 7 with the owner's OK 2026-12-23. Main had not moved since, so fast-forward. Authority: ERP-ROADMAP 4a Phase 7, PKQ-177, design OK and PKQ-178.
 
 ## What
 
-- Backend: migration 202612310370_inventory_purchase_demand_return.sql (purchase_demand, _line, _cancel, _line_rejection, _order_link, progress view, purchase_return, _line, audit tables; insert-only; Down refuses with data); demand and return domain / persistence / routes; PO lines accept demand_line_ids and the PO view has demand_links; item-cost.ts applyItemCostChange; bills gain returned_value / net_balance, receipt lines returned_pack_quantity.
-- Frontend: features/stock/purchase-demands and purchase-returns; PurchaseOrderFormDialog `draft` carries demand lines (last_pack prefill); shared ReasonPrompt; ReorderPage "Make demand"; ReceiptDetailDialog "Return goods"; PurchaseBillsPage Returned / Net baqaya; purchase.return shown fixed "Sirf Owner aur Manager" in role and user permission editors.
+- Contracts `docs/engineering/mahir-7.2-who-can-do-what-contract.md`, `mahir-7.3-devices-and-logins-contract.md`. Display-only, 31 files.
 
 ## Verification and review
 
-Separate QA (PASS WITH NOTES; probes: remainder over 6 uneven parts sums exactly, parallel returns never below zero, average after return, Store Keeper 403; 6 of 7 mutations caught) and Security (FAIL on one process MAJOR: PKQ-148 not recorded; no code defect) on 2fd060c → fixes e3810c5 (remainder and no-bill tests, NUMERIC demand checks, permission UI) → combined re-check PASS WITH NOTES → PKQ-148 answered → comment-only re-check PASS on 67a985a. Final: backend unit 1533, integration 1240 (serial), frontend 2062; typecheck, lint, build, db:reference clean. Reviewers are Claude (same provider).
+- As recorded by chat 7 (Project doc `claude/PHASE-7-USER-RIGHTS-BRIEF.md`): 7.2 combined review PASS WITH NOTES on 79029aaa, fixed, re-check PASS on a5960329; 7.3 combined review PASS WITH NOTES on 9a4bf561, two MINOR fixed; final head 17cc39b5: QA + Security PASS, full suites green. Reviewers are Claude (same provider). The Master checked: fast-forward, no migration, no governance file, no dependency change.
 
 ## Notes / later
 
-- frontend permissions/types.ts mirrors backend OWNER_MANAGER_ONLY_CODES (could drift; server still refuses). Later: permission catalog flags these codes.
-- PO view returns demand_links (DM numbers) also to po.view users without purchase.demand.view.
-- A bill's payment_status does not change after returns; net_balance does (4.4 supplier ledger to settle).
-- No live topic for demands / returns yet (screens refresh after own actions).
-- Next stock slice: 4.4 supplier balance, statement, payment, price list, comparison, standing orders (money, two reviewers).
+- Open older follow-up: retry on deadlock 40P01 for logout / sign-out-everywhere / password reset races (see the 7.1 record in HANDOFF-ARCHIVE).
+- Waiting to merge: 4.4 Part C `feat/mahir-4.4c-repeating-order` (ba41441a, on 086fb071): takes main 17cc39b in and runs the full suites again; then 4.5 (after Part C).
 
+## Previous handoff — Mahir slice 8.1 Z-report, registers and daily pack — fast-forwarded to main 5c5d2f4
+
+Date: 2026-12-23. Chat "8", branch `feat/mahir-8.1-z-report` (head ba407a6c, pushed by chat 8 with the owner's OK); main 0b8d85c (7.1) merged in by the Master at 5c5d2f4 (one conflict in OWNER-QUESTIONS.md: PKQ-178 stays with 7.1, the 8.1 answers became PKQ-179 in the contract, screen list and one test comment). Authority: ERP-ROADMAP 4a Phase 8, PKQ-177, design OK PKQ-179; owner "8.1 bhe merge kro" 2026-12-23 13:58.
+
+## What
+
+- Contract `docs/engineering/mahir-8.1-z-report-contract.md`; screen list `docs/requirements/mahir-parity/8-sales-reports.md`. Display-only.
+
+## Verification and review
+
+- Chat 8: combined review PASS, full suites green on ba407a6c. Merge head 5c5d2f4: combined QA + Security re-check limited to the merge, full suites: backend unit 1598, integration 1340 (run alone), frontend 2196; typecheck, lint, build clean; no dev-identity in dist; db:reference --check clean; test declarations add up; a probe showed the six 8.1 endpoints follow a custom role's own `pos.report.view` tick (200 / 403). PASS WITH NOTES (two notes on wording). Reviewers are Claude (same provider).
+
+## Notes / later
+
+- NOTE: OWNER-QUESTIONS.md PKQ-179 still says "(Number to be re-checked at merge.)": the number is final.
+- Next in chat 8: 8.2 screen list and design.

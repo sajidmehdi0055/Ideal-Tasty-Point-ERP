@@ -1,3 +1,4 @@
+import type { CustomRole } from '../domain/custom-role.js';
 import type { EditableRole, PermissionOverride } from '../domain/permissions.js';
 import type { ApprovalPhoneEndReason, SessionClass } from '../domain/session-class.js';
 import type { Role, UserRecord } from '../domain/user.js';
@@ -66,6 +67,12 @@ export interface SessionListRow {
   absolute_expires_at: Date;
 }
 
+/** A login with the person it belongs to (Mahir 7.3). */
+export interface SessionWithUser {
+  session: SessionListRow;
+  user: Pick<UserRecord, 'id' | 'display_name' | 'role' | 'custom_role_id' | 'custom_role_name'>;
+}
+
 /** The standard lifetimes an approval phone falls back to. */
 export interface StandardLifetimes { idleMinutes: number; maxHours: number }
 
@@ -91,6 +98,8 @@ export interface NewUser {
   kitchen_location_id: string | null;
   /** ADR-0023 D-01: set exactly for STATION users. */
   pos_department_id: string | null;
+  /** Mahir 7.1: `role` must be its base (composite key). */
+  custom_role_id: string | null;
   password_hash: string;
   must_change_password: boolean;
   password_changed_at: Date | null;
@@ -114,7 +123,7 @@ export interface KitchenLinkLocation {
 }
 
 export type UserChanges = Partial<Pick<UserRecord,
-  'display_name' | 'role' | 'active' | 'kitchen_location_id' | 'pos_department_id' | 'password_hash' | 'must_change_password' | 'failed_login_count'
+  'display_name' | 'role' | 'active' | 'kitchen_location_id' | 'pos_department_id' | 'custom_role_id' | 'password_hash' | 'must_change_password' | 'failed_login_count'
   | 'locked_until' | 'last_login_at' | 'password_changed_at'>>;
 
 export type RefreshTokenMatch =
@@ -124,10 +133,24 @@ export type RefreshTokenMatch =
 
 /** What a user's effective permissions are computed from (ADR-0015). */
 export interface PermissionGrants {
-  /** Stored codes of the user's role (empty for OWNER, who always has everything). */
+  /** Stored codes of the user's custom role, or else of the built-in role (empty for OWNER, who always has everything). */
   rolePermissions: string[];
   overrides: PermissionOverride[];
 }
+
+/** What decides whose list applies. The caller passes the user record: leaving out the custom role would silently use the base's list. */
+export type GrantsUser = Pick<UserRecord, 'id' | 'role' | 'custom_role_id'>;
+
+/** A custom role as the roles list and the preview read it, with its stored codes from the same query. */
+export interface CustomRoleDetails extends CustomRole {
+  codes: string[];
+  updated_at: Date;
+  updated_by_name: string;
+}
+export interface BuiltInRoleChange { role: EditableRole; changed_at: Date; changed_by_name: string | null }
+/** Users per built-in role (custom_role_id null) and per custom role. */
+export interface RoleStaffCount { role: Role; custom_role_id: string | null; active: number; inactive: number }
+export interface RoleStaffMember { id: string; display_name: string; active: boolean; overrides: PermissionOverride[] }
 
 /** Work inside one database transaction; row locks are held until it ends. */
 export interface IdentityTransaction {
@@ -173,8 +196,28 @@ export interface IdentityTransaction {
    */
   revokeOpenStationSessions(userId: string, now: Date): Promise<string[]>;
   appendAudit(event: AuditEvent): Promise<void>;
+  /**
+   * First lock of every role write (mahir-7.1-custom-roles-contract.md 4;
+   * order app_user, custom_role, user_session): the acting Owner's row, then
+   * the rows of `phonesOf`'s users with an approval phone, whose end writes a
+   * security-log row that references them.
+   */
+  lockForRoleWrite(actorUserId: string, phonesOf: EditableRole | null): Promise<void>;
+  /** Plain read without a lock (the base never changes). */
+  findCustomRole(id: string): Promise<CustomRole | null>;
+  /** FOR UPDATE to edit the role, FOR SHARE to give it to a person. */
+  lockCustomRole(id: string, mode: 'UPDATE' | 'SHARE'): Promise<CustomRole | null>;
+  /** Stored codes, sorted (call after lockCustomRole). */
+  customRoleCodes(id: string): Promise<string[]>;
+  /** Display names of the active users of the role. */
+  activeUsersOfCustomRole(id: string): Promise<string[]>;
+  /** Throws AppError 409 ROLE_NAME_TAKEN on a duplicate name (switched-off roles included); so does updateCustomRole. */
+  insertCustomRole(role: CustomRole, codes: string[], actorUserId: string, now: Date): Promise<void>;
+  /** Name, note, active and list; open streams of the base are re-checked when the list changed. */
+  updateCustomRole(role: CustomRole, added: string[], removed: string[], actorUserId: string, now: Date): Promise<void>;
   /** Serialises changes to one role's permissions and returns its current codes. */
   lockRolePermissions(role: EditableRole): Promise<string[]>;
+  /** Also records who changed the role last, and when. */
   setRolePermissions(role: EditableRole, added: string[], removed: string[], actorUserId: string, now: Date): Promise<void>;
   /** Current overrides of a user (call after lockUser, which serialises changes). */
   findOverrides(userId: string): Promise<PermissionOverride[]>;
@@ -192,6 +235,12 @@ export interface IdentityTransaction {
   endIneligibleApprovalPhones(scope: { userId: string } | { role: string }, reason: ApprovalPhoneEndReason, now: Date, standard: StandardLifetimes): Promise<number>;
 }
 
+/** An active user with the grants his rights come from (Mahir 7.2); no login data. */
+export interface UserWithGrants {
+  user: Pick<UserRecord, 'id' | 'display_name' | 'role' | 'custom_role_id' | 'custom_role_name'>;
+  grants: PermissionGrants;
+}
+
 export interface IdentityRepository {
   transaction<T>(work: (tx: IdentityTransaction) => Promise<T>): Promise<T>;
   findUserByUsername(username: string): Promise<UserRecord | null>;
@@ -199,9 +248,18 @@ export interface IdentityRepository {
   listUsers(): Promise<UserRecord[]>;
   /** Session, its user and the user's permission grants in one query. */
   findSessionWithUser(sessionId: string): Promise<{ session: SessionRecord; user: UserRecord; grants: PermissionGrants } | null>;
-  findPermissionGrants(userId: string, role: Role): Promise<PermissionGrants>;
+  findPermissionGrants(user: GrantsUser): Promise<PermissionGrants>;
+  /** Every active user with his grants, in one query (same rule as findPermissionGrants); no order. */
+  listActiveUsersWithGrants(): Promise<UserWithGrants[]>;
   /** Stored permissions of every editable role. */
   listRolePermissions(): Promise<Record<EditableRole, string[]>>;
+  listBuiltInRoleChanges(): Promise<BuiltInRoleChange[]>;
+  /** Every custom role with its codes, by name; switched-off ones included. */
+  listCustomRoles(): Promise<CustomRoleDetails[]>;
+  findCustomRole(id: string): Promise<CustomRole | null>;
+  countStaffByRole(): Promise<RoleStaffCount[]>;
+  /** Users of a built-in role (customRoleId null: only those without a custom role) or of a custom role, with their Allow / Block. */
+  listRoleStaff(role: Role, customRoleId: string | null): Promise<RoleStaffMember[]>;
   /** Records activity on an unrevoked session (sliding idle expiry). */
   touchSession(sessionId: string, now: Date, idleExpiresAt: Date): Promise<void>;
   /** A standalone security-log row (e.g. a failed login for an unknown username). */
@@ -218,6 +276,8 @@ export interface IdentityRepository {
   endApprovalPhone(sessionId: string, reason: ApprovalPhoneEndReason, now: Date, standard: StandardLifetimes): Promise<boolean>;
   /** The user's active (unrevoked, unexpired) sessions with their push device. */
   listActiveSessions(userId: string, now: Date): Promise<SessionListRow[]>;
+  /** The same logins of every user, last used first; the number of queries does not depend on how many there are. */
+  listAllActiveSessions(now: Date): Promise<SessionWithUser[]>;
 }
 
 export type { SessionDevice };
