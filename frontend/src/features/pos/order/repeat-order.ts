@@ -1,3 +1,4 @@
+import { shownSizeName } from '../size-name';
 import type { LocalClock } from '../timing';
 import type { HistoryOrder, HistoryOrderLine, Money } from '../types';
 import { describeEntry, entryProblem, extraKey, LINE_QUANTITY_MAX, newEntryKey, offeredAddons, type CartDealPartEntry, type CartEntry, type MenuIndex } from './cart';
@@ -27,7 +28,7 @@ export interface RepeatResult {
 }
 
 function lineName(line: HistoryOrderLine): string {
-  return line.size_name && line.size_name !== 'Regular' ? `${line.item_name} ${line.size_name}` : line.item_name;
+  return [line.item_name, shownSizeName(line.size_name)].filter(Boolean).join(' ');
 }
 
 function quantityOf(value: number): number {

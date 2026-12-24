@@ -118,15 +118,15 @@ function TargetsScreen() {
     );
   } else if (rows.length === 0) body = <EmptyState title="Koi department nahi" message="Pehle POS setup mein department banayen." />;
   else {
-    const head = 'border-b border-line bg-canvas-sunken px-4 py-2.5 text-left text-[11.5px] font-semibold text-ink-muted';
+    const head = 'border-b border-line bg-canvas-sunken px-4 py-2.5 text-[11.5px] font-semibold text-ink-muted';
     const cell = 'border-b border-line px-4 py-2.5';
     body = (
       <section aria-label="Targets" className="overflow-x-auto rounded-card border border-line bg-canvas shadow-card">
-        <table className="w-full min-w-[480px] border-separate border-spacing-0 text-[13.5px] tabular-nums" aria-label="Department targets">
+        <table className="w-full min-w-[600px] table-fixed border-separate border-spacing-0 text-[13.5px] tabular-nums" aria-label="Department targets">
           <thead>
             <tr>
-              <th scope="col" className={head}>Department</th>
-              <th scope="col" className={head}>Target food cost</th>
+              <th scope="col" className={`${head} w-1/2 text-left`}>Department</th>
+              <th scope="col" className={`${head} w-[30%] text-right`}>Target food cost</th>
               <th scope="col" className={`${head} text-right`}>Food items</th>
             </tr>
           </thead>
@@ -136,10 +136,22 @@ function TargetsScreen() {
               const note = `target-note-${row.department_id}`;
               return (
                 <tr key={row.department_id} data-testid={`target-${row.department_id}`}>
-                  <th scope="row" className={`${cell} text-left font-bold text-ink`}>{row.department_name}</th>
-                  <td className={cell}>
+                  {/* The note stands under the name, in room the row already has: nothing moves when it appears. */}
+                  <th scope="row" className={`${cell} text-left font-bold text-ink`}>
+                    {row.department_name}
+                    {bad ? (
+                      <span id={note} role="alert" className="mt-0.5 block text-xs font-medium text-danger-600">
+                        0 se zyada, 100 tak, ek decimal; ya khali.
+                      </span>
+                    ) : changed.has(row.department_id) ? (
+                      <span id={note} className="mt-0.5 block text-xs font-medium text-warning-700">
+                        Kisi aur ne badla: ab {row.target_pct === null ? 'khali' : `${shown(row.target_pct)}%`} hai.
+                      </span>
+                    ) : null}
+                  </th>
+                  <td className={`${cell} text-right`}>
                     {canEdit ? (
-                      <span className="flex items-center gap-2">
+                      <span className="inline-flex items-center gap-2">
                         <input
                           aria-label={`${row.department_name} ka target`}
                           aria-invalid={bad || undefined}
@@ -159,15 +171,6 @@ function TargetsScreen() {
                     ) : (
                       `${shown(row.target_pct)}%`
                     )}
-                    {bad ? (
-                      <span id={note} role="alert" className="mt-1 block text-xs font-medium text-danger-600">
-                        0 se zyada, 100 tak, ek decimal (jaise 30.5); ya khali.
-                      </span>
-                    ) : changed.has(row.department_id) ? (
-                      <span id={note} className="mt-1 block text-xs font-medium text-warning-700">
-                        Kisi aur ne badla: ab {row.target_pct === null ? 'khali' : `${shown(row.target_pct)}%`} hai.
-                      </span>
-                    ) : null}
                   </td>
                   <td className={`${cell} text-right`}>{row.items}</td>
                 </tr>

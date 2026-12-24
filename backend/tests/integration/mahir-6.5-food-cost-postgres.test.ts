@@ -86,7 +86,7 @@ beforeAll(async () => {
   dept = await department('Food65');
   cat = (await post('Owner', '/api/pos/menu/categories', { name: uniq('Cat65') })).id;
   cat2 = (await post('Owner', '/api/pos/menu/categories', { name: uniq('Other65') })).id;
-  mozz = await stock('Mozzarella', f.kg.name);
+  mozz = await stock('Mozzarella', f.kg.name, '1111'); // the average comes before this default price (PKQ-185)
   dough = await stock('Dough', f.pcs.name, '42');
   box = await stock('Box', f.pcs.name, '32');
   nothing = await stock('Secret spice', f.kg.name);
@@ -164,6 +164,12 @@ describe('the report (F-1 to F-11)', () => {
     expect(rowOf(answer, made.Fallback)).toMatchObject({ recipe_cost: '60.00', last_cost: '60.00' });
     expect(rowOf(answer, made.Fallback).ingredients[0]).toMatchObject({ is_batch: true, rate: '60.000000', rate_source: 'DEFAULT', last_is_fallback: true });
     expect(rowOf(answer, made.Outer)).toMatchObject({ recipe_cost: '30.00' });
+    // With an average as well, the average comes first (65, not the typed 60), here and nested.
+    await raw('INSERT INTO item_cost (item_id, branch_id, avg_cost, last_history_id) VALUES ($1, $2, 65, $3)', [fallback.id, BRANCH, randomUUID()]);
+    const averaged = await report(`department_id=${dept}&with_ingredients=true&search=Made65`);
+    await raw('DELETE FROM item_cost WHERE item_id = $1', [fallback.id]);
+    expect(rowOf(averaged, made.Fallback).ingredients[0]).toMatchObject({ rate: '65.000000', rate_source: 'AVERAGE', last_rate: '65.000000', last_is_fallback: true });
+    expect(rowOf(averaged, made.Outer).recipe_cost).toBe('32.50');
     expect(rowOf(answer, made.Outer).ingredients[0]).toMatchObject({ rate: '30.000000', rate_source: 'BATCH_RECIPE' });
     expect(rowOf(answer, made.Unpriced)).toMatchObject({ state: 'NO_RATE', recipe_cost: null, food_cost_pct: null, margin: null, last_cost: null, lines_without_rate: 1 });
     expect(rowOf(answer, made.Unpriced).ingredients[0]).toMatchObject({ rate: null, rate_source: null, line_cost: null, last_rate: null, last_line_cost: null, last_is_fallback: false });

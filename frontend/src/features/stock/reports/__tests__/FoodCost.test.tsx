@@ -145,6 +145,41 @@ describe('Food cost', () => {
   });
 });
 
+describe('Food cost names, badge and print', () => {
+  it('the one size "Regular" is not named; other sizes are', async () => {
+    vi.mocked(reportsApi.getFoodCost).mockResolvedValue({ ...REPORT, rows: [row('z', { item_name: 'Zinger burger', size_name: 'Regular' }), row('m')] });
+    open();
+    expect(cells(await screen.findByTestId('food-z'))[0]).toBe('Zinger burger');
+    expect(cells(screen.getByTestId('food-m'))[0]).toBe('Pizza · Medium');
+  });
+
+  it('only a dish above its target has the warning badge; one exactly at it has not', async () => {
+    vi.mocked(reportsApi.getFoodCost).mockResolvedValue({ ...REPORT, rows: [row('up', { food_cost_pct: '30.1', state: 'ABOVE' }), row('at', { food_cost_pct: '30.0', state: 'OK' })] });
+    open();
+    expect(within(await screen.findByTestId('food-up')).getByText('Target se upar')).toHaveClass('bg-warning-50', 'text-warning-700');
+    const at = within(screen.getByTestId('food-at'));
+    expect(at.queryByText('Target se upar')).not.toBeInTheDocument();
+    expect(at.getByText('Theek')).not.toHaveClass('bg-warning-50');
+  });
+
+  it('the printed page: names, how many rates are missing, and what * means only when it is there', async () => {
+    const user = userEvent.setup();
+    let printed = '';
+    vi.stubGlobal('print', vi.fn(() => { printed = document.getElementById('pos-a4-print')!.textContent!; }));
+    open();
+    await screen.findByTestId('food-m');
+    await user.click(screen.getByRole('button', { name: /Print/ }));
+    await waitFor(() => expect(printed).toContain('Pizza · Medium'));
+    expect(printed).toContain('2 cheezon ka rate nahi');
+    expect(printed).not.toContain('* =');
+    await user.click(screen.getByRole('checkbox'));
+    await screen.findByTestId('food-line-m-dg');
+    await user.click(screen.getByRole('button', { name: /Print/ }));
+    await waitFor(() => expect(printed).toContain('42*'));
+    expect(printed).toContain('* = yeh cheez kabhi khareedi nahi gayi, aaj ka rate laga.');
+  });
+});
+
 describe('Target food cost %', () => {
   const targets = (pizza: string | null, juice: string | null, can_edit = true): FoodCostTargets => ({ can_edit, rows: [
     { department_id: 'd1', department_name: 'Pizza', target_pct: pizza, items: 2 }, { department_id: 'd2', department_name: 'Juice Bar', target_pct: juice, items: 0 }] });

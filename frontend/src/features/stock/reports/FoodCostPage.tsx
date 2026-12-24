@@ -6,6 +6,7 @@ import { NO_PERMISSION_MESSAGE } from '../../../lib/auth-types';
 import { formatQuantity, plural } from '../../../lib/format';
 import { useDebouncedValue } from '../../../lib/paging';
 import { ORDER_TYPE_LABELS } from '../../pos/order-types';
+import { shownSizeName } from '../../pos/size-name';
 import { downloadFoodCostCsv, getFoodCost } from './api';
 import { useMenuOptions } from './menu-options';
 import { describeReportError, FOOD_COST_PATH, FOOD_COST_TARGETS_PATH, formatSignedMoney, PrintTable, ReportActions, ReportTabs, useCanOpenReport, type PrintColumn } from './shared';
@@ -43,7 +44,10 @@ const STATE: Record<FoodCostState, { label: string; tone: BadgeTone }> = {
   NO_TARGET: { label: 'Target nahi', tone: 'neutral' },
 };
 
-const dish = (row: FoodCostRow) => [row.item_name, row.size_name].filter(Boolean).join(' · ');
+/** "Pizza · Medium"; "Zinger burger" for the one size of a single price, as on the POS screens. */
+const dish = (row: FoodCostRow) => [row.item_name, shownSizeName(row.size_name)].filter(Boolean).join(' · ');
+const noRateText = (row: FoodCostRow) => `${row.lines_without_rate} ${row.lines_without_rate === 1 ? 'cheez' : 'cheezon'} ka rate nahi`;
+const FALLBACK_NOTE = '* = yeh cheez kabhi khareedi nahi gayi, aaj ka rate laga.';
 const rupees = (value: string | null | undefined) => (value ? formatSignedMoney(value) : '–');
 const percent = (value: string | null) => (value === null ? '–' : `${value}%`);
 /** "30.0" → "30%", "30.5" → "30.5%". */
@@ -145,7 +149,7 @@ function FoodCostScreen() {
     { label: 'Target %', numeric: true, text: dishOnly(row => targetText(row.target_pct)) },
     { label: 'Margin (Rs)', numeric: true, text: dishOnly(row => rupees(row.margin)) },
     ...(withLast ? [{ label: 'Aakhri khareed par (Rs)', numeric: true, text: (entry: PrintRow) => (entry.line ? lastLineText(entry.line) : rupees(entry.row.last_cost)) }] : []),
-    { label: 'Haal', text: dishOnly(row => STATE[row.state].label) },
+    { label: 'Haal', text: dishOnly(row => (row.state === 'NO_RATE' ? noRateText(row) : STATE[row.state].label)) },
   ];
   const labelOf = (options: { value: string; label: string }[], value: string, all: string) => options.find(option => option.value === value)?.label ?? all;
 
@@ -173,7 +177,12 @@ function FoodCostScreen() {
                 labelOf([...SHOW], show, ''),
                 ...(typed ? [`“${typed}”`] : []),
               ].join(' · '),
-              table: live ? <PrintTable label="Food cost print" columns={printColumns} rows={printRows} /> : null,
+              table: live ? (
+                <>
+                  <PrintTable label="Food cost print" columns={printColumns} rows={printRows} />
+                  {printRows.some(entry => entry.line?.last_is_fallback) ? <p>{FALLBACK_NOTE}</p> : null}
+                </>
+              ) : null,
             }}
           />
         </div>
@@ -202,7 +211,7 @@ function FoodCostScreen() {
         Recipe cost = recipe ki har cheez × aaj ka average rate (average na ho to item ki default price). Batch ki cheez ka rate us ki batch recipe se. Food
         cost % = recipe cost ÷ price. Margin = price − recipe cost. Price menu ki price hai; delivery app ka commission nahi ghataya. Kisi ek cheez ka bhi rate
         na ho to cost nahi dikhaya jata.
-        {withLast ? ' “Aakhri khareed par” = wahi recipe sab se nayi khareed ke rate se; * = yeh cheez kabhi khareedi nahi gayi, aaj ka rate laga.' : ''} Recipe
+        {withLast ? ` “Aakhri khareed par” = wahi recipe sab se nayi khareed ke rate se; ${FALLBACK_NOTE}` : ''} Recipe
         ki screen aakhri khareed ka rate dikhati hai, is liye wahan cost alag ho sakta hai. Deals aur add-ons is report mein nahi.
       </p>
     </div>
@@ -279,7 +288,7 @@ function FoodCostTable({ report, withLast }: { report: FoodCostReport; withLast:
                     <Badge tone={STATE[row.state].tone}>{STATE[row.state].label}</Badge>
                     {row.state === 'NO_RATE' ? (
                       <span className="mt-0.5 block text-[11.5px] text-ink-muted">
-                        {row.lines_without_rate} {row.lines_without_rate === 1 ? 'cheez' : 'cheezon'} ka rate nahi
+                        {noRateText(row)}
                       </span>
                     ) : null}
                   </td>
