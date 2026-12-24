@@ -1,5 +1,5 @@
 import type { AuthContext } from '../../auth/context.js';
-import type { Page } from '../../inventory/domain/paging.js';
+import type { Page } from '../../platform/validation/paging.js';
 import type { FileStorage } from '../../platform/files/file-storage.js';
 import type { FileUpload, ServableFile } from '../../platform/files/file-routes.js';
 import type {

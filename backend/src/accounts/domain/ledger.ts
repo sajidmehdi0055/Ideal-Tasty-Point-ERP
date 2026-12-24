@@ -1,11 +1,10 @@
 import { z } from 'zod';
 import { AppError } from '../../errors.js';
-import { cursorParam, dateParam, limitParam, searchParam, timestampText } from '../../inventory/domain/paging.js';
-import { rupees } from '../../inventory/domain/purchase-bill.js';
+import { cursorParam, dateParam, limitParam, searchParam, timestampText } from '../../platform/validation/paging.js';
 import type { UploadFileType } from '../../platform/files/file-types.js';
 import { num, text, type Cell } from '../../platform/text/csv.js';
 import { hasVisible, plainText, VISIBLE_MESSAGE } from '../../platform/text/plain-text.js';
-import { boolParam, idSchema, requiredTextMax } from '../../platform/validation/schemas.js';
+import { boolParam, idSchema, requiredTextMax, rupees } from '../../platform/validation/schemas.js';
 import { ACCOUNT_GROUPS, type AccountGroup, type PartyKind, type SystemKey } from './chart.js';
 
 /**

@@ -1,6 +1,6 @@
 import { hasPermission, requireAnyPermission, requirePermission, type AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
-import { PAGE_DEFAULT_LIMIT } from '../../inventory/domain/paging.js';
+import { PAGE_DEFAULT_LIMIT } from '../../platform/validation/paging.js';
 import type { FileStorage } from '../../platform/files/file-storage.js';
 import type { FileUpload } from '../../platform/files/file-routes.js';
 import { idempotencyKeyOf, requestHash } from '../../platform/idempotency/idempotency.js';

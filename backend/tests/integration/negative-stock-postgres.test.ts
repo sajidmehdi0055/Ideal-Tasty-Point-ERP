@@ -400,7 +400,7 @@ describe('ADR-0018 negative stock on transfers (real PostgreSQL)', () => {
     await applyRuntimeGrants(admin, role, schema);
     const { i, from, to } = await stocked('1');
     await expect(send(from.id, to.id, i.id, '2', true)).resolves.toMatchObject({ status: 'SENT' });
-  });
+  }, 120_000);
 });
 
 describe('ADR-0018 migration Down on other data (real PostgreSQL)', () => {

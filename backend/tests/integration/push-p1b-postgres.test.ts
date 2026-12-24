@@ -768,7 +768,7 @@ describe('P1b phone push, lock-screen Approve and approval phones (real PostgreS
       // the re-created POS tables get the runtime grants again.
       await runAuthoritativeMigrate(connectionString, schema);
       await applyRuntimeGrants(admin, role, schema);
-    });
+    }, 120_000);
 
     // Steps every later migration down and up again, one CLI call each: longer than the 15 s default as migrations are added (Mahir 10.1).
     it('a clean Down of push when empty; the session part refuses with an audit row of a new type; Up again', async () => {
@@ -791,7 +791,7 @@ describe('P1b phone push, lock-screen Approve and approval phones (real PostgreS
         await otherAdmin.query(`DROP SCHEMA ${other} CASCADE`);
         await otherAdmin.end();
       }
-    }, 60_000);
+    }, 120_000);
   });
 
   describe('Owner "end session" and security events', () => {

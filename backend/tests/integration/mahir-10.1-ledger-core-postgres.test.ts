@@ -293,6 +293,24 @@ describe('2. insert-only', () => {
       await expect(h.admin.query(`DELETE FROM ${table}`)).rejects.toThrow(/insert-only/);
       await expect(h.admin.query(`TRUNCATE ${table} CASCADE`)).rejects.toThrow(/insert-only/);
     }
+    // The entry counter moves only to the next number, also for the runtime role and the owner (Security review MINOR-1).
+    const counter = async () => (await h.admin.query(`SELECT series, last_number::int AS n FROM acc_doc_counter WHERE branch_id = 'branch-main' ORDER BY series`)).rows;
+    const counterBefore = await counter();
+    expect(counterBefore.some(row => row.series === 'JV')).toBe(true);
+    for (const pool of [h.runtime, h.admin]) {
+      for (const value of ['0', '999', 'last_number', 'last_number - 1', 'last_number + 2']) {
+        await expect(pool.query(`UPDATE acc_doc_counter SET last_number = ${value} WHERE branch_id = 'branch-main' AND series = 'JV'`)).rejects.toThrow(/only moves to the next number/);
+      }
+      for (const value of [0, 2, 500]) {
+        await expect(pool.query(`INSERT INTO acc_doc_counter (branch_id, series, last_number) VALUES ('branch-counter-test', 'JV', $1)`, [value]))
+          .rejects.toThrow(/starts at 1|acc_doc_counter_last_number_check/);
+      }
+    }
+    await expect(h.runtime.query(`UPDATE acc_doc_counter SET series = 'AE' WHERE branch_id = 'branch-main' AND series = 'JV'`)).rejects.toThrow(/permission denied/);
+    await expect(h.admin.query(`UPDATE acc_doc_counter SET branch_id = 'branch-counter-test', last_number = last_number + 1 WHERE branch_id = 'branch-main' AND series = 'JV'`))
+      .rejects.toThrow(/only moves to the next number/);
+    await expect(h.runtime.query('TRUNCATE acc_doc_counter')).rejects.toThrow(/permission denied/);
+    expect(await counter()).toEqual(counterBefore);
     expect((await entry(waiting.id)).lines).toHaveLength(2);
     // One audit row per write, by the database.
     const audit = (await h.admin.query(`SELECT action, actor_id, actor_role FROM acc_audit WHERE entity_id = $1 OR entity_id = (SELECT id FROM acc_entry_decision WHERE entry_id = $1)

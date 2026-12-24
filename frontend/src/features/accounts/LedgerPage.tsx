@@ -61,8 +61,10 @@ function LedgerView() {
   function cells(texts: string[], line?: LedgerLine): ReactNode {
     return settings.visibleColumns.map(column => {
       const text = texts[COLUMNS.findIndex(entry => entry.id === column.id)];
+      // A long narration without a space breaks inside its own column (QA 10.1), as the import page's messages do.
+      const fit = column.id === 'details' ? '[overflow-wrap:anywhere]' : '';
       return (
-        <DataCell key={column.id} numeric={column.align === 'right'} wrap={column.id === 'details'} className={column.id === 'balance' || column.id === 'date' ? 'font-bold' : ''}>
+        <DataCell key={column.id} numeric={column.align === 'right'} wrap={column.id === 'details'} className={column.id === 'balance' || column.id === 'date' ? 'font-bold' : fit}>
           {column.id === 'number' && line ? (
             <Link to={`${ACCOUNTS_PATHS.entries}?open=${encodeURIComponent(line.entry_id)}`} className="underline underline-offset-2">
               {text}

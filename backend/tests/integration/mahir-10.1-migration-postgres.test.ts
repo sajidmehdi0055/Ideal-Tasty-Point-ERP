@@ -75,7 +75,7 @@ describe('upgrade to the ledger core, re-run, grants and Down (real PostgreSQL)'
 
   it('this is the newest migration and follows main\'s highest', () => {
     expect(ALL.at(-1)).toBe(`${MIGRATION}.sql`);
-    expect(EARLIER.at(-1)).toBe('202612310410_identity_custom_roles.sql');
+    expect(EARLIER.at(-1)).toBe('202612310420_inventory_repeating_order.sql');
   });
 
   it('upgrade: only the new objects and the three starting codes; re-run is a no-op; Down restores the old schema exactly; Up again is identical', async () => {

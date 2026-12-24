@@ -462,6 +462,21 @@ BEGIN
 END $$;
 CREATE TRIGGER acc_entry_guard BEFORE INSERT ON acc_entry FOR EACH ROW EXECUTE FUNCTION acc_guard_entry();
 
+-- The counter moves one number at a time (Security review MINOR-1): a new row starts at 1, a change is exactly + 1 and
+-- never touches the branch or the series, whoever writes it. Delete and truncate are refused in section 13.
+CREATE FUNCTION acc_guard_doc_counter() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.last_number <> 1 THEN
+      RAISE EXCEPTION 'Entry numbers: a new counter starts at 1';
+    END IF;
+  ELSIF NEW.branch_id <> OLD.branch_id OR NEW.series <> OLD.series OR NEW.last_number <> OLD.last_number + 1 THEN
+    RAISE EXCEPTION 'Entry numbers: the counter only moves to the next number';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER acc_doc_counter_guard BEFORE INSERT OR UPDATE ON acc_doc_counter FOR EACH ROW EXECUTE FUNCTION acc_guard_doc_counter();
+
 -- Line: only in its entry's own transaction; the account is held FOR SHARE (a switch-off or group change waits). A
 -- hand-written line needs an active account that takes hand entries; a reversal mirrors whatever was posted.
 CREATE FUNCTION acc_guard_entry_line() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -683,6 +698,7 @@ DROP FUNCTION acc_guard_entry_file();
 DROP FUNCTION acc_guard_entry_decision();
 DROP FUNCTION acc_check_entry_balanced();
 DROP FUNCTION acc_guard_entry_line();
+DROP FUNCTION acc_guard_doc_counter();
 DROP FUNCTION acc_guard_entry();
 DROP FUNCTION acc_hold_open_month(text, date);
 DROP FUNCTION acc_guard_month();

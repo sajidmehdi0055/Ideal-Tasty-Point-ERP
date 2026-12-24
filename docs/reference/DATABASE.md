@@ -223,6 +223,7 @@ Generated from migrations up to `202612310500_accounts_ledger_core` (72 applied)
 
 | Name | Definition |
 | --- | --- |
+| `acc_doc_counter_guard` | `BEFORE INSERT OR UPDATE FOR EACH ROW EXECUTE FUNCTION acc_guard_doc_counter()` |
 | `acc_doc_counter_no_delete` | `BEFORE DELETE FOR EACH ROW EXECUTE FUNCTION acc_reject_mutation()` |
 | `acc_doc_counter_no_truncate` | `BEFORE TRUNCATE FOR EACH STATEMENT EXECUTE FUNCTION acc_reject_mutation()` |
 
@@ -10528,6 +10529,7 @@ Bodies are in the migration files.
 | `acc_check_entry_balanced` |  | `trigger` | plpgsql |
 | `acc_create_months` |  | `trigger` | plpgsql |
 | `acc_guard_account` |  | `trigger` | plpgsql |
+| `acc_guard_doc_counter` |  | `trigger` | plpgsql |
 | `acc_guard_entry` |  | `trigger` | plpgsql |
 | `acc_guard_entry_decision` |  | `trigger` | plpgsql |
 | `acc_guard_entry_file` |  | `trigger` | plpgsql |

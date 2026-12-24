@@ -1,14 +1,14 @@
-import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { ApproverVerifier, CounterApproval } from '../../auth/approver-check.js';
 import type { AuthContextProvider } from '../../auth/context.js';
 import { requireAuthenticated } from '../../auth/context.js';
 import { requestMeta } from '../../http/request-meta.js';
 import type { SupplierLedgerService } from '../application/supplier-ledger-service.js';
 import { SUPPLIER_PAYMENT_SUMMARY_HEADER } from '../domain/supplier-ledger.js';
+import { sendCsv } from '../../platform/http/paging-reply.js';
 import { sendPage, setSummaryHeader } from './paging-reply.js';
 
-export const sendCsv = (reply: FastifyReply, csv: { filename: string; body: string }) =>
-  reply.header('content-type', 'text/csv; charset=utf-8').header('content-disposition', `attachment; filename="${csv.filename}"`).send(csv.body);
+export { sendCsv };
 
 /**
  * Mahir 4.4 (docs/engineering/mahir-4.4-supplier-ledger-contract.md 5): supplier payments, balances and statement. No

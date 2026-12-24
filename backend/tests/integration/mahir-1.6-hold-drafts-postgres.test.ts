@@ -581,5 +581,5 @@ describe('migration 202612270010 Down', () => {
     expect(await h.count(`SELECT count(*) AS n FROM information_schema.tables WHERE table_schema = $1 AND table_name = 'pos_order_draft'`, [h.schema]))
       .toBe(1);
     await runAuthoritativeMigrate(process.env.TEST_DATABASE_URL!, h.schema);
-  }, 60_000);
+  }, 120_000);
 });

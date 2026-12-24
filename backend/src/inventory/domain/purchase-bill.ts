@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { AppError } from '../../errors.js';
 import { loadFileStorageConfig, type FileStorageConfig, type FileStorageDefaults } from '../../platform/files/file-storage.js';
 import { UPLOAD_FILE_TYPES, type UploadFileType } from '../../platform/files/file-types.js';
+import { rupees } from '../../platform/validation/schemas.js';
 import { cursorParam, dateParam, limitParam, searchParam, timestampText } from './paging.js';
 
 /**
@@ -10,9 +11,7 @@ import { cursorParam, dateParam, limitParam, searchParam, timestampText } from '
  * numbers); every figure is computed in PostgreSQL (persistence/purchase-bill.ts), never with JS floats.
  */
 
-/** Rupees: up to 12 digits and 2 decimals (below 1e12), "0" allowed. */
-export const rupees = (field: string) => z.string()
-  .regex(/^[0-9]{1,12}(\.[0-9]{1,2})?$/, `${field} must be an amount in rupees such as "150" or "150.50" (up to 2 decimals)`);
+export { rupees };
 
 export const PAYMENT_METHODS = ['CASH', 'BANK', 'CHEQUE', 'CARD'] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];

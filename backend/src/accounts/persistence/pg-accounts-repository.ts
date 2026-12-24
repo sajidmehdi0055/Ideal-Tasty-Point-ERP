@@ -2,9 +2,8 @@ import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import type { AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
-import { toPage, type Page } from '../../inventory/domain/paging.js';
-import { readActor, type ActorRow } from '../../inventory/persistence/actor-row.js';
-import { readerFor, withTransaction } from '../../inventory/persistence/transaction.js';
+import { toPage, type Page } from '../../platform/validation/paging.js';
+import { readActor, type ActorRow } from '../../platform/db/actor-row.js';
 import { inTransaction } from '../../platform/db/pg-transaction.js';
 import type { FileStorage } from '../../platform/files/file-storage.js';
 import type { FileUpload } from '../../platform/files/file-routes.js';
@@ -126,7 +125,7 @@ export class PgAccountsRepository implements AccountsRepository {
   /** One write transaction with the acting user's row (FOR SHARE); guard errors come back as the API's errors. */
   private async change<T>(auth: AuthContext, work: (client: PoolClient, actor: ActorRow) => Promise<T>): Promise<T> {
     try {
-      return await withTransaction(this.pool, async client => work(client, await readActor(client, auth, { lock: true })));
+      return await inTransaction(this.pool, 'BEGIN', async client => work(client, await readActor(client, auth, { lock: true })));
     } catch (error) {
       throw mapAccountsGuard(error);
     }
@@ -136,11 +135,11 @@ export class PgAccountsRepository implements AccountsRepository {
   private async write(table: RetryTable, auth: AuthContext, retry: EntryRetry, work: (client: PoolClient, actor: ActorRow) => Promise<string | null>) {
     try {
       // The view is read after commit: the database checks the balance of an entry only then.
-      const entryId = await withTransaction(this.pool, async client => {
+      const entryId = await inTransaction(this.pool, 'BEGIN', async client => {
         await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))', [JSON.stringify([table, auth.branchId, auth.userId, retry.key])]);
         return await replayOf(client, table, auth, retry) ?? await work(client, await readActor(client, auth, { lock: true }));
       });
-      return entryId === null ? null : await entryDetail(readerFor(this.pool), entryId, auth.branchId);
+      return entryId === null ? null : await entryDetail(this.pool, entryId, auth.branchId);
     } catch (error) {
       throw mapAccountsGuard(error);
     }
@@ -152,7 +151,7 @@ export class PgAccountsRepository implements AccountsRepository {
   }
 
   listAccounts(query: AccountListQuery, auth: AuthContext): Promise<Account[]> {
-    return accountRows(readerFor(this.pool), auth.branchId, query);
+    return accountRows(this.pool, auth.branchId, query);
   }
 
   createAccount(input: AccountInput, auth: AuthContext): Promise<Account> {
@@ -208,7 +207,7 @@ export class PgAccountsRepository implements AccountsRepository {
   }
 
   years(auth: AuthContext) {
-    return yearsData(readerFor(this.pool), auth.branchId);
+    return yearsData(this.pool, auth.branchId);
   }
 
   createYear(startDate: string, auth: AuthContext): Promise<YearData> {
@@ -295,16 +294,16 @@ export class PgAccountsRepository implements AccountsRepository {
   }
 
   async listEntries(query: EntryPageQuery, scope: EntryScope, auth: AuthContext): Promise<Page<EntryRecord>> {
-    const rows = await entryRows(readerFor(this.pool), auth.branchId, { ...query, limit: query.limit + 1, ...(scope.own ? { writerId: auth.userId } : {}) });
+    const rows = await entryRows(this.pool, auth.branchId, { ...query, limit: query.limit + 1, ...(scope.own ? { writerId: auth.userId } : {}) });
     return toPage(rows, query.limit, entry => entry.key, entry => entry.row);
   }
 
   async exportEntries(filters: EntryFilters, max: number, auth: AuthContext): Promise<EntryRecord[]> {
-    return (await entryRows(readerFor(this.pool), auth.branchId, { ...filters, limit: max + 1 })).map(entry => entry.row);
+    return (await entryRows(this.pool, auth.branchId, { ...filters, limit: max + 1 })).map(entry => entry.row);
   }
 
   getEntry(id: string, scope: EntryScope, auth: AuthContext) {
-    return entryDetail(readerFor(this.pool), id, auth.branchId, scope.own ? auth.userId : undefined);
+    return entryDetail(this.pool, id, auth.branchId, scope.own ? auth.userId : undefined);
   }
 
   decide(id: string, input: DecisionInput, retry: EntryRetry, auth: AuthContext) {
@@ -396,7 +395,7 @@ export class PgAccountsRepository implements AccountsRepository {
   }
 
   async file(entryId: string, fileId: string, scope: EntryScope, auth: AuthContext): Promise<ServableEntryFile | null> {
-    const row = (await readerFor(this.pool).query<Omit<ServableEntryFile, 'entry_number'> & { series: string; number: string }>(
+    const row = (await this.pool.query<Omit<ServableEntryFile, 'entry_number'> & { series: string; number: string }>(
       `SELECT f.id, f.media_type, f.sha256, f.storage_path, e.series, e.entry_number::text AS number
        FROM acc_entry_file f JOIN acc_entry e ON e.id = f.entry_id
        WHERE f.id = $1 AND f.entry_id = $2 AND f.branch_id = $3 AND e.branch_id = $3 AND ($4::text IS NULL OR e.created_by::text = $4)`,

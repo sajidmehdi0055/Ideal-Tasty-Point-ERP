@@ -1,5 +1,5 @@
 import type { PoolClient } from 'pg';
-import { likePattern } from '../../inventory/domain/paging.js';
+import { likePattern } from '../../platform/validation/paging.js';
 import { ACCOUNT_GROUPS } from '../domain/chart.js';
 import {
   entryNumberOf, formatEntryNumber, MAX_REPORT_LINES, reportTooLarge, type Account, type AccountListQuery, type EntryDetailData, type EntryFile,

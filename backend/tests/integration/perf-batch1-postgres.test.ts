@@ -497,5 +497,5 @@ describe('Performance batch 1 (real PostgreSQL)', () => {
     expect(await present()).toEqual([]);
     await runAuthoritativeMigrate(connectionString, schema);
     expect(await present()).toEqual([...names].sort());
-  });
+  }, 120_000);
 });

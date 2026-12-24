@@ -359,6 +359,11 @@ describe('Khata (ledger)', () => {
     expect(lines[0]).toHaveTextContent('December ka bijli ka billJV-000003310,000310,000');
     expect(lines[1]).toHaveTextContent('JazzCash se bank mein · slip 12JV-000008250,000560,000');
     expect(within(lines[0]!).getByRole('link', { name: 'JV-000003' })).toHaveAttribute('href', '/accounts/entries?open=e-3');
+    // A long narration without a space breaks inside Tafseel and never runs over Number, Aaya, Gaya or Baqaya.
+    const [, detailsCell, ...others] = within(lines[0]!).getAllByRole('cell');
+    expect(detailsCell).toHaveClass('[overflow-wrap:anywhere]');
+    expect(detailsCell).not.toHaveClass('whitespace-nowrap');
+    for (const cell of others) expect(cell).toHaveClass('overflow-hidden', 'whitespace-nowrap');
     expect(screen.getByTestId('ledger-total')).toHaveTextContent('Kul250,000310,000560,000');
     // The Naam filter comes with slice 10.3.
     expect(screen.queryByLabelText('Naam')).not.toBeInTheDocument();
