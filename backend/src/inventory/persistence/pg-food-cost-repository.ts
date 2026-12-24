@@ -21,6 +21,10 @@ type Db = Pick<PoolClient, 'query'>;
 /** The current target of department `d`: its newest row (highest id). NULL = emptied or never set. */
 const CURRENT_TARGET = `LEFT JOIN LATERAL (SELECT ft.target_pct FROM food_cost_target ft
   WHERE ft.department_id = d.id AND ft.branch_id = d.branch_id ORDER BY ft.id DESC LIMIT 1) ct ON true`;
+/** Whether the dish of row `p`, `t` has no other size on the menu: asked of the menu itself, so no filter of the report changes it. */
+const ONLY_SIZE = `NOT EXISTS (SELECT 1 FROM pos_menu_recipe_target ot JOIN pos_menu_price_read op ON op.menu_item_size_id = ot.target_id
+  WHERE ot.menu_item_id = t.menu_item_id AND ot.target_kind = 'SIZE' AND ot.branch_id = p.branch_id AND ot.target_id <> t.target_id
+    AND op.order_type = p.order_type AND op.on_menu)`;
 const DEPARTMENT_ORDER = 'd.sort_order, lower(d.name), d.id';
 
 const departmentNotFound = (ids: string[]) => new AppError(404, 'POS_DEPARTMENT_NOT_FOUND', 'Department not found', { ids });
@@ -70,7 +74,7 @@ export class PgFoodCostRepository {
         if (found.rowCount === 0) throw departmentNotFound([query.department_id]);
       }
       const rows = (await db.query<FoodCostSource>(
-        `SELECT p.menu_item_size_id, t.item_code, t.item_name, t.size_name, t.category_name, t.department_id, t.department_name,
+        `SELECT p.menu_item_size_id, t.item_code, t.item_name, t.size_name, ${ONLY_SIZE} AS only_size, t.category_name, t.department_id, t.department_name,
                 p.price::text AS price, ct.target_pct::text AS target_pct, v.id AS version_id
          FROM pos_menu_price_read p
          JOIN pos_menu_recipe_target t ON t.target_id = p.menu_item_size_id AND t.target_kind = 'SIZE' AND t.branch_id = p.branch_id

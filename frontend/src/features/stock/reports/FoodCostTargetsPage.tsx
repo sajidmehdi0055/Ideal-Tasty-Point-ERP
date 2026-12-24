@@ -118,16 +118,16 @@ function TargetsScreen() {
     );
   } else if (rows.length === 0) body = <EmptyState title="Koi department nahi" message="Pehle POS setup mein department banayen." />;
   else {
-    const head = 'border-b border-line bg-canvas-sunken px-4 py-2.5 text-[11.5px] font-semibold text-ink-muted';
-    const cell = 'border-b border-line px-4 py-2.5';
+    const head = 'border-b border-line bg-canvas-sunken px-3 py-2.5 sm:px-4 text-[11.5px] font-semibold text-ink-muted';
+    const cell = 'border-b border-line px-3 py-2.5 sm:px-4';
     body = (
       <section aria-label="Targets" className="overflow-x-auto rounded-card border border-line bg-canvas shadow-card">
-        <table className="w-full min-w-[600px] table-fixed border-separate border-spacing-0 text-[13.5px] tabular-nums" aria-label="Department targets">
+        <table className="w-full table-fixed border-separate border-spacing-0 text-[13.5px] tabular-nums" aria-label="Department targets">
           <thead>
             <tr>
-              <th scope="col" className={`${head} w-1/2 text-left`}>Department</th>
-              <th scope="col" className={`${head} w-[30%] text-right`}>Target food cost</th>
-              <th scope="col" className={`${head} text-right`}>Food items</th>
+              <th scope="col" className={`${head} text-left sm:w-1/2`}>Department</th>
+              <th scope="col" className={`${head} w-[142px] text-right sm:w-[30%]`}>Target food cost</th>
+              <th scope="col" className={`${head} w-[84px] text-right sm:w-1/5`}>Food items</th>
             </tr>
           </thead>
           <tbody>

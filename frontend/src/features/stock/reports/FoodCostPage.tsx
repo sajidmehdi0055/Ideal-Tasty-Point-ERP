@@ -6,7 +6,6 @@ import { NO_PERMISSION_MESSAGE } from '../../../lib/auth-types';
 import { formatQuantity, plural } from '../../../lib/format';
 import { useDebouncedValue } from '../../../lib/paging';
 import { ORDER_TYPE_LABELS } from '../../pos/order-types';
-import { shownSizeName } from '../../pos/size-name';
 import { downloadFoodCostCsv, getFoodCost } from './api';
 import { useMenuOptions } from './menu-options';
 import { describeReportError, FOOD_COST_PATH, FOOD_COST_TARGETS_PATH, formatSignedMoney, PrintTable, ReportActions, ReportTabs, useCanOpenReport, type PrintColumn } from './shared';
@@ -44,8 +43,10 @@ const STATE: Record<FoodCostState, { label: string; tone: BadgeTone }> = {
   NO_TARGET: { label: 'Target nahi', tone: 'neutral' },
 };
 
-/** "Pizza · Medium"; "Zinger burger" for the one size of a single price, as on the POS screens. */
-const dish = (row: FoodCostRow) => [row.item_name, shownSizeName(row.size_name)].filter(Boolean).join(' · ');
+/** "Pizza · Medium"; "Zinger burger" when "Regular" is its only size on the menu. Beside other sizes "Regular" is named, also when a filter hides them. */
+const dish = (row: FoodCostRow) => (row.only_size && row.size_name === 'Regular' ? row.item_name : `${row.item_name} · ${row.size_name}`);
+/** Non-breaking spaces: ordinary leading spaces do not show in print. */
+const PRINT_INDENT = '\u00a0'.repeat(6);
 const noRateText = (row: FoodCostRow) => `${row.lines_without_rate} ${row.lines_without_rate === 1 ? 'cheez' : 'cheezon'} ka rate nahi`;
 const FALLBACK_NOTE = '* = yeh cheez kabhi khareedi nahi gayi, aaj ka rate laga.';
 const rupees = (value: string | null | undefined) => (value ? formatSignedMoney(value) : '–');
@@ -141,7 +142,7 @@ function FoodCostScreen() {
   const printRows: PrintRow[] = live ? live.report.rows.flatMap(row => [{ row }, ...(row.ingredients ?? []).map(line => ({ row, line }))]) : [];
   const dishOnly = (text: (row: FoodCostRow) => string) => (entry: PrintRow) => (entry.line ? '' : text(entry.row));
   const printColumns: PrintColumn<PrintRow>[] = [
-    { label: 'Food item', text: entry => (entry.line ? `   ${ingredientLabel(entry.line)}` : dish(entry.row)) },
+    { label: 'Food item', text: entry => (entry.line ? `${PRINT_INDENT}${ingredientLabel(entry.line)}` : dish(entry.row)) },
     { label: 'Department', text: dishOnly(row => row.department_name) },
     { label: 'Price (Rs)', numeric: true, text: dishOnly(row => rupees(row.price)) },
     { label: 'Recipe cost (Rs)', numeric: true, text: entry => rupees(entry.line ? entry.line.line_cost : entry.row.recipe_cost) },

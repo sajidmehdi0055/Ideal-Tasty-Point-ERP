@@ -1,4 +1,3 @@
-import { shownSizeName } from '../size-name';
 import { addonRule, ruleStatus, type AddonRule } from '../addon-rules';
 import { formatMoney, fromPaisa, toPaisa } from '../money';
 import { COVERS_RANGE_MESSAGE, REMARK_TOO_LONG } from '../messages';
@@ -485,7 +484,7 @@ export function describeEntry(entry: CartEntry, index: MenuIndex, clock: LocalCl
 }
 
 export function optionLabel(option: SellingDealOption): string {
-  return [option.item_name, shownSizeName(option.size_name)].filter(Boolean).join(' ');
+  return option.size_name && option.size_name !== 'Regular' ? `${option.item_name} ${option.size_name}` : option.item_name;
 }
 
 /** Cart total in paisa over the entries that have a price. */

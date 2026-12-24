@@ -8,7 +8,7 @@ import { batchLineRate, batchUnitCosts } from '../../src/inventory/domain/recipe
 /** Mahir 6.5 (docs/engineering/mahir-6.5-food-cost-contract.md 5): the pure rules F-7 to F-12 and the batch fallback of F-5. */
 const D = '0d9b6a52-5f0e-4c1e-9a77-1c3f0a5b7e01';
 const source = (extra: Partial<FoodCostSource> = {}): FoodCostSource => ({
-  menu_item_size_id: 's', item_code: null, item_name: 'Pizza', size_name: 'Medium', category_name: 'Pizza', department_id: D, department_name: 'Pizza',
+  menu_item_size_id: 's', item_code: null, item_name: 'Pizza', size_name: 'Medium', only_size: true, category_name: 'Pizza', department_id: D, department_name: 'Pizza',
   price: '1000.00', target_pct: '30.0', version_id: 'v', ...extra,
 });
 const line = (item_id: string, quantity: string, is_batch = false): FoodCostLine => ({ item_id, item_name: item_id, base_uom: 'kg', is_batch, quantity });

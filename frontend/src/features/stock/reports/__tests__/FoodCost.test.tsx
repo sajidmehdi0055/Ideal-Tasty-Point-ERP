@@ -25,7 +25,7 @@ const line = (item_id: string, extra: Partial<FoodCostIngredient> = {}): FoodCos
   last_rate: '1500.000000', last_line_cost: '180.00', last_is_fallback: false, ...extra,
 });
 const row = (id: string, extra: Partial<FoodCostRow> = {}): FoodCostRow => ({
-  menu_item_size_id: id, item_code: null, item_name: 'Pizza', size_name: 'Medium', category_name: 'Pizza', department_id: 'd1', department_name: 'Pizza', price: '1250.00',
+  menu_item_size_id: id, item_code: null, item_name: 'Pizza', size_name: 'Medium', only_size: false, category_name: 'Pizza', department_id: 'd1', department_name: 'Pizza', price: '1250.00',
   recipe_cost: '329.60', food_cost_pct: '26.4', target_pct: '30.0', margin: '920.40', state: 'OK', lines_without_rate: 0, last_cost: '332.00', ...extra,
 });
 const none = { recipe_cost: null, food_cost_pct: null, margin: null, last_cost: null };
@@ -146,11 +146,17 @@ describe('Food cost', () => {
 });
 
 describe('Food cost names, badge and print', () => {
-  it('the one size "Regular" is not named; other sizes are', async () => {
-    vi.mocked(reportsApi.getFoodCost).mockResolvedValue({ ...REPORT, rows: [row('z', { item_name: 'Zinger burger', size_name: 'Regular' }), row('m')] });
+  it('"Regular" is left out only when the server says it is the only size, not when the other rows are filtered away', async () => {
+    const user = userEvent.setup();
+    const only = row('z', { item_name: 'Zinger burger', size_name: 'Regular', only_size: true });
+    const beside = row('y', { item_name: 'Roll', size_name: 'Regular', state: 'ABOVE' });
+    vi.mocked(reportsApi.getFoodCost).mockImplementation(async filters => ({ ...REPORT, rows: filters.show === 'ABOVE' ? [beside] : [only, beside, row('x', { item_name: 'Roll', size_name: 'Large' }), row('w', { only_size: true })] }));
     open();
     expect(cells(await screen.findByTestId('food-z'))[0]).toBe('Zinger burger');
-    expect(cells(screen.getByTestId('food-m'))[0]).toBe('Pizza · Medium');
+    expect(['y', 'x', 'w'].map(id => cells(screen.getByTestId(`food-${id}`))[0])).toEqual(['Roll · Regular', 'Roll · Large', 'Pizza · Medium']);
+    await user.selectOptions(select('Dikhao'), 'ABOVE');
+    await waitFor(() => expect(screen.queryByTestId('food-z')).not.toBeInTheDocument());
+    expect(cells(await screen.findByTestId('food-y'))[0]).toBe('Roll · Regular');
   });
 
   it('only a dish above its target has the warning badge; one exactly at it has not', async () => {
@@ -176,6 +182,7 @@ describe('Food cost names, badge and print', () => {
     await screen.findByTestId('food-line-m-dg');
     await user.click(screen.getByRole('button', { name: /Print/ }));
     await waitFor(() => expect(printed).toContain('42*'));
+    expect(printed).toContain('\u00a0'.repeat(6) + 'Mozzarella cheese: 0.12');
     expect(printed).toContain('* = yeh cheez kabhi khareedi nahi gayi, aaj ka rate laga.');
   });
 });

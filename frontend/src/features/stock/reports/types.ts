@@ -326,6 +326,8 @@ export interface FoodCostRow {
   item_code: string | null;
   item_name: string;
   size_name: string;
+  /** No other size of this dish is on the menu (the server looks at the whole menu, not at the filtered rows). */
+  only_size: boolean;
   category_name: string | null;
   department_id: string;
   department_name: string;

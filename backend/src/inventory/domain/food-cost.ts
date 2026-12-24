@@ -70,6 +70,8 @@ export interface FoodCostRow {
   item_code: string | null;
   item_name: string;
   size_name: string;
+  /** The dish has no other size on the menu, whatever the filters and `show` left out: the screen need not name a "Regular" one. */
+  only_size: boolean;
   category_name: string | null;
   department_id: string;
   department_name: string;
@@ -91,7 +93,7 @@ export interface FoodCostReport { price_type: FoodCostPriceType; rows: FoodCostR
 
 /** One menu row as read: its price, target and recipe version in force (null = none). */
 export interface FoodCostSource extends Pick<FoodCostRow,
-  'menu_item_size_id' | 'item_code' | 'item_name' | 'size_name' | 'category_name' | 'department_id' | 'department_name' | 'price' | 'target_pct'> {
+  'menu_item_size_id' | 'item_code' | 'item_name' | 'size_name' | 'only_size' | 'category_name' | 'department_id' | 'department_name' | 'price' | 'target_pct'> {
   version_id: string | null;
 }
 /** One recipe line that counts for the price type (F-3). */

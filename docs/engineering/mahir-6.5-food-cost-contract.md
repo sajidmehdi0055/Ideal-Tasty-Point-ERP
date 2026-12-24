@@ -142,7 +142,8 @@ Strict query and body schemas; 400 / 401 / 403 as the other stock reports.
 1. `GET /api/inventory/reports/food-cost?price_type&department_id&category_id&search&show&with_ingredients`
    - `price_type`: `DINE_IN` (default) | `DELIVERY` | `TAKEAWAY`. `show`: `ALL` (default) | `ABOVE` | `NO_RECIPE`. `search`: item name or code.
    - Answer: `{ price_type, rows[], summary: { items, average_pct | null, above, no_recipe, no_rate } }`.
-   - Row: `menu_item_size_id, item_code, item_name, size_name, category_name, department_id, department_name, price, recipe_cost | null, food_cost_pct | null, target_pct | null, margin | null, state, lines_without_rate, last_cost? | null, ingredients?[]`.
+   - Row: `menu_item_size_id, item_code, item_name, size_name, only_size, category_name, department_id, department_name, price, recipe_cost | null, food_cost_pct | null, target_pct | null, margin | null, state, lines_without_rate, last_cost? | null, ingredients?[]`.
+   - `only_size` (added 2026-12-25): true when the dish has no other size on the menu. It is asked of the menu, never of the filtered rows. The screen and the print leave out the name "Regular" only then.
    - Ingredient: `item_id, item_name, base_uom, is_batch, quantity, rate | null, rate_source ('BATCH_RECIPE' | 'AVERAGE' | 'DEFAULT' | null), line_cost | null, last_rate? | null, last_line_cost? | null, last_is_fallback?`.
    - Rs and % are text: money 2 decimals, rates 6, % 1. Order: department sort order, item name, size order.
    - More than 5 000 rows → `400 STOCK_REPORT_TOO_LARGE`, never a cut list.
@@ -228,4 +229,5 @@ The SQL of section 3 was taken from this file and run with node-pg-migrate (`--n
 8. Rs on the screen use the shared `formatSignedMoney`, so whole rupees show without ".00" (the design shows "42.00"). The CSV has both decimals.
 9. The department and category selects need `menu.view` or `pos.setup`, as in "Recipe mein kahan"; both screens use one new hook, `useMenuOptions`. The Food cost tab is hidden for a Kitchen login even with `item.cost.view` ticked.
 10. The final migration number is the Master's at merge (section 3); it also stands in runtime-grants.sql, backend/README.md, MODULE-BOUNDARIES.md, DATABASE.md, four migration-list tests and the 6.5 integration test.
-11. **Dish names** (QA, 2026-12-25): screen and print leave out the size "Regular", by the rule of the POS screens, now in one leaf helper `frontend/src/features/pos/size-name.ts` (used here and by two POS functions with the same result; the other inline copies in POS were not touched). As in POS it goes by the name, so a dish with several sizes, one of them called "Regular", also shows that one without a size. The CSV keeps its size column.
+11. **Dish names** (QA, 2026-12-25): screen and print leave out the size "Regular" only when `only_size` is true. This is the report's own rule: the POS screens go by the name alone, which here would leave a dish without its size when a filter hides the other sizes. No POS file is touched. The CSV always has the size.
+12. **Phone:** the target table has no minimum width; under 640 px the target and item columns are fixed and the name takes the rest, so nothing scrolls sideways at 390 px. Printed ingredient lines are indented with non-breaking spaces.

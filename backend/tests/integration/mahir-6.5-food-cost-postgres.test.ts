@@ -222,6 +222,19 @@ describe('the report (F-1 to F-11)', () => {
     expect(all.rows.map((r: Json) => r.size_name).slice(0, 6)).toEqual(['Regular', 'Regular', 'Regular', 'Equal', 'Hair', 'Over']);
   });
 
+  it('only_size comes from the menu, not from the rows a filter leaves; a size switched off does not count', async () => {
+    const other = await department('Sizes65');
+    const [two, one] = [await food(uniq('Two65'), { Regular: '100', Large: '1000' }, { department_id: other }), await food(uniq('One65'), { Regular: '100' }, { department_id: other })];
+    for (const size of [two.Regular, two.Large, one.Regular]) await recipe(size, [line(flat, '50')]);
+    await setTo(other, '30');
+    const flags = async (query: string) => Object.fromEntries((await report(`department_id=${other}${query}`)).rows.map((r: Json) => [r.menu_item_size_id, r.only_size]));
+    expect(await flags('')).toEqual({ [two.Regular]: false, [two.Large]: false, [one.Regular]: true });
+    // Large (5.0 %) is not above the target, so it is not sent; Regular still is not the only size.
+    expect(await flags('&show=ABOVE')).toEqual({ [two.Regular]: false, [one.Regular]: true });
+    await raw('UPDATE menu_item_size SET active = false WHERE id = $1', [two.Large]);
+    expect(await flags('&show=ABOVE')).toEqual({ [two.Regular]: true, [one.Regular]: true });
+  });
+
   it('category, search by name and code; searched text is literal; an unknown department 404, bad queries 400', async () => {
     expect((await report(`category_id=${cat2}`)).rows.map((r: Json) => r.menu_item_size_id)).toEqual([odd.Regular]);
     expect((await report('search=p65')).rows.map((r: Json) => r.menu_item_size_id)).toEqual([pizza.Medium]);
