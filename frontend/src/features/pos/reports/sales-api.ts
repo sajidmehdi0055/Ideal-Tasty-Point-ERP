@@ -1,5 +1,6 @@
 import { apiClient, downloadCsv } from '../../../lib/api-client';
 import { queryString } from '../../../lib/paging';
+import type { CategoriesFilters, CategoriesReport, ItemsFilters, ItemsReport } from './item-sales-types';
 import type { BillsFilters, BillsReport, SaleFilters, SaleReport } from './sales-list-types';
 import type { PackReport, RegistersFilters, RegistersReport, ZReport, ZReportFilters } from './sales-types';
 
@@ -19,3 +20,8 @@ export const downloadSaleCsv = (filters: SaleFilters) => downloadCsv(`${BASE}/sa
 /** One page of 50, with the total of every page. */
 export const getBills = (filters: BillsFilters, cursor: string | null) => apiClient.get<BillsReport>(`${BASE}/bills${queryString({ ...filters, cursor })}`);
 export const downloadBillsCsv = (filters: BillsFilters) => downloadCsv(`${BASE}/bills.csv${queryString({ ...filters })}`, 'bills.csv');
+/** Mahir 8.3 (docs/engineering/mahir-8.3-item-sale-contract.md 3). */
+export const getItems = (filters: ItemsFilters) => apiClient.get<ItemsReport>(`${BASE}/items${queryString({ ...filters })}`);
+export const downloadItemsCsv = (filters: ItemsFilters) => downloadCsv(`${BASE}/items.csv${queryString({ ...filters })}`, 'items.csv');
+export const getCategories = (filters: CategoriesFilters) => apiClient.get<CategoriesReport>(`${BASE}/categories${queryString({ ...filters })}`);
+export const downloadCategoriesCsv = (filters: CategoriesFilters) => downloadCsv(`${BASE}/categories.csv${queryString({ ...filters })}`, 'categories.csv');

@@ -202,6 +202,8 @@ export const NAV_SECTIONS: NavSection[] = [
       { to: '/pos/reports/pack', label: 'Din ka pack', pending: false, icon: CalendarDaysIcon, permissions: ['pos.report.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
       { to: '/pos/reports/sales', label: 'Sale report', pending: false, icon: TrendingUpIcon, permissions: ['pos.report.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
       { to: '/pos/reports/bills', label: 'Bill wise', pending: false, icon: HistoryIcon, permissions: ['pos.report.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
+      { to: '/pos/reports/items', label: 'Item sale', pending: false, icon: UtensilsIcon, permissions: ['pos.report.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
+      { to: '/pos/reports/categories', label: 'Category aur department', pending: false, icon: BoxesIcon, permissions: ['pos.report.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
       {
         to: '/pos/reports/day',
         label: 'Day report',

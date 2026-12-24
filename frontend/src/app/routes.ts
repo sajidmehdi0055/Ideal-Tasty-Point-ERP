@@ -153,6 +153,8 @@ export const Screens = {
   PosRegistersPage: screen('posReport', 'RegistersPage'),
   PosSaleReportPage: screen('posReport', 'SaleReportPage'),
   PosBillWisePage: screen('posReport', 'BillWisePage'),
+  PosItemSalePage: screen('posReport', 'ItemSalePage'),
+  PosCategorySalePage: screen('posReport', 'CategorySalePage'),
   PosDayPackPage: screen('posReport', 'DayPackPage'),
   KdsPage: screen('kds', 'KdsPage'),
   RecipesListPage: screen('recipes', 'RecipesListPage'),

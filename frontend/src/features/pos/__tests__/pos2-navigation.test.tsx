@@ -27,7 +27,7 @@ describe('POS-2 navigation (contract 11.1)', () => {
   it('Owner and Manager see all four in order; Kitchen sees none; a STATION never gets Kitchen screens in a sidebar', () => {
     // POS-3 13.1: the POS-2 entries keep their order around the new ones.
     // POS-5 14.1: + Approvals and Day report.
-    const all = ['Counter', 'My shift', 'Shifts', 'Customers', 'Credit approvals', 'Approvals', 'Z-report', 'Registers', 'Din ka pack', 'Sale report', 'Bill wise', 'Day report', 'Riders', 'Delivery setup', 'Kitchen screens', 'Business days', 'Billing setup', 'POS setup'];
+    const all = ['Counter', 'My shift', 'Shifts', 'Customers', 'Credit approvals', 'Approvals', 'Z-report', 'Registers', 'Din ka pack', 'Sale report', 'Bill wise', 'Item sale', 'Category aur department', 'Day report', 'Riders', 'Delivery setup', 'Kitchen screens', 'Business days', 'Billing setup', 'POS setup'];
     expect(posItems('OWNER')).toEqual(all);
     expect(posItems('MANAGER')).toEqual(all);
     expect(posItems('KITCHEN', [...defaultPermissions('KITCHEN'), 'pos.order.view', 'kds.ticket.view'])).toEqual([]);
