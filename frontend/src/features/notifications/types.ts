@@ -95,9 +95,6 @@ export const POS_APPROVAL_EVENTS: readonly string[] = ['pos.discount_approval_ne
 /** POS-3: the credit approval over a customer's limit (its payload carries the amounts, O-10). */
 export const CREDIT_APPROVAL_EVENT = 'pos.credit_approval_needed';
 
-/** POS-4 (pos-4-contract 9.3): "Rider late: Imran" — INFO, link `/pos/riders?rider=<id>`, resolved "Received at POS 2 by Ali". */
-export const RIDER_OVERDUE_EVENT = 'pos.rider_overdue';
-
 /** Where the notification UI says an action came from (X-Notification-Channel, design 4.2). */
 /** PUSH: a tapped phone notification opened the app (P1b, `?via=push`). */
 export type NotificationChannel = 'LIVE' | 'CENTRE' | 'PUSH';

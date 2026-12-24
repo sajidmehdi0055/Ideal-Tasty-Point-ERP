@@ -1,3 +1,6 @@
+import { karachiToday } from '../../platform/text/karachi-date.js';
+
+/** The one definition is in Platform (Mahir 10.1); Inventory's imports are unchanged. */
 export { isValidCalendarDate } from '../../platform/validation/calendar-date.js';
 
 /**
@@ -6,6 +9,5 @@ export { isValidCalendarDate } from '../../platform/validation/calendar-date.js'
  * Karachi, so '2026-12-01'). Karachi has no daylight saving time.
  */
 export function karachiMonthStart(now: Date): string {
-  const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Karachi', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
-  return `${day.slice(0, 7)}-01`;
+  return `${karachiToday(now).slice(0, 7)}-01`;
 }

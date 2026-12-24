@@ -1,7 +1,8 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { AuthContextProvider } from '../../auth/context.js';
 import { requireAuthenticated } from '../../auth/context.js';
-import { sendCsv, sendPage } from '../../platform/http/paging-reply.js';
+import { sendCsv } from '../../http/send-csv.js';
+import { sendPage } from '../../platform/http/paging-reply.js';
 import { registerFileRoutes, type FileRouteOptions } from '../../platform/files/file-routes.js';
 import { idempotencyKeyOf } from '../../platform/idempotency/idempotency.js';
 import type { AccountsService } from '../application/accounts-service.js';

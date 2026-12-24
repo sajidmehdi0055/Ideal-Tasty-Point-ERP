@@ -13,9 +13,6 @@ import type { Discount, Money, OrderFigures, PayKind, PosOrder, TaxSetting } fro
 export type DiscountKind = 'AMOUNT' | 'PERCENT';
 type OrderLine = PosOrder['lines'][number];
 
-/** The largest AMOUNT the API takes (6.4.0). */
-export const DISCOUNT_AMOUNT_MAX = '100000.00';
-
 /**
  * 5.2: PERCENT = base × value / 100, half up to the paisa (POS-3's exclusive tax formula: 10 % of 2 550.00 =
  * 255.00, 7.5 % of 999.99 = 75.00); AMOUNT = the value, never more than the base.

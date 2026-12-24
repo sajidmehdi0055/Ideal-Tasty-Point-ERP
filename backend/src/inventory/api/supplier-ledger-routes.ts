@@ -3,11 +3,12 @@ import type { ApproverVerifier, CounterApproval } from '../../auth/approver-chec
 import type { AuthContextProvider } from '../../auth/context.js';
 import { requireAuthenticated } from '../../auth/context.js';
 import { requestMeta } from '../../http/request-meta.js';
+import { sendCsv } from '../../http/send-csv.js';
 import type { SupplierLedgerService } from '../application/supplier-ledger-service.js';
 import { SUPPLIER_PAYMENT_SUMMARY_HEADER } from '../domain/supplier-ledger.js';
-import { sendCsv } from '../../platform/http/paging-reply.js';
 import { sendPage, setSummaryHeader } from './paging-reply.js';
 
+/** Kept exported here for the routes that import it from this file; the one definition is http/send-csv. */
 export { sendCsv };
 
 /**

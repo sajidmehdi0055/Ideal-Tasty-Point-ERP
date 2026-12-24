@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { AuthContextProvider } from '../../auth/context.js';
 import { requireAuthenticated } from '../../auth/context.js';
+import { sendCsv } from '../../http/send-csv.js';
 import type { WastageService } from '../application/wastage-service.js';
 import { sendPage } from './paging-reply.js';
 
@@ -21,8 +22,7 @@ export function registerWastageRoutes(app: FastifyInstance, service: WastageServ
 
   app.get('/api/inventory/wastage/export.csv', async (request, reply) => {
     const context = requireAuthenticated(await authProvider(request));
-    const csv = await service.exportCsv(request.query, context);
-    return reply.header('content-type', 'text/csv; charset=utf-8').header('content-disposition', `attachment; filename="${csv.filename}"`).send(csv.body);
+    return sendCsv(reply, await service.exportCsv(request.query, context));
   });
 
   app.get('/api/inventory/wastage/preview', async request => {

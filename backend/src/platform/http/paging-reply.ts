@@ -29,7 +29,3 @@ export function jsonHeaderValue(value: unknown): string {
 export function setSummaryHeader(reply: FastifyReply, name: string, value: unknown): void {
   reply.header(name, jsonHeaderValue(value));
 }
-
-/** A CSV file as a download (moved unchanged from inventory/api/supplier-ledger-routes.ts, Mahir 10.1 Security review MINOR-2). */
-export const sendCsv = (reply: FastifyReply, csv: { filename: string; body: string }) =>
-  reply.header('content-type', 'text/csv; charset=utf-8').header('content-disposition', `attachment; filename="${csv.filename}"`).send(csv.body);

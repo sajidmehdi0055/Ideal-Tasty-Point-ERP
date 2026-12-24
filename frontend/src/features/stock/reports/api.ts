@@ -1,6 +1,6 @@
 import { apiClient, downloadCsv } from '../../../lib/api-client';
 import { getPage, queryString, type PageResult } from '../../../lib/paging';
-import type { IngredientUsageFilters, IngredientUsageReport, StockReport, StockReportFilters, WhereUsedFilters, WhereUsedReport } from './types';
+import type { IngredientUsageFilters, IngredientUsageReport, PurchaseReport, PurchaseReportFilters, StockReport, StockReportFilters, WhereUsedFilters, WhereUsedReport } from './types';
 import type { CostHistoryFilters, CostHistoryRow, CostHistoryUser, StockValueFilters, StockValueReport } from './types';
 
 /** Mahir 6.1 API client (docs/engineering/mahir-6.1-stock-value-contract.md 2): reads only. */
@@ -49,4 +49,13 @@ export function getWhereUsed(filters: WhereUsedFilters): Promise<WhereUsedReport
 
 export function downloadWhereUsedCsv(filters: WhereUsedFilters): Promise<{ blob: Blob; filename: string }> {
   return downloadCsv(`${BASE}/ingredient-where-used/export.csv${queryString({ ...filters })}`, 'recipe-where-used.csv');
+}
+
+/** Mahir 6.7 (docs/engineering/mahir-6.7-purchase-reports-contract.md 2). */
+export function getPurchaseReport(filters: PurchaseReportFilters): Promise<PurchaseReport> {
+  return apiClient.get<PurchaseReport>(`${BASE}/purchases${queryString({ ...filters })}`);
+}
+
+export function downloadPurchaseReportCsv(filters: PurchaseReportFilters): Promise<{ blob: Blob; filename: string }> {
+  return downloadCsv(`${BASE}/purchases/export.csv${queryString({ ...filters })}`, 'purchases.csv');
 }

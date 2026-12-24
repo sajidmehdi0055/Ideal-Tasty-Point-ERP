@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { useToast } from '../../../design-system/components';
-import { saveDownload } from '../../../lib/api-client';
+import { useCallback, useEffect, useRef } from 'react';
 import { newIdempotencyKey } from '../../../lib/idempotency';
 import { usePagedList } from '../../../lib/paging';
+import { useCsvDownload as useSharedCsvDownload } from '../../../lib/use-csv-download';
 import { describeLedgerError } from './messages';
 
 /** One whole answer (balances, statement) with the loading, error and retry rules of `usePagedList`. `describe`: another module's error texts (Mahir 10.1). */
@@ -29,19 +28,8 @@ export function useRequestKeys(): (slot: string) => string {
   }, []);
 }
 
-/** "CSV (Excel)": the file of the filters on screen, or the reason it could not be made. */
+/** "CSV (Excel)": the file of the filters on screen, or the reason it could not be made (lib/use-csv-download). `describe`: another module's error texts (Mahir 10.1). */
 export function useCsvDownload(download: () => Promise<{ blob: Blob; filename: string }>, describe: (error: unknown) => string = describeLedgerError) {
-  const toast = useToast();
-  const [downloading, setDownloading] = useState(false);
-  async function run() {
-    setDownloading(true);
-    try {
-      saveDownload(await download());
-    } catch (error) {
-      toast.error({ title: 'CSV nahi ban saki', detail: describe(error) });
-    } finally {
-      setDownloading(false);
-    }
-  }
-  return { downloading, run };
+  const { downloading, exportCsv } = useSharedCsvDownload(download, describe, 'CSV nahi ban saki');
+  return { downloading, run: exportCsv };
 }

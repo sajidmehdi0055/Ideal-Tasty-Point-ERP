@@ -21,15 +21,6 @@ const base = {
   'aria-hidden': true,
 };
 
-export function SearchIcon(props: IconProps) {
-  return (
-    <svg {...base} {...props}>
-      <path d="m21 21-4.34-4.34" />
-      <circle cx="11" cy="11" r="8" />
-    </svg>
-  );
-}
-
 export function PlusIcon(props: IconProps) {
   return (
     <svg {...base} {...props}>
@@ -56,31 +47,11 @@ export function ChevronDownIcon(props: IconProps) {
   );
 }
 
-export function RulerIcon(props: IconProps) {
-  return (
-    <svg {...base} {...props}>
-      <path d="M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.41 2.41 0 0 1 0-3.4l2.6-2.6a2.41 2.41 0 0 1 3.4 0Z" />
-      <path d="m14.5 12.5 2-2" />
-      <path d="m11.5 9.5 2-2" />
-      <path d="m8.5 6.5 2-2" />
-      <path d="m17.5 15.5 2-2" />
-    </svg>
-  );
-}
-
 export function LockIcon(props: IconProps) {
   return (
     <svg {...base} {...props}>
       <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
       <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-    </svg>
-  );
-}
-
-export function LoaderCircleIcon(props: IconProps) {
-  return (
-    <svg {...base} {...props}>
-      <path d="M21 12a9 9 0 1 1-6.219-8.56" />
     </svg>
   );
 }

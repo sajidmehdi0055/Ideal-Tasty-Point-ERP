@@ -3,6 +3,7 @@ import { AppError } from '../../errors.js';
 import { cursorParam, dateParam, limitParam, searchParam, timestampText } from '../../platform/validation/paging.js';
 import type { UploadFileType } from '../../platform/files/file-types.js';
 import { num, text, type Cell } from '../../platform/text/csv.js';
+import { money, paisa } from '../../platform/text/money.js';
 import { hasVisible, plainText, VISIBLE_MESSAGE } from '../../platform/text/plain-text.js';
 import { boolParam, idSchema, requiredTextMax, rupees } from '../../platform/validation/schemas.js';
 import { ACCOUNT_GROUPS, type AccountGroup, type PartyKind, type SystemKey } from './chart.js';
@@ -137,13 +138,6 @@ export function notBalanced(reason: NotBalancedReason, details: Record<string, u
   return new AppError(400, 'ENTRY_NOT_BALANCED', NOT_BALANCED[reason], { reason, ...details });
 }
 
-/** A rupee amount ("150", "150.5", "150.50") in whole paisa. */
-const paisa = (amount: string): bigint => {
-  const [whole = '0', decimals = ''] = amount.split('.');
-  return BigInt(whole) * 100n + BigInt(decimals.padEnd(2, '0'));
-};
-const rupeeText = (value: bigint): string => `${value / 100n}.${String(value % 100n).padStart(2, '0')}`;
-
 /** Contract 3.1 rule 1, before the database: two lines or more, one side each, Σ debit = Σ credit > 0. */
 export function checkBalanced(lines: readonly EntryLineInput[]): void {
   if (lines.length < 2) throw notBalanced('TOO_FEW_LINES');
@@ -156,7 +150,7 @@ export function checkBalanced(lines: readonly EntryLineInput[]): void {
     debit += d;
     credit += c;
   });
-  if (debit !== credit) throw notBalanced('SIDES_DIFFER', { debit: rupeeText(debit), credit: rupeeText(credit) });
+  if (debit !== credit) throw notBalanced('SIDES_DIFFER', { debit: money(debit), credit: money(credit) });
 }
 
 export const partyRequired = (line: number, partyKind: PartyKind | null) => new AppError(400, 'PARTY_REQUIRED',
