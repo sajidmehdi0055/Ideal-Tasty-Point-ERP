@@ -374,7 +374,17 @@ BEGIN
   END IF;
   SELECT active, default_price INTO it FROM item_master WHERE id = l.item_id FOR SHARE;
   IF NOT it.active THEN RAISE EXCEPTION 'ITEM_INACTIVE: an item of this stock adjustment was switched off'; END IF;
-  SELECT movement_type, item_id, location_id, quantity_delta, ledger_seq INTO mv FROM stock_movement WHERE id = NEW.stock_movement_id;
+  SELECT movement_type, item_id, location_id, quantity_delta, ledger_seq, reason, xmin INTO mv FROM stock_movement WHERE id = NEW.stock_movement_id;
+  -- The movement is written by this very transaction (a savepoint's too): a row this session sees whose writer
+  -- is still in progress can only be its own. An older ledger row (also a free-text one from before 4.6) is never
+  -- a posting; its commit-time checks ran long ago. A stock count's reserved text is never a posting either, so
+  -- stock_movement_adjustment_linked (posting + audit row by the decider) always judges this movement.
+  IF mv.xmin IS NULL OR pg_xact_status(((pg_current_xact_id()::text::bigint >> 32 << 32) + mv.xmin::text::bigint)::text::xid8) IS DISTINCT FROM 'in progress' THEN
+    RAISE EXCEPTION 'ADJUSTMENT_POSTING_OLD_MOVEMENT: a posting names a ledger row written in the same transaction';
+  END IF;
+  IF btrim(mv.reason) ILIKE 'stock count cnt-%' THEN
+    RAISE EXCEPTION 'ADJUSTMENT_POSTING_COUNT_MOVEMENT: a stock count''s ledger row is never the posting of an adjustment';
+  END IF;
   IF mv.movement_type IS DISTINCT FROM 'ADJUSTMENT' OR mv.item_id <> l.item_id OR mv.location_id <> h.location_id
      OR mv.quantity_delta <> (CASE l.direction WHEN 'DOWN' THEN -l.quantity_base ELSE l.quantity_base END) THEN
     RAISE EXCEPTION 'A posting names its own ADJUSTMENT movement (item, location, signed quantity)';
@@ -483,7 +493,7 @@ BEGIN
 END $$;
 -- Refuses (and changes nothing) once any 4.6 history exists: a stock adjustment, an ADJ number given out, a reason an
 -- Owner added or changed, a notification about a stock adjustment, or a grant of the new code beyond the three seeds
--- (per-user override or custom role). Stock history is never deleted. Otherwise removes, in reverse order, every
+-- (per-user override, custom role, or an Owner's tick for another role). Stock history is never deleted. Otherwise removes, in reverse order, every
 -- object and value 4.6 added (the 13 seeded reasons and their seed audit rows go with their tables).
 LOCK TABLE stock_adjustment, stock_adjustment_line, stock_adjustment_decision, stock_adjustment_posting, stock_adjustment_reason,
   stock_adjustment_reason_audit, stock_movement, inventory_doc_counter, outbox_event, notification, notification_action,
@@ -497,7 +507,9 @@ DO $$ BEGIN
      OR EXISTS (SELECT 1 FROM notification WHERE entity_type = 'STOCK_ADJUSTMENT')
      OR EXISTS (SELECT 1 FROM notification_action WHERE entity_type = 'STOCK_ADJUSTMENT')
      OR EXISTS (SELECT 1 FROM user_permission_override WHERE permission_code IN ('stock.adjust.request', 'stock.adjust.reason.manage'))
-     OR EXISTS (SELECT 1 FROM custom_role_permission WHERE permission_code IN ('stock.adjust.request', 'stock.adjust.reason.manage')) THEN
+     OR EXISTS (SELECT 1 FROM custom_role_permission WHERE permission_code IN ('stock.adjust.request', 'stock.adjust.reason.manage'))
+     OR EXISTS (SELECT 1 FROM role_permission WHERE permission_code IN ('stock.adjust.request', 'stock.adjust.reason.manage')
+                AND NOT (permission_code = 'stock.adjust.request' AND role IN ('MANAGER', 'STORE_KEEPER', 'KITCHEN'))) THEN
     RAISE EXCEPTION 'Rollback of slice 4.6 refused: stock adjustments, their numbers, reasons an Owner added or changed, notifications or permission grants exist and are never deleted';
   END IF;
 END $$;
