@@ -55,6 +55,8 @@ const loaders = {
   posPay: () => import('../features/pos/pay'),
   // POS-5 (docs/engineering/pos-5-contract.md 14.1): the day-close report has its own chunk.
   posReport: () => import('../features/pos/reports'),
+  // Mahir 9.3 (docs/engineering/mahir-9.3-rider-hub-contract.md): the rider hub.
+  posRiderHub: () => import('../features/pos/rider-hub'),
   kds: () => import('../features/kitchen-screen'),
   // RCP-1 / PRD-0 (docs/engineering/rcp-1-prd-0-contract.md 12): recipes (list, editor, approvals) and batch entry.
   recipes: () => import('../features/recipes'),
@@ -144,6 +146,7 @@ export const Screens = {
   PosBillingSetupPage: screen('posPay', 'BillingSetupPage'),
   // POS-4 (docs/engineering/pos-4-contract.md 14.1).
   PosRidersPage: screen('posPay', 'RidersPage'),
+  PosRiderHubPage: screen('posRiderHub', 'RiderHubPage'),
   PosDeliverySetupPage: screen('posPay', 'DeliverySetupPage'),
   // POS-5 (docs/engineering/pos-5-contract.md 14.1).
   PosApprovalsPage: screen('posPay', 'ApprovalsPage'),
@@ -209,6 +212,7 @@ const PRELOAD: [RegExp, LoaderKey][] = [
   [/^\/pos-setup/, 'posMenu'],
   [/^\/pos\/(shifts|customers|credit-approvals|billing|riders|delivery-setup|approvals)/, 'posPay'],
   [/^\/pos\/reports/, 'posReport'],
+  [/^\/pos\/rider-hub/, 'posRiderHub'],
   [/^\/pos(\/|$)/, 'posOrder'],
   [/^\/kds/, 'kds'],
 ];

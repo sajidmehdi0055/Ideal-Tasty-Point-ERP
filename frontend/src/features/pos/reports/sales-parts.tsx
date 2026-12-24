@@ -48,6 +48,20 @@ export function Choice({ label, value, options, onChange }: { label: string; val
   );
 }
 
+const COMPACT_FIELD = FIELD.replace('w-full', 'max-w-full');
+/** A list without a visible label (Mahir 9.3): the label is for the screen reader. */
+export function CompactChoice({ label, value, options, onChange }: { label: string; value: string; options: { value: string; label: string }[]; onChange: (value: string) => void }) {
+  return (
+    <select aria-label={label} className={COMPACT_FIELD} value={value} onChange={event => onChange(event.target.value)}>
+      {options.map(option => (
+        <option key={option.value} value={option.value}>
+          {option.label}
+        </option>
+      ))}
+    </select>
+  );
+}
+
 // --- The range of business days ------------------------------------------------------------------------------
 
 export const MAX_RANGE_DAYS = 31;
@@ -90,9 +104,16 @@ export interface DayRange {
   fields: ReactNode;
 }
 
-export function useDayRange(): DayRange {
+interface DayRangeOptions {
+  maxDays?: number;
+  initial?: RangePeriod;
+  /** Mahir 9.3: one unlabelled list (the days only for "Khud chunein"), with that design's words. */
+  compact?: Partial<Record<RangePeriod, string>>;
+}
+
+export function useDayRange({ maxDays = MAX_RANGE_DAYS, initial = 'TODAY', compact }: DayRangeOptions = {}): DayRange {
   const today = useBusinessToday();
-  const [period, setPeriod] = useState<RangePeriod>('TODAY');
+  const [period, setPeriod] = useState<RangePeriod>(initial);
   const [custom, setCustom] = useState({ from: '', to: '' });
   const chosen = period === 'CUSTOM' ? custom : today === null ? null : periodDays(period, today);
   const from = chosen?.from ?? '';
@@ -101,7 +122,7 @@ export function useDayRange(): DayRange {
   if (chosen && period === 'CUSTOM') {
     if (!isValidCalendarDate(from) || !isValidCalendarDate(to)) error = 'Dono din chunein.';
     else if (from > to) error = 'Pehla din aakhri din ke baad nahi ho sakta.';
-    else if ((Date.parse(to) - Date.parse(from)) / 86_400_000 >= MAX_RANGE_DAYS) error = `Zyada se zyada ${MAX_RANGE_DAYS} din.`;
+    else if ((Date.parse(to) - Date.parse(from)) / 86_400_000 >= maxDays) error = `Zyada se zyada ${maxDays} din.`;
   }
   const ready = chosen !== null && error === undefined;
   const days = useMemo(() => (ready ? { from, to } : null), [ready, from, to]);
@@ -109,20 +130,33 @@ export function useDayRange(): DayRange {
     setCustom({ from, to, [part]: value });
     setPeriod('CUSTOM');
   };
+  const choose = (value: string) => {
+    if (value === 'CUSTOM') setCustom({ from, to });
+    setPeriod(value as RangePeriod);
+  };
+  if (compact) {
+    return {
+      days,
+      error,
+      fields: (
+        <>
+          <CompactChoice label="Muddat" value={period} options={PERIOD_OPTIONS.map(option => ({ ...option, label: compact[option.value] ?? option.label }))} onChange={choose} />
+          {period === 'CUSTOM' ? (
+            <>
+              <input type="date" aria-label="Din se" className={COMPACT_FIELD} value={from} onChange={event => edit('from', event.target.value)} />
+              <input type="date" aria-label="Din tak" className={COMPACT_FIELD} value={to} onChange={event => edit('to', event.target.value)} />
+            </>
+          ) : null}
+        </>
+      ),
+    };
+  }
   return {
     days,
     error,
     fields: (
       <>
-        <Choice
-          label="Muddat"
-          value={period}
-          options={PERIOD_OPTIONS.map(option => ({ ...option }))}
-          onChange={value => {
-            if (value === 'CUSTOM') setCustom({ from, to });
-            setPeriod(value as RangePeriod);
-          }}
-        />
+        <Choice label="Muddat" value={period} options={PERIOD_OPTIONS.map(option => ({ ...option }))} onChange={choose} />
         <Field label="Din se">
           <input type="date" className={FIELD} value={from} onChange={event => edit('from', event.target.value)} />
         </Field>

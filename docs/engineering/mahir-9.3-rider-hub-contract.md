@@ -51,3 +51,14 @@ Hand-over, receipt, Delivered, write-off, debt, Dispatcher, Riders page, day clo
 - AC-6 Nothing is written: no POST / PUT from the page; no row changes.
 - AC-7 Screens match the two boards on test data (screenshots 1360 and 390 px); Call is a `tel:` link; tabs work by keyboard and by Back.
 - AC-8 Tests: `mahir-9.3-rider-hub-postgres.test.ts`, a unit test, `Mahir93RiderHub.test.tsx`; old tests of riders, Dispatcher, navigation, permissions pass. Full suites once, by the reviewer on the final head, and again by the Master on the integration branch.
+
+## 6. Build notes
+
+- **Rounding (R-5).** The contract says "rounded down, as `avg_round_trip_minutes`", but the Dispatcher's figure of that name rounds to the nearest minute. The new performance read rounds down as written; the Abhi tab shows the Dispatcher's own figure, and its "Ausat chakkar" tile rounds the same way so that it agrees with the rows under it. The two tabs can therefore differ by one minute for the same rider and day.
+- **Waiting list.** `/orders/handover-candidates` needs `pos.delivery.handover` (no permission was changed). Someone with only `pos.rider.view` sees "—" in the tile and one line in place of the list, and no request is made. An order that is Done without a Ready time counts from Done. The read answers at most 50 orders; the tile then says "50+".
+- **Late on Abhi** also starts when the due time passes between two reads (same rule, server's clock), so a rider turns red without a reload.
+- **No open day:** the Dispatcher read answers the newest day; Abhi and the trips of a rider then name that day instead of "aaj".
+- **Chakkar** lists the days of the last 92 business days. A slip carried from an earlier day is a row of its own day, not of today; on Abhi it shows with its date.
+- **`truncated`** is always in the answer of `/returned` (`false` or `true`). `cancelled_by_name` is who made or asked for the cancellation, as in Item history.
+- **Reused by a small extension:** the date-range schema of the 8.1 reports takes a maximum of days (default 31 as before), `useDayRange` takes a maximum, a first period and a compact form.
+- **Against the boards:** the repo's cards, tables and font; the period as a card title; "Waqt par %" with one decimal (R-4; the board shows whole numbers); areas written in full ("Area 1, Area 2"); a rider's name on Karkardagi is a link; a trip out and not late says "Bahar"; a line explains the trip colours.
