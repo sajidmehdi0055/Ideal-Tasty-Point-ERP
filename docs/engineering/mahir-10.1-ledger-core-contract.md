@@ -1,6 +1,12 @@
 # Mahir parity slice 10.1 — Ledger core, and the posting rules for 10.3 / 10.4
 
-Status: **DRAFT, blocked: no code until the owner answers Q-1, Q-2, Q-3.**
+Status: **CONTRACT for the build of 10.1** (owner answers 2026-12-24, PKQ-190). Sections 5, 6 and 8 are the draft for 10.3 / 10.4.
+
+**Fixed for the build:** Q-1 (a) the chart of design screen 1; Q-2 (a) July to June; Q-7 (a) `needs_decision` = the writer is not an Owner; Q-8 (a) `ledger.view` to Owner and Accountant; Q-16 (a) the Manager sees only his own entries.
+- **Set-up:** the Owner gives the start date (first day of a month). The first year ends on the next 30 June; its months are created with it. The next year is 1 July to 30 June. No opening balances in 10.1 (10.2).
+- **Permissions (Master, until the owner is asked):** `accounts.chart.manage` and `accounts.period.lock` start with the **Owner only**; he can give them to others. This replaces the Accountant's tick in section 7.
+- **Not shown in 10.1:** menu entries of later slices (cash book, profit and loss, balance sheet, automatic entries page, opening balances block). No dead buttons.
+- **Migration:** 202612310500 (0420 to 0490 are left to other chats; re-checked at merge).
 Questions Q-1 to Q-12, slices and screens: [10-accounting.md](../requirements/mahir-parity/10-accounting.md). New questions N-1 to N-4: section 10 (Q-13 to Q-16 in the screen list). Design: [docs/design/mahir-10](../design/mahir-10/). Patterns: [4.4](mahir-4.4-supplier-ledger-contract.md), [ADR-0026](../decisions/ADR-0026-branch-on-new-tables.md). **Money: two separate reviewers.**
 
 ## 1. Scope and module
@@ -197,7 +203,7 @@ Every plain Cash out or Cash in, float gap, supplier cash payment and payment wi
 |---|---|---|---|---|
 | `entry.record` | ✔ | ✔ (Q-7) | ✔ (Q-7), own entries only | – |
 | `ledger.view` | ✔ | ✔ if Q-8 (a) | – (N-4) | – |
-| `chart.manage`, `period.lock` | ✔ | ✔ | – | – |
+| `chart.manage`, `period.lock` | ✔ | – (Owner may give it) | – | – |
 | `entry.approve`, `period.reopen` | Owner-only, never grantable | | | |
 
 - `ledger.view` shows sales, profit and stock value. With Q-8 (b) the Accountant cannot have it, and could then only write entries. This consequence must be told with Q-8.
