@@ -240,7 +240,7 @@ describe('at once: Owner / Manager holding stock.adjust (acceptance 2)', () => {
   });
 });
 
-describe('write for approval (PKQ-192, acceptance 3, 4)', () => {
+describe('write for approval (PKQ-200, acceptance 3, 4)', () => {
   it('Store Keeper at a store and Kitchen at its kitchen / freezer: PENDING, no stock change, one NEED event; wrong place 404', async () => {
     const keeper = await created('Keeper', { location_id: f.store.id, lines: [line(salt.id, 'DOWN', '3', SHORT), line(rice.id, 'UP', '1', OVER)] });
     expect(keeper).toMatchObject({ status: 'PENDING', decision: null, can_decide: false, created_by: { id: h.users.Keeper!.id, role: 'STORE_KEEPER' } });
@@ -511,7 +511,7 @@ describe('old endpoint and old rows (acceptance 1, 9)', () => {
   });
 
   it('a ledger ADJUSTMENT row written before 4.6 stays readable: its text is the reason, it is not a document', async () => {
-    // Stands for a row written before migration 202612310440 (the new trigger never checks old rows): written with the
+    // Stands for a row written before migration 202612310450 (the new trigger never checks old rows): written with the
     // trigger off inside one transaction of the schema owner, as only a database before the upgrade could hold it.
     const oldId = randomUUID();
     const client = await h.admin.connect();

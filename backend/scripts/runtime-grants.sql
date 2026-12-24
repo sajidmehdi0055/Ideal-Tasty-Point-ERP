@@ -657,7 +657,7 @@ GRANT INSERT (id, version_id, branch_id, line_no, pack_variant_id, quantity, rat
 GRANT INSERT (id, branch_id, repeat_order_id) ON repeat_order_draft TO :"runtime_role";
 GRANT INSERT (draft_id, branch_id, decision, purchase_order_id, reason, created_by) ON repeat_order_draft_decision TO :"runtime_role";
 GRANT EXECUTE ON FUNCTION inventory_make_repeat_drafts(text), inventory_repeat_order_block(uuid, date) TO :"runtime_role";
--- Mahir parity slice 4.6 (migration 202612310440_inventory_stock_adjustment, docs/engineering/mahir-4.6-adjustment-contract.md 3).
+-- Mahir parity slice 4.6 (migration 202612310450_inventory_stock_adjustment, docs/engineering/mahir-4.6-adjustment-contract.md 3).
 -- Insert-only: document, lines, decision, posting (no UPDATE / DELETE / TRUNCATE). Stamped (no grant): adjustment_number,
 -- created_role, created_at, business_date; lines: conversion_factor, quantity_base, base_uom_id; decision: decided_role,
 -- decided_at; posting: branch_id, adjustment_id, unit_cost, cost_source, value, balance_after; reasons: seed_code,

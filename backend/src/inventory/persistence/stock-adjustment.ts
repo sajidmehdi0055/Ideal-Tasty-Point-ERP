@@ -21,7 +21,7 @@ import { withRetriedTransaction } from './transaction.js';
  * Mahir 4.6 stock adjustment on PostgreSQL (docs/engineering/mahir-4.6-adjustment-contract.md 4 "Write order"): the
  * document writer and the approval, shared by the new routes (pg-stock-adjustment-repository.ts) and the old
  * POST /stock/adjustments (pg-stock-repository.ts), and the document read. The API takes each lock first and answers
- * the clean errors; the database triggers of migration 202612310440 repeat every rule and stamp every number,
+ * the clean errors; the database triggers of migration 202612310450 repeat every rule and stamp every number,
  * quantity and Rs figure.
  */
 type Db = Pick<PoolClient, 'query'>;
@@ -52,7 +52,7 @@ export const deciderNotManager = () => new AppError(403, 'ADJUSTMENT_DECIDER_NOT
   'Only an Owner or Manager makes a stock adjustment count, or rejects it');
 const tooSmall = () => new AppError(400, 'VALIDATION_ERROR', 'The quantity is below 0.000001 of the base unit');
 
-/** The guards' message prefixes (migration 202612310440) and the ledger trigger's two refusals as the API's errors; the raw text is never sent. */
+/** The guards' message prefixes (migration 202612310450) and the ledger trigger's two refusals as the API's errors; the raw text is never sent. */
 const GUARD_ERRORS: Readonly<Record<string, () => AppError>> = {
   ACTOR_INVALID: () => new AppError(403, 'FORBIDDEN', 'Your user cannot do this now; sign in again'),
   LOCATION_INACTIVE: locationInactive,
@@ -139,7 +139,7 @@ export async function insertAdjustment(client: PoolClient, auth: AuthContext, ac
     'SELECT branch_id, active, inventory_kitchen_of(id) IS NOT NULL AS in_kitchen FROM stock_location WHERE id = $1 FOR SHARE', [input.location_id],
   )).rows[0];
   if (!location || location.branch_id !== auth.branchId) throw locationNotFound();
-  // PKQ-192: a Store Keeper writes only at a store (not a kitchen, not a kitchen's freezer).
+  // PKQ-200: a Store Keeper writes only at a store (not a kitchen, not a kitchen's freezer).
   if (actor.role === 'STORE_KEEPER' && location.in_kitchen) throw locationNotFound();
   if (!location.active) throw locationInactive();
   const lines = input.lines.map((line, index) => ({ ...line, line_no: index + 1, id: randomUUID() }));

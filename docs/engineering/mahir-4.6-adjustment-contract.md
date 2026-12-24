@@ -13,7 +13,7 @@ Status: CONTRACT for the build. Date 2026-12-24. Branch `feat/mahir-4.6-adjustme
 
 ## 2. Not touched
 
-`stock_movement`, its CHECKs and `inventory_validate_stock_movement`; movement type list (no new type); the stock count and its reserved reason "Stock count CNT-…" (still refused here, 400 `RESERVED_REASON`); wastage; average cost; stock report and 4.5's "Durusti" mapping (they read `movement_type = 'ADJUSTMENT'`, which every posted line still is). No import (PKQ-193). No approval limit by amount. No live entity type (lists refresh on `STOCK_POSITION` and the notification).
+`stock_movement`, its CHECKs and `inventory_validate_stock_movement`; movement type list (no new type); the stock count and its reserved reason "Stock count CNT-…" (still refused here, 400 `RESERVED_REASON`); wastage; average cost; stock report and 4.5's "Durusti" mapping (they read `movement_type = 'ADJUSTMENT'`, which every posted line still is). No import (PKQ-201). No approval limit by amount. No live entity type (lists refresh on `STOCK_POSITION` and the notification).
 
 ## 3. Decisions (CONFIRMED = owner; DEFAULT = Architect, the owner may change)
 
@@ -23,14 +23,14 @@ Status: CONTRACT for the build. Date 2026-12-24. Branch `feat/mahir-4.6-adjustme
 | D-2 | **Value: exactly today's.** An adjustment does not change the average cost (4.1 D-2: only a receipt does), so stock value moves by quantity × current unit cost. Rs shown = `quantity_base × unit cost at posting` (average, else default price; 4.1 D-13), stored on the posting by the database; no cost → "—". Waiting / rejected lines show today's cost marked "≈", not stored. Rs only with `item.cost.view` | as today |
 | D-3 | Pending documents are checked for stock rules **only at approval** (stock moves meanwhile). At approval the database re-checks: location active, every item active, D-1, document not decided. A reason closed after writing does not stop approval. A failed approval leaves it `PENDING` (approver rejects, or fixes and retries) | DEFAULT |
 | D-4 | A login that is not Owner / Manager but was given `stock.adjust` by hand writes a waiting document (and gets 403 on the old endpoint); the database refuses any decider whose role is not `OWNER` / `MANAGER` (5.5 rule; a custom role keeps its base role) | DEFAULT → OPEN-1 |
-| D-5 | Where: Kitchen login = its kitchen and that kitchen's freezers (`allowedLocationIds`), also for reading; Store Keeper = a location that is not a kitchen or a kitchen freezer; others = any active location of the branch. Outside → 404 `LOCATION_NOT_FOUND` | PKQ-192 + DEFAULT |
+| D-5 | Where: Kitchen login = its kitchen and that kitchen's freezers (`allowedLocationIds`), also for reading; Store Keeper = a location that is not a kitchen or a kitchen freezer; others = any active location of the branch. Outside → 404 `LOCATION_NOT_FOUND` | PKQ-200 + DEFAULT |
 | D-6 | The same item may be on several lines (two reasons). Date = today (Asia/Karachi), stamped; no back-dating | DEFAULT |
 | D-7 | A Kitchen login may write an `UP` line for an item that needs kitchen approval; it counts only by the Owner / Manager approval (Q-046 backstop judges the decider: the movement's audit actor is the decider) | DEFAULT |
 | D-8 | Ledger text of a posted line = `<reason name>` or `<reason name>: <note>`; old free-text rows are shown with their text as the reason ("Purani entry") in the ledger, the per-item view and one summary row; they are not documents | DEFAULT |
 | D-9 | No count interplay (today's adjustment has none): a waiting "Ginti mein kam nikla" approved after a finalised count is the approver's judgement; the approve dialog shows stock now → after | DEFAULT → OPEN-2 |
 | D-10 | "Ab hai / Baad mein" on the form only for holders of `stock.view` (existing `GET /stock`); a Store Keeper / Kitchen login without it writes blind | DEFAULT → OPEN-3 |
 
-## 4. Data — migration `202612310440_inventory_stock_adjustment.sql` (written and proven; section 9)
+## 4. Data — migration `202612310450_inventory_stock_adjustment.sql` (written and proven; section 9)
 
 Tables: `stock_adjustment_reason` (+ `_audit`, written by the database), `stock_adjustment` (header), `stock_adjustment_line`, `stock_adjustment_decision` (one per document), `stock_adjustment_posting` (one per line of an approved document: `stock_movement_id`, `unit_cost`, `cost_source`, `value`, `balance_after`). All but the reason list are insert-only. The database stamps numbers, roles, times, base quantities and costs, and repeats every rule of sections 1 and 3. **New deferred trigger on `stock_movement`: every new `ADJUSTMENT` row that is not a stock count's must be the posting of an approved line, with its audit row by the decider** (old rows untouched). Counter kind and three notification entity lists widened relative (0420 / 0430 may run before or after). Seeds: reasons for every branch that has users, and `inventory_seed_adjustment_reasons(branch)` for the service to call before a branch's first read (idempotent). Down refuses once any history exists. Grants: the 4.6 block of `runtime-grants.sql`.
 

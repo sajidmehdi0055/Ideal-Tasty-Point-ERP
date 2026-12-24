@@ -1,8 +1,8 @@
 -- Up Migration
 -- Mahir parity slice 4.6, stock adjustment: reason list, adjustment document (ADJ-000001 per branch), write for
 -- approval, lists; docs/engineering/mahir-4.6-adjustment-contract.md. Owner answers PKQ-190 (13 starting reasons),
--- PKQ-191 (the Owner adds / closes reasons; an old entry never changes its reason), PKQ-192 (Store Keeper and
--- Kitchen write, an Owner or Manager approves, then stock changes), PKQ-193 (no import).
+-- PKQ-191 (the Owner adds / closes reasons; an old entry never changes its reason), PKQ-200 (Store Keeper and
+-- Kitchen write, an Owner or Manager approves, then stock changes), PKQ-201 (no import).
 -- Additive: six tables (reasons and their audit, document, lines, decision, posting), all insert-only except the
 -- reason list; the triggers that repeat every rule; one deferred trigger on stock_movement; the counter kind and
 -- the notification entity type STOCK_ADJUSTMENT (lists widened relative, so 0420 / 0430 may run before or after);
@@ -208,7 +208,7 @@ BEGIN
   SELECT branch_id, location_type, parent_id, active INTO loc FROM stock_location WHERE id = NEW.location_id FOR SHARE;
   IF loc.branch_id IS DISTINCT FROM NEW.branch_id THEN RAISE EXCEPTION 'A stock adjustment names a location of its branch'; END IF;
   IF NOT loc.active THEN RAISE EXCEPTION 'LOCATION_INACTIVE: a stock adjustment is written at an active location'; END IF;
-  -- PKQ-192: a Kitchen login only at its own kitchen and that kitchen's freezers; a Store Keeper only at a store
+  -- PKQ-200: a Kitchen login only at its own kitchen and that kitchen's freezers; a Store Keeper only at a store
   -- (a location that is not a kitchen or a kitchen's freezer).
   IF NEW.created_role = 'KITCHEN' THEN
     SELECT kitchen_location_id INTO main_kitchen FROM app_user WHERE id = NEW.created_by;
@@ -328,7 +328,7 @@ BEGIN
   END IF;
   NEW.decided_role := inventory_actor_role(NEW.decided_by, NEW.branch_id);
   IF NEW.decided_role NOT IN ('OWNER', 'MANAGER') THEN
-    RAISE EXCEPTION 'ADJUSTMENT_DECIDER_NOT_MANAGER: only an Owner or Manager makes a stock adjustment count, or rejects it (PKQ-192)';
+    RAISE EXCEPTION 'ADJUSTMENT_DECIDER_NOT_MANAGER: only an Owner or Manager makes a stock adjustment count, or rejects it (PKQ-200)';
   END IF;
   IF NEW.session_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM user_session WHERE id = NEW.session_id AND user_id = NEW.decided_by) THEN
     RAISE EXCEPTION 'ACTOR_INVALID: the session is not the decider''s';
@@ -450,7 +450,7 @@ CREATE CONSTRAINT TRIGGER stock_movement_adjustment_linked AFTER INSERT ON stock
 FOR EACH ROW WHEN (NEW.movement_type = 'ADJUSTMENT' AND btrim(NEW.reason) NOT ILIKE 'stock count cnt-%')
 EXECUTE FUNCTION inventory_check_adjustment_movement_linked();
 
--- 8. Permissions (PKQ-192). One new grantable code: stock.adjust.request (write for approval and see the
+-- 8. Permissions (PKQ-200). One new grantable code: stock.adjust.request (write for approval and see the
 --    adjustment lists). Manager gets every new grantable code (ADR-0015); Store Keeper and Kitchen write.
 --    stock.adjust (unchanged) = count at once and approve / reject. stock.adjust.reason.manage is Owner-only
 --    (catalog only, no seed). Custom roles get nothing here (7.1 contract 6: an Owner ticks it).

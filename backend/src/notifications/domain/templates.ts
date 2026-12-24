@@ -386,7 +386,7 @@ export const EVENT_DEFINITIONS: Readonly<Record<string, EventDefinition>> = {
     role: 'RESOLVE', resolves: 'wastage.approval_needed', resolution: resolutionOf(wastageResolvedFacts),
   },
   /*
-   * Mahir 4.6 stock adjustment approval (mahir-4.6-adjustment-contract.md 1.6, PKQ-192): to the logins that can decide, Owner /
+   * Mahir 4.6 stock adjustment approval (mahir-4.6-adjustment-contract.md 1.6, PKQ-200): to the logins that can decide, Owner /
    * Manager logins holding stock.adjust (recipientRoles; another login given stock.adjust by hand cannot decide and is not
    * told), never the writer (the actor). No item, no
    * quantity, no value, no note. "Open" only: a reject needs a reason, so no buttons and no lock-screen token.

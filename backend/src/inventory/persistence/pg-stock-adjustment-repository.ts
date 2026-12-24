@@ -201,7 +201,7 @@ export class PgStockAdjustmentRepository implements StockAdjustmentRepository {
         const actor = await readActor(client, auth, { lock: false });
         throw alreadyDecided((await readDocument(client, id, auth, actor, access)) ?? undefined);
       }
-      // (3) The caller's row: only an Owner or Manager decides (PKQ-192, D-4), whatever permission he holds.
+      // (3) The caller's row: only an Owner or Manager decides (PKQ-200, D-4), whatever permission he holds.
       const actor = await readActor(client, auth, { lock: true });
       if (input.decision === 'APPROVED') {
         await postAdjustment(client, auth, actor, id, retry);

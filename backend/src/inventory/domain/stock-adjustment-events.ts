@@ -6,7 +6,7 @@ import { z } from 'zod';
  * decision — the 5.5 wastage pattern. Privacy rule of events.ts (2.3): no value (Rs), no balance, no quantity and no
  * note. Open only (a reject needs a reason): no buttons, no lock-screen token. Strict.
  * The contract writes the type as "stock.adjustment.approval_needed"; outbox_event and notification allow exactly one
- * dot in an event type (CHECK of migration 202612100010, not widened by 202612310440), so it is written the 4.4 way
+ * dot in an event type (CHECK of migration 202612100010, not widened by 202612310450), so it is written the 4.4 way
  * (supplier.payment_approval_needed).
  */
 const id = z.uuid();

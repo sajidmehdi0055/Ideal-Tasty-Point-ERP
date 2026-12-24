@@ -8,7 +8,7 @@ import { quantitySchema, type Money, type Person, type Qty } from './recipe.js';
  * Mahir parity slice 4.6, stock adjustment (docs/engineering/mahir-4.6-adjustment-contract.md): a reason list per
  * branch, the document ADJ-000001 with 1 … 100 lines at one location, written at once by an Owner / Manager holding
  * stock.adjust or for approval by everybody else, decided once and never edited. Every quantity and Rs figure is
- * computed and stored by the database (migration 202612310440); this file only names shapes and validates input.
+ * computed and stored by the database (migration 202612310450); this file only names shapes and validates input.
  */
 export const ADJUSTMENT_DIRECTIONS = ['DOWN', 'UP'] as const;
 export type AdjustmentDirection = typeof ADJUSTMENT_DIRECTIONS[number];
@@ -18,7 +18,7 @@ export type ReasonDirection = typeof REASON_DIRECTIONS[number];
 export const ADJUSTMENT_STATUSES = ['PENDING', 'POSTED', 'REJECTED'] as const;
 export type AdjustmentStatus = typeof ADJUSTMENT_STATUSES[number];
 export const MAX_ADJUSTMENT_LINES = 100;
-/** PKQ-192 / D-4: only these roles make an adjustment count or reject it, whoever holds stock.adjust (the 5.5 rule). */
+/** PKQ-200 / D-4: only these roles make an adjustment count or reject it, whoever holds stock.adjust (the 5.5 rule). */
 export const ADJUSTMENT_DECIDER_ROLES: readonly string[] = ['OWNER', 'MANAGER'];
 export const isAdjustmentDecider = (role: string) => ADJUSTMENT_DECIDER_ROLES.includes(role);
 /** Contract 1.3: the writer's document counts at once. */

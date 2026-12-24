@@ -128,7 +128,7 @@ describe('permission catalog (ADR-0015)', () => {
 
   it('the Kitchen seeds (migrations 202612090020 + 202612090050 + RCP-1 202612160030) equal KITCHEN_STARTING_CODES and are closed under requires', () => {
     const seeded = seededFor('KITCHEN', ['202612090020_identity_kitchen_role.sql', '202612090050_inventory_kitchen_demand.sql',
-      '202612160030_inventory_recipes_production.sql', '202612310070_inventory_wastage.sql', '202612310440_inventory_stock_adjustment.sql']);
+      '202612160030_inventory_recipes_production.sql', '202612310070_inventory_wastage.sql', '202612310450_inventory_stock_adjustment.sql']);
     expect(seeded.sort()).toEqual([...KITCHEN_STARTING_CODES].sort());
     expect(missingRequirements(KITCHEN_STARTING_CODES)).toEqual([]);
   });
@@ -141,7 +141,7 @@ describe('permission catalog (ADR-0015)', () => {
 
   it('STORE_KEEPER_STARTING_CODES is what the S2 and S3 seeds give together, closed under requires', () => {
     const seeded = seededFor('STORE_KEEPER', ['202612090040_inventory_stock_count.sql', '202612090050_inventory_kitchen_demand.sql',
-      '202612310070_inventory_wastage.sql', '202612310370_inventory_purchase_demand_return.sql', '202612310440_inventory_stock_adjustment.sql']);
+      '202612310070_inventory_wastage.sql', '202612310370_inventory_purchase_demand_return.sql', '202612310450_inventory_stock_adjustment.sql']);
     expect(seeded.sort()).toEqual([...STORE_KEEPER_STARTING_CODES].sort());
     expect(missingRequirements(STORE_KEEPER_STARTING_CODES)).toEqual([]);
   });
@@ -163,7 +163,7 @@ describe('permission catalog (ADR-0015)', () => {
       '202612150010_pos_riders_delivery.sql', '202612160030_inventory_recipes_production.sql',
       '202612200010_pos_discounts_cancels_refunds.sql', '202612310040_inventory_prices_levels.sql', '202612310070_inventory_wastage.sql',
       '202612310370_inventory_purchase_demand_return.sql', '202612310390_inventory_supplier_ledger.sql',
-      '202612310400_inventory_supplier_price_list.sql', '202612310440_inventory_stock_adjustment.sql']);
+      '202612310400_inventory_supplier_price_list.sql', '202612310450_inventory_stock_adjustment.sql']);
     expect(seeded.sort()).toEqual([...GRANTABLE_CODES].sort());
   });
 

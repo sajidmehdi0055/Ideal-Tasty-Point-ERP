@@ -186,7 +186,7 @@ describe('Performance batch 1 (real PostgreSQL)', () => {
       const location = await store();
       await stock.createOpening({ item_id: item.id, location_id: location.id, quantity: '1' }, owner);
       // Simulate rows from before migration 202612090040: the stamping trigger is off for three inserts. Such rows are also
-      // older than Mahir 4.6 (202612310440), whose "posting of an approved adjustment" check never ran for them: off as well.
+      // older than Mahir 4.6 (202612310450), whose "posting of an approved adjustment" check never ran for them: off as well.
       await admin.query('ALTER TABLE stock_movement DISABLE TRIGGER stock_movement_zz_ledger_seq');
       await admin.query('ALTER TABLE stock_movement DISABLE TRIGGER stock_movement_adjustment_linked');
       try {
