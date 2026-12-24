@@ -35,6 +35,7 @@ import { PgPosPaymentRepository } from '../../../src/pos/persistence/pg-pos-paym
 import { PgPosRiderRepository } from '../../../src/pos/persistence/pg-pos-rider-repository.js';
 import { PgPosDraftRepository } from '../../../src/pos/persistence/pg-pos-draft-repository.js';
 import { PgPosApprovalRepository } from '../../../src/pos/persistence/pg-pos-approval-repository.js';
+import { PgPosFeedbackRepository } from '../../../src/pos/persistence/pg-pos-feedback-repository.js';
 import { PgImportRepository } from '../../../src/data-import/persistence/pg-import-repository.js';
 import { applyRuntimeGrants } from './runtime-grants.js';
 import { runAuthoritativeMigrate } from './migrate-cli.js';
@@ -86,7 +87,8 @@ export function createHarness(prefix: string, options: {
     importRepository: new PgImportRepository(runtime),
     posRepository: new PgPosRepository(runtime), posOrderRepository: new PgPosOrderRepository(runtime),
     posPaymentRepository: new PgPosPaymentRepository(runtime), posRiderRepository: new PgPosRiderRepository(runtime),
-    posApprovalRepository: new PgPosApprovalRepository(runtime), posDraftRepository: new PgPosDraftRepository(runtime),
+    posApprovalRepository: new PgPosApprovalRepository(runtime), posFeedbackRepository: new PgPosFeedbackRepository(runtime),
+    posDraftRepository: new PgPosDraftRepository(runtime),
     identity: {
       repository: identityRepository, config, ...(clock ? { clock: () => clock.now ?? new Date() } : {}),
       ...(options.quickTestLogin ? { quickTestLogin: true } : {}),

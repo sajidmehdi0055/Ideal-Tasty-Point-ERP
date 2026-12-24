@@ -196,6 +196,8 @@ describe('Identity 1B: permission matrix (real PostgreSQL)', () => {
       'pos.day.close.override',
       'pos.shift.own', 'pos.cash.inout', 'pos.payment.take', 'pos.payment.credit', 'pos.bill.reprint', 'pos.shift.manage', 'pos.bill.setup',
       'pos.credit.approve', 'customer.view', 'customer.credit.manage', 'customer.credit.collect',
+      // Mahir 9.1 (mahir-9.1-complaints-reviews-contract.md 4).
+      'complaint.view', 'complaint.manage', 'review.view', 'review.manage',
       'pos.discount.request', 'pos.discount.approve', 'pos.cancel.request', 'pos.cancel.approve', 'pos.refund.request', 'pos.refund.approve',
       'pos.rider.view', 'pos.rider.manage', 'pos.delivery.handover', 'pos.rider.receive', 'pos.rider.alert', 'pos.delivery.charge.edit',
       'pos.rider.writeoff', 'pos.report.view',

@@ -19,6 +19,8 @@ const connectionString = process.env.TEST_DATABASE_URL!;
 if (!connectionString) throw new Error('TEST_DATABASE_URL is required for real PostgreSQL integration tests');
 const MIGRATION = '202612310410_identity_custom_roles';
 const EARLIER = readdirSync(resolve('migrations')).filter(name => name.endsWith('.sql') && name < MIGRATION).sort();
+/** Codes that later migrations add to the built-in roles (Mahir 9.1): not part of what 7.1 must keep. */
+const LATER_CODES = new Set(['complaint.view', 'complaint.manage', 'review.view', 'review.manage']);
 const ROLES: Role[] = ['OWNER', 'MANAGER', 'STORE_KEEPER', 'KITCHEN', 'CASHIER', 'ACCOUNTANT', 'STATION', 'PURCHASER'];
 
 describe('upgrade to custom roles, re-run and Down (real PostgreSQL)', () => {
@@ -105,7 +107,7 @@ describe('upgrade to custom roles, re-run and Down (real PostgreSQL)', () => {
       const now: Record<string, string[]> = {};
       for (const [id, r] of users) {
         const grants = await repository.findPermissionGrants({ id, role: r, custom_role_id: null });
-        now[id] = effectivePermissions(r, grants.rolePermissions, grants.overrides);
+        now[id] = effectivePermissions(r, grants.rolePermissions, grants.overrides).filter(code => r === 'OWNER' || !LATER_CODES.has(code));
       }
       expect(now).toEqual(rights);
     } finally {

@@ -160,3 +160,15 @@ New tests: `mahir-9.1-feedback-postgres.test.ts`, a unit test of schemas, moves 
 ## 8. Open questions
 
 None that blocks. To tell the owner at handover: the 8 categories are fixed for now, a saved review cannot be corrected, and custom roles need the new ticks.
+
+## 9. Build notes
+
+Backend:
+
+- The number check `pos_check_doc_counter_used()` had to learn the kind `COMPLAINT` too (its last branch would have looked in rider debts). The migration adds it to the function's current text and refuses if the shape is unknown; Down takes it out again. A later slice that adds a document kind must keep it.
+- An unknown or foreign `review_id` in the body answers 404 `REVIEW_NOT_FOUND` (the table of section 5), not 400.
+- `average` is a number or `null`. `complaint_made` is in every review row, true or false.
+- A `status` equal to the present one is not a move of R-4: 409 `COMPLAINT_STATUS_INVALID`. Leave `status` out to write only a note.
+- While reopening, person, due time and priority may change in the same step; while closing a resolved complaint they may not.
+- `status`, `category` and `priority` filters take one value or a comma list; CSV files hold the columns of the list rows with codes, not labels.
+- A repeated POST with the same key returns the complaint as it is now (as the price list does), with `idempotent-replay: true`.

@@ -232,6 +232,12 @@ Contract: [mahir-4.4b-price-list-contract.md](../docs/engineering/mahir-4.4b-pri
 
 **Upgrading to 4.4 Part B:** stop the API, take a backup, run `npm run migrate` (migration `202612310400_inventory_supplier_price_list`; owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (without the new grants the price list and **the rate comparison** fail), then start the new build and the new frontend together. The Down migration refuses once any agreed rate or an override of the two new codes exists: fix forward, or restore the backup.
 
+## Complaints and reviews (Mahir 9.1)
+
+Contract: [mahir-9.1-complaints-reviews-contract.md](../docs/engineering/mahir-9.1-complaints-reviews-contract.md). `/api/pos/complaints` writes complaints (SH number per branch, with or without an order) and moves them by `POST /:id/steps` with the `expected_version` they were opened on (`409 COMPLAINT_CHANGED` with the current complaint when stale); every step is one row of `pos_complaint_event`, checked at COMMIT. `/api/pos/reviews` writes ratings of food, delivery and staff; one complaint at most is made from a review. Both lists have a summary and `export.csv`. Nothing here writes money: a refund or discount is made on the order. Permissions `complaint.view`, `complaint.manage`, `review.view`, `review.manage`: Manager and Cashier start with all four.
+
+**Upgrading to 9.1:** stop the API, take a backup, run `npm run migrate` (migration `202612310600_pos_complaints_reviews`; owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (without the 9.1 grants every complaint and review call fails), then start the new build and the new frontend together. Custom roles do not get the four codes by themselves: an Owner ticks them. The Down migration refuses once a complaint or review exists, or one of the codes is in a custom role or a per-user setting: fix forward, or restore the backup.
+
 ## Import and demo data (ADR-0017 D-01, D-02)
 
 Endpoints, statuses and error codes: [docs/engineering/import-contract.md](../docs/engineering/import-contract.md). File format and columns: [import-templates/README.md](import-templates/README.md). Code: `src/data-import/`.

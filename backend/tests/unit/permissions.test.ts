@@ -45,6 +45,7 @@ const ADR_ORDER = [
   'pos.order.view', 'pos.order.create', 'pos.order.done', 'pos.day.manage', 'pos.day.close.override',
   'pos.shift.own', 'pos.cash.inout', 'pos.payment.take', 'pos.payment.credit', 'pos.bill.reprint', 'pos.shift.manage', 'pos.bill.setup',
   'pos.credit.approve', 'customer.view', 'customer.credit.manage', 'customer.credit.collect',
+  'complaint.view', 'complaint.manage', 'review.view', 'review.manage',
   'pos.discount.request', 'pos.discount.approve', 'pos.cancel.request', 'pos.cancel.approve', 'pos.refund.request', 'pos.refund.approve',
   'pos.refund.cash_alert',
   'pos.rider.view', 'pos.rider.manage', 'pos.delivery.handover', 'pos.rider.receive', 'pos.rider.alert', 'pos.delivery.charge.edit',
@@ -69,24 +70,26 @@ const POS4_CODES = ['pos.day.close.override', 'pos.rider.view', 'pos.rider.manag
 const POS5_APPROVAL_CODES = ['pos.discount.request', 'pos.discount.approve', 'pos.cancel.request', 'pos.cancel.approve', 'pos.refund.request',
   'pos.refund.approve'];
 const POS5_CODES = [...POS5_APPROVAL_CODES, 'pos.rider.writeoff', 'pos.report.view'];
+/** Mahir 9.1 codes (mahir-9.1-complaints-reviews-contract.md 4), in catalog order. */
+const FEEDBACK_CODES = ['complaint.view', 'complaint.manage', 'review.view', 'review.manage'];
 /** POS-1 … POS-5 codes guard POS routes, not Inventory ones. */
 const POS_CODES = ['menu.view', 'menu.manage', 'menu.price', 'menu.availability', 'pos.setup', 'pos.order.view', 'pos.order.create', 'pos.order.done',
-  'pos.day.manage', 'pos.day.close.override', ...POS3_CODES, ...POS5_APPROVAL_CODES, ...POS4_CODES.slice(1), 'pos.rider.writeoff', 'pos.report.view',
-  'kds.ticket.view', 'kds.ticket.ready'];
+  'pos.day.manage', 'pos.day.close.override', ...POS3_CODES, ...FEEDBACK_CODES, ...POS5_APPROVAL_CODES, ...POS4_CODES.slice(1), 'pos.rider.writeoff',
+  'pos.report.view', 'kds.ticket.view', 'kds.ticket.ready'];
 
 describe('permission catalog (ADR-0015)', () => {
   it('lists every code once, in ADR order, with contiguous groups and labels', () => {
     expect(ALL_PERMISSION_CODES).toEqual(ADR_ORDER);
     expect(new Set(ALL_PERMISSION_CODES).size).toBe(ALL_PERMISSION_CODES.length);
     const groups = PERMISSION_CATALOG.map(d => d.group).filter((group, i, all) => i === 0 || all[i - 1] !== group);
-    expect(groups).toEqual(['Items', 'Catalog', 'Suppliers', 'Purchases', 'Purchase orders', 'Receiving', 'Purchase demands', 'Purchase returns', 'Supplier payments', 'Price list', 'Locations', 'Stock', 'Transfers', 'Kitchen demands', 'Stock count', 'Recipes', 'Production', 'Wastage', 'POS menu', 'POS setup', 'POS orders', 'POS payments', 'Customers and credit', 'POS approvals', 'Riders and delivery', 'POS reports', 'Kitchen screens', 'Administration']);
+    expect(groups).toEqual(['Items', 'Catalog', 'Suppliers', 'Purchases', 'Purchase orders', 'Receiving', 'Purchase demands', 'Purchase returns', 'Supplier payments', 'Price list', 'Locations', 'Stock', 'Transfers', 'Kitchen demands', 'Stock count', 'Recipes', 'Production', 'Wastage', 'POS menu', 'POS setup', 'POS orders', 'POS payments', 'Customers and credit', 'Complaints and reviews', 'POS approvals', 'Riders and delivery', 'POS reports', 'Kitchen screens', 'Administration']);
     expect(PERMISSION_CATALOG.every(d => d.label.length > 0 && /^[a-z_]+(\.[a-z_]+)+$/.test(d.code))).toBe(true);
   });
 
   it('marks exactly the nine Owner-only codes (RCP-1: recipe.approve, PKQ-26; POS-5: the two alerts; Mahir 4.4: supplier approval and opening balance)', () => {
     expect([...OWNER_ONLY_CODES].sort()).toEqual(['data.import', 'location.deactivate', 'pos.refund.cash_alert', 'pos.writeoff.alert', 'recipe.approve',
       'supplier.deactivate', 'supplier.opening.manage', 'supplier.payment.approve', 'users.manage']);
-    expect(GRANTABLE_CODES).toHaveLength(93);
+    expect(GRANTABLE_CODES).toHaveLength(97);
   });
 
   it('starting values: Owner all, Manager every grantable code, Store Keeper its OQ-5 set, Kitchen its ADR-0019 D-02 set', () => {
@@ -99,7 +102,7 @@ describe('permission catalog (ADR-0015)', () => {
     expect(defaultRolePermissions('KITCHEN')).not.toContain('transfer.receive_excess');
     expect(defaultRolePermissions('CASHIER')).toEqual(['supplier.payment.record', 'supplier.balance.total', 'menu.view', 'pos.order.view', 'pos.order.create', 'pos.order.done', 'pos.day.manage',
       'pos.shift.own', 'pos.cash.inout', 'pos.payment.take', 'pos.payment.credit', 'pos.bill.reprint', 'customer.view',
-      'customer.credit.collect', 'pos.discount.request', 'pos.cancel.request', 'pos.refund.request',
+      'customer.credit.collect', ...FEEDBACK_CODES, 'pos.discount.request', 'pos.cancel.request', 'pos.refund.request',
       'pos.rider.view', 'pos.delivery.handover', 'pos.rider.receive', 'pos.delivery.charge.edit']);
     // Mahir 4.4 (contract 6, PKQ-165): no item cost, stock, POS order, shift or customer code.
     expect(defaultRolePermissions('ACCOUNTANT')).toEqual(['item.view', 'uom.view', 'brand.view', 'pack_variant.view', 'supplier.view', 'purchase.view', 'receipt.view',
@@ -163,7 +166,7 @@ describe('permission catalog (ADR-0015)', () => {
       '202612150010_pos_riders_delivery.sql', '202612160030_inventory_recipes_production.sql',
       '202612200010_pos_discounts_cancels_refunds.sql', '202612310040_inventory_prices_levels.sql', '202612310070_inventory_wastage.sql',
       '202612310370_inventory_purchase_demand_return.sql', '202612310390_inventory_supplier_ledger.sql',
-      '202612310400_inventory_supplier_price_list.sql']);
+      '202612310400_inventory_supplier_price_list.sql', '202612310600_pos_complaints_reviews.sql']);
     expect(seeded.sort()).toEqual([...GRANTABLE_CODES].sort());
   });
 
@@ -224,7 +227,7 @@ describe('permission catalog (ADR-0015)', () => {
     ]);
     const file = ['202612130010_pos_orders_kds.sql'];
     expect(seededFor('CASHIER', [...file, '202612140010_pos_bills_payments_shifts.sql', '202612150010_pos_riders_delivery.sql',
-      '202612200010_pos_discounts_cancels_refunds.sql', '202612310390_inventory_supplier_ledger.sql']).sort())
+      '202612200010_pos_discounts_cancels_refunds.sql', '202612310390_inventory_supplier_ledger.sql', '202612310600_pos_complaints_reviews.sql']).sort())
       .toEqual([...CASHIER_STARTING_CODES].sort());
     expect(seededFor('STATION', file).sort()).toEqual([...STATION_STARTING_CODES].sort());
     expect(missingRequirements(CASHIER_STARTING_CODES)).toEqual([]);
@@ -305,6 +308,22 @@ describe('permission catalog (ADR-0015)', () => {
     expect(defaultRolePermissions('MANAGER')).not.toContain('pos.writeoff.alert');
     expect(defaultRolePermissions('MANAGER')).not.toContain('pos.refund.cash_alert');
     expect(effectivePermissions('STATION', POS5_CODES, POS5_CODES.map(code => ({ code, effect: 'GRANT' as const })))).toEqual([]);
+  });
+
+  it('Mahir 9.1 (contract 4, PKQ-193): the four codes, their requires; Manager and Cashier get them, nobody else, a STATION never', () => {
+    expect(PERMISSION_CATALOG.filter(d => FEEDBACK_CODES.includes(d.code)).map(d => [d.group, d.code, d.owner_only, [...d.requires]])).toEqual([
+      ['Complaints and reviews', 'complaint.view', false, ['pos.order.view', 'customer.view']],
+      ['Complaints and reviews', 'complaint.manage', false, ['complaint.view']],
+      ['Complaints and reviews', 'review.view', false, ['pos.order.view', 'customer.view']],
+      ['Complaints and reviews', 'review.manage', false, ['review.view']],
+    ]);
+    const file = ['202612310600_pos_complaints_reviews.sql'];
+    for (const role of ['MANAGER', 'CASHIER']) expect(seededFor(role, file).sort()).toEqual([...FEEDBACK_CODES].sort());
+    for (const role of ['STORE_KEEPER', 'KITCHEN', 'ACCOUNTANT', 'STATION']) {
+      expect(seededFor(role, file)).toEqual([]);
+      for (const code of FEEDBACK_CODES) expect(defaultRolePermissions(role)).not.toContain(code);
+    }
+    expect(effectivePermissions('STATION', FEEDBACK_CODES, FEEDBACK_CODES.map(code => ({ code, effect: 'GRANT' as const })))).toEqual([]);
   });
 
   it('STATION (4.3 point 1): effective permissions keep only kds.* codes, whatever the role list or a GRANT says', () => {
@@ -389,7 +408,7 @@ describe('permission catalog (ADR-0015)', () => {
     expect(requiredBy('purchase.demand.view')).toEqual(['item.view', 'location.view']);
     expect(requiredBy('purchase.demand.create')).toEqual(['purchase.demand.view']);
     expect(requiredBy('purchase.return')).toEqual(['receipt.view', 'purchase.view']);
-    expect(PERMISSION_CATALOG.filter(d => d.requires.length > 0)).toHaveLength(81);
+    expect(PERMISSION_CATALOG.filter(d => d.requires.length > 0)).toHaveLength(85);
     expect(missingRequirements(GRANTABLE_CODES)).toEqual([]);
     expect(closeUnderRequirements(GRANTABLE_CODES)).toEqual([...GRANTABLE_CODES]);
     expect(defaultRolePermissions('MANAGER')).toEqual(GRANTABLE_CODES);

@@ -113,6 +113,11 @@ const REQUIRES: Readonly<Record<string, readonly string[]>> = {
   // pos.report.view requires nothing since Mahir 4.4 (contract 6, PKQ-165): the Accountant sees the day report without the POS orders.
   'pos.writeoff.alert': ['pos.rider.view'],
   'pos.refund.cash_alert': ['pos.order.view'],
+  // Mahir 9.1 (mahir-9.1-complaints-reviews-contract.md 4).
+  'complaint.view': ['pos.order.view', 'customer.view'],
+  'complaint.manage': ['complaint.view'],
+  'review.view': ['pos.order.view', 'customer.view'],
+  'review.manage': ['review.view'],
 };
 
 export const PERMISSION_CATALOG: readonly PermissionDefinition[] = Object.freeze([
@@ -210,7 +215,12 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = Object.freeze
   p('Customers and credit', 'customer.view', 'Find customers; see their outstanding, limit and ledger'),
   p('Customers and credit', 'customer.credit.manage', 'Add and edit customers, credit allowed and limit, enter the opening balance, approve or remove a blacklist'),
   p('Customers and credit', 'customer.credit.collect', "Receive a credit customer's payment at the counter (into my own shift)"),
-  // POS-5 (docs/engineering/pos-5-contract.md 4.1): after "Customers and credit".
+  // Mahir 9.1 (contract 4, PKQ-193): Cashier, Manager and Owner; staff type reviews in.
+  p('Complaints and reviews', 'complaint.view', 'See customer complaints, with CSV'),
+  p('Complaints and reviews', 'complaint.manage', 'Write, assign, work on, close and reopen complaints'),
+  p('Complaints and reviews', 'review.view', 'See customer reviews, with CSV'),
+  p('Complaints and reviews', 'review.manage', 'Write customer reviews'),
+  // POS-5 (docs/engineering/pos-5-contract.md 4.1): after "Customers and credit" (since Mahir 9.1: after "Complaints and reviews").
   p('POS approvals', 'pos.discount.request', 'Ask for a discount on an unpaid order (an Owner or Manager approves)'),
   p('POS approvals', 'pos.discount.approve', 'Give a discount directly (with a reason) and approve or reject discount requests'),
   p('POS approvals', 'pos.cancel.request', 'Ask to cancel items or a whole order (an Owner or Manager approves)'),
@@ -366,6 +376,8 @@ export const CASHIER_STARTING_CODES: readonly string[] = Object.freeze([
   'menu.view', 'pos.order.view', 'pos.order.create', 'pos.order.done', 'pos.day.manage',
   'pos.shift.own', 'pos.cash.inout', 'pos.payment.take', 'pos.payment.credit', 'pos.bill.reprint',
   'customer.view', 'customer.credit.collect',
+  // Mahir 9.1 (contract 4, PKQ-193; seeded by 202612310600).
+  'complaint.view', 'complaint.manage', 'review.view', 'review.manage',
   // POS-5 (pos-5-contract.md 4.1, PKQ-10: a Cashier always asks; seeded by 202612200010).
   'pos.discount.request', 'pos.cancel.request', 'pos.refund.request',
   'pos.rider.view', 'pos.delivery.handover', 'pos.rider.receive', 'pos.delivery.charge.edit',
