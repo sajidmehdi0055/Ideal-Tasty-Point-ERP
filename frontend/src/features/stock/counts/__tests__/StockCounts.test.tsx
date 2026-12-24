@@ -159,6 +159,16 @@ describe('Closing Inventory (Mahir 4.7)', () => {
       expect(screen.getByRole('link', { name: 'Din ka hisaab' })).toHaveAttribute('href', '/stock/count-day');
     });
 
+    it('CSV (Excel) asks the server\'s export with the same filters; COUNT_EXPORT_TOO_LARGE is said plainly', async () => {
+      vi.mocked(api.downloadCountsCsv).mockRejectedValue(new ApiError(400, 'COUNT_EXPORT_TOO_LARGE', 'too large', undefined, { error: 'COUNT_EXPORT_TOO_LARGE', max_rows: 5000 }));
+      renderList(COUNTER);
+      await screen.findByTestId('count-row-cnt-1');
+      await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Qisam' }), 'SURPRISE');
+      await userEvent.click(screen.getByRole('button', { name: /CSV \(Excel\)/ }));
+      expect(api.downloadCountsCsv).toHaveBeenCalledWith({ business_date: undefined, location_id: undefined, count_type: 'SURPRISE', status: undefined });
+      expect(await screen.findByText(/File bohat bari ban rahi hai/)).toBeInTheDocument();
+    });
+
     it('a finaliser without item.cost.view gets no Rs columns', async () => {
       renderList(FINALISER, '/stock/counts', 'OWNER');
       await screen.findByTestId('count-row-cnt-2');
@@ -241,6 +251,16 @@ describe('Closing Inventory (Mahir 4.7)', () => {
       expect(body.use_daily_list).toBeUndefined();
     });
 
+    it('a LIST start names the items the server left out (skipped)', async () => {
+      vi.mocked(api.startCount).mockResolvedValue({ ...COUNTING, id: 'cnt-9', count_number: 'CNT-000009', skipped: [{ item_id: CHICKEN.id, item_name: 'Chicken' }] });
+      renderList(COUNTER, '/stock/counts/new');
+      await userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Location' }), MAIN.id);
+      await screen.findByRole('option', { name: 'Location ki roz wali list (1)' });
+      await userEvent.click(screen.getByRole('button', { name: 'Ginti shuru karein' }));
+      expect(await screen.findByText('CNT-000009 shuru ho gayi; 1 item list se nahi aaye')).toBeInTheDocument();
+      expect(screen.getByText(/Chicken: yahan stock record nahi/)).toBeInTheDocument();
+    });
+
     it('"Saare items" sends neither item_ids nor use_daily_list (scope ALL)', async () => {
       vi.mocked(api.startCount).mockResolvedValue(COUNTING);
       renderList(COUNTER, '/stock/counts/new');
@@ -260,11 +280,13 @@ describe('Closing Inventory (Mahir 4.7)', () => {
       expect(within(alert).getByRole('link', { name: 'CNT-000058 kholein' })).toHaveAttribute('href', '/stock/counts/cnt-58');
     });
 
-    it('an empty daily list stops a "Roz wali list" start before the server', async () => {
+    it('an empty daily list: "Saare items" is chosen for you; choosing the list anyway stops before the server', async () => {
       vi.mocked(api.getDailyList).mockResolvedValue([]);
       renderList(COUNTER, '/stock/counts/new');
       await userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Location' }), MAIN.id);
       expect(await screen.findByRole('option', { name: 'Location ki roz wali list (khali)' })).toBeInTheDocument();
+      expect(screen.getByRole('combobox', { name: 'Items' })).toHaveValue('ALL');
+      await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Items' }), 'LIST');
       await userEvent.click(screen.getByRole('button', { name: 'Ginti shuru karein' }));
       expect(await screen.findByText(/roz wali list khali hai/)).toBeInTheDocument();
       expect(api.startCount).not.toHaveBeenCalled();

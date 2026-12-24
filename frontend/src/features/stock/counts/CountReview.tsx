@@ -4,7 +4,7 @@ import { DataCell, DataRow, DataTable, useTableSettings, type ColumnDef } from '
 import { CircleAlertIcon, PrinterIcon } from '../../../design-system/icons';
 import { ApiError } from '../../../lib/api-client';
 import { useCan } from '../../../lib/auth';
-import { formatDateTime, formatQuantity, formatSignedQuantity, unitLabel } from '../../../lib/format';
+import { formatDateTime, formatQuantity, formatSignedQuantity, plural, unitLabel } from '../../../lib/format';
 import { A4Print } from '../../pos/reports/DayReportPage';
 import { PressedGroup } from '../adjustments/parts';
 import { useReasonList } from '../components/ReasonSettings';
@@ -127,8 +127,8 @@ export function CountReview({ count, title, meta, extraActions, onChanged, onSta
 
   const tiles: SummaryTile[] = [
     { id: 'lines', label: 'Lines', value: count.lines.length, note: `${count.lines.length - withDifference.length} barabar, ${withDifference.length} mein farq` },
-    { id: 'short', label: 'Kam nikla', value: hasRs ? rsAmount(paisaText(shortPaisa), estimated) : shortLines.length, note: `${shortLines.length} lines` },
-    { id: 'over', label: 'Zyada nikla', value: hasRs ? rsAmount(paisaText(overPaisa), estimated) : overLines.length, note: `${overLines.length} lines` },
+    { id: 'short', label: 'Kam nikla', value: hasRs ? rsAmount(paisaText(shortPaisa), estimated) : shortLines.length, note: plural(shortLines.length, 'line', 'lines') },
+    { id: 'over', label: 'Zyada nikla', value: hasRs ? rsAmount(paisaText(overPaisa), estimated) : overLines.length, note: plural(overLines.length, 'line', 'lines') },
     ...(hasRs ? [{ id: 'net', label: 'Net', value: netRs(paisaText(shortPaisa + overPaisa), estimated), note: reviewing ? 'Post par stock ledger mein' : 'stock ledger mein' }] : []),
   ];
 

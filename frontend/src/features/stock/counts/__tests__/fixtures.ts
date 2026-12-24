@@ -96,19 +96,19 @@ export const DAY: ClosingDay = {
   rows: [
     {
       business_date: '2026-12-10', location_id: MAIN.id, location_name: MAIN.name, status: 'SUBMITTED', count_type: 'DAILY', count_id: 'cnt-58', count_number: 'CNT-000058',
-      difference_line_count: 6, short_value: '-2340.00', over_value: '180.00', net_value: '-2160.00', value_estimated: true,
-      top_item: { item_name: 'Chicken', base_uom: 'KG', difference_quantity: '-1.500000', difference_value: '-1275.00' },
+      difference_lines: 6, short_value: '-2340.00', over_value: '180.00', net_value: '-2160.00', value_estimated: true,
+      top_item: { item_id: 'item-chicken', item_name: 'Chicken', base_uom: 'KG', difference_quantity: '-1.500000', difference_value: '-1275.00' },
     },
     {
       business_date: '2026-12-10', location_id: 'loc-lower', location_name: 'Lower Kitchen', status: 'FINALISED', count_type: 'DAILY', count_id: 'cnt-57', count_number: 'CNT-000057',
-      difference_line_count: 2, short_value: '-860.00', over_value: '0.00', net_value: '-860.00', value_estimated: false,
-      top_item: { item_name: 'Ghee', base_uom: 'KG', difference_quantity: '-1.000000', difference_value: '-600.00' },
+      difference_lines: 2, short_value: '-860.00', over_value: '0.00', net_value: '-860.00', value_estimated: false,
+      top_item: { item_id: 'item-ghee', item_name: 'Ghee', base_uom: 'KG', difference_quantity: '-1.000000', difference_value: '-600.00' },
     },
     {
       business_date: '2026-12-10', location_id: 'loc-f1', location_name: 'Freezer 1', status: 'STARTED', count_type: 'DAILY', count_id: 'cnt-55', count_number: 'CNT-000055',
-      difference_line_count: null, top_item: null,
+      difference_lines: null, top_item: null,
     },
-    { business_date: '2026-12-10', location_id: 'loc-f2', location_name: 'Freezer 2', status: 'NOT_COUNTED', count_type: null, count_id: null, count_number: null, difference_line_count: null, top_item: null },
+    { business_date: '2026-12-10', location_id: 'loc-f2', location_name: 'Freezer 2', status: 'NOT_COUNTED', count_type: null, count_id: null, count_number: null, difference_lines: null, top_item: null },
   ],
   by_reason: [
     { reason_id: R_WASTAGE.id, name: R_WASTAGE.name, lines: 2, short_value: '-630.00', over_value: '0.00', last_7_days_value: '2050.00' },

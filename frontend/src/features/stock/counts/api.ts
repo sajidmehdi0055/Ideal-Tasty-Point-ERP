@@ -23,6 +23,11 @@ export function listCounts(query: CountListQuery = {}): Promise<StockCountSummar
   return apiClient.get<StockCountSummary[]>(`${COUNTS_PATH}${queryString({ ...query })}`);
 }
 
+/** `GET /api/inventory/counts/export.csv` (count.view): the list as CSV, same filters (Rs columns as the list). */
+export function downloadCountsCsv(query: CountListQuery = {}): Promise<{ blob: Blob; filename: string }> {
+  return downloadCsv(`${COUNTS_PATH}/export.csv${queryString({ ...query })}`, 'stock-counts.csv');
+}
+
 /** `GET /api/inventory/counts/:id` (count.view). Book figures only for count.finalise. */
 export function getCount(id: string): Promise<StockCount> {
   return apiClient.get<StockCount>(countPath(id));

@@ -129,7 +129,7 @@ function ClosingDayScreen({ showRs }: { showRs: boolean }) {
   const rowName = (row: ClosingDayRow) => `${row.location_name}${row.count_type === 'SURPRISE' ? ` (${COUNT_TYPE_LABELS.SURPRISE})` : ''}`;
   const topText = (row: ClosingDayRow) =>
     row.top_item ? `${row.top_item.item_name} ${signedQty(row.top_item.difference_quantity)} ${unitLabel(row.top_item.base_uom)}` : '–';
-  const money = (value: string | null | undefined, rowEstimated?: boolean) => signedRs(value, rowEstimated === true) ?? '–';
+  const money = (value: string | null | undefined, rowEstimated?: boolean | null) => signedRs(value, rowEstimated === true) ?? '–';
 
   let body: ReactNode;
   if (rangeError) body = <p className="px-4 py-8 text-center text-[13px] text-danger-700">{rangeError}</p>;
@@ -165,7 +165,7 @@ function ClosingDayScreen({ showRs }: { showRs: boolean }) {
                   {NOT_COUNTED(row) ? (
                     <span className="inline-block whitespace-nowrap rounded-full bg-danger-50 px-2.5 py-0.5 text-[12px] font-bold text-danger-700">Ginti nahi hui</span>
                   ) : (
-                    <CountStatusBadge status={row.status as Exclude<ClosingDayRow['status'], 'NOT_COUNTED' | 'STARTED'>} />
+                    <CountStatusBadge status={row.status === 'FINALISED' ? 'FINALISED' : 'SUBMITTED'} />
                   )}
                   {row.status === 'STARTED' ? <span className="text-[12px] text-ink-muted">shuru hui, jama nahi</span> : null}
                   {row.count_id && row.count_number && !NOT_COUNTED(row) ? (
@@ -175,16 +175,16 @@ function ClosingDayScreen({ showRs }: { showRs: boolean }) {
                   ) : null}
                 </span>
               </TableCell>
-              <TableCell className="text-right tabular-nums">{NOT_COUNTED(row) ? '–' : (row.difference_line_count ?? '–')}</TableCell>
+              <TableCell className="text-right tabular-nums">{NOT_COUNTED(row) ? '–' : (row.difference_lines ?? '–')}</TableCell>
               {rs ? (
                 <>
-                  <TableCell className="text-right tabular-nums">
+                  <TableCell className="whitespace-nowrap text-right tabular-nums">
                     <span className={rsTone(row.short_value)}>{NOT_COUNTED(row) ? '–' : money(row.short_value, row.value_estimated)}</span>
                   </TableCell>
-                  <TableCell className="text-right tabular-nums">
+                  <TableCell className="whitespace-nowrap text-right tabular-nums">
                     <span className={rsTone(row.over_value)}>{NOT_COUNTED(row) ? '–' : money(row.over_value, row.value_estimated)}</span>
                   </TableCell>
-                  <TableCell className="text-right tabular-nums">
+                  <TableCell className="whitespace-nowrap text-right tabular-nums">
                     <span className={rsTone(row.net_value)}>{NOT_COUNTED(row) ? '–' : money(row.net_value, row.value_estimated)}</span>
                   </TableCell>
                 </>
@@ -202,9 +202,9 @@ function ClosingDayScreen({ showRs }: { showRs: boolean }) {
               <td className="px-4 py-3 text-right text-sm tabular-nums">{totals.difference_lines}</td>
               {rs ? (
                 <>
-                  <td className={`px-4 py-3 text-right text-sm tabular-nums ${rsTone(totals.short_value)}`}>{money(totals.short_value, estimated)}</td>
-                  <td className={`px-4 py-3 text-right text-sm tabular-nums ${rsTone(totals.over_value)}`}>{money(totals.over_value, estimated)}</td>
-                  <td className={`px-4 py-3 text-right text-sm tabular-nums ${rsTone(totals.net_value)}`}>{money(totals.net_value, estimated)}</td>
+                  <td className={`whitespace-nowrap px-4 py-3 text-right text-sm tabular-nums ${rsTone(totals.short_value)}`}>{money(totals.short_value, estimated)}</td>
+                  <td className={`whitespace-nowrap px-4 py-3 text-right text-sm tabular-nums ${rsTone(totals.over_value)}`}>{money(totals.over_value, estimated)}</td>
+                  <td className={`whitespace-nowrap px-4 py-3 text-right text-sm tabular-nums ${rsTone(totals.net_value)}`}>{money(totals.net_value, estimated)}</td>
                 </>
               ) : null}
               <td />
@@ -215,12 +215,13 @@ function ClosingDayScreen({ showRs }: { showRs: boolean }) {
     );
 
   const reasonRs = rs && reasons.some(reason => reason.short_value !== undefined);
-  const reasonName = (reason: ClosingDayReason) => (reason.reason_id === null ? 'Wajah baqi (post nahi hui)' : reason.name);
+  // A null reason is named by the server: "Wajah baqi" (waiting lines) or "Purani ginti" (posted before 4.7).
+  const reasonName = (reason: ClosingDayReason) => (reason.reason_id === null && reason.name === 'Wajah baqi' ? 'Wajah baqi (post nahi hui)' : reason.name);
   const printColumns = [
     ...(multiDay ? [{ label: 'Din', text: (row: ClosingDayRow) => dayText(row.business_date) }] : []),
     { label: 'Location', text: rowName },
     { label: 'Roz ki ginti', text: (row: ClosingDayRow) => (NOT_COUNTED(row) ? `Ginti nahi hui${row.status === 'STARTED' ? ' (shuru hui, jama nahi)' : ''}` : `${row.count_number ?? ''}`) },
-    { label: 'Farq wali lines', numeric: true, text: (row: ClosingDayRow) => (NOT_COUNTED(row) ? '–' : String(row.difference_line_count ?? '–')) },
+    { label: 'Farq wali lines', numeric: true, text: (row: ClosingDayRow) => (NOT_COUNTED(row) ? '–' : String(row.difference_lines ?? '–')) },
     ...(rs
       ? [
           { label: 'Kam Rs', numeric: true, text: (row: ClosingDayRow) => (NOT_COUNTED(row) ? '–' : money(row.short_value, row.value_estimated)) },
@@ -240,6 +241,7 @@ function ClosingDayScreen({ showRs }: { showRs: boolean }) {
         actions={
           <>
             <ReportActions
+              describe={describeCountError}
               disabled={Boolean(rangeError) || rows.length === 0}
               download={() => downloadClosingDayCsv(query)}
               print={{ title, about: `${dayText(from)} se ${dayText(to)} tak`, table: <PrintTable<ClosingDayRow> label="Din ka hisaab print" rows={rows} columns={printColumns} /> }}
@@ -296,7 +298,7 @@ function ClosingDayScreen({ showRs }: { showRs: boolean }) {
                   <TableCell className="text-right tabular-nums">{reason.lines}</TableCell>
                   {reasonRs ? (
                     <>
-                      <TableCell className={`text-right tabular-nums ${rsTone(reason.short_value)}`}>{money(reason.short_value)}</TableCell>
+                      <TableCell className={`whitespace-nowrap text-right tabular-nums ${rsTone(reason.short_value)}`}>{money(reason.short_value)}</TableCell>
                       <TableCell className={`text-right tabular-nums ${rsTone(reason.over_value)}`}>{money(reason.over_value)}</TableCell>
                       <TableCell className="text-right tabular-nums">{reason.reason_id === null ? '–' : (rsAmount(reason.last_7_days_value)?.replace(/^Rs /, '') ?? '–')}</TableCell>
                     </>

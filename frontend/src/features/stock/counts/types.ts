@@ -179,12 +179,10 @@ export interface DailyListItem {
 }
 
 /**
- * `GET /day` (contract 5.3, D-12). The contract names the answer's parts
- * (`rows`, `by_reason`, `totals`) and the totals' keys; a row's keys follow the
- * summary row's names (`short_value`, `over_value`, `value_estimated`) — the
- * frontend's reading, listed in the 4.7 frontend report.
+ * `GET /day` (contract 5.3, D-12), as backend/src/inventory/domain/stock-count.ts answers it.
+ * Rs fields only with `item.cost.view`; `short_value` is negative (kam).
  */
-export type ClosingDayRowStatus = StockCountStatus | 'NOT_COUNTED' | 'STARTED';
+export type ClosingDayRowStatus = 'FINALISED' | 'SUBMITTED' | 'STARTED' | 'NOT_COUNTED';
 export interface ClosingDayRow {
   business_date: string;
   location_id: string;
@@ -193,16 +191,16 @@ export interface ClosingDayRow {
   count_type: StockCountType | null;
   count_id: string | null;
   count_number: string | null;
-  difference_line_count: number | null;
+  difference_lines: number | null;
   short_value?: Money | null;
   over_value?: Money | null;
   net_value?: Money | null;
-  value_estimated?: boolean;
+  value_estimated?: boolean | null;
   /** The line with the largest |Rs| (ties: first line). */
-  top_item: { item_name: string; base_uom: string; difference_quantity: string; difference_value?: Money | null } | null;
+  top_item: { item_id: string; item_name: string; base_uom: string; difference_quantity: string; difference_value?: Money | null } | null;
 }
 export interface ClosingDayReason {
-  /** Null = "Wajah baqi" (a SUBMITTED line without a reason). */
+  /** Null = no reason: `name` says "Wajah baqi" (waiting lines) or "Purani ginti" (lines posted before 4.7). */
   reason_id: string | null;
   name: string;
   lines: number;

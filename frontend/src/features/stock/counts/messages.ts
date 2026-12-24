@@ -21,6 +21,8 @@ const CLOSING_TEXT: Record<string, string> = {
   COUNT_LIST_OWNER_MANAGER_ONLY: 'Roz ginne wali list sirf Owner ya Manager badal sakte hain.',
   COUNT_NOT_YOUR_KITCHEN: 'Yeh location aap ki kitchen ya us ka freezer nahi.',
   RANGE_TOO_LONG: 'Zyada se zyada 31 din chunein.',
+  COUNT_REASON_NOT_FOUND: 'Yeh wajah ab nahi mili (shayad kisi ne badal di). Safha dobara kholein aur wajah phir chunein.',
+  COUNT_EXPORT_TOO_LARGE: 'File bohat bari ban rahi hai. Din ya filter laga kar dobara CSV lein.',
 };
 
 /** A value the server put in the error body, beside the code or under `details`. */

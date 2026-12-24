@@ -116,10 +116,3 @@ export function kitchenSetOf(user: Pick<CurrentUser, 'role' | 'kitchen_location'
 export function keepsDailyList(user: Pick<CurrentUser, 'role' | 'permissions'>): boolean {
   return user.permissions.includes('count.finalise') && (user.role === 'OWNER' || user.role === 'MANAGER');
 }
-
-/** A CSV file made from rows already on screen (the counts list has no export endpoint). */
-export function csvFile(header: string[], rows: string[][], filename: string): { blob: Blob; filename: string } {
-  const cell = (text: string) => (/[",\n\r]/.test(text) || /^[=+\-@]/.test(text) ? `"${(/^[=+\-@]/.test(text) ? `'${text}` : text).replace(/"/g, '""')}"` : text);
-  const body = [header, ...rows].map(row => row.map(cell).join(',')).join('\r\n');
-  return { blob: new Blob([`\ufeff${body}\r\n`], { type: 'text/csv;charset=utf-8' }), filename };
-}

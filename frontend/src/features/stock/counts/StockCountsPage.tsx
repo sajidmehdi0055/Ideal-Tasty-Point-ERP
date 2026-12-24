@@ -22,12 +22,11 @@ import { describeStockError } from '../format';
 import { locationPath, orderLocationTree } from '../locations-tree';
 import { PrintTable, ReportActions } from '../reports/shared';
 import type { StockLocation } from '../types';
-import { getClosingDay, listCounts } from './api';
+import { downloadCountsCsv, getClosingDay, listCounts } from './api';
 import {
   CLOSING_DAY_PATH,
   countDay,
   countScreenPath,
-  csvFile,
   DAILY_LIST_PATH,
   dayText,
   keepsDailyList,
@@ -54,18 +53,18 @@ const TYPES: readonly StockCountType[] = ['DAILY', 'SURPRISE'];
 const PLAIN_COLUMNS: ColumnDef[] = [
   { id: 'number', label: 'Number', required: true, minWidth: 120, defaultWidth: 132 },
   { id: 'day', label: 'Din', minWidth: 78, defaultWidth: 86 },
-  { id: 'location', label: 'Location', minWidth: 96, defaultWidth: 170 },
+  { id: 'location', label: 'Location', minWidth: 88, defaultWidth: 170 },
   { id: 'type', label: 'Qisam', minWidth: 108, defaultWidth: 112 },
   { id: 'counted', label: 'Gine gaye', minWidth: 100, defaultWidth: 108, align: 'right' },
-  { id: 'by', label: 'Kis ne', minWidth: 88, defaultWidth: 140 },
+  { id: 'by', label: 'Kis ne', minWidth: 84, defaultWidth: 140 },
   { id: 'status', label: 'Halat', required: true, minWidth: 180, defaultWidth: 230 },
 ];
 const withRsColumns = (columns: ColumnDef[]) =>
   columns.flatMap(column =>
     column.id === 'status'
       ? [
-          { id: 'short', label: 'Kam Rs', minWidth: 100, defaultWidth: 104, align: 'right' } as ColumnDef,
-          { id: 'over', label: 'Zyada Rs', minWidth: 96, defaultWidth: 104, align: 'right' } as ColumnDef,
+          { id: 'short', label: 'Kam Rs', minWidth: 112, defaultWidth: 116, align: 'right' } as ColumnDef,
+          { id: 'over', label: 'Zyada Rs', minWidth: 100, defaultWidth: 108, align: 'right' } as ColumnDef,
           column,
         ]
       : [column],
@@ -234,8 +233,12 @@ function ClosingList({ canEnter, canFinalise, showRs }: { canEnter: boolean; can
             <span className="flex flex-wrap items-center gap-1.5">
               <CountStatusBadge status={count.status} />
               {canFinalise && count.status === 'SUBMITTED' ? (
-                <Link to={countScreenPath(count.id)} className={getButtonClassName({ variant: 'secondary', size: 'xs' })} aria-label={`Dekhein aur post karein ${count.count_number}`}>
-                  Dekhein aur post karein
+                <Link
+                  to={countScreenPath(count.id)}
+                  className={getButtonClassName({ variant: 'secondary', size: 'xs', className: 'whitespace-nowrap' })}
+                  aria-label={`Dekhein aur post karein ${count.count_number}`}
+                >
+                  {compact ? 'Post karein' : 'Dekhein aur post karein'}
                 </Link>
               ) : null}
             </span>
@@ -295,8 +298,8 @@ function ClosingList({ canEnter, canFinalise, showRs }: { canEnter: boolean; can
   const about = [day ? dayText(day) : 'Sab din', locationId ? (byId.get(locationId)?.name ?? '') : 'Sab locations', type ? COUNT_TYPE_LABELS[type] : null, status ? COUNT_STATUS_LABELS[status] : null]
     .filter(Boolean)
     .join(' · ');
-  const csvHeader = ['Number', 'Din', 'Location', 'Qisam', 'Gine gaye', 'Kis ne', ...(showRs ? ['Kam Rs', 'Zyada Rs'] : []), 'Halat'];
-  const csvRows = rows.map(count => [
+  const printHeader = ['Number', 'Din', 'Location', 'Qisam', 'Gine gaye', 'Kis ne', ...(showRs ? ['Kam Rs', 'Zyada Rs'] : []), 'Halat'];
+  const printRows = rows.map(count => [
     count.count_number,
     countDay(count),
     label(count),
@@ -315,16 +318,17 @@ function ClosingList({ canEnter, canFinalise, showRs }: { canEnter: boolean; can
         actions={
           <>
             <ReportActions
+              describe={describeCountError}
               disabled={rows.length === 0}
-              download={() => Promise.resolve(csvFile(csvHeader, csvRows, `closing-inventory-${karachiToday()}.csv`))}
+              download={() => downloadCountsCsv(query)}
               print={{
                 title: 'Closing Inventory',
                 about,
                 table: (
                   <PrintTable<string[]>
                     label="Closing Inventory print"
-                    rows={csvRows}
-                    columns={csvHeader.map((heading, index) => ({ label: heading, numeric: heading.endsWith('Rs') || heading === 'Gine gaye', text: row => row[index] ?? '' }))}
+                    rows={printRows}
+                    columns={printHeader.map((heading, index) => ({ label: heading, numeric: heading.endsWith('Rs') || heading === 'Gine gaye', text: row => row[index] ?? '' }))}
                   />
                 ),
               }}

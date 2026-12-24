@@ -51,7 +51,7 @@ function NewCountForm() {
   const [locationId, setLocationId] = useState('');
   const [type, setType] = useState<StockCountType>('DAILY');
   const [day, setDay] = useState(today);
-  const [items, setItems] = useState<ItemsChoice>('LIST');
+  const [chosenItems, setItems] = useState<ItemsChoice | null>(null);
   const [picked, setPicked] = useState<Item | null>(null);
   const [chosen, setChosen] = useState<Item[]>([]);
   const [note, setNote] = useState('');
@@ -122,6 +122,8 @@ function NewCountForm() {
     ...(type === 'DAILY' && beforeNoon ? [{ value: yesterday, label: `Kal, ${dayText(yesterday)}` }] : []),
   ];
   const listCount = dailyList.status === 'live' ? dailyList.value : null;
+  // The daily list by default; "Saare items" when the location has no list yet (the person may still choose).
+  const items: ItemsChoice = chosenItems ?? (listCount === 0 ? 'ALL' : 'LIST');
   const itemOptions = [
     { value: 'LIST', label: `Location ki roz wali list${listCount === null ? '' : listCount === 0 ? ' (khali)' : ` (${listCount})`}` },
     { value: 'ALL', label: 'Saare items' },
@@ -204,7 +206,7 @@ function NewCountForm() {
             ) : null}
           </p>
         ) : null}
-        <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_1.45fr]">
           <Select
             label="Location"
             placeholder={options.length > 0 ? 'Location chunein' : locations.status === 'loading' ? 'Loading…' : 'Koi location nahi'}
