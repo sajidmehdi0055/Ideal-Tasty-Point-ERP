@@ -191,3 +191,17 @@ New tests: `mahir-9.2-bookings-postgres.test.ts`, `mahir-9.2-bookings.test.ts` (
 ## 10. Open questions
 
 None that blocks. To tell the owner at handover: a table shows as held 60 minutes before; a walk-in there is warned, not stopped; the guest's name is not printed on the dine-in order; custom roles need the new ticks.
+
+## 11. Build notes
+
+Backend details that section 7 left open (nothing here changes a rule):
+
+- **Answers.** POST, PATCH, steps, `GET /:id` and `current` of `BOOKING_CHANGED` all give the booking row + `history: [{ event_no, at, by_name, action, note, after }]` (`after` = the state after the step). A repeated Idempotency-Key answers 201 with `idempotent-replay: true` and the booking as it is now.
+- **PATCH** takes `date`, `time`, `stay_minutes`, `guests`, `guest_name`, `guest_phone`, `kind`, `request`, `table_ids`. `table_ids` on a WAITING booking makes it BOOKED; `[]` on a BOOKED one makes it WAITING. Nothing changed: 200, same version. A lapsed booking without a new start: `BOOKING_TIME_INVALID`.
+- **Steps:** `table_ids` only with BOOKED or SEATED; without it the chosen tables stay. NO_SHOW before the start is `BOOKING_TOO_EARLY`.
+- **List:** `from` and `to` are required; `state` is a comma list of the six statuses and `LAPSED`; `limit`, `cursor` as everywhere.
+- **Floor:** `halls: [{ id, name }]` (active, in order). `booking` is a booking row: the seated one on SEATED, the holding one on HELD, the next one of today (or within 60 minutes) on ORDER, null on FREE. `order.guests` is null when no order of the table has covers. `counts.upcoming` = bookings of today, WAITING or BOOKED, not lapsed. SEATED tables are in `counts.tables` only.
+- **Free tables:** `{ tables: [{ id, name, hall_id, hall_name, seats, state, booking }] }`; `booking: { starts_at, ends_at } | null` = the first one in the way, only on `BOOKED`. The running order of a seated booking does not make its own tables `BUSY`.
+- **Error details:** `BOOKING_TABLE_TAKEN`: `tables: [{ id, name, starts_at, ends_at }]`; `BOOKING_TABLE_BUSY`: `tables: [{ id, name }]`; `BOOKING_TABLE_INVALID`: `table_ids`; `BOOKING_STATUS_INVALID`: `state`; `HALL_HAS_TABLES`: `tables` (names); `TABLE_HAS_BOOKINGS`: `bookings: [{ id, starts_at }]`; bulk `DUPLICATE_TABLE_NAME`: `names`.
+- **Setup:** a table goes, or is switched on again, only in an active hall (`HALL_INVALID`). An unknown id in the bulk change is 400 `BOOKING_TABLE_INVALID`; switched-off tables may be changed there.
+- **Save order** in the database: the header is written before the tables, because the guard of a hold reads the status. `released_at` is kept only while BOOKED. `after_data` is written by the database; at COMMIT it must equal the state.
