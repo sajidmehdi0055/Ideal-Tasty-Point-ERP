@@ -1098,5 +1098,5 @@ describe('ADR-0019 S2 migration: seeds and Down on other data (real PostgreSQL)'
       WHERE n.nspname = $1 AND proname = 'inventory_validate_stock_transfer_line'`, [schema])).rows[0].h;
     expect(fnAfter).toBe(fnBefore);
     expect(Number((await pool.query(`SELECT count(*) FROM role_permission WHERE permission_code LIKE 'requisition.%'`)).rows[0].count)).toBe(9);
-  });
+  }, 60_000);
 });

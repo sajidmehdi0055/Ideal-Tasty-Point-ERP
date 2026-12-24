@@ -14,6 +14,7 @@ import { cursorParam, limitParam, PAGE_DEFAULT_LIMIT, searchParam, timestampText
 export {
   REFUSED_CHARACTERS, noRefused, refusedMessage, REFUSED_MESSAGE, hasVisible, stripEdgeJoiners, nameText, urduText,
 } from '../../platform/text/plain-text.js';
+import { paisa } from '../../platform/text/money.js';
 import { nameText, urduText } from '../../platform/text/plain-text.js';
 import { idSchema } from '../../platform/validation/schemas.js';
 import { sellTimingSchema } from './timing.js';
@@ -49,11 +50,8 @@ export function normaliseMoney(value: string): string {
   return `${whole}.${fraction.padEnd(2, '0')}`;
 }
 
-/** Money string -> integer paisa (exact; no floating point). */
-export function paisa(value: string): bigint {
-  const [whole = '0', fraction = ''] = value.split('.');
-  return BigInt(whole) * 100n + BigInt(fraction.padEnd(2, '0').slice(0, 2));
-}
+/** Money string -> integer paisa (exact; no floating point); one definition in platform/text/money. */
+export { paisa };
 
 export const sortOrder = z.number().int().min(0).max(9999);
 /** A uuid, lower-cased (ids are compared as text in the service); one definition in platform/validation. */

@@ -3,6 +3,7 @@ import { boolParam, idSchema } from '../../platform/validation/schemas.js';
 import { cursorParam, searchParam, timestampText } from './paging.js';
 import { codePoints, hasVisible, noRefused, plainText, stripVariationSelectors } from '../../platform/text/plain-text.js';
 import { recipeGroupFilterSchema, type RecipeGroupRef } from './recipe-group.js';
+import { toMicro } from './recipe-totals.js';
 
 /**
  * RCP-1 menu recipes (docs/engineering/rcp-1-prd-0-contract.md 5, 8.2 – 8.4).
@@ -410,6 +411,20 @@ export function batchCost(lineCosts: readonly (number | null)[], extraCost: numb
   if (lineCosts.some(cost => cost === null) || !(output > 0)) return null;
   const total = lineCosts.reduce<number>((sum, cost) => sum + cost!, 0) + extraCost;
   return { total, unit: total / output };
+}
+
+/**
+ * 5.3 the cost of one batch as the recipe screen shows it, exact (cents as bigint, the output a numeric(18,6)
+ * string; no floating point): null while a line has no rate or the output is not above 0; total = line costs +
+ * extra cost; unit = total ÷ output rounded to the cent, half away from zero (as PostgreSQL rounds a numeric).
+ */
+export function batchCostCents(lineCosts: readonly (bigint | null)[], extraCost: bigint, output: string): { total: bigint; unit: bigint } | null {
+  const outputMicro = toMicro(output);
+  if (lineCosts.some(cost => cost === null) || outputMicro <= 0n) return null;
+  const total = lineCosts.reduce<bigint>((sum, cost) => sum + cost!, 0n) + extraCost;
+  const abs = total < 0n ? -total : total;
+  const unit = (2n * abs * 1_000_000n + outputMicro) / (2n * outputMicro);
+  return { total, unit: total < 0n ? -unit : unit };
 }
 
 /** One batch version in force as the nested cost needs it: output, extra cost, its lines with a purchase rate (null for none or a WIP item). */

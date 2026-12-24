@@ -333,10 +333,6 @@ export function saveBulk(cells: BulkCell[], tool: BulkTool = 'GRID'): Promise<Sa
   return write<BulkSaveResult>('POST', '/api/pos/menu/bulk', { tool, cells });
 }
 /** Mahir 3.6b (P-1 – P-5): selling price groups and their prices per size. */
-export async function listPriceGroups(): Promise<Saved<{ rows: PriceGroup[] }>> {
-  const { data, headers } = await apiClient.getWithHeaders<{ rows: PriceGroup[] }>('/api/pos/menu/price-groups');
-  return { data, menuVersion: headers.get(MENU_VERSION_HEADER) };
-}
 export function createPriceGroup(body: PriceGroupInput): Promise<Saved<PriceGroup>> {
   return write<PriceGroup>('POST', '/api/pos/menu/price-groups', body);
 }

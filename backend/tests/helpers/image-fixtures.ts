@@ -24,7 +24,6 @@ export const sof = (width = 640, height = 480, code = 0xc0) =>
   seg(code, b(8, height >> 8, height & 255, width >> 8, width & 255, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1));
 export const dqt = () => seg(0xdb, b(0, Buffer.alloc(64, 1)));
 export const dht = () => seg(0xc4, b(0x00, Buffer.alloc(16, 0), 0x01));
-export const dri = () => seg(0xdd, b(0, 8));
 export const sosHeader = () => seg(0xda, b(3, 1, 0x00, 2, 0x11, 3, 0x11, 0, 63, 0));
 /** Entropy data with a stuffed byte and a restart marker. */
 export const SCAN = b(0x12, 0x34, 0xff, 0x00, 0x56, 0xff, 0xd0, 0x78, 0x9a);

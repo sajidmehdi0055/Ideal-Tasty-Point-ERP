@@ -7,7 +7,6 @@ import type { NamedListEntry, NamedListErrors } from './branch-named-list.js';
  */
 export {
   namedListInputSchema as itemCategoryInputSchema, namedListPatchSchema as itemCategoryPatchSchema,
-  namedListIdSchema as itemCategoryIdSchema, namedListQuerySchema as itemCategoryListQuerySchema,
   type NamedListInput as ItemCategoryInput, type NamedListPatch as ItemCategoryPatch, type NamedListQuery as ItemCategoryListQuery,
 } from './branch-named-list.js';
 

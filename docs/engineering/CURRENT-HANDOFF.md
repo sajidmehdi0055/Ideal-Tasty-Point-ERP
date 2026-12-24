@@ -1,8 +1,8 @@
-# Current Handoff — Mahir slice 6.7 purchase reports — fast-forwarded to main 6025a58
+# Current Handoff — Cleanup after the health check — fast-forwarded to main 0bd7bd0
 
 ## Project status at a glance (read this first — no need to read old chats)
 
-_Updated by the Master after every merge. Last update: 2026-12-24 (Mahir slice 6.7 purchase reports, 6025a58)._
+_Updated by the Master after every merge. Last update: 2026-12-24 (cleanup after the health check, 0bd7bd0)._
 
 **On main (done, pushed to GitHub):**
 - Platform: users, login, roles, per-user permissions; notifications (in-app + phone push); data import; demo data; local-server install scripts; nightly backup + restore test; laptop test copy (`deploy/laptop-test`, `Run-Laptop-Test.cmd` on the owner's laptop).
@@ -74,6 +74,7 @@ _Updated by the Master after every merge. Last update: 2026-12-24 (Mahir slice 6
 - **Mahir slices 7.2 who can do what + 7.3 devices and logins** (17cc39b, 2026-12-24): one page of every active user's rights (`GET /api/permissions/who`) and one page of every user's logins with "end session" (`GET /api/users/sessions`); no migration, no new permission code, no new PKQ. With this the agreed slices of Phase 7 are built.
 - **Mahir slice 4.4 Part C repeating order** (fb8b740, 2026-12-24; owner answer PKQ-161): a saved repeating order per supplier makes a draft PO on its days; nothing goes to the supplier by itself; confirm through the existing PO dialog and permission; migration 202612310420; no new permission code. With it slice 4.4 is complete.
 - **Mahir slice 6.7 purchase reports** (6025a58, 2026-12-24; owner night instruction PKQ-170): purchases by bill, item, supplier and date and product-wise summaries of the document lists; read-only, no migration, no new permission; no payments shown (they belong to the supplier ledger). Also records the 6.5 food-cost questions as PKQ-182..185 (OPEN, DEFAULTs).
+- **Cleanup after the health check** (0bd7bd0, 2026-12-24; owner "ha kro", PKQ-195): one shared helper each for money text, CSV sending, dates and the report range; exact recipe cost; supplier-ledger texts refuse hidden characters; the bills list no longer shows a bounced receiving cheque as paid; unused exports removed; two slow migration tests get more time. No feature, migration, dependency or permission change.
 
 **Built, in final review / waiting to merge:** nothing.
 
@@ -99,7 +100,24 @@ _Updated by the Master after every merge. Last update: 2026-12-24 (Mahir slice 6
 ---
 
 
-## Mahir slice 6.7 purchase reports — fast-forwarded to main 6025a58
+## Cleanup after the health check — fast-forwarded to main 0bd7bd0
+
+Date: 2026-12-24. Chat "Safai", branch `fix/health-check-cleanup`, head 0bd7bd0c = main 1793aa5 (6.7) merged in; pushed by the chat with the owner's OK. Main had not moved since the final re-check: fast-forward. Authority: owner "ha kro" (Master chat, 2026-12-24 21:12) to the proposed cleanup, PKQ-195 (row still to be written in OWNER-QUESTIONS.md); merge on his "safai chat ny kaha ha k kam mokmal ha merge kr do" (23:16).
+
+## What
+
+- Record and notes for other branches (which helper to import): `docs/engineering/health-check-cleanup-record.md`. 47 files. Old helper names still work.
+
+## Verification and review
+
+- As recorded by the chat: two separate reviewers on 2d8ab638, QA PASS WITH NOTES (full suites) and Security PASS WITH NOTES; two MINOR fixed. Combined re-check on 0bd7bd0c PASS WITH NOTES, no BLOCKER / MAJOR / MINOR: backend unit 1620, integration 1369, frontend 2256 (one failure of ItemLevelsLive in the first run, passed alone and in a second full run); typecheck, lint, build, migrate:check, db:reference --check clean. Node 22 and PostgreSQL 16, not 24 and 17. Reviewers are Claude (same provider). The Master checked: fast-forward, no migration, governance file or dependency change.
+
+## Notes / later
+
+- `purchase-demand.ts` and `purchase-return.ts` notes / reasons still accept hidden characters. Nested batch unit cost still uses floating point (needs a rounding decision). `ItemLevelsLive.test.tsx` is flaky.
+- Pushed and waiting: 7.4 part 1 (ba4fd250), 9.1 (f8240069). The Master stacks them with 4.5, 8.2, 4.6 and 10.1 when those are pushed and runs the full suites once. Owner instructions PKQ-194..196 are recorded in OWNER-QUESTIONS.md on that branch.
+
+## Previous handoff — Mahir slice 6.7 purchase reports — fast-forwarded to main 6025a58
 
 Date: 2026-12-24. Chat "6", branch `feat/mahir-6.7-purchase-reports` (head 950ff980 pushed by chat 6); main 601117a (4.4 Part C) merged in by the Master at 6025a58b (no text conflicts) and pushed. Authority: ERP-ROADMAP 4a Phase 6; PKQ-170 (merge and push 6.7 after review without asking); owner "han push kr do jo kam ho gya ha woh push kr do" (2026-12-24 21:24).
 
@@ -114,19 +132,3 @@ Date: 2026-12-24. Chat "6", branch `feat/mahir-6.7-purchase-reports` (head 950ff
 ## Notes / later
 
 - Next in the queue (Project doc `claude/MERGE-QUEUE-AND-NEXT-SLICES.md`): 4.5 issuance (migration 0430), health-check cleanup, 7.4, 4.6, 10.1, 9.1; 6.3 held by the owner. Owner instructions of 2026-12-24 still to be recorded in OWNER-QUESTIONS.md as PKQ-194..196 (Master).
-
-## Previous handoff — Mahir slice 4.4 Part C repeating order — fast-forwarded to main fb8b740
-
-Date: 2026-12-24. Chat "4", branch `feat/mahir-4.4c-repeating-order`; main 2535c3dd (7.2 + 7.3) merged in by chat "7" at fb8b740c (no conflicts) and pushed. Main had not moved since: fast-forward. Authority: ERP-ROADMAP 4a Phase 4, PKQ-161; owner "han push kr do jo kam ho gya ha woh push kr do" (Master chat, 2026-12-24 21:24) to the Master's question whether to merge and push 4.4 Part C.
-
-## What
-
-- Contract `docs/engineering/mahir-4.4c-repeating-order-contract.md` (section 9 = build and review record); migration 202612310420_inventory_repeating_order.sql; 46 files.
-
-## Verification and review
-
-- As recorded by chats 4 and 7: one combined QA + Security reviewer (a PO is created only on confirm; no money or stock change): FAIL on 58bfdd0d (null estimate, a missing migration list, read failing at midnight), fixed, re-check PASS on 1764b32b. Full suites after each main merge; on the final head fb8b740c, run by chat 7 (not the builder): backend unit 1606, integration 1361, frontend 2251, typecheck, lint, build, migrate:check (PostgreSQL 16, not 17). Reviewers are Claude (same provider). The Master checked: fast-forward, one migration above main's highest, no governance file, no dependency change.
-
-## Notes / later
-
-- Waiting to merge, in this order (Project doc `claude/MERGE-QUEUE-AND-NEXT-SLICES.md`): 6.7 purchase reports (takes this main in, full suites again), 4.5 issuance (migration 0430; adds 0420 to the four migration lists), health-check cleanup, 7.4, then 4.6, 10.1 (0500), 9.1 (0600); 6.3 is held by the owner (PKQ-170).
