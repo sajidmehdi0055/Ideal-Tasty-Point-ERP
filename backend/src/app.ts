@@ -88,6 +88,8 @@ import { InventorySettingsService } from './inventory/application/inventory-sett
 import { registerInventorySettingsRoutes } from './inventory/api/inventory-settings-routes.js';
 import { registerSaleReportRoutes } from './inventory/api/sale-report-routes.js';
 import { SaleReportService } from './inventory/application/sale-report-service.js';
+import { registerFoodCostRoutes } from './inventory/api/food-cost-routes.js';
+import { FoodCostService } from './inventory/application/food-cost-service.js';
 import { registerStockReportRoutes } from './inventory/api/stock-report-routes.js';
 import { StockReportService } from './inventory/application/stock-report-service.js';
 import { registerIdentity, type IdentityOptions } from './identity/api/register-identity.js';
@@ -375,6 +377,7 @@ export function buildApp(options: AppOptions) {
     registerSaleReportRoutes(app, new SaleReportService(options.notifications?.pool), authProvider);
     // Mahir 6.1 (mahir-6.1-stock-value-contract.md): Stock value and Average cost history, read-only, the same way.
     registerStockReportRoutes(app, new StockReportService(options.notifications?.pool), authProvider);
+    registerFoodCostRoutes(app, new FoodCostService(options.notifications?.pool), authProvider);
   }
   if (options.posRepository) {
     registerPosRoutes(app, options.posRepository, authProvider);

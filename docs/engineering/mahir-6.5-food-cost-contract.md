@@ -215,3 +215,16 @@ The SQL of section 3 was taken from this file and run with node-pg-migrate (`--n
 | PKQ-212 | A prepared item without a usable batch recipe (for example boneless made by manual production): which rate? | The rate typed on the item (default price); without one the dish shows "Rate nahi". |
 | PKQ-213 | When tax is switched on later (off today, PKQ-07) and menu prices include it: food cost % on the price with tax, or without? | The menu price as it is now. Must be answered before tax-inclusive prices are switched on. |
 | PKQ-214 | "Aakhri khareed par", when an ingredient was never purchased: use today's rate for it, or show no figure for the dish? | Today's rate, with a mark on that ingredient. |
+
+## 12. Builder notes (2026-12-25)
+
+1. **Speed** (`mahir-6.5-food-cost-speed-postgres.test.ts`, real HTTP as the runtime role, PostgreSQL 16, a shared 2-core machine): 1 200 sizes × 10 lines, 400 ingredients (300 with an average, 50 never purchased), 40 batch items in 2 levels, 64 050 purchase lines over one year. Median of 7: report 273 ms, with ingredients 362 ms (3.7 MB), CSV with ingredients 399 ms, targets 10 ms. Limits 1 s / 1.5 s.
+2. The newest-purchase query reads the item's own purchases first (`OFFSET 0`): without it PostgreSQL walked the whole purchase list by date for an item that was never purchased (report 752 ms instead of 273 ms). The existing last-purchase query of the recipe screens has the same shape and was not changed (section 1).
+3. **PKQ-212**: section 11 names only the typed rate; built as F-5 and OWNER-QUESTIONS.md say: the item's average if it has one, else its default price, else "Rate nahi".
+4. **Added to the answer of 6.1:** `summary.averaged`, how many rows the average is of. The card "Recipe wale n items ka seedha ausat" needs it: rows with price 0 have a recipe but no %, and the rows sent follow `show`.
+5. `last_is_fallback` marks the ingredient itself (`*` on the screen). A batch item priced by its batch recipe is not marked when something inside it was never purchased.
+6. The 5 000-row limit counts sizes before `show` (the cards need them all); ingredient rows are not counted, as in 6.4. An unknown department in the report filter answers 404, an unknown category gives no rows.
+7. `DEPARTMENT_INACTIVE` and `POS_DEPARTMENT_NOT_FOUND` carry `ids`, as POS sends them. A department screen is refused earlier, by the station guard (`403 STATION_NOT_ALLOWED`).
+8. Rs on the screen use the shared `formatSignedMoney`, so whole rupees show without ".00" (the design shows "42.00"). The CSV has both decimals.
+9. The department and category selects need `menu.view` or `pos.setup`, as in "Recipe mein kahan"; both screens use one new hook, `useMenuOptions`. The Food cost tab is hidden for a Kitchen login even with `item.cost.view` ticked.
+10. The final migration number is the Master's at merge (section 3); it also stands in runtime-grants.sql, backend/README.md, MODULE-BOUNDARIES.md, DATABASE.md, four migration-list tests and the 6.5 integration test.
