@@ -1,44 +1,51 @@
 import { useId, useState, type FormEvent } from 'react';
-import { Button, Input, Modal } from '../../../design-system/components';
+import { Button, Input, Modal, Select } from '../../../design-system/components';
 import { ArrowRightIcon, CircleAlertIcon, InfoIcon, MinusIcon, PlusIcon } from '../../../design-system/icons';
 import { ApiError } from '../../../lib/api-client';
 import { unitLabel } from '../../../lib/format';
-import { createAdjustment } from '../api';
-import { codeSuffix, describeStockError } from '../format';
+import { newIdempotencyKey } from '../../../lib/idempotency';
+import { createAdjustment } from '../adjustments/api';
+import { cleanNote, describeAdjustmentError, NOTE_MAX, noteError, noteLabel, reasonsFor } from '../adjustments/messages';
+import { useAdjustmentReasons } from '../adjustments/parts';
+import type { AdjustmentDocument, Direction } from '../adjustments/types';
+import { codeSuffix } from '../format';
 import { formatExactQuantity, formatQuantityValue, parseQuantity, QUANTITY_INPUT_PATTERN } from '../quantity';
-import type { SavedStockMovement } from '../api';
 import type { StockBalance } from '../types';
-
-export const MAX_REASON_CHARS = 500;
-
-type Direction = 'increase' | 'decrease';
 
 interface FieldErrors {
   direction?: string;
   quantity?: string;
   reason?: string;
+  note?: string;
 }
 
 interface AdjustStockDialogProps {
   balance: StockBalance;
   /** "Main Store › Freezer 1" for the summary. */
   locationLabel: string;
-  onSaved: (movement: SavedStockMovement) => void;
+  /** The one-line document the save made: POSTED (stock changed) or PENDING (waits for an Owner / Manager, D-4). */
+  onSaved: (document: AdjustmentDocument) => void;
   onClose: () => void;
 }
 
 /**
  * G3 / G5 — Adjust stock from a balance row. The item and location come from
- * the row, so no item picker is needed. `quantity_delta` = +quantity
- * (Increase) or −quantity (Decrease). The "balance after saving" preview is
- * client-side; the server's 409 NEGATIVE_BALANCE stays the final guard.
+ * the row, so no item picker is needed. Mahir 4.6 (contract 1.5; design
+ * docs/design/mahir-4.6/Ledger.dc.html): the reason is chosen from the
+ * adjustment reasons of the direction (kam / zyada), with a note where the
+ * reason needs one, and the save writes a one-line `ADJ-` document. The
+ * "balance after saving" preview is client-side; the server's 409
+ * NEGATIVE_BALANCE stays the final guard.
  */
 export function AdjustStockDialog({ balance, locationLabel, onSaved, onClose }: AdjustStockDialogProps) {
   const directionId = useId();
-  const reasonId = useId();
+  const reasons = useAdjustmentReasons();
   const [direction, setDirection] = useState<Direction | null>(null);
   const [quantity, setQuantity] = useState('');
-  const [reason, setReason] = useState('');
+  const [reasonId, setReasonId] = useState('');
+  const [note, setNote] = useState('');
+  // One key per document: kept for a Retry of the same body.
+  const [sent, setSent] = useState<{ key: string; body: string } | null>(null);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState<string>();
   const [submitting, setSubmitting] = useState(false);
@@ -49,18 +56,21 @@ export function AdjustStockDialog({ balance, locationLabel, onSaved, onClose }: 
   const amount = QUANTITY_INPUT_PATTERN.test(trimmedQuantity) ? parseQuantity(trimmedQuantity) : null;
   const after =
     current !== null && amount !== null && amount > 0n && direction
-      ? current + (direction === 'increase' ? amount : -amount)
+      ? current + (direction === 'UP' ? amount : -amount)
       : null;
+  const offered = reasons.state.status === 'live' && direction ? reasonsFor(reasons.state.reasons, direction) : [];
+  const reason = offered.find(entry => entry.id === reasonId) ?? null;
   const negativePreview = after !== null && after < 0n;
 
   function validate(): FieldErrors {
     const next: FieldErrors = {};
-    if (!direction) next.direction = 'Choose Increase or Decrease.';
+    if (!direction) next.direction = 'Kam ya zyada chunein.';
     if (!trimmedQuantity) next.quantity = 'Enter a quantity.';
     else if (amount === null) next.quantity = 'Use a plain number with up to 12 digits and up to 6 decimals, e.g. 2.5.';
     else if (amount <= 0n) next.quantity = 'Quantity must be above zero.';
-    if (!reason.trim()) next.reason = 'A reason is required.';
-    else if (reason.trim().length > MAX_REASON_CHARS) next.reason = `Use at most ${MAX_REASON_CHARS} characters.`;
+    if (!reason) next.reason = 'Wajah chunein.';
+    const noteProblem = noteError(note, reason);
+    if (noteProblem) next.note = noteProblem;
     return next;
   }
 
@@ -69,18 +79,20 @@ export function AdjustStockDialog({ balance, locationLabel, onSaved, onClose }: 
     const clientErrors = validate();
     setErrors(clientErrors);
     setFormError(undefined);
-    if (Object.keys(clientErrors).length > 0 || !direction || amount === null) return;
+    if (Object.keys(clientErrors).length > 0 || !direction || !reason) return;
+    const body = {
+      location_id: balance.location_id,
+      lines: [{ item_id: balance.item_id, direction, quantity: trimmedQuantity, reason_id: reason.id, ...(cleanNote(note) ? { note: cleanNote(note) } : {}) }],
+    };
+    const text = JSON.stringify(body);
+    const key = sent && sent.body === text ? sent.key : newIdempotencyKey();
+    setSent({ key, body: text });
     setSubmitting(true);
     try {
-      const movement = await createAdjustment({
-        item_id: balance.item_id,
-        location_id: balance.location_id,
-        quantity_delta: `${direction === 'decrease' ? '-' : ''}${trimmedQuantity}`,
-        reason: reason.trim(),
-      });
-      onSaved(movement);
+      onSaved(await createAdjustment(body, key));
     } catch (error) {
       setSubmitting(false);
+      if (error instanceof ApiError && error.code === 'IDEMPOTENCY_CONFLICT') setSent(null);
       if (error instanceof ApiError && error.code === 'NEGATIVE_BALANCE') {
         setErrors({
           quantity: `Not enough stock: ${locationLabel} has ${formatExactQuantity(balance.quantity)} ${unit} of ${
@@ -92,9 +104,11 @@ export function AdjustStockDialog({ balance, locationLabel, onSaved, onClose }: 
       if (error instanceof ApiError && error.code === 'VALIDATION_ERROR' && error.issues?.length) {
         const mapped: FieldErrors = {};
         for (const issue of error.issues) {
-          const field = issue.path[0];
-          if (field === 'quantity_delta') mapped.quantity = issue.message;
-          if (field === 'reason') mapped.reason = issue.message;
+          // The one line's fields: `lines.0.quantity`, `lines.0.reason_id`, `lines.0.note`.
+          const field = issue.path[issue.path.length - 1];
+          if (field === 'quantity') mapped.quantity = issue.message;
+          if (field === 'reason_id') mapped.reason = issue.message;
+          if (field === 'note') mapped.note = issue.message;
         }
         if (Object.keys(mapped).length > 0) {
           setErrors(mapped);
@@ -107,8 +121,10 @@ export function AdjustStockDialog({ balance, locationLabel, onSaved, onClose }: 
         setFormError(`${balance.item_name} is inactive — stock cannot be recorded for it. ${codeSuffix(error)}`);
       } else if (error instanceof ApiError && error.code === 'OPENING_REQUIRED') {
         setFormError(`Record opening stock or a receipt for this item here before adjusting it. ${codeSuffix(error)}`);
+      } else if (error instanceof ApiError && error.code === 'ADJUSTMENT_NOTE_REQUIRED') {
+        setErrors({ note: describeAdjustmentError(error) });
       } else {
-        setFormError(describeStockError(error));
+        setFormError(describeAdjustmentError(error));
       }
     }
   }
@@ -127,7 +143,11 @@ export function AdjustStockDialog({ balance, locationLabel, onSaved, onClose }: 
           value={value}
           checked={selected}
           disabled={submitting}
-          onChange={() => setDirection(value)}
+          onChange={() => {
+            setDirection(value);
+            // A reason of the other direction is not kept.
+            if (reasons.state.status === 'live' && !reasonsFor(reasons.state.reasons, value).some(entry => entry.id === reasonId)) setReasonId('');
+          }}
           className="sr-only"
         />
         <Icon className="h-3.5 w-3.5" />
@@ -143,14 +163,14 @@ export function AdjustStockDialog({ balance, locationLabel, onSaved, onClose }: 
       title="Adjust stock"
       onClose={onClose}
       dismissible={!submitting}
-      dirty={direction !== null || quantity.trim() !== '' || reason.trim() !== ''}
+      dirty={direction !== null || quantity.trim() !== '' || reasonId !== '' || note.trim() !== ''}
       footer={({ requestClose }) => (
         <>
           <Button variant="secondary" onClick={requestClose} disabled={submitting}>
-            Cancel
+            Wapas
           </Button>
           <Button type="submit" form="stock-adjust-form" loading={submitting} className="font-semibold">
-            Save adjustment
+            Save karein
           </Button>
         </>
       )}
@@ -180,10 +200,10 @@ export function AdjustStockDialog({ balance, locationLabel, onSaved, onClose }: 
         ) : null}
 
         <fieldset className="flex flex-col gap-1.5" aria-describedby={errors.direction ? `${directionId}-error` : undefined}>
-          <legend className="mb-1.5 text-xs font-semibold text-ink">Change</legend>
+          <legend className="mb-1.5 text-xs font-semibold text-ink">Taraf</legend>
           <div className="flex rounded-control border border-line bg-canvas-sunken p-[3px]">
-            {segment('increase', 'Increase', PlusIcon)}
-            {segment('decrease', 'Decrease', MinusIcon)}
+            {segment('DOWN', 'Kam karein', MinusIcon)}
+            {segment('UP', 'Zyada karein', PlusIcon)}
           </div>
           {errors.direction ? (
             <p id={`${directionId}-error`} role="alert" className="text-xs font-medium text-danger-600">
@@ -193,7 +213,7 @@ export function AdjustStockDialog({ balance, locationLabel, onSaved, onClose }: 
         </fieldset>
 
         <Input
-          label={`Quantity (${unit})`}
+          label={`Miqdar (${unit})`}
           inputMode="decimal"
           autoComplete="off"
           value={quantity}
@@ -203,35 +223,33 @@ export function AdjustStockDialog({ balance, locationLabel, onSaved, onClose }: 
           disabled={submitting}
         />
 
-        <div className="flex flex-col gap-1.5">
-          <label htmlFor={reasonId} className="text-xs font-semibold text-ink">
-            Reason (required)
-          </label>
-          <textarea
-            id={reasonId}
-            rows={2}
-            value={reason}
-            onChange={event => setReason(event.target.value)}
-            disabled={submitting}
-            aria-invalid={errors.reason ? true : undefined}
-            aria-describedby={`${reasonId}-hint`}
-            className={`resize-y rounded-control border px-3 py-2 text-[13px] leading-5 text-ink outline-none transition-colors focus:border-primary-500 focus:ring-2 focus:ring-primary-100 disabled:bg-canvas-muted ${
-              errors.reason ? 'border-danger-600' : 'border-line-strong'
-            }`}
-          />
-          <div id={`${reasonId}-hint`} className="flex items-start justify-between gap-3 text-[11px]">
-            {errors.reason ? (
-              <p role="alert" className="font-medium text-danger-600">
-                {errors.reason}
-              </p>
-            ) : (
-              <p className="text-ink-muted">Shown in the ledger and the audit trail.</p>
-            )}
-            <p className={`shrink-0 ${reason.trim().length > MAX_REASON_CHARS ? 'font-semibold text-danger-600' : 'text-ink-muted'}`}>
-              {reason.trim().length} / {MAX_REASON_CHARS}
-            </p>
-          </div>
-        </div>
+        {reasons.state.status === 'error' ? (
+          <p role="alert" className="text-xs font-medium text-danger-600">
+            {reasons.state.message}{' '}
+            <button type="button" className="font-semibold underline" onClick={reasons.retry}>
+              Retry
+            </button>
+          </p>
+        ) : null}
+        <Select
+          label="Wajah"
+          value={reason?.id ?? ''}
+          placeholder={reasons.state.status === 'loading' ? 'Loading…' : direction ? 'Chunein…' : 'Pehle kam / zyada chunein'}
+          options={offered.map(entry => ({ value: entry.id, label: entry.name }))}
+          onChange={event => setReasonId(event.target.value)}
+          disabled={submitting || !direction || reasons.state.status !== 'live'}
+          error={errors.reason}
+        />
+        <Input
+          label={noteLabel(reason)}
+          value={note}
+          maxLength={NOTE_MAX + 20}
+          dir="auto"
+          onChange={event => setNote(event.target.value)}
+          hint="Ledger aur audit mein nazar aata hai."
+          error={errors.note}
+          disabled={submitting}
+        />
 
         <div
           className={`flex items-center justify-between gap-3 rounded-control px-3.5 py-2.5 text-xs ${

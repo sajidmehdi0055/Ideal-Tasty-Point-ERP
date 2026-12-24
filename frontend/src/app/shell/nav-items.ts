@@ -123,6 +123,19 @@ export const NAV_SECTIONS: NavSection[] = [
         hiddenForRoles: ['ACCOUNTANT'],
       },
       { to: '/stock/ledger', label: 'Stock Ledger', pending: false, icon: BoxesIcon, permissions: ['stock.view'] },
+      // Mahir 4.6 (mahir-4.6-adjustment-contract 6): adjust at once or write for approval; badge = waiting documents, set for
+      // approvers by the page. Not a landing screen: Store Keeper and Kitchen logins keep the screen they start on today.
+      {
+        to: '/stock/adjustments',
+        label: 'Stock Adjustments',
+        pending: false,
+        icon: SlidersHorizontalIcon,
+        permissions: ['stock.adjust', 'stock.adjust.request'],
+        badgeNoun: 'waiting',
+        notLanding: true,
+      },
+      // Mahir 4.6: the reasons setup, Owner only.
+      { to: '/stock/adjustment-reasons', label: 'Adjustment ki wajahein', pending: false, icon: ClipboardListIcon, permissions: ['stock.adjust.reason.manage'], notLanding: true },
       // Phase 2E / 2F: appended after the existing Stock entries.
       { to: '/receiving', label: 'Goods Receiving', pending: false, icon: PackageCheckIcon, permissions: ['receipt.view'], hiddenForRoles: ['ACCOUNTANT'] },
       // Mahir 4.2 F-3 (contract D-8): the page needs receipt.view and purchase.view.

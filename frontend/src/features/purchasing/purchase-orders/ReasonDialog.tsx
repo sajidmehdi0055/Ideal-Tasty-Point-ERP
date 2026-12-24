@@ -71,6 +71,8 @@ interface ReasonPromptProps {
   describe?: (error: unknown) => string;
   /** Mahir 4.4: a second way to go on with the same (checked) reason, shown between the two buttons. */
   alternative?: { label: string; onSelect: (reason: string) => void };
+  /** Mahir 4.6: the reason's length where it is not 1 … 500 (reject a stock adjustment: 3 … 200). */
+  limits?: { min: number; max: number };
   /** Runs the write with the trimmed reason; a thrown error is shown in the dialog. */
   onSubmit: (reason: string) => Promise<void>;
   onClose: () => void;
@@ -91,6 +93,7 @@ export function ReasonPrompt({
   labels = { reason: 'Reason', missing: 'Enter a reason.' },
   describe = describeStockError,
   alternative,
+  limits = { min: 1, max: REASON_MAX_LENGTH },
   onSubmit,
   onClose,
 }: ReasonPromptProps) {
@@ -108,8 +111,12 @@ export function ReasonPrompt({
       setReasonError(labels.missing);
       return null;
     }
-    if (trimmed.length > REASON_MAX_LENGTH) {
-      setReasonError(`Keep the reason to ${REASON_MAX_LENGTH} characters or fewer.`);
+    if (trimmed.length < limits.min) {
+      setReasonError(`Write at least ${limits.min} characters.`);
+      return null;
+    }
+    if (trimmed.length > limits.max) {
+      setReasonError(`Keep the reason to ${limits.max} characters or fewer.`);
       return null;
     }
     setReasonError(undefined);
@@ -187,7 +194,7 @@ export function ReasonPrompt({
             id={reasonId}
             rows={3}
             value={reason}
-            maxLength={REASON_MAX_LENGTH}
+            maxLength={limits.max}
             onChange={event => setReason(event.target.value)}
             disabled={submitting}
             aria-invalid={reasonError ? true : undefined}
@@ -205,7 +212,7 @@ export function ReasonPrompt({
               <span className="text-ink-muted">{hint}</span>
             )}
             <span className="shrink-0 text-ink-muted tabular-nums">
-              {reason.length} / {REASON_MAX_LENGTH}
+              {reason.length} / {limits.max}
             </span>
           </div>
         </div>

@@ -97,13 +97,6 @@ export interface StockQuery {
   location_id?: string;
 }
 
-export interface StockAdjustmentInput {
-  item_id: string;
-  location_id: string;
-  quantity_delta: string;
-  reason: string;
-}
-
 /** `POST /api/inventory/stock/opening` — quantity is a positive decimal string in the item's Base UOM. */
 export interface OpeningStockInput {
   item_id: string;

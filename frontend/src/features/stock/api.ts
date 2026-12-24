@@ -4,7 +4,6 @@ import { getPage, queryString, type PageResult } from '../../lib/paging';
 import type {
   NegativeStockBalance,
   OpeningStockInput,
-  StockAdjustmentInput,
   StockBalance,
   StockLocation,
   StockLocationInput,
@@ -107,13 +106,9 @@ export function listNegativeBalances(pair: StockQuery = {}): Promise<NegativeSto
   return apiClient.get<NegativeStockBalance[]>(`/api/stock/negative-balances${toQueryString(pair)}`);
 }
 
-/** Opening / adjustment answer: the movement and the item + location balance right after it (ADR-0021). */
+/** Opening answer: the movement and the item + location balance right after it (ADR-0021). */
 export interface SavedStockMovement extends StockMovement {
   balance_after: string;
-}
-
-export function createAdjustment(input: StockAdjustmentInput): Promise<SavedStockMovement> {
-  return apiClient.post<SavedStockMovement>(`${STOCK_PATH}/adjustments`, input);
 }
 
 /** Opening stock must be the first entry for an item + location (ADR-0008 D-03, S-05 O-07). */

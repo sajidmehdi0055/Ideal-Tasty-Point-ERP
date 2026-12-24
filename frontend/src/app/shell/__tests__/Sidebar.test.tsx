@@ -173,7 +173,7 @@ describe('Sidebar visibility by permission (Identity 1B)', () => {
   const linkNames = () => screen.queryAllByRole('link').map(link => link.textContent);
 
   it('shows a Store Keeper with item.view and stock.view only Item Master, Stock Ledger and Sales usage (POS-6)', () => {
-    renderWith(['item.view', 'item.create', 'stock.view', 'stock.adjust']);
+    renderWith(['item.view', 'item.create', 'stock.view', 'stock.opening']);
     expect(linkNames()).toEqual(['Item Master', 'Stock Ledger', 'Sales usage']);
     expect(screen.getByRole('button', { name: 'Inventory' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Stock' })).toBeInTheDocument();
@@ -182,7 +182,7 @@ describe('Sidebar visibility by permission (Identity 1B)', () => {
   });
 
   it('shows nothing (and no sections) without any view permission', () => {
-    renderWith(['item.create', 'stock.adjust']);
+    renderWith(['item.create', 'stock.opening']);
     expect(linkNames()).toEqual([]);
     expect(screen.queryByRole('button', { name: 'Inventory' })).not.toBeInTheDocument();
   });
