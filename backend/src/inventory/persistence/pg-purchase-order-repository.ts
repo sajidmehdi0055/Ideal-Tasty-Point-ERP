@@ -14,6 +14,7 @@ import { appendPurchaseOrderAudit } from './purchase-order-audit.js';
 import { assertPackBrandAndUnitActive } from './active-references.js';
 import { withTransaction } from './transaction.js';
 import { linkDemandLines, loadDemandLinks } from './pg-purchase-demand-repository.js';
+import { assertDraftConfirmable, recordDraftConfirmed } from './pg-repeat-order-repository.js';
 
 /** Business date for "order date not in the future" (ADR-0010 A-01, same as ADR-0009 A-01). */
 const BUSINESS_TIME_ZONE = 'Asia/Karachi';
@@ -193,6 +194,8 @@ export class PgPurchaseOrderRepository implements PurchaseOrderRepository {
 
   async create(input: PurchaseOrderInput, auth: AuthContext): Promise<PurchaseOrderView | null> {
     return withTransaction(this.pool, async (client) => {
+      // Mahir 4.4 Part C (D-8): the draft first, under its order's lock, so a second confirm waits and is refused.
+      if (input.repeat_draft_id !== undefined) await assertDraftConfirmable(client, input.repeat_draft_id, input.supplier_id, auth);
       if (!await checkLines(client, input.lines, auth)) return null;
       await assertSupplierUsable(client, input.supplier_id);
       await assertOrderDateNotFuture(client, input.order_date);
@@ -210,6 +213,7 @@ export class PgPurchaseOrderRepository implements PurchaseOrderRepository {
       // The CREATE after_data names the links (contract 4.8; no new audit action).
       const audited: PurchaseOrder = demandLinks.length > 0 ? Object.assign({ ...order }, { demand_links: demandLinks }) : order;
       await appendPurchaseOrderAudit(client, auth, 'CREATE', null, audited);
+      if (input.repeat_draft_id !== undefined) await recordDraftConfirmed(client, input.repeat_draft_id, header.id, auth);
       return withPurchaseOrderLabels(client, order);
     });
   }

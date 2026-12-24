@@ -89,6 +89,15 @@ describe('S-06 Purchase Order create validation', () => {
     expect((await post(app, { ...input, lines: [bad] })).statusCode).toBe(400);
     expect(orders.create).not.toHaveBeenCalled();
   });
+  it('Mahir 4.4 Part C: passes repeat_draft_id on; refuses it together with demand lines (400 INVALID_PURCHASE_ORDER)', async () => {
+    const { app, orders } = setup();
+    const draftId = 'c1c1c1c1-1111-4111-8111-111111111111';
+    const refused = await post(app, { ...input, repeat_draft_id: draftId, lines: [{ ...line, demand_line_ids: [poId] }] });
+    expect([refused.statusCode, refused.json().error]).toEqual([400, 'INVALID_PURCHASE_ORDER']);
+    expect(orders.create).not.toHaveBeenCalled();
+    expect((await post(app, { ...input, repeat_draft_id: draftId })).statusCode).toBe(201);
+    expect(orders.create).toHaveBeenCalledWith({ ...input, repeat_draft_id: draftId }, owner);
+  });
   it('rejects an empty PO, more than 100 lines, and the same pack variant twice', async () => {
     const { app, orders } = setup();
     expect((await post(app, { ...input, lines: [] })).statusCode).toBe(400);
