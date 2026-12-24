@@ -123,6 +123,26 @@ Owner has both. Nobody else is seeded. Existing custom roles get neither (the Ow
 - **QA measures** on a disposable database: 90 days × 1,500 orders (5 counters, 10 riders, 3 open shifts, today full, realistic stock movements and supplier entries). p95 of 50 calls as Owner: `/api/dashboard` < 200 ms; `trend` week and month < 200 ms warm; the first (cold) call of each is reported separately. Save to screen update < 1 s. A miss is a finding with the slow statements named.
 - **Main risk:** minus stock sums the whole stock ledger. If it alone breaks the target, move `minus_stock` to a second request made after first paint (`GET /api/dashboard/stock-alerts`, same permission) and record the deviation. No new index or balance table in this slice.
 
+### 7.1 Deviation recorded 2026-12-25 (speed; approved by the Master in the build)
+
+Sections 5, 7 and 8 above say one request and one transaction. Built instead, because one connection gave p95 343 ms:
+
+- `minus_stock` is **not** in `GET /api/dashboard`. `GET /api/dashboard/stock-alerts` answers `{ minus_stock }` (`dashboard.view` + `stock.negative.view`, `no-store`, no query keys). The page asks it after each read of the overview is on screen; until it first answers, "nothing is waiting" is not shown. So opening the page is two requests for a holder of both permissions.
+- The overview runs its independent reads on up to 4 connections that share one exported `REPEATABLE READ` snapshot. Per process only one overview at a time does this (no pool deadlock); another at the same moment reads on its own connection.
+- No index and no migration change: the slow statements aggregate the whole ledger or the whole day, or are report statements whose text stays; an index would not remove that work. No figure, report statement or cache of today's figures changed.
+
+Builder's measurement (2 CPU cores, PostgreSQL 16; 136,784 orders: 90 days and a full today of 1,505; 1,000,003 stock movements; 5,003 supplier payments; 3 open shifts; 50 warm calls, one at a time). Short of the data set above: 3 counters and 1 rider, not 5 and 10. QA still measures.
+
+| Request | cold | median | p95 |
+| --- | --- | --- | --- |
+| `/api/dashboard` | 227 ms | 129 ms | 143 ms |
+| `/api/dashboard/stock-alerts` | 144 ms | 97 ms | 124 ms |
+| `trend?period=week` | 932 ms | 63 ms | 71 ms |
+| `trend?period=month` | 1,097 ms | 64 ms | 68 ms |
+
+Not met when overviews arrive together: 2 at once p95 323 ms, 5 at once p95 610 ms.
+
+
 ## 8. Acceptance
 
 1. Owner sees every part; Manager every part except the supplier card, supplier chip and waiting payments (absent in the JSON); Accountant only those; Cashier, Kitchen, Store Keeper, Station: no menu entry, 403.

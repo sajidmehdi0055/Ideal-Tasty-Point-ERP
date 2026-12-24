@@ -1,13 +1,15 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveRows } from '../../lib/live';
 import { useNewNotification } from '../notifications/new-notification';
 import { useExtraLiveTopics } from '../notifications/NotificationsProvider';
-import { getDashboard, type Dashboard } from './api';
+import { getDashboard, getStockAlerts, type Dashboard } from './api';
 
 /**
  * DASH-1 (docs/engineering/dash-1-contract.md 7): the figures are read once, and again when the app stream says
  * something changed — at once, then at most once per 5 seconds (the last change is kept) — and when the page comes
  * back into view. No timer asks the server on its own. Old figures stay on screen while the new ones load.
+ * The minus-stock count is a second request (contract 7: it sums the whole stock ledger), made after each read of the
+ * figures is on screen.
  */
 export const REFETCH_GAP_MS = 5000;
 /** The first `hello` of the stream this soon after the first read needs no second read. */
@@ -19,10 +21,12 @@ export interface DashboardState {
   failed: boolean;
   /** Server time minus this device's time, for "N min late" counted on screen. */
   offsetMs: number;
+  /** The minus-stock count is wanted and has not been read yet. */
+  stockPending: boolean;
   refresh: () => void;
 }
 
-export function useDashboard(): DashboardState {
+export function useDashboard(wantsStock: boolean): DashboardState {
   const [state, setState] = useState<{ data: Dashboard | null; failed: boolean; offsetMs: number }>({ data: null, failed: false, offsetMs: 0 });
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastStart = useRef(0);
@@ -88,5 +92,24 @@ export function useDashboard(): DashboardState {
   useLiveRows('COUNT', rows);
   useNewNotification(refresh);
 
-  return { ...state, refresh };
+  const [stock, setStock] = useState<{ count?: number; failed: boolean }>({ failed: false });
+  useEffect(() => {
+    if (!wantsStock || !state.data) return undefined;
+    let ignore = false;
+    getStockAlerts().then(
+      answer => {
+        if (!ignore) setStock({ count: answer.minus_stock, failed: false });
+      },
+      () => {
+        if (!ignore) setStock(previous => ({ ...previous, failed: true }));
+      },
+    );
+    return () => {
+      ignore = true;
+    };
+  }, [wantsStock, state.data]);
+
+  const count = wantsStock ? stock.count : undefined;
+  const data = useMemo(() => (state.data && count !== undefined ? { ...state.data, minus_stock: count } : state.data), [state.data, count]);
+  return { data, failed: state.failed || (wantsStock && stock.failed), offsetMs: state.offsetMs, stockPending: wantsStock && count === undefined, refresh };
 }

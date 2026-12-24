@@ -21,7 +21,6 @@ function full(): Dashboard {
     business_date: '2026-12-24',
     day: { opened_at: '2026-12-24T06:40:00.000Z' },
     approvals: [{ type: 'DISCOUNT', count: 2 }, { type: 'WASTAGE', count: 1 }],
-    minus_stock: 3,
     low_stock: 0,
     sales: {
       total: '184500.00', orders: 112, average: '1647.32',
@@ -68,7 +67,6 @@ function quiet(): Dashboard {
     ...data,
     day: null,
     approvals: [],
-    minus_stock: 0,
     orders_open: { kitchen: 0, ready: 0, with_rider: 0 },
     drawers: { ...data.drawers!, shifts: [] },
     riders: { out: [], total_out: '0.00', total_debt: '0.00', total: '0.00' },
@@ -81,13 +79,14 @@ const TREND: Trend = {
   points: [{ date: '2026-12-21', previous_date: '2026-12-14', amount: '150000.00', previous: '120000.00' }, { date: '2026-12-22', previous_date: '2026-12-15', amount: null, previous: null }],
 };
 
-function open(data: Dashboard = full(), who: Parameters<typeof renderWithAuth>[1] = { role: 'OWNER' }) {
+function open(data: Dashboard = full(), who: Parameters<typeof renderWithAuth>[1] = { role: 'OWNER' }, minus = 3) {
   const api = stubApi({
     'GET /api/dashboard': () => json(data),
+    'GET /api/dashboard/stock-alerts': () => json({ minus_stock: minus }),
     'GET /api/dashboard/trend': () => json(TREND),
   });
   renderWithAuth(<DashboardPage />, { route: '/dashboard', ...who });
-  return { reads: () => api.calls('GET', '/api/dashboard').length, trends: () => api.calls('GET', '/api/dashboard/trend') };
+  return { reads: () => api.calls('GET', '/api/dashboard').length, alerts: () => api.calls('GET', '/api/dashboard/stock-alerts').length, trends: () => api.calls('GET', '/api/dashboard/trend') };
 }
 
 afterEach(() => {
@@ -132,6 +131,12 @@ describe('DASH-1 dashboard screen', () => {
     expect(screen.getByRole('link', { name: /1\s*Rider late/ })).toHaveAttribute('href', '/pos/riders');
   });
 
+  it('without the minus-stock view its count is not asked for', async () => {
+    const api = open(full(), { role: 'MANAGER', permissions: ['dashboard.view'] });
+    await screen.findByTestId('dashboard');
+    expect(api.alerts()).toBe(0);
+  });
+
   it('an answer with only the supplier part shows the date line, the supplier chip and the supplier card', async () => {
     open(
       { server_time: NOW, business_date: '2026-12-24', day: { opened_at: NOW }, approvals: [{ type: 'SUPPLIER_PAYMENT', count: 2 }], supplier: { we_owe: '96400.00', waiting: { count: 2, amount: '18000.00' } } },
@@ -153,10 +158,10 @@ describe('DASH-1 dashboard screen', () => {
   });
 
   it('quiet morning: nothing waiting, no order, the previous day and its pack', async () => {
-    const api = open(quiet());
+    const api = open(quiet(), { role: 'OWNER' }, 0);
     const page = await screen.findByTestId('dashboard');
     expect(page).toHaveTextContent('Aaj ka din abhi shuru nahi hua.');
-    expect(page).toHaveTextContent('Aap ka koi kaam ruka hua nahi hai');
+    expect(await screen.findByText('Aap ka koi kaam ruka hua nahi hai')).toBeInTheDocument();
     expect(page).toHaveTextContent('Chart pehle order ke baad banega.');
     expect(page).toHaveTextContent('Koi shift khuli nahi hai.');
     expect(page).toHaveTextContent('Koi rider bahar nahi hai.');
@@ -179,12 +184,18 @@ describe('DASH-1 dashboard screen', () => {
     expect(screen.getByRole('button', { name: /^Peer 21 Dec: Yeh hafta Rs 150,000, Pichla hafta Rs 120,000$/ })).toBeInTheDocument();
   });
 
-  it('one request opens the page, no timer asks again; changes are read at once, then at most once per 5 seconds', async () => {
+  it('the minus-stock count comes by its own request, after the figures', async () => {
+    const api = open();
+    expect(await screen.findByRole('link', { name: /3\s*Minus stock/ })).toHaveAttribute('href', '/stock/negative');
+    expect([api.reads(), api.alerts()]).toEqual([1, 1]);
+  });
+
+  it('one read opens the page, no timer asks again; changes are read at once, then at most once per 5 seconds', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const api = open();
     await screen.findByTestId('dashboard');
     await act(() => vi.advanceTimersByTimeAsync(10 * 60_000));
-    expect(api.reads()).toBe(1);
+    expect([api.reads(), api.alerts()]).toEqual([1, 1]);
 
     const event = { type: 'POS_ORDER', id: 'o1', version: '2', op: 'UPSERT' as const, fields: {} };
     act(() => dispatchLiveData(event));

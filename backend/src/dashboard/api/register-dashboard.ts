@@ -9,6 +9,10 @@ export function registerDashboardRoutes(app: FastifyInstance, service: Dashboard
     noStore(reply);
     return service.overview(request.query, requireAuthenticated(await authProvider(request)));
   });
+  app.get('/api/dashboard/stock-alerts', async (request, reply) => {
+    noStore(reply);
+    return service.stockAlerts(request.query, requireAuthenticated(await authProvider(request)));
+  });
   app.get('/api/dashboard/trend', async (request, reply) => {
     noStore(reply);
     return service.trend(request.query, requireAuthenticated(await authProvider(request)));

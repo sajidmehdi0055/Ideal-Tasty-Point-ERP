@@ -43,6 +43,7 @@ export interface Dashboard {
   business_date: string;
   day: { opened_at: string } | null;
   approvals?: { type: ApprovalType; count: number }[];
+  /** Not in the overview: the page reads it after the first paint (`getStockAlerts`). */
   minus_stock?: number;
   low_stock?: number;
   sales?: Sales;
@@ -63,4 +64,5 @@ export interface Trend {
 }
 
 export const getDashboard = () => apiClient.get<Dashboard>('/api/dashboard');
+export const getStockAlerts = () => apiClient.get<{ minus_stock: number }>('/api/dashboard/stock-alerts');
 export const getTrend = (period: Period) => apiClient.get<Trend>(`/api/dashboard/trend?period=${period}`);

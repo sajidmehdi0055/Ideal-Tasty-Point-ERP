@@ -60,11 +60,13 @@ function ChipRow({ title, note, chips, fillLast = false }: { title: string; note
   );
 }
 
-export function Alerts({ approvals, lateRiders, minusStock, lowStock }: {
+export function Alerts({ approvals, lateRiders, minusStock, lowStock, pending }: {
   approvals: readonly { type: ApprovalType; count: number }[];
   lateRiders: number;
   minusStock: number;
   lowStock: number;
+  /** A count is still on its way: "nothing is waiting" is not said yet. */
+  pending: boolean;
 }) {
   const waiting: Chip[] = approvals.map(x => ({ key: x.type, ...APPROVALS[x.type], count: x.count, tone: 'action' }));
   const all: Chip[] = [
@@ -74,6 +76,7 @@ export function Alerts({ approvals, lateRiders, minusStock, lowStock }: {
   ];
   const alerts = all.filter(x => x.count > 0);
   if (waiting.length === 0 && alerts.length === 0) {
+    if (pending) return null;
     return (
       <section className={`${CARD} flex items-center gap-3 px-5 py-4`}>
         <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-success-50 text-success-700">

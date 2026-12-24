@@ -57,7 +57,7 @@ function DateLine({ data, failed }: { data: Dashboard; failed: boolean }) {
   );
 }
 
-function DashboardView({ data, failed, now }: { data: Dashboard; failed: boolean; now: number }) {
+function DashboardView({ data, failed, stockPending, now }: { data: Dashboard; failed: boolean; stockPending: boolean; now: number }) {
   const { sales, orders_open: open, drawers, riders } = data;
   const quiet = data.day === null;
   const hasAlerts = data.approvals !== undefined || data.minus_stock !== undefined || data.low_stock !== undefined || riders !== undefined;
@@ -66,7 +66,7 @@ function DashboardView({ data, failed, now }: { data: Dashboard; failed: boolean
     <div className="dash flex flex-col gap-4 text-[14px] text-ink" data-testid="dashboard">
       <DateLine data={data} failed={failed} />
       {hasAlerts ? (
-        <Alerts approvals={data.approvals ?? []} lateRiders={riders ? lateRiders(riders, now) : 0} minusStock={data.minus_stock ?? 0} lowStock={data.low_stock ?? 0} />
+        <Alerts approvals={data.approvals ?? []} lateRiders={riders ? lateRiders(riders, now) : 0} minusStock={data.minus_stock ?? 0} lowStock={data.low_stock ?? 0} pending={stockPending} />
       ) : null}
       {sales ? (
         <div className="flex flex-col gap-4 lg:flex-row lg:flex-wrap lg:gap-0 lg:rounded-card lg:border lg:border-line lg:bg-canvas lg:shadow-card">
@@ -101,7 +101,9 @@ function DashboardView({ data, failed, now }: { data: Dashboard; failed: boolean
 export function DashboardPage() {
   const { permissions, role } = useCurrentUser();
   const mayOpen = useMemo(() => new Set(navSectionsFor(permissions ?? [], role).flatMap(section => section.items.map(item => item.to))), [permissions, role]);
-  const { data, failed, offsetMs, refresh } = useDashboard();
+  // The same two permissions the server asks for.
+  const wantsStock = (permissions ?? []).includes('dashboard.view') && (permissions ?? []).includes('stock.negative.view');
+  const { data, failed, offsetMs, stockPending, refresh } = useDashboard(wantsStock);
   const now = useMinuteClock() + offsetMs;
   if (!data) {
     return failed ? (
@@ -112,7 +114,7 @@ export function DashboardPage() {
   }
   return (
     <MayOpen.Provider value={mayOpen}>
-      <DashboardView data={data} failed={failed} now={Math.max(now, Date.parse(data.server_time))} />
+      <DashboardView data={data} failed={failed} stockPending={stockPending} now={Math.max(now, Date.parse(data.server_time))} />
     </MayOpen.Provider>
   );
 }

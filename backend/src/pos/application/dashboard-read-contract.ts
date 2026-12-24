@@ -1,5 +1,6 @@
 import type { PoolClient } from 'pg';
 import { hasPermission, type AuthContext } from '../../auth/context.js';
+import type { Run } from '../../platform/db/pg-lanes.js';
 import { APPROVAL_KINDS, APPROVE_CODE, type ApprovalKind } from '../domain/approval-types.js';
 import type { OrderType } from '../domain/order-types.js';
 import {
@@ -17,8 +18,8 @@ import { openShiftsOfDay, readFigures } from '../persistence/shift-sql.js';
 
 /**
  * DASH-1 (docs/engineering/dash-1-contract.md 3 to 5): what the dashboard reads of POS. Every function takes the
- * caller's client (one REPEATABLE READ READ ONLY transaction of the composer) and the AuthContext; the branch always
- * comes from it. Read only. Who may see which part is the composer's decision.
+ * caller's client (a REPEATABLE READ READ ONLY transaction of the composer; `readSales` takes its `run`, so that its
+ * independent parts may run side by side) and the AuthContext; the branch always comes from it. Read only. Who may see which part is the composer's decision.
  */
 type Money = string;
 
@@ -160,18 +161,30 @@ async function previousDay(client: PoolClient, auth: AuthContext) {
   };
 }
 
-/** `dashboard.view` + `pos.report.view`: the sale, its comparison and hours, the Z-report's tables and the credit card. */
-export async function readSales(client: PoolClient, auth: AuthContext, today: PosToday) {
+/** The bars' days and figures: today's days and the business days of the same date a week before. */
+async function comparisonHours(client: PoolClient, auth: AuthContext, today: PosToday) {
   const { days } = today;
-  const z = await zSalesOfDays(client, auth.branchId, days);
-  const counts = await actionCounts(client, days);
   // PKQ-282: the business days of the same date a week before, as at the same time a week ago.
   const before = today.open ? await readDaysOfDates(client, auth.branchId, [addDays(today.business_date, -7)]) : [];
-  const todayIds = new Set(days.map(x => x.id));
   const rows = await readHourlySales(client, auth.branchId, [
     ...days.map(x => ({ id: x.id, back: null })), ...before.map(x => ({ id: x.id, back: 7 })),
   ]);
-  const previous = before.length > 0 ? totalsOf(rows.filter(x => !todayIds.has(x.day_id))) : null;
+  return { rows, compared: before.length > 0 };
+}
+
+/** `dashboard.view` + `pos.report.view`: the sale, its comparison and hours, the Z-report's tables and the credit card. */
+export async function readSales(run: Run, auth: AuthContext, today: PosToday) {
+  const { days } = today;
+  const [z, counts, { rows, compared }, creditCard, items, dayBefore] = await Promise.all([
+    run(client => zSalesOfDays(client, auth.branchId, days)),
+    run(client => actionCounts(client, days)),
+    run(client => comparisonHours(client, auth, today)),
+    run(client => credit(client, auth, days)),
+    run(client => topItems(client, days)),
+    today.open ? Promise.resolve(undefined) : run(client => previousDay(client, auth)),
+  ]);
+  const todayIds = new Set(days.map(x => x.id));
+  const previous = compared ? totalsOf(rows.filter(x => !todayIds.has(x.day_id))) : null;
   const now = { total: z.total.sale, orders: z.total.orders };
   return {
     ...now, average: average(now.total, now.orders),
@@ -184,9 +197,9 @@ export async function readSales(client: PoolClient, auth: AuthContext, today: Po
     by_order_type: z.by_order_type.map(x => ({ order_type: x.order_type as OrderType, orders: x.orders, amount: x.sale, share: share(x.sale, now.total) })),
     payments: paymentRows(z.payments, now.total),
     not_paid: { count: z.notPaid?.orders ?? 0, amount: z.notPaid?.amount ?? '0.00' },
-    top_items: await topItems(client, days),
-    credit: await credit(client, auth, days),
-    ...(today.open ? {} : { previous_day: await previousDay(client, auth) }),
+    top_items: items,
+    credit: creditCard,
+    ...(today.open ? {} : { previous_day: dayBefore ?? null }),
   };
 }
 export const readOrdersOpen = (client: PoolClient, auth: AuthContext, today: PosToday) =>

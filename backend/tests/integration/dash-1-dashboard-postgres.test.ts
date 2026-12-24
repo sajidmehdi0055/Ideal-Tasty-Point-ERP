@@ -144,7 +144,7 @@ beforeAll(async () => {
 }, 180_000);
 afterAll(async () => { await h.tearDown(); });
 
-const KEYS = ['approvals', 'business_date', 'day', 'drawers', 'low_stock', 'minus_stock', 'orders_open', 'riders', 'sales', 'server_time', 'supplier'];
+const KEYS = ['approvals', 'business_date', 'day', 'drawers', 'low_stock', 'orders_open', 'riders', 'sales', 'server_time', 'supplier'];
 
 describe('who sees what (AC-1, AC-2)', () => {
   it('Owner everything; Manager without the supplier card, chip and line; Accountant only those', async () => {
@@ -167,6 +167,19 @@ describe('who sees what (AC-1, AC-2)', () => {
     const lent = await board('Lent');
     expect([lent.sales, lent.riders === undefined, lent.supplier]).toEqual([undefined, false, undefined]);
     expect(lent.drawers).toBeUndefined();
+  });
+  it('stock alerts: dashboard view AND the minus-stock view', async () => {
+    for (const who of ['Cashier', 'Keeper', 'PizzaScreen', 'Blocked', 'Accountant', 'Lent']) {
+      expect([who, (await h.call(who, 'GET', '/api/dashboard/stock-alerts')).statusCode]).toEqual([who, 403]);
+    }
+    expect((await h.app.inject({ method: 'GET', url: '/api/dashboard/stock-alerts' })).statusCode).toBe(401);
+    const answer = await h.call('Manager', 'GET', '/api/dashboard/stock-alerts');
+    expect([answer.statusCode, answer.headers['cache-control']]).toEqual([200, 'no-store']);
+    expect((await h.call('Owner', 'GET', '/api/dashboard/stock-alerts?x=1')).statusCode).toBe(400);
+  });
+  it('many overviews at once (more than the pool has connections for) all answer the same figures', async () => {
+    const all = await Promise.all(Array.from({ length: 40 }, () => board()));
+    for (const one of all) expect({ ...one, server_time: '', riders: undefined }).toEqual({ ...all[0], server_time: '', riders: undefined });
   });
   it('the migration seeds the two starting holders', async () => {
     const rows = await h.admin.query(`SELECT role, permission_code FROM role_permission WHERE permission_code LIKE 'dashboard.%' ORDER BY 1`);
@@ -231,8 +244,9 @@ describe('figures equal the screens that already show them (AC-3, AC-4)', () => 
     expect(all.approvals).toEqual([{ type: 'DISCOUNT', count: 1 }, { type: 'CREDIT', count: 1 }, { type: 'SUPPLIER_PAYMENT', count: 2 }]);
     expect((await get('/api/pos/approval-requests?status=PENDING') as unknown as Json[]).length).toBe(1);
     expect((await get('/api/pos/credit-requests?status=PENDING') as unknown as Json[]).length).toBe(1);
-    expect(all.minus_stock).toBe((await get('/api/stock/negative-balances') as unknown as Json[]).length);
-    expect(all.minus_stock).toBe(1);
+    const alerts = await get('/api/dashboard/stock-alerts');
+    expect(alerts).toEqual({ minus_stock: (await get('/api/stock/negative-balances') as unknown as Json[]).length });
+    expect(alerts.minus_stock).toBe(1);
     const reorder = await get('/api/inventory/reorder-list');
     const rows: Json[] = Array.isArray(reorder) ? reorder as Json[] : reorder.rows;
     expect(all.low_stock).toBe(rows.filter(x => x.alert_qty !== null && Number(x.store_stock) < Number(x.alert_qty)).length);
@@ -298,7 +312,8 @@ describe('branch isolation and the quiet state (AC-6, AC-7)', () => {
     const other = await board('Other');
     expect(other.day).toBeNull();
     expect([other.sales.total, other.sales.orders, other.sales.credit.outstanding, other.sales.previous_day]).toEqual(['0.00', 0, '0.00', null]);
-    expect([other.orders_open, other.minus_stock, other.low_stock]).toEqual([{ kitchen: 0, ready: 0, with_rider: 0 }, 0, 0]);
+    expect([other.orders_open, other.low_stock]).toEqual([{ kitchen: 0, ready: 0, with_rider: 0 }, 0]);
+    expect(await get('/api/dashboard/stock-alerts', 'Other')).toEqual({ minus_stock: 0 });
     expect([other.approvals, other.drawers.shifts, other.riders.total, other.supplier.we_owe]).toEqual([[], [], '0.00', '0.00']);
     const week = await trend('week', 'Other');
     expect([week.total, week.previous_total, week.change]).toEqual(['0.00', '0.00', null]);
