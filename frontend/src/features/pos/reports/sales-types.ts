@@ -103,7 +103,7 @@ export interface RegistersReport {
   to: string;
   days: ReportDay[];
   rows: RegisterRow[];
-  totals: CashParts & { sale_cash: Money; sale_card: Money; sale_credit: Money; sale: Money; counted: Money; difference: Money };
+  totals: CashParts & { sale_cash: Money; sale_card: Money; sale_credit: Money; sale: Money; counted: Money | null; difference: Money | null };
   shift_options: ShiftBrief[];
   with_rider: { orders: number; amount: Money };
   server_time: string;

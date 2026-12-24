@@ -76,7 +76,7 @@ Per order type: invoices, amount, tax, discount, service charge, sale. Covered b
 
 # Slice 8.2 — Sales by day, month, order type, shift, cashier, and bill
 
-Written 2026-12-23. Status: screen list and design (Design artifact "Phase 8.2: Sale report aur bill wise list design", https://claude.ai/artifact/PomgsYUD5bgNpCwpibjbSZ). **Approved by the owner 2026-12-24 (PKQ-186); build contract [mahir-8.2-sale-report-contract.md](../../engineering/mahir-8.2-sale-report-contract.md).** Source: section 9 of the [audit](mahir-screen-audit-2026-12-20.md); Mahir was signed out, so filters and columns are to be checked against its screens before the contract.
+Written 2026-12-23. Status: screen list and design (Design artifact "Phase 8.2: Sale report aur bill wise list design", https://claude.ai/artifact/PomgsYUD5bgNpCwpibjbSZ). **Approved by the owner 2026-12-24 (PKQ-225); build contract [mahir-8.2-sale-report-contract.md](../../engineering/mahir-8.2-sale-report-contract.md).** Source: section 9 of the [audit](mahir-screen-audit-2026-12-20.md); Mahir was signed out, so filters and columns are to be checked against its screens before the contract.
 
 | Mahir report | Ours in 8.2 |
 |---|---|
@@ -92,7 +92,7 @@ One screen with one choice replaces six reports; the columns are the same in eac
 
 Kept from 8.1 (PKQ-179): business day; `pos.report.view`; a cashier's or shift's sale is the bills paid in that shift; money with a rider is its own line; at most 31 days (by month: see Q-1).
 
-## Owner questions for 8.2 (both answered yes, PKQ-186)
+## Owner questions for 8.2 (both answered yes, PKQ-225)
 
 - **Q-1** By month, may the report cover up to 12 months at once? Recommended: yes; the 31-day limit stays for the rest.
 - **Q-2** Is the design OK to start the code?

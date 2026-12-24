@@ -223,7 +223,9 @@ describe('AC-6: permission and branch', () => {
     const shift = (await registers(DATES[0]!)).rows[0];
     expect(await get(`/api/pos/reports/z?${range}`, 'Other')).toMatchObject({ days: [], shift_options: [], total: { orders: 0, sale: '0.00' }, payments: [], departments: [], refunds: '0.00' });
     expect(await get(`/api/pos/reports/registers?${range}`, 'Other')).toMatchObject({ days: [], rows: [], shift_options: [], totals: { sale: '0.00' } });
-    expect((await h.call('Other', 'GET', '/api/pos/reports/pack')).statusCode).toBe(404);
+    // Health check 2026-12-24, row 8: without a date a branch that has no day yet gets an empty pack too, not a 404; no closed shift = no counted total.
+    expect(await get('/api/pos/reports/pack', 'Other')).toMatchObject({ day: null, month_to_date: { days: 0, sale: '0.00' } });
+    expect((await get(`/api/pos/reports/registers?${range}`, 'Other')).totals).toMatchObject({ counted: null, difference: null });
     expect(await get(`/api/pos/reports/pack?date=${today}`, 'Other')).toMatchObject({ day: null, month_to_date: { days: 0, sale: '0.00' } });
     const refused = async (url: string) => { const x = await h.call('Other', 'GET', url); return [x.statusCode, x.json().error]; };
     expect(await refused(`/api/pos/reports/z?${range}&shift_id=${shift.shift_id}`)).toEqual([404, 'POS_SHIFT_NOT_FOUND']);

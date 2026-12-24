@@ -322,11 +322,13 @@ export async function registersReport(pool: Pool, auth: AuthContext, query: Regi
       && (query.cashier_id === undefined || x.cashier_id === query.cashier_id)
       && (!query.only_difference || (x.difference !== null && x.difference !== money(0n))));
     const sum = (key: 'sale_cash' | 'sale_card' | 'sale_credit' | 'sale' | 'counted' | 'difference') => addMoney(rows.map(x => x[key] ?? '0.00'));
+    const counted = rows.some(x => x.counted !== null);
     const rider = (await many(client, 'unpaid', UNPAID_SQL, [auth.branchId, dayIds])).find(x => x.kind === 'WITH_RIDER');
     return {
       from: query.from, to: query.to, days, rows,
       totals: { ...sumParts(rows), sale_cash: sum('sale_cash'), sale_card: sum('sale_card'), sale_credit: sum('sale_credit'), sale: sum('sale'),
-        counted: sum('counted'), difference: sum('difference') },
+        // As the Z-report: nothing counted yet (no closed shift among the rows) is "none", not 0.00.
+        counted: counted ? sum('counted') : null, difference: counted ? sum('difference') : null },
       shift_options: shifts.map(brief), with_rider: { orders: n(rider?.count), amount: m(rider?.amount) }, server_time: await serverTime(client),
     };
   });
@@ -337,7 +339,10 @@ export async function packReport(pool: Pool, auth: AuthContext, dateAsked: strin
   return read(pool, async client => {
     const date = dateAsked ?? (await client.query<{ date: string }>({
       name: 'mahir81-newest-day',
-      text: `SELECT to_char(business_date, 'YYYY-MM-DD') AS date FROM pos_business_day WHERE branch_id = $1 ORDER BY (status = 'OPEN') DESC, opened_at DESC, id DESC LIMIT 1`,
+      // A branch without any business day yet gets today's (Karachi) empty pack, as it does when a date is given.
+      text: `SELECT COALESCE((SELECT to_char(business_date, 'YYYY-MM-DD') FROM pos_business_day WHERE branch_id = $1
+                               ORDER BY (status = 'OPEN') DESC, opened_at DESC, id DESC LIMIT 1),
+                             to_char((clock_timestamp() AT TIME ZONE 'Asia/Karachi')::date, 'YYYY-MM-DD')) AS date`,
       values: [auth.branchId],
     })).rows[0]?.date;
     if (!date) throw dayNotFound();

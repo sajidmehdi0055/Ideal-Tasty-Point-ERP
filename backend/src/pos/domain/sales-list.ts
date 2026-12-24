@@ -14,7 +14,7 @@ type Money = string;
 
 export const SALE_BY = ['day', 'month', 'order_type', 'shift', 'cashier'] as const;
 export type SaleBy = (typeof SALE_BY)[number];
-/** S-4 (PKQ-186): by month at most this many months, both ends included; every other choice at most 31 days. */
+/** S-4 (PKQ-225): by month at most this many months, both ends included; every other choice at most 31 days. */
 export const SALE_REPORT_MAX_MONTHS = 12;
 
 const monthParam = z.string().regex(/^(?!0000)\d{4}-(0[1-9]|1[0-2])$/, 'must be a month, e.g. "2026-12"');

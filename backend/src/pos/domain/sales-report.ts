@@ -161,7 +161,7 @@ export interface RegisterRow extends ShiftBrief, CashParts {
 export interface RegistersReport {
   from: string; to: string; days: ReportDay[]; rows: RegisterRow[];
   /** Sums of the rows shown; counted and difference of the closed ones. */
-  totals: CashParts & { sale_cash: Money; sale_card: Money; sale_credit: Money; sale: Money; counted: Money; difference: Money };
+  totals: CashParts & { sale_cash: Money; sale_card: Money; sale_credit: Money; sale: Money; counted: Money | null; difference: Money | null };
   /** The range's shifts, for the counter and cashier filters. */
   shift_options: ShiftBrief[];
   /** The range's money that is in no shift, whatever the filters. */
