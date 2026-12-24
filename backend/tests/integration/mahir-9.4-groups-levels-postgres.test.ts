@@ -426,6 +426,48 @@ describe('AC-8: groups', () => {
     expect(await h.count(`SELECT count(*) AS n FROM pos_money_audit WHERE entity_type = 'CUSTOMER' AND entity_id = ANY($1::uuid[])`, [ids])).toBe(400);
     expect(await status('Manager', 'POST', '/api/pos/customers/group', { customer_ids: [...ids, randomUUID()], group_id: null })).toEqual([400, 'VALIDATION_ERROR']);
   }, 60_000);
+
+  it('switched off and given at the same moment: the second waits for the first, so a switched-off group is never given', async () => {
+    const { id } = await customer();
+    /** Runs `work` while a transaction of the schema owner has done `sql`; commits it once `work` waits for it (or after 2 s). */
+    const during = async <T>(sql: string, params: unknown[], work: () => Promise<T>, whileOpen: () => Promise<void> = async () => {}): Promise<T> => {
+      const client = await h.admin.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query(sql, params);
+        const pid = (await client.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;
+        const answer = work();
+        for (let i = 0; i < 80; i += 1) {
+          if (await h.count('SELECT count(*) AS n FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))', [pid]) > 0) break;
+          await sleep(25);
+        }
+        await whileOpen();
+        await client.query('COMMIT');
+        return await answer;
+      } finally {
+        await client.query('ROLLBACK');
+        client.release();
+      }
+    };
+    const giveIt = (group: string) => status('Manager', 'POST', '/api/pos/customers/group', { customer_ids: [id], group_id: group });
+
+    // The switch-off first, not yet committed: giving waits, then finds the group off.
+    const closing = await newGroup();
+    expect(await during('UPDATE pos_customer_group SET active = false WHERE id = $1', [closing.id], () => giveIt(closing.id))).toEqual([400, 'CUSTOMER_GROUP_INVALID']);
+    expect((await h.admin.query('SELECT group_id FROM pos_customer WHERE id = $1', [id])).rows).toEqual([{ group_id: null }]);
+
+    // Giving first (it holds the group and waits for the customer): the switch-off waits until it is given.
+    const open = await newGroup();
+    let off: Promise<unknown> = Promise.resolve();
+    const active = async () => (await h.admin.query('SELECT active FROM pos_customer_group WHERE id = $1', [open.id])).rows[0].active;
+    expect(await during('SELECT 1 FROM pos_customer WHERE id = $1 FOR UPDATE', [id], () => giveIt(open.id), async () => {
+      off = h.ok('Manager', 'PATCH', `/api/pos/customer-groups/${open.id}`, { active: false });
+      await sleep(500);
+      expect(await active()).toBe(true);
+    })).toEqual([200, undefined]);
+    await off;
+    expect(await active()).toBe(false);
+  }, 30_000);
 });
 
 describe('AC-9: filters, sort and pages', () => {
@@ -517,13 +559,16 @@ describe('AC-10, AC-11: rights and the file', () => {
     const one = await buyer(x => bills(x, 1, '20000.00'), { name: `=SUM(1,2) ${tag}`, phone: '+92 311 5550001', email: 'secret@example.pk', note: 'Private note' });
     const two = await buyer(x => bills(x, 2, '100.00'), { name: `Two ${tag}`, phone: '0311 5550002' });
     await h.ok('Manager', 'POST', '/api/pos/customers/group', { customer_ids: [one.id], group_id: group.id }, 200);
-    const written: string[] = [];
-    const spy = vi.spyOn(process.stdout, 'write').mockImplementation(((chunk: string | Uint8Array) => { written.push(String(chunk)); return true; }) as typeof process.stdout.write);
-    const info = vi.spyOn(h.app.log, 'info');
+    // Everything the app logs for this one request, read at the logger's own stream (the request's child loggers share it).
+    const log = h.app.log as unknown as Record<symbol, { write: (line: string) => unknown }>;
+    const streamKey = (function find(object: object): symbol {
+      return Object.getOwnPropertySymbols(object).find(symbol => symbol.description === 'pino.stream') ?? find(Object.getPrototypeOf(object));
+    })(log);
+    const logged: string[] = [];
+    const spy = vi.spyOn(log[streamKey]!, 'write').mockImplementation(line => { logged.push(line); return true; });
     const response = await h.call('Owner', 'GET', `/api/pos/customers.csv?search=${tag}&sort=spend&figures=true`);
-    const logged = info.mock.calls.map(call => JSON.stringify(call));
+    await sleep(100); // "request completed" is written after the answer
     spy.mockRestore();
-    info.mockRestore();
     expect([response.statusCode, response.headers['content-type'], response.headers['content-disposition']])
       .toEqual([200, 'text/csv; charset=utf-8', 'attachment; filename="customers.csv"']);
     const [head, first, second, end] = response.body.split('\r\n');
@@ -534,8 +579,8 @@ describe('AC-10, AC-11: rights and the file', () => {
     expect(response.body).not.toMatch(/secret|Private/);
     expect((await list('Owner', `search=${tag}&sort=spend`)).map(row => row.id)).toEqual([one.id, two.id]);
     expect(logged).toEqual([expect.stringContaining('CUSTOMERS_EXPORTED')]);
-    expect(JSON.parse(logged[0]!)[0]).toMatchObject({ userId: h.users.Owner!.id, rows: 2, filters: { sort: 'spend', searched: true } });
-    for (const line of [...logged, ...written]) expect(line).not.toMatch(new RegExp(`${tag}|5550001|5550002`));
+    expect(JSON.parse(logged[0]!)).toMatchObject({ msg: 'CUSTOMERS_EXPORTED', userId: h.users.Owner!.id, rows: 2, filters: { sort: 'spend', searched: true } });
+    for (const line of logged) expect(line).not.toMatch(new RegExp(`${tag}|5550001|5550002`));
     // No page limit: every customer of the branch, in the order of the list.
     const all = (await h.ok('Owner', 'GET', '/api/pos/customers.csv')).body.trimEnd().split('\r\n');
     expect(all).toHaveLength(1 + await h.count('SELECT count(*) AS n FROM pos_customer WHERE branch_id = $1', [BRANCH]));
