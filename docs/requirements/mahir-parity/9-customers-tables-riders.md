@@ -2,7 +2,7 @@
 
 Source: read-only review of Mahir RMS on 2026-12-24 (nothing saved or changed there). Features only, our own words; no Mahir code, text, picture or data. Roadmap: [ERP-ROADMAP](../../engineering/ERP-ROADMAP.md) section 4a, Phase 9. The owner started the phase on 2026-12-24 (Master chat; PKQ number to be taken from main at merge).
 
-Status: **screen list and design of the whole phase; waits for the owner's OK. No code.** Design artifact "Phase 9: customers, tables, riders design": https://claude.ai/artifact/Fms7AXdq3pARsURbvix4PG (page 1 = built first, page 2 = money parts, design only).
+Status: **screen list and design of the whole phase. The owner said to start with 9.1 on 2026-12-24 (PKQ-193); the rest waits for his answers.** Design artifact "Phase 9: customers, tables, riders design": https://claude.ai/artifact/Fms7AXdq3pARsURbvix4PG (page 1 = built first, page 2 = money parts, design only).
 
 "Earlier" note: PKQ-46 (2026-12-12) left out floor plan, guests and moving / joining tables; the parity decision of 2026-12-17 (every Mahir feature) is later and brings them back. Guests came with slice 1.4.
 
@@ -94,8 +94,8 @@ Result tables of the customer reports and reviews; steps 2 to 5 of a booking (fi
 
 | No. | Question | Proposal |
 |---|---|---|
-| Q-1 | May a complaint be written without an order? Who may write one, who may close it? | Yes; Cashier writes, Manager and Owner close |
-| Q-2 | Reviews: staff ask by phone and type them in for now? | Yes |
+| Q-1 | May a complaint be written without an order? Who may write one, who may close it? | **Answered (PKQ-193):** Cashier, Manager and Owner, all three. Without an order: DEFAULT yes |
+| Q-2 | Reviews: staff ask by phone and type them in for now? | **Answered (PKQ-193):** yes |
 | Q-3 | Does each waiter have fixed halls? | Optional; may be left empty |
 | Q-4 | Level names, spend or orders, days | No default: owner's figures |
 | Q-5 | Who takes bookings, and how long is a table held for a late guest? | Cashier, Manager, Owner; no automatic release |
