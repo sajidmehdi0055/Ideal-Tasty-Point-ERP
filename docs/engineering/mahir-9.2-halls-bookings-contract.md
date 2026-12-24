@@ -208,3 +208,12 @@ Backend details that section 7 left open (nothing here changes a rule):
 - **Order of tables** everywhere (floor, free tables, Counter, setup list and its pages): the hall's order, the hall's name, tables without a hall last, then the table's order, name, id (`TABLE_ORDER` in `floor-sql.ts`). Without halls it is the order of before.
 - **Known point, unsent cart:** going from the Counter to Hall abhi or Bookings loses a cart that is neither sent nor held, as leaving the Counter always did. "Hold order" keeps it. Not changed in this slice.
 - **Phone in a URL (Master's decision):** AC-13 holds for the new routes. The booking form uses the present `/api/pos/customers/lookup?q=`, exactly as the Counter does today; changing that shared read is not part of this slice.
+
+## 12. Review record (2026-12-25)
+
+One independent combined QA + Security reviewer (same AI provider as the builders). 6112113d: **FAIL** (tables ignored the hall order when all halls are shown) → fixed; 7e5ec195: **FAIL** (one new test was unsteady) → fixed; **fb4654e3: PASS**, no BLOCKER or MAJOR open. Order create, bill, payment and shift behaviour unchanged.
+
+- Typecheck, lint, build of both parts; backend unit 1632/1632 and frontend 2290/2292 on 6112113d (the 2 passed alone); after the fixes: 9.2 integration 33/33 repeatedly on PostgreSQL 16 (on 17.12 32/33, the one failure being that unsteady test, corrected afterwards; not run again on 17), frontend `features/pos` 879/879, setup and order-list integration files, migration up / down.
+- 62 POS, identity and migration integration files on 6112113d: 699 passed, 4 failed under load and passed alone. **The full integration suite was not run:** by the owner's word (2026-12-25 00:46) the Master runs the full suites at the merge.
+- Known, not new: leaving the Counter loses an unsent cart (as before this slice).
+- Not checked: Kitchen role through the live API, keyboard-only use, dark mode.
