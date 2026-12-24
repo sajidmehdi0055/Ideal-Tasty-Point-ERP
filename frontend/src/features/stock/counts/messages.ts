@@ -5,9 +5,40 @@ import { codeSuffix, describeStockError } from '../format';
  * Plain messages for the count errors of docs/engineering/stock-count-contract.md.
  * Messages never contain quantities: a counter must not learn book balances (OQ-6).
  */
+/** Mahir 4.7 (contract 5): the new answers, in the screens' words. */
+const CLOSING_TEXT: Record<string, string> = {
+  COUNT_DATE_NOT_ALLOWED: 'Yeh din nahi chal sakta: "Roz ki" ginti aaj ki, ya dopahar 12 baje tak kal ki; "Achanak" ginti sirf aaj ki.',
+  DAILY_LIST_EMPTY: 'Is location ki roz ginne wali list khali hai. Pehle list banayein, ya "Saare items" chunein.',
+  COUNT_REASON_REQUIRED: 'Har farq wali line par wajah chunein, phir Post karein.',
+  COUNT_REASON_DIRECTION: 'Wajah line ke farq se nahi milti: "Kam" wajah sirf kam nikli line par, "Zyada" sirf zyada nikli line par.',
+  COUNT_REASON_NOTE_REQUIRED: 'Is wajah par note lazmi hai.',
+  COUNT_REASON_CLOSED: 'Yeh wajah band ho chuki hai. Doosri wajah chunein.',
+  COUNT_REASON_NO_DIFFERENCE: 'Is line mein farq nahi; wajah ki zaroorat nahi.',
+  UNKNOWN_COUNT_LINE: 'Yeh line is ginti mein nahi. Safha dobara kholein.',
+  COUNT_REASON_NAME_TAKEN: 'Is naam ki wajah pehle se hai. Doosra naam likhein.',
+  COUNT_REASON_IN_USE: 'Yeh wajah istemal ho chuki hai: naam, taraf aur note ka qaida ab nahi badal sakta. Band karein aur nayi wajah banayein.',
+  COUNT_REASON_OTHER_FIXED: '"Doosri wajah" badli ya band nahi ho sakti.',
+  COUNT_LIST_OWNER_MANAGER_ONLY: 'Roz ginne wali list sirf Owner ya Manager badal sakte hain.',
+  COUNT_NOT_YOUR_KITCHEN: 'Yeh location aap ki kitchen ya us ka freezer nahi.',
+  RANGE_TOO_LONG: 'Zyada se zyada 31 din chunein.',
+};
+
+/** A value the server put in the error body, beside the code or under `details`. */
+export function errorDetail(error: unknown, key: string): unknown {
+  const body = error instanceof ApiError ? error.details : undefined;
+  const nested = body?.details as Record<string, unknown> | undefined;
+  return nested?.[key] ?? body?.[key];
+}
+
 export function describeCountError(error: unknown): string {
   if (!(error instanceof ApiError)) return describeStockError(error);
+  const closing = CLOSING_TEXT[error.code];
+  if (closing) return `${closing} ${codeSuffix(error)}`;
   switch (error.code) {
+    case 'DAILY_COUNT_EXISTS': {
+      const number = errorDetail(error, 'count_number');
+      return `Is location ki is din ki "Roz ki" ginti pehle se hai${typeof number === 'string' ? ` (${number})` : ''}. Usi ko kholein, ya "Achanak" ginti karein. ${codeSuffix(error)}`;
+    }
     case 'COUNT_NOT_FOUND':
       return `This count does not exist for your branch. ${codeSuffix(error)}`;
     case 'COUNT_STATUS_CONFLICT':

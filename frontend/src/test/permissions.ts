@@ -49,6 +49,8 @@ export const REQUIRES: Record<PermissionCode, PermissionCode[]> = {
   'count.view': ['location.view', 'item.view'],
   'count.enter': ['count.view'],
   'count.finalise': ['count.view', 'stock.view'],
+  // Mahir 4.7 (mahir-4.7-closing-contract 6).
+  'count.reason.manage': ['count.view'],
   // POS-1 (docs/engineering/pos-1-contract.md section 4).
   'menu.manage': ['menu.view'],
   'menu.price': ['menu.view'],
@@ -164,6 +166,7 @@ export const PERMISSION_CATALOG: CatalogEntry[] = [
   entry('Stock count', 'count.view', 'List and open stock counts (without book quantities)'),
   entry('Stock count', 'count.enter', 'Start a count, enter counted quantities and submit'),
   entry('Stock count', 'count.finalise', 'See book quantities and differences; finalise, send back for recount or cancel a count'),
+  entry('Stock count', 'count.reason.manage', 'Set up the count difference reasons', true),
   entry('POS menu', 'menu.view', 'See the menu, deals, add-ons, prices and departments'),
   entry('POS menu', 'menu.manage', "Create and edit categories, items, sizes, add-ons and deals; switch them on or off; set an item's department"),
   entry('POS menu', 'menu.price', 'Set and change prices of sizes, deals and add-ons; see price history'),
@@ -226,6 +229,8 @@ export const KITCHEN_CODES: PermissionCode[] = [
   'wastage.view', 'wastage.record',
   // Mahir 4.6 (contract 6): Kitchen writes a stock adjustment for approval.
   'stock.adjust.request',
+  // Mahir 4.7 (contract D-9): Kitchen enters the closing count of its kitchen and freezers.
+  'count.view', 'count.enter',
 ];
 
 /** ADR-0019 OQ-5 Store Keeper starting values (migrations 202612090040 counts + 202612090050 demands). */

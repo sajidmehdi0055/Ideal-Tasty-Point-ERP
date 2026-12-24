@@ -150,8 +150,12 @@ export const NAV_SECTIONS: NavSection[] = [
       { to: '/stock/demands', label: 'Kitchen demands', pending: false, icon: ClipboardPenIcon, permissions: ['requisition.view'] },
       // ADR-0018 D-03.
       { to: '/stock/negative', label: 'Minus stock', pending: false, icon: TrendingDownIcon, permissions: ['stock.negative.view'] },
-      // ADR-0019 D-04 (S3). A Kitchen user sees it only if an Owner grants count.view (own kitchen only).
-      { to: '/stock/counts', label: 'Stock counts', pending: false, icon: ClipboardCheckIcon, permissions: ['count.view'] },
+      // ADR-0019 D-04 (S3); Mahir 4.7 (mahir-4.7-closing-contract 6): "Closing Inventory" (was Stock counts). Kitchen holds
+      // count.view from 4.7 (own kitchen and its freezers, D-9). Not a landing screen: every login keeps its start screen.
+      { to: '/stock/counts', label: 'Closing Inventory', pending: false, icon: ClipboardCheckIcon, permissions: ['count.view'], notLanding: true },
+      // Mahir 4.7: Din ka hisaab (count.finalise, Owner / Manager) and the reasons setup (Owner only).
+      { to: '/stock/count-day', label: 'Din ka hisaab', pending: false, icon: CalendarDaysIcon, permissions: ['count.finalise'], notLanding: true },
+      { to: '/stock/count-reasons', label: 'Farq ki wajahein', pending: false, icon: ClipboardListIcon, permissions: ['count.reason.manage'], notLanding: true },
       // RCP-1 / PRD-0 (rcp-1-prd-0-contract 12): Recipes, Recipe approvals (Owner; badge = waiting changes); Production (Mahir 5.4, was Batches).
       { to: '/stock/recipes', label: 'Recipes', pending: false, icon: UtensilsIcon, permissions: ['recipe.view'] },
       // Mahir 5.3 (mahir-5.3-batch-recipe-contract.md 4): batch recipes of WIP items.

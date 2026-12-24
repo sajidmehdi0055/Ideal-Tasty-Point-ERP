@@ -31,8 +31,13 @@ export function getBreadcrumb(pathname: string): Breadcrumb {
   if (pathname === '/stock/negative') return { title: 'Minus stock', crumbs: ['Stock', 'Minus stock'] };
   if (pathname === '/stock/demands') return { title: 'Kitchen demands', crumbs: ['Stock', 'Kitchen demands'] };
   if (/^\/stock\/demands\/[^/]+$/.test(pathname)) return { title: 'Demand', crumbs: ['Stock', 'Kitchen demands', 'Demand'] };
-  if (pathname === '/stock/counts') return { title: 'Stock counts', crumbs: ['Stock', 'Stock counts'] };
-  if (/^\/stock\/counts\/[^/]+$/.test(pathname)) return { title: 'Stock count', crumbs: ['Stock', 'Stock counts', 'Stock count'] };
+  // Mahir 4.7 (mahir-4.7-closing-contract).
+  if (pathname === '/stock/counts') return { title: 'Closing Inventory', crumbs: ['Stock', 'Closing Inventory'] };
+  if (pathname === '/stock/counts/new') return { title: 'Nayi ginti', crumbs: ['Stock', 'Closing Inventory', 'Nayi ginti'] };
+  if (pathname === '/stock/count-day') return { title: 'Din ka hisaab', crumbs: ['Stock', 'Din ka hisaab'] };
+  if (pathname === '/stock/counts/daily-list') return { title: 'Roz ginne wali list', crumbs: ['Stock', 'Closing Inventory', 'Roz ginne wali list'] };
+  if (/^\/stock\/counts\/[^/]+$/.test(pathname)) return { title: 'Ginti', crumbs: ['Stock', 'Closing Inventory', 'Ginti'] };
+  if (pathname === '/stock/count-reasons') return { title: 'Farq ki wajahein', crumbs: ['Stock', 'Closing Inventory', 'Farq ki wajahein'] };
   // RCP-1 / PRD-0 (rcp-1-prd-0-contract 12).
   if (pathname === '/stock/recipes') return { title: 'Recipes', crumbs: ['Stock', 'Recipes'] };
   if (/^\/stock\/recipes\/[^/]+$/.test(pathname)) return { title: 'Recipe', crumbs: ['Stock', 'Recipes', 'Recipe'] };

@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef } from 'react';
 import { Badge, useToast } from '../../../design-system/components';
 import { ApiError } from '../../../lib/api-client';
 import { newIdempotencyKey } from '../../../lib/idempotency';
+import { useReasonList, type ReasonListLoad } from '../components/ReasonSettings';
 import { approveAdjustment, getAdjustment, listAdjustmentReasons, rejectAdjustment } from './api';
 import { describeAdjustmentError, DIRECTION_TEXT, DIRECTIONS, STATUS_CHIP } from './messages';
 import type { AdjustmentDocument, AdjustmentReason, AdjustmentStatus, Direction } from './types';
@@ -57,31 +58,11 @@ export function DirectionToggle({ labels, ...rest }: { value: Direction | null; 
   return <PressedGroup label="Taraf" options={DIRECTIONS.map(direction => ({ id: direction, label: labels[direction] }))} {...rest} />;
 }
 
-export type ReasonsLoad = { status: 'loading' } | { status: 'error'; message: string } | { status: 'live'; reasons: AdjustmentReason[] };
+export type ReasonsLoad = ReasonListLoad<AdjustmentReason>;
 
 /** `GET /reasons` (open ones; `includeClosed` for filters and the settings page). */
 export function useAdjustmentReasons(includeClosed = false) {
-  const [state, setState] = useState<ReasonsLoad>({ status: 'loading' });
-  const [token, setToken] = useState(0);
-  useEffect(() => {
-    let ignore = false;
-    listAdjustmentReasons(includeClosed).then(
-      reasons => {
-        if (!ignore) setState({ status: 'live', reasons });
-      },
-      (error: unknown) => {
-        if (!ignore) setState({ status: 'error', message: describeAdjustmentError(error) });
-      },
-    );
-    return () => {
-      ignore = true;
-    };
-  }, [includeClosed, token]);
-  const retry = useCallback(() => setToken(value => value + 1), []);
-  const patch = useCallback((update: (reasons: AdjustmentReason[]) => AdjustmentReason[]) => {
-    setState(current => (current.status === 'live' ? { status: 'live', reasons: update(current.reasons) } : current));
-  }, []);
-  return { state, retry, patch };
+  return useReasonList<AdjustmentReason>(listAdjustmentReasons, describeAdjustmentError, includeClosed);
 }
 
 /**
