@@ -8,6 +8,8 @@ import { lazy, type ComponentType } from 'react';
 type Loader = () => Promise<unknown>;
 
 const loaders = {
+  // DASH-1 (docs/engineering/dash-1-contract.md): the owner's dashboard.
+  dashboard: () => import('../features/dashboard/DashboardPage'),
   items: () => import('../features/items/ItemListPage'),
   itemForm: () => import('../features/items/ItemFormPage'),
   catalog: () => import('../features/catalog-settings/CatalogSettingsPage'),
@@ -88,6 +90,7 @@ function screen<K extends LoaderKey>(key: K, name: string) {
 }
 
 export const Screens = {
+  DashboardPage: screen('dashboard', 'DashboardPage'),
   ItemListPage: screen('items', 'ItemListPage'),
   ItemFormPage: screen('itemForm', 'ItemFormPage'),
   CatalogSettingsPage: screen('catalog', 'CatalogSettingsPage'),
@@ -178,6 +181,7 @@ export const Screens = {
 
 /** Sidebar path → the chunk to preload (the first path segment decides). */
 const PRELOAD: [RegExp, LoaderKey][] = [
+  [/^\/dashboard/, 'dashboard'],
   [/^\/items/, 'items'],
   [/^\/catalog-settings/, 'catalog'],
   [/^\/suppliers/, 'suppliers'],

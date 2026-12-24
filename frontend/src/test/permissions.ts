@@ -98,6 +98,8 @@ export const REQUIRES: Record<PermissionCode, PermissionCode[]> = {
   // Mahir 4.4 Part B (docs/engineering/mahir-4.4b-price-list-contract.md 6).
   'supplier.price.view': ['purchase.view'],
   'supplier.price.manage': ['supplier.price.view'],
+  // DASH-1 (docs/engineering/dash-1-contract.md 6).
+  'dashboard.supplier.view': ['supplier.balance.view'],
   'pos.writeoff.alert': ['pos.rider.view'],
   'pos.refund.cash_alert': ['pos.order.view'],
 };
@@ -207,6 +209,8 @@ export const PERMISSION_CATALOG: CatalogEntry[] = [
   entry('Wastage', 'wastage.view', 'See wastage (a Kitchen login: its own kitchen)'),
   entry('Wastage', 'wastage.record', 'Write wastage for approval'),
   entry('Wastage', 'wastage.approve', 'Approve or reject wastage (works only for Owner and Manager logins)'),
+  entry('Dashboard', 'dashboard.view', 'See the dashboard (sales, cash, riders, approvals)'),
+  entry('Dashboard', 'dashboard.supplier.view', 'See what is owed to suppliers on the dashboard'),
   entry('Administration', 'users.manage', 'Users, password resets, permissions', true),
   entry('Administration', 'data.import', 'Import master data and opening stock from CSV files', true),
 ];
@@ -248,6 +252,8 @@ export const ACCOUNTANT_CODES: PermissionCode[] = [
   'item.view', 'uom.view', 'brand.view', 'pack_variant.view', 'supplier.view', 'location.view', 'purchase.view', 'receipt.view', 'pos.report.view',
   // Mahir 4.4 Part B (contract 6).
   'supplier.price.view',
+  // DASH-1 (contract 6).
+  'dashboard.supplier.view',
 ];
 
 /** POS-2 4.1 Department screen (STATION) starting values: only kds.* codes, ever (4.3). */
@@ -256,7 +262,7 @@ export const STATION_CODES: PermissionCode[] = ['kds.ticket.view', 'kds.ticket.r
 /** Starting values: Owner everything, Manager every grantable code, Store Keeper, Kitchen, Cashier, Accountant and Station their lists. */
 export function defaultPermissions(role: Role): PermissionCode[] {
   if (role === 'OWNER') return [...ALL_CODES];
-  if (role === 'MANAGER') return [...GRANTABLE_CODES];
+  if (role === 'MANAGER') return GRANTABLE_CODES.filter(code => code !== 'dashboard.supplier.view');
   if (role === 'KITCHEN') return [...KITCHEN_CODES];
   if (role === 'STORE_KEEPER') return [...STORE_KEEPER_CODES];
   if (role === 'CASHIER') return [...CASHIER_CODES];

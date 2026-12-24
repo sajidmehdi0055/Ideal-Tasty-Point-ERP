@@ -221,7 +221,7 @@ describe('Sidebar visibility by permission (Identity 1B)', () => {
     const names = (role: Role) => navSectionsFor(defaultPermissions(role), role).flatMap(section => section.items.map(item => item.label));
     // Mahir 4.4 Part B (contract 6): plus the Price list, read-only.
     // Mahir 8.1 (PKQ-179): the sales reports are for whoever sees the day report.
-    expect(names('ACCOUNTANT')).toEqual(['Supplier balances', 'Supplier payments', 'Price list', 'Purchases & Rates', 'Purchase bills', 'Purchase returns', 'Z-report', 'Registers', 'Din ka pack', 'Day report']);
+    expect(names('ACCOUNTANT')).toEqual(['Dashboard', 'Supplier balances', 'Supplier payments', 'Price list', 'Purchases & Rates', 'Purchase bills', 'Purchase returns', 'Z-report', 'Registers', 'Din ka pack', 'Day report']);
     expect(names('CASHIER')[0]).toBe('Supplier payments');
     expect(names('CASHIER')).not.toContain('Supplier balances');
     expect(names('STORE_KEEPER')).not.toContain('Supplier payments');

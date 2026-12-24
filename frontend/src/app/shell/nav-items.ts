@@ -7,6 +7,7 @@ import {
   ClipboardListIcon,
   ClipboardPenIcon,
   KeyRoundIcon,
+  LayoutDashboardIcon,
   MonitorIcon,
   PackageCheckIcon,
   PackageIcon,
@@ -62,6 +63,12 @@ export interface NavSection {
 // pending) under Inventory, plus placeholder-only Purchasing. Stock Locations
 // and Stock Ledger are live since UI-STOCK-002.
 export const NAV_SECTIONS: NavSection[] = [
+  {
+    // DASH-1 (docs/engineering/dash-1-contract.md 1): first, above every section, so login and `/` land on it. The
+    // empty label means: no section heading.
+    label: '',
+    items: [{ to: '/dashboard', label: 'Dashboard', pending: false, icon: LayoutDashboardIcon, permissions: ['dashboard.view', 'dashboard.supplier.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] }],
+  },
   {
     label: 'Inventory',
     items: [

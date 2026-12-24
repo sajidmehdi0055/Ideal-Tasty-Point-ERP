@@ -137,6 +137,8 @@ describe('Roles & permissions — the matrix', () => {
       'Production',
       // Mahir 5.5 (mahir-5.5-wastage-contract 2).
       'Wastage',
+      // DASH-1 4: before Administration.
+      'Dashboard',
       'Administration',
     ]);
 

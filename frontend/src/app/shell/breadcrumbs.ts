@@ -4,6 +4,7 @@ interface Breadcrumb {
 }
 
 export function getBreadcrumb(pathname: string): Breadcrumb {
+  if (pathname === '/dashboard') return { title: 'Dashboard', crumbs: ['Dashboard'] };
   if (pathname === '/items') return { title: 'Item Master', crumbs: ['Inventory', 'Item Master'] };
   if (pathname === '/items/new') return { title: 'New item', crumbs: ['Inventory', 'Item Master', 'New item'] };
   if (/^\/items\/[^/]+\/edit$/.test(pathname)) {

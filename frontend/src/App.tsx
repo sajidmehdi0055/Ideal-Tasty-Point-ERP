@@ -59,6 +59,7 @@ function SignedInApp() {
         <Suspense fallback={<LoadingState label="Loading…" />}>
         <Routes>
           <Route path="/" element={<HomeRedirect />} />
+          <Route path="/dashboard" element={<Screens.DashboardPage />} />
           <Route path="/items" element={<Screens.ItemListPage />} />
           <Route path="/items/new" element={<Screens.ItemFormPage />} />
           <Route path="/items/:id/edit" element={<Screens.ItemFormPage />} />
