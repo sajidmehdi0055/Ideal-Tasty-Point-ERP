@@ -107,7 +107,16 @@ describe('upgrade to custom roles, re-run and Down (real PostgreSQL)', () => {
         const grants = await repository.findPermissionGrants({ id, role: r, custom_role_id: null });
         now[id] = effectivePermissions(r, grants.rolePermissions, grants.overrides);
       }
-      expect(now).toEqual(rights);
+      // Mahir 4.6 (migration 202612310440, later than custom roles; contract 6, 8) seeds stock.adjust.request for Manager,
+      // Store Keeper and Kitchen. Apart from that one code nobody's rights changed, and the new program gives exactly what
+      // the old formula gives on the stored rows.
+      const withAdjustmentSeed = await oldRights();
+      const apartFromIt = (all: Record<string, string[]>) =>
+        Object.fromEntries(Object.entries(all).map(([id, codes]) => [id, codes.filter(code => code !== 'stock.adjust.request')]));
+      expect(apartFromIt(withAdjustmentSeed)).toEqual(apartFromIt(rights));
+      const gained = [...users].filter(([id]) => withAdjustmentSeed[id]!.includes('stock.adjust.request') && !rights[id]!.includes('stock.adjust.request'));
+      expect([...new Set(gained.map(([, r]) => r))].sort()).toEqual(['KITCHEN', 'MANAGER', 'STORE_KEEPER']);
+      expect(now).toEqual(withAdjustmentSeed);
     } finally {
       await runtime.end();
     }

@@ -23,6 +23,15 @@ export async function removeNotificationRowsForDownTest(admin: Pool): Promise<vo
         await client.query(`UPDATE ${table} SET live_version = 0 WHERE live_version > 0`);
       }
     }
+    // Mahir 4.6 (202612310440, newer still; contract 8): since it, the old POST /stock/adjustments writes a stock adjustment
+    // document, and the 4.6 Down rightly refuses while one exists. The documents and their number counter go, when
+    // present; their ledger rows stay (as the free-text ADJUSTMENT rows they were before 4.6).
+    if ((await client.query(`SELECT to_regclass('stock_adjustment') AS t`)).rows[0].t) {
+      for (const table of ['stock_adjustment_posting', 'stock_adjustment_decision', 'stock_adjustment_line', 'stock_adjustment']) {
+        await client.query(`DELETE FROM ${table}`);
+      }
+      await client.query(`DELETE FROM inventory_doc_counter WHERE doc_kind = 'STOCK_ADJUSTMENT'`);
+    }
     await client.query('DELETE FROM notification_action');
     await client.query('DELETE FROM notification');
     await client.query('DELETE FROM notification_user_cursor');

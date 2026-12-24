@@ -35,7 +35,7 @@ const movement: StockMovement = {
   movement_type: 'OPENING', quantity_delta: '10.000000', reason: null, created_at: '2026-09-26T00:00:00Z',
 };
 const listRow: StockMovementListRow = {
-  ...movement, ledger_seq: '1', item_code: 'ITM-000001', item_name: 'Ghee', base_uom: 'KG', location_name: 'Main Store', batch_number: null, wastage_number: null, return_number: null,
+  ...movement, ledger_seq: '1', item_code: 'ITM-000001', item_name: 'Ghee', base_uom: 'KG', location_name: 'Main Store', batch_number: null, wastage_number: null, return_number: null, adjustment: null,
 };
 const negative: NegativeStockBalance = {
   item_id: itemId, item_code: 'ITM-000001', item_name: 'Ghee', base_uom: 'KG', location_id: locationId, location_name: 'Main Store',
@@ -53,7 +53,7 @@ const unusedPackVariantRepository: PackVariantRepository = { create: vi.fn(), up
 const unusedSupplierRepository: SupplierRepository = { create: vi.fn(), update: vi.fn(), list: vi.fn(), findActiveByName: vi.fn() };
 const unusedPurchaseRecordRepository: PurchaseRecordRepository = { create: vi.fn(), list: vi.fn(), getRateComparison: vi.fn() };
 
-function setup(auth: AuthContext | null = owner) {
+function setup(auth: AuthContext | null = owner, exact = false) {
   const locations = {
     create: vi.fn<StockLocationRepository['create']>().mockResolvedValue(location),
     update: vi.fn<StockLocationRepository['update']>().mockResolvedValue(location),
@@ -61,7 +61,8 @@ function setup(auth: AuthContext | null = owner) {
   } satisfies StockLocationRepository;
   const stock = {
     createOpening: vi.fn<StockRepository['createOpening']>().mockResolvedValue({ ...movement, balance_after: '10.000000' }),
-    createAdjustment: vi.fn<StockRepository['createAdjustment']>().mockResolvedValue({ ...movement, movement_type: 'ADJUSTMENT', quantity_delta: '-2.500000', reason: adjustment.reason, balance_after: '7.500000' }),
+    createAdjustment: vi.fn<StockRepository['createAdjustment']>().mockResolvedValue({ ...movement, movement_type: 'ADJUSTMENT', quantity_delta: '-2.500000', reason: adjustment.reason, balance_after: '7.500000',
+      adjustment_id: 'e5e5e5e5-5555-4555-8555-555555555555', adjustment_number: 'ADJ-000001' }),
     listBalances: vi.fn<StockRepository['listBalances']>().mockResolvedValue([]),
     listMovements: vi.fn<StockRepository['listMovements']>().mockResolvedValue({ rows: [listRow], next_cursor: null }),
     listNegativeBalances: vi.fn<StockRepository['listNegativeBalances']>().mockResolvedValue([negative]),
@@ -70,7 +71,7 @@ function setup(auth: AuthContext | null = owner) {
     repository: unusedItemRepository, uomRepository: unusedUomRepository,
     brandRepository: unusedBrandRepository, packVariantRepository: unusedPackVariantRepository,
     supplierRepository: unusedSupplierRepository, purchaseRecordRepository: unusedPurchaseRecordRepository,
-    stockLocationRepository: locations, stockRepository: stock, goodsReceiptRepository: unusedGoodsReceiptRepository, purchaseOrderRepository: unusedPurchaseOrderRepository, stockTransferRepository: unusedStockTransferRepository, authProvider: async () => withRoleDefaults(auth),
+    stockLocationRepository: locations, stockRepository: stock, goodsReceiptRepository: unusedGoodsReceiptRepository, purchaseOrderRepository: unusedPurchaseOrderRepository, stockTransferRepository: unusedStockTransferRepository, authProvider: async () => (exact ? auth : withRoleDefaults(auth)),
   });
   apps.push(app); return { app, locations, stock };
 }
@@ -168,6 +169,18 @@ describe('S-04 Opening stock and adjustment validation', () => {
       expect((await app.inject({ method: 'POST', url: '/api/inventory/stock/adjustments', payload: { ...adjustment, quantity_delta } })).statusCode).toBe(201);
     }
     expect(stock.createAdjustment).toHaveBeenCalledTimes(2);
+  });
+  it('Mahir 4.6: the answer names the one-line document; a holder of stock.adjust that is not an Owner / Manager login gets 403 (D-4)', async () => {
+    const { app } = setup();
+    const saved = await app.inject({ method: 'POST', url: '/api/inventory/stock/adjustments', payload: adjustment });
+    expect(saved.json()).toMatchObject({ movement_type: 'ADJUSTMENT', balance_after: '7.500000', adjustment_id: expect.any(String), adjustment_number: 'ADJ-000001' });
+    const keeper = setup({ userId: 'keeper-1', role: 'STORE_KEEPER', branchId: 'branch-1', permissions: new Set(['stock.adjust', 'stock.view']) }, true);
+    const refused = await keeper.app.inject({ method: 'POST', url: '/api/inventory/stock/adjustments', payload: adjustment });
+    expect([refused.statusCode, refused.json().error]).toEqual([403, 'ADJUSTMENT_DECIDER_NOT_MANAGER']);
+    expect(keeper.stock.createAdjustment).not.toHaveBeenCalled();
+    for (const payload of [{ ...adjustment, reason: 'two\nlines' }, { ...adjustment, quantity_delta: '100000.5' }]) {
+      expect((await app.inject({ method: 'POST', url: '/api/inventory/stock/adjustments', payload })).statusCode).toBe(400);
+    }
   });
   it.each([
     { ...adjustment, reason: undefined },
