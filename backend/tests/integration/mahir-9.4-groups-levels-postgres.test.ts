@@ -612,7 +612,7 @@ describe('AC-1: only labels', () => {
 
 describe('AC-13: the migration', () => {
   const url = process.env.TEST_DATABASE_URL!;
-  const MIGRATION = '202612310620_pos_customer_groups_levels';
+  const MIGRATION = '202612310660_pos_customer_groups_levels';
   const BEFORE = '202612310420_inventory_repeating_order';
   const suffix = randomUUID().replaceAll('-', '').slice(0, 12);
   const schema = `mahir94mig_${suffix}`;

@@ -66,7 +66,7 @@ GROUP BY customer_id
 - Sort by all-time spend 460 to 490 ms on three years of data. **Over the 200 ms of ADR-0021**, accepted for this one rare choice (DEFAULT); the page opens by name. If it disturbs later, daily totals per customer are the next step, not now.
 - JIT compilation cost up to 1 second. So: `SET LOCAL jit = off` in the read-only transaction of these reads, and the 60-day cut-off passed as a parameter (levels read first), not as a subquery.
 
-## 4. Database: `202612310620_pos_customer_groups_levels.sql`
+## 4. Database: `202612310660_pos_customer_groups_levels.sql`
 
 Form of tables, no-delete / no-truncate triggers and name key as `pos_waiter`. Additive; no existing row is rewritten.
 
@@ -81,7 +81,7 @@ Form of tables, no-delete / no-truncate triggers and name key as `pos_waiter`. A
 
 **Down:** locks the tables; refuses if a group, a customer with a group, an audit row of the two entities, or an override / custom role with `customer.export` exists; else drops everything. Untouched seed rows (a change always leaves an audit row) do not block it. With data, recovery is by restoring a backup.
 
-**At the merge:** `0500` (10.1), `0600` (9.1) and `0610` (9.2) reach main before this one, or whichever comes later takes a number above `0620`; `--check-order false` is never used. `erp_local` needs the owner's approval.
+**At the merge:** `0500` (10.1), `0600` (9.1) and `0610` (9.2) reach main before this one, or whichever comes later takes a number above `0660`; `--check-order false` is never used. `erp_local` needs the owner's approval.
 
 ## 5. Who sees and does what
 
@@ -181,3 +181,4 @@ One independent combined QA + Security reviewer (same AI provider as the builder
 - Fixed after the review: at the Counter level and group sit beside the order count (they pushed Pay & Send down); two missing tests.
 - Times on 20,211 customers and 489,154 bills: list by name with figures 18 ms, by orders 269 ms, by spend 709 ms (accepted slow choice, section 3), CSV 1.5 s; Counter lookup as before.
 - Not checked: keyboard-only use.
+- 2026-12-25: the migration was renumbered from 0620 to **202612310660** after the re-check, because 0620 (4.7), 0630 (6.5) and 0650 (DASH-1) are taken; only the number changed.

@@ -100,7 +100,7 @@ Source: owner answers Q-1 to Q-7 (CONFIRMED 2026-12-22, [7-user-rights.md](../re
 
 ## Update 2026-12-25: customer list as a file (Mahir slice 9.4)
 
-Source: contract [mahir-9.4-groups-levels-contract.md](../engineering/mahir-9.4-groups-levels-contract.md) section 5 (DEFAULT, the owner may change it). One new code in "Customers and credit", after `customer.credit.collect`. It is the first grantable code that **no** role starts with, also not the Manager (`UNSEEDED_CODES`): the file holds every phone number at once. Migration `202612310620_pos_customer_groups_levels` seeds nothing; an Owner ticks it. Groups, levels and figures use the present `customer.view`, `customer.credit.manage` and `pos.setup`.
+Source: contract [mahir-9.4-groups-levels-contract.md](../engineering/mahir-9.4-groups-levels-contract.md) section 5 (DEFAULT, the owner may change it). One new code in "Customers and credit", after `customer.credit.collect`. It is the first grantable code that **no** role starts with, also not the Manager (`UNSEEDED_CODES`): the file holds every phone number at once. Migration `202612310660_pos_customer_groups_levels` seeds nothing; an Owner ticks it. Groups, levels and figures use the present `customer.view`, `customer.credit.manage` and `pos.setup`.
 
 | Code | Allows | Requires | Grantable |
 |---|---|---|---|

@@ -1,7 +1,7 @@
 import type { Pool } from 'pg';
 
 /**
- * As withCustomRoleColumns, for tests that step the schema below 202612310620 (Mahir 9.4, customer groups and levels) and
+ * As withCustomRoleColumns, for tests that step the schema below 202612310660 (Mahir 9.4, customer groups and levels) and
  * then use today's customer routes: adds only what their reads name (no group, no level), runs `work`, and always takes it
  * away again. Never needed outside such tests.
  */
