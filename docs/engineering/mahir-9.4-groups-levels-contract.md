@@ -172,3 +172,12 @@ Backend, where the contract left room or was made stricter:
 - `customer.export` is grantable but not a Manager starting value: `UNSEEDED_CODES` in `permissions.ts`.
 - The Counter reads levels without the read-only transaction: a few customers cost far less than the JIT threshold, and it saves two round trips.
 - L-2's refunds are joined as one list for the whole branch and looked up per bill for single customers (same sum, 1.5 to 3 times faster for everybody).
+
+## 11. Review record (2026-12-25)
+
+One independent combined QA + Security reviewer (same AI provider as the builders): **PASS WITH NOTES on f991c491; its findings fixed, re-check PASS on 48bc1cc4.** No statement that writes credit fields, orders, bills, payments, refunds, shifts or ledger changed.
+
+- On f991c491: typecheck, lint, build of both parts; backend unit 1637/1637; 36 integration files 388/388; frontend 2272/2273 (the one also fails now and then on main, passes alone); PostgreSQL 17 files green; the level calculation against an independent replay: 0 differences. On 48bc1cc4: `features/pos` 858/858, 9.4 integration 21/21 three times. **The full integration suite was not run**; it belongs to the merge.
+- Fixed after the review: at the Counter level and group sit beside the order count (they pushed Pay & Send down); two missing tests.
+- Times on 20,211 customers and 489,154 bills: list by name with figures 18 ms, by orders 269 ms, by spend 709 ms (accepted slow choice, section 3), CSV 1.5 s; Counter lookup as before.
+- Not checked: keyboard-only use.
