@@ -31,6 +31,9 @@ export interface UserPermissions {
   effective: string[];
 }
 
+/** Mahir 7.2: one active person and his rights, the same as his UserPermissions. */
+export type PersonPermissions = Omit<UserPermissions, 'user_id'> & { id: string; display_name: string };
+
 const codeSchema = z.string().min(1).max(100);
 const userOverridesSchema = z.object({
   overrides: z.array(z.object({ code: codeSchema, effect: z.enum(OVERRIDE_EFFECTS) }).strict()).max(200)
@@ -132,7 +135,17 @@ export class PermissionService {
     return this.describe(user, grants.rolePermissions, grants.overrides);
   }
 
-  private describe(user: UserRecord, rolePermissions: string[], overrides: PermissionOverride[]): UserPermissions {
+  /** GET /api/permissions/who (Mahir 7.2): every active user with his rights and where they come from. */
+  async who(context: unknown): Promise<{ people: PersonPermissions[] }> {
+    requireUserManager(context);
+    const people = (await this.repository.listActiveUsersWithGrants()).map(({ user, grants }) => {
+      const { user_id: id, ...permissions } = this.describe(user, grants.rolePermissions, grants.overrides);
+      return { id, display_name: user.display_name, ...permissions };
+    });
+    return { people: people.sort((a, b) => a.display_name.localeCompare(b.display_name) || (a.id < b.id ? -1 : 1)) };
+  }
+
+  private describe(user: Pick<UserRecord, 'id' | 'role' | 'custom_role_id' | 'custom_role_name'>, rolePermissions: string[], overrides: PermissionOverride[]): UserPermissions {
     const role = user.role;
     return {
       user_id: user.id,

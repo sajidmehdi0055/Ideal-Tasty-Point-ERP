@@ -260,6 +260,12 @@ export class InMemoryIdentityRepository implements IdentityRepository {
     return session && user ? { session: copySession(session), user: copyUser(user), grants: this.grantsOf(user) } : null;
   }
   async findPermissionGrants(user: GrantsUser) { return this.grantsOf(user); }
+  async listActiveUsersWithGrants() {
+    return [...this.users.values()].filter(u => u.active).map(u => {
+      const { id, display_name, role, custom_role_id, custom_role_name } = this.withLocationName(u);
+      return { user: { id, display_name, role, custom_role_id, custom_role_name }, grants: this.grantsOf(u) };
+    });
+  }
   async listRolePermissions() {
     return {
       MANAGER: [...this.rolePermissions.MANAGER], STORE_KEEPER: [...this.rolePermissions.STORE_KEEPER],
@@ -315,6 +321,14 @@ export class InMemoryIdentityRepository implements IdentityRepository {
           idle_expires_at: s.idle_expires_at, absolute_expires_at: s.absolute_expires_at, login_expired: false,
         };
       });
+  }
+  async listAllActiveSessions(now: Date) {
+    const lists = await Promise.all([...this.users.values()].map(async stored => {
+      const { id, display_name, role, custom_role_id, custom_role_name } = this.withLocationName(stored);
+      const user = { id, display_name, role, custom_role_id, custom_role_name };
+      return (await this.listActiveSessions(id, now)).map(session => ({ session, user }));
+    }));
+    return lists.flat().sort((a, b) => b.session.last_used_at.getTime() - a.session.last_used_at.getTime());
   }
   async listUsersWithPermission(branchId: string, code: string) {
     return [...this.users.values()]
