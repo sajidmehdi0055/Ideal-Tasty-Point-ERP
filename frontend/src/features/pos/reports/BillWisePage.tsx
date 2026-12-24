@@ -5,6 +5,7 @@ import { useCurrentUser } from '../../../lib/auth';
 import { can } from '../../../lib/auth-types';
 import { useDebouncedValue } from '../../../lib/paging';
 import { OrderDetail } from '../order/OrderDetail';
+import { fromPaisa, paisaOf } from '../money';
 import { ORDER_TYPE_LABELS, type OrderType } from '../order-types';
 import { PrintPortal } from '../pay/receipt/print';
 import { downloadBillsCsv, getBills } from './sales-api';
@@ -118,6 +119,9 @@ function BillWiseScreen({ search }: { search: string }) {
               </Button>
             </div>
           </nav>
+          <p className="text-ink-secondary" data-testid="bills-limits">
+            Print mein sirf is page ke bills aate hain. CSV ek dafa mein zyada se zyada {count(BILLS_CSV_MAX)} bills deta hai; zyada hon to din ya filter kam karein.
+          </p>
         </>
       )}
       {openOrder ? (
@@ -141,6 +145,9 @@ function BillWiseScreen({ search }: { search: string }) {
     </div>
   );
 }
+
+/** The backend's CSV_EXPORT_MAX_ROWS; above it the download answers BILLS_EXPORT_TOO_LARGE. */
+const BILLS_CSV_MAX = 5000;
 
 /** "Cash"; a split names each part: "Cash 1,000 + Card 850". */
 function paymentText(row: BillRow): string {
@@ -176,6 +183,9 @@ const billColumns = (onOpen: ((row: BillRow) => void) | undefined): SheetColumn<
 ];
 
 function BillsTable({ report: { rows, total }, onOpen }: { report: BillsReport; onOpen?: ((row: BillRow) => void) | undefined }) {
+  // Tax inside the prices is in Items already: Items - Discount + Delivery = Total, and the Tax column is not added again.
+  const over = paisaOf(total.items) - paisaOf(total.discounts) + paisaOf(total.delivery_charges) + paisaOf(total.tax) - paisaOf(total.total);
+  const inside = over > 0n && over <= paisaOf(total.tax) ? fromPaisa(over) : null;
   return (
     <Card title="Bills">
       <Sheet<BillRow>
@@ -187,6 +197,7 @@ function BillsTable({ report: { rows, total }, onOpen }: { report: BillsReport; 
         total={[`Sab ${count(total.bills)} ${total.bills === 1 ? 'bill' : 'bills'}`, '', '', '', '', '', amount(total.items), amount(total.discounts), amount(total.delivery_charges), amount(total.tax), amount(total.total)]}
       />
       <Note>{onOpen ? 'Bill dabayein to poora bill khulta hai. ' : ''}Total neeche sab bills ka hai, sirf is page ka nahi.</Note>
+      {inside ? <Note testId="bills-tax-note">Tax mein se Rs {amount(inside)} prices ke andar hai, Total mein dobara nahi jurta.</Note> : null}
     </Card>
   );
 }

@@ -102,3 +102,11 @@ Kept from 8.1 (PKQ-179): business day; `pos.report.view`; a cashier's or shift's
 1. The figures of a day equal the day report's; a month equals the sum of its days. Twelve months cannot run the day report's statements per day: a measured way that gives the same figures is needed (ADR-0021), and any new table or migration needs the Architect.
 2. Bill wise shows no customer name or phone: readers with only `pos.report.view` have no customer right.
 3. Bill wise reuses the reading of the Done orders list where it can.
+
+## 8.2 checked against Mahir's screens (2026-12-24, read only)
+
+- Date wise: day, number of sales, amount, discount, tax, service charges, delivery charges, cash sale, card sale, grand total, profit %; a second view "by order type". Filters: range, order type, kind of date (order, payment, register, menu date).
+- Shift wise order type and cashier wise: number of sales, bill amount, tax, service charges, discount, grand total. Monthly summary: per order type, returns, delivery, discount, tax, net sale.
+- Invoice wise: type / table, ids, token, order and payment time, waiter, customer, payment type, bill, discount (amount, %, by whom), tax, service and delivery charges, total; filters also by customer, shift, payment status, FBR, ready / served, address, token.
+
+Ours covers the money columns of all of them. Left out on purpose: profit % (needs recipe cost: 8.7), service charges (none here), the kind-of-date choice (business day, PKQ-179), customer and address (no customer right for report readers), FBR (Phase 11). Candidates for a later small slice: shift filter, waiter and "discount by" in Bill wise.

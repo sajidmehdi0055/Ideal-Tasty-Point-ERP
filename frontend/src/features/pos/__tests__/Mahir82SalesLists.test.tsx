@@ -237,8 +237,15 @@ describe('Bill wise', () => {
     await userEvent.click(screen.getByRole('button', { name: /Print \/ PDF/ }));
     await waitFor(() => expect(printed[0]).toMatch(/Bill wise.*1,328 bills · is kaghaz par 1 se 3, kul 1,328.*Sab 1,328 bills/));
     await userEvent.click(screen.getByRole('button', { name: /CSV/ }));
-    expect(await screen.findByText(/Too many bills for one file \(at most 5,000\)/)).toBeInTheDocument();
+    expect(screen.getByTestId('bills-limits')).toHaveTextContent('Print mein sirf is page ke bills aate hain. CSV ek dafa mein zyada se zyada 5,000 bills deta hai');
+    expect(await screen.findByText(/Ek file ke liye bills bohat zyada hain \(zyada se zyada 5,000\)\. Din ya filter kam kar ke dobara download karein\./)).toBeInTheDocument();
+    expect(screen.queryByTestId('bills-tax-note')).not.toBeInTheDocument();
     view.unmount();
+    // Tax inside the prices: 300 of items holds 41.38 of tax, and the page says so.
+    stubApi(routes(() => billsReport({ total: { bills: 1, items: '300.00', discounts: '0.00', delivery_charges: '0.00', tax: '41.38', total: '300.00' } })));
+    const inclusive = renderWithAuth(<BillWisePage />, { role: 'MANAGER' });
+    expect(await screen.findByTestId('bills-tax-note')).toHaveTextContent('Tax mein se Rs 41.38 prices ke andar hai, Total mein dobara nahi jurta.');
+    inclusive.unmount();
     stubApi(routes(() => billsReport({ rows: [], next_cursor: null, total: { bills: 0, items: '0.00', discounts: '0.00', delivery_charges: '0.00', tax: '0.00', total: '0.00' } })));
     renderWithAuth(<BillWisePage />, { role: 'MANAGER' });
     expect(await screen.findByText('Koi bill nahi')).toBeInTheDocument();
