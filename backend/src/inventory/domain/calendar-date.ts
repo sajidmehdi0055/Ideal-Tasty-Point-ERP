@@ -1,3 +1,5 @@
+import { karachiToday } from '../../platform/text/karachi-date.js';
+
 function isLeapYear(year: number): boolean {
   return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
 }
@@ -23,6 +25,5 @@ export function isValidCalendarDate(value: string): boolean {
  * Karachi, so '2026-12-01'). Karachi has no daylight saving time.
  */
 export function karachiMonthStart(now: Date): string {
-  const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Karachi', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
-  return `${day.slice(0, 7)}-01`;
+  return `${karachiToday(now).slice(0, 7)}-01`;
 }

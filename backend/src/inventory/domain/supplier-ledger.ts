@@ -2,8 +2,8 @@ import { z } from 'zod';
 import { approverSchema } from '../../auth/approver-check.js';
 import { AppError } from '../../errors.js';
 import { num, text, type Cell } from '../../platform/text/csv.js';
-import { hasVisible, plainText, VISIBLE_MESSAGE } from '../../platform/text/plain-text.js';
-import { idSchema, requiredTextMax } from '../../platform/validation/schemas.js';
+import { plainText } from '../../platform/text/plain-text.js';
+import { idSchema } from '../../platform/validation/schemas.js';
 import { cursorParam, dateParam, limitParam, searchParam, timestampText } from './paging.js';
 import { formatGrNumber, PAYMENT_METHODS, rupees, type PaymentMethod } from './purchase-bill.js';
 import { formatReturnNumber } from './purchase-return.js';
@@ -26,8 +26,15 @@ export const OPEN_STATES: readonly PaymentState[] = ['WAITING_APPROVAL', 'REVERS
 
 /* ---------- requests (5) ---------- */
 
-/** Free text of a person: trimmed, 1 … 500 characters, at least one visible character (as the database CHECKs). */
-export const sentence = requiredTextMax(500).refine(hasVisible, VISIBLE_MESSAGE);
+/**
+ * Free text of a person: the shared plain-text rule (platform/text/plain-text), 1 … 500 characters as the database
+ * CHECKs count them, at least one visible character; hidden and text-reversing characters (U+202E …) are refused,
+ * as in `reference` (health check of 2026-12-24, row 2). The reason dialogs have a box of several lines, so line
+ * breaks and tabs are first turned into one space each run (review S-MINOR-2): the text is kept on one line, not refused.
+ */
+export const sentenceOf = (field: string) => z.string().overwrite(value => value.replace(/[\r\n\t]+/g, ' ')).pipe(plainText(field, 1, 500));
+/** The same rule without a field of its own in the refusal (kept for the callers that import it). */
+export const sentence = sentenceOf('Text');
 const positiveRupees = (field: string) => rupees(field).refine(value => Number(value) > 0, `${field} must be greater than 0`);
 
 export const supplierPaymentInputSchema = z.object({
@@ -38,7 +45,7 @@ export const supplierPaymentInputSchema = z.object({
   bank_id: idSchema.optional(),
   /** Cheque number, transaction id …; no control character (database CHECK). */
   reference: plainText('reference', 1, 60).optional(),
-  note: sentence.optional(),
+  note: sentenceOf('note').optional(),
   approver: approverSchema.optional(),
 }).strict();
 export type SupplierPaymentInput = Omit<z.infer<typeof supplierPaymentInputSchema>, 'approver'>;
@@ -64,17 +71,17 @@ export function checkPaymentInput(input: SupplierPaymentInput): void {
   if (input.method === 'CASH' && input.reference !== undefined) throw invalidPayment('REFERENCE_NOT_ALLOWED');
 }
 
-export const supplierReversalInputSchema = z.object({ reason: sentence, approver: approverSchema.optional() }).strict();
+export const supplierReversalInputSchema = z.object({ reason: sentenceOf('reason'), approver: approverSchema.optional() }).strict();
 
 /** A reason exactly when the answer is the negative one (REJECT, BOUNCED). */
 const reasonOnlyWhen = (negative: string, value: string, reason: string | undefined, ctx: z.RefinementCtx) => {
   if (value === negative && reason === undefined) ctx.addIssue({ code: 'custom', path: ['reason'], message: 'Write the reason' });
   if (value !== negative && reason !== undefined) ctx.addIssue({ code: 'custom', path: ['reason'], message: `A reason is only given with ${negative}` });
 };
-export const supplierDecisionSchema = z.object({ decision: z.enum(['APPROVE', 'REJECT']), reason: sentence.optional() }).strict()
+export const supplierDecisionSchema = z.object({ decision: z.enum(['APPROVE', 'REJECT']), reason: sentenceOf('reason').optional() }).strict()
   .superRefine((value, ctx) => reasonOnlyWhen('REJECT', value.decision, value.reason, ctx));
 export type SupplierDecisionInput = z.infer<typeof supplierDecisionSchema>;
-export const supplierChequeSchema = z.object({ outcome: z.enum(['CLEARED', 'BOUNCED']), reason: sentence.optional() }).strict()
+export const supplierChequeSchema = z.object({ outcome: z.enum(['CLEARED', 'BOUNCED']), reason: sentenceOf('reason').optional() }).strict()
   .superRefine((value, ctx) => reasonOnlyWhen('BOUNCED', value.outcome, value.reason, ctx));
 export type SupplierChequeInput = z.infer<typeof supplierChequeSchema>;
 
@@ -83,9 +90,9 @@ export const supplierOpeningSchema = z.object({
   side: z.enum(['WE_OWE', 'SUPPLIER_OWES']),
   amount: rupees('amount'),
   as_of_date: dateParam,
-  note: sentence.optional(),
+  note: sentenceOf('note').optional(),
   expected_version: z.number().int().min(0).max(1_000_000),
-  reason: sentence.optional(),
+  reason: sentenceOf('reason').optional(),
 }).strict().superRefine((value, ctx) => {
   if (value.expected_version === 0) {
     if (Number(value.amount) === 0) ctx.addIssue({ code: 'custom', path: ['amount'], message: 'amount must be greater than 0' });

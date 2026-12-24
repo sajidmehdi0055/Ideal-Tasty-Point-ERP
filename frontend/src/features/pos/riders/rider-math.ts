@@ -132,8 +132,6 @@ export const CHANGE_QUICK = ['500.00', '1000.00', '2000.00'] as const;
 /** O-11 typo guards. */
 export const CHANGE_MAX = '100000.00';
 export const SLIP_ORDERS_MAX = 10;
-export const RECEIPT_HANDOVERS_MAX = 50;
-export const RECEIPT_SLIPS_MAX = 20;
 /** POS-3 free-text rules: 3 … 200 characters. */
 export const REASON_MIN = 3;
 export const REASON_MAX = 200;

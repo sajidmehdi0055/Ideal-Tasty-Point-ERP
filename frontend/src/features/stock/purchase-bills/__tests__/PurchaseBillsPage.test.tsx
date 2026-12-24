@@ -186,6 +186,8 @@ describe('Purchase bills page', () => {
     const second = screen.getByTestId('bill-row-b2');
     expect(second).toHaveTextContent('Us waqt poora diya');
     expect(second).toHaveTextContent('Cheque bounce');
+    // Health check 2026-12-24, row 1: a bounced cheque gave nothing, so "poora diya" is not shown in green.
+    expect(within(second).getByText('Us waqt poora diya').className).not.toContain('success');
     expect(second).not.toHaveTextContent('owes us');
   });
 });

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { idSchema, positiveDecimalSchema } from '../../platform/validation/schemas.js';
-import { sentence } from './supplier-ledger.js';
+import { sentenceOf } from './supplier-ledger.js';
 import type { PricePack, PriceWho } from './supplier-price.js';
 
 /**
@@ -43,8 +43,8 @@ const expectedVersion = z.number().int().min(1).max(2147483646);
 
 export const repeatOrderCreateSchema = z.object({ supplier_id: idSchema, days: daysSchema, lines: linesSchema }).strict();
 export const repeatOrderChangeSchema = z.object({ expected_version: expectedVersion, days: daysSchema, lines: linesSchema }).strict();
-export const repeatOrderStopSchema = z.object({ expected_version: expectedVersion, reason: sentence.optional() }).strict();
-export const repeatDraftSkipSchema = z.object({ reason: sentence.optional() }).strict();
+export const repeatOrderStopSchema = z.object({ expected_version: expectedVersion, reason: sentenceOf('reason').optional() }).strict();
+export const repeatDraftSkipSchema = z.object({ reason: sentenceOf('reason').optional() }).strict();
 export const repeatOrderListQuerySchema = z.object({ status: z.enum(REPEAT_ORDER_STATUSES).default('RUNNING') }).strict();
 export type RepeatOrderCreate = z.infer<typeof repeatOrderCreateSchema>;
 export type RepeatOrderChange = z.infer<typeof repeatOrderChangeSchema>;

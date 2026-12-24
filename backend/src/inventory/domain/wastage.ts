@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { idSchema } from '../../platform/validation/schemas.js';
+import { money } from '../../platform/text/money.js';
 import { plainText } from '../../platform/text/plain-text.js';
 import { cursorParam, dateParam, timestampText } from './paging.js';
 import { quantitySchema, RECIPE_ORDER_TYPES, RECIPE_PAGE_DEFAULT, recipeLimitParam, type Money, type Person, type Qty, type RecipeOrderType } from './recipe.js';
@@ -128,7 +129,8 @@ export function lineCostCents(quantityBase: string, rate: string): bigint {
   return (product + 5_000_000_000n) / 10_000_000_000n;
 }
 
-export const centsText = (cents: bigint): Money => `${cents / 100n}.${(cents % 100n).toString().padStart(2, '0')}`;
+/** Cents as money text (the one helper of platform/text/money: a negative value keeps its sign). */
+export const centsText: (cents: bigint) => Money = money;
 
 /* ---------- answer shapes (contract 4) ---------- */
 

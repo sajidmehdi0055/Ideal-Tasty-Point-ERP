@@ -538,11 +538,3 @@ export const PAYLOAD_ALLOW_LIST: Readonly<Record<string, readonly string[]>> = {
 export function definitionOf(eventType: string): EventDefinition | undefined {
   return EVENT_DEFINITIONS[eventType];
 }
-
-/** The need event types that have buttons or a resolve event (actionable, 2.6). */
-export const NEED_EVENT_TYPES: readonly string[] = Object.entries(EVENT_DEFINITIONS)
-  .filter(([, d]) => d.role === 'NEED').map(([type]) => type);
-
-/** Notification outcomes shown when resolved (8.1). */
-export const OUTCOMES = ['APPROVED', 'REJECTED', 'MIXED', 'NOT_NEEDED', 'SENT', 'CLOSED', 'CANCELLED', 'RECEIVED', 'SENT_BACK',
-  'FINALISED', 'SUPERSEDED', 'WITHDRAWN', 'STALE', 'WRITTEN_OFF'] as const;

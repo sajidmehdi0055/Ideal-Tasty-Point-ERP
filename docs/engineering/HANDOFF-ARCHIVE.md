@@ -1,5 +1,21 @@
 # Handoff Archive
 
+## Mahir slice 4.4 Part C repeating order — fast-forwarded to main fb8b740
+
+Date: 2026-12-24. Chat "4", branch `feat/mahir-4.4c-repeating-order`; main 2535c3dd (7.2 + 7.3) merged in by chat "7" at fb8b740c (no conflicts) and pushed. Main had not moved since: fast-forward. Authority: ERP-ROADMAP 4a Phase 4, PKQ-161; owner "han push kr do jo kam ho gya ha woh push kr do" (Master chat, 2026-12-24 21:24) to the Master's question whether to merge and push 4.4 Part C.
+
+## What
+
+- Contract `docs/engineering/mahir-4.4c-repeating-order-contract.md` (section 9 = build and review record); migration 202612310420_inventory_repeating_order.sql; 46 files.
+
+## Verification and review
+
+- As recorded by chats 4 and 7: one combined QA + Security reviewer (a PO is created only on confirm; no money or stock change): FAIL on 58bfdd0d (null estimate, a missing migration list, read failing at midnight), fixed, re-check PASS on 1764b32b. Full suites after each main merge; on the final head fb8b740c, run by chat 7 (not the builder): backend unit 1606, integration 1361, frontend 2251, typecheck, lint, build, migrate:check (PostgreSQL 16, not 17). Reviewers are Claude (same provider). The Master checked: fast-forward, one migration above main's highest, no governance file, no dependency change.
+
+## Notes / later
+
+- Waiting to merge, in this order (Project doc `claude/MERGE-QUEUE-AND-NEXT-SLICES.md`): 6.7 purchase reports (takes this main in, full suites again), 4.5 issuance (migration 0430; adds 0420 to the four migration lists), health-check cleanup, 7.4, then 4.6, 10.1 (0500), 9.1 (0600); 6.3 is held by the owner (PKQ-170).
+
 ## Mahir slices 7.2 and 7.3 — fast-forwarded to main 17cc39b
 
 Date: 2026-12-24. Chat "7", branch `feat/mahir-7.3-devices-and-logins` (7.2 stacked under 7.3), head 17cc39b5 = main 086fb071 merged in; pushed by chat 7 with the owner's OK 2026-12-23. Main had not moved since, so fast-forward. Authority: ERP-ROADMAP 4a Phase 7, PKQ-177, design OK and PKQ-178.

@@ -33,11 +33,15 @@ const CHEQUE_CHIP: Record<ChequeState, { label: string; tone: BadgeTone }> = {
   BOUNCED: { label: 'Cheque bounce', tone: 'danger' },
 };
 
-/** Mahir 4.4: what was given at receiving, and the state of its cheque. Not whether the bill is settled. */
+/**
+ * Mahir 4.4: what was given at receiving, and the state of its cheque. Not whether the bill is settled. A bounced
+ * cheque gave nothing (the supplier ledger still owes it), so its "given" badge is never green (health check
+ * 2026-12-24, row 1).
+ */
 export function PaymentStatusBadge({ status, cheque }: { status: PaymentStatus; cheque?: ChequeState | null | undefined }) {
   return (
     <span className="inline-flex flex-wrap gap-1">
-      <Badge tone={STATUS_TONES[status]} dot>
+      <Badge tone={cheque === 'BOUNCED' ? 'neutral' : STATUS_TONES[status]} dot>
         {PAYMENT_STATUS_LABELS[status]}
       </Badge>
       {cheque ? <Badge tone={CHEQUE_CHIP[cheque].tone}>{CHEQUE_CHIP[cheque].label}</Badge> : null}

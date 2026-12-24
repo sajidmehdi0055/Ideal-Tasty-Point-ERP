@@ -54,18 +54,22 @@ export function periodDays(period: Exclude<Period, 'CUSTOM'>, today: string): { 
   }
 }
 
-/** Why a chosen range cannot be asked (the server's rules: both days, in order, not after today, at most 366 days); undefined when it can. */
-export function rangeErrorOf(period: Period, from: string, to: string, today: string): string | undefined {
+/**
+ * Why a chosen range cannot be asked (the server's rules: both days, in order, not after today, at most 366 days); undefined
+ * when it can. `limited` false (average cost history): only both days, in order.
+ */
+export function rangeErrorOf(period: Period, from: string, to: string, today: string, limited = true): string | undefined {
   if (period !== 'CUSTOM') return undefined;
   if (!isValidCalendarDate(from) || !isValidCalendarDate(to)) return 'Dono din chunen.';
   if (from > to) return 'Pehla din aakhri din ke baad nahi ho sakta.';
+  if (!limited) return undefined;
   if (to > today) return 'Aane wala din nahi ho sakta.';
   if ((Date.parse(to) - Date.parse(from)) / 86_400_000 >= 366) return 'Zyada se zyada 366 din.';
   return undefined;
 }
 
-/** The period of a report page (6.2, 6.7): a ready period or two chosen days; "Custom…" starts from the days shown before. */
-export function usePeriod(today: string, initial: Period = 'THIS_MONTH') {
+/** The period of a report page (6.1, 6.2, 6.4, 6.7): a ready period or two chosen days; "Custom…" starts from the days shown before. */
+export function usePeriod(today: string, initial: Period = 'THIS_MONTH', limited = true) {
   const [period, setPeriod] = useState<Period>(initial);
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
@@ -77,6 +81,6 @@ export function usePeriod(today: string, initial: Period = 'THIS_MONTH') {
     }
     setPeriod(next);
   }
-  return { period, from, to, days, rangeError: rangeErrorOf(period, from, to, today), choose, setFrom, setTo, today };
+  return { period, from, to, days, rangeError: rangeErrorOf(period, from, to, today, limited), choose, setFrom, setTo, today };
 }
 export type PeriodState = ReturnType<typeof usePeriod>;

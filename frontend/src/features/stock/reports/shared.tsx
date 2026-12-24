@@ -1,11 +1,12 @@
 import { useCallback, useState, type ReactNode } from 'react';
 import { NavLink } from 'react-router-dom';
-import { Button, useToast } from '../../../design-system/components';
+import { Button } from '../../../design-system/components';
 import { DownloadIcon, PrinterIcon } from '../../../design-system/icons';
-import { ApiError, saveDownload } from '../../../lib/api-client';
+import { ApiError } from '../../../lib/api-client';
 import { useCan } from '../../../lib/auth';
 import type { PermissionCode } from '../../../lib/auth-types';
 import { formatDateTime } from '../../../lib/format';
+import { useCsvDownload } from '../../../lib/use-csv-download';
 import { formatMoney } from '../../pos/money';
 import { A4Print } from '../../pos/reports/DayReportPage';
 import { ToolbarSelect } from '../components/ToolbarSelect';
@@ -87,22 +88,8 @@ interface ReportActionsProps {
   print: { title: string; about: string; table: ReactNode };
 }
 
-/** Saves a report's CSV file; a failure is a toast. Also used by the sales reports (Mahir 8.1). */
-export function useCsvDownload(download: () => Promise<{ blob: Blob; filename: string }>, describe: (error: unknown) => string) {
-  const toast = useToast();
-  const [downloading, setDownloading] = useState(false);
-  async function exportCsv() {
-    setDownloading(true);
-    try {
-      saveDownload(await download());
-    } catch (error) {
-      toast.error({ title: "Couldn't download the file", detail: describe(error) });
-    } finally {
-      setDownloading(false);
-    }
-  }
-  return { downloading, exportCsv };
-}
+/** Saves a report's CSV file (one hook for every screen, lib/use-csv-download); kept exported here for the sales reports. */
+export { useCsvDownload };
 
 /** CSV (Excel) and Print / PDF (the browser's print, PKQ-130) of a report. */
 export function ReportActions({ disabled, download, print }: ReportActionsProps) {

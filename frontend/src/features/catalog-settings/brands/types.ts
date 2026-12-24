@@ -14,6 +14,3 @@ export interface BrandPatch {
   name?: string;
   active?: boolean;
 }
-
-/** The non-branded sentinel seeded by the S-02 migration (ADR-0003). */
-export const GENERIC_BRAND_NAME = 'Generic / No Brand';
