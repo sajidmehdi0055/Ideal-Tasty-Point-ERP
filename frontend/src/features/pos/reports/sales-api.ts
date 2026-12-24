@@ -1,5 +1,6 @@
 import { apiClient, downloadCsv } from '../../../lib/api-client';
 import { queryString } from '../../../lib/paging';
+import type { BillsFilters, BillsReport, SaleFilters, SaleReport } from './sales-list-types';
 import type { PackReport, RegistersFilters, RegistersReport, ZReport, ZReportFilters } from './sales-types';
 
 /** Mahir 8.1 (docs/engineering/mahir-8.1-z-report-contract.md 3): the sales reports, `pos.report.view`. */
@@ -12,3 +13,9 @@ export const downloadRegistersCsv = (filters: RegistersFilters) => downloadCsv(`
 /** Without a date: the open day's, else the newest day's. */
 export const getPack = (date?: string) => apiClient.get<PackReport>(`${BASE}/pack${queryString({ date })}`);
 export const downloadPackCsv = (date: string) => downloadCsv(`${BASE}/pack.csv${queryString({ date })}`, 'day-pack.csv');
+/** Mahir 8.2 (docs/engineering/mahir-8.2-sale-report-contract.md 3). */
+export const getSaleReport = (filters: SaleFilters) => apiClient.get<SaleReport>(`${BASE}/sales${queryString({ ...filters })}`);
+export const downloadSaleCsv = (filters: SaleFilters) => downloadCsv(`${BASE}/sales.csv${queryString({ ...filters })}`, 'sale-report.csv');
+/** One page of 50, with the total of every page. */
+export const getBills = (filters: BillsFilters, cursor: string | null) => apiClient.get<BillsReport>(`${BASE}/bills${queryString({ ...filters, cursor })}`);
+export const downloadBillsCsv = (filters: BillsFilters) => downloadCsv(`${BASE}/bills.csv${queryString({ ...filters })}`, 'bills.csv');

@@ -148,6 +148,8 @@ export const Screens = {
   // Mahir 8.1 (docs/engineering/mahir-8.1-z-report-contract.md).
   PosZReportPage: screen('posReport', 'ZReportPage'),
   PosRegistersPage: screen('posReport', 'RegistersPage'),
+  PosSaleReportPage: screen('posReport', 'SaleReportPage'),
+  PosBillWisePage: screen('posReport', 'BillWisePage'),
   PosDayPackPage: screen('posReport', 'DayPackPage'),
   KdsPage: screen('kds', 'KdsPage'),
   RecipesListPage: screen('recipes', 'RecipesListPage'),

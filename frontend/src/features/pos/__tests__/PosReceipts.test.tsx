@@ -168,7 +168,7 @@ describe('POS-3 navigation (13.1)', () => {
   it('a Cashier sees Counter, My shift, Customers, Business days; Owner and Manager see every entry in order', () => {
     // POS-5 (pos-5-contract 14.1): Approvals (a Cashier: his own requests) and Day report (Owner / Manager).
     expect(posItems('CASHIER')).toEqual(['Counter', 'My shift', 'Customers', 'Approvals', 'Riders', 'Business days']);
-    const all = ['Counter', 'My shift', 'Shifts', 'Customers', 'Credit approvals', 'Approvals', 'Z-report', 'Registers', 'Din ka pack', 'Day report', 'Riders', 'Delivery setup', 'Kitchen screens', 'Business days', 'Billing setup', 'POS setup'];
+    const all = ['Counter', 'My shift', 'Shifts', 'Customers', 'Credit approvals', 'Approvals', 'Z-report', 'Registers', 'Din ka pack', 'Sale report', 'Bill wise', 'Day report', 'Riders', 'Delivery setup', 'Kitchen screens', 'Business days', 'Billing setup', 'POS setup'];
     expect(posItems('OWNER')).toEqual(all);
     expect(posItems('MANAGER')).toEqual(all);
     expect(posItems('STATION')).toEqual([]);

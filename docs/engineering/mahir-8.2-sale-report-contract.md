@@ -36,3 +36,9 @@ Figures, API and print of the day report and of 8.1; orders, bills, payments; pe
 - AC-5 Limits of S-4 with clear errors; month edges, a month without days, an open day.
 - AC-6 Screens match the design on test data (screenshot), phone width usable, print readable.
 - AC-7 All old tests pass; day report and 8.1 snapshots unchanged.
+
+## 6. Record
+
+- Built 2026-12-24. The month table shows "Baqi" (not in the design) when there is money in it, so that the line adds up (S-2). By day and month a line's "Baqi" is at the end of its own day or month and the total's at the end of the range (S-1), so that column need not add up downwards; the page says so. A dine-in bill without a token shows its order number. Print of Bill wise is the page shown; CSV holds all bills up to the export limit.
+- Bill wise has its own read, not the Done orders list's: that one goes by the order's day and reads customer fields. Paging, cursor and export limit are the shared ones.
+- Speed (12 months, 160,710 orders; median of 10 calls): 12 months about 0.9 s, a miss against ADR-0021 (200 ms); 31 days 180 to 230 ms; one day and Bill wise under 100 ms. Getting 12 months under the target needs stored figures per closed day (a new table: Architect).

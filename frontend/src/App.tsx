@@ -166,6 +166,8 @@ function SignedInApp() {
           <Route path="/pos/reports/z" element={<Screens.PosZReportPage />} />
           <Route path="/pos/reports/registers" element={<Screens.PosRegistersPage />} />
           <Route path="/pos/reports/pack" element={<Screens.PosDayPackPage />} />
+          <Route path="/pos/reports/sales" element={<Screens.PosSaleReportPage />} />
+          <Route path="/pos/reports/bills" element={<Screens.PosBillWisePage />} />
           <Route path="/kds" element={<Screens.KdsPage />} />
 
           <Route path="/notifications" element={<Screens.NotificationCentrePage />} />

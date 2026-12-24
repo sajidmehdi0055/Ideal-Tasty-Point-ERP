@@ -8,6 +8,7 @@ import { periodDays } from '../../stock/reports/periods';
 import { useCsvDownload } from '../../stock/reports/shared';
 import { listDays } from '../api';
 import { describePosError } from '../messages';
+import { ORDER_TYPE_LABELS, ORDER_TYPES, type OrderType } from '../order-types';
 import { A4Print } from './DayReportPage';
 
 /**
@@ -58,7 +59,7 @@ const PERIOD_OPTIONS = [
   { value: 'THIS_WEEK', label: 'Is hafte' },
   { value: 'THIS_MONTH', label: 'Is mahine' },
 ] as const;
-type RangePeriod = (typeof PERIOD_OPTIONS)[number]['value'];
+export type RangePeriod = (typeof PERIOD_OPTIONS)[number]['value'];
 
 /**
  * The date of the open (else the newest) business day: after midnight the open day is still "aaj". Null while it is
@@ -90,10 +91,11 @@ export interface DayRange {
   fields: ReactNode;
 }
 
-export function useDayRange(): DayRange {
+/** `start`: the period the page opens with, or the days a link asked for. */
+export function useDayRange(start: RangePeriod | { from: string; to: string } = 'TODAY'): DayRange {
   const today = useBusinessToday();
-  const [period, setPeriod] = useState<RangePeriod>('TODAY');
-  const [custom, setCustom] = useState({ from: '', to: '' });
+  const [period, setPeriod] = useState<RangePeriod>(typeof start === 'string' ? start : 'CUSTOM');
+  const [custom, setCustom] = useState(typeof start === 'string' ? { from: '', to: '' } : start);
   const chosen = period === 'CUSTOM' ? custom : today === null ? null : periodDays(period, today);
   const from = chosen?.from ?? '';
   const to = chosen?.to ?? '';
@@ -245,7 +247,7 @@ export interface SheetColumn<T> {
   render: (row: T) => ReactNode;
 }
 /** A table of the design: the first column names the row, the total row is tinted. Wide ones scroll inside their card on a phone. */
-export function Sheet<T>({ label, columns, rows, rowKey, total, minWidth = '', onRow }: {
+export function Sheet<T>({ label, columns, rows, rowKey, total, minWidth = '', printClass = '', onRow }: {
   label: string;
   columns: SheetColumn<T>[];
   rows: readonly T[];
@@ -253,6 +255,8 @@ export function Sheet<T>({ label, columns, rows, rowKey, total, minWidth = '', o
   total?: ReactNode[] | undefined;
   /** A Tailwind min-width class for a wide table; never on paper. */
   minWidth?: string;
+  /** Extra print classes, for a table with more columns than A4 holds at the usual size. */
+  printClass?: string;
   /** A tap anywhere on a row; the row also holds a link for the keyboard. */
   onRow?: ((row: T) => void) | undefined;
 }) {
@@ -260,7 +264,7 @@ export function Sheet<T>({ label, columns, rows, rowKey, total, minWidth = '', o
   const cell = 'border-b border-line px-2 py-[9px] font-medium print:px-1 print:py-[3px]';
   return (
     <div className="overflow-x-auto print:overflow-visible">
-      <table className={`w-full border-separate border-spacing-0 text-[14px] tabular-nums text-ink print:min-w-0 print:text-[9.5px] ${minWidth}`} aria-label={label}>
+      <table className={`w-full border-separate border-spacing-0 text-[14px] tabular-nums text-ink print:min-w-0 ${printClass || 'print:text-[9.5px]'} ${minWidth}`} aria-label={label}>
         <thead>
           <tr>
             {columns.map((column, index) => (
@@ -321,6 +325,17 @@ export const Note = ({ children, testId }: { children: ReactNode; testId?: strin
     {children}
   </p>
 );
+/** The order type filter of the Sale report and Bill wise (Mahir 8.2). */
+export const OrderTypeChoice = ({ value, onChange }: { value: OrderType | ''; onChange: (value: OrderType | '') => void }) => (
+  <Choice
+    label="Order type"
+    value={value}
+    options={[{ value: '', label: 'Sab' }, ...ORDER_TYPES.map(type => ({ value: type, label: ORDER_TYPE_LABELS[type] }))]}
+    onChange={next => onChange(next as OrderType | '')}
+  />
+);
+/** The order type a link asked for ("" for none, or one that does not exist). */
+export const orderTypeOf = (text: string | null): OrderType | '' => ORDER_TYPES.find(type => type === text) ?? '';
 /** A difference: short in red, with its sign. */
 export const Signed = ({ value, text }: { value: string | null; text: string }) => (
   <span className={value?.startsWith('-') ? 'font-extrabold text-danger-700' : ''}>{text}</span>

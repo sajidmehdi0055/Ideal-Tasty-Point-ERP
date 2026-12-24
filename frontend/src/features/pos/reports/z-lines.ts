@@ -4,7 +4,7 @@ import { amount, isNegative, isZero } from './sales-format';
 import type { CashParts, PaymentRow, ZReport } from './sales-types';
 
 /** Mahir 8.1: the names and lines the Z-report's screen, A4 page and 80 mm slip share. */
-const KIND_NAMES: Record<Exclude<PaymentRow['kind'], 'METHOD'>, string> = {
+export const KIND_NAMES: Record<Exclude<PaymentRow['kind'], 'METHOD'>, string> = {
   WITH_RIDER: 'Rider ke paas, abhi nahi mila',
   WRITTEN_OFF: 'Rider write-off, paisa nahi mila',
   CANCELLED_LATER: 'Din band hone ke baad cancel',
