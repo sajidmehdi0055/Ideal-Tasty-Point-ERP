@@ -101,7 +101,7 @@ const LINE_COLUMNS: ColumnDef[] = [
   { id: 'direction', label: 'Kam / zyada', minWidth: 110, defaultWidth: 116 },
   { id: 'quantity', label: 'Miqdar', minWidth: 86, defaultWidth: 120, align: 'right' },
   { id: 'reason', label: 'Wajah', minWidth: 116, defaultWidth: 220 },
-  { id: 'status', label: 'Halat', required: true, minWidth: 112, defaultWidth: 130 },
+  { id: 'status', label: 'Halat', required: true, minWidth: 132, defaultWidth: 140 },
 ];
 /** Stable arrays for the table settings: with and without the Rs column. */
 const COLUMN_SETS = {
