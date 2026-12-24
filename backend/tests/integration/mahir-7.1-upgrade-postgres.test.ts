@@ -105,9 +105,10 @@ describe('upgrade to custom roles, re-run and Down (real PostgreSQL)', () => {
       const now: Record<string, string[]> = {};
       for (const [id, r] of users) {
         const grants = await repository.findPermissionGrants({ id, role: r, custom_role_id: null });
-        now[id] = effectivePermissions(r, grants.rolePermissions, grants.overrides);
+        // Codes a later slice seeds are not this upgrade's (Mahir 10.1, migration 202612310500: accounts.* for Manager and Accountant).
+        now[id] = effectivePermissions(r, grants.rolePermissions, grants.overrides).filter(code => !code.startsWith('accounts.'));
       }
-      expect(now).toEqual(rights);
+      expect(now).toEqual(Object.fromEntries(Object.entries(rights).map(([id, codes]) => [id, codes.filter(code => !code.startsWith('accounts.'))])));
     } finally {
       await runtime.end();
     }

@@ -643,3 +643,22 @@ GRANT INSERT (id, name, description, base_role, created_by, updated_by), UPDATE 
 GRANT INSERT (custom_role_id, permission_code, granted_at, granted_by), DELETE ON custom_role_permission TO :"runtime_role";
 GRANT INSERT (role, changed_at, changed_by), UPDATE (changed_at, changed_by) ON role_permission_change TO :"runtime_role";
 GRANT INSERT (custom_role_id), UPDATE (custom_role_id) ON app_user TO :"runtime_role";
+-- Mahir parity slice 10.1 (migration 202612310500_accounts_ledger_core, docs/engineering/mahir-10.1-ledger-core-contract.md 3).
+-- Entries, lines, decisions and files are insert-only: no UPDATE, DELETE or TRUNCATE. Stamped by the guards (no grant):
+-- series, entry_number, event_date, needs_decision, created_role, created_tx, created_at, an account's active /
+-- updated_* at insert. Not granted in 10.1: the source columns of an automatic entry, rule, settles_line_id,
+-- acc_source_skip (10.3 / 10.4), acc_year.status (10.9). Months are created and acc_audit is written by the database.
+GRANT SELECT ON acc_account, acc_year, acc_month, acc_doc_counter, acc_entry, acc_entry_line, acc_entry_decision, acc_entry_file,
+  acc_entry_state, acc_ledger_line TO :"runtime_role";
+GRANT INSERT (id, branch_id, code, name, account_group, system_key, hand_allowed, party_kind, created_by),
+  UPDATE (code, name, account_group, active, updated_by) ON acc_account TO :"runtime_role";
+GRANT INSERT (id, branch_id, name, start_date, end_date, created_by) ON acc_year TO :"runtime_role";
+GRANT UPDATE (status, changed_by, reason) ON acc_month TO :"runtime_role";
+GRANT INSERT (branch_id, series, last_number), UPDATE (last_number) ON acc_doc_counter TO :"runtime_role";
+GRANT INSERT (id, branch_id, kind, entry_date, narration, reference, reverses_entry_id, created_by, request_key, request_hash)
+  ON acc_entry TO :"runtime_role";
+GRANT INSERT (id, branch_id, entry_id, line_no, account_id, debit, credit, customer_id, supplier_id, rider_id, staff_id, remark)
+  ON acc_entry_line TO :"runtime_role";
+GRANT INSERT (id, branch_id, entry_id, decision, reason, created_by, request_key, request_hash) ON acc_entry_decision TO :"runtime_role";
+GRANT INSERT (id, branch_id, entry_id, media_type, size_bytes, original_size_bytes, sha256, storage_path, uploaded_by, request_key)
+  ON acc_entry_file TO :"runtime_role";

@@ -232,6 +232,13 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = Object.freeze
   p('POS reports', 'pos.report.view', 'See and print the day-close report (sales, payments and cash, discounts / cancels / refunds, items, outstanding)'),
   p('Kitchen screens', 'kds.ticket.view', 'See department tickets (a department screen: only its own department)'),
   p('Kitchen screens', 'kds.ticket.ready', 'Mark tickets or lines Ready and take a Ready back'),
+  // Mahir 10.1 (mahir-10.1-ledger-core-contract.md 7; PKQ-190): the last two are Owner-only, never grantable.
+  p('Accounts', 'accounts.entry.record', 'Write an accounting entry (the Owner approves it) and ask for its reversal; see own entries'),
+  p('Accounts', 'accounts.ledger.view', 'See all accounting entries, the ledger and the trial balance, with CSV (they show sales, profit and stock value)'),
+  p('Accounts', 'accounts.chart.manage', 'Add, rename, renumber and switch off accounts'),
+  p('Accounts', 'accounts.period.lock', 'Add the next financial year and lock a finished month'),
+  p('Accounts', 'accounts.entry.approve', 'Approve or reject accounting entries', true),
+  p('Accounts', 'accounts.period.reopen', 'Set up the accounts and reopen a locked month', true),
   p('Administration', 'users.manage', 'Users, password resets, permissions', true),
   p('Administration', 'data.import', 'Import master data and opening stock from CSV files', true),
 ].map(definition => Object.freeze({ ...definition, requires: Object.freeze([...definition.requires]) })));
@@ -254,6 +261,14 @@ export const OWNER_MANAGER_ONLY_CODES: ReadonlySet<string> = new Set(['purchase.
 export function isOwnerManagerOnly(code: string): boolean {
   return OWNER_MANAGER_ONLY_CODES.has(code);
 }
+
+/**
+ * Mahir 10.1 (contract status block and 7; PKQ-190, Q-16 a): grantable codes the Manager does not start with. The Owner
+ * may tick them for a role or a person. Seeded by no migration for MANAGER (202612310500 seeds only accounts.entry.record).
+ */
+export const MANAGER_NOT_STARTING_CODES: ReadonlySet<string> = new Set(['accounts.ledger.view', 'accounts.chart.manage', 'accounts.period.lock']);
+/** Manager starting permissions: every grantable code except MANAGER_NOT_STARTING_CODES. */
+export const MANAGER_STARTING_CODES: readonly string[] = Object.freeze(GRANTABLE_CODES.filter(code => !MANAGER_NOT_STARTING_CODES.has(code)));
 
 export const EDITABLE_ROLES = ['MANAGER', 'STORE_KEEPER', 'KITCHEN', 'CASHIER', 'ACCOUNTANT', 'STATION'] as const;
 export type EditableRole = typeof EDITABLE_ROLES[number];
@@ -382,6 +397,8 @@ export const ACCOUNTANT_STARTING_CODES: readonly string[] = Object.freeze([
   'receipt.view', 'pos.report.view',
   // Mahir 4.4 Part B (contract 6; seeded by 202612310400).
   'supplier.price.view',
+  // Mahir 10.1 (contract 7, PKQ-190 Q-7 a, Q-8 a; seeded by 202612310500).
+  'accounts.entry.record', 'accounts.ledger.view',
 ]);
 
 /** Department screen starting permissions (ADR-0023 D-01; seeded by 202612130010): the two kds.* codes. */
@@ -394,14 +411,14 @@ export function isStationCode(code: string): boolean {
 
 /**
  * Starting values (ADR-0015, ADR-0019): Owner everything, Manager every
- * grantable code, Store Keeper STORE_KEEPER_STARTING_CODES (OQ-5), Kitchen
+ * grantable code except MANAGER_NOT_STARTING_CODES (Mahir 10.1), Store Keeper STORE_KEEPER_STARTING_CODES (OQ-5), Kitchen
  * KITCHEN_STARTING_CODES, Cashier CASHIER_STARTING_CODES, Accountant ACCOUNTANT_STARTING_CODES (Mahir 4.4), Station
  * STATION_STARTING_CODES (POS-2); the retired PURCHASER role none. Never applied implicitly at request time
  * (contexts without permissions get none); tests use it explicitly to build contexts.
  */
 export function defaultRolePermissions(role: string): readonly string[] {
   if (role === 'OWNER') return ALL_PERMISSION_CODES;
-  if (role === 'MANAGER') return closeUnderRequirements(GRANTABLE_CODES);
+  if (role === 'MANAGER') return closeUnderRequirements(MANAGER_STARTING_CODES);
   if (role === 'KITCHEN') return closeUnderRequirements(KITCHEN_STARTING_CODES);
   if (role === 'STORE_KEEPER') return closeUnderRequirements(STORE_KEEPER_STARTING_CODES);
   if (role === 'CASHIER') return closeUnderRequirements(CASHIER_STARTING_CODES);

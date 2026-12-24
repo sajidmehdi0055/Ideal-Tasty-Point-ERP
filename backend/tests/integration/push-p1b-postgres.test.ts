@@ -770,6 +770,7 @@ describe('P1b phone push, lock-screen Approve and approval phones (real PostgreS
       await applyRuntimeGrants(admin, role, schema);
     });
 
+    // Steps every later migration down and up again, one CLI call each: longer than the 15 s default as migrations are added (Mahir 10.1).
     it('a clean Down of push when empty; the session part refuses with an audit row of a new type; Up again', async () => {
       const other = `push_p1b_down_${suffix}`;
       const otherAdmin = new Pool({ connectionString, options: `-c search_path=${other}`, max: 2 });
@@ -790,7 +791,7 @@ describe('P1b phone push, lock-screen Approve and approval phones (real PostgreS
         await otherAdmin.query(`DROP SCHEMA ${other} CASCADE`);
         await otherAdmin.end();
       }
-    });
+    }, 60_000);
   });
 
   describe('Owner "end session" and security events', () => {

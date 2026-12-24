@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { AppError } from '../../errors.js';
 import { loadFileStorageConfig, type FileStorageConfig, type FileStorageDefaults } from '../../platform/files/file-storage.js';
+import { UPLOAD_FILE_TYPES, type UploadFileType } from '../../platform/files/file-types.js';
 import { cursorParam, dateParam, limitParam, searchParam, timestampText } from './paging.js';
 
 /**
@@ -171,8 +172,9 @@ export interface PurchaseBillSummary {
 }
 
 export const billIdSchema = z.uuid();
-export const BILL_FILE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'] as const;
-export type BillFileType = (typeof BILL_FILE_TYPES)[number];
+/** The four file types of every bill photo (one list, platform/files/file-types.ts; Mahir 10.1 shares it with Accounts). */
+export const BILL_FILE_TYPES = UPLOAD_FILE_TYPES;
+export type BillFileType = UploadFileType;
 export const BILL_FILE_EXTENSIONS = ['jpg', 'png', 'webp', 'pdf'] as const;
 
 /** D-7, 5.5: the database ceiling of one file (purchase_bill_file.size_bytes CHECK). */

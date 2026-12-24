@@ -471,7 +471,9 @@ describe('6. and 7. what the Cashier and the Accountant see', () => {
     const me = await get('Accountant', '/api/auth/me');
     expect((me.user ?? me).permissions).toEqual(['item.view', 'uom.view', 'brand.view', 'pack_variant.view', 'supplier.view', 'purchase.view', 'receipt.view',
       'supplier.payment.record', 'supplier.payment.view', 'supplier.payment.clear', 'supplier.payment.reverse', 'supplier.balance.total', 'supplier.balance.view',
-      'supplier.price.view', 'location.view', 'pos.report.view']);
+      'supplier.price.view', 'location.view', 'pos.report.view',
+      // Mahir 10.1 (mahir-10.1-ledger-core-contract.md 7, PKQ-190 Q-7 a, Q-8 a).
+      'accounts.entry.record', 'accounts.ledger.view']);
     const s = await supplier();
     const receipt = await receive(s, '4', { other_charges: '40' });
     const back = await post('Owner', '/api/inventory/purchase-returns', { receipt_id: receipt.id, lines: [{ goods_receipt_line_id: receipt.lines[0].id, pack_quantity: '1', reason: 'Bad' }] });
@@ -506,7 +508,7 @@ describe('6. and 7. what the Cashier and the Accountant see', () => {
     const made = await h.call('Owner', 'POST', '/api/users', { username: 'new.accountant', display_name: 'New Accountant', role: 'ACCOUNTANT', temporary_password: PASSWORD });
     expect([made.statusCode, made.json().role]).toEqual([201, 'ACCOUNTANT']);
     const roles = (await get('Owner', '/api/permissions')).roles;
-    expect(roles.ACCOUNTANT).toHaveLength(16);
+    expect(roles.ACCOUNTANT).toHaveLength(18);
     const put = (permissions: string[]) => h.call('Owner', 'PUT', '/api/permissions/roles/ACCOUNTANT', { permissions });
     expect((await put([...roles.ACCOUNTANT, 'purchase.return'])).json().error).toBe('MANAGER_ONLY_PERMISSION');
     expect((await put([...roles.ACCOUNTANT, 'supplier.price.manage'])).json().error).toBe('MANAGER_ONLY_PERMISSION');

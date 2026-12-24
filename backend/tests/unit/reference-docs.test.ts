@@ -36,7 +36,7 @@ describe('generated reference docs (docs/reference) are up to date', () => {
   it('ERROR-CODES.md lists codes with their status and file', () => {
     const text = renderErrorCodesReference(resolve('.'));
     expect(text).toContain('| `ACCOUNT_LOCKED` | 423 | `src/identity/application/auth-service.ts` |');
-    expect(text).toContain('| `VALIDATION_ERROR` | 400 | `src/app.ts`, `src/inventory/api/purchase-bill-routes.ts` |');
+    expect(text).toContain('| `VALIDATION_ERROR` | 400 | `src/app.ts`, `src/platform/files/file-routes.ts` |');
     expect(text).not.toContain('Not listed');
   });
 });

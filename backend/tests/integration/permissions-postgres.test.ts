@@ -5,7 +5,7 @@ import { buildApp } from '../../src/app.js';
 import type { AuthContext } from '../../src/auth/context.js';
 import type { IdentityConfig } from '../../src/identity/config.js';
 import { createOwnerAccount } from '../../src/identity/application/user-service.js';
-import { ALL_PERMISSION_CODES, GRANTABLE_CODES, STORE_KEEPER_STARTING_CODES } from '../../src/identity/domain/permissions.js';
+import { ALL_PERMISSION_CODES, GRANTABLE_CODES, MANAGER_STARTING_CODES, STORE_KEEPER_STARTING_CODES } from '../../src/identity/domain/permissions.js';
 import { PgIdentityRepository } from '../../src/identity/persistence/pg-identity-repository.js';
 import { PgItemRepository } from '../../src/inventory/persistence/pg-item-repository.js';
 import { PgUomRepository } from '../../src/inventory/persistence/pg-uom-repository.js';
@@ -89,13 +89,14 @@ describe('Identity 1B: permission matrix (real PostgreSQL)', () => {
 
   afterAll(async () => { await app.close(); await runtime.end(); await admin.end(); });
 
-  it('seeds MANAGER with every grantable code and STORE_KEEPER with its ADR-0019 OQ-5 set (S2 demand codes + S3 count codes)', async () => {
+  it('seeds MANAGER with every grantable code but three of Accounts (Mahir 10.1, PKQ-190) and STORE_KEEPER with its ADR-0019 OQ-5 set (S2 demand codes + S3 count codes)', async () => {
     const rows = (await admin.query('SELECT role, permission_code, granted_by FROM role_permission ORDER BY role, permission_code')).rows;
-    expect(rows.filter(r => r.role === 'MANAGER').map(r => r.permission_code)).toEqual([...GRANTABLE_CODES].sort());
+    expect(rows.filter(r => r.role === 'MANAGER').map(r => r.permission_code)).toEqual([...MANAGER_STARTING_CODES].sort());
+    expect(GRANTABLE_CODES.filter(code => !MANAGER_STARTING_CODES.includes(code))).toEqual(['accounts.ledger.view', 'accounts.chart.manage', 'accounts.period.lock']);
     expect(rows.filter(r => r.role === 'STORE_KEEPER').map(r => r.permission_code)).toEqual([...STORE_KEEPER_STARTING_CODES].sort());
     expect(rows.every(r => r.granted_by === null)).toBe(true);
     const matrix = await app.inject({ method: 'GET', url: '/api/permissions', headers: await ownerAuth() });
-    expect(matrix.json().roles.MANAGER).toEqual([...GRANTABLE_CODES]);
+    expect(matrix.json().roles.MANAGER).toEqual([...MANAGER_STARTING_CODES]);
     expect((await login('first.owner', OWNER_PASSWORD)).user.permissions).toHaveLength(ALL_PERMISSION_CODES.length);
   });
 
@@ -199,7 +200,9 @@ describe('Identity 1B: permission matrix (real PostgreSQL)', () => {
       'pos.discount.request', 'pos.discount.approve', 'pos.cancel.request', 'pos.cancel.approve', 'pos.refund.request', 'pos.refund.approve',
       'pos.rider.view', 'pos.rider.manage', 'pos.delivery.handover', 'pos.rider.receive', 'pos.rider.alert', 'pos.delivery.charge.edit',
       'pos.rider.writeoff', 'pos.report.view',
-      'kds.ticket.view', 'kds.ticket.ready']);
+      'kds.ticket.view', 'kds.ticket.ready',
+      // Mahir 10.1 (mahir-10.1-ledger-core-contract.md 7, PKQ-190): the Manager's one Accounts code.
+      'accounts.entry.record']);
     expect((await app.inject({ method: 'GET', url: '/api/inventory/stock/balances', headers: managerB.headers })).statusCode).toBe(200);
     expect((await admin.query('SELECT effect, set_by FROM user_permission_override WHERE user_id = $1', [managerA.id])).rows).toEqual([{ effect: 'DENY', set_by: ownerId }]);
     expect((await permissionAudit()).at(-1)).toMatchObject({
