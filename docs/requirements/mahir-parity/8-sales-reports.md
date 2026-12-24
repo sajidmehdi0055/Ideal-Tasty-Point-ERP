@@ -113,7 +113,7 @@ Ours covers the money columns of all of them. Left out on purpose: profit % (nee
 
 # Slice 8.3 — Items, sizes, categories and departments
 
-Written 2026-12-24. Status: screen list and design (Design artifact "Phase 8.3: Item, category aur department ki sale design", https://claude.ai/artifact/Pfid2aYmkP2UUnG7zKDcPT). **Not approved yet; no code before the owner's OK.** Source: read-only look at Mahir on 2026-12-24 (Item & Product Sales; Category & Department Sales).
+Written 2026-12-24. Status: screen list and design (Design artifact "Phase 8.3: Item, category aur department ki sale design", https://claude.ai/artifact/Pfid2aYmkP2UUnG7zKDcPT). **Design approved by the owner 2026-12-25 (PKQ-226).** Source: read-only look at Mahir on 2026-12-24 (Item & Product Sales; Category & Department Sales).
 
 | Mahir | Ours in 8.3 |
 |---|---|
@@ -133,7 +133,9 @@ Written 2026-12-24. Status: screen list and design (Design artifact "Phase 8.3: 
 
 Kept from 8.1 / 8.2: business day; `pos.report.view`; Rs is the items' value net of cancellations, before order discounts and delivery, so the totals equal "Items" of the Z-report and the Sale report; deals are one line and their parts are not counted again; department is the one stored on the line at the sale.
 
-## Owner questions for 8.3
+## Owner questions for 8.3 (answered 2026-12-25, PKQ-226)
+
+Answers: Q-1 today's category, with a note on the screen; Q-2 add-ons as their own lines; Q-3 yes.
 
 - **Q-1** Category of a sold item: the order line stores the department but not the category, so the report can only use the item's category of today; an item moved to another category later takes its old sales with it. OK for now (recommended), or store the category at the sale from now on (a migration: Architect; old sales keep today's category)?
 - **Q-2** Add-ons: counted inside their item's Rs (recommended, as the bill prints them), or as lines of their own as Mahir does?
