@@ -35,14 +35,20 @@ export function CustomerStatsRow({ customer }: { customer: Pick<CounterCustomer,
       <div className="grid grid-cols-3 text-[15px] leading-5 font-semibold tabular-nums text-ink">
         <span>{figures.first}</span>
         <span>{figures.last}</span>
-        <span>{figures.count}</span>
+        <span className="flex min-w-0 items-center gap-1.5">
+          {figures.count}
+          {customer.level || customer.group_name ? (
+            <span className="flex min-w-0 items-center gap-1.5 text-[13px] font-semibold" data-testid="customer-labels">
+              <LevelBadge level={customer.level} />
+              {customer.group_name ? (
+                <span className="min-w-0 truncate" title={customer.group_name}>
+                  {customer.group_name}
+                </span>
+              ) : null}
+            </span>
+          ) : null}
+        </span>
       </div>
-      {customer.level || customer.group_name ? (
-        <div className="mt-1 flex flex-wrap items-center gap-2 text-[13px] font-semibold text-ink" data-testid="customer-labels">
-          <LevelBadge level={customer.level} />
-          {customer.group_name ? <span className="min-w-0 break-words">{customer.group_name}</span> : null}
-        </div>
-      ) : null}
     </div>
   );
 }
