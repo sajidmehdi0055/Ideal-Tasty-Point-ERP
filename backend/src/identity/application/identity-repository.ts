@@ -67,6 +67,12 @@ export interface SessionListRow {
   absolute_expires_at: Date;
 }
 
+/** A login with the person it belongs to (Mahir 7.3). */
+export interface SessionWithUser {
+  session: SessionListRow;
+  user: Pick<UserRecord, 'id' | 'display_name' | 'role' | 'custom_role_id' | 'custom_role_name'>;
+}
+
 /** The standard lifetimes an approval phone falls back to. */
 export interface StandardLifetimes { idleMinutes: number; maxHours: number }
 
@@ -229,6 +235,12 @@ export interface IdentityTransaction {
   endIneligibleApprovalPhones(scope: { userId: string } | { role: string }, reason: ApprovalPhoneEndReason, now: Date, standard: StandardLifetimes): Promise<number>;
 }
 
+/** An active user with the grants his rights come from (Mahir 7.2); no login data. */
+export interface UserWithGrants {
+  user: Pick<UserRecord, 'id' | 'display_name' | 'role' | 'custom_role_id' | 'custom_role_name'>;
+  grants: PermissionGrants;
+}
+
 export interface IdentityRepository {
   transaction<T>(work: (tx: IdentityTransaction) => Promise<T>): Promise<T>;
   findUserByUsername(username: string): Promise<UserRecord | null>;
@@ -237,6 +249,8 @@ export interface IdentityRepository {
   /** Session, its user and the user's permission grants in one query. */
   findSessionWithUser(sessionId: string): Promise<{ session: SessionRecord; user: UserRecord; grants: PermissionGrants } | null>;
   findPermissionGrants(user: GrantsUser): Promise<PermissionGrants>;
+  /** Every active user with his grants, in one query (same rule as findPermissionGrants); no order. */
+  listActiveUsersWithGrants(): Promise<UserWithGrants[]>;
   /** Stored permissions of every editable role. */
   listRolePermissions(): Promise<Record<EditableRole, string[]>>;
   listBuiltInRoleChanges(): Promise<BuiltInRoleChange[]>;
@@ -262,6 +276,8 @@ export interface IdentityRepository {
   endApprovalPhone(sessionId: string, reason: ApprovalPhoneEndReason, now: Date, standard: StandardLifetimes): Promise<boolean>;
   /** The user's active (unrevoked, unexpired) sessions with their push device. */
   listActiveSessions(userId: string, now: Date): Promise<SessionListRow[]>;
+  /** The same logins of every user, last used first; the number of queries does not depend on how many there are. */
+  listAllActiveSessions(now: Date): Promise<SessionWithUser[]>;
 }
 
 export type { SessionDevice };

@@ -1,5 +1,57 @@
 # Handoff Archive
 
+## Mahir slices 7.2 and 7.3 — fast-forwarded to main 17cc39b
+
+Date: 2026-12-24. Chat "7", branch `feat/mahir-7.3-devices-and-logins` (7.2 stacked under 7.3), head 17cc39b5 = main 086fb071 merged in; pushed by chat 7 with the owner's OK 2026-12-23. Main had not moved since, so fast-forward. Authority: ERP-ROADMAP 4a Phase 7, PKQ-177, design OK and PKQ-178.
+
+## What
+
+- Contracts `docs/engineering/mahir-7.2-who-can-do-what-contract.md`, `mahir-7.3-devices-and-logins-contract.md`. Display-only, 31 files.
+
+## Verification and review
+
+- As recorded by chat 7 (Project doc `claude/PHASE-7-USER-RIGHTS-BRIEF.md`): 7.2 combined review PASS WITH NOTES on 79029aaa, fixed, re-check PASS on a5960329; 7.3 combined review PASS WITH NOTES on 9a4bf561, two MINOR fixed; final head 17cc39b5: QA + Security PASS, full suites green. Reviewers are Claude (same provider). The Master checked: fast-forward, no migration, no governance file, no dependency change.
+
+## Notes / later
+
+- Open older follow-up: retry on deadlock 40P01 for logout / sign-out-everywhere / password reset races (see the 7.1 record in HANDOFF-ARCHIVE).
+- Waiting to merge: 4.4 Part C `feat/mahir-4.4c-repeating-order` (ba41441a, on 086fb071): takes main 17cc39b in and runs the full suites again; then 4.5 (after Part C).
+
+## Mahir slice 8.1 Z-report, registers and daily pack — fast-forwarded to main 5c5d2f4
+
+Date: 2026-12-23. Chat "8", branch `feat/mahir-8.1-z-report` (head ba407a6c, pushed by chat 8 with the owner's OK); main 0b8d85c (7.1) merged in by the Master at 5c5d2f4 (one conflict in OWNER-QUESTIONS.md: PKQ-178 stays with 7.1, the 8.1 answers became PKQ-179 in the contract, screen list and one test comment). Authority: ERP-ROADMAP 4a Phase 8, PKQ-177, design OK PKQ-179; owner "8.1 bhe merge kro" 2026-12-23 13:58.
+
+## What
+
+- Contract `docs/engineering/mahir-8.1-z-report-contract.md`; screen list `docs/requirements/mahir-parity/8-sales-reports.md`. Display-only.
+
+## Verification and review
+
+- Chat 8: combined review PASS, full suites green on ba407a6c. Merge head 5c5d2f4: combined QA + Security re-check limited to the merge, full suites: backend unit 1598, integration 1340 (run alone), frontend 2196; typecheck, lint, build clean; no dev-identity in dist; db:reference --check clean; test declarations add up; a probe showed the six 8.1 endpoints follow a custom role's own `pos.report.view` tick (200 / 403). PASS WITH NOTES (two notes on wording). Reviewers are Claude (same provider).
+
+## Notes / later
+
+- NOTE: OWNER-QUESTIONS.md PKQ-179 still says "(Number to be re-checked at merge.)": the number is final.
+- Next in chat 8: 8.2 screen list and design.
+
+## Mahir slice 7.1 custom roles — fast-forwarded to main f086473
+
+Date: 2026-12-23. Chat "7", branch `feat/mahir-7.1-custom-roles` (pushed by chat 7 with the owner's OK), head f0864738 on main ad68d2f4 (main had not moved since the final re-check). Authority: ERP-ROADMAP 4a Phase 7, owner PKQ-177; design OK and answers PKQ-178. Merge by the Master on the owner's "7.1 merge karna hai" (2026-12-23 13:57).
+
+## What
+
+- Contract `docs/engineering/mahir-7.1-custom-roles-contract.md` (Architect); screen list `docs/requirements/mahir-parity/7-user-rights.md`; migration 202612310410_identity_custom_roles.sql; 70 files.
+
+## Verification and review
+
+- As recorded by chat "7" (Project doc `claude/PHASE-7-USER-RIGHTS-BRIEF.md`, State): first-pass QA and Security PASS WITH NOTES on 75f6b426, fixed; final re-check on 3b65e5ff QA FAIL (older migration tests, End-session deadlock, cut headings), fixed; re-check on f0864738: QA and Security PASS WITH NOTES, full suites green (backend unit 1590, integration 1316, frontend 2180; PostgreSQL 16, not 17). Reviewers are Claude (same provider). The Master checked: fast-forward from main, no governance file, no dependency change, only test passwords in tests.
+
+## Notes / later
+
+- Follow-up (MINOR, side effect of the lock order): an Owner-password supplier-payment approval racing a password reset or sign-out of the person entering it can deadlock now and then (one side 500 and rolls back). Older: logout against "sign out everywhere" or a password reset, same. Suggested: retry on 40P01.
+- Migration number 202612310410 is also used by 4.4 Part C (not on main): chat "4" renumbers and re-runs the full suites. PKQ-178 stayed with 7.1; 8.1 took PKQ-179.
+- 7.2 (who can do what, display-only) next on `feat/mahir-7.2-who-can-do-what`: bring main in, full suites, then merge.
+
 ## Mahir slice 4.4 supplier ledger, Parts A and B — fast-forwarded to main 6af72de
 
 Date: 2026-12-22. Chat "4": branch `feat/mahir-4.4-supplier-ledger` (screen list 078e940 → design → owner answers → contract and build, Part A head 28a685b2) and `feat/mahir-4.4b-price-list` on top (Part B, head f52e0640). Bundle `Claude outputs/mahir-4.4b-price-list.bundle` fetched by the Master; main 95196a6 (6.2, 6.4) merged in at 6af72de (one conflict, ItemPicker props `placeholder` + `label` both kept). Branch pushed. Authority: ERP-ROADMAP 4a Phase 4; owner OK 2026-12-21 00:05; owner "git pr push kr do" 2026-12-22 14:55. Merge by the Master under AGENTS.md.

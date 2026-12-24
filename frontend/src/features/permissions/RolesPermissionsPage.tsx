@@ -107,6 +107,9 @@ function RolesContent() {
         description="What each role may do. The Owner always has every permission."
         actions={
           <>
+            <Link to="/admin/permissions/who" className={getButtonClassName({ variant: 'secondary' })}>
+              Who can do what
+            </Link>
             <Link to="/admin/permissions/compare" className={getButtonClassName({ variant: 'secondary' })}>
               Compare all roles
             </Link>

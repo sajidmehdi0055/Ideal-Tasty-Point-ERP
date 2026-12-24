@@ -268,6 +268,24 @@ describe('POST /api/users/:id/revoke-sessions', () => {
   });
 });
 
+describe('GET /api/users/sessions (Mahir 7.3)', () => {
+  it('Owner only; the logins of everyone by name, the current one first and marked; never stored', async () => {
+    const ctx = await setup();
+    addUser(ctx.repository, passwordHash, { username: 'manager.one', display_name: 'Bilal', role: 'MANAGER' });
+    const manager = await ctx.tokenFor('manager.one');
+    ctx.clock.now = new Date(ctx.clock.now.getTime() + 60_000);
+    await ctx.tokenFor('owner.one');
+    expect((await ctx.app.inject({ method: 'GET', url: '/api/users/sessions' })).statusCode).toBe(401);
+    expect((await ctx.app.inject({ method: 'GET', url: '/api/users/sessions', headers: manager })).statusCode).toBe(403);
+    const response = await ctx.app.inject({ method: 'GET', url: '/api/users/sessions', headers: ctx.ownerAuth });
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['cache-control']).toBe('no-store');
+    const { sessions } = response.json() as { sessions: { user: { display_name: string }; current: boolean }[] };
+    expect(sessions.map(row => [row.user.display_name, row.current])).toEqual([['Bilal', false], ['Zara Owner', true], ['Zara Owner', false]]);
+    expect(response.body).not.toMatch(/hash|token|password/i);
+  });
+});
+
 describe('createOwnerAccount (npm run user:create-owner)', () => {
   it('creates an active Owner without a forced password change and audits source cli', async () => {
     const repository = new InMemoryIdentityRepository();

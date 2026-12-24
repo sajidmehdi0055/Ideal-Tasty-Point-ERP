@@ -1,8 +1,8 @@
-# Current Handoff — Mahir slice 8.1 Z-report, registers and daily pack — fast-forwarded to main 5c5d2f4
+# Current Handoff — Mahir slice 6.7 purchase reports — fast-forwarded to main 6025a58
 
 ## Project status at a glance (read this first — no need to read old chats)
 
-_Updated by the Master after every merge. Last update: 2026-12-23 (Mahir slice 8.1 Z-report, 5c5d2f4)._
+_Updated by the Master after every merge. Last update: 2026-12-24 (Mahir slice 6.7 purchase reports, 6025a58)._
 
 **On main (done, pushed to GitHub):**
 - Platform: users, login, roles, per-user permissions; notifications (in-app + phone push); data import; demo data; local-server install scripts; nightly backup + restore test; laptop test copy (`deploy/laptop-test`, `Run-Laptop-Test.cmd` on the owner's laptop).
@@ -71,6 +71,9 @@ _Updated by the Master after every merge. Last update: 2026-12-23 (Mahir slice 8
 - **Phases 7 and 8 start now** (5e0662c, 2026-12-22, docs only; owner PKQ-177 "ab agla kam shoro krty han 7 aor 8"): chats "7" (user rights) and "8" (sales reports); briefs are Project docs `claude/PHASE-7-USER-RIGHTS-BRIEF.md`, `claude/PHASE-8-SALES-REPORTS-BRIEF.md`. Phase 7 code waits for nothing now that 4.4 (Accountant role) is on main; other chats add permission codes additively. One independent reviewer: PASS WITH NOTES on 2acbe31, fixed, re-checks PASS on 64128fe and 5e0662c; application tests N/A.
 - **Mahir slice 7.1 custom roles** (f086473, 2026-12-23; owner design OK and Q-1..Q-7 PKQ-178, 2026-12-22): Owner-made roles, each based on a built-in role, with their own rights; one role per person; only the Owner changes rights; review before save; compare page; migration 202612310410; `inventory_sale_actor_role` follows custom roles; ADR-0015 updated. Permissions that control money: two reviewers.
 - **Mahir slice 8.1 Z-report, registers, daily pack** (5c5d2f4, 2026-12-23; owner design OK and answers PKQ-179): Z-report per business day, registers (shifts), daily pack (day, month to date, against last year), 80 mm slip, CSV and print; read-only, no migration, no new permission (`pos.report.view`, also custom roles that tick it).
+- **Mahir slices 7.2 who can do what + 7.3 devices and logins** (17cc39b, 2026-12-24): one page of every active user's rights (`GET /api/permissions/who`) and one page of every user's logins with "end session" (`GET /api/users/sessions`); no migration, no new permission code, no new PKQ. With this the agreed slices of Phase 7 are built.
+- **Mahir slice 4.4 Part C repeating order** (fb8b740, 2026-12-24; owner answer PKQ-161): a saved repeating order per supplier makes a draft PO on its days; nothing goes to the supplier by itself; confirm through the existing PO dialog and permission; migration 202612310420; no new permission code. With it slice 4.4 is complete.
+- **Mahir slice 6.7 purchase reports** (6025a58, 2026-12-24; owner night instruction PKQ-170): purchases by bill, item, supplier and date and product-wise summaries of the document lists; read-only, no migration, no new permission; no payments shown (they belong to the supplier ledger). Also records the 6.5 food-cost questions as PKQ-182..185 (OPEN, DEFAULTs).
 
 **Built, in final review / waiting to merge:** nothing.
 
@@ -96,37 +99,34 @@ _Updated by the Master after every merge. Last update: 2026-12-23 (Mahir slice 8
 ---
 
 
-## Mahir slice 8.1 Z-report, registers and daily pack — fast-forwarded to main 5c5d2f4
+## Mahir slice 6.7 purchase reports — fast-forwarded to main 6025a58
 
-Date: 2026-12-23. Chat "8", branch `feat/mahir-8.1-z-report` (head ba407a6c, pushed by chat 8 with the owner's OK); main 0b8d85c (7.1) merged in by the Master at 5c5d2f4 (one conflict in OWNER-QUESTIONS.md: PKQ-178 stays with 7.1, the 8.1 answers became PKQ-179 in the contract, screen list and one test comment). Authority: ERP-ROADMAP 4a Phase 8, PKQ-177, design OK PKQ-179; owner "8.1 bhe merge kro" 2026-12-23 13:58.
-
-## What
-
-- Contract `docs/engineering/mahir-8.1-z-report-contract.md`; screen list `docs/requirements/mahir-parity/8-sales-reports.md`. Display-only.
-
-## Verification and review
-
-- Chat 8: combined review PASS, full suites green on ba407a6c. Merge head 5c5d2f4: combined QA + Security re-check limited to the merge, full suites: backend unit 1598, integration 1340 (run alone), frontend 2196; typecheck, lint, build clean; no dev-identity in dist; db:reference --check clean; test declarations add up; a probe showed the six 8.1 endpoints follow a custom role's own `pos.report.view` tick (200 / 403). PASS WITH NOTES (two notes on wording). Reviewers are Claude (same provider).
-
-## Notes / later
-
-- NOTE: OWNER-QUESTIONS.md PKQ-179 still says "(Number to be re-checked at merge.)": the number is final.
-- Next in chat 8: 8.2 screen list and design.
-
-## Previous handoff — Mahir slice 7.1 custom roles — fast-forwarded to main f086473
-
-Date: 2026-12-23. Chat "7", branch `feat/mahir-7.1-custom-roles` (pushed by chat 7 with the owner's OK), head f0864738 on main ad68d2f4 (main had not moved since the final re-check). Authority: ERP-ROADMAP 4a Phase 7, owner PKQ-177; design OK and answers PKQ-178. Merge by the Master on the owner's "7.1 merge karna hai" (2026-12-23 13:57).
+Date: 2026-12-24. Chat "6", branch `feat/mahir-6.7-purchase-reports` (head 950ff980 pushed by chat 6); main 601117a (4.4 Part C) merged in by the Master at 6025a58b (no text conflicts) and pushed. Authority: ERP-ROADMAP 4a Phase 6; PKQ-170 (merge and push 6.7 after review without asking); owner "han push kr do jo kam ho gya ha woh push kr do" (2026-12-24 21:24).
 
 ## What
 
-- Contract `docs/engineering/mahir-7.1-custom-roles-contract.md` (Architect); screen list `docs/requirements/mahir-parity/7-user-rights.md`; migration 202612310410_identity_custom_roles.sql; 70 files.
+- Contract `docs/engineering/mahir-6.7-purchase-reports-contract.md`. Display-only; 24 files.
 
 ## Verification and review
 
-- As recorded by chat "7" (Project doc `claude/PHASE-7-USER-RIGHTS-BRIEF.md`, State): first-pass QA and Security PASS WITH NOTES on 75f6b426, fixed; final re-check on 3b65e5ff QA FAIL (older migration tests, End-session deadlock, cut headings), fixed; re-check on f0864738: QA and Security PASS WITH NOTES, full suites green (backend unit 1590, integration 1316, frontend 2180; PostgreSQL 16, not 17). Reviewers are Claude (same provider). The Master checked: fast-forward from main, no governance file, no dependency change, only test passwords in tests.
+- Chat 6: combined review PASS WITH NOTES on f6b3702, fixed; PASS with full suites on 950ff980. Merge head 6025a58: combined QA + Security re-check limited to the merge, full suites: backend unit 1608, integration 1369 (run alone, no timeouts), frontend 2255; typecheck, lint, build clean; no dev-identity in dist; db:reference --check clean; test declarations add up; a repeating-order draft PO does not count as a purchase (the report reads only goods receipts and purchase returns; by code reading). PASS, no findings. Reviewers are Claude (same provider); PostgreSQL 16, not 17.
 
 ## Notes / later
 
-- Follow-up (MINOR, side effect of the lock order): an Owner-password supplier-payment approval racing a password reset or sign-out of the person entering it can deadlock now and then (one side 500 and rolls back). Older: logout against "sign out everywhere" or a password reset, same. Suggested: retry on 40P01.
-- Migration number 202612310410 is also used by 4.4 Part C (not on main): chat "4" renumbers and re-runs the full suites. PKQ-178 stayed with 7.1; 8.1 took PKQ-179.
-- 7.2 (who can do what, display-only) next on `feat/mahir-7.2-who-can-do-what`: bring main in, full suites, then merge.
+- Next in the queue (Project doc `claude/MERGE-QUEUE-AND-NEXT-SLICES.md`): 4.5 issuance (migration 0430), health-check cleanup, 7.4, 4.6, 10.1, 9.1; 6.3 held by the owner. Owner instructions of 2026-12-24 still to be recorded in OWNER-QUESTIONS.md as PKQ-194..196 (Master).
+
+## Previous handoff — Mahir slice 4.4 Part C repeating order — fast-forwarded to main fb8b740
+
+Date: 2026-12-24. Chat "4", branch `feat/mahir-4.4c-repeating-order`; main 2535c3dd (7.2 + 7.3) merged in by chat "7" at fb8b740c (no conflicts) and pushed. Main had not moved since: fast-forward. Authority: ERP-ROADMAP 4a Phase 4, PKQ-161; owner "han push kr do jo kam ho gya ha woh push kr do" (Master chat, 2026-12-24 21:24) to the Master's question whether to merge and push 4.4 Part C.
+
+## What
+
+- Contract `docs/engineering/mahir-4.4c-repeating-order-contract.md` (section 9 = build and review record); migration 202612310420_inventory_repeating_order.sql; 46 files.
+
+## Verification and review
+
+- As recorded by chats 4 and 7: one combined QA + Security reviewer (a PO is created only on confirm; no money or stock change): FAIL on 58bfdd0d (null estimate, a missing migration list, read failing at midnight), fixed, re-check PASS on 1764b32b. Full suites after each main merge; on the final head fb8b740c, run by chat 7 (not the builder): backend unit 1606, integration 1361, frontend 2251, typecheck, lint, build, migrate:check (PostgreSQL 16, not 17). Reviewers are Claude (same provider). The Master checked: fast-forward, one migration above main's highest, no governance file, no dependency change.
+
+## Notes / later
+
+- Waiting to merge, in this order (Project doc `claude/MERGE-QUEUE-AND-NEXT-SLICES.md`): 6.7 purchase reports (takes this main in, full suites again), 4.5 issuance (migration 0430; adds 0420 to the four migration lists), health-check cleanup, 7.4, then 4.6, 10.1 (0500), 9.1 (0600); 6.3 is held by the owner (PKQ-170).

@@ -81,6 +81,7 @@ function SignedInApp() {
           <Route path="/purchases" element={<Screens.PurchasesPage />} />
           <Route path="/purchase-orders" element={<Screens.PurchaseOrdersPage />} />
           <Route path="/purchase-orders/:id" element={<Screens.PurchaseOrderDetailPage />} />
+          <Route path="/repeating-orders" element={<Screens.RepeatingOrdersPage />} />
           <Route path="/stock/locations" element={<Screens.StockLocationsPage />} />
           <Route path="/stock/ledger" element={<Screens.StockLedgerPage />} />
           <Route path="/receiving" element={<Screens.GoodsReceivingPage />} />
@@ -111,6 +112,7 @@ function SignedInApp() {
           <Route path="/stock/reports/stock-report" element={<Screens.StockReportPage />} />
           <Route path="/stock/reports/ingredient-usage" element={<Screens.IngredientUsagePage />} />
           <Route path="/stock/reports/where-used" element={<Screens.WhereUsedPage />} />
+          <Route path="/stock/reports/purchases" element={<Screens.PurchaseReportsPage />} />
           <Route path="/stock/wastage" element={<Screens.WastagePage />} />
           <Route path="/stock/reorder" element={<Screens.ReorderPage />} />
           <Route path="/stock/purchase-bills" element={<Screens.PurchaseBillsPage />} />
@@ -122,7 +124,11 @@ function SignedInApp() {
           <Route path="/admin/permissions" element={<Screens.RolesPermissionsPage />} />
           {/* Mahir 7.1 (docs/engineering/mahir-7.1-custom-roles-contract.md 7): `:role` is "new", a built-in role code or a custom role id. */}
           <Route path="/admin/permissions/compare" element={<Screens.CompareRolesPage />} />
+          {/* Mahir 7.2 (docs/engineering/mahir-7.2-who-can-do-what-contract.md 2). */}
+          <Route path="/admin/permissions/who" element={<Screens.WhoCanDoWhatPage />} />
           <Route path="/admin/permissions/roles/:role" element={<Screens.RoleEditorPage />} />
+          {/* Mahir 7.3 (docs/engineering/mahir-7.3-devices-and-logins-contract.md 2). */}
+          <Route path="/admin/devices" element={<Screens.DevicesPage />} />
           <Route path="/admin/import" element={<Screens.DataImportPage />} />
 
           {/* POS-1 (docs/engineering/pos-1-contract.md 8.1): POS setup. */}

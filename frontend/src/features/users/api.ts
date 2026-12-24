@@ -1,4 +1,5 @@
 import { apiClient } from '../../lib/api-client';
+import type { Role } from '../../lib/auth-types';
 import type { CreateUserInput, UpdateUserInput, UserSummary } from './types';
 
 /** User management (Owner only) — docs/engineering/identity-1a-contract.md. */
@@ -46,6 +47,17 @@ export interface UserSessionView {
 
 export function listUserSessions(id: string): Promise<UserSessionView[]> {
   return apiClient.get<UserSessionView[]>(`${BASE_PATH}/${encodeURIComponent(id)}/sessions`);
+}
+
+/** Mahir 7.3: a login in the list of all users (mahir-7.3-devices-and-logins-contract.md 1). */
+export type UserSessionRow = UserSessionView & {
+  user: { id: string; display_name: string; role: Role; custom_role: { id: string; name: string } | null };
+  /** The login this browser is using. */
+  current: boolean;
+};
+
+export async function listAllSessions(): Promise<UserSessionRow[]> {
+  return (await apiClient.get<{ sessions: UserSessionRow[] }>(`${BASE_PATH}/sessions`)).sessions;
 }
 
 /** POS-2 11.5: the active departments a Department screen login can belong to (the Owner holds the code). */

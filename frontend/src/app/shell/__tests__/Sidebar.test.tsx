@@ -205,7 +205,8 @@ describe('Sidebar visibility by permission (Identity 1B)', () => {
 
   it('shows Purchases & Rates with purchase.view and Purchase Orders (after it) with po.view (Phase 2C/2D)', () => {
     renderWith(['supplier.view', 'item.view', 'purchase.view', 'po.view']);
-    expect(linkNames()).toEqual(['Item Master', 'Suppliers', 'Purchases & Rates', 'Purchase Orders']);
+    // Mahir 4.4 Part C (contract 5): Repeating orders follows with the same right.
+    expect(linkNames()).toEqual(['Item Master', 'Suppliers', 'Purchases & Rates', 'Purchase Orders', 'Repeating orders']);
   });
 
   it('Mahir 4.4: the supplier ledger entries follow Suppliers; payments also show with only the record code', () => {
@@ -243,7 +244,8 @@ describe('Sidebar visibility by permission (Identity 1B)', () => {
     expect(screen.queryByRole('link', { name: 'Roles & permissions' })).not.toBeInTheDocument();
     unmount();
     renderWith(['users.manage']);
-    expect(linkNames()).toEqual(['Users', 'Roles & permissions']);
+    expect(linkNames()).toEqual(['Users', 'Roles & permissions', 'Devices and logins']);
+    expect(screen.getByRole('link', { name: 'Devices and logins' })).toHaveAttribute('href', '/admin/devices');
     expect(screen.getByRole('link', { name: 'Roles & permissions' })).toHaveAttribute('href', '/admin/permissions');
   });
 

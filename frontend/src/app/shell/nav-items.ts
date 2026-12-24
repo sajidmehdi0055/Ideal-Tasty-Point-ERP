@@ -6,6 +6,7 @@ import {
   ClipboardCheckIcon,
   ClipboardListIcon,
   ClipboardPenIcon,
+  KeyRoundIcon,
   MonitorIcon,
   PackageCheckIcon,
   PackageIcon,
@@ -107,6 +108,8 @@ export const NAV_SECTIONS: NavSection[] = [
         icon: ClipboardListIcon,
         permissions: ['po.view'],
       },
+      // Mahir 4.4 Part C (contract 5): after Purchase Orders, same right.
+      { to: '/repeating-orders', label: 'Repeating orders', pending: false, icon: CalendarDaysIcon, permissions: ['po.view'] },
     ],
   },
   {
@@ -267,6 +270,8 @@ export const NAV_SECTIONS: NavSection[] = [
         icon: ShieldCheckIcon,
         permissions: ['users.manage'],
       },
+      // Mahir 7.3: every login of every user.
+      { to: '/admin/devices', label: 'Devices and logins', pending: false, icon: KeyRoundIcon, permissions: ['users.manage'] },
       // ADR-0017 D-01: Owner only.
       { to: '/admin/import', label: 'Data import', pending: false, icon: UploadIcon, permissions: ['data.import'] },
     ],

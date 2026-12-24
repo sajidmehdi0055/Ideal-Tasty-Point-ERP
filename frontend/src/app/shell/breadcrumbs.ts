@@ -20,6 +20,7 @@ export function getBreadcrumb(pathname: string): Breadcrumb {
   if (pathname === '/price-list') return { title: 'Price list', crumbs: ['Purchasing', 'Price list'] };
   if (pathname === '/purchases') return { title: 'Purchases & Rates', crumbs: ['Purchasing', 'Purchases & Rates'] };
   if (pathname === '/purchase-orders') return { title: 'Purchase Orders', crumbs: ['Purchasing', 'Purchase Orders'] };
+  if (pathname === '/repeating-orders') return { title: 'Repeating orders', crumbs: ['Purchasing', 'Repeating orders'] };
   if (/^\/purchase-orders\/[^/]+$/.test(pathname)) {
     return { title: 'Purchase order', crumbs: ['Purchasing', 'Purchase Orders', 'Purchase order'] };
   }
@@ -53,6 +54,7 @@ export function getBreadcrumb(pathname: string): Breadcrumb {
   if (pathname === '/stock/reports/stock-report') return { title: 'Stock report', crumbs: ['Stock', 'Stock reports', 'Stock report'] };
   if (pathname === '/stock/reports/ingredient-usage') return { title: 'Ingredient usage', crumbs: ['Stock', 'Stock reports', 'Ingredient usage'] };
   if (pathname === '/stock/reports/where-used') return { title: 'Recipe mein kahan', crumbs: ['Stock', 'Stock reports', 'Recipe mein kahan'] };
+  if (pathname === '/stock/reports/purchases') return { title: 'Purchase reports', crumbs: ['Stock', 'Stock reports', 'Purchase reports'] };
   if (pathname === '/stock/reports/cost-history') return { title: 'Average cost history', crumbs: ['Stock', 'Stock reports', 'Average cost history'] };
   // Mahir 4.1 F-6.
   if (pathname === '/stock/reorder') return { title: 'Reorder list', crumbs: ['Stock', 'Reorder list'] };
@@ -68,9 +70,15 @@ export function getBreadcrumb(pathname: string): Breadcrumb {
   if (pathname === '/admin/permissions') {
     return { title: 'Roles & permissions', crumbs: ['Administration', 'Roles & permissions'] };
   }
+  // Mahir 7.3.
+  if (pathname === '/admin/devices') return { title: 'Devices and logins', crumbs: ['Administration', 'Devices and logins'] };
   // Mahir 7.1 (mahir-7.1-custom-roles-contract 7).
   if (pathname === '/admin/permissions/compare') {
     return { title: 'Compare all roles', crumbs: ['Administration', 'Roles & permissions', 'Compare all roles'] };
+  }
+  // Mahir 7.2 (mahir-7.2-who-can-do-what-contract 2).
+  if (pathname === '/admin/permissions/who') {
+    return { title: 'Who can do what', crumbs: ['Administration', 'Roles & permissions', 'Who can do what'] };
   }
   if (/^\/admin\/permissions\/roles\/[^/]+$/.test(pathname)) {
     const title = pathname.endsWith('/new') ? 'New role' : 'Edit role';
