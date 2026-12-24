@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="ur-Latn">
+<head>
+<meta charset="utf-8">
+<title>Naya adjustment</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#3346d3}a:hover{color:#2a3bb8}
+[data-theme=light]{--app:#f6f7fb;--surf:#fff;--sunk:#fafbfd;--ink:#0f172a;--ink2:#475569;--mut:#5f6b7e;--line:#e6e9f0;--line2:#cfd5e0;--act:#3346d3;--actbg:#eef2ff;--acttx:#3346d3;--okbg:#e3f6ec;--ok:#0b7a4b;--wbg:#fff2dc;--w:#8f5200;--dbg:#fde8e8;--d:#b3232a}
+[data-theme=dark]{--app:#0d1017;--surf:#151a24;--sunk:#121721;--ink:#e7eaf2;--ink2:#b4bccb;--mut:#98a2b5;--line:#252c3a;--line2:#343c4d;--act:#5566f0;--actbg:#1e2547;--acttx:#aab6ff;--okbg:#12332a;--ok:#5fd3a1;--wbg:#3a2a10;--w:#f2b95c;--dbg:#3b1a1f;--d:#ff9a9f}
+[data-theme=light]{color-scheme:light}[data-theme=dark]{color-scheme:dark}
+button,input,select{font-family:inherit}button{cursor:pointer}
+.f{height:44px;box-sizing:border-box;border:1px solid var(--line2);border-radius:9px;background:var(--surf);color:var(--ink);padding:0 12px;font-size:14px;font-weight:600;width:100%}
+.l{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:700;color:var(--ink2)}
+.t{border-collapse:separate;border-spacing:0;overflow:clip;font-variant-numeric:tabular-nums}
+.t th,.t td{border-bottom:1px solid var(--line);padding:11px 12px;font-size:14px;vertical-align:middle}
+.t thead th{background:var(--sunk);color:var(--mut);font-size:12.5px;font-weight:700;vertical-align:bottom}
+.t tbody tr:last-child>*{border-bottom:0}.t tfoot td,.t tfoot th{border-top:1px solid var(--line2);border-bottom:0;background:var(--sunk);font-weight:800}
+.n{color:var(--ink2);text-decoration:none;font-weight:600;font-size:14px;padding:10px 12px;border-radius:9px}
+</style>
+</helmet>
+<div data-theme="{{theme}}" style="min-height: 620px; box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: stretch; background: var(--app); color: var(--ink); font-family: Manrope, system-ui, sans-serif">
+<nav aria-label="Menu" style="flex: 1 0 200px; max-width: 100%; box-sizing: border-box; padding: 20px 12px; background: var(--surf); border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 4px"><span style="font-size: 15px; font-weight: 800; padding: 4px 12px 2px">Ideal Tasty Point</span><span style="font-size: 13px; color: var(--mut); padding: 0 12px 14px">Login: Owner</span><span style="font-size: 12.5px; font-weight: 700; color: var(--mut); padding: 4px 12px">Stock</span><a class="n" href="#">Stock Ledger</a><a class="n" href="Main.dc.html" aria-current="page" style="background: var(--actbg); color: var(--acttx)">Stock Adjustments</a><a class="n" href="#">Wastage</a><a class="n" href="#">Stock Transfers</a><a class="n" href="Reasons.dc.html">Settings</a></nav>
+<main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 26px 28px 32px; display: flex; flex-direction: column; gap: 18px">
+<header style="display: flex; flex-wrap: wrap; gap: 14px; justify-content: space-between; align-items: flex-end"><div style="display: flex; flex-direction: column; gap: 4px"><h1 style="margin: 0; font-size: 26px; font-weight: 800; letter-spacing: -0.01em">Naya adjustment</h1><p style="margin: 0; font-size: 15px; color: var(--ink2); max-width: 72ch">Ek location, kai items. Har line ki apni wajah. Save ke baad badalta ya mitta nahi.</p></div><div style="display: flex; flex-wrap: wrap; gap: 8px"></div></header>
+<div style="display: flex; flex-wrap: wrap; gap: 12px"><label class="l" style="flex: 1 1 240px">Location<select class="f"><option>Main store</option><option>Biryani kitchen</option><option>Pizza kitchen</option></select></label><label class="l" style="flex: 1 1 160px">Tareekh<input class="f" type="text" value="Aaj, 24 Dec" placeholder=""></label></div><div style="overflow-x: auto; background: var(--surf); border: 1px solid var(--line); border-radius: 14px"><table class="t" aria-label="Lines" style="width: 100%; min-width: 760px"><thead><tr><th scope="col" style="width: 20%; text-align: left">Item</th><th scope="col" style="width: 10%; text-align: right">Ab hai</th><th scope="col" style="width: 13%; text-align: left">Kam / zyada</th><th scope="col" style="width: 10%; text-align: right">Miqdar</th><th scope="col" style="width: 21%; text-align: left">Wajah</th><th scope="col" style="width: 14%; text-align: left">Note</th><th scope="col" style="width: 12%; text-align: right">Baad mein</th></tr></thead><tbody>
+<tr><th scope="row" style="text-align: left; font-weight: 700">Cooking oil (ltr)</th><td style="text-align: right">42</td><td style="text-align: left"><span style="color: var(--d); font-weight: 700">− kam</span></td><td style="text-align: right">1.5</td><td style="text-align: left">Recipe ke bagair istemal</td><td style="text-align: left">Fryer bharna</td><td style="text-align: right">40.5</td></tr>
+<tr><th scope="row" style="text-align: left; font-weight: 700">Basmati rice (kg)</th><td style="text-align: right">118</td><td style="text-align: left"><span style="color: var(--d); font-weight: 700">− kam</span></td><td style="text-align: right">4</td><td style="text-align: left">Ginti mein kam nikla</td><td style="text-align: left">–</td><td style="text-align: right">114</td></tr>
+<tr><th scope="row" style="text-align: left; font-weight: 700">Cola 1.5 ltr (bottle)</th><td style="text-align: right">36</td><td style="text-align: left"><span style="color: var(--ok); font-weight: 700">+ zyada</span></td><td style="text-align: right">6</td><td style="text-align: left">Supplier ne muft diya</td><td style="text-align: left">Bonus</td><td style="text-align: right">42</td></tr>
+<tr><th scope="row" style="text-align: left; font-weight: 700">Mozzarella (kg)</th><td style="text-align: right">3</td><td style="text-align: left"><span style="color: var(--d); font-weight: 700">− kam</span></td><td style="text-align: right">5</td><td style="text-align: left"><span style="display: flex; flex-direction: column; gap: 2px"><span>Gum ho gaya / chori</span><span style="font-size: 12.5px; font-weight: 500; color: var(--mut)"><span style="display: inline-block; white-space: nowrap; font-size: 12.5px; font-weight: 700; padding: 3px 9px; border-radius: 99px; background: var(--wbg); color: var(--w)">Minus ho jayega</span></span></span></td><td style="text-align: left">–</td><td style="text-align: right">−2</td></tr>
+</tbody></table></div><span style="display: flex; flex-wrap: wrap; gap: 8px"><button type="button" style="min-height: 44px; padding: 0 15px; border-radius: 9px; border: 1px solid var(--line2); background: var(--surf); color: var(--ink); font-size: 14px; font-weight: 700; white-space: nowrap">+ Item jodein</button></span><div style="display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start"><section style="background: var(--surf); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; display: flex; flex-direction: column; gap: 14px; flex: 2 1 320px; min-width: 0; box-sizing: border-box"><h2 style="margin: 0; font-size: 17px; font-weight: 800">Save ke baad</h2><p style="margin: 0; font-size: 14.5px; line-height: 1.55; color: var(--ink2)">Owner ya Manager: stock foran badal jata hai.</p><p style="margin: 0; font-size: 14.5px; line-height: 1.55; color: var(--ink2)">Store Keeper ya Kitchen: Owner / Manager ki OK ke baad badalta hai (sawal Q-1).</p><p style="margin: 0; font-size: 14.5px; line-height: 1.55; color: var(--ink2)">Minus stock ka qaida wahi rehta hai jo aaj hai.</p></section><section style="background: var(--surf); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; display: flex; flex-direction: column; gap: 14px; flex: 1 1 240px; min-width: 0; box-sizing: border-box"><h2 style="margin: 0; font-size: 17px; font-weight: 800">Kul</h2><p style="margin: 0; font-size: 14.5px; line-height: 1.55; color: var(--ink2)">Kam: 3 lines, Rs 5,890</p><p style="margin: 0; font-size: 14.5px; line-height: 1.55; color: var(--ink2)">Zyada: 1 line, Rs 1,140</p><p style="margin: 0; font-size: 14.5px; line-height: 1.55; color: var(--ink2)">Rs sirf cost dekhne walon ko.</p></section></div><div style="display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; border-top: 1px solid var(--line); padding-top: 14px"><button type="button" style="min-height: 44px; padding: 0 15px; border-radius: 9px; border: 1px solid var(--line2); background: var(--surf); color: var(--ink); font-size: 14px; font-weight: 700; white-space: nowrap">Wapas</button><button type="button" style="min-height: 44px; padding: 0 15px; border-radius: 9px; border: 1px solid var(--act); background: var(--act); color: #fff; font-size: 14px; font-weight: 700; white-space: nowrap">Save karein</button></div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":false},"$preview":{"width":1440,"height":620}}'>
+class Component extends DCLogic {
+renderVals() { return { theme: this.props.dark ? 'dark' : 'light' }; }
+}
+</script>
+</body>
+</html>
