@@ -90,6 +90,12 @@ Approval evidence for all three records: the owner approved the plan [pos-kds-pu
 - Consumes: POS's menu read contract (RCP-1).
 - Open decisions: PKQ-26 (recipe changes after the first entry); Q-025 (the rest of the Inventory boundary).
 
+### Dashboard (composer, DASH-1, 2026-12-25, [dash-1-contract.md](../engineering/dash-1-contract.md) 4)
+
+- `backend/src/dashboard/` holds routes and composition only: it owns no table and contains **no SQL**.
+- It reads POS through `pos/application/dashboard-read-contract.ts` and Inventory through `inventory/application/dashboard-read-contract.ts`. Both take the composer's client (one `REPEATABLE READ READ ONLY` transaction) and the caller's `AuthContext`; the branch always comes from it.
+- Read only. A figure is the existing report's or list's own figure; a new one belongs in the owning module's contract.
+
 ## Enforcement
 
 Every task names its module scope and exclusions. No opportunistic cross-module refactors or changes. Do not duplicate business rules across modules. Do not directly access or mutate another module's internals; use approved contracts. A missing or ambiguous boundary is a blocker, not permission to invent one. Escalate to the Manager and obtain an approved decision before dependent work resumes.

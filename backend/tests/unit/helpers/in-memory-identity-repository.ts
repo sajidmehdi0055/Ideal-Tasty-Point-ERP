@@ -32,7 +32,7 @@ export class InMemoryIdentityRepository implements IdentityRepository {
   touches = 0;
   /** Seeded like the migrations: Manager every grantable code, Store Keeper none, Kitchen its starting codes. */
   rolePermissions: Record<EditableRole, Set<string>> = {
-    MANAGER: new Set(GRANTABLE_CODES), STORE_KEEPER: new Set(), KITCHEN: new Set(KITCHEN_STARTING_CODES),
+    MANAGER: new Set(GRANTABLE_CODES.filter(code => code !== 'dashboard.supplier.view')), STORE_KEEPER: new Set(), KITCHEN: new Set(KITCHEN_STARTING_CODES),
     CASHIER: new Set(CASHIER_STARTING_CODES), ACCOUNTANT: new Set(ACCOUNTANT_STARTING_CODES), STATION: new Set(STATION_STARTING_CODES),
   };
   /** Stock locations the kitchen-link check can see (ADR-0019 D-02). */

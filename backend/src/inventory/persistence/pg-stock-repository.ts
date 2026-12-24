@@ -138,6 +138,19 @@ async function history(client: PoolClient, itemId: string, locationId: string): 
   return { opening: row?.opening === true, any: row?.any === true };
 }
 
+/**
+ * The (item, location) pairs below zero: the Minus stock list and the dashboard's count (DASH-1).
+ * $1 = the branch, $2 = the caller's location set or NULL, $3 = item or NULL, $4 = location or NULL.
+ */
+export const NEGATIVE_PAIRS_SQL = `
+         SELECT sm.item_id, sm.location_id
+         FROM stock_movement sm
+         WHERE sm.location_id = ANY(ARRAY(SELECT id FROM stock_location WHERE branch_id = $1))
+           AND ($2::uuid[] IS NULL OR sm.location_id = ANY($2::uuid[]))
+           AND ($3::uuid IS NULL OR sm.item_id = $3) AND ($4::uuid IS NULL OR sm.location_id = $4)
+         GROUP BY sm.item_id, sm.location_id
+         HAVING sum(sm.quantity_delta) < 0`;
+
 export class PgStockRepository implements StockRepository {
   constructor(private readonly pool: Pool) {}
 
@@ -220,14 +233,7 @@ export class PgStockRepository implements StockRepository {
     const result = await readerFor(this.pool).query<Omit<NegativeStockBalance, 'negative_since' | 'last_movement'> & {
       negative_since: Date; last_id: string; last_type: StockMovement['movement_type']; last_delta: string; last_at: Date;
     }>(
-      `WITH neg AS (
-         SELECT sm.item_id, sm.location_id
-         FROM stock_movement sm
-         WHERE sm.location_id = ANY(ARRAY(SELECT id FROM stock_location WHERE branch_id = $1))
-           AND ($2::uuid[] IS NULL OR sm.location_id = ANY($2::uuid[]))
-           AND ($3::uuid IS NULL OR sm.item_id = $3) AND ($4::uuid IS NULL OR sm.location_id = $4)
-         GROUP BY sm.item_id, sm.location_id
-         HAVING sum(sm.quantity_delta) < 0
+      `WITH neg AS (${NEGATIVE_PAIRS_SQL}
        ), m AS (
          SELECT n.item_id, n.location_id, r.id, r.movement_type, r.quantity_delta, r.created_at, r.running, r.seq, r.ledger_seq
          FROM neg n

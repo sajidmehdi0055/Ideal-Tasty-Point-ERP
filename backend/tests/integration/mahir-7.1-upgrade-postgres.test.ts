@@ -107,7 +107,9 @@ describe('upgrade to custom roles, re-run and Down (real PostgreSQL)', () => {
         const grants = await repository.findPermissionGrants({ id, role: r, custom_role_id: null });
         now[id] = effectivePermissions(r, grants.rolePermissions, grants.overrides);
       }
-      expect(now).toEqual(rights);
+      // DASH-1 (contract 6): the later dashboard seed adds one code to the Manager and one to the Accountant.
+      const seed: Record<string, string> = { MANAGER: 'dashboard.view', ACCOUNTANT: 'dashboard.supplier.view' };
+      expect(now).toEqual(Object.fromEntries([...users].map(([id, r]) => [id, seed[r] && !rights[id]!.includes(seed[r]) ? [...rights[id]!, seed[r]] : rights[id]])));
     } finally {
       await runtime.end();
     }

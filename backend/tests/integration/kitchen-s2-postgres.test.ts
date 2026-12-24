@@ -1010,7 +1010,7 @@ describe('ADR-0019 S2 migration: seeds and Down on other data (real PostgreSQL)'
       expect(after).toEqual([...atMain, S2_MIGRATION, ...MIGRATIONS.filter(f => f > `${S2_MIGRATION}.sql`).map(f => f.replace(/\.sql$/, ''))]);
       expect((await pool.query(`SELECT needs_kitchen_approval FROM item_master`)).rows).toEqual([{ needs_kitchen_approval: false }]);
       expect(await roleCodes(pool, 'STORE_KEEPER')).toEqual([...STORE_KEEPER_STARTING_CODES].sort());
-      expect(await roleCodes(pool, 'MANAGER')).toEqual([...GRANTABLE_CODES].sort());
+      expect(await roleCodes(pool, 'MANAGER')).toEqual(GRANTABLE_CODES.filter(code => code !== 'dashboard.supplier.view').sort());
       // Down order is now S2, then S3: one step down (after the newer slices) removes S2 only.
       await runAuthoritativeMigrateDownTo(connectionString!, schema, S2_MIGRATION);
       await runAuthoritativeMigrateDown(connectionString!, schema);
@@ -1032,7 +1032,7 @@ describe('ADR-0019 S2 migration: seeds and Down on other data (real PostgreSQL)'
     expect((await pool.query(`SELECT needs_kitchen_approval FROM item_master`)).rows).toEqual([{ needs_kitchen_approval: false }]);
     expect(await roleCodes(pool, 'KITCHEN')).toEqual([...KITCHEN_STARTING_CODES].sort());
     expect(await roleCodes(pool, 'STORE_KEEPER')).toEqual([...STORE_KEEPER_STARTING_CODES].sort());
-    expect(await roleCodes(pool, 'MANAGER')).toEqual([...GRANTABLE_CODES].sort());
+    expect(await roleCodes(pool, 'MANAGER')).toEqual(GRANTABLE_CODES.filter(code => code !== 'dashboard.supplier.view').sort());
     for (const roleName of ['KITCHEN', 'STORE_KEEPER', 'MANAGER']) expect(missingRequirements(await roleCodes(pool, roleName))).toEqual([]);
     // Re-running changes nothing.
     await runAuthoritativeMigrate(connectionString!, schema);

@@ -44,6 +44,7 @@ const REQUIRES: Readonly<Record<string, readonly string[]>> = {
   'supplier.payment.clear': ['supplier.payment.view'],
   'supplier.payment.reverse': ['supplier.payment.view'],
   'supplier.balance.total': ['supplier.payment.record'],
+  'dashboard.supplier.view': ['supplier.balance.view'],
   // Mahir 4.4 Part B (mahir-4.4b-price-list-contract.md 6).
   'supplier.price.view': ['purchase.view'],
   'supplier.price.manage': ['supplier.price.view'],
@@ -232,6 +233,9 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = Object.freeze
   p('POS reports', 'pos.report.view', 'See and print the day-close report (sales, payments and cash, discounts / cancels / refunds, items, outstanding)'),
   p('Kitchen screens', 'kds.ticket.view', 'See department tickets (a department screen: only its own department)'),
   p('Kitchen screens', 'kds.ticket.ready', 'Mark tickets or lines Ready and take a Ready back'),
+  // DASH-1 (docs/engineering/dash-1-contract.md 6; PKQ-280, PKQ-284): each part also needs the person's own view permission.
+  p('Dashboard', 'dashboard.view', 'See the dashboard (sales, cash, riders, approvals)'),
+  p('Dashboard', 'dashboard.supplier.view', 'See what is owed to suppliers on the dashboard'),
   p('Administration', 'users.manage', 'Users, password resets, permissions', true),
   p('Administration', 'data.import', 'Import master data and opening stock from CSV files', true),
 ].map(definition => Object.freeze({ ...definition, requires: Object.freeze([...definition.requires]) })));
@@ -382,6 +386,8 @@ export const ACCOUNTANT_STARTING_CODES: readonly string[] = Object.freeze([
   'receipt.view', 'pos.report.view',
   // Mahir 4.4 Part B (contract 6; seeded by 202612310400).
   'supplier.price.view',
+  // DASH-1 (contract 6, PKQ-284; seeded by 202612310650).
+  'dashboard.supplier.view',
 ]);
 
 /** Department screen starting permissions (ADR-0023 D-01; seeded by 202612130010): the two kds.* codes. */
@@ -401,7 +407,8 @@ export function isStationCode(code: string): boolean {
  */
 export function defaultRolePermissions(role: string): readonly string[] {
   if (role === 'OWNER') return ALL_PERMISSION_CODES;
-  if (role === 'MANAGER') return closeUnderRequirements(GRANTABLE_CODES);
+  // DASH-1 (PKQ-280): the Manager does not start with the supplier figure.
+  if (role === 'MANAGER') return closeUnderRequirements(GRANTABLE_CODES.filter(code => code !== 'dashboard.supplier.view'));
   if (role === 'KITCHEN') return closeUnderRequirements(KITCHEN_STARTING_CODES);
   if (role === 'STORE_KEEPER') return closeUnderRequirements(STORE_KEEPER_STARTING_CODES);
   if (role === 'CASHIER') return closeUnderRequirements(CASHIER_STARTING_CODES);

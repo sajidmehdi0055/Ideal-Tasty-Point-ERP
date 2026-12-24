@@ -196,6 +196,43 @@ function methodRows(rows: readonly Row[]): PaymentRow[] {
   return [...byMethod.values()].sort((a, b) => KIND_ORDER.indexOf(a.method_kind!) - KIND_ORDER.indexOf(b.method_kind!) || a.name!.localeCompare(b.name!));
 }
 
+/** R1, R2_methods and R2_refunds of each day into the lists (D-2; also the dashboard, DASH-1); returns the refunds' sum. */
+async function readDaySums(client: PoolClient, days: readonly ReportDay[], sales: SalesRow[], byType: Map<OrderType, SalesRow[]>,
+  methods: Row[]): Promise<string> {
+  const refunded: string[] = [];
+  for (const day of days) {
+    for (const x of await runReportStatement(client, 'R1_sales', day.id)) {
+      if (x.order_type !== null) byType.get(x.order_type as OrderType)!.push(salesRow(x));
+      else if (x.pos_counter_id === null && x.taken_by === null) sales.push(salesRow(x));
+    }
+    methods.push(...await runReportStatement(client, 'R2_methods', day.id));
+    refunded.push(...(await runReportStatement(client, 'R2_refunds', day.id)).map(x => m(x.amount)));
+  }
+  return addMoney(refunded);
+}
+
+/** D-4: adds where the unpaid money is to the payment rows; returns what is not paid yet. */
+async function addUnpaidRows(client: Db, branchId: string, dayIds: string[], payments: PaymentRow[]): Promise<ZReport['not_paid']> {
+  const unpaid = await many(client, 'unpaid', UNPAID_SQL, [branchId, dayIds]);
+  for (const kind of ['WITH_RIDER', 'WRITTEN_OFF', 'CANCELLED_LATER', 'EARLIER_ORDERS'] satisfies PaymentRowKind[]) {
+    const x = unpaid.find(row => row.kind === kind);
+    if (x) payments.push({ kind, name: null, method_kind: null, count: n(x.count), amount: m(x.amount) });
+  }
+  const open = unpaid.find(row => row.kind === 'NOT_PAID');
+  return open ? { orders: n(open.count), amount: m(open.amount) } : null;
+}
+
+/** The Z-report's sale, order types, payments, not paid and refunds of whole days, on the caller's transaction (DASH-1). */
+export async function zSalesOfDays(client: PoolClient, branchId: string, days: readonly ReportDay[]) {
+  const sales: SalesRow[] = [];
+  const byType = new Map<OrderType, SalesRow[]>(ORDER_TYPES.map(type => [type, []]));
+  const methods: Row[] = [];
+  const refunds = await readDaySums(client, days, sales, byType, methods);
+  const payments = methodRows(methods);
+  const notPaid = await addUnpaidRows(client, branchId, days.map(x => x.id), payments);
+  return { total: sumSales(sales), by_order_type: ORDER_TYPES.map(type => ({ order_type: type, ...sumSales(byType.get(type)!) })), payments, notPaid, refunds };
+}
+
 /** GET /api/pos/reports/z. */
 export async function zReport(pool: Pool, auth: AuthContext, query: ZReportQuery): Promise<ZReport> {
   return read(pool, async client => {
@@ -221,31 +258,13 @@ export async function zReport(pool: Pool, auth: AuthContext, query: ZReportQuery
       methods.push(...await many(client, 'shift-methods', SHIFT_METHODS_SQL, values));
       refunds = m((await many(client, 'shift-refunds', SHIFT_REFUNDS_SQL, values))[0]!.amount);
     } else {
-      const refunded: string[] = [];
-      for (const day of days) {
-        for (const x of await runReportStatement(client, 'R1_sales', day.id)) {
-          if (x.order_type !== null) byType.get(x.order_type as OrderType)!.push(salesRow(x));
-          else if (x.pos_counter_id === null && x.taken_by === null) sales.push(salesRow(x));
-        }
-        methods.push(...await runReportStatement(client, 'R2_methods', day.id));
-        refunded.push(...(await runReportStatement(client, 'R2_refunds', day.id)).map(x => m(x.amount)));
-      }
-      refunds = addMoney(refunded);
+      refunds = await readDaySums(client, days, sales, byType, methods);
     }
     const total = sumSales(sales);
     const withRates = (x: Omit<ZSales, 'share' | 'average'>): ZSales => ({ ...x, share: share(x.sale, total.sale), average: average(x.sale, x.orders) });
 
     const payments = methodRows(methods);
-    let notPaid: ZReport['not_paid'] = null;
-    if (!chosen) {
-      const unpaid = await many(client, 'unpaid', UNPAID_SQL, values.slice(0, 2));
-      for (const kind of ['WITH_RIDER', 'WRITTEN_OFF', 'CANCELLED_LATER', 'EARLIER_ORDERS'] satisfies PaymentRowKind[]) {
-        const x = unpaid.find(row => row.kind === kind);
-        if (x) payments.push({ kind, name: null, method_kind: null, count: n(x.count), amount: m(x.amount) });
-      }
-      const open = unpaid.find(row => row.kind === 'NOT_PAID');
-      if (open) notPaid = { orders: n(open.count), amount: m(open.amount) };
-    }
+    const notPaid = chosen ? null : await addUnpaidRows(client, auth.branchId, dayIds, payments);
 
     const cancelled = await many(client, 'cancelled', CANCELLED_SQL, values);
     const cancelRow = (isWhole: boolean): CancelRow => {
