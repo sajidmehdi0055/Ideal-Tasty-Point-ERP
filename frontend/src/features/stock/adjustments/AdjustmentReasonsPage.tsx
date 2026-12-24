@@ -102,15 +102,17 @@ function ReasonsScreen() {
                       Badlein
                     </Button>
                   ) : null}
-                  <Button
-                    size="xs"
-                    variant={reason.active ? 'danger-text' : 'secondary'}
-                    loading={toggling === reason.id}
-                    onClick={() => void toggle(reason)}
-                    aria-label={`${reason.active ? 'Band karein' : 'Chalu karein'} ${reason.name}`}
-                  >
-                    {reason.active ? 'Band karein' : 'Chalu karein'}
-                  </Button>
+                  {reason.active && reason.can_close === false ? null : (
+                    <Button
+                      size="xs"
+                      variant={reason.active ? 'danger-text' : 'secondary'}
+                      loading={toggling === reason.id}
+                      onClick={() => void toggle(reason)}
+                      aria-label={`${reason.active ? 'Band karein' : 'Chalu karein'} ${reason.name}`}
+                    >
+                      {reason.active ? 'Band karein' : 'Chalu karein'}
+                    </Button>
+                  )}
                 </span>
               </TableCell>
             </TableRow>

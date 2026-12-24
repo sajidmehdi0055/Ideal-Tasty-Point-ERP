@@ -51,8 +51,18 @@ describe('Adjustment ki wajahein', () => {
     expect(api.calls('PATCH', `${BASE}/reasons/${R_CLOSED.id}`)[0]!.body).toEqual({ active: true });
   });
 
-  it('a refused close is a toast and the row stays as it was', async () => {
-    stubApi(adjustmentRoutes({ [`PATCH ${BASE}/reasons/r-other`]: () => apiError(409, 'ADJUSTMENT_REASON_OTHER_FIXED', 'fixed') }));
+  it('"Doosri wajah" cannot be closed: no "Band karein" where the server says so (can_close false)', async () => {
+    stubApi(adjustmentRoutes());
+    renderAt(owner(), PATH);
+    await screen.findByTestId('reason-r-other');
+    expect(screen.queryByRole('button', { name: 'Band karein Doosri wajah' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Band karein Staff ka khana' })).toBeInTheDocument();
+  });
+
+  it('a close the server refuses (409) is a toast and the row stays as it was', async () => {
+    const other = { ...ALL_REASONS.find(entry => entry.id === 'r-other')! };
+    delete other.can_close;
+    stubApi(adjustmentRoutes({ [`GET ${BASE}/reasons`]: () => json([other]), [`PATCH ${BASE}/reasons/r-other`]: () => apiError(409, 'ADJUSTMENT_REASON_OTHER_FIXED', 'fixed') }));
     renderAt(owner(), PATH);
     await userEvent.click(await screen.findByRole('button', { name: 'Band karein Doosri wajah' }));
     expect(await screen.findByText(/"Doosri wajah" badli ya band nahi ho sakti\. \(409 · ADJUSTMENT_REASON_OTHER_FIXED\)/)).toBeInTheDocument();

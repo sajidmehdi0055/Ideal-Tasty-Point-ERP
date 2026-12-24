@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Button, EmptyState, ErrorState, getButtonClassName, IconButton, Input, LoadingState, NoAccessState, PageIntro, Select, useToast } from '../../../design-system/components';
+import { Badge, Button, EmptyState, ErrorState, getButtonClassName, IconButton, Input, LoadingState, NoAccessState, PageIntro, Select, useToast } from '../../../design-system/components';
 import { CircleAlertIcon, PlusIcon, XIcon } from '../../../design-system/icons';
 import { ApiError } from '../../../lib/api-client';
 import { useCan, useCurrentUser } from '../../../lib/auth';
@@ -11,7 +11,7 @@ import { LeaveDialog, useLeaveGuard } from '../../../lib/leave-guard';
 import type { Item } from '../../items/types';
 import { listBalances, listLocations } from '../api';
 import { ItemPicker } from '../ledger/ItemPicker';
-import { isPositiveQuantity, QUANTITY_INPUT_PATTERN } from '../quantity';
+import { balanceAfterAdjustment, formatQuantityValue, isPositiveQuantity, QUANTITY_INPUT_PATTERN } from '../quantity';
 import { usePackLookup, type PackLookup } from '../receiving/pack-lookup';
 import type { StockLocation } from '../types';
 import { createAdjustment } from './api';
@@ -67,8 +67,9 @@ function lineErrors(line: DraftLine, reasons: readonly AdjustmentReason[]): Line
  * New.dc.html): one location, 1 … 100 lines; each line its item, unit, kam /
  * zyada, quantity, reason (only the open reasons of that direction) and a note
  * where the reason needs one. "Ab hai" is the server's balance and only for
- * `stock.view` (D-10). The form adds no quantities and no Rs: "Baad mein" and
- * Rs are shown from the saved document, which opens after the save. One
+ * `stock.view` (D-10); "Baad mein" and "Minus ho jayega" beside it use the
+ * ledger dialog's base-unit helper. No Rs before the save: it is shown from
+ * the saved document, which opens after the save. One
  * `Idempotency-Key` per document, kept for Retry while the body is unchanged.
  */
 export function NewAdjustmentPage() {
@@ -295,7 +296,9 @@ function LineFields({
     >
       <div className="col-span-2 flex flex-col gap-1 md:col-span-3 xl:col-span-1">
         <ItemPicker value={line.item} onChange={item => onEdit({ item, packId: '' })} placeholder="Naam ya code" label={`Item ${index + 1}`} disabled={busy} error={errors.item} />
-        {line.item && locationId ? <StockNow itemId={line.item.id} locationId={locationId} unit={unit} /> : null}
+        {line.item && locationId ? (
+          <StockNow itemId={line.item.id} locationId={locationId} unit={unit} direction={line.direction} quantity={line.packId ? '' : line.quantity} />
+        ) : null}
       </div>
       <div className="col-span-2 flex flex-col gap-1.5 md:col-span-3 xl:col-span-1">
         <span className="text-xs font-semibold text-ink">Kam / zyada</span>
@@ -343,8 +346,12 @@ function LineFields({
   );
 }
 
-/** "Ab hai": the pair's balance as `GET /stock/balances` sends it (`stock.view`); nothing is shown when it sends none. */
-function StockNow({ itemId, locationId, unit }: { itemId: string; locationId: string; unit: string }) {
+/**
+ * "Ab hai": the pair's balance as `GET /stock/balances` sends it (`stock.view`); nothing is shown when it sends none.
+ * "Baad mein" beside it for a base-unit quantity, by the ledger dialog's exact helper (a pack line shows none: the
+ * server converts packs); each line is shown on its own, the server adds up lines of one item.
+ */
+function StockNow({ itemId, locationId, unit, direction, quantity }: { itemId: string; locationId: string; unit: string; direction: Direction | null; quantity: string }) {
   const pair = `${itemId}:${locationId}`;
   const [answer, setAnswer] = useState<{ pair: string; quantity: string | null } | null>(null);
   useEffect(() => {
@@ -363,9 +370,25 @@ function StockNow({ itemId, locationId, unit }: { itemId: string; locationId: st
   }, [itemId, locationId, pair]);
   // Nothing while loading or when the read failed: no figure is better than a wrong one.
   if (answer?.pair !== pair) return null;
+  if (answer.quantity === null) {
+    return (
+      <p className="text-[12px] text-ink-muted" data-testid="stock-now">
+        Ab hai: yahan koi stock entry nahi
+      </p>
+    );
+  }
+  const after = balanceAfterAdjustment(answer.quantity, quantity, direction);
   return (
-    <p className="text-[12px] text-ink-muted" data-testid="stock-now">
-      {answer.quantity === null ? 'Ab hai: yahan koi stock entry nahi' : `Ab hai: ${formatQuantity(answer.quantity).text} ${unit}`}
+    <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-ink-muted" data-testid="stock-now">
+      <span>
+        Ab hai: {formatQuantity(answer.quantity).text} {unit}
+      </span>
+      {after !== null ? (
+        <span className={after < 0n ? 'font-semibold text-warning-700' : 'font-semibold text-ink-secondary'}>
+          Baad mein: {formatQuantityValue(after)} {unit}
+        </span>
+      ) : null}
+      {after !== null && after < 0n ? <Badge tone="warning">Minus ho jayega</Badge> : null}
     </p>
   );
 }

@@ -39,6 +39,9 @@ const MOVEMENTS = [
   movement('m6', 'item-chicken', FREEZER_1, 'TRANSFER_RETURN', '1.000000', null, '2026-09-25T04:00:00Z'),
 ];
 
+// Mahir 4.6: m4 was written by an adjustment document; its row names the document beside the reason.
+MOVEMENTS[3]!.adjustment = { id: 'a31', number: 'ADJ-000031', reason_name: 'Doosri wajah', note: 'Spilled tin' };
+
 function filterBy<T extends { item_id: string; location_id: string }>(rows: T[], query: StockQuery = {}) {
   return rows.filter(
     row => (!query.item_id || row.item_id === query.item_id) && (!query.location_id || row.location_id === query.location_id),
@@ -145,6 +148,8 @@ describe('StockLedgerPage (UI-STOCK-002, desktop)', () => {
     expect(within(rows[1]!).getByText('\u221210')).toHaveClass('text-danger-700');
     expect(within(rows[2]!).getByText('+32')).toHaveClass('text-success-700');
     expect(within(rows[3]!).getByText('Spilled tin')).toBeInTheDocument();
+    expect(within(rows[3]!).getByText('ADJ-000031')).toBeInTheDocument();
+    expect(rows[2]).not.toHaveTextContent('ADJ-');
     expect(within(rows[4]!).getByText('Opening')).toBeInTheDocument();
 
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Location' }), MAIN.id);

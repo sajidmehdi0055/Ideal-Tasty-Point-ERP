@@ -9,7 +9,7 @@ import { cleanNote, describeAdjustmentError, NOTE_MAX, noteError, noteLabel, rea
 import { useAdjustmentReasons } from '../adjustments/parts';
 import type { AdjustmentDocument, Direction } from '../adjustments/types';
 import { codeSuffix } from '../format';
-import { formatExactQuantity, formatQuantityValue, parseQuantity, QUANTITY_INPUT_PATTERN } from '../quantity';
+import { balanceAfterAdjustment, formatExactQuantity, formatQuantityValue, parseQuantity, QUANTITY_INPUT_PATTERN } from '../quantity';
 import type { StockBalance } from '../types';
 
 interface FieldErrors {
@@ -51,13 +51,9 @@ export function AdjustStockDialog({ balance, locationLabel, onSaved, onClose }: 
   const [submitting, setSubmitting] = useState(false);
 
   const unit = unitLabel(balance.base_uom);
-  const current = parseQuantity(balance.quantity);
   const trimmedQuantity = quantity.trim();
   const amount = QUANTITY_INPUT_PATTERN.test(trimmedQuantity) ? parseQuantity(trimmedQuantity) : null;
-  const after =
-    current !== null && amount !== null && amount > 0n && direction
-      ? current + (direction === 'UP' ? amount : -amount)
-      : null;
+  const after = balanceAfterAdjustment(balance.quantity, quantity, direction);
   const offered = reasons.state.status === 'live' && direction ? reasonsFor(reasons.state.reasons, direction) : [];
   const reason = offered.find(entry => entry.id === reasonId) ?? null;
   const negativePreview = after !== null && after < 0n;

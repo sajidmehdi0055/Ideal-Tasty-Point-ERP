@@ -58,6 +58,14 @@ describe('Stock Adjustments list', () => {
     expect(cards).toHaveTextContent('Aap ki OK ka intezar2');
     expect(cards).toHaveTextContent('Is mahine kam kiyaRs 18,45014 lines');
     expect(cards).toHaveTextContent('Is mahine zyada kiyaRs 3,1205 lines');
+    // Other dates: the cards follow them and no longer say "this month".
+    await userEvent.clear(filter().getByLabelText('Kab se'));
+    await userEvent.type(filter().getByLabelText('Kab se'), '2026-01-01');
+    await waitFor(() => expect(screen.getByLabelText('Adjustment summary')).toHaveTextContent('Kam kiyaRs 18,450'));
+    expect(screen.getByLabelText('Adjustment summary')).not.toHaveTextContent('Is mahine');
+    expect(api.calls('GET', `${BASE}/summary`).at(-1)!.url.searchParams.get('date_from')).toBe('2026-01-01');
+    await userEvent.clear(filter().getByLabelText('Kab se'));
+    await userEvent.type(filter().getByLabelText('Kab se'), `${TODAY.slice(0, 8)}01`);
 
     const waiting = await screen.findByTestId('adjustment-row-a30');
     expect(waiting).toHaveTextContent('ADJ-000030');
@@ -75,6 +83,7 @@ describe('Stock Adjustments list', () => {
     expect(done).toHaveTextContent('Ginti mein kam nikla+1 aur');
     expect(done).toHaveTextContent('Rs 2,905');
     expect(done).not.toHaveTextContent('≈');
+    expect(within(done).getAllByRole('cell')[5]).not.toHaveClass('overflow-hidden');
     expect(done).toHaveTextContent('Lag gaya');
     expect(within(done).queryByRole('button', { name: /OK karein|Radd/ })).toBeNull();
 
@@ -293,13 +302,13 @@ describe('Stock Adjustments list', () => {
     expect(rows[0]).toHaveTextContent('WajahTarafLinesMiqdarRsPichle mahine');
     expect(rows[1]).toHaveTextContent('Ginti mein kam nikla− kam612.5 kg · 3 LRs 8,140Rs 6,920');
     expect(rows[2]).toHaveTextContent('Wapas aaya+ zyada36 pcsRs 1,780—');
-    expect(rows[3]).toHaveTextContent('Spilled tin (Purani entry)− kam1———');
+    expect(rows[3]).toHaveTextContent(/^Purani entry− kam1———$/);
     expect(rows).toHaveLength(4);
-    // The cards ask without filters; this view asks with them, never with "Halat" (posted lines only).
-    expect(api.calls('GET', `${BASE}/summary`)[0]!.url.search).toBe('');
-    const query = api.calls('GET', `${BASE}/summary`).at(-1)!.url.searchParams;
+    // One rule: the cards and this view follow the page's filters, in every view.
+    const query = api.calls('GET', `${BASE}/summary`)[0]!.url.searchParams;
     expect([query.get('date_from'), query.get('date_to'), query.get('status')]).toEqual([`${TODAY.slice(0, 8)}01`, TODAY, null]);
-    expect(filter().getByLabelText('Halat')).toBeDisabled();
+    await userEvent.selectOptions(filter().getByLabelText('Halat'), 'POSTED');
+    await waitFor(() => expect(api.calls('GET', `${BASE}/summary`).at(-1)!.url.searchParams.get('status')).toBe('POSTED'));
     await userEvent.selectOptions(filter().getByLabelText('Location'), 'loc-store');
     await waitFor(() => expect(api.calls('GET', `${BASE}/summary`).at(-1)!.url.searchParams.get('location_id')).toBe('loc-store'));
     first.unmount();
@@ -326,6 +335,8 @@ describe('Stock Adjustments list', () => {
     });
     expect(api.calls('GET', `${BASE}/reasons`)[0]!.url.searchParams.get('include_closed')).toBe('true');
 
+    // QA MAJOR 1: the filters sit above the table's sticky header (z-10 / z-20), so the suggestions open over the rows.
+    expect(screen.getByRole('form', { name: 'Filter' })).toHaveClass('relative', 'z-30');
     await userEvent.click(screen.getByRole('combobox', { name: 'Item' }));
     await userEvent.click(await screen.findByRole('option', { name: /Cooking oil/ }));
     await waitFor(() => expect(api.calls('GET', BASE).at(-1)!.url.searchParams.get('item_id')).toBe('item-oil'));
@@ -380,7 +391,7 @@ describe('Stock Adjustments list', () => {
     await userEvent.click(screen.getByRole('button', { name: /CSV/ }));
     await waitFor(() => expect(api.calls('GET', `${BASE}/export.csv`)).toHaveLength(2));
     const reasons = api.calls('GET', `${BASE}/export.csv`)[1]!.url.searchParams;
-    expect([reasons.get('view'), reasons.get('status'), reasons.get('date_to')]).toEqual(['reasons', null, TODAY]);
+    expect([reasons.get('view'), reasons.get('status'), reasons.get('date_to')]).toEqual(['reasons', 'POSTED', TODAY]);
   });
 
   it('?open=<id> opens that document; closing it drops the parameter', async () => {

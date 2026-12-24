@@ -18,6 +18,8 @@ export interface AdjustmentReason {
   seeded: boolean;
   /** "Kitni dafa": the number of lines that use it; rename / direction / note rule only while 0. */
   used_count: number;
+  /** False for a reason that can never be closed ("Doosri wajah"); absent = it can (the server refuses otherwise, 409). */
+  can_close?: boolean;
 }
 export interface ReasonCreate { name: string; direction: ReasonDirection; note_required?: boolean }
 export interface ReasonPatch { name?: string; direction?: ReasonDirection; note_required?: boolean; active?: boolean; sort_order?: number }

@@ -70,6 +70,8 @@ export interface StockMovementRow extends StockMovement {
   wastage_number?: string | null;
   /** Mahir 4.3 (contract 5.4): the return number (`RT-000001`) of a PURCHASE_RETURN row; absent / null otherwise. */
   return_number?: string | null;
+  /** Mahir 4.6 (mahir-4.6-adjustment-contract 5): the document of an ADJUSTMENT row written by 4.6; absent / null otherwise (old free-text rows, counts). */
+  adjustment?: { id: string; number: string; reason_name: string; note: string | null } | null;
 }
 
 /** Server filters of the movements list; `cursor` asks for the page after an earlier one. */

@@ -59,6 +59,15 @@ describe('Naya adjustment', () => {
     await userEvent.click(lineBox(1).getByRole('button', { name: '− kam' }));
     await userEvent.selectOptions(reason, R_COUNT_DOWN.id);
     await userEvent.type(lineBox(1).getByLabelText('Miqdar'), ' 4 ');
+    // "Baad mein" beside the server's "Ab hai" (the ledger dialog's base-unit helper); below zero is warned.
+    expect(lineBox(1).getByTestId('stock-now')).toHaveTextContent('Ab hai: 118 kgBaad mein: 114 kg');
+    expect(lineBox(1).getByTestId('stock-now')).not.toHaveTextContent('Minus ho jayega');
+    await userEvent.clear(lineBox(1).getByLabelText('Miqdar'));
+    await userEvent.type(lineBox(1).getByLabelText('Miqdar'), '400.5');
+    expect(lineBox(1).getByTestId('stock-now')).toHaveTextContent('Ab hai: 118 kgBaad mein: −282.5 kgMinus ho jayega');
+    await userEvent.clear(lineBox(1).getByLabelText('Miqdar'));
+    expect(lineBox(1).getByTestId('stock-now')).toHaveTextContent(/^Ab hai: 118 kg$/);
+    await userEvent.type(lineBox(1).getByLabelText('Miqdar'), ' 4 ');
 
     await userEvent.click(screen.getByRole('button', { name: /Item jodein/ }));
     await fillLine(2, /Cooking oil/, '+ zyada', '1.5', R_OTHER.id);
@@ -69,7 +78,7 @@ describe('Naya adjustment', () => {
     expect(lineBox(2).getByText('Note is required (1 to 500 characters).')).toBeInTheDocument();
     expect(api.calls('POST', BASE)).toHaveLength(0);
     await userEvent.type(lineBox(2).getByLabelText('Note ("Doosri wajah" par lazmi)'), '  Bonus  ');
-    // Counts of lines only: the form adds no quantities and no Rs.
+    // No Rs before the save.
     expect(screen.getByLabelText('Kul')).toHaveTextContent('Kam: 1 lineZyada: 1 lineRs save ke baad document par dikhte hain.');
 
     await userEvent.click(screen.getByRole('button', { name: 'Save karein' }));

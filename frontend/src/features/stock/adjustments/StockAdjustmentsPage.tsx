@@ -80,27 +80,28 @@ const VIEWS: { id: AdjustmentView; label: string }[] = [
 ];
 
 // Never narrower than a figure: a cut-off Rs would be a wrong Rs.
-const RS_COLUMN: ColumnDef = { id: 'value', label: 'Rs', minWidth: 124, defaultWidth: 124, align: 'right' };
+const RS_COLUMN: ColumnDef = { id: 'value', label: 'Rs', minWidth: 118, defaultWidth: 124, align: 'right' };
 const withRs = (columns: ColumnDef[], before: string, showCost: boolean): ColumnDef[] =>
   showCost ? columns.flatMap(column => (column.id === before ? [RS_COLUMN, column] : [column])) : columns;
 
+// Minimum widths hold the whole header word at 1024 px; long cell texts wrap instead of being cut.
 const DOCUMENT_COLUMNS: ColumnDef[] = [
-  { id: 'number', label: 'Number', required: true, minWidth: 120, defaultWidth: 140 },
-  { id: 'location', label: 'Location', minWidth: 100, defaultWidth: 150 },
-  { id: 'lines', label: 'Lines', minWidth: 56, defaultWidth: 70, align: 'right' },
-  { id: 'direction', label: 'Kam / zyada', minWidth: 80, defaultWidth: 110 },
+  { id: 'number', label: 'Number', required: true, minWidth: 120, defaultWidth: 150 },
+  { id: 'location', label: 'Location', minWidth: 104, defaultWidth: 150 },
+  { id: 'lines', label: 'Lines', minWidth: 68, defaultWidth: 72, align: 'right' },
+  { id: 'direction', label: 'Kam / zyada', minWidth: 110, defaultWidth: 116 },
   { id: 'reason', label: 'Wajah', minWidth: 120 },
-  { id: 'by', label: 'Kis ne', minWidth: 90, defaultWidth: 140 },
+  { id: 'by', label: 'Kis ne', minWidth: 92, defaultWidth: 140 },
   { id: 'status', label: 'Halat', required: true, minWidth: 130, defaultWidth: 300 },
 ];
 const LINE_COLUMNS: ColumnDef[] = [
-  { id: 'item', label: 'Item', required: true, minWidth: 140 },
-  { id: 'number', label: 'Number', minWidth: 110, defaultWidth: 140 },
-  { id: 'location', label: 'Location', minWidth: 90, defaultWidth: 150 },
-  { id: 'direction', label: 'Kam / zyada', minWidth: 80, defaultWidth: 110 },
-  { id: 'quantity', label: 'Miqdar', minWidth: 76, defaultWidth: 120, align: 'right' },
-  { id: 'reason', label: 'Wajah', minWidth: 120, defaultWidth: 220 },
-  { id: 'status', label: 'Halat', required: true, minWidth: 110, defaultWidth: 130 },
+  { id: 'item', label: 'Item', required: true, minWidth: 124 },
+  { id: 'number', label: 'Number', minWidth: 112, defaultWidth: 150 },
+  { id: 'location', label: 'Location', minWidth: 100, defaultWidth: 150 },
+  { id: 'direction', label: 'Kam / zyada', minWidth: 110, defaultWidth: 116 },
+  { id: 'quantity', label: 'Miqdar', minWidth: 86, defaultWidth: 120, align: 'right' },
+  { id: 'reason', label: 'Wajah', minWidth: 116, defaultWidth: 220 },
+  { id: 'status', label: 'Halat', required: true, minWidth: 112, defaultWidth: 130 },
 ];
 /** Stable arrays for the table settings: with and without the Rs column. */
 const COLUMN_SETS = {
@@ -118,13 +119,16 @@ function whenText(at: string, today: string): string {
 
 /** The document's Rs as sent: one total per direction it has lines of. */
 function documentRs(document: AdjustmentDocument): string {
+  const texts = documentRsLines(document);
+  return texts.length > 0 ? texts.join(' · ') : '—';
+}
+function documentRsLines(document: AdjustmentDocument): string[] {
   const estimated = document.lines.some(line => line.value_estimated === true);
   const sides = DIRECTIONS.filter(direction => document.lines.some(line => line.direction === direction));
-  const texts = sides.flatMap(direction => {
+  return sides.flatMap(direction => {
     const text = rsText(direction === 'DOWN' ? document.total_down : document.total_up, estimated);
     return text === null ? [] : [sides.length > 1 ? `${direction === 'DOWN' ? '−' : '+'} ${text}` : text];
   });
-  return texts.length > 0 ? texts.join(' · ') : '—';
 }
 
 /** The first line's reason, and how many other reasons the document has ("+1 aur"). */
@@ -200,8 +204,8 @@ function AdjustmentsScreen() {
   const places = useMemo(() => placesFor(user, locations), [user, locations]);
   const reasons = useAdjustmentReasons(true);
 
-  // The cards are this month's whatever the filters; "Wajah ke hisab se" follows the filters (posted lines, so no "Halat").
-  const summaryKey = view === 'reasons' ? JSON.stringify({ ...filters, status: undefined }) : '{}';
+  // One rule: the cards and "Wajah ke hisab se" follow the page's filters in every view.
+  const summaryKey = key;
   const [summary, setSummary] = useState<SummaryLoad>({ status: 'loading' });
   const [refreshToken, setRefreshToken] = useState(0);
   useEffect(() => {
@@ -276,15 +280,19 @@ function AdjustmentsScreen() {
     switch (id) {
       case 'number':
         return (
-          <DataCell key={id} title={formatDateTime(row.created_at)}>
-            <button type="button" onClick={() => setOpened(row.id)} className="block max-w-full truncate text-left font-bold text-ink underline-offset-2 hover:underline">
+          <DataCell key={id} wrap className="py-1.5" title={formatDateTime(row.created_at)}>
+            <button type="button" onClick={() => setOpened(row.id)} className="block max-w-full text-left font-bold text-ink underline-offset-2 hover:underline">
               {row.number}
             </button>
             <span className="block text-[12px] text-ink-muted">{whenText(row.created_at, today)}</span>
           </DataCell>
         );
       case 'location':
-        return <DataCell key={id}>{row.location.name}</DataCell>;
+        return (
+          <DataCell key={id} wrap className="py-1.5">
+            {row.location.name}
+          </DataCell>
+        );
       case 'lines':
         return (
           <DataCell key={id} numeric>
@@ -305,10 +313,10 @@ function AdjustmentsScreen() {
         const reason = documentReason(row);
         const second = reason.more > 0 ? `+${reason.more} aur` : reason.note;
         return (
-          <DataCell key={id} title={second ? `${reason.name} · ${second}` : reason.name}>
-            <span className="block truncate">{reason.name}</span>
+          <DataCell key={id} wrap className="py-1.5">
+            <span className="block">{reason.name}</span>
             {second ? (
-              <span dir="auto" className="block truncate text-[12px] text-ink-muted">
+              <span dir="auto" className="block break-words text-[12px] text-ink-muted">
                 {second}
               </span>
             ) : null}
@@ -317,13 +325,19 @@ function AdjustmentsScreen() {
       }
       case 'value':
         return (
-          <DataCell key={id} numeric>
-            {documentRs(row)}
+          <DataCell key={id} numeric wrap className="py-1.5">
+            {documentRsLines(row).length > 0
+              ? documentRsLines(row).map(text => (
+                  <span key={text} className="block whitespace-nowrap">
+                    {text}
+                  </span>
+                ))
+              : '—'}
           </DataCell>
         );
       case 'by':
         return (
-          <DataCell key={id} title={row.created_by.name}>
+          <DataCell key={id} wrap className="py-1.5">
             {row.created_by.name}
           </DataCell>
         );
@@ -344,7 +358,7 @@ function AdjustmentsScreen() {
               ) : null}
             </span>
             {row.status === 'REJECTED' && row.decision ? (
-              <span dir="auto" className="block truncate text-[12px] text-ink-muted" title={row.decision.reason ?? undefined}>
+              <span dir="auto" className="block break-words text-[12px] text-ink-muted">
                 {row.decision.decided_by.name}
                 {row.decision.reason ? `: ${row.decision.reason}` : ''}
               </span>
@@ -360,15 +374,15 @@ function AdjustmentsScreen() {
     switch (id) {
       case 'item':
         return (
-          <DataCell key={id} title={`${row.item.name} · ${row.item.code}`}>
+          <DataCell key={id} wrap className="py-1.5">
             <span className="font-semibold">{row.item.name}</span> <span className="text-ink-muted">{row.item.code}</span>
           </DataCell>
         );
       case 'number':
         return (
-          <DataCell key={id} title={formatDateTime(row.at)}>
+          <DataCell key={id} wrap className="py-1.5" title={formatDateTime(row.at)}>
             {row.document ? (
-              <button type="button" onClick={() => setOpened(row.document!.id)} className="block max-w-full truncate text-left font-bold text-ink underline-offset-2 hover:underline">
+              <button type="button" onClick={() => setOpened(row.document!.id)} className="block max-w-full text-left font-bold text-ink underline-offset-2 hover:underline">
                 {row.document.number}
               </button>
             ) : (
@@ -378,7 +392,11 @@ function AdjustmentsScreen() {
           </DataCell>
         );
       case 'location':
-        return <DataCell key={id}>{row.location.name}</DataCell>;
+        return (
+          <DataCell key={id} wrap className="py-1.5">
+            {row.location.name}
+          </DataCell>
+        );
       case 'direction':
         return (
           <DataCell key={id}>
@@ -394,10 +412,10 @@ function AdjustmentsScreen() {
       case 'reason': {
         const name = row.reason?.name ?? row.reason_text ?? '—';
         return (
-          <DataCell key={id} title={row.note ? `${name} · ${row.note}` : name}>
-            <span className="block truncate">{name}</span>
+          <DataCell key={id} wrap className="py-1.5">
+            <span className="block">{name}</span>
             {row.note ? (
-              <span dir="auto" className="block truncate text-[12px] text-ink-muted">
+              <span dir="auto" className="block break-words text-[12px] text-ink-muted">
                 {row.note}
               </span>
             ) : null}
@@ -448,7 +466,7 @@ function AdjustmentsScreen() {
           <TableBody>
             {byReason.map(row => (
               <TableRow key={`${row.reason_id ?? 'old'}:${row.direction}`}>
-                <TableCell className="font-semibold">{row.reason_id === null ? `${row.name} (${OLD_ENTRY})` : row.name}</TableCell>
+                <TableCell className="font-semibold">{row.name}</TableCell>
                 <TableCell>
                   <DirectionTag direction={row.direction} />
                 </TableCell>
@@ -494,6 +512,8 @@ function AdjustmentsScreen() {
       );
   }
 
+  // The design's card names fit the page's starting dates (this month); other dates drop "Is mahine".
+  const thisMonth = fromDay === `${today.slice(0, 8)}01` && toDay === today;
   const tiles: SummaryTile[] | null = live
     ? [
         { id: 'pending', label: approver ? 'Aap ki OK ka intezar' : 'OK ka intezar', value: live.pending_count, note: 'stock abhi nahi badla' },
@@ -502,7 +522,7 @@ function AdjustmentsScreen() {
           const rs = rsText(side.value);
           return {
             id: direction,
-            label: direction === 'DOWN' ? 'Is mahine kam kiya' : 'Is mahine zyada kiya',
+            label: `${thisMonth ? 'Is mahine ' : ''}${direction === 'DOWN' ? 'kam' : 'zyada'} kiya`.replace(/^k|^z/, letter => letter.toUpperCase()),
             value: rs ?? side.lines,
             note: rs === null ? 'lines' : plural(side.lines, 'line', 'lines'),
           };
@@ -513,7 +533,7 @@ function AdjustmentsScreen() {
   const shownDocuments = documents.state.status === 'live' ? documents.state.rows : [];
   const shownLines = lines.state.status === 'live' ? lines.state.rows : [];
   const printRows = view === 'documents' ? shownDocuments.length : view === 'lines' ? shownLines.length : byReason.length;
-  const about = `${VIEWS.find(entry => entry.id === view)!.label} · ${fromDay || '…'} se ${toDay || '…'} tak${status && view !== 'reasons' ? ` · ${STATUS_CHIP[status].label}` : ''}`;
+  const about = `${VIEWS.find(entry => entry.id === view)!.label} · ${fromDay || '…'} se ${toDay || '…'} tak${status ? ` · ${STATUS_CHIP[status].label}` : ''}`;
   const rsColumn = <Row,>(text: (row: Row) => string): PrintColumn<Row>[] => (showCost ? [{ label: 'Rs', numeric: true, text }] : []);
   const printTable =
     view === 'documents' ? (
@@ -570,7 +590,7 @@ function AdjustmentsScreen() {
         description="Stock ki durusti, wajah ke saath. Har line stock ledger mein jati hai. Kharab maal Wastage mein jata hai, yahan nahi."
         actions={
           <>
-            <ReportActions disabled={printRows === 0 || Boolean(rangeError)} download={() => downloadAdjustmentsCsv(view, view === 'reasons' ? { ...filters, status: undefined } : filters)} print={{ title: 'Stock Adjustments', about, table: printTable }} />
+            <ReportActions disabled={printRows === 0 || Boolean(rangeError)} download={() => downloadAdjustmentsCsv(view, filters)} print={{ title: 'Stock Adjustments', about, table: printTable }} />
             {can('stock.adjust.reason.manage') ? (
               <Link to={ADJUSTMENT_REASONS_PATH} className={getButtonClassName({ variant: 'secondary', size: 'sm' })}>
                 Wajahein
@@ -592,12 +612,11 @@ function AdjustmentsScreen() {
         </p>
       ) : null}
       <PressedGroup label="Dikhayein" value={view} options={VIEWS} onChange={setView} />
-      <form aria-label="Filter" onSubmit={event => event.preventDefault()} className="grid grid-cols-2 items-start gap-3 md:grid-cols-3 xl:grid-cols-6">
+      {/* Above the table's sticky header (z-10 / z-20): the item suggestions open over the rows. */}
+      <form aria-label="Filter" onSubmit={event => event.preventDefault()} className="relative z-30 grid grid-cols-2 items-start gap-3 md:grid-cols-3 xl:grid-cols-6">
           <Select
             label="Halat"
-            disabled={view === 'reasons'}
-            hint={view === 'reasons' ? 'Sirf lage hue adjustments.' : undefined}
-            value={view === 'reasons' ? 'POSTED' : status}
+            value={status}
             options={[{ value: '', label: 'Sab' }, ...STATUSES.map(entry => ({ value: entry, label: STATUS_CHIP[entry].label }))]}
             onChange={event => setStatus(event.target.value as AdjustmentStatus | '')}
           />

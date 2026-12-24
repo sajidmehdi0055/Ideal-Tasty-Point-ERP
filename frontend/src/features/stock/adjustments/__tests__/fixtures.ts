@@ -17,7 +17,7 @@ export const R_COUNT_DOWN = reason('r-count-down', 'Ginti mein kam nikla', 'DOWN
 export const R_STAFF = reason('r-staff', 'Staff ka khana', 'DOWN', { used_count: 4 });
 export const R_RETURNED = reason('r-returned', 'Wapas aaya', 'UP', { used_count: 3 });
 export const R_FOUND = reason('r-found', 'Purana maal mil gaya', 'UP');
-export const R_OTHER = reason('r-other', 'Doosri wajah', 'BOTH', { note_required: true, used_count: 2 });
+export const R_OTHER = reason('r-other', 'Doosri wajah', 'BOTH', { note_required: true, used_count: 2, can_close: false });
 export const R_CLOSED = reason('r-closed', 'Owner ka istemal', 'DOWN', { active: false });
 /** `include_closed=true`. */
 export const ALL_REASONS = [R_COUNT_DOWN, R_STAFF, R_RETURNED, R_FOUND, R_OTHER, R_CLOSED];
@@ -93,7 +93,7 @@ export const SUMMARY: AdjustmentSummary = {
   by_reason: [
     { reason_id: R_COUNT_DOWN.id, name: R_COUNT_DOWN.name, direction: 'DOWN', lines: 6, quantity_by_unit: [{ unit: 'KG', quantity: '12.500000' }, { unit: 'LITER', quantity: '3.000000' }], value: '8140.00', previous_month_value: '6920.00' },
     { reason_id: R_RETURNED.id, name: R_RETURNED.name, direction: 'UP', lines: 3, quantity_by_unit: [{ unit: 'PCS', quantity: '6.000000' }], value: '1780.00', previous_month_value: null },
-    { reason_id: null, name: 'Spilled tin', direction: 'DOWN', lines: 1, quantity_by_unit: [], value: null, previous_month_value: null },
+    { reason_id: null, name: 'Purani entry', direction: 'DOWN', lines: 1, quantity_by_unit: [], value: null, previous_month_value: null },
   ],
 };
 export const SUMMARY_BARE: AdjustmentSummary = {
