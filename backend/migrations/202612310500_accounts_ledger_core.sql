@@ -1,6 +1,6 @@
 -- Up Migration
 -- Mahir parity slice 10.1, ledger core of the new Accounts module (docs/engineering/mahir-10.1-ledger-core-contract.md
--- 3, 4, 7; owner answers PKQ-190: chart of the design, July to June, the Owner approves what others write, the
+-- 3, 4, 7; owner answers PKQ-192: chart of the design, July to June, the Owner approves what others write, the
 -- Accountant sees the ledger, the Manager only his own entries). Additive: no POS, Inventory or Identity table or
 -- rule is changed, only read-only foreign keys to pos_customer, pos_rider, supplier_master and app_user are added,
 -- and role_permission gets the starting codes. No chart row is seeded here: POST /api/accounts/setup creates the
@@ -26,7 +26,7 @@ BEGIN
   RETURN u.role;
 END $$;
 
--- Q-7 (a), PKQ-190: an entry waits for the Owner unless an Owner wrote it. The (b) variant is "RETURN false".
+-- Q-7 (a), PKQ-192: an entry waits for the Owner unless an Owner wrote it. The (b) variant is "RETURN false".
 CREATE FUNCTION acc_needs_decision(p_role text) RETURNS boolean LANGUAGE sql IMMUTABLE
 RETURN p_role IS DISTINCT FROM 'OWNER';
 
@@ -641,7 +641,7 @@ BEGIN
   END LOOP;
 END $$;
 
--- 14. Permissions (contract 7 and its status block; PKQ-190). accounts.entry.approve and accounts.period.reopen are
+-- 14. Permissions (contract 7 and its status block; PKQ-192). accounts.entry.approve and accounts.period.reopen are
 --     Owner-only (never stored). accounts.chart.manage and accounts.period.lock start with the Owner only, and
 --     accounts.ledger.view is not given to the Manager (Q-16 a): the Owner may tick them for others.
 INSERT INTO role_permission (role, permission_code) VALUES

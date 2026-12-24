@@ -1,7 +1,7 @@
 # ADR-0027: Accounts module with a double-entry ledger
 
 Date: 2026-12-24
-Status: **Proposed** (Architect, Mahir parity slice 10.1). It rests on the owner's answers of 2026-12-24 (PKQ-190). The Master marks it Accepted when slice 10.1 merges.
+Status: **Proposed** (Architect, Mahir parity slice 10.1). It rests on the owner's answers of 2026-12-24 (PKQ-192). The Master marks it Accepted when slice 10.1 merges.
 Source: ERP-ROADMAP section 4a Phase 10; contract [mahir-10.1-ledger-core-contract.md](../engineering/mahir-10.1-ledger-core-contract.md).
 
 - **D-01** A new module `accounts` (`backend/src/accounts`, tables `acc_*`, routes `/api/accounts/*`) owns the chart of accounts, years, month locks and entries. Boundary record: contract section 1.

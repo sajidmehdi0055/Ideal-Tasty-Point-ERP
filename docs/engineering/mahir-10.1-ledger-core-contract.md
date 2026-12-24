@@ -1,6 +1,6 @@
 # Mahir parity slice 10.1 — Ledger core, and the posting rules for 10.3 / 10.4
 
-Status: **CONTRACT for the build of 10.1** (owner answers 2026-12-24, PKQ-190). Sections 5, 6 and 8 are the draft for 10.3 / 10.4.
+Status: **CONTRACT for the build of 10.1** (owner answers 2026-12-24, PKQ-192). Sections 5, 6 and 8 are the draft for 10.3 / 10.4.
 
 **Fixed for the build:** Q-1 (a) the chart of design screen 1; Q-2 (a) July to June; Q-7 (a) `needs_decision` = the writer is not an Owner; Q-8 (a) `ledger.view` to Owner and Accountant; Q-16 (a) the Manager sees only his own entries.
 - **Set-up:** the Owner gives the start date (first day of a month). The first year ends on the next 30 June; its months are created with it. The next year is 1 July to 30 June. No opening balances in 10.1 (10.2).

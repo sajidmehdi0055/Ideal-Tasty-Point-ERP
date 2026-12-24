@@ -9,7 +9,7 @@ import type {
 
 /** The caller's Idempotency-Key and the request hash. */
 export interface EntryRetry { key: string; hash: string }
-/** `own`: only the entries the caller wrote (no accounts.ledger.view; PKQ-190 Q-16 a). */
+/** `own`: only the entries the caller wrote (no accounts.ledger.view; PKQ-192 Q-16 a). */
 export interface EntryScope { own: boolean }
 export interface EntryPageQuery extends EntryFilters { limit: number; cursor?: [string, string] | undefined }
 export interface ServableEntryFile extends ServableFile { entry_number: string }

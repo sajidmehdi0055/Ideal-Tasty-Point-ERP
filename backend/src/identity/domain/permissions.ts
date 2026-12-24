@@ -232,7 +232,7 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = Object.freeze
   p('POS reports', 'pos.report.view', 'See and print the day-close report (sales, payments and cash, discounts / cancels / refunds, items, outstanding)'),
   p('Kitchen screens', 'kds.ticket.view', 'See department tickets (a department screen: only its own department)'),
   p('Kitchen screens', 'kds.ticket.ready', 'Mark tickets or lines Ready and take a Ready back'),
-  // Mahir 10.1 (mahir-10.1-ledger-core-contract.md 7; PKQ-190): the last two are Owner-only, never grantable.
+  // Mahir 10.1 (mahir-10.1-ledger-core-contract.md 7; PKQ-192): the last two are Owner-only, never grantable.
   p('Accounts', 'accounts.entry.record', 'Write an accounting entry (the Owner approves it) and ask for its reversal; see own entries'),
   p('Accounts', 'accounts.ledger.view', 'See all accounting entries, the ledger and the trial balance, with CSV (they show sales, profit and stock value)'),
   p('Accounts', 'accounts.chart.manage', 'Add, rename, renumber and switch off accounts'),
@@ -263,7 +263,7 @@ export function isOwnerManagerOnly(code: string): boolean {
 }
 
 /**
- * Mahir 10.1 (contract status block and 7; PKQ-190, Q-16 a): grantable codes the Manager does not start with. The Owner
+ * Mahir 10.1 (contract status block and 7; PKQ-192, Q-16 a): grantable codes the Manager does not start with. The Owner
  * may tick them for a role or a person. Seeded by no migration for MANAGER (202612310500 seeds only accounts.entry.record).
  */
 export const MANAGER_NOT_STARTING_CODES: ReadonlySet<string> = new Set(['accounts.ledger.view', 'accounts.chart.manage', 'accounts.period.lock']);
@@ -397,7 +397,7 @@ export const ACCOUNTANT_STARTING_CODES: readonly string[] = Object.freeze([
   'receipt.view', 'pos.report.view',
   // Mahir 4.4 Part B (contract 6; seeded by 202612310400).
   'supplier.price.view',
-  // Mahir 10.1 (contract 7, PKQ-190 Q-7 a, Q-8 a; seeded by 202612310500).
+  // Mahir 10.1 (contract 7, PKQ-192 Q-7 a, Q-8 a; seeded by 202612310500).
   'accounts.entry.record', 'accounts.ledger.view',
 ]);
 

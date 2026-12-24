@@ -472,7 +472,7 @@ describe('6. and 7. what the Cashier and the Accountant see', () => {
     expect((me.user ?? me).permissions).toEqual(['item.view', 'uom.view', 'brand.view', 'pack_variant.view', 'supplier.view', 'purchase.view', 'receipt.view',
       'supplier.payment.record', 'supplier.payment.view', 'supplier.payment.clear', 'supplier.payment.reverse', 'supplier.balance.total', 'supplier.balance.view',
       'supplier.price.view', 'location.view', 'pos.report.view',
-      // Mahir 10.1 (mahir-10.1-ledger-core-contract.md 7, PKQ-190 Q-7 a, Q-8 a).
+      // Mahir 10.1 (mahir-10.1-ledger-core-contract.md 7, PKQ-192 Q-7 a, Q-8 a).
       'accounts.entry.record', 'accounts.ledger.view']);
     const s = await supplier();
     const receipt = await receive(s, '4', { other_charges: '40' });

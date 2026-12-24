@@ -41,7 +41,7 @@ const found = <T>(value: T | null, notFound: () => AppError): T => {
 };
 const keyOf = (header: unknown) => idempotencyKeyOf(header as string | string[] | undefined);
 
-/** All entries with accounts.ledger.view; only his own with accounts.entry.record (PKQ-190 Q-16 a). */
+/** All entries with accounts.ledger.view; only his own with accounts.entry.record (PKQ-192 Q-16 a). */
 function entryReader(context: unknown): { auth: AuthContext; scope: EntryScope } {
   const auth = requireAnyPermission(context, [VIEW, RECORD]);
   return { auth, scope: { own: !hasPermission(auth, VIEW) } };

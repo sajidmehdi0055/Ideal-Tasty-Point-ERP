@@ -137,7 +137,7 @@ describe('requests (7)', () => {
     for (const bad of [{ state: 'OPEN' }, { kind: 'x' }, { limit: '0' }, { cursor: 'abc' }, { created_by: A1 }]) expect(entryListQuerySchema.safeParse(bad).success).toBe(false);
   });
 
-  it('PKQ-190 Q-2 (a): the first year ends on the next 30 June and is named by its two years', () => {
+  it('PKQ-192 Q-2 (a): the first year ends on the next 30 June and is named by its two years', () => {
     expect(['2027-01-01', '2026-07-01', '2026-12-01', '2027-06-01', '2027-07-01'].map(firstYearEnd))
       .toEqual(['2027-06-30', '2027-06-30', '2027-06-30', '2027-06-30', '2028-06-30']);
     expect(['2027-06-30', '2028-06-30', '2100-06-30', '2001-06-30'].map(yearName)).toEqual(['2026-27', '2027-28', '2099-00', '2000-01']);
@@ -267,7 +267,7 @@ describe('over HTTP without a database', () => {
     return { ...context, permissions: new Set([...context.permissions!, ...extra]) };
   };
 
-  it('the starting roles of contract 7 (PKQ-190): who holds which accounts code', () => {
+  it('the starting roles of contract 7 (PKQ-192): who holds which accounts code', () => {
     const accountsOf = (role: string) => defaultRolePermissions(role).filter(code => code.startsWith('accounts.'));
     expect(accountsOf('OWNER')).toEqual(['accounts.entry.record', 'accounts.ledger.view', 'accounts.chart.manage', 'accounts.period.lock', 'accounts.entry.approve', 'accounts.period.reopen']);
     expect(accountsOf('ACCOUNTANT')).toEqual(['accounts.entry.record', 'accounts.ledger.view']);

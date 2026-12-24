@@ -1,5 +1,5 @@
 /**
- * Mahir parity slice 10.1 (docs/engineering/mahir-10.1-ledger-core-contract.md 3, 3.1; PKQ-190 Q-1 a): the six fixed
+ * Mahir parity slice 10.1 (docs/engineering/mahir-10.1-ledger-core-contract.md 3, 3.1; PKQ-192 Q-1 a): the six fixed
  * groups, the system keys the posting rules use, and the chart that POST /api/accounts/setup creates once per branch.
  * Codes and names are those of the approved design (docs/design/mahir-10/Main.dc.html); the Owner may rename and
  * renumber every account afterwards. Banks and wallets are ordinary accounts: one "Bank" and one "JazzCash /

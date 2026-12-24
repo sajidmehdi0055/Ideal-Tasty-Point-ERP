@@ -58,7 +58,7 @@ export const monthLockSchema = z.object({}).strict();
 const sentence = requiredTextMax(500).refine(hasVisible, VISIBLE_MESSAGE);
 export const monthReopenSchema = z.object({ reason: sentence }).strict();
 
-/** PKQ-190 Q-2 (a): the financial year runs July to June, so the first year ends on the next 30 June. */
+/** PKQ-192 Q-2 (a): the financial year runs July to June, so the first year ends on the next 30 June. */
 export function firstYearEnd(startDate: string): string {
   const year = Number(startDate.slice(0, 4));
   return `${Number(startDate.slice(5, 7)) <= 6 ? year : year + 1}-06-30`;

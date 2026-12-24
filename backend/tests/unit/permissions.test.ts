@@ -53,7 +53,7 @@ const ADR_ORDER = [
   'accounts.entry.record', 'accounts.ledger.view', 'accounts.chart.manage', 'accounts.period.lock', 'accounts.entry.approve', 'accounts.period.reopen',
   'users.manage', 'data.import',
 ];
-/** Mahir 10.1 grantable codes (mahir-10.1-ledger-core-contract.md 7), in catalog order; the Manager starts with the first only (PKQ-190). */
+/** Mahir 10.1 grantable codes (mahir-10.1-ledger-core-contract.md 7), in catalog order; the Manager starts with the first only (PKQ-192). */
 const ACCOUNTS_CODES = ['accounts.entry.record', 'accounts.ledger.view', 'accounts.chart.manage', 'accounts.period.lock'];
 /** Mahir 4.4 grantable codes (mahir-4.4-supplier-ledger-contract.md 6), in catalog order. */
 const LEDGER_CODES = ['supplier.payment.record', 'supplier.payment.view', 'supplier.payment.clear', 'supplier.payment.reverse',
@@ -94,7 +94,7 @@ describe('permission catalog (ADR-0015)', () => {
 
   it('starting values: Owner all, Manager every grantable code but three of Accounts, Store Keeper its OQ-5 set, Kitchen its ADR-0019 D-02 set', () => {
     expect(defaultRolePermissions('OWNER')).toEqual(ALL_PERMISSION_CODES);
-    // Mahir 10.1 (contract status block, PKQ-190 Q-16 a): the Manager writes entries; ledger, chart and month lock start with the Owner only.
+    // Mahir 10.1 (contract status block, PKQ-192 Q-16 a): the Manager writes entries; ledger, chart and month lock start with the Owner only.
     expect(defaultRolePermissions('MANAGER')).toEqual(GRANTABLE_CODES.filter(code => !ACCOUNTS_CODES.slice(1).includes(code)));
     expect(defaultRolePermissions('MANAGER')).toEqual(MANAGER_STARTING_CODES);
     expect(defaultRolePermissions('MANAGER')).toContain('accounts.entry.record');
