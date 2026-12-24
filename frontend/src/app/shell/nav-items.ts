@@ -109,6 +109,8 @@ export const NAV_SECTIONS: NavSection[] = [
         icon: ClipboardListIcon,
         permissions: ['po.view'],
       },
+      // Mahir 4.4 Part C (contract 5): after Purchase Orders, same right.
+      { to: '/repeating-orders', label: 'Repeating orders', pending: false, icon: CalendarDaysIcon, permissions: ['po.view'] },
     ],
   },
   {

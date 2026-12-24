@@ -11,6 +11,9 @@ export interface PurchaseOrderRepository {
    * Throws AppError: 400 INVALID_REFERENCE (unknown supplier, pack variant not
    * matching item+brand), 400 INVALID_ORDER_DATE (future business date),
    * 409 SUPPLIER_INACTIVE / ITEM_INACTIVE / PACK_VARIANT_INACTIVE / BRAND_INACTIVE / UOM_INACTIVE.
+   * With `repeat_draft_id` (Mahir 4.4 Part C, D-8) the draft's CONFIRMED decision is written in the same transaction:
+   * 404 REPEAT_DRAFT_NOT_FOUND, 409 REPEAT_DRAFT_DECIDED (purchase_order_id) / REPEAT_DRAFT_NOT_OPEN,
+   * 400 REPEAT_DRAFT_SUPPLIER_MISMATCH; on any error no PO is saved.
    */
   create(input: PurchaseOrderInput, auth: AuthContext): Promise<PurchaseOrderView | null>;
   /**
