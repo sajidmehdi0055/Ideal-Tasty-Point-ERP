@@ -33,3 +33,36 @@ Answers, status codes, audit rows (events, details, count: exactly one per actio
 ## 5. Not in this part
 
 Part 2 (expired logins are never marked ended): needs a new end reason in the database, so a migration and the Architect; it follows after the migrations now waiting (4.4 C, 4.5, 9.1, 10.1) are numbered. Real phone push test. Per-person limits (after the trial).
+
+## 6. Build record (2026-12-24, Backend Engineer; not yet reviewed)
+
+Test file: `backend/tests/integration/mahir-7.4-identity-lock-order-postgres.test.ts`. Run on PostgreSQL 16.16 (the project targets 17).
+
+**Proven cycles (PostgreSQL deadlock reports of the reproduction).**
+
+- F-1: logout holds the `user_session` row (`FOR UPDATE`), then its `LOGOUT` row in `identity_audit` needs `KEY SHARE` on the person's `app_user` row (foreign key). `revoke-sessions`, `reset-password`, a deactivating edit and `sessions/:id/revoke` hold that `app_user` row `FOR UPDATE` and then wait for the session. A refresh that writes the log (reuse, grace) has the same shape.
+- F-2: the approver's password check is **not** in the cycle. The Inventory transaction that saves the payment holds `FOR SHARE` on the caller's `app_user` row (`readActor`, `inventory_actor_role`) and then needs `FOR SHARE` on the approving Owner's row (`inventory_actor_role` in the trigger of `supplier_payment_decision`). `reset-password` / `revoke-sessions` of the caller held every active Owner's row (`lockActiveOwnerIds`, added by 7.1) and then waited for the caller's row. An edit of the caller has had this shape since before 7.1.
+
+**Fix, and where it leaves section 2 point 2.** A new lock order cannot remove F-2: Identity cannot order another module's two locks. So:
+
+1. `lockUser` and `lockActiveOwnerIds` take `FOR NO KEY UPDATE` instead of `FOR UPDATE`: as strong against every other change of the row, but a foreign key that names the user no longer waits (F-1, and every audit row naming a user). Logout, refresh and the password checks are unchanged; no path got a new lock.
+2. The active Owners' rows are locked only to change an active Owner (the last-Owner rule). `reset-password`, `revoke-sessions`, `sessions/:id/revoke` and Allow / Block lock the person only; an edit reads the person without a lock, locks the Owners first only for an active Owner, and decides again with the Owners locked if the person became one meanwhile (at most two attempts, one audit row). So a change of a person holds no Owner's row while it waits for that person (F-2).
+3. A role write locks the people whose approval phones it may end `FOR SHARE` (was `KEY SHARE`), so a reset of such a person still runs before or after it (7.1's pair; forced test with two phones).
+
+No retry on 40P01 was added. The order is: active Owners (only for an Owner's change), the person, `custom_role`, `user_session`.
+
+**Every identity transaction.**
+
+| Transaction | State | Why |
+|---|---|---|
+| login / quick login (`openSession`), `changePassword` | in order | person, then sessions |
+| wrong password (`recordWrongPassword`), approver check (`verifyApprover`) | in order | the person only; the log row naming the caller no longer waits |
+| `logout` | fixed (1) | F-1 |
+| `refresh` (reuse, grace), `approvalPhone`, approval phone ended at use | fixed (1) | session, then a log row: same shape as F-1; refresh tested, the other two by reading |
+| `resetPassword`, `revokeSessions` | fixed (2) | F-2 |
+| `revokeSession`, `setUserOverrides` | fixed (2) | same shape as F-2, by reading; their 7.1 race tests pass |
+| `update` | fixed (2) | F-2 shape with an edit of the caller, tested |
+| `create`, `createOwnerAccount`, custom role create | in order | acting Owner `KEY SHARE`, role, insert |
+| built-in role write, custom role edit | changed (3) | people with phones `FOR SHARE`, role, sessions |
+
+**Left.** An edit of an active Owner still holds every active Owner's row; a write of another module made by one Owner that then locks a second Owner could cross it. Not reproduced; it needs another module or a database function. Other modules were not changed.
