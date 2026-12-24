@@ -29,7 +29,8 @@ const TONES = { action: 'bg-info-50 text-info-700', danger: 'bg-danger-50 text-d
 const ICON_TONES = { action: '', danger: 'text-danger-700', warning: 'text-warning-700' };
 const CHIP = 'flex min-h-11 items-center gap-2 rounded-[9px] border border-line-strong bg-canvas py-1.5 pl-2.5 pr-3.5 text-[13.5px] font-semibold leading-tight text-ink';
 
-function ChipRow({ title, note, chips }: { title: string; note: string; chips: Chip[] }) {
+/** On a phone the chips sit two a row; in the approvals an odd last chip takes the whole row (design 02-phone). */
+function ChipRow({ title, note, chips, fillLast = false }: { title: string; note: string; chips: Chip[]; fillLast?: boolean }) {
   return (
     <div className="flex flex-col gap-2.5 md:flex-row md:items-center">
       <div className="flex shrink-0 items-baseline justify-between gap-2 md:w-[168px] md:flex-col md:items-start md:gap-0">
@@ -47,7 +48,7 @@ function ChipRow({ title, note, chips }: { title: string; note: string; chips: C
             </>
           );
           return (
-            <li key={chip.key} className="flex last:odd:col-span-2 [&>*]:flex-1">
+            <li key={chip.key} className={`flex [&>*]:flex-1 ${fillLast ? 'last:odd:col-span-2' : ''}`}>
               <ScreenLink to={chip.to} className={`${CHIP} hover:bg-canvas-hover`} plain={CHIP}>
                 {body}
               </ScreenLink>
@@ -88,7 +89,7 @@ export function Alerts({ approvals, lateRiders, minusStock, lowStock }: {
   const total = waiting.reduce((sum, x) => sum + x.count, 0);
   return (
     <section className={`${CARD} flex flex-col gap-3 px-4 py-3.5 md:px-5`} aria-label="Kaam aur alerts">
-      {waiting.length > 0 ? <ChipRow title="Manzoori ke liye" note={`${total} kaam ruke hain`} chips={waiting} /> : null}
+      {waiting.length > 0 ? <ChipRow title="Manzoori ke liye" note={`${total} kaam ruke hain`} chips={waiting} fillLast /> : null}
       {waiting.length > 0 && alerts.length > 0 ? <div className="h-px bg-line" /> : null}
       {alerts.length > 0 ? <ChipRow title="Dhyan dein" note="Rider aur stock" chips={alerts} /> : null}
     </section>

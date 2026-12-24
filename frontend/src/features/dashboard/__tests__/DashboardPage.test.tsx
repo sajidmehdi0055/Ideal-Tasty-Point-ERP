@@ -35,7 +35,8 @@ function full(): Dashboard {
         { order_type: 'DINE_IN', orders: 50, amount: '90000.00', share: '48.8' },
         { order_type: 'TAKEAWAY', orders: 40, amount: '60000.00', share: '32.5' },
         { order_type: 'DELIVERY', orders: 22, amount: '34500.00', share: '18.7' },
-        { order_type: 'PICKUP', orders: 0, amount: '0.00', share: '0.0' },
+        { order_type: 'MARKET_DELIVERY', orders: 0, amount: '0.00', share: '0.0' },
+        { order_type: 'CAR_SERVICE', orders: 0, amount: '0.00', share: '0.0' },
       ],
       payments: [{ kind: 'CASH', amount: '150000.00', share: '81.3' }, { kind: 'WITH_RIDER', amount: '34500.00', share: '18.7' }],
       not_paid: { count: 4, amount: '5200.00' },
@@ -110,6 +111,9 @@ describe('DASH-1 dashboard screen', () => {
       expect(screen.getByRole('heading', { name: title })).toBeInTheDocument();
     }
     expect(page).toHaveTextContent('4 orders ka bill baqi hai');
+    // An order type the day never used has no row.
+    expect(screen.queryByRole('cell', { name: 'Car Service' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('cell', { name: 'Market Delivery' })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: /2\s*Discount/ })).toHaveAttribute('href', '/pos/approvals');
     // A zero alert has no chip; "Regular" is not written behind an item name.
     expect(screen.queryByText('Kam stock')).not.toBeInTheDocument();

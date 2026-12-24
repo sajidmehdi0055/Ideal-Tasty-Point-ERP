@@ -1,4 +1,5 @@
 import { apiClient } from '../../lib/api-client';
+import type { OrderType } from '../pos/order-types';
 import type { Money } from '../pos/types';
 
 /** DASH-1 (docs/engineering/dash-1-contract.md 5). A part the caller may not see has no key. */
@@ -15,7 +16,7 @@ export interface Sales extends Totals {
   cancellations: CountAmount;
   refunds: CountAmount;
   hours: { hour: number; amount: Money; previous: Money | null }[];
-  by_order_type: { order_type: 'DINE_IN' | 'TAKEAWAY' | 'DELIVERY' | 'PICKUP'; orders: number; amount: Money; share: string | null }[];
+  by_order_type: { order_type: OrderType; orders: number; amount: Money; share: string | null }[];
   payments: { kind: PaymentKind; amount: Money; share: string | null }[];
   not_paid: CountAmount;
   top_items: { name: string; size_name: string; quantity: number; amount: Money }[];

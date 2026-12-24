@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { paisaOf, sumMoney } from '../pos/money';
+import { ORDER_TYPE_LABELS, type OrderType } from '../pos/order-types';
 import type { PaymentKind, Sales } from './api';
 import { amount, rupees } from './format';
 import { CARD, CardHead, MUTED, RIGHT, ShareBar, TABLE } from './parts';
 
 /** DASH-1: order types, how the money came, what is in progress and the items sold the most. */
-const ORDER_TYPES = { DINE_IN: 'Dine-in', TAKEAWAY: 'Takeaway', DELIVERY: 'Delivery', PICKUP: 'Pickup' } as const;
+const USUAL_TYPES: readonly OrderType[] = ['DINE_IN', 'TAKEAWAY', 'DELIVERY'];
 const PAYMENTS: Record<PaymentKind, string> = {
   CASH: 'Cash', CARD: 'Card', BANK: 'Bank / JazzCash', CREDIT: 'Udhaar', WITH_RIDER: 'Rider ke paas',
   WRITTEN_OFF: 'Rider write-off', CANCELLED_LATER: 'Baad mein cancel', EARLIER_ORDERS: 'Pichle dinon ke orders',
@@ -13,7 +14,7 @@ const PAYMENTS: Record<PaymentKind, string> = {
 
 export function OrderTypes({ sales }: { sales: Sales }) {
   // A type the business does not use today (no order, no money) is left out, except the three usual ones.
-  const rows = sales.by_order_type.filter(x => x.order_type !== 'PICKUP' || x.orders > 0 || paisaOf(x.amount) !== 0n);
+  const rows = sales.by_order_type.filter(x => USUAL_TYPES.includes(x.order_type) || x.orders > 0 || paisaOf(x.amount) !== 0n);
   return (
     <section className={CARD}>
       <CardHead title="Order type se" />
@@ -24,7 +25,7 @@ export function OrderTypes({ sales }: { sales: Sales }) {
         <tbody>
           {rows.map(x => (
             <tr key={x.order_type}>
-              <td>{ORDER_TYPES[x.order_type]}</td>
+              <td>{ORDER_TYPE_LABELS[x.order_type]}</td>
               <td className={RIGHT}>{x.orders.toLocaleString('en-US')}</td>
               <td className={RIGHT}>{amount(x.amount)}</td>
               <td><ShareBar share={x.share} /></td>
