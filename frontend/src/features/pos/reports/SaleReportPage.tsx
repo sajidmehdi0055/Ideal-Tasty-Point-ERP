@@ -70,7 +70,9 @@ function SaleReportScreen({ search }: { search: string }) {
               onClick={() => {
                 setBy(option.value);
                 // The choice is kept in the address, so that Back from a month's days returns to "Mahina".
-                window.history.replaceState(window.history.state, '', `${window.location.pathname}?by=${option.value}`);
+                const address = new URLSearchParams(window.location.search);
+                address.set('by', option.value);
+                window.history.replaceState(window.history.state, '', `${window.location.pathname}?${address.toString()}`);
               }}
               className={`h-11 rounded-control px-[18px] font-bold outline-none focus-visible:ring-2 focus-visible:ring-primary-500 ${by === option.value ? 'bg-primary-600 text-white' : 'border border-line bg-canvas-muted text-ink-secondary hover:bg-canvas-hover'}`}
             >
