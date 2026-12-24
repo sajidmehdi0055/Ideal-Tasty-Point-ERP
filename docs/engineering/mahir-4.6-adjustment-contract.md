@@ -9,7 +9,7 @@ Status: CONTRACT for the build. Date 2026-12-24. Branch `feat/mahir-4.6-adjustme
 3. **Counts at once**: the writer holds `stock.adjust` and is an Owner or Manager login → document, one ledger `ADJUSTMENT` row per line and the decision in one transaction. **Otherwise** (holds `stock.adjust.request`) the document waits; stock does not change until an Owner / Manager holding `stock.adjust` approves; reject needs a reason (3 … 200). Decided once.
 4. **Lists** (page "Stock Adjustments"): per document, per item, summary per reason; filters state, location, reason, item, dates; cards (waiting for OK, this month down / up); CSV; print = browser print of the list.
 5. **Ledger dialog** (single item): reason picker + note; calls the new create with one line.
-6. **Notification** `stock.adjustment.approval_needed` to Owner / Manager logins holding `stock.adjust` (Open only), resolved on decision (5.5 pattern; entity type `STOCK_ADJUSTMENT`).
+6. **Notification** `stock.adjustment_approval_needed` to Owner / Manager logins holding `stock.adjust` (Open only), resolved on decision by `stock.adjustment_approval_resolved` (5.5 pattern; entity type `STOCK_ADJUSTMENT`).
 
 ## 2. Not touched
 
@@ -100,3 +100,14 @@ Upgrade from main with stock, an old free-text `ADJUSTMENT` row and users of two
 - **Backend:** `backend/src/inventory/{api,application,domain,persistence}/stock-adjustment*`, the old route's mapping in `stock-service.ts` / `pg-stock-repository.ts`, `movements` read, `identity/domain/permissions.ts`, notification template + lock-screen text, reference docs, backend tests.
 - **Frontend:** `frontend/src/features/stock/adjustments/**` (list, new, detail / approve, reasons settings), `stock/ledger/AdjustStockDialog.tsx`, navigation, permission labels, tests. Not the backend.
 - Nobody edits `CURRENT-HANDOFF.md` on this branch. A migration change after this commit goes back to the Architect.
+
+## 12. Review fixes
+
+Changes made after the reviews; where a line above says otherwise, this section holds.
+
+- **Posting:** a posting accepts only a ledger movement written in its own transaction. An older movement is refused (`ADJUSTMENT_POSTING_OLD_MOVEMENT`), and so is a stock count's movement (`ADJUSTMENT_POSTING_COUNT_MOVEMENT`).
+- **Down migration:** it also refuses when a role holds one of the new permission codes beyond the three seeded ticks (`stock.adjust.request` for Manager, Store Keeper and Kitchen).
+- **Approval notification:** it goes only to logins whose base role is Owner or Manager (and that hold `stock.adjust`). A login of another base role that was given `stock.adjust` by hand does not get it.
+- **Reason "Doosri wajah" (seed `OTHER`):** it cannot be closed. The API answers 409 `ADJUSTMENT_REASON_OTHER_FIXED`; its row carries `can_close: false`.
+- **Summary:** the three cards and the rows per reason follow the page's filters (`status`, `location_id`, `reason_id`, `item_id`, `date_from`, `date_to`). Without dates it is the current month; the answer says which dates were used in the field `period`.
+- **Documents CSV** (`export.csv?view=documents`): the column `value_estimated` says whether the Rs figure is an estimate (a waiting or rejected document, today's cost) or the stored figure of a posted one.
