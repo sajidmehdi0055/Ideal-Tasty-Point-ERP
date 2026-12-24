@@ -1,13 +1,13 @@
 # Cleanup after the health check of 2026-12-24: contract and record
 
-Owner approval: PKQ-194 (2026-12-24). Branch `fix/health-check-cleanup` from main 2535c3d. Findings: Project doc `claude/HEALTH-CHECK-2026-12-24.md`; brief `claude/CLEANUP-HEALTH-CHECK-BRIEF.md`. Fixes and one place for duplicated helpers only: **no feature, no migration, no new dependency, no new permission, no API shape change.**
+Owner approval: PKQ-194 (2026-12-24). Branch `fix/health-check-cleanup` from main 2535c3d; main 601117a (4.4 Part C) merged in before the review. Findings: Project doc `claude/HEALTH-CHECK-2026-12-24.md`; brief `claude/CLEANUP-HEALTH-CHECK-BRIEF.md`. Fixes and one place for duplicated helpers only: **no feature, no migration, no new dependency, no new permission, no API shape change.**
 
 ## 1. What changed
 
 | Row | Change | Where |
 |---|---|---|
 | 1 | Purchase bills list and receipt detail: when the cheque given at receiving bounced, the badge "Us waqt poora / kuch diya" is no longer green (neutral); the red chip "Cheque bounce" was already there (4.4 contract 5). No API change: `payment_status` keeps meaning "what was given at receiving"; the supplier ledger stays the one source of the balance | `frontend/.../receiving/ReceiptDetailDialog.tsx` (`PaymentStatusBadge`) |
-| 2 | Supplier payment `note` follows the `plainText` rule (hidden and text-reversing characters refused, 1 … 500 characters as the database counts them). The same hole was in the other free texts of the supplier ledger and the price list, which shared one rule (`sentence`): reversal / decision / cheque / correction `reason`, opening-balance `note`, price `note`. All use `sentenceOf(field)` now. `sentence` stays exported | `backend/src/inventory/domain/supplier-ledger.ts`, `supplier-price.ts` |
+| 2 | Supplier payment `note` follows the `plainText` rule (hidden and text-reversing characters refused, 1 … 500 characters as the database counts them). The same hole was in the other free texts of the supplier ledger and the price list, which shared one rule (`sentence`): reversal / decision / cheque / correction `reason`, opening-balance `note`, price `note`. All use `sentenceOf(field)` now, and so do the two reasons of the repeating order (4.4 Part C, merged in from main 601117a). `sentence` stays exported | `backend/src/inventory/domain/supplier-ledger.ts`, `supplier-price.ts`, `repeat-order.ts` |
 | 3 | Recipe cost: line costs, known total, batch total and batch unit cost are computed in exact cents (bigint), no floating point; new `batchCostCents` (unit = total ÷ output, half away from zero) | `backend/src/inventory/persistence/recipe-sql.ts`, `domain/recipe.ts` |
 | 4 | `centsText` is the shared money helper: a negative value prints "-1.50" (was "-1.-50") | `backend/src/inventory/domain/wastage.ts` |
 | 3, 4, 6 | One money-text helper `backend/src/platform/text/money.ts` (`paisa`, `signedPaisa`, `money`). `pos/domain/schemas.ts` (`paisa`), `pos/domain/bill-math.ts` (`money`, `signedPaisa`) re-export it; `pos/domain/sales-report.ts` and `inventory/application/stock-report-service.ts` lost their private copies | as named |
