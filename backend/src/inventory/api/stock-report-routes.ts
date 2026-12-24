@@ -24,6 +24,10 @@ export function registerStockReportRoutes(app: FastifyInstance, service: StockRe
   app.get(`${BASE}/ingredient-where-used`, async request => service.ingredientWhereUsed(requireAuthenticated(await authProvider(request)), request.query));
   app.get(`${BASE}/ingredient-where-used/export.csv`, async (request, reply) =>
     sendCsv(reply, await service.ingredientWhereUsedCsv(requireAuthenticated(await authProvider(request)), request.query)));
+  // Mahir 6.7 (docs/engineering/mahir-6.7-purchase-reports-contract.md 2).
+  app.get(`${BASE}/purchases`, async request => service.purchaseReport(requireAuthenticated(await authProvider(request)), request.query));
+  app.get(`${BASE}/purchases/export.csv`, async (request, reply) =>
+    sendCsv(reply, await service.purchaseReportCsv(requireAuthenticated(await authProvider(request)), request.query)));
   app.get(`${BASE}/cost-history`, async (request, reply) =>
     sendPage(reply, await service.costHistory(requireAuthenticated(await authProvider(request)), request.query)));
   app.get(`${BASE}/cost-history/export.csv`, async (request, reply) =>

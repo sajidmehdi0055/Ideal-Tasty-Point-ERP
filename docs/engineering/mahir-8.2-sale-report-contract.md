@@ -1,6 +1,6 @@
 # Mahir 8.2 — Sale report and Bill wise: build contract
 
-Module: POS reports. Screen list: [8-sales-reports.md](../requirements/mahir-parity/8-sales-reports.md), slice 8.2. Design approved by the owner 2026-12-24 (PKQ-180): `docs/design/mahir-8.2/*.dc.html`. Branch `feat/mahir-8.2-sales-lists`. Display-only slice (AGENTS.md lean rules): one builder, one combined QA + Security reviewer. Rules D-1 to D-8 of the [8.1 contract](mahir-8.1-z-report-contract.md) hold here too.
+Module: POS reports. Screen list: [8-sales-reports.md](../requirements/mahir-parity/8-sales-reports.md), slice 8.2. Design approved by the owner 2026-12-24 (PKQ-186): `docs/design/mahir-8.2/*.dc.html`. Branch `feat/mahir-8.2-sales-lists`. Display-only slice (AGENTS.md lean rules): one builder, one combined QA + Security reviewer. Rules D-1 to D-8 of the [8.1 contract](mahir-8.1-z-report-contract.md) hold here too.
 
 ## 1. Built
 
@@ -14,7 +14,7 @@ Module: POS reports. Screen list: [8-sales-reports.md](../requirements/mahir-par
 - **S-1 Figures.** Orders, items (net of cancellations), discount, delivery, tax, sale, average: the day report's sales statement (`R1_sales`), never a second formula. If it must run over many days at once, its text is derived from that one constant, not copied. "Not received" = money with riders at the end of the range, as in the Z-report.
 - **S-2 Money columns:** cash; card / online / bank together; credit; the rest of the payment table of 8.1 D-4 as "Baqi", plus its extra rows (written off, cancelled later, earlier days' orders) when present, named, so that every line adds up to its sale. For days and months each line stands for its own day or month; a line may show earlier days' orders separately.
 - **S-3 Shift and cashier:** the bills paid in that shift (8.1 D-3), and one line for what belongs to no shift. The total equals the total by day.
-- **S-4 Month** = the business days whose date lies in it; at most 12 months (PKQ-180). Daily average = sale ÷ business days held. All other choices: at most 31 days.
+- **S-4 Month** = the business days whose date lies in it; at most 12 months (PKQ-186). Daily average = sale ÷ business days held. All other choices: at most 31 days.
 - **S-5 Order type filter** applies to every column, payments included.
 - **S-6 Bill wise** = paid bills whose bill belongs to the business days of the range: number, paid time, order token, type, cashier of the shift, how paid (a split names each part), items, discount, delivery, tax, total. Filters: range, order type, method, cashier, bill or order number. No customer name, phone or address anywhere, CSV included.
 - **S-7 Equalities:** Bill wise's total = the sum of the bills; by day it differs from the sale only by "Baqi" and the named extra rows.
