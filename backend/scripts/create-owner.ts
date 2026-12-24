@@ -91,6 +91,8 @@ async function main(): Promise<number> {
       username, display_name: displayName, branch_id: branch, password,
     }, minLength.data, new Date());
     console.log(`Owner "${owner.username}" (${owner.display_name}, branch ${owner.branch_id}) was created. Sign in with this username and password.`);
+    // Mahir 9.4 (contract 4): a fresh install had no branch to seed when the migration ran. A branch with levels is left alone.
+    await pool.query('SELECT pos_seed_customer_levels($1)', [owner.branch_id]);
     return 0;
   } catch (error) {
     if (error instanceof AppError) {

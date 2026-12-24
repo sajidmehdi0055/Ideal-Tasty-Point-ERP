@@ -94,6 +94,8 @@ const REQUIRES: Readonly<Record<string, readonly string[]>> = {
   'pos.credit.approve': ['customer.view'],
   'customer.credit.manage': ['customer.view'],
   'customer.credit.collect': ['customer.view', 'pos.shift.own'],
+  // Mahir 9.4 (mahir-9.4-groups-levels-contract.md 5).
+  'customer.export': ['customer.credit.manage'],
   // POS-4 (docs/engineering/pos-4-contract.md 4.1).
   'pos.day.close.override': ['pos.day.manage'],
   'pos.rider.view': ['pos.order.view'],
@@ -210,6 +212,8 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = Object.freeze
   p('Customers and credit', 'customer.view', 'Find customers; see their outstanding, limit and ledger'),
   p('Customers and credit', 'customer.credit.manage', 'Add and edit customers, credit allowed and limit, enter the opening balance, approve or remove a blacklist'),
   p('Customers and credit', 'customer.credit.collect', "Receive a credit customer's payment at the counter (into my own shift)"),
+  // Mahir 9.4 (contract 5): every phone number at once; seeded to no role, an Owner ticks it.
+  p('Customers and credit', 'customer.export', 'Take out the customer list as a file, with every phone number'),
   // POS-5 (docs/engineering/pos-5-contract.md 4.1): after "Customers and credit".
   p('POS approvals', 'pos.discount.request', 'Ask for a discount on an unpaid order (an Owner or Manager approves)'),
   p('POS approvals', 'pos.discount.approve', 'Give a discount directly (with a reason) and approve or reject discount requests'),
@@ -240,6 +244,8 @@ export type PermissionCode = string;
 export const ALL_PERMISSION_CODES: readonly string[] = Object.freeze(PERMISSION_CATALOG.map(d => d.code));
 export const OWNER_ONLY_CODES: ReadonlySet<string> = new Set(PERMISSION_CATALOG.filter(d => d.owner_only).map(d => d.code));
 export const GRANTABLE_CODES: readonly string[] = Object.freeze(ALL_PERMISSION_CODES.filter(code => !OWNER_ONLY_CODES.has(code)));
+/** Grantable codes that no role starts with, also not the Manager (Mahir 9.4, contract 5): an Owner ticks them for a role or a person. */
+export const UNSEEDED_CODES: ReadonlySet<string> = new Set(['customer.export']);
 const KNOWN_CODES: ReadonlySet<string> = new Set(ALL_PERMISSION_CODES);
 
 /**
@@ -394,14 +400,14 @@ export function isStationCode(code: string): boolean {
 
 /**
  * Starting values (ADR-0015, ADR-0019): Owner everything, Manager every
- * grantable code, Store Keeper STORE_KEEPER_STARTING_CODES (OQ-5), Kitchen
+ * grantable code but UNSEEDED_CODES, Store Keeper STORE_KEEPER_STARTING_CODES (OQ-5), Kitchen
  * KITCHEN_STARTING_CODES, Cashier CASHIER_STARTING_CODES, Accountant ACCOUNTANT_STARTING_CODES (Mahir 4.4), Station
  * STATION_STARTING_CODES (POS-2); the retired PURCHASER role none. Never applied implicitly at request time
  * (contexts without permissions get none); tests use it explicitly to build contexts.
  */
 export function defaultRolePermissions(role: string): readonly string[] {
   if (role === 'OWNER') return ALL_PERMISSION_CODES;
-  if (role === 'MANAGER') return closeUnderRequirements(GRANTABLE_CODES);
+  if (role === 'MANAGER') return closeUnderRequirements(GRANTABLE_CODES.filter(code => !UNSEEDED_CODES.has(code)));
   if (role === 'KITCHEN') return closeUnderRequirements(KITCHEN_STARTING_CODES);
   if (role === 'STORE_KEEPER') return closeUnderRequirements(STORE_KEEPER_STARTING_CODES);
   if (role === 'CASHIER') return closeUnderRequirements(CASHIER_STARTING_CODES);

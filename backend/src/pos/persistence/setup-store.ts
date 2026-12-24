@@ -11,7 +11,7 @@ import type {
   CategoryCreate, CategoryOrder, CategoryPatch, SetupCreate, SetupKind, SetupListQuery, SetupPatch,
 } from '../domain/schemas.js';
 import type {
-  CategoryOrderResult, CategoryRow, DepartmentRow, LinkSizesResult, ReadyNoteRow, SetupRow, VariantRow, Versioned,
+  CategoryOrderResult, CategoryRow, CustomerGroupRow, DepartmentRow, LinkSizesResult, ReadyNoteRow, SetupRow, VariantRow, Versioned,
 } from '../domain/types.js';
 import { appendMenuAudit } from './menu-audit.js';
 import { menuWrite, setupWrite, Unchanged } from './menu-write.js';
@@ -21,7 +21,7 @@ type Db = Pick<PoolClient, 'query'>;
 
 const TABLE: Record<SetupKind, string> = {
   DEPARTMENT: 'pos_department', COUNTER: 'pos_counter', TABLE: 'pos_table', WAITER: 'pos_waiter', READY_NOTE: 'pos_ready_note',
-  VARIANT: 'menu_variant',
+  VARIANT: 'menu_variant', CUSTOMER_GROUP: 'pos_customer_group',
 };
 /** Mahir parity 1.5 (contract 3, 5.1) and 3.1 (D-1): the kinds with an Urdu text (`name_ur`). */
 const withUrdu = (kind: SetupKind) => kind === 'READY_NOTE' || kind === 'VARIANT';
@@ -38,6 +38,7 @@ const notFound: Record<SetupKind, () => AppError> = {
   WAITER: () => waiterNotFound(),
   READY_NOTE: () => new AppError(404, 'POS_READY_NOTE_NOT_FOUND', 'Ready note not found'),
   VARIANT: () => variantNotFound(),
+  CUSTOMER_GROUP: () => new AppError(404, 'CUSTOMER_GROUP_NOT_FOUND', 'Customer group not found'),
 };
 const duplicate: Record<SetupKind, (existingId: string) => AppError> = {
   DEPARTMENT: existing_id => new AppError(409, 'DUPLICATE_DEPARTMENT_NAME', 'A department with this name already exists', { existing_id }),
@@ -46,6 +47,7 @@ const duplicate: Record<SetupKind, (existingId: string) => AppError> = {
   WAITER: existing_id => new AppError(409, 'DUPLICATE_WAITER_NAME', 'A waiter with this name already exists', { existing_id }),
   READY_NOTE: existing_id => new AppError(409, 'DUPLICATE_READY_NOTE_NAME', 'A ready note with this text already exists', { existing_id }),
   VARIANT: existing_id => new AppError(409, 'DUPLICATE_VARIANT_NAME', 'A variant with this name already exists', { existing_id }),
+  CUSTOMER_GROUP: existing_id => new AppError(409, 'DUPLICATE_CUSTOMER_GROUP_NAME', 'A customer group with this name already exists', { existing_id }),
 };
 /** Mahir 3.1 (D-1): an unknown or another branch's variant (setup and size link). */
 const variantNotFound = () => new AppError(404, 'MENU_VARIANT_NOT_FOUND', 'Variant not found');
@@ -72,7 +74,7 @@ export const categoryNotFound = () => new AppError(404, 'MENU_CATEGORY_NOT_FOUND
 interface SetupDbRow {
   id: string; name: string; sort_order: number; active: boolean; created_at: Date; updated_at: Date; sort_name: string;
   active_item_count?: number; name_ur?: string | null; stock_location_id?: string | null;
-  letter?: string | null; items_using?: number; color?: CategoryRow['color']; timing?: SellTiming | null;
+  letter?: string | null; items_using?: number; color?: CategoryRow['color']; customer_count?: number; timing?: SellTiming | null;
 }
 
 const setupColumns = (kind: SetupKind) => `t.id, t.name, t.sort_order, t.active, t.created_at, t.updated_at, lower(t.name) AS sort_name${
@@ -80,11 +82,13 @@ const setupColumns = (kind: SetupKind) => `t.id, t.name, t.sort_order, t.active,
   withUrdu(kind) ? ', t.name_ur' : ''}${
   // Mahir 3.1 (D-5): items using = active items (never deals) with an active size linked to the variant.
   kind === 'VARIANT' ? `, t.letter, (SELECT count(DISTINCT s.menu_item_id)::int FROM menu_item_size s JOIN menu_item i ON i.id = s.menu_item_id
-    WHERE s.variant_id = t.id AND s.active AND i.active AND i.kind = 'ITEM') AS items_using` : ''}`;
+    WHERE s.variant_id = t.id AND s.active AND i.active AND i.kind = 'ITEM') AS items_using` : ''}${
+  // Mahir 9.4 (G-2): how many customers have the group, said before it is switched off.
+  kind === 'CUSTOMER_GROUP' ? ', (SELECT count(*)::int FROM pos_customer c WHERE c.branch_id = t.branch_id AND c.group_id = t.id) AS customer_count' : ''}`;
 const CATEGORY_COLUMNS = `t.id, t.name, t.name_ur, t.sort_order, t.active, t.color, ${timingJson('t')} AS timing, t.created_at, t.updated_at,
   lower(t.name) AS sort_name, (SELECT count(*)::int FROM menu_item i WHERE i.category_id = t.id AND i.active) AS active_item_count`;
 
-function toSetupRow(row: SetupDbRow): SetupRow | DepartmentRow | ReadyNoteRow | VariantRow {
+function toSetupRow(row: SetupDbRow): SetupRow | DepartmentRow | ReadyNoteRow | VariantRow | CustomerGroupRow {
   // Mahir 3.1 (D-1, D-5): a variant carries its Urdu name, letter and items-using count.
   if (row.letter !== undefined) {
     return {
@@ -103,6 +107,7 @@ function toSetupRow(row: SetupDbRow): SetupRow | DepartmentRow | ReadyNoteRow | 
     id: row.id, name: row.name, sort_order: row.sort_order, active: row.active,
     created_at: row.created_at.toISOString(), updated_at: row.updated_at.toISOString(),
   };
+  if (row.customer_count !== undefined) return { ...base, customer_count: row.customer_count };
   return row.active_item_count === undefined ? base
     : { ...base, active_item_count: row.active_item_count, stock_location_id: row.stock_location_id ?? null };
 }

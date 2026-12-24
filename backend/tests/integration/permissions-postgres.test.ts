@@ -5,7 +5,7 @@ import { buildApp } from '../../src/app.js';
 import type { AuthContext } from '../../src/auth/context.js';
 import type { IdentityConfig } from '../../src/identity/config.js';
 import { createOwnerAccount } from '../../src/identity/application/user-service.js';
-import { ALL_PERMISSION_CODES, GRANTABLE_CODES, STORE_KEEPER_STARTING_CODES } from '../../src/identity/domain/permissions.js';
+import { ALL_PERMISSION_CODES, defaultRolePermissions, STORE_KEEPER_STARTING_CODES } from '../../src/identity/domain/permissions.js';
 import { PgIdentityRepository } from '../../src/identity/persistence/pg-identity-repository.js';
 import { PgItemRepository } from '../../src/inventory/persistence/pg-item-repository.js';
 import { PgUomRepository } from '../../src/inventory/persistence/pg-uom-repository.js';
@@ -91,11 +91,11 @@ describe('Identity 1B: permission matrix (real PostgreSQL)', () => {
 
   it('seeds MANAGER with every grantable code and STORE_KEEPER with its ADR-0019 OQ-5 set (S2 demand codes + S3 count codes)', async () => {
     const rows = (await admin.query('SELECT role, permission_code, granted_by FROM role_permission ORDER BY role, permission_code')).rows;
-    expect(rows.filter(r => r.role === 'MANAGER').map(r => r.permission_code)).toEqual([...GRANTABLE_CODES].sort());
+    expect(rows.filter(r => r.role === 'MANAGER').map(r => r.permission_code)).toEqual([...defaultRolePermissions('MANAGER')].sort());
     expect(rows.filter(r => r.role === 'STORE_KEEPER').map(r => r.permission_code)).toEqual([...STORE_KEEPER_STARTING_CODES].sort());
     expect(rows.every(r => r.granted_by === null)).toBe(true);
     const matrix = await app.inject({ method: 'GET', url: '/api/permissions', headers: await ownerAuth() });
-    expect(matrix.json().roles.MANAGER).toEqual([...GRANTABLE_CODES]);
+    expect(matrix.json().roles.MANAGER).toEqual([...defaultRolePermissions('MANAGER')]);
     expect((await login('first.owner', OWNER_PASSWORD)).user.permissions).toHaveLength(ALL_PERMISSION_CODES.length);
   });
 

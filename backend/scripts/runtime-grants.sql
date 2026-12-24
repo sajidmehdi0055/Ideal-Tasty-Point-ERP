@@ -657,3 +657,12 @@ GRANT INSERT (id, version_id, branch_id, line_no, pack_variant_id, quantity, rat
 GRANT INSERT (id, branch_id, repeat_order_id) ON repeat_order_draft TO :"runtime_role";
 GRANT INSERT (draft_id, branch_id, decision, purchase_order_id, reason, created_by) ON repeat_order_draft_decision TO :"runtime_role";
 GRANT EXECUTE ON FUNCTION inventory_make_repeat_drafts(text), inventory_repeat_order_block(uuid, date) TO :"runtime_role";
+
+-- Mahir parity slice 9.4 (migration 202612310620_pos_customer_groups_levels, docs/engineering/mahir-9.4-groups-levels-contract.md 4).
+-- Setup lists: switched off, never deleted. created_at, updated_at are stamped by triggers (no grant). The seed function
+-- pos_seed_customer_levels() belongs to the migration owner only. No DELETE or TRUNCATE.
+GRANT SELECT ON pos_customer_group, pos_customer_level TO :"runtime_role";
+GRANT INSERT (id, branch_id, name, sort_order), UPDATE (name, sort_order, active) ON pos_customer_group TO :"runtime_role";
+GRANT INSERT (id, branch_id, name, colour, rank, min_spend, min_orders, window_days, hold_days),
+  UPDATE (name, colour, rank, min_spend, min_orders, window_days, hold_days, active) ON pos_customer_level TO :"runtime_role";
+GRANT UPDATE (group_id) ON pos_customer TO :"runtime_role";

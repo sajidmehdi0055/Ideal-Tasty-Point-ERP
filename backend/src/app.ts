@@ -6,6 +6,7 @@ import type { PosOrderRepository } from './pos/application/order-repository.js';
 import { registerPosOrderRoutes, type StationRefusalPort } from './pos/api/register-pos-orders.js';
 import type { PosPaymentRepository } from './pos/application/payment-repository.js';
 import { registerPosPaymentRoutes } from './pos/api/register-pos-payments.js';
+import { registerPosCustomerLabelRoutes } from './pos/api/register-pos-customer-labels.js';
 import type { PosRiderRepository } from './pos/application/rider-repository.js';
 import { registerPosRiderRoutes } from './pos/api/register-pos-riders.js';
 import type { PosDraftRepository } from './pos/application/draft-repository.js';
@@ -393,6 +394,7 @@ export function buildApp(options: AppOptions) {
   }
   if (options.posPaymentRepository) {
     registerPosPaymentRoutes(app, options.posPaymentRepository, authProvider, approverVerifier);
+    registerPosCustomerLabelRoutes(app, options.posPaymentRepository, authProvider);
   }
   if (options.importRepository) {
     // 5.2: recipe imports save through the recipe service on the same pool (recipeRepository); without it they fail loudly.

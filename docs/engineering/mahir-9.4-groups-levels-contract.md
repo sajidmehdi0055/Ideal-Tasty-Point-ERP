@@ -160,3 +160,15 @@ New tests: `mahir-9.4-groups-levels-postgres.test.ts`, `mahir-9.4-groups-levels.
 ## 9. Open questions
 
 None that blocks. To tell the owner at handover: dine-in and Mahir's old orders do not earn a level; the Cashier sees the level but not the Rs spent; only the Owner can take out the customer list; a refund or a new limit can change a level at once.
+
+## 10. Build notes
+
+Backend, where the contract left room or was made stricter:
+- `customer_count` of a level counts the customers **shown** with it (a Gold customer is not counted for Silver too), so it equals the list filter. Switched-off customers count in both.
+- POST of a group or level takes no `active` (new = active); PATCH does. A level needs every setup field at creation.
+- The cursor by name keeps its present form (name, id); those of spend and orders carry their sort.
+- CSV: takes `figures` and ignores it, refuses `limit` and `cursor`; no row limit. `active` is `true` / `false`, times are UTC as in the other files. The request's own log lines are off on this route, because they carry the search text.
+- Down also refuses when a built-in role's list holds `customer.export`.
+- `customer.export` is grantable but not a Manager starting value: `UNSEEDED_CODES` in `permissions.ts`.
+- The Counter reads levels without the read-only transaction: a few customers cost far less than the JIT threshold, and it saves two round trips.
+- L-2's refunds are joined as one list for the whole branch and looked up per bill for single customers (same sum, 1.5 to 3 times faster for everybody).

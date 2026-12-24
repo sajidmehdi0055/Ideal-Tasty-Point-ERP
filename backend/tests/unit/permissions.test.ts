@@ -5,7 +5,7 @@ import type { FastifyInstance } from 'fastify';
 import { hasPermission, requirePermission } from '../../src/auth/context.js';
 import { hashPassword } from '../../src/identity/crypto/password.js';
 import {
-  ALL_PERMISSION_CODES, closeUnderRequirements, defaultRolePermissions, effectivePermissions, GRANTABLE_CODES, missingRequirements,
+  ALL_PERMISSION_CODES, closeUnderRequirements, defaultRolePermissions, effectivePermissions, GRANTABLE_CODES, UNSEEDED_CODES, missingRequirements,
   KITCHEN_STARTING_CODES, OWNER_MANAGER_ONLY_CODES, OWNER_ONLY_CODES, PERMISSION_CATALOG, requiredBy, STORE_KEEPER_COUNT_CODES, STORE_KEEPER_DEMAND_CODES, STORE_KEEPER_STARTING_CODES,
   ACCOUNTANT_STARTING_CODES, CASHIER_STARTING_CODES, STATION_STARTING_CODES,
 } from '../../src/identity/domain/permissions.js';
@@ -44,7 +44,7 @@ const ADR_ORDER = [
   'menu.view', 'menu.manage', 'menu.price', 'menu.availability', 'pos.setup',
   'pos.order.view', 'pos.order.create', 'pos.order.done', 'pos.day.manage', 'pos.day.close.override',
   'pos.shift.own', 'pos.cash.inout', 'pos.payment.take', 'pos.payment.credit', 'pos.bill.reprint', 'pos.shift.manage', 'pos.bill.setup',
-  'pos.credit.approve', 'customer.view', 'customer.credit.manage', 'customer.credit.collect',
+  'pos.credit.approve', 'customer.view', 'customer.credit.manage', 'customer.credit.collect', 'customer.export',
   'pos.discount.request', 'pos.discount.approve', 'pos.cancel.request', 'pos.cancel.approve', 'pos.refund.request', 'pos.refund.approve',
   'pos.refund.cash_alert',
   'pos.rider.view', 'pos.rider.manage', 'pos.delivery.handover', 'pos.rider.receive', 'pos.rider.alert', 'pos.delivery.charge.edit',
@@ -52,6 +52,8 @@ const ADR_ORDER = [
   'kds.ticket.view', 'kds.ticket.ready',
   'users.manage', 'data.import',
 ];
+/** What the Manager starts with: every grantable code but the one of Mahir 9.4 that no role starts with. */
+const SEEDED_CODES = GRANTABLE_CODES.filter(code => code !== 'customer.export');
 /** Mahir 4.4 grantable codes (mahir-4.4-supplier-ledger-contract.md 6), in catalog order. */
 const LEDGER_CODES = ['supplier.payment.record', 'supplier.payment.view', 'supplier.payment.clear', 'supplier.payment.reverse',
   'supplier.balance.total', 'supplier.balance.view'];
@@ -71,7 +73,7 @@ const POS5_APPROVAL_CODES = ['pos.discount.request', 'pos.discount.approve', 'po
 const POS5_CODES = [...POS5_APPROVAL_CODES, 'pos.rider.writeoff', 'pos.report.view'];
 /** POS-1 … POS-5 codes guard POS routes, not Inventory ones. */
 const POS_CODES = ['menu.view', 'menu.manage', 'menu.price', 'menu.availability', 'pos.setup', 'pos.order.view', 'pos.order.create', 'pos.order.done',
-  'pos.day.manage', 'pos.day.close.override', ...POS3_CODES, ...POS5_APPROVAL_CODES, ...POS4_CODES.slice(1), 'pos.rider.writeoff', 'pos.report.view',
+  'pos.day.manage', 'pos.day.close.override', ...POS3_CODES, 'customer.export', ...POS5_APPROVAL_CODES, ...POS4_CODES.slice(1), 'pos.rider.writeoff', 'pos.report.view',
   'kds.ticket.view', 'kds.ticket.ready'];
 
 describe('permission catalog (ADR-0015)', () => {
@@ -86,12 +88,14 @@ describe('permission catalog (ADR-0015)', () => {
   it('marks exactly the nine Owner-only codes (RCP-1: recipe.approve, PKQ-26; POS-5: the two alerts; Mahir 4.4: supplier approval and opening balance)', () => {
     expect([...OWNER_ONLY_CODES].sort()).toEqual(['data.import', 'location.deactivate', 'pos.refund.cash_alert', 'pos.writeoff.alert', 'recipe.approve',
       'supplier.deactivate', 'supplier.opening.manage', 'supplier.payment.approve', 'users.manage']);
-    expect(GRANTABLE_CODES).toHaveLength(93);
+    expect(GRANTABLE_CODES).toHaveLength(94);
+    // Mahir 9.4 (mahir-9.4-groups-levels-contract.md 5): grantable, but no role starts with it.
+    expect([...UNSEEDED_CODES]).toEqual(['customer.export']);
   });
 
   it('starting values: Owner all, Manager every grantable code, Store Keeper its OQ-5 set, Kitchen its ADR-0019 D-02 set', () => {
     expect(defaultRolePermissions('OWNER')).toEqual(ALL_PERMISSION_CODES);
-    expect(defaultRolePermissions('MANAGER')).toEqual(GRANTABLE_CODES);
+    expect(defaultRolePermissions('MANAGER')).toEqual(SEEDED_CODES);
     expect(defaultRolePermissions('STORE_KEEPER')).toEqual(['item.view', 'purchase.demand.view', 'purchase.demand.create', 'location.view', 'transfer.view',
       'transfer.send', 'requisition.view', 'requisition.fulfil', 'count.view', 'count.enter', 'wastage.view', 'wastage.record']);
     expect(defaultRolePermissions('KITCHEN')).toEqual(['item.view', 'location.view', 'transfer.view', 'transfer.receive', 'requisition.view', 'requisition.create',
@@ -164,7 +168,7 @@ describe('permission catalog (ADR-0015)', () => {
       '202612200010_pos_discounts_cancels_refunds.sql', '202612310040_inventory_prices_levels.sql', '202612310070_inventory_wastage.sql',
       '202612310370_inventory_purchase_demand_return.sql', '202612310390_inventory_supplier_ledger.sql',
       '202612310400_inventory_supplier_price_list.sql']);
-    expect(seeded.sort()).toEqual([...GRANTABLE_CODES].sort());
+    expect(seeded.sort()).toEqual([...SEEDED_CODES].sort());
   });
 
   it('Mahir 4.4 (contract 6): the Accountant seed equals ACCOUNTANT_STARTING_CODES, closed; never purchase.return, never an Owner-only code', () => {
@@ -389,10 +393,10 @@ describe('permission catalog (ADR-0015)', () => {
     expect(requiredBy('purchase.demand.view')).toEqual(['item.view', 'location.view']);
     expect(requiredBy('purchase.demand.create')).toEqual(['purchase.demand.view']);
     expect(requiredBy('purchase.return')).toEqual(['receipt.view', 'purchase.view']);
-    expect(PERMISSION_CATALOG.filter(d => d.requires.length > 0)).toHaveLength(81);
+    expect(PERMISSION_CATALOG.filter(d => d.requires.length > 0)).toHaveLength(82);
     expect(missingRequirements(GRANTABLE_CODES)).toEqual([]);
     expect(closeUnderRequirements(GRANTABLE_CODES)).toEqual([...GRANTABLE_CODES]);
-    expect(defaultRolePermissions('MANAGER')).toEqual(GRANTABLE_CODES);
+    expect(defaultRolePermissions('MANAGER')).toEqual(SEEDED_CODES);
   });
 
   it('closure: a DENY of item.view drops everything that needs it', () => {

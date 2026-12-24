@@ -97,3 +97,11 @@ Source: owner answers Q-1 to Q-7 (CONFIRMED 2026-12-22, [7-user-rights.md](../re
 - Any change of a person's role, also between two custom roles of the same base, clears his Allow / Block settings.
 - Lock order for role and user writes: `app_user`, then `custom_role`, then `user_session`.
 - **No `branch_id` (named exception under ADR-0026 D-01):** `custom_role`, `custom_role_permission` and `role_permission_change` have none. Like `role_permission` they are company-wide configuration and hold no branch data; branch-specific permissions stay out of scope.
+
+## Update 2026-12-25: customer list as a file (Mahir slice 9.4)
+
+Source: contract [mahir-9.4-groups-levels-contract.md](../engineering/mahir-9.4-groups-levels-contract.md) section 5 (DEFAULT, the owner may change it). One new code in "Customers and credit", after `customer.credit.collect`. It is the first grantable code that **no** role starts with, also not the Manager (`UNSEEDED_CODES`): the file holds every phone number at once. Migration `202612310620_pos_customer_groups_levels` seeds nothing; an Owner ticks it. Groups, levels and figures use the present `customer.view`, `customer.credit.manage` and `pos.setup`.
+
+| Code | Allows | Requires | Grantable |
+|---|---|---|---|
+| `customer.export` | Take out the customer list as a file, with every phone number | `customer.credit.manage` | yes |
