@@ -65,7 +65,7 @@ interface PriceDbRow {
   created_role: string; created_at: Date;
 }
 
-const ymd = (column: string) => `to_char(${column}, 'YYYY-MM-DD')`;
+export const ymd = (column: string) => `to_char(${column}, 'YYYY-MM-DD')`;
 
 interface RowsQuery { view: PriceView | 'HISTORY'; item_id?: string | undefined; supplier_id?: string | undefined; pack_variant_id?: string | undefined; limit?: number }
 
