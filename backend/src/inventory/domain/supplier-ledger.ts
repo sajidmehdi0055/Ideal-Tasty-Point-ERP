@@ -29,9 +29,10 @@ export const OPEN_STATES: readonly PaymentState[] = ['WAITING_APPROVAL', 'REVERS
 /**
  * Free text of a person: the shared plain-text rule (platform/text/plain-text), 1 … 500 characters as the database
  * CHECKs count them, at least one visible character; hidden and text-reversing characters (U+202E …) are refused,
- * as in `reference` (health check of 2026-12-24, row 2).
+ * as in `reference` (health check of 2026-12-24, row 2). The reason dialogs have a box of several lines, so line
+ * breaks and tabs are first turned into one space each run (review S-MINOR-2): the text is kept on one line, not refused.
  */
-export const sentenceOf = (field: string) => plainText(field, 1, 500);
+export const sentenceOf = (field: string) => z.string().overwrite(value => value.replace(/[\r\n\t]+/g, ' ')).pipe(plainText(field, 1, 500));
 /** The same rule without a field of its own in the refusal (kept for the callers that import it). */
 export const sentence = sentenceOf('Text');
 const positiveRupees = (field: string) => rupees(field).refine(value => Number(value) > 0, `${field} must be greater than 0`);

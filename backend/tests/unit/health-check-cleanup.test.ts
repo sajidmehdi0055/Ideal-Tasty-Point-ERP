@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { karachiMonthStart } from '../../src/inventory/domain/calendar-date.js';
 import { batchCost, batchCostCents } from '../../src/inventory/domain/recipe.js';
-import { supplierOpeningSchema, supplierPaymentInputSchema, supplierReversalInputSchema } from '../../src/inventory/domain/supplier-ledger.js';
+import { repeatDraftSkipSchema, repeatOrderStopSchema } from '../../src/inventory/domain/repeat-order.js';
+import {
+  supplierChequeSchema, supplierDecisionSchema, supplierOpeningSchema, supplierPaymentInputSchema, supplierReversalInputSchema,
+} from '../../src/inventory/domain/supplier-ledger.js';
+import { supplierPriceInputSchema } from '../../src/inventory/domain/supplier-price.js';
 import { centsText } from '../../src/inventory/domain/wastage.js';
 import { karachiToday } from '../../src/platform/text/karachi-date.js';
 import { money, paisa, signedPaisa } from '../../src/platform/text/money.js';
@@ -74,6 +78,16 @@ describe('row 3: recipe cost without floating point', () => {
     expect(before(lines, '0.00', '1').total).not.toBe('90071992547409.93');
   });
 
+  it('the cases that do change: an exact half paisa where the float division fell just below it (review S-MINOR-1)', () => {
+    // total ÷ output is exactly x.xx5; the output is not a round binary number, so the float quotient was x.xx4999… and
+    // rounded down. PostgreSQL's round(numeric, 2) and the exact code round the half up: the new figure is the right one.
+    expect([before(['2.55'], '0.00', '0.272').unit, now(['2.55'], '0.00', '0.272').unit]).toEqual(['9.37', '9.38']);
+    expect([before(['0.17'], '0.00', '0.272').unit, now(['0.17'], '0.00', '0.272').unit]).toEqual(['0.62', '0.63']);
+    expect([before(['185791.06'], '0.00', '1.12').unit, now(['185791.06'], '0.00', '1.12').unit]).toEqual(['165884.87', '165884.88']);
+    // Never more than one paisa, and only the unit cost: totals are the same.
+    expect(now(['185791.06'], '0.00', '1.12').total).toBe(before(['185791.06'], '0.00', '1.12').total);
+  });
+
   it('null while a line has no rate or the output is not above 0; half a cent rounds up', () => {
     expect(batchCostCents([100n, null], 0n, '1')).toBeNull();
     expect(batchCostCents([100n], 0n, '0')).toBeNull();
@@ -88,7 +102,7 @@ describe('row 2: supplier ledger free text follows the plain-text rule', () => {
     supplierPaymentInputSchema.safeParse({ direction: 'TO_SUPPLIER', supplier_id: ID, amount: '100', method: 'CASH', ...extra });
 
   it('note: the text-reversing character and other hidden characters are refused, as in reference', () => {
-    for (const bad of ['paid \u202Egnp.exe', 'a\u200Bb', 'a\u0000b', 'line\nbreak', '\u2800', ' ', 'x'.repeat(501)]) expect(payment({ note: bad }).success, JSON.stringify(bad)).toBe(false);
+    for (const bad of ['paid \u202Egnp.exe', 'a\u200Bb', 'a\u0000b', 'a\u0007b', '\u2800', ' ', 'x'.repeat(501)]) expect(payment({ note: bad }).success, JSON.stringify(bad)).toBe(false);
     const refused = payment({ note: 'paid \u202Egnp.exe' });
     expect(refused.success ? '' : refused.error.issues[0]!.message).toBe('note has a hidden or special character; please retype it.');
   });
@@ -101,12 +115,31 @@ describe('row 2: supplier ledger free text follows the plain-text rule', () => {
     expect(payment({}).success).toBe(true);
   });
 
+  it('a reason typed on several lines (the reason box) is kept, on one line', () => {
+    const parsed = supplierReversalInputSchema.safeParse({ reason: 'Cheque wapas aaya\r\n\tbank ne signature nahi maana\n' });
+    expect(parsed.success && parsed.data.reason).toBe('Cheque wapas aaya bank ne signature nahi maana');
+    expect(supplierReversalInputSchema.safeParse({ reason: '\n\n' }).success).toBe(false);
+    expect(supplierReversalInputSchema.safeParse({ reason: 5 }).success).toBe(false);
+  });
+
   it('the reasons and the opening note follow the same rule', () => {
     expect(supplierReversalInputSchema.safeParse({ reason: 'galti \u202E se' }).success).toBe(false);
     expect(supplierReversalInputSchema.safeParse({ reason: 'Galti se likha' }).success).toBe(true);
     const opening = (note: string) => supplierOpeningSchema.safeParse({ side: 'WE_OWE', amount: '10', as_of_date: '2026-12-01', note, expected_version: 0 }).success;
     expect(opening('Purana khata')).toBe(true);
     expect(opening('Purana \u202E khata')).toBe(false);
+    const bad = 'theek \u202E nahi';
+    expect(supplierDecisionSchema.safeParse({ decision: 'REJECT', reason: bad }).success).toBe(false);
+    expect(supplierDecisionSchema.safeParse({ decision: 'REJECT', reason: 'Raqam ghalat hai' }).success).toBe(true);
+    expect(supplierChequeSchema.safeParse({ outcome: 'BOUNCED', reason: bad }).success).toBe(false);
+    expect(supplierChequeSchema.safeParse({ outcome: 'BOUNCED', reason: 'Bank ne wapas kiya' }).success).toBe(true);
+    expect(supplierOpeningSchema.safeParse({ side: 'WE_OWE', amount: '10', as_of_date: '2026-12-01', expected_version: 1, reason: bad }).success).toBe(false);
+    expect(repeatOrderStopSchema.safeParse({ expected_version: 1, reason: bad }).success).toBe(false);
+    expect(repeatOrderStopSchema.safeParse({ expected_version: 1, reason: 'Supplier badal gaya' }).success).toBe(true);
+    expect(repeatDraftSkipSchema.safeParse({ reason: bad }).success).toBe(false);
+    const price = (note: string) => supplierPriceInputSchema.safeParse({ supplier_id: ID, pack_variant_id: ID, rate: '10', start_date: '2026-12-25', expected_version: 0, note }).success;
+    expect(price('Naya rate')).toBe(true);
+    expect(price(bad)).toBe(false);
   });
 });
 

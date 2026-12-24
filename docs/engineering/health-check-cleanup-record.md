@@ -1,6 +1,6 @@
 # Cleanup after the health check of 2026-12-24: contract and record
 
-Owner approval: PKQ-194 (2026-12-24). Branch `fix/health-check-cleanup` from main 2535c3d; main 601117a (4.4 Part C) merged in before the review. Findings: Project doc `claude/HEALTH-CHECK-2026-12-24.md`; brief `claude/CLEANUP-HEALTH-CHECK-BRIEF.md`. Fixes and one place for duplicated helpers only: **no feature, no migration, no new dependency, no new permission, no API shape change.**
+Owner approval: Master chat 2026-12-24 21:12 ("ha kro"), repeated to the chat "Safai" at 21:14; the Master records it as PKQ-195 at the merge (this branch does not edit OWNER-QUESTIONS.md). Branch `fix/health-check-cleanup` from main 2535c3d; main 601117a (4.4 Part C) merged in before the review. Findings: Project doc `claude/HEALTH-CHECK-2026-12-24.md`; brief `claude/CLEANUP-HEALTH-CHECK-BRIEF.md`. Fixes and one place for duplicated helpers only: **no feature, no migration, no new dependency, no new permission, no API shape change.**
 
 ## 1. What changed
 
@@ -21,10 +21,11 @@ Owner approval: PKQ-194 (2026-12-24). Branch `fix/health-check-cleanup` from mai
 ## 2. Figures: what changes and what does not
 
 - Proof in `backend/tests/unit/health-check-cleanup.test.ts`: on a grid of 36 000 recipes (line costs, extra cost, outputs with up to 6 decimals) the exact computation gives the same known total, batch total and unit cost as the old floating-point one.
-- Figures that can change: (a) a recipe total above about Rs 90 billion, where a float no longer holds every paisa (never reached in practice); (b) a negative value through `centsText` (no caller produces one today). No stored figure changes: nothing here writes.
+- Figures that can change: (a) **the unit cost of a batch recipe, by one paisa**, when total ÷ output is exactly half a paisa and the float division used to fall just below it (examples in the test: Rs 2.55 ÷ 0.272 was 9.37, is 9.38; Rs 185,791.06 ÷ 1.12 was 165,884.87, is 165,884.88). The new figure is the right one (it is how PostgreSQL rounds); the reviewer found it in about 1 of 3 million random cases. Totals do not change. (b) A recipe total above about Rs 90 billion, where a float no longer holds every paisa (never reached in practice). (c) A negative value through `centsText` (no caller produces one today). No stored figure changes: nothing here writes.
 - Left as it is, on purpose: the cost of a line whose rate is the unit cost of a nested batch recipe (`recipe-sql.ts`, `batchUnitCosts`) is still computed with floats, because that rate is unrounded by contract 5.3 (5.5); making it exact needs a rounding decision.
 - `formatRs`: the three functions take different inputs and print different texts ("Rs 1,250.5" with full value on hover; "Rs 52,760.50" from millionths; POS "Rs 1,250"). Unifying would change what screens show, so they stay (brief).
-- Row 2 behaviour change: a note or reason with a line break, a tab or a hidden character is refused (400, naming the field); the screens use single-line fields. Variation selectors of phone keyboards are removed.
+- Row 2 behaviour change: a note or reason with a hidden or control character is refused (400, naming the field). Line breaks and tabs are turned into a space (the reason dialogs of the supplier ledger and the repeating order have a box of several lines), so such a text is saved on one line instead of with its line breaks. Variation selectors of phone keyboards are removed.
+- Same hole, outside this task (named screens only): `purchase-demand.ts` (two notes, the reason) and `purchase-return.ts` (reason) still use `requiredTextMax`, which accepts U+202E. For the Master to place.
 
 ## 3. For the other open branches
 
@@ -40,4 +41,11 @@ Typecheck, lint, build, full backend unit and integration suites, full frontend 
 
 ## 6. Review record
 
-(filled in after the reviews)
+Reviewers are Claude agents (same provider as the builder), separate from it and from each other.
+
+- **Round 1, commit 2d8ab638 (main 601117a merged in), 2026-12-24.**
+  - QA: PASS WITH NOTES. Backend typecheck, lint, build; unit 1616 / 1616; integration 1361 / 1361 (111 files, 27 min, no rerun); `migrate:check` and `db:reference --check` on fresh `_test` databases clean; frontend typecheck, lint, build; 2252 / 2252. Screenshot of the built Purchase bills list (rows injected into the list answer) against design board 5 of the 4.4 design: matches; the receipt detail was not screenshotted (same badge component). Node 22 and PostgreSQL 16 in the container (project: Node 24, PostgreSQL 17).
+  - Security: PASS WITH NOTES, no BLOCKER or MAJOR.
+  - Findings, both MINOR, both fixed in the next commit: (1) section 2 did not name the one-paisa change of a batch unit cost at an exact half paisa: record corrected, cases added to the test; (2) the reason dialogs have a box of several lines, so a line break was refused: `sentenceOf` now turns line breaks and tabs into a space. Tests added for every field on the rule. The row "PKQ-194" a first commit added to OWNER-QUESTIONS.md was taken out (the Master records the approval as PKQ-195).
+  - Notes left open: nested-batch line cost still float (section 2); `purchase-demand.ts` / `purchase-return.ts` texts (section 2); design board 5 draws the "Us waqt …" badges grey while the built screen has shown green / blue since 4.4 (older, not from this change).
+- **Round 2 (re-check of the fixes with the full suites on the final head):** result in the Project brief `claude/CLEANUP-HEALTH-CHECK-BRIEF.md` (State) and in the Master's handoff at the merge, so that this file does not change after the checked commit.
