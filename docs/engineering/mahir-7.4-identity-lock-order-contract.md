@@ -61,8 +61,14 @@ No retry on 40P01 was added. The order is: active Owners (only for an Owner's ch
 | `refresh` (reuse, grace), `approvalPhone`, approval phone ended at use | fixed (1) | session, then a log row: same shape as F-1; refresh tested, the other two by reading |
 | `resetPassword`, `revokeSessions` | fixed (2) | F-2 |
 | `revokeSession`, `setUserOverrides` | fixed (2) | same shape as F-2, by reading; their 7.1 race tests pass |
-| `update` | fixed (2) | F-2 shape with an edit of the caller, tested |
+| `update` | fixed (2) for F-2; one older deadlock left | F-2 shape with an edit of the caller, tested; the last-Owner path: see "Left" |
 | `create`, `createOwnerAccount`, custom role create | in order | acting Owner `KEY SHARE`, role, insert |
 | built-in role write, custom role edit | changed (3) | people with phones `FOR SHARE`, role, sessions |
 
-**Left.** An edit of an active Owner still holds every active Owner's row; a write of another module made by one Owner that then locks a second Owner could cross it. Not reproduced; it needs another module or a database function. Other modules were not changed.
+**Left.**
+
+- An edit of an active Owner still holds every active Owner's row; a write of another module made by one Owner that then locks a second Owner could cross it. Not reproduced; it needs another module or a database function. Other modules were not changed.
+- `update`, last-Owner path (Security review; older than this slice and much rarer than on main): a person is promoted to Owner and demoted in the same instant by two edits while that person edits another Owner. The Owners are locked in one statement and the person in a second (`user-service.ts` 260-265, `pg-identity-repository.ts` 148-152), so the two can cross: 40P01. Measured on the candidate: 2 of 200, 0 of 300 and 4 of 600 rounds; on main: 37 of 600. Suggested correction: lock the Owners and the person in one statement ordered by id, or the bounded retry of section 2 point 3.
+- Starting an approval phone against a role write or Allow / Block of the same person can answer 500 with P0001 "A session class change records class_changed_at" (both in the same millisecond). QA: 4 of 1,600 rounds on the candidate, 6 of 200 on main; older than this slice, not a deadlock.
+
+**Note on the tests.** With `LOCK_ORDER_WAVES=4` the test "against deactivate of the caller" can fail on "at least one 201" (too few rounds for one payment to be written first); it is stable at the default 25.
