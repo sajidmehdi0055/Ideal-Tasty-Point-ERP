@@ -85,6 +85,13 @@ export function getBreadcrumb(pathname: string): Breadcrumb {
   if (pathname === '/admin/import') return { title: 'Data import', crumbs: ['Administration', 'Data import'] };
   // POS-2 (pos-2-contract 11.1).
   if (pathname === '/pos') return { title: 'Counter', crumbs: ['POS', 'Counter'] };
+  // Mahir 9.2 (mahir-9.2-halls-bookings-contract 8).
+  if (pathname === '/pos/floor') return { title: 'Hall abhi', crumbs: ['POS', 'Hall abhi'] };
+  if (pathname === '/pos/bookings') return { title: 'Bookings', crumbs: ['POS', 'Bookings'] };
+  if (/^\/pos\/bookings\/[^/]+$/.test(pathname)) {
+    const title = pathname.endsWith('/new') ? 'Nayi booking' : 'Booking badlein';
+    return { title, crumbs: ['POS', 'Bookings', title] };
+  }
   if (pathname === '/pos/days') return { title: 'Business days', crumbs: ['POS', 'Business days'] };
   // POS-3 (pos-3-contract 13.1).
   if (pathname === '/pos/shift') return { title: 'My shift', crumbs: ['POS', 'My shift'] };

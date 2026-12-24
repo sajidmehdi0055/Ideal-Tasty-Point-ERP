@@ -168,6 +168,11 @@ function SignedInApp() {
           <Route path="/pos/reports/z" element={<Screens.PosZReportPage />} />
           <Route path="/pos/reports/registers" element={<Screens.PosRegistersPage />} />
           <Route path="/pos/reports/pack" element={<Screens.PosDayPackPage />} />
+          {/* Mahir 9.2 (docs/engineering/mahir-9.2-halls-bookings-contract.md 8). */}
+          <Route path="/pos/floor" element={<Screens.PosFloorPage />} />
+          <Route path="/pos/bookings" element={<Screens.PosBookingsPage />} />
+          <Route path="/pos/bookings/new" element={<Screens.PosBookingFormPage />} />
+          <Route path="/pos/bookings/:id" element={<Screens.PosBookingFormPage />} />
           <Route path="/kds" element={<Screens.KdsPage />} />
 
           <Route path="/notifications" element={<Screens.NotificationCentrePage />} />

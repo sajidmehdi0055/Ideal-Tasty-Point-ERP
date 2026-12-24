@@ -23,12 +23,14 @@ interface SummaryTilesProps {
   ariaLabel?: string;
   /** Desktop columns (default 4); 3 for a screen with three cards (Mahir 5.5 Wastage). */
   columns?: 3 | 4;
+  /** Two tiles beside each other on a phone, where the list under them matters more (Mahir 9.2 Hall abhi, Bookings). */
+  phonePairs?: boolean;
 }
 
 /** KPI cards: label, big number, one-line note. 4 columns on desktop, 2 on tablet, 1 on mobile. */
-export function SummaryTiles({ tiles, ariaLabel = 'Summary', columns = 4 }: SummaryTilesProps) {
+export function SummaryTiles({ tiles, ariaLabel = 'Summary', columns = 4, phonePairs = false }: SummaryTilesProps) {
   return (
-    <dl aria-label={ariaLabel} className={`grid grid-cols-1 gap-3.5 ${columns === 3 ? 'sm:grid-cols-3' : 'sm:grid-cols-2 lg:grid-cols-4'}`}>
+    <dl aria-label={ariaLabel} className={`grid ${phonePairs ? 'grid-cols-2' : 'grid-cols-1'} gap-3.5 ${columns === 3 ? 'sm:grid-cols-3' : 'sm:grid-cols-2 lg:grid-cols-4'}`}>
       {tiles.map(tile => (
         <div
           key={tile.id}

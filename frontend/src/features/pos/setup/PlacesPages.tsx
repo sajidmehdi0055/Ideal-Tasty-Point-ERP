@@ -22,13 +22,15 @@ import { upsertRow, useDebouncedValue, usePagedList } from '../../../lib/paging'
 import { PlusIcon } from '../../../design-system/icons';
 import { createPlace, getPosStart, listPlaces, updatePlace, updatePosSettings, type PlaceKind } from '../api';
 import { describePosError } from '../messages';
-import type { DepartmentRow, ReadyNoteRow, SetupRow, VariantRow } from '../types';
+import type { DepartmentRow, ReadyNoteRow, SetupRow, TableRow as DiningTable, VariantRow } from '../types';
 import { ConfirmSwitchOffDialog, NameFormDialog, type NameFormValues } from './dialogs';
+import { HALL_ALL, HallChips, HallsCard, TableFormDialog, TablesSetupDialogs, TablesTable, useTablesSetup, type TablePlace, type TablesSetup } from './HallsTables';
 import { LinkSizesByNameButton } from './LinkSizesByName';
 import { LinkLocationDialog, StockLocationCell, useStockLocations } from './DepartmentLocation';
 import { plural } from '../../../lib/format';
 import { ErrorBanner, OnOffBadge, PosSetupScreen, UrduText } from './shared';
 import { useMenuVersion } from './use-menu-version';
+import { Panel } from '../bookings/parts';
 
 /**
  * Departments, POS counters, tables (docs/engineering/pos-1-contract.md 8.2) and
@@ -59,7 +61,10 @@ interface PlaceConfig {
   note?: string;
 }
 
-const CONFIG: Record<PlaceKind, PlaceConfig> = {
+/** The kinds with a list screen here; halls live beside the tables (HallsTables.tsx, Mahir 9.2). */
+type ListKind = Exclude<PlaceKind, 'halls'>;
+
+const CONFIG: Record<ListKind, PlaceConfig> = {
   departments: {
     title: 'Departments',
     one: 'department',
@@ -136,7 +141,7 @@ export function activeQuery(filter: ActiveFilter): boolean | undefined {
   return filter === 'all' ? undefined : filter === 'active';
 }
 
-type Row = SetupRow | DepartmentRow | ReadyNoteRow | VariantRow;
+type Row = SetupRow | DepartmentRow | ReadyNoteRow | VariantRow | DiningTable;
 
 /** Mahir 1.5: the Urdu text of a ready-note row (other rows have none). */
 function urduOf(row: Row): string | null {
@@ -154,8 +159,16 @@ export function PosDepartmentsPage() {
 export function PosCountersPage() {
   return <PlacesScreen kind="counters" />;
 }
+/** Mahir 9.2 (approved design TableSetup): the tables with their halls, seats and the waiters' halls. */
 export function PosTablesPage() {
-  return <PlacesScreen kind="tables" />;
+  return (
+    <PosSetupScreen permissions={CONFIG.tables.view} title={CONFIG.tables.title}>
+      <TablesList />
+    </PosSetupScreen>
+  );
+}
+function TablesList() {
+  return <PlacesList kind="tables" tables={useTablesSetup()} />;
 }
 export function PosWaitersPage() {
   return <PlacesScreen kind="waiters" />;
@@ -167,7 +180,7 @@ export function PosVariantsPage() {
   return <PlacesScreen kind="variants" />;
 }
 
-function PlacesScreen({ kind }: { kind: PlaceKind }) {
+function PlacesScreen({ kind }: { kind: ListKind }) {
   const config = CONFIG[kind];
   return (
     <PosSetupScreen permissions={config.view} title={config.title}>
@@ -270,7 +283,7 @@ export function OrderTypesCard() {
   );
 }
 
-function PlacesList({ kind }: { kind: PlaceKind }) {
+function PlacesList({ kind, tables }: { kind: ListKind; tables?: TablesSetup }) {
   const config = CONFIG[kind];
   const can = useCan();
   const toast = useToast();
@@ -290,7 +303,7 @@ function PlacesList({ kind }: { kind: PlaceKind }) {
   const version = useMenuVersion(() => {
     if (kind === 'departments' || kind === 'variants') reload.current();
   });
-  const query = { search: applied, active: activeQuery(active) };
+  const query = { search: applied, active: activeQuery(active), ...(tables && tables.hallId !== HALL_ALL ? { hall_id: tables.hallId } : {}) };
   const list = usePagedList<Row>(
     JSON.stringify({ kind, ...query }),
     async cursor => {
@@ -305,7 +318,11 @@ function PlacesList({ kind }: { kind: PlaceKind }) {
   });
   const state = list.state;
   const rows = state.status === 'live' ? state.rows : [];
-  const filtered = applied !== '' || active !== 'all';
+  const filtered = applied !== '' || active !== 'all' || 'hall_id' in query;
+  // Mahir 9.2: "Sab 60" stays while a hall is chosen.
+  const [tableCount, setTableCount] = useState<number | null>(null);
+  const countNow = tables && !filtered && state.status === 'live' && !state.nextCursor ? rows.length : tableCount;
+  if (countNow !== tableCount) setTableCount(countNow);
 
   /** A save answers its row: it replaces (or is put first) — the list is not read again (8.4). */
   function applySaved(saved: Row, menuVersion: string | null) {
@@ -313,12 +330,13 @@ function PlacesList({ kind }: { kind: PlaceKind }) {
     list.patch(current => upsertRow(current, saved));
   }
 
-  async function save(values: NameFormValues) {
+  async function save(values: NameFormValues, place?: TablePlace) {
     if (dialog?.kind === 'create') {
       const { data, menuVersion } = await createPlace<Row>(kind, {
         name: values.name,
         ...(config.withUrdu && values.name_ur !== null ? { name_ur: values.name_ur } : {}),
         ...(config.variant && values.letter ? { letter: values.letter } : {}),
+        ...place,
         sort_order: values.sort_order,
       });
       applySaved(data, menuVersion);
@@ -329,6 +347,7 @@ function PlacesList({ kind }: { kind: PlaceKind }) {
         ...(values.name !== row.name ? { name: values.name } : {}),
         ...(config.withUrdu && values.name_ur !== urduOf(row) ? { name_ur: values.name_ur } : {}),
         ...(config.variant && (values.letter ?? null) !== letterOf(row) ? { letter: values.letter ?? null } : {}),
+        ...(place && 'seats' in row ? { ...(place.hall_id !== row.hall_id ? { hall_id: place.hall_id } : {}), ...(place.seats !== row.seats ? { seats: place.seats } : {}) } : {}),
         ...(values.sort_order !== row.sort_order ? { sort_order: values.sort_order } : {}),
       };
       if (Object.keys(patch).length > 0) {
@@ -338,6 +357,7 @@ function PlacesList({ kind }: { kind: PlaceKind }) {
       }
     }
     setDialog(null);
+    tables?.halls.retry();
   }
 
   async function setActiveFlag(row: Row, next: boolean) {
@@ -347,6 +367,7 @@ function PlacesList({ kind }: { kind: PlaceKind }) {
       const { data, menuVersion } = await updatePlace<Row>(kind, row.id, { active: next });
       applySaved(data, menuVersion);
       toast.success({ title: `${data.name} switched ${next ? 'on' : 'off'}` });
+      tables?.halls.retry();
     } catch (error) {
       setRowError(`Couldn't switch ${row.name} ${next ? 'on' : 'off'}: ${describePosError(error)}`);
     } finally {
@@ -362,9 +383,27 @@ function PlacesList({ kind }: { kind: PlaceKind }) {
     void setActiveFlag(row, false);
   }
 
+  function openExisting(_id: string, name: string) {
+    // The existing record may be switched off: show it whatever its state.
+    setDialog(null);
+    setActive('all');
+    tables?.setHallId(HALL_ALL);
+    setSearch(name);
+  }
+
   const more = state.status === 'live' && state.nextCursor ? state.more : null;
   const addLabel = config.addLabel ?? `Add ${config.one}`;
-  const addButton = (
+  const addButton = tables ? (
+    <>
+      <Button variant="secondary" onClick={() => tables.setDialog({ kind: 'HALL', row: null })}>
+        + Hall
+      </Button>
+      <Button variant="secondary" onClick={() => tables.setDialog({ kind: 'BULK' })}>
+        Bohat si tables
+      </Button>
+      <Button onClick={() => setDialog({ kind: 'create' })}>+ Table</Button>
+    </>
+  ) : (
     <Button onClick={() => setDialog({ kind: 'create' })}>
       {config.addLabel ? <PlusIcon className="h-4 w-4" /> : null}
       {addLabel}
@@ -378,13 +417,17 @@ function PlacesList({ kind }: { kind: PlaceKind }) {
       <EmptyState
         title={config.emptyTitle}
         message={config.emptyMessage}
-        action={canManage ? addButton : undefined}
+        action={canManage && !tables ? addButton : undefined}
       />
     );
   } else if (rows.length === 0) {
     body = <p className="px-4 py-10 text-center text-[13px] text-ink-muted">Nothing matches your search or filter.</p>;
   } else if (config.variant) {
     body = <VariantTable rows={rows as VariantRow[]} canManage={canManage} busyId={busyId} onEdit={row => setDialog({ kind: 'edit', row })} onSwitch={(row, next) => (next ? void setActiveFlag(row, true) : switchOff(row))} />;
+  } else if (tables) {
+    body = (
+      <TablesTable setup={tables} rows={rows as DiningTable[]} canManage={canManage} busyId={busyId} onEdit={row => setDialog({ kind: 'edit', row })} onTables={list.retry} />
+    );
   } else {
     body = (
       <Table>
@@ -451,20 +494,8 @@ function PlacesList({ kind }: { kind: PlaceKind }) {
     );
   }
 
-  return (
-    <div className="flex flex-col gap-4">
-      <PageIntro
-        title={config.title}
-        description={config.description}
-        actions={
-          canManage && state.status === 'live' && (rows.length > 0 || filtered) ? (
-            <div className="flex flex-wrap gap-2">
-              {config.variant ? <LinkSizesByNameButton onLinked={menuVersion => { version.note(menuVersion); list.retry(); }} /> : null}
-              {addButton}
-            </div>
-          ) : undefined
-        }
-      />
+  const content = (
+    <>
       <div className="flex flex-wrap items-end gap-3">
         <SearchField
           label={`Search ${config.title.toLowerCase()}`}
@@ -482,8 +513,50 @@ function PlacesList({ kind }: { kind: PlaceKind }) {
       <ErrorBanner>{rowError}</ErrorBanner>
       {body}
       {more && rows.length > 0 ? <LoadMore noun={config.title.toLowerCase()} state={more} onLoadMore={list.loadMore} /> : null}
+    </>
+  );
 
-      {dialog?.kind === 'create' || dialog?.kind === 'edit' ? (
+  return (
+    <div className="flex flex-col gap-4">
+      <PageIntro
+        title={tables ? 'Halls aur tables' : config.title}
+        description={tables ? undefined : config.description}
+        actions={
+          canManage && (tables || (state.status === 'live' && (rows.length > 0 || filtered))) ? (
+            <div className="flex flex-wrap gap-2">
+              {config.variant ? <LinkSizesByNameButton onLinked={menuVersion => { version.note(menuVersion); list.retry(); }} /> : null}
+              {addButton}
+            </div>
+          ) : undefined
+        }
+      />
+      {tables ? (
+        <div className="flex flex-wrap items-start gap-4">
+          <HallsCard setup={tables} canManage={canManage} />
+          <Panel label="Tables" className="flex basis-full flex-col gap-3 !p-3 lg:flex-[999_1_640px]">
+            <HallChips setup={tables} total={tableCount} />
+            {content}
+          </Panel>
+        </div>
+      ) : (
+        content
+      )}
+      {tables ? <TablesSetupDialogs setup={tables} onTables={list.retry} /> : null}
+      {tables && (dialog?.kind === 'create' || dialog?.kind === 'edit') ? (
+        <TableFormDialog
+          setup={tables}
+          row={dialog.kind === 'edit' ? (dialog.row as DiningTable) : null}
+          onSubmit={save}
+          onSwitch={(row, next) => {
+            setDialog(null);
+            void setActiveFlag(row, next);
+          }}
+          onOpenExisting={openExisting}
+          onClose={() => setDialog(null)}
+        />
+      ) : null}
+
+      {!tables && (dialog?.kind === 'create' || dialog?.kind === 'edit') ? (
         <NameFormDialog
           title={dialog.kind === 'create' ? `New ${config.one}` : `Edit ${dialog.row.name}`}
           maxName={config.maxName}
@@ -492,12 +565,7 @@ function PlacesList({ kind }: { kind: PlaceKind }) {
           initial={dialog.kind === 'edit' ? { ...dialog.row, name_ur: urduOf(dialog.row), letter: letterOf(dialog.row) } : undefined}
           submitLabel={dialog.kind === 'create' ? addLabel.replace(/^New /, 'Add ') : 'Save'}
           onSubmit={save}
-          onOpenExisting={(_id, name) => {
-            // The existing record may be switched off: show it whatever its state.
-            setDialog(null);
-            setActive('all');
-            setSearch(name);
-          }}
+          onOpenExisting={openExisting}
           onClose={() => setDialog(null)}
         />
       ) : null}

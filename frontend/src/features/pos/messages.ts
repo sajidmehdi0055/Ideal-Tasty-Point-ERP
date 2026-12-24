@@ -71,6 +71,8 @@ const DUPLICATE: Record<string, string> = {
   DUPLICATE_DELIVERY_AREA_NAME: 'A delivery area with this name already exists',
   DUPLICATE_PRICE_GROUP_NAME: 'A price group with this name already exists',
   DUPLICATE_RIDER_NAME: 'A rider with this name already exists',
+  // Mahir 9.2: its own Roman Urdu text in BOOKING_CODE_TEXT.
+  DUPLICATE_HALL_NAME: 'Is naam ka hall pehle se hai',
   // Mahir 1.4 (contract 5.5): its own Roman Urdu text in WAITER_TEXT.
   DUPLICATE_WAITER_NAME: 'Is naam ka waiter pehle se hai',
   // Mahir 1.5 (contract 5.5): its own Roman Urdu text in READY_NOTE_TEXT.
@@ -277,6 +279,9 @@ export function describePosError(error: unknown): string {
   // Mahir 1.11 (contract 5): the blacklist, planned rider and correction codes (block at the end of this file).
   const customerDelivery = describeCustomerDeliveryCode(error);
   if (customerDelivery) return `${customerDelivery} ${suffix}`;
+  // Mahir 9.2 (contract 7): halls, tables and bookings (block at the end of this file).
+  const booking = describeBookingCode(error);
+  if (booking) return `${booking} ${suffix}`;
   const remarkPath = error.issues?.[0]?.path;
   if (error.code === 'VALIDATION_ERROR' && (remarkPath?.includes('kitchen_remark') || remarkPath?.includes('bill_remark'))) return `${REMARK_TEXT_MESSAGE} ${suffix}`;
   // Mahir 2.3 (mahir-2-order-lists-contract.md 4): the Done-orders CSV and the order-list time range.
@@ -1010,4 +1015,41 @@ export function describeBlacklistApproverError(error: unknown): string | null {
   if (error instanceof ApiError && error.code === 'APPROVER_NOT_ACCEPTED') return `${BLACKLIST_APPROVAL_TEXT.approverNotAccepted} ${codeSuffix(error)}`;
   if (error instanceof ApiError && error.code === 'APPROVER_PASSWORD_REQUIRED') return `${BLACKLIST_APPROVAL_TEXT.passwordAgain} ${codeSuffix(error)}`;
   return describeApproverError(error);
+}
+
+// ---------------------------------------------------------------------------
+// Mahir 9.2 (docs/engineering/mahir-9.2-halls-bookings-contract.md 7): halls, many tables at once and bookings.
+// ---------------------------------------------------------------------------
+const BOOKING_CODE_TEXT: Record<string, string> = {
+  POS_HALL_NOT_FOUND: 'Yeh hall nahi mila; list dobara kholein.',
+  BOOKING_NOT_FOUND: 'Yeh booking nahi mili; list dobara kholein.',
+  HALL_INVALID: 'Yeh hall band hai ya nahi mila; doosra hall chunein.',
+  DUPLICATE_HALL_NAME: 'Is naam ka hall pehle se hai.',
+  HALL_HAS_TABLES: 'Is hall mein chalu tables hain; pehle unhein doosre hall mein karein ya band karein.',
+  TABLE_HAS_BOOKINGS: 'Is table par booking hai; pehle booking ki table badlein, phir table band karein.',
+  BOOKING_TIME_INVALID: 'Aane ka waqt abhi se aage ka hona chahiye, aur zyada se zyada 365 din baad.',
+  BOOKING_NOTE_REQUIRED: 'Wajah likhein.',
+  BOOKING_TABLES_REQUIRED: 'Pehle table chunein.',
+  BOOKING_TABLE_INVALID: 'Chuni hui table band hai ya nahi mili; doosri table chunein.',
+  BOOKING_CHANGED: 'Yeh booking abhi kisi aur ne badli hai. Nayi halat dekh kar dobara karein.',
+  BOOKING_STATUS_INVALID: 'Booking ki is halat mein yeh nahi ho sakta.',
+  BOOKING_TABLE_BUSY: 'Is table par abhi order chal raha hai.',
+  BOOKING_TOO_EARLY: 'Abhi bohat jaldi hai: mehman booking se 2 ghantay pehle tak bithaye ja sakte hain, aur "Nahi aaye" booking ke waqt se lagta hai.',
+  BOOKING_OVER: 'Is booking ka waqt khatam ho chuka hai; nayi booking likhein.',
+};
+
+const namesIn = (value: unknown): string[] =>
+  Array.isArray(value) ? value.map(entry => (isRecord(entry) ? entry.name : entry)).filter((name): name is string => typeof name === 'string') : [];
+
+export function describeBookingCode(error: ApiError): string | null {
+  if (error.code === 'BOOKING_TABLE_TAKEN') {
+    const names = [...new Set(namesIn(error.details?.tables))];
+    return `${names.length > 0 ? names.join(', ') : 'Yeh table'} us waqt kisi aur booking ke paas hai; doosri table chunein.`;
+  }
+  // Many tables at once (H-3): nothing was saved; the names that exist are listed.
+  if (error.code === 'DUPLICATE_TABLE_NAME') {
+    const names = namesIn(error.details?.names);
+    return names.length > 0 ? `Koi table nahi bani. Yeh naam pehle se hain: ${names.join(', ')}.` : null;
+  }
+  return BOOKING_CODE_TEXT[error.code] ?? null;
 }

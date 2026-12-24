@@ -100,6 +100,9 @@ export const REQUIRES: Record<PermissionCode, PermissionCode[]> = {
   'supplier.price.manage': ['supplier.price.view'],
   'pos.writeoff.alert': ['pos.rider.view'],
   'pos.refund.cash_alert': ['pos.order.view'],
+  // Mahir 9.2 (docs/engineering/mahir-9.2-halls-bookings-contract.md 6).
+  'booking.view': ['pos.order.view'],
+  'booking.manage': ['booking.view'],
 };
 
 const entry = (group: string, code: string, label: string, owner_only = false): CatalogEntry => ({
@@ -169,6 +172,9 @@ export const PERMISSION_CATALOG: CatalogEntry[] = [
   entry('POS orders', 'pos.order.done', 'Mark an order Done at hand-over (also closes tickets not marked Ready, after a confirmation)'),
   entry('POS orders', 'pos.day.manage', 'Start and close the business day'),
   entry('POS orders', 'pos.day.close.override', 'Close the day while riders are still out (what they owe carries to the next day)'),
+  // Mahir 9.2 (mahir-9.2-halls-bookings-contract 6): "Tables and bookings" after "POS orders".
+  entry('Tables and bookings', 'booking.view', 'See the hall now and the bookings'),
+  entry('Tables and bookings', 'booking.manage', 'Write, change, seat and cancel bookings'),
   entry('POS payments', 'pos.shift.own', 'Open, see and close my own shift at a counter'),
   entry('POS payments', 'pos.cash.inout', 'Cash in and cash out (with a reason) in my own shift'),
   entry('POS payments', 'pos.payment.take', 'Take payments (Pay & Send, pay later) in my own shift'),
@@ -240,6 +246,8 @@ export const CASHIER_CODES: PermissionCode[] = [
   'pos.discount.request', 'pos.cancel.request', 'pos.refund.request',
   // Mahir 4.4 (contract 6): writes supplier payments and sees the supplier's total.
   'supplier.payment.record', 'supplier.balance.total',
+  // Mahir 9.2 (contract 6): sees the hall and writes bookings.
+  'booking.view', 'booking.manage',
 ];
 
 /** Mahir 4.4 (contract 6) Accountant starting values. */

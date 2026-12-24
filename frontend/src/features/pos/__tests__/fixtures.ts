@@ -8,6 +8,7 @@ import type {
   PriceRow,
   SellingMenu,
   SetupRow,
+  TableRow,
 } from '../types';
 
 /**
@@ -31,7 +32,7 @@ export const DEPT_OFF: DepartmentRow = {
 };
 
 export const COUNTER_1: SetupRow = { id: 'k1', name: 'POS 1', sort_order: 0, active: true, created_at: T0, updated_at: T0 };
-export const TABLE_1: SetupRow = { id: 't1', name: 'T1', sort_order: 0, active: true, created_at: T0, updated_at: T0 };
+export const TABLE_1: TableRow = { id: 't1', name: 'T1', hall_id: null, hall_name: null, seats: null, sort_order: 0, active: true, created_at: T0, updated_at: T0 };
 
 export const CAT_PIZZA: CategoryRow = {
   id: 'c1', name: 'Pizza', name_ur: 'پیزا', sort_order: 0, active: true, color: null, active_item_count: 1, created_at: T0, updated_at: T0,
