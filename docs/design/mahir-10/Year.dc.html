@@ -30,7 +30,7 @@ button,input,select{font-family:inherit}button{cursor:pointer}
 .k{color:var(--ok)}.h{color:var(--w)}
 </style>
 </helmet>
-<div data-theme="{{theme}}" style="min-height: 1260px; box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: stretch; background: var(--app); color: var(--ink); font-family: Manrope, system-ui, sans-serif">
+<div data-theme="{{theme}}" style="min-height: 1500px; box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: stretch; background: var(--app); color: var(--ink); font-family: Manrope, system-ui, sans-serif">
 <nav aria-label="Menu" style="flex: 1 0 210px; max-width: 100%; box-sizing: border-box; padding: 20px 12px; background: var(--surf); border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 3px">
 <span style="font-size: 15px; font-weight: 800; padding: 4px 12px 14px">Ideal Tasty Point</span>
 <span style="font-size: 12.5px; font-weight: 700; color: var(--mut); padding: 4px 12px">Accounting</span>
@@ -66,7 +66,7 @@ button,input,select{font-family:inherit}button{cursor:pointer}
 </main>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":false},"$preview":{"width":1440,"height":1260}}'>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":false},"$preview":{"width":1440,"height":1500}}'>
 class Component extends DCLogic {
 renderVals() { return { theme: this.props.dark ? 'dark' : 'light' }; }
 }

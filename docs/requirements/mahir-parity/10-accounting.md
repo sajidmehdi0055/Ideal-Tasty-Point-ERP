@@ -70,12 +70,15 @@ Everything here is money: every slice has two reviewers (QA and Security / Revie
 1. **Supplier paid in cash from the counter** is written twice today by the owner's decision (PKQ-156): the payment, and the cashier's Cash out. Accounting must count it once. A plain Cash out does not say it was for a supplier.
 2. A plain Cash in or Cash out has a typed reason but no account. It must land somewhere visible until someone sorts it, never be dropped.
 3. Rider cash not yet received, rider write-off and rider debt need their own steps.
-4. A late event (a refund next day, a cheque cleared in a closed month) is posted on the day it happens; a locked month never changes.
+4. A late event (a refund next day, a cheque cleared in a closed month) is posted on the day it happens; a locked month takes no entry unless the Owner reopens it, with a reason.
 5. A return leaves stock at the incoming cost with its freight share (PKQ-144), but the supplier credits it without freight (PKQ-143); the difference goes to food cost.
 6. Wastage or a count without a known rate must be listed, not posted as zero silently.
 7. Sales by business day, other events by calendar day (PKQ-164 for stock, PKQ-179 for sales).
 8. The ledger figures must equal the day report, supplier balance and customer credit; a check page shows any difference.
 9. New discounts, vouchers and wallet of Phase 9 bring their own posting rules with that phase.
+
+10. Opening balances (10.2) also need cash that riders hold and riders' debts on the start day.
+11. To check by the Master, outside this phase (found by the Architect in the code, not reproduced): a rider order cancelled after its business day closed seems to be taken off no day report.
 
 ## Owner questions
 
@@ -93,3 +96,10 @@ PKQ numbers are given when he answers, from the highest number on main at that t
 - **Q-10 Banks and wallets.** Which bank accounts, JazzCash / Easypaisa accounts and tills are in use now? Open question. OPEN.
 - **Q-11 Outside accountant.** (a) He gets print and CSV, no login; (b) a login that only looks. OPEN.
 - **Q-12 Design.** Is the design OK? OPEN.
+- **Q-13 Counted cash after a shift closes** (contract N-1). Today only a handover during the shift is written. (a) The cashier hands the cash over before closing and leaves only the next float; (b) somebody takes it later: who, and where is it written? Needed for 10.3. OPEN.
+- **Q-14 Supplier paid in cash** (N-2). (a) The payment and receiving forms ask "Counter or Office cash?"; (b) no question, sorted by hand later. Needed for 10.4. OPEN.
+- **Q-15 Which bank** (N-3). Receiving by bank, card or cheque stores no bank today. (a) Ask it on the form; (b) sort by hand. Needed for 10.4. OPEN.
+- **Q-16 Manager** (N-4). (a) Writes entries and sees only his own; (b) also sees ledger and trial balance, and with them the profit. Needed for 10.1. OPEN.
+- **Q-17 Month of a bill.** December's electricity bill paid in January: (a) it counts in the month it belongs to, December, and stands as "to be paid" until then; (b) it counts in the month it is paid. The design shows (b) in its example. Needed for 10.6. OPEN.
+
+Q-8 (b) has a consequence: ledger and trial balance show the profit too, so the Accountant could then only write entries. Q-7 (b) needs no second look at the schema.
