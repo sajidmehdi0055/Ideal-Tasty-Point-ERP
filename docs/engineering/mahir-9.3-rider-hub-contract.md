@@ -62,3 +62,12 @@ Hand-over, receipt, Delivered, write-off, debt, Dispatcher, Riders page, day clo
 - **`truncated`** is always in the answer of `/returned` (`false` or `true`). `cancelled_by_name` is who made or asked for the cancellation, as in Item history.
 - **Reused by a small extension:** the date-range schema of the 8.1 reports takes a maximum of days (default 31 as before), `useDayRange` takes a maximum, a first period and a compact form.
 - **Against the boards:** the repo's cards, tables and font; the period as a card title; "Waqt par %" with one decimal (R-4; the board shows whole numbers); areas written in full ("Area 1, Area 2"); a rider's name on Karkardagi is a link; a trip out and not late says "Bahar"; a line explains the trip colours.
+
+## 7. Review record (2026-12-24)
+
+One independent combined QA + Security reviewer (same AI provider as the builder): **PASS WITH NOTES on 32327e65**, base main 1793aa5a; no BLOCKER or MAJOR.
+
+- Typecheck, lint, build of both parts; backend unit 1612, frontend 2276, integration of the touched areas 186 (14 files), all passed. **The full integration suite was not run:** by the owner's word (2026-12-24 23:52) the Master runs the full suites at the merge.
+- Open, small, for a follow-up: (MINOR) `TripsTab.tsx`: someone who may see riders but neither manages the day nor sees day reports (only possible with a custom role) gets an error on Chakkar, because `/api/pos/days` refuses him; fall back to the open day. (MINOR) no test fails when the SETTLED / CANCELLED filter of the performance read is removed; add a rider with only OUT orders.
+- NOTES: "Dukaan par" ignores a cancelled order's return; at 390 px "Call" needs a sideways scroll; Riders and Rider hub share an icon; a Kitchen login specially given the right can read it, as on Riders.
+- Not checked: live refresh in a real browser, dark mode, Chakkar and Wapas at 390 px.
