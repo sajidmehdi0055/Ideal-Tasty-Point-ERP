@@ -116,7 +116,9 @@ describe('STATION route guard (4.4)', () => {
       'POST /api/pos/riders/:id/debt-payments', 'POST /api/pos/orders/:id/unpaid-bill/print', 'GET /api/pos/reports/day', 'GET /api/pos/reports/day.csv',
       // Mahir 8.1: the sales reports.
       'GET /api/pos/reports/z', 'GET /api/pos/reports/z.csv', 'GET /api/pos/reports/registers', 'GET /api/pos/reports/registers.csv',
-      'GET /api/pos/reports/pack', 'GET /api/pos/reports/pack.csv']) {
+      'GET /api/pos/reports/pack', 'GET /api/pos/reports/pack.csv',
+      // Mahir 8.2: the Sale report and Bill wise.
+      'GET /api/pos/reports/sales', 'GET /api/pos/reports/sales.csv', 'GET /api/pos/reports/bills', 'GET /api/pos/reports/bills.csv']) {
       expect([posFive, seen.has(posFive), STATION_ALLOWED_ROUTES.has(posFive)]).toEqual([posFive, true, false]);
     }
     const unknown = await ctx.app.inject({ method: 'GET', url: '/api/no/such/route?secret=1', headers: { authorization: headers.authorization } });

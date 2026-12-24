@@ -18,7 +18,7 @@ export const SALES_REPORT_MAX_DAYS = 31;
 const DAY_MS = 86_400_000;
 const at = (date: string) => Date.parse(`${date}T00:00:00Z`);
 
-const range = <T extends z.ZodRawShape>(more: T) => z.object({ from: dateParam, to: dateParam, ...more }).strict()
+export const range = <T extends z.ZodRawShape>(more: T) => z.object({ from: dateParam, to: dateParam, ...more }).strict()
   .superRefine((value, ctx) => {
     const { from, to } = value as unknown as { from: string; to: string };
     if (from > to) ctx.addIssue({ code: 'custom', path: ['to'], message: 'to must not be before from' });
