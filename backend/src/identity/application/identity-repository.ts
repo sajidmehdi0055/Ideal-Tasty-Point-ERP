@@ -154,12 +154,12 @@ export interface RoleStaffMember { id: string; display_name: string; active: boo
 
 /** Work inside one database transaction; row locks are held until it ends. */
 export interface IdentityTransaction {
-  /** SELECT ... FOR UPDATE. */
+  /** SELECT ... FOR NO KEY UPDATE: every other change of the row waits; a foreign key that names the user does not. */
   lockUser(id: string): Promise<UserRecord | null>;
   /** Plain read without a lock (avoids lock-order deadlocks on the refresh path). */
   findUserById(id: string): Promise<UserRecord | null>;
   findUserByUsername(username: string): Promise<UserRecord | null>;
-  /** Locks every active Owner row (stable order) and returns their ids. */
+  /** Locks every active Owner row (stable order, as lockUser) and returns their ids. Only to change an active Owner. */
   lockActiveOwnerIds(): Promise<string[]>;
   /**
    * The location a Kitchen user is (to be) linked to, locked FOR SHARE so it
@@ -198,9 +198,10 @@ export interface IdentityTransaction {
   appendAudit(event: AuditEvent): Promise<void>;
   /**
    * First lock of every role write (mahir-7.1-custom-roles-contract.md 4;
-   * order app_user, custom_role, user_session): the acting Owner's row, then
-   * the rows of `phonesOf`'s users with an approval phone, whose end writes a
-   * security-log row that references them.
+   * order app_user, custom_role, user_session): the acting Owner's row (KEY SHARE), then
+   * the rows of `phonesOf`'s users with an approval phone (SHARE: a change of
+   * one of them waits, or is waited for), whose end writes a security-log row
+   * that references them.
    */
   lockForRoleWrite(actorUserId: string, phonesOf: EditableRole | null): Promise<void>;
   /** Plain read without a lock (the base never changes). */
