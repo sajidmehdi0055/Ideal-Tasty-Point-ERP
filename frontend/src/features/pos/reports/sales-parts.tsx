@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Button, NoAccessState } from '../../../design-system/components';
 import { DownloadIcon, PrinterIcon } from '../../../design-system/icons';
 import { useCurrentUser } from '../../../lib/auth';
 import { can, NO_PERMISSION_MESSAGE } from '../../../lib/auth-types';
 import { isValidCalendarDate, karachiToday } from '../../../lib/format';
+import { queryString } from '../../../lib/paging';
 import { periodDays } from '../../stock/reports/periods';
 import { useCsvDownload } from '../../stock/reports/shared';
 import { listDays } from '../api';
@@ -149,6 +150,62 @@ export function FilterBar({ children, error }: { children: ReactNode; error?: st
   );
 }
 
+/**
+ * Mahir 8.3: the address follows the filters the reader changes, so that a reload and Back show what was on the screen.
+ * Call the returned function on every change; until then the address stays as it was opened (a bookmark of "Aaj" stays
+ * "Aaj"). The history entry is replaced in place, with its state, so the page is not started afresh.
+ */
+export function useFilterAddress(filters: Record<string, string | undefined> | null): () => void {
+  const changed = useRef(false);
+  const query = filters ? queryString(filters) : null;
+  useEffect(() => {
+    if (changed.current && query !== null) window.history.replaceState(window.history.state, '', `${window.location.pathname}${query}`);
+  }, [query]);
+  return useCallback(() => {
+    changed.current = true;
+  }, []);
+}
+
+/** The filters of a report with a choice of view above them, as in the designs of 8.2 and 8.3. */
+export function ViewFilters<V extends string>({ label, view, options, onView, onChange, error, children }: {
+  label: string;
+  view: V;
+  options: readonly { value: V; label: string }[];
+  onView: (view: V) => void;
+  /** Any change of the view or of a filter. */
+  onChange: () => void;
+  error: string | undefined;
+  children: ReactNode;
+}) {
+  return (
+    <section aria-label="Filters" className={`${CARD} flex flex-col gap-3.5`} onChange={onChange}>
+      <div role="group" aria-label={label} className="flex flex-wrap items-center gap-1.5">
+        <span className="pr-2 font-bold">{label}:</span>
+        {options.map(option => (
+          <button
+            key={option.value}
+            type="button"
+            aria-pressed={view === option.value}
+            onClick={() => {
+              onChange();
+              onView(option.value);
+            }}
+            className={`h-11 rounded-control px-[18px] font-bold outline-none focus-visible:ring-2 focus-visible:ring-primary-500 ${view === option.value ? 'bg-primary-600 text-white' : 'border border-line bg-canvas-muted text-ink-secondary hover:bg-canvas-hover'}`}
+          >
+            {option.label}
+          </button>
+        ))}
+      </div>
+      <div className="flex flex-wrap items-end gap-3">{children}</div>
+      {error ? (
+        <p role="alert" className="text-[13px] font-medium text-danger-700">
+          {error}
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
 // --- Loading -------------------------------------------------------------------------------------------------
 
 export type Load<T> = { status: 'loading' } | { status: 'error'; message: string } | { status: 'live'; report: T };
@@ -247,7 +304,7 @@ export interface SheetColumn<T> {
   render: (row: T) => ReactNode;
 }
 /** A table of the design: the first column names the row, the total row is tinted. Wide ones scroll inside their card on a phone. */
-export function Sheet<T>({ label, columns, rows, rowKey, total, minWidth = '', printClass = '', onRow }: {
+export function Sheet<T>({ label, columns, rows, rowKey, total, minWidth = '', printClass = '', onRow, isSubtotal }: {
   label: string;
   columns: SheetColumn<T>[];
   rows: readonly T[];
@@ -259,9 +316,11 @@ export function Sheet<T>({ label, columns, rows, rowKey, total, minWidth = '', p
   printClass?: string;
   /** A tap anywhere on a row; the row also holds a link for the keyboard. */
   onRow?: ((row: T) => void) | undefined;
+  /** A subtotal row: tinted and bold. */
+  isSubtotal?: (row: T) => boolean;
 }) {
   const align = (column: SheetColumn<T>) => (column.numeric ? 'text-right' : 'text-left');
-  const cell = 'border-b border-line px-2 py-[9px] font-medium print:px-1 print:py-[3px]';
+  const cellOf = (row: T) => `border-b border-line px-2 py-[9px] print:px-1 print:py-[3px] ${isSubtotal?.(row) ? 'bg-canvas-muted font-extrabold' : 'font-medium'}`;
   return (
     <div className="overflow-x-auto print:overflow-visible">
       <table className={`w-full border-separate border-spacing-0 text-[14px] tabular-nums text-ink print:min-w-0 ${printClass || 'print:text-[9.5px]'} ${minWidth}`} aria-label={label}>
@@ -279,11 +338,11 @@ export function Sheet<T>({ label, columns, rows, rowKey, total, minWidth = '', p
             <tr key={rowKey(row)} className={onRow ? 'cursor-pointer hover:bg-canvas-hover' : undefined} onClick={onRow ? () => onRow(row) : undefined}>
               {columns.map((column, index) =>
                 index === 0 ? (
-                  <th key={index} scope="row" className={`${cell} text-left`}>
+                  <th key={index} scope="row" className={`${cellOf(row)} text-left`}>
                     {column.render(row)}
                   </th>
                 ) : (
-                  <td key={index} className={`${cell} ${align(column)}`}>
+                  <td key={index} className={`${cellOf(row)} ${align(column)}`}>
                     {column.render(row)}
                   </td>
                 ),
@@ -312,9 +371,10 @@ export function Sheet<T>({ label, columns, rows, rowKey, total, minWidth = '', p
     </div>
   );
 }
-export function Card({ title, children }: { title: string; children: ReactNode }) {
+/** `long`: on paper it starts right after what is above it and runs over the pages (a table longer than a page), with its total once, at its end. */
+export function Card({ title, long = false, children }: { title: string; long?: boolean; children: ReactNode }) {
   return (
-    <section aria-label={title} className={`${CARD} print:p-2`}>
+    <section aria-label={title} className={`${CARD} print:p-2 ${long ? 'print:[&_tfoot]:table-row-group' : ''}`} style={long ? { breakInside: 'auto' } : undefined}>
       <h3 className="mb-2.5 text-[16px] font-extrabold text-ink print:mb-1 print:text-[12px]">{title}</h3>
       {children}
     </section>
