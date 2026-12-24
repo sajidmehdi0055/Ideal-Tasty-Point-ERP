@@ -95,6 +95,19 @@ Design https://claude.ai/artifact/MAXHuhgaY6EL1TcRYVyCpd (boards "Ingredient usa
 | Excel, print | CSV (one line per ingredient and per dish row), Print / PDF |
 
 **Not in 6.4:** the order type of each sale (needs a POS read view = a migration, Q-4); department and food category columns per food item; variance against a physical closing (6.6); food cost and margin (6.5).
+## 6.7 Purchase reports (Mahir purchase reports ✔)
+
+Design https://claude.ai/artifact/BvoXkNde89xNa6xWD36NG5 (PKQ-170: built per Mahir without waiting for the owner's OK); contract [mahir-6.7-purchase-reports-contract.md](../../engineering/mahir-6.7-purchase-reports-contract.md).
+
+| Mahir | Ours in 6.7 |
+|---|---|
+| Item wise purchase report (product-wise sums of the purchase documents) | Item wise: bought, returned, Rs bought, Rs returned, net Rs, average, lowest and highest rate per base unit, number of bills and suppliers; cards |
+| Supplier wise purchase report | Supplier wise: each supplier (Rs bought, returned, net) and under it its items |
+| Date wise purchase report | Date wise: per calendar day bills, items Rs, discount, tax, charges, bill total, returns Rs, net |
+| Filters (as in the 6.7 design) | Date range (calendar days, PKQ-164), supplier, receiving location, category, item search |
+| Paid and balance per supplier | Not in 6.7: Supplier ledger (4.4) |
+| Purchase orders, demands | Not in 6.7: their own lists (4.3) |
+| Unit type main / purchase | Base unit only, as 6.2 |
 
 ## Result columns of the later reports (read ✔, for their own slices)
 

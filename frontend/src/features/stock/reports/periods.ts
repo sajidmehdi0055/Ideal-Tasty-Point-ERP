@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { addDays, isValidCalendarDate } from '../../../lib/format';
 
 /** The ready periods of the stock reports: calendar days, Asia/Karachi (PKQ-164). A week starts on Monday. */
@@ -53,17 +54,33 @@ export function periodDays(period: Exclude<Period, 'CUSTOM'>, today: string): { 
   }
 }
 
-/** At most this many days in a custom range of a stock report (the server's STOCK_REPORT_MAX_DAYS). */
-export const REPORT_MAX_DAYS = 366;
-
 /**
- * What is wrong with a custom range typed by hand, or undefined: both days chosen and in order; with `limits`
- * (stock report, ingredient usage, where used) also not after `today` and at most REPORT_MAX_DAYS days.
+ * Why a chosen range cannot be asked (the server's rules: both days, in order, not after today, at most 366 days); undefined
+ * when it can. `limited` false (average cost history): only both days, in order.
  */
-export function customRangeError(from: string, to: string, limits?: { today: string }): string | undefined {
+export function rangeErrorOf(period: Period, from: string, to: string, today: string, limited = true): string | undefined {
+  if (period !== 'CUSTOM') return undefined;
   if (!isValidCalendarDate(from) || !isValidCalendarDate(to)) return 'Dono din chunen.';
   if (from > to) return 'Pehla din aakhri din ke baad nahi ho sakta.';
-  if (!limits) return undefined;
-  if (to > limits.today) return 'Aane wala din nahi ho sakta.';
-  return (Date.parse(to) - Date.parse(from)) / 86_400_000 >= REPORT_MAX_DAYS ? `Zyada se zyada ${REPORT_MAX_DAYS} din.` : undefined;
+  if (!limited) return undefined;
+  if (to > today) return 'Aane wala din nahi ho sakta.';
+  if ((Date.parse(to) - Date.parse(from)) / 86_400_000 >= 366) return 'Zyada se zyada 366 din.';
+  return undefined;
 }
+
+/** The period of a report page (6.1, 6.2, 6.4, 6.7): a ready period or two chosen days; "Custom…" starts from the days shown before. */
+export function usePeriod(today: string, initial: Period = 'THIS_MONTH', limited = true) {
+  const [period, setPeriod] = useState<Period>(initial);
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const days = period === 'CUSTOM' ? { from, to } : periodDays(period, today);
+  function choose(next: Period) {
+    if (next === 'CUSTOM' && period !== 'CUSTOM') {
+      setFrom(days.from);
+      setTo(days.to);
+    }
+    setPeriod(next);
+  }
+  return { period, from, to, days, rangeError: rangeErrorOf(period, from, to, today, limited), choose, setFrom, setTo, today };
+}
+export type PeriodState = ReturnType<typeof usePeriod>;

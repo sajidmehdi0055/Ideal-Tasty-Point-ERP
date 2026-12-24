@@ -3,7 +3,7 @@ import { Badge, EmptyState, ErrorState, LoadingState, LoadMore, NoAccessState, P
 import { ColumnsMenu, DataCell, DataRow, DataTable, DensityToggle, ResultCount, useSlashFocus, useTableSettings, type ColumnDef } from '../../../design-system/data-table';
 import { useCan } from '../../../lib/auth';
 import { NO_PERMISSION_MESSAGE } from '../../../lib/auth-types';
-import { formatDate, formatDateTime, formatQuantity, formatSignedQuantity, plural, unitLabel } from '../../../lib/format';
+import { formatDate, formatDateTime, formatQuantity, formatSignedQuantity, karachiToday, plural, unitLabel } from '../../../lib/format';
 import { useDebouncedValue, usePagedList } from '../../../lib/paging';
 import { listLocations } from '../api';
 import { ToolbarSelect } from '../components/ToolbarSelect';
@@ -13,8 +13,7 @@ import { usePackLookup } from '../receiving/pack-lookup';
 import { ReceiptDetailDialog } from '../receiving/ReceiptDetailDialog';
 import type { StockLocation } from '../types';
 import { downloadCostHistoryCsv, listCostHistory, listCostHistoryUsers } from './api';
-import { PERIODS } from './periods';
-import { useReportPeriod } from './use-report-period';
+import { PERIODS, usePeriod } from './periods';
 import { COST_HISTORY_PATH, describeReportError, PrintTable, ReportActions, ReportTabs, useCanOpenReport, type PrintColumn } from './shared';
 import type { CostHistoryFilters, CostHistoryRow, CostHistorySource, CostHistoryUser } from './types';
 
@@ -100,7 +99,7 @@ function CostHistoryScreen() {
   useSlashFocus(searchRef, { onClear: () => setSearch('') });
 
   const typed = useDebouncedValue(search.trim(), SEARCH_DEBOUNCE_MS);
-  const { period, from, to, setFrom, setTo, days, rangeError, choosePeriod } = useReportPeriod('LAST_7', false);
+  const { period, from, to, setFrom, setTo, days, rangeError, choose: choosePeriod } = usePeriod(karachiToday(), 'LAST_7', false);
   const filters = useMemo<CostHistoryFilters>(
     () => ({
       search: typed || undefined,

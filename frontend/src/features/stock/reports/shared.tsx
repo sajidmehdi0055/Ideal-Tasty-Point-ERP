@@ -9,7 +9,9 @@ import { formatDateTime } from '../../../lib/format';
 import { useCsvDownload } from '../../../lib/use-csv-download';
 import { formatMoney } from '../../pos/money';
 import { A4Print } from '../../pos/reports/DayReportPage';
+import { ToolbarSelect } from '../components/ToolbarSelect';
 import { describeStockError } from '../format';
+import { PERIODS, type PeriodState } from './periods';
 
 export const REPORTS_PATH = '/stock/reports';
 export const STOCK_VALUE_PATH = '/stock/reports/value';
@@ -17,6 +19,7 @@ export const COST_HISTORY_PATH = '/stock/reports/cost-history';
 export const STOCK_REPORT_PATH = '/stock/reports/stock-report';
 export const INGREDIENT_USAGE_PATH = '/stock/reports/ingredient-usage';
 export const WHERE_USED_PATH = '/stock/reports/where-used';
+export const PURCHASE_REPORTS_PATH = '/stock/reports/purchases';
 
 /** D-7: the permissions each report needs (the server checks the same). */
 export const REPORT_PERMISSIONS: Record<string, PermissionCode[]> = {
@@ -25,6 +28,8 @@ export const REPORT_PERMISSIONS: Record<string, PermissionCode[]> = {
   [STOCK_REPORT_PATH]: ['stock.view', 'item.cost.view'],
   [INGREDIENT_USAGE_PATH]: ['stock.view', 'item.cost.view'],
   [WHERE_USED_PATH]: ['recipe.view'],
+  /** Mahir 6.7 D-7: as the Purchase bills list. */
+  [PURCHASE_REPORTS_PATH]: ['receipt.view', 'purchase.view'],
 };
 
 export function useCanOpenReport(): (path: string) => boolean {
@@ -39,6 +44,7 @@ const TABS = [
   { to: STOCK_REPORT_PATH, label: 'Stock report' },
   { to: INGREDIENT_USAGE_PATH, label: 'Ingredient usage' },
   { to: WHERE_USED_PATH, label: 'Recipe mein kahan' },
+  { to: PURCHASE_REPORTS_PATH, label: 'Purchase reports' },
 ];
 
 /** The report tabs on top of every stock report page; only the ones the user may open. */
@@ -154,5 +160,22 @@ export function PrintTable<Row>({ label, columns, rows, total }: { label: string
         </tfoot>
       ) : null}
     </table>
+  );
+}
+
+const DAY_FIELD = 'h-9 rounded-control border border-line-strong bg-canvas px-3 text-[13px] font-medium text-ink outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-100';
+
+/** The period select of a report, and the two days when "Custom…" is chosen (6.2, 6.7). */
+export function PeriodFields({ state }: { state: PeriodState }) {
+  return (
+    <>
+      <ToolbarSelect label="Period" value={state.period} options={PERIODS.map(entry => ({ ...entry }))} onChange={state.choose} className="w-[160px]" />
+      {state.period === 'CUSTOM' ? (
+        <>
+          <input type="date" aria-label="From day" value={state.from} max={state.today} onChange={event => state.setFrom(event.target.value)} className={DAY_FIELD} />
+          <input type="date" aria-label="To day" value={state.to} max={state.today} onChange={event => state.setTo(event.target.value)} className={DAY_FIELD} />
+        </>
+      ) : null}
+    </>
   );
 }

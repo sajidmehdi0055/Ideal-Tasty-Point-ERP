@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Checkbox, EmptyState, ErrorState, LoadingState, NoAccessState, PageIntro, SearchField } from '../../../design-system/components';
 import { NO_PERMISSION_MESSAGE } from '../../../lib/auth-types';
-import { formatDate, formatQuantity, formatTime, plural, unitLabel } from '../../../lib/format';
+import { formatDate, formatQuantity, formatTime, karachiToday, plural, unitLabel } from '../../../lib/format';
 import { useDebouncedValue } from '../../../lib/paging';
 import { listItemCategories } from '../../catalog-settings/categories/api';
 import { listLocations } from '../api';
@@ -9,9 +9,8 @@ import { ToolbarSelect } from '../components/ToolbarSelect';
 import { LocationFilter } from '../ledger/LocationFilter';
 import type { StockLocation } from '../types';
 import { downloadStockReportCsv, getStockReport } from './api';
-import { PERIODS } from './periods';
-import { useReportPeriod } from './use-report-period';
-import { describeReportError, formatSignedMoney, PrintTable, ReportActions, ReportTabs, STOCK_REPORT_PATH, useCanOpenReport, type PrintColumn } from './shared';
+import { usePeriod } from './periods';
+import { describeReportError, formatSignedMoney, PeriodFields, PrintTable, ReportActions, ReportTabs, STOCK_REPORT_PATH, useCanOpenReport, type PrintColumn } from './shared';
 import { STOCK_REPORT_COLUMNS, type ItemType, type StockReport, type StockReportColumn, type StockReportFilters, type StockReportRow } from './types';
 
 /**
@@ -85,6 +84,9 @@ const rowKey = (row: StockReportRow) => `${row.item_id}:${row.location_id ?? 'al
 type Load = { status: 'loading' } | { status: 'error'; message: string } | { status: 'live'; report: StockReport; readAt: string };
 
 function StockReportScreen() {
+  const today = karachiToday();
+  const periodState = usePeriod(today);
+  const { days, rangeError } = periodState;
   const [report, setReport] = useState<Report>('ITEM');
   const [locationId, setLocationId] = useState('');
   const [categoryId, setCategoryId] = useState('');
@@ -98,7 +100,6 @@ function StockReportScreen() {
   const [token, setToken] = useState(0);
   const typed = useDebouncedValue(search.trim(), SEARCH_DEBOUNCE_MS);
 
-  const { today, period, from, to, setFrom, setTo, days, rangeError, choosePeriod } = useReportPeriod('THIS_MONTH', true);
   const filters = useMemo<StockReportFilters>(
     () => ({
       date_from: days.from,
@@ -184,7 +185,6 @@ function StockReportScreen() {
       ? ['Kul (Rs)', ...(report === 'LOCATION' ? [''] : []), '', ...columns.map(column => formatSignedMoney(live.report.totals!.value[column])), '']
       : undefined;
 
-  const field = 'h-9 rounded-control border border-line-strong bg-canvas px-3 text-[13px] font-medium text-ink outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-100';
   return (
     <div className="flex flex-col gap-5">
       <ReportTabs />
@@ -202,13 +202,7 @@ function StockReportScreen() {
       </div>
       <section aria-label="Filters" className="flex flex-col gap-3 rounded-card border border-line bg-canvas px-4 py-3.5 shadow-card">
         <div className="flex flex-wrap items-center gap-3">
-          <ToolbarSelect label="Period" value={period} options={PERIODS.map(entry => ({ ...entry }))} onChange={choosePeriod} className="w-[160px]" />
-          {period === 'CUSTOM' ? (
-            <>
-              <input type="date" aria-label="From day" value={from} max={today} onChange={event => setFrom(event.target.value)} className={field} />
-              <input type="date" aria-label="To day" value={to} max={today} onChange={event => setTo(event.target.value)} className={field} />
-            </>
-          ) : null}
+          <PeriodFields state={periodState} />
           <LocationFilter locations={locations} value={locationId} onChange={setLocationId} className="h-9 w-[200px]" />
           <ToolbarSelect label="Report" value={report} options={REPORT_OPTIONS} onChange={setReport} className="w-[190px]" />
           <ToolbarSelect label="Category" value={categoryId} options={[{ value: '', label: 'Category: Sab' }, ...categories.map(category => ({ value: category.id, label: category.name }))]} onChange={setCategoryId} className="w-[160px]" />

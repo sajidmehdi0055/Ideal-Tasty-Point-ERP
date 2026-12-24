@@ -1,8 +1,8 @@
-# Current Handoff — Mahir slice 4.4 Part C repeating order — fast-forwarded to main fb8b740
+# Current Handoff — Mahir slice 6.7 purchase reports — fast-forwarded to main 6025a58
 
 ## Project status at a glance (read this first — no need to read old chats)
 
-_Updated by the Master after every merge. Last update: 2026-12-24 (Mahir slice 4.4 Part C, fb8b740)._
+_Updated by the Master after every merge. Last update: 2026-12-24 (Mahir slice 6.7 purchase reports, 6025a58)._
 
 **On main (done, pushed to GitHub):**
 - Platform: users, login, roles, per-user permissions; notifications (in-app + phone push); data import; demo data; local-server install scripts; nightly backup + restore test; laptop test copy (`deploy/laptop-test`, `Run-Laptop-Test.cmd` on the owner's laptop).
@@ -73,6 +73,7 @@ _Updated by the Master after every merge. Last update: 2026-12-24 (Mahir slice 4
 - **Mahir slice 8.1 Z-report, registers, daily pack** (5c5d2f4, 2026-12-23; owner design OK and answers PKQ-179): Z-report per business day, registers (shifts), daily pack (day, month to date, against last year), 80 mm slip, CSV and print; read-only, no migration, no new permission (`pos.report.view`, also custom roles that tick it).
 - **Mahir slices 7.2 who can do what + 7.3 devices and logins** (17cc39b, 2026-12-24): one page of every active user's rights (`GET /api/permissions/who`) and one page of every user's logins with "end session" (`GET /api/users/sessions`); no migration, no new permission code, no new PKQ. With this the agreed slices of Phase 7 are built.
 - **Mahir slice 4.4 Part C repeating order** (fb8b740, 2026-12-24; owner answer PKQ-161): a saved repeating order per supplier makes a draft PO on its days; nothing goes to the supplier by itself; confirm through the existing PO dialog and permission; migration 202612310420; no new permission code. With it slice 4.4 is complete.
+- **Mahir slice 6.7 purchase reports** (6025a58, 2026-12-24; owner night instruction PKQ-170): purchases by bill, item, supplier and date and product-wise summaries of the document lists; read-only, no migration, no new permission; no payments shown (they belong to the supplier ledger). Also records the 6.5 food-cost questions as PKQ-182..185 (OPEN, DEFAULTs).
 
 **Built, in final review / waiting to merge:** nothing.
 
@@ -98,7 +99,23 @@ _Updated by the Master after every merge. Last update: 2026-12-24 (Mahir slice 4
 ---
 
 
-## Mahir slice 4.4 Part C repeating order — fast-forwarded to main fb8b740
+## Mahir slice 6.7 purchase reports — fast-forwarded to main 6025a58
+
+Date: 2026-12-24. Chat "6", branch `feat/mahir-6.7-purchase-reports` (head 950ff980 pushed by chat 6); main 601117a (4.4 Part C) merged in by the Master at 6025a58b (no text conflicts) and pushed. Authority: ERP-ROADMAP 4a Phase 6; PKQ-170 (merge and push 6.7 after review without asking); owner "han push kr do jo kam ho gya ha woh push kr do" (2026-12-24 21:24).
+
+## What
+
+- Contract `docs/engineering/mahir-6.7-purchase-reports-contract.md`. Display-only; 24 files.
+
+## Verification and review
+
+- Chat 6: combined review PASS WITH NOTES on f6b3702, fixed; PASS with full suites on 950ff980. Merge head 6025a58: combined QA + Security re-check limited to the merge, full suites: backend unit 1608, integration 1369 (run alone, no timeouts), frontend 2255; typecheck, lint, build clean; no dev-identity in dist; db:reference --check clean; test declarations add up; a repeating-order draft PO does not count as a purchase (the report reads only goods receipts and purchase returns; by code reading). PASS, no findings. Reviewers are Claude (same provider); PostgreSQL 16, not 17.
+
+## Notes / later
+
+- Next in the queue (Project doc `claude/MERGE-QUEUE-AND-NEXT-SLICES.md`): 4.5 issuance (migration 0430), health-check cleanup, 7.4, 4.6, 10.1, 9.1; 6.3 held by the owner. Owner instructions of 2026-12-24 still to be recorded in OWNER-QUESTIONS.md as PKQ-194..196 (Master).
+
+## Previous handoff — Mahir slice 4.4 Part C repeating order — fast-forwarded to main fb8b740
 
 Date: 2026-12-24. Chat "4", branch `feat/mahir-4.4c-repeating-order`; main 2535c3dd (7.2 + 7.3) merged in by chat "7" at fb8b740c (no conflicts) and pushed. Main had not moved since: fast-forward. Authority: ERP-ROADMAP 4a Phase 4, PKQ-161; owner "han push kr do jo kam ho gya ha woh push kr do" (Master chat, 2026-12-24 21:24) to the Master's question whether to merge and push 4.4 Part C.
 
@@ -113,20 +130,3 @@ Date: 2026-12-24. Chat "4", branch `feat/mahir-4.4c-repeating-order`; main 2535c
 ## Notes / later
 
 - Waiting to merge, in this order (Project doc `claude/MERGE-QUEUE-AND-NEXT-SLICES.md`): 6.7 purchase reports (takes this main in, full suites again), 4.5 issuance (migration 0430; adds 0420 to the four migration lists), health-check cleanup, 7.4, then 4.6, 10.1 (0500), 9.1 (0600); 6.3 is held by the owner (PKQ-170).
-
-## Previous handoff — Mahir slices 7.2 and 7.3 — fast-forwarded to main 17cc39b
-
-Date: 2026-12-24. Chat "7", branch `feat/mahir-7.3-devices-and-logins` (7.2 stacked under 7.3), head 17cc39b5 = main 086fb071 merged in; pushed by chat 7 with the owner's OK 2026-12-23. Main had not moved since, so fast-forward. Authority: ERP-ROADMAP 4a Phase 7, PKQ-177, design OK and PKQ-178.
-
-## What
-
-- Contracts `docs/engineering/mahir-7.2-who-can-do-what-contract.md`, `mahir-7.3-devices-and-logins-contract.md`. Display-only, 31 files.
-
-## Verification and review
-
-- As recorded by chat 7 (Project doc `claude/PHASE-7-USER-RIGHTS-BRIEF.md`): 7.2 combined review PASS WITH NOTES on 79029aaa, fixed, re-check PASS on a5960329; 7.3 combined review PASS WITH NOTES on 9a4bf561, two MINOR fixed; final head 17cc39b5: QA + Security PASS, full suites green. Reviewers are Claude (same provider). The Master checked: fast-forward, no migration, no governance file, no dependency change.
-
-## Notes / later
-
-- Open older follow-up: retry on deadlock 40P01 for logout / sign-out-everywhere / password reset races (see the 7.1 record in HANDOFF-ARCHIVE).
-- Waiting to merge: 4.4 Part C `feat/mahir-4.4c-repeating-order` (ba41441a, on 086fb071): takes main 17cc39b in and runs the full suites again; then 4.5 (after Part C).

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Badge, EmptyState, ErrorState, LoadingState, NoAccessState, PageIntro } from '../../../design-system/components';
 import { useCan } from '../../../lib/auth';
 import { NO_PERMISSION_MESSAGE } from '../../../lib/auth-types';
-import { formatDate, formatQuantity, plural, unitLabel } from '../../../lib/format';
+import { formatDate, formatQuantity, karachiToday, plural, unitLabel } from '../../../lib/format';
 import type { Item } from '../../items/types';
 import { listPlaces } from '../../pos/api';
 import type { OrderType } from '../../pos/order-types';
@@ -10,9 +10,8 @@ import { orderTypesText } from '../../recipes/line-order-types';
 import { ToolbarSelect } from '../components/ToolbarSelect';
 import { ItemPicker } from '../ledger/ItemPicker';
 import { downloadWhereUsedCsv, getWhereUsed } from './api';
-import { PERIODS } from './periods';
-import { useReportPeriod } from './use-report-period';
-import { describeReportError, PrintTable, ReportActions, ReportTabs, useCanOpenReport, WHERE_USED_PATH, type PrintColumn } from './shared';
+import { usePeriod } from './periods';
+import { describeReportError, PeriodFields, PrintTable, ReportActions, ReportTabs, useCanOpenReport, WHERE_USED_PATH, type PrintColumn } from './shared';
 import type { WhereUsedFilters, WhereUsedReport, WhereUsedRow } from './types';
 
 /**
@@ -45,13 +44,15 @@ type Load = { status: 'loading' } | { status: 'error'; message: string } | { sta
 
 function WhereUsedScreen() {
   const can = useCan();
+  const today = karachiToday();
   const [item, setItem] = useState<Item | null>(null);
+  const periodState = usePeriod(today);
+  const { days, rangeError } = periodState;
   const [departmentId, setDepartmentId] = useState('');
   const [departments, setDepartments] = useState<{ value: string; label: string }[]>([]);
   const [answer, setAnswer] = useState<{ key: string; load: Load } | null>(null);
   const [token, setToken] = useState(0);
 
-  const { today, period, from, to, setFrom, setTo, days, rangeError, choosePeriod } = useReportPeriod('THIS_MONTH', true);
   const filters = useMemo<WhereUsedFilters | null>(
     () => (item ? { item_id: item.id, date_from: days.from, date_to: days.to, department_id: departmentId || undefined } : null),
     [item, days.from, days.to, departmentId],
@@ -144,13 +145,7 @@ function WhereUsedScreen() {
           <div className="w-[300px]">
             <ItemPicker label="Ingredient" value={item} onChange={setItem} includeInactive />
           </div>
-          <ToolbarSelect label="Period" value={period} options={PERIODS.map(entry => ({ ...entry }))} onChange={choosePeriod} className="w-[160px]" />
-          {period === 'CUSTOM' ? (
-            <>
-              <input type="date" aria-label="From day" value={from} max={today} onChange={event => setFrom(event.target.value)} className={FIELD} />
-              <input type="date" aria-label="To day" value={to} max={today} onChange={event => setTo(event.target.value)} className={FIELD} />
-            </>
-          ) : null}
+          <PeriodFields state={periodState} />
           {departments.length > 0 ? (
             <ToolbarSelect label="Department" value={departmentId} options={[{ value: '', label: 'Department: Sab' }, ...departments]} onChange={setDepartmentId} className="w-[180px]" />
           ) : null}
@@ -171,7 +166,6 @@ function WhereUsedScreen() {
   );
 }
 
-const FIELD = 'h-9 rounded-control border border-line-strong bg-canvas px-3 text-[13px] font-medium text-ink outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-100';
 
 function WhereTable({ report }: { report: WhereUsedReport }) {
   const head = 'border-b border-line bg-canvas-sunken px-3 py-2 text-left align-bottom text-[11.5px] font-semibold text-ink-muted';
