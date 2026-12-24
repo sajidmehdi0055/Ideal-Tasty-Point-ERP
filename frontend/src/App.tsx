@@ -87,6 +87,7 @@ function SignedInApp() {
           <Route path="/purchases" element={<Screens.PurchasesPage />} />
           <Route path="/purchase-orders" element={<Screens.PurchaseOrdersPage />} />
           <Route path="/purchase-orders/:id" element={<Screens.PurchaseOrderDetailPage />} />
+          <Route path="/repeating-orders" element={<Screens.RepeatingOrdersPage />} />
           <Route path="/stock/locations" element={<Screens.StockLocationsPage />} />
           <Route path="/stock/ledger" element={<Screens.StockLedgerPage />} />
           <Route path="/receiving" element={<Screens.GoodsReceivingPage />} />

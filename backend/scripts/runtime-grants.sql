@@ -643,6 +643,20 @@ GRANT INSERT (id, name, description, base_role, created_by, updated_by), UPDATE 
 GRANT INSERT (custom_role_id, permission_code, granted_at, granted_by), DELETE ON custom_role_permission TO :"runtime_role";
 GRANT INSERT (role, changed_at, changed_by), UPDATE (changed_at, changed_by) ON role_permission_change TO :"runtime_role";
 GRANT INSERT (custom_role_id), UPDATE (custom_role_id) ON app_user TO :"runtime_role";
+-- Mahir parity slice 4.4 Part C (migration 202612310420_inventory_repeating_order,
+-- docs/engineering/mahir-4.4c-repeating-order-contract.md 3). Orders, versions, lines, drafts and decisions are
+-- insert-only. Stamped by triggers (no grant): created_at, created_role, item_id, brand_id (line), version_id and
+-- business_date (draft). Drafts are made only through inventory_make_repeat_drafts. repeat_order_audit is written by
+-- the database (no grant). No UPDATE, DELETE or TRUNCATE.
+GRANT SELECT ON repeat_order, repeat_order_version, repeat_order_line, repeat_order_current, repeat_order_draft, repeat_order_draft_line,
+  repeat_order_draft_decision, repeat_order_draft_state TO :"runtime_role";
+GRANT INSERT (id, branch_id, supplier_id, created_by) ON repeat_order TO :"runtime_role";
+GRANT INSERT (id, repeat_order_id, branch_id, version_no, stopped, days_mask, reason, created_by, request_key, request_hash)
+  ON repeat_order_version TO :"runtime_role";
+GRANT INSERT (id, version_id, branch_id, line_no, pack_variant_id, quantity, rate) ON repeat_order_line TO :"runtime_role";
+GRANT INSERT (id, branch_id, repeat_order_id) ON repeat_order_draft TO :"runtime_role";
+GRANT INSERT (draft_id, branch_id, decision, purchase_order_id, reason, created_by) ON repeat_order_draft_decision TO :"runtime_role";
+GRANT EXECUTE ON FUNCTION inventory_make_repeat_drafts(text), inventory_repeat_order_block(uuid, date) TO :"runtime_role";
 -- Mahir parity slice 10.1 (migration 202612310500_accounts_ledger_core, docs/engineering/mahir-10.1-ledger-core-contract.md 3).
 -- Entries, lines, decisions and files are insert-only: no UPDATE, DELETE or TRUNCATE. Stamped by the guards (no grant):
 -- series, entry_number, event_date, needs_decision, created_role, created_tx, created_at, an account's active /

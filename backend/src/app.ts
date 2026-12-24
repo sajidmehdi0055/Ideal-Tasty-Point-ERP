@@ -59,6 +59,9 @@ import { registerSupplierLedgerRoutes } from './inventory/api/supplier-ledger-ro
 import type { SupplierPriceRepository } from './inventory/application/supplier-price-repository.js';
 import { SupplierPriceService } from './inventory/application/supplier-price-service.js';
 import { registerSupplierPriceRoutes } from './inventory/api/supplier-price-routes.js';
+import type { RepeatOrderRepository } from './inventory/application/repeat-order-repository.js';
+import { RepeatOrderService } from './inventory/application/repeat-order-service.js';
+import { registerRepeatOrderRoutes } from './inventory/api/repeat-order-routes.js';
 import { BILL_FILES_DEFAULTS, BILL_FILE_EXTENSIONS } from './inventory/domain/purchase-bill.js';
 import type { AccountsRepository } from './accounts/application/accounts-repository.js';
 import { AccountsService } from './accounts/application/accounts-service.js';
@@ -138,6 +141,8 @@ export interface AppOptions {
   accountsRepository?: AccountsRepository;
   /** Mahir 4.4 Part B (contract 4): registers /api/inventory/supplier-prices*. */
   supplierPriceRepository?: SupplierPriceRepository;
+  /** Mahir 4.4 Part C: repeating orders and their drafts. */
+  repeatOrderRepository?: RepeatOrderRepository;
   stockTransferRepository: StockTransferRepository;
   /**
    * Registers /api/inventory/requisitions/* (ADR-0019 D-03, kitchen demands).
@@ -355,6 +360,9 @@ export function buildApp(options: AppOptions) {
   }
   if (options.supplierPriceRepository) {
     registerSupplierPriceRoutes(app, new SupplierPriceService(options.supplierPriceRepository), authProvider);
+  }
+  if (options.repeatOrderRepository) {
+    registerRepeatOrderRoutes(app, new RepeatOrderService(options.repeatOrderRepository), authProvider);
   }
   registerStockTransferRoutes(app, services.stockTransfers, authProvider);
   if (options.requisitionRepository) {

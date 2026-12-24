@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useState, type FormEvent } from 'react';
-import { Button, Input, Modal, Select } from '../../../design-system/components';
+import { Badge, Button, Input, Modal, Select } from '../../../design-system/components';
 import { CircleAlertIcon, InfoIcon, PlusIcon, XIcon } from '../../../design-system/icons';
 import { ApiError } from '../../../lib/api-client';
 import { INACTIVE_MASTER_MESSAGES, inactiveMasterMessage } from '../../../lib/inactive-masters';
@@ -12,6 +12,7 @@ import { karachiToday } from '../../../lib/format';
 import { packSizeLabel, validateBusinessDate, validatePositiveDecimal } from '../format';
 import { packOptionsFor, type CatalogState, type LoadState } from '../lookups';
 import { AgreedRateNote, useAgreedRatePrefill, useAgreedRates } from '../price-list/agreed-rate';
+import { describeRepeatError } from '../repeating-orders/messages';
 import { SupplierSelect } from '../SupplierPicker';
 import {
   MAX_PURCHASE_ORDER_LINES,
@@ -38,6 +39,8 @@ interface LineDraft {
   /** Mahir 4.3: a demand line without a pack — the brand and pack are chosen here; packs cover `neededBase`. */
   baseUom?: string | undefined;
   neededBase?: string | undefined;
+  /** Mahir 4.4 Part C (D-4): the prefilled rate and where it came from; the chip shows while the rate is unchanged. */
+  rateFrom?: { rate: string; label: string } | undefined;
 }
 
 interface LineErrors {
@@ -64,6 +67,8 @@ export interface PurchaseOrderDraft {
   lines: PurchaseOrderDraftLine[];
   /** Mahir 4.3: where the prefill came from, e.g. "From demand DM-000030 · 1 of 2". */
   source_label?: string;
+  /** Mahir 4.4 Part C (contract D-8): the repeating order's draft this PO confirms; the supplier is then fixed. */
+  repeat_draft_id?: string;
 }
 
 export interface PurchaseOrderDraftLine {
@@ -89,6 +94,10 @@ export interface PurchaseOrderDraftLine {
   choose_pack?: boolean | undefined;
   base_uom?: string | undefined;
   needed_base?: string | undefined;
+  /** Mahir 4.4 Part C (D-5): why a line without a pack is left out (default: the inactive pack message). */
+  left_out_reason?: string | undefined;
+  /** Mahir 4.4 Part C (D-4): the chip of the prefilled rate ("Price list", "Repeating order"). */
+  rate_label?: string | undefined;
 }
 
 interface PurchaseOrderFormDialogProps {
@@ -102,6 +111,8 @@ interface PurchaseOrderFormDialogProps {
   onRetryCatalog: () => void;
   onSaved: (order: PurchaseOrderView) => void;
   onClose: () => void;
+  /** Mahir 4.4 Part C: the draft was confirmed meanwhile — open that PO. */
+  onOpenOrder?: ((id: string) => void) | undefined;
   now?: Date | undefined;
 }
 
@@ -137,6 +148,7 @@ function initialLines(order: PurchaseOrderView | undefined, draft?: PurchaseOrde
         demandLabel: line.demand_label,
         baseUom: line.base_uom,
         neededBase: line.needed_base,
+        rateFrom: line.rate && line.rate_label ? { rate: line.rate, label: line.rate_label } : undefined,
       }));
   }
   return order.lines.map(line => ({
@@ -170,10 +182,12 @@ export function PurchaseOrderFormDialog({
   onRetryCatalog,
   onSaved,
   onClose,
+  onOpenOrder,
   now,
 }: PurchaseOrderFormDialogProps) {
   const editing = order !== undefined;
   const fromDraft = editing ? undefined : draft;
+  const repeatDraftId = fromDraft?.repeat_draft_id;
   const [today] = useState(() => karachiToday(now));
   const [original] = useState(() => initialLines(order));
   const [draftLines] = useState(() => (fromDraft ? initialLines(undefined, fromDraft) : []));
@@ -366,6 +380,16 @@ export function PurchaseOrderFormDialog({
         return;
       }
     }
+    // Mahir 4.4 Part C (contract 5): the draft was decided or lapsed meanwhile; nothing was saved.
+    if (error.code.startsWith('REPEAT_DRAFT_')) {
+      const poId = typeof error.details?.purchase_order_id === 'string' ? error.details.purchase_order_id : undefined;
+      if (error.code === 'REPEAT_DRAFT_DECIDED' && poId && onOpenOrder) {
+        onOpenOrder(poId);
+        return;
+      }
+      setFormError(describeRepeatError(error));
+      return;
+    }
     // Mahir 4.3 (contract 5.2): a demand line closed, cancelled or changed meanwhile.
     if (error.code.startsWith('DEMAND_')) {
       const demandLineId = typeof error.details?.demand_line_id === 'string' ? error.details.demand_line_id : undefined;
@@ -434,6 +458,7 @@ export function PurchaseOrderFormDialog({
         supplier_id: supplierId,
         order_date: date.trim(),
         lines: lines.map(toInput),
+        ...(repeatDraftId ? { repeat_draft_id: repeatDraftId } : {}),
       });
     }
     setSubmitting(true);
@@ -492,9 +517,9 @@ export function PurchaseOrderFormDialog({
             activeOnly
             state={suppliers}
             onRetry={onRetrySuppliers}
-            hint="Active suppliers only."
+            hint={repeatDraftId ? 'Kache order ka supplier; badla nahi ja sakta.' : 'Active suppliers only.'}
             error={errors.supplier}
-            disabled={submitting}
+            disabled={submitting || Boolean(repeatDraftId)}
           />
           <Input
             label="Order date"
@@ -562,8 +587,8 @@ export function PurchaseOrderFormDialog({
           <ul role="note" aria-label="Lines left out" className="flex flex-col gap-1 rounded-control bg-warning-50 px-3 py-2 text-xs text-warning-700">
             {leftOut.map(line => (
               <li key={line.item_id}>
-                <span className="font-semibold">{line.item_name}</span> ({line.pack_label}): {INACTIVE_MASTER_MESSAGES.PACK_VARIANT_INACTIVE}{' '}
-                Add it above with an active pack.
+                <span className="font-semibold">{line.item_name}</span> ({line.pack_label}):{' '}
+                {line.left_out_reason ?? `${INACTIVE_MASTER_MESSAGES.PACK_VARIANT_INACTIVE} Add it above with an active pack.`}
               </li>
             ))}
           </ul>
@@ -683,6 +708,8 @@ export function PurchaseOrderFormDialog({
                             <span role="alert" className="mt-1 block text-[11px] font-medium text-danger-600">
                               {lineError.rate}
                             </span>
+                          ) : line.rateFrom && line.rate.trim() === line.rateFrom.rate ? (
+                            <Badge tone="info" className="mt-1">{line.rateFrom.label}</Badge>
                           ) : null}
                         </td>
                         {showDemand ? (
