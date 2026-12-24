@@ -5,6 +5,7 @@ import { ApiError } from '../../../lib/api-client';
 import { stubMatchMedia } from '../../../test/media';
 import * as itemsApi from '../../items/api';
 import * as api from '../api';
+import * as repeatApi from '../repeating-orders/api';
 import { PurchaseOrderDetailPage } from '../purchase-orders/PurchaseOrderDetailPage';
 import { PurchaseOrdersPage } from '../purchase-orders/PurchaseOrdersPage';
 import { AL_REHMAN, GHEE_DALDA_TIN, NOW, RICE_GUARD_BAG, SUMMARIES, mockMasters, order, renderAt, userWith } from './fixtures';
@@ -12,6 +13,11 @@ import { AL_REHMAN, GHEE_DALDA_TIN, NOW, RICE_GUARD_BAG, SUMMARIES, mockMasters,
 vi.mock('../api');
 vi.mock('../../items/api');
 vi.mock('../../catalog-settings/uom/api');
+// Mahir 4.4 Part C: the open-draft banner of the list page.
+vi.mock('../repeating-orders/api');
+beforeEach(() => {
+  vi.mocked(repeatApi.getOpenDraftCount).mockResolvedValue({ today: '2026-12-09', open: 0 });
+});
 
 const VIEW = ['po.view', 'supplier.view', 'item.view'];
 const CATALOG = ['pack_variant.view', 'brand.view', 'uom.view'];
@@ -51,6 +57,19 @@ describe('Purchase Orders list (Phase 2D)', () => {
     renderAt(<PurchaseOrdersPage now={NOW} />, { user: userWith(['supplier.view', 'item.view']) });
     expect(screen.getByText("You don't have access to Purchase Orders")).toBeInTheDocument();
     expect(api.listPurchaseOrderPage).not.toHaveBeenCalled();
+  });
+
+  it('Mahir 4.4 Part C: shows today\'s open drafts with a link to Repeating orders, nothing when none', async () => {
+    vi.mocked(repeatApi.getOpenDraftCount).mockResolvedValueOnce({ today: '2026-12-09', open: 2 });
+    const first = renderAt(<PurchaseOrdersPage now={NOW} />, { user: userWith(VIEW) });
+    const banner = await screen.findByRole('status');
+    expect(banner).toHaveTextContent('Aaj 2 kache order bane hain. Dekh kar confirm karein, tab PO banega.');
+    expect(within(banner).getByRole('link', { name: 'Repeating orders kholein' })).toHaveAttribute('href', '/repeating-orders');
+    first.unmount();
+    renderAt(<PurchaseOrdersPage now={NOW} />, { user: userWith(VIEW) });
+    await screen.findByRole('table', { name: 'Purchase orders' });
+    await waitFor(() => expect(repeatApi.getOpenDraftCount).toHaveBeenCalledTimes(2));
+    expect(screen.queryByText(/kache order bane hain/)).not.toBeInTheDocument();
   });
 
   it('lists orders with the backend statuses and counts them in the tiles', async () => {

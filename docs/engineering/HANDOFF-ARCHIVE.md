@@ -1,5 +1,22 @@
 # Handoff Archive
 
+## Mahir slice 8.1 Z-report, registers and daily pack — fast-forwarded to main 5c5d2f4
+
+Date: 2026-12-23. Chat "8", branch `feat/mahir-8.1-z-report` (head ba407a6c, pushed by chat 8 with the owner's OK); main 0b8d85c (7.1) merged in by the Master at 5c5d2f4 (one conflict in OWNER-QUESTIONS.md: PKQ-178 stays with 7.1, the 8.1 answers became PKQ-179 in the contract, screen list and one test comment). Authority: ERP-ROADMAP 4a Phase 8, PKQ-177, design OK PKQ-179; owner "8.1 bhe merge kro" 2026-12-23 13:58.
+
+## What
+
+- Contract `docs/engineering/mahir-8.1-z-report-contract.md`; screen list `docs/requirements/mahir-parity/8-sales-reports.md`. Display-only.
+
+## Verification and review
+
+- Chat 8: combined review PASS, full suites green on ba407a6c. Merge head 5c5d2f4: combined QA + Security re-check limited to the merge, full suites: backend unit 1598, integration 1340 (run alone), frontend 2196; typecheck, lint, build clean; no dev-identity in dist; db:reference --check clean; test declarations add up; a probe showed the six 8.1 endpoints follow a custom role's own `pos.report.view` tick (200 / 403). PASS WITH NOTES (two notes on wording). Reviewers are Claude (same provider).
+
+## Notes / later
+
+- NOTE: OWNER-QUESTIONS.md PKQ-179 still says "(Number to be re-checked at merge.)": the number is final.
+- Next in chat 8: 8.2 screen list and design.
+
 ## Mahir slice 7.1 custom roles — fast-forwarded to main f086473
 
 Date: 2026-12-23. Chat "7", branch `feat/mahir-7.1-custom-roles` (pushed by chat 7 with the owner's OK), head f0864738 on main ad68d2f4 (main had not moved since the final re-check). Authority: ERP-ROADMAP 4a Phase 7, owner PKQ-177; design OK and answers PKQ-178. Merge by the Master on the owner's "7.1 merge karna hai" (2026-12-23 13:57).

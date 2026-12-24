@@ -20,6 +20,7 @@ export function getBreadcrumb(pathname: string): Breadcrumb {
   if (pathname === '/price-list') return { title: 'Price list', crumbs: ['Purchasing', 'Price list'] };
   if (pathname === '/purchases') return { title: 'Purchases & Rates', crumbs: ['Purchasing', 'Purchases & Rates'] };
   if (pathname === '/purchase-orders') return { title: 'Purchase Orders', crumbs: ['Purchasing', 'Purchase Orders'] };
+  if (pathname === '/repeating-orders') return { title: 'Repeating orders', crumbs: ['Purchasing', 'Repeating orders'] };
   if (/^\/purchase-orders\/[^/]+$/.test(pathname)) {
     return { title: 'Purchase order', crumbs: ['Purchasing', 'Purchase Orders', 'Purchase order'] };
   }
