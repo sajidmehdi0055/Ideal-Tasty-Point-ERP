@@ -66,8 +66,8 @@ async function asOwner(sql: string, params: unknown[] = []) {
 }
 /** Moves a booking so that it starts `minutes` from now (negative: ago), its holds with it. */
 async function startIn(b: Json, minutes: number): Promise<Json> {
-  await asOwner(`WITH moved AS (UPDATE pos_booking SET starts_at = clock_timestamp() + $2::float8 * interval '1 minute',
-      ends_at = clock_timestamp() + ($2::float8 + stay_minutes) * interval '1 minute' WHERE id = $1 RETURNING id, starts_at, ends_at)
+  await asOwner(`WITH moved AS (UPDATE pos_booking SET starts_at = now() + $2::float8 * interval '1 minute',
+      ends_at = now() + ($2::float8 + stay_minutes) * interval '1 minute' WHERE id = $1 RETURNING id, starts_at, ends_at)
     UPDATE pos_booking_table bt SET hold_from = moved.starts_at, hold_until = moved.ends_at FROM moved WHERE bt.booking_id = moved.id`, [b.id, minutes]);
   return get('Cashier', `${B}/${b.id}`);
 }
