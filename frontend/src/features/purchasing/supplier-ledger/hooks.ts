@@ -5,9 +5,9 @@ import { newIdempotencyKey } from '../../../lib/idempotency';
 import { usePagedList } from '../../../lib/paging';
 import { describeLedgerError } from './messages';
 
-/** One whole answer (balances, statement) with the loading, error and retry rules of `usePagedList`. */
-export function useAnswer<T>(key: string, load: () => Promise<T>) {
-  const { state, retry } = usePagedList<T>(key, async () => ({ rows: [await load()], nextCursor: null }), describeLedgerError);
+/** One whole answer (balances, statement) with the loading, error and retry rules of `usePagedList`. `describe`: another module's error texts (Mahir 10.1). */
+export function useAnswer<T>(key: string, load: () => Promise<T>, describe: (error: unknown) => string = describeLedgerError) {
+  const { state, retry } = usePagedList<T>(key, async () => ({ rows: [await load()], nextCursor: null }), describe);
   return { state, value: state.status === 'live' ? (state.rows[0] ?? null) : null, retry };
 }
 
@@ -30,7 +30,7 @@ export function useRequestKeys(): (slot: string) => string {
 }
 
 /** "CSV (Excel)": the file of the filters on screen, or the reason it could not be made. */
-export function useCsvDownload(download: () => Promise<{ blob: Blob; filename: string }>) {
+export function useCsvDownload(download: () => Promise<{ blob: Blob; filename: string }>, describe: (error: unknown) => string = describeLedgerError) {
   const toast = useToast();
   const [downloading, setDownloading] = useState(false);
   async function run() {
@@ -38,7 +38,7 @@ export function useCsvDownload(download: () => Promise<{ blob: Blob; filename: s
     try {
       saveDownload(await download());
     } catch (error) {
-      toast.error({ title: 'CSV nahi ban saki', detail: describeLedgerError(error) });
+      toast.error({ title: 'CSV nahi ban saki', detail: describe(error) });
     } finally {
       setDownloading(false);
     }

@@ -100,6 +100,12 @@ export function getBreadcrumb(pathname: string): Breadcrumb {
   if (pathname === '/pos/riders') return { title: 'Riders', crumbs: ['POS', 'Riders'] };
   if (pathname === '/pos/delivery-setup') return { title: 'Delivery setup', crumbs: ['POS', 'Delivery setup'] };
   if (pathname === '/kds') return { title: 'Kitchen screens', crumbs: ['POS', 'Kitchen screens'] };
+  // Mahir 10.1 (mahir-10.1-ledger-core-contract 7).
+  if (pathname === '/accounts/entries') return { title: 'Hath se entry', crumbs: ['Accounting', 'Hath se entry'] };
+  if (pathname === '/accounts/ledger') return { title: 'Khata (ledger)', crumbs: ['Accounting', 'Khata (ledger)'] };
+  if (pathname === '/accounts/trial-balance') return { title: 'Trial balance', crumbs: ['Accounting', 'Trial balance'] };
+  if (pathname === '/accounts/chart') return { title: 'Khaton ki list', crumbs: ['Accounting', 'Khaton ki list'] };
+  if (pathname === '/accounts/years') return { title: 'Saal aur mahine', crumbs: ['Accounting', 'Saal aur mahine'] };
   const pos = posBreadcrumb(pathname);
   if (pos) return pos;
   if (pathname === '/notifications') return { title: 'Notifications', crumbs: ['Notifications'] };

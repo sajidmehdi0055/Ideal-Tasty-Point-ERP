@@ -1,0 +1,116 @@
+import { apiClient, downloadCsv } from '../../lib/api-client';
+import { getPage, queryString, type PageResult } from '../../lib/paging';
+import { fetchBytes, uploadBytes } from '../../shared/files/file-transfer';
+import type {
+  Account,
+  AccountInput,
+  AccountPatch,
+  DecisionInput,
+  EntryDetail,
+  EntryFile,
+  EntryFilters,
+  EntryInput,
+  EntryRow,
+  Ledger,
+  LedgerFilters,
+  TrialBalance,
+  TrialBalanceFilters,
+  Year,
+  YearsAnswer,
+} from './types';
+
+/** Mahir 10.1 API client (docs/engineering/mahir-10.1-ledger-core-contract.md 7, 11). Every POST carries an `Idempotency-Key`. */
+const BASE = '/api/accounts';
+type Download = Promise<{ blob: Blob; filename: string }>;
+
+const path = (...parts: string[]) => [BASE, ...parts.map(encodeURIComponent)].join('/');
+const post = <T>(url: string, body: unknown, key: string) => apiClient.post<T>(url, body, { headers: { 'Idempotency-Key': key } });
+
+/** The chart (`accounts.ledger.view`, `accounts.entry.record` for the form's lists, or `accounts.chart.manage`). Empty before the set-up. */
+export function listAccounts(): Promise<Account[]> {
+  return apiClient.get<Account[]>(path('accounts'));
+}
+
+export function downloadAccountsCsv(): Download {
+  return downloadCsv(`${path('accounts')}/export.csv`, 'accounts.csv');
+}
+
+export function createAccount(input: AccountInput, key: string): Promise<Account> {
+  return post<Account>(path('accounts'), input, key);
+}
+
+export function updateAccount(id: string, patch: AccountPatch): Promise<Account> {
+  return apiClient.patch<Account>(path('accounts', id), patch);
+}
+
+/** Once per branch, Owner only: the chart and the first year from `startDate` (first day of a month). */
+export function setUpAccounts(startDate: string, key: string): Promise<{ accounts: Account[]; years: Year[] }> {
+  return post(path('setup'), { start_date: startDate }, key);
+}
+
+export function getYears(): Promise<YearsAnswer> {
+  return apiClient.get<YearsAnswer>(path('years'));
+}
+
+export function createYear(startDate: string, key: string): Promise<Year> {
+  return post<Year>(path('years'), { start_date: startDate }, key);
+}
+
+export function lockMonth(id: string, key: string): Promise<Year> {
+  return post<Year>(`${path('months', id)}/lock`, {}, key);
+}
+
+export function reopenMonth(id: string, reason: string, key: string): Promise<Year> {
+  return post<Year>(`${path('months', id)}/reopen`, { reason }, key);
+}
+
+/** All entries with `accounts.ledger.view`; with only `accounts.entry.record` the caller's own. */
+export function listEntries(filters: EntryFilters, page: { limit?: number; cursor?: string | null } = {}): Promise<PageResult<EntryRow>> {
+  return getPage<EntryRow>(`${path('entries')}${queryString({ ...filters, limit: page.limit, cursor: page.cursor })}`);
+}
+
+export function downloadEntriesCsv(filters: EntryFilters): Download {
+  return downloadCsv(`${path('entries')}/export.csv${queryString({ ...filters })}`, 'accounting-entries.csv');
+}
+
+export function getEntry(id: string): Promise<EntryDetail> {
+  return apiClient.get<EntryDetail>(path('entries', id));
+}
+
+export function createEntry(input: EntryInput, key: string): Promise<EntryDetail> {
+  return post<EntryDetail>(path('entries'), input, key);
+}
+
+export function decideEntry(id: string, input: DecisionInput, key: string): Promise<EntryDetail> {
+  return post<EntryDetail>(`${path('entries', id)}/decision`, input, key);
+}
+
+/** Answers the new reversal entry (dated today). */
+export function reverseEntry(id: string, reason: string, key: string): Promise<EntryDetail> {
+  return post<EntryDetail>(`${path('entries', id)}/reversal`, { reason }, key);
+}
+
+/** The file's bytes as the body, as the purchase bill's photos (same store and limits). */
+export function uploadEntryFile(entryId: string, body: Blob, mediaType: string, key: string): Promise<EntryFile> {
+  return uploadBytes<EntryFile>(`${path('entries', entryId)}/files`, body, mediaType, key);
+}
+
+export function fetchEntryFile(entryId: string, fileId: string): Promise<Blob> {
+  return fetchBytes(path('entries', entryId, 'files', fileId));
+}
+
+export function getLedger(filters: LedgerFilters): Promise<Ledger> {
+  return apiClient.get<Ledger>(`${path('ledger')}${queryString({ ...filters })}`);
+}
+
+export function downloadLedgerCsv(filters: LedgerFilters): Download {
+  return downloadCsv(`${path('ledger')}/export.csv${queryString({ ...filters })}`, 'ledger.csv');
+}
+
+export function getTrialBalance(filters: TrialBalanceFilters): Promise<TrialBalance> {
+  return apiClient.get<TrialBalance>(`${path('trial-balance')}${queryString({ ...filters })}`);
+}
+
+export function downloadTrialBalanceCsv(filters: TrialBalanceFilters): Download {
+  return downloadCsv(`${path('trial-balance')}/export.csv${queryString({ ...filters })}`, 'trial-balance.csv');
+}

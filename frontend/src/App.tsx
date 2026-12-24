@@ -77,6 +77,12 @@ function SignedInApp() {
           <Route path="/supplier-balances" element={<Screens.SupplierBalancesPage />} />
           <Route path="/supplier-balances/:supplierId" element={<Screens.SupplierStatementPage />} />
           <Route path="/supplier-payments" element={<Screens.SupplierPaymentsPage />} />
+          {/* Mahir 10.1 (docs/engineering/mahir-10.1-ledger-core-contract.md 7). */}
+          <Route path="/accounts/entries" element={<Screens.AccountsEntriesPage />} />
+          <Route path="/accounts/ledger" element={<Screens.AccountsLedgerPage />} />
+          <Route path="/accounts/trial-balance" element={<Screens.AccountsTrialBalancePage />} />
+          <Route path="/accounts/chart" element={<Screens.AccountsChartPage />} />
+          <Route path="/accounts/years" element={<Screens.AccountsYearsPage />} />
           <Route path="/price-list" element={<Screens.PriceListPage />} />
           <Route path="/purchases" element={<Screens.PurchasesPage />} />
           <Route path="/purchase-orders" element={<Screens.PurchaseOrdersPage />} />
