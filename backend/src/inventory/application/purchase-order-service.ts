@@ -15,6 +15,11 @@ export class PurchaseOrderService {
   async create(body: unknown, context: unknown) {
     const auth = requirePermission(context, 'po.manage');
     const input = purchaseOrderInputSchema.parse(body);
+    // Mahir 4.4 Part C (D-8): a draft is confirmed as it is, not together with demand lines.
+    if (input.repeat_draft_id !== undefined && input.lines.some(line => line.demand_line_ids !== undefined)) {
+      throw new AppError(400, 'INVALID_PURCHASE_ORDER', 'A purchase order from a repeating-order draft cannot also cover demand lines',
+        { reason: 'REPEAT_DRAFT_WITH_DEMAND' });
+    }
     // Mahir 4.3 (5.2, PKQ-140): a PO made from demand lines needs to see demands as well.
     if (input.lines.some(line => line.demand_line_ids !== undefined)) requirePermission(auth, 'purchase.demand.view');
     const order = await this.repository.create(input, auth);

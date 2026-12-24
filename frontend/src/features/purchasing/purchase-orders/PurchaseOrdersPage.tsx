@@ -44,6 +44,7 @@ import {
   type PurchaseOrderSummary,
   type PurchaseOrderView,
 } from '../types';
+import { OpenDraftsBanner } from '../repeating-orders/OpenDraftsBanner';
 import { PurchaseOrderFormDialog } from './PurchaseOrderFormDialog';
 
 /** Rows per page of the purchase orders list. */
@@ -253,6 +254,7 @@ function PurchaseOrdersContent({ now, canManage, canCatalog }: { now: Date | und
         description="What was ordered from each supplier and how much has been received. An order is open for receiving as soon as it is saved."
         actions={newButton}
       />
+      <OpenDraftsBanner />
       <SummaryTiles ariaLabel="Purchase order summary" tiles={buildTiles(counts)} />
       <section
         aria-label="Purchase orders"

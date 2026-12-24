@@ -59,6 +59,8 @@ export const purchaseOrderInputSchema = z.object({
   supplier_id: z.uuid(),
   order_date: orderDateSchema,
   lines: linesSchema(purchaseOrderCreateLineInputSchema),
+  /** Mahir 4.4 Part C (contract 4, D-8): confirms today's draft of a repeating order in the PO's own transaction. */
+  repeat_draft_id: z.uuid().optional(),
 }).strict();
 
 /** Edit (only while no receipt exists): nonempty subset; `lines` replaces the whole line set. */

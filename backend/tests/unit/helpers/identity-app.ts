@@ -18,6 +18,7 @@ import type { PurchaseOrderRepository } from '../../../src/inventory/application
 import type { PurchaseDemandRepository } from '../../../src/inventory/application/purchase-demand-repository.js';
 import type { SupplierLedgerRepository } from '../../../src/inventory/application/supplier-ledger-repository.js';
 import type { SupplierPriceRepository } from '../../../src/inventory/application/supplier-price-repository.js';
+import type { RepeatOrderRepository } from '../../../src/inventory/application/repeat-order-repository.js';
 import type { PurchaseReturnRepository } from '../../../src/inventory/application/purchase-return-repository.js';
 import type { StockTransferRepository } from '../../../src/inventory/application/stock-transfer-repository.js';
 import type { RequisitionRepository } from '../../../src/inventory/application/requisition-repository.js';
@@ -50,6 +51,9 @@ export function identityApp(config: IdentityConfig = testConfig, authProvider?: 
     packVariantRepository: { create: vi.fn(), update: vi.fn(), list: vi.fn() } satisfies PackVariantRepository,
     purchaseRecordRepository: { create: vi.fn(), list: vi.fn(), getRateComparison: vi.fn() } satisfies PurchaseRecordRepository,
     supplierPriceRepository: { list: vi.fn(), history: vi.fn(), inForce: vi.fn(), save: vi.fn() } satisfies SupplierPriceRepository,
+    repeatOrderRepository: {
+      board: vi.fn(), openCount: vi.fn(), get: vi.fn(), create: vi.fn(), change: vi.fn(), stop: vi.fn(), draft: vi.fn(), skip: vi.fn(),
+    } satisfies RepeatOrderRepository,
   };
   const app = buildApp({
     repository: { create: vi.fn(), update: vi.fn(), list: vi.fn(), get: vi.fn() } satisfies ItemRepository,

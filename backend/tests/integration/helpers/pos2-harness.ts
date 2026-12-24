@@ -17,6 +17,7 @@ import { PgPurchaseDemandRepository } from '../../../src/inventory/persistence/p
 import { PgPurchaseReturnRepository } from '../../../src/inventory/persistence/pg-purchase-return-repository.js';
 import { PgSupplierLedgerRepository } from '../../../src/inventory/persistence/pg-supplier-ledger-repository.js';
 import { PgSupplierPriceRepository } from '../../../src/inventory/persistence/pg-supplier-price-repository.js';
+import { PgRepeatOrderRepository } from '../../../src/inventory/persistence/pg-repeat-order-repository.js';
 import { PgPurchaseRecordRepository } from '../../../src/inventory/persistence/pg-purchase-record-repository.js';
 import { PgRequisitionRepository } from '../../../src/inventory/persistence/pg-requisition-repository.js';
 import { PgRecipeRepository } from '../../../src/inventory/persistence/pg-recipe-repository.js';
@@ -80,6 +81,7 @@ export function createHarness(prefix: string, options: {
     purchaseDemandRepository: new PgPurchaseDemandRepository(runtime), purchaseReturnRepository: new PgPurchaseReturnRepository(runtime),
     supplierLedgerRepository: new PgSupplierLedgerRepository(runtime),
     supplierPriceRepository: new PgSupplierPriceRepository(runtime),
+    repeatOrderRepository: new PgRepeatOrderRepository(runtime),
     stockTransferRepository: new PgStockTransferRepository(runtime),
     requisitionRepository: new PgRequisitionRepository(runtime), stockCountRepository: new PgStockCountRepository(runtime),
     recipeRepository: new PgRecipeRepository(runtime), productionRepository: new PgProductionRepository(runtime),

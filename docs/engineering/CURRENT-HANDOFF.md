@@ -1,8 +1,8 @@
-# Current Handoff — Mahir slices 7.2 who can do what and 7.3 devices and logins — fast-forwarded to main 17cc39b
+# Current Handoff — Mahir slice 4.4 Part C repeating order — fast-forwarded to main fb8b740
 
 ## Project status at a glance (read this first — no need to read old chats)
 
-_Updated by the Master after every merge. Last update: 2026-12-24 (Mahir slices 7.2 + 7.3, 17cc39b)._
+_Updated by the Master after every merge. Last update: 2026-12-24 (Mahir slice 4.4 Part C, fb8b740)._
 
 **On main (done, pushed to GitHub):**
 - Platform: users, login, roles, per-user permissions; notifications (in-app + phone push); data import; demo data; local-server install scripts; nightly backup + restore test; laptop test copy (`deploy/laptop-test`, `Run-Laptop-Test.cmd` on the owner's laptop).
@@ -72,6 +72,7 @@ _Updated by the Master after every merge. Last update: 2026-12-24 (Mahir slices 
 - **Mahir slice 7.1 custom roles** (f086473, 2026-12-23; owner design OK and Q-1..Q-7 PKQ-178, 2026-12-22): Owner-made roles, each based on a built-in role, with their own rights; one role per person; only the Owner changes rights; review before save; compare page; migration 202612310410; `inventory_sale_actor_role` follows custom roles; ADR-0015 updated. Permissions that control money: two reviewers.
 - **Mahir slice 8.1 Z-report, registers, daily pack** (5c5d2f4, 2026-12-23; owner design OK and answers PKQ-179): Z-report per business day, registers (shifts), daily pack (day, month to date, against last year), 80 mm slip, CSV and print; read-only, no migration, no new permission (`pos.report.view`, also custom roles that tick it).
 - **Mahir slices 7.2 who can do what + 7.3 devices and logins** (17cc39b, 2026-12-24): one page of every active user's rights (`GET /api/permissions/who`) and one page of every user's logins with "end session" (`GET /api/users/sessions`); no migration, no new permission code, no new PKQ. With this the agreed slices of Phase 7 are built.
+- **Mahir slice 4.4 Part C repeating order** (fb8b740, 2026-12-24; owner answer PKQ-161): a saved repeating order per supplier makes a draft PO on its days; nothing goes to the supplier by itself; confirm through the existing PO dialog and permission; migration 202612310420; no new permission code. With it slice 4.4 is complete.
 
 **Built, in final review / waiting to merge:** nothing.
 
@@ -97,7 +98,23 @@ _Updated by the Master after every merge. Last update: 2026-12-24 (Mahir slices 
 ---
 
 
-## Mahir slices 7.2 and 7.3 — fast-forwarded to main 17cc39b
+## Mahir slice 4.4 Part C repeating order — fast-forwarded to main fb8b740
+
+Date: 2026-12-24. Chat "4", branch `feat/mahir-4.4c-repeating-order`; main 2535c3dd (7.2 + 7.3) merged in by chat "7" at fb8b740c (no conflicts) and pushed. Main had not moved since: fast-forward. Authority: ERP-ROADMAP 4a Phase 4, PKQ-161; owner "han push kr do jo kam ho gya ha woh push kr do" (Master chat, 2026-12-24 21:24) to the Master's question whether to merge and push 4.4 Part C.
+
+## What
+
+- Contract `docs/engineering/mahir-4.4c-repeating-order-contract.md` (section 9 = build and review record); migration 202612310420_inventory_repeating_order.sql; 46 files.
+
+## Verification and review
+
+- As recorded by chats 4 and 7: one combined QA + Security reviewer (a PO is created only on confirm; no money or stock change): FAIL on 58bfdd0d (null estimate, a missing migration list, read failing at midnight), fixed, re-check PASS on 1764b32b. Full suites after each main merge; on the final head fb8b740c, run by chat 7 (not the builder): backend unit 1606, integration 1361, frontend 2251, typecheck, lint, build, migrate:check (PostgreSQL 16, not 17). Reviewers are Claude (same provider). The Master checked: fast-forward, one migration above main's highest, no governance file, no dependency change.
+
+## Notes / later
+
+- Waiting to merge, in this order (Project doc `claude/MERGE-QUEUE-AND-NEXT-SLICES.md`): 6.7 purchase reports (takes this main in, full suites again), 4.5 issuance (migration 0430; adds 0420 to the four migration lists), health-check cleanup, 7.4, then 4.6, 10.1 (0500), 9.1 (0600); 6.3 is held by the owner (PKQ-170).
+
+## Previous handoff — Mahir slices 7.2 and 7.3 — fast-forwarded to main 17cc39b
 
 Date: 2026-12-24. Chat "7", branch `feat/mahir-7.3-devices-and-logins` (7.2 stacked under 7.3), head 17cc39b5 = main 086fb071 merged in; pushed by chat 7 with the owner's OK 2026-12-23. Main had not moved since, so fast-forward. Authority: ERP-ROADMAP 4a Phase 7, PKQ-177, design OK and PKQ-178.
 
@@ -113,20 +130,3 @@ Date: 2026-12-24. Chat "7", branch `feat/mahir-7.3-devices-and-logins` (7.2 stac
 
 - Open older follow-up: retry on deadlock 40P01 for logout / sign-out-everywhere / password reset races (see the 7.1 record in HANDOFF-ARCHIVE).
 - Waiting to merge: 4.4 Part C `feat/mahir-4.4c-repeating-order` (ba41441a, on 086fb071): takes main 17cc39b in and runs the full suites again; then 4.5 (after Part C).
-
-## Previous handoff — Mahir slice 8.1 Z-report, registers and daily pack — fast-forwarded to main 5c5d2f4
-
-Date: 2026-12-23. Chat "8", branch `feat/mahir-8.1-z-report` (head ba407a6c, pushed by chat 8 with the owner's OK); main 0b8d85c (7.1) merged in by the Master at 5c5d2f4 (one conflict in OWNER-QUESTIONS.md: PKQ-178 stays with 7.1, the 8.1 answers became PKQ-179 in the contract, screen list and one test comment). Authority: ERP-ROADMAP 4a Phase 8, PKQ-177, design OK PKQ-179; owner "8.1 bhe merge kro" 2026-12-23 13:58.
-
-## What
-
-- Contract `docs/engineering/mahir-8.1-z-report-contract.md`; screen list `docs/requirements/mahir-parity/8-sales-reports.md`. Display-only.
-
-## Verification and review
-
-- Chat 8: combined review PASS, full suites green on ba407a6c. Merge head 5c5d2f4: combined QA + Security re-check limited to the merge, full suites: backend unit 1598, integration 1340 (run alone), frontend 2196; typecheck, lint, build clean; no dev-identity in dist; db:reference --check clean; test declarations add up; a probe showed the six 8.1 endpoints follow a custom role's own `pos.report.view` tick (200 / 403). PASS WITH NOTES (two notes on wording). Reviewers are Claude (same provider).
-
-## Notes / later
-
-- NOTE: OWNER-QUESTIONS.md PKQ-179 still says "(Number to be re-checked at merge.)": the number is final.
-- Next in chat 8: 8.2 screen list and design.
