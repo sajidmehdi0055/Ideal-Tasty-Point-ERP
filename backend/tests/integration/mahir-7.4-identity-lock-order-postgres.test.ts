@@ -312,4 +312,18 @@ describe('the pairs fixed in 7.1 stay fixed with the new lock on the user (crite
     expect([(await edited).statusCode, (await edited).json().role, (await edited).json().display_name, serverErrors]).toEqual([200, 'OWNER', 'Rising Owner', []]);
     expect(await audit(`event_type = 'USER_UPDATED' AND target_user_id = $1`, [person])).toBe(1);
   }, 60_000);
+
+  it('forced: a person who became an Owner between the read and the lock is demoted under the last-Owner rule with every Owner counted (review MINOR)', async () => {
+    serverErrors.length = 0;
+    await h.addUser('Risen', 'CASHIER');
+    const person = h.users.Risen!.id;
+    const release = await hold(`UPDATE app_user SET role = 'OWNER' WHERE id = $1`, [person]);
+    // Read as a Cashier (no Owner is locked), locked as an active Owner: decided without the Owners, the rule would
+    // count none and refuse with 409 LAST_OWNER although other Owners are active.
+    const demoted = h.call('Owner', 'PATCH', `/api/users/${person}`, { role: 'CASHIER' });
+    await waiting(1);
+    await release();
+    expect([(await demoted).statusCode, (await demoted).json().role, serverErrors]).toEqual([200, 'CASHIER', []]);
+    expect(await audit(`event_type = 'USER_UPDATED' AND target_user_id = $1 AND details->'before'->>'role' = 'OWNER'`, [person])).toBe(1);
+  }, 60_000);
 });
