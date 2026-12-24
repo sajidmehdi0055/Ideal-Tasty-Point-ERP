@@ -13,7 +13,7 @@ import { ClosingDayPage } from '../ClosingDayPage';
 import { karachiBeforeNoon, paisaText, signedRs, sumPaisa } from '../closing';
 import { CountReasonsPage } from '../CountReasonsPage';
 import { DailyListPage } from '../DailyListPage';
-import { DAY, FINALISER, FINALISER_RS, R_COUNT_ERROR, R_OTHER, REASONS } from './fixtures';
+import { DAY, FINALISER, FINALISER_RS, R_CLOSED, R_COUNT_ERROR, R_LESS, R_OTHER, REASONS } from './fixtures';
 
 vi.mock('../api');
 vi.mock('../../api');
@@ -80,6 +80,20 @@ describe('Din ka hisaab', () => {
     expect(query.date_from).toBe(query.date_to);
   });
 
+  it('the cards count places: a daily and a surprise count of one location are one location; a range says location-din', async () => {
+    const surprise = { ...DAY.rows[0]!, count_type: 'SURPRISE' as const, count_id: 'cnt-60', count_number: 'CNT-000060', short_value: '-10.00', value_estimated: false };
+    const missing2 = { ...DAY.rows[3]!, business_date: '2026-12-09' };
+    vi.mocked(api.getClosingDay).mockResolvedValue({ ...DAY, rows: [...DAY.rows, surprise, missing2], totals: { ...DAY.totals, not_counted_locations: 3 } });
+    renderWithAuth(<ClosingDayPage />, { route: '/stock/count-day', permissions: FINALISER_RS });
+    const cards = await screen.findByLabelText('Din ka hisaab summary');
+    expect(cards).toHaveTextContent('Kam nikla≈ Rs 3,2002 locations');
+    expect(cards).toHaveTextContent('Ginti nahi hui3 locations');
+    const from = screen.getByLabelText('Kab se');
+    await userEvent.clear(from);
+    await userEvent.type(from, '2026-12-09');
+    await waitFor(() => expect(screen.getByLabelText('Din ka hisaab summary')).toHaveTextContent('3 location-din (2 locations)'));
+  });
+
   it('filters go to the server; more than 31 days is refused before asking', async () => {
     renderWithAuth(<ClosingDayPage />, { route: '/stock/count-day', permissions: FINALISER_RS });
     await screen.findByRole('region', { name: 'Locations' });
@@ -137,6 +151,15 @@ describe('Farq ki wajahein', () => {
     await userEvent.click(row.getByRole('button', { name: 'Band karein Ginti ki ghalti' }));
     expect(api.updateCountReason).toHaveBeenCalledWith(R_COUNT_ERROR.id, { active: false });
     await waitFor(() => expect(row.getAllByRole('cell')[2]).toHaveTextContent('Nahi'));
+  });
+
+  it('"Badlein" follows the server\'s can_rename: a reason chosen only as a draft cannot be renamed', async () => {
+    vi.mocked(api.listCountReasons).mockResolvedValue([{ ...R_LESS, used_count: 0, can_rename: false }, { ...R_CLOSED, used_count: 0 }]);
+    renderWithAuth(<CountReasonsPage />, { route: '/stock/count-reasons', permissions: [...FINALISER, 'count.reason.manage'] });
+    const draft = within((await screen.findByTestId(`reason-${R_LESS.id}`)).closest('tr')!);
+    expect(draft.queryByRole('button', { name: /^Badlein/ })).toBeNull();
+    expect(draft.getByText('Ginti par chuni hui')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: `Badlein ${R_CLOSED.name}` })).toBeInTheDocument();
   });
 
   it('Nayi wajah: a taken name is shown under the field', async () => {

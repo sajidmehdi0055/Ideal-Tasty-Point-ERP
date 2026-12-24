@@ -39,6 +39,8 @@ export interface SettingsReason {
   used_count: number;
   /** False for a reason that can never be closed ("Doosri wajah"). */
   can_close?: boolean;
+  /** The server's word on renaming (Mahir 4.7: false also for a reason chosen only as a draft); absent = before its first use. */
+  can_rename?: boolean;
 }
 export const REASON_DIRECTION_TEXT: Record<ReasonDirectionCode, string> = { DOWN: 'Kam', UP: 'Zyada', BOTH: 'Dono' };
 const DIRECTION_CODES: readonly ReasonDirectionCode[] = ['DOWN', 'UP', 'BOTH'];
@@ -139,10 +141,14 @@ export function ReasonSettings<R extends SettingsReason>(props: ReasonSettingsPr
               <TableCell className="text-right tabular-nums">{reason.used_count}</TableCell>
               <TableCell>
                 <span className="flex flex-wrap justify-end gap-1.5">
-                  {reason.used_count === 0 ? (
+                  {(reason.can_rename ?? reason.used_count === 0) ? (
                     <Button size="xs" variant="secondary" onClick={() => setEditing(reason)} aria-label={`Badlein ${reason.name}`}>
                       Badlein
                     </Button>
+                  ) : reason.used_count === 0 ? (
+                    <span className="self-center text-[12px] text-ink-muted" title="Yeh wajah ek jama ginti par chuni hui hai; naam, taraf aur note ka qaida ab nahi badal sakta.">
+                      Ginti par chuni hui
+                    </span>
                   ) : null}
                   {reason.active && reason.can_close === false ? null : (
                     <Button

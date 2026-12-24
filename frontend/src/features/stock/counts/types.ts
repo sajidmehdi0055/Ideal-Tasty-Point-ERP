@@ -163,6 +163,8 @@ export interface CountReason {
   sort_order: number;
   seeded: boolean;
   can_close?: boolean;
+  /** False once the reason is used, also only as a draft on a waiting count (name / direction / note rule fixed). */
+  can_rename?: boolean;
   /** Posted lines that carry it. */
   used_count: number;
 }

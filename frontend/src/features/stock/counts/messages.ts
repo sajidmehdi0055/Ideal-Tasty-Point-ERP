@@ -32,11 +32,26 @@ export function errorDetail(error: unknown, key: string): unknown {
   return nested?.[key] ?? body?.[key];
 }
 
+/** The item names of `lines` in a refusal body (COUNT_ADJUSTMENT_NEGATIVE, PENDING_TRANSFERS_TO_LOCATION). */
+function lineNames(error: unknown): string {
+  const lines = errorDetail(error, 'lines');
+  if (!Array.isArray(lines)) return '';
+  return [...new Set(lines.map(entry => (entry as { item_name?: unknown }).item_name).filter((name): name is string => typeof name === 'string'))].join(', ');
+}
+
 export function describeCountError(error: unknown): string {
   if (!(error instanceof ApiError)) return describeStockError(error);
   const closing = CLOSING_TEXT[error.code];
   if (closing) return `${closing} ${codeSuffix(error)}`;
   switch (error.code) {
+    case 'COUNT_ADJUSTMENT_NEGATIVE': {
+      const names = lineNames(error);
+      return `Post se stock minus mein chala jata${names ? `: ${names}` : ''}. Yeh ${names.includes(',') ? 'lines' : 'line'} "Dobara ginein" kar ke ginti wapas bhejein. ${codeSuffix(error)}`;
+    }
+    case 'PENDING_TRANSFERS_TO_LOCATION': {
+      const names = lineNames(error);
+      return `Is location ke liye transfer abhi raaste mein hai${names ? ` (${names})` : ''}. Pehle receive karein, phir Post karein. ${codeSuffix(error)}`;
+    }
     case 'DAILY_COUNT_EXISTS': {
       const number = errorDetail(error, 'count_number');
       return `Is location ki is din ki "Roz ki" ginti pehle se hai${typeof number === 'string' ? ` (${number})` : ''}. Usi ko kholein, ya "Achanak" ginti karein. ${codeSuffix(error)}`;
@@ -57,8 +72,6 @@ export function describeCountError(error: unknown): string {
     case 'ITEM_INACTIVE':
     case 'LOCATION_INACTIVE':
     case 'COUNT_ALREADY_OPEN':
-    case 'PENDING_TRANSFERS_TO_LOCATION':
-    case 'COUNT_ADJUSTMENT_NEGATIVE':
     case 'APPROVAL_ITEM_KITCHEN_OWNER_MANAGER_ONLY': // Q-046: names the items, not a missing permission
       return `${error.message}. ${codeSuffix(error)}`;
     case 'RECOUNT_LINES_REQUIRED':

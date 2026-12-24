@@ -112,17 +112,27 @@ function ClosingDayScreen({ showRs }: { showRs: boolean }) {
   const multiDay = from !== to;
   const estimated = totals?.estimated_included === true || rows.some(row => row.value_estimated === true);
   const rs = showRs && totals?.short_value !== undefined;
-  const notCounted = [...new Set(rows.filter(NOT_COUNTED).map(row => (multiDay ? `${row.location_name} (${dayText(row.business_date)})` : row.location_name)))];
+  // Tiles count places: a location with a daily and a surprise count is one location (QA 4.7 MINOR-3).
+  const placeCount = (list: ClosingDayRow[]) => new Set(list.map(row => row.location_id)).size;
+  const missingRows = rows.filter(NOT_COUNTED);
+  const notCounted = [...new Set(missingRows.map(row => row.location_name))];
   const counted = rows.filter(row => !NOT_COUNTED(row));
   const withShort = counted.filter(row => row.short_value && rsTone(row.short_value) !== '');
   const withOver = counted.filter(row => row.over_value && rsTone(row.over_value) !== '');
+  const locationsText = (n: number) => `${n} ${n === 1 ? 'location' : 'locations'}`;
+  // One day: "N locations". A range: location-days, and the places among them.
+  const missingText = totals
+    ? multiDay
+      ? `${totals.not_counted_locations} location-din (${locationsText(placeCount(missingRows))})`
+      : locationsText(totals.not_counted_locations)
+    : '';
 
   const tiles: SummaryTile[] = totals
     ? [
-        { id: 'short', label: 'Kam nikla', value: rs ? rsAmount(totals.short_value, estimated) : withShort.length, note: `${withShort.length} ${rs ? 'locations' : 'ginti'}` },
-        { id: 'over', label: 'Zyada nikla', value: rs ? rsAmount(totals.over_value, estimated) : withOver.length, note: `${withOver.length} ${rs ? 'locations' : 'ginti'}` },
+        { id: 'short', label: 'Kam nikla', value: rs ? rsAmount(totals.short_value, estimated) : withShort.length, note: rs ? locationsText(placeCount(withShort)) : `${withShort.length} ginti` },
+        { id: 'over', label: 'Zyada nikla', value: rs ? rsAmount(totals.over_value, estimated) : withOver.length, note: rs ? locationsText(placeCount(withOver)) : `${withOver.length} ginti` },
         { id: 'net', label: rs ? 'Net' : 'Farq wali lines', value: rs ? netRs(totals.net_value, estimated) : totals.difference_lines, note: rs ? `${totals.difference_lines} farq wali lines` : '' },
-        { id: 'missing', label: 'Ginti nahi hui', value: `${totals.not_counted_locations} locations`, note: notCounted.join(', ') },
+        { id: 'missing', label: 'Ginti nahi hui', value: missingText, note: notCounted.join(', ') },
       ]
     : [];
 

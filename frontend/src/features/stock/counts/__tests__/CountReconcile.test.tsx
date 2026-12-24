@@ -10,7 +10,7 @@ import { LOCATIONS } from '../../__tests__/fixtures';
 import { RICE } from '../../receiving/__tests__/fixtures';
 import * as api from '../api';
 import { StockCountPage } from '../StockCountPage';
-import { count, FINALISER, FINALISER_RS, line, R_COUNT_ERROR, R_OTHER, R_WASTAGE, REASONS, SUBMITTED, SUBMITTED_REASONED, T, withoutRs } from './fixtures';
+import { count, FINALISER, FINALISER_RS, line, R_COUNT_ERROR, R_LESS, R_OTHER, R_WASTAGE, REASONS, SUBMITTED, SUBMITTED_REASONED, T, withoutRs } from './fixtures';
 
 vi.mock('../api');
 vi.mock('../../api');
@@ -110,7 +110,7 @@ describe('Reconciliation (Mahir 4.7)', () => {
     await waitFor(() => expect(api.setCountReasons).toHaveBeenCalledWith('cnt-1', [{ line_id: 'l-rice', reason_id: R_OTHER.id, note: 'Chuhe' }]));
   });
 
-  it('Post sends the reviewed round with every line\'s reason; the answer shows the posted count', async () => {
+  it('Post sends the reviewed round and no reason that was already saved; the answer shows the posted count', async () => {
     vi.mocked(api.getCount).mockResolvedValue(SUBMITTED_REASONED);
     vi.mocked(api.finaliseCount).mockResolvedValue({ ...SUBMITTED_REASONED, status: 'FINALISED', finalised_at: T, finalised_by_name: 'Bilal Khan' });
     renderCount();
@@ -119,11 +119,31 @@ describe('Reconciliation (Mahir 4.7)', () => {
     const dialog = await screen.findByRole('dialog', { name: 'CNT-000007 post karein?' });
     expect(dialog).toHaveTextContent('Main Store par 2 stock adjustment likhe jayenge, har ek "Stock count CNT-000007" aur us ki wajah ke saath.');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Post karein' }));
-    expect(api.finaliseCount).toHaveBeenCalledWith('cnt-1', 1, undefined, [
-      { line_id: 'l-rice', reason_id: R_WASTAGE.id, note: null },
-      { line_id: 'l-ghee', reason_id: R_COUNT_ERROR.id, note: null },
-    ]);
+    expect(api.finaliseCount).toHaveBeenCalledWith('cnt-1', 1, undefined, []);
     expect(await screen.findByText(/post Bilal Khan/)).toBeInTheDocument();
+  });
+
+  it('a reason changed on screen but not saved yet (its save failed) goes with Post; the saved ones do not', async () => {
+    vi.mocked(api.getCount).mockResolvedValue(SUBMITTED_REASONED);
+    vi.mocked(api.setCountReasons).mockRejectedValue(new ApiError(0, 'NETWORK_ERROR', 'offline'));
+    vi.mocked(api.finaliseCount).mockResolvedValue({ ...SUBMITTED_REASONED, status: 'FINALISED', finalised_at: T });
+    renderCount();
+    await screen.findByTestId('review-line-l-rice');
+    await waitFor(() => expect(within(reasonSelect('Ghee')).getAllByRole('option').length).toBeGreaterThan(1));
+    await userEvent.selectOptions(reasonSelect('Ghee'), R_LESS.id);
+    expect(await screen.findByText('offline')).toBeInTheDocument();
+    await userEvent.click(postButton());
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Post karein' }));
+    expect(api.finaliseCount).toHaveBeenCalledWith('cnt-1', 1, undefined, [{ line_id: 'l-ghee', reason_id: R_LESS.id, note: null }]);
+  });
+
+  it('a side whose lines have no cost says "— (cost nahi)", not Rs 0', async () => {
+    vi.mocked(api.getCount).mockResolvedValue({ ...SUBMITTED, lines: SUBMITTED.lines.map(entry => (entry.id === 'l-ghee' ? { ...entry, unit_cost: null, difference_value: null } : entry)) });
+    renderCount();
+    await screen.findByTestId('review-line-l-ghee');
+    const cards = screen.getByLabelText('Reconciliation summary');
+    expect(cards).toHaveTextContent('Zyada nikla— (cost nahi)1 line');
+    expect(cards).toHaveTextContent('≈ Rs 640');
   });
 
   it('409 COUNT_REASON_REQUIRED names the lines; COUNT_ADJUSTMENT_NEGATIVE names the lines to recount', async () => {
@@ -141,8 +161,9 @@ describe('Reconciliation (Mahir 4.7)', () => {
       { lines: [{ line_id: 'l-rice', item_name: 'Basmati Rice', book_now: '2.000000', difference_quantity: '-5.000000' }] }));
     await userEvent.click(postButton());
     await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Post karein' }));
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('below zero'));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Post se stock minus mein chala jata: Basmati Rice. Yeh line "Dobara ginein" kar ke ginti wapas bhejein.'));
     alert = screen.getByRole('alert');
+    expect(alert).not.toHaveTextContent('below zero');
     expect(alert).toHaveTextContent('Basmati Rice — system ab 2, farq − 5');
   });
 

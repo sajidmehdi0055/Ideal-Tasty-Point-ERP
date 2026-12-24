@@ -24,9 +24,9 @@ const BASE_COLUMNS: ColumnDef[] = [
   { id: 'system', label: 'System', minWidth: 86, defaultWidth: 96, align: 'right' },
   { id: 'counted', label: 'Gini', required: true, minWidth: 72, defaultWidth: 88, align: 'right' },
   { id: 'difference', label: 'Farq', required: true, minWidth: 76, defaultWidth: 92, align: 'right' },
-  { id: 'value', label: 'Farq Rs', minWidth: 96, defaultWidth: 108, align: 'right' },
-  { id: 'reason', label: 'Wajah', required: true, minWidth: 180, defaultWidth: 290 },
-  { id: 'note', label: 'Note', minWidth: 92, defaultWidth: 170 },
+  { id: 'value', label: 'Farq Rs', minWidth: 132, defaultWidth: 136, align: 'right' },
+  { id: 'reason', label: 'Wajah', required: true, minWidth: 166, defaultWidth: 280 },
+  { id: 'note', label: 'Note', minWidth: 84, defaultWidth: 170 },
   { id: 'recount', label: 'Dobara', minWidth: 140, defaultWidth: 150 },
 ];
 const COLUMN_SETS = {
@@ -125,11 +125,18 @@ export function CountReview({ count, title, meta, extraActions, onChanged, onSta
   const minus = reviewing ? count.lines.filter(line => line.adjustment_blocked) : [];
   const postBlocked = missingReason.length > 0 || missingNote.length > 0 || chosenForRecount.length > 0 || saving;
 
+  /** A side's Rs card: the sum of the stored / estimated values; "— (cost nahi)" when none of its lines has a cost. */
+  const sideValue = (lines: StockCountLine[], paisa: bigint) =>
+    lines.length > 0 && lines.every(line => line.difference_value === null || line.difference_value === undefined) ? '— (cost nahi)' : rsAmount(paisaText(paisa), estimated);
+  const sideNote = (lines: StockCountLine[]) => {
+    const missing = lines.filter(line => line.difference_value === null).length;
+    return `${plural(lines.length, 'line', 'lines')}${missing > 0 && missing < lines.length ? `, ${missing} bina cost` : ''}`;
+  };
   const tiles: SummaryTile[] = [
     { id: 'lines', label: 'Lines', value: count.lines.length, note: `${count.lines.length - withDifference.length} barabar, ${withDifference.length} mein farq` },
-    { id: 'short', label: 'Kam nikla', value: hasRs ? rsAmount(paisaText(shortPaisa), estimated) : shortLines.length, note: plural(shortLines.length, 'line', 'lines') },
-    { id: 'over', label: 'Zyada nikla', value: hasRs ? rsAmount(paisaText(overPaisa), estimated) : overLines.length, note: plural(overLines.length, 'line', 'lines') },
-    ...(hasRs ? [{ id: 'net', label: 'Net', value: netRs(paisaText(shortPaisa + overPaisa), estimated), note: reviewing ? 'Post par stock ledger mein' : 'stock ledger mein' }] : []),
+    { id: 'short', label: 'Kam nikla', value: hasRs ? sideValue(shortLines, shortPaisa) : shortLines.length, note: hasRs ? sideNote(shortLines) : plural(shortLines.length, 'line', 'lines') },
+    { id: 'over', label: 'Zyada nikla', value: hasRs ? sideValue(overLines, overPaisa) : overLines.length, note: hasRs ? sideNote(overLines) : plural(overLines.length, 'line', 'lines') },
+    ...(hasRs ? [{ id: 'net', label: 'Net', value: withDifference.length > 0 && withDifference.every(line => line.difference_value === null) ? '— (cost nahi)' : netRs(paisaText(shortPaisa + overPaisa), estimated), note: reviewing ? 'Post par stock ledger mein' : 'stock ledger mein' }] : []),
   ];
 
   function saveReason(line: StockCountLine, draft: Draft) {
@@ -194,10 +201,15 @@ export function CountReview({ count, title, meta, extraActions, onChanged, onSta
     setFailure({ message: describeCountError(error), lines });
   }
 
-  /** Every line with a difference and its reason, for the Post body (contract 5.1: saved first). */
+  /**
+   * The Post body's reasons (contract 5.1): only lines whose reason or note on screen differs from the last saved
+   * one (`line.reason`, the server's answer after each save); none when everything was saved already.
+   */
   const reasonBody: CountReasonLineInput[] = withDifference.flatMap(line => {
     const draft = draftOf(line);
-    return draft.reason_id ? [{ line_id: line.id, reason_id: draft.reason_id, note: draft.note.trim() === '' ? null : draft.note.trim() }] : [];
+    const note = draft.note.trim() === '' ? null : draft.note.trim();
+    if (!draft.reason_id || (draft.reason_id === line.reason?.id && note === (line.reason?.note ?? null))) return [];
+    return [{ line_id: line.id, reason_id: draft.reason_id, note }];
   });
 
   const shown = view === 'diff' ? withDifference : count.lines;
