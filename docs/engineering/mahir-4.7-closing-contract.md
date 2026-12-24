@@ -128,3 +128,12 @@ Replace `requiredTextMax(n)` with the shared `plainText(field, 1, n)` of `backen
 - **Backend:** `backend/src/inventory/{api,application,domain,persistence}/stock-count*`, `kitchen-scope.ts` (read only), closing-day read, purchase-demand / purchase-return domain schemas (section 8), `identity/domain/permissions.ts`, reference docs, backend tests.
 - **Frontend:** `frontend/src/features/stock/counts/**` (list, new, reconcile, day, reasons settings), navigation, permission labels, tests. Not the backend.
 - Nobody edits `CURRENT-HANDOFF.md` on this branch. A migration change after this commit goes back to the Architect.
+
+## Build and review record (2026-12-25, chat 4)
+
+- Commits: 14781ead (contract, migration, grants; migration renamed by the owner to 202612310620), 4c6308c7 / 678a9a0a (screens), 8a785a42 (backend), bf598e7e (migration fixes), 82718c4c (backend fixes), ef578523 (screen fixes). Stacked on feat/mahir-4.6-adjustment (merge 28fe9deb): merge 4.6 first.
+- Security review on 8a785a42: FAIL, MAJOR (TEMP tables could shadow tables read by 4.7 trigger functions) → search_path pinned on all 9 functions, visible-character CHECKs, seed refuses an unknown branch (bf598e7e).
+- QA review on 678a9a0a: FAIL, MAJOR (a reason closed after it was chosen blocked posting) plus four MINOR → fixed in 82718c4c / ef578523. Arithmetic, blind count, Kitchen scope, date rules, Din ka hisaab sums and purchase demand / return hidden-character refusal verified in the real app.
+- Combined re-check on ef578523: PASS WITH NOTES (0 BLOCKER / MAJOR / MINOR). Backend unit 1640, 4.7 integration 18, stock-count 25, stock report 12; frontend stock + permissions 589; typecheck, lint, build clean. Full suites not run here: by the owner's word the Master runs them at merge.
+- Open notes: the "Kul" footer of Reconcile and the Din ka hisaab rows show "0" for a side without cost (tiles say "— (cost nahi)"); no committed regression test for the TEMP-shadow fix; older count functions and the store installer's TEMPORARY grant are PKQ-209 (OPEN, owner); 4.6 OPEN-2 (adjustment approval during an open count is not blocked) stays the default.
+- Reviewers are Claude agents (same provider as the builders).
