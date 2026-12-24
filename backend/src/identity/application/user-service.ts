@@ -6,7 +6,7 @@ import { AppError } from '../../errors.js';
 import type { IdentityConfig } from '../config.js';
 import { hashPassword } from '../crypto/password.js';
 import {
-  branchIdSchema, createUserSchema, displayNameSchema, passwordFieldSchema, patchUserSchema, resetPasswordSchema,
+  branchIdSchema, createUserSchema, customRoleOf, displayNameSchema, passwordFieldSchema, patchUserSchema, resetPasswordSchema,
   toUserSummary, userIdSchema, usernameSchema, type Role, type UserRecord, type UserSummary,
 } from '../domain/user.js';
 import {
@@ -45,6 +45,12 @@ export interface SessionView {
   idle_expires_at: string | null;
   absolute_expires_at: string | null;
 }
+
+/** A login in the list of all users (Mahir 7.3): whose it is, and whether it is the one asking. */
+export type UserSessionRow = SessionView & {
+  user: { id: string; display_name: string; role: Role; custom_role: { id: string; name: string } | null };
+  current: boolean;
+};
 
 const endTime = (value: Date): string | null => (isSessionNever(value) ? null : value.toISOString());
 
@@ -160,6 +166,21 @@ export class UserService {
     if (!await this.repository.findUserById(userId)) throw userNotFound();
     const rows = await this.repository.listActiveSessions(userId, this.clock());
     return rows.map(toSessionView);
+  }
+
+  /** GET /api/users/sessions (Mahir 7.3): the logins of every user, the same rows and fields as listSessions. */
+  async listAllSessions(context: unknown): Promise<{ sessions: UserSessionRow[] }> {
+    const actor = requireUserManager(context);
+    const sessions = (await this.repository.listAllActiveSessions(this.clock())).map(({ session, user }): UserSessionRow => ({
+      ...toSessionView(session),
+      user: { id: user.id, display_name: user.display_name, role: user.role, custom_role: customRoleOf(user) },
+      current: session.id === actor.sessionId,
+    }));
+    // The repository gives them last used first; the sort is stable, so that order stays within a person.
+    return {
+      sessions: sessions.sort((a, b) => a.user.display_name.localeCompare(b.user.display_name)
+        || (a.user.id === b.user.id ? 0 : a.user.id < b.user.id ? -1 : 1) || Number(b.current) - Number(a.current)),
+    };
   }
 
   /**

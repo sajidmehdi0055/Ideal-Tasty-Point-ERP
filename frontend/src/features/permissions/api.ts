@@ -6,6 +6,7 @@ import type {
   EditableRole,
   PermissionMatrix,
   PermissionOverride,
+  PersonPermissions,
   RolePreview,
   UpdateCustomRoleInput,
   UserPermissions,
@@ -53,4 +54,9 @@ export function getUserPermissions(userId: string): Promise<UserPermissions> {
 /** Sends the complete new override list (empty clears all). */
 export function putUserPermissions(userId: string, overrides: PermissionOverride[]): Promise<UserPermissions> {
   return apiClient.put<UserPermissions>(`/api/users/${encodeURIComponent(userId)}/permissions`, { overrides });
+}
+
+/** Mahir 7.2: every active person with his permissions; read anew each time, rights change at any moment. */
+export async function getWhoCanDoWhat(): Promise<PersonPermissions[]> {
+  return (await apiClient.get<{ people: PersonPermissions[] }>('/api/permissions/who')).people;
 }

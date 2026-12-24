@@ -22,6 +22,12 @@ export function registerUserRoutes(app: FastifyInstance, users: UserService, aut
     return users.resetPassword(context, request.params.id, request.body, requestMeta(request));
   });
 
+  // Mahir 7.3: the logins of all users (a fixed path, so it is matched before /api/users/:id). Never kept: it changes at any time.
+  app.get('/api/users/sessions', async (request, reply) => {
+    const answer = await users.listAllSessions(await authProvider(request));
+    return reply.header('cache-control', 'no-store').send(answer);
+  });
+
   // Devices and logins (P1 notifications design 4.5): list, and end one device's login.
   app.get<{ Params: { id: string } }>('/api/users/:id/sessions', async request => users.listSessions(await authProvider(request), request.params.id));
 

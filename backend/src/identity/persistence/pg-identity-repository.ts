@@ -4,7 +4,7 @@ import { AppError } from '../../errors.js';
 import { isUniqueViolation } from '../../platform/pg-errors.js';
 import { inTransaction } from '../../platform/db/pg-transaction.js';
 import type {
-  BuiltInRoleChange, CustomRoleDetails, GrantsUser, PermissionGrants, RoleStaffCount, RoleStaffMember, AuditEvent, IdentityRepository, IdentityTransaction, KitchenLinkLocation, NewSession, NewUser, RefreshTokenMatch, RevokeReason, SessionListRow, SessionRecord, StandardLifetimes, StationLinkDepartment, UserChanges,
+  BuiltInRoleChange, CustomRoleDetails, GrantsUser, PermissionGrants, RoleStaffCount, RoleStaffMember, AuditEvent, IdentityRepository, IdentityTransaction, KitchenLinkLocation, NewSession, NewUser, RefreshTokenMatch, RevokeReason, SessionListRow, SessionRecord, SessionWithUser, StandardLifetimes, StationLinkDepartment, UserChanges, UserWithGrants,
 } from '../application/identity-repository.js';
 import { roleNameTaken, type CustomRole } from '../domain/custom-role.js';
 import { EDITABLE_ROLES, effectivePermissions, type EditableRole, type PermissionOverride } from '../domain/permissions.js';
@@ -499,6 +499,14 @@ export class PgIdentityRepository implements IdentityRepository {
     return toGrants(row, user.role);
   }
 
+  async listActiveUsersWithGrants(): Promise<UserWithGrants[]> {
+    const result = await this.pool.query<UserWithGrants['user'] & { role_permissions: string[]; overrides: PermissionOverride[] }>(
+      `SELECT u.id, u.display_name, u.role, u.custom_role_id, cr.name AS custom_role_name, ${GRANTS_SELECT}
+       FROM app_user u LEFT JOIN custom_role cr ON cr.id = u.custom_role_id WHERE u.active`,
+    );
+    return result.rows.map(({ role_permissions, overrides, ...user }) => ({ user, grants: toGrants({ role_permissions, overrides }, user.role) }));
+  }
+
   async listRolePermissions(): Promise<Record<EditableRole, string[]>> {
     const result = await this.pool.query<{ role: EditableRole; permission_code: string }>(
       'SELECT role, permission_code FROM role_permission WHERE role = ANY($1::text[]) ORDER BY role, permission_code', [[...EDITABLE_ROLES]],
@@ -568,25 +576,40 @@ export class PgIdentityRepository implements IdentityRepository {
   }
 
   async listActiveSessions(userId: string, now: Date): Promise<SessionListRow[]> {
+    return (await this.activeSessions(userId, now)).map(row => row.session);
+  }
+
+  async listAllActiveSessions(now: Date): Promise<SessionWithUser[]> {
+    return this.activeSessions(null, now);
+  }
+
+  /** The one rule for which logins are listed, of one user or (null) of everyone. */
+  private async activeSessions(userId: string | null, now: Date): Promise<SessionWithUser[]> {
     const result = await this.pool.query<{
       id: string; session_class: SessionListRow['session_class']; user_agent: string | null; created_at: Date; last_used_at: Date;
       idle_expires_at: unknown; absolute_expires_at: unknown;
+      user_id: string; display_name: string; role: Role; custom_role_id: string | null; custom_role_name: string | null;
     }>(
-      `SELECT id, session_class, user_agent, created_at, last_used_at, idle_expires_at, absolute_expires_at FROM user_session
-       WHERE user_id = $1 AND revoked_at IS NULL
-       ORDER BY last_used_at DESC`,
-      [userId],
+      `SELECT s.id, s.session_class, s.user_agent, s.created_at, s.last_used_at, s.idle_expires_at, s.absolute_expires_at,
+              s.user_id, u.display_name, u.role, u.custom_role_id, cr.name AS custom_role_name
+       FROM user_session s JOIN app_user u ON u.id = s.user_id LEFT JOIN custom_role cr ON cr.id = u.custom_role_id
+       WHERE s.revoked_at IS NULL${userId === null ? '' : ' AND s.user_id = $1'}
+       ORDER BY s.last_used_at DESC`,
+      userId === null ? [] : [userId],
     );
     const devices = await this.devices.devicesOf(this.pool, result.rows.map(row => row.id));
     // Active logins, plus expired ones whose device still receives alerts (the Owner can End those too).
-    return result.rows.flatMap(raw => {
+    return result.rows.flatMap(({ user_id, display_name, role, custom_role_id, custom_role_name, ...raw }) => {
       const row = { ...raw, idle_expires_at: fromDbTime(raw.idle_expires_at), absolute_expires_at: fromDbTime(raw.absolute_expires_at) };
       const device = devices.get(row.id);
       const expired = row.idle_expires_at <= now || row.absolute_expires_at <= now;
       if (expired && device === undefined) return [];
       return [{
-        ...row, device_label: device?.deviceLabel ?? null, push_on: device !== undefined, lock_screen_ack: device?.lockScreenAck ?? false,
-        login_expired: expired,
+        session: {
+          ...row, device_label: device?.deviceLabel ?? null, push_on: device !== undefined, lock_screen_ack: device?.lockScreenAck ?? false,
+          login_expired: expired,
+        },
+        user: { id: user_id, display_name, role, custom_role_id, custom_role_name },
       }];
     });
   }
