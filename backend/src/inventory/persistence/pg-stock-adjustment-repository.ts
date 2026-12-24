@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import type { AuthContext } from '../../auth/context.js';
+import { AppError } from '../../errors.js';
 import { assertSameRequest } from '../../platform/idempotency/idempotency.js';
 import { appendOutboxEvent } from '../../platform/outbox/outbox-writer.js';
 import type { RetryIdentity } from '../application/recipe-repository.js';
@@ -27,6 +28,7 @@ type Db = Pick<PoolClient, 'query'>;
 
 const REASON_SELECT = `
   SELECT r.id, r.name, r.direction, r.note_required, r.active, r.sort_order, r.seed_code IS NOT NULL AS seeded,
+         r.seed_code IS DISTINCT FROM 'OTHER' AS can_close,
          (SELECT count(*)::int FROM stock_adjustment_line l WHERE l.reason_id = r.id) AS used_count
   FROM stock_adjustment_reason r`;
 
@@ -118,8 +120,13 @@ export class PgStockAdjustmentRepository implements StockAdjustmentRepository {
     return runAdjustment(this.pool, async client => {
       const actor = await readActor(client, auth, { lock: true });
       // The row lock orders this change against a first use in flight (a line locks its reason FOR SHARE).
-      const found = (await client.query<{ branch_id: string }>('SELECT branch_id FROM stock_adjustment_reason WHERE id = $1 FOR UPDATE', [id])).rows[0];
+      const found = (await client.query<{ branch_id: string; seed_code: string | null }>(
+        'SELECT branch_id, seed_code FROM stock_adjustment_reason WHERE id = $1 FOR UPDATE', [id])).rows[0];
       if (!found || found.branch_id !== auth.branchId) return null;
+      // "Doosri wajah" stays open: the old POST /stock/adjustments writes every adjustment with it (contract 5).
+      if (found.seed_code === 'OTHER' && input.active === false) {
+        throw new AppError(409, 'ADJUSTMENT_REASON_OTHER_FIXED', '"Doosri wajah" cannot be closed; it stays for both directions with a note');
+      }
       await client.query(
         `UPDATE stock_adjustment_reason
          SET name = COALESCE($2, name), direction = COALESCE($3, direction), note_required = COALESCE($4, note_required), active = COALESCE($5, active),
@@ -264,31 +271,33 @@ export class PgStockAdjustmentRepository implements StockAdjustmentRepository {
   async summary(filters: AdjustmentFilters, auth: AuthContext, access: AdjustmentAccess): Promise<AdjustmentSummary> {
     const { db, scope } = await this.reader(auth);
     const side = (lines = 0, value: string | null = null) => ({ lines, ...(access.canSeeCost ? { value } : {}) });
-    if (scope !== null && scope.length === 0) return { pending_count: 0, month: { down: side(), up: side() }, by_reason: [] };
-    // The date bounds, all in PostgreSQL: the current month (Asia/Karachi), the asked range (default: the current month) and the month before it.
-    const bounds = (await db.query<{ month_from: string; today: string; d_from: string; d_to: string; prev_from: string; prev_to: string; lo: string; hi: string }>(
+    if (scope !== null && scope.length === 0) return { pending_count: 0, period: null, month: { down: side(), up: side() }, by_reason: [] };
+    // The page's filters decide all three cards and the rows (one rule): location, reason, item and the dates; without
+    // dates the period is the current month (Asia/Karachi) and "waiting" counts every waiting document. The status
+    // filter applies too: "waiting" is of PENDING documents (0 under another status), the down / up figures and the
+    // rows are of POSTED lines (none under another status). All date arithmetic in PostgreSQL.
+    const bounds = (await db.query<{ d_from: string; d_to: string; prev_from: string; prev_to: string; lo: string }>(
       `WITH t AS (SELECT (now() AT TIME ZONE 'Asia/Karachi')::date AS today),
-            r AS (SELECT today, date_trunc('month', today)::date AS month_from, COALESCE($1::date, date_trunc('month', today)::date) AS d_from,
+            r AS (SELECT COALESCE($1::date, date_trunc('month', COALESCE($2::date, today))::date) AS d_from,
                          COALESCE($2::date, greatest(today, $1::date)) AS d_to FROM t),
             p AS (SELECT r.*, (date_trunc('month', d_from) - interval '1 month')::date AS prev_from, (date_trunc('month', d_from) - interval '1 day')::date AS prev_to FROM r)
-       SELECT month_from::text, today::text, d_from::text, d_to::text, prev_from::text, prev_to::text, least(prev_from, month_from)::text AS lo,
-              greatest(d_to, today)::text AS hi FROM p`,
+       SELECT d_from::text, d_to::text, prev_from::text, prev_to::text, least(prev_from, d_from)::text AS lo FROM p`,
       [filters.date_from ?? null, filters.date_to ?? null],
     )).rows[0]!;
-    const params = rowParams(auth.branchId, filters, scope, { from: bounds.lo, to: bounds.hi }, 'POSTED');
-    const pending = (await db.query<{ n: number }>(
-      `SELECT count(*)::int AS n FROM stock_adjustment a
-       WHERE a.branch_id = $1 AND ($2::uuid IS NULL OR a.location_id = $2) AND ($3::uuid[] IS NULL OR a.location_id = ANY($3::uuid[]))
-         AND NOT EXISTS (SELECT 1 FROM stock_adjustment_decision d WHERE d.adjustment_id = a.id)`,
-      [auth.branchId, filters.location_id ?? null, scope],
+    const counted = filters.status === undefined || filters.status === 'POSTED';
+    const waiting = filters.status === undefined || filters.status === 'PENDING';
+    const params = rowParams(auth.branchId, filters, scope, { from: bounds.lo, to: bounds.d_to }, 'POSTED');
+    const pending = !waiting ? 0 : (await db.query<{ n: number }>(
+      `${ROWS_CTE} SELECT count(DISTINCT adjustment_id)::int AS n FROM rows`,
+      rowParams(auth.branchId, filters, scope, { from: filters.date_from ?? null, to: filters.date_to ?? null }, 'PENDING'),
     )).rows[0]!.n;
-    const month = (await db.query<{ direction: AdjustmentDirection; lines: number; value: string | null }>(
+    const month = !counted ? [] : (await db.query<{ direction: AdjustmentDirection; lines: number; value: string | null }>(
       `${ROWS_CTE}
        SELECT direction, count(*)::int AS lines, sum(value)::numeric(14,2)::text AS value FROM rows
        WHERE business_date BETWEEN $9::date AND $10::date GROUP BY direction`,
-      [...params, bounds.month_from, bounds.today],
+      [...params, bounds.d_from, bounds.d_to],
     )).rows;
-    const byReason = (await db.query<{ reason_id: string | null; name: string; direction: AdjustmentDirection; lines: number;
+    const byReason = !counted ? [] : (await db.query<{ reason_id: string | null; name: string; direction: AdjustmentDirection; lines: number;
       quantity_by_unit: { unit: string; quantity: string }[]; value: string | null; previous_month_value: string | null }>(
       `${ROWS_CTE},
        g AS (
@@ -312,6 +321,7 @@ export class PgStockAdjustmentRepository implements StockAdjustmentRepository {
     };
     return {
       pending_count: pending,
+      period: { date_from: bounds.d_from, date_to: bounds.d_to },
       month: { down: monthSide('DOWN'), up: monthSide('UP') },
       by_reason: byReason.map(row => ({
         reason_id: row.reason_id, name: row.name, direction: row.direction, lines: row.lines, quantity_by_unit: row.quantity_by_unit,

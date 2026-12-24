@@ -121,7 +121,11 @@ export class StockAdjustmentService {
         const cells: Cell[] = [text(row.number), text(row.status), text(row.business_date), text(row.created_at), text(row.location.name),
           num(row.lines.length), text(row.created_by.name), text(row.created_by.role), text(row.decision?.decided_by.name), text(row.decision?.decided_at),
           text(row.decision?.reason)];
-        if (access.canSeeCost) cells.push(num(row.total_down), num(row.total_up));
+        // POSTED: the stored totals; PENDING / REJECTED: today's cost (D-2), marked as the lines view marks it.
+        if (access.canSeeCost) {
+          cells.push(num(row.total_down), num(row.total_up),
+            text((row.total_down ?? row.total_up ?? null) === null ? null : row.status === 'POSTED' ? 'STORED' : 'ESTIMATE'));
+        }
         return cells;
       })) };
     }

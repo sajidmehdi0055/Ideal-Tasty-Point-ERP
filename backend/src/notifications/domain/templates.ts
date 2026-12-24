@@ -7,6 +7,7 @@ import { creditApprovalNeededFacts, creditApprovalResolvedFacts, creditRequestLa
 import { localClock, riderOverdueFacts, riderOverdueResolvedFacts } from '../../pos/domain/rider-events.js';
 import { recipeChangeNeededFacts, recipeChangeResolvedFacts } from '../../inventory/domain/recipe-events.js';
 import { WASTAGE_REASON_LABEL, wastageNeededFacts, wastageResolvedFacts } from '../../inventory/domain/wastage-events.js';
+import { ADJUSTMENT_DECIDER_ROLES } from '../../inventory/domain/stock-adjustment.js';
 import { adjustmentNeededFacts, adjustmentResolvedFacts } from '../../inventory/domain/stock-adjustment-events.js';
 import { supplierPaymentNeededFacts, supplierPaymentResolvedFacts } from '../../inventory/domain/supplier-ledger-events.js';
 import { roleLabel } from '../../inventory/domain/recipe.js';
@@ -46,6 +47,11 @@ interface NeedDefinition {
   requiredPermission: string;
   /** Only users with the Kitchen role whose kitchen set holds the event's location (transfer.arrived). */
   kitchenOnly: boolean;
+  /**
+   * Mahir 4.6: only holders whose login role (the base role of a custom role) is one of these, at selection and again at
+   * push delivery; absent = every holder. For approvals that the API and the database accept from these roles only.
+   */
+  recipientRoles?: readonly string[];
   render: (facts: unknown) => Rendered;
 }
 
@@ -380,12 +386,13 @@ export const EVENT_DEFINITIONS: Readonly<Record<string, EventDefinition>> = {
     role: 'RESOLVE', resolves: 'wastage.approval_needed', resolution: resolutionOf(wastageResolvedFacts),
   },
   /*
-   * Mahir 4.6 stock adjustment approval (mahir-4.6-adjustment-contract.md 1.6, PKQ-192): to holders of stock.adjust (the API
-   * and the database accept the decision only from an Owner or Manager), never the writer (the actor). No item, no
+   * Mahir 4.6 stock adjustment approval (mahir-4.6-adjustment-contract.md 1.6, PKQ-192): to the logins that can decide, Owner /
+   * Manager logins holding stock.adjust (recipientRoles; another login given stock.adjust by hand cannot decide and is not
+   * told), never the writer (the actor). No item, no
    * quantity, no value, no note. "Open" only: a reject needs a reason, so no buttons and no lock-screen token.
    */
   'stock.adjustment_approval_needed': {
-    role: 'NEED', kind: 'ACTION', requiredPermission: 'stock.adjust', kitchenOnly: false,
+    role: 'NEED', kind: 'ACTION', requiredPermission: 'stock.adjust', kitchenOnly: false, recipientRoles: ADJUSTMENT_DECIDER_ROLES,
     render: (raw) => {
       const f = adjustmentNeededFacts.parse(raw);
       return finish({

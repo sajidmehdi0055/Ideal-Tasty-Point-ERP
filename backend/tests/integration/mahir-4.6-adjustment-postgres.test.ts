@@ -76,7 +76,8 @@ describe('reasons (contract 1.1, acceptance 1, 6)', () => {
     expect(list.filter(r => r.direction === 'DOWN')).toHaveLength(7);
     expect(list.filter(r => r.direction === 'UP')).toHaveLength(5);
     expect(list.at(-1)).toMatchObject({ name: OTHER, direction: 'BOTH', note_required: true, active: true, seeded: true, used_count: 0 });
-    expect(Object.keys(list[0]!).sort()).toEqual(['active', 'direction', 'id', 'name', 'note_required', 'seeded', 'sort_order', 'used_count']);
+    expect(Object.keys(list[0]!).sort()).toEqual(['active', 'can_close', 'direction', 'id', 'name', 'note_required', 'seeded', 'sort_order', 'used_count']);
+    expect(list.filter(r => !r.can_close).map(r => r.name)).toEqual([OTHER]);
     expect(error(await h.call('Cashier', 'GET', `${BASE}/reasons`))).toEqual([403, 'FORBIDDEN']);
     // The other branch has its own 13 (other ids); a second read seeds nothing more.
     const other = (await h.ok('OwnerB', 'GET', `${BASE}/reasons`)).json() as Json[];
@@ -121,6 +122,9 @@ describe('reasons (contract 1.1, acceptance 1, 6)', () => {
     // "Doosri wajah" keeps both directions and its note; another branch's reason is not found.
     expect(error(await h.call('Owner', 'PATCH', `${BASE}/reasons/${reasons[OTHER]}`, { direction: 'DOWN' }))).toEqual([409, 'ADJUSTMENT_REASON_OTHER_FIXED']);
     expect(error(await h.call('Owner', 'PATCH', `${BASE}/reasons/${reasons[OTHER]}`, { note_required: false }))).toEqual([409, 'ADJUSTMENT_REASON_OTHER_FIXED']);
+    // It can never be closed (the old endpoint writes with it); its order may change.
+    expect(error(await h.call('Owner', 'PATCH', `${BASE}/reasons/${reasons[OTHER]}`, { active: false }))).toEqual([409, 'ADJUSTMENT_REASON_OTHER_FIXED']);
+    expect((await h.ok('Owner', 'PATCH', `${BASE}/reasons/${reasons[OTHER]}`, { active: true, sort_order: 130 })).json()).toMatchObject({ active: true, can_close: false });
     expect(error(await h.call('OwnerB', 'PATCH', `${BASE}/reasons/${added.id}`, { active: true }))).toEqual([404, 'ADJUSTMENT_REASON_NOT_FOUND']);
     expect(error(await h.call('Owner', 'PATCH', `${BASE}/reasons/${randomUUID()}`, { active: true }))).toEqual([404, 'ADJUSTMENT_REASON_NOT_FOUND']);
     // The database wrote the audit rows (CREATE + 2 UPDATE), with the Owner as actor.
@@ -295,6 +299,8 @@ describe('write for approval (PKQ-192, acceptance 3, 4)', () => {
     expect(recipients).toEqual(expect.arrayContaining([h.users.Owner!.id, h.users.Manager!.id]));
     expect(recipients).not.toContain(h.users.Keeper!.id);
     expect(recipients).not.toContain(h.users.Upper!.id);
+    // A login that holds stock.adjust but cannot decide (not Owner / Manager) is not told.
+    expect(recipients).not.toContain(h.users.KeeperAdjust!.id);
     expect(notes[0]).toMatchObject({ actions: [], link: `/stock/adjustments?open=${doc.id}`, title: `Stock adjustment to approve: ${doc.number}` });
     expect(JSON.stringify(notes[0])).not.toMatch(/value|note|quantity|Salt/);
     const before = await balance(salt.id, f.store.id);
@@ -461,6 +467,13 @@ describe('another branch (acceptance 4) and no change path (acceptance 8)', () =
     }
     await expect(h.runtime.query('DELETE FROM stock_adjustment_reason')).rejects.toThrow(/permission denied/);
     await expect(h.admin.query('DELETE FROM stock_adjustment_reason')).rejects.toThrow();
+    // A posting names a ledger row written in its own transaction: an older row (here the opening) is never one.
+    const waiting = await created('Keeper', { location_id: f.store.id, lines: [line(salt.id, 'UP', '40', OVER)] });
+    const lineId = (await h.admin.query('SELECT id FROM stock_adjustment_line WHERE adjustment_id = $1', [waiting.id])).rows[0].id as string;
+    const oldRow = (await h.admin.query(`SELECT id FROM stock_movement WHERE item_id = $1 AND location_id = $2 AND movement_type = 'OPENING'`, [salt.id, f.store.id])).rows[0].id as string;
+    await expect(h.runtime.query('INSERT INTO stock_adjustment_posting (line_id, stock_movement_id) VALUES ($1, $2)', [lineId, oldRow]))
+      .rejects.toThrow(/ADJUSTMENT_POSTING_OLD_MOVEMENT/);
+    expect((await reject('Owner', waiting.id)).statusCode).toBe(200);
     // Contract 4: an ADJUSTMENT movement that is not the posting of an approved line fails at commit, whoever writes it.
     await expect(h.admin.query(
       `INSERT INTO stock_movement (id, item_id, location_id, movement_type, quantity_delta, reason) VALUES ($1, $2, $3, 'ADJUSTMENT', 1, 'Free text')`,
@@ -488,6 +501,7 @@ describe('old endpoint and old rows (acceptance 1, 9)', () => {
     // Its rules as before.
     const old = (body: Json) => h.call('Owner', 'POST', '/api/inventory/stock/adjustments', body);
     expect(error(await old({ item_id: salt.id, location_id: f.store.id, quantity_delta: '1', reason: 'Stock count CNT-000001' }))).toEqual([400, 'RESERVED_REASON']);
+    expect(error(await old({ item_id: salt.id, location_id: f.store.id, quantity_delta: '1', reason: `x ${String.fromCodePoint(0x202e)} y` }))).toEqual([400, 'VALIDATION_ERROR']);
     expect(error(await old({ item_id: salt.id, location_id: f.store.id, quantity_delta: '-1000', reason: 'x' }))).toEqual([409, 'NEGATIVE_BALANCE']);
     expect(error(await old({ item_id: flour.id, location_id: f.upper.id, quantity_delta: '1', reason: 'x' }))).toEqual([409, 'OPENING_REQUIRED']);
     expect(error(await old({ item_id: randomUUID(), location_id: f.store.id, quantity_delta: '1', reason: 'x' }))).toEqual([404, 'NOT_FOUND']);
@@ -580,8 +594,34 @@ describe('lists, summary and CSV (contract 1.4, 5)', () => {
     // Summary: the cards and one row per reason and direction, from posted lines only, equal to the lines view.
     const summary = (await h.ok('Owner', 'GET', `${BASE}/summary?item_id=${salt.id}`)).json();
     const posted = lines.filter(row => row.document.status === 'POSTED');
-    const pendingAll = ((await h.ok('Owner', 'GET', `${BASE}?status=PENDING&limit=500`)).json() as Json[]).length;
-    expect(summary.pending_count).toBe(pendingAll);
+    // The three cards follow the page's filters: waiting documents with this item; all waiting ones without a filter; none in the past.
+    const pendingOf = async (query: string) => ((await h.ok('Owner', 'GET', `${BASE}?status=PENDING&limit=500${query}`)).json() as Json[]).length;
+    expect(summary.pending_count).toBe(await pendingOf(`&item_id=${salt.id}`));
+    expect((await h.ok('Owner', 'GET', `${BASE}/summary`)).json().pending_count).toBe(await pendingOf(''));
+    // Filtered summary (the page sends status, location, reason, item and dates in every view).
+    const sum = async (query: string) => (await h.ok('Owner', 'GET', `${BASE}/summary?${query}`)).json() as Json;
+    const postedLines = async (query: string) => ((await h.ok('Owner', 'GET', `${BASE}/lines?status=POSTED&limit=500&${query}`)).json() as Json[]);
+    const today = lines[0]!.business_date as string;
+    for (const query of [`location_id=${f.upper.id}`, `reason_id=${reasons[STAFF]}`, `item_id=${rice.id}&location_id=${f.store.id}`,
+      `date_from=${today}&date_to=${today}&reason_id=${reasons[SHORT]}`]) {
+      const got = await sum(query);
+      const want = await postedLines(query);
+      expect({ query, pending: got.pending_count, down: got.month.down.lines, up: got.month.up.lines, rows: got.by_reason.reduce((n: number, row: Json) => n + row.lines, 0) })
+        .toEqual({ query, pending: await pendingOf(`&${query}`), down: want.filter(row => row.direction === 'DOWN').length,
+          up: want.filter(row => row.direction === 'UP').length, rows: want.length });
+      expect(Math.round(Number(got.month.down.value ?? 0) * 100)).toBe(want.filter(row => row.direction === 'DOWN').reduce((n, row) => n + Math.round(Number(row.value ?? 0) * 100), 0));
+    }
+    expect((await sum(`reason_id=${reasons[STAFF]}`)).by_reason.map((row: Json) => row.reason_id)).toEqual([reasons[STAFF]]);
+    // Status: waiting figures only for PENDING, counted figures only for POSTED.
+    const upperPending = await pendingOf(`&location_id=${f.upper.id}`);
+    expect(await sum(`location_id=${f.upper.id}&status=PENDING`)).toMatchObject({ pending_count: upperPending, by_reason: [], month: { down: { lines: 0 }, up: { lines: 0 } } });
+    const upperPosted = await sum(`location_id=${f.upper.id}&status=POSTED`);
+    expect([upperPosted.pending_count, upperPosted.month.down.lines + upperPosted.month.up.lines]).toEqual([0, (await postedLines(`location_id=${f.upper.id}`)).length]);
+    expect(await sum('status=REJECTED')).toMatchObject({ pending_count: 0, by_reason: [], month: { down: { lines: 0 }, up: { lines: 0 } } });
+    // A Kitchen login: its kitchen only; without item.cost.view no Rs.
+    expect((await h.ok('Upper', 'GET', `${BASE}/summary?status=PENDING`)).json().pending_count).toBe(
+      ((await h.ok('Upper', 'GET', `${BASE}?status=PENDING&limit=500`)).json() as Json[]).length);
+    expect(summary.period).toEqual({ date_from: expect.stringMatching(/-01$/), date_to: lines[0]!.business_date });
     expect(summary.month.down.lines).toBe(posted.filter(row => row.direction === 'DOWN').length);
     expect(summary.month.up.lines).toBe(posted.filter(row => row.direction === 'UP').length);
     const cents = (rows: Json[]) => rows.reduce((sum, row) => sum + Math.round(Number(row.value) * 100), 0);
@@ -595,7 +635,12 @@ describe('lists, summary and CSV (contract 1.4, 5)', () => {
     // "Doosri wajah" has a row per direction (the old endpoint wrote both).
     expect(summary.by_reason.filter((row: Json) => row.reason_id === reasons[OTHER]).map((row: Json) => row.direction)).toEqual(['DOWN', 'UP']);
     // A range in the past is empty; next month shows this month as "previous".
-    expect((await h.ok('Owner', 'GET', `${BASE}/summary?date_from=2020-01-01&date_to=2020-01-31`)).json().by_reason).toEqual([]);
+    const past = (await h.ok('Owner', 'GET', `${BASE}/summary?date_from=2020-01-01&date_to=2020-01-31`)).json();
+    expect(past).toMatchObject({ pending_count: 0, period: { date_from: '2020-01-01', date_to: '2020-01-31' }, by_reason: [],
+      month: { down: { lines: 0, value: null }, up: { lines: 0, value: null } } });
+    // The old free-text rows are one row per direction, named once.
+    const all = (await h.ok('Owner', 'GET', `${BASE}/summary`)).json();
+    expect(all.by_reason.filter((row: Json) => row.reason_id === null).map((row: Json) => row.name)).toEqual(['Purani entry']);
   });
 
   it('CSV: the three views, with Rs columns only for item.cost.view', async () => {
@@ -605,9 +650,11 @@ describe('lists, summary and CSV (contract 1.4, 5)', () => {
       return response.body.replace('\ufeff', '').trimEnd().split('\r\n');
     };
     const documents = await csv('Owner', 'documents');
-    expect(documents[0]).toBe('number,status,business_date,created_at,location,lines,created_by,created_role,decided_by,decided_at,decision_reason,total_down,total_up');
+    expect(documents[0]).toBe('number,status,business_date,created_at,location,lines,created_by,created_role,decided_by,decided_at,decision_reason,total_down,total_up,value_estimated');
     expect(documents.length - 1).toBe(((await h.ok('Owner', 'GET', `${BASE}?limit=500`)).json() as Json[]).length);
-    expect((await csv('Owner', 'documents', '&status=REJECTED')).slice(1).every(row => row.includes(',REJECTED,'))).toBe(true);
+    expect((await csv('Owner', 'documents', '&status=REJECTED')).slice(1).every(row => row.includes(',REJECTED,') && !row.endsWith(',STORED'))).toBe(true);
+    expect((await csv('Owner', 'documents', '&status=POSTED')).slice(1).every(row => !row.endsWith(',ESTIMATE'))).toBe(true);
+    expect((await csv('Owner', 'documents', '&status=PENDING')).slice(1).some(row => row.endsWith(',ESTIMATE'))).toBe(true);
     const lines = await csv('Owner', 'lines', `&item_id=${sugar.id}`);
     expect(lines[0]).toBe('at,business_date,number,status,location,item_code,item,direction,quantity,unit,quantity_base,base_unit,reason,note,value,value_estimated');
     expect(lines.some(row => row.includes('Purana hisaab theek kiya'))).toBe(true);

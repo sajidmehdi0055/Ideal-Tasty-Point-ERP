@@ -178,7 +178,9 @@ describe('S-04 Opening stock and adjustment validation', () => {
     const refused = await keeper.app.inject({ method: 'POST', url: '/api/inventory/stock/adjustments', payload: adjustment });
     expect([refused.statusCode, refused.json().error]).toEqual([403, 'ADJUSTMENT_DECIDER_NOT_MANAGER']);
     expect(keeper.stock.createAdjustment).not.toHaveBeenCalled();
-    for (const payload of [{ ...adjustment, reason: 'two\nlines' }, { ...adjustment, quantity_delta: '100000.5' }]) {
+    // The reason refuses what an adjustment note refuses: controls and hidden characters such as a bidi override.
+    for (const payload of [{ ...adjustment, reason: 'two\nlines' }, { ...adjustment, reason: `a ${String.fromCodePoint(0x202e)} b` },
+      { ...adjustment, reason: `a ${String.fromCodePoint(0x2067)} b` }, { ...adjustment, quantity_delta: '100000.5' }]) {
       expect((await app.inject({ method: 'POST', url: '/api/inventory/stock/adjustments', payload })).statusCode).toBe(400);
     }
   });

@@ -66,6 +66,11 @@ const GUARD_ERRORS: Readonly<Record<string, () => AppError>> = {
   ADJUSTMENT_QUANTITY_TOO_SMALL: tooSmall,
   ADJUSTMENT_ALREADY_DECIDED: alreadyDecided,
   ADJUSTMENT_DECIDER_NOT_MANAGER: deciderNotManager,
+  // The API always writes a posting's movement in the same transaction; these two answer a caller that reaches the database another way.
+  ADJUSTMENT_POSTING_OLD_MOVEMENT: () => new AppError(409, 'ADJUSTMENT_POSTING_OLD_MOVEMENT',
+    'A stock adjustment counts only through a new ledger row written with it'),
+  ADJUSTMENT_POSTING_COUNT_MOVEMENT: () => new AppError(409, 'ADJUSTMENT_POSTING_COUNT_MOVEMENT',
+    "A stock count's ledger row is never the posting of a stock adjustment"),
   ADJUSTMENT_REASON_OWNER_ONLY: () => new AppError(403, 'FORBIDDEN', 'Only an Owner changes the adjustment reasons'),
   ADJUSTMENT_REASON_IN_USE: () => new AppError(409, 'ADJUSTMENT_REASON_IN_USE',
     'An adjustment already uses this reason: its name, direction and note rule stay; close it and add a new one'),

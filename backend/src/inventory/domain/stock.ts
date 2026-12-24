@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { noRefused, refusedMessage } from '../../platform/text/plain-text.js';
 import {
   bigintText, cursorParam, dateParam, enumListParam, limitParam, PAGE_DEFAULT_LIMIT, searchParam, timestampText,
 } from './paging.js';
@@ -15,8 +16,9 @@ const nonZeroSignedQuantitySchema = z.string()
   .refine(value => Number(value) !== 0, 'quantity_delta must not be zero')
   .refine(value => Math.abs(Number(value)) <= 100000, 'quantity_delta must be at most 100000 either way');
 
-// Mahir 4.6: the free text is stored as the note of the adjustment line, which holds no control character (tab, line break).
-const reasonSchema = z.string().trim().min(1).max(500).refine(value => !/\p{Cc}/u.test(value), 'reason must not contain control characters (tab, line break)');
+// Mahir 4.6: the free text is stored as the note of the adjustment line, so it refuses the characters a note refuses
+// (plain-text.ts REFUSED_CHARACTERS: controls such as tab and line break, bidi overrides and other hidden characters).
+const reasonSchema = z.string().trim().min(1).max(500).refine(noRefused, refusedMessage('reason'));
 
 export const openingStockInputSchema = z.object({
   item_id: z.uuid(),

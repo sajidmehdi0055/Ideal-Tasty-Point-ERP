@@ -159,7 +159,7 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = Object.freeze
   p('Locations', 'location.deactivate', "Change a location's active status", true),
   p('Stock', 'stock.view', 'Balances and movements'),
   p('Stock', 'stock.opening', 'Enter opening stock'),
-  p('Stock', 'stock.adjust', 'Stock adjustments'),
+  p('Stock', 'stock.adjust', 'Stock adjustments (adjust at once and approve: works only for Owner and Manager logins; others write for approval)'),
   // Mahir 4.6 (docs/engineering/mahir-4.6-adjustment-contract.md 6, PKQ-191 / PKQ-192): stock.adjust = adjust at once and approve / reject, only for Owner and Manager logins.
   p('Stock', 'stock.adjust.request', 'Write a stock adjustment for approval; see the adjustment lists (a Kitchen login: its own kitchen)'),
   p('Stock', 'stock.adjust.reason.manage', 'Set up the adjustment reasons', true),

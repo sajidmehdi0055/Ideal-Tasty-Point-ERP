@@ -104,6 +104,8 @@ describe('rules and texts', () => {
     expect(mapped(raised('ITEM_INACTIVE: an item'))).toEqual([409, 'ITEM_INACTIVE']);
     expect(mapped(raised('Stock balance cannot go below zero'))).toEqual([409, 'NEGATIVE_BALANCE']);
     expect(mapped(raised('An adjustment requires an existing opening or receipt entry for the same item and location'))).toEqual([409, 'OPENING_REQUIRED']);
+    expect(mapped(raised('ADJUSTMENT_POSTING_OLD_MOVEMENT: a posting names a ledger row written in the same transaction'))).toEqual([409, 'ADJUSTMENT_POSTING_OLD_MOVEMENT']);
+    expect(mapped(raised("ADJUSTMENT_POSTING_COUNT_MOVEMENT: a stock count's ledger row"))).toEqual([409, 'ADJUSTMENT_POSTING_COUNT_MOVEMENT']);
     expect(mapped({ code: '23505', constraint: 'stock_adjustment_reason_name_unique' })).toEqual([409, 'ADJUSTMENT_REASON_NAME_TAKEN']);
     expect(mapped({ code: '23514', constraint: 'stock_adjustment_reason_not_count' })).toEqual([400, 'RESERVED_REASON']);
     // ADJUSTMENT_NOT_LINKED, ADJUSTMENT_FIXED and the like are bugs: they stay a 500.
@@ -121,7 +123,8 @@ describe('rules and texts', () => {
     expect(adjustmentResolvedFacts.safeParse({ adjustment_id: ID(1), outcome: 'POSTED', by_name: null, at: '2026-12-24T10:00:00.000Z' }).success).toBe(false);
     const need = definitionOf('stock.adjustment_approval_needed')!;
     if (need.role === 'RESOLVE') throw new Error('expected a NEED definition');
-    expect([need.kind, need.requiredPermission, need.kitchenOnly]).toEqual(['ACTION', 'stock.adjust', false]);
+    // Only the logins that can decide are told: Owner / Manager logins holding stock.adjust.
+    expect([need.kind, need.requiredPermission, need.kitchenOnly, need.recipientRoles]).toEqual(['ACTION', 'stock.adjust', false, ['OWNER', 'MANAGER']]);
     const rendered = need.render(facts);
     expect(rendered).toMatchObject({ title: 'Stock adjustment to approve: ADJ-000007', body: '2 items at Main Store · by Kashif', actions: [],
       link: `/stock/adjustments?open=${ID(1)}` });
@@ -136,7 +139,8 @@ describe('rules and texts', () => {
     const code = (name: string) => PERMISSION_CATALOG.find(d => d.code === name)!;
     expect(code('stock.adjust.request')).toMatchObject({ group: 'Stock', owner_only: false, requires: ['item.view', 'location.view'] });
     expect(code('stock.adjust.reason.manage')).toMatchObject({ group: 'Stock', owner_only: true, requires: ['stock.view'] });
-    expect(code('stock.adjust')).toMatchObject({ owner_only: false, requires: ['stock.view'] });
+    expect(code('stock.adjust')).toMatchObject({ owner_only: false, requires: ['stock.view'],
+      label: 'Stock adjustments (adjust at once and approve: works only for Owner and Manager logins; others write for approval)' });
     expect(OWNER_ONLY_CODES.has('stock.adjust.reason.manage')).toBe(true);
     expect(STORE_KEEPER_ADJUSTMENT_CODES).toEqual(['item.view', 'location.view', 'stock.adjust.request']);
     for (const codes of [KITCHEN_STARTING_CODES, STORE_KEEPER_STARTING_CODES]) {
@@ -164,7 +168,7 @@ describe('routes (contract 5, 6) with a repository double', () => {
     reason_text: '=SUM(A1)', note: null, value: null, value_estimated: false,
   };
   const summary: AdjustmentSummary = {
-    pending_count: 1, month: { down: { lines: 2, value: '100.00' }, up: { lines: 0, value: null } },
+    pending_count: 1, period: { date_from: '2026-12-01', date_to: '2026-12-24' }, month: { down: { lines: 2, value: '100.00' }, up: { lines: 0, value: null } },
     by_reason: [{ reason_id: ID(2), name: 'Ginti mein kam nikla', direction: 'DOWN', lines: 2, quantity_by_unit: [{ unit: 'KG', quantity: '3' }, { unit: 'PCS', quantity: '4' }],
       value: '100.00', previous_month_value: null }],
   };
@@ -173,7 +177,7 @@ describe('routes (contract 5, 6) with a repository double', () => {
     const repository = {
       listReasons: vi.fn<StockAdjustmentRepository['listReasons']>().mockResolvedValue([]),
       createReason: vi.fn<StockAdjustmentRepository['createReason']>().mockResolvedValue({ id: ID(2), name: 'Naya', direction: 'DOWN', note_required: false,
-        active: true, sort_order: 100, seeded: false, used_count: 0 }),
+        active: true, sort_order: 100, seeded: false, used_count: 0, can_close: true }),
       updateReason: vi.fn<StockAdjustmentRepository['updateReason']>().mockResolvedValue(null),
       create: vi.fn<StockAdjustmentRepository['create']>().mockResolvedValue({ row: document, replay: false }),
       decide: vi.fn<StockAdjustmentRepository['decide']>().mockResolvedValue({ row: { ...document, status: 'POSTED' }, replay: true }),
@@ -277,8 +281,8 @@ describe('routes (contract 5, 6) with a repository double', () => {
       return response.body.replace('\ufeff', '').trimEnd().split('\r\n');
     };
     expect(await rowsOf(boss.app, 'documents')).toEqual([
-      'number,status,business_date,created_at,location,lines,created_by,created_role,decided_by,decided_at,decision_reason,total_down,total_up',
-      'ADJ-000001,PENDING,2026-12-24,2026-12-24T10:00:00.000Z,Main Store,1,Kashif,STORE_KEEPER,,,,100.00,']);
+      'number,status,business_date,created_at,location,lines,created_by,created_role,decided_by,decided_at,decision_reason,total_down,total_up,value_estimated',
+      'ADJ-000001,PENDING,2026-12-24,2026-12-24T10:00:00.000Z,Main Store,1,Kashif,STORE_KEEPER,,,,100.00,,ESTIMATE']);
     expect((await rowsOf(boss.app, 'lines'))[1]).toBe("2026-12-01T10:00:00.000Z,2026-12-01,,POSTED,Main Store,ITM-000001,Rice,UP,1,KG,1,KG,'=SUM(A1),,,");
     expect((await rowsOf(boss.app, 'reasons'))[1]).toBe('Ginti mein kam nikla,DOWN,2,3 KG; 4 PCS,100.00,');
     expect(boss.repository.list.mock.calls[0]![0]).toEqual({ limit: 5000 });

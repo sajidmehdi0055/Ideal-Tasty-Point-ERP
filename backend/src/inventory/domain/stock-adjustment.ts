@@ -60,6 +60,8 @@ export interface AdjustmentReason {
   seeded: boolean;
   /** "Kitni dafa": the number of adjustment lines that use it. */
   used_count: number;
+  /** False for "Doosri wajah" (seed OTHER): it can never be closed (409 ADJUSTMENT_REASON_OTHER_FIXED), the old adjustment endpoint writes with it. */
+  can_close: boolean;
 }
 
 /* ---------- document ---------- */
@@ -191,11 +193,19 @@ export interface AdjustmentLineRow {
 }
 
 export interface AdjustmentSummarySide { lines: number; value?: Money | null }
+/**
+ * The three cards and the rows follow the page's filters (status, location_id, reason_id, item_id, date_from, date_to).
+ * Without dates the period is the current month (Asia/Karachi). Status: `pending_count` is of PENDING documents (0 under
+ * POSTED / REJECTED); `month` and `by_reason` are of POSTED lines (empty under PENDING / REJECTED).
+ */
 export interface AdjustmentSummary {
+  /** Waiting documents matching the filters (with dates: written in that range; without: every waiting one). */
   pending_count: number;
-  /** Posted lines (and old rows) of the current month, Asia/Karachi, by the document's date. */
+  /** The period of `month` and `by_reason`, by the document's date; null for a Kitchen login without a kitchen. */
+  period: { date_from: string; date_to: string } | null;
+  /** Posted lines (and old rows) of the period, down and up. (Named `month` for its default period.) */
   month: { down: AdjustmentSummarySide; up: AdjustmentSummarySide };
-  /** Posted lines (and old rows as `reason_id` null) of date_from … date_to (default: the current month). */
+  /** Posted lines (and old rows as `reason_id` null, once, named "Purani entry") of the period. */
   by_reason: {
     reason_id: string | null; name: string; direction: AdjustmentDirection; lines: number;
     quantity_by_unit: { unit: string; quantity: Qty }[];
@@ -207,7 +217,7 @@ export interface AdjustmentSummary {
 
 export const ADJUSTMENT_DOCUMENT_CSV: readonly string[] = ['number', 'status', 'business_date', 'created_at', 'location', 'lines', 'created_by',
   'created_role', 'decided_by', 'decided_at', 'decision_reason'];
-export const ADJUSTMENT_DOCUMENT_CSV_VALUE: readonly string[] = ['total_down', 'total_up'];
+export const ADJUSTMENT_DOCUMENT_CSV_VALUE: readonly string[] = ['total_down', 'total_up', 'value_estimated'];
 export const ADJUSTMENT_LINE_CSV: readonly string[] = ['at', 'business_date', 'number', 'status', 'location', 'item_code', 'item', 'direction',
   'quantity', 'unit', 'quantity_base', 'base_unit', 'reason', 'note'];
 export const ADJUSTMENT_LINE_CSV_VALUE: readonly string[] = ['value', 'value_estimated'];
