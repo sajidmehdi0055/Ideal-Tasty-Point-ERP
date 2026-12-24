@@ -247,6 +247,8 @@ PKQ-22 to PKQ-25 were answered on 2026-12-10, PKQ-05 to PKQ-08, PKQ-12, PKQ-13, 
 | PKQ-283 | Alerts and food cost: (a) only the alerts in the design now; food cost later, Owner only | 2026-12-25 | CONFIRMED. Food cost is not in DASH-1 |
 | PKQ-284 | Who sees supplier balance and waiting supplier payments on the dashboard? (a) The Owner and the Accountant; the Accountant sees only that part | 2026-12-25 | CONFIRMED |
 
+DASH-1 follow-up to PKQ-283 (no own number, block 280-284 is used): should waiting Kitchen demand, Stock count and Blacklist requests, not in the picture, also show as approval chips? OPEN. DEFAULT (Master, PKQ-103): yes, each only while one is waiting.
+
 The design is approved for building; the owner wants to improve the look further later (same reply). DEFAULT (Master): build the approved design now; later UI changes are their own step.
 
 ## Answered
