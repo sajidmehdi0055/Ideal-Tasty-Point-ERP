@@ -128,20 +128,22 @@ Owner has both. Nobody else is seeded. Existing custom roles get neither (the Ow
 Sections 5, 7 and 8 above say one request and one transaction. Built instead, because one connection gave p95 343 ms:
 
 - `minus_stock` is **not** in `GET /api/dashboard`. `GET /api/dashboard/stock-alerts` answers `{ minus_stock }` (`dashboard.view` + `stock.negative.view`, `no-store`, no query keys). The page asks it after each read of the overview is on screen; until it first answers, "nothing is waiting" is not shown. So opening the page is two requests for a holder of both permissions.
-- The overview runs its independent reads on up to 4 connections that share one exported `REPEATABLE READ` snapshot. Per process only one overview at a time does this (no pool deadlock); another at the same moment reads on its own connection.
+- All dashboard reads of a process (overview, stock alerts, trend) hold at most **3 pool connections together**; a further request waits its turn. An overview takes the places free at that moment and runs its independent reads on them, on one exported `REPEATABLE READ` snapshot; if an extra connection cannot be opened it reads on the one it holds. The rest of the pool (10) stays for the POS.
+- The number of cancellations is counted by its own day-limited statement, equal to the rows of the day report's cancellations that are not a refund's (tested); `R3_cancellations` reads all history. Report statements are unchanged.
 - No index and no migration change: the slow statements aggregate the whole ledger or the whole day, or are report statements whose text stays; an index would not remove that work. No figure, report statement or cache of today's figures changed.
 
-Builder's measurement (2 CPU cores, PostgreSQL 16; 136,784 orders: 90 days and a full today of 1,505; 1,000,003 stock movements; 5,003 supplier payments; 3 open shifts; 50 warm calls, one at a time). Short of the data set above: 3 counters and 1 rider, not 5 and 10. QA still measures.
+Builder's measurement after the review fixes (2 CPU cores, PostgreSQL 16, built server, pool 10; 136,138 orders: 90 days and a full today of 1,496; 37,128 cancellations; 1,000,003 stock movements; 5,002 supplier payments; 10 riders, 3 open shifts; 50 warm calls, one at a time). QA measures again.
 
 | Request | cold | median | p95 |
 | --- | --- | --- | --- |
-| `/api/dashboard` | 227 ms | 129 ms | 143 ms |
-| `/api/dashboard/stock-alerts` | 144 ms | 97 ms | 124 ms |
-| `trend?period=week` | 932 ms | 63 ms | 71 ms |
-| `trend?period=month` | 1,097 ms | 64 ms | 68 ms |
+| `/api/dashboard` | 126 ms | 98 ms | 107 ms |
+| `/api/dashboard/stock-alerts` | 104 ms | 101 ms | 103 ms |
+| `trend?period=week` | 899 ms | 77 ms | 86 ms |
+| `trend?period=month` | 1,176 ms | 79 ms | 86 ms |
 
-Not met when overviews arrive together: 2 at once p95 323 ms, 5 at once p95 610 ms.
+Overviews arriving together wait their turn: 2 at once p95 213 ms, 5 at once 437 ms, 6 at once 482 ms (the 200 ms target is met for one at a time only).
 
+Order save p95: alone 17 ms; with 6 dashboards refetching back to back 104 ms; every 5 s in step 64 ms; 30 ms after 6 pages refetch at once 88 ms.
 
 ## 8. Acceptance
 
@@ -152,7 +154,7 @@ Not met when overviews arrive together: 2 at once p95 323 ms, 5 at once p95 610 
 5. Comparison, hours, week, month: cases across midnight, no day a week ago, two days with one date, Monday, the 1st, 31st against a shorter month.
 6. No open day: quiet screen with the previous day; open day without orders: Rs 0 and the chart message.
 7. Another branch's data never appears (both endpoints).
-8. One request opens the page; no timer calls the server; an order, payment or hand-over changes the figures without reload (verify that each publishes a live row; report any that does not).
+8. Opening the page makes two requests (the overview, then `stock-alerts` for a holder of the minus-stock view; 7.1) and all dashboard reads together hold at most 3 pool connections; no timer calls the server; an order, payment or hand-over changes the figures without reload (verify that each publishes a live row; report any that does not).
 9. Owner, Manager, Accountant land on Dashboard after login and on `/`; others land as before.
 10. Screenshots at 1366 px and 390 px of the three states match the design (dark theme readable); differences are findings.
 11. Speed per section 7.

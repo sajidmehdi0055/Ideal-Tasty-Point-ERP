@@ -1,6 +1,6 @@
 import type { PoolClient } from 'pg';
 import { describe, expect, it } from 'vitest';
-import { lanes } from '../../src/platform/db/pg-lanes.js';
+import { connectionBudget, lanes } from '../../src/platform/db/pg-lanes.js';
 
 /** DASH-1 (contract 7): the reads of one overview share a few connections, each running one piece at a time. */
 const tick = () => new Promise(resolve => setTimeout(resolve, 2));
@@ -29,5 +29,28 @@ describe('lanes', () => {
     await settle();
     expect(done).toEqual([1]);
     await later;
+  });
+});
+
+describe('connectionBudget', () => {
+  it('lets only so many through, in turn; a try takes nothing while someone waits', async () => {
+    const budget = connectionBudget(2);
+    const first = await budget.acquire();
+    const second = budget.tryAcquire()!;
+    expect(budget.tryAcquire()).toBeNull();
+    const order: number[] = [];
+    const third = budget.acquire().then(release => { order.push(3); return release; });
+    const fourth = budget.acquire().then(release => { order.push(4); return release; });
+    first();
+    first(); // a second call frees nothing more
+    const releaseThird = await third;
+    await tick();
+    expect(order).toEqual([3]);
+    expect(budget.tryAcquire()).toBeNull();
+    second();
+    (await fourth)();
+    releaseThird();
+    expect([budget.tryAcquire(), budget.tryAcquire()].every(Boolean)).toBe(true);
+    expect(budget.tryAcquire()).toBeNull();
   });
 });

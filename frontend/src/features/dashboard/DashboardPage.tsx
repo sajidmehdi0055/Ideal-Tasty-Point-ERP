@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { navSectionsFor } from '../../app/shell/nav-items';
-import { ErrorState, LoadingState } from '../../design-system/components';
+import { ErrorState, LoadingState, NoAccessState } from '../../design-system/components';
 import { useCurrentUser } from '../../lib/auth';
 import { Alerts } from './Alerts';
 import type { Dashboard } from './api';
@@ -98,7 +98,16 @@ function DashboardView({ data, failed, stockPending, now }: { data: Dashboard; f
   );
 }
 
+/** Opening /dashboard needs one of its two permissions, as on the server; without one nothing is asked for. */
 export function DashboardPage() {
+  const { permissions } = useCurrentUser();
+  if (!(permissions ?? []).some(code => code === 'dashboard.view' || code === 'dashboard.supplier.view')) {
+    return <NoAccessState title="Aap ko Dashboard ki ijazat nahi" who="an Owner" message="Yeh safha dekhne ke liye Owner se ijazat lein." />;
+  }
+  return <Figures />;
+}
+
+function Figures() {
   const { permissions, role } = useCurrentUser();
   const mayOpen = useMemo(() => new Set(navSectionsFor(permissions ?? [], role).flatMap(section => section.items.map(item => item.to))), [permissions, role]);
   // The same two permissions the server asks for.

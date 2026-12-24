@@ -56,7 +56,8 @@ function Bars({ points, tab, unit, legend }: { points: Point[]; tab: Tab; unit: 
   const height = (value: number) => `${(value / top) * 100}%`;
   const { width, gap } = BARS[tab];
   return (
-    <div>
+    // Room above the plot for the figure over the highest bar.
+    <div className="pt-4">
       <div className="relative ml-[34px] h-[220px] border-b border-line-strong">
         {axis.map(tick => (
           <div key={tick} aria-hidden="true" className="absolute inset-x-0" style={{ bottom: height(tick) }}>

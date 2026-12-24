@@ -99,6 +99,23 @@ export async function readOpenOrderCounts(db: Db, branchId: string, dayId: strin
   })).rows[0]!;
 }
 
+/**
+ * How many cancellations of the day's orders the day report lists that are not a refund's (R3_cancellations without its
+ * refund rows), as at the same time. Its own count, from the day's orders: the report statement reads every
+ * cancellation ever made to also find refunds' ones, which this count leaves out anyway.
+ */
+export async function countDayCancellations(db: Db, dayId: string): Promise<number> {
+  return (await db.query<{ n: number }>({
+    name: 'dash1-day-cancellations',
+    text: `SELECT count(*)::int AS n
+             FROM pos_business_day d
+             JOIN pos_order o ON o.business_day_id = d.id
+             JOIN pos_cancellation c ON c.order_id = o.id AND c.refund_id IS NULL AND c.created_at <= COALESCE(d.closed_at, clock_timestamp())
+            WHERE d.id = $1`,
+    values: [dayId],
+  })).rows[0]!.n;
+}
+
 /** PENDING credit requests, the Credit approvals list's filter. */
 export async function countPendingCredit(db: Db, branchId: string): Promise<number> {
   return (await db.query<{ n: number }>({

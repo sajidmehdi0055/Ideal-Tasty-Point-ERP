@@ -3,6 +3,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createHarness, uniq } from './helpers/pos2-harness.js';
 import { ITEM, key, pos3, type Menu, type Methods } from './helpers/pos3-fixtures.js';
 import { addDays, addMoney, subtractMoney } from '../../src/pos/domain/sales-report.js';
+import { countDayCancellations } from '../../src/pos/persistence/dashboard-store.js';
+import { runReportStatement } from '../../src/pos/persistence/report-store.js';
+import { DASHBOARD_CONNECTIONS, DashboardService } from '../../src/dashboard/application/dashboard-service.js';
+import { ALL_PERMISSION_CODES } from '../../src/identity/domain/permissions.js';
+import type { Pool } from 'pg';
 
 /**
  * DASH-1 (docs/engineering/dash-1-contract.md 8) on real PostgreSQL: a day a week ago, then a busy open day, then the
@@ -284,6 +289,124 @@ describe('comparison, hours, week and month (AC-5)', () => {
     // Asked again: the closed day now comes from memory and says the same.
     expect((await trend('week')).points).toEqual(week.points);
     expect((await trend('month')).points[0].date).toBe(`${today.slice(0, 7)}-01`);
+  });
+});
+
+describe('what the figures are built from', () => {
+  it('the cancellation count is the number of day report rows that are not a refund\'s', async () => {
+    const client = await h.admin.connect();
+    try {
+      let refunds = 0;
+      let others = 0;
+      for (const day of days) {
+        const rows = await runReportStatement(client, 'R3_cancellations', day);
+        refunds += rows.filter(x => x.refund_id !== null).length;
+        others += rows.filter(x => x.refund_id === null).length;
+        expect(await countDayCancellations(client, day)).toBe(rows.filter(x => x.refund_id === null).length);
+      }
+      // Mixed data: both kinds are there.
+      expect([refunds > 0, others > 0]).toEqual([true, true]);
+    } finally {
+      client.release();
+    }
+  });
+  it('last week is cut at the same time of day', async () => {
+    const pepsi = `(SELECT b.id FROM pos_bill b WHERE b.business_day_id = $1 ORDER BY b.total LIMIT 1)`;
+    const saved = (await h.admin.query(`SELECT d.closed_at, b.paid_at, b.id FROM pos_business_day d JOIN pos_bill b ON b.id = ${pepsi} WHERE d.id = $1`, [days[0]])).rows[0];
+    // The Rs 100 bill of a week ago, paid one hour later in the day than it is now.
+    await asOwner(async query => {
+      await query(`UPDATE pos_business_day SET closed_at = now() - interval '7 days' + interval '2 hours' WHERE id = $1`, [days[0]]);
+      await query(`UPDATE pos_bill SET paid_at = now() - interval '7 days' + interval '1 hour' WHERE id = $1`, [saved.id]);
+    });
+    try {
+      const { sales } = await board();
+      expect([sales.previous.total, sales.previous.orders, sum(sales.hours, 'previous')]).toEqual(['900.00', 1, '900.00']);
+    } finally {
+      await asOwner(async query => {
+        await query('UPDATE pos_business_day SET closed_at = $2 WHERE id = $1', [days[0], saved.closed_at]);
+        await query('UPDATE pos_bill SET paid_at = $2 WHERE id = $1', [saved.id, saved.paid_at]);
+      });
+    }
+  });
+  it('a delivery counts in the hour it was handed to the rider, not the hour its bill was paid', async () => {
+    const handover = (await h.admin.query(`SELECT h.id, h.due_at, h.return_minutes, b.total::text AS total FROM pos_rider_handover h
+      JOIN pos_bill b ON b.order_id = h.order_id WHERE h.status <> 'OUT' LIMIT 1`)).rows[0];
+    const hour = Number(new Date(Date.now() - 5 * 3_600_000 + 5 * 3_600_000).toISOString().slice(11, 13));
+    const at = async () => (await board()).sales.hours.find((x: Json) => x.hour === hour)?.amount ?? '0.00';
+    expect(await at()).toBe('0.00');
+    await asOwner(async query => {
+      await query(`UPDATE pos_rider_handover SET due_at = now() - interval '5 hours' + make_interval(mins => return_minutes) WHERE id = $1`, [handover.id]);
+    });
+    try {
+      expect(await at()).toBe(handover.total);
+    } finally {
+      await asOwner(async query => { await query('UPDATE pos_rider_handover SET due_at = $2 WHERE id = $1', [handover.id, handover.due_at]); });
+    }
+  });
+  it('Bank counts the online methods as well', async () => {
+    const payment = (await h.admin.query(`SELECT id, amount::text FROM pos_payment WHERE method_kind = 'CARD' LIMIT 1`)).rows[0];
+    const kind = (value: string) => asOwner(async query => { await query('UPDATE pos_payment SET method_kind = $2 WHERE id = $1', [payment.id, value]); });
+    const of = async (name: string) => (await board()).sales.payments.find((x: Json) => x.kind === name).amount;
+    expect(await of('BANK')).toBe('0.00');
+    await kind('ONLINE');
+    try {
+      expect([await of('BANK'), await of('CARD')]).toEqual([payment.amount, '0.00']);
+    } finally {
+      await kind('CARD');
+    }
+  });
+  it('the Kitchen role never gets low stock, whatever it is granted', async () => {
+    const kitchen = (await h.ok('Owner', 'POST', '/api/inventory/locations', { name: uniq('K'), location_type: 'KITCHEN' })).json().id as string;
+    const granted = ['dashboard.view', 'stock.view', 'location.view', 'supplier.view', 'item.view', 'brand.view', 'uom.view', 'pack_variant.view', 'po.view'];
+    const cook = await h.addUser('Cook', 'KITCHEN', { kitchen, overrides: granted.map(code => [code, 'GRANT'] as [string, 'GRANT']) });
+    // The person does hold both permissions; only the role keeps the figure away, as it keeps the Reorder list menu away.
+    const me = await h.app.inject({ method: 'GET', url: '/api/auth/me', headers: { authorization: `Bearer ${cook.token}` } });
+    expect(me.json().permissions ?? me.json().user.permissions).toEqual(expect.arrayContaining(['stock.view', 'po.view']));
+    const answer = await board('Cook');
+    expect(Object.keys(answer)).not.toContain('low_stock');
+  });
+});
+
+describe('the dashboard and the pool (contract 7.1)', () => {
+  const owner = () => ({
+    userId: h.users.Owner!.id, role: 'OWNER', branchId: 'branch-main', kitchenLocationId: null, posDepartmentId: null,
+    permissions: new Set(ALL_PERMISSION_CODES),
+  });
+  /** The real pool, counting what is held; `refuse` says which connect calls fail. */
+  function watched(refuse: (call: number) => boolean = () => false) {
+    const seen = { calls: 0, held: 0, most: 0 };
+    const pool = {
+      waitingCount: 0,
+      connect: async () => {
+        if (refuse(++seen.calls)) throw new Error('no connection');
+        const client = await h.admin.connect();
+        seen.most = Math.max(seen.most, ++seen.held);
+        return { query: client.query.bind(client), release: (broken?: boolean) => { seen.held--; client.release(broken); } };
+      },
+    };
+    return { seen, service: new DashboardService(pool as unknown as Pool) };
+  }
+  const steady = (x: unknown) => ({ ...(x as Json), server_time: '', riders: undefined });
+
+  it('all three reads together hold at most the budget and give everything back', async () => {
+    const { seen, service } = watched();
+    const answers = await Promise.all(Array.from({ length: 6 }, () => [
+      service.overview({}, owner()), service.stockAlerts({}, owner()), service.trend({ period: 'week' }, owner()),
+    ]).flat());
+    expect(steady(answers[0])).toEqual(steady(answers[3]));
+    expect([seen.most, seen.held]).toEqual([DASHBOARD_CONNECTIONS, 0]);
+  });
+  it('an extra connection that cannot be opened: the figures are read on the one already held', async () => {
+    const whole = steady(await watched().service.overview({}, owner()));
+    const { seen, service } = watched(call => call > 1);
+    expect(steady(await service.overview({}, owner()))).toEqual(whole);
+    expect([seen.most, seen.held]).toEqual([1, 0]);
+  });
+  it('a failed read gives its place back', async () => {
+    const { seen, service } = watched(call => call <= DASHBOARD_CONNECTIONS + 2);
+    for (let i = 0; i < DASHBOARD_CONNECTIONS + 2; i++) await expect(service.stockAlerts({}, owner())).rejects.toThrow('no connection');
+    expect(await service.stockAlerts({}, owner())).toEqual({ minus_stock: 1 });
+    expect(seen.held).toBe(0);
   });
 });
 

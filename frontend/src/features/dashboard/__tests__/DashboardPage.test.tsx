@@ -211,6 +211,22 @@ describe('DASH-1 dashboard screen', () => {
     expect(api.reads()).toBe(3);
   });
 
+  it('a new notification alone reads the figures again', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const api = open();
+    await screen.findByTestId('dashboard');
+    await act(() => vi.advanceTimersByTimeAsync(REFETCH_GAP_MS));
+    act(() => announceNewNotification());
+    await waitFor(() => expect(api.reads()).toBe(2));
+  });
+
+  it('without a dashboard permission: says so, and asks the server for nothing', async () => {
+    const api = open(full(), { role: 'CASHIER' });
+    expect(await screen.findByText('Aap ko Dashboard ki ijazat nahi')).toBeInTheDocument();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    expect([api.reads(), api.alerts()]).toEqual([0, 0]);
+  });
+
   it('a failed first read offers to try again', async () => {
     stubApi({ 'GET /api/dashboard': () => json({ error: 'X' }, 500) });
     renderWithAuth(<DashboardPage />, { role: 'OWNER', route: '/dashboard' });

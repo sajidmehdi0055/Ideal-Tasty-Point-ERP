@@ -4,7 +4,7 @@ import { hasPermission, requireAllPermissions, requireAnyPermission, type AuthCo
 import {
   readInventoryApprovals, readLowStockCount, readMinusStockCount, readSupplierOwed, readSupplierWaiting,
 } from '../../inventory/application/dashboard-read-contract.js';
-import { lanes, type Run } from '../../platform/db/pg-lanes.js';
+import { connectionBudget, lanes, type Run } from '../../platform/db/pg-lanes.js';
 import { inTransaction } from '../../platform/db/pg-transaction.js';
 import {
   ClosedDayCache, readDrawers, readOrdersOpen, readPosApprovals, readPosToday, readRiders, readSales, readTrendPoints,
@@ -17,49 +17,71 @@ import {
  * further ones on the SAME exported snapshot that run the independent reads side by side. A part the caller may not
  * see has no key.
  */
-/** Connections that share the snapshot of one overview, the first one counted. */
-const OVERVIEW_LANES = 4;
+/**
+ * The pooled connections ALL dashboard reads of this process hold together, at most (contract 7.1): the rest of the
+ * pool stays for the POS. Each request needs one and waits its turn for it; an overview also takes the places that are
+ * free at that moment, for its side-by-side reads.
+ */
+export const DASHBOARD_CONNECTIONS = 3;
 const noQuery = z.object({}).strict();
 const trendQuery = z.object({ period: z.enum(['week', 'month']) }).strict();
 
 export class DashboardService {
   private readonly closedDays = new ClosedDayCache();
-  /**
-   * Only one overview at a time takes extra connections; the others read one after another on their own. So requests
-   * can never all hold one connection of the pool and wait for more.
-   */
-  private fanningOut = false;
+  private readonly budget = connectionBudget(DASHBOARD_CONNECTIONS);
   constructor(private readonly pool: Pool | undefined) {}
 
-  private read<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
+  /** One place of the budget, held while `work` runs; given back also when it throws. */
+  private async inBudget<T>(work: () => Promise<T>): Promise<T> {
+    const release = await this.budget.acquire();
+    try {
+      return await work();
+    } finally {
+      release();
+    }
+  }
+
+  private transaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
     if (!this.pool) throw new Error('The dashboard needs the database pool');
     return inTransaction(this.pool, 'BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY', work, 'Read and rollback failed', true);
+  }
+
+  private read<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
+    return this.inBudget(() => this.transaction(work));
   }
 
   async overview(query: unknown, context: unknown) {
     const auth = requireAnyPermission(context, ['dashboard.view', 'dashboard.supplier.view']);
     noQuery.parse(query ?? {});
     return this.read(async client => {
-      if (this.fanningOut) return composeOn([client], auth);
-      this.fanningOut = true;
-      try {
-        const { rows } = await client.query<{ id: string }>('SELECT pg_export_snapshot() AS id');
-        return await this.onSnapshot(rows[0]!.id, [client], OVERVIEW_LANES - 1, clients => composeOn(clients, auth));
-      } finally {
-        this.fanningOut = false;
-      }
+      const { rows } = await client.query<{ id: string }>('SELECT pg_export_snapshot() AS id');
+      return this.onSnapshot(rows[0]!.id, [client], clients => composeOn(clients, auth));
     });
   }
 
-  /** Opens `more` transactions on the exported snapshot, one inside the other, and ends them after `work`. */
-  private onSnapshot<T>(snapshot: string, clients: PoolClient[], more: number, work: (clients: PoolClient[]) => Promise<T>): Promise<T> {
-    if (more === 0) return work(clients);
+  /**
+   * Opens further transactions on the exported snapshot while the budget has free places, one inside the other, and
+   * ends them after `work`. When one cannot be opened, `work` runs on the connections already held.
+   */
+  private async onSnapshot<T>(snapshot: string, clients: PoolClient[], work: (clients: PoolClient[]) => Promise<T>): Promise<T> {
     if (!/^[0-9A-Fa-f-]+$/.test(snapshot)) throw new Error('Unexpected snapshot id');
-    return this.read(async client => {
-      // SET TRANSACTION takes no parameter; the id is the server's own, checked above.
-      await client.query(`SET TRANSACTION SNAPSHOT '${snapshot}'`);
-      return this.onSnapshot(snapshot, [...clients, client], more - 1, work);
-    });
+    // Not while someone already waits for a connection of the pool.
+    const release = this.pool!.waitingCount > 0 ? null : this.budget.tryAcquire();
+    if (!release) return work(clients);
+    let opened = false;
+    try {
+      return await this.transaction(async client => {
+        // SET TRANSACTION takes no parameter; the id is the server's own, checked above.
+        await client.query(`SET TRANSACTION SNAPSHOT '${snapshot}'`);
+        opened = true;
+        return this.onSnapshot(snapshot, [...clients, client], work);
+      });
+    } catch (error) {
+      if (opened) throw error;
+      return await work(clients);
+    } finally {
+      release();
+    }
   }
 
   /** The ledger sum, apart from the overview (contract 7): the page asks for it after its first paint. */

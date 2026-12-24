@@ -7,7 +7,7 @@ import {
   addDays, addMoney, average, averageOf, CASH_IN_PARTS, CASH_OUT_PARTS, change, monthBefore, monthToDate, rupees, share, subtractMoney, whole,
 } from '../domain/sales-report.js';
 import {
-  countPendingCredit, latestClosedDate, readClock, readCreditNow, readDaysOfDates, readHourlySales, readOpenBusinessDay, readOpenOrderCounts,
+  countDayCancellations, countPendingCredit, latestClosedDate, readClock, readCreditNow, readDaysOfDates, readHourlySales, readOpenBusinessDay, readOpenOrderCounts,
   type DashboardDay, type HourRow,
 } from '../persistence/dashboard-store.js';
 import { countDecidable } from '../persistence/pg-pos-order-repository.js';
@@ -114,12 +114,12 @@ async function topItems(client: PoolClient, days: readonly DashboardDay[]) {
     .slice(0, 10).map(({ order: _order, ...x }) => { void _order; return x; });
 }
 
-/** How many times: the day report's rows — discounts in force, cancellations that are not a refund's, refunds. */
+/** How many times: the day report's rows — discounts in force, cancellations that are not a refund's (counted apart), refunds. */
 async function actionCounts(client: PoolClient, days: readonly DashboardDay[]) {
   const counts = { discounts: 0, cancellations: 0, refunds: 0 };
   for (const day of days) {
     counts.discounts += (await runReportStatement(client, 'R3_discounts', day.id)).filter(x => x.status === 'ACTIVE').length;
-    counts.cancellations += (await runReportStatement(client, 'R3_cancellations', day.id)).filter(x => x.refund_id === null).length;
+    counts.cancellations += await countDayCancellations(client, day.id);
     counts.refunds += (await runReportStatement(client, 'R3_refunds', day.id)).length;
   }
   return counts;
