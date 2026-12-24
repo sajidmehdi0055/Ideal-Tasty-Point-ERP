@@ -680,6 +680,30 @@ describe('Mahir 9.2: the Counter (AC-4, AC-12)', () => {
     expect(waiter()).toHaveValue('');
   });
 
+  it.each<string | null>(['w1', null])('H-5: a resumed held order keeps its waiter (%s) when its table changes', async waiterId => {
+    const held = {
+      id: 'dr9', pos_counter_id: 'k1', counter_name: 'POS 1', status: 'OPEN', created_by_name: 'Sana Riaz', created_at: NOW, ended_by_name: null, ended_at: null,
+      snapshot: {
+        v: 1, order_type: 'DINE_IN', customer_id: null, customer_name: null, customer_phone: null, delivery_address_id: null, delivery_address: null,
+        delivery_area_id: null, pos_table_id: 't5', waiter_id: waiterId, covers: 4, order_reference: null, kitchen_remark: null, bill_remark: null,
+        lines: [{ line_kind: 'ITEM', menu_item_id: 'a2', menu_item_size_id: 'b3', deal_part_id: null, item_name: 'Pepsi', size_name: 'Regular', quantity: 1,
+          unit_price: '120.00', addons: [], instruction: null }],
+      },
+    };
+    const { user } = await openCounter(undefined, {
+      'GET /api/pos/drafts': () => json({ items: [held] }), 'POST /api/pos/drafts/dr9/resume': () => json({ ...held, status: 'RESUMED' }),
+    });
+    await user.click(screen.getByTestId('hold-orders-button'));
+    await user.click(await within(await screen.findByRole('dialog', { name: 'Hold orders' })).findByRole('button', { name: 'Wapas laayen' }));
+    await waitFor(() => expect(table()).toHaveValue('t5'));
+    expect(waiter()).toHaveValue(waiterId ?? '');
+    // T5 has Bilal (w2), T1 has Ali (w1): neither is put over what the held order says.
+    for (const next of ['t1', 't5']) {
+      await user.selectOptions(table(), next);
+      expect(waiter()).toHaveValue(waiterId ?? '');
+    }
+  });
+
   it('opens with table, waiter, covers and the note; the state is read once; the order has no new field', async () => {
     const { api, user, router } = await openCounter({ dineIn }, { 'POST /api/pos/orders': () => json(createdOrder({ order_type: 'DINE_IN', token_no: null, table_name: 'T1' }), 201) });
     expect(table()).toHaveValue('t1');
