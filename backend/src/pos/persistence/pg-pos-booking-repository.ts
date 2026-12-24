@@ -15,7 +15,8 @@ import {
 } from '../domain/booking-schemas.js';
 import { phoneOwner } from './customer-store.js';
 import {
-  BOOKING_COLUMNS, BOOKING_LAPSED, BOOKING_STATE, BOOKING_WITH, HOLD_IN_THE_WAY, readBusyTables, readFloor, readFreeTables,
+  BOOKING_COLUMNS, BOOKING_LAPSED, BOOKING_STATE, BOOKING_WITH, HOLD_IN_THE_WAY, readBusyTables, readFloor, readFreeTables, TABLE_HALL_JOIN,
+  TABLE_ORDER,
 } from './floor-sql.js';
 import type { Db } from './order-sql.js';
 import { ts } from './sql-time.js';
@@ -119,9 +120,9 @@ async function holdTables(client: PoolClient, auth: AuthContext, bookingId: stri
   await releaseLapsed(client, auth, bookingId, tables, span.hold_from, span.hold_until);
   const taken = (await client.query<{ id: string; name: string; starts_at: string; ends_at: string }>(
     `SELECT t.id, t.name, ${ts('b.starts_at')} AS starts_at, ${ts('b.ends_at')} AS ends_at
-     FROM pos_booking_table bt JOIN pos_booking b ON b.id = bt.booking_id JOIN pos_table t ON t.id = bt.pos_table_id
+     FROM pos_booking_table bt JOIN pos_booking b ON b.id = bt.booking_id JOIN pos_table t ON t.id = bt.pos_table_id ${TABLE_HALL_JOIN}
      WHERE bt.pos_table_id = ANY($2::uuid[]) AND ${HOLD_IN_THE_WAY(NOW, '$3::timestamptz', '$4::timestamptz', '$1::uuid')}
-     ORDER BY t.sort_order, lower(t.name), t.id, b.starts_at`, [bookingId, tables, span.hold_from, span.hold_until])).rows;
+     ORDER BY ${TABLE_ORDER}, b.starts_at`, [bookingId, tables, span.hold_from, span.hold_until])).rows;
   if (taken.length > 0) throw tableTaken(taken);
   await client.query('UPDATE pos_booking_table SET chosen = false, held = false WHERE booking_id = $1 AND (chosen OR held) AND NOT (pos_table_id = ANY($2::uuid[]))',
     [bookingId, tables]);

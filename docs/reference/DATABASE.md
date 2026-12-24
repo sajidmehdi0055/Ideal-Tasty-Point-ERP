@@ -10422,6 +10422,7 @@ Bodies are in the migration files.
 | `pos_bill_tax` | `p_base numeric, p_mode text, p_rate numeric` | `numeric` | sql |
 | `pos_block_department_off_with_station_users` |  | `trigger` | plpgsql |
 | `pos_booking_state_json` | `p_booking_id uuid` | `jsonb` | sql |
+| `pos_booking_state_key` | `p_state jsonb` | `jsonb` | sql |
 | `pos_cancellation_matches` | `p_cancellation_id uuid, p_spec jsonb` | `boolean` | sql |
 | `pos_check_active_references` |  | `trigger` | plpgsql |
 | `pos_check_approval_link` | `p_order_id uuid, p_request_id uuid, p_kinds text[], p_requested_by uuid, p_approved_by uuid, p_amount numeric` | `void` | plpgsql |

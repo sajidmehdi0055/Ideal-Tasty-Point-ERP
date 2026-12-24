@@ -257,6 +257,12 @@ CREATE FUNCTION pos_booking_state_json(p_booking_id uuid) RETURNS jsonb LANGUAGE
   FROM pos_booking b WHERE b.id = p_booking_id
 $$;
 
+-- The same without the names: a table renamed between the history row and COMMIT is no other state of the booking.
+CREATE FUNCTION pos_booking_state_key(p_state jsonb) RETURNS jsonb LANGUAGE sql IMMUTABLE AS $$
+  SELECT p_state || jsonb_build_object('tables', COALESCE((SELECT jsonb_agg(x.t - 'name' ORDER BY x.ord)
+    FROM jsonb_array_elements(p_state -> 'tables') WITH ORDINALITY AS x(t, ord)), '[]'::jsonb))
+$$;
+
 -- History: insert-only; after_data is written by the guard, never by the caller.
 CREATE TABLE pos_booking_event (
   id uuid PRIMARY KEY,
@@ -320,7 +326,8 @@ BEGIN
     SELECT * INTO b FROM pos_booking WHERE id = NEW.booking_id;
   END IF;
   IF (SELECT count(*) FROM pos_booking_event e WHERE e.booking_id = b.id) <> b.version
-     OR (SELECT e.after_data FROM pos_booking_event e WHERE e.booking_id = b.id AND e.event_no = b.version) IS DISTINCT FROM pos_booking_state_json(b.id) THEN
+     OR (SELECT pos_booking_state_key(e.after_data) FROM pos_booking_event e WHERE e.booking_id = b.id AND e.event_no = b.version)
+        IS DISTINCT FROM pos_booking_state_key(pos_booking_state_json(b.id)) THEN
     RAISE EXCEPTION 'Version % of a booking has no history row of its state', b.version;
   END IF;
   SELECT count(*) FILTER (WHERE bt.chosen), count(*) FILTER (WHERE bt.held),
@@ -427,6 +434,7 @@ ALTER TABLE pos_table
 DROP TABLE pos_hall;
 DROP FUNCTION pos_check_booking();
 DROP FUNCTION pos_guard_booking_event();
+DROP FUNCTION pos_booking_state_key(jsonb);
 DROP FUNCTION pos_booking_state_json(uuid);
 DROP FUNCTION pos_guard_table_switch_off();
 DROP FUNCTION pos_guard_booking_table();

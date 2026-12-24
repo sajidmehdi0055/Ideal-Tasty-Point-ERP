@@ -11,6 +11,16 @@ import { ts } from './sql-time.js';
  */
 type Db = Pick<PoolClient, 'query'>;
 
+/**
+ * The one order of every list of tables: hall by hall (the hall's order, then its name), tables without a hall last, then the
+ * table's order, name and id. `t` = the table, `h` = its hall (TABLE_HALL_JOIN). No part is ever null, so the same columns are
+ * the keyset of the setup list. Without halls it is the table's order, name and id alone.
+ */
+export const TABLE_HALL_JOIN = 'LEFT JOIN pos_hall h ON h.id = t.hall_id';
+export const TABLE_NO_HALL_ORDER = 10_000; // above every sort_order (0 … 9999)
+export const TABLE_HALL_KEYS = [`COALESCE(h.sort_order, ${TABLE_NO_HALL_ORDER})`, `COALESCE(lower(h.name), '')`] as const;
+export const TABLE_ORDER = `${TABLE_HALL_KEYS.join(', ')}, t.sort_order, lower(t.name), t.id`;
+
 /** B-6: the booking `b` has lapsed at `at`. */
 export const BOOKING_LAPSED = (at: string) => `(b.status IN ('WAITING', 'BOOKED') AND ${at} >= b.starts_at + interval '${LAPSE_MINUTES} minutes')`;
 const T = '(SELECT t FROM clock)';
@@ -77,7 +87,7 @@ SELECT ${ts(T)} AS server_time,
      AND b.starts_at >= ${dayOf(T)}::timestamp AT TIME ZONE 'Asia/Karachi' AND b.starts_at < (${dayOf(T)} + 1)::timestamp AT TIME ZONE 'Asia/Karachi') AS upcoming,
   COALESCE((SELECT jsonb_agg(jsonb_build_object('id', h.id, 'name', h.name) ORDER BY h.sort_order, lower(h.name), h.id)
             FROM pos_hall h WHERE h.branch_id = $1 AND h.active), '[]'::jsonb) AS halls,
-  COALESCE((SELECT jsonb_agg(to_jsonb(f) - 'sort_order' ORDER BY f.sort_order, lower(f.name), f.id) FROM floor f), '[]'::jsonb) AS tables`,
+  COALESCE((SELECT jsonb_agg(to_jsonb(t) - 'sort_order' ORDER BY ${TABLE_ORDER}) FROM floor t ${TABLE_HALL_JOIN}), '[]'::jsonb) AS tables`,
     values: [branchId, at],
   })).rows[0]!;
   const tables = row.tables.map(({ order_id, order_number, order_guests, order_since, ...table }): FloorTable => ({
@@ -113,10 +123,10 @@ SELECT t.id, t.name, t.hall_id, h.name AS hall_name, t.seats::int AS seats,
                         WHERE own.booking_id = $6::uuid AND own.pos_table_id = t.id AND own.held AND ob.status = 'SEATED') THEN 'BUSY'
        ELSE 'FREE' END AS state,
   CASE WHEN hold.starts_at IS NOT NULL THEN jsonb_build_object('starts_at', hold.starts_at, 'ends_at', hold.ends_at) END AS booking
-FROM pos_table t CROSS JOIN span LEFT JOIN pos_hall h ON h.id = t.hall_id
+FROM pos_table t CROSS JOIN span ${TABLE_HALL_JOIN}
 LEFT JOIN LATERAL (SELECT ${ts('b.starts_at')} AS starts_at, ${ts('b.ends_at')} AS ends_at FROM pos_booking_table bt JOIN pos_booking b ON b.id = bt.booking_id
   WHERE bt.pos_table_id = t.id AND ${HOLD_IN_THE_WAY(T, 'span.from_time', 'span.end_time', '$6::uuid')} ORDER BY b.starts_at LIMIT 1) hold ON true
-WHERE t.branch_id = $1 AND t.active ORDER BY t.sort_order, lower(t.name), t.id`,
+WHERE t.branch_id = $1 AND t.active ORDER BY ${TABLE_ORDER}`,
     values: [branchId, at, asked.date, asked.time, asked.stay_minutes, asked.booking_id ?? null],
   });
   return { tables: rows };
@@ -125,6 +135,6 @@ WHERE t.branch_id = $1 AND t.active ORDER BY t.sort_order, lower(t.name), t.id`,
 /** Of these tables, those with a running order (B-7). */
 export async function readBusyTables(db: Db, branchId: string, tableIds: readonly string[]): Promise<{ id: string; name: string }[]> {
   return (await db.query<{ id: string; name: string }>(
-    `${BOOKING_WITH} SELECT t.id, t.name FROM pos_table t WHERE t.id = ANY($3::uuid[]) AND t.id IN (SELECT r.pos_table_id FROM running r)
-     ORDER BY t.sort_order, lower(t.name), t.id`, [branchId, null, tableIds])).rows;
+    `${BOOKING_WITH} SELECT t.id, t.name FROM pos_table t ${TABLE_HALL_JOIN} WHERE t.id = ANY($3::uuid[]) AND t.id IN (SELECT r.pos_table_id FROM running r)
+     ORDER BY ${TABLE_ORDER}`, [branchId, null, tableIds])).rows;
 }

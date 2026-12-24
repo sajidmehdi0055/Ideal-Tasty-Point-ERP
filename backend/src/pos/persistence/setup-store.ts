@@ -14,7 +14,7 @@ import type {
   CategoryOrderResult, CategoryRow, DepartmentRow, HallRow, LinkSizesResult, ReadyNoteRow, SetupRow, TableRow, VariantRow, Versioned, WaiterRow,
 } from '../domain/types.js';
 import { mapRaisedPrefix } from '../../platform/pg-errors.js';
-import { BOOKING_LAPSED } from './floor-sql.js';
+import { BOOKING_LAPSED, TABLE_HALL_JOIN, TABLE_HALL_KEYS, TABLE_ORDER } from './floor-sql.js';
 import { appendMenuAudit } from './menu-audit.js';
 import { menuWrite, setupWrite, Unchanged } from './menu-write.js';
 import { timingJson, timingValues, toTiming } from './menu-timing.js';
@@ -115,7 +115,7 @@ interface SetupDbRow {
   id: string; name: string; sort_order: number; active: boolean; created_at: Date; updated_at: Date; sort_name: string;
   active_item_count?: number; name_ur?: string | null; stock_location_id?: string | null;
   letter?: string | null; items_using?: number; color?: CategoryRow['color']; timing?: SellTiming | null;
-  active_table_count?: number; hall_id?: string | null; hall_name?: string | null; seats?: number | null; halls?: WaiterRow['halls'];
+  hall_sort?: number; hall_key?: string; active_table_count?: number; hall_id?: string | null; hall_name?: string | null; seats?: number | null; halls?: WaiterRow['halls'];
 }
 
 const setupColumns = (kind: SetupKind) => `t.id, t.name, t.sort_order, t.active, t.created_at, t.updated_at, lower(t.name) AS sort_name${
@@ -225,28 +225,34 @@ function toCategoryRow(row: SetupDbRow): CategoryRow {
   };
 }
 
-/** Keyset page in (sort_order, lower(name), id) order; search on name (and name_ur when given). */
+/**
+ * Keyset page in (sort_order, lower(name), id) order; search on name (and name_ur when given). Tables: in TABLE_ORDER, hall by
+ * hall, whose two hall keys lead the cursor.
+ */
 async function listOrdered(
   db: Db, table: string, columns: string, branchId: string, query: SetupListQuery, searchUrdu: boolean,
 ): Promise<SetupDbRow[]> {
-  const cursor = query.cursor ?? null;
+  const tables = table === TABLE.TABLE;
+  const order = tables ? TABLE_ORDER : 't.sort_order, lower(t.name), t.id';
+  const values: unknown[] = [branchId, query.active ?? null, query.search ? likePattern(query.search) : null, query.limit + 1];
+  const p = (value: unknown, type: string) => { values.push(value); return `$${values.length}::${type}`; };
   // Mahir 9.2: the tables of one hall, or without a hall.
-  const hall = query.hall_id === undefined ? '' : query.hall_id === 'none' ? ' AND t.hall_id IS NULL' : ' AND t.hall_id = $8::uuid';
+  const hall = query.hall_id === undefined ? '' : query.hall_id === 'none' ? ' AND t.hall_id IS NULL' : ` AND t.hall_id = ${p(query.hall_id, 'uuid')}`;
+  const types = [...(tables ? ['int', 'text'] : []), 'int', 'text', 'uuid'];
+  const after = query.cursor ? ` AND (${order}) > (${query.cursor.map((value, index) => p(value, types[index]!)).join(', ')})` : '';
   const result = await db.query<SetupDbRow>(
-    `SELECT ${columns} FROM ${table} t
+    `SELECT ${columns}${tables ? `, ${TABLE_HALL_KEYS[0]} AS hall_sort, ${TABLE_HALL_KEYS[1]} AS hall_key` : ''}
+     FROM ${table} t ${tables ? TABLE_HALL_JOIN : ''}
      WHERE t.branch_id = $1 AND ($2::boolean IS NULL OR t.active = $2)${hall}
-       AND ($3::text IS NULL OR t.name ILIKE $3${searchUrdu ? ' OR t.name_ur ILIKE $3' : ''})
-       AND ($4::int IS NULL OR (t.sort_order, lower(t.name), t.id) > ($4::int, $5::text, $6::uuid))
-     ORDER BY t.sort_order, lower(t.name), t.id
-     LIMIT $7`,
-    [branchId, query.active ?? null, query.search ? likePattern(query.search) : null,
-      cursor?.[0] ?? null, cursor?.[1] ?? null, cursor?.[2] ?? null, query.limit + 1, ...(hall.includes('$8') ? [query.hall_id] : [])],
+       AND ($3::text IS NULL OR t.name ILIKE $3${searchUrdu ? ' OR t.name_ur ILIKE $3' : ''})${after}
+     ORDER BY ${order}
+     LIMIT $4`, values,
   );
   return result.rows;
 }
 
 const pageOf = <T>(rows: SetupDbRow[], limit: number, map: (row: SetupDbRow) => T): Page<T> =>
-  toPage(rows, limit, row => [row.sort_order, row.sort_name, row.id], map);
+  toPage(rows, limit, row => [...(row.hall_sort === undefined ? [] : [row.hall_sort, row.hall_key!]), row.sort_order, row.sort_name, row.id], map);
 
 async function readOne(db: Db, table: string, columns: string, branchId: string, id: string, lock: boolean): Promise<SetupDbRow | undefined> {
   const result = await db.query<SetupDbRow>(

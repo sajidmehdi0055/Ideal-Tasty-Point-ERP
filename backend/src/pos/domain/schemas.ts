@@ -80,8 +80,12 @@ export const setupListQuerySchema = z.object({
   cursor: orderedCursor.optional(),
 }).strict();
 /** Mahir 9.2: the tables list also takes a hall ("none": tables without a hall). */
-export const tableListQuerySchema = setupListQuerySchema.extend({ hall_id: z.union([z.literal('none'), idSchema]).optional() }).strict();
-export type SetupListQuery = z.infer<typeof setupListQuerySchema> & { hall_id?: string | undefined };
+export const tableListQuerySchema = setupListQuerySchema.extend({
+  hall_id: z.union([z.literal('none'), idSchema]).optional(),
+  /** Keyset of the tables list: the hall's order (10000 = no hall) and lower(name), then as every setup list. */
+  cursor: cursorParam(z.tuple([z.number().int().min(0).max(10000), cursorText, z.number().int().min(0).max(9999), cursorText, z.uuid()])).optional(),
+}).strict();
+export type SetupListQuery = Omit<z.infer<typeof setupListQuerySchema>, 'cursor'> & { hall_id?: string | undefined; cursor?: (string | number)[] | undefined };
 
 export const itemListQuerySchema = z.object({
   kind: z.enum(['ITEM', 'DEAL']).optional(),

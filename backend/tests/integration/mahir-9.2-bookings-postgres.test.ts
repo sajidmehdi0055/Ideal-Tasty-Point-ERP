@@ -189,6 +189,42 @@ describe('halls, tables, waiters (AC-3, AC-4)', () => {
     expect(answer(await h.call('Owner', 'PATCH', `${T}/bulk`, { ids }))).toEqual([400, 'VALIDATION_ERROR']);
   });
 
+  it('tables come hall by hall in every list, those without a hall last; the setup list pages without gaps or doubles', async () => {
+    const [who, branch] = ['Order', 'branch-order'];
+    await h.addUser(who, 'OWNER', { branch });
+    const lists = async () => {
+      const paged: Json[] = [];
+      let cursor = '';
+      do {
+        const page = await h.ok(who, 'GET', `${T}?limit=7${cursor}`);
+        paged.push(...page.json());
+        cursor = page.headers['x-next-cursor'] ? `&cursor=${encodeURIComponent(String(page.headers['x-next-cursor']))}` : '';
+      } while (cursor);
+      const all = [await get(who, `${T}?limit=500`), paged, (await get(who, '/api/pos/start')).tables, (await get(who, '/api/pos/floor')).tables,
+        (await get(who, `${B}/free-tables?date=${dayAhead(1)}&time=20:00&stay_minutes=90`)).tables] as Json[][];
+      return all.map(rows => rows.map(row => row.name as string));
+    };
+    const expectAll = async (names: string[]) => { for (const list of await lists()) expect(list).toEqual(names); };
+    // Without halls: the table's order, then its name, as before this slice.
+    for (const [name, sort_order] of [['Zeta', 1], ['beta', 2], ['Alpha', 2], ['Lawn 1', 0]] as const) await table({ name, sort_order }, who);
+    await expectAll(['Lawn 1', 'Zeta', 'Alpha', 'beta']);
+    // Four halls; two share their order (then by name), and every hall's own numbers start again at 1.
+    const halls: Json[] = [];
+    for (const [name, sort_order] of [['Gents', 1], ['Open', 3], ['Ladies', 2], ['Family', 2]] as const) {
+      halls.push(await json(h.call(who, 'POST', '/api/pos/halls', { name, sort_order }), 201));
+    }
+    const names = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => `Table ${from + i}`);
+    for (const [i, [from, to]] of ([[1, 16], [17, 32], [33, 48], [49, 60]] as const).entries()) {
+      await json(h.call(who, 'POST', `${T}/bulk`, { prefix: 'Table', from, to, hall_id: halls[i]!.id }), 201);
+    }
+    await expectAll([...names(1, 16), ...names(49, 60), ...names(33, 48), ...names(17, 32), 'Lawn 1', 'Zeta', 'Alpha', 'beta']);
+    const one = await get(who, `${T}?hall_id=${halls[1]!.id}&limit=10`);
+    expect(one.map((t: Json) => t.name)).toEqual(names(17, 26));
+    // A cursor of another list is refused, not misread.
+    const other = Buffer.from(JSON.stringify([1, 'a', randomUUID()])).toString('base64url');
+    expect(answer(await h.call(who, 'GET', `${T}?cursor=${other}`))).toEqual([400, 'VALIDATION_ERROR']);
+  });
+
   it('the waiter of a hall is preselected only when he is the only active one', async () => {
     const ladies = await hall('Ladies');
     const open = await hall('Open');
@@ -620,6 +656,41 @@ describe('the database itself (AC-11, AC-15)', () => {
     expect(await inTx([create(one, 'WAITING'), hold, firstEvent(one)])).toMatch(/Only a booked or seated booking/);
     expect(await inTx([create(one, 'WAITING'), firstEvent(one)])).toBe('committed');
     expect((await get('Cashier', `${B}/${b.id}`)).version).toBe(1);
+  });
+
+  it('a table that a booking holds and a hall with tables are not switched off, also directly in SQL', async () => {
+    const off = (name: string, id: string) => inTx([[`UPDATE ${name} SET active = false WHERE id = $1`, [id]]]);
+    const booked = await soon(60);
+    const seated = await stepped(await soon(10), { status: 'SEATED' });
+    for (const b of [booked, seated]) expect(await off('pos_table', b.tables[0].id)).toMatch(/^TABLE_HAS_BOOKINGS/);
+    await startIn(booked, -16);
+    expect(await off('pos_table', booked.tables[0].id)).toBe('committed');
+    await stepped(seated, { status: 'DONE' });
+    expect(await off('pos_table', seated.tables[0].id)).toBe('committed');
+    const room = await hall();
+    const place = await table({ hall_id: room.id });
+    expect(await off('pos_hall', room.id)).toMatch(/^HALL_HAS_TABLES/);
+    expect(await off('pos_table', place.id)).toBe('committed');
+    expect(await off('pos_hall', room.id)).toBe('committed');
+  });
+
+  it('a table renamed between the history row and COMMIT does not stop the booking; the history keeps the name of then', async () => {
+    const b = await soon(60);
+    const client = await h.runtime.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('UPDATE pos_booking SET guests = 9, version = version + 1 WHERE id = $1', [b.id]);
+      await client.query(`INSERT INTO pos_booking_event (id, branch_id, booking_id, event_no, action, created_by) VALUES (gen_random_uuid(), $1, $2, 2, 'CHANGED', $3)`,
+        [BRANCH, b.id, h.users.Cashier!.id]);
+      await h.ok('Owner', 'PATCH', `${T}/${b.tables[0].id}`, { name: uniq('Naya naam') });
+      await client.query('COMMIT');
+    } finally {
+      client.release();
+    }
+    const after = await get('Cashier', `${B}/${b.id}`);
+    expect(after).toMatchObject({ guests: 9, version: 2 });
+    expect(after.tables[0].name).toMatch(/^Naya naam/);
+    expect(after.history[1].after.tables).toMatchObject([{ id: b.tables[0].id, name: b.tables[0].name, held: true }]);
   });
 
   it('orders, bills, payments, shifts, customers and days stay as they are through all of a booking', async () => {
