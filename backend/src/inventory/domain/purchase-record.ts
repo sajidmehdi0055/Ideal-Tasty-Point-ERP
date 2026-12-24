@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { num, text, type Cell } from '../../platform/text/csv.js';
+import { karachiToday } from '../../platform/text/karachi-date.js';
 import { positiveDecimalSchema } from '../../platform/validation/schemas.js';
 import { isValidCalendarDate } from './calendar-date.js';
 import { cursorParam, dateParam, limitParam, searchParam, timestampText } from './paging.js';
@@ -8,9 +9,7 @@ import { cursorParam, dateParam, limitParam, searchParam, timestampText } from '
 // Pack Variant's conversion_factor, so the NUMERIC(18,6) "never float"
 // guarantee holds at the API boundary too, not only at rest.
 
-function todayBusinessDateString(): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Karachi', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-}
+const todayBusinessDateString = () => karachiToday();
 
 export { isValidCalendarDate } from './calendar-date.js';
 
@@ -30,7 +29,6 @@ export const purchaseRecordInputSchema = z.object({
   purchase_date: purchaseDateSchema,
 }).strict();
 
-export const purchaseRecordIdSchema = z.uuid();
 export type PurchaseRecordInput = z.infer<typeof purchaseRecordInputSchema>;
 export interface PurchaseRecord {
   id: string;

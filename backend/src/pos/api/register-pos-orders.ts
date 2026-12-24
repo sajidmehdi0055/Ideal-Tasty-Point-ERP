@@ -7,6 +7,7 @@ import { KdsService, OrderService, type StationRefusalPort } from '../applicatio
 import { MENU_VERSION_HEADER } from './register-pos.js';
 import type { ApproverVerifier } from '../application/approver-port.js';
 import { requestMeta } from '../../http/request-meta.js';
+import { sendCsv } from '../../http/send-csv.js';
 
 export type { StationRefusalPort };
 
@@ -48,8 +49,7 @@ export function registerPosOrderRoutes(
   /* Mahir parity 2.2 / 2.3 (mahir-2-order-lists-contract.md 4): read-only list totals, CSV and cancellations (static paths before /:id). */
   app.get('/api/pos/orders/summary', async request => orders.orderSummary(await auth(request), request.query));
   app.get('/api/pos/orders/export.csv', async (request, reply) => {
-    const csv = await orders.exportOrders(await auth(request), request.query);
-    return reply.header('content-type', 'text/csv; charset=utf-8').header('content-disposition', `attachment; filename="${csv.filename}"`).send(csv.body);
+    return sendCsv(reply, await orders.exportOrders(await auth(request), request.query));
   });
   app.get('/api/pos/orders/cancellations', async (request, reply) => sendPage(reply, await orders.listCancellations(await auth(request), request.query)));
   app.get<IdParams>('/api/pos/orders/:id', async request => orders.getOrder(await auth(request), request.params.id));

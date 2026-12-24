@@ -1,3 +1,4 @@
+import { money, signedPaisa } from '../../platform/text/money.js';
 import { paisa } from './schemas.js';
 
 /**
@@ -9,12 +10,8 @@ import { paisa } from './schemas.js';
 export type TaxMode = 'EXCLUSIVE' | 'INCLUSIVE';
 export interface TaxSetting { mode: TaxMode; rate: string; label: string }
 
-/** Integer paisa -> "1234.56" (negative values keep their sign). */
-export function money(value: bigint): string {
-  const negative = value < 0n;
-  const abs = negative ? -value : value;
-  return `${negative ? '-' : ''}${abs / 100n}.${(abs % 100n).toString().padStart(2, '0')}`;
-}
+/** Integer paisa -> "1234.56", and a signed money string as paisa: one definition in platform/text/money. */
+export { money, signedPaisa };
 
 /** The tax of a base (both money strings) under a setting; "0.00" without a setting. */
 export function billTax(base: string, tax: Pick<TaxSetting, 'mode' | 'rate'> | null): string {
@@ -77,11 +74,6 @@ export function refundTax(amount: string, billTotal: string, billTax: string, re
 export function splitBalance(balance: string): { outstanding: string; advance: string } {
   const b = paisa(balance.startsWith('-') ? balance.slice(1) : balance) * (balance.startsWith('-') ? -1n : 1n);
   return { outstanding: money(b > 0n ? b : 0n), advance: money(b < 0n ? -b : 0n) };
-}
-
-/** A signed money string as paisa. */
-export function signedPaisa(value: string): bigint {
-  return value.startsWith('-') ? -paisa(value.slice(1)) : paisa(value);
 }
 
 /** POS-5 (5.2): what pos_order_discount_total computes, for the "bill after" of a request (no rounding beyond the database's). */

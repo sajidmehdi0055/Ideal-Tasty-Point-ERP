@@ -6,7 +6,8 @@ import { formatGrNumber } from '../domain/purchase-bill.js';
 import { formatReturnNumber } from '../domain/purchase-return.js';
 import {
   STOCK_REPORT_COLUMNS, type IngredientUsageQuery, type IngredientUsageRow, type IngredientWhereUsed, type IngredientWhereUsedQuery,
-  type IngredientWhereUsedRow, type StockReportColumn, type StockReportQuery, type StockReportRow,
+  type IngredientWhereUsedRow, type PurchaseDayFigures, type PurchaseDayRow, type PurchaseItemRow, type PurchaseReportQuery, type PurchaseSupplierRow,
+  type PurchaseTotals, type StockReportColumn, type StockReportQuery, type StockReportRow,
 } from '../domain/stock-reports.js';
 import type {
   CostHistoryFilters, CostHistoryReportRow, CostHistoryUser, StockValueLine, StockValueQuery, StockValueSummary,
@@ -120,6 +121,38 @@ interface StockReportDbRow {
   location_name: string | null; in_transit: string; unit_cost: string | null; cost_source: 'AVERAGE' | 'DEFAULT' | null;
   q: Record<StockReportColumn, string>; v: Record<StockReportColumn, string> | null;
 }
+
+/**
+ * Mahir 6.7 (contract D-1, D-2, D-6): the items of the filter, every receipt line of the range ("bought": Rs = packs × rate, exact) and every
+ * purchase return line of the range ("returned": Rs before discount and tax, and the value after them). Parameters: $1 branch, $2 / $3 the
+ * days, $4 supplier, $5 location, $6 the Kitchen scope, $7 category, $8 search pattern.
+ */
+const PURCHASE_BASE = `items AS (
+    SELECT im.id, im.item_code, im.item_name, cat.name AS category_name, um.name AS base_uom
+    FROM item_master im JOIN uom_master um ON um.id = im.base_uom_id LEFT JOIN item_category cat ON cat.id = im.category_id
+    WHERE im.branch_id = $1 AND ($8::text IS NULL OR im.item_name ILIKE $8 OR im.item_code ILIKE $8) AND ($7::uuid IS NULL OR im.category_id = $7)
+  ), bought AS (
+    SELECT gl.id AS line_id, gr.id AS receipt_id, gr.receipt_date AS day, gr.supplier_id, gl.item_id, gl.base_quantity AS quantity,
+           gl.pack_quantity * gl.rate AS amount, gl.rate / gl.conversion_factor AS unit_rate
+    FROM goods_receipt gr JOIN stock_location sl ON sl.id = gr.location_id JOIN goods_receipt_line gl ON gl.goods_receipt_id = gr.id
+    WHERE sl.branch_id = $1 AND gr.receipt_date BETWEEN $2::date AND $3::date AND gl.item_id IN (SELECT id FROM items)
+      AND ($4::uuid IS NULL OR gr.supplier_id = $4) AND ($5::uuid IS NULL OR gr.location_id = $5) AND ($6::uuid[] IS NULL OR gr.location_id = ANY($6::uuid[]))
+  ), returned AS (
+    SELECT pr.id AS return_id, pr.return_date AS day, pr.supplier_id, rl.item_id, rl.base_quantity AS quantity, rl.goods_amount AS amount, rl.return_value
+    FROM purchase_return pr JOIN purchase_return_line rl ON rl.purchase_return_id = pr.id
+    WHERE pr.branch_id = $1 AND pr.return_date BETWEEN $2::date AND $3::date AND rl.item_id IN (SELECT id FROM items)
+      AND ($4::uuid IS NULL OR pr.supplier_id = $4) AND ($5::uuid IS NULL OR pr.location_id = $5) AND ($6::uuid[] IS NULL OR pr.location_id = ANY($6::uuid[]))
+  )`;
+const RS = (sql: string) => `round(${sql}, 2)::numeric(20,2)::text`;
+const QTY = (sql: string) => `${sql}::numeric(18,6)::text`;
+const RATE = (sql: string) => `round(${sql}, 6)::numeric(18,6)::text`;
+/** D-3 cards: Rs bought (rounded once), returned and net (= the shown bought − returned), receipts, suppliers and returns. */
+const PURCHASE_TOTALS = `json_build_object(
+    'bought_value', ${RS('(SELECT COALESCE(sum(amount), 0) FROM bought)')},
+    'returned_value', ${RS('(SELECT COALESCE(sum(amount), 0) FROM returned)')},
+    'net_value', ${RS('round((SELECT COALESCE(sum(amount), 0) FROM bought), 2) - (SELECT COALESCE(sum(amount), 0) FROM returned)')},
+    'receipts', (SELECT count(DISTINCT receipt_id) FROM bought), 'suppliers', (SELECT count(DISTINCT supplier_id) FROM bought),
+    'returns', (SELECT count(DISTINCT return_id) FROM returned))`;
 
 type HistoryRow = Omit<CostHistoryReportRow, 'created_at' | 'gr_number'> & { created_at: Date; created_at_text: string; bill_number: string | null };
 
@@ -541,6 +574,122 @@ export class PgStockReportRepository {
         scope, query.day, max + 1, query.location_id === undefined],
     );
     return result.rows.map(({ q, ...row }) => ({ ...row, quantity: q }));
+  }
+
+  private async purchaseParams(query: PurchaseReportQuery, auth: AuthContext): Promise<unknown[]> {
+    const scope = await this.scope(auth, query.location_id);
+    return [auth.branchId, query.date_from, query.date_to, query.supplier_id ?? null, query.location_id ?? null, scope, query.category_id ?? null,
+      query.search === undefined ? null : likePattern(query.search)];
+  }
+
+  /** Mahir 6.7 Item wise (D-3), in one statement; `max` + 1 rows are read at most. */
+  async purchaseByItem(query: PurchaseReportQuery, max: number, auth: AuthContext): Promise<{ rows: PurchaseItemRow[]; totals: PurchaseTotals }> {
+    const result = await readerFor(this.pool).query<{ rows: PurchaseItemRow[] | null; totals: PurchaseTotals }>(
+      `WITH ${PURCHASE_BASE}, by_item AS (
+         SELECT item_id, sum(quantity) AS quantity, sum(amount) AS amount, min(unit_rate) AS lowest, max(unit_rate) AS highest,
+                count(DISTINCT receipt_id) AS receipts, count(DISTINCT supplier_id) AS suppliers
+         FROM bought GROUP BY item_id
+       ), back AS (
+         SELECT item_id, sum(quantity) AS quantity, sum(amount) AS amount FROM returned GROUP BY item_id
+       ), shown AS (
+         SELECT i.*, COALESCE(b.quantity, 0) AS bq, COALESCE(b.amount, 0) AS ba, COALESCE(r.quantity, 0) AS rq, COALESCE(r.amount, 0) AS ra,
+                b.quantity AS rate_base, b.lowest, b.highest, COALESCE(b.receipts, 0) AS receipts, COALESCE(b.suppliers, 0) AS suppliers
+         FROM items i LEFT JOIN by_item b ON b.item_id = i.id LEFT JOIN back r ON r.item_id = i.id
+         WHERE b.item_id IS NOT NULL OR r.item_id IS NOT NULL
+         ORDER BY lower(i.item_name), i.item_code, i.id LIMIT $9
+       )
+       SELECT (SELECT json_agg(json_build_object(
+                'item_id', id, 'item_code', item_code, 'item_name', item_name, 'category_name', category_name, 'base_uom', base_uom,
+                'bought_quantity', ${QTY('bq')}, 'returned_quantity', ${QTY('rq')}, 'bought_value', ${RS('ba')}, 'returned_value', ${RS('ra')},
+                'net_value', ${RS('round(ba, 2) - ra')}, 'average_rate', ${RATE('ba / rate_base')}, 'lowest_rate', ${RATE('lowest')},
+                'highest_rate', ${RATE('highest')}, 'receipts', receipts, 'suppliers', suppliers) ORDER BY lower(item_name), item_code, id) FROM shown) AS rows,
+              ${PURCHASE_TOTALS} AS totals`,
+      [...await this.purchaseParams(query, auth), max + 1],
+    );
+    const row = result.rows[0]!;
+    return { rows: row.rows ?? [], totals: row.totals };
+  }
+
+  /** Mahir 6.7 Supplier wise (D-4): each supplier and under it each item; `max` + 1 item lines are read at most. */
+  async purchaseBySupplier(query: PurchaseReportQuery, max: number, auth: AuthContext): Promise<{ rows: PurchaseSupplierRow[]; totals: PurchaseTotals }> {
+    const result = await readerFor(this.pool).query<{ rows: PurchaseSupplierRow[] | null; totals: PurchaseTotals }>(
+      `WITH ${PURCHASE_BASE}, pairs AS (
+         SELECT supplier_id, item_id, sum(bq) AS bq, sum(ba) AS ba, sum(ra) AS ra
+         FROM (SELECT supplier_id, item_id, quantity AS bq, amount AS ba, 0::numeric AS ra FROM bought
+               UNION ALL SELECT supplier_id, item_id, 0, 0, amount FROM returned) u
+         GROUP BY supplier_id, item_id
+       ), per_supplier AS (
+         SELECT supplier_id, sum(ba) AS ba, sum(ra) AS ra FROM pairs GROUP BY supplier_id
+       ), shown AS (
+         SELECT p.*, i.item_code, i.item_name, i.base_uom, s.name AS supplier_name,
+                row_number() OVER (ORDER BY lower(s.name), s.id, lower(i.item_name), i.item_code, i.id) AS position
+         FROM pairs p JOIN items i ON i.id = p.item_id JOIN supplier_master s ON s.id = p.supplier_id
+         ORDER BY position LIMIT $9
+       ), grouped AS (
+         SELECT sh.supplier_id, min(sh.supplier_name) AS supplier_name, min(sh.position) AS position, ps.ba, ps.ra,
+                json_agg(json_build_object('item_id', sh.item_id, 'item_code', sh.item_code, 'item_name', sh.item_name, 'base_uom', sh.base_uom,
+                  'bought_quantity', ${QTY('sh.bq')}, 'average_rate', ${RATE('sh.ba / NULLIF(sh.bq, 0)')}, 'bought_value', ${RS('sh.ba')},
+                  'returned_value', ${RS('sh.ra')}) ORDER BY sh.position) AS items
+         FROM shown sh JOIN per_supplier ps ON ps.supplier_id = sh.supplier_id
+         GROUP BY sh.supplier_id, ps.ba, ps.ra
+       )
+       SELECT (SELECT json_agg(json_build_object('supplier_id', supplier_id, 'supplier_name', supplier_name, 'bought_value', ${RS('ba')},
+                'returned_value', ${RS('ra')}, 'net_value', ${RS('round(ba, 2) - ra')}, 'items', items) ORDER BY position) FROM grouped) AS rows,
+              ${PURCHASE_TOTALS} AS totals`,
+      [...await this.purchaseParams(query, auth), max + 1],
+    );
+    const row = result.rows[0]!;
+    return { rows: row.rows ?? [], totals: row.totals };
+  }
+
+  /**
+   * Mahir 6.7 Date wise (D-5): per day the receipts, their items Rs and their bills' discount, tax, charges and total, and the returns' value
+   * on their own day. A bill whose lines are only partly in the filter (category or item search) counts with the shares of those lines.
+   */
+  async purchaseByDay(query: PurchaseReportQuery, auth: AuthContext): Promise<{ rows: PurchaseDayRow[]; totals: PurchaseDayFigures & { returns: number } }> {
+    const figures = (r: string) => `'receipts', ${r}.receipts, 'unbilled_receipts', ${r}.unbilled, 'items_value', ${RS(`${r}.items`)},
+                'discount', ${RS(`${r}.discount`)}, 'tax', ${RS(`${r}.tax`)}, 'charges', ${RS(`${r}.charges`)}, 'bill_total', ${RS(`${r}.bill_total`)},
+                'returned_value', ${RS(`${r}.back`)}, 'net_value', ${RS(`round(${r}.bill_total, 2) - ${r}.back`)}`;
+    const result = await readerFor(this.pool).query<{ rows: PurchaseDayRow[] | null; totals: PurchaseDayFigures & { returns: number } }>(
+      `WITH ${PURCHASE_BASE}, per_receipt AS (
+         SELECT b.receipt_id, b.day, sum(b.amount) AS amount, count(*) AS matched,
+                (SELECT count(*) FROM goods_receipt_line x WHERE x.goods_receipt_id = b.receipt_id) AS all_lines
+         FROM bought b GROUP BY b.receipt_id, b.day
+       ), receipt_figures AS (
+         SELECT p.day, p.amount, pb.id IS NULL AS unbilled,
+                CASE WHEN pb.id IS NULL THEN 0 WHEN p.matched = p.all_lines THEN pb.discount_amount ELSE s.discount END AS discount,
+                CASE WHEN pb.id IS NULL THEN 0 WHEN p.matched = p.all_lines THEN pb.tax_amount ELSE s.tax END AS tax,
+                CASE WHEN pb.id IS NULL THEN 0 WHEN p.matched = p.all_lines THEN pb.other_charges ELSE s.charges END AS charges,
+                CASE WHEN pb.id IS NULL THEN 0 WHEN p.matched = p.all_lines THEN pb.bill_total ELSE p.amount - s.discount + s.tax + s.charges END AS bill_total
+         FROM per_receipt p LEFT JOIN purchase_bill pb ON pb.goods_receipt_id = p.receipt_id
+         LEFT JOIN LATERAL (
+           SELECT COALESCE(sum(bl.discount_share), 0) AS discount, COALESCE(sum(bl.tax_share), 0) AS tax, COALESCE(sum(bl.charges_share), 0) AS charges
+           FROM purchase_bill_line bl WHERE bl.purchase_bill_id = pb.id AND bl.goods_receipt_line_id IN (SELECT line_id FROM bought WHERE receipt_id = p.receipt_id)
+         ) s ON true
+       ), in_days AS (
+         SELECT day, count(*) AS receipts, count(*) FILTER (WHERE unbilled) AS unbilled, sum(amount) AS items, sum(discount) AS discount,
+                sum(tax) AS tax, sum(charges) AS charges, sum(bill_total) AS bill_total
+         FROM receipt_figures GROUP BY day
+       ), back_days AS (
+         SELECT day, sum(return_value) AS back FROM returned GROUP BY day
+       ), days AS (
+         SELECT COALESCE(a.day, r.day) AS day, COALESCE(a.receipts, 0) AS receipts, COALESCE(a.unbilled, 0) AS unbilled, COALESCE(a.items, 0) AS items,
+                COALESCE(a.discount, 0) AS discount, COALESCE(a.tax, 0) AS tax, COALESCE(a.charges, 0) AS charges,
+                COALESCE(a.bill_total, 0) AS bill_total, COALESCE(r.back, 0) AS back
+         FROM in_days a FULL JOIN back_days r ON r.day = a.day
+       ), whole AS (
+         SELECT count(*) AS receipts, count(*) FILTER (WHERE unbilled) AS unbilled, COALESCE(sum(amount), 0) AS items,
+                COALESCE(sum(discount), 0) AS discount, COALESCE(sum(tax), 0) AS tax, COALESCE(sum(charges), 0) AS charges,
+                COALESCE(sum(bill_total), 0) AS bill_total, (SELECT COALESCE(sum(return_value), 0) FROM returned) AS back,
+                (SELECT count(DISTINCT return_id) FROM returned) AS returns
+         FROM receipt_figures
+       )
+       SELECT (SELECT json_agg(json_build_object('day', to_char(d.day, 'YYYY-MM-DD'), ${figures('d')}) ORDER BY d.day) FROM days d) AS rows,
+              (SELECT json_build_object(${figures('w')}, 'returns', w.returns) FROM whole w) AS totals`,
+      await this.purchaseParams(query, auth),
+    );
+    const row = result.rows[0]!;
+    return { rows: row.rows ?? [], totals: row.totals };
   }
 
   /** The average cost history over all items, newest first; `limit` + 1 rows are read. */

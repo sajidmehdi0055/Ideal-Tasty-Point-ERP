@@ -3,18 +3,21 @@ import { z } from 'zod';
 import { hasPermission, requirePermission, type AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import { csvFile, num, text, type Cell } from '../../platform/text/csv.js';
+import { karachiToday } from '../../platform/text/karachi-date.js';
+import { money, signedPaisa } from '../../platform/text/money.js';
 import { PAGE_DEFAULT_LIMIT } from '../domain/paging.js';
 import {
   costHistoryExportSchema, costHistoryReportSchema, endOfKarachiDay, ingredientUsageQuerySchema, ingredientWhereUsedQuerySchema,
-  STOCK_REPORT_COLUMNS, STOCK_REPORT_MAX_ROWS, stockReportQuerySchema, stockValueQuerySchema, type CostHistoryReportRow,
+  purchaseReportQuerySchema, STOCK_REPORT_COLUMNS, STOCK_REPORT_MAX_ROWS, stockReportQuerySchema, stockValueQuerySchema, type CostHistoryReportRow,
   type IngredientUsageDish, type IngredientUsageReport, type IngredientUsageRow, type IngredientWhereUsed, type IngredientWhereUsedRow,
+  type PurchaseDayRow, type PurchaseItemRow, type PurchaseReport, type PurchaseSupplierRow,
   type StockReport, type StockReportColumn, type StockReportRow, type StockValueLine, type StockValueReport,
 } from '../domain/stock-reports.js';
 import {
   dailyMovementQuerySchema, dayMovementQuerySchema, type DailyMovementReport, type DailyMovementRow, type DayMovementReport, type DayMovementRow,
 } from '../domain/stock-reports.js';
-import { karachiDay } from '../domain/calendar-date.js';
 import { PgStockReportRepository } from '../persistence/pg-stock-report-repository.js';
+import { requireBillView } from './purchase-bill-service.js';
 
 const tooLarge = () => new AppError(400, 'STOCK_REPORT_TOO_LARGE', `At most ${STOCK_REPORT_MAX_ROWS} rows in one report; narrow the filters`, { max_rows: STOCK_REPORT_MAX_ROWS });
 
@@ -81,17 +84,28 @@ const dayMovementCells = (row: DayMovementRow): Cell[] => [
   num(row.unit_cost), text(row.cost_source), num(row.closing_value),
 ];
 
-/** "-12.50" → -1250n (paisa); the Rs columns are numeric(20,2) text. */
-const paisa = (value: string) => {
-  const negative = value.startsWith('-');
-  const [whole, fraction = ''] = value.replace('-', '').split('.');
-  const amount = BigInt(whole!) * 100n + BigInt(fraction.padEnd(2, '0').slice(0, 2));
-  return negative ? -amount : amount;
-};
-const rupees = (amount: bigint) => {
-  const absolute = amount < 0n ? -amount : amount;
-  return `${amount < 0n ? '-' : ''}${absolute / 100n}.${String(absolute % 100n).padStart(2, '0')}`;
-};
+/** Mahir 6.7 CSV, one layout per view (numbers as in the JSON answer). */
+const PURCHASE_ITEM_HEADERS = ['item_code', 'item_name', 'category', 'unit', 'bought', 'returned', 'bought_rs', 'returned_rs', 'net_rs', 'average_rate',
+  'lowest_rate', 'highest_rate', 'receipts', 'suppliers'] as const;
+const purchaseItemCells = (row: PurchaseItemRow): Cell[] => [
+  text(row.item_code), text(row.item_name), text(row.category_name), text(row.base_uom), num(row.bought_quantity), num(row.returned_quantity),
+  num(row.bought_value), num(row.returned_value), num(row.net_value), num(row.average_rate), num(row.lowest_rate), num(row.highest_rate),
+  num(row.receipts), num(row.suppliers),
+];
+const PURCHASE_SUPPLIER_HEADERS = ['supplier', 'item_code', 'item_name', 'unit', 'bought', 'average_rate', 'bought_rs', 'returned_rs'] as const;
+const purchaseSupplierCells = (row: PurchaseSupplierRow): Cell[][] => row.items.map(item => [
+  text(row.supplier_name), text(item.item_code), text(item.item_name), text(item.base_uom), num(item.bought_quantity), num(item.average_rate),
+  num(item.bought_value), num(item.returned_value),
+]);
+const PURCHASE_DAY_HEADERS = ['day', 'receipts', 'unbilled_receipts', 'items_rs', 'discount', 'tax', 'charges', 'bill_total', 'returns_rs', 'net_rs'] as const;
+const purchaseDayCells = (row: PurchaseDayRow): Cell[] => [
+  text(row.day), num(row.receipts), num(row.unbilled_receipts), num(row.items_value), num(row.discount), num(row.tax), num(row.charges),
+  num(row.bill_total), num(row.returned_value), num(row.net_value),
+];
+
+/** "-12.50" → -1250n (paisa) and back; the Rs columns are numeric(20,2) text (platform/text/money). */
+const paisa = signedPaisa;
+const rupees = money;
 
 /** Mahir 6.1 stock reports (docs/engineering/mahir-6.1-stock-value-contract.md): permission, then query, then read. */
 export class StockReportService {
@@ -200,7 +214,7 @@ export class StockReportService {
     requirePermission(auth, 'item.cost.view');
     const query = dailyMovementQuerySchema.parse(rawQuery ?? {});
     const { from, to } = this.days(query);
-    const result = await this.repository().dailyMovement(query, from, to, karachiDay(this.now()), auth);
+    const result = await this.repository().dailyMovement(query, from, to, karachiToday(this.now()), auth);
     return { item: result.item, location_id: query.location_id ?? null, date_from: query.date_from, date_to: query.date_to, group: query.group ?? 'DAY', rows: result.rows };
   }
 
@@ -219,7 +233,7 @@ export class StockReportService {
     if (rows.length > STOCK_REPORT_MAX_ROWS) throw tooLarge();
     const priced = rows.filter(row => row.closing_value !== null);
     return {
-      day: query.day, location_id: query.location_id ?? null, state: query.day === karachiDay(this.now()) ? 'TODAY' : 'CLOSED', rows,
+      day: query.day, location_id: query.location_id ?? null, state: query.day === karachiToday(this.now()) ? 'TODAY' : 'CLOSED', rows,
       totals: { closing_value: rupees(priced.reduce((sum, row) => sum + paisa(row.closing_value!), 0n)), no_rate_rows: rows.length - priced.length },
     };
   }
@@ -227,6 +241,39 @@ export class StockReportService {
   async dayMovementCsv(context: unknown, rawQuery: unknown): Promise<{ filename: string; body: string }> {
     const report = await this.dayMovement(context, rawQuery);
     return { filename: 'day-stock-movement.csv', body: csvFile(DAY_MOVEMENT_HEADERS, report.rows.map(dayMovementCells)) };
+  }
+
+  /** Mahir 6.7 Purchase reports (contract D-1..D-7): receipt.view and purchase.view, as the Purchase bills list. */
+  async purchaseReport(context: unknown, rawQuery: unknown): Promise<PurchaseReport> {
+    const auth = requireBillView(context);
+    const query = purchaseReportQuerySchema.parse(rawQuery ?? {});
+    this.days(query); // D-1: date_to not after today (the instants are not needed: receipts and returns go by their dates).
+    const range = { date_from: query.date_from, date_to: query.date_to };
+    const repository = this.repository();
+    switch (query.view ?? 'ITEM') {
+      case 'ITEM': {
+        const result = await repository.purchaseByItem(query, STOCK_REPORT_MAX_ROWS, auth);
+        if (result.rows.length > STOCK_REPORT_MAX_ROWS) throw tooLarge();
+        return { ...range, view: 'ITEM', ...result };
+      }
+      case 'SUPPLIER': {
+        const result = await repository.purchaseBySupplier(query, STOCK_REPORT_MAX_ROWS, auth);
+        if (result.rows.reduce((lines, row) => lines + row.items.length, 0) > STOCK_REPORT_MAX_ROWS) throw tooLarge();
+        return { ...range, view: 'SUPPLIER', ...result };
+      }
+      case 'DATE':
+        // At most 366 days, so never above the row limit.
+        return { ...range, view: 'DATE', ...await repository.purchaseByDay(query, auth) };
+    }
+  }
+
+  async purchaseReportCsv(context: unknown, rawQuery: unknown): Promise<{ filename: string; body: string }> {
+    const report = await this.purchaseReport(context, rawQuery);
+    switch (report.view) {
+      case 'ITEM': return { filename: 'purchases-by-item.csv', body: csvFile(PURCHASE_ITEM_HEADERS, report.rows.map(purchaseItemCells)) };
+      case 'SUPPLIER': return { filename: 'purchases-by-supplier.csv', body: csvFile(PURCHASE_SUPPLIER_HEADERS, report.rows.flatMap(purchaseSupplierCells)) };
+      case 'DATE': return { filename: 'purchases-by-day.csv', body: csvFile(PURCHASE_DAY_HEADERS, report.rows.map(purchaseDayCells)) };
+    }
   }
 
   private costAuth(context: unknown): { auth: AuthContext; withGrNumber: boolean } {

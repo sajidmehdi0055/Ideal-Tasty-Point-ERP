@@ -17,6 +17,8 @@ const loaders = {
   supplierLedger: () => import('../features/purchasing/supplier-ledger'),
   // Mahir 4.4 Part B (docs/engineering/mahir-4.4b-price-list-contract.md 5).
   priceList: () => import('../features/purchasing/price-list'),
+  // Mahir 4.4 Part C (docs/engineering/mahir-4.4c-repeating-order-contract.md 5).
+  repeatingOrders: () => import('../features/purchasing/repeating-orders'),
   locations: () => import('../features/stock/locations/StockLocationsPage'),
   ledger: () => import('../features/stock/ledger/StockLedgerPage'),
   receiving: () => import('../features/stock/receiving/GoodsReceivingPage'),
@@ -97,6 +99,7 @@ export const Screens = {
   SupplierStatementPage: screen('supplierLedger', 'SupplierStatementPage'),
   SupplierPaymentsPage: screen('supplierLedger', 'SupplierPaymentsPage'),
   PriceListPage: screen('priceList', 'PriceListPage'),
+  RepeatingOrdersPage: screen('repeatingOrders', 'RepeatingOrdersPage'),
   StockLocationsPage: screen('locations', 'StockLocationsPage'),
   StockLedgerPage: screen('ledger', 'StockLedgerPage'),
   GoodsReceivingPage: screen('receiving', 'GoodsReceivingPage'),
@@ -166,6 +169,7 @@ export const Screens = {
   WhereUsedPage: screen('stockReports', 'WhereUsedPage'),
   DailyMovementPage: screen('stockReports', 'DailyMovementPage'),
   DayMovementPage: screen('stockReports', 'DayMovementPage'),
+  PurchaseReportsPage: screen('stockReports', 'PurchaseReportsPage'),
   WastagePage: screen('wastage', 'WastagePage'),
   ReorderPage: screen('reorder', 'ReorderPage'),
   PurchaseBillsPage: screen('purchaseBills', 'PurchaseBillsPage'),
@@ -181,6 +185,7 @@ const PRELOAD: [RegExp, LoaderKey][] = [
   [/^\/suppliers/, 'suppliers'],
   [/^\/supplier-(balances|payments)/, 'supplierLedger'],
   [/^\/price-list/, 'priceList'],
+  [/^\/repeating-orders/, 'repeatingOrders'],
   [/^\/(purchases|purchase-orders)/, 'purchasing'],
   [/^\/stock\/locations/, 'locations'],
   [/^\/stock\/ledger/, 'ledger'],

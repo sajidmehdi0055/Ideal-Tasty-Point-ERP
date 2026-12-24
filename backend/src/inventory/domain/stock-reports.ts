@@ -126,7 +126,7 @@ export const STOCK_REPORT_COLUMNS = ['opening', 'purchase', 'production', 'trans
   'production_used', 'sold', 'wasted', 'adjust_out', 'closing'] as const;
 export type StockReportColumn = typeof STOCK_REPORT_COLUMNS[number];
 
-/** A range of calendar days (6.2 D-1, 6.4 U-1): in order, at most STOCK_REPORT_MAX_DAYS days. */
+/** A range of calendar days (6.2 D-1, 6.4 U-1, 6.7 D-1): in order, at most STOCK_REPORT_MAX_DAYS days. */
 function dayRange<S extends z.ZodType<{ date_from: string; date_to: string }>>(schema: S) {
   return schema.refine(query => query.date_from <= query.date_to, { path: ['date_to'], message: 'date_from must be on or before date_to' })
     .refine(query => (Date.parse(query.date_to) - Date.parse(query.date_from)) / 86_400_000 < STOCK_REPORT_MAX_DAYS,
@@ -274,6 +274,91 @@ export interface IngredientWhereUsed {
   item: { id: string; code: string; name: string; base_uom: string };
   rows: IngredientWhereUsedRow[];
 }
+
+/** Mahir 6.7 Purchase reports (docs/engineering/mahir-6.7-purchase-reports-contract.md). Rs as numeric(20,2) text, quantities and rates 6 decimals. */
+export const PURCHASE_REPORT_VIEWS = ['ITEM', 'SUPPLIER', 'DATE'] as const;
+export type PurchaseReportView = typeof PURCHASE_REPORT_VIEWS[number];
+
+export const purchaseReportQuerySchema = dayRange(z.object({
+  date_from: dateParam,
+  date_to: dateParam,
+  view: z.enum(PURCHASE_REPORT_VIEWS).optional(),
+  /** D-6: the receipt's (and a return's own) supplier and receiving location. */
+  supplier_id: z.uuid().optional(),
+  location_id: z.uuid().optional(),
+  category_id: z.uuid().optional(),
+  search: searchParam.optional(),
+}).strict());
+export type PurchaseReportQuery = z.infer<typeof purchaseReportQuerySchema>;
+
+/** D-3: one item. Quantities in the base unit; rates per base unit, null when nothing was bought. */
+export interface PurchaseItemRow {
+  item_id: string;
+  item_code: string;
+  item_name: string;
+  category_name: string | null;
+  base_uom: string;
+  bought_quantity: string;
+  returned_quantity: string;
+  bought_value: string;
+  returned_value: string;
+  net_value: string;
+  average_rate: string | null;
+  lowest_rate: string | null;
+  highest_rate: string | null;
+  receipts: number;
+  suppliers: number;
+}
+
+/** D-4: one supplier, and under it each item. */
+export interface PurchaseSupplierItem {
+  item_id: string;
+  item_code: string;
+  item_name: string;
+  base_uom: string;
+  bought_quantity: string;
+  average_rate: string | null;
+  bought_value: string;
+  returned_value: string;
+}
+export interface PurchaseSupplierRow {
+  supplier_id: string;
+  supplier_name: string;
+  bought_value: string;
+  returned_value: string;
+  net_value: string;
+  items: PurchaseSupplierItem[];
+}
+
+/** D-5: one calendar day with a receipt or a return. Bill figures only from billed receipts; returned_value after discount and tax. */
+export interface PurchaseDayFigures {
+  receipts: number;
+  unbilled_receipts: number;
+  items_value: string;
+  discount: string;
+  tax: string;
+  charges: string;
+  bill_total: string;
+  returned_value: string;
+  net_value: string;
+}
+export interface PurchaseDayRow extends PurchaseDayFigures { day: string }
+
+/** The cards and the Kul row of the Item and Supplier views (D-3): Rs before the bills' discount, tax and charges. */
+export interface PurchaseTotals {
+  bought_value: string;
+  returned_value: string;
+  net_value: string;
+  receipts: number;
+  suppliers: number;
+  returns: number;
+}
+
+interface PurchaseReportBase { date_from: string; date_to: string }
+export type PurchaseReport = PurchaseReportBase & (
+  | { view: 'ITEM'; rows: PurchaseItemRow[]; totals: PurchaseTotals }
+  | { view: 'SUPPLIER'; rows: PurchaseSupplierRow[]; totals: PurchaseTotals }
+  | { view: 'DATE'; rows: PurchaseDayRow[]; totals: PurchaseDayFigures & { returns: number } });
 
 /** Mahir 6.3 Daily stock movement (docs/engineering/mahir-6.3-daily-movement-contract.md 2, 4). */
 export const DAILY_MOVEMENT_GROUPS = ['DAY', 'WEEK', 'MONTH'] as const;

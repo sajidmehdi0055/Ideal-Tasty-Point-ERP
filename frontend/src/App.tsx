@@ -81,6 +81,7 @@ function SignedInApp() {
           <Route path="/purchases" element={<Screens.PurchasesPage />} />
           <Route path="/purchase-orders" element={<Screens.PurchaseOrdersPage />} />
           <Route path="/purchase-orders/:id" element={<Screens.PurchaseOrderDetailPage />} />
+          <Route path="/repeating-orders" element={<Screens.RepeatingOrdersPage />} />
           <Route path="/stock/locations" element={<Screens.StockLocationsPage />} />
           <Route path="/stock/ledger" element={<Screens.StockLedgerPage />} />
           <Route path="/receiving" element={<Screens.GoodsReceivingPage />} />
@@ -110,6 +111,7 @@ function SignedInApp() {
           <Route path="/stock/reports/where-used" element={<Screens.WhereUsedPage />} />
           <Route path="/stock/reports/daily-movement" element={<Screens.DailyMovementPage />} />
           <Route path="/stock/reports/day-movement" element={<Screens.DayMovementPage />} />
+          <Route path="/stock/reports/purchases" element={<Screens.PurchaseReportsPage />} />
           <Route path="/stock/wastage" element={<Screens.WastagePage />} />
           <Route path="/stock/reorder" element={<Screens.ReorderPage />} />
           <Route path="/stock/purchase-bills" element={<Screens.PurchaseBillsPage />} />

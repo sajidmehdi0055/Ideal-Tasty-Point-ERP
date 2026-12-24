@@ -81,12 +81,6 @@ export function stripImage(bytes: Buffer, type: ImageType): StrippedImage {
 const startsWith = (payload: Buffer, text: string) =>
   payload.length >= text.length && payload.toString('latin1', 0, text.length) === text;
 
-const segment = (code: number, payload: Buffer) => {
-  const header = Buffer.from([0xff, code, 0, 0]);
-  header.writeUInt16BE(payload.length + 2, 2);
-  return Buffer.concat([header, payload]);
-};
-
 /** (f) The minimal 36-byte orientation APP1 (big-endian TIFF, IFD0 at 8, one entry, no next IFD). */
 export function orientationApp1(orientation: number): Buffer {
   return Buffer.from([
@@ -408,5 +402,3 @@ function vp8lSize(data: Buffer): { width: number; height: number } {
   const bits = data.readUInt32LE(1);
   return { width: (bits & 0x3fff) + 1, height: ((bits >>> 14) & 0x3fff) + 1 };
 }
-
-export { segment as jpegSegment };

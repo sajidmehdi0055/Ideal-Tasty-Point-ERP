@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ZodError } from 'zod';
 import { StockReportService } from '../../src/inventory/application/stock-report-service.js';
-import { karachiDay } from '../../src/inventory/domain/calendar-date.js';
+import { karachiToday } from '../../src/platform/text/karachi-date.js';
 import { dailyMovementQuerySchema, dayMovementQuerySchema } from '../../src/inventory/domain/stock-reports.js';
 import { COLUMN_SQL } from '../../src/inventory/persistence/pg-stock-report-repository.js';
 import { databaseRefusal } from '../../src/inventory/persistence/stock-snapshot.js';
@@ -33,8 +33,8 @@ describe('Daily movement queries', () => {
   });
 
   it('days are Karachi calendar days; a day after today is refused before any read', async () => {
-    expect(karachiDay(new Date('2026-12-20T18:59:59Z'))).toBe('2026-12-20');
-    expect(karachiDay(new Date('2026-12-20T19:00:00Z'))).toBe('2026-12-21');
+    expect(karachiToday(new Date('2026-12-20T18:59:59Z'))).toBe('2026-12-20');
+    expect(karachiToday(new Date('2026-12-20T19:00:00Z'))).toBe('2026-12-21');
     const all = context(['stock.view', 'item.cost.view']);
     await expect(service.dayMovement(all, { day: '2026-12-22' })).rejects.toBeInstanceOf(ZodError);
     await expect(service.dailyMovement(all, { item_id: ITEM, date_from: '2026-12-21', date_to: '2026-12-22' })).rejects.toBeInstanceOf(ZodError);

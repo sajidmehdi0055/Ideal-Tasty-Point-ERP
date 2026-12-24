@@ -3,7 +3,7 @@ import { AppError } from '../../errors.js';
 import { num, text, type Cell } from '../../platform/text/csv.js';
 import { idSchema, positiveDecimalSchema } from '../../platform/validation/schemas.js';
 import { dateParam } from './paging.js';
-import { sentence } from './supplier-ledger.js';
+import { sentenceOf } from './supplier-ledger.js';
 
 /**
  * Mahir parity slice 4.4 Part B, supplier price list (docs/engineering/mahir-4.4b-price-list-contract.md 2, 4): request
@@ -47,7 +47,7 @@ export const supplierPriceInputSchema = z.object({
   start_date: dateParam,
   /** 0 = the first version of the key; else the version the screen showed (D-1). */
   expected_version: z.number().int().min(0).max(2147483646),
-  note: sentence.optional(),
+  note: sentenceOf('note').optional(),
 }).strict();
 export type SupplierPriceInput = z.infer<typeof supplierPriceInputSchema>;
 

@@ -12,8 +12,8 @@ import { ItemPicker } from '../ledger/ItemPicker';
 import { LocationFilter } from '../ledger/LocationFilter';
 import type { StockLocation } from '../types';
 import { downloadDailyMovementCsv, downloadDayMovementCsv, getDailyMovement, getDayMovement } from './api';
-import { periodDays, PERIODS, type Period } from './periods';
-import { DAILY_MOVEMENT_PATH, DAY_MOVEMENT_PATH, describeReportError, formatSignedMoney, PrintTable, ReportActions, ReportTabs, useCanOpenReport, type PrintColumn } from './shared';
+import { usePeriod } from './periods';
+import { DAILY_MOVEMENT_PATH, DAY_FIELD, DAY_MOVEMENT_PATH, describeReportError, formatSignedMoney, PeriodFields, PrintTable, ReportActions, ReportTabs, useCanOpenReport, type PrintColumn } from './shared';
 import type {
   DailyMovementFilters, DailyMovementGroup, DailyMovementReport, DailyMovementRow, DayMovementFilters, DayMovementReport, DayMovementRow, DayState,
   StockReportColumn,
@@ -96,7 +96,6 @@ function ViewSwitch() {
   );
 }
 
-const field = 'h-9 rounded-control border border-line-strong bg-canvas px-3 text-[13px] font-medium text-ink outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-100';
 const head = 'border-b border-line bg-canvas-sunken px-3 py-2 text-right align-bottom text-[12px] font-bold text-ink-muted';
 const headLeft = head.replace('text-right', 'text-left');
 const cell = 'border-b border-line px-3 py-2.5 text-right';
@@ -161,27 +160,13 @@ const GROUP_OPTIONS: { value: DailyMovementGroup; label: string }[] = [
 
 function ItemDaysScreen() {
   const today = karachiToday();
-  const [period, setPeriod] = useState<Period>('LAST_7');
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
+  const period = usePeriod(today, 'LAST_7');
+  const { days, rangeError } = period;
   const [locationId, setLocationId] = useState('');
   const [item, setItem] = useState<Item | null>(null);
   const [group, setGroup] = useState<DailyMovementGroup>('DAY');
   const locations = useLocations();
 
-  const days = period === 'CUSTOM' ? { from, to } : periodDays(period, today);
-  const rangeError =
-    period !== 'CUSTOM'
-      ? undefined
-      : !isValidCalendarDate(from) || !isValidCalendarDate(to)
-        ? 'Dono din chunen.'
-        : from > to
-          ? 'Pehla din aakhri din ke baad nahi ho sakta.'
-          : to > today
-            ? 'Aane wala din nahi ho sakta.'
-            : (Date.parse(to) - Date.parse(from)) / 86_400_000 >= 366
-              ? 'Zyada se zyada 366 din.'
-              : undefined;
   const filters = useMemo<DailyMovementFilters | null>(
     () =>
       item && !rangeError
@@ -191,14 +176,6 @@ function ItemDaysScreen() {
   );
   const { load, retry } = useReport(filters, getDailyMovement);
   const live = load.status === 'live' && filters ? load : null;
-
-  function choosePeriod(next: Period) {
-    if (next === 'CUSTOM' && period !== 'CUSTOM') {
-      setFrom(days.from);
-      setTo(days.to);
-    }
-    setPeriod(next);
-  }
 
   const placeName = locations.find(location => location.id === locationId)?.name ?? 'Sab locations';
   const rangeText = rangeError ? '' : `${formatDate(`${days.from}T12:00:00+05:00`)} – ${formatDate(`${days.to}T12:00:00+05:00`)}`;
@@ -242,14 +219,10 @@ function ItemDaysScreen() {
       <section aria-label="Filters" className="flex flex-col gap-3 rounded-card border border-line bg-canvas px-4 py-3.5 shadow-card">
         <div className="flex flex-wrap items-end gap-3">
           <Labeled label="Tareekh">
-            <ToolbarSelect label="Tareekh" value={period} options={PERIODS.map(entry => ({ ...entry }))} onChange={choosePeriod} className="w-[160px]" />
+            <div className="flex flex-wrap items-center gap-3">
+              <PeriodFields state={period} label="Tareekh" />
+            </div>
           </Labeled>
-          {period === 'CUSTOM' ? (
-            <>
-              <input type="date" aria-label="From day" value={from} max={today} onChange={event => setFrom(event.target.value)} className={field} />
-              <input type="date" aria-label="To day" value={to} max={today} onChange={event => setTo(event.target.value)} className={field} />
-            </>
-          ) : null}
           <Labeled label="Location">
             <LocationFilter locations={locations} value={locationId} onChange={setLocationId} className="h-9 w-[200px]" />
           </Labeled>
@@ -415,7 +388,7 @@ function DayItemsScreen() {
       <section aria-label="Filters" className="flex flex-col gap-3 rounded-card border border-line bg-canvas px-4 py-3.5 shadow-card">
         <div className="flex flex-wrap items-end gap-3">
           <Labeled label="Din">
-            <input type="date" aria-label="Din" value={day} max={today} onChange={event => setDay(event.target.value)} className={field} />
+            <input type="date" aria-label="Din" value={day} max={today} onChange={event => setDay(event.target.value)} className={DAY_FIELD} />
           </Labeled>
           <Labeled label="Location">
             <LocationFilter locations={locations} value={locationId} onChange={setLocationId} className="h-9 w-[200px]" />

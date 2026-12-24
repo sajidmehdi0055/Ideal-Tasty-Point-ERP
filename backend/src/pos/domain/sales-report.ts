@@ -1,8 +1,8 @@
 import { z } from 'zod';
 import { dateParam } from '../../inventory/domain/paging.js';
-import { money } from './bill-math.js';
+import { money, signedPaisa } from './bill-math.js';
 import { ORDER_TYPES, type OrderType } from './order-types.js';
-import { idSchema, paisa } from './schemas.js';
+import { idSchema } from './schemas.js';
 
 /**
  * Mahir 8.1 (docs/engineering/mahir-8.1-z-report-contract.md): the queries, shapes and arithmetic of the Z-report,
@@ -51,7 +51,6 @@ function tenths(value: bigint): string {
   const abs = value < 0n ? -value : value;
   return `${value < 0n ? '-' : ''}${abs / 10n}.${abs % 10n}`;
 }
-const signedPaisa = (value: Money) => (value.startsWith('-') ? -paisa(value.slice(1)) : paisa(value));
 /** Σ of money strings (negative ones too). */
 export const addMoney = (values: readonly Money[]): Money => money(values.reduce((sum, value) => sum + signedPaisa(value), 0n));
 export const subtractMoney = (a: Money, b: Money): Money => money(signedPaisa(a) - signedPaisa(b));

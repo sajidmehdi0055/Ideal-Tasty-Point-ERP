@@ -1,11 +1,12 @@
 import type { PoolClient } from 'pg';
 import { likePattern, toPage, type Page } from '../domain/paging.js';
 import {
-  batchCost, batchHeaderChanged, batchLineRate, batchUnitCosts, diffCounts, diffLines, refOfKind, saveModeFor, type BatchCostSource, type BatchHeader, type LineCost, type Person, type RecipeChangeRow, type RecipeChangesQuery, type RecipeDetail,
+  batchCostCents, batchHeaderChanged, batchLineRate, batchUnitCosts, diffCounts, diffLines, refOfKind, saveModeFor, type BatchCostSource, type BatchHeader, type LineCost, type Person, type RecipeChangeRow, type RecipeChangesQuery, type RecipeDetail,
   type RecipeLine, type RecipeListQuery, type RecipeListRow, type RecipeOrderType, type RecipeRate, type RecipeReview, type RecipeSummary, type RecipeTarget,
   type RecipeTargetKind, type RecipeTargetRef, type RecipeVersion, type RecipeVersionStatus, type RecipeVersionSummary, type RecipeVersionsQuery, type StockItemType,
 } from '../domain/recipe.js';
 import type { RecipeGroupRef } from '../domain/recipe-group.js';
+import { money, signedPaisa } from '../../platform/text/money.js';
 import type { ActorRow } from './actor-row.js';
 
 /**
@@ -126,8 +127,8 @@ const RATE_LATERAL = `
 
 const ISO = (value: Date) => value.toISOString();
 const isoOrNull = (value: Date | null) => (value === null ? null : value.toISOString());
-const cents = (money: string) => Math.round(Number(money) * 100);
-const money = (value: number) => (value / 100).toFixed(2);
+/** Rs text of the database (two decimals) as exact cents, and back (platform/text/money: no floating point). */
+const cents = signedPaisa;
 
 function person(id: string, name: string, role: string): Person {
   return { id, name, role };
@@ -259,14 +260,14 @@ function toVersion(row: VersionRow, lines: RecipeLine[], withCost: boolean): Rec
   if (withCost) {
     const priced = lines.filter(line => line.cost?.line_cost !== null && line.cost?.line_cost !== undefined);
     version.cost_total = {
-      known: money(priced.reduce((sum, line) => sum + cents(line.cost!.line_cost!), 0)),
+      known: money(priced.reduce((sum, line) => sum + cents(line.cost!.line_cost!), 0n)),
       lines_without_price: lines.length - priced.length,
     };
     if (version.batch) {
       // Total = the shown line costs + extra cost; unit cost = total ÷ output (5.5 of the contract, decision 4).
-      const cost = batchCost(lines.map(line => (line.cost?.line_cost ? cents(line.cost.line_cost) : null)), cents(version.batch.extra_cost),
-        Number(version.batch.output_quantity));
-      version.batch_cost = cost ? { total: money(cost.total), unit_cost: money(Math.round(cost.unit)) } : { total: null, unit_cost: null };
+      const cost = batchCostCents(lines.map(line => (line.cost?.line_cost ? cents(line.cost.line_cost) : null)), cents(version.batch.extra_cost),
+        version.batch.output_quantity);
+      version.batch_cost = cost ? { total: money(cost.total), unit_cost: money(cost.unit) } : { total: null, unit_cost: null };
     }
   }
   return version;

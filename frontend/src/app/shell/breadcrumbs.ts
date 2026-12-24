@@ -20,6 +20,7 @@ export function getBreadcrumb(pathname: string): Breadcrumb {
   if (pathname === '/price-list') return { title: 'Price list', crumbs: ['Purchasing', 'Price list'] };
   if (pathname === '/purchases') return { title: 'Purchases & Rates', crumbs: ['Purchasing', 'Purchases & Rates'] };
   if (pathname === '/purchase-orders') return { title: 'Purchase Orders', crumbs: ['Purchasing', 'Purchase Orders'] };
+  if (pathname === '/repeating-orders') return { title: 'Repeating orders', crumbs: ['Purchasing', 'Repeating orders'] };
   if (/^\/purchase-orders\/[^/]+$/.test(pathname)) {
     return { title: 'Purchase order', crumbs: ['Purchasing', 'Purchase Orders', 'Purchase order'] };
   }
@@ -52,6 +53,7 @@ export function getBreadcrumb(pathname: string): Breadcrumb {
   if (pathname === '/stock/reports/ingredient-usage') return { title: 'Ingredient usage', crumbs: ['Stock', 'Stock reports', 'Ingredient usage'] };
   if (pathname === '/stock/reports/where-used') return { title: 'Recipe mein kahan', crumbs: ['Stock', 'Stock reports', 'Recipe mein kahan'] };
   if (pathname === '/stock/reports/daily-movement' || pathname === '/stock/reports/day-movement') return { title: 'Daily movement', crumbs: ['Stock', 'Stock reports', 'Daily movement'] };
+  if (pathname === '/stock/reports/purchases') return { title: 'Purchase reports', crumbs: ['Stock', 'Stock reports', 'Purchase reports'] };
   if (pathname === '/stock/reports/cost-history') return { title: 'Average cost history', crumbs: ['Stock', 'Stock reports', 'Average cost history'] };
   // Mahir 4.1 F-6.
   if (pathname === '/stock/reorder') return { title: 'Reorder list', crumbs: ['Stock', 'Reorder list'] };

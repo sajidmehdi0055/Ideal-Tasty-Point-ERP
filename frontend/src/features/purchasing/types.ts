@@ -163,6 +163,8 @@ export interface PurchaseOrderInput {
   supplier_id: string;
   order_date: string;
   lines: PurchaseOrderLineInput[];
+  /** Mahir 4.4 Part C (contract D-8): confirms this repeating order's draft in the same transaction. */
+  repeat_draft_id?: string;
 }
 
 /** Edit (only while ISSUED): nonempty subset; `lines` replaces the whole line set as a new revision. */
