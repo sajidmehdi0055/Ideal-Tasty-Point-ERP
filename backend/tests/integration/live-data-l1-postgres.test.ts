@@ -28,6 +28,8 @@ import { appendDataChanges } from '../../src/platform/outbox/data-change-writer.
 import { markRecordLocked } from '../../src/platform/outbox/record-locks.js';
 import { applyRuntimeGrants } from './helpers/runtime-grants.js';
 import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeMigrateDownTo } from './helpers/migrate-cli.js';
+import { removeClosingRowsForDownTest } from './helpers/notification-rows.js';
+import { countErrorReasons } from './helpers/count-reasons.js';
 
 const connectionString = process.env.TEST_DATABASE_URL;
 if (!connectionString) throw new Error('TEST_DATABASE_URL is required for real PostgreSQL integration tests');
@@ -379,7 +381,7 @@ describe('Live data L1: transfers and demands (real PostgreSQL)', () => {
       const finalC = (await counts.start({ location_id: place.store, item_ids: [item.id] }, users.Keeper!.ctx))!;
       await counts.saveEntries(finalC.id, { entries: [{ line_id: finalC.lines[0]!.id, counted_quantity: '999' }] }, users.Keeper!.ctx);
       await counts.submit(finalC.id, users.Keeper!.ctx);
-      await counts.finalise(finalC.id, { round: 1 }, users.Manager!.ctx);
+      await counts.finalise(finalC.id, { round: 1, ...(await countErrorReasons(admin, finalC.id)) }, users.Manager!.ctx);
       const countingC = (await counts.start({ location_id: place.store, item_ids: [item.id] }, users.Keeper!.ctx))!;
       ids = { sentT: sentT.id, receivedT: receivedT.id, cancelledT: cancelledT.id, openD: openD.id, cancelledD: cancelledD.id,
         cancelledC, finalC: finalC.id, countingC: countingC.id };
@@ -608,6 +610,8 @@ describe('Live data L1: transfers and demands (real PostgreSQL)', () => {
   describe('migration proof', () => {
     it('re-run is a no-op; Down refuses while live data exists; clean Down when empty, then Up again', async () => {
       expect((await runAuthoritativeMigrate(connectionString, schema)).stdout).toMatch(/No migrations to run/);
+      // Mahir 4.7 (newer) refuses its Down while typed counts exist; its history goes first so L1's own Down is tested.
+      await removeClosingRowsForDownTest(admin);
       await runAuthoritativeMigrateDownTo(connectionString, schema, L1_MIGRATION);
       await expect(runAuthoritativeMigrateDown(connectionString, schema)).rejects.toThrow(/live data refused/);
       expect(Number((await admin.query('SELECT count(*) FROM pgmigrations WHERE name = $1', [L1_MIGRATION])).rows[0].count)).toBe(1);

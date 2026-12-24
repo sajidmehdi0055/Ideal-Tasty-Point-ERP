@@ -673,7 +673,7 @@ GRANT INSERT (id, branch_id, adjustment_id, line_no, item_id, pack_variant_id, d
 GRANT INSERT (id, branch_id, adjustment_id, decision, reason, decided_by, session_id, request_key, request_hash)
   ON stock_adjustment_decision TO :"runtime_role";
 GRANT INSERT (line_id, stock_movement_id) ON stock_adjustment_posting TO :"runtime_role";
--- Mahir parity slice 4.7 (migration 202612310460_inventory_closing_reconciliation, docs/engineering/mahir-4.7-closing-contract.md 4).
+-- Mahir parity slice 4.7 (migration 202612310620_inventory_closing_reconciliation, docs/engineering/mahir-4.7-closing-contract.md 4).
 -- Count type and business date are given at start only (no UPDATE). Results stay insert-only; their reason and Rs
 -- columns (reason_id, reason_note, unit_cost, cost_source, difference_value) are stamped by the database (no grant).
 -- The finaliser's reason per line is saved / changed while SUBMITTED (stamped: stock_count_id, branch_id, chosen_at).

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createHarness, sleep, uniq } from './helpers/pos2-harness.js';
 import { key as recipeKey, rcp1Fixtures } from './helpers/rcp1-fixtures.js';
+import { countErrorReasons } from './helpers/count-reasons.js';
 
 /**
  * Mahir slice 6.4 (docs/engineering/mahir-6.4-ingredient-usage-contract.md 7), on real PostgreSQL as the runtime role through
@@ -143,7 +144,7 @@ describe('Ingredient usage of the Pizza kitchen (U-2..U-7)', () => {
     const count = await post('Owner', '/api/inventory/counts', { location_id: f.pizzaLoc.id, item_ids: [ch.id] });
     await h.ok('Owner', 'PUT', `/api/inventory/counts/${count.id}/entries`, { entries: [{ line_id: count.lines[0].id, counted_quantity: '5' }] }, 200);
     await post('Owner', `/api/inventory/counts/${count.id}/submit`, {}, 200);
-    await post('Owner', `/api/inventory/counts/${count.id}/finalise`, { round: 1 }, 200);
+    await post('Owner', `/api/inventory/counts/${count.id}/finalise`, { round: 1, ...(await countErrorReasons(h.admin, count.id)) }, 200);
     countDelta = Number((await h.admin.query(`SELECT m.quantity_delta::text AS d FROM stock_count_result r JOIN stock_count_line l ON l.id = r.stock_count_line_id
       JOIN stock_movement m ON m.id = r.adjustment_movement_id WHERE l.stock_count_id = $1`, [count.id])).rows[0].d);
     // Dough: 2 sent on to the Upper kitchen (cancels under "Sab kitchens").
