@@ -23,7 +23,7 @@ import type {
  * Daily movement (Mahir 6.3, docs/engineering/mahir-6.3-daily-movement-contract.md): "Ek item, har din"
  * `/stock/reports/daily-movement` and "Ek din, sab items" `/stock/reports/day-movement`. `stock.view` and `item.cost.view`
  * (the server checks the same). Every figure and the Rs total come from the server; this screen only hides a column that
- * is zero in every row and shows Ginti / adjust as one signed column (Q-A, PKQ-177). The CSV keeps every column.
+ * is zero in every row and shows Ginti / adjust as one signed column (Q-A, PKQ-186). The CSV keeps every column.
  */
 export function DailyMovementPage() {
   const canOpen = useCanOpenReport();

@@ -464,6 +464,10 @@ describe('the API (tests 7, 8)', () => {
       `${DAILY}?item_id=${item!.id}&date_from=${today}&date_to=${day(-1)}`, `${DAY}?day=${day(1)}`, `${DAY}`, `${DAY}?day=${today}&x=1`]) {
       expect([bad, (await h.call('Owner', 'GET', bad)).statusCode]).toEqual([bad, 400]);
     }
+    // A future day is refused on the field the caller sent.
+    expect((await h.call('Owner', 'GET', `${DAY}?day=${day(1)}`)).json().issues).toEqual([{ path: ['day'], message: 'day must not be in the future' }]);
+    expect((await h.call('Owner', 'GET', `${DAILY}?item_id=${item!.id}&date_from=${today}&date_to=${day(1)}`)).json().issues)
+      .toEqual([{ path: ['date_to'], message: 'date_to must not be in the future' }]);
     expect((await get('Owner', `${DAILY}?item_id=${item!.id}&date_from=${day(-365)}&date_to=${today}`)).rows).toHaveLength(366);
     expect((await h.call('Owner', 'GET', `${DAILY}?item_id=${randomUUID()}&date_from=${today}&date_to=${today}`)).statusCode).toBe(404);
     for (const who of ['StockOnly', 'CostOnly']) {

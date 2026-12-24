@@ -246,7 +246,7 @@ REVOKE ALL ON FUNCTION inventory_stock_snapshot_diff(text, date, date) FROM PUBL
 REVOKE ALL ON FUNCTION inventory_stock_snapshot_rebuild_from(text, date) FROM PUBLIC;
 
 -- Down Migration
--- Drops the snapshot without refusal (contract 6, Q-D / PKQ-180): derived data, no history is lost; Up and
+-- Drops the snapshot without refusal (contract 6, Q-D / PKQ-189): derived data, no history is lost; Up and
 -- `npm run stock:snapshot -- build` rebuild it exactly from the ledger. Never touches stock_movement rows.
 DROP FUNCTION inventory_stock_snapshot_diff(text, date, date);
 DROP FUNCTION inventory_stock_snapshot_rebuild_from(text, date);
