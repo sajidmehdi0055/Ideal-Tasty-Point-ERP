@@ -245,7 +245,7 @@ export interface SheetColumn<T> {
   render: (row: T) => ReactNode;
 }
 /** A table of the design: the first column names the row, the total row is tinted. Wide ones scroll inside their card on a phone. */
-export function Sheet<T>({ label, columns, rows, rowKey, total, minWidth = '', onRow }: {
+export function Sheet<T>({ label, columns, rows, rowKey, total, minWidth = '', onRow, isSelected }: {
   label: string;
   columns: SheetColumn<T>[];
   rows: readonly T[];
@@ -255,6 +255,8 @@ export function Sheet<T>({ label, columns, rows, rowKey, total, minWidth = '', o
   minWidth?: string;
   /** A tap anywhere on a row; the row also holds a link for the keyboard. */
   onRow?: ((row: T) => void) | undefined;
+  /** The row open beside the table (Mahir 9.1). */
+  isSelected?: ((row: T) => boolean) | undefined;
 }) {
   const align = (column: SheetColumn<T>) => (column.numeric ? 'text-right' : 'text-left');
   const cell = 'border-b border-line px-2 py-[9px] font-medium print:px-1 print:py-[3px]';
@@ -272,7 +274,7 @@ export function Sheet<T>({ label, columns, rows, rowKey, total, minWidth = '', o
         </thead>
         <tbody>
           {rows.map(row => (
-            <tr key={rowKey(row)} className={onRow ? 'cursor-pointer hover:bg-canvas-hover' : undefined} onClick={onRow ? () => onRow(row) : undefined}>
+            <tr key={rowKey(row)} className={isSelected?.(row) ? 'cursor-pointer bg-info-50' : onRow ? 'cursor-pointer hover:bg-canvas-hover' : undefined} onClick={onRow ? () => onRow(row) : undefined}>
               {columns.map((column, index) =>
                 index === 0 ? (
                   <th key={index} scope="row" className={`${cell} text-left`}>

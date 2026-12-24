@@ -88,6 +88,10 @@ export function getBreadcrumb(pathname: string): Breadcrumb {
   if (pathname === '/pos/shift') return { title: 'My shift', crumbs: ['POS', 'My shift'] };
   if (pathname === '/pos/shifts') return { title: 'Shifts', crumbs: ['POS', 'Shifts'] };
   if (pathname === '/pos/customers') return { title: 'Customers', crumbs: ['POS', 'Customers'] };
+  // Mahir 9.1 (mahir-9.1-complaints-reviews-contract 6).
+  if (pathname === '/pos/complaints') return { title: 'Shikayatein', crumbs: ['POS', 'Shikayatein'] };
+  if (pathname === '/pos/complaints/new') return { title: 'Nayi shikayat', crumbs: ['POS', 'Shikayatein', 'Nayi shikayat'] };
+  if (pathname === '/pos/reviews') return { title: 'Customer reviews', crumbs: ['POS', 'Reviews'] };
   if (pathname === '/pos/credit-approvals') return { title: 'Credit approvals', crumbs: ['POS', 'Credit approvals'] };
   // POS-5 (pos-5-contract 14.1).
   if (pathname === '/pos/approvals') return { title: 'Approvals', crumbs: ['POS', 'Approvals'] };

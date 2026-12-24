@@ -166,6 +166,10 @@ function SignedInApp() {
           <Route path="/pos/reports/z" element={<Screens.PosZReportPage />} />
           <Route path="/pos/reports/registers" element={<Screens.PosRegistersPage />} />
           <Route path="/pos/reports/pack" element={<Screens.PosDayPackPage />} />
+          {/* Mahir 9.1 (docs/engineering/mahir-9.1-complaints-reviews-contract.md 6). */}
+          <Route path="/pos/complaints" element={<Screens.PosComplaintsPage />} />
+          <Route path="/pos/complaints/new" element={<Screens.PosNewComplaintPage />} />
+          <Route path="/pos/reviews" element={<Screens.PosReviewsPage />} />
           <Route path="/kds" element={<Screens.KdsPage />} />
 
           <Route path="/notifications" element={<Screens.NotificationCentrePage />} />

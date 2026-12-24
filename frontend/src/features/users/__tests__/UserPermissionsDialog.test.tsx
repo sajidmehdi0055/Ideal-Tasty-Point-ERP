@@ -115,6 +115,8 @@ describe('Users → Permissions', () => {
       // POS-3 4.1.
       'POS payments',
       'Customers and credit',
+      // Mahir 9.1.
+      'Complaints and reviews',
       // POS-5 4.1.
       'POS approvals',
       // POS-4 4.1: "Riders and delivery" after "Customers and credit".

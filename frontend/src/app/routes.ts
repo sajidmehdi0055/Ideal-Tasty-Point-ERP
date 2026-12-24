@@ -53,6 +53,8 @@ const loaders = {
   posPay: () => import('../features/pos/pay'),
   // POS-5 (docs/engineering/pos-5-contract.md 14.1): the day-close report has its own chunk.
   posReport: () => import('../features/pos/reports'),
+  // Mahir 9.1 (docs/engineering/mahir-9.1-complaints-reviews-contract.md 6): complaints and reviews.
+  posFeedback: () => import('../features/pos/feedback'),
   kds: () => import('../features/kitchen-screen'),
   // RCP-1 / PRD-0 (docs/engineering/rcp-1-prd-0-contract.md 12): recipes (list, editor, approvals) and batch entry.
   recipes: () => import('../features/recipes'),
@@ -149,6 +151,9 @@ export const Screens = {
   PosZReportPage: screen('posReport', 'ZReportPage'),
   PosRegistersPage: screen('posReport', 'RegistersPage'),
   PosDayPackPage: screen('posReport', 'DayPackPage'),
+  PosComplaintsPage: screen('posFeedback', 'ComplaintsPage'),
+  PosNewComplaintPage: screen('posFeedback', 'NewComplaintPage'),
+  PosReviewsPage: screen('posFeedback', 'ReviewsPage'),
   KdsPage: screen('kds', 'KdsPage'),
   RecipesListPage: screen('recipes', 'RecipesListPage'),
   RecipeEditorPage: screen('recipes', 'RecipeEditorPage'),
@@ -204,6 +209,7 @@ const PRELOAD: [RegExp, LoaderKey][] = [
   [/^\/pos-setup/, 'posMenu'],
   [/^\/pos\/(shifts|customers|credit-approvals|billing|riders|delivery-setup|approvals)/, 'posPay'],
   [/^\/pos\/reports/, 'posReport'],
+  [/^\/pos\/(complaints|reviews)/, 'posFeedback'],
   [/^\/pos(\/|$)/, 'posOrder'],
   [/^\/kds/, 'kds'],
 ];
