@@ -41,6 +41,8 @@ const loaders = {
   posAddons: () => import('../features/pos/setup/AddonsPage'),
   posPrices: () => import('../features/pos/setup/PricesPage'),
   posPlaces: () => import('../features/pos/setup/PlacesPages'),
+  // Mahir 9.4: customer groups and levels.
+  posCustomerLabels: () => import('../features/pos/setup/CustomerLabelsPage'),
   posPreview: () => import('../features/pos/setup/PreviewPage'),
   // Mahir 3.5: Menu changes and undo.
   posMenuChanges: () => import('../features/pos/setup/MenuChangesPage'),
@@ -131,6 +133,7 @@ export const Screens = {
   PosWaitersPage: screen('posPlaces', 'PosWaitersPage'),
   PosReadyNotesPage: screen('posPlaces', 'PosReadyNotesPage'),
   PosVariantsPage: screen('posPlaces', 'PosVariantsPage'),
+  PosCustomerLabelsPage: screen('posCustomerLabels', 'PosCustomerLabelsPage'),
   PosPreviewPage: screen('posPreview', 'PosPreviewPage'),
   PosMenuChangesPage: screen('posMenuChanges', 'PosMenuChangesPage'),
   PosBulkEditPage: screen('posBulkEdit', 'PosBulkEditPage'),

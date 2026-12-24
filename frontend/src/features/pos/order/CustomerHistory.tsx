@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Badge, Button, ErrorState, LoadingState, Modal } from '../../../design-system/components';
 import { formatDate } from '../../../lib/format';
 import { getCustomerHistory } from '../api';
+import { LevelBadge } from '../customer-labels';
 import { describePosError } from '../messages';
 import { formatRs } from '../money';
 import type { CounterCustomer, CustomerHistory as History, CustomerStats, HistoryOrder } from '../types';
@@ -21,9 +22,9 @@ export function statsFigures(stats: CustomerStats): { first: string; last: strin
   };
 }
 
-/** The cart's stats row (the design's FIRST ORDER / LAST ORDER / NO OF ORDERS). */
-export function CustomerStatsRow({ stats }: { stats: CustomerStats }) {
-  const figures = statsFigures(stats);
+/** The cart's stats row (the design's FIRST ORDER / LAST ORDER / NO OF ORDERS). Mahir 9.4: with the level and group, display only. */
+export function CustomerStatsRow({ customer }: { customer: Pick<CounterCustomer, 'stats' | 'level' | 'group_name'> }) {
+  const figures = statsFigures(customer.stats);
   return (
     <div className="shrink-0 rounded-control bg-canvas-hover px-3 py-1.5" data-testid="customer-stats">
       <div className="grid grid-cols-3 text-[11.5px] leading-4 font-bold tracking-[.04em] text-ink-secondary">
@@ -36,6 +37,12 @@ export function CustomerStatsRow({ stats }: { stats: CustomerStats }) {
         <span>{figures.last}</span>
         <span>{figures.count}</span>
       </div>
+      {customer.level || customer.group_name ? (
+        <div className="mt-1 flex flex-wrap items-center gap-2 text-[13px] font-semibold text-ink" data-testid="customer-labels">
+          <LevelBadge level={customer.level} />
+          {customer.group_name ? <span className="min-w-0 break-words">{customer.group_name}</span> : null}
+        </div>
+      ) : null}
     </div>
   );
 }

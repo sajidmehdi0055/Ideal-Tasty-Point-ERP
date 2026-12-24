@@ -643,7 +643,21 @@ export interface CustomerRow extends Partial<CustomerProfile> {
   blacklisted_by?: string | null;
   blacklisted_by_name?: string | null;
   blacklisted_at?: string | null;
+  /** Mahir 9.4 (6): the active group. `level` and `figures` only with `figures=true`; `spend` only for `customer.credit.manage`. */
+  group?: { id: string; name: string } | null;
+  level?: ({ id: string; held_until?: string } & CustomerLevelLabel) | null; // held_until: one customer (GET /:id)
+  figures?: CustomerFigures;
 }
+
+// --- Mahir 9.4: customer groups and levels (mahir-9.4-groups-levels-contract.md 6) ----------------------
+export type CustomerLevelColour = 'AMBER' | 'GREY' | 'BLUE' | 'GREEN';
+export interface CustomerLevelLabel { name: string; colour: CustomerLevelColour }
+export interface CustomerFigures { order_count: number; last_order_at: string | null; spend?: Money }
+/** GET /api/pos/customer-labels: the active ones, for filters and the form. */
+export interface CustomerLabels { groups: { id: string; name: string }[]; levels: ({ id: string } & CustomerLevelLabel)[] }
+export interface CustomerGroupRow extends SetupRow { customer_count: number }
+export interface CustomerLevelInput extends CustomerLevelLabel { rank: number; min_spend: Money; min_orders: number; window_days: number; hold_days: number }
+export interface CustomerLevelRow extends CustomerLevelInput { id: string; active: boolean; customer_count: number }
 
 // --- Mahir 1.2: customer record and address book (mahir-1.2-customer-address-contract.md 3) -------------
 export type CustomerType = 'INDIVIDUAL' | 'BUSINESS';
@@ -671,6 +685,9 @@ export interface CounterCustomer extends CustomerProfile {
   blacklist_reason?: string | null;
   blacklisted_by_name?: string | null;
   blacklisted_at?: string | null;
+  /** Mahir 9.4: display only (absent from an older server). */
+  group_name?: string | null;
+  level?: CustomerLevelLabel | null;
 }
 /** A2 body (strict: no credit_allowed / credit_limit / active). */
 export interface CounterCustomerInput extends Partial<CustomerProfile> {

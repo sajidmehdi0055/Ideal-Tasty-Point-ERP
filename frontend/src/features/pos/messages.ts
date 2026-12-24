@@ -97,6 +97,18 @@ export const READY_NOTE_TEXT: Record<string, string> = {
   DUPLICATE_READY_NOTE_NAME: 'Yeh note pehle se list mein hai.',
 };
 
+/** Mahir 9.4 (mahir-9.4-groups-levels-contract.md 6): customer groups and levels. */
+const CUSTOMER_LABEL_TEXT: Record<string, string> = {
+  CUSTOMER_GROUP_NOT_FOUND: 'Group nahi mila; page dobara kholein.',
+  CUSTOMER_LEVEL_NOT_FOUND: 'Level nahi mila; page dobara kholein.',
+  CUSTOMER_GROUP_INVALID: 'Yeh group nahi mila ya band hai; doosra group chunein.',
+  CUSTOMER_LEVEL_INVALID: 'Yeh level nahi mila ya band hai; doosra level chunein.',
+  DUPLICATE_CUSTOMER_GROUP_NAME: 'Is naam ka group pehle se hai (shayad band ho; usay chalu karein).',
+  DUPLICATE_CUSTOMER_LEVEL_NAME: 'Is naam ka level pehle se hai (shayad band ho; usay chalu karein).',
+  DUPLICATE_CUSTOMER_LEVEL_RANK: 'Is tarteeb par pehle se aik level hai; doosra number likhein.',
+  CUSTOMER_LEVEL_LIMIT: 'Aik waqt mein zyada se zyada 10 level chalu ho sakte hain; pehle koi level band karein.',
+};
+
 /** Mahir 1.5 (5.5): a kitchen or bill remark longer than 140 characters or with refused characters. */
 export const REMARK_TEXT_MESSAGE = 'Remarks 140 huroof tak, aik line mein.';
 /** Mahir 1.5 (F-4): a ready note that would make the remark longer than 140 characters. */
@@ -274,6 +286,8 @@ export function describePosError(error: unknown): string {
   if (error.code === 'VALIDATION_ERROR' && error.issues?.[0]?.path.includes('covers')) return `${COVERS_RANGE_MESSAGE} ${suffix}`;
   const readyNote = READY_NOTE_TEXT[error.code];
   if (readyNote) return `${readyNote} ${suffix}`;
+  const customerLabel = CUSTOMER_LABEL_TEXT[error.code];
+  if (customerLabel) return `${customerLabel} ${suffix}`;
   // Mahir 1.11 (contract 5): the blacklist, planned rider and correction codes (block at the end of this file).
   const customerDelivery = describeCustomerDeliveryCode(error);
   if (customerDelivery) return `${customerDelivery} ${suffix}`;

@@ -65,6 +65,8 @@ export const REQUIRES: Record<PermissionCode, PermissionCode[]> = {
   'pos.credit.approve': ['customer.view'],
   'customer.credit.manage': ['customer.view'],
   'customer.credit.collect': ['customer.view', 'pos.shift.own'],
+  // Mahir 9.4 (docs/engineering/mahir-9.4-groups-levels-contract.md 5).
+  'customer.export': ['customer.credit.manage'],
   // POS-4 (docs/engineering/pos-4-contract.md 4.1).
   'pos.rider.view': ['pos.order.view'],
   'pos.rider.manage': ['pos.rider.view'],
@@ -180,6 +182,8 @@ export const PERMISSION_CATALOG: CatalogEntry[] = [
   entry('Customers and credit', 'customer.view', 'Find customers; see their outstanding, limit and ledger'),
   entry('Customers and credit', 'customer.credit.manage', 'Add and edit customers, credit allowed and limit, enter the opening balance, approve or remove a blacklist'),
   entry('Customers and credit', 'customer.credit.collect', "Receive a credit customer's payment at the counter (into my own shift)"),
+  // Mahir 9.4 (contract 5): seeded to no role.
+  entry('Customers and credit', 'customer.export', 'Take out the customer list as a file, with every phone number'),
   // POS-5 (pos-5-contract 4.1): "POS approvals" after "Customers and credit".
   entry('POS approvals', 'pos.discount.request', 'Ask for a discount on an unpaid order (an Owner or Manager approves)'),
   entry('POS approvals', 'pos.discount.approve', 'Give a discount directly (with a reason) and approve or reject discount requests'),
@@ -213,6 +217,11 @@ export const PERMISSION_CATALOG: CatalogEntry[] = [
 
 export const ALL_CODES: PermissionCode[] = PERMISSION_CATALOG.map(item => item.code);
 export const GRANTABLE_CODES: PermissionCode[] = PERMISSION_CATALOG.filter(item => !item.owner_only).map(item => item.code);
+
+/** Mahir 9.4 (contract 5): grantable, but no role starts with it, also not the Manager. */
+export const UNSEEDED_CODES: PermissionCode[] = ['customer.export'];
+/** Manager starting values. */
+export const MANAGER_CODES: PermissionCode[] = GRANTABLE_CODES.filter(code => !UNSEEDED_CODES.includes(code));
 
 /** ADR-0019 D-02 Kitchen starting values (migrations 202612090020 + 202612090050), RCP-1 4.1 adds production.batch.view only (m-1). */
 export const KITCHEN_CODES: PermissionCode[] = [
@@ -253,10 +262,10 @@ export const ACCOUNTANT_CODES: PermissionCode[] = [
 /** POS-2 4.1 Department screen (STATION) starting values: only kds.* codes, ever (4.3). */
 export const STATION_CODES: PermissionCode[] = ['kds.ticket.view', 'kds.ticket.ready'];
 
-/** Starting values: Owner everything, Manager every grantable code, Store Keeper, Kitchen, Cashier, Accountant and Station their lists. */
+/** Starting values: Owner everything, Manager every grantable code but UNSEEDED_CODES, Store Keeper, Kitchen, Cashier, Accountant and Station their lists. */
 export function defaultPermissions(role: Role): PermissionCode[] {
   if (role === 'OWNER') return [...ALL_CODES];
-  if (role === 'MANAGER') return [...GRANTABLE_CODES];
+  if (role === 'MANAGER') return [...MANAGER_CODES];
   if (role === 'KITCHEN') return [...KITCHEN_CODES];
   if (role === 'STORE_KEEPER') return [...STORE_KEEPER_CODES];
   if (role === 'CASHIER') return [...CASHIER_CODES];

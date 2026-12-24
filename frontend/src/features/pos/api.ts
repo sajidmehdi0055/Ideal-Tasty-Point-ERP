@@ -77,8 +77,12 @@ import type {
   CounterCustomerInput,
   CustomerAddress,
   CustomerDetail,
+  CustomerGroupRow,
   CustomerHistory,
   CustomerInput,
+  CustomerLabels,
+  CustomerLevelInput,
+  CustomerLevelRow,
   CustomerPatch,
   CustomerRow,
   LedgerEntry,
@@ -562,12 +566,20 @@ export async function listShifts(query: ShiftListQuery): Promise<PageResult<Shif
 }
 
 // --- Customers (6.8) -------------------------------------------------------
+export type CustomerWho = 'NOT_SEEN_30' | 'NEW_THIS_MONTH';
+export type CustomerSort = 'name' | 'spend' | 'orders';
 export interface CustomerListQuery {
   search?: string | undefined;
   credit_allowed?: boolean | undefined;
   active?: boolean | undefined;
   /** Mahir 1.11 (B1): only blacklisted customers. */
   blacklisted?: boolean | undefined;
+  /** Mahir 9.4 (6): group, level and figures on the row; an id or `none`; `spend` needs `customer.credit.manage`. */
+  figures?: boolean | undefined;
+  group?: string | undefined;
+  level?: string | undefined;
+  who?: CustomerWho | undefined;
+  sort?: CustomerSort | undefined;
   limit?: number | undefined;
   cursor?: string | null | undefined;
 }
@@ -587,6 +599,35 @@ export function createCustomer(body: CustomerInput): Promise<CustomerRow> {
 }
 export function updateCustomer(customerId: string, body: CustomerPatch): Promise<CustomerRow> {
   return apiClient.patch<CustomerRow>(`/api/pos/customers/${id(customerId)}`, body);
+}
+// --- Mahir 9.4: groups and levels (mahir-9.4-groups-levels-contract.md 6) ---------------------------------
+export function downloadCustomersCsv(query: Omit<CustomerListQuery, 'figures' | 'limit' | 'cursor'>) {
+  return downloadCsv(`/api/pos/customers.csv${queryString({ ...query })}`, 'customers.csv');
+}
+export function getCustomerLabels(): Promise<CustomerLabels> {
+  return apiClient.get<CustomerLabels>('/api/pos/customer-labels');
+}
+/** The group of 1 to 200 customers, or none; all or nothing. */
+export function setCustomersGroup(customerIds: string[], groupId: string | null): Promise<{ changed: number }> {
+  return apiClient.post<{ changed: number }>('/api/pos/customers/group', { customer_ids: customerIds, group_id: groupId });
+}
+export function listCustomerGroups(query: ListQuery): Promise<PageResult<CustomerGroupRow>> {
+  return page<CustomerGroupRow>('/api/pos/customer-groups', { ...query });
+}
+export function createCustomerGroup(body: SetupInput): Promise<CustomerGroupRow> {
+  return apiClient.post<CustomerGroupRow>('/api/pos/customer-groups', body);
+}
+export function updateCustomerGroup(groupId: string, body: SetupPatch): Promise<CustomerGroupRow> {
+  return apiClient.patch<CustomerGroupRow>(`/api/pos/customer-groups/${id(groupId)}`, body);
+}
+export function listCustomerLevels(query: ListQuery): Promise<PageResult<CustomerLevelRow>> {
+  return page<CustomerLevelRow>('/api/pos/customer-levels', { ...query });
+}
+export function createCustomerLevel(body: CustomerLevelInput): Promise<CustomerLevelRow> {
+  return apiClient.post<CustomerLevelRow>('/api/pos/customer-levels', body);
+}
+export function updateCustomerLevel(levelId: string, body: Partial<CustomerLevelInput> & { active?: boolean }): Promise<CustomerLevelRow> {
+  return apiClient.patch<CustomerLevelRow>(`/api/pos/customer-levels/${id(levelId)}`, body);
 }
 // --- Mahir 1.2: Counter customer lookup, quick add, address book, history (contract 3, A1–A6) ---------
 export async function lookupCustomers(q: string, limit = 8): Promise<CounterCustomer[]> {
