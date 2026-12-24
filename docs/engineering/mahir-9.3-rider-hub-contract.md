@@ -21,7 +21,7 @@ One page `/pos/rider-hub`, menu "Rider hub" in POS right after Riders, needs `po
 - **R-2** Rider now: LATE, OUT, BACK as the Dispatcher; an active rider with no hand-over today: "Aaj koi chakkar nahi". "Dukaan par" is a rider BACK; since = his latest `back_at`. We have no rider check-in, so nothing claims he is on duty.
 - **R-3** Pohnche = hand-overs with status SETTLED, or OUT and marked Delivered. On the Karkardagi tab only SETTLED, because on time is known only then.
 - **R-4** On time = `settled_at <= due_at` (the area's return time, the rule of the late alert). Late = the rest. % = on time / settled, one decimal; none settled: "—".
-- **R-5** Round trip = `handed_at` to `settled_at` per SETTLED hand-over, averaged, whole minutes rounded down, as `avg_round_trip_minutes`.
+- **R-5** Round trip = `handed_at` to `settled_at` per SETTLED hand-over, averaged, rounded to the nearest minute: the Dispatcher's `avg_round_trip_minutes`, so both screens agree.
 - **R-6** Wapas aaye = hand-over status CANCELLED. The software has no other "returned" record; the tab says so in one line.
 - **R-7** A trip = one rider slip. Back = the latest `back_at`, once none of its orders is OUT; else "bahar hai". Late trip = any of its orders late.
 - **R-8** Periods are business days (as the sales reports), by the hand-over's business day; at most 92 days.
@@ -54,7 +54,7 @@ Hand-over, receipt, Delivered, write-off, debt, Dispatcher, Riders page, day clo
 
 ## 6. Build notes
 
-- **Rounding (R-5).** The contract says "rounded down, as `avg_round_trip_minutes`", but the Dispatcher's figure of that name rounds to the nearest minute. The new performance read rounds down as written; the Abhi tab shows the Dispatcher's own figure, and its "Ausat chakkar" tile rounds the same way so that it agrees with the rows under it. The two tabs can therefore differ by one minute for the same rider and day.
+- **Rounding (R-5).** First built rounded down, as this contract then said; the Master corrected both to the Dispatcher's nearest minute.
 - **Waiting list.** `/orders/handover-candidates` needs `pos.delivery.handover` (no permission was changed). Someone with only `pos.rider.view` sees "—" in the tile and one line in place of the list, and no request is made. An order that is Done without a Ready time counts from Done. The read answers at most 50 orders; the tile then says "50+".
 - **Late on Abhi** also starts when the due time passes between two reads (same rule, server's clock), so a rider turns red without a reload.
 - **No open day:** the Dispatcher read answers the newest day; Abhi and the trips of a rider then name that day instead of "aaj".

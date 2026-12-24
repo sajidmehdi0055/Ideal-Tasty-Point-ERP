@@ -115,14 +115,16 @@ describe('performance (AC-3)', () => {
     ] });
   });
 
-  it('the period is the hand-over\'s business day; the average is rounded down', async () => {
+  it('the period is the hand-over\'s business day; the average is rounded to the nearest minute, as on the Dispatcher', async () => {
     const imran = { rider_id: riders.imran, name: names.imran, active: true, settled: 1, on_time: 1, late: 0, on_time_percent: '100.0', returned: 0, avg_round_trip_minutes: 30 };
     expect((await performance(yesterday, yesterday)).riders).toEqual([imran]);
     expect((await performance(yesterday, today)).riders.map((x: Json) => x.rider_id)).toEqual([riders.imran, riders.asif, riders.formula]);
     expect((await performance(addDays(today, -40), addDays(today, -30))).riders).toEqual([]);
     const one = (await h.admin.query(`SELECT id FROM pos_rider_handover WHERE rider_id = $1 AND status = 'SETTLED'`, [riders.imran])).rows[0].id as string;
-    await settledAfter(one, 30 * 60 + 59);
-    expect((await performance(yesterday, yesterday)).riders[0].avg_round_trip_minutes).toBe(30);
+    for (const [seconds, minutes] of [[30 * 60 + 29, 30], [30 * 60 + 30, 31]] as const) {
+      await settledAfter(one, seconds);
+      expect((await performance(yesterday, yesterday)).riders[0].avg_round_trip_minutes).toBe(minutes);
+    }
   });
 
   it('CSV: the same rows, a formula name guarded', async () => {

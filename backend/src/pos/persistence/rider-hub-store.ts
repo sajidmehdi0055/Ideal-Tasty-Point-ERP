@@ -22,7 +22,7 @@ export async function readRiderPerformance(db: Db, branchId: string, { from, to 
     text: `SELECT h.rider_id, r.name, r.active, (count(*) FILTER (WHERE h.status = 'SETTLED'))::int AS settled,
                   (count(*) FILTER (WHERE h.status = 'SETTLED' AND h.settled_at <= h.due_at))::int AS on_time,
                   (count(*) FILTER (WHERE h.status = 'CANCELLED'))::int AS returned,
-                  floor(avg(extract(epoch FROM h.settled_at - sl.handed_at)) FILTER (WHERE h.status = 'SETTLED') / 60)::int AS avg_round_trip_minutes
+                  round(avg(extract(epoch FROM h.settled_at - sl.handed_at)) FILTER (WHERE h.status = 'SETTLED') / 60)::int AS avg_round_trip_minutes
            ${IN_PERIOD}
            WHERE ${WHERE_PERIOD} AND h.status IN ('SETTLED', 'CANCELLED')
            GROUP BY h.rider_id, r.name, r.active`,

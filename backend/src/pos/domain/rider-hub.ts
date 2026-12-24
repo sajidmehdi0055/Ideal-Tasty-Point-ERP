@@ -16,7 +16,7 @@ export type RiderHubQuery = z.infer<typeof riderHubQuerySchema>;
 /** The hand-overs of one rider: settled = on_time + late (R-3, R-4), returned = CANCELLED (R-6). */
 export interface RiderCounts {
   rider_id: string; name: string; active: boolean; settled: number; on_time: number; returned: number;
-  /** R-5: whole minutes, rounded down; null when none is settled. */
+  /** R-5: whole minutes, rounded to the nearest as on the Dispatcher; null when none is settled. */
   avg_round_trip_minutes: number | null;
 }
 export interface RiderPerformance extends RiderCounts {
