@@ -122,12 +122,15 @@ export const reviewResolvedFacts = z.object({
 /**
  * Mahir 4.1 (contract 5.6, D-11): an item's store total crossed below its alert level. No quantity, no
  * level (as `stock.went_negative`): the Reorder list shows them to people allowed to see stock.
+ * Mahir 6.9 (4a): a kitchen's own stock crossed its own alert level; both kitchen keys or neither.
  */
 export const belowAlertFacts = z.object({
   item_id: id,
   item_code: z.string().min(1).max(40),
   item_name: name,
-}).strict();
+  kitchen_id: id.optional(),
+  kitchen_name: name.optional(),
+}).strict().refine(facts => (facts.kitchen_id === undefined) === (facts.kitchen_name === undefined), 'kitchen_id and kitchen_name go together');
 
 /** Every Inventory event type with its record type and fact schema. */
 export const INVENTORY_EVENTS = {

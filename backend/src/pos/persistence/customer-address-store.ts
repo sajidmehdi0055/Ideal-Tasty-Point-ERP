@@ -11,8 +11,9 @@ import type { CounterCustomer, CustomerAddress, CustomerHistory, CustomerOrderSt
 import type { ApprovalRequest, ApprovalRequestRef } from '../domain/approval-types.js';
 import { insertApprovalRequest } from './approval-request-write.js';
 import { lockCustomer } from './bill-write.js';
+import { readLevelsOf, STATS_JSON } from './customer-figures-sql.js';
 import {
-  blacklistApprovalPending, customerNotFound, customerSearch, insertCustomer, mapPhoneRace, pendingBlacklistRequest, PROFILE_COLUMNS, setBlacklist,
+  ACTIVE_GROUP, blacklistApprovalPending, customerNotFound, customerSearch, insertCustomer, mapPhoneRace, pendingBlacklistRequest, PROFILE_COLUMNS, setBlacklist,
   type BlacklistTarget,
 } from './customer-store.js';
 import { shareOpenDay } from './pos5-common.js';
@@ -40,22 +41,26 @@ const ADDRESS_JSON = `jsonb_build_object('id', a.id, 'label', a.label, 'address_
   'created_at', ${ts('a.created_at')})`;
 const ADDRESS_SELECT = `SELECT ${ADDRESS_JSON} AS address FROM pos_customer_address a LEFT JOIN pos_delivery_area d ON d.id = a.delivery_area_id`;
 
-/** Orders of a customer without those cancelled whole (Q-3 default): first, last, count. */
-const STATS_JSON = `(SELECT jsonb_build_object('first_order_at', ${ts('min(o.created_at)')}, 'last_order_at', ${ts('max(o.created_at)')},
-    'order_count', count(*))
-  FROM pos_order o WHERE o.customer_id = c.id
-    AND NOT EXISTS (SELECT 1 FROM pos_cancellation x WHERE x.order_id = o.id AND x.scope = 'ORDER'))`;
-
 const COUNTER_CUSTOMER_SELECT = `SELECT c.id, c.name, c.phone, c.note, c.active, ${PROFILE_COLUMNS},
   COALESCE((SELECT jsonb_agg(${ADDRESS_JSON} ORDER BY a.created_at, a.id) FROM pos_customer_address a
             LEFT JOIN pos_delivery_area d ON d.id = a.delivery_area_id WHERE a.customer_id = c.id AND a.active), '[]'::jsonb) AS addresses,
-  ${STATS_JSON} AS stats
+  ${STATS_JSON} AS stats, ${ACTIVE_GROUP} ->> 'name' AS group_name
 FROM pos_customer c`;
 
+/** Mahir 9.4: the level each of these customers holds now (name and colour; the Counter needs no more). */
+async function withLevels(db: Db, branchId: string, rows: Omit<CounterCustomer, 'level'>[]): Promise<CounterCustomer[]> {
+  const levels = await readLevelsOf(db, branchId, rows.map(row => row.id));
+  return rows.map(row => {
+    const level = levels.get(row.id);
+    return { ...row, level: level ? { name: level.name, colour: level.colour } : null };
+  });
+}
+
 export async function readCounterCustomer(db: Db, branchId: string, id: string): Promise<CounterCustomer | null> {
-  return (await db.query<CounterCustomer>({
-    name: 'mahir12-counter-customer', text: `${COUNTER_CUSTOMER_SELECT} WHERE c.id = $1 AND c.branch_id = $2`, values: [id, branchId],
-  })).rows[0] ?? null;
+  const rows = (await db.query<Omit<CounterCustomer, 'level'>>({
+    name: 'mahir94-counter-customer', text: `${COUNTER_CUSTOMER_SELECT} WHERE c.id = $1 AND c.branch_id = $2`, values: [id, branchId],
+  })).rows;
+  return (await withLevels(db, branchId, rows))[0] ?? null;
 }
 
 const LOOKUP_SEARCH = customerSearch(null, 2).where;
@@ -63,14 +68,16 @@ const LOOKUP_SEARCH = customerSearch(null, 2).where;
 /** A1: active customers by phone / alternate phone or name; an exact phone match first, then by name. */
 export async function lookupCustomers(pool: Pool, branchId: string, query: CustomerLookupQuery): Promise<{ items: CounterCustomer[] }> {
   const search = customerSearch(query.q, 2);
-  const items = (await readerFor(pool).query<CounterCustomer>({
-    name: 'mahir12-customer-lookup',
+  // Three small reads (no transaction, far below the cost where JIT starts): the search box waits for this answer.
+  const db = readerFor(pool);
+  const items = await withLevels(db, branchId, (await db.query<Omit<CounterCustomer, 'level'>>({
+    name: 'mahir94-customer-lookup',
     text: `${COUNTER_CUSTOMER_SELECT}
            WHERE c.branch_id = $1 AND c.active AND ${LOOKUP_SEARCH}
            ORDER BY ($3::text <> '' AND (c.phone_key = pos_phone_key($2) OR c.alt_phone_key = pos_phone_key($2))) DESC, lower(c.name), c.id
            LIMIT $6`,
     values: [branchId, ...search.values, query.limit],
-  })).rows;
+  })).rows);
   return { items };
 }
 

@@ -44,7 +44,7 @@ import {
   markDoneInTransaction, openTicketsOf, orderTypeOff, reverseTakenBackLines, waiterInactive, withVersions, type CreatedOrder,
 } from './order-write.js';
 import {
-  DAY_SELECT, ORDER_ROW_FROM, ORDER_ROW_SELECT, readBoardCards, readCards, readDay, readLateAfterMinutes, readOpenDay, readOrder, readOrderSettings,
+  DAY_SELECT, ORDER_ROW_FROM, ORDER_ROW_SELECT, readBoardCards, readCards, readDay, readLateAfterMinutes, readOpenDay, readOrder, readOrderSettings, readSettings,
   readOrderCards, readOrderRow, toOrderRow, ts, type Db, type OrderRowDb,
 } from './order-sql.js';
 
@@ -595,25 +595,27 @@ export class PgPosOrderRepository implements PosOrderRepository {
     });
   }
 
+  /** Mahir 8.5 (contract 3): the three keys, for the setting screen. */
+  getSettings(auth: AuthContext): Promise<OrderSettings> {
+    return readSettings(readerFor(this.pool), auth.branchId);
+  }
+
   /** POS-2 (6.10) + Mahir 1.3 (6.3): the row locked, the changed keys written and audited (before / after: those keys only). */
   async updateSettings(input: SettingsInput, auth: AuthContext): Promise<OrderSettings> {
     return withRetriedTransaction(this.pool, async client => {
-      const row = (await client.query<OrderSettings>({
-        name: 'mahir13-lock-setting', text: 'SELECT late_after_minutes, car_service_enabled FROM pos_setting WHERE branch_id = $1 FOR UPDATE',
-        values: [auth.branchId],
-      })).rows[0];
-      const before: OrderSettings = row ?? { late_after_minutes: 15, car_service_enabled: false };
+      const before = await readSettings(client, auth.branchId, true);
       const after: OrderSettings = {
         late_after_minutes: input.late_after_minutes ?? before.late_after_minutes, car_service_enabled: input.car_service_enabled ?? before.car_service_enabled,
+        delivery_limit_minutes: input.delivery_limit_minutes ?? before.delivery_limit_minutes,
       };
-      const changed = (['late_after_minutes', 'car_service_enabled'] as const).filter(field => after[field] !== before[field]);
+      const changed = (['late_after_minutes', 'car_service_enabled', 'delivery_limit_minutes'] as const).filter(field => after[field] !== before[field]);
       if (changed.length === 0) return after;
       await client.query({
         name: 'mahir13-upsert-setting',
-        text: `INSERT INTO pos_setting AS s (branch_id, late_after_minutes, car_service_enabled, updated_by) VALUES ($1, $2, $3, $4)
-               ON CONFLICT (branch_id) DO UPDATE SET late_after_minutes = EXCLUDED.late_after_minutes,
-                 car_service_enabled = EXCLUDED.car_service_enabled, updated_by = EXCLUDED.updated_by`,
-        values: [auth.branchId, after.late_after_minutes, after.car_service_enabled, auth.userId],
+        text: `INSERT INTO pos_setting AS s (branch_id, late_after_minutes, car_service_enabled, delivery_limit_minutes, updated_by) VALUES ($1, $2, $3, $4, $5)
+               ON CONFLICT (branch_id) DO UPDATE SET late_after_minutes = EXCLUDED.late_after_minutes, car_service_enabled = EXCLUDED.car_service_enabled,
+                 delivery_limit_minutes = EXCLUDED.delivery_limit_minutes, updated_by = EXCLUDED.updated_by`,
+        values: [auth.branchId, after.late_after_minutes, after.car_service_enabled, after.delivery_limit_minutes, auth.userId],
       });
       const pick = (settings: OrderSettings) => Object.fromEntries(changed.map(field => [field, settings[field]]));
       await appendOrderAudit(client, auth, { entityType: 'SETTING', entityId: null, action: 'UPDATE', before: pick(before), after: pick(after) });

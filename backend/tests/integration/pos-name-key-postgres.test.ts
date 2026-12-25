@@ -125,8 +125,8 @@ describe('look-alike names already in the database (MINOR-5)', () => {
     await runAuthoritativeMigrate(connectionString, h.schema);
     // The eight POS-1 name indexes, since POS-3 pos_payment_method_name_key_unique, since POS-4 the area and rider ones (16 item 6),
     // since Mahir 1.4 the waiter one, since Mahir 1.5 the ready-note one, since Mahir 3.1 the variant one,
-    // since Mahir 1.10 the expense-head one, since Mahir 3.6b the price-group one, since Mahir 9.2 the hall one.
-    expect(await indexes()).toBe(17);
+    // since Mahir 1.10 the expense-head one, since Mahir 3.6b the price-group one, since Mahir 9.2 the hall one, since Mahir 9.4 the customer group and level ones.
+    expect(await indexes()).toBe(19);
     expect(grill.name).toBe(base);
   }, 120_000);
 });

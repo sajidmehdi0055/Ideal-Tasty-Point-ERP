@@ -11,6 +11,7 @@ import { formatMoney } from '../../pos/money';
 import { A4Print } from '../../pos/reports/DayReportPage';
 import { ToolbarSelect } from '../components/ToolbarSelect';
 import { describeStockError } from '../format';
+import { DEMAND_SHEET_PATH, LOW_STOCK_PATH } from './paths';
 import { PERIODS, type PeriodState } from './periods';
 
 export const REPORTS_PATH = '/stock/reports';
@@ -38,6 +39,9 @@ export const REPORT_PERMISSIONS: Record<string, PermissionCode[]> = {
   [PURCHASE_REPORTS_PATH]: ['receipt.view', 'purchase.view'],
   [FOOD_COST_PATH]: ['item.cost.view'],
   [FOOD_COST_TARGETS_PATH]: ['item.cost.view'],
+  /** Mahir 6.9 (contract 5): the sheet as the Reorder list. */
+  [LOW_STOCK_PATH]: ['stock.view'],
+  [DEMAND_SHEET_PATH]: ['stock.view', 'po.view'],
 };
 
 export function useCanOpenReport(): (path: string) => boolean {
@@ -58,6 +62,8 @@ const TABS: { to: string; label: string; also?: string[] }[] = [
   { to: WHERE_USED_PATH, label: 'Recipe mein kahan' },
   { to: PURCHASE_REPORTS_PATH, label: 'Purchase reports' },
   { to: FOOD_COST_PATH, label: 'Food cost' },
+  { to: LOW_STOCK_PATH, label: 'Low stock' },
+  { to: DEMAND_SHEET_PATH, label: 'Purchase demand sheet' },
 ];
 
 /** The report tabs on top of every stock report page; only the ones the user may open. */
@@ -99,9 +105,17 @@ export function describeReportError(error: unknown): string {
 
 interface ReportActionsProps {
   disabled: boolean;
+  /** Mahir 6.9: nothing chosen for the paper (the CSV has every row). */
+  printDisabled?: boolean;
   download: () => Promise<{ blob: Blob; filename: string }>;
   /** The printed page: heading, one line about the filters, the table. Absent: CSV only (Mahir 4.5 transfers, pending). */
-  print?: { title: string; about: string; table: ReactNode };
+  print?: {
+    title: string;
+    about: string;
+    table: ReactNode;
+    /** Mahir 6.9: a paper with its own heading (title and about are then not printed). */
+    page?: ((printedAt: string) => ReactNode) | undefined;
+  };
   /** The screen's own error texts (default: the stock reports'). */
   describe?: (error: unknown) => string;
 }
@@ -110,7 +124,7 @@ interface ReportActionsProps {
 export { useCsvDownload };
 
 /** CSV (Excel) and Print / PDF (the browser's print, PKQ-130) of a report. */
-export function ReportActions({ disabled, download, print, describe = describeReportError }: ReportActionsProps) {
+export function ReportActions({ disabled, printDisabled = false, download, print, describe = describeReportError }: ReportActionsProps) {
   const { downloading, exportCsv } = useCsvDownload(download, describe);
   const [printedAt, setPrintedAt] = useState<string | null>(null);
   const donePrinting = useCallback(() => setPrintedAt(null), []);
@@ -121,17 +135,23 @@ export function ReportActions({ disabled, download, print, describe = describeRe
         <DownloadIcon className="h-4 w-4" /> CSV (Excel)
       </Button>
       {print ? (
-        <Button variant="secondary" size="sm" onClick={() => setPrintedAt(new Date().toISOString())} disabled={disabled}>
+        <Button variant="secondary" size="sm" onClick={() => setPrintedAt(new Date().toISOString())} disabled={disabled || printDisabled}>
           <PrinterIcon className="h-4 w-4" /> Print / PDF
         </Button>
       ) : null}
       {print && printedAt ? (
         <A4Print onDone={donePrinting}>
-          <h1 style={{ fontSize: '14px', fontWeight: 800 }}>{print.title}</h1>
-          <p>
-            {print.about} · printed {formatDateTime(printedAt)}
-          </p>
-          {print.table}
+          {print.page ? (
+            print.page(printedAt)
+          ) : (
+            <>
+              <h1 style={{ fontSize: '14px', fontWeight: 800 }}>{print.title}</h1>
+              <p>
+                {print.about} · printed {formatDateTime(printedAt)}
+              </p>
+              {print.table}
+            </>
+          )}
         </A4Print>
       ) : null}
     </div>
@@ -141,17 +161,21 @@ export function ReportActions({ disabled, download, print, describe = describeRe
 export interface PrintColumn<Row> {
   label: string;
   numeric?: boolean;
+  /** A fixed width, e.g. for a column filled in by hand. */
+  width?: string;
   text: (row: Row) => string;
 }
 
-export function PrintTable<Row>({ label, columns, rows, total }: { label: string; columns: PrintColumn<Row>[]; rows: Row[]; total?: string[] | undefined }) {
+/** `grid`: lines around every cell and a larger text, for a paper that is written on. */
+export function PrintTable<Row>({ label, columns, rows, total, grid = false }: { label: string; columns: PrintColumn<Row>[]; rows: Row[]; total?: string[] | undefined; grid?: boolean }) {
+  const cell = grid ? { border: '1px solid #444', padding: '6px 8px' } : { padding: '2px 4px' };
   const align = (column: PrintColumn<Row>) => (column.numeric ? 'right' : 'left') as 'right' | 'left';
   return (
-    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '10px' }} aria-label={label}>
+    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: grid ? '12px' : '10px' }} aria-label={label}>
       <thead>
         <tr>
           {columns.map(column => (
-            <th key={column.label} style={{ textAlign: align(column), borderBottom: '1px solid #000', padding: '2px 4px' }}>
+            <th key={column.label} style={{ textAlign: align(column), borderBottom: '1px solid #000', ...cell, ...(column.width ? { width: column.width } : {}) }}>
               {column.label}
             </th>
           ))}
@@ -159,9 +183,9 @@ export function PrintTable<Row>({ label, columns, rows, total }: { label: string
       </thead>
       <tbody>
         {rows.map((row, index) => (
-          <tr key={index}>
+          <tr key={index} style={grid ? { breakInside: 'avoid' } : undefined}>
             {columns.map(column => (
-              <td key={column.label} style={{ textAlign: align(column), padding: '2px 4px' }}>
+              <td key={column.label} style={{ textAlign: align(column), ...cell }}>
                 {column.text(row)}
               </td>
             ))}

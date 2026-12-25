@@ -37,6 +37,26 @@ export interface PurchaseOrderHeaderRow {
 
 type Queryable = Pool | PoolClient;
 
+/** What was received of purchase_order_line l (ADR-0010 D-04), in packs: r.received. The single definition. */
+const RECEIVED_PACKS = `CROSS JOIN LATERAL (SELECT COALESCE(sum(grl.pack_quantity), 0)::numeric AS received
+                         FROM goods_receipt_line grl WHERE grl.purchase_order_line_id = l.id) r`;
+/** What is still to come of the line, in packs; never below zero (received more than ordered). */
+const PENDING_PACKS = 'greatest(l.ordered_quantity - r.received, 0)';
+
+/**
+ * Mahir 6.9 D-4 "Order mein": what is still to come per item in its base unit, over the current lines of the branch's
+ * open orders. `branch` is a SQL parameter. Columns: item_id, quantity.
+ */
+export function onOrderSql(branch: string): string {
+  return `SELECT l.item_id, round(sum(${PENDING_PACKS} * pv.conversion_factor), 6) AS quantity
+    FROM purchase_order po
+    JOIN purchase_order_line l ON l.purchase_order_id = po.id AND l.revision = po.revision
+    JOIN pack_variant pv ON pv.id = l.pack_variant_id
+    ${RECEIVED_PACKS}
+    WHERE po.branch_id = ${branch} AND po.status IN ('ISSUED', 'PARTIALLY_RECEIVED')
+    GROUP BY l.item_id`;
+}
+
 /** Header in the caller's branch; `forUpdate` serialises edits, cancel/close and receipts (ADR-0010 D-05). */
 export async function selectPurchaseOrderHeader(
   client: Queryable, id: string, branchId: string, forUpdate: boolean,
@@ -53,11 +73,10 @@ export async function loadPurchaseOrderDetail(client: Queryable, header: Purchas
   const lines = await client.query<PurchaseOrderLine>(
     `SELECT l.id, l.line_no, l.item_id, l.brand_id, l.pack_variant_id, l.ordered_quantity, l.rate,
             round(r.received, 6)::text AS received_quantity,
-            round(greatest(l.ordered_quantity - r.received, 0), 6)::text AS pending_quantity,
+            round(${PENDING_PACKS}, 6)::text AS pending_quantity,
             round(greatest(r.received - l.ordered_quantity, 0), 6)::text AS excess_quantity
      FROM purchase_order_line l
-     CROSS JOIN LATERAL (SELECT COALESCE(sum(grl.pack_quantity), 0)::numeric AS received
-                         FROM goods_receipt_line grl WHERE grl.purchase_order_line_id = l.id) r
+     ${RECEIVED_PACKS}
      WHERE l.purchase_order_id = $1 AND l.revision = $2
      ORDER BY l.line_no`,
     [header.id, header.revision],
@@ -120,8 +139,7 @@ export async function refreshPurchaseOrderAfterReceipt(
   const complete = await client.query<{ complete: boolean }>(
     `SELECT COALESCE(bool_and(r.received >= l.ordered_quantity), false) AS complete
      FROM purchase_order_line l
-     CROSS JOIN LATERAL (SELECT COALESCE(sum(grl.pack_quantity), 0) AS received
-                         FROM goods_receipt_line grl WHERE grl.purchase_order_line_id = l.id) r
+     ${RECEIVED_PACKS}
      WHERE l.purchase_order_id = $1 AND l.revision = $2`,
     [header.id, header.revision],
   );

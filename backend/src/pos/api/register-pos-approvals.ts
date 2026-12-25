@@ -91,4 +91,14 @@ export function registerPosApprovalRoutes(
   app.get('/api/pos/reports/items.csv', async (request, reply) => sendCsv(reply, await service.itemsCsv(await auth(request), request.query)));
   app.get('/api/pos/reports/categories', async request => service.categoriesReport(await auth(request), request.query));
   app.get('/api/pos/reports/categories.csv', async (request, reply) => sendCsv(reply, await service.categoriesCsv(await auth(request), request.query)));
+
+  /* Mahir 8.4 (docs/engineering/mahir-8.4-hourly-sale-contract.md 3): the sale by hour, also as CSV. */
+  app.get('/api/pos/reports/hours', async request => service.hoursReport(await auth(request), request.query));
+  app.get('/api/pos/reports/hours.csv', async (request, reply) => sendCsv(reply, await service.hoursCsv(await auth(request), request.query)));
+
+  /* Mahir 8.5 (docs/engineering/mahir-8.5-timing-waiter-contract.md 3): kitchen and delivery time, waiters, each also as CSV. */
+  app.get('/api/pos/reports/timing', async request => service.timingReport(await auth(request), request.query));
+  app.get('/api/pos/reports/timing.csv', async (request, reply) => sendCsv(reply, await service.timingCsv(await auth(request), request.query)));
+  app.get('/api/pos/reports/waiters', async request => service.waitersReport(await auth(request), request.query));
+  app.get('/api/pos/reports/waiters.csv', async (request, reply) => sendCsv(reply, await service.waitersCsv(await auth(request), request.query)));
 }

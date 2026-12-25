@@ -92,7 +92,7 @@ describe('Identity 1B: permission matrix (real PostgreSQL)', () => {
   it('seeds MANAGER with every grantable code but three of Accounts (Mahir 10.1, PKQ-192) and STORE_KEEPER with its ADR-0019 OQ-5 set (S2 demand codes + S3 count codes)', async () => {
     const rows = (await admin.query('SELECT role, permission_code, granted_by FROM role_permission ORDER BY role, permission_code')).rows;
     expect(rows.filter(r => r.role === 'MANAGER').map(r => r.permission_code)).toEqual([...MANAGER_STARTING_CODES].sort());
-    expect(GRANTABLE_CODES.filter(code => !MANAGER_STARTING_CODES.includes(code))).toEqual(['accounts.ledger.view', 'accounts.chart.manage', 'accounts.period.lock', 'dashboard.supplier.view']);
+    expect(GRANTABLE_CODES.filter(code => !MANAGER_STARTING_CODES.includes(code))).toEqual(['customer.export', 'accounts.ledger.view', 'accounts.chart.manage', 'accounts.period.lock', 'dashboard.supplier.view']);
     expect(rows.filter(r => r.role === 'STORE_KEEPER').map(r => r.permission_code)).toEqual([...STORE_KEEPER_STARTING_CODES].sort());
     expect(rows.every(r => r.granted_by === null)).toBe(true);
     const matrix = await app.inject({ method: 'GET', url: '/api/permissions', headers: await ownerAuth() });

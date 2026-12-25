@@ -85,6 +85,34 @@ export interface CustomerRow extends CustomerProfile {
   has_opening_balance: boolean;
   opening_balance_allowed: boolean;
   note: string | null;
+  /** Mahir 9.4 (mahir-9.4-groups-levels-contract.md 6): the customer's group while it is active, else null. */
+  group: { id: string; name: string } | null;
+}
+
+/* ---------- groups, levels and figures (Mahir parity 9.4, contract 3, 6) ---------- */
+
+export type LevelColour = 'AMBER' | 'GREY' | 'BLUE' | 'GREEN';
+export interface CustomerLevelRef { id: string; name: string; colour: LevelColour }
+/** The level a customer holds now, and until when if no later bill extends it. */
+export interface CustomerLevelHeld extends CustomerLevelRef { held_until: string }
+/** Orders not cancelled whole (as the Counter's stats); `spend` (all time) only for a holder of customer.credit.manage. */
+export interface CustomerFigures { order_count: number; last_order_at: string | null; spend?: Money }
+/** `level` and `figures` only with ?figures=true. */
+export interface CustomerListRow extends CustomerRow { level?: CustomerLevelRef | null; figures?: CustomerFigures }
+/** GET /api/pos/customers/:id: the last ledger rows, the waiting credit requests, his level with its end, his figures. */
+export interface CustomerDetail extends CustomerRow {
+  ledger: LedgerEntry[]; pending_credit_requests: CreditRequest[]; level: CustomerLevelHeld | null; figures: CustomerFigures;
+}
+export interface CustomerLevelRow extends CustomerLevelRef {
+  rank: number; min_spend: Money; min_orders: number; window_days: number; hold_days: number; active: boolean;
+  created_at: string; updated_at: string;
+  /** Customers whose level this is now (a Gold customer counts for Gold only); 0 while switched off. */
+  customer_count: number;
+}
+export interface CustomerLabels { groups: { id: string; name: string }[]; levels: CustomerLevelRef[] }
+export interface CustomerExportRow {
+  name: string; phone: string; customer_type: CustomerProfile['customer_type']; group_name: string | null; level_name: string | null;
+  order_count: number; spend: Money | null; last_order_at: string | null; created_at: string; active: boolean;
 }
 
 /* ---------- Counter address book (Mahir parity 1.2, contract 3) ---------- */
@@ -102,6 +130,9 @@ export interface CounterCustomer extends CustomerProfile {
   /** Active addresses, first address first. */
   addresses: CustomerAddress[];
   stats: CustomerOrderStats;
+  /** Mahir 9.4: the active group and the level held now (labels only). */
+  group_name: string | null;
+  level: { name: string; colour: LevelColour } | null;
 }
 export interface HistoryOrderLine {
   line_id: string; line_kind: 'ITEM' | 'DEAL' | 'DEAL_PART'; menu_item_id: string; menu_item_size_id: string; deal_part_id: string | null;

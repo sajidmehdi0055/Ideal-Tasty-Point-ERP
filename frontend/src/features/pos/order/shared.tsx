@@ -50,6 +50,7 @@ export function rowOf(order: PosOrder | PosOrderRow): PosOrderRow {
     tickets_total: order.tickets_total,
     tickets_ready: order.tickets_ready,
     items_total: order.items_total,
+    grand_total: order.grand_total,
     created_at: order.created_at,
     ready_at: order.ready_at,
     done_at: order.done_at,

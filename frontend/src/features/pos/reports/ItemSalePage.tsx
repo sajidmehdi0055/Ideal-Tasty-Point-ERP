@@ -4,13 +4,13 @@ import { EmptyState, ErrorState, LoadingState } from '../../../design-system/com
 import { useDebouncedValue } from '../../../lib/paging';
 import { ORDER_TYPE_LABELS, type OrderType } from '../order-types';
 import {
-  aboutText, AddonNote, averageText, CategoryNote, cellAmount, columnBlocks, departmentNames, FilterChoice, labelOf, percent, useOptions, wholePercent,
+  aboutText, AddonNote, averageText, CategoryNote, cellAmount, columnBlocks, departmentNames, FilterChoice, labelOf, percent, UnpaidNote, useOptions, wholePercent,
 } from './item-sales-parts';
 import type { Figures, ItemGroup, ItemRow, ItemsFilters, ItemsReport, ItemView } from './item-sales-types';
 import { downloadItemsCsv, getItems } from './sales-api';
 import { amount, count } from './sales-format';
 import {
-  Card, Field, FIELD, Kpi, KpiGrid, Note, OrderTypeChoice, orderTypeOf, ReportGate, ReportHeader, Sheet, useDayRange, useFilterAddress, useReport, ViewFilters, type SheetColumn,
+  Card, CARD, Field, FIELD, Kpi, KpiGrid, Note, OrderTypeChoice, orderTypeOf, ReportGate, ReportHeader, Sheet, useDayRange, useFilterAddress, useReport, ViewFilters, type SheetColumn,
 } from './sales-parts';
 
 /**
@@ -38,14 +38,16 @@ function ItemSaleScreen({ search }: { search: string }) {
   const asked = useMemo(() => new URLSearchParams(search), [search]);
   const [view, setView] = useState<ItemView>(VIEWS.find(option => option.value === asked.get('view'))?.value ?? 'size');
   const [from, to] = [asked.get('from'), asked.get('to')];
-  const range = useDayRange(from && to ? { from, to } : 'YESTERDAY');
+  const range = useDayRange(from && to ? { from, to } : 'TODAY');
   const [orderType, setOrderType] = useState<OrderType | ''>(orderTypeOf(asked.get('order_type')));
   const [department, setDepartment] = useState(asked.get('department_id') ?? '');
   const [category, setCategory] = useState(asked.get('category_id') ?? '');
   const [typed, setTyped] = useState(asked.get('name') ?? '');
   const name = useDebouncedValue(typed.trim(), 300);
+  // Mahir 8.5: the Waiter report opens this page for one waiter ("none": the dine-in orders without one).
+  const [waiter, setWaiter] = useState(asked.get('waiter_id') ?? '');
   const filters: ItemsFilters | null = range.days
-    ? { view, ...range.days, order_type: orderType || undefined, department_id: department || undefined, category_id: category || undefined, name: name || undefined }
+    ? { view, ...range.days, order_type: orderType || undefined, department_id: department || undefined, category_id: category || undefined, name: name || undefined, waiter_id: waiter || undefined }
     : null;
   const filtersChanged = useFilterAddress(filters && { ...filters });
   const { options, keep } = useOptions();
@@ -58,10 +60,10 @@ function ItemSaleScreen({ search }: { search: string }) {
   const about = report ? aboutText(report) : '';
   const chosen = [
     orderType && `Order type: ${ORDER_TYPE_LABELS[orderType]}`, department && `Department: ${labelOf(options.departments, department) ?? 'maloom nahi'}`,
-    category && `Category: ${labelOf(options.categories, category) ?? 'maloom nahi'}`, name && `Naam mein "${name}"`,
+    category && `Category: ${labelOf(options.categories, category) ?? 'maloom nahi'}`, name && `Naam mein "${name}"`, waiter && waiterText(waiter, report),
   ].filter(Boolean);
   /** The Z-report has these totals only when nothing but the days (and the order type) is chosen. */
-  const everything = !department && !category && !name;
+  const everything = !department && !category && !name && !waiter;
   return (
     <div className="flex flex-col gap-4 text-[14px] text-ink" data-testid="item-sale">
       <ReportHeader
@@ -80,6 +82,22 @@ function ItemSaleScreen({ search }: { search: string }) {
           <input type="text" className={FIELD} placeholder="maslan zinger" maxLength={100} value={typed} onChange={event => setTyped(event.target.value)} />
         </Field>
       </ViewFilters>
+      {waiter ? (
+        <div role="status" className={`${CARD} flex flex-wrap items-center gap-x-3.5 gap-y-2 py-3`} data-testid="waiter-filter">
+          <span className="font-extrabold">{waiterText(waiter, report)}</span>
+          <span className="text-ink-secondary">Sirf is ke Dine-in orders ke items.</span>
+          <button
+            type="button"
+            className="font-bold text-info-700 hover:underline"
+            onClick={() => {
+              filtersChanged();
+              setWaiter('');
+            }}
+          >
+            Sab orders dikhayein
+          </button>
+        </div>
+      ) : null}
       {range.error ? null : load.status === 'loading' ? (
         <LoadingState label="Item sale ka hisaab ban raha hai…" rows={8} />
       ) : load.status === 'error' ? (
@@ -93,6 +111,12 @@ function ItemSaleScreen({ search }: { search: string }) {
       )}
     </div>
   );
+}
+
+/** "Waiter: Aslam"; the dine-in orders without a waiter; a waiter this branch does not have. */
+function waiterText(waiter: string, report: ItemsReport | null): string {
+  if (waiter === 'none') return 'Waiter nahi likha';
+  return `Waiter: ${report?.waiter?.name ?? (report ? 'maloom nahi' : '…')}`;
 }
 
 // --- The tables ----------------------------------------------------------------------------------------------
@@ -150,6 +174,7 @@ function Notes({ named }: { named: boolean }) {
   return (
     <>
       <AddonNote />
+      <UnpaidNote />
       {named ? <Note testId="name-note">Naam ka filter har line ke apne naam par hai: item apne add-on ke baghair aata hai, aur add-on apne item ke baghair.</Note> : null}
       <CategoryNote />
     </>

@@ -104,6 +104,10 @@ export interface DayRange {
   days: { from: string; to: string } | null;
   error: string | undefined;
   fields: ReactNode;
+  /** The last day as it stands in its field, for a report of one day (Mahir 8.4); null while the business day is read. */
+  day: string | null;
+  /** Makes the range this one day. */
+  pickDay: (date: string) => void;
 }
 
 interface DayRangeOptions {
@@ -140,10 +144,17 @@ export function useDayRange(start: RangePeriod | { from: string; to: string } | 
     if (value === 'CUSTOM') setCustom({ from, to });
     setPeriod(value as RangePeriod);
   };
+  const day = chosen ? to : null;
+  const pickDay = (date: string) => {
+    setCustom({ from: date, to: date });
+    setPeriod('CUSTOM');
+  };
   if (compact) {
     return {
       days,
       error,
+      day,
+      pickDay,
       fields: (
         <>
           <CompactChoice label="Muddat" value={period} options={PERIOD_OPTIONS.map(option => ({ ...option, label: compact[option.value] ?? option.label }))} onChange={choose} />
@@ -160,6 +171,8 @@ export function useDayRange(start: RangePeriod | { from: string; to: string } | 
   return {
     days,
     error,
+    day,
+    pickDay,
     fields: (
       <>
         <Choice label="Muddat" value={period} options={PERIOD_OPTIONS.map(option => ({ ...option }))} onChange={choose} />
@@ -338,6 +351,8 @@ export interface SheetColumn<T> {
   label: string;
   numeric?: boolean;
   width?: string;
+  /** Extra classes of a row's cell, e.g. its colour. */
+  cellClass?: (row: T) => string;
   render: (row: T) => ReactNode;
 }
 /** A table of the design: the first column names the row, the total row is tinted. Wide ones scroll inside their card on a phone. */
@@ -381,7 +396,7 @@ export function Sheet<T>({ label, columns, rows, rowKey, total, minWidth = '', p
                     {column.render(row)}
                   </th>
                 ) : (
-                  <td key={index} className={`${cellOf(row)} ${align(column)}`}>
+                  <td key={index} className={`${cellOf(row)} ${align(column)} ${column.cellClass?.(row) ?? ''}`}>
                     {column.render(row)}
                   </td>
                 ),

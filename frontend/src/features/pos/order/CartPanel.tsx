@@ -790,7 +790,7 @@ function OrderTypeFields({
               className={`${FIELD} ${isCar && !errors.reference ? 'border-action!' : ''}`}
             />
           </div>
-          {orderType !== 'DINE_IN' && picked ? <CustomerStatsRow stats={picked.stats} /> : null}
+          {orderType !== 'DINE_IN' && picked ? <CustomerStatsRow customer={picked} /> : null}
         </div>
         {children}
       </div>

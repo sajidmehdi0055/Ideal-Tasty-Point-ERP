@@ -11,7 +11,7 @@ import type {
   CategoryCreate, CategoryOrder, CategoryPatch, SetupCreate, SetupKind, SetupListQuery, SetupPatch, TableBulkAdd, TableBulkPatch,
 } from '../domain/schemas.js';
 import type {
-  CategoryOrderResult, CategoryRow, DepartmentRow, HallRow, LinkSizesResult, ReadyNoteRow, SetupRow, TableRow, VariantRow, Versioned, WaiterRow,
+  CategoryOrderResult, CategoryRow, CustomerGroupRow, DepartmentRow, HallRow, LinkSizesResult, ReadyNoteRow, SetupRow, TableRow, VariantRow, Versioned, WaiterRow,
 } from '../domain/types.js';
 import { mapRaisedPrefix } from '../../platform/pg-errors.js';
 import { BOOKING_LAPSED, TABLE_HALL_JOIN, TABLE_HALL_KEYS, TABLE_ORDER } from './floor-sql.js';
@@ -24,7 +24,7 @@ type Db = Pick<PoolClient, 'query'>;
 
 const TABLE: Record<SetupKind, string> = {
   DEPARTMENT: 'pos_department', COUNTER: 'pos_counter', TABLE: 'pos_table', WAITER: 'pos_waiter', READY_NOTE: 'pos_ready_note',
-  VARIANT: 'menu_variant', HALL: 'pos_hall',
+  VARIANT: 'menu_variant', HALL: 'pos_hall', CUSTOMER_GROUP: 'pos_customer_group',
 };
 /** Mahir parity 1.5 (contract 3, 5.1) and 3.1 (D-1): the kinds with an Urdu text (`name_ur`). */
 const withUrdu = (kind: SetupKind) => kind === 'READY_NOTE' || kind === 'VARIANT';
@@ -42,6 +42,7 @@ const notFound: Record<SetupKind, () => AppError> = {
   READY_NOTE: () => new AppError(404, 'POS_READY_NOTE_NOT_FOUND', 'Ready note not found'),
   VARIANT: () => variantNotFound(),
   HALL: () => new AppError(404, 'POS_HALL_NOT_FOUND', 'Hall not found'),
+  CUSTOMER_GROUP: () => new AppError(404, 'CUSTOMER_GROUP_NOT_FOUND', 'Customer group not found'),
 };
 const duplicate: Record<SetupKind, (existingId: string) => AppError> = {
   DEPARTMENT: existing_id => new AppError(409, 'DUPLICATE_DEPARTMENT_NAME', 'A department with this name already exists', { existing_id }),
@@ -51,6 +52,7 @@ const duplicate: Record<SetupKind, (existingId: string) => AppError> = {
   READY_NOTE: existing_id => new AppError(409, 'DUPLICATE_READY_NOTE_NAME', 'A ready note with this text already exists', { existing_id }),
   VARIANT: existing_id => new AppError(409, 'DUPLICATE_VARIANT_NAME', 'A variant with this name already exists', { existing_id }),
   HALL: existing_id => new AppError(409, 'DUPLICATE_HALL_NAME', 'A hall with this name already exists', { existing_id }),
+  CUSTOMER_GROUP: existing_id => new AppError(409, 'DUPLICATE_CUSTOMER_GROUP_NAME', 'A customer group with this name already exists', { existing_id }),
 };
 /** Mahir 3.1 (D-1): an unknown or another branch's variant (setup and size link). */
 const variantNotFound = () => new AppError(404, 'MENU_VARIANT_NOT_FOUND', 'Variant not found');
@@ -114,7 +116,7 @@ export const categoryNotFound = () => new AppError(404, 'MENU_CATEGORY_NOT_FOUND
 interface SetupDbRow {
   id: string; name: string; sort_order: number; active: boolean; created_at: Date; updated_at: Date; sort_name: string;
   active_item_count?: number; name_ur?: string | null; stock_location_id?: string | null;
-  letter?: string | null; items_using?: number; color?: CategoryRow['color']; timing?: SellTiming | null;
+  letter?: string | null; items_using?: number; color?: CategoryRow['color']; customer_count?: number; timing?: SellTiming | null;
   hall_sort?: number; hall_key?: string; active_table_count?: number; hall_id?: string | null; hall_name?: string | null; seats?: number | null; halls?: WaiterRow['halls'];
 }
 
@@ -128,11 +130,13 @@ const setupColumns = (kind: SetupKind) => `t.id, t.name, t.sort_order, t.active,
   kind === 'HALL' ? ', (SELECT count(*)::int FROM pos_table x WHERE x.hall_id = t.id AND x.active) AS active_table_count' : ''}${
   kind === 'TABLE' ? ', t.hall_id, (SELECT h.name FROM pos_hall h WHERE h.id = t.hall_id) AS hall_name, t.seats::int AS seats' : ''}${
   kind === 'WAITER' ? `, COALESCE((SELECT jsonb_agg(jsonb_build_object('id', h.id, 'name', h.name) ORDER BY h.sort_order, lower(h.name), h.id)
-    FROM pos_waiter_hall wh JOIN pos_hall h ON h.id = wh.hall_id WHERE wh.waiter_id = t.id AND wh.active AND h.active), '[]'::jsonb) AS halls` : ''}`;
+    FROM pos_waiter_hall wh JOIN pos_hall h ON h.id = wh.hall_id WHERE wh.waiter_id = t.id AND wh.active AND h.active), '[]'::jsonb) AS halls` : ''}${
+  // Mahir 9.4 (G-2): how many customers have the group, said before it is switched off.
+  kind === 'CUSTOMER_GROUP' ? ', (SELECT count(*)::int FROM pos_customer c WHERE c.branch_id = t.branch_id AND c.group_id = t.id) AS customer_count' : ''}`;
 const CATEGORY_COLUMNS = `t.id, t.name, t.name_ur, t.sort_order, t.active, t.color, ${timingJson('t')} AS timing, t.created_at, t.updated_at,
   lower(t.name) AS sort_name, (SELECT count(*)::int FROM menu_item i WHERE i.category_id = t.id AND i.active) AS active_item_count`;
 
-function toSetupRow(row: SetupDbRow): SetupRow | DepartmentRow | ReadyNoteRow | VariantRow | HallRow | TableRow | WaiterRow {
+function toSetupRow(row: SetupDbRow): SetupRow | DepartmentRow | ReadyNoteRow | VariantRow | HallRow | TableRow | WaiterRow | CustomerGroupRow {
   // Mahir 3.1 (D-1, D-5): a variant carries its Urdu name, letter and items-using count.
   if (row.letter !== undefined) {
     return {
@@ -154,6 +158,7 @@ function toSetupRow(row: SetupDbRow): SetupRow | DepartmentRow | ReadyNoteRow | 
   if (row.active_table_count !== undefined) return { ...base, active_table_count: row.active_table_count };
   if (row.seats !== undefined) return { ...base, hall_id: row.hall_id ?? null, hall_name: row.hall_name ?? null, seats: row.seats };
   if (row.halls !== undefined) return { ...base, halls: row.halls };
+  if (row.customer_count !== undefined) return { ...base, customer_count: row.customer_count };
   return row.active_item_count === undefined ? base
     : { ...base, active_item_count: row.active_item_count, stock_location_id: row.stock_location_id ?? null };
 }

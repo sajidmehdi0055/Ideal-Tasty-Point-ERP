@@ -146,3 +146,53 @@ Answers: Q-1 today's category, with a note on the screen; Q-2 add-ons as their o
 1. One source: quantities and values come from the day report's item statement (`R4_items`) rules; totals equal 8.1's department table and 8.2's "Items" for every range and filter.
 2. "Orders" of a category or department counts an order once per row, so the rows add up to more than the total; the page says so.
 3. Speed over 31 days is measured (ADR-0021).
+
+# Slice 8.4 — Sale by hour and trends
+
+Written 2026-12-25. Status: screen list and design (Design artifact "Phase 8.4: Ghante ke hisaab se sale aur trends design", https://claude.ai/artifact/AKzHcfFrsb7Edfgoy7kvbq). **Design approved by the owner 2026-12-25 (PKQ-227).** Source: read-only look at Mahir's Hourly Sales on 2026-12-25 (views order type, trend and category with yesterday's data; item and the rest from the menus only).
+
+| Mahir | Ours in 8.4: one page, "Ghante ke hisaab se" |
+|---|---|
+| Order type wise: hour, Rs per order type, total, % of net, orders | "Order type": the same, with average bill and a column chart |
+| Trend against a usual day: orders and net sales now / usual, difference, %, running total "so far" | "Aam din se muqabla": the same, for one day |
+| Trend, each day its own column | "Har din alag": days across, hours down, daily average |
+| Category wise, item wise: hours across, darker = more | "Category" and "Item": the same, Rs or quantity; a category opens its items |
+| Summary; Orders (order by order) | Left out: covered by the first view and by Bill wise |
+| Branch wise | Left out: one branch |
+| Cards: orders, net sales, average bill, busiest hour, busiest order type | Sale, busiest hour, the four busiest hours in a row, quietest hour |
+| Dates by order / register / payment; hour from order or bill time; empty hours; clock order | Business day (PKQ-179); hour: Q-1; empty hours inside the day are shown, hours start with the first order's hour |
+| Excel, PDF, print | CSV, Print / PDF |
+
+Kept from 8.1 to 8.3: business day, also after midnight; `pos.report.view`; sale = the Sale report's sale; category and item Rs = Item sale's Rs, today's category (PKQ-226); at most 31 days.
+
+## Owner questions for 8.4 (answered 2026-12-25, PKQ-227: the recommended ones; design OK)
+
+- **Q-1** The hour of a sale: when the order was written (recommended; Mahir's default), or when the bill was paid?
+- **Q-2** A usual day: the average of the same weekday in the four weeks before (recommended; as Mahir)?
+- **Q-3** Is the design OK to start the code?
+
+# Slice 8.5 — Waiter; kitchen and delivery time
+
+Written 2026-12-25. Status: screen list and design (Design artifact "Phase 8.5: Waiter, kitchen aur delivery ka waqt design", https://claude.ai/artifact/Nd2144sFAVWhyZMQyqQ2w8). **Owner 2026-12-25 (PKQ-228): the limits are settings, not fixed; start.** Source: read-only look at Mahir on 2026-12-25 (Kitchen & Rider Timing with yesterday's data, its older twin Kitchen & Rider Performance, Waiter Wise).
+
+| Mahir | Ours in 8.5 |
+|---|---|
+| Kitchen & Rider Timing: cards orders, average order to door, under / over a minute limit | "Kitchen aur delivery ka waqt", view "Khulasa": kitchen average, order to door, within / over the limit |
+| Lines "kitchen did not mark ready", "delivered marked by / not delivered" | Two lines: orders without a Ready time, delivery orders without a Delivered time; both stay out of the averages |
+| Bands of minutes (10 min) for preparing and delivered | The same two rows, six bands |
+| Group by, department, category, food item, rider filters | View "Department, area, rider": kitchen time per department ticket; delivery time per area and per rider |
+| Orders table: rider, token, user, customer, times per order | View "Der wale orders": orders over a chosen number of minutes, longest first; no customer name, phone or address (`pos.report.view` has no customer right) |
+| Filter "over N minutes" of order to door / other stages | The same choice on the list |
+| Time format HH:MM:SS; thermal print; kilometres; brand; contact | Whole minutes; CSV and Print / PDF; kilometres and contact left out |
+| Kitchen & Rider Performance (older screen, same filters) | Covered by the above |
+| Waiter Wise: waiter, number of sales, bill amount, tax, service charges, discount, total | "Waiter": orders, guests, sale, share, per order, per guest, discount, cancelled items; a line for orders without a waiter |
+| Waiter wise product (left from 8.3) | A waiter opens Item sale filtered to that waiter |
+| Rider check-in history, status dashboard, kilometres, rider and area assignment | Not here: Rider hub (9.3) and Phase 9 / 12 |
+
+Our times: order written, all departments Ready, handed to the customer or the rider, Delivered (the Dispatcher's button), per department ticket shown and Ready. Rider "on time back" stays in the Rider hub (9.3), not repeated here.
+
+## Owner questions for 8.5 (answered 2026-12-25, PKQ-228: both limits are settings of the Owner / Manager; start)
+
+- **Q-1** The limit for a delivery, order written to the door: how many minutes count as on time? (Mahir shows 40 now.)
+- **Q-2** The limit for a kitchen ticket: how many minutes?
+- **Q-3** Is the design OK to start the code?

@@ -252,12 +252,16 @@ export const lineIdsSchema = z.object({
   line_ids: z.array(idSchema).min(1).max(200).refine(ids => new Set(ids).size === ids.length, 'line_ids: each id once').optional(),
 }).strict();
 
-/** POS-2 (6.10) + Mahir 1.3 (6.3, D-8): at least one of the late colour minutes and the Car Service switch. */
+/**
+ * POS-2 (6.10) + Mahir 1.3 (6.3, D-8) + Mahir 8.5 (T-5, T-9): at least one of the late colour minutes (the kitchen
+ * limit), the Car Service switch and the delivery limit (written to the door; it starts at 40, PKQ-229).
+ */
 export const settingsSchema = z.object({
   late_after_minutes: z.number().int().min(1).max(240).optional(),
   car_service_enabled: z.boolean().optional(),
-}).strict().refine(value => value.late_after_minutes !== undefined || value.car_service_enabled !== undefined,
-  'Send late_after_minutes, car_service_enabled or both');
+  delivery_limit_minutes: z.number().int().min(5).max(240).optional(),
+}).strict().refine(value => value.late_after_minutes !== undefined || value.car_service_enabled !== undefined || value.delivery_limit_minutes !== undefined,
+  'Send late_after_minutes, car_service_enabled, delivery_limit_minutes or several of them');
 export type SettingsInput = z.infer<typeof settingsSchema>;
 export const availabilitySchema = z.object({ available: z.boolean() }).strict();
 export const boardQuerySchema = z.object({ department_id: idSchema.optional() }).strict();

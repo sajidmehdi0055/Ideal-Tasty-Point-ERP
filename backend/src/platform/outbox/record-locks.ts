@@ -19,10 +19,15 @@ export type LockedRecordType = 'TRANSFER' | 'REQUISITION' | 'COUNT' | 'POS_ORDER
 
 export interface StockPair { itemId: string; locationId: string }
 
+/** A stock pair of the kitchen level check (Mahir 6.9, 4a); `moved`: this transaction wrote a movement on it. */
+export interface TouchedPair extends StockPair { branchId: string; moved: boolean }
+
 interface TransactionState {
   records: Set<string>;
   pairs: Set<string>;
   moved: Map<string, { branchId: string; pair: StockPair }>;
+  /** Mahir 6.9: every pair moved or only marked to check, kept until takeTouchedPairs (the writer does not empty it). */
+  touched: Map<string, TouchedPair>;
   bulk: boolean;
   bulkTypes: Map<string, Set<string>>;
 }
@@ -32,7 +37,7 @@ const states = new WeakMap<object, TransactionState>();
 function stateOf(client: object): TransactionState {
   let state = states.get(client);
   if (!state) {
-    state = { records: new Set(), pairs: new Set(), moved: new Map(), bulk: false, bulkTypes: new Map() };
+    state = { records: new Set(), pairs: new Set(), moved: new Map(), touched: new Map(), bulk: false, bulkTypes: new Map() };
     states.set(client, state);
   }
   return state;
@@ -58,7 +63,29 @@ export function isPairLocked(client: object, itemId: string, locationId: string)
 
 /** A stock movement was written on this pair in this transaction. */
 export function markPairMoved(client: object, branchId: string, itemId: string, locationId: string): void {
-  stateOf(client).moved.set(`${branchId}:${pairKey(itemId, locationId)}`, { branchId, pair: { itemId, locationId } });
+  const state = stateOf(client);
+  const key = `${branchId}:${pairKey(itemId, locationId)}`;
+  state.moved.set(key, { branchId, pair: { itemId, locationId } });
+  state.touched.set(key, { branchId, itemId, locationId, moved: true });
+}
+
+/**
+ * Mahir 6.9 (4a): the stock of this pair's kitchen may have changed without a movement on the pair (a transfer line
+ * received as 0 ends its way between a kitchen and its freezer): only check its level.
+ */
+export function markPairToCheck(client: object, branchId: string, itemId: string, locationId: string): void {
+  const { touched } = stateOf(client);
+  const key = `${branchId}:${pairKey(itemId, locationId)}`;
+  if (!touched.has(key)) touched.set(key, { branchId, itemId, locationId, moved: false });
+}
+
+/** Mahir 6.9: every pair moved or marked to check in this transaction; then forgotten. */
+export function takeTouchedPairs(client: object): TouchedPair[] {
+  const state = states.get(client);
+  if (!state) return [];
+  const pairs = [...state.touched.values()];
+  state.touched.clear();
+  return pairs;
 }
 
 /** The moved pairs of a branch not yet written, in lock order (item, then location); they are then forgotten. */

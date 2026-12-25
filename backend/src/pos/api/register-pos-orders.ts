@@ -62,6 +62,7 @@ export function registerPosOrderRoutes(
     reply.header(MENU_VERSION_HEADER, result.menuVersion);
     return result.value;
   });
+  app.get('/api/pos/settings', async request => orders.getSettings(await auth(request)));
   app.patch('/api/pos/settings', async request => orders.updateSettings(await auth(request), request.body));
 
   /* Department screens (6.11). */

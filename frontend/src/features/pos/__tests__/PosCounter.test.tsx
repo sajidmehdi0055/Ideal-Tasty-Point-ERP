@@ -391,6 +391,28 @@ describe('the Counter: cart, Send and the order board (contract 11.2, 11.3, 13.3
     expect(await screen.findByTestId('board-row-o8')).toHaveTextContent('Token 30');
   });
 
+  it('board: the amount is the bill\'s (PKQ-231), on opening, after a live event, after a row without names and in Unpaid', async () => {
+    const discounted: PosOrderRow = { ...ROW_KITCHEN, items_total: '1700.00', grand_total: '1530.00' };
+    const delivery: PosOrderRow = { ...ROW_TABLE, items_total: '850.00', grand_total: '1000.00' };
+    const read = createdOrder({ ...delivery, grand_total: '1100.50', live_version: '31' });
+    stubCounterApi({
+      'GET /api/pos/start': () => json(posStart({ board: { in_kitchen: [discounted, delivery], ready: [], truncated: false }, unpaid_count: 2 })),
+      'GET /api/pos/orders/o2': () => json(read),
+      'GET /api/pos/orders/unpaid': () => json([{ ...discounted, grand_total: '1445.00', live_version: '30' }, { ...delivery, grand_total: '1100.50', live_version: '31' }]),
+    });
+    const { user } = await openCounter();
+    await user.click(screen.getByRole('tab', { name: /^Orders/ }));
+    const amount = (id: string) => within(screen.getByTestId(`board-row-${id}`)).getByTestId('board-amount').textContent;
+    expect([amount('o1'), amount('o2')]).toEqual(['1,530', '1,000']);
+    const event = (row: PosOrderRow, change: Record<string, unknown> = {}) =>
+      act(() => dispatchLiveData({ type: 'POS_ORDER', id: row.id, version: row.live_version, op: 'UPSERT', fields: { ...row, ...change } as unknown as Record<string, unknown> }));
+    event({ ...discounted, grand_total: '1445.00', live_version: '30' });
+    event({ ...delivery, grand_total: '1100.50', live_version: '31' }, { customer_name: null, table_name: null, counter_name: null, names_omitted: true });
+    await waitFor(() => expect([amount('o1'), amount('o2')]).toEqual(['1,445', '1,100.50']));
+    await user.click(screen.getByRole('tab', { name: /^Unpaid/ }));
+    await waitFor(() => expect([amount('o1'), amount('o2')]).toEqual(['1,445', '1,100.50']));
+  });
+
   it('data_reset with POS_ORDER reads the start data once (a burst gives one request)', async () => {
     const api = stubCounterApi();
     await openCounter();

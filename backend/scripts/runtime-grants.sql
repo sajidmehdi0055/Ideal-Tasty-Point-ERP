@@ -760,3 +760,25 @@ GRANT INSERT (id, branch_id, location_id, item_id, created_by, updated_by), UPDA
 -- Targets are insert-only. Stamped (no grant): id, actor_role, created_at. No UPDATE, DELETE or TRUNCATE.
 GRANT SELECT ON pos_menu_price_read, pos_department_read, food_cost_target TO :"runtime_role";
 GRANT INSERT (branch_id, department_id, target_pct, actor_id) ON food_cost_target TO :"runtime_role";
+
+-- Mahir parity slice 6.9 (migration 202612310680_inventory_kitchen_levels,
+-- docs/engineering/mahir-6.9-low-stock-demand-sheet-contract.md 3). Levels per kitchen: cleared, never deleted. below_alert is
+-- not insertable (a new row starts false). Item, kitchen, branch and created_at are never updatable. No DELETE or TRUNCATE.
+GRANT SELECT ON item_kitchen_level TO :"runtime_role";
+GRANT INSERT (item_id, location_id, branch_id, alert_qty, reorder_qty, max_qty),
+  UPDATE (alert_qty, reorder_qty, max_qty, below_alert, updated_at) ON item_kitchen_level TO :"runtime_role";
+
+
+-- Mahir parity slice 9.4 (migration 202612310660_pos_customer_groups_levels, docs/engineering/mahir-9.4-groups-levels-contract.md 4).
+-- Setup lists: switched off, never deleted. created_at, updated_at are stamped by triggers (no grant). The seed function
+-- pos_seed_customer_levels() belongs to the migration owner only. No DELETE or TRUNCATE.
+GRANT SELECT ON pos_customer_group, pos_customer_level TO :"runtime_role";
+GRANT INSERT (id, branch_id, name, sort_order), UPDATE (name, sort_order, active) ON pos_customer_group TO :"runtime_role";
+GRANT INSERT (id, branch_id, name, colour, rank, min_spend, min_orders, window_days, hold_days),
+  UPDATE (name, colour, rank, min_spend, min_orders, window_days, hold_days, active) ON pos_customer_level TO :"runtime_role";
+GRANT UPDATE (group_id) ON pos_customer TO :"runtime_role";
+
+-- Mahir parity slice 8.5 (migration 202612310690_pos_delivery_time_limit,
+-- docs/engineering/mahir-8.5-timing-waiter-contract.md 3). The delivery time limit (starts at 40) is part
+-- of the per-branch POS setting row (SELECT on pos_setting is granted above).
+GRANT INSERT (delivery_limit_minutes), UPDATE (delivery_limit_minutes) ON pos_setting TO :"runtime_role";

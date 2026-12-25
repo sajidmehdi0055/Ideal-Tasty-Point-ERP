@@ -13,28 +13,34 @@ import {
   Modal,
   NoAccessState,
   PageIntro,
-  SearchField,
+  Select,
   useToast,
 } from '../../../design-system/components';
 import { ApiError } from '../../../lib/api-client';
 import { useCurrentUser } from '../../../lib/auth';
 import { can, NO_PERMISSION_MESSAGE } from '../../../lib/auth-types';
-import { formatDateTime } from '../../../lib/format';
+import { formatDateTime, plural } from '../../../lib/format';
 import { upsertRow, useDebouncedValue, usePagedList } from '../../../lib/paging';
+import { useCsvDownload } from '../../../lib/use-csv-download';
 import { newIdempotencyKey } from '../../stock/receiving/idempotency';
 import {
   addOpeningBalance,
   collectPayment,
   createCustomer,
+  downloadCustomersCsv,
   getCustomer,
   listCustomerAddresses,
   listCustomers,
   listDeliveryAreas,
   listLedger,
   listPaymentMethods,
+  setCustomersGroup,
   updateCustomer,
   updateCustomerAddress,
+  type CustomerListQuery,
+  type CustomerSort,
 } from '../api';
+import { LABELS_NOTE, LevelBadge, useCustomerLabels } from '../customer-labels';
 import { ADDRESS_LABELS, addressLine, AddressPopup } from '../order/AddressPopup';
 import { blacklistedByText, blacklistReasonOf } from '../order/BlacklistDialog';
 import { CustomerTypeSwitch, ProfileFields, profileDraftOf, profilePatch, profileValues, validateProfile, type ProfileDraft } from '../order/CustomerQuickAdd';
@@ -42,7 +48,10 @@ import { BLACKLIST_APPROVAL_TEXT, CUSTOMER_DELIVERY_TEXT, describeBlacklistError
 import { pendingFor, usePendingBlacklistRequests } from '../order/blacklist-requests';
 import { formatRs, fromPaisa, paisaOf, parseAmount } from '../money';
 import { retryable } from '../order/send-utils';
-import type { ApprovalRequest, CustomerAddress, CustomerDetail, CustomerInput, CustomerPatch, CustomerRow, DeliveryArea, LedgerEntry, PaymentMethod } from '../types';
+import type { ApprovalRequest, CustomerAddress, CustomerDetail, CustomerFigures, CustomerInput, CustomerPatch, CustomerRow, DeliveryArea, LedgerEntry, PaymentMethod } from '../types';
+import { count, dayMonth } from '../reports/sales-format';
+import { CustomerFilters, lastOrderText, NO_CUSTOMER_FILTERS, type CustomerFilterValues } from './CustomerFilters';
+import { CustomerGroupDialog, GROUP_MAX_CUSTOMERS, withGroup } from './CustomerGroupDialog';
 import { balanceText } from './CustomerPicker';
 import { quickTenders, REFERENCE_MAX, TENDER_GUARD_PAISA } from './pay-plan';
 import { autoPrintEnabled, PrintPortal } from './receipt/print';
@@ -50,6 +59,9 @@ import { CollectionReceiptView } from './receipt/Receipts';
 import { REASON_MAX, REASON_MIN } from './shift-parts';
 
 /**
+ * Mahir 9.4 (docs/engineering/mahir-9.4-groups-levels-contract.md 7): the list also shows group, level, orders, spend
+ * and last order, with filters, sort, CSV and a group for the ticked customers.
+ *
  * Customers and their credit (`/pos/customers`, docs/engineering/pos-3-contract.md
  * 13.8, 9; `customer.view`): search by phone or name; the list shows the
  * outstanding — or "Advance Rs X" when the balance is below zero (PKQ-38) —,
@@ -86,22 +98,56 @@ function OutstandingCell({ customer }: { customer: Pick<CustomerRow, 'outstandin
   return <span className="tabular-nums">{formatRs(customer.outstanding)}</span>;
 }
 
+const RIGHT = 'px-3 py-2.5 text-right tabular-nums';
+
 function CustomersScreen() {
   const user = useCurrentUser();
   const canManage = can(user, 'customer.credit.manage');
   const [search, setSearch] = useState('');
+  const [filters, setFilters] = useState<CustomerFilterValues>(NO_CUSTOMER_FILTERS);
+  const [sort, setSort] = useState<CustomerSort>('name');
   const settled = useDebouncedValue(search.trim(), 300);
-  const [creditOnly, setCreditOnly] = useState(false);
-  const load = useCallback(
-    (cursor: string | null) =>
-      listCustomers({ ...(settled ? { search: settled } : {}), ...(creditOnly ? { credit_allowed: true } : {}), limit: CUSTOMER_PAGE_SIZE, cursor }),
-    [settled, creditOnly],
+  const { who } = filters;
+  const creditOnly = who === 'CREDIT';
+  // Mahir 9.4 (6): the list and the CSV ask with the same filters and sort.
+  const query: CustomerListQuery = {
+    ...(settled ? { search: settled } : {}),
+    ...(filters.group ? { group: filters.group } : {}),
+    ...(filters.level ? { level: filters.level } : {}),
+    ...(who === 'CREDIT' ? { credit_allowed: true } : who ? { who } : {}),
+    ...(sort !== 'name' ? { sort } : {}),
+  };
+  const key = JSON.stringify(query);
+  const { state, loadMore, retry, patch } = usePagedList<CustomerRow>(
+    key,
+    cursor => listCustomers({ ...query, figures: true, limit: CUSTOMER_PAGE_SIZE, cursor }),
+    describePosError,
   );
-  const { state, loadMore, retry, patch } = usePagedList<CustomerRow>(`customers-${settled}-${creditOnly}`, load, describePosError);
+  const { labels, error: labelsError } = useCustomerLabels();
+  const csv = useCsvDownload(() => downloadCustomersCsv(query), describePosError, 'CSV nahi bani');
   const [openId, setOpenId] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  // The ticked customers of this list; another filter or sort starts without ticks.
+  const [ticked, setTicked] = useState<{ key: string; ids: readonly string[] }>({ key, ids: [] });
+  const [grouping, setGrouping] = useState<'SET' | 'REMOVE' | null>(null);
+  const rows = state.status === 'live' ? state.rows : [];
+  const ids = ticked.key === key ? ticked.ids : [];
+  const tick = (next: readonly string[]) => setTicked({ key, ids: next });
+  const allTicked = rows.length > 0 && ids.length === rows.length;
+  const filtered = settled !== '' || filters !== NO_CUSTOMER_FILTERS;
 
-  const saved = (row: CustomerRow) => patch(rows => upsertRow(rows, row));
+  // An answer without group, level or figures keeps those of the row (Mahir 9.4, 7).
+  const saved = (row: CustomerRow) => patch(current => upsertRow(current, { ...current.find(known => known.id === row.id), ...row }));
+
+  const addButton = <Button onClick={() => setAdding(true)}>+ Customer</Button>;
+  const sortHead = (label: string, by: CustomerSort) => (
+    <th scope="col" className="px-3 py-2 text-right" aria-sort={sort === by ? 'descending' : undefined}>
+      <button type="button" className="font-bold hover:underline" title={sort === by ? 'Naam se tarteeb' : 'Zyada wale pehle'} onClick={() => setSort(sort === by ? 'name' : by)}>
+        {label}
+        {sort === by ? ' ▼' : ''}
+      </button>
+    </th>
+  );
 
   let body;
   if (state.status === 'loading') body = <LoadingState label="Loading customers…" rows={5} />;
@@ -109,43 +155,77 @@ function CustomersScreen() {
   else if (state.rows.length === 0)
     body = (
       <EmptyState
-        title={settled ? 'No customer found' : 'No customer yet'}
-        message={settled ? 'Search by name or by the digits of the phone.' : 'Credit customers are added by an Owner or Manager.'}
-        action={canManage ? <Button onClick={() => setAdding(true)}>Add customer</Button> : undefined}
+        title={filtered ? 'Koi customer nahi mila' : 'Abhi koi customer nahi'}
+        message={filtered ? 'Naam ya phone ke hindse likhein, ya filter badlein.' : 'Customer Counter par ya yahan se likha jata hai.'}
+        action={canManage ? addButton : undefined}
       />
     );
   else
     body = (
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[820px] text-[13.5px]" aria-label="Customers">
+      <div className="relative overflow-x-auto">
+        <table className="w-full min-w-[900px] text-[13.5px]" aria-label="Customers">
           <thead className="bg-canvas-muted text-left text-[12px] font-semibold text-ink-secondary">
             <tr>
-              <th className="px-3 py-2">Name</th>
-              <th className="px-3 py-2">Phone</th>
-              <th className="px-3 py-2">Outstanding</th>
-              <th className="px-3 py-2 text-right">Limit</th>
-              <th className="px-3 py-2 text-right">Available</th>
-              <th className="px-3 py-2">Credit</th>
-              <th className="px-3 py-2">Status</th>
+              {canManage ? (
+                <th scope="col" className="w-10 px-3 py-2">
+                  <TickBox label="Sab customers chunein" checked={allTicked} onChange={next => tick(next ? rows.map(row => row.id) : [])} />
+                </th>
+              ) : null}
+              <th scope="col" className="px-3 py-2">Customer</th>
+              <th scope="col" className="px-3 py-2">Group</th>
+              <th scope="col" className="px-3 py-2">Level</th>
+              {sortHead('Orders', 'orders')}
+              {canManage ? sortHead('Khareedari (kul)', 'spend') : null}
+              <th scope="col" className="px-3 py-2">Aakhri order</th>
+              <th scope="col" className="px-3 py-2">Outstanding</th>
+              {creditOnly ? (
+                <>
+                  <th scope="col" className="px-3 py-2 text-right">Limit</th>
+                  <th scope="col" className="px-3 py-2 text-right">Available</th>
+                  <th scope="col" className="px-3 py-2">Credit</th>
+                </>
+              ) : null}
+              <th scope="col" className="px-3 py-2">
+                <span className="sr-only">Kholein</span>
+              </th>
             </tr>
           </thead>
           <tbody className="divide-y divide-line">
-            {state.rows.map(row => (
+            {rows.map(row => (
               <tr key={row.id} className="cursor-pointer hover:bg-canvas-hover" onClick={() => setOpenId(row.id)} data-testid={`customer-${row.id}`}>
-                <td className="px-3 py-2.5 font-semibold text-ink">
-                  <button type="button" className="text-left hover:underline" onClick={() => setOpenId(row.id)}>
-                    {row.name}
-                  </button>
-                </td>
-                <td className="px-3 py-2.5 tabular-nums">{row.phone}</td>
-                <td className="px-3 py-2.5">
+                {canManage ? (
+                  <td className="px-3 py-2.5" onClick={event => event.stopPropagation()}>
+                    <TickBox label={`${row.name} chunein`} checked={ids.includes(row.id)} onChange={next => tick(next ? [...ids, row.id] : ids.filter(id => id !== row.id))} />
+                  </td>
+                ) : null}
+                <th scope="row" className="px-3 py-2.5 text-left font-normal">
+                  <span className="flex flex-wrap items-center gap-2">
+                    <button type="button" className="text-left font-semibold text-ink hover:underline" onClick={() => setOpenId(row.id)}>
+                      {row.name}
+                    </button>
+                    {row.active ? null : <Badge>Band</Badge>}
+                  </span>
+                  <span className="block tabular-nums text-ink-secondary">{row.phone}</span>
+                </th>
+                <td className="px-3 py-2.5">{row.group?.name ?? '—'}</td>
+                <td className="px-3 py-2.5">{row.level ? <LevelBadge level={row.level} /> : '—'}</td>
+                <td className={RIGHT}>{row.figures ? count(row.figures.order_count) : '—'}</td>
+                {canManage ? <td className={RIGHT}>{row.figures?.spend !== undefined ? formatRs(row.figures.spend) : '—'}</td> : null}
+                <td className="whitespace-nowrap px-3 py-2.5">{lastOrderText(row.figures?.last_order_at)}</td>
+                <td className="px-3 py-2.5" data-testid="outstanding">
                   <OutstandingCell customer={row} />
                 </td>
-                <td className="px-3 py-2.5 text-right tabular-nums">{formatRs(row.credit_limit)}</td>
-                <td className="px-3 py-2.5 text-right tabular-nums">{formatRs(row.available_credit)}</td>
-                <td className="px-3 py-2.5">{row.credit_allowed ? <Badge tone="success">✓ Credit</Badge> : <span className="text-ink-muted">No credit</span>}</td>
-                <td className="px-3 py-2.5">
-                  <ActiveStatusBadge active={row.active} />
+                {creditOnly ? (
+                  <>
+                    <td className={RIGHT}>{formatRs(row.credit_limit)}</td>
+                    <td className={RIGHT}>{formatRs(row.available_credit)}</td>
+                    <td className="px-3 py-2.5">{row.credit_allowed ? <Badge tone="success">✓ Credit</Badge> : <span className="text-ink-muted">No credit</span>}</td>
+                  </>
+                ) : null}
+                <td className="px-3 py-2.5 text-right">
+                  <Button size="sm" variant="secondary" aria-label={`${row.name} kholein`} onClick={() => setOpenId(row.id)}>
+                    Kholein
+                  </Button>
                 </td>
               </tr>
             ))}
@@ -155,23 +235,56 @@ function CustomersScreen() {
     );
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-4">
       <PageIntro
         title="Customers"
-        description="Credit (udhaar) customers: outstanding, limit and ledger. Payments are received at the counter into your shift."
-        actions={canManage ? <Button onClick={() => setAdding(true)}>Add customer</Button> : null}
+        actions={
+          <>
+            {can(user, 'customer.export') ? (
+              <Button variant="secondary" loading={csv.downloading} onClick={() => void csv.exportCsv()}>
+                CSV
+              </Button>
+            ) : null}
+            {canManage ? addButton : null}
+          </>
+        }
       />
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="w-full max-w-sm">
-          <SearchField label="Search customers" value={search} onChange={event => setSearch(event.target.value)} onClear={() => setSearch('')} placeholder="Phone or name" />
-        </div>
-        <Checkbox label="Credit customers only" checked={creditOnly} onChange={setCreditOnly} />
-      </div>
-      <section aria-label="Customers" className="rounded-card border border-line bg-canvas shadow-card">
-        {body}
+      <section aria-label="Customers" className="min-w-0 rounded-card border border-line bg-canvas shadow-card">
+        <CustomerFilters search={search} onSearch={setSearch} values={filters} onChange={setFilters} labels={labels} error={labelsError} />
+        {ids.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-2 border-t border-line bg-canvas-muted px-3 py-2" data-testid="ticked-bar">
+            <span role="status" className="mr-auto text-[13px] font-semibold text-ink">
+              {plural(ids.length, 'customer', 'customers')} chune{ids.length > GROUP_MAX_CUSTOMERS ? ` · aik baar mein zyada se zyada ${GROUP_MAX_CUSTOMERS}` : ''}
+            </span>
+            <Button size="sm" disabled={ids.length > GROUP_MAX_CUSTOMERS} onClick={() => setGrouping('SET')}>
+              Group lagayein
+            </Button>
+            <Button size="sm" variant="secondary" disabled={ids.length > GROUP_MAX_CUSTOMERS} onClick={() => setGrouping('REMOVE')}>
+              Group hatayein
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => tick([])}>
+              Chunao khatam
+            </Button>
+          </div>
+        ) : null}
+        <div className="border-t border-line">{body}</div>
         {state.status === 'live' && state.nextCursor ? <LoadMore noun="customers" state={state.more} onLoadMore={loadMore} /> : null}
       </section>
+      <p className="text-[13px] text-ink-secondary">{LABELS_NOTE}</p>
       {openId ? <CustomerDrawer customerId={openId} onSaved={saved} onClose={() => setOpenId(null)} onOpen={setOpenId} /> : null}
+      {grouping ? (
+        <CustomerGroupDialog
+          customerIds={ids}
+          remove={grouping === 'REMOVE'}
+          groups={labels.groups}
+          onSaved={group => {
+            patch(current => current.map(row => (ids.includes(row.id) ? { ...row, group } : row)));
+            tick([]);
+            setGrouping(null);
+          }}
+          onClose={() => setGrouping(null)}
+        />
+      ) : null}
       {adding ? (
         <CustomerFormDialog
           customer={null}
@@ -189,6 +302,10 @@ function CustomersScreen() {
       ) : null}
     </div>
   );
+}
+
+function TickBox({ label, checked, onChange }: { label: string; checked: boolean; onChange: (checked: boolean) => void }) {
+  return <input type="checkbox" aria-label={label} checked={checked} onChange={event => onChange(event.target.checked)} className="h-5 w-5 cursor-pointer rounded accent-action align-middle" />;
 }
 
 // --- Drawer -----------------------------------------------------------------------------------------
@@ -305,6 +422,7 @@ export function CustomerDrawer({
           </div>
         </dl>
         <p className="text-[13px] text-ink-secondary">{balanceText(detail)}{detail.note ? ` · ${detail.note}` : ''}</p>
+        {detail.figures ? <LabelSummary detail={detail} figures={detail.figures} /> : null}
         <ProfileSummary customer={detail} pending={pendingFor(pendingBlacklist.state, detail.id)} />
         <AddressBook customerId={detail.id} customerName={detail.name} canManage={canManage} />
         {paisaOf(detail.advance) > 0n && (!detail.credit_allowed || !detail.active) ? (
@@ -446,6 +564,28 @@ export function CustomerDrawer({
   );
 }
 
+/** Mahir 9.4 (7): group, level with its end ("Gold, 12 Jan tak") and the figures; the Rs only when the server sent them. */
+function LabelSummary({ detail, figures }: { detail: CustomerDetail; figures: CustomerFigures }) {
+  const level = detail.level;
+  const cells: [string, ReactNode][] = [
+    ['Group', detail.group?.name ?? '—'],
+    ['Level', level ? <span className="inline-flex flex-wrap items-center gap-1.5"><LevelBadge level={level} />{level.held_until ? `${dayMonth(level.held_until)} tak` : null}</span> : '—'],
+    ['Orders', count(figures.order_count)],
+    ...(figures.spend !== undefined ? [['Khareedari (kul)', formatRs(figures.spend)] as [string, ReactNode]] : []),
+    ['Aakhri order', lastOrderText(figures.last_order_at)],
+  ];
+  return (
+    <dl className="flex flex-wrap gap-x-6 gap-y-2 rounded-control border border-line px-3 py-2" data-testid="customer-labels">
+      {cells.map(([label, value]) => (
+        <div key={label}>
+          <dt className="text-[12px] font-semibold text-ink-muted">{label}</dt>
+          <dd className="text-[14px] font-semibold tabular-nums text-ink">{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 // --- Add / edit (6.8, PKQ-33) ----------------------------------------------------------------------
 export function CustomerFormDialog({
   customer,
@@ -470,6 +610,12 @@ export function CustomerFormDialog({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [existing, setExisting] = useState<{ id: string; name: string } | null>(null);
+  // Mahir 9.4 (7): the group is its own call after the save; `half` = the customer is saved, the group is not yet.
+  const { labels, error: labelsError } = useCustomerLabels();
+  const [groupId, setGroupId] = useState(customer?.group?.id ?? '');
+  const [half, setHalf] = useState<CustomerRow | null>(null);
+  const groupChanged = groupId !== (customer?.group?.id ?? '');
+  const groupChoices = withGroup(labels.groups, customer?.group);
 
   const nameError = name.trim() === '' ? 'Type the name.' : name.trim().length > NAME_MAX ? `At most ${NAME_MAX} characters.` : undefined;
   const phoneError = !PHONE_PATTERN.test(phone.trim()) ? 'Type the phone like 0300-1234567.' : undefined;
@@ -500,11 +646,36 @@ export function CustomerFormDialog({
     return patch;
   }
 
+  /** The customer is saved: now the group, when it changed. */
+  async function saveGroup(row: CustomerRow, savedNow: boolean) {
+    if (!groupChanged) {
+      onSaved(row);
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      await setCustomersGroup([row.id], groupId || null);
+    } catch (failure) {
+      if (savedNow) setHalf(row);
+      setError(describePosError(failure));
+      setConfirming(false);
+      setSaving(false);
+      return;
+    }
+    onSaved({ ...row, group: groupChoices.find(group => group.id === groupId) ?? null });
+  }
+
   async function save() {
+    if (half) {
+      await saveGroup(half, true);
+      return;
+    }
     if (!valid) return;
     const payload = body();
     if (customer && Object.keys(payload).length === 0) {
-      onClose();
+      if (groupChanged) await saveGroup(customer, false);
+      else onClose();
       return;
     }
     // PKQ-33: every change is recorded; credit allowed and the limit are confirmed first.
@@ -515,8 +686,9 @@ export function CustomerFormDialog({
     setSaving(true);
     setError(null);
     setExisting(null);
+    let row: CustomerRow;
     try {
-      onSaved(customer ? await updateCustomer(customer.id, payload) : await createCustomer(payload as CustomerInput));
+      row = customer ? await updateCustomer(customer.id, payload) : await createCustomer(payload as CustomerInput);
     } catch (failure) {
       setConfirming(false);
       if (failure instanceof ApiError && failure.code === 'DUPLICATE_CUSTOMER_PHONE') {
@@ -525,9 +697,50 @@ export function CustomerFormDialog({
       }
       // Amendment 1 (E-6): a set while a Cashier's BLACKLIST request waits → 409 APPROVAL_PENDING with the blacklist's text.
       setError(describeBlacklistError(failure));
-    } finally {
       setSaving(false);
+      return;
     }
+    setSaving(false);
+    await saveGroup(row, true);
+  }
+
+  const groupSelect = (
+    <Select
+      label="Group"
+      value={groupId}
+      options={[{ value: '', label: 'Koi group nahi' }, ...groupChoices.map(group => ({ value: group.id, label: group.name }))]}
+      onChange={event => setGroupId(event.target.value)}
+      disabled={saving}
+      hint={labelsError ?? undefined}
+    />
+  );
+  if (half) {
+    return (
+      <Modal
+        open
+        size="small"
+        title={half.name}
+        onClose={() => onSaved(half)}
+        dismissible={!saving}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => onSaved(half)} disabled={saving}>
+              Group ke baghair band karein
+            </Button>
+            <Button onClick={() => void save()} loading={saving}>
+              Dobara koshish
+            </Button>
+          </>
+        }
+      >
+        <div className="flex flex-col gap-3">
+          <p role="alert" className="rounded-control bg-warning-50 px-3 py-2 text-[13.5px] font-semibold text-warning-700">
+            Customer save ho gaya, group nahi laga.{error ? ` ${error}` : ''}
+          </p>
+          {groupSelect}
+        </div>
+      </Modal>
+    );
   }
 
   return (
@@ -572,6 +785,7 @@ export function CustomerFormDialog({
           </p>
         ) : null}
         <Input label="Note (optional)" value={note} maxLength={NOTE_MAX + 10} onChange={event => setNote(event.target.value)} error={noteError} />
+        {groupSelect}
         <CustomerTypeSwitch value={profile.customerType} onChange={customerType => setProfile(current => ({ ...current, customerType }))} />
         <details className="rounded-control border border-line px-3 py-2" open={Object.keys(profileErrors).length > 0 || undefined}>
           <summary className="cursor-pointer text-[13.5px] font-bold">Mazeed (optional)</summary>

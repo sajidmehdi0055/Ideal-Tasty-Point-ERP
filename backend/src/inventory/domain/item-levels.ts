@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { positiveDecimalSchema } from '../../platform/validation/schemas.js';
+import { idSchema, positiveDecimalSchema } from '../../platform/validation/schemas.js';
 import { cursorParam, limitParam, searchParam, timestampText } from './paging.js';
 
 /**
@@ -21,6 +21,26 @@ export type LevelStatus = typeof LEVEL_STATUSES[number];
 export const REORDER_STATUSES: readonly LevelStatus[] = ['OUT', 'LOW', 'REORDER'];
 
 export interface ItemLevelValues { alert_qty: string | null; reorder_qty: string | null; max_qty: string | null }
+
+/** Mahir 6.9 (contract 5): the levels of one kitchen in an item PATCH; all three keys, null = none. */
+export const kitchenLevelSchema = z.object({
+  location_id: idSchema, alert_qty: levelQuantitySchema('alert_qty'), reorder_qty: levelQuantitySchema('reorder_qty'),
+  max_qty: levelQuantitySchema('max_qty'),
+}).strict();
+export type KitchenLevelInput = z.infer<typeof kitchenLevelSchema>;
+/** 1 to 50 different kitchens; the kitchens not named stay as they are. */
+export const kitchenLevelsSchema = z.array(kitchenLevelSchema).min(1).max(50)
+  .refine(levels => new Set(levels.map(level => level.location_id)).size === levels.length, 'Each kitchen may be named once');
+
+/** Mahir 6.9: one kitchen in the item answer (`kitchen_levels`), quantities in the base unit. */
+export interface ItemKitchenLevel extends ItemLevelValues {
+  location_id: string;
+  location_name: string;
+  /** D-1; null = the item never had an entry there. */
+  stock: string | null;
+  status: LevelStatus;
+  suggested_qty: string | null;
+}
 
 /** D-6 check: when max is set, max ≥ reorder and max ≥ alert (the same rule as the CHECK item_master_levels_order). */
 export function levelsInOrder(levels: ItemLevelValues): boolean {
@@ -124,6 +144,9 @@ export interface ReorderRow {
   suggested_qty: string | null;
   last_purchase: ReorderLastPurchase | null;
 }
+
+/** Mahir 6.9 (contract 2 D-4, D-9): a reorder row for the Purchase demand sheet, with what is on order and what to buy. */
+export interface ReorderSheetRow extends ReorderRow { on_order: string; packs: string | null; buy_quantity: string | null }
 
 /** GET /api/inventory/items/:id/cost-history (5.3): newest first, keyset paging (X-Next-Cursor). */
 export const costHistoryQuerySchema = z.object({

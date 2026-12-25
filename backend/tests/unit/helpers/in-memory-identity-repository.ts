@@ -187,6 +187,17 @@ export class InMemoryIdentityRepository implements IdentityRepository {
         }
         return count;
       },
+      endExpiredSessions: async (userId: string, now: Date) => {
+        let count = 0;
+        for (const session of this.sessions.values()) {
+          if (session.user_id === userId && !session.revoked_at && !this.approvalDevices.has(session.id)
+            && (session.idle_expires_at <= now || session.absolute_expires_at <= now)) {
+            this.sessions.set(session.id, { ...session, revoked_at: now, revoked_reason: 'EXPIRED' });
+            count += 1;
+          }
+        }
+        return count;
+      },
       revokeOpenStationSessions: async (userId: string, now: Date) => {
         const ids: string[] = [];
         for (const session of this.sessions.values()) {
