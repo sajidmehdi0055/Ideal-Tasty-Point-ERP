@@ -5633,7 +5633,7 @@ Expense heads of a branch (slice 1.10, PKQ-126): kept by pos.bill.setup; never d
 | `receipt_header` | text | null |  |
 | `receipt_footer` | text | null |  |
 | `car_service_enabled` | boolean | NOT NULL | `false` |
-| `delivery_limit_minutes` | smallint | null |  |
+| `delivery_limit_minutes` | smallint | NOT NULL | `40` |
 
 **Primary key**
 

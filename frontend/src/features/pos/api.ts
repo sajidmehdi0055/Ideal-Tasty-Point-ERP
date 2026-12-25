@@ -371,8 +371,8 @@ export function getPosStart(): Promise<PosStart> {
 export interface PosSettings {
   late_after_minutes: number;
   car_service_enabled: boolean;
-  /** Mahir 8.5 (T-5): minutes from the order written to the door; null = not set. */
-  delivery_limit_minutes: number | null;
+  /** Mahir 8.5 (T-5): minutes from the order written to the door (starts at 40). */
+  delivery_limit_minutes: number;
 }
 export function updatePosSettings(body: Partial<PosSettings>): Promise<PosSettings> {
   return apiClient.patch<PosSettings>('/api/pos/settings', body);

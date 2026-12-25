@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { settingsSchema } from '../../src/pos/domain/order-schemas.js';
+import { SETTINGS_AT_START } from '../../src/pos/domain/order-types.js';
 import { limitOf, timingExportQuerySchema, timingQuerySchema, type TimingGroups, type TimingOrders, type TimingSummary } from '../../src/pos/domain/order-times.js';
 import { timingCsv } from '../../src/pos/domain/order-times-csv.js';
 import { itemsQuerySchema } from '../../src/pos/domain/item-sales.js';
@@ -49,30 +51,31 @@ describe('the queries', () => {
 });
 
 describe('the limits (T-5, T-9)', () => {
-  it('the setting: 5 to 240 or empty; no key means no change; the kitchen limit as before', () => {
-    for (const value of [5, 40, 240, null]) expect(settingsSchema.parse({ delivery_limit_minutes: value })).toEqual({ delivery_limit_minutes: value });
-    for (const value of [4, 241, 2.5, '40', 0, -5, true, {}]) expect([value, settingsSchema.safeParse({ delivery_limit_minutes: value }).success]).toEqual([value, false]);
+  it('the setting: 5 to 240, never empty; no key means no change; the kitchen limit as before', () => {
+    for (const value of [5, 40, 240]) expect(settingsSchema.parse({ delivery_limit_minutes: value })).toEqual({ delivery_limit_minutes: value });
+    for (const value of [null, 4, 241, 2.5, '40', 0, -5, true, {}]) expect([value, settingsSchema.safeParse({ delivery_limit_minutes: value }).success]).toEqual([value, false]);
     expect(settingsSchema.safeParse({}).success).toBe(false);
     expect(settingsSchema.safeParse({ delivery_limit_minutes: 40, other: 1 }).success).toBe(false);
     expect(settingsSchema.safeParse({ late_after_minutes: null }).success).toBe(false);
     expect(settingsSchema.parse({ late_after_minutes: 1 })).toEqual({ late_after_minutes: 1 });
   });
-  it('which limit judges a stage; no number stands in for a limit that is not set', () => {
-    const unset = { kitchen_minutes: 15, delivery_minutes: null };
-    expect((['kitchen', 'wait', 'road', 'total'] as const).map(stage => limitOf(stage, unset))).toEqual([15, null, null, null]);
-    expect(limitOf('total', { kitchen_minutes: 15, delivery_minutes: 35 })).toBe(35);
+  it('which limit judges a stage: the setting\'s; wait and road have none; before the first save the columns\' start values', () => {
+    expect((['kitchen', 'wait', 'road', 'total'] as const).map(stage => limitOf(stage, { kitchen_minutes: 12, delivery_minutes: 35 }))).toEqual([12, null, null, 35]);
+    expect(SETTINGS_AT_START).toEqual({ late_after_minutes: 15, car_service_enabled: false, delivery_limit_minutes: 40 });
+    const migration = readFileSync(new URL('../../migrations/202612310670_pos_delivery_time_limit.sql', import.meta.url), 'utf8');
+    expect(migration).toContain(`delivery_limit_minutes smallint NOT NULL DEFAULT ${SETTINGS_AT_START.delivery_limit_minutes}\n`);
   });
 });
 
 describe('the files', () => {
   const head = {
-    from: '2026-12-20', to: '2026-12-20', order_type: null, days: 1, orders: 3, limits: { kitchen_minutes: 15, delivery_minutes: null }, not_ready: { orders: 1, of: 3 },
+    from: '2026-12-20', to: '2026-12-20', order_type: null, days: 1, orders: 3, limits: { kitchen_minutes: 15, delivery_minutes: 40 }, not_ready: { orders: 1, of: 3 },
     not_delivered: { orders: 0, of: 1 }, server_time: '2026-12-20T10:00:00.000000Z',
   };
   const lines = (text: string) => text.replace(/^\ufeff/, '').trim().split(/\r?\n/);
-  it('the summary: order types, bands, the limits (empty = not set) and the two lines', () => {
+  it('the summary: order types, bands, the limits and the two lines', () => {
     const report: TimingSummary = {
-      view: 'summary', ...head, kitchen: { average: 12, orders: 2 }, door: { average: 38, orders: 1, within: null, over: null, longest: 38 },
+      view: 'summary', ...head, kitchen: { average: 12, orders: 2 }, door: { average: 38, orders: 1, within: 1, over: 0, longest: 38 },
       bands: { kitchen: [1, 1, 0, 0, 0, 0], door: [0, 0, 0, 1, 0, 0] },
       by_type: [{ order_type: 'DELIVERY', orders: 1, kitchen: 14, wait: 4, road: 20, total: 38, longest: 38 }], total: { orders: 3, kitchen: 12, wait: 3, road: 20, longest: 38 },
     };
@@ -83,11 +86,12 @@ describe('the files', () => {
     expect(out).toContain('BAND_KITCHEN,0-10 min,1,2,,,,,');
     expect(out).toContain('BAND_DELIVERY,31-40 min,1,1,,,,,');
     expect(out).toContain('BAND_DELIVERY,over 50 min,0,1,,,,,');
-    expect(out).toContain('WITHIN_LIMIT,,,1,,,,,');
+    expect(out).toContain('WITHIN_LIMIT,,1,1,,,,,');
+    expect(out).toContain('OVER_LIMIT,,0,1,,,,,');
     expect(out).toContain('LIMIT,kitchen_minutes,15,,,,,,');
-    expect(out).toContain('LIMIT,delivery_minutes (blank = not set),,,,,,,');
+    expect(out).toContain('LIMIT,delivery_minutes,40,,,,,,');
     expect(out).toContain('NOT_READY,Tayyar nahi dabaya,1,3,,,,,');
-    expect(out.filter(x => x.startsWith('NOTE,'))).toHaveLength(2);
+    expect(out.filter(x => x.startsWith('NOTE,'))).toHaveLength(3);
   });
   it('the groups and the list; a name that looks like a formula is written as text', () => {
     const delivery = { id: 'a', name: '=Gulberg', orders: 2, delivered: 1, kitchen: 10, wait: 2, road: 20, door: 32, within: 1, share: '100.0' };
@@ -101,7 +105,7 @@ describe('the files', () => {
     expect(out).toContain("AREA,'=Gulberg,2,,1,10,2,20,32,1,100.0,,,,,");
     expect(out).toContain('RIDER,,2,,1,,,20,32,1,100.0,,,,,');
     const list: TimingOrders = {
-      view: 'orders', ...head, stage: 'total', over: null, rows: [{ id: 'o', order_number: 142, token_no: 17, order_type: 'DELIVERY', written_at: '2026-12-20T15:12:00.000000Z', kitchen: 31, wait: 22, road: 43, total: 96, area: 'Gulberg', rider: 'Rider D', late_department: 'Pizza' }],
+      view: 'orders', ...head, stage: 'total', over: 40, rows: [{ id: 'o', order_number: 142, token_no: 17, order_type: 'DELIVERY', written_at: '2026-12-20T15:12:00.000000Z', kitchen: 31, wait: 22, road: 43, total: 96, area: 'Gulberg', rider: 'Rider D', late_department: 'Pizza' }],
       next_cursor: null, listed: 1, timed: 1, share: '100.0', longest: null, slowest: null,
     };
     const rows = lines(timingCsv(list));

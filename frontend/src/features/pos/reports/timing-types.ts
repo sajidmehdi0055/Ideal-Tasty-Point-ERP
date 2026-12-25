@@ -9,10 +9,10 @@ import type { Money } from '../types';
 export type TimingView = 'summary' | 'groups' | 'orders';
 export type Stage = 'kitchen' | 'wait' | 'road' | 'total';
 
-/** Today's limits, for every day of the range; `delivery_minutes` null = not set. */
+/** Today's limits, for every day of the range. Late = the limit is reached (seconds >= limit x 60), within = below it. */
 export interface Limits {
   kitchen_minutes: number;
-  delivery_minutes: number | null;
+  delivery_minutes: number;
 }
 /** `orders` of `of` have no such time. */
 export interface Untimed {
@@ -44,7 +44,7 @@ export interface TypeRow extends StageAverages {
 export interface TimingSummary extends TimingHead {
   view: 'summary';
   kitchen: { average: number | null; orders: number };
-  door: { average: number | null; orders: number; within: number | null; over: number | null; longest: number | null };
+  door: { average: number | null; orders: number; within: number; over: number; longest: number | null };
   /** Orders per band: 0–10, 11–20, 21–30, 31–40, 41–50, over 50. */
   bands: { kitchen: number[]; door: number[] };
   by_type: TypeRow[];
@@ -67,7 +67,7 @@ export interface DeliveryRow extends StageAverages {
   orders: number;
   delivered: number;
   door: number | null;
-  within: number | null;
+  within: number;
   share: string | null;
 }
 export interface TimingGroups extends TimingHead {
@@ -92,7 +92,7 @@ export interface TimedOrder extends StageAverages {
 export interface TimingOrders extends TimingHead {
   view: 'orders';
   stage: Stage;
-  /** The minutes asked, else the limit of the stage; null = neither, nothing is listed. */
+  /** The minutes asked, else the limit of the stage; null = neither (wait and road have no limit), nothing is listed. By the total: delivery orders only. */
   over: number | null;
   rows: TimedOrder[];
   next_cursor: string | null;

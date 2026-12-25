@@ -1,6 +1,6 @@
 import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { LIMITS_NOTE, MINUTES_NOTE } from '../../src/pos/domain/order-times.js';
+import { LATE_NOTE, LIMITS_NOTE, MINUTES_NOTE } from '../../src/pos/domain/order-times.js';
 import { timingReport } from '../../src/pos/persistence/order-times-store.js';
 import { createHarness, uniq } from './helpers/pos2-harness.js';
 import { ITEM, key, pos3, type Menu } from './helpers/pos3-fixtures.js';
@@ -72,17 +72,17 @@ const SPECS: Spec[] = [
   { name: 'T5', type: 'TAKEAWAY', written: '12:00:00', ready: '12:40:00', given: '12:45:00', cancelled: true },
   // One of its two lines is cancelled: nothing changes.
   { name: 'T6', type: 'TAKEAWAY', written: '14:00:00', ready: '14:51:00', given: '14:53:59' },
-  // Exactly on the kitchen limit (15) is within; given before ready: no wait.
-  { name: 'D1', type: 'DINE_IN', written: '13:00:00', ready: '13:15:59', given: '13:20:00' },
-  { name: 'D2', type: 'DINE_IN', written: '13:00:00', ready: '13:16:00', given: '13:10:00' },
+  // T-5: one second under the kitchen limit (15) is within, the limit reached is late. D2 was given before ready: no wait.
+  { name: 'D1', type: 'DINE_IN', written: '13:00:00', ready: '13:14:59', given: '13:19:58' },
+  { name: 'D2', type: 'DINE_IN', written: '13:00:00', ready: '13:15:00', given: '13:10:00' },
   // A later batch: the order's own times count, each batch's ticket is its own.
-  { name: 'D3', type: 'DINE_IN', written: '15:00:00', ready: '15:30:00', given: '15:31:00', tickets: { pizza: ['15:00:00', '15:12:00'], drinks: ['15:20:00', '15:30:00'] } },
-  // Exactly on the delivery limit (40 min 59 s = 40) is within; 41 is over.
-  { name: 'V1', type: 'DELIVERY', written: '20:00:00', ready: '20:10:00', given: '20:15:00', door: '20:40:59', area: 'near', rider: 'one' },
-  { name: 'V2', type: 'DELIVERY', written: '20:00:00', ready: '20:20:00', given: '20:30:00', door: '20:41:00', area: 'near', rider: 'one' },
+  { name: 'D3', type: 'DINE_IN', written: '15:00:00', ready: '15:30:00', given: '15:31:59', tickets: { pizza: ['15:00:00', '15:12:00'], drinks: ['15:20:00', '15:30:00'] } },
+  // T-5: one second under the delivery limit (40) is within; the limit reached (40 min 00 s) is late.
+  { name: 'V1', type: 'DELIVERY', written: '20:00:00', ready: '20:10:00', given: '20:15:00', door: '20:39:59', area: 'near', rider: 'one' },
+  { name: 'V2', type: 'DELIVERY', written: '20:00:00', ready: '20:20:00', given: '20:30:00', door: '20:40:00', area: 'near', rider: 'one' },
   // Written before midnight, delivered after it.
   { name: 'V3', type: 'DELIVERY', written: '23:50:00', ready: '24:05:00', given: '24:10:00', door: '24:50:00', area: 'far', rider: 'two' },
-  // The rider's money was received (settled) but Delivered was never pressed: no time to the door.
+  // The rider's money was received (settled, at 19:30) but Delivered was never pressed: no time to the door.
   { name: 'V4', type: 'DELIVERY', written: '19:00:00', ready: '19:10:00', given: '19:12:00', area: 'far', rider: 'two' },
   // Not handed to a rider yet.
   { name: 'V5', type: 'DELIVERY', written: '19:00:00', ready: '19:05:00', area: 'far' },
@@ -128,7 +128,9 @@ async function make(spec: Spec): Promise<void> {
   if (handover) {
     // Handed over ten minutes after it was written; the hand-over's own guard wants Delivered after that.
     await asOwner(`UPDATE pos_rider_handover SET due_at = ${AT} + make_interval(mins => return_minutes + 10),
-      delivered_at = ($2::date::timestamp + $4::interval) AT TIME ZONE 'Asia/Karachi' WHERE id = $1`, [handover, today, spec.written, moment(spec.door)]);
+      delivered_at = ($2::date::timestamp + $4::interval) AT TIME ZONE 'Asia/Karachi',
+      settled_at = CASE WHEN settled_at IS NOT NULL THEN ${AT} + interval '30 minutes' END, closed_at = CASE WHEN closed_at IS NOT NULL THEN ${AT} + interval '30 minutes' END
+      WHERE id = $1`, [handover, today, spec.written, moment(spec.door)]);
   }
   const tickets = (await h.admin.query(`SELECT k.id, d.name FROM kds_ticket k JOIN pos_department d ON d.id = k.department_id WHERE k.order_id = $1 ORDER BY k.batch_no, k.id`, [order.id])).rows;
   const ticketList: Made['ticketList'] = [];
@@ -166,56 +168,63 @@ const KITCHEN = 15;
 const setLimits = (body: Json, who = 'Manager') => h.ok(who, 'PATCH', '/api/pos/settings', body, 200);
 const byName = (name: string) => made.find(x => x.name === name)!;
 const rowOf = (rows: Json[], name: string): Json | undefined => rows.find(x => x.id === byName(name).id);
+/** Every page of a list. */
+async function everyPage(more: string): Promise<Json[]> {
+  const rows: Json[] = [];
+  let cursor: string | null = null;
+  do {
+    const page: Json = await timing('orders', `${more}${cursor ? `&cursor=${cursor}` : ''}`);
+    rows.push(...page.rows);
+    cursor = page.next_cursor;
+  } while (cursor !== null && rows.length < 500);
+  return rows;
+}
 
 describe('AC-3, AC-6: the two limits are settings (T-5, T-9)', () => {
   const audits = async () => (await h.admin.query(`SELECT before_data, after_data FROM pos_order_audit WHERE entity_type = 'SETTING' AND action = 'UPDATE' AND branch_id = 'branch-main' ORDER BY occurred_at, id`)).rows;
 
-  it('before anyone sets it: no delivery limit anywhere, no number stands in for it', async () => {
-    expect(await get('/api/pos/settings')).toEqual({ late_after_minutes: 15, car_service_enabled: false, delivery_limit_minutes: null });
+  it('before anyone saves a setting: the delivery limit is 40 and the kitchen limit 15 (PKQ-229); wait and road have no limit', async () => {
+    expect(await get('/api/pos/settings')).toEqual({ late_after_minutes: 15, car_service_enabled: false, delivery_limit_minutes: 40 });
     const summary = await timing('summary');
-    expect(summary.limits).toEqual({ kitchen_minutes: 15, delivery_minutes: null });
-    expect(summary.door).toMatchObject({ within: null, over: null, orders: 4 });
-    const groups = await timing('groups');
-    for (const row of [...groups.areas, ...groups.riders, groups.delivery_total]) expect([row.within, row.share]).toEqual([null, null]);
-    // The list of the total time has no default: nothing is listed and `over: null` says why. The kitchen has its limit.
-    expect(await timing('orders', '&stage=total')).toMatchObject({ over: null, rows: [], next_cursor: null, listed: 0, longest: null, slowest: null, limits: { delivery_minutes: null } });
-    expect(await timing('orders')).toMatchObject({ stage: 'total', over: null, rows: [] });
-    for (const stage of ['wait', 'road']) expect(await timing('orders', `&stage=${stage}`)).toMatchObject({ over: null, rows: [] });
+    expect(summary.limits).toEqual({ kitchen_minutes: 15, delivery_minutes: 40 });
+    expect(summary.door).toMatchObject({ within: 2, over: 2, orders: 4 });
+    expect(await timing('orders')).toMatchObject({ stage: 'total', over: 40, listed: 2 });
     expect(await timing('orders', '&stage=kitchen')).toMatchObject({ over: 15 });
-    expect((await timing('orders', '&stage=total&over=40')).listed).toBeGreaterThan(0);
+    for (const stage of ['wait', 'road']) expect(await timing('orders', `&stage=${stage}`)).toMatchObject({ over: null, rows: [], next_cursor: null, listed: 0, longest: null, slowest: null });
   });
 
-  it('what the setting takes: 5, 240 and empty; 4, 241, 2.5, text and an unknown key are refused; the kitchen limit as before', async () => {
+  it('what the setting takes: 5 to 240; empty, 4, 241, 2.5, text and an unknown key are refused; the kitchen limit as before', async () => {
     const refused = async (body: unknown) => { const x = await h.call('Manager', 'PATCH', '/api/pos/settings', body); return [x.statusCode, x.json().error]; };
-    for (const body of [{ delivery_limit_minutes: 4 }, { delivery_limit_minutes: 241 }, { delivery_limit_minutes: 2.5 }, { delivery_limit_minutes: '40' }, { delivery_limit_minutes: 'chalees' },
+    for (const body of [{ delivery_limit_minutes: null }, { delivery_limit_minutes: 4 }, { delivery_limit_minutes: 241 }, { delivery_limit_minutes: 2.5 }, { delivery_limit_minutes: '40' }, { delivery_limit_minutes: 'chalees' },
       { delivery_limit_minutes: 40, delivery_minutes: 40 }, { limit: 40 }, {}, { late_after_minutes: 0 }, { late_after_minutes: 241 }, { late_after_minutes: null }, { late_after_minutes: 2.5 }]) {
       expect([body, ...(await refused(body))]).toEqual([body, 400, 'VALIDATION_ERROR']);
     }
+    // The start value sent again changes nothing: no row, no audit.
+    expect((await setLimits({ delivery_limit_minutes: 40 })).json()).toEqual({ late_after_minutes: 15, car_service_enabled: false, delivery_limit_minutes: 40 });
     expect(await audits()).toEqual([]);
     expect((await setLimits({ delivery_limit_minutes: 5 })).json()).toEqual({ late_after_minutes: 15, car_service_enabled: false, delivery_limit_minutes: 5 });
     expect((await setLimits({ delivery_limit_minutes: 240 })).json().delivery_limit_minutes).toBe(240);
-    expect((await setLimits({ delivery_limit_minutes: null })).json().delivery_limit_minutes).toBeNull();
     // Nothing changed: no write, no audit row.
-    expect((await setLimits({ delivery_limit_minutes: null })).json().delivery_limit_minutes).toBeNull();
+    expect((await setLimits({ delivery_limit_minutes: 240 })).json().delivery_limit_minutes).toBe(240);
     expect((await setLimits({ late_after_minutes: 15 })).json().late_after_minutes).toBe(15);
     expect(await audits()).toEqual([
-      { before_data: { delivery_limit_minutes: null }, after_data: { delivery_limit_minutes: 5 } },
+      { before_data: { delivery_limit_minutes: 40 }, after_data: { delivery_limit_minutes: 5 } },
       { before_data: { delivery_limit_minutes: 5 }, after_data: { delivery_limit_minutes: 240 } },
-      { before_data: { delivery_limit_minutes: 240 }, after_data: { delivery_limit_minutes: null } },
     ]);
     // Two keys at once: one audit row with both; the Car Service switch as it was.
     expect((await setLimits({ late_after_minutes: 1, delivery_limit_minutes: 40 })).json()).toEqual({ late_after_minutes: 1, car_service_enabled: false, delivery_limit_minutes: 40 });
     expect((await setLimits({ car_service_enabled: true })).json()).toEqual({ late_after_minutes: 1, car_service_enabled: true, delivery_limit_minutes: 40 });
     expect((await setLimits({ late_after_minutes: 240, car_service_enabled: false })).json()).toEqual({ late_after_minutes: 240, car_service_enabled: false, delivery_limit_minutes: 40 });
-    expect((await audits()).slice(3)).toEqual([
-      { before_data: { late_after_minutes: 15, delivery_limit_minutes: null }, after_data: { late_after_minutes: 1, delivery_limit_minutes: 40 } },
+    expect((await audits()).slice(2)).toEqual([
+      { before_data: { late_after_minutes: 15, delivery_limit_minutes: 240 }, after_data: { late_after_minutes: 1, delivery_limit_minutes: 40 } },
       { before_data: { car_service_enabled: false }, after_data: { car_service_enabled: true } },
       { before_data: { late_after_minutes: 1, car_service_enabled: true }, after_data: { late_after_minutes: 240, car_service_enabled: false } },
     ]);
     expect(await get('/api/pos/settings')).toEqual({ late_after_minutes: 240, car_service_enabled: false, delivery_limit_minutes: 40 });
   });
 
-  it('the database refuses a limit outside 5 to 240, also from the application\'s own role', async () => {
+  it('the database refuses a limit outside 5 to 240 and an empty one, also from the application\'s own role', async () => {
+    await expect(h.runtime.query(`UPDATE pos_setting SET delivery_limit_minutes = NULL WHERE branch_id = 'branch-main'`)).rejects.toThrow(/null value in column "delivery_limit_minutes"/);
     for (const value of [4, 241, 0, -1]) {
       await expect(h.runtime.query(`UPDATE pos_setting SET delivery_limit_minutes = $1 WHERE branch_id = 'branch-main'`, [value])).rejects.toThrow(/pos_setting_delivery_limit_minutes/);
     }
@@ -230,7 +239,7 @@ describe('AC-3, AC-6: the two limits are settings (T-5, T-9)', () => {
     // The kitchen screens and the Counter do not carry the delivery limit.
     expect(Object.keys(await get('/api/pos/start', 'Cashier'))).not.toContain('delivery_limit_minutes');
     expect(Object.keys(await get('/api/kds/board', 'Owner'))).not.toContain('delivery_limit_minutes');
-    // V2 took 41 minutes: over at 40, within at 41.
+    // V2 took exactly 40 minutes: late at a limit of 40, within at 41.
     expect((await timing('summary')).door).toMatchObject({ within: 3, over: 1 });
     expect((await timing('orders', '&stage=kitchen')).over).toBe(20);
     await setLimits({ late_after_minutes: KITCHEN, delivery_limit_minutes: 40 });
@@ -240,38 +249,67 @@ describe('AC-3, AC-6: the two limits are settings (T-5, T-9)', () => {
 });
 
 describe('AC-2: the times of an order (T-1 to T-4)', () => {
-  it('whole minutes rounded down, the edges of a band and of a limit, what has no time', async () => {
-    const { rows } = await timing('orders', '&stage=total&over=0');
+  it('whole minutes rounded down, the edges of a band, what has no time', async () => {
+    const rows = [...await everyPage('&stage=kitchen&over=0'), ...await everyPage('&stage=total&over=0')];
     const times = (name: string) => { const x = rowOf(rows, name); return x && [x.kitchen, x.wait, x.road, x.total]; };
     expect(times('T1')).toEqual([10, 2, null, 13]);
     expect(times('T2')).toEqual([11, 1, null, 12]);
-    expect(times('D1')).toEqual([15, 4, null, 20]);
+    expect(times('D1')).toEqual([14, 4, null, 19]);
     // Given before ready: no wait; the total stands.
-    expect(times('D2')).toEqual([16, null, null, 10]);
+    expect(times('D2')).toEqual([15, null, null, 10]);
     expect(times('D3')).toEqual([30, 1, null, 31]);
     expect(times('T6')).toEqual([51, 2, null, 53]);
-    expect(times('V1')).toEqual([10, 5, 25, 40]);
-    expect(times('V2')).toEqual([20, 10, 11, 41]);
+    expect(times('V1')).toEqual([10, 5, 24, 39]);
+    expect(times('V2')).toEqual([20, 10, 10, 40]);
     // Written at 23:50, at the door at 00:50.
     expect(times('V3')).toEqual([15, 5, 40, 60]);
     expect(times('V6')).toEqual([10, 20, null, 20]);
-    // No total time: never in this list. T5 is cancelled whole.
-    for (const name of ['T3', 'T4', 'T5', 'V4', 'V5']) expect([name, rowOf(rows, name)]).toEqual([name, undefined]);
-    const kitchen = (await timing('orders', '&stage=kitchen&over=0&order_type=DELIVERY')).rows;
-    expect([rowOf(kitchen, 'V4'), rowOf(kitchen, 'V5')]).toMatchObject([{ kitchen: 10, wait: 2, road: null, total: null, rider: expect.stringContaining('Rider Beth') }, { kitchen: 5, wait: null, total: null, rider: null }]);
-    const first = await timing('orders', '&stage=kitchen&over=9&order_type=TAKEAWAY');
-    const short = [...first.rows, ...(await timing('orders', `&stage=kitchen&over=9&order_type=TAKEAWAY&cursor=${first.next_cursor}`)).rows];
-    expect(short).toHaveLength(58);
-    expect(rowOf(short, 'T1')).toMatchObject({ kitchen: 10 });
-    for (const name of ['T3', 'T4', 'T5']) expect([name, rowOf(short, name)]).toEqual([name, undefined]);
+    expect([rowOf(rows, 'V4'), rowOf(rows, 'V5')]).toMatchObject([{ kitchen: 10, wait: 2, road: null, total: null, rider: expect.stringContaining('Rider Beth') }, { kitchen: 5, wait: null, total: null, rider: null }]);
+    // No kitchen time, and T5 is cancelled whole: in no list.
+    for (const name of ['T3', 'T4', 'T5']) expect([name, rowOf(rows, name)]).toEqual([name, undefined]);
+    // F-1: by the total time the list holds delivery orders only, those with a time to the door.
+    const total = await everyPage('&stage=total&over=0');
+    expect(total.map(x => x.id).sort()).toEqual(['V1', 'V2', 'V3', 'V6'].map(name => byName(name).id).sort());
+    expect((await timing('orders', '&stage=total&over=0&order_type=TAKEAWAY'))).toMatchObject({ rows: [], listed: 0, timed: 0 });
+  });
+
+  it('late starts when the limit is reached, as the kitchen screen turns red; minutes typed agree with the cards (T-5)', async () => {
+    // Delivery, limit 40: V1 took 39 min 59 s (within), V2 40 min 00 s (late), V3 60 min, V6 20 min.
+    const summary = await timing('summary', '&order_type=DELIVERY');
+    expect(summary.door).toMatchObject({ orders: 4, within: 2, over: 2 });
+    const late = await timing('orders', '&stage=total');
+    expect(late.rows.map((x: Json) => x.id)).toEqual([byName('V3').id, byName('V2').id]);
+    expect([late.listed, late.timed, late.share]).toEqual([summary.door.over, summary.door.orders, '50.0']);
+    const typed = await timing('orders', '&stage=total&over=40');
+    expect([typed.over, typed.listed, typed.rows]).toEqual([40, late.listed, late.rows]);
+    expect((await timing('orders', '&stage=total&over=39')).rows.map((x: Json) => x.id)).toEqual([byName('V3').id, byName('V2').id, byName('V1').id]);
+    // Kitchen, limit 15: D1 took 14 min 59 s (within), D2 15 min 00 s (late), D3 30 min.
+    const dineIn = await timing('orders', '&stage=kitchen&order_type=DINE_IN');
+    expect(dineIn.rows.map((x: Json) => [x.id, x.kitchen])).toEqual([[byName('D3').id, 30], [byName('D2').id, 15]]);
+    expect((await timing('orders', '&stage=kitchen&order_type=DINE_IN&over=15')).rows).toEqual(dineIn.rows);
+    // The department's "over the limit" is the same rule: the pizza tickets of D2 and D3's first batch (12 min) and D1.
+    const groups = await timing('groups', '&order_type=DINE_IN');
+    expect(groups.departments.find((x: Json) => String(x.name).startsWith('Pizza'))).toMatchObject({ tickets: 3, timed: 3, over: 1, share: '33.3' });
+    expect(groups.delivery_total).toMatchObject({ orders: 0, within: 0, share: null });
+    const delivery = await timing('groups', '&order_type=DELIVERY');
+    expect([delivery.delivery_total.within, delivery.delivery_total.delivered, delivery.delivery_total.share]).toEqual([2, 4, '50.0']);
   });
 
   it('settled_at never stands in for Delivered', async () => {
-    const row = (await h.admin.query(`SELECT status, settled_at IS NOT NULL AS settled, delivered_at FROM pos_rider_handover WHERE order_id = $1`, [byName('V4').id])).rows[0];
-    expect(row).toEqual({ status: 'SETTLED', settled: true, delivered_at: null });
+    // V4 was written at 19:00, given at 19:12 and its money received at 19:30: were the settlement read as the door, it would have a road of 18 and a total of 30 minutes.
+    const row = (await h.admin.query(`SELECT h.status, h.delivered_at, round(EXTRACT(EPOCH FROM h.settled_at - o.created_at)) AS after_written, round(EXTRACT(EPOCH FROM h.settled_at - o.done_at)) AS after_given
+      FROM pos_rider_handover h JOIN pos_order o ON o.id = h.order_id WHERE o.id = $1`, [byName('V4').id])).rows[0];
+    expect(row).toEqual({ status: 'SETTLED', delivered_at: null, after_written: '1800', after_given: '1080' });
+    const listed = rowOf(await everyPage('&stage=kitchen&over=0&order_type=DELIVERY'), 'V4');
+    expect(listed).toMatchObject({ kitchen: 10, wait: 2, road: null, total: null });
+    for (const stage of ['road', 'total']) expect([stage, rowOf(await everyPage(`&stage=${stage}&over=0`), 'V4')]).toEqual([stage, undefined]);
     const summary = await timing('summary', '&order_type=DELIVERY');
     expect(summary.not_delivered).toEqual({ orders: 2, of: 6 });
-    expect(summary.door.orders).toBe(4);
+    // To the door: 2 399 s, 2 400 s, 3 600 s and 1 200 s; a fifth order of 1 800 s would make the average 36 and the count 5.
+    expect(summary.door).toMatchObject({ orders: 4, average: 39, longest: 60 });
+    expect(summary.by_type[0]).toMatchObject({ road: 24 });
+    const far = (await timing('groups')).areas.find((x: Json) => x.id === ids.far);
+    expect(far).toMatchObject({ orders: 3, delivered: 1, road: 40, door: 60 });
   });
 
   it('the summary is the model\'s, for every order type: averages of the seconds, bands, the two lines, the limits', async () => {
@@ -279,7 +317,7 @@ describe('AC-2: the times of an order (T-1 to T-4)', () => {
       const list = counted(type).map(x => ({ ...x, ...stages(x) }));
       const delivery = list.filter(x => x.type === 'DELIVERY');
       const door = timed(delivery.map(x => x.total));
-      const within = door.filter(x => floorMinutes(x) <= 40).length;
+      const within = door.filter(x => x < 40 * 60).length;
       const r = await timing('summary', type ? `&order_type=${type}` : '');
       const where = type ?? 'all';
       expect([where, r.orders, r.days, r.order_type]).toEqual([where, list.length, 1, type ?? null]);
@@ -300,12 +338,12 @@ describe('AC-2: the times of an order (T-1 to T-4)', () => {
   });
 
   it('known figures by hand', async () => {
-    // Dine-in kitchen: 959 s, 960 s and 1 800 s = 1 239.67 s = 20 minutes; waits 241 s and 60 s = 150.5 s = 2 minutes (the minutes 4 and 1 would average 2.5).
-    expect((await timing('summary', '&order_type=DINE_IN')).by_type).toEqual([{ order_type: 'DINE_IN', orders: 3, kitchen: 20, wait: 2, road: null, total: 20, longest: 31 }]);
+    // Dine-in kitchen: 899 s, 900 s and 1 800 s = 1 199.67 s = 19 minutes; waits 299 s and 119 s = 209 s = 3 minutes (the minutes 4 and 1 would average 2).
+    expect((await timing('summary', '&order_type=DINE_IN')).by_type).toEqual([{ order_type: 'DINE_IN', orders: 3, kitchen: 19, wait: 3, road: null, total: 20, longest: 31 }]);
     const delivery = await timing('summary', '&order_type=DELIVERY');
-    // To the door: 40 (2 459 s), 41, 60 and 20 minutes = 2 429.75 s = 40 minutes.
-    expect(delivery.door).toEqual({ average: 40, orders: 4, within: 2, over: 2, longest: 60 });
-    expect(delivery.bands).toEqual({ kitchen: [4, 2, 0, 0, 0, 0], door: [0, 1, 0, 1, 1, 1] });
+    // To the door: 2 399 s, 2 400 s, 3 600 s and 1 200 s = 2 399.75 s = 39 minutes; 39 and 40 minutes are both in the band 31–40.
+    expect(delivery.door).toEqual({ average: 39, orders: 4, within: 2, over: 2, longest: 60 });
+    expect(delivery.bands).toEqual({ kitchen: [4, 2, 0, 0, 0, 0], door: [0, 1, 0, 2, 0, 1] });
     expect(delivery.not_ready).toEqual({ orders: 0, of: 6 });
     const takeaway = await timing('summary', '&order_type=TAKEAWAY');
     // T1 10 min 59 s in 0–10, T2 11 min in 11–20, the 55 at 20 to 24 minutes, T6 over 50; T3 and T4 have no kitchen time.
@@ -364,7 +402,7 @@ describe('AC-4: department, area, rider and the list (T-6)', () => {
     const tickets = counted().flatMap(x => x.ticketList);
     const model = (list: typeof tickets) => {
       const taken = timed(list.map(x => x.taken));
-      const over = taken.filter(x => floorMinutes(x) > KITCHEN).length;
+      const over = taken.filter(x => x >= KITCHEN * 60).length;
       return { tickets: list.length, timed: taken.length, average: averageOf(taken), longest: longestOf(taken), over, share: percent(over, taken.length) };
     };
     const names = [...new Set(tickets.map(x => x.department))];
@@ -388,7 +426,7 @@ describe('AC-4: department, area, rider and the list (T-6)', () => {
     const delivery = counted('DELIVERY').map(x => ({ ...x, ...stages(x) }));
     const model = (list: typeof delivery) => {
       const door = timed(list.map(x => x.total));
-      const within = door.filter(x => floorMinutes(x) <= 40).length;
+      const within = door.filter(x => x < 40 * 60).length;
       return {
         orders: list.length, delivered: door.length, kitchen: averageOf(list.map(x => x.kitchen)), wait: averageOf(list.map(x => x.wait)), road: averageOf(list.map(x => x.road)),
         door: averageOf(door), within, share: percent(within, door.length),
@@ -410,7 +448,7 @@ describe('AC-4: department, area, rider and the list (T-6)', () => {
   });
 
   it('the list: longest first, pages of 50 with no order missing or twice, the cards', async () => {
-    const expected = counted().map(x => ({ id: x.id, seconds: stages(x).kitchen })).filter((x): x is { id: string; seconds: number } => x.seconds !== null && floorMinutes(x.seconds) > 15)
+    const expected = counted().map(x => ({ id: x.id, seconds: stages(x).kitchen })).filter((x): x is { id: string; seconds: number } => x.seconds !== null && x.seconds >= 15 * 60)
       .sort((a, b) => b.seconds - a.seconds || (a.id < b.id ? -1 : 1));
     expect(expected.length).toBeGreaterThan(50);
     const pages: Json[] = [];
@@ -427,20 +465,22 @@ describe('AC-4: department, area, rider and the list (T-6)', () => {
       expect(page).toMatchObject({ stage: 'kitchen', over: 15, listed: expected.length, timed: timed(all.map(x => x.kitchen)).length, share: percent(expected.length, timed(all.map(x => x.kitchen)).length) });
       // The cards are of the whole list on every page: T6 waited 51 minutes in the kitchen.
       expect(page.longest).toEqual({ minutes: 51, order_number: byName('T6').number, token_no: expect.any(Number), area: null });
-      expect(page.slowest).toEqual({ stage: 'kitchen', orders: expected.length });
+      // V3 was longest on the road (40 minutes against 15 in the kitchen).
+      expect(page.slowest).toEqual({ stage: 'kitchen', orders: expected.length - 1 });
     }
-    // Over 40 minutes to the door or to the customer: V2 (41), V3 (60), T6 (53).
+    // 40 minutes or more to the door: V3 (60) and V2 (40). T6 took 53 minutes to its customer: no delivery order, not in this list.
     const late = await timing('orders', '&stage=total');
-    expect(late.rows.map((x: Json) => [x.id, x.total])).toEqual([[byName('V3').id, 60], [byName('T6').id, 53], [byName('V2').id, 41]]);
-    expect(late).toMatchObject({ listed: 3, next_cursor: null, longest: { minutes: 60, order_number: byName('V3').number, area: expect.stringContaining('Area') } });
-    // The longest stage: V3 the road (40), T6 and V2 the kitchen (51, 20).
-    expect(late.slowest).toEqual({ stage: 'kitchen', orders: 2 });
+    expect(late.rows.map((x: Json) => [x.id, x.total])).toEqual([[byName('V3').id, 60], [byName('V2').id, 40]]);
+    expect(late).toMatchObject({ listed: 2, timed: 4, next_cursor: null, longest: { minutes: 60, order_number: byName('V3').number, area: expect.stringContaining('Area') } });
+    // The longest stage: V3 the road (40), V2 the kitchen (20): a tie, the earlier stage.
+    expect(late.slowest).toEqual({ stage: 'kitchen', orders: 1 });
     expect(rowOf(late.rows, 'V3')).toMatchObject({ order_type: 'DELIVERY', rider: expect.stringContaining('Rider Beth'), late_department: expect.stringContaining('Pizza'), token_no: expect.any(Number) });
     expect(Object.keys(late.rows[0]).sort()).toEqual(['area', 'id', 'kitchen', 'late_department', 'order_number', 'order_type', 'rider', 'road', 'token_no', 'total', 'wait', 'written_at']);
     // D3: the department that was ready last is the later batch's.
     expect(rowOf((await timing('orders', '&stage=kitchen&order_type=DINE_IN')).rows, 'D3')!.late_department).toMatch(/^Cold drinks/);
-    expect((await timing('orders', '&stage=road&over=24')).rows.map((x: Json) => [x.id, x.road])).toEqual([[byName('V3').id, 40], [byName('V1').id, 25]]);
-    expect((await timing('orders', '&stage=wait&over=9')).rows.map((x: Json) => [x.id, x.wait])).toEqual([[byName('V6').id, 20], [byName('V2').id, 10]]);
+    expect((await timing('orders', '&stage=road&over=24')).rows.map((x: Json) => [x.id, x.road])).toEqual([[byName('V3').id, 40], [byName('V1').id, 24]]);
+    // 10 minutes typed lists the wait of exactly 10 minutes too.
+    expect((await timing('orders', '&stage=wait&over=10')).rows.map((x: Json) => [x.id, x.wait])).toEqual([[byName('V6').id, 20], [byName('V2').id, 10]]);
     expect((await timing('orders', '&stage=total&over=1440')).rows).toEqual([]);
   });
 
@@ -456,6 +496,7 @@ describe('AC-4: department, area, rider and the list (T-6)', () => {
     expect(lines.find(x => x.startsWith('ORDER,'))).toContain(`ORDER,${byName('T6').number},`);
     expect(list.body).toContain(MINUTES_NOTE);
     expect(list.body).toContain(LIMITS_NOTE);
+    expect(list.body).toContain(LATE_NOTE.replaceAll('"', '""'));
     expect((await h.call('Manager', 'GET', `/api/pos/reports/timing.csv?${ONE}&view=orders&stage=kitchen&cursor=abc`)).statusCode).toBe(400);
     const texts = [list.body, (await csv('&view=summary')).body, (await csv('&view=groups')).body, (await csv('&view=orders&stage=total&over=0')).body];
     for (const view of ['summary', 'groups']) texts.push(JSON.stringify(await timing(view)));
@@ -466,7 +507,7 @@ describe('AC-4: department, area, rider and the list (T-6)', () => {
       expect(text).not.toMatch(/Sara|7654321|House 1|Street 2|customer|phone|address/i);
     }
     expect((await csv('&view=summary')).body).toMatch(/^LIMIT,kitchen_minutes,15,/m);
-    expect((await csv('&view=summary')).body).toMatch(/^LIMIT,delivery_minutes \(blank = not set\),40,/m);
+    expect((await csv('&view=summary')).body).toMatch(/^LIMIT,delivery_minutes,40,/m);
     expect((await csv('&view=groups')).body).toMatch(/^DELIVERY_TOTAL,,6,,4,/m);
   });
 });
@@ -499,10 +540,10 @@ describe('AC-5: permission and branch', () => {
   });
 
   it('another branch: its own limits, none of these orders; its write does not touch this branch', async () => {
-    expect(await get('/api/pos/settings', 'Other')).toEqual({ late_after_minutes: 15, car_service_enabled: false, delivery_limit_minutes: null });
+    expect(await get('/api/pos/settings', 'Other')).toEqual({ late_after_minutes: 15, car_service_enabled: false, delivery_limit_minutes: 40 });
     for (const view of ['summary', 'groups', 'orders']) {
       const r = await timing(view, view === 'orders' ? '&over=0' : '', 'Other');
-      expect(r).toMatchObject({ days: 0, orders: 0, limits: { kitchen_minutes: 15, delivery_minutes: null }, not_ready: { orders: 0, of: 0 }, not_delivered: { orders: 0, of: 0 } });
+      expect(r).toMatchObject({ days: 0, orders: 0, limits: { kitchen_minutes: 15, delivery_minutes: 40 }, not_ready: { orders: 0, of: 0 }, not_delivered: { orders: 0, of: 0 } });
       expect(JSON.stringify(r)).not.toMatch(/Pizza|Rider|Area/);
     }
     expect((await h.ok('Other', 'PATCH', '/api/pos/settings', { delivery_limit_minutes: 90, late_after_minutes: 7 }, 200)).json()).toEqual({ late_after_minutes: 7, car_service_enabled: false, delivery_limit_minutes: 90 });
@@ -543,6 +584,6 @@ describe('AC-8: limits of the range, bad input, an empty range', () => {
       ...empty, departments: [], areas: [], riders: [], departments_total: { tickets: 0, average: null, share: null }, delivery_total: { orders: 0, delivered: 0, door: null, within: 0, share: null },
     });
     expect(await get('/api/pos/reports/timing?view=orders&from=2020-01-01&to=2020-01-31')).toMatchObject({ ...empty, over: 40, rows: [], next_cursor: null, listed: 0, timed: 0, share: null, longest: null, slowest: null });
-    expect((await h.ok('Manager', 'GET', '/api/pos/reports/timing.csv?view=orders&from=2020-01-01&to=2020-01-31')).body).toContain('LISTED,total over minutes');
+    expect((await h.ok('Manager', 'GET', '/api/pos/reports/timing.csv?view=orders&from=2020-01-01&to=2020-01-31')).body).toContain('LISTED,total: minutes reached');
   });
 });

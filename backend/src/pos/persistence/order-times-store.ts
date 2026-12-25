@@ -16,7 +16,8 @@ import { ts } from './sql-time.js';
 /**
  * Mahir 8.5 (docs/engineering/mahir-8.5-timing-waiter-contract.md T-1 to T-6): "Kitchen aur delivery ka waqt", in one
  * REPEATABLE READ READ ONLY transaction. $1 = the branch (the caller's), $2 = the day ids, $3 = the order type or NULL,
- * $4 = the kitchen limit, $5 = the delivery limit or NULL. Fixed texts with numbered parameters only. No customer
+ * $4 = the kitchen limit, $5 = the delivery limit. Late = the limit is reached, seconds >= limit x 60, as the kitchen
+ * screen turns red (T-5); within = below it. Fixed texts with numbered parameters only. No customer
  * column is read (T-6); nothing of the rider's money.
  */
 
@@ -48,7 +49,7 @@ const bands = (name: string, value: string, where = '') => Array.from({ length: 
   `count(*) FILTER (WHERE ${where}${band(value)} = ${index} AND ${value} IS NOT NULL)::int AS ${name}_${index}`).join(', ');
 const AVERAGES = `${average('kitchen')} AS kitchen, ${average('wait')} AS wait, ${average('road')} AS road`;
 const DOOR = `count(*) FILTER (WHERE delivery)::int AS delivery_orders, count(total) FILTER (WHERE delivery)::int AS delivered,
-       ${average('total', ' FILTER (WHERE delivery)')} AS door, count(*) FILTER (WHERE delivery AND ${minutes('total')} <= $5)::int AS within`;
+       ${average('total', ' FILTER (WHERE delivery)')} AS door, count(*) FILTER (WHERE delivery AND total < $5 * 60)::int AS within`;
 
 /** Every view: the orders and the two lines of T-2. */
 const HEAD_SQL = `${ORDERS}
@@ -66,7 +67,7 @@ const DEPARTMENTS_SQL = `${ORDERS},
 k AS (SELECT k.department_id, ${seconds('k.created_at', 'k.ready_at')} AS taken, $5::int AS delivery_limit
       FROM o JOIN kds_ticket k ON k.order_id = o.id AND k.status <> 'CANCELLED'),
 s AS (SELECT department_id, GROUPING(department_id) AS whole, count(*)::int AS tickets, count(taken)::int AS timed, ${average('taken')} AS average,
-             ${longest('taken')} AS longest, count(*) FILTER (WHERE ${minutes('taken')} > $4)::int AS over
+             ${longest('taken')} AS longest, count(*) FILTER (WHERE taken >= $4 * 60)::int AS over
       FROM k GROUP BY GROUPING SETS ((department_id), ()))
 SELECT s.*, d.name FROM s LEFT JOIN pos_department d ON d.id = s.department_id AND d.branch_id = $1
 ORDER BY s.whole, d.sort_order, lower(d.name), s.department_id`;
@@ -80,9 +81,11 @@ SELECT CASE s.grouped WHEN 2 THEN 1 WHEN 1 THEN 2 ELSE 3 END AS level, COALESCE(
 FROM s LEFT JOIN pos_delivery_area a ON a.id = s.area_id AND a.branch_id = $1 LEFT JOIN pos_rider r ON r.id = s.rider_id AND r.branch_id = $1
 ORDER BY level, COALESCE(s.area_id, s.rider_id) IS NULL, a.sort_order, lower(COALESCE(a.name, r.name)), id`;
 
-/** l = the orders over $6 minutes of the stage. The stage is one of four fixed column names. */
+/** By the total time the list is of the delivery orders (written to the door), as the design's. */
+const listed = (stage: Stage) => (stage === 'total' ? 'o.delivery' : 'true');
+/** l = the orders whose stage has reached $6 minutes. The stage is one of four fixed column names. */
 const listSql = (stage: Stage) => `${ORDERS},
-l AS MATERIALIZED (SELECT o.*, o.${stage} AS taken, $4::int AS kitchen_limit, $5::int AS delivery_limit FROM o WHERE ${minutes(`o.${stage}`)} > $6)`;
+l AS MATERIALIZED (SELECT o.*, o.${stage} AS taken, $4::int AS kitchen_limit, $5::int AS delivery_limit FROM o WHERE ${listed(stage)} AND o.${stage} >= $6 * 60)`;
 
 /** Longest first, then the order id; $7, $8 = the last row of the page before, $9 = how many (NULL: all). */
 const pageSql = (stage: Stage) => `${listSql(stage)}
@@ -96,7 +99,7 @@ ORDER BY l.taken DESC, l.id LIMIT $9::int`;
 
 /** Of the whole list: how many, and in how many each stage is the order's longest one (the earlier stage on a tie). */
 const listedSql = (stage: Stage) => `${listSql(stage)}
-SELECT (SELECT count(${stage})::int FROM o) AS timed, count(l.id)::int AS listed,
+SELECT (SELECT count(o.${stage})::int FROM o WHERE ${listed(stage)}) AS timed, count(l.id)::int AS listed,
        count(*) FILTER (WHERE l.kitchen = GREATEST(l.kitchen, l.wait, l.road))::int AS kitchen,
        count(*) FILTER (WHERE l.wait = GREATEST(l.kitchen, l.wait, l.road) AND l.kitchen IS DISTINCT FROM l.wait)::int AS wait,
        count(*) FILTER (WHERE l.road = GREATEST(l.kitchen, l.wait, l.road) AND l.kitchen IS DISTINCT FROM l.road AND l.wait IS DISTINCT FROM l.road)::int AS road
@@ -127,17 +130,16 @@ async function ask(client: PoolClient, auth: AuthContext, query: TimingQuery): P
   };
 }
 
-async function summary(client: PoolClient, { values, limits, head }: Asked): Promise<TimingSummary> {
+async function summary(client: PoolClient, { values, head }: Asked): Promise<TimingSummary> {
   const rows = await many(client, 'timing-summary', SUMMARY_SQL, values);
   const all = rows.find(x => x.order_type === null)!;
   const bandsOf = (name: string) => Array.from({ length: BANDS }, (_, index) => n(all[`${name}_${index}`]));
-  const limited = limits.delivery_minutes !== null;
   const typed = new Map(rows.filter(x => x.order_type !== null).map(x => [String(x.order_type), x]));
   return {
     view: 'summary', ...head,
     kitchen: { average: whole(all.kitchen), orders: n(all.kitchen_orders) },
     door: {
-      average: whole(all.door), orders: n(all.delivered), within: limited ? n(all.within) : null, over: limited ? n(all.delivered) - n(all.within) : null,
+      average: whole(all.door), orders: n(all.delivered), within: n(all.within), over: n(all.delivered) - n(all.within),
       longest: whole(all.door_longest),
     },
     bands: { kitchen: bandsOf('kitchen'), door: bandsOf('door') },
@@ -149,16 +151,15 @@ async function summary(client: PoolClient, { values, limits, head }: Asked): Pro
   };
 }
 
-async function groups(client: PoolClient, { values, limits, head }: Asked): Promise<TimingGroups> {
+async function groups(client: PoolClient, { values, head }: Asked): Promise<TimingGroups> {
   const department = (x: Row): DepartmentRow => ({
     department_id: text(x.department_id), name: text(x.name), tickets: n(x.tickets), timed: n(x.timed), average: whole(x.average), longest: whole(x.longest),
     over: n(x.over), share: quantityShare(n(x.over), n(x.timed)),
   });
   const departments = await many(client, 'timing-departments', DEPARTMENTS_SQL, values);
-  const limited = limits.delivery_minutes !== null;
   const delivery = (x: Row): DeliveryRow => ({
     id: text(x.id), name: text(x.name), orders: n(x.orders), delivered: n(x.delivered), ...averagesOf(x), door: whole(x.door),
-    within: limited ? n(x.within) : null, share: limited ? quantityShare(n(x.within), n(x.delivered)) : null,
+    within: n(x.within), share: quantityShare(n(x.within), n(x.delivered)),
   });
   const delivered = await many(client, 'timing-delivery', DELIVERY_SQL, values);
   const level = (value: number) => delivered.filter(x => n(x.level) === value).map(delivery);
@@ -176,7 +177,7 @@ async function orders(client: PoolClient, { values, limits, head }: Asked, query
   const stage = query.stage ?? 'total';
   const over = query.over ?? limitOf(stage, limits);
   const none = { view: 'orders' as const, ...head, stage, over, rows: [], next_cursor: null, listed: 0, timed: 0, share: null, longest: null, slowest: null };
-  // T-5: with no minutes asked and no limit for the stage nothing is listed, and `over: null` says why.
+  // Wait and road have no limit: with no minutes asked nothing is listed, and `over: null` says why.
   if (over === null) return none;
   const listValues = [...values, over];
   const counts = (await many(client, `timing-listed-${stage}`, listedSql(stage), listValues))[0]!;

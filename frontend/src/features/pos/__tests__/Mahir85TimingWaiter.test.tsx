@@ -32,13 +32,13 @@ afterEach(() => {
 });
 
 const SET: Limits = { kitchen_minutes: 15, delivery_minutes: 40 };
-const UNSET: Limits = { kitchen_minutes: 15, delivery_minutes: null };
+const OTHER: Limits = { kitchen_minutes: 12, delivery_minutes: 35 };
 const head = (limits: Limits) => ({
   from: '2026-12-19', to: '2026-12-19', order_type: null, days: 1, orders: 200, limits, not_ready: { orders: 12, of: 200 }, not_delivered: { orders: 18, of: 108 }, server_time: '2026-12-20T21:42:00.000000Z',
 });
 const summary = (limits = SET, change: Partial<TimingSummary> = {}): TimingSummary => ({
   view: 'summary', ...head(limits), kitchen: { average: 14, orders: 188 },
-  door: limits.delivery_minutes === null ? { average: 39, orders: 90, within: null, over: null, longest: 96 } : { average: 39, orders: 90, within: 52, over: 38, longest: 96 },
+  door: { average: 39, orders: 90, within: 52, over: 38, longest: 96 },
   bands: { kitchen: [62, 88, 28, 7, 2, 1], door: [2, 4, 18, 28, 22, 16] },
   by_type: [
     { order_type: 'DINE_IN', orders: 48, kitchen: 13, wait: 3, road: null, total: 16, longest: 41 },
@@ -46,14 +46,13 @@ const summary = (limits = SET, change: Partial<TimingSummary> = {}): TimingSumma
   ],
   total: { orders: 200, kitchen: 14, wait: 5, road: 18, longest: 96 }, ...change,
 });
-const area = (name: string | null, id: string | null, limited: boolean): DeliveryRow => ({ id, name, orders: 30, delivered: 26, kitchen: 15, wait: 5, road: 14, door: 34, within: limited ? 20 : null, share: limited ? '76.9' : null });
+const area = (name: string | null, id: string | null): DeliveryRow => ({ id, name, orders: 30, delivered: 26, kitchen: 15, wait: 5, road: 14, door: 34, within: 20, share: '76.9' });
 const groups = (limits = SET): TimingGroups => {
-  const limited = limits.delivery_minutes !== null;
   return {
     view: 'groups', ...head(limits),
     departments: [{ department_id: 'd1', name: 'Pizza', tickets: 60, timed: 58, average: 18, longest: 41, over: 34, share: '58.6' }],
     departments_total: { department_id: null, name: null, tickets: 60, timed: 58, average: 18, longest: 41, over: 34, share: '58.6' },
-    areas: [area('Model Town', 'a1', limited), area(null, null, limited)], riders: [area('Rider A', 'r1', limited), area(null, null, limited)], delivery_total: area(null, null, limited),
+    areas: [area('Model Town', 'a1'), area(null, null)], riders: [area('Rider A', 'r1'), area(null, null)], delivery_total: area(null, null),
   };
 };
 const order = (index: number, change: Partial<TimedOrder> = {}): TimedOrder => ({
@@ -108,41 +107,38 @@ describe('Kitchen aur delivery ka waqt', () => {
     expect(heads(TYPES)).toEqual(['Order type', 'Orders', 'Kitchen', 'Tayyar ho kar intezar', 'Raste mein', 'Kul waqt', 'Sab se lamba']);
     expect(cells(TYPES, 'Dine-in')).toEqual(['48', '13', '3', '—', '16', '41']);
     expect(cells(TYPES, 'Total')).toEqual(['200', '14', '5', '18', '—', '96']);
-    expect(screen.queryByTestId('no-delivery-limit')).not.toBeInTheDocument();
     // T-5: today's limits judge every day; whoever may set them gets the link.
-    expect(screen.getByTestId('limits-note')).toHaveTextContent('Hadein: kitchen 15 min, delivery 40 min. Yeh aaj ki setting hai aur muddat ke har din par wahi lagti hai');
+    expect(screen.getByTestId('limits-note')).toHaveTextContent('Hadein: kitchen 15 min, delivery 40 min. Had poori hote hi order der mein gina jata hai (40 min 00 sec se), jaise kitchen ki screen par laal hota hai; us se kam "andar" hai. Yeh aaj ki setting hai aur muddat ke har din par wahi lagti hai');
     expect(screen.getByRole('link', { name: 'Waqt ki hadein badlein' })).toHaveAttribute('href', '/pos-setup/time-limits');
   });
 
-  it('with no delivery limit: "—", the line, the link for pos.setup and "Owner ya Manager" for the others; no number stands in', async () => {
-    stubApi(routes(answer(UNSET)));
+  it('the limits are the setting\'s, whatever they are; a reader without pos.setup is told who changes them; wait and road have no limit', async () => {
+    stubApi(routes(answer(OTHER)));
     const manager = renderWithAuth(<TimingPage />, { role: 'MANAGER' });
-    expect(await screen.findByTestId('kpi-Had ke andar pohncha')).toHaveTextContent('—delivery ki had set nahi');
-    expect(screen.getByTestId('kpi-Had se zyada laga')).toHaveTextContent('—sab se lamba 96 min');
-    expect(screen.getByTestId('no-delivery-limit')).toHaveTextContent('Delivery ki had set nahi');
-    expect(within(screen.getByTestId('no-delivery-limit')).getByRole('link', { name: 'Waqt ki hadein set karein' })).toHaveAttribute('href', '/pos-setup/time-limits');
-    expect(screen.getByTestId('limits-note')).toHaveTextContent('Hadein: kitchen 15 min, delivery set nahi.');
-    expect(document.body.textContent).not.toMatch(/40 min|45 min|30 min/);
+    expect(await screen.findByTestId('kpi-35 min ke andar pohncha')).toHaveTextContent('5258% · 90 mein se');
+    expect(screen.getByTestId('kpi-35 min se zyada laga')).toHaveTextContent('3842% · sab se lamba 96 min');
+    expect(screen.getByTestId('limits-note')).toHaveTextContent('Hadein: kitchen 12 min, delivery 35 min. Had poori hote hi order der mein gina jata hai (35 min 00 sec se)');
+    // No number of the page comes from anywhere but the answer; nothing says "set nahi".
+    expect(document.body.textContent).not.toMatch(/40 min|15 min|set nahi/);
     await userEvent.click(screen.getByRole('button', { name: 'Department, area, rider' }));
     await screen.findByRole('table', { name: AREAS });
-    expect(heads(AREAS).slice(-2)).toEqual(['Had ke andar', '%']);
-    expect(cells(AREAS, 'Model Town').slice(-2)).toEqual(['—', '—']);
-    expect(cells(RIDERS, 'Total').slice(-2)).toEqual(['—', '—']);
-    // The list has no default for the minutes: nothing listed, and why; the field is empty.
+    expect(heads(AREAS).slice(-2)).toEqual(['35 min ke andar', '%']);
+    expect(heads(DEPARTMENTS)[4]).toBe('12 min se zyada');
     await userEvent.click(screen.getByRole('button', { name: 'Der wale orders' }));
-    expect(await screen.findByText('Had ke baghair list nahi banti')).toBeInTheDocument();
-    expect(screen.getByLabelText('Kitne minute se zyada')).toHaveValue('');
-    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    await screen.findByRole('table', { name: LIST });
+    expect(screen.getByLabelText('Kitne minute se zyada')).toHaveValue('35');
+    // Wait and road have no limit: nothing listed until minutes are typed, and why.
     await userEvent.selectOptions(screen.getByLabelText('Kaunsa waqt'), 'Raste mein');
     expect(await screen.findByText('Raste mein ki koi had nahi hoti')).toBeInTheDocument();
+    expect(screen.getByLabelText('Kitne minute se zyada')).toHaveValue('');
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
     await userEvent.selectOptions(screen.getByLabelText('Kaunsa waqt'), 'Kitchen');
     await screen.findByRole('table', { name: LIST });
-    expect(screen.getByLabelText('Kitne minute se zyada')).toHaveValue('15');
+    expect(screen.getByLabelText('Kitne minute se zyada')).toHaveValue('12');
     manager.unmount();
 
     renderWithAuth(<TimingPage />, { role: 'ACCOUNTANT' });
-    const line = await screen.findByTestId('no-delivery-limit');
-    expect(line).toHaveTextContent('Owner ya Manager set karein.');
+    expect(await screen.findByTestId('limits-note')).toHaveTextContent('Had Owner ya Manager badal sakte hain.');
     expect(screen.queryByRole('link', { name: /Waqt ki hadein/ })).not.toBeInTheDocument();
   });
 
@@ -170,7 +166,8 @@ describe('Kitchen aur delivery ka waqt', () => {
     await screen.findByRole('table', { name: LIST });
     expect(last(stub)).toEqual({ view: 'orders', from: '2026-12-19', to: '2026-12-19' });
     expect(screen.getByLabelText('Kitne minute se zyada')).toHaveValue('40');
-    expect(screen.getByTestId('kpi-40 min se zyada lage')).toHaveTextContent('51 orders90 orders mein se · 56.7%');
+    expect(screen.getByTestId('kpi-40 min se zyada lage')).toHaveTextContent('51 orders90 delivery orders mein se · 56.7%');
+    expect(document.body.textContent).toContain('Kul waqt ki list sirf delivery orders ki hai');
     expect(screen.getByTestId('kpi-Sab se lamba')).toHaveTextContent('96 minorder #100 · Gulberg');
     expect(screen.getByTestId('kpi-Sab se zyada der kahan')).toHaveTextContent('Kitchen51 mein se 21 orders mein');
     expect(heads(LIST)).toEqual(['Order', 'Type', 'Likha gaya', 'Kitchen', 'Intezar', 'Raste mein', 'Kul waqt', 'Area', 'Rider', 'Der wala department']);
@@ -192,7 +189,7 @@ describe('Kitchen aur delivery ka waqt', () => {
     await userEvent.clear(screen.getByLabelText('Kitne minute se zyada'));
     await userEvent.type(screen.getByLabelText('Kitne minute se zyada'), '25');
     await waitFor(() => expect(last(stub)).toEqual({ view: 'orders', from: '2026-12-19', to: '2026-12-19', stage: 'kitchen', over: '25' }));
-    expect(await screen.findByTestId('kpi-25 min se zyada lage')).toBeInTheDocument();
+    expect(await screen.findByTestId('kpi-25 min se zyada lage')).toHaveTextContent('51 orders90 orders mein se');
     await userEvent.clear(screen.getByLabelText('Kitne minute se zyada'));
     await userEvent.type(screen.getByLabelText('Kitne minute se zyada'), '2000');
     expect(await screen.findByRole('alert')).toHaveTextContent('Minute 0 se 1,440 tak poora number likhein.');
@@ -240,7 +237,7 @@ describe('Kitchen aur delivery ka waqt', () => {
     await userEvent.click(screen.getByRole('button', { name: /Print \/ PDF/ }));
     await waitFor(() => expect(printed).toHaveLength(1));
     expect(printed[0]).toContain('Order type: Delivery · is kaghaz par 51 mein se 1 se 50');
-    expect(printed[0]).toContain('Hadein: kitchen 15 min, delivery 40 min.');
+    expect(printed[0]).toContain('Hadein: kitchen 15 min, delivery 40 min. Had poori hote hi order der mein gina jata hai');
     expect(printed[0]).not.toContain('Waqt ki hadein badlein');
     expect(printed[0]).not.toContain('Order dabayein');
     await userEvent.click(screen.getByRole('button', { name: /CSV/ }));
@@ -375,36 +372,37 @@ describe('Waiter', () => {
 
 describe('Waqt ki hadein', () => {
   const SETTINGS = '/api/pos/settings';
-  const saved = { late_after_minutes: 15, car_service_enabled: false, delivery_limit_minutes: null as number | null };
+  const saved = { late_after_minutes: 15, car_service_enabled: false, delivery_limit_minutes: 40 };
   const settingRoutes = (start = saved) => ({ [`GET ${SETTINGS}`]: () => json(start), [`PATCH ${SETTINGS}`]: (call: { body: unknown }) => json({ ...start, ...(call.body as object) }) });
 
-  it('no delivery limit until someone sets one; the kitchen field warns about the kitchen screens; only the changed key is sent', async () => {
+  it('both limits as saved (40 and 15 at the start); the kitchen field warns about the kitchen screens; only the changed key is sent', async () => {
     const stub = stubApi(settingRoutes());
     renderWithAuth(<PosTimeLimitsPage />, { role: 'MANAGER', route: '/pos-setup/time-limits' });
     const delivery = await screen.findByLabelText(/Delivery ki had/);
-    expect(delivery).toHaveValue('');
+    expect(delivery).toHaveValue('40');
+    expect(delivery).toBeRequired();
     expect(screen.getByLabelText(/Kitchen ki had/)).toHaveValue('15');
-    expect(screen.getByTestId('delivery-limit-unset')).toHaveTextContent('Delivery ki had abhi set nahi');
+    expect(document.body.textContent).not.toMatch(/set nahi|khali/);
     expect(screen.getByTestId('kitchen-limit-warning')).toHaveTextContent('kitchen ki screens aur Counter par order laal ho jata hai');
     expect(screen.getByRole('button', { name: 'Save karein' })).toBeDisabled();
-    await userEvent.type(delivery, '40');
+    await userEvent.clear(delivery);
+    await userEvent.type(delivery, '45');
     await userEvent.click(screen.getByRole('button', { name: 'Save karein' }));
     await waitFor(() => expect(stub.calls('PATCH', SETTINGS)).toHaveLength(1));
-    expect(stub.calls('PATCH', SETTINGS)[0]!.body).toEqual({ delivery_limit_minutes: 40 });
-    await waitFor(() => expect(screen.queryByTestId('delivery-limit-unset')).not.toBeInTheDocument());
+    expect(stub.calls('PATCH', SETTINGS)[0]!.body).toEqual({ delivery_limit_minutes: 45 });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save karein' })).toBeDisabled());
     expect(screen.getByRole('link', { name: 'Kitchen aur delivery ka waqt (report)' })).toHaveAttribute('href', '/pos/reports/timing');
   });
 
-  it('5 to 240 or empty; the kitchen limit 1 to 240 and required; emptying sends null; both at once', async () => {
-    const stub = stubApi(settingRoutes({ ...saved, delivery_limit_minutes: 40 }));
+  it('delivery 5 to 240 and never empty; the kitchen limit 1 to 240 and required; both at once', async () => {
+    const stub = stubApi(settingRoutes());
     renderWithAuth(<PosTimeLimitsPage />, { role: 'OWNER', route: '/pos-setup/time-limits' });
     const delivery = await screen.findByLabelText(/Delivery ki had/);
     const kitchen = screen.getByLabelText(/Kitchen ki had/);
-    expect(delivery).toHaveValue('40');
     const save = () => userEvent.click(screen.getByRole('button', { name: 'Save karein' }));
-    for (const bad of ['4', '241', '2.5', 'chalees']) {
+    for (const bad of ['4', '241', '2.5', 'chalees', '']) {
       await userEvent.clear(delivery);
-      await userEvent.type(delivery, bad);
+      if (bad) await userEvent.type(delivery, bad);
       await save();
       expect(screen.getByText('5 se 240 tak poora number likhein.')).toBeInTheDocument();
     }
@@ -421,19 +419,16 @@ describe('Waqt ki hadein', () => {
     await save();
     await waitFor(() => expect(stub.calls('PATCH', SETTINGS)).toHaveLength(1));
     expect(stub.calls('PATCH', SETTINGS)[0]!.body).toEqual({ late_after_minutes: 20, delivery_limit_minutes: 45 });
-    await userEvent.clear(delivery);
-    await save();
-    await waitFor(() => expect(stub.calls('PATCH', SETTINGS)).toHaveLength(2));
-    expect(stub.calls('PATCH', SETTINGS)[1]!.body).toEqual({ delivery_limit_minutes: null });
   });
 
   it('a refused save stays on the screen; without pos.setup no access and no read', async () => {
     const stub = stubApi({ ...settingRoutes(), [`PATCH ${SETTINGS}`]: () => apiError(403, 'FORBIDDEN', 'You do not have permission') });
     const manager = renderWithAuth(<PosTimeLimitsPage />, { role: 'MANAGER', route: '/pos-setup/time-limits' });
-    await userEvent.type(await screen.findByLabelText(/Delivery ki had/), '40');
+    await userEvent.clear(await screen.findByLabelText(/Delivery ki had/));
+    await userEvent.type(screen.getByLabelText(/Delivery ki had/), '50');
     await userEvent.click(screen.getByRole('button', { name: 'Save karein' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Hadein save nahi huin');
-    expect(screen.getByLabelText(/Delivery ki had/)).toHaveValue('40');
+    expect(screen.getByLabelText(/Delivery ki had/)).toHaveValue('50');
     manager.unmount();
     const before = stub.calls('GET', SETTINGS).length;
     renderWithAuth(<PosTimeLimitsPage />, { role: 'ACCOUNTANT', route: '/pos-setup/time-limits' });

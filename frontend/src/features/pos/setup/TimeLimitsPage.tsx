@@ -8,7 +8,7 @@ import { ErrorBanner, PosSetupScreen } from './shared';
 /**
  * Waqt ki hadein `/pos-setup/time-limits` (Mahir 8.5, docs/engineering/mahir-8.5-timing-waiter-contract.md T-5, T-9;
  * owner PKQ-228: the limits are settings, never fixed): the kitchen limit (the "late after" minutes of the kitchen
- * screens) and the delivery limit (written to the door; empty until someone sets it). `pos.setup`.
+ * screens, starts at 15) and the delivery limit (written to the door, starts at 40; PKQ-229). Both required. `pos.setup`.
  */
 export function PosTimeLimitsPage() {
   return (
@@ -41,7 +41,7 @@ function TimeLimits() {
   const show = (saved: PosSettings) => {
     setLoad({ status: 'live', saved });
     setKitchen(String(saved.late_after_minutes));
-    setDelivery(saved.delivery_limit_minutes === null ? '' : String(saved.delivery_limit_minutes));
+    setDelivery(String(saved.delivery_limit_minutes));
   };
   useEffect(() => {
     let ignore = false;
@@ -73,14 +73,13 @@ function TimeLimits() {
   }
   const { saved } = load;
   const kitchenParsed = parseMinutes(kitchen, KITCHEN_RANGE);
-  // Empty = no delivery limit.
-  const deliveryParsed = delivery.trim() === '' ? { value: null } : parseMinutes(delivery, DELIVERY_RANGE);
+  const deliveryParsed = parseMinutes(delivery, DELIVERY_RANGE);
   const kitchenValue = 'value' in kitchenParsed ? kitchenParsed.value : null;
-  const deliveryValue = 'value' in deliveryParsed ? deliveryParsed.value : undefined;
+  const deliveryValue = 'value' in deliveryParsed ? deliveryParsed.value : null;
   const kitchenChanged = kitchenValue !== null && kitchenValue !== saved.late_after_minutes;
-  const deliveryChanged = deliveryValue !== undefined && deliveryValue !== saved.delivery_limit_minutes;
+  const deliveryChanged = deliveryValue !== null && deliveryValue !== saved.delivery_limit_minutes;
   const invalid = 'error' in kitchenParsed || 'error' in deliveryParsed;
-  const dirty = kitchen.trim() !== String(saved.late_after_minutes) || delivery.trim() !== (saved.delivery_limit_minutes === null ? '' : String(saved.delivery_limit_minutes));
+  const dirty = kitchen.trim() !== String(saved.late_after_minutes) || delivery.trim() !== String(saved.delivery_limit_minutes);
 
   async function save(event: FormEvent) {
     event.preventDefault();
@@ -104,8 +103,8 @@ function TimeLimits() {
     <Card title="Waqt ki hadein" data-testid="time-limits">
       <form className="flex max-w-[560px] flex-col gap-5" onSubmit={event => void save(event)} noValidate>
         <p className="text-[13.5px] leading-normal text-ink-secondary">
-          In do hadon se "Kitchen aur delivery ka waqt" ki report batati hai ke kaunsa order der se hua. Report aaj ki had muddat ke har din par lagati hai: had badlein to purane dinon ka hisaab bhi
-          nayi had se banta hai.
+          In do hadon se "Kitchen aur delivery ka waqt" ki report batati hai ke kaunsa order der se hua: had poori hote hi order der mein gina jata hai. Report aaj ki had muddat ke har din par lagati
+          hai: had badlein to purane dinon ka hisaab bhi nayi had se banta hai.
         </p>
         <div className="flex flex-col gap-1.5">
           <Input
@@ -124,17 +123,12 @@ function TimeLimits() {
         <Input
           label="Delivery ki had (minute)"
           inputMode="numeric"
+          required
           value={delivery}
           onChange={event => setDelivery(event.target.value)}
-          placeholder="set nahi"
           error={tried && 'error' in deliveryParsed ? deliveryParsed.error : undefined}
-          hint={`Order likhne se customer ke darwaze ("Delivered") tak. ${DELIVERY_RANGE.min} se ${DELIVERY_RANGE.max} minute; khali chhorein to koi had nahi.`}
+          hint={`Order likhne se customer ke darwaze ("Delivered") tak. ${DELIVERY_RANGE.min} se ${DELIVERY_RANGE.max} minute.`}
         />
-        {saved.delivery_limit_minutes === null ? (
-          <p className="text-[13px] text-ink-secondary" data-testid="delivery-limit-unset">
-            Delivery ki had abhi set nahi: report mein "had ke andar" ka hisaab nahi banta.
-          </p>
-        ) : null}
         <ErrorBanner>{problem}</ErrorBanner>
         <div className="flex flex-wrap items-center gap-3">
           <Button type="submit" loading={saving} disabled={!dirty}>

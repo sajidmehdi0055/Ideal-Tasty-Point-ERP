@@ -659,6 +659,6 @@ GRANT INSERT (draft_id, branch_id, decision, purchase_order_id, reason, created_
 GRANT EXECUTE ON FUNCTION inventory_make_repeat_drafts(text), inventory_repeat_order_block(uuid, date) TO :"runtime_role";
 
 -- Mahir parity slice 8.5 (migration 202612310670_pos_delivery_time_limit,
--- docs/engineering/mahir-8.5-timing-waiter-contract.md 3). The delivery time limit is part
+-- docs/engineering/mahir-8.5-timing-waiter-contract.md 3). The delivery time limit (starts at 40) is part
 -- of the per-branch POS setting row (SELECT on pos_setting is granted above).
 GRANT INSERT (delivery_limit_minutes), UPDATE (delivery_limit_minutes) ON pos_setting TO :"runtime_role";

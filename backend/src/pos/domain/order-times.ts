@@ -40,8 +40,8 @@ export interface TimingQuery {
 export const BAND_EDGES = [10, 20, 30, 40, 50] as const;
 export const BANDS = BAND_EDGES.length + 1;
 
-/** T-5: today's limits, for every day of the range. `delivery_minutes` null = not set. */
-export interface Limits { kitchen_minutes: number; delivery_minutes: number | null }
+/** T-5: today's limits, for every day of the range. */
+export interface Limits { kitchen_minutes: number; delivery_minutes: number }
 /** T-2: `orders` of `of` have no such time. */
 export interface Untimed { orders: number; of: number }
 
@@ -61,8 +61,8 @@ export interface TypeRow extends StageAverages { order_type: OrderType; orders: 
 export interface TimingSummary extends TimingHead {
   view: 'summary';
   kitchen: { average: number | null; orders: number };
-  /** Written to the door, of the delivery orders with a Delivered time; `within` and `over` null without a delivery limit. */
-  door: { average: number | null; orders: number; within: number | null; over: number | null; longest: number | null };
+  /** Written to the door, of the delivery orders with a Delivered time; `over` = the limit reached (T-5), `within` = below it. */
+  door: { average: number | null; orders: number; within: number; over: number; longest: number | null };
   /** T-4: orders per band; kitchen = all order types, door = delivery. */
   bands: { kitchen: number[]; door: number[] };
   by_type: TypeRow[];
@@ -74,15 +74,15 @@ export interface DepartmentRow {
   department_id: string | null; name: string | null;
   /** Tickets of the orders, and those with a Ready time; the figures are of the timed ones. */
   tickets: number; timed: number; average: number | null; longest: number | null;
-  /** Over the kitchen limit, and its share of the timed tickets. */
+  /** The kitchen limit reached (T-5), and its share of the timed tickets. */
   over: number; share: string | null;
 }
 export interface DeliveryRow extends StageAverages {
   /** The area or the rider; null = none on the order ("Area nahi likha", "Rider ko nahi diya"). */
   id: string | null; name: string | null;
   orders: number; delivered: number; door: number | null;
-  /** Within the delivery limit and its share of the delivered; null without a limit. */
-  within: number | null; share: string | null;
+  /** Below the delivery limit (T-5) and its share of the delivered (null with none delivered). */
+  within: number; share: string | null;
 }
 export interface TimingGroups extends TimingHead {
   view: 'groups';
@@ -98,10 +98,14 @@ export interface TimedOrder extends StageAverages {
 }
 export interface TimingOrders extends TimingHead {
   view: 'orders'; stage: Stage;
-  /** The minutes asked, else the limit of the stage; null = neither: nothing is listed. */
+  /**
+   * The minutes asked, else the limit of the stage; null = neither (wait and road have no limit): nothing is listed.
+   * An order is listed once its time has reached these minutes (seconds >= minutes x 60), as late is counted (T-5).
+   * By the total time the list holds delivery orders only.
+   */
   over: number | null;
   rows: TimedOrder[]; next_cursor: string | null;
-  /** Of the whole list, not of the page: how many, of how many orders with that time. */
+  /** Of the whole list, not of the page: how many, of how many orders with that time (by the total: delivery orders). */
   listed: number; timed: number; share: string | null;
   longest: { minutes: number; order_number: number; token_no: number | null; area: string | null } | null;
   /** The stage that is the longest one in the most listed orders. */
@@ -114,4 +118,5 @@ export const limitOf = (stage: Stage, limits: Limits): number | null => (stage =
 
 /** T-5: on the page, in its print and in its CSV. */
 export const LIMITS_NOTE = 'Hadein aaj ki setting se hain aur muddat ke har din par wahi lagti hain; had badlein to purane dinon ka hisaab bhi nayi had se banta hai.';
+export const LATE_NOTE = 'Had poori hote hi order der mein gina jata hai (had 40 min ho to 40 min 00 sec se), jaise kitchen ki screen par laal hota hai; us se kam "andar" hai.';
 export const MINUTES_NOTE = 'Minute poore gine jate hain (10 min 59 sec = 10). Har ausat sirf un orders ka hai jin ka woh waqt likha gaya. Cancel orders shamil nahi.';

@@ -603,8 +603,7 @@ export class PgPosOrderRepository implements PosOrderRepository {
       const before = await readSettings(client, auth.branchId, true);
       const after: OrderSettings = {
         late_after_minutes: input.late_after_minutes ?? before.late_after_minutes, car_service_enabled: input.car_service_enabled ?? before.car_service_enabled,
-        // null empties the limit; a key that was not sent changes nothing.
-        delivery_limit_minutes: input.delivery_limit_minutes === undefined ? before.delivery_limit_minutes : input.delivery_limit_minutes,
+        delivery_limit_minutes: input.delivery_limit_minutes ?? before.delivery_limit_minutes,
       };
       const changed = (['late_after_minutes', 'car_service_enabled', 'delivery_limit_minutes'] as const).filter(field => after[field] !== before[field]);
       if (changed.length === 0) return after;

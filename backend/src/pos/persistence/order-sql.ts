@@ -2,6 +2,7 @@ import type { PoolClient } from 'pg';
 import type {
   BusinessDay, KdsTicket, KdsTicketLine, OrderLine, OrderSettings, OrderTicket, PosOrder, PosOrderFull, PosOrderRow,
 } from '../domain/order-types.js';
+import { SETTINGS_AT_START } from '../domain/order-types.js';
 import type { DeliveryChargeChange, DeliveryCorrection } from '../domain/rider-types.js';
 import { readOrderCreditRequest } from './credit-request-sql.js';
 import { newestUnpaidPrint, readCancellations, readDiscounts, readOrderApprovalRequest, readOrderFigures, readRefundBriefsOfOrder } from './pos5-sql.js';
@@ -263,15 +264,15 @@ export async function readOrderSettings(db: Db, branchId: string): Promise<{ lat
 }
 
 /**
- * The setting row of the branch with its delivery limit (Mahir 8.5 T-5: no limit until someone sets one); `lock`: for
- * the write. Before the first setting: 15 minutes, Car Service off, no delivery limit.
+ * The setting row of the branch with its delivery limit (Mahir 8.5 T-5); `lock`: for the write. Before the first
+ * setting: the columns' start values (15 minutes, Car Service off, delivery 40 minutes).
  */
 export async function readSettings(db: Db, branchId: string, lock = false): Promise<OrderSettings> {
   const row = (await db.query<OrderSettings>({
     name: lock ? 'mahir13-lock-setting' : 'mahir13-order-settings',
     text: `SELECT late_after_minutes, car_service_enabled, delivery_limit_minutes FROM pos_setting WHERE branch_id = $1${lock ? ' FOR UPDATE' : ''}`, values: [branchId],
   })).rows[0];
-  return { late_after_minutes: row?.late_after_minutes ?? 15, car_service_enabled: row?.car_service_enabled ?? false, delivery_limit_minutes: row?.delivery_limit_minutes ?? null };
+  return row ?? { ...SETTINGS_AT_START };
 }
 
 /** late_after_minutes of the branch (15 before the first setting). */

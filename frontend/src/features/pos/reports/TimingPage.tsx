@@ -22,7 +22,7 @@ import type {
 /**
  * Kitchen aur delivery ka waqt `/pos/reports/timing` (Mahir 8.5, docs/engineering/mahir-8.5-timing-waiter-contract.md;
  * design docs/design/mahir-8.5/Main, Group, Orders): how long the kitchen and the riders took, against the two limits
- * of "Waqt ki hadein" (no limit is fixed here). `pos.report.view`; with `pos.order.view` an order of the list opens
+ * of "Waqt ki hadein" (no limit is fixed here; late = the limit reached, as on the kitchen screen). `pos.report.view`; with `pos.order.view` an order of the list opens
  * the Counter's order detail, read-only. No customer name, phone or address on this page.
  */
 export function TimingPage() {
@@ -121,7 +121,7 @@ function TimingScreen({ search }: { search: string }) {
                 className={FIELD}
                 // Until the reader types, the field shows the limit the list is using.
                 value={typed ?? (list?.over != null && over === '' ? String(list.over) : '')}
-                placeholder={list && over === '' ? (list.over === null ? 'had set nahi' : `had: ${list.over}`) : ''}
+                placeholder={list && over === '' ? (list.over === null ? 'minute likhein' : `had: ${list.over}`) : ''}
                 onChange={event => setTyped(event.target.value)}
               />
             </Field>
@@ -213,38 +213,28 @@ function TimingBody({ report, ...props }: BodyProps & { report: TimingReport }) 
 // --- The limits (T-5) ------------------------------------------------------------------------------------------
 
 /** Where the limits are set: a link for whoever may set them, else who to ask. */
-function WhoSets({ layout, canSetLimits, verb = 'set karein' }: BodyProps & { verb?: string }) {
+function WhoSets({ layout, canSetLimits }: BodyProps) {
   if (layout === 'paper') return null;
   return canSetLimits ? (
     <Link to={LIMITS_PATH} className="font-bold text-info-700 hover:underline">
-      Waqt ki hadein {verb}
+      Waqt ki hadein badlein
     </Link>
   ) : (
-    <span>Owner ya Manager {verb}.</span>
+    <span>Had Owner ya Manager badal sakte hain.</span>
   );
 }
 
-/** T-5: there is no delivery limit until someone sets one. */
-function NoLimit(props: BodyProps) {
-  return (
-    <div role="status" className={`${CARD} flex flex-wrap items-center gap-x-3.5 gap-y-2 border-warning-600 bg-warning-50 py-3 print:p-2`} data-testid="no-delivery-limit">
-      <span className="font-extrabold">Delivery ki had set nahi</span>
-      <span className="text-ink-secondary">Is liye "had ke andar" aur "had se zyada" ka hisaab nahi ban sakta.</span>
-      <WhoSets {...props} />
-    </div>
-  );
-}
-
-/** T-5: today's limits judge every day of the range. */
+/** T-5: today's limits judge every day of the range; late starts when the limit is reached. */
 function LimitsNote({ limits, ...props }: BodyProps & { limits: Limits }) {
   return (
     <p className="leading-normal text-ink-secondary print:text-[9.5px]" data-testid="limits-note">
-      Hadein: kitchen {count(limits.kitchen_minutes)} min, delivery {limits.delivery_minutes === null ? 'set nahi' : `${count(limits.delivery_minutes)} min`}. Yeh aaj ki setting hai aur muddat ke har
-      din par wahi lagti hai; had badlein to purane dinon ka hisaab bhi nayi had se banta hai. {limits.delivery_minutes === null ? null : <WhoSets {...props} verb="badlein" />}
+      Hadein: kitchen {count(limits.kitchen_minutes)} min, delivery {count(limits.delivery_minutes)} min. Had poori hote hi order der mein gina jata hai ({count(limits.delivery_minutes)} min 00 sec se),
+      jaise kitchen ki screen par laal hota hai; us se kam "andar" hai. Yeh aaj ki setting hai aur muddat ke har din par wahi lagti hai; had badlein to purane dinon ka hisaab bhi nayi had se banta
+      hai. <WhoSets {...props} />
     </p>
   );
 }
-const withinLabel = (limits: Limits) => (limits.delivery_minutes === null ? 'Had ke andar' : `${count(limits.delivery_minutes)} min ke andar`);
+const withinLabel = (limits: Limits) => `${count(limits.delivery_minutes)} min ke andar`;
 
 // --- The two lines of T-2 --------------------------------------------------------------------------------------
 
@@ -309,16 +299,17 @@ function SummaryView({ report, ...props }: BodyProps & { report: TimingSummary }
         <Kpi label="Order se darwaze tak" value={minutesText(door.average)}>
           <Under>delivery ka ausat · {ordersText(door.orders)}</Under>
         </Kpi>
-        <Kpi label={limit === null ? 'Had ke andar pohncha' : `${count(limit)} min ke andar pohncha`} value={door.within === null ? '—' : count(door.within)}>
-          <Under>{door.within === null ? 'delivery ki had set nahi' : `${wholeShare(door.within, door.orders)} · ${count(door.orders)} mein se`}</Under>
-        </Kpi>
-        <Kpi label={limit === null ? 'Had se zyada laga' : `${count(limit)} min se zyada laga`} value={door.over === null ? '—' : count(door.over)}>
+        <Kpi label={`${count(limit)} min ke andar pohncha`} value={count(door.within)}>
           <Under>
-            {door.over === null ? '' : `${wholeShare(door.over, door.orders)} · `}sab se lamba {minutesText(door.longest)}
+            {wholeShare(door.within, door.orders)} · {count(door.orders)} mein se
+          </Under>
+        </Kpi>
+        <Kpi label={`${count(limit)} min se zyada laga`} value={count(door.over)}>
+          <Under>
+            {wholeShare(door.over, door.orders)} · sab se lamba {minutesText(door.longest)}
           </Under>
         </Kpi>
       </KpiGrid>
-      {limit === null ? <NoLimit {...props} /> : null}
       <MissingLines notReady={report.not_ready} notDelivered={report.not_delivered} />
       <Card title={bandTitle}>
         <Sheet<BandRow>
@@ -389,7 +380,7 @@ function GroupsView({ report, ...props }: BodyProps & { report: TimingGroups }) 
   const average: SheetColumn<DepartmentRow> = { label: 'Ausat min', numeric: true, render: row => <Strong>{minutes(row.average)}</Strong> };
   const door: SheetColumn<DeliveryRow> = { label: 'Darwaze tak', numeric: true, render: row => <Strong>{minutes(row.door)}</Strong> };
   const within = withinLabel(limits);
-  const withinOf = (row: DeliveryRow) => (row.within === null ? '—' : count(row.within));
+  const withinOf = (row: DeliveryRow) => count(row.within);
   const departmentTitle = 'Department ke hisaab se: kitchen ka waqt';
   const areaTitle = 'Area ke hisaab se: delivery ka waqt (minute)';
   const riderTitle = 'Rider ke hisaab se: delivery ka waqt (minute)';
@@ -415,7 +406,6 @@ function GroupsView({ report, ...props }: BodyProps & { report: TimingGroups }) 
   ];
   return (
     <>
-      {limits.delivery_minutes === null ? <NoLimit {...props} /> : null}
       <MissingLines notReady={report.not_ready} notDelivered={report.not_delivered} />
       <Card title={departmentTitle}>
         <Sheet<DepartmentRow>
@@ -459,7 +449,7 @@ function GroupsView({ report, ...props }: BodyProps & { report: TimingGroups }) 
 const orderName = (row: { token_no: number | null; order_number: number }) => (row.token_no === null ? `Order ${row.order_number}` : `#${row.token_no}`);
 
 function OrdersView({ report, ...props }: BodyProps & { report: TimingOrders }) {
-  const { stage, over, rows, listed, timed, share, longest, slowest, limits } = report;
+  const { stage, over, rows, listed, timed, share, longest, slowest } = report;
   const { layout, onOpen } = props;
   const title = 'Der wale orders, sab se lamba pehle (minute)';
   const oneDay = report.from === report.to;
@@ -467,24 +457,14 @@ function OrdersView({ report, ...props }: BodyProps & { report: TimingOrders }) 
   const stageColumn = (key: Stage, label: string): SheetColumn<TimedOrder> => ({ label, numeric: true, render: row => (key === stage ? <Strong>{minutes(row[key])}</Strong> : minutes(row[key])) });
   const stageColumns = ([['kitchen', 'Kitchen'], ['wait', 'Intezar'], ['road', 'Raste mein'], ['total', 'Kul waqt']] as const).map(([key, label]) => ({ key, column: stageColumn(key, label) }));
   const phone = layout === 'phone';
-  if (over === null) {
-    // T-5: nothing is listed without a limit, and the page says why.
-    return stage === 'total' ? (
-      <>
-        <NoLimit {...props} />
-        <EmptyState title="Had ke baghair list nahi banti" message={'Delivery ki had set hone tak upar "Kitne minute se zyada" mein minute khud likhein.'} />
-      </>
-    ) : (
-      <EmptyState title={`${STAGE_NAMES[stage]} ki koi had nahi hoti`} message={'Upar "Kitne minute se zyada" mein minute likhein.'} />
-    );
-  }
+  // Wait and road have no limit: nothing is listed until the reader types the minutes, and the page says why.
+  if (over === null) return <EmptyState title={`${STAGE_NAMES[stage]} ki koi had nahi hoti`} message={'Upar "Kitne minute se zyada" mein minute likhein.'} />;
   return (
     <>
-      {limits.delivery_minutes === null ? <NoLimit {...props} /> : null}
       <KpiGrid>
         <Kpi label={`${count(over)} min se zyada lage`} value={ordersText(listed)}>
           <Under>
-            {count(timed)} orders mein se · {shareText(share)}
+            {count(timed)} {stage === 'total' ? 'delivery orders' : 'orders'} mein se · {shareText(share)}
           </Under>
         </Kpi>
         <Kpi label="Sab se lamba" value={minutesText(longest?.minutes ?? null)}>
@@ -495,7 +475,7 @@ function OrdersView({ report, ...props }: BodyProps & { report: TimingOrders }) 
         </Kpi>
       </KpiGrid>
       {rows.length === 0 ? (
-        <EmptyState title="Koi order itni der ka nahi" message={`${STAGE_NAMES[stage]} mein kisi order ko ${count(over)} minute se zyada nahi lage.`} />
+        <EmptyState title="Koi order itni der ka nahi" message={`${STAGE_NAMES[stage]} mein kisi ${stage === 'total' ? 'delivery order' : 'order'} ko ${count(over)} minute ya us se zyada nahi lage.`} />
       ) : (
         <Card long title={title}>
           <Sheet<TimedOrder>
@@ -525,6 +505,7 @@ function OrdersView({ report, ...props }: BodyProps & { report: TimingOrders }) 
             ]}
           />
           <Note>
+            {stage === 'total' ? 'Kul waqt ki list sirf delivery orders ki hai (order likhne se darwaze tak). ' : ''}
             {onOpen ? 'Order dabayein to us ki tafseel khulti hai. ' : ''}Customer ka naam, phone aur pata is report mein nahi. "Der wala department" = jo department sab se aakhir mein tayyar hua.
           </Note>
         </Card>
