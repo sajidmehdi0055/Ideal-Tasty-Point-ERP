@@ -758,7 +758,7 @@ describe('ADR-0019 S3: stock count (real PostgreSQL)', () => {
     await expect(runAuthoritativeMigrateDown(connectionString, schema)).rejects.toThrow(/stock counts exist/);
     expect(Number((await admin.query('SELECT count(*) FROM pgmigrations WHERE name = $1', [COUNT_MIGRATION])).rows[0].count)).toBe(1);
     expect(Number((await admin.query(`SELECT count(*) FROM role_permission WHERE permission_code LIKE 'count.%'`)).rows[0].count)).toBe(5);
-  });
+  }, 120_000);
 });
 
 describe('ADR-0019 S3 migration Down on other data (real PostgreSQL)', () => {
@@ -785,8 +785,9 @@ describe('ADR-0019 S3 migration Down on other data (real PostgreSQL)', () => {
     await pool.query(`INSERT INTO app_user (id, username, display_name, role, branch_id, password_hash) VALUES ($1, 'k.one', 'K', 'STORE_KEEPER', $2, $3)`, [keeper, BRANCH, hash]);
     await pool.query(`INSERT INTO user_permission_override (user_id, permission_code, effect, set_by) VALUES ($1, 'count.enter', 'DENY', $2)`, [keeper, owner.id]);
     await expect(runAuthoritativeMigrateDown(connectionString!, schema)).rejects.toThrow(/overrides of count permissions/);
-  });
+  }, 120_000);
 
+  // Steps every later migration down and up again, one CLI call each: longer than the 15 s default as migrations are added (Mahir 10.1).
   it('without counts, Down removes the count objects, the count codes and ledger_seq; Up applies again', async () => {
     const { schema, pool } = await freshSchema();
     await runAuthoritativeMigrateDown(connectionString!, schema);
@@ -800,5 +801,5 @@ describe('ADR-0019 S3 migration Down on other data (real PostgreSQL)', () => {
       .toEqual([...STORE_KEEPER_DEMAND_CODES].filter(code => !code.startsWith('requisition.')).sort());
     await runAuthoritativeMigrate(connectionString!, schema);
     expect((await pool.query(`SELECT to_regclass('stock_count') IS NOT NULL AS ok`)).rows[0].ok).toBe(true);
-  }, 60_000);
+  }, 120_000);
 });

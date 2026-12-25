@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { can, canAny } from './auth-types';
 import { fakeUser, userWith } from '../test/auth';
-import { ALL_CODES, GRANTABLE_CODES, PERMISSION_CATALOG } from '../test/permissions';
+import { ALL_CODES, GRANTABLE_CODES, PERMISSION_CATALOG, MANAGER_NOT_STARTING_CODES } from '../test/permissions';
 
 describe('can / canAny (Identity 1B)', () => {
   it('checks the effective permission list, not the role', () => {
@@ -34,9 +34,11 @@ describe('fakeUser defaults follow ADR-0015 starting values', () => {
     expect(can(fakeUser('OWNER'), 'location.deactivate')).toBe(true);
   });
 
-  it('Manager has every grantable code and none of the Owner-only ones', () => {
+  it('Manager has every grantable code but the three accounting codes he does not start with (Mahir 10.1), and none of the Owner-only ones', () => {
     const manager = fakeUser('MANAGER');
-    expect(manager.permissions).toEqual(GRANTABLE_CODES);
+    expect(manager.permissions).toEqual(GRANTABLE_CODES.filter(code => !MANAGER_NOT_STARTING_CODES.includes(code)));
+    expect(MANAGER_NOT_STARTING_CODES).toEqual(['accounts.ledger.view', 'accounts.chart.manage', 'accounts.period.lock']);
+    expect(can(manager, 'accounts.entry.record')).toBe(true);
     for (const ownerOnly of PERMISSION_CATALOG.filter(item => item.owner_only)) {
       expect(can(manager, ownerOnly.code)).toBe(false);
     }
@@ -55,9 +57,9 @@ describe('fakeUser defaults follow ADR-0015 starting values', () => {
     expect(userWith(['item.view']).role).toBe('STORE_KEEPER');
   });
 
-  it('the catalog fixture has the 99 codes (ADR-0015 + ADR-0018 + data.import ADR-0017 + 5 requisition codes and 3 count codes ADR-0019 + 4 POS-1 codes + 7 POS-2 codes + 11 POS-3 codes + 7 POS-4 codes + 5 RCP-1 / PRD-0 codes + 10 POS-5 codes + 3 Mahir 5.5 wastage codes + 8 Mahir 4.4 supplier ledger codes + 2 Mahir 4.4 Part B price list codes + 2 Mahir 4.6 stock adjustment codes; the 7 PUR-1 codes were removed with the Purchaser module), 10 of them Owner only', () => {
-    expect(ALL_CODES).toHaveLength(99);
-    expect(new Set(ALL_CODES).size).toBe(99);
+  it('the catalog fixture has the 105 codes (ADR-0015 + ADR-0018 + data.import ADR-0017 + 5 requisition codes and 3 count codes ADR-0019 + 4 POS-1 codes + 7 POS-2 codes + 11 POS-3 codes + 7 POS-4 codes + 5 RCP-1 / PRD-0 codes + 10 POS-5 codes + 3 Mahir 5.5 wastage codes + 8 Mahir 4.4 supplier ledger codes + 2 Mahir 4.4 Part B price list codes + 2 Mahir 4.6 stock adjustment codes + 6 Mahir 10.1 accounting codes; the 7 PUR-1 codes were removed with the Purchaser module), 10 of them Owner only', () => {
+    expect(ALL_CODES).toHaveLength(105);
+    expect(new Set(ALL_CODES).size).toBe(105);
     expect(PERMISSION_CATALOG.filter(item => item.owner_only).map(item => item.code)).toEqual([
       'supplier.deactivate',
       // Mahir 4.4 (contract 6).
@@ -70,6 +72,9 @@ describe('fakeUser defaults follow ADR-0015 starting values', () => {
       'pos.refund.cash_alert',
       'pos.writeoff.alert',
       'recipe.approve',
+      // Mahir 10.1 (contract 7): never grantable.
+      'accounts.entry.approve',
+      'accounts.period.reopen',
       'users.manage',
       'data.import',
     ]);

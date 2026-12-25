@@ -278,6 +278,18 @@ export const NAV_SECTIONS: NavSection[] = [
     ],
   },
   {
+    // Mahir 10.1 (mahir-10.1-ledger-core-contract 7; picture docs/design/mahir-10): only the screens of 10.1. An entry
+    // writer without accounts.ledger.view sees "Hath se entry" alone (his own entries, PKQ-192 Q-16 a).
+    label: 'Accounting',
+    items: [
+      { to: '/accounts/entries', label: 'Hath se entry', pending: false, icon: ClipboardPenIcon, permissions: ['accounts.entry.record', 'accounts.ledger.view'] },
+      { to: '/accounts/ledger', label: 'Khata (ledger)', pending: false, icon: ReceiptTextIcon, permissions: ['accounts.ledger.view'] },
+      { to: '/accounts/trial-balance', label: 'Trial balance', pending: false, icon: ClipboardCheckIcon, permissions: ['accounts.ledger.view'] },
+      { to: '/accounts/chart', label: 'Khaton ki list', pending: false, icon: ClipboardListIcon, permissions: ['accounts.ledger.view', 'accounts.chart.manage'] },
+      { to: '/accounts/years', label: 'Saal aur mahine', pending: false, icon: CalendarDaysIcon, permissions: ['accounts.ledger.view', 'accounts.period.lock'] },
+    ],
+  },
+  {
     label: 'Administration',
     items: [
       { to: '/admin/users', label: 'Users', pending: false, icon: UsersIcon, permissions: ['users.manage'] },

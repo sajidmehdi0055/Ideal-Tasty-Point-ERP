@@ -63,6 +63,10 @@ import type { RepeatOrderRepository } from './inventory/application/repeat-order
 import { RepeatOrderService } from './inventory/application/repeat-order-service.js';
 import { registerRepeatOrderRoutes } from './inventory/api/repeat-order-routes.js';
 import { BILL_FILES_DEFAULTS, BILL_FILE_EXTENSIONS } from './inventory/domain/purchase-bill.js';
+import type { AccountsRepository } from './accounts/application/accounts-repository.js';
+import { AccountsService } from './accounts/application/accounts-service.js';
+import { registerAccountsRoutes } from './accounts/api/accounts-routes.js';
+import type { FileRouteOptions } from './platform/files/file-routes.js';
 import { FileStorage, type FileStorageConfig } from './platform/files/file-storage.js';
 import { InFlightSlots, UploadLimits } from './platform/files/upload-limits.js';
 import type { PurchaseOrderRepository } from './inventory/application/purchase-order-repository.js';
@@ -134,6 +138,12 @@ export interface AppOptions {
   purchaseReturnRepository?: PurchaseReturnRepository;
   /** Mahir 4.4 (contract 5): registers /api/inventory/supplier-payments* and supplier-balances*. Same pool as goodsReceiptRepository. */
   supplierLedgerRepository?: SupplierLedgerRepository;
+  /**
+   * Mahir 10.1 (mahir-10.1-ledger-core-contract.md 7): registers /api/accounts/* (chart, years and month lock,
+   * hand-written entries with approval and reversal, ledger, trial balance). Voucher photos use the bill file store
+   * (`billFiles`); the same pool as the other repositories.
+   */
+  accountsRepository?: AccountsRepository;
   /** Mahir 4.4 Part B (contract 4): registers /api/inventory/supplier-prices*. */
   supplierPriceRepository?: SupplierPriceRepository;
   /** Mahir 4.4 Part C: repeating orders and their drafts. */
@@ -322,7 +332,9 @@ export function buildApp(options: AppOptions) {
   registerStockLocationRoutes(app, services.stockLocations, authProvider);
   registerStockRoutes(app, services.stock, authProvider);
   registerGoodsReceiptRoutes(app, services.goodsReceipts, authProvider);
-  if (options.purchaseBillRepository) {
+  // The bill file store and its limits: one for the purchase bill files and (Mahir 10.1) the voucher photos of Accounts.
+  let fileRoutes: FileRouteOptions | undefined;
+  if (options.purchaseBillRepository || options.accountsRepository) {
     const config = { ...BILL_FILES_DEFAULTS, dir: null, ...options.billFiles };
     const storage = new FileStorage(config.dir, {
       extensions: BILL_FILE_EXTENSIONS, frontendDist: options.frontendDist, ...(config.freeBytes ? { freeBytes: config.freeBytes } : {}),
@@ -335,10 +347,13 @@ export function buildApp(options: AppOptions) {
       const state = await storage.check();
       if (state !== 'ok') app.log.warn({ billFileStorage: state }, 'Bill file storage is not usable; bill file routes answer 503');
     });
-    registerPurchaseBillRoutes(app, new PurchaseBillService(options.purchaseBillRepository), authProvider, {
+    fileRoutes = {
       storage, limits, serving, maxBytes: config.maxBytes, bodyDeadlineMs: config.bodyDeadlineMs, serveDeadlineMs: config.serveDeadlineMs,
       minFreeBytes: config.minFreeBytes,
-    });
+    };
+  }
+  if (options.purchaseBillRepository && fileRoutes) {
+    registerPurchaseBillRoutes(app, new PurchaseBillService(options.purchaseBillRepository), authProvider, fileRoutes);
   }
   registerPurchaseOrderRoutes(app, services.purchaseOrders, authProvider);
   if (options.purchaseDemandRepository) {
@@ -388,6 +403,9 @@ export function buildApp(options: AppOptions) {
     registerSaleReportRoutes(app, new SaleReportService(options.notifications?.pool), authProvider);
     // Mahir 6.1 (mahir-6.1-stock-value-contract.md): Stock value and Average cost history, read-only, the same way.
     registerStockReportRoutes(app, new StockReportService(options.notifications?.pool), authProvider);
+  }
+  if (options.accountsRepository) {
+    registerAccountsRoutes(app, new AccountsService(options.accountsRepository), authProvider, fileRoutes);
   }
   if (options.posRepository) {
     registerPosRoutes(app, options.posRepository, authProvider);

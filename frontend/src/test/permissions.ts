@@ -212,12 +212,22 @@ export const PERMISSION_CATALOG: CatalogEntry[] = [
   entry('Wastage', 'wastage.view', 'See wastage (a Kitchen login: its own kitchen)'),
   entry('Wastage', 'wastage.record', 'Write wastage for approval'),
   entry('Wastage', 'wastage.approve', 'Approve or reject wastage (works only for Owner and Manager logins)'),
+  // Mahir 10.1 (mahir-10.1-ledger-core-contract.md 7; PKQ-192): the last two are Owner-only, never grantable.
+  entry('Accounts', 'accounts.entry.record', 'Write an accounting entry (the Owner approves it) and ask for its reversal; see own entries'),
+  entry('Accounts', 'accounts.ledger.view', 'See all accounting entries, the ledger and the trial balance, with CSV (they show sales, profit and stock value)'),
+  entry('Accounts', 'accounts.chart.manage', 'Add, rename, renumber and switch off accounts'),
+  entry('Accounts', 'accounts.period.lock', 'Add the next financial year and lock a finished month'),
+  entry('Accounts', 'accounts.entry.approve', 'Approve or reject accounting entries', true),
+  entry('Accounts', 'accounts.period.reopen', 'Set up the accounts and reopen a locked month', true),
   entry('Administration', 'users.manage', 'Users, password resets, permissions', true),
   entry('Administration', 'data.import', 'Import master data and opening stock from CSV files', true),
 ];
 
 export const ALL_CODES: PermissionCode[] = PERMISSION_CATALOG.map(item => item.code);
 export const GRANTABLE_CODES: PermissionCode[] = PERMISSION_CATALOG.filter(item => !item.owner_only).map(item => item.code);
+/** Mahir 10.1 (contract status block, PKQ-192): grantable codes the Manager does not start with (backend MANAGER_NOT_STARTING_CODES). */
+export const MANAGER_NOT_STARTING_CODES: readonly PermissionCode[] = ['accounts.ledger.view', 'accounts.chart.manage', 'accounts.period.lock'];
+export const MANAGER_CODES: PermissionCode[] = GRANTABLE_CODES.filter(code => !MANAGER_NOT_STARTING_CODES.includes(code));
 
 /** ADR-0019 D-02 Kitchen starting values (migrations 202612090020 + 202612090050), RCP-1 4.1 adds production.batch.view only (m-1). */
 export const KITCHEN_CODES: PermissionCode[] = [
@@ -257,15 +267,17 @@ export const ACCOUNTANT_CODES: PermissionCode[] = [
   'item.view', 'uom.view', 'brand.view', 'pack_variant.view', 'supplier.view', 'location.view', 'purchase.view', 'receipt.view', 'pos.report.view',
   // Mahir 4.4 Part B (contract 6).
   'supplier.price.view',
+  // Mahir 10.1 (contract 7; PKQ-192 Q-7 a, Q-8 a).
+  'accounts.entry.record', 'accounts.ledger.view',
 ];
 
 /** POS-2 4.1 Department screen (STATION) starting values: only kds.* codes, ever (4.3). */
 export const STATION_CODES: PermissionCode[] = ['kds.ticket.view', 'kds.ticket.ready'];
 
-/** Starting values: Owner everything, Manager every grantable code, Store Keeper, Kitchen, Cashier, Accountant and Station their lists. */
+/** Starting values: Owner everything, Manager every grantable code but MANAGER_NOT_STARTING_CODES, Store Keeper, Kitchen, Cashier, Accountant and Station their lists. */
 export function defaultPermissions(role: Role): PermissionCode[] {
   if (role === 'OWNER') return [...ALL_CODES];
-  if (role === 'MANAGER') return [...GRANTABLE_CODES];
+  if (role === 'MANAGER') return [...MANAGER_CODES];
   if (role === 'KITCHEN') return [...KITCHEN_CODES];
   if (role === 'STORE_KEEPER') return [...STORE_KEEPER_CODES];
   if (role === 'CASHIER') return [...CASHIER_CODES];

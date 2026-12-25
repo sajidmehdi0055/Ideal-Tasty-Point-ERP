@@ -110,12 +110,15 @@ const printCell = (right: boolean | undefined) => ({ textAlign: right ? ('right'
 export function ExportButtons({
   download,
   print,
+  describe,
 }: {
   download: () => Promise<{ blob: Blob; filename: string }>;
   /** Null while nothing is loaded. */
   print: { title: string; lines: string[]; tables: PrintTable[] } | null;
+  /** Another module's error texts for a failed CSV (Mahir 10.1); default: the supplier ledger's. */
+  describe?: (error: unknown) => string;
 }) {
-  const csv = useCsvDownload(download);
+  const csv = useCsvDownload(download, describe);
   const [printedAt, setPrintedAt] = useState<string | null>(null);
   const done = useCallback(() => setPrintedAt(null), []);
   return (

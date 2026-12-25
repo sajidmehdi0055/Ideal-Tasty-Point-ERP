@@ -323,5 +323,5 @@ describe('Performance batch 2 (real PostgreSQL)', () => {
     expect(await viewSql()).not.toMatch(/cl\.stock_requisition_line_id = l\.id/);
     await runAuthoritativeMigrate(connectionString, schema);
     expect(await present()).toEqual([...names].sort());
-  });
+  }, 120_000);
 });

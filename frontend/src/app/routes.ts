@@ -79,6 +79,8 @@ const loaders = {
   purchaseDemands: () => import('../features/stock/purchase-demands/PurchaseDemandsPage'),
   purchaseDemand: () => import('../features/stock/purchase-demands/PurchaseDemandDetailPage'),
   purchaseReturns: () => import('../features/stock/purchase-returns/PurchaseReturnsPage'),
+  // Mahir 10.1 (docs/engineering/mahir-10.1-ledger-core-contract.md 7): the five Accounting screens share a chunk.
+  accounts: () => import('../features/accounts'),
 } satisfies Record<string, Loader>;
 
 type LoaderKey = keyof typeof loaders;
@@ -190,6 +192,11 @@ export const Screens = {
   PurchaseDemandsPage: screen('purchaseDemands', 'PurchaseDemandsPage'),
   PurchaseDemandDetailPage: screen('purchaseDemand', 'PurchaseDemandDetailPage'),
   PurchaseReturnsPage: screen('purchaseReturns', 'PurchaseReturnsPage'),
+  AccountsEntriesPage: screen('accounts', 'EntriesPage'),
+  AccountsLedgerPage: screen('accounts', 'LedgerPage'),
+  AccountsTrialBalancePage: screen('accounts', 'TrialBalancePage'),
+  AccountsChartPage: screen('accounts', 'ChartPage'),
+  AccountsYearsPage: screen('accounts', 'YearsPage'),
 };
 
 /** Sidebar path → the chunk to preload (the first path segment decides). */
@@ -230,6 +237,7 @@ const PRELOAD: [RegExp, LoaderKey][] = [
   [/^\/pos\/reports/, 'posReport'],
   [/^\/pos(\/|$)/, 'posOrder'],
   [/^\/kds/, 'kds'],
+  [/^\/accounts\//, 'accounts'],
 ];
 
 const started = new Set<LoaderKey>();

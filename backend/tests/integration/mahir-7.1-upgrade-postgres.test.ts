@@ -105,15 +105,18 @@ describe('upgrade to custom roles, re-run and Down (real PostgreSQL)', () => {
       const now: Record<string, string[]> = {};
       for (const [id, r] of users) {
         const grants = await repository.findPermissionGrants({ id, role: r, custom_role_id: null });
-        now[id] = effectivePermissions(r, grants.rolePermissions, grants.overrides);
+        // Codes a later slice seeds are not this upgrade's (Mahir 10.1, migration 202612310500: accounts.* for Manager and Accountant).
+        now[id] = effectivePermissions(r, grants.rolePermissions, grants.overrides).filter(code => !code.startsWith('accounts.'));
       }
       // Mahir 4.6 (migration 202612310450, later than custom roles; contract 6, 8) seeds stock.adjust.request for Manager,
       // Store Keeper and Kitchen. Apart from that one code nobody's rights changed, and the new program gives exactly what
-      // the old formula gives on the stored rows.
-      const withAdjustmentSeed = await oldRights();
+      // the old formula gives on the stored rows. Codes of Mahir 10.1 (accounts.*) are left out on both sides, as above.
+      const noAccounts = (all: Record<string, string[]>) =>
+        Object.fromEntries(Object.entries(all).map(([id, codes]) => [id, codes.filter(code => !code.startsWith('accounts.'))]));
+      const withAdjustmentSeed = noAccounts(await oldRights());
       const apartFromIt = (all: Record<string, string[]>) =>
         Object.fromEntries(Object.entries(all).map(([id, codes]) => [id, codes.filter(code => code !== 'stock.adjust.request')]));
-      expect(apartFromIt(withAdjustmentSeed)).toEqual(apartFromIt(rights));
+      expect(apartFromIt(withAdjustmentSeed)).toEqual(apartFromIt(noAccounts(rights)));
       const gained = [...users].filter(([id]) => withAdjustmentSeed[id]!.includes('stock.adjust.request') && !rights[id]!.includes('stock.adjust.request'));
       expect([...new Set(gained.map(([, r]) => r))].sort()).toEqual(['KITCHEN', 'MANAGER', 'STORE_KEEPER']);
       expect(now).toEqual(withAdjustmentSeed);

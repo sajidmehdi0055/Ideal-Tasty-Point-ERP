@@ -8,7 +8,7 @@ import type { FastifyRequest } from 'fastify';
 import { buildApp } from '../../src/app.js';
 import type { AuthContext } from '../../src/auth/context.js';
 import {
-  GRANTABLE_CODES, KITCHEN_STARTING_CODES, missingRequirements, STORE_KEEPER_STARTING_CODES,
+  KITCHEN_STARTING_CODES, MANAGER_STARTING_CODES, missingRequirements, STORE_KEEPER_STARTING_CODES,
 } from '../../src/identity/domain/permissions.js';
 import { PgItemRepository } from '../../src/inventory/persistence/pg-item-repository.js';
 import { PgUomRepository } from '../../src/inventory/persistence/pg-uom-repository.js';
@@ -977,7 +977,7 @@ describe('ADR-0019 S2: approval setting and kitchen demand (real PostgreSQL)', (
       await expect(migrateDownS2(connectionString, schema)).rejects.toThrow(/demands exist/);
       expect(await count('pgmigrations', 'name = $1', [S2_MIGRATION])).toBe(1);
       expect(await count('role_permission', `permission_code LIKE 'requisition.%'`)).toBeGreaterThan(0);
-    });
+    }, 120_000);
   });
 });
 
@@ -1021,7 +1021,7 @@ describe('ADR-0019 S2 migration: seeds and Down on other data (real PostgreSQL)'
       expect(after).toEqual([...atMain, S2_MIGRATION, ...MIGRATIONS.filter(f => f > `${S2_MIGRATION}.sql`).map(f => f.replace(/\.sql$/, ''))]);
       expect((await pool.query(`SELECT needs_kitchen_approval FROM item_master`)).rows).toEqual([{ needs_kitchen_approval: false }]);
       expect(await roleCodes(pool, 'STORE_KEEPER')).toEqual([...STORE_KEEPER_STARTING_CODES].sort());
-      expect(await roleCodes(pool, 'MANAGER')).toEqual([...GRANTABLE_CODES].sort());
+      expect(await roleCodes(pool, 'MANAGER')).toEqual([...MANAGER_STARTING_CODES].sort());
       // Down order is now S2, then S3: one step down (after the newer slices) removes S2 only.
       await runAuthoritativeMigrateDownTo(connectionString!, schema, S2_MIGRATION);
       await runAuthoritativeMigrateDown(connectionString!, schema);
@@ -1032,7 +1032,7 @@ describe('ADR-0019 S2 migration: seeds and Down on other data (real PostgreSQL)'
     } finally {
       rmSync(mainDir, { recursive: true, force: true });
     }
-  });
+  }, 120_000);
 
   it('upgrade from S1: seeds Kitchen, Store Keeper (OQ-5) and Manager, each closed under requires; existing items stay No', async () => {
     const { schema, pool } = await freshSchema(UP_TO_S1);
@@ -1043,7 +1043,7 @@ describe('ADR-0019 S2 migration: seeds and Down on other data (real PostgreSQL)'
     expect((await pool.query(`SELECT needs_kitchen_approval FROM item_master`)).rows).toEqual([{ needs_kitchen_approval: false }]);
     expect(await roleCodes(pool, 'KITCHEN')).toEqual([...KITCHEN_STARTING_CODES].sort());
     expect(await roleCodes(pool, 'STORE_KEEPER')).toEqual([...STORE_KEEPER_STARTING_CODES].sort());
-    expect(await roleCodes(pool, 'MANAGER')).toEqual([...GRANTABLE_CODES].sort());
+    expect(await roleCodes(pool, 'MANAGER')).toEqual([...MANAGER_STARTING_CODES].sort());
     for (const roleName of ['KITCHEN', 'STORE_KEEPER', 'MANAGER']) expect(missingRequirements(await roleCodes(pool, roleName))).toEqual([]);
     // Re-running changes nothing.
     await runAuthoritativeMigrate(connectionString!, schema);
@@ -1075,7 +1075,7 @@ describe('ADR-0019 S2 migration: seeds and Down on other data (real PostgreSQL)'
     await pool.query(`INSERT INTO user_permission_override (user_id, permission_code, effect, set_by) VALUES ($1, 'requisition.view', 'DENY', $2)`, [userId, ownerId]);
     await expect(migrateDownS2(connectionString!, schema)).rejects.toThrow(/overrides of requisition codes/);
     expect(Number((await pool.query(`SELECT count(*) FROM pgmigrations WHERE name = $1`, [S2_MIGRATION])).rows[0].count)).toBe(1);
-  });
+  }, 120_000);
 
   it('the import log accepts a KITCHEN actor after Up; Down refuses while such a row exists (history is never deleted)', async () => {
     const { schema, pool } = await freshSchema();
@@ -1083,8 +1083,9 @@ describe('ADR-0019 S2 migration: seeds and Down on other data (real PostgreSQL)'
       VALUES ($1, $2, 'units', 'units.csv', $3, 1, 1, 0, 'cook-1', 'KITCHEN')`, [randomUUID(), BRANCH, 'a'.repeat(64)]);
     await expect(migrateDownS2(connectionString!, schema)).rejects.toThrow(/import log has rows written by a Kitchen user/);
     expect(Number((await pool.query(`SELECT count(*) FROM pgmigrations WHERE name = $1`, [S2_MIGRATION])).rows[0].count)).toBe(1);
-  });
+  }, 120_000);
 
+  // Steps every later migration down and up again, one CLI call each: longer than the 15 s default as migrations are added (Mahir 10.1).
   it('without S2 data, Down removes the S2 objects and requisition codes, restores the transfer functions; Up applies again', async () => {
     const { schema, pool } = await freshSchema();
     const fnBefore = (await pool.query(`SELECT md5(prosrc) AS h FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
@@ -1109,5 +1110,5 @@ describe('ADR-0019 S2 migration: seeds and Down on other data (real PostgreSQL)'
       WHERE n.nspname = $1 AND proname = 'inventory_validate_stock_transfer_line'`, [schema])).rows[0].h;
     expect(fnAfter).toBe(fnBefore);
     expect(Number((await pool.query(`SELECT count(*) FROM role_permission WHERE permission_code LIKE 'requisition.%'`)).rows[0].count)).toBe(9);
-  }, 60_000);
+  }, 120_000);
 });

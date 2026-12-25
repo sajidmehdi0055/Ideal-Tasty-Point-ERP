@@ -34,6 +34,12 @@ describe('firstAllowedPath (Identity 1B home screen)', () => {
     expect(firstAllowedPath(['supplier.payment.record'], 'STORE_KEEPER')).toBe('/supplier-payments');
   });
 
+  it('Mahir 10.1: a user with only an accounting code lands on its screen', () => {
+    expect(firstAllowedPath(['accounts.entry.record'], 'STORE_KEEPER')).toBe('/accounts/entries');
+    expect(firstAllowedPath(['accounts.chart.manage'], 'STORE_KEEPER')).toBe('/accounts/chart');
+    expect(firstAllowedPath(['accounts.period.lock'], 'STORE_KEEPER')).toBe('/accounts/years');
+  });
+
   it('a user who still has the removed PURCHASER role gets the "No screens yet" page, not a crash', () => {
     expect(firstAllowedPath(['purchaser.po.view'], 'PURCHASER')).toBeNull();
     renderWithAuth(<HomeRedirect />, { role: 'PURCHASER', permissions: ['purchaser.po.view', 'purchaser.purchase.record'] });

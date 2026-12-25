@@ -53,5 +53,5 @@ describe('Up / Down / Up and the refused Down', () => {
     await expect(runAuthoritativeMigrateDown(process.env.TEST_DATABASE_URL!, h.schema)).rejects.toThrow(/Rollback of slice 2.8 Delivered refused/);
     expect(await columns()).toBe(4);
     expect(await h.count(`SELECT count(*) AS n FROM pos_rider_handover WHERE id = $1 AND delivered_at IS NOT NULL AND status = 'SETTLED'`, [handoverId])).toBe(1);
-  });
+  }, 120_000);
 });

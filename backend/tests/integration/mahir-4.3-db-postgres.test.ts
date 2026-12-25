@@ -132,7 +132,7 @@ describe('upgrade from main\'s head with receipts, bills and cost rows; re-run; 
     });
     await expect(runAuthoritativeMigrateDown(connectionString, schema)).rejects.toThrow(/Rollback of slice 4\.3 refused/);
     expect(Number((await admin.query(`SELECT count(*) AS n FROM purchase_demand`)).rows[0].n)).toBe(1);
-  });
+  }, 120_000);
 });
 
 describe('table rules, deferred checks, immutability and grants (real PostgreSQL)', () => {

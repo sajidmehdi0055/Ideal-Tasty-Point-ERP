@@ -322,5 +322,5 @@ describe('migration 202612310110 Down', () => {
     await runAuthoritativeMigrateDownTo(process.env.TEST_DATABASE_URL!, h.schema, LAST_34);
     await expect(runAuthoritativeMigrateDown(process.env.TEST_DATABASE_URL!, h.schema)).rejects.toThrow(/Rollback of slice 3\.4 refused/);
     expect(await h.count(`SELECT count(*) AS n FROM information_schema.columns WHERE table_schema = $1 AND column_name = 'sell_days'`, [h.schema])).toBe(2);
-  }, 60_000);
+  }, 120_000);
 });
