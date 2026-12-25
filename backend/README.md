@@ -238,6 +238,8 @@ Contract: [mahir-4.4c-repeating-order-contract.md](../docs/engineering/mahir-4.4
 
 **Upgrading to 4.4 Part C:** stop the API, take a backup, run `npm run migrate` (migration `202612310420_inventory_repeating_order`; owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (without the new grants the repeating-order screens and a PO confirmed from a draft fail), then start the new build and the new frontend together. The Down migration refuses once any repeating order exists: fix forward, or restore the backup.
 
+**Upgrading to Mahir 8.5:** stop the API, take a backup, run `npm run migrate` (migration `202612310670_pos_delivery_time_limit`: one empty column on `pos_setting`; owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (without the new grant every save of the POS settings fails, the Car Service switch included), then start the new build and the new frontend together. No branch has a delivery limit afterwards: an Owner or Manager sets it under POS setup, "Waqt ki hadein". The Down migration refuses once a limit is set.
+
 ## Import and demo data (ADR-0017 D-01, D-02)
 
 Endpoints, statuses and error codes: [docs/engineering/import-contract.md](../docs/engineering/import-contract.md). File format and columns: [import-templates/README.md](import-templates/README.md). Code: `src/data-import/`.

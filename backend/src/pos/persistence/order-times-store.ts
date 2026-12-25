@@ -6,10 +6,10 @@ import {
   type TimingOrders, type TimingQuery, type TimingReport, type TimingSummary, type TypeRow, type Untimed,
 } from '../domain/order-times.js';
 import { ORDER_TYPES, type OrderType } from '../domain/order-types.js';
-import { quantityShare } from './item-sales-store.js';
+import { quantityShare, RANGE_OF_ORDERS } from './item-sales-store.js';
 import { readSettings } from './order-sql.js';
 import { n } from './report-store.js';
-import { dates, MANY_ORDERS } from './sales-list-store.js';
+import { dates } from './sales-list-store.js';
 import { many, read, readDays, serverTime, T_DAYS, type Row } from './sales-report-store.js';
 import { ts } from './sql-time.js';
 
@@ -110,7 +110,8 @@ type Head = Pick<TimingSummary, 'from' | 'to' | 'order_type' | 'days' | 'orders'
 interface Asked { values: unknown[]; limits: Limits; head: Head }
 
 async function ask(client: PoolClient, auth: AuthContext, query: TimingQuery): Promise<Asked> {
-  await client.query(MANY_ORDERS);
+  // The orders of the days, their tickets and hand-overs are read through their indexes (ADR-0021).
+  await client.query(RANGE_OF_ORDERS);
   const settings = await readSettings(client, auth.branchId);
   const limits: Limits = { kitchen_minutes: settings.late_after_minutes, delivery_minutes: settings.delivery_limit_minutes };
   const days = await readDays(client, auth.branchId, query.from, query.to);

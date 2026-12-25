@@ -60,3 +60,16 @@ Module: POS reports, plus one POS setting. Screen list: [8-sales-reports.md](../
 
 ## 6. Record
 
+- Built 2026-12-25. Timing: one statement part reads the orders of the days with their four times (`order-times-store.ts`); minutes are `floor(seconds / 60)`, averages are of the seconds, both worked out in SQL. Waiter: the Sale report's statement with one more grouping column and the guests counted on the same orders (`WAITER_SALES_CHANGES`; a unit test undoes the changes to the letter); cancelled items are 8.1 D-5's own SQL part (`CANCELLED_LINES`, moved out of its statement without a change). The settings read and write share one reader (`readSettings`); POS start and the kitchen board still carry two keys. No new table, index, permission, error code or dependency.
+- Setting screen: `/pos-setup/time-limits`, tab "Waqt ki hadein" (`pos.setup`). Only the changed keys are sent.
+- Builder's defaults (the owner may change them):
+  - An order is left out when it is cancelled whole today, also when that happened after its day closed; the times are read as they are stored now (a Delivered pressed after the day's close counts).
+  - A delivery order = order type Delivery or Market Delivery; its total is written to the door, with or without a hand-over. One not handed over yet is in the "Delivered nahi dabaya" line and in the row "Rider ko nahi diya"; an order with no area is "Area nahi likha".
+  - The database lets an order be given only with a Ready time (closing without Ready writes one), so "Tayyar nahi dabaya" counts the orders still in the kitchen and a Ready before the order was written.
+  - Department: a ticket cancelled whole is none; tickets without Ready are in "Tickets" and said under the table, not in the average or "% der" (the share is of the timed tickets).
+  - List: "over N" = whole minutes above N; "Kul waqt" lists every order type (the card says "N orders mein se", the design said delivery orders); "Sab se zyada der kahan" = the stage (kitchen, wait, road) that is the longest one in the most listed orders, the earlier stage on a tie; the chosen stage is the bold column and on a phone the first. The minutes field shows the limit in use until the reader types. The CSV of the list has no cap on rows (31 days are at most about 14 000 orders).
+  - Waiter: "Fi mehman" = sale ÷ guests written; an order without guests adds its sale and no guests (the page says so). Rows: most sale first, "Waiter nahi likha" last; a closed waiter is marked "(band)". A whole-cancelled order's value is in "Cancel hue items" of its waiter. Item sale by waiter says "Waiter: name" with a button back to all orders, and no longer claims the Z-report equality.
+  - The total row of "Order type ke hisaab se" has no "Kul waqt" (it would mix two kinds of total), as in the design.
+- Speed (31 days x about 450 orders, limit set, median of 10 on the demo data): summary 101 ms, with an order type 67, department / area / rider 120, list first page 95, a later page 139, list by total 83, by road 71, the list's CSV (13 000 rows) 175; waiters 138; Item sale of one waiter 181. All under the 200 ms of ADR-0021 with the indexes that exist (the transaction reads through them: `RANGE_OF_ORDERS`, as Item sale).
+- Checks and screenshots: see the build report; pictures in `/tmp/mahir85/shots` on the build machine.
+

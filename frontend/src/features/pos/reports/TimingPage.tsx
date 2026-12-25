@@ -463,7 +463,9 @@ function OrdersView({ report, ...props }: BodyProps & { report: TimingOrders }) 
   const { layout, onOpen } = props;
   const title = 'Der wale orders, sab se lamba pehle (minute)';
   const oneDay = report.from === report.to;
-  const whole: SheetColumn<TimedOrder> = { label: 'Kul waqt', numeric: true, render: row => <Strong>{minutes(row.total)}</Strong> };
+  // The stage the list is of stands out; on a phone it comes right after the order.
+  const stageColumn = (key: Stage, label: string): SheetColumn<TimedOrder> => ({ label, numeric: true, render: row => (key === stage ? <Strong>{minutes(row[key])}</Strong> : minutes(row[key])) });
+  const stageColumns = ([['kitchen', 'Kitchen'], ['wait', 'Intezar'], ['road', 'Raste mein'], ['total', 'Kul waqt']] as const).map(([key, label]) => ({ key, column: stageColumn(key, label) }));
   const phone = layout === 'phone';
   if (over === null) {
     // T-5: nothing is listed without a limit, and the page says why.
@@ -495,7 +497,7 @@ function OrdersView({ report, ...props }: BodyProps & { report: TimingOrders }) 
       {rows.length === 0 ? (
         <EmptyState title="Koi order itni der ka nahi" message={`${STAGE_NAMES[stage]} mein kisi order ko ${count(over)} minute se zyada nahi lage.`} />
       ) : (
-        <Card title={title}>
+        <Card long title={title}>
           <Sheet<TimedOrder>
             label={title}
             minWidth="min-w-[980px]"
@@ -513,13 +515,10 @@ function OrdersView({ report, ...props }: BodyProps & { report: TimingOrders }) 
                     orderName(row)
                   ),
               },
-              ...(phone ? [whole] : []),
+              ...(phone ? stageColumns.filter(entry => entry.key === stage).map(entry => entry.column) : []),
               { label: 'Type', render: row => ORDER_TYPE_LABELS[row.order_type] },
               { label: 'Likha gaya', numeric: true, render: row => <span className="whitespace-nowrap">{oneDay ? clock(row.written_at) : `${dayMonth(row.written_at)}, ${clock(row.written_at)}`}</span> },
-              { label: 'Kitchen', numeric: true, render: row => minutes(row.kitchen) },
-              { label: 'Intezar', numeric: true, render: row => minutes(row.wait) },
-              { label: 'Raste mein', numeric: true, render: row => minutes(row.road) },
-              ...(phone ? [] : [whole]),
+              ...stageColumns.filter(entry => !phone || entry.key !== stage).map(entry => entry.column),
               { label: 'Area', render: row => row.area ?? '—' },
               { label: 'Rider', render: row => row.rider ?? '—' },
               { label: 'Der wala department', render: row => row.late_department ?? '—' },
