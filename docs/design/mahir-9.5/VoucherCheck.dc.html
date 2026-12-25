@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="ur-Latn">
+<head>
+<meta charset="utf-8">
+<title>5 Voucher check</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<style>
+body{margin:0}a{color:#3346d3}a:hover{color:#2a3bb8}
+.pg{font:14px/1.45 Inter,system-ui,sans-serif;color:#0f172a;background:#f6f7fb;padding:24px;box-sizing:border-box;min-height:560px}
+.pg *{box-sizing:border-box}
+.card{background:#fff;border:1px solid #e6e9f0;border-radius:10px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.btn{font:600 14px Inter,sans-serif;height:44px;padding:0 16px;border-radius:8px;border:1px solid #cfd5e0;background:#fff;color:#0f172a}
+.pri{background:#3346d3;border-color:#3346d3;color:#fff}
+.in{font:14px Inter,sans-serif;height:44px;padding:0 12px;border-radius:8px;border:1px solid #cfd5e0;background:#fff;color:#0f172a}
+.mut{color:#5f6b7e;font-size:13px}
+.chip{display:inline-block;padding:3px 9px;border-radius:99px;font-size:12px;font-weight:600;white-space:nowrap}
+.red{background:#fde8e8;color:#a31f25}.amb{background:#fff2dc;color:#8a4f00}.grn{background:#e3f6ec;color:#0a6b42}.blu{background:#eef2ff;color:#3346d3}.gry{background:#f1f3f8;color:#475569}
+.t{width:100%;border-collapse:separate;border-spacing:0;overflow:clip}
+.t th{font-size:12px;font-weight:600;color:#475569;text-align:left;padding:10px 12px;background:#fafbfd;border-bottom:1px solid #e6e9f0}
+.t td,.t tbody th{padding:12px;border-bottom:1px solid #e6e9f0;text-align:left;font-size:14px;background:transparent;color:#0f172a;vertical-align:top}
+.t tbody tr:last-child>*{border-bottom:0}
+</style>
+</helmet>
+<div class="pg">
+<div class="row" style="justify-content: space-between; margin-bottom: 16px"><div><div class="mut">POS › Voucher check &nbsp;·&nbsp; namoona data</div><h1 style="margin: 2px 0 0; font-size: 24px; line-height: 1.2">Voucher check</h1></div><div class="row"></div></div><div style="background: #fff2dc; color: #8a4f00; border-radius: 8px; padding: 10px 14px; margin-bottom: 16px; font-weight: 600">Sirf design. Code abhi nahi likha gaya.</div><section class="card" style="padding: 18px; min-width: 0; "><div class="row" style="align-items: flex-end; margin-bottom: 14px; "><div style="flex: 1 1 200px; min-width: 0"><label for="f24" style="display: block; font-weight: 600; font-size: 13px; margin-bottom: 6px">Voucher ka code</label><input id="f24" class="in" style="width: 100%" placeholder="" value="ITP 7K2QM 4TR9X"></div><button class="btn pri">Check</button></div><div style="background: #fde8e8; border-radius: 8px; padding: 16px"><div style="font-size: 18px; font-weight: 700; color: #a31f25">Yeh voucher istemal ho chuka hai</div><div style="margin-top: 6px">Order 1062 par, 3 Jan 2027, 8:14 PM, Cashier 1 ne lagaya. Rs 500.</div></div><p class="mut" style="margin: 14px 0 0">Doosre jawab: "Theek hai, Rs 500 off, 31 Jan tak" · "Muddat khatam" · "Band kiya gaya" · "Aisa koi code nahi". Zyada ghalat code likhne par kuch der ke liye ruk jata hai.</p></section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":760,"height":560}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>
