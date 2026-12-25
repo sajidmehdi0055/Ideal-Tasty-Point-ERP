@@ -66,11 +66,13 @@ describe('Item sale', () => {
   const routes = (report: (params: URLSearchParams) => ItemsReport = () => itemsReport()) => ({ 'GET /api/pos/days': days, [`GET ${PATH}`]: (call: { url: URL }) => json(report(call.url.searchParams)) });
   const last = (stub: ReturnType<typeof stubApi>) => paramsOf(stub.calls('GET', PATH).at(-1)!);
 
-  it('opens on yesterday by item and size: cards, subtotals, add-ons as marked rows, the notes', async () => {
+  it('opens on the business day still open, also after its midnight, by item and size: cards, subtotals, add-ons as marked rows, the notes', async () => {
     const stub = stubApi(routes());
     renderWithAuth(<ItemSalePage />, { role: 'MANAGER' });
     expect(await screen.findByText('Sat 19 Dec 2026 · 1 din · 60 orders')).toBeInTheDocument();
-    expect(last(stub)).toEqual({ view: 'size', from: '2026-12-19', to: '2026-12-19' });
+    // PKQ-231: "Aaj" is the open business day (20 Dec), not the calendar day and not yesterday.
+    expect(last(stub)).toEqual({ view: 'size', from: '2026-12-20', to: '2026-12-20' });
+    expect(screen.getByLabelText('Muddat')).toHaveDisplayValue('Aaj (ab tak)');
     const name = 'Category, item aur size';
     expect(heads(name)).toEqual(['Item', 'Size', 'Department', 'Tadaad', '% tadaad', 'Qeemat', 'Rs', '% Rs']);
     expect(within(table(name)).getAllByRole('rowheader').map(cell => cell.textContent)).toEqual(['Burgers', 'Zinger burger', 'Shawarma', 'Cheese slice', 'Dip', 'Deals', 'Burger duo', 'Total']);
@@ -96,7 +98,7 @@ describe('Item sale', () => {
     await userEvent.selectOptions(screen.getByLabelText('Category'), 'Burgers');
     await userEvent.selectOptions(screen.getByLabelText('Order type'), 'Delivery');
     await userEvent.type(screen.getByLabelText('Item ka naam'), ' 100% ');
-    await waitFor(() => expect(last(stub)).toEqual({ view: 'size', from: '2026-12-19', to: '2026-12-19', order_type: 'DELIVERY', department_id: 'deals', category_id: 'c1', name: '100%' }));
+    await waitFor(() => expect(last(stub)).toEqual({ view: 'size', from: '2026-12-20', to: '2026-12-20', order_type: 'DELIVERY', department_id: 'deals', category_id: 'c1', name: '100%' }));
     expect(stub.calls('GET', PATH).filter(call => call.url.searchParams.has('name'))).toHaveLength(1);
     expect(await screen.findByTestId('name-note')).toBeInTheDocument();
     expect(screen.queryByText(/Z-report ke "Items"/)).not.toBeInTheDocument();
@@ -184,6 +186,14 @@ const categoriesReport = (change: Partial<CategoriesReport> = {}): CategoriesRep
 describe('Category aur department', () => {
   const PATH = '/api/pos/reports/categories';
   const routes = (report: (params: URLSearchParams) => CategoriesReport = () => categoriesReport()) => ({ 'GET /api/pos/days': days, [`GET ${PATH}`]: (call: { url: URL }) => json(report(call.url.searchParams)) });
+
+  it('opens on the business day still open', async () => {
+    const stub = stubApi(routes());
+    renderWithAuth(<CategorySalePage />, { role: 'MANAGER' });
+    await screen.findByRole('table', { name: 'Category ke hisaab se' });
+    expect(stub.calls('GET', PATH).map(paramsOf)).toEqual([{ view: 'category', from: '2026-12-20', to: '2026-12-20' }]);
+    expect(screen.getByLabelText('Muddat')).toHaveDisplayValue('Aaj (ab tak)');
+  });
 
   it('by category: cards, top items, both tables; each line opens Item sale with the same days and filters', async () => {
     const stub = stubApi(routes());

@@ -42,7 +42,7 @@ function CategorySaleScreen({ search }: { search: string }) {
   const [view, setView] = useState<CategoryView>(VIEWS.find(option => option.value === asked.get('view'))?.value ?? 'category');
   const [group, setGroup] = useState<CategoryGroup>(asked.get('group') === 'category' ? 'category' : 'department');
   const [from, to] = [asked.get('from'), asked.get('to')];
-  const range = useDayRange(from && to ? { from, to } : 'YESTERDAY');
+  const range = useDayRange(from && to ? { from, to } : 'TODAY');
   const [orderType, setOrderType] = useState<OrderType | ''>(orderTypeOf(asked.get('order_type')));
   const [department, setDepartment] = useState(asked.get('department_id') ?? '');
   const filters: CategoriesFilters | null = range.days
