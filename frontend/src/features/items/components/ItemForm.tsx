@@ -6,8 +6,12 @@ import {
 import {
   PRICES_LEVELS_FIELDS,
   validateItemForm,
+  validateLevels,
   validatePricesLevels,
   type ItemFieldErrors,
+  type LevelErrors,
+  type LevelField,
+  type LevelValues,
   type PricesLevelsErrors,
   type PricesLevelsField,
   type PricesLevelsValues,
@@ -32,6 +36,15 @@ function initialPricesLevels(values: ItemInput | undefined): PricesLevelsValues 
     reorder_qty: decimalText(values?.reorder_qty),
     max_qty: decimalText(values?.max_qty),
   };
+}
+
+const LEVEL_FIELDS = ['alert_qty', 'reorder_qty', 'max_qty'] as const;
+
+/** Mahir 6.9: the levels typed per kitchen, by location id. */
+function initialKitchens(item: Item | undefined): Record<string, LevelValues> {
+  return Object.fromEntries((item?.kitchen_levels ?? []).map(row => [row.location_id, {
+    alert_qty: decimalText(row.alert_qty), reorder_qty: decimalText(row.reorder_qty), max_qty: decimalText(row.max_qty),
+  }]));
 }
 
 const TYPE_OPTIONS: SelectOption[] = PRIMARY_ITEM_TYPES.map(type => ({
@@ -97,6 +110,12 @@ export function ItemForm({
   const [shelfLife, setShelfLife] = useState<ShelfLifeValues>(initialShelfLife);
   const [shelfLifeError, setShelfLifeError] = useState<string>();
 
+  // Mahir 6.9: levels per kitchen (stock.view gives the rows, item.edit changes them).
+  const [firstKitchens] = useState(() => initialKitchens(savedItem));
+  const [kitchens, setKitchens] = useState(firstKitchens);
+  const [kitchenErrors, setKitchenErrors] = useState<Record<string, LevelErrors | undefined>>({});
+  const shownKitchenErrors = { ...serverFieldErrors?.kitchens, ...kitchenErrors };
+
   const fieldErrors: ItemFieldErrors = { ...clientErrors, ...serverFieldErrors };
   const urduError = nameUrError ?? (serverFieldErrors as Record<string, string | undefined> | undefined)?.name_ur;
   const shownPricesErrors: PricesLevelsErrors = { ...pricesErrors };
@@ -104,7 +123,8 @@ export function ItemForm({
   const serverShelfLifeError = (serverFieldErrors as Record<string, string | undefined> | undefined)?.shelf_life_value
     ?? (serverFieldErrors as Record<string, string | undefined> | undefined)?.shelf_life_unit;
   const shownShelfLifeError = shelfLifeError ?? serverShelfLifeError;
-  const pricesHaveErrors = Object.values(shownPricesErrors).some(Boolean) || Boolean(shownShelfLifeError);
+  const pricesHaveErrors = Object.values(shownPricesErrors).some(Boolean) || Boolean(shownShelfLifeError)
+    || Object.values(shownKitchenErrors).some(errors => errors && Object.values(errors).some(Boolean));
 
   function openTab(next: FormTab) {
     setTab(next);
@@ -117,7 +137,7 @@ export function ItemForm({
   if (seenServerErrors !== serverFieldErrors) {
     setSeenServerErrors(serverFieldErrors);
     const keyed = serverFieldErrors as Record<string, string | undefined> | undefined;
-    if (keyed && ([...PRICES_LEVELS_FIELDS, 'shelf_life_value', 'shelf_life_unit'] as const).some(name => keyed[name])) {
+    if (keyed && ([...PRICES_LEVELS_FIELDS, 'shelf_life_value', 'shelf_life_unit', 'kitchens'] as const).some(name => keyed[name])) {
       setTab('prices');
       setPricesOpened(true);
     }
@@ -126,6 +146,22 @@ export function ItemForm({
   function changePrice(field: PricesLevelsField, value: string) {
     setPrices(current => ({ ...current, [field]: value }));
     setPricesErrors(current => ({ ...current, [field]: undefined }));
+  }
+
+  function changeKitchen(locationId: string, field: LevelField, value: string) {
+    setKitchens(current => ({ ...current, [locationId]: { ...current[locationId]!, [field]: value } }));
+    // An empty entry also covers what the server said about this kitchen's last save.
+    setKitchenErrors(current => ({ ...current, [locationId]: { ...current[locationId], [field]: undefined } }));
+  }
+
+  /** Mahir 6.9: only the kitchens whose levels changed, each with all three keys (the server keeps the others). */
+  function kitchensPatch(): Pick<ItemInput, 'kitchen_levels'> {
+    if (!canEditLevels) return {};
+    const changed = Object.entries(kitchens).filter(([id, values]) => LEVEL_FIELDS.some(field => values[field].trim() !== firstKitchens[id]![field].trim()));
+    if (changed.length === 0) return {};
+    return { kitchen_levels: changed.map(([id, values]) => ({
+      location_id: id, alert_qty: values.alert_qty.trim() || null, reorder_qty: values.reorder_qty.trim() || null, max_qty: values.max_qty.trim() || null,
+    })) };
   }
 
   /**
@@ -166,6 +202,10 @@ export function ItemForm({
     setNameUrError('error' in urdu ? urdu.error : undefined);
     const levelErrors = canEditLevels ? validatePricesLevels(prices) : {};
     setPricesErrors(levelErrors);
+    const wrongKitchens = canEditLevels
+      ? Object.fromEntries(Object.entries(kitchens).map(([id, levels]) => [id, validateLevels(levels)] as const).filter(([, found]) => Object.keys(found).length > 0))
+      : {};
+    setKitchenErrors(wrongKitchens);
     const shelf = canEditLevels ? checkShelfLife(shelfLife) : null;
     const shelfError = shelf && 'error' in shelf ? shelf.error : undefined;
     setShelfLifeError(shelfError);
@@ -173,13 +213,13 @@ export function ItemForm({
       openTab('details');
       return;
     }
-    if (Object.keys(levelErrors).length > 0 || shelfError) {
+    if (Object.keys(levelErrors).length > 0 || Object.keys(wrongKitchens).length > 0 || shelfError) {
       openTab('prices');
       return;
     }
     // Sent only when it changes (create: when given), so a server before PUR-1 never sees the field.
     const urduChanged = urdu.value !== (initialValues?.name_ur ?? null);
-    const withUrdu = { ...(urduChanged ? { ...data, name_ur: urdu.value } : data), ...pricesPatch() };
+    const withUrdu = { ...(urduChanged ? { ...data, name_ur: urdu.value } : data), ...pricesPatch(), ...kitchensPatch() };
     // The setting is sent only by someone allowed to change it (the server refuses true without item.edit).
     onSubmit(canSetKitchenApproval ? { ...withUrdu, needs_kitchen_approval: needsApproval } : withUrdu);
   }
@@ -321,6 +361,7 @@ export function ItemForm({
               setShelfLifeError(undefined);
             }}
             shelfLifeError={shownShelfLifeError}
+            kitchens={{ values: kitchens, errors: shownKitchenErrors, onChange: changeKitchen }}
           />
         </div>
       ) : null}

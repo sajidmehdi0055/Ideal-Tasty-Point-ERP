@@ -19,7 +19,10 @@ export const itemInputSchema = z.object({
 export type ItemFormValues = z.infer<typeof itemInputSchema>;
 
 /** Field errors of the whole item form (Details and, Mahir 4.1, Qeemat aur levels). */
-export type ItemFieldErrors = Partial<Record<keyof ItemFormValues | PricesLevelsField, string>>;
+export type ItemFieldErrors = Partial<Record<keyof ItemFormValues | PricesLevelsField, string>> & {
+  /** Mahir 6.9: errors of a kitchen's levels, by location id. */
+  kitchens?: Record<string, LevelErrors | undefined>;
+};
 
 export interface RawItemFormValues {
   item_name: string;
@@ -96,4 +99,15 @@ export function validatePricesLevels(values: PricesLevelsValues): PricesLevelsEr
     if (below('reorder_qty') || below('alert_qty')) errors.max_qty = 'Max quantity cannot be below the reorder or alert quantity.';
   }
   return errors;
+}
+
+// --- Mahir 6.9 levels per kitchen ---
+
+export type LevelField = 'alert_qty' | 'reorder_qty' | 'max_qty';
+export type LevelValues = Record<LevelField, string>;
+export type LevelErrors = Partial<Record<LevelField, string>>;
+
+/** The same rules as the store levels, for one kitchen. */
+export function validateLevels(values: LevelValues): LevelErrors {
+  return validatePricesLevels({ ...values, category_id: '', default_price: '' });
 }
