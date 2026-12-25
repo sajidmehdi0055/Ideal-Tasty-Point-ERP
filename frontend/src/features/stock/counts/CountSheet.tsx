@@ -1,24 +1,25 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Badge, Button, Checkbox, useToast } from '../../../design-system/components';
+import { Link } from 'react-router-dom';
+import { Badge, Button, Checkbox, getButtonClassName, useToast } from '../../../design-system/components';
 import { DataCell, DataRow, DataTable, useTableSettings, type ColumnDef } from '../../../design-system/data-table';
-import { CircleAlertIcon, CircleCheckIcon, InfoIcon } from '../../../design-system/icons';
+import { CircleAlertIcon, CircleCheckIcon, TriangleAlertIcon } from '../../../design-system/icons';
 import { ApiError } from '../../../lib/api-client';
 import { formatQuantity, unitLabel } from '../../../lib/format';
 import type { Item } from '../../items/types';
 import { ItemNameCode } from '../ledger/cells';
 import { ItemPicker } from '../ledger/ItemPicker';
 import { parseQuantity, QUANTITY_INPUT_PATTERN, toDecimalString } from '../quantity';
-import { addCountLines, saveCountEntries, submitCount } from './api';
+import { addCountLines, listPendingTransfersIn, saveCountEntries, submitCount } from './api';
+import { CLOSING_PATH } from './closing';
 import { describeCountError } from './messages';
-import { MAX_COUNT_NOTE_CHARS, type StockCount, type StockCountLine } from './types';
+import { MAX_COUNT_NOTE_CHARS, type PendingTransferIn, type StockCount, type StockCountLine } from './types';
 
+// Design New.dc.html: Item, Unit, Gini hui miqdar, Note; the save state sits under the quantity.
 export const SHEET_COLUMNS: readonly ColumnDef[] = [
-  { id: 'no', label: '#', required: true, minWidth: 48, defaultWidth: 56, align: 'right', resizable: false },
-  { id: 'item', label: 'Item', required: true, minWidth: 180 },
-  { id: 'unit', label: 'Unit', minWidth: 64, defaultWidth: 72 },
-  { id: 'counted', label: 'Counted', required: true, minWidth: 130, defaultWidth: 150, align: 'right' },
-  { id: 'note', label: 'Note', minWidth: 140, defaultWidth: 220 },
-  { id: 'saved', label: 'Saved', minWidth: 110, defaultWidth: 170 },
+  { id: 'item', label: 'Item', required: true, minWidth: 180, defaultWidth: 280 },
+  { id: 'unit', label: 'Unit', minWidth: 72, defaultWidth: 90 },
+  { id: 'counted', label: 'Gini hui miqdar', required: true, minWidth: 160, defaultWidth: 190, align: 'right' },
+  { id: 'note', label: 'Note', minWidth: 160, defaultWidth: 300 },
 ];
 
 interface Draft {
@@ -42,7 +43,7 @@ interface CountSheetProps {
 }
 
 /**
- * Count sheet (design 4, counter view). Item, unit, counted quantity and note
+ * Count sheet (Mahir 4.7 design New.dc.html, counter view). Item, unit, counted quantity and note
  * per line; every change is saved as you go (one line per request, on leaving
  * the field). No book quantity is ever shown (blind count, OQ-6): the counter
  * view of the API does not contain one. Lines sent back for recount are
@@ -60,6 +61,22 @@ export function CountSheet({ count, editable, onChanged }: CountSheetProps) {
   const [adding, setAdding] = useState(false);
   const [addError, setAddError] = useState<string>();
   const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const [waiting, setWaiting] = useState<PendingTransferIn[]>([]);
+
+  // Design: stock still on the way to this location makes a difference; only a warning (Post checks it again).
+  useEffect(() => {
+    if (!editable) return;
+    let ignore = false;
+    Promise.resolve(listPendingTransfersIn(count.location_id)).then(
+      transfers => {
+        if (!ignore && Array.isArray(transfers)) setWaiting(transfers);
+      },
+      () => {},
+    );
+    return () => {
+      ignore = true;
+    };
+  }, [editable, count.location_id]);
 
   // Added lines get their server value; lines being typed in keep their draft.
   useEffect(() => {
@@ -85,11 +102,11 @@ export function CountSheet({ count, editable, onChanged }: CountSheetProps) {
     const noteChanged = noteText !== (line.note ?? '');
     if (!qtyChanged && !noteChanged) return;
     if (text !== '' && !QUANTITY_INPUT_PATTERN.test(text)) {
-      setRows(current => ({ ...current, [lineId]: { state: 'error', message: 'Enter 0 or more, with at most 6 decimals.' } }));
+      setRows(current => ({ ...current, [lineId]: { state: 'error', message: '0 ya zyada likhein, zyada se zyada 6 decimal.' } }));
       return;
     }
     if (noteText.length > MAX_COUNT_NOTE_CHARS) {
-      setRows(current => ({ ...current, [lineId]: { state: 'error', message: `Note: at most ${MAX_COUNT_NOTE_CHARS} characters.` } }));
+      setRows(current => ({ ...current, [lineId]: { state: 'error', message: `Note: zyada se zyada ${MAX_COUNT_NOTE_CHARS} huroof.` } }));
       return;
     }
     setRows(current => ({ ...current, [lineId]: { state: 'saving' } }));
@@ -109,6 +126,13 @@ export function CountSheet({ count, editable, onChanged }: CountSheetProps) {
     });
   }
 
+  /** "Save karein": every line typed in but not yet saved, then one confirmation. */
+  async function saveAll() {
+    count.lines.forEach(line => save(line.id));
+    await queue.current;
+    toast.success({ title: 'Save ho gaya', detail: 'Ginti beech mein save hoti rehti hai.' });
+  }
+
   async function handleSubmit() {
     setSubmitError(undefined);
     setSubmitting(true);
@@ -116,7 +140,7 @@ export function CountSheet({ count, editable, onChanged }: CountSheetProps) {
       await queue.current;
       const updated = await submitCount(count.id);
       onChanged(updated);
-      toast.success({ title: `${updated.count_number} submitted`, detail: 'A Manager or Owner will review the differences and finalise.' });
+      toast.success({ title: `${updated.count_number} jama ho gayi`, detail: 'Owner ya Manager farq dekh kar post karenge.' });
     } catch (error) {
       setSubmitError(describeCountError(error));
       if (error instanceof ApiError && error.code === 'COUNT_INCOMPLETE') setOnlyOpen(true);
@@ -140,148 +164,148 @@ export function CountSheet({ count, editable, onChanged }: CountSheetProps) {
     }
   }
 
-  const progress = (
-    <span className="text-[13px] text-ink-secondary">
-      <span className="font-semibold text-ink tabular-nums">
-        {countedCount} of {count.lines.length}
-      </span>{' '}
-      lines counted
-    </span>
-  );
-
   return (
-    <section aria-label="Count sheet" className="rounded-card border border-line bg-canvas shadow-card">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3">
-        <div className="flex flex-wrap items-center gap-4">
-          <h3 className="text-sm font-bold text-ink">Count sheet</h3>
-          {progress}
-        </div>
-        <Checkbox label="Only lines not counted yet" checked={onlyOpen} onChange={setOnlyOpen} />
-      </div>
-      {editable ? (
-        <div className="flex flex-wrap items-end gap-2 border-b border-line px-4 py-3">
-          <div className="w-full max-w-[360px]">
-            <ItemPicker value={picked} onChange={setPicked} disabled={adding} />
-          </div>
-          <Button variant="secondary" onClick={() => void handleAdd()} disabled={!picked} loading={adding}>
-            Add to count
-          </Button>
-          {addError ? (
-            <p role="alert" className="w-full text-xs font-medium text-danger-600">
-              {addError}
-            </p>
-          ) : null}
+    <section aria-label="Ginti" className="flex flex-col gap-4">
+      {editable && waiting.length > 0 ? (
+        <div role="status" className="flex items-start gap-2 rounded-card bg-warning-50 px-3.5 py-3 text-[14px] leading-6 text-ink">
+          <TriangleAlertIcon className="mt-1 h-4 w-4 shrink-0 text-warning-700" />
+          <span>
+            {count.location_name} ke liye {waiting.length === 1 ? '1 transfer abhi raaste mein hai' : `${waiting.length} transfers abhi raaste mein hain`} (
+            {waiting.map(transfer => transfer.transfer_number).join(', ')}). Pehle receive karwa lein, warna ginti mein farq aayega.
+          </span>
         </div>
       ) : null}
-      {visible.length === 0 ? (
-        <p className="px-4 py-8 text-center text-[13px] text-ink-muted">Every line has a counted quantity.</p>
-      ) : (
-        <DataTable settings={settings} ariaLabel="Count lines" maxHeight="max(360px, calc(100dvh - 420px))">
-          {visible.map(line => {
-            const draft = drafts[line.id] ?? fromServer(line);
-            const row = rows[line.id];
-            const cells: Record<string, ReactNode> = {
-              no: (
-                <DataCell key="no" numeric className="text-ink-muted">
-                  {line.line_no}
-                </DataCell>
-              ),
-              item: (
-                <DataCell key="item">
-                  <span className="flex items-center gap-2">
-                    <ItemNameCode name={line.item_name} code={line.item_code} density={settings.density} />
-                    {line.to_recount ? <Badge tone="warning">Count again</Badge> : null}
-                  </span>
-                </DataCell>
-              ),
-              unit: (
-                <DataCell key="unit" className="text-ink-secondary">
-                  {unitLabel(line.base_uom)}
-                </DataCell>
-              ),
-              counted: (
-                <DataCell key="counted" numeric>
-                  {editable ? (
-                    <input
-                      aria-label={`Counted ${line.item_name}`}
-                      inputMode="decimal"
-                      value={draft.qty}
-                      onChange={event => setDrafts(current => ({ ...current, [line.id]: { ...draft, qty: event.target.value } }))}
-                      onBlur={() => save(line.id)}
-                      onKeyDown={event => {
-                        if (event.key === 'Enter') save(line.id);
-                      }}
-                      className={`h-8 w-[110px] rounded-control border px-2 text-right text-[13px] tabular-nums outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-100 ${
-                        row?.state === 'error' ? 'border-danger-600' : 'border-line-strong'
-                      }`}
-                    />
-                  ) : line.counted_quantity !== null ? (
-                    <span className="font-semibold">{formatQuantity(line.counted_quantity).text}</span>
-                  ) : (
-                    <span className="text-ink-muted">—</span>
-                  )}
-                </DataCell>
-              ),
-              note: (
-                <DataCell key="note">
-                  {editable ? (
-                    <input
-                      aria-label={`Note for ${line.item_name}`}
-                      value={draft.note}
-                      placeholder="Optional"
-                      onChange={event => setDrafts(current => ({ ...current, [line.id]: { ...draft, note: event.target.value } }))}
-                      onBlur={() => save(line.id)}
-                      className="h-8 w-full rounded-control border border-line-strong px-2 text-[13px] outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-100"
-                    />
-                  ) : (
-                    <span className="text-ink-secondary">{line.note ?? '—'}</span>
-                  )}
-                </DataCell>
-              ),
-              saved: (
-                <DataCell key="saved" wrap className="py-1 text-xs">
-                  {row?.state === 'saving' ? <span className="text-ink-muted">Saving…</span> : null}
-                  {row?.state === 'error' ? (
-                    <span role="alert" className="flex items-start gap-1 font-medium text-danger-600">
-                      <CircleAlertIcon className="mt-px h-3.5 w-3.5 shrink-0" />
-                      {row.message}
-                    </span>
-                  ) : null}
-                  {row?.state === 'saved' || (!row && line.counted_quantity !== null) ? (
-                    <span className="flex items-center gap-1 text-success-700">
-                      <CircleCheckIcon className="h-3.5 w-3.5" />
-                      {line.counted_by_name ? `Saved · ${line.counted_by_name}` : 'Saved'}
-                    </span>
-                  ) : null}
-                </DataCell>
-              ),
-            };
-            return (
-              <DataRow key={line.id} data-testid={`sheet-line-${line.id}`} className={line.to_recount ? 'bg-warning-50/60' : ''}>
-                {settings.visibleColumns.map(column => cells[column.id])}
-              </DataRow>
-            );
-          })}
-        </DataTable>
-      )}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3">
-        <p className="flex gap-1.5 text-xs text-ink-muted">
-          <InfoIcon className="mt-px h-3.5 w-3.5 shrink-0" />
-          Count what is physically there, in the item's base unit (0 is allowed). Each line is saved when you leave the field.
-        </p>
+      <div className="rounded-card border border-line bg-canvas shadow-card">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3">
+          <span className="text-[13px] text-ink-secondary">
+            <span className="font-semibold text-ink tabular-nums">
+              {count.lines.length} mein se {countedCount}
+            </span>{' '}
+            likhe gaye
+          </span>
+          <Checkbox label="Sirf jo abhi nahi likhe" checked={onlyOpen} onChange={setOnlyOpen} />
+        </div>
         {editable ? (
-          <div className="flex flex-col items-end gap-1">
-            <Button onClick={() => void handleSubmit()} loading={submitting} disabled={saving || count.lines.length === 0}>
-              Submit for review
+          <div className="relative z-30 flex flex-wrap items-end gap-2 border-b border-line px-4 py-3">
+            <div className="w-full max-w-[360px]">
+              <ItemPicker value={picked} onChange={setPicked} disabled={adding} />
+            </div>
+            <Button variant="secondary" onClick={() => void handleAdd()} disabled={!picked} loading={adding}>
+              Item jodein
             </Button>
-            {submitError ? (
-              <p role="alert" className="max-w-[420px] text-right text-xs font-medium text-danger-600">
-                {submitError}
+            {addError ? (
+              <p role="alert" className="w-full text-xs font-medium text-danger-600">
+                {addError}
               </p>
             ) : null}
           </div>
         ) : null}
+        {visible.length === 0 ? (
+          <p className="px-4 py-8 text-center text-[13px] text-ink-muted">Har line likhi ja chuki hai.</p>
+        ) : (
+          <DataTable settings={settings} ariaLabel="Ginti lines" maxHeight="max(360px, calc(100dvh - 420px))">
+            {visible.map(line => {
+              const draft = drafts[line.id] ?? fromServer(line);
+              const row = rows[line.id];
+              const cells: Record<string, ReactNode> = {
+                item: (
+                  <DataCell key="item">
+                    <span className="flex items-center gap-2">
+                      <ItemNameCode name={line.item_name} code={line.item_code} density={settings.density} />
+                      {line.to_recount ? <Badge tone="warning">Dobara ginein</Badge> : null}
+                    </span>
+                  </DataCell>
+                ),
+                unit: (
+                  <DataCell key="unit" className="text-ink-secondary">
+                    {unitLabel(line.base_uom)}
+                  </DataCell>
+                ),
+                counted: (
+                  <DataCell key="counted" numeric wrap className="py-1">
+                    {editable ? (
+                      <span className="flex items-center justify-end gap-1.5">
+                        {row?.state === 'saved' || (!row && line.counted_quantity !== null) ? (
+                          <CircleCheckIcon className="h-3.5 w-3.5 shrink-0 text-success-700" aria-label={line.counted_by_name ? `Save · ${line.counted_by_name}` : 'Save'} />
+                        ) : null}
+                        <input
+                          aria-label={`Gini hui miqdar ${line.item_name}`}
+                          inputMode="decimal"
+                          placeholder="likhein"
+                          value={draft.qty}
+                          onChange={event => setDrafts(current => ({ ...current, [line.id]: { ...draft, qty: event.target.value } }))}
+                          onBlur={() => save(line.id)}
+                          onKeyDown={event => {
+                            if (event.key === 'Enter') save(line.id);
+                          }}
+                          className={`h-8 w-[110px] rounded-control border bg-canvas px-2 text-right text-[13px] tabular-nums outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-100 ${
+                            row?.state === 'error' ? 'border-danger-600' : 'border-line-strong'
+                          }`}
+                        />
+                      </span>
+                    ) : line.counted_quantity !== null ? (
+                      <span className="font-semibold">{formatQuantity(line.counted_quantity).text}</span>
+                    ) : (
+                      <span className="text-ink-muted">—</span>
+                    )}
+                    {row?.state === 'saving' ? <span className="block text-[11px] text-ink-muted">Save ho raha…</span> : null}
+                    {row?.state === 'error' ? (
+                      <span role="alert" className="flex items-start justify-end gap-1 text-left text-[11px] font-medium text-danger-600">
+                        <CircleAlertIcon className="mt-px h-3 w-3 shrink-0" />
+                        {row.message}
+                      </span>
+                    ) : null}
+                  </DataCell>
+                ),
+                note: (
+                  <DataCell key="note">
+                    {editable ? (
+                      <input
+                        aria-label={`Note ${line.item_name}`}
+                        value={draft.note}
+                        dir="auto"
+                        onChange={event => setDrafts(current => ({ ...current, [line.id]: { ...draft, note: event.target.value } }))}
+                        onBlur={() => save(line.id)}
+                        className="h-8 w-full rounded-control border border-line-strong bg-canvas px-2 text-[13px] outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-100"
+                      />
+                    ) : (
+                      <span className="text-ink-secondary">{line.note ?? ''}</span>
+                    )}
+                  </DataCell>
+                ),
+              };
+              return (
+                <DataRow key={line.id} data-testid={`sheet-line-${line.id}`} className={line.to_recount ? 'bg-warning-50/60' : ''}>
+                  {settings.visibleColumns.map(column => cells[column.id])}
+                </DataRow>
+              );
+            })}
+          </DataTable>
+        )}
       </div>
+      <p className="text-[13.5px] leading-5 text-ink-secondary">
+        {count.lines.length} mein se {countedCount} likhe gaye.{editable ? ' Beech mein save hota rehta hai; doosra phone ya computer bhi wahi ginti khol sakta hai.' : ''}
+      </p>
+      {editable ? (
+        <div className="flex flex-col items-end gap-1">
+          <div className="flex flex-wrap justify-end gap-2">
+            <Link to={CLOSING_PATH} className={getButtonClassName({ variant: 'secondary' })}>
+              Wapas
+            </Link>
+            <Button variant="secondary" onClick={() => void saveAll()} disabled={saving || submitting}>
+              Save karein
+            </Button>
+            <Button onClick={() => void handleSubmit()} loading={submitting} disabled={saving || count.lines.length === 0}>
+              Jama karein
+            </Button>
+          </div>
+          {submitError ? (
+            <p role="alert" className="max-w-[480px] text-right text-xs font-medium text-danger-600">
+              {submitError}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
     </section>
   );
 }

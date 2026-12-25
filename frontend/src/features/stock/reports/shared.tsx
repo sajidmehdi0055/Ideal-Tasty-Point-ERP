@@ -95,14 +95,16 @@ interface ReportActionsProps {
   download: () => Promise<{ blob: Blob; filename: string }>;
   /** The printed page: heading, one line about the filters, the table. Absent: CSV only (Mahir 4.5 transfers, pending). */
   print?: { title: string; about: string; table: ReactNode };
+  /** The screen's own error texts (default: the stock reports'). */
+  describe?: (error: unknown) => string;
 }
 
 /** Saves a report's CSV file (one hook for every screen, lib/use-csv-download); kept exported here for the sales reports. */
 export { useCsvDownload };
 
 /** CSV (Excel) and Print / PDF (the browser's print, PKQ-130) of a report. */
-export function ReportActions({ disabled, download, print }: ReportActionsProps) {
-  const { downloading, exportCsv } = useCsvDownload(download, describeReportError);
+export function ReportActions({ disabled, download, print, describe = describeReportError }: ReportActionsProps) {
+  const { downloading, exportCsv } = useCsvDownload(download, describe);
   const [printedAt, setPrintedAt] = useState<string | null>(null);
   const donePrinting = useCallback(() => setPrintedAt(null), []);
 

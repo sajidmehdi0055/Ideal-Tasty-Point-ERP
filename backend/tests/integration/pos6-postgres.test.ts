@@ -5,6 +5,7 @@ import { AppError } from '../../src/errors.js';
 import { createStockFromSales } from '../../src/inventory/application/stock-from-sales.js';
 import { createHarness, sleep, uniq } from './helpers/pos2-harness.js';
 import { key as recipeKey, rcp1Fixtures } from './helpers/rcp1-fixtures.js';
+import { countErrorReasons } from './helpers/count-reasons.js';
 
 /**
  * POS-6 stock from sales (docs/engineering/pos-6-contract.md 12.2, B-1 … B-16)
@@ -370,7 +371,7 @@ describe('after sales, transfers and counts (B-8)', () => {
     const count = (await h.ok('Owner', 'POST', '/api/inventory/counts', { location_id: f.pizzaLoc.id, item_ids: [f.cheese.id] }, 201)).json();
     await h.ok('Owner', 'PUT', `/api/inventory/counts/${count.id}/entries`, { entries: [{ line_id: count.lines[0].id, counted_quantity: '5' }] }, 200);
     await h.ok('Owner', 'POST', `/api/inventory/counts/${count.id}/submit`, {}, 200);
-    await h.ok('Owner', 'POST', `/api/inventory/counts/${count.id}/finalise`, { round: 1 }, 200);
+    await h.ok('Owner', 'POST', `/api/inventory/counts/${count.id}/finalise`, { round: 1, ...(await countErrorReasons(h.admin, count.id)) }, 200);
     const adjustment = (await h.admin.query(`SELECT m.quantity_delta::text AS d FROM stock_count_result r JOIN stock_count_line l ON l.id = r.stock_count_line_id
       JOIN stock_movement m ON m.id = r.adjustment_movement_id WHERE l.stock_count_id = $1`, [count.id])).rows;
     expect(adjustment.map((r: Json) => Number(r.d))).toEqual([Number((5 - book).toFixed(6))]);

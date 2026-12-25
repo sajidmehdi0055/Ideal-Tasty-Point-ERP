@@ -81,6 +81,8 @@ export function identityApp(config: IdentityConfig = testConfig, authProvider?: 
     stockCountRepository: {
       start: vi.fn(), list: vi.fn(), get: vi.fn(), addLines: vi.fn(), saveEntries: vi.fn(), submit: vi.fn(), sendBack: vi.fn(),
       finalise: vi.fn(), cancel: vi.fn(), movementsSince: vi.fn(), pendingTransfersIn: vi.fn(),
+      setReasons: vi.fn(), listReasons: vi.fn(), createReason: vi.fn(), updateReason: vi.fn(), dailyList: vi.fn(), updateDailyList: vi.fn(),
+      closingDay: vi.fn(),
     } satisfies StockCountRepository,
     recipeRepository: {
       list: vi.fn(), summary: vi.fn(), detail: vi.fn(), save: vi.fn(), versions: vi.fn(), review: vi.fn(), changes: vi.fn(), decide: vi.fn(),

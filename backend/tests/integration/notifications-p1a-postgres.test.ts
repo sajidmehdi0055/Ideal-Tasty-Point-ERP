@@ -30,6 +30,7 @@ import { NotificationEventProcessor, type ClaimedEvent } from '../../src/notific
 import { applyRuntimeGrants } from './helpers/runtime-grants.js';
 import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeMigrateDownTo } from './helpers/migrate-cli.js';
 import { removeLiveDataRowsForDownTest } from './helpers/notification-rows.js';
+import { countErrorReasons } from './helpers/count-reasons.js';
 
 const connectionString = process.env.TEST_DATABASE_URL;
 if (!connectionString) throw new Error('TEST_DATABASE_URL is required for real PostgreSQL integration tests');
@@ -285,8 +286,9 @@ describe('P1a live notifications (real PostgreSQL)', () => {
       await counts.saveEntries(started.id, { entries: [{ line_id: started.lines[0]!.id, counted_quantity: '5' }] }, users.keeper!.ctx);
       await rollback(() => counts.submit(started.id, users.keeper!.ctx));
       await counts.submit(started.id, users.keeper!.ctx);
-      await rollback(() => counts.finalise(started.id, { round: 1 }, users.manager!.ctx));
-      await counts.finalise(started.id, { round: 1 }, users.manager!.ctx);
+      const reasons = await countErrorReasons(admin, started.id);
+      await rollback(() => counts.finalise(started.id, { round: 1, ...reasons }, users.manager!.ctx));
+      await counts.finalise(started.id, { round: 1, ...reasons }, users.manager!.ctx);
       expect(await typesOf(started.id)).toEqual(['count.review_resolved', 'count.submitted']);
       // A repeated producer call with the same dedupe key adds nothing (2.5).
       const dup = (await events(started.id, 'count.submitted'))[0];

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import type { AuthContext } from '../../auth/context.js';
 
-export type StockCountAuditAction = 'START' | 'ADD_LINES' | 'SAVE' | 'SUBMIT' | 'SEND_BACK' | 'FINALISE' | 'CANCEL';
+export type StockCountAuditAction = 'START' | 'ADD_LINES' | 'SAVE' | 'SUBMIT' | 'SEND_BACK' | 'FINALISE' | 'CANCEL' | 'SET_REASONS';
 
 /**
  * Append-only count history (design 1.1 / 5.4): before/after snapshots of the

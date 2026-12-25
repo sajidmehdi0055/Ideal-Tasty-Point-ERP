@@ -68,6 +68,7 @@ const REQUIRES: Readonly<Record<string, readonly string[]>> = {
   'count.view': ['location.view', 'item.view'],
   'count.enter': ['count.view'],
   'count.finalise': ['count.view', 'stock.view'],
+  'count.reason.manage': ['count.view'],
   // Recipes and batch entry (RCP-1 / PRD-0, docs/engineering/rcp-1-prd-0-contract.md 4.1).
   'recipe.view': ['item.view'],
   'recipe.manage': ['recipe.view', 'pack_variant.view'],
@@ -188,6 +189,8 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = Object.freeze
   p('Stock count', 'count.view', 'List and open stock counts (without book quantities)'),
   p('Stock count', 'count.enter', 'Start a count, enter counted quantities and submit'),
   p('Stock count', 'count.finalise', 'See book quantities and differences; finalise, send back for recount or cancel a count'),
+  // Mahir 4.7 (docs/engineering/mahir-4.7-closing-contract.md 6, PKQ-203): the reasons page "Farq ki wajahein" is Owner-only.
+  p('Stock count', 'count.reason.manage', 'Set up the count-difference reasons', true),
   // RCP-1 / PRD-0 (docs/engineering/rcp-1-prd-0-contract.md 4.1). recipe.approve is Owner-only (PKQ-26).
   p('Recipes', 'recipe.view', 'See menu recipes, their history and waiting changes'),
   p('Recipes', 'recipe.manage', "Enter and change menu recipes (after a recipe's first version, a change by anyone but an Owner waits for the Owner)"),
@@ -350,10 +353,12 @@ export function inCatalogOrder(codes: Iterable<string>): string[] {
  * m-1): see batch entries only; the Owner grants "Record batches" per person.
  * Mahir 5.5 (migration 202612310070_inventory_wastage, PKQ-111): see and write wastage (own kitchen and its freezers).
  * Mahir 4.6 (migration 202612310450_inventory_stock_adjustment, PKQ-200): write a stock adjustment for approval (own kitchen and its freezers).
+ * Mahir 4.7 (migration 202612310620_inventory_closing_reconciliation, PKQ-206): see and enter the closing count (own kitchen and its
+ * freezers, blind); posting (count.finalise) is not given.
  */
 export const KITCHEN_STARTING_CODES: readonly string[] = Object.freeze([
   'item.view', 'location.view', 'stock.adjust.request', 'transfer.view', 'transfer.receive', 'requisition.view', 'requisition.create',
-  'production.batch.view', 'wastage.view', 'wastage.record',
+  'count.view', 'count.enter', 'production.batch.view', 'wastage.view', 'wastage.record',
 ]);
 
 /**

@@ -17,7 +17,7 @@ interface CountReasonDialogProps {
 
 const FORM_ID = 'count-reason-form';
 
-/** Reason-required confirm for "Send back for recount" and "Cancel count". */
+/** Reason-required confirm for "Chuni lines dobara ginwayein" (send back) and "Ginti radd karein" (cancel). */
 export function CountReasonDialog({ title, intro, confirmLabel, danger = false, hint, onConfirm, onClose }: CountReasonDialogProps) {
   const reasonId = useId();
   const [reason, setReason] = useState('');
@@ -29,8 +29,8 @@ export function CountReasonDialog({ title, intro, confirmLabel, danger = false, 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     setFormError(undefined);
-    if (!trimmed) return setError('A reason is required.');
-    if (trimmed.length > MAX_COUNT_REASON_CHARS) return setError(`Use at most ${MAX_COUNT_REASON_CHARS} characters.`);
+    if (!trimmed) return setError('Wajah likhein.');
+    if (trimmed.length > MAX_COUNT_REASON_CHARS) return setError(`Zyada se zyada ${MAX_COUNT_REASON_CHARS} huroof.`);
     setError(undefined);
     setSubmitting(true);
     try {
@@ -52,7 +52,7 @@ export function CountReasonDialog({ title, intro, confirmLabel, danger = false, 
       footer={({ requestClose }) => (
         <>
           <Button variant="secondary" onClick={requestClose} disabled={submitting}>
-            Back
+            Wapas
           </Button>
           <Button type="submit" form={FORM_ID} variant={danger ? 'danger' : 'primary'} loading={submitting}>
             {confirmLabel}
@@ -70,7 +70,7 @@ export function CountReasonDialog({ title, intro, confirmLabel, danger = false, 
         ) : null}
         <div className="flex flex-col gap-1.5">
           <label htmlFor={reasonId} className="text-xs font-semibold text-ink">
-            Reason (required)
+            Wajah (lazmi)
           </label>
           <textarea
             id={reasonId}

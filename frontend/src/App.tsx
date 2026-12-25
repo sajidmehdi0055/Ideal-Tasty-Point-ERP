@@ -98,8 +98,13 @@ function SignedInApp() {
           {/* Mahir 4.5 (docs/engineering/mahir-4.5-issuance-contract.md 4.2, 4.3). */}
           <Route path="/stock/pending" element={<Screens.PendingLinesPage />} />
           <Route path="/stock/department-stock" element={<Screens.DepartmentStockPage />} />
+          {/* Mahir 4.7 (docs/engineering/mahir-4.7-closing-contract.md): Closing Inventory, new count, Din ka hisaab, daily list, reasons. */}
           <Route path="/stock/counts" element={<Screens.StockCountsPage />} />
+          <Route path="/stock/counts/new" element={<Screens.NewCountPage />} />
+          <Route path="/stock/count-day" element={<Screens.ClosingDayPage />} />
+          <Route path="/stock/counts/daily-list" element={<Screens.DailyListPage />} />
           <Route path="/stock/counts/:id" element={<Screens.StockCountPage />} />
+          <Route path="/stock/count-reasons" element={<Screens.CountReasonsPage />} />
           {/* RCP-1 / PRD-0 (docs/engineering/rcp-1-prd-0-contract.md 12). */}
           <Route path="/stock/recipes" element={<Screens.RecipesListPage />} />
           <Route path="/stock/recipes/:targetId" element={<Screens.RecipeEditorPage />} />

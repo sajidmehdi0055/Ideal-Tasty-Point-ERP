@@ -7,8 +7,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createHarness, uniq } from './helpers/pos2-harness.js';
 import { ITEM, key as posKey, pos3 } from './helpers/pos3-fixtures.js';
 import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeMigrateDownTo } from './helpers/migrate-cli.js';
+import { removeClosingRowsForDownTest } from './helpers/notification-rows.js';
 import { key, rcp1Fixtures } from './helpers/rcp1-fixtures.js';
 import { applyRuntimeGrants } from './helpers/runtime-grants.js';
+import { countErrorReasons } from './helpers/count-reasons.js';
 
 /**
  * Mahir parity slice 5.5, wastage: the database side (docs/engineering/mahir-5.5-wastage-contract.md 3, 7) on real
@@ -381,7 +383,7 @@ describe('database rules (contract 3.1, 3.4) as the schema owner', () => {
     const doneLine = done.lines[0].id as string;
     await h.ok('Owner', 'PUT', `/api/inventory/counts/${done.id}/entries`, { entries: [{ line_id: doneLine, counted_quantity: '9' }] }, 200);
     await h.ok('Owner', 'POST', `/api/inventory/counts/${done.id}/submit`, {}, 200);
-    await h.ok('Owner', 'POST', `/api/inventory/counts/${done.id}/finalise`, { round: 1 }, 200);
+    await h.ok('Owner', 'POST', `/api/inventory/counts/${done.id}/finalise`, { round: 1, ...(await countErrorReasons(h.admin, done.id)) }, 200);
     expect(String(await refused(async c => {
       await line(c, pending.id, 1, rice.id, '1', { movement: await movement(c, rice.id, f.store.id, '-1') });
     }))).toMatch(/WASTAGE_COUNT_COVER/);
@@ -398,6 +400,8 @@ describe('database rules (contract 3.1, 3.4) as the schema owner', () => {
   it('Down is refused while wastage history or a per-user override of the codes exists', async () => {
     const entry = await h.call('Manager', 'POST', '/api/inventory/wastage', { kind: 'RAW', location_id: f.store.id, item_id: rice.id, quantity: '1', reason: 'SPOILED' }, key());
     expect(entry.statusCode).toBe(201);
+    // Mahir 4.7 (newer) refuses its Down while typed counts exist; its history goes first so 5.5's own Down is tested.
+    await removeClosingRowsForDownTest(h.admin);
     await runAuthoritativeMigrateDownTo(connectionString(), h.schema, MIGRATION);
     await expect(runAuthoritativeMigrateDown(connectionString(), h.schema)).rejects.toThrow(/Rollback of slice 5\.5 refused/);
     expect(await h.count(`SELECT count(*) AS n FROM pgmigrations WHERE name = $1`, [MIGRATION])).toBe(1);

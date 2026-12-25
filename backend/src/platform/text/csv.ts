@@ -46,6 +46,12 @@ export function csvCell(cell: Cell): string {
 
 export const csvRow = (cells: Cell[]) => cells.map(csvCell).join(',');
 
+/**
+ * A moment as "2026-12-21 01:00:00" in Karachi time (Asia/Karachi), the time the staff go by; the ISO instant would
+ * read as the UTC day in Excel. Moved here from the 6.x stock report export (Mahir 4.7) so every export shares it.
+ */
+export const karachiDateTime = (iso: string) => new Date(iso).toLocaleString('sv-SE', { timeZone: 'Asia/Karachi' });
+
 /** At most this many rows in one exported file (Mahir 2.3 order export; 5.5 wastage export): narrow the filters for more. */
 export const CSV_EXPORT_MAX_ROWS = 5000;
 

@@ -102,6 +102,21 @@ describe('ADR-0019 S3: stock count (real PostgreSQL)', () => {
     return response.json();
   };
   const view = async (who: Who, countId: string) => (await call(who, 'GET', `/api/inventory/counts/${countId}`)).json();
+  /**
+   * Mahir 4.7 (PKQ-204): posting needs a reason on every line with a difference. These tests are about the count
+   * itself, so every such line gets "Ginti ki ghalti" (seeded, both directions); the 4.7 rules have their own file.
+   */
+  let countErrorReason = '';
+  const reasonLines = async (countId: string) => ((await view('manager', countId)).lines as { id: string; difference_quantity: string | null }[])
+    .filter(l => l.difference_quantity !== null && Number(l.difference_quantity) !== 0).map(l => ({ line_id: l.id, reason_id: countErrorReason }));
+  const withReasons = async (countId: string, body: { round: number; note?: string }) => {
+    const reasons = await reasonLines(countId);
+    return reasons.length > 0 ? { ...body, reasons } : body;
+  };
+  const giveReasons = async (countId: string) => {
+    const response = await call('manager', 'PUT', `/api/inventory/counts/${countId}/reasons`, { lines: await reasonLines(countId) });
+    expect(response.statusCode, response.body).toBe(200);
+  };
   /** A one-item count at a fresh store: opening `book`, counted `counted`, submitted. */
   const submittedCount = async (book: string, counted: string) => {
     const store = await newStore();
@@ -142,13 +157,17 @@ describe('ADR-0019 S3: stock count (real PostgreSQL)', () => {
       userId: randomUUID(), role: 'KITCHEN', branchId: BRANCH, kitchenLocationId: place.upper,
       permissions: new Set([...KITCHEN_STARTING_CODES, 'count.view', 'count.enter']),
     };
+    const reasons = (await call('manager', 'GET', '/api/inventory/counts/reasons')).json() as { id: string; name: string }[];
+    countErrorReason = reasons.find(r => r.name === 'Ginti ki ghalti')!.id;
   });
   afterAll(async () => { await app.close(); await runtime.end(); await admin.end(); });
 
-  it('upgrade: seeds the count codes (Manager all three; Store Keeper view + enter and what they require, with its S2 demand set; Kitchen none)', async () => {
+  it('upgrade: seeds the count codes (Manager all three; Store Keeper view + enter and what they require, with its S2 demand set; Kitchen view + enter since Mahir 4.7)', async () => {
     const rows = (await admin.query(`SELECT role, permission_code FROM role_permission
       WHERE permission_code LIKE 'count.%' OR (role = 'STORE_KEEPER') ORDER BY role, permission_code`)).rows;
     expect(rows).toEqual([
+      // Mahir 4.7 (migration 202612310620, PKQ-206): Kitchen enters its closing count; count.finalise stays with Owner / Manager.
+      { role: 'KITCHEN', permission_code: 'count.enter' }, { role: 'KITCHEN', permission_code: 'count.view' },
       { role: 'MANAGER', permission_code: 'count.enter' }, { role: 'MANAGER', permission_code: 'count.finalise' },
       { role: 'MANAGER', permission_code: 'count.view' },
       ...[...STORE_KEEPER_STARTING_CODES].sort().map(code => ({ role: 'STORE_KEEPER', permission_code: code })),
@@ -264,7 +283,7 @@ describe('ADR-0019 S3: stock count (real PostgreSQL)', () => {
     keep('submit-recount', await call('keeper', 'POST', `/api/inventory/counts/${count.id}/submit`, {}));
     // Counter-facing errors carry no quantities either.
     keep('incomplete', await call('keeper', 'POST', `/api/inventory/counts/${count.id}/submit`, {}));
-    const finalised = await call('manager', 'POST', `/api/inventory/counts/${count.id}/finalise`, { round: 2 });
+    const finalised = await call('manager', 'POST', `/api/inventory/counts/${count.id}/finalise`, await withReasons(count.id, { round: 2 }));
     expect(finalised.statusCode, finalised.body).toBe(200);
     keep('get-finalised', await call('keeper', 'GET', `/api/inventory/counts/${count.id}`));
     keep('list-finalised', await call('keeper', 'GET', `/api/inventory/counts?status=FINALISED`));
@@ -335,7 +354,7 @@ describe('ADR-0019 S3: stock count (real PostgreSQL)', () => {
     expect(moved.json()).toEqual([expect.objectContaining({
       movement_type: 'TRANSFER_OUT', quantity_delta: '-10.000000', document_type: 'TRANSFER', document_number: transfer.transfer_number,
     })]);
-    const done = await call('manager', 'POST', `/api/inventory/counts/${count.id}/finalise`, { round: 1, note: 'Checked' });
+    const done = await call('manager', 'POST', `/api/inventory/counts/${count.id}/finalise`, await withReasons(count.id, { round: 1, note: 'Checked' }));
     expect(done.statusCode, done.body).toBe(200);
     expect(done.json()).toMatchObject({ status: 'FINALISED', finalised_by: contexts.manager.userId });
     expect(await balance(rice, store)).toBe('38.000000');
@@ -346,7 +365,8 @@ describe('ADR-0019 S3: stock count (real PostgreSQL)', () => {
       r.difference_quantity::text AS d FROM stock_count_result r JOIN stock_count_line l ON l.id = r.stock_count_line_id WHERE l.stock_count_id = $1`, [count.id])).rows;
     expect(results).toEqual([{ c: '48.000000', b: '50.000000', f: '40.000000', d: '-2.000000' }]);
     const audit = (await admin.query(`SELECT action, actor_role FROM stock_count_audit WHERE stock_count_id = $1 ORDER BY occurred_at`, [count.id])).rows;
-    expect(audit.map(r => r.action)).toEqual(['START', 'SAVE', 'SUBMIT', 'FINALISE']);
+    // Mahir 4.7: the reasons sent with the finalise are saved (and audited) first, in the same transaction.
+    expect(audit.map(r => r.action)).toEqual(['START', 'SAVE', 'SUBMIT', 'SET_REASONS', 'FINALISE']);
     expect(audit.slice(0, 3).every(r => r.actor_role === 'STORE_KEEPER')).toBe(true);
     const movementAudit = (await admin.query(`SELECT a.actor_role FROM stock_movement_audit a JOIN stock_movement m ON m.id = a.stock_movement_id
       WHERE m.reason = $1`, [`Stock count ${count.count_number}`])).rows;
@@ -365,7 +385,7 @@ describe('ADR-0019 S3: stock count (real PostgreSQL)', () => {
     const count = await start('keeper', store);
     await save('keeper', count.id, count.lines.map((l: { id: string; item_id: string }) => ({ line_id: l.id, counted_quantity: l.item_id === same ? '5' : '2' })));
     await submit('keeper', count.id);
-    const done = await call('manager', 'POST', `/api/inventory/counts/${count.id}/finalise`, { round: 1 });
+    const done = await call('manager', 'POST', `/api/inventory/counts/${count.id}/finalise`, await withReasons(count.id, { round: 1 }));
     expect(done.statusCode, done.body).toBe(200);
     expect(await balance(same, store)).toBe('5.000000');
     expect(await balance(minus, store)).toBe('2.000000');
@@ -407,7 +427,7 @@ describe('ADR-0019 S3: stock count (real PostgreSQL)', () => {
     const stale = await call('manager', 'POST', `/api/inventory/counts/${count.id}/finalise`, { round: 1 });
     expect(stale.statusCode).toBe(409);
     expect(stale.json()).toMatchObject({ error: 'COUNT_CHANGED', round: 2 });
-    expect((await call('manager', 'POST', `/api/inventory/counts/${count.id}/finalise`, { round: 2 })).statusCode).toBe(200);
+    expect((await call('manager', 'POST', `/api/inventory/counts/${count.id}/finalise`, await withReasons(count.id, { round: 2 }))).statusCode).toBe(200);
     expect(await balance(a, store)).toBe('9.000000');
   });
 
@@ -426,7 +446,7 @@ describe('ADR-0019 S3: stock count (real PostgreSQL)', () => {
     await call('manager', 'POST', `/api/inventory/counts/${count.id}/send-back`, { reason: 'Count again after the sends', line_ids: [lineId] });
     await save('keeper', count.id, [{ line_id: lineId, counted_quantity: '0' }]);
     await submit('keeper', count.id);
-    expect((await call('manager', 'POST', `/api/inventory/counts/${count.id}/finalise`, { round: 2 })).statusCode).toBe(200);
+    expect((await call('manager', 'POST', `/api/inventory/counts/${count.id}/finalise`, await withReasons(count.id, { round: 2 }))).statusCode).toBe(200);
     expect(await balance(item, store)).toBe('0.000000');
   });
 
@@ -451,7 +471,7 @@ describe('ADR-0019 S3: stock count (real PostgreSQL)', () => {
     // Received after the item was counted: it shows as a movement since the count, and the counted 14 stands.
     const review = (await view('manager', count.id)).lines[0];
     expect(review).toMatchObject({ moved_since_count: '4.000000', difference_quantity: '4.000000', balance_after_finalise: '18.000000' });
-    expect((await call('manager', 'POST', `/api/inventory/counts/${count.id}/finalise`, { round: 1 })).statusCode).toBe(200);
+    expect((await call('manager', 'POST', `/api/inventory/counts/${count.id}/finalise`, await withReasons(count.id, { round: 1 }))).statusCode).toBe(200);
     expect(await balance(item, store)).toBe('18.000000');
   });
 
@@ -531,6 +551,7 @@ describe('ADR-0019 S3: stock count (real PostgreSQL)', () => {
   it('finalise racing a transfer send on the same item and location: same difference, consistent ledger', async () => {
     for (let i = 0; i < 4; i += 1) {
       const { store, item, count } = await submittedCount('40', '38');
+      await giveReasons(count.id);
       const holder = await admin.connect();
       let results: PromiseSettledResult<unknown>[];
       try {
@@ -555,6 +576,7 @@ describe('ADR-0019 S3: stock count (real PostgreSQL)', () => {
 
   it('two finalisers at once: one finalises, the other gets COUNT_STATUS_CONFLICT; one adjustment; finalise vs cancel likewise', async () => {
     const { store, item, count } = await submittedCount('12', '10');
+    await giveReasons(count.id);
     const both = await Promise.all([
       call('manager', 'POST', `/api/inventory/counts/${count.id}/finalise`, { round: 1 }),
       call('owner', 'POST', `/api/inventory/counts/${count.id}/finalise`, { round: 1 }),
@@ -566,6 +588,7 @@ describe('ADR-0019 S3: stock count (real PostgreSQL)', () => {
     expect(await balance(item, store)).toBe('10.000000');
 
     const second = await submittedCount('12', '11');
+    await giveReasons(second.count.id);
     const race = await Promise.all([
       call('manager', 'POST', `/api/inventory/counts/${second.count.id}/finalise`, { round: 1 }),
       call('owner', 'POST', `/api/inventory/counts/${second.count.id}/cancel`, { reason: 'Started by mistake' }),
@@ -733,7 +756,7 @@ describe('ADR-0019 S3: stock count (real PostgreSQL)', () => {
       expect(Number((await admin.query('SELECT count(*) FROM stock_movement')).rows[0].count)).toBe(movements);
       expect((await view('manager', count.id)).status).toBe('SUBMITTED');
       // Owner / Manager finalise as today.
-      const done = await call('manager', 'POST', `/api/inventory/counts/${count.id}/finalise`, { round: 1 });
+      const done = await call('manager', 'POST', `/api/inventory/counts/${count.id}/finalise`, await withReasons(count.id, { round: 1 }));
       expect(done.statusCode, done.body).toBe(200);
       expect([await balance(chicken, place.upperFreezer), await balance(mutton, place.upperFreezer), await balance(rice, place.upperFreezer)])
         .toEqual(['7.000000', '4.000000', '6.000000']);
@@ -741,7 +764,7 @@ describe('ADR-0019 S3: stock count (real PostgreSQL)', () => {
       const loss = await start('manager', place.upperFreezer, [chicken]);
       await save('manager', loss.id, [{ line_id: loss.lines[0].id, counted_quantity: '6' }]);
       await submit('manager', loss.id);
-      const lossDone = await call('keeperFinaliser', 'POST', `/api/inventory/counts/${loss.id}/finalise`, { round: 1 });
+      const lossDone = await call('keeperFinaliser', 'POST', `/api/inventory/counts/${loss.id}/finalise`, await withReasons(loss.id, { round: 1 }));
       expect(lossDone.statusCode, lossDone.body).toBe(200);
       expect(await balance(chicken, place.upperFreezer)).toBe('6.000000');
     } finally {
@@ -752,12 +775,14 @@ describe('ADR-0019 S3: stock count (real PostgreSQL)', () => {
 
   it('migration Down refuses while stock counts exist and changes nothing', async () => {
     // Later migrations (S2 …0050, perf indexes …0060; no data of their own here) roll back first.
-    // P1a (newer) holds outbox events written by the producer hooks here; remove them so its Down passes and this one is tested.
+    // P1a (newer) holds outbox events written by the producer hooks here; remove them so its Down passes and this one is tested
+    // (the helper also takes back the Mahir 4.6 and 4.7 history, whose Downs refuse while it exists).
     await removeNotificationRowsForDownTest(admin);
     await runAuthoritativeMigrateDownTo(connectionString, schema, COUNT_MIGRATION);
     await expect(runAuthoritativeMigrateDown(connectionString, schema)).rejects.toThrow(/stock counts exist/);
     expect(Number((await admin.query('SELECT count(*) FROM pgmigrations WHERE name = $1', [COUNT_MIGRATION])).rows[0].count)).toBe(1);
-    expect(Number((await admin.query(`SELECT count(*) FROM role_permission WHERE permission_code LIKE 'count.%'`)).rows[0].count)).toBe(5);
+    // Mahir 4.7's Down keeps the two KITCHEN rows count.view / count.enter (valid codes an Owner could grant before 4.7).
+    expect(Number((await admin.query(`SELECT count(*) FROM role_permission WHERE permission_code LIKE 'count.%'`)).rows[0].count)).toBe(7);
   }, 120_000);
 });
 
