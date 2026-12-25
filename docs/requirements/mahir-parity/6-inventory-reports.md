@@ -128,7 +128,7 @@ Asked later, with their slices: who sees food cost and margin, target food cost 
 
 ## 6.9 Low stock and Purchase demand sheet
 
-Status: screen list and design (https://claude.ai/artifact/QTbQ5n4c3NGWf6YDW26Kyk), waiting for the owner's OK on the design as changed by his answers PKQ-215..218. No code. Read in Mahir on 2026-12-25 (look only; both screens held no rows, so columns only).
+Status: screen list and design (https://claude.ai/artifact/QTbQ5n4c3NGWf6YDW26Kyk), design as changed by his answers PKQ-215..218 approved by the owner 2026-12-25 10:01 ("ok"). Contract next. Read in Mahir on 2026-12-25 (look only; both screens held no rows, so columns only).
 
 | Mahir | Filters | Columns | Ours |
 |---|---|---|---|
