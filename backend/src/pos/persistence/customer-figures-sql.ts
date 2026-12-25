@@ -1,0 +1,125 @@
+import type { Pool, PoolClient } from 'pg';
+import { inTransaction } from '../../platform/db/pg-transaction.js';
+import type { CustomerFigures, CustomerLevelHeld, LevelColour } from '../domain/pay-types.js';
+import { ts } from './sql-time.js';
+
+/**
+ * The figures and levels of customers (Mahir parity 9.4, docs/engineering/mahir-9.4-groups-levels-contract.md 3): the only
+ * place of rules L-2 to L-5. A level is a label worked out from the bills on every read; nothing is stored and nothing here
+ * writes. Every statement reads one branch.
+ */
+type Db = Pick<PoolClient, 'query'>;
+
+/** A customer's order `o` that was cancelled whole never counts (Counter stats 1.2, L-2). */
+export const NOT_CANCELLED_WHOLE = `NOT EXISTS (SELECT 1 FROM pos_cancellation x WHERE x.order_id = o.id AND x.scope = 'ORDER')`;
+
+/** Orders of a customer without those cancelled whole (1.2, Q-3 default): first, last, count. */
+export const STATS_JSON = `(SELECT jsonb_build_object('first_order_at', ${ts('min(o.created_at)')}, 'last_order_at', ${ts('max(o.created_at)')},
+    'order_count', count(*))
+  FROM pos_order o WHERE o.customer_id = c.id
+    AND ${NOT_CANCELLED_WHOLE})`;
+
+/**
+ * L-2: the paid bills of customers of branch $1 with their spend = bill total less every refund of the bill, as known now;
+ * `and` narrows them. The refunds are joined as one list for the whole branch (`all`), and looked up per bill for a few
+ * customers: each the faster way, the same sum.
+ */
+const spentBills = (scope: 'all' | 'some', and = '') => `SELECT o.customer_id, b.paid_at, b.total - COALESCE(r.amount, 0) AS net
+  FROM pos_bill b JOIN pos_order o ON o.id = b.order_id
+  LEFT JOIN ${scope === 'all' ? '(SELECT f.bill_id, sum(f.amount) AS amount FROM pos_refund f WHERE f.branch_id = $1 GROUP BY f.bill_id) r ON r.bill_id = b.id'
+    : 'LATERAL (SELECT sum(f.amount) AS amount FROM pos_refund f WHERE f.bill_id = b.id) r ON true'}
+  WHERE b.branch_id = $1 AND o.customer_id IS NOT NULL AND ${NOT_CANCELLED_WHOLE} ${and}`;
+
+/** Per customer of branch $1 with at least one order: the value the list is sorted by (`v`), of all time. */
+export const SORT_VALUES = {
+  spend: `SELECT s.customer_id, sum(s.net) AS v FROM (${spentBills('all')}) s GROUP BY s.customer_id`,
+  orders: `SELECT o.customer_id, count(*) AS v FROM pos_order o WHERE o.branch_id = $1 AND o.customer_id IS NOT NULL AND ${NOT_CANCELLED_WHOLE}
+    GROUP BY o.customer_id`,
+} as const;
+
+/**
+ * The transaction these reads run in: one snapshot for the levels, the page and its figures. Without JIT: compiling the
+ * window statements took longer than running them (contract 3, up to 1 second).
+ */
+export const readFigures = <T>(pool: Pool, work: (db: Db) => Promise<T>): Promise<T> =>
+  inTransaction(pool, 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY; SET LOCAL jit = off', work, 'Customer figures read and rollback failed', true);
+
+export interface ActiveLevel {
+  id: string; name: string; colour: LevelColour; rank: number; min_spend: string; min_orders: number; window_days: number; hold_days: number;
+  /** now() less the longest window + hold of the active levels: no older bill can matter (passed as a value, contract 3). */
+  since: string;
+}
+
+/** The active levels of a branch, the highest rank first. */
+export async function readActiveLevels(db: Db, branchId: string): Promise<ActiveLevel[]> {
+  return (await db.query<ActiveLevel>({
+    name: 'mahir94-active-levels',
+    text: `SELECT l.id, l.name, l.colour, l.rank, l.min_spend::text AS min_spend, l.min_orders, l.window_days, l.hold_days,
+             (now() - make_interval(hours => 24 * max(l.window_days + l.hold_days) OVER ()))::text AS since
+           FROM pos_customer_level l WHERE l.branch_id = $1 AND l.active ORDER BY l.rank DESC`,
+    values: [branchId],
+  })).rows;
+}
+
+/**
+ * L-3 to L-5: who holds which level now (the highest held one), and until when; all customers of the branch, or only
+ * `customerIds`. A day is 24 hours from paid_at, whatever the time zone of the connection.
+ */
+export async function readHeldLevels(db: Db, branchId: string, levels: readonly ActiveLevel[], customerIds: readonly string[] | null):
+  Promise<Map<string, CustomerLevelHeld>> {
+  if (levels.length === 0 || customerIds?.length === 0) return new Map();
+  const values: unknown[] = [branchId, levels[0]!.since];
+  const param = (value: unknown, type: string) => `$${values.push(value)}::${type}`;
+  const only = customerIds === null ? '' : `AND o.customer_id = ANY(${param(customerIds, 'uuid[]')})`;
+  const perLevel = levels.map((level, index) => {
+    const spend = param(level.min_spend, 'numeric');
+    const orders = param(level.min_orders, 'int');
+    const hold = `make_interval(hours => 24 * ${param(level.hold_days, 'int')})`;
+    // max(paid_at): the latest bill at which it was earned (L-4). 0 = this condition is not used.
+    return `SELECT customer_id, ${index} AS place, max(paid_at) + ${hold} AS held_until FROM (
+        SELECT customer_id, paid_at, sum(net) OVER w AS spend, count(*) OVER w AS orders FROM paid
+        WINDOW w AS (PARTITION BY customer_id ORDER BY paid_at
+                     RANGE BETWEEN make_interval(hours => 24 * ${param(level.window_days, 'int')}) PRECEDING AND CURRENT ROW)) e
+      WHERE paid_at > now() - ${hold} AND ((${spend} > 0 AND spend >= ${spend}) OR (${orders} > 0 AND orders >= ${orders}))
+      GROUP BY customer_id`;
+  });
+  const rows = (await db.query<{ customer_id: string; place: number; held_until: string }>(
+    `WITH paid AS MATERIALIZED (SELECT s.customer_id, s.paid_at, s.net FROM (${spentBills(customerIds === null ? 'all' : 'some', `AND b.paid_at > $2::timestamptz ${only}`)}) s WHERE s.net > 0)
+     SELECT DISTINCT ON (customer_id) customer_id, place, ${ts('held_until')} AS held_until FROM (${perLevel.join('\nUNION ALL\n')}) h
+     ORDER BY customer_id, place`, values)).rows;
+  return new Map(rows.map(row => {
+    const { id, name, colour } = levels[row.place]!;
+    return [row.customer_id, { id, name, colour, held_until: row.held_until }];
+  }));
+}
+
+/** The levels held now by these customers (the Counter and one customer's page). */
+export async function readLevelsOf(db: Db, branchId: string, customerIds: readonly string[]): Promise<Map<string, CustomerLevelHeld>> {
+  return readHeldLevels(db, branchId, await readActiveLevels(db, branchId), customerIds);
+}
+
+const NO_ORDERS = { order_count: 0, last_order_at: null };
+
+/**
+ * Orders and last order (the Counter's stats) and, only `withSpend`, the spend of all time (L-2): of `customerIds`, or of
+ * every customer of the branch. The getter answers zeros for a customer without orders.
+ */
+export async function readOrderFigures(db: Db, branchId: string, customerIds: readonly string[] | null, withSpend: boolean):
+  Promise<(customerId: string) => CustomerFigures> {
+  const values = customerIds === null ? [branchId] : [branchId, customerIds];
+  const only = customerIds === null ? '' : 'AND o.customer_id = ANY($2::uuid[])';
+  const scope = customerIds === null ? 'all' : 'some';
+  const stats = new Map((await db.query<{ customer_id: string; order_count: number; last_order_at: string }>({
+    name: `mahir94-order-stats-${scope}`,
+    text: `SELECT o.customer_id, count(*)::int AS order_count, ${ts('max(o.created_at)')} AS last_order_at FROM pos_order o
+           WHERE o.branch_id = $1 AND o.customer_id IS NOT NULL AND ${NOT_CANCELLED_WHOLE} ${only} GROUP BY o.customer_id`,
+    values,
+  })).rows.map(({ customer_id, ...row }) => [customer_id, row]));
+  if (!withSpend) return id => stats.get(id) ?? NO_ORDERS;
+  const spend = new Map((await db.query<{ customer_id: string; spend: string }>({
+    name: `mahir94-spend-${scope}`,
+    text: `SELECT s.customer_id, sum(s.net)::numeric(14,2)::text AS spend FROM (${spentBills(scope, only)}) s GROUP BY s.customer_id`,
+    values,
+  })).rows.map(row => [row.customer_id, row.spend]));
+  return id => ({ ...(stats.get(id) ?? NO_ORDERS), spend: spend.get(id) ?? '0.00' });
+}

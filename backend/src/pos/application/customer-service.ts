@@ -2,15 +2,18 @@ import { hasPermission, requirePermission } from '../../auth/context.js';
 import type { Page } from '../../inventory/domain/paging.js';
 import { idempotencyKeyOf, requestHash } from '../../platform/idempotency/idempotency.js';
 import {
-  addressCreateSchema, addressPatchSchema, blacklistSchema, collectionSchema, counterCustomerSchema, customerCreateSchema, customerLookupSchema, customerPatchSchema, customersQuerySchema, ledgerQuerySchema, openingBalanceSchema,
+  addressCreateSchema, addressPatchSchema, blacklistSchema, collectionSchema, counterCustomerSchema, customerCreateSchema, customerLookupSchema, customerPatchSchema, customersExportSchema, customersQuerySchema, ledgerQuerySchema, openingBalanceSchema,
 } from '../domain/pay-schemas.js';
 import type {
-  Collection, CollectionReceipt, CounterCustomer, CreditRequest, CustomerAddress, CustomerHistory, CustomerRow, LedgerEntry,
+  Collection, CollectionReceipt, CounterCustomer, CustomerAddress, CustomerDetail, CustomerHistory, CustomerLabels, CustomerLevelRow,
+  CustomerListRow, CustomerRow, LedgerEntry,
 } from '../domain/pay-types.js';
 import type { ApprovalRequest, ApprovalRequestRef } from '../domain/approval-types.js';
+import { customersCsv } from '../domain/customer-csv.js';
+import { customerGroupSchema, levelCreateSchema, levelPatchSchema, levelsQuerySchema } from '../domain/customer-label-schemas.js';
 import { approverNotNeeded, checkCounterApprover, type CounterApproval } from './approver-port.js';
 import type { PosPaymentRepository } from './payment-repository.js';
-import { addressId, customerId } from './pay-ids.js';
+import { addressId, customerId, customerLevelId } from './pay-ids.js';
 import { requireAllPermissions, requireAnyPermission } from './pos-permissions.js';
 
 /**
@@ -20,19 +23,62 @@ import { requireAllPermissions, requireAnyPermission } from './pos-permissions.j
 export const COUNTER_CUSTOMER_ADD: readonly [string, ...string[]] = ['pos.order.create', 'customer.view'];
 /** Mahir 1.11 (E-2, E-3): who removes a blacklist, sets it directly and approves a Cashier's (the existing code; no new permission). */
 const BLACKLIST_APPROVE = 'customer.credit.manage';
+/** Mahir 9.4 (mahir-9.4-groups-levels-contract.md 5): who sees what a customer spent; everybody else's answers leave it out. */
+const SPEND_VIEW = 'customer.credit.manage';
 
 /** Customers, credit ledger, opening balance and collection (docs/engineering/pos-3-contract.md 6.8; PKQ-08, PKQ-33, PKQ-34, PKQ-38). */
 export class CustomerService {
   constructor(private readonly repository: PosPaymentRepository) {}
 
-  list(context: unknown, query: unknown): Promise<Page<CustomerRow>> {
+  /** Mahir 9.4: sorting by spend tells it, so it needs the right to see it (403). */
+  list(context: unknown, query: unknown): Promise<Page<CustomerListRow>> {
     const auth = requirePermission(context, 'customer.view');
-    return this.repository.listCustomers(customersQuerySchema.parse(query ?? {}), auth);
+    const input = customersQuerySchema.parse(query ?? {});
+    if (input.sort === 'spend') requirePermission(auth, SPEND_VIEW);
+    return this.repository.listCustomers(input, auth, hasPermission(auth, SPEND_VIEW));
   }
 
-  get(context: unknown, id: unknown): Promise<CustomerRow & { ledger: LedgerEntry[]; pending_credit_requests: CreditRequest[] }> {
+  get(context: unknown, id: unknown): Promise<CustomerDetail> {
     const auth = requirePermission(context, 'customer.view');
-    return this.repository.customer(customerId(id), auth);
+    return this.repository.customer(customerId(id), auth, hasPermission(auth, SPEND_VIEW));
+  }
+
+  /* ---------- groups, levels, export (Mahir parity 9.4, contract 6) ---------- */
+
+  /** `log`: who took the list out, with which filters, and how many rows; whether there was a search, never its text. */
+  async exportCsv(context: unknown, query: unknown): Promise<{ filename: string; body: string; log: Record<string, unknown> }> {
+    const auth = requirePermission(context, 'customer.export');
+    const input = customersExportSchema.parse(query ?? {});
+    const rows = await this.repository.exportCustomers(input, auth);
+    const { search, figures: _always, ...filters } = input;
+    void _always;
+    return { filename: 'customers.csv', body: customersCsv(rows),
+      log: { userId: auth.userId, branchId: auth.branchId, filters: { ...filters, searched: search !== undefined }, rows: rows.length } };
+  }
+
+  labels(context: unknown): Promise<CustomerLabels> {
+    return this.repository.customerLabels(requirePermission(context, 'customer.view'));
+  }
+
+  setGroup(context: unknown, body: unknown): Promise<{ changed: number }> {
+    const auth = requirePermission(context, 'customer.credit.manage');
+    return this.repository.setCustomerGroup(customerGroupSchema.parse(body), auth);
+  }
+
+  levels(context: unknown, query: unknown): Promise<Page<CustomerLevelRow>> {
+    const auth = requirePermission(context, 'pos.setup');
+    return this.repository.listLevels(levelsQuerySchema.parse(query ?? {}), auth);
+  }
+
+  createLevel(context: unknown, body: unknown): Promise<CustomerLevelRow> {
+    const auth = requirePermission(context, 'pos.setup');
+    return this.repository.createLevel(levelCreateSchema.parse(body), auth);
+  }
+
+  updateLevel(context: unknown, id: unknown, body: unknown): Promise<CustomerLevelRow> {
+    const auth = requirePermission(context, 'pos.setup');
+    const level = customerLevelId(id);
+    return this.repository.updateLevel(level, levelPatchSchema.parse(body), auth);
   }
 
   ledger(context: unknown, id: unknown, query: unknown): Promise<Page<LedgerEntry>> {

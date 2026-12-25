@@ -767,3 +767,13 @@ GRANT INSERT (branch_id, department_id, target_pct, actor_id) ON food_cost_targe
 GRANT SELECT ON item_kitchen_level TO :"runtime_role";
 GRANT INSERT (item_id, location_id, branch_id, alert_qty, reorder_qty, max_qty),
   UPDATE (alert_qty, reorder_qty, max_qty, below_alert, updated_at) ON item_kitchen_level TO :"runtime_role";
+
+
+-- Mahir parity slice 9.4 (migration 202612310660_pos_customer_groups_levels, docs/engineering/mahir-9.4-groups-levels-contract.md 4).
+-- Setup lists: switched off, never deleted. created_at, updated_at are stamped by triggers (no grant). The seed function
+-- pos_seed_customer_levels() belongs to the migration owner only. No DELETE or TRUNCATE.
+GRANT SELECT ON pos_customer_group, pos_customer_level TO :"runtime_role";
+GRANT INSERT (id, branch_id, name, sort_order), UPDATE (name, sort_order, active) ON pos_customer_group TO :"runtime_role";
+GRANT INSERT (id, branch_id, name, colour, rank, min_spend, min_orders, window_days, hold_days),
+  UPDATE (name, colour, rank, min_spend, min_orders, window_days, hold_days, active) ON pos_customer_level TO :"runtime_role";
+GRANT UPDATE (group_id) ON pos_customer TO :"runtime_role";

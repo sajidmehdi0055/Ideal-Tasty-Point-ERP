@@ -587,6 +587,7 @@ describe('S-02 base_uom migration safety refinement (real authoritative CLI comm
         '202612310620_inventory_closing_reconciliation',
         '202612310630_inventory_food_cost_target',
         '202612310650_identity_dashboard_permissions',
+        '202612310660_pos_customer_groups_levels',
         '202612310680_inventory_kitchen_levels',
       ]);
 

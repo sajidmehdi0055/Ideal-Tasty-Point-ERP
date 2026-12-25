@@ -15,6 +15,8 @@ export interface SetupRow {
 export interface DepartmentRow extends SetupRow { active_item_count: number; stock_location_id: string | null }
 /** Mahir parity 1.5 (mahir-1.5-remarks-contract.md 5.1, D-3): a ready note; `name` is the note text the kitchen reads. */
 export interface ReadyNoteRow extends SetupRow { name_ur: string | null }
+/** Mahir parity 9.4: a customer group; `customer_count` = the customers who have it (also while it is switched off). */
+export interface CustomerGroupRow extends SetupRow { customer_count: number }
 /**
  * Mahir parity 3.1 (mahir-3.1-variants-categories-contract.md D-1, D-5): a variant; `items_using` = active items with
  * an active size linked to it.

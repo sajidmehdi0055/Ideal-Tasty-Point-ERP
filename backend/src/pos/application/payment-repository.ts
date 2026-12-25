@@ -4,13 +4,15 @@ import type { DueItem } from '../domain/due-orders.js';
 import type { CreateOrderInput } from '../domain/order-schemas.js';
 import type { PosOrder, PosOrderRow } from '../domain/order-types.js';
 import type {
-  AddressCreateInput, AddressPatchInput, BillSettingsInput, BlacklistTarget, CollectionInput, CounterCustomerInput, CustomerLookupQuery, CreditRequestsQuery, CustomerCreateInput, CustomerPatchInput, CustomersQuery, LedgerQuery,
+  AddressCreateInput, AddressPatchInput, BillSettingsInput, BlacklistTarget, CollectionInput, CounterCustomerInput, CustomerLookupQuery, CreditRequestsQuery, CustomerCreateInput, CustomerPatchInput, CustomersFilter, CustomersQuery, LedgerQuery,
   CashEntryWrite, ExpenseHeadCreateInput, ExpenseHeadPatchInput, ExpensesQuery, MethodCreateInput, MethodPatchInput, PaymentInput, ShiftsQuery, UnpaidQuery,
 } from '../domain/pay-schemas.js';
 import type {
-  Bill, BillSettings, Collection, CollectionReceipt, CounterCustomer, CreditRequest, CustomerAddress, CustomerHistory, CustomerRow, ExpenseHead, ExpenseRow,
+  Bill, BillSettings, Collection, CollectionReceipt, CounterCustomer, CreditRequest, CustomerAddress, CustomerDetail, CustomerExportRow, CustomerHistory,
+  CustomerLabels, CustomerLevelRow, CustomerListRow, CustomerRow, ExpenseHead, ExpenseRow,
   ExpenseTotals, LedgerEntry, PaymentMethod, Receipt, ShiftDetail, ShiftSummary,
 } from '../domain/pay-types.js';
+import type { CustomerGroupInput, LevelCreateInput, LevelPatchInput, LevelsQuery } from '../domain/customer-label-schemas.js';
 import type { Approver } from './approver-port.js';
 import type { ApprovalRequest, ApprovalRequestRef } from '../domain/approval-types.js';
 
@@ -53,8 +55,16 @@ export interface PosPaymentRepository {
   reviewShift(id: string, note: string | null, auth: AuthContext): Promise<ShiftDetail>;
   listShifts(query: ShiftsQuery, auth: AuthContext): Promise<{ page: Page<ShiftSummary>; notReviewed: number }>;
 
-  listCustomers(query: CustomersQuery, auth: AuthContext): Promise<Page<CustomerRow>>;
-  customer(id: string, auth: AuthContext): Promise<CustomerRow & { ledger: LedgerEntry[]; pending_credit_requests: CreditRequest[] }>;
+  /** Mahir 9.4: `withSpend` = the caller may see what a customer spent. */
+  listCustomers(query: CustomersQuery, auth: AuthContext, withSpend: boolean): Promise<Page<CustomerListRow>>;
+  customer(id: string, auth: AuthContext, withSpend: boolean): Promise<CustomerDetail>;
+  /* Mahir parity 9.4 (mahir-9.4-groups-levels-contract.md 6): the customer file, the labels, a customer's group, the levels. */
+  exportCustomers(query: CustomersFilter, auth: AuthContext): Promise<CustomerExportRow[]>;
+  customerLabels(auth: AuthContext): Promise<CustomerLabels>;
+  setCustomerGroup(input: CustomerGroupInput, auth: AuthContext): Promise<{ changed: number }>;
+  listLevels(query: LevelsQuery, auth: AuthContext): Promise<Page<CustomerLevelRow>>;
+  createLevel(input: LevelCreateInput, auth: AuthContext): Promise<CustomerLevelRow>;
+  updateLevel(id: string, patch: LevelPatchInput, auth: AuthContext): Promise<CustomerLevelRow>;
   ledger(id: string, query: LedgerQuery, auth: AuthContext): Promise<Page<LedgerEntry>>;
   createCustomer(input: CustomerCreateInput, auth: AuthContext): Promise<CustomerRow>;
   updateCustomer(id: string, patch: CustomerPatchInput, auth: AuthContext): Promise<CustomerRow>;

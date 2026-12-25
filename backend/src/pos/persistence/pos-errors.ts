@@ -34,6 +34,10 @@ const DUPLICATE_BY_KEY_CONSTRAINT: Readonly<Record<string, () => AppError>> = {
   pos_hall_branch_name_key_unique: () => new AppError(409, 'DUPLICATE_HALL_NAME', 'A hall with this name already exists'),
   // Mahir parity 3.6b (migration 202612310320): the price group list's name-key index.
   menu_price_group_branch_name_key_unique: () => new AppError(409, 'DUPLICATE_PRICE_GROUP_NAME', 'A price group with this name already exists'),
+  // Mahir parity 9.4 (migration 202612310660): customer groups and levels.
+  pos_customer_group_branch_name_key_unique: () => new AppError(409, 'DUPLICATE_CUSTOMER_GROUP_NAME', 'A customer group with this name already exists'),
+  pos_customer_level_branch_name_key_unique: () => new AppError(409, 'DUPLICATE_CUSTOMER_LEVEL_NAME', 'A customer level with this name already exists'),
+  pos_customer_level_branch_rank_unique: () => new AppError(409, 'DUPLICATE_CUSTOMER_LEVEL_RANK', 'Another active level already has this rank'),
 };
 
 /** The DUPLICATE_* error of a unique violation on one of the POS-1 name / code indexes, else null. */

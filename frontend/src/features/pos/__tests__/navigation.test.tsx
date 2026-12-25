@@ -40,7 +40,7 @@ describe('POS setup navigation (contract 8.1, 10.3)', () => {
 
   it('the tab bar shows only the tabs the user may see, in order; Import menu only with data.import', () => {
     const view = renderWithAuth(<PosSetupTabs />, { role: 'OWNER', route: '/pos-setup/menu' });
-    expect(tabsOf()).toEqual(['Menu', 'Deals', 'Add-ons studio', 'Variants', 'Prices', 'Bulk edit', 'Price groups', 'Departments', 'Counters', 'Tables', 'Waiters', 'Ready notes', 'Preview', 'Menu changes']);
+    expect(tabsOf()).toEqual(['Menu', 'Deals', 'Add-ons studio', 'Variants', 'Prices', 'Bulk edit', 'Price groups', 'Departments', 'Counters', 'Tables', 'Waiters', 'Ready notes', 'Groups aur levels', 'Preview', 'Menu changes']);
     expect(screen.getByRole('link', { name: 'Import menu' })).toHaveAttribute('href', '/admin/import');
     view.unmount();
 
@@ -53,7 +53,7 @@ describe('POS setup navigation (contract 8.1, 10.3)', () => {
     expect(tabsOf()).toEqual(['Menu', 'Deals', 'Add-ons studio', 'Variants', 'Prices', 'Price groups', 'Departments', 'Preview']);
     first.unmount();
     renderWithAuth(<PosSetupTabs />, { permissions: ['pos.setup'], route: '/pos-setup/departments' });
-    expect(tabsOf()).toEqual(['Departments', 'Counters', 'Tables', 'Waiters', 'Ready notes']);
+    expect(tabsOf()).toEqual(['Departments', 'Counters', 'Tables', 'Waiters', 'Ready notes', 'Groups aur levels']);
   });
 
   it('/pos-setup opens the first tab the user may see', async () => {
@@ -76,6 +76,7 @@ describe('POS setup navigation (contract 8.1, 10.3)', () => {
     expect(getBreadcrumb('/pos-setup/menu/new')).toEqual({ title: 'New item', crumbs: ['POS setup', 'Menu', 'New item'] });
     expect(getBreadcrumb('/pos-setup/deals/de1')).toEqual({ title: 'Deal', crumbs: ['POS setup', 'Deals', 'Deal'] });
     expect(getBreadcrumb('/pos-setup/counters').crumbs).toEqual(['POS setup', 'POS counters']);
+    expect(getBreadcrumb('/pos-setup/customers')).toEqual({ title: 'Groups aur levels', crumbs: ['POS setup', 'Groups aur levels'] });
     expect(getBreadcrumb('/pos-setup/nothing').crumbs).toEqual([]);
   });
 

@@ -45,7 +45,7 @@ const ADR_ORDER = [
   'pos.order.view', 'pos.order.create', 'pos.order.done', 'pos.day.manage', 'pos.day.close.override',
   'booking.view', 'booking.manage',
   'pos.shift.own', 'pos.cash.inout', 'pos.payment.take', 'pos.payment.credit', 'pos.bill.reprint', 'pos.shift.manage', 'pos.bill.setup',
-  'pos.credit.approve', 'customer.view', 'customer.credit.manage', 'customer.credit.collect',
+  'pos.credit.approve', 'customer.view', 'customer.credit.manage', 'customer.credit.collect', 'customer.export',
   'complaint.view', 'complaint.manage', 'review.view', 'review.manage',
   'pos.discount.request', 'pos.discount.approve', 'pos.cancel.request', 'pos.cancel.approve', 'pos.refund.request', 'pos.refund.approve',
   'pos.refund.cash_alert',
@@ -81,7 +81,7 @@ const FEEDBACK_CODES = ['complaint.view', 'complaint.manage', 'review.view', 're
 const BOOKING_CODES = ['booking.view', 'booking.manage'];
 /** POS-1 … POS-5 codes guard POS routes, not Inventory ones. */
 const POS_CODES = ['menu.view', 'menu.manage', 'menu.price', 'menu.availability', 'pos.setup', 'pos.order.view', 'pos.order.create', 'pos.order.done',
-  'pos.day.manage', 'pos.day.close.override', ...BOOKING_CODES, ...POS3_CODES, ...FEEDBACK_CODES, ...POS5_APPROVAL_CODES, ...POS4_CODES.slice(1), 'pos.rider.writeoff',
+  'pos.day.manage', 'pos.day.close.override', ...BOOKING_CODES, ...POS3_CODES, 'customer.export', ...FEEDBACK_CODES, ...POS5_APPROVAL_CODES, ...POS4_CODES.slice(1), 'pos.rider.writeoff',
   'pos.report.view', 'kds.ticket.view', 'kds.ticket.ready'];
 
 /** The Manager list of the in-memory repository of these tests (helpers/in-memory-identity-repository.ts): not the starting list, which is MANAGER_STARTING_CODES. */
@@ -99,16 +99,16 @@ describe('permission catalog (ADR-0015)', () => {
   it('marks exactly the thirteen Owner-only codes (RCP-1: recipe.approve, PKQ-26; POS-5: the two alerts; Mahir 4.4: supplier approval and opening balance; Mahir 4.6: adjustment reasons; Mahir 4.7: count-difference reasons; Mahir 10.1: entry approval, set-up and reopening)', () => {
     expect([...OWNER_ONLY_CODES].sort()).toEqual(['accounts.entry.approve', 'accounts.period.reopen', 'count.reason.manage', 'data.import', 'location.deactivate', 'pos.refund.cash_alert', 'pos.writeoff.alert', 'recipe.approve',
       'stock.adjust.reason.manage', 'supplier.deactivate', 'supplier.opening.manage', 'supplier.payment.approve', 'users.manage']);
-    expect(GRANTABLE_CODES).toHaveLength(106);
+    expect(GRANTABLE_CODES).toHaveLength(107);
   });
 
   it('starting values: Owner all, Manager every grantable code but three of Accounts, Store Keeper its OQ-5 set, Kitchen its ADR-0019 D-02 set', () => {
     expect(defaultRolePermissions('OWNER')).toEqual(ALL_PERMISSION_CODES);
     // Mahir 10.1 (contract status block, PKQ-192 Q-16 a): the Manager writes entries; ledger, chart and month lock start with the Owner only. DASH-1 (PKQ-280): nor the dashboard's supplier figure.
-    expect(defaultRolePermissions('MANAGER')).toEqual(GRANTABLE_CODES.filter(code => !ACCOUNTS_CODES.slice(1).includes(code) && code !== 'dashboard.supplier.view'));
+    expect(defaultRolePermissions('MANAGER')).toEqual(GRANTABLE_CODES.filter(code => !ACCOUNTS_CODES.slice(1).includes(code) && code !== 'dashboard.supplier.view' && code !== 'customer.export'));
     expect(defaultRolePermissions('MANAGER')).toEqual(MANAGER_STARTING_CODES);
     expect(defaultRolePermissions('MANAGER')).toContain('accounts.entry.record');
-    expect([...MANAGER_NOT_STARTING_CODES].sort()).toEqual([...ACCOUNTS_CODES.slice(1), 'dashboard.supplier.view'].sort());
+    expect([...MANAGER_NOT_STARTING_CODES].sort()).toEqual([...ACCOUNTS_CODES.slice(1), 'customer.export', 'dashboard.supplier.view'].sort());
     expect(defaultRolePermissions('STORE_KEEPER')).toEqual(['item.view', 'purchase.demand.view', 'purchase.demand.create', 'location.view', 'stock.adjust.request', 'transfer.view',
       'transfer.send', 'requisition.view', 'requisition.fulfil', 'count.view', 'count.enter', 'wastage.view', 'wastage.record']);
     expect(defaultRolePermissions('KITCHEN')).toEqual(['item.view', 'location.view', 'stock.adjust.request', 'transfer.view', 'transfer.receive', 'requisition.view',
@@ -448,7 +448,7 @@ describe('permission catalog (ADR-0015)', () => {
     expect(requiredBy('stock.adjust.reason.manage')).toEqual(['stock.view']);
     // Mahir 4.7 (mahir-4.7-closing-contract.md 6).
     expect(requiredBy('count.reason.manage')).toEqual(['count.view']);
-    expect(PERMISSION_CATALOG.filter(d => d.requires.length > 0)).toHaveLength(91);
+    expect(PERMISSION_CATALOG.filter(d => d.requires.length > 0)).toHaveLength(92);
     expect(missingRequirements(GRANTABLE_CODES)).toEqual([]);
     expect(closeUnderRequirements(GRANTABLE_CODES)).toEqual([...GRANTABLE_CODES]);
     expect(defaultRolePermissions('MANAGER')).toEqual(MANAGER_STARTING_CODES);

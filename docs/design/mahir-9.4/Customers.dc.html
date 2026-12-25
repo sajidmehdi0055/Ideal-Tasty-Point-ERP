@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="ur-Latn">
+<head>
+<meta charset="utf-8">
+<title>10 Customers: group aur level</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<style>
+body{margin:0}a{color:#3346d3}a:hover{color:#2a3bb8}
+.pg{font:14px/1.45 Inter,system-ui,sans-serif;color:#0f172a;background:#f6f7fb;padding:24px;box-sizing:border-box;min-height:600px}
+.pg *{box-sizing:border-box}
+.card{background:#fff;border:1px solid #e6e9f0;border-radius:10px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.btn{font:600 14px Inter,sans-serif;height:44px;padding:0 16px;border-radius:8px;border:1px solid #cfd5e0;background:#fff;color:#0f172a}
+.pri{background:#3346d3;border-color:#3346d3;color:#fff}
+.in{font:14px Inter,sans-serif;height:44px;padding:0 12px;border-radius:8px;border:1px solid #cfd5e0;background:#fff;color:#0f172a}
+.mut{color:#5f6b7e;font-size:13px}
+.chip{display:inline-block;padding:3px 9px;border-radius:99px;font-size:12px;font-weight:600;white-space:nowrap}
+.red{background:#fde8e8;color:#a31f25}.amb{background:#fff2dc;color:#8a4f00}.grn{background:#e3f6ec;color:#0a6b42}.blu{background:#eef2ff;color:#3346d3}.gry{background:#f1f3f8;color:#475569}
+.t{width:100%;border-collapse:separate;border-spacing:0;overflow:clip}
+.t th{font-size:12px;font-weight:600;color:#475569;text-align:left;padding:10px 12px;background:#fafbfd;border-bottom:1px solid #e6e9f0}
+.t td,.t tbody th{padding:12px;border-bottom:1px solid #e6e9f0;text-align:left;font-size:14px;background:transparent;color:#0f172a;vertical-align:top}
+.t tbody tr:last-child>*{border-bottom:0}
+</style>
+</helmet>
+<div class="pg">
+<div class="row" style="justify-content: space-between; margin-bottom: 16px"><div><div class="mut">POS › Customers &nbsp;·&nbsp; namoona data</div><h1 style="margin: 2px 0 0; font-size: 24px; line-height: 1.2">Customers</h1></div><div class="row"><button class="btn">CSV</button><button class="btn pri">+ Customer</button></div></div><section class="card" style="padding: 0px; min-width: 0; "><div class="row" style="padding: 12px"><input class="in" aria-label="Talash" placeholder="Naam ya phone" style="flex: 1 1 200px; min-width: 0"><select class="in" aria-label="Group"><option>Sab groups</option></select><select class="in" aria-label="Level"><option>Sab levels</option></select><select class="in" aria-label="Kaun"><option>Sab customers</option><option>30 din se nahi aaye</option><option>Naye is mahine</option><option>Udhaar wale</option></select></div><div style="overflow-x: auto"><table class="t" style="min-width: 860px"><thead><tr><th scope="col" style="width: 22%">Customer</th><th scope="col" style="width: 14%">Group</th><th scope="col" style="width: 14%">Level</th><th scope="col" style="width: 10%; text-align: right">Orders</th><th scope="col" style="width: 14%; text-align: right">Khareedari</th><th scope="col" style="width: 14%">Aakhri order</th><th scope="col" style="width: 12%"></th></tr></thead><tbody><tr><th scope="row"><strong>Customer A</strong><div class="mut">0300-0000001</div></th><td>Ghar</td><td><span class="chip amb">Gold</span></td><td style="text-align: right">48</td><td style="text-align: right">Rs 71,200</td><td>Aaj</td><td><button class="btn">Kholein</button></td></tr><tr><th scope="row"><strong>Customer P</strong><div class="mut">0300-0000014</div></th><td>Daftar</td><td><span class="chip amb">Gold</span></td><td style="text-align: right">36</td><td style="text-align: right">Rs 88,450</td><td>Kal</td><td><button class="btn">Kholein</button></td></tr><tr><th scope="row"><strong>Customer H</strong><div class="mut">0300-0000008</div></th><td>Ghar</td><td><span class="chip gry">Silver</span></td><td style="text-align: right">12</td><td style="text-align: right">Rs 21,900</td><td>18 Dec</td><td><button class="btn">Kholein</button></td></tr><tr><th scope="row"><strong>Customer B</strong><div class="mut">0300-0000002</div></th><td>Ghar</td><td>—</td><td style="text-align: right">3</td><td style="text-align: right">Rs 3,150</td><td>Aaj</td><td><button class="btn">Kholein</button></td></tr><tr><th scope="row"><strong>Customer Q</strong><div class="mut">0300-0000015</div></th><td>—</td><td>—</td><td style="text-align: right">1</td><td style="text-align: right">Rs 640</td><td>2 Nov</td><td><button class="btn">Kholein</button></td></tr></tbody></table></div></section><p class="mut" style="margin: 14px 0 0">Group aur level abhi sirf pehchan hain. In se koi qeemat ya bill nahi badalta.</p>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1360,"height":600}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

@@ -170,7 +170,7 @@ describe('B2 PUT /api/pos/customers/:id/blacklist (D-6, PENDING PKQ-150)', () =>
   it('B1: the list passes blacklisted to the repository (customer.view)', async () => {
     const { app, calls } = setup(ctx('CASHIER'), { rows: [], next_cursor: null });
     expect((await app.inject({ method: 'GET', url: '/api/pos/customers?blacklisted=true&search=Ali' })).statusCode).toBe(200);
-    expect(calls[0]).toMatchObject({ method: 'listCustomers', args: [{ blacklisted: true, search: 'Ali' }, expect.anything()] });
+    expect(calls[0]).toMatchObject({ method: 'listCustomers', args: [{ blacklisted: true, search: 'Ali' }, expect.anything(), false] });
   });
 });
 

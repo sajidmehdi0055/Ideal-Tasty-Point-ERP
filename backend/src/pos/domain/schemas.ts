@@ -141,7 +141,7 @@ export type PriceHistoryQuery = z.infer<typeof priceHistoryQuerySchema>;
  * Mahir parity 1.4 (contract 3, 5.1): waiters are a setup list like tables (names only, no login).
  * Mahir parity 1.5 (mahir-1.5-remarks-contract.md 3, 5.1, D-3): ready notes too (note text 1 … 40, + an optional Urdu text).
  */
-export const SETUP_NAME_MAX = { DEPARTMENT: 60, COUNTER: 40, TABLE: 40, WAITER: 40, READY_NOTE: 40, VARIANT: 40, HALL: 40 } as const;
+export const SETUP_NAME_MAX = { DEPARTMENT: 60, COUNTER: 40, TABLE: 40, WAITER: 40, READY_NOTE: 40, VARIANT: 40, HALL: 40, CUSTOMER_GROUP: 40 } as const;
 export type SetupKind = keyof typeof SETUP_NAME_MAX;
 
 /** Mahir 1.5 (5.1) and 3.1 (D-1): a ready note and a variant have an Urdu text (at most 40; empty -> null). */

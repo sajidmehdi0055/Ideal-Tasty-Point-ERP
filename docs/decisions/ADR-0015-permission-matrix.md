@@ -117,3 +117,11 @@ Source: PKQ-236 (Cashier, Manager and Owner write bookings); contract [mahir-9.2
 |---|---|---|---|
 | `booking.view` | See the hall now and the bookings | `pos.order.view` | yes |
 | `booking.manage` | Write, change, seat and cancel bookings | `booking.view` | yes |
+
+## Update 2026-12-25: customer list as a file (Mahir slice 9.4)
+
+Source: contract [mahir-9.4-groups-levels-contract.md](../engineering/mahir-9.4-groups-levels-contract.md) section 5 (DEFAULT, the owner may change it). One new code in "Customers and credit", after `customer.credit.collect`. It is the first grantable code that **no** role starts with, also not the Manager (it is in `MANAGER_NOT_STARTING_CODES`): the file holds every phone number at once. Migration `202612310660_pos_customer_groups_levels` seeds nothing; an Owner ticks it. Groups, levels and figures use the present `customer.view`, `customer.credit.manage` and `pos.setup`.
+
+| Code | Allows | Requires | Grantable |
+|---|---|---|---|
+| `customer.export` | Take out the customer list as a file, with every phone number | `customer.credit.manage` | yes |
