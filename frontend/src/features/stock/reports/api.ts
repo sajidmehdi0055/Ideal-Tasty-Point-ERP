@@ -2,6 +2,7 @@ import { apiClient, downloadCsv } from '../../../lib/api-client';
 import { getPage, queryString, type PageResult } from '../../../lib/paging';
 import type { IngredientUsageFilters, IngredientUsageReport, PurchaseReport, PurchaseReportFilters, StockReport, StockReportFilters, WhereUsedFilters, WhereUsedReport } from './types';
 import type { DailyMovementFilters, DailyMovementReport, DayMovementFilters, DayMovementReport } from './types';
+import type { FoodCostFilters, FoodCostReport, FoodCostTargetChange, FoodCostTargets } from './types';
 import type { CostHistoryFilters, CostHistoryRow, CostHistoryUser, StockValueFilters, StockValueReport } from './types';
 
 /** Mahir 6.1 API client (docs/engineering/mahir-6.1-stock-value-contract.md 2): reads only. */
@@ -76,4 +77,21 @@ export function getDayMovement(filters: DayMovementFilters): Promise<DayMovement
 
 export function downloadDayMovementCsv(filters: DayMovementFilters): Promise<{ blob: Blob; filename: string }> {
   return downloadCsv(`${BASE}/day-movement/export.csv${queryString({ ...filters })}`, 'day-stock-movement.csv');
+}
+
+/** Mahir 6.5 (docs/engineering/mahir-6.5-food-cost-contract.md 6). */
+export function getFoodCost(filters: FoodCostFilters): Promise<FoodCostReport> {
+  return apiClient.get<FoodCostReport>(`${BASE}/food-cost${queryString({ ...filters })}`);
+}
+
+export function downloadFoodCostCsv(filters: FoodCostFilters): Promise<{ blob: Blob; filename: string }> {
+  return downloadCsv(`${BASE}/food-cost/export.csv${queryString({ ...filters })}`, 'food-cost.csv');
+}
+
+export function getFoodCostTargets(): Promise<FoodCostTargets> {
+  return apiClient.get<FoodCostTargets>('/api/inventory/food-cost/targets');
+}
+
+export function saveFoodCostTargets(changes: FoodCostTargetChange[]): Promise<FoodCostTargets> {
+  return apiClient.put<FoodCostTargets>('/api/inventory/food-cost/targets', { changes });
 }

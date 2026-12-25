@@ -95,6 +95,24 @@ Design https://claude.ai/artifact/MAXHuhgaY6EL1TcRYVyCpd (boards "Ingredient usa
 | Excel, print | CSV (one line per ingredient and per dish row), Print / PDF |
 
 **Not in 6.4:** the order type of each sale (needs a POS read view = a migration, Q-4); department and food category columns per food item; variance against a physical closing (6.6); food cost and margin (6.5).
+
+## 6.5 Food cost and margin (Mahir food cost / recipe cost reports)
+
+Design https://claude.ai/artifact/Kg38reuZN9uTpuJ4atDv7X (boards "Food cost", "Target"); contract [mahir-6.5-food-cost-contract.md](../../engineering/mahir-6.5-food-cost-contract.md) (rules F-1..F-12; owner answers PKQ-182..185 and PKQ-210; open questions PKQ-211..214 run on their DEFAULTs).
+
+| Mahir | Ours in 6.5 |
+|---|---|
+| Food items with price, recipe cost, cost %, profit | One row per food item and size on the menu: price, recipe cost, food cost %, target %, margin, "Aakhri khareed par", state (Theek, Target se upar, Recipe / Rate / Price / Target nahi) |
+| Price by order type | Dine-in, switch to Delivery or Takeaway; price groups apply; no app commission taken off (PKQ-184). A recipe line limited to other order types is left out |
+| Ingredient rate: newest, lowest, highest or average purchase | Today's weighted average, else default price; the newest purchase rate beside it (PKQ-185). A batch item: its batch recipe, nested |
+| Target | One target % per department, typed on its own screen by an Owner or a Manager (PKQ-183, PKQ-210); empty = no colour; who and when is kept |
+| Ingredients of each item | "Har item ke neeche ingredients dikhao" (needs `recipe.view`) |
+| Filters | Price, department, category, "Dikhao", food item (name or code) |
+| Totals | Cards: average food cost (plain average), above target, without a recipe (and without a rate) |
+| Excel, print | CSV with the same figures, Print / PDF |
+
+**Not in 6.5:** actual food cost from sales and variance, menu engineering (8.7), deals and add-ons (PKQ-211), target per dish, a screen for the history of targets. Who sees it: `item.cost.view` (PKQ-182), never a Kitchen login.
+
 ## 6.7 Purchase reports (Mahir purchase reports ✔)
 
 Design https://claude.ai/artifact/BvoXkNde89xNa6xWD36NG5 (PKQ-170: built per Mahir without waiting for the owner's OK); contract [mahir-6.7-purchase-reports-contract.md](../../engineering/mahir-6.7-purchase-reports-contract.md).

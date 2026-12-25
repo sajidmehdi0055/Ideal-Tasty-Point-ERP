@@ -755,3 +755,8 @@ GRANT EXECUTE ON FUNCTION inventory_seed_count_reasons(text) TO :"runtime_role";
 GRANT INSERT (line_id, reason_id, note, chosen_by), UPDATE (reason_id, note, chosen_by) ON stock_count_line_reason TO :"runtime_role";
 GRANT INSERT (id, branch_id, location_id, item_id, created_by, updated_by), UPDATE (active, updated_by)
   ON stock_count_daily_item TO :"runtime_role";
+
+-- Mahir slice 6.5 (migration 202612310630_inventory_food_cost_target, docs/engineering/mahir-6.5-food-cost-contract.md 3).
+-- Targets are insert-only. Stamped (no grant): id, actor_role, created_at. No UPDATE, DELETE or TRUNCATE.
+GRANT SELECT ON pos_menu_price_read, pos_department_read, food_cost_target TO :"runtime_role";
+GRANT INSERT (branch_id, department_id, target_pct, actor_id) ON food_cost_target TO :"runtime_role";

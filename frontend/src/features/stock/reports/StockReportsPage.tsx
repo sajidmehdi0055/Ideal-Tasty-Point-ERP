@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom';
 import { Badge, NoAccessState, PageIntro } from '../../../design-system/components';
 import { useCan } from '../../../lib/auth';
 import { NO_PERMISSION_MESSAGE } from '../../../lib/auth-types';
-import { COST_HISTORY_PATH, DAILY_MOVEMENT_PATH, INGREDIENT_USAGE_PATH, PURCHASE_REPORTS_PATH, ReportTabs, STOCK_REPORT_PATH, STOCK_VALUE_PATH, useCanOpenReport, WHERE_USED_PATH } from './shared';
+import { COST_HISTORY_PATH, DAILY_MOVEMENT_PATH, FOOD_COST_PATH, INGREDIENT_USAGE_PATH, PURCHASE_REPORTS_PATH, ReportTabs, STOCK_REPORT_PATH, STOCK_VALUE_PATH, useCanOpenReport, WHERE_USED_PATH } from './shared';
 
 /** The stock reports of Mahir parity Phase 6, by group; an entry without `to` is a later slice. */
 const GROUPS: { title: string; reports: { name: string; about: string; to?: string }[] }[] = [
@@ -27,7 +27,7 @@ const GROUPS: { title: string; reports: { name: string; about: string; to?: stri
   {
     title: 'Cost aur khareedari',
     reports: [
-      { name: 'Food cost aur margin', about: 'Har dish ki laagat, price aur bachat' },
+      { name: 'Food cost aur margin', about: 'Har dish ki laagat, price aur bachat', to: FOOD_COST_PATH },
       { name: 'Purchase reports', about: 'Item, supplier aur tareekh ke hisaab se', to: PURCHASE_REPORTS_PATH },
       { name: 'Demand forecasting', about: 'Agle dinon mein kitna saamaan chahiye hoga' },
     ],

@@ -264,6 +264,12 @@ Contract: [mahir-4.7-closing-contract.md](../docs/engineering/mahir-4.7-closing-
 
 **Upgrading to 4.7:** stop the API, take a backup, run `npm run migrate` (migration `202612310620_inventory_closing_reconciliation`; owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql`, then start the new build and the new frontend together. From the upgrade on, a count that is still open must get a reason on every line with a difference before it can be posted. The Down migration refuses once any 4.7 history exists (a typed count, a chosen reason, a valued result, a daily list row, an Owner's reason change or a grant of `count.reason.manage`): fix forward, or restore the backup.
 
+## Food cost and margin (Mahir 6.5)
+
+Contract: [mahir-6.5-food-cost-contract.md](../docs/engineering/mahir-6.5-food-cost-contract.md). `GET /api/inventory/reports/food-cost` (and `/export.csv`) compares every food size's price with the cost of its recipe in force at today's average rates; `GET` / `PUT /api/inventory/food-cost/targets` holds one target % per department in the insert-only `food_cost_target` (newest row = current; Owner and Manager only, also in the database). Rates come from `readLineRates` (`src/inventory/persistence/recipe-sql.ts`) with the setting `AVERAGE` or `NEWEST`; recipe screens, production and wastage keep the default setting, the last purchase rate.
+
+**Upgrading to 6.5:** stop the API, take a backup, run `npm run migrate` (migration `202612310630_inventory_food_cost_target`; owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (without the new grants the food cost report and its targets fail), then start the new build and the new frontend together. The Down migration refuses once any target was entered: fix forward, or restore the backup.
+
 ## Import and demo data (ADR-0017 D-01, D-02)
 
 Endpoints, statuses and error codes: [docs/engineering/import-contract.md](../docs/engineering/import-contract.md). File format and columns: [import-templates/README.md](import-templates/README.md). Code: `src/data-import/`.

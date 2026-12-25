@@ -3,7 +3,7 @@ import { NavLink, useLocation } from 'react-router-dom';
 import { Button } from '../../../design-system/components';
 import { DownloadIcon, PrinterIcon } from '../../../design-system/icons';
 import { ApiError } from '../../../lib/api-client';
-import { useCan } from '../../../lib/auth';
+import { useAuth, useCan } from '../../../lib/auth';
 import type { PermissionCode } from '../../../lib/auth-types';
 import { formatDateTime } from '../../../lib/format';
 import { useCsvDownload } from '../../../lib/use-csv-download';
@@ -22,6 +22,8 @@ export const DAY_MOVEMENT_PATH = '/stock/reports/day-movement';
 export const INGREDIENT_USAGE_PATH = '/stock/reports/ingredient-usage';
 export const WHERE_USED_PATH = '/stock/reports/where-used';
 export const PURCHASE_REPORTS_PATH = '/stock/reports/purchases';
+export const FOOD_COST_PATH = '/stock/reports/food-cost';
+export const FOOD_COST_TARGETS_PATH = '/stock/reports/food-cost/targets';
 
 /** D-7: the permissions each report needs (the server checks the same). */
 export const REPORT_PERMISSIONS: Record<string, PermissionCode[]> = {
@@ -34,11 +36,15 @@ export const REPORT_PERMISSIONS: Record<string, PermissionCode[]> = {
   [WHERE_USED_PATH]: ['recipe.view'],
   /** Mahir 6.7 D-7: as the Purchase bills list. */
   [PURCHASE_REPORTS_PATH]: ['receipt.view', 'purchase.view'],
+  [FOOD_COST_PATH]: ['item.cost.view'],
+  [FOOD_COST_TARGETS_PATH]: ['item.cost.view'],
 };
 
 export function useCanOpenReport(): (path: string) => boolean {
   const can = useCan();
-  return path => (REPORT_PERMISSIONS[path] ?? []).every(code => can(code));
+  // Mahir 6.5: Food cost covers the whole menu, so never a Kitchen login, whatever is ticked (the server refuses it too).
+  const isKitchen = useAuth().user?.role === 'KITCHEN';
+  return path => !(isKitchen && path.startsWith(FOOD_COST_PATH)) && (REPORT_PERMISSIONS[path] ?? []).every(code => can(code));
 }
 
 /** `also`: other pages that belong to the same tab (Mahir 6.3: the day view is part of Daily movement). */
@@ -51,6 +57,7 @@ const TABS: { to: string; label: string; also?: string[] }[] = [
   { to: INGREDIENT_USAGE_PATH, label: 'Ingredient usage' },
   { to: WHERE_USED_PATH, label: 'Recipe mein kahan' },
   { to: PURCHASE_REPORTS_PATH, label: 'Purchase reports' },
+  { to: FOOD_COST_PATH, label: 'Food cost' },
 ];
 
 /** The report tabs on top of every stock report page; only the ones the user may open. */
@@ -63,7 +70,7 @@ export function ReportTabs() {
         <NavLink
           key={tab.to}
           to={tab.to}
-          end
+          end={tab.to !== FOOD_COST_PATH}
           className={({ isActive }) =>
             `-mb-px border-b-[3px] px-3.5 py-2.5 text-[13.5px] font-bold ${isActive || tab.also?.includes(pathname) ? 'border-action text-info-700' : 'border-transparent text-ink-secondary hover:text-ink'}`
           }
