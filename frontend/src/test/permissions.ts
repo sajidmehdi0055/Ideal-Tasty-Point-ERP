@@ -32,6 +32,9 @@ export const REQUIRES: Record<PermissionCode, PermissionCode[]> = {
   'stock.view': ['location.view', 'item.view'],
   'stock.opening': ['stock.view'],
   'stock.adjust': ['stock.view'],
+  // Mahir 4.6 (docs/engineering/mahir-4.6-adjustment-contract.md 6).
+  'stock.adjust.request': ['item.view', 'location.view'],
+  'stock.adjust.reason.manage': ['stock.view'],
   'stock.negative.view': ['stock.view'],
   'transfer.view': ['location.view', 'item.view'],
   'transfer.send': ['transfer.view'],
@@ -145,6 +148,8 @@ export const PERMISSION_CATALOG: CatalogEntry[] = [
   entry('Stock', 'stock.view', 'Balances and movements'),
   entry('Stock', 'stock.opening', 'Enter opening stock'),
   entry('Stock', 'stock.adjust', 'Stock adjustments'),
+  entry('Stock', 'stock.adjust.request', 'Write a stock adjustment for approval; see the adjustment lists (a Kitchen login: its own kitchen)'),
+  entry('Stock', 'stock.adjust.reason.manage', 'Set up the stock adjustment reasons', true),
   entry('Stock', 'stock.negative.view', 'See items below zero'),
   entry('Transfers', 'transfer.view', 'List and open transfers'),
   entry('Transfers', 'transfer.send', 'Send a transfer'),
@@ -219,6 +224,8 @@ export const KITCHEN_CODES: PermissionCode[] = [
   'item.view', 'location.view', 'transfer.view', 'transfer.receive', 'requisition.view', 'requisition.create', 'production.batch.view',
   // Mahir 5.5 (contract 2): Kitchen writes wastage for approval.
   'wastage.view', 'wastage.record',
+  // Mahir 4.6 (contract 6): Kitchen writes a stock adjustment for approval.
+  'stock.adjust.request',
 ];
 
 /** ADR-0019 OQ-5 Store Keeper starting values (migrations 202612090040 counts + 202612090050 demands). */
@@ -226,6 +233,8 @@ export const STORE_KEEPER_CODES: PermissionCode[] = [
   'item.view', 'location.view', 'transfer.view', 'transfer.send', 'requisition.view', 'requisition.fulfil', 'count.view', 'count.enter',
   // Mahir 5.5 (contract 2): Store Keeper writes wastage for approval.
   'wastage.view', 'wastage.record',
+  // Mahir 4.6 (contract 6): Store Keeper writes a stock adjustment for approval.
+  'stock.adjust.request',
 ];
 
 /**

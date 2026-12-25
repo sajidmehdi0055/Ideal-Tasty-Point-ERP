@@ -153,7 +153,8 @@ describe('Roles & permissions — the matrix', () => {
     // RCP-1 4.1: recipe.approve is Owner only (shown locked like the others); POS-5 4.1: + pos.writeoff.alert and pos.refund.cash_alert.
     expect(box('Approve or reject recipe changes', 'Manager')).toBeDisabled();
     // Mahir 4.4 (contract 6): + supplier.payment.approve and supplier.opening.manage.
-    expect(screen.getAllByText('Owner only')).toHaveLength(9);
+    // Mahir 4.6 (contract 6): + stock.adjust.reason.manage.
+    expect(screen.getAllByText('Owner only')).toHaveLength(10);
 
     expect(box('Create items', 'Manager')).toBeChecked();
     expect(box('List and open items', 'Store Keeper')).toBeChecked();

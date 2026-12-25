@@ -44,6 +44,10 @@ export function getBreadcrumb(pathname: string): Breadcrumb {
   if (pathname === '/stock/recipe-approvals') return { title: 'Recipe approvals', crumbs: ['Stock', 'Recipe approvals'] };
   // Mahir 5.4 (mahir-5.4-production-contract 5).
   if (pathname === '/stock/production' || /^\/stock\/production\/[^/]+$/.test(pathname)) return { title: 'Production', crumbs: ['Stock', 'Production'] };
+  // Mahir 4.6 (mahir-4.6-adjustment-contract 1).
+  if (pathname === '/stock/adjustments') return { title: 'Stock Adjustments', crumbs: ['Stock', 'Stock Adjustments'] };
+  if (pathname === '/stock/adjustments/new') return { title: 'Naya adjustment', crumbs: ['Stock', 'Stock Adjustments', 'Naya adjustment'] };
+  if (pathname === '/stock/adjustment-reasons') return { title: 'Adjustment ki wajahein', crumbs: ['Stock', 'Stock Adjustments', 'Adjustment ki wajahein'] };
   // Mahir 5.5 (mahir-5.5-wastage-contract 5).
   if (pathname === '/stock/wastage') return { title: 'Wastage', crumbs: ['Stock', 'Wastage'] };
   // POS-6 (pos-6-contract 11).

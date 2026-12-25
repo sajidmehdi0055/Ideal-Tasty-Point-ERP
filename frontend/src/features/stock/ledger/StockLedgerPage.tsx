@@ -16,7 +16,7 @@ import { NO_PERMISSION_MESSAGE } from '../../../lib/auth-types';
 import { isNewer, useLiveRows, VersionMemo } from '../../../lib/live';
 import { useMediaQuery } from '../../../lib/use-media-query';
 import { pairKey, positionOf, type StockPosition } from '../live-positions';
-import { countTransfersInTransit, listBalances, listLocations, type SavedStockMovement } from '../api';
+import { countTransfersInTransit, listBalances, listLocations } from '../api';
 import { describeStockError } from '../format';
 import { locationPath } from '../locations-tree';
 import { isPositiveQuantity, isZeroQuantity } from '../quantity';
@@ -27,6 +27,8 @@ import {
   type StockBalance,
   type StockLocation,
 } from '../types';
+import { DIRECTION_TEXT, quantityText } from '../adjustments/messages';
+import type { AdjustmentDocument } from '../adjustments/types';
 import { AdjustStockDialog } from './AdjustStockDialog';
 import { BalancesView, type BalancesState } from './BalancesView';
 import { MovementsView, type ItemFilter } from './MovementsView';
@@ -332,15 +334,20 @@ function StockLedgerContent({
     onReset: () => setBalancesRetry(token => token + 1),
   });
 
-  function handleSaved(balance: StockBalance, movement: SavedStockMovement) {
+  /** Mahir 4.6: the dialog's save made a one-line document; only a POSTED one changed the stock (D-4: another login's waits). */
+  function handleSaved(balance: StockBalance, document: AdjustmentDocument) {
     setAdjusting(null);
-    patchBalance(balance.item_id, balance.location_id, movement.balance_after, () => balance);
+    if (document.status !== 'POSTED') {
+      toast.success({ title: `${document.number} likh diya`, detail: `${balance.item_name} · ${labelFor(balance)} · Owner ya Manager ki OK ke baad stock badlega.` });
+      return;
+    }
+    const line = document.lines[0];
     const unit = unitLabel(balance.base_uom);
     // The new balance is the server's (balance_after), so a change by someone else meanwhile is included.
-    const change = movement.balance_after
-      ? `${formatQuantity(balance.quantity).text} → ${formatQuantity(movement.balance_after).text} ${unit}`
-      : `${formatSignedQuantity(movement.quantity_delta).text} ${unit}`;
-    toast.success({ title: 'Adjustment saved', detail: `${balance.item_name} · ${labelFor(balance)} · ${change}` });
+    const after = line?.balance_after ?? null;
+    if (after !== null) patchBalance(balance.item_id, balance.location_id, after, () => balance);
+    const change = after !== null ? `${formatQuantity(balance.quantity).text} → ${formatQuantity(after).text} ${unit}` : line ? `${DIRECTION_TEXT[line.direction]} ${quantityText(line)}` : '';
+    toast.success({ title: 'Adjustment saved', detail: `${document.number} · ${balance.item_name} · ${labelFor(balance)}${change ? ` · ${change}` : ''}` });
   }
 
   function handleOpeningSaved({ movement, item, locationLabel }: OpeningSaved) {
@@ -488,7 +495,7 @@ function StockLedgerContent({
         <AdjustStockDialog
           balance={adjusting}
           locationLabel={labelFor(adjusting)}
-          onSaved={movement => handleSaved(adjusting, movement)}
+          onSaved={document => handleSaved(adjusting, document)}
           onClose={() => setAdjusting(null)}
         />
       ) : null}

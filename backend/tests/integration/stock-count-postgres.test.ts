@@ -300,10 +300,20 @@ describe('ADR-0019 S3: stock count (real PostgreSQL)', () => {
     // Even the schema owner cannot plant values: the trigger overrides them.
     await admin.query('UPDATE stock_count_line SET book_at_count = 999, ledger_seq_at_count = 1 WHERE id = $1', [lineId]);
     expect((await admin.query('SELECT book_at_count::text AS b FROM stock_count_line WHERE id = $1', [lineId])).rows[0].b).toBe('10.000000');
+    // Mahir 4.6 (contract 8): a free ADJUSTMENT row no longer commits (it must be the posting of a stock adjustment), so the
+    // stamp is read inside the transaction, which is then rolled back; the stamping trigger is the same.
     const movementId = randomUUID();
-    await admin.query(`INSERT INTO stock_movement (id, item_id, location_id, movement_type, quantity_delta, reason, ledger_seq)
-      VALUES ($1, $2, $3, 'ADJUSTMENT', 1, 'Found one', 1)`, [movementId, item, store]);
-    expect(Number((await admin.query('SELECT ledger_seq FROM stock_movement WHERE id = $1', [movementId])).rows[0].ledger_seq)).toBeGreaterThan(1);
+    const planting = await admin.connect();
+    try {
+      await planting.query('BEGIN');
+      await planting.query(`INSERT INTO stock_movement (id, item_id, location_id, movement_type, quantity_delta, reason, ledger_seq)
+        VALUES ($1, $2, $3, 'ADJUSTMENT', 1, 'Found one', 1)`, [movementId, item, store]);
+      expect(Number((await planting.query('SELECT ledger_seq FROM stock_movement WHERE id = $1', [movementId])).rows[0].ledger_seq)).toBeGreaterThan(1);
+      await expect(planting.query('COMMIT')).rejects.toThrow(/ADJUSTMENT_NOT_LINKED/);
+    } finally {
+      await planting.query('ROLLBACK');
+      planting.release();
+    }
   });
 
   it('worked example (design 5.3): counted 48, book 50, 10 sent later -> difference -2, ADJUSTMENT -2 "Stock count CNT-…", balance 38', async () => {

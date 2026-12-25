@@ -4,7 +4,6 @@ import { getPage, queryString, type PageResult } from '../../lib/paging';
 import type {
   NegativeStockBalance,
   OpeningStockInput,
-  StockAdjustmentInput,
   StockBalance,
   StockLocation,
   StockLocationInput,
@@ -71,6 +70,8 @@ export interface StockMovementRow extends StockMovement {
   wastage_number?: string | null;
   /** Mahir 4.3 (contract 5.4): the return number (`RT-000001`) of a PURCHASE_RETURN row; absent / null otherwise. */
   return_number?: string | null;
+  /** Mahir 4.6 (mahir-4.6-adjustment-contract 5): the document of an ADJUSTMENT row written by 4.6; absent / null otherwise (old free-text rows, counts). */
+  adjustment?: { id: string; number: string; reason_name: string; note: string | null } | null;
 }
 
 /** Server filters of the movements list; `cursor` asks for the page after an earlier one. */
@@ -107,13 +108,9 @@ export function listNegativeBalances(pair: StockQuery = {}): Promise<NegativeSto
   return apiClient.get<NegativeStockBalance[]>(`/api/stock/negative-balances${toQueryString(pair)}`);
 }
 
-/** Opening / adjustment answer: the movement and the item + location balance right after it (ADR-0021). */
+/** Opening answer: the movement and the item + location balance right after it (ADR-0021). */
 export interface SavedStockMovement extends StockMovement {
   balance_after: string;
-}
-
-export function createAdjustment(input: StockAdjustmentInput): Promise<SavedStockMovement> {
-  return apiClient.post<SavedStockMovement>(`${STOCK_PATH}/adjustments`, input);
 }
 
 /** Opening stock must be the first entry for an item + location (ADR-0008 D-03, S-05 O-07). */

@@ -83,6 +83,9 @@ import { registerProductionRoutes } from './inventory/api/production-routes.js';
 import type { WastageRepository } from './inventory/application/wastage-repository.js';
 import { WastageService } from './inventory/application/wastage-service.js';
 import { registerWastageRoutes } from './inventory/api/wastage-routes.js';
+import type { StockAdjustmentRepository } from './inventory/application/stock-adjustment-repository.js';
+import { StockAdjustmentService } from './inventory/application/stock-adjustment-service.js';
+import { registerStockAdjustmentRoutes } from './inventory/api/stock-adjustment-routes.js';
 import type { InventorySettingsRepository } from './inventory/application/inventory-settings-repository.js';
 import { InventorySettingsService } from './inventory/application/inventory-settings-service.js';
 import { registerInventorySettingsRoutes } from './inventory/api/inventory-settings-routes.js';
@@ -164,6 +167,8 @@ export interface AppOptions {
   productionRepository?: ProductionRepository;
   /** Mahir 5.5 wastage (docs/engineering/mahir-5.5-wastage-contract.md 4). */
   wastageRepository?: WastageRepository;
+  /** Mahir 4.6 stock adjustment (docs/engineering/mahir-4.6-adjustment-contract.md 5): /api/inventory/stock-adjustments*. Same pool as stockRepository. */
+  stockAdjustmentRepository?: StockAdjustmentRepository;
   /** Registers /api/inventory/settings (Mahir 5.6, docs/engineering/mahir-5.6-expiry-label-contract.md 4). */
   inventorySettingsRepository?: InventorySettingsRepository;
   /**
@@ -369,6 +374,9 @@ export function buildApp(options: AppOptions) {
   }
   if (options.wastageRepository) {
     registerWastageRoutes(app, new WastageService(options.wastageRepository), authProvider);
+  }
+  if (options.stockAdjustmentRepository) {
+    registerStockAdjustmentRoutes(app, new StockAdjustmentService(options.stockAdjustmentRepository), authProvider);
   }
   if (options.productionRepository) {
     registerProductionRoutes(app, new ProductionService(options.productionRepository), authProvider);

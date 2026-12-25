@@ -25,6 +25,7 @@ import { PgRequisitionRepository } from '../../src/inventory/persistence/pg-requ
 import type { Requisition } from '../../src/inventory/domain/requisition.js';
 import type { StockTransfer } from '../../src/inventory/domain/stock-transfer.js';
 import { applyRuntimeGrants } from './helpers/runtime-grants.js';
+import { insertUserRow } from './helpers/user-row.js';
 import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeMigrateDownTo } from './helpers/migrate-cli.js';
 import { removeNotificationRowsForDownTest } from './helpers/notification-rows.js';
 import { removeItemCostRowsForDownTest } from './helpers/item-cost-rows.js';
@@ -119,6 +120,12 @@ describe('ADR-0019 S2: approval setting and kitchen demand (real PostgreSQL)', (
     upperCook = withRoleDefaults({ userId: 'cook-upper', role: 'KITCHEN', branchId: BRANCH, kitchenLocationId: place.upper });
     lowerCook = withRoleDefaults({ userId: 'cook-lower', role: 'KITCHEN', branchId: BRANCH, kitchenLocationId: place.lower });
     Object.assign(as, { owner, manager, keeper, upperCook, lowerCook });
+    // Mahir 4.6 (contract 8): an adjustment is a document written and decided by a real Owner / Manager user row.
+    for (const [key, ctx] of [['ownerRow', owner], ['managerRow', manager]] as const) {
+      const row = { ...ctx, userId: randomUUID() };
+      as[key] = row;
+      await insertUserRow(admin, row.userId, ctx.role, BRANCH);
+    }
   });
   afterAll(async () => { await app.close(); await runtime.end(); await admin.end(); });
 
@@ -250,8 +257,9 @@ describe('ADR-0019 S2: approval setting and kitchen demand (real PostgreSQL)', (
         const open = await opening(who!, fresh.id, location!);
         expect({ who, location, status: open.statusCode, error: open.json().error, message: open.json().message })
           .toEqual({ who, location, status: 403, error: Q046, message: Q046_MESSAGE });
+        // Mahir 4.6 D-4: a login that is not Owner / Manager never adjusts at once, whatever it holds (it writes for approval).
         const up = await adjust(who!, chicken.id, location!, '1');
-        expect({ who, location, status: up.statusCode, error: up.json().error }).toEqual({ who, location, status: 403, error: Q046 });
+        expect({ who, location, status: up.statusCode, error: up.json().error }).toEqual({ who, location, status: 403, error: 'ADJUSTMENT_DECIDER_NOT_MANAGER' });
       }
       expect([await count('stock_movement'), await count('stock_movement_audit')]).toEqual(before);
     });
@@ -261,14 +269,15 @@ describe('ADR-0019 S2: approval setting and kitchen demand (real PostgreSQL)', (
       const onion = await newItem('Onion', false, '0');
       expect((await opening('manager', chicken.id, place.upper)).statusCode).toBe(201);
       expect((await opening('owner', chicken.id, place.upperFreezer)).statusCode).toBe(201);
-      expect((await adjust('manager', chicken.id, place.upperFreezer, '2')).statusCode).toBe(201);
-      expect((await adjust('owner', chicken.id, place.upper, '2')).statusCode).toBe(201);
-      expect((await adjust('keeperStock', chicken.id, place.upper, '-1')).statusCode).toBe(201);
-      expect((await adjust('cookStock', chicken.id, place.upperFreezer, '-1')).statusCode).toBe(201);
+      expect((await adjust('managerRow', chicken.id, place.upperFreezer, '2')).statusCode).toBe(201);
+      expect((await adjust('ownerRow', chicken.id, place.upper, '2')).statusCode).toBe(201);
+      // Mahir 4.6 D-4: the old adjustment endpoint is for Owner / Manager logins only, also downwards, for a normal item and at a store.
+      expect((await adjust('keeperStock', chicken.id, place.upper, '-1')).json().error).toBe('ADJUSTMENT_DECIDER_NOT_MANAGER');
+      expect((await adjust('cookStock', chicken.id, place.upperFreezer, '-1')).json().error).toBe('ADJUSTMENT_DECIDER_NOT_MANAGER');
       expect((await opening('keeperStock', onion.id, place.upper)).statusCode).toBe(201);
-      expect((await adjust('keeperStock', onion.id, place.upper, '1')).statusCode).toBe(201);
+      expect((await adjust('keeperStock', onion.id, place.upper, '1')).json().error).toBe('ADJUSTMENT_DECIDER_NOT_MANAGER');
       expect((await opening('keeperStock', chicken.id, place.store2)).statusCode).toBe(201);
-      expect((await adjust('keeperStock', chicken.id, place.store, '1')).statusCode).toBe(201);
+      expect((await adjust('keeperStock', chicken.id, place.store, '1')).json().error).toBe('ADJUSTMENT_DECIDER_NOT_MANAGER');
       expect((await opening('keeperStock', chicken.id, place.storeFreezer)).statusCode).toBe(201);
       const roles = (await admin.query(`SELECT a.actor_role, m.location_id, m.quantity_delta::text AS q FROM stock_movement_audit a
         JOIN stock_movement m ON m.id = a.stock_movement_id WHERE m.item_id = $1 AND m.location_id = ANY($2::uuid[]) AND m.quantity_delta > 0
@@ -899,10 +908,12 @@ describe('ADR-0019 S2: approval setting and kitchen demand (real PostgreSQL)', (
           VALUES ($1, $2, $3, 'x', $4, 'CREATE', NULL, '{}'::jsonb)`, [randomUUID(), id, BRANCH, role]);
       };
       expect(await inTransaction(runtime, c => audited(c, chicken.id, place.upperFreezer, 'OPENING', '2', 'MANAGER'))).toBe('committed');
-      expect(await inTransaction(runtime, c => insertMovement(c, chicken.id, place.upperFreezer, 'ADJUSTMENT', '1')))
-        .toMatch(/^APPROVAL_ITEM_KITCHEN_OWNER_MANAGER_ONLY:/);
-      expect(await inTransaction(runtime, c => audited(c, chicken.id, place.upperFreezer, 'ADJUSTMENT', '1', 'OWNER'))).toBe('committed');
-      expect(await inTransaction(runtime, c => insertMovement(c, chicken.id, place.upperFreezer, 'ADJUSTMENT', '-1'))).toBe('committed');
+      // Mahir 4.6 (contract 4, 8): an ADJUSTMENT row commits only as the posting of an approved stock adjustment, audited by its
+      // decider (an Owner or Manager), so a free one is refused whatever its audit row says; the document path with an approval
+      // item at a kitchen is covered by mahir-4.6-adjustment-postgres.test.ts (D-7).
+      expect(await inTransaction(runtime, c => insertMovement(c, chicken.id, place.upperFreezer, 'ADJUSTMENT', '1'))).toMatch(/^ADJUSTMENT_NOT_LINKED:/);
+      expect(await inTransaction(runtime, c => audited(c, chicken.id, place.upperFreezer, 'ADJUSTMENT', '1', 'OWNER'))).toMatch(/^ADJUSTMENT_NOT_LINKED:/);
+      expect(await inTransaction(runtime, c => insertMovement(c, chicken.id, place.upperFreezer, 'ADJUSTMENT', '-1'))).toMatch(/^ADJUSTMENT_NOT_LINKED:/);
       expect(await inTransaction(runtime, c => insertMovement(c, onion.id, place.upper, 'OPENING', '1'))).toBe('committed');
       expect(await inTransaction(runtime, c => insertMovement(c, chicken.id, place.store2, 'OPENING', '1'))).toBe('committed');
       // The runtime role still cannot read the audit table; the checking function is SECURITY DEFINER with a fixed search_path.

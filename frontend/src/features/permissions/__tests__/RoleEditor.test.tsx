@@ -101,7 +101,8 @@ describe('Role editor — new role', () => {
     await userEvent.click(box('wastage.record'));
     await userEvent.click(button('Review and save'));
     expect(screen.getByRole('heading', { name: 'Check the changes: Night Kitchen' })).toHaveFocus();
-    expect(section(/^Will be allowed \(8\)/).getAllByRole('listitem')).toHaveLength(8);
+    // Kitchen's starting codes without wastage.record (Mahir 4.6 added stock.adjust.request).
+    expect(section(/^Will be allowed \(9\)/).getAllByRole('listitem')).toHaveLength(9);
     expect(screen.queryByRole('region', { name: /Will be taken away|Who is affected/ })).not.toBeInTheDocument();
     expect(server.fetchMock).toHaveBeenCalledTimes(1); // nothing asked, nothing saved yet
 

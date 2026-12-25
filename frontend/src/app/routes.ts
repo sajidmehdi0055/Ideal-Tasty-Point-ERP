@@ -69,6 +69,8 @@ const loaders = {
   stockReports: () => import('../features/stock/reports'),
   // Mahir 5.5 (docs/engineering/mahir-5.5-wastage-contract.md 5): wastage entry and list.
   wastage: () => import('../features/stock/wastage/WastagePage'),
+  // Mahir 4.6 (docs/engineering/mahir-4.6-adjustment-contract.md 1): stock adjustments (list, new, reasons).
+  adjustments: () => import('../features/stock/adjustments'),
   // Mahir 4.1 (docs/engineering/mahir-4.1-prices-levels-contract.md F-6): the Reorder list.
   reorder: () => import('../features/stock/reorder/ReorderPage'),
   // Mahir 4.2 (docs/engineering/mahir-4.2-purchase-bill-contract.md F-3): the Purchase bills list.
@@ -176,6 +178,9 @@ export const Screens = {
   DayMovementPage: screen('stockReports', 'DayMovementPage'),
   PurchaseReportsPage: screen('stockReports', 'PurchaseReportsPage'),
   WastagePage: screen('wastage', 'WastagePage'),
+  StockAdjustmentsPage: screen('adjustments', 'StockAdjustmentsPage'),
+  NewAdjustmentPage: screen('adjustments', 'NewAdjustmentPage'),
+  AdjustmentReasonsPage: screen('adjustments', 'AdjustmentReasonsPage'),
   ReorderPage: screen('reorder', 'ReorderPage'),
   PurchaseBillsPage: screen('purchaseBills', 'PurchaseBillsPage'),
   PurchaseDemandsPage: screen('purchaseDemands', 'PurchaseDemandsPage'),
@@ -206,6 +211,7 @@ const PRELOAD: [RegExp, LoaderKey][] = [
   [/^\/stock\/sales-usage/, 'salesUsage'],
   [/^\/stock\/reports/, 'stockReports'],
   [/^\/stock\/wastage/, 'wastage'],
+  [/^\/stock\/(adjustments|adjustment-reasons)/, 'adjustments'],
   [/^\/stock\/reorder/, 'reorder'],
   [/^\/stock\/purchase-bills/, 'purchaseBills'],
   [/^\/stock\/purchase-demands/, 'purchaseDemands'],
