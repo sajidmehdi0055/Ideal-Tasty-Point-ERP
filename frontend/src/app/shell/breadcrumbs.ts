@@ -4,6 +4,7 @@ interface Breadcrumb {
 }
 
 export function getBreadcrumb(pathname: string): Breadcrumb {
+  if (pathname === '/dashboard') return { title: 'Dashboard', crumbs: ['Dashboard'] };
   if (pathname === '/items') return { title: 'Item Master', crumbs: ['Inventory', 'Item Master'] };
   if (pathname === '/items/new') return { title: 'New item', crumbs: ['Inventory', 'Item Master', 'New item'] };
   if (/^\/items\/[^/]+\/edit$/.test(pathname)) {
@@ -31,8 +32,15 @@ export function getBreadcrumb(pathname: string): Breadcrumb {
   if (pathname === '/stock/negative') return { title: 'Minus stock', crumbs: ['Stock', 'Minus stock'] };
   if (pathname === '/stock/demands') return { title: 'Kitchen demands', crumbs: ['Stock', 'Kitchen demands'] };
   if (/^\/stock\/demands\/[^/]+$/.test(pathname)) return { title: 'Demand', crumbs: ['Stock', 'Kitchen demands', 'Demand'] };
-  if (pathname === '/stock/counts') return { title: 'Stock counts', crumbs: ['Stock', 'Stock counts'] };
-  if (/^\/stock\/counts\/[^/]+$/.test(pathname)) return { title: 'Stock count', crumbs: ['Stock', 'Stock counts', 'Stock count'] };
+  if (pathname === '/stock/pending') return { title: 'Abhi bhejna hai', crumbs: ['Stock', 'Abhi bhejna hai'] };
+  if (pathname === '/stock/department-stock') return { title: 'Department ka stock', crumbs: ['Stock', 'Department ka stock'] };
+  // Mahir 4.7 (mahir-4.7-closing-contract).
+  if (pathname === '/stock/counts') return { title: 'Closing Inventory', crumbs: ['Stock', 'Closing Inventory'] };
+  if (pathname === '/stock/counts/new') return { title: 'Nayi ginti', crumbs: ['Stock', 'Closing Inventory', 'Nayi ginti'] };
+  if (pathname === '/stock/count-day') return { title: 'Din ka hisaab', crumbs: ['Stock', 'Din ka hisaab'] };
+  if (pathname === '/stock/counts/daily-list') return { title: 'Roz ginne wali list', crumbs: ['Stock', 'Closing Inventory', 'Roz ginne wali list'] };
+  if (/^\/stock\/counts\/[^/]+$/.test(pathname)) return { title: 'Ginti', crumbs: ['Stock', 'Closing Inventory', 'Ginti'] };
+  if (pathname === '/stock/count-reasons') return { title: 'Farq ki wajahein', crumbs: ['Stock', 'Closing Inventory', 'Farq ki wajahein'] };
   // RCP-1 / PRD-0 (rcp-1-prd-0-contract 12).
   if (pathname === '/stock/recipes') return { title: 'Recipes', crumbs: ['Stock', 'Recipes'] };
   if (/^\/stock\/recipes\/[^/]+$/.test(pathname)) return { title: 'Recipe', crumbs: ['Stock', 'Recipes', 'Recipe'] };
@@ -42,6 +50,10 @@ export function getBreadcrumb(pathname: string): Breadcrumb {
   if (pathname === '/stock/recipe-approvals') return { title: 'Recipe approvals', crumbs: ['Stock', 'Recipe approvals'] };
   // Mahir 5.4 (mahir-5.4-production-contract 5).
   if (pathname === '/stock/production' || /^\/stock\/production\/[^/]+$/.test(pathname)) return { title: 'Production', crumbs: ['Stock', 'Production'] };
+  // Mahir 4.6 (mahir-4.6-adjustment-contract 1).
+  if (pathname === '/stock/adjustments') return { title: 'Stock Adjustments', crumbs: ['Stock', 'Stock Adjustments'] };
+  if (pathname === '/stock/adjustments/new') return { title: 'Naya adjustment', crumbs: ['Stock', 'Stock Adjustments', 'Naya adjustment'] };
+  if (pathname === '/stock/adjustment-reasons') return { title: 'Adjustment ki wajahein', crumbs: ['Stock', 'Stock Adjustments', 'Adjustment ki wajahein'] };
   // Mahir 5.5 (mahir-5.5-wastage-contract 5).
   if (pathname === '/stock/wastage') return { title: 'Wastage', crumbs: ['Stock', 'Wastage'] };
   // POS-6 (pos-6-contract 11).
@@ -52,7 +64,10 @@ export function getBreadcrumb(pathname: string): Breadcrumb {
   if (pathname === '/stock/reports/stock-report') return { title: 'Stock report', crumbs: ['Stock', 'Stock reports', 'Stock report'] };
   if (pathname === '/stock/reports/ingredient-usage') return { title: 'Ingredient usage', crumbs: ['Stock', 'Stock reports', 'Ingredient usage'] };
   if (pathname === '/stock/reports/where-used') return { title: 'Recipe mein kahan', crumbs: ['Stock', 'Stock reports', 'Recipe mein kahan'] };
+  if (pathname === '/stock/reports/daily-movement' || pathname === '/stock/reports/day-movement') return { title: 'Daily movement', crumbs: ['Stock', 'Stock reports', 'Daily movement'] };
   if (pathname === '/stock/reports/purchases') return { title: 'Purchase reports', crumbs: ['Stock', 'Stock reports', 'Purchase reports'] };
+  if (pathname === '/stock/reports/food-cost') return { title: 'Food cost', crumbs: ['Stock', 'Stock reports', 'Food cost'] };
+  if (pathname === '/stock/reports/food-cost/targets') return { title: 'Target food cost %', crumbs: ['Stock', 'Stock reports', 'Food cost', 'Target %'] };
   if (pathname === '/stock/reports/cost-history') return { title: 'Average cost history', crumbs: ['Stock', 'Stock reports', 'Average cost history'] };
   // Mahir 4.1 F-6.
   if (pathname === '/stock/reorder') return { title: 'Reorder list', crumbs: ['Stock', 'Reorder list'] };
@@ -85,11 +100,22 @@ export function getBreadcrumb(pathname: string): Breadcrumb {
   if (pathname === '/admin/import') return { title: 'Data import', crumbs: ['Administration', 'Data import'] };
   // POS-2 (pos-2-contract 11.1).
   if (pathname === '/pos') return { title: 'Counter', crumbs: ['POS', 'Counter'] };
+  // Mahir 9.2 (mahir-9.2-halls-bookings-contract 8).
+  if (pathname === '/pos/floor') return { title: 'Hall abhi', crumbs: ['POS', 'Hall abhi'] };
+  if (pathname === '/pos/bookings') return { title: 'Bookings', crumbs: ['POS', 'Bookings'] };
+  if (/^\/pos\/bookings\/[^/]+$/.test(pathname)) {
+    const title = pathname.endsWith('/new') ? 'Nayi booking' : 'Booking badlein';
+    return { title, crumbs: ['POS', 'Bookings', title] };
+  }
   if (pathname === '/pos/days') return { title: 'Business days', crumbs: ['POS', 'Business days'] };
   // POS-3 (pos-3-contract 13.1).
   if (pathname === '/pos/shift') return { title: 'My shift', crumbs: ['POS', 'My shift'] };
   if (pathname === '/pos/shifts') return { title: 'Shifts', crumbs: ['POS', 'Shifts'] };
   if (pathname === '/pos/customers') return { title: 'Customers', crumbs: ['POS', 'Customers'] };
+  // Mahir 9.1 (mahir-9.1-complaints-reviews-contract 6).
+  if (pathname === '/pos/complaints') return { title: 'Shikayatein', crumbs: ['POS', 'Shikayatein'] };
+  if (pathname === '/pos/complaints/new') return { title: 'Nayi shikayat', crumbs: ['POS', 'Shikayatein', 'Nayi shikayat'] };
+  if (pathname === '/pos/reviews') return { title: 'Customer reviews', crumbs: ['POS', 'Reviews'] };
   if (pathname === '/pos/credit-approvals') return { title: 'Credit approvals', crumbs: ['POS', 'Credit approvals'] };
   // POS-5 (pos-5-contract 14.1).
   if (pathname === '/pos/approvals') return { title: 'Approvals', crumbs: ['POS', 'Approvals'] };
@@ -107,8 +133,15 @@ export function getBreadcrumb(pathname: string): Breadcrumb {
   if (pathname === '/pos/billing') return { title: 'Billing setup', crumbs: ['POS', 'Billing setup'] };
   // POS-4 (pos-4-contract 14.1).
   if (pathname === '/pos/riders') return { title: 'Riders', crumbs: ['POS', 'Riders'] };
+  if (pathname === '/pos/rider-hub') return { title: 'Rider hub', crumbs: ['POS', 'Rider hub'] };
   if (pathname === '/pos/delivery-setup') return { title: 'Delivery setup', crumbs: ['POS', 'Delivery setup'] };
   if (pathname === '/kds') return { title: 'Kitchen screens', crumbs: ['POS', 'Kitchen screens'] };
+  // Mahir 10.1 (mahir-10.1-ledger-core-contract 7).
+  if (pathname === '/accounts/entries') return { title: 'Hath se entry', crumbs: ['Accounting', 'Hath se entry'] };
+  if (pathname === '/accounts/ledger') return { title: 'Khata (ledger)', crumbs: ['Accounting', 'Khata (ledger)'] };
+  if (pathname === '/accounts/trial-balance') return { title: 'Trial balance', crumbs: ['Accounting', 'Trial balance'] };
+  if (pathname === '/accounts/chart') return { title: 'Khaton ki list', crumbs: ['Accounting', 'Khaton ki list'] };
+  if (pathname === '/accounts/years') return { title: 'Saal aur mahine', crumbs: ['Accounting', 'Saal aur mahine'] };
   const pos = posBreadcrumb(pathname);
   if (pos) return pos;
   if (pathname === '/notifications') return { title: 'Notifications', crumbs: ['Notifications'] };

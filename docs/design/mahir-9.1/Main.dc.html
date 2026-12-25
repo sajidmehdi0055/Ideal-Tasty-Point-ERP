@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="ur-Latn">
+<head>
+<meta charset="utf-8">
+<title>Shikayatein</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<style>
+body{margin:0}a{color:#3346d3}a:hover{color:#2a3bb8}
+.pg{font:14px/1.45 Inter,system-ui,sans-serif;color:#0f172a;background:#f6f7fb;padding:24px;box-sizing:border-box;min-height:740px}
+.pg *{box-sizing:border-box}
+.card{background:#fff;border:1px solid #e6e9f0;border-radius:10px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.btn{font:600 14px Inter,sans-serif;height:44px;padding:0 16px;border-radius:8px;border:1px solid #cfd5e0;background:#fff;color:#0f172a}
+.pri{background:#3346d3;border-color:#3346d3;color:#fff}
+.in{font:14px Inter,sans-serif;height:44px;padding:0 12px;border-radius:8px;border:1px solid #cfd5e0;background:#fff;color:#0f172a}
+.mut{color:#5f6b7e;font-size:13px}
+.chip{display:inline-block;padding:3px 9px;border-radius:99px;font-size:12px;font-weight:600;white-space:nowrap}
+.red{background:#fde8e8;color:#a31f25}.amb{background:#fff2dc;color:#8a4f00}.grn{background:#e3f6ec;color:#0a6b42}.blu{background:#eef2ff;color:#3346d3}.gry{background:#f1f3f8;color:#475569}
+.t{width:100%;border-collapse:separate;border-spacing:0;overflow:clip}
+.t th{font-size:12px;font-weight:600;color:#475569;text-align:left;padding:10px 12px;background:#fafbfd;border-bottom:1px solid #e6e9f0}
+.t td,.t tbody th{padding:12px;border-bottom:1px solid #e6e9f0;text-align:left;font-size:14px;background:transparent;color:#0f172a;vertical-align:top}
+.t tbody tr:last-child>*{border-bottom:0}
+</style>
+</helmet>
+<div class="pg">
+  <div class="row" style="justify-content: space-between; margin-bottom: 16px">
+    <div>
+      <div class="mut">POS › Shikayatein &nbsp;·&nbsp; namoona data</div>
+      <h1 style="margin: 2px 0 0; font-size: 24px; line-height: 1.2">Shikayatein</h1>
+    </div>
+    <div class="row"><button class="btn">CSV</button><button class="btn pri">+ Nayi shikayat</button></div>
+  </div>
+
+  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 16px">
+    <div class="card" style="padding: 14px 16px"><div class="mut">Khuli</div><div style="font-size: 24px; font-weight: 700">4</div></div>
+    <div class="card" style="padding: 14px 16px"><div class="mut">Kaam ho raha hai</div><div style="font-size: 24px; font-weight: 700">2</div></div>
+    <div class="card" style="padding: 14px 16px; background: #fde8e8; border-color: #f3c2c4"><div style="font-size: 13px; color: #a31f25">Waqt guzar gaya</div><div style="font-size: 24px; font-weight: 700; color: #a31f25">1</div></div>
+    <div class="card" style="padding: 14px 16px"><div class="mut">Hal ho gayi</div><div style="font-size: 24px; font-weight: 700">11</div></div>
+    <div class="card" style="padding: 14px 16px"><div class="mut">Band</div><div style="font-size: 24px; font-weight: 700">38</div></div>
+  </div>
+
+  <div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
+    <div class="card" style="flex: 999 1 640px; min-width: 0">
+      <div class="row" style="padding: 12px; border-bottom: 1px solid #e6e9f0">
+        <input class="in" aria-label="Talash" placeholder="Number, order, naam ya phone" style="flex: 1 1 200px; min-width: 0">
+        <select class="in" aria-label="Halat"><option>Sab halat</option><option>Khuli</option><option>Kaam ho raha hai</option><option>Hal ho gayi</option><option>Band</option><option>Mansookh</option></select>
+        <select class="in" aria-label="Qism"><option>Sab qismein</option></select>
+        <select class="in" aria-label="Zimmedar"><option>Sab staff</option></select>
+      </div>
+      <div style="overflow-x: auto">
+      <table class="t" style="min-width: 720px">
+        <thead><tr><th scope="col" style="width: 12%">Number</th><th scope="col" style="width: 20%">Customer</th><th scope="col" style="width: 28%">Shikayat</th><th scope="col" style="width: 12%">Ahmiyat</th><th scope="col" style="width: 16%">Halat</th><th scope="col" style="width: 12%">Kab tak</th></tr></thead>
+        <tbody>
+          <tr><th scope="row" style="background: #eef2ff">SH-0056</th><td style="background: #eef2ff"><strong>Customer A</strong><div class="mut">0300-0000001</div></td><td style="background: #eef2ff">Zinger ki jagah chicken burger aaya<div class="mut">Ghalat / kam item · Order 1042</div></td><td style="background: #eef2ff"><span class="chip red">Zyada</span></td><td style="background: #eef2ff"><span class="chip blu">Kaam ho raha hai</span></td><td style="background: #eef2ff">Aaj 9:00 PM</td></tr>
+          <tr><th scope="row">SH-0055</th><td><strong>Customer B</strong><div class="mut">0300-0000002</div></td><td>Order 50 minute dair se pohncha<div class="mut">Dair se delivery · Order 1031</div></td><td><span class="chip amb">Darmiyani</span></td><td><span class="chip red">Waqt guzar gaya</span></td><td>Aaj 6:00 PM</td></tr>
+          <tr><th scope="row">SH-0054</th><td><strong>Customer C</strong><div class="mut">0300-0000003</div></td><td>Fries thande thay<div class="mut">Khane ka mayar · Order 1018</div></td><td><span class="chip gry">Kam</span></td><td><span class="chip amb">Khuli</span></td><td>Kal 2:00 PM</td></tr>
+          <tr><th scope="row">SH-0053</th><td><strong>Customer D</strong><div class="mut">0300-0000004</div></td><td>Packing phati hui thi<div class="mut">Packing · Order 0997</div></td><td><span class="chip amb">Darmiyani</span></td><td><span class="chip grn">Hal ho gayi</span></td><td>—</td></tr>
+        </tbody>
+      </table>
+      </div>
+    </div>
+
+    <aside class="card" style="flex: 1 1 340px; min-width: 0; padding: 18px">
+      <div class="row" style="justify-content: space-between"><strong style="font-size: 16px">SH-0056</strong><span class="chip red">Zyada</span></div>
+      <h2 style="margin: 8px 0 4px; font-size: 16px; line-height: 1.35">Zinger ki jagah chicken burger aaya</h2>
+      <div class="mut">Customer A · 0300-0000001 · phone par batayi</div>
+      <div style="margin: 14px 0; padding: 12px; border-radius: 8px; background: #fafbfd; border: 1px solid #e6e9f0">
+        <div class="row" style="justify-content: space-between"><strong>Order 1042</strong><a href="#order">Order dekhein</a></div>
+        <div class="mut">Delivery · aaj 7:12 PM · 1 x Zinger burger</div>
+      </div>
+      <div class="mut" style="margin-bottom: 6px">Zimmedar: <strong style="color: #0f172a">Manager 1</strong></div>
+      <ol style="list-style: none; margin: 0 0 14px; padding: 0; display: flex; flex-direction: column; gap: 8px">
+        <li><strong>7:40 PM</strong> Cashier 1 ne darj ki</li>
+        <li><strong>7:46 PM</strong> Manager 1: "Customer ko call ki, burger dobara bhej rahe hain"</li>
+      </ol>
+      <label style="display: block; font-weight: 600; margin-bottom: 6px" for="jawab">Note likhein</label>
+      <textarea id="jawab" class="in" style="width: 100%; height: 72px; padding: 10px 12px; resize: vertical"></textarea>
+      <div class="row" style="margin-top: 12px"><button class="btn pri">Hal ho gayi</button><button class="btn">Note save</button></div>
+      <div class="mut" style="margin-top: 12px">Refund ya discount yahan se nahi hota. Woh order par, maujooda ijazat ke tareeqe se.</div>
+    </aside>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1360,"height":740}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

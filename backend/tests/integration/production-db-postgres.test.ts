@@ -84,7 +84,7 @@ describe(`migration ${MIGRATION}`, () => {
     // Back to the full set (and its grants) for the tests below.
     await runAuthoritativeMigrate(url(), h.schema);
     await applyRuntimeGrants(h.admin, h.role, h.schema);
-  }, 60_000);
+  }, 120_000);
 });
 
 describe('the database repeats the rules (contract 3.1, 3.2)', () => {

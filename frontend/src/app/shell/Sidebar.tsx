@@ -130,19 +130,22 @@ export function SidebarPanel({
           const listId = groupId(`sidebar-${variant}`, section.label);
           return (
             <div key={section.label}>
-              <button
-                type="button"
-                aria-expanded={open}
-                aria-controls={listId}
-                onClick={() => onToggleGroup(section.label)}
-                className={`flex w-full items-center justify-between rounded-control px-3 pb-1.5 pt-3.5 text-[11px] font-semibold uppercase tracking-wide text-sidebar-section hover:text-sidebar-text ${focusRing}`}
-              >
-                {section.label}
-                <ChevronDownIcon
-                  className={`h-3.5 w-3.5 transition-transform ${open ? '' : '-rotate-90'}`}
-                />
-              </button>
-              <ul id={listId} hidden={!open} className="flex flex-col gap-0.5">
+              {/* DASH-1: the entry above the sections has no heading. */}
+              {section.label === '' ? null : (
+                <button
+                  type="button"
+                  aria-expanded={open}
+                  aria-controls={listId}
+                  onClick={() => onToggleGroup(section.label)}
+                  className={`flex w-full items-center justify-between rounded-control px-3 pb-1.5 pt-3.5 text-[11px] font-semibold uppercase tracking-wide text-sidebar-section hover:text-sidebar-text ${focusRing}`}
+                >
+                  {section.label}
+                  <ChevronDownIcon
+                    className={`h-3.5 w-3.5 transition-transform ${open ? '' : '-rotate-90'}`}
+                  />
+                </button>
+              )}
+              <ul id={listId} hidden={!open} className={`flex flex-col gap-0.5 ${section.label === '' ? 'pt-1' : ''}`}>
                 {section.items.map((item, itemIndex) => {
                   const index = (offsets[sectionIndex] ?? 0) + itemIndex;
                   const Icon = item.icon;

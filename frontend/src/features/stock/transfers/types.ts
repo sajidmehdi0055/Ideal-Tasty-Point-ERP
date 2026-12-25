@@ -5,14 +5,22 @@ import type { StockTransferStatus } from '../types';
 
 export type { StockTransferStatus, StockTransferSummary } from '../types';
 
-/** `X-Transfer-Summary` (first page with `summary=true`): visible transfers per status, Kitchen scope applied. */
-export type StockTransferStatusCounts = Record<StockTransferStatus, number>;
+/**
+ * `X-Transfer-Summary` (first page with `summary=true`): visible transfers per status, Kitchen scope applied;
+ * Mahir 4.5 (issuance contract 4.1a) adds `received_today` (received with today's settlement, Asia/Karachi).
+ */
+export type StockTransferStatusCounts = Record<StockTransferStatus, number> & { received_today?: number };
 
 /** Server filters of `GET /api/inventory/transfers` (ADR-0021 batch 2). */
 export interface StockTransferListQuery {
   status?: StockTransferStatus;
   origin?: 'demand' | 'direct';
   search?: string;
+  /** Mahir 4.5 (issuance contract 4.1a): `YYYY-MM-DD`, on `created_at` (Asia/Karachi). */
+  from_location_id?: string;
+  to_location_id?: string;
+  date_from?: string;
+  date_to?: string;
   limit?: number;
   cursor?: string;
   summary?: boolean;
@@ -23,11 +31,53 @@ export const MAX_TRANSFER_LINES = 100;
 export const MAX_TRANSFER_REASON_CHARS = 500;
 
 /** SENT = in transit (backend README S-07); RECEIVED and CANCELLED are final. */
+/** Mahir 4.5 (issuance contract 4.1a, design Main): the screen words of the three statuses. */
 export const TRANSFER_STATUS_LABELS: Record<StockTransferStatus, string> = {
-  SENT: 'In transit',
-  RECEIVED: 'Received',
-  CANCELLED: 'Cancelled',
+  SENT: 'Raste mein',
+  RECEIVED: 'Mil gaya',
+  CANCELLED: 'Radd',
 };
+
+/** Filters of the two summary views (issuance contract 4.1b, 4.1c); the server defaults the days to today. */
+export interface TransferViewFilters {
+  status?: StockTransferStatus;
+  from_location_id?: string;
+  to_location_id?: string;
+  date_from?: string;
+  date_to?: string;
+  search?: string;
+}
+
+/** `GET /api/inventory/transfers/by-item` — figures from the server, base unit. */
+export interface TransferItemRow {
+  item_id: string;
+  item_code: string;
+  item_name: string;
+  base_uom: string;
+  from_location_id: string;
+  from_location_name: string;
+  to_location_id: string;
+  to_location_name: string;
+  sent_quantity: string;
+  received_quantity: string;
+  in_transit_quantity: string;
+  cancelled_quantity: string;
+}
+
+/** `GET /api/inventory/transfers/by-pair`. */
+export interface TransferPairRow {
+  from_location_id: string;
+  from_location_name: string;
+  to_location_id: string;
+  to_location_name: string;
+  transfer_count: number;
+  in_transit_count: number;
+  received_count: number;
+  cancelled_count: number;
+  in_transit_line_count: number;
+}
+
+export type TransferView = 'transfer' | 'item' | 'pair';
 
 export interface StockTransferLine {
   id: string;

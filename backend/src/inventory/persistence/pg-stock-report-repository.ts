@@ -12,6 +12,9 @@ import {
 import type {
   CostHistoryFilters, CostHistoryReportRow, CostHistoryUser, StockValueLine, StockValueQuery, StockValueSummary,
 } from '../domain/stock-reports.js';
+import type {
+  DailyMovementQuery, DailyMovementReport, DayMovementQuery, DayMovementRow,
+} from '../domain/stock-reports.js';
 import { COST_HISTORY_COLUMNS, COST_HISTORY_FROM } from './cost-history-sql.js';
 import { allowedLocationIds } from './kitchen-scope.js';
 import { recipesUsingItem } from './recipe-sql.js';
@@ -45,7 +48,7 @@ function inTransitSql(before: string, where: string): string {
  * exactly one column, so opening + every "in" − every "out" = closing; ADJUSTMENT and OPENING split by their sign.
  */
 const IN_RANGE = 'sm.created_at >= $2';
-const COLUMN_SQL: Record<Exclude<StockReportColumn, 'opening' | 'closing'>, string> = {
+export const COLUMN_SQL: Record<Exclude<StockReportColumn, 'opening' | 'closing'>, string> = {
   purchase: `sum(sm.quantity_delta) FILTER (WHERE ${IN_RANGE} AND sm.movement_type = 'RECEIPT')`,
   production: `sum(sm.quantity_delta) FILTER (WHERE ${IN_RANGE} AND sm.movement_type IN ('PRODUCTION_OUTPUT', 'PRODUCTION_REVERSAL'))`,
   transfer_in: `sum(sm.quantity_delta) FILTER (WHERE ${IN_RANGE} AND sm.movement_type = 'TRANSFER_IN')`,
@@ -82,6 +85,36 @@ const PRODUCTION_INPUT_TYPES = typeList(['PRODUCTION_INPUT', 'PRODUCTION_INPUT_R
 const USAGE_RANGE = 'sm.location_id = ANY($6::uuid[]) AND sm.created_at >= $2 AND sm.created_at < $3';
 
 interface UsageDbRow { rows: (Omit<IngredientUsageRow, 'dishes'> & { dishes: IngredientUsageRow['dishes'] | null })[] | null; no_recipe: number }
+
+/** Mahir 6.3: the columns between opening and closing, in the 6.2 order. */
+const MOVE_COLUMNS = STOCK_REPORT_COLUMNS.filter(c => c !== 'opening' && c !== 'closing') as Exclude<StockReportColumn, 'opening' | 'closing'>[];
+/** The first instant after the calendar day `day` (a SQL date expression), Asia/Karachi. */
+const dayEndSql = (day: string) => `((${day} + 1)::timestamp AT TIME ZONE 'Asia/Karachi')`;
+/** 6.2 D-3 / 6.3 M-2: summed over several locations (`netting`, a SQL boolean) transfers between them cancel out. */
+const nettedTransfersSql = (netting: string, row: string) =>
+  `CASE WHEN ${netting} THEN greatest(${row}.transfer_in - ${row}.transfer_out, 0) ELSE ${row}.transfer_in END AS transfer_in,
+   CASE WHEN ${netting} THEN greatest(${row}.transfer_out - ${row}.transfer_in, 0) ELSE ${row}.transfer_out END AS transfer_out`;
+/** Every column of a row as numeric(18,6) text, the 6.2 shape. */
+const quantityJsonSql = (row: string) =>
+  `json_build_object(${STOCK_REPORT_COLUMNS.map(c => `'${c}', ${row}.${c}::numeric(18,6)::text`).join(', ')})`;
+/**
+ * 6.3 (contract 3.3): `locs` = the branch's locations the caller asked for and may see; `since` = the last built
+ * snapshot day `b` before the day `firstDay` and the instant after it (-infinity when there is none). Opening =
+ * snapshot closing at `b` + the ledger rows from `since.at` on: always the ledger's answer, the snapshot only skips history.
+ */
+const snapshotBaseSql = (branch: string, location: string, scope: string, firstDay: string) =>
+  `locs AS (
+     SELECT l.id FROM stock_location l
+     WHERE l.branch_id = ${branch} AND (${location}::uuid IS NULL OR l.id = ${location}) AND (${scope}::uuid[] IS NULL OR l.id = ANY(${scope}::uuid[]))
+   ), since AS (
+     SELECT m.b, CASE WHEN m.b IS NULL THEN '-infinity'::timestamptz ELSE ${dayEndSql('m.b')} END AS at
+     FROM (SELECT max(d.business_day) AS b FROM stock_snapshot_day d WHERE d.branch_id = ${branch} AND d.business_day < ${firstDay}::date) m
+   )`;
+
+interface DailyMovementDbRow {
+  period_start: string; period_end: string; state: 'CLOSED' | 'TODAY'; q: Record<StockReportColumn, string>;
+  unit_cost: string | null; cost_source: 'AVERAGE' | 'DEFAULT' | null; closing_value: string | null;
+}
 
 interface StockReportDbRow {
   item_id: string; item_code: string; item_name: string; category_name: string | null; base_uom: string; location_id: string | null;
@@ -420,6 +453,127 @@ export class PgStockReportRepository {
         };
       }),
     };
+  }
+
+  /** 6.3 (contract 3.2): brings the branch's day-end snapshot up to date (at most 7 new days); no figures come back. */
+  async refreshSnapshot(branchId: string, maxDays = 7): Promise<{ built_through: string | null; built_days: number; rebuilt_from: string | null }> {
+    const result = await readerFor(this.pool).query<{ built_through: string | null; built_days: number; rebuilt_from: string | null }>(
+      `SELECT to_char(built_through, 'YYYY-MM-DD') AS built_through, built_days, to_char(rebuilt_from, 'YYYY-MM-DD') AS rebuilt_from
+       FROM inventory_stock_snapshot_refresh($1, $2)`,
+      [branchId, maxDays],
+    );
+    return result.rows[0]!;
+  }
+
+  /**
+   * Mahir 6.3 item view (M-1..M-5): one item, one row per day (or per week from Monday / calendar month, cut at the range
+   * ends) of `query.date_from` .. `query.date_to`; `today` marks the open day. 404 for an item or location the caller cannot see.
+   */
+  async dailyMovement(query: DailyMovementQuery, from: Date, to: Date, today: string, auth: AuthContext): Promise<Omit<DailyMovementReport, 'date_from' | 'date_to' | 'group' | 'location_id'>> {
+    const scope = await this.scope(auth, query.location_id);
+    const db = readerFor(this.pool);
+    const item = (await db.query<DailyMovementReport['item']>(
+      `SELECT im.id, im.item_code, im.item_name, um.name AS base_uom FROM item_master im JOIN uom_master um ON um.id = im.base_uom_id
+       WHERE im.id = $1 AND im.branch_id = $2`, [query.item_id, auth.branchId])).rows[0];
+    if (!item) throw new AppError(404, 'ITEM_NOT_FOUND', 'Stock item not found');
+    await this.refreshSnapshot(auth.branchId);
+    const result = await db.query<DailyMovementDbRow>(
+      `WITH ${snapshotBaseSql('$1', '$5', '$6', '$7')}, opening AS (
+         SELECT COALESCE((SELECT sum(s.closing) FROM stock_day_snapshot s, since
+                          WHERE s.business_day = since.b AND s.item_id = $4 AND s.location_id IN (SELECT id FROM locs)), 0)
+              + COALESCE((SELECT sum(sm.quantity_delta) FROM stock_movement sm, since
+                          WHERE sm.item_id = $4 AND sm.location_id IN (SELECT id FROM locs) AND sm.created_at >= since.at AND sm.created_at < $2), 0) AS quantity
+       ), moves AS (
+         SELECT (sm.created_at AT TIME ZONE 'Asia/Karachi')::date AS d,
+                ${MOVE_COLUMNS.map(c => `COALESCE(${COLUMN_SQL[c]}, 0) AS ${c}`).join(',\n                ')},
+                sum(sm.quantity_delta) AS delta
+         FROM stock_movement sm
+         WHERE sm.item_id = $4 AND sm.location_id IN (SELECT id FROM locs) AND sm.created_at >= $2 AND sm.created_at < $3
+         GROUP BY 1
+       ), days AS (
+         SELECT g.d::date AS d, ${MOVE_COLUMNS.map(c => `COALESCE(m.${c}, 0) AS ${c}`).join(', ')}, COALESCE(m.delta, 0) AS delta,
+                (SELECT quantity FROM opening) + sum(COALESCE(m.delta, 0)) OVER (ORDER BY g.d) AS closing
+         FROM generate_series($7::date, $8::date, interval '1 day') AS g(d) LEFT JOIN moves m ON m.d = g.d::date
+       ), periods AS (
+         SELECT greatest(CASE $9::text WHEN 'WEEK' THEN date_trunc('week', d::timestamp)::date WHEN 'MONTH' THEN date_trunc('month', d::timestamp)::date
+                         ELSE d END, $7::date) AS period_start,
+                max(d) AS period_end, ${MOVE_COLUMNS.map(c => `sum(${c}) AS ${c}`).join(', ')},
+                (array_agg(closing - delta ORDER BY d))[1] AS opening, (array_agg(closing ORDER BY d DESC))[1] AS closing
+         FROM days GROUP BY 1
+       ), netted AS (
+         SELECT p.period_start, p.period_end, p.opening, p.purchase, p.production, p.adjust_in, p.purchase_return, p.production_used, p.sold, p.wasted,
+                p.adjust_out, p.closing, ${nettedTransfersSql('$10::boolean', 'p')}
+         FROM periods p
+       )
+       SELECT to_char(n.period_start, 'YYYY-MM-DD') AS period_start, to_char(n.period_end, 'YYYY-MM-DD') AS period_end,
+              CASE WHEN n.period_end >= $11::date THEN 'TODAY' ELSE 'CLOSED' END AS state, ${quantityJsonSql('n')} AS q,
+              r.unit_cost::text AS unit_cost, r.cost_source,
+              CASE WHEN r.unit_cost IS NOT NULL THEN round(n.closing * r.unit_cost, 2)::numeric(20,2)::text END AS closing_value
+       FROM netted n CROSS JOIN LATERAL (
+         SELECT COALESCE(a.avg_cost, im.default_price) AS unit_cost,
+                CASE WHEN a.avg_cost IS NOT NULL THEN 'AVERAGE' WHEN im.default_price IS NOT NULL THEN 'DEFAULT' END AS cost_source
+         FROM item_master im CROSS JOIN LATERAL (SELECT ${averageAtSql(dayEndSql('n.period_end'))} AS avg_cost) a
+         WHERE im.id = $4
+       ) r
+       ORDER BY n.period_start`,
+      [auth.branchId, from, to, query.item_id, query.location_id ?? null, scope, query.date_from, query.date_to, query.group ?? 'DAY',
+        query.location_id === undefined, today],
+    );
+    return {
+      item,
+      rows: result.rows.map(row => ({
+        period_start: row.period_start, period_end: row.period_end, state: row.state, quantity: row.q, unit_cost: row.unit_cost,
+        cost_source: row.cost_source, closing_value: row.closing_value,
+      })),
+    };
+  }
+
+  /**
+   * Mahir 6.3 day view (M-6, Q-C): one day, every item of the filters with an entry that day or a non-zero opening or
+   * closing, summed over the location or the caller's locations. `max` + 1 rows are read at most.
+   */
+  async dayMovement(query: DayMovementQuery, from: Date, to: Date, max: number, auth: AuthContext): Promise<DayMovementRow[]> {
+    const scope = await this.scope(auth, query.location_id);
+    await this.refreshSnapshot(auth.branchId);
+    const result = await readerFor(this.pool).query<Omit<DayMovementRow, 'quantity'> & { q: Record<StockReportColumn, string> }>(
+      `WITH items AS (
+         SELECT im.id, im.item_code, im.item_name, cat.name AS category_name, um.name AS base_uom, im.default_price, ${averageAtSql('$3')} AS avg_cost
+         FROM item_master im JOIN uom_master um ON um.id = im.base_uom_id LEFT JOIN item_category cat ON cat.id = im.category_id
+         WHERE im.branch_id = $1 AND ($4::text IS NULL OR im.item_name ILIKE $4 OR im.item_code ILIKE $4) AND ($5::uuid IS NULL OR im.category_id = $5)
+       ), ${snapshotBaseSql('$1', '$6', '$7', '$8')}, opening AS (
+         SELECT o.item_id, sum(o.quantity) AS quantity FROM (
+           SELECT s.item_id, s.closing AS quantity FROM stock_day_snapshot s, since
+           WHERE s.business_day = since.b AND s.location_id IN (SELECT id FROM locs) AND s.item_id IN (SELECT id FROM items)
+           UNION ALL
+           SELECT sm.item_id, sm.quantity_delta FROM stock_movement sm, since
+           WHERE sm.location_id IN (SELECT id FROM locs) AND sm.item_id IN (SELECT id FROM items) AND sm.created_at >= since.at AND sm.created_at < $2
+         ) o GROUP BY o.item_id
+       ), moves AS (
+         SELECT sm.item_id, ${MOVE_COLUMNS.map(c => `COALESCE(${COLUMN_SQL[c]}, 0) AS ${c}`).join(',\n                ')},
+                sum(sm.quantity_delta) AS delta, count(*) AS entries
+         FROM stock_movement sm
+         WHERE sm.created_at >= $2 AND sm.created_at < $3 AND sm.location_id IN (SELECT id FROM locs) AND sm.item_id IN (SELECT id FROM items)
+         GROUP BY sm.item_id
+       ), joined AS (
+         SELECT COALESCE(o.item_id, m.item_id) AS item_id, COALESCE(o.quantity, 0) AS opening,
+                ${MOVE_COLUMNS.map(c => `COALESCE(m.${c}, 0) AS ${c}`).join(', ')},
+                COALESCE(o.quantity, 0) + COALESCE(m.delta, 0) AS closing, COALESCE(m.entries, 0) AS entries
+         FROM opening o FULL JOIN moves m ON m.item_id = o.item_id
+       ), netted AS (
+         SELECT j.item_id, j.opening, j.purchase, j.production, j.adjust_in, j.purchase_return, j.production_used, j.sold, j.wasted, j.adjust_out,
+                j.closing, ${nettedTransfersSql('$10::boolean', 'j')}
+         FROM joined j WHERE j.entries > 0 OR j.opening <> 0 OR j.closing <> 0
+       )
+       SELECT i.id AS item_id, i.item_code, i.item_name, i.category_name, i.base_uom, ${quantityJsonSql('n')} AS q,
+              COALESCE(i.avg_cost, i.default_price)::text AS unit_cost,
+              CASE WHEN i.avg_cost IS NOT NULL THEN 'AVERAGE' WHEN i.default_price IS NOT NULL THEN 'DEFAULT' END AS cost_source,
+              round(n.closing * COALESCE(i.avg_cost, i.default_price), 2)::numeric(20,2)::text AS closing_value
+       FROM netted n JOIN items i ON i.id = n.item_id
+       ORDER BY lower(i.item_name), i.item_code LIMIT $9`,
+      [auth.branchId, from, to, query.search === undefined ? null : likePattern(query.search), query.category_id ?? null, query.location_id ?? null,
+        scope, query.day, max + 1, query.location_id === undefined],
+    );
+    return result.rows.map(({ q, ...row }) => ({ ...row, quantity: q }));
   }
 
   private async purchaseParams(query: PurchaseReportQuery, auth: AuthContext): Promise<unknown[]> {

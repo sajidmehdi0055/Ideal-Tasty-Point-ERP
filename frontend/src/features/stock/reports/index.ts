@@ -4,4 +4,7 @@ export { CostHistoryPage } from './CostHistoryPage';
 export { StockReportPage } from './StockReportPage';
 export { IngredientUsagePage } from './IngredientUsagePage';
 export { WhereUsedPage } from './WhereUsedPage';
+export { DailyMovementPage, DayMovementPage } from './DailyMovementPage';
 export { PurchaseReportsPage } from './PurchaseReportsPage';
+export { FoodCostPage } from './FoodCostPage';
+export { FoodCostTargetsPage } from './FoodCostTargetsPage';

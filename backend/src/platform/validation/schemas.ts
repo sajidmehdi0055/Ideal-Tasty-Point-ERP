@@ -28,3 +28,7 @@ export function positiveDecimalSchema(label: string) {
     .regex(/^\d{1,12}(\.\d{1,6})?$/, `${label} must be a plain decimal string, e.g. "10" or "10.5"`)
     .refine(value => Number(value) > 0, `${label} must be greater than 0`);
 }
+
+/** Rupees: up to 12 digits and 2 decimals (below 1e12), "0" allowed (moved unchanged from inventory/domain/purchase-bill.ts). */
+export const rupees = (field: string) => z.string()
+  .regex(/^[0-9]{1,12}(\.[0-9]{1,2})?$/, `${field} must be an amount in rupees such as "150" or "150.50" (up to 2 decimals)`);

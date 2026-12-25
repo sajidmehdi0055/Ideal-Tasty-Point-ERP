@@ -1,7 +1,7 @@
 import type { AuthContext } from '../../auth/context.js';
 import type { Page } from '../domain/paging.js';
 import type {
-  MovementListQuery, NegativeStockBalance, OpeningStockInput, SavedStockMovement, StockAdjustmentInput, StockBalance,
+  MovementListQuery, NegativeStockBalance, OpeningStockInput, SavedStockAdjustment, SavedStockMovement, StockAdjustmentInput, StockBalance,
   StockMovementListRow, StockQuery,
 } from '../domain/stock.js';
 
@@ -22,9 +22,11 @@ export interface StockRepository {
    * OPENING_REQUIRED) when no opening or receipt exists yet for the item+location,
    * and AppError(409, NEGATIVE_BALANCE) when a negative adjustment would end
    * below zero (or lower a balance that is already below zero, ADR-0018).
-   * A positive adjustment has the same Q-046 rule as createOpening (403).
+   * Mahir 4.6: writes a one-line stock adjustment document at once (reason "Doosri wajah", note = the free text) and
+   * answers its id and number too; AppError(403, ADJUSTMENT_DECIDER_NOT_MANAGER) unless the caller's user row is an
+   * Owner or Manager (D-4).
    */
-  createAdjustment(input: StockAdjustmentInput, auth: AuthContext): Promise<SavedStockMovement | null>;
+  createAdjustment(input: StockAdjustmentInput, auth: AuthContext): Promise<SavedStockAdjustment | null>;
   /** Branch-scoped current balances (sum of movements), optionally filtered. */
   listBalances(query: StockQuery, auth: AuthContext): Promise<StockBalance[]>;
   /** ADR-0018 D-03: branch-scoped item + location pairs below zero, oldest first. */

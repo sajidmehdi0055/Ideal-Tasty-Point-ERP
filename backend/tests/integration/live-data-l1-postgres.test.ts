@@ -28,6 +28,8 @@ import { appendDataChanges } from '../../src/platform/outbox/data-change-writer.
 import { markRecordLocked } from '../../src/platform/outbox/record-locks.js';
 import { applyRuntimeGrants } from './helpers/runtime-grants.js';
 import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeMigrateDownTo } from './helpers/migrate-cli.js';
+import { removeClosingRowsForDownTest } from './helpers/notification-rows.js';
+import { countErrorReasons } from './helpers/count-reasons.js';
 
 const connectionString = process.env.TEST_DATABASE_URL;
 if (!connectionString) throw new Error('TEST_DATABASE_URL is required for real PostgreSQL integration tests');
@@ -290,7 +292,10 @@ describe('Live data L1: transfers and demands (real PostgreSQL)', () => {
       expect(Object.keys(listRow).sort()).toEqual(Object.keys((await change('REQUISITION', d1.id)).fields).sort());
       const tList = (await call('Owner', 'GET', `/api/inventory/transfers?limit=50`)).json();
       const tRow = (tList.rows ?? tList).find((r: { id: string }) => r.id === directSent.id);
-      expect(tRow).toEqual((await change('TRANSFER', directSent.id)).fields);
+      // Mahir 4.5: the list row also has created_by_name, status_reason and settled_at, which are not live fields (no reason in events).
+      const { created_by_name: _by, status_reason: _reason, settled_at: _settled, ...tLive } = tRow;
+      expect([_by, _reason, typeof _settled]).toEqual(['Keeper', null, 'string']);
+      expect(tLive).toEqual((await change('TRANSFER', directSent.id)).fields);
     });
 
     it('fields never carry a balance, price or reason (strict schemas); only STOCK_POSITION has a balance, for stock.view', async () => {
@@ -379,7 +384,7 @@ describe('Live data L1: transfers and demands (real PostgreSQL)', () => {
       const finalC = (await counts.start({ location_id: place.store, item_ids: [item.id] }, users.Keeper!.ctx))!;
       await counts.saveEntries(finalC.id, { entries: [{ line_id: finalC.lines[0]!.id, counted_quantity: '999' }] }, users.Keeper!.ctx);
       await counts.submit(finalC.id, users.Keeper!.ctx);
-      await counts.finalise(finalC.id, { round: 1 }, users.Manager!.ctx);
+      await counts.finalise(finalC.id, { round: 1, ...(await countErrorReasons(admin, finalC.id)) }, users.Manager!.ctx);
       const countingC = (await counts.start({ location_id: place.store, item_ids: [item.id] }, users.Keeper!.ctx))!;
       ids = { sentT: sentT.id, receivedT: receivedT.id, cancelledT: cancelledT.id, openD: openD.id, cancelledD: cancelledD.id,
         cancelledC, finalC: finalC.id, countingC: countingC.id };
@@ -608,6 +613,8 @@ describe('Live data L1: transfers and demands (real PostgreSQL)', () => {
   describe('migration proof', () => {
     it('re-run is a no-op; Down refuses while live data exists; clean Down when empty, then Up again', async () => {
       expect((await runAuthoritativeMigrate(connectionString, schema)).stdout).toMatch(/No migrations to run/);
+      // Mahir 4.7 (newer) refuses its Down while typed counts exist; its history goes first so L1's own Down is tested.
+      await removeClosingRowsForDownTest(admin);
       await runAuthoritativeMigrateDownTo(connectionString, schema, L1_MIGRATION);
       await expect(runAuthoritativeMigrateDown(connectionString, schema)).rejects.toThrow(/live data refused/);
       expect(Number((await admin.query('SELECT count(*) FROM pgmigrations WHERE name = $1', [L1_MIGRATION])).rows[0].count)).toBe(1);

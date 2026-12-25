@@ -33,7 +33,7 @@ const nobody: AuthContext = { userId: 'nobody-1', role: 'STORE_KEEPER', branchId
 
 const record: StockCountRecord = {
   id: COUNT_ID, count_number: 'CNT-000007', branch_id: 'branch-1', location_id: LOCATION_ID, location_name: 'Main Store',
-  scope: 'ALL', status: 'SUBMITTED', round: 2, status_reason: null, recount_reason: 'Count rice again', note: null,
+  scope: 'ALL', status: 'SUBMITTED', round: 2, count_type: 'DAILY', business_date: '2026-12-10', status_reason: null, recount_reason: 'Count rice again', note: null,
   started_by: 'keeper-1', started_by_name: 'Asad', submitted_by: 'keeper-1', submitted_by_name: 'Asad', submitted_at: '2026-12-10T05:20:00.000Z',
   finalised_by: null, finalised_by_name: null, finalised_at: null, created_at: '2026-12-10T05:00:00.000Z', updated_at: '2026-12-10T05:20:00.000Z', live_version: '4',
   lines: [{
@@ -41,6 +41,8 @@ const record: StockCountRecord = {
     counted_quantity: '48.000000', counted_at: '2026-12-10T05:12:40.000Z', counted_by: 'keeper-1', counted_by_name: 'Asad', note: null,
     recount_round: 2, book_at_count: '50.000000', book_now: '40.000000', moved_since_count: '-10.000000', movements_since_count: 1,
     difference_quantity: '-2.000000', balance_after_finalise: '38.000000', adjustment_blocked: false, incoming_transfers_pending: 0, result: null,
+    reason: { id: 'e5e5e5e5-5555-4555-8555-555555555555', name: 'Ginti ki ghalti', note: null }, unit_cost: '50.000000', difference_value: '-100.00',
+    value_estimated: true, adjusted_since_count: false,
   }],
 };
 
@@ -60,6 +62,13 @@ function setup(auth: AuthContext | null) {
     cancel: vi.fn<StockCountRepository['cancel']>().mockResolvedValue(record),
     movementsSince: vi.fn<StockCountRepository['movementsSince']>().mockResolvedValue([]),
     pendingTransfersIn: vi.fn<StockCountRepository['pendingTransfersIn']>().mockResolvedValue([]),
+    setReasons: vi.fn<StockCountRepository['setReasons']>().mockResolvedValue(record),
+    listReasons: vi.fn<StockCountRepository['listReasons']>().mockResolvedValue([]),
+    createReason: vi.fn<StockCountRepository['createReason']>(),
+    updateReason: vi.fn<StockCountRepository['updateReason']>(),
+    dailyList: vi.fn<StockCountRepository['dailyList']>().mockResolvedValue([]),
+    updateDailyList: vi.fn<StockCountRepository['updateDailyList']>().mockResolvedValue([]),
+    closingDay: vi.fn<StockCountRepository['closingDay']>(),
   } satisfies StockCountRepository;
   const stock = {
     createOpening: vi.fn(), listBalances: vi.fn(), listMovements: vi.fn(), listNegativeBalances: vi.fn(),
@@ -180,7 +189,7 @@ describe('stock count routes: input', () => {
   it('start: without item_ids = ALL, with = SELECTED (lower-cased ids); duplicates and bad ids refused', async () => {
     const { app, counts } = setup(keeper);
     await app.inject({ method: 'POST', url: '/api/inventory/counts', payload: { location_id: LOCATION_ID.toUpperCase(), item_ids: [ITEM_ID.toUpperCase()], note: '  Month end ' } });
-    expect(counts.start).toHaveBeenCalledWith({ location_id: LOCATION_ID, item_ids: [ITEM_ID], note: 'Month end' }, keeper);
+    expect(counts.start).toHaveBeenCalledWith({ location_id: LOCATION_ID, item_ids: [ITEM_ID], note: 'Month end', count_type: 'SURPRISE' }, keeper);
     for (const payload of [{ location_id: LOCATION_ID, item_ids: [ITEM_ID, ITEM_ID] }, { location_id: LOCATION_ID, item_ids: [] },
       { location_id: 'nope' }, { location_id: LOCATION_ID, scope: 'ALL' }]) {
       const response = await app.inject({ method: 'POST', url: '/api/inventory/counts', payload });

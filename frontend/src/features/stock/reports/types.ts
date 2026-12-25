@@ -292,3 +292,135 @@ export type PurchaseReport = { date_from: string; date_to: string } & (
   | { view: 'SUPPLIER'; rows: PurchaseSupplierRow[]; totals: PurchaseTotals }
   | { view: 'DATE'; rows: PurchaseDayRow[]; totals: PurchaseDayFigures & { returns: number } }
 );
+
+/** Mahir 6.3 (docs/engineering/mahir-6.3-daily-movement-contract.md 4). */
+export type DailyMovementGroup = 'DAY' | 'WEEK' | 'MONTH';
+export type DayState = 'CLOSED' | 'TODAY';
+
+export interface DailyMovementFilters {
+  item_id: string;
+  location_id?: string | undefined;
+  date_from: string;
+  date_to: string;
+  group?: DailyMovementGroup | undefined;
+}
+
+export interface DailyMovementRow {
+  period_start: string;
+  period_end: string;
+  state: DayState;
+  quantity: Record<StockReportColumn, string>;
+  unit_cost: string | null;
+  cost_source: 'AVERAGE' | 'DEFAULT' | null;
+  closing_value: string | null;
+}
+
+export interface DailyMovementReport {
+  item: { id: string; item_code: string; item_name: string; base_uom: string };
+  location_id: string | null;
+  date_from: string;
+  date_to: string;
+  group: DailyMovementGroup;
+  rows: DailyMovementRow[];
+}
+
+export interface DayMovementFilters {
+  day: string;
+  location_id?: string | undefined;
+  category_id?: string | undefined;
+  search?: string | undefined;
+}
+
+export interface DayMovementRow {
+  item_id: string;
+  item_code: string;
+  item_name: string;
+  category_name: string | null;
+  base_uom: string;
+  quantity: Record<StockReportColumn, string>;
+  unit_cost: string | null;
+  cost_source: 'AVERAGE' | 'DEFAULT' | null;
+  closing_value: string | null;
+}
+
+export interface DayMovementReport {
+  day: string;
+  location_id: string | null;
+  state: DayState;
+  rows: DayMovementRow[];
+  totals: { closing_value: string; no_rate_rows: number };
+}
+
+/** Mahir 6.5 Food cost (docs/engineering/mahir-6.5-food-cost-contract.md 6). Rs, rates and % are text from the server. */
+export type FoodCostPriceType = 'DINE_IN' | 'DELIVERY' | 'TAKEAWAY';
+export type FoodCostState = 'NO_RECIPE' | 'NO_RATE' | 'NO_PRICE' | 'NO_TARGET' | 'ABOVE' | 'OK';
+
+export interface FoodCostFilters {
+  price_type: FoodCostPriceType;
+  department_id?: string | undefined;
+  category_id?: string | undefined;
+  search?: string | undefined;
+  show?: 'ABOVE' | 'NO_RECIPE' | undefined;
+  with_ingredients?: 'true' | undefined;
+}
+
+export interface FoodCostIngredient {
+  item_id: string;
+  item_name: string;
+  base_uom: string;
+  is_batch: boolean;
+  quantity: string;
+  rate: string | null;
+  rate_source: 'BATCH_RECIPE' | 'AVERAGE' | 'DEFAULT' | null;
+  line_cost: string | null;
+  /** Only with purchase.view; `last_is_fallback`: never purchased, today's rate used. */
+  last_rate?: string | null;
+  last_line_cost?: string | null;
+  last_is_fallback?: boolean;
+}
+
+export interface FoodCostRow {
+  menu_item_size_id: string;
+  item_code: string | null;
+  item_name: string;
+  size_name: string;
+  /** No other size of this dish is on the menu (the server looks at the whole menu, not at the filtered rows). */
+  only_size: boolean;
+  category_name: string | null;
+  department_id: string;
+  department_name: string;
+  price: string;
+  recipe_cost: string | null;
+  food_cost_pct: string | null;
+  target_pct: string | null;
+  margin: string | null;
+  state: FoodCostState;
+  lines_without_rate: number;
+  /** Only with purchase.view. */
+  last_cost?: string | null;
+  ingredients?: FoodCostIngredient[];
+}
+
+export interface FoodCostReport {
+  price_type: FoodCostPriceType;
+  rows: FoodCostRow[];
+  summary: { items: number; average_pct: string | null; averaged: number; above: number; no_recipe: number; no_rate: number };
+}
+
+export interface FoodCostTargetRow {
+  department_id: string;
+  department_name: string;
+  target_pct: string | null;
+  items: number;
+}
+
+export interface FoodCostTargets {
+  can_edit: boolean;
+  rows: FoodCostTargetRow[];
+}
+
+export interface FoodCostTargetChange {
+  department_id: string;
+  target_pct: string | null;
+  expected_pct: string | null;
+}

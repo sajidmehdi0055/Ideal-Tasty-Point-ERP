@@ -17,6 +17,7 @@ import { PgPurchaseOrderRepository } from './inventory/persistence/pg-purchase-o
 import { PgPurchaseDemandRepository } from './inventory/persistence/pg-purchase-demand-repository.js';
 import { PgPurchaseReturnRepository } from './inventory/persistence/pg-purchase-return-repository.js';
 import { PgSupplierLedgerRepository } from './inventory/persistence/pg-supplier-ledger-repository.js';
+import { PgAccountsRepository } from './accounts/persistence/pg-accounts-repository.js';
 import { PgSupplierPriceRepository } from './inventory/persistence/pg-supplier-price-repository.js';
 import { PgRepeatOrderRepository } from './inventory/persistence/pg-repeat-order-repository.js';
 import { PgStockTransferRepository } from './inventory/persistence/pg-stock-transfer-repository.js';
@@ -24,6 +25,7 @@ import { PgRequisitionRepository } from './inventory/persistence/pg-requisition-
 import { PgRecipeRepository } from './inventory/persistence/pg-recipe-repository.js';
 import { PgProductionRepository } from './inventory/persistence/pg-production-repository.js';
 import { PgWastageRepository } from './inventory/persistence/pg-wastage-repository.js';
+import { PgStockAdjustmentRepository } from './inventory/persistence/pg-stock-adjustment-repository.js';
 import { PgInventorySettingsRepository } from './inventory/persistence/pg-inventory-settings-repository.js';
 import { IdentityConfigError, loadIdentityConfig, type IdentityConfig } from './identity/config.js';
 import { loadPushConfig, PushConfigError, type PushConfig } from './notifications/push/config.js';
@@ -37,6 +39,8 @@ import { PgPosPaymentRepository } from './pos/persistence/pg-pos-payment-reposit
 import { PgPosRiderRepository } from './pos/persistence/pg-pos-rider-repository.js';
 import { PgPosDraftRepository } from './pos/persistence/pg-pos-draft-repository.js';
 import { PgPosApprovalRepository } from './pos/persistence/pg-pos-approval-repository.js';
+import { PgPosFeedbackRepository } from './pos/persistence/pg-pos-feedback-repository.js';
+import { PgPosBookingRepository } from './pos/persistence/pg-pos-booking-repository.js';
 import { QUICK_LOGIN_FLAG, QuickLoginConfigError, resolveQuickLogin } from './identity/quick-login.js';
 import { DEMO_DATABASE_NAME } from './data-import/demo-load.js';
 import { PgPurchaseBillRepository } from './inventory/persistence/pg-purchase-bill-repository.js';
@@ -125,6 +129,7 @@ const app = buildApp({
   supplierLedgerRepository: new PgSupplierLedgerRepository(pool),
   supplierPriceRepository: new PgSupplierPriceRepository(pool),
   repeatOrderRepository: new PgRepeatOrderRepository(pool),
+  accountsRepository: new PgAccountsRepository(pool),
   stockTransferRepository: new PgStockTransferRepository(pool),
   requisitionRepository: new PgRequisitionRepository(pool),
   importRepository: new PgImportRepository(pool),
@@ -132,6 +137,7 @@ const app = buildApp({
   recipeRepository: new PgRecipeRepository(pool),
   productionRepository: new PgProductionRepository(pool),
   wastageRepository: new PgWastageRepository(pool),
+  stockAdjustmentRepository: new PgStockAdjustmentRepository(pool),
   inventorySettingsRepository: new PgInventorySettingsRepository(pool),
   posRepository: new PgPosRepository(pool),
   posOrderRepository: new PgPosOrderRepository(pool),
@@ -139,6 +145,8 @@ const app = buildApp({
   posRiderRepository: new PgPosRiderRepository(pool),
   posDraftRepository: new PgPosDraftRepository(pool),
   posApprovalRepository: new PgPosApprovalRepository(pool),
+  posFeedbackRepository: new PgPosFeedbackRepository(pool),
+  posBookingRepository: new PgPosBookingRepository(pool),
   identity: { repository: identityRepository, config: identityConfig, quickTestLogin },
   health: { pool },
   ...(env.FRONTEND_DIST ? { frontendDist: env.FRONTEND_DIST } : {}),

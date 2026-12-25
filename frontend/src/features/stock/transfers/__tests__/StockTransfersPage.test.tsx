@@ -30,6 +30,10 @@ function summary(id: string, number: string, status: StockTransferSummary['statu
     line_count: lines,
     created_at: T,
     updated_at: status === 'SENT' ? T : '2026-12-08T10:05:00Z',
+    // Mahir 4.5 (issuance contract 4.1a).
+    created_by_name: 'Asad Ali',
+    status_reason: status === 'CANCELLED' ? 'Ghalat department' : null,
+    settled_at: status === 'SENT' ? null : '2026-12-08T10:05:00Z',
   };
 }
 
@@ -118,7 +122,7 @@ function serveTransfers(all: StockTransferSummary[]) {
             text.toLowerCase().includes(term),
           )),
     );
-    const counts = { SENT: 0, RECEIVED: 0, CANCELLED: 0 };
+    const counts = { SENT: 0, RECEIVED: 0, CANCELLED: 0, received_today: 1 };
     for (const entry of all) counts[entry.status] += 1;
     return { rows, nextCursor: null, counts: query.summary ? counts : null };
   });
@@ -166,18 +170,17 @@ describe('Stock Transfers (Phase 2F, ADR-0011)', () => {
     renderPage(VIEW_ONLY);
     const table = await screen.findByRole('table', { name: 'Stock transfers' });
     expect(within(table).getByTestId('transfer-row-trf-3')).toHaveTextContent('TRF-000003');
-    expect(within(table).getByTestId('transfer-row-trf-3')).toHaveTextContent('In transit');
-    expect(within(table).getByTestId('transfer-row-trf-2')).toHaveTextContent('Received');
-    expect(within(table).getByTestId('transfer-row-trf-1')).toHaveTextContent('Cancelled');
+    expect(within(table).getByTestId('transfer-row-trf-3')).toHaveTextContent('Raste mein');
+    expect(within(table).getByTestId('transfer-row-trf-2')).toHaveTextContent('Mil gaya');
+    expect(within(table).getByTestId('transfer-row-trf-1')).toHaveTextContent('Radd');
     const tiles = screen.getByLabelText('Transfers summary');
-    expect(tiles).toHaveTextContent('In transit1');
-    expect(tiles).toHaveTextContent('Transfers3');
-    expect(screen.queryByRole('button', { name: 'Send transfer' })).not.toBeInTheDocument();
+    expect(tiles).toHaveTextContent('Raste mein1 transfer');
+    expect(screen.queryByRole('button', { name: 'Naya transfer' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Receive TRF-000003' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Cancel TRF-000003' })).not.toBeInTheDocument();
 
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Status' }), 'SENT');
-    expect(await screen.findByText('1 transfer')).toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Halat' }), 'SENT');
+    expect(await within(screen.getByRole('region', { name: 'Stock transfers' })).findByText('1 transfer')).toBeInTheDocument();
     expect(screen.queryByTestId('transfer-row-trf-2')).not.toBeInTheDocument();
     expect(api.listTransferPage).toHaveBeenLastCalledWith({ status: 'SENT', limit: 50, summary: true });
   });
@@ -214,7 +217,7 @@ describe('Stock Transfers (Phase 2F, ADR-0011)', () => {
   it('sends a transfer: different locations, base-unit quantities, available hint, exact body', async () => {
     vi.mocked(api.sendTransfer).mockResolvedValue({ ...TRF_3_DETAIL, id: 'trf-4', transfer_number: 'TRF-000004' });
     renderPage();
-    await userEvent.click(await screen.findByRole('button', { name: 'Send transfer' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Naya transfer' }));
     const dialog = screen.getByRole('dialog', { name: 'Send transfer' });
     await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'From (source)' }), MAIN.id);
     const toOptions = within(within(dialog).getByRole('combobox', { name: 'To (destination)' })).getAllByRole('option');
@@ -241,7 +244,7 @@ describe('Stock Transfers (Phase 2F, ADR-0011)', () => {
       new ApiError(409, 'NO_STOCK_RECORD', 'lines[0]: Enter opening stock for this item at this location first'),
     );
     renderPage();
-    await userEvent.click(await screen.findByRole('button', { name: 'Send transfer' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Naya transfer' }));
     const dialog = screen.getByRole('dialog', { name: 'Send transfer' });
     await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'From (source)' }), MAIN.id);
     await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'To (destination)' }), LOWER.id);
@@ -269,7 +272,7 @@ describe('Stock Transfers (Phase 2F, ADR-0011)', () => {
       .mockRejectedValueOnce(new ApiError(409, 'STOCK_WILL_GO_NEGATIVE', 'Stock at Main Store will go below zero', undefined, NEGATIVE_BODY))
       .mockResolvedValueOnce({ ...TRF_3_DETAIL, id: 'trf-5', transfer_number: 'TRF-000005' });
     renderPage();
-    await userEvent.click(await screen.findByRole('button', { name: 'Send transfer' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Naya transfer' }));
     const dialog = screen.getByRole('dialog', { name: 'Send transfer' });
     await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'From (source)' }), MAIN.id);
     await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'To (destination)' }), LOWER.id);
@@ -307,7 +310,7 @@ describe('Stock Transfers (Phase 2F, ADR-0011)', () => {
   it('ADR-0016 D-02: an inactive destination is explained on its field', async () => {
     vi.mocked(api.sendTransfer).mockRejectedValue(new ApiError(409, 'LOCATION_INACTIVE', 'Stock cannot be sent to an inactive location'));
     renderPage();
-    await userEvent.click(await screen.findByRole('button', { name: 'Send transfer' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Naya transfer' }));
     const dialog = screen.getByRole('dialog', { name: 'Send transfer' });
     await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'From (source)' }), MAIN.id);
     await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'To (destination)' }), LOWER.id);
@@ -536,7 +539,7 @@ describe('Stock Transfers — server pages and row updates (ADR-0021 batch 2)', 
     await screen.findByTestId('transfer-row-trf-2');
     expect(api.listTransferPage).toHaveBeenCalledWith({ limit: 50, summary: true });
     expect(screen.getByText('2+ transfers')).toBeInTheDocument();
-    expect(screen.getByLabelText('Transfers summary')).toHaveTextContent('Transfers3');
+    expect(screen.getByLabelText('Transfers summary')).toHaveTextContent('Raste mein1 transfer');
     await userEvent.click(screen.getByRole('button', { name: 'Load more transfers' }));
     expect(await screen.findByTestId('transfer-row-trf-1')).toBeInTheDocument();
     expect(api.listTransferPage).toHaveBeenLastCalledWith({ limit: 50, cursor: 'c1' });
@@ -565,10 +568,10 @@ describe('Stock Transfers — server pages and row updates (ADR-0021 batch 2)', 
     const dialog = await screen.findByRole('dialog', { name: 'Receive TRF-000003' });
     await userEvent.click(within(dialog).getByRole('button', { name: /Confirm receipt|Receive/ }));
     expect(await screen.findByText('TRF-000003 received')).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByTestId('transfer-row-trf-3')).toHaveTextContent('Received'));
+    await waitFor(() => expect(screen.getByTestId('transfer-row-trf-3')).toHaveTextContent('Mil gaya'));
     const tiles = screen.getByLabelText('Transfers summary');
-    expect(tiles).toHaveTextContent('In transit0');
-    expect(tiles).toHaveTextContent('Received2');
+    expect(tiles).toHaveTextContent('Raste mein0 transfers');
+    expect(tiles).toHaveTextContent('Aaj mil gaye2 transfers');
     expect(api.listTransferPage).toHaveBeenCalledTimes(1);
   });
 
@@ -577,7 +580,7 @@ describe('Stock Transfers — server pages and row updates (ADR-0021 batch 2)', 
     vi.mocked(itemsApi.listItems).mockResolvedValue({ items: ITEMS, truncated: false });
     vi.mocked(api.sendTransfer).mockResolvedValue({ ...LABELLED, id: 'trf-4', transfer_number: 'TRF-000004' });
     renderPage();
-    await userEvent.click(await screen.findByRole('button', { name: 'Send transfer' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Naya transfer' }));
     const dialog = screen.getByRole('dialog', { name: 'Send transfer' });
     await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'From (source)' }), MAIN.id);
     await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'To (destination)' }), LOWER.id);
@@ -588,7 +591,7 @@ describe('Stock Transfers — server pages and row updates (ADR-0021 batch 2)', 
     expect(await screen.findByText('TRF-000004 sent')).toBeInTheDocument();
     const rows = within(screen.getByRole('table', { name: 'Stock transfers' })).getAllByTestId(/^transfer-row-/);
     expect(rows[0]).toHaveAttribute('data-testid', 'transfer-row-trf-4');
-    expect(screen.getByLabelText('Transfers summary')).toHaveTextContent('In transit2');
+    expect(screen.getByLabelText('Transfers summary')).toHaveTextContent('Raste mein2 transfers');
     expect(api.listTransferPage).toHaveBeenCalledTimes(1);
   });
 });
@@ -626,14 +629,14 @@ describe('Stock Transfers — kitchen demand and approval items (ADR-0019 S2)', 
     renderPage();
     await screen.findByTestId('transfer-row-trf-3');
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Demand' }), 'demand');
-    expect(await screen.findByText('1 transfer')).toBeInTheDocument();
+    expect(await within(screen.getByRole('region', { name: 'Stock transfers' })).findByText('1 transfer')).toBeInTheDocument();
     expect(screen.queryByTestId('transfer-row-trf-2')).not.toBeInTheDocument();
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Demand' }), 'direct');
-    expect(await screen.findByText('2 transfers')).toBeInTheDocument();
+    expect(await within(screen.getByRole('region', { name: 'Stock transfers' })).findByText('2 transfers')).toBeInTheDocument();
     expect(screen.queryByTestId('transfer-row-trf-3')).not.toBeInTheDocument();
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Demand' }), 'all');
     await userEvent.type(screen.getByRole('searchbox', { name: 'Search transfers' }), 'req-000007');
-    expect(await screen.findByText('1 transfer')).toBeInTheDocument();
+    expect(await within(screen.getByRole('region', { name: 'Stock transfers' })).findByText('1 transfer')).toBeInTheDocument();
     expect(screen.getByTestId('transfer-row-trf-3')).toBeInTheDocument();
     expect(api.listTransferPage).toHaveBeenLastCalledWith({ search: 'req-000007', limit: 50, summary: true });
   });
@@ -643,7 +646,7 @@ describe('Stock Transfers — kitchen demand and approval items (ADR-0019 S2)', 
       lines: [{ line_no: 1, item_id: CHICKEN.id, item_code: CHICKEN.item_code, item_name: CHICKEN.item_name }],
     }));
     renderPage();
-    await userEvent.click(await screen.findByRole('button', { name: 'Send transfer' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Naya transfer' }));
     const dialog = screen.getByRole('dialog', { name: 'Send transfer' });
     await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'From (source)' }), MAIN.id);
     await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'To (destination)' }), LOWER.id);

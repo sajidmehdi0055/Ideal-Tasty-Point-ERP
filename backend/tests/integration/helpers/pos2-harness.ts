@@ -18,11 +18,13 @@ import { PgPurchaseReturnRepository } from '../../../src/inventory/persistence/p
 import { PgSupplierLedgerRepository } from '../../../src/inventory/persistence/pg-supplier-ledger-repository.js';
 import { PgSupplierPriceRepository } from '../../../src/inventory/persistence/pg-supplier-price-repository.js';
 import { PgRepeatOrderRepository } from '../../../src/inventory/persistence/pg-repeat-order-repository.js';
+import { PgAccountsRepository } from '../../../src/accounts/persistence/pg-accounts-repository.js';
 import { PgPurchaseRecordRepository } from '../../../src/inventory/persistence/pg-purchase-record-repository.js';
 import { PgRequisitionRepository } from '../../../src/inventory/persistence/pg-requisition-repository.js';
 import { PgRecipeRepository } from '../../../src/inventory/persistence/pg-recipe-repository.js';
 import { PgProductionRepository } from '../../../src/inventory/persistence/pg-production-repository.js';
 import { PgWastageRepository } from '../../../src/inventory/persistence/pg-wastage-repository.js';
+import { PgStockAdjustmentRepository } from '../../../src/inventory/persistence/pg-stock-adjustment-repository.js';
 import { PgInventorySettingsRepository } from '../../../src/inventory/persistence/pg-inventory-settings-repository.js';
 import { PgStockCountRepository } from '../../../src/inventory/persistence/pg-stock-count-repository.js';
 import { PgStockLocationRepository } from '../../../src/inventory/persistence/pg-stock-location-repository.js';
@@ -36,6 +38,8 @@ import { PgPosPaymentRepository } from '../../../src/pos/persistence/pg-pos-paym
 import { PgPosRiderRepository } from '../../../src/pos/persistence/pg-pos-rider-repository.js';
 import { PgPosDraftRepository } from '../../../src/pos/persistence/pg-pos-draft-repository.js';
 import { PgPosApprovalRepository } from '../../../src/pos/persistence/pg-pos-approval-repository.js';
+import { PgPosFeedbackRepository } from '../../../src/pos/persistence/pg-pos-feedback-repository.js';
+import { PgPosBookingRepository } from '../../../src/pos/persistence/pg-pos-booking-repository.js';
 import { PgImportRepository } from '../../../src/data-import/persistence/pg-import-repository.js';
 import { applyRuntimeGrants } from './runtime-grants.js';
 import { runAuthoritativeMigrate } from './migrate-cli.js';
@@ -81,14 +85,17 @@ export function createHarness(prefix: string, options: {
     supplierLedgerRepository: new PgSupplierLedgerRepository(runtime),
     supplierPriceRepository: new PgSupplierPriceRepository(runtime),
     repeatOrderRepository: new PgRepeatOrderRepository(runtime),
+    accountsRepository: new PgAccountsRepository(runtime),
     stockTransferRepository: new PgStockTransferRepository(runtime),
     requisitionRepository: new PgRequisitionRepository(runtime), stockCountRepository: new PgStockCountRepository(runtime),
     recipeRepository: new PgRecipeRepository(runtime), productionRepository: new PgProductionRepository(runtime),
-    wastageRepository: new PgWastageRepository(runtime), inventorySettingsRepository: new PgInventorySettingsRepository(runtime),
+    wastageRepository: new PgWastageRepository(runtime), stockAdjustmentRepository: new PgStockAdjustmentRepository(runtime), inventorySettingsRepository: new PgInventorySettingsRepository(runtime),
     importRepository: new PgImportRepository(runtime),
     posRepository: new PgPosRepository(runtime), posOrderRepository: new PgPosOrderRepository(runtime),
     posPaymentRepository: new PgPosPaymentRepository(runtime), posRiderRepository: new PgPosRiderRepository(runtime),
-    posApprovalRepository: new PgPosApprovalRepository(runtime), posDraftRepository: new PgPosDraftRepository(runtime),
+    posApprovalRepository: new PgPosApprovalRepository(runtime), posFeedbackRepository: new PgPosFeedbackRepository(runtime),
+    posDraftRepository: new PgPosDraftRepository(runtime),
+    posBookingRepository: new PgPosBookingRepository(runtime),
     identity: {
       repository: identityRepository, config, ...(clock ? { clock: () => clock.now ?? new Date() } : {}),
       ...(options.quickTestLogin ? { quickTestLogin: true } : {}),

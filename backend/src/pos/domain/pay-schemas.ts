@@ -133,14 +133,14 @@ export type ShiftsQuery = z.infer<typeof shiftsQuerySchema>;
 /* ---------- customers (6.8) ---------- */
 
 const PHONE = /^[+]?[0-9][0-9 -]{5,18}[0-9]$/;
-const phoneText = z.string().trim().regex(PHONE, 'phone: digits, spaces or "-", 7 … 20 characters, may start with "+"');
+export const phoneText = z.string().trim().regex(PHONE, 'phone: digits, spaces or "-", 7 … 20 characters, may start with "+"');
 const customerName = z.string().trim().min(1).max(60).refine(noRefused, refusedMessage('Name'))
   .refine(value => codePoints(value) <= 60, 'at most 60 characters');
 
 /* Mahir parity 1.2 (mahir-1.2-customer-address-contract.md 4): the profile fields of a customer, all optional. */
 export const CUSTOMER_TYPES = ['INDIVIDUAL', 'BUSINESS'] as const;
 /** An optional phone: trimmed; empty or null -> null (clears the field on a PATCH). */
-const optionalPhone = z.string().trim().transform(value => (value === '' ? null : value)).pipe(phoneText.nullable()).nullable().optional();
+export const optionalPhone = z.string().trim().transform(value => (value === '' ? null : value)).pipe(phoneText.nullable()).nullable().optional();
 const optionalEmail = z.string().trim().transform(value => (value === '' ? null : value))
   .pipe(z.string().min(3).max(120).regex(/^[^@\s]+@[^@\s]+$/, 'email: one "@" and no spaces').refine(noRefused, refusedMessage('Email')).nullable())
   .nullable().optional();

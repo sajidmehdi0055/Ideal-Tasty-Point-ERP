@@ -79,7 +79,13 @@ export const setupListQuerySchema = z.object({
   limit: limitParam.default(PAGE_DEFAULT_LIMIT),
   cursor: orderedCursor.optional(),
 }).strict();
-export type SetupListQuery = z.infer<typeof setupListQuerySchema>;
+/** Mahir 9.2: the tables list also takes a hall ("none": tables without a hall). */
+export const tableListQuerySchema = setupListQuerySchema.extend({
+  hall_id: z.union([z.literal('none'), idSchema]).optional(),
+  /** Keyset of the tables list: the hall's order (10000 = no hall) and lower(name), then as every setup list. */
+  cursor: cursorParam(z.tuple([z.number().int().min(0).max(10000), cursorText, z.number().int().min(0).max(9999), cursorText, z.uuid()])).optional(),
+}).strict();
+export type SetupListQuery = Omit<z.infer<typeof setupListQuerySchema>, 'cursor'> & { hall_id?: string | undefined; cursor?: (string | number)[] | undefined };
 
 export const itemListQuerySchema = z.object({
   kind: z.enum(['ITEM', 'DEAL']).optional(),
@@ -135,7 +141,7 @@ export type PriceHistoryQuery = z.infer<typeof priceHistoryQuerySchema>;
  * Mahir parity 1.4 (contract 3, 5.1): waiters are a setup list like tables (names only, no login).
  * Mahir parity 1.5 (mahir-1.5-remarks-contract.md 3, 5.1, D-3): ready notes too (note text 1 … 40, + an optional Urdu text).
  */
-export const SETUP_NAME_MAX = { DEPARTMENT: 60, COUNTER: 40, TABLE: 40, WAITER: 40, READY_NOTE: 40, VARIANT: 40 } as const;
+export const SETUP_NAME_MAX = { DEPARTMENT: 60, COUNTER: 40, TABLE: 40, WAITER: 40, READY_NOTE: 40, VARIANT: 40, HALL: 40 } as const;
 export type SetupKind = keyof typeof SETUP_NAME_MAX;
 
 /** Mahir 1.5 (5.1) and 3.1 (D-1): a ready note and a variant have an Urdu text (at most 40; empty -> null). */
@@ -144,9 +150,15 @@ const setupUrdu = urduText(SETUP_NAME_MAX.READY_NOTE).optional();
 export const variantLetter = z.string().trim().transform(value => (value === '' ? null : value))
   .pipe(z.string().regex(/^[A-Za-z0-9]{1,3}$/, 'letter: 1 … 3 letters or digits').nullable()).nullable();
 
+/** Mahir 9.2 (H-1, H-2): a table's hall and seats; null = none. */
+const tablePlace = { hall_id: idSchema.nullable().optional(), seats: z.number().int().min(1).max(99).nullable().optional() };
+/** Mahir 9.2 (H-5): the full list of a waiter's halls. */
+const waiterHalls = { hall_ids: z.array(idSchema).max(100).refine(ids => new Set(ids).size === ids.length, 'hall_ids: each id once').optional() };
+
 export const setupCreateSchema = (kind: SetupKind): z.ZodType<SetupCreate> => {
   const fields = { name: nameText(SETUP_NAME_MAX[kind]), sort_order: sortOrder.optional() };
   if (kind === 'VARIANT') return z.object({ ...fields, name_ur: setupUrdu, letter: variantLetter.optional() }).strict();
+  if (kind === 'TABLE') return z.object({ ...fields, ...tablePlace }).strict();
   return kind === 'READY_NOTE' ? z.object({ ...fields, name_ur: setupUrdu }).strict() : z.object(fields).strict();
 };
 const setupPatchFields = (kind: SetupKind) => ({
@@ -163,6 +175,8 @@ export const setupPatchSchema = (kind: SetupKind): z.ZodType<SetupPatch> => {
   if (kind === 'VARIANT') {
     return z.object({ ...setupPatchFields(kind), name_ur: setupUrdu, letter: variantLetter.optional() }).strict().refine(atLeastOne, AT_LEAST_ONE);
   }
+  if (kind === 'TABLE') return z.object({ ...setupPatchFields(kind), ...tablePlace }).strict().refine(atLeastOne, AT_LEAST_ONE);
+  if (kind === 'WAITER') return z.object({ ...setupPatchFields(kind), ...waiterHalls }).strict().refine(atLeastOne, AT_LEAST_ONE);
   return z.object(setupPatchFields(kind)).strict().refine(atLeastOne, AT_LEAST_ONE);
 };
 export type SetupCreate = {
@@ -171,6 +185,9 @@ export type SetupCreate = {
   name_ur?: string | null | undefined;
   /** Variants only (Mahir 3.1 D-1). */
   letter?: string | null | undefined;
+  /** Tables only (Mahir 9.2). */
+  hall_id?: string | null | undefined;
+  seats?: number | null | undefined;
 };
 export type SetupPatch = {
   name?: string | undefined; sort_order?: number | undefined; active?: boolean | undefined;
@@ -180,7 +197,31 @@ export type SetupPatch = {
   letter?: string | null | undefined;
   /** Departments only (RCP-1 8.6). */
   stock_location_id?: string | null | undefined;
+  /** Tables only (Mahir 9.2); null clears. */
+  hall_id?: string | null | undefined;
+  seats?: number | null | undefined;
+  /** Waiters only (Mahir 9.2): the full list. */
+  hall_ids?: string[] | undefined;
 };
+
+/** Mahir 9.2 (H-3): tables "<prefix> <from>" to "<prefix> <to>", at most 100 in one save. */
+export const TABLE_BULK_ADD_MAX = 100;
+export const tableBulkAddSchema = z.object({
+  prefix: nameText(SETUP_NAME_MAX.TABLE - 2), from: z.number().int().min(1).max(9999), to: z.number().int().min(1).max(9999), ...tablePlace,
+}).strict().superRefine((value, ctx) => {
+  if (value.to < value.from || value.to - value.from >= TABLE_BULK_ADD_MAX) {
+    ctx.addIssue({ code: 'custom', path: ['to'], message: `from to to: at least 1 and at most ${TABLE_BULK_ADD_MAX} tables` });
+  }
+  if (`${value.prefix} ${value.to}`.length > SETUP_NAME_MAX.TABLE) {
+    ctx.addIssue({ code: 'custom', path: ['prefix'], message: `a table name has at most ${SETUP_NAME_MAX.TABLE} characters` });
+  }
+});
+export type TableBulkAdd = z.infer<typeof tableBulkAddSchema>;
+/** Mahir 9.2 (H-4): hall and / or seats of up to 200 chosen tables. */
+export const tableBulkPatchSchema = z.object({
+  ids: z.array(idSchema).min(1).max(200).refine(ids => new Set(ids).size === ids.length, 'ids: each id once'), ...tablePlace,
+}).strict().refine(value => value.hall_id !== undefined || value.seats !== undefined, 'Give hall_id or seats');
+export type TableBulkPatch = z.infer<typeof tableBulkPatchSchema>;
 
 /** Mahir 3.1 (D-6): the 10 fixed category colour keys (the frontend maps each to a theme colour); null = no colour. */
 export const CATEGORY_COLORS = ['red', 'orange', 'amber', 'green', 'teal', 'blue', 'indigo', 'purple', 'pink', 'grey'] as const;

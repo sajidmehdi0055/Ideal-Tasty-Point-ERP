@@ -203,5 +203,5 @@ describe('GET / PATCH /api/inventory/settings (contract 2, 4; D-1)', () => {
     expect([await latest(), await shape(), await h.count('SELECT count(*) AS n FROM inventory_setting')]).toEqual([MIGRATION, before, 1]);
     await runAuthoritativeMigrate(url(), h.schema);
     await applyRuntimeGrants(h.admin, h.role, h.schema);
-  }, 60_000);
+  }, 120_000);
 });

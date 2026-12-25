@@ -81,6 +81,7 @@ import { addressCartFields } from './AddressPopup';
 import { CartPanel, creditUsable, dineInCartLabel, type CartMode, type MarketCredit } from './CartPanel';
 import { repeatNotice as repeatNoticeText, repeatOrder, type RepeatResult } from './repeat-order';
 import { draftCartFields, draftLines, toHoldBody } from './drafts';
+import { DineInHandoffReader, type DineInHandoff } from './dine-in-handoff';
 import { HoldOrdersDialog, type CartFirst } from './HoldOrdersDialog';
 import { useDrafts } from './use-drafts';
 import { CloseDayDialog, useStartDay } from './DayDialogs';
@@ -234,6 +235,7 @@ function PosScreen() {
   useEffect(() => {
     if (pendingApprovals !== null) setNavBadge('/pos/approvals', pendingApprovals);
   }, [pendingApprovals]);
+  const tables = useMemo<PosStart['tables']>(() => start?.tables ?? [], [start?.tables]);
   const areas = useMemo<DeliveryArea[]>(() => start?.delivery_areas ?? [], [start?.delivery_areas]);
 
   const minuteNow = useMinuteTick();
@@ -308,6 +310,10 @@ function PosScreen() {
   const [marketCredit, setMarketCredit] = useState<{ customerId: string; credit: MarketCredit } | null>(null);
   /** Mahir 1.2: what "Dobara order" changed or left out, shown on the cart until dismissed. */
   const [repeatNotice, setRepeatNotice] = useState<string | null>(null);
+  /** Mahir 9.2 (B-8): the seated booking's name and request, until dismissed or the cart starts again; never in the order. */
+  const [handoffNotice, setHandoffNotice] = useState<string | null>(null);
+  /** Mahir 9.2 (H-5): the cart's waiter is the cashier's own choice (or a held order's): a table does not change him. */
+  const waiterByCashier = useRef(false);
   const [serverBlocked, setServerBlocked] = useState<ReadonlyMap<string, string>>(new Map());
   const [sheet, setSheet] = useState<{ item: SellingItem; editKey: string | null; outside?: true } | null>(null);
   /** Mahir 3.4 (D-6): the item or deal tapped outside its time, waiting for "Time se bahar bechein?". */
@@ -435,7 +441,8 @@ function PosScreen() {
     changeEntries(current => current.map(entry => (entry.key === key ? withQuantity(entry, quantity, index) : entry)));
   }
 
-  function changeCustomer(change: Partial<CustomerFields>) {
+  function changeCustomer(fields: Partial<CustomerFields>) {
+    const change = withDefaultWaiter(fields);
     // A new area takes its own charge: a charge changed for the old area does not carry over (14.2).
     if (change.areaId !== undefined && change.areaId !== customer.areaId) setChargeChange(null);
     restoreSeq.current += 1;
@@ -446,6 +453,13 @@ function PosScreen() {
       return next;
     });
     touched();
+  }
+
+  /** Mahir 9.2 (H-5): a table fills in the one waiter of its hall; a waiter the cashier chose (or cleared) himself stays. */
+  function withDefaultWaiter(change: Partial<CustomerFields>): Partial<CustomerFields> {
+    if (change.waiterId !== undefined) waiterByCashier.current = true;
+    if (change.tableId === undefined || waiterByCashier.current) return change;
+    return { ...change, waiterId: tables.find(table => table.id === change.tableId)?.default_waiter_id ?? '' };
   }
 
   /** Mahir 1.2 (contract 6.1): picking fills name, phone, the first address (+ landmark) and its area; × removes the customer. */
@@ -517,6 +531,7 @@ function PosScreen() {
     setOrderType(fields.orderType);
     setCustomer(fields.customer);
     setRemarks(fields.remarks);
+    waiterByCashier.current = true;
     const notice = repeatNoticeText(result, 'hold');
     setRepeatNotice(notice);
     const wanted = fields.customerId;
@@ -643,6 +658,8 @@ function PosScreen() {
     setPlannedRiderId('');
     setRepeatNotice(null);
     setTypeNotice(null);
+    setHandoffNotice(null);
+    waiterByCashier.current = false;
     setRemarks(NO_REMARKS);
     keyRef.current = null;
     restoreSeq.current += 1;
@@ -1082,6 +1099,20 @@ function PosScreen() {
   const headerSlot = useHeaderSlot();
 
   // --- Render ---------------------------------------------------------------------------
+  /** Mahir 9.2 (B-8, F-3): the Counter opened from "Hall abhi" or a booking; a cart or unsent order already here stays. */
+  function openDineIn({ tableId, guests, note }: DineInHandoff) {
+    if (!canSell) return;
+    setView('SELL');
+    if (entries.length > 0 || mode.kind !== 'NEW' || sending || failure || restored) {
+      setHandoffNotice(`Yahan pehle se ek order hai, us ko nahi chhera. Pehle usay bhejein ya hatayein, phir table dobara kholein.${note ? ` (${note})` : ''}`);
+      return;
+    }
+    resetCart();
+    setOrderType('DINE_IN');
+    changeCustomer({ tableId: tables.find(table => table.id === tableId)?.id ?? '', ...(guests ? { covers: String(guests) } : {}) });
+    setHandoffNotice(note ?? null);
+  }
+
   if (startState.status === 'loading') return <LoadingState label="Opening the Counter…" />;
   if (startState.status === 'error') {
     if (startState.error instanceof ApiError && startState.error.status === 403) {
@@ -1178,11 +1209,13 @@ function PosScreen() {
             repeatNote: entries.length > 0 ? `Cart ki ${entries.length} line${entries.length === 1 ? '' : 's'} hat kar naya cart banega.` : null,
           }}
           notice={
-            repeatNotice
-              ? { text: repeatNotice, onDismiss: () => setRepeatNotice(null) }
-              : typeNotice
-                ? { text: typeNotice, onDismiss: () => setTypeNotice(null) }
-                : null
+            handoffNotice
+              ? { text: handoffNotice, onDismiss: () => setHandoffNotice(null) }
+              : repeatNotice
+                ? { text: repeatNotice, onDismiss: () => setRepeatNotice(null) }
+                : typeNotice
+                  ? { text: typeNotice, onDismiss: () => setTypeNotice(null) }
+                  : null
           }
           carServiceEnabled={liveStart.car_service_enabled === true}
           marketCredit={cartCredit}
@@ -1281,6 +1314,7 @@ function PosScreen() {
 
   return (
     <div className="pos-counter flex min-h-[calc(100vh-124px)] flex-col gap-3">
+      <DineInHandoffReader onOpen={openDineIn} />
       {/* Mahir 1.10 (F-1): the Register toolbar under the header; the drawer figure follows the Counter's live refresh. */}
       <RegisterBar
         refreshKey={`${startToken}|${myShift?.id ?? ''}|${board.unpaidCount}|${board.done.length}`}

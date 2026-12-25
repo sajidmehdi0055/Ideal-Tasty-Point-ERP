@@ -168,7 +168,8 @@ export class PushSender {
       const definition = definitionOf(row.event_type);
       const kitchenOnly = definition !== undefined && 'kitchenOnly' in definition && definition.kitchenOnly;
       const holder = holders.find(candidate => candidate.userId === row.user_id);
-      const inScope = holder !== undefined && (holder.role === 'KITCHEN'
+      const roles = definition !== undefined && 'recipientRoles' in definition ? definition.recipientRoles : undefined;
+      const inScope = holder !== undefined && (!roles || roles.includes(holder.role)) && (holder.role === 'KITCHEN'
         ? row.kitchen_id !== null && holder.kitchenLocationId === row.kitchen_id
         : !kitchenOnly);
       if (!inScope) return finish('SKIPPED');

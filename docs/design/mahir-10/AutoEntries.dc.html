@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="ur-Latn">
+<head>
+<meta charset="utf-8">
+<title>Khud banne wali entries</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#3346d3}a:hover{color:#2a3bb8}
+[data-theme=light]{--app:#f6f7fb;--surf:#fff;--sunk:#fafbfd;--ink:#0f172a;--ink2:#475569;--mut:#5f6b7e;--line:#e6e9f0;--line2:#cfd5e0;--act:#3346d3;--actbg:#eef2ff;--acttx:#3346d3;--okbg:#e3f6ec;--ok:#0b7a4b;--wbg:#fff2dc;--w:#8f5200;--dbg:#fde8e8;--d:#b3232a;color-scheme:light}
+[data-theme=dark]{--app:#0d1017;--surf:#151a24;--sunk:#121721;--ink:#e7eaf2;--ink2:#b4bccb;--mut:#98a2b5;--line:#252c3a;--line2:#343c4d;--act:#5566f0;--actbg:#1e2547;--acttx:#aab6ff;--okbg:#12332a;--ok:#5fd3a1;--wbg:#3a2a10;--w:#f2b95c;--dbg:#3b1a1f;--d:#ff9a9f;color-scheme:dark}
+button,input,select{font-family:inherit}button{cursor:pointer}
+.n{color:var(--ink2);text-decoration:none;font-weight:600;font-size:14px;padding:11px 12px;border-radius:9px}
+.n[aria-current]{background:var(--actbg);color:var(--acttx);font-weight:700}
+.f{height:44px;box-sizing:border-box;border:1px solid var(--line2);border-radius:9px;background:var(--surf);color:var(--ink);padding:0 12px;font-size:14px;font-weight:600;width:100%}
+.l{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:700;color:var(--ink2)}
+.b{min-height:44px;padding:0 15px;border-radius:9px;border:1px solid var(--line2);background:var(--surf);color:var(--ink);font-size:14px;font-weight:700}
+.p{background:var(--act);border-color:var(--act);color:#fff}
+.c{background:var(--surf);border:1px solid var(--line);border-radius:14px;min-width:0;overflow-x:auto}
+.t{width:100%;border-collapse:separate;border-spacing:0;overflow:clip;font-variant-numeric:tabular-nums}
+.t th,.t td{border-bottom:1px solid var(--line);padding:9px 14px;font-size:14px;text-align:left;font-weight:600}
+.t thead th{background:var(--sunk);color:var(--mut);font-size:12.5px;font-weight:700}
+.t tbody tr:last-child>*{border-bottom:0}
+.t tfoot td,.t tfoot th{border-top:1px solid var(--line2);border-bottom:0;background:var(--sunk);font-weight:800}
+.k{color:var(--ok)}.h{color:var(--w)}
+</style>
+</helmet>
+<div data-theme="{{theme}}" style="min-height: 1500px; box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: stretch; background: var(--app); color: var(--ink); font-family: Manrope, system-ui, sans-serif">
+<nav aria-label="Menu" style="flex: 1 0 210px; max-width: 100%; box-sizing: border-box; padding: 20px 12px; background: var(--surf); border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 3px">
+<span style="font-size: 15px; font-weight: 800; padding: 4px 12px 14px">Ideal Tasty Point</span>
+<span style="font-size: 12.5px; font-weight: 700; color: var(--mut); padding: 4px 12px">Accounting</span>
+<a class="n" href="Voucher.dc.html">Hath se entry</a>
+<a class="n" href="CashBook.dc.html">Cash book</a>
+<a class="n" href="Ledger.dc.html">Khata (ledger)</a>
+<a class="n" href="TrialBalance.dc.html">Trial balance</a>
+<a class="n" href="ProfitLoss.dc.html">Nafa nuqsan</a>
+<a class="n" href="BalanceSheet.dc.html">Balance sheet</a>
+<span style="font-size: 12.5px; font-weight: 700; color: var(--mut); padding: 14px 12px 4px">Setup</span>
+<a class="n" href="Main.dc.html">Khaton ki list</a>
+<a class="n" href="AutoEntries.dc.html" aria-current="page">Khud banne wali entries</a>
+<a class="n" href="Year.dc.html">Saal aur purane baqaye</a>
+</nav>
+<main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 26px 28px 32px; display: flex; flex-direction: column; gap: 18px">
+<header style="display: flex; flex-wrap: wrap; gap: 14px; justify-content: space-between; align-items: flex-end"><div style="display: flex; flex-direction: column; gap: 4px"><h1 style="margin: 0; font-size: 26px; font-weight: 800; letter-spacing: -0.01em">Khud banne wali entries</h1><p style="margin: 0; font-size: 15px; color: var(--ink2)">Jo kaam software mein pehle se hota hai, us ka hisaab dobara nahi likhna parta.</p></div><div style="display: flex; flex-wrap: wrap; gap: 8px"></div></header>
+<section class="c"><h2 style="margin: 0; padding: 14px 14px 10px; font-size: 16px; font-weight: 800">Counter</h2><table class="t" style="min-width: 760px"><thead><tr><th scope="col" style="width: 25%; text-align: left">Kya hua</th><th scope="col" style="width: 28%; text-align: left">Kahan barhta hai</th><th scope="col" style="width: 27%; text-align: left">Kahan se</th><th scope="col" style="width: 20%; text-align: left">Kab</th></tr></thead><tbody>
+<tr><th scope="row" style="text-align: left">Bill ki payment</th><td style="text-align: left">Galla / JazzCash / Card / Udhaar</td><td style="text-align: left">Khane ki sale, Delivery charge</td><td style="text-align: left">Din band hone par</td></tr>
+<tr><th scope="row" style="text-align: left">Discount</th><td style="text-align: left">Discount</td><td style="text-align: left">Bill ki raqam se kam</td><td style="text-align: left">Din band hone par</td></tr>
+<tr><th scope="row" style="text-align: left">Refund</th><td style="text-align: left">Refund</td><td style="text-align: left">Galla, wohi tareeqa ya udhaar</td><td style="text-align: left">Din band hone par</td></tr>
+<tr><th scope="row" style="text-align: left">Udhaar ki wasooli</th><td style="text-align: left">Galla / JazzCash / Bank</td><td style="text-align: left">Customers ka udhaar</td><td style="text-align: left">Din band hone par</td></tr>
+<tr><th scope="row" style="text-align: left">Counter ka kharcha (gas, repair …)</th><td style="text-align: left">Us kharche ka khata</td><td style="text-align: left">Counter ka galla</td><td style="text-align: left">Din band hone par</td></tr>
+<tr><th scope="row" style="text-align: left">Galle se cash handover</th><td style="text-align: left">Office cash</td><td style="text-align: left">Counter ka galla</td><td style="text-align: left">Din band hone par</td></tr>
+<tr><th scope="row" style="text-align: left">Shift mein cash kam ya zyada</th><td style="text-align: left">Galle mein cash ka farq</td><td style="text-align: left">Counter ka galla</td><td style="text-align: left">Din band hone par</td></tr>
+<tr><th scope="row" style="text-align: left">Cash out jis ki sirf wajah likhi ho</th><td style="text-align: left">Cash, sort karna baqi</td><td style="text-align: left">Counter ka galla</td><td style="text-align: left">Din band hone par</td></tr>
+<tr><th scope="row" style="text-align: left">Rider order le kar gaya, paisa baqi</th><td style="text-align: left">Rider ke paas cash</td><td style="text-align: left">Khane ki sale, Delivery charge</td><td style="text-align: left">Din band hone par</td></tr>
+<tr><th scope="row" style="text-align: left">Shift ka float pichli ginti se alag ho</th><td style="text-align: left">Counter ka galla</td><td style="text-align: left">Cash, sort karna baqi</td><td style="text-align: left">Din band hone par</td></tr>
+<tr><th scope="row" style="text-align: left">Rider ne cash jama nahi karaya</th><td style="text-align: left">Rider ke zimme</td><td style="text-align: left">Rider ke paas cash</td><td style="text-align: left">Din band hone par</td></tr></tbody></table></section>
+<section class="c"><h2 style="margin: 0; padding: 14px 14px 10px; font-size: 16px; font-weight: 800">Kharid aur stock</h2><table class="t" style="min-width: 760px"><thead><tr><th scope="col" style="width: 25%; text-align: left">Kya hua</th><th scope="col" style="width: 28%; text-align: left">Kahan barhta hai</th><th scope="col" style="width: 27%; text-align: left">Kahan se</th><th scope="col" style="width: 20%; text-align: left">Kab</th></tr></thead><tbody>
+<tr><th scope="row" style="text-align: left">Supplier ka bill</th><td style="text-align: left">Stock, Kharid par diya tax</td><td style="text-align: left">Suppliers ka baqaya</td><td style="text-align: left">Usi waqt</td></tr>
+<tr><th scope="row" style="text-align: left">Maal lete waqt diya</th><td style="text-align: left">Suppliers ka baqaya</td><td style="text-align: left">Counter ka galla / Bank</td><td style="text-align: left">Usi waqt</td></tr>
+<tr><th scope="row" style="text-align: left">Maal wapas</th><td style="text-align: left">Suppliers ka baqaya</td><td style="text-align: left">Stock, Kharid par diya tax</td><td style="text-align: left">Usi waqt</td></tr>
+<tr><th scope="row" style="text-align: left">Supplier ne paisa wapas diya</th><td style="text-align: left">Office cash / Bank</td><td style="text-align: left">Suppliers ka baqaya</td><td style="text-align: left">Owner ki OK par</td></tr>
+<tr><th scope="row" style="text-align: left">Supplier ko payment</th><td style="text-align: left">Suppliers ka baqaya</td><td style="text-align: left">Office cash / Bank</td><td style="text-align: left">Owner ki OK par</td></tr>
+<tr><th scope="row" style="text-align: left">Supplier ka cheque</th><td style="text-align: left">Suppliers ka baqaya</td><td style="text-align: left">Bank</td><td style="text-align: left">Clear hone par</td></tr>
+<tr><th scope="row" style="text-align: left">Zaya maal</th><td style="text-align: left">Zaya (wastage)</td><td style="text-align: left">Stock</td><td style="text-align: left">Manzoori par</td></tr>
+<tr><th scope="row" style="text-align: left">Supplier ko counter ke cash se payment</th><td style="text-align: left">Suppliers ka baqaya</td><td style="text-align: left">Counter ka galla (ek hi dafa)</td><td style="text-align: left">Owner ki OK par</td></tr>
+<tr><th scope="row" style="text-align: left">Mahine ki ginti</th><td style="text-align: left">Istemal hua maal</td><td style="text-align: left">Stock</td><td style="text-align: left">Mahina band hone par</td></tr></tbody></table></section>
+<section class="c"><h2 style="margin: 0; padding: 14px 14px 10px; font-size: 16px; font-weight: 800">Yeh hath se likhni hongi</h2><table class="t" style="min-width: 760px"><thead><tr><th scope="col" style="width: 35%; text-align: left">Kya hua</th><th scope="col" style="width: 35%; text-align: left">Kahan barhta hai</th><th scope="col" style="width: 30%; text-align: left">Kahan se</th></tr></thead><tbody>
+<tr><th scope="row" style="text-align: left">Tankhwah, kiraya, bijli, internet</th><td style="text-align: left">Us kharche ka khata</td><td style="text-align: left">Office cash / Bank</td></tr>
+<tr><th scope="row" style="text-align: left">Office cash bank mein jama</th><td style="text-align: left">Bank</td><td style="text-align: left">Office cash</td></tr>
+<tr><th scope="row" style="text-align: left">JazzCash ya card ka paisa bank mein</th><td style="text-align: left">Bank, Bank aur card ki fees</td><td style="text-align: left">JazzCash / Card ka paisa</td></tr>
+<tr><th scope="row" style="text-align: left">Owner ne ghar ke liye nikala</th><td style="text-align: left">Owner ne ghar ke liye nikala</td><td style="text-align: left">Office cash / Bank</td></tr>
+<tr><th scope="row" style="text-align: left">Machinery ya furniture kharida</th><td style="text-align: left">Machinery aur furniture</td><td style="text-align: left">Office cash / Bank</td></tr></tbody></table></section>
+<p style="margin: 0; font-size: 14.5px; line-height: 1.55; color: var(--ink2)">Counter ki roz sirf ek entry banti hai, har bill ki alag nahi. Entry par click karne se us din ki day report khulti hai. Khud bani entry koi badal nahi sakta; ghalti asal jagah par theek hoti hai (maslan refund ya maal wapas).</p>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":false},"$preview":{"width":1440,"height":1500}}'>
+class Component extends DCLogic {
+renderVals() { return { theme: this.props.dark ? 'dark' : 'light' }; }
+}
+</script>
+</body>
+</html>

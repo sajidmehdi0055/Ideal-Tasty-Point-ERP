@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Button, EmptyState, ErrorState, LoadingState } from '../../../design-system/components';
 import { addDays, isValidCalendarDate, karachiToday } from '../../../lib/format';
 import { ORDER_TYPE_LABELS } from '../order-types';
@@ -21,7 +22,10 @@ export function DayPackPage() {
 }
 
 function DayPackScreen() {
-  const [asked, setAsked] = useState<string | null>(null);
+  // DASH-1: the dashboard's "Us din ka pack dekhein" opens a given day (`?date=`).
+  const [params] = useSearchParams();
+  const linked = params.get('date');
+  const [asked, setAsked] = useState<string | null>(linked && isValidCalendarDate(linked) ? linked : null);
   const [typed, setTyped] = useState<string | null>(null);
   const { load, retry } = useReport<PackReport>(asked ?? 'newest', () => getPack(asked ?? undefined));
   const report = load.status === 'live' ? load.report : null;

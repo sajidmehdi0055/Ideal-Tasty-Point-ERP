@@ -59,6 +59,7 @@ function SignedInApp() {
         <Suspense fallback={<LoadingState label="Loading…" />}>
         <Routes>
           <Route path="/" element={<HomeRedirect />} />
+          <Route path="/dashboard" element={<Screens.DashboardPage />} />
           <Route path="/items" element={<Screens.ItemListPage />} />
           <Route path="/items/new" element={<Screens.ItemFormPage />} />
           <Route path="/items/:id/edit" element={<Screens.ItemFormPage />} />
@@ -77,6 +78,12 @@ function SignedInApp() {
           <Route path="/supplier-balances" element={<Screens.SupplierBalancesPage />} />
           <Route path="/supplier-balances/:supplierId" element={<Screens.SupplierStatementPage />} />
           <Route path="/supplier-payments" element={<Screens.SupplierPaymentsPage />} />
+          {/* Mahir 10.1 (docs/engineering/mahir-10.1-ledger-core-contract.md 7). */}
+          <Route path="/accounts/entries" element={<Screens.AccountsEntriesPage />} />
+          <Route path="/accounts/ledger" element={<Screens.AccountsLedgerPage />} />
+          <Route path="/accounts/trial-balance" element={<Screens.AccountsTrialBalancePage />} />
+          <Route path="/accounts/chart" element={<Screens.AccountsChartPage />} />
+          <Route path="/accounts/years" element={<Screens.AccountsYearsPage />} />
           <Route path="/price-list" element={<Screens.PriceListPage />} />
           <Route path="/purchases" element={<Screens.PurchasesPage />} />
           <Route path="/purchase-orders" element={<Screens.PurchaseOrdersPage />} />
@@ -89,8 +96,16 @@ function SignedInApp() {
           <Route path="/stock/negative" element={<Screens.MinusStockPage />} />
           <Route path="/stock/demands" element={<Screens.DemandsPage />} />
           <Route path="/stock/demands/:id" element={<Screens.DemandDetailPage />} />
+          {/* Mahir 4.5 (docs/engineering/mahir-4.5-issuance-contract.md 4.2, 4.3). */}
+          <Route path="/stock/pending" element={<Screens.PendingLinesPage />} />
+          <Route path="/stock/department-stock" element={<Screens.DepartmentStockPage />} />
+          {/* Mahir 4.7 (docs/engineering/mahir-4.7-closing-contract.md): Closing Inventory, new count, Din ka hisaab, daily list, reasons. */}
           <Route path="/stock/counts" element={<Screens.StockCountsPage />} />
+          <Route path="/stock/counts/new" element={<Screens.NewCountPage />} />
+          <Route path="/stock/count-day" element={<Screens.ClosingDayPage />} />
+          <Route path="/stock/counts/daily-list" element={<Screens.DailyListPage />} />
           <Route path="/stock/counts/:id" element={<Screens.StockCountPage />} />
+          <Route path="/stock/count-reasons" element={<Screens.CountReasonsPage />} />
           {/* RCP-1 / PRD-0 (docs/engineering/rcp-1-prd-0-contract.md 12). */}
           <Route path="/stock/recipes" element={<Screens.RecipesListPage />} />
           <Route path="/stock/recipes/:targetId" element={<Screens.RecipeEditorPage />} />
@@ -109,8 +124,16 @@ function SignedInApp() {
           <Route path="/stock/reports/stock-report" element={<Screens.StockReportPage />} />
           <Route path="/stock/reports/ingredient-usage" element={<Screens.IngredientUsagePage />} />
           <Route path="/stock/reports/where-used" element={<Screens.WhereUsedPage />} />
+          <Route path="/stock/reports/daily-movement" element={<Screens.DailyMovementPage />} />
+          <Route path="/stock/reports/day-movement" element={<Screens.DayMovementPage />} />
           <Route path="/stock/reports/purchases" element={<Screens.PurchaseReportsPage />} />
+          <Route path="/stock/reports/food-cost" element={<Screens.FoodCostPage />} />
+          <Route path="/stock/reports/food-cost/targets" element={<Screens.FoodCostTargetsPage />} />
           <Route path="/stock/wastage" element={<Screens.WastagePage />} />
+          {/* Mahir 4.6 (docs/engineering/mahir-4.6-adjustment-contract.md 1). */}
+          <Route path="/stock/adjustments" element={<Screens.StockAdjustmentsPage />} />
+          <Route path="/stock/adjustments/new" element={<Screens.NewAdjustmentPage />} />
+          <Route path="/stock/adjustment-reasons" element={<Screens.AdjustmentReasonsPage />} />
           <Route path="/stock/reorder" element={<Screens.ReorderPage />} />
           <Route path="/stock/purchase-bills" element={<Screens.PurchaseBillsPage />} />
           {/* Mahir 4.3 (docs/engineering/mahir-4.3-purchase-demand-return-contract.md 6). */}
@@ -161,6 +184,8 @@ function SignedInApp() {
           <Route path="/pos/billing" element={<Screens.PosBillingSetupPage />} />
           {/* POS-4 (docs/engineering/pos-4-contract.md 14.1). */}
           <Route path="/pos/riders" element={<Screens.PosRidersPage />} />
+          {/* Mahir 9.3 (docs/engineering/mahir-9.3-rider-hub-contract.md). */}
+          <Route path="/pos/rider-hub" element={<Screens.PosRiderHubPage />} />
           <Route path="/pos/delivery-setup" element={<Screens.PosDeliverySetupPage />} />
           {/* POS-5 (docs/engineering/pos-5-contract.md 14.1). */}
           <Route path="/pos/approvals" element={<Screens.PosApprovalsPage />} />
@@ -176,6 +201,15 @@ function SignedInApp() {
           <Route path="/pos/reports/hours" element={<Screens.PosHourSalePage />} />
           <Route path="/pos/reports/timing" element={<Screens.PosTimingPage />} />
           <Route path="/pos/reports/waiters" element={<Screens.PosWaiterSalePage />} />
+          {/* Mahir 9.1 (docs/engineering/mahir-9.1-complaints-reviews-contract.md 6). */}
+          <Route path="/pos/complaints" element={<Screens.PosComplaintsPage />} />
+          <Route path="/pos/complaints/new" element={<Screens.PosNewComplaintPage />} />
+          <Route path="/pos/reviews" element={<Screens.PosReviewsPage />} />
+          {/* Mahir 9.2 (docs/engineering/mahir-9.2-halls-bookings-contract.md 8). */}
+          <Route path="/pos/floor" element={<Screens.PosFloorPage />} />
+          <Route path="/pos/bookings" element={<Screens.PosBookingsPage />} />
+          <Route path="/pos/bookings/new" element={<Screens.PosBookingFormPage />} />
+          <Route path="/pos/bookings/:id" element={<Screens.PosBookingFormPage />} />
           <Route path="/kds" element={<Screens.KdsPage />} />
 
           <Route path="/notifications" element={<Screens.NotificationCentrePage />} />

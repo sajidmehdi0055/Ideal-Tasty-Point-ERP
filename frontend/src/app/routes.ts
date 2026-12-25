@@ -8,6 +8,8 @@ import { lazy, type ComponentType } from 'react';
 type Loader = () => Promise<unknown>;
 
 const loaders = {
+  // DASH-1 (docs/engineering/dash-1-contract.md): the owner's dashboard.
+  dashboard: () => import('../features/dashboard/DashboardPage'),
   items: () => import('../features/items/ItemListPage'),
   itemForm: () => import('../features/items/ItemFormPage'),
   catalog: () => import('../features/catalog-settings/CatalogSettingsPage'),
@@ -26,8 +28,11 @@ const loaders = {
   negative: () => import('../features/stock/negative/MinusStockPage'),
   demands: () => import('../features/stock/demands/DemandsPage'),
   demandDetail: () => import('../features/stock/demands/DemandDetailPage'),
-  counts: () => import('../features/stock/counts/StockCountsPage'),
-  count: () => import('../features/stock/counts/StockCountPage'),
+  // Mahir 4.5 (docs/engineering/mahir-4.5-issuance-contract.md 4.2, 4.3).
+  pending: () => import('../features/stock/pending/PendingLinesPage'),
+  departmentStock: () => import('../features/stock/department-stock/DepartmentStockPage'),
+  // Mahir 4.7 (docs/engineering/mahir-4.7-closing-contract.md): the closing screens share one chunk.
+  counts: () => import('../features/stock/counts'),
   users: () => import('../features/users/UsersPage'),
   permissions: () => import('../features/permissions'),
   devices: () => import('../features/users/DevicesPage'),
@@ -56,6 +61,12 @@ const loaders = {
   posPay: () => import('../features/pos/pay'),
   // POS-5 (docs/engineering/pos-5-contract.md 14.1): the day-close report has its own chunk.
   posReport: () => import('../features/pos/reports'),
+  // Mahir 9.1 (docs/engineering/mahir-9.1-complaints-reviews-contract.md 6): complaints and reviews.
+  posFeedback: () => import('../features/pos/feedback'),
+  // Mahir 9.3 (docs/engineering/mahir-9.3-rider-hub-contract.md): the rider hub.
+  posRiderHub: () => import('../features/pos/rider-hub'),
+  // Mahir 9.2 (docs/engineering/mahir-9.2-halls-bookings-contract.md 8): Hall abhi, Bookings and the booking form.
+  posBookings: () => import('../features/pos/bookings'),
   kds: () => import('../features/kitchen-screen'),
   // RCP-1 / PRD-0 (docs/engineering/rcp-1-prd-0-contract.md 12): recipes (list, editor, approvals) and batch entry.
   recipes: () => import('../features/recipes'),
@@ -67,6 +78,8 @@ const loaders = {
   stockReports: () => import('../features/stock/reports'),
   // Mahir 5.5 (docs/engineering/mahir-5.5-wastage-contract.md 5): wastage entry and list.
   wastage: () => import('../features/stock/wastage/WastagePage'),
+  // Mahir 4.6 (docs/engineering/mahir-4.6-adjustment-contract.md 1): stock adjustments (list, new, reasons).
+  adjustments: () => import('../features/stock/adjustments'),
   // Mahir 4.1 (docs/engineering/mahir-4.1-prices-levels-contract.md F-6): the Reorder list.
   reorder: () => import('../features/stock/reorder/ReorderPage'),
   // Mahir 4.2 (docs/engineering/mahir-4.2-purchase-bill-contract.md F-3): the Purchase bills list.
@@ -75,6 +88,8 @@ const loaders = {
   purchaseDemands: () => import('../features/stock/purchase-demands/PurchaseDemandsPage'),
   purchaseDemand: () => import('../features/stock/purchase-demands/PurchaseDemandDetailPage'),
   purchaseReturns: () => import('../features/stock/purchase-returns/PurchaseReturnsPage'),
+  // Mahir 10.1 (docs/engineering/mahir-10.1-ledger-core-contract.md 7): the five Accounting screens share a chunk.
+  accounts: () => import('../features/accounts'),
 } satisfies Record<string, Loader>;
 
 type LoaderKey = keyof typeof loaders;
@@ -89,6 +104,7 @@ function screen<K extends LoaderKey>(key: K, name: string) {
 }
 
 export const Screens = {
+  DashboardPage: screen('dashboard', 'DashboardPage'),
   ItemListPage: screen('items', 'ItemListPage'),
   ItemFormPage: screen('itemForm', 'ItemFormPage'),
   CatalogSettingsPage: screen('catalog', 'CatalogSettingsPage'),
@@ -108,8 +124,14 @@ export const Screens = {
   MinusStockPage: screen('negative', 'MinusStockPage'),
   DemandsPage: screen('demands', 'DemandsPage'),
   DemandDetailPage: screen('demandDetail', 'DemandDetailPage'),
+  PendingLinesPage: screen('pending', 'PendingLinesPage'),
+  DepartmentStockPage: screen('departmentStock', 'DepartmentStockPage'),
   StockCountsPage: screen('counts', 'StockCountsPage'),
-  StockCountPage: screen('count', 'StockCountPage'),
+  StockCountPage: screen('counts', 'StockCountPage'),
+  NewCountPage: screen('counts', 'NewCountPage'),
+  ClosingDayPage: screen('counts', 'ClosingDayPage'),
+  DailyListPage: screen('counts', 'DailyListPage'),
+  CountReasonsPage: screen('counts', 'CountReasonsPage'),
   UsersPage: screen('users', 'UsersPage'),
   RolesPermissionsPage: screen('permissions', 'RolesPermissionsPage'),
   RoleEditorPage: screen('permissions', 'RoleEditorPage'),
@@ -146,6 +168,7 @@ export const Screens = {
   PosBillingSetupPage: screen('posPay', 'BillingSetupPage'),
   // POS-4 (docs/engineering/pos-4-contract.md 14.1).
   PosRidersPage: screen('posPay', 'RidersPage'),
+  PosRiderHubPage: screen('posRiderHub', 'RiderHubPage'),
   PosDeliverySetupPage: screen('posPay', 'DeliverySetupPage'),
   // POS-5 (docs/engineering/pos-5-contract.md 14.1).
   PosApprovalsPage: screen('posPay', 'ApprovalsPage'),
@@ -162,6 +185,13 @@ export const Screens = {
   PosTimingPage: screen('posReport', 'TimingPage'),
   PosWaiterSalePage: screen('posReport', 'WaiterSalePage'),
   PosDayPackPage: screen('posReport', 'DayPackPage'),
+  PosComplaintsPage: screen('posFeedback', 'ComplaintsPage'),
+  PosNewComplaintPage: screen('posFeedback', 'NewComplaintPage'),
+  PosReviewsPage: screen('posFeedback', 'ReviewsPage'),
+  // Mahir 9.2 (docs/engineering/mahir-9.2-halls-bookings-contract.md 8).
+  PosFloorPage: screen('posBookings', 'FloorPage'),
+  PosBookingsPage: screen('posBookings', 'BookingsPage'),
+  PosBookingFormPage: screen('posBookings', 'BookingFormPage'),
   KdsPage: screen('kds', 'KdsPage'),
   RecipesListPage: screen('recipes', 'RecipesListPage'),
   RecipeEditorPage: screen('recipes', 'RecipeEditorPage'),
@@ -177,17 +207,30 @@ export const Screens = {
   StockReportPage: screen('stockReports', 'StockReportPage'),
   IngredientUsagePage: screen('stockReports', 'IngredientUsagePage'),
   WhereUsedPage: screen('stockReports', 'WhereUsedPage'),
+  DailyMovementPage: screen('stockReports', 'DailyMovementPage'),
+  DayMovementPage: screen('stockReports', 'DayMovementPage'),
   PurchaseReportsPage: screen('stockReports', 'PurchaseReportsPage'),
+  FoodCostPage: screen('stockReports', 'FoodCostPage'),
+  FoodCostTargetsPage: screen('stockReports', 'FoodCostTargetsPage'),
   WastagePage: screen('wastage', 'WastagePage'),
+  StockAdjustmentsPage: screen('adjustments', 'StockAdjustmentsPage'),
+  NewAdjustmentPage: screen('adjustments', 'NewAdjustmentPage'),
+  AdjustmentReasonsPage: screen('adjustments', 'AdjustmentReasonsPage'),
   ReorderPage: screen('reorder', 'ReorderPage'),
   PurchaseBillsPage: screen('purchaseBills', 'PurchaseBillsPage'),
   PurchaseDemandsPage: screen('purchaseDemands', 'PurchaseDemandsPage'),
   PurchaseDemandDetailPage: screen('purchaseDemand', 'PurchaseDemandDetailPage'),
   PurchaseReturnsPage: screen('purchaseReturns', 'PurchaseReturnsPage'),
+  AccountsEntriesPage: screen('accounts', 'EntriesPage'),
+  AccountsLedgerPage: screen('accounts', 'LedgerPage'),
+  AccountsTrialBalancePage: screen('accounts', 'TrialBalancePage'),
+  AccountsChartPage: screen('accounts', 'ChartPage'),
+  AccountsYearsPage: screen('accounts', 'YearsPage'),
 };
 
 /** Sidebar path → the chunk to preload (the first path segment decides). */
 const PRELOAD: [RegExp, LoaderKey][] = [
+  [/^\/dashboard/, 'dashboard'],
   [/^\/items/, 'items'],
   [/^\/catalog-settings/, 'catalog'],
   [/^\/suppliers/, 'suppliers'],
@@ -201,12 +244,15 @@ const PRELOAD: [RegExp, LoaderKey][] = [
   [/^\/transfers/, 'transfers'],
   [/^\/stock\/negative/, 'negative'],
   [/^\/stock\/demands/, 'demands'],
-  [/^\/stock\/counts/, 'counts'],
+  [/^\/stock\/pending/, 'pending'],
+  [/^\/stock\/department-stock/, 'departmentStock'],
+  [/^\/stock\/(counts|count-reasons|count-day)/, 'counts'],
   [/^\/stock\/(recipes|recipe-approvals|batch-recipes)/, 'recipes'],
   [/^\/stock\/(production|batches)/, 'production'],
   [/^\/stock\/sales-usage/, 'salesUsage'],
   [/^\/stock\/reports/, 'stockReports'],
   [/^\/stock\/wastage/, 'wastage'],
+  [/^\/stock\/(adjustments|adjustment-reasons)/, 'adjustments'],
   [/^\/stock\/reorder/, 'reorder'],
   [/^\/stock\/purchase-bills/, 'purchaseBills'],
   [/^\/stock\/purchase-demands/, 'purchaseDemands'],
@@ -220,8 +266,12 @@ const PRELOAD: [RegExp, LoaderKey][] = [
   [/^\/pos-setup/, 'posMenu'],
   [/^\/pos\/(shifts|customers|credit-approvals|billing|riders|delivery-setup|approvals)/, 'posPay'],
   [/^\/pos\/reports/, 'posReport'],
+  [/^\/pos\/(complaints|reviews)/, 'posFeedback'],
+  [/^\/pos\/rider-hub/, 'posRiderHub'],
+  [/^\/pos\/(floor|bookings)/, 'posBookings'],
   [/^\/pos(\/|$)/, 'posOrder'],
   [/^\/kds/, 'kds'],
+  [/^\/accounts\//, 'accounts'],
 ];
 
 const started = new Set<LoaderKey>();

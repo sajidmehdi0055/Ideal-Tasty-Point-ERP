@@ -6,6 +6,7 @@ import type {
   AreaCreateInput, AreaPatchInput, ChargeChangeInput, DeliveryCorrectionInput, DispatcherQuery, HandoverInput, HandoversQuery, PlannedRiderInput, ReceiptInput,
   ReceiptsQuery, RiderCreateInput, RiderPatchInput,
 } from '../domain/rider-schemas.js';
+import type { RiderHubQuery, RiderPerformanceReport, RiderReturnedReport } from '../domain/rider-hub.js';
 import type { DeliveryArea, DeliveryCorrection, Dispatcher, HandoverCandidate, RiderHandover, RiderHandoverBrief, RiderOutstanding, RiderReceipt, RiderRow, RiderSlip } from '../domain/rider-types.js';
 
 export interface RetryKey { key: string; hash: string }
@@ -43,4 +44,7 @@ export interface PosRiderRepository {
   /* Mahir parity 2.8 (mahir-2-order-lists-contract.md 5, owner answer 4): "Delivered" and the Dispatcher read. */
   markDelivered(handoverId: string, retry: RetryKey, auth: AuthContext): Promise<DeliveredResult>;
   dispatcher(query: DispatcherQuery, auth: AuthContext): Promise<Dispatcher>;
+  /* Mahir parity 9.3 (mahir-9.3-rider-hub-contract.md 3): the rider hub's reads. */
+  riderPerformance(query: RiderHubQuery, auth: AuthContext): Promise<RiderPerformanceReport>;
+  riderReturned(query: RiderHubQuery, auth: AuthContext): Promise<RiderReturnedReport>;
 }

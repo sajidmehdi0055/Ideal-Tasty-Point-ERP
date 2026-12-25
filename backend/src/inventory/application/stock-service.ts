@@ -1,5 +1,6 @@
 import { requirePermission } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
+import { isAdjustmentDecider } from '../domain/stock-adjustment.js';
 import { isReservedCountReason } from '../domain/stock-count.js';
 import { movementListQuerySchema, openingStockInputSchema, stockAdjustmentInputSchema, stockQuerySchema } from '../domain/stock.js';
 import type { StockRepository } from './stock-repository.js';
@@ -20,6 +21,10 @@ export class StockService {
     // Design 1.5 item 6: "Stock count CNT-…" is written only by finalising a count.
     if (isReservedCountReason(input.reason)) {
       throw new AppError(400, 'RESERVED_REASON', 'Reasons starting with "Stock count CNT-" are written only by a finalised stock count');
+    }
+    // Mahir 4.6 D-4: at once only for an Owner / Manager login (the repository and the database decide by the user row).
+    if (!isAdjustmentDecider(auth.role)) {
+      throw new AppError(403, 'ADJUSTMENT_DECIDER_NOT_MANAGER', 'Only an Owner or Manager adjusts stock at once; write the adjustment for approval');
     }
     const movement = await this.repository.createAdjustment(input, auth);
     if (!movement) throw new AppError(404, 'NOT_FOUND', 'Referenced item or location not found');

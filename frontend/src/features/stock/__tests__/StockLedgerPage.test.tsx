@@ -3,6 +3,8 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ApiError } from '../../../lib/api-client';
 import { stubMatchMedia } from '../../../test/media';
+import * as adjustmentApi from '../adjustments/api';
+import { OPEN_REASONS, posted, line as adjustmentLine, pending as pendingDocument, R_COUNT_DOWN, R_OTHER, R_RETURNED } from '../adjustments/__tests__/fixtures';
 import * as stockApi from '../api';
 import { StockLedgerPage } from '../ledger/StockLedgerPage';
 import type { MovementType, StockQuery } from '../types';
@@ -17,12 +19,16 @@ import {
   OIL_MAIN,
   movement,
   movementPage,
-  saved,
   renderWithProviders,
 } from './fixtures';
 import type { Role } from '../../../lib/auth-types';
 
 vi.mock('../api');
+vi.mock('../adjustments/api');
+// Mahir 4.6: the Adjust dialog reads the reasons when it opens.
+beforeEach(() => {
+  vi.mocked(adjustmentApi.listAdjustmentReasons).mockResolvedValue(OPEN_REASONS);
+});
 
 const MOVEMENTS = [
   movement('m1', 'item-oil', LOWER, 'TRANSFER_IN', '10.000000', null, '2026-10-03T05:12:00Z'),
@@ -32,6 +38,9 @@ const MOVEMENTS = [
   movement('m5', 'item-oil', MAIN, 'OPENING', '52.500000', null, '2026-09-26T04:00:00Z'),
   movement('m6', 'item-chicken', FREEZER_1, 'TRANSFER_RETURN', '1.000000', null, '2026-09-25T04:00:00Z'),
 ];
+
+// Mahir 4.6: m4 was written by an adjustment document; its row names the document beside the reason.
+MOVEMENTS[3]!.adjustment = { id: 'a31', number: 'ADJ-000031', reason_name: 'Doosri wajah', note: 'Spilled tin' };
 
 function filterBy<T extends { item_id: string; location_id: string }>(rows: T[], query: StockQuery = {}) {
   return rows.filter(
@@ -139,6 +148,8 @@ describe('StockLedgerPage (UI-STOCK-002, desktop)', () => {
     expect(within(rows[1]!).getByText('\u221210')).toHaveClass('text-danger-700');
     expect(within(rows[2]!).getByText('+32')).toHaveClass('text-success-700');
     expect(within(rows[3]!).getByText('Spilled tin')).toBeInTheDocument();
+    expect(within(rows[3]!).getByText('ADJ-000031')).toBeInTheDocument();
+    expect(rows[2]).not.toHaveTextContent('ADJ-');
     expect(within(rows[4]!).getByText('Opening')).toBeInTheDocument();
 
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Location' }), MAIN.id);
@@ -205,7 +216,14 @@ describe('StockLedgerPage (UI-STOCK-002, desktop)', () => {
   });
 });
 
-describe('Adjust stock dialog (G3 / G5)', () => {
+/** The one-line document the dialog's save answers with (Mahir 4.6). */
+const oilDocument = (direction: 'DOWN' | 'UP', quantity: string, balanceAfter: string) =>
+  posted({
+    id: 'a31', number: 'ADJ-000031', location: { id: MAIN.id, name: MAIN.name },
+    lines: [adjustmentLine({ item: { id: 'item-oil', code: 'CO-001', name: 'Cooking Oil' }, unit: 'LITER', direction, quantity, quantity_base: quantity, balance_after: balanceAfter })],
+  });
+
+describe('Adjust stock dialog (G3 / G5; Mahir 4.6 reason picker)', () => {
   beforeEach(() => {
     stubMatchMedia({ wide: true, hover: true });
     vi.mocked(stockApi.listLocations).mockResolvedValue(LOCATIONS);
@@ -235,85 +253,96 @@ describe('Adjust stock dialog (G3 / G5)', () => {
     // Owner decision 2026-10-08: display label in the dialog, never the stored code.
     expect(dialog).not.toHaveTextContent('LITER');
 
-    await userEvent.click(within(dialog).getByRole('radio', { name: 'Decrease' }));
-    await userEvent.type(within(dialog).getByLabelText('Quantity (L)'), '2.5');
+    await userEvent.click(within(dialog).getByRole('radio', { name: 'Kam karein' }));
+    await userEvent.type(within(dialog).getByLabelText('Miqdar (L)'), '2.5');
     expect(preview).toHaveTextContent('72 L69.5 L');
     expect(preview).toHaveClass('bg-canvas-sunken');
 
-    await userEvent.click(within(dialog).getByRole('radio', { name: 'Increase' }));
+    await userEvent.click(within(dialog).getByRole('radio', { name: 'Zyada karein' }));
     expect(preview).toHaveTextContent('74.5 L');
 
-    await userEvent.click(within(dialog).getByRole('radio', { name: 'Decrease' }));
-    await userEvent.clear(within(dialog).getByLabelText('Quantity (L)'));
-    await userEvent.type(within(dialog).getByLabelText('Quantity (L)'), '80');
+    await userEvent.click(within(dialog).getByRole('radio', { name: 'Kam karein' }));
+    await userEvent.clear(within(dialog).getByLabelText('Miqdar (L)'));
+    await userEvent.type(within(dialog).getByLabelText('Miqdar (L)'), '80');
     expect(preview).toHaveTextContent('−8 L');
     expect(preview).toHaveClass('bg-danger-50');
   });
 
-  it('validates on the client: direction, quantity shape, reason required, 500 limit', async () => {
+  it('offers only the open reasons of the chosen direction, and drops a reason of the other direction', async () => {
     const dialog = await openAdjust();
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Save adjustment' }));
-    expect(within(dialog).getByText('Choose Increase or Decrease.')).toBeInTheDocument();
+    const reason = within(dialog).getByLabelText('Wajah');
+    // No free text any more, and no reason before the direction.
+    expect(within(dialog).queryByLabelText('Reason (required)')).toBeNull();
+    expect(reason).toBeDisabled();
+
+    await userEvent.click(within(dialog).getByRole('radio', { name: 'Kam karein' }));
+    await waitFor(() => expect(reason).toBeEnabled());
+    const names = () => within(reason).getAllByRole('option').map(option => option.textContent);
+    expect(names()).toEqual(['Chunein…', 'Ginti mein kam nikla', 'Staff ka khana', 'Doosri wajah']);
+    await userEvent.selectOptions(reason, R_COUNT_DOWN.id);
+
+    await userEvent.click(within(dialog).getByRole('radio', { name: 'Zyada karein' }));
+    expect(names()).toEqual(['Chunein…', 'Wapas aaya', 'Purana maal mil gaya', 'Doosri wajah']);
+    expect(reason).toHaveValue('');
+    // A reason of both directions is kept.
+    await userEvent.selectOptions(reason, R_OTHER.id);
+    await userEvent.click(within(dialog).getByRole('radio', { name: 'Kam karein' }));
+    expect(reason).toHaveValue(R_OTHER.id);
+  });
+
+  it('validates on the client: direction, quantity shape, reason required, note required where the reason says so', async () => {
+    const dialog = await openAdjust();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save karein' }));
+    expect(within(dialog).getByText('Kam ya zyada chunein.')).toBeInTheDocument();
     expect(within(dialog).getByText('Enter a quantity.')).toBeInTheDocument();
-    expect(within(dialog).getByText('A reason is required.')).toBeInTheDocument();
+    expect(within(dialog).getByText('Wajah chunein.')).toBeInTheDocument();
 
-    await userEvent.type(within(dialog).getByLabelText('Quantity (L)'), '1.1234567');
-    await userEvent.type(within(dialog).getByLabelText('Reason (required)'), '   ');
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Save adjustment' }));
+    await userEvent.type(within(dialog).getByLabelText('Miqdar (L)'), '1.1234567');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save karein' }));
     expect(within(dialog).getByText(/up to 6 decimals, e\.g\. 2\.5/)).toBeInTheDocument();
-    expect(within(dialog).getByText('A reason is required.')).toBeInTheDocument();
 
-    await userEvent.clear(within(dialog).getByLabelText('Quantity (L)'));
-    await userEvent.type(within(dialog).getByLabelText('Quantity (L)'), '0');
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Save adjustment' }));
+    await userEvent.clear(within(dialog).getByLabelText('Miqdar (L)'));
+    await userEvent.type(within(dialog).getByLabelText('Miqdar (L)'), '0');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save karein' }));
     expect(within(dialog).getByText('Quantity must be above zero.')).toBeInTheDocument();
 
-    const reason = within(dialog).getByLabelText('Reason (required)');
-    await userEvent.clear(reason);
-    await userEvent.click(reason);
+    await userEvent.clear(within(dialog).getByLabelText('Miqdar (L)'));
+    await userEvent.type(within(dialog).getByLabelText('Miqdar (L)'), '1');
+    await userEvent.click(within(dialog).getByRole('radio', { name: 'Kam karein' }));
+    expect(within(dialog).getByLabelText('Note (marzi)')).toBeInTheDocument();
+    await userEvent.selectOptions(within(dialog).getByLabelText('Wajah'), R_OTHER.id);
+    const note = within(dialog).getByLabelText('Note ("Doosri wajah" par lazmi)');
+    await userEvent.type(note, '   ');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save karein' }));
+    expect(within(dialog).getByText('Note is required (1 to 500 characters).')).toBeInTheDocument();
+
+    await userEvent.clear(note);
+    await userEvent.click(note);
     await userEvent.paste('x'.repeat(501));
-    expect(within(dialog).getByText('501 / 500')).toBeInTheDocument();
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Save adjustment' }));
-    expect(within(dialog).getByText('Use at most 500 characters.')).toBeInTheDocument();
-    expect(stockApi.createAdjustment).not.toHaveBeenCalled();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save karein' }));
+    expect(within(dialog).getByText('Note: 1 to 500 characters.')).toBeInTheDocument();
+    expect(adjustmentApi.createAdjustment).not.toHaveBeenCalled();
   });
 
-  it('counts the reason after trimming, like the server (500 + trailing spaces is allowed)', async () => {
-    vi.mocked(stockApi.createAdjustment).mockResolvedValue(
-      saved(movement('new', 'item-oil', MAIN, 'ADJUSTMENT', '1.000000', 'x', '2026-10-05T08:00:00Z'), '73.000000'),
-    );
+  it('writes a one-line document (direction, quantity, reason id, trimmed note; no note key when empty), then updates only that row and confirms (no reload)', async () => {
+    // Someone else added 1.5 L meanwhile: the server's balance after the save is 71, not 72 − 2.5.
+    vi.mocked(adjustmentApi.createAdjustment).mockResolvedValue(oilDocument('DOWN', '2.500000', '71.000000'));
     const dialog = await openAdjust();
-    await userEvent.click(within(dialog).getByRole('radio', { name: 'Increase' }));
-    await userEvent.type(within(dialog).getByLabelText('Quantity (L)'), '1');
-    await userEvent.click(within(dialog).getByLabelText('Reason (required)'));
-    await userEvent.paste(`${'y'.repeat(500)}   `);
-    expect(within(dialog).getByText('500 / 500')).toBeInTheDocument();
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Save adjustment' }));
-    expect(stockApi.createAdjustment).toHaveBeenCalledWith(expect.objectContaining({ reason: 'y'.repeat(500) }));
-  });
+    await userEvent.click(within(dialog).getByRole('radio', { name: 'Kam karein' }));
+    await userEvent.type(within(dialog).getByLabelText('Miqdar (L)'), ' 2.5 ');
+    await userEvent.selectOptions(within(dialog).getByLabelText('Wajah'), R_COUNT_DOWN.id);
+    await userEvent.type(within(dialog).getByLabelText('Note (marzi)'), '  Spilled tin  ');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save karein' }));
 
-  it('sends a signed decimal-string delta and a trimmed reason, then updates only that row and confirms (no reload)', async () => {
-    vi.mocked(stockApi.createAdjustment).mockResolvedValue(
-      // Someone else added 1.5 L meanwhile: the server's balance after the save is 71, not 72 − 2.5.
-      saved(movement('new', 'item-oil', MAIN, 'ADJUSTMENT', '-2.500000', 'Spilled tin', '2026-10-05T08:00:00Z'), '71.000000'),
+    expect(adjustmentApi.createAdjustment).toHaveBeenCalledWith(
+      { location_id: MAIN.id, lines: [{ item_id: 'item-oil', direction: 'DOWN', quantity: '2.5', reason_id: R_COUNT_DOWN.id, note: 'Spilled tin' }] },
+      expect.stringMatching(/^[A-Za-z0-9_-]{1,128}$/),
     );
-    const dialog = await openAdjust();
-    await userEvent.click(within(dialog).getByRole('radio', { name: 'Decrease' }));
-    await userEvent.type(within(dialog).getByLabelText('Quantity (L)'), ' 2.5 ');
-    await userEvent.type(within(dialog).getByLabelText('Reason (required)'), '  Spilled tin  ');
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Save adjustment' }));
-
-    expect(stockApi.createAdjustment).toHaveBeenCalledWith({
-      item_id: 'item-oil',
-      location_id: MAIN.id,
-      quantity_delta: '-2.5',
-      reason: 'Spilled tin',
-    });
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     // Success feedback is a toast (Figma R5): what happened + record and change, no codes.
     const toast = screen.getByRole('status');
     expect(toast).toHaveTextContent('Adjustment saved');
-    expect(toast).toHaveTextContent('Cooking Oil · Main Store · 72 → 71 L');
+    expect(toast).toHaveTextContent('ADJ-000031 · Cooking Oil · Main Store · 72 → 71 L');
     // ADR-0021 D-01.1: the row shows the server's balance after the save (other users' movements
     // included), not "old + delta"; the list is not read again.
     const row = screen.getByRole('button', { name: 'Adjust Cooking Oil at Main Store' }).closest('tr')!;
@@ -322,47 +351,93 @@ describe('Adjust stock dialog (G3 / G5)', () => {
     expect(stockApi.listBalances).toHaveBeenCalledTimes(1);
   });
 
-  it('shows 409 NEGATIVE_BALANCE inline under Quantity (G5)', async () => {
-    vi.mocked(stockApi.createAdjustment).mockRejectedValue(new ApiError(409, 'NEGATIVE_BALANCE', 'x'));
+  it('an empty note is not sent; a posted answer without balance_after (no stock.view figure) still confirms and leaves the row alone', async () => {
+    const answer = oilDocument('UP', '1.000000', '73.000000');
+    delete answer.lines[0]!.balance_after;
+    vi.mocked(adjustmentApi.createAdjustment).mockResolvedValue(answer);
     const dialog = await openAdjust();
-    await userEvent.click(within(dialog).getByRole('radio', { name: 'Decrease' }));
-    await userEvent.type(within(dialog).getByLabelText('Quantity (L)'), '80');
-    await userEvent.type(within(dialog).getByLabelText('Reason (required)'), 'Monthly count correction');
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Save adjustment' }));
+    await userEvent.click(within(dialog).getByRole('radio', { name: 'Zyada karein' }));
+    await userEvent.type(within(dialog).getByLabelText('Miqdar (L)'), '1');
+    await userEvent.selectOptions(within(dialog).getByLabelText('Wajah'), R_RETURNED.id);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save karein' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(vi.mocked(adjustmentApi.createAdjustment).mock.calls[0]![0].lines[0]).toEqual({ item_id: 'item-oil', direction: 'UP', quantity: '1', reason_id: R_RETURNED.id });
+    expect(screen.getByRole('status')).toHaveTextContent('ADJ-000031 · Cooking Oil · Main Store · + zyada 1 L');
+    const row = screen.getByRole('button', { name: 'Adjust Cooking Oil at Main Store' }).closest('tr')!;
+    expect(within(row).getByText('72')).toBeInTheDocument();
+  });
+
+  it('a document that waits for approval (D-4) says so and does not change the balance', async () => {
+    vi.mocked(adjustmentApi.createAdjustment).mockResolvedValue(pendingDocument({ number: 'ADJ-000032' }));
+    const dialog = await openAdjust();
+    await userEvent.click(within(dialog).getByRole('radio', { name: 'Kam karein' }));
+    await userEvent.type(within(dialog).getByLabelText('Miqdar (L)'), '2');
+    await userEvent.selectOptions(within(dialog).getByLabelText('Wajah'), R_COUNT_DOWN.id);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save karein' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    const toast = screen.getByRole('status');
+    expect(toast).toHaveTextContent('ADJ-000032 likh diya');
+    expect(toast).toHaveTextContent('Owner ya Manager ki OK ke baad stock badlega.');
+    const row = screen.getByRole('button', { name: 'Adjust Cooking Oil at Main Store' }).closest('tr')!;
+    expect(within(row).getByText('72')).toBeInTheDocument();
+  });
+
+  async function fillValid(dialog: HTMLElement, unit = 'L') {
+    await userEvent.click(within(dialog).getByRole('radio', { name: 'Kam karein' }));
+    await userEvent.type(within(dialog).getByLabelText(`Miqdar (${unit})`), '80');
+    await userEvent.selectOptions(within(dialog).getByLabelText('Wajah'), R_COUNT_DOWN.id);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save karein' }));
+  }
+
+  it('shows 409 NEGATIVE_BALANCE inline under the quantity (G5); a Retry of the same body keeps its Idempotency-Key', async () => {
+    vi.mocked(adjustmentApi.createAdjustment).mockRejectedValue(new ApiError(409, 'NEGATIVE_BALANCE', 'x'));
+    const dialog = await openAdjust();
+    await fillValid(dialog);
     expect(
       await within(dialog).findByText(
         'Not enough stock: Main Store has 72 L of Cooking Oil. A balance cannot go below zero. (409 · NEGATIVE_BALANCE)',
       ),
     ).toBeInTheDocument();
-    expect(within(dialog).getByLabelText('Quantity (L)')).toHaveAttribute('aria-invalid', 'true');
+    expect(within(dialog).getByLabelText('Miqdar (L)')).toHaveAttribute('aria-invalid', 'true');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save karein' }));
+    await waitFor(() => expect(adjustmentApi.createAdjustment).toHaveBeenCalledTimes(2));
+    const [first, second] = vi.mocked(adjustmentApi.createAdjustment).mock.calls;
+    expect(second![1]).toBe(first![1]);
   });
 
   it.each([
     ['LOCATION_INACTIVE', /Main Store is inactive — stock cannot be recorded there\. \(409 · LOCATION_INACTIVE\)/],
     ['ITEM_INACTIVE', /Cooking Oil is inactive — stock cannot be recorded for it\. \(409 · ITEM_INACTIVE\)/],
+    ['OPENING_REQUIRED', /Record opening stock or a receipt for this item here before adjusting it\. \(409 · OPENING_REQUIRED\)/],
+    ['ADJUSTMENT_REASON_CLOSED', /was closed \(band\)\. Choose another reason\. \(409 · ADJUSTMENT_REASON_CLOSED\)/],
     ['NOT_FOUND', /no longer exists — refresh the page/],
   ])('shows %s as a form-level message', async (code, text) => {
-    vi.mocked(stockApi.createAdjustment).mockRejectedValue(new ApiError(code === 'NOT_FOUND' ? 404 : 409, code, 'x'));
+    vi.mocked(adjustmentApi.createAdjustment).mockRejectedValue(new ApiError(code === 'NOT_FOUND' ? 404 : 409, code, 'x'));
     const dialog = await openAdjust();
-    await userEvent.click(within(dialog).getByRole('radio', { name: 'Increase' }));
-    await userEvent.type(within(dialog).getByLabelText('Quantity (L)'), '1');
-    await userEvent.type(within(dialog).getByLabelText('Reason (required)'), 'Found a tin');
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Save adjustment' }));
+    await fillValid(dialog);
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(text);
   });
 
-  it('maps a 400 VALIDATION_ERROR to the fields', async () => {
-    vi.mocked(stockApi.createAdjustment).mockRejectedValue(
-      new ApiError(400, 'VALIDATION_ERROR', 'The request was invalid.', [{ path: ['reason'], message: 'Too long' }]),
+  it('maps a 400 VALIDATION_ERROR of the line to its field', async () => {
+    vi.mocked(adjustmentApi.createAdjustment).mockRejectedValue(
+      new ApiError(400, 'VALIDATION_ERROR', 'The request was invalid.', [{ path: ['lines', 0, 'note'], message: 'Too long' }]),
     );
     const dialog = await openAdjust('Adjust Chicken Breast at Main Store › Freezer 1');
     expect(within(dialog).getByText('Main Store › Freezer 1')).toBeInTheDocument();
-    await userEvent.click(within(dialog).getByRole('radio', { name: 'Increase' }));
-    await userEvent.type(within(dialog).getByLabelText('Quantity (kg)'), '1');
-    await userEvent.type(within(dialog).getByLabelText('Reason (required)'), 'Recount');
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Save adjustment' }));
+    await fillValid(dialog, 'kg');
     expect(await within(dialog).findByText('Too long')).toBeInTheDocument();
+    expect(within(dialog).getByLabelText('Note (marzi)')).toHaveAttribute('aria-invalid', 'true');
     expect(CHICKEN_F1.location_id).toBe(FREEZER_1.id);
+  });
+
+  it('a failed read of the reasons is shown with Retry, and nothing can be saved meanwhile', async () => {
+    vi.mocked(adjustmentApi.listAdjustmentReasons).mockRejectedValueOnce(new ApiError(500, 'INTERNAL_ERROR', 'Operation failed'));
+    const dialog = await openAdjust();
+    expect(await within(dialog).findByText(/Operation failed/)).toBeInTheDocument();
+    expect(within(dialog).getByLabelText('Wajah')).toBeDisabled();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Retry' }));
+    await userEvent.click(within(dialog).getByRole('radio', { name: 'Kam karein' }));
+    await waitFor(() => expect(within(dialog).getByLabelText('Wajah')).toBeEnabled());
   });
 });
 
@@ -581,28 +656,28 @@ describe('Stock Ledger — Direction A refresh (UI-REFRESH-001)', () => {
     }
   });
 
-  it('Adjust is a small (440px) dialog with an unsaved-changes guard on Cancel', async () => {
+  it('Adjust is a small (440px) dialog with an unsaved-changes guard on Wapas', async () => {
     renderPage();
     await screen.findByRole('table');
     await userEvent.click(screen.getByRole('button', { name: 'Adjust Cooking Oil at Main Store' }));
     let dialog = screen.getByRole('dialog', { name: 'Adjust stock' });
     expect(dialog).toHaveAttribute('data-size', 'small');
     expect(dialog).toHaveClass('md:max-w-[440px]');
-    // Nothing typed: Cancel closes straight away.
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    // Nothing typed: Wapas closes straight away.
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Wapas' }));
     expect(screen.queryByRole('dialog', { name: 'Adjust stock' })).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('button', { name: 'Adjust Cooking Oil at Main Store' }));
     dialog = screen.getByRole('dialog', { name: 'Adjust stock' });
-    await userEvent.type(within(dialog).getByLabelText('Reason (required)'), 'Recount');
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await userEvent.type(within(dialog).getByLabelText('Note (marzi)'), 'Recount');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Wapas' }));
     expect(within(dialog).getByText('Discard unsaved changes?')).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Keep editing' }));
-    expect(within(dialog).getByLabelText('Reason (required)')).toHaveValue('Recount');
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(within(dialog).getByLabelText('Note (marzi)')).toHaveValue('Recount');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Wapas' }));
     await userEvent.click(within(dialog).getByRole('button', { name: 'Discard' }));
     expect(screen.queryByRole('dialog', { name: 'Adjust stock' })).not.toBeInTheDocument();
-    expect(stockApi.createAdjustment).not.toHaveBeenCalled();
+    expect(adjustmentApi.createAdjustment).not.toHaveBeenCalled();
   });
 
   it('shows a loading skeleton while the ledger loads', () => {

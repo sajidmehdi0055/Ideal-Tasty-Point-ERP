@@ -183,13 +183,14 @@ describe('Down / Up of 202612150010 (2.6)', () => {
       const perms = async () => Number((await admin.query('SELECT count(*) AS n FROM role_permission')).rows[0].n);
       // Later slices (RCP-1 202612160030 …) are rolled back first: this Down test is of POS-4 itself.
       await runAuthoritativeMigrateDownTo(connectionString, schema, POS4);
-      expect(await perms()).toBe(97);
+      // Counts are 2 above POS-4's own: the Down of Mahir 4.7 (202612310620) keeps Kitchen's count.view / count.enter rows.
+      expect(await perms()).toBe(99);
       await runAuthoritativeMigrateDown(connectionString, schema);
       const before = await fingerprint(admin, schema);
-      expect(await perms()).toBe(86);
+      expect(await perms()).toBe(88);
       expect((await admin.query(`SELECT to_regclass('pos_rider') AS t`)).rows[0].t).toBeNull();
       await runAuthoritativeMigrate(connectionString, schema, '1');
-      expect(await perms()).toBe(97);
+      expect(await perms()).toBe(99);
       await runAuthoritativeMigrateDown(connectionString, schema);
       expect(await fingerprint(admin, schema)).toEqual(before);
       await runAuthoritativeMigrate(connectionString, schema, '1');
@@ -198,7 +199,7 @@ describe('Down / Up of 202612150010 (2.6)', () => {
       await admin.query(`INSERT INTO pos_rider (id, branch_id, name, phone, created_by) VALUES ($1, 'b', 'Imran', '03001234567', $2)`, [randomUUID(), user]);
       await runAuthoritativeMigrateDownTo(connectionString, schema, POS4);
       await expect(runAuthoritativeMigrateDown(connectionString, schema)).rejects.toThrow(/delivery areas or riders exist and are never deleted/);
-      expect(await perms()).toBe(97);
+      expect(await perms()).toBe(99);
     } finally {
       await admin.query(`DROP SCHEMA ${schema} CASCADE`);
       await admin.end();

@@ -66,6 +66,8 @@ function usernameTaken(): AppError {
   return new AppError(409, 'USERNAME_TAKEN', 'This username is already in use');
 }
 
+const isActiveOwner = (user: UserRecord | null): boolean => user !== null && user.active && user.role === 'OWNER';
+
 function parseUserId(id: unknown): string {
   return userIdSchema.parse(id);
 }
@@ -195,7 +197,6 @@ export class UserService {
     const sessionId = z.uuid().safeParse(sessionIdParam);
     const now = this.clock();
     await this.repository.transaction(async tx => {
-      await tx.lockActiveOwnerIds(); // Same order as update(): Owners, then the person.
       if (!await tx.lockUser(userId)) throw userNotFound();
       const session = sessionId.success ? await tx.lockSession(sessionId.data) : null;
       if (!session || session.user_id !== userId || session.revoked_at) throw sessionNotFound();
@@ -251,11 +252,17 @@ export class UserService {
     const userId = parseUserId(id);
     const input = patchUserSchema.parse(body);
     const now = this.clock();
-    const user = await this.repository.transaction(async tx => {
-      // Owners are locked first, in one fixed order, so concurrent demotions cannot both succeed or deadlock.
-      const activeOwnerIds = await tx.lockActiveOwnerIds();
+    // Lock order (Mahir 7.4): the active Owners, then the person, then custom_role, then user_session. The Owners are
+    // locked, in one fixed order, only to change an active Owner (the last-Owner rule: concurrent demotions cannot both
+    // succeed or deadlock). A change of anyone else holds no Owner's row: a write of another module that locks its own
+    // user and then the Owner who approved it would wait for that row while this change waits for that user (F-2).
+    // `ownersFirst` null: decided from a read without a lock; the answer null: that read was overtaken, so again.
+    const attempt = (ownersFirst: true | null) => this.repository.transaction(async tx => {
+      const lockOwners = ownersFirst ?? isActiveOwner(await tx.findUserById(userId));
+      const activeOwnerIds = lockOwners ? await tx.lockActiveOwnerIds() : [];
       const before = await tx.lockUser(userId);
       if (!before) throw userNotFound();
+      if (!lockOwners && isActiveOwner(before)) return null;
       let patch = input;
       if (typeof input.custom_role_id === 'string') {
         const known = await tx.findCustomRole(input.custom_role_id);
@@ -297,6 +304,8 @@ export class UserService {
       });
       return after;
     });
+    const user = await attempt(null) ?? await attempt(true);
+    if (!user) throw new Error('User update was not decided with the Owners locked');
     return toUserSummary(user, now);
   }
 
@@ -312,7 +321,6 @@ export class UserService {
     const passwordHash = await hashPassword(input.temporary_password);
     const now = this.clock();
     const user = await this.repository.transaction(async tx => {
-      await tx.lockActiveOwnerIds(); // Same order as update(): Owners, then the person.
       const before = await tx.lockUser(userId);
       if (!before) throw userNotFound();
       const after = await tx.updateUser(userId, {
@@ -333,7 +341,6 @@ export class UserService {
     const userId = parseUserId(id);
     const now = this.clock();
     await this.repository.transaction(async tx => {
-      await tx.lockActiveOwnerIds(); // Same order as update(): Owners, then the person.
       if (!await tx.lockUser(userId)) throw userNotFound();
       const sessionsRevoked = await tx.revokeUserSessions(userId, 'REVOKED_BY_OWNER', now);
       await tx.appendAudit({

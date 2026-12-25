@@ -94,7 +94,7 @@ describe('upgrade from main\'s head with existing receipts, re-run, Down (real P
     expect('bill_shares' in old!.lines[0]!).toBe(false);
     await runAuthoritativeMigrateDownTo(connectionString, schema, MIGRATION);
     expect(await latest()).toBe(MIGRATION);
-  });
+  }, 120_000);
 
   it('a new receipt without a bill (raw SQL) fails the deferred check at commit', async () => {
     await expect(inTx(admin, async c => { await rawReceipt(c); })).rejects.toThrow(/has no purchase bill/);

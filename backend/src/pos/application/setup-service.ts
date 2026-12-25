@@ -1,6 +1,9 @@
 import { requirePermission } from '../../auth/context.js';
 import type { Page } from '../../inventory/domain/paging.js';
-import { idSchema, linkSizesSchema, setupCreateSchema, setupListQuerySchema, setupPatchSchema, type SetupKind } from '../domain/schemas.js';
+import {
+  idSchema, linkSizesSchema, setupCreateSchema, setupListQuerySchema, setupPatchSchema, tableBulkAddSchema, tableBulkPatchSchema, tableListQuerySchema,
+  type SetupKind,
+} from '../domain/schemas.js';
 import type { DepartmentRow, LinkSizesResult, SetupRow, Versioned } from '../domain/types.js';
 import type { PosRepository, SetupResult } from './pos-repository.js';
 import { requireAllPermissions, requireAnyPermission, setupEditPermissions } from './pos-permissions.js';
@@ -19,7 +22,7 @@ export class SetupService {
   async list(kind: SetupKind, query: unknown, context: unknown): Promise<{ page: Page<SetupRow | DepartmentRow>; menuVersion: string | null }> {
     const auth = kind === 'DEPARTMENT' ? requireAnyPermission(context, ['menu.view', 'pos.setup'])
       : requirePermission(context, kind === 'VARIANT' ? 'menu.view' : 'pos.setup');
-    const input = setupListQuerySchema.parse(query ?? {});
+    const input = (kind === 'TABLE' ? tableListQuerySchema : setupListQuerySchema).parse(query ?? {});
     // X-Menu-Version of a list: read BEFORE the list query (contract 5.1). Variants are menu records (Mahir 3.1 D-2).
     const menuVersion = kind === 'DEPARTMENT' || kind === 'VARIANT' ? await this.repository.menuVersion(auth.branchId) : null;
     return { page: await this.repository.listSetup(kind, input, auth), menuVersion };
@@ -35,6 +38,18 @@ export class SetupService {
     const auth = requireAllPermissions(context, setupEditPermissions(kind, typeof body === 'object' && body !== null ? Object.keys(body) : []));
     const setupId = idSchema.parse(id);
     return this.repository.updateSetup(kind, setupId, setupPatchSchema(kind).parse(body), auth);
+  }
+
+  /** Mahir 9.2 (H-3): many tables at once. */
+  async addTables(body: unknown, context: unknown): Promise<{ items: SetupRow[] }> {
+    const auth = requirePermission(context, 'pos.setup');
+    return this.repository.addTables(tableBulkAddSchema.parse(body), auth);
+  }
+
+  /** Mahir 9.2 (H-4): hall and seats of many tables. */
+  async changeTables(body: unknown, context: unknown): Promise<{ items: SetupRow[] }> {
+    const auth = requirePermission(context, 'pos.setup');
+    return this.repository.changeTables(tableBulkPatchSchema.parse(body), auth);
   }
 
   /** Mahir 3.1 (D-4): "Link sizes by name", the count first (menu.manage; nothing written). */

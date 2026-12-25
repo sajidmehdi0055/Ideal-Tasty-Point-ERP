@@ -5,6 +5,7 @@ import type {
   RequisitionCounts, RequisitionSendInput, RequisitionSummary,
 } from '../domain/requisition.js';
 import type { StockTransfer } from '../domain/stock-transfer.js';
+import type { PendingLine, PendingLinesQuery } from '../domain/issuance.js';
 
 /**
  * Kitchen demand (ADR-0019 D-03). Every method is branch-scoped and, for a
@@ -20,6 +21,12 @@ export interface RequisitionRepository {
   /** Tab counts (`?summary=true`); optional so light test doubles may leave it out. */
   counts?(auth: AuthContext): Promise<RequisitionCounts>;
   get(id: string, auth: AuthContext): Promise<Requisition | null>;
+  /**
+   * Mahir 4.5 (4.2): lines with something to send (progress view can_send_quantity > 0) of OPEN / PARTLY_SENT demands, oldest
+   * first; `sourceOnHand` adds the ledger balance at `source_location_id` (404 LOCATION_NOT_FOUND outside the branch or the
+   * Kitchen set). Optional so light test doubles may leave it out.
+   */
+  pendingLines?(query: PendingLinesQuery, sourceOnHand: boolean, auth: AuthContext): Promise<PendingLine[]>;
   decide(id: string, input: RequisitionDecisionInput, auth: AuthContext, via?: Record<string, unknown>): Promise<Requisition | null>;
   /** Null when the demand is not found; throws 404 NOT_FOUND for a location outside the branch. */
   send(id: string, input: RequisitionSendInput, auth: AuthContext): Promise<{ requisition: Requisition; transfer: StockTransfer } | null>;

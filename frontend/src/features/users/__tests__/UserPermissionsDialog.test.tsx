@@ -112,9 +112,13 @@ describe('Users → Permissions', () => {
       'POS menu',
       'POS setup',
       'POS orders',
+      // Mahir 9.2 (contract 6).
+      'Tables and bookings',
       // POS-3 4.1.
       'POS payments',
       'Customers and credit',
+      // Mahir 9.1.
+      'Complaints and reviews',
       // POS-5 4.1.
       'POS approvals',
       // POS-4 4.1: "Riders and delivery" after "Customers and credit".
@@ -125,6 +129,10 @@ describe('Users → Permissions', () => {
       'Production',
       // Mahir 5.5.
       'Wastage',
+      // Mahir 10.1.
+      'Accounts',
+      // DASH-1.
+      'Dashboard',
     ]);
 
     // Blocked on top of the role: role ✓, Block chosen, result –.

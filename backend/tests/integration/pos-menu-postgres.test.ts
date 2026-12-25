@@ -330,7 +330,8 @@ describe('POS-1 menu and setup API (real PostgreSQL)', () => {
         const versionBefore = await menuVersion();
         const row = await ok('Manager', 'POST', `/api/pos/${path}`, { name: uniq('POS') });
         expect(row.headers['x-menu-version']).toBeUndefined();
-        expect(Object.keys(row.json()).sort()).toEqual(['active', 'created_at', 'id', 'name', 'sort_order', 'updated_at']);
+        expect(Object.keys(row.json()).sort()).toEqual(['active', 'created_at', ...(path === 'tables' ? ['hall_id', 'hall_name'] : []), 'id', 'name',
+          ...(path === 'tables' ? ['seats'] : []), 'sort_order', 'updated_at']); // Mahir 9.2: a table's hall and seats
         expect(await lastAudit()).toMatchObject({ entity_type: path === 'counters' ? 'COUNTER' : 'TABLE', action: 'CREATE', menu_version: null });
         const off = await ok('Manager', 'PATCH', `/api/pos/${path}/${row.json().id}`, { active: false });
         expect(off.json().active).toBe(false);

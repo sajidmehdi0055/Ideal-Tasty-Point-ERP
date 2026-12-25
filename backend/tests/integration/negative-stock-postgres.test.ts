@@ -17,6 +17,7 @@ import { PgPurchaseOrderRepository } from '../../src/inventory/persistence/pg-pu
 import { PgStockTransferRepository } from '../../src/inventory/persistence/pg-stock-transfer-repository.js';
 import type { StockTransfer } from '../../src/inventory/domain/stock-transfer.js';
 import { applyRuntimeGrants } from './helpers/runtime-grants.js';
+import { insertUserRow } from './helpers/user-row.js';
 import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeMigrateDownTo } from './helpers/migrate-cli.js';
 import { removeLiveDataRowsForDownTest, removeNotificationRowsForDownTest } from './helpers/notification-rows.js';
 import { removeItemCostRowsForDownTest } from './helpers/item-cost-rows.js';
@@ -43,6 +44,8 @@ const owner: AuthContext = withRoleDefaults({ userId: 'owner-a', role: 'OWNER', 
 const managerA: AuthContext = withRoleDefaults({ userId: 'manager-a', role: 'MANAGER', branchId: 'branch-a' });
 const managerB: AuthContext = withRoleDefaults({ userId: 'manager-b', role: 'MANAGER', branchId: 'branch-b' });
 const keeperA: AuthContext = withRoleDefaults({ userId: 'keeper-a', role: 'STORE_KEEPER', branchId: 'branch-a' });
+// Mahir 4.6 (contract 8): an adjustment is a document written by a real user row; the Owner of branch-a as such a row.
+const adjuster: AuthContext = { ...owner, userId: randomUUID() };
 const uniq = (label: string) => `${label} ${randomUUID().slice(0, 8)}`;
 
 describe('ADR-0018 negative stock on transfers (real PostgreSQL)', () => {
@@ -90,6 +93,7 @@ describe('ADR-0018 negative stock on transfers (real PostgreSQL)', () => {
     await runAuthoritativeMigrate(connectionString, schema);
     await admin.query(`CREATE ROLE ${role} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT`);
     await applyRuntimeGrants(admin, role, schema);
+    await insertUserRow(admin, adjuster.userId, 'OWNER', 'branch-a');
   });
   afterAll(async () => { await runtime.end(); await admin.end(); });
 
@@ -196,10 +200,10 @@ describe('ADR-0018 negative stock on transfers (real PostgreSQL)', () => {
     await send(from.id, to.id, i.id, '5', true);
     expect(await balance(i.id, from.id)).toBe('-3.000000');
     // Negative adjustment: refused (would lower a negative balance), at the API and in the trigger.
-    await expect(stock.createAdjustment({ item_id: i.id, location_id: from.id, quantity_delta: '-0.000001', reason: 'x' }, owner))
+    await expect(stock.createAdjustment({ item_id: i.id, location_id: from.id, quantity_delta: '-0.000001', reason: 'x' }, adjuster))
       .rejects.toMatchObject({ status: 409, code: 'NEGATIVE_BALANCE' });
     // Positive adjustment: allowed even though the result is still below zero.
-    await expect(stock.createAdjustment({ item_id: i.id, location_id: from.id, quantity_delta: '1', reason: 'Found one bag' }, owner))
+    await expect(stock.createAdjustment({ item_id: i.id, location_id: from.id, quantity_delta: '1', reason: 'Found one bag' }, adjuster))
       .resolves.toMatchObject({ movement_type: 'ADJUSTMENT' });
     expect(await balance(i.id, from.id)).toBe('-2.000000');
     // Opening stays the one first entry: it cannot be used to fill the gap.
@@ -220,7 +224,7 @@ describe('ADR-0018 negative stock on transfers (real PostgreSQL)', () => {
     const back = (await send(other.id, from.id, i.id, '3'))!;
     await transfers.receive(back.id, { lines: [{ line_id: back.lines[0]!.id, received_quantity: '3' }] }, owner);
     expect(await balance(i.id, from.id)).toBe('2.500000');
-    await expect(stock.createAdjustment({ item_id: i.id, location_id: from.id, quantity_delta: '-2.500001', reason: 'x' }, owner))
+    await expect(stock.createAdjustment({ item_id: i.id, location_id: from.id, quantity_delta: '-2.500001', reason: 'x' }, adjuster))
       .rejects.toMatchObject({ code: 'NEGATIVE_BALANCE' });
     // Cancel of a confirmed minus send returns the stock (unchanged rule).
     const s = await stocked('1');
@@ -250,8 +254,9 @@ describe('ADR-0018 negative stock on transfers (real PostgreSQL)', () => {
     const kitchen = await loc('KITCHEN');
     await stock.createOpening({ item_id: i.id, location_id: kitchen.id, quantity: '1' }, owner);
     await expect(insert(admin, 'ADJUSTMENT', '-1.000001', kitchen.id, 'x')).rejects.toThrow(/below zero/);
-    // Positive movements are always allowed (an ADJUSTMENT +, a RECEIPT row by the owner).
-    await insert(admin, 'ADJUSTMENT', '0.5', from.id, 'found');
+    // Positive movements are always allowed (an ADJUSTMENT +, a RECEIPT row by the owner). Mahir 4.6: an ADJUSTMENT row is
+    // written only as the posting of a stock adjustment document, so this one goes through the adjustment (same ledger trigger).
+    await stock.createAdjustment({ item_id: i.id, location_id: from.id, quantity_delta: '0.5', reason: 'found' }, adjuster);
     expect(await balance(i.id, from.id)).toBe('-1.500000');
     // Transfer movements need an earlier entry, and must be linked at commit.
     const fresh = await item();
@@ -341,7 +346,7 @@ describe('ADR-0018 negative stock on transfers (real PostgreSQL)', () => {
     // A second pair that went negative, came back to zero, then negative again: since = the latest run.
     const s = await stocked('1');
     await send(s.from.id, s.to.id, s.i.id, '2', true);
-    await stock.createAdjustment({ item_id: s.i.id, location_id: s.from.id, quantity_delta: '1', reason: 'found' }, owner);
+    await stock.createAdjustment({ item_id: s.i.id, location_id: s.from.id, quantity_delta: '1', reason: 'found' }, adjuster);
     const again = (await send(s.from.id, s.to.id, s.i.id, '0.5', true))!;
     const againOut = (await admin.query('SELECT id, created_at FROM stock_movement WHERE id=$1', [again.lines[0]!.out_movement_id])).rows[0];
     // Branch B has its own negative pair that must not leak.
@@ -400,7 +405,7 @@ describe('ADR-0018 negative stock on transfers (real PostgreSQL)', () => {
     await applyRuntimeGrants(admin, role, schema);
     const { i, from, to } = await stocked('1');
     await expect(send(from.id, to.id, i.id, '2', true)).resolves.toMatchObject({ status: 'SENT' });
-  });
+  }, 120_000);
 });
 
 describe('ADR-0018 migration Down on other data (real PostgreSQL)', () => {

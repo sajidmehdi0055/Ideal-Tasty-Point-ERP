@@ -8,6 +8,7 @@ import type {
   RequisitionCounts, RequisitionSendInput, RequisitionSummary,
 } from '../domain/requisition.js';
 import type { StockTransfer } from '../domain/stock-transfer.js';
+import type { PendingLine, PendingLinesQuery } from '../domain/issuance.js';
 import { allowedLocationIds } from './kitchen-scope.js';
 import { decisionOutcome, emitRequisitionEvents } from './outbox-events.js';
 import { withLiveVersion, writeLiveChanges } from './live-changes.js';
@@ -235,6 +236,38 @@ export class PgRequisitionRepository implements RequisitionRepository {
       [auth.branchId, scope],
     );
     return result.rows[0]!;
+  }
+
+  async pendingLines(query: PendingLinesQuery, sourceOnHand: boolean, auth: AuthContext): Promise<PendingLine[]> {
+    const db = readerFor(this.pool);
+    const scope = await allowedLocationIds(this.pool, auth);
+    const source = sourceOnHand ? query.source_location_id ?? null : null;
+    if (source !== null) {
+      const found = await db.query('SELECT 1 FROM stock_location WHERE id = $1 AND branch_id = $2', [source, auth.branchId]);
+      if (found.rowCount === 0 || (scope !== null && !scope.includes(source))) throw new AppError(404, 'LOCATION_NOT_FOUND', 'Location not found');
+    }
+    const result = await db.query<Omit<PendingLine, 'requisition_created_at'> & { requisition_created_at: Date }>(
+      `SELECT r.id::text AS requisition_id, r.requisition_number, r.created_at AS requisition_created_at,
+              r.kitchen_location_id::text AS kitchen_location_id, k.name AS kitchen_location_name,
+              l.id::text AS line_id, l.line_no, im.id::text AS item_id, im.item_code, im.item_name, um.name AS base_uom,
+              p.requested_quantity::numeric(18,6)::text AS requested_quantity, p.allowed_quantity::numeric(18,6)::text AS allowed_quantity,
+              p.sent_quantity::numeric(18,6)::text AS sent_quantity, p.closed_quantity::numeric(18,6)::text AS closed_quantity,
+              p.can_send_quantity::numeric(18,6)::text AS pending_quantity,
+              CASE WHEN $4::uuid IS NULL THEN NULL
+                   ELSE COALESCE((SELECT sum(sm.quantity_delta) FROM stock_movement sm WHERE sm.location_id = $4 AND sm.item_id = l.item_id), 0)
+                          ::numeric(18,6)::text END AS source_on_hand
+       FROM stock_requisition r
+       JOIN stock_location k ON k.id = r.kitchen_location_id
+       JOIN stock_requisition_line_progress p ON p.stock_requisition_id = r.id
+       JOIN stock_requisition_line l ON l.id = p.line_id
+       JOIN item_master im ON im.id = l.item_id
+       JOIN uom_master um ON um.id = im.base_uom_id
+       WHERE k.branch_id = $1 AND r.status IN ('OPEN', 'PARTLY_SENT') AND p.can_send_quantity > 0
+         AND ($2::uuid IS NULL OR r.kitchen_location_id = $2) AND ($3::uuid[] IS NULL OR r.kitchen_location_id = ANY($3::uuid[]))
+       ORDER BY r.created_at, r.id, l.line_no`,
+      [auth.branchId, query.kitchen_location_id ?? null, scope, source],
+    );
+    return result.rows.map(row => ({ ...row, requisition_created_at: row.requisition_created_at.toISOString() }));
   }
 
   async get(id: string, auth: AuthContext): Promise<Requisition | null> {

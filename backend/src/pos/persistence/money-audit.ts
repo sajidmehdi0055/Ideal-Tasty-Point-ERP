@@ -34,7 +34,8 @@ export async function appendMoneyAudit(client: Db, auth: AuthContext, entry: {
  * a transaction (2.4: ... customer -> document counter).
  */
 export async function drawDocNumber(client: Db, branchId: string,
-  kind: 'BILL' | 'CREDIT_REQUEST' | 'COLLECTION' | 'RIDER_SLIP' | 'RIDER_RECEIPT' | 'APPROVAL' | 'REFUND' | 'RIDER_WRITEOFF' | 'RIDER_DEBT'): Promise<number> {
+  kind: 'BILL' | 'CREDIT_REQUEST' | 'COLLECTION' | 'RIDER_SLIP' | 'RIDER_RECEIPT' | 'APPROVAL' | 'REFUND' | 'RIDER_WRITEOFF' | 'RIDER_DEBT'
+    /* Mahir 9.1 */ | 'COMPLAINT'): Promise<number> {
   return Number((await client.query<{ n: string }>({
     name: 'pos3-draw-doc-number',
     text: `INSERT INTO pos_doc_counter AS c (branch_id, doc_kind, last_number) VALUES ($1, $2, 1)

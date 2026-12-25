@@ -367,6 +367,16 @@ function Reason({ movement }: { movement: StockMovementRow }) {
   if (wastageNumber) return <span className="font-medium text-ink">{wastageNumber}</span>;
   // Mahir 4.3: a purchase return movement names its return ("RT-000001").
   if (returnNumber) return <span className="font-medium text-ink">{returnNumber}</span>;
+  // Mahir 4.6: an adjustment row names its document ("ADJ-000031") beside the reason.
+  const { adjustment } = movement;
+  if (adjustment) {
+    const text = reason ?? (adjustment.note ? `${adjustment.reason_name}: ${adjustment.note}` : adjustment.reason_name);
+    return (
+      <span title={`${adjustment.number} · ${text}`}>
+        <span className="font-medium text-ink">{adjustment.number}</span> <span className="text-ink-muted">{text}</span>
+      </span>
+    );
+  }
   if (!reason) return <span className="text-ink-muted">—</span>;
   // ADR-0019 D-04 (design 4, Stock ledger): a count adjustment links to its count.
   const count = COUNT_REASON_PATTERN.exec(reason);

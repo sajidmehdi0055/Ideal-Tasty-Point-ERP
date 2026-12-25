@@ -219,7 +219,8 @@ export interface PosStart {
   day: BusinessDay | null;
   /** POS-3 (pos-3-contract.md 6.3): each counter with its open shift's cashier. */
   counters: { id: string; name: string; open_shift: { cashier_name: string } | null }[];
-  tables: { id: string; name: string }[];
+  /** Mahir 9.2 (H-5): `default_waiter_id` = the only active waiter of the table's hall, else null. */
+  tables: { id: string; name: string; default_waiter_id: string | null }[];
   /** Mahir 1.4 (5.1): the branch's active waiters (sort order), as the tables. */
   waiters: { id: string; name: string }[];
   /** Mahir 1.5 (5.1): the branch's active ready notes (sort order), as the tables. */

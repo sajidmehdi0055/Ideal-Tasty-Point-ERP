@@ -27,6 +27,7 @@ import { appendDataChanges } from '../../src/platform/outbox/data-change-writer.
 import { markPairLocked } from '../../src/platform/outbox/record-locks.js';
 import { applyRuntimeGrants } from './helpers/runtime-grants.js';
 import { runAuthoritativeMigrate } from './helpers/migrate-cli.js';
+import { countErrorReasons } from './helpers/count-reasons.js';
 
 const connectionString = process.env.TEST_DATABASE_URL;
 if (!connectionString) throw new Error('TEST_DATABASE_URL is required for real PostgreSQL integration tests');
@@ -307,7 +308,10 @@ describe('Live data L2: counts and stock positions (real PostgreSQL)', () => {
         expect(figureKeys(row.fields)).toEqual([]);
         expect(row.live_version).toBe((await admin.query('SELECT live_version::text AS v FROM stock_count WHERE id = $1', [started.id])).rows[0].v);
         // The same row as the Counts list.
-        const listed = (await counts.list({}, owner())).find(c => c.id === started.id)!;
+        // Mahir 4.7: without the four difference figures, which the list sends only to a finaliser with item.cost.view, never live.
+        const { difference_line_count: _n, short_value: _s, over_value: _o, value_estimated: _e, ...listed } =
+          (await counts.list({}, owner())).find(c => c.id === started.id)!;
+        void _n; void _s; void _o; void _e;
         expect(row.fields).toEqual(listed);
         return row;
       };
@@ -325,7 +329,7 @@ describe('Live data L2: counts and stock positions (real PostgreSQL)', () => {
       await counts.saveEntries(started.id, { entries: [{ line_id: lineA.id, counted_quantity: '8' }] }, keeper);
       await counts.submit(started.id, keeper);
       const posB = await positionRow(b.id, store);
-      const finalised = (await counts.finalise(started.id, { round: 2 }, users.Manager!.ctx))!;
+      const finalised = (await counts.finalise(started.id, { round: 2, ...(await countErrorReasons(admin, started.id)) }, users.Manager!.ctx))!;
       await expectCount(finalised.live_version, { status: 'FINALISED' });
       // Flour adjusted 10 -> 8: its position; sugar had no difference: no new movement, no new position.
       expect(Number((await expectPosition(a.id, store)).fields.quantity)).toBe(8);
@@ -391,7 +395,7 @@ describe('Live data L2: counts and stock positions (real PostgreSQL)', () => {
       const count = (await counts.start({ location_id: store }, keeper))!;
       await counts.saveEntries(count.id, { entries: [{ line_id: count.lines[0]!.id, counted_quantity: '9' }] }, keeper);
       await counts.submit(count.id, keeper);
-      const done = (await counts.finalise(count.id, { round: 1 }, users.Manager!.ctx))!;
+      const done = (await counts.finalise(count.id, { round: 1, ...(await countErrorReasons(admin, count.id)) }, users.Manager!.ctx))!;
       await counter.waitFor(e => e.event === 'data' && e.data.type === 'COUNT' && e.data.version === done.live_version);
       await finaliser.waitFor(e => e.event === 'data' && e.data.type === 'STOCK_POSITION' && (e.data.fields as { item_id: string }).item_id === item.id);
       await sleep(200);
@@ -457,7 +461,7 @@ describe('Live data L2: counts and stock positions (real PostgreSQL)', () => {
       await counts.saveEntries(count.id, { entries: count.lines.map(l => ({ line_id: l.id, counted_quantity: '9' })) }, keeper);
       await counts.submit(count.id, keeper);
       const startData = watcher.data('STOCK_POSITION').length;
-      await counts.finalise(count.id, { round: 1 }, users.Manager!.ctx);
+      await counts.finalise(count.id, { round: 1, ...(await countErrorReasons(admin, count.id)) }, users.Manager!.ctx);
       const reset = await watcher.waitFor(e => e.event === 'data_reset', 2500);
       expect(reset.data.types).toContain('STOCK_POSITION');
       await sleep(1200);

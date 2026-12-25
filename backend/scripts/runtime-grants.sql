@@ -657,6 +657,109 @@ GRANT INSERT (id, version_id, branch_id, line_no, pack_variant_id, quantity, rat
 GRANT INSERT (id, branch_id, repeat_order_id) ON repeat_order_draft TO :"runtime_role";
 GRANT INSERT (draft_id, branch_id, decision, purchase_order_id, reason, created_by) ON repeat_order_draft_decision TO :"runtime_role";
 GRANT EXECUTE ON FUNCTION inventory_make_repeat_drafts(text), inventory_repeat_order_block(uuid, date) TO :"runtime_role";
+-- Mahir parity slice 4.5 (migration 202612310430_inventory_station_stock_categories,
+-- docs/engineering/mahir-4.5-issuance-contract.md 3). Station category sets are insert-only versions. Stamped by the
+-- guard (no grant): created_role, created_at. No UPDATE, DELETE or TRUNCATE.
+GRANT SELECT ON station_stock_category_version, station_stock_category_line, station_stock_category_current TO :"runtime_role";
+GRANT INSERT (id, branch_id, pos_department_id, version_no, category_count, created_by, session_id)
+  ON station_stock_category_version TO :"runtime_role";
+GRANT INSERT (version_id, branch_id, item_category_id) ON station_stock_category_line TO :"runtime_role";
+-- 4.1a "sent by" on the transfer list: only who created a transfer (the CREATE row's actor), never before/after data.
+GRANT SELECT (stock_transfer_id, action, actor_id) ON stock_transfer_audit TO :"runtime_role";
+
+-- Mahir parity slice 6.3 (migration 202612310440_inventory_stock_day_snapshot,
+-- docs/engineering/mahir-6.3-daily-movement-contract.md 3.1). The day-end snapshot is derived data written only by
+-- the SECURITY DEFINER refresh: SELECT on both tables, no INSERT, UPDATE, DELETE or TRUNCATE; EXECUTE on the refresh
+-- only (not on inventory_stock_snapshot_diff, inventory_stock_snapshot_settled or inventory_stock_snapshot_rebuild_from).
+GRANT SELECT ON stock_snapshot_day, stock_day_snapshot TO :"runtime_role";
+GRANT EXECUTE ON FUNCTION inventory_stock_snapshot_refresh(text, integer) TO :"runtime_role";
+
+-- Mahir parity slice 4.6 (migration 202612310450_inventory_stock_adjustment, docs/engineering/mahir-4.6-adjustment-contract.md 3).
+-- Insert-only: document, lines, decision, posting (no UPDATE / DELETE / TRUNCATE). Stamped (no grant): adjustment_number,
+-- created_role, created_at, business_date; lines: conversion_factor, quantity_base, base_uom_id; decision: decided_role,
+-- decided_at; posting: branch_id, adjustment_id, unit_cost, cost_source, value, balance_after; reasons: seed_code,
+-- created_at, updated_at. stock_adjustment_reason_audit is written by the database (no grant). Reasons are never deleted.
+GRANT SELECT ON stock_adjustment_reason, stock_adjustment, stock_adjustment_line, stock_adjustment_decision, stock_adjustment_posting
+  TO :"runtime_role";
+GRANT INSERT (id, branch_id, name, direction, note_required, sort_order, created_by),
+  UPDATE (name, direction, note_required, sort_order, active, updated_by) ON stock_adjustment_reason TO :"runtime_role";
+GRANT EXECUTE ON FUNCTION inventory_seed_adjustment_reasons(text) TO :"runtime_role";
+GRANT INSERT (id, branch_id, location_id, line_count, created_by, session_id, request_key, request_hash) ON stock_adjustment TO :"runtime_role";
+GRANT INSERT (id, branch_id, adjustment_id, line_no, item_id, pack_variant_id, direction, quantity, reason_id, note)
+  ON stock_adjustment_line TO :"runtime_role";
+GRANT INSERT (id, branch_id, adjustment_id, decision, reason, decided_by, session_id, request_key, request_hash)
+  ON stock_adjustment_decision TO :"runtime_role";
+GRANT INSERT (line_id, stock_movement_id) ON stock_adjustment_posting TO :"runtime_role";
+
+-- Mahir parity slice 10.1 (migration 202612310500_accounts_ledger_core, docs/engineering/mahir-10.1-ledger-core-contract.md 3).
+-- Entries, lines, decisions and files are insert-only: no UPDATE, DELETE or TRUNCATE. Stamped by the guards (no grant):
+-- series, entry_number, event_date, needs_decision, created_role, created_tx, created_at, an account's active /
+-- updated_* at insert. Not granted in 10.1: the source columns of an automatic entry, rule, settles_line_id,
+-- acc_source_skip (10.3 / 10.4), acc_year.status (10.9). Months are created and acc_audit is written by the database.
+GRANT SELECT ON acc_account, acc_year, acc_month, acc_doc_counter, acc_entry, acc_entry_line, acc_entry_decision, acc_entry_file,
+  acc_entry_state, acc_ledger_line TO :"runtime_role";
+GRANT INSERT (id, branch_id, code, name, account_group, system_key, hand_allowed, party_kind, created_by),
+  UPDATE (code, name, account_group, active, updated_by) ON acc_account TO :"runtime_role";
+GRANT INSERT (id, branch_id, name, start_date, end_date, created_by) ON acc_year TO :"runtime_role";
+GRANT UPDATE (status, changed_by, reason) ON acc_month TO :"runtime_role";
+GRANT INSERT (branch_id, series, last_number), UPDATE (last_number) ON acc_doc_counter TO :"runtime_role";
+GRANT INSERT (id, branch_id, kind, entry_date, narration, reference, reverses_entry_id, created_by, request_key, request_hash)
+  ON acc_entry TO :"runtime_role";
+GRANT INSERT (id, branch_id, entry_id, line_no, account_id, debit, credit, customer_id, supplier_id, rider_id, staff_id, remark)
+  ON acc_entry_line TO :"runtime_role";
+GRANT INSERT (id, branch_id, entry_id, decision, reason, created_by, request_key, request_hash) ON acc_entry_decision TO :"runtime_role";
+GRANT INSERT (id, branch_id, entry_id, media_type, size_bytes, original_size_bytes, sha256, storage_path, uploaded_by, request_key)
+  ON acc_entry_file TO :"runtime_role";
+
+-- Mahir parity slice 9.1 (migration 202612310600_pos_complaints_reviews, docs/engineering/mahir-9.1-complaints-reviews-contract.md 3).
+-- Reviews, complaint items and complaint history are insert-only; of a complaint only its working state changes (always with a
+-- history row, checked at COMMIT). Stamped by triggers (no grant): created_at, updated_at, created_tx. No DELETE or TRUNCATE.
+GRANT SELECT ON pos_review, pos_complaint, pos_complaint_line, pos_complaint_event TO :"runtime_role";
+GRANT INSERT (id, branch_id, order_id, customer_id, contact_name, contact_phone, food, delivery, staff, remark, request_key, request_hash,
+  created_by) ON pos_review TO :"runtime_role";
+GRANT INSERT (id, branch_id, complaint_number, order_id, customer_id, review_id, contact_name, contact_phone, category, received_via, subject,
+  description, request_key, request_hash, priority, assigned_to, due_at, created_by),
+  UPDATE (status, priority, assigned_to, due_at, version) ON pos_complaint TO :"runtime_role";
+GRANT INSERT (id, branch_id, complaint_id, order_id, order_line_id, created_by) ON pos_complaint_line TO :"runtime_role";
+GRANT INSERT (id, branch_id, complaint_id, event_no, note, status, priority, assigned_to, due_at, created_by)
+  ON pos_complaint_event TO :"runtime_role";
+
+
+-- Mahir parity slice 9.2 (migration 202612310610_pos_halls_bookings, docs/engineering/mahir-9.2-halls-bookings-contract.md 5).
+-- Halls and a waiter's halls are setup lists (switched off, never deleted). A booking changes only together with a history row
+-- (checked at COMMIT); the history is insert-only and its after_data is written by the database. Stamped by triggers (no grant):
+-- created_at, updated_at, ends_at, seated_at. No DELETE or TRUNCATE.
+GRANT SELECT ON pos_hall, pos_waiter_hall, pos_booking, pos_booking_table, pos_booking_event TO :"runtime_role";
+GRANT INSERT (id, branch_id, name, sort_order), UPDATE (name, sort_order, active) ON pos_hall TO :"runtime_role";
+GRANT INSERT (hall_id, seats), UPDATE (hall_id, seats) ON pos_table TO :"runtime_role";
+GRANT INSERT (id, branch_id, waiter_id, hall_id), UPDATE (active) ON pos_waiter_hall TO :"runtime_role";
+GRANT INSERT (id, branch_id, status, starts_at, stay_minutes, guests, guest_name, guest_phone, customer_id, kind, request, request_key,
+  request_hash, created_by),
+  UPDATE (status, starts_at, stay_minutes, guests, guest_name, guest_phone, customer_id, kind, request, released_at, version)
+  ON pos_booking TO :"runtime_role";
+GRANT INSERT (id, branch_id, booking_id, pos_table_id, position, chosen, held, hold_from, hold_until),
+  UPDATE (position, chosen, held, hold_from, hold_until) ON pos_booking_table TO :"runtime_role";
+GRANT INSERT (id, branch_id, booking_id, event_no, action, note, created_by) ON pos_booking_event TO :"runtime_role";
+
+-- Mahir parity slice 4.7 (migration 202612310620_inventory_closing_reconciliation, docs/engineering/mahir-4.7-closing-contract.md 4).
+-- Count type and business date are given at start only (no UPDATE). Results stay insert-only; their reason and Rs
+-- columns (reason_id, reason_note, unit_cost, cost_source, difference_value) are stamped by the database (no grant).
+-- The finaliser's reason per line is saved / changed while SUBMITTED (stamped: stock_count_id, branch_id, chosen_at).
+-- Reasons: seed_code, created_at, updated_at stamped; daily list: created_at, updated_at stamped. stock_count_setup_audit
+-- is written by the database (no grant). No DELETE or TRUNCATE.
+GRANT INSERT (count_type, business_date) ON stock_count TO :"runtime_role";
+GRANT SELECT ON stock_count_reason, stock_count_line_reason, stock_count_daily_item TO :"runtime_role";
+GRANT INSERT (id, branch_id, name, direction, note_required, sort_order, created_by),
+  UPDATE (name, direction, note_required, sort_order, active, updated_by) ON stock_count_reason TO :"runtime_role";
+GRANT EXECUTE ON FUNCTION inventory_seed_count_reasons(text) TO :"runtime_role";
+GRANT INSERT (line_id, reason_id, note, chosen_by), UPDATE (reason_id, note, chosen_by) ON stock_count_line_reason TO :"runtime_role";
+GRANT INSERT (id, branch_id, location_id, item_id, created_by, updated_by), UPDATE (active, updated_by)
+  ON stock_count_daily_item TO :"runtime_role";
+
+-- Mahir slice 6.5 (migration 202612310630_inventory_food_cost_target, docs/engineering/mahir-6.5-food-cost-contract.md 3).
+-- Targets are insert-only. Stamped (no grant): id, actor_role, created_at. No UPDATE, DELETE or TRUNCATE.
+GRANT SELECT ON pos_menu_price_read, pos_department_read, food_cost_target TO :"runtime_role";
+GRANT INSERT (branch_id, department_id, target_pct, actor_id) ON food_cost_target TO :"runtime_role";
 
 -- Mahir parity slice 8.5 (migration 202612310690_pos_delivery_time_limit,
 -- docs/engineering/mahir-8.5-timing-waiter-contract.md 3). The delivery time limit (starts at 40) is part

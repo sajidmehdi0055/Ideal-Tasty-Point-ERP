@@ -172,10 +172,10 @@ export function MenuStatusBadge({
   );
 }
 
-export function OnOffBadge({ active }: { active: boolean }) {
+export function OnOffBadge({ active, on = 'Active', off = 'Off' }: { active: boolean; on?: string; off?: string }) {
   return (
     <Badge tone={active ? 'success' : 'neutral'} dot>
-      {active ? 'Active' : 'Off'}
+      {active ? on : off}
     </Badge>
   );
 }

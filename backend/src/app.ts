@@ -10,6 +10,10 @@ import type { PosRiderRepository } from './pos/application/rider-repository.js';
 import { registerPosRiderRoutes } from './pos/api/register-pos-riders.js';
 import type { PosDraftRepository } from './pos/application/draft-repository.js';
 import { registerPosDraftRoutes } from './pos/api/register-pos-drafts.js';
+import type { PosFeedbackRepository } from './pos/application/feedback-service.js';
+import { registerPosFeedbackRoutes } from './pos/api/register-pos-feedback.js';
+import type { PosBookingRepository } from './pos/application/booking-service.js';
+import { registerPosBookingRoutes } from './pos/api/register-pos-bookings.js';
 import type { PosApprovalRepository } from './pos/persistence/pg-pos-approval-repository.js';
 import { registerPosApprovalRoutes } from './pos/api/register-pos-approvals.js';
 import { AppError } from './errors.js';
@@ -63,6 +67,10 @@ import type { RepeatOrderRepository } from './inventory/application/repeat-order
 import { RepeatOrderService } from './inventory/application/repeat-order-service.js';
 import { registerRepeatOrderRoutes } from './inventory/api/repeat-order-routes.js';
 import { BILL_FILES_DEFAULTS, BILL_FILE_EXTENSIONS } from './inventory/domain/purchase-bill.js';
+import type { AccountsRepository } from './accounts/application/accounts-repository.js';
+import { AccountsService } from './accounts/application/accounts-service.js';
+import { registerAccountsRoutes } from './accounts/api/accounts-routes.js';
+import type { FileRouteOptions } from './platform/files/file-routes.js';
 import { FileStorage, type FileStorageConfig } from './platform/files/file-storage.js';
 import { InFlightSlots, UploadLimits } from './platform/files/upload-limits.js';
 import type { PurchaseOrderRepository } from './inventory/application/purchase-order-repository.js';
@@ -83,13 +91,20 @@ import { registerProductionRoutes } from './inventory/api/production-routes.js';
 import type { WastageRepository } from './inventory/application/wastage-repository.js';
 import { WastageService } from './inventory/application/wastage-service.js';
 import { registerWastageRoutes } from './inventory/api/wastage-routes.js';
+import type { StockAdjustmentRepository } from './inventory/application/stock-adjustment-repository.js';
+import { StockAdjustmentService } from './inventory/application/stock-adjustment-service.js';
+import { registerStockAdjustmentRoutes } from './inventory/api/stock-adjustment-routes.js';
 import type { InventorySettingsRepository } from './inventory/application/inventory-settings-repository.js';
 import { InventorySettingsService } from './inventory/application/inventory-settings-service.js';
 import { registerInventorySettingsRoutes } from './inventory/api/inventory-settings-routes.js';
 import { registerSaleReportRoutes } from './inventory/api/sale-report-routes.js';
 import { SaleReportService } from './inventory/application/sale-report-service.js';
+import { registerFoodCostRoutes } from './inventory/api/food-cost-routes.js';
+import { FoodCostService } from './inventory/application/food-cost-service.js';
 import { registerStockReportRoutes } from './inventory/api/stock-report-routes.js';
 import { StockReportService } from './inventory/application/stock-report-service.js';
+import { registerIssuanceRoutes } from './inventory/api/issuance-routes.js';
+import { IssuanceService } from './inventory/application/issuance-service.js';
 import { registerIdentity, type IdentityOptions } from './identity/api/register-identity.js';
 import type { ImportRepository } from './data-import/application/import-repository.js';
 import { ImportService } from './data-import/application/import-service.js';
@@ -101,6 +116,8 @@ import { registerHealthRoutes, type HealthOptions } from './platform/health/heal
 import type { PosRepository } from './pos/application/pos-repository.js';
 import { registerPosRoutes } from './pos/api/register-pos.js';
 import { registerStaticFrontend } from './http/static-frontend.js';
+import { registerDashboardRoutes } from './dashboard/api/register-dashboard.js';
+import { DashboardService } from './dashboard/application/dashboard-service.js';
 import {
   registerNotifications, type NotificationModuleOptions, type NotificationRuntime,
 } from './notifications/api/register-notifications.js';
@@ -129,6 +146,12 @@ export interface AppOptions {
   purchaseReturnRepository?: PurchaseReturnRepository;
   /** Mahir 4.4 (contract 5): registers /api/inventory/supplier-payments* and supplier-balances*. Same pool as goodsReceiptRepository. */
   supplierLedgerRepository?: SupplierLedgerRepository;
+  /**
+   * Mahir 10.1 (mahir-10.1-ledger-core-contract.md 7): registers /api/accounts/* (chart, years and month lock,
+   * hand-written entries with approval and reversal, ledger, trial balance). Voucher photos use the bill file store
+   * (`billFiles`); the same pool as the other repositories.
+   */
+  accountsRepository?: AccountsRepository;
   /** Mahir 4.4 Part B (contract 4): registers /api/inventory/supplier-prices*. */
   supplierPriceRepository?: SupplierPriceRepository;
   /** Mahir 4.4 Part C: repeating orders and their drafts. */
@@ -162,6 +185,8 @@ export interface AppOptions {
   productionRepository?: ProductionRepository;
   /** Mahir 5.5 wastage (docs/engineering/mahir-5.5-wastage-contract.md 4). */
   wastageRepository?: WastageRepository;
+  /** Mahir 4.6 stock adjustment (docs/engineering/mahir-4.6-adjustment-contract.md 5): /api/inventory/stock-adjustments*. Same pool as stockRepository. */
+  stockAdjustmentRepository?: StockAdjustmentRepository;
   /** Registers /api/inventory/settings (Mahir 5.6, docs/engineering/mahir-5.6-expiry-label-contract.md 4). */
   inventorySettingsRepository?: InventorySettingsRepository;
   /**
@@ -201,6 +226,13 @@ export interface AppOptions {
    * report; docs/engineering/pos-5-contract.md 6). Same pool as POS-2 … POS-4.
    */
   posApprovalRepository?: PosApprovalRepository;
+  /**
+   * Registers the Mahir 9.1 routes (complaints and reviews; docs/engineering/mahir-9.1-complaints-reviews-contract.md 5). The
+   * people a complaint can be given to come from `identity`.
+   */
+  posFeedbackRepository?: PosFeedbackRepository;
+  /** Registers the Mahir 9.2 routes (floor and bookings; docs/engineering/mahir-9.2-halls-bookings-contract.md 7). Same pool as POS-1 and POS-2. */
+  posBookingRepository?: PosBookingRepository;
   /** Injected trusted provider (tests). When absent and `identity` is given, the real login provider is used. */
   authProvider?: AuthContextProvider;
   /** Registers /api/auth/* and /api/users/* (ADR-0014). */
@@ -315,7 +347,9 @@ export function buildApp(options: AppOptions) {
   registerStockLocationRoutes(app, services.stockLocations, authProvider);
   registerStockRoutes(app, services.stock, authProvider);
   registerGoodsReceiptRoutes(app, services.goodsReceipts, authProvider);
-  if (options.purchaseBillRepository) {
+  // The bill file store and its limits: one for the purchase bill files and (Mahir 10.1) the voucher photos of Accounts.
+  let fileRoutes: FileRouteOptions | undefined;
+  if (options.purchaseBillRepository || options.accountsRepository) {
     const config = { ...BILL_FILES_DEFAULTS, dir: null, ...options.billFiles };
     const storage = new FileStorage(config.dir, {
       extensions: BILL_FILE_EXTENSIONS, frontendDist: options.frontendDist, ...(config.freeBytes ? { freeBytes: config.freeBytes } : {}),
@@ -328,10 +362,13 @@ export function buildApp(options: AppOptions) {
       const state = await storage.check();
       if (state !== 'ok') app.log.warn({ billFileStorage: state }, 'Bill file storage is not usable; bill file routes answer 503');
     });
-    registerPurchaseBillRoutes(app, new PurchaseBillService(options.purchaseBillRepository), authProvider, {
+    fileRoutes = {
       storage, limits, serving, maxBytes: config.maxBytes, bodyDeadlineMs: config.bodyDeadlineMs, serveDeadlineMs: config.serveDeadlineMs,
       minFreeBytes: config.minFreeBytes,
-    });
+    };
+  }
+  if (options.purchaseBillRepository && fileRoutes) {
+    registerPurchaseBillRoutes(app, new PurchaseBillService(options.purchaseBillRepository), authProvider, fileRoutes);
   }
   registerPurchaseOrderRoutes(app, services.purchaseOrders, authProvider);
   if (options.purchaseDemandRepository) {
@@ -350,6 +387,9 @@ export function buildApp(options: AppOptions) {
     registerRepeatOrderRoutes(app, new RepeatOrderService(options.repeatOrderRepository), authProvider);
   }
   registerStockTransferRoutes(app, services.stockTransfers, authProvider);
+  // Mahir 4.5 (mahir-4.5-issuance-contract.md 4.3 – 4.5): Department ka stock, Mera stock, station categories; on the shared pool
+  // of the notifications module (the same pool as every Inventory repository). Without it the permission checks still answer.
+  registerIssuanceRoutes(app, new IssuanceService(options.notifications?.pool), authProvider);
   if (options.requisitionRepository) {
     registerRequisitionRoutes(app, new RequisitionService(options.requisitionRepository), authProvider);
   }
@@ -365,6 +405,9 @@ export function buildApp(options: AppOptions) {
   if (options.wastageRepository) {
     registerWastageRoutes(app, new WastageService(options.wastageRepository), authProvider);
   }
+  if (options.stockAdjustmentRepository) {
+    registerStockAdjustmentRoutes(app, new StockAdjustmentService(options.stockAdjustmentRepository), authProvider);
+  }
   if (options.productionRepository) {
     registerProductionRoutes(app, new ProductionService(options.productionRepository), authProvider);
   }
@@ -375,12 +418,18 @@ export function buildApp(options: AppOptions) {
     registerSaleReportRoutes(app, new SaleReportService(options.notifications?.pool), authProvider);
     // Mahir 6.1 (mahir-6.1-stock-value-contract.md): Stock value and Average cost history, read-only, the same way.
     registerStockReportRoutes(app, new StockReportService(options.notifications?.pool), authProvider);
+    registerFoodCostRoutes(app, new FoodCostService(options.notifications?.pool), authProvider);
+  }
+  if (options.accountsRepository) {
+    registerAccountsRoutes(app, new AccountsService(options.accountsRepository), authProvider, fileRoutes);
   }
   if (options.posRepository) {
     registerPosRoutes(app, options.posRepository, authProvider);
   }
   if (options.posOrderRepository) {
     registerPosOrderRoutes(app, options.posOrderRepository, authProvider, stationRefusal, approverVerifier);
+    // DASH-1: the owner's dashboard, read only, on the shared pool.
+    registerDashboardRoutes(app, new DashboardService(options.notifications?.pool), authProvider);
   }
   if (options.posRiderRepository) {
     registerPosRiderRoutes(app, options.posRiderRepository, authProvider);
@@ -390,6 +439,14 @@ export function buildApp(options: AppOptions) {
   }
   if (options.posApprovalRepository) {
     registerPosApprovalRoutes(app, options.posApprovalRepository, authProvider, approverVerifier);
+  }
+  if (options.posFeedbackRepository) {
+    registerPosFeedbackRoutes(app, options.posFeedbackRepository, options.identity?.repository ?? {
+      listUsersWithPermission: () => Promise.reject(new Error('Users are not available in this application')),
+    }, authProvider);
+  }
+  if (options.posBookingRepository) {
+    registerPosBookingRoutes(app, options.posBookingRepository, authProvider);
   }
   if (options.posPaymentRepository) {
     registerPosPaymentRoutes(app, options.posPaymentRepository, authProvider, approverVerifier);

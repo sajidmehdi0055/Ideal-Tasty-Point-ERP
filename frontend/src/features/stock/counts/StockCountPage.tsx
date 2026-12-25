@@ -8,6 +8,7 @@ import { ApiError } from '../../../lib/api-client';
 import { useCan } from '../../../lib/auth';
 import { NO_PERMISSION_MESSAGE } from '../../../lib/auth-types';
 import { formatDateTime } from '../../../lib/format';
+import { CLOSING_PATH, countDay, dayText, typeText } from './closing';
 import { cancelCount, getCount } from './api';
 import { CountReasonDialog } from './CountReasonDialog';
 import { CountReview } from './CountReview';
@@ -28,7 +29,7 @@ export function StockCountPage() {
   const can = useCan();
   const { id = '' } = useParams<{ id: string }>();
   if (!can('count.view')) {
-    return <NoAccessState title="You don't have access to Stock counts" who="" message={NO_PERMISSION_MESSAGE} />;
+    return <NoAccessState title="You don't have access to Closing Inventory" who="" message={NO_PERMISSION_MESSAGE} />;
   }
   return <StockCountDetail key={id} id={id} canEnter={can('count.enter')} canFinalise={can('count.finalise')} />;
 }
@@ -68,7 +69,7 @@ function StockCountDetail({ id, canEnter, canFinalise }: { id: string; canEnter:
       .catch(error => {
         if (ignore) return;
         const notFound = error instanceof ApiError && (error.status === 404 || error.status === 400);
-        setState({ status: 'error', notFound, message: notFound ? 'This count does not exist for your branch.' : describeCountError(error) });
+        setState({ status: 'error', notFound, message: notFound ? 'Yeh ginti aap ki branch ya kitchen mein nahi.' : describeCountError(error) });
       });
     return () => {
       ignore = true;
@@ -95,8 +96,8 @@ function StockCountDetail({ id, canEnter, canFinalise }: { id: string; canEnter:
     return () => clearTimeout(timer);
   }, [changed, editing, announced]);
   const backLink = (
-    <Link to="/stock/counts" className="self-start text-[13px] font-medium text-ink-secondary hover:text-ink hover:underline">
-      ← Stock counts
+    <Link to={CLOSING_PATH} className="self-start text-[13px] font-medium text-ink-secondary hover:text-ink hover:underline">
+      ← Closing Inventory
     </Link>
   );
 
@@ -106,7 +107,7 @@ function StockCountDetail({ id, canEnter, canFinalise }: { id: string; canEnter:
         {backLink}
         <div className="rounded-card border border-line bg-canvas shadow-card">
           {state.status === 'error' ? (
-            <ErrorState title={state.notFound ? 'Count not found' : "Couldn't load the count"} message={state.message} {...(state.notFound ? {} : { onRetry: reload })} />
+            <ErrorState title={state.notFound ? 'Ginti nahi mili' : "Couldn't load the count"} message={state.message} {...(state.notFound ? {} : { onRetry: reload })} />
           ) : (
             <LoadingState label="Loading count…" />
           )}
@@ -120,30 +121,41 @@ function StockCountDetail({ id, canEnter, canFinalise }: { id: string; canEnter:
   const review = canFinalise && count.status !== 'COUNTING';
   const setCount = (next: StockCount) => setState({ status: 'live', count: next });
 
+  const title = `${count.count_number}: ${count.location_name}, ${dayText(countDay(count))}${count.count_type ? ` (${typeText(count.count_type)})` : ''}`;
+  const meta = (
+    <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      <CountStatusBadge status={count.status} />
+      <span>
+        {count.count_type ? '' : `${typeText(null)} · `}
+        {count.scope === 'LIST' ? 'roz wali list' : count.scope === 'ALL' ? 'saare items' : 'chune hue items'}
+        {count.round > 1 ? ` · dafa ${count.round}` : ''} · shuru {count.started_by_name ? `${count.started_by_name}, ` : ''}
+        {formatDateTime(count.created_at)}
+        {count.finalised_at ? ` · post ${count.finalised_by_name ? `${count.finalised_by_name}, ` : ''}${formatDateTime(count.finalised_at)}` : ''}
+      </span>
+    </span>
+  );
+  const cancelAction =
+    canFinalise && open ? (
+      <Button variant="danger-text" size="sm" onClick={() => setCancelling(true)}>
+        Ginti radd karein
+      </Button>
+    ) : null;
+
   return (
     <div className="flex flex-col gap-5">
       {backLink}
-      <PageIntro
-        title={count.count_number}
-        description={
-          <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <CountStatusBadge status={count.status} />
-            <span>
-              {count.location_name} · {count.scope === 'ALL' ? 'whole location' : 'chosen items'} · round {count.round} · started{' '}
-              {count.started_by_name ? `by ${count.started_by_name} ` : ''}
-              {formatDateTime(count.created_at)}
-              {count.finalised_at ? ` · finalised ${count.finalised_by_name ? `by ${count.finalised_by_name} ` : ''}${formatDateTime(count.finalised_at)}` : ''}
+      {review ? null : (
+        <PageIntro
+          title={title}
+          description={
+            <span className="flex flex-col gap-1.5">
+              {sheetEditable ? <span>Ginne wale ko system ka stock nahi dikhta. Jo shelf par hai wohi likhein. Sab likh kar &quot;Jama karein&quot;.</span> : null}
+              {meta}
             </span>
-          </span>
-        }
-        actions={
-          canFinalise && open ? (
-            <Button variant="danger-text" onClick={() => setCancelling(true)}>
-              Cancel count
-            </Button>
-          ) : null
-        }
-      />
+          }
+          actions={cancelAction}
+        />
+      )}
       {count.note ? (
         <p className="rounded-control border border-line bg-canvas-sunken px-3.5 py-2 text-[13px] text-ink-secondary">
           <span className="font-semibold text-ink">Note:</span> {count.note}
@@ -151,26 +163,35 @@ function StockCountDetail({ id, canEnter, canFinalise }: { id: string; canEnter:
       ) : null}
       {count.status === 'CANCELLED' && count.status_reason ? (
         <div role="note" className="rounded-control border border-line bg-canvas-sunken px-3.5 py-2.5 text-[13px] text-ink-secondary">
-          <span className="font-semibold text-ink">Cancelled — reason:</span> {count.status_reason}
+          <span className="font-semibold text-ink">Radd ki gayi — wajah:</span> {count.status_reason}
         </div>
       ) : null}
       {count.status === 'COUNTING' && count.round > 1 && count.recount_reason ? (
         <div role="status" className="flex items-start gap-2 rounded-control border border-warning-50 bg-warning-50 px-3.5 py-2.5 text-[13px] text-warning-700">
           <TriangleAlertIcon className="mt-0.5 h-4 w-4 shrink-0" />
           <span>
-            <span className="font-semibold">Sent back for recount:</span> {count.recount_reason}. Count the highlighted lines again, then submit.
+            <span className="font-semibold">Dobara ginti ke liye wapas aayi:</span> {count.recount_reason}. Peeli lines dobara ginein, phir &quot;Jama karein&quot;.
           </span>
         </div>
       ) : null}
       {count.status === 'SUBMITTED' && !canFinalise ? (
         <p role="status" className="rounded-control border border-info-50 bg-info-50 px-3.5 py-2.5 text-[13px] text-info-700">
-          Submitted {count.submitted_at ? formatDateTime(count.submitted_at) : ''}. A Manager or Owner will review it and finalise or send lines back.
+          Jama ho gayi{count.submitted_at ? ` (${formatDateTime(count.submitted_at)})` : ''}. Owner ya Manager dekh kar post karenge, ya lines dobara ginwayenge.
         </p>
       ) : null}
 
       {changed && editing ? <ChangedElsewhereBar reloading={reloading} onReload={() => void reloadFresh()} /> : null}
       {review ? (
-        <CountReview key={`${count.id}:${count.round}:${count.status}:${epoch}`} count={count} onChanged={setCount} onStale={reload} onBusyChange={setReviewBusy} />
+        <CountReview
+          key={`${count.id}:${count.round}:${count.status}:${epoch}`}
+          count={count}
+          title={title}
+          meta={meta}
+          extraActions={cancelAction}
+          onChanged={setCount}
+          onStale={reload}
+          onBusyChange={setReviewBusy}
+        />
       ) : (
         <CountSheet
           key={`${count.id}:${count.round}:${count.status}:${epoch}`}
@@ -182,17 +203,17 @@ function StockCountDetail({ id, canEnter, canFinalise }: { id: string; canEnter:
 
       {cancelling ? (
         <CountReasonDialog
-          title={`Cancel ${count.count_number}?`}
-          intro="Nothing in stock changes. The counted quantities stay in the history. A cancelled count is final; start a new one if needed."
-          hint="Kept on the count and in the audit trail."
-          confirmLabel="Cancel count"
+          title={`${count.count_number} radd karein?`}
+          intro="Stock nahi badlega. Gini hui miqdar history mein rehti hai. Radd ginti dobara nahi khulti; zaroorat ho to nayi ginti karein."
+          hint="Ginti aur audit mein likhi rehti hai."
+          confirmLabel="Ginti radd karein"
           danger
           onConfirm={async reason => {
             try {
               const updated = await cancelCount(count.id, reason);
               setCancelling(false);
               setCount(updated);
-              toast.success({ title: `${updated.count_number} cancelled`, detail: 'Nothing in stock changed' });
+              toast.success({ title: `${updated.count_number} radd ho gayi`, detail: 'Stock nahi badla.' });
             } catch (error) {
               if (error instanceof ApiError && error.code === 'COUNT_STATUS_CONFLICT') reload();
               throw error;

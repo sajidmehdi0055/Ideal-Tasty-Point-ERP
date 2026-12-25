@@ -61,4 +61,12 @@ export function registerPosRiderRoutes(app: FastifyInstance, repository: PosRide
     return reply.code(200).send({ handover });
   });
   app.get('/api/pos/dispatcher', async request => service.dispatcher(await auth(request), request.query));
+
+  /* Mahir parity 9.3 (mahir-9.3-rider-hub-contract.md 3): the rider hub's reads. */
+  app.get('/api/pos/rider-hub/performance', async request => service.riderPerformance(await auth(request), request.query));
+  app.get('/api/pos/rider-hub/performance.csv', async (request, reply) => {
+    const body = await service.riderPerformanceCsv(await auth(request), request.query);
+    return reply.header('content-type', 'text/csv; charset=utf-8').header('content-disposition', 'attachment; filename="rider-performance.csv"').send(body);
+  });
+  app.get('/api/pos/rider-hub/returned', async request => service.riderReturned(await auth(request), request.query));
 }

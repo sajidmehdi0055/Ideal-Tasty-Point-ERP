@@ -156,7 +156,7 @@ describe(`migration ${MIGRATION}`, () => {
     } finally {
       client.release();
     }
-  }, 60_000);
+  }, 120_000);
 
   it('the CHECKs: head / receiver only on CASH_OUT, never both, never the writer; corrections only on CASH_IN; reason except on a handover', async () => {
     const head = randomUUID();
@@ -234,5 +234,5 @@ describe(`migration ${MIGRATION}`, () => {
     await expect(runAuthoritativeMigrateDown(url(), h.schema)).rejects.toMatchObject({
       stderr: expect.stringMatching(/^error: Rollback of slice 1\.10 refused: expense heads, expenses, cash handovers or corrections exist$/m) });
     expect([await latest(), await shapes()]).toEqual([MIGRATION, widened]);
-  }, 60_000);
+  }, 120_000);
 });

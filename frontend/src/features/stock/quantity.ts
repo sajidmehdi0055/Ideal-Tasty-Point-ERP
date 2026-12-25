@@ -80,3 +80,16 @@ export function packsNeeded(suggested: string | null, factor: string | undefined
   if (need === null || perPack === null || need <= 0n || perPack <= 0n) return null;
   return (need + perPack - 1n) / perPack;
 }
+
+/**
+ * The balance after an adjustment in the item's base unit: `current − quantity` (kam) or `current + quantity`
+ * (zyada), exact. Null while the typed quantity is not a plain positive number. The "Balance after saving" preview
+ * of the ledger's Adjust dialog and "Baad mein" of a new adjustment line (Mahir 4.6); the server stays the guard.
+ */
+export function balanceAfterAdjustment(current: string, quantity: string, direction: 'DOWN' | 'UP' | null): bigint | null {
+  const now = parseQuantity(current);
+  const typed = quantity.trim();
+  const amount = QUANTITY_INPUT_PATTERN.test(typed) ? parseQuantity(typed) : null;
+  if (now === null || amount === null || amount <= 0n || !direction) return null;
+  return now + (direction === 'UP' ? amount : -amount);
+}

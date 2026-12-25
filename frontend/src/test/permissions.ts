@@ -32,6 +32,9 @@ export const REQUIRES: Record<PermissionCode, PermissionCode[]> = {
   'stock.view': ['location.view', 'item.view'],
   'stock.opening': ['stock.view'],
   'stock.adjust': ['stock.view'],
+  // Mahir 4.6 (docs/engineering/mahir-4.6-adjustment-contract.md 6).
+  'stock.adjust.request': ['item.view', 'location.view'],
+  'stock.adjust.reason.manage': ['stock.view'],
   'stock.negative.view': ['stock.view'],
   'transfer.view': ['location.view', 'item.view'],
   'transfer.send': ['transfer.view'],
@@ -46,6 +49,8 @@ export const REQUIRES: Record<PermissionCode, PermissionCode[]> = {
   'count.view': ['location.view', 'item.view'],
   'count.enter': ['count.view'],
   'count.finalise': ['count.view', 'stock.view'],
+  // Mahir 4.7 (mahir-4.7-closing-contract 6).
+  'count.reason.manage': ['count.view'],
   // POS-1 (docs/engineering/pos-1-contract.md section 4).
   'menu.manage': ['menu.view'],
   'menu.price': ['menu.view'],
@@ -98,8 +103,18 @@ export const REQUIRES: Record<PermissionCode, PermissionCode[]> = {
   // Mahir 4.4 Part B (docs/engineering/mahir-4.4b-price-list-contract.md 6).
   'supplier.price.view': ['purchase.view'],
   'supplier.price.manage': ['supplier.price.view'],
+  // DASH-1 (docs/engineering/dash-1-contract.md 6).
+  'dashboard.supplier.view': ['supplier.balance.view'],
   'pos.writeoff.alert': ['pos.rider.view'],
   'pos.refund.cash_alert': ['pos.order.view'],
+  // Mahir 9.1 (docs/engineering/mahir-9.1-complaints-reviews-contract.md 4).
+  'complaint.view': ['pos.order.view', 'customer.view'],
+  'complaint.manage': ['complaint.view'],
+  'review.view': ['pos.order.view', 'customer.view'],
+  'review.manage': ['review.view'],
+  // Mahir 9.2 (docs/engineering/mahir-9.2-halls-bookings-contract.md 6).
+  'booking.view': ['pos.order.view'],
+  'booking.manage': ['booking.view'],
 };
 
 const entry = (group: string, code: string, label: string, owner_only = false): CatalogEntry => ({
@@ -145,6 +160,8 @@ export const PERMISSION_CATALOG: CatalogEntry[] = [
   entry('Stock', 'stock.view', 'Balances and movements'),
   entry('Stock', 'stock.opening', 'Enter opening stock'),
   entry('Stock', 'stock.adjust', 'Stock adjustments'),
+  entry('Stock', 'stock.adjust.request', 'Write a stock adjustment for approval; see the adjustment lists (a Kitchen login: its own kitchen)'),
+  entry('Stock', 'stock.adjust.reason.manage', 'Set up the stock adjustment reasons', true),
   entry('Stock', 'stock.negative.view', 'See items below zero'),
   entry('Transfers', 'transfer.view', 'List and open transfers'),
   entry('Transfers', 'transfer.send', 'Send a transfer'),
@@ -159,6 +176,7 @@ export const PERMISSION_CATALOG: CatalogEntry[] = [
   entry('Stock count', 'count.view', 'List and open stock counts (without book quantities)'),
   entry('Stock count', 'count.enter', 'Start a count, enter counted quantities and submit'),
   entry('Stock count', 'count.finalise', 'See book quantities and differences; finalise, send back for recount or cancel a count'),
+  entry('Stock count', 'count.reason.manage', 'Set up the count difference reasons', true),
   entry('POS menu', 'menu.view', 'See the menu, deals, add-ons, prices and departments'),
   entry('POS menu', 'menu.manage', "Create and edit categories, items, sizes, add-ons and deals; switch them on or off; set an item's department"),
   entry('POS menu', 'menu.price', 'Set and change prices of sizes, deals and add-ons; see price history'),
@@ -169,6 +187,9 @@ export const PERMISSION_CATALOG: CatalogEntry[] = [
   entry('POS orders', 'pos.order.done', 'Mark an order Done at hand-over (also closes tickets not marked Ready, after a confirmation)'),
   entry('POS orders', 'pos.day.manage', 'Start and close the business day'),
   entry('POS orders', 'pos.day.close.override', 'Close the day while riders are still out (what they owe carries to the next day)'),
+  // Mahir 9.2 (mahir-9.2-halls-bookings-contract 6): "Tables and bookings" after "POS orders".
+  entry('Tables and bookings', 'booking.view', 'See the hall now and the bookings'),
+  entry('Tables and bookings', 'booking.manage', 'Write, change, seat and cancel bookings'),
   entry('POS payments', 'pos.shift.own', 'Open, see and close my own shift at a counter'),
   entry('POS payments', 'pos.cash.inout', 'Cash in and cash out (with a reason) in my own shift'),
   entry('POS payments', 'pos.payment.take', 'Take payments (Pay & Send, pay later) in my own shift'),
@@ -180,6 +201,11 @@ export const PERMISSION_CATALOG: CatalogEntry[] = [
   entry('Customers and credit', 'customer.view', 'Find customers; see their outstanding, limit and ledger'),
   entry('Customers and credit', 'customer.credit.manage', 'Add and edit customers, credit allowed and limit, enter the opening balance, approve or remove a blacklist'),
   entry('Customers and credit', 'customer.credit.collect', "Receive a credit customer's payment at the counter (into my own shift)"),
+  // Mahir 9.1 (docs/engineering/mahir-9.1-complaints-reviews-contract.md 4).
+  entry('Complaints and reviews', 'complaint.view', 'See customer complaints, with CSV'),
+  entry('Complaints and reviews', 'complaint.manage', 'Write, assign, work on, close and reopen complaints'),
+  entry('Complaints and reviews', 'review.view', 'See customer reviews, with CSV'),
+  entry('Complaints and reviews', 'review.manage', 'Write customer reviews'),
   // POS-5 (pos-5-contract 4.1): "POS approvals" after "Customers and credit".
   entry('POS approvals', 'pos.discount.request', 'Ask for a discount on an unpaid order (an Owner or Manager approves)'),
   entry('POS approvals', 'pos.discount.approve', 'Give a discount directly (with a reason) and approve or reject discount requests'),
@@ -207,18 +233,34 @@ export const PERMISSION_CATALOG: CatalogEntry[] = [
   entry('Wastage', 'wastage.view', 'See wastage (a Kitchen login: its own kitchen)'),
   entry('Wastage', 'wastage.record', 'Write wastage for approval'),
   entry('Wastage', 'wastage.approve', 'Approve or reject wastage (works only for Owner and Manager logins)'),
+  // Mahir 10.1 (mahir-10.1-ledger-core-contract.md 7; PKQ-192): the last two are Owner-only, never grantable.
+  entry('Accounts', 'accounts.entry.record', 'Write an accounting entry (the Owner approves it) and ask for its reversal; see own entries'),
+  entry('Accounts', 'accounts.ledger.view', 'See all accounting entries, the ledger and the trial balance, with CSV (they show sales, profit and stock value)'),
+  entry('Accounts', 'accounts.chart.manage', 'Add, rename, renumber and switch off accounts'),
+  entry('Accounts', 'accounts.period.lock', 'Add the next financial year and lock a finished month'),
+  entry('Accounts', 'accounts.entry.approve', 'Approve or reject accounting entries', true),
+  entry('Accounts', 'accounts.period.reopen', 'Set up the accounts and reopen a locked month', true),
+  entry('Dashboard', 'dashboard.view', 'See the dashboard (sales, cash, riders, approvals)'),
+  entry('Dashboard', 'dashboard.supplier.view', 'See what is owed to suppliers on the dashboard'),
   entry('Administration', 'users.manage', 'Users, password resets, permissions', true),
   entry('Administration', 'data.import', 'Import master data and opening stock from CSV files', true),
 ];
 
 export const ALL_CODES: PermissionCode[] = PERMISSION_CATALOG.map(item => item.code);
 export const GRANTABLE_CODES: PermissionCode[] = PERMISSION_CATALOG.filter(item => !item.owner_only).map(item => item.code);
+/** Mahir 10.1 (contract status block, PKQ-192): grantable codes the Manager does not start with (backend MANAGER_NOT_STARTING_CODES). */
+export const MANAGER_NOT_STARTING_CODES: readonly PermissionCode[] = ['accounts.ledger.view', 'accounts.chart.manage', 'accounts.period.lock', 'dashboard.supplier.view'];
+export const MANAGER_CODES: PermissionCode[] = GRANTABLE_CODES.filter(code => !MANAGER_NOT_STARTING_CODES.includes(code));
 
 /** ADR-0019 D-02 Kitchen starting values (migrations 202612090020 + 202612090050), RCP-1 4.1 adds production.batch.view only (m-1). */
 export const KITCHEN_CODES: PermissionCode[] = [
   'item.view', 'location.view', 'transfer.view', 'transfer.receive', 'requisition.view', 'requisition.create', 'production.batch.view',
   // Mahir 5.5 (contract 2): Kitchen writes wastage for approval.
   'wastage.view', 'wastage.record',
+  // Mahir 4.6 (contract 6): Kitchen writes a stock adjustment for approval.
+  'stock.adjust.request',
+  // Mahir 4.7 (contract D-9): Kitchen enters the closing count of its kitchen and freezers.
+  'count.view', 'count.enter',
 ];
 
 /** ADR-0019 OQ-5 Store Keeper starting values (migrations 202612090040 counts + 202612090050 demands). */
@@ -226,6 +268,8 @@ export const STORE_KEEPER_CODES: PermissionCode[] = [
   'item.view', 'location.view', 'transfer.view', 'transfer.send', 'requisition.view', 'requisition.fulfil', 'count.view', 'count.enter',
   // Mahir 5.5 (contract 2): Store Keeper writes wastage for approval.
   'wastage.view', 'wastage.record',
+  // Mahir 4.6 (contract 6): Store Keeper writes a stock adjustment for approval.
+  'stock.adjust.request',
 ];
 
 /**
@@ -240,6 +284,10 @@ export const CASHIER_CODES: PermissionCode[] = [
   'pos.discount.request', 'pos.cancel.request', 'pos.refund.request',
   // Mahir 4.4 (contract 6): writes supplier payments and sees the supplier's total.
   'supplier.payment.record', 'supplier.balance.total',
+  // Mahir 9.1 (contract 4).
+  'complaint.view', 'complaint.manage', 'review.view', 'review.manage',
+  // Mahir 9.2 (contract 6): sees the hall and writes bookings.
+  'booking.view', 'booking.manage',
 ];
 
 /** Mahir 4.4 (contract 6) Accountant starting values. */
@@ -248,15 +296,19 @@ export const ACCOUNTANT_CODES: PermissionCode[] = [
   'item.view', 'uom.view', 'brand.view', 'pack_variant.view', 'supplier.view', 'location.view', 'purchase.view', 'receipt.view', 'pos.report.view',
   // Mahir 4.4 Part B (contract 6).
   'supplier.price.view',
+  // Mahir 10.1 (contract 7; PKQ-192 Q-7 a, Q-8 a).
+  'accounts.entry.record', 'accounts.ledger.view',
+  // DASH-1 (contract 6).
+  'dashboard.supplier.view',
 ];
 
 /** POS-2 4.1 Department screen (STATION) starting values: only kds.* codes, ever (4.3). */
 export const STATION_CODES: PermissionCode[] = ['kds.ticket.view', 'kds.ticket.ready'];
 
-/** Starting values: Owner everything, Manager every grantable code, Store Keeper, Kitchen, Cashier, Accountant and Station their lists. */
+/** Starting values: Owner everything, Manager every grantable code but MANAGER_NOT_STARTING_CODES, Store Keeper, Kitchen, Cashier, Accountant and Station their lists. */
 export function defaultPermissions(role: Role): PermissionCode[] {
   if (role === 'OWNER') return [...ALL_CODES];
-  if (role === 'MANAGER') return [...GRANTABLE_CODES];
+  if (role === 'MANAGER') return [...MANAGER_CODES];
   if (role === 'KITCHEN') return [...KITCHEN_CODES];
   if (role === 'STORE_KEEPER') return [...STORE_KEEPER_CODES];
   if (role === 'CASHIER') return [...CASHIER_CODES];

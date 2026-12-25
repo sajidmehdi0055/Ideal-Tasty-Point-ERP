@@ -15,6 +15,7 @@ import { PgGoodsReceiptRepository } from '../../src/inventory/persistence/pg-goo
 import { PgPurchaseOrderRepository } from '../../src/inventory/persistence/pg-purchase-order-repository.js';
 import { PgStockTransferRepository } from '../../src/inventory/persistence/pg-stock-transfer-repository.js';
 import { applyRuntimeGrants } from './helpers/runtime-grants.js';
+import { insertUserRow } from './helpers/user-row.js';
 import { runAuthoritativeMigrate } from './helpers/migrate-cli.js';
 import { withRoleDefaults } from '../helpers/role-defaults.js';
 
@@ -39,10 +40,12 @@ describe('ADR-0016: fixed brand names, inactive masters blocked in new records (
   const orders = new PgPurchaseOrderRepository(runtime);
   const transfers = new PgStockTransferRepository(runtime);
   const owner: AuthContext = withRoleDefaults({ userId: 'owner-a', role: 'OWNER', branchId: 'branch-a' });
+  // Mahir 4.6 (contract 8): an adjustment is a document written by a real user row; the Owner of branch-a as such a row.
+  const adjuster: AuthContext = { ...owner, userId: randomUUID() };
   const app = buildApp({
     repository: items, uomRepository: uoms, brandRepository: brands, packVariantRepository: packs, supplierRepository: suppliers,
     purchaseRecordRepository: purchases, stockLocationRepository: locations, stockRepository: stock, goodsReceiptRepository: receipts,
-    purchaseOrderRepository: orders, stockTransferRepository: transfers, authProvider: async () => owner,
+    purchaseOrderRepository: orders, stockTransferRepository: transfers, authProvider: async request => (request.headers['x-test-as'] === 'adjuster' ? adjuster : owner),
   });
   const uniq = (label: string) => `${label} ${randomUUID().slice(0, 8)}`;
   const count = async (table: string) => Number((await admin.query(`SELECT count(*) FROM ${table}`)).rows[0].count);
@@ -67,6 +70,7 @@ describe('ADR-0016: fixed brand names, inactive masters blocked in new records (
     await runAuthoritativeMigrate(connectionString, schema);
     await admin.query(`CREATE ROLE ${role} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT`);
     await applyRuntimeGrants(admin, role, schema);
+    await insertUserRow(admin, adjuster.userId, 'OWNER', 'branch-a');
     date = (await admin.query<{ d: string }>(`SELECT to_char((now() AT TIME ZONE 'Asia/Karachi')::date - 1, 'YYYY-MM-DD') AS d`)).rows[0]!.d;
   });
   afterAll(async () => { await app.close(); await runtime.end(); await admin.end(); });
@@ -299,7 +303,7 @@ describe('ADR-0016: fixed brand names, inactive masters blocked in new records (
 
   describe('D-02 stock adjustments (already enforced, kept)', () => {
     const adjust = (itemId: string, locationId: string, delta: string) => app.inject({
-      method: 'POST', url: '/api/inventory/stock/adjustments',
+      method: 'POST', url: '/api/inventory/stock/adjustments', headers: { 'x-test-as': 'adjuster' },
       payload: { item_id: itemId, location_id: locationId, quantity_delta: delta, reason: 'Recount' },
     });
 

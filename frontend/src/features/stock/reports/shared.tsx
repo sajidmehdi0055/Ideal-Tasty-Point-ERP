@@ -1,9 +1,9 @@
 import { useCallback, useState, type ReactNode } from 'react';
-import { NavLink } from 'react-router-dom';
+import { NavLink, useLocation } from 'react-router-dom';
 import { Button } from '../../../design-system/components';
 import { DownloadIcon, PrinterIcon } from '../../../design-system/icons';
 import { ApiError } from '../../../lib/api-client';
-import { useCan } from '../../../lib/auth';
+import { useAuth, useCan } from '../../../lib/auth';
 import type { PermissionCode } from '../../../lib/auth-types';
 import { formatDateTime } from '../../../lib/format';
 import { useCsvDownload } from '../../../lib/use-csv-download';
@@ -17,48 +17,62 @@ export const REPORTS_PATH = '/stock/reports';
 export const STOCK_VALUE_PATH = '/stock/reports/value';
 export const COST_HISTORY_PATH = '/stock/reports/cost-history';
 export const STOCK_REPORT_PATH = '/stock/reports/stock-report';
+export const DAILY_MOVEMENT_PATH = '/stock/reports/daily-movement';
+export const DAY_MOVEMENT_PATH = '/stock/reports/day-movement';
 export const INGREDIENT_USAGE_PATH = '/stock/reports/ingredient-usage';
 export const WHERE_USED_PATH = '/stock/reports/where-used';
 export const PURCHASE_REPORTS_PATH = '/stock/reports/purchases';
+export const FOOD_COST_PATH = '/stock/reports/food-cost';
+export const FOOD_COST_TARGETS_PATH = '/stock/reports/food-cost/targets';
 
 /** D-7: the permissions each report needs (the server checks the same). */
 export const REPORT_PERMISSIONS: Record<string, PermissionCode[]> = {
   [STOCK_VALUE_PATH]: ['stock.view', 'item.cost.view'],
   [COST_HISTORY_PATH]: ['item.cost.view'],
   [STOCK_REPORT_PATH]: ['stock.view', 'item.cost.view'],
+  [DAILY_MOVEMENT_PATH]: ['stock.view', 'item.cost.view'],
+  [DAY_MOVEMENT_PATH]: ['stock.view', 'item.cost.view'],
   [INGREDIENT_USAGE_PATH]: ['stock.view', 'item.cost.view'],
   [WHERE_USED_PATH]: ['recipe.view'],
   /** Mahir 6.7 D-7: as the Purchase bills list. */
   [PURCHASE_REPORTS_PATH]: ['receipt.view', 'purchase.view'],
+  [FOOD_COST_PATH]: ['item.cost.view'],
+  [FOOD_COST_TARGETS_PATH]: ['item.cost.view'],
 };
 
 export function useCanOpenReport(): (path: string) => boolean {
   const can = useCan();
-  return path => (REPORT_PERMISSIONS[path] ?? []).every(code => can(code));
+  // Mahir 6.5: Food cost covers the whole menu, so never a Kitchen login, whatever is ticked (the server refuses it too).
+  const isKitchen = useAuth().user?.role === 'KITCHEN';
+  return path => !(isKitchen && path.startsWith(FOOD_COST_PATH)) && (REPORT_PERMISSIONS[path] ?? []).every(code => can(code));
 }
 
-const TABS = [
+/** `also`: other pages that belong to the same tab (Mahir 6.3: the day view is part of Daily movement). */
+const TABS: { to: string; label: string; also?: string[] }[] = [
   { to: REPORTS_PATH, label: 'All reports' },
   { to: STOCK_VALUE_PATH, label: 'Stock value' },
   { to: COST_HISTORY_PATH, label: 'Average cost history' },
   { to: STOCK_REPORT_PATH, label: 'Stock report' },
+  { to: DAILY_MOVEMENT_PATH, label: 'Daily movement', also: [DAY_MOVEMENT_PATH] },
   { to: INGREDIENT_USAGE_PATH, label: 'Ingredient usage' },
   { to: WHERE_USED_PATH, label: 'Recipe mein kahan' },
   { to: PURCHASE_REPORTS_PATH, label: 'Purchase reports' },
+  { to: FOOD_COST_PATH, label: 'Food cost' },
 ];
 
 /** The report tabs on top of every stock report page; only the ones the user may open. */
 export function ReportTabs() {
   const canOpen = useCanOpenReport();
+  const { pathname } = useLocation();
   return (
     <nav aria-label="Stock reports" className="flex flex-wrap gap-1 border-b border-line">
       {TABS.filter(tab => tab.to === REPORTS_PATH || canOpen(tab.to)).map(tab => (
         <NavLink
           key={tab.to}
           to={tab.to}
-          end
+          end={tab.to !== FOOD_COST_PATH}
           className={({ isActive }) =>
-            `-mb-px border-b-[3px] px-3.5 py-2.5 text-[13.5px] font-bold ${isActive ? 'border-action text-info-700' : 'border-transparent text-ink-secondary hover:text-ink'}`
+            `-mb-px border-b-[3px] px-3.5 py-2.5 text-[13.5px] font-bold ${isActive || tab.also?.includes(pathname) ? 'border-action text-info-700' : 'border-transparent text-ink-secondary hover:text-ink'}`
           }
         >
           {tab.label}
@@ -76,6 +90,8 @@ export function formatSignedMoney(value: string): string {
 
 export function describeReportError(error: unknown): string {
   if (error instanceof ApiError && error.code === 'STOCK_REPORT_TOO_LARGE') return 'Report bohat bari hai. Filter laga kar dobara dekhen.';
+  if (error instanceof ApiError && error.code === 'ISSUANCE_EXPORT_TOO_LARGE') return 'CSV bohat bari hai. Filter ya tareekh chhoti kar ke dobara banayen.';
+  if (error instanceof ApiError && error.code === 'DATE_RANGE_INVALID') return 'Tareekh theek nahi: pehla din aakhri se pehle, aaj tak, zyada se zyada 366 din.';
   if (error instanceof ApiError && error.code === 'LOCATION_NOT_FOUND') return 'This location is not one you can see. Choose another location.';
   if (error instanceof ApiError && error.code === 'VALIDATION_ERROR') return error.issues?.[0]?.message ?? error.message;
   return describeStockError(error);
@@ -84,16 +100,18 @@ export function describeReportError(error: unknown): string {
 interface ReportActionsProps {
   disabled: boolean;
   download: () => Promise<{ blob: Blob; filename: string }>;
-  /** The printed page: heading, one line about the filters, the table. */
-  print: { title: string; about: string; table: ReactNode };
+  /** The printed page: heading, one line about the filters, the table. Absent: CSV only (Mahir 4.5 transfers, pending). */
+  print?: { title: string; about: string; table: ReactNode };
+  /** The screen's own error texts (default: the stock reports'). */
+  describe?: (error: unknown) => string;
 }
 
 /** Saves a report's CSV file (one hook for every screen, lib/use-csv-download); kept exported here for the sales reports. */
 export { useCsvDownload };
 
 /** CSV (Excel) and Print / PDF (the browser's print, PKQ-130) of a report. */
-export function ReportActions({ disabled, download, print }: ReportActionsProps) {
-  const { downloading, exportCsv } = useCsvDownload(download, describeReportError);
+export function ReportActions({ disabled, download, print, describe = describeReportError }: ReportActionsProps) {
+  const { downloading, exportCsv } = useCsvDownload(download, describe);
   const [printedAt, setPrintedAt] = useState<string | null>(null);
   const donePrinting = useCallback(() => setPrintedAt(null), []);
 
@@ -102,10 +120,12 @@ export function ReportActions({ disabled, download, print }: ReportActionsProps)
       <Button variant="secondary" size="sm" onClick={() => void exportCsv()} loading={downloading} disabled={disabled}>
         <DownloadIcon className="h-4 w-4" /> CSV (Excel)
       </Button>
-      <Button variant="secondary" size="sm" onClick={() => setPrintedAt(new Date().toISOString())} disabled={disabled}>
-        <PrinterIcon className="h-4 w-4" /> Print / PDF
-      </Button>
-      {printedAt ? (
+      {print ? (
+        <Button variant="secondary" size="sm" onClick={() => setPrintedAt(new Date().toISOString())} disabled={disabled}>
+          <PrinterIcon className="h-4 w-4" /> Print / PDF
+        </Button>
+      ) : null}
+      {print && printedAt ? (
         <A4Print onDone={donePrinting}>
           <h1 style={{ fontSize: '14px', fontWeight: 800 }}>{print.title}</h1>
           <p>
@@ -163,13 +183,14 @@ export function PrintTable<Row>({ label, columns, rows, total }: { label: string
   );
 }
 
-const DAY_FIELD = 'h-9 rounded-control border border-line-strong bg-canvas px-3 text-[13px] font-medium text-ink outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-100';
+/** The look of a report's date field. */
+export const DAY_FIELD = 'h-9 rounded-control border border-line-strong bg-canvas px-3 text-[13px] font-medium text-ink outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-100';
 
-/** The period select of a report, and the two days when "Custom…" is chosen (6.2, 6.7). */
-export function PeriodFields({ state }: { state: PeriodState }) {
+/** The period select of a report, and the two days when "Custom…" is chosen (6.2, 6.3, 6.7). */
+export function PeriodFields({ state, label = 'Period' }: { state: PeriodState; label?: string }) {
   return (
     <>
-      <ToolbarSelect label="Period" value={state.period} options={PERIODS.map(entry => ({ ...entry }))} onChange={state.choose} className="w-[160px]" />
+      <ToolbarSelect label={label} value={state.period} options={PERIODS.map(entry => ({ ...entry }))} onChange={state.choose} className="w-[160px]" />
       {state.period === 'CUSTOM' ? (
         <>
           <input type="date" aria-label="From day" value={state.from} max={state.today} onChange={event => state.setFrom(event.target.value)} className={DAY_FIELD} />

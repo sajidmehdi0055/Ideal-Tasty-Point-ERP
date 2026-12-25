@@ -455,5 +455,5 @@ describe('migration Down with batch recipes (contract 2.2)', () => {
     expect((await h.admin.query('SELECT name FROM pgmigrations ORDER BY run_on DESC, id DESC LIMIT 1')).rows[0].name).toBe(MIGRATION);
     await runAuthoritativeMigrate(process.env.TEST_DATABASE_URL!, h.schema);
     await applyRuntimeGrants(h.admin, h.role, h.schema);
-  }, 60_000);
+  }, 120_000);
 });

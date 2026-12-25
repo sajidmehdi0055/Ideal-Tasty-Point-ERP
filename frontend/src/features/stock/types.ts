@@ -97,13 +97,6 @@ export interface StockQuery {
   location_id?: string;
 }
 
-export interface StockAdjustmentInput {
-  item_id: string;
-  location_id: string;
-  quantity_delta: string;
-  reason: string;
-}
-
 /** `POST /api/inventory/stock/opening` — quantity is a positive decimal string in the item's Base UOM. */
 export interface OpeningStockInput {
   item_id: string;
@@ -132,6 +125,10 @@ export interface StockTransferSummary {
   updated_at: string;
   /** Live data (live-data-events design 4.3): bumped on every change of the record; newer wins. Absent from older servers. */
   live_version?: string;
+  /** Mahir 4.5 (issuance contract 4.1a): who sent it, the cancel reason, the newest settlement time (null while SENT). Absent from older servers. */
+  created_by_name?: string | null;
+  status_reason?: string | null;
+  settled_at?: string | null;
 }
 
 /**
