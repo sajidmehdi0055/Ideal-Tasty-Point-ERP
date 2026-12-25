@@ -6,7 +6,7 @@ import type { SessionView, UserSessionRow } from '../../src/identity/application
 import { signAccessToken } from '../../src/identity/crypto/jwt.js';
 import { hashRefreshToken, newRefreshToken } from '../../src/identity/crypto/tokens.js';
 import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeMigrateDownTo } from './helpers/migrate-cli.js';
-import { createHarness, PASSWORD, uniq } from './helpers/pos2-harness.js';
+import { createHarness, PASSWORD, sleep, uniq } from './helpers/pos2-harness.js';
 
 /**
  * Mahir parity slice 7.4 part 2, expired logins are marked ended (docs/engineering/mahir-7.4b-expired-logins-contract.md
@@ -168,6 +168,29 @@ describe('marking at a successful login (Mahir 7.4 part 2)', () => {
     expect(await totals()).toEqual(before);
     const single = await h.call('Owner', 'POST', `/api/users/${h.users.Other!.id}/sessions/${old.sessionId}/revoke`);
     expect([single.statusCode, single.json().error]).toEqual([404, 'SESSION_NOT_FOUND']);
+  });
+
+  it('waits for an uncommitted expiry slide of a run-out login, then leaves it open', async () => {
+    const old = await newLogin('Other', 'idle');
+    const client = await h.admin.connect();
+    try {
+      await client.query('BEGIN');
+      // What a refresh that started just before the expiry does, still uncommitted.
+      await client.query(`UPDATE user_session SET idle_expires_at = now() + interval '1 hour' WHERE id = $1`, [old.sessionId]);
+      const answer = login('Other');
+      let waits = 0;
+      for (let i = 0; i < 1000 && waits === 0; i += 1) {
+        await sleep(5);
+        waits = await h.count(`SELECT count(*) AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`);
+      }
+      expect(waits).toBe(1);
+      await client.query('COMMIT');
+      expect((await answer).statusCode).toBe(200);
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+    expect(await reason(old.sessionId)).toBeNull();
   });
 
   it(`parallel logins of one person, and login against logout, refresh and sign-out-all: ${WAVES} waves, no deadlock, no 5xx (criterion 6)`, async () => {
