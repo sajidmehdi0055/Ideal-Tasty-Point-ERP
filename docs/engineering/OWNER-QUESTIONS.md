@@ -277,6 +277,13 @@ PKQ-22 to PKQ-25 were answered on 2026-12-10, PKQ-05 to PKQ-08, PKQ-12, PKQ-13, 
 - **PKQ-64** (POS-7, plan R-139 c) — Question: "Kitchen ko baad mein" (mukarrar waqt par) wale order ki payment abhi ho ya baad mein? Recommendation: dono ho sakte hain, bilkul aam order ki tarah: takeaway par Pay & Send ya baad mein, delivery mein rider se, dine-in aakhir mein.
 - **PKQ-65** (UX-1, plan R-123) — Question: Bara button (L) 1366×768 wali screen par jagah kam kar deta hai (cart mein kam lines nazar aati hain). Kya karen? Recommendation: L size sirf 1600 px ya zyada chauri screen par mile; choti screen par S / M, aur total wala hissa chhota (compact) taake cart ki lines zyada nazar aayen.
 
+### PKQ-220 (Mahir 7.4 part 2) — Expired login in the security log
+- Blocks: nothing ([mahir-7.4b-expired-logins-contract.md](mahir-7.4b-expired-logins-contract.md) 7).
+
+| ID | Question | Status |
+|---|---|---|
+| PKQ-220 | Should an expired login also appear as a line in the security log? | OPEN; DEFAULT (Master, PKQ-103): no |
+
 **Owner answers 2026-12-25, DASH-1 owner dashboard** (chat "7"; asked in Roman Urdu with the design https://claude.ai/artifact/XGzVdNkt3kPHPTVcWVDUCA, pictures in docs/design/dash-1/; option (a) was the recommendation in each. Closing question: "Kya yeh naya design aur paanchon "a" jawab manzoor hain, taake main DASH-1 dashboard ka code shuru karun?" His whole reply, 00:28 PKT: "ok strat kro baqi bad ma ui ko aor behtar bna len gy")
 
 | ID | Question and picked option | Date | Effect |

@@ -146,6 +146,7 @@ describe('S-01 real PostgreSQL migration and persistence', () => {
       '202612310630_inventory_food_cost_target',
       '202612310650_identity_dashboard_permissions',
       '202612310660_pos_customer_groups_levels',
+      '202612310670_identity_session_expired_reason',
       '202612310680_inventory_kitchen_levels',
     ]);
     // Re-running the same authoritative command against an up-to-date schema

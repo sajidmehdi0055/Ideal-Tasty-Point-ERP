@@ -142,6 +142,26 @@ describe('POST /api/auth/login', () => {
   });
 });
 
+describe('expired logins are marked ended at the next login (Mahir 7.4 part 2)', () => {
+  it('marks run-out logins without a device, not live ones; a wrong password marks nothing; no extra log row', async () => {
+    const ctx = setup();
+    const start = ctx.clock.now;
+    await signIn(ctx);
+    await signIn(ctx);
+    const [first, second] = [...ctx.repository.sessions.keys()];
+    ctx.repository.approvalDevices.set(second!, { subscriptionId: 'phone', deviceLabel: 'Phone' });
+    ctx.clock.now = new Date(start.getTime() + 13 * 3_600_000);
+    expect((await login(ctx, 'owner.one', 'wrong-password-1')).statusCode).toBe(401);
+    expect(ctx.repository.sessions.get(first!)!.revoked_at).toBeNull();
+    const events = ctx.repository.audit.length;
+    await signIn(ctx);
+    expect(ctx.repository.sessions.get(first!)).toMatchObject({ revoked_at: ctx.clock.now, revoked_reason: 'EXPIRED' });
+    expect(ctx.repository.sessions.get(second!)!.revoked_at).toBeNull();
+    expect([...ctx.repository.sessions.values()].at(-1)!.revoked_at).toBeNull();
+    expect(ctx.repository.audit.slice(events).map(e => e.event_type)).toEqual(['LOGIN_SUCCEEDED']);
+  });
+});
+
 describe('GET /api/auth/me and Bearer handling', () => {
   it('returns CurrentUser for a valid token', async () => {
     const ctx = setup();
