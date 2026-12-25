@@ -235,6 +235,8 @@ export const NAV_SECTIONS: NavSection[] = [
       },
       // POS-4 (pos-4-contract 14.1): Riders (badge: late riders, set by the Counter) and Delivery setup.
       { to: '/pos/riders', label: 'Riders', pending: false, icon: TruckIcon, permissions: ['pos.rider.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
+      // Mahir 9.3: the rider hub (display only), right after Riders, for whoever sees riders.
+      { to: '/pos/rider-hub', label: 'Rider hub', pending: false, icon: TruckIcon, permissions: ['pos.rider.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
       {
         to: '/pos/delivery-setup',
         label: 'Delivery setup',

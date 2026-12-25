@@ -115,6 +115,7 @@ export function getBreadcrumb(pathname: string): Breadcrumb {
   if (pathname === '/pos/billing') return { title: 'Billing setup', crumbs: ['POS', 'Billing setup'] };
   // POS-4 (pos-4-contract 14.1).
   if (pathname === '/pos/riders') return { title: 'Riders', crumbs: ['POS', 'Riders'] };
+  if (pathname === '/pos/rider-hub') return { title: 'Rider hub', crumbs: ['POS', 'Rider hub'] };
   if (pathname === '/pos/delivery-setup') return { title: 'Delivery setup', crumbs: ['POS', 'Delivery setup'] };
   if (pathname === '/kds') return { title: 'Kitchen screens', crumbs: ['POS', 'Kitchen screens'] };
   // Mahir 10.1 (mahir-10.1-ledger-core-contract 7).

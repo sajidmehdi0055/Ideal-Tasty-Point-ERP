@@ -8,12 +8,14 @@ import type {
   AreaCreateInput, AreaPatchInput, ChargeChangeInput, DeliveryCorrectionInput, DispatcherQuery, HandoverInput, HandoversQuery, PlannedRiderInput, ReceiptInput,
   ReceiptsQuery, RiderCreateInput, RiderPatchInput,
 } from '../domain/rider-schemas.js';
+import type { RiderHubQuery } from '../domain/rider-hub.js';
 import type { HandoverCandidate, RiderHandoverBrief, RiderOutstanding, RiderReceipt, RiderRow, RiderSlip } from '../domain/rider-types.js';
 import { changeDeliveryCharge, correctDelivery } from './delivery-charge.js';
 import { handOver } from './rider-handover.js';
 import { receiveFromRider } from './rider-receipt.js';
 import { markDelivered } from './rider-delivered.js';
 import { readDispatcher } from './rider-dispatcher-sql.js';
+import { readRiderPerformance, readRiderReturned } from './rider-hub-store.js';
 import { brief, HANDOVER_SELECT, listRiderRows, readOutstanding, readReceipt, readSlip, RECEIPT_SELECT, toHandover, type HandoverDb } from './rider-sql.js';
 import { areas, createArea, createRider, patchArea, patchRider, riderNotFound, riders, setPlannedRider } from './rider-store.js';
 import { ts } from './sql-time.js';
@@ -140,4 +142,8 @@ export class PgPosRiderRepository implements PosRiderRepository {
 
   /** Mahir parity 2.8: the Dispatcher (rider-dispatcher-sql.ts). */
   dispatcher(query: DispatcherQuery, auth: AuthContext) { return readDispatcher(readerFor(this.pool), auth.branchId, query.day_id); }
+
+  /** Mahir parity 9.3: the rider hub (rider-hub-store.ts). */
+  riderPerformance(query: RiderHubQuery, auth: AuthContext) { return readRiderPerformance(readerFor(this.pool), auth.branchId, query); }
+  riderReturned(query: RiderHubQuery, auth: AuthContext) { return readRiderReturned(readerFor(this.pool), auth.branchId, query); }
 }

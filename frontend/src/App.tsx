@@ -175,6 +175,8 @@ function SignedInApp() {
           <Route path="/pos/billing" element={<Screens.PosBillingSetupPage />} />
           {/* POS-4 (docs/engineering/pos-4-contract.md 14.1). */}
           <Route path="/pos/riders" element={<Screens.PosRidersPage />} />
+          {/* Mahir 9.3 (docs/engineering/mahir-9.3-rider-hub-contract.md). */}
+          <Route path="/pos/rider-hub" element={<Screens.PosRiderHubPage />} />
           <Route path="/pos/delivery-setup" element={<Screens.PosDeliverySetupPage />} />
           {/* POS-5 (docs/engineering/pos-5-contract.md 14.1). */}
           <Route path="/pos/approvals" element={<Screens.PosApprovalsPage />} />

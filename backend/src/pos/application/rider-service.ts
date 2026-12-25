@@ -7,6 +7,7 @@ import {
   activeQuerySchema, areaCreateSchema, areaPatchSchema, chargeChangeSchema, deliveryCorrectionSchema, dispatcherQuerySchema, handoverSchema, handoversQuerySchema,
   plannedRiderSchema, receiptSchema, receiptsQuerySchema, riderCreateSchema, riderPatchSchema,
 } from '../domain/rider-schemas.js';
+import { performanceCsv, riderHubQuerySchema, type RiderPerformanceReport, type RiderReturnedReport } from '../domain/rider-hub.js';
 import type { DeliveryArea, Dispatcher, HandoverCandidate, RiderHandoverBrief, RiderOutstanding, RiderReceipt, RiderRow, RiderSlip } from '../domain/rider-types.js';
 import { idSchema } from '../domain/schemas.js';
 import { emptyBodySchema } from '../domain/pay-schemas.js';
@@ -169,5 +170,18 @@ export class RiderService {
         ...rider, orders: rider.orders.map(order => ({ ...order, customer_name: null, customer_phone: null, delivery_address: null })),
       })),
     };
+  }
+
+  /* Mahir parity 9.3 (mahir-9.3-rider-hub-contract.md): read only, no amount and no customer contact in the answers. */
+  riderPerformance(context: unknown, query: unknown): Promise<RiderPerformanceReport> {
+    const auth = requirePermission(context, 'pos.rider.view');
+    return this.repository.riderPerformance(riderHubQuerySchema.parse(query ?? {}), auth);
+  }
+  async riderPerformanceCsv(context: unknown, query: unknown): Promise<string> {
+    return performanceCsv(await this.riderPerformance(context, query));
+  }
+  riderReturned(context: unknown, query: unknown): Promise<RiderReturnedReport> {
+    const auth = requirePermission(context, 'pos.rider.view');
+    return this.repository.riderReturned(riderHubQuerySchema.parse(query ?? {}), auth);
   }
 }
