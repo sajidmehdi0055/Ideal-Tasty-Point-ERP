@@ -142,7 +142,7 @@ Design https://claude.ai/artifact/TtD2pepUyqP8hCe7EjU1Yq (`Main.dc.html` "Ek ite
 
 Not in 6.3: goods on the way per day, purchase-unit display, physical closing and variance (6.6). Using the snapshot to speed up 6.1, 6.2, the minus list and the stock levels is a later slice (PERF-3b).
 
-## Slice 6.6 Daily variance (screen list and design; waits for the owner's OK)
+## Slice 6.6 Daily variance (design approved by the owner 2026-12-25 20:44, "han theik ha")
 
 Design https://claude.ai/artifact/Mp6eVrAekG2BJrqb135g2K (boards "Daily variance", "Ek item, kai din"); answers PKQ-310..312. Read only: no stock, cost or count changes. Mahir's result table was described from its screen on 2026-12-20; there is no picture of it on the laptop.
 
