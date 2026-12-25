@@ -170,3 +170,29 @@ Kept from 8.1 to 8.3: business day, also after midnight; `pos.report.view`; sale
 - **Q-1** The hour of a sale: when the order was written (recommended; Mahir's default), or when the bill was paid?
 - **Q-2** A usual day: the average of the same weekday in the four weeks before (recommended; as Mahir)?
 - **Q-3** Is the design OK to start the code?
+
+# Slice 8.5 — Waiter; kitchen and delivery time
+
+Written 2026-12-25. Status: screen list and design (Design artifact "Phase 8.5: Waiter, kitchen aur delivery ka waqt design", https://claude.ai/artifact/Nd2144sFAVWhyZMQyqQ2w8). **Not approved yet; no code before the owner's OK.** Source: read-only look at Mahir on 2026-12-25 (Kitchen & Rider Timing with yesterday's data, its older twin Kitchen & Rider Performance, Waiter Wise).
+
+| Mahir | Ours in 8.5 |
+|---|---|
+| Kitchen & Rider Timing: cards orders, average order to door, under / over a minute limit | "Kitchen aur delivery ka waqt", view "Khulasa": kitchen average, order to door, within / over the limit |
+| Lines "kitchen did not mark ready", "delivered marked by / not delivered" | Two lines: orders without a Ready time, delivery orders without a Delivered time; both stay out of the averages |
+| Bands of minutes (10 min) for preparing and delivered | The same two rows, six bands |
+| Group by, department, category, food item, rider filters | View "Department, area, rider": kitchen time per department ticket; delivery time per area and per rider |
+| Orders table: rider, token, user, customer, times per order | View "Der wale orders": orders over a chosen number of minutes, longest first; no customer name, phone or address (`pos.report.view` has no customer right) |
+| Filter "over N minutes" of order to door / other stages | The same choice on the list |
+| Time format HH:MM:SS; thermal print; kilometres; brand; contact | Whole minutes; CSV and Print / PDF; kilometres and contact left out |
+| Kitchen & Rider Performance (older screen, same filters) | Covered by the above |
+| Waiter Wise: waiter, number of sales, bill amount, tax, service charges, discount, total | "Waiter": orders, guests, sale, share, per order, per guest, discount, cancelled items; a line for orders without a waiter |
+| Waiter wise product (left from 8.3) | A waiter opens Item sale filtered to that waiter |
+| Rider check-in history, status dashboard, kilometres, rider and area assignment | Not here: Rider hub (9.3) and Phase 9 / 12 |
+
+Our times: order written, all departments Ready, handed to the customer or the rider, Delivered (the Dispatcher's button), per department ticket shown and Ready. Rider "on time back" stays in the Rider hub (9.3), not repeated here.
+
+## Owner questions for 8.5 (asked one at a time)
+
+- **Q-1** The limit for a delivery, order written to the door: how many minutes count as on time? (Mahir shows 40 now.)
+- **Q-2** The limit for a kitchen ticket: how many minutes?
+- **Q-3** Is the design OK to start the code?
