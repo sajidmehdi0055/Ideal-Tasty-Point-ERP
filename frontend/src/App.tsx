@@ -170,6 +170,7 @@ function SignedInApp() {
           <Route path="/pos-setup/ready-notes" element={<Screens.PosReadyNotesPage />} />
           <Route path="/pos-setup/customers" element={<Screens.PosCustomerLabelsPage />} />
           <Route path="/pos-setup/variants" element={<Screens.PosVariantsPage />} />
+          <Route path="/pos-setup/time-limits" element={<Screens.PosTimeLimitsPage />} />
           <Route path="/pos-setup/preview" element={<Screens.PosPreviewPage />} />
           <Route path="/pos-setup/changes" element={<Screens.PosMenuChangesPage />} />
           <Route path="/pos-setup/bulk" element={<Screens.PosBulkEditPage />} />
@@ -200,6 +201,9 @@ function SignedInApp() {
           <Route path="/pos/reports/bills" element={<Screens.PosBillWisePage />} />
           <Route path="/pos/reports/items" element={<Screens.PosItemSalePage />} />
           <Route path="/pos/reports/categories" element={<Screens.PosCategorySalePage />} />
+          <Route path="/pos/reports/hours" element={<Screens.PosHourSalePage />} />
+          <Route path="/pos/reports/timing" element={<Screens.PosTimingPage />} />
+          <Route path="/pos/reports/waiters" element={<Screens.PosWaiterSalePage />} />
           {/* Mahir 9.1 (docs/engineering/mahir-9.1-complaints-reviews-contract.md 6). */}
           <Route path="/pos/complaints" element={<Screens.PosComplaintsPage />} />
           <Route path="/pos/complaints/new" element={<Screens.PosNewComplaintPage />} />

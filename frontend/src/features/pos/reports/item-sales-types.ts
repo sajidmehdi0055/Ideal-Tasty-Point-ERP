@@ -68,6 +68,8 @@ export interface ItemsReport extends ReportHead {
   total: ItemsTotal;
   most_sold: Best | null;
   most_earned: Best | null;
+  /** Mahir 8.5: the waiter asked for (`id` null = no waiter written; `name` null = not known), else null. */
+  waiter?: { id: string | null; name: string | null } | null;
 }
 export interface CategoryRow extends Figures {
   /** The category's or the department's id; "deals". */
@@ -103,4 +105,6 @@ export interface ItemsFilters {
   department_id?: string | undefined;
   category_id?: string | undefined;
   name?: string | undefined;
+  /** Mahir 8.5: a waiter's id, or "none" for the dine-in orders without one. */
+  waiter_id?: string | undefined;
 }

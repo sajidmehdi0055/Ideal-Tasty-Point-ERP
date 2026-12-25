@@ -82,10 +82,11 @@ GROUP BY ${by}`;
 const UNPAID_SQL = unpaidSql(`SELECT '' AS grp, id, at FROM t`, 'x.kind');
 
 /** D-5: cancellations before payment (a refund's cancellation is a refund), per order whole or part; made = Ready or handed over. */
-const CANCELLED_SQL = `WITH ${T_DAYS}, ${O_ORDERS},
-c AS (SELECT o.id AS order_id, bool_or(c.scope = 'ORDER') OVER (PARTITION BY o.id) AS whole, cl.amount, cl.stage
+export const CANCELLED_LINES = `c AS (SELECT o.id AS order_id, bool_or(c.scope = 'ORDER') OVER (PARTITION BY o.id) AS whole, cl.amount, cl.stage
       FROM o JOIN pos_cancellation c ON c.order_id = o.id AND c.refund_id IS NULL AND c.created_at <= o.at
-      JOIN pos_cancellation_line cl ON cl.cancellation_id = c.id)
+      JOIN pos_cancellation_line cl ON cl.cancellation_id = c.id)`;
+const CANCELLED_SQL = `WITH ${T_DAYS}, ${O_ORDERS},
+${CANCELLED_LINES}
 SELECT whole, count(DISTINCT order_id) AS orders, COALESCE(sum(amount) FILTER (WHERE stage <> 'BEFORE_READY'), 0) AS made,
        COALESCE(sum(amount) FILTER (WHERE stage = 'BEFORE_READY'), 0) AS not_made, sum(amount) AS total
 FROM c GROUP BY whole`;

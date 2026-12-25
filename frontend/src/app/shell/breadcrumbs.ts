@@ -128,6 +128,9 @@ export function getBreadcrumb(pathname: string): Breadcrumb {
   if (pathname === '/pos/reports/bills') return { title: 'Bill wise', crumbs: ['POS', 'Bill wise'] };
   if (pathname === '/pos/reports/items') return { title: 'Item sale', crumbs: ['POS', 'Item sale'] };
   if (pathname === '/pos/reports/categories') return { title: 'Category aur department', crumbs: ['POS', 'Category aur department'] };
+  if (pathname === '/pos/reports/hours') return { title: 'Ghante ke hisaab se', crumbs: ['POS', 'Ghante ke hisaab se'] };
+  if (pathname === '/pos/reports/timing') return { title: 'Kitchen aur delivery ka waqt', crumbs: ['POS', 'Kitchen aur delivery ka waqt'] };
+  if (pathname === '/pos/reports/waiters') return { title: 'Waiter', crumbs: ['POS', 'Waiter'] };
   if (pathname === '/pos/reports/day') return { title: 'Day report', crumbs: ['POS', 'Day report'] };
   if (pathname === '/pos/billing') return { title: 'Billing setup', crumbs: ['POS', 'Billing setup'] };
   // POS-4 (pos-4-contract 14.1).
@@ -161,6 +164,7 @@ const POS_TAB_TITLES: Record<string, string> = {
   'ready-notes': 'Ready notes',
   variants: 'Variants',
   customers: 'Groups aur levels',
+  'time-limits': 'Waqt ki hadein',
   preview: 'Preview',
   changes: 'Menu changes',
 };

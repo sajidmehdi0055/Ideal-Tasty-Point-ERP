@@ -600,7 +600,7 @@ describe('order board, days list and branch (6.3, 6.4, 6.8)', () => {
 
   it('settings: pos.setup changes late minutes (audited); the board carries it', async () => {
     expect((await h.call('Cashier', 'PATCH', '/api/pos/settings', { late_after_minutes: 20 })).statusCode).toBe(403);
-    expect((await h.ok('Manager', 'PATCH', '/api/pos/settings', { late_after_minutes: 20 })).json()).toEqual({ late_after_minutes: 20, car_service_enabled: false });
+    expect((await h.ok('Manager', 'PATCH', '/api/pos/settings', { late_after_minutes: 20 })).json()).toEqual({ late_after_minutes: 20, car_service_enabled: false, delivery_limit_minutes: 40 });
     expect((await h.ok('PizzaScreen', 'GET', '/api/kds/board')).json().late_after_minutes).toBe(20);
     const audit = (await h.admin.query(`SELECT before_data, after_data FROM pos_order_audit WHERE entity_type = 'SETTING'`)).rows;
     expect(audit).toEqual([{ before_data: { late_after_minutes: 15 }, after_data: { late_after_minutes: 20 } }]);

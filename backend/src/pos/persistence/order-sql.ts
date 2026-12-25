@@ -1,7 +1,8 @@
 import type { PoolClient } from 'pg';
 import type {
-  BusinessDay, KdsTicket, KdsTicketLine, OrderLine, OrderTicket, PosOrder, PosOrderFull, PosOrderRow,
+  BusinessDay, KdsTicket, KdsTicketLine, OrderLine, OrderSettings, OrderTicket, PosOrder, PosOrderFull, PosOrderRow,
 } from '../domain/order-types.js';
+import { SETTINGS_AT_START } from '../domain/order-types.js';
 import type { DeliveryChargeChange, DeliveryCorrection } from '../domain/rider-types.js';
 import { readOrderCreditRequest } from './credit-request-sql.js';
 import { newestUnpaidPrint, readCancellations, readDiscounts, readOrderApprovalRequest, readOrderFigures, readRefundBriefsOfOrder } from './pos5-sql.js';
@@ -258,10 +259,20 @@ export async function readOpenDay(db: Db, branchId: string): Promise<BusinessDay
 
 /** The order settings of the branch (POS-2 6.10, Mahir 1.3 6.3): 15 minutes and Car Service off before the first setting. */
 export async function readOrderSettings(db: Db, branchId: string): Promise<{ late_after_minutes: number; car_service_enabled: boolean }> {
-  const row = (await db.query<{ late_after_minutes: number; car_service_enabled: boolean }>({
-    name: 'mahir13-order-settings', text: 'SELECT late_after_minutes, car_service_enabled FROM pos_setting WHERE branch_id = $1', values: [branchId],
+  const { late_after_minutes, car_service_enabled } = await readSettings(db, branchId);
+  return { late_after_minutes, car_service_enabled };
+}
+
+/**
+ * The setting row of the branch with its delivery limit (Mahir 8.5 T-5); `lock`: for the write. Before the first
+ * setting: the columns' start values (15 minutes, Car Service off, delivery 40 minutes).
+ */
+export async function readSettings(db: Db, branchId: string, lock = false): Promise<OrderSettings> {
+  const row = (await db.query<OrderSettings>({
+    name: lock ? 'mahir13-lock-setting' : 'mahir13-order-settings',
+    text: `SELECT late_after_minutes, car_service_enabled, delivery_limit_minutes FROM pos_setting WHERE branch_id = $1${lock ? ' FOR UPDATE' : ''}`, values: [branchId],
   })).rows[0];
-  return { late_after_minutes: row?.late_after_minutes ?? 15, car_service_enabled: row?.car_service_enabled ?? false };
+  return row ?? { ...SETTINGS_AT_START };
 }
 
 /** late_after_minutes of the branch (15 before the first setting). */

@@ -48,6 +48,7 @@ const loaders = {
   posPlaces: () => import('../features/pos/setup/PlacesPages'),
   // Mahir 9.4: customer groups and levels.
   posCustomerLabels: () => import('../features/pos/setup/CustomerLabelsPage'),
+  posTimeLimits: () => import('../features/pos/setup/TimeLimitsPage'),
   posPreview: () => import('../features/pos/setup/PreviewPage'),
   // Mahir 3.5: Menu changes and undo.
   posMenuChanges: () => import('../features/pos/setup/MenuChangesPage'),
@@ -156,6 +157,7 @@ export const Screens = {
   PosReadyNotesPage: screen('posPlaces', 'PosReadyNotesPage'),
   PosVariantsPage: screen('posPlaces', 'PosVariantsPage'),
   PosCustomerLabelsPage: screen('posCustomerLabels', 'PosCustomerLabelsPage'),
+  PosTimeLimitsPage: screen('posTimeLimits', 'PosTimeLimitsPage'),
   PosPreviewPage: screen('posPreview', 'PosPreviewPage'),
   PosMenuChangesPage: screen('posMenuChanges', 'PosMenuChangesPage'),
   PosBulkEditPage: screen('posBulkEdit', 'PosBulkEditPage'),
@@ -181,6 +183,10 @@ export const Screens = {
   PosBillWisePage: screen('posReport', 'BillWisePage'),
   PosItemSalePage: screen('posReport', 'ItemSalePage'),
   PosCategorySalePage: screen('posReport', 'CategorySalePage'),
+  PosHourSalePage: screen('posReport', 'HourSalePage'),
+  // Mahir 8.5 (docs/engineering/mahir-8.5-timing-waiter-contract.md).
+  PosTimingPage: screen('posReport', 'TimingPage'),
+  PosWaiterSalePage: screen('posReport', 'WaiterSalePage'),
   PosDayPackPage: screen('posReport', 'DayPackPage'),
   PosComplaintsPage: screen('posFeedback', 'ComplaintsPage'),
   PosNewComplaintPage: screen('posFeedback', 'NewComplaintPage'),
@@ -261,6 +267,7 @@ const PRELOAD: [RegExp, LoaderKey][] = [
   [/^\/admin\/devices/, 'devices'],
   [/^\/admin\/import/, 'dataImport'],
   [/^\/notifications/, 'notificationCentre'],
+  [/^\/pos-setup\/time-limits/, 'posTimeLimits'],
   [/^\/pos-setup/, 'posMenu'],
   [/^\/pos\/(shifts|customers|credit-approvals|billing|riders|delivery-setup|approvals)/, 'posPay'],
   [/^\/pos\/reports/, 'posReport'],

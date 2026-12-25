@@ -206,7 +206,13 @@ export interface KdsBoard {
 }
 
 /** POS-2 (6.10) + Mahir 1.3 (6.3): the branch's order settings (PATCH /api/pos/settings answer). */
-export interface OrderSettings { late_after_minutes: number; car_service_enabled: boolean }
+/** `delivery_limit_minutes`: Mahir 8.5 (T-5), written to the door. */
+export interface OrderSettings { late_after_minutes: number; car_service_enabled: boolean; delivery_limit_minutes: number }
+/**
+ * What a branch has before its first setting is saved: the start values of the pos_setting columns (migrations
+ * 202612130010 and 202612310690; owner PKQ-229: kitchen 15, delivery 40). The limits themselves are settings.
+ */
+export const SETTINGS_AT_START: OrderSettings = { late_after_minutes: 15, car_service_enabled: false, delivery_limit_minutes: 40 };
 
 export interface PosStart {
   server_time: string;

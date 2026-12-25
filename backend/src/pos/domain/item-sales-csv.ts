@@ -3,14 +3,14 @@ import { ADDON_NOTE, CATEGORY_NOTE, type CategoriesReport, type Departments, typ
 
 /** Mahir 8.3: the CSV files of Item sale and Category and department; every cell through platform/text/csv.ts. */
 const DEALS_NAME = 'Deals';
-const names = (list: Departments) => text(list.map(name => name ?? DEALS_NAME).join(', '));
+export const names = (list: Departments) => text(list.map(name => name ?? DEALS_NAME).join(', '));
 const columnNames = (columns: readonly ReportColumn[]) =>
   [...columns.map(x => `quantity_${x.key.toLowerCase()}`), ...columns.map(x => `amount_${x.key.toLowerCase()}`)];
 const columnCells = (x: Figures): Cell[] => [...x.quantities.map(num), ...x.amounts.map(num)];
 const blank = text(null);
 /** The rows, then the notes the screen has too, as wide as the header. */
-const file = (columns: readonly string[], rows: Cell[][]) => csvFile(columns, [...rows,
-  ...[CATEGORY_NOTE, ADDON_NOTE].map(note => [text('NOTE'), text(note), ...columns.slice(2).map(() => blank)])]);
+export const file = (columns: readonly string[], rows: Cell[][], notes: readonly string[] = [CATEGORY_NOTE, ADDON_NOTE]) => csvFile(columns, [...rows,
+  ...notes.map(note => [text('NOTE'), text(note), ...columns.slice(2).map(() => blank)])]);
 
 /** `line` says what a row is: CATEGORY (a subtotal), ITEM, DEAL, ADDON, TOTAL or NOTE. */
 export function itemsCsv(report: ItemsReport): string {

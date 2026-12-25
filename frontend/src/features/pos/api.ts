@@ -389,9 +389,18 @@ export function getPosStart(): Promise<PosStart> {
 }
 
 /** POS settings of the branch (`pos.setup`; Mahir 1.3 contract 6.3): send only the keys that change. */
-export interface PosSettings { late_after_minutes: number; car_service_enabled: boolean }
+export interface PosSettings {
+  late_after_minutes: number;
+  car_service_enabled: boolean;
+  /** Mahir 8.5 (T-5): minutes from the order written to the door (starts at 40). */
+  delivery_limit_minutes: number;
+}
 export function updatePosSettings(body: Partial<PosSettings>): Promise<PosSettings> {
   return apiClient.patch<PosSettings>('/api/pos/settings', body);
+}
+/** Mahir 8.5: the three settings, for "Waqt ki hadein" (`pos.setup`). */
+export function getPosSettings(): Promise<PosSettings> {
+  return apiClient.get<PosSettings>('/api/pos/settings');
 }
 
 /** 6.5: create and send (`Idempotency-Key` required; a retry with the same key and body gets the first answer). */

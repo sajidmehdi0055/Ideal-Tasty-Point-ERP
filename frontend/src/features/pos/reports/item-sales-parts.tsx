@@ -22,6 +22,8 @@ export const CategoryNote = () => (
 );
 /** I-4 (PKQ-226, the Master's default for the quantities). */
 export const AddonNote = () => <Note testId="addon-note">Add-on ka Rs total mein shamil hai, us ki tadaad kisi total mein nahi.</Note>;
+/** What "orders" are on the pages of sold items: unlike the Sale report's, also the ones not paid yet. */
+export const UnpaidNote = () => <Note testId="unpaid-note">Orders mein woh orders bhi hain jo abhi paid nahi hue.</Note>;
 
 export const aboutText = ({ from, to, open, days, total }: ItemsReport | CategoriesReport) =>
   `${spanText(from, to)}${open ? ' (ab tak)' : ''} · ${count(days)} din · ${count(total.orders)} ${total.orders === 1 ? 'order' : 'orders'}`;
@@ -35,17 +37,28 @@ export function columnLabel(column: ReportColumn, columns: readonly ReportColumn
 }
 
 const PAPER_COLUMNS = 10;
-/** The columns of each table: one table on the screen; on paper at most ten days a table, the total in the last. */
-export function columnBlocks(columns: readonly ReportColumn[], paper: boolean): { columns: { label: string; index: number }[]; last: boolean; title: string }[] {
-  const all = columns.map((column, index) => ({ label: columnLabel(column, columns), index }));
+export interface ColumnBlock {
+  columns: { label: string; index: number }[];
+  /** The totals stand in the last table. */
+  last: boolean;
+  title: string;
+}
+/** The columns of each table: one table on the screen; on paper at most ten columns a table. `titleOf` names the first to the last column of a table. */
+export function splitColumns(labels: readonly string[], paper: boolean, titleOf: (first: number, last: number) => string): ColumnBlock[] {
+  const all = labels.map((label, index) => ({ label, index }));
   const size = paper ? PAPER_COLUMNS : Math.max(all.length, 1);
   const blocks = [];
   for (let start = 0; start < all.length; start += size) blocks.push(all.slice(start, start + size));
   return blocks.map((block, index) => ({
     columns: block,
     last: index === blocks.length - 1,
-    title: blocks.length > 1 ? ` · ${dayShort(columns[block[0]!.index]!.key)} se ${dayShort(columns[block.at(-1)!.index]!.key)}` : '',
+    title: blocks.length > 1 ? ` · ${titleOf(block[0]!.index, block.at(-1)!.index)}` : '',
   }));
+}
+/** The days of a report, "Tue 1 Dec se Thu 10 Dec" a table; a table of one day names it once. */
+export function columnBlocks(columns: readonly ReportColumn[], paper: boolean): ColumnBlock[] {
+  const day = (index: number) => dayShort(columns[index]!.key);
+  return splitColumns(columns.map(column => columnLabel(column, columns)), paper, (first, last) => (first === last ? day(first) : `${day(first)} se ${day(last)}`));
 }
 export const cellAmount = (values: readonly Money[], index: number) => amount(values[index]);
 
@@ -53,7 +66,7 @@ export type Options = { departments: { value: string; label: string }[]; categor
 /** The departments and categories of the filters: of the last report that came, so that they stay while the next one loads. */
 export function useOptions() {
   const [options, setOptions] = useState<Options>({ departments: [], categories: [] });
-  const keep = (report: ItemsReport | CategoriesReport) => {
+  const keep = (report: Pick<ItemsReport, 'department_options' | 'category_options'>) => {
     const toOption = (entry: { id: string; name: string }) => ({ value: entry.id, label: entry.name });
     setOptions({ departments: [...report.department_options.map(toOption), { value: DEALS, label: DEALS_NAME }], categories: report.category_options.map(toOption) });
   };

@@ -148,6 +148,7 @@ describe('S-01 real PostgreSQL migration and persistence', () => {
       '202612310660_pos_customer_groups_levels',
       '202612310670_identity_session_expired_reason',
       '202612310680_inventory_kitchen_levels',
+      '202612310690_pos_delivery_time_limit',
     ]);
     // Re-running the same authoritative command against an up-to-date schema
     // must be a genuine no-op: same migrations recorded, nothing duplicated.
