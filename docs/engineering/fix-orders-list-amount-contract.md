@@ -24,3 +24,8 @@ Module: POS. Source: owner, 2026-12-25 21:15 (PKQ-231). Branch `fix/orders-list-
 
 ## 4. Record
 
+- Built 2026-12-25. The money joins moved from `order-list-sql.ts` to `order-sql.ts` (`ORDER_MONEY_FROM`, `ORDER_GRAND`), part of the board row's own FROM; the order lists use the same joins and take `grand_total` from the row. `OFFSET 0` makes the planner run each money function once per order. Every reader of the row (board, Unpaid, day close, hand-over candidates, saves, live events) has the field; only `OrderBoard.tsx` shows it.
+- Tests: `orders-list-amount-postgres.test.ts` checks, after each change, the board, lists, order screen and that change's own live event against amounts worked out by hand.
+- **No live event: a changed tax setting.** It changes what every unpaid order's bill would be, but `PUT /api/pos/bill-settings` publishes no POS_ORDER row, so an open list keeps the old amounts until it is read again (page reload, or that order's next change). Not worked around. The order screen reads the new amount.
+- Live row size: up to 32 bytes more. At the largest numbers the columns hold, a 30-character reference in 3-byte letters is now left out of the event and read with the order (the existing `names_omitted` way).
+- Speed (API, 30 calls, p50 / p95 ms, before -> after): 200 open of 510 orders: `pos/start` 10 / 14 -> 36 / 48, Unpaid 10 / 13 -> 62 / 92. 1,000 open orders: `pos/start` 29 / 36 -> 116 / 160, Unpaid 19 / 21 -> 120 / 123. Done orders list 13 / 15 -> 11 / 15, its totals 77 / 86 -> 34 / 55. No index added.
