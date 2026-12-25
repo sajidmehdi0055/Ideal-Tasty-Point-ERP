@@ -238,6 +238,12 @@ Contract: [mahir-4.4c-repeating-order-contract.md](../docs/engineering/mahir-4.4
 
 **Upgrading to 4.4 Part C:** stop the API, take a backup, run `npm run migrate` (migration `202612310420_inventory_repeating_order`; owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (without the new grants the repeating-order screens and a PO confirmed from a draft fail), then start the new build and the new frontend together. The Down migration refuses once any repeating order exists: fix forward, or restore the backup.
 
+## Low stock, demand sheet and levels per kitchen (Mahir 6.9)
+
+Contract: [mahir-6.9-low-stock-demand-sheet-contract.md](../docs/engineering/mahir-6.9-low-stock-demand-sheet-contract.md). `item_kitchen_level` holds an optional alert, reorder and max per item and kitchen (the stores keep the one level of 4.1 on the item). `GET /api/inventory/items/:id?kitchen_levels=true` reads them, `PATCH` with `kitchen_levels` changes the kitchens it names (`item.edit` + `stock.view`). A kitchen's stock is the kitchen, its freezers and goods on their way between them: one SQL definition in `src/inventory/persistence/kitchen-levels.ts`. Reports: `GET /api/inventory/reports/low-stock` (`stock.view`) and `/purchase-demand-sheet` (`stock.view` + `po.view`, never a rate or Rs), each with `/export.csv`. When a movement takes a kitchen below its alert level, `applyKitchenLevelAlerts` (in `withTransaction`, after the live-data flush, right before COMMIT; do not move it before the flush) writes one `stock.below_alert` event naming the kitchen; an import and a level edit only set the state.
+
+**Upgrading to 6.9:** stop the API, take a backup, run `npm run migrate` (migration `202612310670_inventory_kitchen_levels`; owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (without the new grants **every stock movement fails**, order Ready included), then start the new build and the new frontend together. The Down migration refuses while a kitchen has a level, or once a kitchen "stock low" notification was sent: fix forward, or restore the backup.
+
 ## Import and demo data (ADR-0017 D-01, D-02)
 
 Endpoints, statuses and error codes: [docs/engineering/import-contract.md](../docs/engineering/import-contract.md). File format and columns: [import-templates/README.md](import-templates/README.md). Code: `src/data-import/`.

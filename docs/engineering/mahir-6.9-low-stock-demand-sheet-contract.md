@@ -226,3 +226,42 @@ ADR-0021's 200 ms is **not** met with a full year of ledger. The cost is the all
 - An item a kitchen uses close to its alert level can cross several times a day, one message each time. That is the rule asked for; no waiting time was approved.
 - The step holds the branch's `data_change_cursor` a little longer at each stock movement; test 9 shows it for one terminal only.
 - **Found, not changed here:** 4.1's store alert locks its rows before the cursor in transfers but after it in a POS sale (4.1's note that POS sales do not reach the alert is out of date). If a department takes its stock from a store location, a sale and a transfer of the same item at two store places could deadlock. PostgreSQL ends one of them with an error, POS tries again by itself, a transfer does not. Found by reading, not reproduced; a separate fix for the Master to decide.
+
+## 11. Builder notes (2026-12-25)
+
+What was built differently from the words above, or placed where the contract left it open. No rule was added.
+
+1. **Two reads on the item form.** The form asks `?levels=true` (as before) and, with `stock.view`, a second time `?kitchen_levels=true`: an old test of the form, which had to pass unchanged, fixes the first request. If the second fails, the form shows the error, never an empty kitchen table. The API also takes both flags in one request.
+2. **Section 4 "option" of `reorderList`** is a second repository method, `reorderSheet`, over the same private query; `reorderList` runs the same SQL as before. `onOrderSql` stands beside the extracted "pending" expression in `pg-purchase-order-repository.ts`; `refreshPurchaseOrderAfterReceipt` uses the extracted expression too.
+3. **Small additive edits of shared parts:** `ReportActions` takes an own paper (`page`) and `printDisabled`; `PrintTable` takes `grid` (cell lines, to write on) and a column `width`; `StockStatusBadge` takes `shown` (the design's Khatam / Kam / Order karein with its colours; other screens unchanged). New files not in the list: `stock/reports/paths.ts`, `use-report.ts`.
+4. **Paper** is A4 landscape (design board Print). An item without an active pack prints "60 × kg" under Packs, as the design. "Banaya" is the login's name.
+5. **After "Demand banao" is saved** its rows lose their tick, as on the Reorder list. A row unticked by hand stays unticked over a change of filter.
+6. **Level fields** are cells of one table; the store fields keep their names for screen readers ("Alert quantity"); the three help texts under them became one note.
+7. **A message can be lost in one very rare case.** The key of section 4a uses the highest `ledger_seq`. A crossing without a new ledger entry (goods between a kitchen and its freezer received as 0) after another crossing with the same highest entry (possible only when the level was changed in between) has the same key, and the outbox drops it. The state stays right.
+8. **Item switched off:** no API switches an item off today, so that case is tested as the schema owner.
+9. **The suspected 4.1 store-alert deadlock** (section 10) was not touched and none of the tests produced a deadlock; the load test has no item with a store alert, so it says nothing about that suspicion.
+10. **Without the new grants every stock movement fails** (order Ready included): the README upgrade note says so.
+
+**Timings**, over HTTP, PostgreSQL 16, Node 24, 2 cores, one run after the other.
+
+Order Ready / take-back / Done of 10 lines (`pos6-speed`, 600 000 ledger rows, 60 runs each; two rounds), median / p95 in ms:
+
+| Round | Build | Ready | Take-back | Done |
+|---|---|---|---|---|
+| 1 | main | 95 / 124 | 92 / 119 | 102 / 130 |
+| 1 | this branch, no kitchen level | 97 / 127 | 93 / 113 | 99 / 123 |
+| 1 | this branch, a level on every item and kitchen | 104 / 124 | 104 / 123 | 110 / 135 |
+| 2 | main | 99 / 120 | 95 / 117 | 107 / 134 |
+| 2 | this branch, no kitchen level | 99 / 132 | 93 / 118 | 110 / 133 |
+| 2 | this branch, a level on every item and kitchen | 100 / 123 | 98 / 122 | 108 / 137 |
+
+All p95 are under 200 ms. With levels everywhere the p95 is at most 5 ms above main (budget 10). Without levels the median is within about 3 ms of main; the p95 went from -7 to +11 ms, which is the noise of the machine (main itself gave 77 / 99 for Ready an hour earlier), so the 3 ms budget of that row is neither shown nor broken by these runs. Not measured: several terminals at once.
+
+Reports (1 000 items, 7 locations, 3 kitchens, 2 001 kitchen levels, 50 000 PO lines, 40 / 20 runs), median / p95:
+
+| Ledger rows | Reorder list, main | Reorder list, this branch | Low stock, all places | Demand sheet | Item with kitchen levels |
+|---|---|---|---|---|---|
+| 500 000 | 242 / 397 and 233 / 391 ms | 232 / 371 ms | 227 / 359 ms | 231 / 375 ms | 7 / 10 ms |
+| 3 740 000 | 1.33 / 1.98 s | 1.19 / 2.04 s | 1.26 / 1.86 s | 1.33 / 2.22 s | 9 / 10 ms |
+
+Inside the budget of section 8 (500 ms; 2.5 s).

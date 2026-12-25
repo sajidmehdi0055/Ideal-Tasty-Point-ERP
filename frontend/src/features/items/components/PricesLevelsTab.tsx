@@ -7,8 +7,9 @@ import type { ItemCategory } from '../../catalog-settings/categories/types';
 import { describeMasterError } from '../../catalog-settings/shared';
 import { ITEM_STOCK_STATUS_LABELS, type Item, type ItemLevels, type ItemStockStatus } from '../types';
 import { SHELF_LIFE_MAX, SHELF_LIFE_UNIT_LABELS, SHELF_LIFE_UNITS, shelfLifeText, type ShelfLifeUnit, type ShelfLifeValues } from '../shelf-life';
-import type { PricesLevelsErrors, PricesLevelsField, PricesLevelsValues } from '../validation';
+import type { LevelErrors, LevelField, LevelValues, PricesLevelsErrors, PricesLevelsField, PricesLevelsValues } from '../validation';
 import { CostHistoryTable } from './CostHistoryTable';
+import { KitchenLevels } from './KitchenLevels';
 
 /** Tab label (owner-approved design "Stock and purchase design (Phase 4)"). */
 export const PRICES_LEVELS_TAB_LABEL = 'Qeemat aur levels';
@@ -21,11 +22,11 @@ const STATUS_TONES: Record<ItemStockStatus, BadgeTone> = {
   NO_LEVELS: 'neutral',
 };
 
-/** Stock status of an item (contract D-6). */
-export function StockStatusBadge({ status }: { status: ItemStockStatus }) {
+/** Stock status of an item (contract D-6). `shown`: another wording and colour of the same status (Mahir 6.9 Low stock). */
+export function StockStatusBadge({ status, shown }: { status: ItemStockStatus; shown?: { label: string; tone: BadgeTone } }) {
   return (
-    <Badge tone={STATUS_TONES[status]} dot={status !== 'NO_LEVELS'}>
-      {ITEM_STOCK_STATUS_LABELS[status]}
+    <Badge tone={shown?.tone ?? STATUS_TONES[status]} dot={!shown && status !== 'NO_LEVELS'}>
+      {shown?.label ?? ITEM_STOCK_STATUS_LABELS[status]}
     </Badge>
   );
 }
@@ -73,12 +74,14 @@ interface PricesLevelsTabProps {
   shelfLife?: ShelfLifeValues | undefined;
   onShelfLifeChange?: ((next: ShelfLifeValues) => void) | undefined;
   shelfLifeError?: string | undefined;
+  /** Mahir 6.9: what is typed for each kitchen of `item.kitchen_levels`, by location id. */
+  kitchens?: { values: Record<string, LevelValues>; errors: Record<string, LevelErrors | undefined>; onChange: (locationId: string, field: LevelField, value: string) => void } | undefined;
 }
 
 /**
  * Item form tab "Qeemat aur levels" (Mahir 4.1 F-2): category, default price,
- * read-only average / last / min / max, the three stock levels in the base
- * unit and the average-cost history. Nothing here blocks a save beyond the
+ * read-only average / last / min / max, the three stock levels of the stores and
+ * (Mahir 6.9) of each kitchen in the base unit and the average-cost history. Nothing here blocks a save beyond the
  * server's own checks (contract 5.2).
  */
 export function PricesLevelsTab({
@@ -94,6 +97,7 @@ export function PricesLevelsTab({
   shelfLife,
   onShelfLifeChange,
   shelfLifeError,
+  kitchens,
 }: PricesLevelsTabProps) {
   const [categories, setCategories] = useState<CategoriesState>({ status: 'loading' });
   const [retry, setRetry] = useState(0);
@@ -123,20 +127,6 @@ export function PricesLevelsTab({
       : values.category_id && item?.category_name
         ? [{ value: values.category_id, label: item.category_name }]
         : [];
-
-  const field = (name: PricesLevelsField, label: string, hint: string) => (
-    <Input
-      label={label}
-      inputMode="decimal"
-      autoComplete="off"
-      placeholder="Not set"
-      value={values[name]}
-      onChange={event => onChange(name, event.target.value)}
-      hint={hint}
-      error={errors[name]}
-      disabled={disabled || !canEdit}
-    />
-  );
 
   return (
     <div className="flex flex-col gap-5">
@@ -203,16 +193,20 @@ export function PricesLevelsTab({
 
       <fieldset className="flex flex-col gap-3 rounded-card border border-line p-3.5">
         <legend className="px-1 text-xs font-semibold text-ink">Stock levels ({unit})</legend>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          {field('alert_qty', 'Alert quantity', 'Below this the item shows as Low.')}
-          {field('reorder_qty', 'Reorder quantity', 'At or below this it goes on the Reorder list.')}
-          {field('max_qty', 'Max quantity', 'Orders fill up to this.')}
-        </div>
+        <KitchenLevels
+          unit={unit}
+          store={{ values, errors, stock: levels?.store_stock, onChange }}
+          kitchens={item?.kitchen_levels ?? []}
+          values={kitchens?.values ?? {}}
+          errors={kitchens?.errors ?? {}}
+          onChange={(locationId, field, value) => kitchens?.onChange(locationId, field, value)}
+          disabled={disabled || !canEdit}
+        />
         {levels ? <LevelsBar levels={levels} values={values} unit={unit} /> : null}
         <p className="flex gap-2 text-xs leading-[17px] text-ink-muted">
           <InfoIcon className="mt-px h-3.5 w-3.5 shrink-0" />
-          Levels count the stock of every store and its freezers; kitchens are not counted. Leave a level empty when it
-          is not needed.
+          Alert se neeche = Low; reorder par ya neeche = order karne ki had; order max tak bharta hai. Stores = sab stores aur un ke
+          freezers ka kul stock. Kitchen = us ka apna stock, freezer samet. Khali chhorein to us jagah ki khabar nahi aati.
           {canEdit ? '' : ' Only someone who may edit items can change them.'}
         </p>
       </fieldset>

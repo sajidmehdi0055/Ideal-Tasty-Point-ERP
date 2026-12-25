@@ -168,6 +168,8 @@ export const Screens = {
   IngredientUsagePage: screen('stockReports', 'IngredientUsagePage'),
   WhereUsedPage: screen('stockReports', 'WhereUsedPage'),
   PurchaseReportsPage: screen('stockReports', 'PurchaseReportsPage'),
+  LowStockPage: screen('stockReports', 'LowStockPage'),
+  DemandSheetPage: screen('stockReports', 'DemandSheetPage'),
   WastagePage: screen('wastage', 'WastagePage'),
   ReorderPage: screen('reorder', 'ReorderPage'),
   PurchaseBillsPage: screen('purchaseBills', 'PurchaseBillsPage'),

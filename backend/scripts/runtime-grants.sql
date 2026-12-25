@@ -657,3 +657,9 @@ GRANT INSERT (id, version_id, branch_id, line_no, pack_variant_id, quantity, rat
 GRANT INSERT (id, branch_id, repeat_order_id) ON repeat_order_draft TO :"runtime_role";
 GRANT INSERT (draft_id, branch_id, decision, purchase_order_id, reason, created_by) ON repeat_order_draft_decision TO :"runtime_role";
 GRANT EXECUTE ON FUNCTION inventory_make_repeat_drafts(text), inventory_repeat_order_block(uuid, date) TO :"runtime_role";
+-- Mahir parity slice 6.9 (migration 202612310670_inventory_kitchen_levels,
+-- docs/engineering/mahir-6.9-low-stock-demand-sheet-contract.md 3). Levels per kitchen: cleared, never deleted. below_alert is
+-- not insertable (a new row starts false). Item, kitchen, branch and created_at are never updatable. No DELETE or TRUNCATE.
+GRANT SELECT ON item_kitchen_level TO :"runtime_role";
+GRANT INSERT (item_id, location_id, branch_id, alert_qty, reorder_qty, max_qty),
+  UPDATE (alert_qty, reorder_qty, max_qty, below_alert, updated_at) ON item_kitchen_level TO :"runtime_role";

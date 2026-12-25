@@ -217,6 +217,14 @@ export const EVENT_DEFINITIONS: Readonly<Record<string, EventDefinition>> = {
     role: 'INFO', kind: 'INFO', requiredPermission: 'stock.level.alert', kitchenOnly: false,
     render: (raw) => {
       const f = belowAlertFacts.parse(raw);
+      // Mahir 6.9 (4a): a kitchen's own level; the text names the kitchen, the link opens the Low stock report on it.
+      if (f.kitchen_id !== undefined && f.kitchen_name !== undefined) {
+        return finish({
+          title: `Stock low: ${f.item_name} at ${f.kitchen_name}`, body: `${f.item_code} · below its alert level`,
+          payload: { item_code: f.item_code, item_name: f.item_name, kitchen_name: f.kitchen_name },
+          link: `/stock/reports/low-stock?place=${f.kitchen_id}`, actions: [],
+        });
+      }
       return finish({
         title: `Stock low: ${f.item_name}`, body: `${f.item_code} · below its alert level`,
         payload: { item_code: f.item_code, item_name: f.item_name },
@@ -504,7 +512,7 @@ export const PAYLOAD_ALLOW_LIST: Readonly<Record<string, readonly string[]>> = {
     'waiting_lines.line_id', 'waiting_lines.item_code', 'waiting_lines.item_name', 'waiting_lines.requested_quantity', 'waiting_lines.unit'],
   'requisition.ready_to_send': ['requisition_number', 'kitchen_name', 'lines_ready', 'needed_by'],
   'stock.went_negative': ['item_code', 'item_name', 'location_name', 'document_number'],
-  'stock.below_alert': ['item_code', 'item_name'],
+  'stock.below_alert': ['item_code', 'item_name', 'kitchen_name'],
   'transfer.excess_received': ['transfer_number', 'from_name', 'to_name', 'received_by_name', 'excess_line_count', 'lines',
     'lines.item_name', 'lines.sent_quantity', 'lines.received_quantity', 'lines.unit'],
   'transfer.arrived': ['transfer_number', 'from_name', 'to_name', 'requisition_number', 'line_count'],

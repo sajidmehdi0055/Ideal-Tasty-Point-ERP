@@ -15,7 +15,7 @@ import {
 import { PgStockReportRepository } from '../persistence/pg-stock-report-repository.js';
 import { requireBillView } from './purchase-bill-service.js';
 
-const tooLarge = () => new AppError(400, 'STOCK_REPORT_TOO_LARGE', `At most ${STOCK_REPORT_MAX_ROWS} rows in one report; narrow the filters`, { max_rows: STOCK_REPORT_MAX_ROWS });
+export const tooLarge = () => new AppError(400, 'STOCK_REPORT_TOO_LARGE', `At most ${STOCK_REPORT_MAX_ROWS} rows in one report; narrow the filters`, { max_rows: STOCK_REPORT_MAX_ROWS });
 
 const STOCK_VALUE_COLUMNS = ['item_code', 'item_name', 'category', 'location', 'status', 'quantity', 'unit', 'rate', 'rate_source', 'value',
   'sold', 'transferred', 'adjusted', 'wasted'] as const;

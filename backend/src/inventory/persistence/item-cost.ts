@@ -107,10 +107,16 @@ export function storeLocationsSql(branch: string): string {
     WHERE l.branch_id = ${branch} AND (l.location_type = 'STORE' OR (l.location_type = 'FREEZER' AND p.location_type = 'STORE'))`;
 }
 
+/** The stock per item and location of the items of the CTE `base`: one ledger scan for the stores and, Mahir 6.9, the kitchens. */
+export const STOCK_AT_CTE = `stock_at AS (
+    SELECT sm.item_id, sm.location_id, sum(sm.quantity_delta) AS quantity
+    FROM stock_movement sm WHERE sm.item_id IN (SELECT id FROM base) GROUP BY sm.item_id, sm.location_id
+  )`;
+
 /**
  * The levels CTEs (contract 3 "Levels SQL"). Expects a preceding CTE `base` with the columns id, alert_qty,
  * reorder_qty, max_qty and default_price of the items wanted (one branch: `branch`, a SQL parameter), and adds
- * the CTE `levels` with one row per base item:
+ * the CTEs `stock_at` (STOCK_AT_CTE) and `levels` with one row per base item:
  * item_id, store_stock (physical store locations only; goods in transit are in no location), branch_stock (all
  * locations plus goods in transit, SQL inventory_item_in_transit), status, suggested_qty (D-6, D-7), last_rate, min_rate, max_rate,
  * last_purchase_date, last_purchase_record_id (D-5: per base unit, all purchase records of the item; the receipt
@@ -120,10 +126,11 @@ export function storeLocationsSql(branch: string): string {
  */
 export function itemLevelsCtes(branch: string): string {
   return `store_loc AS (${storeLocationsSql(branch)}),
+  ${STOCK_AT_CTE},
   stock AS (
-    SELECT sm.item_id, sum(sm.quantity_delta) AS branch_stock,
-           COALESCE(sum(sm.quantity_delta) FILTER (WHERE sm.location_id IN (SELECT id FROM store_loc)), 0) AS store_stock
-    FROM stock_movement sm WHERE sm.item_id IN (SELECT id FROM base) GROUP BY sm.item_id
+    SELECT sa.item_id, sum(sa.quantity) AS branch_stock,
+           COALESCE(sum(sa.quantity) FILTER (WHERE sa.location_id IN (SELECT id FROM store_loc)), 0) AS store_stock
+    FROM stock_at sa GROUP BY sa.item_id
   ),
   rates AS (
     SELECT pr.id, pr.item_id, pr.purchase_date, pr.created_at,

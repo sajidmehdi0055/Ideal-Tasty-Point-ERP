@@ -90,6 +90,8 @@ import { registerSaleReportRoutes } from './inventory/api/sale-report-routes.js'
 import { SaleReportService } from './inventory/application/sale-report-service.js';
 import { registerStockReportRoutes } from './inventory/api/stock-report-routes.js';
 import { StockReportService } from './inventory/application/stock-report-service.js';
+import { registerLowStockRoutes } from './inventory/api/low-stock-routes.js';
+import { LowStockService } from './inventory/application/low-stock-service.js';
 import { registerIdentity, type IdentityOptions } from './identity/api/register-identity.js';
 import type { ImportRepository } from './data-import/application/import-repository.js';
 import { ImportService } from './data-import/application/import-service.js';
@@ -375,6 +377,7 @@ export function buildApp(options: AppOptions) {
     registerSaleReportRoutes(app, new SaleReportService(options.notifications?.pool), authProvider);
     // Mahir 6.1 (mahir-6.1-stock-value-contract.md): Stock value and Average cost history, read-only, the same way.
     registerStockReportRoutes(app, new StockReportService(options.notifications?.pool), authProvider);
+    registerLowStockRoutes(app, new LowStockService(options.notifications?.pool, options.repository), authProvider);
   }
   if (options.posRepository) {
     registerPosRoutes(app, options.posRepository, authProvider);
