@@ -4,7 +4,7 @@ import { EmptyState, ErrorState, LoadingState } from '../../../design-system/com
 import { queryString } from '../../../lib/paging';
 import { ORDER_TYPE_LABELS, type OrderType } from '../order-types';
 import {
-  aboutText, AddonNote, averageText, CategoryNote, cellAmount, columnBlocks, DEALS_NAME, departmentNames, FilterChoice, labelOf, percent, useOptions, wholePercent,
+  aboutText, AddonNote, averageText, CategoryNote, cellAmount, columnBlocks, DEALS_NAME, departmentNames, FilterChoice, labelOf, percent, UnpaidNote, useOptions, wholePercent,
 } from './item-sales-parts';
 import type { CategoriesFilters, CategoriesReport, CategoryGroup, CategoryRow, CategoryView } from './item-sales-types';
 import { downloadCategoriesCsv, getCategories } from './sales-api';
@@ -132,6 +132,7 @@ function CategoryBody({ report, allDepartments, pathOf }: { report: CategoriesRe
             {ordersNote}
           </Note>
           <AddonNote />
+          <UnpaidNote />
           <CategoryNote />
         </Card>
       ) : null}
@@ -145,6 +146,7 @@ function CategoryBody({ report, allDepartments, pathOf }: { report: CategoriesRe
               {ordersNote} Department woh hai jo bikte waqt tha.
             </Note>
             <AddonNote />
+            <UnpaidNote />
             <CategoryNote />
           </>
         )}
@@ -238,6 +240,7 @@ function DayTables({ report: { group, columns, categories, departments, total, o
         <>
           {paper ? null : <Note>"Har line" mein {group === 'category' ? 'Department' : 'Category'} chunein to yehi table {group === 'category' ? 'departments' : 'categories'} ke sath aata hai.</Note>}
           <AddonNote />
+          <UnpaidNote />
           <CategoryNote />
         </>
       ))}

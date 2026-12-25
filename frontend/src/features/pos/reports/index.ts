@@ -13,3 +13,5 @@ export { BillWisePage } from './BillWisePage';
 // Mahir 8.3 (docs/engineering/mahir-8.3-item-sale-contract.md).
 export { ItemSalePage } from './ItemSalePage';
 export { CategorySalePage } from './CategorySalePage';
+// Mahir 8.4 (docs/engineering/mahir-8.4-hourly-sale-contract.md).
+export { HourSalePage } from './HourSalePage';

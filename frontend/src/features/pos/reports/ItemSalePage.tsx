@@ -4,7 +4,7 @@ import { EmptyState, ErrorState, LoadingState } from '../../../design-system/com
 import { useDebouncedValue } from '../../../lib/paging';
 import { ORDER_TYPE_LABELS, type OrderType } from '../order-types';
 import {
-  aboutText, AddonNote, averageText, CategoryNote, cellAmount, columnBlocks, departmentNames, FilterChoice, labelOf, percent, useOptions, wholePercent,
+  aboutText, AddonNote, averageText, CategoryNote, cellAmount, columnBlocks, departmentNames, FilterChoice, labelOf, percent, UnpaidNote, useOptions, wholePercent,
 } from './item-sales-parts';
 import type { Figures, ItemGroup, ItemRow, ItemsFilters, ItemsReport, ItemView } from './item-sales-types';
 import { downloadItemsCsv, getItems } from './sales-api';
@@ -150,6 +150,7 @@ function Notes({ named }: { named: boolean }) {
   return (
     <>
       <AddonNote />
+      <UnpaidNote />
       {named ? <Note testId="name-note">Naam ka filter har line ke apne naam par hai: item apne add-on ke baghair aata hai, aur add-on apne item ke baghair.</Note> : null}
       <CategoryNote />
     </>

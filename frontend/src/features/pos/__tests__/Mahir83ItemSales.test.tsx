@@ -85,6 +85,7 @@ describe('Item sale', () => {
     expect(screen.getByTestId('kpi-Sab se zyada kamaya')).toHaveTextContent('ShawarmaRs 6,000 · 20.0% sale');
     expect(screen.getByTestId('category-note')).toHaveTextContent(CATEGORY_NOTE);
     expect(screen.getByTestId('addon-note')).toHaveTextContent('tadaad kisi total mein nahi');
+    expect(screen.getByTestId('unpaid-note')).toHaveTextContent('Orders mein woh orders bhi hain jo abhi paid nahi hue.');
     expect(screen.queryByTestId('name-note')).not.toBeInTheDocument();
   });
 
@@ -199,6 +200,7 @@ describe('Category aur department', () => {
     expect(screen.getByTestId('kpi-Sab se bari category')).toHaveTextContent('BurgersRs 25,000 · 83.3% sale');
     expect(screen.getByText(/is liye orders ka jor 60 se zyada hai/)).toBeInTheDocument();
     expect(screen.getByTestId('category-note')).toHaveTextContent(CATEGORY_NOTE);
+    expect(screen.getByTestId('unpaid-note')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Burgers' })).toHaveAttribute('href', '/pos/reports/items?view=size&from=2026-12-19&to=2026-12-19&order_type=DELIVERY&category_id=c1');
     expect(within(table('Department ke hisaab se')).getByRole('link', { name: 'Deals' })).toHaveAttribute('href', '/pos/reports/items?view=size&from=2026-12-19&to=2026-12-19&order_type=DELIVERY&department_id=deals');
   });

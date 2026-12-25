@@ -6,6 +6,7 @@ import {
   ClipboardCheckIcon,
   ClipboardListIcon,
   ClipboardPenIcon,
+  ClockIcon,
   HistoryIcon,
   KeyRoundIcon,
   MonitorIcon,
@@ -204,6 +205,7 @@ export const NAV_SECTIONS: NavSection[] = [
       { to: '/pos/reports/bills', label: 'Bill wise', pending: false, icon: HistoryIcon, permissions: ['pos.report.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
       { to: '/pos/reports/items', label: 'Item sale', pending: false, icon: UtensilsIcon, permissions: ['pos.report.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
       { to: '/pos/reports/categories', label: 'Category aur department', pending: false, icon: BoxesIcon, permissions: ['pos.report.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
+      { to: '/pos/reports/hours', label: 'Ghante ke hisaab se', pending: false, icon: ClockIcon, permissions: ['pos.report.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
       {
         to: '/pos/reports/day',
         label: 'Day report',
