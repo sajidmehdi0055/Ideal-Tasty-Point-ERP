@@ -52,7 +52,7 @@ export function HourChart({ label, hours, compared = false }: { label: string; h
             {compared ? <div className={`${bar} bg-ink-muted/60`} style={{ height: height(entry.usual) }} /> : null}
             <div className={`${bar} relative bg-primary-600`} style={{ height: height(entry.sale) }}>
               {entry === top ? (
-                <div className="absolute bottom-full left-1/2 -translate-x-1/2 pb-1 text-[12px] font-bold whitespace-nowrap text-ink">{Math.round(Number(entry.sale)).toLocaleString('en-US')}</div>
+                <div style={{ bottom: `calc(100% + ${Math.max(0, height(entry.usual) - height(entry.sale))}px)` }} className="absolute left-1/2 -translate-x-1/2 pb-1 text-[12px] font-bold whitespace-nowrap text-ink">{Math.round(Number(entry.sale)).toLocaleString('en-US')}</div>
               ) : null}
             </div>
           </div>

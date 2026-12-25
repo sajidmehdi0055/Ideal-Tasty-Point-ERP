@@ -22,7 +22,7 @@ function usualCsv(report: HourUsual): string {
     ...report.rows.map(row => [text(hourText(row.hour)), ...cells(row), ...soFar(row)]), [text('TOTAL'), ...cells(report.total), blank, blank, blank],
   ], [
     dates.length > 0 ? `Aam din = pichle 4 hafton ke isi din ka ausat, ${dates.length} din: ${dates.join(', ')}` : 'Pichle 4 hafton mein yeh din khula nahi tha: aam din ka hisaab nahi',
-    ...(report.open ? ['Din abhi chal raha hai: so_far_percent dekhein, poore din ka total nahi'] : []), HOUR_NOTE,
+    ...(report.open ? ['Din abhi chal raha hai: so_far_percent dekhein, poore din ka total nahi. Chalta ghanta aam din mein poora gina gaya hai. Jo orders abhi paid nahi, woh shamil nahi'] : []), HOUR_NOTE,
   ]);
 }
 

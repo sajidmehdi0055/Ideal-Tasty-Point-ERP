@@ -95,10 +95,10 @@ describe('Ghante ke hisaab se', () => {
     expect(cells(name, /^9–10 AM/)).toEqual(['2', '2.5', '1,000', '1,301', '−301', '−23.1%', '1,000', '1,301', '−23.1%']);
     expect(cells(name, '10–11 AM')).toEqual(['—', '2.5', '—', '1,301', '—', '—', '—', '2,601', '—']);
     expect(within(table(name)).getByText('−301')).toHaveClass('text-danger-700');
-    expect(screen.getByTestId('kpi-Sale')).toHaveTextContent('Rs 1,000is waqt tak aam din 1,301 · −23.1%');
+    expect(screen.getByTestId('kpi-Sale')).toHaveTextContent('Rs 1,000aam din 10 AM tak 1,301 · −23.1%');
     expect(screen.getByTestId('kpi-Aam din se sab se behtar')).toHaveTextContent('—');
     expect(screen.getByTestId('usual-note')).toHaveTextContent('Aam Saturday = pichle 4 Saturday ka ausat (21 Nov, 28 Nov, 5 Dec, 12 Dec 2026).');
-    expect(screen.getByText(/"Ab tak farq" dekhein, poore din ka total nahi/)).toBeInTheDocument();
+    expect(screen.getByText(/"Ab tak farq" dekhein, poore din ka total nahi/)).toHaveTextContent('Jo ghanta abhi chal raha hai woh aam din mein poora gina gaya hai');
     await userEvent.clear(screen.getByLabelText('Kaunsa din'));
     expect(await screen.findByRole('alert')).toHaveTextContent('Din chunein.');
     await userEvent.type(screen.getByLabelText('Kaunsa din'), '2026-12-05');

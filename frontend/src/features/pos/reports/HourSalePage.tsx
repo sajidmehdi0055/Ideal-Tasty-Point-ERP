@@ -371,7 +371,8 @@ function UsualView({ report, layout }: { report: HourUsual; layout: Layout }) {
   const weekday = weekdayName(from);
   const usual = `Aam ${weekday}`;
   const title = `Har ghanta, aam ${weekday} ke muqable mein`;
-  const until = open ? 'is waqt tak aam din' : 'aam din';
+  // The running hour counts whole on the usual side (H-5), so the words name its end, not "now".
+  const until = !open ? 'aam din' : currentHour === null ? 'is waqt tak aam din' : `aam din ${hourShort((currentHour + 1) % 24)} tak`;
   const against = (usualText: string, change: string | null) => (dates.length === 0 ? 'aam din ka hisaab nahi' : `${until} ${usualText} · ${changeText(change)}`);
   const column = (label: string, render: (row: UsualRow) => ReactNode): SheetColumn<UsualRow> => ({ label, numeric: true, render });
   const orders = (value: Compared) => (value.orders === null ? '—' : count(value.orders));
@@ -443,7 +444,7 @@ function UsualView({ report, layout }: { report: HourUsual; layout: Layout }) {
         <Note testId="usual-note">{usualText(weekday, dates)}</Note>
         <Note>
           "Ab tak" = pehle ghante se us ghante tak ka jor.
-          {open ? ' Yeh din abhi chal raha hai: "Ab tak farq" dekhein, poore din ka total nahi. Aage ke ghanton mein sirf aam din ki sale hai.' : ''}
+          {open ? ' Yeh din abhi chal raha hai: "Ab tak farq" dekhein, poore din ka total nahi. Jo ghanta abhi chal raha hai woh aam din mein poora gina gaya hai, is liye ghanta khatam hone tak din asal se halka nazar aa sakta hai. Aage ke ghanton mein sirf aam din ki sale hai.' : ''}
         </Note>
         <SaleNote open={open} />
         <HourNote />
