@@ -753,11 +753,6 @@ describe('migration 202612310610 (AC-2, AC-14)', () => {
     expect(await kept()).toEqual(data);
     expect(await rows('SELECT * FROM pos_table')).toEqual([{ ...oldTable[0], hall_id: null, seats: null }]);
     expect(now.filter(line => line.startsWith('p ') && !old.includes(line))).toEqual(['CASHIER', 'MANAGER'].flatMap(r => ['booking.manage', 'booking.view'].map(code => `p ${r} ${code}`)));
-    await runAuthoritativeMigrate(connectionString, schema);
-    expect(await rows(`SELECT count(*)::int AS n FROM pgmigrations WHERE name = $1`, [MIGRATION])).toEqual([{ n: 1 }]);
-    await admin.query(`CREATE ROLE ${role} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT`);
-    await applyRuntimeGrants(admin, role, schema);
-
     await runAuthoritativeMigrateDown(connectionString, schema);
     expect(await state()).toEqual(old);
     expect(await kept()).toEqual(data);
@@ -779,5 +774,12 @@ describe('migration 202612310610 (AC-2, AC-14)', () => {
     await admin.query('UPDATE pos_table SET seats = NULL');
     await admin.query(`INSERT INTO pos_hall (id, branch_id, name) VALUES ($1, 'branch-a', 'Gents')`, [randomUUID()]);
     await refused();
+
+    // Last, because later slices' migrations follow this one: every migration (this one is not run again), then the
+    // runtime grants, which name tables of the later slices too.
+    await runAuthoritativeMigrate(connectionString, schema);
+    expect(await rows(`SELECT count(*)::int AS n FROM pgmigrations WHERE name = $1`, [MIGRATION])).toEqual([{ n: 1 }]);
+    await admin.query(`CREATE ROLE ${role} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT`);
+    await applyRuntimeGrants(admin, role, schema);
   }, 180_000);
 });

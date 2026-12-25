@@ -91,7 +91,7 @@ afterAll(async () => { await h.tearDown(); });
 describe('Department ka stock: one ledger mapping (contract 2, 4.3; acceptance 1, 4, 7)', () => {
   it('every movement type of the live CHECK is in exactly one column', async () => {
     const def = (await h.admin.query(
-      `SELECT pg_get_constraintdef(oid) AS d FROM pg_constraint WHERE conname = 'stock_movement_movement_type_check'`,
+      `SELECT pg_get_constraintdef(oid) AS d FROM pg_constraint WHERE conname = 'stock_movement_movement_type_check' AND conrelid = 'stock_movement'::regclass`,
     )).rows[0].d as string;
     const live = [...def.matchAll(/'([A-Z_]+)'::text/g)].map(m => m[1]!).sort();
     expect(live.length).toBeGreaterThan(10);

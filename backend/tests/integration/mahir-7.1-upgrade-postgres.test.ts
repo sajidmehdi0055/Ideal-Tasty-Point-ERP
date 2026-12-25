@@ -97,6 +97,8 @@ describe('upgrade to custom roles, re-run and Down (real PostgreSQL)', () => {
 
     await runAuthoritativeMigrate(connectionString, schema, '1');
     expect(await userRows()).toEqual(people);
+    // Right after this upgrade alone, before any later slice's seed: the stored rights are exactly the old ones.
+    expect(await oldRights()).toEqual(rights);
     expect((await admin.query('SELECT count(*)::int AS n FROM app_user WHERE custom_role_id IS NOT NULL')).rows).toEqual([{ n: 0 }]);
     // The new program, as the runtime role with the shipped grants.
     await runAuthoritativeMigrate(connectionString, schema);

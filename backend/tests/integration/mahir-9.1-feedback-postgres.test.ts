@@ -474,11 +474,6 @@ describe('migration 202612310600 (AC-12)', () => {
     expect(await kept()).toEqual(data);
     const codes = ['complaint.manage', 'complaint.view', 'review.manage', 'review.view'];
     expect(now.filter(line => line.startsWith('p ') && !old.includes(line))).toEqual(['CASHIER', 'MANAGER'].flatMap(r => codes.map(code => `p ${r} ${code}`)));
-    await runAuthoritativeMigrate(connectionString, schema);
-    expect(await rows(`SELECT count(*)::int AS n FROM pgmigrations WHERE name = $1`, [MIGRATION])).toEqual([{ n: 1 }]);
-    await admin.query(`CREATE ROLE ${role} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT`);
-    await applyRuntimeGrants(admin, role, schema);
-
     await runAuthoritativeMigrateDown(connectionString, schema);
     expect(await state()).toEqual(old);
     expect(await kept()).toEqual(data);
@@ -498,5 +493,12 @@ describe('migration 202612310600 (AC-12)', () => {
     await admin.query(`INSERT INTO pos_review (id, branch_id, contact_name, food, request_key, request_hash, created_by)
       VALUES ($1, 'branch-a', 'Sara', 5, 'k', repeat('a', 64), $2)`, [randomUUID(), owner]);
     await refused();
+
+    // Last, because later slices' migrations follow this one: every migration (this one is not run again), then the
+    // runtime grants, which name tables of the later slices too.
+    await runAuthoritativeMigrate(connectionString, schema);
+    expect(await rows(`SELECT count(*)::int AS n FROM pgmigrations WHERE name = $1`, [MIGRATION])).toEqual([{ n: 1 }]);
+    await admin.query(`CREATE ROLE ${role} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT`);
+    await applyRuntimeGrants(admin, role, schema);
   }, 180_000);
 });

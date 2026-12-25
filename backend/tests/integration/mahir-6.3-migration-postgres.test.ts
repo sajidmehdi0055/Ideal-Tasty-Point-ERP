@@ -59,12 +59,11 @@ describe('6.3 migration up / down / up (real PostgreSQL)', () => {
     await admin.end();
   });
 
-  it('up: additive (ledger unchanged), runtime-grants.sql applies, the snapshot builds, re-run is a no-op', async () => {
+  it('up: additive (ledger unchanged), the snapshot builds, re-run is a no-op', async () => {
     await runAuthoritativeMigrate(connectionString, schema, MIGRATION);
     expect((await admin.query('SELECT name FROM pgmigrations ORDER BY run_on DESC, id DESC LIMIT 1')).rows[0].name).toBe(MIGRATION);
     expect(await ledger()).toEqual(before);
     await admin.query(`CREATE ROLE ${role} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT`);
-    await applyRuntimeGrants(admin, role, schema);
     let built = 0;
     for (let attempt = 0; attempt < 60 && built === 0; attempt += 1) {
       built = (await admin.query(`SELECT built_days FROM inventory_stock_snapshot_refresh('branch-a', 366)`)).rows[0].built_days;
@@ -76,7 +75,7 @@ describe('6.3 migration up / down / up (real PostgreSQL)', () => {
     expect((await runAuthoritativeMigrate(connectionString, schema, MIGRATION)).stdout).toMatch(/No migrations to run/);
   });
 
-  it('down with snapshot rows present succeeds, leaves the ledger untouched; up again: the same schema', async () => {
+  it('down with snapshot rows present succeeds, leaves the ledger untouched; up again: the same schema; runtime-grants.sql applies', async () => {
     const upDump = await dump();
     await runAuthoritativeMigrateDownTo(connectionString, schema, MIGRATION);
     await runAuthoritativeMigrateDown(connectionString, schema);
@@ -87,6 +86,9 @@ describe('6.3 migration up / down / up (real PostgreSQL)', () => {
     await runAuthoritativeMigrate(connectionString, schema, MIGRATION);
     expect(await dump()).toBe(upDump);
     expect(await ledger()).toEqual(before);
+    // runtime-grants.sql names tables of later slices too: every migration first.
+    await runAuthoritativeMigrate(connectionString, schema);
     await applyRuntimeGrants(admin, role, schema);
+    expect((await admin.query(`SELECT has_function_privilege($1, 'inventory_stock_snapshot_refresh(text, integer)', 'EXECUTE') AS ok`, [role])).rows[0].ok).toBe(true);
   });
 });

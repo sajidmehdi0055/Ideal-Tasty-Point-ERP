@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { hashPassword } from '../../src/identity/crypto/password.js';
-import { runAuthoritativeMigrate, runAuthoritativeMigrateDown } from './helpers/migrate-cli.js';
+import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeMigrateDownTo } from './helpers/migrate-cli.js';
 import { applyRuntimeGrants } from './helpers/runtime-grants.js';
 
 /**
@@ -73,9 +73,9 @@ describe('upgrade to the ledger core, re-run, grants and Down (real PostgreSQL)'
     await admin.end();
   });
 
-  it('this is the newest migration and follows main\'s highest', () => {
-    expect(ALL.at(-1)).toBe(`${MIGRATION}.sql`);
-    expect(EARLIER.at(-1)).toBe('202612310420_inventory_repeating_order.sql');
+  it('the migration is there once, after earlier ones (later slices may follow it)', () => {
+    expect(ALL.filter(name => name.startsWith(MIGRATION.slice(0, 12)))).toEqual([`${MIGRATION}.sql`]);
+    expect(EARLIER.length).toBeGreaterThan(0);
   });
 
   it('upgrade: only the new objects and the three starting codes; re-run is a no-op; Down restores the old schema exactly; Up again is identical', async () => {
@@ -83,9 +83,9 @@ describe('upgrade to the ledger core, re-run, grants and Down (real PostgreSQL)'
     const before = { schema: await definition(), codes: await rolePermissions(), other: await other() };
     expect(before.schema.some(line => /\bacc_/.test(line))).toBe(false);
 
-    await runAuthoritativeMigrate(connectionString, schema);
+    await runAuthoritativeMigrate(connectionString, schema, '1');
     expect((await applied()).at(-1)).toBe(MIGRATION);
-    expect(await applied()).toHaveLength(ALL.length);
+    expect(await applied()).toHaveLength(EARLIER.length + 1);
     const after = { schema: await definition(), codes: await rolePermissions(), other: await other() };
     // Nothing that existed changed: every old line is still there, and every new line is an Accounts object.
     const added = after.schema.filter(line => !before.schema.includes(line));
@@ -100,18 +100,20 @@ describe('upgrade to the ledger core, re-run, grants and Down (real PostgreSQL)'
       expect({ table, rows: Number((await admin.query(`SELECT count(*) AS n FROM ${table}`)).rows[0].n) }).toEqual({ table, rows: 0 });
     }
 
-    await runAuthoritativeMigrate(connectionString, schema);
-    expect({ schema: await definition(), codes: await rolePermissions(), other: await other() }).toEqual(after);
-    expect(await applied()).toHaveLength(ALL.length);
-
+    // The re-run (every migration; this one is not run again) is checked in the grants test below, because later
+    // slices' migrations now follow this one.
     await runAuthoritativeMigrateDown(connectionString, schema);
     expect({ schema: await definition(), codes: await rolePermissions(), other: await other() }).toEqual(before);
     expect(await applied()).toHaveLength(EARLIER.length);
-    await runAuthoritativeMigrate(connectionString, schema);
+    await runAuthoritativeMigrate(connectionString, schema, '1');
     expect({ schema: await definition(), codes: await rolePermissions(), other: await other() }).toEqual(after);
   }, 240_000);
 
   it('the runtime grants apply and give exactly the rights of the contract', async () => {
+    // runtime-grants.sql names tables of later slices too: every migration first; this one is recorded once.
+    await runAuthoritativeMigrate(connectionString, schema);
+    expect(await applied()).toHaveLength(ALL.length);
+    expect((await applied()).filter(name => name === MIGRATION)).toHaveLength(1);
     await applyRuntimeGrants(admin, role, schema);
     const granted = (await admin.query<{ table_name: string; privilege_type: string; columns: string }>(`
       SELECT table_name, privilege_type, '*' AS columns FROM information_schema.table_privileges WHERE grantee = $1 AND table_schema = $2 AND table_name LIKE 'acc\\_%'
@@ -153,6 +155,8 @@ describe('upgrade to the ledger core, re-run, grants and Down (real PostgreSQL)'
   });
 
   it('Down is refused, and changes nothing, once the ledger holds anything or an accounts code was given to a person or a custom role', async () => {
+    // Later slices are rolled back first (they hold no data here): this Down test is of 10.1 itself.
+    await runAuthoritativeMigrateDownTo(connectionString, schema, MIGRATION);
     const state = async () => ({ schema: await definition(), codes: await rolePermissions(), applied: await applied() });
     const refused = async () => {
       const before = await state();

@@ -113,21 +113,22 @@ describe('Down / Up of 202612140010 and 202612140005 (2.6)', () => {
       await runAuthoritativeMigrateDownTo(connectionString, schema, pos3);
       const perms = async () => Number((await admin.query('SELECT count(*) AS n FROM role_permission')).rows[0].n);
       const key = async () => (await admin.query(`SELECT pos_name_key(E'Grill\\u00a0 Pizza') AS k`)).rows[0].k;
-      expect(await perms()).toBe(86);
+      // Counts are 2 above POS-3's own: the Down of Mahir 4.7 (202612310620) keeps Kitchen's count.view / count.enter rows.
+      expect(await perms()).toBe(88);
       expect(await key()).toBe('grill pizza');
       await runAuthoritativeMigrateDown(connectionString, schema);
-      expect(await perms()).toBe(68);
+      expect(await perms()).toBe(70);
       expect((await admin.query(`SELECT to_regclass('pos_bill') AS t`)).rows[0].t).toBeNull();
       await runAuthoritativeMigrateDown(connectionString, schema);
       expect(await key()).toBe('grill  pizza');
       await runAuthoritativeMigrate(connectionString, schema);
       await runAuthoritativeMigrateDownTo(connectionString, schema, pos3);
-      expect([await perms(), await key()]).toEqual([86, 'grill pizza']);
+      expect([await perms(), await key()]).toEqual([88, 'grill pizza']);
       const user = randomUUID();
       await admin.query(`INSERT INTO app_user (id, username, display_name, role, branch_id, password_hash) VALUES ($1, 'owner.down', 'Owner', 'OWNER', 'b', 'scrypt$1$1$1$YQ==$YQ==')`, [user]);
       await admin.query(`INSERT INTO pos_customer (id, branch_id, name, phone, created_by) VALUES ($1, 'b', 'Ali', '03001234567', $2)`, [randomUUID(), user]);
       await expect(runAuthoritativeMigrateDown(connectionString, schema)).rejects.toThrow(/customers exist and are never deleted/);
-      expect(await perms()).toBe(86);
+      expect(await perms()).toBe(88);
     } finally {
       await admin.query(`DROP SCHEMA ${schema} CASCADE`);
       await admin.end();
