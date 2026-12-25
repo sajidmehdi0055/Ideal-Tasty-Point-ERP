@@ -29,10 +29,11 @@ describe('kitchen levels: table, grants, Down (real PostgreSQL)', () => {
 
   beforeAll(async () => {
     await admin.query(`CREATE SCHEMA ${schema}`);
+    // The grants name the columns of the newest migration: applied after a full migrate, then back to this slice.
     await runAuthoritativeMigrate(connectionString, schema);
-    await runAuthoritativeMigrateDownTo(connectionString, schema, NAME);
     await own(`CREATE ROLE ${role} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT`);
     await applyRuntimeGrants(admin, role, schema);
+    await runAuthoritativeMigrateDownTo(connectionString, schema, NAME);
     for (const [item, branch] of [[id.item, 'branch-main'], [id.other, 'branch-b']]) {
       await own(`INSERT INTO item_master (id, branch_id, item_name, primary_item_type, base_uom_id, brand) VALUES ($1, $2, 'Cheese', 'RAW_MATERIAL', $3, 'G')`, [item, branch, KG]);
     }

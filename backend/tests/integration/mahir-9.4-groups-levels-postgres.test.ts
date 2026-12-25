@@ -472,7 +472,7 @@ describe('AC-8: groups', () => {
 
 describe('AC-9: filters, sort and pages', () => {
   it('month and 30-day edges; order_count is the Counter\'s; each filter with search', async () => {
-    const tag = randomUUID().slice(0, 8);
+    const tag = `t${randomUUID().slice(0, 8)}`; // a letter first: digits alone are searched as a phone
     const search = `search=${tag}`;
     const named = (name: string, rows: (id: string) => OldOrder[] = () => []) => buyer(rows, { name: `${name} ${tag}` });
     const old = await named('Old', x => [{ customer: x, at: ago(30 * DAY + 60_000), total: '900.00' }, { customer: x, at: ago(1000), cancelled: true }]);
@@ -554,7 +554,7 @@ describe('AC-10, AC-11: rights and the file', () => {
   });
 
   it('the file: the rows of the list, safe cells, only the agreed columns; the log names nobody', async () => {
-    const tag = randomUUID().slice(0, 8);
+    const tag = `t${randomUUID().slice(0, 8)}`;
     const group = (await h.ok('Manager', 'POST', '/api/pos/customer-groups', { name: `Office ${tag}` })).json() as Json;
     const one = await buyer(x => bills(x, 1, '20000.00'), { name: `=SUM(1,2) ${tag}`, phone: '+92 311 5550001', email: 'secret@example.pk', note: 'Private note' });
     const two = await buyer(x => bills(x, 2, '100.00'), { name: `Two ${tag}`, phone: '0311 5550002' });
@@ -613,7 +613,8 @@ describe('AC-1: only labels', () => {
 describe('AC-13: the migration', () => {
   const url = process.env.TEST_DATABASE_URL!;
   const MIGRATION = '202612310660_pos_customer_groups_levels';
-  const BEFORE = '202612310420_inventory_repeating_order';
+  /** The migration right before this one: its shape is what one Down of 9.4 must give back. */
+  const BEFORE = '202612310650_identity_dashboard_permissions';
   const suffix = randomUUID().replaceAll('-', '').slice(0, 12);
   const schema = `mahir94mig_${suffix}`;
   const role = `mahir94mig_app_${suffix}`;
@@ -698,6 +699,7 @@ describe('AC-13: the migration', () => {
   }, 60_000);
 
   it('Down is refused with a group, and changes nothing', async () => {
+    await runAuthoritativeMigrateDownTo(url, schema, MIGRATION);
     const before = await shape();
     await expect(runAuthoritativeMigrateDown(url, schema)).rejects.toThrow(/Rollback of slice 9\.4 refused/);
     expect(await shape()).toEqual(before);
