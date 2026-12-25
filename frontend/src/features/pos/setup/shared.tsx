@@ -35,6 +35,8 @@ export const POS_TABS: readonly PosTab[] = [
   { to: '/pos-setup/tables', label: 'Tables', permissions: ['pos.setup'] },
   { to: '/pos-setup/waiters', label: 'Waiters', permissions: ['pos.setup'] },
   { to: '/pos-setup/ready-notes', label: 'Ready notes', permissions: ['pos.setup'] },
+  // Mahir 8.5 (T-9): the kitchen and the delivery limit.
+  { to: '/pos-setup/time-limits', label: 'Waqt ki hadein', permissions: ['pos.setup'] },
   { to: '/pos-setup/preview', label: 'Preview', permissions: ['menu.view'] },
   // Mahir 3.5 (D-2): who changed what — menu.manage or menu.price (menu.view alone is not enough).
   { to: '/pos-setup/changes', label: 'Menu changes', permissions: ['menu.manage', 'menu.price'] },
