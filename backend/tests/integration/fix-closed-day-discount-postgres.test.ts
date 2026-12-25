@@ -88,7 +88,7 @@ async function equalities(index: number) {
   };
 }
 const all = (total: string) => ({ section3: total, rows: total, section1: total, z: total, sale: total });
-const TOTAL = '1456.00';
+const TOTAL = '2906.00';
 
 const RIGHT: Record<string, [string, string, string][]> = {
   first: [['ORDER', 'ACTIVE', '60.00']],
@@ -98,6 +98,7 @@ const RIGHT: Record<string, [string, string, string][]> = {
   pays: [['ORDER', 'ACTIVE', '85.00']],
   lost: [['ORDER', 'ACTIVE', '170.00']],
   swapped: [['ORDER', 'REMOVED', '0.00'], ['ORDER', 'ACTIVE', '45.00']],
+  relined: [['LINE', 'REMOVED', '0.00'], ['ORDER', 'ACTIVE', '1450.00']],
   ownDay: [['ORDER', 'ACTIVE', '0.00']],
 };
 
@@ -141,6 +142,12 @@ beforeAll(async () => {
       await h.ok('Manager', 'POST', `/api/pos/discounts/${removed}/remove`, { reason: 'Wrong percent' }, 200);
       await discount(swapped.id, null, 'PERCENT', '15', '45');
       await out('swapped', swapped);
+      // 1 450: 500 off the burger, removed before the close, then 100 % of the order: the removed one no longer lowers the base (not 950).
+      const relined = await sent([ITEM(B, 1, '850.00'), ITEM(M, 2, '600.00')], '1450.00');
+      const offLine = (await discount(relined.id, lineOf(relined, B), 'AMOUNT', '500', '500')).json().discount.id as string;
+      await h.ok('Manager', 'POST', `/api/pos/discounts/${offLine}/remove`, { reason: 'Wrong item' }, 200);
+      await discount(relined.id, null, 'PERCENT', '100', '1450');
+      await out('relined', relined);
       // Criterion 5: cancelled whole on its own day, before the close.
       const ownDay = await sent([ITEM(M, 3, '900.00')], '900.00');
       await discount(ownDay.id, null, 'PERCENT', '10', '90');
