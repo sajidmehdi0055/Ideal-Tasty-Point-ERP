@@ -31,9 +31,13 @@ type Dimension = 'category_id' | 'department' | 'item_id' | 'size_id' | 'addon_i
  * f = the sale as entries: every item and deal line without its add-ons (its net value less theirs, I-4), and every
  * add-on of it. What a part of a deal adds is the deal's (I-3). $1 the branch, $2 the days, $3 NULL (no shifts chosen),
  * then the filters, each NULL for none: $4 order type (the order is read only where needed), $5 department ('deals'), $6 category, $7 name.
+ * w = when each order of the days was written, once per order.
  */
 const entriesSql = (withOrder: boolean, withHour: boolean) => `WITH ${T_DAYS}, ${O_ORDERS},
-${NET_LINES},
+${NET_LINES},${withHour ? `
+w AS MATERIALIZED (
+  SELECT po.id, po.order_type, ${writtenHourSql('po')} AS hour, ${ownDateSql('po', 'bd')} AS own_date
+  FROM t JOIN pos_business_day bd ON bd.id = t.id JOIN pos_order po ON po.business_day_id = t.id),` : ''}
 x AS MATERIALIZED (
   SELECT nl.id, nl.order_id, nl.day_id, COALESCE(nl.department_id::text, '${DEALS}') AS department, COALESCE(deal.menu_item_id, nl.menu_item_id) AS item_id,
          COALESCE(deal.menu_item_size_id, nl.menu_item_size_id) AS size_id, nl.counted, nl.quantity, nl.amount
@@ -46,8 +50,8 @@ e AS (
   UNION ALL
   SELECT order_id, day_id, department, item_id, size_id, addon_id, quantity, addon_amount FROM a),
 f AS MATERIALIZED (
-  SELECT e.*, i.category_id${withOrder ? ', po.order_type' : ''}${withHour ? `, ${writtenHourSql('po')} AS hour, ${ownDateSql('po', 'bd')} AS own_date` : ''}
-  FROM e JOIN menu_item i ON i.id = e.item_id${withOrder ? ' JOIN pos_order po ON po.id = e.order_id' : ''}${withHour ? ' JOIN pos_business_day bd ON bd.id = e.day_id' : ''} LEFT JOIN menu_addon ad ON ad.id = e.addon_id
+  SELECT e.*, i.category_id${withOrder ? ', po.order_type' : ''}${withHour ? ', po.hour, po.own_date' : ''}
+  FROM e JOIN menu_item i ON i.id = e.item_id${withOrder ? ` JOIN ${withHour ? 'w' : 'pos_order'} po ON po.id = e.order_id` : ''} LEFT JOIN menu_addon ad ON ad.id = e.addon_id
   WHERE ($4::text IS NULL${withOrder ? ' OR po.order_type = $4' : ''}) AND ($5::text IS NULL OR e.department = $5) AND ($6::uuid IS NULL OR i.category_id = $6)
     AND ($7::text IS NULL OR COALESCE(ad.name, i.name) ILIKE $7))`;
 
