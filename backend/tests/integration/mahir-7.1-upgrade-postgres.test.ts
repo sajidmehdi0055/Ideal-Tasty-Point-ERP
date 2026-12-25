@@ -117,11 +117,16 @@ describe('upgrade to custom roles, re-run and Down (real PostgreSQL)', () => {
       const withoutLater = (all: Record<string, string[]>) =>
         Object.fromEntries(Object.entries(all).map(([id, codes]) => [id, codes.filter(code => !isLater(code))]));
       const withAdjustmentSeed = withoutLater(await oldRights());
+      // Mahir 4.7 (migration 202612310620, contract D-9, PKQ-206) seeds count.view and count.enter for Kitchen only.
+      const kitchenCount = ['count.view', 'count.enter'];
       const apartFromIt = (all: Record<string, string[]>) =>
-        Object.fromEntries(Object.entries(all).map(([id, codes]) => [id, codes.filter(code => code !== 'stock.adjust.request')]));
+        Object.fromEntries(Object.entries(all).map(([id, codes]) => [id, codes.filter(code =>
+          code !== 'stock.adjust.request' && !(users.get(id) === 'KITCHEN' && kitchenCount.includes(code)))]));
       expect(apartFromIt(withAdjustmentSeed)).toEqual(apartFromIt(withoutLater(rights)));
       const gained = [...users].filter(([id]) => withAdjustmentSeed[id]!.includes('stock.adjust.request') && !rights[id]!.includes('stock.adjust.request'));
       expect([...new Set(gained.map(([, r]) => r))].sort()).toEqual(['KITCHEN', 'MANAGER', 'STORE_KEEPER']);
+      const gainedCount = [...users].filter(([id]) => kitchenCount.some(code => withAdjustmentSeed[id]!.includes(code) && !rights[id]!.includes(code)));
+      expect([...new Set(gainedCount.map(([, r]) => r))]).toEqual(['KITCHEN']);
       expect(now).toEqual(withAdjustmentSeed);
     } finally {
       await runtime.end();

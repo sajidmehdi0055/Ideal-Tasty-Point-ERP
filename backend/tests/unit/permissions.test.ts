@@ -85,7 +85,8 @@ const POS_CODES = ['menu.view', 'menu.manage', 'menu.price', 'menu.availability'
   'pos.report.view', 'kds.ticket.view', 'kds.ticket.ready'];
 
 /** DASH-1 (PKQ-280): every grantable code but the dashboard's supplier figure. */
-const MANAGER_CODES = MANAGER_STARTING_CODES;
+/** The Manager list of the in-memory repository of these tests (helpers/in-memory-identity-repository.ts): not the starting list, which is MANAGER_STARTING_CODES. */
+const MANAGER_CODES = GRANTABLE_CODES.filter(code => code !== 'dashboard.supplier.view');
 
 describe('permission catalog (ADR-0015)', () => {
   it('lists every code once, in ADR order, with contiguous groups and labels', () => {
