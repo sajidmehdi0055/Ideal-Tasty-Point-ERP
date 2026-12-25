@@ -191,7 +191,7 @@ export function PricesLevelsTab({
         </dl>
       ) : null}
 
-      <fieldset className="flex flex-col gap-3 rounded-card border border-line p-3.5">
+      <fieldset className="flex min-w-0 flex-col gap-3 rounded-card border border-line p-3.5">
         <legend className="px-1 text-xs font-semibold text-ink">Stock levels ({unit})</legend>
         <KitchenLevels
           unit={unit}

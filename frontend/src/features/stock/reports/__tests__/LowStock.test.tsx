@@ -205,6 +205,22 @@ describe('Purchase demand sheet', () => {
     expect(caught.root!.innerHTML).toContain('size: A4 landscape');
   });
 
+  it.each([
+    ['Sirf unit', 'Mangwana hai', '250 kg'],
+    ['Sirf pack', 'Packs', '5 × bag 50 kg'],
+  ])('the paper follows Miqdar "%s": only the column %s', async (choice, column, maida) => {
+    const user = userEvent.setup();
+    const caught = catchPrint();
+    open();
+    await screen.findByTestId('sheet-MAIDA');
+    await user.selectOptions(screen.getByLabelText('Miqdar'), choice);
+    await user.click(screen.getByRole('button', { name: /Print/ }));
+    await waitFor(() => expect(caught.root).toBeDefined());
+    const rows = within(caught.root!).getAllByRole('row').map(cells);
+    expect(rows[0]).toEqual(['#', 'Item', 'Supplier', 'Store mein', 'Order mein', column, 'Aaya (haath se)']);
+    expect(rows.find(row => row[1] === 'Maida')?.[5]).toBe(maida);
+  });
+
   it('CSV is every filtered row, whatever is ticked; with nothing ticked only the paper and the demand are off', async () => {
     const user = userEvent.setup();
     vi.mocked(reportsApi.downloadDemandSheetCsv).mockResolvedValue({ blob: new Blob(['x']), filename: 'x.csv' });

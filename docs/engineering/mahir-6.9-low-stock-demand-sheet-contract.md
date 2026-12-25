@@ -225,7 +225,7 @@ ADR-0021's 200 ms is **not** met with a full year of ledger. The cost is the all
 - Kitchen stock is only as right as recipes and counts; a kitchen in minus shows "Khatam" and asks for more than max.
 - An item a kitchen uses close to its alert level can cross several times a day, one message each time. That is the rule asked for; no waiting time was approved.
 - The step holds the branch's `data_change_cursor` a little longer at each stock movement; test 9 shows it for one terminal only.
-- **Found, not changed here:** 4.1's store alert locks its rows before the cursor in transfers but after it in a POS sale (4.1's note that POS sales do not reach the alert is out of date). If a department takes its stock from a store location, a sale and a transfer of the same item at two store places could deadlock. PostgreSQL ends one of them with an error, POS tries again by itself, a transfer does not. Found by reading, not reproduced; a separate fix for the Master to decide.
+- **Looked at, no problem:** 4.1's store alert locks its rows before the cursor in transfers but after it in a POS sale. This could only deadlock if a department took its stock from a store location, and that is refused by the API (`DEPARTMENT_LOCATION_NOT_KITCHEN`) and by the trigger in `202612160030` (checked by the Security review, 2026-12-25).
 
 ## 11. Builder notes (2026-12-25)
 
@@ -265,3 +265,5 @@ Reports (1 000 items, 7 locations, 3 kitchens, 2 001 kitchen levels, 50 000 PO l
 | 3 740 000 | 1.33 / 1.98 s | 1.19 / 2.04 s | 1.26 / 1.86 s | 1.33 / 2.22 s | 9 / 10 ms |
 
 Inside the budget of section 8 (500 ms; 2.5 s).
+
+After the reviews of 02a6a4ab (QA and Security, both PASS WITH NOTES): the levels box no longer widens the item form on a phone; the paper's heading row is grey as in the design; the card "Khatam" says that an item is counted once per place (D-7); a test proves the paper follows "Miqdar". Left as they are: two people saving the same kitchen's levels at the same time (the last save wins, both in the history, as the store levels of 4.1); the very rare lost message (state stays right); a wrong kitchen level shows its error only beside the field; signatures directly under the table.

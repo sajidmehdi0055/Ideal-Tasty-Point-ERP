@@ -141,7 +141,7 @@ function LowStockScreen() {
 
 function Cards({ counts }: { counts: LowStockReport['counts'] }) {
   const cards = [
-    { title: 'Khatam', value: counts.out, note: 'item' },
+    { title: 'Khatam', value: counts.out, note: 'item, har jagah alag gina' },
     { title: 'Kam', value: counts.low, note: 'alert level se neeche' },
     { title: 'Order karein', value: counts.reorder, note: 'reorder level par' },
     { title: 'Level nahi lage', value: counts.no_levels, note: 'items: in ki khabar system nahi de sakta' },
