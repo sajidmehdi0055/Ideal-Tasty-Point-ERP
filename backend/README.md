@@ -276,6 +276,10 @@ Contract: [mahir-6.9-low-stock-demand-sheet-contract.md](../docs/engineering/mah
 
 **Upgrading to 6.9:** stop the API, take a backup, run `npm run migrate` (migration `202612310680_inventory_kitchen_levels`; owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (without the new grants **every stock movement fails**, order Ready included), then start the new build and the new frontend together. The Down migration refuses while a kitchen has a level, or once a kitchen "stock low" notification was sent: fix forward, or restore the backup.
 
+## Daily variance (Mahir 6.6)
+
+Contract: [mahir-6.6-daily-variance-contract.md](../docs/engineering/mahir-6.6-daily-variance-contract.md). `GET /api/inventory/reports/daily-variance` (one day) and `/item-variance` (one item at one place, at most 31 days), each with `/export.csv`: `count.finalise` + `item.cost.view`. From the last posted count to this one; the difference and its Rs are Din ka hisaab's (`src/inventory/persistence/count-difference-sql.ts`). Read only, no migration.
+
 ## Import and demo data (ADR-0017 D-01, D-02)
 
 Endpoints, statuses and error codes: [docs/engineering/import-contract.md](../docs/engineering/import-contract.md). File format and columns: [import-templates/README.md](import-templates/README.md). Code: `src/data-import/`.

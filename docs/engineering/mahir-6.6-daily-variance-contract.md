@@ -46,3 +46,15 @@ Files: new `variance-routes.ts`, `variance-service.ts`, `domain/variance.ts`, `p
 6. Picture of both screens against the design (light, and 390 px).
 
 Must stay green unchanged: 4.7, 6.1–6.5, 6.9, stock count tests. Full suites: the Master chat, at the merge.
+
+## 6. Build record (2026-12-25)
+
+- **Shared SQL:** `count-difference-sql.ts` (day of a count, difference, Rs, reason) is used by Din ka hisaab and by this report; the text of 4.7's statement was compared before and after and is the same. 6.2's columns come from `columnSql()`, one definition.
+- **Same ledger place (refines V-3):** when nothing moved between two counts, both have the same `ledger_seq_at_count`. The earlier one (by `counted_at`) is then the last count; "lower" alone would skip it and count its movements twice in the item sums.
+- **"Nahi gina" rows (refines V-8):** should be = last count + movements up to the end of the day. It differs from the ledger's stock only when the last count was posted after that day. Without a list, a posted count's own correction does not make an item "moved". Only active items. The card counts them for the filters whatever "Dikhao" says; the Rs cards are the rows shown.
+- **Order:** by contract V-9 (Rs ascending) a difference of 0 stands before a surplus; the picture has them the other way round.
+- **Item page:** `day`, `last_day`, `left_out` were added to the answer. "Bahar gaya" shows only when something went out (the picture has no such column); the CSV always has it. First opening and last count are in "Kul" only when no count between the rows is left out. A range over 31 days answers the existing `RANGE_TOO_LONG`.
+- **One statement, in a READ ONLY transaction with `jit = off`:** compiling took about 2 s, running it about 0.15 s.
+- **Speed**, p95 of 30 over HTTP, 1.06 million ledger rows, 1 000 items, 60 daily counts at one place, two cores: day report of that place 255 ms; first counts 334 ms; a day without counts 281 ms; one item over 31 days 29 ms. **Above 500 ms:** all five places at once with about 2 000 items never counted at the four places without a list, 1.0 to 1.3 s (each is summed from its whole history). It falls away once those items have been counted.
+- **Rights:** the Kitchen role cannot be given `count.finalise`, so it is always 403; the read is limited to its places all the same.
+- **Open:** an item on a daily list that never had stock at that place cannot be counted (4.7 leaves it out at the start) and shows as "Nahi gina" every day until it is taken off the list.
