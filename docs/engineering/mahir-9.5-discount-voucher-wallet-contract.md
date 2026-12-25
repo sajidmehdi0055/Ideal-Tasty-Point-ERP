@@ -132,7 +132,7 @@ With a limit of 30 % (Q-M2) the automatic sources together may take 765.00: the 
 
 ## 5. Vouchers (9.5b)
 ```sql
-pos_voucher_batch (id, branch_id, batch_number, name, category, terms jsonb  -- % or Rs, items, order types, from / to with time
+pos_voucher_batch (id, branch_id, batch_number, name, category, terms jsonb  -- % or Rs, cap in Rs for a %, items, order types, from / to with time
    , quantity, origin 'MADE'|'NEXT_ORDER'|'REPLACEMENT'|'IMPORT', created_by, created_at)
 pos_voucher (id, branch_id, batch_id, serial, code, customer_id NULL, valid_until, source_order_id NULL, replaces_voucher_id NULL UNIQUE
    , voided_by, voided_at, void_reason, UNIQUE (branch_id, code), UNIQUE (branch_id, serial))
@@ -290,3 +290,8 @@ Recorded as PKQ-238 (Q-M1) to PKQ-247 (Q-M10). "Rec." = recommendation.
 | **Q-M10** | When to build? | (a) **Rec.:** after the store trial; (b) now, beside it | All |
 
 To be told, not asked: bills stay to the paisa as he decided (PKQ-37); customer offers do not work for dine-in; a voucher is used up at once and does not reduce the delivery charge; everything is off until he switches it on.
+
+## 16. Review record
+Independent review 2026-12-25 (documents only, one reviewer): FAIL on 85cf298a (five MAJOR), fixed in 4571bef7, **PASS on 7024c602**; its three MINOR notes on the screens are fixed in the commit after it. Not verified: Mahir's own behaviour, wallet law and tax, speed.
+
+**Defect on main today, proved by the reviewer on a throw-away database, not fixed here:** when a refund takes back a whole line that had its own line discount, the discount section of the day report (`pos_order_discount_total` / `counted_amount`) drops that discount, also for a closed day (example: 726 became 486). Bills, the sales section and the Z-report stay right. Cause: `pos_line_cancelled_quantity` also counts the cancellations of a refund. The fix needs a migration (function re-created) and belongs to 9.5a1 or an own small fix before it; it touches money: two reviewers.
