@@ -3,6 +3,7 @@ import {
   ArrowLeftRightIcon,
   BoxesIcon,
   CalendarDaysIcon,
+  CircleAlertIcon,
   ClipboardCheckIcon,
   ClipboardListIcon,
   ClipboardPenIcon,
@@ -189,6 +190,9 @@ export const NAV_SECTIONS: NavSection[] = [
       { to: '/pos/shift', label: 'My shift', pending: false, icon: UserIcon, permissions: ['pos.shift.own'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
       { to: '/pos/shifts', label: 'Shifts', pending: false, icon: ClipboardCheckIcon, permissions: ['pos.shift.manage'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
       { to: '/pos/customers', label: 'Customers', pending: false, icon: UsersIcon, permissions: ['customer.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
+      // Mahir 9.1 (mahir-9.1-complaints-reviews-contract 6).
+      { to: '/pos/complaints', label: 'Shikayatein', pending: false, icon: CircleAlertIcon, permissions: ['complaint.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
+      { to: '/pos/reviews', label: 'Reviews', pending: false, icon: ClipboardPenIcon, permissions: ['review.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
       {
         to: '/pos/credit-approvals',
         label: 'Credit approvals',

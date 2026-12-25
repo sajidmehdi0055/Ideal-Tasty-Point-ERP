@@ -140,6 +140,7 @@ describe('S-01 real PostgreSQL migration and persistence', () => {
       '202612310440_inventory_stock_day_snapshot',
       '202612310450_inventory_stock_adjustment',
       '202612310500_accounts_ledger_core',
+      '202612310600_pos_complaints_reviews',
     ]);
     // Re-running the same authoritative command against an up-to-date schema
     // must be a genuine no-op: same migrations recorded, nothing duplicated.

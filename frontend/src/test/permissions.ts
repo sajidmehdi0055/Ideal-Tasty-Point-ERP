@@ -103,6 +103,11 @@ export const REQUIRES: Record<PermissionCode, PermissionCode[]> = {
   'supplier.price.manage': ['supplier.price.view'],
   'pos.writeoff.alert': ['pos.rider.view'],
   'pos.refund.cash_alert': ['pos.order.view'],
+  // Mahir 9.1 (docs/engineering/mahir-9.1-complaints-reviews-contract.md 4).
+  'complaint.view': ['pos.order.view', 'customer.view'],
+  'complaint.manage': ['complaint.view'],
+  'review.view': ['pos.order.view', 'customer.view'],
+  'review.manage': ['review.view'],
 };
 
 const entry = (group: string, code: string, label: string, owner_only = false): CatalogEntry => ({
@@ -185,6 +190,11 @@ export const PERMISSION_CATALOG: CatalogEntry[] = [
   entry('Customers and credit', 'customer.view', 'Find customers; see their outstanding, limit and ledger'),
   entry('Customers and credit', 'customer.credit.manage', 'Add and edit customers, credit allowed and limit, enter the opening balance, approve or remove a blacklist'),
   entry('Customers and credit', 'customer.credit.collect', "Receive a credit customer's payment at the counter (into my own shift)"),
+  // Mahir 9.1 (docs/engineering/mahir-9.1-complaints-reviews-contract.md 4).
+  entry('Complaints and reviews', 'complaint.view', 'See customer complaints, with CSV'),
+  entry('Complaints and reviews', 'complaint.manage', 'Write, assign, work on, close and reopen complaints'),
+  entry('Complaints and reviews', 'review.view', 'See customer reviews, with CSV'),
+  entry('Complaints and reviews', 'review.manage', 'Write customer reviews'),
   // POS-5 (pos-5-contract 4.1): "POS approvals" after "Customers and credit".
   entry('POS approvals', 'pos.discount.request', 'Ask for a discount on an unpaid order (an Owner or Manager approves)'),
   entry('POS approvals', 'pos.discount.approve', 'Give a discount directly (with a reason) and approve or reject discount requests'),
@@ -259,6 +269,8 @@ export const CASHIER_CODES: PermissionCode[] = [
   'pos.discount.request', 'pos.cancel.request', 'pos.refund.request',
   // Mahir 4.4 (contract 6): writes supplier payments and sees the supplier's total.
   'supplier.payment.record', 'supplier.balance.total',
+  // Mahir 9.1 (contract 4).
+  'complaint.view', 'complaint.manage', 'review.view', 'review.manage',
 ];
 
 /** Mahir 4.4 (contract 6) Accountant starting values. */

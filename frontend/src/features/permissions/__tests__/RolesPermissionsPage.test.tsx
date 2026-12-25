@@ -127,6 +127,8 @@ describe('Roles & permissions — the matrix', () => {
       // POS-3 4.1: "POS payments" after "POS orders", "Customers and credit" before "Kitchen screens".
       'POS payments',
       'Customers and credit',
+      // Mahir 9.1.
+      'Complaints and reviews',
       // POS-5 4.1: "POS approvals" after "Customers and credit", "POS reports" after "Riders and delivery".
       'POS approvals',
       // POS-4 4.1: "Riders and delivery" after "Customers and credit".

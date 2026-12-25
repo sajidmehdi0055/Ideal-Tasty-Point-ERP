@@ -710,3 +710,16 @@ GRANT INSERT (id, branch_id, entry_id, line_no, account_id, debit, credit, custo
 GRANT INSERT (id, branch_id, entry_id, decision, reason, created_by, request_key, request_hash) ON acc_entry_decision TO :"runtime_role";
 GRANT INSERT (id, branch_id, entry_id, media_type, size_bytes, original_size_bytes, sha256, storage_path, uploaded_by, request_key)
   ON acc_entry_file TO :"runtime_role";
+
+-- Mahir parity slice 9.1 (migration 202612310600_pos_complaints_reviews, docs/engineering/mahir-9.1-complaints-reviews-contract.md 3).
+-- Reviews, complaint items and complaint history are insert-only; of a complaint only its working state changes (always with a
+-- history row, checked at COMMIT). Stamped by triggers (no grant): created_at, updated_at, created_tx. No DELETE or TRUNCATE.
+GRANT SELECT ON pos_review, pos_complaint, pos_complaint_line, pos_complaint_event TO :"runtime_role";
+GRANT INSERT (id, branch_id, order_id, customer_id, contact_name, contact_phone, food, delivery, staff, remark, request_key, request_hash,
+  created_by) ON pos_review TO :"runtime_role";
+GRANT INSERT (id, branch_id, complaint_number, order_id, customer_id, review_id, contact_name, contact_phone, category, received_via, subject,
+  description, request_key, request_hash, priority, assigned_to, due_at, created_by),
+  UPDATE (status, priority, assigned_to, due_at, version) ON pos_complaint TO :"runtime_role";
+GRANT INSERT (id, branch_id, complaint_id, order_id, order_line_id, created_by) ON pos_complaint_line TO :"runtime_role";
+GRANT INSERT (id, branch_id, complaint_id, event_no, note, status, priority, assigned_to, due_at, created_by)
+  ON pos_complaint_event TO :"runtime_role";

@@ -257,6 +257,20 @@ export function describeMenuUndo(error: ApiError): string | null {
   return null;
 }
 
+/** Mahir 9.1 (mahir-9.1-complaints-reviews-contract.md 5): complaints and reviews. */
+const FEEDBACK: Record<string, string> = {
+  COMPLAINT_NOT_FOUND: 'Yeh shikayat nahi mili (shayad kisi aur branch ki hai).',
+  REVIEW_NOT_FOUND: 'Yeh review nahi mila (shayad kisi aur branch ka hai).',
+  COMPLAINT_NOTE_REQUIRED: 'Mansookh karne ya dobara kholne ke liye note likhein.',
+  COMPLAINT_NOTHING_TO_SAVE: 'Note likhein ya kuch badlein, phir save karein.',
+  COMPLAINT_ORDER_INVALID: 'Yeh order ya is ka item nahi mila. Order dobara chunein.',
+  REVIEW_ORDER_INVALID: 'Yeh order nahi mila. Order dobara chunein.',
+  COMPLAINT_ASSIGNEE_INVALID: 'Yeh shakhs ab shikayat ka zimmedar nahi ban sakta. Kisi aur ko chunein.',
+  COMPLAINT_CHANGED: 'Kisi aur ne abhi is shikayat par kaam kiya. "Dobara dekhein" dabayein, phir save karein.',
+  COMPLAINT_STATUS_INVALID: 'Is halat mein shikayat par yeh kaam nahi ho sakta. "Dobara dekhein" dabayein.',
+  REVIEW_ALREADY_COMPLAINT: 'Is review se shikayat pehle hi ban chuki hai.',
+};
+
 export function describePosError(error: unknown): string {
   if (!(error instanceof ApiError)) return 'Something went wrong.';
   const suffix = codeSuffix(error);
@@ -297,6 +311,12 @@ export function describePosError(error: unknown): string {
   if (draft) return `${draft} ${suffix}`;
   const undo = describeMenuUndo(error);
   if (undo) return `${undo} ${suffix}`;
+  if (error.code === 'COMPLAINT_EXPORT_TOO_LARGE' || error.code === 'REVIEW_EXPORT_TOO_LARGE') {
+    const max = typeof error.details?.max_rows === 'number' ? ` (zyada se zyada ${error.details.max_rows.toLocaleString('en-US')})` : '';
+    return `Aik file ke liye bohat zyada lines hain${max}. Din ya filter kam karein. ${suffix}`;
+  }
+  const feedback = FEEDBACK[error.code];
+  if (feedback) return `${feedback} ${suffix}`;
   const notFound = NOT_FOUND[error.code];
   if (notFound) return `${notFound} Reload the page. ${suffix}`;
   const duplicate = DUPLICATE[error.code];

@@ -140,7 +140,7 @@ const customerName = z.string().trim().min(1).max(60).refine(noRefused, refusedM
 /* Mahir parity 1.2 (mahir-1.2-customer-address-contract.md 4): the profile fields of a customer, all optional. */
 export const CUSTOMER_TYPES = ['INDIVIDUAL', 'BUSINESS'] as const;
 /** An optional phone: trimmed; empty or null -> null (clears the field on a PATCH). */
-const optionalPhone = z.string().trim().transform(value => (value === '' ? null : value)).pipe(phoneText.nullable()).nullable().optional();
+export const optionalPhone = z.string().trim().transform(value => (value === '' ? null : value)).pipe(phoneText.nullable()).nullable().optional();
 const optionalEmail = z.string().trim().transform(value => (value === '' ? null : value))
   .pipe(z.string().min(3).max(120).regex(/^[^@\s]+@[^@\s]+$/, 'email: one "@" and no spaces').refine(noRefused, refusedMessage('Email')).nullable())
   .nullable().optional();

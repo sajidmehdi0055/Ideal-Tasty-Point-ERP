@@ -19,6 +19,9 @@ const connectionString = process.env.TEST_DATABASE_URL!;
 if (!connectionString) throw new Error('TEST_DATABASE_URL is required for real PostgreSQL integration tests');
 const MIGRATION = '202612310410_identity_custom_roles';
 const EARLIER = readdirSync(resolve('migrations')).filter(name => name.endsWith('.sql') && name < MIGRATION).sort();
+/** Codes that later migrations add to the built-in roles (Mahir 9.1; Mahir 10.1: accounts.*): not part of what 7.1 must keep. */
+const LATER_CODES = new Set(['complaint.view', 'complaint.manage', 'review.view', 'review.manage']);
+const isLater = (code: string) => code.startsWith('accounts.') || LATER_CODES.has(code);
 const ROLES: Role[] = ['OWNER', 'MANAGER', 'STORE_KEEPER', 'KITCHEN', 'CASHIER', 'ACCOUNTANT', 'STATION', 'PURCHASER'];
 
 describe('upgrade to custom roles, re-run and Down (real PostgreSQL)', () => {
@@ -105,18 +108,18 @@ describe('upgrade to custom roles, re-run and Down (real PostgreSQL)', () => {
       const now: Record<string, string[]> = {};
       for (const [id, r] of users) {
         const grants = await repository.findPermissionGrants({ id, role: r, custom_role_id: null });
-        // Codes a later slice seeds are not this upgrade's (Mahir 10.1, migration 202612310500: accounts.* for Manager and Accountant).
-        now[id] = effectivePermissions(r, grants.rolePermissions, grants.overrides).filter(code => !code.startsWith('accounts.'));
+        // Codes a later slice seeds are not this upgrade's (Mahir 9.1 complaint.* and review.*; Mahir 10.1, migration 202612310500: accounts.*).
+        now[id] = effectivePermissions(r, grants.rolePermissions, grants.overrides).filter(code => !isLater(code));
       }
       // Mahir 4.6 (migration 202612310450, later than custom roles; contract 6, 8) seeds stock.adjust.request for Manager,
       // Store Keeper and Kitchen. Apart from that one code nobody's rights changed, and the new program gives exactly what
-      // the old formula gives on the stored rows. Codes of Mahir 10.1 (accounts.*) are left out on both sides, as above.
-      const noAccounts = (all: Record<string, string[]>) =>
-        Object.fromEntries(Object.entries(all).map(([id, codes]) => [id, codes.filter(code => !code.startsWith('accounts.'))]));
-      const withAdjustmentSeed = noAccounts(await oldRights());
+      // the old formula gives on the stored rows. Codes that later slices seed (isLater) are left out on both sides, as above.
+      const withoutLater = (all: Record<string, string[]>) =>
+        Object.fromEntries(Object.entries(all).map(([id, codes]) => [id, codes.filter(code => !isLater(code))]));
+      const withAdjustmentSeed = withoutLater(await oldRights());
       const apartFromIt = (all: Record<string, string[]>) =>
         Object.fromEntries(Object.entries(all).map(([id, codes]) => [id, codes.filter(code => code !== 'stock.adjust.request')]));
-      expect(apartFromIt(withAdjustmentSeed)).toEqual(apartFromIt(noAccounts(rights)));
+      expect(apartFromIt(withAdjustmentSeed)).toEqual(apartFromIt(withoutLater(rights)));
       const gained = [...users].filter(([id]) => withAdjustmentSeed[id]!.includes('stock.adjust.request') && !rights[id]!.includes('stock.adjust.request'));
       expect([...new Set(gained.map(([, r]) => r))].sort()).toEqual(['KITCHEN', 'MANAGER', 'STORE_KEEPER']);
       expect(now).toEqual(withAdjustmentSeed);

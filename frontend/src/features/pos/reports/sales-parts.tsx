@@ -304,7 +304,7 @@ export interface SheetColumn<T> {
   render: (row: T) => ReactNode;
 }
 /** A table of the design: the first column names the row, the total row is tinted. Wide ones scroll inside their card on a phone. */
-export function Sheet<T>({ label, columns, rows, rowKey, total, minWidth = '', printClass = '', onRow, isSubtotal }: {
+export function Sheet<T>({ label, columns, rows, rowKey, total, minWidth = '', printClass = '', onRow, isSubtotal, isSelected }: {
   label: string;
   columns: SheetColumn<T>[];
   rows: readonly T[];
@@ -318,6 +318,8 @@ export function Sheet<T>({ label, columns, rows, rowKey, total, minWidth = '', p
   onRow?: ((row: T) => void) | undefined;
   /** A subtotal row: tinted and bold. */
   isSubtotal?: (row: T) => boolean;
+  /** The row open beside the table (Mahir 9.1). */
+  isSelected?: ((row: T) => boolean) | undefined;
 }) {
   const align = (column: SheetColumn<T>) => (column.numeric ? 'text-right' : 'text-left');
   const cellOf = (row: T) => `border-b border-line px-2 py-[9px] print:px-1 print:py-[3px] ${isSubtotal?.(row) ? 'bg-canvas-muted font-extrabold' : 'font-medium'}`;
@@ -335,7 +337,7 @@ export function Sheet<T>({ label, columns, rows, rowKey, total, minWidth = '', p
         </thead>
         <tbody>
           {rows.map(row => (
-            <tr key={rowKey(row)} className={onRow ? 'cursor-pointer hover:bg-canvas-hover' : undefined} onClick={onRow ? () => onRow(row) : undefined}>
+            <tr key={rowKey(row)} className={isSelected?.(row) ? 'cursor-pointer bg-info-50' : onRow ? 'cursor-pointer hover:bg-canvas-hover' : undefined} onClick={onRow ? () => onRow(row) : undefined}>
               {columns.map((column, index) =>
                 index === 0 ? (
                   <th key={index} scope="row" className={`${cellOf(row)} text-left`}>
