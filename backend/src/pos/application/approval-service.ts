@@ -21,6 +21,8 @@ import {
 import { packCsv, registersCsv, zReportCsv } from '../domain/sales-report-csv.js';
 import { billsExportQuerySchema, billsQuerySchema, saleReportQuerySchema, type BillsReport, type SaleReport } from '../domain/sales-list.js';
 import { billsCsv, saleReportCsv } from '../domain/sales-list-csv.js';
+import { categoriesQuerySchema, itemsQuerySchema, type CategoriesReport, type ItemsReport } from '../domain/item-sales.js';
+import { categoriesCsv, itemsCsv } from '../domain/item-sales-csv.js';
 import { idSchema } from '../domain/schemas.js';
 import type { PosApprovalRepository } from '../persistence/pg-pos-approval-repository.js';
 import { seesCredit, viewOrder, viewReceipt, withCreditView } from './credit-view.js';
@@ -294,5 +296,23 @@ export class ApprovalService {
         { max_rows: CSV_EXPORT_MAX_ROWS });
     }
     return { filename: `bills-${report.from}-${report.to}.csv`, body: billsCsv(report) };
+  }
+
+  /* ---------- Mahir 8.3: Item sale, Category and department ---------- */
+  itemsReport(context: unknown, query: unknown): Promise<ItemsReport> {
+    const auth = requirePermission(context, 'pos.report.view');
+    return this.repository.itemsReport(itemsQuerySchema.parse(query ?? {}), auth);
+  }
+  categoriesReport(context: unknown, query: unknown): Promise<CategoriesReport> {
+    const auth = requirePermission(context, 'pos.report.view');
+    return this.repository.categoriesReport(categoriesQuerySchema.parse(query ?? {}), auth);
+  }
+  async itemsCsv(context: unknown, query: unknown): Promise<{ filename: string; body: string }> {
+    const report = await this.itemsReport(context, query);
+    return { filename: `items-by-${report.view.replace('_', '-')}-${report.from}-${report.to}.csv`, body: itemsCsv(report) };
+  }
+  async categoriesCsv(context: unknown, query: unknown): Promise<{ filename: string; body: string }> {
+    const report = await this.categoriesReport(context, query);
+    return { filename: `${report.view === 'day' ? `${report.group}-by-day` : `by-${report.view}`}-${report.from}-${report.to}.csv`, body: categoriesCsv(report) };
   }
 }

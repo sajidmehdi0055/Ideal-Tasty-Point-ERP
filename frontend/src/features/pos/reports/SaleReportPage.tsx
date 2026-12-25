@@ -10,14 +10,16 @@ import { downloadSaleCsv, getSaleReport } from './sales-api';
 import { amount, count, dayShort, isZero, monthText, spanText, wholeRupees } from './sales-format';
 import type { SaleAmount, SaleBy, SaleFilters, SaleLine, SaleReport } from './sales-list-types';
 import {
-  CARD, Card, Choice, Field, FIELD, Note, OrderTypeChoice, orderTypeOf, ReportGate, ReportHeader, Sheet, useBusinessToday, useDayRange, useReport, type SheetColumn,
+  Card, Choice, Field, FIELD, Note, OrderTypeChoice, orderTypeOf, ReportGate, ReportHeader, Sheet, useBusinessToday, useDayRange, useFilterAddress, useReport, ViewFilters,
+  type SheetColumn,
 } from './sales-parts';
 import { KIND_NAMES, taxInside } from './z-lines';
 
 /**
  * Sale report `/pos/reports/sales` (Mahir 8.2, docs/engineering/mahir-8.2-sale-report-contract.md; design
  * docs/design/mahir-8.2/Main, Month and Cashier): the sale by day, month, order type, shift or cashier, and the same
- * lines by order type. A day opens its bills, a month its days (`?by=day&from=&to=`). `pos.report.view`.
+ * lines by order type. A day opens its bills, a month its days (`?by=day&from=&to=`). The address follows the filters
+ * (Mahir 8.3, contract 1.4). `pos.report.view`.
  */
 export function SaleReportPage() {
   // A month's link leads to this same page: every navigation starts it afresh from its address.
@@ -41,11 +43,15 @@ function SaleReportScreen({ search }: { search: string }) {
   const asked = useMemo(() => new URLSearchParams(search), [search]);
   const [by, setBy] = useState<SaleBy>(BY_OPTIONS.find(option => option.value === asked.get('by'))?.value ?? 'day');
   const [orderType, setOrderType] = useState<OrderType | ''>(orderTypeOf(asked.get('order_type')));
+  // The days or, by month, the months the address asks for; the other range opens on its own period.
   const [from, to] = [asked.get('from'), asked.get('to')];
-  const range = useDayRange(from && to ? { from, to } : 'THIS_WEEK');
-  const months = useMonthRange();
+  const askedRange = from && to ? { from, to } : null;
+  const askedMonths = asked.get('by') === 'month';
+  const range = useDayRange(askedRange && !askedMonths ? askedRange : 'THIS_WEEK');
+  const months = useMonthRange(askedMonths && askedRange && [askedRange.from, askedRange.to].every(isMonth) ? askedRange : null);
   const { days: period, error, fields } = by === 'month' ? months : range;
   const filters: SaleFilters | null = period ? { by, ...period, order_type: orderType || undefined } : null;
+  const filtersChanged = useFilterAddress(filters && { ...filters });
   const { load, retry } = useReport<SaleReport>(filters ? JSON.stringify(filters) : null, () => getSaleReport(filters!));
   const report = load.status === 'live' ? load.report : null;
   const empty = report !== null && report.total.days === 0;
@@ -59,37 +65,10 @@ function SaleReportScreen({ search }: { search: string }) {
         download={() => downloadSaleCsv(filters!)}
         print={{ about: `${about}${report?.order_type ? ` · Order type: ${ORDER_TYPE_LABELS[report.order_type]}` : ''}`, body: report ? <SaleBody report={report} link={false} /> : null }}
       />
-      <section aria-label="Filters" className={`${CARD} flex flex-col gap-3.5`}>
-        <div role="group" aria-label="Hisaab kis se" className="flex flex-wrap items-center gap-1.5">
-          <span className="pr-2 font-bold">Hisaab kis se:</span>
-          {BY_OPTIONS.map(option => (
-            <button
-              key={option.value}
-              type="button"
-              aria-pressed={by === option.value}
-              onClick={() => {
-                setBy(option.value);
-                // The choice is kept in the address, so that Back from a month's days returns to "Mahina".
-                const address = new URLSearchParams(window.location.search);
-                address.set('by', option.value);
-                window.history.replaceState(window.history.state, '', `${window.location.pathname}?${address.toString()}`);
-              }}
-              className={`h-11 rounded-control px-[18px] font-bold outline-none focus-visible:ring-2 focus-visible:ring-primary-500 ${by === option.value ? 'bg-primary-600 text-white' : 'border border-line bg-canvas-muted text-ink-secondary hover:bg-canvas-hover'}`}
-            >
-              {option.label}
-            </button>
-          ))}
-        </div>
-        <div className="flex flex-wrap items-end gap-3">
-          {fields}
-          <OrderTypeChoice value={orderType} onChange={setOrderType} />
-        </div>
-        {error ? (
-          <p role="alert" className="text-[13px] font-medium text-danger-700">
-            {error}
-          </p>
-        ) : null}
-      </section>
+      <ViewFilters label="Hisaab kis se" view={by} options={BY_OPTIONS} onView={setBy} onChange={filtersChanged} error={error}>
+        {fields}
+        <OrderTypeChoice value={orderType} onChange={setOrderType} />
+      </ViewFilters>
       {error ? null : load.status === 'loading' ? (
         <LoadingState label="Sale ka hisaab ban raha hai…" rows={7} />
       ) : load.status === 'error' ? (
@@ -120,16 +99,19 @@ const monthBack = (month: string, back: number) => {
 /** The last day of a month. */
 const lastDay = (month: string) => addDays(`${monthBack(month, -1)}-01`, -1);
 
-function useMonthRange() {
+const isMonth = (text: string) => /^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(text);
+
+/** `start`: the months the address asks for. */
+function useMonthRange(start: { from: string; to: string } | null) {
   const current = useBusinessToday()?.slice(0, 7) ?? null;
-  const [period, setPeriod] = useState('LAST_6');
-  const [custom, setCustom] = useState({ from: '', to: '' });
+  const [period, setPeriod] = useState(start ? 'CUSTOM' : 'LAST_6');
+  const [custom, setCustom] = useState(start ?? { from: '', to: '' });
   const chosen =
     period === 'CUSTOM' ? custom : current === null ? null : { from: period === 'THIS_YEAR' ? `${current.slice(0, 4)}-01` : monthBack(current, period === 'LAST_6' ? 5 : 11), to: current };
   const { from = '', to = '' } = chosen ?? {};
   let error: string | undefined;
   if (chosen && period === 'CUSTOM') {
-    if (![from, to].every(month => /^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(month))) error = 'Dono mahine chunein.';
+    if (![from, to].every(isMonth)) error = 'Dono mahine chunein.';
     else if (from > to) error = 'Pehla mahina aakhri mahine ke baad nahi ho sakta.';
     else if (monthNumber(to) - monthNumber(from) >= MAX_MONTHS) error = `Zyada se zyada ${MAX_MONTHS} mahine.`;
   }

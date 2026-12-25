@@ -27,11 +27,11 @@ const READ_ONLY = 'BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY';
 export const read = <T>(pool: Pool, work: (client: PoolClient) => Promise<T>) => inTransaction(pool, READ_ONLY, work, 'Read and rollback failed', true);
 
 export const T_DAYS = `t AS (SELECT d.id, COALESCE(d.closed_at, clock_timestamp()) AS at FROM pos_business_day d WHERE d.branch_id = $1 AND d.id = ANY($2::uuid[]))`;
-/** The orders of the report: all of the days, or the ones whose bill was paid in the chosen shifts (D-3). */
-const O_ORDERS = `o AS (
-  SELECT o.id, t.at FROM t JOIN pos_order o ON o.business_day_id = t.id WHERE $3::uuid[] IS NULL
+/** The orders of the report: all of the days, or the ones whose bill was paid in the chosen shifts (D-3); `day_id` = the day they count in. */
+export const O_ORDERS = `o AS (
+  SELECT o.id, t.at, t.id AS day_id FROM t JOIN pos_order o ON o.business_day_id = t.id WHERE $3::uuid[] IS NULL
   UNION ALL
-  SELECT b.order_id, t.at FROM t JOIN pos_bill b ON b.business_day_id = t.id AND b.paid_at <= t.at WHERE b.shift_id = ANY($3::uuid[]))`;
+  SELECT b.order_id, t.at, t.id FROM t JOIN pos_bill b ON b.business_day_id = t.id AND b.paid_at <= t.at WHERE b.shift_id = ANY($3::uuid[]))`;
 
 export const SHIFT_SALES_SQL = `WITH ${T_DAYS}
 SELECT b.shift_id, o.order_type, count(*) AS orders, sum(b.subtotal) AS gross_items, sum(b.cancelled_total) AS cancelled, sum(b.discount_total) AS discounts,
@@ -91,17 +91,23 @@ SELECT whole, count(DISTINCT order_id) AS orders, COALESCE(sum(amount) FILTER (W
 FROM c GROUP BY whole`;
 
 /**
- * D-6: the department stored on the line at the sale; net of the cancellations before payment. Deals are one row: the
- * deal's price and what its parts add to it (an option's extra amount, add-ons; Mahir 3.2, 3.3), counted as deals.
+ * D-6: the lines of the orders `o` as they count in a report of what was sold (Mahir 8.1, 8.3): the department stored
+ * on the line at the sale; net of the cancellations before payment. A deal has no department; its price and what its
+ * parts add to it (an option's extra amount, add-ons; Mahir 3.2, 3.3) are the deal's, counted as deals (`counted`: a
+ * part is none). `quantity` is the line's own, for its add-ons.
  */
-const DEPARTMENTS_SQL = `WITH ${T_DAYS}, ${O_ORDERS},
-cq AS (SELECT cl.line_id, sum(cl.quantity) AS quantity, sum(cl.amount) AS amount
+export const NET_LINES = `cq AS (SELECT cl.line_id, sum(cl.quantity) AS quantity, sum(cl.amount) AS amount
        FROM o JOIN pos_cancellation c ON c.order_id = o.id AND c.refund_id IS NULL AND c.created_at <= o.at
        JOIN pos_cancellation_line cl ON cl.cancellation_id = c.id GROUP BY cl.line_id),
-s AS (SELECT CASE WHEN l.line_kind = 'ITEM' THEN l.department_id END AS department_id,
-             sum(CASE WHEN l.line_kind = 'DEAL_PART' THEN 0 ELSE l.quantity - COALESCE(cq.quantity, 0) END) AS quantity,
-             sum(l.line_total - COALESCE(cq.amount, 0)) AS amount
-      FROM o JOIN pos_order_line l ON l.order_id = o.id LEFT JOIN cq ON cq.line_id = l.id GROUP BY 1)
+nl AS (SELECT l.id, l.order_id, o.day_id, l.parent_line_id, l.menu_item_id, l.menu_item_size_id, CASE WHEN l.line_kind = 'ITEM' THEN l.department_id END AS department_id,
+              CASE WHEN l.line_kind = 'DEAL_PART' THEN 0 ELSE l.quantity - COALESCE(cq.quantity, 0) END AS counted,
+              l.quantity - COALESCE(cq.quantity, 0) AS quantity, l.line_total - COALESCE(cq.amount, 0) AS amount
+       FROM o JOIN pos_order_line l ON l.order_id = o.id LEFT JOIN cq ON cq.line_id = l.id)`;
+
+/** D-6: the departments, deals as one row. */
+const DEPARTMENTS_SQL = `WITH ${T_DAYS}, ${O_ORDERS},
+${NET_LINES},
+s AS (SELECT department_id, sum(counted) AS quantity, sum(amount) AS amount FROM nl GROUP BY 1)
 SELECT s.department_id, d.name, s.quantity, s.amount FROM s LEFT JOIN pos_department d ON d.id = s.department_id
 WHERE s.quantity <> 0 OR s.amount <> 0 ORDER BY s.department_id IS NULL, s.amount DESC, lower(d.name), s.department_id`;
 

@@ -42,7 +42,7 @@ export const RANGE_SALES_CHANGES: readonly (readonly [string, string])[] = [
 export const RANGE_SALES_SQL = RANGE_SALES_CHANGES.reduce((text, [from, to]) => swap(text, from, to), REPORT_SQL.R1_sales as string);
 
 /** For this transaction only: over a year of orders compiling (JIT) costs more than it saves, sorts stay in memory, and the plan is made for the days asked. */
-const MANY_ORDERS = `SET LOCAL jit = off; SET LOCAL work_mem = '64MB'; SET LOCAL plan_cache_mode = force_custom_plan`;
+export const MANY_ORDERS = `SET LOCAL jit = off; SET LOCAL work_mem = '64MB'; SET LOCAL plan_cache_mode = force_custom_plan`;
 
 /** Where the unpaid money is (8.1 D-4): for every group of days ($3 = the group, $4 = its day) and order type. */
 const GROUP_UNPAID_SQL = unpaidSql('SELECT v.grp, t.id, t.at FROM unnest($3::text[], $4::uuid[]) AS v (grp, id) JOIN t ON t.id = v.id', 'x.grp, x.order_type, x.kind');
@@ -87,7 +87,7 @@ const line = (head: Head, x: Figures): SaleLine => ({
 /** Every cashier once, by name. */
 const cashiersOf = (shifts: readonly { cashier_id: string; cashier_name: string }[]) =>
   [...new Map(shifts.map(x => [x.cashier_id, x.cashier_name]))].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
-const dates = (days: readonly ReportDay[]) => new Set(days.map(x => x.business_date)).size;
+export const dates = (days: readonly ReportDay[]) => new Set(days.map(x => x.business_date)).size;
 
 /** GET /api/pos/reports/sales. */
 export async function saleReport(pool: Pool, auth: AuthContext, query: SaleReportQuery): Promise<SaleReport> {

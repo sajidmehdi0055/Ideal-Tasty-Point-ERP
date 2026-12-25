@@ -110,3 +110,39 @@ Kept from 8.1 (PKQ-179): business day; `pos.report.view`; a cashier's or shift's
 - Invoice wise: type / table, ids, token, order and payment time, waiter, customer, payment type, bill, discount (amount, %, by whom), tax, service and delivery charges, total; filters also by customer, shift, payment status, FBR, ready / served, address, token.
 
 Ours covers the money columns of all of them. Left out on purpose: profit % (needs recipe cost: 8.7), service charges (none here), the kind-of-date choice (business day, PKQ-179), customer and address (no customer right for report readers), FBR (Phase 11). Candidates for a later small slice: shift filter, waiter and "discount by" in Bill wise.
+
+# Slice 8.3 — Items, sizes, categories and departments
+
+Written 2026-12-24. Status: screen list and design (Design artifact "Phase 8.3: Item, category aur department ki sale design", https://claude.ai/artifact/Pfid2aYmkP2UUnG7zKDcPT). **Design approved by the owner 2026-12-25 (PKQ-226).** Source: read-only look at Mahir on 2026-12-24 (Item & Product Sales; Category & Department Sales).
+
+| Mahir | Ours in 8.3 |
+|---|---|
+| Item & Product Sales, views: item wise, variant wise, variant summary, product wise | Item sale: "Item aur size" and "Sirf item", grouped by category, with quantity, share, average price, Rs, share |
+| Order type wise variant / product | Item sale: "Order type ke hisaab se" (quantity per order type; categories by order type in Rs) |
+| Day wise product sale | Item sale: "Din ke hisaab se" |
+| Waiter wise product | Left to 8.5 (waiter reports) |
+| Groupings by shift, size totals by category / department | Left out for now; size shows as its own column |
+| Cards: quantity sold, item sales, most sold, top category | Same four, with "earned most" beside "sold most" |
+| Category & Department Sales: category summary, category detail | Category aur department: "Category" (top items under each name; a category opens its items) |
+| Department summary, department detail | "Department"; a department opens its items through the Item sale filter |
+| Order type mix | Covered by the order type table of Item sale |
+| By day | "Din ke hisaab se": departments or categories per day, Rs and quantity |
+| By branch | Left out: one branch |
+| Columns: quantity, % of quantity, orders, per order, amount, % of amount, before tax | Same; "before tax" left out while tax is off (shown when a tax is set: contract) |
+| Filters: dates, order type, categories; Excel, PDF, print, thermal print | Range of business days (31 at most), order type, department, category, item name; CSV, Print / PDF |
+
+Kept from 8.1 / 8.2: business day; `pos.report.view`; Rs is the items' value net of cancellations, before order discounts and delivery, so the totals equal "Items" of the Z-report and the Sale report; deals are one line and their parts are not counted again; department is the one stored on the line at the sale.
+
+## Owner questions for 8.3 (answered 2026-12-25, PKQ-226)
+
+Answers: Q-1 today's category, with a note on the screen; Q-2 add-ons as their own lines; Q-3 yes.
+
+- **Q-1** Category of a sold item: the order line stores the department but not the category, so the report can only use the item's category of today; an item moved to another category later takes its old sales with it. OK for now (recommended), or store the category at the sale from now on (a migration: Architect; old sales keep today's category)?
+- **Q-2** Add-ons: counted inside their item's Rs (recommended, as the bill prints them), or as lines of their own as Mahir does?
+- **Q-3** Is the design OK to start the code?
+
+## Points the contract must settle
+
+1. One source: quantities and values come from the day report's item statement (`R4_items`) rules; totals equal 8.1's department table and 8.2's "Items" for every range and filter.
+2. "Orders" of a category or department counts an order once per row, so the rows add up to more than the total; the page says so.
+3. Speed over 31 days is measured (ADR-0021).

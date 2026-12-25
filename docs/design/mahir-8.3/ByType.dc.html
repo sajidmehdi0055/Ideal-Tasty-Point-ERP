@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="ur-Latn">
+<head>
+<meta charset="utf-8">
+<title>Item sale: order type</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#3346d3}a:hover{color:#2a3bb8}
+button,select,input{font-family:inherit}
+.t{width:100%;border-collapse:separate;border-spacing:0;overflow:clip;font-size:14px;font-variant-numeric:tabular-nums}
+.t th,.t td{padding:9px 8px;text-align:left;border-bottom:1px solid #e6e9f0;font-weight:500}
+.t thead th{font-size:12.5px;font-weight:700;color:#475569;background:#fafbfd}
+.t .n{text-align:right}
+.t .k th,.t .k td{font-weight:800;background:#f4f6fb}
+.t tfoot th,.t tfoot td{font-weight:800;background:#eef2ff;border-bottom:0}
+.c{background:#fff;border:1px solid #e6e9f0;border-radius:12px;padding:16px 18px;box-sizing:border-box;min-width:0}
+.c h2{margin:0 0 10px;font-size:16px;font-weight:800}
+.f{display:flex;flex-direction:column;gap:4px;font-size:12.5px;font-weight:600;color:#475569}
+.f select,.f input{height:44px;min-width:170px;box-sizing:border-box;border:1px solid #cfd5e0;border-radius:8px;background:#fff;padding:0 10px;font-size:14px;color:#0f172a}
+.b{height:44px;padding:0 14px;border:1px solid #cfd5e0;border-radius:8px;background:#fff;font-weight:700;font-size:14px;color:#0f172a}
+.g{display:inline-flex;align-items:center;height:44px;padding:0 18px;border-radius:8px;font-weight:700;color:#475569;text-decoration:none}
+</style>
+</helmet>
+<div style="min-height:1990px;box-sizing:border-box;display:flex;flex-wrap:wrap;font-family:Manrope,system-ui,sans-serif;background:#f6f7fb;color:#0f172a;font-size:14px">
+<nav style="flex:1 0 210px;max-width:100%;background:#fff;border-right:1px solid #e6e9f0;padding:20px 12px;box-sizing:border-box;display:flex;flex-direction:column;gap:4px">
+<div style="font-weight:800;font-size:16px;padding:0 10px 14px">Ideal Tasty Point</div>
+<div style="font-size:12px;font-weight:700;color:#5f6b7e;padding:8px 10px 4px">Sales reports</div>
+<div style="padding:12px 10px;color:#475569;font-weight:600">Z-report</div>
+<div style="padding:12px 10px;color:#475569;font-weight:600">Sale report</div>
+<div style="padding:12px 10px;color:#475569;font-weight:600">Bill wise</div>
+<a href="Main.dc.html" style="padding:12px 10px;border-radius:8px;background:#eef2ff;color:#3346d3;font-weight:700;text-decoration:none">Item sale</a>
+<a href="Category.dc.html" style="padding:12px 10px;border-radius:8px;color:#475569;font-weight:600;text-decoration:none">Category aur department</a>
+<div style="padding:12px 10px;color:#475569;font-weight:600">Day report</div>
+</nav>
+<main style="flex:999 1 560px;min-width:0;padding:22px 26px;box-sizing:border-box;display:flex;flex-direction:column;gap:16px">
+<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between">
+<div><h1 style="margin:0;font-size:24px;font-weight:800">Item sale</h1><div style="color:#475569;margin-top:4px">Sun 20 Dec 2026 · 1 din · 200 orders</div></div>
+<div style="display:flex;flex-wrap:wrap;gap:8px"><button class="b">Print / PDF</button><button class="b">CSV (Excel)</button></div>
+</div>
+<div class="c" style="display:flex;flex-direction:column;gap:14px">
+<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center"><span style="font-weight:700;padding-right:8px">Kaise dekhna hai:</span>
+<a class="g" href="Main.dc.html" style="background:#f1f3f8">Item aur size</a><button class="g" style="border:0;font-size:14px;background:#f1f3f8">Sirf item</button><a class="g" href="ByType.dc.html" style="background:#3346d3;color:#fff">Order type ke hisaab se</a><button class="g" style="border:0;font-size:14px;background:#f1f3f8">Din ke hisaab se</button></div>
+<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end">
+<label class="f">Muddat<select><option>Kal</option><option>Aaj (ab tak)</option><option>Is hafte</option><option>Is mahine</option><option>Khud chunein</option></select></label>
+<label class="f">Din se<input type="date" value="2026-12-20"></label>
+<label class="f">Din tak<input type="date" value="2026-12-20"></label>
+<label class="f">Order type<select><option>Sab</option><option>Dine-in</option><option>Takeaway</option><option>Delivery</option><option>Market Delivery</option><option>Car Service</option></select></label>
+<label class="f">Department<select><option>Sab</option><option>Pizza</option><option>Fast food</option><option>Biryani</option><option>Juice bar</option><option>Cold drinks</option></select></label>
+<label class="f">Category<select><option>Sab</option><option>Pizza special</option><option>Pizza regular</option><option>Shawarma</option><option>Burgers</option><option>Biryani</option><option>Juice bar</option><option>Cold drinks</option><option>Deals</option></select></label>
+<label class="f">Item ka naam<input type="text" placeholder="maslan zinger"></label>
+</div>
+</div>
+<div class="c" style="overflow-x:auto"><h2>Har item kis order type mein kitna bika (tadaad)</h2>
+<table class="t" style="min-width:900px">
+<thead><tr><th scope="col" style="width:24%">Item</th><th scope="col" style="width:11%">Size</th><th scope="col" class="n" style="width:9%">Dine-in</th><th scope="col" class="n" style="width:10%">Takeaway</th><th scope="col" class="n" style="width:9%">Delivery</th><th scope="col" class="n" style="width:12%">Market Delivery</th><th scope="col" class="n" style="width:9%">Car Service</th><th scope="col" class="n" style="width:8%">Kul tadaad</th><th scope="col" class="n" style="width:8%">Rs</th></tr></thead>
+<tbody>
+<tr class="k"><th scope="row">Pizza special</th><td><br></td><td class="n">8</td><td class="n">10</td><td class="n">20</td><td class="n">2</td><td class="n">0</td><td class="n" style="font-weight:800">40</td><td class="n">63,400</td></tr>
+<tr><th scope="row">Kabab stuff pizza</th><td>Large</td><td class="n">3</td><td class="n">4</td><td class="n">6</td><td class="n">1</td><td class="n">0</td><td class="n" style="font-weight:800">14</td><td class="n">25,200</td></tr>
+<tr><th scope="row">Kabab stuff pizza</th><td>Medium</td><td class="n">3</td><td class="n">4</td><td class="n">8</td><td class="n">1</td><td class="n">0</td><td class="n" style="font-weight:800">16</td><td class="n">19,200</td></tr>
+<tr><th scope="row">Ideal special pizza</th><td>Large</td><td class="n">2</td><td class="n">2</td><td class="n">6</td><td class="n">0</td><td class="n">0</td><td class="n" style="font-weight:800">10</td><td class="n">19,000</td></tr>
+<tr class="k"><th scope="row">Pizza regular</th><td><br></td><td class="n">5</td><td class="n">6</td><td class="n">12</td><td class="n">1</td><td class="n">0</td><td class="n" style="font-weight:800">24</td><td class="n">16,600</td></tr>
+<tr><th scope="row">Fajita pizza</th><td>Medium</td><td class="n">3</td><td class="n">4</td><td class="n">6</td><td class="n">1</td><td class="n">0</td><td class="n" style="font-weight:800">14</td><td class="n">11,200</td></tr>
+<tr><th scope="row">Chicken tikka pizza</th><td>Small</td><td class="n">2</td><td class="n">2</td><td class="n">6</td><td class="n">0</td><td class="n">0</td><td class="n" style="font-weight:800">10</td><td class="n">5,400</td></tr>
+<tr class="k"><th scope="row">Shawarma</th><td><br></td><td class="n">32</td><td class="n">40</td><td class="n">80</td><td class="n">8</td><td class="n">0</td><td class="n" style="font-weight:800">160</td><td class="n">36,000</td></tr>
+<tr><th scope="row">Chicken shawarma</th><td>—</td><td class="n">24</td><td class="n">30</td><td class="n">60</td><td class="n">6</td><td class="n">0</td><td class="n" style="font-weight:800">120</td><td class="n">24,000</td></tr>
+<tr><th scope="row">Zinger shawarma</th><td>—</td><td class="n">8</td><td class="n">10</td><td class="n">20</td><td class="n">2</td><td class="n">0</td><td class="n" style="font-weight:800">40</td><td class="n">12,000</td></tr>
+<tr class="k"><th scope="row">Burgers</th><td><br></td><td class="n">16</td><td class="n">20</td><td class="n">40</td><td class="n">4</td><td class="n">0</td><td class="n" style="font-weight:800">80</td><td class="n">24,000</td></tr>
+<tr><th scope="row">Zinger burger</th><td>—</td><td class="n">10</td><td class="n">12</td><td class="n">26</td><td class="n">2</td><td class="n">0</td><td class="n" style="font-weight:800">50</td><td class="n">18,000</td></tr>
+<tr><th scope="row">Chicken burger</th><td>—</td><td class="n">6</td><td class="n">8</td><td class="n">14</td><td class="n">2</td><td class="n">0</td><td class="n" style="font-weight:800">30</td><td class="n">6,000</td></tr>
+<tr class="k"><th scope="row">Biryani</th><td><br></td><td class="n">22</td><td class="n">27</td><td class="n">56</td><td class="n">5</td><td class="n">0</td><td class="n" style="font-weight:800">110</td><td class="n">30,000</td></tr>
+<tr><th scope="row">Special biryani</th><td>Half</td><td class="n">18</td><td class="n">22</td><td class="n">46</td><td class="n">4</td><td class="n">0</td><td class="n" style="font-weight:800">90</td><td class="n">22,500</td></tr>
+<tr><th scope="row">Special biryani</th><td>Full</td><td class="n">4</td><td class="n">5</td><td class="n">10</td><td class="n">1</td><td class="n">0</td><td class="n" style="font-weight:800">20</td><td class="n">7,500</td></tr>
+<tr class="k"><th scope="row">Juice bar</th><td><br></td><td class="n">16</td><td class="n">20</td><td class="n">40</td><td class="n">4</td><td class="n">0</td><td class="n" style="font-weight:800">80</td><td class="n">14,000</td></tr>
+<tr><th scope="row">Mango shake</th><td>—</td><td class="n">10</td><td class="n">12</td><td class="n">26</td><td class="n">2</td><td class="n">0</td><td class="n" style="font-weight:800">50</td><td class="n">8,000</td></tr>
+<tr><th scope="row">Fruit chaat</th><td>—</td><td class="n">6</td><td class="n">8</td><td class="n">14</td><td class="n">2</td><td class="n">0</td><td class="n" style="font-weight:800">30</td><td class="n">6,000</td></tr>
+<tr class="k"><th scope="row">Cold drinks</th><td><br></td><td class="n">19</td><td class="n">24</td><td class="n">48</td><td class="n">5</td><td class="n">0</td><td class="n" style="font-weight:800">96</td><td class="n">9,300</td></tr>
+<tr><th scope="row">Coke</th><td>500 ml</td><td class="n">9</td><td class="n">11</td><td class="n">23</td><td class="n">2</td><td class="n">0</td><td class="n" style="font-weight:800">45</td><td class="n">4,500</td></tr>
+<tr><th scope="row">Coke</th><td>1.5 litre</td><td class="n">3</td><td class="n">4</td><td class="n">7</td><td class="n">1</td><td class="n">0</td><td class="n" style="font-weight:800">15</td><td class="n">3,000</td></tr>
+<tr><th scope="row">Coke</th><td>Regular</td><td class="n">7</td><td class="n">9</td><td class="n">18</td><td class="n">2</td><td class="n">0</td><td class="n" style="font-weight:800">36</td><td class="n">1,800</td></tr>
+<tr class="k"><th scope="row">Deals</th><td><br></td><td class="n">1</td><td class="n">1</td><td class="n">3</td><td class="n">0</td><td class="n">0</td><td class="n" style="font-weight:800">5</td><td class="n">5,000</td></tr>
+<tr><th scope="row">Family pizza feast</th><td>Deal</td><td class="n">0</td><td class="n">0</td><td class="n">2</td><td class="n">0</td><td class="n">0</td><td class="n" style="font-weight:800">2</td><td class="n">3,200</td></tr>
+<tr><th scope="row">Burger duo</th><td>Deal</td><td class="n">1</td><td class="n">1</td><td class="n">1</td><td class="n">0</td><td class="n">0</td><td class="n" style="font-weight:800">3</td><td class="n">1,800</td></tr>
+</tbody>
+<tfoot><tr><th scope="row">Total</th><td><br></td><td class="n">119</td><td class="n">148</td><td class="n">299</td><td class="n">29</td><td class="n">0</td><td class="n">595</td><td class="n">198,300</td></tr></tfoot>
+</table></div>
+<div class="c" style="overflow-x:auto"><h2>Category, order type ke hisaab se (Rs)</h2>
+<table class="t" style="min-width:760px">
+<thead><tr><th scope="col" style="width:22%">Category</th><th scope="col" class="n" style="width:13%">Dine-in</th><th scope="col" class="n" style="width:13%">Takeaway</th><th scope="col" class="n" style="width:13%">Delivery</th><th scope="col" class="n" style="width:14%">Market Delivery</th><th scope="col" class="n" style="width:11%">Car Service</th><th scope="col" class="n" style="width:14%">Rs</th></tr></thead>
+<tbody>
+<tr><th scope="row">Pizza special</th><td class="n">15,200</td><td class="n">13,600</td><td class="n">31,100</td><td class="n">3,500</td><td class="n">0</td><td class="n">63,400</td></tr>
+<tr><th scope="row">Pizza regular</th><td class="n">4,000</td><td class="n">3,600</td><td class="n">8,100</td><td class="n">900</td><td class="n">0</td><td class="n">16,600</td></tr>
+<tr><th scope="row">Shawarma</th><td class="n">8,600</td><td class="n">7,700</td><td class="n">17,700</td><td class="n">2,000</td><td class="n">0</td><td class="n">36,000</td></tr>
+<tr><th scope="row">Burgers</th><td class="n">5,800</td><td class="n">5,200</td><td class="n">11,700</td><td class="n">1,300</td><td class="n">0</td><td class="n">24,000</td></tr>
+<tr><th scope="row">Biryani</th><td class="n">7,200</td><td class="n">6,400</td><td class="n">14,800</td><td class="n">1,600</td><td class="n">0</td><td class="n">30,000</td></tr>
+<tr><th scope="row">Juice bar</th><td class="n">3,400</td><td class="n">3,000</td><td class="n">6,800</td><td class="n">800</td><td class="n">0</td><td class="n">14,000</td></tr>
+<tr><th scope="row">Cold drinks</th><td class="n">2,200</td><td class="n">2,000</td><td class="n">4,600</td><td class="n">500</td><td class="n">0</td><td class="n">9,300</td></tr>
+<tr><th scope="row">Deals</th><td class="n">1,600</td><td class="n">1,000</td><td class="n">2,000</td><td class="n">400</td><td class="n">0</td><td class="n">5,000</td></tr>
+</tbody>
+<tfoot><tr><th scope="row">Total</th><td class="n">48,000</td><td class="n">42,500</td><td class="n">96,800</td><td class="n">11,000</td><td class="n">0</td><td class="n">198,300</td></tr></tfoot>
+</table>
+<p style="margin:10px 0 0;color:#475569;line-height:1.5">Yeh totals Z-report ke order type wale "Items" ke barabar hain.</p></div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1990}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>
