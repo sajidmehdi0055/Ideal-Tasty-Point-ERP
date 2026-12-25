@@ -296,4 +296,4 @@ Independent review 2026-12-25 (documents only, one reviewer): FAIL on 85cf298a (
 
 **Defect on main today, proved by the reviewer on a throw-away database, not fixed here:** when a refund takes back a whole line that had its own line discount, the discount section of the day report (`pos_order_discount_total` / `counted_amount`) drops that discount, also for a closed day (example: 726 became 486). Bills, the sales section and the Z-report stay right. Cause: `pos_line_cancelled_quantity` also counts the cancellations of a refund. The fix needs a migration (function re-created) and belongs to 9.5a1 or an own small fix before it; it touches money: two reviewers.
 
-**Owner, 2026-12-25 10:29:** design OK, push allowed ("ok kr do"). PKQ-238 to PKQ-247 are still open; no code before they are answered.
+**Owner, 2026-12-25 10:29:** design OK, push allowed ("ok kr do"). PKQ-247 was answered the same day (built after the store trial); PKQ-238 to PKQ-246 are still open; no code before they are answered.
