@@ -90,6 +90,8 @@ import { registerSaleReportRoutes } from './inventory/api/sale-report-routes.js'
 import { SaleReportService } from './inventory/application/sale-report-service.js';
 import { registerStockReportRoutes } from './inventory/api/stock-report-routes.js';
 import { StockReportService } from './inventory/application/stock-report-service.js';
+import { registerIssuanceRoutes } from './inventory/api/issuance-routes.js';
+import { IssuanceService } from './inventory/application/issuance-service.js';
 import { registerIdentity, type IdentityOptions } from './identity/api/register-identity.js';
 import type { ImportRepository } from './data-import/application/import-repository.js';
 import { ImportService } from './data-import/application/import-service.js';
@@ -350,6 +352,9 @@ export function buildApp(options: AppOptions) {
     registerRepeatOrderRoutes(app, new RepeatOrderService(options.repeatOrderRepository), authProvider);
   }
   registerStockTransferRoutes(app, services.stockTransfers, authProvider);
+  // Mahir 4.5 (mahir-4.5-issuance-contract.md 4.3 – 4.5): Department ka stock, Mera stock, station categories; on the shared pool
+  // of the notifications module (the same pool as every Inventory repository). Without it the permission checks still answer.
+  registerIssuanceRoutes(app, new IssuanceService(options.notifications?.pool), authProvider);
   if (options.requisitionRepository) {
     registerRequisitionRoutes(app, new RequisitionService(options.requisitionRepository), authProvider);
   }

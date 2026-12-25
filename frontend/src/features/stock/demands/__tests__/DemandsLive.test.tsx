@@ -130,12 +130,12 @@ describe('Demand detail — live (live-data-events L1)', () => {
       transfers: [{ id: 'trf-9', transfer_number: 'TRF-000009', status: 'SENT', from_location_id: 'a', from_location_name: 'Main Store', to_location_id: 'b', to_location_name: 'Upper Kitchen', created_at: DEMAND.created_at }],
     });
     const section = await screen.findByRole('region', { name: 'Transfers from this demand' });
-    expect(within(section).getByText('In transit')).toBeInTheDocument();
+    expect(within(section).getByText('Raste mein')).toBeInTheDocument();
     event('TRANSFER', 'trf-9', '90', { status: 'RECEIVED' });
-    expect(within(section).getByText('Received')).toBeInTheDocument();
+    expect(within(section).getByText('Mil gaya')).toBeInTheDocument();
     event('TRANSFER', 'trf-9', '89', { status: 'CANCELLED' });
     event('TRANSFER', 'trf-other', '91', { status: 'CANCELLED' });
-    expect(within(section).getByText('Received')).toBeInTheDocument();
+    expect(within(section).getByText('Mil gaya')).toBeInTheDocument();
     expect(api.getDemand).toHaveBeenCalledTimes(1);
   });
 });

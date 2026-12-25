@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="ur-Latn">
+<head>
+<meta charset="utf-8">
+<title>POS setup</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#3346d3}a:hover{color:#2a3bb8}
+[data-theme=light]{--app:#f6f7fb;--surf:#fff;--sunk:#fafbfd;--ink:#0f172a;--ink2:#475569;--mut:#5f6b7e;--line:#e6e9f0;--line2:#cfd5e0;--act:#3346d3;--actbg:#eef2ff;--acttx:#3346d3;--okbg:#e3f6ec;--ok:#0b7a4b;--wbg:#fff2dc;--w:#8f5200;--dbg:#fde8e8;--d:#b3232a}
+[data-theme=dark]{--app:#0d1017;--surf:#151a24;--sunk:#121721;--ink:#e7eaf2;--ink2:#b4bccb;--mut:#98a2b5;--line:#252c3a;--line2:#343c4d;--act:#5566f0;--actbg:#1e2547;--acttx:#aab6ff;--okbg:#12332a;--ok:#5fd3a1;--wbg:#3a2a10;--w:#f2b95c;--dbg:#3b1a1f;--d:#ff9a9f}
+[data-theme=light]{color-scheme:light}[data-theme=dark]{color-scheme:dark}
+button,input,select{font-family:inherit}button{cursor:pointer}
+.f{height:44px;box-sizing:border-box;border:1px solid var(--line2);border-radius:9px;background:var(--surf);color:var(--ink);padding:0 12px;font-size:14px;font-weight:600;width:100%}
+.l{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:700;color:var(--ink2)}
+.t{border-collapse:separate;border-spacing:0;overflow:clip;font-variant-numeric:tabular-nums}
+.t th,.t td{border-bottom:1px solid var(--line);padding:11px 12px;font-size:14px;vertical-align:middle}
+.t thead th{background:var(--sunk);color:var(--mut);font-size:12.5px;font-weight:700;vertical-align:bottom}
+.t tbody tr:last-child>*{border-bottom:0}.t tfoot td,.t tfoot th{border-top:1px solid var(--line2);border-bottom:0;background:var(--sunk);font-weight:800}
+.n{color:var(--ink2);text-decoration:none;font-weight:600;font-size:14px;padding:10px 12px;border-radius:9px}
+</style>
+</helmet>
+<div data-theme="{{theme}}" style="min-height: 450px; box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: stretch; background: var(--app); color: var(--ink); font-family: Manrope, system-ui, sans-serif">
+<nav aria-label="Menu" style="flex: 1 0 200px; max-width: 100%; box-sizing: border-box; padding: 20px 12px; background: var(--surf); border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 4px"><span style="font-size: 15px; font-weight: 800; padding: 4px 12px 2px">Ideal Tasty Point</span><span style="font-size: 13px; color: var(--mut); padding: 0 12px 14px">Login: Owner</span><span style="font-size: 12.5px; font-weight: 700; color: var(--mut); padding: 4px 12px">Stock</span><a class="n" href="Main.dc.html">Stock Transfers</a><a class="n" href="#">Kitchen demands</a><a class="n" href="Pending.dc.html">Abhi bhejna hai</a><a class="n" href="Dept.dc.html">Department ka stock</a><a class="n" href="Setup.dc.html" aria-current="page" style="background: var(--actbg); color: var(--acttx)">POS setup</a></nav>
+<main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 26px 28px 32px; display: flex; flex-direction: column; gap: 18px">
+<header style="display: flex; flex-wrap: wrap; gap: 14px; justify-content: space-between; align-items: flex-end"><div style="display: flex; flex-direction: column; gap: 4px"><h1 style="margin: 0; font-size: 26px; font-weight: 800; letter-spacing: -0.01em">Department: Biryani</h1><p style="margin: 0; font-size: 15px; color: var(--ink2); max-width: 72ch">POS setup ke department page par naya hissa. Sirf Owner aur Manager badal sakte hain.</p></div><div style="display: flex; flex-wrap: wrap; gap: 8px"></div></header>
+<div style="display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start"><section style="background: var(--surf); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; display: flex; flex-direction: column; gap: 14px; flex: 3 1 460px; min-width: 0; box-sizing: border-box"><h2 style="margin: 0; font-size: 17px; font-weight: 800">Mera stock mein kaun si categories</h2><div style="display: flex; flex-wrap: wrap; gap: 8px"><label style="display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; border: 1px solid var(--line2); border-radius: 9px; font-size: 14px; font-weight: 600"><input type="checkbox" checked style="width: 18px; height: 18px">Chawal aur masale</label><label style="display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; border: 1px solid var(--line2); border-radius: 9px; font-size: 14px; font-weight: 600"><input type="checkbox" checked style="width: 18px; height: 18px">Gosht</label><label style="display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; border: 1px solid var(--line2); border-radius: 9px; font-size: 14px; font-weight: 600"><input type="checkbox" checked style="width: 18px; height: 18px">Dairy</label><label style="display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; border: 1px solid var(--line2); border-radius: 9px; font-size: 14px; font-weight: 600"><input type="checkbox" style="width: 18px; height: 18px">Sabzi</label><label style="display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; border: 1px solid var(--line2); border-radius: 9px; font-size: 14px; font-weight: 600"><input type="checkbox" style="width: 18px; height: 18px">Packing</label><label style="display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; border: 1px solid var(--line2); border-radius: 9px; font-size: 14px; font-weight: 600"><input type="checkbox" style="width: 18px; height: 18px">Cold drinks</label><label style="display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; border: 1px solid var(--line2); border-radius: 9px; font-size: 14px; font-weight: 600"><input type="checkbox" style="width: 18px; height: 18px">Cleaning</label></div><p style="margin: 0; font-size: 14px; color: var(--ink2)">Stock location: <b>Biryani kitchen</b> (pehle se juri hui)</p><div style="display: flex; gap: 8px; justify-content: flex-end"><button type="button" style="min-height: 44px; padding: 0 15px; border-radius: 9px; border: 1px solid var(--line2); background: var(--surf); color: var(--ink); font-size: 14px; font-weight: 700; white-space: nowrap">Wapas</button><button type="button" style="min-height: 44px; padding: 0 15px; border-radius: 9px; border: 1px solid var(--act); background: var(--act); color: #fff; font-size: 14px; font-weight: 700; white-space: nowrap">Save karein</button></div></section><section style="background: var(--surf); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; display: flex; flex-direction: column; gap: 14px; flex: 2 1 300px; min-width: 0; box-sizing: border-box"><h2 style="margin: 0; font-size: 17px; font-weight: 800">Qaida</h2><p style="margin: 0; font-size: 14.5px; line-height: 1.55; color: var(--ink2)">Koi category na chuni ho to station ko apni location ka saara maal dikhega.</p><p style="margin: 0; font-size: 14.5px; line-height: 1.55; color: var(--ink2)">Station ko kabhi price ya doosri location ka maal nahi dikhta.</p></section></div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":false},"$preview":{"width":1440,"height":450}}'>
+class Component extends DCLogic {
+renderVals() { return { theme: this.props.dark ? 'dark' : 'light' }; }
+}
+</script>
+</body>
+</html>

@@ -205,7 +205,7 @@ describe('Performance batch 2 (real PostgreSQL)', () => {
       expect((await get('/api/inventory/transfers?origin=direct')).json()).toHaveLength(all.length);
       const counted = await get('/api/inventory/transfers?status=SENT&limit=1&summary=true');
       const counts = JSON.parse(counted.headers['x-transfer-summary'] as string);
-      expect(Object.keys(counts).sort()).toEqual(['CANCELLED', 'RECEIVED', 'SENT']);
+      expect(Object.keys(counts).sort()).toEqual(['CANCELLED', 'RECEIVED', 'SENT', 'received_today']);
       expect(counts.CANCELLED).toBeGreaterThanOrEqual(1);
       // A Kitchen user counts only transfers into or out of their kitchen set.
       const cookCounts = JSON.parse((await get('/api/inventory/transfers?limit=1&summary=true', 'cook')).headers['x-transfer-summary'] as string);

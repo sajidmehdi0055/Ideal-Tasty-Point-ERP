@@ -174,7 +174,7 @@ describe('Sidebar visibility by permission (Identity 1B)', () => {
 
   it('shows a Store Keeper with item.view and stock.view only Item Master, Stock Ledger and Sales usage (POS-6)', () => {
     renderWith(['item.view', 'item.create', 'stock.view', 'stock.adjust']);
-    expect(linkNames()).toEqual(['Item Master', 'Stock Ledger', 'Sales usage']);
+    expect(linkNames()).toEqual(['Item Master', 'Stock Ledger', 'Department ka stock', 'Sales usage']);
     expect(screen.getByRole('button', { name: 'Inventory' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Stock' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Purchasing' })).not.toBeInTheDocument();

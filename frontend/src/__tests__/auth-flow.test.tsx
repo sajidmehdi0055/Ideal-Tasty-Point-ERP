@@ -391,6 +391,8 @@ describe('permissions from the session (Identity 1B)', () => {
     expect(within(rail).getAllByRole('link').map(link => link.getAttribute('aria-label'))).toEqual([
       'Item Master',
       'Stock Ledger',
+      // Mahir 4.5: Department ka stock needs stock.view only.
+      'Department ka stock',
       // POS-6: the department-location report needs stock.view only.
       'Sales usage',
     ]);

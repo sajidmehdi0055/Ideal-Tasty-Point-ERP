@@ -44,6 +44,8 @@ export const STATION_ALLOWED_ROUTES: ReadonlySet<string> = new Set([
   // POS-5 (pos-5-contract.md 16 item 2, Security review MINOR-2): "Seen" on a cancel, "Use spare".
   'POST /api/kds/tickets/:id/ack-cancel',
   'POST /api/kds/spares/:id/use',
+  // Mahir 4.5 (mahir-4.5-issuance-contract.md 4.4): "Mera stock", the station's own location only (403 STATION_ONLY otherwise).
+  'GET /api/inventory/station-stock',
 ]);
 const STREAM = 'GET /api/notifications/stream';
 

@@ -506,6 +506,16 @@ const INVENTORY_ROUTES: { method: 'GET' | 'POST' | 'PATCH' | 'PUT'; url: string;
   { method: 'POST', url: `/api/inventory/transfers/${ID}/cancel`, code: 'transfer.cancel' },
   { method: 'GET', url: '/api/inventory/requisitions', code: 'requisition.view' },
   { method: 'GET', url: `/api/inventory/requisitions/${ID}`, code: 'requisition.view' },
+  // Mahir 4.5 (mahir-4.5-issuance-contract.md 4.1 – 4.3, 4.5). "Mera stock" is role-gated (STATION), not mapped: see below.
+  { method: 'GET', url: '/api/inventory/transfers/by-item', code: 'transfer.view' },
+  { method: 'GET', url: '/api/inventory/transfers/by-pair', code: 'transfer.view' },
+  { method: 'GET', url: '/api/inventory/transfers/export.csv', code: 'transfer.view' },
+  { method: 'GET', url: '/api/inventory/requisitions/pending-lines', code: 'requisition.view' },
+  { method: 'GET', url: '/api/inventory/requisitions/pending-lines/export.csv', code: 'requisition.view' },
+  { method: 'GET', url: '/api/inventory/reports/department-stock?location_id=3b1e8a52-6a0f-4a5f-9a43-1f7d2b6c9e10', code: 'stock.view' },
+  { method: 'GET', url: '/api/inventory/reports/department-stock/export.csv?location_id=3b1e8a52-6a0f-4a5f-9a43-1f7d2b6c9e10', code: 'stock.view' },
+  { method: 'GET', url: `/api/inventory/station-stock-categories/${ID}`, code: 'pos.setup' },
+  { method: 'PUT', url: `/api/inventory/station-stock-categories/${ID}`, code: 'pos.setup' },
   { method: 'POST', url: '/api/inventory/requisitions', code: 'requisition.create' },
   { method: 'POST', url: `/api/inventory/requisitions/${ID}/decisions`, code: 'requisition.approve' },
   { method: 'POST', url: `/api/inventory/requisitions/${ID}/send`, code: 'requisition.fulfil' },
@@ -641,16 +651,19 @@ describe('Inventory enforcement', () => {
         for (const route of [`GET ${match[1]}`, `POST ${match[1]}`, `PATCH ${match[1]}/:id`]) registered.add(route);
       }
     }
-    const mapped = new Set(INVENTORY_ROUTES.map(r => `${r.method} ${r.url.replace(ID, ':id').replace(LINE_ID, ':lineId').replace(REVERSAL_ID, ':reversalId')}`));
+    const mapped = new Set(INVENTORY_ROUTES.map(r => `${r.method} ${r.url.replace(/\?.*$/, '').replace(ID, ':id').replace(LINE_ID, ':lineId').replace(REVERSAL_ID, ':reversalId')}`));
     expect(mapped.size).toBe(INVENTORY_ROUTES.length);
+    // Mahir 4.5 "Mera stock": role STATION with kds.ticket.view (403 STATION_ONLY otherwise), tested in mahir-4.5-issuance.
+    registered.delete('GET /api/inventory/station-stock');
     expect([...registered].sort()).toEqual([...mapped].sort());
     // transfer.receive_excess is checked inside a receive (403 EXCESS_NOT_ALLOWED), not on a route of its own.
     // The POS-1 codes guard the POS routes (tests/integration/pos-menu-postgres.test.ts), not Inventory ones.
     // recipe.approve (Owner-only, RCP-1) guards the recipe decision route; supplier.payment.approve and supplier.opening.manage (Mahir 4.4) theirs.
+    // pos.setup also guards the Mahir 4.5 station-categories setup.
     // stock.level.alert (Mahir 4.1) only chooses who gets the "stock low" notification, as pos.rider.alert.
     expect(new Set(INVENTORY_ROUTES.flatMap(r => r.code)))
       .toEqual(new Set([...GRANTABLE_CODES.filter(code => code !== 'transfer.receive_excess' && code !== 'stock.level.alert'
-        && !POS_CODES.includes(code)), 'recipe.approve', 'supplier.payment.approve', 'supplier.opening.manage']));
+        && !POS_CODES.includes(code)), 'recipe.approve', 'supplier.payment.approve', 'supplier.opening.manage', 'pos.setup']));
   });
 
   it('a Store Keeper holding one permission (and what it requires) can call only the matching routes', async () => {

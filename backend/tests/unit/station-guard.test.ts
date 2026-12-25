@@ -107,7 +107,7 @@ describe('STATION route guard (4.4)', () => {
       expect({ key, refused }).toEqual({ key, refused: !STATION_ALLOWED_ROUTES.has(key) && !exempt });
     }
     for (const allowed of ['GET /api/kds/board', 'GET /api/kds/tickets/:id', 'POST /api/kds/tickets/:id/ready', 'POST /api/kds/tickets/:id/recall', 'GET /api/auth/me',
-      'POST /api/kds/tickets/:id/ack-cancel', 'POST /api/kds/spares/:id/use']) {
+      'POST /api/kds/tickets/:id/ack-cancel', 'POST /api/kds/spares/:id/use', 'GET /api/inventory/station-stock']) {
       expect(seen.has(allowed)).toBe(true);
     }
     // POS-5 MINOR-2: every other POS-5 route was registered and refused above.

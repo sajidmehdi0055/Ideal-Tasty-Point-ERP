@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { idSchema } from '../../platform/validation/schemas.js';
-import { cursorParam, limitParam, searchParam, timestampText } from './paging.js';
+import { cursorParam, dateParam, limitParam, searchParam, timestampText } from './paging.js';
 
 // ADR-0011 (owner decisions 2026-09-27). Quantities are in the item's Base
 // UOM and travel as decimal strings end to end (never JSON numbers),
@@ -84,20 +84,45 @@ export const stockTransferCancelSchema = z.object({ reason: reasonSchema }).stri
  * created_at, id, newest first) and `summary=true` (count per status in
  * X-Transfer-Summary). Without limit / cursor every match, as before.
  */
-export const stockTransferListQuerySchema = z.object({
+/**
+ * The filters of the transfer list and of its 4.5 views (docs/engineering/mahir-4.5-issuance-contract.md 4.1): from / to
+ * location and the calendar days (Asia/Karachi) of created_at. `search` is the list's (transfer or demand number, source or
+ * destination name); the per-item view searches item code / name instead.
+ */
+const transferFilterShape = {
   status: z.enum(STOCK_TRANSFER_STATUSES).optional(),
   /** ADR-0019 D-03: only the transfers sent from this kitchen demand. */
   requisition_id: idSchema.optional(),
   origin: z.enum(['demand', 'direct']).optional(),
+  from_location_id: idSchema.optional(),
+  to_location_id: idSchema.optional(),
+  date_from: dateParam.optional(),
+  date_to: dateParam.optional(),
   search: searchParam.optional(),
+};
+
+export const stockTransferListQuerySchema = z.object({
+  ...transferFilterShape,
   limit: limitParam.optional(),
   cursor: cursorParam(z.tuple([timestampText, z.uuid()])).optional(),
   summary: z.enum(['true', 'false']).transform(value => value === 'true').optional(),
 }).strict();
 
+/** 4.1b / 4.1c: the same filters, every match (aggregated); dates default to today. */
+export const stockTransferViewQuerySchema = z.object(transferFilterShape).strict();
+/** 4.1 CSV: `view` = transfer (the list rows), item (4.1b) or pair (4.1c). */
+export const stockTransferExportQuerySchema = z.object({
+  ...transferFilterShape,
+  view: z.enum(['transfer', 'item', 'pair']).optional(),
+}).strict();
+export type StockTransferFilters = z.infer<typeof stockTransferViewQuerySchema>;
+
 export const TRANSFER_SUMMARY_HEADER = 'x-transfer-summary';
-/** `X-Transfer-Summary` (JSON): the caller's visible transfers per status (Kitchen scope applies). */
-export type StockTransferStatusCounts = Record<StockTransferStatus, number>;
+/**
+ * `X-Transfer-Summary` (JSON): the caller's visible transfers per status (Kitchen scope applies) and, Mahir 4.5,
+ * `received_today`: RECEIVED transfers whose settlement is today (Asia/Karachi).
+ */
+export type StockTransferStatusCounts = Record<StockTransferStatus, number> & { received_today: number };
 
 export const stockTransferIdSchema = idSchema;
 
@@ -191,6 +216,12 @@ export interface StockTransferSummary {
   status: StockTransferStatus;
   requisition_number: string | null;
   line_count: number;
+  /** Mahir 4.5: who sent it (the actor of the CREATE audit row); null when that user is unknown. */
+  created_by_name: string | null;
+  /** The cancel reason; null unless CANCELLED. */
+  status_reason: string | null;
+  /** Newest settlement (receive or cancel); null while SENT. */
+  settled_at: string | null;
   created_at: string;
   updated_at: string;
   live_version: string;

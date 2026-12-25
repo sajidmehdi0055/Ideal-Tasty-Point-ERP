@@ -657,3 +657,12 @@ GRANT INSERT (id, version_id, branch_id, line_no, pack_variant_id, quantity, rat
 GRANT INSERT (id, branch_id, repeat_order_id) ON repeat_order_draft TO :"runtime_role";
 GRANT INSERT (draft_id, branch_id, decision, purchase_order_id, reason, created_by) ON repeat_order_draft_decision TO :"runtime_role";
 GRANT EXECUTE ON FUNCTION inventory_make_repeat_drafts(text), inventory_repeat_order_block(uuid, date) TO :"runtime_role";
+-- Mahir parity slice 4.5 (migration 202612310430_inventory_station_stock_categories,
+-- docs/engineering/mahir-4.5-issuance-contract.md 3). Station category sets are insert-only versions. Stamped by the
+-- guard (no grant): created_role, created_at. No UPDATE, DELETE or TRUNCATE.
+GRANT SELECT ON station_stock_category_version, station_stock_category_line, station_stock_category_current TO :"runtime_role";
+GRANT INSERT (id, branch_id, pos_department_id, version_no, category_count, created_by, session_id)
+  ON station_stock_category_version TO :"runtime_role";
+GRANT INSERT (version_id, branch_id, item_category_id) ON station_stock_category_line TO :"runtime_role";
+-- 4.1a "sent by" on the transfer list: only who created a transfer (the CREATE row's actor), never before/after data.
+GRANT SELECT (stock_transfer_id, action, actor_id) ON stock_transfer_audit TO :"runtime_role";

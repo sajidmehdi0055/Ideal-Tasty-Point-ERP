@@ -1,9 +1,10 @@
 import type { AuthContext } from '../../auth/context.js';
 import type { Page } from '../domain/paging.js';
 import type {
-  StockTransferInput, StockTransferListQuery, StockTransferReceiveInput, StockTransferStatusCounts, StockTransferSummary,
+  StockTransferFilters, StockTransferInput, StockTransferListQuery, StockTransferReceiveInput, StockTransferStatusCounts, StockTransferSummary,
   StockTransferView,
 } from '../domain/stock-transfer.js';
+import type { TransferItemRow, TransferPairRow } from '../domain/issuance.js';
 
 export interface StockTransferRepository {
   /**
@@ -29,6 +30,10 @@ export interface StockTransferRepository {
   list(query: Omit<StockTransferListQuery, 'summary'>, auth: AuthContext): Promise<Page<StockTransferSummary>>;
   /** The caller's visible transfers per status (tiles, `?summary=true`). Optional so light test doubles may leave it out. */
   statusCounts?(auth: AuthContext): Promise<StockTransferStatusCounts>;
+  /** Mahir 4.5 (4.1b): per item and route, at most `max` + 1 rows. Optional so light test doubles may leave it out. */
+  byItem?(query: StockTransferFilters, max: number | null, auth: AuthContext): Promise<TransferItemRow[]>;
+  /** Mahir 4.5 (4.1c): per route, at most `max` + 1 rows. Optional as byItem. */
+  byPair?(query: StockTransferFilters, max: number | null, auth: AuthContext): Promise<TransferPairRow[]>;
   /** Null when missing or in another branch. */
   get(id: string, auth: AuthContext): Promise<StockTransferView | null>;
 }

@@ -98,8 +98,14 @@ export function requisitionRowOf(requisition: Requisition): RequisitionSummary {
   };
 }
 
-/** The list row of a transfer from its labelled answer, without a query (same columns as the list SQL). */
-export function transferRowOf(transfer: StockTransferView): StockTransferSummary {
+/**
+ * A transfer's live-data row: the list row without the Mahir 4.5 columns (created_by_name, status_reason, settled_at), which
+ * are not live-data fields (mahir-4.5-issuance-contract.md 1: live-data types are not touched).
+ */
+export type TransferLiveRow = Omit<StockTransferSummary, 'created_by_name' | 'status_reason' | 'settled_at'>;
+
+/** The live row of a transfer from its labelled answer, without a query (same columns as the list SQL). */
+export function transferRowOf(transfer: StockTransferView): TransferLiveRow {
   return {
     id: transfer.id,
     transfer_number: transfer.transfer_number,

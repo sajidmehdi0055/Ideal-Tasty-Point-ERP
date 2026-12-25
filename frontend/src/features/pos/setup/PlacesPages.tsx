@@ -26,6 +26,7 @@ import type { DepartmentRow, ReadyNoteRow, SetupRow, VariantRow } from '../types
 import { ConfirmSwitchOffDialog, NameFormDialog, type NameFormValues } from './dialogs';
 import { LinkSizesByNameButton } from './LinkSizesByName';
 import { LinkLocationDialog, StockLocationCell, useStockLocations } from './DepartmentLocation';
+import { StationCategoriesDialog } from './StationCategories';
 import { plural } from '../../../lib/format';
 import { ErrorBanner, OnOffBadge, PosSetupScreen, UrduText } from './shared';
 import { useMenuVersion } from './use-menu-version';
@@ -146,7 +147,7 @@ function urduOf(row: Row): string | null {
 function letterOf(row: Row): string | null {
   return 'letter' in row ? row.letter : null;
 }
-type Dialog = { kind: 'create' } | { kind: 'edit'; row: Row } | { kind: 'off'; row: DepartmentRow } | { kind: 'location'; row: DepartmentRow };
+type Dialog = { kind: 'create' } | { kind: 'edit'; row: Row } | { kind: 'off'; row: DepartmentRow } | { kind: 'location'; row: DepartmentRow } | { kind: 'categories'; row: DepartmentRow };
 
 export function PosDepartmentsPage() {
   return <PlacesScreen kind="departments" />;
@@ -395,7 +396,7 @@ function PlacesList({ kind }: { kind: PlaceKind }) {
             {kind === 'departments' ? <TableHeaderCell className="w-28 text-right">Items</TableHeaderCell> : null}
             {showLocation ? <TableHeaderCell className="w-60">Stock location</TableHeaderCell> : null}
             <TableHeaderCell className="w-28">Status</TableHeaderCell>
-            {canManage ? <TableHeaderCell className="w-56 text-right">Actions</TableHeaderCell> : null}
+            {canManage ? <TableHeaderCell className={kind === 'departments' ? 'w-[290px] text-right' : 'w-56 text-right'}>Actions</TableHeaderCell> : null}
           </TableRow>
         </TableHead>
         <TableBody>
@@ -428,7 +429,13 @@ function PlacesList({ kind }: { kind: PlaceKind }) {
               </TableCell>
               {canManage ? (
                 <TableCell className="text-right">
-                  <div className="flex justify-end gap-2">
+                  <div className={`flex justify-end gap-2 ${kind === 'departments' ? 'whitespace-nowrap' : ''}`}>
+                    {/* Mahir 4.5 (issuance contract 4.5): which categories its station sees on "Mera stock" (pos.setup). */}
+                    {kind === 'departments' && can('pos.setup') ? (
+                      <Button size="xs" variant="secondary" onClick={() => setDialog({ kind: 'categories', row: row as DepartmentRow })} aria-label={`Mera stock categories of ${row.name}`}>
+                        Mera stock
+                      </Button>
+                    ) : null}
                     <Button size="xs" variant="secondary" onClick={() => setDialog({ kind: 'edit', row })} aria-label={`Edit ${row.name}`}>
                       Edit
                     </Button>
@@ -511,6 +518,17 @@ function PlacesList({ kind }: { kind: PlaceKind }) {
             applySaved(saved, menuVersion);
             setDialog(null);
             toast.success({ title: saved.stock_location_id ? `${saved.name} linked to its stock location` : `${saved.name} unlinked` });
+          }}
+          onClose={() => setDialog(null)}
+        />
+      ) : null}
+      {dialog?.kind === 'categories' ? (
+        <StationCategoriesDialog
+          row={dialog.row}
+          locationName={dialog.row.stock_location_id ? (locations?.find(entry => entry.id === dialog.row.stock_location_id)?.name ?? null) : null}
+          onSaved={saved => {
+            setDialog(null);
+            toast.success({ title: `${dialog.row.name}: Mera stock categories save ho gayin`, detail: saved.category_ids.length === 0 ? 'Koi category nahi: saara maal dikhega' : `${plural(saved.category_ids.length, 'category', 'categories')}` });
           }}
           onClose={() => setDialog(null)}
         />
