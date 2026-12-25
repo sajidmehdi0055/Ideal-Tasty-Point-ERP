@@ -293,6 +293,7 @@ export function isOwnerManagerOnly(code: string): boolean {
 /**
  * Mahir 10.1 (contract status block and 7; PKQ-192, Q-16 a): grantable codes the Manager does not start with. The Owner
  * may tick them for a role or a person. Seeded by no migration for MANAGER (202612310500 seeds only accounts.entry.record).
+ * DASH-1 (PKQ-280): nor the dashboard's supplier figure (202612310650 seeds only dashboard.view for MANAGER).
  */
 export const MANAGER_NOT_STARTING_CODES: ReadonlySet<string> = new Set(['accounts.ledger.view', 'accounts.chart.manage', 'accounts.period.lock', 'dashboard.supplier.view']);
 /** Manager starting permissions: every grantable code except MANAGER_NOT_STARTING_CODES. */

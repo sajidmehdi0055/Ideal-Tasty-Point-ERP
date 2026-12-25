@@ -84,7 +84,6 @@ const POS_CODES = ['menu.view', 'menu.manage', 'menu.price', 'menu.availability'
   'pos.day.manage', 'pos.day.close.override', ...BOOKING_CODES, ...POS3_CODES, ...FEEDBACK_CODES, ...POS5_APPROVAL_CODES, ...POS4_CODES.slice(1), 'pos.rider.writeoff',
   'pos.report.view', 'kds.ticket.view', 'kds.ticket.ready'];
 
-/** DASH-1 (PKQ-280): every grantable code but the dashboard's supplier figure. */
 /** The Manager list of the in-memory repository of these tests (helpers/in-memory-identity-repository.ts): not the starting list, which is MANAGER_STARTING_CODES. */
 const MANAGER_CODES = GRANTABLE_CODES.filter(code => code !== 'dashboard.supplier.view');
 
