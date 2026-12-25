@@ -114,7 +114,7 @@ function TimingScreen({ search }: { search: string }) {
                 setTyped(null);
               }}
             />
-            <Field label="Kitne minute se zyada">
+            <Field label="Kitne minute ya zyada">
               <input
                 type="text"
                 inputMode="numeric"
@@ -304,7 +304,7 @@ function SummaryView({ report, ...props }: BodyProps & { report: TimingSummary }
             {wholeShare(door.within, door.orders)} · {count(door.orders)} mein se
           </Under>
         </Kpi>
-        <Kpi label={`${count(limit)} min se zyada laga`} value={count(door.over)}>
+        <Kpi label={`${count(limit)} min ya zyada laga`} value={count(door.over)}>
           <Under>
             {wholeShare(door.over, door.orders)} · sab se lamba {minutesText(door.longest)}
           </Under>
@@ -419,7 +419,7 @@ function GroupsView({ report, ...props }: BodyProps & { report: TimingGroups }) 
             { label: 'Tickets', numeric: true, render: row => count(row.tickets) },
             ...(phone ? [] : [average]),
             { label: 'Sab se lamba', numeric: true, render: row => minutes(row.longest) },
-            { label: `${count(limits.kitchen_minutes)} min se zyada`, numeric: true, render: row => count(row.over) },
+            { label: `${count(limits.kitchen_minutes)} min ya zyada`, numeric: true, render: row => count(row.over) },
             { label: '% der', numeric: true, render: row => shareText(row.share) },
           ]}
           total={['Total', ...(phone ? [minutes(all.average)] : []), count(all.tickets), ...(phone ? [] : [minutes(all.average)]), minutes(all.longest), count(all.over), shareText(all.share)]}
@@ -458,11 +458,11 @@ function OrdersView({ report, ...props }: BodyProps & { report: TimingOrders }) 
   const stageColumns = ([['kitchen', 'Kitchen'], ['wait', 'Intezar'], ['road', 'Raste mein'], ['total', 'Kul waqt']] as const).map(([key, label]) => ({ key, column: stageColumn(key, label) }));
   const phone = layout === 'phone';
   // Wait and road have no limit: nothing is listed until the reader types the minutes, and the page says why.
-  if (over === null) return <EmptyState title={`${STAGE_NAMES[stage]} ki koi had nahi hoti`} message={'Upar "Kitne minute se zyada" mein minute likhein.'} />;
+  if (over === null) return <EmptyState title={`${STAGE_NAMES[stage]} ki koi had nahi hoti`} message={'Upar "Kitne minute ya zyada" mein minute likhein.'} />;
   return (
     <>
       <KpiGrid>
-        <Kpi label={`${count(over)} min se zyada lage`} value={ordersText(listed)}>
+        <Kpi label={`${count(over)} min ya zyada lage`} value={ordersText(listed)}>
           <Under>
             {count(timed)} {stage === 'total' ? 'delivery orders' : 'orders'} mein se · {shareText(share)}
           </Under>

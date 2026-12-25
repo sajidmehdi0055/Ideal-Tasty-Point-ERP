@@ -98,7 +98,7 @@ describe('Kitchen aur delivery ka waqt', () => {
     expect(screen.getByTestId('kpi-Kitchen ka ausat waqt')).toHaveTextContent('14 minorder likhne se tayyar tak · 188 orders');
     expect(screen.getByTestId('kpi-Order se darwaze tak')).toHaveTextContent('39 mindelivery ka ausat · 90 orders');
     expect(screen.getByTestId('kpi-40 min ke andar pohncha')).toHaveTextContent('5258% · 90 mein se');
-    expect(screen.getByTestId('kpi-40 min se zyada laga')).toHaveTextContent('3842% · sab se lamba 96 min');
+    expect(screen.getByTestId('kpi-40 min ya zyada laga')).toHaveTextContent('3842% · sab se lamba 96 min');
     expect(screen.getByTestId('not-ready')).toHaveTextContent('Kitchen ne "Tayyar" nahi dabaya200 mein se 12 orders (6%)In orders ka kitchen waqt maloom nahi');
     expect(screen.getByTestId('not-delivered')).toHaveTextContent('"Delivered" nahi dabaya gaya108 delivery orders mein se 18');
     expect(heads(BANDS)).toEqual(['Order likhne se', '0–10 min', '11–20', '21–30', '31–40', '41–50', '50 se zyada', 'Orders']);
@@ -116,25 +116,25 @@ describe('Kitchen aur delivery ka waqt', () => {
     stubApi(routes(answer(OTHER)));
     const manager = renderWithAuth(<TimingPage />, { role: 'MANAGER' });
     expect(await screen.findByTestId('kpi-35 min ke andar pohncha')).toHaveTextContent('5258% · 90 mein se');
-    expect(screen.getByTestId('kpi-35 min se zyada laga')).toHaveTextContent('3842% · sab se lamba 96 min');
+    expect(screen.getByTestId('kpi-35 min ya zyada laga')).toHaveTextContent('3842% · sab se lamba 96 min');
     expect(screen.getByTestId('limits-note')).toHaveTextContent('Hadein: kitchen 12 min, delivery 35 min. Had poori hote hi order der mein gina jata hai (35 min 00 sec se)');
     // No number of the page comes from anywhere but the answer; nothing says "set nahi".
     expect(document.body.textContent).not.toMatch(/40 min|15 min|set nahi/);
     await userEvent.click(screen.getByRole('button', { name: 'Department, area, rider' }));
     await screen.findByRole('table', { name: AREAS });
     expect(heads(AREAS).slice(-2)).toEqual(['35 min ke andar', '%']);
-    expect(heads(DEPARTMENTS)[4]).toBe('12 min se zyada');
+    expect(heads(DEPARTMENTS)[4]).toBe('12 min ya zyada');
     await userEvent.click(screen.getByRole('button', { name: 'Der wale orders' }));
     await screen.findByRole('table', { name: LIST });
-    expect(screen.getByLabelText('Kitne minute se zyada')).toHaveValue('35');
+    expect(screen.getByLabelText('Kitne minute ya zyada')).toHaveValue('35');
     // Wait and road have no limit: nothing listed until minutes are typed, and why.
     await userEvent.selectOptions(screen.getByLabelText('Kaunsa waqt'), 'Raste mein');
     expect(await screen.findByText('Raste mein ki koi had nahi hoti')).toBeInTheDocument();
-    expect(screen.getByLabelText('Kitne minute se zyada')).toHaveValue('');
+    expect(screen.getByLabelText('Kitne minute ya zyada')).toHaveValue('');
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
     await userEvent.selectOptions(screen.getByLabelText('Kaunsa waqt'), 'Kitchen');
     await screen.findByRole('table', { name: LIST });
-    expect(screen.getByLabelText('Kitne minute se zyada')).toHaveValue('12');
+    expect(screen.getByLabelText('Kitne minute ya zyada')).toHaveValue('12');
     manager.unmount();
 
     renderWithAuth(<TimingPage />, { role: 'ACCOUNTANT' });
@@ -147,7 +147,7 @@ describe('Kitchen aur delivery ka waqt', () => {
     renderWithAuth(<TimingPage />, { role: 'MANAGER', route: '/pos/reports/timing?view=groups&from=2026-12-01&to=2026-12-19&order_type=DELIVERY' });
     await screen.findByRole('table', { name: DEPARTMENTS });
     expect(last(stub)).toEqual({ view: 'groups', from: '2026-12-01', to: '2026-12-19', order_type: 'DELIVERY' });
-    expect(heads(DEPARTMENTS)).toEqual(['Department', 'Tickets', 'Ausat min', 'Sab se lamba', '15 min se zyada', '% der']);
+    expect(heads(DEPARTMENTS)).toEqual(['Department', 'Tickets', 'Ausat min', 'Sab se lamba', '15 min ya zyada', '% der']);
     expect(cells(DEPARTMENTS, 'Pizza')).toEqual(['60', '18', '41', '34', '58.6%']);
     expect(screen.getByTestId('untimed-tickets')).toHaveTextContent('2 tickets par "Tayyar" nahi dabaya gaya');
     expect(heads(AREAS)).toEqual(['Area', 'Orders', 'Delivered likha', 'Kitchen', 'Intezar', 'Raste mein', 'Darwaze tak', '40 min ke andar', '%']);
@@ -165,8 +165,8 @@ describe('Kitchen aur delivery ka waqt', () => {
     renderWithAuth(<TimingPage />, { role: 'MANAGER', route: '/pos/reports/timing?view=orders&from=2026-12-19&to=2026-12-19' });
     await screen.findByRole('table', { name: LIST });
     expect(last(stub)).toEqual({ view: 'orders', from: '2026-12-19', to: '2026-12-19' });
-    expect(screen.getByLabelText('Kitne minute se zyada')).toHaveValue('40');
-    expect(screen.getByTestId('kpi-40 min se zyada lage')).toHaveTextContent('51 orders90 delivery orders mein se · 56.7%');
+    expect(screen.getByLabelText('Kitne minute ya zyada')).toHaveValue('40');
+    expect(screen.getByTestId('kpi-40 min ya zyada lage')).toHaveTextContent('51 orders90 delivery orders mein se · 56.7%');
     expect(document.body.textContent).toContain('Kul waqt ki list sirf delivery orders ki hai');
     expect(screen.getByTestId('kpi-Sab se lamba')).toHaveTextContent('96 minorder #100 · Gulberg');
     expect(screen.getByTestId('kpi-Sab se zyada der kahan')).toHaveTextContent('Kitchen51 mein se 21 orders mein');
@@ -182,16 +182,16 @@ describe('Kitchen aur delivery ka waqt', () => {
     expect(cells(LIST, 'Order 1050')).toEqual(['Dine-in', '8:12 PM', '31', '22', '43', '46', '—', '—', 'Pizza']);
     expect(screen.getByRole('button', { name: 'Agla' })).toBeDisabled();
     // The cards are still of the whole list.
-    expect(screen.getByTestId('kpi-40 min se zyada lage')).toHaveTextContent('51 orders');
+    expect(screen.getByTestId('kpi-40 min ya zyada lage')).toHaveTextContent('51 orders');
     await userEvent.selectOptions(screen.getByLabelText('Kaunsa waqt'), 'Kitchen');
     await waitFor(() => expect(last(stub)).toEqual({ view: 'orders', from: '2026-12-19', to: '2026-12-19', stage: 'kitchen' }));
-    await waitFor(() => expect(screen.getByLabelText('Kitne minute se zyada')).toHaveValue('15'));
-    await userEvent.clear(screen.getByLabelText('Kitne minute se zyada'));
-    await userEvent.type(screen.getByLabelText('Kitne minute se zyada'), '25');
+    await waitFor(() => expect(screen.getByLabelText('Kitne minute ya zyada')).toHaveValue('15'));
+    await userEvent.clear(screen.getByLabelText('Kitne minute ya zyada'));
+    await userEvent.type(screen.getByLabelText('Kitne minute ya zyada'), '25');
     await waitFor(() => expect(last(stub)).toEqual({ view: 'orders', from: '2026-12-19', to: '2026-12-19', stage: 'kitchen', over: '25' }));
-    expect(await screen.findByTestId('kpi-25 min se zyada lage')).toHaveTextContent('51 orders90 orders mein se');
-    await userEvent.clear(screen.getByLabelText('Kitne minute se zyada'));
-    await userEvent.type(screen.getByLabelText('Kitne minute se zyada'), '2000');
+    expect(await screen.findByTestId('kpi-25 min ya zyada lage')).toHaveTextContent('51 orders90 orders mein se');
+    await userEvent.clear(screen.getByLabelText('Kitne minute ya zyada'));
+    await userEvent.type(screen.getByLabelText('Kitne minute ya zyada'), '2000');
     expect(await screen.findByRole('alert')).toHaveTextContent('Minute 0 se 1,440 tak poora number likhein.');
   });
 
@@ -269,14 +269,14 @@ describe('Kitchen aur delivery ka waqt', () => {
     await userEvent.selectOptions(screen.getByLabelText('Order type'), 'Delivery');
     await userEvent.click(screen.getByRole('button', { name: 'Der wale orders' }));
     await userEvent.selectOptions(await screen.findByLabelText('Kaunsa waqt'), 'Intezar');
-    await userEvent.type(screen.getByLabelText('Kitne minute se zyada'), '9');
+    await userEvent.type(screen.getByLabelText('Kitne minute ya zyada'), '9');
     await waitFor(() => expect(window.location.search).toBe('?view=orders&from=2026-12-19&to=2026-12-19&order_type=DELIVERY&stage=wait&over=9'));
     view.unmount();
     router.dispose();
     open(window.location.pathname + window.location.search);
     await screen.findByRole('table', { name: LIST });
     expect(last(stub)).toEqual({ view: 'orders', from: '2026-12-19', to: '2026-12-19', order_type: 'DELIVERY', stage: 'wait', over: '9' });
-    expect([screen.getByLabelText('Order type'), screen.getByLabelText('Kaunsa waqt'), screen.getByLabelText('Kitne minute se zyada')].map(field => (field as HTMLInputElement).value)).toEqual(['DELIVERY', 'wait', '9']);
+    expect([screen.getByLabelText('Order type'), screen.getByLabelText('Kaunsa waqt'), screen.getByLabelText('Kitne minute ya zyada')].map(field => (field as HTMLInputElement).value)).toEqual(['DELIVERY', 'wait', '9']);
   });
 });
 
