@@ -144,10 +144,17 @@ export function useDayRange(start: RangePeriod | { from: string; to: string } | 
     if (value === 'CUSTOM') setCustom({ from, to });
     setPeriod(value as RangePeriod);
   };
+  const day = chosen ? to : null;
+  const pickDay = (date: string) => {
+    setCustom({ from: date, to: date });
+    setPeriod('CUSTOM');
+  };
   if (compact) {
     return {
       days,
       error,
+      day,
+      pickDay,
       fields: (
         <>
           <CompactChoice label="Muddat" value={period} options={PERIOD_OPTIONS.map(option => ({ ...option, label: compact[option.value] ?? option.label }))} onChange={choose} />
@@ -164,11 +171,8 @@ export function useDayRange(start: RangePeriod | { from: string; to: string } | 
   return {
     days,
     error,
-    day: chosen ? to : null,
-    pickDay: date => {
-      setCustom({ from: date, to: date });
-      setPeriod('CUSTOM');
-    },
+    day,
+    pickDay,
     fields: (
       <>
         <Choice label="Muddat" value={period} options={PERIOD_OPTIONS.map(option => ({ ...option }))} onChange={choose} />
