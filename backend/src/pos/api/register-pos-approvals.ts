@@ -79,4 +79,10 @@ export function registerPosApprovalRoutes(
   app.get('/api/pos/reports/registers.csv', async (request, reply) => sendCsv(reply, await service.registersCsv(await auth(request), request.query)));
   app.get('/api/pos/reports/pack', async request => service.packReport(await auth(request), request.query));
   app.get('/api/pos/reports/pack.csv', async (request, reply) => sendCsv(reply, await service.packCsv(await auth(request), request.query)));
+
+  /* Mahir 8.2 (docs/engineering/mahir-8.2-sale-report-contract.md 3): Sale report, Bill wise, each also as CSV. */
+  app.get('/api/pos/reports/sales', async request => service.saleReport(await auth(request), request.query));
+  app.get('/api/pos/reports/sales.csv', async (request, reply) => sendCsv(reply, await service.saleCsv(await auth(request), request.query)));
+  app.get('/api/pos/reports/bills', async request => service.billsReport(await auth(request), request.query));
+  app.get('/api/pos/reports/bills.csv', async (request, reply) => sendCsv(reply, await service.billsCsv(await auth(request), request.query)));
 }

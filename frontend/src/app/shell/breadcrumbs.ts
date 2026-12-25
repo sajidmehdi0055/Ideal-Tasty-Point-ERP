@@ -103,6 +103,8 @@ export function getBreadcrumb(pathname: string): Breadcrumb {
   if (pathname === '/pos/reports/z') return { title: 'Z-report', crumbs: ['POS', 'Z-report'] };
   if (pathname === '/pos/reports/registers') return { title: 'Registers', crumbs: ['POS', 'Registers'] };
   if (pathname === '/pos/reports/pack') return { title: 'Din ka pack', crumbs: ['POS', 'Din ka pack'] };
+  if (pathname === '/pos/reports/sales') return { title: 'Sale report', crumbs: ['POS', 'Sale report'] };
+  if (pathname === '/pos/reports/bills') return { title: 'Bill wise', crumbs: ['POS', 'Bill wise'] };
   if (pathname === '/pos/reports/day') return { title: 'Day report', crumbs: ['POS', 'Day report'] };
   if (pathname === '/pos/billing') return { title: 'Billing setup', crumbs: ['POS', 'Billing setup'] };
   // POS-4 (pos-4-contract 14.1).

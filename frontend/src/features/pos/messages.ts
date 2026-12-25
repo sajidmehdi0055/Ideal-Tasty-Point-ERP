@@ -280,8 +280,12 @@ export function describePosError(error: unknown): string {
   const remarkPath = error.issues?.[0]?.path;
   if (error.code === 'VALIDATION_ERROR' && (remarkPath?.includes('kitchen_remark') || remarkPath?.includes('bill_remark'))) return `${REMARK_TEXT_MESSAGE} ${suffix}`;
   // Mahir 2.3 (mahir-2-order-lists-contract.md 4): the Done-orders CSV and the order-list time range.
-  if (error.code === 'ORDER_EXPORT_TOO_LARGE') {
+  if (error.code === 'ORDER_EXPORT_TOO_LARGE' || error.code === 'BILLS_EXPORT_TOO_LARGE') {
     const max = typeof error.details?.max_rows === 'number' ? error.details.max_rows : null;
+    // Mahir 8.2: the report pages speak Roman Urdu.
+    if (error.code === 'BILLS_EXPORT_TOO_LARGE') {
+      return `Ek file ke liye bills bohat zyada hain${max !== null ? ` (zyada se zyada ${max.toLocaleString('en-US')})` : ''}. Din ya filter kam kar ke dobara download karein.`;
+    }
     return `Too many orders for one file${max !== null ? ` (at most ${max.toLocaleString('en-US')})` : ''}. Narrow the dates or filters, then download again. ${suffix}`;
   }
   // Mahir 3.4 (D-4): the timing of a category, item or deal (checked here first: its path also has "from" / "to").

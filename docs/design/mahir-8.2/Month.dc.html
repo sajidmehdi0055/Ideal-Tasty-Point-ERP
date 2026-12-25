@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="ur-Latn">
+<head>
+<meta charset="utf-8">
+<title>Sale report: mahina</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#3346d3}a:hover{color:#2a3bb8}
+button,select,input{font-family:inherit}
+.t{width:100%;border-collapse:separate;border-spacing:0;overflow:clip;font-size:14px;font-variant-numeric:tabular-nums}
+.t th,.t td{padding:10px 8px;text-align:left;border-bottom:1px solid #e6e9f0;font-weight:500}
+.t thead th{font-size:12.5px;font-weight:700;color:#475569;background:#fafbfd}
+.t .n{text-align:right}
+.t tfoot th,.t tfoot td{font-weight:800;background:#eef2ff;border-bottom:0}
+.c{background:#fff;border:1px solid #e6e9f0;border-radius:12px;padding:16px 18px;box-sizing:border-box;min-width:0}
+.c h2{margin:0 0 10px;font-size:16px;font-weight:800}
+.f{display:flex;flex-direction:column;gap:4px;font-size:12.5px;font-weight:600;color:#475569}
+.f select,.f input{height:44px;min-width:170px;box-sizing:border-box;border:1px solid #cfd5e0;border-radius:8px;background:#fff;padding:0 10px;font-size:14px;color:#0f172a}
+.b{height:44px;padding:0 14px;border:1px solid #cfd5e0;border-radius:8px;background:#fff;font-weight:700;font-size:14px;color:#0f172a}
+.g{display:inline-flex;align-items:center;height:44px;padding:0 18px;border-radius:8px;font-weight:700;color:#475569;text-decoration:none}
+</style>
+</helmet>
+<div style="min-height:1240px;box-sizing:border-box;display:flex;flex-wrap:wrap;font-family:Manrope,system-ui,sans-serif;background:#f6f7fb;color:#0f172a;font-size:14px">
+<nav style="flex:1 0 210px;max-width:100%;background:#fff;border-right:1px solid #e6e9f0;padding:20px 12px;box-sizing:border-box;display:flex;flex-direction:column;gap:4px">
+<div style="font-weight:800;font-size:16px;padding:0 10px 14px">Ideal Tasty Point</div>
+<div style="font-size:12px;font-weight:700;color:#5f6b7e;padding:8px 10px 4px">Sales reports</div>
+<div style="padding:12px 10px;color:#475569;font-weight:600">Z-report</div>
+<div style="padding:12px 10px;color:#475569;font-weight:600">Registers</div>
+<div style="padding:12px 10px;color:#475569;font-weight:600">Din ka pack</div>
+<a href="Main.dc.html" style="padding:12px 10px;border-radius:8px;background:#eef2ff;color:#3346d3;font-weight:700;text-decoration:none">Sale report</a>
+<a href="Bills.dc.html" style="padding:12px 10px;border-radius:8px;color:#475569;font-weight:600;text-decoration:none">Bill wise</a>
+<div style="padding:12px 10px;color:#475569;font-weight:600">Day report</div>
+</nav>
+<main style="flex:999 1 560px;min-width:0;padding:22px 26px;box-sizing:border-box;display:flex;flex-direction:column;gap:16px">
+<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between">
+<div><h1 style="margin:0;font-size:24px;font-weight:800">Sale report</h1><div style="color:#475569;margin-top:4px">Jul 2026 se Dec 2026 · 6 mahine</div></div>
+<div style="display:flex;flex-wrap:wrap;gap:8px"><button class="b">Print / PDF</button><button class="b">CSV (Excel)</button></div>
+</div>
+<div class="c" style="display:flex;flex-direction:column;gap:14px">
+<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center"><span style="font-weight:700;padding-right:8px">Hisaab kis se:</span>
+<a class="g" href="Main.dc.html" style="background:#f1f3f8">Din</a><a class="g" href="Month.dc.html" style="background:#3346d3;color:#fff">Mahina</a><button class="g" style="border:0;font-size:14px;background:#f1f3f8">Order type</button><button class="g" style="border:0;font-size:14px;background:#f1f3f8">Shift</button><a class="g" href="Cashier.dc.html" style="background:#f1f3f8">Cashier</a></div>
+<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end">
+<label class="f">Muddat<select><option>Pichle 6 mahine</option><option>Is saal</option><option>Pichle 12 mahine</option><option>Khud chunein</option></select></label>
+<label class="f">Mahina se<input type="month" value="2026-07"></label>
+<label class="f">Mahina tak<input type="month" value="2026-12"></label>
+<label class="f">Order type<select><option>Sab</option><option>Dine-in</option><option>Takeaway</option><option>Delivery</option><option>Market Delivery</option><option>Car Service</option></select></label>
+</div>
+</div>
+<div class="c" style="overflow-x:auto"><h2>Mahine ke hisaab se sale</h2>
+<table class="t" style="min-width:1060px">
+<thead><tr><th scope="col" style="width:14%">Mahina</th><th scope="col" class="n" style="width:4%">Din</th><th scope="col" class="n" style="width:7%">Orders</th><th scope="col" class="n" style="width:10%">Items</th><th scope="col" class="n" style="width:8%">Discount</th><th scope="col" class="n" style="width:8%">Delivery</th><th scope="col" class="n" style="width:4%">Tax</th><th scope="col" class="n" style="width:10%">Sale</th><th scope="col" class="n" style="width:8%">Rozana ausat</th><th scope="col" class="n" style="width:6%">Ausat bill</th><th scope="col" class="n" style="width:9%">Cash</th><th scope="col" class="n" style="width:7%">Card / Jazz</th><th scope="col" class="n" style="width:5%">Udhaar</th></tr></thead>
+<tbody>
+<tr><th scope="row">Jul 2026</th><td class="n">31</td><td class="n">5,400</td><td class="n">5,180,000</td><td class="n">62,000</td><td class="n">118,000</td><td class="n">0</td><td class="n" style="font-weight:800">5,236,000</td><td class="n">168,903</td><td class="n">970</td><td class="n">4,334,000</td><td class="n">690,000</td><td class="n">212,000</td></tr>
+<tr><th scope="row">Aug 2026</th><td class="n">31</td><td class="n">5,520</td><td class="n">5,310,000</td><td class="n">65,000</td><td class="n">121,000</td><td class="n">0</td><td class="n" style="font-weight:800">5,366,000</td><td class="n">173,097</td><td class="n">972</td><td class="n">4,441,000</td><td class="n">705,000</td><td class="n">220,000</td></tr>
+<tr><th scope="row">Sep 2026</th><td class="n">30</td><td class="n">5,380</td><td class="n">5,205,000</td><td class="n">60,000</td><td class="n">117,000</td><td class="n">0</td><td class="n" style="font-weight:800">5,262,000</td><td class="n">175,400</td><td class="n">978</td><td class="n">4,364,000</td><td class="n">688,000</td><td class="n">210,000</td></tr>
+<tr><th scope="row">Oct 2026</th><td class="n">31</td><td class="n">5,610</td><td class="n">5,480,000</td><td class="n">68,000</td><td class="n">124,000</td><td class="n">0</td><td class="n" style="font-weight:800">5,536,000</td><td class="n">178,581</td><td class="n">987</td><td class="n">4,581,000</td><td class="n">730,000</td><td class="n">225,000</td></tr>
+<tr><th scope="row">Nov 2026</th><td class="n">30</td><td class="n">5,580</td><td class="n">5,430,000</td><td class="n">66,000</td><td class="n">123,000</td><td class="n">0</td><td class="n" style="font-weight:800">5,487,000</td><td class="n">182,900</td><td class="n">983</td><td class="n">4,546,000</td><td class="n">722,000</td><td class="n">219,000</td></tr>
+<tr><th scope="row">Dec 2026 (ab tak)</th><td class="n">20</td><td class="n">3,900</td><td class="n">3,808,000</td><td class="n">48,000</td><td class="n">80,000</td><td class="n">0</td><td class="n" style="font-weight:800">3,840,000</td><td class="n">192,000</td><td class="n">985</td><td class="n">3,191,000</td><td class="n">495,000</td><td class="n">154,000</td></tr>
+</tbody>
+<tfoot><tr><th scope="row">Total</th><td class="n">173</td><td class="n">31,390</td><td class="n">30,413,000</td><td class="n">369,000</td><td class="n">683,000</td><td class="n">0</td><td class="n">30,727,000</td><td class="n">177,613</td><td class="n">979</td><td class="n">25,457,000</td><td class="n">4,030,000</td><td class="n">1,240,000</td></tr></tfoot>
+</table>
+<p style="margin:10px 0 0;color:#475569;line-height:1.5">Mahina dabayein to us mahine ke din khulte hain. Rozana ausat = sale ÷ jitne din restaurant khula. Zyada se zyada 12 mahine.</p></div>
+<div class="c" style="overflow-x:auto"><h2>Har mahina, order type ke hisaab se (Rs)</h2>
+<table class="t" style="min-width:760px">
+<thead><tr><th scope="col" style="width:19%">Mahina</th><th scope="col" class="n" style="width:14%">Dine-in</th><th scope="col" class="n" style="width:14%">Takeaway</th><th scope="col" class="n" style="width:14%">Delivery</th><th scope="col" class="n" style="width:14%">Market Delivery</th><th scope="col" class="n" style="width:11%">Car Service</th><th scope="col" class="n" style="width:14%">Sale</th></tr></thead>
+<tbody>
+<tr><th scope="row">Jul 2026</th><td class="n">1,236,000</td><td class="n">1,094,000</td><td class="n">2,644,000</td><td class="n">262,000</td><td class="n">0</td><td class="n">5,236,000</td></tr>
+<tr><th scope="row">Aug 2026</th><td class="n">1,266,000</td><td class="n">1,121,000</td><td class="n">2,711,000</td><td class="n">268,000</td><td class="n">0</td><td class="n">5,366,000</td></tr>
+<tr><th scope="row">Sep 2026</th><td class="n">1,242,000</td><td class="n">1,100,000</td><td class="n">2,657,000</td><td class="n">263,000</td><td class="n">0</td><td class="n">5,262,000</td></tr>
+<tr><th scope="row">Oct 2026</th><td class="n">1,306,000</td><td class="n">1,157,000</td><td class="n">2,796,000</td><td class="n">277,000</td><td class="n">0</td><td class="n">5,536,000</td></tr>
+<tr><th scope="row">Nov 2026</th><td class="n">1,295,000</td><td class="n">1,147,000</td><td class="n">2,771,000</td><td class="n">274,000</td><td class="n">0</td><td class="n">5,487,000</td></tr>
+<tr><th scope="row">Dec 2026 (ab tak)</th><td class="n">906,000</td><td class="n">803,000</td><td class="n">1,939,000</td><td class="n">192,000</td><td class="n">0</td><td class="n">3,840,000</td></tr>
+</tbody>
+<tfoot><tr><th scope="row">Total</th><td class="n">7,251,000</td><td class="n">6,422,000</td><td class="n">15,518,000</td><td class="n">1,536,000</td><td class="n">0</td><td class="n">30,727,000</td></tr></tfoot>
+</table></div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1240}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

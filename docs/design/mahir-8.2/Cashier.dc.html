@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="ur-Latn">
+<head>
+<meta charset="utf-8">
+<title>Sale report: cashier</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#3346d3}a:hover{color:#2a3bb8}
+button,select,input{font-family:inherit}
+.t{width:100%;border-collapse:separate;border-spacing:0;overflow:clip;font-size:14px;font-variant-numeric:tabular-nums}
+.t th,.t td{padding:10px 8px;text-align:left;border-bottom:1px solid #e6e9f0;font-weight:500}
+.t thead th{font-size:12.5px;font-weight:700;color:#475569;background:#fafbfd}
+.t .n{text-align:right}
+.t tfoot th,.t tfoot td{font-weight:800;background:#eef2ff;border-bottom:0}
+.c{background:#fff;border:1px solid #e6e9f0;border-radius:12px;padding:16px 18px;box-sizing:border-box;min-width:0}
+.c h2{margin:0 0 10px;font-size:16px;font-weight:800}
+.f{display:flex;flex-direction:column;gap:4px;font-size:12.5px;font-weight:600;color:#475569}
+.f select,.f input{height:44px;min-width:170px;box-sizing:border-box;border:1px solid #cfd5e0;border-radius:8px;background:#fff;padding:0 10px;font-size:14px;color:#0f172a}
+.b{height:44px;padding:0 14px;border:1px solid #cfd5e0;border-radius:8px;background:#fff;font-weight:700;font-size:14px;color:#0f172a}
+.g{display:inline-flex;align-items:center;height:44px;padding:0 18px;border-radius:8px;font-weight:700;color:#475569;text-decoration:none}
+</style>
+</helmet>
+<div style="min-height:1240px;box-sizing:border-box;display:flex;flex-wrap:wrap;font-family:Manrope,system-ui,sans-serif;background:#f6f7fb;color:#0f172a;font-size:14px">
+<nav style="flex:1 0 210px;max-width:100%;background:#fff;border-right:1px solid #e6e9f0;padding:20px 12px;box-sizing:border-box;display:flex;flex-direction:column;gap:4px">
+<div style="font-weight:800;font-size:16px;padding:0 10px 14px">Ideal Tasty Point</div>
+<div style="font-size:12px;font-weight:700;color:#5f6b7e;padding:8px 10px 4px">Sales reports</div>
+<div style="padding:12px 10px;color:#475569;font-weight:600">Z-report</div>
+<div style="padding:12px 10px;color:#475569;font-weight:600">Registers</div>
+<div style="padding:12px 10px;color:#475569;font-weight:600">Din ka pack</div>
+<a href="Main.dc.html" style="padding:12px 10px;border-radius:8px;background:#eef2ff;color:#3346d3;font-weight:700;text-decoration:none">Sale report</a>
+<a href="Bills.dc.html" style="padding:12px 10px;border-radius:8px;color:#475569;font-weight:600;text-decoration:none">Bill wise</a>
+<div style="padding:12px 10px;color:#475569;font-weight:600">Day report</div>
+</nav>
+<main style="flex:999 1 560px;min-width:0;padding:22px 26px;box-sizing:border-box;display:flex;flex-direction:column;gap:16px">
+<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between">
+<div><h1 style="margin:0;font-size:24px;font-weight:800">Sale report</h1><div style="color:#475569;margin-top:4px">Mon 14 se Sun 20 Dec 2026 · 7 din</div></div>
+<div style="display:flex;flex-wrap:wrap;gap:8px"><button class="b">Print / PDF</button><button class="b">CSV (Excel)</button></div>
+</div>
+<div class="c" style="display:flex;flex-direction:column;gap:14px">
+<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center"><span style="font-weight:700;padding-right:8px">Hisaab kis se:</span>
+<a class="g" href="Main.dc.html" style="background:#f1f3f8">Din</a><a class="g" href="Month.dc.html" style="background:#f1f3f8">Mahina</a><button class="g" style="border:0;font-size:14px;background:#f1f3f8">Order type</button><button class="g" style="border:0;font-size:14px;background:#f1f3f8">Shift</button><a class="g" href="Cashier.dc.html" style="background:#3346d3;color:#fff">Cashier</a></div>
+<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end">
+<label class="f">Muddat<select><option>Khud chunein</option><option>Aaj (ab tak)</option><option>Kal</option><option>Is hafte</option><option>Is mahine</option></select></label>
+<label class="f">Din se<input type="date" value="2026-12-14"></label>
+<label class="f">Din tak<input type="date" value="2026-12-20"></label>
+<label class="f">Order type<select><option>Sab</option><option>Dine-in</option><option>Takeaway</option><option>Delivery</option><option>Market Delivery</option><option>Car Service</option></select></label>
+</div>
+</div>
+<div class="c" style="overflow-x:auto"><h2>Cashier ke hisaab se sale</h2>
+<table class="t" style="min-width:1060px">
+<thead><tr><th scope="col" style="width:18%">Cashier</th><th scope="col" class="n" style="width:5%">Shifts</th><th scope="col" class="n" style="width:6%">Orders</th><th scope="col" class="n" style="width:10%">Items</th><th scope="col" class="n" style="width:8%">Discount</th><th scope="col" class="n" style="width:8%">Delivery</th><th scope="col" class="n" style="width:4%">Tax</th><th scope="col" class="n" style="width:10%">Sale</th><th scope="col" class="n" style="width:6%">Ausat</th><th scope="col" class="n" style="width:9%">Cash</th><th scope="col" class="n" style="width:7%">Card / Jazz</th><th scope="col" class="n" style="width:5%">Udhaar</th><th scope="col" class="n" style="width:4%">Baqi</th></tr></thead>
+<tbody>
+<tr><th scope="row">Ali</th><td class="n">7</td><td class="n">560</td><td class="n">545,000</td><td class="n">7,000</td><td class="n">12,000</td><td class="n">0</td><td class="n" style="font-weight:800">550,000</td><td class="n">982</td><td class="n">455,000</td><td class="n">72,000</td><td class="n">23,000</td><td class="n">0</td></tr>
+<tr><th scope="row">Bilal</th><td class="n">7</td><td class="n">468</td><td class="n">452,900</td><td class="n">6,200</td><td class="n">11,300</td><td class="n">0</td><td class="n" style="font-weight:800">458,000</td><td class="n">979</td><td class="n">378,000</td><td class="n">60,000</td><td class="n">20,000</td><td class="n">0</td></tr>
+<tr><th scope="row">Hamza</th><td class="n">6</td><td class="n">300</td><td class="n">285,000</td><td class="n">4,000</td><td class="n">7,000</td><td class="n">0</td><td class="n" style="font-weight:800">288,000</td><td class="n">960</td><td class="n">245,000</td><td class="n">34,000</td><td class="n">9,000</td><td class="n">0</td></tr>
+<tr><th scope="row">Rider ke paas, abhi nahi mila</th><td class="n"><br></td><td class="n">4</td><td class="n">2,900</td><td class="n">0</td><td class="n">100</td><td class="n">0</td><td class="n" style="font-weight:800">3,000</td><td class="n">750</td><td class="n">0</td><td class="n">0</td><td class="n">0</td><td class="n">3,000</td></tr>
+</tbody>
+<tfoot><tr><th scope="row">Total</th><td class="n">20</td><td class="n">1,332</td><td class="n">1,285,800</td><td class="n">17,200</td><td class="n">30,400</td><td class="n">0</td><td class="n">1,299,000</td><td class="n">975</td><td class="n">1,078,000</td><td class="n">166,000</td><td class="n">52,000</td><td class="n">3,000</td></tr></tfoot>
+</table>
+<p style="margin:10px 0 0;color:#475569;line-height:1.5">Cashier = jis ki shift mein bill paid hua. Jo paisa abhi rider ke paas hai woh kisi cashier ka nahi, is liye alag line hai. "Shift" chunein to har shift ki ek line aati hai.</p></div>
+<div class="c" style="overflow-x:auto"><h2>Har cashier, order type ke hisaab se (Rs)</h2>
+<table class="t" style="min-width:760px">
+<thead><tr><th scope="col" style="width:19%">Cashier</th><th scope="col" class="n" style="width:14%">Dine-in</th><th scope="col" class="n" style="width:14%">Takeaway</th><th scope="col" class="n" style="width:14%">Delivery</th><th scope="col" class="n" style="width:14%">Market Delivery</th><th scope="col" class="n" style="width:11%">Car Service</th><th scope="col" class="n" style="width:14%">Sale</th></tr></thead>
+<tbody>
+<tr><th scope="row">Ali</th><td class="n">130,000</td><td class="n">115,000</td><td class="n">277,000</td><td class="n">28,000</td><td class="n">0</td><td class="n">550,000</td></tr>
+<tr><th scope="row">Bilal</th><td class="n">108,000</td><td class="n">96,000</td><td class="n">230,000</td><td class="n">24,000</td><td class="n">0</td><td class="n">458,000</td></tr>
+<tr><th scope="row">Hamza</th><td class="n">68,000</td><td class="n">61,000</td><td class="n">146,000</td><td class="n">13,000</td><td class="n">0</td><td class="n">288,000</td></tr>
+<tr><th scope="row">Rider ke paas</th><td class="n">0</td><td class="n">0</td><td class="n">3,000</td><td class="n">0</td><td class="n">0</td><td class="n">3,000</td></tr>
+</tbody>
+<tfoot><tr><th scope="row">Total</th><td class="n">306,000</td><td class="n">272,000</td><td class="n">656,000</td><td class="n">65,000</td><td class="n">0</td><td class="n">1,299,000</td></tr></tfoot>
+</table></div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1240}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

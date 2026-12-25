@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="ur-Latn">
+<head>
+<meta charset="utf-8">
+<title>Bill wise</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#3346d3}a:hover{color:#2a3bb8}
+button,select,input{font-family:inherit}
+.t{width:100%;border-collapse:separate;border-spacing:0;overflow:clip;font-size:14px;font-variant-numeric:tabular-nums}
+.t th,.t td{padding:10px 8px;text-align:left;border-bottom:1px solid #e6e9f0;font-weight:500}
+.t thead th{font-size:12.5px;font-weight:700;color:#475569;background:#fafbfd}
+.t .n{text-align:right}
+.t tfoot th,.t tfoot td{font-weight:800;background:#eef2ff;border-bottom:0}
+.c{background:#fff;border:1px solid #e6e9f0;border-radius:12px;padding:16px 18px;box-sizing:border-box;min-width:0}
+.c h2{margin:0 0 10px;font-size:16px;font-weight:800}
+.f{display:flex;flex-direction:column;gap:4px;font-size:12.5px;font-weight:600;color:#475569}
+.f select,.f input{height:44px;min-width:170px;box-sizing:border-box;border:1px solid #cfd5e0;border-radius:8px;background:#fff;padding:0 10px;font-size:14px;color:#0f172a}
+.b{height:44px;padding:0 14px;border:1px solid #cfd5e0;border-radius:8px;background:#fff;font-weight:700;font-size:14px;color:#0f172a}
+.g{display:inline-flex;align-items:center;height:44px;padding:0 18px;border-radius:8px;font-weight:700;color:#475569;text-decoration:none}
+</style>
+</helmet>
+<div style="min-height:1240px;box-sizing:border-box;display:flex;flex-wrap:wrap;font-family:Manrope,system-ui,sans-serif;background:#f6f7fb;color:#0f172a;font-size:14px">
+<nav style="flex:1 0 210px;max-width:100%;background:#fff;border-right:1px solid #e6e9f0;padding:20px 12px;box-sizing:border-box;display:flex;flex-direction:column;gap:4px">
+<div style="font-weight:800;font-size:16px;padding:0 10px 14px">Ideal Tasty Point</div>
+<div style="font-size:12px;font-weight:700;color:#5f6b7e;padding:8px 10px 4px">Sales reports</div>
+<div style="padding:12px 10px;color:#475569;font-weight:600">Z-report</div>
+<div style="padding:12px 10px;color:#475569;font-weight:600">Registers</div>
+<div style="padding:12px 10px;color:#475569;font-weight:600">Din ka pack</div>
+<a href="Main.dc.html" style="padding:12px 10px;border-radius:8px;color:#475569;font-weight:600;text-decoration:none">Sale report</a>
+<a href="Bills.dc.html" style="padding:12px 10px;border-radius:8px;background:#eef2ff;color:#3346d3;font-weight:700;text-decoration:none">Bill wise</a>
+<div style="padding:12px 10px;color:#475569;font-weight:600">Day report</div>
+</nav>
+<main style="flex:999 1 560px;min-width:0;padding:22px 26px;box-sizing:border-box;display:flex;flex-direction:column;gap:16px">
+<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between">
+<div><h1 style="margin:0;font-size:24px;font-weight:800">Bill wise</h1><div style="color:#475569;margin-top:4px">Mon 14 se Sun 20 Dec 2026 · 1,328 bills</div></div>
+<div style="display:flex;flex-wrap:wrap;gap:8px"><button class="b">Print / PDF</button><button class="b">CSV (Excel)</button></div>
+</div>
+<div class="c" style="display:flex;flex-direction:column;gap:14px">
+<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end">
+<label class="f">Muddat<select><option>Khud chunein</option><option>Aaj (ab tak)</option><option>Kal</option><option>Is hafte</option><option>Is mahine</option></select></label>
+<label class="f">Din se<input type="date" value="2026-12-14"></label>
+<label class="f">Din tak<input type="date" value="2026-12-20"></label>
+<label class="f">Order type<select><option>Sab</option><option>Dine-in</option><option>Takeaway</option><option>Delivery</option><option>Market Delivery</option><option>Car Service</option></select></label>
+<label class="f">Paisa kaise aaya<select><option>Sab</option><option>Cash</option><option>Card</option><option>JazzCash</option><option>Udhaar</option></select></label><label class="f">Cashier<select><option>Sab</option><option>Ali</option><option>Bilal</option><option>Hamza</option></select></label>
+<label class="f">Bill ya order number<input type="text" placeholder="maslan 4823"></label>
+</div>
+</div>
+<div class="c" style="overflow-x:auto"><h2>Bills</h2>
+<table class="t" style="min-width:1000px">
+<thead><tr><th scope="col" style="width:10%">Bill</th><th scope="col" style="width:14%">Waqt</th><th scope="col" style="width:6%">Order</th><th scope="col" style="width:12%">Type</th><th scope="col" style="width:8%">Cashier</th><th scope="col" style="width:15%">Paisa kaise aaya</th><th scope="col" class="n" style="width:8%">Items</th><th scope="col" class="n" style="width:7%">Discount</th><th scope="col" class="n" style="width:7%">Delivery</th><th scope="col" class="n" style="width:4%">Tax</th><th scope="col" class="n" style="width:9%">Total</th></tr></thead>
+<tbody>
+<tr><th scope="row"><a href="Bills.dc.html">4821</a></th><td>14 Dec, 9:12 AM</td><td>#1</td><td>Dine-in</td><td>Ali</td><td>Cash</td><td class="n">850</td><td class="n">0</td><td class="n">0</td><td class="n">0</td><td class="n" style="font-weight:800">850</td></tr>
+<tr><th scope="row"><a href="Bills.dc.html">4822</a></th><td>14 Dec, 9:31 AM</td><td>#3</td><td>Takeaway</td><td>Ali</td><td>Cash</td><td class="n">620</td><td class="n">20</td><td class="n">0</td><td class="n">0</td><td class="n" style="font-weight:800">600</td></tr>
+<tr><th scope="row"><a href="Bills.dc.html">4823</a></th><td>14 Dec, 10:05 AM</td><td>#2</td><td>Delivery</td><td>Ali</td><td>JazzCash</td><td class="n">1,450</td><td class="n">0</td><td class="n">50</td><td class="n">0</td><td class="n" style="font-weight:800">1,500</td></tr>
+<tr><th scope="row"><a href="Bills.dc.html">4824</a></th><td>14 Dec, 10:18 AM</td><td>#5</td><td>Delivery</td><td>Bilal</td><td>Cash</td><td class="n">980</td><td class="n">0</td><td class="n">50</td><td class="n">0</td><td class="n" style="font-weight:800">1,030</td></tr>
+<tr><th scope="row"><a href="Bills.dc.html">4825</a></th><td>14 Dec, 10:40 AM</td><td>#4</td><td>Dine-in</td><td>Ali</td><td>Card</td><td class="n">2,300</td><td class="n">300</td><td class="n">0</td><td class="n">0</td><td class="n" style="font-weight:800">2,000</td></tr>
+<tr><th scope="row"><a href="Bills.dc.html">4826</a></th><td>14 Dec, 11:02 AM</td><td>#7</td><td>Market Delivery</td><td>Bilal</td><td>Udhaar</td><td class="n">2,750</td><td class="n">0</td><td class="n">0</td><td class="n">0</td><td class="n" style="font-weight:800">2,750</td></tr>
+<tr><th scope="row"><a href="Bills.dc.html">4827</a></th><td>14 Dec, 11:15 AM</td><td>#6</td><td>Takeaway</td><td>Ali</td><td>Cash</td><td class="n">540</td><td class="n">0</td><td class="n">0</td><td class="n">0</td><td class="n" style="font-weight:800">540</td></tr>
+<tr><th scope="row"><a href="Bills.dc.html">4828</a></th><td>14 Dec, 11:26 AM</td><td>#9</td><td>Delivery</td><td>Bilal</td><td>Cash 1,000 + Card 850</td><td class="n">1,880</td><td class="n">80</td><td class="n">50</td><td class="n">0</td><td class="n" style="font-weight:800">1,850</td></tr>
+<tr><th scope="row"><a href="Bills.dc.html">4829</a></th><td>14 Dec, 11:41 AM</td><td>#8</td><td>Delivery</td><td>Ali</td><td>Cash</td><td class="n">760</td><td class="n">0</td><td class="n">50</td><td class="n">0</td><td class="n" style="font-weight:800">810</td></tr>
+<tr><th scope="row"><a href="Bills.dc.html">4830</a></th><td>14 Dec, 11:58 AM</td><td>#11</td><td>Takeaway</td><td>Bilal</td><td>Cash</td><td class="n">1,120</td><td class="n">0</td><td class="n">0</td><td class="n">0</td><td class="n" style="font-weight:800">1,120</td></tr>
+</tbody>
+<tfoot><tr><th scope="row">Sab 1,328 bills</th><td><br></td><td><br></td><td><br></td><td><br></td><td><br></td><td class="n">1,282,900</td><td class="n">17,200</td><td class="n">30,300</td><td class="n">0</td><td class="n">1,296,000</td></tr></tfoot>
+</table>
+<p style="margin:10px 0 0;color:#475569;line-height:1.5">Bill dabayein to poora bill khulta hai. Total neeche sab bills ka hai, sirf is page ka nahi.</p></div>
+<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between"><div style="color:#475569">1 se 10, kul 1,328</div><div style="display:flex;gap:8px"><button class="b">Pichla</button><button class="b">Agla</button></div></div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1240}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

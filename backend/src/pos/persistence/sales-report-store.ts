@@ -22,27 +22,29 @@ import { ts } from './sql-time.js';
  * the cancellations by stage (D-5) and the departments (D-6). One REPEATABLE READ READ ONLY transaction; every
  * statement reads as at each day's close (else now). $1 = the branch, $2 = the day ids, $3 = the shift ids or NULL.
  */
-type Db = Pick<PoolClient, 'query'>;
+export type Db = Pick<PoolClient, 'query'>;
 const READ_ONLY = 'BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY';
-const read = <T>(pool: Pool, work: (client: PoolClient) => Promise<T>) => inTransaction(pool, READ_ONLY, work, 'Read and rollback failed', true);
+export const read = <T>(pool: Pool, work: (client: PoolClient) => Promise<T>) => inTransaction(pool, READ_ONLY, work, 'Read and rollback failed', true);
 
-const T_DAYS = `t AS (SELECT d.id, COALESCE(d.closed_at, clock_timestamp()) AS at FROM pos_business_day d WHERE d.branch_id = $1 AND d.id = ANY($2::uuid[]))`;
+export const T_DAYS = `t AS (SELECT d.id, COALESCE(d.closed_at, clock_timestamp()) AS at FROM pos_business_day d WHERE d.branch_id = $1 AND d.id = ANY($2::uuid[]))`;
 /** The orders of the report: all of the days, or the ones whose bill was paid in the chosen shifts (D-3). */
 const O_ORDERS = `o AS (
   SELECT o.id, t.at FROM t JOIN pos_order o ON o.business_day_id = t.id WHERE $3::uuid[] IS NULL
   UNION ALL
   SELECT b.order_id, t.at FROM t JOIN pos_bill b ON b.business_day_id = t.id AND b.paid_at <= t.at WHERE b.shift_id = ANY($3::uuid[]))`;
 
-const SHIFT_SALES_SQL = `WITH ${T_DAYS}
+export const SHIFT_SALES_SQL = `WITH ${T_DAYS}
 SELECT b.shift_id, o.order_type, count(*) AS orders, sum(b.subtotal) AS gross_items, sum(b.cancelled_total) AS cancelled, sum(b.discount_total) AS discounts,
        sum(b.delivery_charge) AS delivery_charges, sum(b.tax_amount) AS tax, sum(b.total) AS sales_total
 FROM t JOIN pos_bill b ON b.business_day_id = t.id AND b.paid_at <= t.at JOIN pos_order o ON o.id = b.order_id
 WHERE $3::uuid[] IS NULL OR b.shift_id = ANY($3::uuid[]) GROUP BY b.shift_id, o.order_type`;
 
-const SHIFT_METHODS_SQL = `WITH ${T_DAYS}
-SELECT b.shift_id, p.method_kind, p.method_id, p.method_name, count(*) AS parts, sum(p.amount) AS amount
-FROM t JOIN pos_bill b ON b.business_day_id = t.id AND b.paid_at <= t.at JOIN pos_payment p ON p.bill_id = b.id
-WHERE $3::uuid[] IS NULL OR b.shift_id = ANY($3::uuid[]) GROUP BY b.shift_id, p.method_kind, p.method_id, p.method_name`;
+/** The payments of the days' bills per `by` (columns of b, p and, with `orders`, o). Fixed texts only, never a caller's value. */
+export const methodsSql = (by: string, orders = false) => `WITH ${T_DAYS}
+SELECT ${by}, count(*) AS parts, sum(p.amount) AS amount
+FROM t JOIN pos_bill b ON b.business_day_id = t.id AND b.paid_at <= t.at JOIN pos_payment p ON p.bill_id = b.id${orders ? ' JOIN pos_order o ON o.id = b.order_id' : ''}
+WHERE $3::uuid[] IS NULL OR b.shift_id = ANY($3::uuid[]) GROUP BY ${by}`;
+const SHIFT_METHODS_SQL = methodsSql('b.shift_id, p.method_kind, p.method_id, p.method_name');
 
 const SHIFT_REFUNDS_SQL = `WITH ${T_DAYS}
 SELECT COALESCE(sum(r.amount), 0) AS amount FROM t JOIN pos_refund r ON r.business_day_id = t.id AND r.created_at <= t.at WHERE r.shift_id = ANY($3::uuid[])`;
@@ -51,28 +53,33 @@ SELECT COALESCE(sum(r.amount), 0) AS amount FROM t JOIN pos_refund r ON r.busine
  * D-4: the orders without a bill at their day's close (not cancelled whole), by where their money is at the end of
  * the range: no hand-over = NOT_PAID (open day only, not in the sale); received on a later day of the range = its
  * bill is in the methods; else with the rider, written off or cancelled later. EARLIER_ORDERS = bills of these days for
- * orders of days outside the range (in the methods, not in the sale).
+ * orders of days outside the range (in the methods, not in the sale). A range is a group `g` of the days (Mahir 8.2:
+ * every day or month beside the whole); `groups` is the text of g (grp, id, at), `by` the columns of the answer.
  */
-const UNPAID_SQL = `WITH ${T_DAYS}, fin AS (SELECT max(at) AS at FROM t),
-u AS (
-  SELECT o.id, h.id AS handover_id, h.status, h.closed_at,
+export const unpaidSql = (groups: string, by: string) => `WITH ${T_DAYS}, g AS (${groups}), fin AS (SELECT grp, max(at) AS at FROM g GROUP BY grp),
+u AS MATERIALIZED (
+  SELECT o.id, o.order_type, t.id AS day_id, h.id AS handover_id, h.status, h.closed_at,
          CASE WHEN h.id IS NOT NULL THEN h.amount_due ELSE o.items_total - COALESCE((SELECT sum(cl.amount) FROM pos_cancellation c
            JOIN pos_cancellation_line cl ON cl.cancellation_id = c.id WHERE c.order_id = o.id AND c.refund_id IS NULL AND c.created_at <= t.at), 0) END AS amount
   FROM t JOIN pos_order o ON o.business_day_id = t.id
   LEFT JOIN pos_bill b ON b.order_id = o.id AND b.paid_at <= t.at
   LEFT JOIN pos_rider_handover h ON h.order_id = o.id AND h.due_at - make_interval(mins => h.return_minutes) <= t.at
   WHERE b.id IS NULL AND NOT EXISTS (SELECT 1 FROM pos_cancellation c WHERE c.order_id = o.id AND c.scope = 'ORDER' AND c.refund_id IS NULL
-                                       AND c.created_at <= t.at))
-SELECT x.kind, count(*) AS count, sum(x.amount) AS amount FROM (
-  SELECT u.amount, CASE WHEN u.handover_id IS NULL THEN 'NOT_PAID'
-      WHEN EXISTS (SELECT 1 FROM pos_bill b JOIN t ON t.id = b.business_day_id WHERE b.order_id = u.id AND b.paid_at <= t.at) THEN 'RECEIVED'
+                                       AND c.created_at <= t.at)),
+e AS MATERIALIZED (
+  SELECT b.total, o.order_type, t.id AS day_id, o.business_day_id AS order_day_id
+  FROM t JOIN pos_bill b ON b.business_day_id = t.id AND b.paid_at <= t.at JOIN pos_order o ON o.id = b.order_id WHERE o.business_day_id <> b.business_day_id)
+SELECT ${by}, count(*) AS count, sum(x.amount) AS amount FROM (
+  SELECT g.grp, u.order_type, u.amount, CASE WHEN u.handover_id IS NULL THEN 'NOT_PAID'
+      WHEN EXISTS (SELECT 1 FROM pos_bill b JOIN g paid ON paid.id = b.business_day_id AND paid.grp = g.grp WHERE b.order_id = u.id AND b.paid_at <= paid.at) THEN 'RECEIVED'
       WHEN u.status = 'WRITTEN_OFF' AND u.closed_at <= fin.at THEN 'WRITTEN_OFF'
       WHEN u.status = 'CANCELLED' AND u.closed_at <= fin.at THEN 'CANCELLED_LATER' ELSE 'WITH_RIDER' END AS kind
-  FROM u CROSS JOIN fin
+  FROM u JOIN g ON g.id = u.day_id JOIN fin ON fin.grp = g.grp
   UNION ALL
-  SELECT -b.total, 'EARLIER_ORDERS' FROM t JOIN pos_bill b ON b.business_day_id = t.id AND b.paid_at <= t.at JOIN pos_order o ON o.id = b.order_id
-  WHERE o.business_day_id <> ALL ($2::uuid[])) x
-GROUP BY x.kind`;
+  SELECT g.grp, e.order_type, -e.total, 'EARLIER_ORDERS' FROM e JOIN g ON g.id = e.day_id
+  WHERE NOT EXISTS (SELECT 1 FROM g own WHERE own.grp = g.grp AND own.id = e.order_day_id)) x
+GROUP BY ${by}`;
+const UNPAID_SQL = unpaidSql(`SELECT '' AS grp, id, at FROM t`, 'x.kind');
 
 /** D-5: cancellations before payment (a refund's cancellation is a refund), per order whole or part; made = Ready or handed over. */
 const CANCELLED_SQL = `WITH ${T_DAYS}, ${O_ORDERS},
@@ -100,7 +107,7 @@ WHERE s.quantity <> 0 OR s.amount <> 0 ORDER BY s.department_id IS NULL, s.amoun
 
 const DAY_COLUMNS = `d.id, to_char(d.business_date, 'YYYY-MM-DD') AS business_date, d.status, ${ts('d.opened_at')} AS opened_at, ${ts('d.closed_at')} AS closed_at`;
 
-async function readDays(db: Db, branchId: string, from: string, to: string): Promise<ReportDay[]> {
+export async function readDays(db: Db, branchId: string, from: string, to: string): Promise<ReportDay[]> {
   return (await db.query<ReportDay>({
     name: 'mahir81-days',
     text: `SELECT ${DAY_COLUMNS} FROM pos_business_day d WHERE d.branch_id = $1 AND d.business_date BETWEEN $2::date AND $3::date ORDER BY d.opened_at, d.id`,
@@ -112,7 +119,7 @@ interface ShiftHead extends ShiftBrief {
   opened_at: string; closed_at: string | null; closed_by_name: string | null; reviewed_by_name: string | null; review_note: string | null;
 }
 /** The shifts of the days; the review is the shift's own, as it is now. */
-async function readShifts(db: Db, branchId: string, dayIds: string[]): Promise<ShiftHead[]> {
+export async function readShifts(db: Db, branchId: string, dayIds: string[]): Promise<ShiftHead[]> {
   return (await db.query<ShiftHead>({
     name: 'mahir81-shifts',
     text: `SELECT s.id AS shift_id, to_char(d.business_date, 'YYYY-MM-DD') AS business_date, s.pos_counter_id AS counter_id, c.name AS counter_name,
@@ -124,13 +131,13 @@ async function readShifts(db: Db, branchId: string, dayIds: string[]): Promise<S
     values: [branchId, dayIds],
   })).rows;
 }
-const brief = (x: ShiftHead): ShiftBrief => ({
+export const brief = (x: ShiftHead): ShiftBrief => ({
   shift_id: x.shift_id, business_date: x.business_date, counter_id: x.counter_id, counter_name: x.counter_name, cashier_id: x.cashier_id,
   cashier_name: x.cashier_name, status: x.status,
 });
 
 /** An id of another branch (or of none) is not found; it never shows as an empty report. */
-async function assertKnown(db: Db, branchId: string, ids: { counter_id?: string | undefined; cashier_id?: string | undefined }): Promise<void> {
+export async function assertKnown(db: Db, branchId: string, ids: { counter_id?: string | undefined; cashier_id?: string | undefined }): Promise<void> {
   if (ids.counter_id === undefined && ids.cashier_id === undefined) return;
   const row = (await db.query<{ counter: boolean; cashier: boolean }>({
     name: 'mahir81-known',
@@ -142,9 +149,9 @@ async function assertKnown(db: Db, branchId: string, ids: { counter_id?: string 
   if (ids.cashier_id !== undefined && !row.cashier) throw new AppError(404, 'USER_NOT_FOUND', 'User not found');
 }
 
-type Row = Record<string, unknown>;
-const many = async (client: Db, name: string, text: string, values: unknown[]) => (await client.query<Row>({ name: `mahir81-${name}`, text, values })).rows;
-const serverTime = async (client: Db) =>
+export type Row = Record<string, unknown>;
+export const many = async (client: Db, name: string, text: string, values: unknown[]) => (await client.query<Row>({ name: `mahir81-${name}`, text, values })).rows;
+export const serverTime = async (client: Db) =>
   (await client.query<{ now: string }>({ name: 'mahir81-now', text: `SELECT ${ts('clock_timestamp()')} AS now` })).rows[0]!.now;
 
 interface ShiftCash { parts: CashParts; counted: string | null; difference: string | null; close_note: string | null; by_head: CashOutSplitRow['by_head'] }
@@ -315,11 +322,13 @@ export async function registersReport(pool: Pool, auth: AuthContext, query: Regi
       && (query.cashier_id === undefined || x.cashier_id === query.cashier_id)
       && (!query.only_difference || (x.difference !== null && x.difference !== money(0n))));
     const sum = (key: 'sale_cash' | 'sale_card' | 'sale_credit' | 'sale' | 'counted' | 'difference') => addMoney(rows.map(x => x[key] ?? '0.00'));
+    const counted = rows.some(x => x.counted !== null);
     const rider = (await many(client, 'unpaid', UNPAID_SQL, [auth.branchId, dayIds])).find(x => x.kind === 'WITH_RIDER');
     return {
       from: query.from, to: query.to, days, rows,
       totals: { ...sumParts(rows), sale_cash: sum('sale_cash'), sale_card: sum('sale_card'), sale_credit: sum('sale_credit'), sale: sum('sale'),
-        counted: sum('counted'), difference: sum('difference') },
+        // As the Z-report: nothing counted yet (no closed shift among the rows) is "none", not 0.00.
+        counted: counted ? sum('counted') : null, difference: counted ? sum('difference') : null },
       shift_options: shifts.map(brief), with_rider: { orders: n(rider?.count), amount: m(rider?.amount) }, server_time: await serverTime(client),
     };
   });
@@ -330,7 +339,10 @@ export async function packReport(pool: Pool, auth: AuthContext, dateAsked: strin
   return read(pool, async client => {
     const date = dateAsked ?? (await client.query<{ date: string }>({
       name: 'mahir81-newest-day',
-      text: `SELECT to_char(business_date, 'YYYY-MM-DD') AS date FROM pos_business_day WHERE branch_id = $1 ORDER BY (status = 'OPEN') DESC, opened_at DESC, id DESC LIMIT 1`,
+      // A branch without any business day yet gets today's (Karachi) empty pack, as it does when a date is given.
+      text: `SELECT COALESCE((SELECT to_char(business_date, 'YYYY-MM-DD') FROM pos_business_day WHERE branch_id = $1
+                               ORDER BY (status = 'OPEN') DESC, opened_at DESC, id DESC LIMIT 1),
+                             to_char((clock_timestamp() AT TIME ZONE 'Asia/Karachi')::date, 'YYYY-MM-DD')) AS date`,
       values: [auth.branchId],
     })).rows[0]?.date;
     if (!date) throw dayNotFound();
