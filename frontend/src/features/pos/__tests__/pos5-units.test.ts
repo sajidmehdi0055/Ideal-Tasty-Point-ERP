@@ -12,7 +12,7 @@ import {
 } from '../approvals/discount-math';
 import { describePosError, unpaidPrintText } from '../messages';
 import { computeBill, fromPaisa } from '../money';
-import { discountOf, pos5Order } from './pos5-fixtures';
+import { discountOf, PIZZA_LINE, pos5Order } from './pos5-fixtures';
 
 const GST = (mode: 'EXCLUSIVE' | 'INCLUSIVE') => ({ tax: { mode, rate: '16.00', label: 'GST' } });
 
@@ -97,6 +97,27 @@ describe('refund math (5.4)', () => {
     const paid = pos5Order({ figures: { ...pos5Order().figures, refundable: '2550.00', bill_total: '2550.00' } });
     expect(returnedItemsRefund(paid, [{ line_id: 'l1', quantity: 1 }])).toBe('850.00');
     expect(returnedItemsRefund(paid, [])).toBe('0.00');
+  });
+
+  it('proposes the right discount share for a second refund, after a discounted line came back (fix-day-report-refund-discount contract 4, 7.7)', () => {
+    // 2 pizzas 2 400 (240 off) + mango 300; 10 % of the order counts 246: bill discount 486, + 16 % = 2 568.24.
+    const pizzas = { ...PIZZA_LINE, unit_price: '1200.00', line_total: '2400.00' };
+    const mango = { ...PIZZA_LINE, id: 'm1', line_no: 2, item_name: 'Mango', quantity: 1, left_quantity: 1, unit_price: '300.00', line_total: '300.00' };
+    const figures = { items_total: '2700.00', cancelled_total: '0.00', discount_total: '486.00', delivery_charge: '0.00',
+      tax: { mode: 'EXCLUSIVE' as const, rate: '16.00', label: 'GST', amount: '354.24' }, bill_total: '2568.24', refunded_total: '0.00', refundable: '2568.24' };
+    const discounts = [
+      discountOf({ id: 'd-order', base_amount: '2700.00', amount: '270.00', counted_amount: '246.00' }),
+      discountOf({ id: 'd-line', line_id: 'l1', line_label: '2 × Pizza Large', kind: 'AMOUNT', value: '240.00', base_amount: '2400.00', amount: '240.00', counted_amount: '240.00' }),
+    ];
+    const paid = pos5Order({ items_total: '2700.00', lines: [pizzas, mango], figures, discounts });
+    // The first refund, the pizzas whole: 2 400 − 240 − 10 % = 1 944, + 16 %.
+    expect(returnedItemsRefund(paid, [{ line_id: 'l1', quantity: 2 }])).toBe('2255.04');
+    expect(returnedItemsRefund(paid, [{ line_id: 'm1', quantity: 1 }])).toBe('313.20');
+    // The pizzas came back and the cashier gave less (2 000): their discount still counts 240, as on the bill.
+    const after = pos5Order({ items_total: '2700.00', lines: [{ ...pizzas, cancelled_quantity: 2, left_quantity: 0 }, mango], discounts,
+      figures: { ...figures, refunded_total: '2000.00', refundable: '568.24' } });
+    // The mango: 300 − its share 30.00 (246 of the base 2 460, not 27.33 of 2 700) = 270, + 16 %.
+    expect(returnedItemsRefund(after, [{ line_id: 'm1', quantity: 1 }])).toBe('313.20');
   });
 });
 
