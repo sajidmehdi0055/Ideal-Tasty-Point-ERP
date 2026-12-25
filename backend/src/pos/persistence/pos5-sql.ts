@@ -104,14 +104,20 @@ export async function newestUnpaidPrint(db: Db, orderId: string): Promise<Unpaid
 
 /* ---------- discounts ---------- */
 
+/**
+ * What each discount counts now (5.2). A line's discount counts while its line is not fully cancelled BEFORE payment:
+ * a cancellation written with a refund belongs to the refund, never to the bill (5.1, 5.4; fix-day-report-refund-discount
+ * contract 3, 4), so for a paid order the sum is its bill's discount_total, before and after any refund. The same question
+ * as the database function pos_order_discount_total (migration 202612310700): change both together.
+ */
 const DISCOUNT_SELECT = `WITH lines AS (
     SELECT COALESCE(sum(d.amount), 0) AS amount FROM pos_discount d JOIN pos_order_line l ON l.id = d.line_id
-    WHERE d.order_id = $1 AND d.status = 'ACTIVE' AND l.quantity > pos_line_cancelled_quantity(l.id)),
+    WHERE d.order_id = $1 AND d.status = 'ACTIVE' AND l.quantity > pos_line_cancelled_before_payment(l.id)),
   base AS (SELECT GREATEST(o.items_total - pos_order_cancelled_total(o.id) - lines.amount, 0) AS amount FROM pos_order o, lines WHERE o.id = $1)
 SELECT d.id, d.line_id, CASE WHEN l.id IS NULL THEN NULL ELSE ${lineLabel('l')} END AS line_label, d.discount_kind AS kind, d.value::text AS value,
   d.base_amount::text AS base_amount, d.amount::text AS amount,
   (CASE WHEN d.status <> 'ACTIVE' THEN 0
-        WHEN d.line_id IS NOT NULL THEN CASE WHEN l.quantity > pos_line_cancelled_quantity(l.id) THEN d.amount ELSE 0 END
+        WHEN d.line_id IS NOT NULL THEN CASE WHEN l.quantity > pos_line_cancelled_before_payment(l.id) THEN d.amount ELSE 0 END
         ELSE LEAST(d.amount, pos_discount_amount(base.amount, d.discount_kind, d.value)) END)::numeric(14,2)::text AS counted_amount,
   d.reason, ru.display_name AS requested_by_name, au.display_name AS approved_by_name, ar.request_number::int AS approval_request_number,
   d.status, xu.display_name AS removed_by_name, ${ts('d.removed_at')} AS removed_at, d.remove_reason, ${ts('d.created_at')} AS created_at
