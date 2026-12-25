@@ -274,7 +274,7 @@ Errors: `DISCOUNT_CHANGED`, `PROMOTION_CHANGED` (setup), `VOUCHER_NOT_VALID`, `V
 4. **Crowded files** at the Counter: one slice at a time. 9.4 and 10.1 are not on main; their final form must be read again before a2 and before 9.5d is posted. Wallet law and tax: not checked (7.2).
 
 ## 15. Owner questions
-The Master words them in Urdu and gives them PKQ numbers. "Rec." = recommendation.
+Recorded as PKQ-238 (Q-M1) to PKQ-247 (Q-M10). "Rec." = recommendation.
 
 | No. | Question | Options | Stops |
 |---|---|---|---|
