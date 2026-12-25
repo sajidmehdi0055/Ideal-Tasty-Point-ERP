@@ -359,3 +359,71 @@ export type PurchaseReport = PurchaseReportBase & (
   | { view: 'ITEM'; rows: PurchaseItemRow[]; totals: PurchaseTotals }
   | { view: 'SUPPLIER'; rows: PurchaseSupplierRow[]; totals: PurchaseTotals }
   | { view: 'DATE'; rows: PurchaseDayRow[]; totals: PurchaseDayFigures & { returns: number } });
+
+/** Mahir 6.3 Daily stock movement (docs/engineering/mahir-6.3-daily-movement-contract.md 2, 4). */
+export const DAILY_MOVEMENT_GROUPS = ['DAY', 'WEEK', 'MONTH'] as const;
+export type DailyMovementGroup = typeof DAILY_MOVEMENT_GROUPS[number];
+
+/** M-5: one item, one location or all (in scope), a range of at most STOCK_REPORT_MAX_DAYS days, per day / week (Monday) / month. */
+export const dailyMovementQuerySchema = dayRange(z.object({
+  item_id: z.uuid(),
+  location_id: z.uuid().optional(),
+  date_from: dateParam,
+  date_to: dateParam,
+  group: z.enum(DAILY_MOVEMENT_GROUPS).optional(),
+}).strict());
+export type DailyMovementQuery = z.infer<typeof dailyMovementQuerySchema>;
+
+/** M-6: one day, one location or all (in scope), category and search filters. */
+export const dayMovementQuerySchema = z.object({
+  day: dateParam,
+  location_id: z.uuid().optional(),
+  category_id: z.uuid().optional(),
+  search: searchParam.optional(),
+}).strict();
+export type DayMovementQuery = z.infer<typeof dayMovementQuerySchema>;
+
+/** "Band" = a day before today; "Aaj (khula)" = today (M-1). A week / month row holding today is TODAY. */
+export type DayState = 'CLOSED' | 'TODAY';
+
+export interface DailyMovementRow {
+  period_start: string;
+  period_end: string;
+  state: DayState;
+  quantity: Record<StockReportColumn, string>;
+  /** M-4: the average at the end of the row's last day, else today's default price, else null. */
+  unit_cost: string | null;
+  cost_source: 'AVERAGE' | 'DEFAULT' | null;
+  /** round(closing × unit_cost, 2); null without a rate. */
+  closing_value: string | null;
+}
+
+export interface DailyMovementReport {
+  item: { id: string; item_code: string; item_name: string; base_uom: string };
+  location_id: string | null;
+  date_from: string;
+  date_to: string;
+  group: DailyMovementGroup;
+  rows: DailyMovementRow[];
+}
+
+export interface DayMovementRow {
+  item_id: string;
+  item_code: string;
+  item_name: string;
+  category_name: string | null;
+  base_uom: string;
+  quantity: Record<StockReportColumn, string>;
+  unit_cost: string | null;
+  cost_source: 'AVERAGE' | 'DEFAULT' | null;
+  closing_value: string | null;
+}
+
+export interface DayMovementReport {
+  day: string;
+  location_id: string | null;
+  state: DayState;
+  rows: DayMovementRow[];
+  /** Σ closing_value of the rows with a rate, and how many rows have none. */
+  totals: { closing_value: string; no_rate_rows: number };
+}

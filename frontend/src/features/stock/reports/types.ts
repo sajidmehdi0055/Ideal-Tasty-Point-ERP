@@ -292,3 +292,61 @@ export type PurchaseReport = { date_from: string; date_to: string } & (
   | { view: 'SUPPLIER'; rows: PurchaseSupplierRow[]; totals: PurchaseTotals }
   | { view: 'DATE'; rows: PurchaseDayRow[]; totals: PurchaseDayFigures & { returns: number } }
 );
+
+/** Mahir 6.3 (docs/engineering/mahir-6.3-daily-movement-contract.md 4). */
+export type DailyMovementGroup = 'DAY' | 'WEEK' | 'MONTH';
+export type DayState = 'CLOSED' | 'TODAY';
+
+export interface DailyMovementFilters {
+  item_id: string;
+  location_id?: string | undefined;
+  date_from: string;
+  date_to: string;
+  group?: DailyMovementGroup | undefined;
+}
+
+export interface DailyMovementRow {
+  period_start: string;
+  period_end: string;
+  state: DayState;
+  quantity: Record<StockReportColumn, string>;
+  unit_cost: string | null;
+  cost_source: 'AVERAGE' | 'DEFAULT' | null;
+  closing_value: string | null;
+}
+
+export interface DailyMovementReport {
+  item: { id: string; item_code: string; item_name: string; base_uom: string };
+  location_id: string | null;
+  date_from: string;
+  date_to: string;
+  group: DailyMovementGroup;
+  rows: DailyMovementRow[];
+}
+
+export interface DayMovementFilters {
+  day: string;
+  location_id?: string | undefined;
+  category_id?: string | undefined;
+  search?: string | undefined;
+}
+
+export interface DayMovementRow {
+  item_id: string;
+  item_code: string;
+  item_name: string;
+  category_name: string | null;
+  base_uom: string;
+  quantity: Record<StockReportColumn, string>;
+  unit_cost: string | null;
+  cost_source: 'AVERAGE' | 'DEFAULT' | null;
+  closing_value: string | null;
+}
+
+export interface DayMovementReport {
+  day: string;
+  location_id: string | null;
+  state: DayState;
+  rows: DayMovementRow[];
+  totals: { closing_value: string; no_rate_rows: number };
+}

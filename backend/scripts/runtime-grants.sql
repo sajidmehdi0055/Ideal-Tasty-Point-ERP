@@ -666,3 +666,10 @@ GRANT INSERT (id, branch_id, pos_department_id, version_no, category_count, crea
 GRANT INSERT (version_id, branch_id, item_category_id) ON station_stock_category_line TO :"runtime_role";
 -- 4.1a "sent by" on the transfer list: only who created a transfer (the CREATE row's actor), never before/after data.
 GRANT SELECT (stock_transfer_id, action, actor_id) ON stock_transfer_audit TO :"runtime_role";
+
+-- Mahir parity slice 6.3 (migration 202612310440_inventory_stock_day_snapshot,
+-- docs/engineering/mahir-6.3-daily-movement-contract.md 3.1). The day-end snapshot is derived data written only by
+-- the SECURITY DEFINER refresh: SELECT on both tables, no INSERT, UPDATE, DELETE or TRUNCATE; EXECUTE on the refresh
+-- only (not on inventory_stock_snapshot_diff, inventory_stock_snapshot_settled or inventory_stock_snapshot_rebuild_from).
+GRANT SELECT ON stock_snapshot_day, stock_day_snapshot TO :"runtime_role";
+GRANT EXECUTE ON FUNCTION inventory_stock_snapshot_refresh(text, integer) TO :"runtime_role";

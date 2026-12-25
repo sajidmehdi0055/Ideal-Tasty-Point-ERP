@@ -1,5 +1,5 @@
 import { useCallback, useState, type ReactNode } from 'react';
-import { NavLink } from 'react-router-dom';
+import { NavLink, useLocation } from 'react-router-dom';
 import { Button } from '../../../design-system/components';
 import { DownloadIcon, PrinterIcon } from '../../../design-system/icons';
 import { ApiError } from '../../../lib/api-client';
@@ -17,6 +17,8 @@ export const REPORTS_PATH = '/stock/reports';
 export const STOCK_VALUE_PATH = '/stock/reports/value';
 export const COST_HISTORY_PATH = '/stock/reports/cost-history';
 export const STOCK_REPORT_PATH = '/stock/reports/stock-report';
+export const DAILY_MOVEMENT_PATH = '/stock/reports/daily-movement';
+export const DAY_MOVEMENT_PATH = '/stock/reports/day-movement';
 export const INGREDIENT_USAGE_PATH = '/stock/reports/ingredient-usage';
 export const WHERE_USED_PATH = '/stock/reports/where-used';
 export const PURCHASE_REPORTS_PATH = '/stock/reports/purchases';
@@ -26,6 +28,8 @@ export const REPORT_PERMISSIONS: Record<string, PermissionCode[]> = {
   [STOCK_VALUE_PATH]: ['stock.view', 'item.cost.view'],
   [COST_HISTORY_PATH]: ['item.cost.view'],
   [STOCK_REPORT_PATH]: ['stock.view', 'item.cost.view'],
+  [DAILY_MOVEMENT_PATH]: ['stock.view', 'item.cost.view'],
+  [DAY_MOVEMENT_PATH]: ['stock.view', 'item.cost.view'],
   [INGREDIENT_USAGE_PATH]: ['stock.view', 'item.cost.view'],
   [WHERE_USED_PATH]: ['recipe.view'],
   /** Mahir 6.7 D-7: as the Purchase bills list. */
@@ -37,11 +41,13 @@ export function useCanOpenReport(): (path: string) => boolean {
   return path => (REPORT_PERMISSIONS[path] ?? []).every(code => can(code));
 }
 
-const TABS = [
+/** `also`: other pages that belong to the same tab (Mahir 6.3: the day view is part of Daily movement). */
+const TABS: { to: string; label: string; also?: string[] }[] = [
   { to: REPORTS_PATH, label: 'All reports' },
   { to: STOCK_VALUE_PATH, label: 'Stock value' },
   { to: COST_HISTORY_PATH, label: 'Average cost history' },
   { to: STOCK_REPORT_PATH, label: 'Stock report' },
+  { to: DAILY_MOVEMENT_PATH, label: 'Daily movement', also: [DAY_MOVEMENT_PATH] },
   { to: INGREDIENT_USAGE_PATH, label: 'Ingredient usage' },
   { to: WHERE_USED_PATH, label: 'Recipe mein kahan' },
   { to: PURCHASE_REPORTS_PATH, label: 'Purchase reports' },
@@ -50,6 +56,7 @@ const TABS = [
 /** The report tabs on top of every stock report page; only the ones the user may open. */
 export function ReportTabs() {
   const canOpen = useCanOpenReport();
+  const { pathname } = useLocation();
   return (
     <nav aria-label="Stock reports" className="flex flex-wrap gap-1 border-b border-line">
       {TABS.filter(tab => tab.to === REPORTS_PATH || canOpen(tab.to)).map(tab => (
@@ -58,7 +65,7 @@ export function ReportTabs() {
           to={tab.to}
           end
           className={({ isActive }) =>
-            `-mb-px border-b-[3px] px-3.5 py-2.5 text-[13.5px] font-bold ${isActive ? 'border-action text-info-700' : 'border-transparent text-ink-secondary hover:text-ink'}`
+            `-mb-px border-b-[3px] px-3.5 py-2.5 text-[13.5px] font-bold ${isActive || tab.also?.includes(pathname) ? 'border-action text-info-700' : 'border-transparent text-ink-secondary hover:text-ink'}`
           }
         >
           {tab.label}
@@ -167,13 +174,14 @@ export function PrintTable<Row>({ label, columns, rows, total }: { label: string
   );
 }
 
-const DAY_FIELD = 'h-9 rounded-control border border-line-strong bg-canvas px-3 text-[13px] font-medium text-ink outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-100';
+/** The look of a report's date field. */
+export const DAY_FIELD = 'h-9 rounded-control border border-line-strong bg-canvas px-3 text-[13px] font-medium text-ink outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-100';
 
-/** The period select of a report, and the two days when "Custom…" is chosen (6.2, 6.7). */
-export function PeriodFields({ state }: { state: PeriodState }) {
+/** The period select of a report, and the two days when "Custom…" is chosen (6.2, 6.3, 6.7). */
+export function PeriodFields({ state, label = 'Period' }: { state: PeriodState; label?: string }) {
   return (
     <>
-      <ToolbarSelect label="Period" value={state.period} options={PERIODS.map(entry => ({ ...entry }))} onChange={state.choose} className="w-[160px]" />
+      <ToolbarSelect label={label} value={state.period} options={PERIODS.map(entry => ({ ...entry }))} onChange={state.choose} className="w-[160px]" />
       {state.period === 'CUSTOM' ? (
         <>
           <input type="date" aria-label="From day" value={state.from} max={state.today} onChange={event => state.setFrom(event.target.value)} className={DAY_FIELD} />
