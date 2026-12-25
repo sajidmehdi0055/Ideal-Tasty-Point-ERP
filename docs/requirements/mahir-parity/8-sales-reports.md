@@ -149,7 +149,7 @@ Answers: Q-1 today's category, with a note on the screen; Q-2 add-ons as their o
 
 # Slice 8.4 — Sale by hour and trends
 
-Written 2026-12-25. Status: screen list and design (Design artifact "Phase 8.4: Ghante ke hisaab se sale aur trends design", https://claude.ai/artifact/AKzHcfFrsb7Edfgoy7kvbq). **Not approved yet; no code before the owner's OK.** Source: read-only look at Mahir's Hourly Sales on 2026-12-25 (views order type, trend and category with yesterday's data; item and the rest from the menus only).
+Written 2026-12-25. Status: screen list and design (Design artifact "Phase 8.4: Ghante ke hisaab se sale aur trends design", https://claude.ai/artifact/AKzHcfFrsb7Edfgoy7kvbq). **Design approved by the owner 2026-12-25 (PKQ-227).** Source: read-only look at Mahir's Hourly Sales on 2026-12-25 (views order type, trend and category with yesterday's data; item and the rest from the menus only).
 
 | Mahir | Ours in 8.4: one page, "Ghante ke hisaab se" |
 |---|---|
@@ -165,7 +165,7 @@ Written 2026-12-25. Status: screen list and design (Design artifact "Phase 8.4: 
 
 Kept from 8.1 to 8.3: business day, also after midnight; `pos.report.view`; sale = the Sale report's sale; category and item Rs = Item sale's Rs, today's category (PKQ-226); at most 31 days.
 
-## Owner questions for 8.4 (asked one at a time)
+## Owner questions for 8.4 (answered 2026-12-25, PKQ-227: the recommended ones; design OK)
 
 - **Q-1** The hour of a sale: when the order was written (recommended; Mahir's default), or when the bill was paid?
 - **Q-2** A usual day: the average of the same weekday in the four weeks before (recommended; as Mahir)?
