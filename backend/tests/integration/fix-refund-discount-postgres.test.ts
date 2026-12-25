@@ -35,7 +35,7 @@ const byLine = (order: Json, size: string) => order.lines.find((l: Json) => l.me
 
 /** What the discounts of an order count, read every way the contract names (section 2). */
 async function counted(c: Case) {
-  const order = (await get(`/api/pos/orders/${c.order}`)).order ?? await get(`/api/pos/orders/${c.order}`);
+  const order = await get(`/api/pos/orders/${c.order}`);
   const bill = (await get(`/api/pos/bills/${c.bill}`)).bill;
   const row = (await h.admin.query(
     `SELECT pos_order_discount_total($1)::numeric(14,2)::text AS fn, (SELECT discount_total::text FROM pos_bill WHERE order_id = $1) AS bill`, [c.order])).rows[0];
@@ -51,7 +51,7 @@ async function counted(c: Case) {
 const refund = (c: Case, amount: string, refundable: string, cancel?: Json) => post('Manager', `/api/pos/bills/${c.bill}/refunds`, {
   parts: [{ payment_id: c.card, amount, reference: 'FIXR' }], reason: 'Returned', expected_refundable: refundable, ...(cancel ? { cancel } : {}) });
 /** The whole answer of the day report, without the clock of the answer itself. */
-const dayReport = async (index: number) => ({ ...await get(`/api/pos/reports/day?day_id=${days[index]}`), server_time: null });
+const dayReport = async (index: number): Promise<Json> => ({ ...await get(`/api/pos/reports/day?day_id=${days[index]}`), server_time: null });
 /** Every section of the day report's CSV (the discounts of section 3 among them). */
 const dayCsv = async (index: number) => {
   const texts: string[] = [];
@@ -146,7 +146,7 @@ describe('criterion 1: the case of section 2 — paid, the day closed, the whole
     expect(await dayCsv(1)).toBe(csvBefore);
     // The order's lines still say what came back (pos_line_cancelled_quantity is not changed).
     const order = await get(`/api/pos/orders/${c.order}`);
-    expect((order.order ?? order).lines.map((l: Json) => [l.cancelled_quantity, l.left_quantity])).toEqual([[2, 0], [0, 1]]);
+    expect(order.lines.map((l: Json) => [l.cancelled_quantity, l.left_quantity])).toEqual([[2, 0], [0, 1]]);
   });
 
   it('a second refund, of the mango (300 − its share 30, + 16 %): still 486.00, the closed day still the same', async () => {
@@ -192,7 +192,7 @@ describe('criteria 2 and 4: for every paid order the function = the bill = Σ co
     expect(rows.filter(x => x.bill !== x.fn)).toEqual([]);
     for (const x of rows.filter(r => r.bill !== '0.00')) {
       const order = await get(`/api/pos/orders/${x.id}`);
-      expect([x.id, addMoney(((order.order ?? order).discounts as Json[]).map(d => d.counted_amount))]).toEqual([x.id, x.bill]);
+      expect([x.id, addMoney((order.discounts as Json[]).map(d => d.counted_amount))]).toEqual([x.id, x.bill]);
     }
   });
 });
@@ -204,8 +204,7 @@ describe('criterion 3: a cancellation before payment is unchanged', () => {
     const order = await f.send('Cashier', f.takeaway([ITEM(B, 2, '1700.00'), ITEM(P, 1, '1200.00'), ITEM(m.pepsi.size, 5, '500.00')], '3400.00'));
     await discount(order.id, null, 'PERCENT', '10', '340');
     const now = async () => {
-      const o = await get(`/api/pos/orders/${order.id}`);
-      const x = o.order ?? o;
+      const x = await get(`/api/pos/orders/${order.id}`);
       return [x.figures.discount_total, (x.discounts as Json[]).map(d => [d.line_id === null ? 'ORDER' : 'LINE', d.status, d.counted_amount])];
     };
     const cancel = (body: Json) => post('Manager', `/api/pos/orders/${order.id}/cancellations`, body);
@@ -213,12 +212,11 @@ describe('criterion 3: a cancellation before payment is unchanged', () => {
     expect(await now()).toEqual(['255.00', [['ORDER', 'ACTIVE', '255.00']]]);
     await cancel({ scope: 'LINES', lines: [{ line_id: byLine(order, P), quantity: 1 }, { line_id: byLine(order, m.pepsi.size), quantity: 5 }], reason: 'Changed', expected_amount: '1700' });
     expect(await now()).toEqual(['85.00', [['ORDER', 'ACTIVE', '85.00']]]);
-    // A line discount on what is left, then the line cancelled whole... a second order: the discounted line goes, another stays.
+    // A second order: its discounted line is cancelled whole, another line stays.
     const second = await f.send('Cashier', f.takeaway([ITEM(P, 1, '1200.00'), ITEM(m.mango.size, 1, '300.00')], '1500.00'));
     await discount(second.id, byLine(second, P), 'AMOUNT', '120', '120');
     await post('Manager', `/api/pos/orders/${second.id}/cancellations`, { scope: 'LINES', lines: [{ line_id: byLine(second, P), quantity: 1 }], reason: 'Changed', expected_amount: '1200' });
-    const o = await get(`/api/pos/orders/${second.id}`);
-    const x = o.order ?? o;
+    const x = await get(`/api/pos/orders/${second.id}`);
     expect([x.figures.discount_total, (x.discounts as Json[]).map(d => [d.status, d.counted_amount])]).toEqual(['0.00', [['REMOVED', '0.00']]]);
     expect((await h.admin.query('SELECT pos_order_discount_total($1)::numeric(14,2)::text AS fn', [second.id])).rows[0].fn).toBe('0.00');
   });
