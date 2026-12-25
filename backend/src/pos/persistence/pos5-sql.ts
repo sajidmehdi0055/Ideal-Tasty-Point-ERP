@@ -45,8 +45,8 @@ interface FiguresDb {
  * OrderFigures (6.2): for a paid order its bill's figures and the refunds; for
  * an order OUT with a rider (not paid before) the slip's figures; otherwise the
  * bill of this moment (5.1: the current tax setting).
- * order-list-sql.ts (FULL_SELECT / FULL_FROM) deliberately repeats these figures in SQL for the order lists: change
- * both together (agreement test: tests/integration/mahir-2-order-lists-postgres.test.ts).
+ * order-sql.ts (ORDER_MONEY_FROM / ORDER_GRAND) deliberately repeats these figures in SQL for the board row and the
+ * order lists: change both together (agreement tests: mahir-2-order-lists- and orders-list-amount-postgres.test.ts).
  */
 export async function readOrderFigures(db: Db, orderId: string): Promise<OrderFigures> {
   const row = (await db.query<FiguresDb>({

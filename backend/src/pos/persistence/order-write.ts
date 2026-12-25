@@ -282,14 +282,6 @@ export async function createOrderInTransaction(
   });
 
   // The answer and the live rows, from the save's own data (no re-read).
-  const row: PosOrderRow = {
-    id: orderId, order_number: Number(orderNumber), business_day_id: day.id, token_no: tokenOrder ? day.last_token : null,
-    order_type: body.order_type, table_name: tableName, customer_name: customerName, counter_name: refs.counter.name,
-    kitchen_status: 'IN_KITCHEN', tickets_total: tickets.length, tickets_ready: 0, items_total: cart.total,
-    created_at: inserted.created_at, ready_at: null, done_at: null, payment_state: 'UNPAID', rider_id: null, pending_approval: null,
-    order_reference: orderReference, customer_id: customer?.id ?? null, waiter_id: waiter?.id ?? null, waiter_name: waiter?.name ?? null, covers,
-    planned_rider_id: plannedRiderId, live_version: '0',
-  };
   const orderTickets: OrderTicket[] = tickets.map(ticket => ({
     id: ticket.id, department_id: ticket.department_id, department_name: ticket.department_name, batch_no: 1, status: 'NEW' as const,
     created_at: ticket.created_at, ready_at: null, ready_by_name: null, live_version: '0',
@@ -311,6 +303,15 @@ export async function createOrderInTransaction(
   // POS-5 (10.2, 14.5): the cards carry the cancel and spare fields; read in this transaction (its own writes).
   const cards: KdsTicket[] = await readCards(client, tickets.map(ticket => ticket.id));
   const figures = await readOrderFigures(client, orderId);
+  const row: PosOrderRow = {
+    id: orderId, order_number: Number(orderNumber), business_day_id: day.id, token_no: tokenOrder ? day.last_token : null,
+    order_type: body.order_type, table_name: tableName, customer_name: customerName, counter_name: refs.counter.name,
+    kitchen_status: 'IN_KITCHEN', tickets_total: tickets.length, tickets_ready: 0, items_total: cart.total,
+    grand_total: figures.bill_total,
+    created_at: inserted.created_at, ready_at: null, done_at: null, payment_state: 'UNPAID', rider_id: null, pending_approval: null,
+    order_reference: orderReference, customer_id: customer?.id ?? null, waiter_id: waiter?.id ?? null, waiter_name: waiter?.name ?? null, covers,
+    planned_rider_id: plannedRiderId, live_version: '0',
+  };
   return {
     order: {
       ...row, pos_table_id: body.pos_table_id ?? null, pos_counter_id: body.pos_counter_id, customer_phone: customerPhone,
@@ -404,7 +405,8 @@ export function rowOf(order: PosOrder): PosOrderRow {
   return {
     id: order.id, order_number: order.order_number, business_day_id: order.business_day_id, token_no: order.token_no, order_type: order.order_type,
     table_name: order.table_name, customer_name: order.customer_name, counter_name: order.counter_name, kitchen_status: order.kitchen_status,
-    tickets_total: order.tickets_total, tickets_ready: order.tickets_ready, items_total: order.items_total, created_at: order.created_at,
+    tickets_total: order.tickets_total, tickets_ready: order.tickets_ready, items_total: order.items_total, grand_total: order.grand_total,
+    created_at: order.created_at,
     ready_at: order.ready_at, done_at: order.done_at, payment_state: order.payment_state, rider_id: order.rider_id,
     pending_approval: order.pending_approval, order_reference: order.order_reference, customer_id: order.customer_id,
     waiter_id: order.waiter_id, waiter_name: order.waiter_name, covers: order.covers, planned_rider_id: order.planned_rider_id,

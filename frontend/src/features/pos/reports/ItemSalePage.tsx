@@ -38,7 +38,7 @@ function ItemSaleScreen({ search }: { search: string }) {
   const asked = useMemo(() => new URLSearchParams(search), [search]);
   const [view, setView] = useState<ItemView>(VIEWS.find(option => option.value === asked.get('view'))?.value ?? 'size');
   const [from, to] = [asked.get('from'), asked.get('to')];
-  const range = useDayRange(from && to ? { from, to } : 'YESTERDAY');
+  const range = useDayRange(from && to ? { from, to } : 'TODAY');
   const [orderType, setOrderType] = useState<OrderType | ''>(orderTypeOf(asked.get('order_type')));
   const [department, setDepartment] = useState(asked.get('department_id') ?? '');
   const [category, setCategory] = useState(asked.get('category_id') ?? '');
