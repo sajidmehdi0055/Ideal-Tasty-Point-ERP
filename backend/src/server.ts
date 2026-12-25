@@ -56,6 +56,8 @@ const env = z.object({
   FRONTEND_DIST: z.string().refine(isAbsolute, 'FRONTEND_DIST must be an absolute path').optional(),
   // Graceful stop without signals (Windows services / scheduled tasks): the API shuts down when this file appears.
   STOP_FILE: z.string().refine(isAbsolute, 'STOP_FILE must be an absolute path').optional(),
+  // ADR-0028 (VPS): "loopback" when a web server on this machine passes the requests on (deploy/vps); else unset.
+  TRUST_PROXY: z.literal('loopback').optional(),
   // P1 notifications (design 11.3): technical settings, not business rules.
   NOTIFICATION_WORKER: z.enum(['on', 'off']).default('on'),
   NOTIFICATION_MAX_STREAMS: z.coerce.number().int().min(1).max(100_000).default(500),
@@ -112,6 +114,7 @@ const identityRepository = new PgIdentityRepository(pool);
 // The real AuthContext provider (ADR-0014): Bearer access token -> session and
 // user loaded from the database on every request. No header-to-role shortcut.
 const app = buildApp({
+  trustLoopbackProxy: env.TRUST_PROXY === 'loopback',
   repository: new PgItemRepository(pool),
   uomRepository: new PgUomRepository(pool),
   brandRepository: new PgBrandRepository(pool),

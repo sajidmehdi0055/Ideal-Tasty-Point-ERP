@@ -1,0 +1,8 @@
+# Made by deploy/vps/install.sh. Changes here are lost when it runs again.
+{{DOMAIN}} {
+	{{TLS}}
+	# The ERP is for staff: search engines stay out.
+	header X-Robots-Tag "noindex, nofollow"
+	# Caddy replaces X-Forwarded-For with the real client address and passes live streams on at once.
+	reverse_proxy 127.0.0.1:{{PORT}}
+}

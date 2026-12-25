@@ -1,0 +1,9 @@
+[Unit]
+Description=ITP ERP: backup every night at 03:00
+
+[Timer]
+OnCalendar=*-*-* 03:00:00 Asia/Karachi
+Persistent=true
+
+[Install]
+WantedBy=timers.target

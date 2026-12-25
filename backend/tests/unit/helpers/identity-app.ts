@@ -38,7 +38,7 @@ export const testConfig: IdentityConfig = {
 };
 
 /** Builds the full app with a fake identity repository, a controllable clock and an Inventory supplier list. */
-export function identityApp(config: IdentityConfig = testConfig, authProvider?: AuthContextProvider, options: { quickTestLogin?: boolean } = {}) {
+export function identityApp(config: IdentityConfig = testConfig, authProvider?: AuthContextProvider, options: { quickTestLogin?: boolean; trustLoopbackProxy?: boolean } = {}) {
   const repository = new InMemoryIdentityRepository();
   const clock = { now: new Date('2026-12-09T08:00:00.000Z') };
   const supplierRepository: SupplierRepository = {
@@ -56,6 +56,7 @@ export function identityApp(config: IdentityConfig = testConfig, authProvider?: 
     } satisfies RepeatOrderRepository,
   };
   const app = buildApp({
+    ...(options.trustLoopbackProxy ? { trustLoopbackProxy: true } : {}),
     repository: { create: vi.fn(), update: vi.fn(), list: vi.fn(), get: vi.fn() } satisfies ItemRepository,
     uomRepository: { create: vi.fn(), update: vi.fn(), list: vi.fn(), findActiveByName: vi.fn() } satisfies UomRepository,
     ...repositories,

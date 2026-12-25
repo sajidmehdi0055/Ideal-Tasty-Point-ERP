@@ -1,0 +1,7 @@
+[Unit]
+Description=ITP ERP: nightly backup
+After=postgresql.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/itp-erp/bin/itp-erp backup

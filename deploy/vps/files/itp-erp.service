@@ -1,0 +1,34 @@
+[Unit]
+Description=ITP ERP: API, notification worker and web pages (deploy/vps)
+After=network-online.target postgresql.service
+Wants=network-online.target
+# A deploy that was cut off leaves this file: program and database may not fit. "itp-erp recover" clears it.
+ConditionPathExists=!/etc/itp-erp/deploy-unfinished
+StartLimitIntervalSec=0
+
+[Service]
+User=itp
+Group=itp
+WorkingDirectory=/var/lib/itp-erp
+EnvironmentFile=/etc/itp-erp/erp.env
+ExecStart=/opt/itp-erp/node/bin/node /opt/itp-erp/current/backend/dist/server.js
+Restart=always
+RestartSec=3
+TimeoutStopSec=20
+UMask=0027
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/itp-erp
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,285 @@
+#!/usr/bin/env bash
+# itp-erp: everything the Master does on the VPS (ADR-0028, docs/engineering/VPS-SERVER.md). Run as root.
+#
+#   itp-erp status                    is everything OK?
+#   itp-erp deploy <commit | release-YYYYMMDD-n> [--unmerged]
+#                                     install a version: build, rehearse on a copy, backup, switch, check;
+#                                     goes back by itself when the new version does not work
+#   itp-erp rollback [--restore-data] go back to the version before the last deploy
+#   itp-erp recover                   after a power cut in the middle of a deploy
+#   itp-erp backup | backup-test      backup now | open the newest backup in a test database and compare
+#   itp-erp create-owner              first Owner (asks for the password, hidden)
+#   itp-erp demo <owner username>     dummy data; only on a database named ..._demo or ..._test
+#   itp-erp auto on | off             install new releases from GitHub by itself (off after installation)
+#   itp-erp secure-ssh on | off       sign in to the VPS with a key only
+#   itp-erp logs                      the last 100 lines of the ERP
+set -euo pipefail
+umask 022
+BASE=/opt/itp-erp; ETC=/etc/itp-erp; DATA=/var/lib/itp-erp; BACKUPS=/var/backups/itp-erp
+MARK="$ETC/deploy-unfinished"; LAST="$ETC/last-deploy"
+KEEP_RELEASES=5
+export LC_ALL=C.UTF-8
+
+die() { printf 'STOPPED: %s\n' "$*" >&2; exit 1; }
+say() { printf '%s  %s\n' "$(date +%H:%M:%S)" "$*"; }
+[[ "${1:-}" =~ ^(|-h|--help|help)$ ]] && { sed -n '2,20p' "$(readlink -f "${BASH_SOURCE[0]}")" | sed 's/^# \{0,1\}//'; exit 0; }
+[[ $EUID -eq 0 ]] || die "run it as root (sudo itp-erp ...)"
+[[ -f "$ETC/config" && -f "$ETC/pgpass" ]] || die "the ERP is not installed here (deploy/vps/install.sh)"
+. "$ETC/config"
+export PGHOST=localhost PGPORT=5432 PGUSER=itp_owner PGPASSFILE="$ETC/pgpass"
+is_test_server() { [[ "$DATABASE" =~ _(demo|test)$ ]]; }
+
+sql() { local db="$1"; shift; psql -XqAt -v ON_ERROR_STOP=1 -d "$db" "$@"; }
+# Runs as itp-build with a clean environment: it sees no secret unless one is passed on purpose.
+as_build() {
+  local keep=() v
+  for v in HTTPS_PROXY HTTP_PROXY NO_PROXY NODE_EXTRA_CA_CERTS TERM; do [[ -n "${!v:-}" ]] && keep+=("$v=${!v}"); done
+  runuser -u itp-build -- env -i PATH="$BASE/node/bin:/usr/bin:/bin" HOME=/var/cache/itp-build LANG=C.UTF-8 "${keep[@]}" "$@"
+}
+# An npm script of a release as the database owner. The password travels in the environment only.
+as_db_owner() {
+  local dir="$1" db="$2"; shift 2
+  local pw; pw="$(sed -n 's/^localhost:5432:\*:itp_owner://p' "$ETC/pgpass")"
+  (cd "$dir/backend" && export ITP_PW="$pw" && runuser -u itp-build -- env -u PGPASSFILE PGPASSWORD="$ITP_PW" PATH="$BASE/node/bin:/usr/bin:/bin" \
+    HOME=/var/cache/itp-build DATABASE_URL="postgres://itp_owner@localhost:5432/$db" "$@")
+}
+# Joined with && everywhere: "set -e" does not work inside a function that is called from an "if".
+grants() { # release database
+  sql "$2" -c "REVOKE TEMPORARY ON DATABASE \"$2\" FROM PUBLIC" -c "GRANT CONNECT ON DATABASE \"$2\" TO itp_runtime" >/dev/null \
+    && sql "$2" -v runtime_role=itp_runtime -v schema_name=public -f "$1/backend/scripts/runtime-grants.sql" >/dev/null \
+    && PGOPTIONS='-c client_min_messages=error' sql "$2" -c ANALYZE >/dev/null
+}
+migrate() { # release database
+  local out; out="$(as_db_owner "$1" "$2" npm run --silent migrate 2>&1)" || { tail -25 <<<"$out" >&2; return 1; }
+  grants "$1" "$2"
+}
+applied() { [[ "$(sql "$1" -c "SELECT to_regclass('public.pgmigrations') IS NOT NULL")" == t ]] && sql "$1" -c "SELECT name FROM pgmigrations ORDER BY name" || true; }
+# Empty when the ERP does not answer; never an error, or "status" would stop just when it is needed.
+health() { { curl -fsS -m 5 "http://127.0.0.1:$PORT/api/health" 2>/dev/null || true; } | sed -n 's/.*"status":"\([a-z]*\)".*/\1/p'; }
+wait_healthy() {
+  local i; for i in $(seq 40); do [[ "$(health)" == ok ]] && { sleep 3; [[ "$(health)" == ok ]] && return 0; }; sleep 1; done; return 1
+}
+dump() { # folder -> path of the dump
+  local out; out="$("$BASE/current/backend/scripts/backup/backup.sh" --mode local --database "$DATABASE" --folder "$1" --retention-days "$2" "${@:3}")" || { echo "$out" >&2; return 1; }
+  sed -n 's/^Backup written: \(.*\) ([0-9]* bytes)$/\1/p' <<<"$out"
+}
+drop_db() { psql -XqAt -d postgres -c "DROP DATABASE IF EXISTS \"$1\" WITH (FORCE)" 2>/dev/null; }
+load_dump() { # dump new-database
+  sql postgres -c "CREATE DATABASE \"$2\" OWNER itp_owner ENCODING 'UTF8' TEMPLATE template0" >/dev/null \
+    && pg_restore --no-owner --no-acl --single-transaction --exit-on-error -d "$2" "$1"
+}
+switch_to() { ln -sfn "$1" "$BASE/current.new" && mv -T "$BASE/current.new" "$BASE/current"; }
+
+# Back to OLD; when the database was changed, also back to DUMP. The changed database is kept under another name.
+go_back() { # old dump-or-empty
+  local old="$1" file="$2" kept
+  systemctl stop itp-erp
+  if [[ -n "$file" ]]; then
+    [[ -f "$file" ]] && (cd "$(dirname "$file")" && sha256sum -c --quiet "$(basename "$file").sha256") || die "the backup $file is missing or damaged; the ERP stays stopped. Nothing was deleted."
+    drop_db "${DATABASE}_returning"
+    load_dump "$file" "${DATABASE}_returning"
+    grants "$old" "${DATABASE}_returning"
+    kept="${DATABASE}_kept_$(date +%Y%m%d%H%M%S)"
+    # One transaction: at every moment there is exactly one database with the real name.
+    sql postgres -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '$DATABASE' AND usename = current_user AND pid <> pg_backend_pid()" >/dev/null
+    sql postgres <<<"BEGIN; ALTER DATABASE \"$DATABASE\" RENAME TO \"$kept\"; ALTER DATABASE \"${DATABASE}_returning\" RENAME TO \"$DATABASE\"; COMMIT;" >/dev/null
+    say "The database of the backup is in use again; the other one is kept as $kept"
+  fi
+  switch_to "$old"
+  rm -f "$MARK"
+  systemctl restart itp-erp
+  wait_healthy || die "the previous version does not start either. See: itp-erp logs"
+}
+
+cmd_deploy() {
+  local ref="${1:-}" unmerged="${2:-}" repo="$BASE/repo.git" commit new old="" file="" pending=() stray name
+  [[ -z "$unmerged" || "$unmerged" == --unmerged ]] || die "unknown option $unmerged"
+  [[ ! -f "$MARK" ]] || die "an earlier deploy did not finish. Run: itp-erp recover"
+  if [[ -d "$repo" ]]; then git -C "$repo" fetch -q --prune --prune-tags --force origin; else git clone -q --mirror "$REPO_URL" "$repo"; fi
+  if [[ "$ref" =~ ^release-[0-9]{8}-[0-9]+$ ]]; then commit="$(git -C "$repo" rev-parse -q --verify "refs/tags/$ref^{commit}")" || die "there is no release $ref"
+  elif [[ "$ref" =~ ^[0-9a-f]{40}$ ]]; then commit="$(git -C "$repo" rev-parse -q --verify "$ref^{commit}")" || die "commit $ref is not on GitHub"
+  else die "name a release (release-20261226-1) or a full 40-character commit id"; fi
+  if ! git -C "$repo" merge-base --is-ancestor "$commit" refs/heads/main; then
+    [[ "$unmerged" == --unmerged ]] || die "commit ${commit:0:8} is not on main: only reviewed versions are installed"
+    is_test_server || die "--unmerged works on a test server only (database $DATABASE)"
+  fi
+  new="$BASE/releases/${commit:0:12}"
+  [[ -L "$BASE/current" ]] && old="$(readlink -f "$BASE/current")"
+  [[ "$old" != "$new" ]] || { say "Version ${commit:0:12} is already running"; return 0; }
+
+  if [[ ! -f "$new/.built" ]]; then
+    say "Building version ${commit:0:12} (the ERP keeps running)"
+    rm -rf "$new" "$new.partial"; install -d -o itp-build -g itp-build "$new.partial"
+    git -C "$repo" archive "$commit" | as_build tar -x --warning=no-timestamp -C "$new.partial"
+    local part; for part in backend frontend; do
+      (cd "$new.partial/$part" && as_build npm ci --ignore-scripts --no-audit --no-fund --silent && as_build npm run --silent build) >"$new.partial.log" 2>&1 \
+        || { tail -30 "$new.partial.log" >&2; rm -rf "$new.partial" "$new.partial.log"; die "the build failed; nothing was changed"; }
+    done
+    rm -f "$new.partial.log"
+    chown -R root:root "$new.partial"; chmod -R go-w "$new.partial"
+    echo "$commit" > "$new.partial/.built"; mv "$new.partial" "$new"
+  fi
+
+  # Which migrations does the new version bring, and does it know every one the database has?
+  local have; have="$(applied "$DATABASE")"
+  for name in "$new"/backend/migrations/*.sql; do name="$(basename "$name" .sql)"; grep -qxF "$name" <<<"$have" || pending+=("$name"); done
+  stray="$(while read -r name; do [[ -z "$name" || -f "$new/backend/migrations/$name.sql" ]] || echo "$name"; done <<<"$have")"
+  [[ -z "$stray" ]] || die "the database is newer than version ${commit:0:12} ($(head -1 <<<"$stray")). To go back use: itp-erp rollback"
+
+  if (( ${#pending[@]} > 0 )) && [[ -n "$old" ]]; then
+    say "${#pending[@]} database change(s): first on a copy"
+    local problems; problems="$(sql "$DATABASE" -f "$new/backend/scripts/pre-update-check.sql")"
+    [[ -z "$problems" ]] || { echo "$problems" >&2; die "the data needs a correction first (above); nothing was changed"; }
+    file="$(dump "$BACKUPS/deploy" 30)" || die "no backup, no update; nothing was changed"
+    drop_db "${DATABASE}_rehearsal"
+    if ! { load_dump "$file" "${DATABASE}_rehearsal" && migrate "$new" "${DATABASE}_rehearsal"; }; then
+      drop_db "${DATABASE}_rehearsal"; die "the database changes failed on the copy; nothing was changed, the ERP kept running"
+    fi
+    drop_db "${DATABASE}_rehearsal"
+  fi
+
+  file=""
+  printf 'OLD=%q\nDUMP=\n' "$old" > "$MARK"
+  if (( ${#pending[@]} > 0 )); then
+    systemctl stop itp-erp
+    if [[ -n "$old" ]]; then
+      # The backup is made after the stop: going back loses nothing.
+      sleep 1; file="$(dump "$BACKUPS/deploy" 30)" || { rm -f "$MARK"; systemctl start itp-erp; die "no backup, no update; the ERP runs as before"; }
+      printf 'OLD=%q\nDUMP=%q\n' "$old" "$file" > "$MARK"
+    fi
+    say "Changing the database"
+    if ! migrate "$new" "$DATABASE"; then
+      [[ -n "$old" ]] || { rm -f "$MARK"; die "the database could not be prepared (above)"; }
+      go_back "$old" "$file"; die "the database changes failed; the previous version runs again with all its data"
+    fi
+  fi
+  switch_to "$new"
+  rm -f "$MARK"   # program and database fit together from here on
+  systemctl restart itp-erp
+  say "Checking the new version"
+  if ! wait_healthy; then
+    journalctl -u itp-erp -n 15 --no-pager -o cat >&2 || true
+    [[ -n "$old" ]] || die "the ERP does not start (above)"
+    go_back "$old" "$file"; die "version ${commit:0:12} did not work; the previous version runs again with all its data"
+  fi
+  if [[ -n "$old" ]]; then printf 'OLD=%q\nNEW=%q\nDUMP=%q\nAT=%q\n' "$old" "$new" "$file" "$(date '+%Y-%m-%d %H:%M')" > "$LAST"; fi
+  if [[ -f "$new/deploy/vps/itp-erp" ]]; then
+    install -m 755 "$new/deploy/vps/itp-erp" "$BASE/bin/itp-erp.new"; mv "$BASE/bin/itp-erp.new" "$BASE/bin/itp-erp"
+  fi
+  # Old programs go; the running one and the one to go back to stay.
+  local dir n=0
+  while read -r dir; do
+    [[ "$dir" == "$new" || "$dir" == "$old" ]] && continue
+    n=$((n + 1)); (( n > KEEP_RELEASES - 2 )) && rm -rf "$dir"
+  done < <(ls -1dt "$BASE"/releases/????????????)
+  say "DEPLOY OK: version ${commit:0:12}${ref:+ ($ref)}, ${#pending[@]} database change(s)"
+}
+
+cmd_rollback() {
+  [[ -f "$LAST" ]] || die "there is no earlier version to go back to"
+  local OLD NEW DUMP AT; . "$LAST"
+  [[ "$(readlink -f "$BASE/current")" == "$NEW" && -f "$OLD/.built" ]] || die "there is no earlier version to go back to"
+  if [[ -n "$DUMP" && "${1:-}" != --restore-data ]]; then
+    die "that version also changed the database, on $AT. Going back means the data of that moment: everything entered since then leaves the ERP (it is kept in a separate database). If the owner agrees: itp-erp rollback --restore-data"
+  fi
+  printf 'OLD=%q\nDUMP=%q\n' "$OLD" "$DUMP" > "$MARK"
+  go_back "$OLD" "$DUMP"
+  rm -f "$LAST"
+  say "ROLLBACK OK: version $(basename "$OLD")"
+}
+
+cmd_recover() {
+  [[ -f "$MARK" ]] || { say "Nothing to recover"; return 0; }
+  local OLD DUMP; . "$MARK"
+  [[ -n "$OLD" ]] || { rm -f "$MARK"; die "the first installation was interrupted. Run install.sh again"; }
+  go_back "$OLD" "$DUMP"
+  say "RECOVER OK: version $(basename "$OLD") with the data from before the interrupted deploy"
+}
+
+cmd_backup() { local f; f="$(dump "$BACKUPS" 7 --bill-files-folder "$DATA/bill-files")" || die "BACKUP FAILED"; say "BACKUP OK: $f"; }
+cmd_backup_test() {
+  local f; f="$(ls -1t "$BACKUPS"/itp-erp-"$DATABASE"-*.dump 2>/dev/null | head -1)"; [[ -n "$f" ]] || die "there is no backup yet"
+  "$BASE/current/backend/scripts/backup/restore-test.sh" --mode local --file "$f"
+}
+cmd_create_owner() { [[ -t 0 ]] || die "needs a terminal"; as_db_owner "$(readlink -f "$BASE/current")" "$DATABASE" npm run --silent user:create-owner; }
+cmd_demo() {
+  is_test_server || die "dummy data goes only into a database named ..._demo or ..._test, not $DATABASE"
+  [[ "${1:-}" =~ ^[A-Za-z0-9._-]+$ ]] || die "name the Owner's username: itp-erp demo <username>"
+  local pw pw2; read -rsp "One password for all dummy staff: " pw; echo; read -rsp "The same again: " pw2; echo
+  [[ -n "$pw" && "$pw" == "$pw2" ]] || die "the two passwords are not the same"
+  local rel; rel="$(readlink -f "$BASE/current")"
+  as_db_owner "$rel" "$DATABASE" npm run --silent demo:load -- --owner "$1"
+  export DEMO_STAFF_PASSWORD="$pw"; as_db_owner "$rel" "$DATABASE" npm run --silent demo:staff -- --owner "$1"
+}
+cmd_auto() {
+  case "${1:-}" in
+    on) systemctl enable -q --now itp-erp-auto.timer; say "New releases (tags release-YYYYMMDD-n on main) are installed by themselves" ;;
+    off) systemctl disable -q --now itp-erp-auto.timer; say "New releases wait for: itp-erp deploy" ;;
+    *) die "itp-erp auto on | off" ;;
+  esac
+}
+cmd_auto_run() {
+  local repo="$BASE/repo.git" tag commit now
+  [[ ! -f "$MARK" ]] || die "an earlier deploy did not finish. Run: itp-erp recover"
+  git -C "$repo" fetch -q --prune --prune-tags --force origin
+  tag="$(git -C "$repo" tag --list 'release-*' --merged refs/heads/main --sort=-v:refname | grep -E '^release-[0-9]{8}-[0-9]+$' | head -1 || true)"
+  [[ -n "$tag" ]] || return 0
+  commit="$(git -C "$repo" rev-parse "refs/tags/$tag^{commit}")"; now="$(cat "$BASE/current/.built")"
+  # Only forward, and a release that failed once is not tried again.
+  git -C "$repo" merge-base --is-ancestor "$commit" "$now" && return 0
+  grep -qxF "$commit" "$ETC/auto-failed" 2>/dev/null && return 0
+  say "New release $tag"
+  echo "$commit" >> "$ETC/auto-failed"
+  cmd_deploy "$tag"
+  sed -i "/^$commit\$/d" "$ETC/auto-failed"
+}
+cmd_secure_ssh() {
+  local conf=/etc/ssh/sshd_config.d/00-itp-erp.conf answer
+  case "${1:-}" in
+    off) rm -f "$conf"; systemctl reload ssh; say "Password sign-in as before" ;;
+    on)
+      grep -qE '^(ssh-|ecdsa-|sk-)' /root/.ssh/authorized_keys 2>/dev/null || die "no key in /root/.ssh/authorized_keys yet; you would lock yourself out"
+      echo "Open a SECOND window now and sign in there with the key. Keep this window open."
+      read -rp "Did the key work in the second window? Type YES: " answer; [[ "$answer" == YES ]] || die "nothing was changed"
+      printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin prohibit-password\n' > "$conf"
+      sshd -t || { rm -f "$conf"; die "the SSH settings are not valid; nothing was changed"; }
+      systemctl reload ssh; say "Sign-in to this server is with a key only" ;;
+    *) die "itp-erp secure-ssh on | off" ;;
+  esac
+}
+cmd_status() {
+  local bad=0 v age f days n
+  line() { printf '%-5s %-10s %s\n' "$1" "$2" "$3"; [[ "$1" != FAIL ]] || bad=1; }
+  line OK Version "$(basename "$(readlink -f "$BASE/current" 2>/dev/null || echo none)"), database $DATABASE$(is_test_server && echo ' (TEST: dummy data only)')"
+  [[ ! -f "$MARK" ]] || line FAIL Deploy "an earlier deploy did not finish: itp-erp recover"
+  v="$(health)"; case "$v" in ok) line OK ERP running ;; degraded) line WARN ERP "runs, but live alerts do not" ;; *) line FAIL ERP "does not answer: itp-erp logs" ;; esac
+  if curl -fsS -m 8 --resolve "$DOMAIN:443:127.0.0.1" "https://$DOMAIN/api/health" >/dev/null 2>&1; then
+    days=$(( ($(date -d "$(echo | openssl s_client -connect 127.0.0.1:443 -servername "$DOMAIN" 2>/dev/null | openssl x509 -noout -enddate | cut -d= -f2)" +%s) - $(date +%s)) / 86400 ))
+    (( days >= 14 )) && line OK HTTPS "https://$DOMAIN, certificate for $days more days" || line WARN HTTPS "the certificate ends in $days days"
+  else line FAIL HTTPS "https://$DOMAIN does not answer with a valid certificate (does its DNS point here?)"; fi
+  f="$(ls -1t "$BACKUPS"/itp-erp-"$DATABASE"-*.dump 2>/dev/null | head -1 || true)"
+  if [[ -z "$f" ]]; then line WARN Backup "none yet (every night at 03:00, or: itp-erp backup)"
+  else age=$(( ($(date +%s) - $(stat -c %Y "$f")) / 3600 )); (( age < 30 )) && line OK Backup "$age hour(s) old" || line FAIL Backup "the newest is $age hours old"; fi
+  n="$(df --output=pcent / | tail -1 | tr -dc 0-9)"; (( n < 80 )) && line OK Disk "$n% used" || { (( n < 92 )) && line WARN Disk "$n% used" || line FAIL Disk "$n% used"; }
+  [[ "$(ufw status)" == *'Status: active'* ]] && line OK Firewall on || line FAIL Firewall off
+  [[ -f /etc/ssh/sshd_config.d/00-itp-erp.conf ]] && line OK SSH "key only" || line WARN SSH "passwords still accepted: itp-erp secure-ssh on"
+  systemctl is-enabled -q itp-erp-auto.timer 2>/dev/null && line OK Releases "installed by themselves" || line OK Releases "only with itp-erp deploy"
+  [[ ! -f /var/run/reboot-required ]] || line WARN Restart "security updates wait for a restart of the server"
+  if v="$(sql postgres -c "SELECT string_agg(datname, ', ') FROM pg_database WHERE datname LIKE '${DATABASE}\_kept\_%'" 2>/dev/null)"; then
+    line OK Database running; [[ -z "$v" ]] || line WARN Databases "kept from a rollback: $v"
+  else line FAIL Database "does not answer: systemctl status postgresql@17-main"; fi
+  (( bad == 0 )) && echo "STATUS OK" || { echo "STATUS: something needs attention"; return 1; }
+}
+
+cmd="$1"; shift
+case "$cmd" in
+  deploy|rollback|recover|backup|backup-test|auto-run|demo)
+    exec 9>/run/itp-erp.lock; flock -w 5 9 || die "another itp-erp command is running" ;;
+esac
+case "$cmd" in
+  status) cmd_status ;; deploy) cmd_deploy "$@" ;; rollback) cmd_rollback "$@" ;; recover) cmd_recover ;;
+  backup) cmd_backup ;; backup-test) cmd_backup_test ;; create-owner) cmd_create_owner ;; demo) cmd_demo "$@" ;;
+  auto) cmd_auto "$@" ;; auto-run) cmd_auto_run ;; secure-ssh) cmd_secure_ssh "$@" ;;
+  logs) journalctl -u itp-erp -n 100 --no-pager -o cat ;;
+  *) die "unknown command $cmd (itp-erp help)" ;;
+esac

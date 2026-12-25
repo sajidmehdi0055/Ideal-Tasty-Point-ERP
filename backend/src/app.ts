@@ -123,6 +123,8 @@ import {
 } from './notifications/api/register-notifications.js';
 
 export interface AppOptions {
+  /** ADR-0028 (VPS): the web server on the same machine names the client in X-Forwarded-For; only a loopback peer is believed. */
+  trustLoopbackProxy?: boolean;
   repository: ItemRepository;
   uomRepository: UomRepository;
   brandRepository: BrandRepository;
@@ -271,7 +273,10 @@ export function notificationRuntimeOf(app: object): NotificationRuntime | undefi
 }
 
 export function buildApp(options: AppOptions) {
-  const app = Fastify({ logger: { redact: ['req.headers.authorization', 'req.headers.cookie'] } });
+  const app = Fastify({
+    logger: { redact: ['req.headers.authorization', 'req.headers.cookie'] },
+    ...(options.trustLoopbackProxy ? { trustProxy: 'loopback' } : {}),
+  });
   // ADR-0021: ETag / 304 on master-data lists and gzip / brotli compression (node:zlib, no dependency).
   registerHttpPerformanceHooks(app);
   app.setErrorHandler((error, request, reply) => {

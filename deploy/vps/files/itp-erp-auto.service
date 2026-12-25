@@ -1,0 +1,7 @@
+[Unit]
+Description=ITP ERP: install a newer release from GitHub, if there is one
+After=network-online.target postgresql.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/itp-erp/bin/itp-erp auto-run
