@@ -15,7 +15,7 @@ export type BoardTab = 'IN_KITCHEN' | 'READY' | 'UNPAID' | 'CANCELLED';
  * The order board on the Counter (docs/engineering/pos-2-contract.md 11.3):
  * tabs In kitchen (n) · Ready (n). A row shows
  * the token or table large, the type, the customer name, "1 of 3 ready",
- * minutes since sent (server clock) and the total. Ready rows have a quick
+ * minutes since sent (server clock) and the bill's amount (PKQ-231). Ready rows have a quick
  * "Done" for the hand-over. POS-3 (pos-3-contract 13.5): an Unpaid (n) tab
  * (`GET /api/pos/orders/unpaid`, then live: a row arriving PAID leaves, a new
  * unpaid row enters) and a payment badge on every row; Unpaid rows have a
@@ -51,7 +51,7 @@ export function OrderBoard({
   onPay?: (row: PosOrderRow) => void;
   /** POS-4 (11.1): the rider's name of a row's `rider_id`, from the POS_RIDER rows the Counter holds. */
   riderName?: ((id: string) => string | undefined) | undefined;
-  /** QA MINOR-4 (pos-4-contract 22): what the rider collects for an order he has OUT (else undefined: the items total). */
+  /** QA MINOR-4 (pos-4-contract 22): what the rider collects for an order he has OUT (else undefined: the bill's amount). */
   collectOf?: ((orderId: string) => string | undefined) | undefined;
   /** POS-4 (14.3): a Ready delivery order's quick action opens the hand-over dialog (`pos.delivery.handover`). */
   onHandOverRider?: ((row: PosOrderRow) => void) | undefined;
@@ -255,7 +255,9 @@ function BoardRow({
             Collect {formatRs(collect)}
           </span>
         ) : (
-          <span className="text-[14px] font-bold tabular-nums text-ink">{formatMoney(row.items_total)}</span>
+          <span className="text-[14px] font-bold tabular-nums text-ink" data-testid="board-amount">
+            {formatMoney(row.grand_total)}
+          </span>
         )}
       </td>
       <td className={`${cell} whitespace-nowrap text-right`}>
