@@ -1,6 +1,6 @@
 # Fix: a later cancellation must not change a closed day's discounts (day report, section 3)
 
-Status: contract, ready for a builder. Branch `fix/closed-day-discount-as-of-close`, stacked on `fix/day-report-refund-discount` (21ad510b), which must reach main first or together. Module: POS reports. Touches a money report: two separate reviewers (QA, Security / Review).
+Status: built (build record in section 11), waiting for QA and Security / Review, separately (money). Branch `fix/closed-day-discount-as-of-close`, stacked on `fix/day-report-refund-discount` (21ad510b), which must reach main first or together. Module: POS reports. Touches a money report: two separate reviewers (QA, Security / Review).
 
 ## 1. Source
 
@@ -116,3 +116,15 @@ The fix itself waits for nothing.
 
 - **F-1, open for the owner (existing gap).** An unpaid order of a closed day cancelled whole the next day has its cancellation in **no** day report: not in its own day (closed), and not in the day of the cancellation, because `R3_cancellations` lists the open day's orders and the open day's refunds only. POS-5 5.7 gives such a cancellation to the order's day and 9.2 forbids changing that day, so the documents do not settle where it shows. The Z-report and Sale report have a row "cancelled later" for a range that holds both days. Recommendation: show it in section 3 of the day it was cancelled, labelled as an order of an earlier day, outside that day's sales and discount totals. Needs his answer and its own slice (`report-sql.ts` and POS-5 9.3 change).
 - **F-2, for the Master (not a money figure).** The 8.1 register report shows a shift's reviewer and note as of now, so a review after the close appears in a closed day there, while the day report leaves it out (POS-5 MINOR A). The 8.1 contract does not say which is meant. Recommendation: leave it; it shows the shift's review state.
+
+## 11. Build record (2026-12-26, one builder)
+
+**Changed.** `pos5-sql.ts`: `discountSelect(moment)` makes formula 5.2 for "now" (`readDiscounts`, `readDiscount`, same meaning as before) and for the day's close (new `readDiscountsAsAt`, own prepared name). `report-store.ts`: section 3 reads `readDiscountsAsAt`. New test `backend/tests/integration/fix-closed-day-discount-postgres.test.ts` (15 tests). Nothing else.
+
+**Red, then green.** Before the change 10 of 15 tests fail on section 3 only: 600 with 10 %: 60.00 → 0.00; 246.00 + 240.00, 115.00 and 215.00 + 100.00 → 0.00; at the end section 3 435.00 against 1 456.00 in section 1, Z-report and Sale report. With it: 15 of 15. The test's day has more orders than section 2 (total 1 456.00, not 1 156.00). It also checks the moment to the microsecond.
+
+**Demo data** (own copy, 358 days, dropped after): old and new backend side by side. At the close, 975 answers (every day's report and its `actions` CSV; the other reports for 13 days; orders, bills, dashboard): 0 different. After three next-day cancellations and one rider payment, 978 answers: 2 different, the closed day's report and its `actions` CSV (four discount rows, total 1 972.50 → 2 757.50, the figure at the close). With the new backend the closed days' reports are the same before and after those events.
+
+**Speed.** 450 orders, 900 discounts, median of 15: 424 to 437 ms before, 246 to 265 ms after, same answer; the day without discounts 56 / 59 ms.
+
+**Checks.** Typecheck, lint, build: pass. Unit: 1 728 tests pass. Integration (PostgreSQL 16): POS-3 / 4 / 5 / 6, both fix files, 8.1, 8.2, 8.3, dashboard, order lists, 3.3a, db-reference: 22 files, 304 tests pass. `db:reference -- --check`: current. Not run: the full integration suite, frontend, the pages on screen.
