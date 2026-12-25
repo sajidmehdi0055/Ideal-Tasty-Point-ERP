@@ -8,7 +8,7 @@ import type { FastifyRequest } from 'fastify';
 import { buildApp } from '../../src/app.js';
 import type { AuthContext } from '../../src/auth/context.js';
 import {
-  GRANTABLE_CODES, KITCHEN_STARTING_CODES, missingRequirements, STORE_KEEPER_STARTING_CODES,
+  KITCHEN_STARTING_CODES, MANAGER_STARTING_CODES, missingRequirements, STORE_KEEPER_STARTING_CODES,
 } from '../../src/identity/domain/permissions.js';
 import { PgItemRepository } from '../../src/inventory/persistence/pg-item-repository.js';
 import { PgUomRepository } from '../../src/inventory/persistence/pg-uom-repository.js';
@@ -25,6 +25,7 @@ import { PgRequisitionRepository } from '../../src/inventory/persistence/pg-requ
 import type { Requisition } from '../../src/inventory/domain/requisition.js';
 import type { StockTransfer } from '../../src/inventory/domain/stock-transfer.js';
 import { applyRuntimeGrants } from './helpers/runtime-grants.js';
+import { insertUserRow } from './helpers/user-row.js';
 import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeMigrateDownTo } from './helpers/migrate-cli.js';
 import { removeNotificationRowsForDownTest } from './helpers/notification-rows.js';
 import { removeItemCostRowsForDownTest } from './helpers/item-cost-rows.js';
@@ -119,6 +120,12 @@ describe('ADR-0019 S2: approval setting and kitchen demand (real PostgreSQL)', (
     upperCook = withRoleDefaults({ userId: 'cook-upper', role: 'KITCHEN', branchId: BRANCH, kitchenLocationId: place.upper });
     lowerCook = withRoleDefaults({ userId: 'cook-lower', role: 'KITCHEN', branchId: BRANCH, kitchenLocationId: place.lower });
     Object.assign(as, { owner, manager, keeper, upperCook, lowerCook });
+    // Mahir 4.6 (contract 8): an adjustment is a document written and decided by a real Owner / Manager user row.
+    for (const [key, ctx] of [['ownerRow', owner], ['managerRow', manager]] as const) {
+      const row = { ...ctx, userId: randomUUID() };
+      as[key] = row;
+      await insertUserRow(admin, row.userId, ctx.role, BRANCH);
+    }
   });
   afterAll(async () => { await app.close(); await runtime.end(); await admin.end(); });
 
@@ -250,8 +257,9 @@ describe('ADR-0019 S2: approval setting and kitchen demand (real PostgreSQL)', (
         const open = await opening(who!, fresh.id, location!);
         expect({ who, location, status: open.statusCode, error: open.json().error, message: open.json().message })
           .toEqual({ who, location, status: 403, error: Q046, message: Q046_MESSAGE });
+        // Mahir 4.6 D-4: a login that is not Owner / Manager never adjusts at once, whatever it holds (it writes for approval).
         const up = await adjust(who!, chicken.id, location!, '1');
-        expect({ who, location, status: up.statusCode, error: up.json().error }).toEqual({ who, location, status: 403, error: Q046 });
+        expect({ who, location, status: up.statusCode, error: up.json().error }).toEqual({ who, location, status: 403, error: 'ADJUSTMENT_DECIDER_NOT_MANAGER' });
       }
       expect([await count('stock_movement'), await count('stock_movement_audit')]).toEqual(before);
     });
@@ -261,14 +269,15 @@ describe('ADR-0019 S2: approval setting and kitchen demand (real PostgreSQL)', (
       const onion = await newItem('Onion', false, '0');
       expect((await opening('manager', chicken.id, place.upper)).statusCode).toBe(201);
       expect((await opening('owner', chicken.id, place.upperFreezer)).statusCode).toBe(201);
-      expect((await adjust('manager', chicken.id, place.upperFreezer, '2')).statusCode).toBe(201);
-      expect((await adjust('owner', chicken.id, place.upper, '2')).statusCode).toBe(201);
-      expect((await adjust('keeperStock', chicken.id, place.upper, '-1')).statusCode).toBe(201);
-      expect((await adjust('cookStock', chicken.id, place.upperFreezer, '-1')).statusCode).toBe(201);
+      expect((await adjust('managerRow', chicken.id, place.upperFreezer, '2')).statusCode).toBe(201);
+      expect((await adjust('ownerRow', chicken.id, place.upper, '2')).statusCode).toBe(201);
+      // Mahir 4.6 D-4: the old adjustment endpoint is for Owner / Manager logins only, also downwards, for a normal item and at a store.
+      expect((await adjust('keeperStock', chicken.id, place.upper, '-1')).json().error).toBe('ADJUSTMENT_DECIDER_NOT_MANAGER');
+      expect((await adjust('cookStock', chicken.id, place.upperFreezer, '-1')).json().error).toBe('ADJUSTMENT_DECIDER_NOT_MANAGER');
       expect((await opening('keeperStock', onion.id, place.upper)).statusCode).toBe(201);
-      expect((await adjust('keeperStock', onion.id, place.upper, '1')).statusCode).toBe(201);
+      expect((await adjust('keeperStock', onion.id, place.upper, '1')).json().error).toBe('ADJUSTMENT_DECIDER_NOT_MANAGER');
       expect((await opening('keeperStock', chicken.id, place.store2)).statusCode).toBe(201);
-      expect((await adjust('keeperStock', chicken.id, place.store, '1')).statusCode).toBe(201);
+      expect((await adjust('keeperStock', chicken.id, place.store, '1')).json().error).toBe('ADJUSTMENT_DECIDER_NOT_MANAGER');
       expect((await opening('keeperStock', chicken.id, place.storeFreezer)).statusCode).toBe(201);
       const roles = (await admin.query(`SELECT a.actor_role, m.location_id, m.quantity_delta::text AS q FROM stock_movement_audit a
         JOIN stock_movement m ON m.id = a.stock_movement_id WHERE m.item_id = $1 AND m.location_id = ANY($2::uuid[]) AND m.quantity_delta > 0
@@ -899,10 +908,12 @@ describe('ADR-0019 S2: approval setting and kitchen demand (real PostgreSQL)', (
           VALUES ($1, $2, $3, 'x', $4, 'CREATE', NULL, '{}'::jsonb)`, [randomUUID(), id, BRANCH, role]);
       };
       expect(await inTransaction(runtime, c => audited(c, chicken.id, place.upperFreezer, 'OPENING', '2', 'MANAGER'))).toBe('committed');
-      expect(await inTransaction(runtime, c => insertMovement(c, chicken.id, place.upperFreezer, 'ADJUSTMENT', '1')))
-        .toMatch(/^APPROVAL_ITEM_KITCHEN_OWNER_MANAGER_ONLY:/);
-      expect(await inTransaction(runtime, c => audited(c, chicken.id, place.upperFreezer, 'ADJUSTMENT', '1', 'OWNER'))).toBe('committed');
-      expect(await inTransaction(runtime, c => insertMovement(c, chicken.id, place.upperFreezer, 'ADJUSTMENT', '-1'))).toBe('committed');
+      // Mahir 4.6 (contract 4, 8): an ADJUSTMENT row commits only as the posting of an approved stock adjustment, audited by its
+      // decider (an Owner or Manager), so a free one is refused whatever its audit row says; the document path with an approval
+      // item at a kitchen is covered by mahir-4.6-adjustment-postgres.test.ts (D-7).
+      expect(await inTransaction(runtime, c => insertMovement(c, chicken.id, place.upperFreezer, 'ADJUSTMENT', '1'))).toMatch(/^ADJUSTMENT_NOT_LINKED:/);
+      expect(await inTransaction(runtime, c => audited(c, chicken.id, place.upperFreezer, 'ADJUSTMENT', '1', 'OWNER'))).toMatch(/^ADJUSTMENT_NOT_LINKED:/);
+      expect(await inTransaction(runtime, c => insertMovement(c, chicken.id, place.upperFreezer, 'ADJUSTMENT', '-1'))).toMatch(/^ADJUSTMENT_NOT_LINKED:/);
       expect(await inTransaction(runtime, c => insertMovement(c, onion.id, place.upper, 'OPENING', '1'))).toBe('committed');
       expect(await inTransaction(runtime, c => insertMovement(c, chicken.id, place.store2, 'OPENING', '1'))).toBe('committed');
       // The runtime role still cannot read the audit table; the checking function is SECURITY DEFINER with a fixed search_path.
@@ -966,7 +977,7 @@ describe('ADR-0019 S2: approval setting and kitchen demand (real PostgreSQL)', (
       await expect(migrateDownS2(connectionString, schema)).rejects.toThrow(/demands exist/);
       expect(await count('pgmigrations', 'name = $1', [S2_MIGRATION])).toBe(1);
       expect(await count('role_permission', `permission_code LIKE 'requisition.%'`)).toBeGreaterThan(0);
-    });
+    }, 120_000);
   });
 });
 
@@ -1010,7 +1021,7 @@ describe('ADR-0019 S2 migration: seeds and Down on other data (real PostgreSQL)'
       expect(after).toEqual([...atMain, S2_MIGRATION, ...MIGRATIONS.filter(f => f > `${S2_MIGRATION}.sql`).map(f => f.replace(/\.sql$/, ''))]);
       expect((await pool.query(`SELECT needs_kitchen_approval FROM item_master`)).rows).toEqual([{ needs_kitchen_approval: false }]);
       expect(await roleCodes(pool, 'STORE_KEEPER')).toEqual([...STORE_KEEPER_STARTING_CODES].sort());
-      expect(await roleCodes(pool, 'MANAGER')).toEqual([...GRANTABLE_CODES].sort());
+      expect(await roleCodes(pool, 'MANAGER')).toEqual([...MANAGER_STARTING_CODES].sort());
       // Down order is now S2, then S3: one step down (after the newer slices) removes S2 only.
       await runAuthoritativeMigrateDownTo(connectionString!, schema, S2_MIGRATION);
       await runAuthoritativeMigrateDown(connectionString!, schema);
@@ -1021,7 +1032,7 @@ describe('ADR-0019 S2 migration: seeds and Down on other data (real PostgreSQL)'
     } finally {
       rmSync(mainDir, { recursive: true, force: true });
     }
-  });
+  }, 120_000);
 
   it('upgrade from S1: seeds Kitchen, Store Keeper (OQ-5) and Manager, each closed under requires; existing items stay No', async () => {
     const { schema, pool } = await freshSchema(UP_TO_S1);
@@ -1032,7 +1043,7 @@ describe('ADR-0019 S2 migration: seeds and Down on other data (real PostgreSQL)'
     expect((await pool.query(`SELECT needs_kitchen_approval FROM item_master`)).rows).toEqual([{ needs_kitchen_approval: false }]);
     expect(await roleCodes(pool, 'KITCHEN')).toEqual([...KITCHEN_STARTING_CODES].sort());
     expect(await roleCodes(pool, 'STORE_KEEPER')).toEqual([...STORE_KEEPER_STARTING_CODES].sort());
-    expect(await roleCodes(pool, 'MANAGER')).toEqual([...GRANTABLE_CODES].sort());
+    expect(await roleCodes(pool, 'MANAGER')).toEqual([...MANAGER_STARTING_CODES].sort());
     for (const roleName of ['KITCHEN', 'STORE_KEEPER', 'MANAGER']) expect(missingRequirements(await roleCodes(pool, roleName))).toEqual([]);
     // Re-running changes nothing.
     await runAuthoritativeMigrate(connectionString!, schema);
@@ -1064,7 +1075,7 @@ describe('ADR-0019 S2 migration: seeds and Down on other data (real PostgreSQL)'
     await pool.query(`INSERT INTO user_permission_override (user_id, permission_code, effect, set_by) VALUES ($1, 'requisition.view', 'DENY', $2)`, [userId, ownerId]);
     await expect(migrateDownS2(connectionString!, schema)).rejects.toThrow(/overrides of requisition codes/);
     expect(Number((await pool.query(`SELECT count(*) FROM pgmigrations WHERE name = $1`, [S2_MIGRATION])).rows[0].count)).toBe(1);
-  });
+  }, 120_000);
 
   it('the import log accepts a KITCHEN actor after Up; Down refuses while such a row exists (history is never deleted)', async () => {
     const { schema, pool } = await freshSchema();
@@ -1072,8 +1083,9 @@ describe('ADR-0019 S2 migration: seeds and Down on other data (real PostgreSQL)'
       VALUES ($1, $2, 'units', 'units.csv', $3, 1, 1, 0, 'cook-1', 'KITCHEN')`, [randomUUID(), BRANCH, 'a'.repeat(64)]);
     await expect(migrateDownS2(connectionString!, schema)).rejects.toThrow(/import log has rows written by a Kitchen user/);
     expect(Number((await pool.query(`SELECT count(*) FROM pgmigrations WHERE name = $1`, [S2_MIGRATION])).rows[0].count)).toBe(1);
-  });
+  }, 120_000);
 
+  // Steps every later migration down and up again, one CLI call each: longer than the 15 s default as migrations are added (Mahir 10.1).
   it('without S2 data, Down removes the S2 objects and requisition codes, restores the transfer functions; Up applies again', async () => {
     const { schema, pool } = await freshSchema();
     const fnBefore = (await pool.query(`SELECT md5(prosrc) AS h FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
@@ -1098,5 +1110,5 @@ describe('ADR-0019 S2 migration: seeds and Down on other data (real PostgreSQL)'
       WHERE n.nspname = $1 AND proname = 'inventory_validate_stock_transfer_line'`, [schema])).rows[0].h;
     expect(fnAfter).toBe(fnBefore);
     expect(Number((await pool.query(`SELECT count(*) FROM role_permission WHERE permission_code LIKE 'requisition.%'`)).rows[0].count)).toBe(9);
-  }, 60_000);
+  }, 120_000);
 });

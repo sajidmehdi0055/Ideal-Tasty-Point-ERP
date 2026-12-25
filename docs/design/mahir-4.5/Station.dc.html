@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ur-Latn">
+<head>
+<meta charset="utf-8">
+<title>Mera stock</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#3346d3}a:hover{color:#2a3bb8}
+[data-theme=light]{--app:#f6f7fb;--surf:#fff;--sunk:#fafbfd;--ink:#0f172a;--ink2:#475569;--mut:#5f6b7e;--line:#e6e9f0;--line2:#cfd5e0;--act:#3346d3;--actbg:#eef2ff;--acttx:#3346d3;--okbg:#e3f6ec;--ok:#0b7a4b;--wbg:#fff2dc;--w:#8f5200;--dbg:#fde8e8;--d:#b3232a}
+[data-theme=dark]{--app:#0d1017;--surf:#151a24;--sunk:#121721;--ink:#e7eaf2;--ink2:#b4bccb;--mut:#98a2b5;--line:#252c3a;--line2:#343c4d;--act:#5566f0;--actbg:#1e2547;--acttx:#aab6ff;--okbg:#12332a;--ok:#5fd3a1;--wbg:#3a2a10;--w:#f2b95c;--dbg:#3b1a1f;--d:#ff9a9f}
+[data-theme=light]{color-scheme:light}[data-theme=dark]{color-scheme:dark}
+button,input,select{font-family:inherit}button{cursor:pointer}
+.f{height:44px;box-sizing:border-box;border:1px solid var(--line2);border-radius:9px;background:var(--surf);color:var(--ink);padding:0 12px;font-size:14px;font-weight:600;width:100%}
+.l{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:700;color:var(--ink2)}
+.t{border-collapse:separate;border-spacing:0;overflow:clip;font-variant-numeric:tabular-nums}
+.t th,.t td{border-bottom:1px solid var(--line);padding:11px 12px;font-size:14px;vertical-align:middle}
+.t thead th{background:var(--sunk);color:var(--mut);font-size:12.5px;font-weight:700;vertical-align:bottom}
+.t tbody tr:last-child>*{border-bottom:0}.t tfoot td,.t tfoot th{border-top:1px solid var(--line2);border-bottom:0;background:var(--sunk);font-weight:800}
+.n{color:var(--ink2);text-decoration:none;font-weight:600;font-size:14px;padding:10px 12px;border-radius:9px}
+</style>
+</helmet>
+<div data-theme="{{theme}}" style="min-height: 520px; box-sizing: border-box; background: var(--app); color: var(--ink); font-family: Manrope, system-ui, sans-serif; display: flex; flex-direction: column">
+<header style="display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; padding: 14px 22px; background: var(--surf); border-bottom: 1px solid var(--line)"><div style="display: flex; flex-direction: column; gap: 2px"><span style="font-size: 20px; font-weight: 800">Biryani station</span><span style="font-size: 13px; color: var(--mut)">Station screen</span></div>
+<nav aria-label="Station" style="display: flex; gap: 8px"><a class="n" href="#" style="border: 1px solid var(--line2)">Orders</a><a class="n" href="#" aria-current="page" style="background: var(--actbg); color: var(--acttx)">Mera stock</a></nav></header>
+<main style="padding: 22px; display: flex; flex-direction: column; gap: 16px">
+<p style="margin: 0; background: var(--actbg); color: var(--ink); border-radius: 10px; padding: 12px 14px; font-size: 14.5px; line-height: 1.5">Sirf dekhne ke liye. Is screen se kuch badalta nahi. Kam lag raha ho to Kitchen demand bhejein.</p>
+<form aria-label="Filter" style="display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end"><label class="l" style="flex: 1 1 240px">Talash<input class="f" type="text" value="" placeholder="Item ka naam"></label><label class="l" style="flex: 1 1 200px">Category<select class="f"><option>Sab</option><option>Chawal aur masale</option><option>Gosht</option><option>Dairy</option></select></label></form>
+<div style="overflow-x: auto; background: var(--surf); border: 1px solid var(--line); border-radius: 14px"><table class="t" aria-label="Mera stock" style="width: 100%; min-width: 760px"><thead><tr><th scope="col" style="width: 34%; text-align: left">Item</th><th scope="col" style="width: 22%; text-align: left">Category</th><th scope="col" style="width: 14%; text-align: right">Aaj mila</th><th scope="col" style="width: 14%; text-align: right">Aaj istemal</th><th scope="col" style="width: 16%; text-align: right">Ab hai</th></tr></thead><tbody>
+<tr><th scope="row" style="text-align: left; font-weight: 700">Chicken boneless</th><td style="text-align: left">Gosht</td><td style="text-align: right">8 kg</td><td style="text-align: right">9.2 kg</td><td style="text-align: right"><b>1.5 kg</b></td></tr>
+<tr><th scope="row" style="text-align: left; font-weight: 700">Basmati rice</th><td style="text-align: left">Chawal aur masale</td><td style="text-align: right">25 kg</td><td style="text-align: right">21.4 kg</td><td style="text-align: right"><b>9.6 kg</b></td></tr>
+<tr><th scope="row" style="text-align: left; font-weight: 700">Yogurt</th><td style="text-align: left">Dairy</td><td style="text-align: right">0</td><td style="text-align: right">1.1 kg</td><td style="text-align: right"><span style="display: flex; flex-direction: column; gap: 2px"><span><b>0.4 kg</b></span><span style="font-size: 12.5px; font-weight: 500; color: var(--mut)"><span style="display: inline-block; white-space: nowrap; font-size: 12.5px; font-weight: 700; padding: 3px 9px; border-radius: 99px; background: var(--wbg); color: var(--w)">Kam</span></span></span></td></tr>
+<tr><th scope="row" style="text-align: left; font-weight: 700">Biryani masala</th><td style="text-align: left">Chawal aur masale</td><td style="text-align: right">0</td><td style="text-align: right">0.35 kg</td><td style="text-align: right"><b>0.45 kg</b></td></tr>
+</tbody></table></div>
+<p style="margin: 0; font-size: 14.5px; line-height: 1.55; color: var(--ink2)">Koi price nahi. Sirf is station ki categories ka maal.</p>
+</main></div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":false},"$preview":{"width":1440,"height":520}}'>
+class Component extends DCLogic {
+renderVals() { return { theme: this.props.dark ? 'dark' : 'light' }; }
+}
+</script>
+</body>
+</html>

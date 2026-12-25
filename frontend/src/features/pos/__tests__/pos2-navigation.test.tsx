@@ -18,7 +18,7 @@ describe('POS-2 navigation (contract 11.1)', () => {
   it('a Cashier sees Counter and Business days (pos.day.manage by default), never POS setup, and lands on /pos', () => {
     // POS-3 13.1 adds My shift and Customers for the Cashier.
     // POS-5 14.1: + Approvals (his own requests).
-    expect(posItems('CASHIER')).toEqual(['Counter', 'My shift', 'Customers', 'Approvals', 'Riders', 'Business days']);
+    expect(posItems('CASHIER')).toEqual(['Counter', 'Hall abhi', 'Bookings', 'My shift', 'Customers', 'Shikayatein', 'Reviews', 'Approvals', 'Riders', 'Rider hub', 'Business days']);
     expect(firstAllowedPath(defaultPermissions('CASHIER'), 'CASHIER')).toBe('/pos');
     // Even with the menu codes, POS setup stays hidden for the Cashier role (POS-1 O-5).
     expect(posItems('CASHIER', [...defaultPermissions('CASHIER'), 'pos.setup'])).not.toContain('POS setup');
@@ -27,13 +27,13 @@ describe('POS-2 navigation (contract 11.1)', () => {
   it('Owner and Manager see all four in order; Kitchen sees none; a STATION never gets Kitchen screens in a sidebar', () => {
     // POS-3 13.1: the POS-2 entries keep their order around the new ones.
     // POS-5 14.1: + Approvals and Day report.
-    const all = ['Counter', 'My shift', 'Shifts', 'Customers', 'Credit approvals', 'Approvals', 'Z-report', 'Registers', 'Din ka pack', 'Day report', 'Riders', 'Delivery setup', 'Kitchen screens', 'Business days', 'Billing setup', 'POS setup'];
+    const all = ['Counter', 'Hall abhi', 'Bookings', 'My shift', 'Shifts', 'Customers', 'Shikayatein', 'Reviews', 'Credit approvals', 'Approvals', 'Z-report', 'Registers', 'Din ka pack', 'Sale report', 'Bill wise', 'Item sale', 'Category aur department', 'Day report', 'Riders', 'Rider hub', 'Delivery setup', 'Kitchen screens', 'Business days', 'Billing setup', 'POS setup'];
     expect(posItems('OWNER')).toEqual(all);
     expect(posItems('MANAGER')).toEqual(all);
     expect(posItems('KITCHEN', [...defaultPermissions('KITCHEN'), 'pos.order.view', 'kds.ticket.view'])).toEqual([]);
     expect(posItems('STATION')).toEqual([]);
     // Owners still land on the first Inventory screen.
-    expect(firstAllowedPath(defaultPermissions('OWNER'), 'OWNER')).toBe('/items');
+    expect(firstAllowedPath(defaultPermissions('OWNER'), 'OWNER')).toBe('/dashboard'); // DASH-1
   });
 
   it('roles and labels: Cashier and Department screen', () => {

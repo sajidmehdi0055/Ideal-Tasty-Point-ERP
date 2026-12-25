@@ -123,7 +123,7 @@ export class NotificationEventProcessor {
     // A need whose resolve event (committed later, numbered higher) was processed first creates nothing (2.6).
     if (event.resolved_at) return [];
     const rendered = definition.render(event.facts);
-    const recipients = await this.recipients(client, event, definition.requiredPermission, definition.kitchenOnly);
+    const recipients = await this.recipients(client, event, definition.requiredPermission, definition.kitchenOnly, definition.recipientRoles);
     if (recipients.length === 0) {
       this.log.warn({ eventId: event.id, eventType: event.event_type }, 'NO_RECIPIENTS');
       return [];
@@ -137,8 +137,11 @@ export class NotificationEventProcessor {
     return userIds;
   }
 
-  /** 2.4: active users of the branch holding the code now; Kitchen users only for their kitchen set; never the actor. */
-  private async recipients(client: PoolClient, event: ClaimedEvent, code: string, kitchenOnly: boolean): Promise<Recipient[]> {
+  /**
+   * 2.4: active users of the branch holding the code now; Kitchen users only for their kitchen set; never the actor.
+   * `roles` (Mahir 4.6): only holders with one of these login roles.
+   */
+  private async recipients(client: PoolClient, event: ClaimedEvent, code: string, kitchenOnly: boolean, roles?: readonly string[]): Promise<Recipient[]> {
     const holders = await this.directory.listUsersWithPermission(event.branch_id, code);
     let eventKitchen: string | null = null;
     if (event.location_id) {
@@ -147,6 +150,7 @@ export class NotificationEventProcessor {
     }
     return holders.filter((r) => {
       if (event.actor_id !== null && r.userId === event.actor_id) return false;
+      if (roles && !roles.includes(r.role)) return false;
       if (r.role === 'KITCHEN') return eventKitchen !== null && r.kitchenLocationId === eventKitchen;
       return !kitchenOnly;
     });

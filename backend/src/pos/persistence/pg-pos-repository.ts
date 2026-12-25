@@ -3,7 +3,7 @@ import type { AuthContext } from '../../auth/context.js';
 import type { PosRepository } from '../application/pos-repository.js';
 import type {
   AddonGroupCreate, AddonGroupPatch, AddonGroupStudio, AddonInput, AddonPatch, CategoryCreate, CategoryOrder, CategoryPatch, CreateMenuItem, DealPartInput, ItemListQuery,
-  ItemPatch, PriceChanges, PriceHistoryQuery, PriceListQuery, SetupCreate, SetupKind, SetupListQuery, SetupPatch, SizeInput, SizePatch,
+  ItemPatch, PriceChanges, PriceHistoryQuery, PriceListQuery, SetupCreate, SetupKind, SetupListQuery, SetupPatch, SizeInput, SizePatch, TableBulkAdd, TableBulkPatch,
 } from '../domain/schemas.js';
 import { AddonStore } from './addon-store.js';
 import type { BulkGridQuery, BulkSave } from '../domain/bulk-edit.js';
@@ -48,6 +48,8 @@ export class PgPosRepository implements PosRepository {
   listSetup(kind: SetupKind, query: SetupListQuery, auth: AuthContext) { return this.setup.list(kind, query, auth); }
   createSetup(kind: SetupKind, input: SetupCreate, auth: AuthContext) { return this.setup.create(kind, input, auth); }
   updateSetup(kind: SetupKind, id: string, patch: SetupPatch, auth: AuthContext) { return this.setup.update(kind, id, patch, auth); }
+  addTables(input: TableBulkAdd, auth: AuthContext) { return this.setup.addTables(input, auth); }
+  changeTables(input: TableBulkPatch, auth: AuthContext) { return this.setup.changeTables(input, auth); }
 
   listCategories(query: SetupListQuery, auth: AuthContext) { return this.setup.listCategories(query, auth); }
   createCategory(input: CategoryCreate, auth: AuthContext) { return this.setup.createCategory(input, auth); }

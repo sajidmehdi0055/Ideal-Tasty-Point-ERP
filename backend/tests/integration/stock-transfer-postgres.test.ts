@@ -17,6 +17,7 @@ import { PgPurchaseOrderRepository } from '../../src/inventory/persistence/pg-pu
 import { PgStockTransferRepository } from '../../src/inventory/persistence/pg-stock-transfer-repository.js';
 import type { StockTransfer } from '../../src/inventory/domain/stock-transfer.js';
 import { applyRuntimeGrants } from './helpers/runtime-grants.js';
+import { insertUserRow } from './helpers/user-row.js';
 import { runAuthoritativeMigrate } from './helpers/migrate-cli.js';
 import { withRoleDefaults } from '../helpers/role-defaults.js';
 
@@ -36,6 +37,8 @@ describe('S-07 Stock Transfer (real PostgreSQL)', () => {
   const owner: AuthContext = withRoleDefaults({ userId: 'owner-a', role: 'OWNER', branchId: 'branch-a' });
   const managerA: AuthContext = withRoleDefaults({ userId: 'manager-a', role: 'MANAGER', branchId: 'branch-a' });
   const managerB: AuthContext = withRoleDefaults({ userId: 'manager-b', role: 'MANAGER', branchId: 'branch-b' });
+  // Mahir 4.6 (contract 8): an adjustment is a document written by a real user row; the Owner of branch-a as such a row.
+  const adjuster: AuthContext = { ...owner, userId: randomUUID() };
   const uniq = (label: string) => `${label} ${randomUUID().slice(0, 8)}`;
 
   function buildTestApp(auth: AuthContext) {
@@ -77,6 +80,7 @@ describe('S-07 Stock Transfer (real PostgreSQL)', () => {
     await runAuthoritativeMigrate(connectionString, schema);
     await admin.query(`CREATE ROLE ${role} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT`);
     await applyRuntimeGrants(admin, role, schema);
+    await insertUserRow(admin, adjuster.userId, 'OWNER', 'branch-a');
   });
   afterAll(async () => { await runtime.end(); await admin.end(); });
 
@@ -146,7 +150,7 @@ describe('S-07 Stock Transfer (real PostgreSQL)', () => {
       expect(cancel.json().error).toBe('TRANSFER_STATUS_CONFLICT');
       await expect(stock.createOpening({ item_id: i.id, location_id: to.id, quantity: '1' }, owner)).rejects.toMatchObject({ status: 409, code: 'STOCK_HISTORY_EXISTS' });
       // An adjustment at the destination is allowed after the transfer-in.
-      await expect(stock.createAdjustment({ item_id: i.id, location_id: to.id, quantity_delta: '-1', reason: 'spilled' }, owner)).resolves.toMatchObject({ movement_type: 'ADJUSTMENT' });
+      await expect(stock.createAdjustment({ item_id: i.id, location_id: to.id, quantity_delta: '-1', reason: 'spilled' }, adjuster)).resolves.toMatchObject({ movement_type: 'ADJUSTMENT' });
     } finally { await app.close(); }
   });
 

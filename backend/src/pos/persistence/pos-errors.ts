@@ -30,6 +30,8 @@ const DUPLICATE_BY_KEY_CONSTRAINT: Readonly<Record<string, () => AppError>> = {
   // Mahir parity 3.1 (migration 202612280010): the variant list's name-key and letter indexes.
   menu_variant_branch_name_key_unique: () => new AppError(409, 'DUPLICATE_VARIANT_NAME', 'A variant with this name already exists'),
   menu_variant_branch_letter_unique: () => new AppError(409, 'DUPLICATE_VARIANT_LETTER', 'Another variant already has this letter'),
+  // Mahir parity 9.2 (migration 202612310610): the hall list's name-key index.
+  pos_hall_branch_name_key_unique: () => new AppError(409, 'DUPLICATE_HALL_NAME', 'A hall with this name already exists'),
   // Mahir parity 3.6b (migration 202612310320): the price group list's name-key index.
   menu_price_group_branch_name_key_unique: () => new AppError(409, 'DUPLICATE_PRICE_GROUP_NAME', 'A price group with this name already exists'),
 };

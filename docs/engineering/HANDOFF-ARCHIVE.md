@@ -1,5 +1,21 @@
 # Handoff Archive
 
+## Mahir slice 6.7 purchase reports — fast-forwarded to main 6025a58
+
+Date: 2026-12-24. Chat "6", branch `feat/mahir-6.7-purchase-reports` (head 950ff980 pushed by chat 6); main 601117a (4.4 Part C) merged in by the Master at 6025a58b (no text conflicts) and pushed. Authority: ERP-ROADMAP 4a Phase 6; PKQ-170 (merge and push 6.7 after review without asking); owner "han push kr do jo kam ho gya ha woh push kr do" (2026-12-24 21:24).
+
+## What
+
+- Contract `docs/engineering/mahir-6.7-purchase-reports-contract.md`. Display-only; 24 files.
+
+## Verification and review
+
+- Chat 6: combined review PASS WITH NOTES on f6b3702, fixed; PASS with full suites on 950ff980. Merge head 6025a58: combined QA + Security re-check limited to the merge, full suites: backend unit 1608, integration 1369 (run alone, no timeouts), frontend 2255; typecheck, lint, build clean; no dev-identity in dist; db:reference --check clean; test declarations add up; a repeating-order draft PO does not count as a purchase (the report reads only goods receipts and purchase returns; by code reading). PASS, no findings. Reviewers are Claude (same provider); PostgreSQL 16, not 17.
+
+## Notes / later
+
+- Next in the queue (Project doc `claude/MERGE-QUEUE-AND-NEXT-SLICES.md`): 4.5 issuance (migration 0430), health-check cleanup, 7.4, 4.6, 10.1, 9.1; 6.3 held by the owner. Owner instructions of 2026-12-24 still to be recorded in OWNER-QUESTIONS.md as PKQ-194..196 (Master).
+
 ## Mahir slice 4.4 Part C repeating order — fast-forwarded to main fb8b740
 
 Date: 2026-12-24. Chat "4", branch `feat/mahir-4.4c-repeating-order`; main 2535c3dd (7.2 + 7.3) merged in by chat "7" at fb8b740c (no conflicts) and pushed. Main had not moved since: fast-forward. Authority: ERP-ROADMAP 4a Phase 4, PKQ-161; owner "han push kr do jo kam ho gya ha woh push kr do" (Master chat, 2026-12-24 21:24) to the Master's question whether to merge and push 4.4 Part C.

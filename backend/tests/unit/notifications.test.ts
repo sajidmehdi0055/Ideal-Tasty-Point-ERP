@@ -21,6 +21,7 @@ import { riderOverdueFacts, riderOverdueResolvedFacts } from '../../src/pos/doma
 import { recipeChangeNeededFacts, recipeChangeResolvedFacts } from '../../src/inventory/domain/recipe-events.js';
 import { supplierPaymentNeededFacts, supplierPaymentResolvedFacts } from '../../src/inventory/domain/supplier-ledger-events.js';
 import { wastageNeededFacts, wastageResolvedFacts } from '../../src/inventory/domain/wastage-events.js';
+import { adjustmentNeededFacts, adjustmentResolvedFacts } from '../../src/inventory/domain/stock-adjustment-events.js';
 import {
   approvalNeededFacts as posApprovalNeededFacts, approvalResolvedFacts as posApprovalResolvedFacts, blacklistApprovalNeededFacts, dayClosedFacts, refundCashPayoutFacts,
   riderWrittenOffFacts,
@@ -82,6 +83,9 @@ const SAMPLE_FACTS: Record<string, Record<string, unknown>> = {
     location_name: 'Pizza Kitchen', reason: 'BURNT', recorded_by_name: 'Kashif',
   },
   'wastage.approval_resolved': { wastage_id: id(14), outcome: 'REJECTED', by_name: 'Imran', at: AT },
+  // Mahir 4.6 (mahir-4.6-adjustment-contract.md 1.6): no item, no quantity, no value, no note.
+  'stock.adjustment_approval_needed': { adjustment_id: id(15), adjustment_number: 'ADJ-000012', location_name: 'Main Store', line_count: 3, written_by_name: 'Kashif' },
+  'stock.adjustment_approval_resolved': { adjustment_id: id(15), outcome: 'APPROVED', by_name: 'Imran', at: AT },
   // POS-5 (pos-5-contract.md 11).
   'pos.discount_approval_needed': { request_id: id(20), request_number: 12, kind: 'DISCOUNT', order_number: 1043, token_no: 23, table_name: null, counter_name: 'POS 2',
     requested_by_name: 'Ali', bill_number: null, summary: '10 % on the order', amount: '255.00', bill_total_before: '2550.00',
@@ -121,6 +125,9 @@ const POS_EVENTS: Record<string, { facts: { safeParse: (v: unknown) => { success
   // Mahir 5.5 wastage events (producer: the wastage repository).
   'wastage.approval_needed': { facts: wastageNeededFacts },
   'wastage.approval_resolved': { facts: wastageResolvedFacts },
+  // Mahir 4.6 stock adjustment events (producer: the stock adjustment repository).
+  'stock.adjustment_approval_needed': { facts: adjustmentNeededFacts },
+  'stock.adjustment_approval_resolved': { facts: adjustmentResolvedFacts },
   'pos.discount_approval_needed': { facts: posApprovalNeededFacts },
   'pos.discount_approval_resolved': { facts: posApprovalResolvedFacts },
   'pos.cancel_approval_needed': { facts: posApprovalNeededFacts },

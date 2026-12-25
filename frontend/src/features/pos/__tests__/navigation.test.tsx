@@ -34,7 +34,7 @@ describe('POS setup navigation (contract 8.1, 10.3)', () => {
     const labels = navSectionsFor(defaultPermissions('OWNER'), 'OWNER').map(section => section.label);
     expect(labels.indexOf('POS')).toBe(labels.indexOf('Stock') + 1);
     // Home stays the first Inventory screen; a POS-only user lands on POS setup.
-    expect(firstAllowedPath(defaultPermissions('OWNER'), 'OWNER')).toBe('/items');
+    expect(firstAllowedPath(defaultPermissions('OWNER'), 'OWNER')).toBe('/dashboard'); // DASH-1
     expect(firstAllowedPath(['pos.setup'])).toBe('/pos-setup');
   });
 

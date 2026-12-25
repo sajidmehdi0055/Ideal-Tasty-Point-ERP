@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="ur-Latn">
+<head>
+<meta charset="utf-8">
+<title>Hath se entry</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#3346d3}a:hover{color:#2a3bb8}
+[data-theme=light]{--app:#f6f7fb;--surf:#fff;--sunk:#fafbfd;--ink:#0f172a;--ink2:#475569;--mut:#5f6b7e;--line:#e6e9f0;--line2:#cfd5e0;--act:#3346d3;--actbg:#eef2ff;--acttx:#3346d3;--okbg:#e3f6ec;--ok:#0b7a4b;--wbg:#fff2dc;--w:#8f5200;--dbg:#fde8e8;--d:#b3232a;color-scheme:light}
+[data-theme=dark]{--app:#0d1017;--surf:#151a24;--sunk:#121721;--ink:#e7eaf2;--ink2:#b4bccb;--mut:#98a2b5;--line:#252c3a;--line2:#343c4d;--act:#5566f0;--actbg:#1e2547;--acttx:#aab6ff;--okbg:#12332a;--ok:#5fd3a1;--wbg:#3a2a10;--w:#f2b95c;--dbg:#3b1a1f;--d:#ff9a9f;color-scheme:dark}
+button,input,select{font-family:inherit}button{cursor:pointer}
+.n{color:var(--ink2);text-decoration:none;font-weight:600;font-size:14px;padding:11px 12px;border-radius:9px}
+.n[aria-current]{background:var(--actbg);color:var(--acttx);font-weight:700}
+.f{height:44px;box-sizing:border-box;border:1px solid var(--line2);border-radius:9px;background:var(--surf);color:var(--ink);padding:0 12px;font-size:14px;font-weight:600;width:100%}
+.l{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:700;color:var(--ink2)}
+.b{min-height:44px;padding:0 15px;border-radius:9px;border:1px solid var(--line2);background:var(--surf);color:var(--ink);font-size:14px;font-weight:700}
+.p{background:var(--act);border-color:var(--act);color:#fff}
+.c{background:var(--surf);border:1px solid var(--line);border-radius:14px;min-width:0;overflow-x:auto}
+.t{width:100%;border-collapse:separate;border-spacing:0;overflow:clip;font-variant-numeric:tabular-nums}
+.t th,.t td{border-bottom:1px solid var(--line);padding:9px 14px;font-size:14px;text-align:left;font-weight:600}
+.t thead th{background:var(--sunk);color:var(--mut);font-size:12.5px;font-weight:700}
+.t tbody tr:last-child>*{border-bottom:0}
+.t tfoot td,.t tfoot th{border-top:1px solid var(--line2);border-bottom:0;background:var(--sunk);font-weight:800}
+.k{color:var(--ok)}.h{color:var(--w)}
+</style>
+</helmet>
+<div data-theme="{{theme}}" style="min-height: 1300px; box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: stretch; background: var(--app); color: var(--ink); font-family: Manrope, system-ui, sans-serif">
+<nav aria-label="Menu" style="flex: 1 0 210px; max-width: 100%; box-sizing: border-box; padding: 20px 12px; background: var(--surf); border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 3px">
+<span style="font-size: 15px; font-weight: 800; padding: 4px 12px 14px">Ideal Tasty Point</span>
+<span style="font-size: 12.5px; font-weight: 700; color: var(--mut); padding: 4px 12px">Accounting</span>
+<a class="n" href="Voucher.dc.html" aria-current="page">Hath se entry</a>
+<a class="n" href="CashBook.dc.html">Cash book</a>
+<a class="n" href="Ledger.dc.html">Khata (ledger)</a>
+<a class="n" href="TrialBalance.dc.html">Trial balance</a>
+<a class="n" href="ProfitLoss.dc.html">Nafa nuqsan</a>
+<a class="n" href="BalanceSheet.dc.html">Balance sheet</a>
+<span style="font-size: 12.5px; font-weight: 700; color: var(--mut); padding: 14px 12px 4px">Setup</span>
+<a class="n" href="Main.dc.html">Khaton ki list</a>
+<a class="n" href="AutoEntries.dc.html">Khud banne wali entries</a>
+<a class="n" href="Year.dc.html">Saal aur purane baqaye</a>
+</nav>
+<main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 26px 28px 32px; display: flex; flex-direction: column; gap: 18px">
+<header style="display: flex; flex-wrap: wrap; gap: 14px; justify-content: space-between; align-items: flex-end"><div style="display: flex; flex-direction: column; gap: 4px"><h1 style="margin: 0; font-size: 26px; font-weight: 800; letter-spacing: -0.01em">Hath se entry</h1><p style="margin: 0; font-size: 15px; color: var(--ink2)">Supplier ki payment yahan nahi, Supplier payments mein likhi jati hai.</p></div><div style="display: flex; flex-wrap: wrap; gap: 8px"></div></header>
+<div style="display: flex; flex-wrap: wrap; gap: 8px"><button type="button" class="b p">Kharcha</button><button type="button" class="b">Paisa aaya</button><button type="button" class="b">Cash se bank / bank se cash</button><button type="button" class="b">Owner ne nikala</button><button type="button" class="b">Journal</button></div>
+<section class="c"><form aria-label="Entry" style="display: flex; flex-direction: column; gap: 16px; padding: 18px"><div style="display: flex; flex-wrap: wrap; gap: 12px"><label class="l" style="flex: 1 1 150px">Tareekh<input class="f" type="date" value="2027-01-04"></label><label class="l" style="flex: 1 1 200px">Kis cheez ka kharcha<select class="f"><option>6030 · Bijli</option></select></label><label class="l" style="flex: 1 1 200px">Paisa kahan se gaya<select class="f"><option>1110 · HBL</option></select></label><label class="l" style="flex: 1 1 140px">Raqam (Rs)<input class="f" type="text" value="310,000"></label></div><div style="display: flex; flex-wrap: wrap; gap: 12px"><label class="l" style="flex: 1 1 300px">Tafseel<input class="f" type="text" value="December ka bijli ka bill"></label><label class="l" style="flex: 1 1 180px">Reference / cheque no.<input class="f" type="text" value="TRX 55210"></label><label class="l" style="flex: 1 1 200px">Bill ki photo<input class="f" type="file" style="padding-top: 9px"></label></div><div style="display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: center"><span style="font-size: 14.5px; color: var(--ink2)">Bijli +310,000 · HBL −310,000</span><div style="display: flex; gap: 8px"><button type="button" class="b">Saaf karein</button><button type="button" class="b p">Save, Owner ko bhejein</button></div></div></form></section>
+<section class="c"><h2 style="margin: 0; padding: 14px 14px 10px; font-size: 16px; font-weight: 800">Pichli entries</h2><table class="t" style="min-width: 760px"><thead><tr><th scope="col" style="width: 12%; text-align: left">Number</th><th scope="col" style="width: 11%; text-align: left">Tareekh</th><th scope="col" style="width: 15%; text-align: left">Qisam</th><th scope="col" style="width: 28%; text-align: left">Tafseel</th><th scope="col" style="width: 12%; text-align: right">Raqam</th><th scope="col" style="width: 22%; text-align: left">Halat</th></tr></thead><tbody>
+<tr><th scope="row" style="text-align: left">JV-000033</th><td style="text-align: left">1 Feb</td><td style="text-align: left">Kharcha</td><td style="text-align: left">Oven ki repair</td><td style="text-align: right">18,000</td><td style="text-align: left"><span style="display: inline-block; white-space: nowrap; font-size: 12.5px; font-weight: 700; padding: 3px 9px; border-radius: 99px; background: var(--wbg); color: var(--w)">Owner ki OK ka intezar</span></td></tr>
+<tr><th scope="row" style="text-align: left">JV-000030</th><td style="text-align: left">31 Jan</td><td style="text-align: left">Cash se bank</td><td style="text-align: left">Office cash se HBL</td><td style="text-align: right">800,000</td><td style="text-align: left"><span style="display: inline-block; white-space: nowrap; font-size: 12.5px; font-weight: 700; padding: 3px 9px; border-radius: 99px; background: var(--okbg); color: var(--ok)">Hisaab mein lag gayi</span></td></tr>
+<tr><th scope="row" style="text-align: left">JV-000024</th><td style="text-align: left">23 Jan</td><td style="text-align: left">Kharcha</td><td style="text-align: left">Internet</td><td style="text-align: right">6,000</td><td style="text-align: left"><span style="display: inline-block; white-space: nowrap; font-size: 12.5px; font-weight: 700; padding: 3px 9px; border-radius: 99px; background: var(--okbg); color: var(--ok)">Hisaab mein lag gayi</span></td></tr>
+<tr><th scope="row" style="text-align: left">JV-000019</th><td style="text-align: left">18 Jan</td><td style="text-align: left">Owner ne nikala</td><td style="text-align: left">Ghar ke liye</td><td style="text-align: right">250,000</td><td style="text-align: left"><span style="display: inline-block; white-space: nowrap; font-size: 12.5px; font-weight: 700; padding: 3px 9px; border-radius: 99px; background: var(--okbg); color: var(--ok)">Hisaab mein lag gayi</span></td></tr>
+<tr><th scope="row" style="text-align: left">JV-000006</th><td style="text-align: left">7 Jan</td><td style="text-align: left">Kharcha</td><td style="text-align: left">Dukan ka kiraya</td><td style="text-align: right">350,000</td><td style="text-align: left"><span style="display: inline-block; white-space: nowrap; font-size: 12.5px; font-weight: 700; padding: 3px 9px; border-radius: 99px; background: var(--okbg); color: var(--ok)">Hisaab mein lag gayi</span></td></tr></tbody></table></section>
+<p style="margin: 0; font-size: 14.5px; line-height: 1.55; color: var(--ink2)">Accountant ya Manager likhe to Owner ki OK ke baad hisaab mein lagti hai; Owner khud likhe to seedha. Lagi hui entry delete nahi hoti: ulti entry (reversal) banti hai, wajah ke saath. Journal mein do ya zyada khate khud chunte hain, dono taraf ka total barabar ho to hi save hota hai.</p>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":false},"$preview":{"width":1440,"height":1300}}'>
+class Component extends DCLogic {
+renderVals() { return { theme: this.props.dark ? 'dark' : 'light' }; }
+}
+</script>
+</body>
+</html>

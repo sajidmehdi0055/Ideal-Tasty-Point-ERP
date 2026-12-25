@@ -5,10 +5,10 @@ import type { ReactNode, TdHTMLAttributes, ThHTMLAttributes } from 'react';
 
 const focusRing = 'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus';
 
-export function Table({ children }: { children: ReactNode }) {
+export function Table({ children, ariaLabel }: { children: ReactNode; ariaLabel?: string }) {
   return (
     <div className="overflow-x-auto rounded-card border border-line bg-canvas shadow-card">
-      <table className="w-full min-w-full divide-y divide-line text-left text-sm">{children}</table>
+      <table aria-label={ariaLabel} className="w-full min-w-full divide-y divide-line text-left text-sm">{children}</table>
     </div>
   );
 }

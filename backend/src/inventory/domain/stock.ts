@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { noRefused, refusedMessage } from '../../platform/text/plain-text.js';
 import {
   bigintText, cursorParam, dateParam, enumListParam, limitParam, PAGE_DEFAULT_LIMIT, searchParam, timestampText,
 } from './paging.js';
@@ -9,11 +10,15 @@ const positiveQuantitySchema = z.string()
   .regex(/^\d{1,12}(\.\d{1,6})?$/, 'quantity must be a plain decimal string, e.g. "10" or "10.5"')
   .refine(value => Number(value) > 0, 'quantity must be greater than 0');
 
+// Mahir 4.6: at most 100 000 either way, the limit of one adjustment line.
 const nonZeroSignedQuantitySchema = z.string()
   .regex(/^-?\d{1,12}(\.\d{1,6})?$/, 'quantity_delta must be a plain signed decimal string, e.g. "2.5" or "-1"')
-  .refine(value => Number(value) !== 0, 'quantity_delta must not be zero');
+  .refine(value => Number(value) !== 0, 'quantity_delta must not be zero')
+  .refine(value => Math.abs(Number(value)) <= 100000, 'quantity_delta must be at most 100000 either way');
 
-const reasonSchema = z.string().trim().min(1).max(500).refine(value => !value.includes('\u0000'), 'NUL characters are invalid');
+// Mahir 4.6: the free text is stored as the note of the adjustment line, so it refuses the characters a note refuses
+// (plain-text.ts REFUSED_CHARACTERS: controls such as tab and line break, bidi overrides and other hidden characters).
+const reasonSchema = z.string().trim().min(1).max(500).refine(noRefused, refusedMessage('reason'));
 
 export const openingStockInputSchema = z.object({
   item_id: z.uuid(),
@@ -105,6 +110,13 @@ export interface SavedStockMovement extends StockMovement {
   balance_after: string;
 }
 
+/** Mahir 4.6 (contract 5): the old adjustment endpoint's answer, with the one-line document it wrote. */
+export interface SavedStockAdjustment extends SavedStockMovement {
+  adjustment_id: string;
+  /** `ADJ-000001`. */
+  adjustment_number: string;
+}
+
 /** A ledger row with the display fields the screen needs (one request per page). */
 export interface StockMovementListRow extends StockMovement {
   /** Ledger order number as a string (bigint); null for rows written before migration 202612090040. */
@@ -119,6 +131,8 @@ export interface StockMovementListRow extends StockMovement {
   wastage_number: string | null;
   /** Mahir 4.3: the return number (RT-…) of a PURCHASE_RETURN row; null for every other type. */
   return_number: string | null;
+  /** Mahir 4.6: the stock adjustment document (ADJ-…), reason and note of an ADJUSTMENT row it posted; null for every other row (also rows before 4.6 and a stock count's). */
+  adjustment: { id: string; number: string; reason_name: string; note: string | null } | null;
 }
 
 export interface StockBalance {

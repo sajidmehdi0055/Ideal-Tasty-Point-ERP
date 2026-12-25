@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../../lib/api-client';
-import { createAdjustment, listBalances, listMovements, listTransfers, updateLocation } from '../api';
+import { listBalances, listMovements, listTransfers, updateLocation } from '../api';
 import { formatDateTime } from '../../../lib/format';
 import { codeSuffix, describeStockError } from '../format';
 import { locationNamesNote, locationPath, orderLocationTree } from '../locations-tree';
@@ -143,19 +143,11 @@ describe('stock api', () => {
     ]);
   });
 
-  it('posts an adjustment with a decimal-string delta and patches a location by id', async () => {
+  it('patches a location by id', async () => {
     const fetchMock = stubFetch({});
-    await createAdjustment({ item_id: 'I', location_id: 'L', quantity_delta: '-2.5', reason: 'r' });
     await updateLocation('a/b', { active: false });
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/inventory/stock/adjustments');
-    expect(JSON.parse(fetchMock.mock.calls[0]?.[1].body as string)).toEqual({
-      item_id: 'I',
-      location_id: 'L',
-      quantity_delta: '-2.5',
-      reason: 'r',
-    });
-    expect(fetchMock.mock.calls[1]?.[0]).toBe('/api/inventory/locations/a%2Fb');
-    expect(fetchMock.mock.calls[1]?.[1].method).toBe('PATCH');
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/inventory/locations/a%2Fb');
+    expect(fetchMock.mock.calls[0]?.[1].method).toBe('PATCH');
   });
 
   it('reads transfers in transit with only the status filter (strict server query)', async () => {

@@ -391,6 +391,8 @@ describe('permissions from the session (Identity 1B)', () => {
     expect(within(rail).getAllByRole('link').map(link => link.getAttribute('aria-label'))).toEqual([
       'Item Master',
       'Stock Ledger',
+      // Mahir 4.5: Department ka stock needs stock.view only.
+      'Department ka stock',
       // POS-6: the department-location report needs stock.view only.
       'Sales usage',
     ]);
@@ -399,7 +401,7 @@ describe('permissions from the session (Identity 1B)', () => {
 
 describe('home screen by permission (Identity 1B)', () => {
   it.each([
-    ['an Owner', fakeUser('OWNER'), '/', '/items'],
+    ['an Owner', fakeUser('OWNER'), '/', '/dashboard'], // DASH-1
     ['a Store Keeper with location.view only', fakeUser('STORE_KEEPER', { permissions: ['location.view'] }), '/', '/stock/locations'],
     ['a Store Keeper with uom.view, on an unknown URL', fakeUser('STORE_KEEPER', { permissions: ['uom.view'] }), '/nope', '/catalog-settings'],
   ])('sends %s from %s to the first screen they may view', async (_who, user, from, to) => {

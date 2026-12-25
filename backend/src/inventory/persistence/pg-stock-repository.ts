@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import type { AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
@@ -6,20 +5,20 @@ import { isUniqueViolation } from '../../platform/pg-errors.js';
 import type { StockRepository } from '../application/stock-repository.js';
 import { likePattern, toPage, withoutCursorText, type Page } from '../domain/paging.js';
 import type {
-  MovementListQuery, NegativeStockBalance, OpeningStockInput, SavedStockMovement, StockAdjustmentInput, StockBalance,
+  MovementListQuery, NegativeStockBalance, OpeningStockInput, SavedStockAdjustment, SavedStockMovement, StockAdjustmentInput, StockBalance,
   StockMovement, StockMovementListRow, StockQuery,
 } from '../domain/stock.js';
 import {
   APPROVAL_ITEM_KITCHEN_OWNER_MANAGER_ONLY_MESSAGE, APPROVAL_ITEM_KITCHEN_STOCK_UP_ROLES,
 } from '../domain/stock.js';
-import { appendStockMovementAudit } from './stock-audit.js';
+import { adjustmentNumber, isAdjustmentDecider } from '../domain/stock-adjustment.js';
+import { readActor } from './actor-row.js';
+import { deciderNotManager, insertAdjustment, lockAdjustment, postAdjustment, runAdjustment, seedReasons } from './stock-adjustment.js';
+import { appendMovement } from './stock-audit.js';
 import { readerFor, withTransaction } from './transaction.js';
 import { allowedLocationIds } from './kitchen-scope.js';
 import { lockStockPair } from './pair-lock.js';
 
-const MOVEMENT_COLUMNS = 'id, item_id, location_id, movement_type, quantity_delta, reason, created_at';
-
-type MovementRow = Omit<StockMovement, 'created_at'> & { created_at: Date };
 type MovementListRow = Omit<StockMovementListRow, 'created_at'> & { created_at: Date; created_at_text: string };
 
 /** Ledger page query up to the cursor condition; dates are Asia/Karachi business days. */
@@ -35,7 +34,11 @@ const MOVEMENT_LIST_SELECT = `
          (SELECT we.wastage_number FROM wastage_line wl JOIN wastage_entry we ON we.id = wl.wastage_id
           WHERE wl.stock_movement_id = sm.id) AS wastage_number,
          (SELECT 'RT-' || lpad(pr.return_number::text, greatest(6, length(pr.return_number::text)), '0') FROM purchase_return_line prl JOIN purchase_return pr ON pr.id = prl.purchase_return_id
-          WHERE prl.stock_movement_id = sm.id) AS return_number
+          WHERE prl.stock_movement_id = sm.id) AS return_number,
+         (SELECT jsonb_build_object('id', sa.id, 'number', sa.adjustment_number::text, 'reason_name', ar.name, 'note', al.note)
+          FROM stock_adjustment_posting ap JOIN stock_adjustment_line al ON al.id = ap.line_id JOIN stock_adjustment sa ON sa.id = al.adjustment_id
+          JOIN stock_adjustment_reason ar ON ar.id = al.reason_id
+          WHERE sm.movement_type = 'ADJUSTMENT' AND ap.stock_movement_id = sm.id) AS adjustment
   FROM stock_movement sm
   JOIN stock_location sl ON sl.id = sm.location_id
   JOIN item_master im ON im.id = sm.item_id
@@ -47,10 +50,6 @@ const MOVEMENT_LIST_SELECT = `
     AND ($6::date IS NULL OR sm.created_at >= ($6::date::timestamp AT TIME ZONE 'Asia/Karachi'))
     AND ($7::date IS NULL OR sm.created_at < (($7::date + 1)::timestamp AT TIME ZONE 'Asia/Karachi'))
     AND ($8::text IS NULL OR im.item_name ILIKE $8 OR im.item_code ILIKE $8)`;
-
-function toMovement(row: MovementRow): StockMovement {
-  return { ...row, created_at: row.created_at.toISOString() };
-}
 
 const openingExists = () => new AppError(409, 'OPENING_ALREADY_EXISTS',
   'Opening stock already exists for this item and location; use an adjustment to correct it');
@@ -102,22 +101,6 @@ async function refuseApprovalItemStockUpAtKitchen(client: PoolClient, itemId: st
   }
 }
 
-async function insertMovement(
-  client: PoolClient, auth: AuthContext, itemId: string, locationId: string,
-  type: 'OPENING' | 'ADJUSTMENT', quantityDelta: string, reason: string | null,
-): Promise<StockMovement> {
-  const result = await client.query<MovementRow>(
-    `INSERT INTO stock_movement (id, item_id, location_id, movement_type, quantity_delta, reason)
-     VALUES ($1, $2, $3, $4, $5, $6) RETURNING ${MOVEMENT_COLUMNS}`,
-    [randomUUID(), itemId, locationId, type, quantityDelta, reason],
-  );
-  const row = result.rows[0];
-  if (!row) throw new Error('Stock movement insert did not return a record');
-  const movement = toMovement(row);
-  await appendStockMovementAudit(client, auth, movement);
-  return movement;
-}
-
 /** The pair's balance right after `movement`, read under the pair lock in the same transaction. */
 async function withBalance(client: PoolClient, movement: StockMovement): Promise<SavedStockMovement> {
   const result = await client.query<{ balance: string }>(
@@ -138,6 +121,19 @@ async function history(client: PoolClient, itemId: string, locationId: string): 
   return { opening: row?.opening === true, any: row?.any === true };
 }
 
+/**
+ * The (item, location) pairs below zero: the Minus stock list and the dashboard's count (DASH-1).
+ * $1 = the branch, $2 = the caller's location set or NULL, $3 = item or NULL, $4 = location or NULL.
+ */
+export const NEGATIVE_PAIRS_SQL = `
+         SELECT sm.item_id, sm.location_id
+         FROM stock_movement sm
+         WHERE sm.location_id = ANY(ARRAY(SELECT id FROM stock_location WHERE branch_id = $1))
+           AND ($2::uuid[] IS NULL OR sm.location_id = ANY($2::uuid[]))
+           AND ($3::uuid IS NULL OR sm.item_id = $3) AND ($4::uuid IS NULL OR sm.location_id = $4)
+         GROUP BY sm.item_id, sm.location_id
+         HAVING sum(sm.quantity_delta) < 0`;
+
 export class PgStockRepository implements StockRepository {
   constructor(private readonly pool: Pool) {}
 
@@ -153,7 +149,7 @@ export class PgStockRepository implements StockRepository {
         if (existing.any) {
           throw new AppError(409, 'STOCK_HISTORY_EXISTS', 'Opening stock must be the first entry; this item already has stock entries at this location');
         }
-        return withBalance(client, await insertMovement(client, auth, input.item_id, input.location_id, 'OPENING', input.quantity, null));
+        return withBalance(client, await appendMovement(client, auth, input.item_id, input.location_id, 'OPENING', input.quantity));
       });
     } catch (error) {
       if (isUniqueViolation(error)) throw openingExists();
@@ -161,26 +157,30 @@ export class PgStockRepository implements StockRepository {
     }
   }
 
-  async createAdjustment(input: StockAdjustmentInput, auth: AuthContext): Promise<SavedStockMovement | null> {
-    return withTransaction(this.pool, async (client) => {
+  /**
+   * Mahir 4.6 (contract 5 "Old POST /stock/adjustments stays"): a one-line stock adjustment document counted at once,
+   * with the seeded reason OTHER ("Doosri wajah"), note = the free text, and the ledger text the free text exactly.
+   * Only for an Owner / Manager user row (D-4: 403 ADJUSTMENT_DECIDER_NOT_MANAGER). Below zero and first stock as before
+   * (D-1); Q-046 needs no check here any more: the writer is always an Owner or Manager.
+   */
+  async createAdjustment(input: StockAdjustmentInput, auth: AuthContext): Promise<SavedStockAdjustment | null> {
+    return runAdjustment(this.pool, async (client) => {
+      const actor = await readActor(client, auth, { lock: true });
+      if (!isAdjustmentDecider(actor.role)) throw deciderNotManager();
       if (!await lockPair(client, input.item_id, input.location_id, auth)) return null;
-      if (!input.quantity_delta.startsWith('-')) await refuseApprovalItemStockUpAtKitchen(client, input.item_id, input.location_id, auth);
-      if (!(await history(client, input.item_id, input.location_id)).any) {
-        throw new AppError(409, 'OPENING_REQUIRED', 'Record opening stock or a receipt for this item and location before adjusting it');
-      }
-      // NUMERIC arithmetic in PostgreSQL, never JS floats. ADR-0018 D-01: a
-      // positive adjustment is always allowed (it brings a negative balance
-      // back up); a negative one may not end below zero, nor lower a balance
-      // that is already below zero.
-      const check = await client.query<{ negative: boolean }>(
-        `SELECT $3::numeric < 0 AND (COALESCE(sum(quantity_delta), 0) + $3::numeric) < 0 AS negative
-         FROM stock_movement WHERE item_id = $1 AND location_id = $2`,
-        [input.item_id, input.location_id, input.quantity_delta],
-      );
-      if (check.rows[0]?.negative) {
-        throw new AppError(409, 'NEGATIVE_BALANCE', 'This adjustment would make the stock balance negative');
-      }
-      return withBalance(client, await insertMovement(client, auth, input.item_id, input.location_id, 'ADJUSTMENT', input.quantity_delta, input.reason));
+      await seedReasons(client, auth.branchId);
+      const other = (await client.query<{ id: string }>(
+        `SELECT id FROM stock_adjustment_reason WHERE branch_id = $1 AND seed_code = 'OTHER'`, [auth.branchId])).rows[0]!.id;
+      const down = input.quantity_delta.startsWith('-');
+      const id = await insertAdjustment(client, auth, actor, {
+        location_id: input.location_id,
+        lines: [{ item_id: input.item_id, direction: down ? 'DOWN' : 'UP', quantity: down ? input.quantity_delta.slice(1) : input.quantity_delta,
+          reason_id: other, note: input.reason }],
+      }, null);
+      await lockAdjustment(client, id);
+      const [movement] = await postAdjustment(client, auth, actor, id, null, input.reason);
+      const number = (await client.query<{ n: string }>('SELECT adjustment_number::text AS n FROM stock_adjustment WHERE id = $1', [id])).rows[0]!.n;
+      return { ...await withBalance(client, movement!), adjustment_id: id, adjustment_number: adjustmentNumber(number) };
     });
   }
 
@@ -220,14 +220,7 @@ export class PgStockRepository implements StockRepository {
     const result = await readerFor(this.pool).query<Omit<NegativeStockBalance, 'negative_since' | 'last_movement'> & {
       negative_since: Date; last_id: string; last_type: StockMovement['movement_type']; last_delta: string; last_at: Date;
     }>(
-      `WITH neg AS (
-         SELECT sm.item_id, sm.location_id
-         FROM stock_movement sm
-         WHERE sm.location_id = ANY(ARRAY(SELECT id FROM stock_location WHERE branch_id = $1))
-           AND ($2::uuid[] IS NULL OR sm.location_id = ANY($2::uuid[]))
-           AND ($3::uuid IS NULL OR sm.item_id = $3) AND ($4::uuid IS NULL OR sm.location_id = $4)
-         GROUP BY sm.item_id, sm.location_id
-         HAVING sum(sm.quantity_delta) < 0
+      `WITH neg AS (${NEGATIVE_PAIRS_SQL}
        ), m AS (
          SELECT n.item_id, n.location_id, r.id, r.movement_type, r.quantity_delta, r.created_at, r.running, r.seq, r.ledger_seq
          FROM neg n
@@ -300,7 +293,10 @@ export class PgStockRepository implements StockRepository {
       row => (row.ledger_seq !== null ? ['s', row.ledger_seq] : ['t', row.created_at_text, row.id]),
       listRow => {
         const { created_at, ...row } = withoutCursorText(listRow);
-        return { ...row, created_at: created_at.toISOString() };
+        return {
+          ...row, created_at: created_at.toISOString(),
+          adjustment: row.adjustment === null ? null : { ...row.adjustment, number: adjustmentNumber(row.adjustment.number) },
+        };
       },
     );
   }

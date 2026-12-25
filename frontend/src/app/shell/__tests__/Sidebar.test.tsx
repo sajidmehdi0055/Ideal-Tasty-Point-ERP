@@ -173,8 +173,8 @@ describe('Sidebar visibility by permission (Identity 1B)', () => {
   const linkNames = () => screen.queryAllByRole('link').map(link => link.textContent);
 
   it('shows a Store Keeper with item.view and stock.view only Item Master, Stock Ledger and Sales usage (POS-6)', () => {
-    renderWith(['item.view', 'item.create', 'stock.view', 'stock.adjust']);
-    expect(linkNames()).toEqual(['Item Master', 'Stock Ledger', 'Sales usage']);
+    renderWith(['item.view', 'item.create', 'stock.view', 'stock.opening']);
+    expect(linkNames()).toEqual(['Item Master', 'Stock Ledger', 'Department ka stock', 'Sales usage']);
     expect(screen.getByRole('button', { name: 'Inventory' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Stock' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Purchasing' })).not.toBeInTheDocument();
@@ -182,7 +182,7 @@ describe('Sidebar visibility by permission (Identity 1B)', () => {
   });
 
   it('shows nothing (and no sections) without any view permission', () => {
-    renderWith(['item.create', 'stock.adjust']);
+    renderWith(['item.create', 'stock.opening']);
     expect(linkNames()).toEqual([]);
     expect(screen.queryByRole('button', { name: 'Inventory' })).not.toBeInTheDocument();
   });
@@ -221,10 +221,34 @@ describe('Sidebar visibility by permission (Identity 1B)', () => {
     const names = (role: Role) => navSectionsFor(defaultPermissions(role), role).flatMap(section => section.items.map(item => item.label));
     // Mahir 4.4 Part B (contract 6): plus the Price list, read-only.
     // Mahir 8.1 (PKQ-179): the sales reports are for whoever sees the day report.
-    expect(names('ACCOUNTANT')).toEqual(['Supplier balances', 'Supplier payments', 'Price list', 'Purchases & Rates', 'Purchase bills', 'Purchase returns', 'Z-report', 'Registers', 'Din ka pack', 'Day report']);
+    // Mahir 10.1 (PKQ-192 Q-7 a, Q-8 a): plus the five Accounting screens.
+    expect(names('ACCOUNTANT')).toEqual([
+      'Dashboard', 'Supplier balances', 'Supplier payments', 'Price list', 'Purchases & Rates', 'Purchase bills', 'Purchase returns', 'Z-report', 'Registers', 'Din ka pack', 'Sale report', 'Bill wise', 'Item sale', 'Category aur department', 'Day report',
+      'Hath se entry', 'Khata (ledger)', 'Trial balance', 'Khaton ki list', 'Saal aur mahine',
+    ]);
     expect(names('CASHIER')[0]).toBe('Supplier payments');
     expect(names('CASHIER')).not.toContain('Supplier balances');
     expect(names('STORE_KEEPER')).not.toContain('Supplier payments');
+  });
+
+  it('Mahir 10.1: the Accounting group shows only the screens each accounts.* code opens, and nothing of later slices', () => {
+    const labels = (codes: string[]) => navSectionsFor(codes).flatMap(section => section.items.map(item => `${section.label} › ${item.label}`));
+    expect(labels(['accounts.entry.record'])).toEqual(['Accounting › Hath se entry']);
+    expect(labels(['accounts.ledger.view'])).toEqual([
+      'Accounting › Hath se entry', 'Accounting › Khata (ledger)', 'Accounting › Trial balance', 'Accounting › Khaton ki list', 'Accounting › Saal aur mahine',
+    ]);
+    expect(labels(['accounts.chart.manage'])).toEqual(['Accounting › Khaton ki list']);
+    expect(labels(['accounts.period.lock'])).toEqual(['Accounting › Saal aur mahine']);
+    // The two Owner-only codes open no screen by themselves.
+    expect(labels(['accounts.entry.approve', 'accounts.period.reopen'])).toEqual([]);
+    const names = (role: Role) => navSectionsFor(defaultPermissions(role), role).flatMap(section => section.items.map(item => item.label));
+    // The Manager writes entries and sees only his own (PKQ-192 Q-16 a); Cashier, Store Keeper and Kitchen see no Accounting.
+    expect(names('MANAGER').filter(label => ['Hath se entry', 'Khata (ledger)', 'Trial balance', 'Khaton ki list', 'Saal aur mahine'].includes(label))).toEqual(['Hath se entry']);
+    expect(names('OWNER').slice(-9, -4)).toEqual(['Hath se entry', 'Khata (ledger)', 'Trial balance', 'Khaton ki list', 'Saal aur mahine']);
+    for (const role of ['CASHIER', 'STORE_KEEPER', 'KITCHEN', 'STATION'] as const) expect(names(role)).not.toContain('Hath se entry');
+    for (const later of ['Cash book', 'Nafa nuqsan', 'Balance sheet', 'Khud banne wali entries']) expect(names('OWNER')).not.toContain(later);
+    renderWith(['accounts.entry.record']);
+    expect(screen.getByRole('link', { name: 'Hath se entry' })).toHaveAttribute('href', '/accounts/entries');
   });
 
   it('Mahir 4.4 Part B: the Price list follows Supplier payments with supplier.price.view only', () => {

@@ -3,6 +3,7 @@ import type { AuthContextProvider } from '../../auth/context.js';
 import { requireAuthenticated } from '../../auth/context.js';
 import { TRANSFER_SUMMARY_HEADER } from '../domain/stock-transfer.js';
 import { sendPage, setSummaryHeader } from './paging-reply.js';
+import { sendCsv } from './supplier-ledger-routes.js';
 import type { StockTransferService } from '../application/stock-transfer-service.js';
 
 // ADR-0011: Owner/Manager only (existing pattern). No PATCH/DELETE route: a
@@ -20,6 +21,12 @@ export function registerStockTransferRoutes(app: FastifyInstance, service: Stock
     if (summary) setSummaryHeader(reply, TRANSFER_SUMMARY_HEADER, summary);
     return sendPage(reply, page);
   });
+
+  // Mahir 4.5 (mahir-4.5-issuance-contract.md 4.1b, 4.1c): per item, per department pair, and the CSV of each view.
+  app.get('/api/inventory/transfers/by-item', async request => service.byItem(request.query, requireAuthenticated(await authProvider(request))));
+  app.get('/api/inventory/transfers/by-pair', async request => service.byPair(request.query, requireAuthenticated(await authProvider(request))));
+  app.get('/api/inventory/transfers/export.csv', async (request, reply) =>
+    sendCsv(reply, await service.exportCsv(request.query, requireAuthenticated(await authProvider(request)))));
 
   app.get<{ Params: { id: string } }>('/api/inventory/transfers/:id', async request => {
     const context = requireAuthenticated(await authProvider(request));

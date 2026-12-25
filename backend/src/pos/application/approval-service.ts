@@ -10,6 +10,7 @@ import { approverNotNeeded, checkCounterApprover, type CounterApproval } from '.
 import { APPROVE_CODE, REQUEST_CODE } from '../domain/approval-types.js';
 import type { ApprovalRequest, Refund, RefundBrief, RefundReceipt, RiderWriteoff, Spare } from '../domain/approval-types.js';
 import { emptyBodySchema } from '../domain/pay-schemas.js';
+import { CSV_EXPORT_MAX_ROWS } from '../../platform/text/csv.js';
 import { idempotencyKeyOf, requestHash } from '../../platform/idempotency/idempotency.js';
 import type { PosOrder } from '../domain/order-types.js';
 import { reportCsv } from '../domain/report-csv.js';
@@ -18,6 +19,10 @@ import {
   packQuerySchema, registersQuerySchema, zReportQuerySchema, type PackReport, type RegistersReport, type ZReport,
 } from '../domain/sales-report.js';
 import { packCsv, registersCsv, zReportCsv } from '../domain/sales-report-csv.js';
+import { billsExportQuerySchema, billsQuerySchema, saleReportQuerySchema, type BillsReport, type SaleReport } from '../domain/sales-list.js';
+import { billsCsv, saleReportCsv } from '../domain/sales-list-csv.js';
+import { categoriesQuerySchema, itemsQuerySchema, type CategoriesReport, type ItemsReport } from '../domain/item-sales.js';
+import { categoriesCsv, itemsCsv } from '../domain/item-sales-csv.js';
 import { idSchema } from '../domain/schemas.js';
 import type { PosApprovalRepository } from '../persistence/pg-pos-approval-repository.js';
 import { seesCredit, viewOrder, viewReceipt, withCreditView } from './credit-view.js';
@@ -267,5 +272,47 @@ export class ApprovalService {
   async packCsv(context: unknown, query: unknown): Promise<{ filename: string; body: string }> {
     const report = await this.packReport(context, query);
     return { filename: `day-pack-${report.date}.csv`, body: packCsv(report) };
+  }
+
+  /* ---------- Mahir 8.2: Sale report, Bill wise ---------- */
+  saleReport(context: unknown, query: unknown): Promise<SaleReport> {
+    const auth = requirePermission(context, 'pos.report.view');
+    return this.repository.saleReport(saleReportQuerySchema.parse(query ?? {}), auth);
+  }
+  billsReport(context: unknown, query: unknown): Promise<BillsReport> {
+    const auth = requirePermission(context, 'pos.report.view');
+    return this.repository.billsReport(billsQuerySchema.parse(query ?? {}), auth);
+  }
+  async saleCsv(context: unknown, query: unknown): Promise<{ filename: string; body: string }> {
+    const report = await this.saleReport(context, query);
+    return { filename: `sale-by-${report.by.replace('_', '-')}-${report.from}-${report.to}.csv`, body: saleReportCsv(report) };
+  }
+  /** Every matching bill; more than CSV_EXPORT_MAX_ROWS -> 400 BILLS_EXPORT_TOO_LARGE, as the Done orders export. */
+  async billsCsv(context: unknown, query: unknown): Promise<{ filename: string; body: string }> {
+    const auth = requirePermission(context, 'pos.report.view');
+    const report = await this.repository.billsReport(billsExportQuerySchema.parse(query ?? {}), auth, CSV_EXPORT_MAX_ROWS);
+    if (report.next_cursor !== null) {
+      throw new AppError(400, 'BILLS_EXPORT_TOO_LARGE', `At most ${CSV_EXPORT_MAX_ROWS} bills in one file; narrow the dates or filters`,
+        { max_rows: CSV_EXPORT_MAX_ROWS });
+    }
+    return { filename: `bills-${report.from}-${report.to}.csv`, body: billsCsv(report) };
+  }
+
+  /* ---------- Mahir 8.3: Item sale, Category and department ---------- */
+  itemsReport(context: unknown, query: unknown): Promise<ItemsReport> {
+    const auth = requirePermission(context, 'pos.report.view');
+    return this.repository.itemsReport(itemsQuerySchema.parse(query ?? {}), auth);
+  }
+  categoriesReport(context: unknown, query: unknown): Promise<CategoriesReport> {
+    const auth = requirePermission(context, 'pos.report.view');
+    return this.repository.categoriesReport(categoriesQuerySchema.parse(query ?? {}), auth);
+  }
+  async itemsCsv(context: unknown, query: unknown): Promise<{ filename: string; body: string }> {
+    const report = await this.itemsReport(context, query);
+    return { filename: `items-by-${report.view.replace('_', '-')}-${report.from}-${report.to}.csv`, body: itemsCsv(report) };
+  }
+  async categoriesCsv(context: unknown, query: unknown): Promise<{ filename: string; body: string }> {
+    const report = await this.categoriesReport(context, query);
+    return { filename: `${report.view === 'day' ? `${report.group}-by-day` : `by-${report.view}`}-${report.from}-${report.to}.csv`, body: categoriesCsv(report) };
   }
 }

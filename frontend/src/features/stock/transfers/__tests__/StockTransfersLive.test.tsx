@@ -56,7 +56,7 @@ describe('Stock Transfers — live rows (live-data-events L1)', () => {
     vi.mocked(api.listTransferPage).mockImplementation(async query => ({
       rows: [TRF_3, TRF_2].filter(entry => !query?.status || entry.status === query.status),
       nextCursor: null,
-      counts: query?.summary ? { SENT: 1, RECEIVED: 1, CANCELLED: 0 } : null,
+      counts: query?.summary ? { SENT: 1, RECEIVED: 1, CANCELLED: 0, received_today: 1 } : null,
     }));
     vi.mocked(api.getTransfer).mockImplementation(async id => detail(id === TRF_2.id ? TRF_2 : TRF_3));
     vi.mocked(stockApi.listLocations).mockResolvedValue(LOCATIONS);
@@ -74,16 +74,15 @@ describe('Stock Transfers — live rows (live-data-events L1)', () => {
     render();
     await screen.findByTestId('transfer-row-trf-3');
     event(row('trf-3', 'TRF-000003', 'RECEIVED', '31'));
-    expect(screen.getByTestId('transfer-row-trf-3')).toHaveTextContent('Received');
-    expect(tiles()).toHaveTextContent('In transit0');
-    expect(tiles()).toHaveTextContent('Received2');
+    expect(screen.getByTestId('transfer-row-trf-3')).toHaveTextContent('Mil gaya');
+    expect(tiles()).toHaveTextContent('Raste mein0 transfers');
+    expect(tiles()).toHaveTextContent('Aaj mil gaye2 transfers');
     // The same event again (reconnect replay) and an older one are dropped: no double count, no going back.
     event(row('trf-3', 'TRF-000003', 'RECEIVED', '31'));
     event(row('trf-3', 'TRF-000003', 'SENT', '30'));
     event(row('trf-3', 'TRF-000003', 'CANCELLED', '29'));
-    expect(screen.getByTestId('transfer-row-trf-3')).toHaveTextContent('Received');
-    expect(tiles()).toHaveTextContent('Received2');
-    expect(tiles()).toHaveTextContent('Cancelled0');
+    expect(screen.getByTestId('transfer-row-trf-3')).toHaveTextContent('Mil gaya');
+    expect(tiles()).toHaveTextContent('Aaj mil gaye2 transfers');
     expect(api.listTransferPage).toHaveBeenCalledTimes(1);
     expect(api.getTransfer).not.toHaveBeenCalled();
   });
@@ -94,14 +93,13 @@ describe('Stock Transfers — live rows (live-data-events L1)', () => {
     event(row('trf-9', 'TRF-000009', 'SENT', '40', '2026-12-10T08:00:00.000Z'));
     const rows = within(screen.getByRole('table', { name: 'Stock transfers' })).getAllByTestId(/^transfer-row-/);
     expect(rows.map(entry => entry.getAttribute('data-testid'))).toEqual(['transfer-row-trf-9', 'transfer-row-trf-3', 'transfer-row-trf-2']);
-    expect(tiles()).toHaveTextContent('In transit2');
-    expect(tiles()).toHaveTextContent('Transfers3');
+    expect(tiles()).toHaveTextContent('Raste mein2 transfers');
 
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Status' }), 'RECEIVED');
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Halat' }), 'RECEIVED');
     await waitFor(() => expect(screen.queryByTestId('transfer-row-trf-3')).not.toBeInTheDocument());
     event(row('trf-8', 'TRF-000008', 'SENT', '41', '2026-12-10T08:30:00.000Z'));
     expect(screen.queryByTestId('transfer-row-trf-8')).not.toBeInTheDocument();
-    expect(tiles()).toHaveTextContent('In transit2');
+    expect(tiles()).toHaveTextContent('Raste mein2 transfers');
     // A shown row that leaves the filter goes; one that now fits comes in at its place.
     event(row('trf-3', 'TRF-000003', 'RECEIVED', '42'));
     expect(screen.getByTestId('transfer-row-trf-3')).toBeInTheDocument();
@@ -141,7 +139,7 @@ describe('Stock Transfers — live rows (live-data-events L1)', () => {
     expect(within(dialog).getByText(/Changed by someone else/)).toBeInTheDocument();
     vi.mocked(api.getTransfer).mockResolvedValue(detail(cancelled));
     await userEvent.click(within(dialog).getByRole('button', { name: 'Reload' }));
-    expect(await screen.findByText(/TRF-000003 is already cancelled/)).toBeInTheDocument();
+    expect(await screen.findByText(/TRF-000003 is already radd/)).toBeInTheDocument();
     expect(screen.queryByRole('dialog', { name: 'Receive TRF-000003' })).not.toBeInTheDocument();
     expect(api.listTransferPage).toHaveBeenCalledTimes(1);
   });

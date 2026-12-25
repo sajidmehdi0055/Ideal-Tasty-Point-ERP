@@ -52,6 +52,9 @@ export function posRoutes(routes: Record<string, RouteHandler> = {}): Record<str
     'GET /api/pos/departments': () => posJson([DEPT_PIZZA, DEPT_DRINKS, DEPT_OFF]),
     'GET /api/pos/counters': () => posJson([COUNTER_1], { menuVersion: null }),
     'GET /api/pos/tables': () => posJson([TABLE_1], { menuVersion: null }),
+    // Mahir 9.2: the tables page also reads the halls and the waiters' halls.
+    'GET /api/pos/halls': () => posJson([], { menuVersion: null }),
+    'GET /api/pos/waiters': () => posJson([], { menuVersion: null }),
     'GET /api/pos/menu/categories': () => posJson([CAT_PIZZA, CAT_DEALS, CAT_DRINKS]),
     'GET /api/pos/menu/items': ({ url }) =>
       posJson([PIZZA_ROW, PEPSI_ROW, DEAL_ROW].filter(row => !url.searchParams.get('kind') || row.kind === url.searchParams.get('kind'))),

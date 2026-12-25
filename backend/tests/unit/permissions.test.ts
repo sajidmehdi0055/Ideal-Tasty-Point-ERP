@@ -7,7 +7,7 @@ import { hashPassword } from '../../src/identity/crypto/password.js';
 import {
   ALL_PERMISSION_CODES, closeUnderRequirements, defaultRolePermissions, effectivePermissions, GRANTABLE_CODES, missingRequirements,
   KITCHEN_STARTING_CODES, OWNER_MANAGER_ONLY_CODES, OWNER_ONLY_CODES, PERMISSION_CATALOG, requiredBy, STORE_KEEPER_COUNT_CODES, STORE_KEEPER_DEMAND_CODES, STORE_KEEPER_STARTING_CODES,
-  ACCOUNTANT_STARTING_CODES, CASHIER_STARTING_CODES, STATION_STARTING_CODES,
+  ACCOUNTANT_STARTING_CODES, CASHIER_STARTING_CODES, MANAGER_NOT_STARTING_CODES, MANAGER_STARTING_CODES, STATION_STARTING_CODES,
 } from '../../src/identity/domain/permissions.js';
 
 /** The code plus everything it requires, transitively. */
@@ -35,23 +35,29 @@ const ADR_ORDER = [
   'supplier.balance.total', 'supplier.balance.view', 'supplier.payment.approve', 'supplier.opening.manage',
   'supplier.price.view', 'supplier.price.manage',
   'location.view', 'location.manage', 'location.deactivate',
-  'stock.view', 'stock.opening', 'stock.adjust', 'stock.negative.view', 'stock.level.alert', 'transfer.view', 'transfer.send', 'transfer.receive',
+  'stock.view', 'stock.opening', 'stock.adjust', 'stock.adjust.request', 'stock.adjust.reason.manage', 'stock.negative.view', 'stock.level.alert', 'transfer.view', 'transfer.send', 'transfer.receive',
   'transfer.receive_excess', 'transfer.cancel',
   'requisition.view', 'requisition.create', 'requisition.approve', 'requisition.fulfil', 'requisition.cancel',
-  'count.view', 'count.enter', 'count.finalise',
+  'count.view', 'count.enter', 'count.finalise', 'count.reason.manage',
   'recipe.view', 'recipe.manage', 'recipe.approve', 'production.batch.view', 'production.batch.record',
   'wastage.view', 'wastage.record', 'wastage.approve',
   'menu.view', 'menu.manage', 'menu.price', 'menu.availability', 'pos.setup',
   'pos.order.view', 'pos.order.create', 'pos.order.done', 'pos.day.manage', 'pos.day.close.override',
+  'booking.view', 'booking.manage',
   'pos.shift.own', 'pos.cash.inout', 'pos.payment.take', 'pos.payment.credit', 'pos.bill.reprint', 'pos.shift.manage', 'pos.bill.setup',
   'pos.credit.approve', 'customer.view', 'customer.credit.manage', 'customer.credit.collect',
+  'complaint.view', 'complaint.manage', 'review.view', 'review.manage',
   'pos.discount.request', 'pos.discount.approve', 'pos.cancel.request', 'pos.cancel.approve', 'pos.refund.request', 'pos.refund.approve',
   'pos.refund.cash_alert',
   'pos.rider.view', 'pos.rider.manage', 'pos.delivery.handover', 'pos.rider.receive', 'pos.rider.alert', 'pos.delivery.charge.edit',
   'pos.rider.writeoff', 'pos.writeoff.alert', 'pos.report.view',
   'kds.ticket.view', 'kds.ticket.ready',
+  'accounts.entry.record', 'accounts.ledger.view', 'accounts.chart.manage', 'accounts.period.lock', 'accounts.entry.approve', 'accounts.period.reopen',
+  'dashboard.view', 'dashboard.supplier.view',
   'users.manage', 'data.import',
 ];
+/** Mahir 10.1 grantable codes (mahir-10.1-ledger-core-contract.md 7), in catalog order; the Manager starts with the first only (PKQ-192). */
+const ACCOUNTS_CODES = ['accounts.entry.record', 'accounts.ledger.view', 'accounts.chart.manage', 'accounts.period.lock'];
 /** Mahir 4.4 grantable codes (mahir-4.4-supplier-ledger-contract.md 6), in catalog order. */
 const LEDGER_CODES = ['supplier.payment.record', 'supplier.payment.view', 'supplier.payment.clear', 'supplier.payment.reverse',
   'supplier.balance.total', 'supplier.balance.view'];
@@ -69,41 +75,55 @@ const POS4_CODES = ['pos.day.close.override', 'pos.rider.view', 'pos.rider.manag
 const POS5_APPROVAL_CODES = ['pos.discount.request', 'pos.discount.approve', 'pos.cancel.request', 'pos.cancel.approve', 'pos.refund.request',
   'pos.refund.approve'];
 const POS5_CODES = [...POS5_APPROVAL_CODES, 'pos.rider.writeoff', 'pos.report.view'];
+/** Mahir 9.1 codes (mahir-9.1-complaints-reviews-contract.md 4), in catalog order. */
+const FEEDBACK_CODES = ['complaint.view', 'complaint.manage', 'review.view', 'review.manage'];
+/** Mahir 9.2 codes (mahir-9.2-halls-bookings-contract.md 6), in catalog order. */
+const BOOKING_CODES = ['booking.view', 'booking.manage'];
 /** POS-1 … POS-5 codes guard POS routes, not Inventory ones. */
 const POS_CODES = ['menu.view', 'menu.manage', 'menu.price', 'menu.availability', 'pos.setup', 'pos.order.view', 'pos.order.create', 'pos.order.done',
-  'pos.day.manage', 'pos.day.close.override', ...POS3_CODES, ...POS5_APPROVAL_CODES, ...POS4_CODES.slice(1), 'pos.rider.writeoff', 'pos.report.view',
-  'kds.ticket.view', 'kds.ticket.ready'];
+  'pos.day.manage', 'pos.day.close.override', ...BOOKING_CODES, ...POS3_CODES, ...FEEDBACK_CODES, ...POS5_APPROVAL_CODES, ...POS4_CODES.slice(1), 'pos.rider.writeoff',
+  'pos.report.view', 'kds.ticket.view', 'kds.ticket.ready'];
+
+/** The Manager list of the in-memory repository of these tests (helpers/in-memory-identity-repository.ts): not the starting list, which is MANAGER_STARTING_CODES. */
+const MANAGER_CODES = GRANTABLE_CODES.filter(code => code !== 'dashboard.supplier.view');
 
 describe('permission catalog (ADR-0015)', () => {
   it('lists every code once, in ADR order, with contiguous groups and labels', () => {
     expect(ALL_PERMISSION_CODES).toEqual(ADR_ORDER);
     expect(new Set(ALL_PERMISSION_CODES).size).toBe(ALL_PERMISSION_CODES.length);
     const groups = PERMISSION_CATALOG.map(d => d.group).filter((group, i, all) => i === 0 || all[i - 1] !== group);
-    expect(groups).toEqual(['Items', 'Catalog', 'Suppliers', 'Purchases', 'Purchase orders', 'Receiving', 'Purchase demands', 'Purchase returns', 'Supplier payments', 'Price list', 'Locations', 'Stock', 'Transfers', 'Kitchen demands', 'Stock count', 'Recipes', 'Production', 'Wastage', 'POS menu', 'POS setup', 'POS orders', 'POS payments', 'Customers and credit', 'POS approvals', 'Riders and delivery', 'POS reports', 'Kitchen screens', 'Administration']);
+    expect(groups).toEqual(['Items', 'Catalog', 'Suppliers', 'Purchases', 'Purchase orders', 'Receiving', 'Purchase demands', 'Purchase returns', 'Supplier payments', 'Price list', 'Locations', 'Stock', 'Transfers', 'Kitchen demands', 'Stock count', 'Recipes', 'Production', 'Wastage', 'POS menu', 'POS setup', 'POS orders', 'Tables and bookings', 'POS payments', 'Customers and credit', 'Complaints and reviews', 'POS approvals', 'Riders and delivery', 'POS reports', 'Kitchen screens', 'Accounts', 'Dashboard', 'Administration']);
     expect(PERMISSION_CATALOG.every(d => d.label.length > 0 && /^[a-z_]+(\.[a-z_]+)+$/.test(d.code))).toBe(true);
   });
 
-  it('marks exactly the nine Owner-only codes (RCP-1: recipe.approve, PKQ-26; POS-5: the two alerts; Mahir 4.4: supplier approval and opening balance)', () => {
-    expect([...OWNER_ONLY_CODES].sort()).toEqual(['data.import', 'location.deactivate', 'pos.refund.cash_alert', 'pos.writeoff.alert', 'recipe.approve',
-      'supplier.deactivate', 'supplier.opening.manage', 'supplier.payment.approve', 'users.manage']);
-    expect(GRANTABLE_CODES).toHaveLength(93);
+  it('marks exactly the thirteen Owner-only codes (RCP-1: recipe.approve, PKQ-26; POS-5: the two alerts; Mahir 4.4: supplier approval and opening balance; Mahir 4.6: adjustment reasons; Mahir 4.7: count-difference reasons; Mahir 10.1: entry approval, set-up and reopening)', () => {
+    expect([...OWNER_ONLY_CODES].sort()).toEqual(['accounts.entry.approve', 'accounts.period.reopen', 'count.reason.manage', 'data.import', 'location.deactivate', 'pos.refund.cash_alert', 'pos.writeoff.alert', 'recipe.approve',
+      'stock.adjust.reason.manage', 'supplier.deactivate', 'supplier.opening.manage', 'supplier.payment.approve', 'users.manage']);
+    expect(GRANTABLE_CODES).toHaveLength(106);
   });
 
-  it('starting values: Owner all, Manager every grantable code, Store Keeper its OQ-5 set, Kitchen its ADR-0019 D-02 set', () => {
+  it('starting values: Owner all, Manager every grantable code but three of Accounts, Store Keeper its OQ-5 set, Kitchen its ADR-0019 D-02 set', () => {
     expect(defaultRolePermissions('OWNER')).toEqual(ALL_PERMISSION_CODES);
-    expect(defaultRolePermissions('MANAGER')).toEqual(GRANTABLE_CODES);
-    expect(defaultRolePermissions('STORE_KEEPER')).toEqual(['item.view', 'purchase.demand.view', 'purchase.demand.create', 'location.view', 'transfer.view',
+    // Mahir 10.1 (contract status block, PKQ-192 Q-16 a): the Manager writes entries; ledger, chart and month lock start with the Owner only. DASH-1 (PKQ-280): nor the dashboard's supplier figure.
+    expect(defaultRolePermissions('MANAGER')).toEqual(GRANTABLE_CODES.filter(code => !ACCOUNTS_CODES.slice(1).includes(code) && code !== 'dashboard.supplier.view'));
+    expect(defaultRolePermissions('MANAGER')).toEqual(MANAGER_STARTING_CODES);
+    expect(defaultRolePermissions('MANAGER')).toContain('accounts.entry.record');
+    expect([...MANAGER_NOT_STARTING_CODES].sort()).toEqual([...ACCOUNTS_CODES.slice(1), 'dashboard.supplier.view'].sort());
+    expect(defaultRolePermissions('STORE_KEEPER')).toEqual(['item.view', 'purchase.demand.view', 'purchase.demand.create', 'location.view', 'stock.adjust.request', 'transfer.view',
       'transfer.send', 'requisition.view', 'requisition.fulfil', 'count.view', 'count.enter', 'wastage.view', 'wastage.record']);
-    expect(defaultRolePermissions('KITCHEN')).toEqual(['item.view', 'location.view', 'transfer.view', 'transfer.receive', 'requisition.view', 'requisition.create',
-      'production.batch.view', 'wastage.view', 'wastage.record']);
+    expect(defaultRolePermissions('KITCHEN')).toEqual(['item.view', 'location.view', 'stock.adjust.request', 'transfer.view', 'transfer.receive', 'requisition.view',
+      'requisition.create', 'count.view', 'count.enter', 'production.batch.view', 'wastage.view', 'wastage.record']);
+    // Mahir 4.7 (PKQ-206): Kitchen enters its closing count; posting stays with the finaliser.
+    expect(defaultRolePermissions('KITCHEN')).not.toContain('count.finalise');
     expect(defaultRolePermissions('KITCHEN')).not.toContain('transfer.receive_excess');
     expect(defaultRolePermissions('CASHIER')).toEqual(['supplier.payment.record', 'supplier.balance.total', 'menu.view', 'pos.order.view', 'pos.order.create', 'pos.order.done', 'pos.day.manage',
-      'pos.shift.own', 'pos.cash.inout', 'pos.payment.take', 'pos.payment.credit', 'pos.bill.reprint', 'customer.view',
-      'customer.credit.collect', 'pos.discount.request', 'pos.cancel.request', 'pos.refund.request',
+      ...BOOKING_CODES, 'pos.shift.own', 'pos.cash.inout', 'pos.payment.take', 'pos.payment.credit', 'pos.bill.reprint', 'customer.view',
+      'customer.credit.collect', ...FEEDBACK_CODES, 'pos.discount.request', 'pos.cancel.request', 'pos.refund.request',
       'pos.rider.view', 'pos.delivery.handover', 'pos.rider.receive', 'pos.delivery.charge.edit']);
     // Mahir 4.4 (contract 6, PKQ-165): no item cost, stock, POS order, shift or customer code.
     expect(defaultRolePermissions('ACCOUNTANT')).toEqual(['item.view', 'uom.view', 'brand.view', 'pack_variant.view', 'supplier.view', 'purchase.view', 'receipt.view',
-      ...LEDGER_CODES, 'supplier.price.view', 'location.view', 'pos.report.view']);
+      ...LEDGER_CODES, 'supplier.price.view', 'location.view', 'pos.report.view', 'accounts.entry.record', 'accounts.ledger.view', 'dashboard.supplier.view']);
+    for (const role of ['STORE_KEEPER', 'KITCHEN', 'CASHIER', 'STATION']) expect(defaultRolePermissions(role).filter(code => code.startsWith('accounts.'))).toEqual([]);
     expect(defaultRolePermissions('STATION')).toEqual(['kds.ticket.view', 'kds.ticket.ready']);
     expect(defaultRolePermissions('STAFF')).toEqual([]);
     // The retired PURCHASER role (Purchaser module removed, owner 2026-12-15): nothing, and nothing a grant could add.
@@ -128,7 +148,8 @@ describe('permission catalog (ADR-0015)', () => {
 
   it('the Kitchen seeds (migrations 202612090020 + 202612090050 + RCP-1 202612160030) equal KITCHEN_STARTING_CODES and are closed under requires', () => {
     const seeded = seededFor('KITCHEN', ['202612090020_identity_kitchen_role.sql', '202612090050_inventory_kitchen_demand.sql',
-      '202612160030_inventory_recipes_production.sql', '202612310070_inventory_wastage.sql']);
+      '202612160030_inventory_recipes_production.sql', '202612310070_inventory_wastage.sql', '202612310450_inventory_stock_adjustment.sql',
+      '202612310620_inventory_closing_reconciliation.sql']);
     expect(seeded.sort()).toEqual([...KITCHEN_STARTING_CODES].sort());
     expect(missingRequirements(KITCHEN_STARTING_CODES)).toEqual([]);
   });
@@ -141,7 +162,7 @@ describe('permission catalog (ADR-0015)', () => {
 
   it('STORE_KEEPER_STARTING_CODES is what the S2 and S3 seeds give together, closed under requires', () => {
     const seeded = seededFor('STORE_KEEPER', ['202612090040_inventory_stock_count.sql', '202612090050_inventory_kitchen_demand.sql',
-      '202612310070_inventory_wastage.sql', '202612310370_inventory_purchase_demand_return.sql']);
+      '202612310070_inventory_wastage.sql', '202612310370_inventory_purchase_demand_return.sql', '202612310450_inventory_stock_adjustment.sql']);
     expect(seeded.sort()).toEqual([...STORE_KEEPER_STARTING_CODES].sort());
     expect(missingRequirements(STORE_KEEPER_STARTING_CODES)).toEqual([]);
   });
@@ -156,19 +177,22 @@ describe('permission catalog (ADR-0015)', () => {
     }
   });
 
-  it('the migrations seed MANAGER with exactly the grantable codes (1B seed + ADR-0018 + S1 + S3 count codes + S2 requisition codes + POS-1)', () => {
+  it('the migrations seed MANAGER with exactly its starting codes: every grantable code but three of Accounts (1B seed + ADR-0018 + S1 + S3 count codes + S2 requisition codes + POS-1 … Mahir 10.1)', () => {
     const seeded = seededFor('MANAGER', ['202612090003_identity_permissions.sql', '202612090010_inventory_negative_stock_transfers.sql',
       '202612090020_identity_kitchen_role.sql', '202612090040_inventory_stock_count.sql', '202612090050_inventory_kitchen_demand.sql',
       '202612120010_pos_menu_setup.sql', '202612130010_pos_orders_kds.sql', '202612140010_pos_bills_payments_shifts.sql',
       '202612150010_pos_riders_delivery.sql', '202612160030_inventory_recipes_production.sql',
       '202612200010_pos_discounts_cancels_refunds.sql', '202612310040_inventory_prices_levels.sql', '202612310070_inventory_wastage.sql',
       '202612310370_inventory_purchase_demand_return.sql', '202612310390_inventory_supplier_ledger.sql',
-      '202612310400_inventory_supplier_price_list.sql']);
-    expect(seeded.sort()).toEqual([...GRANTABLE_CODES].sort());
+      '202612310400_inventory_supplier_price_list.sql', '202612310450_inventory_stock_adjustment.sql', '202612310500_accounts_ledger_core.sql', '202612310600_pos_complaints_reviews.sql', '202612310610_pos_halls_bookings.sql', '202612310650_identity_dashboard_permissions.sql']);
+    expect(seeded.sort()).toEqual([...MANAGER_STARTING_CODES].sort());
+    expect(seededFor('MANAGER', ['202612310500_accounts_ledger_core.sql'])).toEqual(['accounts.entry.record']);
+    for (const role of ['CASHIER', 'STORE_KEEPER', 'KITCHEN', 'STATION']) expect(seededFor(role, ['202612310500_accounts_ledger_core.sql'])).toEqual([]);
   });
 
   it('Mahir 4.4 (contract 6): the Accountant seed equals ACCOUNTANT_STARTING_CODES, closed; never purchase.return, never an Owner-only code', () => {
-    expect(seededFor('ACCOUNTANT', ['202612310390_inventory_supplier_ledger.sql', '202612310400_inventory_supplier_price_list.sql']).sort())
+    expect(seededFor('ACCOUNTANT', ['202612310390_inventory_supplier_ledger.sql', '202612310400_inventory_supplier_price_list.sql',
+      '202612310500_accounts_ledger_core.sql', '202612310650_identity_dashboard_permissions.sql']).sort())
       .toEqual([...ACCOUNTANT_STARTING_CODES].sort());
     expect(missingRequirements(ACCOUNTANT_STARTING_CODES)).toEqual([]);
     expect(effectivePermissions('ACCOUNTANT', ACCOUNTANT_STARTING_CODES, [{ code: 'purchase.return', effect: 'GRANT' },
@@ -224,7 +248,7 @@ describe('permission catalog (ADR-0015)', () => {
     ]);
     const file = ['202612130010_pos_orders_kds.sql'];
     expect(seededFor('CASHIER', [...file, '202612140010_pos_bills_payments_shifts.sql', '202612150010_pos_riders_delivery.sql',
-      '202612200010_pos_discounts_cancels_refunds.sql', '202612310390_inventory_supplier_ledger.sql']).sort())
+      '202612200010_pos_discounts_cancels_refunds.sql', '202612310390_inventory_supplier_ledger.sql', '202612310600_pos_complaints_reviews.sql', '202612310610_pos_halls_bookings.sql']).sort())
       .toEqual([...CASHIER_STARTING_CODES].sort());
     expect(seededFor('STATION', file).sort()).toEqual([...STATION_STARTING_CODES].sort());
     expect(missingRequirements(CASHIER_STARTING_CODES)).toEqual([]);
@@ -305,6 +329,36 @@ describe('permission catalog (ADR-0015)', () => {
     expect(defaultRolePermissions('MANAGER')).not.toContain('pos.writeoff.alert');
     expect(defaultRolePermissions('MANAGER')).not.toContain('pos.refund.cash_alert');
     expect(effectivePermissions('STATION', POS5_CODES, POS5_CODES.map(code => ({ code, effect: 'GRANT' as const })))).toEqual([]);
+  });
+
+  it('Mahir 9.1 (contract 4, PKQ-193): the four codes, their requires; Manager and Cashier get them, nobody else, a STATION never', () => {
+    expect(PERMISSION_CATALOG.filter(d => FEEDBACK_CODES.includes(d.code)).map(d => [d.group, d.code, d.owner_only, [...d.requires]])).toEqual([
+      ['Complaints and reviews', 'complaint.view', false, ['pos.order.view', 'customer.view']],
+      ['Complaints and reviews', 'complaint.manage', false, ['complaint.view']],
+      ['Complaints and reviews', 'review.view', false, ['pos.order.view', 'customer.view']],
+      ['Complaints and reviews', 'review.manage', false, ['review.view']],
+    ]);
+    const file = ['202612310600_pos_complaints_reviews.sql'];
+    for (const role of ['MANAGER', 'CASHIER']) expect(seededFor(role, file).sort()).toEqual([...FEEDBACK_CODES].sort());
+    for (const role of ['STORE_KEEPER', 'KITCHEN', 'ACCOUNTANT', 'STATION']) {
+      expect(seededFor(role, file)).toEqual([]);
+      for (const code of FEEDBACK_CODES) expect(defaultRolePermissions(role)).not.toContain(code);
+    }
+    expect(effectivePermissions('STATION', FEEDBACK_CODES, FEEDBACK_CODES.map(code => ({ code, effect: 'GRANT' as const })))).toEqual([]);
+  });
+
+  it('Mahir 9.2 (contract 6, PKQ-236): the two codes, their requires; Manager and Cashier get them, nobody else, a STATION never', () => {
+    expect(PERMISSION_CATALOG.filter(d => BOOKING_CODES.includes(d.code)).map(d => [d.group, d.code, d.owner_only, [...d.requires]])).toEqual([
+      ['Tables and bookings', 'booking.view', false, ['pos.order.view']],
+      ['Tables and bookings', 'booking.manage', false, ['booking.view']],
+    ]);
+    const file = ['202612310610_pos_halls_bookings.sql'];
+    for (const role of ['MANAGER', 'CASHIER']) expect(seededFor(role, file).sort()).toEqual([...BOOKING_CODES].sort());
+    for (const role of ['STORE_KEEPER', 'KITCHEN', 'ACCOUNTANT', 'STATION']) {
+      expect(seededFor(role, file)).toEqual([]);
+      for (const code of BOOKING_CODES) expect(defaultRolePermissions(role)).not.toContain(code);
+    }
+    expect(effectivePermissions('STATION', BOOKING_CODES, BOOKING_CODES.map(code => ({ code, effect: 'GRANT' as const })))).toEqual([]);
   });
 
   it('STATION (4.3 point 1): effective permissions keep only kds.* codes, whatever the role list or a GRANT says', () => {
@@ -389,10 +443,17 @@ describe('permission catalog (ADR-0015)', () => {
     expect(requiredBy('purchase.demand.view')).toEqual(['item.view', 'location.view']);
     expect(requiredBy('purchase.demand.create')).toEqual(['purchase.demand.view']);
     expect(requiredBy('purchase.return')).toEqual(['receipt.view', 'purchase.view']);
-    expect(PERMISSION_CATALOG.filter(d => d.requires.length > 0)).toHaveLength(81);
+    // Mahir 4.6 (mahir-4.6-adjustment-contract.md 6).
+    expect(requiredBy('stock.adjust.request')).toEqual(['item.view', 'location.view']);
+    expect(requiredBy('stock.adjust.reason.manage')).toEqual(['stock.view']);
+    // Mahir 4.7 (mahir-4.7-closing-contract.md 6).
+    expect(requiredBy('count.reason.manage')).toEqual(['count.view']);
+    expect(PERMISSION_CATALOG.filter(d => d.requires.length > 0)).toHaveLength(91);
     expect(missingRequirements(GRANTABLE_CODES)).toEqual([]);
     expect(closeUnderRequirements(GRANTABLE_CODES)).toEqual([...GRANTABLE_CODES]);
-    expect(defaultRolePermissions('MANAGER')).toEqual(GRANTABLE_CODES);
+    expect(defaultRolePermissions('MANAGER')).toEqual(MANAGER_STARTING_CODES);
+    // Mahir 10.1 (contract 7): the Accounts codes need no other code.
+    for (const code of ALL_PERMISSION_CODES.filter(c => c.startsWith('accounts.'))) expect(requiredBy(code)).toEqual([]);
   });
 
   it('closure: a DENY of item.view drops everything that needs it', () => {
@@ -404,7 +465,7 @@ describe('permission catalog (ADR-0015)', () => {
     }
     // POS-1 codes need nothing from Inventory and stay.
     expect(effective).toEqual(['uom.view', 'uom.manage', 'brand.view', 'brand.manage', 'supplier.view', 'supplier.manage', ...LEDGER_CODES, 'location.view',
-      'location.manage', ...POS_CODES]);
+      'location.manage', ...POS_CODES, ...ACCOUNTS_CODES, 'dashboard.view', 'dashboard.supplier.view']);
   });
 
   it('closure: GRANT receipt.create alone gives nothing; with its requirements it is effective', () => {
@@ -506,6 +567,16 @@ const INVENTORY_ROUTES: { method: 'GET' | 'POST' | 'PATCH' | 'PUT'; url: string;
   { method: 'POST', url: `/api/inventory/transfers/${ID}/cancel`, code: 'transfer.cancel' },
   { method: 'GET', url: '/api/inventory/requisitions', code: 'requisition.view' },
   { method: 'GET', url: `/api/inventory/requisitions/${ID}`, code: 'requisition.view' },
+  // Mahir 4.5 (mahir-4.5-issuance-contract.md 4.1 – 4.3, 4.5). "Mera stock" is role-gated (STATION), not mapped: see below.
+  { method: 'GET', url: '/api/inventory/transfers/by-item', code: 'transfer.view' },
+  { method: 'GET', url: '/api/inventory/transfers/by-pair', code: 'transfer.view' },
+  { method: 'GET', url: '/api/inventory/transfers/export.csv', code: 'transfer.view' },
+  { method: 'GET', url: '/api/inventory/requisitions/pending-lines', code: 'requisition.view' },
+  { method: 'GET', url: '/api/inventory/requisitions/pending-lines/export.csv', code: 'requisition.view' },
+  { method: 'GET', url: '/api/inventory/reports/department-stock?location_id=3b1e8a52-6a0f-4a5f-9a43-1f7d2b6c9e10', code: 'stock.view' },
+  { method: 'GET', url: '/api/inventory/reports/department-stock/export.csv?location_id=3b1e8a52-6a0f-4a5f-9a43-1f7d2b6c9e10', code: 'stock.view' },
+  { method: 'GET', url: `/api/inventory/station-stock-categories/${ID}`, code: 'pos.setup' },
+  { method: 'PUT', url: `/api/inventory/station-stock-categories/${ID}`, code: 'pos.setup' },
   { method: 'POST', url: '/api/inventory/requisitions', code: 'requisition.create' },
   { method: 'POST', url: `/api/inventory/requisitions/${ID}/decisions`, code: 'requisition.approve' },
   { method: 'POST', url: `/api/inventory/requisitions/${ID}/send`, code: 'requisition.fulfil' },
@@ -523,6 +594,16 @@ const INVENTORY_ROUTES: { method: 'GET' | 'POST' | 'PATCH' | 'PUT'; url: string;
   { method: 'POST', url: `/api/inventory/counts/${ID}/send-back`, code: 'count.finalise' },
   { method: 'POST', url: `/api/inventory/counts/${ID}/finalise`, code: 'count.finalise' },
   { method: 'POST', url: `/api/inventory/counts/${ID}/cancel`, code: 'count.finalise' },
+  // Mahir 4.7 (mahir-4.7-closing-contract.md 5).
+  { method: 'GET', url: '/api/inventory/counts/export.csv', code: 'count.view' },
+  { method: 'GET', url: '/api/inventory/counts/reasons', code: 'count.view' },
+  { method: 'POST', url: '/api/inventory/counts/reasons', code: 'count.reason.manage' },
+  { method: 'PATCH', url: `/api/inventory/counts/reasons/${ID}`, code: 'count.reason.manage' },
+  { method: 'GET', url: '/api/inventory/counts/daily-list', code: 'count.view' },
+  { method: 'PUT', url: '/api/inventory/counts/daily-list', code: 'count.finalise' },
+  { method: 'GET', url: '/api/inventory/counts/day', code: 'count.finalise' },
+  { method: 'GET', url: '/api/inventory/counts/day/export.csv', code: 'count.finalise' },
+  { method: 'PUT', url: `/api/inventory/counts/${ID}/reasons`, code: 'count.finalise' },
   // RCP-1 recipes (rcp-1-prd-0-contract.md 8.3, 8.4).
   { method: 'GET', url: '/api/inventory/recipes', code: 'recipe.view' },
   { method: 'GET', url: '/api/inventory/recipes/summary', code: 'recipe.view' },
@@ -602,6 +683,18 @@ const INVENTORY_ROUTES: { method: 'GET' | 'POST' | 'PATCH' | 'PUT'; url: string;
   { method: 'GET', url: '/api/inventory/supplier-prices/in-force', code: 'supplier.price.view' },
   { method: 'POST', url: '/api/inventory/supplier-prices', code: 'supplier.price.manage' },
   { method: 'GET', url: '/api/inventory/purchases/rate-comparison/export.csv', code: 'purchase.view' },
+  // Mahir 4.6 stock adjustment (mahir-4.6-adjustment-contract.md 5, 6).
+  { method: 'GET', url: '/api/inventory/stock-adjustments/reasons', code: ['stock.adjust', 'stock.adjust.request'] },
+  { method: 'POST', url: '/api/inventory/stock-adjustments/reasons', code: 'stock.adjust.reason.manage' },
+  { method: 'PATCH', url: `/api/inventory/stock-adjustments/reasons/${ID}`, code: 'stock.adjust.reason.manage' },
+  { method: 'GET', url: '/api/inventory/stock-adjustments', code: ['stock.adjust', 'stock.adjust.request'] },
+  { method: 'GET', url: '/api/inventory/stock-adjustments/lines', code: ['stock.adjust', 'stock.adjust.request'] },
+  { method: 'GET', url: '/api/inventory/stock-adjustments/summary', code: ['stock.adjust', 'stock.adjust.request'] },
+  { method: 'GET', url: '/api/inventory/stock-adjustments/export.csv', code: ['stock.adjust', 'stock.adjust.request'] },
+  { method: 'GET', url: `/api/inventory/stock-adjustments/${ID}`, code: ['stock.adjust', 'stock.adjust.request'] },
+  { method: 'POST', url: '/api/inventory/stock-adjustments', code: ['stock.adjust', 'stock.adjust.request'] },
+  { method: 'POST', url: `/api/inventory/stock-adjustments/${ID}/approve`, code: 'stock.adjust' },
+  { method: 'POST', url: `/api/inventory/stock-adjustments/${ID}/reject`, code: 'stock.adjust' },
   // Mahir 5.6 expiry labels (mahir-5.6-expiry-label-contract.md 2, 4; D-1).
   { method: 'GET', url: '/api/inventory/settings', code: ['production.batch.view', 'item.edit'] },
   { method: 'PATCH', url: '/api/inventory/settings', code: 'item.edit' },
@@ -641,16 +734,22 @@ describe('Inventory enforcement', () => {
         for (const route of [`GET ${match[1]}`, `POST ${match[1]}`, `PATCH ${match[1]}/:id`]) registered.add(route);
       }
     }
-    const mapped = new Set(INVENTORY_ROUTES.map(r => `${r.method} ${r.url.replace(ID, ':id').replace(LINE_ID, ':lineId').replace(REVERSAL_ID, ':reversalId')}`));
+    const mapped = new Set(INVENTORY_ROUTES.map(r => `${r.method} ${r.url.replace(/\?.*$/, '').replace(ID, ':id').replace(LINE_ID, ':lineId').replace(REVERSAL_ID, ':reversalId')}`));
     expect(mapped.size).toBe(INVENTORY_ROUTES.length);
+    // Mahir 4.5 "Mera stock": role STATION with kds.ticket.view (403 STATION_ONLY otherwise), tested in mahir-4.5-issuance.
+    registered.delete('GET /api/inventory/station-stock');
     expect([...registered].sort()).toEqual([...mapped].sort());
     // transfer.receive_excess is checked inside a receive (403 EXCESS_NOT_ALLOWED), not on a route of its own.
     // The POS-1 codes guard the POS routes (tests/integration/pos-menu-postgres.test.ts), not Inventory ones.
-    // recipe.approve (Owner-only, RCP-1) guards the recipe decision route; supplier.payment.approve and supplier.opening.manage (Mahir 4.4) theirs.
+    // recipe.approve (Owner-only, RCP-1) guards the recipe decision route; supplier.payment.approve and supplier.opening.manage (Mahir 4.4) and stock.adjust.reason.manage (Mahir 4.6) theirs.
+    // pos.setup also guards the Mahir 4.5 station-categories setup.
+    // count.reason.manage (Owner-only, Mahir 4.7) guards the count-difference reason writes.
     // stock.level.alert (Mahir 4.1) only chooses who gets the "stock low" notification, as pos.rider.alert.
+    // The accounts.* codes (Mahir 10.1) guard the /api/accounts routes (tests/unit/mahir-10.1-ledger-core.test.ts and its integration test).
     expect(new Set(INVENTORY_ROUTES.flatMap(r => r.code)))
       .toEqual(new Set([...GRANTABLE_CODES.filter(code => code !== 'transfer.receive_excess' && code !== 'stock.level.alert'
-        && !POS_CODES.includes(code)), 'recipe.approve', 'supplier.payment.approve', 'supplier.opening.manage']));
+        && !POS_CODES.includes(code) && !ACCOUNTS_CODES.includes(code) && !code.startsWith('dashboard.')), 'recipe.approve', 'supplier.payment.approve', 'supplier.opening.manage', 'stock.adjust.reason.manage', 'pos.setup',
+        'count.reason.manage']));
   });
 
   it('a Store Keeper holding one permission (and what it requires) can call only the matching routes', async () => {
@@ -741,7 +840,7 @@ describe('GET /api/permissions and PUT /api/permissions/roles/:role', () => {
     expect(body.catalog.find((d: { code: string }) => d.code === 'receipt.create').requires).toEqual(['receipt.view', 'po.view']);
     expect(body.catalog.find((d: { code: string }) => d.code === 'users.manage').owner_only).toBe(true);
     expect(body.roles).toEqual({
-      OWNER: ADR_ORDER, MANAGER: [...GRANTABLE_CODES], STORE_KEEPER: [], KITCHEN: [...KITCHEN_STARTING_CODES],
+      OWNER: ADR_ORDER, MANAGER: [...MANAGER_CODES], STORE_KEEPER: [], KITCHEN: [...KITCHEN_STARTING_CODES],
       CASHIER: [...CASHIER_STARTING_CODES], ACCOUNTANT: defaultRolePermissions('ACCOUNTANT'), STATION: [...STATION_STARTING_CODES],
     });
   });
@@ -793,7 +892,7 @@ describe('GET /api/permissions and PUT /api/permissions/roles/:role', () => {
     const ctx = await setup();
     const owner = await ctx.tokenFor('owner.one');
     const before = ctx.repository.audit.length;
-    const response = await ctx.app.inject({ method: 'PUT', url: '/api/permissions/roles/MANAGER', headers: owner, payload: { permissions: [...GRANTABLE_CODES].reverse() } });
+    const response = await ctx.app.inject({ method: 'PUT', url: '/api/permissions/roles/MANAGER', headers: owner, payload: { permissions: [...MANAGER_CODES].reverse() } });
     expect(response.statusCode).toBe(200);
     expect(ctx.repository.audit.length).toBe(before);
   });
@@ -822,25 +921,25 @@ describe('GET /api/permissions and PUT /api/permissions/roles/:role', () => {
       error: 'PERMISSION_REQUIRES', message: expect.any(String),
       missing: [{ code: 'receipt.view', requires: ['supplier.view', 'location.view', 'pack_variant.view'] }, { code: 'receipt.create', requires: ['po.view'] }],
     });
-    const manager = await ctx.app.inject({ method: 'PUT', url: '/api/permissions/roles/MANAGER', headers: owner, payload: { permissions: GRANTABLE_CODES.filter(c => c !== 'item.view') } });
+    const manager = await ctx.app.inject({ method: 'PUT', url: '/api/permissions/roles/MANAGER', headers: owner, payload: { permissions: MANAGER_CODES.filter(c => c !== 'item.view') } });
     expect(manager.statusCode).toBe(400);
     expect(manager.json().missing.map((m: { code: string }) => m.code)).toEqual(expect.arrayContaining(['item.create', 'item.edit', 'stock.view', 'pack_variant.view']));
-    expect(ctx.repository.rolePermissions.MANAGER.size).toBe(GRANTABLE_CODES.length);
+    expect(ctx.repository.rolePermissions.MANAGER.size).toBe(MANAGER_CODES.length);
     expect(ctx.repository.audit.some(e => e.event_type === 'PERMISSIONS_CHANGED')).toBe(false);
   });
 
   it('drops stored codes no longer in the catalog when a role is saved, and names them in the audit row', async () => {
     const ctx = await setup();
     const owner = await ctx.tokenFor('owner.one');
-    ctx.repository.rolePermissions = { ...ctx.repository.rolePermissions, MANAGER: new Set([...GRANTABLE_CODES, 'item.retired', 'old.code']) };
-    const response = await ctx.app.inject({ method: 'PUT', url: '/api/permissions/roles/MANAGER', headers: owner, payload: { permissions: [...GRANTABLE_CODES] } });
+    ctx.repository.rolePermissions = { ...ctx.repository.rolePermissions, MANAGER: new Set([...MANAGER_CODES, 'item.retired', 'old.code']) };
+    const response = await ctx.app.inject({ method: 'PUT', url: '/api/permissions/roles/MANAGER', headers: owner, payload: { permissions: [...MANAGER_CODES] } });
     expect(response.statusCode).toBe(200);
-    expect([...ctx.repository.rolePermissions.MANAGER].sort()).toEqual([...GRANTABLE_CODES].sort());
+    expect([...ctx.repository.rolePermissions.MANAGER].sort()).toEqual([...MANAGER_CODES].sort());
     expect(ctx.repository.audit.filter(e => e.event_type === 'PERMISSIONS_CHANGED').map(e => e.details)).toEqual([
       { scope: 'ROLE', role: 'MANAGER', added: [], removed: [], removed_unknown: ['item.retired', 'old.code'] },
     ]);
     // Saved again: nothing left to change, no audit row.
-    await ctx.app.inject({ method: 'PUT', url: '/api/permissions/roles/MANAGER', headers: owner, payload: { permissions: [...GRANTABLE_CODES] } });
+    await ctx.app.inject({ method: 'PUT', url: '/api/permissions/roles/MANAGER', headers: owner, payload: { permissions: [...MANAGER_CODES] } });
     expect(ctx.repository.audit.filter(e => e.event_type === 'PERMISSIONS_CHANGED')).toHaveLength(1);
   });
 
@@ -868,9 +967,9 @@ describe('GET/PUT /api/users/:id/permissions', () => {
     });
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual({
-      user_id: ctx.manager.id, role: 'MANAGER', custom_role: null, role_permissions: [...GRANTABLE_CODES],
+      user_id: ctx.manager.id, role: 'MANAGER', custom_role: null, role_permissions: [...MANAGER_CODES],
       overrides: [{ code: 'item.view', effect: 'DENY' }, { code: 'stock.view', effect: 'DENY' }],
-      effective: closeUnderRequirements(GRANTABLE_CODES.filter(code => code !== 'item.view' && code !== 'stock.view')),
+      effective: closeUnderRequirements(MANAGER_CODES.filter(code => code !== 'item.view' && code !== 'stock.view')),
     });
     expect((await ctx.app.inject({ method: 'GET', url: '/api/inventory/items', headers: manager })).statusCode).toBe(403);
     expect((await ctx.app.inject({ method: 'GET', url: '/api/inventory/suppliers', headers: manager })).statusCode).toBe(200);

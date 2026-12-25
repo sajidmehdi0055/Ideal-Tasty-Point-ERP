@@ -10,7 +10,7 @@ import { applyRuntimeGrants } from './helpers/runtime-grants.js';
  */
 const connectionString = process.env.TEST_DATABASE_URL!;
 if (!connectionString) throw new Error('TEST_DATABASE_URL is required for real PostgreSQL integration tests');
-const NAME = '202612310670_inventory_kitchen_levels';
+const NAME = '202612310680_inventory_kitchen_levels';
 const KG = 'a0000000-0000-4000-8000-000000000001';
 
 describe('kitchen levels: table, grants, Down (real PostgreSQL)', () => {

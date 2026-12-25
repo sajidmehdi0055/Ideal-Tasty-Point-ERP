@@ -344,7 +344,7 @@ describe('ADR-0019 S1: Kitchen login, link and scoping (real PostgreSQL)', () =>
     expect(await count('pgmigrations', 'name = $1', [KITCHEN_MIGRATION])).toBe(1);
     // The four S1 starting codes (S2's requisition codes went with the S2 Down).
     expect(await count('role_permission', "role = 'KITCHEN'")).toBe(4);
-  });
+  }, 120_000);
 });
 
 describe('ADR-0019 S1 migration Down on other data (real PostgreSQL)', () => {

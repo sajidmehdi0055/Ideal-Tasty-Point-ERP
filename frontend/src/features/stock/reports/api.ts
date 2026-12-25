@@ -2,6 +2,8 @@ import { apiClient, downloadCsv } from '../../../lib/api-client';
 import { getPage, queryString, type PageResult } from '../../../lib/paging';
 import type { IngredientUsageFilters, IngredientUsageReport, PurchaseReport, PurchaseReportFilters, StockReport, StockReportFilters, WhereUsedFilters, WhereUsedReport } from './types';
 import type { DemandSheet, DemandSheetFilters, LowStockFilters, LowStockReport } from './types';
+import type { DailyMovementFilters, DailyMovementReport, DayMovementFilters, DayMovementReport } from './types';
+import type { FoodCostFilters, FoodCostReport, FoodCostTargetChange, FoodCostTargets } from './types';
 import type { CostHistoryFilters, CostHistoryRow, CostHistoryUser, StockValueFilters, StockValueReport } from './types';
 
 /** Mahir 6.1 API client (docs/engineering/mahir-6.1-stock-value-contract.md 2): reads only. */
@@ -59,6 +61,40 @@ export function getPurchaseReport(filters: PurchaseReportFilters): Promise<Purch
 
 export function downloadPurchaseReportCsv(filters: PurchaseReportFilters): Promise<{ blob: Blob; filename: string }> {
   return downloadCsv(`${BASE}/purchases/export.csv${queryString({ ...filters })}`, 'purchases.csv');
+}
+
+/** Mahir 6.3 (docs/engineering/mahir-6.3-daily-movement-contract.md 4). */
+export function getDailyMovement(filters: DailyMovementFilters): Promise<DailyMovementReport> {
+  return apiClient.get<DailyMovementReport>(`${BASE}/daily-movement${queryString({ ...filters })}`);
+}
+
+export function downloadDailyMovementCsv(filters: DailyMovementFilters): Promise<{ blob: Blob; filename: string }> {
+  return downloadCsv(`${BASE}/daily-movement/export.csv${queryString({ ...filters })}`, 'daily-stock-movement.csv');
+}
+
+export function getDayMovement(filters: DayMovementFilters): Promise<DayMovementReport> {
+  return apiClient.get<DayMovementReport>(`${BASE}/day-movement${queryString({ ...filters })}`);
+}
+
+export function downloadDayMovementCsv(filters: DayMovementFilters): Promise<{ blob: Blob; filename: string }> {
+  return downloadCsv(`${BASE}/day-movement/export.csv${queryString({ ...filters })}`, 'day-stock-movement.csv');
+}
+
+/** Mahir 6.5 (docs/engineering/mahir-6.5-food-cost-contract.md 6). */
+export function getFoodCost(filters: FoodCostFilters): Promise<FoodCostReport> {
+  return apiClient.get<FoodCostReport>(`${BASE}/food-cost${queryString({ ...filters })}`);
+}
+
+export function downloadFoodCostCsv(filters: FoodCostFilters): Promise<{ blob: Blob; filename: string }> {
+  return downloadCsv(`${BASE}/food-cost/export.csv${queryString({ ...filters })}`, 'food-cost.csv');
+}
+
+export function getFoodCostTargets(): Promise<FoodCostTargets> {
+  return apiClient.get<FoodCostTargets>('/api/inventory/food-cost/targets');
+}
+
+export function saveFoodCostTargets(changes: FoodCostTargetChange[]): Promise<FoodCostTargets> {
+  return apiClient.put<FoodCostTargets>('/api/inventory/food-cost/targets', { changes });
 }
 
 /** Mahir 6.9 (docs/engineering/mahir-6.9-low-stock-demand-sheet-contract.md 5). */

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { Requisition, RequisitionSummary } from './requisition.js';
 import type { StockTransferSummary, StockTransferView } from './stock-transfer.js';
-import { STOCK_COUNT_STATUSES, type StockCountRecord, type StockCountSummary } from './stock-count.js';
+import { COUNT_TYPES, STOCK_COUNT_STATUSES, type StockCountRecord, type StockCountSummary } from './stock-count.js';
 
 /**
  * Fields of the Inventory live data changes (ADR-0021 D-02; design 5.3): the
@@ -34,8 +34,11 @@ export const requisitionLiveFields = z.object({
  * scope may see it, counters included.
  */
 export const countLiveFields = z.object({
-  id, count_number: z.string(), location_id: id, location_name: z.string(), scope: z.enum(['ALL', 'SELECTED']),
-  status: z.enum(STOCK_COUNT_STATUSES), round: z.number().int().min(1), line_count: z.number().int().min(0),
+  id, count_number: z.string(), location_id: id, location_name: z.string(), scope: z.enum(['ALL', 'SELECTED', 'LIST']),
+  status: z.enum(STOCK_COUNT_STATUSES), round: z.number().int().min(1),
+  // Mahir 4.7 D-1 (null on a count started before 4.7). The four difference figures of the list are never sent live.
+  count_type: z.enum(COUNT_TYPES).nullable(), business_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
+  line_count: z.number().int().min(0),
   counted_line_count: z.number().int().min(0), started_by: z.string(), started_by_name: z.string().nullable(),
   created_at: at, updated_at: at, submitted_at: at.nullable(), finalised_at: at.nullable(), live_version: version,
 }).strict();
@@ -58,10 +61,11 @@ export const stockPositionLiveFields = z.object({
 }).strict();
 
 /** The Counts list row of a count from its answer (read in this transaction after its writes), without a query. */
-export function countRowOf(count: StockCountRecord): StockCountSummary {
+export function countRowOf(count: StockCountRecord): Omit<StockCountSummary, 'difference_line_count' | 'short_value' | 'over_value' | 'value_estimated'> {
   return {
     id: count.id, count_number: count.count_number, location_id: count.location_id, location_name: count.location_name,
-    scope: count.scope, status: count.status, round: count.round, line_count: count.lines.length,
+    scope: count.scope, status: count.status, round: count.round, count_type: count.count_type, business_date: count.business_date,
+    line_count: count.lines.length,
     counted_line_count: count.lines.filter(line => line.counted_quantity !== null).length,
     started_by: count.started_by, started_by_name: count.started_by_name, created_at: count.created_at,
     updated_at: count.updated_at, submitted_at: count.submitted_at, finalised_at: count.finalised_at,
@@ -98,8 +102,14 @@ export function requisitionRowOf(requisition: Requisition): RequisitionSummary {
   };
 }
 
-/** The list row of a transfer from its labelled answer, without a query (same columns as the list SQL). */
-export function transferRowOf(transfer: StockTransferView): StockTransferSummary {
+/**
+ * A transfer's live-data row: the list row without the Mahir 4.5 columns (created_by_name, status_reason, settled_at), which
+ * are not live-data fields (mahir-4.5-issuance-contract.md 1: live-data types are not touched).
+ */
+export type TransferLiveRow = Omit<StockTransferSummary, 'created_by_name' | 'status_reason' | 'settled_at'>;
+
+/** The live row of a transfer from its labelled answer, without a query (same columns as the list SQL). */
+export function transferRowOf(transfer: StockTransferView): TransferLiveRow {
   return {
     id: transfer.id,
     transfer_number: transfer.transfer_number,

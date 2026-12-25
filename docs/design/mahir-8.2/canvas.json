@@ -1,0 +1,9 @@
+{"v":3,"createdOnFiles":{"v":1,"at":"2026-12-23T10:50:00Z"},"title":"Phase 8.2: Sale report aur bill wise list design","launch":{"view":"canvas"},"pages":[],
+"boards":{
+"Main.dc.html":{"x":0,"y":0,"w":1440,"h":1240,"expand":"fill","title":"1. Sale report: din ke hisaab se"},
+"Month.dc.html":{"x":1520,"y":0,"w":1440,"h":1240,"expand":"fill","title":"2. Sale report: mahine ke hisaab se"},
+"Cashier.dc.html":{"x":0,"y":1360,"w":1440,"h":1240,"expand":"fill","title":"3. Sale report: cashier ke hisaab se"},
+"Bills.dc.html":{"x":1520,"y":1360,"w":1440,"h":1240,"expand":"fill","title":"4. Bill wise list"}},
+"order":["Main.dc.html","Month.dc.html","Cashier.dc.html","Bills.dc.html"],
+"notes":{"t1":{"x":0,"y":-300,"text":"Phase 8.2: Sale report aur bill wise list (figures farzi hain)","kind":"title1","maxW":2960}},
+"designSystems":[]}

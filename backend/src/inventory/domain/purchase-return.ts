@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { AppError } from '../../errors.js';
-import { positiveDecimalSchema, requiredTextMax } from '../../platform/validation/schemas.js';
+import { plainText } from '../../platform/text/plain-text.js';
+import { positiveDecimalSchema } from '../../platform/validation/schemas.js';
 import { cursorParam, dateParam, limitParam, searchParam, timestampText } from './paging.js';
 
 /**
@@ -17,7 +18,8 @@ export const purchaseReturnLineInputSchema = z.object({
   goods_receipt_line_id: z.uuid(),
   /** In the receipt line's packs (part allowed, 6 decimals). */
   pack_quantity: positiveDecimalSchema('pack_quantity'),
-  reason: requiredTextMax(500),
+  // Mahir 4.7 PKQ-208 (mahir-4.7-closing-contract.md 8): the shared plain-text rule refuses hidden characters.
+  reason: plainText('Reason', 1, 500),
 }).strict();
 
 export const purchaseReturnInputSchema = z.object({

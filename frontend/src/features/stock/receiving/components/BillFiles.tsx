@@ -60,8 +60,18 @@ export interface BillFilesUploadResult {
   failed: { name: string; message: string }[];
 }
 
+/** Mahir 10.1: the files of another document on the same store, limits and codes (voucher photos of an accounting entry). */
+export interface FileTransport {
+  upload: (documentId: string, body: Blob, mediaType: string, idempotencyKey: string) => Promise<BillFile>;
+  fetch: (documentId: string, fileId: string) => Promise<Blob>;
+  describe: (error: unknown) => string;
+  /** The button and the empty text in the document's own words; default: the bill's. */
+  labels?: { add: string; empty: string };
+}
+const BILL_TRANSPORT: FileTransport = { upload: uploadBillFile, fetch: fetchBillFile, describe: describeBillFileError };
+
 /** Shrinks each image, then uploads the files one key each (at most 2 at a time; 429 waited out). Never throws. */
-export async function uploadBillFiles(billId: string, files: File[]): Promise<BillFilesUploadResult> {
+export async function uploadBillFiles(billId: string, files: File[], transport: FileTransport = BILL_TRANSPORT): Promise<BillFilesUploadResult> {
   const result: BillFilesUploadResult = { saved: [], failed: [] };
   await Promise.all(
     files.map(async file => {
@@ -72,12 +82,12 @@ export async function uploadBillFiles(billId: string, files: File[]): Promise<Bi
       }
       const key = newIdempotencyKey();
       try {
-        const saved = await uploadWithRetry(() => uploadBillFile(billId, prepared.blob, prepared.mediaType, key), {
+        const saved = await uploadWithRetry(() => transport.upload(billId, prepared.blob, prepared.mediaType, key), {
           rateLimitedCode: BILL_FILE_RATE_LIMITED,
         });
         result.saved.push(saved);
       } catch (error) {
-        result.failed.push({ name: file.name, message: describeBillFileError(error) });
+        result.failed.push({ name: file.name, message: transport.describe(error) });
       }
     }),
   );
@@ -178,10 +188,12 @@ interface BillFilesProps {
   /** receipt.create + purchase.view: "Add photo". */
   canAdd: boolean;
   onAdded: (files: BillFile[]) => void;
+  /** Default: the purchase bill's routes. */
+  transport?: FileTransport;
 }
 
 /** After Save (receipt detail): the bill's files, and "Add photo" while fewer than 5. Files are never changed or removed (D-7). */
-export function BillFiles({ billId, label, files, canAdd, onAdded }: BillFilesProps) {
+export function BillFiles({ billId, label, files, canAdd, onAdded, transport = BILL_TRANSPORT }: BillFilesProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string>();
@@ -197,7 +209,7 @@ export function BillFiles({ billId, label, files, canAdd, onAdded }: BillFilesPr
     setError(problems.length > 0 ? problems.join(' ') : undefined);
     if (toSend.length === 0) return;
     setUploading(true);
-    const result = await uploadBillFiles(billId, toSend);
+    const result = await uploadBillFiles(billId, toSend, transport);
     setUploading(false);
     if (result.saved.length > 0) onAdded(result.saved);
     if (result.failed.length > 0) setError([...problems, ...result.failed.map(entry => entry.message)].join(' '));
@@ -213,7 +225,7 @@ export function BillFiles({ billId, label, files, canAdd, onAdded }: BillFilesPr
           <>
             <Button variant="secondary" size="xs" onClick={() => inputRef.current?.click()} loading={uploading}>
               <PlusIcon className="h-3.5 w-3.5" />
-              Add photo
+              {transport.labels?.add ?? 'Add photo'}
             </Button>
             <input
               ref={inputRef}
@@ -229,12 +241,12 @@ export function BillFiles({ billId, label, files, canAdd, onAdded }: BillFilesPr
         ) : null}
       </div>
       {files.length === 0 ? (
-        <p className="rounded-control bg-canvas-sunken px-3 py-2 text-xs text-ink-muted">No photo or PDF on this bill.</p>
+        <p className="rounded-control bg-canvas-sunken px-3 py-2 text-xs text-ink-muted">{transport.labels?.empty ?? 'No photo or PDF on this bill.'}</p>
       ) : (
         <ul className="flex flex-wrap gap-2">
           {files.map((file, index) => (
             <li key={file.id}>
-              <BillFileTile billId={billId} file={file} name={`${label}-${index + 1}`} />
+              <BillFileTile billId={billId} file={file} name={`${label}-${index + 1}`} fetchFile={transport.fetch} />
             </li>
           ))}
         </ul>
@@ -249,10 +261,10 @@ export function BillFiles({ billId, label, files, canAdd, onAdded }: BillFilesPr
   );
 }
 
-function BillFileTile({ billId, file, name }: { billId: string; file: BillFile; name: string }) {
+function BillFileTile({ billId, file, name, fetchFile }: { billId: string; file: BillFile; name: string; fetchFile: FileTransport['fetch'] }) {
   const isPdf = file.media_type === PDF_TYPE;
   const title = `${name} · ${sizeText(file.size_bytes)} · ${file.uploaded_by_name}, ${formatDateTime(file.created_at)}`;
-  const source = isPdf ? null : { key: `bill-file:${file.id}`, fetch: () => fetchBillFile(billId, file.id), rateLimitedCode: BILL_FILE_RATE_LIMITED };
+  const source = isPdf ? null : { key: `bill-file:${file.id}`, fetch: () => fetchFile(billId, file.id), rateLimitedCode: BILL_FILE_RATE_LIMITED };
   const image = useFileUrl(source);
   const [downloading, setDownloading] = useState<'idle' | 'loading' | 'error'>('idle');
   const tile = 'flex h-16 w-16 items-center justify-center overflow-hidden rounded-control border border-line bg-canvas-sunken text-[11px] font-bold';
@@ -266,7 +278,7 @@ function BillFileTile({ billId, file, name }: { billId: string; file: BillFile; 
         className={`${tile} ${downloading === 'error' ? 'text-danger-600' : 'text-primary-700'} hover:border-primary-500`}
         onClick={() => {
           setDownloading('loading');
-          fetchBillFile(billId, file.id)
+          fetchFile(billId, file.id)
             .then(blob => {
               saveDownload({ blob, filename: `${name}.pdf` });
               setDownloading('idle');

@@ -46,7 +46,7 @@ export type MenuExportRows =
   | { part: 'addons'; rows: ExportAddonRow[] }
   | { part: 'deals'; rows: ExportDealRow[] };
 
-const flag = (value: boolean | null): Cell => text(value === null ? null : String(value));
+export const flag = (value: boolean | null): Cell => text(value === null ? null : String(value));
 
 /** One part as CSV text (BOM, header, CRLF). */
 export function menuExportCsv(data: MenuExportRows): string {

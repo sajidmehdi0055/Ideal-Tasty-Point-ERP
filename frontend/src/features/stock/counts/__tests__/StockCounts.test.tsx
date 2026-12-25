@@ -1,78 +1,44 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Route, Routes } from 'react-router-dom';
+import { Route, Routes, useParams } from 'react-router-dom';
 import { ApiError } from '../../../../lib/api-client';
 import { fakeUser, renderWithAuth } from '../../../../test/auth';
 import { stubMatchMedia } from '../../../../test/media';
+import { KITCHEN_CODES } from '../../../../test/permissions';
 import { getBreadcrumb } from '../../../../app/shell/breadcrumbs';
 import { navSectionsFor } from '../../../../app/shell/nav-items';
+import { firstAllowedPath } from '../../../../app/shell/HomeRedirect';
 import * as itemsApi from '../../../items/api';
 import * as stockApi from '../../api';
 import { LOCATIONS, LOWER, MAIN, location } from '../../__tests__/fixtures';
 import { CHICKEN, ITEMS, RICE } from '../../receiving/__tests__/fixtures';
 import * as api from '../api';
+import { NewCountPage } from '../NewCountPage';
 import { StockCountPage } from '../StockCountPage';
 import { StockCountsPage } from '../StockCountsPage';
-import type { StockCount, StockCountLine, StockCountSummary } from '../types';
+import { COUNTER, COUNTING, count, DAY, FINALISER, FINALISER_RS, HIDDEN_TEXT, line, summary, T } from './fixtures';
 
 vi.mock('../api');
 vi.mock('../../api');
 vi.mock('../../../items/api');
 
-const T = '2026-12-10T05:00:00Z';
-const COUNTER = ['item.view', 'location.view', 'count.view', 'count.enter'];
-const FINALISER = [...COUNTER, 'count.finalise', 'stock.view'];
-const HIDDEN_TEXT = /book|difference|balance after|moved since/i;
+/* Mahir 4.7 frontend: Closing Inventory list, Nayi ginti, count sheet (docs/engineering/mahir-4.7-closing-contract.md 5.1, 6; design docs/design/mahir-4.7). */
 
-function summary(id: string, number: string, status: StockCountSummary['status'], counted = 1, lines = 2): StockCountSummary {
-  return {
-    id, count_number: number, location_id: MAIN.id, location_name: MAIN.name, scope: 'ALL', status, round: 1,
-    line_count: lines, counted_line_count: counted, started_by: 'u-1', started_by_name: 'Asad Ali', created_at: T, updated_at: T,
-    submitted_at: null, finalised_at: null,
-  };
+function CountPageProbe() {
+  const { id } = useParams();
+  return <p>Count page {id}</p>;
 }
 
-function line(id: string, no: number, item: { id: string; item_name: string; item_code: string }, counted: string | null, extra: Partial<StockCountLine> = {}): StockCountLine {
-  return {
-    id, line_no: no, item_id: item.id, item_code: item.item_code, item_name: item.item_name, base_uom: 'KG',
-    counted_quantity: counted, counted_at: counted ? '2026-12-10T05:12:40Z' : null, counted_by: counted ? 'u-1' : null,
-    counted_by_name: counted ? 'Asad Ali' : null, note: null, to_recount: false, ...extra,
-  };
-}
-
-function count(status: StockCount['status'], lines: StockCountLine[], extra: Partial<StockCount> = {}): StockCount {
-  return {
-    id: 'cnt-1', count_number: 'CNT-000007', branch_id: 'branch-main', location_id: MAIN.id, location_name: MAIN.name, scope: 'ALL',
-    status, round: 1, status_reason: null, recount_reason: null, note: null, started_by: 'u-1', started_by_name: 'Asad Ali',
-    submitted_by: null, submitted_by_name: null, submitted_at: null, finalised_by: null, finalised_by_name: null, finalised_at: null,
-    created_at: T, updated_at: T, lines, ...extra,
-  };
-}
-
-/** A counter's view: no book figures at all (as the API sends it). */
-const COUNTING = count('COUNTING', [line('l-rice', 1, RICE, '48.000000'), line('l-chicken', 2, CHICKEN, null)]);
-
-/** A finaliser's view of a submitted count (design 5.3 example on rice). */
-const SUBMITTED = count('SUBMITTED', [
-  line('l-rice', 1, RICE, '48.000000', {
-    book_at_count: '50.000000', book_now: '40.000000', moved_since_count: '-10.000000', movements_since_count: 1,
-    difference_quantity: '-2.000000', balance_after_finalise: '38.000000', adjustment_blocked: false, incoming_transfers_pending: 0, result: null,
-  }),
-  line('l-chicken', 2, CHICKEN, '12.000000', {
-    book_at_count: '12.000000', book_now: '12.000000', moved_since_count: '0.000000', movements_since_count: 0,
-    difference_quantity: '0.000000', balance_after_finalise: '12.000000', adjustment_blocked: false, incoming_transfers_pending: 1, result: null,
-  }),
-], { submitted_by: 'u-1', submitted_by_name: 'Asad Ali', submitted_at: T });
-
-function renderList(permissions: string[] = COUNTER, route = '/stock/counts', role: 'STORE_KEEPER' | 'KITCHEN' = 'STORE_KEEPER') {
+function renderList(permissions: string[] = COUNTER, route = '/stock/counts', role: 'OWNER' | 'STORE_KEEPER' | 'KITCHEN' = 'STORE_KEEPER') {
   const user = role === 'KITCHEN'
     ? fakeUser('KITCHEN', { permissions, kitchen_location: { id: LOWER.id, name: LOWER.name } })
-    : fakeUser('STORE_KEEPER', { permissions });
+    : fakeUser(role, { permissions });
   return renderWithAuth(
     <Routes>
       <Route path="/stock/counts" element={<StockCountsPage />} />
-      <Route path="/stock/counts/:id" element={<p>Count page {window.location.pathname}</p>} />
+      <Route path="/stock/counts/new" element={<NewCountPage />} />
+      <Route path="/stock/counts/:id" element={<CountPageProbe />} />
     </Routes>,
     { route, user },
   );
@@ -87,12 +53,28 @@ function renderCount(permissions: string[]) {
   );
 }
 
-describe('Stock counts (ADR-0019 D-04, slice S3)', () => {
+const LIST = [
+  summary('cnt-1', 'CNT-000007', 'COUNTING'),
+  summary('cnt-2', 'CNT-000006', 'SUBMITTED', { counted_line_count: 2, count_type: 'SURPRISE' }),
+  summary('cnt-3', 'CNT-000005', 'FINALISED', { counted_line_count: 2, count_type: null, business_date: null }),
+];
+const LIST_RS = [
+  LIST[0]!,
+  { ...LIST[1]!, difference_line_count: 2, short_value: '-2340.00', over_value: '180.00', value_estimated: true },
+  { ...LIST[2]!, difference_line_count: 1, short_value: '0.00', over_value: '95.00', value_estimated: false },
+];
+
+describe('Closing Inventory (Mahir 4.7)', () => {
   beforeEach(() => {
     stubMatchMedia({ wide: true, hover: true });
     vi.mocked(stockApi.listLocations).mockResolvedValue(LOCATIONS);
-    vi.mocked(api.listCounts).mockResolvedValue([summary('cnt-1', 'CNT-000007', 'COUNTING'), summary('cnt-2', 'CNT-000006', 'FINALISED', 2)]);
+    vi.mocked(api.listCounts).mockResolvedValue(LIST);
     vi.mocked(api.listPendingTransfersIn).mockResolvedValue([]);
+    vi.mocked(api.getDailyList).mockResolvedValue([
+      { item_id: RICE.id, item_code: RICE.item_code, item_name: RICE.item_name, base_uom: 'KG', active: true },
+      { item_id: CHICKEN.id, item_code: CHICKEN.item_code, item_name: CHICKEN.item_name, base_uom: 'KG', active: false },
+    ]);
+    vi.mocked(api.getClosingDay).mockResolvedValue(DAY);
     vi.mocked(itemsApi.listItems).mockImplementation(async query => {
       const term = (query?.search ?? '').toLowerCase();
       return { items: ITEMS.filter(entry => entry.item_name.toLowerCase().includes(term)), truncated: false };
@@ -105,288 +87,314 @@ describe('Stock counts (ADR-0019 D-04, slice S3)', () => {
   });
 
   describe('navigation', () => {
-    it('Stock counts is in the Stock group only with count.view, with breadcrumbs for list and count', () => {
-      const labels = (codes: string[]) => navSectionsFor(codes).flatMap(section => section.items.map(item => item.label));
-      expect(labels(COUNTER)).toContain('Stock counts');
-      expect(labels(['item.view', 'location.view'])).not.toContain('Stock counts');
-      expect(labels(['item.view', 'location.view', 'count.view'])).toContain('Stock counts');
-      expect(getBreadcrumb('/stock/counts')).toEqual({ title: 'Stock counts', crumbs: ['Stock', 'Stock counts'] });
-      expect(getBreadcrumb('/stock/counts/cnt-1').crumbs).toEqual(['Stock', 'Stock counts', 'Stock count']);
+    const labels = (codes: string[], role?: Parameters<typeof navSectionsFor>[1]) => navSectionsFor(codes, role).flatMap(section => section.items.map(item => item.label));
+    it('Closing Inventory with count.view, Din ka hisaab with count.finalise, Farq ki wajahein with count.reason.manage; breadcrumbs', () => {
+      expect(labels(COUNTER)).toContain('Closing Inventory');
+      expect(labels(COUNTER)).not.toContain('Din ka hisaab');
+      expect(labels(['item.view', 'location.view'])).not.toContain('Closing Inventory');
+      expect(labels(FINALISER)).toContain('Din ka hisaab');
+      expect(labels(FINALISER)).not.toContain('Farq ki wajahein');
+      expect(labels([...FINALISER, 'count.reason.manage'])).toContain('Farq ki wajahein');
+      expect(getBreadcrumb('/stock/counts')).toEqual({ title: 'Closing Inventory', crumbs: ['Stock', 'Closing Inventory'] });
+      expect(getBreadcrumb('/stock/counts/new').crumbs).toEqual(['Stock', 'Closing Inventory', 'Nayi ginti']);
+      expect(getBreadcrumb('/stock/counts/cnt-1').crumbs).toEqual(['Stock', 'Closing Inventory', 'Ginti']);
+      expect(getBreadcrumb('/stock/count-day')).toEqual({ title: 'Din ka hisaab', crumbs: ['Stock', 'Din ka hisaab'] });
+      expect(getBreadcrumb('/stock/counts/daily-list').crumbs).toEqual(['Stock', 'Closing Inventory', 'Roz ginne wali list']);
+      expect(getBreadcrumb('/stock/count-reasons').title).toBe('Farq ki wajahein');
+    });
+
+    it("Kitchen's starting codes now show Closing Inventory in its Stock menu; its landing screen does not change", () => {
+      expect(KITCHEN_CODES).toEqual(expect.arrayContaining(['count.view', 'count.enter']));
+      expect(labels(KITCHEN_CODES, 'KITCHEN')).toContain('Closing Inventory');
+      expect(labels(KITCHEN_CODES, 'KITCHEN')).not.toContain('Din ka hisaab');
+      expect(firstAllowedPath(KITCHEN_CODES, 'KITCHEN')).not.toBe('/stock/counts');
     });
   });
 
   describe('list', () => {
     it('shows the no-access state without count.view and requests nothing', () => {
       renderList(['item.view', 'location.view']);
-      expect(screen.getByText("You don't have access to Stock counts")).toBeInTheDocument();
+      expect(screen.getByText("You don't have access to Closing Inventory")).toBeInTheDocument();
       expect(api.listCounts).not.toHaveBeenCalled();
     });
 
-    it('lists counts with lines counted / total and no difference figure; Start count only with count.enter', async () => {
-      renderList(['item.view', 'location.view', 'count.view']);
+    it('a counter sees number, day, type, lines counted / total — never Rs, no strip, no "Dekhein aur post karein"', async () => {
+      renderList(COUNTER);
       const row = await screen.findByTestId('count-row-cnt-1');
       expect(row).toHaveTextContent('CNT-000007');
-      expect(row).toHaveTextContent('Counting');
+      expect(row).toHaveTextContent('10 Dec');
+      expect(row).toHaveTextContent('Roz ki');
       expect(row).toHaveTextContent('1 / 2');
-      expect(screen.getByRole('table', { name: 'Stock counts' })).not.toHaveTextContent(HIDDEN_TEXT);
-      expect(screen.queryByRole('button', { name: 'Start count' })).not.toBeInTheDocument();
+      expect(row).toHaveTextContent('Ginti chal rahi');
+      expect(screen.getByTestId('count-row-cnt-2')).toHaveTextContent('Achanak');
+      expect(screen.getByTestId('count-row-cnt-3')).toHaveTextContent('Purani ginti');
+      const table = screen.getByRole('table', { name: 'Closing counts' });
+      expect(table).not.toHaveTextContent(/Kam Rs|Zyada Rs/);
+      expect(screen.queryByRole('link', { name: /Dekhein aur post karein/ })).not.toBeInTheDocument();
+      expect(api.getClosingDay).not.toHaveBeenCalled();
+      expect(screen.getByRole('link', { name: 'Nayi ginti' })).toHaveAttribute('href', '/stock/counts/new');
+      expect(screen.queryByRole('link', { name: 'Roz ki list' })).not.toBeInTheDocument();
     });
 
-    it('a ledger link (?q=CNT-…) opens the list filtered to that count', async () => {
+    it('"Nayi ginti" only with count.enter', async () => {
+      renderList(['item.view', 'location.view', 'count.view']);
+      await screen.findByTestId('count-row-cnt-1');
+      expect(screen.queryByRole('link', { name: 'Nayi ginti' })).not.toBeInTheDocument();
+    });
+
+    it('an Owner with cost sees Kam Rs / Zyada Rs as sent ("≈" for a waiting count), "Dekhein aur post karein", the "Aaj ginti nahi hui" strip and the daily list link', async () => {
+      vi.mocked(api.listCounts).mockResolvedValue(LIST_RS);
+      renderList(FINALISER_RS, '/stock/counts', 'OWNER');
+      const waiting = await screen.findByTestId('count-row-cnt-2');
+      expect(waiting).toHaveTextContent('≈ − 2,340');
+      expect(waiting).toHaveTextContent('≈ + 180');
+      expect(within(waiting).getByRole('link', { name: 'Dekhein aur post karein CNT-000006' })).toHaveAttribute('href', '/stock/counts/cnt-2');
+      expect(screen.getByTestId('count-row-cnt-3')).toHaveTextContent('+ 95');
+      expect(screen.getByTestId('count-row-cnt-1')).toHaveTextContent('–');
+      const strip = await screen.findByRole('status');
+      expect(strip).toHaveTextContent('ginti nahi hui: Freezer 1, Freezer 2.');
+      expect(within(strip).getByRole('link', { name: 'Abhi ginti shuru karein' })).toHaveAttribute('href', '/stock/counts/new');
+      expect(api.getClosingDay).toHaveBeenCalledWith({ date_from: expect.any(String), date_to: expect.any(String) });
+      expect(screen.getByRole('link', { name: 'Roz ki list' })).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Din ka hisaab' })).toHaveAttribute('href', '/stock/count-day');
+    });
+
+    it('CSV (Excel) asks the server\'s export with the same filters; COUNT_EXPORT_TOO_LARGE is said plainly', async () => {
+      vi.mocked(api.downloadCountsCsv).mockRejectedValue(new ApiError(400, 'COUNT_EXPORT_TOO_LARGE', 'too large', undefined, { error: 'COUNT_EXPORT_TOO_LARGE', max_rows: 5000 }));
+      renderList(COUNTER);
+      await screen.findByTestId('count-row-cnt-1');
+      await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Qisam' }), 'SURPRISE');
+      await userEvent.click(screen.getByRole('button', { name: /CSV \(Excel\)/ }));
+      expect(api.downloadCountsCsv).toHaveBeenCalledWith({ business_date: undefined, location_id: undefined, count_type: 'SURPRISE', status: undefined });
+      expect(await screen.findByText(/File bohat bari ban rahi hai/)).toBeInTheDocument();
+    });
+
+    it('a finaliser without item.cost.view gets no Rs columns', async () => {
+      renderList(FINALISER, '/stock/counts', 'OWNER');
+      await screen.findByTestId('count-row-cnt-2');
+      expect(screen.getByRole('table', { name: 'Closing counts' })).not.toHaveTextContent(/Kam Rs|Zyada Rs/);
+    });
+
+    it('the filters go to the server (Din, Location, Qisam, Halat)', async () => {
+      renderList(COUNTER);
+      await screen.findByTestId('count-row-cnt-1');
+      await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Qisam' }), 'DAILY');
+      await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Halat' }), 'SUBMITTED');
+      await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Location' }), MAIN.id);
+      await waitFor(() =>
+        expect(api.listCounts).toHaveBeenLastCalledWith({ business_date: undefined, location_id: MAIN.id, count_type: 'DAILY', status: 'SUBMITTED' }),
+      );
+    });
+
+    it('a ledger link (?q=CNT-…) shows that count; "Sab dikhayein" clears it', async () => {
       renderList(COUNTER, '/stock/counts?q=CNT-000006');
       expect(await screen.findByTestId('count-row-cnt-2')).toBeInTheDocument();
       expect(screen.queryByTestId('count-row-cnt-1')).not.toBeInTheDocument();
-    });
-
-    it('shows an error state with retry', async () => {
-      vi.mocked(api.listCounts).mockRejectedValueOnce(new ApiError(500, 'INTERNAL_ERROR', 'Operation failed'));
-      renderList();
-      expect(await screen.findByText("Couldn't load stock counts")).toBeInTheDocument();
-      await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Sab dikhayein' }));
       expect(await screen.findByTestId('count-row-cnt-1')).toBeInTheDocument();
     });
 
-    it('shows the empty state with Start count', async () => {
+    it('shows an error state with retry, and the empty state', async () => {
+      vi.mocked(api.listCounts).mockRejectedValueOnce(new ApiError(500, 'INTERNAL_ERROR', 'Operation failed'));
+      renderList();
+      expect(await screen.findByText("Couldn't load the counts")).toBeInTheDocument();
       vi.mocked(api.listCounts).mockResolvedValue([]);
-      renderList();
-      expect(await screen.findByText('No stock counts yet')).toBeInTheDocument();
-    });
-  });
-
-  describe('Start count dialog', () => {
-    it('whole location: warns about transfers waiting to be received, starts with no item list and opens the count', async () => {
-      vi.mocked(api.listPendingTransfersIn).mockResolvedValue([{ id: 't-9', transfer_number: 'TRF-000311', from_location_name: 'Second Store', created_at: T }]);
-      vi.mocked(api.startCount).mockResolvedValue({ ...COUNTING, id: 'cnt-9' });
-      renderList();
-      await userEvent.click(await screen.findByRole('button', { name: 'Start count' }));
-      const dialog = await screen.findByRole('dialog', { name: 'Start stock count' });
-      // Only active locations are offered.
-      const select = within(dialog).getByRole('combobox', { name: 'Location' });
-      expect(within(select).queryByRole('option', { name: 'Old Store' })).not.toBeInTheDocument();
-      await userEvent.selectOptions(select, MAIN.id);
-      expect(await within(dialog).findByRole('status')).toHaveTextContent(/TRF-000311.*finalising the count is blocked/);
-      expect(api.listPendingTransfersIn).toHaveBeenCalledWith(MAIN.id);
-      await userEvent.click(within(dialog).getByRole('button', { name: 'Start count' }));
-      expect(api.startCount).toHaveBeenCalledWith({ location_id: MAIN.id });
-      expect(await screen.findByText(/Count page/)).toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      expect(await screen.findByText('Abhi koi ginti nahi')).toBeInTheDocument();
     });
 
-    it('chosen items: needs at least one item, sends item_ids', async () => {
-      vi.mocked(api.startCount).mockResolvedValue(COUNTING);
-      renderList();
-      await userEvent.click(await screen.findByRole('button', { name: 'Start count' }));
-      const dialog = await screen.findByRole('dialog', { name: 'Start stock count' });
-      await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Location' }), MAIN.id);
-      await userEvent.click(within(dialog).getByRole('radio', { name: /Choose items/ }));
-      await userEvent.click(within(dialog).getByRole('button', { name: 'Start count' }));
-      expect(await within(dialog).findByText('Choose at least one item, or count the whole location.')).toBeInTheDocument();
-      expect(api.startCount).not.toHaveBeenCalled();
-      await userEvent.type(within(dialog).getByRole('combobox', { name: 'Item' }), 'Rice');
-      await userEvent.click(await within(dialog).findByRole('option', { name: /Basmati Rice/ }));
-      await userEvent.click(within(dialog).getByRole('button', { name: 'Add' }));
-      expect(within(dialog).getByRole('list', { name: 'Items to count' })).toHaveTextContent('Basmati Rice');
-      await userEvent.click(within(dialog).getByRole('button', { name: 'Start count' }));
-      expect(api.startCount).toHaveBeenCalledWith({ location_id: MAIN.id, item_ids: [RICE.id] });
-    });
-
-    it('shows the server answer when a count is already open for the location', async () => {
-      vi.mocked(api.startCount).mockRejectedValue(new ApiError(409, 'COUNT_ALREADY_OPEN', 'Count CNT-000007 is still open for this location; finish or cancel it first'));
-      renderList();
-      await userEvent.click(await screen.findByRole('button', { name: 'Start count' }));
-      const dialog = await screen.findByRole('dialog', { name: 'Start stock count' });
-      await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Location' }), MAIN.id);
-      await userEvent.click(within(dialog).getByRole('button', { name: 'Start count' }));
-      expect(await within(dialog).findByRole('alert')).toHaveTextContent('CNT-000007 is still open');
-    });
-
-    it('a Kitchen user (if granted counts) is offered only their kitchen and its freezers', async () => {
+    it('a Kitchen login is offered only its kitchen and freezers in the Location filter', async () => {
       const lowerFreezer = location('loc-lf-a', 'Lower Freezer A', 'FREEZER', LOWER.id);
       vi.mocked(stockApi.listLocations).mockResolvedValue([...LOCATIONS, lowerFreezer]);
       renderList(COUNTER, '/stock/counts', 'KITCHEN');
-      await userEvent.click(await screen.findByRole('button', { name: 'Start count' }));
-      const select = within(await screen.findByRole('dialog', { name: 'Start stock count' })).getByRole('combobox', { name: 'Location' });
-      const offered = within(select).getAllByRole('option').map(option => option.textContent).filter(text => text !== 'Choose a location');
-      expect(offered).toEqual(['Lower Kitchen', 'Lower Freezer A · Lower Kitchen']);
+      await screen.findByTestId('count-row-cnt-1');
+      const offered = within(screen.getByRole('combobox', { name: 'Location' })).getAllByRole('option').map(option => option.textContent);
+      expect(offered).toEqual(['Sab', 'Lower Kitchen', 'Lower Freezer A · Lower Kitchen', 'Lower Kitchen Freezer B · Lower Kitchen']);
     });
   });
 
-  describe('count sheet (Store Keeper, counter view)', () => {
-    it('shows item, unit and counted quantity but never a book figure; saves a line when leaving the field', async () => {
+  describe('Nayi ginti', () => {
+    it('a "Roz ki" count of the daily list for today: warns about transfers on the way, sends type, date and use_daily_list, opens the count', async () => {
+      vi.mocked(api.listPendingTransfersIn).mockResolvedValue([{ id: 't-9', transfer_number: 'TR-000311', from_location_name: 'Second Store', created_at: T }]);
+      vi.mocked(api.startCount).mockResolvedValue({ ...COUNTING, id: 'cnt-9' });
+      renderList(COUNTER, '/stock/counts/new');
+      const select = await screen.findByRole('combobox', { name: 'Location' });
+      expect(within(select).queryByRole('option', { name: 'Old Store' })).not.toBeInTheDocument();
+      await userEvent.selectOptions(select, MAIN.id);
+      expect(await screen.findByRole('heading', { name: /^Nayi ginti: Main Store, / })).toBeInTheDocument();
+      expect(await screen.findByRole('status')).toHaveTextContent('Main Store ke liye 1 transfer abhi raaste mein hai (TR-000311)');
+      expect(await screen.findByRole('option', { name: 'Location ki roz wali list (1)' })).toBeInTheDocument();
+      expect(screen.getByRole('combobox', { name: 'Qisam' })).toHaveValue('DAILY');
+      await userEvent.click(screen.getByRole('button', { name: 'Ginti shuru karein' }));
+      expect(api.startCount).toHaveBeenCalledWith({ location_id: MAIN.id, count_type: 'DAILY', business_date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), use_daily_list: true });
+      expect(await screen.findByText('Count page cnt-9')).toBeInTheDocument();
+    });
+
+    it('"Achanak" is for today only; chosen items need at least one item and send item_ids', async () => {
+      vi.mocked(api.startCount).mockResolvedValue(COUNTING);
+      renderList(COUNTER, '/stock/counts/new');
+      await userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Location' }), MAIN.id);
+      await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Qisam' }), 'SURPRISE');
+      expect(screen.getByRole('combobox', { name: 'Din' })).toBeDisabled();
+      expect(within(screen.getByRole('combobox', { name: 'Din' })).getAllByRole('option')).toHaveLength(1);
+      await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Items' }), 'SELECTED');
+      await userEvent.click(screen.getByRole('button', { name: 'Ginti shuru karein' }));
+      expect(await screen.findByText('Kam az kam ek item chunein, ya "Saare items".')).toBeInTheDocument();
+      expect(api.startCount).not.toHaveBeenCalled();
+      await userEvent.type(screen.getByRole('combobox', { name: 'Item' }), 'Rice');
+      await userEvent.click(await screen.findByRole('option', { name: /Basmati Rice/ }));
+      await userEvent.click(screen.getByRole('button', { name: 'Jodein' }));
+      expect(screen.getByRole('list', { name: 'Ginne wale items' })).toHaveTextContent('Basmati Rice');
+      await userEvent.click(screen.getByRole('button', { name: 'Ginti shuru karein' }));
+      const body = vi.mocked(api.startCount).mock.calls[0]![0];
+      expect(body).toEqual({ location_id: MAIN.id, count_type: 'SURPRISE', business_date: expect.any(String), item_ids: [RICE.id] });
+      expect(body.use_daily_list).toBeUndefined();
+    });
+
+    it('a LIST start names the items the server left out (skipped)', async () => {
+      vi.mocked(api.startCount).mockResolvedValue({ ...COUNTING, id: 'cnt-9', count_number: 'CNT-000009', skipped: [{ item_id: CHICKEN.id, item_name: 'Chicken' }] });
+      renderList(COUNTER, '/stock/counts/new');
+      await userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Location' }), MAIN.id);
+      await screen.findByRole('option', { name: 'Location ki roz wali list (1)' });
+      await userEvent.click(screen.getByRole('button', { name: 'Ginti shuru karein' }));
+      expect(await screen.findByText('CNT-000009 shuru ho gayi; 1 item list se nahi aaye')).toBeInTheDocument();
+      expect(screen.getByText(/Chicken: yahan stock record nahi/)).toBeInTheDocument();
+    });
+
+    it('"Saare items" sends neither item_ids nor use_daily_list (scope ALL)', async () => {
+      vi.mocked(api.startCount).mockResolvedValue(COUNTING);
+      renderList(COUNTER, '/stock/counts/new');
+      await userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Location' }), MAIN.id);
+      await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Items' }), 'ALL');
+      await userEvent.click(screen.getByRole('button', { name: 'Ginti shuru karein' }));
+      expect(api.startCount).toHaveBeenCalledWith({ location_id: MAIN.id, count_type: 'DAILY', business_date: expect.any(String) });
+    });
+
+    it('DAILY_COUNT_EXISTS names the day\'s count and links to it', async () => {
+      vi.mocked(api.startCount).mockRejectedValue(new ApiError(409, 'DAILY_COUNT_EXISTS', 'exists', undefined, { error: 'DAILY_COUNT_EXISTS', details: { count_id: 'cnt-58', count_number: 'CNT-000058' } }));
+      renderList(COUNTER, '/stock/counts/new');
+      await userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Location' }), MAIN.id);
+      await userEvent.click(screen.getByRole('button', { name: 'Ginti shuru karein' }));
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent('"Roz ki" ginti pehle se hai (CNT-000058)');
+      expect(within(alert).getByRole('link', { name: 'CNT-000058 kholein' })).toHaveAttribute('href', '/stock/counts/cnt-58');
+    });
+
+    it('an empty daily list: "Saare items" is chosen for you; choosing the list anyway stops before the server', async () => {
+      vi.mocked(api.getDailyList).mockResolvedValue([]);
+      renderList(COUNTER, '/stock/counts/new');
+      await userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Location' }), MAIN.id);
+      expect(await screen.findByRole('option', { name: 'Location ki roz wali list (khali)' })).toBeInTheDocument();
+      expect(screen.getByRole('combobox', { name: 'Items' })).toHaveValue('ALL');
+      await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Items' }), 'LIST');
+      await userEvent.click(screen.getByRole('button', { name: 'Ginti shuru karein' }));
+      expect(await screen.findByText(/roz wali list khali hai/)).toBeInTheDocument();
+      expect(api.startCount).not.toHaveBeenCalled();
+    });
+
+    it('COUNT_DATE_NOT_ALLOWED is said in plain words', async () => {
+      vi.mocked(api.startCount).mockRejectedValue(new ApiError(400, 'COUNT_DATE_NOT_ALLOWED', 'not allowed'));
+      renderList(COUNTER, '/stock/counts/new');
+      await userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Location' }), MAIN.id);
+      await userEvent.click(screen.getByRole('button', { name: 'Ginti shuru karein' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent('dopahar 12 baje tak kal ki');
+    });
+
+    it('a Kitchen login is offered only its kitchen and its freezers', async () => {
+      const lowerFreezer = location('loc-lf-a', 'Lower Freezer A', 'FREEZER', LOWER.id);
+      vi.mocked(stockApi.listLocations).mockResolvedValue([...LOCATIONS, lowerFreezer]);
+      renderList(COUNTER, '/stock/counts/new', 'KITCHEN');
+      const select = await screen.findByRole('combobox', { name: 'Location' });
+      await waitFor(() => expect(within(select).getAllByRole('option').length).toBeGreaterThan(1));
+      const offered = within(select).getAllByRole('option').map(option => option.textContent).filter(text => text !== 'Location chunein');
+      expect(offered).toEqual(['Lower Kitchen', 'Lower Freezer A · Lower Kitchen']);
+    });
+
+    it('needs count.enter', () => {
+      renderList(['item.view', 'location.view', 'count.view'], '/stock/counts/new');
+      expect(screen.getByText("You don't have access to Nayi ginti")).toBeInTheDocument();
+    });
+  });
+
+  describe('count sheet (counter view)', () => {
+    it('shows item, unit and counted quantity but never a book figure or Rs; saves a line when leaving the field', async () => {
       vi.mocked(api.getCount).mockResolvedValue(COUNTING);
       vi.mocked(api.saveCountEntries).mockResolvedValue({
         ...COUNTING, lines: [COUNTING.lines[0]!, { ...COUNTING.lines[1]!, counted_quantity: '12.500000', counted_by_name: 'Asad Ali', counted_at: T }],
       });
       renderCount(COUNTER);
-      const sheet = await screen.findByRole('region', { name: 'Count sheet' });
-      expect(sheet).toHaveTextContent('1 of 2 lines counted');
-      expect(sheet).not.toHaveTextContent(HIDDEN_TEXT);
-      expect(screen.queryByRole('button', { name: 'Finalise' })).not.toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: 'Cancel count' })).not.toBeInTheDocument();
-      const input = screen.getByRole('textbox', { name: 'Counted Chicken' });
+      expect(await screen.findByRole('heading', { name: 'CNT-000007: Main Store, 10 Dec (Roz ki)' })).toBeInTheDocument();
+      const sheet = screen.getByRole('region', { name: 'Ginti' });
+      expect(sheet).toHaveTextContent('2 mein se 1 likhe gaye');
+      expect(screen.getByRole('table', { name: 'Ginti lines' })).not.toHaveTextContent(HIDDEN_TEXT);
+      expect(screen.queryByRole('button', { name: 'Post karein' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Ginti radd karein' })).not.toBeInTheDocument();
+      const input = screen.getByRole('textbox', { name: 'Gini hui miqdar Chicken' });
       await userEvent.type(input, '12.5');
       await userEvent.tab();
       await waitFor(() => expect(api.saveCountEntries).toHaveBeenCalledWith('cnt-1', [{ line_id: 'l-chicken', counted_quantity: '12.5' }]));
-      expect(await screen.findByText('2 of 2')).toBeInTheDocument();
+      expect(await screen.findByText('2 mein se 2')).toBeInTheDocument();
     });
 
     it('refuses a negative or malformed quantity without calling the server', async () => {
       vi.mocked(api.getCount).mockResolvedValue(COUNTING);
       renderCount(COUNTER);
-      await userEvent.type(await screen.findByRole('textbox', { name: 'Counted Chicken' }), '-3');
+      await userEvent.type(await screen.findByRole('textbox', { name: 'Gini hui miqdar Chicken' }), '-3');
       await userEvent.tab();
-      expect(await screen.findByText('Enter 0 or more, with at most 6 decimals.')).toBeInTheDocument();
+      expect(await screen.findByText('0 ya zyada likhein, zyada se zyada 6 decimal.')).toBeInTheDocument();
       expect(api.saveCountEntries).not.toHaveBeenCalled();
     });
 
-    it('submit: COUNT_INCOMPLETE shows the message and filters to the lines not counted yet', async () => {
+    it('"Jama karein": COUNT_INCOMPLETE shows the message and filters to the lines not written yet', async () => {
       vi.mocked(api.getCount).mockResolvedValue(COUNTING);
       vi.mocked(api.submitCount).mockRejectedValue(new ApiError(400, 'COUNT_INCOMPLETE', '1 line(s) have no counted quantity yet'));
       renderCount(COUNTER);
-      await userEvent.click(await screen.findByRole('button', { name: 'Submit for review' }));
+      await userEvent.click(await screen.findByRole('button', { name: 'Jama karein' }));
       expect(await screen.findByText(/Every line needs a counted quantity/)).toBeInTheDocument();
       expect(screen.queryByTestId('sheet-line-l-rice')).not.toBeInTheDocument();
       expect(screen.getByTestId('sheet-line-l-chicken')).toBeInTheDocument();
     });
 
+    it('the sheet warns about transfers still on the way to the location', async () => {
+      vi.mocked(api.getCount).mockResolvedValue(COUNTING);
+      vi.mocked(api.listPendingTransfersIn).mockResolvedValue([{ id: 't-9', transfer_number: 'TR-000311', from_location_name: 'Second Store', created_at: T }]);
+      renderCount(COUNTER);
+      expect(await screen.findByRole('status')).toHaveTextContent('1 transfer abhi raaste mein hai (TR-000311)');
+    });
+
     it('submitted: the counter sees a read-only sheet and a waiting note', async () => {
       vi.mocked(api.getCount).mockResolvedValue(count('SUBMITTED', [line('l-rice', 1, RICE, '48.000000')], { submitted_at: T }));
       renderCount(COUNTER);
-      expect(await screen.findByText(/A Manager or Owner will review it/)).toBeInTheDocument();
-      expect(screen.queryByRole('textbox', { name: 'Counted Basmati Rice' })).not.toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: 'Submit for review' })).not.toBeInTheDocument();
+      expect(await screen.findByText(/Owner ya Manager dekh kar post karenge/)).toBeInTheDocument();
+      expect(screen.queryByRole('textbox', { name: 'Gini hui miqdar Basmati Rice' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Jama karein' })).not.toBeInTheDocument();
     });
 
-    it('sent back for recount: banner with the reason; the chosen lines are highlighted and empty', async () => {
+    it('sent back for recount: banner with the reason; the chosen lines are marked and empty', async () => {
       vi.mocked(api.getCount).mockResolvedValue(count('COUNTING', [
         line('l-rice', 1, RICE, null, { to_recount: true }), line('l-chicken', 2, CHICKEN, '12.000000'),
-      ], { round: 2, recount_reason: 'Count the rice bags again' }));
+      ], { round: 2, recount_reason: 'Rice ki bori dobara ginein' }));
       renderCount(COUNTER);
-      expect(await screen.findByRole('status')).toHaveTextContent('Sent back for recount: Count the rice bags again');
-      expect(within(screen.getByTestId('sheet-line-l-rice')).getByText('Count again')).toBeInTheDocument();
-      expect(within(screen.getByTestId('sheet-line-l-chicken')).queryByText('Count again')).not.toBeInTheDocument();
-      expect(screen.getByRole('textbox', { name: 'Counted Basmati Rice' })).toHaveValue('');
+      expect(await screen.findByText(/Dobara ginti ke liye wapas aayi:/)).toBeInTheDocument();
+      expect(screen.getByText(/Rice ki bori dobara ginein/)).toBeInTheDocument();
+      expect(within(screen.getByTestId('sheet-line-l-rice')).getByText('Dobara ginein')).toBeInTheDocument();
+      expect(within(screen.getByTestId('sheet-line-l-chicken')).queryByText('Dobara ginein')).not.toBeInTheDocument();
+      expect(screen.getByRole('textbox', { name: 'Gini hui miqdar Basmati Rice' })).toHaveValue('');
     });
 
-    it('a viewer (count.view only) sees the sheet read-only', async () => {
-      vi.mocked(api.getCount).mockResolvedValue(COUNTING);
+    it('a viewer (count.view only) sees the sheet read-only; an old count says "Purani ginti"', async () => {
+      vi.mocked(api.getCount).mockResolvedValue({ ...COUNTING, count_type: null, business_date: null });
       renderCount(['item.view', 'location.view', 'count.view']);
-      expect(await screen.findByRole('region', { name: 'Count sheet' })).toBeInTheDocument();
-      expect(screen.queryByRole('textbox', { name: 'Counted Chicken' })).not.toBeInTheDocument();
+      expect(await screen.findByRole('region', { name: 'Ginti' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'CNT-000007: Main Store, 10 Dec' })).toBeInTheDocument();
+      expect(screen.getByText(/Purani ginti/)).toBeInTheDocument();
+      expect(screen.queryByRole('textbox', { name: 'Gini hui miqdar Chicken' })).not.toBeInTheDocument();
     });
 
     it('a count of another branch / kitchen shows not found', async () => {
       vi.mocked(api.getCount).mockRejectedValue(new ApiError(404, 'COUNT_NOT_FOUND', 'Stock count not found'));
       renderCount(COUNTER);
-      expect(await screen.findByText('Count not found')).toBeInTheDocument();
-    });
-  });
-
-  describe('review (Manager, finaliser view)', () => {
-    it('shows book at count, moved since count, book now, difference and balance after; nothing is ticked for recount', async () => {
-      vi.mocked(api.getCount).mockResolvedValue(SUBMITTED);
-      renderCount(FINALISER);
-      const rice = await screen.findByTestId('review-line-l-rice');
-      expect(rice).toHaveTextContent('48');
-      expect(rice).toHaveTextContent('50');
-      expect(rice).toHaveTextContent('−10');
-      expect(rice).toHaveTextContent('40');
-      expect(rice).toHaveTextContent('−2');
-      expect(rice).toHaveTextContent('38');
-      expect(within(screen.getByTestId('review-line-l-chicken')).getByText('Transfer waiting')).toBeInTheDocument();
-      for (const box of screen.getAllByRole('checkbox', { name: /again$/ })) expect(box).not.toBeChecked();
-      expect(screen.getByRole('button', { name: 'Send back for recount' })).toBeDisabled();
-    });
-
-    it('moved since count opens the list of movements entered after the line was counted', async () => {
-      vi.mocked(api.getCount).mockResolvedValue(SUBMITTED);
-      vi.mocked(api.listMovementsSinceCount).mockResolvedValue([
-        { id: 'm-1', movement_type: 'TRANSFER_OUT', quantity_delta: '-10.000000', reason: null, created_at: T, document_type: 'TRANSFER', document_number: 'TRF-000312' },
-      ]);
-      renderCount(FINALISER);
-      await userEvent.click(await screen.findByRole('button', { name: 'Movements of Basmati Rice since count' }));
-      const dialog = await screen.findByRole('dialog', { name: /Moved since count/ });
-      expect(await within(dialog).findByText('Transfer TRF-000312')).toBeInTheDocument();
-      expect(api.listMovementsSinceCount).toHaveBeenCalledWith('cnt-1', 'l-rice');
-    });
-
-    it('send back: the finaliser ticks lines and gives a reason', async () => {
-      vi.mocked(api.getCount).mockResolvedValue(SUBMITTED);
-      vi.mocked(api.sendBackCount).mockResolvedValue(count('COUNTING', [line('l-rice', 1, RICE, null, { to_recount: true })], { round: 2, recount_reason: 'Again' }));
-      renderCount(FINALISER);
-      await userEvent.click(await screen.findByRole('checkbox', { name: 'Count Basmati Rice again' }));
-      await userEvent.click(screen.getByRole('button', { name: 'Send back for recount (1)' }));
-      const dialog = await screen.findByRole('dialog', { name: /back for recount/ });
-      expect(dialog).toHaveTextContent('Do not write quantities here');
-      await userEvent.click(within(dialog).getByRole('button', { name: 'Send back' }));
-      expect(await within(dialog).findByText('A reason is required.')).toBeInTheDocument();
-      await userEvent.type(within(dialog).getByRole('textbox', { name: 'Reason (required)' }), 'Count the rice again');
-      await userEvent.click(within(dialog).getByRole('button', { name: 'Send back' }));
-      expect(api.sendBackCount).toHaveBeenCalledWith('cnt-1', 'Count the rice again', ['l-rice']);
-    });
-
-    it('finalise sends the reviewed round; COUNT_ADJUSTMENT_NEGATIVE is shown with the lines to recount', async () => {
-      vi.mocked(api.getCount).mockResolvedValue(SUBMITTED);
-      vi.mocked(api.finaliseCount).mockRejectedValue(new ApiError(409, 'COUNT_ADJUSTMENT_NEGATIVE',
-        'The adjustment would take the balance below zero for: Basmati Rice; send these lines back for recount', undefined,
-        { lines: [{ line_id: 'l-rice', item_name: 'Basmati Rice', book_now: '2.000000', difference_quantity: '-5.000000' }] }));
-      renderCount(FINALISER);
-      await userEvent.click(await screen.findByRole('button', { name: 'Finalise' }));
-      const dialog = await screen.findByRole('dialog', { name: 'Finalise CNT-000007?' });
-      expect(dialog).toHaveTextContent('1 adjustment will be written at Main Store, each with the reason “Stock count CNT-000007”');
-      await userEvent.click(within(dialog).getByRole('button', { name: 'Finalise' }));
-      expect(api.finaliseCount).toHaveBeenCalledWith('cnt-1', 1, undefined);
-      const alert = await screen.findByRole('alert');
-      expect(alert).toHaveTextContent('below zero');
-      expect(alert).toHaveTextContent('Basmati Rice — book now 2, difference −5');
-    });
-
-    it('PENDING_TRANSFERS_TO_LOCATION names the transfers to receive first', async () => {
-      vi.mocked(api.getCount).mockResolvedValue(SUBMITTED);
-      vi.mocked(api.finaliseCount).mockRejectedValue(new ApiError(409, 'PENDING_TRANSFERS_TO_LOCATION',
-        'Stock sent to this location is still waiting to be received (TRF-000311); receive it first', undefined,
-        { lines: [{ line_id: 'l-chicken', item_name: 'Chicken', transfer_numbers: ['TRF-000311'] }] }));
-      renderCount(FINALISER);
-      await userEvent.click(await screen.findByRole('button', { name: 'Finalise' }));
-      await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Finalise' }));
-      expect(await screen.findByRole('alert')).toHaveTextContent('Chicken — waiting: TRF-000311');
-    });
-
-    it('Q-046: 403 APPROVAL_ITEM_KITCHEN_OWNER_MANAGER_ONLY shows the rule and the items, not "no permission"', async () => {
-      vi.mocked(api.getCount).mockResolvedValue(SUBMITTED);
-      vi.mocked(api.finaliseCount).mockRejectedValue(new ApiError(403, 'APPROVAL_ITEM_KITCHEN_OWNER_MANAGER_ONLY',
-        'Only an Owner or Manager can add stock of an item that needs approval at a kitchen or a kitchen freezer: Chicken', undefined,
-        { lines: [{ line_id: 'l-chicken', item_id: 'i-chicken', item_name: 'Chicken' }] }));
-      renderCount(FINALISER);
-      await userEvent.click(await screen.findByRole('button', { name: 'Finalise' }));
-      await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Finalise' }));
-      const alert = await screen.findByRole('alert');
-      expect(alert).toHaveTextContent('Only an Owner or Manager can add stock of an item that needs approval at a kitchen or a kitchen freezer: Chicken. (403 · APPROVAL_ITEM_KITCHEN_OWNER_MANAGER_ONLY)');
-      expect(alert).not.toHaveTextContent(/don't have permission/i);
-    });
-
-    it('finalised: shows the result read-only (book at finalise, adjusted lines), no actions', async () => {
-      vi.mocked(api.getCount).mockResolvedValue(count('FINALISED', [
-        { ...SUBMITTED.lines[0]!, result: { book_at_finalise: '40.000000', difference_quantity: '-2.000000', adjustment_movement_id: 'mv-1', created_at: T } },
-      ], { finalised_at: T, finalised_by: 'u-2', finalised_by_name: 'Bilal Khan' }));
-      renderCount(FINALISER);
-      const rice = await screen.findByTestId('review-line-l-rice');
-      expect(rice).toHaveTextContent('Adjusted');
-      expect(screen.getByRole('table', { name: 'Count review lines' })).toHaveTextContent('At finalise');
-      expect(screen.queryByRole('button', { name: 'Finalise' })).not.toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: 'Cancel count' })).not.toBeInTheDocument();
-      expect(screen.getByText(/finalised by Bilal Khan/)).toBeInTheDocument();
-    });
-
-    it('cancel count needs a reason', async () => {
-      vi.mocked(api.getCount).mockResolvedValue(SUBMITTED);
-      vi.mocked(api.cancelCount).mockResolvedValue(count('CANCELLED', SUBMITTED.lines, { status_reason: 'Wrong location' }));
-      renderCount(FINALISER);
-      await userEvent.click(await screen.findByRole('button', { name: 'Cancel count' }));
-      const dialog = await screen.findByRole('dialog', { name: 'Cancel CNT-000007?' });
-      await userEvent.type(within(dialog).getByRole('textbox', { name: 'Reason (required)' }), 'Wrong location');
-      await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel count' }));
-      expect(api.cancelCount).toHaveBeenCalledWith('cnt-1', 'Wrong location');
-      expect(await screen.findByText(/Cancelled — reason:/)).toBeInTheDocument();
+      expect(await screen.findByText('Ginti nahi mili')).toBeInTheDocument();
     });
   });
 });

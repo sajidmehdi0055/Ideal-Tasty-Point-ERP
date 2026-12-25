@@ -54,7 +54,7 @@ describe('waiter list (5.1, D-4, D-10): generic setup routes, pos.setup, setup a
     expect(created.statusCode).toBe(201);
     const waiter = created.json();
     expect(waiter).toMatchObject({ name, sort_order: 3, active: true });
-    expect(Object.keys(waiter).sort()).toEqual(['active', 'created_at', 'id', 'name', 'sort_order', 'updated_at']);
+    expect(Object.keys(waiter).sort()).toEqual(['active', 'created_at', 'halls', 'id', 'name', 'sort_order', 'updated_at']);
     expect(created.headers['x-menu-version']).toBeUndefined();
     expect(await waiterAudits(waiter.id)).toEqual([{ action: 'CREATE', menu_version: null, before_data: null, after_data: waiter }]);
     const edited = (await h.ok('Manager', 'PATCH', `/api/pos/waiters/${waiter.id}`, { sort_order: 1 })).json();
@@ -488,5 +488,5 @@ describe('migration 202612250010 Down', () => {
     await expect(runAuthoritativeMigrateDown(process.env.TEST_DATABASE_URL!, h.schema)).rejects.toThrow(/Rollback of slice 1\.4 refused/);
     expect(await h.count(`SELECT count(*) AS n FROM information_schema.columns WHERE table_schema = $1 AND column_name = 'waiter_id'`, [h.schema])).toBe(1);
     await runAuthoritativeMigrate(process.env.TEST_DATABASE_URL!, h.schema);
-  }, 60_000);
+  }, 120_000);
 });

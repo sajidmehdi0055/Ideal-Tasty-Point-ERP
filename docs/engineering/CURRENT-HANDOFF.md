@@ -1,8 +1,8 @@
-# Current Handoff — Cleanup after the health check — fast-forwarded to main 0bd7bd0
+# Current Handoff — Joint merge of thirteen slices (4.5, 4.6, 4.7, 6.3, 6.5, 7.4, 8.2, 8.3, 9.1, 9.2, 9.3, 10.1, DASH-1) — fast-forwarded to main 6ca5c20
 
 ## Project status at a glance (read this first — no need to read old chats)
 
-_Updated by the Master after every merge. Last update: 2026-12-24 (cleanup after the health check, 0bd7bd0)._
+_Updated by the Master after every merge. Last update: 2026-12-25 (joint merge of thirteen slices, 6ca5c20)._
 
 **On main (done, pushed to GitHub):**
 - Platform: users, login, roles, per-user permissions; notifications (in-app + phone push); data import; demo data; local-server install scripts; nightly backup + restore test; laptop test copy (`deploy/laptop-test`, `Run-Laptop-Test.cmd` on the owner's laptop).
@@ -75,6 +75,7 @@ _Updated by the Master after every merge. Last update: 2026-12-24 (cleanup after
 - **Mahir slice 4.4 Part C repeating order** (fb8b740, 2026-12-24; owner answer PKQ-161): a saved repeating order per supplier makes a draft PO on its days; nothing goes to the supplier by itself; confirm through the existing PO dialog and permission; migration 202612310420; no new permission code. With it slice 4.4 is complete.
 - **Mahir slice 6.7 purchase reports** (6025a58, 2026-12-24; owner night instruction PKQ-170): purchases by bill, item, supplier and date and product-wise summaries of the document lists; read-only, no migration, no new permission; no payments shown (they belong to the supplier ledger). Also records the 6.5 food-cost questions as PKQ-182..185 (OPEN, DEFAULTs).
 - **Cleanup after the health check** (0bd7bd0, 2026-12-24; owner "ha kro", PKQ-195): one shared helper each for money text, CSV sending, dates and the report range; exact recipe cost; supplier-ledger texts refuse hidden characters; the bills list no longer shows a bounced receiving cheque as paid; unused exports removed; two slow migration tests get more time. No feature, migration, dependency or permission change.
+- **Joint merge of thirteen slices** (6ca5c20, 2026-12-25; owner "han kr do", PKQ-197; PKQ-202 CONFIRMED): **4.5** issuance (station stock categories, "Abhi bhejna hai", "Department ka stock", "Mera stock" on station screens; migration 202612310430) · **6.3** daily stock movement with the day-end snapshot (PERF-3; 0440; `npm run stock:snapshot`) · **4.6** stock adjustment documents with reasons and approval (0450; `stock.adjust.request`, `stock.adjust.reason.manage`) · **7.4 part 1** rare identity deadlocks removed · **8.2** sale report and bill wise · **8.3** item, category and department sale · **10.1** accounting ledger core, new module `accounts` (0500; six codes `accounts.*`; ADR-0027 proposed) · **9.1** complaints and reviews (0600) · **9.3** rider hub (display only) · **9.2** halls, floor and bookings (0610) · **4.7** closing inventory and reconciliation (0620; `count.reason.manage`; Kitchen gets `count.view` / `count.enter`) · **6.5** food cost and margin with a target % per department (0630) · **DASH-1** owner dashboard (0650; `dashboard.view`, `dashboard.supplier.view`). Phase 4 (4.4 to 4.7) is complete. **No migration was run on a real-data database.**
 
 **Built, in final review / waiting to merge:** nothing.
 
@@ -99,8 +100,33 @@ _Updated by the Master after every merge. Last update: 2026-12-24 (cleanup after
 
 ---
 
+## Joint merge of thirteen slices — fast-forwarded to main 6ca5c20
 
-## Cleanup after the health check — fast-forwarded to main 0bd7bd0
+Date: 2026-12-25. Authority: owner in the Master chat, 2026-12-25 09:54 PKT, "han kr do" to "Kya PKQ-202 par haan hai, aur in 13 hisson ko main mein le kar GitHub par push kar doon?" (PKQ-197; PKQ-202 CONFIRMED). The Master joined the pushed, already reviewed branches on `integration/2026-12-25-batch` from main 5cf95f1 in this order (heads as pushed by their chats): 4.5 cdbfa4fa, 6.3 f3b21564, 4.6 3a776fc9, 7.4 ba4fd250, 8.2 3617de21, 8.3 e8d286e6, 10.1 6901ace6, 9.1 f8240069, 9.3 b404f0f8, 9.2 14fb5b2e, 4.7 060afe48, 6.5 e9c34338, DASH-1 f070e6e6. Main had not moved: fast-forward to 6ca5c20e.
+
+## What
+
+- Each slice's own record is in its contract under `docs/engineering/` (mahir-4.5, 4.6, 4.7, 6.3, 6.5, 8.2, 8.3, 9.1, 9.2, 9.3, 10.1, dash-1). Upgrade steps per slice: `backend/README.md`.
+- Conflicts were in the shared lists (permission catalog and its tests, `runtime-grants.sql`, migration-list tests, OWNER-QUESTIONS.md, routes, navigation tests, generated reference docs) and in four code files joined by hand: `frontend/src/features/pos/reports/sales-parts.tsx` (`useDayRange` takes a period, days or options; `Sheet` keeps `isSubtotal` and `isSelected`), `frontend/src/design-system/components/SummaryTiles.tsx` (`columns` 5 and `phonePairs`), `backend/src/pos/domain/sales-report.ts` (`range` with `maxDays`; 31 days for every sales report, 92 only for the rider hub), `backend/src/identity/domain/permissions.ts` (`MANAGER_NOT_STARTING_CODES` = the three `accounts.*` codes and `dashboard.supplier.view`).
+- Commits by the Master on top of the merges: reference docs regenerated; OWNER-QUESTIONS rows PKQ-194 to PKQ-197, PKQ-202 CONFIRMED, stale duplicate rows PKQ-182 to 185 removed; test corrections only (no application code): migration tests of 6.3, 9.1, 9.2 and 10.1 no longer assume their migration is the newest; the 7.1 upgrade test leaves out codes that later migrations seed and checks the rights right after its own step; role_permission counts in the POS-3 / POS-4 Down tests are 2 higher, because the Down of 202612310620 (4.7) keeps Kitchen's `count.view` / `count.enter` rows as its contract says; the 4.5 constraint lookup is limited to its own schema.
+
+## Verification and review
+
+- Every slice was reviewed on its own head by its chat (money and stock slices by two reviewers; see the contracts); none had a full-suite run on its final head.
+- Join, independent Security / Review on e127cee0: PASS WITH NOTES, no BLOCKER / MAJOR (two MINOR in OWNER-QUESTIONS.md, fixed in f0556924 and re-checked FIXED): permissions and seeds agree for every role, grants and routes present once and unchanged, migrations byte-identical to their branches, module boundaries kept, no secret, no dependency change, no governance file touched.
+- Independent QA on f0556924: FAIL (10 integration tests in 7 files, all test defects from joining; unit and frontend green) → test corrections 6ca5c20e → combined re-check on exactly 6ca5c20e: **PASS WITH NOTES**, no BLOCKER / MAJOR / MINOR open. On 6ca5c20e: backend typecheck, lint; unit 102 files / 1728 passed; integration 129 files, 1629 passed, 0 failed, 1 skipped (`mahir-6.3-speed-postgres`, opt-in), no rerun needed; frontend 204 files / 2551 passed; 80 migrations apply in order on an empty database, `migrate:check` clean, `db:reference` up to date. On f0556924 (no later change to these): backend build, frontend typecheck, lint, build. Node 24.22, PostgreSQL 16.15 (not 17). Reviewers are Claude (same provider as the implementers). The server restarted once during the re-check; the frontend run was repeated in full.
+- No screenshot check was made at the join (each slice's reviewer made its own); the two hand-joined screen parts were checked by comparing class lists and callers with both parent branches.
+
+## Notes / later
+
+- **Owner, after an install or upgrade:** new codes are not given to custom roles by themselves: tick them (`complaint.*`, `review.*`, `booking.*`, `stock.adjust.request`, `accounts.*`, `dashboard.*`). Dine-in orders carry no customer. A walk-in on a booked table is warned, not stopped.
+- **Before a real install:** PKQ-209 OPEN (revoke TEMPORARY for the runtime role in the store installer and pin `search_path` on older count functions; the same hardening is noted for `inventory_actor_role` of 6.5). README "Upgrading to 6.3": migrate, runtime-grants, `stock:snapshot build`. The 6.3 migration on real data is not approved yet.
+- QA notes left open: the 10.1 re-run check compares less than before (it could use `up <MIGRATION>` as the 6.3 test does); in the 9.1 / 9.2 / 6.3 migration tests Down no longer runs with the runtime grants in place; the POS-3 / POS-4 Down tests assert counts, not row names; two 6.3 tests must not run between 00:00 and 00:10 PKT; older tests leave schemas behind in the test database.
+- Open with DEFAULTs built: PKQ-211 to 214 (6.5), PKQ-250 (10.1), the two smaller points of PKQ-202, the approval chips default of PKQ-283. Speed: the 12-month sale report takes about 0.9 to 1.3 s and several dashboards opened together exceed 0.2 s (ADR-0021).
+- Follow-ups from the slices: `frontend/src/features/accounts` imports form parts from other features (move to shared); MODULE-BOUNDARIES still says "Q-12 … (a)"; ADR-0027 is proposed, not accepted; the 4.6 contract still calls PKQ-202 open; dashboard live events are missing for shift open / close, cash in / out, credit collection and supplier entries; `ItemLevelsLive.test.tsx` is flaky; nested batch unit cost still uses floating point.
+- Not on main: 9.4 customer groups and levels (reviewed, e8f5faba, migration 0660, not pushed by its chat). Unchecked note of the 10.1 Architect: a rider order cancelled after its business day closed seems to be taken off no day report.
+
+## Previous handoff — Cleanup after the health check — fast-forwarded to main 0bd7bd0
 
 Date: 2026-12-24. Chat "Safai", branch `fix/health-check-cleanup`, head 0bd7bd0c = main 1793aa5 (6.7) merged in; pushed by the chat with the owner's OK. Main had not moved since the final re-check: fast-forward. Authority: owner "ha kro" (Master chat, 2026-12-24 21:12) to the proposed cleanup, PKQ-195 (row still to be written in OWNER-QUESTIONS.md); merge on his "safai chat ny kaha ha k kam mokmal ha merge kr do" (23:16).
 
@@ -116,19 +142,3 @@ Date: 2026-12-24. Chat "Safai", branch `fix/health-check-cleanup`, head 0bd7bd0c
 
 - `purchase-demand.ts` and `purchase-return.ts` notes / reasons still accept hidden characters. Nested batch unit cost still uses floating point (needs a rounding decision). `ItemLevelsLive.test.tsx` is flaky.
 - Pushed and waiting: 7.4 part 1 (ba4fd250), 9.1 (f8240069). The Master stacks them with 4.5, 8.2, 4.6 and 10.1 when those are pushed and runs the full suites once. Owner instructions PKQ-194..196 are recorded in OWNER-QUESTIONS.md on that branch.
-
-## Previous handoff — Mahir slice 6.7 purchase reports — fast-forwarded to main 6025a58
-
-Date: 2026-12-24. Chat "6", branch `feat/mahir-6.7-purchase-reports` (head 950ff980 pushed by chat 6); main 601117a (4.4 Part C) merged in by the Master at 6025a58b (no text conflicts) and pushed. Authority: ERP-ROADMAP 4a Phase 6; PKQ-170 (merge and push 6.7 after review without asking); owner "han push kr do jo kam ho gya ha woh push kr do" (2026-12-24 21:24).
-
-## What
-
-- Contract `docs/engineering/mahir-6.7-purchase-reports-contract.md`. Display-only; 24 files.
-
-## Verification and review
-
-- Chat 6: combined review PASS WITH NOTES on f6b3702, fixed; PASS with full suites on 950ff980. Merge head 6025a58: combined QA + Security re-check limited to the merge, full suites: backend unit 1608, integration 1369 (run alone, no timeouts), frontend 2255; typecheck, lint, build clean; no dev-identity in dist; db:reference --check clean; test declarations add up; a repeating-order draft PO does not count as a purchase (the report reads only goods receipts and purchase returns; by code reading). PASS, no findings. Reviewers are Claude (same provider); PostgreSQL 16, not 17.
-
-## Notes / later
-
-- Next in the queue (Project doc `claude/MERGE-QUEUE-AND-NEXT-SLICES.md`): 4.5 issuance (migration 0430), health-check cleanup, 7.4, 4.6, 10.1, 9.1; 6.3 held by the owner. Owner instructions of 2026-12-24 still to be recorded in OWNER-QUESTIONS.md as PKQ-194..196 (Master).

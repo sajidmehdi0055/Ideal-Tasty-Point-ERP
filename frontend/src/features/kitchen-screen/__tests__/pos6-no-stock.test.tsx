@@ -56,7 +56,8 @@ describe('Kitchen screen after POS-6 (F-6)', () => {
     act(() => streams[0]!.push(helloFrame()));
     await screen.findByRole('region', { name: 'Open tickets' });
     await userEvent.click(screen.getByRole('button', { name: /Tap to start/ }));
-    expect(document.body.textContent).not.toMatch(STOCK_TEXT);
+    // Mahir 4.5: the header has a "Mera stock" tab; the Orders tab itself shows no stock text.
+    expect(screen.getByRole('main').textContent).not.toMatch(STOCK_TEXT);
 
     await userEvent.click(screen.getByRole('button', { name: 'Prepared: Token 23' }));
     await waitFor(() => expect(within(screen.getByRole('region', { name: 'Ready tickets' })).getByText('Token 23').closest('li')).toHaveAttribute('data-pending', 'false'));
@@ -66,9 +67,11 @@ describe('Kitchen screen after POS-6 (F-6)', () => {
         fields: { item_id: 'item-cheese', location_id: 'loc-pizza', quantity: '-0.300000', ledger_seq: '50' },
       }),
     );
-    expect(document.body.textContent).not.toMatch(STOCK_TEXT);
+    // Mahir 4.5: the header has a "Mera stock" tab; the Orders tab itself shows no stock text.
+    expect(screen.getByRole('main').textContent).not.toMatch(STOCK_TEXT);
     // The station asks for nothing about stock.
     expect(calls('GET', '/api/inventory/stock/balances')).toHaveLength(0);
     expect(calls('GET', '/api/stock/negative-balances')).toHaveLength(0);
+    expect(calls('GET', '/api/inventory/station-stock')).toHaveLength(0);
   });
 });

@@ -19,6 +19,9 @@ const connectionString = process.env.TEST_DATABASE_URL!;
 if (!connectionString) throw new Error('TEST_DATABASE_URL is required for real PostgreSQL integration tests');
 const MIGRATION = '202612310410_identity_custom_roles';
 const EARLIER = readdirSync(resolve('migrations')).filter(name => name.endsWith('.sql') && name < MIGRATION).sort();
+/** Codes that later migrations add to the built-in roles (Mahir 9.1, 9.2; DASH-1; Mahir 10.1: accounts.*): not part of what 7.1 must keep. */
+const LATER_CODES = new Set(['complaint.view', 'complaint.manage', 'review.view', 'review.manage', 'booking.view', 'booking.manage', 'dashboard.view', 'dashboard.supplier.view']);
+const isLater = (code: string) => code.startsWith('accounts.') || LATER_CODES.has(code);
 const ROLES: Role[] = ['OWNER', 'MANAGER', 'STORE_KEEPER', 'KITCHEN', 'CASHIER', 'ACCOUNTANT', 'STATION', 'PURCHASER'];
 
 describe('upgrade to custom roles, re-run and Down (real PostgreSQL)', () => {
@@ -94,6 +97,8 @@ describe('upgrade to custom roles, re-run and Down (real PostgreSQL)', () => {
 
     await runAuthoritativeMigrate(connectionString, schema, '1');
     expect(await userRows()).toEqual(people);
+    // Right after this upgrade alone, before any later slice's seed: the stored rights are exactly the old ones.
+    expect(await oldRights()).toEqual(rights);
     expect((await admin.query('SELECT count(*)::int AS n FROM app_user WHERE custom_role_id IS NOT NULL')).rows).toEqual([{ n: 0 }]);
     // The new program, as the runtime role with the shipped grants.
     await runAuthoritativeMigrate(connectionString, schema);
@@ -105,9 +110,26 @@ describe('upgrade to custom roles, re-run and Down (real PostgreSQL)', () => {
       const now: Record<string, string[]> = {};
       for (const [id, r] of users) {
         const grants = await repository.findPermissionGrants({ id, role: r, custom_role_id: null });
-        now[id] = effectivePermissions(r, grants.rolePermissions, grants.overrides);
+        // Codes a later slice seeds are not this upgrade's (Mahir 9.1 complaint.* and review.*; Mahir 9.2 booking.*; Mahir 10.1, migration 202612310500: accounts.*).
+        now[id] = effectivePermissions(r, grants.rolePermissions, grants.overrides).filter(code => !isLater(code));
       }
-      expect(now).toEqual(rights);
+      // Mahir 4.6 (migration 202612310450, later than custom roles; contract 6, 8) seeds stock.adjust.request for Manager,
+      // Store Keeper and Kitchen. Apart from that one code nobody's rights changed, and the new program gives exactly what
+      // the old formula gives on the stored rows. Codes that later slices seed (isLater) are left out on both sides, as above.
+      const withoutLater = (all: Record<string, string[]>) =>
+        Object.fromEntries(Object.entries(all).map(([id, codes]) => [id, codes.filter(code => !isLater(code))]));
+      const withAdjustmentSeed = withoutLater(await oldRights());
+      // Mahir 4.7 (migration 202612310620, contract D-9, PKQ-206) seeds count.view and count.enter for Kitchen only.
+      const kitchenCount = ['count.view', 'count.enter'];
+      const apartFromIt = (all: Record<string, string[]>) =>
+        Object.fromEntries(Object.entries(all).map(([id, codes]) => [id, codes.filter(code =>
+          code !== 'stock.adjust.request' && !(users.get(id) === 'KITCHEN' && kitchenCount.includes(code)))]));
+      expect(apartFromIt(withAdjustmentSeed)).toEqual(apartFromIt(withoutLater(rights)));
+      const gained = [...users].filter(([id]) => withAdjustmentSeed[id]!.includes('stock.adjust.request') && !rights[id]!.includes('stock.adjust.request'));
+      expect([...new Set(gained.map(([, r]) => r))].sort()).toEqual(['KITCHEN', 'MANAGER', 'STORE_KEEPER']);
+      const gainedCount = [...users].filter(([id]) => kitchenCount.some(code => withAdjustmentSeed[id]!.includes(code) && !rights[id]!.includes(code)));
+      expect([...new Set(gainedCount.map(([, r]) => r))]).toEqual(['KITCHEN']);
+      expect(now).toEqual(withAdjustmentSeed);
     } finally {
       await runtime.end();
     }

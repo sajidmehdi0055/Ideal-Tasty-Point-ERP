@@ -18,12 +18,13 @@ export const SALES_REPORT_MAX_DAYS = 31;
 const DAY_MS = 86_400_000;
 const at = (date: string) => Date.parse(`${date}T00:00:00Z`);
 
-const range = <T extends z.ZodRawShape>(more: T) => z.object({ from: dateParam, to: dateParam, ...more }).strict()
+/** from and to (both required) + `more`; at most `maxDays` days (Mahir 9.3: the rider hub allows more). */
+export const range = <T extends z.ZodRawShape>(more: T, maxDays = SALES_REPORT_MAX_DAYS) => z.object({ from: dateParam, to: dateParam, ...more }).strict()
   .superRefine((value, ctx) => {
     const { from, to } = value as unknown as { from: string; to: string };
     if (from > to) ctx.addIssue({ code: 'custom', path: ['to'], message: 'to must not be before from' });
-    else if ((at(to) - at(from)) / DAY_MS >= SALES_REPORT_MAX_DAYS) {
-      ctx.addIssue({ code: 'custom', path: ['to'], message: `at most ${SALES_REPORT_MAX_DAYS} days` });
+    else if ((at(to) - at(from)) / DAY_MS >= maxDays) {
+      ctx.addIssue({ code: 'custom', path: ['to'], message: `at most ${maxDays} days` });
     }
   });
 export const zReportQuerySchema = range({ shift_id: idSchema.optional(), cashier_id: idSchema.optional() });
@@ -160,7 +161,7 @@ export interface RegisterRow extends ShiftBrief, CashParts {
 export interface RegistersReport {
   from: string; to: string; days: ReportDay[]; rows: RegisterRow[];
   /** Sums of the rows shown; counted and difference of the closed ones. */
-  totals: CashParts & { sale_cash: Money; sale_card: Money; sale_credit: Money; sale: Money; counted: Money; difference: Money };
+  totals: CashParts & { sale_cash: Money; sale_card: Money; sale_credit: Money; sale: Money; counted: Money | null; difference: Money | null };
   /** The range's shifts, for the counter and cashier filters. */
   shift_options: ShiftBrief[];
   /** The range's money that is in no shift, whatever the filters. */

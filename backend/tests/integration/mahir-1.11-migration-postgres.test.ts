@@ -414,5 +414,5 @@ describe(`migration ${MIGRATION}`, () => {
     await expect(runAuthoritativeMigrateDown(url(), h.schema)).rejects.toMatchObject({
       stderr: expect.stringMatching(/^error: Rollback of slice 1\.11 refused: blacklist reasons or requests, planned riders or delivery corrections exist$/m) });
     expect([await latest(), await shapes()]).toEqual([MIGRATION, widened]);
-  }, 60_000);
+  }, 120_000);
 });

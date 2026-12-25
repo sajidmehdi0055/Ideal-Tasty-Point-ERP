@@ -31,7 +31,7 @@ Additive edits: `runtime-grants.sql` (own block at the end), `app.ts`, `item-cos
 | D-12 | Both screens are read when opened and when a filter changes, and show the time of the figures; no live update, as the other stock reports (ticks and paper must not move under the hand). The Reorder list stays live | DEFAULT |
 | D-13 | **Kitchen notification:** when a kitchen's stock (D-1) of an item goes from at or above its alert level there to below it, the holders of `stock.level.alert` get "stock low", naming the kitchen, without any quantity. Once per crossing. Details: 4a | PKQ-219 (a), 4.1 D-11 |
 
-## 3. Storage: `202612310670_inventory_kitchen_levels.sql`
+## 3. Storage: `202612310680_inventory_kitchen_levels.sql`
 
 Number is final only at the merge. Additive; no existing row changes.
 
@@ -267,3 +267,5 @@ Reports (1 000 items, 7 locations, 3 kitchens, 2 001 kitchen levels, 50 000 PO l
 Inside the budget of section 8 (500 ms; 2.5 s).
 
 After the reviews of 02a6a4ab (QA and Security, both PASS WITH NOTES): the levels box no longer widens the item form on a phone; the paper's heading row is grey as in the design; the card "Khatam" says that an item is counted once per place (D-7); a test proves the paper follows "Miqdar". Left as they are: two people saving the same kitchen's levels at the same time (the last save wins, both in the history, as the store levels of 4.1); the very rare lost message (state stays right); a wrong kitchen level shows its error only beside the field; signatures directly under the table.
+
+Main 9d7c30fd (thirteen slices) merged in on 2026-12-25; the migration is now `202612310680` (0670 belongs to 7.4 part 2).

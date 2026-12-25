@@ -44,6 +44,7 @@ const REQUIRES: Readonly<Record<string, readonly string[]>> = {
   'supplier.payment.clear': ['supplier.payment.view'],
   'supplier.payment.reverse': ['supplier.payment.view'],
   'supplier.balance.total': ['supplier.payment.record'],
+  'dashboard.supplier.view': ['supplier.balance.view'],
   // Mahir 4.4 Part B (mahir-4.4b-price-list-contract.md 6).
   'supplier.price.view': ['purchase.view'],
   'supplier.price.manage': ['supplier.price.view'],
@@ -51,6 +52,8 @@ const REQUIRES: Readonly<Record<string, readonly string[]>> = {
   'stock.view': ['location.view', 'item.view'],
   'stock.opening': ['stock.view'],
   'stock.adjust': ['stock.view'],
+  'stock.adjust.request': ['item.view', 'location.view'],
+  'stock.adjust.reason.manage': ['stock.view'],
   'stock.negative.view': ['stock.view'],
   'transfer.view': ['location.view', 'item.view'],
   'transfer.send': ['transfer.view'],
@@ -66,6 +69,7 @@ const REQUIRES: Readonly<Record<string, readonly string[]>> = {
   'count.view': ['location.view', 'item.view'],
   'count.enter': ['count.view'],
   'count.finalise': ['count.view', 'stock.view'],
+  'count.reason.manage': ['count.view'],
   // Recipes and batch entry (RCP-1 / PRD-0, docs/engineering/rcp-1-prd-0-contract.md 4.1).
   'recipe.view': ['item.view'],
   'recipe.manage': ['recipe.view', 'pack_variant.view'],
@@ -82,6 +86,9 @@ const REQUIRES: Readonly<Record<string, readonly string[]>> = {
   'pos.order.create': ['menu.view', 'pos.order.view'],
   'pos.order.done': ['pos.order.view'],
   'pos.day.manage': ['pos.order.view'],
+  // Mahir 9.2 (mahir-9.2-halls-bookings-contract.md 6).
+  'booking.view': ['pos.order.view'],
+  'booking.manage': ['booking.view'],
   'menu.availability': ['menu.view'],
   'kds.ticket.ready': ['kds.ticket.view'],
   // POS-3 (docs/engineering/pos-3-contract.md 4.1).
@@ -113,6 +120,11 @@ const REQUIRES: Readonly<Record<string, readonly string[]>> = {
   // pos.report.view requires nothing since Mahir 4.4 (contract 6, PKQ-165): the Accountant sees the day report without the POS orders.
   'pos.writeoff.alert': ['pos.rider.view'],
   'pos.refund.cash_alert': ['pos.order.view'],
+  // Mahir 9.1 (mahir-9.1-complaints-reviews-contract.md 4).
+  'complaint.view': ['pos.order.view', 'customer.view'],
+  'complaint.manage': ['complaint.view'],
+  'review.view': ['pos.order.view', 'customer.view'],
+  'review.manage': ['review.view'],
 };
 
 export const PERMISSION_CATALOG: readonly PermissionDefinition[] = Object.freeze([
@@ -157,7 +169,10 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = Object.freeze
   p('Locations', 'location.deactivate', "Change a location's active status", true),
   p('Stock', 'stock.view', 'Balances and movements'),
   p('Stock', 'stock.opening', 'Enter opening stock'),
-  p('Stock', 'stock.adjust', 'Stock adjustments'),
+  p('Stock', 'stock.adjust', 'Stock adjustments (adjust at once and approve: works only for Owner and Manager logins; others write for approval)'),
+  // Mahir 4.6 (docs/engineering/mahir-4.6-adjustment-contract.md 6, PKQ-191 / PKQ-200): stock.adjust = adjust at once and approve / reject, only for Owner and Manager logins.
+  p('Stock', 'stock.adjust.request', 'Write a stock adjustment for approval; see the adjustment lists (a Kitchen login: its own kitchen)'),
+  p('Stock', 'stock.adjust.reason.manage', 'Set up the adjustment reasons', true),
   p('Stock', 'stock.negative.view', 'See items below zero'),
   // Mahir 4.1 (contract D-8, 5.6): as pos.rider.alert.
   p('Stock', 'stock.level.alert', "Get the 'stock low' notification"),
@@ -175,6 +190,8 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = Object.freeze
   p('Stock count', 'count.view', 'List and open stock counts (without book quantities)'),
   p('Stock count', 'count.enter', 'Start a count, enter counted quantities and submit'),
   p('Stock count', 'count.finalise', 'See book quantities and differences; finalise, send back for recount or cancel a count'),
+  // Mahir 4.7 (docs/engineering/mahir-4.7-closing-contract.md 6, PKQ-203): the reasons page "Farq ki wajahein" is Owner-only.
+  p('Stock count', 'count.reason.manage', 'Set up the count-difference reasons', true),
   // RCP-1 / PRD-0 (docs/engineering/rcp-1-prd-0-contract.md 4.1). recipe.approve is Owner-only (PKQ-26).
   p('Recipes', 'recipe.view', 'See menu recipes, their history and waiting changes'),
   p('Recipes', 'recipe.manage', "Enter and change menu recipes (after a recipe's first version, a change by anyone but an Owner waits for the Owner)"),
@@ -198,6 +215,9 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = Object.freeze
   p('POS orders', 'pos.day.manage', 'Start and close the business day'),
   // POS-4 (pos-4-contract.md 4.1): about the day, so right after pos.day.manage.
   p('POS orders', 'pos.day.close.override', 'Close the day while riders are still out (what they owe carries to the next day)'),
+  // Mahir 9.2 (contract 6, PKQ-236): Cashier, Manager and Owner.
+  p('Tables and bookings', 'booking.view', 'See the hall now and the bookings'),
+  p('Tables and bookings', 'booking.manage', 'Write, change, seat and cancel bookings'),
   // POS-3 (docs/engineering/pos-3-contract.md 4.1).
   p('POS payments', 'pos.shift.own', 'Open, see and close my own shift at a counter'),
   p('POS payments', 'pos.cash.inout', 'Cash in and cash out (with a reason) in my own shift'),
@@ -210,7 +230,12 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = Object.freeze
   p('Customers and credit', 'customer.view', 'Find customers; see their outstanding, limit and ledger'),
   p('Customers and credit', 'customer.credit.manage', 'Add and edit customers, credit allowed and limit, enter the opening balance, approve or remove a blacklist'),
   p('Customers and credit', 'customer.credit.collect', "Receive a credit customer's payment at the counter (into my own shift)"),
-  // POS-5 (docs/engineering/pos-5-contract.md 4.1): after "Customers and credit".
+  // Mahir 9.1 (contract 4, PKQ-193): Cashier, Manager and Owner; staff type reviews in.
+  p('Complaints and reviews', 'complaint.view', 'See customer complaints, with CSV'),
+  p('Complaints and reviews', 'complaint.manage', 'Write, assign, work on, close and reopen complaints'),
+  p('Complaints and reviews', 'review.view', 'See customer reviews, with CSV'),
+  p('Complaints and reviews', 'review.manage', 'Write customer reviews'),
+  // POS-5 (docs/engineering/pos-5-contract.md 4.1): after "Customers and credit" (since Mahir 9.1: after "Complaints and reviews").
   p('POS approvals', 'pos.discount.request', 'Ask for a discount on an unpaid order (an Owner or Manager approves)'),
   p('POS approvals', 'pos.discount.approve', 'Give a discount directly (with a reason) and approve or reject discount requests'),
   p('POS approvals', 'pos.cancel.request', 'Ask to cancel items or a whole order (an Owner or Manager approves)'),
@@ -232,6 +257,16 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = Object.freeze
   p('POS reports', 'pos.report.view', 'See and print the day-close report (sales, payments and cash, discounts / cancels / refunds, items, outstanding)'),
   p('Kitchen screens', 'kds.ticket.view', 'See department tickets (a department screen: only its own department)'),
   p('Kitchen screens', 'kds.ticket.ready', 'Mark tickets or lines Ready and take a Ready back'),
+  // Mahir 10.1 (mahir-10.1-ledger-core-contract.md 7; PKQ-192): the last two are Owner-only, never grantable.
+  p('Accounts', 'accounts.entry.record', 'Write an accounting entry (the Owner approves it) and ask for its reversal; see own entries'),
+  p('Accounts', 'accounts.ledger.view', 'See all accounting entries, the ledger and the trial balance, with CSV (they show sales, profit and stock value)'),
+  p('Accounts', 'accounts.chart.manage', 'Add, rename, renumber and switch off accounts'),
+  p('Accounts', 'accounts.period.lock', 'Add the next financial year and lock a finished month'),
+  p('Accounts', 'accounts.entry.approve', 'Approve or reject accounting entries', true),
+  p('Accounts', 'accounts.period.reopen', 'Set up the accounts and reopen a locked month', true),
+  // DASH-1 (docs/engineering/dash-1-contract.md 6; PKQ-280, PKQ-284): each part also needs the person's own view permission.
+  p('Dashboard', 'dashboard.view', 'See the dashboard (sales, cash, riders, approvals)'),
+  p('Dashboard', 'dashboard.supplier.view', 'See what is owed to suppliers on the dashboard'),
   p('Administration', 'users.manage', 'Users, password resets, permissions', true),
   p('Administration', 'data.import', 'Import master data and opening stock from CSV files', true),
 ].map(definition => Object.freeze({ ...definition, requires: Object.freeze([...definition.requires]) })));
@@ -254,6 +289,15 @@ export const OWNER_MANAGER_ONLY_CODES: ReadonlySet<string> = new Set(['purchase.
 export function isOwnerManagerOnly(code: string): boolean {
   return OWNER_MANAGER_ONLY_CODES.has(code);
 }
+
+/**
+ * Mahir 10.1 (contract status block and 7; PKQ-192, Q-16 a): grantable codes the Manager does not start with. The Owner
+ * may tick them for a role or a person. Seeded by no migration for MANAGER (202612310500 seeds only accounts.entry.record).
+ * DASH-1 (PKQ-280): nor the dashboard's supplier figure (202612310650 seeds only dashboard.view for MANAGER).
+ */
+export const MANAGER_NOT_STARTING_CODES: ReadonlySet<string> = new Set(['accounts.ledger.view', 'accounts.chart.manage', 'accounts.period.lock', 'dashboard.supplier.view']);
+/** Manager starting permissions: every grantable code except MANAGER_NOT_STARTING_CODES. */
+export const MANAGER_STARTING_CODES: readonly string[] = Object.freeze(GRANTABLE_CODES.filter(code => !MANAGER_NOT_STARTING_CODES.has(code)));
 
 export const EDITABLE_ROLES = ['MANAGER', 'STORE_KEEPER', 'KITCHEN', 'CASHIER', 'ACCOUNTANT', 'STATION'] as const;
 export type EditableRole = typeof EDITABLE_ROLES[number];
@@ -313,10 +357,13 @@ export function inCatalogOrder(codes: Iterable<string>): string[] {
  * (migration 202612160030_inventory_recipes_production, contract 4.1, review
  * m-1): see batch entries only; the Owner grants "Record batches" per person.
  * Mahir 5.5 (migration 202612310070_inventory_wastage, PKQ-111): see and write wastage (own kitchen and its freezers).
+ * Mahir 4.6 (migration 202612310450_inventory_stock_adjustment, PKQ-200): write a stock adjustment for approval (own kitchen and its freezers).
+ * Mahir 4.7 (migration 202612310620_inventory_closing_reconciliation, PKQ-206): see and enter the closing count (own kitchen and its
+ * freezers, blind); posting (count.finalise) is not given.
  */
 export const KITCHEN_STARTING_CODES: readonly string[] = Object.freeze([
-  'item.view', 'location.view', 'transfer.view', 'transfer.receive', 'requisition.view', 'requisition.create', 'production.batch.view',
-  'wastage.view', 'wastage.record',
+  'item.view', 'location.view', 'stock.adjust.request', 'transfer.view', 'transfer.receive', 'requisition.view', 'requisition.create',
+  'count.view', 'count.enter', 'production.batch.view', 'wastage.view', 'wastage.record',
 ]);
 
 /**
@@ -337,6 +384,9 @@ export const STORE_KEEPER_COUNT_CODES: readonly string[] = Object.freeze(['item.
 /** Store Keeper starting permissions for wastage (Mahir 5.5, seeded by migration 202612310070_inventory_wastage, PKQ-111). */
 export const STORE_KEEPER_WASTAGE_CODES: readonly string[] = Object.freeze(['item.view', 'location.view', 'wastage.view', 'wastage.record']);
 
+/** Store Keeper starting permissions for stock adjustments (Mahir 4.6, seeded by migration 202612310450_inventory_stock_adjustment, PKQ-200). */
+export const STORE_KEEPER_ADJUSTMENT_CODES: readonly string[] = Object.freeze(['item.view', 'location.view', 'stock.adjust.request']);
+
 /** Store Keeper starting permissions for purchase demands (Mahir 4.3, seeded by migration 202612310370, PKQ-140). */
 export const STORE_KEEPER_PURCHASE_DEMAND_CODES: readonly string[] = Object.freeze([
   'item.view', 'location.view', 'purchase.demand.view', 'purchase.demand.create',
@@ -344,11 +394,11 @@ export const STORE_KEEPER_PURCHASE_DEMAND_CODES: readonly string[] = Object.free
 
 /**
  * Store Keeper starting permissions (ADR-0019 OQ-5): what the S2, S3,
- * Mahir 5.5 and Mahir 4.3 migrations seed together, in catalog order.
+ * Mahir 5.5, Mahir 4.3 and Mahir 4.6 migrations seed together, in catalog order.
  */
 export const STORE_KEEPER_STARTING_CODES: readonly string[] = Object.freeze(
   inCatalogOrder([...STORE_KEEPER_DEMAND_CODES, ...STORE_KEEPER_COUNT_CODES, ...STORE_KEEPER_WASTAGE_CODES,
-    ...STORE_KEEPER_PURCHASE_DEMAND_CODES]),
+    ...STORE_KEEPER_PURCHASE_DEMAND_CODES, ...STORE_KEEPER_ADJUSTMENT_CODES]),
 );
 
 /**
@@ -364,8 +414,12 @@ export const CASHIER_STARTING_CODES: readonly string[] = Object.freeze([
   // Mahir 4.4 (contract 6, PKQ-155, PKQ-166; seeded by 202612310390).
   'supplier.payment.record', 'supplier.balance.total',
   'menu.view', 'pos.order.view', 'pos.order.create', 'pos.order.done', 'pos.day.manage',
+  // Mahir 9.2 (contract 6, PKQ-236; seeded by 202612310610).
+  'booking.view', 'booking.manage',
   'pos.shift.own', 'pos.cash.inout', 'pos.payment.take', 'pos.payment.credit', 'pos.bill.reprint',
   'customer.view', 'customer.credit.collect',
+  // Mahir 9.1 (contract 4, PKQ-193; seeded by 202612310600).
+  'complaint.view', 'complaint.manage', 'review.view', 'review.manage',
   // POS-5 (pos-5-contract.md 4.1, PKQ-10: a Cashier always asks; seeded by 202612200010).
   'pos.discount.request', 'pos.cancel.request', 'pos.refund.request',
   'pos.rider.view', 'pos.delivery.handover', 'pos.rider.receive', 'pos.delivery.charge.edit',
@@ -382,6 +436,10 @@ export const ACCOUNTANT_STARTING_CODES: readonly string[] = Object.freeze([
   'receipt.view', 'pos.report.view',
   // Mahir 4.4 Part B (contract 6; seeded by 202612310400).
   'supplier.price.view',
+  // Mahir 10.1 (contract 7, PKQ-192 Q-7 a, Q-8 a; seeded by 202612310500).
+  'accounts.entry.record', 'accounts.ledger.view',
+  // DASH-1 (contract 6, PKQ-284; seeded by 202612310650).
+  'dashboard.supplier.view',
 ]);
 
 /** Department screen starting permissions (ADR-0023 D-01; seeded by 202612130010): the two kds.* codes. */
@@ -394,14 +452,15 @@ export function isStationCode(code: string): boolean {
 
 /**
  * Starting values (ADR-0015, ADR-0019): Owner everything, Manager every
- * grantable code, Store Keeper STORE_KEEPER_STARTING_CODES (OQ-5), Kitchen
+ * grantable code except MANAGER_NOT_STARTING_CODES (Mahir 10.1), Store Keeper STORE_KEEPER_STARTING_CODES (OQ-5), Kitchen
  * KITCHEN_STARTING_CODES, Cashier CASHIER_STARTING_CODES, Accountant ACCOUNTANT_STARTING_CODES (Mahir 4.4), Station
  * STATION_STARTING_CODES (POS-2); the retired PURCHASER role none. Never applied implicitly at request time
  * (contexts without permissions get none); tests use it explicitly to build contexts.
  */
 export function defaultRolePermissions(role: string): readonly string[] {
   if (role === 'OWNER') return ALL_PERMISSION_CODES;
-  if (role === 'MANAGER') return closeUnderRequirements(GRANTABLE_CODES);
+  // Mahir 10.1 and DASH-1 (PKQ-280: the Manager does not start with the supplier figure): MANAGER_NOT_STARTING_CODES.
+  if (role === 'MANAGER') return closeUnderRequirements(MANAGER_STARTING_CODES);
   if (role === 'KITCHEN') return closeUnderRequirements(KITCHEN_STARTING_CODES);
   if (role === 'STORE_KEEPER') return closeUnderRequirements(STORE_KEEPER_STARTING_CODES);
   if (role === 'CASHIER') return closeUnderRequirements(CASHIER_STARTING_CODES);

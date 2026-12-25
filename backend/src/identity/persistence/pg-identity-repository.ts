@@ -112,8 +112,12 @@ class PgIdentityTransaction implements IdentityTransaction {
     await this.client.query("SELECT pg_notify('identity_changed', $1)", [payload]);
   }
 
+  // The user rows are locked FOR NO KEY UPDATE (Mahir 7.4, F-1): as strong as FOR UPDATE against every other writer of
+  // the row, but a foreign key that only names the user (a security-log row, a session) does not wait for it. So a path
+  // that holds a session and then writes the log (logout) cannot deadlock with one that holds the user and then ends the
+  // sessions. Identity never changes a user's id and never deletes a user.
   async lockUser(id: string): Promise<UserRecord | null> {
-    const result = await this.client.query<UserRecord>(`SELECT ${USER_COLUMNS} FROM app_user WHERE id = $1 FOR UPDATE`, [id]);
+    const result = await this.client.query<UserRecord>(`SELECT ${USER_COLUMNS} FROM app_user WHERE id = $1 FOR NO KEY UPDATE`, [id]);
     return result.rows[0] ?? null;
   }
 
@@ -143,7 +147,7 @@ class PgIdentityTransaction implements IdentityTransaction {
 
   async lockActiveOwnerIds(): Promise<string[]> {
     const result = await this.client.query<{ id: string }>(
-      `SELECT id FROM app_user WHERE role = 'OWNER' AND active ORDER BY id FOR UPDATE`,
+      `SELECT id FROM app_user WHERE role = 'OWNER' AND active ORDER BY id FOR NO KEY UPDATE`,
     );
     return result.rows.map(row => row.id);
   }
@@ -334,14 +338,16 @@ class PgIdentityTransaction implements IdentityTransaction {
   }
 
   async lockForRoleWrite(actorUserId: string, phonesOf: EditableRole | null): Promise<void> {
-    // KEY SHARE is what the foreign keys of granted_by, updated_by and the security log take later: taken first, a role
-    // write never waits for a user row while it holds the role or a session. Two statements: Owners before other users.
+    // The acting Owner: KEY SHARE, what the foreign keys of granted_by, updated_by and the security log take.
     await this.client.query('SELECT 1 FROM app_user WHERE id = $1 FOR KEY SHARE', [actorUserId]);
     if (phonesOf) {
+      // The people whose approval phones this write may end: SHARE, so a change of one of them (lockUser: a reset or
+      // sign-out that ends the same sessions) runs before or after this write, never inside it. Taken first, a role
+      // write never waits for a user row while it holds the role or a session.
       await this.client.query(
         `SELECT 1 FROM app_user u WHERE u.role = $1 AND EXISTS (
            SELECT 1 FROM user_session s WHERE s.user_id = u.id AND s.session_class = 'APPROVAL_PHONE' AND s.revoked_at IS NULL)
-         ORDER BY u.id FOR KEY SHARE OF u`,
+         ORDER BY u.id FOR SHARE OF u`,
         [phonesOf],
       );
     }

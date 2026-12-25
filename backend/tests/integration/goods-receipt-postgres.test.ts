@@ -15,6 +15,7 @@ import { PgGoodsReceiptRepository } from '../../src/inventory/persistence/pg-goo
 import { PgPurchaseOrderRepository } from '../../src/inventory/persistence/pg-purchase-order-repository.js';
 import { PgStockTransferRepository } from '../../src/inventory/persistence/pg-stock-transfer-repository.js';
 import { applyRuntimeGrants } from './helpers/runtime-grants.js';
+import { insertUserRow } from './helpers/user-row.js';
 import { runAuthoritativeMigrate } from './helpers/migrate-cli.js';
 import { withRoleDefaults } from '../helpers/role-defaults.js';
 
@@ -38,6 +39,8 @@ describe('S-05 Goods Receiving (real PostgreSQL)', () => {
   const owner: AuthContext = { userId: 'owner-a', role: 'OWNER', branchId: 'branch-a' };
   const managerA: AuthContext = { userId: 'manager-a', role: 'MANAGER', branchId: 'branch-a' };
   const managerB: AuthContext = { userId: 'manager-b', role: 'MANAGER', branchId: 'branch-b' };
+  // Mahir 4.6 (contract 8): an adjustment is a document written by a real user row; the Owner of branch-a as such a row.
+  const adjuster: AuthContext = { ...owner, userId: randomUUID() };
   const uniq = (label: string) => `${label} ${randomUUID().slice(0, 8)}`;
   let tinId = '', packetId = '';
 
@@ -73,6 +76,7 @@ describe('S-05 Goods Receiving (real PostgreSQL)', () => {
     await runAuthoritativeMigrate(connectionString, schema);
     await admin.query(`CREATE ROLE ${role} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT`);
     await applyRuntimeGrants(admin, role, schema);
+    await insertUserRow(admin, adjuster.userId, 'OWNER', 'branch-a');
     tinId = (await admin.query(`SELECT id FROM uom_master WHERE name='TIN'`)).rows[0].id;
     packetId = (await admin.query(`SELECT id FROM uom_master WHERE name='PACKET'`)).rows[0].id;
   });
@@ -129,9 +133,9 @@ describe('S-05 Goods Receiving (real PostgreSQL)', () => {
     await receipts.create({ supplier_id: sup.id, location_id: loc.id, receipt_date: await businessDate(0), lines: [lineOf(p, '1')] }, owner);
     await expect(stock.createOpening({ item_id: p.item.id, location_id: loc.id, quantity: '5' }, owner))
       .rejects.toMatchObject({ status: 409, code: 'STOCK_HISTORY_EXISTS' });
-    await stock.createAdjustment({ item_id: p.item.id, location_id: loc.id, quantity_delta: '-4', reason: 'Received 1 tin short of the bill' }, owner);
+    await stock.createAdjustment({ item_id: p.item.id, location_id: loc.id, quantity_delta: '-4', reason: 'Received 1 tin short of the bill' }, adjuster);
     expect(await balance(p.item.id, loc.id)).toBe('12.000000');
-    await expect(stock.createAdjustment({ item_id: p.item.id, location_id: loc.id, quantity_delta: '-12.000001', reason: 'x' }, owner))
+    await expect(stock.createAdjustment({ item_id: p.item.id, location_id: loc.id, quantity_delta: '-12.000001', reason: 'x' }, adjuster))
       .rejects.toMatchObject({ status: 409, code: 'NEGATIVE_BALANCE' });
     // Database backstop: an OPENING after other entries is rejected even for the schema owner.
     await expect(admin.query(

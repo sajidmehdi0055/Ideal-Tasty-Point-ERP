@@ -7,3 +7,9 @@ export { DayReportPage } from './DayReportPage';
 export { ZReportPage } from './ZReportPage';
 export { RegistersPage } from './RegistersPage';
 export { DayPackPage } from './DayPackPage';
+// Mahir 8.2 (docs/engineering/mahir-8.2-sale-report-contract.md).
+export { SaleReportPage } from './SaleReportPage';
+export { BillWisePage } from './BillWisePage';
+// Mahir 8.3 (docs/engineering/mahir-8.3-item-sale-contract.md).
+export { ItemSalePage } from './ItemSalePage';
+export { CategorySalePage } from './CategorySalePage';

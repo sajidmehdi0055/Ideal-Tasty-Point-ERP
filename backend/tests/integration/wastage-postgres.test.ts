@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createHarness, uniq } from './helpers/pos2-harness.js';
 import { key, rcp1Fixtures } from './helpers/rcp1-fixtures.js';
+import { countErrorReasons } from './helpers/count-reasons.js';
 
 /**
  * Mahir parity slice 5.5, wastage (docs/engineering/mahir-5.5-wastage-contract.md 7) through the real routes on a
@@ -355,7 +356,7 @@ describe('count cover, below zero, costs (D-6, D-7, D-8)', () => {
     const line = count.lines.find((l: Json) => l.item_id === rice.id);
     await h.ok('Owner', 'PUT', `/api/inventory/counts/${count.id}/entries`, { entries: [{ line_id: line.id, counted_quantity: '7' }] }, 200);
     await h.ok('Owner', 'POST', `/api/inventory/counts/${count.id}/submit`, {}, 200);
-    await h.ok('Owner', 'POST', `/api/inventory/counts/${count.id}/finalise`, { round: 1 }, 200);
+    await h.ok('Owner', 'POST', `/api/inventory/counts/${count.id}/finalise`, { round: 1, ...(await countErrorReasons(h.admin, count.id)) }, 200);
     const pending = (await h.ok('Owner', 'GET', `/api/inventory/wastage/${entry.id}`)).json();
     expect(pending.lines[0].covered_by_count).toEqual({ count_number: count.count_number });
     const before = await balance(rice.id, f.store.id);

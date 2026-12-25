@@ -63,7 +63,7 @@ describe('Stock counts — live (live data L2)', () => {
     expect(row).toHaveTextContent('1 / 2');
     event(summary('cnt-1', 'CNT-000007', 'SUBMITTED', '12', 2));
     expect(screen.getByTestId('count-row-cnt-1')).toHaveTextContent('2 / 2');
-    expect(screen.getByTestId('count-row-cnt-1')).toHaveTextContent('Waiting for review');
+    expect(screen.getByTestId('count-row-cnt-1')).toHaveTextContent('Jama, OK ka intezar');
     event(summary('cnt-1', 'CNT-000007', 'COUNTING', '11', 1));
     expect(screen.getByTestId('count-row-cnt-1')).toHaveTextContent('2 / 2');
     event(summary('cnt-9', 'CNT-000009', 'COUNTING', '20', 0, '2026-12-10T09:00:00.000Z'));
@@ -74,7 +74,7 @@ describe('Stock counts — live (live data L2)', () => {
   it('count page, read-only view: reads its one count again through the count API after a newer change', async () => {
     vi.mocked(api.getCount).mockResolvedValue(count('COUNTING', '10'));
     renderWithAuth(<Routes><Route path="/stock/counts/:id" element={<StockCountPage />} /></Routes>, { route: '/stock/counts/cnt-1', permissions: VIEWER });
-    await screen.findByRole('heading', { name: 'CNT-000007' });
+    await screen.findByRole('heading', { name: /^CNT-000007: Main Store/ });
     event(summary('cnt-1', 'CNT-000007', 'COUNTING', '10'));
     event(summary('cnt-other', 'CNT-000008', 'COUNTING', '99'));
     await new Promise(resolve => setTimeout(resolve, 400));
@@ -82,13 +82,13 @@ describe('Stock counts — live (live data L2)', () => {
     vi.mocked(api.getCount).mockResolvedValue(count('SUBMITTED', '12', { submitted_at: T, submitted_by_name: 'Asad Ali' }));
     event(summary('cnt-1', 'CNT-000007', 'SUBMITTED', '12', 2));
     await waitFor(() => expect(api.getCount).toHaveBeenCalledTimes(2));
-    expect(await screen.findByText(/A Manager or Owner will review it/)).toBeInTheDocument();
+    expect(await screen.findByText(/Owner ya Manager dekh kar post karenge/)).toBeInTheDocument();
   });
 
   it('count page while quantities are being entered: nothing changes under the counter, a bar offers Reload', async () => {
     vi.mocked(api.getCount).mockResolvedValue(count('COUNTING', '10'));
     renderWithAuth(<Routes><Route path="/stock/counts/:id" element={<StockCountPage />} /></Routes>, { route: '/stock/counts/cnt-1', permissions: COUNTER });
-    await screen.findByRole('heading', { name: 'CNT-000007' });
+    await screen.findByRole('heading', { name: /^CNT-000007: Main Store/ });
     event(summary('cnt-1', 'CNT-000007', 'COUNTING', '11', 2));
     expect(await screen.findByText(/Changed by someone else/)).toBeInTheDocument();
     await new Promise(resolve => setTimeout(resolve, 400));

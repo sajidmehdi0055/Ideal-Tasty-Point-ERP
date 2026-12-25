@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { AppError } from '../../errors.js';
-import { positiveDecimalSchema, requiredTextMax } from '../../platform/validation/schemas.js';
+import { plainText } from '../../platform/text/plain-text.js';
+import { positiveDecimalSchema } from '../../platform/validation/schemas.js';
 import { cursorParam, dateParam, limitParam, searchParam, timestampText } from './paging.js';
 
 /**
@@ -17,18 +18,19 @@ export const purchaseDemandLineInputSchema = z.object({
   /** Optional: with a pack the quantity is in packs (factor snapshot); without one, in the item's base unit. */
   pack_variant_id: z.uuid().optional(),
   quantity: positiveDecimalSchema('quantity'),
-  note: requiredTextMax(200).optional(),
+  // Mahir 4.7 PKQ-208 (mahir-4.7-closing-contract.md 8): the shared plain-text rule refuses hidden characters.
+  note: plainText('Line note', 1, 200).optional(),
 }).strict();
 
 export const purchaseDemandInputSchema = z.object({
   location_id: z.uuid(),
   needed_by: dateParam.optional(),
-  note: requiredTextMax(500).optional(),
+  note: plainText('Note', 1, 500).optional(),
   lines: z.array(purchaseDemandLineInputSchema).min(1, 'A demand needs at least one line').max(MAX_PURCHASE_DEMAND_LINES),
 }).strict();
 export type PurchaseDemandInput = z.infer<typeof purchaseDemandInputSchema>;
 
-export const demandReasonSchema = z.object({ reason: requiredTextMax(500) }).strict();
+export const demandReasonSchema = z.object({ reason: plainText('Reason', 1, 500) }).strict();
 export const purchaseDemandIdSchema = z.uuid();
 
 /** D-7 (derived, never stored). */

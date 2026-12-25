@@ -10,13 +10,17 @@ import type { Refund, RefundBrief, RefundReceipt } from '../domain/approval-type
 import type { Receipt } from '../domain/pay-types.js';
 import type { DayReport } from '../domain/report-types.js';
 import type { RegistersQuery, ZReportQuery } from '../domain/sales-report.js';
+import type { BillsQuery, SaleReportQuery } from '../domain/sales-list.js';
+import type { CategoriesQuery, ItemsQuery } from '../domain/item-sales.js';
 import { decideApproval, getApprovalRequest, listApprovalRequests, withdrawApproval } from './approval-store.js';
 import { cancelOrder } from './cancel-write.js';
 import { findDiscountReplay, giveDiscount, removeDiscount, type DiscountMode } from './discount-write.js';
 import { readRefund } from './pos5-sql.js';
 import type { RetryKey } from './pos5-common.js';
 import { refundBill, refundReceipt } from './refund-write.js';
+import { categoriesReport, itemsReport } from './item-sales-store.js';
 import { dayReport } from './report-store.js';
+import { billsReport, saleReport } from './sales-list-store.js';
 import { packReport, registersReport, zReport } from './sales-report-store.js';
 import { getDebtPayment, getWriteoff, listWriteoffs, payRiderDebt, riderDebt, writeOffRider } from './rider-writeoff.js';
 import { listSpares, wasteSpare } from './spare-write.js';
@@ -85,6 +89,13 @@ export class PgPosApprovalRepository {
   zReport(query: ZReportQuery, auth: AuthContext) { return zReport(this.pool, auth, query); }
   registersReport(query: RegistersQuery, auth: AuthContext) { return registersReport(this.pool, auth, query); }
   packReport(date: string | undefined, auth: AuthContext) { return packReport(this.pool, auth, date); }
+  /* Mahir 8.2: the Sale report and Bill wise. */
+  saleReport(query: SaleReportQuery, auth: AuthContext) { return saleReport(this.pool, auth, query); }
+  billsReport(query: BillsQuery, auth: AuthContext, limit?: number) { return billsReport(this.pool, auth, query, limit); }
+
+  /* Mahir 8.3: Item sale, Category and department. */
+  itemsReport(query: ItemsQuery, auth: AuthContext) { return itemsReport(this.pool, auth, query); }
+  categoriesReport(query: CategoriesQuery, auth: AuthContext) { return categoriesReport(this.pool, auth, query); }
 }
 
 export type PosApprovalRepository = PgPosApprovalRepository;

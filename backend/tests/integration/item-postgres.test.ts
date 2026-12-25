@@ -136,7 +136,16 @@ describe('S-01 real PostgreSQL migration and persistence', () => {
       '202612310400_inventory_supplier_price_list',
       '202612310410_identity_custom_roles',
       '202612310420_inventory_repeating_order',
-      '202612310670_inventory_kitchen_levels',
+      '202612310430_inventory_station_stock_categories',
+      '202612310440_inventory_stock_day_snapshot',
+      '202612310450_inventory_stock_adjustment',
+      '202612310500_accounts_ledger_core',
+      '202612310600_pos_complaints_reviews',
+      '202612310610_pos_halls_bookings',
+      '202612310620_inventory_closing_reconciliation',
+      '202612310630_inventory_food_cost_target',
+      '202612310650_identity_dashboard_permissions',
+      '202612310680_inventory_kitchen_levels',
     ]);
     // Re-running the same authoritative command against an up-to-date schema
     // must be a genuine no-op: same migrations recorded, nothing duplicated.

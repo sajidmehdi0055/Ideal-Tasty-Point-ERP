@@ -35,7 +35,10 @@ import { unlabelledIds, useItemLookup } from '../item-lookup';
 import { locationPath } from '../locations-tree';
 import { isZeroQuantity } from '../quantity';
 import type { StockLocation } from '../types';
-import { getTransfer, listTransferPage } from './api';
+import { downloadTransfersCsv, getTransfer, listTransferPage } from './api';
+import { listPendingLines } from '../pending/api';
+import { ReportActions } from '../reports/shared';
+import { TransfersByItem, TransfersByPair } from './TransferViews';
 import { transferSummaryOf } from './summary';
 import { isIntoKitchen } from '../demands/helpers';
 import { CancelTransferDialog } from './CancelTransferDialog';
@@ -50,8 +53,10 @@ import {
   type StockTransferStatus,
   type StockTransferStatusCounts,
   type StockTransferSummary,
+  type TransferView,
+  type TransferViewFilters,
 } from './types';
-import { plural } from '../../../lib/format';
+import { karachiDayKey, karachiToday, plural } from '../../../lib/format';
 
 /** ADR-0021 (batch 2): one server page at a time; filters and search run on the server. */
 export const TRANSFERS_PAGE_SIZE = 50;
@@ -60,7 +65,7 @@ export const TRANSFERS_SEARCH_DEBOUNCE_MS = 250;
 type StatusFilter = StockTransferStatus | 'all';
 
 const STATUS_OPTIONS: { value: StatusFilter; label: string }[] = [
-  { value: 'all', label: 'All statuses' },
+  { value: 'all', label: 'Sab' },
   { value: 'SENT', label: TRANSFER_STATUS_LABELS.SENT },
   { value: 'RECEIVED', label: TRANSFER_STATUS_LABELS.RECEIVED },
   { value: 'CANCELLED', label: TRANSFER_STATUS_LABELS.CANCELLED },
@@ -81,26 +86,36 @@ type DialogState =
   | { kind: 'receive'; transfer: StockTransfer }
   | { kind: 'cancel'; transfer: StockTransfer };
 
-const PAGE_TITLE = 'Stock transfers';
-const PAGE_DESCRIPTION =
-  'Stock moved between stores, kitchens and freezers. Sent stock is in transit until the receiving side confirms what arrived.';
+const PAGE_TITLE = 'Stock Transfers';
+const PAGE_DESCRIPTION = 'Store se department aur department se department maal. Bheja hua maal raste mein rehta hai jab tak lene wala receive na kare.';
 
-function transferTiles(counts: StockTransferStatusCounts | null): SummaryTile[] {
-  const count = (status: StockTransferStatus) => (counts ? (counts[status] ?? 0) : '—');
-  const total = counts ? Object.values(counts).reduce((sum, value) => sum + value, 0) : '—';
-  return [
-    { id: 'transit', label: 'In transit', value: count('SENT'), note: 'sent, waiting to be received', tone: 'info' },
-    { id: 'received', label: 'Received', value: count('RECEIVED'), note: 'final' },
-    { id: 'cancelled', label: 'Cancelled', value: count('CANCELLED'), note: 'stock went back to the source', tone: 'neutral' },
-    { id: 'total', label: 'Transfers', value: total, note: 'all statuses' },
-  ];
+/** Mahir 4.5 (design Main): the three views, and their word on the switch. */
+const VIEWS: { value: TransferView; label: string }[] = [
+  { value: 'transfer', label: 'Har transfer' },
+  { value: 'item', label: 'Item ke hisab se' },
+  { value: 'pair', label: 'Department ka khulasa' },
+];
+
+/** Design Main: Pending (demand lines not yet sent; only with requisition.view), Raste mein, Aaj mil gaye. */
+function transferTiles(counts: StockTransferStatusCounts | null, pendingLines: number | null | undefined): SummaryTile[] {
+  const tiles: SummaryTile[] = [];
+  if (pendingLines !== undefined) {
+    tiles.push({ id: 'pending', label: 'Pending', value: pendingLines === null ? '—' : plural(pendingLines, 'line', 'lines'), note: 'Department ne maanga, abhi nahi bheja' });
+  }
+  const count = (value: number | undefined) => (counts && value !== undefined ? plural(value, 'transfer', 'transfers') : '—');
+  tiles.push(
+    { id: 'transit', label: 'Raste mein', value: count(counts?.SENT), note: 'Bheja, abhi mila nahi', tone: 'info' },
+    { id: 'received-today', label: 'Aaj mil gaye', value: count(counts?.received_today), note: 'Department ne receive kiya' },
+  );
+  return tiles;
 }
 
-/** Counts after a save moved one transfer from one status to another (null: a new one). */
+/** Counts after a save moved one transfer from one status to another (null: a new one); a receive now is today's. */
 function moveCount(counts: StockTransferStatusCounts | null, from: StockTransferStatus | null, to: StockTransferStatus) {
   if (!counts) return counts;
   const next = { ...counts, [to]: (counts[to] ?? 0) + 1 };
   if (from) next[from] = Math.max(0, (next[from] ?? 0) - 1);
+  if (to === 'RECEIVED' && from !== 'RECEIVED' && counts.received_today !== undefined) next.received_today = counts.received_today + 1;
   return next;
 }
 
@@ -120,6 +135,7 @@ export function StockTransfersPage() {
       canReceive={can('transfer.receive')}
       canCancel={can('transfer.cancel')}
       canViewStock={can('stock.view')}
+      canViewDemands={can('requisition.view')}
     />
   );
 }
@@ -129,9 +145,10 @@ interface ContentProps {
   canReceive: boolean;
   canCancel: boolean;
   canViewStock: boolean;
+  canViewDemands: boolean;
 }
 
-function StockTransfersContent({ canSend, canReceive, canCancel, canViewStock }: ContentProps) {
+function StockTransfersContent({ canSend, canReceive, canCancel, canViewStock, canViewDemands }: ContentProps) {
   const isWide = useMediaQuery('(min-width: 768px)');
   const toast = useToast();
   const settings = useTableSettings('stock-transfers', canReceive || canCancel ? TRANSFER_COLUMNS : TRANSFER_COLUMNS_READ_ONLY);
@@ -143,6 +160,13 @@ function StockTransfersContent({ canSend, canReceive, canCancel, canViewStock }:
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [demandFilter, setDemandFilter] = useState<DemandFilter>('all');
+  const [view, setView] = useState<TransferView>('transfer');
+  const [fromFilter, setFromFilter] = useState('');
+  const [toFilter, setToFilter] = useState('');
+  // Empty = every day on "Har transfer"; the two summary views start at today (contract 4.1b / 4.1c).
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const [pendingLines, setPendingLines] = useState<number | null>(null);
   const [dialog, setDialog] = useState<DialogState | null>(null);
   const [busyId, setBusyId] = useState<string>();
   const [actionError, setActionError] = useState<string>();
@@ -180,17 +204,59 @@ function StockTransfersContent({ canSend, canReceive, canCancel, canViewStock }:
     };
   }, []);
 
+  // Design Main "Pending" tile: how many demand lines wait to be sent (the same list as "Abhi bhejna hai").
+  useEffect(() => {
+    if (!canViewDemands) return undefined;
+    let ignore = false;
+    listPendingLines().then(
+      rows => {
+        if (!ignore) setPendingLines(rows.length);
+      },
+      () => undefined,
+    );
+    return () => {
+      ignore = true;
+    };
+  }, [canViewDemands]);
+
   const appliedSearch = useDebouncedValue(search.trim(), TRANSFERS_SEARCH_DEBOUNCE_MS);
+  const datesValid = !dateFrom || !dateTo || dateFrom <= dateTo;
   /** Does a row belong on screen with the filters and search shown (the list API's rules)? */
   const fits = (row: StockTransferSummary) =>
     (statusFilter === 'all' || statusFilter === row.status) &&
     (demandFilter === 'all' || (demandFilter === 'demand') === Boolean(row.requisition_number)) &&
+    (!fromFilter || row.from_location_id === fromFilter) &&
+    (!toFilter || row.to_location_id === toFilter) &&
+    (!dateFrom || karachiDayKey(row.created_at) >= dateFrom) &&
+    (!dateTo || karachiDayKey(row.created_at) <= dateTo) &&
     matchesSearch(appliedSearch, [row.transfer_number, row.requisition_number, row.from_location_name, row.to_location_name]);
   const listQuery: StockTransferListQuery = {
     ...(statusFilter !== 'all' ? { status: statusFilter } : {}),
     ...(demandFilter !== 'all' ? { origin: demandFilter } : {}),
     ...(appliedSearch ? { search: appliedSearch } : {}),
+    ...(fromFilter ? { from_location_id: fromFilter } : {}),
+    ...(toFilter ? { to_location_id: toFilter } : {}),
+    ...(dateFrom && datesValid ? { date_from: dateFrom } : {}),
+    ...(dateTo && datesValid ? { date_to: dateTo } : {}),
   };
+  const viewFilters: TransferViewFilters = {
+    ...(statusFilter !== 'all' ? { status: statusFilter } : {}),
+    ...(fromFilter ? { from_location_id: fromFilter } : {}),
+    ...(toFilter ? { to_location_id: toFilter } : {}),
+    ...(dateFrom && datesValid ? { date_from: dateFrom } : {}),
+    ...(dateTo && datesValid ? { date_to: dateTo } : {}),
+    ...(view === 'item' && appliedSearch ? { search: appliedSearch } : {}),
+  };
+
+  function chooseView(next: TransferView) {
+    // The summary views answer one range of days: an empty range starts at today (as the server's default).
+    if (next !== 'transfer') {
+      const today = karachiToday();
+      if (!dateFrom) setDateFrom(today);
+      if (!dateTo) setDateTo(today);
+    }
+    setView(next);
+  }
   const list = usePagedList<StockTransferSummary>(
     JSON.stringify(listQuery),
     async cursor => {
@@ -209,7 +275,7 @@ function StockTransfersContent({ canSend, canReceive, canCancel, canViewStock }:
   );
   const state = list.state;
   const reload = list.retry;
-  const filtered = statusFilter !== 'all' || demandFilter !== 'all' || appliedSearch !== '';
+  const filtered = statusFilter !== 'all' || demandFilter !== 'all' || appliedSearch !== '' || fromFilter !== '' || toFilter !== '' || dateFrom !== '' || dateTo !== '';
 
   const locationById = useMemo(() => new Map(locations.map(location => [location.id, location])), [locations]);
   const label = (locationId: string, fallback: string) => {
@@ -395,9 +461,6 @@ function StockTransfersContent({ canSend, canReceive, canCancel, canViewStock }:
       className={isWide ? 'w-[280px] [&_input]:h-9' : 'min-w-0 flex-1'}
     />
   );
-  const statusSelect = !isEmpty ? (
-    <ToolbarSelect label="Status" value={statusFilter} options={STATUS_OPTIONS} onChange={setStatusFilter} className="w-[160px]" />
-  ) : null;
   const demandSelect = !isEmpty ? (
     <ToolbarSelect label="Demand" value={demandFilter} options={DEMAND_OPTIONS} onChange={setDemandFilter} className="w-[170px]" />
   ) : null;
@@ -407,7 +470,6 @@ function StockTransfersContent({ canSend, canReceive, canCancel, canViewStock }:
       start={
         <>
           {searchField}
-          {statusSelect}
           {demandSelect}
         </>
       }
@@ -423,7 +485,6 @@ function StockTransfersContent({ canSend, canReceive, canCancel, canViewStock }:
     <div className="flex flex-col gap-2">
       {searchField}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-1">
-        {statusSelect}
         {demandSelect}
         {resultCount ? (
           <span className="ml-auto">
@@ -455,7 +516,7 @@ function StockTransfersContent({ canSend, canReceive, canCancel, canViewStock }:
         icon={<ArrowLeftRightIcon />}
         title="No transfers yet"
         message="Send stock from one location to another, for example from the Main Store to a kitchen. The receiving side confirms what arrived."
-        action={canSend ? <Button onClick={openSend}>Send transfer</Button> : undefined}
+        action={canSend ? <Button onClick={openSend}>Naya transfer</Button> : undefined}
       />
     );
   } else if (rows.length === 0) {
@@ -477,23 +538,102 @@ function StockTransfersContent({ canSend, canReceive, canCancel, canViewStock }:
     </p>
   ) : null;
 
+  const locationOptions = [
+    { value: '', label: 'Sab' },
+    ...[...locations].sort((a, b) => label(a.id, a.name).localeCompare(label(b.id, b.name))).map(location => ({ value: location.id, label: label(location.id, location.name) })),
+  ];
+  const dateField =
+    'h-9 rounded-control border border-line-strong bg-canvas px-3 text-[13px] font-medium text-ink outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-100';
+  const fieldLabel = 'flex flex-col gap-1 text-[12.5px] font-bold text-ink-secondary';
+  const filterBar = (
+    <form aria-label="Filter" className="flex flex-wrap items-end gap-3" onSubmit={event => event.preventDefault()}>
+      <label className={fieldLabel}>
+        Halat
+        <ToolbarSelect label="Halat" value={statusFilter} options={STATUS_OPTIONS} onChange={setStatusFilter} className="w-[150px]" />
+      </label>
+      <label className={fieldLabel}>
+        Kahan se
+        <ToolbarSelect label="Kahan se" value={fromFilter} options={locationOptions} onChange={setFromFilter} className="w-[190px]" />
+      </label>
+      <label className={fieldLabel}>
+        Kahan
+        <ToolbarSelect label="Kahan" value={toFilter} options={locationOptions} onChange={setToFilter} className="w-[190px]" />
+      </label>
+      <label className={fieldLabel}>
+        Kab se
+        <input type="date" aria-label="Kab se" value={dateFrom} max={karachiToday()} onChange={event => setDateFrom(event.target.value)} className={dateField} />
+      </label>
+      <label className={fieldLabel}>
+        Kab tak
+        <input type="date" aria-label="Kab tak" value={dateTo} max={karachiToday()} onChange={event => setDateTo(event.target.value)} className={dateField} />
+      </label>
+      {view === 'item' ? (
+        <SearchField
+          label="Item"
+          placeholder="Item ka naam ya code"
+          value={search}
+          onChange={event => setSearch(event.target.value)}
+          onClear={() => setSearch('')}
+          className="w-[220px] [&_input]:h-9"
+        />
+      ) : null}
+      {!datesValid ? (
+        <p role="alert" className="basis-full text-[13px] font-medium text-danger-700">
+          Pehla din aakhri din ke baad nahi ho sakta.
+        </p>
+      ) : null}
+    </form>
+  );
+  const viewSwitch = (
+    <div role="group" aria-label="Dikhayein" className="flex w-fit flex-wrap gap-1 rounded-control border border-line bg-canvas p-1">
+      {VIEWS.map(option => (
+        <button
+          key={option.value}
+          type="button"
+          aria-pressed={view === option.value}
+          onClick={() => chooseView(option.value)}
+          className={`rounded-control px-3.5 py-1.5 text-[13.5px] font-bold ${view === option.value ? 'bg-primary-50 text-info-700' : 'text-ink-secondary hover:text-ink'}`}
+        >
+          {option.label}
+        </button>
+      ))}
+    </div>
+  );
+
   return (
     <div className="flex flex-col gap-5">
       <PageIntro
         title={PAGE_TITLE}
         description={PAGE_DESCRIPTION}
         actions={
-          canSend && state.status === 'live' ? (
-            <Button onClick={openSend} className="font-semibold">
-              Send transfer
-            </Button>
+          state.status === 'live' ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <ReportActions
+                disabled={!datesValid}
+                download={() => downloadTransfersCsv(view, view === 'transfer' ? listQuery : viewFilters)}
+              />
+              {canSend ? (
+                <Button onClick={openSend} className="font-semibold">
+                  Naya transfer
+                </Button>
+              ) : null}
+            </div>
           ) : undefined
         }
       />
 
-      {state.status === 'live' ? <SummaryTiles tiles={transferTiles(counts)} ariaLabel="Transfers summary" /> : null}
+      {state.status === 'live' ? (
+        <SummaryTiles tiles={transferTiles(counts, canViewDemands ? pendingLines : undefined)} ariaLabel="Transfers summary" columns={3} />
+      ) : null}
 
-      {isWide ? (
+      {viewSwitch}
+      {filterBar}
+
+      {view === 'item' ? (
+        datesValid ? <TransfersByItem filters={viewFilters} /> : null
+      ) : view === 'pair' ? (
+        datesValid ? <TransfersByPair filters={viewFilters} /> : null
+      ) : isWide ? (
         <section aria-label="Stock transfers" className="rounded-card border border-line bg-canvas shadow-card">
           {toolbar}
           {errorBanner}

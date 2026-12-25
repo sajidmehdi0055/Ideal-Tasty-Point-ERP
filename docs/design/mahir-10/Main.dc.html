@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="ur-Latn">
+<head>
+<meta charset="utf-8">
+<title>Khaton ki list</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#3346d3}a:hover{color:#2a3bb8}
+[data-theme=light]{--app:#f6f7fb;--surf:#fff;--sunk:#fafbfd;--ink:#0f172a;--ink2:#475569;--mut:#5f6b7e;--line:#e6e9f0;--line2:#cfd5e0;--act:#3346d3;--actbg:#eef2ff;--acttx:#3346d3;--okbg:#e3f6ec;--ok:#0b7a4b;--wbg:#fff2dc;--w:#8f5200;--dbg:#fde8e8;--d:#b3232a;color-scheme:light}
+[data-theme=dark]{--app:#0d1017;--surf:#151a24;--sunk:#121721;--ink:#e7eaf2;--ink2:#b4bccb;--mut:#98a2b5;--line:#252c3a;--line2:#343c4d;--act:#5566f0;--actbg:#1e2547;--acttx:#aab6ff;--okbg:#12332a;--ok:#5fd3a1;--wbg:#3a2a10;--w:#f2b95c;--dbg:#3b1a1f;--d:#ff9a9f;color-scheme:dark}
+button,input,select{font-family:inherit}button{cursor:pointer}
+.n{color:var(--ink2);text-decoration:none;font-weight:600;font-size:14px;padding:11px 12px;border-radius:9px}
+.n[aria-current]{background:var(--actbg);color:var(--acttx);font-weight:700}
+.f{height:44px;box-sizing:border-box;border:1px solid var(--line2);border-radius:9px;background:var(--surf);color:var(--ink);padding:0 12px;font-size:14px;font-weight:600;width:100%}
+.l{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:700;color:var(--ink2)}
+.b{min-height:44px;padding:0 15px;border-radius:9px;border:1px solid var(--line2);background:var(--surf);color:var(--ink);font-size:14px;font-weight:700}
+.p{background:var(--act);border-color:var(--act);color:#fff}
+.c{background:var(--surf);border:1px solid var(--line);border-radius:14px;min-width:0;overflow-x:auto}
+.t{width:100%;border-collapse:separate;border-spacing:0;overflow:clip;font-variant-numeric:tabular-nums}
+.t th,.t td{border-bottom:1px solid var(--line);padding:9px 14px;font-size:14px;text-align:left;font-weight:600}
+.t thead th{background:var(--sunk);color:var(--mut);font-size:12.5px;font-weight:700}
+.t tbody tr:last-child>*{border-bottom:0}
+.k{color:var(--ok)}.h{color:var(--w)}
+</style>
+</helmet>
+<div data-theme="{{theme}}" style="min-height: 1500px; box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: stretch; background: var(--app); color: var(--ink); font-family: Manrope, system-ui, sans-serif">
+<nav aria-label="Menu" style="flex: 1 0 210px; max-width: 100%; box-sizing: border-box; padding: 20px 12px; background: var(--surf); border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 3px">
+<span style="font-size: 15px; font-weight: 800; padding: 4px 12px 14px">Ideal Tasty Point</span>
+<span style="font-size: 12.5px; font-weight: 700; color: var(--mut); padding: 4px 12px">Accounting</span>
+<a class="n" href="Voucher.dc.html">Hath se entry</a>
+<a class="n" href="CashBook.dc.html">Cash book</a>
+<a class="n" href="Ledger.dc.html">Khata (ledger)</a>
+<a class="n" href="TrialBalance.dc.html">Trial balance</a>
+<a class="n" href="ProfitLoss.dc.html">Nafa nuqsan</a>
+<a class="n" href="BalanceSheet.dc.html">Balance sheet</a>
+<span style="font-size: 12.5px; font-weight: 700; color: var(--mut); padding: 14px 12px 4px">Setup</span>
+<a class="n" href="Main.dc.html" aria-current="page">Khaton ki list</a>
+<a class="n" href="AutoEntries.dc.html">Khud banne wali entries</a>
+<a class="n" href="Year.dc.html">Saal aur purane baqaye</a>
+</nav>
+<main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 26px 28px 32px; display: flex; flex-direction: column; gap: 18px">
+<header style="display: flex; flex-wrap: wrap; gap: 14px; justify-content: space-between; align-items: flex-end">
+<div style="display: flex; flex-direction: column; gap: 4px"><h1 style="margin: 0; font-size: 26px; font-weight: 800; letter-spacing: -0.01em">Khaton ki list</h1><p style="margin: 0; font-size: 15px; color: var(--ink2)">Har rupaya in mein se kisi do khaton mein likha jata hai.</p></div>
+<div style="display: flex; flex-wrap: wrap; gap: 8px"><button type="button" class="b">CSV</button><button type="button" class="b p">Naya khata</button></div>
+</header>
+<div style="display: flex; flex-wrap: wrap; gap: 18px; font-size: 14px; color: var(--ink2)"><span><b class="k">Khud</b> software khud likhta hai</span><span><b class="h">Hath se</b> Accountant ya Manager likhta hai</span></div>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 18px; align-items: start">
+<div style="display: flex; flex-direction: column; gap: 18px; min-width: 0">
+<section class="c"><h2 style="margin: 0; padding: 14px 14px 10px; font-size: 16px; font-weight: 800">1 · Hamare paas kya hai (assets)</h2>
+<table class="t"><thead><tr><th scope="col" style="width: 16%">Code</th><th scope="col" style="width: 60%">Khata</th><th scope="col" style="width: 24%">Kaun likhta hai</th></tr></thead><tbody>
+<tr><td>1010</td><th scope="row">Counter ka galla</th><td class="k">Khud</td></tr>
+<tr><td>1020</td><th scope="row">Office cash</th><td class="k">Khud + hath se</td></tr>
+<tr><td>1110</td><th scope="row">Bank (har bank ka apna khata)</th><td class="k">Khud + hath se</td></tr>
+<tr><td>1120</td><th scope="row">JazzCash / Easypaisa</th><td class="k">Khud + hath se</td></tr>
+<tr><td>1130</td><th scope="row">Card ka paisa, bank mein aana baqi</th><td class="k">Khud + hath se</td></tr>
+<tr><td>1140</td><th scope="row">Rider ke paas cash</th><td class="k">Khud</td></tr>
+<tr><td>1210</td><th scope="row">Customers ka udhaar</th><td class="k">Khud</td></tr>
+<tr><td>1220</td><th scope="row">Rider ke zimme (jo jama nahi karaya)</th><td class="k">Khud</td></tr>
+<tr><td>1230</td><th scope="row">Staff ka advance</th><td class="h">Hath se</td></tr>
+<tr><td>1310</td><th scope="row">Stock (maal)</th><td class="k">Khud</td></tr>
+<tr><td>1510</td><th scope="row">Machinery aur furniture</th><td class="h">Hath se</td></tr>
+<tr><td>1910</td><th scope="row">Cash, sort karna baqi</th><td class="k">Khud + hath se</td></tr>
+<tr><td>1920</td><th scope="row">Bank, sort karna baqi</th><td class="k">Khud + hath se</td></tr>
+</tbody></table></section>
+<section class="c"><h2 style="margin: 0; padding: 14px 14px 10px; font-size: 16px; font-weight: 800">2 · Humein kya dena hai (liabilities)</h2>
+<table class="t"><thead><tr><th scope="col" style="width: 16%">Code</th><th scope="col" style="width: 60%">Khata</th><th scope="col" style="width: 24%">Kaun likhta hai</th></tr></thead><tbody>
+<tr><td>2010</td><th scope="row">Suppliers ka baqaya</th><td class="k">Khud</td></tr>
+<tr><td>2110</td><th scope="row">Sales tax (abhi band)</th><td class="k">Khud</td></tr>
+<tr><td>2120</td><th scope="row">Tankhwah jo deni baqi hai</th><td class="h">Hath se</td></tr>
+</tbody></table></section>
+<section class="c"><h2 style="margin: 0; padding: 14px 14px 10px; font-size: 16px; font-weight: 800">3 · Owner</h2>
+<table class="t"><thead><tr><th scope="col" style="width: 16%">Code</th><th scope="col" style="width: 60%">Khata</th><th scope="col" style="width: 24%">Kaun likhta hai</th></tr></thead><tbody>
+<tr><td>3010</td><th scope="row">Owner ka lagaya hua paisa</th><td class="h">Hath se</td></tr>
+<tr><td>3020</td><th scope="row">Owner ne ghar ke liye nikala</th><td class="h">Hath se</td></tr>
+<tr><td>3030</td><th scope="row">Pichle saalon ka munafa</th><td class="k">Khud</td></tr>
+</tbody></table></section>
+</div>
+<div style="display: flex; flex-direction: column; gap: 18px; min-width: 0">
+<section class="c"><h2 style="margin: 0; padding: 14px 14px 10px; font-size: 16px; font-weight: 800">4 · Aamdani (income)</h2>
+<table class="t"><thead><tr><th scope="col" style="width: 16%">Code</th><th scope="col" style="width: 60%">Khata</th><th scope="col" style="width: 24%">Kaun likhta hai</th></tr></thead><tbody>
+<tr><td>4010</td><th scope="row">Khane ki sale</th><td class="k">Khud</td></tr>
+<tr><td>4020</td><th scope="row">Delivery charge</th><td class="k">Khud</td></tr>
+<tr><td>4030</td><th scope="row">Discount (minus)</th><td class="k">Khud</td></tr>
+<tr><td>4040</td><th scope="row">Refund (minus)</th><td class="k">Khud</td></tr>
+<tr><td>4090</td><th scope="row">Doosri aamdani</th><td class="h">Hath se</td></tr>
+</tbody></table></section>
+<section class="c"><h2 style="margin: 0; padding: 14px 14px 10px; font-size: 16px; font-weight: 800">5 · Khane ki laagat (food cost)</h2>
+<table class="t"><thead><tr><th scope="col" style="width: 16%">Code</th><th scope="col" style="width: 60%">Khata</th><th scope="col" style="width: 24%">Kaun likhta hai</th></tr></thead><tbody>
+<tr><td>5010</td><th scope="row">Istemal hua maal</th><td class="k">Khud</td></tr>
+<tr><td>5020</td><th scope="row">Zaya (wastage)</th><td class="k">Khud</td></tr>
+</tbody></table></section>
+<section class="c"><h2 style="margin: 0; padding: 14px 14px 10px; font-size: 16px; font-weight: 800">6 · Kharche (expenses)</h2>
+<table class="t"><thead><tr><th scope="col" style="width: 16%">Code</th><th scope="col" style="width: 60%">Khata</th><th scope="col" style="width: 24%">Kaun likhta hai</th></tr></thead><tbody>
+<tr><td>6010</td><th scope="row">Tankhwah</th><td class="h">Hath se</td></tr>
+<tr><td>6020</td><th scope="row">Kiraya</th><td class="h">Hath se</td></tr>
+<tr><td>6030</td><th scope="row">Bijli</th><td class="h">Hath se</td></tr>
+<tr><td>6040</td><th scope="row">Gas</th><td class="k">Khud + hath se</td></tr>
+<tr><td>6050</td><th scope="row">Internet aur phone</th><td class="h">Hath se</td></tr>
+<tr><td>6060</td><th scope="row">Repair</th><td class="k">Khud + hath se</td></tr>
+<tr><td>6070</td><th scope="row">Safai ka saman</th><td class="k">Khud + hath se</td></tr>
+<tr><td>6080</td><th scope="row">Advertising</th><td class="h">Hath se</td></tr>
+<tr><td>6090</td><th scope="row">Bank aur card ki fees</th><td class="h">Hath se</td></tr>
+<tr><td>6100</td><th scope="row">Kharid par diya tax</th><td class="k">Khud</td></tr>
+<tr><td>6110</td><th scope="row">Galle mein cash ka farq</th><td class="k">Khud</td></tr>
+<tr><td>6190</td><th scope="row">Mutafarriq kharcha</th><td class="k">Khud + hath se</td></tr>
+</tbody></table></section>
+</div>
+</div>
+<p style="margin: 0; font-size: 14.5px; line-height: 1.55; color: var(--ink2)">Har customer aur supplier ka alag khata yahan nahi banta: un ka naam entry ke saath likha jata hai, is liye list chhoti aur report tez rehti hai. Jis cash ka pata na ho kahan gaya, woh "sort karna baqi" mein dikhta rehta hai jab tak koi use sahi khate mein na daale. Jis khate mein entry ho chuki ho woh band ho sakta hai, delete nahi.</p>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":false},"$preview":{"width":1440,"height":1500}}'>
+class Component extends DCLogic {
+renderVals() { return { theme: this.props.dark ? 'dark' : 'light' }; }
+}
+</script>
+</body>
+</html>

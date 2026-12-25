@@ -88,10 +88,12 @@ describe('L2 types: COUNT and STOCK_POSITION (design 5.1, 5.3, 5.6)', () => {
 
   it('COUNT fields: the list row and no figure of any kind; STOCK_POSITION exactly item, location, balance and ledger number', () => {
     const row = { id: id(1), count_number: 'CNT-000001', location_id: id(2), location_name: 'Store', scope: 'ALL', status: 'COUNTING', round: 1,
-      line_count: 3, counted_line_count: 1, started_by: 'u', started_by_name: null, created_at: '2026-12-10T00:00:00.000Z',
+      count_type: 'DAILY', business_date: '2026-12-10', line_count: 3, counted_line_count: 1, started_by: 'u', started_by_name: null, created_at: '2026-12-10T00:00:00.000Z',
       updated_at: '2026-12-10T00:00:00.000Z', submitted_at: null, finalised_at: null, live_version: '9' };
     expect(countLiveFields.safeParse(row).success).toBe(true);
-    for (const extra of ['counted_quantity', 'book_at_count', 'difference_quantity', 'balance_after_finalise', 'book_now', 'note', 'lines']) {
+    // Mahir 4.7: the list's difference figures are never sent live.
+    for (const extra of ['counted_quantity', 'book_at_count', 'difference_quantity', 'balance_after_finalise', 'book_now', 'note', 'lines',
+      'difference_line_count', 'short_value', 'over_value', 'value_estimated']) {
       expect(countLiveFields.safeParse({ ...row, [extra]: '1' }).success).toBe(false);
     }
     const p = { item_id: id(3), location_id: id(4), quantity: '-2.500000', ledger_seq: '81', live_version: '81' };

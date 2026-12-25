@@ -1,13 +1,15 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Button, NoAccessState } from '../../../design-system/components';
 import { DownloadIcon, PrinterIcon } from '../../../design-system/icons';
 import { useCurrentUser } from '../../../lib/auth';
 import { can, NO_PERMISSION_MESSAGE } from '../../../lib/auth-types';
 import { isValidCalendarDate, karachiToday } from '../../../lib/format';
+import { queryString } from '../../../lib/paging';
 import { periodDays } from '../../stock/reports/periods';
 import { useCsvDownload } from '../../stock/reports/shared';
 import { listDays } from '../api';
 import { describePosError } from '../messages';
+import { ORDER_TYPE_LABELS, ORDER_TYPES, type OrderType } from '../order-types';
 import { A4Print } from './DayReportPage';
 
 /**
@@ -48,6 +50,20 @@ export function Choice({ label, value, options, onChange }: { label: string; val
   );
 }
 
+const COMPACT_FIELD = FIELD.replace('w-full', 'max-w-full');
+/** A list without a visible label (Mahir 9.3): the label is for the screen reader. */
+export function CompactChoice({ label, value, options, onChange }: { label: string; value: string; options: { value: string; label: string }[]; onChange: (value: string) => void }) {
+  return (
+    <select aria-label={label} className={COMPACT_FIELD} value={value} onChange={event => onChange(event.target.value)}>
+      {options.map(option => (
+        <option key={option.value} value={option.value}>
+          {option.label}
+        </option>
+      ))}
+    </select>
+  );
+}
+
 // --- The range of business days ------------------------------------------------------------------------------
 
 export const MAX_RANGE_DAYS = 31;
@@ -58,7 +74,7 @@ const PERIOD_OPTIONS = [
   { value: 'THIS_WEEK', label: 'Is hafte' },
   { value: 'THIS_MONTH', label: 'Is mahine' },
 ] as const;
-type RangePeriod = (typeof PERIOD_OPTIONS)[number]['value'];
+export type RangePeriod = (typeof PERIOD_OPTIONS)[number]['value'];
 
 /**
  * The date of the open (else the newest) business day: after midnight the open day is still "aaj". Null while it is
@@ -90,10 +106,21 @@ export interface DayRange {
   fields: ReactNode;
 }
 
-export function useDayRange(): DayRange {
+interface DayRangeOptions {
+  maxDays?: number;
+  initial?: RangePeriod;
+  /** Mahir 9.3: one unlabelled list (the days only for "Khud chunein"), with that design's words. */
+  compact?: Partial<Record<RangePeriod, string>>;
+}
+
+/** `start`: the period the page opens with, the days a link asked for, or the options of a page with its own limits (Mahir 9.3). */
+export function useDayRange(start: RangePeriod | { from: string; to: string } | DayRangeOptions = 'TODAY'): DayRange {
   const today = useBusinessToday();
-  const [period, setPeriod] = useState<RangePeriod>('TODAY');
-  const [custom, setCustom] = useState({ from: '', to: '' });
+  const asked = typeof start === 'object' && 'from' in start ? start : null;
+  const options: DayRangeOptions = typeof start === 'string' ? { initial: start } : 'from' in start ? {} : start;
+  const { maxDays = MAX_RANGE_DAYS, initial = 'TODAY', compact } = options;
+  const [period, setPeriod] = useState<RangePeriod>(asked ? 'CUSTOM' : initial);
+  const [custom, setCustom] = useState(asked ?? { from: '', to: '' });
   const chosen = period === 'CUSTOM' ? custom : today === null ? null : periodDays(period, today);
   const from = chosen?.from ?? '';
   const to = chosen?.to ?? '';
@@ -101,7 +128,7 @@ export function useDayRange(): DayRange {
   if (chosen && period === 'CUSTOM') {
     if (!isValidCalendarDate(from) || !isValidCalendarDate(to)) error = 'Dono din chunein.';
     else if (from > to) error = 'Pehla din aakhri din ke baad nahi ho sakta.';
-    else if ((Date.parse(to) - Date.parse(from)) / 86_400_000 >= MAX_RANGE_DAYS) error = `Zyada se zyada ${MAX_RANGE_DAYS} din.`;
+    else if ((Date.parse(to) - Date.parse(from)) / 86_400_000 >= maxDays) error = `Zyada se zyada ${maxDays} din.`;
   }
   const ready = chosen !== null && error === undefined;
   const days = useMemo(() => (ready ? { from, to } : null), [ready, from, to]);
@@ -109,20 +136,33 @@ export function useDayRange(): DayRange {
     setCustom({ from, to, [part]: value });
     setPeriod('CUSTOM');
   };
+  const choose = (value: string) => {
+    if (value === 'CUSTOM') setCustom({ from, to });
+    setPeriod(value as RangePeriod);
+  };
+  if (compact) {
+    return {
+      days,
+      error,
+      fields: (
+        <>
+          <CompactChoice label="Muddat" value={period} options={PERIOD_OPTIONS.map(option => ({ ...option, label: compact[option.value] ?? option.label }))} onChange={choose} />
+          {period === 'CUSTOM' ? (
+            <>
+              <input type="date" aria-label="Din se" className={COMPACT_FIELD} value={from} onChange={event => edit('from', event.target.value)} />
+              <input type="date" aria-label="Din tak" className={COMPACT_FIELD} value={to} onChange={event => edit('to', event.target.value)} />
+            </>
+          ) : null}
+        </>
+      ),
+    };
+  }
   return {
     days,
     error,
     fields: (
       <>
-        <Choice
-          label="Muddat"
-          value={period}
-          options={PERIOD_OPTIONS.map(option => ({ ...option }))}
-          onChange={value => {
-            if (value === 'CUSTOM') setCustom({ from, to });
-            setPeriod(value as RangePeriod);
-          }}
-        />
+        <Choice label="Muddat" value={period} options={PERIOD_OPTIONS.map(option => ({ ...option }))} onChange={choose} />
         <Field label="Din se">
           <input type="date" className={FIELD} value={from} onChange={event => edit('from', event.target.value)} />
         </Field>
@@ -140,6 +180,62 @@ export function FilterBar({ children, error }: { children: ReactNode; error?: st
       {children}
       {error ? (
         <p role="alert" className="w-full text-[13px] font-medium text-danger-700">
+          {error}
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
+/**
+ * Mahir 8.3: the address follows the filters the reader changes, so that a reload and Back show what was on the screen.
+ * Call the returned function on every change; until then the address stays as it was opened (a bookmark of "Aaj" stays
+ * "Aaj"). The history entry is replaced in place, with its state, so the page is not started afresh.
+ */
+export function useFilterAddress(filters: Record<string, string | undefined> | null): () => void {
+  const changed = useRef(false);
+  const query = filters ? queryString(filters) : null;
+  useEffect(() => {
+    if (changed.current && query !== null) window.history.replaceState(window.history.state, '', `${window.location.pathname}${query}`);
+  }, [query]);
+  return useCallback(() => {
+    changed.current = true;
+  }, []);
+}
+
+/** The filters of a report with a choice of view above them, as in the designs of 8.2 and 8.3. */
+export function ViewFilters<V extends string>({ label, view, options, onView, onChange, error, children }: {
+  label: string;
+  view: V;
+  options: readonly { value: V; label: string }[];
+  onView: (view: V) => void;
+  /** Any change of the view or of a filter. */
+  onChange: () => void;
+  error: string | undefined;
+  children: ReactNode;
+}) {
+  return (
+    <section aria-label="Filters" className={`${CARD} flex flex-col gap-3.5`} onChange={onChange}>
+      <div role="group" aria-label={label} className="flex flex-wrap items-center gap-1.5">
+        <span className="pr-2 font-bold">{label}:</span>
+        {options.map(option => (
+          <button
+            key={option.value}
+            type="button"
+            aria-pressed={view === option.value}
+            onClick={() => {
+              onChange();
+              onView(option.value);
+            }}
+            className={`h-11 rounded-control px-[18px] font-bold outline-none focus-visible:ring-2 focus-visible:ring-primary-500 ${view === option.value ? 'bg-primary-600 text-white' : 'border border-line bg-canvas-muted text-ink-secondary hover:bg-canvas-hover'}`}
+          >
+            {option.label}
+          </button>
+        ))}
+      </div>
+      <div className="flex flex-wrap items-end gap-3">{children}</div>
+      {error ? (
+        <p role="alert" className="text-[13px] font-medium text-danger-700">
           {error}
         </p>
       ) : null}
@@ -245,7 +341,7 @@ export interface SheetColumn<T> {
   render: (row: T) => ReactNode;
 }
 /** A table of the design: the first column names the row, the total row is tinted. Wide ones scroll inside their card on a phone. */
-export function Sheet<T>({ label, columns, rows, rowKey, total, minWidth = '', onRow }: {
+export function Sheet<T>({ label, columns, rows, rowKey, total, minWidth = '', printClass = '', onRow, isSubtotal, isSelected }: {
   label: string;
   columns: SheetColumn<T>[];
   rows: readonly T[];
@@ -253,14 +349,20 @@ export function Sheet<T>({ label, columns, rows, rowKey, total, minWidth = '', o
   total?: ReactNode[] | undefined;
   /** A Tailwind min-width class for a wide table; never on paper. */
   minWidth?: string;
+  /** Extra print classes, for a table with more columns than A4 holds at the usual size. */
+  printClass?: string;
   /** A tap anywhere on a row; the row also holds a link for the keyboard. */
   onRow?: ((row: T) => void) | undefined;
+  /** A subtotal row: tinted and bold. */
+  isSubtotal?: (row: T) => boolean;
+  /** The row open beside the table (Mahir 9.1). */
+  isSelected?: ((row: T) => boolean) | undefined;
 }) {
   const align = (column: SheetColumn<T>) => (column.numeric ? 'text-right' : 'text-left');
-  const cell = 'border-b border-line px-2 py-[9px] font-medium print:px-1 print:py-[3px]';
+  const cellOf = (row: T) => `border-b border-line px-2 py-[9px] print:px-1 print:py-[3px] ${isSubtotal?.(row) ? 'bg-canvas-muted font-extrabold' : 'font-medium'}`;
   return (
     <div className="overflow-x-auto print:overflow-visible">
-      <table className={`w-full border-separate border-spacing-0 text-[14px] tabular-nums text-ink print:min-w-0 print:text-[9.5px] ${minWidth}`} aria-label={label}>
+      <table className={`w-full border-separate border-spacing-0 text-[14px] tabular-nums text-ink print:min-w-0 ${printClass || 'print:text-[9.5px]'} ${minWidth}`} aria-label={label}>
         <thead>
           <tr>
             {columns.map((column, index) => (
@@ -272,14 +374,14 @@ export function Sheet<T>({ label, columns, rows, rowKey, total, minWidth = '', o
         </thead>
         <tbody>
           {rows.map(row => (
-            <tr key={rowKey(row)} className={onRow ? 'cursor-pointer hover:bg-canvas-hover' : undefined} onClick={onRow ? () => onRow(row) : undefined}>
+            <tr key={rowKey(row)} className={isSelected?.(row) ? 'cursor-pointer bg-info-50' : onRow ? 'cursor-pointer hover:bg-canvas-hover' : undefined} onClick={onRow ? () => onRow(row) : undefined}>
               {columns.map((column, index) =>
                 index === 0 ? (
-                  <th key={index} scope="row" className={`${cell} text-left`}>
+                  <th key={index} scope="row" className={`${cellOf(row)} text-left`}>
                     {column.render(row)}
                   </th>
                 ) : (
-                  <td key={index} className={`${cell} ${align(column)}`}>
+                  <td key={index} className={`${cellOf(row)} ${align(column)}`}>
                     {column.render(row)}
                   </td>
                 ),
@@ -308,9 +410,10 @@ export function Sheet<T>({ label, columns, rows, rowKey, total, minWidth = '', o
     </div>
   );
 }
-export function Card({ title, children }: { title: string; children: ReactNode }) {
+/** `long`: on paper it starts right after what is above it and runs over the pages (a table longer than a page), with its total once, at its end. */
+export function Card({ title, long = false, children }: { title: string; long?: boolean; children: ReactNode }) {
   return (
-    <section aria-label={title} className={`${CARD} print:p-2`}>
+    <section aria-label={title} className={`${CARD} print:p-2 ${long ? 'print:[&_tfoot]:table-row-group' : ''}`} style={long ? { breakInside: 'auto' } : undefined}>
       <h3 className="mb-2.5 text-[16px] font-extrabold text-ink print:mb-1 print:text-[12px]">{title}</h3>
       {children}
     </section>
@@ -321,6 +424,17 @@ export const Note = ({ children, testId }: { children: ReactNode; testId?: strin
     {children}
   </p>
 );
+/** The order type filter of the Sale report and Bill wise (Mahir 8.2). */
+export const OrderTypeChoice = ({ value, onChange }: { value: OrderType | ''; onChange: (value: OrderType | '') => void }) => (
+  <Choice
+    label="Order type"
+    value={value}
+    options={[{ value: '', label: 'Sab' }, ...ORDER_TYPES.map(type => ({ value: type, label: ORDER_TYPE_LABELS[type] }))]}
+    onChange={next => onChange(next as OrderType | '')}
+  />
+);
+/** The order type a link asked for ("" for none, or one that does not exist). */
+export const orderTypeOf = (text: string | null): OrderType | '' => ORDER_TYPES.find(type => type === text) ?? '';
 /** A difference: short in red, with its sign. */
 export const Signed = ({ value, text }: { value: string | null; text: string }) => (
   <span className={value?.startsWith('-') ? 'font-extrabold text-danger-700' : ''}>{text}</span>

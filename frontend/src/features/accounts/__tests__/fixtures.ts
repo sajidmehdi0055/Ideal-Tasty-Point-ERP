@@ -1,0 +1,147 @@
+import type { Account, AccountGroup, EntryDetail, EntryRow, Ledger, Month, TrialBalance, TrialBalanceFigures, Year, YearsAnswer } from '../types';
+
+/* Test data in the shapes of backend/src/accounts/domain/ledger.ts (figures of the pictures docs/design/mahir-10). */
+
+const account = (code: string, name: string, account_group: AccountGroup, extra: Partial<Account> = {}): Account => ({
+  id: `acc-${code}`,
+  code,
+  name,
+  account_group,
+  system_key: null,
+  hand_allowed: true,
+  party_kind: null,
+  active: true,
+  ...extra,
+});
+
+export const COUNTER = account('1010', 'Counter ka galla', 'ASSET', { system_key: 'COUNTER_CASH', hand_allowed: false });
+export const OFFICE = account('1020', 'Office cash', 'ASSET', { system_key: 'OFFICE_CASH' });
+export const BANK = account('1110', 'HBL', 'ASSET');
+export const SUPPLIERS = account('2010', 'Suppliers ka baqaya', 'LIABILITY', { system_key: 'SUPPLIERS', hand_allowed: false, party_kind: 'SUPPLIER' });
+export const CAPITAL = account('3010', 'Owner ka lagaya hua paisa', 'OWNER', { system_key: 'OWNER_CAPITAL' });
+export const DRAWINGS = account('3020', 'Owner ne ghar ke liye nikala', 'OWNER', { system_key: 'OWNER_DRAWINGS' });
+export const SALES = account('4010', 'Khane ki sale', 'INCOME', { system_key: 'SALES', hand_allowed: false });
+export const OTHER_INCOME = account('4090', 'Doosri aamdani', 'INCOME');
+export const FOOD_USED = account('5010', 'Istemal hua maal', 'FOOD_COST', { system_key: 'FOOD_USED', hand_allowed: false });
+export const POWER = account('6030', 'Bijli', 'EXPENSE');
+export const OLD_EXPENSE = account('6080', 'Advertising', 'EXPENSE', { active: false });
+export const ACCOUNTS: Account[] = [COUNTER, OFFICE, BANK, SUPPLIERS, CAPITAL, DRAWINGS, SALES, OTHER_INCOME, FOOD_USED, POWER, OLD_EXPENSE];
+
+export function entry(patch: Partial<EntryRow> = {}): EntryRow {
+  return {
+    id: 'e-33',
+    number: 'JV-000033',
+    kind: 'EXPENSE',
+    entry_date: '2027-02-01',
+    narration: 'Oven ki repair',
+    reference: null,
+    state: 'WAITING',
+    amount: '18000.00',
+    created_by_name: 'Bilal Khan',
+    created_role: 'MANAGER',
+    created_at: '2027-02-01T06:00:00.000Z',
+    posted_at: null,
+    decision: null,
+    reverses: null,
+    reversal: null,
+    file_count: 0,
+    allowed: { decide: false, reverse: false, add_file: false },
+    ...patch,
+  };
+}
+export const WAITING = entry({ allowed: { decide: true, reverse: false, add_file: true } });
+export const POSTED = entry({
+  id: 'e-30',
+  number: 'JV-000030',
+  kind: 'TRANSFER',
+  entry_date: '2027-01-31',
+  narration: 'Office cash se HBL',
+  reference: 'DS 4411',
+  state: 'POSTED',
+  amount: '800000.00',
+  created_by_name: 'Imran Ahmed',
+  created_role: 'OWNER',
+  posted_at: '2027-01-31T10:00:00.000Z',
+  allowed: { decide: false, reverse: true, add_file: true },
+});
+export const REJECTED = entry({
+  id: 'e-24',
+  number: 'JV-000024',
+  entry_date: '2027-01-23',
+  narration: 'Internet',
+  state: 'REJECTED',
+  amount: '6000.00',
+  decision: { outcome: 'REJECTED', reason: 'Bill do dafa likha gaya', by: 'Imran Ahmed', at: '2027-01-24T05:00:00.000Z' },
+});
+export const REVERSED = entry({
+  id: 'e-19',
+  number: 'JV-000019',
+  kind: 'OWNER_DREW',
+  entry_date: '2027-01-18',
+  narration: 'Ghar ke liye',
+  state: 'REVERSED',
+  amount: '250000.00',
+  posted_at: '2027-01-18T10:00:00.000Z',
+  reversal: { id: 'e-20', number: 'JV-000020' },
+});
+export const ENTRIES: EntryRow[] = [WAITING, POSTED, REJECTED, REVERSED];
+
+export function detail(row: EntryRow, patch: Partial<EntryDetail> = {}): EntryDetail {
+  return {
+    ...row,
+    lines: [
+      { line_no: 1, account: { id: POWER.id, code: POWER.code, name: POWER.name }, debit: row.amount, credit: '0.00', remark: 'December' },
+      { line_no: 2, account: { id: BANK.id, code: BANK.code, name: BANK.name }, debit: '0.00', credit: row.amount, remark: null },
+    ],
+    files: [],
+    ...patch,
+  };
+}
+
+export const LEDGER: Ledger = {
+  account: BANK,
+  date_from: '2027-01-01',
+  date_to: '2027-01-31',
+  opening_balance: '620000.00',
+  lines: [
+    { entry_id: 'e-3', number: 'JV-000003', kind: 'EXPENSE', date: '2027-01-04', narration: 'December ka bijli ka bill', remark: null, debit: '0.00', credit: '310000.00', balance: '310000.00' },
+    { entry_id: 'e-8', number: 'JV-000008', kind: 'TRANSFER', date: '2027-01-08', narration: 'JazzCash se bank mein', remark: 'slip 12', debit: '250000.00', credit: '0.00', balance: '560000.00' },
+  ],
+  totals: { debit: '250000.00', credit: '310000.00' },
+  closing_balance: '560000.00',
+};
+
+const figures = (patch: Partial<TrialBalanceFigures>): TrialBalanceFigures => ({
+  opening_debit: '0.00', opening_credit: '0.00', movement_debit: '0.00', movement_credit: '0.00', closing_debit: '0.00', closing_credit: '0.00', ...patch,
+});
+export const TRIAL: TrialBalance = {
+  date_from: '2027-01-01',
+  date_to: '2027-01-31',
+  rows: [
+    { account: { id: BANK.id, code: BANK.code, name: BANK.name, account_group: 'ASSET' }, ...figures({ opening_debit: '620000.00', movement_debit: '250000.00', movement_credit: '310000.00', closing_debit: '560000.00' }) },
+    { account: { id: CAPITAL.id, code: CAPITAL.code, name: CAPITAL.name, account_group: 'OWNER' }, ...figures({ opening_credit: '620000.00', closing_credit: '620000.00' }) },
+    { account: { id: POWER.id, code: POWER.code, name: POWER.name, account_group: 'EXPENSE' }, ...figures({ movement_debit: '310000.00', movement_credit: '250000.00', closing_debit: '60000.00' }) },
+  ],
+  totals: figures({ opening_debit: '620000.00', opening_credit: '620000.00', movement_debit: '560000.00', movement_credit: '560000.00', closing_debit: '620000.00', closing_credit: '620000.00' }),
+  difference: '0.00',
+};
+
+const month = (id: string, start: string, end: string, patch: Partial<Month> = {}): Month => ({
+  id,
+  start_date: start,
+  end_date: end,
+  status: 'OPEN',
+  changed_by_name: null,
+  changed_at: null,
+  reason: null,
+  over: true,
+  waiting_entries: 0,
+  allowed: { lock: false, reopen: false },
+  ...patch,
+});
+export const JANUARY = month('m-1', '2027-01-01', '2027-01-31', { status: 'LOCKED', changed_by_name: 'Imran Ahmed', changed_at: '2027-02-05T06:00:00.000Z', allowed: { lock: false, reopen: true } });
+export const FEBRUARY = month('m-2', '2027-02-01', '2027-02-28', { allowed: { lock: true, reopen: false } });
+export const MARCH = month('m-3', '2027-03-01', '2027-03-31', { waiting_entries: 2 });
+export const APRIL = month('m-4', '2027-04-01', '2027-04-30', { over: false });
+export const YEAR: Year = { id: 'y-1', name: '2026-27', start_date: '2027-01-01', end_date: '2027-06-30', status: 'OPEN', months: [JANUARY, FEBRUARY, MARCH, APRIL] };
+export const YEARS: YearsAnswer = { today: '2027-04-10', years: [YEAR] };

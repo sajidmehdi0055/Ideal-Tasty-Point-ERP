@@ -26,6 +26,7 @@ import type { StockCountRepository } from '../../../src/inventory/application/st
 import type { RecipeRepository } from '../../../src/inventory/application/recipe-repository.js';
 import type { ProductionRepository } from '../../../src/inventory/application/production-repository.js';
 import type { WastageRepository } from '../../../src/inventory/application/wastage-repository.js';
+import type { StockAdjustmentRepository } from '../../../src/inventory/application/stock-adjustment-repository.js';
 import type { InventorySettingsRepository } from '../../../src/inventory/application/inventory-settings-repository.js';
 import { InMemoryIdentityRepository } from './in-memory-identity-repository.js';
 
@@ -80,6 +81,8 @@ export function identityApp(config: IdentityConfig = testConfig, authProvider?: 
     stockCountRepository: {
       start: vi.fn(), list: vi.fn(), get: vi.fn(), addLines: vi.fn(), saveEntries: vi.fn(), submit: vi.fn(), sendBack: vi.fn(),
       finalise: vi.fn(), cancel: vi.fn(), movementsSince: vi.fn(), pendingTransfersIn: vi.fn(),
+      setReasons: vi.fn(), listReasons: vi.fn(), createReason: vi.fn(), updateReason: vi.fn(), dailyList: vi.fn(), updateDailyList: vi.fn(),
+      closingDay: vi.fn(),
     } satisfies StockCountRepository,
     recipeRepository: {
       list: vi.fn(), summary: vi.fn(), detail: vi.fn(), save: vi.fn(), versions: vi.fn(), review: vi.fn(), changes: vi.fn(), decide: vi.fn(),
@@ -89,6 +92,8 @@ export function identityApp(config: IdentityConfig = testConfig, authProvider?: 
       create: vi.fn(), edit: vi.fn(), finalize: vi.fn(), cancel: vi.fn(), reverse: vi.fn(), list: vi.fn(), get: vi.fn(), items: vi.fn(), plan: vi.fn(),
     } satisfies ProductionRepository,
     wastageRepository: { create: vi.fn(), decide: vi.fn(), list: vi.fn(), exportRows: vi.fn(), summary: vi.fn(), preview: vi.fn(), get: vi.fn() } satisfies WastageRepository,
+    stockAdjustmentRepository: { listReasons: vi.fn(), createReason: vi.fn(), updateReason: vi.fn(), create: vi.fn(), decide: vi.fn(), list: vi.fn(),
+      get: vi.fn(), listLines: vi.fn(), summary: vi.fn() } satisfies StockAdjustmentRepository,
     inventorySettingsRepository: { get: vi.fn(), update: vi.fn() } satisfies InventorySettingsRepository,
     identity: { repository, config, clock: () => new Date(clock.now.getTime()), ...(options.quickTestLogin ? { quickTestLogin: true } : {}) },
     ...(authProvider ? { authProvider } : {}),

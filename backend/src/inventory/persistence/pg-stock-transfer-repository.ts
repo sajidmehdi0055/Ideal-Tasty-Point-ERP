@@ -7,8 +7,10 @@ import {
   STOCK_TRANSFER_STATUSES,
   type NegativeStockLine, type NegativeStockWarningLine, type StockTransfer, type StockTransferInput, type StockTransferLine,
   type StockTransferLineView, type StockTransferListQuery, type StockTransferReceiveInput, type StockTransferStatus,
-  type StockTransferStatusCounts, type StockTransferSummary, type StockTransferView,
+  type StockTransferFilters, type StockTransferStatusCounts, type StockTransferSummary, type StockTransferView,
 } from '../domain/stock-transfer.js';
+import type { TransferItemRow, TransferPairRow } from '../domain/issuance.js';
+import type { TransferLiveRow } from '../domain/live-rows.js';
 import { likePattern, toPage, withoutCursorText, type Page } from '../domain/paging.js';
 import type { StockMovement } from '../domain/stock.js';
 import { appendStockMovementAudit } from './stock-audit.js';
@@ -25,7 +27,7 @@ import {
 
 type Queryable = Pool | PoolClient;
 type HeaderRow = Omit<StockTransfer, 'created_at' | 'updated_at' | 'lines'> & { created_at: Date; updated_at: Date };
-type SummaryRow = Omit<StockTransferSummary, 'created_at' | 'updated_at'> & { created_at: Date; updated_at: Date };
+type SummaryRow = Omit<StockTransferSummary, 'created_at' | 'updated_at' | 'settled_at'> & { created_at: Date; updated_at: Date; settled_at: Date | null };
 type MovementRow = Omit<StockMovement, 'created_at'> & { created_at: Date };
 
 const HEADER_COLUMNS = `st.id, st.transfer_number, sl.branch_id, st.from_location_id, st.to_location_id,
@@ -373,19 +375,60 @@ export async function withTransferLabels(client: Queryable, transfer: StockTrans
  * The transfer list row (ADR-0021 A6), one definition for the list API and
  * for live data events (design 4.2: an event row and a list row never differ).
  */
+/**
+ * Mahir 4.5 (contract 4.1a): the newest settlement of a transfer (receive or cancel); null while SENT. The sender is the
+ * actor of the transfer's CREATE audit row (column grant: stock_transfer_id, action, actor_id only), by name.
+ */
+const SETTLED_AT_SQL = `(SELECT max(s.created_at) FROM stock_transfer_line sl2
+  JOIN stock_transfer_settlement s ON s.stock_transfer_line_id = sl2.id WHERE sl2.stock_transfer_id = st.id)`;
 const TRANSFER_ROW_COLUMNS = `st.id, st.transfer_number, st.from_location_id, sl.name AS from_location_name,
   st.to_location_id, tl.name AS to_location_name, st.status, rq.requisition_number,
   (SELECT count(*) FROM stock_transfer_line l WHERE l.stock_transfer_id = st.id)::int AS line_count,
+  (SELECT u.display_name FROM stock_transfer_audit a JOIN app_user u ON u.id::text = a.actor_id
+   WHERE a.stock_transfer_id = st.id AND a.action = 'CREATE' LIMIT 1) AS created_by_name, st.status_reason, ${SETTLED_AT_SQL} AS settled_at,
   st.created_at, st.updated_at, st.live_version::text AS live_version`;
 const TRANSFER_ROW_FROM = `FROM stock_transfer st
   JOIN stock_location sl ON sl.id = st.from_location_id
   JOIN stock_location tl ON tl.id = st.to_location_id
   LEFT JOIN stock_requisition rq ON rq.id = st.stock_requisition_id`;
 
-/** List rows of the given transfers (live data events). */
-export async function transferRowsByIds(db: Queryable, ids: string[]): Promise<StockTransferSummary[]> {
+/** A list row as the API answers it (times as ISO text). */
+const summaryOf = (row: SummaryRow): StockTransferSummary => ({ ...isoHeader(row), settled_at: row.settled_at ? row.settled_at.toISOString() : null });
+
+/** Live rows of the given transfers (live data events): the list row without the 4.5 columns (TransferLiveRow). */
+export async function transferRowsByIds(db: Queryable, ids: string[]): Promise<TransferLiveRow[]> {
   const result = await db.query<SummaryRow>(`SELECT ${TRANSFER_ROW_COLUMNS} ${TRANSFER_ROW_FROM} WHERE st.id = ANY($1::uuid[]) ORDER BY st.id`, [ids]);
-  return result.rows.map(row => isoHeader(row));
+  return result.rows.map(row => {
+    const { created_by_name: _by, status_reason: _reason, settled_at: _settled, ...live } = summaryOf(row);
+    void _by; void _reason; void _settled;
+    return live;
+  });
+}
+
+/**
+ * The WHERE of the transfer list and its 4.5 views (contract 4.1), over `st` / `sl` / `tl` / `rq` of TRANSFER_ROW_FROM: the
+ * caller's branch, the Kitchen set (from or to in it), and the filters; each value is appended to `params`. `itemSearch`:
+ * `search` matches a line's item code / name (4.1b) instead of the list's numbers and names.
+ */
+function transferWhere(query: StockTransferFilters, branchId: string, scope: string[] | null, params: unknown[], itemSearch = false): string {
+  const p = (value: unknown) => { params.push(value); return `$${params.length}`; };
+  const parts = [`sl.branch_id = ${p(branchId)}`, 'tl.branch_id = sl.branch_id'];
+  if (scope !== null) {
+    const set = p(scope);
+    parts.push(`(st.to_location_id = ANY(${set}::uuid[]) OR st.from_location_id = ANY(${set}::uuid[]))`);
+  }
+  if (query.status) parts.push(`st.status = ${p(query.status)}`);
+  if (query.requisition_id) parts.push(`st.stock_requisition_id = ${p(query.requisition_id)}`);
+  if (query.origin) parts.push(`st.stock_requisition_id IS ${query.origin === 'demand' ? 'NOT ' : ''}NULL`);
+  if (query.from_location_id) parts.push(`st.from_location_id = ${p(query.from_location_id)}`);
+  if (query.to_location_id) parts.push(`st.to_location_id = ${p(query.to_location_id)}`);
+  if (query.date_from) parts.push(`st.created_at >= (${p(query.date_from)}::date::timestamp AT TIME ZONE 'Asia/Karachi')`);
+  if (query.date_to) parts.push(`st.created_at < ((${p(query.date_to)}::date + 1)::timestamp AT TIME ZONE 'Asia/Karachi')`);
+  if (query.search && !itemSearch) {
+    const like = p(likePattern(query.search));
+    parts.push(`(st.transfer_number ILIKE ${like} OR rq.requisition_number ILIKE ${like} OR sl.name ILIKE ${like} OR tl.name ILIKE ${like})`);
+  }
+  return parts.join(' AND ');
 }
 
 /** Locks the demand row (first in the lock order) and returns its snapshot for the audit. */
@@ -559,31 +602,27 @@ export class PgStockTransferRepository implements StockTransferRepository {
   async list(query: Omit<StockTransferListQuery, 'summary'>, auth: AuthContext): Promise<Page<StockTransferSummary>> {
     const limit = query.limit;
     const cursor = query.cursor ?? null;
+    const params: unknown[] = [];
+    const where = transferWhere(query, auth.branchId, await allowedLocationIds(this.pool, auth), params);
+    const after = cursor ? ` AND (st.created_at, st.id) < ($${params.push(cursor[0])}::timestamptz, $${params.push(cursor[1])}::uuid)` : '';
+    const cap = limit === undefined ? '' : ` LIMIT $${params.push(limit + 1)}`;
     const result = await this.pool.query<SummaryRow & { created_at_text: string }>(
       `SELECT ${TRANSFER_ROW_COLUMNS}, st.created_at::text AS created_at_text
        ${TRANSFER_ROW_FROM}
-       WHERE sl.branch_id = $1 AND tl.branch_id = $1 AND ($2::text IS NULL OR st.status = $2)
-         AND ($3::uuid[] IS NULL OR st.to_location_id = ANY($3::uuid[]) OR st.from_location_id = ANY($3::uuid[]))
-         AND ($4::uuid IS NULL OR st.stock_requisition_id = $4)
-         AND ($5::text IS NULL OR ($5 = 'demand') = (st.stock_requisition_id IS NOT NULL))
-         AND ($6::text IS NULL OR st.transfer_number ILIKE $6 OR rq.requisition_number ILIKE $6 OR sl.name ILIKE $6 OR tl.name ILIKE $6)
-         AND ($7::timestamptz IS NULL OR (st.created_at, st.id) < ($7::timestamptz, $8::uuid))
-       ORDER BY st.created_at DESC, st.id DESC
-       LIMIT $9`,
-      [
-        auth.branchId, query.status ?? null, await allowedLocationIds(this.pool, auth), query.requisition_id ?? null,
-        query.origin ?? null, query.search ? likePattern(query.search) : null,
-        cursor?.[0] ?? null, cursor?.[1] ?? null, limit === undefined ? null : limit + 1,
-      ],
+       WHERE ${where}${after}
+       ORDER BY st.created_at DESC, st.id DESC${cap}`,
+      params,
     );
-    const map = (row: (typeof result.rows)[number]): StockTransferSummary => isoHeader(withoutCursorText(row));
+    const map = (row: (typeof result.rows)[number]): StockTransferSummary => summaryOf(withoutCursorText(row));
     if (limit === undefined) return { rows: result.rows.map(map), next_cursor: null };
     return toPage(result.rows, limit, row => [row.created_at_text, row.id], map);
   }
 
   async statusCounts(auth: AuthContext): Promise<StockTransferStatusCounts> {
-    const result = await this.pool.query<{ status: StockTransferStatus; n: number }>(
-      `SELECT st.status, count(*)::int AS n
+    const result = await this.pool.query<{ status: StockTransferStatus; n: number; received_today: number }>(
+      `SELECT st.status, count(*)::int AS n,
+              count(*) FILTER (WHERE st.status = 'RECEIVED'
+                AND (${SETTLED_AT_SQL} AT TIME ZONE 'Asia/Karachi')::date = (now() AT TIME ZONE 'Asia/Karachi')::date)::int AS received_today
        FROM stock_transfer st
        JOIN stock_location sl ON sl.id = st.from_location_id
        JOIN stock_location tl ON tl.id = st.to_location_id
@@ -592,9 +631,62 @@ export class PgStockTransferRepository implements StockTransferRepository {
        GROUP BY st.status`,
       [auth.branchId, await allowedLocationIds(this.pool, auth)],
     );
-    const counts = Object.fromEntries(STOCK_TRANSFER_STATUSES.map(status => [status, 0])) as StockTransferStatusCounts;
-    for (const row of result.rows) counts[row.status] = row.n;
+    const counts = { ...Object.fromEntries(STOCK_TRANSFER_STATUSES.map(status => [status, 0])), received_today: 0 } as StockTransferStatusCounts;
+    for (const row of result.rows) {
+      counts[row.status] = row.n;
+      if (row.status === 'RECEIVED') counts.received_today = row.received_today;
+    }
     return counts;
+  }
+
+  /** Mahir 4.5 (4.1b): per item and route; quantities summed in SQL. At most `max` + 1 rows (null = every row). */
+  async byItem(query: StockTransferFilters, max: number | null, auth: AuthContext): Promise<TransferItemRow[]> {
+    const params: unknown[] = [];
+    const where = transferWhere(query, auth.branchId, await allowedLocationIds(this.pool, auth), params, true);
+    const search = query.search ? ` AND (im.item_code ILIKE $${params.push(likePattern(query.search))} OR im.item_name ILIKE $${params.length})` : '';
+    const result = await this.pool.query<TransferItemRow>(
+      `SELECT im.id::text AS item_id, im.item_code, im.item_name, um.name AS base_uom,
+              st.from_location_id::text AS from_location_id, sl.name AS from_location_name,
+              st.to_location_id::text AS to_location_id, tl.name AS to_location_name,
+              COALESCE(sum(l.sent_quantity) FILTER (WHERE st.status <> 'CANCELLED'), 0)::numeric(18,6)::text AS sent_quantity,
+              COALESCE(sum(s.received_quantity) FILTER (WHERE s.kind = 'RECEIVE'), 0)::numeric(18,6)::text AS received_quantity,
+              COALESCE(sum(l.sent_quantity) FILTER (WHERE st.status = 'SENT'), 0)::numeric(18,6)::text AS in_transit_quantity,
+              COALESCE(sum(l.sent_quantity) FILTER (WHERE st.status = 'CANCELLED'), 0)::numeric(18,6)::text AS cancelled_quantity
+       ${TRANSFER_ROW_FROM}
+       JOIN stock_transfer_line l ON l.stock_transfer_id = st.id
+       LEFT JOIN stock_transfer_settlement s ON s.stock_transfer_line_id = l.id
+       JOIN item_master im ON im.id = l.item_id
+       JOIN uom_master um ON um.id = im.base_uom_id
+       WHERE ${where}${search}
+       GROUP BY im.id, um.name, st.from_location_id, sl.name, st.to_location_id, tl.name
+       ORDER BY lower(im.item_name), im.item_code, lower(sl.name), st.from_location_id, lower(tl.name), st.to_location_id
+       LIMIT $${params.push(max === null ? null : max + 1)}`,
+      params,
+    );
+    return result.rows;
+  }
+
+  /** Mahir 4.5 (4.1c): per route (from, to); counts in SQL. At most `max` + 1 rows (null = every row). */
+  async byPair(query: StockTransferFilters, max: number | null, auth: AuthContext): Promise<TransferPairRow[]> {
+    const params: unknown[] = [];
+    const where = transferWhere(query, auth.branchId, await allowedLocationIds(this.pool, auth), params);
+    const result = await this.pool.query<TransferPairRow>(
+      `SELECT st.from_location_id::text AS from_location_id, sl.name AS from_location_name,
+              st.to_location_id::text AS to_location_id, tl.name AS to_location_name,
+              count(*) FILTER (WHERE st.status <> 'CANCELLED')::int AS transfer_count,
+              count(*) FILTER (WHERE st.status = 'SENT')::int AS in_transit_count,
+              count(*) FILTER (WHERE st.status = 'RECEIVED')::int AS received_count,
+              count(*) FILTER (WHERE st.status = 'CANCELLED')::int AS cancelled_count,
+              COALESCE(sum((SELECT count(*) FROM stock_transfer_line l WHERE l.stock_transfer_id = st.id)) FILTER (WHERE st.status = 'SENT'), 0)::int
+                AS in_transit_line_count
+       ${TRANSFER_ROW_FROM}
+       WHERE ${where}
+       GROUP BY st.from_location_id, sl.name, st.to_location_id, tl.name
+       ORDER BY lower(sl.name), st.from_location_id, lower(tl.name), st.to_location_id
+       LIMIT $${params.push(max === null ? null : max + 1)}`,
+      params,
+    );
+    return result.rows;
   }
 
   async get(id: string, auth: AuthContext): Promise<StockTransferView | null> {

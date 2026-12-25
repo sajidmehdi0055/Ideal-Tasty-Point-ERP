@@ -23,6 +23,15 @@ export function rangeText(from: string, to: string): string {
   return `${from.slice(0, 4) === to.slice(0, 4) ? a.replace(/ \d{4}$/, '') : a} – ${b}`;
 }
 
+/** Mahir 8.2: "Mon 14 se Sun 20 Dec 2026"; the month and the year only where they differ. */
+export function spanText(from: string, to: string): string {
+  if (from === to) return dayText(from);
+  const start = from.slice(0, 7) === to.slice(0, 7) ? dayShort(from).replace(/ \w+$/, '') : from.slice(0, 4) === to.slice(0, 4) ? dayShort(from) : dayText(from);
+  return `${start} se ${dayText(to)}`;
+}
+/** "Dec 2026" of "2026-12". */
+export const monthText = (month: string) => `${MONTHS[Number(month.slice(5, 7)) - 1] ?? ''} ${month.slice(0, 4)}`;
+
 /** "2:40 AM" (Asia/Karachi). */
 export function clock(iso: string): string {
   const [hour = '', minute = ''] = formatTime(iso).split(':');

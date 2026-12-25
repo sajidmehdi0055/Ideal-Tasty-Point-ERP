@@ -1,0 +1,167 @@
+import type { BadgeTone } from '../../design-system/components';
+import { ApiError, codeSuffix } from '../../lib/api-client';
+import { amountText } from '../purchasing/supplier-ledger/messages';
+import { describeStockError } from '../stock/format';
+import { formatPlainDate } from '../stock/receiving/helpers';
+import type { Account, AccountGroup, EntryKind, EntryRow, EntryState } from './types';
+
+/* Texts of Mahir 10.1 (owner-approved pictures docs/design/mahir-10/*.dc.html; contract 7 and 11 for the codes). */
+
+export const ACCOUNTS_PATHS = {
+  entries: '/accounts/entries',
+  ledger: '/accounts/ledger',
+  trialBalance: '/accounts/trial-balance',
+  chart: '/accounts/chart',
+  years: '/accounts/years',
+} as const;
+
+/** The six fixed groups, in the order and words of picture Main. */
+export const GROUP_HEADINGS: Record<AccountGroup, string> = {
+  ASSET: '1 · Hamare paas kya hai (assets)',
+  LIABILITY: '2 · Humein kya dena hai (liabilities)',
+  OWNER: '3 · Owner',
+  INCOME: '4 · Aamdani (income)',
+  FOOD_COST: '5 · Khane ki laagat (food cost)',
+  EXPENSE: '6 · Kharche (expenses)',
+};
+
+export const KIND_LABELS: Record<EntryKind, string> = {
+  EXPENSE: 'Kharcha',
+  MONEY_IN: 'Paisa aaya',
+  TRANSFER: 'Cash se bank / bank se cash',
+  OWNER_DREW: 'Owner ne nikala',
+  JOURNAL: 'Journal',
+  REVERSAL: 'Ulti entry',
+  AUTO: 'Khud bani',
+  SORT: 'Sort',
+  OPENING: 'Purane baqaye',
+  YEAR_CLOSE: 'Saal band',
+};
+
+export const STATE_CHIP: Record<EntryState, { label: string; tone: BadgeTone }> = {
+  WAITING: { label: 'Owner ki OK ka intezar', tone: 'warning' },
+  POSTED: { label: 'Hisaab mein lag gayi', tone: 'success' },
+  REJECTED: { label: 'Radd', tone: 'danger' },
+  REVERSAL_WAITING: { label: 'Ulti entry, OK baqi', tone: 'info' },
+  REVERSED: { label: 'Ulti ho gayi', tone: 'neutral' },
+};
+
+export const NOT_SET_UP_TITLE = 'Hisaab abhi shuru nahi hua';
+export const NOT_SET_UP_OWNER = 'Owner "Saal aur mahine" mein shuru ki tareekh deta hai; khaton ki list aur pehla financial saal usi waqt bante hain.';
+export const REASON_LABELS = { reason: 'Wajah', missing: 'Wajah likhein.' } as const;
+
+/** "1110 · HBL", as every list of accounts in the pictures. */
+export const accountLabel = (account: Pick<Account, 'code' | 'name'>) => `${account.code} · ${account.name}`;
+
+const ZERO = /^-?0*(\.0*)?$/;
+/** A figure of a report: "310,000", "−3,200", and nothing for zero (pictures Ledger and Trial balance). */
+export function figure(amount: string): string {
+  return ZERO.test(amount) ? '' : amountText(amount);
+}
+/** A balance: zero is shown. */
+export const balanceText = (amount: string) => amountText(amount);
+
+const LONG_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+/** "January 2027" of a plain date. */
+export function monthName(date: string): string {
+  return `${LONG_MONTHS[Number(date.slice(5, 7)) - 1] ?? date.slice(5, 7)} ${date.slice(0, 4)}`;
+}
+
+/** The words over a report: "01 Jan 2027 se 31 Jan 2027 tak"; one whole month by its name. */
+export function rangeText(from: string | undefined | null, to: string | undefined | null): string {
+  if (from && to && wholeMonth(from, to)) return monthName(from);
+  return `${from ? formatPlainDate(from) : 'Shuru'} se ${to ? formatPlainDate(to) : 'aaj'} tak`;
+}
+
+/** `from` is the first and `to` the last day of the same calendar month. */
+export function wholeMonth(from: string, to: string): boolean {
+  if (from.slice(0, 7) !== to.slice(0, 7) || !from.endsWith('-01')) return false;
+  const [year, month] = [Number(to.slice(0, 4)), Number(to.slice(5, 7))];
+  return Number(to.slice(8, 10)) === new Date(Date.UTC(year, month, 0)).getUTCDate();
+}
+
+/** The line under an entry's state: why it was rejected, or the number of its reversal. */
+export function stateNote(row: Pick<EntryRow, 'state' | 'decision' | 'reversal' | 'reverses'>): string | null {
+  if (row.state === 'REJECTED') return row.decision?.reason ?? null;
+  if (row.reversal) return `Ulti entry: ${row.reversal.number}`;
+  if (row.reverses) return `${row.reverses.number} ki ulti entry`;
+  return null;
+}
+
+const NOT_BALANCED: Record<string, string> = {
+  TOO_FEW_LINES: 'Entry mein kam az kam do lines honi chahiye.',
+  LINE_ONE_SIDE: 'Har line mein Dr ya Cr mein se sirf ek taraf raqam hoti hai, zero se zyada.',
+  SIDES_DIFFER: 'Dono taraf ka total barabar nahi. Barabar ho to hi save hota hai.',
+};
+
+const CODES: Record<string, string> = {
+  // Chart (contract 7).
+  ACCOUNT_CODE_EXISTS: 'Yeh code pehle se kisi aur khate ka hai.',
+  ACCOUNT_NAME_EXISTS: 'Is naam ka khata pehle se hai.',
+  ACCOUNT_IN_USE: 'Is khate mein entry ho chuki hai, is ka group ab nahi badal sakta.',
+  SYSTEM_ACCOUNT: 'Is khate mein software khud likhta hai: yeh band nahi ho sakta aur is ka group nahi badalta.',
+  ACCOUNT_NOT_FOUND: 'Yeh khata is branch mein nahi mila.',
+  // Set-up, years and months.
+  ALREADY_SET_UP: 'Hisaab pehle hi shuru ho chuka hai. Page dobara kholein.',
+  NOT_SET_UP: 'Hisaab abhi shuru nahi hua. Pehle Owner "Saal aur mahine" mein shuru ki tareekh de.',
+  YEAR_OVERLAP: 'In tareekhon ka financial saal pehle se hai.',
+  YEAR_NOT_NEXT: 'Agla saal pichle saal ke aakhri din ke agle din se shuru hota hai.',
+  YEAR_CLOSED: 'Is tareekh ka financial saal band hai.',
+  MONTH_NOT_OVER: 'Mahina us ke aakhri din ke baad hi band ho sakta hai.',
+  MONTH_HAS_WAITING: 'Is mahine ki koi entry abhi Owner ki OK ka intezar kar rahi hai. Pehle us ka faisla karein.',
+  MONTH_STATE_CHANGED: 'Is dauran yeh mahina band ya dobara khul chuka hai. List dobara dekhein.',
+  MONTH_NOT_FOUND: 'Yeh mahina nahi mila.',
+  // Entries.
+  MONTH_LOCKED: 'Is tareekh ka mahina band hai, is mein entry nahi ho sakti.',
+  NO_YEAR: 'Is tareekh ka koi financial saal nahi bana.',
+  ACCOUNT_INACTIVE: 'Chuna hua khata band hai. Doosra khata chunein.',
+  ACCOUNT_NOT_BY_HAND: 'Is khate mein sirf software khud likhta hai, hath se entry nahi hoti.',
+  PARTY_REQUIRED: 'Is khate ki line par naam (customer, supplier, rider ya staff) ka masla hai: jis khate ko naam chahiye us par lazmi hai, baqi par nahi lagta.',
+  PARTY_NOT_FOUND: 'Line ka customer, supplier, rider ya staff nahi mila.',
+  ENTRY_NOT_FOUND: 'Yeh entry nahi mili, ya aap ki likhi hui nahi.',
+  ENTRY_NOT_WAITING: 'Is entry ka faisla pehle hi ho chuka hai.',
+  ENTRY_NOT_POSTED: 'Ulti entry sirf us entry ki hoti hai jo hisaab mein lag chuki ho.',
+  REVERSAL_EXISTS: 'Is entry ki ulti entry pehle se hai.',
+  ENTRY_IS_AUTOMATIC: 'Khud bani entry hath se ulti nahi hoti: use us ki asal jagah par theek karein.',
+  ENTRY_IS_REVERSAL: 'Ulti entry ki ulti entry nahi hoti.',
+  IDEMPOTENCY_CONFLICT: 'Yeh form pehle hi doosri raqam ya tafseel ke saath save ho chuka hai. List dekh kar dobara likhein.',
+  // Ledger, trial balance and the CSV files.
+  REPORT_TOO_LARGE: '5000 se zyada lines aa rahi hain. Tareekh ya filter kam karein.',
+  // Voucher photos: the codes of the purchase bill's files (Mahir 4.2).
+  BILL_FILE_TOO_LARGE: 'File 5 MB se bari hai.',
+  BILL_FILE_TYPE_NOT_ALLOWED: 'Sirf photo (JPEG, PNG, WebP) ya PDF lagti hai.',
+  BILL_FILE_INVALID: 'Yeh file parhi nahi ja saki. Photo dobara lein ya doosri PDF lagayein.',
+  BILL_FILE_LIMIT: 'Ek entry par zyada se zyada 5 files lagti hain.',
+  BILL_FILE_RATE_LIMITED: 'Server files mein masroof hai. Thori der baad dobara karein.',
+  BILL_FILE_STORAGE_UNAVAILABLE: 'Server abhi files save nahi kar sakta. Owner ko batayein.',
+  BILL_FILE_NOT_FOUND: 'Yeh file nahi mili.',
+  BILL_FILE_MISSING: 'Yeh file server par maujood nahi rahi. Owner ko batayein.',
+  BILL_FILE_INTEGRITY: 'Yeh file kharab ho gayi hai, khul nahi sakti. Owner ko batayein.',
+  NETWORK_ERROR: 'Server tak nahi pahunch sake. Network check kar ke dobara karein.',
+};
+
+/** Every code of contract 7 and 11 has its own text; tests check the list. */
+export const ACCOUNTS_ERROR_CODES: readonly string[] = [...Object.keys(CODES), 'ENTRY_NOT_BALANCED'];
+
+/** 409s that mean someone else was first: the list is read again. */
+const STALE_CODES: readonly string[] = ['ENTRY_NOT_WAITING', 'ENTRY_NOT_POSTED', 'REVERSAL_EXISTS', 'MONTH_STATE_CHANGED', 'ALREADY_SET_UP'];
+export const isStale = (error: unknown) => error instanceof ApiError && STALE_CODES.includes(error.code);
+
+export function describeAccountsError(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.code === 'ENTRY_NOT_BALANCED') {
+      const reason = typeof error.details?.reason === 'string' ? error.details.reason : 'SIDES_DIFFER';
+      return `${NOT_BALANCED[reason] ?? NOT_BALANCED.SIDES_DIFFER} ${codeSuffix(error)}`;
+    }
+    if (error.code === 'VALIDATION_ERROR') {
+      const issue = error.issues?.[0];
+      return `Form ki koi cheez server ne nahi maani${issue ? `: ${issue.message}` : '.'} ${codeSuffix(error)}`;
+    }
+    const text = CODES[error.code];
+    if (text) {
+      const next = error.code === 'YEAR_NOT_NEXT' && typeof error.details?.next_start === 'string' ? ` Agli tareekh: ${formatPlainDate(error.details.next_start)}.` : '';
+      return `${text}${next} ${codeSuffix(error)}`;
+    }
+  }
+  return describeStockError(error);
+}

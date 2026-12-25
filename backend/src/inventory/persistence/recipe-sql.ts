@@ -8,6 +8,7 @@ import {
 import type { RecipeGroupRef } from '../domain/recipe-group.js';
 import { money, signedPaisa } from '../../platform/text/money.js';
 import type { ActorRow } from './actor-row.js';
+import { NEWEST_PURCHASE_FIRST, PURCHASE_RATE_JOINS, PURCHASE_UNIT_RATE } from './item-cost.js';
 
 /**
  * The read SQL of RCP-1 (docs/engineering/rcp-1-prd-0-contract.md 5, 8.3,
@@ -125,6 +126,33 @@ const RATE_LATERAL = `
     WHERE pr.item_id = im.id AND im.primary_item_type <> 'WIP_SEMI_FINISHED'
     ORDER BY pr.purchase_date DESC, pr.created_at DESC, pr.id DESC LIMIT 1) r ON true`;
 
+/**
+ * Which rate per base unit an ingredient has: PURCHASE = its last purchase (RATE_LATERAL; recipe screens, production, wastage);
+ * AVERAGE = today's weighted average, else the default price; NEWEST = the newest purchase as "Last price" on the Item page, else the
+ * AVERAGE one (both Mahir 6.5, docs/engineering/mahir-6.5-food-cost-contract.md F-4..F-6). In the last two the row of a WIP item
+ * holds its own average / default price: the fallback when its batch recipe gives no figure (F-5).
+ */
+export type RateSetting = 'PURCHASE' | 'AVERAGE' | 'NEWEST';
+
+/**
+ * Joins the rate of item `im` as `r` (rate, source; no row or a null rate = none). OFFSET 0 keeps PostgreSQL on the item's own purchases:
+ * without it, it walks the whole list by date for an item that was never purchased.
+ */
+function rateJoin(setting: RateSetting): string {
+  if (setting === 'PURCHASE') return RATE_LATERAL;
+  const newest = setting === 'NEWEST';
+  return `
+  LEFT JOIN item_cost ric ON ric.item_id = im.id
+  ${newest ? `LEFT JOIN LATERAL (
+    SELECT ${PURCHASE_UNIT_RATE} AS unit_rate
+    FROM (SELECT * FROM (SELECT * FROM purchase_record WHERE item_id = im.id AND im.primary_item_type <> 'WIP_SEMI_FINISHED' OFFSET 0) bought
+          ORDER BY ${NEWEST_PURCHASE_FIRST} LIMIT 1) pr ${PURCHASE_RATE_JOINS}) rlb ON true` : ''}
+  CROSS JOIN LATERAL (
+    SELECT COALESCE(${newest ? 'rlb.unit_rate, ' : ''}ric.avg_cost, im.default_price) AS rate,
+           CASE ${newest ? "WHEN rlb.unit_rate IS NOT NULL THEN 'PURCHASE' " : ''}WHEN ric.avg_cost IS NOT NULL THEN 'AVERAGE'
+                WHEN im.default_price IS NOT NULL THEN 'DEFAULT' END AS source) r`;
+}
+
 const ISO = (value: Date) => value.toISOString();
 const isoOrNull = (value: Date | null) => (value === null ? null : value.toISOString());
 /** Rs text of the database (two decimals) as exact cents, and back (platform/text/money: no floating point). */
@@ -136,9 +164,9 @@ function person(id: string, name: string, role: string): Person {
 
 /**
  * 5.3: the batch versions in force of these WIP items, with their lines and
- * last purchase rates (the loader of batchUnitCosts).
+ * rates of the setting (the loader of batchUnitCosts).
  */
-async function loadBatchCostSources(db: Db, itemIds: string[]): Promise<Map<string, BatchCostSource>> {
+async function loadBatchCostSources(db: Db, itemIds: string[], setting: RateSetting = 'PURCHASE'): Promise<Map<string, BatchCostSource>> {
   const result = await db.query<{ wip_item_id: string; output_quantity: string; extra_cost: string; item_id: string; quantity_stock_base: string;
     is_wip: boolean; rate: string | null }>(
     `SELECT h.wip_item_id, v.output_quantity::text AS output_quantity, v.extra_cost::text AS extra_cost, l.item_id,
@@ -147,15 +175,16 @@ async function loadBatchCostSources(db: Db, itemIds: string[]): Promise<Map<stri
      JOIN menu_recipe_version v ON v.recipe_id = h.id AND v.status = 'ACTIVE'
      JOIN menu_recipe_line l ON l.version_id = v.id
      JOIN item_master im ON im.id = l.item_id
-     ${RATE_LATERAL}
+     ${rateJoin(setting)}
      WHERE h.wip_item_id = ANY($1::uuid[])`,
     [itemIds],
   );
   const sources = new Map<string, BatchCostSource>();
   for (const row of result.rows) {
     const source = sources.get(row.wip_item_id) ?? { output_quantity: Number(row.output_quantity), extra_cost: Number(row.extra_cost), lines: [] };
+    const rate = row.rate === null ? null : Number(row.rate);
     source.lines.push({ item_id: row.item_id, quantity_stock_base: Number(row.quantity_stock_base), is_wip: row.is_wip,
-      purchase_rate: row.rate === null ? null : Number(row.rate) });
+      purchase_rate: rate, ...(setting === 'PURCHASE' || !row.is_wip ? {} : { wip_fallback: rate }) });
     sources.set(row.wip_item_id, source);
   }
   return sources;
@@ -163,29 +192,33 @@ async function loadBatchCostSources(db: Db, itemIds: string[]): Promise<Map<stri
 
 /** A stock line's rate per base unit (5.3 rule): its value as text (unrounded) and where it comes from; null = no rate. */
 export type LineRate = { rate: string; source: 'PURCHASE' | 'BATCH_RECIPE' } | null;
+/** The rate of the settings AVERAGE and NEWEST (6 decimals); a WIP item with the source AVERAGE / DEFAULT has no usable batch recipe. */
+export type ItemRate = { rate: string; source: 'PURCHASE' | 'BATCH_RECIPE' | 'AVERAGE' | 'DEFAULT' } | null;
 
 /**
  * Mahir 5.4 / 5.5 (mahir-5.4-production-contract.md 4, mahir-5.5-wastage-contract.md 1.6): the rate per base unit
  * of each stock item of the branch, for costs stored at Finalize / approval. One rule with the recipe screens
  * (batchLineRate): a non-WIP item costs its last purchase rate (RATE_LATERAL, unrounded); a WIP item the unit cost
- * of its batch recipe in force (batchUnitCosts, nested); else no rate. Phase 4's average cost later replaces the
- * rate here only.
+ * of its batch recipe in force (batchUnitCosts, nested); else no rate. Mahir 6.5 asks for another setting (RateSetting).
  */
-export async function readLineRates(db: Db, branchId: string, itemIds: readonly string[]): Promise<Map<string, LineRate>> {
+export async function readLineRates(db: Db, branchId: string, itemIds: readonly string[]): Promise<Map<string, LineRate>>;
+export async function readLineRates(db: Db, branchId: string, itemIds: readonly string[], setting: 'AVERAGE' | 'NEWEST'): Promise<Map<string, ItemRate>>;
+export async function readLineRates(db: Db, branchId: string, itemIds: readonly string[], setting: RateSetting = 'PURCHASE'): Promise<Map<string, ItemRate>> {
   const ids = [...new Set(itemIds)];
   if (ids.length === 0) return new Map();
-  const result = await db.query<{ id: string; is_wip: boolean; rate: string | null }>(
-    `SELECT im.id, im.primary_item_type = 'WIP_SEMI_FINISHED' AS is_wip, r.rate::text AS rate
-     FROM item_master im ${RATE_LATERAL}
+  const result = await db.query<{ id: string; is_wip: boolean; rate: string | null; source: 'PURCHASE' | 'AVERAGE' | 'DEFAULT' | null }>(
+    `SELECT im.id, im.primary_item_type = 'WIP_SEMI_FINISHED' AS is_wip, r.rate::text AS rate, ${setting === 'PURCHASE' ? "'PURCHASE'" : 'r.source'} AS source
+     FROM item_master im ${rateJoin(setting)}
      WHERE im.id = ANY($1::uuid[]) AND im.branch_id = $2`,
     [ids, branchId],
   );
-  const nested = await batchUnitCosts(result.rows.filter(row => row.is_wip).map(row => row.id), wip => loadBatchCostSources(db, wip));
-  const rates = new Map<string, LineRate>();
+  const nested = await batchUnitCosts(result.rows.filter(row => row.is_wip).map(row => row.id), wip => loadBatchCostSources(db, wip, setting));
+  const rates = new Map<string, ItemRate>();
   for (const row of result.rows) {
-    const rate = batchLineRate(row.is_wip, row.rate === null ? null : Number(row.rate), () => nested.get(row.id) ?? null);
+    const own = row.rate === null ? null : Number(row.rate);
+    const rate = batchLineRate(row.is_wip, own, () => nested.get(row.id) ?? null, setting === 'PURCHASE' ? null : own);
     rates.set(row.id, rate === null ? null
-      : rate.source === 'PURCHASE' ? { rate: row.rate!, source: 'PURCHASE' } : { rate: rate.rate.toFixed(6), source: 'BATCH_RECIPE' });
+      : rate.source === 'BATCH_RECIPE' ? { rate: rate.rate.toFixed(6), source: 'BATCH_RECIPE' } : { rate: row.rate!, source: row.source! });
   }
   return rates;
 }

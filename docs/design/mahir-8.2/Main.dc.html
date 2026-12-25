@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="ur-Latn">
+<head>
+<meta charset="utf-8">
+<title>Sale report: din</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#3346d3}a:hover{color:#2a3bb8}
+button,select,input{font-family:inherit}
+.t{width:100%;border-collapse:separate;border-spacing:0;overflow:clip;font-size:14px;font-variant-numeric:tabular-nums}
+.t th,.t td{padding:10px 8px;text-align:left;border-bottom:1px solid #e6e9f0;font-weight:500}
+.t thead th{font-size:12.5px;font-weight:700;color:#475569;background:#fafbfd}
+.t .n{text-align:right}
+.t tfoot th,.t tfoot td{font-weight:800;background:#eef2ff;border-bottom:0}
+.c{background:#fff;border:1px solid #e6e9f0;border-radius:12px;padding:16px 18px;box-sizing:border-box;min-width:0}
+.c h2{margin:0 0 10px;font-size:16px;font-weight:800}
+.f{display:flex;flex-direction:column;gap:4px;font-size:12.5px;font-weight:600;color:#475569}
+.f select,.f input{height:44px;min-width:170px;box-sizing:border-box;border:1px solid #cfd5e0;border-radius:8px;background:#fff;padding:0 10px;font-size:14px;color:#0f172a}
+.b{height:44px;padding:0 14px;border:1px solid #cfd5e0;border-radius:8px;background:#fff;font-weight:700;font-size:14px;color:#0f172a}
+.g{display:inline-flex;align-items:center;height:44px;padding:0 18px;border-radius:8px;font-weight:700;color:#475569;text-decoration:none}
+</style>
+</helmet>
+<div style="min-height:1240px;box-sizing:border-box;display:flex;flex-wrap:wrap;font-family:Manrope,system-ui,sans-serif;background:#f6f7fb;color:#0f172a;font-size:14px">
+<nav style="flex:1 0 210px;max-width:100%;background:#fff;border-right:1px solid #e6e9f0;padding:20px 12px;box-sizing:border-box;display:flex;flex-direction:column;gap:4px">
+<div style="font-weight:800;font-size:16px;padding:0 10px 14px">Ideal Tasty Point</div>
+<div style="font-size:12px;font-weight:700;color:#5f6b7e;padding:8px 10px 4px">Sales reports</div>
+<div style="padding:12px 10px;color:#475569;font-weight:600">Z-report</div>
+<div style="padding:12px 10px;color:#475569;font-weight:600">Registers</div>
+<div style="padding:12px 10px;color:#475569;font-weight:600">Din ka pack</div>
+<a href="Main.dc.html" style="padding:12px 10px;border-radius:8px;background:#eef2ff;color:#3346d3;font-weight:700;text-decoration:none">Sale report</a>
+<a href="Bills.dc.html" style="padding:12px 10px;border-radius:8px;color:#475569;font-weight:600;text-decoration:none">Bill wise</a>
+<div style="padding:12px 10px;color:#475569;font-weight:600">Day report</div>
+</nav>
+<main style="flex:999 1 560px;min-width:0;padding:22px 26px;box-sizing:border-box;display:flex;flex-direction:column;gap:16px">
+<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between">
+<div><h1 style="margin:0;font-size:24px;font-weight:800">Sale report</h1><div style="color:#475569;margin-top:4px">Mon 14 se Sun 20 Dec 2026 · 7 din</div></div>
+<div style="display:flex;flex-wrap:wrap;gap:8px"><button class="b">Print / PDF</button><button class="b">CSV (Excel)</button></div>
+</div>
+<div class="c" style="display:flex;flex-direction:column;gap:14px">
+<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center"><span style="font-weight:700;padding-right:8px">Hisaab kis se:</span>
+<a class="g" href="Main.dc.html" style="background:#3346d3;color:#fff">Din</a><a class="g" href="Month.dc.html" style="background:#f1f3f8">Mahina</a><button class="g" style="border:0;font-size:14px;background:#f1f3f8">Order type</button><button class="g" style="border:0;font-size:14px;background:#f1f3f8">Shift</button><a class="g" href="Cashier.dc.html" style="background:#f1f3f8">Cashier</a></div>
+<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end">
+<label class="f">Muddat<select><option>Khud chunein</option><option>Aaj (ab tak)</option><option>Kal</option><option>Is hafte</option><option>Is mahine</option></select></label>
+<label class="f">Din se<input type="date" value="2026-12-14"></label>
+<label class="f">Din tak<input type="date" value="2026-12-20"></label>
+<label class="f">Order type<select><option>Sab</option><option>Dine-in</option><option>Takeaway</option><option>Delivery</option><option>Market Delivery</option><option>Car Service</option></select></label>
+</div>
+</div>
+<div class="c" style="overflow-x:auto"><h2>Din ke hisaab se sale</h2>
+<table class="t" style="min-width:980px">
+<thead><tr><th scope="col" style="width:13%">Din</th><th scope="col" class="n" style="width:7%">Orders</th><th scope="col" class="n" style="width:10%">Items</th><th scope="col" class="n" style="width:8%">Discount</th><th scope="col" class="n" style="width:8%">Delivery</th><th scope="col" class="n" style="width:5%">Tax</th><th scope="col" class="n" style="width:11%">Sale</th><th scope="col" class="n" style="width:7%">Ausat</th><th scope="col" class="n" style="width:10%">Cash</th><th scope="col" class="n" style="width:9%">Card / Jazz</th><th scope="col" class="n" style="width:7%">Udhaar</th><th scope="col" class="n" style="width:5%">Baqi</th></tr></thead>
+<tbody>
+<tr><th scope="row"><a href="Bills.dc.html">Mon 14 Dec</a></th><td class="n">180</td><td class="n">170,000</td><td class="n">2,000</td><td class="n">4,000</td><td class="n">0</td><td class="n" style="font-weight:800">172,000</td><td class="n">956</td><td class="n">143,000</td><td class="n">22,000</td><td class="n">7,000</td><td class="n">0</td></tr>
+<tr><th scope="row"><a href="Bills.dc.html">Tue 15 Dec</a></th><td class="n">170</td><td class="n">160,500</td><td class="n">1,500</td><td class="n">3,800</td><td class="n">0</td><td class="n" style="font-weight:800">162,800</td><td class="n">958</td><td class="n">134,800</td><td class="n">21,000</td><td class="n">7,000</td><td class="n">0</td></tr>
+<tr><th scope="row"><a href="Bills.dc.html">Wed 16 Dec</a></th><td class="n">175</td><td class="n">166,000</td><td class="n">2,200</td><td class="n">3,900</td><td class="n">0</td><td class="n" style="font-weight:800">167,700</td><td class="n">958</td><td class="n">139,700</td><td class="n">20,000</td><td class="n">8,000</td><td class="n">0</td></tr>
+<tr><th scope="row"><a href="Bills.dc.html">Thu 17 Dec</a></th><td class="n">182</td><td class="n">173,400</td><td class="n">1,900</td><td class="n">4,100</td><td class="n">0</td><td class="n" style="font-weight:800">175,600</td><td class="n">965</td><td class="n">146,600</td><td class="n">23,000</td><td class="n">6,000</td><td class="n">0</td></tr>
+<tr><th scope="row"><a href="Bills.dc.html">Fri 18 Dec</a></th><td class="n">210</td><td class="n">205,000</td><td class="n">3,500</td><td class="n">4,900</td><td class="n">0</td><td class="n" style="font-weight:800">206,400</td><td class="n">983</td><td class="n">172,400</td><td class="n">26,000</td><td class="n">8,000</td><td class="n">0</td></tr>
+<tr><th scope="row"><a href="Bills.dc.html">Sat 19 Dec</a></th><td class="n">215</td><td class="n">212,600</td><td class="n">3,100</td><td class="n">5,000</td><td class="n">0</td><td class="n" style="font-weight:800">214,500</td><td class="n">998</td><td class="n">177,500</td><td class="n">28,000</td><td class="n">9,000</td><td class="n">0</td></tr>
+<tr><th scope="row"><a href="Bills.dc.html">Sun 20 Dec</a></th><td class="n">200</td><td class="n">198,300</td><td class="n">3,000</td><td class="n">4,700</td><td class="n">0</td><td class="n" style="font-weight:800">200,000</td><td class="n">1,000</td><td class="n">164,000</td><td class="n">26,000</td><td class="n">7,000</td><td class="n">3,000</td></tr>
+</tbody>
+<tfoot><tr><th scope="row">Total</th><td class="n">1,332</td><td class="n">1,285,800</td><td class="n">17,200</td><td class="n">30,400</td><td class="n">0</td><td class="n">1,299,000</td><td class="n">975</td><td class="n">1,078,000</td><td class="n">166,000</td><td class="n">52,000</td><td class="n">3,000</td></tr></tfoot>
+</table>
+<p style="margin:10px 0 0;color:#475569;line-height:1.5">Din dabayein to us din ke bills khulte hain. Baqi = rider ke paas, abhi nahi mila.</p></div>
+<div class="c" style="overflow-x:auto"><h2>Har din, order type ke hisaab se (Rs)</h2>
+<table class="t" style="min-width:760px">
+<thead><tr><th scope="col" style="width:19%">Din</th><th scope="col" class="n" style="width:14%">Dine-in</th><th scope="col" class="n" style="width:14%">Takeaway</th><th scope="col" class="n" style="width:14%">Delivery</th><th scope="col" class="n" style="width:14%">Market Delivery</th><th scope="col" class="n" style="width:11%">Car Service</th><th scope="col" class="n" style="width:14%">Sale</th></tr></thead>
+<tbody>
+<tr><th scope="row">Mon 14 Dec</th><td class="n">40,000</td><td class="n">36,000</td><td class="n">88,000</td><td class="n">8,000</td><td class="n">0</td><td class="n">172,000</td></tr>
+<tr><th scope="row">Tue 15 Dec</th><td class="n">37,800</td><td class="n">35,000</td><td class="n">82,000</td><td class="n">8,000</td><td class="n">0</td><td class="n">162,800</td></tr>
+<tr><th scope="row">Wed 16 Dec</th><td class="n">38,700</td><td class="n">35,000</td><td class="n">85,000</td><td class="n">9,000</td><td class="n">0</td><td class="n">167,700</td></tr>
+<tr><th scope="row">Thu 17 Dec</th><td class="n">41,600</td><td class="n">36,000</td><td class="n">89,000</td><td class="n">9,000</td><td class="n">0</td><td class="n">175,600</td></tr>
+<tr><th scope="row">Fri 18 Dec</th><td class="n">49,400</td><td class="n">43,000</td><td class="n">104,000</td><td class="n">10,000</td><td class="n">0</td><td class="n">206,400</td></tr>
+<tr><th scope="row">Sat 19 Dec</th><td class="n">51,500</td><td class="n">45,000</td><td class="n">108,000</td><td class="n">10,000</td><td class="n">0</td><td class="n">214,500</td></tr>
+<tr><th scope="row">Sun 20 Dec</th><td class="n">47,000</td><td class="n">42,000</td><td class="n">100,000</td><td class="n">11,000</td><td class="n">0</td><td class="n">200,000</td></tr>
+</tbody>
+<tfoot><tr><th scope="row">Total</th><td class="n">306,000</td><td class="n">272,000</td><td class="n">656,000</td><td class="n">65,000</td><td class="n">0</td><td class="n">1,299,000</td></tr></tfoot>
+</table></div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1240}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

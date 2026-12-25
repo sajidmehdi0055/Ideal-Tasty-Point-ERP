@@ -16,7 +16,7 @@ import type { ActionRecord, NotificationRepository } from '../application/ports.
 interface ActionRoute {
   method: string;
   url: string;
-  entityType: 'REQUISITION' | 'POS_CREDIT_REQUEST' | 'RECIPE_CHANGE' | 'POS_APPROVAL_REQUEST' | 'WASTAGE' | 'SUPPLIER_PAYMENT';
+  entityType: 'REQUISITION' | 'POS_CREDIT_REQUEST' | 'RECIPE_CHANGE' | 'POS_APPROVAL_REQUEST' | 'WASTAGE' | 'SUPPLIER_PAYMENT' | 'STOCK_ADJUSTMENT';
   /** The path parameter holding the entity id (`id` when absent). */
   idParam?: string;
   /** APPROVE / REJECT read from the business body; null = no action (not recorded). */
@@ -74,6 +74,15 @@ export const NOTIFICATION_ACTION_ROUTES: readonly ActionRoute[] = [
   {
     method: 'POST', url: '/api/inventory/supplier-payments/:id/reversal/:reversalId/decision', entityType: 'SUPPLIER_PAYMENT', idParam: 'reversalId',
     actionOf: decisionActionOf, alreadyDone: new Set(['SUPPLIER_PAYMENT_NOT_WAITING']),
+  },
+  // Mahir 4.6 (mahir-4.6-adjustment-contract.md 5): a decision made after opening the stock adjustment notification (one route per decision).
+  {
+    method: 'POST', url: '/api/inventory/stock-adjustments/:id/approve', entityType: 'STOCK_ADJUSTMENT', actionOf: () => 'APPROVE',
+    alreadyDone: new Set(['ADJUSTMENT_ALREADY_DECIDED']),
+  },
+  {
+    method: 'POST', url: '/api/inventory/stock-adjustments/:id/reject', entityType: 'STOCK_ADJUSTMENT', actionOf: () => 'REJECT',
+    alreadyDone: new Set(['ADJUSTMENT_ALREADY_DECIDED']),
   },
 ];
 

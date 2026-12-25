@@ -114,6 +114,16 @@ export const STOCK_AT_CTE = `stock_at AS (
   )`;
 
 /**
+ * One purchase as a rate per base unit (4.1 D-5): of a purchase_record row `pr` with PURCHASE_RATE_JOINS, rate ÷ the pack factor stored
+ * on its receipt line, else the pack's current factor; 6 decimals. Shared by the levels CTEs and the food cost report (6.5 F-6).
+ */
+export const PURCHASE_UNIT_RATE = 'round(pr.rate / COALESCE(l.conversion_factor, pv.conversion_factor), 6)';
+export const PURCHASE_RATE_JOINS = `JOIN pack_variant pv ON pv.id = pr.pack_variant_id
+    LEFT JOIN goods_receipt_line l ON l.purchase_record_id = pr.id`;
+/** D-5: the newest purchase first. */
+export const NEWEST_PURCHASE_FIRST = 'purchase_date DESC, created_at DESC, id DESC';
+
+/**
  * The levels CTEs (contract 3 "Levels SQL"). Expects a preceding CTE `base` with the columns id, alert_qty,
  * reorder_qty, max_qty and default_price of the items wanted (one branch: `branch`, a SQL parameter), and adds
  * the CTEs `stock_at` (STOCK_AT_CTE) and `levels` with one row per base item:
@@ -134,14 +144,13 @@ export function itemLevelsCtes(branch: string): string {
   ),
   rates AS (
     SELECT pr.id, pr.item_id, pr.purchase_date, pr.created_at,
-           round(pr.rate / COALESCE(l.conversion_factor, pv.conversion_factor), 6) AS unit_rate
-    FROM purchase_record pr JOIN pack_variant pv ON pv.id = pr.pack_variant_id
-    LEFT JOIN goods_receipt_line l ON l.purchase_record_id = pr.id
+           ${PURCHASE_UNIT_RATE} AS unit_rate
+    FROM purchase_record pr ${PURCHASE_RATE_JOINS}
     WHERE pr.item_id IN (SELECT id FROM base)
   ),
   rate_range AS (SELECT item_id, min(unit_rate) AS min_rate, max(unit_rate) AS max_rate FROM rates GROUP BY item_id),
   last_buy AS (SELECT DISTINCT ON (item_id) item_id, id, unit_rate, purchase_date FROM rates
-    ORDER BY item_id, purchase_date DESC, created_at DESC, id DESC),
+    ORDER BY item_id, ${NEWEST_PURCHASE_FIRST}),
   levels_raw AS (
     SELECT b.id AS item_id, b.alert_qty, b.reorder_qty, b.max_qty,
            round(COALESCE(s.store_stock, 0), 6) AS store_stock,
