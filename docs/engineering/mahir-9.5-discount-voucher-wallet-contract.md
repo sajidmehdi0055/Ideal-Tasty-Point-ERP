@@ -295,3 +295,5 @@ To be told, not asked: bills stay to the paisa as he decided (PKQ-37); customer 
 Independent review 2026-12-25 (documents only, one reviewer): FAIL on 85cf298a (five MAJOR), fixed in 4571bef7, **PASS on 7024c602**; its three MINOR notes on the screens are fixed in the commit after it. Not verified: Mahir's own behaviour, wallet law and tax, speed.
 
 **Defect on main today, proved by the reviewer on a throw-away database, not fixed here:** when a refund takes back a whole line that had its own line discount, the discount section of the day report (`pos_order_discount_total` / `counted_amount`) drops that discount, also for a closed day (example: 726 became 486). Bills, the sales section and the Z-report stay right. Cause: `pos_line_cancelled_quantity` also counts the cancellations of a refund. The fix needs a migration (function re-created) and belongs to 9.5a1 or an own small fix before it; it touches money: two reviewers.
+
+**Owner, 2026-12-25 10:29:** design OK, push allowed ("ok kr do"). PKQ-238 to PKQ-247 are still open; no code before they are answered.
