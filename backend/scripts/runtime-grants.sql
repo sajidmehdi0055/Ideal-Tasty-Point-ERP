@@ -760,3 +760,10 @@ GRANT INSERT (id, branch_id, location_id, item_id, created_by, updated_by), UPDA
 -- Targets are insert-only. Stamped (no grant): id, actor_role, created_at. No UPDATE, DELETE or TRUNCATE.
 GRANT SELECT ON pos_menu_price_read, pos_department_read, food_cost_target TO :"runtime_role";
 GRANT INSERT (branch_id, department_id, target_pct, actor_id) ON food_cost_target TO :"runtime_role";
+
+-- Mahir parity slice 6.9 (migration 202612310680_inventory_kitchen_levels,
+-- docs/engineering/mahir-6.9-low-stock-demand-sheet-contract.md 3). Levels per kitchen: cleared, never deleted. below_alert is
+-- not insertable (a new row starts false). Item, kitchen, branch and created_at are never updatable. No DELETE or TRUNCATE.
+GRANT SELECT ON item_kitchen_level TO :"runtime_role";
+GRANT INSERT (item_id, location_id, branch_id, alert_qty, reorder_qty, max_qty),
+  UPDATE (alert_qty, reorder_qty, max_qty, below_alert, updated_at) ON item_kitchen_level TO :"runtime_role";

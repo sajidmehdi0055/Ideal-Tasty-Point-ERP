@@ -4,7 +4,7 @@ import { Card, ErrorState, LoadingState, NoAccessState, useToast } from '../../d
 import { useCan } from '../../lib/auth';
 import { NO_PERMISSION_MESSAGE } from '../../lib/auth-types';
 import { ApiError } from '../../lib/api-client';
-import { createItem, getItem, updateItem } from './api';
+import { createItem, getItem, getItemKitchenLevels, updateItem } from './api';
 import { patchItemList } from './list-store';
 import { ItemForm } from './components/ItemForm';
 import type { Item, ItemInput } from './types';
@@ -80,9 +80,10 @@ export function ItemFormPage() {
 
       setLoadStatus('loading');
       try {
-        const fetched = withLevels ? await getItem(id!, { levels: true }) : await getItem(id!);
+        // Mahir 6.9: with stock.view also the levels per kitchen; without them the form is not shown (an error, not an empty table).
+        const [fetched, kitchens] = await Promise.all(withLevels ? [getItem(id!, { levels: true }), getItemKitchenLevels(id!)] : [getItem(id!), undefined]);
         if (ignore) return;
-        setItem(fetched);
+        setItem(kitchens ? { ...fetched, kitchen_levels: kitchens } : fetched);
         setLoadStatus('loaded');
       } catch (err) {
         if (ignore) return;
@@ -154,13 +155,20 @@ export function ItemFormPage() {
         const mapped: ItemFieldErrors = {};
         for (const issue of err.issues) {
           const field = issue.path[0];
-          if (typeof field === 'string') mapped[field as keyof ItemFieldErrors] = issue.message;
+          if (typeof field === 'string') mapped[field as Exclude<keyof ItemFieldErrors, 'kitchens'>] = issue.message;
         }
         setFieldErrors(mapped);
         setServerError('Please fix the highlighted fields.');
       } else if (err instanceof ApiError && err.code === 'INVALID_BASE_UOM') {
         setFieldErrors({ base_uom: 'This unit is not an active unit in UOM Master.' });
         setServerError('Please fix the highlighted fields.');
+      } else if (err instanceof ApiError && err.code === 'INVALID_ITEM_LEVELS' && typeof err.details?.location_id === 'string') {
+        // Mahir 6.9: the levels of one kitchen.
+        setFieldErrors({ kitchens: { [err.details.location_id]: { max_qty: ITEM_LEVEL_ERRORS.INVALID_ITEM_LEVELS![1] } } });
+        setServerError('Please fix the highlighted fields.');
+      } else if (err instanceof ApiError && (err.code === 'LOCATION_INACTIVE' || err.code === 'LOCATION_NOT_FOUND')) {
+        // Mahir 6.9: a kitchen was switched off, or left this user's reach, while the form was open.
+        setServerError('Is dauran koi kitchen band ho gaya. Item dobara kholen aur levels phir likhein. Kuch save nahi hua.');
       } else if (err instanceof ApiError && ITEM_LEVEL_ERRORS[err.code]) {
         // Mahir 4.1 (contract 5.2): shown on the Qeemat aur levels field.
         const [field, text] = ITEM_LEVEL_ERRORS[err.code]!;

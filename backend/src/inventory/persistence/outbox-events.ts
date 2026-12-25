@@ -217,14 +217,20 @@ export async function emitWentNegative(client: Client, auth: AuthContext, lines:
  * `stock.below_alert` (Mahir 4.1, contract 5.6, D-11): once per crossing of the item's store total from at or
  * above its alert level to below it; written in the transaction that crosses, after the moved pairs, under the
  * item's stock-alert row lock. `actorId`: null (the stock-low check runs once at the end of the transaction).
+ * Mahir 6.9 (4a): with `kitchen` the crossing is of that kitchen's own stock and level.
  */
 export async function emitBelowAlert(
   client: Client, branchId: string, actorId: string | null,
   crossing: { item_id: string; item_code: string; item_name: string; location_id: string; ledger_seq: string },
+  kitchen?: { id: string; name: string },
 ): Promise<void> {
   await emitInventoryEvent(client, { branchId, userId: actorId }, 'stock.below_alert', {
-    entityId: crossing.item_id, locationId: crossing.location_id, dedupeKey: `low:${crossing.item_id}:${crossing.ledger_seq}`,
-    facts: { item_id: crossing.item_id, item_code: crossing.item_code, item_name: clip(crossing.item_name) },
+    entityId: crossing.item_id, locationId: crossing.location_id,
+    dedupeKey: `low:${crossing.item_id}:${kitchen ? `${kitchen.id}:` : ''}${crossing.ledger_seq}`,
+    facts: {
+      item_id: crossing.item_id, item_code: crossing.item_code, item_name: clip(crossing.item_name),
+      ...(kitchen ? { kitchen_id: kitchen.id, kitchen_name: clip(kitchen.name) } : {}),
+    },
   });
 }
 

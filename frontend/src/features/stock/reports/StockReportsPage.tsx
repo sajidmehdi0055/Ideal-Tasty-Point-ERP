@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { Badge, NoAccessState, PageIntro } from '../../../design-system/components';
 import { useCan } from '../../../lib/auth';
 import { NO_PERMISSION_MESSAGE } from '../../../lib/auth-types';
+import { DEMAND_SHEET_PATH, LOW_STOCK_PATH } from './paths';
 import { COST_HISTORY_PATH, DAILY_MOVEMENT_PATH, FOOD_COST_PATH, INGREDIENT_USAGE_PATH, PURCHASE_REPORTS_PATH, ReportTabs, STOCK_REPORT_PATH, STOCK_VALUE_PATH, useCanOpenReport, WHERE_USED_PATH } from './shared';
 
 /** The stock reports of Mahir parity Phase 6, by group; an entry without `to` is a later slice. */
@@ -12,6 +13,7 @@ const GROUPS: { title: string; reports: { name: string; about: string; to?: stri
       { name: 'Stock value', about: 'Kitna stock, kis rate par, kitne Rs', to: STOCK_VALUE_PATH },
       { name: 'Average cost history', about: 'Average rate kab aur kyun badla', to: COST_HISTORY_PATH },
       { name: 'Stock report', about: 'Opening, aaya, gaya, closing: har item', to: STOCK_REPORT_PATH },
+      { name: 'Low stock', about: 'Khatam, kam ya order ki had par: stores aur har kitchen', to: LOW_STOCK_PATH },
       { name: 'Daily stock movement', about: 'Har din Rs mein: pehle, aaya, gaya, bacha', to: DAILY_MOVEMENT_PATH },
     ],
   },
@@ -29,6 +31,7 @@ const GROUPS: { title: string; reports: { name: string; about: string; to?: stri
     reports: [
       { name: 'Food cost aur margin', about: 'Har dish ki laagat, price aur bachat', to: FOOD_COST_PATH },
       { name: 'Purchase reports', about: 'Item, supplier aur tareekh ke hisaab se', to: PURCHASE_REPORTS_PATH },
+      { name: 'Purchase demand sheet', about: 'Aaj kya mangwana hai, chhapne ke liye', to: DEMAND_SHEET_PATH },
       { name: 'Demand forecasting', about: 'Agle dinon mein kitna saamaan chahiye hoga' },
     ],
   },

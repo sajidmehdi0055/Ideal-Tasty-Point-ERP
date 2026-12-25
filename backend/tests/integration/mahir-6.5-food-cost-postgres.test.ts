@@ -477,8 +477,9 @@ describe('the database (contract 3)', () => {
       const without = await definition();
       expect(without.some(l => /food_cost_target|pos_menu_price_read|pos_department_read/.test(l))).toBe(false);
       await runAuthoritativeMigrate(url, schema);
-      expect(await definition()).toEqual(with65);
       expect((await runAuthoritativeMigrate(url, schema)).stdout).toContain('No migrations to run!');
+      await runAuthoritativeMigrateDownTo(url, schema, MIGRATION); // later slices add objects of their own
+      expect(await definition()).toEqual(with65);
       expect(with65.filter(l => !without.includes(l)).every(l => /food_cost_target|pos_menu_price_read|pos_department_read/.test(l))).toBe(true);
     } finally {
       await h.admin.query(`DROP SCHEMA ${schema} CASCADE`);

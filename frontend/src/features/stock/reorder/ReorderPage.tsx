@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   Badge,
   Button,
@@ -30,7 +31,9 @@ import { describeStockError } from '../format';
 import { formatQuantityValue, packsNeeded, parseQuantity, toDecimalString } from '../quantity';
 import { multiplyQuantities } from '../receiving/helpers';
 import { NewPurchaseDemandDialog, type DemandPrefillLine } from '../purchase-demands/NewPurchaseDemandDialog';
+import { DEMAND_SHEET_PATH, LOW_STOCK_PATH } from '../reports/paths';
 import { getReorderList } from './api';
+import { demandPrefill, groupBySupplier, type SupplierGroupOf } from './demand-prefill';
 import type { ReorderRow } from './types';
 
 const SEARCH_DEBOUNCE_MS = 300;
@@ -38,32 +41,7 @@ const SCALE = 1_000_000n;
 
 type LoadState = { status: 'loading' } | { status: 'error'; message: string } | { status: 'live'; rows: ReorderRow[] };
 
-interface SupplierGroup {
-  /** '' = no previous supplier (listed last). */
-  supplierId: string;
-  name: string;
-  active: boolean;
-  rows: ReorderRow[];
-}
-
-function groupBySupplier(rows: ReorderRow[]): SupplierGroup[] {
-  const groups = new Map<string, SupplierGroup>();
-  for (const row of rows) {
-    const last = row.last_purchase;
-    const key = last?.supplier_id ?? '';
-    let group = groups.get(key);
-    if (!group) {
-      group = { supplierId: key, name: last?.supplier_name ?? 'No previous supplier', active: last?.supplier_active ?? true, rows: [] };
-      groups.set(key, group);
-    }
-    group.rows.push(row);
-  }
-  return [...groups.values()].sort((a, b) => {
-    if (!a.supplierId) return 1;
-    if (!b.supplierId) return -1;
-    return byName(a, b);
-  });
-}
+type SupplierGroup = SupplierGroupOf<ReorderRow>;
 
 /** The prefilled PO of one supplier (contract D-7, 7.4): last brand and pack, quantity rounded up to whole packs. */
 function draftFor(group: SupplierGroup, ticked: Set<string>): PurchaseOrderDraft {
@@ -86,28 +64,6 @@ function draftFor(group: SupplierGroup, ticked: Set<string>): PurchaseOrderDraft
         };
       }),
   };
-}
-
-/**
- * Mahir 4.3 "Make demand": the same selection and suggested quantity as Make
- * PO — the last pack (when still active) in whole packs, otherwise the
- * suggested quantity in the base unit. No rate and no supplier on a demand.
- */
-function demandPrefill(rows: ReorderRow[], ticked: Set<string>): DemandPrefillLine[] {
-  return rows
-    .filter(row => ticked.has(row.item_id))
-    .map(row => {
-      const last = row.last_purchase;
-      const pack = last?.pack_active ? last : null;
-      const packs = pack ? packsNeeded(row.suggested_qty, pack.conversion_factor) : null;
-      const suggested = row.suggested_qty === null ? null : parseQuantity(row.suggested_qty);
-      return {
-        item: { id: row.item_id, item_code: row.item_code, item_name: row.item_name, base_uom: row.base_uom },
-        pack_variant_id: pack && packs !== null ? pack.pack_variant_id : null,
-        quantity: pack && packs !== null ? toDecimalString(packs * SCALE) : suggested !== null && suggested > 0n ? toDecimalString(suggested) : '',
-        levels: { store_stock: row.store_stock, reorder_qty: row.reorder_qty, suggested_qty: row.suggested_qty },
-      };
-    });
 }
 
 /**
@@ -312,6 +268,15 @@ function ReorderContent({ canMakePo, canMakeDemand, canSeeRates, canCatalog }: R
   return (
     <div className="flex flex-col gap-5">
       {intro}
+      {/* Mahir 6.9: the same items on paper, and the kitchens' own levels. */}
+      <p className="-mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[13px]">
+        <Link to={DEMAND_SHEET_PATH} className="font-semibold text-info-700 underline-offset-2 hover:underline">
+          Purchase demand sheet
+        </Link>
+        <Link to={LOW_STOCK_PATH} className="font-semibold text-info-700 underline-offset-2 hover:underline">
+          Low stock
+        </Link>
+      </p>
       <div className="rounded-card border border-line bg-canvas shadow-card">
         <DataTableToolbar
           start={

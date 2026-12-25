@@ -18,7 +18,7 @@ import { appendStockTransferAudit, type NegativeStockConfirmation } from './stoc
 import { withTransaction } from './transaction.js';
 import { allowedLocationIds } from './kitchen-scope.js';
 import { appendRequisitionAudit, loadRequisition, refreshRequisitionStatus } from './requisition-store.js';
-import { markRecordLocked } from '../../platform/outbox/record-locks.js';
+import { markPairToCheck, markRecordLocked } from '../../platform/outbox/record-locks.js';
 import { withLiveVersion, writeLiveChanges } from './live-changes.js';
 import { lockStockPair } from './pair-lock.js';
 import {
@@ -527,6 +527,7 @@ export class PgStockTransferRepository implements StockTransferRepository {
       const excessMovementIds = new Map<number, string>();
       for (const [i, { line, entry }] of ordered.entries()) {
         const q = quantities.rows[i]!;
+        markPairToCheck(client, auth.branchId, line.item_id, header.to_location_id); // Mahir 6.9: also when 0 is received
         const movement = q.positive
           ? await insertMovement(client, auth, line.item_id, header.to_location_id, 'TRANSFER_IN', entry.received_quantity)
           : null;
