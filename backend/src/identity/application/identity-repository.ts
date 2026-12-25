@@ -19,8 +19,12 @@ export const REVOKE_REASONS = [
   'LOGOUT', 'REFRESH_REUSE', 'PASSWORD_CHANGED', 'PASSWORD_RESET', 'USER_DEACTIVATED', 'REVOKED_BY_OWNER', 'ACCOUNT_LOCKED',
   // POS-2 (pos-2-contract.md 5.2, 5.6): role / department link changed; a new login of the same STATION user.
   'STATION_CHANGED', 'REPLACED_BY_LOGIN',
+  // Mahir 7.4 part 2 (mahir-7.4b-expired-logins-contract.md 1): a login that ran out, marked at the person's next login.
+  'EXPIRED',
 ] as const;
 export type RevokeReason = typeof REVOKE_REASONS[number];
+/** Why someone's action ends a login. EXPIRED is not one: it is only written by endExpiredSessions. */
+export type EndReason = Exclude<RevokeReason, 'EXPIRED'>;
 
 /** Who acted, with role and branch as they were at that moment. */
 export interface AuditActor { userId: string; role: string; branchId: string }
@@ -185,9 +189,15 @@ export interface IdentityTransaction {
    */
   rotateRefreshToken(id: string, newHash: string, now: Date, idleExpiresAt: Date, graceAllowed: boolean): Promise<void>;
   /** Revokes one session if it is not revoked yet; returns whether it changed. */
-  revokeSession(id: string, reason: RevokeReason, now: Date): Promise<boolean>;
+  revokeSession(id: string, reason: EndReason, now: Date): Promise<boolean>;
   /** Revokes every unrevoked session of the user (except one, if given); returns the count. */
-  revokeUserSessions(userId: string, reason: RevokeReason, now: Date, exceptSessionId?: string): Promise<number>;
+  revokeUserSessions(userId: string, reason: EndReason, now: Date, exceptSessionId?: string): Promise<number>;
+  /**
+   * In the login transaction, after lockUser (mahir-7.4b-expired-logins-contract.md 1): marks this user's open logins
+   * that are past their idle or absolute expiry and have no active push device as ended with EXPIRED. No device is
+   * disabled, no audit row, no NOTIFY. Returns how many were marked.
+   */
+  endExpiredSessions(userId: string, now: Date): Promise<number>;
   /**
    * In the login transaction, after lockUser (pos-2-contract.md 5.6): ends the
    * user's open STATION_SCREEN sessions with REPLACED_BY_LOGIN, disables their

@@ -233,6 +233,13 @@ PKQ-22 to PKQ-25 were answered on 2026-12-10, PKQ-05 to PKQ-08, PKQ-12, PKQ-13, 
 - **PKQ-64** (POS-7, plan R-139 c) — Question: "Kitchen ko baad mein" (mukarrar waqt par) wale order ki payment abhi ho ya baad mein? Recommendation: dono ho sakte hain, bilkul aam order ki tarah: takeaway par Pay & Send ya baad mein, delivery mein rider se, dine-in aakhir mein.
 - **PKQ-65** (UX-1, plan R-123) — Question: Bara button (L) 1366×768 wali screen par jagah kam kar deta hai (cart mein kam lines nazar aati hain). Kya karen? Recommendation: L size sirf 1600 px ya zyada chauri screen par mile; choti screen par S / M, aur total wala hissa chhota (compact) taake cart ki lines zyada nazar aayen.
 
+### PKQ-220 (Mahir 7.4 part 2) — Expired login in the security log
+- Blocks: nothing ([mahir-7.4b-expired-logins-contract.md](mahir-7.4b-expired-logins-contract.md) 7).
+
+| ID | Question | Status |
+|---|---|---|
+| PKQ-220 | Should an expired login also appear as a line in the security log? | OPEN; DEFAULT (Master, PKQ-103): no |
+
 ## Answered
 
 **Answered 2026-12-13 / 14, PUR-2** (question cards in the project chat, put by the member Anas on the owner's behalf and recorded as the owner's answers, as earlier ones; PKQ-15, PKQ-16 at about 21:16 UTC 2026-12-13 = 02:16 Asia/Karachi 2026-12-14; PKQ-83 at 08:36 UTC = 13:36 Asia/Karachi 2026-12-14). Exact words; only the card text is CONFIRMED, everything else DEFAULT (Master). Effects: plan B.9 R-104, R-104a, R-105, B.10 ("Answered 2026-12-13 / 14, PUR-2"); [pur-2-contract.md](pur-2-contract.md) revision 2.
