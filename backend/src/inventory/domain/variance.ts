@@ -93,7 +93,7 @@ export interface DailyVarianceReport {
   location_id: string | null;
   rows: VarianceRow[];
   totals: VarianceTotals;
-  /** "Nahi gina" rows for the filters, whatever `show` is. */
+  /** Different items with a "Nahi gina" row for the filters (one item at two places counts once), whatever `show` is. */
   not_counted: number;
 }
 

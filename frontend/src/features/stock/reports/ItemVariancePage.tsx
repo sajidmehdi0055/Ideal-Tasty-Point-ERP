@@ -13,7 +13,7 @@ import { ITEM_VARIANCE_PATH } from './paths';
 import { PrintTable, REPORT_CELL, REPORT_HEAD, ReportActions, ReportCards, ReportTabs, useCanOpenReport, type PrintColumn } from './shared';
 import type { ItemVarianceFilters, ItemVarianceReport, VarianceRow } from './types';
 import { useReport } from './use-report';
-import { coveredDays, differenceText, KIND_OPTIONS, kindOf, kindText, longRange, movedText, netText, percentText, quantityText, reasonText, rsText } from './variance-text';
+import { coveredDays, differenceText, isBold, KIND_OPTIONS, kindOf, kindText, longRange, movedText, netText, openingText, percentText, quantityText, reasonText, rsText, SYSTEM_STOCK } from './variance-text';
 import { VarianceNotes } from './VarianceNotes';
 
 /**
@@ -141,7 +141,7 @@ function ItemVarianceScreen() {
             sakti hai; poora silsila “Dono” mein hai.
           </p>
         ) : null}
-        {report ? <VarianceNotes totals={report.totals} firstCount={report.rows.some(row => row.first_count)} /> : null}
+        {report ? <VarianceNotes report={report} /> : null}
         <p>
           Jis din ginti nahi hui, us din ka hisaab agli ginti mein aata hai. Asal mein laga = pichli ginti + aaya{showOut ? ' − bahar gaya' : ''} − zaya − gina gaya.
           Zyada se zyada {MAX_DAYS} din ek sath.
@@ -170,7 +170,8 @@ interface Figure {
   label: string;
   text: (row: VarianceRow) => string;
   total: (totals: ItemVarianceReport['totals']) => string;
-  strong?: boolean;
+  /** Bold cells. */
+  strong?: (row: VarianceRow) => boolean;
 }
 /** The columns; "Bahar gaya" only when something went out (the CSV always has it). */
 function figuresOf(rows: VarianceRow[]): Figure[] {
@@ -182,11 +183,11 @@ function figuresOf(rows: VarianceRow[]): Figure[] {
       : []),
     { label: 'Zaya', text: row => movedText(row.wasted), total: totals => movedText(totals.wasted) },
     { label: 'Recipe se laga', text: row => movedText(row.recipe), total: totals => movedText(totals.recipe) },
-    { label: 'Asal mein laga', text: row => quantityText(row.used), total: totals => quantityText(totals.used), strong: true },
+    { label: 'Asal mein laga', text: row => quantityText(row.used), total: totals => quantityText(totals.used), strong: () => true },
     { label: 'Hona chahiye tha', text: row => quantityText(row.book), total: () => '' },
     { label: 'Gina gaya', text: row => quantityText(row.counted), total: totals => (totals.counted === null ? '' : quantityText(totals.counted)) },
-    { label: 'Farq', text: row => differenceText(row.difference), total: totals => differenceText(totals.difference), strong: true },
-    { label: 'Farq (Rs)', text: row => rsText(row.difference_value, row.estimated), total: totals => rsText(totals.net_value, totals.estimated_included), strong: true },
+    { label: 'Farq', text: row => differenceText(row.difference), total: totals => differenceText(totals.difference), strong: row => isBold(row.difference) },
+    { label: 'Farq (Rs)', text: row => rsText(row.difference_value, row.estimated), total: totals => rsText(totals.net_value, totals.estimated_included), strong: row => isBold(row.difference_value) },
   ];
 }
 const dayLabel = (row: VarianceRow, showKind: boolean) => `${coveredDays(row)}${showKind ? ` · ${kindText(row)}` : ''}`;
@@ -207,9 +208,9 @@ function ItemVarianceTable({ report, figures, showKind }: { report: ItemVariance
             <tr key={row.count!.id} data-testid={`item-variance-${row.count!.number}`}>
               <th scope="row" className={`${REPORT_CELL} whitespace-nowrap font-bold text-ink`}>{dayLabel(row, showKind)}</th>
               {figures.map(figure => (
-                <td key={figure.label} className={`${REPORT_CELL} whitespace-nowrap text-right ${figure.strong ? 'font-extrabold' : ''}`}>
+                <td key={figure.label} className={`${REPORT_CELL} whitespace-nowrap text-right ${figure.strong?.(row) ? 'font-extrabold' : ''}`}>
                   {figure.text(row)}
-                  {figure.label === 'Pichli ginti' && row.first_count ? <span className="block text-[11.5px] font-medium text-ink-muted">system ka stock</span> : null}
+                  {figure.label === 'Pichli ginti' && row.first_count ? <span className="block text-[11.5px] font-medium text-ink-muted">{SYSTEM_STOCK}</span> : null}
                 </td>
               ))}
               <td className={REPORT_CELL}>{reasonText(row)}</td>
@@ -231,8 +232,13 @@ function ItemVarianceTable({ report, figures, showKind }: { report: ItemVariance
 function ItemVariancePrint({ report, figures, showKind }: { report: ItemVarianceReport; figures: Figure[]; showKind: boolean }) {
   const columns: PrintColumn<VarianceRow>[] = [
     { label: 'Ginti ka din', text: row => dayLabel(row, showKind) },
-    ...figures.map(({ label, text }) => ({ label, text, numeric: true })),
+    ...figures.map(({ label, text }) => ({ label, text: label === 'Pichli ginti' ? openingText : text, numeric: true })),
     { label: 'Wajah', text: reasonText },
   ];
-  return <PrintTable label="Item variance print" columns={columns} rows={report.rows} total={['Kul', ...figures.map(figure => figure.total(report.totals)), '']} />;
+  return (
+    <>
+      <PrintTable label="Item variance print" columns={columns} rows={report.rows} total={['Kul', ...figures.map(figure => figure.total(report.totals)), '']} totalOnce />
+      <VarianceNotes report={report} />
+    </>
+  );
 }

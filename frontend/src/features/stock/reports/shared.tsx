@@ -170,8 +170,8 @@ export interface PrintColumn<Row> {
   text: (row: Row) => string;
 }
 
-/** `grid`: lines around every cell and a larger text, for a paper that is written on. */
-export function PrintTable<Row>({ label, columns, rows, total, grid = false }: { label: string; columns: PrintColumn<Row>[]; rows: Row[]; total?: string[] | undefined; grid?: boolean }) {
+/** `grid`: lines around every cell and a larger text, for a paper that is written on. `totalOnce`: the total only at the end, not on every page. */
+export function PrintTable<Row>({ label, columns, rows, total, totalOnce = false, grid = false }: { label: string; columns: PrintColumn<Row>[]; rows: Row[]; total?: string[] | undefined; totalOnce?: boolean; grid?: boolean }) {
   const cell = grid ? { border: '1px solid #444', padding: '6px 8px' } : { padding: '2px 4px' };
   const align = (column: PrintColumn<Row>) => (column.numeric ? 'right' : 'left') as 'right' | 'left';
   return (
@@ -197,7 +197,7 @@ export function PrintTable<Row>({ label, columns, rows, total, grid = false }: {
         ))}
       </tbody>
       {total ? (
-        <tfoot>
+        <tfoot style={totalOnce ? { display: 'table-row-group' } : undefined}>
           <tr>
             {columns.map((column, index) => (
               <td key={column.label} style={{ textAlign: align(column), borderTop: '1px solid #000', fontWeight: 800, padding: '2px 4px' }}>

@@ -12,7 +12,7 @@ import { DAILY_VARIANCE_PATH, ITEM_VARIANCE_PATH } from './paths';
 import { PrintTable, REPORT_CELL, REPORT_HEAD, ReportActions, ReportCards, ReportTabs, useCanOpenReport, type PrintColumn } from './shared';
 import type { DailyVarianceFilters, DailyVarianceReport, VarianceRow, VarianceShow } from './types';
 import { useReport } from './use-report';
-import { differenceText, KIND_OPTIONS, kindOf, kindText, longDay, movedText, netText, percentText, quantityText, reasonText, rsText } from './variance-text';
+import { differenceText, isBold, KIND_OPTIONS, kindOf, kindText, longDay, movedText, netText, openingText, percentText, quantityText, reasonText, rsText, SYSTEM_STOCK } from './variance-text';
 import { VarianceNotes } from './VarianceNotes';
 
 /**
@@ -124,7 +124,7 @@ function DailyVarianceScreen() {
       {report ? <Cards report={report} /> : null}
       {body}
       <div className="flex max-w-[105ch] flex-col gap-3 text-[12.5px] leading-5 text-ink-secondary">
-        {report ? <VarianceNotes totals={report.totals} firstCount={report.rows.some(row => row.first_count)} /> : null}
+        {report ? <VarianceNotes report={report} /> : null}
         <p>
           Hona chahiye tha = pichli ginti + aaya − bahar gaya − zaya − recipe se laga. Farq = gina gaya − hona chahiye tha. Farq % = recipe se lage hue saamaan ke
           muqable mein. Sab se bara nuqsan (Rs) upar.
@@ -138,14 +138,16 @@ function DailyVarianceScreen() {
   );
 }
 
-function Cards({ report: { totals, not_counted: notCounted } }: { report: DailyVarianceReport }) {
+function Cards({ report: { totals, rows, not_counted: notCounted } }: { report: DailyVarianceReport }) {
   const estimated = totals.estimated_included;
+  // Items, not lines: one item may be counted twice in a day, or at several places.
+  const items = (sign: number) => plural(new Set(rows.filter(row => Math.sign(Number(row.difference ?? 0)) === sign).map(row => row.item.id)).size, 'item', 'items');
   return (
     <ReportCards
       testid="variance-card"
       cards={[
-        { title: 'Kam nikla', value: rsAmount(totals.short_value, estimated), note: plural(totals.short_rows, 'item', 'items') },
-        { title: 'Zyada nikla', value: rsAmount(totals.over_value, estimated), note: plural(totals.over_rows, 'item', 'items') },
+        { title: 'Kam nikla', value: rsAmount(totals.short_value, estimated), note: items(-1) },
+        { title: 'Zyada nikla', value: rsAmount(totals.over_value, estimated), note: items(1) },
         { title: 'Kul farq', value: netText(totals.net_value, estimated), note: 'zyada − kam' },
         { title: 'Ginti nahi hui', value: notCounted, note: `${notCounted === 1 ? 'item' : 'items'}, ${notCounted === 1 ? 'is' : 'in'} ka farq maloom nahi` },
       ]}
@@ -154,7 +156,7 @@ function Cards({ report: { totals, not_counted: notCounted } }: { report: DailyV
 }
 
 const counted = (row: VarianceRow) => row.status === 'COUNTED';
-interface Figure { label: string; text: (row: VarianceRow) => string; strong?: boolean }
+interface Figure { label: string; text: (row: VarianceRow) => string; strong?: (row: VarianceRow) => boolean }
 const BEFORE: Figure[] = [
   { label: 'Pichli ginti', text: row => quantityText(row.opening) },
   { label: 'Aaya', text: row => movedText(row.came_in) },
@@ -164,9 +166,9 @@ const BEFORE: Figure[] = [
   { label: 'Hona chahiye tha', text: row => quantityText(row.book) },
 ];
 const AFTER: Figure[] = [
-  { label: 'Farq', text: row => differenceText(row.difference), strong: true },
+  { label: 'Farq', text: row => differenceText(row.difference), strong: row => isBold(row.difference) },
   { label: 'Farq %', text: row => percentText(row.difference_pct) },
-  { label: 'Farq (Rs)', text: row => rsText(row.difference_value, row.estimated), strong: true },
+  { label: 'Farq (Rs)', text: row => rsText(row.difference_value, row.estimated), strong: row => isBold(row.difference_value) },
 ];
 const COUNTED_LABEL = 'Gina gaya';
 const NOT_COUNTED_LABEL = 'Nahi gina';
@@ -180,9 +182,9 @@ function VarianceTable({ report, showPlace, showKind }: { report: DailyVarianceR
   const kind = useSearchParams()[0].get('kind') ?? '';
   const number = `${REPORT_CELL} whitespace-nowrap text-right`;
   const figure = (row: VarianceRow, column: Figure) => (
-    <td key={column.label} className={`${number} ${column.strong && counted(row) ? 'font-extrabold' : ''}`}>
+    <td key={column.label} className={`${number} ${column.strong?.(row) ? 'font-extrabold' : ''}`}>
       {column.text(row)}
-      {column.label === 'Pichli ginti' && row.first_count ? <span className="block text-[11.5px] font-medium text-ink-muted">system ka stock</span> : null}
+      {column.label === 'Pichli ginti' && row.first_count ? <span className="block text-[11.5px] font-medium text-ink-muted">{SYSTEM_STOCK}</span> : null}
     </td>
   );
   return (
@@ -235,11 +237,16 @@ function VariancePrint({ report, showPlace, showKind }: { report: DailyVarianceR
   const columns: PrintColumn<VarianceRow>[] = [
     { label: 'Item', text: row => `${row.item.item_name} (${unitLabel(row.item.base_uom)})${showKind ? ` · ${kindText(row)}` : ''}` },
     ...(showPlace ? [{ label: 'Jagah', text: (row: VarianceRow) => row.place.name }] : []),
-    ...BEFORE.map(({ label, text }) => ({ label, text, numeric: true })),
+    ...BEFORE.map(({ label, text }) => ({ label, text: label === 'Pichli ginti' ? openingText : text, numeric: true })),
     { label: COUNTED_LABEL, numeric: true, text: row => (counted(row) ? quantityText(row.counted) : NOT_COUNTED_LABEL) },
     ...AFTER.map(({ label, text }) => ({ label, text, numeric: true })),
     { label: 'Wajah', text: reasonText },
   ];
   const total = columns.map((column, index) => (index === 0 ? TOTAL_LABEL : column.label === 'Farq (Rs)' ? rsText(report.totals.net_value, report.totals.estimated_included) : ''));
-  return <PrintTable label="Daily variance print" columns={columns} rows={report.rows} total={total} />;
+  return (
+    <>
+      <PrintTable label="Daily variance print" columns={columns} rows={report.rows} total={total} totalOnce />
+      <VarianceNotes report={report} />
+    </>
+  );
 }

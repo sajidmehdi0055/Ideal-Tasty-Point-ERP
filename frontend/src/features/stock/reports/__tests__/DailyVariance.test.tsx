@@ -108,6 +108,9 @@ describe('Daily variance', () => {
     expect(['Kam nikla', 'Zyada nikla', 'Kul farq', 'Ginti nahi hui'].map(title => screen.getByTestId(`variance-card-${title}`).textContent))
       .toEqual(['Rs 1,120', 'Rs 48', '−Rs 1,072', '1']);
     expect(screen.getByTestId('variance-total')).toHaveTextContent('−1,072');
+    // A zero difference is not bold.
+    const bold = (code: string) => [...screen.getByTestId(`variance-${code}`).children].map(cell => cell.className.includes('font-extrabold')).slice(8, 11);
+    expect([bold('CHZ'), bold('DOU')]).toEqual([[true, false, true], [false, false, false]]);
     expect(within(cheese).getByRole('link')).toHaveAttribute('href', `${ITEM_URL}?item=id-CHZ&place=loc-lower&from=2026-12-18&to=2026-12-24`);
     expect(screen.getByRole('link', { name: 'Daily variance' })).toHaveAttribute('aria-current', 'page');
     expect(getBreadcrumb(DAY_URL).title).toBe('Daily variance');
@@ -150,6 +153,19 @@ describe('Daily variance', () => {
     expect(screen.getByText(/andaza: ginti jama hai/)).toBeInTheDocument();
     expect(screen.getByText(/^1 farq ke Rs nahi/)).toBeInTheDocument();
     expect(screen.getByText(/^Pehli ginti: /)).toBeInTheDocument();
+    // The paper has the same marks and notes.
+    const caught = catchPrint();
+    await userEvent.click(screen.getByRole('button', { name: /Print/ }));
+    await waitFor(() => expect(caught.root).toBeDefined());
+    for (const text of ['3.2 (system ka stock)', '≈ −888', 'andaza: ginti jama hai', '1 farq ke Rs nahi', 'Pehli ginti: ']) expect(caught.root).toHaveTextContent(text);
+  });
+
+  it('the cards count items, not lines: one item short in two counts is one item', async () => {
+    const again = row('CHZ', 'Mozzarella cheese', { count: { id: 'c2', number: 'CNT-2', type: 'SURPRISE', status: 'FINALISED' } });
+    vi.mocked(reportsApi.getDailyVariance).mockResolvedValue({ ...DAY, rows: [...DAY.rows, again], totals: { ...DAY.totals, short_rows: 2 } });
+    open();
+    const note = async (title: string) => (await screen.findByTestId(`variance-card-${title}`)).nextElementSibling!.textContent;
+    expect([await note('Kam nikla'), await note('Zyada nikla')]).toEqual(['1 item', '1 item']);
   });
 
   it('both rights are needed; an error has a retry; an empty day says so; print has every row and the total', async () => {
@@ -177,6 +193,9 @@ describe('Daily variance', () => {
     const printed = within(caught.root!).getAllByRole('row');
     expect(printed).toHaveLength(6);
     expect(cells(printed[4]!)[7]).toBe('Nahi gina');
+    // Nothing to note here; "Kul" stands at the end, not on every page.
+    for (const note of [/andaza/, /farq ke Rs nahi/, /Pehli ginti:/]) expect(caught.root!.textContent).not.toMatch(note);
+    expect(caught.root!.querySelector('tfoot')!.style.display).toBe('table-row-group');
     expect(cells(printed[5]!)).toEqual(['Kul (Rs)', '', '', '', '', '', '', '', '', '', '−1,072', '']);
     await user.click(screen.getByRole('button', { name: /CSV/ }));
     expect(reportsApi.downloadDailyVarianceCsv).toHaveBeenCalledWith(lastDay());
@@ -263,6 +282,9 @@ describe('One item over several days', () => {
     await userEvent.click(screen.getByRole('button', { name: /Print/ }));
     await waitFor(() => expect(caught.root).toBeDefined());
     expect(caught.root).toHaveTextContent('Daily variance: Mozzarella cheese (kg)');
+    expect(caught.root).toHaveTextContent('2.8 (system ka stock)');
+    expect(caught.root).toHaveTextContent('Pehli ginti: ');
+    expect(caught.root!.querySelector('tfoot')!.style.display).toBe('table-row-group');
     expect(cells(within(caught.root!).getAllByRole('row').at(-1)!)).toEqual(['Kul', '2.8', '45', '0.9', '43.7', '45', '', '1.9', '−1.3', '−1,924', '']);
   });
 

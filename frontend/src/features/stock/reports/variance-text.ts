@@ -9,6 +9,11 @@ export const netText = (value: string, estimated = false) => tight(netRs(value, 
 export const quantityText = (value: string | null) => (value === null ? '–' : formatQuantity(value).text);
 /** Nothing came or went is a dash. */
 export const movedText = (value: string) => (Number(value) === 0 ? '–' : quantityText(value));
+/** The opening on paper; the screen has the same mark under the figure. */
+export const openingText = (row: VarianceRow) => `${quantityText(row.opening)}${row.first_count ? ` (${SYSTEM_STOCK})` : ''}`;
+export const SYSTEM_STOCK = 'system ka stock';
+/** A difference is bold unless it is zero. */
+export const isBold = (value: string | null) => value !== null && Number(value) !== 0;
 export const differenceText = (value: string | null) => (value === null ? '–' : formatSignedQuantity(value).text);
 export const percentText = (value: string | null) => (value === null ? '–' : Number(value) === 0 ? '0%' : `${value}%`);
 

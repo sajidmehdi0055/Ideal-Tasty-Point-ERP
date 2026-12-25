@@ -34,6 +34,9 @@ async function raw(...statements: [string, unknown[]][]) {
     await client.query('SET LOCAL session_replication_role = replica');
     for (const [sql, params] of statements) await client.query(sql, params);
     await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
   } finally { client.release(); }
 }
 /** One ledger row; `at` = when (a SQL timestamptz text), default now. */
@@ -283,6 +286,15 @@ describe('first, old, waiting and late counts (V-2, V-4, V-6; acceptance 2)', ()
     }
   });
 
+  it('the estimate uses the average cost, not the default price', async () => {
+    const kitchen = await place();
+    const rice = await item('Rice', { default_price: '10' });
+    await opening(rice.id, kitchen, '10');
+    await raw(['INSERT INTO item_cost (item_id, branch_id, avg_cost, last_history_id) VALUES ($1, $2, 25, $3)', [rice.id, 'branch-main', randomUUID()]]);
+    await counted(kitchen, { [rice.id]: '8' }, { wait: true });
+    expect(rowOf(await dayReport(`day=${today()}&location_id=${kitchen}&count_type=SURPRISE`), rice.id)).toMatchObject({ estimated: true, difference_value: '-50.00' });
+  });
+
   it('COUNTING and CANCELLED counts are not shown; a count with a take-back larger than the sales has no %', async () => {
     const kitchen = await place();
     const soda = await item('Soda');
@@ -337,6 +349,21 @@ describe('"Nahi gina", filters and order (V-8, V-9; acceptance 2)', () => {
     // Not asked for with surprise counts; an item counted only by a surprise count is still not counted by the daily one.
     expect(await dayReport(`day=${yesterday}&location_id=${kitchen}&count_type=SURPRISE`)).toMatchObject({ rows: [], not_counted: 0 });
     expect(rowOf(await dayReport(`day=${addDays(today(), -3)}&location_id=${kitchen}&show=NOT_COUNTED`), b.id)).toBeDefined();
+  });
+
+  it('the last count is a posted one: a waiting surprise count is not, also not for a "Nahi gina" row; one item at two places is one item on the card', async () => {
+    const [kitchen, other] = [await place(), await place()];
+    const rice = await item('Rice');
+    for (const where of [kitchen, other]) await opening(rice.id, where, '10');
+    const posted = await counted(kitchen, { [rice.id]: '9' });
+    await move(rice.id, kitchen, 'SALE', '-2');
+    await counted(kitchen, { [rice.id]: '4' }, { wait: true });
+    await move(rice.id, kitchen, 'SALE', '-1');
+    const report = await dayReport(`day=${today()}&count_type=DAILY&search=${encodeURIComponent(rice.item_name)}`);
+    expect([report.rows.length, report.not_counted]).toEqual([2, 1]);
+    const row = report.rows.find((r: Json) => r.place.id === kitchen);
+    const at = (await h.admin.query('SELECT counted_at FROM stock_count_line WHERE stock_count_id = $1', [posted.id])).rows[0].counted_at as Date;
+    expect([row.status, row.last_counted_at, ...figures(row).slice(0, 6)]).toEqual(['NOT_COUNTED', at.toISOString(), 9, 0, 0, 0, 3, 6]);
   });
 
   it('without a list: the items that moved there that day (a count’s own correction is not a movement); an inactive place is left out', async () => {

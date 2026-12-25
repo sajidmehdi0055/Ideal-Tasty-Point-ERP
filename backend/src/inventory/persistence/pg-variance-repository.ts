@@ -112,7 +112,7 @@ export class PgVarianceRepository {
     });
   }
 
-  /** The day's rows (at most `max` + 1), their Rs totals, and how many items were not counted whatever `show` is. */
+  /** The day's rows (at most `max` + 1), their Rs totals, and how many (different) items were not counted whatever `show` is. */
   async daily(query: DailyVarianceQuery, max: number, auth: AuthContext): Promise<{ rows: VarianceRow[]; totals: VarianceTotals; not_counted: number }> {
     const scope = await reportScope(this.pool, auth, query.location_id);
     const missingShown = query.show === undefined || query.show === 'NOT_COUNTED';
@@ -152,7 +152,7 @@ export class PgVarianceRepository {
          LIMIT $11
        ), ${ROWS}
        SELECT (SELECT json_agg(${ROW_JSON} ORDER BY ${order}) FROM rows r) AS rows, (SELECT json_build_object(${TOTALS}) FROM rows) AS totals,
-              (SELECT count(*)::int FROM missing) AS not_counted`,
+              (SELECT count(DISTINCT item_id)::int FROM missing) AS not_counted`,
       [auth.branchId, query.search === undefined ? null : likePattern(query.search), null, query.category_id ?? null, query.location_id ?? null, scope,
         query.day, query.day, query.count_type ?? null, missingShown, max + 1],
     );
