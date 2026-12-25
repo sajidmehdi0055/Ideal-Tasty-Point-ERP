@@ -2,7 +2,7 @@ import type { AuthContext } from '../../auth/context.js';
 import type { Page } from '../../inventory/domain/paging.js';
 import type {
   AddonGroupCreate, AddonGroupPatch, AddonGroupStudio, AddonInput, AddonPatch, CategoryCreate, CategoryOrder, CategoryPatch, CreateMenuItem, DealPartInput, ItemListQuery,
-  ItemPatch, PriceChanges, PriceHistoryQuery, PriceListQuery, SetupCreate, SetupKind, SetupListQuery, SetupPatch, SizeInput, SizePatch,
+  ItemPatch, PriceChanges, PriceHistoryQuery, PriceListQuery, SetupCreate, SetupKind, SetupListQuery, SetupPatch, SizeInput, SizePatch, TableBulkAdd, TableBulkPatch,
 } from '../domain/schemas.js';
 import type {
   AddonGroupRow, CategoryOrderResult, CategoryRow, DepartmentRow, LinkSizesResult, MenuItem, MenuItemRow, PriceChangeResult, PriceHistoryRow, PriceRow, SetupRow, Versioned,
@@ -32,6 +32,9 @@ export interface PosRepository extends MenuImportPort {
   listSetup(kind: SetupKind, query: SetupListQuery, auth: AuthContext): Promise<Page<SetupRow | DepartmentRow>>;
   createSetup(kind: SetupKind, input: SetupCreate, auth: AuthContext): Promise<SetupResult>;
   updateSetup(kind: SetupKind, id: string, patch: SetupPatch, auth: AuthContext): Promise<SetupResult>;
+  /** Mahir 9.2 (H-3, H-4): many tables in one save. */
+  addTables(input: TableBulkAdd, auth: AuthContext): Promise<{ items: SetupRow[] }>;
+  changeTables(input: TableBulkPatch, auth: AuthContext): Promise<{ items: SetupRow[] }>;
 
   listCategories(query: SetupListQuery, auth: AuthContext): Promise<Page<CategoryRow>>;
   createCategory(input: CategoryCreate, auth: AuthContext): Promise<Versioned<CategoryRow>>;

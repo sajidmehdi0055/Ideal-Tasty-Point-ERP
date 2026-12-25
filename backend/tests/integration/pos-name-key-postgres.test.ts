@@ -125,8 +125,8 @@ describe('look-alike names already in the database (MINOR-5)', () => {
     await runAuthoritativeMigrate(connectionString, h.schema);
     // The eight POS-1 name indexes, since POS-3 pos_payment_method_name_key_unique, since POS-4 the area and rider ones (16 item 6),
     // since Mahir 1.4 the waiter one, since Mahir 1.5 the ready-note one, since Mahir 3.1 the variant one,
-    // since Mahir 1.10 the expense-head one, since Mahir 3.6b the price-group one.
-    expect(await indexes()).toBe(16);
+    // since Mahir 1.10 the expense-head one, since Mahir 3.6b the price-group one, since Mahir 9.2 the hall one.
+    expect(await indexes()).toBe(17);
     expect(grill.name).toBe(base);
   }, 120_000);
 });
@@ -138,8 +138,9 @@ describe('C-a / C-b look-alikes already in the database (202612140005 refuses th
     await runAuthoritativeMigrateDownTo(connectionString, h.schema, '202612130020_pos_name_key_unique');
     // With the 202612130020 key, NBSP and U+2800 are different names (U+2800 written as old rows could hold it).
     const base = uniq('Tikka');
-    const first = (await withCustomRoleColumns(h.admin, () => h.ok('Owner', 'POST', '/api/pos/tables', { name: `${base} Hall` }))).json();
-    const second = (await withCustomRoleColumns(h.admin, () => h.ok('Owner', 'POST', '/api/pos/tables', { name: `${base} Room` }))).json();
+    // Tables as old rows (SQL): since Mahir 9.2 the table queries name pos_table.hall_id and seats, which this old schema lacks.
+    const second = { id: randomUUID() };
+    await h.admin.query('INSERT INTO pos_table (id, branch_id, name) VALUES ($1, $3, $4), ($2, $3, $5)', [randomUUID(), second.id, BRANCH, `${base} Hall`, `${base} Room`]);
     await h.admin.query('UPDATE pos_table SET name = $2 WHERE id = $1', [second.id, `${base} Hall`]);
     const third = (await withCustomRoleColumns(h.admin, () => h.ok('Owner', 'POST', '/api/pos/counters', { name: `${base} Desk` }))).json();
     const fourth = (await withCustomRoleColumns(h.admin, () => h.ok('Owner', 'POST', '/api/pos/counters', { name: `${base} Front` }))).json();
@@ -164,6 +165,6 @@ describe('C-a / C-b look-alikes already in the database (202612140005 refuses th
     const dup = await h.call('Owner', 'POST', '/api/pos/tables', { name: `${base}　　HALL` });
     expect([dup.statusCode, dup.json().error]).toEqual([409, 'DUPLICATE_TABLE_NAME']);
     await expect(h.admin.query('UPDATE pos_table SET name = $2 WHERE id = $1', [second.id, `${base}  Hall`])).rejects.toThrow(/pos_table_branch_name_key_unique/);
-    void first; void third;
+    void third;
   }, 180_000);
 });

@@ -195,6 +195,8 @@ describe('Identity 1B: permission matrix (real PostgreSQL)', () => {
       'location.view', 'location.manage',
       'menu.view', 'menu.manage', 'menu.price', 'menu.availability', 'pos.setup', 'pos.order.view', 'pos.order.create', 'pos.order.done', 'pos.day.manage',
       'pos.day.close.override',
+      // Mahir 9.2 (mahir-9.2-halls-bookings-contract.md 6).
+      'booking.view', 'booking.manage',
       'pos.shift.own', 'pos.cash.inout', 'pos.payment.take', 'pos.payment.credit', 'pos.bill.reprint', 'pos.shift.manage', 'pos.bill.setup',
       'pos.credit.approve', 'customer.view', 'customer.credit.manage', 'customer.credit.collect',
       // Mahir 9.1 (mahir-9.1-complaints-reviews-contract.md 4).

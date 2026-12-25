@@ -12,6 +12,8 @@ import type { PosDraftRepository } from './pos/application/draft-repository.js';
 import { registerPosDraftRoutes } from './pos/api/register-pos-drafts.js';
 import type { PosFeedbackRepository } from './pos/application/feedback-service.js';
 import { registerPosFeedbackRoutes } from './pos/api/register-pos-feedback.js';
+import type { PosBookingRepository } from './pos/application/booking-service.js';
+import { registerPosBookingRoutes } from './pos/api/register-pos-bookings.js';
 import type { PosApprovalRepository } from './pos/persistence/pg-pos-approval-repository.js';
 import { registerPosApprovalRoutes } from './pos/api/register-pos-approvals.js';
 import { AppError } from './errors.js';
@@ -225,6 +227,8 @@ export interface AppOptions {
    * people a complaint can be given to come from `identity`.
    */
   posFeedbackRepository?: PosFeedbackRepository;
+  /** Registers the Mahir 9.2 routes (floor and bookings; docs/engineering/mahir-9.2-halls-bookings-contract.md 7). Same pool as POS-1 and POS-2. */
+  posBookingRepository?: PosBookingRepository;
   /** Injected trusted provider (tests). When absent and `identity` is given, the real login provider is used. */
   authProvider?: AuthContextProvider;
   /** Registers /api/auth/* and /api/users/* (ADR-0014). */
@@ -433,6 +437,9 @@ export function buildApp(options: AppOptions) {
     registerPosFeedbackRoutes(app, options.posFeedbackRepository, options.identity?.repository ?? {
       listUsersWithPermission: () => Promise.reject(new Error('Users are not available in this application')),
     }, authProvider);
+  }
+  if (options.posBookingRepository) {
+    registerPosBookingRoutes(app, options.posBookingRepository, authProvider);
   }
   if (options.posPaymentRepository) {
     registerPosPaymentRoutes(app, options.posPaymentRepository, authProvider, approverVerifier);

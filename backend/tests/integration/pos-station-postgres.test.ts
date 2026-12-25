@@ -265,6 +265,8 @@ describe('STATION permissions: only kds.* (4.3)', () => {
       // Mahir 4.4 (contract 6, migration 202612310390).
       'supplier.payment.record', 'supplier.balance.total',
       'menu.view', 'pos.order.view', 'pos.order.create', 'pos.order.done', 'pos.day.manage',
+      // Mahir 9.2 (contract 6, migration 202612310610).
+      'booking.view', 'booking.manage',
       // POS-3 (pos-3-contract.md 4.1, migration 202612140010 part 16).
       'pos.shift.own', 'pos.cash.inout', 'pos.payment.take', 'pos.payment.credit', 'pos.bill.reprint',
       'customer.view', 'customer.credit.collect',

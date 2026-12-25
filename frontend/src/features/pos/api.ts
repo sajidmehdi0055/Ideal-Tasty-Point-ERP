@@ -148,6 +148,11 @@ import type {
   SetupRow,
   SizeInput,
   SizePatch,
+  TableBulkAdd,
+  TableBulkChange,
+  TableRow,
+  HallRow,
+  WaiterRow,
   VariantRow,
   WithdrawResult,
 } from './types';
@@ -190,14 +195,18 @@ export interface ListQuery {
   search?: string | undefined;
   limit?: number | undefined;
   cursor?: string | null | undefined;
+  /** Mahir 9.2, tables only: a hall's id, or "none". */
+  hall_id?: string | undefined;
 }
 
 // --- Departments, counters, tables (5.4); Mahir 1.4: waiters; Mahir 1.5: ready notes (contract 5.1);
 // Mahir 3.1: variants (mahir-3.1-variants-categories-contract.md D-1, D-2) ---
-export type PlaceKind = 'departments' | 'counters' | 'tables' | 'waiters' | 'ready-notes' | 'variants';
+export type PlaceKind = 'departments' | 'counters' | 'tables' | 'waiters' | 'ready-notes' | 'variants' | 'halls';
 
 export function listPlaces(kind: 'departments', query: ListQuery): Promise<MenuPage<DepartmentRow>>;
 export function listPlaces(kind: 'variants', query: ListQuery): Promise<MenuPage<VariantRow>>;
+export function listPlaces(kind: 'halls', query: ListQuery): Promise<MenuPage<HallRow>>;
+export function listPlaces(kind: 'waiters', query: ListQuery): Promise<MenuPage<WaiterRow>>;
 export function listPlaces(kind: PlaceKind, query: ListQuery): Promise<MenuPage<SetupRow | DepartmentRow>>;
 export function listPlaces(kind: PlaceKind, query: ListQuery) {
   return page<SetupRow | DepartmentRow | VariantRow>(`/api/pos/${kind}`, { ...query });
@@ -207,6 +216,14 @@ export function createPlace<T extends SetupRow>(kind: PlaceKind, body: SetupInpu
 }
 export function updatePlace<T extends SetupRow>(kind: PlaceKind, placeId: string, body: SetupPatch | DepartmentPatch): Promise<Saved<T>> {
   return write<T>('PATCH', `/api/pos/${kind}/${id(placeId)}`, body);
+}
+
+/** Mahir 9.2 (H-3, H-4; `pos.setup`): many tables in one save, all or none. */
+export function addTablesInBulk(body: TableBulkAdd): Promise<{ items: TableRow[] }> {
+  return apiClient.post<{ items: TableRow[] }>('/api/pos/tables/bulk', body);
+}
+export function changeTablesInBulk(body: TableBulkChange): Promise<{ items: TableRow[] }> {
+  return apiClient.patch<{ items: TableRow[] }>('/api/pos/tables/bulk', body);
 }
 
 /** Mahir 3.1 (D-4): how many unlinked item sizes have the name of an active variant (`menu.manage`). */

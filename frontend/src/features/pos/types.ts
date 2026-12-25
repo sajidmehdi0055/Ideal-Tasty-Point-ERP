@@ -32,6 +32,13 @@ export interface VariantRow extends ReadyNoteRow {
   letter: string | null;
   items_using: number;
 }
+/** Mahir 9.2 (mahir-9.2-halls-bookings-contract.md 7): a hall, a table with its hall and seats, a waiter with his active halls. */
+export interface HallRow extends SetupRow { active_table_count: number }
+export interface TableRow extends SetupRow { hall_id: string | null; hall_name: string | null; seats: number | null }
+export interface WaiterRow extends SetupRow { halls: { id: string; name: string }[] }
+/** H-3: tables "<prefix> <from>" … "<prefix> <to>"; H-4: hall and / or seats of the chosen tables (null clears). */
+export interface TableBulkAdd { prefix: string; from: number; to: number; hall_id?: string; seats?: number }
+export interface TableBulkChange { ids: string[]; hall_id?: string | null; seats?: number | null }
 /** Mahir 3.1 (D-6): the 10 fixed category colour keys; the frontend maps each to a theme colour (category-colors.tsx). */
 export const CATEGORY_COLORS = ['red', 'orange', 'amber', 'green', 'teal', 'blue', 'indigo', 'purple', 'pink', 'grey'] as const;
 export type CategoryColor = (typeof CATEGORY_COLORS)[number];
@@ -266,8 +273,9 @@ export interface SellingMenu {
 // ---------------------------------------------------------------------------
 /** Mahir 1.5 (5.1): `name_ur` only for ready notes (the server refuses it for the other kinds). */
 /** Mahir 1.5 / 3.1: `name_ur` for ready notes and variants; `letter` for variants only. */
-export interface SetupInput { name: string; name_ur?: string | null; letter?: string | null; sort_order?: number }
-export interface SetupPatch { name?: string; name_ur?: string | null; letter?: string | null; sort_order?: number; active?: boolean }
+/** Mahir 9.2: `hall_id` and `seats` on tables, `hall_ids` (the full list) on waiters. */
+export interface SetupInput { name: string; name_ur?: string | null; letter?: string | null; sort_order?: number; hall_id?: string | null; seats?: number | null }
+export interface SetupPatch { name?: string; name_ur?: string | null; letter?: string | null; sort_order?: number; active?: boolean; hall_id?: string | null; seats?: number | null; hall_ids?: string[] }
 /** RCP-1 8.6: `PATCH /api/pos/departments/:id` also takes the stock location (or null to clear it). */
 export interface DepartmentPatch extends SetupPatch { stock_location_id?: string | null }
 /** Mahir 3.4 (D-4): `timing` absent = unchanged, null = removed. */
@@ -452,7 +460,8 @@ export interface PosStart {
   server_time: string;
   day: BusinessDay | null; // the OPEN day, or null
   counters: { id: string; name: string; open_shift: { cashier_name: string } | null }[]; // active, sort order (POS-3: + open_shift)
-  tables: { id: string; name: string }[]; // active, sort order
+  /** Active, sort order. Mahir 9.2 (H-5): `default_waiter_id` = the one active waiter who has the table's hall, else null. */
+  tables: { id: string; name: string; default_waiter_id?: string | null }[];
   /** Mahir 1.4 (contract 5.1): active waiters of the branch, sort order (absent from an older server). */
   waiters?: { id: string; name: string }[];
   /** Mahir 1.5 (contract 5.1): active ready notes of the branch, sort order (absent from an older server). */

@@ -187,6 +187,9 @@ export const NAV_SECTIONS: NavSection[] = [
     label: 'POS',
     items: [
       { to: '/pos', label: 'Counter', pending: false, icon: ShoppingCartIcon, permissions: ['pos.order.view'], hiddenForKitchen: true },
+      // Mahir 9.2 (mahir-9.2-halls-bookings-contract 8): the halls now and the day's bookings, after the Counter.
+      { to: '/pos/floor', label: 'Hall abhi', pending: false, icon: BoxesIcon, permissions: ['booking.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
+      { to: '/pos/bookings', label: 'Bookings', pending: false, icon: CalendarDaysIcon, permissions: ['booking.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
       { to: '/pos/shift', label: 'My shift', pending: false, icon: UserIcon, permissions: ['pos.shift.own'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
       { to: '/pos/shifts', label: 'Shifts', pending: false, icon: ClipboardCheckIcon, permissions: ['pos.shift.manage'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
       { to: '/pos/customers', label: 'Customers', pending: false, icon: UsersIcon, permissions: ['customer.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },

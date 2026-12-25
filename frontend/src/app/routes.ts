@@ -62,6 +62,8 @@ const loaders = {
   posFeedback: () => import('../features/pos/feedback'),
   // Mahir 9.3 (docs/engineering/mahir-9.3-rider-hub-contract.md): the rider hub.
   posRiderHub: () => import('../features/pos/rider-hub'),
+  // Mahir 9.2 (docs/engineering/mahir-9.2-halls-bookings-contract.md 8): Hall abhi, Bookings and the booking form.
+  posBookings: () => import('../features/pos/bookings'),
   kds: () => import('../features/kitchen-screen'),
   // RCP-1 / PRD-0 (docs/engineering/rcp-1-prd-0-contract.md 12): recipes (list, editor, approvals) and batch entry.
   recipes: () => import('../features/recipes'),
@@ -173,6 +175,10 @@ export const Screens = {
   PosComplaintsPage: screen('posFeedback', 'ComplaintsPage'),
   PosNewComplaintPage: screen('posFeedback', 'NewComplaintPage'),
   PosReviewsPage: screen('posFeedback', 'ReviewsPage'),
+  // Mahir 9.2 (docs/engineering/mahir-9.2-halls-bookings-contract.md 8).
+  PosFloorPage: screen('posBookings', 'FloorPage'),
+  PosBookingsPage: screen('posBookings', 'BookingsPage'),
+  PosBookingFormPage: screen('posBookings', 'BookingFormPage'),
   KdsPage: screen('kds', 'KdsPage'),
   RecipesListPage: screen('recipes', 'RecipesListPage'),
   RecipeEditorPage: screen('recipes', 'RecipeEditorPage'),
@@ -245,6 +251,7 @@ const PRELOAD: [RegExp, LoaderKey][] = [
   [/^\/pos\/reports/, 'posReport'],
   [/^\/pos\/(complaints|reviews)/, 'posFeedback'],
   [/^\/pos\/rider-hub/, 'posRiderHub'],
+  [/^\/pos\/(floor|bookings)/, 'posBookings'],
   [/^\/pos(\/|$)/, 'posOrder'],
   [/^\/kds/, 'kds'],
   [/^\/accounts\//, 'accounts'],

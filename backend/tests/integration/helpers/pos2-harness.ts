@@ -39,6 +39,7 @@ import { PgPosRiderRepository } from '../../../src/pos/persistence/pg-pos-rider-
 import { PgPosDraftRepository } from '../../../src/pos/persistence/pg-pos-draft-repository.js';
 import { PgPosApprovalRepository } from '../../../src/pos/persistence/pg-pos-approval-repository.js';
 import { PgPosFeedbackRepository } from '../../../src/pos/persistence/pg-pos-feedback-repository.js';
+import { PgPosBookingRepository } from '../../../src/pos/persistence/pg-pos-booking-repository.js';
 import { PgImportRepository } from '../../../src/data-import/persistence/pg-import-repository.js';
 import { applyRuntimeGrants } from './runtime-grants.js';
 import { runAuthoritativeMigrate } from './migrate-cli.js';
@@ -94,6 +95,7 @@ export function createHarness(prefix: string, options: {
     posPaymentRepository: new PgPosPaymentRepository(runtime), posRiderRepository: new PgPosRiderRepository(runtime),
     posApprovalRepository: new PgPosApprovalRepository(runtime), posFeedbackRepository: new PgPosFeedbackRepository(runtime),
     posDraftRepository: new PgPosDraftRepository(runtime),
+    posBookingRepository: new PgPosBookingRepository(runtime),
     identity: {
       repository: identityRepository, config, ...(clock ? { clock: () => clock.now ?? new Date() } : {}),
       ...(options.quickTestLogin ? { quickTestLogin: true } : {}),

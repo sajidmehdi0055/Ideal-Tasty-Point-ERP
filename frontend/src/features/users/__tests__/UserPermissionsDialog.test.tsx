@@ -112,6 +112,8 @@ describe('Users → Permissions', () => {
       'POS menu',
       'POS setup',
       'POS orders',
+      // Mahir 9.2 (contract 6).
+      'Tables and bookings',
       // POS-3 4.1.
       'POS payments',
       'Customers and credit',

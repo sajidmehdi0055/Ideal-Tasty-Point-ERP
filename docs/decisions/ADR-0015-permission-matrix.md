@@ -108,3 +108,12 @@ Source: PKQ-193 (CONFIRMED 2026-12-24: Cashier, Manager and Owner use complaints
 | `complaint.manage` | Write, assign, work on, close and reopen complaints | `complaint.view` | yes |
 | `review.view` | See customer reviews, with CSV | `pos.order.view`, `customer.view` | yes |
 | `review.manage` | Write customer reviews | `review.view` | yes |
+
+## Update 2026-12-25: tables and bookings (Mahir slice 9.2)
+
+Source: PKQ-236 (Cashier, Manager and Owner write bookings); contract [mahir-9.2-halls-bookings-contract.md](../engineering/mahir-9.2-halls-bookings-contract.md) section 6. Migration `202612310610_pos_halls_bookings` seeds both codes for MANAGER and CASHIER; no other role list changes and custom roles do not get them by themselves. Halls, a table's hall and seats and a waiter's halls use the present `pos.setup`. New group "Tables and bookings", after "POS orders":
+
+| Code | Allows | Requires | Grantable |
+|---|---|---|---|
+| `booking.view` | See the hall now and the bookings | `pos.order.view` | yes |
+| `booking.manage` | Write, change, seat and cancel bookings | `booking.view` | yes |
