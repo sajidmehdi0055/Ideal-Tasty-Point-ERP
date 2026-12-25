@@ -4,12 +4,12 @@ import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeM
 import { applyRuntimeGrants } from './helpers/runtime-grants.js';
 
 /**
- * Mahir 8.5 (contract AC-7), migration 202612310670_pos_delivery_time_limit: a fresh run, a second run that changes
+ * Mahir 8.5 (contract AC-7), migration 202612310690_pos_delivery_time_limit: a fresh run, a second run that changes
  * nothing, Down / Up over a setting row made before it (it gets the start value 40, PKQ-229), the shipped grants
  * applied twice; the Down drops the column also after a limit was changed, and the next Up starts at 40 again.
  */
 const h = createHarness('mahir85up');
-const MIGRATION = '202612310670_pos_delivery_time_limit';
+const MIGRATION = '202612310690_pos_delivery_time_limit';
 const URL = process.env.TEST_DATABASE_URL!;
 const column = () => h.count(`SELECT count(*) AS n FROM information_schema.columns WHERE table_schema = $1 AND table_name = 'pos_setting' AND column_name = 'delivery_limit_minutes'`, [h.schema]);
 const applied = () => h.count('SELECT count(*) AS n FROM pgmigrations');

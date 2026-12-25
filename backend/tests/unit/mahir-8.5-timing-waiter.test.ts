@@ -62,7 +62,7 @@ describe('the limits (T-5, T-9)', () => {
   it('which limit judges a stage: the setting\'s; wait and road have none; before the first save the columns\' start values', () => {
     expect((['kitchen', 'wait', 'road', 'total'] as const).map(stage => limitOf(stage, { kitchen_minutes: 12, delivery_minutes: 35 }))).toEqual([12, null, null, 35]);
     expect(SETTINGS_AT_START).toEqual({ late_after_minutes: 15, car_service_enabled: false, delivery_limit_minutes: 40 });
-    const migration = readFileSync(new URL('../../migrations/202612310670_pos_delivery_time_limit.sql', import.meta.url), 'utf8');
+    const migration = readFileSync(new URL('../../migrations/202612310690_pos_delivery_time_limit.sql', import.meta.url), 'utf8');
     expect(migration).toContain(`delivery_limit_minutes smallint NOT NULL DEFAULT ${SETTINGS_AT_START.delivery_limit_minutes}\n`);
   });
 });
