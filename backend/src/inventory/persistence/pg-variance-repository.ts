@@ -116,7 +116,8 @@ export class PgVarianceRepository {
   async daily(query: DailyVarianceQuery, max: number, auth: AuthContext): Promise<{ rows: VarianceRow[]; totals: VarianceTotals; not_counted: number }> {
     const scope = await reportScope(this.pool, auth, query.location_id);
     const missingShown = query.show === undefined || query.show === 'NOT_COUNTED';
-    const order = `r.count_id IS NULL, r.value NULLS LAST, lower(r.item_name), r.item_code, lower(r.location_name), r.location_id, r.count_number`;
+    // V-9: losses, over (each the largest Rs first), a difference without Rs, no difference, not counted; then the name.
+    const order = `CASE WHEN r.count_id IS NULL THEN 5 WHEN r.diff = 0 THEN 4 WHEN r.value IS NULL THEN 3 WHEN r.diff > 0 THEN 2 ELSE 1 END, COALESCE(abs(r.value), 0) DESC, lower(r.item_name), r.item_code, lower(r.location_name), r.location_id, r.count_number`;
     const row = await this.read<{ rows: VarianceRow[] | null; totals: VarianceTotals; not_counted: number }>(
       `WITH items AS MATERIALIZED (
          SELECT im.id, im.item_code, im.item_name, im.active, im.default_price, um.name AS base_uom, cat.name AS category_name FROM ${ITEM_FROM}
@@ -127,7 +128,10 @@ export class PgVarianceRepository {
          FROM stock_location sl
          WHERE sl.branch_id = $1 AND sl.active AND ($9::text IS NULL OR $9 = 'DAILY') AND ($5::uuid IS NULL OR sl.id = $5) AND ($6::uuid[] IS NULL OR sl.id = ANY($6::uuid[]))
        ), wanted AS (
-         SELECT d.location_id, d.item_id FROM stock_count_daily_item d JOIN places p ON p.id = d.location_id WHERE d.active
+         -- Without a ledger entry there up to the end of the day it could not be counted (4.7 D-4 skips it too).
+         SELECT d.location_id, d.item_id FROM stock_count_daily_item d JOIN places p ON p.id = d.location_id
+         WHERE d.active AND EXISTS (SELECT 1 FROM stock_movement sm WHERE sm.item_id = d.item_id AND sm.location_id = d.location_id
+                                      AND sm.created_at < ${dayStartSql('($7::date + 1)')})
          UNION
          -- No list: what moved there that day. A posted count's own correction is not a movement of goods.
          SELECT sm.location_id, sm.item_id FROM stock_movement sm

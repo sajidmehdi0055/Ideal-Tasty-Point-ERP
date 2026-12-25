@@ -309,6 +309,10 @@ describe('"Nahi gina", filters and order (V-8, V-9; acceptance 2)', () => {
     for (const it of [a, b, c, off]) await move(it.id, kitchen, 'OPENING', '50', karachiAt(addDays(today(), -9)));
     await h.ok('Owner', 'PUT', `${COUNTS}/daily-list`, { location_id: kitchen, add: [a.id, b.id, off.id] }, 200);
     await raw(['UPDATE item_master SET active = false WHERE id = $1', [off.id]]);
+    // On the list, first stock here today at 00:00: it cannot be counted before that, so it shows from today on; one never stocked here, never.
+    const [later, never] = [await item('E later'), await item('F never')];
+    await h.ok('Owner', 'PUT', `${COUNTS}/daily-list`, { location_id: kitchen, add: [later.id, never.id] }, 200);
+    await move(later.id, kitchen, 'RECEIPT', '3', karachiAt(today(), '00:00:00'));
     const before = await counted(kitchen, { [b.id]: '40' });
     // As if it was counted and posted three days ago at noon (its correction with it).
     await raw([`UPDATE stock_count_line SET counted_at = $2::timestamptz WHERE stock_count_id = $1`, [before.id, karachiAt(addDays(today(), -3))]],
@@ -327,7 +331,7 @@ describe('"Nahi gina", filters and order (V-8, V-9; acceptance 2)', () => {
     expect([report.not_counted, report.totals.short_rows, report.totals.net_value]).toEqual([1, 1, '-7.77']);
     // An item never counted: from the system stock at 00:00. Today nothing is counted yet, so the whole list shows.
     const now = await dayReport(`day=${today()}&location_id=${kitchen}&count_type=DAILY`);
-    expect(now.rows.map((r: Json) => [r.item.id, ...figures(r).slice(0, 6)])).toEqual([[a.id, 49, 0, 0, 0, 0, 49], [b.id, 40, 0, 0, 1, 9, 30]]);
+    expect(now.rows.map((r: Json) => [r.item.id, ...figures(r).slice(0, 6)])).toEqual([[a.id, 49, 0, 0, 0, 0, 49], [b.id, 40, 0, 0, 1, 9, 30], [later.id, 0, 3, 0, 0, 0, 3]]);
     const early = rowOf(await dayReport(`day=${addDays(today(), -4)}&location_id=${kitchen}`), b.id);
     expect([figures(early).slice(0, 6), early.first_count]).toEqual([[50, 0, 0, 0, 0, 50], true]);
     // Not asked for with surprise counts; an item counted only by a surprise count is still not counted by the daily one.
@@ -350,22 +354,25 @@ describe('"Nahi gina", filters and order (V-8, V-9; acceptance 2)', () => {
     expect((await dayReport(`day=${addDays(today(), -1)}&location_id=${kitchen}`)).rows).toEqual([]);
   });
 
-  it('largest loss first, then without Rs, then "Nahi gina"; each choice of show and the item filters; the card counts whatever is shown', async () => {
+  it('losses, over (largest first), without Rs, no difference, "Nahi gina", then the name (also in the CSV); each choice of show and the item filters; the card counts whatever is shown', async () => {
     const kitchen = await place();
     const category = (await post('/api/inventory/item-categories', { name: uniq('Cat') })).id as string;
-    const names = ['Big loss', 'Small loss', 'Right', 'Over', 'No cost', 'Not counted'];
-    const made = await Promise.all(names.map((name, i) => item(name, name === 'No cost' ? {} : { default_price: '10', ...(i < 2 ? { category_id: category } : {}) })));
+    const names = ['Big loss', 'Small loss', 'Right', 'Over', 'No cost', 'Not counted', 'Big over', 'A right', 'B right no cost'];
+    const made = await Promise.all(names.map((name, i) => item(name, name.toLowerCase().endsWith('no cost') ? {} : { default_price: '10', ...(i < 2 ? { category_id: category } : {}) })));
     for (const it of made) await opening(it.id, kitchen, '100');
-    await counted(kitchen, Object.fromEntries(['90', '99', '100', '102', '95'].map((q, i) => [made[i]!.id, q])), { type: 'DAILY' });
+    await counted(kitchen, Object.fromEntries(['90', '99', '100', '102', '95', null, '107', '100', '100'].flatMap((q, i) => (q === null ? [] : [[made[i]!.id, q]]))), { type: 'DAILY' });
     const shown = async (query: string) => {
       const report = await dayReport(`day=${today()}&location_id=${kitchen}${query}`);
       expect(report.not_counted).toBe(query.includes('category') || query.includes('search') ? 0 : 1);
       return [report.rows.map((r: Json) => names[made.findIndex(m => m.id === r.item.id)]), report.totals.net_value];
     };
-    expect(await shown('')).toEqual([['Big loss', 'Small loss', 'Right', 'Over', 'No cost', 'Not counted'], '-90.00']);
-    expect(await shown('&show=DIFFERENCE')).toEqual([['Big loss', 'Small loss', 'Over', 'No cost'], '-90.00']);
+    const all = ['Big loss', 'Small loss', 'Big over', 'Over', 'No cost', 'A right', 'B right no cost', 'Right', 'Not counted'];
+    expect(await shown('')).toEqual([all, '-20.00']);
+    const file = (await h.ok('Owner', 'GET', `${DAY}/export.csv?day=${today()}&location_id=${kitchen}`)).body.trim().split('\r\n').slice(1);
+    expect(file.map(line => names[made.findIndex(m => line.includes(m.item_code))])).toEqual(all);
+    expect(await shown('&show=DIFFERENCE')).toEqual([['Big loss', 'Small loss', 'Big over', 'Over', 'No cost'], '-20.00']);
     expect(await shown('&show=SHORT')).toEqual([['Big loss', 'Small loss', 'No cost'], '-110.00']);
-    expect(await shown('&show=OVER')).toEqual([['Over'], '20.00']);
+    expect(await shown('&show=OVER')).toEqual([['Big over', 'Over'], '90.00']);
     expect(await shown('&show=NOT_COUNTED')).toEqual([['Not counted'], '0.00']);
     expect(await shown(`&category_id=${category}`)).toEqual([['Big loss', 'Small loss'], '-110.00']);
     expect(await shown(`&search=${encodeURIComponent('BIG LO')}`)).toEqual([['Big loss'], '-100.00']);
