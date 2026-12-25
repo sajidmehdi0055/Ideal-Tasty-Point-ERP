@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="ur-Latn">
+<head>
+<meta charset="utf-8">
+<title>Ghante ke hisaab se sale</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#3346d3}a:hover{color:#2a3bb8}
+button,select,input{font-family:inherit}
+.t{width:100%;border-collapse:separate;border-spacing:0;overflow:clip;font-size:14px;font-variant-numeric:tabular-nums}
+.t th,.t td{padding:9px 8px;text-align:right;border-bottom:1px solid #e6e9f0;font-weight:500;white-space:nowrap}
+.t th:first-child{text-align:left}
+.t thead th{font-size:12.5px;font-weight:700;color:#475569;background:#fafbfd}
+.t tfoot th,.t tfoot td{font-weight:800;background:#eef2ff;border-bottom:0}
+.c{background:#fff;border:1px solid #e6e9f0;border-radius:12px;padding:16px 18px;box-sizing:border-box;min-width:0}
+.c h2{margin:0 0 10px;font-size:16px;font-weight:800}
+.f{display:flex;flex-direction:column;gap:4px;font-size:12.5px;font-weight:600;color:#475569}
+.f select,.f input{height:44px;min-width:170px;box-sizing:border-box;border:1px solid #cfd5e0;border-radius:8px;background:#fff;padding:0 10px;font-size:14px;color:#0f172a}
+.b{height:44px;padding:0 14px;border:1px solid #cfd5e0;border-radius:8px;background:#fff;font-weight:700;font-size:14px;color:#0f172a}
+.g{display:inline-flex;align-items:center;height:44px;padding:0 18px;border:0;border-radius:8px;font-weight:700;font-size:14px;color:#475569;text-decoration:none;background:#f1f3f8}
+</style>
+</helmet>
+<div style="min-height:1590px;box-sizing:border-box;display:flex;flex-wrap:wrap;font-family:Manrope,system-ui,sans-serif;background:#f6f7fb;color:#0f172a;font-size:14px">
+<nav style="flex:1 0 210px;max-width:100%;background:#fff;border-right:1px solid #e6e9f0;padding:20px 12px;box-sizing:border-box;display:flex;flex-direction:column;gap:4px">
+<div style="font-weight:800;font-size:16px;padding:0 10px 14px">Ideal Tasty Point</div>
+<div style="font-size:12px;font-weight:700;color:#5f6b7e;padding:8px 10px 4px">Sales reports</div>
+<div style="padding:12px 10px;color:#475569;font-weight:600">Z-report</div>
+<div style="padding:12px 10px;color:#475569;font-weight:600">Sale report</div>
+<div style="padding:12px 10px;color:#475569;font-weight:600">Bill wise</div>
+<div style="padding:12px 10px;color:#475569;font-weight:600">Item sale</div>
+<div style="padding:12px 10px;color:#475569;font-weight:600">Category aur department</div>
+<a href="Main.dc.html" style="padding:12px 10px;border-radius:8px;background:#eef2ff;color:#3346d3;font-weight:700;text-decoration:none">Ghante ke hisaab se</a>
+<div style="padding:12px 10px;color:#475569;font-weight:600">Day report</div>
+</nav>
+<main style="flex:999 1 560px;min-width:0;padding:22px 26px;box-sizing:border-box;display:flex;flex-direction:column;gap:16px">
+<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between">
+<div><h1 style="margin:0;font-size:24px;font-weight:800">Ghante ke hisaab se sale</h1><div style="color:#475569;margin-top:4px">Sun 20 Dec 2026 · 1 din · 200 orders</div></div>
+<div style="display:flex;flex-wrap:wrap;gap:8px"><button class="b">Print / PDF</button><button class="b">CSV (Excel)</button></div>
+</div>
+<div class="c" style="display:flex;flex-direction:column;gap:14px">
+<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center"><span style="font-weight:700;padding-right:8px">Kaise dekhna hai:</span>
+<a class="g" href="Main.dc.html" style="background:#3346d3;color:#fff">Order type</a><a class="g" href="Usual.dc.html">Aam din se muqabla</a><a class="g" href="Category.dc.html">Category</a><button class="g">Item</button><a class="g" href="Days.dc.html">Har din alag</a></div>
+<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end">
+<label class="f">Muddat<select><option>Kal</option><option>Aaj (ab tak)</option><option>Is hafte</option><option>Is mahine</option><option>Khud chunein</option></select></label>
+<label class="f">Din se<input type="date" value="2026-12-20"></label>
+<label class="f">Din tak<input type="date" value="2026-12-20"></label>
+<label class="f">Order type<select><option>Sab</option><option>Dine-in</option><option>Takeaway</option><option>Delivery</option><option>Market Delivery</option><option>Car Service</option></select></label>
+</div>
+</div>
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px">
+<div class="c"><div style="color:#475569;font-weight:600">Sale</div><div style="font-size:26px;font-weight:800">Rs 200,000</div><div style="color:#475569;margin-top:2px">200 orders · ausat 1,000</div></div>
+<div class="c"><div style="color:#475569;font-weight:600">Sab se masroof ghanta</div><div style="font-size:26px;font-weight:800">8–9 PM</div><div style="color:#475569;margin-top:2px">Rs 24,300 · 25 orders</div></div>
+<div class="c"><div style="color:#475569;font-weight:600">Rush ke 4 ghante</div><div style="font-size:26px;font-weight:800">6–10 PM</div><div style="color:#475569;margin-top:2px">Rs 84,900 · 42.5% sale</div></div>
+<div class="c"><div style="color:#475569;font-weight:600">Sab se halka ghanta</div><div style="font-size:26px;font-weight:800">9–10 AM</div><div style="color:#475569;margin-top:2px">Rs 1,900 · 2 orders</div></div>
+</div>
+<div class="c"><h2>Har ghante ki sale (Rs)</h2>
+<div role="img" aria-label="Har ghante ki sale; sab se zyada 8 se 9 PM, 24,300 rupay" style="display:flex;align-items:flex-end;height:220px;border-bottom:1px solid #cfd5e0">
+<sc-for list="{{rows}}" as="r" hint-placeholder-count="17"><div title="{{r.tip}}" style="flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:center;gap:4px"><div style="font-size:12px;font-weight:700">{{r.cap}}</div><div style="width:24px;max-width:70%;height:{{r.h}};background:#3346d3;border-radius:4px 4px 0 0"></div></div></sc-for>
+</div>
+<div aria-hidden="true" style="display:flex;padding-top:6px"><sc-for list="{{rows}}" as="r" hint-placeholder-count="17"><div style="flex:1 1 0;min-width:0;text-align:center;font-size:12px;color:#475569">{{r.short}}</div></sc-for></div>
+</div>
+<div class="c" style="overflow-x:auto"><h2>Har ghanta, order type ke hisaab se (Rs)</h2>
+<table class="t" style="min-width:900px">
+<thead><tr><th scope="col">Waqt</th><th scope="col">Dine-in</th><th scope="col">Takeaway</th><th scope="col">Delivery</th><th scope="col">Market Delivery</th><th scope="col">Car Service</th><th scope="col">Sale</th><th scope="col">% sale</th><th scope="col">Orders</th><th scope="col">Ausat</th></tr></thead>
+<tbody>
+<sc-for list="{{rows}}" as="r" hint-placeholder-count="17"><tr><th scope="row">{{r.hour}}</th><td>{{r.a}}</td><td>{{r.b}}</td><td>{{r.c}}</td><td>{{r.d}}</td><td>0</td><td style="font-weight:800">{{r.sale}}</td><td>{{r.pct}}</td><td>{{r.orders}}</td><td>{{r.avg}}</td></tr></sc-for>
+</tbody>
+<tfoot><tr><th scope="row">Total</th><td>47,000</td><td>42,000</td><td>100,000</td><td>11,000</td><td>0</td><td>200,000</td><td>100</td><td>200</td><td>1,000</td></tr></tfoot>
+</table>
+<p style="margin:10px 0 0;color:#475569;line-height:1.5">Ghanta = jis waqt order likha gaya. Sale discount ke baad aur delivery ke sath hai, is liye total Sale report ke barabar hai. Cancel orders shamil nahi. Raat 12 ke baad ke orders usi din mein ginte hain jis din ka hisaab khula tha.</p></div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1590}}'>
+class Component extends DCLogic {
+renderVals() {
+const raw = [['9–10 AM',100,200,1600,0,2],['10–11 AM',300,600,3200,0,4],['11 AM–12 PM',800,1000,3000,300,5],['12–1 PM',2300,1700,3900,700,8],['1–2 PM',4700,3000,6100,1300,14],['2–3 PM',4000,3200,7300,1500,15],['3–4 PM',2000,2500,6400,700,12],['4–5 PM',1300,1900,4900,600,9],['5–6 PM',2300,2500,5800,700,12],['6–7 PM',4200,3600,8400,1100,17],['7–8 PM',6100,4400,9200,1300,21],['8–9 PM',7500,5200,10400,1200,25],['9–10 PM',6400,4600,10200,1100,22],['10–11 PM',3500,3400,8200,500,16],['11 PM–12 AM',1200,2100,5800,0,10],['12–1 AM',300,1500,4100,0,6],['1–2 AM',0,600,1500,0,2]];
+const n = (x) => x.toLocaleString('en-US');
+return { rows: raw.map(([hour, a, b, c, d, orders]) => { const s = a + b + c + d; const start = hour.split('–')[0]; return { hour, a: n(a), b: n(b), c: n(c), d: n(d), sale: n(s), pct: (s / 2000).toFixed(1), orders, avg: n(Math.round(s / orders)), h: Math.round(s / 24300 * 185) + 'px', cap: s === 24300 ? '24,300' : '', short: /M/.test(start) ? start : start + ' ' + hour.slice(-2), tip: hour + ': Rs ' + n(s) + ' · ' + orders + ' orders' }; }) };
+}
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="ur-Latn">
+<head>
+<meta charset="utf-8">
+<title>Har din alag</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#3346d3}a:hover{color:#2a3bb8}
+button,select,input{font-family:inherit}
+.t{width:100%;border-collapse:separate;border-spacing:0;overflow:clip;font-size:14px;font-variant-numeric:tabular-nums}
+.t th,.t td{padding:9px 8px;text-align:right;border-bottom:1px solid #e6e9f0;font-weight:500;white-space:nowrap}
+.t th:first-child{text-align:left}
+.t thead th{font-size:12.5px;font-weight:700;color:#475569;background:#fafbfd}
+.t tfoot th,.t tfoot td{font-weight:800;background:#eef2ff;border-bottom:0}
+.c{background:#fff;border:1px solid #e6e9f0;border-radius:12px;padding:16px 18px;box-sizing:border-box;min-width:0}
+.c h2{margin:0 0 10px;font-size:16px;font-weight:800}
+.f{display:flex;flex-direction:column;gap:4px;font-size:12.5px;font-weight:600;color:#475569}
+.f select,.f input{height:44px;min-width:170px;box-sizing:border-box;border:1px solid #cfd5e0;border-radius:8px;background:#fff;padding:0 10px;font-size:14px;color:#0f172a}
+.b{height:44px;padding:0 14px;border:1px solid #cfd5e0;border-radius:8px;background:#fff;font-weight:700;font-size:14px;color:#0f172a}
+.g{display:inline-flex;align-items:center;height:44px;padding:0 18px;border:0;border-radius:8px;font-weight:700;font-size:14px;color:#475569;text-decoration:none;background:#f1f3f8}
+</style>
+</helmet>
+<div style="min-height:1240px;box-sizing:border-box;display:flex;flex-wrap:wrap;font-family:Manrope,system-ui,sans-serif;background:#f6f7fb;color:#0f172a;font-size:14px">
+<nav style="flex:1 0 210px;max-width:100%;background:#fff;border-right:1px solid #e6e9f0;padding:20px 12px;box-sizing:border-box;display:flex;flex-direction:column;gap:4px">
+<div style="font-weight:800;font-size:16px;padding:0 10px 14px">Ideal Tasty Point</div>
+<div style="font-size:12px;font-weight:700;color:#5f6b7e;padding:8px 10px 4px">Sales reports</div>
+<div style="padding:12px 10px;color:#475569;font-weight:600">Z-report</div>
+<div style="padding:12px 10px;color:#475569;font-weight:600">Sale report</div>
+<div style="padding:12px 10px;color:#475569;font-weight:600">Bill wise</div>
+<div style="padding:12px 10px;color:#475569;font-weight:600">Item sale</div>
+<div style="padding:12px 10px;color:#475569;font-weight:600">Category aur department</div>
+<a href="Main.dc.html" style="padding:12px 10px;border-radius:8px;background:#eef2ff;color:#3346d3;font-weight:700;text-decoration:none">Ghante ke hisaab se</a>
+<div style="padding:12px 10px;color:#475569;font-weight:600">Day report</div>
+</nav>
+<main style="flex:999 1 560px;min-width:0;padding:22px 26px;box-sizing:border-box;display:flex;flex-direction:column;gap:16px">
+<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between">
+<div><h1 style="margin:0;font-size:24px;font-weight:800">Ghante ke hisaab se sale</h1><div style="color:#475569;margin-top:4px">Mon 14 se Sun 20 Dec 2026 · 7 din · 1,332 orders</div></div>
+<div style="display:flex;flex-wrap:wrap;gap:8px"><button class="b">Print / PDF</button><button class="b">CSV (Excel)</button></div>
+</div>
+<div class="c" style="display:flex;flex-direction:column;gap:14px">
+<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center"><span style="font-weight:700;padding-right:8px">Kaise dekhna hai:</span>
+<a class="g" href="Main.dc.html" >Order type</a><a class="g" href="Usual.dc.html">Aam din se muqabla</a><a class="g" href="Category.dc.html">Category</a><button class="g">Item</button><a class="g" href="Days.dc.html" style="background:#3346d3;color:#fff">Har din alag</a></div>
+<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end">
+<label class="f">Muddat<select><option>Is hafte</option><option>Aaj (ab tak)</option><option>Kal</option><option>Is mahine</option><option>Khud chunein</option></select></label>
+<label class="f">Din se<input type="date" value="2026-12-14"></label>
+<label class="f">Din tak<input type="date" value="2026-12-20"></label>
+<label class="f">Order type<select><option>Sab</option><option>Dine-in</option><option>Takeaway</option><option>Delivery</option><option>Market Delivery</option><option>Car Service</option></select></label>
+</div>
+</div>
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px">
+<div class="c"><div style="color:#475569;font-weight:600">Sale</div><div style="font-size:26px;font-weight:800">Rs 1,299,000</div><div style="color:#475569;margin-top:2px">7 din · rozana 185,571</div></div>
+<div class="c"><div style="color:#475569;font-weight:600">Sab se masroof ghanta</div><div style="font-size:26px;font-weight:800">8–9 PM</div><div style="color:#475569;margin-top:2px">rozana ausat Rs 22,871</div></div>
+<div class="c"><div style="color:#475569;font-weight:600">Sab se bari sale</div><div style="font-size:26px;font-weight:800">Sat 19 Dec</div><div style="color:#475569;margin-top:2px">Rs 214,500</div></div>
+</div>
+<div class="c" style="overflow-x:auto"><h2>Har din ka har ghanta (Rs)</h2>
+<table class="t" style="min-width:860px;font-size:14px">
+<thead><tr><th scope="col">Waqt</th><th scope="col">Mon 14</th><th scope="col">Tue 15</th><th scope="col">Wed 16</th><th scope="col">Thu 17</th><th scope="col">Fri 18</th><th scope="col">Sat 19</th><th scope="col">Sun 20</th><th scope="col">Total</th><th scope="col">Rozana ausat</th></tr></thead>
+<tbody>
+<tr><th scope="row">9–10 AM</th><td style="background:#eef1fd;color:#0f172a">1,800</td><td style="background:#eef1fd;color:#0f172a">1,500</td><td style="background:#eef1fd;color:#0f172a">1,600</td><td style="background:#eef1fd;color:#0f172a">1,700</td><td style="background:#eef1fd;color:#0f172a">1,200</td><td style="background:#eef1fd;color:#0f172a">1,600</td><td style="background:#eef1fd;color:#0f172a">1,900</td><td style="font-weight:800">11,300</td><td>1,614</td></tr>
+<tr><th scope="row">10–11 AM</th><td style="background:#eef1fd;color:#0f172a">3,900</td><td style="background:#eef1fd;color:#0f172a">3,300</td><td style="background:#eef1fd;color:#0f172a">3,500</td><td style="background:#eef1fd;color:#0f172a">3,600</td><td style="background:#eef1fd;color:#0f172a">2,500</td><td style="background:#eef1fd;color:#0f172a">3,600</td><td style="background:#eef1fd;color:#0f172a">4,100</td><td style="font-weight:800">24,500</td><td>3,500</td></tr>
+<tr><th scope="row">11 AM–12 PM</th><td style="background:#eef1fd;color:#0f172a">4,800</td><td style="background:#eef1fd;color:#0f172a">4,200</td><td style="background:#eef1fd;color:#0f172a">4,400</td><td style="background:#eef1fd;color:#0f172a">4,500</td><td style="background:#eef1fd;color:#0f172a">3,600</td><td style="background:#eef1fd;color:#0f172a">4,400</td><td style="background:#eef1fd;color:#0f172a">5,100</td><td style="font-weight:800">31,000</td><td>4,429</td></tr>
+<tr><th scope="row">12–1 PM</th><td style="background:#d5dbfa;color:#0f172a">8,200</td><td style="background:#d5dbfa;color:#0f172a">7,000</td><td style="background:#d5dbfa;color:#0f172a">7,400</td><td style="background:#d5dbfa;color:#0f172a">7,600</td><td style="background:#d5dbfa;color:#0f172a">7,000</td><td style="background:#d5dbfa;color:#0f172a">7,500</td><td style="background:#d5dbfa;color:#0f172a">8,600</td><td style="font-weight:800">53,300</td><td>7,614</td></tr>
+<tr><th scope="row">1–2 PM</th><td style="background:#aab6f3;color:#0f172a">14,300</td><td style="background:#aab6f3;color:#0f172a">12,300</td><td style="background:#aab6f3;color:#0f172a">13,100</td><td style="background:#aab6f3;color:#0f172a">13,300</td><td style="background:#d5dbfa;color:#0f172a">10,800</td><td style="background:#aab6f3;color:#0f172a">13,100</td><td style="background:#aab6f3;color:#0f172a">15,100</td><td style="font-weight:800">92,000</td><td>13,143</td></tr>
+<tr><th scope="row">2–3 PM</th><td style="background:#aab6f3;color:#0f172a">15,200</td><td style="background:#aab6f3;color:#0f172a">13,000</td><td style="background:#aab6f3;color:#0f172a">13,800</td><td style="background:#aab6f3;color:#0f172a">14,000</td><td style="background:#3346d3;color:#ffffff">19,600</td><td style="background:#aab6f3;color:#0f172a">13,900</td><td style="background:#aab6f3;color:#0f172a">16,000</td><td style="font-weight:800">105,500</td><td>15,071</td></tr>
+<tr><th scope="row">3–4 PM</th><td style="background:#d5dbfa;color:#0f172a">10,000</td><td style="background:#d5dbfa;color:#0f172a">9,400</td><td style="background:#d5dbfa;color:#0f172a">10,000</td><td style="background:#d5dbfa;color:#0f172a">10,200</td><td style="background:#aab6f3;color:#0f172a">15,400</td><td style="background:#aab6f3;color:#0f172a">12,600</td><td style="background:#aab6f3;color:#0f172a">11,600</td><td style="font-weight:800">79,200</td><td>11,314</td></tr>
+<tr><th scope="row">4–5 PM</th><td style="background:#d5dbfa;color:#0f172a">7,500</td><td style="background:#d5dbfa;color:#0f172a">7,100</td><td style="background:#d5dbfa;color:#0f172a">7,500</td><td style="background:#d5dbfa;color:#0f172a">7,600</td><td style="background:#d5dbfa;color:#0f172a">8,900</td><td style="background:#d5dbfa;color:#0f172a">9,400</td><td style="background:#d5dbfa;color:#0f172a">8,700</td><td style="font-weight:800">56,700</td><td>8,100</td></tr>
+<tr><th scope="row">5–6 PM</th><td style="background:#d5dbfa;color:#0f172a">9,700</td><td style="background:#d5dbfa;color:#0f172a">9,200</td><td style="background:#d5dbfa;color:#0f172a">9,300</td><td style="background:#d5dbfa;color:#0f172a">9,900</td><td style="background:#d5dbfa;color:#0f172a">11,500</td><td style="background:#aab6f3;color:#0f172a">12,300</td><td style="background:#d5dbfa;color:#0f172a">11,300</td><td style="font-weight:800">73,200</td><td>10,457</td></tr>
+<tr><th scope="row">6–7 PM</th><td style="background:#aab6f3;color:#0f172a">14,900</td><td style="background:#aab6f3;color:#0f172a">14,100</td><td style="background:#aab6f3;color:#0f172a">14,300</td><td style="background:#aab6f3;color:#0f172a">15,200</td><td style="background:#aab6f3;color:#0f172a">17,700</td><td style="background:#3346d3;color:#ffffff">18,800</td><td style="background:#aab6f3;color:#0f172a">17,300</td><td style="font-weight:800">112,300</td><td>16,043</td></tr>
+<tr><th scope="row">7–8 PM</th><td style="background:#aab6f3;color:#0f172a">18,100</td><td style="background:#aab6f3;color:#0f172a">17,100</td><td style="background:#aab6f3;color:#0f172a">17,300</td><td style="background:#aab6f3;color:#0f172a">18,400</td><td style="background:#3346d3;color:#ffffff">21,500</td><td style="background:#3346d3;color:#ffffff">22,800</td><td style="background:#3346d3;color:#ffffff">21,000</td><td style="font-weight:800">136,200</td><td>19,457</td></tr>
+<tr><th scope="row">8–9 PM</th><td style="background:#3346d3;color:#ffffff">20,900</td><td style="background:#3346d3;color:#ffffff">19,800</td><td style="background:#3346d3;color:#ffffff">20,100</td><td style="background:#3346d3;color:#ffffff">21,300</td><td style="background:#3346d3;color:#ffffff">24,800</td><td style="background:#3346d3;color:#ffffff">28,900</td><td style="background:#3346d3;color:#ffffff">24,300</td><td style="font-weight:800">160,100</td><td>22,871</td></tr>
+<tr><th scope="row">9–10 PM</th><td style="background:#aab6f3;color:#0f172a">17,300</td><td style="background:#aab6f3;color:#0f172a">18,200</td><td style="background:#aab6f3;color:#0f172a">18,400</td><td style="background:#3346d3;color:#ffffff">19,600</td><td style="background:#3346d3;color:#ffffff">25,200</td><td style="background:#3346d3;color:#ffffff">26,600</td><td style="background:#3346d3;color:#ffffff">22,300</td><td style="font-weight:800">147,600</td><td>21,086</td></tr>
+<tr><th scope="row">10–11 PM</th><td style="background:#aab6f3;color:#0f172a">12,100</td><td style="background:#aab6f3;color:#0f172a">12,700</td><td style="background:#aab6f3;color:#0f172a">12,900</td><td style="background:#aab6f3;color:#0f172a">13,700</td><td style="background:#aab6f3;color:#0f172a">17,500</td><td style="background:#aab6f3;color:#0f172a">18,600</td><td style="background:#aab6f3;color:#0f172a">15,600</td><td style="font-weight:800">103,100</td><td>14,729</td></tr>
+<tr><th scope="row">11 PM–12 AM</th><td style="background:#d5dbfa;color:#0f172a">7,100</td><td style="background:#d5dbfa;color:#0f172a">7,400</td><td style="background:#d5dbfa;color:#0f172a">7,500</td><td style="background:#d5dbfa;color:#0f172a">8,000</td><td style="background:#d5dbfa;color:#0f172a">10,200</td><td style="background:#d5dbfa;color:#0f172a">10,900</td><td style="background:#d5dbfa;color:#0f172a">9,100</td><td style="font-weight:800">60,200</td><td>8,600</td></tr>
+<tr><th scope="row">12–1 AM</th><td style="background:#eef1fd;color:#0f172a">4,600</td><td style="background:#eef1fd;color:#0f172a">4,800</td><td style="background:#eef1fd;color:#0f172a">4,900</td><td style="background:#eef1fd;color:#0f172a">5,200</td><td style="background:#d5dbfa;color:#0f172a">6,600</td><td style="background:#d5dbfa;color:#0f172a">7,000</td><td style="background:#d5dbfa;color:#0f172a">5,900</td><td style="font-weight:800">39,000</td><td>5,571</td></tr>
+<tr><th scope="row">1–2 AM</th><td style="background:#eef1fd;color:#0f172a">1,600</td><td style="background:#eef1fd;color:#0f172a">1,700</td><td style="background:#eef1fd;color:#0f172a">1,700</td><td style="background:#eef1fd;color:#0f172a">1,800</td><td style="background:#eef1fd;color:#0f172a">2,400</td><td style="background:#eef1fd;color:#0f172a">2,500</td><td style="background:#eef1fd;color:#0f172a">2,100</td><td style="font-weight:800">13,800</td><td>1,971</td></tr>
+</tbody>
+<tfoot><tr><th scope="row">Total</th><td>172,000</td><td>162,800</td><td>167,700</td><td>175,600</td><td>206,400</td><td>214,500</td><td>200,000</td><td>1,299,000</td><td>185,571</td></tr></tfoot>
+</table>
+<p style="margin:10px 0 0;color:#475569;line-height:1.5">Gehra rang = zyada sale. Har din ka total us din ki Sale report ke barabar hai. Zyada se zyada 31 din; din zyada hon to table side par khisakta hai.</p></div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1240}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

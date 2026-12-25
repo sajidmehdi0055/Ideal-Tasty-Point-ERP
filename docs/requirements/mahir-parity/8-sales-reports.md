@@ -146,3 +146,27 @@ Answers: Q-1 today's category, with a note on the screen; Q-2 add-ons as their o
 1. One source: quantities and values come from the day report's item statement (`R4_items`) rules; totals equal 8.1's department table and 8.2's "Items" for every range and filter.
 2. "Orders" of a category or department counts an order once per row, so the rows add up to more than the total; the page says so.
 3. Speed over 31 days is measured (ADR-0021).
+
+# Slice 8.4 — Sale by hour and trends
+
+Written 2026-12-25. Status: screen list and design (Design artifact "Phase 8.4: Ghante ke hisaab se sale aur trends design", https://claude.ai/artifact/AKzHcfFrsb7Edfgoy7kvbq). **Not approved yet; no code before the owner's OK.** Source: read-only look at Mahir's Hourly Sales on 2026-12-25 (views order type, trend and category with yesterday's data; item and the rest from the menus only).
+
+| Mahir | Ours in 8.4: one page, "Ghante ke hisaab se" |
+|---|---|
+| Order type wise: hour, Rs per order type, total, % of net, orders | "Order type": the same, with average bill and a column chart |
+| Trend against a usual day: orders and net sales now / usual, difference, %, running total "so far" | "Aam din se muqabla": the same, for one day |
+| Trend, each day its own column | "Har din alag": days across, hours down, daily average |
+| Category wise, item wise: hours across, darker = more | "Category" and "Item": the same, Rs or quantity; a category opens its items |
+| Summary; Orders (order by order) | Left out: covered by the first view and by Bill wise |
+| Branch wise | Left out: one branch |
+| Cards: orders, net sales, average bill, busiest hour, busiest order type | Sale, busiest hour, the four busiest hours in a row, quietest hour |
+| Dates by order / register / payment; hour from order or bill time; empty hours; clock order | Business day (PKQ-179); hour: Q-1; empty hours inside the day are shown, hours start with the first order's hour |
+| Excel, PDF, print | CSV, Print / PDF |
+
+Kept from 8.1 to 8.3: business day, also after midnight; `pos.report.view`; sale = the Sale report's sale; category and item Rs = Item sale's Rs, today's category (PKQ-226); at most 31 days.
+
+## Owner questions for 8.4 (asked one at a time)
+
+- **Q-1** The hour of a sale: when the order was written (recommended; Mahir's default), or when the bill was paid?
+- **Q-2** A usual day: the average of the same weekday in the four weeks before (recommended; as Mahir)?
+- **Q-3** Is the design OK to start the code?
