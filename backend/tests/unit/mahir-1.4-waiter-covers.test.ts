@@ -113,7 +113,7 @@ describe('live shapes (5.4)', () => {
   const iso = '2026-12-17T10:00:00.123456Z';
   const row: PosOrderRow = {
     id: ID, order_number: 1, business_day_id: ID, token_no: 23, order_type: 'DINE_IN', table_name: null, customer_name: null, counter_name: 'POS 1',
-    kitchen_status: 'IN_KITCHEN', tickets_total: 1, tickets_ready: 0, items_total: '100.00', created_at: iso, ready_at: null, done_at: null,
+    kitchen_status: 'IN_KITCHEN', tickets_total: 1, tickets_ready: 0, items_total: '100.00', grand_total: '100.00', created_at: iso, ready_at: null, done_at: null,
     payment_state: 'UNPAID', rider_id: null, pending_approval: null, order_reference: null, customer_id: null,
     waiter_id: WAITER, waiter_name: 'Ali', covers: 4, planned_rider_id: null, live_version: '1',
   };

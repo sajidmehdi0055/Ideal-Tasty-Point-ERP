@@ -1,7 +1,7 @@
 import { likePattern } from '../../inventory/domain/paging.js';
 import type { CancellationsQuery, OrderFilters } from '../domain/order-schemas.js';
 import type { OrderCancellationRow, OrderListSummary, OrderType, PosOrderListRow } from '../domain/order-types.js';
-import { ORDER_ROW_FROM, ORDER_ROW_SELECT, toOrderRow, ts, type Db, type OrderRowDb } from './order-sql.js';
+import { ORDER_GRAND, ORDER_ROW_FROM, ORDER_ROW_SELECT, toOrderRow, ts, type Db, type OrderRowDb } from './order-sql.js';
 import { readCancellationsById } from './pos5-sql.js';
 
 /**
@@ -80,12 +80,8 @@ function whereOf(filters: Filters, branchId: string, dayId: string | null) {
 }
 
 /**
- * The Done-orders columns (view=full). Money as readOrderFigures (pos5-sql.ts): the bill's figures when paid, the
- * hand-over's while it is OUT unpaid, else the order's money now through the database's own functions
- * (pos_order_cancelled_total, pos_order_discount_total, pos_order_delivery_charge, pos_bill_tax: computeBill's twin).
- * A deliberate copy of readOrderFigures' bill figures, in SQL so the list, its summary and the CSV can filter and sum
- * them in one statement: change both together. The agreement test is in
- * tests/integration/mahir-2-order-lists-postgres.test.ts ("agrees with readOrderFigures").
+ * The Done-orders columns (view=full). Money from the board row's own joins (ORDER_ROW_FROM in order-sql.ts: `b`, `fs`,
+ * `lv`): the bill's figures when paid, the hand-over's while it is OUT unpaid, else the order's money now.
  */
 const FULL_SELECT = `, o.pos_table_id, o.taken_by AS placed_by, tu.display_name AS placed_by_name,
   b.id AS bill_id, b.bill_number::int AS bill_number, ${ts('b.paid_at')} AS paid_at, b.shift_id, b.paid_by AS received_by, bu.display_name AS received_by_name,
@@ -96,22 +92,13 @@ const FULL_SELECT = `, o.pos_table_id, o.taken_by AS placed_by, tu.display_name 
   CASE fs.src WHEN 'BILL' THEN b.discount_total WHEN 'HANDOVER' THEN rh.discount_total ELSE lv.discount END AS discount_n,
   CASE fs.src WHEN 'BILL' THEN b.tax_amount WHEN 'HANDOVER' THEN rh.tax_amount ELSE lv.tax END AS tax_n,
   CASE fs.src WHEN 'BILL' THEN b.delivery_charge WHEN 'HANDOVER' THEN rh.delivery_charge ELSE lv.delivery END AS delivery_n,
-  CASE fs.src WHEN 'BILL' THEN b.total WHEN 'HANDOVER' THEN rh.amount_due ELSE lv.total END AS grand_n,
+  ${ORDER_GRAND} AS grand_n,
   COALESCE(b.total, 0) AS paid_n`;
 const FULL_FROM = `
   JOIN app_user tu ON tu.id = o.taken_by
-  LEFT JOIN pos_bill b ON b.order_id = o.id
   LEFT JOIN app_user bu ON bu.id = b.paid_by
   LEFT JOIN pos_rider rd ON rd.id = rh.rider_id
-  LEFT JOIN pos_delivery_area da ON da.id = o.delivery_area_id
-  CROSS JOIN LATERAL (SELECT CASE WHEN b.id IS NOT NULL THEN 'BILL' WHEN rh.status = 'OUT' AND NOT rh.paid_before THEN 'HANDOVER' ELSE 'NOW' END AS src) fs
-  LEFT JOIN LATERAL (
-    SELECT n.cancelled, n.discount, n.delivery, t.tax, n.base + CASE WHEN st.tax_mode = 'EXCLUSIVE' THEN t.tax ELSE 0 END AS total
-    FROM (SELECT q.c AS cancelled, q.d AS discount, q.dc AS delivery, o.items_total - q.c + q.dc - q.d AS base
-          FROM (SELECT pos_order_cancelled_total(o.id) AS c, pos_order_discount_total(o.id) AS d, pos_order_delivery_charge(o.id) AS dc) q) n
-    LEFT JOIN pos_setting st ON st.branch_id = o.branch_id
-    CROSS JOIN LATERAL (SELECT COALESCE(pos_bill_tax(n.base, st.tax_mode, st.tax_rate), 0) AS tax) t
-    WHERE fs.src = 'NOW') lv ON true`;
+  LEFT JOIN pos_delivery_area da ON da.id = o.delivery_area_id`;
 /** Not paid, not cancelled, not written off: what is still to be received. */
 const DUE = `CASE WHEN x.bill_id IS NULL AND x.payment_state NOT IN ('CANCELLED', 'WRITTEN_OFF') THEN x.grand_n ELSE 0 END`;
 const m2 = (expression: string) => `(${expression})::numeric(14,2)::text`;
@@ -128,13 +115,13 @@ export interface FullDb extends OrderRowDb {
   bill_id: string | null; bill_number: number | null; paid_at: string | null; shift_id: string | null;
   received_by: string | null; received_by_name: string | null; payment_methods: string[]; rider_name: string | null;
   delivery_area_id: string | null; area_name: string | null; area_name_ur: string | null;
-  subtotal: string; cancelled_total: string; discount_total: string; tax_amount: string; delivery_charge: string; grand_total: string;
+  subtotal: string; cancelled_total: string; discount_total: string; tax_amount: string; delivery_charge: string;
   paid: string; due: string;
 }
 export type OrderListDb = (OrderRowDb & { sort_text: string }) | FullDb;
 
 const FULL_OUTER = `x.*, ${m2('x.subtotal_n')} AS subtotal, ${m2('x.cancelled_n')} AS cancelled_total, ${m2('x.discount_n')} AS discount_total,
-  ${m2('x.tax_n')} AS tax_amount, ${m2('x.delivery_n')} AS delivery_charge, ${m2('x.grand_n')} AS grand_total, ${m2('x.paid_n')} AS paid, ${m2(DUE)} AS due`;
+  ${m2('x.tax_n')} AS tax_amount, ${m2('x.delivery_n')} AS delivery_charge, ${m2('x.paid_n')} AS paid, ${m2(DUE)} AS due`;
 
 /** One page (limit + 1 rows) of the filtered list; `full`: with the Done-orders columns. */
 export async function readOrderList(db: Db, branchId: string, dayId: string | null, filters: Filters, full: boolean, limit: number): Promise<OrderListDb[]> {
@@ -151,7 +138,7 @@ export const toListRow = (row: FullDb): PosOrderListRow => ({
   bill_number: row.bill_number, paid_at: row.paid_at, shift_id: row.shift_id, received_by: row.received_by, received_by_name: row.received_by_name,
   payment_methods: row.payment_methods, rider_name: row.rider_name, delivery_area_id: row.delivery_area_id, area_name: row.area_name,
   area_name_ur: row.area_name_ur, subtotal: row.subtotal, cancelled_total: row.cancelled_total, discount_total: row.discount_total,
-  tax_amount: row.tax_amount, delivery_charge: row.delivery_charge, grand_total: row.grand_total, paid: row.paid, due: row.due,
+  tax_amount: row.tax_amount, delivery_charge: row.delivery_charge, paid: row.paid, due: row.due,
 });
 
 /** The footer of the filtered list: every matching order (not one page), the same rows and money as the list. */

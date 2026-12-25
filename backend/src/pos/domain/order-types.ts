@@ -61,8 +61,12 @@ export interface PosOrderRow {
   id: string; order_number: number; business_day_id: string; token_no: number | null; order_type: OrderType;
   table_name: string | null; customer_name: string | null; counter_name: string;
   kitchen_status: KitchenStatus; tickets_total: number; tickets_ready: number;
-  items_total: Money; created_at: string; ready_at: string | null; done_at: string | null;
-  /** POS-3 (pos-3-contract.md 11): the only payment field on the board row. */
+  /** The items after cancellations; before discount, tax and delivery charge. */
+  items_total: Money;
+  /** What the bill says (paid), the rider's amount (OUT unpaid), else what the bill would be now (= figures.bill_total). */
+  grand_total: Money;
+  created_at: string; ready_at: string | null; done_at: string | null;
+  /** POS-3 (pos-3-contract.md 11): the only payment state field on the board row. */
   payment_state: PaymentState;
   /** POS-4 (11.1): the rider of the order's hand-over (OUT or SETTLED), else null. */
   rider_id: string | null;
@@ -108,7 +112,7 @@ export interface PosOrderListRow extends PosOrderRow {
   /** Null without pos.rider.view (the rider_id stays, as on the board row). */
   rider_name: string | null;
   delivery_area_id: string | null; area_name: string | null; area_name_ur: string | null;
-  subtotal: Money; cancelled_total: Money; discount_total: Money; tax_amount: Money; delivery_charge: Money; grand_total: Money;
+  subtotal: Money; cancelled_total: Money; discount_total: Money; tax_amount: Money; delivery_charge: Money;
   paid: Money; due: Money;
 }
 
