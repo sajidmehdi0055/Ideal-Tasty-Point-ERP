@@ -6,8 +6,10 @@ import { defaultPermissions } from '../../../test/permissions';
 
 describe('firstAllowedPath (Identity 1B home screen)', () => {
   it('follows sidebar order: Item Master, Catalog Settings, Stock Locations, Stock Ledger, then Administration', () => {
-    expect(firstAllowedPath(defaultPermissions('OWNER'))).toBe('/items');
-    expect(firstAllowedPath(defaultPermissions('MANAGER'))).toBe('/items');
+    // DASH-1: Owner and Manager land on the dashboard, which is above every section.
+    expect(firstAllowedPath(defaultPermissions('OWNER'))).toBe('/dashboard');
+    expect(firstAllowedPath(defaultPermissions('MANAGER'))).toBe('/dashboard');
+    expect(firstAllowedPath(['item.view', 'brand.view'])).toBe('/items');
     expect(firstAllowedPath(['brand.view', 'stock.view'])).toBe('/catalog-settings');
     expect(firstAllowedPath(['location.view', 'stock.view'])).toBe('/stock/locations');
     expect(firstAllowedPath(['stock.view'])).toBe('/stock/ledger');
@@ -27,9 +29,10 @@ describe('firstAllowedPath (Identity 1B home screen)', () => {
     expect(firstAllowedPath(['item.create', 'stock.opening'])).toBeNull();
   });
 
-  it('the Cashier still lands on the Counter, the Accountant on Supplier balances (Mahir 4.4 contract 7)', () => {
+  it('the Cashier still lands on the Counter, the Accountant on the Dashboard (DASH-1); without it on Supplier balances', () => {
     expect(firstAllowedPath(defaultPermissions('CASHIER'), 'CASHIER')).toBe('/pos');
-    expect(firstAllowedPath(defaultPermissions('ACCOUNTANT'), 'ACCOUNTANT')).toBe('/supplier-balances');
+    expect(firstAllowedPath(defaultPermissions('ACCOUNTANT'), 'ACCOUNTANT')).toBe('/dashboard');
+    expect(firstAllowedPath(defaultPermissions('ACCOUNTANT').filter(code => code !== 'dashboard.supplier.view'), 'ACCOUNTANT')).toBe('/supplier-balances');
     // Someone with nothing but the payment form still reaches it.
     expect(firstAllowedPath(['supplier.payment.record'], 'STORE_KEEPER')).toBe('/supplier-payments');
   });

@@ -223,7 +223,7 @@ describe('Sidebar visibility by permission (Identity 1B)', () => {
     // Mahir 8.1 (PKQ-179): the sales reports are for whoever sees the day report.
     // Mahir 10.1 (PKQ-192 Q-7 a, Q-8 a): plus the five Accounting screens.
     expect(names('ACCOUNTANT')).toEqual([
-      'Supplier balances', 'Supplier payments', 'Price list', 'Purchases & Rates', 'Purchase bills', 'Purchase returns', 'Z-report', 'Registers', 'Din ka pack', 'Sale report', 'Bill wise', 'Item sale', 'Category aur department', 'Day report',
+      'Dashboard', 'Supplier balances', 'Supplier payments', 'Price list', 'Purchases & Rates', 'Purchase bills', 'Purchase returns', 'Z-report', 'Registers', 'Din ka pack', 'Sale report', 'Bill wise', 'Item sale', 'Category aur department', 'Day report',
       'Hath se entry', 'Khata (ledger)', 'Trial balance', 'Khaton ki list', 'Saal aur mahine',
     ]);
     expect(names('CASHIER')[0]).toBe('Supplier payments');

@@ -110,6 +110,12 @@ Record written with slice 10.1 from the boundary draft of [mahir-10.1-ledger-cor
 - Independent reviewer and approval evidence: per slice, two separate reviewers (QA and Security / Review): everything here is money.
 - Open decisions: Q-4, Q-5, Q-6, Q-9 to Q-11, Q-13 to Q-15, Q-17 of 10-accounting.md (later slices); the points of contract section 11.
 
+### Dashboard (composer, DASH-1, 2026-12-25, [dash-1-contract.md](../engineering/dash-1-contract.md) 4)
+
+- `backend/src/dashboard/` holds routes and composition only: it owns no table and contains **no SQL**.
+- It reads POS through `pos/application/dashboard-read-contract.ts` and Inventory through `inventory/application/dashboard-read-contract.ts`. Both take the composer's client (a `REPEATABLE READ READ ONLY` transaction; further connections use its exported snapshot through `platform/db/pg-lanes.ts`) and the caller's `AuthContext`; the branch always comes from it.
+- Read only. A figure is the existing report's or list's own figure; a new one belongs in the owning module's contract.
+
 ## Enforcement
 
 Every task names its module scope and exclusions. No opportunistic cross-module refactors or changes. Do not duplicate business rules across modules. Do not directly access or mutate another module's internals; use approved contracts. A missing or ambiguous boundary is a blocker, not permission to invent one. Escalate to the Manager and obtain an approved decision before dependent work resumes.

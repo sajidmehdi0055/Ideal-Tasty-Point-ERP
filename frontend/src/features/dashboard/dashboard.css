@@ -1,0 +1,13 @@
+/* DASH-1: the chart and stacked-bar colours of the approved design that the theme has no token for. */
+.dash {
+  --dash-previous: #8a94a6;
+  --dash-kitchen: #7f8df0;
+  --dash-ready: #3346d3;
+  --dash-rider: #1b2470;
+}
+:root[data-theme="dark"] .dash {
+  --dash-previous: #6b768a;
+  --dash-kitchen: #aab4ff;
+  --dash-ready: #6b7bf5;
+  --dash-rider: #3c4bb8;
+}

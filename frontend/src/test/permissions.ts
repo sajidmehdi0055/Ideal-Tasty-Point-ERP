@@ -103,6 +103,8 @@ export const REQUIRES: Record<PermissionCode, PermissionCode[]> = {
   // Mahir 4.4 Part B (docs/engineering/mahir-4.4b-price-list-contract.md 6).
   'supplier.price.view': ['purchase.view'],
   'supplier.price.manage': ['supplier.price.view'],
+  // DASH-1 (docs/engineering/dash-1-contract.md 6).
+  'dashboard.supplier.view': ['supplier.balance.view'],
   'pos.writeoff.alert': ['pos.rider.view'],
   'pos.refund.cash_alert': ['pos.order.view'],
   // Mahir 9.1 (docs/engineering/mahir-9.1-complaints-reviews-contract.md 4).
@@ -238,6 +240,8 @@ export const PERMISSION_CATALOG: CatalogEntry[] = [
   entry('Accounts', 'accounts.period.lock', 'Add the next financial year and lock a finished month'),
   entry('Accounts', 'accounts.entry.approve', 'Approve or reject accounting entries', true),
   entry('Accounts', 'accounts.period.reopen', 'Set up the accounts and reopen a locked month', true),
+  entry('Dashboard', 'dashboard.view', 'See the dashboard (sales, cash, riders, approvals)'),
+  entry('Dashboard', 'dashboard.supplier.view', 'See what is owed to suppliers on the dashboard'),
   entry('Administration', 'users.manage', 'Users, password resets, permissions', true),
   entry('Administration', 'data.import', 'Import master data and opening stock from CSV files', true),
 ];
@@ -245,7 +249,7 @@ export const PERMISSION_CATALOG: CatalogEntry[] = [
 export const ALL_CODES: PermissionCode[] = PERMISSION_CATALOG.map(item => item.code);
 export const GRANTABLE_CODES: PermissionCode[] = PERMISSION_CATALOG.filter(item => !item.owner_only).map(item => item.code);
 /** Mahir 10.1 (contract status block, PKQ-192): grantable codes the Manager does not start with (backend MANAGER_NOT_STARTING_CODES). */
-export const MANAGER_NOT_STARTING_CODES: readonly PermissionCode[] = ['accounts.ledger.view', 'accounts.chart.manage', 'accounts.period.lock'];
+export const MANAGER_NOT_STARTING_CODES: readonly PermissionCode[] = ['accounts.ledger.view', 'accounts.chart.manage', 'accounts.period.lock', 'dashboard.supplier.view'];
 export const MANAGER_CODES: PermissionCode[] = GRANTABLE_CODES.filter(code => !MANAGER_NOT_STARTING_CODES.includes(code));
 
 /** ADR-0019 D-02 Kitchen starting values (migrations 202612090020 + 202612090050), RCP-1 4.1 adds production.batch.view only (m-1). */
@@ -294,6 +298,8 @@ export const ACCOUNTANT_CODES: PermissionCode[] = [
   'supplier.price.view',
   // Mahir 10.1 (contract 7; PKQ-192 Q-7 a, Q-8 a).
   'accounts.entry.record', 'accounts.ledger.view',
+  // DASH-1 (contract 6).
+  'dashboard.supplier.view',
 ];
 
 /** POS-2 4.1 Department screen (STATION) starting values: only kds.* codes, ever (4.3). */

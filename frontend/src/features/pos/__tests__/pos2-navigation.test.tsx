@@ -33,7 +33,7 @@ describe('POS-2 navigation (contract 11.1)', () => {
     expect(posItems('KITCHEN', [...defaultPermissions('KITCHEN'), 'pos.order.view', 'kds.ticket.view'])).toEqual([]);
     expect(posItems('STATION')).toEqual([]);
     // Owners still land on the first Inventory screen.
-    expect(firstAllowedPath(defaultPermissions('OWNER'), 'OWNER')).toBe('/items');
+    expect(firstAllowedPath(defaultPermissions('OWNER'), 'OWNER')).toBe('/dashboard'); // DASH-1
   });
 
   it('roles and labels: Cashier and Department screen', () => {

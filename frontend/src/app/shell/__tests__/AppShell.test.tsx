@@ -46,7 +46,7 @@ describe('AppShell — mobile drawer (< 768px)', () => {
     expect(drawer()).not.toHaveAttribute('inert');
     expect(drawer()).toHaveAttribute('aria-modal', 'true');
     expect(content()).toHaveAttribute('inert');
-    expect(within(drawer()).getByRole('link', { name: /item master/i })).toHaveFocus();
+    expect(within(drawer()).getByRole('link', { name: /dashboard/i })).toHaveFocus(); // DASH-1: the first entry
     expect(screen.getByTestId('sidebar-scrim')).toBeInTheDocument();
   });
 
@@ -227,7 +227,7 @@ describe('AppShell — tablet / touch (≥ 768px, no hover)', () => {
     const peek = screen.getByRole('dialog', { name: 'Primary navigation' });
     expect(peek).toHaveAttribute('aria-modal', 'true');
     expect(content()).toHaveAttribute('inert');
-    expect(within(peek).getByRole('link', { name: /item master/i })).toHaveFocus();
+    expect(within(peek).getByRole('link', { name: /dashboard/i })).toHaveFocus();
 
     fireEvent.click(screen.getByTestId('sidebar-scrim'));
     expect(screen.queryByTestId('sidebar-peek')).not.toBeInTheDocument();

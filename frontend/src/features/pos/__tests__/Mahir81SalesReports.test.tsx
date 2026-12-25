@@ -217,6 +217,12 @@ describe('Registers', () => {
 });
 
 describe('Din ka pack', () => {
+  it('DASH-1: `?date=` (the dashboard\'s link) opens that day', async () => {
+    const stub = stubApi({ 'GET /api/pos/reports/pack': () => json(packReport()) });
+    renderWithAuth(<DayPackPage />, { role: 'OWNER', route: '/pos/reports/pack?date=2026-12-13' });
+    await waitFor(() => expect(stub.calls('GET', '/api/pos/reports/pack')[0]?.url.searchParams.get('date')).toBe('2026-12-13'));
+  });
+
   it('the design\'s figures; the previous day button; last year empty', async () => {
     const stub = stubApi({ 'GET /api/pos/reports/pack': () => json(packReport()) });
     renderWithAuth(<DayPackPage />, { role: 'OWNER' });

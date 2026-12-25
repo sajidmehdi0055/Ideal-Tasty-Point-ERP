@@ -225,9 +225,9 @@ function modeOf(auth: AuthContext, action: 'discount' | 'cancel' | 'refund'): 'D
   return hasPermission(auth, `pos.${action}.request`) ? 'REQUEST' : null;
 }
 
-/** POS-5 (6.3): PENDING requests of the kinds the caller may decide, not his own. */
-async function countDecidable(db: Db, auth: AuthContext): Promise<number> {
-  const kinds = APPROVAL_KINDS.filter(kind => hasPermission(auth, APPROVE_CODE[kind]));
+/** POS-5 (6.3): PENDING requests of the kinds the caller may decide, not his own (`only`: one kind, the dashboard's chips). */
+export async function countDecidable(db: Db, auth: AuthContext, only?: ApprovalKind): Promise<number> {
+  const kinds = APPROVAL_KINDS.filter(kind => (only === undefined || kind === only) && hasPermission(auth, APPROVE_CODE[kind]));
   if (kinds.length === 0) return 0;
   return (await db.query<{ n: number }>({
     name: 'pos5-start-pending-approvals',

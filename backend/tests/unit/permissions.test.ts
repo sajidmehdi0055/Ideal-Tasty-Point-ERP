@@ -53,6 +53,7 @@ const ADR_ORDER = [
   'pos.rider.writeoff', 'pos.writeoff.alert', 'pos.report.view',
   'kds.ticket.view', 'kds.ticket.ready',
   'accounts.entry.record', 'accounts.ledger.view', 'accounts.chart.manage', 'accounts.period.lock', 'accounts.entry.approve', 'accounts.period.reopen',
+  'dashboard.view', 'dashboard.supplier.view',
   'users.manage', 'data.import',
 ];
 /** Mahir 10.1 grantable codes (mahir-10.1-ledger-core-contract.md 7), in catalog order; the Manager starts with the first only (PKQ-192). */
@@ -83,28 +84,31 @@ const POS_CODES = ['menu.view', 'menu.manage', 'menu.price', 'menu.availability'
   'pos.day.manage', 'pos.day.close.override', ...BOOKING_CODES, ...POS3_CODES, ...FEEDBACK_CODES, ...POS5_APPROVAL_CODES, ...POS4_CODES.slice(1), 'pos.rider.writeoff',
   'pos.report.view', 'kds.ticket.view', 'kds.ticket.ready'];
 
+/** DASH-1 (PKQ-280): every grantable code but the dashboard's supplier figure. */
+const MANAGER_CODES = MANAGER_STARTING_CODES;
+
 describe('permission catalog (ADR-0015)', () => {
   it('lists every code once, in ADR order, with contiguous groups and labels', () => {
     expect(ALL_PERMISSION_CODES).toEqual(ADR_ORDER);
     expect(new Set(ALL_PERMISSION_CODES).size).toBe(ALL_PERMISSION_CODES.length);
     const groups = PERMISSION_CATALOG.map(d => d.group).filter((group, i, all) => i === 0 || all[i - 1] !== group);
-    expect(groups).toEqual(['Items', 'Catalog', 'Suppliers', 'Purchases', 'Purchase orders', 'Receiving', 'Purchase demands', 'Purchase returns', 'Supplier payments', 'Price list', 'Locations', 'Stock', 'Transfers', 'Kitchen demands', 'Stock count', 'Recipes', 'Production', 'Wastage', 'POS menu', 'POS setup', 'POS orders', 'Tables and bookings', 'POS payments', 'Customers and credit', 'Complaints and reviews', 'POS approvals', 'Riders and delivery', 'POS reports', 'Kitchen screens', 'Accounts', 'Administration']);
+    expect(groups).toEqual(['Items', 'Catalog', 'Suppliers', 'Purchases', 'Purchase orders', 'Receiving', 'Purchase demands', 'Purchase returns', 'Supplier payments', 'Price list', 'Locations', 'Stock', 'Transfers', 'Kitchen demands', 'Stock count', 'Recipes', 'Production', 'Wastage', 'POS menu', 'POS setup', 'POS orders', 'Tables and bookings', 'POS payments', 'Customers and credit', 'Complaints and reviews', 'POS approvals', 'Riders and delivery', 'POS reports', 'Kitchen screens', 'Accounts', 'Dashboard', 'Administration']);
     expect(PERMISSION_CATALOG.every(d => d.label.length > 0 && /^[a-z_]+(\.[a-z_]+)+$/.test(d.code))).toBe(true);
   });
 
   it('marks exactly the thirteen Owner-only codes (RCP-1: recipe.approve, PKQ-26; POS-5: the two alerts; Mahir 4.4: supplier approval and opening balance; Mahir 4.6: adjustment reasons; Mahir 4.7: count-difference reasons; Mahir 10.1: entry approval, set-up and reopening)', () => {
     expect([...OWNER_ONLY_CODES].sort()).toEqual(['accounts.entry.approve', 'accounts.period.reopen', 'count.reason.manage', 'data.import', 'location.deactivate', 'pos.refund.cash_alert', 'pos.writeoff.alert', 'recipe.approve',
       'stock.adjust.reason.manage', 'supplier.deactivate', 'supplier.opening.manage', 'supplier.payment.approve', 'users.manage']);
-    expect(GRANTABLE_CODES).toHaveLength(104);
+    expect(GRANTABLE_CODES).toHaveLength(106);
   });
 
   it('starting values: Owner all, Manager every grantable code but three of Accounts, Store Keeper its OQ-5 set, Kitchen its ADR-0019 D-02 set', () => {
     expect(defaultRolePermissions('OWNER')).toEqual(ALL_PERMISSION_CODES);
-    // Mahir 10.1 (contract status block, PKQ-192 Q-16 a): the Manager writes entries; ledger, chart and month lock start with the Owner only.
-    expect(defaultRolePermissions('MANAGER')).toEqual(GRANTABLE_CODES.filter(code => !ACCOUNTS_CODES.slice(1).includes(code)));
+    // Mahir 10.1 (contract status block, PKQ-192 Q-16 a): the Manager writes entries; ledger, chart and month lock start with the Owner only. DASH-1 (PKQ-280): nor the dashboard's supplier figure.
+    expect(defaultRolePermissions('MANAGER')).toEqual(GRANTABLE_CODES.filter(code => !ACCOUNTS_CODES.slice(1).includes(code) && code !== 'dashboard.supplier.view'));
     expect(defaultRolePermissions('MANAGER')).toEqual(MANAGER_STARTING_CODES);
     expect(defaultRolePermissions('MANAGER')).toContain('accounts.entry.record');
-    expect([...MANAGER_NOT_STARTING_CODES].sort()).toEqual(ACCOUNTS_CODES.slice(1).sort());
+    expect([...MANAGER_NOT_STARTING_CODES].sort()).toEqual([...ACCOUNTS_CODES.slice(1), 'dashboard.supplier.view'].sort());
     expect(defaultRolePermissions('STORE_KEEPER')).toEqual(['item.view', 'purchase.demand.view', 'purchase.demand.create', 'location.view', 'stock.adjust.request', 'transfer.view',
       'transfer.send', 'requisition.view', 'requisition.fulfil', 'count.view', 'count.enter', 'wastage.view', 'wastage.record']);
     expect(defaultRolePermissions('KITCHEN')).toEqual(['item.view', 'location.view', 'stock.adjust.request', 'transfer.view', 'transfer.receive', 'requisition.view',
@@ -118,7 +122,7 @@ describe('permission catalog (ADR-0015)', () => {
       'pos.rider.view', 'pos.delivery.handover', 'pos.rider.receive', 'pos.delivery.charge.edit']);
     // Mahir 4.4 (contract 6, PKQ-165): no item cost, stock, POS order, shift or customer code.
     expect(defaultRolePermissions('ACCOUNTANT')).toEqual(['item.view', 'uom.view', 'brand.view', 'pack_variant.view', 'supplier.view', 'purchase.view', 'receipt.view',
-      ...LEDGER_CODES, 'supplier.price.view', 'location.view', 'pos.report.view', 'accounts.entry.record', 'accounts.ledger.view']);
+      ...LEDGER_CODES, 'supplier.price.view', 'location.view', 'pos.report.view', 'accounts.entry.record', 'accounts.ledger.view', 'dashboard.supplier.view']);
     for (const role of ['STORE_KEEPER', 'KITCHEN', 'CASHIER', 'STATION']) expect(defaultRolePermissions(role).filter(code => code.startsWith('accounts.'))).toEqual([]);
     expect(defaultRolePermissions('STATION')).toEqual(['kds.ticket.view', 'kds.ticket.ready']);
     expect(defaultRolePermissions('STAFF')).toEqual([]);
@@ -180,7 +184,7 @@ describe('permission catalog (ADR-0015)', () => {
       '202612150010_pos_riders_delivery.sql', '202612160030_inventory_recipes_production.sql',
       '202612200010_pos_discounts_cancels_refunds.sql', '202612310040_inventory_prices_levels.sql', '202612310070_inventory_wastage.sql',
       '202612310370_inventory_purchase_demand_return.sql', '202612310390_inventory_supplier_ledger.sql',
-      '202612310400_inventory_supplier_price_list.sql', '202612310450_inventory_stock_adjustment.sql', '202612310500_accounts_ledger_core.sql', '202612310600_pos_complaints_reviews.sql', '202612310610_pos_halls_bookings.sql']);
+      '202612310400_inventory_supplier_price_list.sql', '202612310450_inventory_stock_adjustment.sql', '202612310500_accounts_ledger_core.sql', '202612310600_pos_complaints_reviews.sql', '202612310610_pos_halls_bookings.sql', '202612310650_identity_dashboard_permissions.sql']);
     expect(seeded.sort()).toEqual([...MANAGER_STARTING_CODES].sort());
     expect(seededFor('MANAGER', ['202612310500_accounts_ledger_core.sql'])).toEqual(['accounts.entry.record']);
     for (const role of ['CASHIER', 'STORE_KEEPER', 'KITCHEN', 'STATION']) expect(seededFor(role, ['202612310500_accounts_ledger_core.sql'])).toEqual([]);
@@ -188,7 +192,7 @@ describe('permission catalog (ADR-0015)', () => {
 
   it('Mahir 4.4 (contract 6): the Accountant seed equals ACCOUNTANT_STARTING_CODES, closed; never purchase.return, never an Owner-only code', () => {
     expect(seededFor('ACCOUNTANT', ['202612310390_inventory_supplier_ledger.sql', '202612310400_inventory_supplier_price_list.sql',
-      '202612310500_accounts_ledger_core.sql']).sort())
+      '202612310500_accounts_ledger_core.sql', '202612310650_identity_dashboard_permissions.sql']).sort())
       .toEqual([...ACCOUNTANT_STARTING_CODES].sort());
     expect(missingRequirements(ACCOUNTANT_STARTING_CODES)).toEqual([]);
     expect(effectivePermissions('ACCOUNTANT', ACCOUNTANT_STARTING_CODES, [{ code: 'purchase.return', effect: 'GRANT' },
@@ -444,7 +448,7 @@ describe('permission catalog (ADR-0015)', () => {
     expect(requiredBy('stock.adjust.reason.manage')).toEqual(['stock.view']);
     // Mahir 4.7 (mahir-4.7-closing-contract.md 6).
     expect(requiredBy('count.reason.manage')).toEqual(['count.view']);
-    expect(PERMISSION_CATALOG.filter(d => d.requires.length > 0)).toHaveLength(90);
+    expect(PERMISSION_CATALOG.filter(d => d.requires.length > 0)).toHaveLength(91);
     expect(missingRequirements(GRANTABLE_CODES)).toEqual([]);
     expect(closeUnderRequirements(GRANTABLE_CODES)).toEqual([...GRANTABLE_CODES]);
     expect(defaultRolePermissions('MANAGER')).toEqual(MANAGER_STARTING_CODES);
@@ -461,7 +465,7 @@ describe('permission catalog (ADR-0015)', () => {
     }
     // POS-1 codes need nothing from Inventory and stay.
     expect(effective).toEqual(['uom.view', 'uom.manage', 'brand.view', 'brand.manage', 'supplier.view', 'supplier.manage', ...LEDGER_CODES, 'location.view',
-      'location.manage', ...POS_CODES, ...ACCOUNTS_CODES]);
+      'location.manage', ...POS_CODES, ...ACCOUNTS_CODES, 'dashboard.view', 'dashboard.supplier.view']);
   });
 
   it('closure: GRANT receipt.create alone gives nothing; with its requirements it is effective', () => {
@@ -744,7 +748,7 @@ describe('Inventory enforcement', () => {
     // The accounts.* codes (Mahir 10.1) guard the /api/accounts routes (tests/unit/mahir-10.1-ledger-core.test.ts and its integration test).
     expect(new Set(INVENTORY_ROUTES.flatMap(r => r.code)))
       .toEqual(new Set([...GRANTABLE_CODES.filter(code => code !== 'transfer.receive_excess' && code !== 'stock.level.alert'
-        && !POS_CODES.includes(code) && !ACCOUNTS_CODES.includes(code)), 'recipe.approve', 'supplier.payment.approve', 'supplier.opening.manage', 'stock.adjust.reason.manage', 'pos.setup',
+        && !POS_CODES.includes(code) && !ACCOUNTS_CODES.includes(code) && !code.startsWith('dashboard.')), 'recipe.approve', 'supplier.payment.approve', 'supplier.opening.manage', 'stock.adjust.reason.manage', 'pos.setup',
         'count.reason.manage']));
   });
 
@@ -836,7 +840,7 @@ describe('GET /api/permissions and PUT /api/permissions/roles/:role', () => {
     expect(body.catalog.find((d: { code: string }) => d.code === 'receipt.create').requires).toEqual(['receipt.view', 'po.view']);
     expect(body.catalog.find((d: { code: string }) => d.code === 'users.manage').owner_only).toBe(true);
     expect(body.roles).toEqual({
-      OWNER: ADR_ORDER, MANAGER: [...GRANTABLE_CODES], STORE_KEEPER: [], KITCHEN: [...KITCHEN_STARTING_CODES],
+      OWNER: ADR_ORDER, MANAGER: [...MANAGER_CODES], STORE_KEEPER: [], KITCHEN: [...KITCHEN_STARTING_CODES],
       CASHIER: [...CASHIER_STARTING_CODES], ACCOUNTANT: defaultRolePermissions('ACCOUNTANT'), STATION: [...STATION_STARTING_CODES],
     });
   });
@@ -888,7 +892,7 @@ describe('GET /api/permissions and PUT /api/permissions/roles/:role', () => {
     const ctx = await setup();
     const owner = await ctx.tokenFor('owner.one');
     const before = ctx.repository.audit.length;
-    const response = await ctx.app.inject({ method: 'PUT', url: '/api/permissions/roles/MANAGER', headers: owner, payload: { permissions: [...GRANTABLE_CODES].reverse() } });
+    const response = await ctx.app.inject({ method: 'PUT', url: '/api/permissions/roles/MANAGER', headers: owner, payload: { permissions: [...MANAGER_CODES].reverse() } });
     expect(response.statusCode).toBe(200);
     expect(ctx.repository.audit.length).toBe(before);
   });
@@ -917,25 +921,25 @@ describe('GET /api/permissions and PUT /api/permissions/roles/:role', () => {
       error: 'PERMISSION_REQUIRES', message: expect.any(String),
       missing: [{ code: 'receipt.view', requires: ['supplier.view', 'location.view', 'pack_variant.view'] }, { code: 'receipt.create', requires: ['po.view'] }],
     });
-    const manager = await ctx.app.inject({ method: 'PUT', url: '/api/permissions/roles/MANAGER', headers: owner, payload: { permissions: GRANTABLE_CODES.filter(c => c !== 'item.view') } });
+    const manager = await ctx.app.inject({ method: 'PUT', url: '/api/permissions/roles/MANAGER', headers: owner, payload: { permissions: MANAGER_CODES.filter(c => c !== 'item.view') } });
     expect(manager.statusCode).toBe(400);
     expect(manager.json().missing.map((m: { code: string }) => m.code)).toEqual(expect.arrayContaining(['item.create', 'item.edit', 'stock.view', 'pack_variant.view']));
-    expect(ctx.repository.rolePermissions.MANAGER.size).toBe(GRANTABLE_CODES.length);
+    expect(ctx.repository.rolePermissions.MANAGER.size).toBe(MANAGER_CODES.length);
     expect(ctx.repository.audit.some(e => e.event_type === 'PERMISSIONS_CHANGED')).toBe(false);
   });
 
   it('drops stored codes no longer in the catalog when a role is saved, and names them in the audit row', async () => {
     const ctx = await setup();
     const owner = await ctx.tokenFor('owner.one');
-    ctx.repository.rolePermissions = { ...ctx.repository.rolePermissions, MANAGER: new Set([...GRANTABLE_CODES, 'item.retired', 'old.code']) };
-    const response = await ctx.app.inject({ method: 'PUT', url: '/api/permissions/roles/MANAGER', headers: owner, payload: { permissions: [...GRANTABLE_CODES] } });
+    ctx.repository.rolePermissions = { ...ctx.repository.rolePermissions, MANAGER: new Set([...MANAGER_CODES, 'item.retired', 'old.code']) };
+    const response = await ctx.app.inject({ method: 'PUT', url: '/api/permissions/roles/MANAGER', headers: owner, payload: { permissions: [...MANAGER_CODES] } });
     expect(response.statusCode).toBe(200);
-    expect([...ctx.repository.rolePermissions.MANAGER].sort()).toEqual([...GRANTABLE_CODES].sort());
+    expect([...ctx.repository.rolePermissions.MANAGER].sort()).toEqual([...MANAGER_CODES].sort());
     expect(ctx.repository.audit.filter(e => e.event_type === 'PERMISSIONS_CHANGED').map(e => e.details)).toEqual([
       { scope: 'ROLE', role: 'MANAGER', added: [], removed: [], removed_unknown: ['item.retired', 'old.code'] },
     ]);
     // Saved again: nothing left to change, no audit row.
-    await ctx.app.inject({ method: 'PUT', url: '/api/permissions/roles/MANAGER', headers: owner, payload: { permissions: [...GRANTABLE_CODES] } });
+    await ctx.app.inject({ method: 'PUT', url: '/api/permissions/roles/MANAGER', headers: owner, payload: { permissions: [...MANAGER_CODES] } });
     expect(ctx.repository.audit.filter(e => e.event_type === 'PERMISSIONS_CHANGED')).toHaveLength(1);
   });
 
@@ -963,9 +967,9 @@ describe('GET/PUT /api/users/:id/permissions', () => {
     });
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual({
-      user_id: ctx.manager.id, role: 'MANAGER', custom_role: null, role_permissions: [...GRANTABLE_CODES],
+      user_id: ctx.manager.id, role: 'MANAGER', custom_role: null, role_permissions: [...MANAGER_CODES],
       overrides: [{ code: 'item.view', effect: 'DENY' }, { code: 'stock.view', effect: 'DENY' }],
-      effective: closeUnderRequirements(GRANTABLE_CODES.filter(code => code !== 'item.view' && code !== 'stock.view')),
+      effective: closeUnderRequirements(MANAGER_CODES.filter(code => code !== 'item.view' && code !== 'stock.view')),
     });
     expect((await ctx.app.inject({ method: 'GET', url: '/api/inventory/items', headers: manager })).statusCode).toBe(403);
     expect((await ctx.app.inject({ method: 'GET', url: '/api/inventory/suppliers', headers: manager })).statusCode).toBe(200);

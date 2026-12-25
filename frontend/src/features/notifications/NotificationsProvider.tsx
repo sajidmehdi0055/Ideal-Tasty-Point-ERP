@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { apiClient } from '../../lib/api-client';
 import { BASE_LIVE_TOPICS, type LiveType } from '../../lib/live';
+import { announceNewNotification } from './new-notification';
 import { listNotifications, markNotificationsDelivered, markNotificationsRead } from './api';
 import { NotificationToasts } from './NotificationToasts';
 import { startNotificationStream, refreshAndResume, type StreamController, type StreamStatus } from './stream';
@@ -186,6 +187,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     apply([n]);
     const isNew = !previous && n.read_at === null && n.resolved_at === null;
     if (isNew) {
+      announceNewNotification(); // DASH-1: the dashboard reads its figures again.
       setToasts(current => [...current.filter(id => id !== n.id), n.id]);
       if (n.kind === 'INFO') setTimeout(() => setToasts(current => current.filter(id => id !== n.id)), INFO_TOAST_MS);
     }

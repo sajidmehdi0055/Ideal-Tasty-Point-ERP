@@ -272,6 +272,20 @@ PKQ-22 to PKQ-25 were answered on 2026-12-10, PKQ-05 to PKQ-08, PKQ-12, PKQ-13, 
 - **PKQ-64** (POS-7, plan R-139 c) — Question: "Kitchen ko baad mein" (mukarrar waqt par) wale order ki payment abhi ho ya baad mein? Recommendation: dono ho sakte hain, bilkul aam order ki tarah: takeaway par Pay & Send ya baad mein, delivery mein rider se, dine-in aakhir mein.
 - **PKQ-65** (UX-1, plan R-123) — Question: Bara button (L) 1366×768 wali screen par jagah kam kar deta hai (cart mein kam lines nazar aati hain). Kya karen? Recommendation: L size sirf 1600 px ya zyada chauri screen par mile; choti screen par S / M, aur total wala hissa chhota (compact) taake cart ki lines zyada nazar aayen.
 
+**Owner answers 2026-12-25, DASH-1 owner dashboard** (chat "7"; asked in Roman Urdu with the design https://claude.ai/artifact/XGzVdNkt3kPHPTVcWVDUCA, pictures in docs/design/dash-1/; option (a) was the recommendation in each. Closing question: "Kya yeh naya design aur paanchon "a" jawab manzoor hain, taake main DASH-1 dashboard ka code shuru karun?" His whole reply, 00:28 PKT: "ok strat kro baqi bad ma ui ko aor behtar bna len gy")
+
+| ID | Question and picked option | Date | Effect |
+|---|---|---|---|
+| PKQ-280 | Who besides the Owner sees the dashboard? (a) The Manager too, without cost, profit or supplier balances | 2026-12-25 | CONFIRMED. A new permission to view the dashboard; no other change to what anyone may do |
+| PKQ-281 | Show low stock now? (a) Yes, for items that have a minimum level set, beside minus stock | 2026-12-25 | CONFIRMED. No new threshold |
+| PKQ-282 | Order and comparison: (a) as designed: waiting work on top, then today's sales, compared with the same weekday last week up to the same time | 2026-12-25 | CONFIRMED |
+| PKQ-283 | Alerts and food cost: (a) only the alerts in the design now; food cost later, Owner only | 2026-12-25 | CONFIRMED. Food cost is not in DASH-1 |
+| PKQ-284 | Who sees supplier balance and waiting supplier payments on the dashboard? (a) The Owner and the Accountant; the Accountant sees only that part | 2026-12-25 | CONFIRMED |
+
+DASH-1 follow-up to PKQ-283 (no own number, block 280-284 is used): should waiting Kitchen demand, Stock count and Blacklist requests, not in the picture, also show as approval chips? OPEN. DEFAULT (Master, PKQ-103): yes, each only while one is waiting.
+
+The design is approved for building; the owner wants to improve the look further later (same reply). DEFAULT (Master): build the approved design now; later UI changes are their own step.
+
 ## Answered
 
 **Answered 2026-12-13 / 14, PUR-2** (question cards in the project chat, put by the member Anas on the owner's behalf and recorded as the owner's answers, as earlier ones; PKQ-15, PKQ-16 at about 21:16 UTC 2026-12-13 = 02:16 Asia/Karachi 2026-12-14; PKQ-83 at 08:36 UTC = 13:36 Asia/Karachi 2026-12-14). Exact words; only the card text is CONFIRMED, everything else DEFAULT (Master). Effects: plan B.9 R-104, R-104a, R-105, B.10 ("Answered 2026-12-13 / 14, PUR-2"); [pur-2-contract.md](pur-2-contract.md) revision 2.

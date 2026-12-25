@@ -131,6 +131,8 @@ describe('Users → Permissions', () => {
       'Wastage',
       // Mahir 10.1.
       'Accounts',
+      // DASH-1.
+      'Dashboard',
     ]);
 
     // Blocked on top of the role: role ✓, Block chosen, result –.

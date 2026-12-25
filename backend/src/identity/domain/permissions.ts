@@ -44,6 +44,7 @@ const REQUIRES: Readonly<Record<string, readonly string[]>> = {
   'supplier.payment.clear': ['supplier.payment.view'],
   'supplier.payment.reverse': ['supplier.payment.view'],
   'supplier.balance.total': ['supplier.payment.record'],
+  'dashboard.supplier.view': ['supplier.balance.view'],
   // Mahir 4.4 Part B (mahir-4.4b-price-list-contract.md 6).
   'supplier.price.view': ['purchase.view'],
   'supplier.price.manage': ['supplier.price.view'],
@@ -263,6 +264,9 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = Object.freeze
   p('Accounts', 'accounts.period.lock', 'Add the next financial year and lock a finished month'),
   p('Accounts', 'accounts.entry.approve', 'Approve or reject accounting entries', true),
   p('Accounts', 'accounts.period.reopen', 'Set up the accounts and reopen a locked month', true),
+  // DASH-1 (docs/engineering/dash-1-contract.md 6; PKQ-280, PKQ-284): each part also needs the person's own view permission.
+  p('Dashboard', 'dashboard.view', 'See the dashboard (sales, cash, riders, approvals)'),
+  p('Dashboard', 'dashboard.supplier.view', 'See what is owed to suppliers on the dashboard'),
   p('Administration', 'users.manage', 'Users, password resets, permissions', true),
   p('Administration', 'data.import', 'Import master data and opening stock from CSV files', true),
 ].map(definition => Object.freeze({ ...definition, requires: Object.freeze([...definition.requires]) })));
@@ -290,7 +294,7 @@ export function isOwnerManagerOnly(code: string): boolean {
  * Mahir 10.1 (contract status block and 7; PKQ-192, Q-16 a): grantable codes the Manager does not start with. The Owner
  * may tick them for a role or a person. Seeded by no migration for MANAGER (202612310500 seeds only accounts.entry.record).
  */
-export const MANAGER_NOT_STARTING_CODES: ReadonlySet<string> = new Set(['accounts.ledger.view', 'accounts.chart.manage', 'accounts.period.lock']);
+export const MANAGER_NOT_STARTING_CODES: ReadonlySet<string> = new Set(['accounts.ledger.view', 'accounts.chart.manage', 'accounts.period.lock', 'dashboard.supplier.view']);
 /** Manager starting permissions: every grantable code except MANAGER_NOT_STARTING_CODES. */
 export const MANAGER_STARTING_CODES: readonly string[] = Object.freeze(GRANTABLE_CODES.filter(code => !MANAGER_NOT_STARTING_CODES.has(code)));
 
@@ -433,6 +437,8 @@ export const ACCOUNTANT_STARTING_CODES: readonly string[] = Object.freeze([
   'supplier.price.view',
   // Mahir 10.1 (contract 7, PKQ-192 Q-7 a, Q-8 a; seeded by 202612310500).
   'accounts.entry.record', 'accounts.ledger.view',
+  // DASH-1 (contract 6, PKQ-284; seeded by 202612310650).
+  'dashboard.supplier.view',
 ]);
 
 /** Department screen starting permissions (ADR-0023 D-01; seeded by 202612130010): the two kds.* codes. */
@@ -452,6 +458,7 @@ export function isStationCode(code: string): boolean {
  */
 export function defaultRolePermissions(role: string): readonly string[] {
   if (role === 'OWNER') return ALL_PERMISSION_CODES;
+  // Mahir 10.1 and DASH-1 (PKQ-280: the Manager does not start with the supplier figure): MANAGER_NOT_STARTING_CODES.
   if (role === 'MANAGER') return closeUnderRequirements(MANAGER_STARTING_CODES);
   if (role === 'KITCHEN') return closeUnderRequirements(KITCHEN_STARTING_CODES);
   if (role === 'STORE_KEEPER') return closeUnderRequirements(STORE_KEEPER_STARTING_CODES);

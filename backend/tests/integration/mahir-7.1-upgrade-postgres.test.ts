@@ -19,8 +19,8 @@ const connectionString = process.env.TEST_DATABASE_URL!;
 if (!connectionString) throw new Error('TEST_DATABASE_URL is required for real PostgreSQL integration tests');
 const MIGRATION = '202612310410_identity_custom_roles';
 const EARLIER = readdirSync(resolve('migrations')).filter(name => name.endsWith('.sql') && name < MIGRATION).sort();
-/** Codes that later migrations add to the built-in roles (Mahir 9.1, 9.2; Mahir 10.1: accounts.*): not part of what 7.1 must keep. */
-const LATER_CODES = new Set(['complaint.view', 'complaint.manage', 'review.view', 'review.manage', 'booking.view', 'booking.manage']);
+/** Codes that later migrations add to the built-in roles (Mahir 9.1, 9.2; DASH-1; Mahir 10.1: accounts.*): not part of what 7.1 must keep. */
+const LATER_CODES = new Set(['complaint.view', 'complaint.manage', 'review.view', 'review.manage', 'booking.view', 'booking.manage', 'dashboard.view', 'dashboard.supplier.view']);
 const isLater = (code: string) => code.startsWith('accounts.') || LATER_CODES.has(code);
 const ROLES: Role[] = ['OWNER', 'MANAGER', 'STORE_KEEPER', 'KITCHEN', 'CASHIER', 'ACCOUNTANT', 'STATION', 'PURCHASER'];
 
