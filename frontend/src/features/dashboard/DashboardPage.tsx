@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { navSectionsFor } from '../../app/shell/nav-items';
 import { ErrorState, LoadingState, NoAccessState } from '../../design-system/components';
 import { useCurrentUser } from '../../lib/auth';
+import { useCopyAge } from '../../lib/copy-status';
 import { Alerts } from './Alerts';
 import type { Dashboard } from './api';
 import './dashboard.css';
@@ -28,6 +29,8 @@ function useMinuteClock(): number {
 }
 
 function DateLine({ data, failed }: { data: Dashboard; failed: boolean }) {
+  // On the VPS's copy (ADR-0028) the bar above says how old the figures are; "Live" here would contradict it.
+  const onCopy = useCopyAge() !== null;
   return (
     <div className="flex flex-wrap items-end justify-between gap-2">
       <div>
@@ -43,16 +46,18 @@ function DateLine({ data, failed }: { data: Dashboard; failed: boolean }) {
           )}
         </p>
       </div>
-      <p className="m-0 flex items-center gap-2.5">
-        <span role="status" className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11.5px] font-semibold ${failed ? 'bg-warning-50 text-warning-700' : 'bg-success-50 text-success-700'}`}>
-          <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />
-          {failed ? 'Rabta nahi' : 'Live'}
-        </span>
-        <span className={MUTED}>
-          {time(data.server_time)}
-          <span className="max-md:hidden"> tak</span>
-        </span>
-      </p>
+      {onCopy ? null : (
+        <p className="m-0 flex items-center gap-2.5">
+          <span role="status" className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11.5px] font-semibold ${failed ? 'bg-warning-50 text-warning-700' : 'bg-success-50 text-success-700'}`}>
+            <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />
+            {failed ? 'Rabta nahi' : 'Live'}
+          </span>
+          <span className={MUTED}>
+            {time(data.server_time)}
+            <span className="max-md:hidden"> tak</span>
+          </span>
+        </p>
+      )}
     </div>
   );
 }

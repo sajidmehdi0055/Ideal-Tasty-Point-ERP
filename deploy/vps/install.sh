@@ -116,6 +116,7 @@ if [[ ! -f "$ETC/secrets" ]]; then
 fi
 . "$ETC/secrets"
 if [[ -f "$ETC/config" ]]; then
+  [[ "$(. "$ETC/config"; echo "${MODE:-}")" != copy ]] || fail "this server is the live copy of the restaurant; use itp-erp"
   old="$(. "$ETC/config"; echo "$DATABASE")"
   [[ "$old" == "$DATABASE" ]] || fail "this server is installed with database $old, not $DATABASE"
 fi

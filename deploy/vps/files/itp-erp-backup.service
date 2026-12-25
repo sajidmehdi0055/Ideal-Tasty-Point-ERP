@@ -1,7 +1,7 @@
 [Unit]
-Description=ITP ERP: nightly backup
+Description=ITP ERP: nightly backup, and the check of the live copy
 After=postgresql.service
 
 [Service]
 Type=oneshot
-ExecStart=/opt/itp-erp/bin/itp-erp backup
+ExecStart=/opt/itp-erp/bin/itp-erp nightly

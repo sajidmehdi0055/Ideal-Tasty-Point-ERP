@@ -17,13 +17,16 @@ Builds on: ADR-0020 D-02 (local + hosted server), ADR-0021 (speed), ADR-0022 (lo
 
 - PostgreSQL logical replication, restaurant to VPS. Not a physical standby: Windows to Linux.
 - Migrations insert rows themselves, so they are **never run on a live copy**. A new or rebuilt copy: empty schema from the same migrations, their rows emptied, then a full copy. After every release: restaurant first, then a fresh full copy on the VPS; the old copy stays visible until the counts agree.
-- Every table is declared either "copied" or "of this server only" (sessions, push deliveries, live cursors). A check fails for a table that is in neither list. This binds every module that adds a table.
+- **Every table is copied** (`FOR TABLES IN SCHEMA`), so a module that adds a table has nothing to do and the copy is a complete source for a restore. *(Replaces the first draft's two lists of tables.)* What the VPS writes itself (its sign-ins and their log, phones for its alarm, wrong-password locks) is in a schema of its own, `itp_local`, that stands in front of the copied tables of the same name.
+- The app on the copy uses a database login that can read and not write; the API also refuses every change (503 `COPY_READ_ONLY`). Both are tested.
+- Only the Owner can sign in on the copy (setting `COPY_SIGN_IN_ROLES`; Manager and Accountant can be added when the owner says so). A password change, a reset, switching a user off, or "sign out everywhere" at the restaurant ends the login on the VPS too.
+- The age of the copy is measured by the VPS's own clock from the arrival of a heartbeat (every 10 seconds). A wrong clock in the restaurant is reported, and cannot make an old copy look fresh.
 - Sequences are not copied. A restore from the VPS copy sets them, and moves document numbers forward by an owner-only, audited step (today's counter guard refuses a jump).
 - Times: `timestamptz`, stamped by the restaurant server; shown in Asia/Karachi.
 
 ## D-03 Notifications
 
-The restaurant server sends each phone push itself when it has internet (one sender per notification, notifications design 7.4). The VPS only raises the alarm that the restaurant server is missing.
+The restaurant server sends each phone push itself when it has internet (one sender per notification, notifications design 7.4). The VPS only raises the alarm that the restaurant server is missing (after 10 minutes, once; and once when it is back), to phones that turned notifications on at the VPS.
 
 ## D-04 The VPS
 

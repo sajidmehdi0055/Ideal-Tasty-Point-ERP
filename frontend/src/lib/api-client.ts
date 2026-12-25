@@ -1,4 +1,5 @@
 import type { LoginResult } from './auth-types';
+import { COPY_AGE_HEADER, noteCopyAge } from './copy-status';
 
 export class ApiError extends Error {
   constructor(
@@ -177,6 +178,8 @@ async function send<T>(path: string, init: RequestInit, allowRefresh: boolean): 
   } catch {
     throw new ApiError(0, 'NETWORK_ERROR', SERVER_UNREACHABLE_MESSAGE);
   }
+  // Only the VPS's copy sends it (ADR-0028); some test doubles have no headers at all.
+  noteCopyAge((response.headers as Headers | undefined)?.get(COPY_AGE_HEADER));
 
   if (response.status === 204) return { data: undefined as T, headers: response.headers, status: 204 };
   // A conditional GET (If-None-Match, lib/master-data.ts) whose copy is still current: no body.

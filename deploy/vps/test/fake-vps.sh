@@ -33,6 +33,7 @@ sed -i '1i if (process.env.PORT) { console.error("broken on purpose"); process.e
 git checkout -q -b badsql "$V2"; migration 209901030001_fake_bad 'CREATE TABLE fake_bad (id int); SELECT 1/0;'; V_SQL="$(save badsql)"
 git checkout -q -b badbuild "$V2"; echo 'const x: number = "no";' >> backend/src/errors.ts; V_BUILD="$(save badbuild)"
 git checkout -q main; echo >> README.md; V3="$(save small)"; git tag release-20990101-2
+migration 209901040001_fake_copy 'CREATE TABLE copy_new (id int PRIMARY KEY);'; V4="$(save copy)"
 cd /; git clone -q --bare "$WORK/src" "$WORK/src.git"
 
 echo "== the fake VPS"
@@ -126,6 +127,50 @@ on 'itp-erp rollback' || fail rollback
 is 'one step back' "$(version):$(health)" "${V2:0:12}:{\"status\":\"ok\"}"
 on "itp-erp deploy release-20990101-2 >/dev/null"
 refused 'SSH without a password: not without a key' 'echo YES | itp-erp secure-ssh on' 'lock yourself out'
+
+echo "== the live copy: a second database server plays the restaurant"
+on "set -e; pg_createcluster 17 shop --port 5433 -e UTF8 --locale C.UTF-8 >/dev/null
+  printf \"wal_level = logical\npassword_encryption = 'scram-sha-256'\n\" >> /etc/postgresql/17/shop/postgresql.conf; systemctl start postgresql@17-shop; sleep 2
+  sudo -u postgres psql -Xq -p 5433 -c 'CREATE ROLE itp_owner' -c \"CREATE ROLE itp_sync LOGIN REPLICATION PASSWORD 'shop-password-1'\" -c 'GRANT pg_read_all_data TO itp_sync' -c 'CREATE DATABASE erp_local'
+  sudo -u postgres pg_dump -Fc $DB | sudo -u postgres pg_restore -p 5433 -d erp_local --no-acl
+  sudo -u postgres psql -Xq -p 5433 -d erp_local -v publication=itp_copy -v schema_name=public -f - < /opt/itp-erp/current/backend/scripts/sync/source.sql" || fail 'the restaurant stand-in'
+shop() { on "sudo -u postgres psql -XqAt -p 5433 -d erp_local -c \"$1\""; }
+beat() { shop 'INSERT INTO sync_heartbeat VALUES (1, clock_timestamp()) ON CONFLICT (id) DO UPDATE SET written_at = EXCLUDED.written_at'; }
+copy_db() { on '. /etc/itp-erp/config; echo $DATABASE'; }
+answers="printf 'localhost\n5433\n\n\nshop-password-1\n' | itp-erp copy start"
+on "${answers/shop-password-1/wrong-password}" >/dev/null 2>&1 && fail 'a wrong password was accepted' || is 'wrong password: everything runs as before' "$(health):$(copy_db)" "{\"status\":\"ok\"}:$DB"
+on "$answers" || fail 'copy start'
+C="$(copy_db)"; beat; sleep 1
+is 'the copy runs' "$(health):$(shop 'SELECT count(*) FROM pos_customer' | grep -c .)" '{"status":"ok"}:1'
+shop "UPDATE item_master SET item_name = 'Changed at the restaurant' WHERE id = (SELECT id FROM item_master ORDER BY id LIMIT 1)"; sleep 1
+is 'a change arrives' "$(db "SELECT count(*) FROM item_master WHERE item_name = 'Changed at the restaurant'" "$C")" 1
+is 'the app login of the copy cannot write' "$(on '. /etc/itp-erp/secrets; PGPASSWORD=$COPY_PW psql -XqAt -h localhost -U itp_copy -d '"$C"' -c "UPDATE item_master SET active = false" 2>&1 | grep -c "permission denied"')" 1
+code="$(on "curl -ks -o /dev/null -w '%{http_code}' --resolve $DOMAIN:443:127.0.0.1 https://$DOMAIN/api/auth/login -H 'content-type: application/json' -d '{\"username\":\"malik\",\"password\":\"$PW\"}'")"; is 'the Owner signs in on the copy' "$code" 200
+code="$(on "curl -ks -w '%{http_code}' --resolve $DOMAIN:443:127.0.0.1 https://$DOMAIN/api/users -X POST -H 'content-type: application/json' -d '{}'")"; [[ "$code" == *COPY_READ_ONLY*503 ]] && pass 'a change is refused' || fail "a change is refused: $code"
+is 'status: live' "$(on 'itp-erp status' 2>/dev/null | grep -c '^OK    Copy       live')" 1
+on 'itp-erp nightly' >/dev/null && pass 'nightly backup and comparison' || fail nightly
+echo "== the restaurant goes away and comes back"
+on 'systemctl stop postgresql@17-shop'
+is 'the copy still answers' "$(health)" '{"status":"ok"}'
+db "UPDATE itp_local.sync_state SET received_at = clock_timestamp() - interval '12 minutes'" "$C"
+is 'status says since when' "$(on 'itp-erp status' 2>/dev/null | grep -c 'FAIL  Copy       the restaurant server was last here 12 minutes ago')" 1
+on 'itp-erp copy rebuild' >/dev/null 2>&1 && fail 'rebuild without the restaurant' || is 'no new copy without the restaurant; the old one stays' "$(copy_db):$(health)" "$C:{\"status\":\"ok\"}"
+on 'systemctl start postgresql@17-shop'; sleep 2
+shop "INSERT INTO uom_master (id, name, unit_type) SELECT gen_random_uuid(), 'after' || g, 'COUNT' FROM generate_series(1, 500) g"; beat
+for _ in $(seq 30); do [[ "$(db "SELECT count(*) FROM uom_master WHERE name LIKE 'after%'" "$C")" == 500 ]] && break; sleep 1; done
+is 'everything missed arrives by itself' "$(db "SELECT count(*) FROM uom_master WHERE name LIKE 'after%'" "$C")" 500
+db "SET session_replication_role = replica; DELETE FROM uom_master WHERE name = 'after7'" "$C"
+refused 'a missing row is found' 'itp-erp copy check' 'uom_master'
+on 'itp-erp copy rebuild' >/dev/null || fail 'copy rebuild'; beat; sleep 1
+is 'a new copy repairs it; the old one is gone at both ends' "$(on 'itp-erp copy check' | grep -c 'CHECK OK'):$(shop 'SELECT count(*) FROM pg_replication_slots'):$(on "sudo -u postgres psql -XqAt -c \"SELECT count(*) FROM pg_database WHERE datname LIKE 'erp_copy_%'\"")" '1:1:1'
+echo "== a release that changes the database, on the copy"
+refused 'the restaurant goes first' "itp-erp deploy $V4" 'Update the restaurant first'
+shop 'CREATE TABLE copy_new (id int PRIMARY KEY); INSERT INTO copy_new VALUES (7)' ; shop "INSERT INTO pgmigrations (name, run_on) VALUES ('209901040001_fake_copy', now())"
+on "itp-erp deploy $V4" || fail 'deploy on the copy'
+is 'program and copy changed together' "$(version):$(db 'SELECT id FROM copy_new' "$(copy_db)"):$(health)" "${V4:0:12}:7:{\"status\":\"ok\"}"
+
+echo "== status"
+beat; sleep 1
 on 'cp /var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt /usr/local/share/ca-certificates/fake-vps.crt && update-ca-certificates' >/dev/null 2>&1
 status="$(on 'itp-erp status' || true)"; echo "$status"
 [[ "$status" == *'STATUS OK'* ]] && pass 'status says OK' || fail 'status'

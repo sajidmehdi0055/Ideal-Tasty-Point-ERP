@@ -1,6 +1,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { noteCopyAge, resetCopyAge } from '../../../lib/copy-status';
 import { dispatchLiveData } from '../../../lib/live';
 import { renderWithAuth } from '../../../test/auth';
 import { json, stubApi } from '../../catalog-settings/__tests__/fetch-routes';
@@ -95,6 +96,15 @@ afterEach(() => {
 });
 
 describe('DASH-1 dashboard screen', () => {
+  it("does not call itself Live on the VPS's copy: the bar above says how old the figures are (ADR-0028)", async () => {
+    open();
+    const page = await screen.findByTestId('dashboard');
+    expect(within(page).getByText('Live')).toBeInTheDocument();
+    act(() => noteCopyAge('720'));
+    expect(within(page).queryByText('Live')).not.toBeInTheDocument();
+    act(() => resetCopyAge());
+  });
+
   it('shows every part the server sent, with the design texts', async () => {
     open();
     const page = await screen.findByTestId('dashboard');

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent, type ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
 import { SidebarPanel, SidebarRail } from './Sidebar';
+import { CopyBar } from './CopyBar';
 import { Header, HeaderSlotContext } from './Header';
 import { useCollapsedGroups, useSidebarPinned } from './sidebar-prefs';
 import { useMediaQuery } from '../../lib/use-media-query';
@@ -297,6 +298,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       {/* Inert while a modal overlay is open, so Tab/Shift+Tab can't reach it. */}
       <div className="flex min-h-screen min-w-0 flex-1 flex-col" inert={contentInert} data-testid="shell-content">
+        <CopyBar />
         <Header showMenuButton={!isWide} onOpenNav={() => setDrawerOpen(true)} triggerRef={navTriggerRef} slotRef={setHeaderSlot} />
         {/* Page gutter: 16px on phones, 28px (--itp-gutter) from tablet up. */}
         <main className="flex-1 p-4 md:p-gutter">

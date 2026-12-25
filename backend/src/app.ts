@@ -1,3 +1,5 @@
+import type { CopyState } from './platform/sync/copy-state.js';
+import { registerCopyGuard, registerCopyStatus } from './platform/sync/copy-routes.js';
 import Fastify from 'fastify';
 import { ZodError } from 'zod';
 import { rememberContexts, type AuthContext, type AuthContextProvider } from './auth/context.js';
@@ -128,6 +130,8 @@ import {
 export interface AppOptions {
   /** ADR-0028 (VPS): the web server on the same machine names the client in X-Forwarded-For; only a loopback peer is believed. */
   trustLoopbackProxy?: boolean;
+  /** ADR-0028: set on the VPS's read-only copy: refuses every change, shows how old the copy is. */
+  copy?: Pick<CopyState, 'current'>;
   repository: ItemRepository;
   uomRepository: UomRepository;
   brandRepository: BrandRepository;
@@ -282,6 +286,7 @@ export function buildApp(options: AppOptions) {
   });
   // ADR-0021: ETag / 304 on master-data lists and gzip / brotli compression (node:zlib, no dependency).
   registerHttpPerformanceHooks(app);
+  if (options.copy) registerCopyGuard(app, options.copy);
   app.setErrorHandler((error, request, reply) => {
     if (error instanceof AppError) return reply.code(error.status).send({ ...error.details, error: error.code, message: error.message });
     if (error instanceof ZodError) {
@@ -327,6 +332,7 @@ export function buildApp(options: AppOptions) {
       method, route, reason)
     : Promise.resolve();
   const authProvider = remembered.provider;
+  if (options.copy) registerCopyStatus(app, options.copy, authProvider);
   // Mahir 1.8 (mahir-1.8-discount-popup-contract.md 7): the approver check of the counter discount, only with the real
   // identity (an app with an injected test provider answers 503 APPROVER_CHECK_UNAVAILABLE on that path).
   const approverVerifier = identity ? identity.verifyApprover : undefined;

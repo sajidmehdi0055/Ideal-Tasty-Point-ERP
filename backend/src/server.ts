@@ -30,6 +30,10 @@ import { PgInventorySettingsRepository } from './inventory/persistence/pg-invent
 import { IdentityConfigError, loadIdentityConfig, type IdentityConfig } from './identity/config.js';
 import { loadPushConfig, PushConfigError, type PushConfig } from './notifications/push/config.js';
 import { PgIdentityRepository } from './identity/persistence/pg-identity-repository.js';
+import { PgCopyIdentityRepository } from './identity/persistence/pg-copy-identity-repository.js';
+import { CopyState } from './platform/sync/copy-state.js';
+import { startHeartbeat, type SyncLog } from './platform/sync/heartbeat.js';
+import { copyAlarm } from './notifications/push/copy-alarm.js';
 import { PgStockCountRepository } from './inventory/persistence/pg-stock-count-repository.js';
 import { PgImportRepository } from './data-import/persistence/pg-import-repository.js';
 import { nodeId } from './platform/node.js';
@@ -58,6 +62,10 @@ const env = z.object({
   STOP_FILE: z.string().refine(isAbsolute, 'STOP_FILE must be an absolute path').optional(),
   // ADR-0028 (VPS): "loopback" when a web server on this machine passes the requests on (deploy/vps); else unset.
   TRUST_PROXY: z.literal('loopback').optional(),
+  // ADR-0028: "source" on the restaurant server once a VPS copies it (writes the heartbeat), "copy" on that VPS (looks only).
+  SYNC_ROLE: z.enum(['off', 'source', 'copy']).default('off'),
+  // Who may sign in on the copy. Everyone else works at the restaurant.
+  COPY_SIGN_IN_ROLES: z.string().default('OWNER').transform(value => value.split(',').map(role => role.trim())).pipe(z.array(z.enum(['OWNER', 'MANAGER', 'ACCOUNTANT'])).min(1)),
   // P1 notifications (design 11.3): technical settings, not business rules.
   NOTIFICATION_WORKER: z.enum(['on', 'off']).default('on'),
   NOTIFICATION_MAX_STREAMS: z.coerce.number().int().min(1).max(100_000).default(500),
@@ -94,7 +102,9 @@ try {
   console.error(`${error.message}\nThe API was not started. See backend/README.md, "Purchase bill files (Mahir 4.2)".`);
   process.exit(1);
 }
-const pool = new Pool({ connectionString: env.DATABASE_URL });
+const isCopy = env.SYNC_ROLE === 'copy';
+// On the copy the VPS's own tables (scripts/sync/copy.sql) stand in front of the copied ones.
+const pool = new Pool({ connectionString: env.DATABASE_URL, ...(isCopy ? { options: '-c search_path=itp_local,public' } : {}) });
 // TEST COPY ONLY: password-free quick login. Off unless TEST_QUICK_LOGIN is set; set but not on the
 // laptop test copy (loopback HOST, NODE_ID laptop-test, a _test / _demo database) -> the API does not start.
 let quickTestLogin = false;
@@ -110,11 +120,19 @@ try {
   await pool.end();
   process.exit(1);
 }
-const identityRepository = new PgIdentityRepository(pool);
+const identityRepository = isCopy ? new PgCopyIdentityRepository(pool, env.COPY_SIGN_IN_ROLES) : new PgIdentityRepository(pool);
+const syncLog: SyncLog = {
+  info: (details, message) => app.log.info(details, message),
+  warn: (details, message) => app.log.warn(details, message),
+};
+const copy = isCopy ? new CopyState(pool, syncLog, copyAlarm(pool, pushConfig, identityRepository, syncLog, {
+  idleMinutes: identityConfig.sessionIdleMinutes, maxHours: identityConfig.sessionMaxHours,
+})) : undefined;
 // The real AuthContext provider (ADR-0014): Bearer access token -> session and
 // user loaded from the database on every request. No header-to-role shortcut.
 const app = buildApp({
   trustLoopbackProxy: env.TRUST_PROXY === 'loopback',
+  ...(copy ? { copy } : {}),
   repository: new PgItemRepository(pool),
   uomRepository: new PgUomRepository(pool),
   brandRepository: new PgBrandRepository(pool),
@@ -155,7 +173,7 @@ const app = buildApp({
   ...(env.FRONTEND_DIST ? { frontendDist: env.FRONTEND_DIST } : {}),
   // ADR-0020 D-03 / P1a: live notifications; the worker runs in this process unless NOTIFICATION_WORKER=off.
   notifications: {
-    pool, directory: identityRepository, node: nodeId(), worker: env.NOTIFICATION_WORKER === 'on',
+    pool, directory: identityRepository, node: nodeId(), worker: env.NOTIFICATION_WORKER === 'on' && !isCopy,
     stream: {
       maxStreams: env.NOTIFICATION_MAX_STREAMS, maxEventsPerSecond: env.LIVE_MAX_EVENTS_PER_SECOND,
       resetThreshold: env.LIVE_RESET_THRESHOLD, dataCatchUpLimit: env.LIVE_CATCH_UP_LIMIT, ringSize: env.LIVE_RING_SIZE,
@@ -170,6 +188,14 @@ if (quickTestLogin) {
 if (!pushConfig.enabled) app.log.info('Phone notifications are off: VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY are not set (npm run push:keys).');
 if (!identityConfig.cookieSecure) {
   app.log.warn('AUTH_COOKIE_SECURE is false: the refresh cookie is sent without the Secure flag. Any deployment served over HTTPS must set AUTH_COOKIE_SECURE=true.');
+}
+// Started before the server listens; stopped first at a shutdown.
+let stopSync = () => {};
+if (copy) {
+  await copy.start();
+  stopSync = () => copy.stop();
+} else if (env.SYNC_ROLE === 'source') {
+  stopSync = startHeartbeat(pool, syncLog);
 }
 /** Longest a shutdown may take; then the process exits non-zero instead of hanging. */
 const SHUTDOWN_TIMEOUT_MS = 10_000;
@@ -186,6 +212,7 @@ let shuttingDown = false;
 async function shutdown(signal: string): Promise<void> {
   if (shuttingDown) return;
   shuttingDown = true;
+  stopSync();
   const hard = setTimeout(() => {
     console.error(`Shutdown after ${signal} did not finish within ${SHUTDOWN_TIMEOUT_MS / 1000} s; exiting.`);
     process.exit(1);

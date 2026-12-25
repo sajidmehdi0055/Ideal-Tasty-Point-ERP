@@ -100,8 +100,9 @@ function sessionOf(row: Record<string, unknown>): SessionRecord {
   return reviveSession(row);
 }
 
-class PgIdentityTransaction implements IdentityTransaction {
-  constructor(private readonly client: PoolClient, private readonly devices: PushDevicePort) {}
+/** Exported for the VPS's read-only copy only (pg-copy-identity-repository.ts). */
+export class PgIdentityTransaction implements IdentityTransaction {
+  constructor(protected readonly client: PoolClient, private readonly devices: PushDevicePort) {}
 
   /**
    * NOTIFY identity_changed '<kind>:<id>' in this transaction (delivered at
@@ -479,7 +480,7 @@ class PgIdentityTransaction implements IdentityTransaction {
 }
 
 export class PgIdentityRepository implements IdentityRepository {
-  constructor(private readonly pool: Pool, private readonly devices: PushDevicePort = pushDeviceSql) {}
+  constructor(protected readonly pool: Pool, private readonly devices: PushDevicePort = pushDeviceSql) {}
 
   async transaction<T>(work: (tx: IdentityTransaction) => Promise<T>): Promise<T> {
     return inTransaction(this.pool, 'BEGIN', client => work(new PgIdentityTransaction(client, this.devices)));

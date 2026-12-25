@@ -2,7 +2,7 @@
 
 Decision: [ADR-0028](../decisions/ADR-0028-two-servers-one-writer.md). Sync stage 1 of the Project doc `claude/TWO-SERVER-SYNC-PLAN.md`. Scripts: `deploy/vps/`.
 
-**What this stage is:** the whole ERP on one VPS, open from anywhere over HTTPS, with **dummy data only** (owner, 2026-12-26). It is not connected to a restaurant server yet; the live copy is stage 3. Real data waits for the owner's own VPS.
+**What this stage is:** the whole ERP on one VPS, open from anywhere over HTTPS, with **dummy data only** (owner, 2026-12-26). It works alone. Section 5a turns it into the live copy of a restaurant server (stage 3); the safe way between the two servers (stage 2) is not built yet. Real data waits for the owner's own VPS.
 
 > Tested on a throw-away Ubuntu 24.04 machine in Docker (section 6). **It has not run on a real VPS yet.**
 
@@ -66,11 +66,38 @@ Database `..._kept_...` and the dumps in `/var/backups/itp-erp/deploy` hold old 
 - Encrypted backups and a copy outside the VPS (stage 5). With dummy data nothing is lost by waiting.
 - The lock after 5 wrong passwords is per user name. On the internet anyone who knows a user name can keep it locked (open decision B5). Decide it before real data.
 - Phone push: put the output of `npm run push:keys` into `/etc/itp-erp/erp.env` and restart (`systemctl restart itp-erp`).
-- Alerts when the VPS itself is down (stage 3).
+- An alarm when the VPS itself is down.
+
+## 5a. The live copy (stage 3)
+
+On the restaurant server, once (PostgreSQL superuser; `wal_level = logical` needs a restart of the database service):
+
+```
+psql -d erp_local -v publication=itp_copy -v schema_name=public -f backend/scripts/sync/source.sql
+CREATE ROLE itp_sync LOGIN REPLICATION PASSWORD '...';  GRANT pg_read_all_data TO itp_sync;
+ALTER SYSTEM SET max_slot_wal_keep_size = '20GB';
+```
+
+and `SYNC_ROLE=source` in its `erp.env` (it then writes the heartbeat). On the VPS: `itp-erp copy start`.
+
+| Command | Does |
+|---|---|
+| `itp-erp copy start` | Takes everything into a new database, compares every table, then switches. The VPS's own (dummy) database stays, unused |
+| `itp-erp copy rebuild` | The same again. The old copy answers until the new one is right |
+| `itp-erp copy check` | Row counts of every table at both ends. Runs every night after the backup; `status` shows a difference |
+| `itp-erp deploy ...` | On a copy: program and copy change together. The restaurant must have the version first |
+
+- What the owner sees: a bar on every screen, "Live · Aakhri update: abhi" or "Dukaan ka server abhi juda nahi. Aakhri update: 12 minute pehle". The restaurant's own screens never show it.
+- Buttons that save are still visible on the copy; pressing one answers that this copy only shows. Stage 4 sends such changes to the restaurant.
+- "Devices and logins" on the copy lists the logins of the VPS, not the restaurant's. Bill files are not copied yet (stage 5): their rows are there, the pictures are not.
+- After `max_slot_wal_keep_size` of changes without a connection the restaurant stops keeping them, to protect its disk; then `copy rebuild` is needed.
+- The nightly check compares numbers of rows, not their content.
+
+Tests: `backend/tests/integration/sync-3-live-copy-postgres.test.ts` (two PostgreSQL servers; every list and report compared between restaurant and copy) and section 6.
 
 ## 6. Test
 
-`deploy/vps/test/fake-vps.sh` builds a throw-away "VPS" in Docker, installs with the real script and checks the installation, sign-in, backup, a good version, a version that does not build, one whose database change fails, one that changes the database and then does not start, an interrupted deploy (staged: the marker of an unfinished deploy, a damaged database, then a restart), a new release by itself, and going back.
+`deploy/vps/test/fake-vps.sh` builds a throw-away "VPS" in Docker, installs with the real script and checks the installation, sign-in, backup, a good version, a version that does not build, one whose database change fails, one that changes the database and then does not start, an interrupted deploy (staged: the marker of an unfinished deploy, a damaged database, then a restart), a new release by itself, and going back; then the live copy against a second database server: a wrong password, a change arriving, the restaurant going away and coming back, a damaged copy found and repaired, and a release that changes the database.
 
 What it cannot show: a public certificate, the provider's network and firewall, and real load.
 

@@ -1,0 +1,275 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { Pool } from 'pg';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { buildApp } from '../../src/app.js';
+import { PgCopyIdentityRepository } from '../../src/identity/persistence/pg-copy-identity-repository.js';
+import { CopyState, type CopyStatus } from '../../src/platform/sync/copy-state.js';
+import { writeHeartbeat } from '../../src/platform/sync/heartbeat.js';
+import { createHarness, PASSWORD, repositoriesOn, sleep } from './helpers/pos2-harness.js';
+import { applyRuntimeGrants } from './helpers/runtime-grants.js';
+import { runAuthoritativeMigrate } from './helpers/migrate-cli.js';
+import { pos3, type Menu } from './helpers/pos3-fixtures.js';
+
+/**
+ * Two-server sync, stage 3 (ADR-0028): the real ERP on the live copy. The restaurant's API writes into one PostgreSQL
+ * server; a second API, set up as on the VPS (scripts/sync/copy.sql, its read-only login, its own sign-ins), reads the
+ * copy on another server. Runs only with SYNC_PROOF_REPLICA_URL, as sync-0-proof-postgres.test.ts explains.
+ */
+const replicaUrl = process.env.SYNC_PROOF_REPLICA_URL;
+const quiet = { info: () => undefined, warn: () => undefined };
+
+
+describe.skipIf(!replicaUrl)('two-server sync, stage 3: the ERP on the copy', () => {
+  const h = replicaUrl ? createHarness('sync3') : (undefined as unknown as ReturnType<typeof createHarness>);
+  const f = replicaUrl ? pos3(h) : (undefined as unknown as ReturnType<typeof pos3>);
+  const vps = new Pool({ connectionString: replicaUrl, max: 4 });
+  let m: Menu;
+  let schema = '';
+  let local = '';
+  let role = '';
+  let copyPool: Pool;
+  let copy: ReturnType<typeof buildApp>;
+  let state: CopyState;
+  let token = '';
+  let cookie = '';
+  let paidOrder = '';
+  const alarms: string[] = [];
+  let now: Date | null = null;
+
+  /** Runs one of the shipped psql scripts through node-postgres: variables filled in, "\gexec" results executed. */
+  async function psqlScript(pool: Pool, file: string, variables: Record<string, string>) {
+    let text = readFileSync(resolve(file), 'utf8').replace(/^\\set .*$/gm, '').replace(/\\g \/dev\/null/g, ';');
+    for (const [name, value] of Object.entries(variables)) text = text.replaceAll(`:"${name}"`, `"${value}"`).replaceAll(`:'${name}'`, `'${value}'`);
+    const client = await pool.connect();
+    try {
+      const parts = text.split('\\gexec');
+      for (const [i, part] of parts.entries()) {
+        const result = await client.query(part) as unknown as { rows: Record<string, string>[] } | { rows: Record<string, string>[] }[];
+        if (i === parts.length - 1) break;
+        const last = Array.isArray(result) ? result.at(-1)! : result;
+        for (const row of last.rows) await client.query(Object.values(row)[0]!);
+      }
+    } finally { client.release(); }
+  }
+  async function until(check: () => Promise<boolean>, what: string, timeoutMs = 15_000) {
+    const end = Date.now() + timeoutMs;
+    while (Date.now() < end) { if (await check()) return; await sleep(20); }
+    throw new Error(`not reached: ${what}`);
+  }
+  async function caughtUp() {
+    const target = (await h.admin.query<{ lsn: string }>('SELECT pg_current_wal_lsn()::text AS lsn')).rows[0]!.lsn;
+    await until(async () => (await h.admin.query<{ ok: boolean }>('SELECT confirmed_flush_lsn >= $2::pg_lsn AS ok FROM pg_replication_slots WHERE slot_name = $1', [schema, target])).rows[0]?.ok === true, 'the copy caught up', 60_000);
+  }
+  const onCopy = (method: 'GET' | 'POST' | 'PATCH' | 'PUT', url: string, payload?: unknown, bearer = token) => copy.inject({
+    method, url, headers: { ...(bearer ? { authorization: `Bearer ${bearer}` } : {}), ...(url.startsWith('/api/auth/') && cookie ? { cookie: `itp_refresh=${cookie}` } : {}) },
+    ...(payload === undefined ? {} : { payload: payload as object }),
+  });
+  async function signInOnCopy(who: string, password = PASSWORD) {
+    const response = await copy.inject({ method: 'POST', url: '/api/auth/login', payload: { username: h.users[who]?.username ?? who, password } });
+    if (response.statusCode === 200) {
+      token = response.json().access_token as string;
+      cookie = /itp_refresh=([^;]*)/.exec(String(response.headers['set-cookie']))![1]!;
+    }
+    return response;
+  }
+
+  beforeAll(async () => {
+    await h.setUp();
+    schema = h.schema;
+    local = `${schema}_l`.slice(0, 60);
+    role = `${schema}_copy`.slice(0, 60);
+    await h.addUser('Manager', 'MANAGER');
+    await h.addUser('Cashier', 'CASHIER');
+    ({ m } = await f.setUpMenu());
+    await f.openShift('Cashier', m.counter, '5000');
+    paidOrder = (await f.paid('Cashier', f.takeaway(f.burger(), '850.00'), f.payment('850.00', [f.cash('850.00')]))).order.id as string;
+
+    // The VPS: migrations, empty tables, the copy, then the copy's own login and tables.
+    await vps.query(`CREATE SCHEMA ${schema}`);
+    await runAuthoritativeMigrate(replicaUrl!, schema);
+    const tables = (await vps.query<{ t: string }>('SELECT tablename AS t FROM pg_tables WHERE schemaname = $1', [schema])).rows.map(r => `${schema}."${r.t}"`);
+    const client = await vps.connect();
+    try { await client.query(`BEGIN; SET LOCAL session_replication_role = replica; TRUNCATE ${tables.join(', ')}; COMMIT`); } finally { client.release(); }
+    await psqlScript(h.admin, 'scripts/sync/source.sql', { publication: schema, schema_name: schema });
+    await vps.query(`CREATE SUBSCRIPTION ${schema} CONNECTION '${(process.env.SYNC_PROOF_PRIMARY_CONN ?? process.env.TEST_DATABASE_URL!).replaceAll("'", "''")}' PUBLICATION ${schema}`);
+    await until(async () => (await vps.query<{ n: number }>(`SELECT count(*)::int AS n FROM pg_subscription_rel r JOIN pg_subscription s ON s.oid = r.srsubid WHERE s.subname = $1 AND r.srsubstate <> 'r'`, [schema])).rows[0]!.n === 0, 'first copy', 120_000);
+    await vps.query(`CREATE ROLE ${role} NOLOGIN NOSUPERUSER NOINHERIT`);
+    const grantPool = new Pool({ connectionString: replicaUrl, options: `-c search_path=${schema}`, max: 1 });
+    await applyRuntimeGrants(grantPool, role, schema);
+    await grantPool.end();
+    await psqlScript(vps, 'scripts/sync/copy.sql', { schema_name: schema, local_schema: local, copy_role: role });
+
+    copyPool = new Pool({ connectionString: replicaUrl, options: `-c search_path=${local},${schema} -c role=${role}`, max: 10 });
+    state = new CopyState(copyPool, quiet, async kind => { alarms.push(kind); }, () => now ?? new Date());
+    const identityRepository = new PgCopyIdentityRepository(copyPool, ['OWNER'], schema);
+    copy = buildApp({
+      copy: state, ...repositoriesOn(copyPool),
+      identity: { repository: identityRepository, config: {
+        jwtSecret: 'sync3-copy-secret-0123456789abcdefghijklmnopq', passwordMinLength: 8, lockoutThreshold: 3, lockoutMinutes: 15,
+        accessTokenMinutes: 15, sessionIdleMinutes: 30, sessionMaxHours: 12, refreshGraceSeconds: 30, cookieSecure: false,
+      } },
+      notifications: { pool: copyPool, directory: identityRepository, node: 'main', worker: false, stream: { recheckMs: 60_000, pollMs: 30_000, pingMs: 5000 } },
+    });
+    await copy.listen({ host: '127.0.0.1', port: 0 });
+    await writeHeartbeat(h.runtime);
+    await caughtUp();
+    await state.check();
+  }, 300_000);
+
+  afterAll(async () => {
+    if (!replicaUrl) return;
+    await copy?.close();
+    await copyPool?.end();
+    await vps.query(`DROP SUBSCRIPTION IF EXISTS ${schema}`);
+    await vps.query(`DROP SCHEMA IF EXISTS ${local} CASCADE`);
+    await vps.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
+    await vps.query(`DROP OWNED BY ${role}`);
+    await vps.query(`DROP ROLE ${role}`);
+    await vps.end();
+    await h.admin.query(`DROP PUBLICATION IF EXISTS ${schema}`);
+    await h.tearDown();
+  }, 120_000);
+
+  it('the Owner signs in with his restaurant password; nobody else can, and nothing copied is written', async () => {
+    const before = (await vps.query(`SELECT last_login_at, updated_at FROM ${schema}.app_user WHERE id = $1`, [h.users.Owner!.id])).rows[0];
+    expect((await signInOnCopy('Cashier')).statusCode).toBe(401);
+    expect((await signInOnCopy('Manager')).statusCode).toBe(401);
+    expect((await signInOnCopy('Owner')).statusCode).toBe(200);
+    expect((await vps.query(`SELECT last_login_at, updated_at FROM ${schema}.app_user WHERE id = $1`, [h.users.Owner!.id])).rows[0]).toEqual(before);
+    expect((await vps.query(`SELECT count(*)::int AS n FROM ${local}.identity_audit WHERE event_type = 'LOGIN_SUCCEEDED'`)).rows[0].n).toBe(1);
+    // The restaurant's token is worth nothing here, nor the other way round.
+    expect((await onCopy('GET', '/api/auth/me', undefined, h.users.Owner!.token)).statusCode).toBe(401);
+    expect((await h.app.inject({ url: '/api/auth/me', headers: { authorization: `Bearer ${token}` } })).statusCode).toBe(401);
+    expect((await onCopy('POST', '/api/auth/refresh')).statusCode).toBe(200);
+  });
+
+  it('every list and report answers exactly as at the restaurant', async () => {
+    expect((await signInOnCopy('Owner')).statusCode).toBe(200);
+    await caughtUp();
+    const routes = [...new Set(h.app.printRoutes({ commonPrefix: false }).split('\n').reduce<{ path: string[]; found: string[] }>((all, line) => {
+      const match = /^([│\s]*)(?:├──|└──)\s(\S*)(?:\s\(([^)]*)\))?/.exec(line);
+      if (!match) return all;
+      const depth = match[1]!.length / 4;
+      all.path = [...all.path.slice(0, depth), match[2]!];
+      if (match[3]?.split(', ').includes('GET')) all.found.push(all.path.join(''));
+      return all;
+    }, { path: [], found: [] }).found)].filter(path => path.startsWith('/api/') && !/[:*]/.test(path));
+    expect(routes.length).toBeGreaterThan(80);
+    // The VPS's own logins and phones, an endless stream, and a figure about the server itself.
+    const own = new Set(['/api/users/sessions', '/api/notifications/stream', '/api/health/details', '/api/notifications/push/subscriptions']);
+    const today = new Date(Date.now() + 5 * 3_600_000).toISOString().slice(0, 10);
+    const different: string[] = [];
+    let answered = 0;
+    const steady = (body: string) => body.replace(/"(as_of|as_at|generated_at|now|server_time|printed_at)":"[^"]*"/g, '"$1":"-"')
+      // Reports without a period end "now".
+      .replace(/"(from|to)":"\d{4}-\d\d-\d\dT[^"]*"/g, '"$1":"-"');
+    for (const path of routes) {
+      if (own.has(path)) continue;
+      const url = `${path}?date=${today}&date_from=${today}&date_to=${today}&from=${today}&to=${today}`;
+      for (const candidate of [path, url]) {
+        const here = await h.call('Owner', 'GET', candidate);
+        const there = await onCopy('GET', candidate);
+        if (here.statusCode === 200) answered += 1;
+        if (here.statusCode !== there.statusCode || steady(here.body) !== steady(there.body)) {
+          different.push(`${candidate}: ${here.statusCode} / ${there.statusCode} ${there.statusCode >= 500 ? there.body : `${here.body.slice(0, 160)} || ${there.body.slice(0, 160)}`}`);
+        }
+      }
+    }
+    process.stderr.write(`[sync-3] ${routes.length} GET routes, ${answered} answers with data compared\n`);
+    expect(different).toEqual([]);
+    for (const path of [`/api/pos/orders/${paidOrder}`, `/api/pos/orders/${paidOrder}/bill`, `/api/pos/menu/items/${m.pizza.id}`]) {
+      const there = await onCopy('GET', path);
+      expect([path, there.statusCode, JSON.parse(steady(there.body))]).toEqual([path, 200, JSON.parse(steady((await h.call('Owner', 'GET', path)).body))]);
+    }
+  }, 180_000);
+
+  it('refuses every change with a clear answer, and the database login could not make one either', async () => {
+    for (const [method, url] of [['POST', '/api/pos/orders/pay-and-send'], ['POST', '/api/users'], ['PATCH', `/api/pos/menu/items/${m.pizza.id}`],
+      ['PUT', '/api/permissions/roles/MANAGER'], ['POST', '/api/auth/change-password'], ['POST', '/api/auth/login/../../users'], ['POST', '/api/notifications/push/action']] as const) {
+      const response = await onCopy(method, url, {});
+      expect([url, response.statusCode, response.json().error]).toEqual([url, 503, 'COPY_READ_ONLY']);
+    }
+    const tables = (await vps.query<{ t: string }>('SELECT tablename AS t FROM pg_tables WHERE schemaname = $1', [schema])).rows.map(r => r.t);
+    const writable = (await vps.query<{ t: string }>(
+      `SELECT t FROM unnest($1::text[]) AS t WHERE has_any_column_privilege($2, format('%I.%I', $3::text, t), 'INSERT') OR has_any_column_privilege($2, format('%I.%I', $3::text, t), 'UPDATE')
+         OR has_table_privilege($2, format('%I.%I', $3::text, t), 'DELETE') OR has_table_privilege($2, format('%I.%I', $3::text, t), 'TRUNCATE')`, [tables, role, schema])).rows;
+    expect(writable).toEqual([]);
+  });
+
+  it('an open screen on the VPS changes by itself: menu change and new order arrive as live events', async () => {
+    expect((await signInOnCopy('Owner')).statusCode).toBe(200);
+    const address = copy.server.address() as { port: number };
+    const controller = new AbortController();
+    const response = await fetch(`http://127.0.0.1:${address.port}/api/notifications/stream`, { headers: { authorization: `Bearer ${token}`, 'x-live-topics': 'MENU,ORDER' }, signal: controller.signal });
+    expect(response.status).toBe(200);
+    let text = '';
+    const reader = response.body!.getReader();
+    void (async () => { try { for (;;) { const { done, value } = await reader.read(); if (done) return; text += Buffer.from(value).toString(); } } catch { /* closed */ } })();
+    await until(async () => text.includes('event: hello'), 'stream open');
+    const started = performance.now();
+    await h.ok('Owner', 'PATCH', `/api/pos/menu/items/${m.pizza.id}/availability`, { available: false }, 200);
+    await until(async () => text.includes('event: data\n'), 'live event on the copy', 5000);
+    process.stderr.write(`[sync-3] live event on the copy after ${(performance.now() - started).toFixed(0)} ms\n`);
+    controller.abort();
+  });
+
+  it('shows how old the copy is, raises the alarm once and clears it', async () => {
+    await writeHeartbeat(h.runtime);
+    await caughtUp();
+    await state.check();
+    let status = (await onCopy('GET', '/api/sync/status')).json() as CopyStatus;
+    expect([status.live, status.age_seconds! <= 5, status.clock_difference_seconds]).toEqual([true, true, null]);
+    expect((await onCopy('GET', '/api/health')).headers['x-itp-copy-age']).toMatch(/^\d+$/);
+    expect((await h.app.inject('/api/health')).headers['x-itp-copy-age']).toBeUndefined();
+
+    await vps.query(`ALTER SUBSCRIPTION ${schema} DISABLE`);
+    const late = (await f.paid('Cashier', f.takeaway(f.burger(), '850.00'), f.payment('850.00', [f.cash('850.00')]))).order.id as string;
+    now = new Date(Date.now() + 12 * 60_000);
+    await state.check(); await state.check();
+    status = state.current();
+    expect([status.live, Math.floor(status.age_seconds! / 60)]).toEqual([false, 12]);
+    expect(alarms).toEqual(['LOST']);
+    // Offline: the Owner can still sign in and look.
+    expect((await signInOnCopy('Owner')).statusCode).toBe(200);
+    expect((await onCopy('GET', '/api/pos/customers')).statusCode).toBe(200);
+    const order = async () => (await onCopy('GET', `/api/pos/orders/${late}`)).statusCode;
+    now = null;
+    await writeHeartbeat(h.runtime);
+    expect(await order()).toBe(404);
+    await vps.query(`ALTER SUBSCRIPTION ${schema} ENABLE`);
+    await caughtUp();
+    await state.check();
+    expect([state.current().live, alarms]).toEqual([true, ['LOST', 'BACK']]);
+    expect(await order()).toBe(200);
+    // A restaurant clock that is wrong is reported, and does not make the copy look old.
+    await h.admin.query(`UPDATE sync_heartbeat SET written_at = clock_timestamp() - interval '9 minutes'`);
+    await caughtUp();
+    await state.check();
+    expect(state.current().live).toBe(true);
+    expect(Math.round(state.current().clock_difference_seconds! / 60)).toBe(-9);
+  }, 60_000);
+
+  it('wrong passwords lock the login on the VPS only', async () => {
+    const owner2 = await h.addUser('Owner2', 'OWNER');
+    await caughtUp();
+    for (let i = 0; i < 3; i += 1) expect((await signInOnCopy('Owner2', 'wrong-password')).statusCode).toBe(401);
+    expect((await signInOnCopy('Owner2')).statusCode).toBe(423);
+    expect((await h.app.inject({ method: 'POST', url: '/api/auth/login', payload: { username: owner2.username, password: PASSWORD } })).statusCode).toBe(200);
+  });
+
+  it('a password reset or "sign out everywhere" at the restaurant ends the login on the VPS', async () => {
+    const other = await h.addUser('Owner3', 'OWNER');
+    await caughtUp();
+    expect((await signInOnCopy('Owner3')).statusCode).toBe(200);
+    expect((await onCopy('GET', '/api/auth/me')).statusCode).toBe(200);
+    expect((await h.call('Owner', 'POST', `/api/users/${other.id}/revoke-sessions`)).statusCode).toBeLessThan(300);
+    await caughtUp();
+    expect((await onCopy('GET', '/api/auth/me')).statusCode).toBe(401);
+    expect((await onCopy('POST', '/api/auth/refresh')).statusCode).toBe(401);
+    expect((await signInOnCopy('Owner3')).statusCode).toBe(200);
+    await h.admin.query(`UPDATE app_user SET password_hash = password_hash || 'x' WHERE id = $1`, [other.id]);
+    await caughtUp();
+    expect((await onCopy('GET', '/api/auth/me')).statusCode).toBe(401);
+  });
+});
