@@ -225,7 +225,10 @@ describe('through every writer', () => {
     await h.ok('Owner', 'PUT', `/api/inventory/counts/${count.id}/entries`, { entries: [{ line_id: count.lines[0].id, counted_quantity: '4', note: 'Used and not written' }] }, 200);
     await post(`/api/inventory/counts/${count.id}/submit`, {}, 200);
     expect(await state(item.id)).toBe(false);
-    await post(`/api/inventory/counts/${count.id}/finalise`, { round: 1 }, 200);
+    // Mahir 4.7: a line with a difference needs a reason before the count is posted.
+    const listed = (await h.ok('Owner', 'GET', '/api/inventory/counts/reasons', undefined, 200)).json() as { id: string; name: string }[];
+    const reason = listed.find(r => r.name === 'Ginti ki ghalti')!.id;
+    await post(`/api/inventory/counts/${count.id}/finalise`, { round: 1, reasons: [{ line_id: count.lines[0].id, reason_id: reason }] }, 200);
     expect([await state(item.id), (await events(item.id)).length]).toEqual([true, 1]);
   });
 

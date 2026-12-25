@@ -175,7 +175,7 @@ export function PrintTable<Row>({ label, columns, rows, total, grid = false }: {
       <thead>
         <tr>
           {columns.map(column => (
-            <th key={column.label} style={{ textAlign: align(column), borderBottom: '1px solid #000', ...cell, ...(grid ? { background: '#f0f0f0', printColorAdjust: 'exact' } : {}), ...(column.width ? { width: column.width } : {}) }}>
+            <th key={column.label} style={{ textAlign: align(column), borderBottom: '1px solid #000', ...cell, ...(column.width ? { width: column.width } : {}) }}>
               {column.label}
             </th>
           ))}

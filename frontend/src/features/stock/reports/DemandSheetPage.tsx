@@ -287,7 +287,8 @@ function Paper({ rows, miqdar, printedAt, madeBy }: { rows: SheetRow[]; miqdar: 
   ];
   return (
     <>
-      <style>{'@media print { @page { size: A4 landscape; margin: 12mm; } }'}</style>
+      {/* A4Print takes every background off; the heading row of this paper stays grey. */}
+      <style>{'@media print { @page { size: A4 landscape; margin: 12mm; } #pos-a4-print thead th { background: #f0f0f0 !important; print-color-adjust: exact; } }'}</style>
       <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: '14px' }}>
         <div>
           <div style={{ fontSize: '13px', fontWeight: 700 }}>Ideal Tasty Point</div>
