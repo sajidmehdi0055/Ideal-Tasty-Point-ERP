@@ -49,7 +49,7 @@ describe('POS_ORDER live row (21.2, Security MINOR-4)', () => {
   const order = (text: (n: number) => string): PosOrderRow => ({
     id: uuid, order_number: 999999999999, business_day_id: uuid, token_no: 2147483647,
     table_name: text(40), customer_name: text(60), counter_name: text(40), // pos_table ≤ 40, customer_name ≤ 60, pos_counter ≤ 40
-    kitchen_status: 'IN_KITCHEN', tickets_total: 32767, tickets_ready: 32767, items_total: '999999999999.99',
+    kitchen_status: 'IN_KITCHEN', tickets_total: 32767, tickets_ready: 32767, items_total: '999999999999.99', grand_total: '999999999999.99',
     created_at: iso, ready_at: iso, done_at: iso, payment_state: 'APPROVAL_PENDING', rider_id: uuid, pending_approval: 'DISCOUNT',
     // Mahir 1.3: the longest type, the reference at its maximum (30) and the customer id.
     order_type: 'MARKET_DELIVERY', order_reference: text(30), customer_id: uuid,
@@ -64,13 +64,17 @@ describe('POS_ORDER live row (21.2, Security MINOR-4)', () => {
     const fields = posOrderFields(order(text));
     expect(withVersion(fields)).toBeLessThanOrEqual(LIVE_ROW_MAX_FIELD_BYTES);
     expect(fields).toMatchObject({ customer_name: null, table_name: null, counter_name: null, waiter_name: null, names_omitted: true, order_number: 999999999999 });
-    // Mahir 1.11 (7): the planned rider's id stays; the reference stays in 3-byte characters, and is left out (null) only
-    // when the 4-byte row still does not fit without the names.
-    expect(fields).toMatchObject({ planned_rider_id: uuid, order_reference: text === three ? three(30) : null });
+    // Mahir 1.11 (7): the planned rider's id stays; the reference is left out (null) when the row still does not
+    // fit without the names. Since the bill's amount (PKQ-231) that is so in 3-byte characters too, at the largest
+    // amounts and numbers a column can hold; with a restaurant's amounts the 3-byte reference stays.
+    expect(fields).toMatchObject({ planned_rider_id: uuid, order_reference: null });
+    const usual = posOrderFields({ ...order(text), order_number: 160710, token_no: 221, tickets_total: 9, tickets_ready: 9,
+      items_total: '99999.99', grand_total: '99999.99' });
+    expect(usual).toMatchObject({ names_omitted: true, order_reference: text === three ? three(30) : null });
   });
 
   it('a row that fits keeps its names (no flag)', () => {
-    const fields = posOrderFields({ ...order(three), table_name: 'T4', customer_name: 'Sara', counter_name: 'POS 1', waiter_name: 'Ali' });
+    const fields = posOrderFields({ ...order(three), order_reference: 'FP-88123', table_name: 'T4', customer_name: 'Sara', counter_name: 'POS 1', waiter_name: 'Ali' });
     expect(fields).toMatchObject({ table_name: 'T4', customer_name: 'Sara', counter_name: 'POS 1', waiter_name: 'Ali', covers: 99 });
     expect(fields).not.toHaveProperty('names_omitted');
   });

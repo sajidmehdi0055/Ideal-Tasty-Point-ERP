@@ -758,6 +758,9 @@ describe('P1b phone push, lock-screen Approve and approval phones (real PostgreS
   describe('migration proof', () => {
     it('re-run is a no-op; Down refuses while push or approval-phone data exists, and changes nothing', async () => {
       expect((await runAuthoritativeMigrate(connectionString, schema)).stdout).toMatch(/No migrations to run/);
+      // Mahir 7.4 part 2: earlier tests let logins run out and sign in again, so some are marked EXPIRED and that
+      // migration's Down refuses (as it must). This test data is relabelled so that the push Down can be reached.
+      await asSchemaOwnerBypass(c => c.query(`UPDATE user_session SET revoked_reason = 'LOGOUT' WHERE revoked_reason = 'EXPIRED'`).then(() => undefined));
       // Later migrations (POS-1, …) hold no data here: roll them back so the push Down is the one tested.
       await runAuthoritativeMigrateDownTo(connectionString, schema, '202612110030_platform_push');
       await expect(runAuthoritativeMigrateDown(connectionString, schema)).rejects.toThrow(/Rollback of phone push refused/);

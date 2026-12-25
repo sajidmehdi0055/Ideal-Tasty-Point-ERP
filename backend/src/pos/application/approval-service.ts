@@ -23,6 +23,12 @@ import { billsExportQuerySchema, billsQuerySchema, saleReportQuerySchema, type B
 import { billsCsv, saleReportCsv } from '../domain/sales-list-csv.js';
 import { categoriesQuerySchema, itemsQuerySchema, type CategoriesReport, type ItemsReport } from '../domain/item-sales.js';
 import { categoriesCsv, itemsCsv } from '../domain/item-sales-csv.js';
+import { hoursQuerySchema, type HoursReport } from '../domain/hour-sales.js';
+import { hoursCsv } from '../domain/hour-sales-csv.js';
+import { timingExportQuerySchema, timingQuerySchema, type TimingReport } from '../domain/order-times.js';
+import { timingCsv } from '../domain/order-times-csv.js';
+import { waitersQuerySchema, type WaitersReport } from '../domain/waiter-sales.js';
+import { waitersCsv } from '../domain/waiter-sales-csv.js';
 import { idSchema } from '../domain/schemas.js';
 import type { PosApprovalRepository } from '../persistence/pg-pos-approval-repository.js';
 import { seesCredit, viewOrder, viewReceipt, withCreditView } from './credit-view.js';
@@ -314,5 +320,35 @@ export class ApprovalService {
   async categoriesCsv(context: unknown, query: unknown): Promise<{ filename: string; body: string }> {
     const report = await this.categoriesReport(context, query);
     return { filename: `${report.view === 'day' ? `${report.group}-by-day` : `by-${report.view}`}-${report.from}-${report.to}.csv`, body: categoriesCsv(report) };
+  }
+
+  /* ---------- Mahir 8.4: the sale by hour ---------- */
+  hoursReport(context: unknown, query: unknown): Promise<HoursReport> {
+    const auth = requirePermission(context, 'pos.report.view');
+    return this.repository.hoursReport(hoursQuerySchema.parse(query ?? {}), auth);
+  }
+  async hoursCsv(context: unknown, query: unknown): Promise<{ filename: string; body: string }> {
+    const report = await this.hoursReport(context, query);
+    return { filename: `hours-by-${report.view.replace('_', '-')}-${report.from}-${report.to}.csv`, body: hoursCsv(report) };
+  }
+
+  /* ---------- Mahir 8.5: kitchen and delivery time, waiters ---------- */
+  timingReport(context: unknown, query: unknown): Promise<TimingReport> {
+    const auth = requirePermission(context, 'pos.report.view');
+    return this.repository.timingReport(timingQuerySchema.parse(query ?? {}), auth);
+  }
+  /** The list as a file is the whole list of the range, not one page. */
+  async timingCsv(context: unknown, query: unknown): Promise<{ filename: string; body: string }> {
+    const auth = requirePermission(context, 'pos.report.view');
+    const report = await this.repository.timingReport(timingExportQuerySchema.parse(query ?? {}), auth, null);
+    return { filename: `timing-${report.view}-${report.from}-${report.to}.csv`, body: timingCsv(report) };
+  }
+  waitersReport(context: unknown, query: unknown): Promise<WaitersReport> {
+    const auth = requirePermission(context, 'pos.report.view');
+    return this.repository.waitersReport(waitersQuerySchema.parse(query ?? {}), auth);
+  }
+  async waitersCsv(context: unknown, query: unknown): Promise<{ filename: string; body: string }> {
+    const report = await this.waitersReport(context, query);
+    return { filename: `waiters-${report.from}-${report.to}.csv`, body: waitersCsv(report) };
   }
 }

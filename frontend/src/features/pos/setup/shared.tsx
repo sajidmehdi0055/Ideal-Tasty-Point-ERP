@@ -1,6 +1,6 @@
 import type { ComponentProps, ReactNode } from 'react';
 import { Link, Navigate, NavLink } from 'react-router-dom';
-import { Badge, Input, NoAccessState, Tooltip } from '../../../design-system/components';
+import { Badge, Button, Input, NoAccessState, Tooltip } from '../../../design-system/components';
 import { UploadIcon } from '../../../design-system/icons';
 import { useCurrentUser } from '../../../lib/auth';
 import { can, canAny, NO_PERMISSION_MESSAGE, type CurrentUser, type PermissionCode } from '../../../lib/auth-types';
@@ -35,6 +35,10 @@ export const POS_TABS: readonly PosTab[] = [
   { to: '/pos-setup/tables', label: 'Tables', permissions: ['pos.setup'] },
   { to: '/pos-setup/waiters', label: 'Waiters', permissions: ['pos.setup'] },
   { to: '/pos-setup/ready-notes', label: 'Ready notes', permissions: ['pos.setup'] },
+  // Mahir 9.4: customer groups and levels.
+  { to: '/pos-setup/customers', label: 'Groups aur levels', permissions: ['pos.setup'] },
+  // Mahir 8.5 (T-9): the kitchen and the delivery limit.
+  { to: '/pos-setup/time-limits', label: 'Waqt ki hadein', permissions: ['pos.setup'] },
   { to: '/pos-setup/preview', label: 'Preview', permissions: ['menu.view'] },
   // Mahir 3.5 (D-2): who changed what — menu.manage or menu.price (menu.view alone is not enough).
   { to: '/pos-setup/changes', label: 'Menu changes', permissions: ['menu.manage', 'menu.price'] },
@@ -175,6 +179,21 @@ export function OnOffBadge({ active, on = 'Active', off = 'Off' }: { active: boo
     <Badge tone={active ? 'success' : 'neutral'} dot>
       {active ? on : off}
     </Badge>
+  );
+}
+
+/** Edit and Switch off / Switch on of one row of a setup list. */
+export function RowActions({ name, active, busy, onEdit, onSwitch }: { name: string; active: boolean; busy: boolean; onEdit: () => void; onSwitch: (next: boolean) => void }) {
+  const next = active ? 'off' : 'on';
+  return (
+    <div className="flex justify-end gap-2 whitespace-nowrap">
+      <Button size="xs" variant="secondary" onClick={onEdit} aria-label={`Edit ${name}`}>
+        Edit
+      </Button>
+      <Button size="xs" variant={active ? 'danger-text' : 'secondary'} loading={busy} onClick={() => onSwitch(!active)} aria-label={`Switch ${next} ${name}`}>
+        Switch {next}
+      </Button>
+    </div>
   );
 }
 

@@ -298,6 +298,8 @@ export class AuthService {
         return { kind: 'LOCKED' as const, lockedUntil: current.locked_until };
       }
       const updated = await tx.updateUser(current.id, { failed_login_count: 0, locked_until: null, last_login_at: now }, now);
+      // Mahir 7.4 part 2: this person's run-out logins are marked ended (a failure below rolls it back).
+      await tx.endExpiredSessions(current.id, now);
       // pos-2-contract.md 5.2 (security review MINOR 5): the class comes from the LOCKED current row. A department
       // screen login first ends the user's other open screen session (one per login), then inserts its own.
       const station = current.role === 'STATION';

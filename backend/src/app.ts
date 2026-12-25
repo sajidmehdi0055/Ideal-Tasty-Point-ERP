@@ -6,6 +6,7 @@ import type { PosOrderRepository } from './pos/application/order-repository.js';
 import { registerPosOrderRoutes, type StationRefusalPort } from './pos/api/register-pos-orders.js';
 import type { PosPaymentRepository } from './pos/application/payment-repository.js';
 import { registerPosPaymentRoutes } from './pos/api/register-pos-payments.js';
+import { registerPosCustomerLabelRoutes } from './pos/api/register-pos-customer-labels.js';
 import type { PosRiderRepository } from './pos/application/rider-repository.js';
 import { registerPosRiderRoutes } from './pos/api/register-pos-riders.js';
 import type { PosDraftRepository } from './pos/application/draft-repository.js';
@@ -105,6 +106,8 @@ import { registerStockReportRoutes } from './inventory/api/stock-report-routes.j
 import { StockReportService } from './inventory/application/stock-report-service.js';
 import { registerIssuanceRoutes } from './inventory/api/issuance-routes.js';
 import { IssuanceService } from './inventory/application/issuance-service.js';
+import { registerLowStockRoutes } from './inventory/api/low-stock-routes.js';
+import { LowStockService } from './inventory/application/low-stock-service.js';
 import { registerIdentity, type IdentityOptions } from './identity/api/register-identity.js';
 import type { ImportRepository } from './data-import/application/import-repository.js';
 import { ImportService } from './data-import/application/import-service.js';
@@ -424,6 +427,7 @@ export function buildApp(options: AppOptions) {
     // Mahir 6.1 (mahir-6.1-stock-value-contract.md): Stock value and Average cost history, read-only, the same way.
     registerStockReportRoutes(app, new StockReportService(options.notifications?.pool), authProvider);
     registerFoodCostRoutes(app, new FoodCostService(options.notifications?.pool), authProvider);
+    registerLowStockRoutes(app, new LowStockService(options.notifications?.pool, options.repository), authProvider);
   }
   if (options.accountsRepository) {
     registerAccountsRoutes(app, new AccountsService(options.accountsRepository), authProvider, fileRoutes);
@@ -455,6 +459,7 @@ export function buildApp(options: AppOptions) {
   }
   if (options.posPaymentRepository) {
     registerPosPaymentRoutes(app, options.posPaymentRepository, authProvider, approverVerifier);
+    registerPosCustomerLabelRoutes(app, options.posPaymentRepository, authProvider);
   }
   if (options.importRepository) {
     // 5.2: recipe imports save through the recipe service on the same pool (recipeRepository); without it they fail loudly.

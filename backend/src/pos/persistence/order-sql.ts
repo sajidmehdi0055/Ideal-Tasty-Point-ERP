@@ -1,7 +1,8 @@
 import type { PoolClient } from 'pg';
 import type {
-  BusinessDay, KdsTicket, KdsTicketLine, OrderLine, OrderTicket, PosOrder, PosOrderFull, PosOrderRow,
+  BusinessDay, KdsTicket, KdsTicketLine, OrderLine, OrderSettings, OrderTicket, PosOrder, PosOrderFull, PosOrderRow,
 } from '../domain/order-types.js';
+import { SETTINGS_AT_START } from '../domain/order-types.js';
 import type { DeliveryChargeChange, DeliveryCorrection } from '../domain/rider-types.js';
 import { readOrderCreditRequest } from './credit-request-sql.js';
 import { newestUnpaidPrint, readCancellations, readDiscounts, readOrderApprovalRequest, readOrderFigures, readRefundBriefsOfOrder } from './pos5-sql.js';
@@ -18,10 +19,33 @@ export type Db = Pick<PoolClient, 'query'>;
  * so an answer built from a save's own RETURNING values equals the read API's.
  */
 
-/** The POS board row (PosOrderRow = the POS_ORDER live fields). */
+/**
+ * The order's money (one source for the board row and the order lists), as readOrderFigures (pos5-sql.ts): the bill's
+ * figures when paid, the hand-over's while it is OUT unpaid, else the order's money now through the database's own
+ * functions (pos_order_cancelled_total, pos_order_discount_total, pos_order_delivery_charge, pos_bill_tax: computeBill's
+ * twin). A deliberate copy of readOrderFigures' bill figures, in SQL so a list can show, filter and sum them in one
+ * statement: change both together. Agreement tests: mahir-2-order-lists-postgres.test.ts ("agrees with
+ * readOrderFigures") and orders-list-amount-postgres.test.ts. Needs `o` and `rh`; gives `b` (the bill), `fs`, `lv`.
+ * OFFSET 0: the planner then runs each function once per order, not once per use of its result (measured: half the time).
+ */
+const ORDER_MONEY_FROM = `
+  LEFT JOIN pos_bill b ON b.order_id = o.id
+  CROSS JOIN LATERAL (SELECT CASE WHEN b.id IS NOT NULL THEN 'BILL' WHEN rh.status = 'OUT' AND NOT rh.paid_before THEN 'HANDOVER' ELSE 'NOW' END AS src) fs
+  LEFT JOIN LATERAL (
+    SELECT n.cancelled, n.discount, n.delivery, t.tax, n.base + CASE WHEN st.tax_mode = 'EXCLUSIVE' THEN t.tax ELSE 0 END AS total
+    FROM (SELECT q.c AS cancelled, q.d AS discount, q.dc AS delivery, o.items_total - q.c + q.dc - q.d AS base
+          FROM (SELECT pos_order_cancelled_total(o.id) AS c, pos_order_discount_total(o.id) AS d, pos_order_delivery_charge(o.id) AS dc OFFSET 0) q) n
+    LEFT JOIN pos_setting st ON st.branch_id = o.branch_id
+    CROSS JOIN LATERAL (SELECT COALESCE(pos_bill_tax(n.base, st.tax_mode, st.tax_rate), 0) AS tax) t
+    WHERE fs.src = 'NOW') lv ON true`;
+/** What the bill says, or would say now (over ORDER_ROW_FROM). */
+export const ORDER_GRAND = `CASE fs.src WHEN 'BILL' THEN b.total WHEN 'HANDOVER' THEN rh.amount_due ELSE lv.total END`;
+
+/** The POS board row (PosOrderRow = the POS_ORDER live fields). `grand_total`: the bill's amount (ORDER_GRAND). */
 export const ORDER_ROW_SELECT = `SELECT o.id, o.order_number::text AS order_number, o.business_day_id, o.token_no, o.order_type,
   tb.name AS table_name, o.customer_name, c.name AS counter_name, o.kitchen_status,
   tk.total AS tickets_total, tk.ready AS tickets_ready, (o.items_total - pos_order_cancelled_total(o.id))::numeric(14,2)::text AS items_total,
+  (${ORDER_GRAND})::numeric(14,2)::text AS grand_total,
   ${ts('o.created_at')} AS created_at, ${ts('o.ready_at')} AS ready_at, ${ts('o.done_at')} AS done_at,
   CASE WHEN EXISTS (SELECT 1 FROM pos_cancellation cw WHERE cw.order_id = o.id AND cw.scope = 'ORDER') THEN 'CANCELLED'
        WHEN rh.status = 'WRITTEN_OFF' THEN 'WRITTEN_OFF'
@@ -33,20 +57,20 @@ export const ORDER_ROW_SELECT = `SELECT o.id, o.order_number::text AS order_numb
   (SELECT ar.kind FROM pos_approval_request ar WHERE ar.order_id = o.id AND ar.status = 'PENDING') AS pending_approval,
   o.order_reference, o.customer_id, o.waiter_id, w.name AS waiter_name, o.covers::int AS covers,
   pos_order_planned_rider(o.id) AS planned_rider_id, o.live_version::text AS live_version`;
-/** POS-4 (pos-4-contract.md 11.1): the order's hand-over (unique per order), for WITH_RIDER and rider_id. Mahir 1.4 (5.4): + the waiter. */
+/** POS-4 (pos-4-contract.md 11.1): the order's hand-over (unique per order), for WITH_RIDER and rider_id. Mahir 1.4 (5.4): + the waiter; + the order's money. */
 export const ORDER_ROW_FROM = `FROM pos_order o
   JOIN pos_counter c ON c.id = o.pos_counter_id
   LEFT JOIN pos_table tb ON tb.id = o.pos_table_id
   LEFT JOIN pos_waiter w ON w.id = o.waiter_id
   LEFT JOIN pos_rider_handover rh ON rh.order_id = o.id
   CROSS JOIN LATERAL (SELECT count(*) FILTER (WHERE t.status <> 'CANCELLED')::int AS total, count(*) FILTER (WHERE t.status = 'READY')::int AS ready
-                      FROM kds_ticket t WHERE t.order_id = o.id) tk`;
+                      FROM kds_ticket t WHERE t.order_id = o.id) tk${ORDER_MONEY_FROM}`;
 
 export interface OrderRowDb extends Omit<PosOrderRow, 'order_number'> { order_number: string }
 export const toOrderRow = (row: OrderRowDb): PosOrderRow => ({
   id: row.id, order_number: Number(row.order_number), business_day_id: row.business_day_id, token_no: row.token_no,
   order_type: row.order_type, table_name: row.table_name, customer_name: row.customer_name, counter_name: row.counter_name,
-  kitchen_status: row.kitchen_status, tickets_total: row.tickets_total, tickets_ready: row.tickets_ready, items_total: row.items_total,
+  kitchen_status: row.kitchen_status, tickets_total: row.tickets_total, tickets_ready: row.tickets_ready, items_total: row.items_total, grand_total: row.grand_total,
   created_at: row.created_at, ready_at: row.ready_at, done_at: row.done_at, payment_state: row.payment_state, rider_id: row.rider_id,
   pending_approval: row.pending_approval, order_reference: row.order_reference, customer_id: row.customer_id,
   waiter_id: row.waiter_id, waiter_name: row.waiter_name, covers: row.covers, planned_rider_id: row.planned_rider_id,
@@ -258,10 +282,20 @@ export async function readOpenDay(db: Db, branchId: string): Promise<BusinessDay
 
 /** The order settings of the branch (POS-2 6.10, Mahir 1.3 6.3): 15 minutes and Car Service off before the first setting. */
 export async function readOrderSettings(db: Db, branchId: string): Promise<{ late_after_minutes: number; car_service_enabled: boolean }> {
-  const row = (await db.query<{ late_after_minutes: number; car_service_enabled: boolean }>({
-    name: 'mahir13-order-settings', text: 'SELECT late_after_minutes, car_service_enabled FROM pos_setting WHERE branch_id = $1', values: [branchId],
+  const { late_after_minutes, car_service_enabled } = await readSettings(db, branchId);
+  return { late_after_minutes, car_service_enabled };
+}
+
+/**
+ * The setting row of the branch with its delivery limit (Mahir 8.5 T-5); `lock`: for the write. Before the first
+ * setting: the columns' start values (15 minutes, Car Service off, delivery 40 minutes).
+ */
+export async function readSettings(db: Db, branchId: string, lock = false): Promise<OrderSettings> {
+  const row = (await db.query<OrderSettings>({
+    name: lock ? 'mahir13-lock-setting' : 'mahir13-order-settings',
+    text: `SELECT late_after_minutes, car_service_enabled, delivery_limit_minutes FROM pos_setting WHERE branch_id = $1${lock ? ' FOR UPDATE' : ''}`, values: [branchId],
   })).rows[0];
-  return { late_after_minutes: row?.late_after_minutes ?? 15, car_service_enabled: row?.car_service_enabled ?? false };
+  return row ?? { ...SETTINGS_AT_START };
 }
 
 /** late_after_minutes of the branch (15 before the first setting). */

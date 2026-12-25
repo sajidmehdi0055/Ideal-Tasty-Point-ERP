@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { apiClient } from '../../lib/api-client';
 import { useLiveRows } from '../../lib/live';
 import { getPage, queryString, type PageResult } from '../../lib/paging';
-import type { Item, ItemCostHistoryEntry, ItemInput, ItemValueSummary } from './types';
+import type { Item, ItemCostHistoryEntry, ItemInput, ItemKitchenLevel, ItemValueSummary } from './types';
 
 const BASE_PATH = '/api/inventory/items';
 
@@ -72,6 +72,12 @@ function parseValueSummary(header: string | null): ItemValueSummary | null {
 export function getItem(id: string, options: { levels?: boolean } = {}): Promise<Item> {
   const path = `${BASE_PATH}/${encodeURIComponent(id)}`;
   return apiClient.get<Item>(options.levels ? `${path}?levels=true` : path);
+}
+
+/** `GET /items/:id?kitchen_levels=true` (stock.view): the item's stock and levels per active kitchen, by name (Mahir 6.9). */
+export async function getItemKitchenLevels(id: string): Promise<ItemKitchenLevel[]> {
+  const item = await apiClient.get<Item>(`${BASE_PATH}/${encodeURIComponent(id)}?kitchen_levels=true`);
+  return item.kitchen_levels ?? [];
 }
 
 /** `GET /items/:id/cost-history` (item.cost.view): one page, newest first (Mahir 4.1, contract 5.3). */

@@ -66,6 +66,16 @@ export function lineDiscountsPaisa(order: Pick<PosOrder, 'discounts' | 'lines'>,
     .reduce((sum, discount) => sum + paisaOf(discount.amount), 0n);
 }
 
+/**
+ * Σ ACTIVE line discounts as the server counts them (`counted_amount` above 0). For a paid order a line that came back
+ * with a refund still counts its discount, as on the bill (fix-day-report-refund-discount contract 4), so `left_quantity`
+ * does not tell it there.
+ */
+export function countedLineDiscountsPaisa(discounts: readonly Discount[]): bigint {
+  return discounts.filter(discount => discount.status === 'ACTIVE' && discount.line_id !== null)
+    .reduce((sum, discount) => sum + paisaOf(discount.counted_amount), 0n);
+}
+
 /** 5.2: the order discount's base = items − cancelled − the counted line discounts (never below 0; never the delivery charge). */
 export function orderBasePaisa(itemsPaisa: bigint, cancelledPaisa: bigint, lineDiscounts: bigint): bigint {
   const base = itemsPaisa - cancelledPaisa - lineDiscounts;
@@ -201,7 +211,8 @@ export function returnedItemsRefund(order: Pick<PosOrder, 'figures' | 'discounts
     if (line && own && pick.quantity >= line.left_quantity) lineShare += paisaOf(own.amount);
   }
   const orderDiscount = activeDiscount(order.discounts, null);
-  const base = orderBasePaisa(paisaOf(figures.items_total), paisaOf(figures.cancelled_total), lineDiscountsPaisa(order));
+  // The base the order discount's counted amount was taken from: the bill's (a paid order), also after an earlier refund.
+  const base = orderBasePaisa(paisaOf(figures.items_total), paisaOf(figures.cancelled_total), countedLineDiscountsPaisa(order.discounts));
   const orderShare = orderDiscount && base > 0n ? (2n * (value - lineShare) * paisaOf(orderDiscount.counted_amount) + base) / (2n * base) : 0n;
   let net = value - lineShare - orderShare;
   if (net < 0n) net = 0n;

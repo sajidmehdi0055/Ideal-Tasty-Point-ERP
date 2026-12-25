@@ -179,6 +179,10 @@ export class OrderService {
     return this.repository.setAvailability(itemId.data, input.available, auth);
   }
 
+  getSettings(context: unknown): Promise<OrderSettings> {
+    return this.repository.getSettings(requirePermission(context, 'pos.setup'));
+  }
+
   updateSettings(context: unknown, body: unknown): Promise<OrderSettings> {
     const auth = requirePermission(context, 'pos.setup');
     return this.repository.updateSettings(settingsSchema.parse(body), auth);

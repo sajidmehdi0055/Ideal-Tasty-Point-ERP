@@ -70,10 +70,10 @@ describe('Car Service switch and orders (D-7, D-8; contract 6.1, 6.3)', () => {
   it('PATCH /api/pos/settings: Manager switches it on (audited, changed key only), same value writes nothing; Cashier 403', async () => {
     const before = (await settingAudits()).length;
     expect((await h.call('Cashier', 'PATCH', '/api/pos/settings', { car_service_enabled: true })).statusCode).toBe(403);
-    expect((await h.ok('Manager', 'PATCH', '/api/pos/settings', { car_service_enabled: true })).json()).toEqual({ late_after_minutes: 15, car_service_enabled: true });
+    expect((await h.ok('Manager', 'PATCH', '/api/pos/settings', { car_service_enabled: true })).json()).toEqual({ late_after_minutes: 15, car_service_enabled: true, delivery_limit_minutes: 40 });
     const audits = await settingAudits();
     expect(audits.slice(before)).toEqual([{ before_data: { car_service_enabled: false }, after_data: { car_service_enabled: true } }]);
-    expect((await h.ok('Manager', 'PATCH', '/api/pos/settings', { car_service_enabled: true })).json()).toEqual({ late_after_minutes: 15, car_service_enabled: true });
+    expect((await h.ok('Manager', 'PATCH', '/api/pos/settings', { car_service_enabled: true })).json()).toEqual({ late_after_minutes: 15, car_service_enabled: true, delivery_limit_minutes: 40 });
     expect((await h.ok('Manager', 'PATCH', '/api/pos/settings', { late_after_minutes: 15 })).json().late_after_minutes).toBe(15);
     expect(await settingAudits()).toHaveLength(before + 1);
     expect((await h.ok('Cashier', 'GET', '/api/pos/start')).json().car_service_enabled).toBe(true);

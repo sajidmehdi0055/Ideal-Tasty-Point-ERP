@@ -24,7 +24,11 @@ export type CategoryView = (typeof CATEGORY_VIEWS)[number];
 export type CategoryGroup = 'category' | 'department';
 
 const filters = { order_type: z.enum(ORDER_TYPES).optional(), department_id: z.union([z.literal(DEALS), idSchema]).optional() };
-export const itemsQuerySchema = range({ view: z.enum(ITEM_VIEWS), ...filters, category_id: idSchema.optional(), name: searchParam.optional() });
+/** Mahir 8.5 (T-7): the dine-in orders of one waiter, or of none. */
+export const NO_WAITER = 'none';
+export const itemsQuerySchema = range({
+  view: z.enum(ITEM_VIEWS), ...filters, category_id: idSchema.optional(), name: searchParam.optional(), waiter_id: z.union([z.literal(NO_WAITER), idSchema]).optional(),
+});
 export const categoriesQuerySchema = range({ view: z.enum(CATEGORY_VIEWS), group: z.enum(['department', 'category']).optional(), ...filters })
   .superRefine((value, ctx) => {
     if (value.group !== undefined && value.view !== 'day') ctx.addIssue({ code: 'custom', path: ['group'], message: 'group goes with view=day only' });
@@ -32,6 +36,8 @@ export const categoriesQuerySchema = range({ view: z.enum(CATEGORY_VIEWS), group
 
 export interface ItemFilters {
   from: string; to: string; order_type?: OrderType | undefined; department_id?: string | undefined; category_id?: string | undefined; name?: string | undefined;
+  /** Item sale only (Mahir 8.5). */
+  waiter_id?: string | undefined;
 }
 export interface ItemsQuery extends ItemFilters { view: ItemView }
 export interface CategoriesQuery extends Omit<ItemFilters, 'category_id' | 'name'> { view: CategoryView; group?: CategoryGroup | undefined }
@@ -68,6 +74,8 @@ interface ReportHead {
 export interface ItemsTotal extends Figures { orders: number; addon_quantity: number }
 export interface ItemsReport extends ReportHead {
   view: ItemView; groups: ItemGroup[]; total: ItemsTotal;
+  /** Mahir 8.5: the waiter asked for (`id` null = orders with none; `name` null = not a waiter of this branch), else null. */
+  waiter: { id: string | null; name: string | null } | null;
   /** Of items and deals, an item's sizes together. */
   most_sold: Best | null; most_earned: Best | null;
 }

@@ -261,16 +261,39 @@ export const collectionSchema = z.object({
 }).strict();
 export type CollectionInput = z.infer<typeof collectionSchema>;
 
-export const customersQuerySchema = z.object({
+const labelFilter = z.union([z.literal('none'), idSchema]);
+const customerFilters = {
   search: searchParam.optional(),
   credit_allowed: boolParam.optional(),
   active: boolParam.optional(),
   /** Mahir 1.11 (B1, D-8): the blacklist list (`true`) or the others (`false`). */
   blacklisted: boolParam.optional(),
+  /** Mahir 9.4 (mahir-9.4-groups-levels-contract.md 6): group, level, who, and the figures of each row. */
+  group: labelFilter.optional(),
+  level: labelFilter.optional(),
+  who: z.enum(['NOT_SEEN_30', 'NEW_THIS_MONTH']).optional(),
+  sort: z.enum(['name', 'spend', 'orders']).default('name'),
+  figures: boolParam.optional(),
+};
+/** By name: lower(name), id. By spend or orders the cursor names its sort: a cursor of another sort is refused. */
+const customersCursor = z.union([
+  z.tuple([z.string().max(400), z.uuid()]),
+  z.tuple([z.literal('spend'), z.string().regex(/^-?[0-9]{1,20}(\.[0-9]{1,2})?$/), z.uuid()]),
+  z.tuple([z.literal('orders'), z.string().regex(/^[0-9]{1,18}$/), z.uuid()]),
+]);
+export const customersQuerySchema = z.object({
+  ...customerFilters,
   limit: limitParam.default(PAGE_DEFAULT_LIMIT),
-  cursor: cursorParam(z.tuple([z.string().max(400), z.uuid()])).optional(),
-}).strict();
+  cursor: cursorParam(customersCursor).optional(),
+}).strict().superRefine((value, ctx) => {
+  if (value.cursor && (value.cursor.length === 2 ? 'name' : value.cursor[0]) !== value.sort) {
+    ctx.addIssue({ code: 'custom', path: ['cursor'], message: 'cursor is of another sort; start again from the first page' });
+  }
+});
 export type CustomersQuery = z.infer<typeof customersQuerySchema>;
+/** The CSV: the filters and sort of the list, every row (`figures` is accepted and always on). */
+export const customersExportSchema = z.object(customerFilters).strict();
+export type CustomersFilter = z.infer<typeof customersExportSchema>;
 
 export const ledgerQuerySchema = z.object({
   limit: limitParam.default(PAGE_DEFAULT_LIMIT),

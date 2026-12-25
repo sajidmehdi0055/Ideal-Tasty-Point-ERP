@@ -22,7 +22,7 @@ import { ts } from './sql-time.js';
  */
 
 /** Replaces the one place where `from` stands; REPORT_SQL changing under a derived statement stops the start of the app. */
-function swap(text: string, from: string, to: string): string {
+export function swap(text: string, from: string, to: string): string {
   if (text.split(from).length !== 2) throw new Error(`Derived report statement: expected once: ${from}`);
   return text.replace(from, () => to);
 }

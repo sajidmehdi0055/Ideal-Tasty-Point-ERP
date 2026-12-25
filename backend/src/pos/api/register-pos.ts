@@ -38,10 +38,10 @@ export function registerPosRoutes(app: FastifyInstance, repository: PosRepositor
     return reply.type('application/json; charset=utf-8').send(answer.body);
   });
 
-  /* Departments (menu version), counters, tables, waiters (Mahir 1.4), halls (Mahir 9.2) and ready notes (Mahir 1.5) (none). */
+  /* Departments (menu version), counters, tables, waiters (Mahir 1.4), halls (Mahir 9.2), customer groups (Mahir 9.4) and ready notes (Mahir 1.5) (none). */
   const setupRoutes: [string, SetupKind][] = [
     ['departments', 'DEPARTMENT'], ['counters', 'COUNTER'], ['tables', 'TABLE'], ['waiters', 'WAITER'], ['ready-notes', 'READY_NOTE'],
-    ['variants', 'VARIANT'], ['halls', 'HALL'],
+    ['variants', 'VARIANT'], ['halls', 'HALL'], ['customer-groups', 'CUSTOMER_GROUP'],
   ];
   for (const [path, kind] of setupRoutes) {
     app.get(`/api/pos/${path}`, async (request, reply) => {

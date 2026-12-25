@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="ur-Latn">
+<head>
+<meta charset="utf-8">
+<title>Der wale orders</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#3346d3}a:hover{color:#2a3bb8}
+button,select,input{font-family:inherit}
+.t{width:100%;border-collapse:separate;border-spacing:0;overflow:clip;font-size:14px;font-variant-numeric:tabular-nums}
+.t th,.t td{padding:9px 8px;text-align:right;border-bottom:1px solid #e6e9f0;font-weight:500;white-space:nowrap}
+.t th:first-child{text-align:left}
+.t thead th{font-size:12.5px;font-weight:700;color:#475569;background:#fafbfd}
+.t tfoot th,.t tfoot td{font-weight:800;background:#eef2ff;border-bottom:0}
+.c{background:#fff;border:1px solid #e6e9f0;border-radius:12px;padding:16px 18px;box-sizing:border-box;min-width:0}
+.c h2{margin:0 0 10px;font-size:16px;font-weight:800}
+.f{display:flex;flex-direction:column;gap:4px;font-size:12.5px;font-weight:600;color:#475569}
+.f select,.f input{height:44px;min-width:170px;box-sizing:border-box;border:1px solid #cfd5e0;border-radius:8px;background:#fff;padding:0 10px;font-size:14px;color:#0f172a}
+.b{height:44px;padding:0 14px;border:1px solid #cfd5e0;border-radius:8px;background:#fff;font-weight:700;font-size:14px;color:#0f172a}
+.g{display:inline-flex;align-items:center;height:44px;padding:0 18px;border:0;border-radius:8px;font-weight:700;font-size:14px;color:#475569;text-decoration:none;background:#f1f3f8}
+.w{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:12px 18px;border:1px solid #e6e9f0;border-radius:12px;background:#fff}
+.p{display:inline-block;padding:4px 10px;border-radius:999px;background:#fdecea;color:#912018;font-weight:700}
+</style>
+</helmet>
+<div style="min-height:1000px;box-sizing:border-box;display:flex;flex-wrap:wrap;font-family:Manrope,system-ui,sans-serif;background:#f6f7fb;color:#0f172a;font-size:14px">
+<nav style="flex:1 0 210px;max-width:100%;background:#fff;border-right:1px solid #e6e9f0;padding:20px 12px;box-sizing:border-box;display:flex;flex-direction:column;gap:4px">
+<div style="font-weight:800;font-size:16px;padding:0 10px 14px">Ideal Tasty Point</div>
+<div style="font-size:12px;font-weight:700;color:#5f6b7e;padding:8px 10px 4px">Sales reports</div>
+<div style="padding:12px 10px;color:#475569;font-weight:600">Z-report</div>
+<div style="padding:12px 10px;color:#475569;font-weight:600">Sale report</div>
+<div style="padding:12px 10px;color:#475569;font-weight:600">Item sale</div>
+<div style="padding:12px 10px;color:#475569;font-weight:600">Ghante ke hisaab se</div>
+<a href="Main.dc.html" style="padding:12px 10px;border-radius:8px;background:#eef2ff;color:#3346d3;font-weight:700;text-decoration:none">Kitchen aur delivery ka waqt</a>
+<a href="Waiter.dc.html" style="padding:12px 10px;border-radius:8px;color:#475569;font-weight:600;text-decoration:none">Waiter</a>
+<div style="padding:12px 10px;color:#475569;font-weight:600">Day report</div>
+</nav>
+<main style="flex:999 1 560px;min-width:0;padding:22px 26px;box-sizing:border-box;display:flex;flex-direction:column;gap:16px">
+<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between">
+<div><h1 style="margin:0;font-size:24px;font-weight:800">Kitchen aur delivery ka waqt</h1><div style="color:#475569;margin-top:4px">Sun 20 Dec 2026 · 1 din · 200 orders</div></div>
+<div style="display:flex;flex-wrap:wrap;gap:8px"><button class="b">Print / PDF</button><button class="b">CSV (Excel)</button></div>
+</div>
+<div class="c" style="display:flex;flex-direction:column;gap:14px">
+<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center"><span style="font-weight:700;padding-right:8px">Kaise dekhna hai:</span>
+<a class="g" href="Main.dc.html">Khulasa</a><a class="g" href="Group.dc.html">Department, area, rider</a><a class="g" href="Orders.dc.html" style="background:#3346d3;color:#fff">Der wale orders</a></div>
+<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end">
+<label class="f">Muddat<select><option>Kal</option><option>Aaj (ab tak)</option><option>Is hafte</option><option>Is mahine</option><option>Khud chunein</option></select></label>
+<label class="f">Din se<input type="date" value="2026-12-20"></label>
+<label class="f">Din tak<input type="date" value="2026-12-20"></label>
+<label class="f">Order type<select><option>Sab</option><option>Dine-in</option><option>Takeaway</option><option>Delivery</option><option>Market Delivery</option><option>Car Service</option></select></label>
+<label class="f">Kaunsa waqt<select><option>Darwaze tak (kul)</option><option>Kitchen</option><option>Intezar</option><option>Raste mein</option></select></label>
+<label class="f">Kitne minute se zyada<input type="number" value="40" style="min-width:110px;width:110px"></label>
+</div>
+</div>
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px">
+<div class="c"><div style="color:#475569;font-weight:600">40 min se zyada lage</div><div style="font-size:26px;font-weight:800">38 orders</div><div style="color:#475569;margin-top:2px">90 delivery orders mein se · 42%</div></div>
+<div class="c"><div style="color:#475569;font-weight:600">Sab se lamba</div><div style="font-size:26px;font-weight:800">96 min</div><div style="color:#475569;margin-top:2px">order #142 · Gulberg</div></div>
+<div class="c"><div style="color:#475569;font-weight:600">Sab se zyada der kahan</div><div style="font-size:26px;font-weight:800">Kitchen</div><div style="color:#475569;margin-top:2px">38 mein se 21 orders mein</div></div>
+</div>
+<div class="c" style="overflow-x:auto"><h2>Der wale orders, sab se lamba pehle (minute)</h2>
+<table class="t" style="min-width:980px">
+<thead><tr><th scope="col">Order</th><th scope="col" style="text-align:left">Type</th><th scope="col">Likha gaya</th><th scope="col">Kitchen</th><th scope="col">Intezar</th><th scope="col">Raste mein</th><th scope="col">Kul waqt</th><th scope="col" style="text-align:left">Area</th><th scope="col" style="text-align:left">Rider</th><th scope="col" style="text-align:left">Der wala department</th></tr></thead>
+<tbody>
+<tr><th scope="row"><a href="#">#142</a></th><td style="text-align:left">Delivery</td><td>8:12 PM</td><td>31</td><td>22</td><td>43</td><td style="font-weight:800">96</td><td style="text-align:left">Gulberg</td><td style="text-align:left">Rider D</td><td style="text-align:left">Pizza</td></tr>
+<tr><th scope="row"><a href="#">#118</a></th><td style="text-align:left">Delivery</td><td>7:40 PM</td><td>28</td><td>14</td><td>39</td><td style="font-weight:800">81</td><td style="text-align:left">Gulberg</td><td style="text-align:left">Rider C</td><td style="text-align:left">Pizza</td></tr>
+<tr><th scope="row"><a href="#">#151</a></th><td style="text-align:left">Delivery</td><td>8:35 PM</td><td>24</td><td>18</td><td>33</td><td style="font-weight:800">75</td><td style="text-align:left">Cantt</td><td style="text-align:left">Rider D</td><td style="text-align:left">Pizza</td></tr>
+<tr><th scope="row"><a href="#">#097</a></th><td style="text-align:left">Delivery</td><td>2:05 PM</td><td>26</td><td>9</td><td>31</td><td style="font-weight:800">66</td><td style="text-align:left">Cantt</td><td style="text-align:left">Rider B</td><td style="text-align:left">Fast food</td></tr>
+<tr><th scope="row"><a href="#">#160</a></th><td style="text-align:left">Delivery</td><td>9:02 PM</td><td>22</td><td>12</td><td>29</td><td style="font-weight:800">63</td><td style="text-align:left">Satellite Town</td><td style="text-align:left">Rider A</td><td style="text-align:left">Pizza</td></tr>
+<tr><th scope="row"><a href="#">#133</a></th><td style="text-align:left">Delivery</td><td>8:01 PM</td><td>19</td><td>16</td><td>26</td><td style="font-weight:800">61</td><td style="text-align:left">Cantt</td><td style="text-align:left">Rider C</td><td style="text-align:left">Pizza</td></tr>
+<tr><th scope="row"><a href="#">#088</a></th><td style="text-align:left">Market Delivery</td><td>1:30 PM</td><td>21</td><td>11</td><td>23</td><td style="font-weight:800">55</td><td style="text-align:left">Market</td><td style="text-align:left">Rider B</td><td style="text-align:left">Fast food</td></tr>
+<tr><th scope="row"><a href="#">#171</a></th><td style="text-align:left">Delivery</td><td>9:41 PM</td><td>18</td><td>8</td><td>27</td><td style="font-weight:800">53</td><td style="text-align:left">Gulberg</td><td style="text-align:left">Rider A</td><td style="text-align:left">Pizza</td></tr>
+<tr><th scope="row"><a href="#">#125</a></th><td style="text-align:left">Delivery</td><td>7:52 PM</td><td>20</td><td>7</td><td>25</td><td style="font-weight:800">52</td><td style="text-align:left">Satellite Town</td><td style="text-align:left">Rider B</td><td style="text-align:left">Pizza</td></tr>
+<tr><th scope="row"><a href="#">#064</a></th><td style="text-align:left">Delivery</td><td>12:48 PM</td><td>17</td><td>9</td><td>25</td><td style="font-weight:800">51</td><td style="text-align:left">Model Town</td><td style="text-align:left">Rider A</td><td style="text-align:left">Biryani</td></tr>
+</tbody>
+</table>
+<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-top:12px"><span style="color:#475569">38 mein se 1 se 10</span><span style="display:flex;gap:8px"><button class="b">Pichhla</button><button class="b">Agla</button></span></div><p style="margin:10px 0 0;color:#475569;line-height:1.5">Order dabayein to us ki tafseel khulti hai. Customer ka naam, phone aur pata is report mein nahi. "Der wala department" = jo department sab se aakhir mein tayyar hua.</p></div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1000}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

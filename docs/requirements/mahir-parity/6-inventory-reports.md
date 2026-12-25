@@ -19,7 +19,7 @@ Phase 6 is read-only: no report changes stock, cost or a bill.
 | 6.7 | Purchase reports; product-wise sums of the document lists | Combined |
 | 6.8 | Demand forecasting (after the store trial) | Combined |
 
-Not in Phase 6: Stock need to be issued, Department issuance status (4.5). Done before: Low stock and Purchase demand sheet (Reorder list, 4.1 / 4.3).
+Not in Phase 6: Stock need to be issued, Department issuance status (4.5). Low stock and Purchase demand sheet: Reorder list done in 4.1 / 4.3, the rest in 6.9 below.
 
 ## 6.1 Stock value (Mahir "Stock Report For Value" ✔)
 
@@ -158,3 +158,14 @@ The other reports' filters are in the Project doc `claude/PHASE-6-INVENTORY-REPO
 | Q-2 | What is a "day" in the stock reports? | The restaurant's day, from day start to day close | The calendar day, 12 to 12 (PKQ-164); may become a setting later |
 
 Asked later, with their slices: who sees food cost and margin, target food cost %, which price comes first (6.5); variance limit (6.6).
+
+## 6.9 Low stock and Purchase demand sheet
+
+Status: screen list and design (https://claude.ai/artifact/QTbQ5n4c3NGWf6YDW26Kyk), design as changed by his answers PKQ-215..218 approved by the owner 2026-12-25 10:01 ("ok"). Contract next. Read in Mahir on 2026-12-25 (look only; both screens held no rows, so columns only).
+
+| Mahir | Filters | Columns | Ours |
+|---|---|---|---|
+| Low stock | Location, department, level kind (product / location and department); Excel, print, column choice | Ingredient, location, department, alert, reorder, max quantity, stock in hand | New report "Low stock": stores (one level on their total) and each kitchen with its own levels (PKQ-216); also counts items that have no level |
+| Purchase demand sheet | Location, department, level kind, supplier, visible columns, unit display; print; tick rows | Code, name, unit, stock, min, max, two calculated order quantities, last purchase rate, date, quantity and supplier; two signature lines | New sheet on the Reorder list's own figures (4.1): stock, reorder, max, on order (shown, not taken off, PKQ-215), quantity to buy in unit and packs, by supplier; no rate or Rs (PKQ-217); signature lines Store Keeper and Owner (PKQ-218); "Demand banao" uses the 4.3 demand |
+
+Already there and reused, not rebuilt: Reorder list with Make PO / Make demand, levels on the item (4.1), purchase demands (4.3). New: levels per kitchen (a migration, so the Architect). For the contract: who sees and sets kitchen levels with existing permissions, whether a kitchen's low item gives a notification, and whether it leads to a kitchen demand on the store.
