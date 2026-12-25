@@ -281,6 +281,9 @@ PKQ-22 to PKQ-25 were answered on 2026-12-10, PKQ-05 to PKQ-08, PKQ-12, PKQ-13, 
 | PKQ-282 | Order and comparison: (a) as designed: waiting work on top, then today's sales, compared with the same weekday last week up to the same time | 2026-12-25 | CONFIRMED |
 | PKQ-283 | Alerts and food cost: (a) only the alerts in the design now; food cost later, Owner only | 2026-12-25 | CONFIRMED. Food cost is not in DASH-1 |
 | PKQ-284 | Who sees supplier balance and waiting supplier payments on the dashboard? (a) The Owner and the Accountant; the Accountant sees only that part | 2026-12-25 | CONFIRMED |
+| PKQ-310 | Asked 2026-12-25 (chat "6", card; Mahir 6.6 Daily variance, design https://claude.ai/artifact/Mp6eVrAekG2BJrqb135g2K). When is a difference marked red? Recommended: no limit yet; the largest loss in Rs on top, a limit is decided after the trial | 2026-12-25 | CONFIRMED (owner in chat 6, 2026-12-25, card, recommended option chosen) |
+| PKQ-311 | Asked 2026-12-25 (chat "6", card; Mahir 6.6 Daily variance, design https://claude.ai/artifact/Mp6eVrAekG2BJrqb135g2K). Who sees Daily variance (it shows book stock and the loss in Rs)? Recommended: Owner and Manager, as Din ka hisaab; a person who counts does not see book stock | 2026-12-25 | CONFIRMED (owner in chat 6, 2026-12-25, card, recommended option chosen) |
+| PKQ-312 | Asked 2026-12-25 (chat "6", card; Mahir 6.6 Daily variance, design https://claude.ai/artifact/Mp6eVrAekG2BJrqb135g2K). An item that was not counted that day? Recommended: "Nahi gina", its difference stays empty and is not in the totals | 2026-12-25 | CONFIRMED (owner in chat 6, 2026-12-25, card, recommended option chosen) |
 
 DASH-1 follow-up to PKQ-283 (no own number, block 280-284 is used): should waiting Kitchen demand, Stock count and Blacklist requests, not in the picture, also show as approval chips? OPEN. DEFAULT (Master, PKQ-103): yes, each only while one is waiting.
 

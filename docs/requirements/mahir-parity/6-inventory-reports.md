@@ -142,6 +142,23 @@ Design https://claude.ai/artifact/TtD2pepUyqP8hCe7EjU1Yq (`Main.dc.html` "Ek ite
 
 Not in 6.3: goods on the way per day, purchase-unit display, physical closing and variance (6.6). Using the snapshot to speed up 6.1, 6.2, the minus list and the stock levels is a later slice (PERF-3b).
 
+## Slice 6.6 Daily variance (screen list and design; waits for the owner's OK)
+
+Design https://claude.ai/artifact/Mp6eVrAekG2BJrqb135g2K (boards "Daily variance", "Ek item, kai din"); answers PKQ-310..312. Read only: no stock, cost or count changes. Mahir's result table was described from its screen on 2026-12-20; there is no picture of it on the laptop.
+
+| Mahir | Ours in 6.6 |
+|---|---|
+| One day, or up to 31 days | One day for all items; one item over up to 31 days, one row per count, sums below |
+| Opening from last count or system opening | The last posted count of the item at that place; the calculation runs from count to count, not midnight to midnight |
+| Used by the count against ideal by recipe | Hona chahiye tha = last count + in - out - waste - recipe need; difference = counted - that. "Asal mein laga" on the item page |
+| Variance %, money | % of the recipe need; Rs as stored when the count was posted (4.7 D-8), an unposted count as an estimate |
+| Not counted: take system stock, or show | "Nahi gina", outside the totals (PKQ-312) |
+| Show only (all, difference, short, extra, not counted) | The same choices |
+| Department, category, product; Excel, print | Place, kind of count, category, item; CSV, Print / PDF |
+| Minimum variance % | Not now (PKQ-310) |
+
+To settle in the contract: reuse 4.7's posted differences (`closing-day-read.ts`), never a second calculation; the movement groups of 6.4; an item's first count (no earlier count); old counts from before 4.7; movements between counting and posting.
+
 ## Result columns of the later reports (read ✔, for their own slices)
 
 - **Stock report (6.2):** category, SKU, product, unit; then quantity and amount for: opening, plus-variation, purchase / production, transferred in, total stock, purchase return, transferred / production out, departments (issued, returned, remaining), sold, wastage, minus-variance, net variance, store closing (with rate); quantity only for in transit (in and out), physical closing and variance. Excel, print.
