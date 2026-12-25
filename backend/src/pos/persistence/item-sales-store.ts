@@ -2,7 +2,7 @@ import type { Pool } from 'pg';
 import type { AuthContext } from '../../auth/context.js';
 import { likePattern } from '../../inventory/domain/paging.js';
 import {
-  DEALS, type Best, type CategoriesQuery, type CategoriesReport, type CategoryRow, type Departments, type Figures, type ItemFilters, type ItemGroup, type ItemRow,
+  DEALS, NO_WAITER, type Best, type CategoriesQuery, type CategoriesReport, type CategoryRow, type Departments, type Figures, type ItemFilters, type ItemGroup, type ItemRow,
   type ItemsQuery, type ItemsReport, type ItemsTotal, type Option, type ReportColumn,
 } from '../domain/item-sales.js';
 import { ORDER_TYPES } from '../domain/order-types.js';
@@ -30,13 +30,14 @@ type Dimension = 'category_id' | 'department' | 'item_id' | 'size_id' | 'addon_i
 /**
  * f = the sale as entries: every item and deal line without its add-ons (its net value less theirs, I-4), and every
  * add-on of it. What a part of a deal adds is the deal's (I-3). $1 the branch, $2 the days, $3 NULL (no shifts chosen),
- * then the filters, each NULL for none: $4 order type (the order is read only where needed), $5 department ('deals'), $6 category, $7 name.
+ * then the filters, each NULL for none: $4 order type (the order is read only where needed), $5 department ('deals'), $6 category, $7 name,
+ * $8 waiter (Mahir 8.5 T-7: the dine-in orders of that waiter, 'none' = of no waiter).
  * w = when each order of the days was written, once per order.
  */
 const entriesSql = (withOrder: boolean, withHour: boolean) => `WITH ${T_DAYS}, ${O_ORDERS},
 ${NET_LINES},${withHour ? `
 w AS MATERIALIZED (
-  SELECT po.id, po.order_type, ${writtenHourSql('po')} AS hour, ${ownDateSql('po', 'bd')} AS own_date
+  SELECT po.id, po.order_type, po.waiter_id, ${writtenHourSql('po')} AS hour, ${ownDateSql('po', 'bd')} AS own_date
   FROM t JOIN pos_business_day bd ON bd.id = t.id JOIN pos_order po ON po.business_day_id = t.id),` : ''}
 x AS MATERIALIZED (
   SELECT nl.id, nl.order_id, nl.day_id, COALESCE(nl.department_id::text, '${DEALS}') AS department, COALESCE(deal.menu_item_id, nl.menu_item_id) AS item_id,
@@ -53,19 +54,20 @@ f AS MATERIALIZED (
   SELECT e.*, i.category_id${withOrder ? ', po.order_type' : ''}${withHour ? ', po.hour, po.own_date' : ''}
   FROM e JOIN menu_item i ON i.id = e.item_id${withOrder ? ` JOIN ${withHour ? 'w' : 'pos_order'} po ON po.id = e.order_id` : ''} LEFT JOIN menu_addon ad ON ad.id = e.addon_id
   WHERE ($4::text IS NULL${withOrder ? ' OR po.order_type = $4' : ''}) AND ($5::text IS NULL OR e.department = $5) AND ($6::uuid IS NULL OR i.category_id = $6)
-    AND ($7::text IS NULL OR COALESCE(ad.name, i.name) ILIKE $7))`;
+    AND ($7::text IS NULL OR COALESCE(ad.name, i.name) ILIKE $7)
+    AND ($8::text IS NULL${withOrder ? ` OR (po.order_type = 'DINE_IN' AND COALESCE(po.waiter_id::text, '${NO_WAITER}') = $8)` : ''}))`;
 
 /** `name` = one per `by` and `orders` (a prepared statement). The entries summed by `by`; and, per each of `orders` and over everything, the different orders with a quantity above 0 (I-5). */
 export async function readEntries(db: Db, name: string, auth: AuthContext, days: readonly ReportDay[], query: ItemFilters, by: readonly Dimension[], orders: readonly Dimension[]) {
   const columns = by.join(', ');
   const withHour = by.includes('hour');
-  const withOrder = withHour || query.order_type !== undefined || by.includes('order_type');
+  const withOrder = withHour || query.order_type !== undefined || query.waiter_id !== undefined || by.includes('order_type');
   const rows = await many(db, withOrder ? `${name}-typed` : name, `${entriesSql(withOrder, withHour)}
 SELECT 'ROW' AS level, ${by.map(x => `${x}::text AS ${x}`).join(', ')}, sum(quantity) AS quantity, sum(amount) AS amount FROM f GROUP BY ${columns}
 ${[null, ...orders].map(one => `UNION ALL
 SELECT '${one ?? 'ALL'}', ${by.map(x => (x === one ? `${x}::text` : 'NULL')).join(', ')}, count(DISTINCT order_id), NULL FROM f WHERE quantity > 0${one ? ` GROUP BY ${one}` : ''}`).join('\n')}`,
   [auth.branchId, days.map(x => x.id), null, query.order_type ?? null, query.department_id ?? null, query.category_id ?? null,
-    query.name === undefined ? null : likePattern(query.name)]);
+    query.name === undefined ? null : likePattern(query.name), query.waiter_id ?? null]);
   const counts = (one: Dimension) => new Map(rows.filter(x => x.level === one).map(x => [String(x[one]), n(x.quantity)]));
   return { entries: rows.filter(x => x.level === 'ROW'), orders: n(rows.find(x => x.level === 'ALL')?.quantity), ordersBy: counts };
 }
@@ -204,8 +206,10 @@ export async function itemsReport(pool: Pool, auth: AuthContext, query: ItemsQue
       const first = list[0];
       return first ? { ...first, share: shareOf({ ...first, share: null }) } : null;
     };
+    const waiter = query.waiter_id === undefined ? null : query.waiter_id === NO_WAITER ? { id: null, name: null }
+      : { id: query.waiter_id, name: (await many(client, 'item-waiter', 'SELECT name FROM pos_waiter WHERE branch_id = $1 AND id = $2::uuid', [auth.branchId, query.waiter_id]))[0]?.name as string | undefined ?? null };
     return {
-      view, ...head(query, days, names, shape), groups, total: total(entries, orders, shape),
+      view, ...head(query, days, names, shape), groups, total: total(entries, orders, shape), waiter,
       most_sold: best(items.filter(x => x.quantity > 0).sort((a, b) => b.quantity - a.quantity), x => quantityShare(x.quantity, shape.whole.quantity)),
       most_earned: best(items.filter(x => x.amount !== '0.00' && !isNegative(x.amount)), x => share(x.amount, shape.whole.amount)),
       server_time: await serverTime(client),

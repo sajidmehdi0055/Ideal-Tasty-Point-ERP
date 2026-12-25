@@ -122,7 +122,9 @@ describe('STATION route guard (4.4)', () => {
       // Mahir 8.3: Item sale, Category and department.
       'GET /api/pos/reports/items', 'GET /api/pos/reports/items.csv', 'GET /api/pos/reports/categories', 'GET /api/pos/reports/categories.csv',
       // Mahir 8.4: the sale by hour.
-      'GET /api/pos/reports/hours', 'GET /api/pos/reports/hours.csv']) {
+      'GET /api/pos/reports/hours', 'GET /api/pos/reports/hours.csv',
+      // Mahir 8.5: kitchen and delivery time, waiters, and the read of the limits.
+      'GET /api/pos/reports/timing', 'GET /api/pos/reports/timing.csv', 'GET /api/pos/reports/waiters', 'GET /api/pos/reports/waiters.csv', 'GET /api/pos/settings']) {
       expect([posFive, seen.has(posFive), STATION_ALLOWED_ROUTES.has(posFive)]).toEqual([posFive, true, false]);
     }
     const unknown = await ctx.app.inject({ method: 'GET', url: '/api/no/such/route?secret=1', headers: { authorization: headers.authorization } });

@@ -62,6 +62,7 @@ export interface PosOrderRepository {
 
   setAvailability(itemId: string, available: boolean, auth: AuthContext): Promise<Versioned<MenuItemRow>>;
   /** POS-2 (6.10) + Mahir 1.3 (6.3): the changed keys only; same values write nothing. */
+  getSettings(auth: AuthContext): Promise<OrderSettings>;
   updateSettings(input: SettingsInput, auth: AuthContext): Promise<OrderSettings>;
 
   board(departmentId: string | null, stationDepartment: string | null, auth: AuthContext): Promise<KdsBoard>;

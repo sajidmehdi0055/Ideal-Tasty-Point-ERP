@@ -206,7 +206,8 @@ export interface KdsBoard {
 }
 
 /** POS-2 (6.10) + Mahir 1.3 (6.3): the branch's order settings (PATCH /api/pos/settings answer). */
-export interface OrderSettings { late_after_minutes: number; car_service_enabled: boolean }
+/** `delivery_limit_minutes`: Mahir 8.5 (T-5), null = not set; it has no default. */
+export interface OrderSettings { late_after_minutes: number; car_service_enabled: boolean; delivery_limit_minutes: number | null }
 
 export interface PosStart {
   server_time: string;
