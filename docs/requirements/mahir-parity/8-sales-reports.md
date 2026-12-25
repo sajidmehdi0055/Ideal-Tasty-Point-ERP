@@ -173,7 +173,7 @@ Kept from 8.1 to 8.3: business day, also after midnight; `pos.report.view`; sale
 
 # Slice 8.5 — Waiter; kitchen and delivery time
 
-Written 2026-12-25. Status: screen list and design (Design artifact "Phase 8.5: Waiter, kitchen aur delivery ka waqt design", https://claude.ai/artifact/Nd2144sFAVWhyZMQyqQ2w8). **Not approved yet; no code before the owner's OK.** Source: read-only look at Mahir on 2026-12-25 (Kitchen & Rider Timing with yesterday's data, its older twin Kitchen & Rider Performance, Waiter Wise).
+Written 2026-12-25. Status: screen list and design (Design artifact "Phase 8.5: Waiter, kitchen aur delivery ka waqt design", https://claude.ai/artifact/Nd2144sFAVWhyZMQyqQ2w8). **Owner 2026-12-25 (PKQ-228): the limits are settings, not fixed; start.** Source: read-only look at Mahir on 2026-12-25 (Kitchen & Rider Timing with yesterday's data, its older twin Kitchen & Rider Performance, Waiter Wise).
 
 | Mahir | Ours in 8.5 |
 |---|---|
@@ -191,7 +191,7 @@ Written 2026-12-25. Status: screen list and design (Design artifact "Phase 8.5: 
 
 Our times: order written, all departments Ready, handed to the customer or the rider, Delivered (the Dispatcher's button), per department ticket shown and Ready. Rider "on time back" stays in the Rider hub (9.3), not repeated here.
 
-## Owner questions for 8.5 (asked one at a time)
+## Owner questions for 8.5 (answered 2026-12-25, PKQ-228: both limits are settings of the Owner / Manager; start)
 
 - **Q-1** The limit for a delivery, order written to the door: how many minutes count as on time? (Mahir shows 40 now.)
 - **Q-2** The limit for a kitchen ticket: how many minutes?
