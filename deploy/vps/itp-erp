@@ -409,17 +409,17 @@ cmd_auto_run() {
 cmd_secure_ssh() {
   local conf=/etc/ssh/sshd_config.d/00-itp-erp.conf answer
   case "${1:-}" in
-    off) rm -f "$conf"; systemctl reload ssh; say "Password sign-in as before" ;;
+    off) rm -f "$conf"; systemctl try-reload-or-restart ssh; say "Password sign-in as before" ;;
     on)
       grep -qE '^(ssh-|ecdsa-|sk-)' /root/.ssh/authorized_keys 2>/dev/null || die "no key in /root/.ssh/authorized_keys yet; you would lock yourself out"
       echo "Open a SECOND window now and sign in there with the key. Keep this window open."
       read -rp "Did the key work in the second window? Type YES: " answer; [[ "$answer" == YES ]] || die "nothing was changed"
       printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin prohibit-password\n' > "$conf"
+      mkdir -p /run/sshd   # missing until the first connection (Ubuntu starts SSH on demand); sshd -t and -T need it
       sshd -t || { rm -f "$conf"; die "the SSH settings are not valid; nothing was changed"; }
-      systemctl reload ssh
+      systemctl try-reload-or-restart ssh
       # Another file may win over ours; ask SSH itself.
-      mkdir -p /run/sshd
-      [[ "$(sshd -T | awk '$1 ~ /^(password|kbdinteractive)authentication$/ {print $2}' | sort -u)" == no ]] || { rm -f "$conf"; systemctl reload ssh; die "another SSH setting still allows passwords; nothing was changed"; }
+      [[ "$(sshd -T | awk '$1 ~ /^(password|kbdinteractive)authentication$/ {print $2}' | sort -u)" == no ]] || { rm -f "$conf"; systemctl try-reload-or-restart ssh; die "another SSH setting still allows passwords; nothing was changed"; }
       say "Sign-in to this server is with a key only" ;;
     *) die "itp-erp secure-ssh on | off" ;;
   esac
