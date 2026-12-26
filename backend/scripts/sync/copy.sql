@@ -13,13 +13,15 @@ SELECT format('CREATE TABLE %I (LIKE %I.%I INCLUDING ALL)', t, :'schema_name', t
   FROM unnest(ARRAY['user_session', 'user_session_refresh_history', 'identity_audit', 'push_subscription', 'push_delivery',
                     'notification_action_token']) AS t \gexec
 -- The same rules as the originals: exactly the ERP's column grants (read before they are taken away below), and the guards.
+-- Not user_session_guard_insert: it locks the user's row, which this login may not do in a copied table. What it
+-- refuses (a department screen's login, an approval phone) cannot start here: only COPY_SIGN_IN_ROLES sign in.
 SELECT format('GRANT %s (%I) ON %I TO %I', p, a.attname, c.relname, :'copy_role')
   FROM pg_class c JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped, unnest(ARRAY['INSERT', 'UPDATE']) AS p
  WHERE c.relnamespace = :'schema_name'::regnamespace AND to_regclass(format('%I.%I', :'local_schema', c.relname)) IS NOT NULL
    AND has_column_privilege(:'copy_role', c.oid, a.attnum, p) \gexec
 SELECT replace(pg_get_triggerdef(t.oid), format(' ON %I.%I ', :'schema_name', c.relname), format(' ON %I.%I ', :'local_schema', c.relname))
   FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
- WHERE NOT t.tgisinternal AND c.relnamespace = :'schema_name'::regnamespace
+ WHERE NOT t.tgisinternal AND t.tgname <> 'user_session_guard_insert' AND c.relnamespace = :'schema_name'::regnamespace
    AND to_regclass(format('%I.%I', :'local_schema', c.relname)) IS NOT NULL \gexec
 
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON ALL TABLES IN SCHEMA :"schema_name" FROM :"copy_role";

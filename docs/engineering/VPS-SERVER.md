@@ -46,7 +46,7 @@ itp-erp status
 `itp-erp deploy <commit>` or `itp-erp deploy release-20261226-1`:
 
 1. takes the version from GitHub; only a commit on main (see `--unmerged`);
-2. builds it while the ERP keeps running, as a user that can read no password;
+2. builds it while the ERP keeps running, as a user (`itp-build`) that gets no password. Only the packages and the built program are taken from there; everything else of a version comes from Git again, unpacked by root. The database is changed as another user (`itp-db`);
 3. when the version changes the database: makes a backup, restores it into a separate database and tries the changes there first;
 4. stops the ERP, makes another backup, changes the database, starts the new version, checks its health;
 5. when anything fails after the stop, puts the previous version **and its data** back by itself.
@@ -64,6 +64,7 @@ Database `..._kept_...` and the dumps in `/var/backups/itp-erp/deploy` hold old 
 ## 5. Not here yet
 
 - Encrypted backups and a copy outside the VPS (stage 5). With dummy data nothing is lost by waiting.
+- **Before real data:** the connection between the two servers must be encrypted (tunnel of stage 2, or `sslmode=require`); a copy of a real restaurant database is not a test server any more, so `--unmerged` is refused there.
 - The lock after 5 wrong passwords is per user name. On the internet anyone who knows a user name can keep it locked (open decision B5). Decide it before real data.
 - Phone push: put the output of `npm run push:keys` into `/etc/itp-erp/erp.env` and restart (`systemctl restart itp-erp`).
 - An alarm when the VPS itself is down.
