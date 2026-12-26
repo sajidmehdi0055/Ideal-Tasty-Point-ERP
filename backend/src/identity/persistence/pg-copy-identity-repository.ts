@@ -12,8 +12,8 @@ import { PgIdentityRepository, PgIdentityTransaction } from './pg-identity-repos
  *
  * - Only `roles` can sign in: for everyone else the user does not exist here.
  * - Wrong passwords and locks are counted here on their own. A lock set at the restaurant holds here too.
- * - A login ends when the password changes at the restaurant, when the user is switched off or loses the role, or
- *   when a login of his is ended there by an Owner after this one began.
+ * - A login ends when the restaurant changes the password or the user, or signs him out everywhere: his number of such
+ *   events there is remembered at sign-in. Counted, not dated, so the two servers' clocks do not matter.
  */
 interface LoginState { failed_login_count: number; locked_until: Date | null; last_login_at: Date | null }
 
@@ -32,12 +32,14 @@ async function stateOf(db: Pool | PoolClient, userId: string): Promise<LoginStat
   return (await db.query<LoginState>('SELECT failed_login_count, locked_until, last_login_at FROM login_state WHERE user_id = $1', [userId])).rows[0];
 }
 
+/** The restaurant's events that end a user's logins (`u`); an append-only log, so the number only grows. */
+const eventsOf = (sharedSchema: string) => `(SELECT count(*) FROM ${sharedSchema}.identity_audit a WHERE a.target_user_id = u.id
+  AND a.event_type IN ('SESSIONS_REVOKED', 'PASSWORD_RESET', 'PASSWORD_CHANGED', 'USER_UPDATED'))`;
+
 /** Whether the restaurant ended this login. `sharedSchema` is the schema of the copied tables. */
 async function endedAtRestaurant(db: Pool | PoolClient, sharedSchema: string, sessionId: string): Promise<boolean> {
   const result = await db.query<{ ended: boolean }>(
-    `SELECT s.password_key IS DISTINCT FROM ${PASSWORD_KEY} OR EXISTS (
-       SELECT 1 FROM ${sharedSchema}.user_session r WHERE r.user_id = s.user_id AND r.revoked_at > s.created_at
-         AND r.revoked_reason IN ('REVOKED_BY_OWNER', 'PASSWORD_RESET', 'PASSWORD_CHANGED', 'USER_DEACTIVATED')) AS ended
+    `SELECT s.password_key IS DISTINCT FROM ${PASSWORD_KEY} OR s.restaurant_events IS DISTINCT FROM ${eventsOf(sharedSchema)} AS ended
      FROM user_session s JOIN app_user u ON u.id = s.user_id WHERE s.id = $1`,
     [sessionId],
   );
@@ -77,7 +79,7 @@ class CopyIdentityTransaction extends PgIdentityTransaction {
 
   override async insertSession(session: NewSession): Promise<void> {
     await super.insertSession(session);
-    await this.client.query(`UPDATE user_session s SET password_key = ${PASSWORD_KEY} FROM app_user u WHERE s.id = $1 AND u.id = s.user_id`, [session.id]);
+    await this.client.query(`UPDATE user_session s SET password_key = ${PASSWORD_KEY}, restaurant_events = ${eventsOf(this.sharedSchema)} FROM app_user u WHERE s.id = $1 AND u.id = s.user_id`, [session.id]);
   }
 
   override async lockSessionByRefreshHash(hash: string): Promise<RefreshTokenMatch | null> {

@@ -99,12 +99,16 @@ ln -sfn "$NODE_DIR" "$BASE/node"
 ok "$("$BASE/node/bin/node" --version)"
 
 step 4 "Accounts and folders"
-# itp runs the ERP; itp-build downloads packages and builds, and can read no password.
+# itp runs the ERP. itp-build downloads packages and builds, and never gets a password. itp-db changes the database.
 id itp &>/dev/null || useradd --system --home-dir "$DATA" --shell /usr/sbin/nologin itp
 id itp-build &>/dev/null || useradd --system --home-dir /var/cache/itp-build --shell /usr/sbin/nologin itp-build
+id itp-db &>/dev/null || useradd --system --home-dir /var/cache/itp-db --shell /usr/sbin/nologin itp-db
+# itp owns its data folder and could put a link there; root must not follow it.
+[[ ! -L "$DATA" && ! -L "$DATA/bill-files" ]] || fail "$DATA or its bill-files is a link; it must be a real folder"
 install -d -m 700 -o root -g root "$ETC" "$BACKUPS"
 install -d -m 750 -o itp -g itp "$DATA" "$DATA/bill-files"
 install -d -m 700 -o itp-build -g itp-build /var/cache/itp-build
+install -d -m 700 -o itp-db -g itp-db /var/cache/itp-db
 # The link itself, not timedatectl: that one may also move the clock of the machine.
 ln -sfn /usr/share/zoneinfo/Asia/Karachi /etc/localtime; echo Asia/Karachi > /etc/timezone
 ok "itp, itp-build; time zone Asia/Karachi"
@@ -189,7 +193,11 @@ ok "open: SSH (${ssh_ports:-22}), 80, 443. Closed: everything else, the database
 
 step 9 "The ERP itself (a few minutes)"
 trap - ERR
-if [[ -L "$BASE/current" ]]; then echo "  Already installed. For another version use: itp-erp deploy <commit>"
+if [[ -L "$BASE/current" ]]; then
+  echo "  Already installed. For another version use: itp-erp deploy <commit>"
+  systemctl restart itp-erp
+  for i in $(seq 40); do curl -fsS -m 5 "http://127.0.0.1:$PORT/api/health" 2>/dev/null | grep '"ok"' >/dev/null && break; sleep 1; done
+  (( i < 40 )) || { itp-erp logs | tail -20 >&2; echo "INSTALL FAILED: the ERP does not answer (above)" >&2; exit 1; }
 else "$BASE/bin/itp-erp" deploy "$COMMIT" $UNMERGED || exit 1; fi
 
 cat <<TXT

@@ -17,6 +17,7 @@ RestartSec=3
 TimeoutStopSec=20
 UMask=0027
 NoNewPrivileges=yes
+ProtectProc=invisible
 ProtectSystem=strict
 ReadWritePaths=/var/lib/itp-erp
 ProtectHome=yes

@@ -197,6 +197,83 @@ describe.skipIf(!replicaUrl)('two-server sync, stage 3: the ERP on the copy', ()
     expect(writable).toEqual([]);
   });
 
+  const steadyJson = (r: { body: string }) => JSON.parse(r.body.replace(/"(as_of|as_at|generated_at|now|server_time|printed_at)":"[^"]*"/g, '"$1":"-"')) as unknown;
+  it('reads that do work first at the restaurant do none on the copy: snapshot days, first reasons, due repeating orders', async () => {
+    const owner = h.users.Owner!.id;
+    const post = async (url: string, body: unknown) => (await h.ok('Owner', 'POST', url, body, 201, { 'idempotency-key': `sync3-${url}` })).json() as { id: string };
+    const goods = await post('/api/inventory/items', { item_name: 'Sync rice', primary_item_type: 'RAW_MATERIAL', base_uom: 'KG', brand: 'Generic / No Brand' });
+    const brand = await post('/api/inventory/brands', { name: 'Sync brand' });
+    const pack = await post('/api/inventory/pack-variants', { item_id: goods.id, brand_id: brand.id, pack_uom_id: 'a0000000-0000-4000-8000-000000000009', conversion_factor: '1' });
+    const supplier = await post('/api/inventory/suppliers', { name: 'Sync supplier', contact: '0300-1234567', type: 'CREDIT' });
+    // Written straight into the restaurant's tables: nothing has read them there yet, so all three jobs are due.
+    const client = await h.admin.connect();
+    try {
+      await client.query('BEGIN; SET LOCAL session_replication_role = replica');
+      const place = (await client.query<{ id: string }>(`SELECT id FROM stock_location WHERE branch_id = 'branch-main' ORDER BY id LIMIT 1`)).rows[0]!.id;
+      for (let day = 1; day <= 6; day += 1) {
+        await client.query(`INSERT INTO stock_movement (id, item_id, location_id, movement_type, quantity_delta, created_at, ledger_seq)
+          VALUES (gen_random_uuid(), $1, $2, 'RECEIPT', 5, clock_timestamp() - make_interval(days => $3), nextval(pg_get_serial_sequence('stock_movement', 'ledger_seq')))`, [goods.id, place, day]);
+      }
+      await client.query('DELETE FROM stock_day_snapshot; DELETE FROM stock_snapshot_day; DELETE FROM stock_adjustment_reason; DELETE FROM stock_count_reason');
+      const order = (await client.query<{ id: string }>(`INSERT INTO repeat_order (id, branch_id, supplier_id, created_by, created_at) VALUES (gen_random_uuid(), 'branch-main', $1, $2, clock_timestamp() - interval '8 days') RETURNING id`, [supplier.id, owner])).rows[0]!.id;
+      const version = (await client.query<{ id: string }>(`INSERT INTO repeat_order_version (id, repeat_order_id, branch_id, version_no, days_mask, created_by, created_at, request_key, request_hash)
+        VALUES (gen_random_uuid(), $1, 'branch-main', 1, 127, $2, clock_timestamp() - interval '8 days', 'sync-3', repeat('a', 64)) RETURNING id`, [order, owner])).rows[0]!.id;
+      await client.query(`INSERT INTO repeat_order_line (id, version_id, branch_id, line_no, pack_variant_id, item_id, brand_id, quantity) VALUES (gen_random_uuid(), $1, 'branch-main', 1, $2, $3, $4, 3)`, [version, pack.id, goods.id, brand.id]);
+      await client.query('COMMIT');
+    } finally { client.release(); }
+    await caughtUp();
+    expect((await signInOnCopy('Owner')).statusCode).toBe(200);
+    const today = new Date(Date.now() + 5 * 3_600_000).toISOString().slice(0, 10);
+    const weekAgo = new Date(Date.now() + 5 * 3_600_000 - 6 * 86_400_000).toISOString().slice(0, 10);
+    const contents = async () => {
+      const tables = (await vps.query<{ t: string }>('SELECT tablename AS t FROM pg_tables WHERE schemaname = $1 ORDER BY 1', [schema])).rows;
+      const found: Record<string, string> = {};
+      for (const { t } of tables) found[t] = (await vps.query<{ h: string }>(`SELECT count(*) || ':' || COALESCE(sum(hashtextextended(x::text, 0)), 0) AS h FROM ${schema}."${t}" x`)).rows[0]!.h;
+      return found;
+    };
+    const before = await contents();
+    // The copy is asked first: at the restaurant these same reads write.
+    const urls = ['/api/inventory/repeating-orders', '/api/inventory/stock-adjustments/reasons', '/api/inventory/counts/reasons',
+      `/api/inventory/reports/daily-movement?item_id=${goods.id}&date_from=${weekAgo}&date_to=${today}`];
+    for (const url of urls) {
+      const there = await onCopy('GET', url);
+      expect([url, there.statusCode, there.statusCode === 200 ? '' : there.body]).toEqual([url, 200, '']);
+    }
+    expect(await contents()).toEqual(before);
+    // The figures are right all the same (added up from the movements), and the restaurant's own work arrives whole.
+    const daily = steadyJson(await onCopy('GET', urls[3]!));
+    for (const url of urls) expect((await h.call('Owner', 'GET', url)).statusCode).toBe(200);
+    expect(steadyJson(await h.call('Owner', 'GET', urls[3]!))).toEqual(daily);
+    expect(await h.count('SELECT count(*) AS n FROM repeat_order_draft')).toBe(1);
+    expect(await h.count('SELECT count(*) AS n FROM stock_snapshot_day')).toBeGreaterThan(0);
+    await caughtUp();
+    for (const table of ['stock_snapshot_day', 'stock_day_snapshot', 'repeat_order_draft', 'stock_adjustment_reason', 'stock_count_reason']) {
+      expect([table, (await vps.query<{ n: number }>(`SELECT count(*)::int AS n FROM ${schema}.${table}`)).rows[0]!.n]).toEqual([table, await h.count(`SELECT count(*) AS n FROM ${table}`)]);
+    }
+    const functions = (await vps.query<{ f: string }>(
+      `SELECT p.proname AS f FROM pg_proc p WHERE p.pronamespace = $1::regnamespace AND p.prosecdef AND p.provolatile = 'v' AND has_function_privilege($2, p.oid, 'EXECUTE')`, [schema, role])).rows;
+    expect(functions).toEqual([]);
+    const client2 = await copyPool.connect();
+    try {
+      await expect(client2.query(`SELECT * FROM ${schema}.inventory_stock_snapshot_refresh('branch-main', 7)`)).rejects.toThrow(/permission denied/);
+      expect((await client2.query(`SELECT built_days FROM inventory_stock_snapshot_refresh('branch-main', 7)`)).rows).toEqual([{ built_days: 0 }]);
+      expect((await client2.query(`SELECT inventory_make_repeat_drafts('branch-main') AS n`)).rows).toEqual([{ n: 0 }]);
+    } finally { client2.release(); }
+  }, 60_000);
+
+  it('the tables of the VPS itself keep the rules of the originals', async () => {
+    const guards = async (where: string) => (await vps.query<{ g: string }>(
+      `SELECT c.relname || '.' || t.tgname AS g FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid WHERE NOT t.tgisinternal AND c.relnamespace = $1::regnamespace
+         AND c.relname IN ('user_session', 'user_session_refresh_history', 'identity_audit', 'push_subscription', 'push_delivery', 'notification_action_token') ORDER BY 1`, [where])).rows;
+    expect(await guards(local)).toEqual(await guards(schema));
+    const client = await copyPool.connect();
+    try {
+      for (const sql of ['UPDATE identity_audit SET ip = NULL', 'DELETE FROM user_session', `UPDATE user_session SET user_id = gen_random_uuid()`, 'UPDATE push_subscription SET user_id = gen_random_uuid()']) {
+        await expect(client.query(sql), sql).rejects.toThrow(/permission denied/);
+      }
+    } finally { client.release(); }
+  });
+
   it('an open screen on the VPS changes by itself: menu change and new order arrive as live events', async () => {
     expect((await signInOnCopy('Owner')).statusCode).toBe(200);
     const address = copy.server.address() as { port: number };
@@ -267,6 +344,11 @@ describe.skipIf(!replicaUrl)('two-server sync, stage 3: the ERP on the copy', ()
     await caughtUp();
     expect((await onCopy('GET', '/api/auth/me')).statusCode).toBe(401);
     expect((await onCopy('POST', '/api/auth/refresh')).statusCode).toBe(401);
+    // Once more, with no login of his open at the restaurant: the event counts, not a session row.
+    expect((await signInOnCopy('Owner3')).statusCode).toBe(200);
+    expect((await h.call('Owner', 'POST', `/api/users/${other.id}/revoke-sessions`)).statusCode).toBeLessThan(300);
+    await caughtUp();
+    expect((await onCopy('GET', '/api/auth/me')).statusCode).toBe(401);
     expect((await signInOnCopy('Owner3')).statusCode).toBe(200);
     await h.admin.query(`UPDATE app_user SET password_hash = password_hash || 'x' WHERE id = $1`, [other.id]);
     await caughtUp();

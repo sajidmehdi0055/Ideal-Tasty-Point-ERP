@@ -52,6 +52,12 @@ INSTALL="bash /root/vps/install.sh --domain $DOMAIN --database $DB --repo file:/
 
 echo "== install"
 on 'python3 -c 1 2>/dev/null; (exec 3<>/dev/tcp/127.0.0.1/80) 2>/dev/null' && fail 'port 80 in use at the start' || true
+# Every command line of the machine, ten times a second, until the end: no password may ever be on one.
+on 'cat > /usr/local/bin/watch-args; chmod +x /usr/local/bin/watch-args' <<'W'
+#!/bin/bash
+while :; do for f in /proc/[0-9]*/cmdline; do tr '\0' ' ' < "$f"; echo; done 2>/dev/null | sort -u >> /var/tmp/args; sleep .1; done
+W
+watch() { on 'systemd-run -q --unit=watch-args /usr/local/bin/watch-args'; }; watch
 on "$INSTALL --commit $V1" || fail install
 is 'the ERP answers over HTTPS' "$(health)" '{"status":"ok"}'
 is 'version 1 runs' "$(version)" "${V1:0:12}"
@@ -60,9 +66,12 @@ is 'settings readable by root only' "$(on 'stat -c %a%U /etc/itp-erp /etc/itp-er
 is 'database and app listen on this server only' "$(on "ss -Hltn | awk '{print \$4}' | grep -E ':(5432|8080)\$' | grep -vE '^(127.0.0.1|\\[::1\\]):' | wc -l")" 0
 is 'firewall: only 22, 80, 443' "$(on "ufw status | awk '/ALLOW/ && !/v6/{print \$1}' | sort | paste -sd,")" '22/tcp,443/tcp,80/tcp'
 is 'temporary tables refused to the app login' "$(db "SELECT has_database_privilege('itp_runtime', '$DB', 'TEMPORARY')")" f
+is 'the running program is ours, not the build user'"'"'s' "$(on 'find /opt/itp-erp/releases -not -user root | wc -l; ls /opt/itp-erp/releases | grep -cE "build|partial" || true' | paste -sd:)" 0:0
 is 'no secret in the logs' "$(on '. /etc/itp-erp/secrets; journalctl --no-pager | grep -cE "$OWNER_PW|$RUNTIME_PW|$JWT" || true')" 0
 is 'http goes to https' "$(on "curl -s -o /dev/null -w '%{http_code}' -H 'Host: $DOMAIN' http://127.0.0.1/")" 308
-on "$INSTALL --commit $V1" >/dev/null && is 'install again: still fine' "$(health)" '{"status":"ok"}'
+refused 'backup-test before the first backup says so' 'itp-erp backup-test' 'there is no backup yet'
+on 'systemctl stop itp-erp'
+on "$INSTALL --commit $V1" >/dev/null && is 'install again: starts a stopped ERP: still fine' "$(health)" '{"status":"ok"}'
 
 echo "== first Owner, dummy data, sign-in"
 python3 - "$NAME" "$PW" <<'P' || fail 'create-owner / demo'
@@ -114,6 +123,7 @@ on "systemctl kill -s KILL itp-erp; systemctl stop itp-erp; f=\$(ls -1t /var/bac
 db "DROP TABLE fake_good"
 docker restart -t 20 "$NAME" >/dev/null; sleep 15
 is 'after the restart the ERP waits' "$(on 'systemctl is-active itp-erp || true')" inactive
+[[ "$(docker inspect -f '{{.State.Running}}' "$NAME")" == true ]] && watch
 refused 'no new deploy before recover' "itp-erp deploy release-20990101-2" 'itp-erp recover'
 on 'itp-erp recover' >/dev/null || fail recover
 is 'recovered with its data' "$(health):$(db 'SELECT count(*) FROM fake_good')" '{"status":"ok"}:2'
@@ -141,6 +151,11 @@ answers="printf 'localhost\n5433\n\n\nshop-password-1\n' | itp-erp copy start"
 on "${answers/shop-password-1/wrong-password}" >/dev/null 2>&1 && fail 'a wrong password was accepted' || is 'wrong password: everything runs as before' "$(health):$(copy_db)" "{\"status\":\"ok\"}:$DB"
 on "$answers" || fail 'copy start'
 C="$(copy_db)"; beat; sleep 1
+refused 'no way back to the data from before the copy' 'itp-erp rollback --restore-data' 'no earlier version'
+is 'only the read-only login may open the copy' "$(db "SELECT has_database_privilege('itp_runtime', '$C', 'CONNECT')" "$C")" f
+# Another VPS copying the same restaurant, switched off for the moment: its changes must stay kept.
+shop "SELECT pg_create_logical_replication_slot('erp_copy_20990101000000', 'pgoutput')" >/dev/null
+db 'CREATE DATABASE erp_copy_20000101000000' postgres   # left behind by an interrupted rebuild
 is 'the copy runs' "$(health):$(shop 'SELECT count(*) FROM pos_customer' | grep -c .)" '{"status":"ok"}:1'
 shop "UPDATE item_master SET item_name = 'Changed at the restaurant' WHERE id = (SELECT id FROM item_master ORDER BY id LIMIT 1)"; sleep 1
 is 'a change arrives' "$(db "SELECT count(*) FROM item_master WHERE item_name = 'Changed at the restaurant'" "$C")" 1
@@ -162,12 +177,17 @@ is 'everything missed arrives by itself' "$(db "SELECT count(*) FROM uom_master 
 db "SET session_replication_role = replica; DELETE FROM uom_master WHERE name = 'after7'" "$C"
 refused 'a missing row is found' 'itp-erp copy check' 'uom_master'
 on 'itp-erp copy rebuild' >/dev/null || fail 'copy rebuild'; beat; sleep 1
-is 'a new copy repairs it; the old one is gone at both ends' "$(on 'itp-erp copy check' | grep -c 'CHECK OK'):$(shop 'SELECT count(*) FROM pg_replication_slots'):$(on "sudo -u postgres psql -XqAt -c \"SELECT count(*) FROM pg_database WHERE datname LIKE 'erp_copy_%'\"")" '1:1:1'
+is 'a new copy repairs it; the old one is gone at both ends' "$(on 'itp-erp copy check' | grep -c 'CHECK OK'):$(shop 'SELECT count(*) FROM pg_replication_slots'):$(on "sudo -u postgres psql -XqAt -c \"SELECT count(*) FROM pg_database WHERE datname LIKE 'erp_copy_%'\"")" '1:2:1'
+is "  another server's copy was left alone" "$(shop "SELECT count(*) FROM pg_replication_slots WHERE slot_name = 'erp_copy_20990101000000'")" 1
 echo "== a release that changes the database, on the copy"
 refused 'the restaurant goes first' "itp-erp deploy $V4" 'Update the restaurant first'
 shop 'CREATE TABLE copy_new (id int PRIMARY KEY); INSERT INTO copy_new VALUES (7)' ; shop "INSERT INTO pgmigrations (name, run_on) VALUES ('209901040001_fake_copy', now())"
 on "itp-erp deploy $V4" || fail 'deploy on the copy'
 is 'program and copy changed together' "$(version):$(db 'SELECT id FROM copy_new' "$(copy_db)"):$(health)" "${V4:0:12}:7:{\"status\":\"ok\"}"
+
+echo "== passwords"
+is 'no password on any command line' "$(on '. /etc/itp-erp/secrets; systemctl stop watch-args; wc -l < /var/tmp/args | grep -q ... || echo nothing-watched; grep -cE "$OWNER_PW|$RUNTIME_PW|$COPY_PW|shop-password-1" /var/tmp/args || true')" 0
+is 'none in the logs, PostgreSQL included' "$(on '. /etc/itp-erp/secrets; { journalctl --no-pager; cat /var/log/postgresql/*; } | grep -cE "$OWNER_PW|$RUNTIME_PW|$COPY_PW|shop-password-1" || true')" 0
 
 echo "== status"
 beat; sleep 1

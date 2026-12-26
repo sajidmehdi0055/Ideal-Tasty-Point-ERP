@@ -7,20 +7,35 @@
 --    search_path is local_schema, schema_name: there these tables stand in front of the copied ones of the same name.
 \set ON_ERROR_STOP on
 BEGIN;
+CREATE SCHEMA :"local_schema";
+SET LOCAL search_path = :"local_schema";
+SELECT format('CREATE TABLE %I (LIKE %I.%I INCLUDING ALL)', t, :'schema_name', t)
+  FROM unnest(ARRAY['user_session', 'user_session_refresh_history', 'identity_audit', 'push_subscription', 'push_delivery',
+                    'notification_action_token']) AS t \gexec
+-- The same rules as the originals: exactly the ERP's column grants (read before they are taken away below), and the guards.
+SELECT format('GRANT %s (%I) ON %I TO %I', p, a.attname, c.relname, :'copy_role')
+  FROM pg_class c JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped, unnest(ARRAY['INSERT', 'UPDATE']) AS p
+ WHERE c.relnamespace = :'schema_name'::regnamespace AND to_regclass(format('%I.%I', :'local_schema', c.relname)) IS NOT NULL
+   AND has_column_privilege(:'copy_role', c.oid, a.attnum, p) \gexec
+SELECT replace(pg_get_triggerdef(t.oid), format(' ON %I.%I ', :'schema_name', c.relname), format(' ON %I.%I ', :'local_schema', c.relname))
+  FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
+ WHERE NOT t.tgisinternal AND c.relnamespace = :'schema_name'::regnamespace
+   AND to_regclass(format('%I.%I', :'local_schema', c.relname)) IS NOT NULL \gexec
+
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON ALL TABLES IN SCHEMA :"schema_name" FROM :"copy_role";
 -- Column grants are not taken back by the line above.
 SELECT format('REVOKE INSERT (%1$s), UPDATE (%1$s) ON %2$I.%3$I FROM %4$I', string_agg(format('%I', attname), ', '), :'schema_name', c.relname, :'copy_role')
   FROM pg_class c JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
  WHERE c.relnamespace = :'schema_name'::regnamespace AND c.relkind IN ('r', 'p') GROUP BY c.relname \gexec
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA :"schema_name" FROM :"copy_role";
+-- A SECURITY DEFINER function writes with its owner's rights, whatever the caller may do. One row written here would
+-- meet the restaurant's own row later and stop the copy. The ones a read calls are replaced below.
+SELECT format('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC, %I', p.oid::regprocedure, :'copy_role')
+  FROM pg_proc p WHERE p.pronamespace = :'schema_name'::regnamespace AND p.prosecdef AND p.provolatile = 'v' \gexec
 
-CREATE SCHEMA :"local_schema";
-SET LOCAL search_path = :"local_schema";
-SELECT format('CREATE TABLE %I (LIKE %I.%I INCLUDING ALL)', t, :'schema_name', t)
-  FROM unnest(ARRAY['user_session', 'user_session_refresh_history', 'identity_audit', 'push_subscription', 'push_delivery',
-                    'notification_action_token']) AS t \gexec
 -- The user's password at sign-in, as a fingerprint: a password change at the restaurant ends the login here.
-ALTER TABLE user_session ADD COLUMN password_key text;
+-- And how many times his logins were ended or his user was changed there: one more, and the login here ends too.
+ALTER TABLE user_session ADD COLUMN password_key text, ADD COLUMN restaurant_events bigint;
 -- Wrong passwords and locks of the VPS. The copied app_user row is never written here.
 CREATE TABLE login_state (
   user_id uuid PRIMARY KEY,
@@ -36,18 +51,27 @@ CREATE TABLE sync_state (
 );
 INSERT INTO sync_state (id) VALUES (1);
 GRANT USAGE ON SCHEMA :"local_schema" TO :"copy_role";
-GRANT SELECT, INSERT, UPDATE ON user_session, user_session_refresh_history, push_subscription, push_delivery, notification_action_token, login_state
-  TO :"copy_role";
-GRANT INSERT ON identity_audit TO :"copy_role";
+GRANT SELECT ON user_session, user_session_refresh_history, push_subscription, push_delivery, notification_action_token TO :"copy_role";
+GRANT UPDATE (password_key, restaurant_events) ON user_session TO :"copy_role";
+GRANT SELECT, INSERT, UPDATE ON login_state TO :"copy_role";
+GRANT SELECT (target_user_id, event_type) ON :"schema_name".identity_audit TO :"copy_role";
 GRANT SELECT ON sync_state TO :"copy_role";
 
 -- Rows that arrive by the copy run only REPLICA triggers, and no NOTIFY of the restaurant arrives. These wake the open
 -- screens of the VPS, delivered when the copied transaction commits. The copy works as the owner of the tables, who
 -- has no right in local_schema: hence SECURITY DEFINER for the one that writes there.
-SELECT set_config('itp.local_schema', :'local_schema', true) \g /dev/null
+SELECT set_config('itp.local_schema', :'local_schema', true), set_config('itp.schema_name', :'schema_name', true) \g /dev/null
 DO $do$
-DECLARE l text := current_setting('itp.local_schema');
+DECLARE l text := current_setting('itp.local_schema'); s text := current_setting('itp.schema_name');
 BEGIN
+  -- Work some reads do first at the restaurant (day-end snapshot, first reasons, due repeating orders). Here its result
+  -- arrives by the copy; these stand in front of the real functions and only read.
+  EXECUTE format($f$CREATE FUNCTION %1$I.inventory_stock_snapshot_refresh(p_branch_id text, p_max_days integer)
+    RETURNS TABLE (built_through date, built_days integer, rebuilt_from date) LANGUAGE sql STABLE AS
+    'SELECT max(d.business_day), 0, NULL::date FROM %2$I.stock_snapshot_day d WHERE d.branch_id = $1'$f$, l, s);
+  EXECUTE format($f$CREATE FUNCTION %I.inventory_seed_count_reasons(p_branch_id text) RETURNS void LANGUAGE sql STABLE AS 'SELECT'$f$, l);
+  EXECUTE format($f$CREATE FUNCTION %I.inventory_seed_adjustment_reasons(p_branch_id text) RETURNS void LANGUAGE sql STABLE AS 'SELECT'$f$, l);
+  EXECUTE format($f$CREATE FUNCTION %I.inventory_make_repeat_drafts(p_branch_id text) RETURNS integer LANGUAGE sql STABLE AS 'SELECT 0'$f$, l);
   EXECUTE format($f$CREATE FUNCTION %I.on_data_change() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog AS
     'BEGIN PERFORM pg_notify(''data_change'', NEW.branch_id); RETURN NULL; END'$f$, l);
   EXECUTE format($f$CREATE FUNCTION %I.on_notification() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog AS
