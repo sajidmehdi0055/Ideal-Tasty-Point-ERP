@@ -46,7 +46,7 @@ itp-erp status
 `itp-erp deploy <commit>` or `itp-erp deploy release-20261226-1`:
 
 1. takes the version from GitHub; only a commit on main (see `--unmerged`);
-2. builds it while the ERP keeps running, as a user (`itp-build`) that gets no password. Only the packages and the built program are taken from there; everything else of a version comes from Git again, unpacked by root. The database is changed as another user (`itp-db`);
+2. builds it while the ERP keeps running, as a user (`itp-build`) that gets no password. Only the packages and the built program are taken from there; everything else of a version comes from Git again, unpacked by root. The database is changed as another user (`itp-db`). So a bad package cannot become root; it could still reach the database, because the ERP and its migrations run with it;
 3. when the version changes the database: makes a backup, restores it into a separate database and tries the changes there first;
 4. stops the ERP, makes another backup, changes the database, starts the new version, checks its health;
 5. when anything fails after the stop, puts the previous version **and its data** back by itself.

@@ -76,13 +76,14 @@ load_dump() { # dump new-database
 }
 switch_to() { ln -sfn "$1" "$BASE/current.new" && mv -T "$BASE/current.new" "$BASE/current"; }
 
+good_dump() { [[ -f "$1" ]] && (cd "$(dirname "$1")" && sha256sum -c --quiet "$(basename "$1").sha256"); }
 # Back to OLD; when the database was changed, also back to DUMP. The changed database is kept under another name.
 go_back() { # old dump-or-empty
   local old="$1" file="$2" kept
   printf 'OLD=%q\nDUMP=%q\n' "$old" "$file" > "$MARK"   # cut off anywhere from here: "itp-erp recover" starts again
   systemctl stop itp-erp
   if [[ -n "$file" ]]; then
-    [[ -f "$file" ]] && (cd "$(dirname "$file")" && sha256sum -c --quiet "$(basename "$file").sha256") || die "the backup $file is missing or damaged; the ERP stays stopped. Nothing was deleted."
+    good_dump "$file" || die "the backup $file is missing or damaged; the ERP stays stopped. Nothing was deleted."
     drop_db "${DATABASE}_returning"
     load_dump "$file" "${DATABASE}_returning"
     grants "$old" "${DATABASE}_returning"
@@ -347,6 +348,8 @@ cmd_rollback() {
     die "that version also changed the database, on $AT. Going back means the data of that moment: everything entered since then leaves the ERP (it is kept in a separate database). If the owner agrees: itp-erp rollback --restore-data"
   fi
   ! is_copy || [[ -z "$DUMP" ]] || die "a copy has no data of its own to go back to"
+  # Old backups are cleared away; look before anything is stopped.
+  [[ -z "$DUMP" ]] || good_dump "$DUMP" || die "the backup $DUMP is missing or damaged; nothing was changed, the ERP keeps running"
   go_back "$OLD" "$DUMP"
   rm -f "$LAST"
   say "ROLLBACK OK: version $(basename "$OLD")"
@@ -415,7 +418,8 @@ cmd_secure_ssh() {
       sshd -t || { rm -f "$conf"; die "the SSH settings are not valid; nothing was changed"; }
       systemctl reload ssh
       # Another file may win over ours; ask SSH itself.
-      [[ "$(sshd -T | awk '$1 == "passwordauthentication" {print $2}')" == no ]] || { rm -f "$conf"; systemctl reload ssh; die "another SSH setting still allows passwords; nothing was changed"; }
+      mkdir -p /run/sshd
+      [[ "$(sshd -T | awk '$1 ~ /^(password|kbdinteractive)authentication$/ {print $2}' | sort -u)" == no ]] || { rm -f "$conf"; systemctl reload ssh; die "another SSH setting still allows passwords; nothing was changed"; }
       say "Sign-in to this server is with a key only" ;;
     *) die "itp-erp secure-ssh on | off" ;;
   esac

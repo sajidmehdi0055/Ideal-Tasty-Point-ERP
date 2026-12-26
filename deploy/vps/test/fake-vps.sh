@@ -52,12 +52,22 @@ INSTALL="bash /root/vps/install.sh --domain $DOMAIN --database $DB --repo file:/
 
 echo "== install"
 on 'python3 -c 1 2>/dev/null; (exec 3<>/dev/tcp/127.0.0.1/80) 2>/dev/null' && fail 'port 80 in use at the start' || true
-# Every command line of the machine, ten times a second, until the end: no password may ever be on one.
+# Every command line of the machine, about a hundred times a second, until the end: no password may ever be on one.
 on 'cat > /usr/local/bin/watch-args; chmod +x /usr/local/bin/watch-args' <<'W'
-#!/bin/bash
-while :; do for f in /proc/[0-9]*/cmdline; do tr '\0' ' ' < "$f"; echo; done 2>/dev/null | sort -u >> /var/tmp/args; sleep .1; done
+#!/usr/bin/perl
+use strict; my %seen; $| = 1; open(my $out, '>>', '/var/tmp/args') or die; select($out); $| = 1;
+while (1) {
+  for my $f (glob '/proc/[0-9]*/cmdline') { open(my $h, '<', $f) or next; local $/; my $c = <$h> // ''; $c =~ tr/\0\n/  /; print "$c\n" unless $seen{$c}++; }
+  select(undef, undef, undef, .01);
+}
 W
-watch() { on 'systemd-run -q --unit=watch-args /usr/local/bin/watch-args'; }; watch
+watch() { on 'systemctl is-active -q watch-args || systemd-run -q --unit=watch-args /usr/local/bin/watch-args'; }; watch
+# The passwords as a pattern file, so that the search itself puts none on a command line.
+on 'cat > /usr/local/bin/secrets-in; chmod +x /usr/local/bin/secrets-in' <<'S'
+#!/bin/bash
+. /etc/itp-erp/secrets
+grep -cFf <(printf '%s\n' "$OWNER_PW" "$RUNTIME_PW" "$JWT" ${COPY_PW:-} shop-password-1) || true
+S
 on "$INSTALL --commit $V1" || fail install
 is 'the ERP answers over HTTPS' "$(health)" '{"status":"ok"}'
 is 'version 1 runs' "$(version)" "${V1:0:12}"
@@ -67,7 +77,7 @@ is 'database and app listen on this server only' "$(on "ss -Hltn | awk '{print \
 is 'firewall: only 22, 80, 443' "$(on "ufw status | awk '/ALLOW/ && !/v6/{print \$1}' | sort | paste -sd,")" '22/tcp,443/tcp,80/tcp'
 is 'temporary tables refused to the app login' "$(db "SELECT has_database_privilege('itp_runtime', '$DB', 'TEMPORARY')")" f
 is 'the running program is ours, not the build user'"'"'s' "$(on 'find /opt/itp-erp/releases -not -user root | wc -l; ls /opt/itp-erp/releases | grep -cE "build|partial" || true' | paste -sd:)" 0:0
-is 'no secret in the logs' "$(on '. /etc/itp-erp/secrets; journalctl --no-pager | grep -cE "$OWNER_PW|$RUNTIME_PW|$JWT" || true')" 0
+is 'no secret in the logs' "$(on 'journalctl --no-pager | secrets-in')" 0
 is 'http goes to https' "$(on "curl -s -o /dev/null -w '%{http_code}' -H 'Host: $DOMAIN' http://127.0.0.1/")" 308
 refused 'backup-test before the first backup says so' 'itp-erp backup-test' 'there is no backup yet'
 on 'systemctl stop itp-erp'
@@ -107,6 +117,10 @@ echo "== a good version, and back"
 refused 'a commit that is not on main' "itp-erp deploy $V_CRASH" 'not on main'
 on "itp-erp deploy release-20990101-1" || fail 'deploy release 1'
 is 'release 1 runs' "$(version):$(db 'SELECT count(*) FROM fake_good')" "${V2:0:12}:1"
+on 'mv /var/backups/itp-erp/deploy /var/backups/itp-erp/away'
+refused 'no way back without its backup, and nothing stops' 'itp-erp rollback --restore-data' 'the ERP keeps running'
+is '  still running' "$(health):$(on 'ls /etc/itp-erp/deploy-unfinished 2>/dev/null | wc -l')" '{"status":"ok"}:0'
+on 'mv /var/backups/itp-erp/away /var/backups/itp-erp/deploy'
 refused 'an older version over a newer database' "itp-erp deploy $V1" 'database is newer'
 db "INSERT INTO fake_good VALUES (2)"
 
@@ -123,11 +137,12 @@ on "systemctl kill -s KILL itp-erp; systemctl stop itp-erp; f=\$(ls -1t /var/bac
 db "DROP TABLE fake_good"
 docker restart -t 20 "$NAME" >/dev/null; sleep 15
 is 'after the restart the ERP waits' "$(on 'systemctl is-active itp-erp || true')" inactive
-[[ "$(docker inspect -f '{{.State.Running}}' "$NAME")" == true ]] && watch
+watch
 refused 'no new deploy before recover' "itp-erp deploy release-20990101-2" 'itp-erp recover'
 on 'itp-erp recover' >/dev/null || fail recover
 is 'recovered with its data' "$(health):$(db 'SELECT count(*) FROM fake_good')" '{"status":"ok"}:2'
 docker restart -t 20 "$NAME" >/dev/null; for _ in $(seq 40); do [[ "$(health)" == *ok* ]] && break; sleep 1; done
+watch
 is 'a normal restart: everything starts by itself' "$(health)" '{"status":"ok"}'
 
 echo "== releases by themselves, one step back"
@@ -137,19 +152,22 @@ on 'itp-erp rollback' || fail rollback
 is 'one step back' "$(version):$(health)" "${V2:0:12}:{\"status\":\"ok\"}"
 on "itp-erp deploy release-20990101-2 >/dev/null"
 refused 'SSH without a password: not without a key' 'echo YES | itp-erp secure-ssh on' 'lock yourself out'
+on 'mkdir -p -m 700 /root/.ssh; ssh-keygen -q -t ed25519 -N "" -f /root/k; cat /root/k.pub >> /root/.ssh/authorized_keys; echo YES | itp-erp secure-ssh on' >/dev/null || fail 'secure-ssh on'
+is 'SSH with a key only' "$(on 'sshd -T | grep -cE "^(password|kbdinteractive)authentication no"')" 2
 
 echo "== the live copy: a second database server plays the restaurant"
 on "set -e; pg_createcluster 17 shop --port 5433 -e UTF8 --locale C.UTF-8 >/dev/null
   printf \"wal_level = logical\npassword_encryption = 'scram-sha-256'\n\" >> /etc/postgresql/17/shop/postgresql.conf; systemctl start postgresql@17-shop; sleep 2
-  sudo -u postgres psql -Xq -p 5433 -c 'CREATE ROLE itp_owner' -c \"CREATE ROLE itp_sync LOGIN REPLICATION PASSWORD 'shop-password-1'\" -c 'GRANT pg_read_all_data TO itp_sync' -c 'CREATE DATABASE erp_local'
+  sudo -u postgres psql -Xq -p 5433 -v ON_ERROR_STOP=1 -f -
   sudo -u postgres pg_dump -Fc $DB | sudo -u postgres pg_restore -p 5433 -d erp_local --no-acl
-  sudo -u postgres psql -Xq -p 5433 -d erp_local -v publication=itp_copy -v schema_name=public -f - < /opt/itp-erp/current/backend/scripts/sync/source.sql" || fail 'the restaurant stand-in'
+  sudo -u postgres psql -Xq -p 5433 -d erp_local -v publication=itp_copy -v schema_name=public -f - < /opt/itp-erp/current/backend/scripts/sync/source.sql" <<<"SET log_min_error_statement = panic; CREATE ROLE itp_owner; CREATE ROLE itp_sync LOGIN REPLICATION PASSWORD 'shop-password-1'; GRANT pg_read_all_data TO itp_sync;
+CREATE DATABASE erp_local;" || fail 'the restaurant stand-in'
 shop() { on "sudo -u postgres psql -XqAt -p 5433 -d erp_local -c \"$1\""; }
 beat() { shop 'INSERT INTO sync_heartbeat VALUES (1, clock_timestamp()) ON CONFLICT (id) DO UPDATE SET written_at = EXCLUDED.written_at'; }
 copy_db() { on '. /etc/itp-erp/config; echo $DATABASE'; }
-answers="printf 'localhost\n5433\n\n\nshop-password-1\n' | itp-erp copy start"
-on "${answers/shop-password-1/wrong-password}" >/dev/null 2>&1 && fail 'a wrong password was accepted' || is 'wrong password: everything runs as before' "$(health):$(copy_db)" "{\"status\":\"ok\"}:$DB"
-on "$answers" || fail 'copy start'
+start_copy() { printf 'localhost\n5433\n\n\n%s\n' "$1" | on 'itp-erp copy start'; }
+start_copy wrong-password >/dev/null 2>&1 && fail 'a wrong password was accepted' || is 'wrong password: everything runs as before' "$(health):$(copy_db)" "{\"status\":\"ok\"}:$DB"
+start_copy shop-password-1 || fail 'copy start'
 C="$(copy_db)"; beat; sleep 1
 refused 'no way back to the data from before the copy' 'itp-erp rollback --restore-data' 'no earlier version'
 is 'only the read-only login may open the copy' "$(db "SELECT has_database_privilege('itp_runtime', '$C', 'CONNECT')" "$C")" f
@@ -186,8 +204,9 @@ on "itp-erp deploy $V4" || fail 'deploy on the copy'
 is 'program and copy changed together' "$(version):$(db 'SELECT id FROM copy_new' "$(copy_db)"):$(health)" "${V4:0:12}:7:{\"status\":\"ok\"}"
 
 echo "== passwords"
-is 'no password on any command line' "$(on '. /etc/itp-erp/secrets; systemctl stop watch-args; wc -l < /var/tmp/args | grep -q ... || echo nothing-watched; grep -cE "$OWNER_PW|$RUNTIME_PW|$COPY_PW|shop-password-1" /var/tmp/args || true')" 0
-is 'none in the logs, PostgreSQL included' "$(on '. /etc/itp-erp/secrets; { journalctl --no-pager; cat /var/log/postgresql/*; } | grep -cE "$OWNER_PW|$RUNTIME_PW|$COPY_PW|shop-password-1" || true')" 0
+on 'systemctl is-active -q watch-args && bash -c "sleep .1; :" seen-by-the-watch && systemctl stop watch-args && grep -q seen-by-the-watch /var/tmp/args' || fail 'the watch over the command lines did not run'
+is 'no password on any command line' "$(on 'secrets-in < /var/tmp/args')" 0
+is 'none in the logs, PostgreSQL included' "$(on '{ journalctl --no-pager; cat /var/log/postgresql/*; } | secrets-in')" 0
 
 echo "== status"
 beat; sleep 1
