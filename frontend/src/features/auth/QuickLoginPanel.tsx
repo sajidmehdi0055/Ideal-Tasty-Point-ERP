@@ -133,7 +133,7 @@ export function TestLoginTab() {
         void switchLogin().finally(() => setBusy(false));
       }}
       title={`TEST: abhi ${user?.display_name ?? ''}. Doosra login kholein.`}
-      className="fixed right-0 top-1/2 z-[60] -translate-y-1/2 rounded-l-control bg-danger-600 px-0.5 py-3 text-xs font-semibold text-white shadow-md [writing-mode:vertical-rl] disabled:opacity-60 print:hidden"
+      className="fixed right-0 top-1/2 z-[60] -translate-y-1/2 rounded-l-control bg-danger-600 px-3 py-0.5 text-xs font-semibold text-white shadow-md [writing-mode:vertical-rl] disabled:opacity-60 print:hidden"
     >
       Login badlein
     </button>
