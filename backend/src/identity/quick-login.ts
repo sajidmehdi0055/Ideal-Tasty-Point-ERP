@@ -54,6 +54,41 @@ export async function resolveQuickLogin(input: QuickLoginGuardInput): Promise<bo
   return true;
 }
 
+/**
+ * TEST SERVER ONLY (owner request 2026-12-28): the same buttons on a test server that is open to the internet
+ * (deploy/vps), shown only in a browser where an Owner signed in with his password (identity/test-unlock.ts).
+ */
+export const OWNER_LOGIN_FLAG = 'TEST_OWNER_LOGIN';
+
+export interface OwnerLoginGuardInput extends Omit<QuickLoginGuardInput, 'nodeId'> {
+  /** Raw TEST_QUICK_LOGIN value: never both. */
+  quickLoginFlag: string | undefined;
+  /** A live copy holds the restaurant's own users, whatever its database is called. */
+  isCopy: boolean;
+}
+
+/** As resolveQuickLogin: false when not set, true only when every guard holds, otherwise the server does not start. */
+export async function resolveOwnerLogin(input: OwnerLoginGuardInput): Promise<boolean> {
+  if (input.flag === undefined || input.flag === '') return false;
+  const problems: string[] = [];
+  if (input.flag !== 'on') problems.push(`${OWNER_LOGIN_FLAG} must be exactly "on" or not set`);
+  if (input.quickLoginFlag) problems.push(`${QUICK_LOGIN_FLAG} is set too; only one of them`);
+  if (!LOOPBACK_HOSTS.has(input.host)) problems.push(`HOST must be 127.0.0.1, ::1 or localhost, behind the web server (it is "${input.host}")`);
+  if (input.isCopy) problems.push('this server is a live copy of another one (SYNC_ROLE=copy)');
+  let database = '';
+  try {
+    database = await input.databaseName();
+    if (!input.isTestDatabase(database)) problems.push(`the database "${database}" does not end in _test or _demo`);
+  } catch (error) {
+    problems.push(`the database name could not be read (${error instanceof Error ? error.name : 'error'})`);
+  }
+  if (problems.length === 0) return true;
+  throw new QuickLoginConfigError(
+    `${OWNER_LOGIN_FLAG} is set, but the test login buttons are only allowed on a test server with dummy data:\n- ${problems.join('\n- ')}\n`
+    + `Remove ${OWNER_LOGIN_FLAG} from the settings, or fix the above.`,
+  );
+}
+
 /** How many quick-login session ids are remembered (test copy: a handful in practice). */
 const MAX_REMEMBERED = 10_000;
 

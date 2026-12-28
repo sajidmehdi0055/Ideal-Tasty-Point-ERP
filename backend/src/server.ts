@@ -45,7 +45,7 @@ import { PgPosDraftRepository } from './pos/persistence/pg-pos-draft-repository.
 import { PgPosApprovalRepository } from './pos/persistence/pg-pos-approval-repository.js';
 import { PgPosFeedbackRepository } from './pos/persistence/pg-pos-feedback-repository.js';
 import { PgPosBookingRepository } from './pos/persistence/pg-pos-booking-repository.js';
-import { QUICK_LOGIN_FLAG, QuickLoginConfigError, resolveQuickLogin } from './identity/quick-login.js';
+import { OWNER_LOGIN_FLAG, QUICK_LOGIN_FLAG, QuickLoginConfigError, resolveOwnerLogin, resolveQuickLogin } from './identity/quick-login.js';
 import { DEMO_DATABASE_NAME } from './data-import/demo-load.js';
 import { PgPurchaseBillRepository } from './inventory/persistence/pg-purchase-bill-repository.js';
 import { loadBillFilesConfig } from './inventory/domain/purchase-bill.js';
@@ -107,13 +107,16 @@ const isCopy = env.SYNC_ROLE === 'copy';
 const pool = new Pool({ connectionString: env.DATABASE_URL, ...(isCopy ? { options: '-c search_path=itp_local,public' } : {}) });
 // TEST COPY ONLY: password-free quick login. Off unless TEST_QUICK_LOGIN is set; set but not on the
 // laptop test copy (loopback HOST, NODE_ID laptop-test, a _test / _demo database) -> the API does not start.
-let quickTestLogin = false;
+// TEST_OWNER_LOGIN is the one for a test server on the internet: only after an Owner's password in that browser.
+let quickTestLogin: boolean | 'owner' = false;
+const testDatabase = {
+  databaseName: async () => (await pool.query<{ name: string }>('SELECT current_database() AS name')).rows[0]?.name ?? '',
+  isTestDatabase: (name: string) => DEMO_DATABASE_NAME.test(name),
+};
 try {
-  quickTestLogin = await resolveQuickLogin({
-    flag: process.env[QUICK_LOGIN_FLAG], host: env.HOST, nodeId: process.env.NODE_ID,
-    databaseName: async () => (await pool.query<{ name: string }>('SELECT current_database() AS name')).rows[0]?.name ?? '',
-    isTestDatabase: name => DEMO_DATABASE_NAME.test(name),
-  });
+  const quick = process.env[QUICK_LOGIN_FLAG];
+  if (await resolveOwnerLogin({ flag: process.env[OWNER_LOGIN_FLAG], quickLoginFlag: quick, host: env.HOST, isCopy, ...testDatabase })) quickTestLogin = 'owner';
+  else quickTestLogin = await resolveQuickLogin({ flag: quick, host: env.HOST, nodeId: process.env.NODE_ID, ...testDatabase });
 } catch (error) {
   if (!(error instanceof QuickLoginConfigError)) throw error;
   console.error(`${error.message}\nThe API was not started.`);
@@ -182,7 +185,9 @@ const app = buildApp({
     push: { config: pushConfig },
   },
 });
-if (quickTestLogin) {
+if (quickTestLogin === 'owner') {
+  app.log.warn(`${OWNER_LOGIN_FLAG}=on: TEST login buttons are ACTIVE - where an Owner has signed in, any active user can be opened without a password. Only for dummy data.`);
+} else if (quickTestLogin) {
   app.log.warn(`${QUICK_LOGIN_FLAG}=on: TEST COPY quick login is ACTIVE - anyone who can open this page signs in as any active user without a password. Never use this on the real install.`);
 }
 if (!pushConfig.enabled) app.log.info('Phone notifications are off: VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY are not set (npm run push:keys).');

@@ -10,6 +10,7 @@
 #   itp-erp backup | backup-test      backup now | open the newest backup in a test database and compare
 #   itp-erp create-owner              first Owner (asks for the password, hidden)
 #   itp-erp demo <owner username>     dummy data; only on a database named ..._demo or ..._test
+#   itp-erp test-login on | off       buttons to open any user without a password, where an Owner has signed in; dummy data only
 #   itp-erp auto on | off             install new releases from GitHub by itself (off after installation)
 #   itp-erp copy start                become the live copy of the restaurant server (asks for its address and password)
 #   itp-erp copy rebuild | check      take everything again | compare every table with the restaurant
@@ -176,6 +177,7 @@ build_copy() { # release -> sets NEW_COPY; the running copy stays as it is until
 use_copy() { # database: the app reads it from its next start
   local pw; pw="$(sed -n 's/^COPY_PW=//p' "$ETC/secrets")"
   set_env DATABASE_URL "postgres://itp_copy:$pw@localhost:5432/$1"; set_env SYNC_ROLE copy
+  sed -i "/^TEST_OWNER_LOGIN=/d" "$ETC/erp.env"   # never on a copy: the ERP would not start
   set_config DATABASE "$1"; set_config MODE copy; DATABASE="$1"; MODE=copy
 }
 rebuild_copy() { # release: build, switch database and program together, check, or go back to what ran before
@@ -384,6 +386,20 @@ cmd_demo() {
   as_db_owner "$rel" "$DATABASE" npm run --silent demo:load -- --owner "$1"
   export DEMO_STAFF_PASSWORD="$pw"; as_db_owner "$rel" "$DATABASE" npm run --silent demo:staff -- --owner "$1"
 }
+cmd_test_login() {
+  local before; before="$(cat "$ETC/erp.env")"
+  case "${1:-}" in
+    on) ! is_copy || die "this server is a copy of the restaurant; its users are the real ones"
+      [[ "$DATABASE" =~ _(demo|test)$ ]] || die "only for a database named ..._demo or ..._test, not $DATABASE"
+      grep -q TEST_OWNER_LOGIN "$(readlink -f "$BASE/current")/backend/dist/identity/quick-login.js" || die "the version in use does not have it"
+      set_env TEST_OWNER_LOGIN on ;;
+    off) sed -i '/^TEST_OWNER_LOGIN=/d' "$ETC/erp.env" ;;
+    *) die "itp-erp test-login on | off" ;;
+  esac
+  systemctl restart itp-erp
+  wait_healthy || { ( umask 077; printf '%s\n' "$before" > "$ETC/erp.env" ); systemctl restart itp-erp; die "the ERP did not start with it; the setting is back as it was"; }
+  say "Test login buttons: $1"
+}
 cmd_auto() {
   case "${1:-}" in
     on) systemctl enable -q --now itp-erp-auto.timer; say "New releases (tags release-YYYYMMDD-n on main) are installed by themselves" ;;
@@ -448,6 +464,7 @@ cmd_status() {
   n="$(df --output=pcent / | tail -1 | tr -dc 0-9)"; (( n < 80 )) && line OK Disk "$n% used" || { (( n < 92 )) && line WARN Disk "$n% used" || line FAIL Disk "$n% used"; }
   [[ "$(ufw status)" == *'Status: active'* ]] && line OK Firewall on || line FAIL Firewall off
   [[ -f /etc/ssh/sshd_config.d/00-itp-erp.conf ]] && line OK SSH "key only" || line WARN SSH "passwords still accepted: itp-erp secure-ssh on"
+  ! grep -q '^TEST_OWNER_LOGIN=on' "$ETC/erp.env" || line WARN Test "login buttons are on (dummy data only): itp-erp test-login off"
   systemctl is-enabled -q itp-erp-auto.timer 2>/dev/null && line OK Releases "installed by themselves" || line OK Releases "only with itp-erp deploy"
   [[ ! -f /var/run/reboot-required ]] || line WARN Restart "security updates wait for a restart of the server"
   if v="$(sql postgres -c "SELECT string_agg(datname, ', ') FROM pg_database WHERE datname LIKE '%\_kept\_%'" 2>/dev/null)"; then
@@ -458,12 +475,12 @@ cmd_status() {
 
 cmd="$1"; shift
 case "$cmd" in
-  deploy|rollback|recover|backup|nightly|backup-test|auto-run|demo|copy)
+  deploy|rollback|recover|backup|nightly|backup-test|auto-run|demo|copy|test-login)
     exec 9>/run/itp-erp.lock; flock -w 5 9 || die "another itp-erp command is running" ;;
 esac
 case "$cmd" in
   status) cmd_status ;; deploy) cmd_deploy "$@" ;; rollback) cmd_rollback "$@" ;; recover) cmd_recover ;;
-  backup) cmd_backup ;; nightly) cmd_nightly ;; copy) cmd_copy "$@" ;; backup-test) cmd_backup_test ;; create-owner) cmd_create_owner ;; demo) cmd_demo "$@" ;;
+  backup) cmd_backup ;; nightly) cmd_nightly ;; copy) cmd_copy "$@" ;; backup-test) cmd_backup_test ;; create-owner) cmd_create_owner ;; demo) cmd_demo "$@" ;; test-login) cmd_test_login "$@" ;;
   auto) cmd_auto "$@" ;; auto-run) cmd_auto_run ;; secure-ssh) cmd_secure_ssh "$@" ;;
   logs) journalctl -u itp-erp -n 100 --no-pager -o cat ;;
   *) die "unknown command $cmd (itp-erp help)" ;;

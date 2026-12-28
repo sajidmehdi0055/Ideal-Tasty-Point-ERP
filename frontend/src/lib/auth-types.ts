@@ -60,6 +60,8 @@ export interface LoginResult {
   access_token: string;
   expires_in: number;
   user: CurrentUser;
+  /** TEST SERVER ONLY: the login buttons are open in this browser (an Owner signed in here with his password). */
+  test_login?: boolean;
 }
 
 /**

@@ -7,6 +7,7 @@ import { ThemeProvider } from './lib/theme';
 import { LoadingState, ToastProvider } from './design-system/components';
 import { FullPageLoading } from './features/auth/AuthLayout';
 import { isStationUser, StationAwareLoginPage, StationScreen } from './features/kitchen-screen/station-gate';
+import { TestLoginChooser, TestLoginTab } from './features/auth/QuickLoginPanel';
 import { ChangePasswordPage } from './features/auth/ChangePassword';
 import { NotificationsProvider } from './features/notifications/NotificationsProvider';
 import { usePushSync } from './features/notifications/push/usePushSync';
@@ -37,6 +38,18 @@ export default function App() {
  * page they asked for after signing in.
  */
 function AuthGate() {
+  const { status, user, testLogin } = useAuth();
+  const signedIn = status === 'signed-in' && user !== null;
+  if (signedIn && testLogin === 'choose' && !user.must_change_password) return <TestLoginChooser />;
+  return (
+    <>
+      <AuthScreens />
+      {signedIn ? <TestLoginTab /> : null}
+    </>
+  );
+}
+
+function AuthScreens() {
   const { status, user } = useAuth();
   if (status === 'loading') return <FullPageLoading />;
   // POS-2 (pos-2-contract 11.1, 11.4): a department screen signed out from elsewhere says why on the Login screen.

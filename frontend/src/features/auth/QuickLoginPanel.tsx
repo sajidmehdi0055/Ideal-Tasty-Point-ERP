@@ -3,7 +3,7 @@ import { Button } from '../../design-system/components';
 import { apiClient } from '../../lib/api-client';
 import { AUTH_PATHS, useAuth } from '../../lib/auth';
 import { ROLE_LABELS, ROLES, type Role } from '../../lib/auth-types';
-import { FormAlert } from './AuthLayout';
+import { AuthLayout, FormAlert } from './AuthLayout';
 import { describeLoginError } from './messages';
 
 interface QuickLoginUser {
@@ -17,7 +17,8 @@ interface QuickLoginUser {
  * TEST COPY ONLY: one sign-in button per active user, grouped by role. The
  * server has the list only when it runs with TEST_QUICK_LOGIN=on on the
  * laptop test copy; anywhere else the list answers 404 and this panel shows
- * nothing at all (the real install looks exactly as before).
+ * nothing at all (the real install looks exactly as before). On the test server
+ * (TEST_OWNER_LOGIN) it answers only where an Owner signed in with his password.
  */
 export function QuickLoginPanel() {
   const { quickLogin } = useAuth();
@@ -67,7 +68,7 @@ export function QuickLoginPanel() {
       <h2 id="quick-login-title" className="text-sm font-bold text-danger-700">
         TEST COPY – quick login (no password)
       </h2>
-      <p className="mt-0.5 text-xs text-ink-secondary">Only on the laptop test copy. Click a name to sign in as that user.</p>
+      <p className="mt-0.5 text-xs text-ink-secondary">Sirf test copy (dummy data). Naam par click karein, usi ka login khul jayega.</p>
       {error ? <div className="mt-2"><FormAlert>{error}</FormAlert></div> : null}
       {groups.length === 0 ? <p className="mt-2 text-xs text-ink-secondary">No active users.</p> : null}
       {groups.map(group => (
@@ -92,5 +93,39 @@ export function QuickLoginPanel() {
         </div>
       ))}
     </section>
+  );
+}
+
+/** TEST SERVER ONLY: right after the Owner's password, before the app opens. */
+export function TestLoginChooser() {
+  const { user, keepLogin } = useAuth();
+  return (
+    <AuthLayout title="Kis ka login kholna hai?" description="Test copy: password dobara nahi likhna.">
+      <QuickLoginPanel />
+      <Button type="button" className="w-full" onClick={keepLogin}>
+        {user?.display_name} ke login mein jaari rakhein
+      </Button>
+    </AuthLayout>
+  );
+}
+
+/** TEST SERVER ONLY: on every screen, at the right edge, out of the way of the screens' own bars. */
+export function TestLoginTab() {
+  const { user, testLogin, switchLogin } = useAuth();
+  const [busy, setBusy] = useState(false);
+  if (!testLogin || !switchLogin) return null;
+  return (
+    <button
+      type="button"
+      disabled={busy}
+      onClick={() => {
+        setBusy(true);
+        void switchLogin().finally(() => setBusy(false));
+      }}
+      title={`TEST: abhi ${user?.display_name ?? ''}. Doosra login kholein.`}
+      className="fixed right-0 top-1/2 z-40 -translate-y-1/2 rounded-l-control bg-danger-600 px-1 py-3 text-xs font-semibold text-white shadow-md [writing-mode:vertical-rl] disabled:opacity-60 print:hidden"
+    >
+      Login badlein
+    </button>
   );
 }

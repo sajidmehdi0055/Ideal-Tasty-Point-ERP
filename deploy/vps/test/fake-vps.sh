@@ -121,6 +121,13 @@ on 'mv /var/backups/itp-erp/deploy /var/backups/itp-erp/away'
 refused 'no way back without its backup, and nothing stops' 'itp-erp rollback --restore-data' 'the ERP keeps running'
 is '  still running' "$(health):$(on 'ls /etc/itp-erp/deploy-unfinished 2>/dev/null | wc -l')" '{"status":"ok"}:0'
 on 'mv /var/backups/itp-erp/away /var/backups/itp-erp/deploy'
+buttons() { on "curl -s -o /dev/null -w '%{http_code}' $1 http://127.0.0.1:3000/api/auth/quick-login/users"; }
+on 'itp-erp test-login on' >/dev/null || fail 'test-login on'
+is 'test login buttons: not for a visitor' "$(buttons '')" 404
+is '  status says they are on' "$(on 'itp-erp status | grep -c "login buttons are on" || true')" 1
+on 'itp-erp test-login off' >/dev/null
+is '  off again' "$(on 'grep -c TEST_OWNER_LOGIN /etc/itp-erp/erp.env || true')" 0
+on 'itp-erp test-login on' >/dev/null   # stays on until the server becomes a copy
 refused 'an older version over a newer database' "itp-erp deploy $V1" 'database is newer'
 db "INSERT INTO fake_good VALUES (2)"
 
@@ -170,6 +177,8 @@ start_copy wrong-password >/dev/null 2>&1 && fail 'a wrong password was accepted
 start_copy shop-password-1 || fail 'copy start'
 C="$(copy_db)"; beat; sleep 1
 refused 'no way back to the data from before the copy' 'itp-erp rollback --restore-data' 'no earlier version'
+is 'a copy has no test login buttons' "$(on 'grep -c TEST_OWNER_LOGIN /etc/itp-erp/erp.env || true')" 0
+refused '  and takes none' 'itp-erp test-login on' 'its users are the real ones'
 is 'only the read-only login may open the copy' "$(db "SELECT has_database_privilege('itp_runtime', '$C', 'CONNECT')" "$C")" f
 # Another VPS copying the same restaurant, switched off for the moment: its changes must stay kept.
 shop "SELECT pg_create_logical_replication_slot('erp_copy_20990101000000', 'pgoutput')" >/dev/null

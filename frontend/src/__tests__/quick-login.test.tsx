@@ -86,4 +86,45 @@ describe('TEST COPY quick login panel', () => {
     expect(await screen.findByText('Wrong username or password.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Sana Riaz' })).toBeEnabled();
   });
+
+  it('test server: after the Owner\'s password the list comes first, and "Login badlein" brings it back on every screen', async () => {
+    let open = false;
+    routes['GET /api/auth/quick-login/users'] = () => (open ? jsonResponse({ users: USERS }) : errorResponse(404, 'NOT_FOUND'));
+    routes['POST /api/auth/login'] = () => { open = true; return jsonResponse({ ...fakeLoginResult(fakeUser('OWNER')), test_login: true }); };
+    routes['POST /api/auth/quick-login'] = () => jsonResponse({ ...fakeLoginResult(fakeUser('MANAGER')), test_login: true });
+    routes['POST /api/auth/logout?switch=1'] = () => new Response(null, { status: 204 });
+    startApp();
+    await userEvent.type(await screen.findByLabelText('Username'), 'owner.one');
+    await userEvent.type(screen.getByLabelText('Password'), 'secret-pass');
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect(await screen.findByRole('heading', { name: 'Kis ka login kholna hai?' })).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('button', { name: 'Bilal Khan' }));
+    expect(await screen.findByRole('button', { name: 'User menu: Bilal Khan, Manager' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Login badlein' }));
+    expect(await screen.findByRole('button', { name: 'Sana Riaz' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Password')).toBeInTheDocument();
+  });
+
+  it('test server: the Owner can stay in his own login; without test_login there is no tab', async () => {
+    routes['GET /api/auth/quick-login/users'] = () => jsonResponse({ users: USERS });
+    routes['POST /api/auth/login'] = () => jsonResponse({ ...fakeLoginResult(fakeUser('OWNER')), test_login: true });
+    startApp();
+    await userEvent.type(await screen.findByLabelText('Username'), 'owner.one');
+    await userEvent.type(screen.getByLabelText('Password'), 'secret-pass');
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    await userEvent.click(await screen.findByRole('button', { name: /ke login mein jaari rakhein/ }));
+    expect(await screen.findByRole('button', { name: 'Login badlein' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Kis ka login kholna hai?' })).not.toBeInTheDocument();
+  });
+
+  it('no tab and no list after an ordinary sign-in', async () => {
+    routes['GET /api/auth/quick-login/users'] = () => errorResponse(404, 'NOT_FOUND');
+    routes['POST /api/auth/login'] = () => jsonResponse(fakeLoginResult(fakeUser('OWNER')));
+    startApp();
+    await userEvent.type(await screen.findByLabelText('Username'), 'owner.one');
+    await userEvent.type(screen.getByLabelText('Password'), 'secret-pass');
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect(await screen.findByRole('button', { name: /^User menu/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Login badlein' })).not.toBeInTheDocument();
+  });
 });

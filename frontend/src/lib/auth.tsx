@@ -39,6 +39,12 @@ export interface AuthContextValue {
    * wrap the context keep working unchanged.
    */
   quickLogin?: (userId: string) => Promise<CurrentUser>;
+  /** TEST SERVER ONLY: the login buttons are open in this browser; 'choose' right after a password sign-in. */
+  testLogin?: 'open' | 'choose' | null;
+  /** TEST SERVER ONLY: stay signed in as the Owner and close the list. */
+  keepLogin?: () => void;
+  /** TEST SERVER ONLY: end this login and show the list again. */
+  switchLogin?: () => Promise<void>;
 }
 
 export const AuthContext = createContext<AuthContextValue | null>(null);
@@ -55,6 +61,7 @@ interface State {
   status: AuthStatus;
   user: CurrentUser | null;
   notice?: string | null;
+  testLogin?: 'open' | 'choose' | null;
 }
 
 /**
@@ -69,11 +76,11 @@ export function lockedOutNotice(lockedUntil: unknown): string {
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<State>({ status: 'loading', user: null });
 
-  const signIn = useCallback((result: LoginResult) => {
+  const signIn = useCallback((result: LoginResult, choose = false) => {
     setAccessToken(result.access_token);
     // A POS send kept for a reload belongs to the user who pressed Send (S-MINOR-3).
     keepPendingSendOnlyFor(result.user.id, result.user.branch_id);
-    setState({ status: 'signed-in', user: result.user });
+    setState({ status: 'signed-in', user: result.user, testLogin: result.test_login ? (choose ? 'choose' : 'open') : null });
   }, []);
 
   const signOutLocally = useCallback(() => {
@@ -86,7 +93,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     setAuthSessionHooks({
-      onRefreshed: result => setState({ status: 'signed-in', user: result.user }),
+      onRefreshed: result =>
+        setState(current => ({
+          status: 'signed-in', user: result.user, testLogin: result.test_login ? (current.testLogin ?? 'open') : null,
+        })),
       onSessionEnded: () => {
         void closeShownNotifications();
         setState({ status: 'signed-out', user: null });
@@ -120,7 +130,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const login = useCallback(
     async (username: string, password: string) => {
       const result = await apiClient.post<LoginResult>(AUTH_PATHS.login, { username, password });
-      signIn(result);
+      signIn(result, true);
       return result.user;
     },
     [signIn],
@@ -135,15 +145,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [signIn],
   );
 
-  const logout = useCallback(async () => {
+  const endLogin = useCallback(async (path: string) => {
     try {
       // Never fails by contract; even if the server is unreachable the local session ends.
-      await apiClient.post<void>(AUTH_PATHS.logout);
+      await apiClient.post<void>(path);
     } catch {
       // The local sign-out below still happens; the cookie expires on its own.
     }
     signOutLocally();
   }, [signOutLocally]);
+  const logout = useCallback(() => endLogin(AUTH_PATHS.logout), [endLogin]);
+  const switchLogin = useCallback(() => endLogin(`${AUTH_PATHS.logout}?switch=1`), [endLogin]);
+  const keepLogin = useCallback(() => setState(current => ({ ...current, testLogin: current.testLogin ? 'open' : null })), []);
 
   const changePassword = useCallback(
     async (currentPassword: string, newPassword: string) => {
@@ -168,8 +181,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo<AuthContextValue>(
-    () => ({ status: state.status, user: state.user, notice: state.notice ?? null, login, logout, changePassword, quickLogin }),
-    [state, login, logout, changePassword, quickLogin],
+    () => ({
+      status: state.status, user: state.user, notice: state.notice ?? null, testLogin: state.testLogin ?? null,
+      login, logout, changePassword, quickLogin, keepLogin, switchLogin,
+    }),
+    [state, login, logout, changePassword, quickLogin, keepLogin, switchLogin],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

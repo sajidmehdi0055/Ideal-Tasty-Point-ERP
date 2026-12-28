@@ -110,3 +110,12 @@ What it cannot show: a public certificate, the provider's network and firewall, 
 | `/etc/itp-erp` | settings and secrets, root only. Never copy, send or commit |
 | `/var/lib/itp-erp/bill-files` | bill files |
 | `/var/backups/itp-erp` | nightly backups; `deploy/` the ones before each deploy (30 days) |
+
+## Test login buttons (test server only)
+
+Owner request 2026-12-28: test every role without typing passwords. `itp-erp test-login on` sets `TEST_OWNER_LOGIN=on` and restarts the ERP; `itp-erp test-login off` ends it. `itp-erp status` warns while it is on.
+
+- In a browser where an Owner signs in with his password, a list of all active users appears; a click opens that user without a password and without the forced first password change. "Login badlein" at the right edge of every screen brings the list back. "Log out" closes it in that browser.
+- The browser keeps a signed cookie for 30 days (`identity/test-unlock.ts`). It ends when that Owner's password changes, when he is switched off or no longer an Owner, or with `test-login off`. To everybody else the routes answer 404.
+- Whoever has an Owner's password can open every user. Each such login is in the log (`quick_test_login`, `unlocked_by`).
+- The ERP does not start with it on a database not named `..._demo` / `..._test`, nor on a live copy; becoming a copy removes the setting. The older `TEST_QUICK_LOGIN` (laptop, no password at all) stays loopback only.
