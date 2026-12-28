@@ -121,7 +121,7 @@ on 'mv /var/backups/itp-erp/deploy /var/backups/itp-erp/away'
 refused 'no way back without its backup, and nothing stops' 'itp-erp rollback --restore-data' 'the ERP keeps running'
 is '  still running' "$(health):$(on 'ls /etc/itp-erp/deploy-unfinished 2>/dev/null | wc -l')" '{"status":"ok"}:0'
 on 'mv /var/backups/itp-erp/away /var/backups/itp-erp/deploy'
-buttons() { on "curl -s -o /dev/null -w '%{http_code}' $1 http://127.0.0.1:3000/api/auth/quick-login/users"; }
+buttons() { on "curl -s -o /dev/null -w '%{http_code}' $1 http://127.0.0.1:8080/api/auth/quick-login/users"; }
 on 'itp-erp test-login on' >/dev/null || fail 'test-login on'
 is 'test login buttons: not for a visitor' "$(buttons '')" 404
 is '  status says they are on' "$(on 'itp-erp status | grep -c "login buttons are on" || true')" 1
