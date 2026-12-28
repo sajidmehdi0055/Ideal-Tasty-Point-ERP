@@ -3,7 +3,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from '../App';
 import * as itemsApi from '../features/items/api';
-import { clearSession } from '../lib/api-client';
+import { apiClient, clearSession, refreshSession } from '../lib/api-client';
 import { errorResponse, fakeLoginResult, fakeUser, jsonResponse } from '../test/auth';
 import { stubMatchMedia } from '../test/media';
 
@@ -67,7 +67,7 @@ describe('TEST COPY quick login panel', () => {
     startApp();
     const panel = (await screen.findByRole('heading', { name: 'TEST COPY – quick login (no password)' })).closest('section')!;
     for (const label of ['Owner', 'Manager', 'Cashier']) expect(within(panel).getByRole('heading', { name: label })).toBeInTheDocument();
-    expect(within(panel).getAllByRole('button').map(button => button.textContent)).toEqual(['Imran Ahmed', 'Bilal Khan', 'Sana Riaz']);
+    expect(within(panel).getAllByRole('button').map(button => button.textContent)).toEqual(['Yeh list is browser mein band karein', 'Imran Ahmed', 'Bilal Khan', 'Sana Riaz']);
     // The normal form is still there.
     expect(screen.getByLabelText('Password')).toBeInTheDocument();
 
@@ -126,5 +126,26 @@ describe('TEST COPY quick login panel', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
     expect(await screen.findByRole('button', { name: /^User menu/ })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Login badlein' })).not.toBeInTheDocument();
+  });
+
+  it('test server: a tab whose browser now holds another user does not send its request under his name', async () => {
+    routes['POST /api/auth/refresh'] = () => jsonResponse({ ...fakeLoginResult(fakeUser('OWNER')), test_login: true });
+    await refreshSession();
+    const other = fakeUser('CASHIER');
+    routes['POST /api/auth/refresh'] = () => jsonResponse({ ...fakeLoginResult({ ...other, id: USERS[2]!.id }), test_login: true });
+    const save = vi.fn(() => errorResponse(401, 'UNAUTHENTICATED'));
+    routes['POST /api/save'] = save;
+    await expect(apiClient.post('/api/save', {})).rejects.toMatchObject({ status: 401 });
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
+  it('the list on the sign-in page can be closed', async () => {
+    routes['GET /api/auth/quick-login/users'] = () => jsonResponse({ users: USERS });
+    const logout = vi.fn(() => new Response(null, { status: 204 }));
+    routes['POST /api/auth/logout'] = logout;
+    startApp();
+    await userEvent.click(await screen.findByRole('button', { name: 'Yeh list is browser mein band karein' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Sana Riaz' })).not.toBeInTheDocument());
+    expect(logout).toHaveBeenCalledTimes(1);
   });
 });

@@ -124,6 +124,8 @@ on 'mv /var/backups/itp-erp/away /var/backups/itp-erp/deploy'
 buttons() { on "curl -s -o /dev/null -w '%{http_code}' $1 http://127.0.0.1:8080/api/auth/quick-login/users"; }
 on 'itp-erp test-login on' >/dev/null || fail 'test-login on'
 is 'test login buttons: not for a visitor' "$(buttons '')" 404
+is '  but for the Owner, through the web server, until he logs out' "$(on "cat > /tmp/o.sh; bash /tmp/o.sh; rm -f /tmp/o.sh /tmp/jar" <<<"c() { curl -ks -b /tmp/jar -c /tmp/jar -o /dev/null -w '%{http_code} ' --resolve $DOMAIN:443:127.0.0.1 \"\$@\"; }
+u=https://$DOMAIN/api/auth; c \$u/login -H 'content-type: application/json' -d '{\"username\":\"malik\",\"password\":\"$PW\"}'; c \$u/quick-login/users; c -X POST \$u/logout; c \$u/quick-login/users")" '200 200 204 404 '
 is '  status says they are on' "$(on 'itp-erp status | grep -c "login buttons are on" || true')" 1
 on 'itp-erp test-login off' >/dev/null
 is '  off again' "$(on 'grep -c TEST_OWNER_LOGIN /etc/itp-erp/erp.env || true')" 0

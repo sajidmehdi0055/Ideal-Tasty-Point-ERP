@@ -77,7 +77,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<State>({ status: 'loading', user: null });
 
   const signIn = useCallback((result: LoginResult, choose = false) => {
-    setAccessToken(result.access_token);
+    setAccessToken(result.access_token, result.test_login ? result.user.id : null);
     // A POS send kept for a reload belongs to the user who pressed Send (S-MINOR-3).
     keepPendingSendOnlyFor(result.user.id, result.user.branch_id);
     setState({ status: 'signed-in', user: result.user, testLogin: result.test_login ? (choose ? 'choose' : 'open') : null });

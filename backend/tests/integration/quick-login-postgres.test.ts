@@ -95,7 +95,8 @@ describe('TEST_QUICK_LOGIN (spawned server, real PostgreSQL)', () => {
   }, 60_000);
 
   it('TEST_OWNER_LOGIN: refuses a real database and a copy; on a test database the buttons wait for the Owner', async () => {
-    for (const [env, message] of [[{ DATABASE_URL: urlFor(realName) }, 'does not end in _test or _demo'], [{ TEST_QUICK_LOGIN: 'on' }, 'only one of them']] as [Record<string, string>, string][]) {
+    for (const [env, message] of [[{ DATABASE_URL: urlFor(realName) }, 'does not end in _test or _demo'], [{ TEST_QUICK_LOGIN: 'on' }, 'only one of them'],
+      [{ SYNC_ROLE: 'copy' }, 'live copy']] as [Record<string, string>, string][]) {
       const outcome = await start({ TEST_OWNER_LOGIN: 'on', HOST: '127.0.0.1', NODE_ID: 'main', ...env });
       expect([outcome.kind, (outcome as Exited).output]).toEqual(['exited', expect.stringContaining(message)]);
     }

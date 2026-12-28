@@ -21,7 +21,7 @@ interface QuickLoginUser {
  * (TEST_OWNER_LOGIN) it answers only where an Owner signed in with his password.
  */
 export function QuickLoginPanel() {
-  const { quickLogin } = useAuth();
+  const { quickLogin, logout, status } = useAuth();
   const [users, setUsers] = useState<QuickLoginUser[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string>();
@@ -70,6 +70,16 @@ export function QuickLoginPanel() {
       </h2>
       <p className="mt-0.5 text-xs text-ink-secondary">Sirf test copy (dummy data). Naam par click karein, usi ka login khul jayega.</p>
       {error ? <div className="mt-2"><FormAlert>{error}</FormAlert></div> : null}
+      {status === 'signed-out' ? (
+        <button
+          type="button"
+          className="mt-1 text-xs font-semibold text-danger-700 underline"
+          // "Log out" also closes the list in this browser (test server); on the laptop copy it stays.
+          onClick={() => void logout().then(() => setUsers(null))}
+        >
+          Yeh list is browser mein band karein
+        </button>
+      ) : null}
       {groups.length === 0 ? <p className="mt-2 text-xs text-ink-secondary">No active users.</p> : null}
       {groups.map(group => (
         <div key={group.role} className="mt-3">
@@ -123,7 +133,7 @@ export function TestLoginTab() {
         void switchLogin().finally(() => setBusy(false));
       }}
       title={`TEST: abhi ${user?.display_name ?? ''}. Doosra login kholein.`}
-      className="fixed right-0 top-1/2 z-40 -translate-y-1/2 rounded-l-control bg-danger-600 px-1 py-3 text-xs font-semibold text-white shadow-md [writing-mode:vertical-rl] disabled:opacity-60 print:hidden"
+      className="fixed right-0 top-1/2 z-[60] -translate-y-1/2 rounded-l-control bg-danger-600 px-0.5 py-3 text-xs font-semibold text-white shadow-md [writing-mode:vertical-rl] disabled:opacity-60 print:hidden"
     >
       Login badlein
     </button>

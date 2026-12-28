@@ -117,5 +117,7 @@ Owner request 2026-12-28: test every role without typing passwords. `itp-erp tes
 
 - In a browser where an Owner signs in with his password, a list of all active users appears; a click opens that user without a password and without the forced first password change. "Login badlein" at the right edge of every screen brings the list back. "Log out" closes it in that browser.
 - The browser keeps a signed cookie for 30 days (`identity/test-unlock.ts`). It ends when that Owner's password changes, when he is switched off or no longer an Owner, or with `test-login off`. To everybody else the routes answer 404.
+- **Lost device or shared browser: change that Owner's password.** "Sign out everywhere" ends logins, not the cookie, and `test-login off` followed by `on` lets old cookies work again.
+- One browser profile holds one login: a second tab is the same user, and an old tab whose user was changed elsewhere goes to the sign-in page. For several users at once: one profile (or private window) each. `test-login off` does not end logins that are already open.
 - Whoever has an Owner's password can open every user. Each such login is in the log (`quick_test_login`, `unlocked_by`).
 - The ERP does not start with it on a database not named `..._demo` / `..._test`, nor on a live copy; becoming a copy removes the setting. The older `TEST_QUICK_LOGIN` (laptop, no password at all) stays loopback only.
