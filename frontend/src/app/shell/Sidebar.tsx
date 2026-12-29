@@ -1,8 +1,8 @@
-import { Fragment, useLayoutEffect, useRef, type Ref } from 'react';
-import { NavLink } from 'react-router-dom';
-import { useNavBadge } from '../../lib/nav-badges';
+import { useEffect, useLayoutEffect, useRef, useState, type Ref } from 'react';
+import { Link, useLocation } from 'react-router-dom';
+import { useNavBadge, useNavBadgeTotal } from '../../lib/nav-badges';
 import { preloadRoute } from '../routes';
-import type { NavItem, NavSection } from './nav-items';
+import { navPathFor, type NavItem, type NavSection } from './nav-items';
 import { Tooltip } from '../../design-system/components/Tooltip';
 import {
   ChevronDownIcon,
@@ -19,17 +19,21 @@ import {
  *  - SidebarPanel: the 264px expanded sidebar, in three variants —
  *      `pinned` (in the page flow), `peek` (floats over content, opened by
  *      hover/keyboard on desktop or by tap on touch) and `drawer` (mobile).
- * Open/close behaviour lives in AppShell; these components only render.
+ * Open/close behaviour of the sidebar lives in AppShell. The menu has two levels (UI-MENU-001,
+ * docs/engineering/side-menu-1-contract.md): main categories, one open at a time, and their entries.
  */
 
 const focusRing =
   'focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sidebar-text-active';
 
-/** Flat index of each section's first item, so links can be addressed across groups. */
-function sectionOffsets(sections: readonly NavSection[]): number[] {
-  return sections.map((_, sectionIndex) =>
-    sections.slice(0, sectionIndex).reduce((count, section) => count + section.items.length, 0),
-  );
+/** A hover peek opens under the pointer, often just before the click meant for the rail icon: that click must not close it. */
+export const PEEK_CLICK_GUARD_MS = 500;
+
+const activeBar = 'before:absolute before:rounded-r-sm before:bg-sidebar-indicator before:w-[3px]';
+
+/** The entry a category shows directly instead of opening: the only one its user has. */
+function directItem(section: NavSection): NavItem | null {
+  return section.items.length === 1 ? (section.items[0] ?? null) : null;
 }
 
 function groupId(prefix: string, label: string) {
@@ -56,8 +60,8 @@ interface SidebarPanelProps {
   /** The sections this user may see (see navSectionsFor). */
   sections: readonly NavSection[];
   navLabel: string;
-  collapsedGroups: ReadonlySet<string>;
-  onToggleGroup: (group: string) => void;
+  /** The category open at first (a direct link's: none is open); not given: the one of the page. */
+  initialCategory?: string | undefined;
   onNavigate?: (() => void) | undefined;
   /** peek: keep the sidebar open (becomes `pinned`). */
   onPin?: (() => void) | undefined;
@@ -65,17 +69,16 @@ interface SidebarPanelProps {
   onCollapse?: (() => void) | undefined;
   /** drawer: close button. */
   onClose?: (() => void) | undefined;
-  /** Flat index (across all groups) of the link to focus when the panel mounts. */
+  /** Index of the category (or direct link) to focus when the panel mounts. */
   autoFocusIndex?: number | undefined;
-  firstLinkRef?: Ref<HTMLAnchorElement> | undefined;
+  firstLinkRef?: Ref<HTMLElement> | undefined;
 }
 
 export function SidebarPanel({
   variant,
   sections,
   navLabel,
-  collapsedGroups,
-  onToggleGroup,
+  initialCategory,
   onNavigate,
   onPin,
   onCollapse,
@@ -84,9 +87,30 @@ export function SidebarPanel({
   firstLinkRef,
 }: SidebarPanelProps) {
   const rootRef = useRef<HTMLDivElement>(null);
-  const linkRefs = useRef<(HTMLAnchorElement | null)[]>([]);
+  const rowRefs = useRef<(HTMLElement | null)[]>([]);
   const autoFocusIndexRef = useRef(autoFocusIndex);
-  const offsets = sectionOffsets(sections);
+  const { pathname } = useLocation();
+  const activePath = navPathFor(pathname);
+  const pageCategory = sections.find(section => section.items.some(item => item.to === activePath))?.label ?? null;
+  const [openCategory, setOpenCategory] = useState<string | null>(initialCategory ?? pageCategory);
+  // Another page: its category opens by itself (adjusted during render, as in AppShell).
+  const [prevPathname, setPrevPathname] = useState(pathname);
+  if (pathname !== prevPathname) {
+    setPrevPathname(pathname);
+    setOpenCategory(pageCategory);
+  }
+  const justOpenedRef = useRef(variant === 'peek');
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      justOpenedRef.current = false;
+    }, PEEK_CLICK_GUARD_MS);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  function toggle(category: string) {
+    if (openCategory !== category) setOpenCategory(category);
+    else if (!justOpenedRef.current) setOpenCategory(null);
+  }
 
   // Layout effect (not a plain effect): when the peek opens from keyboard
   // focus on the rail, the rail becomes inert in the same commit, so focus
@@ -94,13 +118,8 @@ export function SidebarPanel({
   useLayoutEffect(() => {
     const index = autoFocusIndexRef.current;
     if (index === undefined) return;
-    const target = linkRefs.current[index];
-    if (target && !target.closest('[hidden]')) {
-      target.focus();
-      return;
-    }
-    const fallback = rootRef.current?.querySelector<HTMLElement>('ul:not([hidden]) a, button');
-    fallback?.focus();
+    const target = rowRefs.current[index] ?? rootRef.current?.querySelector<HTMLElement>('nav a, nav button, button');
+    target?.focus();
   }, []);
 
   return (
@@ -124,62 +143,70 @@ export function SidebarPanel({
         ) : null}
       </div>
 
-      <nav aria-label={navLabel} className="flex flex-1 flex-col overflow-y-auto px-3 pb-3 pt-1">
-        {sections.map((section, sectionIndex) => {
-          const open = !collapsedGroups.has(section.label);
+      <nav aria-label={navLabel} className="flex flex-1 flex-col gap-0.5 overflow-y-auto px-3 py-2">
+        {sections.map((section, index) => {
+          const setRow = (element: HTMLElement | null) => {
+            rowRefs.current[index] = element;
+            if (index === 0 && firstLinkRef) {
+              if (typeof firstLinkRef === 'function') firstLinkRef(element);
+              else firstLinkRef.current = element;
+            }
+          };
+          const direct = directItem(section);
+          if (direct) {
+            const active = direct.to === activePath;
+            const Icon = section.icon;
+            return (
+              <Link
+                key={section.label}
+                ref={setRow}
+                to={direct.to}
+                aria-current={active ? 'page' : undefined}
+                onClick={onNavigate}
+                onMouseEnter={() => preloadRoute(direct.to)}
+                onFocus={() => preloadRoute(direct.to)}
+                className={`${CATEGORY_ROW} ${active ? `bg-sidebar-item-active text-sidebar-text-active ${activeBar} before:-left-3 before:inset-y-2` : IDLE_ROW}`}
+              >
+                <Icon className="h-[18px] w-[18px] shrink-0" />
+                <span className="min-w-0 flex-1 truncate">{direct.label}</span>
+                <NavBadge path={direct.to} label={direct.label} noun={direct.badgeNoun ?? 'late'} />
+                <PendingTag item={direct} />
+              </Link>
+            );
+          }
+          const open = openCategory === section.label;
           const listId = groupId(`sidebar-${variant}`, section.label);
           return (
             <div key={section.label}>
-              {/* DASH-1: the entry above the sections has no heading. */}
-              {section.label === '' ? null : (
-                <button
-                  type="button"
-                  aria-expanded={open}
-                  aria-controls={listId}
-                  onClick={() => onToggleGroup(section.label)}
-                  className={`flex w-full items-center justify-between rounded-control px-3 pb-1.5 pt-3.5 text-[11px] font-semibold uppercase tracking-wide text-sidebar-section hover:text-sidebar-text ${focusRing}`}
-                >
-                  {section.label}
-                  <ChevronDownIcon
-                    className={`h-3.5 w-3.5 transition-transform ${open ? '' : '-rotate-90'}`}
-                  />
-                </button>
-              )}
-              <ul id={listId} hidden={!open} className={`flex flex-col gap-0.5 ${section.label === '' ? 'pt-1' : ''}`}>
-                {section.items.map((item, itemIndex) => {
-                  const index = (offsets[sectionIndex] ?? 0) + itemIndex;
-                  const Icon = item.icon;
+              <CategoryButton
+                section={section}
+                open={open}
+                current={section.label === pageCategory}
+                listId={listId}
+                buttonRef={setRow}
+                onClick={() => toggle(section.label)}
+              />
+              <ul id={listId} hidden={!open} className="mb-1.5 ml-5 mt-0.5 flex flex-col gap-px border-l border-sidebar-border pl-2 [&[hidden]]:hidden">
+                {section.items.map(item => {
+                  const active = item.to === activePath;
                   return (
                     <li key={item.to}>
-                      <NavLink
-                        ref={element => {
-                          linkRefs.current[index] = element;
-                          if (index === 0 && firstLinkRef) {
-                            if (typeof firstLinkRef === 'function') firstLinkRef(element);
-                            else firstLinkRef.current = element;
-                          }
-                        }}
+                      <Link
                         to={item.to}
+                        aria-current={active ? 'page' : undefined}
                         onClick={onNavigate}
                         onMouseEnter={() => preloadRoute(item.to)}
                         onFocus={() => preloadRoute(item.to)}
-                        className={({ isActive }) =>
-                          `relative flex h-9 items-center gap-2.5 rounded-control pl-3 pr-2 text-[13px] transition-colors ${focusRing} ${
-                            isActive
-                              ? 'bg-sidebar-item-active font-semibold text-sidebar-text-active before:absolute before:-left-3 before:top-2 before:h-5 before:w-[3px] before:rounded-r-sm before:bg-sidebar-indicator'
-                              : 'font-medium text-sidebar-text hover:bg-sidebar-item-hover hover:text-ink'
-                          }`
-                        }
+                        className={`relative flex h-11 items-center gap-2 rounded-control pl-2.5 pr-2 text-[13px] transition-colors can-hover:h-[34px] ${focusRing} ${
+                          active
+                            ? `bg-sidebar-item-active font-semibold text-sidebar-text-active ${activeBar} before:-left-[9px] before:inset-y-2`
+                            : `font-medium ${IDLE_ROW}`
+                        }`}
                       >
-                        <Icon className="h-[18px] w-[18px] shrink-0" />
                         <span className="min-w-0 flex-1 truncate">{item.label}</span>
                         <NavBadge path={item.to} label={item.label} noun={item.badgeNoun ?? 'late'} />
-                        {item.pending ? (
-                          <span className="shrink-0 rounded-sm bg-sidebar-pending-bg px-1.5 py-0.5 text-[10px] font-semibold text-sidebar-pending-text">
-                            Pending
-                          </span>
-                        ) : null}
-                      </NavLink>
+                        <PendingTag item={item} />
+                      </Link>
                     </li>
                   );
                 })}
@@ -209,36 +236,87 @@ export function SidebarPanel({
   );
 }
 
+const IDLE_ROW = 'text-sidebar-text hover:bg-sidebar-item-hover hover:text-ink';
+/** 38px and the 2px gap: the pitch of the rail's icons, so a hover peek puts a category's row where its icon was. */
+const CATEGORY_ROW = `relative flex h-11 w-full shrink-0 items-center gap-2.5 rounded-control pl-3 pr-2 text-left text-sm font-semibold transition-colors can-hover:h-[38px] ${focusRing}`;
+
+/** What a category's count counts, for screen readers: the word of its counted entries. */
+function badgeNounOf(section: NavSection): string {
+  return section.items.find(item => item.badgeNoun)?.badgeNoun ?? 'late';
+}
+
+interface CategoryButtonProps {
+  section: NavSection;
+  open: boolean;
+  /** The page shown belongs to this category. */
+  current: boolean;
+  listId: string;
+  buttonRef: Ref<HTMLButtonElement>;
+  onClick: () => void;
+}
+
+/** A main category of the panel; closed, it shows its entries' counts together. */
+function CategoryButton({ section, open, current, listId, buttonRef, onClick }: CategoryButtonProps) {
+  const count = useNavBadgeTotal(section.items.map(item => item.to));
+  const Icon = section.icon;
+  return (
+    <button
+      ref={buttonRef}
+      type="button"
+      aria-expanded={open}
+      aria-controls={listId}
+      onClick={onClick}
+      className={`${CATEGORY_ROW} ${
+        current ? `text-sidebar-text-active hover:bg-sidebar-item-hover ${open ? '' : 'bg-sidebar-item-active'}` : open ? 'text-ink hover:bg-sidebar-item-hover' : IDLE_ROW
+      }`}
+    >
+      <Icon className="h-[18px] w-[18px] shrink-0" />
+      <span className="min-w-0 flex-1 truncate">{section.label}</span>
+      {open ? null : <CountTag count={count} noun={badgeNounOf(section)} testId={`category-badge-${section.label}`} title={`${section.label}: ${count} ${badgeNounOf(section)}`} />}
+      <ChevronDownIcon className={`h-4 w-4 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} />
+    </button>
+  );
+}
+
+function PendingTag({ item }: { item: NavItem }) {
+  if (!item.pending) return null;
+  return <span className="shrink-0 rounded-sm bg-sidebar-pending-bg px-1.5 py-0.5 text-[10px] font-semibold text-sidebar-pending-text">Pending</span>;
+}
+
 interface SidebarRailProps {
   sections: readonly NavSection[];
   /** Rail's bottom button: pins the sidebar (mouse) or opens it (touch). */
   onExpand: () => void;
   expandLabel: string;
   expandRef?: Ref<HTMLButtonElement> | undefined;
-  /** Keyboard focus landed on the rail link at this flat index. */
+  /** Keyboard focus landed on the rail entry at this index. */
   onLinkFocus?: ((index: number) => void) | undefined;
+  /** A category's icon was pressed: open the sidebar on it. */
+  onOpenCategory?: ((index: number, category: string) => void) | undefined;
+  /** The pointer is on this category's icon, or left the icons (undefined). */
+  onHoverCategory?: ((category: string | undefined) => void) | undefined;
 }
 
-export function SidebarRail({ sections, onExpand, expandLabel, expandRef, onLinkFocus }: SidebarRailProps) {
-  const offsets = sectionOffsets(sections);
+/** One icon per main category; a category with one entry is a link to it. */
+export function SidebarRail({ sections, onExpand, expandLabel, expandRef, onLinkFocus, onOpenCategory, onHoverCategory }: SidebarRailProps) {
+  const { pathname } = useLocation();
+  const activePath = navPathFor(pathname);
   return (
-    <div className="flex h-full w-16 flex-col items-center border-r border-sidebar-border bg-sidebar py-3">
+    <div className="flex h-full w-16 flex-col items-center border-r border-sidebar-border bg-sidebar pb-3 pt-[11px]">
       <span aria-hidden="true" className="mt-1 h-8 w-8 shrink-0 rounded-control bg-sidebar-border" />
       {/* No overflow clipping here: the hover tooltips extend past the rail's
           right edge. When the module list outgrows the viewport, move the
           tooltip to a portal before adding overflow-y-auto. */}
-      <nav
-        aria-label="Primary"
-        className="mt-3 flex w-full flex-1 flex-col items-center gap-1 border-t border-sidebar-border pt-3"
-      >
-        {sections.map((section, sectionIndex) => (
-          <Fragment key={section.label}>
-            {sectionIndex > 0 ? <span aria-hidden="true" className="my-1.5 h-px w-6 shrink-0 bg-sidebar-border" /> : null}
-            {section.items.map((item, itemIndex) => {
-              const index = (offsets[sectionIndex] ?? 0) + itemIndex;
-              return <RailItem key={item.to} item={item} index={index} onLinkFocus={onLinkFocus} />;
-            })}
-          </Fragment>
+      <nav aria-label="Primary" onMouseLeave={() => onHoverCategory?.(undefined)} className="mt-3 flex w-full flex-1 flex-col items-center border-t border-sidebar-border pt-3">
+        {sections.map((section, index) => (
+          <RailCategory
+            key={section.label}
+            section={section}
+            current={section.items.some(item => item.to === activePath)}
+            onFocus={() => onLinkFocus?.(index)}
+            onOpen={() => onOpenCategory?.(index, section.label)}
+            onHover={() => onHoverCategory?.(section.label)}
+          />
         ))}
       </nav>
       <div className="flex w-full shrink-0 justify-center border-t border-sidebar-border pt-2">
@@ -258,64 +336,81 @@ export function SidebarRail({ sections, onExpand, expandLabel, expandRef, onLink
   );
 }
 
-/**
- * One icon of the rail, with the same sidebar count as the panel (lib/nav-badges;
- * QA Nit-1: Recipe approvals, Riders): a small number on the icon, and the
- * count in the link's name for screen readers.
- */
-function RailItem({ item, index, onLinkFocus }: { item: NavItem; index: number; onLinkFocus?: ((index: number) => void) | undefined }) {
-  const count = useNavBadge(item.to);
-  const noun = item.badgeNoun ?? 'late';
-  const Icon = item.icon;
-  return (
-    <NavLink
-      to={item.to}
-      aria-label={`${item.pending ? `${item.label} (pending)` : item.label}${count > 0 ? `, ${count} ${noun}` : ''}`}
-      onMouseEnter={() => preloadRoute(item.to)}
-      onFocus={() => {
-        preloadRoute(item.to);
-        onLinkFocus?.(index);
-      }}
-      className={({ isActive }) =>
-        `group relative flex h-10 w-10 shrink-0 items-center justify-center rounded-control transition-colors ${focusRing} ${
-          isActive
-            ? 'bg-sidebar-item-active text-sidebar-text-active before:absolute before:-left-3 before:top-2.5 before:h-5 before:w-[3px] before:rounded-r-sm before:bg-sidebar-indicator'
-            : 'text-sidebar-text hover:bg-sidebar-item-hover hover:text-ink'
-        }`
-      }
-    >
+interface RailCategoryProps {
+  section: NavSection;
+  current: boolean;
+  onFocus: () => void;
+  onOpen: () => void;
+  onHover: () => void;
+}
+
+/** One icon of the rail, with the counts of its entries together, also in its name for screen readers. */
+function RailCategory({ section, current, onFocus, onOpen, onHover }: RailCategoryProps) {
+  const count = useNavBadgeTotal(section.items.map(item => item.to));
+  const direct = directItem(section);
+  const label = direct?.label ?? section.label;
+  const name = `${label}${direct?.pending ? ' (pending)' : ''}${count > 0 ? `, ${count} ${badgeNounOf(section)}` : ''}`;
+  const className = `group relative flex h-11 w-11 shrink-0 items-center justify-center rounded-control transition-colors can-hover:h-10 can-hover:w-10 ${focusRing} ${
+    current ? `bg-sidebar-item-active text-sidebar-text-active ${activeBar} before:-left-2.5 before:inset-y-2.5` : IDLE_ROW
+  }`;
+  const Icon = section.icon;
+  const content = (
+    <>
       <Icon className="h-5 w-5" />
       {count > 0 ? (
         <span
           aria-hidden="true"
-          data-testid={`rail-badge-${item.to}`}
-          className="absolute -right-0.5 -top-0.5 min-w-[16px] rounded-full bg-danger-solid px-1 text-center text-[9.5px] font-bold leading-4 text-white"
+          data-testid={`rail-badge-${section.label}`}
+          className="absolute -right-0.5 top-0 min-w-[16px] rounded-full bg-danger-solid px-1 text-center text-[9.5px] font-bold leading-4 text-white"
         >
           {count > 9 ? '9+' : count}
         </span>
-      ) : null}
-      {item.pending ? (
-        <span
-          aria-hidden="true"
-          className="absolute right-[7px] top-[7px] h-1.5 w-1.5 rounded-full bg-sidebar-pending-text"
-        />
       ) : null}
       <span
         aria-hidden="true"
         className="pointer-events-none absolute left-full top-1/2 z-50 ml-3 hidden -translate-y-1/2 whitespace-nowrap rounded-control bg-action px-2.5 py-1.5 text-xs font-medium text-on-action shadow-dropdown can-hover:group-hover:block"
       >
-        {item.label}
+        {label}
       </span>
-    </NavLink>
+    </>
+  );
+  if (!direct) {
+    return (
+      <button type="button" aria-label={name} aria-haspopup="true" aria-current={current ? 'true' : undefined} onClick={onOpen} onFocus={onFocus} onMouseEnter={onHover} className={className}>
+        {content}
+      </button>
+    );
+  }
+  return (
+    <Link
+      to={direct.to}
+      aria-label={name}
+      aria-current={current ? 'page' : undefined}
+      onMouseEnter={() => {
+        preloadRoute(direct.to);
+        onHover();
+      }}
+      onFocus={() => {
+        preloadRoute(direct.to);
+        onFocus();
+      }}
+      className={className}
+    >
+      {content}
+    </Link>
   );
 }
 
 /** A count set by a screen (lib/nav-badges), e.g. late riders (POS-4 14.1); nothing when 0. */
 function NavBadge({ path, label, noun }: { path: string; label: string; noun: string }) {
   const count = useNavBadge(path);
+  return <CountTag count={count} noun={noun} testId={`nav-badge-${path}`} title={`${label}: ${count} ${noun}`} />;
+}
+
+function CountTag({ count, noun, testId, title }: { count: number; noun: string; testId: string; title: string }) {
   if (count === 0) return null;
   return (
-    <span className="shrink-0 rounded-full bg-danger-solid px-1.5 py-0.5 text-[10px] font-bold text-white" data-testid={`nav-badge-${path}`} title={`${label}: ${count} ${noun}`}>
+    <span className="shrink-0 rounded-full bg-danger-solid px-1.5 py-0.5 text-[10px] font-bold text-white" data-testid={testId} title={title}>
       {count > 9 ? '9+' : count}
       <span className="sr-only"> {noun}</span>
     </span>

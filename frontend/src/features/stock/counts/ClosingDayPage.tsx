@@ -52,7 +52,7 @@ const NOT_COUNTED = (row: ClosingDayRow) => row.status === 'NOT_COUNTED' || row.
 export function ClosingDayPage() {
   const can = useCan();
   if (!can('count.finalise')) {
-    return <NoAccessState title="You don't have access to Din ka hisaab" who="an Owner or Manager" message={NO_PERMISSION_MESSAGE} />;
+    return <NoAccessState title="You don't have access to Daily reconciliation" who="an Owner or Manager" message={NO_PERMISSION_MESSAGE} />;
   }
   return <ClosingDayScreen showRs={can('item.cost.view')} />;
 }
@@ -144,7 +144,7 @@ function ClosingDayScreen({ showRs }: { showRs: boolean }) {
   let body: ReactNode;
   if (rangeError) body = <p className="px-4 py-8 text-center text-[13px] text-danger-700">{rangeError}</p>;
   else if (state.status === 'loading') body = <LoadingState label="Loading…" rows={5} />;
-  else if (state.status === 'error') body = <ErrorState title="Din ka hisaab nahi mila" message={state.message} onRetry={() => setToken(value => value + 1)} />;
+  else if (state.status === 'error') body = <ErrorState title="Daily reconciliation nahi mila" message={state.message} onRetry={() => setToken(value => value + 1)} />;
   else if (rows.length === 0) body = <EmptyState title="In dinon mein koi location ya ginti nahi" message="Din ya filter badlein." />;
   else
     body = (
@@ -241,7 +241,7 @@ function ClosingDayScreen({ showRs }: { showRs: boolean }) {
       : []),
     { label: 'Sab se bara farq', text: (row: ClosingDayRow) => (NOT_COUNTED(row) ? '–' : topText(row)) },
   ];
-  const title = `Din ka hisaab: ${multiDay ? `${dayText(from)} – ${dayText(to)}` : dayText(from)}`;
+  const title = `Daily reconciliation: ${multiDay ? `${dayText(from)} – ${dayText(to)}` : dayText(from)}`;
 
   return (
     <div className="flex flex-col gap-4">
@@ -254,7 +254,7 @@ function ClosingDayScreen({ showRs }: { showRs: boolean }) {
               describe={describeCountError}
               disabled={Boolean(rangeError) || rows.length === 0}
               download={() => downloadClosingDayCsv(query)}
-              print={{ title, about: `${dayText(from)} se ${dayText(to)} tak`, table: <PrintTable<ClosingDayRow> label="Din ka hisaab print" rows={rows} columns={printColumns} /> }}
+              print={{ title, about: `${dayText(from)} se ${dayText(to)} tak`, table: <PrintTable<ClosingDayRow> label="Daily reconciliation print" rows={rows} columns={printColumns} /> }}
             />
             <Link to={CLOSING_PATH} className={getButtonClassName({ variant: 'secondary', size: 'sm' })}>
               Closing Inventory
@@ -282,7 +282,7 @@ function ClosingDayScreen({ showRs }: { showRs: boolean }) {
           onChange={event => setType(event.target.value as StockCountType | '')}
         />
       </form>
-      {tiles.length > 0 && !rangeError ? <SummaryTiles tiles={tiles} ariaLabel="Din ka hisaab summary" /> : null}
+      {tiles.length > 0 && !rangeError ? <SummaryTiles tiles={tiles} ariaLabel="Daily reconciliation summary" /> : null}
       <section aria-label="Locations">{body}</section>
       {!rangeError && state.status === 'live' && reasons.length > 0 ? (
         <section aria-label="Wajah ke hisab se" className="flex flex-col gap-2.5">

@@ -51,7 +51,7 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
-describe('Hath se entry: the list', () => {
+describe('Manual entries: the list', () => {
   it('shows every entry with its state to the Owner, who approves at once', async () => {
     vi.mocked(api.decideEntry).mockResolvedValue(detail(entry({ state: 'POSTED' })));
     open('/accounts/entries', 'OWNER');
@@ -156,7 +156,7 @@ describe('Hath se entry: the list', () => {
 
   it('is closed without an accounts code, and shows no form with accounts.ledger.view alone', async () => {
     const { unmount } = open('/accounts/entries', 'CASHIER');
-    expect(screen.getByText("You don't have access to Hath se entry")).toBeInTheDocument();
+    expect(screen.getByText("You don't have access to Manual entries")).toBeInTheDocument();
     expect(api.listEntries).not.toHaveBeenCalled();
     unmount();
     open('/accounts/entries', 'STORE_KEEPER', ['accounts.ledger.view']);
@@ -165,7 +165,7 @@ describe('Hath se entry: the list', () => {
   });
 });
 
-describe('Hath se entry: the form', () => {
+describe('Manual entries: the form', () => {
   const saved = detail(entry({ id: 'e-40', number: 'JV-000040', narration: 'December ka bijli ka bill', amount: '310000.00' }));
 
   it('Kharcha: offers the right accounts, shows what will be written and sends a two-line entry to the Owner', async () => {
@@ -336,18 +336,18 @@ describe('Hath se entry: the form', () => {
     vi.mocked(api.listEntries).mockResolvedValue({ rows: [], nextCursor: null });
     const { unmount } = open('/accounts/entries', 'OWNER');
     expect(await screen.findByText(NOT_SET_UP_TITLE)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Saal aur mahine kholein' })).toHaveAttribute('href', '/accounts/years');
+    expect(screen.getByRole('link', { name: 'Years & months kholein' })).toHaveAttribute('href', '/accounts/years');
     expect(screen.queryByRole('form', { name: 'Entry' })).not.toBeInTheDocument();
     expect(await screen.findByText('Abhi koi entry nahi.')).toBeInTheDocument();
     unmount();
     open('/accounts/entries', 'MANAGER', WRITER);
     expect(await screen.findByText(NOT_SET_UP_TITLE)).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Saal aur mahine kholein' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Years & months kholein' })).not.toBeInTheDocument();
     expect(await screen.findByText('Aap ne abhi koi entry nahi likhi.')).toBeInTheDocument();
   });
 });
 
-describe('Khata (ledger)', () => {
+describe('Ledger', () => {
   it('shows the opening balance, every line with the balance after it and the totals', async () => {
     open('/accounts/ledger?account=acc-1110', 'ACCOUNTANT');
     expect(await screen.findByRole('heading', { name: 'Khata: HBL' })).toBeInTheDocument();
@@ -464,7 +464,7 @@ describe('Trial balance', () => {
   });
 });
 
-describe('Khaton ki list', () => {
+describe('Chart of accounts', () => {
   it('shows the six groups with who writes each account; the Accountant cannot change the chart', async () => {
     open('/accounts/chart', 'ACCOUNTANT');
     const assets = await screen.findByRole('table', { name: '1 · Hamare paas kya hai (assets)' });
@@ -528,16 +528,16 @@ describe('Khaton ki list', () => {
     expect(screen.queryByRole('button', { name: 'Naya khata' })).not.toBeInTheDocument();
     vi.mocked(api.listAccounts).mockRejectedValue(refuse(500, 'INTERNAL_ERROR'));
     fireEvent.focus(window);
-    expect(await screen.findByText('Khaton ki list nahi khul saki')).toBeInTheDocument();
+    expect(await screen.findByText('Chart of accounts nahi khul saki')).toBeInTheDocument();
     first.unmount();
     vi.mocked(api.listAccounts).mockClear();
     open('/accounts/chart', 'MANAGER');
-    expect(screen.getByText("You don't have access to Khaton ki list")).toBeInTheDocument();
+    expect(screen.getByText("You don't have access to Chart of accounts")).toBeInTheDocument();
     expect(api.listAccounts).not.toHaveBeenCalled();
   });
 });
 
-describe('Saal aur mahine', () => {
+describe('Years & months', () => {
   it('first time: the Owner gives the month and the books start on its first day', async () => {
     vi.mocked(api.getYears).mockResolvedValue({ today: '2026-12-24', years: [] });
     vi.mocked(api.setUpAccounts).mockResolvedValue({ accounts: ACCOUNTS, years: [YEAR] });
@@ -637,7 +637,7 @@ describe('Saal aur mahine', () => {
     first.unmount();
     vi.mocked(api.getYears).mockClear();
     open('/accounts/years', 'MANAGER');
-    expect(screen.getByText("You don't have access to Saal aur mahine")).toBeInTheDocument();
+    expect(screen.getByText("You don't have access to Years & months")).toBeInTheDocument();
     expect(api.getYears).not.toHaveBeenCalled();
   });
 });

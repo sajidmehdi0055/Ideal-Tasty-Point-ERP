@@ -42,7 +42,7 @@ export const PENDING_PATH = '/stock/pending';
 export function PendingLinesPage() {
   const can = useCan();
   if (!can('requisition.view')) {
-    return <NoAccessState title="You don't have access to Abhi bhejna hai" who="" message={NO_PERMISSION_MESSAGE} />;
+    return <NoAccessState title="You don't have access to Items to send" who="" message={NO_PERMISSION_MESSAGE} />;
   }
   return <PendingScreen canSend={can('requisition.fulfil')} canViewStock={can('stock.view')} />;
 }
@@ -115,14 +115,14 @@ function PendingScreen({ canSend, canViewStock }: { canSend: boolean; canViewSto
 
   let body;
   if (load.status === 'loading') body = <LoadingState label="Loading…" rows={5} />;
-  else if (load.status === 'error') body = <ErrorState title="Abhi bhejna hai load nahi hua" message={load.message} onRetry={retry} />;
+  else if (load.status === 'error') body = <ErrorState title="Items to send load nahi hua" message={load.message} onRetry={retry} />;
   else if (load.data.length === 0) {
     body = <EmptyState title="Abhi kuch bhejna baqi nahi" message="Approve ho chuki har demand line store se ja chuki hai." />;
   } else if (rows.length === 0) {
     body = <p className="px-4 py-10 text-center text-[13px] text-ink-muted">Is naam ya code ka koi item nahi.</p>;
   } else {
     body = (
-      <Table ariaLabel="Abhi bhejna hai">
+      <Table ariaLabel="Items to send">
         <TableHead>
           <TableRow>
             <TableHeaderCell>Item</TableHeaderCell>
@@ -184,7 +184,7 @@ function PendingScreen({ canSend, canViewStock }: { canSend: boolean; canViewSto
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <PageIntro title="Abhi bhejna hai" description="Kitchen demands ki woh lines jo approve ho chuki hain magar store se abhi nahi gayin. Purani sab se upar." />
+        <PageIntro title="Items to send" description="Kitchen demands ki woh lines jo approve ho chuki hain magar store se abhi nahi gayin. Purani sab se upar." />
         <ReportActions disabled={load.status !== 'live' || load.data.length === 0} download={() => downloadPendingCsv(filters)} />
       </div>
       <form aria-label="Filter" className="flex flex-wrap items-end gap-3" onSubmit={event => event.preventDefault()}>

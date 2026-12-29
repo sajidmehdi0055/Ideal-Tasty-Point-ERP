@@ -28,7 +28,7 @@ const stockLabels = (user: ReturnType<typeof fakeUser>) =>
 
 describe('Sidebar and landing by the 4.6 permissions (contract 6)', () => {
   it('Owner: both entries; Manager, Store Keeper and Kitchen: the list only; Cashier: neither', () => {
-    expect(stockLabels(owner())).toEqual(['Stock Adjustments', 'Adjustment ki wajahein']);
+    expect(stockLabels(owner())).toEqual(['Stock Adjustments', 'Adjustment reasons']);
     expect(stockLabels(manager())).toEqual(['Stock Adjustments']);
     expect(stockLabels(keeper())).toEqual(['Stock Adjustments']);
     expect(stockLabels(kitchen())).toEqual(['Stock Adjustments']);
@@ -101,7 +101,7 @@ describe('Stock Adjustments list', () => {
     const badge = renderHook(() => useNavBadge('/stock/adjustments'));
     await waitFor(() => expect(badge.result.current).toBe(2));
     expect(screen.getByRole('link', { name: 'Wajahein' })).toHaveAttribute('href', '/stock/adjustment-reasons');
-    expect(screen.getByRole('link', { name: 'Naya adjustment' })).toHaveAttribute('href', '/stock/adjustments/new');
+    expect(screen.getByRole('link', { name: 'New adjustment' })).toHaveAttribute('href', '/stock/adjustments/new');
   });
 
   it('a Manager decides too; a Store Keeper given stock.adjust by hand does not (D-4)', async () => {

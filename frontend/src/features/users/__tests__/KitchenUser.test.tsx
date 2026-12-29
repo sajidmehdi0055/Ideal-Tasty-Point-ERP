@@ -161,7 +161,7 @@ describe('Users — Kitchen role', () => {
     routes['GET /api/inventory/locations'] = () => jsonResponse([LOCATIONS[0], LOCATIONS[3]]);
     const dialog = await openAdd();
     await userEvent.selectOptions(dialog.getByLabelText('Role'), 'KITCHEN');
-    expect(await dialog.findByText('There is no active Kitchen location yet. Add one under Stock → Stock Locations first.')).toBeInTheDocument();
+    expect(await dialog.findByText('There is no active Kitchen location yet. Add one under Store → Stock Locations first.')).toBeInTheDocument();
   });
 
   it('edit: shows the current kitchen and sends only a changed kitchen', async () => {

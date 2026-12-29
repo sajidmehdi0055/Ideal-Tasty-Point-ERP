@@ -21,7 +21,7 @@ import type { WhereUsedFilters, WhereUsedReport, WhereUsedRow } from './types';
 export function WhereUsedPage() {
   const canOpen = useCanOpenReport();
   if (!canOpen(WHERE_USED_PATH)) {
-    return <NoAccessState title="You don't have access to Recipe mein kahan" who="an Owner or Manager" message={NO_PERMISSION_MESSAGE} />;
+    return <NoAccessState title="You don't have access to Where used" who="an Owner or Manager" message={NO_PERMISSION_MESSAGE} />;
   }
   return <WhereUsedScreen />;
 }
@@ -111,14 +111,14 @@ function WhereUsedScreen() {
     <div className="flex flex-col gap-5">
       <ReportTabs />
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <PageIntro title="Recipe mein kahan" description="Ek ingredient chunen: woh kin dishes, add-ons aur batch recipes mein kitna lagta hai (abhi lagu recipe)." />
+        <PageIntro title="Where used" description="Ek ingredient chunen: woh kin dishes, add-ons aur batch recipes mein kitna lagta hai (abhi lagu recipe)." />
         <ReportActions
           disabled={!live || live.report.rows.length === 0 || !filters}
           download={() => downloadWhereUsedCsv(filters!)}
           print={{
-            title: `Recipe mein kahan: ${live ? `${live.report.item.name} (${live.report.item.code})` : ''}`,
+            title: `Where used: ${live ? `${live.report.item.name} (${live.report.item.code})` : ''}`,
             about: [rangeText, departments.find(entry => entry.value === departmentId)?.label ?? 'Sab departments'].join(' · '),
-            table: live ? <PrintTable label="Recipe mein kahan print" columns={printColumns} rows={live.report.rows} /> : null,
+            table: live ? <PrintTable label="Where used print" columns={printColumns} rows={live.report.rows} /> : null,
           }}
         />
       </div>
@@ -154,12 +154,12 @@ function WhereTable({ report }: { report: WhereUsedReport }) {
   const cell = 'border-b border-line px-3 py-2';
   const unit = unitLabel(report.item.base_uom);
   return (
-    <section aria-label="Recipe mein kahan list" className="rounded-card border border-line bg-canvas shadow-card">
+    <section aria-label="Where used list" className="rounded-card border border-line bg-canvas shadow-card">
       <div className="px-4 py-3 text-[12.5px] text-ink-muted">
         {report.item.name} · {report.item.code} — {plural(report.rows.length, 'recipe', 'recipes')}
       </div>
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[760px] border-separate border-spacing-0 text-[13px] tabular-nums" aria-label="Recipe mein kahan">
+        <table className="w-full min-w-[760px] border-separate border-spacing-0 text-[13px] tabular-nums" aria-label="Where used">
           <thead>
             <tr>
               <th scope="col" className={head}>Kahan istemal hota hai</th>

@@ -153,7 +153,7 @@ describe('Stock Transfers — 4.5 status words, tiles, three views, CSV', () => 
   });
 });
 
-describe('Abhi bhejna hai (4.2)', () => {
+describe('Items to send (4.2)', () => {
   const LINES = [
     pending('l1', { item_name: 'Chicken boneless', source_on_hand: '31.000000' }),
     pending('l2', { item_name: 'Yogurt', allowed_quantity: '5.000000', sent_quantity: '0.000000', pending_quantity: '5.000000', source_on_hand: '2.000000' }),
@@ -175,7 +175,7 @@ describe('Abhi bhejna hai (4.2)', () => {
         }),
     });
     renderWithAuth(<PendingLinesPage />, { route: '/stock/pending', ...as('OWNER') });
-    const table = await screen.findByRole('table', { name: 'Abhi bhejna hai' });
+    const table = await screen.findByRole('table', { name: 'Items to send' });
     expect(calls('GET', '/api/inventory/requisitions/pending-lines')[0]!.url.searchParams.get('source_location_id')).toBe(STORE.id);
     expect(within(table).getByTestId('pending-l1')).toHaveTextContent('Chicken bonelessIT-l1Biryani kitchenKD-000088');
     expect(within(table).getByTestId('pending-l1')).toHaveTextContent('12 kg8 kg4 kg31 kg');
@@ -197,7 +197,7 @@ describe('Abhi bhejna hai (4.2)', () => {
   it('Store Keeper: Bhejein but no store column (no stock.view, no source asked)', async () => {
     const { calls } = routes({ 'GET /api/inventory/requisitions/pending-lines': () => json(LINES.map(line => ({ ...line, source_on_hand: undefined }))) });
     renderWithAuth(<PendingLinesPage />, { route: '/stock/pending', ...as('STORE_KEEPER') });
-    const table = await screen.findByRole('table', { name: 'Abhi bhejna hai' });
+    const table = await screen.findByRole('table', { name: 'Items to send' });
     expect(within(table).queryByText('Store mein abhi')).not.toBeInTheDocument();
     expect(within(table).getAllByRole('button', { name: /^Bhejein/ })).toHaveLength(3);
     expect(calls('GET', '/api/inventory/requisitions/pending-lines')[0]!.url.searchParams.has('source_location_id')).toBe(false);
@@ -206,7 +206,7 @@ describe('Abhi bhejna hai (4.2)', () => {
   it('Kitchen: sees the lines, no Bhejein; a department filter goes to the server', async () => {
     const { calls } = routes({ 'GET /api/inventory/requisitions/pending-lines': () => json(LINES) });
     renderWithAuth(<PendingLinesPage />, { route: '/stock/pending', ...as('KITCHEN') });
-    const table = await screen.findByRole('table', { name: 'Abhi bhejna hai' });
+    const table = await screen.findByRole('table', { name: 'Items to send' });
     expect(within(table).queryByRole('button', { name: /^Bhejein/ })).not.toBeInTheDocument();
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Department' }), PIZZA.id);
     await waitFor(() => expect(calls('GET', '/api/inventory/requisitions/pending-lines').at(-1)!.url.searchParams.get('kitchen_location_id')).toBe(PIZZA.id));
@@ -219,13 +219,13 @@ describe('Abhi bhejna hai (4.2)', () => {
     view.unmount();
     for (const role of ['STATION', 'CASHIER'] as const) {
       const other = renderWithAuth(<PendingLinesPage />, { route: '/stock/pending', ...as(role) });
-      expect(screen.getByText("You don't have access to Abhi bhejna hai")).toBeInTheDocument();
+      expect(screen.getByText("You don't have access to Items to send")).toBeInTheDocument();
       other.unmount();
     }
   });
 });
 
-describe('Department ka stock (4.3)', () => {
+describe('Department stock (4.3)', () => {
   const REPORT: DepartmentStockReport = {
     location_id: BIRYANI.id, location_name: BIRYANI.name, department_name: 'Biryani', date_from: '2026-12-23', date_to: '2026-12-23',
     rows: [{
@@ -242,8 +242,8 @@ describe('Department ka stock (4.3)', () => {
         json({ ...REPORT, rows: REPORT.rows.map(row => ({ ...row, unit_cost: '950.000000', closing_value: '-1350.50' })), closing_value_total: '-1350.50' }),
     });
     renderWithAuth(<DepartmentStockPage />, { route: '/stock/department-stock', ...as('MANAGER') });
-    const table = await screen.findByRole('table', { name: 'Department ka stock' });
-    expect(screen.getByRole('heading', { name: 'Department ka stock: Biryani' })).toBeInTheDocument();
+    const table = await screen.findByRole('table', { name: 'Department stock' });
+    expect(screen.getByRole('heading', { name: 'Department stock: Biryani' })).toBeInTheDocument();
     const heads = within(table).getAllByRole('columnheader').map(cell => cell.textContent);
     expect(heads).toEqual(['Item', 'Unit', 'Shuru mein', 'Mila', 'Bika (recipe se)', 'Production mein', 'Wastage', 'Aage bheja', 'Durusti', 'Ab bacha', 'Rate (Rs)', 'Ab bacha (Rs)']);
     expect(within(table).getByTestId('dept-item-chicken')).toHaveTextContent('kg389.200.3001.5');
@@ -257,7 +257,7 @@ describe('Department ka stock (4.3)', () => {
   it('without the Rs keys there are no Rs columns; an empty answer says so', async () => {
     routes({ 'GET /api/pos/departments': departments, 'GET /api/inventory/reports/department-stock': () => json(REPORT) });
     const view = renderWithAuth(<DepartmentStockPage />, { route: '/stock/department-stock', ...as('MANAGER', ['stock.view', 'location.view', 'item.view']) });
-    const table = await screen.findByRole('table', { name: 'Department ka stock' });
+    const table = await screen.findByRole('table', { name: 'Department stock' });
     expect(within(table).queryByText('Rate (Rs)')).not.toBeInTheDocument();
     expect(within(table).queryByTestId('dept-total')).not.toBeInTheDocument();
     view.unmount();
@@ -269,7 +269,7 @@ describe('Department ka stock (4.3)', () => {
   it('Store Keeper, Station and Cashier have no access', () => {
     for (const role of ['STORE_KEEPER', 'STATION', 'CASHIER'] as const) {
       const view = renderWithAuth(<DepartmentStockPage />, { route: '/stock/department-stock', ...as(role) });
-      expect(screen.getByText("You don't have access to Department ka stock")).toBeInTheDocument();
+      expect(screen.getByText("You don't have access to Department stock")).toBeInTheDocument();
       view.unmount();
     }
   });
@@ -284,8 +284,8 @@ describe('Sidebar entries (contract 5)', () => {
     ['KITCHEN', true, false],
     ['CASHIER', false, false],
     ['STATION', false, false],
-  ] as const)('%s: Abhi bhejna hai %s, Department ka stock %s', (role, pendingShown, deptShown) => {
-    expect(labels(role).includes('Abhi bhejna hai')).toBe(pendingShown);
-    expect(labels(role).includes('Department ka stock')).toBe(deptShown);
+  ] as const)('%s: Items to send %s, Department stock %s', (role, pendingShown, deptShown) => {
+    expect(labels(role).includes('Items to send')).toBe(pendingShown);
+    expect(labels(role).includes('Department stock')).toBe(deptShown);
   });
 });

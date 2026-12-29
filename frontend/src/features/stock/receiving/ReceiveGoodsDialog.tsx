@@ -820,7 +820,7 @@ export function ReceiveGoodsDialog({
             <>
               {!packsAllowed ? (
                 <p role="note" className="rounded-control bg-warning-50 px-3 py-2 text-xs text-warning-700">
-                  Choosing a pack needs permission to view pack variants. Ask an Owner to give it to you in Administration →
+                  Choosing a pack needs permission to view pack variants. Ask an Owner to give it to you in Users →
                   Roles &amp; permissions.
                 </p>
               ) : packs.state.status === 'error' ? (

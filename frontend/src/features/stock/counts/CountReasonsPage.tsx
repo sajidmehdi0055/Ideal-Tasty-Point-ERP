@@ -15,20 +15,20 @@ import { describeCountError } from './messages';
 export function CountReasonsPage() {
   const can = useCan();
   if (!can('count.reason.manage')) {
-    return <NoAccessState title="You don't have access to Farq ki wajahein" who="the Owner" message="Sirf Owner wajahein jod, badal ya band kar sakta hai." />;
+    return <NoAccessState title="You don't have access to Variance reasons" who="the Owner" message="Sirf Owner wajahein jod, badal ya band kar sakta hai." />;
   }
   return (
     <ReasonSettings
-      title="Farq ki wajahein"
+      title="Variance reasons"
       description='Ginti mein farq ki shuru ki list. Sirf Owner nayi wajah jod ya band kar sakta hai. "Doosri wajah" kabhi band nahi hoti.'
-      footer='Yeh list "Adjustment ki wajahein" se alag hai: wahan stock jaan boojh kar badla jata hai, yahan ginti mein farq ki wajah likhi jati hai. Band ki hui wajah purani ginti par waisi hi likhi rehti hai.'
+      footer='Yeh list "Adjustment reasons" se alag hai: wahan stock jaan boojh kar badla jata hai, yahan ginti mein farq ki wajah likhi jati hai. Band ki hui wajah purani ginti par waisi hi likhi rehti hai.'
       back={{ to: CLOSING_PATH, label: 'Closing Inventory' }}
       load={listCountReasons}
       create={createCountReason}
       update={updateCountReason}
       describe={describeCountError}
       nameErrorCodes={['COUNT_REASON_NAME_TAKEN']}
-      closedDetail="Nayi ginti mein nahi aayegi; purani ginti par waisi hi rehti hai."
+      closedDetail="New count mein nahi aayegi; purani ginti par waisi hi rehti hai."
       openedDetail="Ab ginti ke farq par chuni ja sakti hai."
     />
   );

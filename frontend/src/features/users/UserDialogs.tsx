@@ -389,7 +389,7 @@ export function UserFormDialog({ mode, user, isSelf = false, onCreate, onUpdate,
   if (kitchenOptions.status === 'loading') kitchenHint = 'Loading kitchens…';
   else if (kitchenOptions.status === 'error') kitchenHint = `Couldn't load the kitchens: ${kitchenOptions.message}`;
   else if (kitchenOptions.status === 'live' && kitchenOptions.kitchens.length === 0) {
-    kitchenHint = 'There is no active Kitchen location yet. Add one under Stock → Stock Locations first.';
+    kitchenHint = 'There is no active Kitchen location yet. Add one under Store → Stock Locations first.';
   }
 
   return (

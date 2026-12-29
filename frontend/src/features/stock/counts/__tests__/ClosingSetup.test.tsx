@@ -37,7 +37,7 @@ describe('Mahir 4.7 helpers', () => {
   });
 });
 
-describe('Din ka hisaab', () => {
+describe('Daily reconciliation', () => {
   beforeEach(() => {
     stubMatchMedia({ wide: true, hover: true });
     vi.mocked(stockApi.listLocations).mockResolvedValue(LOCATIONS);
@@ -47,7 +47,7 @@ describe('Din ka hisaab', () => {
 
   it('needs count.finalise', () => {
     renderWithAuth(<ClosingDayPage />, { route: '/stock/count-day', user: fakeUser('STORE_KEEPER') });
-    expect(screen.getByText("You don't have access to Din ka hisaab")).toBeInTheDocument();
+    expect(screen.getByText("You don't have access to Daily reconciliation")).toBeInTheDocument();
     expect(api.getClosingDay).not.toHaveBeenCalled();
   });
 
@@ -68,7 +68,7 @@ describe('Din ka hisaab', () => {
     expect(rows[5]).toHaveTextContent('Kul');
     expect(rows[5]).toHaveTextContent('8');
     expect(rows[5]).toHaveTextContent('≈ − 3,020');
-    const cards = screen.getByLabelText('Din ka hisaab summary');
+    const cards = screen.getByLabelText('Daily reconciliation summary');
     expect(cards).toHaveTextContent('≈ Rs 3,200');
     expect(cards).toHaveTextContent('2 locations');
     expect(cards).toHaveTextContent('Freezer 1, Freezer 2');
@@ -85,13 +85,13 @@ describe('Din ka hisaab', () => {
     const missing2 = { ...DAY.rows[3]!, business_date: '2026-12-09' };
     vi.mocked(api.getClosingDay).mockResolvedValue({ ...DAY, rows: [...DAY.rows, surprise, missing2], totals: { ...DAY.totals, not_counted_locations: 3 } });
     renderWithAuth(<ClosingDayPage />, { route: '/stock/count-day', permissions: FINALISER_RS });
-    const cards = await screen.findByLabelText('Din ka hisaab summary');
+    const cards = await screen.findByLabelText('Daily reconciliation summary');
     expect(cards).toHaveTextContent('Kam nikla≈ Rs 3,2002 locations');
     expect(cards).toHaveTextContent('Ginti nahi hui3 locations');
     const from = screen.getByLabelText('Kab se');
     await userEvent.clear(from);
     await userEvent.type(from, '2026-12-09');
-    await waitFor(() => expect(screen.getByLabelText('Din ka hisaab summary')).toHaveTextContent('3 location-din (2 locations)'));
+    await waitFor(() => expect(screen.getByLabelText('Daily reconciliation summary')).toHaveTextContent('3 location-din (2 locations)'));
   });
 
   it('filters go to the server; more than 31 days is refused before asking', async () => {
@@ -130,13 +130,13 @@ describe('Din ka hisaab', () => {
   });
 });
 
-describe('Farq ki wajahein', () => {
+describe('Variance reasons', () => {
   beforeEach(() => vi.mocked(api.listCountReasons).mockResolvedValue(REASONS));
   afterEach(() => vi.clearAllMocks());
 
   it.each(['MANAGER', 'STORE_KEEPER', 'KITCHEN'] as const)('is the Owner\'s only: a %s login gets no page and no request', role => {
     renderWithAuth(<CountReasonsPage />, { route: '/stock/count-reasons', user: fakeUser(role) });
-    expect(screen.getByText("You don't have access to Farq ki wajahein")).toBeInTheDocument();
+    expect(screen.getByText("You don't have access to Variance reasons")).toBeInTheDocument();
     expect(api.listCountReasons).not.toHaveBeenCalled();
   });
 
@@ -173,7 +173,7 @@ describe('Farq ki wajahein', () => {
   });
 });
 
-describe('Roz ginne wali list', () => {
+describe('Daily count list', () => {
   beforeEach(() => {
     stubMatchMedia({ wide: true, hover: true });
     vi.mocked(stockApi.listLocations).mockResolvedValue(LOCATIONS);
@@ -191,7 +191,7 @@ describe('Roz ginne wali list', () => {
     ['MANAGER', ['count.view']],
   ] as const)('a %s login without the Owner / Manager + count.finalise pair gets no page', (role, permissions) => {
     renderWithAuth(<DailyListPage />, { route: '/stock/counts/daily-list', user: fakeUser(role, { permissions: [...permissions] }) });
-    expect(screen.getByText("You don't have access to Roz ginne wali list")).toBeInTheDocument();
+    expect(screen.getByText("You don't have access to Daily count list")).toBeInTheDocument();
   });
 
   it('a Manager reads a location\'s list, takes an item off and adds one (PUT /daily-list)', async () => {

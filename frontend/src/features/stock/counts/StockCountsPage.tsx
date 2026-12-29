@@ -260,7 +260,7 @@ function ClosingList({ canEnter, canFinalise, showRs }: { canEnter: boolean; can
         icon={<ClipboardListIcon />}
         title="Abhi koi ginti nahi"
         message="Din band hone par har location ki ginti yahan aati hai."
-        action={canEnter ? <Link to={NEW_COUNT_PATH} className={getButtonClassName({ size: 'sm' })}>Nayi ginti</Link> : undefined}
+        action={canEnter ? <Link to={NEW_COUNT_PATH} className={getButtonClassName({ size: 'sm' })}>New count</Link> : undefined}
       />
     );
   else if (isWide)
@@ -335,7 +335,7 @@ function ClosingList({ canEnter, canFinalise, showRs }: { canEnter: boolean; can
             />
             {canFinalise ? (
               <Link to={CLOSING_DAY_PATH} className={getButtonClassName({ variant: 'secondary', size: 'sm' })}>
-                Din ka hisaab
+                Daily reconciliation
               </Link>
             ) : null}
             {user && keepsDailyList(user) ? (
@@ -345,7 +345,7 @@ function ClosingList({ canEnter, canFinalise, showRs }: { canEnter: boolean; can
             ) : null}
             {canEnter ? (
               <Link to={NEW_COUNT_PATH} className={getButtonClassName({ size: 'sm' })}>
-                Nayi ginti
+                New count
               </Link>
             ) : null}
           </>

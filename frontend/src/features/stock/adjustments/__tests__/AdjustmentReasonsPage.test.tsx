@@ -13,11 +13,11 @@ afterEach(() => vi.unstubAllGlobals());
 const PATH = '/stock/adjustment-reasons';
 const rowOf = (id: string) => within(screen.getByTestId(`reason-${id}`).closest('tr')!);
 
-describe('Adjustment ki wajahein', () => {
+describe('Adjustment reasons', () => {
   it.each(ROLES_WITHOUT_SETUP)('is the Owner\'s only: a %s login gets no page and no request', role => {
     const api = stubApi(adjustmentRoutes());
     renderAt(fakeUser(role), PATH);
-    expect(screen.getByText("You don't have access to Adjustment ki wajahein")).toBeInTheDocument();
+    expect(screen.getByText("You don't have access to Adjustment reasons")).toBeInTheDocument();
     expect(api.fetchMock).not.toHaveBeenCalled();
   });
 

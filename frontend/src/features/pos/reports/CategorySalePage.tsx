@@ -21,7 +21,7 @@ import {
 export function CategorySalePage() {
   const { key, search } = useLocation();
   return (
-    <ReportGate title="Category aur department">
+    <ReportGate title="Category & department">
       <CategorySaleScreen key={key} search={search} />
     </ReportGate>
   );
@@ -65,7 +65,7 @@ function CategorySaleScreen({ search }: { search: string }) {
   return (
     <div className="flex flex-col gap-4 text-[14px] text-ink" data-testid="category-sale">
       <ReportHeader
-        title="Category aur department"
+        title="Category & department"
         about={about || ' '}
         disabled={!report || empty}
         download={() => downloadCategoriesCsv(filters!)}

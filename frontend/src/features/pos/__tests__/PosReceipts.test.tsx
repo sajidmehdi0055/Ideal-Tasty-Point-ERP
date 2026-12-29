@@ -160,19 +160,34 @@ describe('Billing setup: receipt text lines (21, N-4)', () => {
 });
 
 describe('POS-3 navigation (13.1)', () => {
-  const posItems = (role: Parameters<typeof defaultPermissions>[0]) =>
+  const itemsOf = (role: Parameters<typeof defaultPermissions>[0], category: string) =>
     navSectionsFor(defaultPermissions(role), role)
-      .find(section => section.label === 'POS')
+      .find(section => section.label === category)
       ?.items.map(item => item.label) ?? [];
+  const posItems = (role: Parameters<typeof defaultPermissions>[0]) => itemsOf(role, 'POS');
 
   it('a Cashier sees Counter, My shift, Customers, Business days; Owner and Manager see every entry in order', () => {
     // POS-5 (pos-5-contract 14.1): Approvals (a Cashier: his own requests) and Day report (Owner / Manager).
-    expect(posItems('CASHIER')).toEqual(['Counter', 'Hall abhi', 'Bookings', 'My shift', 'Customers', 'Shikayatein', 'Reviews', 'Approvals', 'Riders', 'Rider hub', 'Business days']);
-    const all = ['Counter', 'Hall abhi', 'Bookings', 'My shift', 'Shifts', 'Customers', 'Shikayatein', 'Reviews', 'Credit approvals', 'Approvals', 'Z-report', 'Registers', 'Din ka pack', 'Sale report', 'Bill wise', 'Item sale', 'Category aur department', 'Ghante ke hisaab se', 'Kitchen aur delivery ka waqt', 'Waiter', 'Day report', 'Riders', 'Rider hub', 'Delivery setup', 'Kitchen screens', 'Business days', 'Billing setup', 'POS setup'];
+    expect(posItems('CASHIER')).toEqual(['Counter', 'Hall status', 'Bookings', 'My shift', 'Business days', 'Approvals']);
+    const all = ['Counter', 'Hall status', 'Bookings', 'My shift', 'Shifts', 'Business days', 'Approvals', 'Kitchen screens'];
     expect(posItems('OWNER')).toEqual(all);
     expect(posItems('MANAGER')).toEqual(all);
     expect(posItems('STATION')).toEqual([]);
     expect(posItems('KITCHEN')).toEqual([]);
+    // UI-MENU-001: the entries that left POS for their own categories.
+    const reports = ['Z-report', 'Registers', 'Daily pack', 'Sale report', 'Bill wise', 'Item sale', 'Category & department', 'Hourly sales', 'Kitchen & delivery time', 'Waiter', 'Day report'];
+    for (const role of ['OWNER', 'MANAGER'] as const) {
+      expect(itemsOf(role, 'Customers')).toEqual(['Customers', 'Complaints', 'Reviews', 'Credit approvals']);
+      expect(itemsOf(role, 'Delivery')).toEqual(['Riders', 'Rider hub']);
+      expect(itemsOf(role, 'Sale reports')).toEqual(reports);
+      expect(itemsOf(role, 'Settings')).toEqual(expect.arrayContaining(['POS setup', 'Billing setup', 'Delivery setup']));
+    }
+    expect(itemsOf('CASHIER', 'Customers')).toEqual(['Customers', 'Complaints', 'Reviews']);
+    expect(itemsOf('CASHIER', 'Delivery')).toEqual(['Riders', 'Rider hub']);
+    for (const category of ['Sale reports', 'Settings']) expect(itemsOf('CASHIER', category)).toEqual([]);
+    for (const role of ['STATION', 'KITCHEN'] as const) {
+      for (const category of ['Customers', 'Delivery', 'Sale reports', 'Settings']) expect(itemsOf(role, category)).toEqual([]);
+    }
   });
 
   it('the new screens are lazy chunks (posOrder: My shift; posPay: Shifts, Customers, Credit approvals, Billing setup); the shell and the notifications never import POS statically', () => {
@@ -191,9 +206,9 @@ describe('POS-3 navigation (13.1)', () => {
 
   it('breadcrumbs of the new screens', () => {
     expect(getBreadcrumb('/pos/shift')).toEqual({ title: 'My shift', crumbs: ['POS', 'My shift'] });
-    expect(getBreadcrumb('/pos/credit-approvals')).toEqual({ title: 'Credit approvals', crumbs: ['POS', 'Credit approvals'] });
+    expect(getBreadcrumb('/pos/credit-approvals')).toEqual({ title: 'Credit approvals', crumbs: ['Customers', 'Credit approvals'] });
     expect(getBreadcrumb('/pos/approvals')).toEqual({ title: 'Approvals', crumbs: ['POS', 'Approvals'] });
-    expect(getBreadcrumb('/pos/reports/day')).toEqual({ title: 'Day report', crumbs: ['POS', 'Day report'] });
+    expect(getBreadcrumb('/pos/reports/day')).toEqual({ title: 'Day report', crumbs: ['Sale reports', 'Day report'] });
     expect(getBreadcrumb('/pos/billing').title).toBe('Billing setup');
   });
 });

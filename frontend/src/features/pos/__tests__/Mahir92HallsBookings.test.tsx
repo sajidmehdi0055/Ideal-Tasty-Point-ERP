@@ -57,8 +57,8 @@ afterEach(() => {
 describe('Mahir 9.2: permissions, menu and routes (AC-1)', () => {
   const pos = (role: Role) => navSectionsFor(defaultPermissions(role), role).find(section => section.label === 'POS')?.items.map(item => item.label) ?? [];
 
-  it('Cashier, Manager and Owner see Hall abhi and Bookings after the Counter; STATION and Kitchen never', () => {
-    for (const role of ['OWNER', 'MANAGER', 'CASHIER'] as const) expect(pos(role).slice(0, 3)).toEqual(['Counter', 'Hall abhi', 'Bookings']);
+  it('Cashier, Manager and Owner see Hall status and Bookings after the Counter; STATION and Kitchen never', () => {
+    for (const role of ['OWNER', 'MANAGER', 'CASHIER'] as const) expect(pos(role).slice(0, 3)).toEqual(['Counter', 'Hall status', 'Bookings']);
     for (const role of ['STATION', 'KITCHEN'] as const) {
       const items = navSectionsFor([...defaultPermissions(role), 'booking.view', 'booking.manage'], role).flatMap(section => section.items.map(item => item.to));
       expect(items).not.toContain('/pos/floor');
@@ -71,16 +71,16 @@ describe('Mahir 9.2: permissions, menu and routes (AC-1)', () => {
   });
 
   it('breadcrumbs', () => {
-    expect(getBreadcrumb('/pos/floor').crumbs).toEqual(['POS', 'Hall abhi']);
+    expect(getBreadcrumb('/pos/floor').crumbs).toEqual(['POS', 'Hall status']);
     expect(getBreadcrumb('/pos/bookings').crumbs).toEqual(['POS', 'Bookings']);
-    expect(getBreadcrumb('/pos/bookings/new').title).toBe('Nayi booking');
-    expect(getBreadcrumb('/pos/bookings/b1').title).toBe('Booking badlein');
+    expect(getBreadcrumb('/pos/bookings/new').title).toBe('New booking');
+    expect(getBreadcrumb('/pos/bookings/b1').title).toBe('Edit booking');
   });
 
   it('without the code no screen opens and nothing is read', () => {
     const api = stubApi({});
     renderWithAuth(<FloorPage />, { role: 'CASHIER', permissions: withoutCode('booking.view', 'booking.manage') });
-    expect(screen.getByText('Hall abhi dekhne ki ijazat nahi')).toBeInTheDocument();
+    expect(screen.getByText('Hall status dekhne ki ijazat nahi')).toBeInTheDocument();
     renderWithAuth(<BookingsPage />, { role: 'CASHIER', permissions: withoutCode('booking.view', 'booking.manage') });
     expect(screen.getByText('Bookings dekhne ki ijazat nahi')).toBeInTheDocument();
     renderWithAuth(<BookingFormPage />, { role: 'CASHIER', permissions: withoutCode('booking.manage') });
@@ -104,7 +104,7 @@ describe('Mahir 9.2: permissions, menu and routes (AC-1)', () => {
   });
 });
 
-describe('Mahir 9.2: Hall abhi', () => {
+describe('Mahir 9.2: Hall status', () => {
   it('shows the counts and every state as text, and filters by hall', async () => {
     stubApi(bookingRoutes());
     const user = userEvent.setup();
@@ -484,7 +484,7 @@ describe('Mahir 9.2: the booking form', () => {
         </TestAuthProvider>
       </ToastProvider>,
     );
-    await screen.findByRole('heading', { name: 'Booking badlein' });
+    await screen.findByRole('heading', { name: 'Edit booking' });
     return { api, router };
   }
 

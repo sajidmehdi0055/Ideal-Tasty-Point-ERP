@@ -78,7 +78,7 @@ function LedgerView() {
   }
 
   let body: ReactNode;
-  if (chart.state.status === 'error') body = <ErrorState title="Khaton ki list nahi khul saki" message={chart.state.message} onRetry={chart.retry} />;
+  if (chart.state.status === 'error') body = <ErrorState title="Chart of accounts nahi khul saki" message={chart.state.message} onRetry={chart.retry} />;
   else if (!chart.value) body = <LoadingState label="Khata aa raha hai…" rows={6} />;
   else if (accounts.length === 0) body = <NotSetUp />;
   else if (state.status === 'error') body = <ErrorState title="Khata nahi khul saka" message={state.message} onRetry={retry} />;

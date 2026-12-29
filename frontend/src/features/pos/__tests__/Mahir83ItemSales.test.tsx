@@ -184,7 +184,7 @@ const categoriesReport = (change: Partial<CategoriesReport> = {}): CategoriesRep
   total: { ...fig(85, '100.0', '30000.00', '100.0'), orders: 60, addon_quantity: 15, per_order: '500.00' }, ...change,
 });
 
-describe('Category aur department', () => {
+describe('Category & department', () => {
   const PATH = '/api/pos/reports/categories';
   const routes = (report: (params: URLSearchParams) => CategoriesReport = () => categoriesReport()) => ({ 'GET /api/pos/days': days, [`GET ${PATH}`]: (call: { url: URL }) => json(report(call.url.searchParams)) });
 
@@ -320,11 +320,11 @@ describe('the address follows the filters (contract 1.4)', () => {
 });
 
 it('no access without pos.report.view; the page titles', () => {
-  for (const [page, title] of [[<ItemSalePage key="i" />, 'Item sale'], [<CategorySalePage key="c" />, 'Category aur department']] as const) {
+  for (const [page, title] of [[<ItemSalePage key="i" />, 'Item sale'], [<CategorySalePage key="c" />, 'Category & department']] as const) {
     stubApi({ 'GET /api/pos/days': days });
     const view = renderWithAuth(page, { role: 'CASHIER', permissions: CASHIER_CODES.filter(code => code !== 'pos.report.view') });
     expect(screen.getByText(`You don't have access to ${title}`)).toBeInTheDocument();
     view.unmount();
   }
-  expect(['items', 'categories'].map(name => getBreadcrumb(`/pos/reports/${name}`).title)).toEqual(['Item sale', 'Category aur department']);
+  expect(['items', 'categories'].map(name => getBreadcrumb(`/pos/reports/${name}`).title)).toEqual(['Item sale', 'Category & department']);
 });

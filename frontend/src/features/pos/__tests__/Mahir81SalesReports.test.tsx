@@ -216,7 +216,7 @@ describe('Registers', () => {
   });
 });
 
-describe('Din ka pack', () => {
+describe('Daily pack', () => {
   it('DASH-1: `?date=` (the dashboard\'s link) opens that day', async () => {
     const stub = stubApi({ 'GET /api/pos/reports/pack': () => json(packReport()) });
     renderWithAuth(<DayPackPage />, { role: 'OWNER', route: '/pos/reports/pack?date=2026-12-13' });
@@ -261,6 +261,6 @@ describe('texts', () => {
     expect(['2026-12-20T19:05:00Z', '2026-12-20T07:00:00Z', '2026-12-20T04:09:00Z'].map(clock)).toEqual(['12:05 AM', '12:00 PM', '9:09 AM']);
     expect([amount('-100.50'), amount('0.00'), amount(null), wholeRupees('1041.67'), wholeRupees(null)]).toEqual(['−100.50', '0', '—', '1,042', '0']);
     expect(['5.3', '-9.1', '0.0', null].map(changeText)).toEqual(['+5.3%', '−9.1%', '0%', '—']);
-    expect(['z', 'registers', 'pack'].map(name => getBreadcrumb(`/pos/reports/${name}`).title)).toEqual(['Z-report', 'Registers', 'Din ka pack']);
+    expect(['z', 'registers', 'pack'].map(name => getBreadcrumb(`/pos/reports/${name}`).title)).toEqual(['Z-report', 'Registers', 'Daily pack']);
   });
 });

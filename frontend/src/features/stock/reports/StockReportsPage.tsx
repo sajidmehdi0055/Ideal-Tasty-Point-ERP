@@ -22,7 +22,7 @@ const GROUPS: { title: string; reports: { name: string; about: string; to?: stri
     reports: [
       { name: 'Ingredient usage', about: 'Recipe ke hisaab se kitna lagna tha, kitna laga', to: INGREDIENT_USAGE_PATH },
       { name: 'Estimated consumption', about: 'Kis dish ne kaunsa saamaan kitna liya (Ingredient usage, dishes ke saath)', to: INGREDIENT_USAGE_PATH },
-      { name: 'Recipe mein kahan', about: 'Ek ingredient kin recipes mein kitna lagta hai', to: WHERE_USED_PATH },
+      { name: 'Where used', about: 'Ek ingredient kin recipes mein kitna lagta hai', to: WHERE_USED_PATH },
       { name: 'Daily variance', about: 'Ginti aur recipe ka farq' },
     ],
   },

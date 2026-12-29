@@ -59,7 +59,7 @@ const TABS: { to: string; label: string; also?: string[] }[] = [
   { to: STOCK_REPORT_PATH, label: 'Stock report' },
   { to: DAILY_MOVEMENT_PATH, label: 'Daily movement', also: [DAY_MOVEMENT_PATH] },
   { to: INGREDIENT_USAGE_PATH, label: 'Ingredient usage' },
-  { to: WHERE_USED_PATH, label: 'Recipe mein kahan' },
+  { to: WHERE_USED_PATH, label: 'Where used' },
   { to: PURCHASE_REPORTS_PATH, label: 'Purchase reports' },
   { to: FOOD_COST_PATH, label: 'Food cost' },
   { to: LOW_STOCK_PATH, label: 'Low stock' },
