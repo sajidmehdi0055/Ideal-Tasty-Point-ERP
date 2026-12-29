@@ -1,15 +1,16 @@
 import { useState, type ReactNode } from 'react';
-import { Badge, Button, ErrorState, Input, LoadingState, Modal, NoAccessState, PageIntro, Select, TableBody, TableCell, TableHead, TableHeaderCell, TableRow, useToast } from '../../design-system/components';
+import { Badge, Button, ErrorBox, ErrorState, Input, LoadingState, Modal, NoAccessState, PageIntro, Select, TableBody, TableCell, TableHead, TableHeaderCell, TableRow, useToast } from '../../design-system/components';
 import { useCan } from '../../lib/auth';
 import { NO_PERMISSION_MESSAGE } from '../../lib/auth-types';
 import { addDays, karachiToday } from '../../lib/format';
+import { useRequestKeys } from '../../lib/use-request-keys';
 import { ReasonPrompt } from '../purchasing/purchase-orders/ReasonDialog';
-import { useAnswer, useRefetchOnFocus, useRequestKeys } from '../purchasing/supplier-ledger/hooks';
+import { useAnswer, useRefetchOnFocus } from '../purchasing/supplier-ledger/hooks';
 import { shortDay } from '../purchasing/supplier-ledger/messages';
-import { ErrorBox } from '../purchasing/supplier-ledger/parts';
 import { formatPlainDate } from '../stock/receiving/helpers';
 import { createYear, getYears, lockMonth, reopenMonth, setUpAccounts } from './api';
 import { describeAccountsError, isStale, monthName, REASON_LABELS } from './messages';
+import { OpeningBalances, useSeesOpening } from './OpeningBalances';
 import { Block, Footnote, NotSetUp } from './parts';
 import type { Month, Year } from './types';
 
@@ -32,8 +33,8 @@ function lockNote(month: Month): string {
 }
 
 /**
- * Financial saal aur mahine `/accounts/years` (Mahir 10.1 contract status block and 7; picture Year without the
- * "Purane baqaye" block of 10.2). Before the set-up the Owner (`accounts.period.reopen`) gives the first month; after
+ * Financial saal, mahine aur purane baqaye `/accounts/years` (Mahir 10.1 contract status block and 7, 10.2 contract
+ * 10; picture Year). Before the set-up the Owner (`accounts.period.reopen`) gives the first month; after
  * it the years and their months, lock (`accounts.period.lock`) and reopen with a reason (Owner). The server's
  * `allowed` decides each month's button.
  */
@@ -55,6 +56,12 @@ function Years() {
   const [asking, setAsking] = useState<Asking | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string>();
+  const seesOpening = useSeesOpening();
+  /** Goes up with every change of the months: the opening balances' start day may be another one. */
+  const [monthsVersion, setMonthsVersion] = useState(0);
+  // Once the books are set up the block stays, also while the years cannot be read again: it holds what the Owner types.
+  const [setUp, setSetUp] = useState(false);
+  if (!setUp && answer && answer.years.length > 0) setSetUp(true);
 
   const years = answer?.years ?? [];
   const today = answer?.today ?? karachiToday();
@@ -66,6 +73,11 @@ function Years() {
     setError(undefined);
   }
 
+  function changed() {
+    setMonthsVersion(value => value + 1);
+    retry();
+  }
+
   /** One write; "someone else was first" closes the question and reads the page again. */
   async function run(call: () => Promise<unknown>, done: string) {
     setSubmitting(true);
@@ -74,12 +86,12 @@ function Years() {
       await call();
       close();
       toast.success({ title: done });
-      retry();
+      changed();
     } catch (failure) {
       if (isStale(failure)) {
         close();
         toast.error({ title: 'Pehle hi ho chuka', detail: describeAccountsError(failure) });
-        retry();
+        changed();
       } else setError(describeAccountsError(failure));
     } finally {
       setSubmitting(false);
@@ -174,7 +186,6 @@ function Years() {
             </div>
           </Block>
         ) : null}
-        <Footnote>Band mahina sirf Owner dobara khol sakta hai, wajah likh kar.</Footnote>
       </>
     );
   }
@@ -234,7 +245,7 @@ function Years() {
             toast.error({ title: 'Pehle hi ho chuka', detail: describeAccountsError(failure) });
           }
           close();
-          retry();
+          changed();
         }}
         onClose={close}
       />
@@ -260,11 +271,18 @@ function Years() {
   return (
     <div className="flex flex-col gap-5">
       <PageIntro
-        title="Financial saal aur mahine"
+        title="Financial saal aur purane baqaye"
         description="Band mahine ya saal mein koi nayi entry nahi ho sakti."
         actions={last && can('accounts.period.lock') ? <Button variant="secondary" onClick={() => setAsking({ kind: 'next', start: addDays(last.end_date, 1) })}>Agla saal banayein</Button> : null}
       />
       {body}
+      {setUp && seesOpening ? <OpeningBalances version={monthsVersion} onSaved={retry} /> : null}
+      {setUp ? (
+        <Footnote>
+          {seesOpening ? 'Purane baqaye ek dafa likhe jate hain, us subah jab hisaab shuru ho. Customers, suppliers aur stock ki raqam software apni list se khud uthata hai. ' : ''}
+          Band mahina sirf Owner dobara khol sakta hai, wajah likh kar.
+        </Footnote>
+      ) : null}
       {overlay}
     </div>
   );

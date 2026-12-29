@@ -5,6 +5,9 @@
 export const ACCOUNT_GROUPS = ['ASSET', 'LIABILITY', 'OWNER', 'INCOME', 'FOOD_COST', 'EXPENSE'] as const;
 export type AccountGroup = (typeof ACCOUNT_GROUPS)[number];
 
+export const MONEY_KINDS = ['CASH', 'BANK', 'WALLET'] as const;
+export type MoneyKind = (typeof MONEY_KINDS)[number];
+
 export interface Account {
   id: string;
   code: string;
@@ -14,12 +17,16 @@ export interface Account {
   /** false: written by the software only (no hand-written line). */
   hand_allowed: boolean;
   party_kind: 'CUSTOMER' | 'SUPPLIER' | 'RIDER' | 'STAFF' | null;
+  /** Cash box, bank account or wallet (Mahir 10.2); counter and office cash are always CASH. */
+  money_kind: MoneyKind | null;
   active: boolean;
 }
 export interface AccountInput {
   code: string;
   name: string;
   account_group: AccountGroup;
+  /** Only on an ordinary asset account; null takes the mark away. */
+  money_kind?: MoneyKind | null;
 }
 export type AccountPatch = Partial<AccountInput> & { active?: boolean };
 export const ACCOUNT_CODE_PATTERN = /^[0-9A-Za-z][0-9A-Za-z.-]{0,11}$/;
@@ -178,4 +185,80 @@ export interface TrialBalance {
   totals: TrialBalanceFigures;
   /** closing debit − closing credit of the totals; 0.00 when the books balance. */
   difference: string;
+}
+
+/* Mahir 10.2 opening balances, exactly as backend/src/accounts/domain/opening.ts. Debit = "Hamare paas", credit = "Dena hai". */
+
+/** One customer, supplier or rider of a software row; exactly one side is above zero. */
+export interface OpeningPart {
+  id: string;
+  name: string;
+  debit: string;
+  credit: string;
+}
+export interface OpeningSoftwareRow {
+  account: Account;
+  debit: string;
+  credit: string;
+  /** Empty for counter cash and stock. */
+  parts: OpeningPart[];
+}
+/** Stock that is in no total. `location_name` null: on the way between places. */
+export interface UnvaluedStock {
+  item_id: string;
+  item_code: string;
+  item_name: string;
+  location_id: string | null;
+  location_name: string | null;
+  quantity: string;
+  reason: 'NO_RATE' | 'MINUS';
+}
+export interface OpeningFigures {
+  start_date: string;
+  cut_off_at: string;
+  figures_hash: string;
+  software_rows: OpeningSoftwareRow[];
+  unvalued_stock: UnvaluedStock[];
+}
+export interface OpeningTypedAccount extends Account {
+  /** The save needs a line for it, 0 allowed. */
+  required: boolean;
+}
+export type OpeningBlocker = 'OPENING_TOO_EARLY' | 'MONTH_LOCKED' | 'ENTRIES_BEFORE_START' | 'OPENING_DAY_NOT_CLOSED';
+export interface OpeningPreview extends OpeningFigures {
+  typed_accounts: OpeningTypedAccount[];
+  replaces_entry_id: string | null;
+  /** The codes that would refuse a save now. */
+  blocked_by: OpeningBlocker[];
+  open_day_date: string | null;
+}
+export interface OpeningEntry {
+  id: string;
+  number: string;
+  entry_date: string;
+  cut_off_at: string;
+  state: EntryState;
+  created_by_name: string | null;
+  created_at: string;
+  rows: { account: Account; debit: string; credit: string; remark: string | null }[];
+  totals: { debit: string; credit: string };
+}
+export interface OpeningBalances {
+  start_date: string | null;
+  entry: OpeningEntry | null;
+}
+export interface OpeningLineInput {
+  account_id: string;
+  /** Exactly one of `debit` and `credit`; 0 allowed. */
+  debit?: string;
+  credit?: string;
+}
+export interface OpeningInput {
+  cut_off_at: string;
+  figures_hash: string;
+  lines: OpeningLineInput[];
+  accept_unvalued_stock: boolean;
+  /** A correction: both together. */
+  replaces_entry_id?: string;
+  reason?: string;
 }

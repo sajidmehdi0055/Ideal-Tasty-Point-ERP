@@ -5,7 +5,7 @@ import { ReasonPrompt } from '../purchasing/purchase-orders/ReasonDialog';
 import { useRequestKeys } from '../purchasing/supplier-ledger/hooks';
 import { formatRsText } from '../stock/receiving/helpers';
 import { decideEntry, reverseEntry } from './api';
-import { describeAccountsError, isStale, REASON_LABELS, STATE_CHIP } from './messages';
+import { describeAccountsError, describeReversalError, isStale, REASON_LABELS, STATE_CHIP } from './messages';
 import type { EntryDetail, EntryRow } from './types';
 
 export type EntryAction = 'APPROVE' | 'REJECT' | 'REVERSE';
@@ -100,13 +100,14 @@ export function useEntryActions(onChanged: (saved: EntryDetail | null) => void):
       ) : (
         <ReasonPrompt
           {...prompt}
+          describe={describeReversalError}
           title={`${row.number}: ulti entry`}
           explain={
             <>
               {what}
               <p>
-                {owner ? 'Ulti entry aaj ki tareekh mein foran hisaab mein lag jayegi.' : 'Owner ki OK ke baad ulti entry hisaab mein lagegi.'} Dono entries record mein rehti hain, koi
-                delete nahi hoti.
+                {owner ? 'Ulti entry foran hisaab mein lag jayegi.' : 'Owner ki OK ke baad ulti entry hisaab mein lagegi.'} Us ki tareekh aaj ki hoti hai; jab tak purane baqaye save nahi hue, isi
+                entry ki tareekh. Dono entries record mein rehti hain, koi delete nahi hoti.
               </p>
             </>
           }

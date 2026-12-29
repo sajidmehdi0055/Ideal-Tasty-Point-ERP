@@ -3,7 +3,7 @@ import { ApiError, codeSuffix } from '../../lib/api-client';
 import { amountText } from '../purchasing/supplier-ledger/messages';
 import { describeStockError } from '../stock/format';
 import { formatPlainDate } from '../stock/receiving/helpers';
-import type { Account, AccountGroup, EntryKind, EntryRow, EntryState } from './types';
+import type { Account, AccountGroup, EntryKind, EntryRow, EntryState, MoneyKind } from './types';
 
 /* Texts of Mahir 10.1 (owner-approved pictures docs/design/mahir-10/*.dc.html; contract 7 and 11 for the codes). */
 
@@ -24,6 +24,8 @@ export const GROUP_HEADINGS: Record<AccountGroup, string> = {
   FOOD_COST: '5 · Khane ki laagat (food cost)',
   EXPENSE: '6 · Kharche (expenses)',
 };
+
+export const MONEY_KIND_LABELS: Record<MoneyKind, string> = { CASH: 'Cash', BANK: 'Bank', WALLET: 'Wallet' };
 
 export const KIND_LABELS: Record<EntryKind, string> = {
   EXPENSE: 'Kharcha',
@@ -66,6 +68,9 @@ const LONG_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'Ju
 export function monthName(date: string): string {
   return `${LONG_MONTHS[Number(date.slice(5, 7)) - 1] ?? date.slice(5, 7)} ${date.slice(0, 4)}`;
 }
+
+/** "1 January 2027" of a plain date (picture Year). */
+export const longDate = (date: string) => `${Number(date.slice(8, 10))} ${monthName(date)}`;
 
 /** The words over a report: "01 Jan 2027 se 31 Jan 2027 tak"; one whole month by its name. */
 export function rangeText(from: string | undefined | null, to: string | undefined | null): string {
@@ -124,6 +129,23 @@ const CODES: Record<string, string> = {
   REVERSAL_EXISTS: 'Is entry ki ulti entry pehle se hai.',
   ENTRY_IS_AUTOMATIC: 'Khud bani entry hath se ulti nahi hoti: use us ki asal jagah par theek karein.',
   ENTRY_IS_REVERSAL: 'Ulti entry ki ulti entry nahi hoti.',
+  ENTRY_IS_OPENING: 'Purane baqaye ki ulti entry nahi hoti: "Saal aur mahine" mein "Durust karein" se theek hote hain.',
+  // Opening balances (Mahir 10.2).
+  MONEY_KIND_NOT_ALLOWED: 'Cash, bank ya wallet sirf us aam khate par lagta hai jo "Hamare paas kya hai" ke group mein ho.',
+  MONTH_BEFORE_START: 'Hisaab is mahine ke baad shuru hota hai, is liye yeh mahina band hi rehta hai.',
+  OPENING_EXISTS: 'Purane baqaye pehle hi save ho chuke hain. Theek karne ke liye "Durust karein" istemal karein.',
+  OPENING_FIGURES_CHANGED: 'Is dauran software ki raqam badal gayi, kuch save nahi hua. Nayi raqam dekh kar dobara save karein.',
+  OPENING_TRY_AGAIN: 'Isi waqt koi aur record save ho raha hai. Chand second baad dobara save karein.',
+  OPENING_DAY_NOT_CLOSED: 'Hisaab shuru hone se pehle ka business day abhi khula hai. Pehle use band karein.',
+  OPENING_UNVALUED_STOCK: 'Kuch stock ka rate nahi ya woh minus mein hai. List dekhein aur "In ke baghair save karein" par tick lagayein.',
+  OPENING_CUT_OFF_FIXED: 'Khud banne wali entries shuru ho chuki hain, is liye durusti pehle wali tareekh aur waqt par hi hoti hai. Raqam dobara layi gayi hai.',
+  OPENING_TOO_EARLY: 'Hisaab shuru hone ka din abhi nahi aaya. Us din se pehle purane baqaye save nahi hote.',
+  ENTRIES_BEFORE_START: 'Shuru ke din se pehle ki koi entry abhi hisaab mein hai. Pehle us ki ulti entry karein.',
+  OPENING_MONEY_MISSING: 'Har cash, bank aur wallet ki raqam likhna lazmi hai; kuch na ho to 0 likhein.',
+  OPENING_ACCOUNT_NOT_TYPED: 'Is khate ki purani raqam yahan nahi likhi jati.',
+  OPENING_EMPTY: 'Har raqam 0 hai, save karne ko kuch nahi.',
+  OPENING_TOO_MANY_LINES: 'Purane baqaye mein bohat zyada naam hain, ek entry mein nahi aate.',
+  OPENING_CUT_OFF_INVALID: 'Yeh raqam ab purani ho chuki hai. Raqam dobara layi gayi hai, dekh kar phir save karein.',
   IDEMPOTENCY_CONFLICT: 'Yeh form pehle hi doosri raqam ya tafseel ke saath save ho chuka hai. List dekh kar dobara likhein.',
   // Ledger, trial balance and the CSV files.
   REPORT_TOO_LARGE: '5000 se zyada lines aa rahi hain. Tareekh ya filter kam karein.',
@@ -144,8 +166,27 @@ const CODES: Record<string, string> = {
 export const ACCOUNTS_ERROR_CODES: readonly string[] = [...Object.keys(CODES), 'ENTRY_NOT_BALANCED'];
 
 /** 409s that mean someone else was first: the list is read again. */
-const STALE_CODES: readonly string[] = ['ENTRY_NOT_WAITING', 'ENTRY_NOT_POSTED', 'REVERSAL_EXISTS', 'MONTH_STATE_CHANGED', 'ALREADY_SET_UP'];
+const STALE_CODES: readonly string[] = ['ENTRY_NOT_WAITING', 'ENTRY_NOT_POSTED', 'REVERSAL_EXISTS', 'MONTH_STATE_CHANGED', 'ALREADY_SET_UP', 'OPENING_EXISTS'];
 export const isStale = (error: unknown) => error instanceof ApiError && STALE_CODES.includes(error.code);
+
+/** What the extra fields of an answer add to its text (contract 10.1, 11 and 10.2, 13). */
+function extraText({ code, details = {} }: ApiError): string {
+  const names = (list: unknown) => (Array.isArray(list) ? list : [list]).map(account => (account as Partial<Account> | undefined)?.name).filter(Boolean).join(', ');
+  if (code === 'YEAR_NOT_NEXT' && typeof details.next_start === 'string') return ` Agli tareekh: ${formatPlainDate(details.next_start)}.`;
+  if (code === 'OPENING_DAY_NOT_CLOSED' && typeof details.open_day_date === 'string') return ` Khula din: ${formatPlainDate(details.open_day_date)}.`;
+  if (code === 'OPENING_MONEY_MISSING' && names(details.accounts)) return ` Baqi: ${names(details.accounts)}.`;
+  if (code === 'OPENING_ACCOUNT_NOT_TYPED' && names(details.account)) return ` Khata: ${names(details.account)}.`;
+  if (code === 'OPENING_TOO_MANY_LINES' && typeof details.max_lines === 'number') return ` ${String(details.lines)} lines hain, zyada se zyada ${details.max_lines}.`;
+  return '';
+}
+
+/** A reversal: before the books begin it stands on the entry's own day, so that month must be open (10.2 contract 5, PKQ-259). */
+export function describeReversalError(error: unknown): string {
+  if (error instanceof ApiError && error.code === 'MONTH_LOCKED') {
+    return `Jab tak purane baqaye save nahi hue, ulti entry usi entry ki tareekh mein lagti hai, aur us ka mahina band hai. Pehle Owner "Saal aur mahine" mein woh mahina dobara khole. ${codeSuffix(error)}`;
+  }
+  return describeAccountsError(error);
+}
 
 export function describeAccountsError(error: unknown): string {
   if (error instanceof ApiError) {
@@ -159,8 +200,7 @@ export function describeAccountsError(error: unknown): string {
     }
     const text = CODES[error.code];
     if (text) {
-      const next = error.code === 'YEAR_NOT_NEXT' && typeof error.details?.next_start === 'string' ? ` Agli tareekh: ${formatPlainDate(error.details.next_start)}.` : '';
-      return `${text}${next} ${codeSuffix(error)}`;
+      return `${text}${extraText(error)} ${codeSuffix(error)}`;
     }
   }
   return describeStockError(error);

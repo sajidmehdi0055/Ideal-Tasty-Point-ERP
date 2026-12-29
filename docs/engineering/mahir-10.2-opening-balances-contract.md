@@ -114,3 +114,9 @@ A record written after the cut-off is not lost: 10.3 / 10.4 post it (section 6).
 - `allowed.reopen` of a month before the books begin is false. `money_kind` in a `PATCH` of any system account is refused, also `null`.
 - **Reversal before the books begin** (section 5): the guard and the service both take `acc_opening:<branch>` before any month row; the service also before the user's row. A reversal written before this migration keeps its date (nothing is changed): one of a practice entry that is dated on or after the start day still moves the balances between the two days.
 - **Known, accepted:** the settle check covers the whole PostgreSQL server. A write transaction of another database on it that stays open for more than 3 seconds also gives `OPENING_TRY_AGAIN`; saving again is enough.
+
+**Screen** (`frontend/src/features/accounts`: `OpeningBalances.tsx`, `opening.ts`):
+- Shown to type from the start: every `required` account and the ordinary assets (no system key); any other account comes with "Khata shamil karein". A typed amount stands on the account's own side (asset: "Hamare paas", else "Dena hai"); a minus puts it on the other side (bank below zero).
+- Extra to section 10: "Raqam dobara layein" reads the figures again and keeps what was typed; a correction names the saved accounts that are switched off now and would be left out; the correction's reason is a field of the block, so a changed figure does not lose it.
+- The tick counts for one list of left out stock only; another list needs a new tick. `replaces_entry_id` is the entry the page showed, so a correction by someone else meanwhile is refused (`REVERSAL_EXISTS`).
+- Moved to a shared place, old imports still work: `lib/money.ts`, `lib/use-request-keys.ts`, `ErrorBox` in the design system.

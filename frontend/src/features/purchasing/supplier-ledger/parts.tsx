@@ -1,11 +1,13 @@
 import { useCallback, useState, type ReactNode } from 'react';
 import { Badge, Button } from '../../../design-system/components';
-import { CircleAlertIcon, DownloadIcon, PrinterIcon } from '../../../design-system/icons';
+import { DownloadIcon, PrinterIcon } from '../../../design-system/icons';
 import { formatDateTime } from '../../../lib/format';
 import { A4Print } from '../../pos/reports/DayReportPage';
 import { useCsvDownload } from './hooks';
 import { STATE_CHIP } from './messages';
 import type { PaymentState } from './types';
+
+export { ErrorBox } from '../../../design-system/components';
 
 /** A cell's main text with a small line under it (picture: every table). */
 export function TwoLine({ main, sub, wrap = false }: { main: ReactNode; sub?: ReactNode; wrap?: boolean }) {
@@ -21,15 +23,6 @@ export function TwoLine({ main, sub, wrap = false }: { main: ReactNode; sub?: Re
 export function StateChip({ state }: { state: PaymentState }) {
   const chip = STATE_CHIP[state];
   return <Badge tone={chip.tone}>{chip.label}</Badge>;
-}
-
-export function ErrorBox({ children }: { children: ReactNode }) {
-  return (
-    <p role="alert" className="flex items-start gap-2 rounded-control border border-danger-50 bg-danger-50 px-3 py-2 text-[13px] font-medium text-danger-700">
-      <CircleAlertIcon className="mt-0.5 h-4 w-4 shrink-0" />
-      {children}
-    </p>
-  );
 }
 
 /** A visible label over a filter that has its own accessible name (SearchField). */

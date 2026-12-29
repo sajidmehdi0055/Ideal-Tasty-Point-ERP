@@ -13,13 +13,16 @@ import type {
   EntryRow,
   Ledger,
   LedgerFilters,
+  OpeningBalances,
+  OpeningInput,
+  OpeningPreview,
   TrialBalance,
   TrialBalanceFilters,
   Year,
   YearsAnswer,
 } from './types';
 
-/** Mahir 10.1 API client (docs/engineering/mahir-10.1-ledger-core-contract.md 7, 11). Every POST carries an `Idempotency-Key`. */
+/** Mahir 10.1 and 10.2 API client (docs/engineering/mahir-10.1-ledger-core-contract.md 7, 11; mahir-10.2-opening-balances-contract.md 9, 13). Every POST carries an `Idempotency-Key`. */
 const BASE = '/api/accounts';
 type Download = Promise<{ blob: Blob; filename: string }>;
 
@@ -64,6 +67,21 @@ export function reopenMonth(id: string, reason: string, key: string): Promise<Ye
   return post<Year>(`${path('months', id)}/reopen`, { reason }, key);
 }
 
+/** The saved opening balances per account, or `entry: null` (`accounts.ledger.view` or `accounts.period.reopen`). */
+export function getOpeningBalances(): Promise<OpeningBalances> {
+  return apiClient.get<OpeningBalances>(path('opening-balances'));
+}
+
+/** The software's figures now and the accounts to type (`accounts.period.reopen`). */
+export function getOpeningPreview(): Promise<OpeningPreview> {
+  return apiClient.get<OpeningPreview>(`${path('opening-balances')}/preview`);
+}
+
+/** The first save, or with `replaces_entry_id` and `reason` the correction (`accounts.period.reopen`). */
+export function saveOpeningBalances(input: OpeningInput, key: string): Promise<OpeningBalances> {
+  return post<OpeningBalances>(path('opening-balances'), input, key);
+}
+
 /** All entries with `accounts.ledger.view`; with only `accounts.entry.record` the caller's own. */
 export function listEntries(filters: EntryFilters, page: { limit?: number; cursor?: string | null } = {}): Promise<PageResult<EntryRow>> {
   return getPage<EntryRow>(`${path('entries')}${queryString({ ...filters, limit: page.limit, cursor: page.cursor })}`);
@@ -85,7 +103,7 @@ export function decideEntry(id: string, input: DecisionInput, key: string): Prom
   return post<EntryDetail>(`${path('entries', id)}/decision`, input, key);
 }
 
-/** Answers the new reversal entry (dated today). */
+/** Answers the new reversal entry: dated today, or on the entry's own day while there are no opening balances (PKQ-259). */
 export function reverseEntry(id: string, reason: string, key: string): Promise<EntryDetail> {
   return post<EntryDetail>(`${path('entries', id)}/reversal`, { reason }, key);
 }

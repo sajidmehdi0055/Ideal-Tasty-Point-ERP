@@ -1,4 +1,4 @@
-import type { Account, AccountGroup, EntryDetail, EntryRow, Ledger, Month, TrialBalance, TrialBalanceFigures, Year, YearsAnswer } from '../types';
+import type { Account, AccountGroup, EntryDetail, EntryRow, Ledger, Month, OpeningBalances, OpeningEntry, OpeningPreview, OpeningTypedAccount, TrialBalance, TrialBalanceFigures, Year, YearsAnswer } from '../types';
 
 /* Test data in the shapes of backend/src/accounts/domain/ledger.ts (figures of the pictures docs/design/mahir-10). */
 
@@ -10,13 +10,14 @@ const account = (code: string, name: string, account_group: AccountGroup, extra:
   system_key: null,
   hand_allowed: true,
   party_kind: null,
+  money_kind: null,
   active: true,
   ...extra,
 });
 
-export const COUNTER = account('1010', 'Counter ka galla', 'ASSET', { system_key: 'COUNTER_CASH', hand_allowed: false });
-export const OFFICE = account('1020', 'Office cash', 'ASSET', { system_key: 'OFFICE_CASH' });
-export const BANK = account('1110', 'HBL', 'ASSET');
+export const COUNTER = account('1010', 'Counter ka galla', 'ASSET', { system_key: 'COUNTER_CASH', money_kind: 'CASH', hand_allowed: false });
+export const OFFICE = account('1020', 'Office cash', 'ASSET', { system_key: 'OFFICE_CASH', money_kind: 'CASH' });
+export const BANK = account('1110', 'HBL', 'ASSET', { money_kind: 'BANK' });
 export const SUPPLIERS = account('2010', 'Suppliers ka baqaya', 'LIABILITY', { system_key: 'SUPPLIERS', hand_allowed: false, party_kind: 'SUPPLIER' });
 export const CAPITAL = account('3010', 'Owner ka lagaya hua paisa', 'OWNER', { system_key: 'OWNER_CAPITAL' });
 export const DRAWINGS = account('3020', 'Owner ne ghar ke liye nikala', 'OWNER', { system_key: 'OWNER_DRAWINGS' });
@@ -145,3 +146,66 @@ export const MARCH = month('m-3', '2027-03-01', '2027-03-31', { waiting_entries:
 export const APRIL = month('m-4', '2027-04-01', '2027-04-30', { over: false });
 export const YEAR: Year = { id: 'y-1', name: '2026-27', start_date: '2027-01-01', end_date: '2027-06-30', status: 'OPEN', months: [JANUARY, FEBRUARY, MARCH, APRIL] };
 export const YEARS: YearsAnswer = { today: '2027-04-10', years: [YEAR] };
+
+/* Mahir 10.2: the figures of picture Year in the shapes of backend/src/accounts/domain/opening.ts; bank and people invented. */
+export const TEST_BANK = account('1110', 'Bank Alif', 'ASSET', { money_kind: 'BANK' });
+export const TEST_WALLET = account('1120', 'Wallet Bay', 'ASSET', { money_kind: 'WALLET' });
+export const CUSTOMERS = account('1210', 'Customers ka udhaar', 'ASSET', { system_key: 'CUSTOMERS', hand_allowed: false, party_kind: 'CUSTOMER' });
+export const STOCK = account('1310', 'Stock (maal)', 'ASSET', { system_key: 'STOCK', hand_allowed: false });
+export const MACHINERY = account('1510', 'Machinery aur furniture', 'ASSET');
+export const SALARY_DUE = account('2120', 'Tankhwah jo deni baqi hai', 'LIABILITY');
+const typedAccount = (from: Account, required = from.money_kind !== null): OpeningTypedAccount => ({ ...from, required });
+
+export const PREVIEW: OpeningPreview = {
+  start_date: '2027-01-01',
+  cut_off_at: '2027-01-01T04:05:06.789Z',
+  figures_hash: 'a'.repeat(64),
+  software_rows: [
+    { account: COUNTER, debit: '45000.00', credit: '0.00', parts: [] },
+    {
+      account: CUSTOMERS,
+      debit: '132000.50',
+      credit: '2000.50',
+      parts: [
+        { id: 'c-1', name: 'Zubair Test', debit: '132000.50', credit: '0.00' },
+        { id: 'c-2', name: 'Advance Test', debit: '0.00', credit: '2000.50' },
+      ],
+    },
+    { account: STOCK, debit: '540000.00', credit: '0.00', parts: [] },
+    { account: SUPPLIERS, debit: '0.00', credit: '470000.00', parts: [{ id: 's-1', name: 'Supplier Test', debit: '0.00', credit: '470000.00' }] },
+  ],
+  unvalued_stock: [],
+  typed_accounts: [typedAccount(OFFICE), typedAccount(TEST_BANK), typedAccount(TEST_WALLET), typedAccount(MACHINERY), typedAccount(SALARY_DUE)],
+  replaces_entry_id: null,
+  blocked_by: [],
+  open_day_date: null,
+};
+export const UNVALUED: OpeningPreview['unvalued_stock'] = [
+  { item_id: 'i-1', item_code: 'ITM-1', item_name: 'Paper cup', location_id: 'l-1', location_name: 'Main Store', quantity: '120.000000', reason: 'NO_RATE' },
+  { item_id: 'i-1', item_code: 'ITM-1', item_name: 'Paper cup', location_id: null, location_name: null, quantity: '10.000000', reason: 'NO_RATE' },
+  { item_id: 'i-2', item_code: 'ITM-2', item_name: 'Maida', location_id: 'l-1', location_name: 'Main Store', quantity: '-3.500000', reason: 'MINUS' },
+];
+const savedRow = (from: Account, debit: string, credit: string, remark: string | null = null) => ({ account: from, debit, credit, remark });
+export const OPENING_ENTRY: OpeningEntry = {
+  id: 'e-op',
+  number: 'JV-000041',
+  entry_date: '2027-01-01',
+  cut_off_at: '2027-01-01T04:05:06.789Z',
+  state: 'POSTED',
+  created_by_name: 'Imran Ahmed',
+  created_at: '2027-01-01T04:30:00.000Z',
+  rows: [
+    savedRow(COUNTER, '45000.00', '0.00'),
+    savedRow(OFFICE, '150000.00', '0.00'),
+    savedRow(TEST_BANK, '620000.00', '0.00'),
+    savedRow(TEST_WALLET, '85000.00', '0.00'),
+    savedRow(CUSTOMERS, '132000.50', '2000.50'),
+    savedRow(STOCK, '540000.00', '0.00', '2 items ke baghair (rate nahi ya minus stock)'),
+    savedRow(MACHINERY, '1800000.00', '0.00'),
+    savedRow(SUPPLIERS, '0.00', '470000.00'),
+    savedRow(CAPITAL, '0.00', '2900000.00'),
+  ],
+  totals: { debit: '3372000.50', credit: '3372000.50' },
+};
+export const NOT_SAVED: OpeningBalances = { start_date: '2027-01-01', entry: null };
+export const SAVED: OpeningBalances = { start_date: '2027-01-01', entry: OPENING_ENTRY };
