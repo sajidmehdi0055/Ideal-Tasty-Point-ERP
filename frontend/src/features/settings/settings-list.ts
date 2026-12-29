@@ -61,7 +61,8 @@ export const SETTING_GROUPS: readonly SettingGroup[] = [
     name: 'Counter and kitchen',
     items: [
       { name: 'Counters', note: 'POS 1, POS 2 …', ...posTab('counters') },
-      { name: 'Car Service', note: 'On / off', words: 'order type gari', ...posTab('counters'), to: '/pos-setup/counters#car-service' },
+      // The switch's value is read with the Counter's start data (OrderTypesCard).
+      { name: 'Car Service', note: 'On / off', words: 'order type gari', ...posTab('counters'), to: '/pos-setup/counters#car-service', allowed: user => can(user, 'pos.order.view') },
       { name: 'Halls and tables', note: 'Hall, table, seats', words: 'dine in', ...posTab('tables') },
       { name: 'Waiters', note: 'Naam ki list', ...posTab('waiters') },
       { name: 'Departments', note: 'Kitchen aur us ka stock', ...posTab('departments') },

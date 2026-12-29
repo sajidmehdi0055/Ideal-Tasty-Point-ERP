@@ -1,5 +1,6 @@
+import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { ToastProvider } from '../../../design-system/components';
@@ -82,6 +83,11 @@ describe('settings list', () => {
     const menu = names(fakeUser('MANAGER', { permissions: ['menu.view'] }));
     expect(menu).toContain('Departments');
     expect(menu).not.toContain('Counters');
+    // Car Service is read with pos.order.view.
+    const setup = names(fakeUser('MANAGER', { permissions: ['pos.setup'] }));
+    expect(setup).toContain('Counters');
+    expect(setup).not.toContain('Car Service');
+    expect(names(fakeUser('MANAGER', { permissions: ['pos.setup', 'pos.order.view'] }))).toContain('Car Service');
   });
 
   it('searches name, note, other words and group; every word must match', () => {
@@ -156,6 +162,25 @@ describe('useHashSection', () => {
   ])('%s, ready %s: focus on the section %s', (entry, ready, focused) => {
     render(<RouterProvider router={createMemoryRouter([{ path: '/x', element: <Page ready={ready} /> }], { initialEntries: [entry] })} />);
     expect(document.activeElement?.id === 'tax').toBe(focused);
+  });
+
+  it('leaves focus alone when the user acted before the page was ready', async () => {
+    function Slow() {
+      const [ready, setReady] = useState(false);
+      return (
+        <>
+          <input aria-label="Search" />
+          <button onClick={() => setReady(true)}>load</button>
+          <Page ready={ready} />
+        </>
+      );
+    }
+    render(<RouterProvider router={createMemoryRouter([{ path: '/x', element: <Slow /> }], { initialEntries: ['/x#tax'] })} />);
+    await userEvent.type(screen.getByRole('textbox', { name: 'Search' }), 'po');
+    screen.getByRole('textbox', { name: 'Search' }).focus();
+    fireEvent.click(screen.getByRole('button', { name: 'load' }));
+    expect(screen.getByRole('region', { name: 'Tax' })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Search' })).toHaveFocus();
   });
 
   it('keeps the section in place when a list above it loads later, until the user acts', async () => {
