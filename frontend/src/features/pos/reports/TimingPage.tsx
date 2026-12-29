@@ -28,7 +28,7 @@ import type {
 export function TimingPage() {
   const { key, search } = useLocation();
   return (
-    <ReportGate title="Kitchen aur delivery ka waqt">
+    <ReportGate title="Kitchen & delivery time">
       <TimingScreen key={key} search={search} />
     </ReportGate>
   );
@@ -36,7 +36,7 @@ export function TimingPage() {
 
 export const LIMITS_PATH = '/pos-setup/time-limits';
 export const TIMING_PAGE_SIZE = 50;
-const TITLE = 'Kitchen aur delivery ka waqt';
+const TITLE = 'Kitchen & delivery time';
 const VIEWS: { value: TimingView; label: string }[] = [
   { value: 'summary', label: 'Khulasa' },
   { value: 'groups', label: 'Department, area, rider' },
@@ -217,7 +217,7 @@ function WhoSets({ layout, canSetLimits }: BodyProps) {
   if (layout === 'paper') return null;
   return canSetLimits ? (
     <Link to={LIMITS_PATH} className="font-bold text-info-700 hover:underline">
-      Waqt ki hadein badlein
+      Time limits badlein
     </Link>
   ) : (
     <span>Had Owner ya Manager badal sakte hain.</span>

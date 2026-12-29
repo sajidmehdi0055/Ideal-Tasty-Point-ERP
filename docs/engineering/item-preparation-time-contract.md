@@ -116,3 +116,5 @@ Built: sections 1, 3, 4 and 5 with the defaults of section 9. Migration, grants,
 4. Review of bd230abd, fixed (2026-12-30): `pos_stamp_ticket_prep()` has a fixed search_path (this schema, `pg_temp` last; edited in place, as in 1), with a test; the time text stands on its own row over the whole card, one line, so it no longer wraps in the narrow Food column.
 
 **Not run:** the full integration suite (the Master runs it); this session's last ten files with a Down, of which `pos5-migration` passed in another run: `production-db`, `push-p1b`, `rcp1-db`, `recipe-tools`, `remove-purchaser-migration`, `stock-count`, `wastage-db`, `pos6-db`, `pos-riders-db`.
+
+**Main 2350fe05 merged in (2026-12-30).** Screen names are English there (PKQ-351, UI-MENU-001), so the page, its tab, table and the field of the item form are named "Preparation time" (design: "Tayyari ka waqt"), and texts name the page "Time limits". Only names changed; the sentences stay.

@@ -43,7 +43,7 @@ describe('CatalogSettingsPage', () => {
 
     expect(screen.getByText("You don't have access to Catalog Settings")).toBeInTheDocument();
     expect(
-      screen.getByText(/you don't have permission for this\. an owner can give it to you in administration → roles & permissions/i),
+      screen.getByText(/you don't have permission for this\. an owner can give it to you in users → roles & permissions/i),
     ).toBeInTheDocument();
     expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
   });

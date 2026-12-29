@@ -40,7 +40,7 @@ const isState = (value: string | null): value is EntryState => (ENTRY_STATES as 
 export function EntriesPage() {
   const can = useCan();
   if (!can('accounts.entry.record') && !can('accounts.ledger.view')) {
-    return <NoAccessState title="You don't have access to Hath se entry" who="an Owner" message={NO_PERMISSION_MESSAGE} />;
+    return <NoAccessState title="You don't have access to Manual entries" who="an Owner" message={NO_PERMISSION_MESSAGE} />;
   }
   return <Entries />;
 }
@@ -147,7 +147,7 @@ function Entries() {
 
   let form: ReactNode = null;
   if (writes) {
-    if (chart.state.status === 'error') form = <ErrorState title="Khaton ki list nahi khul saki" message={chart.state.message} onRetry={chart.retry} />;
+    if (chart.state.status === 'error') form = <ErrorState title="Chart of accounts nahi khul saki" message={chart.state.message} onRetry={chart.retry} />;
     else if (!chart.value) form = <LoadingState label="Form aa raha hai…" rows={3} />;
     else if (chart.value.length === 0) form = <Block><NotSetUp /></Block>;
     else form = <EntryForm accounts={chart.value} onSaved={retry} />;
@@ -156,7 +156,7 @@ function Entries() {
   return (
     <div className="flex flex-col gap-5">
       <PageIntro
-        title="Hath se entry"
+        title="Manual entries"
         description="Supplier ki payment yahan nahi, Supplier payments mein likhi jati hai."
         actions={
           seesAll ? (
@@ -166,7 +166,7 @@ function Entries() {
               print={
                 state.status === 'live'
                   ? {
-                      title: 'Hath se entry',
+                      title: 'Manual entries',
                       lines: [`Halat: ${STATES.find(entry => entry.value === status)!.label}`, ...(more ? [`Sirf pehli ${rows.length} entries. Poori list CSV mein hai.`] : [])],
                       tables: [
                         {

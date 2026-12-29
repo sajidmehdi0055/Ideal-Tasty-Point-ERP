@@ -241,7 +241,7 @@ function StockReportScreen() {
         Din = calendar ka din, raat 12 se 12. Rs = miqdar × aakhri din ke aakhir ka rate (average, warna default price); har khana alag round hota hai, is liye
         Rs ke jor mein kuch paise ka farq ho sakta hai. “Adjust / ginti” mein haath se kiya adjustment, opening entry aur roz ki ginti ka farq aate hain. Sab
         locations ke jor mein andar ke transfer ek doosre ko kaat dete hain; sirf raaste mein pare maal ka farq transfer mein nazar aata hai. Location wise ya
-        ek location chunne par har transfer nazar aata hai. Physical closing aur variance Daily variance (6.6) ke saath aayenge.
+        ek location chunne par har transfer nazar aata hai. Ginti aur farq: report “Daily variance”.
       </p>
     </div>
   );

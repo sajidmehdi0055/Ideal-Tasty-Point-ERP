@@ -195,7 +195,7 @@ function BookingForm({ booking, onReload }: { booking: Booking | null; onReload:
     return updateBooking(before.id, { expected_version: before.version, ...patch });
   }
 
-  const title = booking ? 'Booking badlein' : 'Nayi booking';
+  const title = booking ? 'Edit booking' : 'New booking';
   if (booking && !open && !seated) {
     return (
       <div className="flex flex-col gap-4">

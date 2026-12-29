@@ -88,25 +88,25 @@ describe('Closing Inventory (Mahir 4.7)', () => {
 
   describe('navigation', () => {
     const labels = (codes: string[], role?: Parameters<typeof navSectionsFor>[1]) => navSectionsFor(codes, role).flatMap(section => section.items.map(item => item.label));
-    it('Closing Inventory with count.view, Din ka hisaab with count.finalise, Farq ki wajahein with count.reason.manage; breadcrumbs', () => {
+    it('Closing Inventory with count.view, Daily reconciliation with count.finalise, Variance reasons with count.reason.manage; breadcrumbs', () => {
       expect(labels(COUNTER)).toContain('Closing Inventory');
-      expect(labels(COUNTER)).not.toContain('Din ka hisaab');
+      expect(labels(COUNTER)).not.toContain('Daily reconciliation');
       expect(labels(['item.view', 'location.view'])).not.toContain('Closing Inventory');
-      expect(labels(FINALISER)).toContain('Din ka hisaab');
-      expect(labels(FINALISER)).not.toContain('Farq ki wajahein');
-      expect(labels([...FINALISER, 'count.reason.manage'])).toContain('Farq ki wajahein');
-      expect(getBreadcrumb('/stock/counts')).toEqual({ title: 'Closing Inventory', crumbs: ['Stock', 'Closing Inventory'] });
-      expect(getBreadcrumb('/stock/counts/new').crumbs).toEqual(['Stock', 'Closing Inventory', 'Nayi ginti']);
-      expect(getBreadcrumb('/stock/counts/cnt-1').crumbs).toEqual(['Stock', 'Closing Inventory', 'Ginti']);
-      expect(getBreadcrumb('/stock/count-day')).toEqual({ title: 'Din ka hisaab', crumbs: ['Stock', 'Din ka hisaab'] });
-      expect(getBreadcrumb('/stock/counts/daily-list').crumbs).toEqual(['Stock', 'Closing Inventory', 'Roz ginne wali list']);
-      expect(getBreadcrumb('/stock/count-reasons').title).toBe('Farq ki wajahein');
+      expect(labels(FINALISER)).toContain('Daily reconciliation');
+      expect(labels(FINALISER)).not.toContain('Variance reasons');
+      expect(labels([...FINALISER, 'count.reason.manage'])).toContain('Variance reasons');
+      expect(getBreadcrumb('/stock/counts')).toEqual({ title: 'Closing Inventory', crumbs: ['Store', 'Closing Inventory'] });
+      expect(getBreadcrumb('/stock/counts/new').crumbs).toEqual(['Store', 'Closing Inventory', 'New count']);
+      expect(getBreadcrumb('/stock/counts/cnt-1').crumbs).toEqual(['Store', 'Closing Inventory', 'Count']);
+      expect(getBreadcrumb('/stock/count-day')).toEqual({ title: 'Daily reconciliation', crumbs: ['Store', 'Daily reconciliation'] });
+      expect(getBreadcrumb('/stock/counts/daily-list').crumbs).toEqual(['Store', 'Closing Inventory', 'Daily count list']);
+      expect(getBreadcrumb('/stock/count-reasons').title).toBe('Variance reasons');
     });
 
     it("Kitchen's starting codes now show Closing Inventory in its Stock menu; its landing screen does not change", () => {
       expect(KITCHEN_CODES).toEqual(expect.arrayContaining(['count.view', 'count.enter']));
       expect(labels(KITCHEN_CODES, 'KITCHEN')).toContain('Closing Inventory');
-      expect(labels(KITCHEN_CODES, 'KITCHEN')).not.toContain('Din ka hisaab');
+      expect(labels(KITCHEN_CODES, 'KITCHEN')).not.toContain('Daily reconciliation');
       expect(firstAllowedPath(KITCHEN_CODES, 'KITCHEN')).not.toBe('/stock/counts');
     });
   });
@@ -132,14 +132,14 @@ describe('Closing Inventory (Mahir 4.7)', () => {
       expect(table).not.toHaveTextContent(/Kam Rs|Zyada Rs/);
       expect(screen.queryByRole('link', { name: /Dekhein aur post karein/ })).not.toBeInTheDocument();
       expect(api.getClosingDay).not.toHaveBeenCalled();
-      expect(screen.getByRole('link', { name: 'Nayi ginti' })).toHaveAttribute('href', '/stock/counts/new');
+      expect(screen.getByRole('link', { name: 'New count' })).toHaveAttribute('href', '/stock/counts/new');
       expect(screen.queryByRole('link', { name: 'Roz ki list' })).not.toBeInTheDocument();
     });
 
-    it('"Nayi ginti" only with count.enter', async () => {
+    it('"New count" only with count.enter', async () => {
       renderList(['item.view', 'location.view', 'count.view']);
       await screen.findByTestId('count-row-cnt-1');
-      expect(screen.queryByRole('link', { name: 'Nayi ginti' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'New count' })).not.toBeInTheDocument();
     });
 
     it('an Owner with cost sees Kam Rs / Zyada Rs as sent ("≈" for a waiting count), "Dekhein aur post karein", the "Aaj ginti nahi hui" strip and the daily list link', async () => {
@@ -156,7 +156,7 @@ describe('Closing Inventory (Mahir 4.7)', () => {
       expect(within(strip).getByRole('link', { name: 'Abhi ginti shuru karein' })).toHaveAttribute('href', '/stock/counts/new');
       expect(api.getClosingDay).toHaveBeenCalledWith({ date_from: expect.any(String), date_to: expect.any(String) });
       expect(screen.getByRole('link', { name: 'Roz ki list' })).toBeInTheDocument();
-      expect(screen.getByRole('link', { name: 'Din ka hisaab' })).toHaveAttribute('href', '/stock/count-day');
+      expect(screen.getByRole('link', { name: 'Daily reconciliation' })).toHaveAttribute('href', '/stock/count-day');
     });
 
     it('CSV (Excel) asks the server\'s export with the same filters; COUNT_EXPORT_TOO_LARGE is said plainly', async () => {
@@ -213,7 +213,7 @@ describe('Closing Inventory (Mahir 4.7)', () => {
     });
   });
 
-  describe('Nayi ginti', () => {
+  describe('New count', () => {
     it('a "Roz ki" count of the daily list for today: warns about transfers on the way, sends type, date and use_daily_list, opens the count', async () => {
       vi.mocked(api.listPendingTransfersIn).mockResolvedValue([{ id: 't-9', transfer_number: 'TR-000311', from_location_name: 'Second Store', created_at: T }]);
       vi.mocked(api.startCount).mockResolvedValue({ ...COUNTING, id: 'cnt-9' });
@@ -221,7 +221,7 @@ describe('Closing Inventory (Mahir 4.7)', () => {
       const select = await screen.findByRole('combobox', { name: 'Location' });
       expect(within(select).queryByRole('option', { name: 'Old Store' })).not.toBeInTheDocument();
       await userEvent.selectOptions(select, MAIN.id);
-      expect(await screen.findByRole('heading', { name: /^Nayi ginti: Main Store, / })).toBeInTheDocument();
+      expect(await screen.findByRole('heading', { name: /^New count: Main Store, / })).toBeInTheDocument();
       expect(await screen.findByRole('status')).toHaveTextContent('Main Store ke liye 1 transfer abhi raaste mein hai (TR-000311)');
       expect(await screen.findByRole('option', { name: 'Location ki roz wali list (1)' })).toBeInTheDocument();
       expect(screen.getByRole('combobox', { name: 'Qisam' })).toHaveValue('DAILY');
@@ -312,7 +312,7 @@ describe('Closing Inventory (Mahir 4.7)', () => {
 
     it('needs count.enter', () => {
       renderList(['item.view', 'location.view', 'count.view'], '/stock/counts/new');
-      expect(screen.getByText("You don't have access to Nayi ginti")).toBeInTheDocument();
+      expect(screen.getByText("You don't have access to New count")).toBeInTheDocument();
     });
   });
 
@@ -324,7 +324,7 @@ describe('Closing Inventory (Mahir 4.7)', () => {
       });
       renderCount(COUNTER);
       expect(await screen.findByRole('heading', { name: 'CNT-000007: Main Store, 10 Dec (Roz ki)' })).toBeInTheDocument();
-      const sheet = screen.getByRole('region', { name: 'Ginti' });
+      const sheet = screen.getByRole('region', { name: 'Count' });
       expect(sheet).toHaveTextContent('2 mein se 1 likhe gaye');
       expect(screen.getByRole('table', { name: 'Ginti lines' })).not.toHaveTextContent(HIDDEN_TEXT);
       expect(screen.queryByRole('button', { name: 'Post karein' })).not.toBeInTheDocument();
@@ -385,7 +385,7 @@ describe('Closing Inventory (Mahir 4.7)', () => {
     it('a viewer (count.view only) sees the sheet read-only; an old count says "Purani ginti"', async () => {
       vi.mocked(api.getCount).mockResolvedValue({ ...COUNTING, count_type: null, business_date: null });
       renderCount(['item.view', 'location.view', 'count.view']);
-      expect(await screen.findByRole('region', { name: 'Ginti' })).toBeInTheDocument();
+      expect(await screen.findByRole('region', { name: 'Count' })).toBeInTheDocument();
       expect(screen.getByRole('heading', { name: 'CNT-000007: Main Store, 10 Dec' })).toBeInTheDocument();
       expect(screen.getByText(/Purani ginti/)).toBeInTheDocument();
       expect(screen.queryByRole('textbox', { name: 'Gini hui miqdar Chicken' })).not.toBeInTheDocument();

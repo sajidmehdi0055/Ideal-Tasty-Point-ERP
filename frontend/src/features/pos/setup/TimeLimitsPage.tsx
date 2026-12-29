@@ -13,7 +13,7 @@ import { ErrorBanner, PosSetupScreen } from './shared';
  */
 export function PosTimeLimitsPage() {
   return (
-    <PosSetupScreen permissions={['pos.setup']} title="Waqt ki hadein">
+    <PosSetupScreen permissions={['pos.setup']} title="Time limits">
       <TimeLimits />
     </PosSetupScreen>
   );
@@ -93,10 +93,10 @@ function TimeLimits() {
   }
 
   return (
-    <Card title="Waqt ki hadein" data-testid="time-limits">
+    <Card title="Time limits" data-testid="time-limits">
       <form className="flex max-w-[560px] flex-col gap-5" onSubmit={event => void save(event)} noValidate>
         <p className="text-[13.5px] leading-normal text-ink-secondary">
-          In do hadon se "Kitchen aur delivery ka waqt" ki report batati hai ke kaunsa order der se hua: had poori hote hi order der mein gina jata hai. Report aaj ki had muddat ke har din par lagati
+          In do hadon se "Kitchen & delivery time" ki report batati hai ke kaunsa order der se hua: had poori hote hi order der mein gina jata hai. Report aaj ki had muddat ke har din par lagati
           hai: had badlein to purane dinon ka hisaab bhi nayi had se banta hai.
         </p>
         <div className="flex flex-col gap-1.5">
@@ -128,7 +128,7 @@ function TimeLimits() {
             Save karein
           </Button>
           <Link to="/pos/reports/timing" className="text-[13.5px] font-bold text-info-700 hover:underline">
-            Kitchen aur delivery ka waqt (report)
+            Kitchen & delivery time (report)
           </Link>
         </div>
       </form>

@@ -36,11 +36,11 @@ export const POS_TABS: readonly PosTab[] = [
   { to: '/pos-setup/waiters', label: 'Waiters', permissions: ['pos.setup'] },
   { to: '/pos-setup/ready-notes', label: 'Ready notes', permissions: ['pos.setup'] },
   // Mahir 9.4: customer groups and levels.
-  { to: '/pos-setup/customers', label: 'Groups aur levels', permissions: ['pos.setup'] },
+  { to: '/pos-setup/customers', label: 'Groups & levels', permissions: ['pos.setup'] },
   // Mahir 8.5 (T-9): the kitchen and the delivery limit.
-  { to: '/pos-setup/time-limits', label: 'Waqt ki hadein', permissions: ['pos.setup'] },
+  { to: '/pos-setup/time-limits', label: 'Time limits', permissions: ['pos.setup'] },
   // The preparation time of every item on one page (item-preparation-time-contract.md 1).
-  { to: '/pos-setup/prep-times', label: 'Tayyari ka waqt', permissions: ['menu.manage'] },
+  { to: '/pos-setup/prep-times', label: 'Preparation time', permissions: ['menu.manage'] },
   { to: '/pos-setup/preview', label: 'Preview', permissions: ['menu.view'] },
   // Mahir 3.5 (D-2): who changed what — menu.manage or menu.price (menu.view alone is not enough).
   { to: '/pos-setup/changes', label: 'Menu changes', permissions: ['menu.manage', 'menu.price'] },

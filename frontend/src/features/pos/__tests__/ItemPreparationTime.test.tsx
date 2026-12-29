@@ -14,7 +14,7 @@ import type { BulkItem } from '../types';
 import { DEAL, PIZZA } from './fixtures';
 import { fake, posError, posJson, stubPosApi } from './pos-fake-api';
 
-/** docs/engineering/item-preparation-time-contract.md 1, 4, 5: the page "Tayyari ka waqt" and the field of the item form. */
+/** docs/engineering/item-preparation-time-contract.md 1, 4, 5: the page "Preparation time" and the field of the item form. */
 const row = (id: string, name: string, prep: number | null, extra: Partial<BulkItem> = {}): BulkItem => ({
   id, kind: 'ITEM', code: null, name, name_ur: null, category_id: 'c1', category_name: 'Pizza', department_id: 'd1', department_name: 'Pizza', active: true, prep_minutes: prep, sizes: [], ...extra,
 });
@@ -30,7 +30,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('Tayyari ka waqt: the page', () => {
+describe('Preparation time: the page', () => {
   function stub(routes = {}) {
     let rows = ROWS;
     const api = stubPosApi({
@@ -53,12 +53,12 @@ describe('Tayyari ka waqt: the page', () => {
 
   it('the tab, the page and its reads need menu.manage; the breadcrumb', async () => {
     const tabs = (permissions: string[]) => posTabsFor({ permissions } as never).map(tab => tab.label);
-    expect(tabs(['menu.view', 'pos.setup'])).not.toContain('Tayyari ka waqt');
-    expect(tabs(['menu.manage'])).toContain('Tayyari ka waqt');
-    expect(getBreadcrumb('/pos-setup/prep-times')).toEqual({ title: 'Tayyari ka waqt', crumbs: ['POS setup', 'Tayyari ka waqt'] });
+    expect(tabs(['menu.view', 'pos.setup'])).not.toContain('Preparation time');
+    expect(tabs(['menu.manage'])).toContain('Preparation time');
+    expect(getBreadcrumb('/pos-setup/prep-times')).toEqual({ title: 'Preparation time', crumbs: ['Settings', 'POS setup', 'Preparation time'] });
     const api = stub();
     open(['menu.view', 'pos.setup']);
-    expect(await screen.findByText("You don't have access to Tayyari ka waqt")).toBeInTheDocument();
+    expect(await screen.findByText("You don't have access to Preparation time")).toBeInTheDocument();
     expect(api.calls('GET', BULK)).toHaveLength(0);
   });
 
@@ -71,7 +71,7 @@ describe('Tayyari ka waqt: the page', () => {
     expect(line('Chicken tikka pizza')).toHaveTextContent('aam had');
     expect(line('Fajita pizza')).not.toHaveTextContent('aam had');
     expect(line('Mango shake')).toHaveTextContent('Mango shake (band)');
-    expect(await screen.findByText('Har item kitne minute mein tayyar hona chahiye. Khali chhorein to aam had lagti hai (abhi 15 minute, "Waqt ki hadein" mein badalti hai).')).toBeInTheDocument();
+    expect(await screen.findByText('Har item kitne minute mein tayyar hona chahiye. Khali chhorein to aam had lagti hai (abhi 15 minute, "Time limits" mein badalti hai).')).toBeInTheDocument();
     expect(field('Chicken tikka pizza')).toHaveAttribute('placeholder', '15');
     expect(save()).toBeDisabled();
   });
@@ -80,7 +80,7 @@ describe('Tayyari ka waqt: the page', () => {
     const api = stub();
     open(['menu.view', 'menu.manage']);
     await screen.findByRole('textbox', { name: 'Fajita pizza: minute' });
-    expect(screen.getByText('Har item kitne minute mein tayyar hona chahiye. Khali chhorein to aam had lagti hai ("Waqt ki hadein" mein badalti hai).')).toBeInTheDocument();
+    expect(screen.getByText('Har item kitne minute mein tayyar hona chahiye. Khali chhorein to aam had lagti hai ("Time limits" mein badalti hai).')).toBeInTheDocument();
     expect(field('Chicken tikka pizza')).not.toHaveAttribute('placeholder');
     expect(api.calls('GET', '/api/pos/settings')).toHaveLength(0);
   });
@@ -214,7 +214,7 @@ describe('the item form', () => {
   const ALL = ['menu.view', 'menu.manage', 'menu.price', 'pos.setup'];
   const open = (route: string, permissions = ALL) => renderWithAuth(ui, { route, permissions });
   const LABEL = 'Kitne minute mein tayyar ho';
-  const section = async () => within(await screen.findByRole('region', { name: 'Tayyari ka waqt' }));
+  const section = async () => within(await screen.findByRole('region', { name: 'Preparation time' }));
 
   it('an edit sends only the time, and only when it changed; empty removes it; out of range is not sent', async () => {
     let stored: number | null = 20;
@@ -258,7 +258,7 @@ describe('the item form', () => {
     item.unmount();
     open('/pos-setup/deals/de1');
     expect(await screen.findByRole('region', { name: 'Timing' })).toBeInTheDocument();
-    expect(screen.queryByRole('region', { name: 'Tayyari ka waqt' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Preparation time' })).not.toBeInTheDocument();
   });
 
   it('a new item: the time goes with it, or no key when empty; out of range is not sent', async () => {

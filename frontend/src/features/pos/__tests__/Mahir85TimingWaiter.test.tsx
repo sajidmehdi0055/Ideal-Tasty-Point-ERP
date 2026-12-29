@@ -89,7 +89,7 @@ const RIDERS = 'Rider ke hisaab se: delivery ka waqt (minute)';
 const DEPARTMENTS = 'Department ke hisaab se: kitchen ka waqt';
 const LIST = 'Der wale orders, sab se lamba pehle (minute)';
 
-describe('Kitchen aur delivery ka waqt', () => {
+describe('Kitchen & delivery time', () => {
   it('opens on yesterday\'s summary with the limit set: cards, the two lines, bands, order types, the limits said', async () => {
     const stub = stubApi(routes());
     renderWithAuth(<TimingPage />, { role: 'MANAGER' });
@@ -109,7 +109,7 @@ describe('Kitchen aur delivery ka waqt', () => {
     expect(cells(TYPES, 'Total')).toEqual(['200', '14', '5', '18', '—', '96']);
     // T-5: today's limits judge every day; whoever may set them gets the link.
     expect(screen.getByTestId('limits-note')).toHaveTextContent('Hadein: kitchen ki aam had 15 min, delivery 40 min. Waqt ya had poori hote hi der gini jati hai (40 min 00 sec se), jaise kitchen ki screen par laal hota hai; us se kam "andar" hai. Jis item ka apna tayyari ka waqt likha hai woh usi waqt se dekha jata hai, jo ticket tayyar hote waqt likha tha; jis ka nahi likha us par kitchen ki aam had lagti hai. Department ka ticket der mein tab gina jata hai jab us ke sab se aakhir mein bane items der se tayyar hue. Dono hadein aaj ki setting hain aur muddat ke har din par wahi lagti hain');
-    expect(screen.getByRole('link', { name: 'Waqt ki hadein badlein' })).toHaveAttribute('href', '/pos-setup/time-limits');
+    expect(screen.getByRole('link', { name: 'Time limits badlein' })).toHaveAttribute('href', '/pos-setup/time-limits');
   });
 
   it('the limits are the setting\'s, whatever they are; a reader without pos.setup is told who changes them; wait and road have no limit', async () => {
@@ -139,7 +139,7 @@ describe('Kitchen aur delivery ka waqt', () => {
 
     renderWithAuth(<TimingPage />, { role: 'ACCOUNTANT' });
     expect(await screen.findByTestId('limits-note')).toHaveTextContent('Had Owner ya Manager badal sakte hain.');
-    expect(screen.queryByRole('link', { name: /Waqt ki hadein/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Time limits/ })).not.toBeInTheDocument();
   });
 
   it('department, area and rider: the kitchen limit in the heading, an order without an area or a rider named, tickets without Ready said', async () => {
@@ -238,7 +238,7 @@ describe('Kitchen aur delivery ka waqt', () => {
     await waitFor(() => expect(printed).toHaveLength(1));
     expect(printed[0]).toContain('Order type: Delivery · is kaghaz par 51 mein se 1 se 50');
     expect(printed[0]).toContain('Hadein: kitchen ki aam had 15 min, delivery 40 min. Waqt ya had poori hote hi der gini jati hai');
-    expect(printed[0]).not.toContain('Waqt ki hadein badlein');
+    expect(printed[0]).not.toContain('Time limits badlein');
     expect(printed[0]).not.toContain('Order dabayein');
     await userEvent.click(screen.getByRole('button', { name: /CSV/ }));
     await waitFor(() => expect(click).toHaveBeenCalled());
@@ -370,7 +370,7 @@ describe('Waiter', () => {
 
 // --- Waqt ki hadein -------------------------------------------------------------------------------------------------
 
-describe('Waqt ki hadein', () => {
+describe('Time limits', () => {
   const SETTINGS = '/api/pos/settings';
   const saved = { late_after_minutes: 15, car_service_enabled: false, delivery_limit_minutes: 40 };
   const settingRoutes = (start = saved) => ({ [`GET ${SETTINGS}`]: () => json(start), [`PATCH ${SETTINGS}`]: (call: { body: unknown }) => json({ ...start, ...(call.body as object) }) });
@@ -391,7 +391,7 @@ describe('Waqt ki hadein', () => {
     await waitFor(() => expect(stub.calls('PATCH', SETTINGS)).toHaveLength(1));
     expect(stub.calls('PATCH', SETTINGS)[0]!.body).toEqual({ delivery_limit_minutes: 45 });
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save karein' })).toBeDisabled());
-    expect(screen.getByRole('link', { name: 'Kitchen aur delivery ka waqt (report)' })).toHaveAttribute('href', '/pos/reports/timing');
+    expect(screen.getByRole('link', { name: 'Kitchen & delivery time (report)' })).toHaveAttribute('href', '/pos/reports/timing');
   });
 
   it('delivery 5 to 240 and never empty; the kitchen limit 1 to 240 and required; both at once', async () => {
@@ -432,7 +432,7 @@ describe('Waqt ki hadein', () => {
     manager.unmount();
     const before = stub.calls('GET', SETTINGS).length;
     renderWithAuth(<PosTimeLimitsPage />, { role: 'ACCOUNTANT', route: '/pos-setup/time-limits' });
-    expect(screen.getByText("You don't have access to Waqt ki hadein")).toBeInTheDocument();
+    expect(screen.getByText("You don't have access to Time limits")).toBeInTheDocument();
     expect(stub.calls('GET', SETTINGS)).toHaveLength(before);
   });
 });
@@ -440,11 +440,11 @@ describe('Waqt ki hadein', () => {
 it('no access without pos.report.view; the page titles', () => {
   stubApi({ 'GET /api/pos/days': () => json([DAY]) });
   const timing = renderWithAuth(<TimingPage />, { role: 'CASHIER', permissions: CASHIER_CODES.filter(code => code !== 'pos.report.view') });
-  expect(screen.getByText("You don't have access to Kitchen aur delivery ka waqt")).toBeInTheDocument();
+  expect(screen.getByText("You don't have access to Kitchen & delivery time")).toBeInTheDocument();
   timing.unmount();
   renderWithAuth(<WaiterSalePage />, { role: 'CASHIER', permissions: CASHIER_CODES.filter(code => code !== 'pos.report.view') });
   expect(screen.getByText("You don't have access to Waiter")).toBeInTheDocument();
-  expect(getBreadcrumb('/pos/reports/timing')).toEqual({ title: 'Kitchen aur delivery ka waqt', crumbs: ['POS', 'Kitchen aur delivery ka waqt'] });
-  expect(getBreadcrumb('/pos/reports/waiters')).toEqual({ title: 'Waiter', crumbs: ['POS', 'Waiter'] });
-  expect(getBreadcrumb('/pos-setup/time-limits')).toEqual({ title: 'Waqt ki hadein', crumbs: ['POS setup', 'Waqt ki hadein'] });
+  expect(getBreadcrumb('/pos/reports/timing')).toEqual({ title: 'Kitchen & delivery time', crumbs: ['Sale reports', 'Kitchen & delivery time'] });
+  expect(getBreadcrumb('/pos/reports/waiters')).toEqual({ title: 'Waiter', crumbs: ['Sale reports', 'Waiter'] });
+  expect(getBreadcrumb('/pos-setup/time-limits')).toEqual({ title: 'Time limits', crumbs: ['Settings', 'POS setup', 'Time limits'] });
 });

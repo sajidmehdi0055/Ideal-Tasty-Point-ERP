@@ -3,7 +3,7 @@ import { getPosSettings } from '../api';
 import { useReference } from './item-form-shared';
 
 /**
- * Minutes typed on the setup pages: the kitchen and delivery limits ("Waqt ki hadein") and the preparation time of an
+ * Minutes typed on the setup pages: the kitchen and delivery limits ("Time limits") and the preparation time of an
  * item (docs/engineering/item-preparation-time-contract.md), which has the range of the general kitchen limit.
  */
 export const KITCHEN_RANGE = { min: 1, max: 240 } as const;

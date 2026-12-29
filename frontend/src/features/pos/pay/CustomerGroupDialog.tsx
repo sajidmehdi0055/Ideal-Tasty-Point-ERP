@@ -77,7 +77,7 @@ export function CustomerGroupDialog({
             Abhi koi chalu group nahi.{' '}
             {canSetUp ? (
               <Link to="/pos-setup/customers" className="font-semibold underline">
-                Groups aur levels kholein
+                Groups & levels kholein
               </Link>
             ) : null}
           </p>

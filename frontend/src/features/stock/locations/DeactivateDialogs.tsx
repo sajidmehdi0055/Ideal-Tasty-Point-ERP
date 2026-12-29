@@ -96,7 +96,7 @@ const PRIMARY_TEXT: Record<BlockedReason, (itemsInStock: number | undefined) => 
   LOCATION_HAS_PENDING_TRANSFERS: () =>
     'A sent transfer to or from this location is not yet received. Receive or cancel it first, then try again.',
   LOCATION_HAS_KITCHEN_USERS: () =>
-    'Kitchen users work in this kitchen. Link them to another kitchen or make them inactive under Administration → Users first, then try again.',
+    'Kitchen users work in this kitchen. Link them to another kitchen or make them inactive under Users → Users first, then try again.',
 };
 
 const OTHER_TEXT: Record<BlockedReason, string> = {

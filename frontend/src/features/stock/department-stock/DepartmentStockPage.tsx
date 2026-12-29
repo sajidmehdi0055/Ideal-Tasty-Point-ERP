@@ -21,7 +21,7 @@ export const DEPARTMENT_STOCK_PATH = '/stock/department-stock';
 export function DepartmentStockPage() {
   const can = useCan();
   if (!can('stock.view')) {
-    return <NoAccessState title="You don't have access to Department ka stock" who="an Owner or Manager" message={NO_PERMISSION_MESSAGE} />;
+    return <NoAccessState title="You don't have access to Department stock" who="an Owner or Manager" message={NO_PERMISSION_MESSAGE} />;
   }
   return <DepartmentStockScreen canListDepartments={can('menu.view') || can('pos.setup')} />;
 }
@@ -109,7 +109,7 @@ function DepartmentStockScreen({ canListDepartments }: { canListDepartments: boo
   if (locations !== null && options.length === 0) body = <EmptyState title="Koi location nahi" message="Pehle Stock Locations mein department ki location banayen." />;
   else if (rangeError) body = null;
   else if (load.status === 'loading') body = <LoadingState label="Loading…" rows={6} />;
-  else if (load.status === 'error') body = <ErrorState title="Department ka stock load nahi hua" message={load.message} onRetry={retry} />;
+  else if (load.status === 'error') body = <ErrorState title="Department stock load nahi hua" message={load.message} onRetry={retry} />;
   else if (load.data.rows.length === 0) body = <EmptyState title="Is arse mein koi maal nahi aaya na gaya" message="Tareekh ya department badal kar dekhen." />;
   else if (rows.length === 0) body = <p className="px-4 py-10 text-center text-[13px] text-ink-muted">Is naam ya code ka koi item nahi.</p>;
   else body = <StockTable rows={rows} withRs={withRs} total={live?.closing_value_total} />;
@@ -132,17 +132,17 @@ function DepartmentStockScreen({ canListDepartments }: { canListDepartments: boo
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <PageIntro
-          title={name ? `Department ka stock: ${name}` : 'Department ka stock'}
+          title={name ? `Department stock: ${name}` : 'Department stock'}
           description="Department ko kitna maal mila, kitna istemal hua, kitna bacha."
         />
         <ReportActions
           disabled={!live || live.rows.length === 0}
           download={() => downloadDepartmentStockCsv(filters)}
           print={{
-            title: `Department ka stock: ${name}`,
+            title: `Department stock: ${name}`,
             about: rangeText,
             table: live ? (
-              <PrintTable label="Department ka stock print" columns={printColumns} rows={rows} total={withRs && live.closing_value_total !== undefined ? ['Kul (Rs)', ...printColumns.slice(1, -1).map(() => ''), rupees(live.closing_value_total)] : undefined} />
+              <PrintTable label="Department stock print" columns={printColumns} rows={rows} total={withRs && live.closing_value_total !== undefined ? ['Kul (Rs)', ...printColumns.slice(1, -1).map(() => ''), rupees(live.closing_value_total)] : undefined} />
             ) : null,
           }}
         />
@@ -190,9 +190,9 @@ function StockTable({ rows, withRs, total }: { rows: DepartmentStockRow[]; withR
   const head = `${base} text-right`;
   const cell = 'border-b border-line px-3 py-2 text-right';
   return (
-    <section aria-label="Department ka stock list" className="rounded-card border border-line bg-canvas shadow-card">
+    <section aria-label="Department stock list" className="rounded-card border border-line bg-canvas shadow-card">
       <div className="max-h-[max(360px,calc(100dvh-300px))] overflow-auto">
-        <table className="w-full min-w-[960px] border-separate border-spacing-0 text-[13px] tabular-nums" aria-label="Department ka stock">
+        <table className="w-full min-w-[960px] border-separate border-spacing-0 text-[13px] tabular-nums" aria-label="Department stock">
           <thead className="sticky top-0 z-10">
             <tr>
               <th scope="col" className={`${base} sticky left-0 z-20 text-left`}>

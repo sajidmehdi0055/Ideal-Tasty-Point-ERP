@@ -13,7 +13,7 @@ import { ALL_POS } from './fixtures';
 
 const posEntry = (permissions: string[], role?: 'KITCHEN' | 'STORE_KEEPER' | 'MANAGER' | 'OWNER') =>
   navSectionsFor(permissions, role)
-    .find(section => section.label === 'POS')
+    .find(section => section.label === 'Settings')
     ?.items.find(item => item.to === '/pos-setup');
 
 const tabsOf = () =>
@@ -24,15 +24,13 @@ const tabsOf = () =>
 describe('POS setup navigation (contract 8.1, 10.3)', () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it('the sidebar shows "POS setup" (section POS, after Stock) with menu.view or pos.setup only, never to Kitchen', () => {
+  it('the sidebar shows "POS setup" (category Settings) with menu.view or pos.setup only, never to Kitchen', () => {
     expect(posEntry(['menu.view'])?.label).toBe('POS setup');
     expect(posEntry(['pos.setup'])).toBeDefined();
     expect(posEntry(['item.view', 'stock.view'])).toBeUndefined();
     expect(posEntry(['menu.view', 'pos.setup'], 'KITCHEN')).toBeUndefined();
     expect(posEntry(defaultPermissions('MANAGER'), 'MANAGER')).toBeDefined();
     expect(posEntry(defaultPermissions('STORE_KEEPER'), 'STORE_KEEPER')).toBeUndefined();
-    const labels = navSectionsFor(defaultPermissions('OWNER'), 'OWNER').map(section => section.label);
-    expect(labels.indexOf('POS')).toBe(labels.indexOf('Stock') + 1);
     // Home stays the first Inventory screen; a POS-only user lands on POS setup.
     expect(firstAllowedPath(defaultPermissions('OWNER'), 'OWNER')).toBe('/dashboard'); // DASH-1
     expect(firstAllowedPath(['pos.setup'])).toBe('/pos-setup');
@@ -40,7 +38,7 @@ describe('POS setup navigation (contract 8.1, 10.3)', () => {
 
   it('the tab bar shows only the tabs the user may see, in order; Import menu only with data.import', () => {
     const view = renderWithAuth(<PosSetupTabs />, { role: 'OWNER', route: '/pos-setup/menu' });
-    expect(tabsOf()).toEqual(['Menu', 'Deals', 'Add-ons studio', 'Variants', 'Prices', 'Bulk edit', 'Price groups', 'Departments', 'Counters', 'Tables', 'Waiters', 'Ready notes', 'Groups aur levels', 'Waqt ki hadein', 'Tayyari ka waqt', 'Preview', 'Menu changes']);
+    expect(tabsOf()).toEqual(['Menu', 'Deals', 'Add-ons studio', 'Variants', 'Prices', 'Bulk edit', 'Price groups', 'Departments', 'Counters', 'Tables', 'Waiters', 'Ready notes', 'Groups & levels', 'Time limits', 'Preparation time', 'Preview', 'Menu changes']);
     expect(screen.getByRole('link', { name: 'Import menu' })).toHaveAttribute('href', '/admin/import');
     view.unmount();
 
@@ -53,7 +51,7 @@ describe('POS setup navigation (contract 8.1, 10.3)', () => {
     expect(tabsOf()).toEqual(['Menu', 'Deals', 'Add-ons studio', 'Variants', 'Prices', 'Price groups', 'Departments', 'Preview']);
     first.unmount();
     renderWithAuth(<PosSetupTabs />, { permissions: ['pos.setup'], route: '/pos-setup/departments' });
-    expect(tabsOf()).toEqual(['Departments', 'Counters', 'Tables', 'Waiters', 'Ready notes', 'Groups aur levels', 'Waqt ki hadein']);
+    expect(tabsOf()).toEqual(['Departments', 'Counters', 'Tables', 'Waiters', 'Ready notes', 'Groups & levels', 'Time limits']);
   });
 
   it('/pos-setup opens the first tab the user may see', async () => {
@@ -72,11 +70,11 @@ describe('POS setup navigation (contract 8.1, 10.3)', () => {
   });
 
   it('breadcrumbs: POS setup › Menu …', () => {
-    expect(getBreadcrumb('/pos-setup/menu')).toEqual({ title: 'Menu', crumbs: ['POS setup', 'Menu'] });
-    expect(getBreadcrumb('/pos-setup/menu/new')).toEqual({ title: 'New item', crumbs: ['POS setup', 'Menu', 'New item'] });
-    expect(getBreadcrumb('/pos-setup/deals/de1')).toEqual({ title: 'Deal', crumbs: ['POS setup', 'Deals', 'Deal'] });
-    expect(getBreadcrumb('/pos-setup/counters').crumbs).toEqual(['POS setup', 'POS counters']);
-    expect(getBreadcrumb('/pos-setup/customers')).toEqual({ title: 'Groups aur levels', crumbs: ['POS setup', 'Groups aur levels'] });
+    expect(getBreadcrumb('/pos-setup/menu')).toEqual({ title: 'Menu', crumbs: ['Settings', 'POS setup', 'Menu'] });
+    expect(getBreadcrumb('/pos-setup/menu/new')).toEqual({ title: 'New item', crumbs: ['Settings', 'POS setup', 'Menu', 'New item'] });
+    expect(getBreadcrumb('/pos-setup/deals/de1')).toEqual({ title: 'Deal', crumbs: ['Settings', 'POS setup', 'Deals', 'Deal'] });
+    expect(getBreadcrumb('/pos-setup/counters').crumbs).toEqual(['Settings', 'POS setup', 'POS counters']);
+    expect(getBreadcrumb('/pos-setup/customers')).toEqual({ title: 'Groups & levels', crumbs: ['Settings', 'POS setup', 'Groups & levels'] });
     expect(getBreadcrumb('/pos-setup/nothing').crumbs).toEqual([]);
   });
 

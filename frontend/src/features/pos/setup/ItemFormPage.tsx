@@ -479,7 +479,7 @@ function EditItemContent({ item, onSaved, notice }: { item: MenuItem; onSaved: (
 }
 
 // --- Preparation time (item-preparation-time-contract.md; design docs/design/item-preparation-time/Item) ---
-const PREP_TITLE = 'Tayyari ka waqt';
+const PREP_TITLE = 'Preparation time';
 
 function PrepField({ value, onChange, error, readOnly = false }: { value: string; onChange: (next: string) => void; error: string | undefined; readOnly?: boolean }) {
   const general = useGeneralKitchenLimit();
@@ -523,7 +523,7 @@ function PrepTimeSection({ item, readOnly, onSaved }: { item: MenuItem; readOnly
       const { data, menuVersion } = await updateMenuItem(item.id, { prep_minutes: parsed.value });
       onSaved(data, menuVersion);
       setText(prepText(data.prep_minutes ?? null));
-      toast.success({ title: 'Tayyari ka waqt save ho gaya' });
+      toast.success({ title: 'Preparation time save ho gaya' });
     } catch (failure) {
       setError(describePosError(failure));
     } finally {

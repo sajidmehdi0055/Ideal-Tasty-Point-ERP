@@ -12,14 +12,14 @@ import { ErrorBanner, PosSetupScreen } from './shared';
 import { useMenuVersion } from './use-menu-version';
 
 /**
- * Tayyari ka waqt `/pos-setup/prep-times` (docs/engineering/item-preparation-time-contract.md 1, 4, 5; design
+ * Preparation time `/pos-setup/prep-times` (docs/engineering/item-preparation-time-contract.md 1, 4, 5; design
  * docs/design/item-preparation-time/List): the preparation time of every item, changed together and saved in one go
  * through the bulk edit's own read and save (one menu write, all or nothing). A 409 MENU_BULK_CHANGED saves nothing:
  * the list is read again, the items changed by someone else show their time now (marked), the other edits stay.
  */
 export function PosPrepTimesPage() {
   return (
-    <PosSetupScreen permissions={['menu.manage']} title="Tayyari ka waqt">
+    <PosSetupScreen permissions={['menu.manage']} title="Preparation time">
       <PrepTimes />
     </PosSetupScreen>
   );
@@ -143,13 +143,13 @@ function PrepTimes() {
       : <EmptyState title="Abhi koi item nahi" message="Menu tab par items banayein, phir yahan un ka waqt likhein." />;
   } else {
     body = (
-      <Table ariaLabel="Tayyari ka waqt">
+      <Table ariaLabel="Preparation time">
         <TableHead>
           <TableRow>
             <TableHeaderCell>Item</TableHeaderCell>
             <TableHeaderCell className="hidden sm:table-cell">Category</TableHeaderCell>
             <TableHeaderCell className="hidden sm:table-cell">Department</TableHeaderCell>
-            <TableHeaderCell className="w-[150px] sm:w-[270px]">Tayyari ka waqt (minute)</TableHeaderCell>
+            <TableHeaderCell className="w-[150px] sm:w-[270px]">Preparation time (minute)</TableHeaderCell>
           </TableRow>
         </TableHead>
         <TableBody>
@@ -171,8 +171,8 @@ function PrepTimes() {
   return (
     <div className="flex flex-col gap-4">
       <PageIntro
-        title="Tayyari ka waqt"
-        description={`Har item kitne minute mein tayyar hona chahiye. ${GENERAL_LIMIT_TEXT} (${general === null ? '' : `abhi ${general} minute, `}"Waqt ki hadein" mein badalti hai).`}
+        title="Preparation time"
+        description={`Har item kitne minute mein tayyar hona chahiye. ${GENERAL_LIMIT_TEXT} (${general === null ? '' : `abhi ${general} minute, `}"Time limits" mein badalti hai).`}
       />
       <div className="flex flex-wrap items-end gap-3 rounded-card border border-line bg-canvas p-4 shadow-card">
         <div className="min-w-[140px] flex-1 sm:max-w-[220px]">
