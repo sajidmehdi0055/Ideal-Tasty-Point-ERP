@@ -89,3 +89,28 @@ Orders, bills, prices, stock, the selling menu's content, Excel import and expor
 2. The Counter's Dine-in list turns red by the general limit, not by the items. DEFAULT and recommended: leave it. Other choice: its own small slice.
 
 To tell him, no question: times count in the report from the day they are entered; earlier days stay as they are.
+
+## 10. Build record (2026-12-30)
+
+Built: sections 1, 3, 4 and 5 with the defaults of section 9. Migration, grants, permissions, endpoints, error codes and dependencies: not changed.
+
+**Run** (Node of the build machine, PostgreSQL 16):
+
+- Typecheck, lint, build of both: clean. Backend unit 107 files / 1,778 passed; whole frontend suite 211 files / 2,637 passed.
+- Integration, all passed at the end: the new `item-preparation-time-postgres` (18) and the upgrade test (10); 8.5, 3.4, 3.5, 3.6a, 3.6b, 3.7; POS-2 orders and station, POS-5, approvals, POS-6, menu; the files with a migration Down, except those named under "Not run".
+- `migrate` on an empty database, `migrate:check`, `db:reference --check`: clean.
+- Each new rule was broken on purpose (17 times in the backend, 17 in the frontend): a new test failed for 33 of 34 at first; the page test that missed one was made stricter and then failed too.
+- AC-8, over HTTP, 31 days, 13,430 orders, 32,635 tickets, 23 of 30 items with a time, median of 20: "groups" 141 to 143 ms (slowest 184); the 8.5 rule on the same data 138 ms.
+- AC-9: screenshots on demo data, 1440 and 390 wide, compared with the design.
+
+**Changed tests:** the new key, texts, tab and summary count. In the upgrade test the "ticket from before" is now made before the Down: this backend reads the new column, so it cannot send an order on the old schema.
+
+**Differences to the design:** the card keeps its existing rows (OT, Punched, column heads, History, Items) and its narrower columns, so the time text can wrap; Save on the list page stays in view at the bottom; on a phone the category and department stand under the item's name; in the item form Save is at the top right as in the other sections ("Save waqt"), and the red is the app's own red.
+
+**Open points:**
+
+1. The last open item is cancelled while others are Ready: AC-2 and R-6 disagree. The ticket's time runs to the cancellation, but its limit is that of the items made. Example: burger (5 min) Ready at 3 minutes, pizza (20 min) cancelled at 10: the card was not red, the report says late. It comes from the trigger of section 2, which was not to be changed; a test holds today's behaviour.
+2. "Waqt ki hadein" still says its kitchen limit is the one after which the kitchen screens turn red. That is now true only for items without their own time. The text is not in section 5, so it was left.
+3. The kitchen board read took about 0.9 s on the demo data (392,000 tickets), the same with and without the new key. Not from this slice.
+
+**Not run:** the full integration suite (the Master runs it); this session's last ten files with a Down, of which `pos5-migration` passed in another run: `production-db`, `push-p1b`, `rcp1-db`, `recipe-tools`, `remove-purchaser-migration`, `stock-count`, `wastage-db`, `pos6-db`, `pos-riders-db`.

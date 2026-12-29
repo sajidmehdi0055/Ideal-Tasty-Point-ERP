@@ -64,11 +64,12 @@ afterAll(async () => { await h.tearDown(); });
 
 describe('Up over data', () => {
   it('a menu and a Ready ticket from before: no time, the general limit; a second run is a no-op; the grants apply twice', async () => {
+    // Sent and made before the Down: this backend reads the new column, so it does not run on the old schema (contract 2).
+    before = (await twoItems()).ticket;
+    await ready(before);
     await runAuthoritativeMigrateDownTo(URL, h.schema, MIGRATION);
     await runAuthoritativeMigrateDown(URL, h.schema);
     expect(await columns()).toEqual([]);
-    before = (await twoItems()).ticket;
-    await ready(before);
     const items = (await h.admin.query('SELECT id, updated_at FROM menu_item ORDER BY id')).rows;
     const ticket = (await h.admin.query('SELECT ready_at, updated_at, live_version FROM kds_ticket WHERE id = $1', [before])).rows[0];
 
