@@ -169,6 +169,22 @@ describe('what a Ready ticket is stamped with', () => {
     expect(rows).toContainEqual({ department_id: m.drinksDept, status: 'READY', prep_minutes: null, prep_general: true });
   });
 
+  it('a TEMP table of the runtime role never stands in for the menu or the lines', async () => {
+    const { ticket } = await twoItems();
+    const client = await h.runtime.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(`UPDATE pos_order_line SET status = 'READY', ready_seq = ready_seq + 1, ready_at = clock_timestamp(), ready_by = $2 WHERE ticket_id = $1`, [ticket, h.users.Manager!.id]);
+      await client.query(`CREATE TEMP TABLE menu_item AS SELECT id, 240::smallint AS prep_minutes FROM ${h.schema}.menu_item`);
+      await client.query(`UPDATE kds_ticket SET status = 'READY', ready_at = clock_timestamp(), ready_by = $2 WHERE id = $1`, [ticket, h.users.Manager!.id]);
+      const stamped = (await client.query('SELECT prep_minutes, prep_general FROM kds_ticket WHERE id = $1', [ticket])).rows[0];
+      expect(stamped).toEqual({ prep_minutes: 20, prep_general: false });
+    } finally {
+      await client.query('ROLLBACK');
+      client.release(true);
+    }
+  });
+
   it('a whole order cancelled after Ready keeps what its ticket had', async () => {
     const { order, ticket } = await twoItems();
     await ready(ticket);

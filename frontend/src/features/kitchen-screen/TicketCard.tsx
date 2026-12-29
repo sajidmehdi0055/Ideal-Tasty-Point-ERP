@@ -168,20 +168,19 @@ function TicketLine({
   const content = (
     <span className={`${LINE_GRID} w-full`}>
       <span className={`pt-1 text-[15px] font-semibold tabular-nums ${late ? '' : 'text-ink-secondary'}`}>{index}</span>
-      <span className="flex min-w-0 flex-col">
-        <span className={`flex min-w-0 flex-col ${ready ? 'line-through decoration-2' : ''}`}>
-          <LineBody line={line} onRed={late} />
-          {cancelled ? <span className="text-[16px] font-extrabold text-danger-700 no-underline">{KDS_TEXT.cancelled}</span> : null}
-          {line.from_spare ? <span className="text-[15px] font-bold text-info-700">{KDS_TEXT.fromSpare}</span> : null}
-        </span>
-        {timeText ? (
-          <span className="mt-1 text-[15px] font-bold tabular-nums" data-testid="line-time">
-            {timeText}
-          </span>
-        ) : null}
+      <span className={`flex min-w-0 flex-col ${ready ? 'line-through decoration-2' : ''}`}>
+        <LineBody line={line} onRed={late} />
+        {cancelled ? <span className="text-[16px] font-extrabold text-danger-700 no-underline">{KDS_TEXT.cancelled}</span> : null}
+        {line.from_spare ? <span className="text-[15px] font-bold text-info-700">{KDS_TEXT.fromSpare}</span> : null}
       </span>
       {quantity}
       {pill}
+      {timeText ? (
+        // Its own row over the whole card: the Food column is too narrow for it on five cards in a row.
+        <span className="col-span-full whitespace-nowrap text-[15px] font-bold leading-tight tabular-nums" data-testid="line-time">
+          {timeText}
+        </span>
+      ) : null}
     </span>
   );
   const tone = `${ready ? 'opacity-60' : ''} ${cancelled ? 'line-through opacity-50' : ''} ${pending ? 'animate-pulse motion-reduce:animate-none' : ''}`;

@@ -51,6 +51,11 @@ BEGIN
   END IF;
   RETURN NEW;
 END $$;
+-- A fixed search_path (this schema, pg_temp last, as in 202612310620): a TEMP
+-- table of the caller never stands in for menu_item or pos_order_line.
+DO $$ BEGIN
+  EXECUTE format('ALTER FUNCTION pos_stamp_ticket_prep() SET search_path = %I, pg_temp', current_schema());
+END $$;
 CREATE TRIGGER kds_ticket_stamp_prep BEFORE UPDATE OF status ON kds_ticket
 FOR EACH ROW WHEN (OLD.status IS DISTINCT FROM NEW.status AND NEW.status IN ('NEW', 'READY'))
 EXECUTE FUNCTION pos_stamp_ticket_prep();

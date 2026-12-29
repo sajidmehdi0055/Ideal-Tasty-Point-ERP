@@ -113,4 +113,6 @@ Built: sections 1, 3, 4 and 5 with the defaults of section 9. Migration, grants,
 2. Solved (same day): the "Waqt ki hadein" page says that its kitchen limit turns an item red only when the item has no time of its own; the Counter's Dine-in list follows it as before. Its next sentence, that the screens change "foran", is from 8.5 and was left: an open kitchen screen takes a new general limit at its next board read (section 4).
 3. The kitchen board read took about 0.9 s on the demo data (392,000 tickets), the same with and without the new key. Not from this slice.
 
+4. Review of bd230abd, fixed (2026-12-30): `pos_stamp_ticket_prep()` has a fixed search_path (this schema, `pg_temp` last; edited in place, as in 1), with a test; the time text stands on its own row over the whole card, one line, so it no longer wraps in the narrow Food column.
+
 **Not run:** the full integration suite (the Master runs it); this session's last ten files with a Down, of which `pos5-migration` passed in another run: `production-db`, `push-p1b`, `rcp1-db`, `recipe-tools`, `remove-purchaser-migration`, `stock-count`, `wastage-db`, `pos6-db`, `pos-riders-db`.
