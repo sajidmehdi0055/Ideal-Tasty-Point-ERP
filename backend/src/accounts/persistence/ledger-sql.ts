@@ -1,6 +1,6 @@
 import type { PoolClient } from 'pg';
 import { likePattern } from '../../platform/validation/paging.js';
-import { ACCOUNT_GROUPS } from '../domain/chart.js';
+import { ACCOUNT_GROUPS, CASH_SYSTEM_KEYS } from '../domain/chart.js';
 import {
   entryNumberOf, formatEntryNumber, MAX_REPORT_LINES, reportTooLarge, type Account, type AccountListQuery, type EntryDetailData, type EntryFile,
   type EntryFilters, type EntryLine, type EntryRecord, type Ledger, type LedgerLine, type LedgerQuery, type TrialBalance, type TrialBalanceFigures,
@@ -14,10 +14,11 @@ import {
  */
 type Db = Pick<PoolClient, 'query'>;
 
-const ymd = (column: string) => `to_char(${column}, 'YYYY-MM-DD')`;
-const money = (expression: string) => `(${expression})::numeric(18,2)::text`;
-const GROUP_ORDER = `array_position(ARRAY[${ACCOUNT_GROUPS.map(group => `'${group}'`).join(', ')}], a.account_group)`;
-const ACCOUNT_COLUMNS = 'a.id, a.code, a.name, a.account_group, a.system_key, a.hand_allowed, a.party_kind, a.active';
+export const ymd = (column: string) => `to_char(${column}, 'YYYY-MM-DD')`;
+export const money = (expression: string) => `(${expression})::numeric(18,2)::text`;
+export const GROUP_ORDER = `array_position(ARRAY[${ACCOUNT_GROUPS.map(group => `'${group}'`).join(', ')}], a.account_group)`;
+export const ACCOUNT_COLUMNS = `a.id, a.code, a.name, a.account_group, a.system_key, a.hand_allowed, a.party_kind,
+  CASE WHEN a.system_key IN (${CASH_SYSTEM_KEYS.map(key => `'${key}'`).join(', ')}) THEN 'CASH' ELSE a.money_kind END AS money_kind, a.active`;
 /** An entry that still waits for the Owner (the month lock's condition, as acc_guard_month). */
 const WAITING_IN_MONTH = `(SELECT count(*) FROM acc_entry e WHERE e.branch_id = m.branch_id AND e.entry_date BETWEEN m.start_date AND m.end_date
   AND e.needs_decision AND NOT EXISTS (SELECT 1 FROM acc_entry_decision d WHERE d.entry_id = e.id))::int`;
@@ -34,6 +35,7 @@ export async function accountRows(db: Db, branchId: string, query: AccountListQu
 interface YearMonthRow {
   id: string; name: string; start_date: string; end_date: string; status: YearData['status']; month_id: string; month_start: string; month_end: string;
   month_status: 'OPEN' | 'LOCKED'; changed_by_name: string | null; changed_at: Date | null; reason: string | null; over: boolean; waiting_entries: number;
+  before_start: boolean;
 }
 
 /** The years of the branch, newest first, each with its months in order; `yearId` narrows to one. */
@@ -41,7 +43,9 @@ export async function yearRows(db: Db, branchId: string, yearId?: string): Promi
   const result = await db.query<YearMonthRow>(
     `SELECT y.id, y.name, ${ymd('y.start_date')} AS start_date, ${ymd('y.end_date')} AS end_date, y.status, m.id AS month_id,
             ${ymd('m.start_date')} AS month_start, ${ymd('m.end_date')} AS month_end, m.status AS month_status, u.display_name AS changed_by_name,
-            m.changed_at, m.reason, (m.end_date < acc_today()) AS over, ${WAITING_IN_MONTH} AS waiting_entries
+            m.changed_at, m.reason, (m.end_date < acc_today()) AS over, ${WAITING_IN_MONTH} AS waiting_entries,
+            EXISTS (SELECT 1 FROM acc_entry e JOIN acc_entry_state s ON s.id = e.id WHERE e.branch_id = m.branch_id AND e.kind = 'OPENING'
+              AND e.entry_date > m.end_date AND s.state <> 'REVERSED') AS before_start
      FROM acc_year y JOIN acc_month m ON m.year_id = y.id LEFT JOIN app_user u ON u.id = m.changed_by
      WHERE y.branch_id = $1 AND ($2::uuid IS NULL OR y.id = $2::uuid) ORDER BY y.start_date DESC, m.start_date`,
     [branchId, yearId ?? null],
@@ -52,6 +56,7 @@ export async function yearRows(db: Db, branchId: string, yearId?: string): Promi
     year.months.push({
       id: row.month_id, start_date: row.month_start, end_date: row.month_end, status: row.month_status, changed_by_name: row.changed_by_name,
       changed_at: row.changed_at?.toISOString() ?? null, reason: row.reason, over: row.over, waiting_entries: row.waiting_entries,
+      before_start: row.before_start,
     });
     years.set(row.id, year);
   }

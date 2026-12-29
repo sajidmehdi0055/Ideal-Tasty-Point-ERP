@@ -6,7 +6,7 @@ import { num, text, type Cell } from '../../platform/text/csv.js';
 import { money, paisa } from '../../platform/text/money.js';
 import { hasVisible, plainText, VISIBLE_MESSAGE } from '../../platform/text/plain-text.js';
 import { boolParam, idSchema, requiredTextMax, rupees } from '../../platform/validation/schemas.js';
-import { ACCOUNT_GROUPS, type AccountGroup, type PartyKind, type SystemKey } from './chart.js';
+import { ACCOUNT_GROUPS, MONEY_KINDS, type AccountGroup, type MoneyKind, type PartyKind, type SystemKey } from './chart.js';
 
 /**
  * Mahir parity slice 10.1, ledger core (docs/engineering/mahir-10.1-ledger-core-contract.md 3, 7): request schemas,
@@ -26,6 +26,8 @@ export interface Account {
   /** false: written by the software only (no hand-written line). */
   hand_allowed: boolean;
   party_kind: PartyKind | null;
+  /** Cash box, bank account or wallet (Mahir 10.2); counter and office cash always CASH, by their system key. */
+  money_kind: MoneyKind | null;
   active: boolean;
 }
 
@@ -36,11 +38,15 @@ export const accountListQuerySchema = z.object({ active: boolParam.optional() })
 export type AccountListQuery = z.infer<typeof accountListQuerySchema>;
 
 /** A new account is an ordinary one: it takes hand-written entries and has no system key and no name list. */
-export const accountInputSchema = z.object({ code: accountCode, name: accountName, account_group: z.enum(ACCOUNT_GROUPS) }).strict();
+export const accountInputSchema = z.object({
+  code: accountCode, name: accountName, account_group: z.enum(ACCOUNT_GROUPS), money_kind: z.enum(MONEY_KINDS).nullable().optional(),
+}).strict();
 export type AccountInput = z.infer<typeof accountInputSchema>;
 
 export const accountPatchSchema = z.object({
   code: accountCode.optional(), name: accountName.optional(), account_group: z.enum(ACCOUNT_GROUPS).optional(), active: z.boolean().optional(),
+  /** null takes the mark away. */
+  money_kind: z.enum(MONEY_KINDS).nullable().optional(),
 }).strict().refine(value => Object.values(value).some(field => field !== undefined), 'Send at least one field to change');
 export type AccountPatch = z.infer<typeof accountPatchSchema>;
 
@@ -83,8 +89,10 @@ export interface MonthData {
   /** Entries of the month that still wait for the Owner. */
   waiting_entries: number;
 }
+/** `before_start`: the books begin after it (a live opening entry), so it is never reopened; not part of the answer. */
+export interface StoredMonth extends MonthData { before_start?: boolean }
 export interface Month extends MonthData { allowed: { lock: boolean; reopen: boolean } }
-export interface YearData<M = MonthData> {
+export interface YearData<M = StoredMonth> {
   id: string;
   name: string;
   start_date: string;
@@ -93,7 +101,7 @@ export interface YearData<M = MonthData> {
   months: M[];
 }
 export type Year = YearData<Month>;
-export interface YearsData<M = MonthData> { today: string; years: YearData<M>[] }
+export interface YearsData<M = StoredMonth> { today: string; years: YearData<M>[] }
 
 /* ---------- entries ---------- */
 

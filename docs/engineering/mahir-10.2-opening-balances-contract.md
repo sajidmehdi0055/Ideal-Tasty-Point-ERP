@@ -101,3 +101,14 @@ A record written after the cut-off is not lost: 10.3 / 10.4 post it (section 6).
 ## 12. Known limits
 - Sales between midnight and the close of the last day leave stock after the beginning of the start day; their food cost falls in the first month.
 - Records of the store trial that were only practice count in the figures. They must be cleaned up in their own lists before the start; a rule for it belongs to the trial plan.
+
+## 13. As built (backend)
+- **Shapes:** `backend/src/accounts/domain/opening.ts` (`openingInputSchema`, `OpeningPreview`, `OpeningBalances`); `Account.money_kind` in `domain/ledger.ts`. `POST` answers 201 with the same `OpeningBalances` as `GET /opening-balances`. Before the set-up that `GET` answers both fields `null`.
+- **Preview:** `software_rows[]` (account, debit, credit, `parts[]` of names; none for counter cash and stock), `unvalued_stock[]` (one row per item and place, `reason` `NO_RATE` or `MINUS`), `typed_accounts[]` with `required`, `blocked_by[]` (`OPENING_TOO_EARLY`, `MONTH_LOCKED`, `ENTRIES_BEFORE_START`, `OPENING_DAY_NOT_CLOSED`) and `open_day_date`.
+- **Extra fields of an error:** `OPENING_FIGURES_CHANGED` `figures` (as in the preview); `OPENING_UNVALUED_STOCK` `unvalued_stock`; `OPENING_MONEY_MISSING` `accounts`; `OPENING_ACCOUNT_NOT_TYPED` `account`; `OPENING_DAY_NOT_CLOSED` `open_day_date`; `OPENING_CUT_OFF_FIXED` `cut_off_at`; `OPENING_TOO_MANY_LINES` `lines`, `max_lines`.
+- **Further answers:** 409 `NO_YEAR` when every month is locked; 409 `NOT_SET_UP` also on `POST`; 404 `ACCOUNT_NOT_FOUND`, `ENTRY_NOT_FOUND`. A correction of an entry already corrected is `REVERSAL_EXISTS`. `OPENING_DATE_INVALID` of the guard (a month changed during the save) is answered `OPENING_TRY_AGAIN`.
+- **Hash** covers the start day and ids, not names: a renamed customer changes no figure.
+- **Lock order of a save:** the caller's key, then `acc_opening:<branch>`, then the user's row. The user's row gives the transaction its id; taken first, two saves would wait for each other in the settle check.
+- **Items left out** are counted in the stock line's remark and in the narration (a stock of 0 has no line).
+- `allowed.reopen` of a month before the books begin is false. `money_kind` in a `PATCH` of any system account is refused, also `null`.
+- **For the Master:** an entry of an unused month, reversed as `ENTRIES_BEFORE_START` asks, has its reversal dated today (10.1 rule 6). Its accounts are therefore wrong by that amount from the start day until the day of the reversal, and an expense in it lowers that later month.

@@ -123,13 +123,13 @@ describe('upgrade to the ledger core, re-run, grants and Down (real PostgreSQL)'
         GROUP BY table_name, privilege_type
       ORDER BY 1, 2`, [role, schema])).rows.map(r => `${r.table_name} ${r.privilege_type} ${r.columns}`);
     expect(granted).toEqual([
-      'acc_account INSERT account_group,branch_id,code,created_by,hand_allowed,id,name,party_kind,system_key',
+      'acc_account INSERT account_group,branch_id,code,created_by,hand_allowed,id,money_kind,name,party_kind,system_key',
       'acc_account SELECT *',
-      'acc_account UPDATE account_group,active,code,name,updated_by',
+      'acc_account UPDATE account_group,active,code,money_kind,name,updated_by',
       'acc_doc_counter INSERT branch_id,last_number,series',
       'acc_doc_counter SELECT *',
       'acc_doc_counter UPDATE last_number',
-      'acc_entry INSERT branch_id,created_by,entry_date,id,kind,narration,reference,request_hash,request_key,reverses_entry_id',
+      'acc_entry INSERT branch_id,created_by,cut_off_at,entry_date,id,kind,narration,reference,request_hash,request_key,reverses_entry_id',
       'acc_entry SELECT *',
       'acc_entry_decision INSERT branch_id,created_by,decision,entry_id,id,reason,request_hash,request_key',
       'acc_entry_decision SELECT *',

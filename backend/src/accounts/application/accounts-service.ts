@@ -13,6 +13,7 @@ import {
   yearInputSchema, type Account, type EntryDetail, type EntryRecord, type EntryRow, type Ledger, type TrialBalance, type Year, type YearData,
   type YearsData,
 } from '../domain/ledger.js';
+import { openingInputSchema, type OpeningBalances, type OpeningPreview } from '../domain/opening.js';
 import type { AccountsRepository, EntryScope } from './accounts-repository.js';
 
 /** The six codes of contract 7 (`accounts.entry.approve` and `accounts.period.reopen` are Owner-only). */
@@ -56,18 +57,18 @@ const row = <T extends EntryRecord>(entry: T, auth: AuthContext): T & Pick<Entry
   ...entry,
   allowed: {
     decide: entry.state === 'WAITING' && hasPermission(auth, APPROVE),
-    reverse: entry.state === 'POSTED' && entry.kind !== 'AUTO' && entry.kind !== 'REVERSAL' && hasPermission(auth, RECORD),
+    reverse: entry.state === 'POSTED' && entry.kind !== 'AUTO' && entry.kind !== 'REVERSAL' && entry.kind !== 'OPENING' && hasPermission(auth, RECORD),
     add_file: entry.file_count < ENTRY_FILE_LIMIT && hasPermission(auth, RECORD),
   },
 });
 
 const year = (data: YearData, auth: AuthContext): Year => ({
   ...data,
-  months: data.months.map(month => ({
+  months: data.months.map(({ before_start: beforeStart, ...month }) => ({
     ...month,
     allowed: {
       lock: data.status === 'OPEN' && month.status === 'OPEN' && month.over && month.waiting_entries === 0 && hasPermission(auth, LOCK),
-      reopen: data.status === 'OPEN' && month.status === 'LOCKED' && hasPermission(auth, REOPEN),
+      reopen: data.status === 'OPEN' && month.status === 'LOCKED' && beforeStart !== true && hasPermission(auth, REOPEN),
     },
   })),
 });
@@ -133,6 +134,23 @@ export class AccountsService {
     keyOf(keyHeader);
     const { reason } = monthReopenSchema.parse(body);
     return year(found(await this.repository.setMonthState(idOf(id, monthNotFound), 'REOPEN', reason, auth), monthNotFound), auth);
+  }
+
+  /** Mahir 10.2: the saved opening entry per account (no names), or null, and the day the books start. */
+  openingBalances(context: unknown): Promise<OpeningBalances> {
+    return this.repository.openingBalances(requireAnyPermission(context, [VIEW, REOPEN]));
+  }
+
+  openingPreview(context: unknown): Promise<OpeningPreview> {
+    return this.repository.openingPreview(requirePermission(context, REOPEN));
+  }
+
+  /** The opening entry, or with `replaces_entry_id` its correction (reversal and new entry together). */
+  saveOpening(body: unknown, context: unknown, keyHeader: unknown): Promise<OpeningBalances> {
+    const auth = requirePermission(context, REOPEN);
+    const key = keyOf(keyHeader);
+    const input = openingInputSchema.parse(body);
+    return this.repository.saveOpening(input, { key, hash: requestHash('POST /api/accounts/opening-balances', input) }, auth);
   }
 
   async createEntry(body: unknown, context: unknown, keyHeader: unknown): Promise<EntryDetail> {

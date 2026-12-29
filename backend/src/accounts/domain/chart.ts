@@ -19,6 +19,12 @@ export type SystemKey = typeof SYSTEM_KEYS[number];
 export const PARTY_KINDS = ['CUSTOMER', 'SUPPLIER', 'RIDER', 'STAFF'] as const;
 export type PartyKind = typeof PARTY_KINDS[number];
 
+/** Mahir 10.2 (contract 7): a cash box, a bank account or a wallet; the value list of acc_account.money_kind. */
+export const MONEY_KINDS = ['CASH', 'BANK', 'WALLET'] as const;
+export type MoneyKind = typeof MONEY_KINDS[number];
+/** Cash by their system key: answered as CASH, never stored in money_kind. */
+export const CASH_SYSTEM_KEYS = ['COUNTER_CASH', 'OFFICE_CASH'] as const satisfies readonly SystemKey[];
+
 export interface ChartSeed {
   code: string;
   name: string;
@@ -27,16 +33,18 @@ export interface ChartSeed {
   /** The design's "Kaun likhta hai": false = "Khud" (the software only); true = "Hath se" or "Khud + hath se". */
   hand_allowed: boolean;
   party_kind: PartyKind | null;
+  money_kind: MoneyKind | null;
 }
 
 const seed = (code: string, name: string, group: AccountGroup, handAllowed: boolean, systemKey: SystemKey | null = null,
-  partyKind: PartyKind | null = null): ChartSeed => ({ code, name, group, system_key: systemKey, hand_allowed: handAllowed, party_kind: partyKind });
+  partyKind: PartyKind | null = null, moneyKind: MoneyKind | null = null): ChartSeed =>
+  ({ code, name, group, system_key: systemKey, hand_allowed: handAllowed, party_kind: partyKind, money_kind: moneyKind });
 
 export const CHART_SEED: readonly ChartSeed[] = Object.freeze([
   seed('1010', 'Counter ka galla', 'ASSET', false, 'COUNTER_CASH'),
   seed('1020', 'Office cash', 'ASSET', true, 'OFFICE_CASH'),
-  seed('1110', 'Bank', 'ASSET', true),
-  seed('1120', 'JazzCash / Easypaisa', 'ASSET', true),
+  seed('1110', 'Bank', 'ASSET', true, null, null, 'BANK'),
+  seed('1120', 'JazzCash / Easypaisa', 'ASSET', true, null, null, 'WALLET'),
   seed('1130', 'Card ka paisa, bank mein aana baqi', 'ASSET', true, 'CARD_CLEARING'),
   seed('1140', 'Rider ke paas cash', 'ASSET', false, 'RIDER_CASH', 'RIDER'),
   seed('1210', 'Customers ka udhaar', 'ASSET', false, 'CUSTOMERS', 'CUSTOMER'),

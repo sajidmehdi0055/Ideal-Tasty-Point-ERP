@@ -8,7 +8,7 @@ import { idempotencyKeyOf } from '../../platform/idempotency/idempotency.js';
 import type { AccountsService } from '../application/accounts-service.js';
 
 /**
- * Mahir 10.1 (docs/engineering/mahir-10.1-ledger-core-contract.md 7): /api/accounts. No DELETE anywhere and no PATCH
+ * Mahir 10.1 and 10.2 (docs/engineering/mahir-10.1-ledger-core-contract.md 7, mahir-10.2-opening-balances-contract.md 9): /api/accounts. No DELETE anywhere and no PATCH
  * of an entry: an entry is decided or reversed by its own record, never edited. `files` absent (an app without the
  * bill file store): the two file routes are not registered.
  */
@@ -28,6 +28,11 @@ export function registerAccountsRoutes(app: FastifyInstance, service: AccountsSe
   app.post('/api/accounts/years', async (request, reply) => reply.code(201).send(await service.createYear(request.body, await caller(request), key(request))));
   app.post<WithId>('/api/accounts/months/:id/lock', async request => service.lockMonth(request.params.id, request.body, await caller(request), key(request)));
   app.post<WithId>('/api/accounts/months/:id/reopen', async request => service.reopenMonth(request.params.id, request.body, await caller(request), key(request)));
+
+  app.get('/api/accounts/opening-balances', async request => service.openingBalances(await caller(request)));
+  app.get('/api/accounts/opening-balances/preview', async request => service.openingPreview(await caller(request)));
+  app.post('/api/accounts/opening-balances', async (request, reply) =>
+    reply.code(201).send(await service.saveOpening(request.body, await caller(request), key(request))));
 
   app.get('/api/accounts/entries', async (request, reply) => sendPage(reply, await service.listEntries(request.query, await caller(request))));
   app.get('/api/accounts/entries/export.csv', async (request, reply) => sendCsv(reply, await service.entriesCsv(request.query, await caller(request))));
