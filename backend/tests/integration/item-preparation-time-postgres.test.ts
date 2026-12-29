@@ -312,16 +312,80 @@ describe('AC-2: the report\'s late tickets are the cards that were red when they
     await expectLimit(ticket, before, 20);
   });
 
-  // Contract 2 and R-6: the stamp is of the lines made Ready, so here it is not the card's rule: the card was waiting
-  // for the cancelled item only (red from 5 minutes), the ticket is judged by the item that was made (20).
-  it('the last open item cancelled: judged by the items that were made, not by the cancelled one', async () => {
-    const { order, ticket, pizzaLine, burgerLine } = await twoItems();
-    await ready(ticket, [pizzaLine]);
-    await h.ok('Manager', 'POST', `/api/pos/orders/${order}/cancellations`,
-      { scope: 'LINES', lines: [{ line_id: burgerLine, quantity: 1 }], reason: 'Customer changed', expected_amount: '850' }, 201, { 'idempotency-key': key() });
+  /** Lines of an order cancelled: at once by a Manager, or asked by the Cashier and approved by the Manager. */
+  async function cancel(order: string, lines: [string, number][], amount: string, by: 'direct' | 'approval' = 'direct') {
+    const body = { scope: 'LINES', lines: lines.map(([line_id, quantity]) => ({ line_id, quantity })), reason: 'Customer changed', expected_amount: amount };
+    const answer = await h.call(by === 'direct' ? 'Manager' : 'Cashier', 'POST', `/api/pos/orders/${order}/cancellations`, body, { 'idempotency-key': key() });
+    if (by === 'direct') return void expect(answer.statusCode).toBe(201);
+    expect(answer.statusCode).toBe(202);
+    await sleep(1100);
+    await h.ok('Manager', 'POST', `/api/pos/approval-requests/${answer.json().approval_request.id}/decision`, { decision: 'APPROVE' }, 200, { 'idempotency-key': key() });
+  }
+
+  it.each(['direct', 'approval'] as const)('the last open item cancelled (%s): judged by that item, as the card was then', async by => {
+    // The burger (5) is made, the pizza (20) is cancelled: not late before 20 minutes. And the other way round: late from 5.
+    for (const [first, minutes, amount] of [['burgerLine', 20, '1200'], ['pizzaLine', 5, '850']] as const) {
+      const made = await twoItems();
+      await ready(made.ticket, [made[first]]);
+      await sleep(1100);
+      const before = await card(made.ticket);
+      await cancel(made.order, [[first === 'burgerLine' ? made.pizzaLine : made.burgerLine, 1]], amount, by);
+      expect((await card(made.ticket)).status).toBe('READY');
+      await expectLimit(made.ticket, before, minutes);
+    }
+  }, 60_000);
+
+  it('several lines cancelled in one go, one of them already Ready: only those still to be made then', async () => {
+    const order = await send([ITEM(m.pizza.medium, 1, '1200.00'), ITEM(m.pizza.large, 1, '1600.00'), ITEM(m.burger, 1, '850.00'), ITEM(m.burger, 1, '850.00')], '4500.00');
+    const ticket = order.tickets[0].id as string;
+    const [medium, large, one, two] = (await card(ticket)).lines.map((l: Json) => l.id) as [string, string, string, string];
+    await ready(ticket, [medium, large]);
+    await sleep(1100);
+    const before = await card(ticket);
+    await cancel(order.id, [[large, 1], [one, 1], [two, 1]], '3300');
     expect((await card(ticket)).status).toBe('READY');
-    expect([await reportLate(ticket, 20 * 60 - 1), await reportLate(ticket, 20 * 60)]).toEqual([false, true]);
-  });
+    await expectLimit(ticket, before, 5);
+  }, 60_000);
+
+  it('cancelled earlier, then the rest made; partly cancelled and made; taken back and then cancelled', async () => {
+    const earlier = await twoItems();
+    await cancel(earlier.order, [[earlier.pizzaLine, 1]], '1200');
+    await sleep(1100);
+    const rest = await card(earlier.ticket);
+    await ready(earlier.ticket);
+    await expectLimit(earlier.ticket, rest, 5);
+
+    const order = await send([ITEM(m.pizza.medium, 2, '2400.00'), ITEM(m.burger, 1, '850.00')], '3250.00');
+    const ticket = order.tickets[0].id as string;
+    const [pizza, burgerOne] = (await card(ticket)).lines.map((l: Json) => l.id) as [string, string];
+    await cancel(order.id, [[pizza, 1]], '1200');
+    await ready(ticket, [burgerOne]);
+    await sleep(1100);
+    const partly = await card(ticket);
+    await ready(ticket, [pizza]);
+    await expectLimit(ticket, partly, 20);
+
+    const back = await twoItems();
+    await ready(back.ticket);
+    await h.ok('Manager', 'POST', `/api/kds/tickets/${back.ticket}/recall`, { line_ids: [back.pizzaLine] }, 200);
+    await sleep(1100);
+    const open = await card(back.ticket);
+    await cancel(back.order, [[back.pizzaLine, 1]], '1200');
+    await expectLimit(back.ticket, open, 20);
+  }, 60_000);
+
+  it('the whole order cancelled: its ticket is in no figure; an item cancelled after the ticket was Ready moves nothing', async () => {
+    const whole = await twoItems();
+    await ready(whole.ticket, [whole.pizzaLine]);
+    const count = (await groups()).departments_total.tickets;
+    await h.ok('Manager', 'POST', `/api/pos/orders/${whole.order}/cancellations`, { scope: 'ORDER', reason: 'Customer left', expected_amount: '2050' }, 201, { 'idempotency-key': key() });
+    expect((await groups()).departments_total.tickets).toBe(count - 1);
+    const after = await twoItems();
+    const before = await card(after.ticket);
+    await ready(after.ticket);
+    await cancel(after.order, [[after.pizzaLine, 1]], '1200');
+    await expectLimit(after.ticket, before, 20);
+  }, 60_000);
 
   it('the share is of the timed tickets, the CSV keeps its columns, another branch sees nothing of it', async () => {
     const { ticket } = await twoItems();

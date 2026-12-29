@@ -147,12 +147,13 @@ describe('what a Ready ticket is stamped with', () => {
     expect(await setTime(burger, 5)).toBeNull();
   });
 
-  it('Ready because the last open item was cancelled: the cancelled item does not count', async () => {
+  it('Ready because the last open item was cancelled: that item kept the card open to the end, so it counts', async () => {
     const { order, ticket, pizzaLine, burgerLine } = await twoItems();
     await ready(ticket, [burgerLine]);
+    await sleep(1100);
     await h.ok('Manager', 'POST', `/api/pos/orders/${order}/cancellations`,
       { scope: 'LINES', lines: [{ line_id: pizzaLine, quantity: 1 }], reason: 'Customer changed', expected_amount: '1200' }, 201, { 'idempotency-key': key() });
-    expect(await ticketRow(ticket)).toEqual({ status: 'READY', prep_minutes: 5, prep_general: false });
+    expect(await ticketRow(ticket)).toEqual({ status: 'READY', prep_minutes: 20, prep_general: false });
   });
 
   it('Ready by the hand-over; a deal part uses its own item\'s time, the deal itself none', async () => {

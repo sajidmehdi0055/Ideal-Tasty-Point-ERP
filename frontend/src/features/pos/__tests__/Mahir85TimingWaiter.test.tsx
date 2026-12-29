@@ -383,7 +383,7 @@ describe('Waqt ki hadein', () => {
     expect(delivery).toBeRequired();
     expect(screen.getByLabelText(/Kitchen ki had/)).toHaveValue('15');
     expect(document.body.textContent).not.toMatch(/set nahi|khali/);
-    expect(screen.getByTestId('kitchen-limit-warning')).toHaveTextContent('kitchen ki screens aur Counter par order laal ho jata hai');
+    expect(screen.getByTestId('kitchen-limit-warning')).toHaveTextContent('Jis item ka apna tayyari ka waqt nahi likha, woh is had ke baad kitchen ki screens par laal ho jata hai. Counter ki Dine-in list par order isi had ke baad laal hota hai.');
     expect(screen.getByRole('button', { name: 'Save karein' })).toBeDisabled();
     await userEvent.clear(delivery);
     await userEvent.type(delivery, '45');

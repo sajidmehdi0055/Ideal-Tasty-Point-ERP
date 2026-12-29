@@ -17,7 +17,8 @@ ALTER TABLE menu_item
 
 -- 2. kds_ticket: what a Ready ticket is judged by, for the timing report
 --    (Mahir 8.5). Stamped when the ticket becomes Ready, from the items that
---    were made last (the ones that kept the card open):
+--    kept the card open to the end (made last, or cancelled last while still
+--    to be made):
 --    prep_minutes = the longest time of their own among them, NULL = none has one;
 --    prep_general = one of them has no time of its own: the general limit
 --    counts too, as it is on the day the report is read (Mahir 8.5, T-5).
@@ -31,9 +32,11 @@ ALTER TABLE kds_ticket
 
 -- Every way a ticket becomes Ready (whole ticket or last line, a cancellation
 -- of the last open line, a spare, the hand-over) updates its lines first, then
--- the ticket. Lines marked with one tap differ by milliseconds: those within
--- one second of the newest are "made last". Taken back: nothing is stamped. A
--- ticket cancelled after Ready keeps what it had.
+-- the ticket. A line stops being "still to be made" at its Ready; one cancelled
+-- before Ready at its cancellation, the last change of that line (updated_at;
+-- a CANCELLED line never changes again). Lines closed with one tap differ by
+-- milliseconds: those within one second of the newest count together. Taken
+-- back: nothing is stamped. A ticket cancelled after Ready keeps what it had.
 CREATE FUNCTION pos_stamp_ticket_prep() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   NEW.prep_minutes := NULL;
@@ -41,10 +44,10 @@ BEGIN
   IF NEW.status = 'READY' THEN
     SELECT max(i.prep_minutes), COALESCE(bool_or(i.prep_minutes IS NULL), true)
       INTO NEW.prep_minutes, NEW.prep_general
-      FROM (SELECT l.menu_item_id, l.ready_at, max(l.ready_at) OVER () AS last_at
-              FROM pos_order_line l WHERE l.ticket_id = NEW.id AND l.status = 'READY') r
+      FROM (SELECT l.menu_item_id, COALESCE(l.ready_at, l.updated_at) AS closed_at, max(COALESCE(l.ready_at, l.updated_at)) OVER () AS last_at
+              FROM pos_order_line l WHERE l.ticket_id = NEW.id AND l.status IN ('READY', 'CANCELLED')) r
       JOIN menu_item i ON i.id = r.menu_item_id
-     WHERE r.ready_at > r.last_at - interval '1 second';
+     WHERE r.closed_at > r.last_at - interval '1 second';
   END IF;
   RETURN NEW;
 END $$;

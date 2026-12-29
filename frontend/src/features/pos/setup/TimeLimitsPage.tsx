@@ -110,7 +110,7 @@ function TimeLimits() {
             hint={`Order likhne se "Tayyar" tak. ${KITCHEN_RANGE.min} se ${KITCHEN_RANGE.max} minute.`}
           />
           <p role="note" className="rounded-control border border-warning-600 bg-warning-50 px-3 py-2 text-[13px] leading-normal text-ink" data-testid="kitchen-limit-warning">
-            Yeh wahi had hai jis ke baad kitchen ki screens aur Counter par order laal ho jata hai. Yahan badlein to woh screens bhi foran badal jati hain.
+            Jis item ka apna tayyari ka waqt nahi likha, woh is had ke baad kitchen ki screens par laal ho jata hai. Counter ki Dine-in list par order isi had ke baad laal hota hai. Yahan badlein to woh screens bhi foran badal jati hain.
           </p>
         </div>
         <Input
