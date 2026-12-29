@@ -70,6 +70,8 @@ export function getBreadcrumb(pathname: string): Breadcrumb {
   if (pathname === '/stock/reports/food-cost/targets') return { title: 'Target food cost %', crumbs: ['Store', 'Stock reports', 'Food cost', 'Target %'] };
   if (pathname === '/stock/reports/low-stock') return { title: 'Low stock', crumbs: ['Store', 'Stock reports', 'Low stock'] };
   if (pathname === '/stock/reports/demand-sheet') return { title: 'Purchase demand sheet', crumbs: ['Store', 'Stock reports', 'Purchase demand sheet'] };
+  if (pathname === '/stock/reports/daily-variance') return { title: 'Daily variance', crumbs: ['Store', 'Stock reports', 'Daily variance'] };
+  if (pathname === '/stock/reports/daily-variance/item') return { title: 'Daily variance', crumbs: ['Store', 'Stock reports', 'Daily variance', 'One item'] };
   if (pathname === '/stock/reports/cost-history') return { title: 'Average cost history', crumbs: ['Store', 'Stock reports', 'Average cost history'] };
   // Mahir 4.1 F-6.
   if (pathname === '/stock/reorder') return { title: 'Reorder list', crumbs: ['Purchase', 'Reorder list'] };

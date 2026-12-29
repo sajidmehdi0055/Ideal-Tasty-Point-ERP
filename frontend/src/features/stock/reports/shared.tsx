@@ -11,7 +11,7 @@ import { formatMoney } from '../../pos/money';
 import { A4Print } from '../../pos/reports/DayReportPage';
 import { ToolbarSelect } from '../components/ToolbarSelect';
 import { describeStockError } from '../format';
-import { DEMAND_SHEET_PATH, LOW_STOCK_PATH } from './paths';
+import { DAILY_VARIANCE_PATH, DEMAND_SHEET_PATH, ITEM_VARIANCE_PATH, LOW_STOCK_PATH } from './paths';
 import { PERIODS, type PeriodState } from './periods';
 
 export const REPORTS_PATH = '/stock/reports';
@@ -42,6 +42,9 @@ export const REPORT_PERMISSIONS: Record<string, PermissionCode[]> = {
   /** Mahir 6.9 (contract 5): the sheet as the Reorder list. */
   [LOW_STOCK_PATH]: ['stock.view'],
   [DEMAND_SHEET_PATH]: ['stock.view', 'po.view'],
+  /** Mahir 6.6 (contract V-10): as Din ka hisaab with Rs. */
+  [DAILY_VARIANCE_PATH]: ['count.finalise', 'item.cost.view'],
+  [ITEM_VARIANCE_PATH]: ['count.finalise', 'item.cost.view'],
 };
 
 export function useCanOpenReport(): (path: string) => boolean {
@@ -59,6 +62,7 @@ const TABS: { to: string; label: string; also?: string[] }[] = [
   { to: STOCK_REPORT_PATH, label: 'Stock report' },
   { to: DAILY_MOVEMENT_PATH, label: 'Daily movement', also: [DAY_MOVEMENT_PATH] },
   { to: INGREDIENT_USAGE_PATH, label: 'Ingredient usage' },
+  { to: DAILY_VARIANCE_PATH, label: 'Daily variance', also: [ITEM_VARIANCE_PATH] },
   { to: WHERE_USED_PATH, label: 'Where used' },
   { to: PURCHASE_REPORTS_PATH, label: 'Purchase reports' },
   { to: FOOD_COST_PATH, label: 'Food cost' },
@@ -166,8 +170,8 @@ export interface PrintColumn<Row> {
   text: (row: Row) => string;
 }
 
-/** `grid`: lines around every cell and a larger text, for a paper that is written on. */
-export function PrintTable<Row>({ label, columns, rows, total, grid = false }: { label: string; columns: PrintColumn<Row>[]; rows: Row[]; total?: string[] | undefined; grid?: boolean }) {
+/** `grid`: lines around every cell and a larger text, for a paper that is written on. `totalOnce`: the total only at the end, not on every page. */
+export function PrintTable<Row>({ label, columns, rows, total, totalOnce = false, grid = false }: { label: string; columns: PrintColumn<Row>[]; rows: Row[]; total?: string[] | undefined; totalOnce?: boolean; grid?: boolean }) {
   const cell = grid ? { border: '1px solid #444', padding: '6px 8px' } : { padding: '2px 4px' };
   const align = (column: PrintColumn<Row>) => (column.numeric ? 'right' : 'left') as 'right' | 'left';
   return (
@@ -193,7 +197,7 @@ export function PrintTable<Row>({ label, columns, rows, total, grid = false }: {
         ))}
       </tbody>
       {total ? (
-        <tfoot>
+        <tfoot style={totalOnce ? { display: 'table-row-group' } : undefined}>
           <tr>
             {columns.map((column, index) => (
               <td key={column.label} style={{ textAlign: align(column), borderTop: '1px solid #000', fontWeight: 800, padding: '2px 4px' }}>
@@ -206,6 +210,26 @@ export function PrintTable<Row>({ label, columns, rows, total, grid = false }: {
     </table>
   );
 }
+
+/** The cards above a report's table (6.9, 6.6). */
+export function ReportCards({ cards, testid }: { cards: { title: string; value: ReactNode; note: string }[]; testid: string }) {
+  return (
+    <section aria-label="Khulasa" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      {cards.map(card => (
+        <div key={card.title} className="flex flex-col gap-1 rounded-card border border-line bg-canvas px-5 py-4 shadow-card">
+          <h2 className="text-[13px] font-bold text-ink-secondary">{card.title}</h2>
+          <p className="text-[26px] leading-tight font-extrabold tabular-nums text-ink" data-testid={`${testid}-${card.title}`}>
+            {card.value}
+          </p>
+          <p className="text-[12.5px] text-ink-muted">{card.note}</p>
+        </div>
+      ))}
+    </section>
+  );
+}
+/** The head and the cells of a report's table (6.9, 6.6). */
+export const REPORT_HEAD = 'border-b border-line-strong bg-canvas-sunken px-3 py-2 align-bottom text-[12px] font-bold text-ink-muted';
+export const REPORT_CELL = 'border-b border-line px-3 py-2.5';
 
 /** The look of a report's date field. */
 export const DAY_FIELD = 'h-9 rounded-control border border-line-strong bg-canvas px-3 text-[13px] font-medium text-ink outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-100';
