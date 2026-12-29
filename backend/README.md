@@ -283,6 +283,10 @@ Contract: [mahir-9.4-groups-levels-contract.md](../docs/engineering/mahir-9.4-gr
 
 **Upgrading to 9.4:** stop the API, take a backup, run `npm run migrate` (migration `202612310660_pos_customer_groups_levels`; owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (without the new grants the Customers page and the Counter's customer search fail), then start the new build and the new frontend together. Gold and Silver are written for every branch with users; on a fresh install `npm run user:create-owner` writes them. The Down migration refuses once a group, a changed level or a setting of `customer.export` exists: fix forward, or restore the backup.
 
+## One customer's page (CRM-1)
+
+Contract: [crm-1-customer-page-contract.md](../docs/engineering/crm-1-customer-page-contract.md). Read only, no migration, no new permission. `GET /api/pos/customers/:id/summary` and `/orders` (calendar days `from` / `to` in Asia/Karachi, both or neither); the lists of complaints, reviews and bookings take `customer_id` (bookings then without days). Each part needs its own present right; `spend` and `average` only with `customer.credit.manage`.
+
 ## Import and demo data (ADR-0017 D-01, D-02)
 
 Endpoints, statuses and error codes: [docs/engineering/import-contract.md](../docs/engineering/import-contract.md). File format and columns: [import-templates/README.md](import-templates/README.md). Code: `src/data-import/`.
