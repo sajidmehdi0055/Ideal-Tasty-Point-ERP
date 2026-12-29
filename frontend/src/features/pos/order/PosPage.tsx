@@ -1121,21 +1121,26 @@ function PosScreen() {
     return <ErrorState title="Couldn't open the Counter" message={describePosError(startState.error)} onRetry={reloadStart} />;
   }
   const liveStart = startState.start;
+  /** UI Counter 1: the New order view (menu + cart). */
+  const sellLayout = view === 'SELL' && canSell;
   const today = karachiToday();
 
   let sellArea;
+  let cartPanel: ReactNode = null;
   if (menuState.status === 'error') sellArea = <ErrorState title="Couldn't load the menu" message={describePosError(menuState.error)} onRetry={retryMenu} />;
   else if (!menu || !index) sellArea = <LoadingState label="Loading the menu…" />;
-  else
+  else {
+    // UI Counter 1: the menu sits in the left column (under the Register bar, above the status bar); the cart is the right column.
     sellArea = (
-      <div className="grid min-h-[calc(100vh-190px)] grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_500px]">
-        <div className="min-w-0 rounded-card border border-line bg-canvas p-3.5 shadow-card">
+        <div className="min-w-0 flex-1 rounded-card border border-line bg-canvas p-3.5 shadow-card">
           {menu.categories.length === 0 ? (
             <p className="p-6 text-center text-[13.5px] text-ink-muted">Nothing is offered on the POS yet. An Owner sets up the menu under POS setup.</p>
           ) : (
             <SellPanel menu={pricedMenu ?? menu} onPick={item => pick(item)} clock={clock} canSellOutside={canAvailability} />
           )}
         </div>
+    );
+    cartPanel = (
         <CartPanel
           views={views}
           serverBlocked={serverBlocked}
@@ -1229,11 +1234,11 @@ function PosScreen() {
           quickCash={canTakePayment && mode.kind === 'NEW' && paysFirst(orderType) ? { blocked: payBlocked ?? cashOff, onClick: () => payAndSend('CONFIRM') } : null}
           payInBank={canTakePayment && mode.kind === 'NEW' && orderType !== 'MARKET_DELIVERY' ? { blocked: payBlocked ?? bankOff, onClick: () => payAndSend('BANK') } : null}
         />
-      </div>
     );
+  }
 
   const counterTabs = (
-    <div className="flex shrink-0 gap-1.5">
+    <div className="pos-counter-tabs flex shrink-0 gap-1.5">
       <div role="tablist" aria-label="Counter" className="flex shrink-0 gap-1.5">
         {canSell ? (
           <button
@@ -1241,7 +1246,7 @@ function PosScreen() {
             role="tab"
             aria-selected={view === 'SELL'}
             onClick={() => setView('SELL')}
-            className={`min-h-10 whitespace-nowrap rounded-control border px-3 text-[14px] font-bold ${view === 'SELL' ? 'border-action bg-action text-on-action' : 'border-line-strong bg-canvas text-ink'}`}
+            className={`pos-3d min-h-[30px] whitespace-nowrap rounded-control border px-2.5 text-[13px] font-bold ${view === 'SELL' ? 'border-action bg-action text-on-action' : 'border-line-strong bg-canvas text-ink'}`}
           >
             {mode.kind === 'ADD' ? `Adding to ${orderHandle(mode.order)}` : 'New order'}
           </button>
@@ -1252,7 +1257,7 @@ function PosScreen() {
           aria-selected={view === 'ORDERS'}
           onClick={() => setView('ORDERS')}
           data-highlighted={board.highlighted.size > 0 || undefined}
-          className={`min-h-10 whitespace-nowrap rounded-control border px-3 text-[14px] font-bold ${
+          className={`pos-3d min-h-[30px] whitespace-nowrap rounded-control border px-2.5 text-[13px] font-bold ${
             view === 'ORDERS' ? 'border-action bg-action text-on-action' : board.highlighted.size > 0 ? 'border-success-600 bg-success-50 text-success-700' : 'border-line-strong bg-canvas text-ink'
           }`}
         >
@@ -1275,7 +1280,7 @@ function PosScreen() {
             role="tab"
             aria-selected={view === id}
             onClick={() => setView(id)}
-            className={`min-h-10 whitespace-nowrap rounded-control border px-3 text-[14px] font-bold ${view === id ? 'border-action bg-action text-on-action' : 'border-line-strong bg-canvas text-ink'}`}
+            className={`pos-3d min-h-[30px] whitespace-nowrap rounded-control border px-2.5 text-[13px] font-bold ${view === id ? 'border-action bg-action text-on-action' : 'border-line-strong bg-canvas text-ink'}`}
           >
             {label}
           </button>
@@ -1287,7 +1292,7 @@ function PosScreen() {
             aria-selected={view === 'RIDERS'}
             onClick={() => setView('RIDERS')}
             data-testid="riders-tab"
-            className={`min-h-10 whitespace-nowrap rounded-control border px-3 text-[14px] font-bold ${
+            className={`pos-3d min-h-[30px] whitespace-nowrap rounded-control border px-2.5 text-[13px] font-bold ${
               view === 'RIDERS' ? 'border-action bg-action text-on-action' : riders.lateCount > 0 ? 'border-danger-600 bg-danger-50 text-danger-700' : 'border-line-strong bg-canvas text-ink'
             }`}
           >
@@ -1302,7 +1307,7 @@ function PosScreen() {
           onClick={() => setHoldOpen(true)}
           data-testid="hold-orders-button"
           data-held={drafts.count > 0 || undefined}
-          className={`min-h-10 whitespace-nowrap rounded-control border border-warning-700 px-3 text-[14px] font-bold ${drafts.count > 0 ? 'bg-warning-50 text-warning-700' : 'bg-canvas text-ink'}`}
+          className={`pos-3d min-h-[30px] whitespace-nowrap rounded-control border border-warning-700 px-2.5 text-[13px] font-bold ${drafts.count > 0 ? 'bg-warning-50 text-warning-700' : 'bg-canvas text-ink'}`}
         >
           {HOLD_TEXT.headerButton(drafts.count)}
         </button>
@@ -1313,8 +1318,15 @@ function PosScreen() {
   const detailRow = detailId ? board.rowById(detailId) : undefined;
 
   return (
-    <div className="pos-counter flex min-h-[calc(100vh-124px)] flex-col gap-3">
+    <div className="pos-counter flex min-h-[calc(100vh-124px)] flex-col gap-3 md:-my-4 md:min-h-[calc(100vh-70px)]">
       <DineInHandoffReader onOpen={openDineIn} />
+      {/*
+        UI Counter 1: on wide screens the New order view has two columns: left the Register bar, notices, menu and
+        status bar; right the cart, from under the header to the bottom of the window. Narrower screens keep one
+        column (the left column's box is not drawn there, so the status bar still comes last).
+      */}
+      <div className={sellLayout ? 'flex flex-1 flex-col gap-3 xl:grid xl:grid-cols-[minmax(0,1fr)_500px] xl:gap-4' : 'flex flex-1 flex-col gap-3'} data-testid="counter-columns">
+      <div className={sellLayout ? 'contents xl:flex xl:min-w-0 xl:flex-col xl:gap-3' : 'flex min-w-0 flex-1 flex-col gap-3'}>
       {/* Mahir 1.10 (F-1): the Register toolbar under the header; the drawer figure follows the Counter's live refresh. */}
       <RegisterBar
         refreshKey={`${startToken}|${myShift?.id ?? ''}|${board.unpaidCount}|${board.done.length}`}
@@ -1389,7 +1401,7 @@ function PosScreen() {
 
       {headerSlot ? createPortal(counterTabs, headerSlot) : counterTabs}
 
-      {view === 'SELL' && canSell ? (
+      {sellLayout ? (
         sellArea
       ) : view === 'DONE' ? (
         <DoneOrders
@@ -1491,7 +1503,7 @@ function PosScreen() {
 
       <footer
         aria-label="Status bar"
-        className="sticky bottom-0 z-10 mt-auto flex flex-wrap items-center gap-2 rounded-card border border-line bg-canvas px-3 py-2 shadow-card"
+        className="sticky bottom-0 z-10 mt-auto flex flex-wrap items-center gap-2 rounded-card border border-line bg-canvas px-3 py-2 shadow-card max-xl:order-last"
       >
         {day ? (
           <span className="flex flex-wrap items-center gap-2 text-[13px] text-ink-secondary" data-testid="day-status">
@@ -1547,17 +1559,17 @@ function PosScreen() {
         ) : null}
         <div className="ml-auto flex flex-wrap items-center gap-1.5">
           {canAvailability && menu ? (
-            <Button size="sm" variant="secondary" onClick={() => setAvailabilityOpen(true)}>
+            <Button size="sm" variant="secondary" className="pos-3d" onClick={() => setAvailabilityOpen(true)}>
               Not available today
             </Button>
           ) : null}
           {canWasteSpare && day ? (
-            <Button size="sm" variant="secondary" onClick={() => setSparesOpen(true)}>
+            <Button size="sm" variant="secondary" className="pos-3d" onClick={() => setSparesOpen(true)}>
               Spares
             </Button>
           ) : null}
           {canManageDay && day ? (
-            <Button size="sm" variant="secondary" onClick={() => setCloseDayOpen(true)}>
+            <Button size="sm" variant="secondary" className="pos-3d" onClick={() => setCloseDayOpen(true)}>
               Close day
             </Button>
           ) : null}
@@ -1568,6 +1580,9 @@ function PosScreen() {
           ) : null}
         </div>
       </footer>
+      </div>
+      {sellLayout ? cartPanel : null}
+      </div>
 
       {sheet && index ? (
         sheet.item.kind === 'DEAL' ? (

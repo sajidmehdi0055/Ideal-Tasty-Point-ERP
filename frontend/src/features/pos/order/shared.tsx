@@ -183,6 +183,7 @@ export function Stepper({
   onChange,
   label,
   disabled = false,
+  compact = false,
 }: {
   value: number;
   min?: number;
@@ -190,15 +191,18 @@ export function Stepper({
   onChange: (value: number) => void;
   label: string;
   disabled?: boolean;
+  /** UI Counter 1: the one-row cart line (30 px raised buttons). */
+  compact?: boolean;
 }) {
   const button =
-    'flex h-11 w-11 items-center justify-center rounded-control border border-line-strong bg-canvas text-lg font-bold text-ink hover:bg-canvas-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-40';
+    (compact ? 'pos-3d flex h-[30px] w-[30px] text-[15px] ' : 'flex h-11 w-11 text-lg ') +
+    'items-center justify-center rounded-control border border-line-strong bg-canvas font-bold text-ink hover:bg-canvas-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-40';
   return (
-    <div className="inline-flex items-center gap-1.5" role="group" aria-label={label}>
+    <div className={`inline-flex items-center ${compact ? 'gap-1' : 'gap-1.5'}`} role="group" aria-label={label}>
       <button type="button" className={button} aria-label={`Fewer: ${label}`} disabled={disabled || value <= min} onClick={() => onChange(value - 1)}>
         −
       </button>
-      <span className="min-w-8 text-center text-[16px] font-bold tabular-nums" aria-live="polite" data-testid="stepper-value">
+      <span className={`text-center font-bold tabular-nums ${compact ? 'min-w-6 text-[15px]' : 'min-w-8 text-[16px]'}`} aria-live="polite" data-testid="stepper-value">
         {value}
       </span>
       <button type="button" className={button} aria-label={`More: ${label}`} disabled={disabled || value >= max} onClick={() => onChange(value + 1)}>
