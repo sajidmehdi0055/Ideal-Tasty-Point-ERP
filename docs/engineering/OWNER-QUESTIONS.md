@@ -313,6 +313,21 @@ DASH-1 follow-up to PKQ-283 (no own number, block 280-284 is used): should waiti
 
 The design is approved for building; the owner wants to improve the look further later (same reply). DEFAULT (Master): build the approved design now; later UI changes are their own step.
 
+**Owner answers 2026-12-29 / 30, CRM** (chat "CRM"; asked one at a time in Roman Urdu; plan in the Project file claude/CRM-PLAN.md; first contract [crm-1-customer-page-contract.md](crm-1-customer-page-contract.md)):
+
+| ID | Question and options | Date | Answer and effect |
+|---|---|---|---|
+| PKQ-340 | Dine-in orders carry no customer. May the Counter add one (phone), so that dine-in guests are in the CRM too? (a) yes, optional (recommended); (b) no; (c) yes and required | 2026-12-29 | CONFIRMED (voice): optional, never required. Slice CRM-6; dine-in orders then also count for levels |
+| PKQ-341 | What may the kitchen see: (a) only the allergy, in red (recommended); (b) allergy and preference; (c) nothing | 2026-12-29 | CONFIRMED (voice): the allergy shows on both sides, Counter and kitchen (card and slip). A preference must not go to the kitchen every time (his example: less chilli once for the children, next time for himself). Told to him, no objection: the Counter shows "last time he said …" and one tap "Is order par lagayein" copies it into that order's remarks; nothing goes by itself. Slices CRM-2, CRM-6 |
+| PKQ-342 | Who opens the customer page, who sees the Rs, who makes follow-up calls? | 2026-12-29 | CONFIRMED (a), recommended: Owner, Manager and Cashier open it; Rs spent only Owner and Manager; calls by the Manager or whom he gives them to |
+| PKQ-343 | Limits of the automatic lists | 2026-12-30 | CONFIRMED, recommended starting values, editable on a screen: new = first order in 30 days; regular = 4 or more orders in 30 days; not seen = 30 and 60 days; top buyers = 50 highest of 90 days; credit = outstanding above 0; complaints = one in 90 days |
+| PKQ-344 | Follow-up calls: how made, how answered? | 2026-12-30 | CONFIRMED (a), recommended: made by hand from a list or a customer's page, with a person and a date; six fixed answers (will order; not now; no answer; number wrong or off; complained; asked not to be called) and an optional note; none is made by itself |
+| PKQ-345 | Special days | 2026-12-30 | CONFIRMED (a), recommended: birthday and up to two own named days; list of the next 7 days for Owner and Manager; one tap makes a call; no message is sent. A hint at the Counter was offered and not chosen |
+| PKQ-346 | CRM reports | 2026-12-30 | CONFIRMED (a), recommended: new / returning / lost; top buyers; follow-up calls with orders within 7 days (an indication, not proof); complaints and reviews; size of the lists over time. Owner and Manager; CSV Owner |
+| PKQ-347 | When to build? | 2026-12-30 | CONFIRMED (a), recommended: what does not touch the Counter or the kitchen now (CRM-1 to CRM-5); CRM-6 reaches main only after the trial week or on his separate yes |
+| PKQ-348 | Design of the CRM (8 screens, https://claude.ai/artifact/6BUV63EyKxfvT5SZWTLp54, copy in docs/design/crm/) and the order CRM-1 to CRM-6 | 2026-12-30 | CONFIRMED 01:01 PKT ("ok shoro kro") |
+| PKQ-349 | Extras of a professional CRM: "do not contact", where he heard of us, merging duplicate customers, a thank-you call after the first order | 2026-12-30 | CONFIRMED (a), recommended: "do not contact" and the thank-you call now (CRM-3); "where he heard of us" later; merging much later (it moves orders and credit) |
+
 ## Answered
 
 **Answered 2026-12-13 / 14, PUR-2** (question cards in the project chat, put by the member Anas on the owner's behalf and recorded as the owner's answers, as earlier ones; PKQ-15, PKQ-16 at about 21:16 UTC 2026-12-13 = 02:16 Asia/Karachi 2026-12-14; PKQ-83 at 08:36 UTC = 13:36 Asia/Karachi 2026-12-14). Exact words; only the card text is CONFIRMED, everything else DEFAULT (Master). Effects: plan B.9 R-104, R-104a, R-105, B.10 ("Answered 2026-12-13 / 14, PUR-2"); [pur-2-contract.md](pur-2-contract.md) revision 2.

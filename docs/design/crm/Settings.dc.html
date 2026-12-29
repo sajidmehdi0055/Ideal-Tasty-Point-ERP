@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="ur-Latn">
+<head>
+<meta charset="utf-8">
+<title>6 CRM ki hadein</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<style>
+body{margin:0}a{color:#3346d3}a:hover{color:#2a3bb8}
+.pg{font:14px/1.45 Inter,system-ui,sans-serif;color:#0f172a;background:#f6f7fb;padding:24px;box-sizing:border-box;min-height:600px}
+.pg *{box-sizing:border-box}
+.card{background:#fff;border:1px solid #e6e9f0;border-radius:10px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.btn{font:600 14px Inter,sans-serif;height:44px;padding:0 16px;border-radius:8px;border:1px solid #cfd5e0;background:#fff;color:#0f172a}
+.pri{background:#3346d3;border-color:#3346d3;color:#fff}
+.in{font:14px Inter,sans-serif;height:44px;padding:0 12px;border-radius:8px;border:1px solid #cfd5e0;background:#fff;color:#0f172a;width:84px;text-align:right}
+.mut{color:#5f6b7e;font-size:13px}
+.ln{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid #e6e9f0}
+</style>
+</helmet>
+<div class="pg">
+<div style="margin-bottom: 16px"><div class="mut">POS setup › CRM ki hadein &nbsp;·&nbsp; Owner aur Manager</div><h1 style="margin: 2px 0 0; font-size: 24px; line-height: 1.2">CRM ki hadein</h1></div>
+
+<div class="row" style="align-items: flex-start; gap: 16px">
+<section class="card" style="flex: 999 1 520px; min-width: 0; max-width: 760px">
+<div class="ln"><div><strong>Naye</strong><div class="mut">Jin ka pehla order itne din ke andar aaya</div></div><div class="row"><input class="in" aria-label="Naye, din" value="30"><span>din</span></div></div>
+<div class="ln"><div><strong>Rozana wale</strong><div class="mut">Itne din mein kam az kam itne orders</div></div><div class="row"><input class="in" aria-label="Rozana wale, din" value="30"><span>din mein</span><input class="in" aria-label="Rozana wale, orders" value="4"><span>orders</span></div></div>
+<div class="ln"><div><strong>Nahi aaye (pehli list)</strong><div class="mut">Aakhri order ko itne din ho gaye</div></div><div class="row"><input class="in" aria-label="Nahi aaye 1, din" value="30"><span>din</span></div></div>
+<div class="ln"><div><strong>Nahi aaye (doosri list)</strong><div class="mut">Reports mein "kho gaye" bhi isi se</div></div><div class="row"><input class="in" aria-label="Nahi aaye 2, din" value="60"><span>din</span></div></div>
+<div class="ln"><div><strong>Zyada khareedne wale</strong><div class="mut">Itne din ki khareedari mein upar ke itne customers</div></div><div class="row"><input class="in" aria-label="Zyada khareedne wale, din" value="90"><span>din, upar ke</span><input class="in" aria-label="Zyada khareedne wale, tadaad" value="50"></div></div>
+<div class="ln"><div><strong>Shikayat wale</strong><div class="mut">Itne din mein koi shikayat likhi gayi</div></div><div class="row"><input class="in" aria-label="Shikayat wale, din" value="90"><span>din</span></div></div>
+<div class="ln"><div><strong>Khaas din ki list</strong><div class="mut">Kitne din pehle dikhna shuru ho</div></div><div class="row"><input class="in" aria-label="Khaas din, din" value="7"><span>din</span></div></div>
+<div class="row" style="justify-content: space-between; padding: 12px 16px"><span class="mut">Badalte hi sab lists naye hisaab se ban jati hain. Har tabdeeli ka record rehta hai.</span><button class="btn pri">Mahfooz karein</button></div>
+</section>
+
+<section class="card" style="flex: 1 1 300px; max-width: 420px; padding: 16px; display: flex; flex-direction: column; gap: 10px">
+<h2 style="margin: 0; font-size: 16px">Yahan jo nahi badalta</h2>
+<div><strong>Udhaar wale</strong><div class="mut">Jis par koi raqam baqi hai. Is ki koi hadd nahi.</div></div>
+<div><strong>Gold / Silver</strong><div class="mut">Alag screen "Groups aur levels" par, pehle se bana hua hai.</div></div>
+<div><strong>Call ke jawab</strong><div class="mut">Chhe tayyar jawab. Fehrist abhi pakki hai taake report ban sake.</div></div>
+<div><strong>Kaun kya dekhe</strong><div class="mut">"Kaun kya kar sakta hai" wali screen par do naye haq: follow-up dekhna, follow-up chalana.</div></div>
+</section>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1360,"height":700}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>
