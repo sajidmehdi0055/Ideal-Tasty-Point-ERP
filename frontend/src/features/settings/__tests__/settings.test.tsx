@@ -157,4 +157,24 @@ describe('useHashSection', () => {
     render(<RouterProvider router={createMemoryRouter([{ path: '/x', element: <Page ready={ready} /> }], { initialEntries: [entry] })} />);
     expect(document.activeElement?.id === 'tax').toBe(focused);
   });
+
+  it('keeps the section in place when a list above it loads later, until the user acts', async () => {
+    const scroll = vi.fn();
+    let resized: () => void = () => {};
+    const disconnect = vi.fn();
+    vi.stubGlobal('ResizeObserver', class { constructor(callback: () => void) { resized = callback; } observe() {} disconnect = disconnect; });
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scroll;
+    try {
+      render(<RouterProvider router={createMemoryRouter([{ path: '/x', element: <Page ready /> }], { initialEntries: ['/x#tax'] })} />);
+      expect(scroll).toHaveBeenCalledTimes(1);
+      resized();
+      expect(scroll).toHaveBeenCalledTimes(2);
+      expect(disconnect).not.toHaveBeenCalled();
+      await userEvent.keyboard('a');
+      expect(disconnect).toHaveBeenCalled();
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  });
 });
