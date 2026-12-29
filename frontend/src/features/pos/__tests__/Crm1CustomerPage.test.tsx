@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
 import { addDays, karachiToday } from '../../../lib/format';
@@ -8,9 +8,10 @@ import { renderWithAuth } from '../../../test/auth';
 import { apiError, stubApi, type RouteHandler } from '../../catalog-settings/__tests__/fetch-routes';
 import { NewComplaintPage } from '../feedback/NewComplaintPage';
 import { CustomerPage, periodOf } from '../pay/CustomerPage';
+import { CustomerDrawer } from '../pay/CustomersPage';
 import type { CustomerOrderRow, CustomerPageSummary } from '../types';
 import { renderCustomers } from './customer-routes';
-import { ALI, customerDetail, json } from './pos3-fixtures';
+import { ALI, CASH, customerDetail, json } from './pos3-fixtures';
 
 /* CRM-1, one customer's page (docs/engineering/crm-1-customer-page-contract.md 4, 5). */
 
@@ -131,6 +132,38 @@ describe('CRM-1: one customer\'s page', () => {
     expect(router.state.location.search).toBe('');
     await waitFor(() => expect(api.calls('GET', '/api/pos/customers').length).toBe(before + 1));
     expect(query(api, '/api/pos/customers')).toMatchObject({ search: 'Ali', who: 'NOT_SEEN_30', sort: 'orders' });
+  });
+
+  it('two clicks at once open the page once', async () => {
+    stubApi(routes());
+    renderCustomers({ role: 'MANAGER' });
+    const button = await screen.findByRole('button', { name: 'Ali Traders kholein' });
+    act(() => {
+      button.click();
+      button.click();
+    });
+    await screen.findByRole('region', { name: 'Customer' });
+    await userEvent.setup().click(screen.getByRole('button', { name: '← Customers' }));
+    expect(await screen.findByRole('table', { name: 'Customers' })).toBeInTheDocument();
+  });
+
+  it('the window over the Counter (Due orders) still edits and receives through the same record', async () => {
+    const onSaved = vi.fn();
+    const api = stubApi(routes({ [`PATCH ${BASE}`]: () => json({ ...ALI, name: 'Ali Sons' }), 'GET /api/pos/payment-methods': () => json([CASH]) }));
+    const user = userEvent.setup();
+    renderWithAuth(<CustomerDrawer customerId="cu1" onSaved={onSaved} onClose={() => undefined} onOpen={() => undefined} />, { role: 'MANAGER' });
+    const drawer = await screen.findByRole('dialog', { name: 'Customer' });
+    expect(await within(drawer).findByTestId('ledger-2')).toBeInTheDocument();
+    expect(within(drawer).getByTestId('customer-labels')).toHaveTextContent('Orders48');
+    await user.click(within(drawer).getByRole('button', { name: 'Edit' }));
+    const form = screen.getByRole('dialog', { name: 'Edit Ali Traders' });
+    await user.clear(within(form).getByLabelText(/^Name/));
+    await user.type(within(form).getByLabelText(/^Name/), 'Ali Sons');
+    await user.click(within(form).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    expect(api.calls('PATCH', BASE)[0]!.body).toEqual({ name: 'Ali Sons' });
+    await user.click(within(await screen.findByRole('dialog', { name: 'Customer' })).getByRole('button', { name: 'Receive payment' }));
+    expect(await screen.findByRole('dialog', { name: 'Receive payment · Ali Sons' })).toBeInTheDocument();
   });
 
   it('an unknown customer and a failed summary say so and can be tried again', async () => {

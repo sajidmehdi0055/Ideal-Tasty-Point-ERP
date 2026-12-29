@@ -18,7 +18,7 @@ async function readDishes(db: FiguresDb, branchId: string, customerId: string, p
     text: `SELECT x.menu_item_id, i.name, count(DISTINCT x.order_id)::int AS orders, sum(x.quantity)::int AS quantity
            FROM (SELECT l.menu_item_id, l.order_id, l.quantity - pos_line_cancelled_quantity(l.id) AS quantity
                  FROM pos_order o JOIN pos_order_line l ON l.order_id = o.id
-                 WHERE o.branch_id = $1 AND o.customer_id = $2 AND l.line_kind <> 'DEAL_PART' AND ${NOT_CANCELLED_WHOLE} ${orderDays('$3', '$4')}) x
+                 WHERE o.branch_id = $1 AND o.customer_id = $2 AND l.line_kind <> 'DEAL_PART' AND ${NOT_CANCELLED_WHOLE} AND ${orderDays('$3', '$4')}) x
            JOIN menu_item i ON i.id = x.menu_item_id
            WHERE x.quantity > 0 GROUP BY x.menu_item_id, i.name
            ORDER BY orders DESC, quantity DESC, lower(i.name), x.menu_item_id LIMIT ${TOP_DISHES}`,
@@ -51,18 +51,13 @@ export async function customerPageSummary(
   });
 }
 
-const KARACHI_DAY = (day: string) => new Date(`${day}T00:00:00+05:00`);
-const DAY_MS = 86_400_000;
-
 /** R-6: the rows, amounts and states of the Orders list (order-list-sql.ts), with what was ordered. */
 export async function customerOrders(pool: Pool, branchId: string, id: string, query: CustomerOrdersQuery): Promise<Page<CustomerOrderRow>> {
   return readFigures(pool, async db => {
     const known = (await db.query({ name: 'crm1-customer-exists', text: 'SELECT 1 FROM pos_customer WHERE id = $1 AND branch_id = $2', values: [id, branchId] })).rows;
     if (known.length === 0) throw customerNotFound();
     const rows = await readOrderList(db, branchId, null, {
-      customer_id: id, cursor: query.cursor,
-      ...(query.from === undefined || query.to === undefined ? {}
-        : { from: KARACHI_DAY(query.from).toISOString(), to: new Date(KARACHI_DAY(query.to).getTime() + DAY_MS).toISOString() }),
+      of_customer: { id, days: { from: query.from, to: query.to } }, cursor: query.cursor,
     }, false, query.limit + 1);
     const extra = new Map((await db.query<{ id: string; on_credit: boolean; refunded: string; items: CustomerOrderItem[] }>({
       name: 'crm1-order-extra',

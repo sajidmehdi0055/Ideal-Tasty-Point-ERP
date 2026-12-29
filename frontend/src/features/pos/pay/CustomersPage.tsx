@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   ActiveStatusBadge,
@@ -140,9 +140,11 @@ function CustomersScreen() {
   const allTicked = rows.length > 0 && ids.length === rows.length;
   const filtered = settled !== '' || Object.values(filters).some(Boolean);
 
-  /** Once per click: a button of the row stops the click before the row opens it a second time. */
-  async function open(id: string, event?: MouseEvent) {
-    event?.stopPropagation();
+  // One page per visit of the list, also for a second click before the page is there (else "back" needs two).
+  const opening = useRef(false);
+  async function open(id: string) {
+    if (opening.current) return;
+    opening.current = true;
     await navigate('/pos/customers', { replace: true, state: { list: { search, filters, sort } } });
     await navigate(customerPath(id), { state: { fromList: true } });
   }
@@ -208,7 +210,7 @@ function CustomersScreen() {
                 ) : null}
                 <th scope="row" className="px-3 py-2.5 text-left font-normal">
                   <span className="flex flex-wrap items-center gap-2">
-                    <button type="button" className="text-left font-semibold text-ink hover:underline" onClick={event => void open(row.id, event)}>
+                    <button type="button" className="text-left font-semibold text-ink hover:underline" onClick={() => void open(row.id)}>
                       {row.name}
                     </button>
                     {row.active ? null : <Badge>Band</Badge>}
@@ -231,7 +233,7 @@ function CustomersScreen() {
                   </>
                 ) : null}
                 <td className="px-3 py-2.5 text-right">
-                  <Button size="sm" variant="secondary" aria-label={`${row.name} kholein`} onClick={event => void open(row.id, event)}>
+                  <Button size="sm" variant="secondary" aria-label={`${row.name} kholein`} onClick={() => void open(row.id)}>
                     Kholein
                   </Button>
                 </td>

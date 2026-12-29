@@ -134,7 +134,10 @@ describe('AC-1: the period', () => {
 
   it('a period over years is allowed; half, turned round, impossible or unknown is 400', async () => {
     const { id } = await customer();
-    expect(await orders(id, 'from=2020-01-01&to=2026-12-31')).toEqual([]);
+    // The oldest and the newest day the schema takes (review M-1: a day worked out outside the database was a 500).
+    for (const wide of ['from=2020-01-01&to=2026-12-31', 'from=0001-01-01&to=2026-12-31', 'from=2026-01-01&to=9999-12-31']) {
+      expect([wide, await orders(id, wide), (await summary(id, wide)).orders.order_count]).toEqual([wide, [], 0]);
+    }
     for (const part of ['summary', 'orders']) {
       for (const bad of ['from=2026-12-01', 'to=2026-12-01', 'from=2026-12-02&to=2026-12-01', 'from=2026-02-30&to=2026-03-01', 'x=1']) {
         expect([part, bad, await status('Manager', page(id, part, bad))]).toEqual([part, bad, [400, 'VALIDATION_ERROR']]);
