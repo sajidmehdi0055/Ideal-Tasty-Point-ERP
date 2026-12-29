@@ -1,7 +1,7 @@
 -- Up Migration
 -- Mahir parity slice 10.2, opening balances (docs/engineering/mahir-10.2-opening-balances-contract.md; owner answers PKQ-192,
 -- 251, 252, 253). Additive: two nullable columns (acc_entry.cut_off_at, acc_account.money_kind), a wider line number, and
--- read functions owned by POS and Inventory. No existing row is written or changed. Three guards of 10.1 are re-created
+-- read functions owned by POS and Inventory. No existing row is written or changed. Three guards and the balance check of 10.1 are re-created
 -- from their text in 202612310500 with the marked additions; the down migration puts the old text back.
 
 -- 1. The moment up to which the lists of the other modules are inside the opening entry (10.1 contract 5.5).
@@ -208,6 +208,39 @@ BEGIN
   RETURN NEW;
 END $$;
 
+-- Balanced and mirror check of 10.1, unchanged in what it demands, but the whole entry is read by its last line only (and
+-- once by the entry's own trigger), not by every line: 5,000 lines were read 5,000 times. A line that is not the last one
+-- leaves it to the last, whose own trigger runs in the same way (deferred to commit, or at once after SET CONSTRAINTS
+-- IMMEDIATE). Line numbers are 1 … n without a gap whenever a check has passed, so any line added after it is the last.
+CREATE OR REPLACE FUNCTION acc_check_entry_balanced() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE v_entry uuid; v_reverses uuid; s record;
+BEGIN
+  IF TG_TABLE_NAME = 'acc_entry' THEN
+    v_entry := NEW.id;
+  ELSE
+    v_entry := NEW.entry_id;
+    IF EXISTS (SELECT 1 FROM acc_entry_line l WHERE l.entry_id = v_entry AND l.line_no > NEW.line_no) THEN
+      RETURN NULL;
+    END IF;
+  END IF;
+  SELECT count(*) AS n, COALESCE(max(line_no), 0) AS last_no, COALESCE(sum(debit), 0) AS debit, COALESCE(sum(credit), 0) AS credit INTO s
+  FROM acc_entry_line WHERE entry_id = v_entry;
+  IF s.n < 2 OR s.last_no <> s.n OR s.debit <> s.credit OR s.debit <= 0 THEN
+    RAISE EXCEPTION 'ENTRY_NOT_BALANCED: an entry has at least two lines numbered from 1 and both sides equal and above zero (lines %, debit %, credit %)',
+      s.n, s.debit, s.credit;
+  END IF;
+  SELECT reverses_entry_id INTO v_reverses FROM acc_entry WHERE id = v_entry;
+  IF v_reverses IS NOT NULL AND EXISTS (
+    SELECT 1 FROM (SELECT * FROM acc_entry_line WHERE entry_id = v_entry) r
+    FULL JOIN (SELECT * FROM acc_entry_line WHERE entry_id = v_reverses) o USING (line_no)
+    WHERE r.id IS NULL OR o.id IS NULL OR r.account_id <> o.account_id OR r.debit <> o.credit OR r.credit <> o.debit
+       OR r.customer_id IS DISTINCT FROM o.customer_id OR r.supplier_id IS DISTINCT FROM o.supplier_id
+       OR r.rider_id IS DISTINCT FROM o.rider_id OR r.staff_id IS DISTINCT FROM o.staff_id) THEN
+    RAISE EXCEPTION 'REVERSAL_NOT_MIRROR: a reversal has the lines of its entry with the sides exchanged';
+  END IF;
+  RETURN NULL;
+END $$;
+
 -- 6. POS read contract (POS-owned, SELECT only). The last business day dated before p_start: still open → open_day_date is
 --    set; closed_at = the moment the figures below stand at (NULL: no business day before p_start).
 CREATE FUNCTION pos_accounts_last_close_read(p_branch_id text, p_start date)
@@ -216,20 +249,20 @@ RETURNS TABLE (closed_at timestamptz, open_day_date date) LANGUAGE sql STABLE AS
   FROM pos_business_day d WHERE d.branch_id = p_branch_id AND d.business_date < p_start
 $$;
 
--- What the counter side holds at that close: COUNTER_CASH = the last shift's counted cash of every counter; CUSTOMER > 0 he
+-- What the counter side holds at that close: COUNTER_CASH = the last shift's counted cash of every counter, with the time of that count; CUSTOMER > 0 he
 -- owes, < 0 his advance; RIDER_CASH and RIDER_DEBT as the day report's R4_riders. An old balance typed for a customer
--- (OPENING) counts when it was written up to p_known, also after the close. Only amounts other than 0.
+-- (OPENING) counts when it was written up to p_known, also after the close. Only amounts other than 0, and every counted counter.
 CREATE FUNCTION pos_accounts_opening_read(p_branch_id text, p_start date, p_known timestamptz)
-RETURNS TABLE (part text, party_id uuid, party_name text, amount numeric) LANGUAGE sql STABLE AS $$
+RETURNS TABLE (part text, party_id uuid, party_name text, amount numeric, counted_at timestamptz) LANGUAGE sql STABLE AS $$
   WITH t AS (SELECT COALESCE(c.closed_at, '-infinity'::timestamptz) AS at FROM pos_accounts_last_close_read(p_branch_id, p_start) c),
   parts AS (
-    SELECT 'COUNTER_CASH'::text AS part, NULL::uuid AS party_id, NULL::text AS party_name, sum(s.counted_cash) AS amount
-    FROM (SELECT DISTINCT ON (s.pos_counter_id) s.counted_cash
-          FROM pos_shift s JOIN pos_business_day d ON d.id = s.business_day_id
+    SELECT 'COUNTER_CASH'::text AS part, s.pos_counter_id AS party_id, s.name AS party_name, s.counted_cash AS amount, s.closed_at AS counted_at
+    FROM (SELECT DISTINCT ON (s.pos_counter_id) s.pos_counter_id, c.name, s.counted_cash, s.closed_at
+          FROM pos_shift s JOIN pos_business_day d ON d.id = s.business_day_id JOIN pos_counter c ON c.id = s.pos_counter_id
           WHERE s.branch_id = p_branch_id AND d.business_date < p_start AND s.status = 'CLOSED'
           ORDER BY s.pos_counter_id, s.opened_at DESC, s.id DESC) s
     UNION ALL
-    SELECT 'CUSTOMER', c.id, c.name, sum(l.amount)
+    SELECT 'CUSTOMER', c.id, c.name, sum(l.amount), NULL
     FROM t JOIN pos_customer_ledger l ON l.branch_id = p_branch_id AND (l.created_at <= t.at OR (l.kind = 'OPENING' AND l.created_at <= p_known))
     JOIN pos_customer c ON c.id = l.customer_id
     GROUP BY c.id, c.name
@@ -241,14 +274,14 @@ RETURNS TABLE (part text, party_id uuid, party_name text, amount numeric) LANGUA
       + (SELECT COALESCE(sum(s.change_amount), 0) FROM pos_rider_slip s
          WHERE s.rider_id = r.id AND s.change_amount > 0 AND s.handed_at <= t.at AND (s.change_returned_at IS NULL OR s.change_returned_at > t.at)
            AND NOT EXISTS (SELECT 1 FROM pos_rider_writeoff_line wl JOIN pos_rider_writeoff w ON w.id = wl.writeoff_id
-                           WHERE wl.slip_id = s.id AND w.created_at <= t.at))
+                           WHERE wl.slip_id = s.id AND w.created_at <= t.at)), NULL
     FROM t JOIN pos_rider r ON r.branch_id = p_branch_id
     UNION ALL
     SELECT 'RIDER_DEBT', r.id, r.name,
       (SELECT COALESCE(sum(w.orders_total + w.change_total), 0) FROM pos_rider_writeoff w WHERE w.rider_id = r.id AND w.created_at <= t.at)
-      - (SELECT COALESCE(sum(p.amount), 0) FROM pos_rider_debt_payment p WHERE p.rider_id = r.id AND p.created_at <= t.at)
+      - (SELECT COALESCE(sum(p.amount), 0) FROM pos_rider_debt_payment p WHERE p.rider_id = r.id AND p.created_at <= t.at), NULL
     FROM t JOIN pos_rider r ON r.branch_id = p_branch_id)
-  SELECT p.part, p.party_id, p.party_name, p.amount::numeric(18,2) FROM parts p WHERE p.amount <> 0
+  SELECT p.part, p.party_id, p.party_name, p.amount::numeric(18,2), p.counted_at FROM parts p WHERE p.amount <> 0 OR p.part = 'COUNTER_CASH'
 $$;
 
 -- 7. Inventory read contract (Inventory-owned, SELECT only). Supplier balances of supplier_ledger_line (a cheque counts when
@@ -268,51 +301,83 @@ RETURNS TABLE (supplier_id uuid, supplier_name text, amount numeric) LANGUAGE sq
   GROUP BY x.supplier_id, sm.name HAVING sum(x.amount) <> 0
 $$;
 
--- Stock at the beginning of p_start, one row per item and place (location_id NULL: on the way between places), with the
--- rate and rounding of the Stock value report (6.1 D-1 to D-5). Added to it, when written up to p_known: goods received
--- on a receipt dated before p_start, and the differences of a count made for a day before p_start (4.7). unit_cost NULL =
--- no rate; value NULL = no rate or a minus quantity: both are listed by the caller, never taken as 0.
+-- Stock at the beginning of p_start (T), one row per item and place (location_id NULL: on the way between places). What was
+-- written before T: quantity and rate exactly as the Stock value report of the day before (6.1 D-1 to D-5; unit_cost = that
+-- rate). Added to it, when written from T up to p_known: goods on a receipt dated before p_start at their own landed cost,
+-- goods returned to the supplier on such a day at their own cost, and the differences of a count made for a day before
+-- p_start (4.7) at the rate of T. An average written after T is never used: it holds purchases and usage of the start month.
+-- No rate at T: the unit cost of the item's late receipts (cost_source RECEIPT), as the receipt costing does (4.1 D-2).
+-- A quantity below zero at T was taken out of goods whose receipt came late: what is left is valued at their cost.
+-- value NULL = no rate, or a minus quantity: both are listed by the caller, never taken as 0.
 CREATE FUNCTION inventory_accounts_stock_read(p_branch_id text, p_start date, p_known timestamptz)
 RETURNS TABLE (item_id uuid, item_code text, item_name text, location_id uuid, location_name text, quantity numeric, unit_cost numeric, cost_source text,
   value numeric) LANGUAGE sql STABLE AS $$
   WITH t AS (SELECT p_start::timestamp AT TIME ZONE 'Asia/Karachi' AS at),
-  late_receipt AS (
-    SELECT gl.id AS goods_receipt_line_id, gl.stock_movement_id
+  late AS (
+    SELECT sm.id, 'RECEIPT' AS part, COALESCE(h.line_value, round(gl.pack_quantity * gl.rate, 6)) AS cost
     FROM t JOIN stock_movement sm ON sm.created_at >= t.at AND sm.created_at <= p_known AND sm.movement_type = 'RECEIPT'
     JOIN goods_receipt_line gl ON gl.stock_movement_id = sm.id JOIN goods_receipt gr ON gr.id = gl.goods_receipt_id
+    LEFT JOIN item_cost_history h ON h.goods_receipt_line_id = gl.id
     WHERE gr.receipt_date < p_start
-  ), late AS (
-    SELECT stock_movement_id FROM late_receipt
     UNION ALL
-    SELECT r.adjustment_movement_id FROM t JOIN stock_count_result r ON r.created_at >= t.at AND r.created_at <= p_known
+    SELECT sm.id, 'RETURN', -rl.cost_value
+    FROM t JOIN stock_movement sm ON sm.created_at >= t.at AND sm.created_at <= p_known AND sm.movement_type = 'PURCHASE_RETURN'
+    JOIN purchase_return_line rl ON rl.stock_movement_id = sm.id JOIN purchase_return r ON r.id = rl.purchase_return_id
+    WHERE r.return_date < p_start
+    UNION ALL
+    SELECT r.adjustment_movement_id, 'COUNT', NULL
+    FROM t JOIN stock_count_result r ON r.created_at >= t.at AND r.created_at <= p_known
     JOIN stock_count_line cl ON cl.id = r.stock_count_line_id JOIN stock_count c ON c.id = cl.stock_count_id
     WHERE c.business_date < p_start AND r.adjustment_movement_id IS NOT NULL
   ), items AS (
     SELECT im.id, im.item_code, im.item_name, im.default_price,
-           (SELECT h.avg_after FROM item_cost_history h WHERE h.branch_id = im.branch_id AND h.item_id = im.id
-              AND (h.created_at < t.at OR (h.created_at <= p_known AND h.goods_receipt_line_id IN (SELECT goods_receipt_line_id FROM late_receipt)))
+           (SELECT h.avg_after FROM item_cost_history h WHERE h.branch_id = im.branch_id AND h.item_id = im.id AND h.created_at < t.at
             ORDER BY h.created_at DESC, h.id DESC LIMIT 1) AS avg_cost
     FROM t CROSS JOIN item_master im WHERE im.branch_id = p_branch_id
   ), places AS (
-    SELECT sm.item_id, sm.location_id, sum(sm.quantity_delta) AS quantity
-    FROM t CROSS JOIN stock_movement sm
-    WHERE sm.item_id IN (SELECT id FROM items)
-      AND (sm.created_at < t.at OR (sm.created_at <= p_known AND sm.id IN (SELECT stock_movement_id FROM late)))
+    SELECT sm.item_id, sm.location_id, sum(sm.quantity_delta) AS quantity,
+           COALESCE(sum(sm.quantity_delta) FILTER (WHERE sm.created_at < t.at), 0) AS at_start,
+           COALESCE(sum(sm.quantity_delta) FILTER (WHERE sm.created_at >= t.at AND l.part = 'COUNT'), 0) AS counted,
+           COALESCE(sum(sm.quantity_delta) FILTER (WHERE sm.created_at >= t.at AND l.part = 'RECEIPT'), 0) AS received,
+           COALESCE(sum(l.cost) FILTER (WHERE sm.created_at >= t.at AND l.part = 'RECEIPT'), 0) AS received_cost,
+           COALESCE(sum(l.cost) FILTER (WHERE sm.created_at >= t.at AND l.part = 'RETURN'), 0) AS returned_cost
+    FROM t CROSS JOIN stock_movement sm LEFT JOIN late l ON l.id = sm.id
+    WHERE sm.item_id IN (SELECT id FROM items) AND (sm.created_at < t.at OR l.id IS NOT NULL)
     GROUP BY sm.item_id, sm.location_id
     UNION ALL
-    SELECT tl.item_id, NULL, sum(tl.sent_quantity)
+    SELECT tl.item_id, NULL, sum(tl.sent_quantity), sum(tl.sent_quantity), 0, 0, 0, 0
     FROM t CROSS JOIN stock_transfer tr JOIN stock_transfer_line tl ON tl.stock_transfer_id = tr.id
     WHERE tl.item_id IN (SELECT id FROM items) AND tr.created_at < t.at AND (tr.status = 'SENT' OR tr.updated_at >= t.at)
     GROUP BY tl.item_id, tr.from_location_id, tr.to_location_id
+  ), rated AS (
+    SELECT p.*, i.item_code, i.item_name,
+           COALESCE(i.avg_cost, i.default_price, sum(p.received_cost) OVER (PARTITION BY p.item_id) / NULLIF(sum(p.received) OVER (PARTITION BY p.item_id), 0)) AS rate,
+           CASE WHEN i.avg_cost IS NOT NULL THEN 'AVERAGE' WHEN i.default_price IS NOT NULL THEN 'DEFAULT'
+                WHEN sum(p.received) OVER (PARTITION BY p.item_id) > 0 THEN 'RECEIPT' END AS source
+    FROM places p JOIN items i ON i.id = p.item_id
+  ), valued AS (
+    -- parts = every part at its own cost; mixed = one rate for all that was there. The mixed one stands in when the start
+    -- quantity was below zero, or when a count difference at the rate of T would take away more than the stock is worth.
+    SELECT r.*, (r.at_start + r.counted) * r.rate + r.received_cost + r.returned_cost AS parts,
+           r.quantity * (greatest(r.at_start, 0) * r.rate + r.received_cost) / NULLIF(greatest(r.at_start, 0) + r.received, 0) AS mixed
+    FROM rated r
   )
-  SELECT i.id, i.item_code, i.item_name, p.location_id, l.name, p.quantity, COALESCE(i.avg_cost, i.default_price),
-         CASE WHEN i.avg_cost IS NOT NULL THEN 'AVERAGE' WHEN i.default_price IS NOT NULL THEN 'DEFAULT' END,
-         CASE WHEN p.quantity > 0 THEN round(p.quantity * COALESCE(i.avg_cost, i.default_price), 2) END
-  FROM places p JOIN items i ON i.id = p.item_id LEFT JOIN stock_location l ON l.id = p.location_id
-  WHERE p.quantity <> 0
+  SELECT v.item_id, v.item_code, v.item_name, v.location_id, l.name, v.quantity, round(v.rate, 6), v.source,
+         CASE WHEN v.quantity > 0 THEN round(CASE WHEN v.at_start < 0 OR v.parts < 0 THEN COALESCE(v.mixed, v.parts) ELSE v.parts END, 2) END
+  FROM valued v LEFT JOIN stock_location l ON l.id = v.location_id
+  WHERE v.quantity <> 0
 $$;
 
--- Fixed search_path (a TEMP table never stands in for a real one) and no EXECUTE for PUBLIC.
+-- 8. Fixed search_path: a TEMP table of the caller never stands in for a real one. Also every function of 10.1 that the
+--    guards rely on (acc_write_audit and acc_create_months are pinned since 10.1). The new functions: no EXECUTE for PUBLIC.
+DO $$ DECLARE f text;
+BEGIN
+  FOREACH f IN ARRAY ARRAY['acc_reject_mutation()', 'acc_actor_role(uuid, text)', 'acc_needs_decision(text)', 'acc_today()', 'acc_lock(text)',
+    'acc_guard_account()', 'acc_guard_year()', 'acc_guard_month()', 'acc_hold_open_month(text, date)', 'acc_guard_entry()', 'acc_guard_doc_counter()',
+    'acc_guard_entry_line()', 'acc_check_entry_balanced()', 'acc_guard_entry_decision()', 'acc_guard_entry_file()'] LOOP
+    EXECUTE format('ALTER FUNCTION %s SET search_path = %I, pg_temp', f, current_schema());
+  END LOOP;
+END $$;
 DO $$ DECLARE f text;
 BEGIN
   FOREACH f IN ARRAY ARRAY['acc_writers_settled()', 'pos_accounts_last_close_read(text, date)', 'pos_accounts_opening_read(text, date, timestamptz)',
@@ -455,6 +520,40 @@ BEGIN
     RAISE EXCEPTION 'PARTY_NOT_FOUND: the staff member must be a user of the branch';
   END IF;
   RETURN NEW;
+END $$;
+CREATE OR REPLACE FUNCTION acc_check_entry_balanced() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE v_entry uuid; v_reverses uuid; s record;
+BEGIN
+  IF TG_TABLE_NAME = 'acc_entry' THEN
+    v_entry := NEW.id;
+  ELSE
+    v_entry := NEW.entry_id;
+  END IF;
+  SELECT count(*) AS n, COALESCE(max(line_no), 0) AS last_no, COALESCE(sum(debit), 0) AS debit, COALESCE(sum(credit), 0) AS credit INTO s
+  FROM acc_entry_line WHERE entry_id = v_entry;
+  IF s.n < 2 OR s.last_no <> s.n OR s.debit <> s.credit OR s.debit <= 0 THEN
+    RAISE EXCEPTION 'ENTRY_NOT_BALANCED: an entry has at least two lines numbered from 1 and both sides equal and above zero (lines %, debit %, credit %)',
+      s.n, s.debit, s.credit;
+  END IF;
+  SELECT reverses_entry_id INTO v_reverses FROM acc_entry WHERE id = v_entry;
+  IF v_reverses IS NOT NULL AND EXISTS (
+    SELECT 1 FROM (SELECT * FROM acc_entry_line WHERE entry_id = v_entry) r
+    FULL JOIN (SELECT * FROM acc_entry_line WHERE entry_id = v_reverses) o USING (line_no)
+    WHERE r.id IS NULL OR o.id IS NULL OR r.account_id <> o.account_id OR r.debit <> o.credit OR r.credit <> o.debit
+       OR r.customer_id IS DISTINCT FROM o.customer_id OR r.supplier_id IS DISTINCT FROM o.supplier_id
+       OR r.rider_id IS DISTINCT FROM o.rider_id OR r.staff_id IS DISTINCT FROM o.staff_id) THEN
+    RAISE EXCEPTION 'REVERSAL_NOT_MIRROR: a reversal has the lines of its entry with the sides exchanged';
+  END IF;
+  RETURN NULL;
+END $$;
+-- Re-created above without a fixed search_path; the others of 10.1 get their old setting back.
+DO $$ DECLARE f text;
+BEGIN
+  FOREACH f IN ARRAY ARRAY['acc_reject_mutation()', 'acc_actor_role(uuid, text)', 'acc_needs_decision(text)', 'acc_today()', 'acc_lock(text)',
+    'acc_guard_account()', 'acc_guard_year()', 'acc_hold_open_month(text, date)', 'acc_guard_doc_counter()', 'acc_guard_entry_decision()',
+    'acc_guard_entry_file()'] LOOP
+    EXECUTE format('ALTER FUNCTION %s RESET search_path', f);
+  END LOOP;
 END $$;
 DROP FUNCTION acc_writers_settled();
 ALTER TABLE acc_entry_line DROP CONSTRAINT acc_entry_line_line_no_check;

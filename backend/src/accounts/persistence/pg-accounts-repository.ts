@@ -21,9 +21,9 @@ import {
 } from '../domain/ledger.js';
 import {
   checkTypedLines, openingAccountNotTyped, openingLines, openingNarration, type OpeningBalances, type OpeningBlocker, type OpeningInput, type OpeningPreview,
-  typedAccounts,
+  typedAccounts, withSaved,
 } from '../domain/opening.js';
-import { cutOffIsValid, newCutOff, openingBlockers, openingEntry, openingFiguresOf, openingPlace, type OpeningPlace } from './opening-sql.js';
+import { answeredZero, cutOffIsValid, newCutOff, openingBlockers, openingEntry, openingFiguresOf, openingPlace, type OpeningPlace } from './opening-sql.js';
 import { accountRows, entryDetail, entryFiles, entryRows, ledgerOf, trialBalanceOf, yearRows, yearsData } from './ledger-sql.js';
 
 /**
@@ -395,9 +395,12 @@ export class PgAccountsRepository implements AccountsRepository {
       const place = await openingPlace(client, auth.branchId);
       if (place.start_date === null) throw noYear();
       const cutOffAt = place.fixed_cut_off_at ?? await newCutOff(client);
+      const saved = place.live && await openingEntry(client, auth.branchId, place.live.id);
+      const accounts = typedAccounts(chart);
       return {
         ...await openingFiguresOf(client, auth.branchId, place.start_date, cutOffAt, chart),
-        typed_accounts: typedAccounts(chart), replaces_entry_id: place.live?.id ?? null, blocked_by: openingBlockers(place), open_day_date: place.open_day_date,
+        typed_accounts: saved ? withSaved(accounts, saved, await answeredZero(client, auth.branchId, saved.id)) : accounts,
+        replaces_entry_id: place.live?.id ?? null, saved_entry: saved, blocked_by: openingBlockers(place), open_day_date: place.open_day_date,
       };
     });
   }

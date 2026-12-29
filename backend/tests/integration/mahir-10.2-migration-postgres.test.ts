@@ -18,6 +18,9 @@ const MIGRATION = '202612310710_accounts_opening_balances';
 const ALL = readdirSync(resolve('migrations')).filter(name => name.endsWith('.sql')).sort();
 const EARLIER = ALL.filter(name => name < MIGRATION);
 const FUNCTIONS = ['acc_writers_settled', 'inventory_accounts_stock_read', 'inventory_accounts_supplier_read', 'pos_accounts_last_close_read', 'pos_accounts_opening_read'];
+/** Functions of 10.1 whose text or search_path this migration changes. */
+const PINNED = ['acc_actor_role', 'acc_check_entry_balanced', 'acc_guard_account', 'acc_guard_doc_counter', 'acc_guard_entry', 'acc_guard_entry_decision',
+  'acc_guard_entry_file', 'acc_guard_entry_line', 'acc_guard_month', 'acc_guard_year', 'acc_hold_open_month', 'acc_lock', 'acc_needs_decision', 'acc_reject_mutation', 'acc_today'];
 const HASH = 'a'.repeat(64);
 
 describe('upgrade to opening balances, re-run, grants and Down (real PostgreSQL)', () => {
@@ -89,9 +92,12 @@ describe('upgrade to opening balances, re-run, grants and Down (real PostgreSQL)
     expect(Number((await admin.query('SELECT count(*) AS n FROM acc_entry WHERE cut_off_at IS NOT NULL')).rows[0].n)).toBe(0);
     expect(Number((await admin.query('SELECT count(*) AS n FROM acc_account WHERE money_kind IS NOT NULL')).rows[0].n)).toBe(0);
     const named = (lines: string[]) => lines.map(l => l.split(/\s/).slice(0, 3).join(' ')).sort();
-    expect(named(before.schema.filter(l => !after.schema.includes(l)))).toEqual(['f acc_guard_entry CREATE', 'f acc_guard_entry_line CREATE', 'f acc_guard_month CREATE',
-      'k acc_entry_line acc_entry_line_line_no_check']);
-    expect(named(after.schema.filter(l => !before.schema.includes(l))).filter(l => l.startsWith('f ') && !l.includes('acc_guard_'))).toEqual(FUNCTIONS.map(name => `f ${name} CREATE`));
+    expect(named(before.schema.filter(l => !after.schema.includes(l)))).toEqual([...PINNED.map(name => `f ${name} CREATE`), 'k acc_entry_line acc_entry_line_line_no_check']);
+    expect(named(after.schema.filter(l => !before.schema.includes(l))).filter(l => l.startsWith('f '))).toEqual([...PINNED, ...FUNCTIONS].sort().map(name => `f ${name} CREATE`));
+    // Every function of Accounts has a fixed search_path, also those of 10.1.
+    const loose = (await admin.query(`SELECT proname FROM pg_proc WHERE pronamespace = $1::regnamespace AND (proname LIKE 'acc\\_%' OR proname = ANY ($2))
+      AND proconfig IS DISTINCT FROM ARRAY[$3::text]`, [schema, FUNCTIONS, `search_path=${schema}, pg_temp`])).rows;
+    expect(loose).toEqual([]);
     await runAuthoritativeMigrateDown(connectionString, schema);
     expect({ schema: await definition(), data: await data() }).toEqual(before);
     await runAuthoritativeMigrate(connectionString, schema, '1');

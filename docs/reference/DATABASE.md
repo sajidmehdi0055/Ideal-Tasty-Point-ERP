@@ -12221,7 +12221,7 @@ Bodies are in the migration files.
 | `platform_guard_push_subscription_update` |  | `trigger` | plpgsql |
 | `platform_reject_history_mutation` |  | `trigger` | plpgsql |
 | `pos_accounts_last_close_read` | `p_branch_id text, p_start date` | `TABLE(closed_at timestamp with time zone, open_day_date date)` | sql |
-| `pos_accounts_opening_read` | `p_branch_id text, p_start date, p_known timestamp with time zone` | `TABLE(part text, party_id uuid, party_name text, amount numeric)` | sql |
+| `pos_accounts_opening_read` | `p_branch_id text, p_start date, p_known timestamp with time zone` | `TABLE(part text, party_id uuid, party_name text, amount numeric, counted_at timestamp with time zone)` | sql |
 | `pos_approval_basis` | `p_kind text, p_order_id uuid, p_customer_id uuid` | `text` | sql |
 | `pos_bill_tax` | `p_base numeric, p_mode text, p_rate numeric` | `numeric` | sql |
 | `pos_block_department_off_with_station_users` |  | `trigger` | plpgsql |

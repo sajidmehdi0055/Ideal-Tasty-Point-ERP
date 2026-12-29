@@ -32,7 +32,7 @@ const none: RawFigures = { pos: [], suppliers: [], stock: [] };
 const stock = (extra: Partial<RawFigures['stock'][number]> = {}): RawFigures['stock'][number] => ({
   item_id: uuid(900), item_code: 'I-1', item_name: 'Aata', location_id: uuid(950), location_name: 'Store', quantity: '10.000000', unit_cost: '5.000000', cost_source: 'AVERAGE',
   value: '50.00', ...extra });
-const person = (part: 'CUSTOMER' | 'RIDER_CASH' | 'RIDER_DEBT', n: number, amount: string) => ({ part, party_id: uuid(n), party_name: `Naam ${n}`, amount });
+const person = (part: 'CUSTOMER' | 'RIDER_CASH' | 'RIDER_DEBT', n: number, amount: string) => ({ part, party_id: uuid(n), party_name: `Naam ${n}`, amount, counted_at: null });
 const zeroMoney = ['1020', '1110', '1120'].map(code => ({ account_id: id(code), debit: '0' }));
 const figures = (raw: Partial<RawFigures>) => openingFigures(START, CUT, { ...none, ...raw }, chart);
 const linesOf = (raw: Partial<RawFigures>, typed: { account_id: string; debit?: string; credit?: string }[] = zeroMoney) =>
@@ -42,7 +42,7 @@ const thrown = (work: () => unknown) => { try { work(); } catch (error) { return
 describe('the opening entry (2, 11 point 1)', () => {
   it('the example of the design: 3,370,000 on both sides, capital 2,900,000 as the last line', () => {
     const lines = openingLines(figures({
-      pos: [{ part: 'COUNTER_CASH', party_id: null, party_name: null, amount: '45000.00' }, person('CUSTOMER', 801, '130000.00')],
+      pos: [...[['Counter 2', '5000.00'], ['Counter 1', '40000.00']].map(([name, amount], n) => ({ part: 'COUNTER_CASH' as const, party_id: uuid(700 + n), party_name: name!, amount: amount!, counted_at: new Date(CUT) })), person('CUSTOMER', 801, '130000.00')],
       suppliers: [{ supplier_id: uuid(802), supplier_name: 'Supplier A', amount: '470000.00' }], stock: [stock({ value: '540000.00' })],
     }), [{ account_id: id('1020'), debit: '150000' }, { account_id: id('1110'), debit: '620000' }, { account_id: id('1120'), debit: '85000' }, { account_id: id('1510'), debit: '1800000' }], chart);
     expect(lines.map(l => [codeOf(l.account_id), l.debit, l.credit])).toEqual([
@@ -63,6 +63,13 @@ describe('the opening entry (2, 11 point 1)', () => {
       ['1210', '100.00', '40.50', 2], ['1220', '7.00', '0.00', 1], ['1310', '0.00', '0.00', 0], ['2010', '30.00', '500.00', 2]]);
     // Rider rows only when not 0.
     expect(figures({}).software_rows.map(r => r.account.code)).toEqual(['1010', '1210', '1310', '2010']);
+  });
+
+  it('counter cash: one part per counter with the time of its count, one line in the entry', () => {
+    const raw = { pos: [{ part: 'COUNTER_CASH' as const, party_id: uuid(701), party_name: 'Counter 1', amount: '40.00', counted_at: new Date(CUT) }, person('CUSTOMER', 801, '1.00')] };
+    expect(figures(raw).software_rows.slice(0, 2).map(r => r.parts)).toEqual([[{ id: uuid(701), name: 'Counter 1', debit: '40.00', credit: '0.00', counted_at: CUT }],
+      [{ id: uuid(801), name: 'Naam 801', debit: '1.00', credit: '0.00', counted_at: null }]]);
+    expect(linesOf(raw)[0]).toEqual(['1010', '40.00', '0.00', null]);
   });
 
   it('equal sides need no capital line; nothing at all is OPENING_EMPTY; more than 5,000 lines is refused', () => {

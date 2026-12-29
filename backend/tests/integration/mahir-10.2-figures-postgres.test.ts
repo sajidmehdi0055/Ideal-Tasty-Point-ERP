@@ -1,7 +1,7 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { addDays } from '../../src/pos/domain/sales-report.js';
 import { uniq } from './helpers/pos2-harness.js';
-import { key } from './helpers/pos3-fixtures.js';
+import { ITEM, key } from './helpers/pos3-fixtures.js';
 import { salesDays, type Json } from './helpers/sales-days.js';
 
 /**
@@ -43,6 +43,9 @@ describe('POS figures = the report of the last closed day', () => {
     expect(from).toMatchObject({ start_date: start, blocked_by: [], open_day_date: null });
     expect(number(row(from, '1010').debit)).toBe(counted.reduce((sum: number, x: Json) => sum + number(x.counted_cash), 0));
     expect(number(row(from, '1010').debit)).toBeGreaterThan(0);
+    expect(row(from, '1010').parts.map((p: Json) => [p.name, p.debit]).sort()).toEqual(counted.map((x: Json) => [x.counter_name, x.counted_cash]).sort());
+    const times = (await h.admin.query(`SELECT closed_at FROM pos_shift WHERE status = 'CLOSED'`)).rows.map(x => (x.closed_at as Date).toISOString());
+    expect(row(from, '1010').parts.every((p: Json) => times.includes(p.counted_at))).toBe(true);
 
     expect([row(from, '1210').debit, row(from, '1210').credit]).toEqual([last.outstanding.credit.outstanding, last.outstanding.credit.advance]);
     expect(parts(from, '1210')).toEqual({ [customer]: '1200.00' });
@@ -86,6 +89,32 @@ describe('POS figures = the report of the last closed day', () => {
     await asOwner('UPDATE pos_business_day SET business_date = $2::date WHERE id = $1', [s.days[2], start]);
     await asOwner('UPDATE pos_business_day SET business_date = $2::date - 1 WHERE id = $1', [s.days[1], start]);
     expect((await preview()).blocked_by).toEqual([]);
+  });
+
+  it('change given to a rider and written off before the close is his debt, no longer cash with him', async () => {
+    // Day 3 becomes the last day before the start day: a rider with an order out, whose change is written off.
+    await asOwner('UPDATE pos_business_day SET business_date = business_date - 1 WHERE id = ANY ($1)', [s.days.slice(0, 2)]);
+    await asOwner('UPDATE pos_business_day SET business_date = $2::date - 1 WHERE id = $1', [s.days[2], start]);
+    const rider = (await save('/api/pos/riders', { name: uniq('Rider Teen'), phone: '0300 1112229' }, 'Manager')).id as string;
+    const area = await h.deliveryAreaFixture('0');
+    const order = await f.send('Cashier', { ...f.delivery([ITEM(f.m().mango.size, 1, '300.00')], '300.00'), ...area.fields });
+    const slip = (await save(`/api/pos/riders/${rider}/handovers`, { order_ids: [order.id], change_amount: '150', confirm_not_ready: true }, 'Cashier')).slip;
+    await save(`/api/pos/riders/${rider}/writeoffs`, { handover_ids: [], change_slip_ids: [slip.id], reason: 'Gum ho gaya', expected_total: '150', before_due_confirmed: true }, 'Manager');
+    for (const { id, total } of (await h.admin.query(`SELECT o.id, round(sum(l.line_total) * 1.16, 2)::text AS total FROM pos_order o JOIN pos_order_line l ON l.order_id = o.id
+      WHERE o.business_day_id = $1 AND o.order_type = 'TAKEAWAY' AND NOT EXISTS (SELECT 1 FROM pos_bill b WHERE b.order_id = o.id) GROUP BY o.id`, [s.days[2]])).rows) {
+      expect((await f.payLater('Cashier', id, f.payment(total, [f.cash(total)]))).statusCode).toBe(201);
+    }
+    for (const { id } of (await h.admin.query(`SELECT id FROM pos_order WHERE business_day_id = $1 AND kitchen_status <> 'DONE'`, [s.days[2]])).rows) {
+      await h.ok('Owner', 'POST', `/api/pos/orders/${id}/done`, { confirm_not_ready: true }, 200);
+    }
+    await f.closeOwnShift('Cashier');
+    const asked = await h.call('Manager', 'POST', `/api/pos/days/${s.days[2]}/close`, {});
+    if (asked.statusCode !== 200) await h.ok('Manager', 'POST', `/api/pos/days/${s.days[2]}/close`, { riders_out_confirm: asked.json().blockers.riders_out.confirm }, 200);
+    const mine = (await get(`/api/pos/reports/day?day_id=${s.days[2]}`)).outstanding.riders.find((r: Json) => r.rider_id === rider);
+    expect(mine).toMatchObject({ change_out: '0.00', debt: '150.00' });
+    const from = await preview();
+    expect(Number(mine.total)).toBeGreaterThanOrEqual(300);
+    expect([parts(from, '1140')[rider], parts(from, '1220')[rider]]).toEqual([mine.total, '150.00']);
   });
 });
 
@@ -139,10 +168,85 @@ describe('suppliers and stock', () => {
     const oil = await product();
     await writtenAt(await receive(someone, eve, [oil.line('10', '100')]), `${eve}T12:00:00+05:00`);
     expect(await stock()).toBe(before + 100_000);
-    await receive(someone, eve, [oil.line('10', '200')]); // written today: 20 at 150
+    await receive(someone, eve, [oil.line('10', '200')]); // written today: 10 at 100 and 10 at 200
     expect(await stock()).toBe(before + 300_000);
     await receive(someone, start, [oil.line('10', '900')]);
     expect(await stock()).toBe(before + 300_000);
+  });
+
+  describe('a receipt written late comes in at its own cost, whatever the start month did to the average (3)', () => {
+    /** What this item adds to the stock figure, in rupees. */
+    let base = 0;
+    const adds = async () => (await stock() - base) / 100;
+    const moved = (id: string, quantity: string, at: string) => asOwner(`INSERT INTO stock_movement (id, item_id, location_id, movement_type, quantity_delta, reason, created_at)
+      VALUES (gen_random_uuid(), $1, $2, 'ADJUSTMENT', $3, 'Istemal', $4)`, [id, store, quantity, at]);
+    /** A count made for the evening before and written now. */
+    const counted = async (id: string, quantity: string) => {
+      const count = await save('/api/inventory/counts', { location_id: store, item_ids: [id] });
+      await h.ok('Owner', 'PUT', `/api/inventory/counts/${count.id}/entries`, { entries: [{ line_id: count.lines[0].id, counted_quantity: quantity }] });
+      await h.ok('Owner', 'POST', `/api/inventory/counts/${count.id}/submit`, {}, 200);
+      const reason = (await get('/api/inventory/counts/reasons')).find((r: Json) => r.name === 'Pata nahi chala').id;
+      await h.ok('Manager', 'POST', `/api/inventory/counts/${count.id}/finalise`, { round: 1, reasons: [{ line_id: count.lines[0].id, reason_id: reason }] }, 200);
+      await asOwner('UPDATE stock_count SET business_date = $2::date WHERE id = $1', [count.id, eve]);
+    };
+    beforeEach(async () => { base = await stock(); });
+
+    it('a purchase of the start month before it: 10 at 100 and late 1 at 100 = 1,100', async () => {
+      const [someone, ghee] = [await supplier(), await product()];
+      await writtenAt(await receive(someone, eve, [ghee.line('10', '100')]), `${eve}T10:00:00+05:00`);
+      await receive(someone, start, [ghee.line('10', '900')]);
+      expect(await adds()).toBe(1000);
+      await receive(someone, eve, [ghee.line('1', '100')]);
+      expect(await adds()).toBe(1100);
+    });
+
+    it('usage of the start month before it: 10 at 100, 9 used, late 10 at 200 = 3,000', async () => {
+      const [someone, chawal] = [await supplier(), await product()];
+      await writtenAt(await receive(someone, eve, [chawal.line('10', '100')]), `${eve}T10:00:00+05:00`);
+      await moved(chawal.id, '-9', `${start}T00:00:01+05:00`);
+      await receive(someone, eve, [chawal.line('10', '200')]);
+      expect(await adds()).toBe(3000);
+    });
+
+    it('with a late count: the difference at the average of the beginning of the start day', async () => {
+      const [someone, dal] = [await supplier(), await product()];
+      await writtenAt(await receive(someone, eve, [dal.line('10', '100')]), `${eve}T10:00:00+05:00`);
+      await receive(someone, start, [dal.line('10', '900')]);
+      await receive(someone, eve, [dal.line('10', '200')]);
+      await counted(dal.id, '28'); // 30 in the book: 2 missing
+      expect(await adds()).toBe(1000 + 2000 - 200);
+    });
+
+    it('no average before: its own cost, and with a late count the same cost; a default price stands before it', async () => {
+      const [someone, naya, dara] = [await supplier(), await product(), await product({ default_price: '50' })];
+      await receive(someone, eve, [naya.line('10', '30'), naya.line('10', '50')]);
+      expect(await adds()).toBe(800);
+      await counted(naya.id, '19');
+      expect(await adds()).toBe(760);
+      await receive(someone, eve, [dara.line('10', '80')]);
+      await counted(dara.id, '11');
+      expect(await adds()).toBe(760 + 800 + 50);
+      expect((await preview()).unvalued_stock.filter((x: Json) => [naya.id, dara.id].includes(x.item_id))).toEqual([]);
+    });
+
+    it('stock below zero at the start day: what the late receipt leaves is valued at its cost, never at more', async () => {
+      const [someone, tel] = [await supplier(), await product()];
+      await writtenAt(await receive(someone, eve, [tel.line('10', '100')]), `${eve}T10:00:00+05:00`);
+      await moved(tel.id, '-19', `${eve}T11:00:00+05:00`);
+      expect((await preview()).unvalued_stock.find((x: Json) => x.item_id === tel.id)).toMatchObject({ quantity: '-9.000000', reason: 'MINUS' });
+      await receive(someone, eve, [tel.line('10', '200')]);
+      expect(await adds()).toBe(200);
+    });
+
+    it('goods returned to the supplier on a day before the start day, written after it: at the cost they came in at', async () => {
+      const [someone, atta] = [await supplier(), await product()];
+      await writtenAt(await receive(someone, eve, [atta.line('10', '100')]), `${eve}T10:00:00+05:00`);
+      const late = await receive(someone, eve, [atta.line('10', '200')]);
+      const back = await save('/api/inventory/purchase-returns', { receipt_id: late.id, lines: [{ goods_receipt_line_id: late.lines[0].id, pack_quantity: '4', reason: 'Kharab' }] });
+      expect(await adds()).toBe(3000); // today's return: a record of the start month
+      await asOwner('UPDATE purchase_return SET return_date = $2::date WHERE id = $1', [back.id, eve]);
+      expect(await adds()).toBe(3000 - 800);
+    });
   });
 
   it('the difference of a count made for a day before the start day is in; of a later day it is not', async () => {

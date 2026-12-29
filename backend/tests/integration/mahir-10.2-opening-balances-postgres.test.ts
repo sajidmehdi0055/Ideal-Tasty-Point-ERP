@@ -58,6 +58,7 @@ const monthOf = async (date: string) => (await months()).find(m => m.start_date 
 const EXAMPLE = { 1020: '150000', 1110: '620000', 1120: '85000', 1510: '1800000' };
 let item: Json;
 let customer = '';
+let counterName = '';
 let first: Json;
 let live = '';
 
@@ -78,7 +79,8 @@ beforeAll(async () => {
   nextMonth = d.next;
 
   // The example of the design, through the API of each module, then moved to before the start day.
-  const counter = (await post('Owner', '/api/pos/counters', { name: uniq('Counter') })).id;
+  counterName = uniq('Counter');
+  const counter = (await post('Owner', '/api/pos/counters', { name: counterName })).id;
   const day = (await post('Owner', '/api/pos/days/start', {})).id;
   const shift = (await post('Cashier', '/api/pos/shifts', { pos_counter_id: counter, opening_float: '45000' })).id;
   await post('Cashier', `/api/pos/shifts/${shift}/close`, { counted_cash: '45000.00', expected_cash: '45000.00' }, 200);
@@ -155,8 +157,11 @@ describe('preview and save (1, 3, 4, 5, 6)', () => {
     const from = await preview();
     first = from;
     expect(from.figures_hash).toMatch(/^[0-9a-f]{64}$/);
-    expect(from.software_rows.map((r: Json) => [r.account.code, r.debit, r.credit, r.parts.map((p: Json) => p.name)])).toEqual([['1010', '45000.00', '0.00', []], ['1210', '130000.00', '0.00', ['Customer A']],
+    expect(from.software_rows.map((r: Json) => [r.account.code, r.debit, r.credit, r.parts.map((p: Json) => p.name)])).toEqual([['1010', '45000.00', '0.00', [counterName]], ['1210', '130000.00', '0.00', ['Customer A']],
       ['1310', '540000.00', '0.00', []], ['2010', '0.00', '470000.00', ['Supplier A']]]);
+    expect(software(from, '1010').parts).toEqual([{ id: expect.any(String), name: counterName, debit: '45000.00', credit: '0.00', counted_at: expect.stringMatching(/^\d{4}-.*Z$/) }]);
+    expect(from.saved_entry).toBeNull();
+    expect(from.typed_accounts.every((a: Json) => a.saved === null)).toBe(true);
     expect(from.typed_accounts.map((a: Json) => [a.code, a.required])).toEqual([['1020', true], ['1110', true], ['1120', true], ['1130', false], ['1230', false], ['1510', false], ['2110', false], ['2120', false]]);
     const lines = await typed(EXAMPLE);
     const refusals: [Json, number, string][] = [
@@ -250,6 +255,81 @@ describe('preview and save (1, 3, 4, 5, 6)', () => {
     expect((await balances(start))['3010']).toBe('-2900000.00');
   });
 
+  it('6. a TEMP table of the caller never stands in for a real one in a guard', async () => {
+    const attempt = async (shadow: (id: string) => string, who: string, amounts: [number, number] = [5, 5]) => {
+      const client = await h.runtime.connect();
+      const id = randomUUID();
+      try {
+        await client.query('BEGIN');
+        await client.query(shadow(id));
+        await client.query(`INSERT INTO ${h.schema}.acc_entry (id, branch_id, kind, entry_date, narration, cut_off_at, created_by, request_key, request_hash)
+          VALUES ($1, 'branch-main', $6, $2::date, 'x', $7, $3, $4, $5)`, [id, start, h.users[who]!.id, randomUUID(), HASH, amounts[0] === amounts[1] ? 'OPENING' : 'JOURNAL', amounts[0] === amounts[1] ? new Date(Date.now() - 1000) : null]);
+        await client.query(`INSERT INTO ${h.schema}.acc_entry_line (id, branch_id, entry_id, line_no, account_id, debit, credit) VALUES (gen_random_uuid(), 'branch-main', $1, 1, $2, $4, 0), (gen_random_uuid(), 'branch-main', $1, 2, $3, 0, $5)`,
+          [id, await accountId('1510'), await accountId('3010'), ...amounts]);
+        await client.query('COMMIT');
+        return 'COMMITTED';
+      } catch (error) {
+        await client.query('ROLLBACK');
+        return (error as Error).message;
+      } finally { client.release(); }
+    };
+    // The live opening hidden: a second one. The user row faked: an Accountant as Owner. An unbalanced entry behind fake lines.
+    expect(await attempt(() => 'CREATE TEMP TABLE acc_entry_state (id uuid, state text) ON COMMIT DROP', 'Owner')).toMatch(/OPENING_EXISTS/);
+    expect(await attempt(() => `CREATE TEMP TABLE app_user ON COMMIT DROP AS SELECT '${h.users.Accountant!.id}'::uuid AS id, 'OWNER'::text AS role, 'branch-main'::text AS branch_id, true AS active`, 'Accountant')).toMatch(/ACC_OWNER_ONLY/);
+    expect(await attempt(id => `CREATE TEMP TABLE acc_entry_line ON COMMIT DROP AS SELECT '${id}'::uuid AS entry_id, n AS line_no, 5 * (2 - n) AS debit, 5 * (n - 1) AS credit FROM generate_series(1, 2) n`, 'Owner', [5, 4])).toMatch(/ENTRY_NOT_BALANCED/);
+    expect(await openings()).toBe(1);
+  });
+
+  it('the balance and mirror checks read an entry once, and still refuse every wrong entry', async () => {
+    const [asset, capital] = [await accountId('1510'), await accountId('3010')];
+    /** Lines as [no, debit, credit]; `then` after SET CONSTRAINTS ALL IMMEDIATE. */
+    const attempt = async (lines: number[][], options: { then?: number[][]; only?: string; reverses?: string; order?: 'one by one' } = {}) => {
+      const client = await h.runtime.connect();
+      const id = randomUUID();
+      const write = async (rows: number[][]) => {
+        for (const batch of options.order ? rows.map(r => [r]) : [rows]) {
+          await client.query(`INSERT INTO acc_entry_line (id, branch_id, entry_id, line_no, account_id, debit, credit)
+            SELECT gen_random_uuid(), 'branch-main', $1, n, CASE WHEN d > 0 THEN $2::uuid ELSE $3::uuid END, d, c FROM unnest($4::int[], $5::numeric[], $6::numeric[]) AS t(n, d, c)`,
+          [id, asset, capital, batch.map(r => r[0]), batch.map(r => r[1]), batch.map(r => r[2])]);
+        }
+      };
+      try {
+        await client.query('BEGIN');
+        await client.query(`INSERT INTO acc_entry (id, branch_id, kind, entry_date, narration, reverses_entry_id, created_by, request_key, request_hash) VALUES ($1, 'branch-main', $2, $3::date, 'x', $4, $5, $6, $7)`,
+          [id, options.reverses ? 'REVERSAL' : 'JOURNAL', today, options.reverses ?? null, h.users.Owner!.id, randomUUID(), HASH]);
+        if (lines.length > 0) await write(lines);
+        if (options.then) {
+          await client.query(`SET CONSTRAINTS ${options.only ?? 'ALL'} IMMEDIATE`);
+          await write(options.then);
+        }
+        await client.query('COMMIT');
+        return id;
+      } catch (error) {
+        await client.query('ROLLBACK');
+        return (error as Error).message;
+      } finally { client.release(); }
+    };
+    const NOT = /ENTRY_NOT_BALANCED/;
+    const good = [[1, 5, 0], [2, 3, 0], [3, 0, 8]];
+    for (const bad of [[], [[1, 5, 0]], [[1, 6, 0], [2, 3, 0], [3, 0, 8]], [[1, 5, 0], [2, 4, 0], [3, 0, 8]], [[1, 5, 0], [2, 3, 0], [3, 0, 9]], [[1, 5, 0], [3, 0, 5]], [[2, 5, 0], [3, 0, 5]]]) {
+      expect(await attempt(bad)).toMatch(NOT);
+      expect(await attempt([...bad].reverse(), { order: 'one by one' })).toMatch(NOT);
+    }
+    // A line, or a balanced pair with a gap, added after the check of the first ones.
+    for (const only of ['ALL', 'acc_entry_balanced', 'acc_entry_line_balanced']) {
+      expect(await attempt(good, { then: [[4, 1, 0]], only })).toMatch(NOT);
+      expect(await attempt(good, { then: [[5, 1, 0], [6, 0, 1]], only })).toMatch(NOT);
+    }
+    const first = await attempt(good, { order: 'one by one' });
+    expect(first).toMatch(/^[0-9a-f-]{36}$/);
+    expect(await attempt(good, { then: [[4, 1, 0], [5, 0, 1]] })).toMatch(/^[0-9a-f-]{36}$/);
+    // Not the mirror: another split, one line more, the same side.
+    for (const wrong of [[[1, 0, 4], [2, 0, 4], [3, 8, 0]], [[1, 0, 5], [2, 0, 3], [3, 8, 0], [4, 1, 0], [5, 0, 1]], good]) expect(await attempt(wrong, { reverses: first })).toMatch(/REVERSAL_NOT_MIRROR/);
+    // These journals would move the balances of the tests below: the two good ones are taken back out.
+    await raw(`DELETE FROM acc_entry_line WHERE entry_id IN (SELECT id FROM acc_entry WHERE narration = 'x' AND kind = 'JOURNAL' AND branch_id = 'branch-main')`);
+    await raw(`DELETE FROM acc_entry WHERE narration = 'x' AND kind = 'JOURNAL' AND branch_id = 'branch-main'`);
+  });
+
   it('6. nobody updates or deletes the entry; it is not reversed by the ordinary route', async () => {
     for (const sql of ['UPDATE acc_entry SET cut_off_at = now()', 'DELETE FROM acc_entry', 'DELETE FROM acc_entry_line', 'TRUNCATE acc_entry CASCADE']) {
       await expect(h.runtime.query(sql)).rejects.toThrow(/permission denied/);
@@ -279,6 +359,10 @@ describe('5. correction', () => {
   it('four corrections at once: one reversal and one new entry on the start day; every balance of every day is that of the new one', async () => {
     const from = await preview();
     expect(from).toMatchObject({ replaces_entry_id: live, blocked_by: [], start_date: start });
+    // Old and new side by side: the saved figure of every account, the Owner's capital included.
+    expect(from.saved_entry).toEqual((await get('Owner', OPEN)).entry);
+    expect(from.saved_entry.rows.at(-1)).toMatchObject({ account: { code: '3010' }, credit: '2900000.00' });
+    expect(from.typed_accounts.filter((a: Json) => a.saved).map((a: Json) => [a.code, a.saved.debit])).toEqual([['1020', '150000.00'], ['1110', '620000.00'], ['1120', '85000.00'], ['1510', '1800000.00']]);
     expect(from.cut_off_at > first.cut_off_at).toBe(true);
     const lines = await typed({ ...EXAMPLE, 1110: '600000', 2120: '10000' });
     expect(await save(bodyOf(from, lines, { accept_unvalued_stock: true }))).toMatchObject({ status: 409, error: 'OPENING_EXISTS' });
@@ -377,6 +461,14 @@ describe('the date of a reversal before and after the books begin (2, 5; PKQ-259
     for (const date of [start, today]) expect(await balances(date, 'Early')).toEqual({ 1510: '5.00', 3010: '-5.00' });
     const moved = (await get('Early', `/trial-balance?date_from=${start}&date_to=${today}`)).rows.map((r: Json) => r.account.code);
     expect(moved).toEqual(['1510', '3010']);
+  });
+
+  it('the preview of a correction: a money account without a line was answered 0; one made or changed since is asked again', async () => {
+    const saved = async () => Object.fromEntries((await preview('Early')).typed_accounts.map((a: Json) => [a.code, a.saved && `${a.saved.debit} ${a.saved.credit}`]));
+    expect(await saved()).toEqual({ 1020: '0.00 0.00', 1110: '0.00 0.00', 1120: '0.00 0.00', 1130: null, 1230: null, 1510: '5.00 0.00', 2110: null, 2120: null });
+    await post('Early', `${API}/accounts`, { code: '1111', name: 'Bank Do', account_group: 'ASSET', money_kind: 'BANK' });
+    await h.ok('Early', 'PATCH', `${API}/accounts/${await accountId('1230', 'branch-early')}`, { money_kind: 'WALLET' });
+    expect(await saved()).toMatchObject({ 1020: '0.00 0.00', 1110: '0.00 0.00', 1111: null, 1230: null });
   });
 
   it('once the books have begun a reversal is dated today', async () => {

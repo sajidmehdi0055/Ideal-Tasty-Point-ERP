@@ -38,13 +38,20 @@ export type OpeningInput = z.infer<typeof openingInputSchema>;
 
 /* ---------- answers ---------- */
 
-/** One customer, supplier or rider of a software row; exactly one side is above zero. */
-export interface OpeningPart { id: string; name: string; debit: string; credit: string }
+/** One counter, customer, supplier or rider of a software row; exactly one side is above zero (a counter counted at 0: none). */
+export interface OpeningPart {
+  id: string;
+  name: string;
+  debit: string;
+  credit: string;
+  /** Counter cash only: when that shift was closed and its cash counted; else null. */
+  counted_at: string | null;
+}
 export interface OpeningSoftwareRow {
   account: Account;
   debit: string;
   credit: string;
-  /** The names behind the row; empty for counter cash and stock. */
+  /** The names behind the row; empty for stock. */
   parts: OpeningPart[];
 }
 /** Stock that is in no total: no rate, or a quantity below zero. `location_name` null: on the way between places. */
@@ -69,13 +76,21 @@ export interface OpeningFigures {
 export interface OpeningTypedAccount extends Account {
   /** Cash, bank, wallet and office cash: the save needs a line for it, 0 allowed. */
   required: boolean;
+  /**
+   * A correction: what the saved entry says of it, so that the page can start with it. A money account without a line was
+   * answered 0. null: a first entry, an account that was not in the saved one, or one that was made (or changed) later.
+   */
+  saved: OpeningAmounts | null;
 }
+export interface OpeningAmounts { debit: string; credit: string }
 export const OPENING_BLOCKERS = ['OPENING_TOO_EARLY', 'MONTH_LOCKED', 'ENTRIES_BEFORE_START', 'OPENING_DAY_NOT_CLOSED'] as const;
 export type OpeningBlocker = typeof OPENING_BLOCKERS[number];
 export interface OpeningPreview extends OpeningFigures {
   typed_accounts: OpeningTypedAccount[];
   /** The saved opening entry a new save would correct; null = the first one. */
   replaces_entry_id: string | null;
+  /** That entry with its figure per account and the Owner's capital, to show old and new side by side; null = the first one. */
+  saved_entry: OpeningEntry | null;
   /** The codes that would refuse a save now. */
   blocked_by: OpeningBlocker[];
   /** The business day before the start day that is still open. */
@@ -108,7 +123,7 @@ export interface OpeningBalances {
 /* ---------- figures ---------- */
 
 export type PosPart = 'COUNTER_CASH' | 'CUSTOMER' | 'RIDER_CASH' | 'RIDER_DEBT';
-export interface PosFigure { part: PosPart; party_id: string | null; party_name: string | null; amount: string }
+export interface PosFigure { part: PosPart; party_id: string | null; party_name: string | null; amount: string; counted_at: Date | null }
 export interface SupplierFigure { supplier_id: string; supplier_name: string; amount: string }
 export interface StockFigure {
   item_id: string; item_code: string; item_name: string; location_id: string | null; location_name: string | null;
@@ -141,16 +156,16 @@ export function openingFigures(startDate: string, cutOffAt: string, raw: RawFigu
     if (!found) throw new Error(`The chart has no account ${key}`);
     return found;
   };
-  const named = (key: SystemKey, people: { id: string; name: string; amount: bigint }[]): OpeningSoftwareRow => {
-    const parts = people.map(({ id, name, amount }) => ({ id, name, ...sides(amount) })).sort((a, b) => byText(a.name, b.name) || byText(a.id, b.id));
+  const named = (key: SystemKey, people: { id: string; name: string; amount: bigint; countedAt?: Date | null }[]): OpeningSoftwareRow => {
+    const parts = people.map(({ id, name, amount, countedAt }) => ({ id, name, ...sides(amount), counted_at: countedAt?.toISOString() ?? null })).sort((a, b) => byText(a.name, b.name) || byText(a.id, b.id));
     const total = totalOf(parts);
     return { account: account(key), debit: money(total.debit), credit: money(total.credit), parts };
   };
   const plain = (key: SystemKey, amount: bigint): OpeningSoftwareRow => ({ account: account(key), ...sides(amount), parts: [] });
-  const pos = (part: PosPart) => raw.pos.filter(x => x.part === part);
-  const people = (part: PosPart) => pos(part).map(x => ({ id: x.party_id!, name: x.party_name!, amount: signedPaisa(x.amount) }));
+  const people = (part: PosPart) => raw.pos.filter(x => x.part === part)
+    .map(x => ({ id: x.party_id!, name: x.party_name!, amount: signedPaisa(x.amount), countedAt: x.counted_at }));
   const rows = [
-    plain('COUNTER_CASH', pos('COUNTER_CASH').reduce((sum, x) => sum + signedPaisa(x.amount), 0n)),
+    named('COUNTER_CASH', people('COUNTER_CASH')),
     named('RIDER_CASH', people('RIDER_CASH')),
     named('CUSTOMERS', people('CUSTOMER')),
     named('RIDER_DEBT', people('RIDER_DEBT')),
@@ -178,7 +193,13 @@ export function isTyped(account: Account): boolean {
     && (account.system_key === null || !NOT_TYPED.includes(account.system_key));
 }
 export const typedAccounts = (chart: readonly Account[]): OpeningTypedAccount[] =>
-  chart.filter(isTyped).map(account => ({ ...account, required: account.money_kind !== null }));
+  chart.filter(isTyped).map(account => ({ ...account, required: account.money_kind !== null, saved: null }));
+
+/** For a correction: the saved amounts, and 0 for the accounts of `answeredZero`. */
+export function withSaved(accounts: readonly OpeningTypedAccount[], entry: OpeningEntry, answeredZero: ReadonlySet<string>): OpeningTypedAccount[] {
+  const rows = new Map(entry.rows.map(row => [row.account.id, { debit: row.debit, credit: row.credit }]));
+  return accounts.map(account => ({ ...account, saved: rows.get(account.id) ?? (answeredZero.has(account.id) ? { debit: '0.00', credit: '0.00' } : null) }));
+}
 
 /** Contract 3: only accounts that are typed, and an answer for every money account. */
 export function checkTypedLines(lines: readonly OpeningLineInput[], chart: readonly Account[]): void {

@@ -68,7 +68,7 @@ export async function cutOffIsValid(db: Db, cutOffAt: string, startDate: string)
 export async function openingFiguresOf(db: Db, branchId: string, startDate: string, cutOffAt: string, chart: readonly Account[]): Promise<OpeningFigures> {
   const params = [branchId, startDate, cutOffAt];
   const pos = (await db.query<PosFigure>(
-    'SELECT part, party_id, party_name, amount::text AS amount FROM pos_accounts_opening_read($1, $2::date, $3::timestamptz)', params)).rows;
+    'SELECT part, party_id, party_name, amount::text AS amount, counted_at FROM pos_accounts_opening_read($1, $2::date, $3::timestamptz)', params)).rows;
   const suppliers = (await db.query<SupplierFigure>(
     'SELECT supplier_id, supplier_name, amount::text AS amount FROM inventory_accounts_supplier_read($1, $2::date, $3::timestamptz)', params)).rows;
   const stock = (await db.query<StockFigure>(
@@ -76,6 +76,19 @@ export async function openingFiguresOf(db: Db, branchId: string, startDate: stri
             value::text AS value
      FROM inventory_accounts_stock_read($1, $2::date, $3::timestamptz)`, params)).rows;
   return openingFigures(startDate, cutOffAt, { pos, suppliers, stock }, chart);
+}
+
+/**
+ * The money accounts without a line in this opening entry whose answer was 0: a save needs an answer for every one, and 0
+ * gets no line. Only accounts that already were money accounts then: made before the entry, and, where the mark can be
+ * changed, not touched since (when it was set is not known, so such an account is asked again rather than taken as 0).
+ */
+export async function answeredZero(db: Db, branchId: string, entryId: string): Promise<Set<string>> {
+  const rows = (await db.query<{ id: string }>(
+    `SELECT a.id FROM acc_entry e JOIN acc_account a ON a.branch_id = e.branch_id AND a.active AND a.created_at < e.created_at
+     WHERE e.id = $1 AND e.branch_id = $2 AND (a.system_key = 'OFFICE_CASH' OR (a.money_kind IS NOT NULL AND a.updated_at < e.created_at))
+       AND NOT EXISTS (SELECT 1 FROM acc_entry_line l WHERE l.entry_id = e.id AND l.account_id = a.id)`, [entryId, branchId])).rows;
+  return new Set(rows.map(row => row.id));
 }
 
 /** One opening entry of the branch, summed per account in chart order (no names). */
