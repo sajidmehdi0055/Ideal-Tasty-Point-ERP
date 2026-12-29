@@ -1,5 +1,22 @@
 # Handoff Archive
 
+## Cleanup after the health check — fast-forwarded to main 0bd7bd0
+
+Date: 2026-12-24. Chat "Safai", branch `fix/health-check-cleanup`, head 0bd7bd0c = main 1793aa5 (6.7) merged in; pushed by the chat with the owner's OK. Main had not moved since the final re-check: fast-forward. Authority: owner "ha kro" (Master chat, 2026-12-24 21:12) to the proposed cleanup, PKQ-195 (row still to be written in OWNER-QUESTIONS.md); merge on his "safai chat ny kaha ha k kam mokmal ha merge kr do" (23:16).
+
+## What
+
+- Record and notes for other branches (which helper to import): `docs/engineering/health-check-cleanup-record.md`. 47 files. Old helper names still work.
+
+## Verification and review
+
+- As recorded by the chat: two separate reviewers on 2d8ab638, QA PASS WITH NOTES (full suites) and Security PASS WITH NOTES; two MINOR fixed. Combined re-check on 0bd7bd0c PASS WITH NOTES, no BLOCKER / MAJOR / MINOR: backend unit 1620, integration 1369, frontend 2256 (one failure of ItemLevelsLive in the first run, passed alone and in a second full run); typecheck, lint, build, migrate:check, db:reference --check clean. Node 22 and PostgreSQL 16, not 24 and 17. Reviewers are Claude (same provider). The Master checked: fast-forward, no migration, governance file or dependency change.
+
+## Notes / later
+
+- `purchase-demand.ts` and `purchase-return.ts` notes / reasons still accept hidden characters. Nested batch unit cost still uses floating point (needs a rounding decision). `ItemLevelsLive.test.tsx` is flaky.
+- Pushed and waiting: 7.4 part 1 (ba4fd250), 9.1 (f8240069). The Master stacks them with 4.5, 8.2, 4.6 and 10.1 when those are pushed and runs the full suites once. Owner instructions PKQ-194..196 are recorded in OWNER-QUESTIONS.md on that branch.
+
 ## Mahir slice 6.7 purchase reports — fast-forwarded to main 6025a58
 
 Date: 2026-12-24. Chat "6", branch `feat/mahir-6.7-purchase-reports` (head 950ff980 pushed by chat 6); main 601117a (4.4 Part C) merged in by the Master at 6025a58b (no text conflicts) and pushed. Authority: ERP-ROADMAP 4a Phase 6; PKQ-170 (merge and push 6.7 after review without asking); owner "han push kr do jo kam ho gya ha woh push kr do" (2026-12-24 21:24).

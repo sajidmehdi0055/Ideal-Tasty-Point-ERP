@@ -1,8 +1,8 @@
-# Current Handoff — Joint merge of thirteen slices (4.5, 4.6, 4.7, 6.3, 6.5, 7.4, 8.2, 8.3, 9.1, 9.2, 9.3, 10.1, DASH-1) — fast-forwarded to main 6ca5c20
+# Current Handoff — Second joint merge (6.9, 7.4 part 2, 8.4, 8.5, 9.4, day report fix, Orders list fix, 9.5 documents) — fast-forwarded to main 02551bff
 
 ## Project status at a glance (read this first — no need to read old chats)
 
-_Updated by the Master after every merge. Last update: 2026-12-25 (joint merge of thirteen slices, 6ca5c20)._
+_Updated by the Master after every merge. Last update: 2026-12-26 (second joint merge, 02551bff; the joint merge of thirteen slices, 6ca5c20, was on 2026-12-25)._
 
 **On main (done, pushed to GitHub):**
 - Platform: users, login, roles, per-user permissions; notifications (in-app + phone push); data import; demo data; local-server install scripts; nightly backup + restore test; laptop test copy (`deploy/laptop-test`, `Run-Laptop-Test.cmd` on the owner's laptop).
@@ -100,7 +100,34 @@ _Updated by the Master after every merge. Last update: 2026-12-25 (joint merge o
 
 ---
 
-## Joint merge of thirteen slices — fast-forwarded to main 6ca5c20
+## Second joint merge — fast-forwarded to main 02551bff
+
+Date: 2026-12-26. Authority: owner in the Master chat, 2026-12-25 23:57 PKT, "merge karo", after the Master had listed these branches. Joined on `integration/2026-12-26-batch` from main 9d7c30fd, in this order (heads as pushed by their chats): 6.9 bffca626 (migration 202612310680), 9.4 e8f5faba (0660), 7.4 part 2 dfd24175 (0670), 8.5 5a9bb347 (0690; holds 8.4 89a61d30), day-report discount fix 21ad510b (0700, PKQ-230), Orders list amount and report day e98b4850 (PKQ-231), 9.5 documents 00ef1e6e. Main had not moved: fast-forward to 02551bff. Highest migration on main: 202612310700.
+
+## What
+
+- Each slice's own record is in its contract under `docs/engineering/`.
+- Conflicts were in the shared lists and in the setup code where 9.2 (halls) and 9.4 (customer groups) meet (`setup-store.ts`, `register-pos.ts`, `menu-audit.ts`, `PlacesPages.tsx`). 9.4's list `UNSEEDED_CODES` was joined into `MANAGER_NOT_STARTING_CODES`: `customer.export` starts with no role but the Owner.
+- Master commits on top: reference docs regenerated; PKQ-247 CONFIRMED (9.5 is built after the store trial); stale duplicate rows PKQ-182 to 185 removed again; test corrections only: the 9.4 and 6.9 migration tests hold when later migrations exist, and the 9.4 search tag is never digits only (digits are searched as a phone).
+
+**Upgrading (all five together):** stop the API, take a backup, `npm run migrate` (0660, 0670, 0680, 0690, 0700; owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` at once (without the 6.9 grants every stock movement fails, order Ready included), then start the new backend and frontend together. 0670 and 0700 have no note of their own in `backend/README.md`: the new backend needs both (login with run-out sessions; reading an order's discounts).
+
+## Verification and review
+
+- Two separate reviewers on exactly 02551bff (money and stock). Security / Review: **PASS WITH NOTES**, two MINOR (below). QA: **PASS WITH NOTES**, no BLOCKER / MAJOR / MINOR.
+- Full suites on 02551bff: backend unit 106 files / 1772 passed; integration 139 files, 1776 passed, 0 failed, 1 skipped (`mahir-6.3-speed`, opt-in); frontend 209 files / 2615 passed; typecheck, lint, build; `migrate:check`, `db:reference` clean; upgrade from 0650 with demo data, re-run, Down and Up of the five.
+- QA probes on the built app with runtime grants only: kitchen alert fires once on Ready; order screen, Orders list, Done orders and bill show the same amount; day report, Z-report and Sale report keep the discount after a line refund.
+- Limits: PostgreSQL 16, not 17; reviewers are Claude (same provider); designs not compared again at the join; paper printing and phone push not tested; no real-data migration run.
+
+## Notes / later
+
+- MINOR, before a real install, with PKQ-209: pin `search_path` on `inventory_guard_item_kitchen_level()` (0680), `pos_line_cancelled_before_payment()` and `pos_order_discount_total()` (0700), `pos_seed_customer_levels()` (0660).
+- MINOR: upgrade notes for 0670 and 0700 are missing in `backend/README.md` (text above).
+- NOTE: the hour, timing and waiter reports still open on yesterday (PKQ-231 names only Item sale and Category; ask the owner). With 16 setup tabs "Menu changes" needs sideways scrolling at 1366 px. `/pos-setup/customers` preloads another page's chunk. Some test titles still say the Manager lacks three codes (it is five).
+- Known defect, not fixed: a closed day's discount section changes when an order that was unpaid at the close is cancelled whole later (chat 8, waits for the owner's word).
+- Not on main: 6.6 daily variance (66fbf158, reviewed, stacked on 6.9, not pushed by chat 6).
+
+## Previous handoff — Joint merge of thirteen slices — fast-forwarded to main 6ca5c20
 
 Date: 2026-12-25. Authority: owner in the Master chat, 2026-12-25 09:54 PKT, "han kr do" to "Kya PKQ-202 par haan hai, aur in 13 hisson ko main mein le kar GitHub par push kar doon?" (PKQ-197; PKQ-202 CONFIRMED). The Master joined the pushed, already reviewed branches on `integration/2026-12-25-batch` from main 5cf95f1 in this order (heads as pushed by their chats): 4.5 cdbfa4fa, 6.3 f3b21564, 4.6 3a776fc9, 7.4 ba4fd250, 8.2 3617de21, 8.3 e8d286e6, 10.1 6901ace6, 9.1 f8240069, 9.3 b404f0f8, 9.2 14fb5b2e, 4.7 060afe48, 6.5 e9c34338, DASH-1 f070e6e6. Main had not moved: fast-forward to 6ca5c20e.
 
@@ -124,21 +151,4 @@ Date: 2026-12-25. Authority: owner in the Master chat, 2026-12-25 09:54 PKT, "ha
 - QA notes left open: the 10.1 re-run check compares less than before (it could use `up <MIGRATION>` as the 6.3 test does); in the 9.1 / 9.2 / 6.3 migration tests Down no longer runs with the runtime grants in place; the POS-3 / POS-4 Down tests assert counts, not row names; two 6.3 tests must not run between 00:00 and 00:10 PKT; older tests leave schemas behind in the test database.
 - Open with DEFAULTs built: PKQ-211 to 214 (6.5), PKQ-250 (10.1), the two smaller points of PKQ-202, the approval chips default of PKQ-283. Speed: the 12-month sale report takes about 0.9 to 1.3 s and several dashboards opened together exceed 0.2 s (ADR-0021).
 - Follow-ups from the slices: `frontend/src/features/accounts` imports form parts from other features (move to shared); MODULE-BOUNDARIES still says "Q-12 … (a)"; ADR-0027 is proposed, not accepted; the 4.6 contract still calls PKQ-202 open; dashboard live events are missing for shift open / close, cash in / out, credit collection and supplier entries; `ItemLevelsLive.test.tsx` is flaky; nested batch unit cost still uses floating point.
-- Not on main: 9.4 customer groups and levels (reviewed, e8f5faba, migration 0660, not pushed by its chat). Unchecked note of the 10.1 Architect: a rider order cancelled after its business day closed seems to be taken off no day report.
-
-## Previous handoff — Cleanup after the health check — fast-forwarded to main 0bd7bd0
-
-Date: 2026-12-24. Chat "Safai", branch `fix/health-check-cleanup`, head 0bd7bd0c = main 1793aa5 (6.7) merged in; pushed by the chat with the owner's OK. Main had not moved since the final re-check: fast-forward. Authority: owner "ha kro" (Master chat, 2026-12-24 21:12) to the proposed cleanup, PKQ-195 (row still to be written in OWNER-QUESTIONS.md); merge on his "safai chat ny kaha ha k kam mokmal ha merge kr do" (23:16).
-
-## What
-
-- Record and notes for other branches (which helper to import): `docs/engineering/health-check-cleanup-record.md`. 47 files. Old helper names still work.
-
-## Verification and review
-
-- As recorded by the chat: two separate reviewers on 2d8ab638, QA PASS WITH NOTES (full suites) and Security PASS WITH NOTES; two MINOR fixed. Combined re-check on 0bd7bd0c PASS WITH NOTES, no BLOCKER / MAJOR / MINOR: backend unit 1620, integration 1369, frontend 2256 (one failure of ItemLevelsLive in the first run, passed alone and in a second full run); typecheck, lint, build, migrate:check, db:reference --check clean. Node 22 and PostgreSQL 16, not 24 and 17. Reviewers are Claude (same provider). The Master checked: fast-forward, no migration, governance file or dependency change.
-
-## Notes / later
-
-- `purchase-demand.ts` and `purchase-return.ts` notes / reasons still accept hidden characters. Nested batch unit cost still uses floating point (needs a rounding decision). `ItemLevelsLive.test.tsx` is flaky.
-- Pushed and waiting: 7.4 part 1 (ba4fd250), 9.1 (f8240069). The Master stacks them with 4.5, 8.2, 4.6 and 10.1 when those are pushed and runs the full suites once. Owner instructions PKQ-194..196 are recorded in OWNER-QUESTIONS.md on that branch.
+- Unchecked note of the 10.1 Architect: a rider order cancelled after its business day closed seems to be taken off no day report.

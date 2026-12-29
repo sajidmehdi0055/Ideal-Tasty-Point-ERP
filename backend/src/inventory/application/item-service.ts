@@ -1,7 +1,7 @@
 import { hasPermission, requirePermission, type AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import { itemGetQuerySchema, itemIdSchema, itemInputSchema, itemListQuerySchema, itemPatchSchema } from '../domain/item.js';
-import type { Item, ItemInput } from '../domain/item.js';
+import type { Item, ItemInput, ItemPatch } from '../domain/item.js';
 import {
   costHistoryQuerySchema, reorderListQuerySchema, visibleLevels, type CostVisibility, type ItemValueSummary, type ReorderRow,
 } from '../domain/item-levels.js';
@@ -62,7 +62,7 @@ export class ItemService {
   async update(id: unknown, body: unknown, context: unknown) {
     const auth = requirePermission(context, 'item.edit');
     const parsed = itemPatchSchema.parse(body);
-    const patch: Partial<ItemInput> = {};
+    const patch: ItemPatch = {};
     if (parsed.item_name !== undefined) patch.item_name = parsed.item_name;
     if (parsed.primary_item_type !== undefined) patch.primary_item_type = parsed.primary_item_type;
     if (parsed.base_uom !== undefined) patch.base_uom = parsed.base_uom;
@@ -79,6 +79,11 @@ export class ItemService {
     // Mahir 5.6 (4): both keys or neither (the schema); null + null removes the shelf life.
     if (parsed.shelf_life_value !== undefined) patch.shelf_life_value = parsed.shelf_life_value;
     if (parsed.shelf_life_unit !== undefined) patch.shelf_life_unit = parsed.shelf_life_unit;
+    // Mahir 6.9 (contract 7): nobody overwrites kitchen levels he cannot see.
+    if (parsed.kitchen_levels !== undefined) {
+      requirePermission(auth, 'stock.view');
+      patch.kitchen_levels = parsed.kitchen_levels;
+    }
     assertSettingPermissions(auth, patch, false);
     const item = await this.repository.update(itemIdSchema.parse(id), patch, auth);
     if (!item) throw new AppError(404, 'ITEM_NOT_FOUND', 'Item not found');
@@ -99,9 +104,11 @@ export class ItemService {
   async get(id: unknown, context: unknown, query?: unknown) {
     const auth = requirePermission(context, 'item.view');
     const itemId = itemIdSchema.parse(id);
-    const { levels } = itemGetQuerySchema.parse(query ?? {});
-    if (levels) requirePermission(auth, 'stock.view');
-    const item = levels ? await this.repository.get(itemId, auth, { levels: true }) : await this.repository.get(itemId, auth);
+    const { levels = false, kitchen_levels: kitchenLevels = false } = itemGetQuerySchema.parse(query ?? {});
+    if (levels || kitchenLevels) requirePermission(auth, 'stock.view');
+    const item = levels || kitchenLevels
+      ? await this.repository.get(itemId, auth, { levels, ...(kitchenLevels ? { kitchen_levels: true } : {}) })
+      : await this.repository.get(itemId, auth);
     if (!item) throw new AppError(404, 'ITEM_NOT_FOUND', 'Item not found');
     return visibleItem(item, visibilityOf(auth));
   }

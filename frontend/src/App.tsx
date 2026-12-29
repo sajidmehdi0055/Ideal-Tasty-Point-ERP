@@ -129,6 +129,8 @@ function SignedInApp() {
           <Route path="/stock/reports/purchases" element={<Screens.PurchaseReportsPage />} />
           <Route path="/stock/reports/food-cost" element={<Screens.FoodCostPage />} />
           <Route path="/stock/reports/food-cost/targets" element={<Screens.FoodCostTargetsPage />} />
+          <Route path="/stock/reports/low-stock" element={<Screens.LowStockPage />} />
+          <Route path="/stock/reports/demand-sheet" element={<Screens.DemandSheetPage />} />
           <Route path="/stock/wastage" element={<Screens.WastagePage />} />
           {/* Mahir 4.6 (docs/engineering/mahir-4.6-adjustment-contract.md 1). */}
           <Route path="/stock/adjustments" element={<Screens.StockAdjustmentsPage />} />
@@ -166,6 +168,7 @@ function SignedInApp() {
           <Route path="/pos-setup/tables" element={<Screens.PosTablesPage />} />
           <Route path="/pos-setup/waiters" element={<Screens.PosWaitersPage />} />
           <Route path="/pos-setup/ready-notes" element={<Screens.PosReadyNotesPage />} />
+          <Route path="/pos-setup/customers" element={<Screens.PosCustomerLabelsPage />} />
           <Route path="/pos-setup/variants" element={<Screens.PosVariantsPage />} />
           <Route path="/pos-setup/time-limits" element={<Screens.PosTimeLimitsPage />} />
           <Route path="/pos-setup/preview" element={<Screens.PosPreviewPage />} />

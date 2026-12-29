@@ -107,7 +107,7 @@ describe('request shapes (strict)', () => {
   it('the POS_ORDER live row carries planned_rider_id (no name, no money)', () => {
     const row: PosOrderRow = {
       id: ID, order_number: 1, business_day_id: ID, token_no: 3, order_type: 'DELIVERY', table_name: null, customer_name: 'Ali', counter_name: 'POS 1',
-      kitchen_status: 'IN_KITCHEN', tickets_total: 1, tickets_ready: 0, items_total: '100.00', created_at: '2026-12-19T10:00:00.000000Z',
+      kitchen_status: 'IN_KITCHEN', tickets_total: 1, tickets_ready: 0, items_total: '100.00', grand_total: '100.00', created_at: '2026-12-19T10:00:00.000000Z',
       ready_at: null, done_at: null, payment_state: 'UNPAID', rider_id: null, pending_approval: null, order_reference: null, customer_id: ID,
       waiter_id: null, waiter_name: null, covers: null, planned_rider_id: RIDER, live_version: '1',
     };
@@ -170,7 +170,7 @@ describe('B2 PUT /api/pos/customers/:id/blacklist (D-6, PENDING PKQ-150)', () =>
   it('B1: the list passes blacklisted to the repository (customer.view)', async () => {
     const { app, calls } = setup(ctx('CASHIER'), { rows: [], next_cursor: null });
     expect((await app.inject({ method: 'GET', url: '/api/pos/customers?blacklisted=true&search=Ali' })).statusCode).toBe(200);
-    expect(calls[0]).toMatchObject({ method: 'listCustomers', args: [{ blacklisted: true, search: 'Ali' }, expect.anything()] });
+    expect(calls[0]).toMatchObject({ method: 'listCustomers', args: [{ blacklisted: true, search: 'Ali' }, expect.anything(), false] });
   });
 });
 

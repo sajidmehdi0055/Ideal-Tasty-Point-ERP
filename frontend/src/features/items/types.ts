@@ -58,6 +58,28 @@ export interface ItemInput {
    */
   shelf_life_value?: number | null;
   shelf_life_unit?: ShelfLifeUnit | null;
+  /**
+   * Mahir 6.9 (mahir-6.9-low-stock-demand-sheet-contract.md 5): levels per kitchen, only when changing an item and only the
+   * kitchens that change; all three keys, null = none. Needs item.edit and stock.view.
+   */
+  kitchen_levels?: KitchenLevelInput[];
+}
+
+/** Mahir 6.9: the levels of one kitchen (base unit). */
+export interface KitchenLevelInput {
+  location_id: string;
+  alert_qty: string | null;
+  reorder_qty: string | null;
+  max_qty: string | null;
+}
+
+/** Mahir 6.9: one active kitchen in the item answer (`?kitchen_levels=true`, stock.view). */
+export interface ItemKitchenLevel extends KitchenLevelInput {
+  location_name: string;
+  /** Null = the item never had an entry at this kitchen. */
+  stock: string | null;
+  status: ItemStockStatus;
+  suggested_qty: string | null;
 }
 
 /** ADR-0019 D-01: on-screen label and the owner's Urdu wording (help text). */
@@ -81,6 +103,8 @@ export interface Item extends ItemInput {
   category_name?: string | null;
   /** Mahir 4.1: only with `?levels=true` (stock.view). */
   levels?: ItemLevels;
+  /** Mahir 6.9: only with `?kitchen_levels=true` (stock.view); the kitchens this user may see. */
+  kitchen_levels?: ItemKitchenLevel[];
 }
 
 // --- Mahir 4.1: prices, average cost and stock levels (contract 5.2–5.3) ---

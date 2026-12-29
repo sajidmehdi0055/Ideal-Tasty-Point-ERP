@@ -4,7 +4,7 @@ import { AppError } from '../../errors.js';
 import { isUniqueViolation } from '../../platform/pg-errors.js';
 import { inTransaction } from '../../platform/db/pg-transaction.js';
 import type {
-  BuiltInRoleChange, CustomRoleDetails, GrantsUser, PermissionGrants, RoleStaffCount, RoleStaffMember, AuditEvent, IdentityRepository, IdentityTransaction, KitchenLinkLocation, NewSession, NewUser, RefreshTokenMatch, RevokeReason, SessionListRow, SessionRecord, SessionWithUser, StandardLifetimes, StationLinkDepartment, UserChanges, UserWithGrants,
+  BuiltInRoleChange, CustomRoleDetails, EndReason, GrantsUser, PermissionGrants, RoleStaffCount, RoleStaffMember, AuditEvent, IdentityRepository, IdentityTransaction, KitchenLinkLocation, NewSession, NewUser, RefreshTokenMatch, SessionListRow, SessionRecord, SessionWithUser, StandardLifetimes, StationLinkDepartment, UserChanges, UserWithGrants,
 } from '../application/identity-repository.js';
 import { roleNameTaken, type CustomRole } from '../domain/custom-role.js';
 import { EDITABLE_ROLES, effectivePermissions, type EditableRole, type PermissionOverride } from '../domain/permissions.js';
@@ -89,7 +89,7 @@ const STREAM_RELEVANT: readonly (keyof UserChanges)[] = [
 ];
 
 /** A revoke reason -> why the session's push subscriptions are disabled (design 3.2). */
-const DEVICE_REASON: Record<RevokeReason, 'LOGGED_OUT' | 'SESSIONS_REVOKED' | 'PASSWORD_RESET' | 'USER_DEACTIVATED'> = {
+const DEVICE_REASON: Record<EndReason, 'LOGGED_OUT' | 'SESSIONS_REVOKED' | 'PASSWORD_RESET' | 'USER_DEACTIVATED'> = {
   LOGOUT: 'LOGGED_OUT', REFRESH_REUSE: 'SESSIONS_REVOKED', PASSWORD_CHANGED: 'SESSIONS_REVOKED', PASSWORD_RESET: 'PASSWORD_RESET',
   USER_DEACTIVATED: 'USER_DEACTIVATED', REVOKED_BY_OWNER: 'SESSIONS_REVOKED', ACCOUNT_LOCKED: 'SESSIONS_REVOKED',
   STATION_CHANGED: 'SESSIONS_REVOKED', REPLACED_BY_LOGIN: 'SESSIONS_REVOKED',
@@ -245,7 +245,7 @@ class PgIdentityTransaction implements IdentityTransaction {
     );
   }
 
-  async revokeSession(id: string, reason: RevokeReason, now: Date): Promise<boolean> {
+  async revokeSession(id: string, reason: EndReason, now: Date): Promise<boolean> {
     const result = await this.client.query(
       'UPDATE user_session SET revoked_at = $2, revoked_reason = $3 WHERE id = $1 AND revoked_at IS NULL',
       [id, now, reason],
@@ -258,7 +258,7 @@ class PgIdentityTransaction implements IdentityTransaction {
     return (result.rowCount ?? 0) > 0;
   }
 
-  async revokeUserSessions(userId: string, reason: RevokeReason, now: Date, exceptSessionId?: string): Promise<number> {
+  async revokeUserSessions(userId: string, reason: EndReason, now: Date, exceptSessionId?: string): Promise<number> {
     const result = await this.client.query(
       `UPDATE user_session SET revoked_at = $2, revoked_reason = $3
        WHERE user_id = $1 AND revoked_at IS NULL AND ($4::uuid IS NULL OR id <> $4::uuid)
@@ -270,6 +270,25 @@ class PgIdentityTransaction implements IdentityTransaction {
     if (exceptSessionId) await this.devices.disableForSessions(this.client, result.rows.map(row => (row as { id: string }).id), DEVICE_REASON[reason]);
     else await this.devices.disableForUser(this.client, userId, DEVICE_REASON[reason]);
     if ((result.rowCount ?? 0) > 0) await this.identityChanged(`user:${userId}`);
+    return result.rowCount ?? 0;
+  }
+
+  async endExpiredSessions(userId: string, now: Date): Promise<number> {
+    // The rows are locked (person first, already held) so that a refresh which slid an expiry meanwhile is re-read.
+    const expired = await this.client.query<{ id: string }>(
+      `SELECT id FROM user_session WHERE user_id = $1 AND revoked_at IS NULL AND (idle_expires_at <= $2 OR absolute_expires_at <= $2)
+       ORDER BY id FOR NO KEY UPDATE`,
+      [userId, now],
+    );
+    const ids = expired.rows.map(row => row.id);
+    // A login whose device still receives alerts stays open: it is listed and the Owner can end it.
+    const devices = await this.devices.devicesOf(this.client, ids);
+    const ended = ids.filter(id => !devices.has(id));
+    if (ended.length === 0) return 0;
+    const result = await this.client.query(
+      `UPDATE user_session SET revoked_at = $2, revoked_reason = 'EXPIRED' WHERE id = ANY($1::uuid[])`,
+      [ended, now],
+    );
     return result.rowCount ?? 0;
   }
 

@@ -1,6 +1,7 @@
 import { apiClient, downloadCsv } from '../../../lib/api-client';
 import { getPage, queryString, type PageResult } from '../../../lib/paging';
 import type { IngredientUsageFilters, IngredientUsageReport, PurchaseReport, PurchaseReportFilters, StockReport, StockReportFilters, WhereUsedFilters, WhereUsedReport } from './types';
+import type { DemandSheet, DemandSheetFilters, LowStockFilters, LowStockReport } from './types';
 import type { DailyMovementFilters, DailyMovementReport, DayMovementFilters, DayMovementReport } from './types';
 import type { FoodCostFilters, FoodCostReport, FoodCostTargetChange, FoodCostTargets } from './types';
 import type { CostHistoryFilters, CostHistoryRow, CostHistoryUser, StockValueFilters, StockValueReport } from './types';
@@ -94,4 +95,21 @@ export function getFoodCostTargets(): Promise<FoodCostTargets> {
 
 export function saveFoodCostTargets(changes: FoodCostTargetChange[]): Promise<FoodCostTargets> {
   return apiClient.put<FoodCostTargets>('/api/inventory/food-cost/targets', { changes });
+}
+
+/** Mahir 6.9 (docs/engineering/mahir-6.9-low-stock-demand-sheet-contract.md 5). */
+export function getLowStock(filters: LowStockFilters): Promise<LowStockReport> {
+  return apiClient.get<LowStockReport>(`${BASE}/low-stock${queryString({ ...filters })}`);
+}
+
+export function downloadLowStockCsv(filters: LowStockFilters): Promise<{ blob: Blob; filename: string }> {
+  return downloadCsv(`${BASE}/low-stock/export.csv${queryString({ ...filters })}`, 'low-stock.csv');
+}
+
+export function getDemandSheet(filters: DemandSheetFilters): Promise<DemandSheet> {
+  return apiClient.get<DemandSheet>(`${BASE}/purchase-demand-sheet${queryString({ ...filters })}`);
+}
+
+export function downloadDemandSheetCsv(filters: DemandSheetFilters): Promise<{ blob: Blob; filename: string }> {
+  return downloadCsv(`${BASE}/purchase-demand-sheet/export.csv${queryString({ ...filters })}`, 'purchase-demand-sheet.csv');
 }

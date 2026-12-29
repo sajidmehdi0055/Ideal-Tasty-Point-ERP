@@ -18,8 +18,11 @@ export const posOrderLiveFields = z.object({
   /** null only with names_omitted (21.2). */
   counter_name: z.string().nullable(), kitchen_status: z.enum(['IN_KITCHEN', 'READY', 'DONE']),
   tickets_total: z.number().int().min(0), tickets_ready: z.number().int().min(0),
-  items_total: z.string().regex(/^[0-9]+\.[0-9]{2}$/), created_at: iso, ready_at: iso.nullable(), done_at: iso.nullable(),
-  /** POS-3 (pos-3-contract.md 11): the only payment field; no amount of the bill, no customer. POS-5 (10.1): + CANCELLED, WRITTEN_OFF. */
+  items_total: z.string().regex(/^[0-9]+\.[0-9]{2}$/),
+  /** Owner 2026-12-25 (PKQ-231): the bill's total when paid, the hand-over's amount while OUT unpaid, else the bill now. */
+  grand_total: z.string().regex(/^[0-9]+\.[0-9]{2}$/),
+  created_at: iso, ready_at: iso.nullable(), done_at: iso.nullable(),
+  /** POS-3 (pos-3-contract.md 11): the only payment state field; no customer. POS-5 (10.1): + CANCELLED, WRITTEN_OFF. */
   payment_state: z.enum(['UNPAID', 'APPROVAL_PENDING', 'WITH_RIDER', 'PAID', 'CANCELLED', 'WRITTEN_OFF']),
   /** POS-4 (pos-4-contract.md 11.1): the hand-over's rider (OUT or SETTLED); no rider name, no amount. */
   rider_id: uuid.nullable(),

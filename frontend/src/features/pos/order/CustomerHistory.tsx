@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Badge, Button, ErrorState, LoadingState, Modal } from '../../../design-system/components';
 import { formatDate } from '../../../lib/format';
 import { getCustomerHistory } from '../api';
+import { LevelBadge } from '../customer-labels';
 import { describePosError } from '../messages';
 import { formatRs } from '../money';
 import type { CounterCustomer, CustomerHistory as History, CustomerStats, HistoryOrder } from '../types';
@@ -21,9 +22,9 @@ export function statsFigures(stats: CustomerStats): { first: string; last: strin
   };
 }
 
-/** The cart's stats row (the design's FIRST ORDER / LAST ORDER / NO OF ORDERS). */
-export function CustomerStatsRow({ stats }: { stats: CustomerStats }) {
-  const figures = statsFigures(stats);
+/** The cart's stats row (the design's FIRST ORDER / LAST ORDER / NO OF ORDERS). Mahir 9.4: with the level and group, display only. */
+export function CustomerStatsRow({ customer }: { customer: Pick<CounterCustomer, 'stats' | 'level' | 'group_name'> }) {
+  const figures = statsFigures(customer.stats);
   return (
     <div className="shrink-0 rounded-control bg-canvas-hover px-3 py-1.5" data-testid="customer-stats">
       <div className="grid grid-cols-3 text-[11.5px] leading-4 font-bold tracking-[.04em] text-ink-secondary">
@@ -34,7 +35,19 @@ export function CustomerStatsRow({ stats }: { stats: CustomerStats }) {
       <div className="grid grid-cols-3 text-[15px] leading-5 font-semibold tabular-nums text-ink">
         <span>{figures.first}</span>
         <span>{figures.last}</span>
-        <span>{figures.count}</span>
+        <span className="flex min-w-0 items-center gap-1.5">
+          {figures.count}
+          {customer.level || customer.group_name ? (
+            <span className="flex min-w-0 items-center gap-1.5 text-[13px] font-semibold" data-testid="customer-labels">
+              <LevelBadge level={customer.level} />
+              {customer.group_name ? (
+                <span className="min-w-0 truncate" title={customer.group_name}>
+                  {customer.group_name}
+                </span>
+              ) : null}
+            </span>
+          ) : null}
+        </span>
       </div>
     </div>
   );

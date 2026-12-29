@@ -57,7 +57,7 @@ export const riderRows = (count = 5): RiderRow[] => Array.from({ length: count }
 
 const waitingRow = (order_number: number, area: string, ready_at: string | null, more: Partial<HandoverCandidate> = {}): HandoverCandidate => ({
   id: `o${order_number}`, order_number, business_day_id: 'd24', token_no: null, order_type: 'DELIVERY', table_name: null, customer_name: 'Sara Khan', counter_name: 'POS 1',
-  kitchen_status: 'READY', tickets_total: 1, tickets_ready: 1, items_total: '1234.00', created_at: t(19, 0), ready_at, done_at: null, live_version: '1', payment_state: 'UNPAID',
+  kitchen_status: 'READY', tickets_total: 1, tickets_ready: 1, items_total: '1234.00', grand_total: '1234.00', created_at: t(19, 0), ready_at, done_at: null, live_version: '1', payment_state: 'UNPAID',
   rider_id: null, pending_approval: null, order_reference: null, customer_id: null, waiter_id: null, waiter_name: null, covers: null, delivery_area_name: area, ...more,
 });
 export const WAITING = [waitingRow(1050, 'Area 3', t(19, 52)), waitingRow(1048, 'Area 1', t(19, 46)), waitingRow(1051, 'Area 1', t(19, 57)), waitingRow(1053, 'Area 2', t(19, 59))];

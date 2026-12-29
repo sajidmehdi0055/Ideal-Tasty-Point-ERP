@@ -10,13 +10,15 @@ export type MenuAuditEntity = 'DEPARTMENT' | 'COUNTER' | 'TABLE' | 'WAITER' | 'R
   /** Mahir 3.6b: a price group's create / update (its prices are PRICES rows). */
   | 'PRICE_GROUP'
   /** Mahir 9.2: a hall (no menu version, as TABLE). */
-  | 'HALL';
+  | 'HALL'
+  /** Mahir 9.4: the two lists of customer labels (no menu version). */
+  | 'CUSTOMER_GROUP' | 'CUSTOMER_LEVEL';
 export type MenuAuditAction = 'CREATE' | 'UPDATE' | 'PRICE_CHANGE' | 'IMPORT';
 
 /**
  * Append-only audit of every POS-1 setup change (contract section 7), written
  * in the same transaction as the change. `menuVersion` is the version the
- * change raised; null only for counters, tables, waiters, halls and ready notes. Read by the "Menu changes" list (Mahir 3.5).
+ * change raised; null only for counters, tables, waiters, halls, ready notes and customer groups / levels. Read by the "Menu changes" list (Mahir 3.5).
  * `undoOf` (Mahir 3.5 D-5): the audit row an undo wrote back; the column is named only then, so every other write
  * keeps its statement (and works on a schema rolled back before 202612310160).
  */

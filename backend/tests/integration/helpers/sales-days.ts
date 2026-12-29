@@ -55,7 +55,8 @@ export function salesDays(prefix: string) {
     await asOwner('UPDATE pos_business_day SET business_date = $2 WHERE id = $1', [days[index], DATES[index]]);
   }
 
-  async function seed() {
+  /** `endOfDay2`: more orders at the end of day 2 (tax 16 %), before it closes — for a test that needs its own orders in a closed day. */
+  async function seed(extra: { endOfDay2?: (menu: Menu, methods: Methods) => Promise<void> } = {}) {
     await h.setUp();
     await h.addUser('Manager', 'MANAGER');
     await h.addUser('Cashier', 'CASHIER');
@@ -130,6 +131,7 @@ export function salesDays(prefix: string) {
     await f.paid('Cashier', f.takeaway([ITEM(m.pepsi.size, 1, '100.00')], '100.00'), f.payment('116.00', [f.cash('116.00')]));
     const card = await f.paid('Manager', f.takeaway([mango()], '300.00', m.counter3), f.payment('348.00', [f.card('348.00', 'B2')]));
     await post('Manager', `/api/pos/bills/${card.bill.id}/refunds`, { parts: [{ payment_id: await partOf(card.bill.id, 'CARD'), amount: '48' }], reason: 'Late', expected_refundable: '348' });
+    await extra.endOfDay2?.(m, methods);
     await closeDay(1);
 
     /* ----- day 3, open ----- */
@@ -140,5 +142,5 @@ export function salesDays(prefix: string) {
     return { m, methods, customer };
   }
 
-  return { h, f, DATES, today, days, get, asOwner, seed };
+  return { h, f, DATES, today, days, get, post, asOwner, seed };
 }

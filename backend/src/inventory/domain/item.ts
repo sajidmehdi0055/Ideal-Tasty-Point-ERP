@@ -1,7 +1,7 @@
 import { z } from 'zod';
-import { requiredText } from '../../platform/validation/schemas.js';
+import { boolParam, requiredText } from '../../platform/validation/schemas.js';
 import { urduText } from '../../platform/text/plain-text.js';
-import { defaultPriceSchema, levelQuantitySchema, type ItemLevels } from './item-levels.js';
+import { defaultPriceSchema, kitchenLevelsSchema, levelQuantitySchema, type ItemKitchenLevel, type ItemLevels, type KitchenLevelInput } from './item-levels.js';
 import { checkShelfLife, shelfLifeFields, type ShelfLifeUnit } from './shelf-life.js';
 
 export const PRIMARY_ITEM_TYPES = [
@@ -34,7 +34,8 @@ const itemFieldsSchema = z.object({
 
 export const itemInputSchema = itemFieldsSchema.superRefine(checkShelfLife);
 
-export const itemPatchSchema = itemFieldsSchema.partial().superRefine(checkShelfLife).refine(
+// Mahir 6.9 (contract 5): the levels per kitchen, only on an existing item; needs item.edit and stock.view.
+export const itemPatchSchema = itemFieldsSchema.partial().extend({ kitchen_levels: kitchenLevelsSchema.optional() }).superRefine(checkShelfLife).refine(
   value => Object.values(value).some(field => field !== undefined), 'At least one editable field is required',
 );
 export const itemIdSchema = z.uuid();
@@ -55,10 +56,12 @@ export const itemListQuerySchema = z.object({
   category_id: z.uuid().optional(),
   levels: z.enum(['true', 'false']).transform(value => value === 'true').optional(),
 }).strict();
-/** GET /api/inventory/items/:id: `levels=true` adds the item's levels (needs stock.view). */
-export const itemGetQuerySchema = itemListQuerySchema.pick({ levels: true });
+/** GET /api/inventory/items/:id: `levels=true` adds the item's levels, `kitchen_levels=true` (Mahir 6.9) those per kitchen (stock.view). */
+export const itemGetQuerySchema = itemListQuerySchema.pick({ levels: true }).extend({ kitchen_levels: boolParam.optional() });
 export type ItemListQuery = z.infer<typeof itemListQuerySchema>;
 export type ItemInput = z.infer<typeof itemInputSchema>;
+/** What an item PATCH may change. */
+export type ItemPatch = Partial<ItemInput> & { kitchen_levels?: KitchenLevelInput[] };
 type ItemSettingKey = 'needs_kitchen_approval' | 'name_ur' | 'category_id' | 'alert_qty' | 'reorder_qty' | 'max_qty' | 'default_price'
   | 'shelf_life_value' | 'shelf_life_unit';
 export interface Item extends Omit<ItemInput, ItemSettingKey> {
@@ -78,6 +81,8 @@ export interface Item extends Omit<ItemInput, ItemSettingKey> {
   default_price?: string | null | undefined;
   /** Only with `levels=true` (stock.view). */
   levels?: ItemLevels;
+  /** Mahir 6.9: only with `kitchen_levels=true` (stock.view) or when the PATCH set them; the kitchens the caller may see. */
+  kitchen_levels?: ItemKitchenLevel[];
   id: string;
   item_code: string;
   branch_id: string;

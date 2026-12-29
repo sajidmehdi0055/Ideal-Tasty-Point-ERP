@@ -39,11 +39,11 @@ describe('Customers (13.8)', () => {
     const user = userEvent.setup();
     renderWithAuth(<CustomersPage />, { role: 'CASHIER', route: '/pos/customers' });
     const table = await screen.findByRole('table', { name: 'Customers' });
-    expect(within(screen.getByTestId('customer-cu1')).getAllByRole('cell')[2]).toHaveTextContent('Rs 600');
+    expect(within(screen.getByTestId('customer-cu1')).getByTestId('outstanding')).toHaveTextContent('Rs 600');
     expect(within(screen.getByTestId('customer-cu2')).getByTestId('advance')).toHaveTextContent('Outstanding 0 · Advance Rs 300');
     expect(table).toBeInTheDocument();
     // A Cashier: no Add, no Edit, no Opening balance; Receive payment yes.
-    expect(screen.queryByRole('button', { name: 'Add customer' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '+ Customer' })).not.toBeInTheDocument();
     await user.click(within(screen.getByTestId('customer-cu1')).getByRole('button', { name: 'Ali Traders' }));
     const drawer = await screen.findByRole('dialog', { name: 'Customer' });
     await within(drawer).findByTestId('customer-detail');

@@ -424,3 +424,70 @@ export interface FoodCostTargetChange {
   target_pct: string | null;
   expected_pct: string | null;
 }
+
+/** Mahir 6.9 Low stock and Purchase demand sheet (docs/engineering/mahir-6.9-low-stock-demand-sheet-contract.md 5). Quantities in the base unit. */
+export type LowStockShow = 'NEEDED' | 'OUT' | 'LOW' | 'NO_LEVELS';
+export type LowStockStatus = 'OUT' | 'LOW' | 'REORDER' | 'OK' | 'NO_LEVELS';
+
+export interface LowStockFilters {
+  /** 'STORES' or a kitchen's id. */
+  place?: string | undefined;
+  show?: LowStockShow | undefined;
+  category_id?: string | undefined;
+  search?: string | undefined;
+}
+
+export interface LowStockRow {
+  item_id: string;
+  item_code: string;
+  item_name: string;
+  base_uom: string;
+  category_name: string | null;
+  place: { id: string; name: string };
+  stock: string;
+  alert_qty: string | null;
+  reorder_qty: string | null;
+  max_qty: string | null;
+  /** Only with po.view (absent otherwise); null for a kitchen. */
+  on_order?: string | null;
+  suggested_qty: string | null;
+  status: LowStockStatus;
+}
+
+export interface LowStockReport {
+  as_at: string;
+  places: { id: string; name: string }[];
+  counts: { out: number; low: number; reorder: number; no_levels: number };
+  rows: LowStockRow[];
+}
+
+export interface DemandSheetFilters {
+  /** A supplier's id, or 'NONE' = never bought before. */
+  supplier_id?: string | undefined;
+  category_id?: string | undefined;
+  search?: string | undefined;
+}
+
+export interface DemandSheetRow {
+  item_id: string;
+  item_code: string;
+  item_name: string;
+  base_uom: string;
+  category_name: string | null;
+  store_stock: string;
+  reorder_qty: string | null;
+  max_qty: string | null;
+  on_order: string;
+  status: LowStockStatus;
+  suggested_qty: string | null;
+  /** Whole packs × pack size when there is an active pack, else the suggested quantity; null = written by hand. */
+  buy_quantity: string | null;
+  packs: string | null;
+  supplier: { id: string; name: string; active: boolean } | null;
+  pack: { id: string; brand_name: string; uom_name: string; conversion_factor: string; active: boolean } | null;
+}
+
+export interface DemandSheet {
+  as_at: string;
+  rows: DemandSheetRow[];
+}

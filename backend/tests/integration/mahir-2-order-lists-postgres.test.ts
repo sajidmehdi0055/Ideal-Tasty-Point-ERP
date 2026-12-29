@@ -17,7 +17,7 @@ type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-ex
 
 const OTHER_BRANCH = 'branch-other';
 const BOARD_KEYS = ['id', 'order_number', 'business_day_id', 'token_no', 'order_type', 'table_name', 'customer_name', 'counter_name', 'kitchen_status',
-  'tickets_total', 'tickets_ready', 'items_total', 'created_at', 'ready_at', 'done_at', 'payment_state', 'rider_id', 'pending_approval',
+  'tickets_total', 'tickets_ready', 'items_total', 'grand_total', 'created_at', 'ready_at', 'done_at', 'payment_state', 'rider_id', 'pending_approval',
   'order_reference', 'customer_id', 'waiter_id', 'waiter_name', 'covers', 'planned_rider_id', 'live_version'];
 const MONEY = ['subtotal', 'cancelled_total', 'discount_total', 'tax_amount', 'delivery_charge', 'grand_total', 'paid', 'due'] as const;
 
@@ -305,7 +305,7 @@ describe('branch isolation and permissions', () => {
   });
 });
 
-describe('the order-list money agrees with readOrderFigures (order-list-sql.ts FULL_SELECT is a deliberate copy)', () => {
+describe('the order-list money agrees with readOrderFigures (order-sql.ts ORDER_MONEY_FROM is a deliberate copy)', () => {
   it('for every listed order (bill, rider hand-over, money now; discount, cancellation, delivery charge, tax, refund) the figures are equal', async () => {
     // H: a delivery order (area charge 150) with 50 off, paid in cash to the Manager, then 100 of it refunded from his drawer.
     const h1 = await f.send('Cashier', { ...f.delivery(f.burger(1), '850.00'), ...area.fields });

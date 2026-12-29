@@ -29,7 +29,7 @@ import { LinkSizesByNameButton } from './LinkSizesByName';
 import { LinkLocationDialog, StockLocationCell, useStockLocations } from './DepartmentLocation';
 import { StationCategoriesDialog } from './StationCategories';
 import { plural } from '../../../lib/format';
-import { ErrorBanner, OnOffBadge, PosSetupScreen, UrduText } from './shared';
+import { ErrorBanner, OnOffBadge, PosSetupScreen, RowActions, UrduText } from './shared';
 import { useMenuVersion } from './use-menu-version';
 import { Panel } from '../bookings/parts';
 
@@ -472,25 +472,14 @@ function PlacesList({ kind, tables }: { kind: ListKind; tables?: TablesSetup }) 
               </TableCell>
               {canManage ? (
                 <TableCell className="text-right">
-                  <div className={`flex justify-end gap-2 ${kind === 'departments' ? 'whitespace-nowrap' : ''}`}>
+                  <div className="flex justify-end gap-2 whitespace-nowrap">
                     {/* Mahir 4.5 (issuance contract 4.5): which categories its station sees on "Mera stock" (pos.setup). */}
                     {kind === 'departments' && can('pos.setup') ? (
                       <Button size="xs" variant="secondary" onClick={() => setDialog({ kind: 'categories', row: row as DepartmentRow })} aria-label={`Mera stock categories of ${row.name}`}>
                         Mera stock
                       </Button>
                     ) : null}
-                    <Button size="xs" variant="secondary" onClick={() => setDialog({ kind: 'edit', row })} aria-label={`Edit ${row.name}`}>
-                      Edit
-                    </Button>
-                    {row.active ? (
-                      <Button size="xs" variant="danger-text" loading={busyId === row.id} onClick={() => switchOff(row)} aria-label={`Switch off ${row.name}`}>
-                        Switch off
-                      </Button>
-                    ) : (
-                      <Button size="xs" variant="secondary" loading={busyId === row.id} onClick={() => void setActiveFlag(row, true)} aria-label={`Switch on ${row.name}`}>
-                        Switch on
-                      </Button>
-                    )}
+                    <RowActions name={row.name} active={row.active} busy={busyId === row.id} onEdit={() => setDialog({ kind: 'edit', row })} onSwitch={next => (next ? void setActiveFlag(row, true) : switchOff(row))} />
                   </div>
                 </TableCell>
               ) : null}
@@ -664,20 +653,7 @@ function VariantTable({
             </TableCell>
             {canManage ? (
               <TableCell className="text-right">
-                <div className="flex justify-end gap-2">
-                  <Button size="xs" variant="secondary" onClick={() => onEdit(row)} aria-label={`Edit ${row.name}`}>
-                    Edit
-                  </Button>
-                  {row.active ? (
-                    <Button size="xs" variant="danger-text" loading={busyId === row.id} onClick={() => onSwitch(row, false)} aria-label={`Switch off ${row.name}`}>
-                      Switch off
-                    </Button>
-                  ) : (
-                    <Button size="xs" variant="secondary" loading={busyId === row.id} onClick={() => onSwitch(row, true)} aria-label={`Switch on ${row.name}`}>
-                      Switch on
-                    </Button>
-                  )}
-                </div>
+                <RowActions name={row.name} active={row.active} busy={busyId === row.id} onEdit={() => onEdit(row)} onSwitch={next => onSwitch(row, next)} />
               </TableCell>
             ) : null}
           </tr>

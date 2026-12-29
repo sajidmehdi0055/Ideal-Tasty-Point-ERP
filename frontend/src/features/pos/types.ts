@@ -366,9 +366,13 @@ export interface PosOrderRow {
   id: string; order_number: number; business_day_id: string; token_no: number | null; order_type: OrderType;
   table_name: string | null; customer_name: string | null; counter_name: string;
   kitchen_status: KitchenStatus; tickets_total: number; tickets_ready: number; // "n of m ready"
-  items_total: Money; created_at: string; ready_at: string | null; done_at: string | null;
+  /** The items after cancellations; before discount, tax and delivery charge. */
+  items_total: Money;
+  /** The bill's total when paid, the rider's amount while OUT unpaid, else what the bill would be now (= figures.bill_total). */
+  grand_total: Money;
+  created_at: string; ready_at: string | null; done_at: string | null;
   live_version: string;
-  /** POS-3 (pos-3-contract 6.2, 11): the one money field of the live row. */
+  /** POS-3 (pos-3-contract 6.2, 11): the payment state of the live row. */
   payment_state: PaymentState;
   /** POS-4 (pos-4-contract 6.2, 11.1): the hand-over's rider (OUT or SETTLED), or null. */
   rider_id: string | null;
@@ -397,7 +401,7 @@ export interface PosOrderListRow extends PosOrderRow {
   payment_methods: string[];
   rider_name: string | null;
   delivery_area_id: string | null; area_name: string | null; area_name_ur: string | null;
-  subtotal: Money; cancelled_total: Money; discount_total: Money; tax_amount: Money; delivery_charge: Money; grand_total: Money;
+  subtotal: Money; cancelled_total: Money; discount_total: Money; tax_amount: Money; delivery_charge: Money;
   paid: Money; due: Money;
 }
 /** Mahir 2.3: `GET /api/pos/orders/summary`: the totals of every order matching the filters (not one page). */
@@ -652,7 +656,21 @@ export interface CustomerRow extends Partial<CustomerProfile> {
   blacklisted_by?: string | null;
   blacklisted_by_name?: string | null;
   blacklisted_at?: string | null;
+  /** Mahir 9.4 (6): the active group. `level` and `figures` only with `figures=true`; `spend` only for `customer.credit.manage`. */
+  group?: { id: string; name: string } | null;
+  level?: ({ id: string; held_until?: string } & CustomerLevelLabel) | null; // held_until: one customer (GET /:id)
+  figures?: CustomerFigures;
 }
+
+// --- Mahir 9.4: customer groups and levels (mahir-9.4-groups-levels-contract.md 6) ----------------------
+export type CustomerLevelColour = 'AMBER' | 'GREY' | 'BLUE' | 'GREEN';
+export interface CustomerLevelLabel { name: string; colour: CustomerLevelColour }
+export interface CustomerFigures { order_count: number; last_order_at: string | null; spend?: Money }
+/** GET /api/pos/customer-labels: the active ones, for filters and the form. */
+export interface CustomerLabels { groups: { id: string; name: string }[]; levels: ({ id: string } & CustomerLevelLabel)[] }
+export interface CustomerGroupRow extends SetupRow { customer_count: number }
+export interface CustomerLevelInput extends CustomerLevelLabel { rank: number; min_spend: Money; min_orders: number; window_days: number; hold_days: number }
+export interface CustomerLevelRow extends CustomerLevelInput { id: string; active: boolean; customer_count: number }
 
 // --- Mahir 1.2: customer record and address book (mahir-1.2-customer-address-contract.md 3) -------------
 export type CustomerType = 'INDIVIDUAL' | 'BUSINESS';
@@ -680,6 +698,9 @@ export interface CounterCustomer extends CustomerProfile {
   blacklist_reason?: string | null;
   blacklisted_by_name?: string | null;
   blacklisted_at?: string | null;
+  /** Mahir 9.4: display only (absent from an older server). */
+  group_name?: string | null;
+  level?: CustomerLevelLabel | null;
 }
 /** A2 body (strict: no credit_allowed / credit_limit / active). */
 export interface CounterCustomerInput extends Partial<CustomerProfile> {

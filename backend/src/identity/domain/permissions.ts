@@ -101,6 +101,8 @@ const REQUIRES: Readonly<Record<string, readonly string[]>> = {
   'pos.credit.approve': ['customer.view'],
   'customer.credit.manage': ['customer.view'],
   'customer.credit.collect': ['customer.view', 'pos.shift.own'],
+  // Mahir 9.4 (mahir-9.4-groups-levels-contract.md 5).
+  'customer.export': ['customer.credit.manage'],
   // POS-4 (docs/engineering/pos-4-contract.md 4.1).
   'pos.day.close.override': ['pos.day.manage'],
   'pos.rider.view': ['pos.order.view'],
@@ -230,6 +232,8 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = Object.freeze
   p('Customers and credit', 'customer.view', 'Find customers; see their outstanding, limit and ledger'),
   p('Customers and credit', 'customer.credit.manage', 'Add and edit customers, credit allowed and limit, enter the opening balance, approve or remove a blacklist'),
   p('Customers and credit', 'customer.credit.collect', "Receive a credit customer's payment at the counter (into my own shift)"),
+  // Mahir 9.4 (contract 5): every phone number at once; seeded to no role, an Owner ticks it.
+  p('Customers and credit', 'customer.export', 'Take out the customer list as a file, with every phone number'),
   // Mahir 9.1 (contract 4, PKQ-193): Cashier, Manager and Owner; staff type reviews in.
   p('Complaints and reviews', 'complaint.view', 'See customer complaints, with CSV'),
   p('Complaints and reviews', 'complaint.manage', 'Write, assign, work on, close and reopen complaints'),
@@ -294,8 +298,9 @@ export function isOwnerManagerOnly(code: string): boolean {
  * Mahir 10.1 (contract status block and 7; PKQ-192, Q-16 a): grantable codes the Manager does not start with. The Owner
  * may tick them for a role or a person. Seeded by no migration for MANAGER (202612310500 seeds only accounts.entry.record).
  * DASH-1 (PKQ-280): nor the dashboard's supplier figure (202612310650 seeds only dashboard.view for MANAGER).
+ * Mahir 9.4 (contract 5): nor the customer list as a file; no role starts with that one.
  */
-export const MANAGER_NOT_STARTING_CODES: ReadonlySet<string> = new Set(['accounts.ledger.view', 'accounts.chart.manage', 'accounts.period.lock', 'dashboard.supplier.view']);
+export const MANAGER_NOT_STARTING_CODES: ReadonlySet<string> = new Set(['accounts.ledger.view', 'accounts.chart.manage', 'accounts.period.lock', 'dashboard.supplier.view', 'customer.export']);
 /** Manager starting permissions: every grantable code except MANAGER_NOT_STARTING_CODES. */
 export const MANAGER_STARTING_CODES: readonly string[] = Object.freeze(GRANTABLE_CODES.filter(code => !MANAGER_NOT_STARTING_CODES.has(code)));
 

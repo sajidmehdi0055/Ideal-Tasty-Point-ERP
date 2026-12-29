@@ -8,12 +8,17 @@ import { likePattern, toPage, type Page } from '../../inventory/domain/paging.js
 import { readerFor, withRetriedTransaction } from '../../inventory/persistence/transaction.js';
 import { money, signedPaisa, splitBalance } from '../domain/bill-math.js';
 import type {
-  BlacklistTarget, CollectionInput, CustomerCreateInput, CustomerPatchInput, CustomersQuery, LedgerQuery,
+  BlacklistTarget, CollectionInput, CustomerCreateInput, CustomerPatchInput, CustomersFilter, CustomersQuery, LedgerQuery,
 } from '../domain/pay-schemas.js';
-import type { Collection, CollectionReceipt, CreditRequest, CustomerRow, LedgerEntry } from '../domain/pay-types.js';
+import type {
+  Collection, CollectionReceipt, CreditRequest, CustomerDetail, CustomerExportRow, CustomerLevelHeld, CustomerListRow, CustomerRow, LedgerEntry,
+} from '../domain/pay-types.js';
 import { paisa } from '../domain/schemas.js';
 import { lockCustomer, lockOwnOpenShift, readBillContext } from './bill-write.js';
 import { CREDIT_REQUEST_SELECT } from './credit-request-sql.js';
+import {
+  NOT_CANCELLED_WHOLE, readActiveLevels, readFigures, readHeldLevels, readLevelsOf, readOrderFigures, SORT_VALUES, type ActiveLevel,
+} from './customer-figures-sql.js';
 import { appendMoneyAudit, drawDocNumber } from './money-audit.js';
 import { ts } from './sql-time.js';
 
@@ -32,12 +37,16 @@ export const PROFILE_COLUMNS = `c.customer_type, c.alt_phone, c.landline, c.emai
   c.blacklisted, c.blacklist_reason, (SELECT bu.display_name FROM app_user bu WHERE bu.id = c.blacklisted_by) AS blacklisted_by_name,
   ${ts('c.blacklisted_at')} AS blacklisted_at`;
 
+/** Mahir 9.4 (G-2): the group of customer `c` as { id, name }; NULL without one or while it is switched off. */
+export const ACTIVE_GROUP = `(SELECT jsonb_build_object('id', g.id, 'name', g.name) FROM pos_customer_group g WHERE g.id = c.group_id AND g.active)`;
+
 const CUSTOMER_SELECT = `SELECT c.id, c.name, c.phone, c.credit_allowed, c.credit_limit::text AS credit_limit, c.active, c.note, ${PROFILE_COLUMNS},
   c.blacklisted_by,
   GREATEST(b.balance, 0)::numeric(14,2)::text AS outstanding, GREATEST(-b.balance, 0)::numeric(14,2)::text AS advance,
   (CASE WHEN c.active AND c.credit_allowed THEN GREATEST(c.credit_limit - b.balance, 0) ELSE 0 END)::numeric(14,2)::text AS available_credit,
   EXISTS (SELECT 1 FROM pos_customer_ledger l WHERE l.customer_id = c.id AND l.kind = 'OPENING') AS has_opening_balance,
-  NOT EXISTS (SELECT 1 FROM pos_customer_ledger l WHERE l.customer_id = c.id) AS opening_balance_allowed
+  NOT EXISTS (SELECT 1 FROM pos_customer_ledger l WHERE l.customer_id = c.id) AS opening_balance_allowed,
+  ${ACTIVE_GROUP} AS "group"
 FROM pos_customer c
 CROSS JOIN LATERAL (SELECT COALESCE((SELECT l.balance_after FROM pos_customer_ledger l WHERE l.customer_id = c.id
                                      ORDER BY l.entry_no DESC LIMIT 1), 0) AS balance) b`;
@@ -66,24 +75,135 @@ export function customerSearch(search: string | null, at: number): { where: stri
   };
 }
 
-const LIST_SEARCH = customerSearch(null, 2).where;
+/** L-1, G-2: `group` and `level` of the filter must be an active one of the branch. */
+const groupInvalid = () => new AppError(400, 'CUSTOMER_GROUP_INVALID', 'This customer group is unknown or switched off');
+const levelInvalid = () => new AppError(400, 'CUSTOMER_LEVEL_INVALID', 'This customer level is unknown or switched off');
 
-export async function listCustomers(pool: Pool, branchId: string, query: CustomersQuery): Promise<Page<CustomerRow>> {
+/** Mahir 9.4 (G-2): an active group of the branch, else 400; with `share` it stays active until the caller's transaction ends. */
+export async function activeGroup(db: Db, branchId: string, id: string, share = false): Promise<{ id: string; name: string }> {
+  const row = (await db.query<{ id: string; name: string }>(
+    `SELECT id, name FROM pos_customer_group WHERE id = $1 AND branch_id = $2 AND active${share ? ' FOR SHARE' : ''}`, [id, branchId])).rows[0];
+  if (!row) throw groupInvalid();
+  return row;
+}
+
+const LAST_30_DAYS = `now() - interval '720 hours'`;
+/** Contract 9.4 section 6: has ordered, but not in the last 30 days; or added in this calendar month in Karachi. */
+const WHO = {
+  NOT_SEEN_30: `EXISTS (SELECT 1 FROM pos_order o WHERE o.customer_id = c.id AND ${NOT_CANCELLED_WHOLE})
+             AND NOT EXISTS (SELECT 1 FROM pos_order o WHERE o.customer_id = c.id AND o.created_at >= ${LAST_30_DAYS} AND ${NOT_CANCELLED_WHOLE})`,
+  NEW_THIS_MONTH: `c.created_at >= date_trunc('month', now() AT TIME ZONE 'Asia/Karachi') AT TIME ZONE 'Asia/Karachi'`,
+} as const;
+
+/** The filters of the list as SQL ($1 = the branch) and their values; `name` tells one text from another (prepared statements). */
+function listWhere(branchId: string, query: CustomersFilter): { name: string; where: string; values: unknown[] } {
   const search = customerSearch(query.search ?? null, 2);
-  const cursor = query.cursor ?? null;
+  const values: unknown[] = [branchId, ...search.values, query.credit_allowed ?? null, query.active ?? null];
+  const names: string[] = [];
+  let where = `c.branch_id = $1 AND ${search.where} AND ($6::boolean IS NULL OR c.credit_allowed = $6) AND ($7::boolean IS NULL OR c.active = $7)`;
+  const add = (name: string, sql: string) => { names.push(name); where += `\n             AND ${sql}`; };
   // Mahir 1.11 (B1, 7): the blacklist filter as a literal condition, so the list uses pos_customer_blacklisted_idx.
-  const blacklisted = query.blacklisted === undefined ? '' : query.blacklisted ? 'AND c.blacklisted' : 'AND NOT c.blacklisted';
-  const rows = (await readerFor(pool).query<CustomerRow & { sort_name: string }>({
-    name: `mahir12-customers${query.blacklisted === undefined ? '' : query.blacklisted ? '-blacklisted' : '-not-blacklisted'}`,
-    text: `${CUSTOMER_SELECT.replace('SELECT c.id,', 'SELECT lower(c.name) AS sort_name, c.id,')}
-           WHERE c.branch_id = $1 AND ${LIST_SEARCH} ${blacklisted}
-             AND ($6::boolean IS NULL OR c.credit_allowed = $6) AND ($7::boolean IS NULL OR c.active = $7)
-             AND ($8::text IS NULL OR (lower(c.name), c.id) > ($8::text, $9::uuid))
-           ORDER BY lower(c.name), c.id LIMIT $10`,
-    values: [branchId, ...search.values, query.credit_allowed ?? null, query.active ?? null,
-      cursor?.[0] ?? null, cursor?.[1] ?? null, query.limit + 1],
-  })).rows;
-  return toPage(rows, query.limit, row => [row.sort_name, row.id], ({ sort_name: _s, ...row }) => { void _s; return row; });
+  if (query.blacklisted !== undefined) add(query.blacklisted ? 'blacklisted' : 'not-blacklisted', query.blacklisted ? 'c.blacklisted' : 'NOT c.blacklisted');
+  if (query.group === 'none') {
+    add('no-group', 'NOT EXISTS (SELECT 1 FROM pos_customer_group g WHERE g.id = c.group_id AND g.active)');
+  } else if (query.group !== undefined) {
+    values.push(query.group);
+    add('group', `c.group_id = $${values.length}`);
+  }
+  if (query.who) add(query.who === 'NOT_SEEN_30' ? 'not-seen' : 'new', WHO[query.who]);
+  return { name: names.join('-'), where, values };
+}
+
+/**
+ * The customers of the list in its order with their sort value: by name, or by spend / orders, the largest first, then
+ * id. The caller checked `group`. A level is compared by who holds it (`held`), worked out before. `after` = the cursor.
+ */
+async function findCustomers(db: Db, branchId: string, query: CustomersFilter, held: Map<string, CustomerLevelHeld>, after: CustomersQuery['cursor'],
+  limit: number | null): Promise<{ id: string; sort_value: string }[]> {
+  const { where, values } = listWhere(branchId, query);
+  const param = (value: unknown, type: string) => `$${values.push(value)}::${type}`;
+  const byLevel = query.level === undefined ? '' : query.level === 'none' ? `AND c.id <> ALL(${param([...held.keys()], 'uuid[]')})`
+    : `AND c.id = ANY(${param([...held].filter(([, level]) => level.id === query.level).map(([id]) => id), 'uuid[]')})`;
+  if (query.sort === 'name') {
+    const next = after ? `AND (lower(c.name), c.id) > (${param(after[0], 'text')}, ${param(after[1], 'uuid')})` : '';
+    return (await db.query<{ id: string; sort_value: string }>(
+      `SELECT c.id, lower(c.name) AS sort_value FROM pos_customer c WHERE ${where} ${byLevel} ${next}
+       ORDER BY lower(c.name), c.id LIMIT ${param(limit, 'bigint')}`, values)).rows;
+  }
+  let next = '';
+  if (after) {
+    const value = param(after[1], 'numeric');
+    next = `AND (COALESCE(s.v, 0) < ${value} OR (COALESCE(s.v, 0) = ${value} AND c.id > ${param(after[2], 'uuid')}))`;
+  }
+  return (await db.query<{ id: string; sort_value: string }>(
+    `SELECT c.id, COALESCE(s.v, 0)::text AS sort_value FROM pos_customer c LEFT JOIN (${SORT_VALUES[query.sort]}) s ON s.customer_id = c.id
+     WHERE ${where} ${byLevel} ${next} ORDER BY COALESCE(s.v, 0) DESC, c.id LIMIT ${param(limit, 'bigint')}`, values)).rows;
+}
+
+/** Checks the group and level of the filter (400), then the levels: of everybody when the list is filtered by level. */
+async function checkLabels(db: Db, branchId: string, query: CustomersFilter): Promise<ActiveLevel[]> {
+  if (query.group !== undefined && query.group !== 'none') await activeGroup(db, branchId, query.group);
+  const levels = await readActiveLevels(db, branchId);
+  if (query.level !== undefined && query.level !== 'none' && !levels.some(level => level.id === query.level)) throw levelInvalid();
+  return levels;
+}
+
+/**
+ * The Customers screen list. By name without figures (the Pay dialog's way) it is one statement, as before Mahir 9.4;
+ * else one snapshot: who is on the page first, then the rows, levels and figures of those only. `withSpend` = the
+ * caller may see what a customer spent (customer.credit.manage).
+ */
+export async function listCustomers(pool: Pool, branchId: string, query: CustomersQuery, withSpend: boolean): Promise<Page<CustomerListRow>> {
+  if (query.sort === 'name' && query.level === undefined && !query.figures) {
+    const db = readerFor(pool);
+    if (query.group !== undefined && query.group !== 'none') await activeGroup(db, branchId, query.group);
+    const { name, where, values } = listWhere(branchId, query);
+    const at = values.length;
+    const rows = (await db.query<CustomerRow & { sort_name: string }>({
+      name: `mahir94-customers-${name}`,
+      text: `${CUSTOMER_SELECT.replace('SELECT c.id,', 'SELECT lower(c.name) AS sort_name, c.id,')}
+           WHERE ${where} AND ($${at + 1}::text IS NULL OR (lower(c.name), c.id) > ($${at + 1}::text, $${at + 2}::uuid))
+           ORDER BY lower(c.name), c.id LIMIT $${at + 3}`,
+      values: [...values, query.cursor?.[0] ?? null, query.cursor?.[1] ?? null, query.limit + 1],
+    })).rows;
+    return toPage(rows, query.limit, row => [row.sort_name, row.id], ({ sort_name: _s, ...row }) => { void _s; return row; });
+  }
+  return readFigures(pool, async db => {
+    const levels = await checkLabels(db, branchId, query);
+    const everybody = query.level === undefined ? null : await readHeldLevels(db, branchId, levels, null);
+    const found = await findCustomers(db, branchId, query, everybody ?? new Map(), query.cursor, query.limit + 1);
+    const page = toPage(found, query.limit, row => (query.sort === 'name' ? [row.sort_value, row.id] : [query.sort, row.sort_value, row.id]), row => row.id);
+    const rows = new Map((await db.query<CustomerRow>({
+      name: 'mahir94-customer-rows', text: `${CUSTOMER_SELECT} WHERE c.branch_id = $1 AND c.id = ANY($2::uuid[])`, values: [branchId, page.rows],
+    })).rows.map(row => [row.id, row]));
+    if (!query.figures) return { ...page, rows: page.rows.map(id => rows.get(id)!) };
+    const held = everybody ?? await readHeldLevels(db, branchId, levels, page.rows);
+    const figures = await readOrderFigures(db, branchId, page.rows, withSpend);
+    return {
+      ...page,
+      rows: page.rows.map(id => {
+        const level = held.get(id);
+        return { ...rows.get(id)!, level: level ? { id: level.id, name: level.name, colour: level.colour } : null, figures: figures(id) };
+      }),
+    };
+  });
+}
+
+/** Mahir 9.4: the rows of the CSV: the list with the same filters and sort, all of it, on one snapshot. */
+export async function exportCustomers(pool: Pool, branchId: string, query: CustomersFilter): Promise<CustomerExportRow[]> {
+  return readFigures(pool, async db => {
+    const levels = await checkLabels(db, branchId, query);
+    const held = await readHeldLevels(db, branchId, levels, null);
+    const found = await findCustomers(db, branchId, query, held, undefined, null);
+    const figures = await readOrderFigures(db, branchId, null, true);
+    const rows = new Map((await db.query<Pick<CustomerExportRow, 'name' | 'phone' | 'customer_type' | 'group_name' | 'created_at' | 'active'> & { id: string }>(
+      `SELECT c.id, c.name, c.phone, c.customer_type, g.name AS group_name, ${ts('c.created_at')} AS created_at, c.active
+       FROM pos_customer c LEFT JOIN pos_customer_group g ON g.id = c.group_id AND g.active WHERE c.branch_id = $1`, [branchId])).rows.map(row => [row.id, row]));
+    return found.map(({ id }) => {
+      const { order_count, last_order_at, spend } = figures(id);
+      return { ...rows.get(id)!, level_name: held.get(id)?.name ?? null, order_count, last_order_at, spend: spend ?? null };
+    });
+  });
 }
 
 const LEDGER_SELECT = `SELECT l.entry_no, l.kind, l.amount::text AS amount, l.balance_after::text AS balance_after,
@@ -112,7 +232,7 @@ export async function customerLedger(pool: Pool, branchId: string, id: string, q
   return toPage(rows, query.limit, row => [row.entry_no], row => row);
 }
 
-export async function customerDetail(pool: Pool, branchId: string, id: string): Promise<CustomerRow & { ledger: LedgerEntry[]; pending_credit_requests: CreditRequest[] }> {
+export async function customerDetail(pool: Pool, branchId: string, id: string, withSpend: boolean): Promise<CustomerDetail> {
   const db = readerFor(pool);
   const row = await readCustomerRow(db, branchId, id);
   if (!row) throw customerNotFound();
@@ -121,7 +241,10 @@ export async function customerDetail(pool: Pool, branchId: string, id: string): 
     name: 'pos3-customer-pending-requests',
     text: `${CREDIT_REQUEST_SELECT} WHERE r.customer_id = $1 AND r.status = 'PENDING' ORDER BY r.created_at, r.id`, values: [id],
   })).rows;
-  return { ...row, ledger, pending_credit_requests: pending };
+  const labels = await readFigures(pool, async read => ({
+    level: (await readLevelsOf(read, branchId, [id])).get(id) ?? null, figures: (await readOrderFigures(read, branchId, [id], withSpend))(id),
+  }));
+  return { ...row, ledger, pending_credit_requests: pending, ...labels };
 }
 
 /** Reads the existing customer a 409 DUPLICATE_CUSTOMER_PHONE carries (the Counter routes pass their own, credit-free reader). */

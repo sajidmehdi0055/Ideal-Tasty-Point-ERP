@@ -46,6 +46,8 @@ const loaders = {
   posAddons: () => import('../features/pos/setup/AddonsPage'),
   posPrices: () => import('../features/pos/setup/PricesPage'),
   posPlaces: () => import('../features/pos/setup/PlacesPages'),
+  // Mahir 9.4: customer groups and levels.
+  posCustomerLabels: () => import('../features/pos/setup/CustomerLabelsPage'),
   posTimeLimits: () => import('../features/pos/setup/TimeLimitsPage'),
   posPreview: () => import('../features/pos/setup/PreviewPage'),
   // Mahir 3.5: Menu changes and undo.
@@ -154,6 +156,7 @@ export const Screens = {
   PosWaitersPage: screen('posPlaces', 'PosWaitersPage'),
   PosReadyNotesPage: screen('posPlaces', 'PosReadyNotesPage'),
   PosVariantsPage: screen('posPlaces', 'PosVariantsPage'),
+  PosCustomerLabelsPage: screen('posCustomerLabels', 'PosCustomerLabelsPage'),
   PosTimeLimitsPage: screen('posTimeLimits', 'PosTimeLimitsPage'),
   PosPreviewPage: screen('posPreview', 'PosPreviewPage'),
   PosMenuChangesPage: screen('posMenuChanges', 'PosMenuChangesPage'),
@@ -212,6 +215,8 @@ export const Screens = {
   PurchaseReportsPage: screen('stockReports', 'PurchaseReportsPage'),
   FoodCostPage: screen('stockReports', 'FoodCostPage'),
   FoodCostTargetsPage: screen('stockReports', 'FoodCostTargetsPage'),
+  LowStockPage: screen('stockReports', 'LowStockPage'),
+  DemandSheetPage: screen('stockReports', 'DemandSheetPage'),
   WastagePage: screen('wastage', 'WastagePage'),
   StockAdjustmentsPage: screen('adjustments', 'StockAdjustmentsPage'),
   NewAdjustmentPage: screen('adjustments', 'NewAdjustmentPage'),

@@ -4,17 +4,19 @@ import { readerFor } from '../../inventory/persistence/transaction.js';
 import type { PosPaymentRepository, RetryKey } from '../application/payment-repository.js';
 import type { CreateOrderInput } from '../domain/order-schemas.js';
 import type {
-  AddressCreateInput, AddressPatchInput, BillSettingsInput, BlacklistTarget, CollectionInput, CounterCustomerInput, CustomerLookupQuery, CreditRequestsQuery, CustomerCreateInput, CustomerPatchInput, CustomersQuery, LedgerQuery,
+  AddressCreateInput, AddressPatchInput, BillSettingsInput, BlacklistTarget, CollectionInput, CounterCustomerInput, CustomerLookupQuery, CreditRequestsQuery, CustomerCreateInput, CustomerPatchInput, CustomersFilter, CustomersQuery, LedgerQuery,
   CashEntryWrite, ExpenseHeadCreateInput, ExpenseHeadPatchInput, ExpensesQuery, MethodCreateInput, MethodPatchInput, PaymentInput, ShiftsQuery, UnpaidQuery,
 } from '../domain/pay-schemas.js';
+import type { CustomerGroupInput, LevelCreateInput, LevelPatchInput, LevelsQuery } from '../domain/customer-label-schemas.js';
 import type { Approver } from '../application/approver-port.js';
 import {
   createExpenseHead, createMethod, listExpenseHeads, listMethods, patchExpenseHead, patchMethod, putBillSettings, readBillSettings,
 } from './bill-settings-store.js';
 import { decideCreditRequest, getCreditRequest, listCreditRequests, withdrawCreditRequest } from './credit-request-store.js';
 import {
-  collect, createCustomer, customerDetail, customerLedger, listCustomers, openingBalance, updateCustomer,
+  collect, createCustomer, customerDetail, customerLedger, exportCustomers, listCustomers, openingBalance, updateCustomer,
 } from './customer-store.js';
+import { createLevel, customerLabels, listLevels, setCustomerGroup, updateLevel } from './customer-label-store.js';
 import { readDueItems } from './due-orders-sql.js';
 import {
   addAddress, createCounterCustomer, customerHistory, listAddresses, lookupCustomers, requestCustomerBlacklist, setCustomerBlacklist, updateAddress,
@@ -53,8 +55,14 @@ export class PgPosPaymentRepository implements PosPaymentRepository {
   reviewShift(id: string, note: string | null, auth: AuthContext) { return reviewShift(this.pool, auth, id, note); }
   listShifts(query: ShiftsQuery, auth: AuthContext) { return listShifts(this.pool, auth, query); }
 
-  listCustomers(query: CustomersQuery, auth: AuthContext) { return listCustomers(this.pool, auth.branchId, query); }
-  customer(id: string, auth: AuthContext) { return customerDetail(this.pool, auth.branchId, id); }
+  listCustomers(query: CustomersQuery, auth: AuthContext, withSpend: boolean) { return listCustomers(this.pool, auth.branchId, query, withSpend); }
+  customer(id: string, auth: AuthContext, withSpend: boolean) { return customerDetail(this.pool, auth.branchId, id, withSpend); }
+  exportCustomers(query: CustomersFilter, auth: AuthContext) { return exportCustomers(this.pool, auth.branchId, query); }
+  customerLabels(auth: AuthContext) { return customerLabels(this.pool, auth.branchId); }
+  setCustomerGroup(input: CustomerGroupInput, auth: AuthContext) { return setCustomerGroup(this.pool, auth, input); }
+  listLevels(query: LevelsQuery, auth: AuthContext) { return listLevels(this.pool, auth.branchId, query); }
+  createLevel(input: LevelCreateInput, auth: AuthContext) { return createLevel(this.pool, auth, input); }
+  updateLevel(id: string, patch: LevelPatchInput, auth: AuthContext) { return updateLevel(this.pool, auth, id, patch); }
   ledger(id: string, query: LedgerQuery, auth: AuthContext) { return customerLedger(this.pool, auth.branchId, id, query); }
   createCustomer(input: CustomerCreateInput, auth: AuthContext) { return createCustomer(this.pool, auth, input); }
   updateCustomer(id: string, patch: CustomerPatchInput, auth: AuthContext) { return updateCustomer(this.pool, auth, id, patch); }

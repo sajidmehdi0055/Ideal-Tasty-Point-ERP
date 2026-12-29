@@ -8,3 +8,5 @@ export { DailyMovementPage, DayMovementPage } from './DailyMovementPage';
 export { PurchaseReportsPage } from './PurchaseReportsPage';
 export { FoodCostPage } from './FoodCostPage';
 export { FoodCostTargetsPage } from './FoodCostTargetsPage';
+export { LowStockPage } from './LowStockPage';
+export { DemandSheetPage } from './DemandSheetPage';
