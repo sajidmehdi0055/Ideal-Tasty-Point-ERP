@@ -49,6 +49,7 @@ const loaders = {
   // Mahir 9.4: customer groups and levels.
   posCustomerLabels: () => import('../features/pos/setup/CustomerLabelsPage'),
   posTimeLimits: () => import('../features/pos/setup/TimeLimitsPage'),
+  posPrepTimes: () => import('../features/pos/setup/PrepTimesPage'),
   posPreview: () => import('../features/pos/setup/PreviewPage'),
   // Mahir 3.5: Menu changes and undo.
   posMenuChanges: () => import('../features/pos/setup/MenuChangesPage'),
@@ -158,6 +159,7 @@ export const Screens = {
   PosVariantsPage: screen('posPlaces', 'PosVariantsPage'),
   PosCustomerLabelsPage: screen('posCustomerLabels', 'PosCustomerLabelsPage'),
   PosTimeLimitsPage: screen('posTimeLimits', 'PosTimeLimitsPage'),
+  PosPrepTimesPage: screen('posPrepTimes', 'PosPrepTimesPage'),
   PosPreviewPage: screen('posPreview', 'PosPreviewPage'),
   PosMenuChangesPage: screen('posMenuChanges', 'PosMenuChangesPage'),
   PosBulkEditPage: screen('posBulkEdit', 'PosBulkEditPage'),
@@ -268,6 +270,7 @@ const PRELOAD: [RegExp, LoaderKey][] = [
   [/^\/admin\/import/, 'dataImport'],
   [/^\/notifications/, 'notificationCentre'],
   [/^\/pos-setup\/time-limits/, 'posTimeLimits'],
+  [/^\/pos-setup\/prep-times/, 'posPrepTimes'],
   [/^\/pos-setup/, 'posMenu'],
   [/^\/pos\/(shifts|customers|credit-approvals|billing|riders|delivery-setup|approvals)/, 'posPay'],
   [/^\/pos\/reports/, 'posReport'],

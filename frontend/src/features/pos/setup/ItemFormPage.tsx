@@ -43,6 +43,7 @@ import { useMenuVersion } from './use-menu-version';
 import { AddSizeFromVariants } from './VariantPicker';
 import { sameTiming } from '../timing';
 import { TimingFields, timingDraftError, timingDraftOf, timingFromDraft, TIMING_OFF, type TimingDraft } from './timing-fields';
+import { GENERAL_LIMIT_TEXT, parsePrepMinutes, prepText, useGeneralKitchenLimit } from './prep-minutes';
 import type { VariantRow } from '../types';
 
 /**
@@ -142,6 +143,8 @@ function CreateItemForm() {
   const [groupIds, setGroupIds] = useState<string[]>([]);
   const [timing, setTiming] = useState<TimingDraft>(TIMING_OFF);
   const [timingError, setTimingError] = useState<string | null>(null);
+  const [prep, setPrep] = useState('');
+  const [prepError, setPrepError] = useState<string>();
   const [errors, setErrors] = useState<HeaderErrors>({});
   const [priceError, setPriceError] = useState<string>();
   const [sizeErrors, setSizeErrors] = useState<Record<string, string>>({});
@@ -175,7 +178,10 @@ function CreateItemForm() {
     setPriceError(priceProblem);
     setSizeErrors(sizeProblems);
     setTimingError(timingProblem);
-    return Object.keys(header).length === 0 && !priceProblem && Object.keys(sizeProblems).length === 0 && !timingProblem;
+    const prepParsed = parsePrepMinutes(prep);
+    const prepProblem = 'error' in prepParsed ? prepParsed.error : undefined;
+    setPrepError(prepProblem);
+    return Object.keys(header).length === 0 && !priceProblem && Object.keys(sizeProblems).length === 0 && !timingProblem && !prepProblem;
   }
 
   async function submit(event: FormEvent) {
@@ -183,6 +189,7 @@ function CreateItemForm() {
     setFormError(undefined);
     setExistingId(null);
     if (!check()) return;
+    const prepParsed = parsePrepMinutes(prep);
     const body: CreateItem = {
       kind: 'ITEM',
       ...headerBody(values),
@@ -200,6 +207,7 @@ function CreateItemForm() {
           }),
       addon_group_ids: groupIds,
       ...(timing.on ? { timing: timingFromDraft(timing) } : {}),
+      ...('value' in prepParsed && prepParsed.value !== null ? { prep_minutes: prepParsed.value } : {}),
     };
     setSaving(true);
     try {
@@ -289,6 +297,9 @@ function CreateItemForm() {
           onToggle={groupId => setGroupIds(ids => (ids.includes(groupId) ? ids.filter(entry => entry !== groupId) : [...ids, groupId]))}
           readOnly={false}
         />
+      </Section>
+      <Section title={PREP_TITLE}>
+        <PrepField value={prep} onChange={setPrep} error={prepError} />
       </Section>
       <Section title="Timing" description="Item kis din, kis waqt bikega. Band ho to category ka waqt (agar ho), warna hamesha.">
         <TimingFields value={timing} onChange={setTiming} inherited={categories.find(row => row.id === values.categoryId)?.timing ?? null} error={timingError} />
@@ -461,8 +472,80 @@ function EditItemContent({ item, onSaved, notice }: { item: MenuItem; onSaved: (
       ) : (
         <DealPartsSection item={item} readOnly={!canManage} canPrice={canPrice} onSaved={onSaved} />
       )}
+      {kind === 'ITEM' ? <PrepTimeSection item={item} readOnly={!canManage} onSaved={onSaved} /> : null}
       <TimingSection item={item} inherited={categories.find(row => row.id === item.category_id)?.timing ?? null} readOnly={!canManage} onSaved={onSaved} />
     </div>
+  );
+}
+
+// --- Preparation time (item-preparation-time-contract.md; design docs/design/item-preparation-time/Item) ---
+const PREP_TITLE = 'Tayyari ka waqt';
+
+function PrepField({ value, onChange, error, readOnly = false }: { value: string; onChange: (next: string) => void; error: string | undefined; readOnly?: boolean }) {
+  const general = useGeneralKitchenLimit();
+  return (
+    <>
+      <div className="max-w-[260px]">
+        <Input
+          label="Kitne minute mein tayyar ho"
+          inputMode="numeric"
+          value={value}
+          placeholder={general === null ? undefined : String(general)}
+          disabled={readOnly}
+          onChange={event => onChange(event.target.value)}
+          error={error}
+        />
+      </div>
+      <p className="text-[13px] leading-relaxed text-ink-secondary">
+        Har size par yehi waqt lagta hai. Is waqt ke baad kitchen screen par yeh item laal ho jata hai. {GENERAL_LIMIT_TEXT}
+        {general === null ? '' : ` (abhi ${general} minute)`}. Deal mein item ka apna waqt chalta hai.
+      </p>
+    </>
+  );
+}
+
+/** The item's own preparation time; saves on its own (PATCH `prep_minutes`, empty = null: the general limit again). */
+function PrepTimeSection({ item, readOnly, onSaved }: { item: MenuItem; readOnly: boolean; onSaved: OnSaved }) {
+  const toast = useToast();
+  const stored = item.prep_minutes ?? null;
+  const [text, setText] = useState(() => prepText(stored));
+  const [error, setError] = useState<string>();
+  const [saving, setSaving] = useState(false);
+  const parsed = parsePrepMinutes(text);
+  const changed = 'error' in parsed || parsed.value !== stored;
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    setError('error' in parsed ? parsed.error : undefined);
+    if ('error' in parsed || !changed) return;
+    setSaving(true);
+    try {
+      const { data, menuVersion } = await updateMenuItem(item.id, { prep_minutes: parsed.value });
+      onSaved(data, menuVersion);
+      setText(prepText(data.prep_minutes ?? null));
+      toast.success({ title: 'Tayyari ka waqt save ho gaya' });
+    } catch (failure) {
+      setError(describePosError(failure));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <form noValidate onSubmit={event => void save(event)}>
+      <Section
+        title={PREP_TITLE}
+        actions={
+          !readOnly ? (
+            <Button type="submit" size="sm" loading={saving} disabled={!changed}>
+              Save waqt
+            </Button>
+          ) : undefined
+        }
+      >
+        <PrepField value={text} onChange={setText} error={error} readOnly={readOnly} />
+      </Section>
+    </form>
   );
 }
 

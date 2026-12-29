@@ -45,14 +45,16 @@ export function newPrice(old: Money, mode: BulkPriceMode, change: bigint, roundi
 
 const SUMMARY_FIELD: Record<BulkCell['field'], keyof BulkSummary> = {
   price: 'prices', name: 'names', name_ur: 'urdu_names', code: 'codes', category_id: 'categories', department_id: 'departments', active: 'on_off',
+  prep_minutes: 'prep_times',
 };
 const SUMMARY_TEXT: Record<keyof BulkSummary, [string, string]> = {
   prices: ['qeemat', 'qeematein'], names: ['naam', 'naam'], urdu_names: ['Urdu naam', 'Urdu naam'], codes: ['code', 'codes'],
   categories: ['category', 'categories'], departments: ['department', 'departments'], on_off: ['on / off', 'on / off'],
+  prep_times: ['tayyari ka waqt', 'tayyari ke waqt'],
 };
 
 export function summaryOf(cells: readonly Pick<BulkCell, 'field'>[]): BulkSummary {
-  const summary: BulkSummary = { prices: 0, names: 0, urdu_names: 0, codes: 0, categories: 0, departments: 0, on_off: 0 };
+  const summary: BulkSummary = { prices: 0, names: 0, urdu_names: 0, codes: 0, categories: 0, departments: 0, on_off: 0, prep_times: 0 };
   for (const cell of cells) summary[SUMMARY_FIELD[cell.field]] += 1;
   return summary;
 }

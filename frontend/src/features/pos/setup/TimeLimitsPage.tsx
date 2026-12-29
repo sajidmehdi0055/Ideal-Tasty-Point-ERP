@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Button, Card, ErrorState, Input, LoadingState, useToast } from '../../../design-system/components';
 import { getPosSettings, updatePosSettings, type PosSettings } from '../api';
 import { describePosError } from '../messages';
+import { KITCHEN_RANGE, parseMinutes } from './prep-minutes';
 import { ErrorBanner, PosSetupScreen } from './shared';
 
 /**
@@ -18,16 +19,8 @@ export function PosTimeLimitsPage() {
   );
 }
 
-export const KITCHEN_RANGE = { min: 1, max: 240 } as const;
 export const DELIVERY_RANGE = { min: 5, max: 240 } as const;
 type Load = { status: 'loading' } | { status: 'error'; message: string } | { status: 'live'; saved: PosSettings };
-
-/** A whole number inside the range, or what is wrong with the text. */
-function parseMinutes(text: string, { min, max }: { min: number; max: number }): { value: number } | { error: string } {
-  const trimmed = text.trim();
-  if (!/^[0-9]{1,4}$/.test(trimmed) || Number(trimmed) < min || Number(trimmed) > max) return { error: `${min} se ${max} tak poora number likhein.` };
-  return { value: Number(trimmed) };
-}
 
 function TimeLimits() {
   const toast = useToast();

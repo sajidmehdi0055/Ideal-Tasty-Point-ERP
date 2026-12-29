@@ -108,7 +108,7 @@ describe('Kitchen aur delivery ka waqt', () => {
     expect(cells(TYPES, 'Dine-in')).toEqual(['48', '13', '3', '—', '16', '41']);
     expect(cells(TYPES, 'Total')).toEqual(['200', '14', '5', '18', '—', '96']);
     // T-5: today's limits judge every day; whoever may set them gets the link.
-    expect(screen.getByTestId('limits-note')).toHaveTextContent('Hadein: kitchen 15 min, delivery 40 min. Had poori hote hi order der mein gina jata hai (40 min 00 sec se), jaise kitchen ki screen par laal hota hai; us se kam "andar" hai. Yeh aaj ki setting hai aur muddat ke har din par wahi lagti hai');
+    expect(screen.getByTestId('limits-note')).toHaveTextContent('Hadein: kitchen ki aam had 15 min, delivery 40 min. Waqt ya had poori hote hi der gini jati hai (40 min 00 sec se), jaise kitchen ki screen par laal hota hai; us se kam "andar" hai. Jis item ka apna tayyari ka waqt likha hai woh usi waqt se dekha jata hai, jo ticket tayyar hote waqt likha tha; jis ka nahi likha us par kitchen ki aam had lagti hai. Department ka ticket der mein tab gina jata hai jab us ke sab se aakhir mein bane items der se tayyar hue. Dono hadein aaj ki setting hain aur muddat ke har din par wahi lagti hain');
     expect(screen.getByRole('link', { name: 'Waqt ki hadein badlein' })).toHaveAttribute('href', '/pos-setup/time-limits');
   });
 
@@ -117,13 +117,13 @@ describe('Kitchen aur delivery ka waqt', () => {
     const manager = renderWithAuth(<TimingPage />, { role: 'MANAGER' });
     expect(await screen.findByTestId('kpi-35 min ke andar pohncha')).toHaveTextContent('5258% · 90 mein se');
     expect(screen.getByTestId('kpi-35 min ya zyada laga')).toHaveTextContent('3842% · sab se lamba 96 min');
-    expect(screen.getByTestId('limits-note')).toHaveTextContent('Hadein: kitchen 12 min, delivery 35 min. Had poori hote hi order der mein gina jata hai (35 min 00 sec se)');
+    expect(screen.getByTestId('limits-note')).toHaveTextContent('Hadein: kitchen ki aam had 12 min, delivery 35 min. Waqt ya had poori hote hi der gini jati hai (35 min 00 sec se)');
     // No number of the page comes from anywhere but the answer; nothing says "set nahi".
     expect(document.body.textContent).not.toMatch(/40 min|15 min|set nahi/);
     await userEvent.click(screen.getByRole('button', { name: 'Department, area, rider' }));
     await screen.findByRole('table', { name: AREAS });
     expect(heads(AREAS).slice(-2)).toEqual(['35 min ke andar', '%']);
-    expect(heads(DEPARTMENTS)[4]).toBe('12 min ya zyada');
+    expect(heads(DEPARTMENTS)[4]).toBe('Der se tayyar');
     await userEvent.click(screen.getByRole('button', { name: 'Der wale orders' }));
     await screen.findByRole('table', { name: LIST });
     expect(screen.getByLabelText('Kitne minute ya zyada')).toHaveValue('35');
@@ -147,7 +147,7 @@ describe('Kitchen aur delivery ka waqt', () => {
     renderWithAuth(<TimingPage />, { role: 'MANAGER', route: '/pos/reports/timing?view=groups&from=2026-12-01&to=2026-12-19&order_type=DELIVERY' });
     await screen.findByRole('table', { name: DEPARTMENTS });
     expect(last(stub)).toEqual({ view: 'groups', from: '2026-12-01', to: '2026-12-19', order_type: 'DELIVERY' });
-    expect(heads(DEPARTMENTS)).toEqual(['Department', 'Tickets', 'Ausat min', 'Sab se lamba', '15 min ya zyada', '% der']);
+    expect(heads(DEPARTMENTS)).toEqual(['Department', 'Tickets', 'Ausat min', 'Sab se lamba', 'Der se tayyar', '% der']);
     expect(cells(DEPARTMENTS, 'Pizza')).toEqual(['60', '18', '41', '34', '58.6%']);
     expect(screen.getByTestId('untimed-tickets')).toHaveTextContent('2 tickets par "Tayyar" nahi dabaya gaya');
     expect(heads(AREAS)).toEqual(['Area', 'Orders', 'Delivered likha', 'Kitchen', 'Intezar', 'Raste mein', 'Darwaze tak', '40 min ke andar', '%']);
@@ -237,7 +237,7 @@ describe('Kitchen aur delivery ka waqt', () => {
     await userEvent.click(screen.getByRole('button', { name: /Print \/ PDF/ }));
     await waitFor(() => expect(printed).toHaveLength(1));
     expect(printed[0]).toContain('Order type: Delivery · is kaghaz par 51 mein se 1 se 50');
-    expect(printed[0]).toContain('Hadein: kitchen 15 min, delivery 40 min. Had poori hote hi order der mein gina jata hai');
+    expect(printed[0]).toContain('Hadein: kitchen ki aam had 15 min, delivery 40 min. Waqt ya had poori hote hi der gini jati hai');
     expect(printed[0]).not.toContain('Waqt ki hadein badlein');
     expect(printed[0]).not.toContain('Order dabayein');
     await userEvent.click(screen.getByRole('button', { name: /CSV/ }));

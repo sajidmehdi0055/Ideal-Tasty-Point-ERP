@@ -232,6 +232,7 @@ export const MENU_FIELD_TEXT: Record<string, string> = {
   active: 'chalu / band',
   order_types: 'order types',
   timing: 'timing',
+  prep_minutes: 'tayyari ka waqt',
   addon_group_ids: 'add-on groups',
   variant_id: 'variant',
   color: 'rang',

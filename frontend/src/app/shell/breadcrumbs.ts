@@ -165,6 +165,7 @@ const POS_TAB_TITLES: Record<string, string> = {
   variants: 'Variants',
   customers: 'Groups aur levels',
   'time-limits': 'Waqt ki hadein',
+  'prep-times': 'Tayyari ka waqt',
   preview: 'Preview',
   changes: 'Menu changes',
 };
