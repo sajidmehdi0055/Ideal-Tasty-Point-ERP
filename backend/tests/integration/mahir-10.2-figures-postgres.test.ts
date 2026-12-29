@@ -238,6 +238,18 @@ describe('suppliers and stock', () => {
       expect(await adds()).toBe(200);
     });
 
+    it('a late count that would leave goods worth nothing, or less: one mixed rate of what was there and what came late', async () => {
+      const [someone, zero, below] = [await supplier(), await product(), await product()];
+      for (const [item, left, value] of [[zero, '9', 225], [below, '8', 200]] as const) {
+        base = await stock();
+        await writtenAt(await receive(someone, eve, [item.line('2', '100')]), `${eve}T10:00:00+05:00`);
+        await receive(someone, eve, [item.line('10', '10')]);
+        expect(await adds()).toBe(300);
+        await counted(item.id, left); // 3 or 4 missing at 100 each = all of the 300, or more
+        expect(await adds()).toBe(value); // 300 for 12 = 25 each
+      }
+    });
+
     it('goods returned to the supplier on a day before the start day, written after it: at the cost they came in at', async () => {
       const [someone, atta] = [await supplier(), await product()];
       await writtenAt(await receive(someone, eve, [atta.line('10', '100')]), `${eve}T10:00:00+05:00`);

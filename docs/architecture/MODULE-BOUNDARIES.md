@@ -111,7 +111,7 @@ Record written with slice 10.1 from the boundary draft of [mahir-10.1-ledger-cor
   - Inventory: `inventory_accounts_supplier_read(branch, start, known)` = supplier balances (as `supplier_ledger_line`); `inventory_accounts_stock_read(branch, start, known)` = stock per item and place with rate and value (as the Stock value report 6.1; records written late at their own cost, contract section 3).
 - Contract, integration and regression tests: `backend/tests/{unit,integration}/mahir-10.2-*` (slice 10.2); `backend/tests/unit/mahir-10.1-ledger-core.test.ts`, `backend/tests/integration/mahir-10.1-ledger-core-postgres.test.ts`, `backend/tests/integration/mahir-10.1-migration-postgres.test.ts` (contract section 9, points 1 to 11).
 - Independent reviewer and approval evidence: per slice, two separate reviewers (QA and Security / Review): everything here is money.
-- Open decisions: Q-4, Q-5, Q-6, Q-9 to Q-11, Q-13 to Q-15, Q-17 of 10-accounting.md (later slices); the points of contract section 11.
+- Open decisions: Q-11 and Q-17 of 10-accounting.md (the others are answered, PKQ-192 and PKQ-251 to 258); the points of contract section 11.
 
 ### Dashboard (composer, DASH-1, 2026-12-25, [dash-1-contract.md](../engineering/dash-1-contract.md) 4)
 

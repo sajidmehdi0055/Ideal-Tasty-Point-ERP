@@ -357,13 +357,13 @@ RETURNS TABLE (item_id uuid, item_code text, item_name text, location_id uuid, l
     FROM places p JOIN items i ON i.id = p.item_id
   ), valued AS (
     -- parts = every part at its own cost; mixed = one rate for all that was there. The mixed one stands in when the start
-    -- quantity was below zero, or when a count difference at the rate of T would take away more than the stock is worth.
+    -- quantity was below zero, or when a count difference at the rate of T would take away all the stock is worth, or more, although some is left.
     SELECT r.*, (r.at_start + r.counted) * r.rate + r.received_cost + r.returned_cost AS parts,
            r.quantity * (greatest(r.at_start, 0) * r.rate + r.received_cost) / NULLIF(greatest(r.at_start, 0) + r.received, 0) AS mixed
     FROM rated r
   )
   SELECT v.item_id, v.item_code, v.item_name, v.location_id, l.name, v.quantity, round(v.rate, 6), v.source,
-         CASE WHEN v.quantity > 0 THEN round(CASE WHEN v.at_start < 0 OR v.parts < 0 THEN COALESCE(v.mixed, v.parts) ELSE v.parts END, 2) END
+         CASE WHEN v.quantity > 0 THEN round(CASE WHEN v.at_start < 0 OR v.parts <= 0 THEN COALESCE(v.mixed, v.parts) ELSE v.parts END, 2) END
   FROM valued v LEFT JOIN stock_location l ON l.id = v.location_id
   WHERE v.quantity <> 0
 $$;

@@ -2,7 +2,7 @@
 
 Source: read-only review of Mahir RMS on 2026-12-24 (nothing was saved, posted or changed there). Features only, our own words; no Mahir code, text, picture or data. Roadmap: [ERP-ROADMAP](../../engineering/ERP-ROADMAP.md) section 4a, Phase 10 (full accounting, PKQ-95 DEFAULT). The owner started the phase on 2026-12-24 (Master chat; PKQ number given at merge).
 
-Status: screen list, design and owner questions. **Q-1, Q-2, Q-3, Q-7, Q-8 and Q-16 answered 2026-12-24, all (a), and Q-12: design OK (PKQ-192); 10.1 is being built.** Design: Design artifact "Phase 10: Accounting design", https://claude.ai/artifact/LB2L7xnFXnGnJFp4cptSVQ, copy in [docs/design/mahir-10](../../design/mahir-10/). All figures in it are invented and agree with each other. Draft contract of the first slice: [mahir-10.1-ledger-core-contract.md](../../engineering/mahir-10.1-ledger-core-contract.md).
+Status: screen list, design and owner questions. **Q-1, Q-2, Q-3, Q-7, Q-8 and Q-16 answered 2026-12-24, all (a), and Q-12: design OK (PKQ-192); Q-4, Q-5, Q-6, Q-9, Q-10, Q-13, Q-14 and Q-15 answered 2026-12-25 to 2026-12-30 (PKQ-251 to 258). Open: Q-11, Q-17. 10.1 is on main; 10.2 (opening balances) is built, [contract](../../engineering/mahir-10.2-opening-balances-contract.md).** Design: Design artifact "Phase 10: Accounting design", https://claude.ai/artifact/LB2L7xnFXnGnJFp4cptSVQ, copy in [docs/design/mahir-10](../../design/mahir-10/). All figures in it are invented and agree with each other. Draft contract of the first slice: [mahir-10.1-ledger-core-contract.md](../../engineering/mahir-10.1-ledger-core-contract.md).
 
 Everything here is money: every slice has two reviewers (QA and Security / Review) and the Architect.
 
