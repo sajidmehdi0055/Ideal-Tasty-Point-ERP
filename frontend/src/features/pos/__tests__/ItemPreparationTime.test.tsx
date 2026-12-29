@@ -195,9 +195,11 @@ describe('Tayyari ka waqt: the page', () => {
     act(() => dispatchLiveData({ type: 'MENU', id: 'menu', version: '75', op: 'UPSERT', fields: {} } as never));
     await waitFor(() => expect(field('Chicken tikka pizza')).toHaveValue('9'), { timeout: LIVE_RESET_DEBOUNCE_MS + 2000 });
     expect(field('Fajita pizza')).toHaveValue('19');
+    await user.clear(field('Fajita pizza'));
+    await user.type(field('Fajita pizza'), '22');
     await user.click(save());
     await waitFor(() => expect(api.calls('POST', BULK)).toHaveLength(1));
-    expect((api.calls('POST', BULK)[0]!.body as { cells: unknown[] }).cells).toEqual([{ target: 'ITEM', id: 'i2', field: 'prep_minutes', expected: 18, value: 19 }]);
+    expect((api.calls('POST', BULK)[0]!.body as { cells: unknown[] }).cells).toEqual([{ target: 'ITEM', id: 'i2', field: 'prep_minutes', expected: 18, value: 22 }]);
   });
 });
 
