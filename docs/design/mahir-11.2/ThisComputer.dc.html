@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="ur-Latn">
+<head>
+<meta charset="utf-8">
+<title>This computer</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap">
+<style>
+body{margin:0}
+a{color:#3346d3}a:hover{color:#2a3bb8}
+a:focus-visible,input:focus-visible{outline:2px solid #3346d3;outline-offset:2px}
+</style>
+</helmet>
+<div style="font-family: Manrope, system-ui, sans-serif; font-size: 14px; line-height: 1.4; color: #0f172a; background: #f6f7fb; min-height: 620px; box-sizing: border-box">
+<header style="background: #ffffff; border-bottom: 1px solid #e6e9f0; padding: 12px 28px">
+<div style="font-size: 12px; color: #5f6b7e">Settings › <a href="Main.dc.html">All settings</a> › This computer</div>
+<div style="font-size: 17px; font-weight: 700">This computer</div>
+</header>
+<main style="padding: 24px 28px 32px; display: flex; flex-direction: column; gap: 20px">
+<div>
+<h1 style="margin: 0; font-size: 20px; line-height: 1.3">Sirf isi computer ki settings</h1>
+<p style="margin: 4px 0 0; color: #475569">Yahan ka badlao doosre computer par asar nahi karta. Har counter par alag se set karein.</p>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start">
+<div style="flex: 999 1 520px; min-width: 0; display: flex; flex-direction: column; gap: 16px">
+<section style="background: #ffffff; border: 1px solid #e6e9f0; border-radius: 10px; padding: 18px; display: flex; flex-direction: column; gap: 14px">
+<h2 style="margin: 0; font-size: 15px">Printing</h2>
+<label style="display: flex; gap: 12px; align-items: center; min-height: 44px;"><input type="checkbox" checked style="width: 20px; height: 20px; accent-color: #3346d3; flex: none"><span><strong>Payment ke baad bill khud print ho</strong><br><span style="color: #5f6b7e; font-size: 13px">Yehi tick payment ki window mein bhi hai, dono ek hi hain</span></span></label>
+<label style="display: flex; gap: 12px; align-items: center; min-height: 44px; border-top: 1px solid #e6e9f0; padding-top: 12px"><input type="checkbox" checked style="width: 20px; height: 20px; accent-color: #3346d3; flex: none"><span><strong>Rider ko order dete waqt slip khud print ho</strong><br><span style="color: #5f6b7e; font-size: 13px">Yehi tick rider ki window mein bhi hai</span></span></label>
+</section>
+<section style="background: #ffffff; border: 1px solid #e6e9f0; border-radius: 10px; padding: 18px; display: flex; flex-direction: column; gap: 10px">
+<h2 style="margin: 0; font-size: 15px">Screen ka rang</h2>
+<div style="display: flex; flex-wrap: wrap; gap: 20px">
+<label style="display: flex; gap: 10px; align-items: center; min-height: 44px"><input type="radio" name="t" checked style="width: 18px; height: 18px; accent-color: #3346d3">Light</label>
+<label style="display: flex; gap: 10px; align-items: center; min-height: 44px"><input type="radio" name="t" style="width: 18px; height: 18px; accent-color: #3346d3">Dark</label>
+</div>
+</section>
+<section style="background: #ffffff; border: 1px solid #e6e9f0; border-radius: 10px; padding: 18px; display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center; justify-content: space-between">
+<div style="flex: 1 1 260px"><h2 style="margin: 0; font-size: 15px">Phone notifications</h2><p style="margin: 4px 0 0; color: #5f6b7e; font-size: 13px">Is phone ya computer par khabar aaye ya nahi</p></div>
+<a href="#pn" id="pn" style="display: inline-flex; align-items: center; min-height: 44px; font-weight: 600">Screen kholein</a>
+</section>
+</div>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":620}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

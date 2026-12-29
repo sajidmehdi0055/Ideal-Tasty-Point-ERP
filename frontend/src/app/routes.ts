@@ -92,6 +92,8 @@ const loaders = {
   purchaseReturns: () => import('../features/stock/purchase-returns/PurchaseReturnsPage'),
   // Mahir 10.1 (docs/engineering/mahir-10.1-ledger-core-contract.md 7): the five Accounting screens share a chunk.
   accounts: () => import('../features/accounts'),
+  // Mahir 11.2 (docs/engineering/mahir-11.2-settings-home-contract.md): All settings and This computer.
+  settings: () => import('../features/settings'),
 } satisfies Record<string, Loader>;
 
 type LoaderKey = keyof typeof loaders;
@@ -233,6 +235,8 @@ export const Screens = {
   AccountsTrialBalancePage: screen('accounts', 'TrialBalancePage'),
   AccountsChartPage: screen('accounts', 'ChartPage'),
   AccountsYearsPage: screen('accounts', 'YearsPage'),
+  SettingsHomePage: screen('settings', 'SettingsHomePage'),
+  ThisComputerPage: screen('settings', 'ThisComputerPage'),
 };
 
 /** Sidebar path → the chunk to preload (the first path segment decides). */
@@ -269,6 +273,7 @@ const PRELOAD: [RegExp, LoaderKey][] = [
   [/^\/admin\/devices/, 'devices'],
   [/^\/admin\/import/, 'dataImport'],
   [/^\/notifications/, 'notificationCentre'],
+  [/^\/settings(\/this-computer)?$/, 'settings'],
   [/^\/pos-setup\/time-limits/, 'posTimeLimits'],
   [/^\/pos-setup/, 'posMenu'],
   [/^\/pos\/(shifts|customers|credit-approvals|billing|riders|delivery-setup|approvals)/, 'posPay'],

@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { useLocation } from 'react-router-dom';
 import { Badge, Button, EmptyState, ErrorState, Input, LoadingState, Modal, NoAccessState, PageIntro, useToast } from '../../../design-system/components';
 import { useCurrentUser } from '../../../lib/auth';
 import { can, NO_PERMISSION_MESSAGE } from '../../../lib/auth-types';
@@ -42,7 +43,9 @@ type Load<T> = { status: 'loading' } | { status: 'error'; message: string } | { 
 
 function DeliverySetupScreen() {
   const toast = useToast();
-  const [tab, setTab] = useState<'RIDERS' | 'AREAS'>('RIDERS');
+  // Mahir 11.2: All settings opens the tab it names.
+  const asked = (useLocation().state as { tab?: unknown } | null)?.tab;
+  const [tab, setTab] = useState<'RIDERS' | 'AREAS'>(asked === 'AREAS' ? 'AREAS' : 'RIDERS');
   const [riders, setRiders] = useState<Load<RiderRow>>({ status: 'loading' });
   const [areas, setAreas] = useState<Load<DeliveryArea>>({ status: 'loading' });
   const [token, setToken] = useState(0);

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ActiveStatusBadge, Badge, Button, Checkbox, ErrorState, Input, LoadingState, Modal, NoAccessState, PageIntro, useToast } from '../../../design-system/components';
 import { useCurrentUser } from '../../../lib/auth';
 import { can, NO_PERMISSION_MESSAGE } from '../../../lib/auth-types';
+import { useHashSection } from '../../../lib/use-hash-section';
 import { createExpenseHead, createPaymentMethod, getBillSettings, listExpenseHeads, listPaymentMethods, saveBillSettings, updateExpenseHead, updatePaymentMethod } from '../api';
 import { accountNoError, BANK_TEXT, describePosError, describeTopBarError, maskedAccount, TOP_BAR_TEXT } from '../messages';
 import { computeBill, fromPaisa, toPaisa } from '../money';
@@ -81,6 +82,9 @@ function BillingScreen() {
     };
   }, [token]);
 
+  // Mahir 11.2: All settings opens this page at one section (`#tax` …).
+  useHashSection(load.status === 'live');
+
   const rateError = mode !== 'NONE' && (!RATE_PATTERN.test(rate.trim()) || (toPaisa(rate.trim()) ?? 0n) <= 0n) ? 'Type a rate between 0.01 and 99.99, like 16.' : undefined;
   const labelError = mode !== 'NONE' && (label.trim() === '' || label.trim().length > 20) ? 'Type a label of 1 to 20 characters, like GST.' : undefined;
   const headerError = receiptTextError(header, HEADER_MAX);
@@ -126,7 +130,7 @@ function BillingScreen() {
       <PageIntro title="Billing setup" description="Payment methods, the tax setting and the receipt text. Changes apply to new bills; a paid bill never changes." />
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
         <div className="flex flex-col gap-5">
-          <section aria-label="Payment methods" className="rounded-card border border-line bg-canvas shadow-card">
+          <section id="payment-methods" tabIndex={-1} aria-label="Payment methods" className="scroll-mt-20 outline-none rounded-card border border-line bg-canvas shadow-card">
             <div className="flex items-center justify-between px-4 pt-3">
               <h2 className="text-[15px] font-bold text-ink">Payment methods</h2>
               <Button size="sm" onClick={() => setEditing('NEW')}>
@@ -174,7 +178,7 @@ function BillingScreen() {
 
           <ExpenseHeadsSection />
 
-          <section aria-label="Tax" className="flex flex-col gap-3 rounded-card border border-line bg-canvas px-4 py-3 shadow-card">
+          <section id="tax" tabIndex={-1} aria-label="Tax" className="scroll-mt-20 outline-none flex flex-col gap-3 rounded-card border border-line bg-canvas px-4 py-3 shadow-card">
             <h2 className="text-[15px] font-bold text-ink">Tax</h2>
             <div role="radiogroup" aria-label="Tax" className="grid grid-cols-1 gap-2 sm:grid-cols-3">
               {(
@@ -210,7 +214,7 @@ function BillingScreen() {
             ) : null}
           </section>
 
-          <section aria-label="Receipt text" className="flex flex-col gap-3 rounded-card border border-line bg-canvas px-4 py-3 shadow-card">
+          <section id="receipt-text" tabIndex={-1} aria-label="Receipt text" className="scroll-mt-20 outline-none flex flex-col gap-3 rounded-card border border-line bg-canvas px-4 py-3 shadow-card">
             <h2 className="text-[15px] font-bold text-ink">Receipt text</h2>
             <TextArea label={`Header (restaurant name, address, phone, NTN — up to ${HEADER_MAX} characters, ${RECEIPT_TEXT_MAX_LINES} lines)`} value={header} onChange={setHeader} rows={4} error={headerError} />
             <TextArea label={`Footer (up to ${FOOTER_MAX} characters, ${RECEIPT_TEXT_MAX_LINES} lines)`} value={footer} onChange={setFooter} rows={2} error={footerError} />
@@ -458,7 +462,7 @@ function ExpenseHeadsSection() {
 
   const heads = load.status === 'live' ? [...load.heads].sort((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name)) : [];
   return (
-    <section aria-label={TOP_BAR_TEXT.headsSection} className="rounded-card border border-line bg-canvas shadow-card">
+    <section id="expense-heads" tabIndex={-1} aria-label={TOP_BAR_TEXT.headsSection} className="scroll-mt-20 outline-none rounded-card border border-line bg-canvas shadow-card">
       <div className="flex items-center justify-between px-4 pt-3">
         <h2 className="text-[15px] font-bold text-ink">{TOP_BAR_TEXT.headsSection}</h2>
         <Button size="sm" onClick={() => setEditing('NEW')} disabled={load.status !== 'live'}>
