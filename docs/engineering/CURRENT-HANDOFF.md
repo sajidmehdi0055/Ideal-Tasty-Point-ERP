@@ -1,8 +1,8 @@
-# Current Handoff — Second joint merge (6.9, 7.4 part 2, 8.4, 8.5, 9.4, day report fix, Orders list fix, 9.5 documents) — fast-forwarded to main 02551bff
+# Current Handoff — 6.6 Daily variance (main ec417c04) and UI Counter 1 (b3ce4ff5)
 
 ## Project status at a glance (read this first — no need to read old chats)
 
-_Updated by the Master after every merge. Last update: 2026-12-26 (second joint merge, 02551bff; the joint merge of thirteen slices, 6ca5c20, was on 2026-12-25)._
+_Updated by the Master after every merge. Last update: 2026-12-30 (6.6 Daily variance, ec417c04; UI Counter 1, b3ce4ff5; before them the second joint merge, 02551bff, 2026-12-26; the joint merge of thirteen slices, 6ca5c20, was on 2026-12-25)._
 
 **On main (done, pushed to GitHub):**
 - Platform: users, login, roles, per-user permissions; notifications (in-app + phone push); data import; demo data; local-server install scripts; nightly backup + restore test; laptop test copy (`deploy/laptop-test`, `Run-Laptop-Test.cmd` on the owner's laptop).
@@ -100,7 +100,29 @@ _Updated by the Master after every merge. Last update: 2026-12-26 (second joint 
 
 ---
 
-## Second joint merge — fast-forwarded to main 02551bff
+## 6.6 Daily variance and UI Counter 1 — fast-forwarded to main ec417c04
+
+Date: 2026-12-30.
+
+**Mahir 6.6 Daily variance** (chat "6", 66fbf158). Authority: owner in the Master chat, 2026-12-30 01:21 PKT ("latest main milao ... dobara jaanch karwao, poore tests chalao, phir main mein merge karo"); answers PKQ-310 to 312. The Master merged it with main b3ce4ff5 (ec417c04; one conflict, `backend/README.md`, both sections kept) and fast-forwarded main. Contract: `mahir-6.6-daily-variance-contract.md`. Read only; no migration, grant, permission or dependency.
+
+**UI Counter 1** (chat "UI Counter", b3ce4ff5, contract `ui-counter-1-cart-layout-contract.md`, PKQ-330; PKQ-331 open). Fast-forwarded and pushed by that chat on the owner's word, 2026-12-30 about 01:10; recorded here because no handoff was written then. Frontend only: cart over the whole right side, one row per item, smaller raised buttons, thin header on the Counter. QA and Security PASS WITH NOTES on b3ce4ff5 in that chat.
+
+## Verification and review
+
+- One independent combined reviewer (display-only slice) on exactly ec417c04: **PASS**, no BLOCKER / MAJOR / MINOR. The slice's own diff arrived unchanged; the shared count-difference SQL gives the same statements as before.
+- Full suites on ec417c04: backend unit 1775 passed; integration 1788 passed, 0 failed, 2 skipped (opt-in speed tests of 6.3 and 6.6); frontend 2627 passed; typecheck, lint, builds, `migrate:check`, `db:reference` clean. This also covers UI Counter 1, whose backend suites had not been rerun.
+- Probe: the same quantity and Rs in Daily variance, Item variance and Din ka hisaab; Cashier and Store Keeper 403; other branch sees nothing.
+- Limits: PostgreSQL 16, not 17; the 6.6 speed test was not run at the merge (chat 6: all places at once 1.0 to 1.55 s); reviewer is Claude (same provider).
+
+## Notes / later
+
+- `npm audit` (backend) lists 19 advisories, 2 of them critical: own task, needs the owner's yes for the package updates.
+- With the collapsed menu the icons run down the page (about 3,340 px in a full-page picture): chat "Side Menu" replaces it.
+- Highest migration on main stays 202612310700. Phase 6 has only 6.8 left (after the trial).
+- Owner's word 2026-12-30 01:09: the CRM is part of the plan (Phase 13, Project doc `claude/CRM-PLAN.md`); to be added to ERP-ROADMAP 4a with the next documentation change.
+
+## Previous handoff — Second joint merge — fast-forwarded to main 02551bff
 
 Date: 2026-12-26. Authority: owner in the Master chat, 2026-12-25 23:57 PKT, "merge karo", after the Master had listed these branches. Joined on `integration/2026-12-26-batch` from main 9d7c30fd, in this order (heads as pushed by their chats): 6.9 bffca626 (migration 202612310680), 9.4 e8f5faba (0660), 7.4 part 2 dfd24175 (0670), 8.5 5a9bb347 (0690; holds 8.4 89a61d30), day-report discount fix 21ad510b (0700, PKQ-230), Orders list amount and report day e98b4850 (PKQ-231), 9.5 documents 00ef1e6e. Main had not moved: fast-forward to 02551bff. Highest migration on main: 202612310700.
 
@@ -125,30 +147,3 @@ Date: 2026-12-26. Authority: owner in the Master chat, 2026-12-25 23:57 PKT, "me
 - MINOR: upgrade notes for 0670 and 0700 are missing in `backend/README.md` (text above).
 - NOTE: the hour, timing and waiter reports still open on yesterday (PKQ-231 names only Item sale and Category; ask the owner). With 16 setup tabs "Menu changes" needs sideways scrolling at 1366 px. `/pos-setup/customers` preloads another page's chunk. Some test titles still say the Manager lacks three codes (it is five).
 - Known defect, not fixed: a closed day's discount section changes when an order that was unpaid at the close is cancelled whole later (chat 8, waits for the owner's word).
-- Not on main: 6.6 daily variance (66fbf158, reviewed, stacked on 6.9, not pushed by chat 6).
-
-## Previous handoff — Joint merge of thirteen slices — fast-forwarded to main 6ca5c20
-
-Date: 2026-12-25. Authority: owner in the Master chat, 2026-12-25 09:54 PKT, "han kr do" to "Kya PKQ-202 par haan hai, aur in 13 hisson ko main mein le kar GitHub par push kar doon?" (PKQ-197; PKQ-202 CONFIRMED). The Master joined the pushed, already reviewed branches on `integration/2026-12-25-batch` from main 5cf95f1 in this order (heads as pushed by their chats): 4.5 cdbfa4fa, 6.3 f3b21564, 4.6 3a776fc9, 7.4 ba4fd250, 8.2 3617de21, 8.3 e8d286e6, 10.1 6901ace6, 9.1 f8240069, 9.3 b404f0f8, 9.2 14fb5b2e, 4.7 060afe48, 6.5 e9c34338, DASH-1 f070e6e6. Main had not moved: fast-forward to 6ca5c20e.
-
-## What
-
-- Each slice's own record is in its contract under `docs/engineering/` (mahir-4.5, 4.6, 4.7, 6.3, 6.5, 8.2, 8.3, 9.1, 9.2, 9.3, 10.1, dash-1). Upgrade steps per slice: `backend/README.md`.
-- Conflicts were in the shared lists (permission catalog and its tests, `runtime-grants.sql`, migration-list tests, OWNER-QUESTIONS.md, routes, navigation tests, generated reference docs) and in four code files joined by hand: `frontend/src/features/pos/reports/sales-parts.tsx` (`useDayRange` takes a period, days or options; `Sheet` keeps `isSubtotal` and `isSelected`), `frontend/src/design-system/components/SummaryTiles.tsx` (`columns` 5 and `phonePairs`), `backend/src/pos/domain/sales-report.ts` (`range` with `maxDays`; 31 days for every sales report, 92 only for the rider hub), `backend/src/identity/domain/permissions.ts` (`MANAGER_NOT_STARTING_CODES` = the three `accounts.*` codes and `dashboard.supplier.view`).
-- Commits by the Master on top of the merges: reference docs regenerated; OWNER-QUESTIONS rows PKQ-194 to PKQ-197, PKQ-202 CONFIRMED, stale duplicate rows PKQ-182 to 185 removed; test corrections only (no application code): migration tests of 6.3, 9.1, 9.2 and 10.1 no longer assume their migration is the newest; the 7.1 upgrade test leaves out codes that later migrations seed and checks the rights right after its own step; role_permission counts in the POS-3 / POS-4 Down tests are 2 higher, because the Down of 202612310620 (4.7) keeps Kitchen's `count.view` / `count.enter` rows as its contract says; the 4.5 constraint lookup is limited to its own schema.
-
-## Verification and review
-
-- Every slice was reviewed on its own head by its chat (money and stock slices by two reviewers; see the contracts); none had a full-suite run on its final head.
-- Join, independent Security / Review on e127cee0: PASS WITH NOTES, no BLOCKER / MAJOR (two MINOR in OWNER-QUESTIONS.md, fixed in f0556924 and re-checked FIXED): permissions and seeds agree for every role, grants and routes present once and unchanged, migrations byte-identical to their branches, module boundaries kept, no secret, no dependency change, no governance file touched.
-- Independent QA on f0556924: FAIL (10 integration tests in 7 files, all test defects from joining; unit and frontend green) → test corrections 6ca5c20e → combined re-check on exactly 6ca5c20e: **PASS WITH NOTES**, no BLOCKER / MAJOR / MINOR open. On 6ca5c20e: backend typecheck, lint; unit 102 files / 1728 passed; integration 129 files, 1629 passed, 0 failed, 1 skipped (`mahir-6.3-speed-postgres`, opt-in), no rerun needed; frontend 204 files / 2551 passed; 80 migrations apply in order on an empty database, `migrate:check` clean, `db:reference` up to date. On f0556924 (no later change to these): backend build, frontend typecheck, lint, build. Node 24.22, PostgreSQL 16.15 (not 17). Reviewers are Claude (same provider as the implementers). The server restarted once during the re-check; the frontend run was repeated in full.
-- No screenshot check was made at the join (each slice's reviewer made its own); the two hand-joined screen parts were checked by comparing class lists and callers with both parent branches.
-
-## Notes / later
-
-- **Owner, after an install or upgrade:** new codes are not given to custom roles by themselves: tick them (`complaint.*`, `review.*`, `booking.*`, `stock.adjust.request`, `accounts.*`, `dashboard.*`). Dine-in orders carry no customer. A walk-in on a booked table is warned, not stopped.
-- **Before a real install:** PKQ-209 OPEN (revoke TEMPORARY for the runtime role in the store installer and pin `search_path` on older count functions; the same hardening is noted for `inventory_actor_role` of 6.5). README "Upgrading to 6.3": migrate, runtime-grants, `stock:snapshot build`. The 6.3 migration on real data is not approved yet.
-- QA notes left open: the 10.1 re-run check compares less than before (it could use `up <MIGRATION>` as the 6.3 test does); in the 9.1 / 9.2 / 6.3 migration tests Down no longer runs with the runtime grants in place; the POS-3 / POS-4 Down tests assert counts, not row names; two 6.3 tests must not run between 00:00 and 00:10 PKT; older tests leave schemas behind in the test database.
-- Open with DEFAULTs built: PKQ-211 to 214 (6.5), PKQ-250 (10.1), the two smaller points of PKQ-202, the approval chips default of PKQ-283. Speed: the 12-month sale report takes about 0.9 to 1.3 s and several dashboards opened together exceed 0.2 s (ADR-0021).
-- Follow-ups from the slices: `frontend/src/features/accounts` imports form parts from other features (move to shared); MODULE-BOUNDARIES still says "Q-12 … (a)"; ADR-0027 is proposed, not accepted; the 4.6 contract still calls PKQ-202 open; dashboard live events are missing for shift open / close, cash in / out, credit collection and supplier entries; `ItemLevelsLive.test.tsx` is flaky; nested batch unit cost still uses floating point.
-- Unchecked note of the 10.1 Architect: a rider order cancelled after its business day closed seems to be taken off no day report.

@@ -108,6 +108,8 @@ import { registerIssuanceRoutes } from './inventory/api/issuance-routes.js';
 import { IssuanceService } from './inventory/application/issuance-service.js';
 import { registerLowStockRoutes } from './inventory/api/low-stock-routes.js';
 import { LowStockService } from './inventory/application/low-stock-service.js';
+import { registerVarianceRoutes } from './inventory/api/variance-routes.js';
+import { VarianceService } from './inventory/application/variance-service.js';
 import { registerIdentity, type IdentityOptions } from './identity/api/register-identity.js';
 import type { ImportRepository } from './data-import/application/import-repository.js';
 import { ImportService } from './data-import/application/import-service.js';
@@ -423,6 +425,7 @@ export function buildApp(options: AppOptions) {
     registerStockReportRoutes(app, new StockReportService(options.notifications?.pool), authProvider);
     registerFoodCostRoutes(app, new FoodCostService(options.notifications?.pool), authProvider);
     registerLowStockRoutes(app, new LowStockService(options.notifications?.pool, options.repository), authProvider);
+    registerVarianceRoutes(app, new VarianceService(options.notifications?.pool), authProvider);
   }
   if (options.accountsRepository) {
     registerAccountsRoutes(app, new AccountsService(options.accountsRepository), authProvider, fileRoutes);
