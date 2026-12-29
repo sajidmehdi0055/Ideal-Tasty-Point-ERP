@@ -24,13 +24,15 @@ export function typedSides(account: Pick<Account, 'account_group'>, text: string
   return sidesOf(minus === (typedUnder(account) === 'credit') ? paisa : -paisa);
 }
 
-/** The saved amounts as the text of the correction's inputs; software rows and the capital are not typed. */
-export function typedFromSaved(entry: OpeningEntry): TypedAmounts {
+const net = (row: { debit: string; credit: string }) => paisaOf(row.debit) - paisaOf(row.credit);
+
+/** A correction starts with the saved amounts (0 where 0 was answered); an account without one stays empty and is asked again. */
+export function typedFromSaved(preview: OpeningPreview): TypedAmounts {
   return Object.fromEntries(
-    entry.rows.filter(row => isHandRow(row.account)).map(row => {
-      const amount = paisaOf(row.debit) - paisaOf(row.credit);
-      const natural = typedUnder(row.account) === 'debit' ? amount : -amount;
-      return [row.account.id, `${natural < 0n ? '-' : ''}${formatPlain(natural < 0n ? -natural : natural)}`];
+    preview.typed_accounts.flatMap(account => {
+      if (!account.saved) return [];
+      const natural = typedUnder(account) === 'debit' ? net(account.saved) : -net(account.saved);
+      return [[account.id, `${natural < 0n ? '-' : ''}${formatPlain(natural < 0n ? -natural : natural)}`]];
     }),
   );
 }
@@ -38,9 +40,9 @@ const NOT_BY_HAND: readonly (string | null)[] = ['COUNTER_CASH', 'STOCK', 'OWNER
 const isHandRow = (account: Account) => account.party_kind === null && !NOT_BY_HAND.includes(account.system_key);
 
 /** Saved typed rows whose account can no longer be typed (switched off since): a correction would leave them out. */
-export function droppedRows(entry: OpeningEntry, preview: OpeningPreview): OpeningEntry['rows'] {
+export function droppedRows(preview: OpeningPreview): OpeningEntry['rows'] {
   const ids = new Set(preview.typed_accounts.map(account => account.id));
-  return entry.rows.filter(row => isHandRow(row.account) && !ids.has(row.account.id));
+  return (preview.saved_entry?.rows ?? []).filter(row => isHandRow(row.account) && !ids.has(row.account.id));
 }
 
 export type OpeningFormRow = { kind: 'software'; account: Account; row: OpeningSoftwareRow } | { kind: 'typed'; account: OpeningTypedAccount };
@@ -53,7 +55,7 @@ const shownFromStart = (account: OpeningTypedAccount) => account.required || (ac
 
 /** The rows of the form in chart order, and the accounts that can still be added. */
 export function formRows(preview: OpeningPreview, typed: TypedAmounts, added: readonly string[]): { rows: OpeningFormRow[]; more: OpeningTypedAccount[] } {
-  const isShown = (account: OpeningTypedAccount) => shownFromStart(account) || added.includes(account.id) || (typed[account.id] ?? '').trim() !== '';
+  const isShown = (account: OpeningTypedAccount) => shownFromStart(account) || account.saved !== null || added.includes(account.id) || (typed[account.id] ?? '').trim() !== '';
   const rows: OpeningFormRow[] = [
     ...preview.software_rows.map(row => ({ kind: 'software' as const, account: row.account, row })),
     ...preview.typed_accounts.filter(isShown).map(account => ({ kind: 'typed' as const, account })),
@@ -72,6 +74,35 @@ export function openingTotals(preview: OpeningPreview, typed: TypedAmounts): { c
   const debit = sides.reduce((sum, side) => sum + side.debit, 0n);
   const credit = sides.reduce((sum, side) => sum + side.credit, 0n);
   return { capital: sidesOf(credit - debit), total: debit > credit ? debit : credit };
+}
+
+export interface OpeningChange {
+  /** Null for the Owner's capital when the saved entry had none. */
+  account: Account | null;
+  before: Sides;
+  after: Sides;
+}
+const NOTHING: Sides = { debit: 0n, credit: 0n };
+
+/**
+ * A correction: every account whose figure is another one than in the saved entry (contract 5). The software's own come
+ * first, stock before all: nobody typed those. Then the typed ones, then the Owner's capital.
+ */
+export function openingChanges(preview: OpeningPreview, typed: TypedAmounts): OpeningChange[] {
+  if (!preview.saved_entry) return [];
+  const before = new Map(preview.saved_entry.rows.map(row => [row.account.id, { account: row.account, sides: { debit: paisaOf(row.debit), credit: paisaOf(row.credit) } }]));
+  const after = new Map<string, { account: Account; sides: Sides }>([
+    ...preview.software_rows.map(row => [row.account.id, { account: row.account, sides: { debit: paisaOf(row.debit), credit: paisaOf(row.credit) } }] as const),
+    ...preview.typed_accounts.map(account => [account.id, { account, sides: typedSides(account, typed[account.id] ?? '') ?? NOTHING }] as const),
+  ]);
+  const isCapital = (account: Account) => account.system_key === 'OWNER_CAPITAL';
+  const saved = [...before.values()].find(row => isCapital(row.account));
+  const rank = ({ account }: OpeningChange) => (account!.system_key === 'STOCK' ? 0 : isHandRow(account!) ? 2 : 1);
+  const accounts = [...new Map([...before, ...after]).values()].map(row => row.account).filter(account => !isCapital(account));
+  return [
+    ...accounts.map(account => ({ account, before: before.get(account.id)?.sides ?? NOTHING, after: after.get(account.id)?.sides ?? NOTHING })).sort((a, b) => rank(a) - rank(b)),
+    { account: saved?.account ?? null, before: saved?.sides ?? NOTHING, after: openingTotals(preview, typed).capital },
+  ].filter(change => change.before.debit !== change.after.debit || change.before.credit !== change.after.credit);
 }
 
 /** One line per typed account; an account left empty is not sent. */

@@ -154,29 +154,33 @@ export const CUSTOMERS = account('1210', 'Customers ka udhaar', 'ASSET', { syste
 export const STOCK = account('1310', 'Stock (maal)', 'ASSET', { system_key: 'STOCK', hand_allowed: false });
 export const MACHINERY = account('1510', 'Machinery aur furniture', 'ASSET');
 export const SALARY_DUE = account('2120', 'Tankhwah jo deni baqi hai', 'LIABILITY');
-const typedAccount = (from: Account, required = from.money_kind !== null): OpeningTypedAccount => ({ ...from, required });
+const typedAccount = (from: Account, required = from.money_kind !== null): OpeningTypedAccount => ({ ...from, required, saved: null });
 
 export const PREVIEW: OpeningPreview = {
   start_date: '2027-01-01',
   cut_off_at: '2027-01-01T04:05:06.789Z',
   figures_hash: 'a'.repeat(64),
   software_rows: [
-    { account: COUNTER, debit: '45000.00', credit: '0.00', parts: [] },
+    { account: COUNTER, debit: '45000.00', credit: '0.00', parts: [
+      { id: 'k-1', name: 'Counter 1', debit: '45000.00', credit: '0.00', counted_at: '2026-12-31T18:40:00.000Z' },
+      { id: 'k-2', name: 'Counter 2', debit: '0.00', credit: '0.00', counted_at: '2026-12-30T17:15:00.000Z' },
+    ] },
     {
       account: CUSTOMERS,
       debit: '132000.50',
       credit: '2000.50',
       parts: [
-        { id: 'c-1', name: 'Zubair Test', debit: '132000.50', credit: '0.00' },
-        { id: 'c-2', name: 'Advance Test', debit: '0.00', credit: '2000.50' },
+        { id: 'c-1', name: 'Zubair Test', debit: '132000.50', credit: '0.00', counted_at: null },
+        { id: 'c-2', name: 'Advance Test', debit: '0.00', credit: '2000.50', counted_at: null },
       ],
     },
     { account: STOCK, debit: '540000.00', credit: '0.00', parts: [] },
-    { account: SUPPLIERS, debit: '0.00', credit: '470000.00', parts: [{ id: 's-1', name: 'Supplier Test', debit: '0.00', credit: '470000.00' }] },
+    { account: SUPPLIERS, debit: '0.00', credit: '470000.00', parts: [{ id: 's-1', name: 'Supplier Test', debit: '0.00', credit: '470000.00', counted_at: null }] },
   ],
   unvalued_stock: [],
   typed_accounts: [typedAccount(OFFICE), typedAccount(TEST_BANK), typedAccount(TEST_WALLET), typedAccount(MACHINERY), typedAccount(SALARY_DUE)],
   replaces_entry_id: null,
+  saved_entry: null,
   blocked_by: [],
   open_day_date: null,
 };
@@ -209,3 +213,15 @@ export const OPENING_ENTRY: OpeningEntry = {
 };
 export const NOT_SAVED: OpeningBalances = { start_date: '2027-01-01', entry: null };
 export const SAVED: OpeningBalances = { start_date: '2027-01-01', entry: OPENING_ENTRY };
+/** The preview of a correction: nothing has changed since OPENING_ENTRY. */
+export const CORRECTION: OpeningPreview = {
+  ...PREVIEW,
+  cut_off_at: '2027-01-02T04:00:00.000Z',
+  figures_hash: 'c'.repeat(64),
+  replaces_entry_id: OPENING_ENTRY.id,
+  saved_entry: OPENING_ENTRY,
+  typed_accounts: PREVIEW.typed_accounts.map(from => {
+    const row = OPENING_ENTRY.rows.find(({ account: { id } }) => id === from.id);
+    return { ...from, saved: row ? { debit: row.debit, credit: row.credit } : null };
+  }),
+};

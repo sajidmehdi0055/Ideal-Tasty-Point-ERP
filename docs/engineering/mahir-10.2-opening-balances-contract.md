@@ -125,5 +125,7 @@ A record written after the cut-off is not lost: 10.3 / 10.4 post it (section 6).
 **Screen** (`frontend/src/features/accounts`: `OpeningBalances.tsx`, `opening.ts`):
 - Shown to type from the start: every `required` account and the ordinary assets (no system key); any other account comes with "Khata shamil karein". A typed amount stands on the account's own side (asset: "Hamare paas", else "Dena hai"); a minus puts it on the other side (bank below zero).
 - Extra to section 10: "Raqam dobara layein" reads the figures again and keeps what was typed; a correction names the saved accounts that are switched off now and would be left out; the correction's reason is a field of the block, so a changed figure does not lose it.
+- **Correction:** every account whose figure differs from `saved_entry` has "Pehle ..." under the new figure, also a software row that is gone (0 now) and the capital; the confirmation lists them as "Pehle / Ab", stock and the other software rows first, or says that nothing changed. Inputs start with `typed_accounts[].saved`; null stays empty.
+- Counter cash opens to its counters, each with its amount and the time of its count.
 - The tick counts for one list of left out stock only; another list needs a new tick. `replaces_entry_id` is the entry the page showed, so a correction by someone else meanwhile is refused (`REVERSAL_EXISTS`).
 - Moved to a shared place, old imports still work: `lib/money.ts`, `lib/use-request-keys.ts`, `ErrorBox` in the design system.

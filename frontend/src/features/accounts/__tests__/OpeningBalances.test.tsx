@@ -10,7 +10,7 @@ import * as api from '../api';
 import { YearsPage } from '..';
 import { openingLines, openingTotals, typedFromSaved, typedSides } from '../opening';
 import type { OpeningPreview } from '../types';
-import { CAPITAL, MACHINERY, NOT_SAVED, OFFICE, OPENING_ENTRY, PREVIEW, SALARY_DUE, SAVED, STOCK, TEST_BANK, TEST_WALLET, UNVALUED, YEARS, YEAR } from './fixtures';
+import { CAPITAL, CORRECTION, MACHINERY, NOT_SAVED, OFFICE, OPENING_ENTRY, PREVIEW, SALARY_DUE, SAVED, TEST_BANK, TEST_WALLET, UNVALUED, YEARS, YEAR } from './fixtures';
 
 /* Mahir 10.2 (docs/engineering/mahir-10.2-opening-balances-contract.md 4, 5, 10, 11, 13; picture docs/design/mahir-10/Year). */
 vi.mock('../api');
@@ -70,8 +70,9 @@ describe('Purane baqaye: figures', () => {
       { account_id: TEST_BANK.id, credit: '5000.00' },
       { account_id: SALARY_DUE.id, credit: '0.00' },
     ]);
-    const saved = { ...OPENING_ENTRY, rows: [{ account: TEST_BANK, debit: '0.00', credit: '5000.50', remark: null }, { account: STOCK, debit: '1.00', credit: '0.00', remark: null }, { account: CAPITAL, debit: '1.00', credit: '0.00', remark: null }] };
-    expect(typedFromSaved(saved)).toEqual({ [TEST_BANK.id]: '-5000.50' });
+    const amounts: Record<string, { debit: string; credit: string }> = { [OFFICE.id]: { debit: '0.00', credit: '0.00' }, [TEST_BANK.id]: { debit: '0.00', credit: '5000.50' } };
+    const saved = { ...PREVIEW, typed_accounts: PREVIEW.typed_accounts.map(account => ({ ...account, saved: amounts[account.id] ?? null })) };
+    expect(typedFromSaved(saved)).toEqual({ [OFFICE.id]: '0', [TEST_BANK.id]: '-5000.50' });
   });
 });
 
@@ -80,7 +81,7 @@ describe('Purane baqaye: first save', () => {
     open();
     const table = await screen.findByRole('table', { name: 'Purane baqaye, 1 January 2027 ko' });
     for (const name of ['Khata', 'Raqam kahan se', 'Hamare paas', 'Dena hai / Owner ka']) expect(within(table).getByRole('columnheader', { name })).toBeInTheDocument();
-    expect(row('1010')).toHaveTextContent('Counter ka gallaCashier ki aakhri ginti se (khud)45,000');
+    expect(row('1010')).toHaveTextContent('Counter ka galla2 counterCashier ki aakhri ginti se (khud)45,000');
     expect(row('1210')).toHaveTextContent('Customers ki list se (khud)132,000.502,000.50');
     expect(row('1310')).toHaveTextContent('Stock (maal)Stock ki ginti se (khud)540,000');
     expect(row('2010')).toHaveTextContent('Suppliers ki list se (khud)470,000');
@@ -92,6 +93,11 @@ describe('Purane baqaye: first save', () => {
     // Chart order, the capital last.
     expect(within(table).getAllByTestId(/^opening-(\d+|capital)$/).map(r => r.dataset.testid)).toEqual(['1010', '1020', '1110', '1120', '1210', '1310', '1510', '2010', 'capital'].map(code => `opening-${code}`));
     expect(screen.getByText('Aakhri business day band karein.')).toBeInTheDocument();
+
+    // The counters, each with its count: also the one counted at 0.
+    await userEvent.click(screen.getByRole('button', { name: 'Counter ka galla: 2 counter' }));
+    expect(screen.getByRole('row', { name: /^Counter 1/ })).toHaveTextContent('Counter 1Ginti: 31 Dec 2026, 23:4045,000');
+    expect(screen.getByRole('row', { name: /^Counter 2/ })).toHaveTextContent('Counter 2Ginti: 30 Dec 2026, 22:150');
 
     expect(screen.queryByText('Zubair Test')).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Customers ka udhaar: 2 naam' }));
@@ -269,7 +275,6 @@ describe('Purane baqaye: first save', () => {
 });
 
 describe('Purane baqaye: saved and corrected', () => {
-  const CORRECTION = { ...PREVIEW, replaces_entry_id: OPENING_ENTRY.id, cut_off_at: '2027-01-02T04:00:00.000Z', figures_hash: 'c'.repeat(64) };
   beforeEach(() => {
     vi.mocked(api.getOpeningBalances).mockResolvedValue(SAVED);
     vi.mocked(api.getOpeningPreview).mockResolvedValue(CORRECTION);
@@ -351,10 +356,81 @@ describe('Purane baqaye: saved and corrected', () => {
     expect(await screen.findByRole('button', { name: 'Durust karein' })).toBeInTheDocument();
   });
 
+  const withSaved = (id: string, saved: { debit: string; credit: string } | null) => CORRECTION.typed_accounts.map(account => (account.id === id ? { ...account, saved } : account));
+  const askCorrection = async () => {
+    await userEvent.type(screen.getByLabelText(/Durusti ki wajah/), 'Bhool');
+    await userEvent.click(screen.getByRole('button', { name: 'Durusti save karein' }));
+    return screen.getByRole('dialog', { name: 'Purane baqaye durust karein?' });
+  };
+
+  it('shows the old figure beside every one that changed, also those of the software, and lists them before saving', async () => {
+    const riders = { id: 'acc-1140', code: '1140', name: 'Rider ke paas cash', account_group: 'ASSET' as const, system_key: 'RIDER_CASH', hand_allowed: false, party_kind: 'RIDER' as const, money_kind: null, active: true };
+    vi.mocked(api.getOpeningPreview).mockResolvedValue({
+      ...CORRECTION,
+      saved_entry: { ...OPENING_ENTRY, rows: [{ account: riders, debit: '700.00', credit: '0.00', remark: null }, ...OPENING_ENTRY.rows.map(r => (r.account.id === CAPITAL.id ? { ...r, account: { ...CAPITAL, name: 'Malik ka paisa' }, credit: '2900700.00' } : r))] },
+      software_rows: CORRECTION.software_rows.map(r => (r.account.code === '1310' ? { ...r, debit: '512000.00' } : r.account.code === '1210' ? { ...r, credit: '3000.50' } : r)),
+    });
+    open();
+    await begin();
+    expect(row('1310')).toHaveTextContent('512,000Pehle 540,000');
+    expect(row('1210')).toHaveTextContent('132,000.503,000.50Pehle 2,000.50');
+    // A rider who owed then and nothing now has no software row any more.
+    expect(row('1140')).toHaveTextContent('Rider ke paas cashRiders ke hisab se (khud)0Pehle 700');
+    expect(row('1010')).not.toHaveTextContent('Pehle');
+    expect(row('1110')).not.toHaveTextContent('Pehle');
+    await type('Bank Alif', '-5000');
+    expect(row('1110')).toHaveTextContent('Bank statement sePehle 620,0005,000Pehle 0');
+    expect(screen.getByTestId('opening-capital')).toHaveTextContent('Malik ka paisaBaqi raqam (khud)2,246,000Pehle 2,900,700');
+
+    const list = within(await askCorrection()).getByRole('table', { name: 'Kya badla' });
+    expect(within(list).getAllByRole('row').map(r => [...r.children].map(cell => cell.textContent))).toEqual([
+      ['Kya badla', 'Pehle', 'Ab'],
+      ['Stock (maal)', '540,000', '512,000'],
+      ['Rider ke paas cash', '700', '0'],
+      ['Customers ka udhaar', '132,000.50, dena hai 2,000.50', '132,000.50, dena hai 3,000.50'],
+      ['Bank Alif', '620,000', 'dena hai 5,000'],
+      ['Malik ka paisa', '2,900,700', '2,246,000'],
+    ]);
+  });
+
+  it('says so when nothing changed; a first save has no comparison', async () => {
+    const view = open();
+    await begin();
+    expect(screen.queryByText(/^Pehle /)).not.toBeInTheDocument();
+    const dialog = await askCorrection();
+    expect(dialog).toHaveTextContent('Koi raqam nahi badli: pehle aur ab sab barabar hai.');
+    expect(within(dialog).queryByRole('table')).not.toBeInTheDocument();
+    view.unmount();
+    vi.mocked(api.getOpeningBalances).mockResolvedValue(NOT_SAVED);
+    vi.mocked(api.getOpeningPreview).mockResolvedValue(PREVIEW);
+    open();
+    await typeAll();
+    await askSave();
+    expect(screen.getByRole('dialog', { name: 'Purane baqaye save karein?' })).not.toHaveTextContent(/badl/);
+  });
+
+  it('an account answered 0 starts with 0; one without a saved answer is asked again; a cleared row stays', async () => {
+    vi.mocked(api.getOpeningPreview).mockResolvedValue({
+      ...CORRECTION,
+      typed_accounts: withSaved(TEST_WALLET.id, null).map(account => (account.id === OFFICE.id ? { ...account, saved: { debit: '0.00', credit: '0.00' } } : account.id === SALARY_DUE.id ? { ...account, saved: { debit: '0.00', credit: '900.00' } } : account)),
+    });
+    open();
+    await begin();
+    expect(field('Office cash')).toHaveValue('0');
+    expect(field('Wallet Bay')).toHaveValue('');
+    expect(field('Tankhwah jo deni baqi hai')).toHaveValue('900');
+    await userEvent.clear(field('Tankhwah jo deni baqi hai'));
+    expect(field('Tankhwah jo deni baqi hai')).toHaveValue('');
+    await userEvent.click(screen.getByRole('button', { name: 'Durusti save karein' }));
+    expect(within(row('1120')).getByRole('alert')).toHaveTextContent('Raqam likhein, na ho to 0.');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
   it('names a saved account that is switched off now and would be left out', async () => {
     vi.mocked(api.getOpeningPreview).mockResolvedValue({ ...CORRECTION, typed_accounts: CORRECTION.typed_accounts.filter(account => account.id !== MACHINERY.id) });
     open();
     await begin();
     expect(screen.getByText(/Yeh khate ab band hain.*Machinery aur furniture \(1,800,000\)/)).toBeInTheDocument();
+    expect(row('1510')).toHaveTextContent('0Pehle 1,800,000');
   });
 });

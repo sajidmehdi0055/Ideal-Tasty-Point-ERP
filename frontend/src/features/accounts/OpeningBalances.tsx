@@ -14,8 +14,8 @@ import { useRequestKeys } from '../../lib/use-request-keys';
 import { getOpeningBalances, getOpeningPreview, saveOpeningBalances } from './api';
 import { accountLabel, ACCOUNTS_PATHS, balanceText, describeAccountsError, figure, isStale, longDate } from './messages';
 import {
-  amountProblem, blockerText, changedAccounts, droppedRows, formRows, openingLines, openingTotals, REASON_MAX, sourceText, stockListKey, typedFromSaved, typedSides, typedUnder,
-  type OpeningFormRow, type TypedAmounts,
+  amountProblem, blockerText, changedAccounts, droppedRows, formRows, openingChanges, openingLines, openingTotals, REASON_MAX, sourceText, stockListKey, typedFromSaved, typedSides, typedUnder,
+  type OpeningChange, type OpeningFormRow, type Sides, type TypedAmounts,
 } from './opening';
 import { Block } from './parts';
 import type { OpeningEntry, OpeningFigures, OpeningPart, OpeningPreview, OpeningTypedAccount, UnvaluedStock } from './types';
@@ -57,7 +57,7 @@ interface OpeningBalancesProps {
  * reading, so a changed figure or a failed reading never loses it.
  */
 export function OpeningBalances({ version, onSaved }: OpeningBalancesProps) {
-  const edits = useCan()('accounts.period.reopen');
+  const owner = useCan()('accounts.period.reopen');
   const toast = useToast();
   const keyFor = useRequestKeys();
   const [reads, setReads] = useState(0);
@@ -66,7 +66,8 @@ export function OpeningBalances({ version, onSaved }: OpeningBalancesProps) {
 
   /** The saved entry whose correction is being typed. */
   const [correcting, setCorrecting] = useState<OpeningEntry | null>(null);
-  const [typed, setTyped] = useState<TypedAmounts>(NOTHING_TYPED);
+  /** Only what he changed; a correction's saved amounts stand under it. */
+  const [edits, setEdits] = useState<TypedAmounts>(NOTHING_TYPED);
   const [added, setAdded] = useState<readonly string[]>([]);
   const [reason, setReason] = useState('');
   const [acceptedList, setAcceptedList] = useState<string | null>(null);
@@ -76,20 +77,21 @@ export function OpeningBalances({ version, onSaved }: OpeningBalancesProps) {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string>();
 
-  const editing = edits && saved.status === 'live' && (entry === null || correcting !== null);
+  const editing = owner && saved.status === 'live' && (entry === null || correcting !== null);
   const { load: read, retry: readAgain } = useKeyedLoad(editing ? `${version}:${reads}:${correcting?.id ?? ''}` : null, getOpeningPreview, describe);
   // The figures of an OPENING_FIGURES_CHANGED answer stand in for those of the preview it answered.
   const [changed, setChanged] = useState<{ of: OpeningPreview; figures: Partial<OpeningFigures> } | null>(null);
   const loaded = read.status === 'live' ? read.data : null;
   const preview = loaded && changed?.of === loaded ? { ...loaded, ...changed.figures } : loaded;
 
-  const start = correcting ? typedFromSaved(correcting) : NOTHING_TYPED;
-  const dirty = editing && (reason.trim() !== '' || Object.keys({ ...start, ...typed }).some(id => (typed[id] ?? '').trim() !== (start[id] ?? '')));
+  const start = correcting && preview ? typedFromSaved(preview) : NOTHING_TYPED;
+  const typed = { ...start, ...edits };
+  const dirty = editing && (reason.trim() !== '' || Object.entries(edits).some(([id, text]) => text.trim() !== (start[id] ?? '')));
   const guard = useLeaveGuard(dirty);
 
   function begin(next: OpeningEntry | null) {
     setCorrecting(next);
-    setTyped(next ? typedFromSaved(next) : NOTHING_TYPED);
+    setEdits(NOTHING_TYPED);
     setAdded([]);
     setReason('');
     setAcceptedList(null);
@@ -167,7 +169,7 @@ export function OpeningBalances({ version, onSaved }: OpeningBalancesProps) {
   else if (!editing) {
     if (entry) {
       body = <SavedView entry={entry} />;
-      if (edits) {
+      if (owner) {
         actions = (
           <Button variant="secondary" onClick={() => begin(entry)}>
             Durust karein
@@ -192,7 +194,7 @@ export function OpeningBalances({ version, onSaved }: OpeningBalancesProps) {
       </Button>
     );
     const blocked = preview.blocked_by.length > 0;
-    const dropped = correcting ? droppedRows(correcting, preview) : [];
+    const dropped = correcting ? droppedRows(preview) : [];
     body = (
       <>
         <div className="flex flex-col gap-3 px-4 pb-3.5">
@@ -245,10 +247,11 @@ export function OpeningBalances({ version, onSaved }: OpeningBalancesProps) {
         <OpeningForm
           preview={preview}
           typed={typed}
+          changes={correcting ? openingChanges(preview, typed) : []}
           added={added}
           checked={checked}
           disabled={submitting}
-          onType={(id, text) => setTyped(current => ({ ...current, [id]: text }))}
+          onType={(id, text) => setEdits(current => ({ ...current, [id]: text }))}
           onAdd={id => setAdded(current => [...current, id])}
         />
         {preview.unvalued_stock.length > 0 ? (
@@ -351,7 +354,23 @@ function OpeningTable({ rows, total }: { rows: ReactNode; total: string }) {
   );
 }
 
-function Row({ name, source, note, debit, credit, testId }: { name: ReactNode; source: string; note?: ReactNode; debit: ReactNode; credit: ReactNode; testId?: string }) {
+/** A correction: the saved figure under the new one, on each side that is another one now. */
+function Before({ change, side }: { change: OpeningChange | undefined; side: keyof Sides }) {
+  if (!change || change.before[side] === change.after[side]) return null;
+  return <span className="mt-0.5 block text-xs font-medium text-warning-700">Pehle {paisaText(change.before[side])}</span>;
+}
+
+interface RowProps {
+  name: ReactNode;
+  source: string;
+  note?: ReactNode;
+  debit: ReactNode;
+  credit: ReactNode;
+  testId?: string;
+  change?: OpeningChange | undefined;
+}
+
+function Row({ name, source, note, debit, credit, testId, change }: RowProps) {
   const wide = useMediaQuery('(min-width: 768px)');
   return (
     <tr data-testid={testId}>
@@ -361,8 +380,14 @@ function Row({ name, source, note, debit, credit, testId }: { name: ReactNode; s
         {note ? <span className="mt-0.5 block text-xs font-medium text-ink-muted">{note}</span> : null}
       </th>
       {wide ? <TableCell className="text-ink-secondary">{source}</TableCell> : null}
-      <TableCell className={`${amountCell} max-md:px-2`}>{debit}</TableCell>
-      <TableCell className={amountCell}>{credit}</TableCell>
+      <TableCell className={`${amountCell} max-md:px-2`}>
+        {debit}
+        <Before change={change} side="debit" />
+      </TableCell>
+      <TableCell className={amountCell}>
+        {credit}
+        <Before change={change} side="credit" />
+      </TableCell>
     </tr>
   );
 }
@@ -408,6 +433,8 @@ function SavedView({ entry }: { entry: OpeningEntry }) {
 interface OpeningFormProps {
   preview: OpeningPreview;
   typed: TypedAmounts;
+  /** Against the saved entry; none for a first save. */
+  changes: readonly OpeningChange[];
   added: readonly string[];
   /** A save was tried: every row that stops it says so. */
   checked: boolean;
@@ -416,9 +443,14 @@ interface OpeningFormProps {
   onAdd: (accountId: string) => void;
 }
 
-function OpeningForm({ preview, typed, added, checked, disabled, onType, onAdd }: OpeningFormProps) {
+function OpeningForm({ preview, typed, changes, added, checked, disabled, onType, onAdd }: OpeningFormProps) {
   const { rows, more } = formRows(preview, typed, added);
   const { capital, total } = openingTotals(preview, typed);
+  const isCapital = ({ account }: OpeningChange) => account === null || account.system_key === 'OWNER_CAPITAL';
+  const changeOf = (id: string) => changes.find(change => change.account?.id === id);
+  const capitalChange = changes.find(isCapital);
+  // Saved accounts that have no row any more (a rider who owes nothing now, an account switched off): they are 0 now.
+  const gone = changes.flatMap(change => (change.account && !isCapital(change) && !rows.some(row => row.account.id === change.account!.id) ? [{ account: change.account, change }] : []));
   return (
     <>
       <OpeningTable
@@ -427,12 +459,15 @@ function OpeningForm({ preview, typed, added, checked, disabled, onType, onAdd }
           <>
             {rows.map(row =>
               row.kind === 'software' ? (
-                <SoftwareRow key={row.account.id} row={row} />
+                <SoftwareRow key={row.account.id} row={row} change={changeOf(row.account.id)} />
               ) : (
-                <TypedRow key={row.account.id} account={row.account} text={typed[row.account.id] ?? ''} checked={checked} disabled={disabled} onType={text => onType(row.account.id, text)} />
+                <TypedRow key={row.account.id} account={row.account} change={changeOf(row.account.id)} text={typed[row.account.id] ?? ''} checked={checked} disabled={disabled} onType={text => onType(row.account.id, text)} />
               ),
             )}
-            <Row testId="opening-capital" name={CAPITAL_NAME} source="Baqi raqam (khud)" {...amounts(fromPaisa(capital.debit), fromPaisa(capital.credit), 'credit')} />
+            {gone.map(({ account, change }) => (
+              <Row key={account.id} testId={`opening-${account.code}`} name={account.name} source={sourceText(account)} {...amounts('0', '0', typedUnder(account))} change={change} />
+            ))}
+            <Row testId="opening-capital" name={capitalChange?.account?.name ?? CAPITAL_NAME} change={capitalChange} source="Baqi raqam (khud)" {...amounts(fromPaisa(capital.debit), fromPaisa(capital.credit), 'credit')} />
           </>
         }
       />
@@ -453,10 +488,11 @@ function OpeningForm({ preview, typed, added, checked, disabled, onType, onAdd }
   );
 }
 
-/** Read only; the names behind a list open under it. */
-function SoftwareRow({ row: { account, row } }: { row: Extract<OpeningFormRow, { kind: 'software' }> }) {
+/** Read only; the counters or names behind a figure open under it. */
+function SoftwareRow({ row: { account, row }, change }: { row: Extract<OpeningFormRow, { kind: 'software' }>; change: OpeningChange | undefined }) {
   const [open, setOpen] = useState(false);
   const count = row.parts.length;
+  const countText = `${count} ${account.system_key === 'COUNTER_CASH' ? 'counter' : 'naam'}`;
   return (
     <>
       <Row
@@ -467,35 +503,37 @@ function SoftwareRow({ row: { account, row } }: { row: Extract<OpeningFormRow, {
             <button
               type="button"
               aria-expanded={open}
-              aria-label={`${account.name}: ${count} naam`}
+              aria-label={`${account.name}: ${countText}`}
               onClick={() => setOpen(value => !value)}
               className="inline-flex min-h-8 items-center gap-1 rounded-control text-[13px] font-semibold text-info-700 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus"
             >
               {open ? <ChevronDownIcon className="h-3.5 w-3.5" /> : <ChevronRightIcon className="h-3.5 w-3.5" />}
-              {count} naam
+              {countText}
             </button>
           ) : null
         }
         source={sourceText(account)}
+        change={change}
         {...amounts(row.debit, row.credit, typedUnder(account))}
       />
-      {open ? <PartRows parts={row.parts} /> : null}
+      {open ? <PartRows parts={row.parts} side={typedUnder(account)} /> : null}
     </>
   );
 }
 
-function PartRows({ parts }: { parts: readonly OpeningPart[] }) {
+function PartRows({ parts, side }: { parts: readonly OpeningPart[]; side: keyof Sides }) {
   const wide = useMediaQuery('(min-width: 768px)');
   const { count, more, setSentinel } = useProgressiveRows(parts.length, 'parts');
   return (
     <>
-      {parts.slice(0, count).map(part => (
+      {parts.slice(0, count).map(part => ({ part, shown: amounts(part.debit, part.credit, side) })).map(({ part, shown }) => (
         <TableRow key={part.id} className="bg-canvas-sunken">
           <td colSpan={wide ? 2 : 1} className="py-2 pl-8 pr-4 text-[13px] text-ink-secondary">
             {part.name}
+            {part.counted_at ? <span className="block text-xs text-ink-muted">Ginti: {formatDateTime(part.counted_at)}</span> : null}
           </td>
-          <td className={`px-4 py-2 text-[13px] text-ink-secondary max-md:px-2 ${amountCell}`}>{figure(part.debit)}</td>
-          <td className={`px-4 py-2 text-[13px] text-ink-secondary ${amountCell}`}>{figure(part.credit)}</td>
+          <td className={`px-4 py-2 text-[13px] text-ink-secondary max-md:px-2 ${amountCell}`}>{shown.debit}</td>
+          <td className={`px-4 py-2 text-[13px] text-ink-secondary ${amountCell}`}>{shown.credit}</td>
         </TableRow>
       ))}
       {more ? (
@@ -507,7 +545,16 @@ function PartRows({ parts }: { parts: readonly OpeningPart[] }) {
   );
 }
 
-function TypedRow({ account, text, checked, disabled, onType }: { account: OpeningTypedAccount; text: string; checked: boolean; disabled: boolean; onType: (text: string) => void }) {
+interface TypedRowProps {
+  account: OpeningTypedAccount;
+  change: OpeningChange | undefined;
+  text: string;
+  checked: boolean;
+  disabled: boolean;
+  onType: (text: string) => void;
+}
+
+function TypedRow({ account, change, text, checked, disabled, onType }: TypedRowProps) {
   const errorId = useId();
   const [left, setLeft] = useState(false);
   // While he types a figure is not wrong yet; a missing one is said only when he saves.
@@ -541,7 +588,7 @@ function TypedRow({ account, text, checked, disabled, onType }: { account: Openi
   // A minus amount belongs to the other side: it is shown there.
   const other = side === 'debit' ? sides?.credit : sides?.debit;
   const turned = other ? paisaText(other) : '';
-  return <Row testId={`opening-${account.code}`} name={account.name} source={sourceText(account)} debit={side === 'debit' ? input : turned} credit={side === 'credit' ? input : turned} />;
+  return <Row testId={`opening-${account.code}`} name={account.name} source={sourceText(account)} change={change} debit={side === 'debit' ? input : turned} credit={side === 'credit' ? input : turned} />;
 }
 
 /* ---------- stock without a rate, confirmation ---------- */
@@ -582,6 +629,43 @@ function UnvaluedList({ rows, accepted, onAccept }: { rows: readonly UnvaluedSto
       </div>
       <Checkbox label="In ke baghair save karein" checked={accepted} onChange={onAccept} />
     </section>
+  );
+}
+
+/** "540,000"; an amount on the side where the account does not normally stand says so. */
+function sidesText({ debit, credit }: Sides, own: keyof Sides): string {
+  const texts = [
+    ...(debit > 0n ? [own === 'debit' ? paisaText(debit) : `hamare paas ${paisaText(debit)}`] : []),
+    ...(credit > 0n ? [own === 'credit' ? paisaText(credit) : `dena hai ${paisaText(credit)}`] : []),
+  ];
+  return texts.join(', ') || '0';
+}
+
+function ChangeList({ changes }: { changes: readonly OpeningChange[] }) {
+  if (changes.length === 0) return <p className="font-semibold text-ink">Koi raqam nahi badli: pehle aur ab sab barabar hai.</p>;
+  const cell = 'py-1.5 pl-3 text-right tabular-nums';
+  return (
+    <table aria-label="Kya badla" className="w-full text-[13px]">
+      <thead className="text-xs font-semibold text-ink-muted">
+        <tr>
+          <th scope="col" className="py-1.5 text-left">Kya badla</th>
+          <th scope="col" className={cell}>Pehle</th>
+          <th scope="col" className={cell}>Ab</th>
+        </tr>
+      </thead>
+      <tbody className="divide-y divide-line border-y border-line">
+        {changes.map(({ account, before, after }) => {
+          const own = account ? typedUnder(account) : 'credit';
+          return (
+            <tr key={account?.id ?? 'capital'}>
+              <th scope="row" className="py-1.5 text-left font-semibold text-ink">{account?.name ?? CAPITAL_NAME}</th>
+              <td className={cell}>{sidesText(before, own)}</td>
+              <td className={`${cell} font-bold text-ink`}>{sidesText(after, own)}</td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
   );
 }
 
@@ -632,6 +716,7 @@ function ConfirmSave({ preview, typed, correcting, submitting, error, onSave, on
             </div>
           ))}
         </dl>
+        {correcting ? <ChangeList changes={openingChanges(preview, typed)} /> : null}
         <p>
           {correcting
             ? `${correcting.number} ki ulti entry aur nayi entry ek saath banti hain, dono ${longDate(preview.start_date)} ki tareekh mein. Purani entry record mein rehti hai.`

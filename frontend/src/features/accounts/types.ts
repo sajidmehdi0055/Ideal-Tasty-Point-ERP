@@ -189,18 +189,20 @@ export interface TrialBalance {
 
 /* Mahir 10.2 opening balances, exactly as backend/src/accounts/domain/opening.ts. Debit = "Hamare paas", credit = "Dena hai". */
 
-/** One customer, supplier or rider of a software row; exactly one side is above zero. */
+/** One counter, customer, supplier or rider of a software row; exactly one side is above zero (a counter counted at 0: none). */
 export interface OpeningPart {
   id: string;
   name: string;
   debit: string;
   credit: string;
+  /** Counter cash only: when that counter's cash was counted; else null. */
+  counted_at: string | null;
 }
 export interface OpeningSoftwareRow {
   account: Account;
   debit: string;
   credit: string;
-  /** Empty for counter cash and stock. */
+  /** Empty for stock. */
   parts: OpeningPart[];
 }
 /** Stock that is in no total. `location_name` null: on the way between places. */
@@ -223,11 +225,15 @@ export interface OpeningFigures {
 export interface OpeningTypedAccount extends Account {
   /** The save needs a line for it, 0 allowed. */
   required: boolean;
+  /** A correction: the saved amounts, 0 where 0 was answered. null: a first entry, or an account to ask again. */
+  saved: { debit: string; credit: string } | null;
 }
 export type OpeningBlocker = 'OPENING_TOO_EARLY' | 'MONTH_LOCKED' | 'ENTRIES_BEFORE_START' | 'OPENING_DAY_NOT_CLOSED';
 export interface OpeningPreview extends OpeningFigures {
   typed_accounts: OpeningTypedAccount[];
   replaces_entry_id: string | null;
+  /** That entry, to show old and new side by side; null = the first one. */
+  saved_entry: OpeningEntry | null;
   /** The codes that would refuse a save now. */
   blocked_by: OpeningBlocker[];
   open_day_date: string | null;
