@@ -31,7 +31,7 @@ All GET, branch from the AuthContext, queries strict, `from` and `to` both or ne
 
 | Route | Needs | Answer |
 |---|---|---|
-| `/api/pos/customers/:id/summary?from&to` | customer.view | `{ orders, feedback, bookings }`; `orders` (null without pos.order.view): `{ order_count, spend?, average?, first_order_at, last_order_at, dishes[] }`, `spend` and `average` in the period; `complaints`, `reviews`, `bookings`: `{ count }` or null without the right |
+| `/api/pos/customers/:id/summary?from&to` | customer.view | `{ orders, complaints, reviews, bookings }`; `orders` (null without pos.order.view): `{ order_count, spend?, average?, first_order_at, last_order_at, dishes[] }`, `spend` and `average` in the period; `complaints`, `reviews`, `bookings`: `{ count }` or null without the right |
 | `/api/pos/customers/:id/orders?from&to&limit&cursor` | customer.view, pos.order.view | page, newest first: `{ id, order_number, order_type, order_reference, created_at, grand_total, payment_state, on_credit, refunded, items[] }` |
 | `/api/pos/complaints?customer_id=` | complaint.view | present list, one more filter |
 | `/api/pos/reviews?customer_id=` | review.view | present list, one more filter |

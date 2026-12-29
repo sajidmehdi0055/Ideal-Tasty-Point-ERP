@@ -7,6 +7,8 @@ import type {
   AddressCreateInput, AddressPatchInput, BillSettingsInput, BlacklistTarget, CollectionInput, CounterCustomerInput, CustomerLookupQuery, CreditRequestsQuery, CustomerCreateInput, CustomerPatchInput, CustomersFilter, CustomersQuery, LedgerQuery,
   CashEntryWrite, ExpenseHeadCreateInput, ExpenseHeadPatchInput, ExpensesQuery, MethodCreateInput, MethodPatchInput, PaymentInput, ShiftsQuery, UnpaidQuery,
 } from '../domain/pay-schemas.js';
+import type { CustomerOrdersQuery, CustomerPageRights, CustomerPeriod } from '../domain/customer-page.js';
+import { customerOrders, customerPageSummary } from './customer-page-store.js';
 import type { CustomerGroupInput, LevelCreateInput, LevelPatchInput, LevelsQuery } from '../domain/customer-label-schemas.js';
 import type { Approver } from '../application/approver-port.js';
 import {
@@ -58,6 +60,8 @@ export class PgPosPaymentRepository implements PosPaymentRepository {
   listCustomers(query: CustomersQuery, auth: AuthContext, withSpend: boolean) { return listCustomers(this.pool, auth.branchId, query, withSpend); }
   customer(id: string, auth: AuthContext, withSpend: boolean) { return customerDetail(this.pool, auth.branchId, id, withSpend); }
   exportCustomers(query: CustomersFilter, auth: AuthContext) { return exportCustomers(this.pool, auth.branchId, query); }
+  customerPageSummary(id: string, period: CustomerPeriod, rights: CustomerPageRights, auth: AuthContext) { return customerPageSummary(this.pool, auth.branchId, id, period, rights); }
+  customerOrders(id: string, query: CustomerOrdersQuery, auth: AuthContext) { return customerOrders(this.pool, auth.branchId, id, query); }
   customerLabels(auth: AuthContext) { return customerLabels(this.pool, auth.branchId); }
   setCustomerGroup(input: CustomerGroupInput, auth: AuthContext) { return setCustomerGroup(this.pool, auth, input); }
   listLevels(query: LevelsQuery, auth: AuthContext) { return listLevels(this.pool, auth.branchId, query); }

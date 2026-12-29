@@ -9,6 +9,7 @@ import type {
   CustomerListRow, CustomerRow, LedgerEntry,
 } from '../domain/pay-types.js';
 import type { ApprovalRequest, ApprovalRequestRef } from '../domain/approval-types.js';
+import { customerOrdersSchema, customerPeriodSchema, type CustomerOrderRow, type CustomerPageSummary } from '../domain/customer-page.js';
 import { customersCsv } from '../domain/customer-csv.js';
 import { customerGroupSchema, levelCreateSchema, levelPatchSchema, levelsQuerySchema } from '../domain/customer-label-schemas.js';
 import { approverNotNeeded, checkCounterApprover, type CounterApproval } from './approver-port.js';
@@ -41,6 +42,25 @@ export class CustomerService {
   get(context: unknown, id: unknown): Promise<CustomerDetail> {
     const auth = requirePermission(context, 'customer.view');
     return this.repository.customer(customerId(id), auth, hasPermission(auth, SPEND_VIEW));
+  }
+
+  /* ---------- one customer's page (CRM-1, crm-1-customer-page-contract.md) ---------- */
+
+  /** Each part only with its own right (R-1, R-2); the server leaves the others out. */
+  pageSummary(context: unknown, id: unknown, query: unknown): Promise<CustomerPageSummary> {
+    const auth = requirePermission(context, 'customer.view');
+    const customer = customerId(id);
+    const orders = hasPermission(auth, 'pos.order.view');
+    return this.repository.customerPageSummary(customer, customerPeriodSchema.parse(query ?? {}), {
+      orders, spend: orders && hasPermission(auth, SPEND_VIEW), complaints: hasPermission(auth, 'complaint.view'),
+      reviews: hasPermission(auth, 'review.view'), bookings: hasPermission(auth, 'booking.view'),
+    }, auth);
+  }
+
+  orders(context: unknown, id: unknown, query: unknown): Promise<Page<CustomerOrderRow>> {
+    const auth = requireAllPermissions(context, ['customer.view', 'pos.order.view']);
+    const customer = customerId(id);
+    return this.repository.customerOrders(customer, customerOrdersSchema.parse(query ?? {}), auth);
   }
 
   /* ---------- groups, levels, export (Mahir parity 9.4, contract 6) ---------- */

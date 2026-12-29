@@ -1,5 +1,6 @@
 import type { Pool, PoolClient } from 'pg';
 import { inTransaction } from '../../platform/db/pg-transaction.js';
+import type { CustomerPeriod } from '../domain/customer-page.js';
 import type { CustomerFigures, CustomerLevelHeld, LevelColour } from '../domain/pay-types.js';
 import { ts } from './sql-time.js';
 
@@ -9,6 +10,7 @@ import { ts } from './sql-time.js';
  * writes. Every statement reads one branch.
  */
 type Db = Pick<PoolClient, 'query'>;
+export type FiguresDb = Db;
 
 /** A customer's order `o` that was cancelled whole never counts (Counter stats 1.2, L-2). */
 export const NOT_CANCELLED_WHOLE = `NOT EXISTS (SELECT 1 FROM pos_cancellation x WHERE x.order_id = o.id AND x.scope = 'ORDER')`;
@@ -122,4 +124,28 @@ export async function readOrderFigures(db: Db, branchId: string, customerIds: re
     values,
   })).rows.map(row => [row.customer_id, row.spend]));
   return id => ({ ...(stats.get(id) ?? NO_ORDERS), spend: spend.get(id) ?? '0.00' });
+}
+
+/** CRM-1 (R-3): the orders `o` written on the calendar days `from` to `to` in Asia/Karachi; two NULLs = all. */
+export const orderDays = (from: string, to: string) => `AND (${from}::date IS NULL OR o.created_at >= (${from}::date::timestamp AT TIME ZONE 'Asia/Karachi'))
+  AND (${to}::date IS NULL OR o.created_at < ((${to}::date + 1)::timestamp AT TIME ZONE 'Asia/Karachi'))`;
+
+/** CRM-1 (R-4): one customer's orders written in a period and, only `withSpend`, their spend (L-2) and the average of the bills above 0. */
+export async function readPeriodFigures(db: Db, branchId: string, customerId: string, period: CustomerPeriod, withSpend: boolean):
+  Promise<{ order_count: number; spend?: string; average?: string | null }> {
+  const values = [branchId, customerId, period.from ?? null, period.to ?? null];
+  const { order_count } = (await db.query<{ order_count: number }>({
+    name: 'crm1-period-orders',
+    text: `SELECT count(*)::int AS order_count FROM pos_order o
+           WHERE o.branch_id = $1 AND o.customer_id = $2 AND ${NOT_CANCELLED_WHOLE} ${orderDays('$3', '$4')}`,
+    values,
+  })).rows[0]!;
+  if (!withSpend) return { order_count };
+  const money = (await db.query<{ spend: string; average: string | null }>({
+    name: 'crm1-period-spend',
+    text: `SELECT COALESCE(sum(s.net), 0)::numeric(14,2)::text AS spend, (avg(s.net) FILTER (WHERE s.net > 0))::numeric(14,2)::text AS average
+           FROM (${spentBills('some', `AND o.customer_id = $2 ${orderDays('$3', '$4')}`)}) s`,
+    values,
+  })).rows[0]!;
+  return { order_count, ...money };
 }

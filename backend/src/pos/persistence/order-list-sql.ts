@@ -20,7 +20,8 @@ export async function defaultDayId(db: Db, branchId: string): Promise<string | n
   })).rows[0]?.id ?? null;
 }
 
-type Filters = OrderFilters & { cursor?: [string, string] | undefined };
+/** `customer_id` only from the customer page (CRM-1); the lists' own requests do not know it. */
+type Filters = OrderFilters & { cursor?: [string, string] | undefined; customer_id?: string };
 
 /** Sort of a list: Done by done_at newest first, In kitchen / Ready by created_at oldest first (POS-2); no state: newest created first. */
 function sortOf(state: Filters['state']): { column: string; desc: boolean } {
@@ -60,6 +61,7 @@ function whereOf(filters: Filters, branchId: string, dayId: string | null) {
     inner.push(`(o.customer_name ILIKE ${pattern} OR o.customer_phone ILIKE ${pattern}${digits.length >= 3
       ? ` OR regexp_replace(o.customer_phone, '[^0-9]', '', 'g') LIKE ${p(`%${digits}%`)}` : ''})`);
   }
+  if (filters.customer_id !== undefined) inner.push(`o.customer_id = ${p(filters.customer_id)}::uuid`);
   if (filters.item_id !== undefined) {
     inner.push(`EXISTS (SELECT 1 FROM pos_order_line fl WHERE fl.order_id = o.id AND fl.menu_item_id = ${p(filters.item_id)}::uuid)`);
   }
