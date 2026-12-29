@@ -446,5 +446,5 @@ it('no access without pos.report.view; the page titles', () => {
   expect(screen.getByText("You don't have access to Waiter")).toBeInTheDocument();
   expect(getBreadcrumb('/pos/reports/timing')).toEqual({ title: 'Kitchen & delivery time', crumbs: ['Sale reports', 'Kitchen & delivery time'] });
   expect(getBreadcrumb('/pos/reports/waiters')).toEqual({ title: 'Waiter', crumbs: ['Sale reports', 'Waiter'] });
-  expect(getBreadcrumb('/pos-setup/time-limits')).toEqual({ title: 'Time limits', crumbs: ['POS setup', 'Time limits'] });
+  expect(getBreadcrumb('/pos-setup/time-limits')).toEqual({ title: 'Time limits', crumbs: ['Settings', 'POS setup', 'Time limits'] });
 });

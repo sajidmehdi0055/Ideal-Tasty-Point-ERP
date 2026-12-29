@@ -350,9 +350,9 @@ describe('Manual entries: the form', () => {
 describe('Ledger', () => {
   it('shows the opening balance, every line with the balance after it and the totals', async () => {
     open('/accounts/ledger?account=acc-1110', 'ACCOUNTANT');
-    expect(await screen.findByRole('heading', { name: 'Khata: HBL' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Ledger: HBL' })).toBeInTheDocument();
     expect(api.getLedger).toHaveBeenCalledWith({ account_id: 'acc-1110', date_from: monthStart, date_to: today });
-    const table = screen.getByRole('table', { name: 'Khata' });
+    const table = screen.getByRole('table', { name: 'Ledger' });
     for (const name of ['Tareekh', 'Tafseel', 'Number', 'Aaya', 'Gaya', 'Baqaya']) expect(within(table).getByRole('columnheader', { name })).toBeInTheDocument();
     expect(screen.getByTestId('ledger-opening')).toHaveTextContent('Shuru ka baqaya620,000');
     const lines = screen.getAllByTestId('ledger-line');
@@ -371,7 +371,7 @@ describe('Ledger', () => {
 
   it('starts with the first account, changes account and dates, and refuses a wrong range without asking the server', async () => {
     open('/accounts/ledger', 'OWNER');
-    await screen.findByRole('table', { name: 'Khata' });
+    await screen.findByRole('table', { name: 'Ledger' });
     expect(api.getLedger).toHaveBeenLastCalledWith({ account_id: 'acc-1010', date_from: monthStart, date_to: today });
     expect(within(screen.getByRole('combobox', { name: 'Khata' })).getByRole('option', { name: '6080 · Advertising (band)' })).toBeInTheDocument();
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Khata' }), BANK.id);
@@ -389,7 +389,7 @@ describe('Ledger', () => {
     first.unmount();
     vi.mocked(api.getLedger).mockRejectedValue(refuse(400, 'REPORT_TOO_LARGE'));
     const second = open('/accounts/ledger', 'OWNER');
-    expect(await screen.findByText('Khata nahi khul saka')).toBeInTheDocument();
+    expect(await screen.findByText('Ledger nahi khul saka')).toBeInTheDocument();
     expect(screen.getByText('5000 se zyada lines aa rahi hain. Tareekh ya filter kam karein. (400 · REPORT_TOO_LARGE)')).toBeInTheDocument();
     second.unmount();
     vi.mocked(api.listAccounts).mockResolvedValue([]);
@@ -401,13 +401,13 @@ describe('Ledger', () => {
   it('prints what is on screen, downloads the CSV of the filters, and is closed to the Manager', async () => {
     const print = vi.spyOn(window, 'print').mockImplementation(() => {
       const root = screen.getByTestId('a4-print-root');
-      expect(root).toHaveTextContent('Khata: 1110 · HBL');
+      expect(root).toHaveTextContent('Ledger: 1110 · HBL');
       expect(root).toHaveTextContent('Shuru ka baqaya');
       expect(root).toHaveTextContent('560,000');
     });
     vi.mocked(api.downloadLedgerCsv).mockRejectedValue(refuse(404, 'ACCOUNT_NOT_FOUND'));
     const { unmount } = open('/accounts/ledger?account=acc-1110', 'ACCOUNTANT');
-    await screen.findByRole('table', { name: 'Khata' });
+    await screen.findByRole('table', { name: 'Ledger' });
     await userEvent.click(screen.getByRole('button', { name: 'Print / PDF' }));
     await waitFor(() => expect(print).toHaveBeenCalledTimes(1));
     await userEvent.click(screen.getByRole('button', { name: 'CSV (Excel)' }));
@@ -416,7 +416,7 @@ describe('Ledger', () => {
     unmount();
     vi.mocked(api.getLedger).mockClear();
     open('/accounts/ledger', 'MANAGER');
-    expect(screen.getByText("You don't have access to Khata")).toBeInTheDocument();
+    expect(screen.getByText("You don't have access to Ledger")).toBeInTheDocument();
     expect(api.getLedger).not.toHaveBeenCalled();
   });
 });

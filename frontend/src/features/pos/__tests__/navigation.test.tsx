@@ -70,11 +70,11 @@ describe('POS setup navigation (contract 8.1, 10.3)', () => {
   });
 
   it('breadcrumbs: POS setup › Menu …', () => {
-    expect(getBreadcrumb('/pos-setup/menu')).toEqual({ title: 'Menu', crumbs: ['POS setup', 'Menu'] });
-    expect(getBreadcrumb('/pos-setup/menu/new')).toEqual({ title: 'New item', crumbs: ['POS setup', 'Menu', 'New item'] });
-    expect(getBreadcrumb('/pos-setup/deals/de1')).toEqual({ title: 'Deal', crumbs: ['POS setup', 'Deals', 'Deal'] });
-    expect(getBreadcrumb('/pos-setup/counters').crumbs).toEqual(['POS setup', 'POS counters']);
-    expect(getBreadcrumb('/pos-setup/customers')).toEqual({ title: 'Groups & levels', crumbs: ['POS setup', 'Groups & levels'] });
+    expect(getBreadcrumb('/pos-setup/menu')).toEqual({ title: 'Menu', crumbs: ['Settings', 'POS setup', 'Menu'] });
+    expect(getBreadcrumb('/pos-setup/menu/new')).toEqual({ title: 'New item', crumbs: ['Settings', 'POS setup', 'Menu', 'New item'] });
+    expect(getBreadcrumb('/pos-setup/deals/de1')).toEqual({ title: 'Deal', crumbs: ['Settings', 'POS setup', 'Deals', 'Deal'] });
+    expect(getBreadcrumb('/pos-setup/counters').crumbs).toEqual(['Settings', 'POS setup', 'POS counters']);
+    expect(getBreadcrumb('/pos-setup/customers')).toEqual({ title: 'Groups & levels', crumbs: ['Settings', 'POS setup', 'Groups & levels'] });
     expect(getBreadcrumb('/pos-setup/nothing').crumbs).toEqual([]);
   });
 

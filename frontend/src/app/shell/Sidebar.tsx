@@ -107,6 +107,11 @@ export function SidebarPanel({
     return () => window.clearTimeout(timer);
   }, []);
 
+  // The page's own entry stays in sight in a long menu; again only when the page changes.
+  useEffect(() => {
+    rootRef.current?.querySelector('[aria-current="page"]')?.scrollIntoView?.({ block: 'nearest' });
+  }, [pathname]);
+
   function toggle(category: string) {
     if (openCategory !== category) setOpenCategory(category);
     else if (!justOpenedRef.current) setOpenCategory(null);

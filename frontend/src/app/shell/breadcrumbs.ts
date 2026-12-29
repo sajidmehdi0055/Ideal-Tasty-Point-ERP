@@ -177,8 +177,8 @@ function posBreadcrumb(pathname: string): Breadcrumb | null {
   if (!tab) return { title: 'POS setup', crumbs: ['Settings', 'POS setup'] };
   const tabTitle = POS_TAB_TITLES[tab];
   if (!tabTitle) return null;
-  if (!sub) return { title: tabTitle, crumbs: ['POS setup', tabTitle] };
+  if (!sub) return { title: tabTitle, crumbs: ['Settings', 'POS setup', tabTitle] };
   if (tab !== 'menu' && tab !== 'deals') return null;
   const title = sub === 'new' ? (tab === 'menu' ? 'New item' : 'New deal') : tab === 'menu' ? 'Menu item' : 'Deal';
-  return { title, crumbs: ['POS setup', tabTitle, title] };
+  return { title, crumbs: ['Settings', 'POS setup', tabTitle, title] };
 }

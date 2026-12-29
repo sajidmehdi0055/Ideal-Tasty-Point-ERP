@@ -28,7 +28,7 @@ export function CountReasonsPage() {
       update={updateCountReason}
       describe={describeCountError}
       nameErrorCodes={['COUNT_REASON_NAME_TAKEN']}
-      closedDetail="New count mein nahi aayegi; purani ginti par waisi hi rehti hai."
+      closedDetail="Nayi ginti mein nahi aayegi; purani ginti par waisi hi rehti hai."
       openedDetail="Ab ginti ke farq par chuni ja sakti hai."
     />
   );

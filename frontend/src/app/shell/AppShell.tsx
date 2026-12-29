@@ -277,7 +277,9 @@ export function AppShell({ children }: { children: ReactNode }) {
             drawerOpen ? 'translate-x-0' : '-translate-x-full'
           }`}
         >
+          {/* Mounted afresh when it opens, so it opens on the page's own category. */}
           <SidebarPanel
+            key={drawerOpen ? 'open' : 'closed'}
             variant="drawer"
             sections={sections}
             navLabel="Primary"

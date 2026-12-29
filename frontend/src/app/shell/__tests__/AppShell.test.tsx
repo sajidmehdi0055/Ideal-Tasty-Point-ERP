@@ -70,6 +70,18 @@ describe('AppShell — mobile drawer (< 768px)', () => {
     expect(drawer()).toHaveAttribute('inert');
   });
 
+  it('opens on the category of the page again after another one was left open (UI-MENU-001)', async () => {
+    stubMatchMedia({ wide: false });
+    renderShell('/items');
+    const open = () => userEvent.click(screen.getByRole('button', { name: 'Open navigation' }));
+    await open();
+    await userEvent.click(within(drawer()).getByRole('button', { name: 'Customers' }));
+    await userEvent.click(within(drawer()).getByRole('button', { name: 'Close navigation' }));
+    await open();
+    expect(within(drawer()).getByRole('button', { name: 'Store' })).toHaveAttribute('aria-expanded', 'true');
+    expect(within(drawer()).getByRole('button', { name: 'Customers' })).toHaveAttribute('aria-expanded', 'false');
+  });
+
   it('returns focus to the menu button only after the content is no longer inert', async () => {
     // jsdom does not block .focus() inside inert, so record the ordering instead.
     stubMatchMedia({ wide: false });

@@ -5,13 +5,13 @@ Frontend only. Design (owner OK 2026-12-30, PKQ-350): https://claude.ai/artifact
 ## 1. What is built
 
 1. **Two levels.** Eleven main categories in this order: Dashboard, POS, Delivery, Customers, Sale reports, Purchase, Store, Kitchen & recipes, Accounting, Settings, Users. All 71 entries of the old menu are in exactly one of them (`nav-items.ts`). Purchases & Rates and Repeating orders, not named in the owner's list, are in Purchase.
-2. **One category open at a time**; the category of the page opens by itself, also after moving to another page. Pressing the open one closes it. Nothing about it is stored (the old `itp-erp:sidebar-collapsed-groups` key is no longer read).
+2. **One category open at a time**; the category of the page opens by itself, also after moving to another page. Pressing the open one closes it. The page's own entry is scrolled into sight; the phone drawer opens on the page's category each time. Nothing about it is stored (the old `itp-erp:sidebar-collapsed-groups` key is no longer read).
 3. **A category with one entry for this user is a direct link** with the entry's own name and the category's icon.
 4. **Rail (closed menu): one icon per category.** Pressing it opens the menu on that category; so does resting the mouse on it (150 ms, as before). Icons and rows have the same 40px pitch, so the category's row lies where the icon was, and the click that often follows does not close it (`PEEK_CLICK_GUARD_MS`). Touch rows are 44px.
 5. **Counts:** a closed category and its rail icon show the counts of their entries together; open, each entry shows its own.
 6. **Only the page's own entry is marked** (`navPathFor`, longest address). Before, Counter was marked as well on every `/pos/...` page.
 7. **Start screen:** `HomeRedirect` uses `LANDING_ORDER`, the old menu's order, not the order of the menu. A new screen may be left out of it; it then comes last.
-8. **Names in English** (PKQ-351): the menu, the title and path at the top of the page, POS setup tabs, and the same names where screens use them (page titles, links, "You don't have access to ..."). The path starts with the menu's category (PKQ-352). Messages that said "Administration → ..." or "Stock → ..." name the new place.
+8. **Names in English** (PKQ-351): the menu, the title and path at the top of the page, POS setup tabs, and the same names where screens use them (page titles, links, "You don't have access to ..."). The path starts with the menu's category, POS setup's own pages included (PKQ-352). "Khata" stays where it means one account. Messages that said "Administration → ..." or "Stock → ..." name the new place.
 
 | Before | Now | Before | Now |
 |---|---|---|---|
@@ -38,3 +38,7 @@ Frontend only. Design (owner OK 2026-12-30, PKQ-350): https://claude.ai/artifact
 - `HomeRedirect`, `Sidebar`, `AppShell`, `nav-items` tests and the full frontend suite pass.
 
 A new screen: add its entry to a category here, and its line in `breadcrumbs.ts` starting with that category (`nav-items.test.ts` checks it).
+
+## 4. Review
+
+Combined QA + Security review of 7068d4dc (independent agent, same provider): PASS WITH NOTES, 210 files / 2695 tests green, same entries and start screen as main in about 275,000 permission sets. Four MINOR, all fixed in the next commit: entry out of sight in a long menu, drawer kept the last category, Ledger page titles, path of POS setup's pages. Open NOTE: in a window lower than about 560px some rail icons are below the edge; the panel reaches every category.

@@ -34,7 +34,7 @@ const totalTexts = (ledger: Ledger) => ['Kul', '', '', figure(ledger.totals.debi
  * `?account=<id>&from=&to=` opens one account (the links of the trial balance and of an entry).
  */
 export function LedgerPage() {
-  if (!useCan()('accounts.ledger.view')) return <NoAccessState title="You don't have access to Khata" who="an Owner" message={NO_PERMISSION_MESSAGE} />;
+  if (!useCan()('accounts.ledger.view')) return <NoAccessState title="You don't have access to Ledger" who="an Owner" message={NO_PERMISSION_MESSAGE} />;
   return <LedgerView />;
 }
 
@@ -79,13 +79,13 @@ function LedgerView() {
 
   let body: ReactNode;
   if (chart.state.status === 'error') body = <ErrorState title="Chart of accounts nahi khul saki" message={chart.state.message} onRetry={chart.retry} />;
-  else if (!chart.value) body = <LoadingState label="Khata aa raha hai…" rows={6} />;
+  else if (!chart.value) body = <LoadingState label="Ledger aa raha hai…" rows={6} />;
   else if (accounts.length === 0) body = <NotSetUp />;
-  else if (state.status === 'error') body = <ErrorState title="Khata nahi khul saka" message={state.message} onRetry={retry} />;
-  else if (!ledger) body = <LoadingState label="Khata aa raha hai…" rows={6} />;
+  else if (state.status === 'error') body = <ErrorState title="Ledger nahi khul saka" message={state.message} onRetry={retry} />;
+  else if (!ledger) body = <LoadingState label="Ledger aa raha hai…" rows={6} />;
   else {
     body = (
-      <DataTable settings={settings} ariaLabel="Khata" footer={<DataRow data-testid="ledger-total">{cells(totalTexts(ledger))}</DataRow>}>
+      <DataTable settings={settings} ariaLabel="Ledger" footer={<DataRow data-testid="ledger-total">{cells(totalTexts(ledger))}</DataRow>}>
         <DataRow data-testid="ledger-opening">{cells(openingTexts(ledger))}</DataRow>
         {ledger.lines.map((line, index) => (
           <DataRow key={index} data-testid="ledger-line">
@@ -107,7 +107,7 @@ function LedgerView() {
   return (
     <div className="flex flex-col gap-5">
       <PageIntro
-        title={shown ? `Khata: ${shown.name}` : 'Khata'}
+        title={shown ? `Ledger: ${shown.name}` : 'Ledger'}
         description="Kisi bhi ek khate ki har line, har line ke baad baqaya."
         actions={
           accounts.length > 0 ? (
@@ -117,7 +117,7 @@ function LedgerView() {
               print={
                 ledger
                   ? {
-                      title: `Khata: ${accountLabel(ledger.account)}`,
+                      title: `Ledger: ${accountLabel(ledger.account)}`,
                       lines: [rangeText(ledger.date_from, ledger.date_to)],
                       tables: [{ columns: COLUMNS.map(column => ({ label: column.label, right: column.align === 'right' })), rows: [openingTexts(ledger), ...ledger.lines.map(lineTexts)], foot: totalTexts(ledger) }],
                     }

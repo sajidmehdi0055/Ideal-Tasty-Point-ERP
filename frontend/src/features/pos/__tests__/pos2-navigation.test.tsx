@@ -47,7 +47,7 @@ describe('POS-2 navigation (contract 11.1)', () => {
     expect(getBreadcrumb('/pos')).toEqual({ title: 'Counter', crumbs: ['POS', 'Counter'] });
     expect(getBreadcrumb('/pos/days')).toEqual({ title: 'Business days', crumbs: ['POS', 'Business days'] });
     expect(getBreadcrumb('/kds')).toEqual({ title: 'Kitchen screens', crumbs: ['POS', 'Kitchen screens'] });
-    expect(getBreadcrumb('/pos-setup/menu').crumbs).toEqual(['POS setup', 'Menu']);
+    expect(getBreadcrumb('/pos-setup/menu').crumbs).toEqual(['Settings', 'POS setup', 'Menu']);
   });
 
   it('the Counter, Business days and Kitchen screens are lazy chunks; the shell never imports them statically', () => {
