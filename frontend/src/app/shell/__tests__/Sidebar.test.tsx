@@ -81,6 +81,22 @@ describe('SidebarPanel', () => {
     expect(screen.getAllByRole('button', { name: 'Delivery' })).toHaveLength(2);
   });
 
+  it('scrolls the page entry into sight when pinned only; a peek must stay under the rail icons', () => {
+    const scrolled: (string | null)[] = [];
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this.textContent);
+    };
+    try {
+      for (const variant of ['peek', 'drawer'] as const) renderPanel(variant, 'OWNER', '/stock/sales-usage').unmount();
+      expect(scrolled).toEqual([]);
+      renderPanel('pinned', 'OWNER', '/stock/sales-usage');
+      expect(scrolled).toEqual(['Sales usage']);
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  });
+
   it('a page marks its own entry only, not the one its address starts with (Counter on Hall status)', () => {
     renderPanel('pinned', 'OWNER', '/pos/floor');
     expect(screen.getAllByRole('link', { current: 'page' }).map(link => link.textContent)).toEqual(['Hall status']);

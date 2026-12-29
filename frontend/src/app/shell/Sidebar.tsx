@@ -107,10 +107,12 @@ export function SidebarPanel({
     return () => window.clearTimeout(timer);
   }, []);
 
-  // The page's own entry stays in sight in a long menu; again only when the page changes.
+  // The pinned menu keeps the page's own entry in sight when the page changes. Never in a peek: its rows must stay
+  // where the rail's icons were, or a click meant for an icon lands on another entry.
   useEffect(() => {
+    if (variant !== 'pinned') return;
     rootRef.current?.querySelector('[aria-current="page"]')?.scrollIntoView?.({ block: 'nearest' });
-  }, [pathname]);
+  }, [pathname, variant]);
 
   function toggle(category: string) {
     if (openCategory !== category) setOpenCategory(category);
