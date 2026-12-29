@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { Badge, Button, FormField, Input, Select } from '../../../design-system/components';
-import { ClockIcon, HistoryIcon, XIcon } from '../../../design-system/icons';
+import { ClockIcon, XIcon } from '../../../design-system/icons';
 import { formatMoney, formatRs, paisaOf, taxLineText, type BillFigures } from '../money';
 import { COUNTER_ORDER_TYPES, isDeliveryLike, offeredOrderTypes, ORDER_REFERENCE_MAX, ORDER_TYPE_COLOURS, orderHandle, paysFirst } from '../order-types';
 import type { CounterCustomer, CustomerAddress, CustomerRow, DeliveryArea, HistoryOrder, Money, OrderType, PosOrder, RiderRow } from '../types';
@@ -71,18 +71,21 @@ export function dineInCartLabel(tableName: string | null | undefined): string {
 export const AREA_SEARCH_FROM = 12;
 
 /** Design sizes of the two button rows (approved Counter design, PKQ-87). */
-const ROW1 = 'h-auto! min-h-[46px] rounded-control text-[16px]! font-bold! disabled:opacity-50';
-const SEND_BASE = 'h-auto! min-h-14 rounded-[10px]! px-3! text-[16px]! font-extrabold! leading-tight disabled:opacity-50';
+const ROW1 = 'pos-3d h-auto! min-h-8 whitespace-nowrap rounded-control px-2! text-[13px]! font-bold! disabled:opacity-50';
+const SEND_BASE = 'pos-3d h-auto! min-h-[38px] whitespace-nowrap rounded-control! px-2! text-[13px]! font-extrabold! leading-tight disabled:opacity-50';
 const SEND_SOLID = `${SEND_BASE} bg-pos-pay! text-white! hover:opacity-90`;
 const SEND_OUTLINE = `${SEND_BASE} border-2 border-pos-pay text-success-700!`;
 /** Mahir 1.7 (F-5): the Send & Print / Cash & Send row above Send — row-1 height, so the 1366 × 768 cart keeps every button visible. */
-const PLACE_BASE = 'h-auto! min-h-[46px] flex-wrap gap-x-2! rounded-[10px]! border-2 px-3! text-[16px]! font-extrabold! leading-tight disabled:opacity-50';
+const PLACE_BASE = 'pos-3d h-auto! min-h-8 gap-x-1.5! whitespace-nowrap rounded-control! border-2 px-2! text-[13px]! font-extrabold! leading-tight disabled:opacity-50';
 const PRINT_OUTLINE = `${PLACE_BASE} border-info-700 text-info-700!`;
 const CASH_OUTLINE = `${PLACE_BASE} border-pos-pay text-success-700!`;
-const KEY_HINT = 'text-[11.5px] font-semibold opacity-80';
+const KEY_HINT = 'text-[10.5px] font-semibold opacity-80';
 
-/** Design size of the cart's fields (46 px, 16 px text). */
-const FIELD = 'h-[46px]! text-[16px]!';
+/** The top row's unlabelled parts start under the label line of the labelled ones (Reference, Order type). */
+const TOP_ROW_PAD = 'pt-[22px]';
+
+/** Size of the cart's fields (UI Counter 1: 40 px, 15 px text). */
+const FIELD = 'h-10! text-[15px]!';
 
 /**
  * The cart's middle part (customer details, notice, lines) between the fixed top row and the fixed totals and buttons.
@@ -91,7 +94,7 @@ const FIELD = 'h-[46px]! text-[16px]!';
  * details give up height too and scroll on their own. The customer search (with its drop-down list) stays outside,
  * so the list is never clipped. The -mx-1 px-1 pairs leave room for the focus rings.
  */
-const CART_MIDDLE = '-mx-1 flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-1';
+const CART_MIDDLE = '-mx-1 flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto px-1';
 const CART_DETAILS = '-mx-1 flex min-h-0 flex-col gap-2 overflow-y-auto px-1';
 const CART_LINES = 'flex min-h-[160px] flex-1 shrink-[1000] flex-col overflow-y-auto xl:min-h-18';
 
@@ -276,11 +279,11 @@ export function CartPanel({
     </>
   );
   return (
-    // Wide screens: sticky and never taller than the sell area (PosPage: the window less the header and the status bar),
-    // so GRAND TOTAL and Send stay visible above the status bar while the lines scroll.
+    // Wide screens (UI Counter 1): sticky and as tall as the window under the thin header, beside the Register bar, the menu
+    // and the status bar (PosPage), so GRAND TOTAL and every button stay visible while the lines scroll.
     <aside
       aria-label="Cart"
-      className="flex min-h-0 flex-col gap-2 rounded-card border border-line bg-canvas p-3.5 shadow-card xl:sticky xl:top-20 xl:max-h-[calc(100vh-190px)] xl:self-start"
+      className="flex min-h-0 flex-col gap-1.5 rounded-card border border-line bg-canvas p-3.5 shadow-card xl:sticky xl:top-[58px] xl:h-[calc(100vh-70px)] xl:self-start"
     >
       {adding ? (
         <>
@@ -323,7 +326,7 @@ export function CartPanel({
         </OrderTypeFields>
       )}
 
-      <div className="flex shrink-0 flex-col gap-2">
+      <div className="flex shrink-0 flex-col gap-1.5">
         {deliveryLine?.area ? (
           <div className="flex items-center justify-between gap-2 text-[14px] text-ink-secondary" data-testid="cart-delivery">
             <span className="min-w-0">
@@ -343,10 +346,10 @@ export function CartPanel({
         ) : null}
         {!adding ? (
           // Mahir slice 1.1 Must 6: the discount already given to this cart (read-only; given through the Discount button) and the subtotal.
-          <div className="flex flex-wrap items-center gap-3 rounded-[10px] bg-canvas-hover px-3.5 py-2.5 text-[14px] font-bold tracking-[.04em] text-ink-secondary">
+          <div className="flex flex-wrap items-center gap-3 rounded-[10px] bg-canvas-hover px-3.5 py-1.5 text-[12.5px] font-bold tracking-[.04em] text-ink-secondary">
             <span className="flex items-baseline gap-2" data-testid="cart-discount">
               <span>DISCOUNT{discountLine?.label ? ` ${discountLine.label}` : ''} (RS):</span>
-              <span className="text-[16px] text-ink tabular-nums">{discountLine ? `−${formatMoney(discountLine.amount ?? '0.00')}` : '0'}</span>
+              <span className="text-[15px] text-ink tabular-nums">{discountLine ? `−${formatMoney(discountLine.amount ?? '0.00')}` : '0'}</span>
               {discountLine?.approvalNeeded ? (
                 <Badge tone="warning" dot className="self-center tracking-normal">
                   <span data-testid="cart-discount-approval">{APPROVER_TEXT.cartBadge}</span>
@@ -355,7 +358,7 @@ export function CartPanel({
             </span>
             <span className="flex min-w-0 flex-1 items-baseline justify-between gap-2 border-l border-line-strong pl-3.5">
               <span>SUB TOTAL</span>
-              <span className="text-[18px] text-ink tabular-nums" data-testid="cart-subtotal">
+              <span className="text-[16px] text-ink tabular-nums" data-testid="cart-subtotal">
                 {formatMoney(total)}
               </span>
             </span>
@@ -367,7 +370,7 @@ export function CartPanel({
             <span className="tabular-nums">{tax.amount}</span>
           </p>
         ) : null}
-        <p className="flex items-center justify-between rounded-[10px] bg-canvas-hover px-3.5 py-2.5 text-[22px] font-extrabold text-ink">
+        <p className="flex items-center justify-between rounded-[10px] bg-canvas-hover px-3.5 py-1.5 text-[20px] font-extrabold text-ink">
           <span>{adding ? 'Added items' : 'GRAND TOTAL'}</span>
           <span className="tabular-nums" data-testid="cart-total">
             {formatMoney(shownTotal)}
@@ -423,7 +426,7 @@ export function CartPanel({
           </div>
         ) : null}
         {/* Mahir slice 1.1 Must 7, row 1: Remarks (Mahir 1.5), Discount (the existing POS-5 flow; only for whom it is offered today) and Clear. */}
-        <div className="grid grid-flow-col auto-cols-fr gap-2">
+        <div className="grid grid-flow-col auto-cols-fr gap-1.5">
           {remarks ? (
             <Button
               variant="ghost"
@@ -466,7 +469,7 @@ export function CartPanel({
         ) : null}
         {offerPrint || offerCash ? (
           // Mahir 1.7 (F-5, approved Counter design): Send & Print (blue) and, on Takeaway / Car Service, Cash & Send (green), above row 2.
-          <div className={`grid gap-2 ${offerPrint && offerCash ? 'grid-cols-[1fr_1.2fr]' : 'grid-cols-1'}`} data-testid="place-row">
+          <div className={`grid gap-1.5 ${offerPrint && offerCash ? 'grid-cols-[1fr_1.2fr]' : 'grid-cols-1'}`} data-testid="place-row">
             {offerPrint ? (
               <Button
                 variant="ghost"
@@ -504,14 +507,14 @@ export function CartPanel({
           Delivery (Mahir 1.3). The filled button is the default of the order type (DEFAULT R-43: takeaway pays first; the
           other types send first).
         */}
-        <div className={`grid gap-2 ${offerBank ? 'grid-cols-[1fr_1fr_1.2fr]' : offerPay ? 'grid-cols-[1fr_1.2fr]' : 'grid-cols-1'}`} data-testid="pay-row">
+        <div className={`grid gap-1.5 ${offerBank ? 'grid-cols-[1fr_1fr_1.2fr]' : offerPay ? 'grid-cols-[1fr_1.2fr]' : 'grid-cols-1'}`} data-testid="pay-row">
           <Button
             variant="ghost"
             onClick={onSend}
             loading={sending && !failure}
             disabled={sendDisabled || unpaidBlocked !== null}
             title={unpaidBlocked ?? undefined}
-            className={`${payFirst ? SEND_OUTLINE : SEND_SOLID} flex-wrap gap-x-2!`}
+            className={`${payFirst ? SEND_OUTLINE : SEND_SOLID} gap-x-1.5!`}
             aria-keyshortcuts="Control+Enter"
           >
             {sendLabel}
@@ -524,7 +527,7 @@ export function CartPanel({
               variant="ghost"
               onClick={payInBank?.onClick}
               disabled={payDisabled || sending || bankBlocked !== null}
-              className={`${SEND_OUTLINE} flex-wrap gap-x-2!`}
+              className={`${SEND_OUTLINE} gap-x-1.5!`}
               aria-keyshortcuts="F8"
               title={bankBlocked ?? undefined}
             >
@@ -535,7 +538,7 @@ export function CartPanel({
             </Button>
           ) : null}
           {offerPay ? (
-            <Button variant="ghost" onClick={payAndSend.onClick} disabled={payDisabled} className={`${payFirst ? SEND_SOLID : SEND_OUTLINE} text-[20px]!`}>
+            <Button variant="ghost" onClick={payAndSend.onClick} disabled={payDisabled} className={`${payFirst ? SEND_SOLID : SEND_OUTLINE} text-[15px]!`}>
               {creditOnly ? 'Send (udhaar)' : 'Pay & Send'}
             </Button>
           ) : null}
@@ -543,6 +546,13 @@ export function CartPanel({
       </div>
     </aside>
   );
+}
+
+/** The whole cart line as one text: the tooltip of the one-row line (UI Counter 1). */
+function lineTitle(view: EntryView): string {
+  return [view.name, ...view.detail, view.addonNames.length > 0 ? `+ ${view.addonNames.join(', ')}` : null, view.instruction ? `“${view.instruction}”` : null]
+    .filter((part): part is string => part !== null && part !== '')
+    .join(' · ');
 }
 
 function CartLineRow({
@@ -564,25 +574,32 @@ function CartLineRow({
   // Mahir 3.4 (D-6): outside its time (marked here or refused by the server) — sold anyway only with `menu.availability`.
   const outsideTime = problem === ENTRY_PROBLEM_TEXT.OUTSIDE_TIME;
   return (
-    <li className={`flex flex-col gap-1 py-2 ${problem ? 'rounded-control bg-danger-50 px-2' : ''}`} data-testid={`cart-line-${view.entry.key}`} data-problem={problem ? 'true' : undefined}>
-      <div className="flex items-center gap-2">
-        <button type="button" onClick={onEdit} className="min-w-0 flex-1 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus" aria-label={`Change ${view.name}`}>
-          <span className="block truncate text-[17px] font-bold text-ink">{view.name}</span>
-          <Urdu className="block truncate text-[12.5px] text-ink-secondary">{view.nameUr}</Urdu>
+    <li className={`flex flex-col gap-0.5 py-1 ${problem ? 'rounded-control bg-danger-50 px-2' : ''}`} data-testid={`cart-line-${view.entry.key}`} data-problem={problem ? 'true' : undefined}>
+      {/* UI Counter 1: one row — name, then size, add-ons and instruction on the same line (cut with "…"; the full text is the tooltip). */}
+      <div className="flex items-center gap-1.5">
+        <button
+          type="button"
+          onClick={onEdit}
+          title={lineTitle(view)}
+          className="flex min-w-0 flex-1 items-baseline gap-x-1.5 overflow-hidden text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus"
+          aria-label={`Change ${view.name}`}
+        >
+          <span className="min-w-0 truncate text-[15px] font-bold text-ink">{view.name}</span>
+          <Urdu className="min-w-0 shrink-[2] truncate text-[12px] text-ink-secondary">{view.nameUr}</Urdu>
           {view.detail.map(text => (
-            <span key={text} className="block text-[12px] text-ink-secondary">
+            <span key={text} className="min-w-0 shrink-[3] truncate text-[12px] text-ink-secondary">
               {text}
             </span>
           ))}
-          {view.addonNames.length > 0 ? <span className="block text-[12px] text-ink-secondary">+ {view.addonNames.join(', ')}</span> : null}
-          {view.instruction ? <span className="block text-[12px] font-medium text-warning-700">“{view.instruction}”</span> : null}
+          {view.addonNames.length > 0 ? <span className="min-w-0 shrink-[3] truncate text-[12px] text-ink-secondary">+ {view.addonNames.join(', ')}</span> : null}
+          {view.instruction ? <span className="min-w-0 shrink-[3] truncate text-[12px] font-medium text-warning-700">“{view.instruction}”</span> : null}
           {view.entry.outsideTime ? (
-            <span className="mt-0.5 inline-flex items-center gap-1 rounded-full bg-warning-50 px-2 text-[11px] font-semibold text-warning-700" data-testid="outside-time-mark">
+            <span className="inline-flex shrink-0 items-center gap-1 self-center rounded-full bg-warning-50 px-2 text-[11px] font-semibold text-warning-700" data-testid="outside-time-mark">
               <ClockIcon className="h-3 w-3" />
               Time se bahar
             </span>
           ) : null}
-          {view.pricedBy ? <GroupPriceMark name={view.pricedBy} className="mt-0.5" /> : null}
+          {view.pricedBy ? <GroupPriceMark name={view.pricedBy} className="shrink-0 self-center" /> : null}
         </button>
         <Stepper
           value={view.entry.quantity}
@@ -591,15 +608,16 @@ function CartLineRow({
           onChange={onQuantity}
           label={`Quantity of ${view.name}`}
           disabled={!view.scalable}
+          compact
         />
-        <span className="w-[84px] shrink-0 text-right text-[17px] font-bold tabular-nums text-ink">{view.total ? formatMoney(view.total) : '—'}</span>
+        <span className="w-[66px] shrink-0 text-right text-[15px] font-bold tabular-nums text-ink">{view.total ? formatMoney(view.total) : '—'}</span>
         <button
           type="button"
           onClick={onRemove}
           aria-label={`Remove ${view.name}`}
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-control text-ink-muted hover:bg-canvas-hover hover:text-danger-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus"
+          className="flex h-[30px] w-6 shrink-0 items-center justify-center rounded-control text-ink-muted hover:bg-canvas-hover hover:text-danger-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus"
         >
-          <XIcon className="h-4 w-4" />
+          <XIcon className="h-3.5 w-3.5" />
         </button>
       </div>
       {!view.scalable ? <span className="text-[11.5px] text-ink-muted">Tap the deal to change it</span> : null}
@@ -659,28 +677,19 @@ function OrderTypeFields({
   const areas = delivery?.areas ?? [];
   const deliveryLike = isDeliveryLike(orderType);
   const isCar = orderType === 'CAR_SERVICE';
-  const square = 'flex h-[46px] w-[46px] shrink-0 items-center justify-center rounded-control text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:opacity-50';
+  const square = 'pos-3d flex h-10 w-10 shrink-0 items-center justify-center rounded-control text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:opacity-50';
   // Mahir slice 1.1 Must 4 / 1.2 (design): one compact top row — the table (dine-in), or "+", history and the customer search — and the order type.
   return (
     <>
+      {/* UI Counter 1: one top row — the customer ("+" inside the field; History only with a picked customer), the Reference and the order type. */}
       <div className="flex shrink-0 items-start gap-2">
         {orderType === 'DINE_IN' ? (
           // Mahir 1.4 (D-1, D-2): the handle the order will get — the table, or the day's token without one.
-          <p className="min-w-0 flex-1 self-end truncate pb-2 text-[20px] font-extrabold text-ink" data-testid="dine-in-handle">
+          <p className={`${TOP_ROW_PAD} min-w-0 flex-1 truncate text-[17px] font-extrabold leading-10 text-ink`} data-testid="dine-in-handle">
             {dineInCartLabel(tables.find(table => table.id === customer.tableId)?.name)}
           </p>
         ) : (
-          <>
-            {book.canAdd ? (
-              <button type="button" onClick={() => setAdding(picked ? '' : customer.phone || customer.name)} aria-label="Naya customer" title="Naya customer" className={`${square} bg-action text-[24px] font-bold`}>
-                +
-              </button>
-            ) : null}
-            {book.canLookup ? (
-              <button type="button" onClick={() => setHistory(true)} disabled={!picked} aria-label="Customer ke pichle orders" title="Pichle orders" className={`${square} bg-info-600`}>
-                <HistoryIcon className="h-5 w-5" />
-              </button>
-            ) : null}
+          <div className={`${TOP_ROW_PAD} flex min-w-0 flex-1 items-start gap-2`}>
             <CustomerSearch
               text={customer.phone || customer.name}
               picked={picked}
@@ -691,14 +700,40 @@ function OrderTypeFields({
               onPick={book.onPick}
               onClear={() => book.onPick(null)}
               onAdd={setAdding}
+              onNew={book.canAdd ? () => setAdding(customer.phone || customer.name) : null}
               error={errors.customerId ?? errors.name ?? errors.phone}
             />
-          </>
+            {book.canLookup && picked ? (
+              <button
+                type="button"
+                onClick={() => setHistory(true)}
+                aria-label="Customer ke pichle orders"
+                title="Pichle orders"
+                className="pos-3d flex h-10 shrink-0 items-center justify-center rounded-control bg-info-600 px-2 text-[13px] font-bold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+              >
+                History
+              </button>
+            ) : null}
+          </div>
         )}
+        <div className="w-[104px] shrink-0">
+          <Input
+            label={isCar ? 'Car no.' : 'Reference'}
+            placeholder={isCar ? 'LEA-1234 (zaroori)' : 'Token / Car no.'}
+            title={isCar ? 'Car no. (zaroori), maslan LEA-1234' : 'Reference / Token / Car no.'}
+            value={customer.reference ?? ''}
+            maxLength={ORDER_REFERENCE_MAX + 5}
+            onChange={event => onCustomer({ reference: event.target.value })}
+            error={errors.reference}
+            required={isCar}
+            autoComplete="off"
+            data-testid="order-reference"
+            className={`${FIELD} px-2! ${isCar && !errors.reference ? 'border-action!' : ''}`}
+          />
+        </div>
         <OrderTypeSelect value={orderType} onChange={onOrderType} carServiceEnabled={carServiceEnabled} marketBlocked={blacklist.marketDelivery} />
       </div>
       <div className={CART_MIDDLE}>
-        {/* Mahir 1.3 (8.2): the Reference / Token / Car no. box is on every order, so the details are always shown. */}
         <div className={CART_DETAILS} data-testid="cart-customer-details">
           {orderType === 'DINE_IN' ? (
             <DineInRow
@@ -776,20 +811,6 @@ function OrderTypeFields({
               {picked && marketCredit ? <MarketCreditLine credit={marketCredit} /> : null}
             </>
           ) : null}
-          <div className="w-1/2 shrink-0">
-            <Input
-              label={isCar ? 'Car no.' : 'Reference'}
-              placeholder={isCar ? 'Car no. (zaroori), maslan LEA-1234' : 'Reference / Token / Car no.'}
-              value={customer.reference ?? ''}
-              maxLength={ORDER_REFERENCE_MAX + 5}
-              onChange={event => onCustomer({ reference: event.target.value })}
-              error={errors.reference}
-              required={isCar}
-              autoComplete="off"
-              data-testid="order-reference"
-              className={`${FIELD} ${isCar && !errors.reference ? 'border-action!' : ''}`}
-            />
-          </div>
           {orderType !== 'DINE_IN' && picked ? <CustomerStatsRow customer={picked} /> : null}
         </div>
         {children}
@@ -973,7 +994,7 @@ function OrderTypeSelect({
   // A cart already on Car Service keeps its option while the switch is turned off (the next send is refused, 8.4).
   const types = offeredOrderTypes(COUNTER_ORDER_TYPES, carServiceEnabled, [value]);
   return (
-    <div className="w-[190px] shrink-0">
+    <div className="w-[136px] shrink-0">
       <FormField label="Order type">
         {({ id }) => (
           <select
@@ -981,7 +1002,7 @@ function OrderTypeSelect({
             value={value}
             onChange={event => onChange(event.target.value as OrderType)}
             data-testid="order-type"
-            className={`h-[46px] w-full rounded-control border-0 px-2.5 text-[17px] font-extrabold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus ${ORDER_TYPE_COLOURS[value]}`}
+            className={`pos-3d h-10 w-full rounded-control border-0 px-2 text-[15px] font-extrabold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus ${ORDER_TYPE_COLOURS[value]}`}
           >
             {types.map(type => (
               <option

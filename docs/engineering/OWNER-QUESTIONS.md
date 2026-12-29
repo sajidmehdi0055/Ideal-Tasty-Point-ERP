@@ -313,6 +313,13 @@ DASH-1 follow-up to PKQ-283 (no own number, block 280-284 is used): should waiti
 
 The design is approved for building; the owner wants to improve the look further later (same reply). DEFAULT (Master): build the approved design now; later UI changes are their own step.
 
+**Owner answers 2026-12-29 / 30, UI Counter** (chat "UI Counter"; design https://claude.ai/artifact/4BEukU63g8r364fkWX4Z8V, changed one request at a time; block 330-339):
+
+| ID | Question and picked option | Date | Effect |
+|---|---|---|---|
+| PKQ-330 | New look of the Counter's New order screen: cart over the whole right side up to the header, one row per cart item, smaller raised ("3D") buttons, thinner header, "+" inside the customer field, History only with a picked customer, Reference in the top row. Owner: "is screen ko code ma add kro, baqi bad ma dekhtay han" | 2026-12-30 | CONFIRMED. Built as `ui-counter-1-cart-layout-contract.md`; look and order only, no money rule touched |
+| PKQ-331 | With a picked customer the top row is tight on a 1366 px screen: (1) narrower Order type, (2) History as an icon, (3) as it is | OPEN; DEFAULT (Master, PKQ-103): as designed (word button, name cut with "…", full text as tooltip); "+" hidden while a customer is picked |
+
 **Owner answers 2026-12-29 / 30, CRM** (chat "CRM"; asked one at a time in Roman Urdu; plan in the Project file claude/CRM-PLAN.md; first contract [crm-1-customer-page-contract.md](crm-1-customer-page-contract.md)):
 
 | ID | Question and options | Date | Answer and effect |
@@ -327,6 +334,7 @@ The design is approved for building; the owner wants to improve the look further
 | PKQ-347 | When to build? | 2026-12-30 | CONFIRMED (a), recommended: what does not touch the Counter or the kitchen now (CRM-1 to CRM-5); CRM-6 reaches main only after the trial week or on his separate yes |
 | PKQ-348 | Design of the CRM (8 screens, https://claude.ai/artifact/6BUV63EyKxfvT5SZWTLp54, copy in docs/design/crm/) and the order CRM-1 to CRM-6 | 2026-12-30 | CONFIRMED 01:01 PKT ("ok shoro kro") |
 | PKQ-349 | Extras of a professional CRM: "do not contact", where he heard of us, merging duplicate customers, a thank-you call after the first order | 2026-12-30 | CONFIRMED (a), recommended: "do not contact" and the thank-you call now (CRM-3); "where he heard of us" later; merging much later (it moves orders and credit) |
+
 
 ## Answered
 

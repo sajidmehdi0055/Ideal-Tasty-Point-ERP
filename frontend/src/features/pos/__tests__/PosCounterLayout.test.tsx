@@ -121,7 +121,8 @@ describe('Mahir 1.1: the cart (Must 4–7)', () => {
     const { user } = await openCounter();
     await addPepsi(user);
     await user.selectOptions(within(cart()).getByRole('combobox', { name: 'Order type' }), 'DELIVERY');
-    expect(cart()).toHaveClass('xl:max-h-[calc(100vh-190px)]');
+    // UI Counter 1: the cart is the right column, as tall as the window under the thin header.
+    expect(cart()).toHaveClass('xl:sticky', 'xl:h-[calc(100vh-70px)]');
     const lines = screen.getByTestId('cart-lines');
     expect(lines).toHaveClass('flex-1', 'overflow-y-auto');
     const middle = lines.parentElement!;
@@ -130,6 +131,27 @@ describe('Mahir 1.1: the cart (Must 4–7)', () => {
     expect(middle).not.toContainElement(within(cart()).getByLabelText('Customer naam ya phone'));
     expect(middle).not.toContainElement(screen.getByTestId('cart-total'));
     expect(middle).not.toContainElement(within(cart()).getByRole('button', { name: 'Quick Order' }));
+  });
+
+  it('UI Counter 1: New order has two columns (Register bar, menu and status bar left; the cart right); the other views have one', async () => {
+    stubCounterApi();
+    const { user } = await openCounter();
+    const columns = screen.getByTestId('counter-columns');
+    const left = columns.firstElementChild as HTMLElement;
+    expect(columns).toHaveClass('xl:grid', 'xl:grid-cols-[minmax(0,1fr)_500px]');
+    expect(left).toContainElement(screen.getByTestId('register-bar'));
+    expect(left).toContainElement(screen.getByRole('contentinfo', { name: 'Status bar' }));
+    expect(left).not.toContainElement(cart());
+    expect(columns).toContainElement(cart());
+    // One line per cart item: the size sits on the name's row, and the whole text is the tooltip.
+    await addPepsi(user);
+    const line = within(cart()).getByRole('button', { name: /^Change / });
+    expect(line).toHaveClass('flex', 'items-baseline');
+    expect(line).toHaveAttribute('title');
+    await user.click(screen.getByRole('tab', { name: /^Orders/ }));
+    expect(screen.getByTestId('counter-columns')).not.toHaveClass('xl:grid');
+    expect(screen.queryByRole('complementary', { name: 'Cart' })).toBeNull();
+    expect(screen.getByTestId('register-bar')).toBeInTheDocument();
   });
 
   it('Clear empties the cart and starts the order again (nothing is sent)', async () => {

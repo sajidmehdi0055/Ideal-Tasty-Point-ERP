@@ -247,11 +247,20 @@ describe('Mahir 1.2: "Naya customer" (A2, contract 6.2)', () => {
     expect(api.calls('GET', '/api/pos/customers/lookup')).toHaveLength(0);
   });
 
-  it('a Cashier (pos.order.create + customer.view) sees "+" and history (Q-1 assumption)', async () => {
-    stubCounterApi();
-    await openCounter();
+  it('a Cashier (pos.order.create + customer.view) sees "+" inside the customer field; History comes only with a picked customer (UI Counter 1)', async () => {
+    stubCounterApi(lookupSara);
+    const user = await openCounter();
+    // Walk-in: "+" sits inside the customer field; there is no History button.
+    const plus = within(cart()).getByRole('button', { name: 'Naya customer' });
+    expect(search().closest('label')).toContainElement(plus);
+    expect(within(cart()).queryByRole('button', { name: 'Customer ke pichle orders' })).toBeNull();
+    // A picked customer: History is offered; "+" gives its place to the clear button.
+    await pickSara(user);
+    expect(within(cart()).getByRole('button', { name: 'Customer ke pichle orders' })).toBeEnabled();
+    expect(within(cart()).queryByRole('button', { name: 'Naya customer' })).toBeNull();
+    await user.click(within(cart()).getByRole('button', { name: 'Customer hatayen' }));
     expect(within(cart()).getByRole('button', { name: 'Naya customer' })).toBeInTheDocument();
-    expect(within(cart()).getByRole('button', { name: 'Customer ke pichle orders' })).toBeDisabled();
+    expect(within(cart()).queryByRole('button', { name: 'Customer ke pichle orders' })).toBeNull();
   });
 });
 

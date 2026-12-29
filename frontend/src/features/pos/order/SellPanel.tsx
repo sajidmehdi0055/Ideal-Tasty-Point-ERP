@@ -77,7 +77,7 @@ export function SellPanel({
                   setCategoryId(category.id);
                   setSearch('');
                 }}
-                className={`flex min-h-[60px] items-center gap-3 rounded-[12px] border px-3.5 py-2 text-left shadow-card focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus ${
+                className={`pos-3d flex min-h-12 items-center gap-3 rounded-[12px] border px-3.5 py-1.5 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus ${
                   selected ? 'border-action bg-action text-on-action' : 'border-line bg-canvas text-ink hover:bg-canvas-hover'
                 }`}
               >
@@ -85,11 +85,11 @@ export function SellPanel({
                   {/* Mahir 3.1 (D-6): the category's colour as a small mark (none without a colour). */}
                   <span className="flex items-center gap-2">
                     <CategoryColorMark color={category.color} className="h-3 w-3" />
-                    <span className="block text-[17px] font-semibold leading-tight">{category.name}</span>
+                    <span className="block text-[15px] font-semibold leading-tight">{category.name}</span>
                   </span>
                   <Urdu className="block text-[13px] font-normal">{category.name_ur}</Urdu>
                 </span>
-                <span className={`text-[16px] font-semibold tabular-nums ${selected ? '' : 'text-ink-secondary'}`}>{category.items.length}</span>
+                <span className={`text-[14px] font-semibold tabular-nums ${selected ? '' : 'text-ink-secondary'}`}>{category.items.length}</span>
               </button>
             );
           })}
@@ -145,13 +145,13 @@ export function SellPanel({
                     data-testid={`tile-${item.id}`}
                     data-outside={outside ? 'true' : undefined}
                     title={outside ? (canSellOutside ? 'Time se bahar — tap karke phir bhi bech sakte hain' : 'Is waqt nahi bikta') : undefined}
-                    className={`flex min-h-[130px] w-full flex-col overflow-hidden rounded-card border border-line text-left shadow-card focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus ${
+                    className={`pos-3d flex min-h-[108px] w-full flex-col overflow-hidden rounded-card border border-line text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus ${
                       outside ? 'bg-canvas-sunken text-ink-muted disabled:cursor-not-allowed' : 'bg-canvas text-ink hover:bg-canvas-hover'
                     }`}
                   >
-                    <span className="flex flex-1 flex-col gap-1 px-3.5 pb-2 pt-3">
-                      <span className="text-[18px] font-bold leading-[1.3]">{item.name}</span>
-                      <Urdu className="text-[16px] leading-snug text-ink-secondary">{item.name_ur}</Urdu>
+                    <span className="flex flex-1 flex-col gap-0.5 px-3 pb-1.5 pt-2.5">
+                      <span className="text-[16px] font-bold leading-[1.25]">{item.name}</span>
+                      <Urdu className="text-[14px] leading-snug text-ink-secondary">{item.name_ur}</Urdu>
                       {item.kind === 'DEAL' ? <span className="self-start rounded-full bg-info-50 px-2 text-[11px] font-semibold text-info-700">Deal</span> : null}
                       {outside ? (
                         <span className="text-[13px] font-semibold text-ink-secondary" data-testid="tile-outside">
@@ -159,7 +159,7 @@ export function SellPanel({
                         </span>
                       ) : null}
                     </span>
-                    <span className={`flex flex-col items-end self-stretch whitespace-nowrap px-3 py-2 text-[18px] font-extrabold leading-tight tabular-nums ${outside ? '' : 'bg-canvas-hover'}`}>
+                    <span className={`flex flex-col items-end self-stretch whitespace-nowrap px-3 py-1.5 text-[17px] font-extrabold leading-tight tabular-nums ${outside ? '' : 'bg-canvas-hover'}`}>
                       {price && item.sizes.length > 1 ? <span className="text-[12px] font-semibold text-ink-secondary">from</span> : null}
                       {price ? formatMoney(price) : ''}
                     </span>
