@@ -313,6 +313,13 @@ DASH-1 follow-up to PKQ-283 (no own number, block 280-284 is used): should waiti
 
 The design is approved for building; the owner wants to improve the look further later (same reply). DEFAULT (Master): build the approved design now; later UI changes are their own step.
 
+**Owner answers 2026-12-29 / 30, UI Counter** (chat "UI Counter"; design https://claude.ai/artifact/4BEukU63g8r364fkWX4Z8V, changed one request at a time; block 330-339):
+
+| ID | Question and picked option | Date | Effect |
+|---|---|---|---|
+| PKQ-330 | New look of the Counter's New order screen: cart over the whole right side up to the header, one row per cart item, smaller raised ("3D") buttons, thinner header, "+" inside the customer field, History only with a picked customer, Reference in the top row. Owner: "is screen ko code ma add kro, baqi bad ma dekhtay han" | 2026-12-30 | CONFIRMED. Built as `ui-counter-1-cart-layout-contract.md`; look and order only, no money rule touched |
+| PKQ-331 | With a picked customer the top row is tight on a 1366 px screen: (1) narrower Order type, (2) History as an icon, (3) as it is | OPEN; DEFAULT (Master, PKQ-103): as designed (word button, name cut with "…", full text as tooltip); "+" hidden while a customer is picked |
+
 ## Answered
 
 **Answered 2026-12-13 / 14, PUR-2** (question cards in the project chat, put by the member Anas on the owner's behalf and recorded as the owner's answers, as earlier ones; PKQ-15, PKQ-16 at about 21:16 UTC 2026-12-13 = 02:16 Asia/Karachi 2026-12-14; PKQ-83 at 08:36 UTC = 13:36 Asia/Karachi 2026-12-14). Exact words; only the card text is CONFIRMED, everything else DEFAULT (Master). Effects: plan B.9 R-104, R-104a, R-105, B.10 ("Answered 2026-12-13 / 14, PUR-2"); [pur-2-contract.md](pur-2-contract.md) revision 2.

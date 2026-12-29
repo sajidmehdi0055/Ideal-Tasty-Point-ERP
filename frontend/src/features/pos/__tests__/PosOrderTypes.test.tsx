@@ -389,7 +389,8 @@ describe('Mahir 1.3: Car Service and the Reference box (8.2 – 8.4)', () => {
     const user = await openCounter();
     await addPepsi(user);
     await user.selectOptions(orderType(), 'CAR_SERVICE');
-    expect(reference()).toHaveAttribute('placeholder', 'Car no. (zaroori), maslan LEA-1234');
+    expect(reference()).toHaveAttribute('placeholder', 'LEA-1234 (zaroori)');
+    expect(reference()).toHaveAttribute('title', 'Car no. (zaroori), maslan LEA-1234');
     expect(within(cart()).getByLabelText(/^Car no\./)).toBeInTheDocument();
     // Takeaway-like: Pay & Send is the filled default, the unpaid send is "Quick Order" (F-2, PKQ-113).
     const send = within(cart()).getByRole('button', { name: 'Quick Order' });
@@ -420,7 +421,8 @@ describe('Mahir 1.3: Car Service and the Reference box (8.2 – 8.4)', () => {
     const user = await openCounter();
     for (const type of ['TAKEAWAY', 'DINE_IN', 'DELIVERY', 'MARKET_DELIVERY']) {
       await user.selectOptions(orderType(), type);
-      expect(reference()).toHaveAttribute('placeholder', 'Reference / Token / Car no.');
+      expect(reference()).toHaveAttribute('placeholder', 'Token / Car no.');
+      expect(reference()).toHaveAttribute('title', 'Reference / Token / Car no.');
     }
     await user.selectOptions(orderType(), 'TAKEAWAY');
     await addPepsi(user);
@@ -440,9 +442,10 @@ describe('Mahir 1.3: Car Service and the Reference box (8.2 – 8.4)', () => {
     await addPepsi(user);
     await user.selectOptions(orderType(), 'MARKET_DELIVERY');
     const middle = screen.getByTestId('cart-customer-details').parentElement as HTMLElement;
-    // The note and the reference box scroll with the middle; GRAND TOTAL and Send are outside it.
+    // The note scrolls with the middle; the reference box (UI Counter 1: in the fixed top row), GRAND TOTAL and Send are outside it.
     expect(middle).toContainElement(screen.getByTestId('market-note'));
-    expect(middle).toContainElement(reference());
+    expect(middle).not.toContainElement(reference());
+    expect(cart()).toContainElement(reference());
     expect(middle).toHaveClass('overflow-y-auto');
     expect(middle).not.toContainElement(screen.getByText('GRAND TOTAL'));
     expect(middle).not.toContainElement(within(cart()).getByRole('button', { name: 'Send (udhaar)' }));

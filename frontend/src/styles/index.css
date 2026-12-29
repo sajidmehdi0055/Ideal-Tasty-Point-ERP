@@ -175,6 +175,39 @@
 }
 
 /*
+ * UI Counter 1 (docs/engineering/ui-counter-1-cart-layout-contract.md; owner OK 2026-12-30, PKQ-330): raised ("3D")
+ * buttons of the Counter's New order screen, and a thinner app header while the Counter's tabs sit in it. Look only.
+ */
+:root {
+  --itp-pos-3d: inset 0 1px 0 rgba(255, 255, 255, 0.7), 0 2px 0 rgba(0, 0, 0, 0.22), 0 4px 6px rgba(0, 0, 0, 0.12);
+  --itp-pos-3d-pressed: inset 0 1px 2px rgba(0, 0, 0, 0.18), 0 1px 0 rgba(0, 0, 0, 0.18);
+}
+
+:root[data-theme="dark"] {
+  --itp-pos-3d: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 2px 0 rgba(0, 0, 0, 0.55), 0 4px 6px rgba(0, 0, 0, 0.35);
+  --itp-pos-3d-pressed: inset 0 1px 2px rgba(0, 0, 0, 0.5), 0 1px 0 rgba(0, 0, 0, 0.4);
+}
+
+.pos-3d {
+  box-shadow: var(--itp-pos-3d);
+}
+
+.pos-3d:active:not(:disabled) {
+  box-shadow: var(--itp-pos-3d-pressed);
+  transform: translateY(1px);
+}
+
+@media (min-width: 768px) {
+  header:has(.pos-counter-tabs) {
+    height: 46px;
+  }
+
+  header:has(.pos-counter-tabs) h1 {
+    font-size: 15px;
+  }
+}
+
+/*
  * Mahir 3.1 (mahir-3.1-variants-categories-contract.md D-6): the 10 category colour keys. Mid tones in Light
  * (visible on a white surface), lighter tones in Dark (visible on the dark surface). Always shown with the
  * colour's name for people who cannot tell the colours apart (category-colors.tsx).
