@@ -124,7 +124,7 @@ const auditFacts = (row: { entity_type: string; action: string; before_data: unk
 
 /** The current values (UNDO_FIELDS) of the records of one entity type, by id; ITEM rows also carry their active links. */
 const CURRENT_SQL: Record<string, string> = {
-  ITEM: `SELECT i.id, i.code, i.name, i.name_ur, i.category_id, i.department_id, i.sort_order, i.active, ${timingJson('i')} AS timing,
+  ITEM: `SELECT i.id, i.code, i.name, i.name_ur, i.category_id, i.department_id, i.sort_order, i.active, ${timingJson('i')} AS timing, i.prep_minutes,
       ARRAY(SELECT l.addon_group_id::text FROM menu_item_addon_group l WHERE l.menu_item_id = i.id AND l.active ORDER BY l.sort_order, l.id)
         AS addon_group_ids
     FROM menu_item i WHERE i.branch_id = $1 AND i.id = ANY($2::uuid[])`,
