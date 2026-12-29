@@ -782,3 +782,10 @@ GRANT UPDATE (group_id) ON pos_customer TO :"runtime_role";
 -- docs/engineering/mahir-8.5-timing-waiter-contract.md 3). The delivery time limit (starts at 40) is part
 -- of the per-branch POS setting row (SELECT on pos_setting is granted above).
 GRANT INSERT (delivery_limit_minutes), UPDATE (delivery_limit_minutes) ON pos_setting TO :"runtime_role";
+
+-- Mahir parity slice 10.2 (migration 202612310710_accounts_opening_balances, docs/engineering/mahir-10.2-opening-balances-contract.md).
+-- The opening entry's cut-off and the mark of a money account; the read functions of POS and Inventory are SELECT only.
+GRANT INSERT (cut_off_at) ON acc_entry TO :"runtime_role";
+GRANT INSERT (money_kind), UPDATE (money_kind) ON acc_account TO :"runtime_role";
+GRANT EXECUTE ON FUNCTION acc_writers_settled(), pos_accounts_last_close_read(text, date), pos_accounts_opening_read(text, date, timestamptz),
+  inventory_accounts_supplier_read(text, date, timestamptz), inventory_accounts_stock_read(text, date, timestamptz) TO :"runtime_role";
