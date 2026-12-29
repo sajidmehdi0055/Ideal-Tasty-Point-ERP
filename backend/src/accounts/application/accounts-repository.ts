@@ -48,7 +48,7 @@ export interface AccountsRepository {
   getEntry(id: string, scope: EntryScope, auth: AuthContext): Promise<EntryDetailData | null>;
   /** Throws 409 ENTRY_NOT_WAITING, MONTH_LOCKED, YEAR_CLOSED. */
   decide(id: string, input: DecisionInput, retry: EntryRetry, auth: AuthContext): Promise<EntryDetailData | null>;
-  /** The new reversal entry (dated today). Throws 409 ENTRY_NOT_POSTED, REVERSAL_EXISTS, ENTRY_IS_AUTOMATIC, ENTRY_IS_REVERSAL, ENTRY_IS_OPENING, MONTH_LOCKED, NO_YEAR, YEAR_CLOSED. */
+  /** The new reversal entry (dated today; while the branch has no live opening entry, on the entry's own day). Throws 409 ENTRY_NOT_POSTED, REVERSAL_EXISTS, ENTRY_IS_AUTOMATIC, ENTRY_IS_REVERSAL, ENTRY_IS_OPENING, MONTH_LOCKED, NO_YEAR, YEAR_CLOSED. */
   reverse(id: string, reason: string, scope: EntryScope, retry: EntryRetry, auth: AuthContext): Promise<EntryDetailData | null>;
   /** Null when the entry is missing, in another branch or outside the scope. Throws 409 BILL_FILE_LIMIT, 503 BILL_FILE_STORAGE_UNAVAILABLE. */
   addFile(entryId: string, upload: FileUpload, scope: EntryScope, auth: AuthContext, storage: FileStorage, minFreeBytes: number,

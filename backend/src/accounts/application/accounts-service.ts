@@ -188,7 +188,7 @@ export class AccountsService {
     return row(found(await this.repository.decide(entryId, input, { key, hash: requestHash(`DECIDE:${entryId}`, input) }, auth), entryNotFound), auth);
   }
 
-  /** Answers the new reversal entry (dated today); the reversed entry then shows it as `reversal`. */
+  /** Answers the new reversal entry (dated today; before the books have begun, on the entry's own day, Mahir 10.2); the reversed entry then shows it as `reversal`. */
   async reverse(id: unknown, body: unknown, context: unknown, keyHeader: unknown): Promise<EntryDetail> {
     const { auth, scope } = entryWriter(context);
     const key = keyOf(keyHeader);

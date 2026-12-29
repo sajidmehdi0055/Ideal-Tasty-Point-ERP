@@ -142,6 +142,7 @@ export function mapAccountsGuard(error: unknown): unknown {
 }
 
 const lock = (db: Db, key: string) => db.query('SELECT acc_lock($1)', [key]);
+const openingLock = (branchId: string) => `acc_opening:${branchId}`;
 const holdOpenMonth = (db: Db, branchId: string, date: string | null) =>
   db.query('SELECT acc_hold_open_month($1, COALESCE($2::date, acc_today()))', [branchId, date]);
 
@@ -228,8 +229,9 @@ export class PgAccountsRepository implements AccountsRepository {
   }
 
   /** writeId, answered with the entry's view, read after commit: the database checks the balance of an entry only then. */
-  private async write(table: RetryTable, auth: AuthContext, retry: EntryRetry, work: (client: PoolClient, actor: ActorRow) => Promise<string | null>) {
-    const entryId = await this.writeId(table, auth, retry, work);
+  private async write(table: RetryTable, auth: AuthContext, retry: EntryRetry, work: (client: PoolClient, actor: ActorRow) => Promise<string | null>,
+    lockKey?: string) {
+    const entryId = await this.writeId(table, auth, retry, work, lockKey);
     return entryId === null ? null : entryDetail(this.pool, entryId, auth.branchId);
   }
 
@@ -445,7 +447,7 @@ export class PgAccountsRepository implements AccountsRepository {
       );
       await insertLines(client, auth.branchId, id, lines);
       return id;
-    }, `acc_opening:${auth.branchId}`);
+    }, openingLock(auth.branchId));
     const entry = await this.snapshot(client => openingEntry(client, auth.branchId, entryId!));
     return { start_date: entry.entry_date, entry };
   }
@@ -482,20 +484,23 @@ export class PgAccountsRepository implements AccountsRepository {
   }
 
   reverse(id: string, reason: string, scope: EntryScope, retry: EntryRetry, auth: AuthContext) {
+    // The opening lock, as saveOpening before the actor's row: whether the books have begun decides the date.
     return this.write('acc_entry', auth, retry, async (client, actor) => {
-      const target = (await client.query<{ kind: string; created_by: string | null }>(
-        'SELECT kind, created_by FROM acc_entry WHERE id = $1 AND branch_id = $2', [id, auth.branchId])).rows[0];
+      const target = (await client.query<{ kind: string; created_by: string | null; entry_date: string }>(
+        `SELECT kind, created_by, to_char(entry_date, 'YYYY-MM-DD') AS entry_date FROM acc_entry WHERE id = $1 AND branch_id = $2`, [id, auth.branchId])).rows[0];
       if (!target || (scope.own && target.created_by !== actor.id)) return null;
-      await holdOpenMonth(client, auth.branchId, null);
-      await lock(client, `acc_entry:${id}`);
       if (target.kind === 'AUTO') throw entryIsAutomatic();
       if (target.kind === 'REVERSAL') throw entryIsReversal();
       if (target.kind === 'OPENING') throw entryIsOpening();
+      // Contract 10.2, 5: on the entry's own day until an opening entry is live, then today (null). The guard repeats it.
+      const begun = (await openingPlace(client, auth.branchId)).live !== null;
+      await holdOpenMonth(client, auth.branchId, begun ? null : target.entry_date);
+      await lock(client, `acc_entry:${id}`);
       const state = (await client.query<{ state: string }>('SELECT state FROM acc_entry_state WHERE id = $1', [id])).rows[0]!.state;
       if (state === 'REVERSAL_WAITING' || state === 'REVERSED') throw reversalExists();
       if (state !== 'POSTED') throw entryNotPosted();
       return insertReversal(client, auth.branchId, id, reason, actor.id, retry);
-    });
+    }, openingLock(auth.branchId));
   }
 
   async addFile(entryId: string, upload: FileUpload, scope: EntryScope, auth: AuthContext, storage: FileStorage, minFreeBytes: number,

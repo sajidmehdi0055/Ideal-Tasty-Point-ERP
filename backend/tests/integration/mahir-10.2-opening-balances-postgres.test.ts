@@ -68,6 +68,8 @@ beforeAll(async () => {
   await h.addUser('Cashier', 'CASHIER');
   await h.addUser('Other', 'OWNER', { branch: 'branch-other' });
   await h.addUser('Early', 'OWNER', { branch: 'branch-early' });
+  await h.addUser('EarlyClerk', 'ACCOUNTANT', { branch: 'branch-early' });
+  for (const n of [0, 1, 2, 3]) await h.addUser(`Race${n}`, 'OWNER', { branch: `branch-race${n}` });
   await h.addUser('Late', 'OWNER', { branch: 'branch-late' });
   const d = (await h.admin.query(`SELECT to_char(m - interval '1 month', 'YYYY-MM-DD') AS start, to_char(m - interval '2 months', 'YYYY-MM-DD') AS unused,
     to_char(m + interval '1 month', 'YYYY-MM-DD') AS next, to_char(now() AT TIME ZONE 'Asia/Karachi', 'YYYY-MM-DD') AS today
@@ -121,20 +123,10 @@ describe('before the set-up, money accounts and the start day', () => {
     expect(await h.count(`SELECT count(*) AS n FROM acc_audit WHERE action = 'ACCOUNT_UPDATE'`)).toBe(audited + 3);
   });
 
-  it('7. unused first months are locked: the start day moves; an entry before it that counts must be reversed first', async () => {
+  it('7. unused first months are locked: the start day moves; not before the day has come', async () => {
     expect(await get('Accountant', OPEN)).toEqual({ start_date: unused, entry: null });
     await post('Owner', `${API}/months/${(await monthOf(unused)).id}/lock`, {}, 200);
     expect(await preview()).toMatchObject({ start_date: start, blocked_by: [], replaces_entry_id: null, open_day_date: null });
-    // Another branch wrote a trial entry in its unused month.
-    await post('Early', `${API}/setup`, { start_date: unused });
-    const trial = await post('Early', `${API}/entries`, { kind: 'JOURNAL', entry_date: unused, narration: 'Trial',
-      lines: [{ account_id: await accountId('6020', 'branch-early'), debit: '5' }, { account_id: await accountId('1020', 'branch-early'), credit: '5' }] });
-    await post('Early', `${API}/months/${(await months('Early')).find(m => m.start_date === unused)!.id}/lock`, {}, 200);
-    const blocked = await preview('Early');
-    expect(blocked).toMatchObject({ start_date: start, blocked_by: ['ENTRIES_BEFORE_START'] });
-    expect(await save(bodyOf(blocked, await typed({ 1510: '5' }, 'branch-early')), 'Early')).toMatchObject({ status: 409, error: 'ENTRIES_BEFORE_START' });
-    await post('Early', `${API}/entries/${trial.id}/reversal`, { reason: 'Only a trial' });
-    expect((await preview('Early')).blocked_by).toEqual([]);
     // A branch whose books begin next month: not yet.
     await post('Late', `${API}/setup`, { start_date: nextMonth });
     const tooEarly = await preview('Late');
@@ -350,6 +342,96 @@ describe('5. correction', () => {
     expect(saved).toMatchObject({ status: 201, body: { entry: { cut_off_at: cutOff, entry_date: start } } });
     live = saved.body.entry.id;
   });
+});
+
+describe('the date of a reversal before and after the books begin (2, 5; PKQ-259)', () => {
+  const journal = async (who: string, branch: string, date: string) => post(who, `${API}/entries`, { kind: 'EXPENSE', entry_date: date, narration: 'Practice',
+    lines: [{ account_id: await accountId('6020', branch), debit: '5' }, { account_id: await accountId('1020', branch), credit: '5' }] });
+  const monthId = async (who: string, date: string) => (await months(who)).find(m => m.start_date === date)!.id as string;
+
+  it('practice entries of the unused month are reversed on their own day: nothing of them is left from the start day on', async () => {
+    await post('Early', `${API}/setup`, { start_date: unused });
+    const practice = await journal('Early', 'branch-early', unused);
+    const month = await monthId('Early', unused);
+    await post('Early', `${API}/months/${month}/lock`, {}, 200);
+    const refused = { status: 409, error: 'ENTRIES_BEFORE_START' };
+    const save5 = async () => save(bodyOf(await preview('Early'), await typed({ 1510: '5' }, 'branch-early')), 'Early');
+    expect((await preview('Early'))).toMatchObject({ start_date: start, blocked_by: ['ENTRIES_BEFORE_START'] });
+    expect(await save5()).toMatchObject(refused);
+    // Its month must be open.
+    expect(await tried('Early', 'POST', `/entries/${practice.id}/reversal`, { reason: 'Practice' })).toMatchObject({ status: 409, error: 'MONTH_LOCKED' });
+    await post('Early', `${API}/months/${month}/reopen`, { reason: 'Practice entries' }, 200);
+    // A reversal that waits for the Owner has its date already: its month is not locked and the books do not begin.
+    const waiting = await post('EarlyClerk', `${API}/entries/${practice.id}/reversal`, { reason: 'Practice' });
+    expect(waiting).toMatchObject({ kind: 'REVERSAL', state: 'WAITING', entry_date: unused });
+    expect(await tried('Early', 'POST', `/months/${month}/lock`, {})).toMatchObject({ status: 409, error: 'MONTH_HAS_WAITING' });
+    await raw(`UPDATE acc_month SET status = 'LOCKED' WHERE id = $1`, [month]);
+    expect(await save5()).toMatchObject(refused);
+    await expect(h.runtime.query(`INSERT INTO acc_entry (id, branch_id, kind, entry_date, narration, cut_off_at, created_by, request_key, request_hash)
+      VALUES ($1, 'branch-early', 'OPENING', $2::date, 'x', now(), $3, 'sql-w', $4)`, [randomUUID(), start, h.users.Early!.id, HASH])).rejects.toThrow(/ENTRIES_BEFORE_START/);
+    await raw(`UPDATE acc_month SET status = 'OPEN' WHERE id = $1`, [month]);
+    await post('Early', `${API}/entries/${waiting.id}/decision`, { decision: 'APPROVE' }, 200);
+    await post('Early', `${API}/months/${month}/lock`, {}, 200);
+    for (const date of [unused, start, today]) expect(await balances(date, 'Early')).toEqual({});
+    expect((await save5()).status).toBe(201);
+    for (const date of [start, today]) expect(await balances(date, 'Early')).toEqual({ 1510: '5.00', 3010: '-5.00' });
+    const moved = (await get('Early', `/trial-balance?date_from=${start}&date_to=${today}`)).rows.map((r: Json) => r.account.code);
+    expect(moved).toEqual(['1510', '3010']);
+  });
+
+  it('once the books have begun a reversal is dated today', async () => {
+    const entry = await journal('Early', 'branch-early', start);
+    expect(await post('Early', `${API}/entries/${entry.id}/reversal`, { reason: 'Wrong' })).toMatchObject({ entry_date: today, state: 'POSTED' });
+    // The database decides the date, whatever is sent.
+    const direct = await journal('Early', 'branch-early', start);
+    const client = await h.runtime.connect();
+    try {
+      await client.query('BEGIN');
+      const row = await client.query(`INSERT INTO acc_entry (id, branch_id, kind, entry_date, narration, reverses_entry_id, created_by, request_key, request_hash)
+        VALUES ($1, 'branch-early', 'REVERSAL', $2::date, 'x', $3, $4, 'sql-d', $5) RETURNING to_char(entry_date, 'YYYY-MM-DD') AS d`, [randomUUID(), start, direct.id, h.users.Early!.id, HASH]);
+      expect(row.rows[0].d).toBe(today);
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+  });
+
+  it('a reversal against the save of the opening: whichever is first decides, and neither blocks the other', async () => {
+    for (const n of [0, 1, 2, 3]) {
+      const [who, branch] = [`Race${n}`, `branch-race${n}`];
+      await post(who, `${API}/setup`, { start_date: start });
+      const entry = await journal(who, branch, start);
+      const body = bodyOf(await preview(who), await typed({ 1510: '5' }, branch));
+      const steps = [() => tried(who, 'POST', `/entries/${entry.id}/reversal`, { reason: 'Practice' }), () => save(body, who)];
+      const reversalFirst = n % 2 === 0;
+      let answers: Awaited<ReturnType<typeof tried>>[];
+      if (n < 2) {
+        // Both wait at the opening lock in a known order, then go.
+        const holder = await h.admin.connect();
+        try {
+          await holder.query('BEGIN');
+          await holder.query(`SELECT acc_lock($1)`, [`acc_opening:${branch}`]);
+          const ordered = reversalFirst ? steps : [...steps].reverse();
+          const running: ReturnType<typeof tried>[] = [];
+          for (const [index, step] of ordered.entries()) {
+            running.push(step());
+            await expect.poll(() => h.count(`SELECT count(*) AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted
+              AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`)).toBe(index + 1);
+          }
+          await holder.query('COMMIT');
+          answers = await Promise.all(running);
+          if (!reversalFirst) answers.reverse();
+        } finally { holder.release(); }
+      } else {
+        answers = await Promise.all(steps.map(step => step()));
+      }
+      expect(answers.map(a => a.status)).toEqual([201, 201]);
+      const [reversal, opening] = [answers[0]!.body, answers[1]!.body.entry];
+      const wonByReversal = reversal.number < opening.number;
+      if (n < 2) expect(wonByReversal).toBe(reversalFirst);
+      expect(reversal.entry_date).toBe(wonByReversal ? start : today);
+    }
+  }, 60_000);
 });
 
 describe('another branch, 600 names and capital below zero (1, 6, 8)', () => {

@@ -8,7 +8,7 @@ Status: **CONTRACT for the build.** Module: Accounts (read functions owned by PO
 
 ## 2. The opening entry
 - **Kind `OPENING`**, written by an **Owner only** (also in the database), so it counts at once. Routes use the existing Owner-only code `accounts.period.reopen`, as the set-up does.
-- **Start day** = first day of the first month that is not locked. If the trial takes longer than planned, the Owner locks the unused months and the books begin later. Earlier months then stay locked (`MONTH_BEFORE_START`). An entry dated before the start day that still counts is refused (`ENTRIES_BEFORE_START`): reverse it first. Not before the day has come.
+- **Start day** = first day of the first month that is not locked. If the trial takes longer than planned, the Owner locks the unused months and the books begin later. Earlier months then stay locked (`MONTH_BEFORE_START`). An entry dated before the start day that still counts is refused (`ENTRIES_BEFORE_START`), also while it or its reversal waits for the Owner: reverse it first, on its own day (section 5). Not before the day has come.
 - **Cut-off** `acc_entry.cut_off_at` = the server's time of the preview, in whole milliseconds, not the time of saving.
 - **Lines:** debit = "Hamare paas", credit = "Dena hai". One line per account typed, one for stock, and **one per customer, supplier and rider** with the name id: the checks S-4 to S-6 of 10.1 need the names. The last line is `OWNER_CAPITAL` with the difference (debit if we owe more than we have, no line if 0). Amounts of 0 get no line.
 - **Size:** 5,000 lines for `OPENING` and its reversal, 200 for every other kind as before. Balance check at commit, measured: 500 lines 0.04 s, 2,000 0.5 s, 5,000 3.2 s. Above: `OPENING_TOO_MANY_LINES`.
@@ -43,6 +43,7 @@ A record written after the cut-off is not lost: 10.3 / 10.4 post it (section 6).
 ## 5. Correction
 - `POST` with `replaces_entry_id` and `reason`: reversal and new entry in **one transaction**, so there is never none and never two. The reversal stands on the **start day**, not today (exception to 10.1 rule 6). The start month must be open: else `MONTH_LOCKED`, and the Owner reopens it with a reason.
 - The ordinary reversal route refuses an opening entry (`ENTRY_IS_OPENING`), and `allowed` of the entry shows no reversal.
+- **Date of every other reversal:** while the branch has no live opening entry, the day of the entry it reverses, not today; that month must be open, else `MONTH_LOCKED`, and the Owner reopens it. So a practice entry leaves nothing behind after the start day. Once an opening entry is live: today (10.1 rule 6). The database sets the date; a reversal and the save of the opening take the same lock `acc_opening:<branch>`.
 - No automatic entry in the branch yet: the corrected opening takes a new cut-off. Once one exists it keeps the first day and cut-off, otherwise a record could be in the opening and in an automatic entry (`OPENING_CUT_OFF_FIXED`). The preview then uses the old cut-off.
 - A wrong customer or supplier balance is corrected in its own list, never here.
 
@@ -111,4 +112,5 @@ A record written after the cut-off is not lost: 10.3 / 10.4 post it (section 6).
 - **Lock order of a save:** the caller's key, then `acc_opening:<branch>`, then the user's row. The user's row gives the transaction its id; taken first, two saves would wait for each other in the settle check.
 - **Items left out** are counted in the stock line's remark and in the narration (a stock of 0 has no line).
 - `allowed.reopen` of a month before the books begin is false. `money_kind` in a `PATCH` of any system account is refused, also `null`.
-- **For the Master:** an entry of an unused month, reversed as `ENTRIES_BEFORE_START` asks, has its reversal dated today (10.1 rule 6). Its accounts are therefore wrong by that amount from the start day until the day of the reversal, and an expense in it lowers that later month.
+- **Reversal before the books begin** (section 5): the guard and the service both take `acc_opening:<branch>` before any month row; the service also before the user's row. A reversal written before this migration keeps its date (nothing is changed): one of a practice entry that is dated on or after the start day still moves the balances between the two days.
+- **Known, accepted:** the settle check covers the whole PostgreSQL server. A write transaction of another database on it that stays open for more than 3 seconds also gives `OPENING_TRY_AGAIN`; saving again is enough.

@@ -50,10 +50,18 @@ BEGIN
     NEW.series := 'JV';
     NEW.created_role := acc_actor_role(NEW.created_by, NEW.branch_id);
     NEW.needs_decision := acc_needs_decision(NEW.created_role);
+    IF NEW.kind IN ('OPENING', 'REVERSAL') THEN
+      -- 10.2: whether the books have begun must not change under either. Taken before any month row.
+      PERFORM acc_lock('acc_opening:' || NEW.branch_id);
+    END IF;
     IF NEW.kind = 'REVERSAL' THEN
-      -- 10.2: the reversal of an opening entry stands on the opening's own day, so no day shows both openings.
+      -- 10.2: the reversal of an opening entry stands on the opening's own day, so no day shows both openings. Before the
+      -- books have begun (no live opening entry) every reversal stands on the day of its entry, so a practice entry leaves
+      -- nothing behind in a later month; after that, today (10.1 rule 6).
       SELECT e.kind, e.entry_date INTO reversed_kind, reversed_date FROM acc_entry e WHERE e.id = NEW.reverses_entry_id AND e.branch_id = NEW.branch_id;
-      NEW.entry_date := CASE WHEN reversed_kind = 'OPENING' THEN reversed_date ELSE acc_today() END;
+      NEW.entry_date := CASE WHEN reversed_kind = 'OPENING' OR (reversed_date IS NOT NULL AND NOT EXISTS (
+          SELECT 1 FROM acc_entry e JOIN acc_entry_state s ON s.id = e.id WHERE e.branch_id = NEW.branch_id AND e.kind = 'OPENING' AND s.state <> 'REVERSED'))
+        THEN reversed_date ELSE acc_today() END;
     END IF;
     IF 'OPENING' IN (NEW.kind, reversed_kind) AND NEW.created_role <> 'OWNER' THEN
       RAISE EXCEPTION 'ACC_OWNER_ONLY: only an Owner writes or corrects the opening balances';
@@ -91,7 +99,6 @@ BEGIN
     IF NEW.entry_date > acc_today() THEN
       RAISE EXCEPTION 'OPENING_TOO_EARLY: the start day has not come yet';
     END IF;
-    PERFORM acc_lock('acc_opening:' || NEW.branch_id);
     IF EXISTS (SELECT 1 FROM acc_entry e JOIN acc_entry_state s ON s.id = e.id
                WHERE e.branch_id = NEW.branch_id AND e.kind = 'OPENING' AND s.state <> 'REVERSED') THEN
       RAISE EXCEPTION 'OPENING_EXISTS: the branch already has its opening entry';
