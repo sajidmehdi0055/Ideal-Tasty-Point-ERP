@@ -48,18 +48,20 @@ function inTransitSql(before: string, where: string): string {
  * exactly one column, so opening + every "in" − every "out" = closing; ADJUSTMENT and OPENING split by their sign.
  */
 const IN_RANGE = 'sm.created_at >= $2';
-export const COLUMN_SQL: Record<Exclude<StockReportColumn, 'opening' | 'closing'>, string> = {
-  purchase: `sum(sm.quantity_delta) FILTER (WHERE ${IN_RANGE} AND sm.movement_type = 'RECEIPT')`,
-  production: `sum(sm.quantity_delta) FILTER (WHERE ${IN_RANGE} AND sm.movement_type IN ('PRODUCTION_OUTPUT', 'PRODUCTION_REVERSAL'))`,
-  transfer_in: `sum(sm.quantity_delta) FILTER (WHERE ${IN_RANGE} AND sm.movement_type = 'TRANSFER_IN')`,
-  adjust_in: `sum(sm.quantity_delta) FILTER (WHERE ${IN_RANGE} AND sm.movement_type IN ('ADJUSTMENT', 'OPENING') AND sm.quantity_delta > 0)`,
-  purchase_return: `-sum(sm.quantity_delta) FILTER (WHERE ${IN_RANGE} AND sm.movement_type = 'PURCHASE_RETURN')`,
-  transfer_out: `-sum(sm.quantity_delta) FILTER (WHERE ${IN_RANGE} AND sm.movement_type IN ('TRANSFER_OUT', 'TRANSFER_RETURN', 'TRANSFER_EXCESS_OUT'))`,
-  production_used: `-sum(sm.quantity_delta) FILTER (WHERE ${IN_RANGE} AND sm.movement_type IN ('PRODUCTION_INPUT', 'PRODUCTION_INPUT_REVERSAL'))`,
-  sold: `-sum(sm.quantity_delta) FILTER (WHERE ${IN_RANGE} AND sm.movement_type IN ('SALE', 'SALE_REVERSAL'))`,
-  wasted: `-sum(sm.quantity_delta) FILTER (WHERE ${IN_RANGE} AND sm.movement_type = 'WASTAGE')`,
-  adjust_out: `-sum(sm.quantity_delta) FILTER (WHERE ${IN_RANGE} AND sm.movement_type IN ('ADJUSTMENT', 'OPENING') AND sm.quantity_delta < 0)`,
-};
+/** The columns over the ledger rows of `sm` that also pass `when` (a SQL condition with its AND, or '' = every row; 6.6). */
+export const columnSql = (when: string): Record<Exclude<StockReportColumn, 'opening' | 'closing'>, string> => ({
+  purchase: `sum(sm.quantity_delta) FILTER (WHERE ${when}sm.movement_type = 'RECEIPT')`,
+  production: `sum(sm.quantity_delta) FILTER (WHERE ${when}sm.movement_type IN ('PRODUCTION_OUTPUT', 'PRODUCTION_REVERSAL'))`,
+  transfer_in: `sum(sm.quantity_delta) FILTER (WHERE ${when}sm.movement_type = 'TRANSFER_IN')`,
+  adjust_in: `sum(sm.quantity_delta) FILTER (WHERE ${when}sm.movement_type IN ('ADJUSTMENT', 'OPENING') AND sm.quantity_delta > 0)`,
+  purchase_return: `-sum(sm.quantity_delta) FILTER (WHERE ${when}sm.movement_type = 'PURCHASE_RETURN')`,
+  transfer_out: `-sum(sm.quantity_delta) FILTER (WHERE ${when}sm.movement_type IN ('TRANSFER_OUT', 'TRANSFER_RETURN', 'TRANSFER_EXCESS_OUT'))`,
+  production_used: `-sum(sm.quantity_delta) FILTER (WHERE ${when}sm.movement_type IN ('PRODUCTION_INPUT', 'PRODUCTION_INPUT_REVERSAL'))`,
+  sold: `-sum(sm.quantity_delta) FILTER (WHERE ${when}sm.movement_type IN ('SALE', 'SALE_REVERSAL'))`,
+  wasted: `-sum(sm.quantity_delta) FILTER (WHERE ${when}sm.movement_type = 'WASTAGE')`,
+  adjust_out: `-sum(sm.quantity_delta) FILTER (WHERE ${when}sm.movement_type IN ('ADJUSTMENT', 'OPENING') AND sm.quantity_delta < 0)`,
+});
+export const COLUMN_SQL = columnSql(`${IN_RANGE} AND `);
 /** The movement types the columns cover (a unit test checks this against every ledger type). */
 export const STOCK_REPORT_TYPES = ['RECEIPT', 'PRODUCTION_OUTPUT', 'PRODUCTION_REVERSAL', 'TRANSFER_IN', 'ADJUSTMENT', 'OPENING', 'PURCHASE_RETURN',
   'TRANSFER_OUT', 'TRANSFER_RETURN', 'TRANSFER_EXCESS_OUT', 'PRODUCTION_INPUT', 'PRODUCTION_INPUT_REVERSAL', 'SALE', 'SALE_REVERSAL', 'WASTAGE'];
@@ -156,19 +158,23 @@ const PURCHASE_TOTALS = `json_build_object(
 
 type HistoryRow = Omit<CostHistoryReportRow, 'created_at' | 'gr_number'> & { created_at: Date; created_at_text: string; bill_number: string | null };
 
+/** The caller's location set (null = the whole branch); an unknown, foreign or out-of-scope location filter is 404. */
+export async function reportScope(pool: Pool, auth: AuthContext, locationId: string | undefined): Promise<string[] | null> {
+  const db = readerFor(pool);
+  const scope = await allowedLocationIds(db as Pool, auth);
+  if (locationId !== undefined) {
+    const found = await db.query('SELECT 1 FROM stock_location WHERE id = $1 AND branch_id = $2', [locationId, auth.branchId]);
+    if (found.rowCount === 0 || (scope !== null && !scope.includes(locationId))) throw new AppError(404, 'LOCATION_NOT_FOUND', 'Location not found');
+  }
+  return scope;
+}
+
 /** Mahir 6.1 reads (docs/engineering/mahir-6.1-stock-value-contract.md). No lock, no write. */
 export class PgStockReportRepository {
   constructor(private readonly pool: Pool) {}
 
-  /** The caller's location set (null = the whole branch); an unknown or foreign location filter is 404. */
-  private async scope(auth: AuthContext, locationId: string | undefined): Promise<string[] | null> {
-    const db = readerFor(this.pool);
-    const scope = await allowedLocationIds(db as Pool, auth);
-    if (locationId !== undefined) {
-      const found = await db.query('SELECT 1 FROM stock_location WHERE id = $1 AND branch_id = $2', [locationId, auth.branchId]);
-      if (found.rowCount === 0 || (scope !== null && !scope.includes(locationId))) throw new AppError(404, 'LOCATION_NOT_FOUND', 'Location not found');
-    }
-    return scope;
+  private scope(auth: AuthContext, locationId: string | undefined): Promise<string[] | null> {
+    return reportScope(this.pool, auth, locationId);
   }
 
   /**

@@ -2,6 +2,7 @@ import { apiClient, downloadCsv } from '../../../lib/api-client';
 import { getPage, queryString, type PageResult } from '../../../lib/paging';
 import type { IngredientUsageFilters, IngredientUsageReport, PurchaseReport, PurchaseReportFilters, StockReport, StockReportFilters, WhereUsedFilters, WhereUsedReport } from './types';
 import type { DemandSheet, DemandSheetFilters, LowStockFilters, LowStockReport } from './types';
+import type { DailyVarianceFilters, DailyVarianceReport, ItemVarianceFilters, ItemVarianceReport } from './types';
 import type { DailyMovementFilters, DailyMovementReport, DayMovementFilters, DayMovementReport } from './types';
 import type { FoodCostFilters, FoodCostReport, FoodCostTargetChange, FoodCostTargets } from './types';
 import type { CostHistoryFilters, CostHistoryRow, CostHistoryUser, StockValueFilters, StockValueReport } from './types';
@@ -112,4 +113,21 @@ export function getDemandSheet(filters: DemandSheetFilters): Promise<DemandSheet
 
 export function downloadDemandSheetCsv(filters: DemandSheetFilters): Promise<{ blob: Blob; filename: string }> {
   return downloadCsv(`${BASE}/purchase-demand-sheet/export.csv${queryString({ ...filters })}`, 'purchase-demand-sheet.csv');
+}
+
+/** Mahir 6.6 (docs/engineering/mahir-6.6-daily-variance-contract.md 4). */
+export function getDailyVariance(filters: DailyVarianceFilters): Promise<DailyVarianceReport> {
+  return apiClient.get<DailyVarianceReport>(`${BASE}/daily-variance${queryString({ ...filters })}`);
+}
+
+export function downloadDailyVarianceCsv(filters: DailyVarianceFilters): Promise<{ blob: Blob; filename: string }> {
+  return downloadCsv(`${BASE}/daily-variance/export.csv${queryString({ ...filters })}`, 'daily-variance.csv');
+}
+
+export function getItemVariance(filters: ItemVarianceFilters): Promise<ItemVarianceReport> {
+  return apiClient.get<ItemVarianceReport>(`${BASE}/item-variance${queryString({ ...filters })}`);
+}
+
+export function downloadItemVarianceCsv(filters: ItemVarianceFilters): Promise<{ blob: Blob; filename: string }> {
+  return downloadCsv(`${BASE}/item-variance/export.csv${queryString({ ...filters })}`, 'item-variance.csv');
 }

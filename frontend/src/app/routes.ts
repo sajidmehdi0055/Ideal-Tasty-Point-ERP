@@ -217,6 +217,8 @@ export const Screens = {
   FoodCostTargetsPage: screen('stockReports', 'FoodCostTargetsPage'),
   LowStockPage: screen('stockReports', 'LowStockPage'),
   DemandSheetPage: screen('stockReports', 'DemandSheetPage'),
+  DailyVariancePage: screen('stockReports', 'DailyVariancePage'),
+  ItemVariancePage: screen('stockReports', 'ItemVariancePage'),
   WastagePage: screen('wastage', 'WastagePage'),
   StockAdjustmentsPage: screen('adjustments', 'StockAdjustmentsPage'),
   NewAdjustmentPage: screen('adjustments', 'NewAdjustmentPage'),

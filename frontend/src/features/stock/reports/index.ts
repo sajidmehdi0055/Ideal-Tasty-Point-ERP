@@ -10,3 +10,5 @@ export { FoodCostPage } from './FoodCostPage';
 export { FoodCostTargetsPage } from './FoodCostTargetsPage';
 export { LowStockPage } from './LowStockPage';
 export { DemandSheetPage } from './DemandSheetPage';
+export { DailyVariancePage } from './DailyVariancePage';
+export { ItemVariancePage } from './ItemVariancePage';
