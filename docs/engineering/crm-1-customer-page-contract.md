@@ -8,7 +8,7 @@ Module: POS (customers). Branch `feat/crm-1-customer-page`, from main 2ca68056. 
 
 ## 1. Built / not touched
 
-Built: the page `/pos/customers/:id` in place of the small dialog; its reads.
+Built: the page `/pos/customers/:id`, opened from the Customers list in place of the small dialog; its reads. The Counter's Due orders keep the dialog (leaving the Counter would lose the cart); both use one hook, `useCustomerRecord`.
 
 Not touched: orders, bills, payments, refunds, credit, blacklist, address book, the Counter, the kitchen, the levels' rules, every write route.
 

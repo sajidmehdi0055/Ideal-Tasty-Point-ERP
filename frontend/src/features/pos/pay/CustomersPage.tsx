@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   ActiveStatusBadge,
   Badge,
@@ -20,7 +20,7 @@ import { ApiError } from '../../../lib/api-client';
 import { useCurrentUser } from '../../../lib/auth';
 import { can, NO_PERMISSION_MESSAGE } from '../../../lib/auth-types';
 import { formatDateTime, plural } from '../../../lib/format';
-import { upsertRow, useDebouncedValue, usePagedList } from '../../../lib/paging';
+import { useDebouncedValue, usePagedList } from '../../../lib/paging';
 import { useCsvDownload } from '../../../lib/use-csv-download';
 import { newIdempotencyKey } from '../../stock/receiving/idempotency';
 import {
@@ -65,13 +65,15 @@ import { REASON_MAX, REASON_MIN } from './shift-parts';
  * Customers and their credit (`/pos/customers`, docs/engineering/pos-3-contract.md
  * 13.8, 9; `customer.view`): search by phone or name; the list shows the
  * outstanding — or "Advance Rs X" when the balance is below zero (PKQ-38) —,
- * the limit, the available credit and the credit tick. The detail drawer: the
+ * the limit, the available credit and the credit tick. A row opens the customer's
+ * page (CRM-1, CustomerPage.tsx), which shows from here (useCustomerRecord): the
  * contact, credit settings (edit with `customer.credit.manage`, "This change
  * is recorded", PKQ-33), the ledger (a negative running balance is an
  * advance), Receive payment (`customer.credit.collect`, own open shift; above
  * the outstanding "Rs X will be kept as advance") and Opening balance (only
  * while the customer has no ledger entry, MINOR-1).
  */
+export const customerPath = (id: string) => `/pos/customers/${encodeURIComponent(id)}`;
 export const CUSTOMER_PAGE_SIZE = 50;
 export const LEDGER_PAGE_SIZE = 20;
 const NAME_MAX = 60;
@@ -103,9 +105,12 @@ const RIGHT = 'px-3 py-2.5 text-right tabular-nums';
 function CustomersScreen() {
   const user = useCurrentUser();
   const canManage = can(user, 'customer.credit.manage');
-  const [search, setSearch] = useState('');
-  const [filters, setFilters] = useState<CustomerFilterValues>(NO_CUSTOMER_FILTERS);
-  const [sort, setSort] = useState<CustomerSort>('name');
+  const navigate = useNavigate();
+  // CRM-1 (AC-9): coming back from a customer's page shows the list as it was left. Not in the address: it can hold a name or a phone.
+  const kept = (useLocation().state as { list?: { search: string; filters: CustomerFilterValues; sort: CustomerSort } } | null)?.list;
+  const [search, setSearch] = useState(kept?.search ?? '');
+  const [filters, setFilters] = useState<CustomerFilterValues>(kept?.filters ?? NO_CUSTOMER_FILTERS);
+  const [sort, setSort] = useState<CustomerSort>(kept?.sort ?? 'name');
   const settled = useDebouncedValue(search.trim(), 300);
   const { who } = filters;
   const creditOnly = who === 'CREDIT';
@@ -125,7 +130,6 @@ function CustomersScreen() {
   );
   const { labels, error: labelsError } = useCustomerLabels();
   const csv = useCsvDownload(() => downloadCustomersCsv(query), describePosError, 'CSV nahi bani');
-  const [openId, setOpenId] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   // The ticked customers of this list; another filter or sort starts without ticks.
   const [ticked, setTicked] = useState<{ key: string; ids: readonly string[] }>({ key, ids: [] });
@@ -134,10 +138,14 @@ function CustomersScreen() {
   const ids = ticked.key === key ? ticked.ids : [];
   const tick = (next: readonly string[]) => setTicked({ key, ids: next });
   const allTicked = rows.length > 0 && ids.length === rows.length;
-  const filtered = settled !== '' || filters !== NO_CUSTOMER_FILTERS;
+  const filtered = settled !== '' || Object.values(filters).some(Boolean);
 
-  // An answer without group, level or figures keeps those of the row (Mahir 9.4, 7).
-  const saved = (row: CustomerRow) => patch(current => upsertRow(current, { ...current.find(known => known.id === row.id), ...row }));
+  /** Once per click: a button of the row stops the click before the row opens it a second time. */
+  async function open(id: string, event?: MouseEvent) {
+    event?.stopPropagation();
+    await navigate('/pos/customers', { replace: true, state: { list: { search, filters, sort } } });
+    await navigate(customerPath(id), { state: { fromList: true } });
+  }
 
   const addButton = <Button onClick={() => setAdding(true)}>+ Customer</Button>;
   const sortHead = (label: string, by: CustomerSort) => (
@@ -192,7 +200,7 @@ function CustomersScreen() {
           </thead>
           <tbody className="divide-y divide-line">
             {rows.map(row => (
-              <tr key={row.id} className="cursor-pointer hover:bg-canvas-hover" onClick={() => setOpenId(row.id)} data-testid={`customer-${row.id}`}>
+              <tr key={row.id} className="cursor-pointer hover:bg-canvas-hover" onClick={() => void open(row.id)} data-testid={`customer-${row.id}`}>
                 {canManage ? (
                   <td className="px-3 py-2.5" onClick={event => event.stopPropagation()}>
                     <TickBox label={`${row.name} chunein`} checked={ids.includes(row.id)} onChange={next => tick(next ? [...ids, row.id] : ids.filter(id => id !== row.id))} />
@@ -200,7 +208,7 @@ function CustomersScreen() {
                 ) : null}
                 <th scope="row" className="px-3 py-2.5 text-left font-normal">
                   <span className="flex flex-wrap items-center gap-2">
-                    <button type="button" className="text-left font-semibold text-ink hover:underline" onClick={() => setOpenId(row.id)}>
+                    <button type="button" className="text-left font-semibold text-ink hover:underline" onClick={event => void open(row.id, event)}>
                       {row.name}
                     </button>
                     {row.active ? null : <Badge>Band</Badge>}
@@ -223,7 +231,7 @@ function CustomersScreen() {
                   </>
                 ) : null}
                 <td className="px-3 py-2.5 text-right">
-                  <Button size="sm" variant="secondary" aria-label={`${row.name} kholein`} onClick={() => setOpenId(row.id)}>
+                  <Button size="sm" variant="secondary" aria-label={`${row.name} kholein`} onClick={event => void open(row.id, event)}>
                     Kholein
                   </Button>
                 </td>
@@ -271,7 +279,6 @@ function CustomersScreen() {
         {state.status === 'live' && state.nextCursor ? <LoadMore noun="customers" state={state.more} onLoadMore={loadMore} /> : null}
       </section>
       <p className="text-[13px] text-ink-secondary">{LABELS_NOTE}</p>
-      {openId ? <CustomerDrawer customerId={openId} onSaved={saved} onClose={() => setOpenId(null)} onOpen={setOpenId} /> : null}
       {grouping ? (
         <CustomerGroupDialog
           customerIds={ids}
@@ -288,15 +295,8 @@ function CustomersScreen() {
       {adding ? (
         <CustomerFormDialog
           customer={null}
-          onSaved={row => {
-            saved(row);
-            setAdding(false);
-            setOpenId(row.id);
-          }}
-          onOpenExisting={id => {
-            setAdding(false);
-            setOpenId(id);
-          }}
+          onSaved={row => void open(row.id)}
+          onOpenExisting={id => void open(id)}
           onClose={() => setAdding(false)}
         />
       ) : null}
@@ -308,7 +308,7 @@ function TickBox({ label, checked, onChange }: { label: string; checked: boolean
   return <input type="checkbox" aria-label={label} checked={checked} onChange={event => onChange(event.target.checked)} className="h-5 w-5 cursor-pointer rounded accent-action align-middle" />;
 }
 
-// --- Drawer -----------------------------------------------------------------------------------------
+// --- Record -----------------------------------------------------------------------------------------
 const absPaisa = (amount: string): bigint => {
   const paisa = paisaOf(amount);
   return paisa < 0n ? -paisa : paisa;
@@ -321,17 +321,12 @@ function balanceAfter(value: string): ReactNode {
   return paisa < 0n ? <span className="font-semibold text-success-700">Advance {formatRs(-paisa)}</span> : formatRs(paisa);
 }
 
-export function CustomerDrawer({
-  customerId,
-  onSaved,
-  onClose,
-  onOpen,
-}: {
-  customerId: string;
-  onSaved: (row: CustomerRow) => void;
-  onClose: () => void;
-  onOpen: (id: string) => void;
-}) {
+/**
+ * One customer's record (CRM-1, docs/engineering/crm-1-customer-page-contract.md 4): his figures, address book, ledger and
+ * dialogs, once for his page (CustomerPage.tsx) and for the drawer of the Counter's Due orders. `drawer`: with the labels
+ * summary and wide figures; the page shows the labels in its head.
+ */
+export function useCustomerRecord(customerId: string, { onOpen, onSaved, drawer = false }: { onOpen: (id: string) => void; onSaved?: (row: CustomerRow) => void; drawer?: boolean }) {
   const user = useCurrentUser();
   const toast = useToast();
   const canManage = can(user, 'customer.credit.manage');
@@ -365,7 +360,7 @@ export function CustomerDrawer({
   }, [customerId, token]);
 
   function changed(row: CustomerRow) {
-    onSaved(row);
+    onSaved?.(row);
     setDetail(current => (current ? { ...current, ...row } : current));
   }
 
@@ -387,19 +382,9 @@ export function CustomerDrawer({
     );
   }
 
-  let body;
-  if (error && !detail) body = <ErrorState title="Couldn't load the customer" message={error} onRetry={() => setToken(value => value + 1)} />;
-  else if (!detail) body = <LoadingState label="Loading the customer…" rows={4} />;
-  else
-    body = (
-      <div className="flex flex-col gap-4" data-testid="customer-detail">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-[18px] font-extrabold text-ink">{detail.name}</span>
-          <span className="tabular-nums text-ink-secondary">{detail.phone}</span>
-          <ActiveStatusBadge active={detail.active} />
-          {detail.credit_allowed ? <Badge tone="success">Credit allowed</Badge> : <Badge>No credit</Badge>}
-        </div>
-        <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+  const record = detail ? (
+      <>
+        <dl className={`grid grid-cols-2 gap-3 ${drawer ? 'sm:grid-cols-4' : ''}`}>
           <div className="rounded-control border border-line px-3 py-2">
             <dt className="text-[12px] font-semibold text-ink-muted">Outstanding</dt>
             <dd className="text-[20px] font-extrabold tabular-nums text-ink" data-testid="detail-outstanding">
@@ -422,7 +407,7 @@ export function CustomerDrawer({
           </div>
         </dl>
         <p className="text-[13px] text-ink-secondary">{balanceText(detail)}{detail.note ? ` · ${detail.note}` : ''}</p>
-        {detail.figures ? <LabelSummary detail={detail} figures={detail.figures} /> : null}
+        {drawer && detail.figures ? <LabelSummary detail={detail} figures={detail.figures} /> : null}
         <ProfileSummary customer={detail} pending={pendingFor(pendingBlacklist.state, detail.id)} />
         <AddressBook customerId={detail.id} customerName={detail.name} canManage={canManage} />
         {paisaOf(detail.advance) > 0n && (!detail.credit_allowed || !detail.active) ? (
@@ -439,6 +424,10 @@ export function CustomerDrawer({
             ))}
           </div>
         ) : null}
+      </>
+  ) : null;
+
+  const ledgerList = (
         <section aria-label="Ledger" className="flex flex-col gap-1">
           <h3 className="text-[13px] font-bold uppercase tracking-wide text-ink-secondary">Ledger (newest first)</h3>
           {ledger.rows.length === 0 ? (
@@ -488,37 +477,10 @@ export function CustomerDrawer({
           )}
           {!ledger.done && ledger.rows.length > 0 ? <LoadMore noun="entries" state={ledger.more} onLoadMore={loadMoreLedger} /> : null}
         </section>
-      </div>
-    );
+  );
 
-  return (
+  const dialogs = (
     <>
-      <Modal
-        open={dialog === null}
-        size="medium"
-        title="Customer"
-        onClose={onClose}
-        footer={
-          <>
-            <Button variant="secondary" onClick={onClose}>
-              Close
-            </Button>
-            {detail && canManage && detail.opening_balance_allowed ? (
-              <Button variant="secondary" onClick={() => setDialog('OPENING')}>
-                Opening balance
-              </Button>
-            ) : null}
-            {detail && canManage ? (
-              <Button variant="secondary" onClick={() => setDialog('EDIT')}>
-                Edit
-              </Button>
-            ) : null}
-            {detail && canCollect ? <Button onClick={() => setDialog('COLLECT')}>Receive payment</Button> : null}
-          </>
-        }
-      >
-        {body}
-      </Modal>
       {detail && dialog === 'EDIT' ? (
         <CustomerFormDialog
           customer={detail}
@@ -560,6 +522,80 @@ export function CustomerDrawer({
         />
       ) : null}
       {printing ? <PrintPortal onDone={donePrinting}>{printing}</PrintPortal> : null}
+    </>
+  );
+
+  return {
+    detail,
+    error,
+    retry: () => {
+      setError(null);
+      setToken(value => value + 1);
+    },
+    record,
+    ledgerList,
+    dialogs,
+    dialogOpen: dialog !== null,
+    /** Each only with its right (and the opening balance only while the ledger is empty), else absent. */
+    edit: detail && canManage ? () => setDialog('EDIT') : undefined,
+    openingBalance: detail && canManage && detail.opening_balance_allowed ? () => setDialog('OPENING') : undefined,
+    receive: detail && canCollect ? () => setDialog('COLLECT') : undefined,
+  };
+}
+
+/** The record over another screen: the Counter's Due orders (Mahir 2.5), where leaving the page would lose the cart. */
+export function CustomerDrawer({ customerId, onSaved, onClose, onOpen }: {
+  customerId: string;
+  onSaved: (row: CustomerRow) => void;
+  onClose: () => void;
+  onOpen: (id: string) => void;
+}) {
+  const { detail, error, retry, record, ledgerList, dialogs, dialogOpen, edit, openingBalance, receive } = useCustomerRecord(customerId, { onOpen, onSaved, drawer: true });
+  let body;
+  if (error && !detail) body = <ErrorState title="Couldn't load the customer" message={error} onRetry={retry} />;
+  else if (!detail) body = <LoadingState label="Loading the customer…" rows={4} />;
+  else
+    body = (
+      <div className="flex flex-col gap-4" data-testid="customer-detail">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-[18px] font-extrabold text-ink">{detail.name}</span>
+          <span className="tabular-nums text-ink-secondary">{detail.phone}</span>
+          <ActiveStatusBadge active={detail.active} />
+          {detail.credit_allowed ? <Badge tone="success">Credit allowed</Badge> : <Badge>No credit</Badge>}
+        </div>
+        {record}
+        {ledgerList}
+      </div>
+    );
+  return (
+    <>
+      <Modal
+        open={!dialogOpen}
+        size="medium"
+        title="Customer"
+        onClose={onClose}
+        footer={
+          <>
+            <Button variant="secondary" onClick={onClose}>
+              Close
+            </Button>
+            {openingBalance ? (
+              <Button variant="secondary" onClick={openingBalance}>
+                Opening balance
+              </Button>
+            ) : null}
+            {edit ? (
+              <Button variant="secondary" onClick={edit}>
+                Edit
+              </Button>
+            ) : null}
+            {receive ? <Button onClick={receive}>Receive payment</Button> : null}
+          </>
+        }
+      >
+        {body}
+      </Modal>
+      {dialogs}
     </>
   );
 }

@@ -12,7 +12,7 @@ import { PosPage } from '../order/PosPage';
 import { blacklistRule, NO_BLACKLIST_RULE } from '../order/send-utils';
 import { COUNTER_STORAGE_KEY } from '../order/send-store';
 import { resetReadySound } from '../order/sound';
-import { CustomersPage } from '../pay/CustomersPage';
+import { renderCustomers } from './customer-routes';
 import { checkPlan } from '../pay/pay-plan';
 import { RegisterBar } from '../pay/RegisterBar';
 import { HandoverDialog } from '../riders/HandoverDialog';
@@ -656,11 +656,11 @@ describe('F-8 and order detail', () => {
       'GET /api/pos/customers/cu5/addresses': () => json({ items: [] }),
     });
     const user = userEvent.setup();
-    renderWithAuth(<CustomersPage />, { role: 'MANAGER', route: '/pos/customers' });
+    renderCustomers({ role: 'MANAGER', route: '/pos/customers' });
     await screen.findByRole('table', { name: 'Customers' });
     await user.click(within(screen.getByTestId('customer-cu5')).getByRole('button', { name: 'Faraz' }));
-    const drawer = await screen.findByRole('dialog', { name: 'Customer' });
-    expect(await within(drawer).findByTestId('customer-blacklist')).toHaveTextContent('Blacklist: 3 dafa order le kar ghaib · Bilal Khan · ');
+    const page = await screen.findByRole('region', { name: 'Customer' });
+    expect(await within(page).findByTestId('customer-blacklist')).toHaveTextContent('Blacklist: 3 dafa order le kar ghaib · Bilal Khan · ');
   });
 
   it('the order detail lists the corrections (area with charges; address only)', async () => {

@@ -37,9 +37,12 @@ function NewComplaintForm() {
   // The reviews list hands its row over; there is no API to read one review.
   const handed = (location.state as { review?: ReviewRow } | null)?.review;
   const review = handed && handed.id === reviewId ? handed : null;
+  // CRM-1: the customer's page hands his name and phone over (never in the address).
+  const start = review ? { name: review.contact_name ?? '', phone: review.contact_phone ?? '' }
+    : ((location.state as { contact?: { name: string; phone: string } } | null)?.contact ?? { name: '', phone: '' });
   const reviewOrderId = review?.order?.id;
 
-  const contact = useOrderContact({ name: review?.contact_name ?? '', phone: review?.contact_phone ?? '' });
+  const contact = useOrderContact(start);
   const [category, setCategory] = useState<ComplaintCategory>('WRONG_ITEM');
   const [priority, setPriority] = useState<ComplaintPriority>('MEDIUM');
   const [via, setVia] = useState<ReceivedVia>('PHONE');
@@ -80,7 +83,7 @@ function NewComplaintForm() {
   const lines = contact.order?.lines ?? [];
   const chosen = lines.filter(line => ticked.includes(line.id)).map(line => line.id);
   const errors = { ...contact.errors, subject: textError(subject, 3, 120, true), description: textError(description, 1, NOTE_MAX) };
-  const touched = contact.name !== (review?.contact_name ?? '') || contact.phone !== (review?.contact_phone ?? '') || contact.order !== null || description !== (review?.remark ?? '');
+  const touched = contact.name !== start.name || contact.phone !== start.phone || contact.order !== null || description !== (review?.remark ?? '');
   const guard = useLeaveGuard((touched && !review) || subject !== '' || ticked.length > 0 || assigned !== '' || due !== '');
 
   async function submit(event: FormEvent) {

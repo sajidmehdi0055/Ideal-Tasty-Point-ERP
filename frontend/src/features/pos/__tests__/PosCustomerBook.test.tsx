@@ -9,7 +9,7 @@ import { repeatOrder } from '../order/repeat-order';
 import { COUNTER_STORAGE_KEY } from '../order/send-store';
 import { resetReadySound } from '../order/sound';
 import { CUSTOMER_DELIVERY_TEXT } from '../messages';
-import { CustomersPage } from '../pay/CustomersPage';
+import { renderCustomers } from './customer-routes';
 import type { CounterCustomer, CustomerAddress, HistoryOrder } from '../types';
 import { counterCustomer, createdOrder, json, menuHolder, POS2_MENU, stubCounterApi } from './pos2-fixtures';
 import { customer, customerDetail } from './pos3-fixtures';
@@ -331,10 +331,10 @@ describe('Mahir 1.2: Customers screen (contract 6.7)', () => {
       'PATCH /api/pos/customers/cu1/addresses/ad2': () => json({ ...OFFICE, active: false }),
     });
     const user = userEvent.setup();
-    renderWithAuth(<CustomersPage />, { role: 'MANAGER', route: '/pos/customers' });
+    renderCustomers({ role: 'MANAGER', route: '/pos/customers' });
     await screen.findByRole('table', { name: 'Customers' });
     await user.click(within(screen.getByTestId('customer-cu1')).getByRole('button', { name: 'Ali Traders' }));
-    const drawer = await screen.findByRole('dialog', { name: 'Customer' });
+    const drawer = await screen.findByRole('region', { name: 'Customer' });
     const profile = await within(drawer).findByTestId('customer-profile');
     expect(profile).toHaveTextContent('Business');
     expect(profile).toHaveTextContent('Blacklist');
@@ -364,7 +364,7 @@ describe('Mahir 1.2: Customers screen (contract 6.7)', () => {
       'GET /api/pos/customers/cu1/addresses': () => json({ items: [HOME] }),
     });
     const user = userEvent.setup();
-    renderWithAuth(<CustomersPage />, { role: 'CASHIER', route: '/pos/customers' });
+    renderCustomers({ role: 'CASHIER', route: '/pos/customers' });
     await screen.findByRole('table', { name: 'Customers' });
     await user.click(within(screen.getByTestId('customer-cu1')).getByRole('button', { name: 'Ali Traders' }));
     const row = await screen.findByTestId('address-ad1');

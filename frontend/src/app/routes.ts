@@ -167,6 +167,7 @@ export const Screens = {
   PosMyShiftPage: screen('posOrder', 'MyShiftPage'),
   PosShiftsPage: screen('posPay', 'ShiftsPage'),
   PosCustomersPage: screen('posPay', 'CustomersPage'),
+  PosCustomerPage: screen('posPay', 'CustomerPage'),
   PosCreditApprovalsPage: screen('posPay', 'CreditApprovalsPage'),
   PosBillingSetupPage: screen('posPay', 'BillingSetupPage'),
   // POS-4 (docs/engineering/pos-4-contract.md 14.1).

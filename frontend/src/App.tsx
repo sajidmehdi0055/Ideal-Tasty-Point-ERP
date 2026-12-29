@@ -183,6 +183,7 @@ function SignedInApp() {
           <Route path="/pos/shift" element={<Screens.PosMyShiftPage />} />
           <Route path="/pos/shifts" element={<Screens.PosShiftsPage />} />
           <Route path="/pos/customers" element={<Screens.PosCustomersPage />} />
+          <Route path="/pos/customers/:id" element={<Screens.PosCustomerPage />} />
           <Route path="/pos/credit-approvals" element={<Screens.PosCreditApprovalsPage />} />
           <Route path="/pos/billing" element={<Screens.PosBillingSetupPage />} />
           {/* POS-4 (docs/engineering/pos-4-contract.md 14.1). */}

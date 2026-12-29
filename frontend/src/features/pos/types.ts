@@ -743,6 +743,19 @@ export interface CustomerDetail extends CustomerRow {
   ledger: LedgerEntry[]; // newest 20
   pending_credit_requests: CreditRequest[];
 }
+/** CRM-1 (docs/engineering/crm-1-customer-page-contract.md 3): a part is null, and `spend` / `average` absent, without its right. */
+export interface CustomerDish { menu_item_id: string; name: string; orders: number; quantity: number }
+export interface CustomerPageSummary {
+  orders: { order_count: number; spend?: Money; average?: Money | null; first_order_at: string | null; last_order_at: string | null; dishes: CustomerDish[] } | null;
+  complaints: { count: number } | null;
+  reviews: { count: number } | null;
+  bookings: { count: number } | null;
+}
+export interface CustomerOrderRow {
+  id: string; order_number: number; order_type: OrderType; order_reference: string | null; created_at: string;
+  grand_total: Money; payment_state: PaymentState; on_credit: boolean; refunded: Money;
+  items: { item_name: string; size_name: string; quantity: number }[];
+}
 export interface Collection {
   id: string; collection_number: number; customer: { id: string; name: string; phone: string };
   method_name: string; method_kind: Exclude<MethodKind, 'CREDIT'>; amount: Money; reference: string | null;

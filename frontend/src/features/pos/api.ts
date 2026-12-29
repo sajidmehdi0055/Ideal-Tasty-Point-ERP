@@ -79,6 +79,8 @@ import type {
   CustomerDetail,
   CustomerGroupRow,
   CustomerHistory,
+  CustomerOrderRow,
+  CustomerPageSummary,
   CustomerInput,
   CustomerLabels,
   CustomerLevelInput,
@@ -673,6 +675,14 @@ export function updateCustomerAddress(customerId: string, addressId: string, bod
 }
 export function getCustomerHistory(customerId: string): Promise<CustomerHistory> {
   return apiClient.get<CustomerHistory>(`/api/pos/customers/${id(customerId)}/history`);
+}
+/** CRM-1: one customer's page; `period` = calendar days, empty for all. */
+export interface CustomerPeriod { from?: string; to?: string }
+export function getCustomerPageSummary(customerId: string, period: CustomerPeriod): Promise<CustomerPageSummary> {
+  return apiClient.get<CustomerPageSummary>(`/api/pos/customers/${id(customerId)}/summary${queryString({ ...period })}`);
+}
+export function listCustomerOrders(customerId: string, period: CustomerPeriod, cursor: string | null): Promise<PageResult<CustomerOrderRow>> {
+  return getPage<CustomerOrderRow>(`/api/pos/customers/${id(customerId)}/orders${queryString({ ...period, cursor })}`);
 }
 export function addOpeningBalance(customerId: string, body: { amount: string; note: string }): Promise<CustomerRow> {
   return apiClient.post<CustomerRow>(`/api/pos/customers/${id(customerId)}/opening-balance`, body);

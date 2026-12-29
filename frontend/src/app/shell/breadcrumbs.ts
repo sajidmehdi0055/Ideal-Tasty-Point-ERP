@@ -114,6 +114,8 @@ export function getBreadcrumb(pathname: string): Breadcrumb {
   if (pathname === '/pos/shift') return { title: 'My shift', crumbs: ['POS', 'My shift'] };
   if (pathname === '/pos/shifts') return { title: 'Shifts', crumbs: ['POS', 'Shifts'] };
   if (pathname === '/pos/customers') return { title: 'Customers', crumbs: ['POS', 'Customers'] };
+  // CRM-1 (crm-1-customer-page-contract 4).
+  if (/^\/pos\/customers\/[^/]+$/.test(pathname)) return { title: 'Customer', crumbs: ['POS', 'Customers', 'Customer'] };
   // Mahir 9.1 (mahir-9.1-complaints-reviews-contract 6).
   if (pathname === '/pos/complaints') return { title: 'Shikayatein', crumbs: ['POS', 'Shikayatein'] };
   if (pathname === '/pos/complaints/new') return { title: 'Nayi shikayat', crumbs: ['POS', 'Shikayatein', 'Nayi shikayat'] };
