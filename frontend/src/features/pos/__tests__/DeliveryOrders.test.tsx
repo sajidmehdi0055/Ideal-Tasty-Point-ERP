@@ -394,6 +394,32 @@ describe('bulk actions (UI Counter 6)', () => {
     expect(api.calls('POST', '/api/pos/riders/r1/receipts')).toHaveLength(0);
   });
 
+  it('Retry after a lost answer also sends the bills not sent yet, each once', async () => {
+    let first = true;
+    const { api, user } = await openTable(
+      {
+        'POST /api/pos/orders/a1x/payments': () => {
+          const answer = first ? apiError(503, 'UNAVAILABLE', 'down', {}) : paidBill('a1x');
+          first = false;
+          return answer;
+        },
+        'POST /api/pos/riders/r1/receipts': received,
+      },
+      undefined,
+      [A, B, C],
+    );
+    await user.click(bulk('Select all'));
+    await user.click(bulk('Bulk payment (3)'));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Bulk payment' }));
+    await user.click(dialog.getByRole('button', { name: /^Receive/ }));
+    await user.click(await dialog.findByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(dialog.getByTestId('bulk-pay-c1x')).toHaveAttribute('data-status', 'paid'));
+    expect(api.calls('POST', '/api/pos/orders/a1x/payments')).toHaveLength(2);
+    expect(api.calls('POST', '/api/pos/riders/r1/receipts')).toHaveLength(1);
+    expect(dialog.getByTestId('bulk-total')).toHaveTextContent('950.50');
+    expect(dialog.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('leaving the page stops the run: the bills not sent yet are not sent', async () => {
     const answer = held(() => paidBill('a1x'));
     const { api, user } = await openTable({ 'POST /api/pos/orders/a1x/payments': answer.handler, 'POST /api/pos/riders/r1/receipts': received }, undefined, [A, B, C]);
