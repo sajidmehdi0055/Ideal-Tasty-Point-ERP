@@ -1,0 +1,29 @@
+# UI Counter 6: bulk print, deliver and payment
+
+Authority: owner, chat "UI Counter": design board "Delivery orders: 3 bill tick, Bulk payment" (copy `docs/design/ui-counter-1/delivery-bulk-payment.dc.html`), "OK" 2026-12-30 19:34 (PKQ-337); rules PKQ-336 a and c; go-ahead 2026-12-31 01:54 and 01:59 (PKQ-375). Stacked on UI Counter 5 (`ui-counter-5-delivery-table-contract.md`).
+Module: POS. Frontend only, plus one integration test. No migration, route, permission or dependency. Reviewers: QA and Security separately (money). The Master merges.
+
+## 1. Scope
+In: tick boxes in the Delivery orders table; Bulk print, Bulk deliver, Bulk payment, Bulk payment & print, Select all.
+Not in: the "Due order" (lock) button; a rider's return without the payment; the other order lists.
+
+## 2. Allowed files
+`frontend/src/features/pos/`: `lists/bulk-payment.ts`, `lists/BulkPaymentDialog.tsx` (new), `lists/DeliveryOrders.tsx`, `lists/order-actions.tsx`, `lists/delivered.tsx`, `riders/rider-math.ts`, `riders/ReceiveDialog.tsx` (shared method filter only), `order/PosPage.tsx`, tests. `backend/tests/integration/ui-counter-6-bulk-payment-postgres.test.ts`.
+
+## 3. Bulk payment
+- One method, one account and one reference for all the ticked bills, into the caller's own drawer (PKQ-336 c); another method is another round.
+- **No new money code.** The dialog sends the two existing requests one after another: `POST /api/pos/riders/:id/receipts`, one per rider, only the ticked hand-overs, no change slip (his other bills and the change stay on him, PKQ-336 a); `POST /api/pos/orders/:id/payments`, one per order not with a rider. Each is its own transaction and keeps every server check: permission, own open shift, exact amount, state, approval.
+- Amounts are the row's `due` (server figure); a changed amount is refused by the server. Each request's body and Idempotency-Key are fixed when Receive is pressed.
+- Not all-or-nothing: each bill shows Received, Not received (server's reason, nothing taken) or No answer. Retry repeats only the unanswered requests, with the same key. A rider's bills stand or fall together. The total at the end is what was received.
+- A bill is offered by the row's own rule (`payWay`, one function for the row button and the bulk): with a rider `pos.rider.receive`, otherwise `pos.payment.take`; not while an approval waits. Other ticked orders are counted as "not in this payment". At most 50 bills.
+
+## 4. Bulk print and deliver
+- Print: each ticked order's paper by the row button's rules, in one print job, a page each: the bill (an original bill's print is recorded, a reprint needs its permission), or the rider slip while out unpaid (one slip once). What could not be printed is named.
+- Deliver: a question that names the orders, then the existing "Delivered" request per hand-over that is out and not delivered. No money.
+- Only ticked rows on the screen count: a row that a filter hides is never paid, printed or marked.
+
+## 5. Must not
+Change an amount, payment, receipt, approval or permission rule; take a bill twice; show as received what the server did not confirm.
+
+## 6. Done when
+Typecheck, lint, build; the frontend suite; the integration test; a real click-through with the drawer amount; QA PASS and Security PASS on the exact commit. Full integration suite: the Master at the merge.

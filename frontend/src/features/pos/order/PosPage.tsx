@@ -1475,6 +1475,12 @@ function PosScreen() {
           onHandOver={canPlanRider ? row => setHandoverFor(row) : undefined}
           canMarkDelivered={canPlanRider}
           canPay={canTakePayment && payBlocked === null}
+          methods={liveStart.payment_methods ?? []}
+          hasShift={myShift !== null}
+          onPaid={(orders, rider) => {
+            for (const row of orders) board.applySaved(row);
+            if (rider) riders.apply(rider);
+          }}
           onPay={row => payOrderLater(row)}
           onReceive={canViewRiders && canReceiveRider ? (rider, orderId) => setReceiveFor({ ...rider, onlyOrderId: orderId }) : undefined}
           onView={row => setDetailId(row.id)}

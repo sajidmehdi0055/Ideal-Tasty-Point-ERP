@@ -11,8 +11,8 @@ import { clockTone, timesOf } from '../lists/delivery-times';
 import { PosPage } from '../order/PosPage';
 import type { DeliveryCounts, DeliveryListRow } from '../types';
 import { listRow, SUMMARY } from './mahir2-fixtures';
-import { deliveryOrder, handover, IMRAN, outstanding } from './pos4-fixtures';
-import { json, orderRow, payRoutes, payStart } from './pos3-fixtures';
+import { deliveryOrder, handover, IMRAN, outstanding, riderReceipt, slip } from './pos4-fixtures';
+import { bill as paidBillFixture, CASH, json, orderRow, payRoutes, payStart, receipt } from './pos3-fixtures';
 
 /* UI Counter 5 (docs/engineering/ui-counter-5-delivery-table-contract.md): the Delivery orders table. */
 
@@ -251,6 +251,143 @@ describe('the row buttons (existing actions, existing rules)', () => {
   it('no payment button without the permissions', async () => {
     await openTable({}, defaultPermissions('CASHIER').filter(code => code !== 'pos.payment.take' && code !== 'pos.rider.receive'));
     for (const id of ['o9', 'o21']) expect(tr(id).getByRole('button', { name: /^Make payment/ })).toBeDisabled();
+  });
+});
+
+describe('bulk actions (UI Counter 6)', () => {
+  const A = row({ id: 'a1x', order_number: 1, token_no: 1, due: '100.00' });
+  const B = row({ ...OUT, id: 'b1x', order_number: 2, token_no: 2, handover_id: 'hb', due: '600.00' });
+  const C = row({ ...OUT, id: 'c1x', order_number: 3, token_no: 3, handover_id: 'hc', due: '250.50' });
+  const D = row({ ...BACK, id: 'd1x', order_number: 4, token_no: 4 });
+  const paidBill = (id: string) => json({ order: orderRow({ id, payment_state: 'PAID' }), bill: paidBillFixture(), receipt: receipt() }, 201);
+  const received = () => json({ receipt: riderReceipt(), rider: IMRAN, orders: [orderRow({ id: 'b1x', payment_state: 'PAID' }), orderRow({ id: 'c1x', payment_state: 'PAID' })] }, 201);
+  const tick = async (user: ReturnType<typeof userEvent.setup>, ...tokens: number[]) => {
+    for (const token of tokens) await user.click(screen.getByRole('checkbox', { name: `Tick Token ${token}` }));
+  };
+  const bulk = (name: string | RegExp) => within(screen.getByRole('group', { name: 'Ticked orders' })).getByRole('button', { name });
+
+  it('nothing ticked: no bulk action; Select all ticks the rows shown and again unticks them', async () => {
+    const { user } = await openTable({}, undefined, [A, B, C, D]);
+    for (const name of ['Bulk print', 'Bulk deliver', 'Bulk payment', 'Bulk payment & print']) expect(bulk(name)).toBeDisabled();
+    await user.click(bulk('Select all'));
+    expect(screen.getByText('4 ticked')).toBeInTheDocument();
+    expect(bulk('Bulk deliver (2)')).toBeEnabled();
+    expect(bulk('Bulk payment (3)')).toBeEnabled();
+    await user.click(bulk('Untick all'));
+    expect(bulk('Bulk payment')).toBeDisabled();
+  });
+
+  it('one method for all: one receipt for the rider with his bills, one payment for the order without a rider', async () => {
+    const { api, user } = await openTable(
+      { 'POST /api/pos/orders/a1x/payments': () => paidBill('a1x'), 'POST /api/pos/riders/r1/receipts': received },
+      undefined,
+      [A, B, C, D],
+    );
+    await user.click(bulk('Select all'));
+    await user.click(bulk('Bulk payment (3)'));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Bulk payment' }));
+    expect(dialog.getByTestId('bulk-total')).toHaveTextContent('950.50');
+    expect(dialog.getByText(/1 ticked order is not in this payment/)).toBeInTheDocument();
+    expect(dialog.queryByRole('radio', { name: /credit/i })).not.toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: /^Receive/ }));
+    await waitFor(() => expect(dialog.getByTestId('bulk-pay-c1x')).toHaveAttribute('data-status', 'paid'));
+    const cash = CASH.id;
+    const bill = api.calls('POST', '/api/pos/orders/a1x/payments');
+    expect(bill.map(call => call.body)).toEqual([{ expected_bill_total: '100.00', parts: [{ method_id: cash, amount: '100.00', tendered: '100.00' }] }]);
+    const receipts = api.calls('POST', '/api/pos/riders/r1/receipts');
+    expect(receipts.map(call => call.body)).toEqual([
+      { handovers: [{ handover_id: 'hb', method_id: cash }, { handover_id: 'hc', method_id: cash }], change_slip_ids: [], expected_total: '850.50' },
+    ]);
+    expect(dialog.getByTestId('bulk-total')).toHaveTextContent('950.50');
+    expect(dialog.queryByRole('alert')).not.toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: 'Close' }));
+    // Only the order that could not be paid is still ticked.
+    expect(screen.getByText('1 ticked')).toBeInTheDocument();
+  });
+
+  it('a refused bill and a lost answer: each line says so, only the received money is counted, Retry repeats the lost one with the same key', async () => {
+    let lost = true;
+    const { api, user } = await openTable(
+      {
+        'POST /api/pos/orders/a1x/payments': () => apiError(409, 'BILL_TOTAL_CHANGED', 'changed', {}),
+        'POST /api/pos/riders/r1/receipts': () => (lost ? apiError(503, 'UNAVAILABLE', 'down', {}) : received()),
+      },
+      undefined,
+      [A, B, C],
+    );
+    await user.click(bulk('Select all'));
+    await user.click(bulk('Bulk payment (3)'));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Bulk payment' }));
+    await user.click(dialog.getByRole('button', { name: /^Receive/ }));
+    const retry = await dialog.findByRole('button', { name: 'Retry it' });
+    expect(dialog.getByTestId('bulk-pay-a1x')).toHaveAttribute('data-status', 'refused');
+    expect(dialog.getByTestId('bulk-pay-b1x')).toHaveAttribute('data-status', 'lost');
+    expect(dialog.getByTestId('bulk-total')).toHaveTextContent('Rs 0');
+    lost = false;
+    await user.click(retry);
+    await waitFor(() => expect(dialog.getByTestId('bulk-pay-b1x')).toHaveAttribute('data-status', 'paid'));
+    const calls = api.calls('POST', '/api/pos/riders/r1/receipts');
+    expect(calls).toHaveLength(2);
+    const keys = api.fetchMock.mock.calls.filter(([input]) => String(input).endsWith('/riders/r1/receipts')).map(([, init]) => new Headers(init?.headers).get('idempotency-key'));
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).toBe(keys[0]);
+    expect(calls[1]!.body).toEqual(calls[0]!.body);
+    expect(api.calls('POST', '/api/pos/orders/a1x/payments')).toHaveLength(1);
+    expect(dialog.getByTestId('bulk-total')).toHaveTextContent('850.50');
+    expect(dialog.getByRole('alert')).toHaveTextContent(/Some bills were not received/);
+  });
+
+  it('JazzCash with one reference goes to every bill; a card needs its reference first; the & print button prints once', async () => {
+    const printed = vi.spyOn(window, 'print').mockImplementation(() => undefined);
+    const { api, user } = await openTable({ 'POST /api/pos/orders/a1x/payments': () => paidBill('a1x'), 'POST /api/pos/riders/r1/receipts': received }, undefined, [A, B, C]);
+    await user.click(bulk('Select all'));
+    await user.click(bulk('Bulk payment & print'));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Bulk payment & print' }));
+    await user.click(dialog.getByRole('radio', { name: 'Card' }));
+    expect(dialog.getByRole('button', { name: /^Receive/ })).toBeDisabled();
+    await user.click(dialog.getByRole('radio', { name: 'JazzCash' }));
+    await user.type(dialog.getByLabelText(/^Reference/), 'TX-9');
+    await user.dblClick(dialog.getByRole('button', { name: /^Receive/ }));
+    await waitFor(() => expect(printed).toHaveBeenCalledTimes(1));
+    expect(api.calls('POST', '/api/pos/orders/a1x/payments').map(call => call.body)).toEqual([
+      { expected_bill_total: '100.00', parts: [{ method_id: 'm-jazz', amount: '100.00', reference: 'TX-9' }] },
+    ]);
+    expect(api.calls('POST', '/api/pos/riders/r1/receipts').map(call => (call.body as { handovers: unknown }).handovers)).toEqual([
+      [{ handover_id: 'hb', method_id: 'm-jazz', reference: 'TX-9' }, { handover_id: 'hc', method_id: 'm-jazz', reference: 'TX-9' }],
+    ]);
+  });
+
+  it('Bulk deliver asks first, then one request per order out and not delivered', async () => {
+    const answer = (id: string) => () => json({ handover: handover({ order_id: id, delivered_at: '2026-12-13T11:58:00.000Z' }) });
+    const { api, user } = await openTable(
+      { 'POST /api/pos/rider-handovers/hb/delivered': answer('b1x'), 'POST /api/pos/rider-handovers/hc/delivered': answer('c1x') },
+      undefined,
+      [A, B, C, D],
+    );
+    await user.click(bulk('Select all'));
+    await user.click(bulk('Bulk deliver (2)'));
+    expect(api.calls('POST', '/api/pos/rider-handovers/hb/delivered')).toHaveLength(0);
+    await user.click(within(screen.getByRole('dialog', { name: 'Mark 2 orders delivered?' })).getByRole('button', { name: 'Delivered' }));
+    expect(await screen.findByText('2 delivered')).toBeInTheDocument();
+    expect(api.calls('POST', '/api/pos/rider-handovers/hc/delivered')).toHaveLength(1);
+  });
+
+  it('Bulk print: one print job, a rider slip shared by two orders once', async () => {
+    const { api, user } = await openTable(
+      { 'GET /api/pos/rider-slips/s17': () => json(slip()), 'POST /api/pos/orders/a1x/unpaid-bill/print': () => json({ receipt: receipt() }) },
+      undefined,
+      [A, B, C],
+    );
+    await tick(user, 1, 2, 3);
+    await user.click(bulk('Bulk print'));
+    await waitFor(() => expect(api.calls('GET', '/api/pos/rider-slips/s17')).toHaveLength(1));
+    expect(api.calls('POST', '/api/pos/orders/a1x/unpaid-bill/print')).toHaveLength(1);
+  });
+
+  it('without the permissions: no bulk payment, no bulk deliver', async () => {
+    await openTable({}, defaultPermissions('CASHIER').filter(code => !['pos.payment.take', 'pos.rider.receive', 'pos.delivery.handover'].includes(code)), [A, B]);
+    const group = within(screen.getByRole('group', { name: 'Ticked orders' }));
+    expect(group.getAllByRole('button').map(button => button.textContent)).toEqual(['Bulk print', 'Select all']);
   });
 });
 

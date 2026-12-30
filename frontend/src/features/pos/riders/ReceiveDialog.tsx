@@ -10,7 +10,7 @@ import { retryable, withTimeout } from '../order/send-utils';
 import { autoPrintEnabled } from '../pay/receipt/print';
 import type { ChangeOut, PaymentMethod, ReceiveBody, ReceiveResult, RiderHandover, RiderHandoverBrief, RiderOutstanding } from '../types';
 import { RiderReceiptPrint } from './receipt/RiderReceipt';
-import { carriedFrom, isLate, minutesPast, receiveTotals, type ReceiveMethodKind } from './rider-math';
+import { carriedFrom, isLate, minutesPast, receiveMethods, receiveTotals, type ReceiveMethodKind } from './rider-math';
 
 const REFERENCE_MAX = 60;
 
@@ -121,10 +121,7 @@ export function ReceiveDialog({
     first?.focus();
   }, [load.status]);
 
-  const offered = useMemo(
-    () => methods.filter(method => method.active && method.kind !== 'CREDIT').sort((a, b) => (a.kind === 'CASH' ? -1 : b.kind === 'CASH' ? 1 : a.sort_order - b.sort_order)),
-    [methods],
-  );
+  const offered = useMemo(() => receiveMethods(methods), [methods]);
   const cash = offered.find(method => method.kind === 'CASH') ?? null;
 
   useEffect(() => {

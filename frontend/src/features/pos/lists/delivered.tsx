@@ -15,12 +15,14 @@ import type { RiderHandover } from '../types';
 export function useMarkDelivered(onDone: (handover: RiderHandover) => void): {
   busyId: string | null;
   mark: (handoverId: string, label: string) => Promise<void>;
+  markMany: (items: readonly { handoverId: string; label: string }[]) => Promise<void>;
 } {
   const toast = useToast();
   const [busyId, setBusyId] = useState<string | null>(null);
   const keys = useRef(new Map<string, string>());
 
-  async function mark(handoverId: string, label: string) {
+  /** One POST; null when delivered, else what went wrong. */
+  async function send(handoverId: string): Promise<string | null> {
     let key = keys.current.get(handoverId);
     if (!key) {
       key = newIdempotencyKey();
@@ -31,17 +33,34 @@ export function useMarkDelivered(onDone: (handover: RiderHandover) => void): {
       const answer = await markHandoverDelivered(handoverId, key);
       keys.current.delete(handoverId);
       onDone(answer.handover);
-      toast.success({ title: `${label} delivered` });
+      return null;
     } catch (error) {
       // A network failure keeps the key: pressing again repeats the same request once (never twice).
       if (!retryable(error)) keys.current.delete(handoverId);
-      toast.error({ title: `Couldn't mark ${label} delivered`, detail: describeDeliveredError(error) });
-    } finally {
-      setBusyId(null);
+      return describeDeliveredError(error);
     }
   }
 
-  return { busyId, mark };
+  async function mark(handoverId: string, label: string) {
+    const problem = await send(handoverId);
+    setBusyId(null);
+    if (problem === null) toast.success({ title: `${label} delivered` });
+    else toast.error({ title: `Couldn't mark ${label} delivered`, detail: problem });
+  }
+
+  /** UI Counter 6 "Bulk deliver": the same request for each, one after another; one message for all that worked. */
+  async function markMany(items: readonly { handoverId: string; label: string }[]) {
+    const problems: string[] = [];
+    for (const item of items) {
+      const problem = await send(item.handoverId);
+      if (problem !== null) problems.push(`${item.label}: ${problem}`);
+    }
+    setBusyId(null);
+    if (problems.length < items.length) toast.success({ title: `${items.length - problems.length} delivered` });
+    if (problems.length > 0) toast.error({ title: `${problems.length} not marked delivered`, detail: problems.join(' · ') });
+  }
+
+  return { busyId, mark, markMany };
 }
 
 /** The phone's digits for a `tel:` link ("+" kept), or null when there is no number. */

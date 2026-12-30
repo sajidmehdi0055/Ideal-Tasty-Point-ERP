@@ -59,6 +59,24 @@ export function refundOffered(row: Pick<PosOrderRow, 'payment_state' | 'pending_
 /** What a bill print needs of an order (a list row, or a Dispatcher hand-over's order). */
 export type BillPrintTarget = Pick<PosOrderRow, 'id' | 'payment_state' | 'order_type' | 'token_no' | 'table_name' | 'order_number'>;
 
+/** The paper of one bill: the recorded unpaid bill (POS-5 6.15: every such print goes through the recording route, M-3) or the counted reprint. */
+export async function billPrintNode(row: BillPrintTarget): Promise<ReactNode> {
+  if (billPrintKind(row) === 'UNPAID') return <BillReceipt receipt={(await recordUnpaidPrint(row.id)).receipt} />;
+  const stored = await getOrderBill(row.id);
+  if (!stored.bill) throw new Error('This order has no bill yet.');
+  const answer = await reprintBill(stored.bill.id);
+  return <BillReceipt receipt={answer.receipt} refunds={answer.bill} />;
+}
+
+/** Several papers as one print job, each on its own page (UI Counter 6: bulk print). */
+export function PrintPages({ pages }: { pages: readonly ReactNode[] }) {
+  return pages.map((page, index) => (
+    <div key={index} style={index < pages.length - 1 ? { breakAfter: 'page' } : undefined}>
+      {page}
+    </div>
+  ));
+}
+
 export interface OrderPrints {
   /** `bill-<id>` / `slip-<id>` while a print is being made, else null. */
   busy: string | null;
@@ -76,20 +94,10 @@ export function useOrderPrints(print: (node: ReactNode) => void): OrderPrints {
   const doneSlip = useCallback(() => setSlip(null), []);
 
   async function printBill(row: BillPrintTarget) {
-    const kind = billPrintKind(row);
-    if (!kind) return;
+    if (!billPrintKind(row)) return;
     setBusy(`bill-${row.id}`);
     try {
-      if (kind === 'UNPAID') {
-        // POS-5 (6.15): every unpaid-bill print goes through the recording route (M-3).
-        const answer = await recordUnpaidPrint(row.id);
-        print(<BillReceipt receipt={answer.receipt} />);
-      } else {
-        const stored = await getOrderBill(row.id);
-        if (!stored.bill) throw new Error('This order has no bill yet.');
-        const answer = await reprintBill(stored.bill.id);
-        print(<BillReceipt receipt={answer.receipt} refunds={answer.bill} />);
-      }
+      print(await billPrintNode(row));
     } catch (error) {
       toast.error({ title: `Couldn't print the bill of ${orderHandle(row)}`, detail: describePosError(error) });
     } finally {
@@ -143,14 +151,18 @@ export function useOrderPrints(print: (node: ReactNode) => void): OrderPrints {
 }
 
 /** Prints a rider slip again (Dispatcher; the Delivery orders table, whose unpaid bill is on the slip while the order is out). */
-export function useRiderSlipPrint(print: (node: ReactNode) => void, receiptText: { header: string | null; footer: string | null }) {
+export function useRiderSlipPrint(print: (node: ReactNode) => void, receiptText: ReceiptText) {
   const toast = useToast();
   return async (slipId: string, label: string) => {
     try {
-      const slip = await getRiderSlip(slipId);
-      print(<RiderSlipPrint slip={slip} header={receiptText.header} footer={receiptText.footer} />);
+      print(await riderSlipNode(slipId, receiptText));
     } catch (error) {
       toast.error({ title: `Couldn't print ${label}`, detail: describePosError(error) });
     }
   };
+}
+
+export type ReceiptText = { header: string | null; footer: string | null };
+export async function riderSlipNode(slipId: string, receiptText: ReceiptText): Promise<ReactNode> {
+  return <RiderSlipPrint slip={await getRiderSlip(slipId)} header={receiptText.header} footer={receiptText.footer} />;
 }

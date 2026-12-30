@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
-import { Button, EmptyState, ErrorState, Input, LoadingState, LoadMore, Select, useToast } from '../../../design-system/components';
+import { Button, EmptyState, ErrorState, Input, LoadingState, LoadMore, Modal, Select, useToast } from '../../../design-system/components';
 import { BanknoteIcon, DownloadIcon, EyeIcon, PencilIcon, PrinterIcon, XIcon } from '../../../design-system/icons';
 import { ApiError, saveDownload } from '../../../lib/api-client';
 import { formatDateTime, formatTime, karachiDayKey } from '../../../lib/format';
@@ -11,12 +11,14 @@ import { formatMoney } from '../money';
 import { orderHandle, PendingApprovalBadge } from '../order/shared';
 import { planOptions } from '../riders/RiderAreaDialog';
 import { localDayRange, MAX_RANGE_MS, rangeErrors, rangeQuery, todayRange, type LocalRange } from '../time-range';
-import type { BusinessDay, DeliveryArea, DeliveryCounts, DeliveryListRow, DeliveryStep, KitchenStep, PosOrderRow, RiderRow } from '../types';
+import type { BusinessDay, DeliveryArea, DeliveryCounts, DeliveryListRow, DeliveryStep, KitchenStep, PaymentMethod, PosOrderRow, RiderRow } from '../types';
+import { BulkPaymentDialog } from './BulkPaymentDialog';
+import type { BulkItem, PayWay } from './bulk-payment';
 import { ColumnChooser, usePersistedColumns, type ChoosableColumn } from './ColumnChooser';
 import { Clock, Minutes, timesOf } from './delivery-times';
 import { useMarkDelivered } from './delivered';
 import { OrderListPrint } from './OrderListPrint';
-import { billPrintAllowed, editable, receivable, riderAssignable, useOrderPrints, useRiderSlipPrint } from './order-actions';
+import { billPrintAllowed, billPrintNode, editable, PrintPages, receivable, riderAssignable, riderSlipNode, useOrderPrints, useRiderSlipPrint } from './order-actions';
 import { useOrderList } from './use-order-list';
 
 /**
@@ -76,6 +78,10 @@ const DELIVERY: Record<DeliveryStep, { label: string; tone: string }> = {
 const PILL = 'inline-flex items-center whitespace-nowrap rounded-full border font-bold';
 const KITCHEN_ORDER = Object.keys(KITCHEN) as KitchenStep[];
 const DELIVERY_ORDER = Object.keys(DELIVERY) as DeliveryStep[];
+
+/** A rider receipt takes at most 50 orders. */
+const BULK_MAX = 50;
+type Bulk = { kind: 'DELIVER' } | { kind: 'PAY'; items: BulkItem[]; skipped: number; print: boolean };
 
 const DATE_KINDS = [
   { value: 'ORDER', label: 'Order date' },
@@ -150,6 +156,9 @@ export function DeliveryOrders({
   onHandOver,
   canMarkDelivered,
   canPay,
+  methods,
+  hasShift,
+  onPaid,
   onPay,
   onReceive,
   onView,
@@ -173,6 +182,10 @@ export function DeliveryOrders({
   canMarkDelivered: boolean;
   /** `pos.payment.take` and an open shift: the payment of an order not with a rider. */
   canPay: boolean;
+  /** The branch's payment methods and the caller's open shift, for the bulk payment. */
+  methods: readonly PaymentMethod[];
+  hasShift: boolean;
+  onPaid: (orders: readonly PosOrderRow[], rider: RiderRow | null) => void;
   onPay: (row: PosOrderRow) => void;
   /** `pos.rider.receive`: the payment (or, paid before, the return) of an order out with a rider (the receive dialog, only this bill ticked). */
   onReceive?: ((rider: { id: string; name: string }, orderId: string) => void) | undefined;
@@ -195,6 +208,9 @@ export function DeliveryOrders({
   const [downloading, setDownloading] = useState(false);
   const [printing, setPrinting] = useState<{ id: number; at: string } | null>(null);
   const [planning, setPlanning] = useState<string | null>(null);
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
+  const [bulk, setBulk] = useState<Bulk | null>(null);
+  const [bulkPrinting, setBulkPrinting] = useState(false);
   const prints = useOrderPrints(print);
   const printRiderSlip = useRiderSlipPrint(print, receiptText);
 
@@ -416,18 +432,18 @@ export function DeliveryOrders({
     }
   }
 
+  /** How the row's money is taken: from its rider (the receive dialog's request), as a bill payment, or not at all. */
+  function payWay(row: DeliveryListRow): PayWay | null {
+    if (row.payment_state === 'WITH_RIDER') return onReceive && row.rider_id && row.handover_id && !row.pending_approval ? 'RIDER' : null;
+    return receivable(row, canPay) ? 'BILL' : null;
+  }
+
   function rowButtons(row: DeliveryListRow): ReactNode {
     const handle = orderHandle(row);
     const rider = row.rider_id;
     const slip = row.slip_id;
-    const withRider = row.payment_state === 'WITH_RIDER' && rider !== null;
-    const pay = withRider
-      ? onReceive && !row.pending_approval
-        ? () => onReceive({ id: rider, name: row.rider_name ?? 'Rider' }, row.id)
-        : null
-      : receivable(row, canPay)
-        ? () => onPay(row)
-        : null;
+    const way = payWay(row);
+    const pay = way === 'RIDER' && onReceive && rider ? () => onReceive({ id: rider, name: row.rider_name ?? 'Rider' }, row.id) : way === 'BILL' ? () => onPay(row) : null;
     return (
       <span className="inline-flex items-center gap-1">
         <RowButton label={`Cancel order: ${handle}`} tone="bg-danger-50 text-danger-700" onClick={canCancel && editable(row) ? () => onView(row) : null}>
@@ -443,7 +459,7 @@ export function DeliveryOrders({
           label={`Print bill: ${handle}`}
           tone="bg-[#3b5566] text-white"
           onClick={
-            withRider && slip
+            row.payment_state === 'WITH_RIDER' && slip
               ? () => void printRiderSlip(slip, `the rider slip of ${handle}`)
               : billPrintAllowed(row, canReprint) && prints.busy === null
                 ? () => void prints.printBill(row)
@@ -460,6 +476,45 @@ export function DeliveryOrders({
   }
 
   const state = list.state;
+  // Only ticked rows that are on the screen count: a row a filter hides is never paid, printed or marked.
+  const shownRows = state.status === 'live' ? state.rows : [];
+  const tickedRows = shownRows.filter(row => ticked.has(row.id));
+  const toDeliver = canMarkDelivered ? tickedRows.filter(row => row.handover_id && row.handover_status === 'OUT' && !row.delivered_at) : [];
+  const toPay = tickedRows.flatMap(row => {
+    const way = payWay(row);
+    return way ? [{ row, way }] : [];
+  });
+  const tooMany = toPay.length > BULK_MAX;
+  const allTicked = shownRows.length > 0 && tickedRows.length === shownRows.length;
+  const tickAll = () => setTicked(allTicked ? new Set() : new Set(shownRows.map(row => row.id)));
+
+  /** Bulk print: each ticked order's paper (its rider slip while out unpaid, one slip once), in one print job. */
+  async function bulkPrint() {
+    const papers = new Map<string, { label: string; make: () => Promise<ReactNode> }>();
+    for (const row of tickedRows) {
+      const slip = row.slip_id;
+      if (row.payment_state === 'WITH_RIDER') {
+        if (slip) papers.set(slip, { label: orderHandle(row), make: () => riderSlipNode(slip, receiptText) });
+      } else if (billPrintAllowed(row, canReprint)) papers.set(row.id, { label: orderHandle(row), make: () => billPrintNode(row) });
+    }
+    if (papers.size === 0) {
+      toast.error({ title: 'Nothing to print', detail: 'The ticked orders have no bill you may print.' });
+      return;
+    }
+    setBulkPrinting(true);
+    const pages: ReactNode[] = [];
+    const problems: string[] = [];
+    for (const paper of papers.values()) {
+      try {
+        pages.push(await paper.make());
+      } catch (error) {
+        problems.push(`${paper.label}: ${describePosError(error)}`);
+      }
+    }
+    setBulkPrinting(false);
+    if (pages.length > 0) print(<PrintPages pages={pages} />);
+    if (problems.length > 0) toast.error({ title: `${problems.length} not printed`, detail: problems.join(' · ') });
+  }
   let body;
   if (state.status === 'loading') body = <LoadingState label="Loading delivery orders…" rows={5} />;
   else if (state.status === 'error') body = <ErrorState title="Couldn't load the delivery orders" message={state.message} onRetry={list.retry} />;
@@ -470,6 +525,9 @@ export function DeliveryOrders({
         <table className="w-full border-collapse text-left text-[12px] tabular-nums text-ink" aria-label="Delivery orders">
           <thead className="bg-canvas-sunken text-[11.5px]">
             <tr>
+              <th scope="col" className="w-8 px-2 py-1.5 text-center">
+                <input type="checkbox" aria-label="Tick all orders shown" checked={allTicked} onChange={tickAll} className="h-4 w-4 accent-action" />
+              </th>
               <th scope="col" className="px-2 py-1.5 text-center font-extrabold">
                 Token
               </th>
@@ -489,6 +547,21 @@ export function DeliveryOrders({
               const tone = rowTone(row);
               return (
                 <tr key={row.id} data-testid={`delivery-row-${row.id}`} className={`border-l-4 ${tone}`} aria-busy={planning === row.id || undefined}>
+                  <td className="px-2 py-1.5 text-center">
+                    <input
+                      type="checkbox"
+                      aria-label={`Tick ${orderHandle(row)}`}
+                      checked={ticked.has(row.id)}
+                      onChange={() =>
+                        setTicked(current => {
+                          const next = new Set(current);
+                          if (!next.delete(row.id)) next.add(row.id);
+                          return next;
+                        })
+                      }
+                      className="h-4 w-4 accent-action"
+                    />
+                  </td>
                   <td className="px-2 py-1.5 text-center text-[15px] font-extrabold">{row.token_no ?? '—'}</td>
                   {visible.map(column => (
                     <td key={column.id} data-column={column.id} className={`whitespace-nowrap px-2 py-1.5 align-middle ${ALIGN[column.align ?? 'left']}`}>
@@ -606,6 +679,33 @@ export function DeliveryOrders({
             className="h-8 w-[230px] rounded-control border border-line-strong bg-canvas px-2.5 text-[12px] text-ink outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-100"
           />
         </div>
+        <div role="group" aria-label="Ticked orders" className="flex flex-wrap items-center gap-2">
+          <span className="text-[12.5px] font-bold text-ink" aria-live="polite">
+            {tickedRows.length === 0 ? 'Tick orders for:' : `${tickedRows.length} ticked`}
+          </span>
+          <Button size="xs" variant="secondary" disabled={tickedRows.length === 0} loading={bulkPrinting} onClick={() => void bulkPrint()}>
+            Bulk print
+          </Button>
+          {canMarkDelivered ? (
+            <Button size="xs" variant="secondary" disabled={toDeliver.length === 0 || deliver.busyId !== null} onClick={() => setBulk({ kind: 'DELIVER' })}>
+              Bulk deliver{toDeliver.length > 0 ? ` (${toDeliver.length})` : ''}
+            </Button>
+          ) : null}
+          {canPay || onReceive ? (
+            <>
+              <Button size="xs" disabled={toPay.length === 0 || tooMany} onClick={() => setBulk({ kind: 'PAY', items: toPay, skipped: tickedRows.length - toPay.length, print: false })}>
+                Bulk payment{toPay.length > 0 ? ` (${toPay.length})` : ''}
+              </Button>
+              <Button size="xs" disabled={toPay.length === 0 || tooMany} onClick={() => setBulk({ kind: 'PAY', items: toPay, skipped: tickedRows.length - toPay.length, print: true })}>
+                Bulk payment &amp; print
+              </Button>
+            </>
+          ) : null}
+          <Button size="xs" variant="secondary" disabled={shownRows.length === 0} onClick={tickAll}>
+            {allTicked ? 'Untick all' : 'Select all'}
+          </Button>
+          {tooMany ? <span className="text-[12px] text-warning-700">At most {BULK_MAX} bills in one bulk payment.</span> : null}
+        </div>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
           <Chips label="Kitchen" order={KITCHEN_ORDER} looks={KITCHEN} counts={counts} chosen={kitchen} onChoose={setKitchen} />
           <Chips label="Delivery" order={deliverySteps} looks={DELIVERY} counts={counts} chosen={step} onChoose={setStep} />
@@ -614,6 +714,50 @@ export function DeliveryOrders({
         {state.status === 'live' && state.nextCursor ? <LoadMore noun="orders" state={state.more} onLoadMore={list.loadMore} /> : null}
       </section>
       {prints.overlay}
+      {bulk?.kind === 'DELIVER' ? (
+        <Modal
+          open
+          size="small"
+          title={`Mark ${toDeliver.length} ${toDeliver.length === 1 ? 'order' : 'orders'} delivered?`}
+          onClose={() => setBulk(null)}
+          footer={({ requestClose }) => (
+            <>
+              <Button variant="secondary" onClick={requestClose}>
+                Cancel
+              </Button>
+              <Button
+                disabled={toDeliver.length === 0}
+                onClick={() => {
+                  setBulk(null);
+                  void deliver.markMany(toDeliver.map(row => ({ handoverId: row.handover_id!, label: orderHandle(row) })));
+                }}
+              >
+                Delivered
+              </Button>
+            </>
+          )}
+        >
+          <p className="text-[14px] text-ink">{toDeliver.map(row => orderHandle(row)).join(', ')}</p>
+          <p className="mt-1 text-[13px] text-ink-secondary">The delivered time is now. No money is taken here.</p>
+        </Modal>
+      ) : null}
+      {bulk?.kind === 'PAY' ? (
+        <BulkPaymentDialog
+          items={bulk.items}
+          skipped={bulk.skipped}
+          methods={methods}
+          printAfter={bulk.print}
+          print={print}
+          receiptText={receiptText}
+          hasShift={hasShift}
+          onPaid={(orders, rider) => {
+            onPaid(orders, rider);
+            setTicked(current => new Set([...current].filter(id => !orders.some(order => order.id === id))));
+            refresh();
+          }}
+          onClose={() => setBulk(null)}
+        />
+      ) : null}
       {printing && state.status === 'live' ? (
         <OrderListPrint
           key={printing.id}
