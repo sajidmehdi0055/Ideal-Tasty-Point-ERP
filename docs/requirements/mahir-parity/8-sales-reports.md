@@ -221,3 +221,22 @@ Made = the line was Ready or handed over when it was cancelled. "Khud" = the Man
 
 - **Q-1** The day of a cancellation: the day it was cancelled (recommended; as Mahir), or the day of the order? With the first, a cancellation made after its day was closed is seen here, marked; today no report shows it.
 - **Q-2** Is the design OK to start the code?
+
+# Slice 8.7 — Menu engineering
+
+Written 2026-12-30. Status: screen list and design (Design artifact "Phase 8.7: Menu engineering design", https://claude.ai/artifact/4kaV5aMp55cddDMg7Wqd8S; copy in `docs/design/mahir-8.7/`). **Not approved yet; no code before the owner's OK.** Source: the screen audit of 2026-12-20 ("popularity against profit, with graphs"). Mahir's screen itself was not looked at: the owner's laptop was not connected on 2026-12-30; look at it before the contract and add what is missing.
+
+| Mahir (audit) | Ours in 8.7 |
+|---|---|
+| Popularity against profit per item | "Menu engineering", view "Khulasa": four groups (sells and earns; sells, earns little; earns, sells little; both low), each with its items, sold, profit each, profit |
+| Graphs | With one category chosen: a chart of sold against profit each, with the two lines that divide the groups |
+| Item figures | View "Items ki list": sold, average price, recipe cost each and in %, profit each, sale, profit, share of the profit, group |
+
+Our figures (proposal): sold and sale as Item sale (8.3: business days, net of cancellations, before order discount, delivery and tax); recipe cost each at today's average rate as the Food cost report (6.5, PKQ-185), read through a contract of Inventory; profit each = average sale price less recipe cost. An item is compared with its own category: "sells" = at least 70 % of the category's average quantity per item, "earns" = at least the category's average profit each (weighted by quantity). An item and size without a complete recipe has no profit and stands apart. A deal's cost comes from its parts. Readers: who may see sales reports **and** food cost (`pos.report.view` with `item.cost.view`: Owner and Manager, as PKQ-182); no new permission.
+
+Reads another module's data: the Architect is required.
+
+## Owner questions for 8.7
+
+- **Q-1** Compare an item with its own category (recommended: a pizza against pizzas), or with the whole menu?
+- **Q-2** Is the design OK to start the code?

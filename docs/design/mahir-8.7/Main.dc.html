@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="ur-Latn">
+<head>
+<meta charset="utf-8">
+<title>1. Menu engineering: khulasa</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#3346d3}a:hover{color:#2a3bb8}
+button,select,input{font-family:inherit}
+.t{width:100%;border-collapse:separate;border-spacing:0;overflow:clip;font-size:14px;font-variant-numeric:tabular-nums}
+.t th,.t td{padding:9px 8px;text-align:right;border-bottom:1px solid #e6e9f0;font-weight:500;white-space:nowrap}
+.t th:first-child{text-align:left}
+.t thead th{font-size:12.5px;font-weight:700;color:#475569;background:#fafbfd}
+.t tfoot th,.t tfoot td{font-weight:800;background:#eef2ff;border-bottom:0}
+.c{background:#fff;border:1px solid #e6e9f0;border-radius:12px;padding:16px 18px;box-sizing:border-box;min-width:0}
+.c h2{margin:0 0 10px;font-size:16px;font-weight:800}
+.f{display:flex;flex-direction:column;gap:4px;font-size:12.5px;font-weight:600;color:#475569}
+.f select,.f input{height:44px;min-width:170px;box-sizing:border-box;border:1px solid #cfd5e0;border-radius:8px;background:#fff;padding:0 10px;font-size:14px;color:#0f172a}
+.b{height:44px;padding:0 14px;border:1px solid #cfd5e0;border-radius:8px;background:#fff;font-weight:700;font-size:14px;color:#0f172a}
+.g{display:inline-flex;align-items:center;height:44px;padding:0 18px;border:0;border-radius:8px;font-weight:700;font-size:14px;color:#475569;text-decoration:none;background:#f1f3f8}
+.w{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:12px 18px;border:1px solid #e6e9f0;border-radius:12px;background:#fff}
+.p{display:inline-block;padding:4px 10px;border-radius:999px;background:#fdecea;color:#912018;font-weight:700}
+.l td,.l th{text-align:left}.l td.n,.l th.n{text-align:right}
+.a{background:#4f46e5;background:#3346d3;color:#fff}
+.l td.r{white-space:normal;min-width:130px}
+.y{display:inline-block;padding:3px 9px;border-radius:999px;background:#fff4e0;color:#7a4a00;font-weight:700;font-size:12.5px}
+.k{display:inline-block;padding:3px 9px;border-radius:999px;background:#eef1f6;color:#334155;font-weight:700;font-size:12.5px}
+</style>
+</helmet>
+<div style="min-height:1220px;box-sizing:border-box;display:flex;flex-wrap:wrap;font-family:Manrope,system-ui,sans-serif;background:#f6f7fb;color:#0f172a;font-size:14px">
+<nav style="flex:1 0 210px;max-width:100%;background:#fff;border-right:1px solid #e6e9f0;padding:20px 12px;box-sizing:border-box;display:flex;flex-direction:column;gap:4px">
+<div style="font-weight:800;font-size:16px;padding:0 10px 14px">Ideal Tasty Point</div>
+<div style="font-size:12px;font-weight:700;color:#5f6b7e;padding:8px 10px 4px">Sale reports</div>
+<div style="padding:12px 10px;color:#475569;font-weight:600;text-decoration:none">Z-report</div>
+<div style="padding:12px 10px;color:#475569;font-weight:600;text-decoration:none">Sale report</div>
+<div style="padding:12px 10px;color:#475569;font-weight:600;text-decoration:none">Item sale</div>
+<div style="padding:12px 10px;color:#475569;font-weight:600;text-decoration:none">Hourly sales</div>
+<div style="padding:12px 10px;color:#475569;font-weight:600;text-decoration:none">Cancellations</div>
+<div style="padding:12px 10px;color:#475569;font-weight:600;text-decoration:none">Discounts</div>
+<a href="Main.dc.html" style="padding:12px 10px;border-radius:8px;background:#eef2ff;color:#3346d3;font-weight:700;text-decoration:none">Menu engineering</a>
+<div style="padding:12px 10px;color:#475569;font-weight:600;text-decoration:none">Day report</div>
+</nav>
+<main style="flex:999 1 560px;min-width:0;padding:22px 26px;box-sizing:border-box;display:flex;flex-direction:column;gap:16px">
+<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between">
+<div><h1 style="margin:0;font-size:24px;font-weight:800">Menu engineering</h1><div style="color:#475569;margin-top:4px">Tue 1 se Tue 29 Dec 2026 · 29 din · 19 items</div></div>
+<div style="display:flex;flex-wrap:wrap;gap:8px"><button class="b">Print / PDF</button><button class="b">CSV (Excel)</button></div>
+</div>
+<div style="display:flex;flex-wrap:wrap;gap:8px"><a href="Main.dc.html" class="g a" style=color:#fff>Khulasa</a><a href="Items.dc.html" class="g">Items ki list</a></div><div class="c" style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end"><label class="f">Muddat<select><option>Is mahine</option><option>Is hafte</option><option>Pichla mahina</option><option>Khud chunein</option></select></label><label class="f">Din se<input type="date" value="2026-12-01"></label><label class="f">Din tak<input type="date" value="2026-12-29"></label><label class="f">Category<select><option>Sab</option><option>Pizza</option><option>Burger</option><option>Shawarma</option><option>Biryani</option><option>Drinks</option></select></label><label class="f">Order type<select><option>Sab</option><option>Dine-in</option><option>Takeaway</option><option>Delivery</option><option>Car Service</option></select></label></div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px"><div class="c"><div style="color:#475569;font-weight:600">Sale</div><div style="font-size:26px;font-weight:800">Rs 4,407,650</div><div style="color:#475569;margin-top:2px">jin items ki recipe hai</div></div><div class="c"><div style="color:#475569;font-weight:600">Khane ki lagat</div><div style="font-size:26px;font-weight:800">Rs 2,569,800</div><div style="color:#475569;margin-top:2px">58.3% sale</div></div><div class="c"><div style="color:#475569;font-weight:600">Munafa</div><div style="font-size:26px;font-weight:800">Rs 1,837,850</div><div style="color:#475569;margin-top:2px">41.7% sale</div></div><div class="c"><div style="color:#475569;font-weight:600">Items</div><div style="font-size:26px;font-weight:800">17</div><div style="color:#475569;margin-top:2px">+ 2 baghair recipe</div></div></div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr));gap:16px;align-items:start"><section class="c"><div style="display:flex;flex-wrap:wrap;gap:4px 12px;justify-content:space-between;align-items:baseline"><h2 style="margin:0">Star</h2><span style="color:#475569;font-weight:600">5 items · munafa Rs 924,550 · 50.3%</span></div><p style="margin:4px 0 10px;color:#475569;line-height:1.5">Zyada bikta hai aur achha kamata hai. Aise hi rakhein.</p><div style="overflow-x:auto"><table class="t" style="min-width:420px"><thead><tr><th scope="col">Item</th><th scope="col">Bika</th><th scope="col">Bachat fi item</th><th scope="col">Munafa Rs</th></tr></thead><tbody><tr><th scope="row"><a href="Items.dc.html">Chicken Shawarma · Large</a></th><td>1,650</td><td>165</td><td><b>272,250</b></td></tr><tr><th scope="row"><a href="Items.dc.html">Zinger Burger</a></th><td>980</td><td>210</td><td><b>205,800</b></td></tr><tr><th scope="row"><a href="Items.dc.html">Chicken Tikka Pizza · Medium</a></th><td>340</td><td>460</td><td><b>156,400</b></td></tr><tr><th scope="row"><a href="Items.dc.html">Chicken Tikka Pizza · Large</a></th><td>210</td><td>730</td><td><b>153,300</b></td></tr><tr><th scope="row"><a href="Items.dc.html">Biryani · Full</a></th><td>760</td><td>180</td><td><b>136,800</b></td></tr></tbody></table></div></section><section class="c"><div style="display:flex;flex-wrap:wrap;gap:4px 12px;justify-content:space-between;align-items:baseline"><h2 style="margin:0">Bikta hai, munafa kam</h2><span style="color:#475569;font-weight:600">5 items · munafa Rs 612,100 · 33.3%</span></div><p style="margin:4px 0 10px;color:#475569;line-height:1.5">Zyada bikta hai lekin fi item kam bachta hai. Qeemat ya lagat dekhein.</p><div style="overflow-x:auto"><table class="t" style="min-width:420px"><thead><tr><th scope="col">Item</th><th scope="col">Bika</th><th scope="col">Bachat fi item</th><th scope="col">Munafa Rs</th></tr></thead><tbody><tr><th scope="row"><a href="Items.dc.html">Chicken Shawarma</a></th><td>2,100</td><td>110</td><td><b>231,000</b></td></tr><tr><th scope="row"><a href="Items.dc.html">Chicken Burger</a></th><td>1,240</td><td>95</td><td><b>117,800</b></td></tr><tr><th scope="row"><a href="Items.dc.html">Biryani · Half</a></th><td>1,180</td><td>95</td><td><b>112,100</b></td></tr><tr><th scope="row"><a href="Items.dc.html">Chicken Tikka Pizza · Small</a></th><td>420</td><td>260</td><td><b>109,200</b></td></tr><tr><th scope="row"><a href="Items.dc.html">Cold drink · 500 ml</a></th><td>1,500</td><td>28</td><td><b>42,000</b></td></tr></tbody></table></div></section><section class="c"><div style="display:flex;flex-wrap:wrap;gap:4px 12px;justify-content:space-between;align-items:baseline"><h2 style="margin:0">Munafa hai, bikta kam</h2><span style="color:#475569;font-weight:600">4 items · munafa Rs 172,800 · 9.4%</span></div><p style="margin:4px 0 10px;color:#475569;line-height:1.5">Achha bachta hai lekin kam bikta hai. Menu mein aage rakhein.</p><div style="overflow-x:auto"><table class="t" style="min-width:420px"><thead><tr><th scope="col">Item</th><th scope="col">Bika</th><th scope="col">Bachat fi item</th><th scope="col">Munafa Rs</th></tr></thead><tbody><tr><th scope="row"><a href="Items.dc.html">Fajita Pizza · Large</a></th><td>95</td><td>860</td><td><b>81,700</b></td></tr><tr><th scope="row"><a href="Items.dc.html">Beef Burger</a></th><td>160</td><td>290</td><td><b>46,400</b></td></tr><tr><th scope="row"><a href="Items.dc.html">Shawarma Platter</a></th><td>90</td><td>390</td><td><b>35,100</b></td></tr><tr><th scope="row"><a href="Items.dc.html">Cold drink · 1.5 L</a></th><td>240</td><td>40</td><td><b>9,600</b></td></tr></tbody></table></div></section><section class="c"><div style="display:flex;flex-wrap:wrap;gap:4px 12px;justify-content:space-between;align-items:baseline"><h2 style="margin:0">Dono kam</h2><span style="color:#475569;font-weight:600">3 items · munafa Rs 128,400 · 7.0%</span></div><p style="margin:4px 0 10px;color:#475569;line-height:1.5">Kam bikta hai aur kam bachta hai. Badlein ya menu se hatane ka sochein.</p><div style="overflow-x:auto"><table class="t" style="min-width:420px"><thead><tr><th scope="col">Item</th><th scope="col">Bika</th><th scope="col">Bachat fi item</th><th scope="col">Munafa Rs</th></tr></thead><tbody><tr><th scope="row"><a href="Items.dc.html">Fajita Pizza · Medium</a></th><td>150</td><td>450</td><td><b>67,500</b></td></tr><tr><th scope="row"><a href="Items.dc.html">Fajita Pizza · Small</a></th><td>120</td><td>280</td><td><b>33,600</b></td></tr><tr><th scope="row"><a href="Items.dc.html">Cheese Zinger</a></th><td>210</td><td>130</td><td><b>27,300</b></td></tr></tbody></table></div></section></div><div class="w"><span style="line-height:1.55"><span class="y">Recipe nahi</span>&nbsp; 2 items (sale Rs 155,500) ki recipe poori nahi likhi, is liye un ka munafa nahi nikal sakta aur woh kisi khane mein nahi. <a href="Items.dc.html">Dekhein</a></span></div><div class="c"><p style="margin:0;color:#475569;line-height:1.6">Har item ka muqabla apni category ke items se hota hai. "Zyada bikta hai" = category ki ausat bikri ke 70% ya us se zyada. "Achha munafa" = fi item bachat category ki ausat bachat ke barabar ya zyada. Bachat = bikri ki ausat qeemat − recipe ki lagat (aaj ka average rate). Poore bill ka discount, delivery charge aur tax is mein nahi.</p></div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1220}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>
