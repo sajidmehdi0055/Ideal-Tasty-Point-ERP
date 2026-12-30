@@ -23,8 +23,39 @@ export function statsFigures(stats: CustomerStats): { first: string; last: strin
 }
 
 /** The cart's stats row (the design's FIRST ORDER / LAST ORDER / NO OF ORDERS). Mahir 9.4: with the level and group, display only. */
-export function CustomerStatsRow({ customer }: { customer: Pick<CounterCustomer, 'stats' | 'level' | 'group_name'> }) {
+export function CustomerStatsRow({ customer, compact = false }: { customer: Pick<CounterCustomer, 'stats' | 'level' | 'group_name'>; compact?: boolean }) {
   const figures = statsFigures(customer.stats);
+  if (compact) {
+    // UI Counter 3: the cart's one-line form (same words and figures).
+    const cell = 'flex min-w-0 items-baseline gap-1.5';
+    const figure = 'text-[12.5px] font-semibold tracking-normal tabular-nums text-ink';
+    return (
+      <div
+        className="flex shrink-0 flex-wrap items-center gap-x-3.5 rounded-control bg-canvas-hover px-2.5 py-1 text-[11px] leading-4 font-bold tracking-[.03em] text-ink-secondary"
+        data-testid="customer-stats"
+      >
+        <span className={cell}>
+          FIRST ORDER <span className={figure}>{figures.first}</span>
+        </span>
+        <span className={cell}>
+          LAST ORDER <span className={figure}>{figures.last}</span>
+        </span>
+        <span className={cell}>
+          NO OF ORDERS <span className={figure}>{figures.count}</span>
+          {customer.level || customer.group_name ? (
+            <span className="flex min-w-0 items-center gap-1.5 text-[12px] font-semibold tracking-normal text-ink" data-testid="customer-labels">
+              <LevelBadge level={customer.level} />
+              {customer.group_name ? (
+                <span className="min-w-0 truncate" title={customer.group_name}>
+                  {customer.group_name}
+                </span>
+              ) : null}
+            </span>
+          ) : null}
+        </span>
+      </div>
+    );
+  }
   return (
     <div className="shrink-0 rounded-control bg-canvas-hover px-3 py-1.5" data-testid="customer-stats">
       <div className="grid grid-cols-3 text-[11.5px] leading-4 font-bold tracking-[.04em] text-ink-secondary">

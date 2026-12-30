@@ -218,6 +218,97 @@
     border-radius: var(--radius-control);
     padding-inline: 10px;
   }
+
+/*
+ * UI Counter 3 (owner OK 2026-12-30, PKQ-333): a cart field with its name inside the box, to save the label's line.
+ * The wrapper sets the short name in --pos-inline-label; the field's own <label> stays (its text is the accessible
+ * name) but shows the short name. The box is drawn by ::before, so an error line can sit under it.
+ */
+.pos-inline-field div:has(> label) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: 6px;
+  row-gap: 2px;
+}
+
+.pos-inline-field div:has(> label)::before {
+  content: '';
+  grid-column: 1 / -1;
+  grid-row: 1;
+  height: 40px;
+  border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-control);
+  background: var(--color-canvas);
+}
+
+.pos-inline-field--muted div:has(> label)::before {
+  background: var(--color-canvas-muted);
+}
+
+.pos-inline-field div:has(> label):has([aria-invalid='true'])::before {
+  border-color: var(--color-danger-600);
+}
+
+/* Focus: the box takes the ring the field itself had (a field in error keeps its red border and gets the ring). */
+.pos-inline-field div:has(> label):focus-within::before {
+  box-shadow: 0 0 0 2px var(--color-primary-100);
+}
+
+.pos-inline-field div:has(> label):focus-within:not(:has([aria-invalid='true']))::before {
+  border-color: var(--color-primary-500);
+}
+
+.pos-inline-field div > label {
+  grid-column: 1;
+  grid-row: 1;
+  z-index: 1;
+  padding-left: 10px;
+  font-size: 0;
+  white-space: nowrap;
+}
+
+.pos-inline-field div > label::before {
+  content: var(--pos-inline-label);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: var(--color-ink-muted);
+}
+
+.pos-inline-field div > label > span {
+  font-size: 11px;
+}
+
+.pos-inline-field div:has(> label) > input,
+.pos-inline-field div:has(> label) > div {
+  grid-column: 2;
+  grid-row: 1;
+  z-index: 1;
+  min-width: 0;
+}
+
+.pos-inline-field div:has(> label) > p {
+  grid-column: 1 / -1;
+}
+
+.pos-inline-field input,
+.pos-inline-field select {
+  /* Height and text size come from the field's own classes (CartPanel's INLINE_FIELD). */
+  width: 100%;
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  padding-left: 0 !important;
+  font-weight: 600;
+}
+
+.pos-inline-field input {
+  padding-right: 8px !important;
+}
+
+.pos-inline-field select {
+  padding-right: 28px !important;
 }
 
 @media (min-width: 768px) {
