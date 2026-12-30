@@ -267,7 +267,9 @@ describe('Order detail on the Counter (14.1, 14.6)', () => {
   });
 
   async function openDetail(order: PosOrder, role: 'CASHIER' | 'MANAGER', can: 'DIRECT' | 'REQUEST', routes = {}) {
-    const row = orderRow({ id: 'o9', order_number: 1043, token_no: 23, items_total: '2550.00', payment_state: order.payment_state, pending_approval: order.pending_approval, kitchen_status: order.kitchen_status });
+    const row = orderRow({ id: 'o9', order_number: 1043, token_no: 23, items_total: '2550.00', payment_state: order.payment_state, pending_approval: order.pending_approval,
+      // An order marked Done on another screen meanwhile is still on this board; its detail says Done.
+      kitchen_status: order.kitchen_status === 'DONE' ? 'IN_KITCHEN' : order.kitchen_status });
     const start = payStart({ board: { in_kitchen: [row], ready: [], truncated: false }, can: { discount: can, cancel: can, refund: can } });
     const stub = stubApi(payRoutes({ 'GET /api/pos/orders/o9': () => json(order), ...routes }, start));
     const user = userEvent.setup();
@@ -293,6 +295,30 @@ describe('Order detail on the Counter (14.1, 14.6)', () => {
     expect(await within(money).findByText('Unpaid bill printed 21:05 for Rs 2,550.')).toBeInTheDocument();
     await user.click(within(money).getByRole('button', { name: 'Cancel items' }));
     expect(within(dialogOf('cancel-dialog')).getByTestId('unpaid-print-banner')).toBeInTheDocument();
+  });
+
+  const NOT_KEPT = 'Nothing was kept as a spare: no business day was open. If the food is thrown away, write the wastage by hand.';
+  const SEEN = 'The kitchen sees it until it taps Seen.';
+  it.each([
+    ['the food came back and no spare was kept (no day open)', 'Yes — keep it as a spare', 0, NOT_KEPT, SEEN],
+    ['the food came back and is a spare', 'Yes — keep it as a spare', 2, SEEN, NOT_KEPT],
+    ['the food stayed with the customer', 'No — it stayed with the customer / rider', 0, SEEN, NOT_KEPT],
+  ] as const)('PKQ-356: a served order cancelled, %s: the message says what is true', async (_, choice, kept, shown, hidden) => {
+    const served = cancellationOf({
+      scope: 'ORDER', amount: '2550.00', kept_as_spare: kept,
+      lines: [{ ...cancellationOf().lines[0]!, stage: 'AFTER_DONE', needs_seen: false, spare_id: kept > 0 ? 'sp1' : null }],
+    });
+    const { user } = await openDetail(pos5Order({ kitchen_status: 'DONE' }), 'MANAGER', 'DIRECT', {
+      'POST /api/pos/orders/o9/cancellations': () => json({ cancellation: served, order: pos5Order({ kitchen_status: 'DONE', cancellations: [served] }) }, 201),
+    });
+    await user.click(within(screen.getByTestId('order-money')).getByRole('button', { name: 'Cancel order' }));
+    const dialog = dialogOf('cancel-dialog');
+    await user.click(within(dialog).getByRole('radio', { name: choice }));
+    await user.click(within(dialog).getByRole('button', { name: 'Customer changed mind' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel now' }));
+    expect(await screen.findByText('Order cancelled')).toBeInTheDocument();
+    expect(screen.getByText(shown)).toBeInTheDocument();
+    expect(screen.queryByText(hidden)).not.toBeInTheDocument();
   });
 
   it('a Cashier sees "Ask for discount"; a waiting request shows the panel with Withdraw and blocks Pay', async () => {

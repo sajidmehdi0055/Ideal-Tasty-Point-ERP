@@ -267,6 +267,34 @@ describe('two cancellations at once', () => {
   });
 });
 
+describe('the lock order: the day before the rider and the order (POS-5 2.4)', () => {
+  // Stopped at its first row lock, the cancellation must already have the day. Taken later (even right after the order) it
+  // deadlocks with an order create and a hand-over; the retry of the transaction hides that, so it is asserted here.
+  const takeaway = { scope: 'ORDER', expected_amount: '600' };
+  const direct = async (order: Json, body: Json) => () => cancel(order.id, body);
+  const approval = async (order: Json, body: Json) => {
+    const asked = (await cancel(order.id, body, 'Cashier')).json().approval_request.id as string;
+    return () => post('Manager', `/api/pos/approval-requests/${asked}/decision`, { decision: 'APPROVE' });
+  };
+  it.each([
+    ['direct', 'its rider', direct, 201], ['direct', 'its order', direct, 201],
+    ['by approval', 'its rider', approval, 200], ['by approval', 'its order', approval, 200],
+  ] as const)('a cancellation %s that waits for %s already holds the day', async (_, stop, prepare, status) => {
+    const withRider = stop === 'its rider';
+    const order = withRider ? await out() : await f.send('Cashier', f.takeaway([ITEM(m.mango.size, 2, '600.00')], '600.00'));
+    const request = await prepare(order, withRider ? wholeBody(false) : takeaway);
+    const held = await gate(`SELECT 1 FROM ${withRider ? 'pos_rider' : 'pos_order'} WHERE id = $1 FOR UPDATE`, [withRider ? order.rider : order.id]);
+    const asking = request();
+    const waits = await waiterOf(held.pid, asking);
+    // The lock of the day close, asked without waiting.
+    const day = await h.admin.query('SELECT 1 FROM pos_business_day WHERE id = $1 FOR NO KEY UPDATE NOWAIT', [dayId]).then(() => 'FREE', (error: { code?: string }) => error.code);
+    await held.open();
+    expect((await asking).statusCode).toBe(status);
+    expect(waits).not.toBeNull();
+    expect(day).toBe('55P03');
+  });
+});
+
 describe('AC-3: real parallel load with a close in the middle', () => {
   const ROUNDS = Number(process.env.CANCEL_CLOSE_ROUNDS ?? 6);
   const REFUSALS = new Set(['DAY_HAS_OPEN_ORDERS', 'DAY_HAS_RIDERS_OUT', 'DAY_HAS_PENDING_APPROVALS', 'DAY_HAS_UNPAID_ORDERS', 'DAY_HAS_OPEN_SHIFTS']);
