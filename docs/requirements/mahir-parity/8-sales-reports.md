@@ -196,3 +196,28 @@ Our times: order written, all departments Ready, handed to the customer or the r
 - **Q-1** The limit for a delivery, order written to the door: how many minutes count as on time? (Mahir shows 40 now.)
 - **Q-2** The limit for a kitchen ticket: how many minutes?
 - **Q-3** Is the design OK to start the code?
+
+# Slice 8.6 — Cancellations and discounts
+
+Written 2026-12-30. Status: screen list and design (Design artifact "Phase 8.6: Cancellations aur Discounts design", https://claude.ai/artifact/BGCLgWbQCA2ggMGrdbxB5q; copy in `docs/design/mahir-8.6/`). **Not approved yet; no code before the owner's OK.** Source: read-only look at Mahir on 2026-12-30 (Made Food Order, Cancelled Items, Deleted Drafts, Discount Report, Complimentary Orders).
+
+| Mahir | Ours in 8.6 |
+|---|---|
+| Cancelled orders, made food / un-made food (two menu entries of one report) | "Cancellations", view "Khulasa": one report, made / not made is a filter and a table |
+| Cards: orders with a cancel, items, value, made / un-made share, share of orders placed | The same figures; no comparison with the period before |
+| Cancelled items: time, token, order type, whole / item, food, quantity, amount, made or not, by whom, authorised by, reason, minutes after the order | View "Items ki list": the same columns; a mark for money refunded and for a cancel after the day's close |
+| Filters: dates, order type, whole / items, made or not, by, authorised by, source, reason words | Dates, order type, whole / items, made or not, by |
+| "Not recorded" (made or not) | Not needed: the kitchen state is always stored |
+| Customer, branch, unique id, source | Left out: no customer right for report readers; one branch; one source |
+| Deleted drafts: when, what, amount, saved by, deleted by, approved by, reason | View "Deleted drafts": counter, type, items, amount, held by, deleted by, how long held. No approval or reason is asked when a held order is deleted, so none is shown |
+| Discount report: total, orders, share of sales, per order; by kind, day, person, payment, order type, reason, orders | "Discounts": the same totals; by giver, approver, reason, order type, day; the list of orders |
+| Kinds: offers, vouchers, bank card, points, wallet ... | Only staff discounts exist here; the others come with 9.5 after the trial |
+| Complimentary orders | Filter "Sirf muft orders (100%)" |
+| Tax against trade discount switch | Left out: FBR and tax are Phase 11 |
+
+Made = the line was Ready or handed over when it was cancelled. "Khud" = the Manager or Owner did it himself; a Cashier always needs an approval (PKQ-10).
+
+## Owner questions for 8.6
+
+- **Q-1** The day of a cancellation: the day it was cancelled (recommended; as Mahir), or the day of the order? With the first, a cancellation made after its day was closed is seen here, marked; today no report shows it.
+- **Q-2** Is the design OK to start the code?
