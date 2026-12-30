@@ -118,3 +118,9 @@ No permission list changes. `docs/reference/DATABASE.md` is regenerated. **When 
 - AC-11 Screens against the three designs (screenshots, desktop and phone); the dialog filled in; the Counter's quick add, its requests and the CSV unchanged.
 
 Old tests that must pass: integration 1.2, 1.11 (both), 9.4, crm-1, crm-2, crm-3, permissions, pos-payments, db-reference and the four with migration lists; unit 1.2, 9.4, permissions, reference-docs; frontend PosCustomers, PosCustomerBook, PosReceipts, Crm1*, Crm2*, Crm3*, Mahir94*, Mahir111*, nav-items, AppShell, Sidebar. The full suites once at the end.
+
+## 8. Review record
+
+Independent combined QA + Security review (same provider as the builder) of `1ec0c5b1`, 2026-12-31: **PASS WITH NOTES**, no BLOCKER or MAJOR; the condition of the head holds, so one reviewer is enough. Run there: typecheck, lint and builds; backend unit 1856, chosen integration 21 files / 291, frontend (POS, app, permissions, lib) 93 files / 1427; rights, leak and input probes through the API; the screens in a browser against the three designs; the merge of main 20735f78 (`6fd261e3`) redone and compared. Fixed after it in `b058ee69`: a frontend test that failed on 13 and 14 March, a backend test date that does not exist on 2028-02-27, half a Unicode character in a day's name (500), an import's form. The fixes are re-checked before the push.
+
+Left as is: on the phone one card with dividers, "Muddat" not full width and the answer also under "Baat ho chuki"; the month names stand in three places of the frontend. **Not run: the full backend and frontend suites (the Master, at the merge); Node 24 (checked on 22).**
