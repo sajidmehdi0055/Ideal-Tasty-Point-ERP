@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createHarness, sleep, uniq } from './helpers/pos2-harness.js';
 import { ITEM, key, pos3, type Menu } from './helpers/pos3-fixtures.js';
-import { CSV_COLUMNS } from '../../src/pos/domain/report-csv.js';
+import { CURSOR, dayCloseRace } from './helpers/day-close-race.js';
 
 /**
  * Fix "a cancellation written while the business day closes" (docs/engineering/fix-cancel-at-day-close-contract.md; PKQ-356)
@@ -15,6 +15,7 @@ type Answer = Awaited<ReturnType<typeof h.call>>;
 
 const h = createHarness('canclose');
 const f = pos3(h);
+const { waiterOf, gate, deadlocks, ...race } = dayCloseRace(h);
 let m: Menu;
 let dayId: string;
 
@@ -50,12 +51,7 @@ async function confirmNow(): Promise<unknown> {
   expect([answer.statusCode, answer.json().error]).toEqual([409, 'DAY_HAS_RIDERS_OUT']);
   return answer.json().blockers.riders_out.confirm;
 }
-/** The day report and its CSV, without the clock of the answer itself. */
-async function answers(id = dayId): Promise<{ report: Json; csv: string }> {
-  const texts: string[] = [];
-  for (const section of Object.keys(CSV_COLUMNS)) texts.push((await h.ok('Manager', 'GET', `/api/pos/reports/day.csv?day_id=${id}&section=${section}`)).body);
-  return { report: { ...await get(`/api/pos/reports/day?day_id=${id}`), server_time: null }, csv: texts.join('\n') };
-}
+const answers = (id = dayId) => race.answers(id);
 /** created_at of the order's cancellation against closed_at of the day, by PostgreSQL to the microsecond. */
 async function moment(orderId: string): Promise<string> {
   return (await h.admin.query(
@@ -63,29 +59,6 @@ async function moment(orderId: string): Promise<string> {
      FROM pos_cancellation c, pos_business_day d WHERE c.order_id = $1 AND d.id = $2 ORDER BY c.created_at DESC LIMIT 1`, [orderId, dayId])).rows[0].moment;
 }
 const cancelledIn = (x: { report: Json }, order: Json) => (x.report.actions.cancellations as Json[]).some(c => c.order_number === order.order_number);
-
-/** The backend that waits for `pid`, or null when `until` settles first. */
-async function waiterOf(pid: number, until: Promise<unknown> = new Promise(() => undefined)): Promise<number | null> {
-  let settled = false;
-  void until.then(() => { settled = true; }, () => { settled = true; });
-  for (let i = 0; i < 4000 && !settled; i += 1) {
-    const found = (await h.admin.query('SELECT pid FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid)) ORDER BY pid LIMIT 1', [pid])).rows[0];
-    if (found) return found.pid as number;
-    await sleep(3);
-  }
-  if (!settled) throw new Error(`nobody waits for ${pid}`);
-  return null;
-}
-/** A lock of the schema owner: the request that needs it stops there. */
-async function gate(sql: string, params: unknown[] = []) {
-  const client = await h.admin.connect();
-  await client.query('BEGIN');
-  await client.query(sql, params);
-  const pid = (await client.query('SELECT pg_backend_pid() AS pid')).rows[0].pid as number;
-  return { pid, open: async () => { await client.query('COMMIT'); client.release(); } };
-}
-/** The live cursor: a cancellation draws it last, after every row it writes (created_at stamped, nothing committed). */
-const CURSOR = `SELECT 1 FROM data_change_cursor WHERE branch_id = 'branch-main' FOR UPDATE`;
 
 /** The request held just before its commit; the day closed meanwhile. `first`: what the close did while it was held. */
 async function heldAcrossClose(request: () => Promise<Answer>, confirm?: unknown) {
@@ -99,17 +72,6 @@ async function heldAcrossClose(request: () => Promise<Answer>, confirm?: unknown
   const [asked, { answer, atClose }] = await Promise.all([asking, closing]);
   return { first, asked, closed: answer, atClose, after: await answers() };
 }
-
-/** Every deadlock PostgreSQL reports to the runtime role: withRetriedTransaction would hide it by running the work again. */
-let deadlocks = 0;
-h.runtime.on('connect', client => {
-  const query = client.query.bind(client) as (...args: unknown[]) => unknown;
-  (client as unknown as { query: typeof query }).query = (...args) => {
-    const result = query(...args);
-    if (result instanceof Promise) result.catch((error: { code?: string }) => { if (error.code === '40P01') deadlocks += 1; });
-    return result;
-  };
-});
 
 beforeAll(async () => {
   await h.setUp();
@@ -303,7 +265,7 @@ describe('AC-3: real parallel load with a close in the middle', () => {
 
   it('cancellations (direct, approved, with a refund), payments, sends and hand-overs: no deadlock, no failure, no wrong day', async () => {
     const seen = { crossing: 0, before: 0, after: 0, refusedCloses: 0 };
-    deadlocks = 0;
+    deadlocks.count = 0;
     for (let round = 0; round < ROUNDS; round += 1) {
       const failures: string[] = [];
       const must = async (what: string, status: number, asking: Promise<Answer>) => {
@@ -400,8 +362,8 @@ describe('AC-3: real parallel load with a close in the middle', () => {
       seen.after += split.after;
       dayId = (await get('/api/pos/start')).day.id;
     }
-    console.info('AC-3', { rounds: ROUNDS, deadlocks, ...seen });
-    expect(deadlocks).toBe(0);
+    console.info('AC-3', { rounds: ROUNDS, deadlocks: deadlocks.count, ...seen });
+    expect(deadlocks.count).toBe(0);
     expect(seen.before + seen.after).toBe(ROUNDS * 12);
     expect(seen.crossing).toBeGreaterThan(0);
   }, 600_000);

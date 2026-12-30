@@ -198,7 +198,7 @@ export class AddonStore {
       const group = (await loadGroup(client, auth.branchId, id))!;
       await appendMenuAudit(client, auth, { entityType: 'ADDON_GROUP', entityId: id, action: 'CREATE', menuVersion, before: null, after: group });
       return group;
-    });
+    }, { prices: true });
   }
 
   async update(id: string, patch: AddonGroupPatch, auth: AuthContext): Promise<Versioned<AddonGroupRow>> {
@@ -287,7 +287,7 @@ export class AddonStore {
       await appendMenuAudit(client, auth, { entityType: 'ADDON', entityId: addonId!, action: 'CREATE', menuVersion, before: null,
         after: { ...loaded.addons.find(addon => addon.id === addonId), addon_group_id: groupId } });
       return loaded;
-    });
+    }, { prices: true });
   }
 
   async updateAddon(groupId: string, addonId: string, patch: AddonPatch, auth: AuthContext): Promise<Versioned<AddonGroupRow>> {
