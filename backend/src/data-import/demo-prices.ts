@@ -11,8 +11,8 @@ export interface DemoPrice { item_name: string; base_uom: string; price: string;
 
 /**
  * Guessed default prices for the demo stock items (owner 2026-12-30, PKQ-326: test copy only), so that stock value,
- * food cost and variance show money. Through the item service as the named Owner: checked, audited, and the average
- * cost of a real receipt still wins over them. An item that already has a price keeps it. All or nothing before the
+ * food cost and variance show money. Through the item service as the named Owner: checked, audited. A receipt
+ * starts the average cost, which is then used instead (the guess stays in it for the stock that was already there). An item that already has a price keeps it. All or nothing before the
  * first write: a missing item or another unit stops it.
  */
 export async function loadDemoPrices(options: { pool: Pool; ownerUsername: string; dataDir: string; log?: (line: string) => void }): Promise<DemoPrice[]> {
@@ -22,10 +22,13 @@ export async function loadDemoPrices(options: { pool: Pool; ownerUsername: strin
   const rows = readCsvTable(decodeUtf8(await readFile(join(options.dataDir, 'prices.csv'))), [
     { name: 'item_name', required: true }, { name: 'base_uom', required: true }, { name: 'price', required: true },
   ]).rows;
-  const stored = new Map((await options.pool.query<{ id: string; item_name: string; unit: string; default_price: string | null }>(
+  const found = (await options.pool.query<{ id: string; item_name: string; unit: string; default_price: string | null }>(
     `SELECT i.id, i.item_name, u.name AS unit, i.default_price::text AS default_price
      FROM item_master i JOIN uom_master u ON u.id = i.base_uom_id WHERE i.branch_id = $1`, [auth.branchId],
-  )).rows.map(item => [exactKey(item.item_name), item]));
+  )).rows;
+  const stored = new Map(found.map(item => [exactKey(item.item_name), item]));
+  const twice = rows.map(({ values }) => values.item_name!).filter(name => found.filter(item => exactKey(item.item_name) === exactKey(name)).length > 1);
+  if (twice.length > 0) throw new DemoLoadRefused(`Refused: more than one item is called ${twice.join(', ')}. Nothing was changed.`);
   const plan = rows.map(({ values }) => ({ price: values.price!, name: values.item_name!, unit: values.base_uom!, item: stored.get(exactKey(values.item_name!)) }));
   const wrong = plan.filter(row => !row.item || exactKey(row.item.unit) !== exactKey(row.unit));
   if (wrong.length > 0) {

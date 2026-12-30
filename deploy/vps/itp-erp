@@ -409,7 +409,7 @@ cmd_demo() {
   local rel; rel="$(readlink -f "$BASE/current")"
   as_db_owner "$rel" "$DATABASE" npm run --silent demo:load -- --owner "$1"
   export DEMO_STAFF_PASSWORD="$pw"; as_db_owner "$rel" "$DATABASE" npm run --silent demo:staff -- --owner "$1"
-  as_db_owner "$rel" "$DATABASE" npm run --silent demo:prices -- --owner "$1"
+  cmd_demo_prices "$1"
 }
 cmd_demo_prices() {
   ! is_copy || die "this server is a copy of the restaurant; it takes no data of its own"

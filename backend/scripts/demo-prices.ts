@@ -3,8 +3,8 @@
  *
  * Sets the guessed default prices of backend/demo-data/prices.csv on the demo
  * items without a price, through the item service, as the named active Owner.
- * Refuses unless the database name ends in _demo or _test, so it can never
- * touch erp_local or a database with real data.
+ * Refuses unless the database name ends in _demo or _test, so never
+ * erp_local. Never name a database with real data like that.
  */
 import 'dotenv/config';
 import { fileURLToPath } from 'node:url';

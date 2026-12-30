@@ -115,7 +115,7 @@ What it cannot show: a public certificate, the provider's network and firewall, 
 
 ## Guessed prices (test server only)
 
-`itp-erp demo-prices <owner username>` (PKQ-326) makes a backup and then sets the prices of `backend/demo-data/prices.csv` as "default price" on the dummy stock items that have none. `itp-erp demo` includes it. The change goes through the item service as that Owner, so it is checked and audited; a price that is already there stays, and the average cost of a real receipt is used before it. It refuses a database not named `..._demo` / `..._test`, and a live copy.
+`itp-erp demo-prices <owner username>` (PKQ-326) makes a backup and then sets the prices of `backend/demo-data/prices.csv` as "default price" on the dummy stock items that have none. `itp-erp demo` includes it. The change goes through the item service as that Owner, so it is checked and audited; a price that is already there stays, and after a receipt the average cost is used instead (the guess stays in that average for the stock that was already there). It refuses a database not named `..._demo` / `..._test`, and a live copy.
 
 ## Test login buttons (test server only)
 

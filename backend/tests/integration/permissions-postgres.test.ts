@@ -113,7 +113,9 @@ describe('Identity 1B: permission matrix (real PostgreSQL)', () => {
       expect((await app.inject({ method: 'PATCH', url, headers: keeper.headers, payload: change })).statusCode).toBe(403);
     }
     // Nor a price or a kitchen approval while creating: those are not his.
-    expect((await app.inject({ method: 'POST', url: '/api/inventory/items', headers: keeper.headers, payload: { ...body, item_name: 'Keeper priced', default_price: '5' } })).statusCode).toBe(403);
+    for (const extra of [{ default_price: '5' }, { needs_kitchen_approval: true }]) {
+      expect((await app.inject({ method: 'POST', url: '/api/inventory/items', headers: keeper.headers, payload: { ...body, item_name: 'Keeper more', ...extra } })).statusCode).toBe(403);
+    }
     expect((await admin.query('SELECT * FROM item_master')).rows).toEqual(before);
     expect((await admin.query(`SELECT actor_id, actor_role FROM inventory_audit WHERE item_id = $1`, [created.json().id])).rows).toEqual([{ actor_id: keeper.id, actor_role: 'STORE_KEEPER' }]);
   });

@@ -53,6 +53,13 @@ describe('npm run demo:prices (real PostgreSQL)', () => {
     await demo.query(`UPDATE item_master SET base_uom_id = $1 WHERE item_name = 'Garbage Bags'`, [old]);
   });
 
+  it('stops when two items have one name', async () => {
+    await demo.query(`INSERT INTO item_master SELECT (jsonb_populate_record(i, jsonb_build_object('id', gen_random_uuid(), 'item_code', 'ITM-999999'))).* FROM item_master i WHERE item_name = 'Salt'`);
+    await expect(load()).rejects.toThrow('more than one item is called Salt');
+    expect(await priced()).toBe(0);
+    await demo.query(`DELETE FROM item_master WHERE item_code = 'ITM-999999'`);
+  });
+
   it('prices every demo item once, keeps a price that is there, audits it, and gives the opening stock a value', async () => {
     await demo.query(`UPDATE item_master SET default_price = 999 WHERE item_name = 'Sugar'`);
     const first = await load();
