@@ -165,7 +165,7 @@ describe('after the close, tax inside the price, two shifts, a new counter (3; 1
     await f.openShift('Cashier', m.counter2, '2000');
     // C1 and example B: 1,160 with 16 % inside.
     await f.paid('Cashier', f.takeaway([ITEM(size.inside, 1, '1160.00')], '1160.00', m.counter2), f.payment('1160.00', [f.cash('1160.00')]));
-    // C4: yesterday's order comes back whole; C5: the change comes back; C6: change of another slip is lost.
+    // C4: yesterday's order comes back whole; C5: the change comes back.
     await post('Manager', `/api/pos/orders/${handovers.outOrder}/cancellations`, { scope: 'ORDER', reason: 'Nahi liya', expected_amount: '1500', food_came_back: true });
     await post('Manager', `/api/pos/riders/${rider}/receipts`, { handovers: [], change_slip_ids: [slipA], expected_total: '500.00' });
     // C13: part of yesterday's bill, by its own wallet, on credit and in cash.
@@ -176,11 +176,11 @@ describe('after the close, tax inside the price, two shifts, a new counter (3; 1
     const old = await f.customer();
     await post('Manager', `/api/pos/customers/${old.id}/opening-balance`, { amount: '650', note: 'Purana khata' });
     await post('Manager', `/api/pos/customers/${debtor}/collections`, { method_id: methods.bank, amount: '2000' });
-    // C2 and C6 on one day: an order out whose rider never came back; one stays out over the close.
+    // C2 and C6 on one day: an order out whose rider never came back, with his change; one stays out over the close.
     const [lost, stays] = [await delivery('Manager', size.inside, 1, 1160, areas.hundred), await delivery('Manager', size.nine, 1, 900, areas.free)];
-    await giveRider('Manager', [lost, stays], '300');
+    const lostSlip = (await giveRider('Manager', [lost, stays], '300')).id as string;
     handovers.stays = handovers[stays.id]!;
-    await post('Manager', `/api/pos/riders/${rider}/writeoffs`, { handover_ids: [handovers[lost.id]], change_slip_ids: [], reason: 'Gaya', expected_total: '1260', before_due_confirmed: true });
+    await post('Manager', `/api/pos/riders/${rider}/writeoffs`, { handover_ids: [handovers[lost.id]], change_slip_ids: [lostSlip], reason: 'Gaya', expected_total: '1560', before_due_confirmed: true });
     // C8 without a link; C10 in.
     const chai = await entry('Cashier', { kind: 'CASH_OUT', amount: '90', reason: 'Ghalat', expense_head_id: heads.chai });
     await entry('Cashier', { kind: 'CASH_IN', amount: '90', reason: 'Wapas', corrects_entry_id: chai.entries[0].id });
@@ -200,7 +200,7 @@ describe('after the close, tax inside the price, two shifts, a new counter (3; 1
     expect(of('C2')).toEqual([['1140', 2160, 0], ['2110', 0, slips.tax], ['4010', 0, Number((2060 - slips.tax).toFixed(2))], ['4020', 0, 100]]);
     expect(of('C4')).toEqual([['2110', 80, 0], ['4010', 1500, 0], ['4020', 100, 0], ['1140', 0, 1680]]);
     expect(of('C5')).toEqual([['1010', 500, 0], ['1140', 300, 0], ['1010', 0, 300], ['1140', 0, 500]]);
-    expect(of('C6')).toEqual([['1220', 1260, 0], ['1140', 0, 1260]]);
+    expect(of('C6')).toEqual([['1220', 1560, 0], ['1140', 0, 1560]]);
     expect(of('C8')).toEqual([['1910', 60, 0], ['1010', 0, 60]]);
     expect(lines.find(x => x.rule === 'C8' && x.code === '1910')!.remark).toBe('Chai pani: Mehman');
     expect(of('C10')).toEqual([['1010', 500, 0], ['1910', 0, 500]]);
