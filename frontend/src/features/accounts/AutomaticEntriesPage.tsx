@@ -19,7 +19,7 @@ const DAY_CLOSE = 'Din band hone par';
 const BY_HAND = 'Abhi hath se';
 type Row = readonly [what: string, up: string, from: string, when?: string];
 
-/** The words of picture AutoEntries with the rows of contract 9 added (rules C3, C4, C7, C12 and Cash in). */
+/** The words of picture AutoEntries with the rows of contract 9 added (rules C3, C4, C7, C12 and Cash in) and rule C5, both ways. */
 const COUNTER_ROWS: readonly Row[] = [
   ['Bill ki payment', 'Galla / Bank ya wallet / Card / Udhaar', 'Khane ki sale, Delivery charge', DAY_CLOSE],
   ['Discount', 'Discount', 'Bill ki raqam se kam', DAY_CLOSE],
@@ -31,6 +31,8 @@ const COUNTER_ROWS: readonly Row[] = [
   ['Cash out jis ki sirf wajah likhi ho', 'Cash, sort karna baqi', 'Counter ka galla', DAY_CLOSE],
   ['Cash in jis ki sirf wajah likhi ho', 'Counter ka galla', 'Cash, sort karna baqi', DAY_CLOSE],
   ['Rider order le kar gaya, paisa baqi', 'Rider ke paas cash', 'Khane ki sale, Delivery charge', DAY_CLOSE],
+  ['Rider ko change (khulla) diya', 'Rider ke paas cash', 'Counter ka galla', DAY_CLOSE],
+  ['Rider ne change wapas diya', 'Counter ka galla', 'Rider ke paas cash', DAY_CLOSE],
   ['Rider ne pichle din ke order ka paisa diya', 'Galla / Bank ya wallet / Card / Udhaar', 'Rider ke paas cash', DAY_CLOSE],
   ['Rider ke paas gaya order agle din cancel hua', 'Khane ki sale aur Delivery charge se kam', 'Rider ke paas cash', 'Cancel ke baad jo din band ho'],
   ['Shift ka float pichli ginti se alag ho', 'Counter ka galla', 'Cash, sort karna baqi', DAY_CLOSE],

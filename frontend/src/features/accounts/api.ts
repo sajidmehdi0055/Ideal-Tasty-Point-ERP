@@ -170,6 +170,11 @@ export function getChecks(month: string): Promise<Checks> {
   return apiClient.get<Checks>(`${path('checks')}${queryString({ month })}`);
 }
 
+/** The days of the month with their differences, without names. */
+export function downloadChecksCsv(month: string): Download {
+  return downloadCsv(`${path('checks')}/export.csv${queryString({ month })}`, `checks-${month}.csv`);
+}
+
 /** "Abhi chalayein": what the worker does each minute (`accounts.chart.manage`). */
 export function runPosting(key: string): Promise<PostingRun> {
   return post<PostingRun>(path('posting', 'run'), {}, key);

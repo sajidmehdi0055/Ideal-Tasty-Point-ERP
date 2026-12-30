@@ -9,7 +9,7 @@ import { newIdempotencyKey } from '../../lib/idempotency';
 import { useAnswer, useRefetchOnFocus } from '../purchasing/supplier-ledger/hooks';
 import { amountText } from '../purchasing/supplier-ledger/messages';
 import { ExportButtons } from '../purchasing/supplier-ledger/parts';
-import { getChecks, runPosting } from './api';
+import { downloadChecksCsv, getChecks, runPosting } from './api';
 import { cellOf, cellText, CHECK_COLUMNS, dayName, differencePlaces, differs, headline, isLate, METHOD_LABELS, unwritten, type CheckColumn, type Place } from './checks';
 import { ACCOUNTS_PATHS, balanceText, dayReportPath, describeAccountsError, figure, monthName, PENDING_LABELS } from './messages';
 import { Block, Footnote, Notice, NotSetUp } from './parts';
@@ -113,7 +113,7 @@ function ChecksView() {
       <PageIntro
         title="Checks"
         description="Accounting ka hisaab counter ki asal report se milta hai ya nahi."
-        actions={<ExportButtons describe={describeAccountsError} print={checks && top ? printOf(checks, days, top.text) : null} />}
+        actions={<ExportButtons describe={describeAccountsError} download={() => downloadChecksCsv(month)} print={checks && top ? printOf(checks, days, top.text) : null} />}
       />
       <form aria-label="Filter" onSubmit={event => event.preventDefault()} className="max-w-[220px]">
         <Input

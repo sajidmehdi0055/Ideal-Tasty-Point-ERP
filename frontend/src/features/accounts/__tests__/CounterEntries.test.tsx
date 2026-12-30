@@ -60,7 +60,7 @@ describe('Automatic entries', () => {
     const counter = screen.getByRole('table', { name: 'Counter' });
     for (const name of [
       'Bill ki payment', 'Cash in jis ki sirf wajah likhi ho', 'Rider ne pichle din ke order ka paisa diya', 'Rider ke paas gaya order agle din cancel hua', 'Rider ne apne zimme ka paisa diya',
-      'Customer ka purana baqaya baad mein likha',
+      'Customer ka purana baqaya baad mein likha', 'Rider ko change (khulla) diya', 'Rider ne change wapas diya',
     ]) expect(within(counter).getByRole('rowheader', { name })).toBeInTheDocument();
     const store = screen.getByRole('table', { name: 'Kharid aur stock' });
     expect(within(store).getAllByText('Abhi hath se')).toHaveLength(within(store).getAllByRole('rowheader').length);
@@ -380,7 +380,15 @@ describe('Checks', () => {
     expect(within(pending).getByRole('row', { name: /^07 Jan/ })).toHaveTextContent('Ab tak likh jana chahiye tha');
     expect(within(pending).getByRole('row', { name: /^08 Jan/ })).toHaveTextContent('Abhi khula haiDin band hoga to khud likha jayega');
     expect(screen.getByRole('table', { name: 'Poore hisaab ki jaanch' })).toHaveTextContent('To sort ki list aur us ke khateBarabarHar entry ke dono taraf ka totalBarabar');
-    expect(screen.queryByRole('button', { name: 'CSV (Excel)' })).not.toBeInTheDocument();
+  });
+
+  it('CSV of the month on screen, and why it could not be made', async () => {
+    vi.mocked(api.downloadChecksCsv).mockRejectedValue(refuse(409, 'NOT_SET_UP'));
+    open('/accounts/checks', 'ACCOUNTANT');
+    fireEvent.change(await screen.findByLabelText('Mahina'), { target: { value: '2027-01' } });
+    await userEvent.click(screen.getByRole('button', { name: 'CSV (Excel)' }));
+    expect(api.downloadChecksCsv).toHaveBeenCalledWith('2027-01');
+    expect(await screen.findByText('CSV nahi ban saki')).toBeInTheDocument();
   });
 
   it('the Owner runs the missing days; a copy of the server refuses', async () => {
