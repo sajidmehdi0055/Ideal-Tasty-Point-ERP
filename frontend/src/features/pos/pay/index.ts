@@ -6,6 +6,7 @@
  */
 export { ShiftsPage } from './ShiftsPage';
 export { CustomerPage } from './CustomerPage';
+export { CustomerListsPage } from './CustomerListsPage';
 export { CustomersPage } from './CustomersPage';
 export { CreditApprovalsPage } from './CreditApprovalsPage';
 export { BillingSetupPage } from './BillingSetupPage';

@@ -10,6 +10,7 @@ import type {
 } from '../domain/pay-types.js';
 import type { ApprovalRequest, ApprovalRequestRef } from '../domain/approval-types.js';
 import { customerOrdersSchema, customerPeriodSchema, type CustomerOrderRow, type CustomerPageSummary } from '../domain/customer-page.js';
+import { customerListLimitsPatchSchema, type CustomerListLimits, type CustomerListsOverview } from '../domain/customer-lists.js';
 import { customersCsv } from '../domain/customer-csv.js';
 import { customerGroupSchema, levelCreateSchema, levelPatchSchema, levelsQuerySchema } from '../domain/customer-label-schemas.js';
 import { approverNotNeeded, checkCounterApprover, type CounterApproval } from './approver-port.js';
@@ -35,7 +36,8 @@ export class CustomerService {
   list(context: unknown, query: unknown): Promise<Page<CustomerListRow>> {
     const auth = requirePermission(context, 'customer.view');
     const input = customersQuerySchema.parse(query ?? {});
-    if (input.sort === 'spend') requirePermission(auth, SPEND_VIEW);
+    if (input.sort === 'spend' || input.sort === 'list_spend') requirePermission(auth, SPEND_VIEW);
+    if (input.list === 'COMPLAINT') requirePermission(auth, 'complaint.view');
     return this.repository.listCustomers(input, auth, hasPermission(auth, SPEND_VIEW));
   }
 
@@ -69,15 +71,32 @@ export class CustomerService {
   async exportCsv(context: unknown, query: unknown): Promise<{ filename: string; body: string; log: Record<string, unknown> }> {
     const auth = requirePermission(context, 'customer.export');
     const input = customersExportSchema.parse(query ?? {});
+    if (input.list === 'COMPLAINT') requirePermission(auth, 'complaint.view');
     const rows = await this.repository.exportCustomers(input, auth);
     const { search, figures: _always, ...filters } = input;
     void _always;
-    return { filename: 'customers.csv', body: customersCsv(rows),
+    return { filename: 'customers.csv', body: customersCsv(rows, input.list === 'TOP'),
       log: { userId: auth.userId, branchId: auth.branchId, filters: { ...filters, searched: search !== undefined }, rows: rows.length } };
   }
 
   labels(context: unknown): Promise<CustomerLabels> {
     return this.repository.customerLabels(requirePermission(context, 'customer.view'));
+  }
+
+  /* ---------- the automatic lists (CRM-2, crm-2-customer-lists-contract.md 4) ---------- */
+
+  lists(context: unknown): Promise<CustomerListsOverview> {
+    const auth = requirePermission(context, 'customer.view');
+    return this.repository.customerLists(auth, hasPermission(auth, 'complaint.view'));
+  }
+
+  listLimits(context: unknown): Promise<CustomerListLimits> {
+    return this.repository.customerListLimits(requirePermission(context, 'pos.setup'));
+  }
+
+  updateListLimits(context: unknown, body: unknown): Promise<CustomerListLimits> {
+    const auth = requirePermission(context, 'pos.setup');
+    return this.repository.patchCustomerListLimits(customerListLimitsPatchSchema.parse(body), auth);
   }
 
   setGroup(context: unknown, body: unknown): Promise<{ changed: number }> {

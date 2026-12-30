@@ -64,9 +64,10 @@ const CARD = 'min-w-0 rounded-card border border-line bg-canvas shadow-card';
 function CustomerScreen({ customerId }: { customerId: string }) {
   const user = useCurrentUser();
   const navigate = useNavigate();
-  const fromList = (useLocation().state as { fromList?: boolean } | null)?.fromList === true;
+  // `backTo`: the list he came from when it is not the Customers page (CRM-2).
+  const { fromList = false, backTo } = (useLocation().state ?? {}) as { fromList?: boolean; backTo?: string };
   const { detail, error, retry, record, ledgerList, dialogs, edit, openingBalance, receive } =
-    useCustomerRecord(customerId, { onOpen: other => void navigate(customerPath(other), { replace: true, state: { fromList } }) });
+    useCustomerRecord(customerId, { onOpen: other => void navigate(customerPath(other), { replace: true, state: { fromList, backTo } }) });
   const [choice, setChoice] = useState('D90');
   const period = periodOf(choice, karachiToday());
   const tabs = TABS.filter(tab => can(user, tab.permission));
@@ -78,7 +79,7 @@ function CustomerScreen({ customerId }: { customerId: string }) {
 
   const back = (
     <Button variant="secondary" onClick={() => void (fromList ? navigate(-1) : navigate('/pos/customers'))}>
-      ← Customers
+      ← {(fromList && backTo) || 'Customers'}
     </Button>
   );
   if (!detail) {
@@ -123,6 +124,19 @@ function CustomerScreen({ customerId }: { customerId: string }) {
             <div className="text-[16px] font-bold tabular-nums text-ink">{detail.phone}</div>
             <div className="mt-1">{detail.credit_allowed ? <Badge tone="success">Credit allowed</Badge> : <Badge>No credit</Badge>}</div>
           </div>
+          {/* CRM-2: seen first; at the Counter and in the kitchen only from CRM-6. */}
+          {detail.allergy ? (
+            <div className="rounded-control border border-danger-600 bg-danger-50 px-3 py-2 text-danger-700" data-testid="customer-allergy">
+              <div className="text-[12px] font-extrabold tracking-wide">ALLERGY</div>
+              <div className="text-[15px] font-bold break-words">{detail.allergy}</div>
+            </div>
+          ) : null}
+          {detail.preference ? (
+            <div data-testid="customer-preference">
+              <div className="text-[12px] font-semibold text-ink-muted">Pasand</div>
+              <div className="text-[14px] break-words text-ink">{detail.preference}</div>
+            </div>
+          ) : null}
           {receive || openingBalance ? (
             <div className="flex flex-wrap gap-2">
               {receive ? <Button onClick={receive}>Receive payment</Button> : null}

@@ -172,6 +172,7 @@ function SignedInApp() {
           <Route path="/pos-setup/ready-notes" element={<Screens.PosReadyNotesPage />} />
           <Route path="/pos-setup/customers" element={<Screens.PosCustomerLabelsPage />} />
           <Route path="/pos-setup/variants" element={<Screens.PosVariantsPage />} />
+          <Route path="/pos-setup/customer-lists" element={<Screens.PosCustomerListLimitsPage />} />
           <Route path="/pos-setup/time-limits" element={<Screens.PosTimeLimitsPage />} />
           <Route path="/pos-setup/preview" element={<Screens.PosPreviewPage />} />
           <Route path="/pos-setup/changes" element={<Screens.PosMenuChangesPage />} />
@@ -184,6 +185,7 @@ function SignedInApp() {
           {/* POS-3 (docs/engineering/pos-3-contract.md 13.1). */}
           <Route path="/pos/shift" element={<Screens.PosMyShiftPage />} />
           <Route path="/pos/shifts" element={<Screens.PosShiftsPage />} />
+          <Route path="/pos/customer-lists" element={<Screens.PosCustomerListsPage />} />
           <Route path="/pos/customers" element={<Screens.PosCustomersPage />} />
           <Route path="/pos/customers/:id" element={<Screens.PosCustomerPage />} />
           <Route path="/pos/credit-approvals" element={<Screens.PosCreditApprovalsPage />} />

@@ -1,5 +1,6 @@
 import type { Pool, PoolClient } from 'pg';
 import { inTransaction } from '../../platform/db/pg-transaction.js';
+import type { CustomerListCode, CustomerListLimits, CustomerListsOverview } from '../domain/customer-lists.js';
 import type { CustomerPeriod } from '../domain/customer-page.js';
 import type { CustomerFigures, CustomerLevelHeld, LevelColour } from '../domain/pay-types.js';
 import { ts } from './sql-time.js';
@@ -32,11 +33,13 @@ const spentBills = (scope: 'all' | 'some', and = '') => `SELECT o.customer_id, b
     : 'LATERAL (SELECT sum(f.amount) AS amount FROM pos_refund f WHERE f.bill_id = b.id) r ON true'}
   WHERE b.branch_id = $1 AND o.customer_id IS NOT NULL AND ${NOT_CANCELLED_WHOLE} ${and}`;
 
-/** Per customer of branch $1 with at least one order: the value the list is sorted by (`v`), of all time. */
+/** Per customer of branch $1 with at least one order: the value the list is sorted by (`v`), of all time; the last order as seconds, exact. */
 export const SORT_VALUES = {
   spend: `SELECT s.customer_id, sum(s.net) AS v FROM (${spentBills('all')}) s GROUP BY s.customer_id`,
   orders: `SELECT o.customer_id, count(*) AS v FROM pos_order o WHERE o.branch_id = $1 AND o.customer_id IS NOT NULL AND ${NOT_CANCELLED_WHOLE}
     GROUP BY o.customer_id`,
+  last_order: `SELECT o.customer_id, extract(epoch FROM max(o.created_at)) AS v FROM pos_order o
+    WHERE o.branch_id = $1 AND o.customer_id IS NOT NULL AND ${NOT_CANCELLED_WHOLE} GROUP BY o.customer_id`,
 } as const;
 
 /**
@@ -148,4 +151,73 @@ export async function readPeriodFigures(db: Db, branchId: string, customerId: st
     values,
   })).rows[0]!;
   return { order_count, ...money };
+}
+
+/* ---------- the automatic lists (CRM-2, docs/engineering/crm-2-customer-lists-contract.md 2) ---------- */
+
+type Param = (value: unknown, type: string) => string;
+/** R-4: a day is 24 hours back from now. */
+const daysAgo = (days: string) => `now() - make_interval(hours => 24 * ${days})`;
+
+/** R-5: what the four order lists look at, once per customer of branch $1. */
+const orderFacts = (limits: CustomerListLimits, param: Param) => `SELECT o.customer_id, min(o.created_at) AS first_at, max(o.created_at) AS last_at,
+    count(*) FILTER (WHERE o.created_at >= ${daysAgo(param(limits.crm_regular_days, 'int'))}) AS recent
+  FROM pos_order o WHERE o.branch_id = $1 AND o.customer_id IS NOT NULL AND ${NOT_CANCELLED_WHOLE} GROUP BY o.customer_id`;
+/** R-6: who of them is on which list. */
+const ORDER_LISTS = {
+  NEW: (limits: CustomerListLimits, param: Param) => `f.first_at >= ${daysAgo(param(limits.crm_new_days, 'int'))}`,
+  REGULAR: (limits: CustomerListLimits, param: Param) => `f.recent >= ${param(limits.crm_regular_orders, 'int')}`,
+  NOT_SEEN: (limits: CustomerListLimits, param: Param) => `f.last_at < ${daysAgo(param(limits.crm_not_seen_days, 'int'))}`,
+  LOST: (limits: CustomerListLimits, param: Param) => `f.last_at < ${daysAgo(param(limits.crm_lost_days, 'int'))}`,
+} as const;
+const isOrderList = (code: CustomerListCode): code is keyof typeof ORDER_LISTS => code in ORDER_LISTS;
+
+/** R-7: the orders whose bills count for the top buyers. */
+const topOrders = (limits: CustomerListLimits, param: Param) => `AND o.created_at >= ${daysAgo(param(limits.crm_top_days, 'int'))}`;
+
+/**
+ * Who is on a list (`customer_id`; TOP also `v`, the spend of its days): the one text for the list, its CSV and its count.
+ * R-9: a switched-off customer only on CREDIT; for TOP he takes no place among the highest.
+ */
+export function listMembers(code: CustomerListCode, limits: CustomerListLimits, param: Param): string {
+  const active = 'JOIN pos_customer k ON k.id = m.customer_id AND k.active';
+  if (isOrderList(code)) return `SELECT f.customer_id FROM (${orderFacts(limits, param)}) f JOIN pos_customer k ON k.id = f.customer_id AND k.active WHERE ${ORDER_LISTS[code](limits, param)}`;
+  if (code === 'TOP') {
+    return `SELECT m.customer_id, sum(m.net) AS v FROM (${spentBills('all', topOrders(limits, param))}) m ${active}
+      GROUP BY m.customer_id HAVING sum(m.net) > 0 ORDER BY v DESC, m.customer_id LIMIT ${param(limits.crm_top_count, 'int')}`;
+  }
+  if (code === 'CREDIT') {
+    return `SELECT k.id AS customer_id FROM pos_customer k CROSS JOIN LATERAL (SELECT l.balance_after FROM pos_customer_ledger l
+      WHERE l.customer_id = k.id ORDER BY l.entry_no DESC LIMIT 1) b WHERE k.branch_id = $1 AND b.balance_after > 0`;
+  }
+  return `SELECT DISTINCT m.customer_id FROM pos_complaint m ${active} WHERE m.branch_id = $1 AND m.status <> 'CANCELLED'
+    AND m.created_at >= ${daysAgo(param(limits.crm_complaint_days, 'int'))}`;
+}
+
+/** How many customers are on each list; the four order lists in one pass (the same facts and conditions as `listMembers`). */
+export async function readListCounts(db: Db, branchId: string, limits: CustomerListLimits, withComplaints: boolean): Promise<CustomerListsOverview['counts']> {
+  const collect = () => {
+    const values: unknown[] = [branchId];
+    return { values, param: ((value, type) => `$${values.push(value)}::${type}`) as Param };
+  };
+  const count = async (code: CustomerListCode) => {
+    const { values, param } = collect();
+    return (await db.query<{ n: number }>(`SELECT count(*)::int AS n FROM (${listMembers(code, limits, param)}) x`, values)).rows[0]!.n;
+  };
+  const { values, param } = collect();
+  const facts = orderFacts(limits, param);
+  const columns = (Object.keys(ORDER_LISTS) as (keyof typeof ORDER_LISTS)[]).map(code => `count(*) FILTER (WHERE ${ORDER_LISTS[code](limits, param)})::int AS "${code}"`);
+  const ordered = (await db.query<Record<keyof typeof ORDER_LISTS, number>>(
+    `SELECT ${columns.join(', ')} FROM (${facts}) f JOIN pos_customer k ON k.id = f.customer_id AND k.active`, values)).rows[0]!;
+  return { ...ordered, TOP: await count('TOP'), CREDIT: await count('CREDIT'), COMPLAINT: withComplaints ? await count('COMPLAINT') : null };
+}
+
+/** R-7: the spend in the days of the top buyers, of `customerIds`. */
+export async function readTopSpend(db: Db, branchId: string, limits: CustomerListLimits, customerIds: readonly string[]): Promise<(customerId: string) => string> {
+  const values: unknown[] = [branchId, customerIds];
+  const param: Param = (value, type) => `$${values.push(value)}::${type}`;
+  const spend = new Map((await db.query<{ customer_id: string; spend: string }>(
+    `SELECT s.customer_id, sum(s.net)::numeric(14,2)::text AS spend
+     FROM (${spentBills('some', `AND o.customer_id = ANY($2::uuid[]) ${topOrders(limits, param)}`)}) s GROUP BY s.customer_id`, values)).rows.map(row => [row.customer_id, row.spend]));
+  return id => spend.get(id) ?? '0.00';
 }

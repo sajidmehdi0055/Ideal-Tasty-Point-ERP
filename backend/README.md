@@ -287,6 +287,12 @@ Contract: [mahir-9.4-groups-levels-contract.md](../docs/engineering/mahir-9.4-gr
 
 Contract: [crm-1-customer-page-contract.md](../docs/engineering/crm-1-customer-page-contract.md). Read only, no migration, no new permission. `GET /api/pos/customers/:id/summary` and `/orders` (calendar days `from` / `to` in Asia/Karachi, both or neither); the lists of complaints, reviews and bookings take `customer_id` (bookings then without days). Each part needs its own present right; `spend` and `average` only with `customer.credit.manage`.
 
+## Customer lists, allergy and preference (CRM-2)
+
+Contract: [crm-2-customer-lists-contract.md](../docs/engineering/crm-2-customer-lists-contract.md). `GET /api/pos/customer-lists` (limits and counts), `GET /api/pos/customers?list=CODE` and its CSV, `GET` / `PATCH /api/pos/customer-list-settings` (`pos.setup`). Seven lists worked out on every read, never stored; who is on a list is only in `src/pos/persistence/customer-figures-sql.ts`. No new permission.
+
+**Upgrading to CRM-2:** stop the API, take a backup, run `npm run migrate` (migration `202612310740_pos_customer_lists`; owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (without the new grants a customer cannot be saved and the limits cannot be changed), then start the new build and the new frontend together. The Down migration refuses once a customer has an allergy or a preference.
+
 ## Daily variance (Mahir 6.6)
 
 Contract: [mahir-6.6-daily-variance-contract.md](../docs/engineering/mahir-6.6-daily-variance-contract.md). `GET /api/inventory/reports/daily-variance` (one day) and `/item-variance` (one item at one place, at most 31 days), each with `/export.csv`: `count.finalise` + `item.cost.view`. From the last posted count to this one; the difference and its Rs are Din ka hisaab's (`src/inventory/persistence/count-difference-sql.ts`). Read only, no migration.

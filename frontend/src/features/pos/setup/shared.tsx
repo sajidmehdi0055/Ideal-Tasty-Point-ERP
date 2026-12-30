@@ -37,6 +37,8 @@ export const POS_TABS: readonly PosTab[] = [
   { to: '/pos-setup/ready-notes', label: 'Ready notes', permissions: ['pos.setup'] },
   // Mahir 9.4: customer groups and levels.
   { to: '/pos-setup/customers', label: 'Groups & levels', permissions: ['pos.setup'] },
+  // CRM-2: the limits of the customer lists.
+  { to: '/pos-setup/customer-lists', label: 'Customer lists', permissions: ['pos.setup'] },
   // Mahir 8.5 (T-9): the kitchen and the delivery limit.
   { to: '/pos-setup/time-limits', label: 'Time limits', permissions: ['pos.setup'] },
   { to: '/pos-setup/preview', label: 'Preview', permissions: ['menu.view'] },

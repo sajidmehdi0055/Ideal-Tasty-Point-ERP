@@ -116,6 +116,8 @@ export function getBreadcrumb(pathname: string): Breadcrumb {
   if (pathname === '/pos/shift') return { title: 'My shift', crumbs: ['POS', 'My shift'] };
   if (pathname === '/pos/shifts') return { title: 'Shifts', crumbs: ['POS', 'Shifts'] };
   if (pathname === '/pos/customers') return { title: 'Customers', crumbs: ['Customers'] };
+  // CRM-2 (crm-2-customer-lists-contract 5).
+  if (pathname === '/pos/customer-lists') return { title: 'Customer lists', crumbs: ['Customers', 'Customer lists'] };
   // CRM-1 (crm-1-customer-page-contract 4).
   if (/^\/pos\/customers\/[^/]+$/.test(pathname)) return { title: 'Customer', crumbs: ['Customers', 'Customer'] };
   // Mahir 9.1 (mahir-9.1-complaints-reviews-contract 6).
@@ -168,6 +170,7 @@ const POS_TAB_TITLES: Record<string, string> = {
   'ready-notes': 'Ready notes',
   variants: 'Variants',
   customers: 'Groups & levels',
+  'customer-lists': 'Customer lists',
   'time-limits': 'Time limits',
   preview: 'Preview',
   changes: 'Menu changes',

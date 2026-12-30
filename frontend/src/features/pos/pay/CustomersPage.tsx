@@ -78,6 +78,8 @@ export const CUSTOMER_PAGE_SIZE = 50;
 export const LEDGER_PAGE_SIZE = 20;
 const NAME_MAX = 60;
 const NOTE_MAX = 200;
+const ALLERGY_MAX = 100;
+const PREFERENCE_MAX = 200;
 const PHONE_PATTERN = /^[+]?[0-9][0-9 -]{5,18}[0-9]$/;
 
 export function CustomersPage() {
@@ -641,6 +643,9 @@ export function CustomerFormDialog({
   const [creditAllowed, setCreditAllowed] = useState(customer?.credit_allowed ?? false);
   const [limit, setLimit] = useState(customer ? String(Number.parseFloat(customer.credit_limit)) : '0');
   const [note, setNote] = useState(customer?.note ?? '');
+  // CRM-2: only here, not in the draft the Counter's quick add shares.
+  const [allergy, setAllergy] = useState(customer?.allergy ?? '');
+  const [preference, setPreference] = useState(customer?.preference ?? '');
   const [active, setActive] = useState(customer?.active ?? true);
   // Mahir 1.2 (contract 4, 6.7): the profile fields, shared with the Counter's quick add.
   const [profile, setProfile] = useState<ProfileDraft>(() => profileDraftOf(customer));
@@ -661,8 +666,10 @@ export function CustomerFormDialog({
   const limitError = limitPaisa === null ? 'Type the limit like 5000 (0 = no credit).' : undefined;
   const noteLength = note.trim().length;
   const noteError = noteLength > 0 && (noteLength < REASON_MIN || noteLength > NOTE_MAX) ? `A note has ${REASON_MIN} to ${NOTE_MAX} characters (or none).` : undefined;
+  const allergyError = allergy.trim().length > ALLERGY_MAX ? `At most ${ALLERGY_MAX} characters.` : undefined;
+  const preferenceError = preference.trim().length > PREFERENCE_MAX ? `At most ${PREFERENCE_MAX} characters.` : undefined;
   const profileErrors = validateProfile(profile);
-  const valid = !nameError && !phoneError && !limitError && !noteError && Object.keys(profileErrors).length === 0;
+  const valid = !nameError && !phoneError && !limitError && !noteError && !allergyError && !preferenceError && Object.keys(profileErrors).length === 0;
   const advance = customer ? paisaOf(customer.advance) : 0n;
 
   function body(): CustomerInput | CustomerPatch {
@@ -673,13 +680,16 @@ export function CustomerFormDialog({
       credit_limit: fromPaisa(limitPaisa ?? 0n),
       note: note.trim() || null,
     };
-    if (!customer) return { ...values, ...profileValues(profile) };
+    const texts = { allergy: allergy.trim() || null, preference: preference.trim() || null };
+    if (!customer) return { ...values, ...(texts.allergy ? { allergy: texts.allergy } : {}), ...(texts.preference ? { preference: texts.preference } : {}), ...profileValues(profile) };
     const patch: CustomerPatch = { ...profilePatch(profile, customer) };
     if (values.name !== customer.name) patch.name = values.name;
     if (values.phone !== customer.phone) patch.phone = values.phone;
     if (values.credit_allowed !== customer.credit_allowed) patch.credit_allowed = values.credit_allowed;
     if (paisaOf(values.credit_limit) !== paisaOf(customer.credit_limit)) patch.credit_limit = values.credit_limit;
     if (values.note !== customer.note) patch.note = values.note;
+    if (texts.allergy !== (customer.allergy ?? null)) patch.allergy = texts.allergy;
+    if (texts.preference !== (customer.preference ?? null)) patch.preference = texts.preference;
     if (active !== customer.active) patch.active = active;
     return patch;
   }
@@ -823,6 +833,8 @@ export function CustomerFormDialog({
           </p>
         ) : null}
         <Input label="Note (optional)" value={note} maxLength={NOTE_MAX + 10} onChange={event => setNote(event.target.value)} error={noteError} />
+        <Input label="Allergy (optional)" value={allergy} maxLength={ALLERGY_MAX + 10} onChange={event => setAllergy(event.target.value)} error={allergyError} hint="Jaise: mungphali, anda. Khali = koi allergy nahi likhi." />
+        <Input label="Pasand (optional)" value={preference} maxLength={PREFERENCE_MAX + 10} onChange={event => setPreference(event.target.value)} error={preferenceError} hint="Jaise: mirch kam, raita saath." />
         {groupSelect}
         <CustomerTypeSwitch value={profile.customerType} onChange={customerType => setProfile(current => ({ ...current, customerType }))} />
         <details className="rounded-control border border-line px-3 py-2" open={Object.keys(profileErrors).length > 0 || undefined}>
