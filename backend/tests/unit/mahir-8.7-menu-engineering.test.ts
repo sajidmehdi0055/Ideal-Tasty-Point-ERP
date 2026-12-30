@@ -132,6 +132,7 @@ describe('the CSV', () => {
       "ADDON,,'-Dip,,1,5.00,,,,5.00,,,Recipe nahi,",
     ]);
     expect(all.slice(8).map(x => x.slice(0, 5))).toEqual(['NOTE,', 'NOTE,', 'NOTE,']);
+    expect(all[8]).toContain('nuqsan mein bikne wala item kabhi Star nahi hota');
   });
   it('no row for items without a cost when there are none', () => {
     expect(lines(report({ rows: [row({})], apart: { items: 0, sale: '0.00' } })).some(x => x.startsWith('APART'))).toBe(false);

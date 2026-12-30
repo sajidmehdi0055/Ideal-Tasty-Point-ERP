@@ -16,7 +16,7 @@ type Money = string;
 export const CLOSED_DAYS_KEPT = 400;
 
 /** M-9 to M-11, M-1: on the page, in its print and in its CSV. */
-export const RULE_NOTE = 'Har item ka muqabla apni category ke items se hota hai. "Zyada bikta hai" = category ki ausat bikri ke 70% ya us se zyada. "Achha munafa" = fi item bachat category ki ausat bachat ke barabar ya zyada. Bachat = bikri ki ausat qeemat − recipe ki lagat. Discount (bill ya item ka), delivery charge aur tax is mein nahi.';
+export const RULE_NOTE = 'Har item ka muqabla apni category ke items se hota hai. "Zyada bikta hai" = category ki ausat bikri ke 70% ya us se zyada. "Achha munafa" = fi item bachat category ki ausat bachat ke barabar ya zyada; nuqsan mein bikne wala item kabhi Star nahi hota. Bachat = bikri ki ausat qeemat − recipe ki lagat. Discount (bill ya item ka), delivery charge aur tax is mein nahi.';
 /** M-8 (PKQ-185). */
 export const COST_NOTE = 'Lagat aaj ki recipe aur aaj ke average rate se hai, bikne wale din ki nahi; pichli muddat bhi isi lagat se hai.';
 
