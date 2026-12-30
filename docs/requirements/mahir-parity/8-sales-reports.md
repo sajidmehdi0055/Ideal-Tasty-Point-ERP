@@ -228,7 +228,7 @@ Written 2026-12-30. Status: screen list and design (Design artifact "Phase 8.7: 
 
 | Mahir | Ours in 8.7 |
 |---|---|
-| Four classes per item, compared inside its category: popular = 70 % of an equal share of the units, profitable = at least the category's weighted average margin per unit | The same rule. Our names: Star; Bikta hai, munafa kam; Munafa hai, bikta kam; Dono kam |
+| Four classes per item, compared inside its category: popular = 70 % of an equal share of the units, profitable = at least the category's weighted average margin per unit | The same rule, but an item sold at a loss never counts as profitable (PKQ-358, owner 2026-12-31). Our names: Star; Bikta hai, munafa kam; Munafa hai, bikta kam; Dono kam |
 | Cards: revenue, food cost, margin, margin at risk, share of the top ten, how much is costed | Sale, food cost, profit, items and how many have no recipe |
 | Matrix chart; class mix by category | A chart with one category chosen; the counts per class in the category table |
 | By category: items, units, revenue, cost, margin, margin per unit, classes | "Category ke hisaab se": the same |
