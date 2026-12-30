@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="ur-Latn">
+<head>
+<meta charset="utf-8">
+<title>Item ka form: tayyari ka waqt</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#3346d3}a:hover{color:#2a3bb8}
+button,select,input{font-family:inherit}
+.t{width:100%;border-collapse:separate;border-spacing:0;font-size:14px}
+.t th,.t td{padding:8px 10px;text-align:left;border-bottom:1px solid #e6e9f0;font-weight:500}
+.t thead th{font-size:12.5px;font-weight:700;color:#475569;background:#fafbfd}
+.f{display:flex;flex-direction:column;gap:4px;font-size:12.5px;font-weight:600;color:#475569}
+.f select,.f input,.m{height:44px;box-sizing:border-box;border:1px solid #cfd5e0;border-radius:8px;background:#fff;padding:0 10px;font-size:14px;color:#0f172a}
+.m{width:90px;text-align:right;font-weight:700}
+.p{height:44px;padding:0 18px;border:0;border-radius:8px;background:#3346d3;color:#fff;font-weight:700;font-size:14px}
+.c{background:#fff;border:1px solid #e6e9f0;border-radius:12px;padding:16px 18px}
+</style>
+</helmet>
+<div style="min-height:420px;box-sizing:border-box;padding:24px;background:#f6f7fb;color:#0f172a;font-family:Manrope,system-ui,sans-serif;font-size:14px;display:flex;flex-direction:column;gap:16px">
+<div style="color:#475569;font-weight:600">Menu / Chicken tikka pizza</div>
+<div class="c" style="display:flex;flex-direction:column;gap:12px"><h1 style="margin:0;font-size:18px;font-weight:800">Tayyari ka waqt</h1>
+<label class="f">Kitne minute mein tayyar ho<input type="number" value="20" style="width:140px"></label>
+<p style="margin:0;color:#475569;line-height:1.6">Har size par yehi waqt lagta hai. Is waqt ke baad kitchen screen par yeh item laal ho jata hai. Khali chhorein to aam had lagti hai (abhi 15 minute). Deal mein item ka apna waqt chalta hai.</p>
+<div><button class="p">Save</button></div></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":600,"height":420}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

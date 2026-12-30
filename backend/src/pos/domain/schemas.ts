@@ -295,6 +295,9 @@ export const dealPartInput = z.object({
 }).strict();
 export type DealPartInput = z.infer<typeof dealPartInput>;
 
+/** The preparation time of an item (item-preparation-time-contract.md 4): whole minutes, 1 to 240; null = the general kitchen limit. */
+export const prepMinutes = z.number().int().min(1).max(240).nullable();
+
 const itemHeader = {
   code: codeText.optional(),
   name: nameText(120),
@@ -315,6 +318,7 @@ export const createItemSchema = z.object({
   ).optional(),
   price: moneyText.optional(),
   addon_group_ids: uniqueIds(20, 'addon_group_ids').optional(),
+  prep_minutes: prepMinutes.optional(),
 }).strict().superRefine((value, ctx) => {
   if ((value.sizes === undefined) === (value.price === undefined)) {
     ctx.addIssue({ code: 'custom', path: ['sizes'], message: 'Give either sizes or price (one price makes one size "Regular")' });
@@ -341,6 +345,8 @@ export const itemPatchSchema = z.object({
   active: z.boolean().optional(),
   /** Mahir 3.4 (D-4): absent = unchanged, null = removed. */
   timing: sellTimingSchema.optional(),
+  /** Absent = unchanged, null = removed; refused on a deal (the writer). */
+  prep_minutes: prepMinutes.optional(),
 }).strict().refine(atLeastOne, AT_LEAST_ONE);
 export type ItemPatch = z.infer<typeof itemPatchSchema>;
 

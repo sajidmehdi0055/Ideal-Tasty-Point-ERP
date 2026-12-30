@@ -173,6 +173,7 @@ function SignedInApp() {
           <Route path="/pos-setup/customers" element={<Screens.PosCustomerLabelsPage />} />
           <Route path="/pos-setup/variants" element={<Screens.PosVariantsPage />} />
           <Route path="/pos-setup/time-limits" element={<Screens.PosTimeLimitsPage />} />
+          <Route path="/pos-setup/prep-times" element={<Screens.PosPrepTimesPage />} />
           <Route path="/pos-setup/preview" element={<Screens.PosPreviewPage />} />
           <Route path="/pos-setup/changes" element={<Screens.PosMenuChangesPage />} />
           <Route path="/pos-setup/bulk" element={<Screens.PosBulkEditPage />} />

@@ -522,6 +522,10 @@ GRANT INSERT (branch_id, recipe_id, group_id, actor_id) ON menu_recipe_group_ass
 -- docs/engineering/mahir-3.4-food-timing-contract.md D-1, D-4, 3). A category's
 -- or item's selling days and hours are editable columns (menu.manage; audited).
 GRANT INSERT (sell_days, sell_from, sell_to), UPDATE (sell_days, sell_from, sell_to) ON menu_category, menu_item TO :"runtime_role";
+-- Preparation time per item (migration 202612310710_menu_item_preparation_time,
+-- docs/engineering/item-preparation-time-contract.md 2): an editable column (menu.manage; audited). Stamped (no grant):
+-- kds_ticket.prep_minutes, prep_general.
+GRANT INSERT (prep_minutes), UPDATE (prep_minutes) ON menu_item TO :"runtime_role";
 -- Mahir parity slice 5.4 (migration 202612310140_inventory_production, docs/engineering/mahir-5.4-production-contract.md 3.2).
 -- Stamped (no grant): scale, updated_at, finalized_role, finalized_at, extra_cost, input_cost, unpriced_lines, total_cost,
 -- unit_cost, output_cost, business_date; lines: planned_quantity_base, conversion_factor, quantity_base, base_uom_id, cost;

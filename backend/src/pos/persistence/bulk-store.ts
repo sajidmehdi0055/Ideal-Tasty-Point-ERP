@@ -4,7 +4,7 @@ import { AppError } from '../../errors.js';
 import { readerFor } from '../../inventory/persistence/transaction.js';
 import {
   BULK_GRID_MAX_ITEMS, BULK_MAX_CELLS, CHECK_LIST_MAX, fillCodes, summarize, tidySpaces, type BulkCell, type BulkChangedRow, type BulkGrid, type BulkGridQuery, type BulkItem,
-  type BulkSave, type BulkSaveResult, type CheckItem, type CodeFillPreview, type CodeFillSource, type ExtraSpaces, type MenuCheck,
+  type BulkSave, type BulkSaveResult, type BulkValue, type CheckItem, type CodeFillPreview, type CodeFillSource, type ExtraSpaces, type MenuCheck,
 } from '../domain/bulk-edit.js';
 import { nameKey, paisa, type ItemPatch, type SizePatch } from '../domain/schemas.js';
 import type { Versioned } from '../domain/types.js';
@@ -14,9 +14,9 @@ import { menuWrite, Unchanged } from './menu-write.js';
 import { writePriceChanges } from './price-store.js';
 
 type Db = Pick<PoolClient, 'query'>;
-type Value = string | boolean | null;
+type Value = BulkValue;
 
-interface ItemRecord { id: string; kind: 'ITEM' | 'DEAL'; code: string | null; name: string; name_ur: string | null; category_id: string; department_id: string | null; active: boolean }
+interface ItemRecord { id: string; kind: 'ITEM' | 'DEAL'; code: string | null; name: string; name_ur: string | null; category_id: string; department_id: string | null; active: boolean; prep_minutes: number | null }
 interface SizeRecord { id: string; menu_item_id: string; name: string; name_ur: string | null; price: string; active: boolean }
 
 const ID_FIELDS = new Set(['category_id', 'department_id']);
@@ -40,7 +40,7 @@ export class BulkStore {
 
   async grid(query: BulkGridQuery, auth: AuthContext): Promise<BulkGrid> {
     const rows = (await readerFor(this.pool).query<BulkItem>(
-      `SELECT i.id, i.kind, i.code, i.name, i.name_ur, i.category_id, c.name AS category_name, i.department_id, d.name AS department_name, i.active,
+      `SELECT i.id, i.kind, i.code, i.name, i.name_ur, i.category_id, c.name AS category_name, i.department_id, d.name AS department_name, i.active, i.prep_minutes,
          (SELECT COALESCE(jsonb_agg(jsonb_build_object('id', s.id, 'name', s.name, 'name_ur', s.name_ur, 'price', s.price::text, 'active', s.active)
                    ORDER BY s.sort_order, lower(s.name), s.id), '[]'::jsonb)
           FROM menu_item_size s WHERE s.menu_item_id = i.id) AS sizes
@@ -69,7 +69,7 @@ export class BulkStore {
         'SELECT DISTINCT menu_item_id FROM menu_item_size WHERE branch_id = $1 AND id = ANY($2::uuid[])', [branch, sizeIds])).rows.map(row => row.menu_item_id);
       const itemIds = [...new Set([...input.cells.filter(cell => cell.target === 'ITEM').map(cell => cell.id), ...parents])];
       const items = new Map((await client.query<ItemRecord>(
-        `SELECT id, kind, code, name, name_ur, category_id, department_id, active FROM menu_item
+        `SELECT id, kind, code, name, name_ur, category_id, department_id, active, prep_minutes FROM menu_item
          WHERE branch_id = $1 AND id = ANY($2::uuid[]) ORDER BY id FOR UPDATE`, [branch, itemIds])).rows.map(row => [row.id, row]));
       const sizes = new Map((await client.query<SizeRecord>(
         `SELECT id, menu_item_id, name, name_ur, price::text AS price, active FROM menu_item_size

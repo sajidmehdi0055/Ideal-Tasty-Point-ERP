@@ -40,6 +40,29 @@ export function fitsToken(ticket: Pick<KdsTicket, 'token_no' | 'table_name' | 'o
   );
 }
 
+/**
+ * Preparation time (item-preparation-time-contract.md R-1 to R-4): the limit a line is judged by, whether it is late
+ * (still to make and its limit reached), and whether the whole card is red (every line still to make is late; without
+ * its lines yet, the general limit judges the card).
+ */
+type CardLine = NonNullable<KdsTicket['lines']>[number];
+export const lineLimit = (line: Pick<CardLine, 'prep_minutes'>, general: number): number => line.prep_minutes ?? general;
+export const lineLate = (line: Pick<CardLine, 'prep_minutes' | 'status'>, minutes: number, general: number): boolean =>
+  line.status === 'NEW' && minutes >= lineLimit(line, general);
+export function cardLate(ticket: Pick<KdsTicket, 'status' | 'lines'>, minutes: number, general: number): boolean {
+  if (ticket.status === 'CANCELLED') return false;
+  if (!ticket.lines) return minutes >= general;
+  const open = ticket.lines.filter(line => line.status === 'NEW');
+  return open.length > 0 && open.every(line => lineLate(line, minutes, general));
+}
+/** R-5: the text under a line; null = nothing (a cancelled line). */
+export function lineTimeText(line: Pick<CardLine, 'prep_minutes' | 'status'>, minutes: number, general: number): string | null {
+  if (line.status === 'CANCELLED') return null;
+  if (line.status === 'READY') return 'Tayyar';
+  const limit = lineLimit(line, general);
+  return minutes >= limit ? `${limit} min tha · ${minutes - limit} min upar` : `Waqt ${limit} min`;
+}
+
 export interface ItemTotal {
   key: string;
   name: string;

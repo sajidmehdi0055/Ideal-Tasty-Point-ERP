@@ -459,6 +459,7 @@ describe('Dine-in list (2.6)', () => {
     expect(noTable).toHaveTextContent('Token 14');
     expect(await within(noTable).findByText('Bill printed')).toBeInTheDocument();
     expect(screen.getByTestId('dine-summary')).toHaveTextContent('3 running · 6 covers');
+    expect(screen.getByText('The time turns red after the general kitchen limit (15 min).')).toBeInTheDocument();
   });
 
   it('the minutes turn red after late_after_minutes (15): 12 min green, 30 min red', async () => {

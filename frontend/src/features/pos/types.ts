@@ -90,6 +90,8 @@ export interface MenuItem extends Omit<MenuItemRow, 'size_count' | 'price_from' 
   deal_parts: DealPart[] | null; // active parts in order; null for an ITEM
   /** Mahir 3.4 (D-4): the item's / deal's OWN timing (not its category's), or null; absent from an older server. */
   timing?: SellTiming | null;
+  /** The item's own preparation time in minutes (item-preparation-time-contract.md 4); null = the general kitchen limit; absent from an older server. */
+  prep_minutes?: number | null;
   created_at: string;
 }
 export interface AddonRow { id: string; name: string; name_ur: string | null; price: Money; sort_order: number; active: boolean }
@@ -154,6 +156,8 @@ export interface BulkSize { id: string; name: string; name_ur: string | null; pr
 export interface BulkItem {
   id: string; kind: Kind; code: string | null; name: string; name_ur: string | null;
   category_id: string; category_name: string; department_id: string | null; department_name: string | null; active: boolean;
+  /** The item's own preparation time; null = the general kitchen limit (always on a deal). */
+  prep_minutes?: number | null;
   sizes: BulkSize[];
 }
 export interface BulkGrid { rows: BulkItem[]; truncated: boolean }
@@ -185,10 +189,11 @@ export interface PriceGroupPricesResult {
 export type BulkItemField = 'code' | 'name' | 'name_ur' | 'category_id' | 'department_id' | 'active';
 export type BulkSizeField = 'price' | 'active' | 'name' | 'name_ur';
 export type BulkCell =
+  | { target: 'ITEM'; id: string; field: 'prep_minutes'; expected: number | null; value: number | null }
   | { target: 'ITEM'; id: string; field: BulkItemField; expected: string | boolean | null; value: string | boolean | null }
   | { target: 'SIZE'; id: string; field: BulkSizeField; expected: string | boolean | null; value: string | boolean | null };
 export type BulkTool = 'GRID' | 'PRICE_CHANGE' | 'TIDY_SPACES' | 'FILL_CODES';
-export interface BulkSummary { prices: number; names: number; urdu_names: number; codes: number; categories: number; departments: number; on_off: number }
+export interface BulkSummary { prices: number; names: number; urdu_names: number; codes: number; categories: number; departments: number; on_off: number; prep_times: number }
 export interface BulkSaveResult { menu_version: string; changed: number; summary: BulkSummary }
 export interface BulkChangedRow {
   target: 'ITEM' | 'SIZE'; id: string; field: string; expected: unknown; current: unknown; item_id: string; item_name: string; size_name: string | null;
@@ -294,6 +299,7 @@ export interface CreateItem {
   price?: Money; // → one size "Regular"
   addon_group_ids?: string[]; // 0 … 20, active groups
   timing?: SellTiming | null; // Mahir 3.4 (D-4)
+  prep_minutes?: number | null; // 1 … 240; null / absent = the general kitchen limit
 }
 export interface DealPartInput {
   id?: string; // PUT only: an existing active part of this deal (kept, edited); absent = new part
@@ -314,6 +320,8 @@ export interface ItemPatch {
   department_id?: string; sort_order?: number; active?: boolean;
   /** Mahir 3.4 (D-4): absent = unchanged, null = removed. */
   timing?: SellTiming | null;
+  /** Absent = unchanged, null = removed; never on a deal. */
+  prep_minutes?: number | null;
 }
 export interface SizePatch { name?: string; name_ur?: string | null; sort_order?: number; active?: boolean; variant_id?: string | null }
 

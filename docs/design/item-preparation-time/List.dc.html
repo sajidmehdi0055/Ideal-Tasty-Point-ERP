@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ur-Latn">
+<head>
+<meta charset="utf-8">
+<title>Tayyari ka waqt: list</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#3346d3}a:hover{color:#2a3bb8}
+button,select,input{font-family:inherit}
+.t{width:100%;border-collapse:separate;border-spacing:0;font-size:14px}
+.t th,.t td{padding:8px 10px;text-align:left;border-bottom:1px solid #e6e9f0;font-weight:500}
+.t thead th{font-size:12.5px;font-weight:700;color:#475569;background:#fafbfd}
+.f{display:flex;flex-direction:column;gap:4px;font-size:12.5px;font-weight:600;color:#475569}
+.f select,.f input,.m{height:44px;box-sizing:border-box;border:1px solid #cfd5e0;border-radius:8px;background:#fff;padding:0 10px;font-size:14px;color:#0f172a}
+.m{width:90px;text-align:right;font-weight:700}
+.p{height:44px;padding:0 18px;border:0;border-radius:8px;background:#3346d3;color:#fff;font-weight:700;font-size:14px}
+.c{background:#fff;border:1px solid #e6e9f0;border-radius:12px;padding:16px 18px}
+</style>
+</helmet>
+<div style="min-height:920px;box-sizing:border-box;padding:24px;background:#f6f7fb;color:#0f172a;font-family:Manrope,system-ui,sans-serif;font-size:14px;display:flex;flex-direction:column;gap:16px">
+<div><h1 style="margin:0;font-size:22px;font-weight:800">Tayyari ka waqt</h1><p style="margin:6px 0 0;color:#475569;line-height:1.5">Har item kitne minute mein tayyar hona chahiye. Khali chhorein to aam had lagti hai (abhi 15 minute, "Waqt ki hadein" mein badalti hai).</p></div>
+<div class="c" style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end">
+<label class="f">Category<select><option>Sab</option><option>Pizza regular</option><option>Biryani</option></select></label>
+<label class="f">Department<select><option>Sab</option><option>Pizza</option><option>Fast food</option></select></label>
+<label class="f" style="flex:1 1 180px">Item ka naam<input placeholder="Talash"></label>
+</div>
+<div class="c" style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;background:#eef2ff">
+<label class="f">Neeche ke sab items par ek hi waqt (minute)<input type="number" value="20" style="width:120px"></label>
+<button class="p">Sab par lagao</button><span style="color:#475569;line-height:44px">Phir jo alag ho usay neeche badal lein.</span>
+</div>
+<div class="c" style="overflow-x:auto"><table class="t" style="min-width:640px"><thead><tr><th scope="col">Item</th><th scope="col">Category</th><th scope="col">Department</th><th scope="col">Tayyari ka waqt (minute)</th></tr></thead><tbody>
+<tr><th scope="row" style="font-weight:700">Chicken tikka pizza</th><td>Pizza regular</td><td>Pizza</td><td><input class="m" type="number" aria-label="Chicken tikka pizza: minute" value="20" placeholder="15" style="border:2px solid #3346d3"> <span style="color:#475569;padding-left:8px">badla hua</span></td></tr>
+<tr><th scope="row" style="font-weight:700">Fajita pizza</th><td>Pizza regular</td><td>Pizza</td><td><input class="m" type="number" aria-label="Fajita pizza: minute" value="20" placeholder="15" style="border:2px solid #3346d3"> <span style="color:#475569;padding-left:8px">badla hua</span></td></tr>
+<tr><th scope="row" style="font-weight:700">Special biryani</th><td>Biryani</td><td>Biryani</td><td><input class="m" type="number" aria-label="Special biryani: minute" value="5" placeholder="15"> <span style="color:#475569;padding-left:8px"></span></td></tr>
+<tr><th scope="row" style="font-weight:700">Zinger burger</th><td>Burgers</td><td>Fast food</td><td><input class="m" type="number" aria-label="Zinger burger: minute" value="12" placeholder="15" style="border:2px solid #3346d3"> <span style="color:#475569;padding-left:8px">badla hua</span></td></tr>
+<tr><th scope="row" style="font-weight:700">Chicken shawarma</th><td>Shawarma</td><td>Fast food</td><td><input class="m" type="number" aria-label="Chicken shawarma: minute" value="8" placeholder="15"> <span style="color:#475569;padding-left:8px"></span></td></tr>
+<tr><th scope="row" style="font-weight:700">Mango shake</th><td>Juice bar</td><td>Juice bar</td><td><input class="m" type="number" aria-label="Mango shake: minute" value="" placeholder="15"> <span style="color:#475569;padding-left:8px">aam had</span></td></tr>
+<tr><th scope="row" style="font-weight:700">Coke</th><td>Cold drinks</td><td>Cold drinks</td><td><input class="m" type="number" aria-label="Coke: minute" value="2" placeholder="15"> <span style="color:#475569;padding-left:8px"></span></td></tr>
+</tbody></table></div>
+<div style="display:flex;justify-content:flex-end;gap:12px;align-items:center"><span style="color:#475569">3 items badle hain</span><button class="p">Mehfooz karein</button></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1000,"height":920}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

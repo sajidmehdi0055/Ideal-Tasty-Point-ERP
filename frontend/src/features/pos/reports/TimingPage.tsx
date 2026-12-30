@@ -224,13 +224,14 @@ function WhoSets({ layout, canSetLimits }: BodyProps) {
   );
 }
 
-/** T-5: today's limits judge every day of the range; late starts when the limit is reached. */
+/** T-5: today's limits judge every day of the range; late starts when the limit is reached. An item's own time: as the ticket was stamped (item-preparation-time-contract.md R-6, R-7). */
 function LimitsNote({ limits, ...props }: BodyProps & { limits: Limits }) {
   return (
     <p className="leading-normal text-ink-secondary print:text-[9.5px]" data-testid="limits-note">
-      Hadein: kitchen {count(limits.kitchen_minutes)} min, delivery {count(limits.delivery_minutes)} min. Had poori hote hi order der mein gina jata hai ({count(limits.delivery_minutes)} min 00 sec se),
-      jaise kitchen ki screen par laal hota hai; us se kam "andar" hai. Yeh aaj ki setting hai aur muddat ke har din par wahi lagti hai; had badlein to purane dinon ka hisaab bhi nayi had se banta
-      hai. <WhoSets {...props} />
+      Hadein: kitchen ki aam had {count(limits.kitchen_minutes)} min, delivery {count(limits.delivery_minutes)} min. Waqt ya had poori hote hi der gini jati hai ({count(limits.delivery_minutes)} min
+      00 sec se), jaise kitchen ki screen par laal hota hai; us se kam "andar" hai. Jis item ka apna tayyari ka waqt likha hai woh usi waqt se dekha jata hai, jo ticket tayyar hote waqt likha tha; jis ka
+      nahi likha us par kitchen ki aam had lagti hai. Department ka ticket der mein tab gina jata hai jab us ke sab se aakhir mein bane items der se tayyar hue. Dono hadein aaj ki setting hain aur
+      muddat ke har din par wahi lagti hain; had badlein to purane dinon ka hisaab bhi nayi had se banta hai. <WhoSets {...props} />
     </p>
   );
 }
@@ -419,7 +420,7 @@ function GroupsView({ report, ...props }: BodyProps & { report: TimingGroups }) 
             { label: 'Tickets', numeric: true, render: row => count(row.tickets) },
             ...(phone ? [] : [average]),
             { label: 'Sab se lamba', numeric: true, render: row => minutes(row.longest) },
-            { label: `${count(limits.kitchen_minutes)} min ya zyada`, numeric: true, render: row => count(row.over) },
+            { label: 'Der se tayyar', numeric: true, render: row => count(row.over) },
             { label: '% der', numeric: true, render: row => shareText(row.share) },
           ]}
           total={['Total', ...(phone ? [minutes(all.average)] : []), count(all.tickets), ...(phone ? [] : [minutes(all.average)]), minutes(all.longest), count(all.over), shareText(all.share)]}
