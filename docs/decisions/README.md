@@ -35,6 +35,7 @@ Use ADR-0001-short-title.md and subsequent unique numbers for new records. Inven
 | [ADR-0025](ADR-0025-sale-movements-below-zero.md) | Sale movements may take a stock balance below zero (Proposed; POS-6) | 2026-12-15 |
 | [ADR-0026](ADR-0026-branch-on-new-tables.md) | Every new table carries the branch (PKQ-93; Proposed, accepted when slice 1.2 merges) | 2026-12-17 |
 | [ADR-0027](ADR-0027-accounts-module-ledger.md) | Accounts module with a double-entry ledger (PKQ-192; Proposed, accepted when slice 10.1 merges) | 2026-12-24 |
+| [ADR-0028](ADR-0028-two-servers-one-writer.md) | Two servers, one writer: restaurant server + VPS copy (direction approved; details proposed) | 2026-12-26 |
 | [2026-10-03](2026-10-03-erp-review-fixes.md) | ERP review fixes | 2026-10-03 |
 | [2026-12-08](2026-12-08-claude-only-development.md) | Claude-only development | 2026-12-08 |
 | [2026-12-09](2026-12-09-team-roadmap-merge-authority.md) | Team, roadmap and merge authority | 2026-12-09 |

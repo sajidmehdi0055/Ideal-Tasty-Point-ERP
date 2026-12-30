@@ -244,7 +244,7 @@ export const PERMISSION_CATALOG: CatalogEntry[] = [
   entry('Wastage', 'wastage.record', 'Write wastage for approval'),
   entry('Wastage', 'wastage.approve', 'Approve or reject wastage (works only for Owner and Manager logins)'),
   // Mahir 10.1 (mahir-10.1-ledger-core-contract.md 7; PKQ-192): the last two are Owner-only, never grantable.
-  entry('Accounts', 'accounts.entry.record', 'Write an accounting entry (the Owner approves it) and ask for its reversal; see own entries'),
+  entry('Accounts', 'accounts.entry.record', 'Write an accounting entry (the Owner approves it) and ask for its reversal; see own entries; see and sort the list "To sort"'),
   entry('Accounts', 'accounts.ledger.view', 'See all accounting entries, the ledger and the trial balance, with CSV (they show sales, profit and stock value)'),
   entry('Accounts', 'accounts.chart.manage', 'Add, rename, renumber and switch off accounts'),
   entry('Accounts', 'accounts.period.lock', 'Add the next financial year and lock a finished month'),
@@ -280,6 +280,8 @@ export const STORE_KEEPER_CODES: PermissionCode[] = [
   'wastage.view', 'wastage.record',
   // Mahir 4.6 (contract 6): Store Keeper writes a stock adjustment for approval.
   'stock.adjust.request',
+  // Owner 2026-12-30 (PKQ-325): adds a stock item, never changes one.
+  'item.create',
 ];
 
 /**

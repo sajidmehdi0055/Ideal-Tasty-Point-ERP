@@ -592,7 +592,13 @@ describe('S-02 base_uom migration safety refinement (real authoritative CLI comm
         '202612310680_inventory_kitchen_levels',
         '202612310690_pos_delivery_time_limit',
         '202612310700_pos_discount_counts_before_payment',
+        '202612310710_menu_item_preparation_time',
+        '202612310720_accounts_opening_balances',
+        '202612310730_platform_sync_heartbeat',
+        '202612310735_identity_store_keeper_item_create',
         '202612310740_pos_customer_lists',
+        '202612310750_accounts_counter_entries',
+        '202612310755_pos_discount_amount_search_path',
         '202612310760_pos_follow_up_call',
       ]);
 

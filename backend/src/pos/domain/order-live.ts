@@ -50,6 +50,8 @@ const kdsLine = z.object({
   instruction: z.string().nullable(), status: z.enum(['NEW', 'READY', 'CANCELLED']),
   /** POS-5 (10.2): what is cancelled of the line; a spare for "Use spare"; made Ready from a spare; take-back allowed. */
   cancelled_quantity: z.number().int().min(0), spare_available: uuid.nullable(), from_spare: z.boolean(), takeback_allowed: z.boolean(),
+  /** The item's own preparation time; null = the general limit. */
+  prep_minutes: z.number().int().min(1).max(240).nullable(),
 }).strict();
 
 export const kdsTicketLiveFields = z.object({

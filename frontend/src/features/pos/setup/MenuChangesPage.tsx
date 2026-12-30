@@ -115,6 +115,8 @@ export function changeValueText(change: MenuFieldChange, side: 'old' | 'new'): s
       return Array.isArray(value) ? (value.length > 0 ? value.map(type => ORDER_TYPE_LABELS[type as OrderType] ?? String(type)).join(', ') : 'Koi nahi') : '—';
     case 'timing':
       return isTiming(value) ? timingText(value) : 'Har waqt';
+    case 'prep_minutes':
+      return typeof value === 'number' ? `${value} minute` : 'Aam had';
     case 'active':
       return value === true ? 'Chalu' : value === false ? 'Band' : '—';
     case 'available':

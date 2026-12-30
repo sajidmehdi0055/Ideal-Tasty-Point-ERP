@@ -61,6 +61,11 @@ export function share(part: Money, whole: Money): string | null {
   const w = signedPaisa(whole);
   return w <= 0n ? null : tenths(divide(signedPaisa(part) * 1000n, w));
 }
+/** The same with two decimals, for a share of a few tenths of a percent (Mahir 8.6). */
+export function fineShare(part: Money, whole: Money): string | null {
+  const w = signedPaisa(whole);
+  return w <= 0n ? null : money(divide(signedPaisa(part) * 10_000n, w));
+}
 /** Average per count, to the paisa; null without a count. */
 export const average = (total: Money, count: number): Money | null => (count > 0 ? money(divide(signedPaisa(total), BigInt(count))) : null);
 /** Orders per day, one decimal; null without a day. */

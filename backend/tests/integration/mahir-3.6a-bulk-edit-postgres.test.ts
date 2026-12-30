@@ -95,7 +95,7 @@ describe('one save (B-2 – B-5)', () => {
     expect(BigInt(version)).toBe(BigInt(before) + 1n);
     expect(response.headers['x-menu-version']).toBe(version);
     expect(response.json()).toEqual({ menu_version: version, changed: 7,
-      summary: { prices: 2, names: 1, urdu_names: 1, codes: 1, categories: 0, departments: 1, on_off: 1 } });
+      summary: { prices: 2, names: 1, urdu_names: 1, codes: 1, categories: 0, departments: 1, on_off: 1, prep_times: 0 } });
     expect(await item(burger.id)).toMatchObject({ name, name_ur: 'زنگر', code: 'ZNG', department_id: m.pizzaDept });
     const pizza = await item(m.pizza.id);
     expect(pizza.sizes.map((s: Json) => [s.id, s.price, s.active])).toEqual(expect.arrayContaining([
@@ -133,7 +133,7 @@ describe('one save (B-2 – B-5)', () => {
   it('nothing different: no write, the version is not raised', async () => {
     const before = await h.menuVersion();
     const response = await saveOk([{ target: 'SIZE', id: m.pepsi.size, field: 'price', expected: '100', value: '100.00' }]);
-    expect(response.json()).toEqual({ menu_version: before, changed: 0, summary: { prices: 0, names: 0, urdu_names: 0, codes: 0, categories: 0, departments: 0, on_off: 0 } });
+    expect(response.json()).toEqual({ menu_version: before, changed: 0, summary: { prices: 0, names: 0, urdu_names: 0, codes: 0, categories: 0, departments: 0, on_off: 0, prep_times: 0 } });
     expect(await h.menuVersion()).toBe(before);
   });
 
@@ -315,7 +315,7 @@ describe('fill missing codes (C-4, PKQ-134 "Category + number")', () => {
     const version = await h.menuVersion();
     expect(BigInt(version)).toBe(BigInt(before) + 1n);
     expect(applied.json()).toEqual({ menu_version: version, changed: cells.length,
-      summary: { prices: 0, names: 0, urdu_names: 0, codes: cells.length, categories: 0, departments: 0, on_off: 0 } });
+      summary: { prices: 0, names: 0, urdu_names: 0, codes: cells.length, categories: 0, departments: 0, on_off: 0, prep_times: 0 } });
     expect([(await item(a.id)).code, (await item(b.id)).code, (await item(d.id)).code, (await item(kept.id)).code, (await item(off.id)).code])
       .toEqual(['PZ-08', 'PZ-09', 'DR-13', 'PZ-07', null]);
     const audits = (await h.admin.query(`SELECT entity_type, entity_id, before_data, after_data FROM menu_audit WHERE menu_version = $1 AND branch_id = $2`, [version, BRANCH])).rows;

@@ -1,5 +1,5 @@
-import type { ComponentProps, ReactNode } from 'react';
-import { Link, Navigate, NavLink } from 'react-router-dom';
+import { useEffect, useRef, type ComponentProps, type ReactNode } from 'react';
+import { Link, Navigate, NavLink, useLocation } from 'react-router-dom';
 import { Badge, Button, Input, NoAccessState, Tooltip } from '../../../design-system/components';
 import { UploadIcon } from '../../../design-system/icons';
 import { useCurrentUser } from '../../../lib/auth';
@@ -41,6 +41,8 @@ export const POS_TABS: readonly PosTab[] = [
   { to: '/pos-setup/customer-lists', label: 'Customer lists', permissions: ['pos.setup'] },
   // Mahir 8.5 (T-9): the kitchen and the delivery limit.
   { to: '/pos-setup/time-limits', label: 'Time limits', permissions: ['pos.setup'] },
+  // The preparation time of every item on one page (item-preparation-time-contract.md 1).
+  { to: '/pos-setup/prep-times', label: 'Preparation time', permissions: ['menu.manage'] },
   { to: '/pos-setup/preview', label: 'Preview', permissions: ['menu.view'] },
   // Mahir 3.5 (D-2): who changed what — menu.manage or menu.price (menu.view alone is not enough).
   { to: '/pos-setup/changes', label: 'Menu changes', permissions: ['menu.manage', 'menu.price'] },
@@ -59,15 +61,21 @@ export function PosSetupHome() {
 }
 
 const tabClass = ({ isActive }: { isActive: boolean }) =>
-  `-mb-px flex items-center whitespace-nowrap border-b-2 pb-2.5 pt-3 text-[13.5px] leading-[normal] transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus ${
+  `tab-3d -mb-px flex items-center whitespace-nowrap border-b-2 pb-2.5 pt-3 text-[13.5px] leading-[normal] transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus ${
     isActive ? 'border-action font-bold text-ink' : 'border-transparent font-medium text-ink-muted hover:text-ink'
   }`;
 
 export function PosSetupTabs() {
   const user = useCurrentUser();
+  const { pathname } = useLocation();
+  const strip = useRef<HTMLElement>(null);
+  // The strip is wider than the screen: bring the open tab into view (jsdom has no scrollIntoView).
+  useEffect(() => {
+    strip.current?.querySelector('[aria-current="page"]')?.scrollIntoView?.({ block: 'nearest', inline: 'center' });
+  }, [pathname]);
   return (
     <div className="flex items-end gap-4 overflow-x-auto border-b border-line">
-      <nav aria-label="POS setup" className="flex flex-1 gap-5">
+      <nav ref={strip} aria-label="POS setup" className="flex flex-1 gap-5">
         {posTabsFor(user).map(tab => (
           <NavLink key={tab.to} to={tab.to} className={tabClass}>
             {tab.label}

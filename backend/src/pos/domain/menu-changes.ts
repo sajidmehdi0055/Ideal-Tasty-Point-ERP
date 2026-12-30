@@ -72,7 +72,7 @@ export interface UndoResult { menu_version: string; already_undone: boolean; und
 
 /** D-6: the fields an undo writes back, per audit entity (the editable fields of that record's edit route). */
 export const UNDO_FIELDS: Record<string, readonly string[]> = {
-  ITEM: ['code', 'name', 'name_ur', 'category_id', 'department_id', 'sort_order', 'active', 'timing'],
+  ITEM: ['code', 'name', 'name_ur', 'category_id', 'department_id', 'sort_order', 'active', 'timing', 'prep_minutes'],
   ITEM_LINKS: ['addon_group_ids'],
   SIZE: ['name', 'name_ur', 'sort_order', 'active', 'variant_id'],
   CATEGORY: ['name', 'name_ur', 'sort_order', 'active', 'color', 'timing'],

@@ -52,6 +52,8 @@ export interface NavItem {
    * payments, but still starts on the Counter.
    */
   notLanding?: boolean;
+  /** Mahir 11.2: in place of `permissions` (then empty): shown when the menu offers the user at least one of these entries. */
+  offeredWith?: readonly string[];
   /** What the sidebar badge counts (lib/nav-badges), for screen readers and the tooltip; default "late" (POS-4 riders). */
   badgeNoun?: string;
 }
@@ -163,6 +165,9 @@ export const NAV_SECTIONS: NavSection[] = [
       { to: '/pos/reports/items', label: 'Item sale', pending: false, icon: UtensilsIcon, permissions: ['pos.report.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
       { to: '/pos/reports/categories', label: 'Category & department', pending: false, icon: BoxesIcon, permissions: ['pos.report.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
       { to: '/pos/reports/hours', label: 'Hourly sales', pending: false, icon: ClockIcon, permissions: ['pos.report.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
+      // Mahir 8.6: what was cancelled, and the discounts.
+      { to: '/pos/reports/cancellations', label: 'Cancellations', pending: false, icon: CircleAlertIcon, permissions: ['pos.report.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
+      { to: '/pos/reports/discounts', label: 'Discounts', pending: false, icon: TrendingDownIcon, permissions: ['pos.report.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
       // Mahir 8.5: kitchen and delivery time, and the waiters.
       { to: '/pos/reports/timing', label: 'Kitchen & delivery time', pending: false, icon: TruckIcon, permissions: ['pos.report.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
       { to: '/pos/reports/waiters', label: 'Waiter', pending: false, icon: UsersIcon, permissions: ['pos.report.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
@@ -294,9 +299,13 @@ export const NAV_SECTIONS: NavSection[] = [
     icon: ReceiptTextIcon,
     items: [
       { to: '/accounts/entries', label: 'Manual entries', pending: false, icon: ClipboardPenIcon, permissions: ['accounts.entry.record', 'accounts.ledger.view'] },
+      // Mahir 10.3 (PKQ-260): the Manager writes sorting entries here; badge = lines still to sort, set by the page.
+      { to: '/accounts/to-sort', label: 'To sort', pending: false, icon: SlidersHorizontalIcon, permissions: ['accounts.entry.record', 'accounts.ledger.view'], badgeNoun: 'to sort' },
       { to: '/accounts/ledger', label: 'Ledger', pending: false, icon: ReceiptTextIcon, permissions: ['accounts.ledger.view'] },
       { to: '/accounts/trial-balance', label: 'Trial balance', pending: false, icon: ClipboardCheckIcon, permissions: ['accounts.ledger.view'] },
+      { to: '/accounts/checks', label: 'Checks', pending: false, icon: ShieldCheckIcon, permissions: ['accounts.ledger.view'] },
       { to: '/accounts/chart', label: 'Chart of accounts', pending: false, icon: ClipboardListIcon, permissions: ['accounts.ledger.view', 'accounts.chart.manage'] },
+      { to: '/accounts/automatic', label: 'Automatic entries', pending: false, icon: ArrowLeftRightIcon, permissions: ['accounts.ledger.view', 'accounts.chart.manage'] },
       { to: '/accounts/years', label: 'Years & months', pending: false, icon: CalendarDaysIcon, permissions: ['accounts.ledger.view', 'accounts.period.lock'] },
     ],
   },
@@ -304,6 +313,18 @@ export const NAV_SECTIONS: NavSection[] = [
     label: 'Settings',
     icon: SlidersHorizontalIcon,
     items: [
+      // Mahir 11.2 (mahir-11.2-settings-home-contract.md): links to every setting, for whoever has another entry of this category.
+      {
+        to: '/settings',
+        label: 'All settings',
+        pending: false,
+        icon: SlidersHorizontalIcon,
+        permissions: [],
+        offeredWith: ['/catalog-settings', '/pos-setup', '/pos/billing', '/pos/delivery-setup', '/stock/adjustment-reasons', '/stock/count-reasons', '/admin/import'],
+        hiddenForKitchen: true,
+        hiddenForRoles: ['STATION'],
+        notLanding: true,
+      },
       {
         to: '/catalog-settings',
         label: 'Catalog Settings',
@@ -394,8 +415,10 @@ export function navPathFor(pathname: string): string | null {
 /** The entries the signed-in user may see; a section with none left is not shown. */
 export function navSectionsFor(permissions: readonly PermissionCode[], role?: Role): NavSection[] {
   const user = { permissions: [...permissions] };
-  const visible = (item: NavItem) =>
-    canAny(user, item.permissions) &&
+  const visible = (item: NavItem): boolean =>
+    (item.offeredWith
+      ? NAV_SECTIONS.some(section => section.items.some(other => item.offeredWith?.includes(other.to) && visible(other)))
+      : canAny(user, item.permissions)) &&
     (item.alsoRequires ?? []).every(code => canAny(user, [code])) &&
     !(role === 'KITCHEN' && item.hiddenForKitchen) &&
     !(role !== undefined && item.hiddenForRoles?.includes(role));

@@ -70,6 +70,8 @@ export interface MenuItem extends Omit<MenuItemRow, 'size_count' | 'price_from' 
   category_active: boolean; department_active: boolean | null;
   /** Mahir 3.4 (D-1, D-2): the item's or deal's OWN selling days and hours (null: its category's apply, or none). */
   timing: SellTiming | null;
+  /** The item's own preparation time in minutes; null = the general kitchen limit (always null on a deal). */
+  prep_minutes: number | null;
   sizes: MenuSize[];
   addon_groups: ItemAddonGroupLink[];
   deal_parts: DealPart[] | null;

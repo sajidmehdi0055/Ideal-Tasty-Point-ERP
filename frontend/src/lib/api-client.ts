@@ -1,4 +1,5 @@
 import type { LoginResult } from './auth-types';
+import { COPY_AGE_HEADER, noteCopyAge } from './copy-status';
 
 export class ApiError extends Error {
   constructor(
@@ -63,6 +64,8 @@ export interface AuthSessionHooks {
 }
 
 let accessToken: string | null = null;
+/** TEST SERVER ONLY (test_login): whose login this tab shows; the browser's one cookie may already be another user's. */
+let testUserId: string | null = null;
 let hooks: AuthSessionHooks | null = null;
 let refreshInFlight: Promise<LoginResult> | null = null;
 /** Bumped on sign-out, so a refresh that was already running cannot sign the user back in. */
@@ -72,7 +75,8 @@ export function setAuthSessionHooks(next: AuthSessionHooks | null): void {
   hooks = next;
 }
 
-export function setAccessToken(token: string | null): void {
+export function setAccessToken(token: string | null, testUser: string | null = null): void {
+  testUserId = testUser;
   accessToken = token;
 }
 
@@ -87,6 +91,7 @@ export function getSessionEpoch(): number {
 
 /** Forget the access token and cancel the effect of any refresh still running. */
 export function clearSession(): void {
+  testUserId = null;
   accessToken = null;
   sessionEpoch += 1;
 }
@@ -103,7 +108,10 @@ export function refreshSession(): Promise<LoginResult> {
   const attempt = (async () => {
     const { data } = await withRefreshLock(() => send<LoginResult>(REFRESH_PATH, { method: 'POST' }, false));
     if (epoch !== sessionEpoch) throw new ApiError(401, 'SESSION_EXPIRED', 'Signed out.');
+    // Another tab opened somebody else: a request of this tab's screen must not go out under his name.
+    if (data.test_login && testUserId !== null && testUserId !== data.user.id) throw new ApiError(401, 'SESSION_EXPIRED', 'Another user is signed in now.');
     accessToken = data.access_token;
+    if (data.test_login) testUserId = data.user.id;
     hooks?.onRefreshed(data);
     return data;
   })();
@@ -177,6 +185,8 @@ async function send<T>(path: string, init: RequestInit, allowRefresh: boolean): 
   } catch {
     throw new ApiError(0, 'NETWORK_ERROR', SERVER_UNREACHABLE_MESSAGE);
   }
+  // Only the VPS's copy sends it (ADR-0028); some test doubles have no headers at all.
+  noteCopyAge((response.headers as Headers | undefined)?.get(COPY_AGE_HEADER));
 
   if (response.status === 204) return { data: undefined as T, headers: response.headers, status: 204 };
   // A conditional GET (If-None-Match, lib/master-data.ts) whose copy is still current: no body.

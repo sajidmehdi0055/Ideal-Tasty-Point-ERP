@@ -109,7 +109,7 @@ describe('permission catalog (ADR-0015)', () => {
     expect(defaultRolePermissions('MANAGER')).toEqual(MANAGER_STARTING_CODES);
     expect(defaultRolePermissions('MANAGER')).toContain('accounts.entry.record');
     expect([...MANAGER_NOT_STARTING_CODES].sort()).toEqual([...ACCOUNTS_CODES.slice(1), 'customer.export', 'dashboard.supplier.view'].sort());
-    expect(defaultRolePermissions('STORE_KEEPER')).toEqual(['item.view', 'purchase.demand.view', 'purchase.demand.create', 'location.view', 'stock.adjust.request', 'transfer.view',
+    expect(defaultRolePermissions('STORE_KEEPER')).toEqual(['item.view', 'item.create', 'purchase.demand.view', 'purchase.demand.create', 'location.view', 'stock.adjust.request', 'transfer.view',
       'transfer.send', 'requisition.view', 'requisition.fulfil', 'count.view', 'count.enter', 'wastage.view', 'wastage.record']);
     expect(defaultRolePermissions('KITCHEN')).toEqual(['item.view', 'location.view', 'stock.adjust.request', 'transfer.view', 'transfer.receive', 'requisition.view',
       'requisition.create', 'count.view', 'count.enter', 'production.batch.view', 'wastage.view', 'wastage.record']);
@@ -162,7 +162,8 @@ describe('permission catalog (ADR-0015)', () => {
 
   it('STORE_KEEPER_STARTING_CODES is what the S2 and S3 seeds give together, closed under requires', () => {
     const seeded = seededFor('STORE_KEEPER', ['202612090040_inventory_stock_count.sql', '202612090050_inventory_kitchen_demand.sql',
-      '202612310070_inventory_wastage.sql', '202612310370_inventory_purchase_demand_return.sql', '202612310450_inventory_stock_adjustment.sql']);
+      '202612310070_inventory_wastage.sql', '202612310370_inventory_purchase_demand_return.sql', '202612310450_inventory_stock_adjustment.sql',
+      '202612310735_identity_store_keeper_item_create.sql']);
     expect(seeded.sort()).toEqual([...STORE_KEEPER_STARTING_CODES].sort());
     expect(missingRequirements(STORE_KEEPER_STARTING_CODES)).toEqual([]);
   });
@@ -520,7 +521,9 @@ describe('permission catalog (ADR-0015)', () => {
     const manager = withRoleDefaults({ userId: 'm', role: 'MANAGER', branchId: 'b' });
     expect(requirePermission(manager, 'item.view')).toEqual(manager);
     expect(() => requirePermission(manager, 'supplier.deactivate')).toThrow(expect.objectContaining({ status: 403, code: 'FORBIDDEN' }));
-    expect(() => requirePermission(withRoleDefaults({ userId: 'k', role: 'STORE_KEEPER', branchId: 'b' }), 'item.create')).toThrow(expect.objectContaining({ status: 403 }));
+    // Owner 2026-12-30 (PKQ-325): the Store Keeper adds a stock item and never changes one.
+    expect(requirePermission(withRoleDefaults({ userId: 'k', role: 'STORE_KEEPER', branchId: 'b' }), 'item.create').userId).toBe('k');
+    expect(() => requirePermission(withRoleDefaults({ userId: 'k', role: 'STORE_KEEPER', branchId: 'b' }), 'item.edit')).toThrow(expect.objectContaining({ status: 403 }));
     expect(requirePermission(withRoleDefaults({ userId: 'o', role: 'OWNER', branchId: 'b' }), 'users.manage').userId).toBe('o');
     const keeper = { userId: 'k', role: 'STORE_KEEPER', branchId: 'b', permissions: new Set(['receipt.create']) };
     expect(hasPermission(keeper, 'receipt.create')).toBe(true);

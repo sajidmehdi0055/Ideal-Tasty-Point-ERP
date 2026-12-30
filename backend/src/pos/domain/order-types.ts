@@ -176,6 +176,8 @@ export interface KdsTicketLine {
   spare_available: string | null;
   from_spare: boolean;
   takeback_allowed: boolean;
+  /** The item's own preparation time now, from the menu; null = the general limit (item-preparation-time-contract.md 4). */
+  prep_minutes: number | null;
 }
 export interface KdsTicket {
   id: string; order_id: string; order_number: number; token_no: number | null; order_type: OrderType;

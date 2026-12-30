@@ -6,6 +6,7 @@ import { CheckIcon } from '../../design-system/icons';
 import type { KdsAction, KdsBoardStore } from './board-store';
 import { useMinutesSince } from './clock';
 import { KDS_TEXT, minutesLabel, orderTypeLabel, ticketDineIn, ticketReference, ticketTitle } from './messages';
+import { cardLate, lineLate, lineTimeText } from './kds-view';
 import type { KdsTicket } from './types';
 
 type CardLine = NonNullable<KdsTicket['lines']>[number];
@@ -14,7 +15,8 @@ import { useBoardMeta, useCardView } from './use-kds-board';
 /**
  * One department ticket (pos-2-contract 11.4): token / table very large, the
  * order type, the order number small, "Added items" for a later batch, a
- * timer from `sent_at` on the server clock, red header once late. Lines:
+ * timer from `sent_at` on the server clock. An item past its preparation time is
+ * red; the whole card once every item still to make is (item-preparation-time-contract.md). Lines:
  * quantity × name — Urdu large when present, English below — size (not
  * "Regular"), deal and part, add-ons, instruction in a yellow box ("Remarks: …",
  * Mahir 1.5; the order's kitchen remark in the same box under the header). No prices,
@@ -65,7 +67,9 @@ const REMARKS_LABEL = 'Remarks';
 /** The yellow box of a kitchen remark (a line's own, and the order's at the top of the card). */
 const REMARK_BOX = 'mt-1 rounded-control border-2 border-warning-600 bg-warning-50 px-2 py-1 text-[20px] font-bold text-warning-700';
 
-function LineBody({ line }: { line: CardLine }) {
+/** `onRed`: drawn on the red of a late line, so the second-rank texts are white too. */
+function LineBody({ line, onRed = false }: { line: CardLine; onRed?: boolean }) {
+  const second = onRed ? '' : 'text-ink-secondary';
   const deal = line.kind === 'DEAL_PART' && (line.deal_name || line.part_label)
     ? [line.deal_name, line.part_label].filter(Boolean).join(' · ')
     : null;
@@ -76,12 +80,12 @@ function LineBody({ line }: { line: CardLine }) {
   return (
     <span className="flex min-w-0 flex-1 flex-col gap-0.5 text-start">
       {urduName ? <Urdu className="block text-[28px] font-bold leading-snug">{urduName}</Urdu> : null}
-      <span className={urduName ? 'text-[20px] font-medium text-ink-secondary' : 'text-[24px] font-bold'}>
+      <span className={urduName ? `text-[20px] font-medium ${second}` : 'text-[24px] font-bold'}>
         {line.item_name}
         {showSize ? <span className="font-semibold"> · {line.size_name}</span> : null}
       </span>
       {deal ? (
-        <span className="text-[18px] font-medium text-ink-secondary">
+        <span className={`text-[18px] font-medium ${second}`}>
           {deal}
           {line.deal_name_ur ? <Urdu className="ml-3 inline-block">{line.deal_name_ur}</Urdu> : null}
         </span>
@@ -109,6 +113,9 @@ function TicketLine({
   line,
   index,
   pending,
+  late,
+  onRedCard,
+  timeText,
   canAct,
   onTap,
   onTakeSpare,
@@ -118,6 +125,12 @@ function TicketLine({
   /** Sr# (from 1). */
   index: number;
   pending: boolean;
+  /** The line is still to make and past its time: red. */
+  late: boolean;
+  /** The whole card is red: a line that is not late keeps the normal ground. */
+  onRedCard: boolean;
+  /** R-5: "Waqt 5 min", "5 min tha · 3 min upar", "Tayyar". */
+  timeText: string | null;
   canAct: boolean;
   onTap: () => void;
   /** POS-5: "Use spare" on a NEW line with an OPEN spare of its size. */
@@ -131,7 +144,7 @@ function TicketLine({
   const quantity =
     !cancelled && line.cancelled_quantity > 0 ? (
       <span className="text-[24px] font-extrabold tabular-nums leading-tight" data-testid="line-quantity">
-        <span className="text-danger-700 line-through">{line.quantity}</span> → {left} ×
+        <span className={`${late ? '' : 'text-danger-700'} line-through`}>{line.quantity}</span> → {left} ×
       </span>
     ) : (
       <span className="text-[24px] font-extrabold tabular-nums leading-tight" data-testid="line-quantity">
@@ -143,8 +156,8 @@ function TicketLine({
     <span className="rounded-full bg-danger-solid px-2 py-1 text-center text-[13px] font-bold text-on-action">{KDS_TEXT.cancelled}</span>
   ) : (
     <span
-      className={`flex items-center justify-center gap-1 rounded-full px-2 py-1 text-center text-[13px] font-bold text-on-action ${
-        ready ? 'bg-success-600' : 'bg-info-600'
+      className={`flex items-center justify-center gap-1 rounded-full px-2 py-1 text-center text-[13px] font-bold ${
+        late ? 'bg-canvas text-danger-700' : ready ? 'bg-success-600 text-on-action' : 'bg-info-600 text-on-action'
       } [&>svg]:h-4 [&>svg]:w-4`}
       data-testid="line-status"
     >
@@ -154,14 +167,20 @@ function TicketLine({
   );
   const content = (
     <span className={`${LINE_GRID} w-full`}>
-      <span className="pt-1 text-[15px] font-semibold text-ink-secondary tabular-nums">{index}</span>
+      <span className={`pt-1 text-[15px] font-semibold tabular-nums ${late ? '' : 'text-ink-secondary'}`}>{index}</span>
       <span className={`flex min-w-0 flex-col ${ready ? 'line-through decoration-2' : ''}`}>
-        <LineBody line={line} />
+        <LineBody line={line} onRed={late} />
         {cancelled ? <span className="text-[16px] font-extrabold text-danger-700 no-underline">{KDS_TEXT.cancelled}</span> : null}
         {line.from_spare ? <span className="text-[15px] font-bold text-info-700">{KDS_TEXT.fromSpare}</span> : null}
       </span>
       {quantity}
       {pill}
+      {timeText ? (
+        // Its own row over the whole card: the Food column is too narrow for it on five cards in a row.
+        <span className="col-span-full whitespace-nowrap text-[15px] font-bold leading-tight tabular-nums" data-testid="line-time">
+          {timeText}
+        </span>
+      ) : null}
     </span>
   );
   const tone = `${ready ? 'opacity-60' : ''} ${cancelled ? 'line-through opacity-50' : ''} ${pending ? 'animate-pulse motion-reduce:animate-none' : ''}`;
@@ -180,14 +199,21 @@ function TicketLine({
       </button>
     ) : null;
   return (
-    <li data-line-id={line.id} data-status={line.status} className="flex flex-col">
+    <li
+      data-line-id={line.id}
+      data-status={line.status}
+      data-late={late ? 'true' : 'false'}
+      className={`flex flex-col ${late ? 'bg-danger-solid text-on-action' : onRedCard ? 'bg-canvas text-ink' : ''}`}
+    >
       {tappable ? (
         // The whole row is the button (a large target for the cook); the pill shows its state.
         <button
           type="button"
           aria-pressed={ready}
           onClick={onTap}
-          className={`flex min-h-[52px] w-full px-2 py-2 text-start text-ink outline-none focus-visible:bg-canvas-hover ${tone}`}
+          className={`flex min-h-[52px] w-full px-2 py-2 text-start outline-none ${
+            late ? 'focus-visible:bg-danger-solid-hover' : 'text-ink focus-visible:bg-canvas-hover'
+          } ${tone}`}
         >
           {content}
         </button>
@@ -233,7 +259,7 @@ function TicketCardImpl({
   if (!view) return null;
   const { ticket, pending, pendingLineIds } = view;
   const cancelledTicket = ticket.status === 'CANCELLED';
-  const late = minutes >= meta.lateAfterMinutes && !cancelledTicket;
+  const late = cardLate(ticket, minutes, meta.lateAfterMinutes);
   const title = ticketTitle(ticket);
   const reference = ticketReference(ticket);
   const dineIn = ticketDineIn(ticket);
@@ -250,12 +276,12 @@ function TicketCardImpl({
       data-pending={pending ? 'true' : 'false'}
       data-cancel-alert={ticket.cancel_alert ? 'true' : 'false'}
       data-status={ticket.status}
-      className={`flex flex-col overflow-hidden rounded-card border-2 bg-canvas shadow-card ${
+      className={`flex flex-col overflow-hidden rounded-card shadow-card ${late ? 'border-[3px] bg-danger-solid' : 'border-2 bg-canvas'} ${
         ticket.cancel_alert || late ? 'border-danger-solid' : 'border-line-strong'
       } ${compact ? '' : 'min-h-[300px]'} ${pending ? 'opacity-80' : ''} ${cancelledTicket ? 'bg-canvas-sunken' : ''}`}
     >
-      {/* K-3: the header in the order type's colour; the timer turns red once late. */}
-      <header className={`flex items-center gap-2 px-3 py-1.5 text-on-action ${ORDER_TYPE_COLOURS[ticket.order_type]}`}>
+      {/* K-3: the header in the order type's colour; on a late card it is red and the timer white. */}
+      <header className={`flex items-center gap-2 px-3 py-1.5 text-on-action ${late ? 'bg-danger-solid' : ORDER_TYPE_COLOURS[ticket.order_type]}`}>
         <h3 className="min-w-0 flex-1 truncate text-[30px] font-extrabold leading-tight tracking-tight">{title}</h3>
         <span
           className={`shrink-0 rounded-control px-2 text-[20px] font-bold tabular-nums ${late ? 'bg-canvas text-danger-700' : 'bg-black/15'}`}
@@ -338,6 +364,9 @@ function TicketCardImpl({
                 line={line}
                 index={index + 1}
                 pending={pendingLineIds.has(line.id)}
+                late={lineLate(line, minutes, meta.lateAfterMinutes)}
+                onRedCard={late}
+                timeText={lineTimeText(line, minutes, meta.lateAfterMinutes)}
                 canAct={canAct && !cancelledTicket}
                 busy={busy}
                 onTakeSpare={line.spare_available && onTakeSpare ? () => onTakeSpare(line.spare_available!, ticket.id, line.id) : undefined}
@@ -351,7 +380,7 @@ function TicketCardImpl({
           </ul>
         </>
       ) : (
-        <p className="px-3 py-4 text-[20px] text-ink-secondary">{KDS_TEXT.loadingLines}</p>
+        <p className={`px-3 py-4 text-[20px] ${late ? 'text-on-action' : 'text-ink-secondary'}`}>{KDS_TEXT.loadingLines}</p>
       )}
       <span className="flex-1" />
       {/* K-4: Prepared (whole-ticket Ready) · History · Items. */}
@@ -361,7 +390,7 @@ function TicketCardImpl({
             type="button"
             onClick={() => onAct(ticket.id, 'READY', null)}
             aria-label={`${KDS_TEXT.prepared}: ${title}`}
-            className="min-h-[56px] flex-1 rounded-full bg-danger-solid px-3 text-[20px] font-extrabold text-on-action active:opacity-80"
+            className={`min-h-[56px] flex-1 rounded-full bg-danger-solid px-3 text-[20px] font-extrabold text-on-action active:opacity-80 ${late ? 'border-2 border-on-action' : ''}`}
           >
             {KDS_TEXT.prepared} <span className="tabular-nums">🔔 {readyCount}</span>
           </button>
@@ -372,7 +401,7 @@ function TicketCardImpl({
           type="button"
           onClick={() => setPopup('history')}
           aria-label={`${KDS_TEXT.history}: ${title}`}
-          className="min-h-[48px] px-2 text-[16px] font-semibold text-info-700"
+          className={`min-h-[48px] px-2 text-[16px] font-semibold ${late ? 'text-on-action' : 'text-info-700'}`}
         >
           {KDS_TEXT.history}
         </button>
@@ -380,7 +409,7 @@ function TicketCardImpl({
           type="button"
           onClick={() => setPopup('items')}
           aria-label={`${KDS_TEXT.items}: ${title}`}
-          className="min-h-[48px] px-2 text-[16px] font-semibold text-info-700"
+          className={`min-h-[48px] px-2 text-[16px] font-semibold ${late ? 'text-on-action' : 'text-info-700'}`}
         >
           {KDS_TEXT.items}
         </button>

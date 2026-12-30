@@ -6,7 +6,7 @@ import { APPROVER_TEXT, describePosError, unpaidPrintText } from '../messages';
 import { formatMoney, formatRs, paisaOf } from '../money';
 import { RefundSlips } from '../pay/receipt/RefundSlip';
 import { type ApprovalRequest, type CancelInput, type Discount, type DiscountInput, type PosOrder, type PosStart } from '../types';
-import { CancelDialog } from './CancelDialog';
+import { CancelDialog, cancelledDetail } from './CancelDialog';
 import { DiscountDialog } from './DiscountDialog';
 import { ReasonField, reasonError, STAGE_TEXT, type UnpaidPrint } from './parts';
 import { RefundDialog } from './RefundDialog';
@@ -219,7 +219,7 @@ export function OrderMoney({
             setDialog(null);
             saved(outcome.order);
             if (outcome.kind === 'ASKED') asked(outcome.request);
-            else toast.success({ title: outcome.cancellation.scope === 'ORDER' ? 'Order cancelled' : `Cancelled ${formatRs(outcome.cancellation.amount)}`, detail: 'The kitchen sees it until it taps Seen.' });
+            else toast.success({ title: outcome.cancellation.scope === 'ORDER' ? 'Order cancelled' : `Cancelled ${formatRs(outcome.cancellation.amount)}`, detail: cancelledDetail(outcome.cancellation, outcome.foodCameBack) });
           }}
         />
       ) : null}

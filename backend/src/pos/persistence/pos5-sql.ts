@@ -104,34 +104,76 @@ export async function newestUnpaidPrint(db: Db, orderId: string): Promise<Unpaid
 
 /* ---------- discounts ---------- */
 
+/** The moment a discount is counted at: the four fragments that differ (fix-closed-day-discount contract 5). */
+interface DiscountMoment { moment: string; from: string; active: string; lineCancelled: string; orderCancelled: string }
+const DISCOUNTS_NOW: DiscountMoment = {
+  moment: '', from: '', active: `d.status = 'ACTIVE'`,
+  lineCancelled: 'pos_line_cancelled_before_payment(l.id)', orderCancelled: 'pos_order_cancelled_total(o.id)',
+};
 /**
- * What each discount counts now (5.2). A line's discount counts while its line is not fully cancelled BEFORE payment:
- * a cancellation written with a refund belongs to the refund, never to the bill (5.1, 5.4; fix-day-report-refund-discount
- * contract 3, 4), so for a paid order the sum is its bill's discount_total, before and after any refund. The same question
- * as the database function pos_order_discount_total (migration 202612310700): change both together.
+ * As at the day's close, else now ($2 = the day): the moment comes from the day row in SQL, never through a JavaScript
+ * Date (it cuts microseconds). The two sums are those of the two database functions, with the cancellations made by then.
  */
-const DISCOUNT_SELECT = `WITH lines AS (
-    SELECT COALESCE(sum(d.amount), 0) AS amount FROM pos_discount d JOIN pos_order_line l ON l.id = d.line_id
-    WHERE d.order_id = $1 AND d.status = 'ACTIVE' AND l.quantity > pos_line_cancelled_before_payment(l.id)),
-  base AS (SELECT GREATEST(o.items_total - pos_order_cancelled_total(o.id) - lines.amount, 0) AS amount FROM pos_order o, lines WHERE o.id = $1)
+const DISCOUNTS_AS_AT: DiscountMoment = {
+  moment: 't AS (SELECT COALESCE(x.closed_at, clock_timestamp()) AS at FROM pos_business_day x WHERE x.id = $2),\n  ', from: ' CROSS JOIN t',
+  active: '(d.created_at <= t.at AND (d.removed_at IS NULL OR d.removed_at > t.at))',
+  lineCancelled: `(SELECT COALESCE(sum(cl.quantity), 0) FROM pos_cancellation_line cl JOIN pos_cancellation c ON c.id = cl.cancellation_id
+      WHERE cl.line_id = l.id AND c.refund_id IS NULL AND c.created_at <= t.at)`,
+  orderCancelled: `(SELECT COALESCE(sum(cl.amount), 0) FROM pos_cancellation c JOIN pos_cancellation_line cl ON cl.cancellation_id = c.id
+      WHERE c.order_id = o.id AND c.refund_id IS NULL AND c.created_at <= t.at)`,
+};
+
+/**
+ * What each discount counts (5.2), now or as at a day's close. A line's discount counts while its line is not fully
+ * cancelled BEFORE payment: a cancellation written with a refund belongs to the refund, never to the bill (5.1, 5.4;
+ * fix-day-report-refund-discount contract 3, 4), so for a paid order the sum is its bill's discount_total, before and
+ * after any refund. The same question as the database function pos_order_discount_total (migration 202612310700): change
+ * both together.
+ */
+const discountBase = ({ moment, from, active, lineCancelled, orderCancelled }: DiscountMoment, order: string) => `WITH ${moment}lines AS (
+    SELECT COALESCE(sum(d.amount), 0) AS amount FROM pos_discount d JOIN pos_order_line l ON l.id = d.line_id${from}
+    WHERE d.order_id = ${order} AND ${active} AND l.quantity > ${lineCancelled}),
+  base AS (SELECT GREATEST(o.items_total - ${orderCancelled} - lines.amount, 0) AS amount FROM pos_order o CROSS JOIN lines${from} WHERE o.id = ${order})`;
+const discountCounted = ({ active, lineCancelled }: DiscountMoment) => `(CASE WHEN NOT ${active} THEN 0
+        WHEN d.line_id IS NOT NULL THEN CASE WHEN l.quantity > ${lineCancelled} THEN d.amount ELSE 0 END
+        ELSE LEAST(d.amount, pos_discount_amount(base.amount, d.discount_kind, d.value)) END)`;
+const discountSelect = (at: DiscountMoment) => `${discountBase(at, '$1')}
 SELECT d.id, d.line_id, CASE WHEN l.id IS NULL THEN NULL ELSE ${lineLabel('l')} END AS line_label, d.discount_kind AS kind, d.value::text AS value,
   d.base_amount::text AS base_amount, d.amount::text AS amount,
-  (CASE WHEN d.status <> 'ACTIVE' THEN 0
-        WHEN d.line_id IS NOT NULL THEN CASE WHEN l.quantity > pos_line_cancelled_before_payment(l.id) THEN d.amount ELSE 0 END
-        ELSE LEAST(d.amount, pos_discount_amount(base.amount, d.discount_kind, d.value)) END)::numeric(14,2)::text AS counted_amount,
+  ${discountCounted(at)}::numeric(14,2)::text AS counted_amount,
   d.reason, ru.display_name AS requested_by_name, au.display_name AS approved_by_name, ar.request_number::int AS approval_request_number,
   d.status, xu.display_name AS removed_by_name, ${ts('d.removed_at')} AS removed_at, d.remove_reason, ${ts('d.created_at')} AS created_at
-FROM pos_discount d CROSS JOIN base
+FROM pos_discount d CROSS JOIN base${at.from}
 LEFT JOIN pos_order_line l ON l.id = d.line_id
 JOIN app_user ru ON ru.id = d.requested_by
 LEFT JOIN app_user au ON au.id = d.approved_by
 LEFT JOIN pos_approval_request ar ON ar.id = d.approval_request_id
 LEFT JOIN app_user xu ON xu.id = d.removed_by
 WHERE d.order_id = $1`;
+const DISCOUNT_SELECT = discountSelect(DISCOUNTS_NOW);
 
+/** What the discounts of an order count now. */
 export async function readDiscounts(db: Db, orderId: string): Promise<Discount[]> {
   return (await db.query<Discount>({ name: 'pos5-discounts', text: `${DISCOUNT_SELECT} ORDER BY d.created_at, d.id`, values: [orderId] })).rows;
 }
+
+/** The day report's read: `counted_amount` as at the close of the day (now while it is open); every other column as now. */
+export async function readDiscountsAsAt(db: Db, orderId: string, dayId: string): Promise<Discount[]> {
+  return (await db.query<Discount>({
+    name: 'pos5-discounts-as-at', text: `${discountSelect(DISCOUNTS_AS_AT)} ORDER BY d.created_at, d.id`, values: [orderId, dayId],
+  })).rows;
+}
+
+/**
+ * Mahir 8.6 (D-1): what each discount of one order of a larger statement counts as at the close of the day `day`, for a
+ * LATERAL join: `order` and `day` are columns of that statement, under an alias this text does not use itself (d, l, o, t,
+ * x, c, cl). `base` = what it is counted on: the line's items, or the order's items less the cancellations and the line
+ * discounts.
+ */
+export const countedDiscountsSql = (order: string, day: string) => `${discountBase(DISCOUNTS_AS_AT, order).replace('$2', () => day)}
+SELECT d.id, d.line_id, d.discount_kind AS kind, d.value, d.reason, d.requested_by, d.approved_by, d.created_at, l.item_name, l.size_name,
+       CASE WHEN d.line_id IS NULL THEN base.amount ELSE d.base_amount END AS base, ${discountCounted(DISCOUNTS_AS_AT)}::numeric(14,2) AS counted
+FROM pos_discount d CROSS JOIN base CROSS JOIN t LEFT JOIN pos_order_line l ON l.id = d.line_id WHERE d.order_id = ${order}`;
 
 export async function readDiscount(db: Db, orderId: string, id: string): Promise<Discount | null> {
   return (await db.query<Discount>({ name: 'pos5-discount', text: `${DISCOUNT_SELECT} AND d.id = $2`, values: [orderId, id] })).rows[0] ?? null;

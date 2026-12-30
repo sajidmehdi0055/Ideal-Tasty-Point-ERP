@@ -1,8 +1,8 @@
-# Current Handoff — 6.6 Daily variance (main ec417c04) and UI Counter 1 (b3ce4ff5)
+# Current Handoff — Third joint merge (main 4b9476fe)
 
 ## Project status at a glance (read this first — no need to read old chats)
 
-_Updated by the Master after every merge. Last update: 2026-12-30 (6.6 Daily variance, ec417c04; UI Counter 1, b3ce4ff5; before them the second joint merge, 02551bff, 2026-12-26; the joint merge of thirteen slices, 6ca5c20, was on 2026-12-25)._
+_Updated by the Master after every merge. Last update: 2026-12-30 evening (third joint merge, 4b9476fe; before it the side menu, 2350fe05, 6.6 Daily variance, ec417c04, UI Counter 1, b3ce4ff5; earlier joint merges 02551bff, 2026-12-26, and 6ca5c20, 2026-12-25)._
 
 **On main (done, pushed to GitHub):**
 - Platform: users, login, roles, per-user permissions; notifications (in-app + phone push); data import; demo data; local-server install scripts; nightly backup + restore test; laptop test copy (`deploy/laptop-test`, `Run-Laptop-Test.cmd` on the owner's laptop).
@@ -100,7 +100,50 @@ _Updated by the Master after every merge. Last update: 2026-12-30 (6.6 Daily var
 
 ---
 
-## 6.6 Daily variance and UI Counter 1 — fast-forwarded to main ec417c04
+## Third joint merge — fast-forwarded to main 4b9476fe
+
+Date: 2026-12-30. Authority: owner in the Master chat, 17:00 PKT, "Haan, sab merge karo. Do alag reviewer aur poore tests pass hone par main mein mila kar GitHub par push kar do." (PKQ-295). Joined on `integration/2026-12-30-joint`, base main 2350fe05.
+
+## What
+
+| Slice | Branch head | Migration (2026123...) | Contract / record |
+|---|---|---|---|
+| Package security updates (lockfiles only) | 5b94ff1e | none | here |
+| Preparation time per item | 56d318c2 | 10710 | `item-preparation-time-contract.md` |
+| Mahir 10.2 opening balances, 10.3 entries from the counter | 3dbb86dc | 10720, 10750 | `mahir-10.2-…`, `mahir-10.3-counter-entries-contract.md` |
+| Sync stages 0, 1, 3 (ADR-0028), test login, Store Keeper `item.create` (PKQ-325) | d389e26d | 10730, 10735 | `VPS-SERVER.md`, `sync-0-proof.md`; PKQ-320 to 327 |
+| CRM-1 customer page, CRM-2 lists | ac350f52 | 10740 | `crm-1-…`, `crm-2-customer-lists-contract.md` |
+| Mahir 11.2 All settings | 1204cc43 | none | `mahir-11.2-settings-home-contract.md` |
+| Mahir 8.6 cancellations and discounts, closed-day discount fix | 28073d2f | none | 8.6 contract, `fix-closed-day-discount-contract.md` |
+| Cancellation while the day closes (PKQ-356) | 298895be | none | `fix-cancel-at-day-close-contract.md` |
+| UI Counter 2 (raised buttons and tabs), 3 (delivery cart), 4 (payment window) | 5d3f8fdb, 47cb665e, 9e8d8c0a | none | `ui-counter-2-…`, `-3-…`, `-4-…-contract.md` |
+
+By the Master on top: the accounting worker never runs on the live copy (`server.ts`); three entries in All settings; the open POS setup tab scrolls into view; a missing brace in `index.css`; Phase 13 CRM in the roadmap; and **migration 202612310755**: a backup or a live copy holding a discount did not restore, because `pos_discount_amount` had no fixed `search_path`. That fault was on main before.
+
+**Highest migration on main: 202612310755.** Reserved: 0760 CRM-3, 0770 slice 10.4. No new direct dependency. New permission default: Store Keeper `item.create`.
+
+**After taking this main in:** `npm ci` in backend and frontend, `npm run migrate`, `runtime-grants.sql` again. A server older than 0755 that already has a discount: `VPS-SERVER.md` section 4 before `itp-erp deploy`; an old backup: `BACKUP-RESTORE.md`, last section.
+
+**Side menu, UI-MENU-001** (chat "Side Menu", 2350fe05, owner 2026-12-30 03:13 "kr do", PKQ-350 to 352, `side-menu-1-contract.md`): fast-forwarded and pushed by that chat, recorded here. Frontend only: 71 options in 11 categories, English screen names. Combined review PASS, full frontend suite 2709 passed on that commit.
+
+## Verification and review
+
+- Two independent reviewers, both Claude like the implementers (no outside review). Security / Review: FAIL on 9764ce23 (the discount restore fault) and on 030e4fc4 (one test expectation) → fixed → **PASS on exactly 4b9476fe**. QA: PASS WITH NOTES on 9764ce23, **PASS on exactly 4b9476fe**.
+- Full suites on 4b9476fe (QA): backend unit 1855 passed; integration 1988 passed, 0 failed, 16 skipped; frontend 2865 passed; typecheck, lint, builds, `migrate:check`, `db:reference` clean.
+- Skipped: sync-0 and sync-3 need a second server; Security ran them on 030e4fc4, 5 / 5 and 9 / 9 (only documents and one frontend test changed after it). The opt-in speed tests of 6.3 and 6.6 were not run.
+- Proved by hand: backup and restore with 17 discounts, live copy with discounts, a money flow over two days (day report, 8.6, accounting entries agree), upgrade 0700 → 0750 with data.
+
+## Notes / later
+
+- Not checked: PostgreSQL 17 (the servers use it), a real `itp-erp deploy` of this version, the Windows backup scripts, dark mode, print on paper.
+- MINOR: 2 moderate `npm audit` findings in the backend, development only (`minimatch` through `glob`).
+- No automated test for "no accounting worker on the copy"; proved by hand.
+- Counter at 1366 px: a long rider name is cut; "Hold orders" is cut and "POS" sits under the first tab (older); on a phone the Counter is 75 px too wide (older).
+- 8.6: the share of cancelled orders can pass 100 %, late cancellations count on their own day (contract C-3).
+- Next: `fix/lost-database-connection` 1c429e19 (chat 10, pushed, not in this merge).
+- PKQ-209 stays open: `search_path` on the older functions and TEMPORARY, before a real install.
+
+## Previous handoff — 6.6 Daily variance and UI Counter 1 — fast-forwarded to main ec417c04
 
 Date: 2026-12-30.
 
@@ -121,29 +164,3 @@ Date: 2026-12-30.
 - With the collapsed menu the icons run down the page (about 3,340 px in a full-page picture): chat "Side Menu" replaces it.
 - Highest migration on main stays 202612310700. Phase 6 has only 6.8 left (after the trial).
 - Owner's word 2026-12-30 01:09: the CRM is part of the plan (Phase 13, Project doc `claude/CRM-PLAN.md`); to be added to ERP-ROADMAP 4a with the next documentation change.
-
-## Previous handoff — Second joint merge — fast-forwarded to main 02551bff
-
-Date: 2026-12-26. Authority: owner in the Master chat, 2026-12-25 23:57 PKT, "merge karo", after the Master had listed these branches. Joined on `integration/2026-12-26-batch` from main 9d7c30fd, in this order (heads as pushed by their chats): 6.9 bffca626 (migration 202612310680), 9.4 e8f5faba (0660), 7.4 part 2 dfd24175 (0670), 8.5 5a9bb347 (0690; holds 8.4 89a61d30), day-report discount fix 21ad510b (0700, PKQ-230), Orders list amount and report day e98b4850 (PKQ-231), 9.5 documents 00ef1e6e. Main had not moved: fast-forward to 02551bff. Highest migration on main: 202612310700.
-
-## What
-
-- Each slice's own record is in its contract under `docs/engineering/`.
-- Conflicts were in the shared lists and in the setup code where 9.2 (halls) and 9.4 (customer groups) meet (`setup-store.ts`, `register-pos.ts`, `menu-audit.ts`, `PlacesPages.tsx`). 9.4's list `UNSEEDED_CODES` was joined into `MANAGER_NOT_STARTING_CODES`: `customer.export` starts with no role but the Owner.
-- Master commits on top: reference docs regenerated; PKQ-247 CONFIRMED (9.5 is built after the store trial); stale duplicate rows PKQ-182 to 185 removed again; test corrections only: the 9.4 and 6.9 migration tests hold when later migrations exist, and the 9.4 search tag is never digits only (digits are searched as a phone).
-
-**Upgrading (all five together):** stop the API, take a backup, `npm run migrate` (0660, 0670, 0680, 0690, 0700; owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` at once (without the 6.9 grants every stock movement fails, order Ready included), then start the new backend and frontend together. 0670 and 0700 have no note of their own in `backend/README.md`: the new backend needs both (login with run-out sessions; reading an order's discounts).
-
-## Verification and review
-
-- Two separate reviewers on exactly 02551bff (money and stock). Security / Review: **PASS WITH NOTES**, two MINOR (below). QA: **PASS WITH NOTES**, no BLOCKER / MAJOR / MINOR.
-- Full suites on 02551bff: backend unit 106 files / 1772 passed; integration 139 files, 1776 passed, 0 failed, 1 skipped (`mahir-6.3-speed`, opt-in); frontend 209 files / 2615 passed; typecheck, lint, build; `migrate:check`, `db:reference` clean; upgrade from 0650 with demo data, re-run, Down and Up of the five.
-- QA probes on the built app with runtime grants only: kitchen alert fires once on Ready; order screen, Orders list, Done orders and bill show the same amount; day report, Z-report and Sale report keep the discount after a line refund.
-- Limits: PostgreSQL 16, not 17; reviewers are Claude (same provider); designs not compared again at the join; paper printing and phone push not tested; no real-data migration run.
-
-## Notes / later
-
-- MINOR, before a real install, with PKQ-209: pin `search_path` on `inventory_guard_item_kitchen_level()` (0680), `pos_line_cancelled_before_payment()` and `pos_order_discount_total()` (0700), `pos_seed_customer_levels()` (0660).
-- MINOR: upgrade notes for 0670 and 0700 are missing in `backend/README.md` (text above).
-- NOTE: the hour, timing and waiter reports still open on yesterday (PKQ-231 names only Item sale and Category; ask the owner). With 16 setup tabs "Menu changes" needs sideways scrolling at 1366 px. `/pos-setup/customers` preloads another page's chunk. Some test titles still say the Manager lacks three codes (it is five).
-- Known defect, not fixed: a closed day's discount section changes when an order that was unpaid at the close is cancelled whole later (chat 8, waits for the owner's word).

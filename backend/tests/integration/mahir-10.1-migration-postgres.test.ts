@@ -123,24 +123,29 @@ describe('upgrade to the ledger core, re-run, grants and Down (real PostgreSQL)'
         GROUP BY table_name, privilege_type
       ORDER BY 1, 2`, [role, schema])).rows.map(r => `${r.table_name} ${r.privilege_type} ${r.columns}`);
     expect(granted).toEqual([
-      'acc_account INSERT account_group,branch_id,code,created_by,hand_allowed,id,name,party_kind,system_key',
+      'acc_account INSERT account_group,branch_id,code,created_by,hand_allowed,id,money_kind,name,party_kind,system_key',
       'acc_account SELECT *',
-      'acc_account UPDATE account_group,active,code,name,updated_by',
+      'acc_account UPDATE account_group,active,code,money_kind,name,updated_by',
       'acc_doc_counter INSERT branch_id,last_number,series',
       'acc_doc_counter SELECT *',
       'acc_doc_counter UPDATE last_number',
-      'acc_entry INSERT branch_id,created_by,entry_date,id,kind,narration,reference,request_hash,request_key,reverses_entry_id',
+      'acc_entry INSERT branch_id,created_by,cut_off_at,entry_date,id,kind,narration,reference,request_hash,request_key,reverses_entry_id',
       'acc_entry SELECT *',
       'acc_entry_decision INSERT branch_id,created_by,decision,entry_id,id,reason,request_hash,request_key',
       'acc_entry_decision SELECT *',
       'acc_entry_file INSERT branch_id,entry_id,id,media_type,original_size_bytes,request_key,sha256,size_bytes,storage_path,uploaded_by',
       'acc_entry_file SELECT *',
-      'acc_entry_line INSERT account_id,branch_id,credit,customer_id,debit,entry_id,id,line_no,remark,rider_id,staff_id,supplier_id',
+      'acc_entry_line INSERT account_id,branch_id,credit,customer_id,debit,entry_id,id,line_no,remark,rider_id,settles_line_id,staff_id,supplier_id',
       'acc_entry_line SELECT *',
       'acc_entry_state SELECT *',
       'acc_ledger_line SELECT *',
+      'acc_link INSERT account_id,branch_id,expense_head_id,id,method_kind,payment_method_id,updated_by',
+      'acc_link SELECT *',
+      'acc_link UPDATE account_id,updated_by',
       'acc_month SELECT *',
       'acc_month UPDATE changed_by,reason,status',
+      'acc_source_skip SELECT *',
+      'acc_to_sort_line SELECT *',
       'acc_year INSERT branch_id,created_by,end_date,id,name,start_date',
       'acc_year SELECT *',
     ]);
@@ -148,7 +153,8 @@ describe('upgrade to the ledger core, re-run, grants and Down (real PostgreSQL)'
     expect((await runtime.query('SELECT count(*)::int AS n FROM acc_ledger_line')).rows[0].n).toBe(0);
     expect((await runtime.query('SELECT count(*)::int AS n FROM acc_entry_state')).rows[0].n).toBe(0);
     await expect(runtime.query('SELECT 1 FROM acc_audit')).rejects.toThrow(/permission denied/);
-    await expect(runtime.query('SELECT 1 FROM acc_source_skip')).rejects.toThrow(/permission denied/);
+    // Mahir 10.3: the skips are read, still never written.
+    await expect(runtime.query(`INSERT INTO acc_source_skip (branch_id, source_kind, source_id, source_step, reason) VALUES ('b', 'POS_DAY', gen_random_uuid(), 'CLOSE', 'x')`)).rejects.toThrow(/permission denied/);
     await expect(runtime.query('SELECT acc_write_audit()')).rejects.toThrow(/permission denied|trigger/);
     await expect(runtime.query('SELECT acc_create_months()')).rejects.toThrow(/permission denied|trigger/);
     expect((await runtime.query(`SELECT acc_needs_decision('MANAGER') AS waits`)).rows[0].waits).toBe(true);

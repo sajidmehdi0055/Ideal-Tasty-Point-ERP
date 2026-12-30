@@ -1,4 +1,5 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
 import type { Pool, PoolClient } from 'pg';
 import type { AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
@@ -10,18 +11,32 @@ import type { FileUpload } from '../../platform/files/file-routes.js';
 import { storeFile } from '../../platform/files/file-store.js';
 import { UPLOAD_FILE_EXTENSION } from '../../platform/files/file-types.js';
 import { assertSameRequest } from '../../platform/idempotency/idempotency.js';
+import { paisa } from '../../platform/text/money.js';
 import { fieldOf, isUniqueViolation } from '../../platform/pg-errors.js';
-import type { AccountsRepository, EntryPageQuery, EntryRetry, EntryScope, ServableEntryFile } from '../application/accounts-repository.js';
-import { CHART_SEED } from '../domain/chart.js';
+import { readLinkSources } from '../../pos/application/accounts-read-contract.js';
+import type { AccountsRepository, CheckNames, EntryPageQuery, EntryRetry, EntryScope, ServableEntryFile, ToSortPageQuery } from '../application/accounts-repository.js';
+import { CHART_SEED, type SystemKey } from '../domain/chart.js';
 import {
-  ENTRY_FILE_LIMIT, firstYearEnd, formatEntryNumber, notBalanced, partyRequired, yearName, type Account, type AccountInput, type AccountListQuery,
+  alreadySorted, buildChecks, LINKABLE_METHOD_KINDS, sortBeforeLine, TO_SORT_KEYS, type Checks, type Links, type LinkSource, type PendingDay, type PostingAnswer,
+  type SortInput, type ToSortFilters, type ToSortLine, type ToSortPage,
+} from '../domain/counter.js';
+import {
+  checkBalanced, ENTRY_FILE_LIMIT, firstYearEnd, formatEntryNumber, notBalanced, partyRequired, yearName, type Account, type AccountInput, type AccountListQuery,
   type AccountPatch, type DecisionInput, type EntryDetailData, type EntryFile, type EntryFilters, type EntryInput, type EntryRecord, type LedgerQuery,
   type TrialBalanceQuery, type YearData,
 } from '../domain/ledger.js';
+import {
+  checkTypedLines, openingAccountNotTyped, openingLines, openingNarration, type OpeningBalances, type OpeningBlocker, type OpeningInput, type OpeningPreview,
+  typedAccounts, withSaved,
+} from '../domain/opening.js';
+import { booksStart, checkFigures, LINK_COLUMN, linksOf, pendingDays, sortTargets, toSortExport, toSortPage } from './counter-sql.js';
+import { answeredZero, cutOffIsValid, newCutOff, openingBlockers, openingEntry, openingFiguresOf, openingPlace, type OpeningPlace } from './opening-sql.js';
 import { accountRows, entryDetail, entryFiles, entryRows, ledgerOf, trialBalanceOf, yearRows, yearsData } from './ledger-sql.js';
 
 /**
- * Mahir parity slice 10.1 (docs/engineering/mahir-10.1-ledger-core-contract.md 3, 4, 7). Every write is one READ
+ * Mahir parity slices 10.1 (docs/engineering/mahir-10.1-ledger-core-contract.md 3, 4, 7) and 10.2 (opening balances,
+ * mahir-10.2-opening-balances-contract.md 2 to 5; reads in opening-sql.ts) and 10.3 (entries from the counter,
+ * mahir-10.3-counter-entries-contract.md 2, 5 to 8; reads in counter-sql.ts). Every write is one READ
  * COMMITTED transaction. An entry, decision or reversal: request lock → the first record of the same key → the acting
  * user's row → the checks → the insert-only rows; the database guards take the locks in the order of contract 4
  * (month row FOR SHARE → the entry's lock → the counter row), repeat the checks, give the number and write the audit
@@ -31,6 +46,10 @@ type Db = Pick<PoolClient, 'query'>;
 
 const RAISED = 'P0001';
 const FOREIGN_KEY_VIOLATION = '23503';
+const CHECK_VIOLATION = '23514';
+/** Contract 10.2, 4: how long a save waits for older write transactions to end. */
+const SETTLE_MS = 3000;
+const SETTLE_POLL_MS = 100;
 const forbidden = () => new AppError(403, 'FORBIDDEN', 'Your user cannot do this now; sign in again');
 const ownerOnly = () => new AppError(403, 'FORBIDDEN', 'Only an Owner can do this');
 const notSetUp = () => new AppError(409, 'NOT_SET_UP', 'The accounts are not set up yet; the Owner sets them up first');
@@ -51,11 +70,29 @@ const yearOverlap = () => new AppError(409, 'YEAR_OVERLAP', 'The branch already 
 const monthNotOver = () => new AppError(409, 'MONTH_NOT_OVER', 'A month can be locked only after its last day');
 const monthHasWaiting = (details?: Record<string, unknown>) =>
   new AppError(409, 'MONTH_HAS_WAITING', 'An entry of this month still waits for the Owner; approve or reject it first', details);
+const monthHasUnposted = (details?: Record<string, unknown>) =>
+  new AppError(409, 'MONTH_HAS_UNPOSTED', 'A business day of this month is still open or has no entry yet', details);
+const lineIsSorted = () => new AppError(409, 'LINE_IS_SORTED', 'A line of this entry is already sorted; reverse the sorting first');
+const lineNotFound = (details?: Record<string, unknown>) => new AppError(404, 'LINE_NOT_FOUND', 'This line is not in the list to sort', details);
+const linkNotAllowed = () => new AppError(409, 'LINK_ACCOUNT_NOT_ALLOWED',
+  'An expense head leads to an active expense account, an online or bank method to an active bank or wallet account');
 const monthStateChanged = () => new AppError(409, 'MONTH_STATE_CHANGED', 'The month was locked or reopened meanwhile; look at it again');
 const entryNotWaiting = () => new AppError(409, 'ENTRY_NOT_WAITING', 'This entry is not waiting for approval (any more)');
 const entryNotPosted = () => new AppError(409, 'ENTRY_NOT_POSTED', 'Only an entry that counts can be reversed');
 const reversalExists = () => new AppError(409, 'REVERSAL_EXISTS', 'This entry already has a reversal');
 const entryIsAutomatic = () => new AppError(409, 'ENTRY_IS_AUTOMATIC', 'An automatic entry is corrected where it was written, not reversed by hand');
+const monthBeforeStart = () => new AppError(409, 'MONTH_BEFORE_START', 'The books begin after this month; it stays locked');
+const moneyKindNotAllowed = () => new AppError(400, 'MONEY_KIND_NOT_ALLOWED', 'Only an ordinary asset account is marked as cash, bank or wallet');
+const entryIsOpening = () => new AppError(409, 'ENTRY_IS_OPENING', 'The opening balances are corrected on their own page, not reversed');
+const openingExists = () => new AppError(409, 'OPENING_EXISTS', 'The opening balances are already saved; correct them instead');
+const openingTooEarly = () => new AppError(409, 'OPENING_TOO_EARLY', 'The day the books start has not come yet');
+const entriesBeforeStart = () => new AppError(409, 'ENTRIES_BEFORE_START', 'An entry dated before the start day still counts; reverse it first');
+const openingTryAgain = () => new AppError(409, 'OPENING_TRY_AGAIN', 'Another record is just being saved; try again in a moment');
+const openingCutOffFixed = (details?: Record<string, unknown>) =>
+  new AppError(409, 'OPENING_CUT_OFF_FIXED', 'Automatic entries exist: the corrected opening keeps the day and time of the first one', details);
+const openingCutOffInvalid = () => new AppError(400, 'OPENING_CUT_OFF_INVALID', 'The time of the figures is not valid; load the figures again');
+const openingDayNotClosed = (details?: Record<string, unknown>) =>
+  new AppError(409, 'OPENING_DAY_NOT_CLOSED', 'A business day before the start day is still open; close it first', details);
 const entryIsReversal = () => new AppError(409, 'ENTRY_IS_REVERSAL', 'A reversal cannot be reversed; write the entry again');
 
 /** The guards' message prefixes (migration 202612310500 part 11) as the API's errors; the raw text is never sent. */
@@ -82,6 +119,29 @@ const GUARD_ERRORS: Readonly<Record<string, () => AppError>> = {
   REVERSAL_EXISTS: reversalExists,
   ENTRY_IS_AUTOMATIC: entryIsAutomatic,
   ENTRY_IS_REVERSAL: entryIsReversal,
+  // Migration 202612310720 (10.2). OPENING_DATE_INVALID: a month was locked or reopened while the entry was being saved.
+  MONTH_BEFORE_START: monthBeforeStart,
+  OPENING_EXISTS: openingExists,
+  OPENING_TOO_EARLY: openingTooEarly,
+  OPENING_DATE_INVALID: openingTryAgain,
+  OPENING_WRITERS_RUNNING: openingTryAgain,
+  OPENING_CUT_OFF_INVALID: openingCutOffInvalid,
+  OPENING_CUT_OFF_FIXED: openingCutOffFixed,
+  OPENING_ACCOUNT: openingAccountNotTyped,
+  ENTRIES_BEFORE_START: entriesBeforeStart,
+  // Migration 202612310750 (10.3). SORT_LINE_REQUIRED and SORT_LINE_MISMATCH cannot come from the request: a 500 with a log line.
+  LINK_ACCOUNT_NOT_ALLOWED: linkNotAllowed,
+  MONTH_HAS_UNPOSTED: monthHasUnposted,
+  LINE_IS_SORTED: lineIsSorted,
+  LINE_NOT_FOUND: lineNotFound,
+  ALREADY_SORTED: alreadySorted,
+  SORT_BEFORE_LINE: sortBeforeLine,
+};
+const BLOCKER_ERRORS: Readonly<Record<OpeningBlocker, (place: OpeningPlace) => AppError>> = {
+  OPENING_TOO_EARLY: openingTooEarly,
+  MONTH_LOCKED: monthLocked,
+  ENTRIES_BEFORE_START: entriesBeforeStart,
+  OPENING_DAY_NOT_CLOSED: place => openingDayNotClosed({ open_day_date: place.open_day_date }),
 };
 
 export function mapAccountsGuard(error: unknown): unknown {
@@ -97,11 +157,15 @@ export function mapAccountsGuard(error: unknown): unknown {
     if (constraint === 'acc_entry_decision_entry_unique') return entryNotWaiting();
     if (constraint === 'acc_year_start_unique' || constraint === 'acc_year_name_unique') return yearOverlap();
   }
+  if (code === CHECK_VIOLATION && constraint === 'acc_account_money_kind_asset') return moneyKindNotAllowed();
   if (code === FOREIGN_KEY_VIOLATION && /^acc_entry_line_(customer|rider|supplier|staff)/.test(constraint)) return partyNotFound();
   return error;
 }
 
 const lock = (db: Db, key: string) => db.query('SELECT acc_lock($1)', [key]);
+const openingLock = (branchId: string) => `acc_opening:${branchId}`;
+/** What is left of a line to sort; taken before any month row (10.3), as the guard does. */
+const sortLock = (branchId: string) => `acc_sort:${branchId}`;
 const holdOpenMonth = (db: Db, branchId: string, date: string | null) =>
   db.query('SELECT acc_hold_open_month($1, COALESCE($2::date, acc_today()))', [branchId, date]);
 
@@ -119,6 +183,49 @@ async function replayOf(db: Db, table: RetryTable, auth: AuthContext, retry: Ent
 
 const isSetUp = async (db: Db, branchId: string) => (await db.query('SELECT 1 FROM acc_account WHERE branch_id = $1 LIMIT 1', [branchId])).rowCount !== 0;
 
+/** Lines of one entry; missing sides are 0, missing names NULL. */
+interface LineRow {
+  account_id: string; debit?: string | undefined; credit?: string | undefined; customer_id?: string | null | undefined; supplier_id?: string | null | undefined;
+  rider_id?: string | null | undefined; staff_id?: string | null | undefined; remark?: string | null | undefined; settles_line_id?: string | null | undefined;
+}
+async function insertLines(db: Db, branchId: string, entryId: string, lines: readonly LineRow[]): Promise<void> {
+  await db.query(
+    `INSERT INTO acc_entry_line (id, branch_id, entry_id, line_no, account_id, debit, credit, customer_id, supplier_id, rider_id, staff_id, remark, settles_line_id)
+     SELECT gen_random_uuid(), $1, $2, t.line_no, t.account_id, t.debit, t.credit, t.customer_id, t.supplier_id, t.rider_id, t.staff_id, t.remark, t.settles_line_id
+     FROM unnest($3::uuid[], $4::numeric[], $5::numeric[], $6::uuid[], $7::uuid[], $8::uuid[], $9::uuid[], $10::text[], $11::uuid[])
+       WITH ORDINALITY AS t(account_id, debit, credit, customer_id, supplier_id, rider_id, staff_id, remark, settles_line_id, line_no) ORDER BY t.line_no`,
+    [branchId, entryId, lines.map(l => l.account_id), lines.map(l => l.debit ?? '0'), lines.map(l => l.credit ?? '0'), lines.map(l => l.customer_id ?? null),
+      lines.map(l => l.supplier_id ?? null), lines.map(l => l.rider_id ?? null), lines.map(l => l.staff_id ?? null), lines.map(l => l.remark ?? null),
+      lines.map(l => l.settles_line_id ?? null)],
+  );
+}
+
+/** The reversal of an entry: the exact mirror (the database checks it at commit); the guard gives it its date. */
+async function insertReversal(db: Db, branchId: string, entryId: string, reason: string, actorId: string, retry: EntryRetry): Promise<string> {
+  const reversalId = randomUUID();
+  await db.query(
+    `INSERT INTO acc_entry (id, branch_id, kind, entry_date, narration, reverses_entry_id, created_by, request_key, request_hash)
+     VALUES ($1, $2, 'REVERSAL', acc_today(), $3, $4, $5, $6, $7)`,
+    [reversalId, branchId, reason, entryId, actorId, retry.key, retry.hash],
+  );
+  await db.query(
+    `INSERT INTO acc_entry_line (id, branch_id, entry_id, line_no, account_id, debit, credit, customer_id, supplier_id, rider_id, staff_id, remark)
+     SELECT gen_random_uuid(), l.branch_id, $1, l.line_no, l.account_id, l.credit, l.debit, l.customer_id, l.supplier_id, l.rider_id, l.staff_id, l.remark
+     FROM acc_entry_line l WHERE l.entry_id = $2 ORDER BY l.line_no`,
+    [reversalId, entryId],
+  );
+  return reversalId;
+}
+
+/** True once every older write transaction has ended (contract 10.2, 4); asks again for up to SETTLE_MS. */
+async function writersSettled(db: Db): Promise<boolean> {
+  for (const until = Date.now() + SETTLE_MS; ;) {
+    if ((await db.query<{ settled: boolean }>('SELECT acc_writers_settled() AS settled')).rows[0]!.settled) return true;
+    if (Date.now() >= until) return false;
+    await sleep(SETTLE_POLL_MS);
+  }
+}
+
 export class PgAccountsRepository implements AccountsRepository {
   constructor(private readonly pool: Pool) {}
 
@@ -131,18 +238,25 @@ export class PgAccountsRepository implements AccountsRepository {
     }
   }
 
-  /** An entry, decision or reversal: the request lock, the stored record of the same key, then `work`; answers the entry's view. */
-  private async write(table: RetryTable, auth: AuthContext, retry: EntryRetry, work: (client: PoolClient, actor: ActorRow) => Promise<string | null>) {
+  /** An entry, decision or reversal: the request lock, the stored record of the same key, then `work`; answers the entry's id. */
+  private async writeId(table: RetryTable, auth: AuthContext, retry: EntryRetry, work: (client: PoolClient, actor: ActorRow) => Promise<string | null>,
+    lockKey?: string): Promise<string | null> {
     try {
-      // The view is read after commit: the database checks the balance of an entry only then.
-      const entryId = await inTransaction(this.pool, 'BEGIN', async client => {
+      return await inTransaction(this.pool, 'BEGIN', async client => {
         await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))', [JSON.stringify([table, auth.branchId, auth.userId, retry.key])]);
+        if (lockKey !== undefined) await lock(client, lockKey);
         return await replayOf(client, table, auth, retry) ?? await work(client, await readActor(client, auth, { lock: true }));
       });
-      return entryId === null ? null : await entryDetail(this.pool, entryId, auth.branchId);
     } catch (error) {
       throw mapAccountsGuard(error);
     }
+  }
+
+  /** writeId, answered with the entry's view, read after commit: the database checks the balance of an entry only then. */
+  private async write(table: RetryTable, auth: AuthContext, retry: EntryRetry, work: (client: PoolClient, actor: ActorRow) => Promise<string | null>,
+    lockKey?: string) {
+    const entryId = await this.writeId(table, auth, retry, work, lockKey);
+    return entryId === null ? null : entryDetail(this.pool, entryId, auth.branchId);
   }
 
   /** Several figures of one moment: one read-only snapshot. */
@@ -157,11 +271,12 @@ export class PgAccountsRepository implements AccountsRepository {
   createAccount(input: AccountInput, auth: AuthContext): Promise<Account> {
     return this.change(auth, async (client, actor) => {
       if (!await isSetUp(client, auth.branchId)) throw notSetUp();
+      if (input.money_kind && input.account_group !== 'ASSET') throw moneyKindNotAllowed();
       const id = randomUUID();
       await client.query(
-        `INSERT INTO acc_account (id, branch_id, code, name, account_group, system_key, hand_allowed, party_kind, created_by)
-         VALUES ($1, $2, $3, $4, $5, NULL, true, NULL, $6)`,
-        [id, auth.branchId, input.code, input.name, input.account_group, actor.id],
+        `INSERT INTO acc_account (id, branch_id, code, name, account_group, system_key, hand_allowed, party_kind, money_kind, created_by)
+         VALUES ($1, $2, $3, $4, $5, NULL, true, NULL, $6, $7)`,
+        [id, auth.branchId, input.code, input.name, input.account_group, input.money_kind ?? null, actor.id],
       );
       return (await accountRows(client, auth.branchId, { id }))[0]!;
     });
@@ -169,17 +284,21 @@ export class PgAccountsRepository implements AccountsRepository {
 
   updateAccount(id: string, patch: AccountPatch, auth: AuthContext): Promise<Account | null> {
     return this.change(auth, async (client, actor) => {
-      const current = (await client.query<{ system_key: string | null; account_group: string }>(
-        'SELECT system_key, account_group FROM acc_account WHERE id = $1 AND branch_id = $2 FOR UPDATE', [id, auth.branchId])).rows[0];
+      const current = (await client.query<{ system_key: string | null; account_group: string; money_kind: string | null }>(
+        'SELECT system_key, account_group, money_kind FROM acc_account WHERE id = $1 AND branch_id = $2 FOR UPDATE', [id, auth.branchId])).rows[0];
       if (!current) return null;
       const regrouped = patch.account_group !== undefined && patch.account_group !== current.account_group;
       if (current.system_key !== null && (patch.active === false || regrouped)) throw systemAccount();
       if (regrouped && (await client.query('SELECT 1 FROM acc_entry_line WHERE account_id = $1 LIMIT 1', [id])).rowCount !== 0) throw accountInUse();
+      const moneyKind = patch.money_kind === undefined ? current.money_kind : patch.money_kind;
+      if ((patch.money_kind !== undefined && current.system_key !== null) || (moneyKind !== null && (patch.account_group ?? current.account_group) !== 'ASSET')) {
+        throw moneyKindNotAllowed();
+      }
       await client.query(
         `UPDATE acc_account SET code = COALESCE($3, code), name = COALESCE($4, name), account_group = COALESCE($5, account_group),
-           active = COALESCE($6, active), updated_by = $7
+           active = COALESCE($6, active), money_kind = $7, updated_by = $8
          WHERE id = $1 AND branch_id = $2`,
-        [id, auth.branchId, patch.code ?? null, patch.name ?? null, patch.account_group ?? null, patch.active ?? null, actor.id],
+        [id, auth.branchId, patch.code ?? null, patch.name ?? null, patch.account_group ?? null, patch.active ?? null, moneyKind, actor.id],
       );
       return (await accountRows(client, auth.branchId, { id }))[0]!;
     });
@@ -193,11 +312,12 @@ export class PgAccountsRepository implements AccountsRepository {
         throw alreadySetUp();
       }
       await client.query(
-        `INSERT INTO acc_account (id, branch_id, code, name, account_group, system_key, hand_allowed, party_kind, created_by)
-         SELECT gen_random_uuid(), $1, t.code, t.name, t.account_group, t.system_key, t.hand_allowed, t.party_kind, $2
-         FROM unnest($3::text[], $4::text[], $5::text[], $6::text[], $7::boolean[], $8::text[]) AS t(code, name, account_group, system_key, hand_allowed, party_kind)`,
+        `INSERT INTO acc_account (id, branch_id, code, name, account_group, system_key, hand_allowed, party_kind, money_kind, created_by)
+         SELECT gen_random_uuid(), $1, t.code, t.name, t.account_group, t.system_key, t.hand_allowed, t.party_kind, t.money_kind, $2
+         FROM unnest($3::text[], $4::text[], $5::text[], $6::text[], $7::boolean[], $8::text[], $9::text[])
+           AS t(code, name, account_group, system_key, hand_allowed, party_kind, money_kind)`,
         [auth.branchId, actor.id, CHART_SEED.map(a => a.code), CHART_SEED.map(a => a.name), CHART_SEED.map(a => a.group), CHART_SEED.map(a => a.system_key),
-          CHART_SEED.map(a => a.hand_allowed), CHART_SEED.map(a => a.party_kind)],
+          CHART_SEED.map(a => a.hand_allowed), CHART_SEED.map(a => a.party_kind), CHART_SEED.map(a => a.money_kind)],
       );
       const endDate = firstYearEnd(startDate);
       await client.query('INSERT INTO acc_year (id, branch_id, name, start_date, end_date, created_by) VALUES ($1, $2, $3, $4::date, $5::date, $6)',
@@ -234,8 +354,9 @@ export class PgAccountsRepository implements AccountsRepository {
     return this.change(auth, async (client, actor) => {
       if (action === 'REOPEN' && actor.role !== 'OWNER') throw ownerOnly();
       // The month row is taken first: this waits for every posting that holds it, and the checks see what they committed.
-      const month = (await client.query<{ year_id: string; status: 'OPEN' | 'LOCKED'; year_status: string; over: boolean }>(
-        `SELECT m.year_id, m.status, y.status AS year_status, (m.end_date < acc_today()) AS over
+      const month = (await client.query<{ year_id: string; status: 'OPEN' | 'LOCKED'; year_status: string; over: boolean; start_date: string; end_date: string }>(
+        `SELECT m.year_id, m.status, y.status AS year_status, (m.end_date < acc_today()) AS over,
+                to_char(m.start_date, 'YYYY-MM-DD') AS start_date, to_char(m.end_date, 'YYYY-MM-DD') AS end_date
          FROM acc_month m JOIN acc_year y ON y.id = m.year_id WHERE m.id = $1 AND m.branch_id = $2 FOR UPDATE OF m`,
         [monthId, auth.branchId])).rows[0];
       if (!month) return null;
@@ -249,6 +370,8 @@ export class PgAccountsRepository implements AccountsRepository {
           `SELECT count(*)::int AS n FROM acc_entry e JOIN acc_month m ON m.id = $1 AND e.branch_id = m.branch_id AND e.entry_date BETWEEN m.start_date AND m.end_date
            WHERE e.needs_decision AND NOT EXISTS (SELECT 1 FROM acc_entry_decision d WHERE d.entry_id = e.id)`, [monthId])).rows[0]!.n;
         if (waiting > 0) throw monthHasWaiting({ waiting_entries: waiting });
+        const unposted = (await pendingDays(client, auth.branchId)).filter(day => day.business_date >= month.start_date && day.business_date <= month.end_date);
+        if (unposted.length > 0) throw monthHasUnposted({ unposted_days: unposted.map(({ day_id, business_date, reason: why }) => ({ day_id, business_date, reason: why })) });
       }
       await client.query('UPDATE acc_month SET status = $3, changed_by = $4, reason = $5 WHERE id = $1 AND branch_id = $2',
         [monthId, auth.branchId, target, actor.id, reason]);
@@ -279,18 +402,213 @@ export class PgAccountsRepository implements AccountsRepository {
          VALUES ($1, $2, $3, $4::date, $5, $6, $7, $8, $9)`,
         [id, auth.branchId, input.kind, input.entry_date, input.narration, input.reference ?? null, actor.id, retry.key, retry.hash],
       );
-      await client.query(
-        `INSERT INTO acc_entry_line (id, branch_id, entry_id, line_no, account_id, debit, credit, customer_id, supplier_id, rider_id, staff_id, remark)
-         SELECT gen_random_uuid(), $1, $2, t.line_no, t.account_id, t.debit, t.credit, t.customer_id, t.supplier_id, t.rider_id, t.staff_id, t.remark
-         FROM unnest($3::uuid[], $4::numeric[], $5::numeric[], $6::uuid[], $7::uuid[], $8::uuid[], $9::uuid[], $10::text[])
-           WITH ORDINALITY AS t(account_id, debit, credit, customer_id, supplier_id, rider_id, staff_id, remark, line_no)`,
-        [auth.branchId, id, input.lines.map(l => l.account_id), input.lines.map(l => l.debit ?? '0'), input.lines.map(l => l.credit ?? '0'),
-          input.lines.map(l => l.customer_id ?? null), input.lines.map(l => l.supplier_id ?? null), input.lines.map(l => l.rider_id ?? null),
-          input.lines.map(l => l.staff_id ?? null), input.lines.map(l => l.remark ?? null)],
-      );
+      await insertLines(client, auth.branchId, id, input.lines);
       return id;
     });
     return saved!;
+  }
+
+  openingBalances(auth: AuthContext): Promise<OpeningBalances> {
+    return this.snapshot(async client => {
+      const place = await openingPlace(client, auth.branchId);
+      return { start_date: place.start_date, entry: place.live && await openingEntry(client, auth.branchId, place.live.id) };
+    });
+  }
+
+  openingPreview(auth: AuthContext): Promise<OpeningPreview> {
+    return this.snapshot(async client => {
+      const chart = await accountRows(client, auth.branchId);
+      if (chart.length === 0) throw notSetUp();
+      const place = await openingPlace(client, auth.branchId);
+      if (place.start_date === null) throw noYear();
+      const cutOffAt = place.fixed_cut_off_at ?? await newCutOff(client);
+      const saved = place.live && await openingEntry(client, auth.branchId, place.live.id);
+      const accounts = typedAccounts(chart);
+      return {
+        ...await openingFiguresOf(client, auth.branchId, place.start_date, cutOffAt, chart),
+        typed_accounts: saved ? withSaved(accounts, saved, await answeredZero(client, auth.branchId, saved.id)) : accounts,
+        replaces_entry_id: place.live?.id ?? null, saved_entry: saved, blocked_by: openingBlockers(place), open_day_date: place.open_day_date,
+      };
+    });
+  }
+
+  /**
+   * Contract 10.2, 4 and 5. The branch's opening lock is taken before the actor's row: that row gives the transaction
+   * its id, and two saves would otherwise each wait for the other's id to end. After the settle check every statement
+   * sees all records up to the cut-off, so the figures can differ from the preview only for a reason the page shows.
+   */
+  async saveOpening(input: OpeningInput, retry: EntryRetry, auth: AuthContext): Promise<OpeningBalances> {
+    const entryId = await this.writeId('acc_entry', auth, retry, async (client, actor) => {
+      if (actor.role !== 'OWNER') throw ownerOnly();
+      if (!await isSetUp(client, auth.branchId)) throw notSetUp();
+      if (!await writersSettled(client)) throw openingTryAgain();
+      const place = await openingPlace(client, auth.branchId);
+      const replaces = input.replaces_entry_id;
+      if (replaces === undefined && place.live) throw openingExists();
+      if (replaces !== undefined && replaces !== place.live?.id) {
+        const known = (await client.query(`SELECT 1 FROM acc_entry WHERE id = $1 AND branch_id = $2 AND kind = 'OPENING'`, [replaces, auth.branchId])).rowCount !== 0;
+        throw known ? reversalExists() : new AppError(404, 'ENTRY_NOT_FOUND', 'Entry not found');
+      }
+      if (place.start_date === null) throw noYear();
+      const blocker = openingBlockers(place)[0];
+      if (blocker !== undefined) throw BLOCKER_ERRORS[blocker](place);
+      if (place.fixed_cut_off_at !== null && input.cut_off_at !== place.fixed_cut_off_at) throw openingCutOffFixed({ cut_off_at: place.fixed_cut_off_at });
+      if (!await cutOffIsValid(client, input.cut_off_at, place.start_date)) throw openingCutOffInvalid();
+      const chart = await accountRows(client, auth.branchId);
+      checkTypedLines(input.lines, chart);
+      const figures = await openingFiguresOf(client, auth.branchId, place.start_date, input.cut_off_at, chart);
+      if (figures.figures_hash !== input.figures_hash) {
+        throw new AppError(409, 'OPENING_FIGURES_CHANGED', 'The software figures have changed meanwhile; look at them and save again', { figures });
+      }
+      if (figures.unvalued_stock.length > 0 && !input.accept_unvalued_stock) {
+        throw new AppError(409, 'OPENING_UNVALUED_STOCK', 'Some stock has no rate or is below zero and is in no total; confirm to save without it',
+          { unvalued_stock: figures.unvalued_stock });
+      }
+      const lines = openingLines(figures, input.lines, chart);
+      if (replaces !== undefined) {
+        await insertReversal(client, auth.branchId, replaces, input.reason!, actor.id,
+          { key: `opr_${createHash('sha256').update(retry.key).digest('hex')}`, hash: retry.hash });
+      }
+      const id = randomUUID();
+      await client.query(
+        `INSERT INTO acc_entry (id, branch_id, kind, entry_date, narration, cut_off_at, created_by, request_key, request_hash)
+         VALUES ($1, $2, 'OPENING', $3::date, $4, $5::timestamptz, $6, $7, $8)`,
+        [id, auth.branchId, place.start_date, openingNarration(figures), input.cut_off_at, actor.id, retry.key, retry.hash],
+      );
+      await insertLines(client, auth.branchId, id, lines);
+      return id;
+    }, openingLock(auth.branchId));
+    const entry = await this.snapshot(client => openingEntry(client, auth.branchId, entryId!));
+    return { start_date: entry.entry_date, entry };
+  }
+
+  async links(auth: AuthContext): Promise<Links> {
+    if (!await isSetUp(this.pool, auth.branchId)) throw notSetUp();
+    const sources = await readLinkSources(this.pool, auth.branchId);
+    return this.snapshot(client => linksOf(client, auth.branchId, sources));
+  }
+
+  async setLink(source: LinkSource, id: string, accountId: string | null, auth: AuthContext): Promise<Links | null> {
+    const sources = await readLinkSources(this.pool, auth.branchId);
+    const method = source === 'METHOD' ? sources.methods.find(x => x.id === id) : undefined;
+    if (source === 'METHOD' ? !method : !sources.heads.some(x => x.id === id)) return null;
+    if (method && !LINKABLE_METHOD_KINDS.includes(method.kind)) {
+      throw new AppError(400, 'METHOD_NOT_LINKABLE', 'Only an online or bank method is linked; cash, card and credit have their own account');
+    }
+    await this.change(auth, async (client, actor) => {
+      await lock(client, `acc_link:${id}`);
+      const column = LINK_COLUMN[source];
+      const current = (await client.query<{ id: string; account_id: string | null }>(`SELECT id, account_id FROM acc_link WHERE ${column} = $1 AND branch_id = $2`, [id, auth.branchId])).rows[0];
+      if (accountId !== null) {
+        const fits = (await client.query<{ fits: boolean }>('SELECT acc_link_fits(id, $3) AS fits FROM acc_account WHERE id = $1 AND branch_id = $2',
+          [accountId, auth.branchId, source === 'METHOD'])).rows[0];
+        if (!fits) throw accountNotFound();
+        if (!fits.fits) throw linkNotAllowed();
+      }
+      // The same choice again writes nothing (no audit row without a change).
+      if ((current?.account_id ?? null) === accountId) return;
+      if (current) await client.query('UPDATE acc_link SET account_id = $2, updated_by = $3 WHERE id = $1', [current.id, accountId, actor.id]);
+      else {
+        await client.query(`INSERT INTO acc_link (id, branch_id, ${column}, method_kind, account_id, updated_by) VALUES ($1, $2, $3, $4, $5, $6)`,
+          [randomUUID(), auth.branchId, id, method?.kind ?? null, accountId, actor.id]);
+      }
+    });
+    return this.snapshot(client => linksOf(client, auth.branchId, sources));
+  }
+
+  toSort({ limit, cursor, ...filters }: ToSortPageQuery, auth: AuthContext): Promise<ToSortPage> {
+    return this.snapshot(client => toSortPage(client, auth.branchId, filters, limit, cursor));
+  }
+
+  exportToSort(filters: ToSortFilters, max: number, auth: AuthContext): Promise<ToSortLine[]> {
+    return toSortExport(this.pool, auth.branchId, filters, max);
+  }
+
+  /** Contract 10.3, 6: the first lines clear the chosen ones on their own account; under acc_sort nothing is sorted twice. */
+  async sortEntry(input: SortInput, retry: EntryRetry, auth: AuthContext): Promise<EntryDetailData> {
+    const saved = await this.write('acc_entry', auth, retry, async (client, actor) => {
+      const targets = await sortTargets(client, auth.branchId, input.settles.map(x => x.line_id));
+      const cleared = input.settles.map(({ line_id, amount }) => {
+        const target = targets.get(line_id);
+        if (!target) throw lineNotFound({ line_id });
+        if (target.reversal_waiting) throw new AppError(409, 'ENTRY_NOT_POSTED', 'A reversal of the entry of this line waits for the Owner', { line_id });
+        if (paisa(amount) > paisa(target.left)) throw alreadySorted({ line_id, left_amount: target.left });
+        if (input.entry_date < target.date) throw sortBeforeLine({ line_id, line_date: target.date });
+        return { account_id: target.account_id, [target.is_debit ? 'credit' : 'debit']: amount, settles_line_id: line_id };
+      });
+      const accounts = new Map((await accountRows(client, auth.branchId)).map(account => [account.id, account]));
+      const NEVER: readonly (SystemKey | null)[] = Object.values(TO_SORT_KEYS);
+      input.lines.forEach((line, index) => {
+        const account = accounts.get(line.account_id);
+        const details = { line: index + 1, account_id: line.account_id };
+        if (!account) throw accountNotFound();
+        if (!account.active) throw accountInactive(details);
+        // Cash that is really gone may go to the cash difference; an account "to sort" is only cleared, by `settles`.
+        if (NEVER.includes(account.system_key) || (!account.hand_allowed && account.system_key !== 'CASH_DIFFERENCE')) throw accountNotByHand(details);
+      });
+      const lines = [...cleared, ...input.lines];
+      checkBalanced(lines);
+      const id = randomUUID();
+      await client.query(
+        `INSERT INTO acc_entry (id, branch_id, kind, entry_date, narration, created_by, request_key, request_hash) VALUES ($1, $2, 'SORT', $3::date, $4, $5, $6, $7)`,
+        [id, auth.branchId, input.entry_date, input.narration, actor.id, retry.key, retry.hash],
+      );
+      await insertLines(client, auth.branchId, id, lines);
+      return id;
+    }, sortLock(auth.branchId));
+    return saved!;
+  }
+
+  async checks(month: string, names: CheckNames, auth: AuthContext): Promise<Checks> {
+    return this.snapshot(async client => {
+      if (!await isSetUp(client, auth.branchId)) throw notSetUp();
+      const books = await booksStart(client, auth.branchId);
+      return buildChecks(month, books?.start_date ?? null, new Date().toISOString(), await checkFigures(client, auth.branchId, month, books), names);
+    });
+  }
+
+  async booksBegun(branchId: string): Promise<boolean> {
+    return await booksStart(this.pool, branchId) !== null;
+  }
+
+  async postingBranches(): Promise<string[]> {
+    return (await this.pool.query<{ branch_id: string }>(`SELECT DISTINCT branch_id FROM acc_entry WHERE kind = 'OPENING' ORDER BY branch_id`)).rows.map(row => row.branch_id);
+  }
+
+  pendingDays(branchId: string): Promise<PendingDay[]> {
+    return pendingDays(this.pool, branchId);
+  }
+
+  /**
+   * Asks again in the same transaction: its id is fixed by the first try, so only writers older than that are waited for
+   * and later ones cannot put the day off for ever. The deferred check of both sides runs at COMMIT.
+   */
+  async postDay(branchId: string, dayId: string, waitMs: number, stopped: () => boolean): Promise<PostingAnswer> {
+    // A connection lost meanwhile (database restart) fails this day only: without a listener it would end the API process,
+    // POS too. The listener covers the connection from the moment it is taken until it is given back, BEGIN and ROLLBACK too.
+    // By callback, not await: the server's last word can come in the same packet as "ready", before an awaited step goes on.
+    const lost = () => {};
+    let used: PoolClient | undefined;
+    const connect = () => new Promise<PoolClient>((done, failed) => {
+      this.pool.connect((error, client) => {
+        if (!client) return failed(error ?? new Error('No connection'));
+        used = client.on('error', lost);
+        done(client);
+      });
+    });
+    try {
+      return await inTransaction({ connect } as Pick<Pool, 'connect'> as Pool, 'BEGIN', async client => {
+        for (const until = Date.now() + waitMs; ;) {
+          const answer = (await client.query<{ answer: PostingAnswer }>('SELECT acc_post_counter_day($1, $2) AS answer', [branchId, dayId])).rows[0]!.answer;
+          if (answer !== 'NOT_SETTLED' || stopped() || Date.now() >= until) return answer;
+          await sleep(SETTLE_POLL_MS);
+        }
+      }, undefined, true);
+    } catch (error) {
+      throw mapAccountsGuard(error);
+    } finally {
+      used?.off('error', lost);
+    }
   }
 
   async listEntries(query: EntryPageQuery, scope: EntryScope, auth: AuthContext): Promise<Page<EntryRecord>> {
@@ -325,32 +643,25 @@ export class PgAccountsRepository implements AccountsRepository {
   }
 
   reverse(id: string, reason: string, scope: EntryScope, retry: EntryRetry, auth: AuthContext) {
+    // The opening lock, as saveOpening before the actor's row: whether the books have begun decides the date.
     return this.write('acc_entry', auth, retry, async (client, actor) => {
-      const target = (await client.query<{ kind: string; created_by: string | null }>(
-        'SELECT kind, created_by FROM acc_entry WHERE id = $1 AND branch_id = $2', [id, auth.branchId])).rows[0];
+      const target = (await client.query<{ kind: string; created_by: string | null; entry_date: string }>(
+        `SELECT kind, created_by, to_char(entry_date, 'YYYY-MM-DD') AS entry_date FROM acc_entry WHERE id = $1 AND branch_id = $2`, [id, auth.branchId])).rows[0];
       if (!target || (scope.own && target.created_by !== actor.id)) return null;
-      await holdOpenMonth(client, auth.branchId, null);
-      await lock(client, `acc_entry:${id}`);
       if (target.kind === 'AUTO') throw entryIsAutomatic();
       if (target.kind === 'REVERSAL') throw entryIsReversal();
+      if (target.kind === 'OPENING') throw entryIsOpening();
+      // Contract 10.2, 5: on the entry's own day until an opening entry is live, then today (null). The guard repeats it.
+      const begun = (await openingPlace(client, auth.branchId)).live !== null;
+      await lock(client, sortLock(auth.branchId));
+      await holdOpenMonth(client, auth.branchId, begun ? null : target.entry_date);
+      await lock(client, `acc_entry:${id}`);
       const state = (await client.query<{ state: string }>('SELECT state FROM acc_entry_state WHERE id = $1', [id])).rows[0]!.state;
       if (state === 'REVERSAL_WAITING' || state === 'REVERSED') throw reversalExists();
       if (state !== 'POSTED') throw entryNotPosted();
-      const reversalId = randomUUID();
-      await client.query(
-        `INSERT INTO acc_entry (id, branch_id, kind, entry_date, narration, reverses_entry_id, created_by, request_key, request_hash)
-         VALUES ($1, $2, 'REVERSAL', acc_today(), $3, $4, $5, $6, $7)`,
-        [reversalId, auth.branchId, reason, id, actor.id, retry.key, retry.hash],
-      );
-      // The exact mirror (the database checks it at commit): the same lines with the sides exchanged.
-      await client.query(
-        `INSERT INTO acc_entry_line (id, branch_id, entry_id, line_no, account_id, debit, credit, customer_id, supplier_id, rider_id, staff_id, remark)
-         SELECT gen_random_uuid(), l.branch_id, $1, l.line_no, l.account_id, l.credit, l.debit, l.customer_id, l.supplier_id, l.rider_id, l.staff_id, l.remark
-         FROM acc_entry_line l WHERE l.entry_id = $2 ORDER BY l.line_no`,
-        [reversalId, id],
-      );
-      return reversalId;
-    });
+      if ((await client.query('SELECT 1 FROM acc_to_sort_line WHERE entry_id = $1 AND sorted_amount + waiting_amount > 0 LIMIT 1', [id])).rowCount !== 0) throw lineIsSorted();
+      return insertReversal(client, auth.branchId, id, reason, actor.id, retry);
+    }, openingLock(auth.branchId));
   }
 
   async addFile(entryId: string, upload: FileUpload, scope: EntryScope, auth: AuthContext, storage: FileStorage, minFreeBytes: number,

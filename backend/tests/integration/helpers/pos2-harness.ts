@@ -59,28 +59,14 @@ export interface SseEvent { id: string | undefined; event: string; data: Record<
 export type Method = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
 export interface User { id: string; username: string; token: string; cookie: string }
 
-export function createHarness(prefix: string, options: {
-  clock?: { now: Date | null }; quickTestLogin?: boolean; billFiles?: AppOptions['billFiles'];
-} = {}) {
-  const connectionString = process.env.TEST_DATABASE_URL;
-  if (!connectionString) throw new Error('TEST_DATABASE_URL is required for real PostgreSQL integration tests');
-  const suffix = randomUUID().replaceAll('-', '');
-  const schema = `${prefix}_${suffix}`;
-  const role = `${prefix}_app_${suffix}`;
-  const admin = new Pool({ connectionString, options: `-c search_path=${schema}`, max: 6 });
-  const runtime = new Pool({ connectionString, options: `-c search_path=${schema} -c role=${role}`, max: 30 });
-  const identityRepository = new PgIdentityRepository(runtime);
-  const config: IdentityConfig = {
-    jwtSecret: 'pos2-integration-secret-0123456789abcdefghijklmn', passwordMinLength: 8, lockoutThreshold: 5, lockoutMinutes: 15,
-    accessTokenMinutes: 15, sessionIdleMinutes: 30, sessionMaxHours: 12, refreshGraceSeconds: 30, cookieSecure: false,
-  };
-  const clock = options.clock;
-  const app = buildApp({
+/** Every module's repository on one pool, as server.ts builds them (the sync tests build a second app on the VPS's copy). */
+export function repositoriesOn(runtime: Pool, billFiles?: AppOptions['billFiles']) {
+  return {
     repository: new PgItemRepository(runtime), uomRepository: new PgUomRepository(runtime), brandRepository: new PgBrandRepository(runtime),
     packVariantRepository: new PgPackVariantRepository(runtime), supplierRepository: new PgSupplierRepository(runtime),
     purchaseRecordRepository: new PgPurchaseRecordRepository(runtime), stockLocationRepository: new PgStockLocationRepository(runtime),
     stockRepository: new PgStockRepository(runtime), goodsReceiptRepository: new PgGoodsReceiptRepository(runtime),
-    purchaseBillRepository: new PgPurchaseBillRepository(runtime), ...(options.billFiles ? { billFiles: options.billFiles } : {}),
+    purchaseBillRepository: new PgPurchaseBillRepository(runtime), ...(billFiles ? { billFiles } : {}),
     purchaseOrderRepository: new PgPurchaseOrderRepository(runtime),
     purchaseDemandRepository: new PgPurchaseDemandRepository(runtime), purchaseReturnRepository: new PgPurchaseReturnRepository(runtime),
     supplierLedgerRepository: new PgSupplierLedgerRepository(runtime),
@@ -98,6 +84,27 @@ export function createHarness(prefix: string, options: {
     followUpRepository: new PgFollowUpRepository(runtime),
     posDraftRepository: new PgPosDraftRepository(runtime),
     posBookingRepository: new PgPosBookingRepository(runtime),
+  };
+}
+
+export function createHarness(prefix: string, options: {
+  clock?: { now: Date | null }; quickTestLogin?: boolean; billFiles?: AppOptions['billFiles'];
+} = {}) {
+  const connectionString = process.env.TEST_DATABASE_URL;
+  if (!connectionString) throw new Error('TEST_DATABASE_URL is required for real PostgreSQL integration tests');
+  const suffix = randomUUID().replaceAll('-', '');
+  const schema = `${prefix}_${suffix}`;
+  const role = `${prefix}_app_${suffix}`;
+  const admin = new Pool({ connectionString, options: `-c search_path=${schema}`, max: 6 });
+  const runtime = new Pool({ connectionString, options: `-c search_path=${schema} -c role=${role}`, max: 30 });
+  const identityRepository = new PgIdentityRepository(runtime);
+  const config: IdentityConfig = {
+    jwtSecret: 'pos2-integration-secret-0123456789abcdefghijklmn', passwordMinLength: 8, lockoutThreshold: 5, lockoutMinutes: 15,
+    accessTokenMinutes: 15, sessionIdleMinutes: 30, sessionMaxHours: 12, refreshGraceSeconds: 30, cookieSecure: false,
+  };
+  const clock = options.clock;
+  const app = buildApp({
+    ...repositoriesOn(runtime, options.billFiles),
     identity: {
       repository: identityRepository, config, ...(clock ? { clock: () => clock.now ?? new Date() } : {}),
       ...(options.quickTestLogin ? { quickTestLogin: true } : {}),

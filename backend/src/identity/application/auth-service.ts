@@ -20,6 +20,7 @@ import {
 } from '../domain/session-class.js';
 import type { AuditActor, AuditEvent, IdentityRepository, PermissionGrants, SessionRecord, StandardLifetimes } from './identity-repository.js';
 import type { QuickTestSessions } from '../quick-login.js';
+import { newTestUnlock, testUnlockMatches, testUnlockOwnerId } from '../test-unlock.js';
 
 export type { RequestMeta };
 
@@ -450,14 +451,15 @@ export class AuthService {
    * login, the row marked quick_test_login: true. The forced first password
    * change is skipped for this session only (QuickTestSessions).
    */
-  async quickLogin(body: unknown, meta: RequestMeta): Promise<IssuedSession> {
+  async quickLogin(body: unknown, meta: RequestMeta, unlockedBy?: string): Promise<IssuedSession> {
     if (!this.quickTest) throw quickLoginOff();
     const quickTest = this.quickTest;
     const input = quickLoginSchema.parse(body);
+    const details = { quick_test_login: true, ...(unlockedBy ? { unlocked_by: unlockedBy } : {}) };
     const now = this.clock();
     const failed = (target: string | null, reason: string): AuditEvent => ({
       event_type: 'LOGIN_FAILED', actor: null, target_user_id: target, username_attempted: null, ip: meta.ip,
-      details: { reason, source: 'quick-test-login', quick_test_login: true },
+      details: { reason, source: 'quick-test-login', ...details },
     });
     const user = await this.repository.findUserById(input.user_id);
     if (!user || !user.active) {
@@ -468,7 +470,23 @@ export class AuthService {
       await this.repository.appendAudit(failed(user.id, 'ACCOUNT_LOCKED'));
       throw accountLocked(user.locked_until);
     }
-    return this.openSession(user, meta, now, { attempted: null, failed, details: { quick_test_login: true } }, id => quickTest.add(id));
+    return this.openSession(user, meta, now, { attempted: null, failed, details }, id => quickTest.add(id));
+  }
+
+  /** TEST SERVER ONLY (TEST_OWNER_LOGIN): for a browser where this Owner just gave his password; null for anybody else. */
+  async newTestUnlock(userId: string): Promise<string | null> {
+    if (!this.quickTest) throw quickLoginOff();
+    const user = await this.repository.findUserById(userId);
+    return user && user.active && user.role === 'OWNER' && !user.must_change_password
+      ? newTestUnlock(this.config.jwtSecret, user, this.clock()) : null;
+  }
+
+  /** TEST SERVER ONLY: the Owner who opened the test login in the browser that sends this token, while he still is one. */
+  async testUnlockedBy(token: string | undefined): Promise<string | null> {
+    if (!this.quickTest) throw quickLoginOff();
+    const ownerId = testUnlockOwnerId(token, this.clock());
+    const user = ownerId ? await this.repository.findUserById(ownerId) : null;
+    return user && user.active && user.role === 'OWNER' && testUnlockMatches(this.config.jwtSecret, token!, user) ? user.id : null;
   }
 
   /**

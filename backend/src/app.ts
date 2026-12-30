@@ -1,3 +1,5 @@
+import type { CopyState } from './platform/sync/copy-state.js';
+import { registerCopyGuard, registerCopyStatus } from './platform/sync/copy-routes.js';
 import Fastify from 'fastify';
 import { ZodError } from 'zod';
 import { rememberContexts, type AuthContext, type AuthContextProvider } from './auth/context.js';
@@ -72,6 +74,7 @@ import { registerRepeatOrderRoutes } from './inventory/api/repeat-order-routes.j
 import { BILL_FILES_DEFAULTS, BILL_FILE_EXTENSIONS } from './inventory/domain/purchase-bill.js';
 import type { AccountsRepository } from './accounts/application/accounts-repository.js';
 import { AccountsService } from './accounts/application/accounts-service.js';
+import { CounterPosting, CounterPostingWorker } from './accounts/application/counter-posting.js';
 import { registerAccountsRoutes } from './accounts/api/accounts-routes.js';
 import type { FileRouteOptions } from './platform/files/file-routes.js';
 import { FileStorage, type FileStorageConfig } from './platform/files/file-storage.js';
@@ -130,6 +133,10 @@ import {
 } from './notifications/api/register-notifications.js';
 
 export interface AppOptions {
+  /** ADR-0028 (VPS): the web server on the same machine names the client in X-Forwarded-For; only a loopback peer is believed. */
+  trustLoopbackProxy?: boolean;
+  /** ADR-0028: set on the VPS's read-only copy: refuses every change, shows how old the copy is. */
+  copy?: Pick<CopyState, 'current'>;
   repository: ItemRepository;
   uomRepository: UomRepository;
   brandRepository: BrandRepository;
@@ -159,6 +166,11 @@ export interface AppOptions {
    * (`billFiles`); the same pool as the other repositories.
    */
   accountsRepository?: AccountsRepository;
+  /**
+   * Mahir 10.3: true = this process posts the closed business days by itself (server.ts, ACCOUNTS_WORKER=on); false = a copy:
+   * neither that nor "Run now". Absent (tests): only "Run now".
+   */
+  accountsWorker?: boolean;
   /** Mahir 4.4 Part B (contract 4): registers /api/inventory/supplier-prices*. */
   supplierPriceRepository?: SupplierPriceRepository;
   /** Mahir 4.4 Part C: repeating orders and their drafts. */
@@ -280,9 +292,13 @@ export function notificationRuntimeOf(app: object): NotificationRuntime | undefi
 }
 
 export function buildApp(options: AppOptions) {
-  const app = Fastify({ logger: { redact: ['req.headers.authorization', 'req.headers.cookie'] } });
+  const app = Fastify({
+    logger: { redact: ['req.headers.authorization', 'req.headers.cookie'] },
+    ...(options.trustLoopbackProxy ? { trustProxy: 'loopback' } : {}),
+  });
   // ADR-0021: ETag / 304 on master-data lists and gzip / brotli compression (node:zlib, no dependency).
   registerHttpPerformanceHooks(app);
+  if (options.copy) registerCopyGuard(app, options.copy);
   app.setErrorHandler((error, request, reply) => {
     if (error instanceof AppError) return reply.code(error.status).send({ ...error.details, error: error.code, message: error.message });
     if (error instanceof ZodError) {
@@ -328,6 +344,7 @@ export function buildApp(options: AppOptions) {
       method, route, reason)
     : Promise.resolve();
   const authProvider = remembered.provider;
+  if (options.copy) registerCopyStatus(app, options.copy, authProvider);
   // Mahir 1.8 (mahir-1.8-discount-popup-contract.md 7): the approver check of the counter discount, only with the real
   // identity (an app with an injected test provider answers 503 APPROVER_CHECK_UNAVAILABLE on that path).
   const approverVerifier = identity ? identity.verifyApprover : undefined;
@@ -432,7 +449,14 @@ export function buildApp(options: AppOptions) {
     registerVarianceRoutes(app, new VarianceService(options.notifications?.pool), authProvider);
   }
   if (options.accountsRepository) {
-    registerAccountsRoutes(app, new AccountsService(options.accountsRepository), authProvider, fileRoutes);
+    const posting = options.accountsWorker === false ? null : new CounterPosting(options.accountsRepository, app.log);
+    registerAccountsRoutes(app, new AccountsService(options.accountsRepository, posting), authProvider, fileRoutes);
+    if (posting) {
+      const worker = new CounterPostingWorker(posting);
+      if (options.accountsWorker) app.addHook('onReady', async () => worker.start());
+      // Before the open requests are waited for: also a "Run now" ends after the day it is writing.
+      app.addHook('preClose', async () => worker.stop());
+    }
   }
   if (options.posRepository) {
     registerPosRoutes(app, options.posRepository, authProvider);

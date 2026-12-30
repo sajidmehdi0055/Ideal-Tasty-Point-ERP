@@ -99,8 +99,15 @@ describe('Mahir 1.2: Counter customer search, address and stats (contract 6.1, 6
     expect(addressSelect).toHaveValue('ad1');
     expect(within(cart()).getByLabelText(/^Delivery area/)).toHaveValue('ar1');
     expect(within(cart()).getByLabelText(/^Delivery charge/)).toHaveValue('Rs 150');
-    expect(screen.getByTestId('customer-stats')).toHaveTextContent('FIRST ORDERLAST ORDERNO OF ORDERS');
-    expect(screen.getByTestId('customer-stats')).toHaveTextContent('12');
+    // UI Counter 3: the cart shows the stats on one line, each figure beside its words.
+    expect(screen.getByTestId('customer-stats')).toHaveTextContent(/FIRST ORDER 02 Mar 2026\s*LAST ORDER 14 Dec 2026\s*NO OF ORDERS 12/);
+    // UI Counter 3: each delivery field keeps its full label as its name and shows a short one inside its box;
+    // the chosen area shows its name only, the other areas keep name and charge.
+    const areaSelect = within(cart()).getByLabelText(/^Delivery area/) as HTMLSelectElement;
+    expect(areaSelect.closest('.pos-inline-field')).toHaveStyle({ '--pos-inline-label': '"AREA"' });
+    expect(within(cart()).getByLabelText(/^Delivery charge/).closest('.pos-inline-field')).toHaveStyle({ '--pos-inline-label': '"CHARGE"' });
+    expect(areaSelect.selectedOptions[0]).toHaveTextContent(/^[^·]+$/);
+    expect(Array.from(areaSelect.options).filter(option => !option.selected && option.value !== '').every(option => option.text.includes('·'))).toBe(true);
 
     await user.selectOptions(addressSelect, 'ad2');
     expect(within(cart()).getByLabelText(/^Delivery area/)).toHaveValue('ar2');

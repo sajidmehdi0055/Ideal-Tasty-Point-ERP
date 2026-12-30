@@ -142,5 +142,5 @@ export function salesDays(prefix: string) {
     return { m, methods, customer };
   }
 
-  return { h, f, DATES, today, days, get, post, asOwner, seed };
+  return { h, f, DATES, today, days, get, post, asOwner, closeDay, seed };
 }

@@ -92,8 +92,11 @@ describe('ItemFormPage', () => {
     expect(screen.getByText('Please fix the highlighted fields.')).toBeInTheDocument();
   });
 
-  it('shows a not-permitted message instead of the form for a Store Keeper (INV-11)', () => {
-    renderAt('/items/new', undefined, 'STORE_KEEPER');
+  it('gives a Store Keeper the form for a new item, and a not-permitted message for editing (INV-11, PKQ-325)', () => {
+    const first = renderAt('/items/new', undefined, 'STORE_KEEPER');
+    expect(screen.getByLabelText(/item name/i)).toBeInTheDocument();
+    first.unmount();
+    renderAt('/items/1/edit', undefined, 'STORE_KEEPER');
     expect(screen.getByText(/not permitted/i)).toBeInTheDocument();
     expect(screen.queryByLabelText(/item name/i)).not.toBeInTheDocument();
   });

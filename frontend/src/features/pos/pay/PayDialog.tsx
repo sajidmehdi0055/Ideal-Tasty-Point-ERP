@@ -756,7 +756,7 @@ export function PayDialog(props: PayDialogProps) {
           onClick={() => pay()}
           loading={sending && !failure}
           disabled={!check.valid || failure !== null || !creditCustomer || offered.length === 0}
-          className="min-h-12 px-6 text-[16px]!"
+          className="min-h-11 px-5 text-[15px]!"
           aria-keyshortcuts="Enter"
         >
           {payLabel}
@@ -786,7 +786,7 @@ export function PayDialog(props: PayDialogProps) {
           onClick={() => pay()}
           loading={sending && !failure}
           disabled={!check.valid || failure !== null}
-          className="min-h-12 px-6 text-[16px]!"
+          className="min-h-11 px-5 text-[15px]!"
           aria-keyshortcuts="Enter"
         >
           {BANK_TEXT.confirm}
@@ -827,7 +827,7 @@ export function PayDialog(props: PayDialogProps) {
           onClick={() => pay()}
           loading={sending && !failure}
           disabled={!check.valid || failure !== null}
-          className="min-h-12 px-6 text-[16px]!"
+          className="min-h-11 px-5 text-[15px]!"
           aria-keyshortcuts="Enter"
           // Mahir 1.7 (F-6): Cash & Send opens with the focus here, so Enter confirms.
           data-autofocus={quick ? '' : undefined}
@@ -903,11 +903,12 @@ function kindOrder(method: PaymentMethod): number {
   return method.kind === 'CASH' ? 0 : method.kind === 'CREDIT' ? 2 : 1;
 }
 
-function Figures({ figures }: { figures: BillFigures | null }) {
+function Figures({ figures, aside = null }: { figures: BillFigures | null; /** UI Counter 4: a box beside the total (change due, or what remains). */ aside?: ReactNode }) {
   if (!figures) return null;
   const tax = figures.tax ? taxLineText(figures.tax) : null;
   return (
-    <div className="rounded-control border border-line bg-canvas-muted px-4 py-3" data-testid="pay-figures">
+    <div className="flex items-stretch gap-2">
+    <div className="flex min-w-0 flex-1 flex-col justify-center rounded-control border border-line bg-canvas-muted px-4 py-2" data-testid="pay-figures">
       {figures.tax || figures.delivery_label || figures.cancelled_total || figures.discount_total ? (
         <p className="flex justify-between text-[13.5px] text-ink-secondary">
           <span>Subtotal</span>
@@ -938,8 +939,8 @@ function Figures({ figures }: { figures: BillFigures | null }) {
           <span className="tabular-nums">{tax.amount}</span>
         </p>
       ) : null}
-      <p className="flex items-baseline justify-between text-[28px] font-extrabold text-ink">
-        <span className="text-[16px]">TOTAL</span>
+      <p className="flex items-baseline justify-between gap-3 text-[26px] font-extrabold text-ink">
+        <span className="text-[14px]">TOTAL</span>
         <span className="tabular-nums" data-testid="pay-total">
           {formatRs(figures.total)}
         </span>
@@ -950,6 +951,8 @@ function Figures({ figures }: { figures: BillFigures | null }) {
           <span className="tabular-nums">{tax.amount}</span>
         </p>
       ) : null}
+    </div>
+    {aside}
     </div>
   );
 }
@@ -981,19 +984,34 @@ function PlanForm({
   const single = parts.length === 1 ? parts[0] : undefined;
   const update = (key: string, change: Partial<PartDraft>) => onParts(current => current.map(part => (part.key === key ? { ...part, ...change } : part)));
   const addable = offered.filter(method => canAdd(parts, method));
+  const owes = paisaOf(total) > 0n;
+  const remaining = (
+    <span className={`tabular-nums ${check.remaining === 0n ? 'text-success-700' : 'text-warning-700'}`} data-testid="pay-remaining">
+      {check.remaining >= 0n ? `Remaining ${formatRs(check.remaining)}` : `Over by ${formatRs(-check.remaining)}`}
+    </span>
+  );
+  // UI Counter 4: beside the total stands the change to give back; with none, what still remains (or is over).
+  const ASIDE = 'flex min-w-0 flex-1 items-center justify-center rounded-control px-4 py-2 text-center text-[22px] font-extrabold';
+  const aside = !owes ? null : check.change > 0n ? (
+    <p className={`${ASIDE} bg-success-50 text-success-700`} data-testid="change-due" role="status">
+      Change due {formatRs(check.change)}
+    </p>
+  ) : (
+    <p className={`${ASIDE} bg-canvas-muted`}>{remaining}</p>
+  );
   return (
     <>
-      <Figures figures={figures} />
-      {paisaOf(total) > 0n ? (
+      <Figures figures={figures} aside={aside} />
+      {owes ? (
         <>
-          <div role="group" aria-label="Pay by" className="grid grid-cols-[repeat(auto-fill,minmax(120px,1fr))] gap-2">
+          <div role="group" aria-label="Pay by" className="grid grid-cols-[repeat(auto-fit,minmax(104px,1fr))] gap-1.5">
             {offered.map(method => (
               <button
                 key={method.id}
                 type="button"
                 aria-pressed={single?.methodId === method.id}
                 onClick={() => onParts(() => singleMethodPlan(method, total))}
-                className={`min-h-14 rounded-control border px-3 text-[15px] font-bold focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus ${
+                className={`pos-3d min-h-10 rounded-control border px-1 text-[13px] leading-tight font-bold focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus ${
                   single?.methodId === method.id ? 'border-action bg-action text-on-action' : 'border-line-strong bg-canvas text-ink hover:bg-canvas-hover'
                 }`}
               >
@@ -1037,7 +1055,7 @@ function PlanForm({
                       onParts(current => addPart(current, method, total));
                       onAdding(false);
                     }}
-                    className="min-h-11"
+                    className="min-h-9"
                   >
                     {method.name}
                   </Button>
@@ -1047,22 +1065,13 @@ function PlanForm({
                 </Button>
               </div>
             ) : (
-              <Button variant="secondary" onClick={() => onAdding(true)} disabled={addable.length === 0} className="min-h-11">
+              <Button variant="secondary" onClick={() => onAdding(true)} disabled={addable.length === 0} className="min-h-9">
                 + Add method
               </Button>
             )}
-            <span
-              className={`ml-auto text-[15px] font-bold tabular-nums ${check.remaining === 0n ? 'text-success-700' : 'text-warning-700'}`}
-              data-testid="pay-remaining"
-            >
-              {check.remaining >= 0n ? `Remaining ${formatRs(check.remaining)}` : `Over by ${formatRs(-check.remaining)}`}
-            </span>
+            {/* With change due beside the total, what remains stays on this row. */}
+            {check.change > 0n ? <span className="ml-auto text-[15px] font-bold">{remaining}</span> : null}
           </div>
-          {check.change > 0n ? (
-            <p className="rounded-control bg-success-50 px-4 py-3 text-center text-[30px] font-extrabold text-success-700" data-testid="change-due" role="status">
-              Change due {formatRs(check.change)}
-            </p>
-          ) : null}
         </>
       ) : (
         <p className="text-[13.5px] text-ink-secondary">Nothing to pay: the total is 0.</p>
@@ -1179,10 +1188,12 @@ function PartRow({
 }) {
   const amountValue = part.auto ? (check.amount !== null ? formatPlain(check.amount) : '') : part.amount;
   const problem = serverProblem ?? (part.tendered.trim() !== '' || part.kind !== 'CASH' || part.auto === false ? check.problem : null);
+  const quickRow = part.kind === 'CASH' && check.amount !== null && check.amount > 0n;
+  const changeLine = check.change !== null && check.change > 0n ? <p className="text-[13px] font-semibold text-success-700">Change {formatRs(check.change)}</p> : null;
   const field =
-    'h-12 w-full rounded-control border px-3 text-[18px] font-semibold tabular-nums text-ink outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-100';
+    'h-10 w-full rounded-control border px-3 text-[17px] font-semibold tabular-nums text-ink outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-100';
   return (
-    <li className="flex flex-col gap-2 rounded-control border border-line p-3" data-testid={`pay-part-${part.kind}`}>
+    <li className="flex flex-col gap-1.5 rounded-control border border-line px-3 py-2" data-testid={`pay-part-${part.kind}`}>
       <div className="flex items-center gap-2">
         <span className="text-[15px] font-bold text-ink">{part.name}</span>
         {part.auto ? <span className="text-[12px] text-ink-muted">(takes the rest)</span> : null}
@@ -1191,7 +1202,7 @@ function PartRow({
             type="button"
             onClick={onRemove}
             aria-label={`Remove ${part.name}`}
-            className="ml-auto flex h-10 w-10 items-center justify-center rounded-control text-ink-muted hover:bg-canvas-hover hover:text-danger-600"
+            className="ml-auto flex h-7 w-7 items-center justify-center rounded-control text-ink-muted hover:bg-canvas-hover hover:text-danger-600"
           >
             <XIcon className="h-4 w-4" />
           </button>
@@ -1239,12 +1250,16 @@ function PartRow({
         ) : null}
       </div>
       {part.kind === 'CASH' && check.amount !== null && check.amount > 0n ? (
-        <div role="group" aria-label="Quick amounts" className="flex flex-wrap gap-1.5">
-          {quickTenders(check.amount).map((value, index) => (
-            <Button key={String(value)} variant="secondary" size="sm" className="min-h-10" onClick={() => onChange({ tendered: formatPlain(value) })}>
-              {index === 0 ? 'Exact' : formatRs(value)}
-            </Button>
-          ))}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <div role="group" aria-label="Quick amounts" className="flex flex-wrap gap-1.5">
+            {quickTenders(check.amount).map((value, index) => (
+              <Button key={String(value)} variant="secondary" size="sm" className="pos-3d min-h-8" onClick={() => onChange({ tendered: formatPlain(value) })}>
+                {index === 0 ? 'Exact' : formatRs(value)}
+              </Button>
+            ))}
+          </div>
+          {/* UI Counter 4: this part's change sits on the quick amounts' row. */}
+          {changeLine ? <span className="ml-auto">{changeLine}</span> : null}
         </div>
       ) : null}
       {part.kind === 'CREDIT' ? (
@@ -1268,9 +1283,7 @@ function PartRow({
           Over the limit by {formatRs(check.overBy)} — approval needed
         </p>
       ) : null}
-      {check.change !== null && check.change > 0n ? (
-        <p className="text-[13px] font-semibold text-success-700">Change {formatRs(check.change)}</p>
-      ) : null}
+      {quickRow ? null : changeLine}
       {problem ? (
         <p className="text-[12.5px] font-medium text-danger-700" data-testid="part-problem">
           {problem}

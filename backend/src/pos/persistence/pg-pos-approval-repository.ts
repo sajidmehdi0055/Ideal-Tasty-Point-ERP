@@ -15,6 +15,7 @@ import type { CategoriesQuery, ItemsQuery } from '../domain/item-sales.js';
 import type { HoursQuery } from '../domain/hour-sales.js';
 import type { TimingQuery } from '../domain/order-times.js';
 import type { WaitersQuery } from '../domain/waiter-sales.js';
+import type { CancellationsQuery, DiscountsQuery } from '../domain/cancel-discount.js';
 import { decideApproval, getApprovalRequest, listApprovalRequests, withdrawApproval } from './approval-store.js';
 import { cancelOrder } from './cancel-write.js';
 import { findDiscountReplay, giveDiscount, removeDiscount, type DiscountMode } from './discount-write.js';
@@ -25,6 +26,8 @@ import { categoriesReport, itemsReport } from './item-sales-store.js';
 import { hoursReport } from './hour-sales-store.js';
 import { timingReport } from './order-times-store.js';
 import { waitersReport } from './waiter-sales-store.js';
+import { cancellationsReport } from './cancellations-store.js';
+import { discountsReport } from './discounts-store.js';
 import { dayReport } from './report-store.js';
 import { billsReport, saleReport } from './sales-list-store.js';
 import { packReport, registersReport, zReport } from './sales-report-store.js';
@@ -109,6 +112,10 @@ export class PgPosApprovalRepository {
   /* Mahir 8.5: kitchen and delivery time (`limit` null = the whole list), waiters. */
   timingReport(query: TimingQuery, auth: AuthContext, limit?: number | null) { return timingReport(this.pool, auth, query, limit); }
   waitersReport(query: WaitersQuery, auth: AuthContext) { return waitersReport(this.pool, auth, query); }
+
+  /* Mahir 8.6: cancellations and discounts (`limit` null = the whole list). */
+  cancellationsReport(query: CancellationsQuery, auth: AuthContext, limit?: number | null) { return cancellationsReport(this.pool, auth, query, limit); }
+  discountsReport(query: DiscountsQuery, auth: AuthContext, limit?: number | null) { return discountsReport(this.pool, auth, query, limit); }
 }
 
 export type PosApprovalRepository = PgPosApprovalRepository;
