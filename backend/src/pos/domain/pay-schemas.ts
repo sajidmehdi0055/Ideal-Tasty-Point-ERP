@@ -156,6 +156,19 @@ const ntnText = z.string().trim().transform(value => (value === '' ? null : valu
  */
 const crmTexts = { allergy: optionalNote(1, 100, 'Allergy'), preference: optionalNote(1, 200, 'Preference') };
 
+/**
+ * CRM-4 (crm-4-special-days-contract.md R-1 to R-4): a birthday without its year and up to two named days, each MM-DD. Only in
+ * the Customers form too; `special_days` replaces both.
+ */
+const monthDay = z.string().regex(/^((0[13578]|1[02])-(0[1-9]|[12][0-9]|3[01])|(0[469]|11)-(0[1-9]|[12][0-9]|30)|02-(0[1-9]|[12][0-9]))$/, 'a day is MM-DD, a day that exists');
+const dayFields = {
+  birthday: monthDay.nullable().optional(),
+  special_days: z.array(z.object({ name: requiredNote(1, 60, 'Name of the day'), day: monthDay }).strict()).max(2).optional(),
+};
+function oneBirthdayRule(value: { birthday?: string | null | undefined; date_of_birth?: string | null | undefined }, ctx: z.RefinementCtx) {
+  if (value.birthday && value.date_of_birth) ctx.addIssue({ code: 'custom', path: ['birthday'], message: 'Send birthday (no year) or date_of_birth, not both' });
+}
+
 /** The profile fields (no default here, so a PATCH leaves an absent field unchanged). */
 const profileFields = {
   customer_type: z.enum(CUSTOMER_TYPES).optional(),
@@ -196,7 +209,8 @@ export const customerCreateSchema = z.object({
   credit_limit: moneyZeroCapped('Credit limit'),
   ...profileFields,
   ...crmTexts,
-}).strict().superRefine(blacklistReasonRule);
+  ...dayFields,
+}).strict().superRefine(blacklistReasonRule).superRefine(oneBirthdayRule);
 export type CustomerCreateInput = z.infer<typeof customerCreateSchema>;
 
 export const customerPatchSchema = z.object({
@@ -207,8 +221,9 @@ export const customerPatchSchema = z.object({
   active: z.boolean().optional(),
   ...profileFields,
   ...crmTexts,
+  ...dayFields,
 }).strict().refine(value => Object.values(value).some(field => field !== undefined), 'At least one editable field is required')
-  .superRefine(blacklistReasonRule);
+  .superRefine(blacklistReasonRule).superRefine(oneBirthdayRule);
 export type CustomerPatchInput = z.infer<typeof customerPatchSchema>;
 
 /* ---------- Counter address book (Mahir parity 1.2, contract 3 – 4) ---------- */

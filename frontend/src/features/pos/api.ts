@@ -94,6 +94,7 @@ import type {
   FollowUpHistoryRow,
   FollowUpMakeBody,
   FollowUpSummary,
+  SpecialDayRow,
   NoContactMark,
   CustomerPatch,
   CustomerRow,
@@ -653,6 +654,7 @@ export const listFollowUpHistory = (query: { person?: string | undefined; custom
   getPage<FollowUpHistoryRow>(`${FOLLOW_UPS}/history${queryString({ ...query })}`);
 export const listFollowUpStaff = () => apiClient.get<{ items: { id: string; name: string }[] }>(`${FOLLOW_UPS}/staff`);
 export const getFollowUp = (callId: string) => apiClient.get<FollowUpCallDetail>(`${FOLLOW_UPS}/${id(callId)}`);
+export const listSpecialDays = (query: { days: string; limit?: number; cursor?: string | null }) => getPage<SpecialDayRow>(`/api/pos/special-days${queryString({ ...query })}`);
 export const makeFollowUps = (body: FollowUpMakeBody, key: string) =>
   apiClient.post<{ calls: { id: string; customer_id: string }[] }>(FOLLOW_UPS, body, { headers: { 'Idempotency-Key': key } });
 export const answerFollowUp = (callId: string, body: { expected_version: number; answer: FollowUpAnswer; note?: string; next_date?: string }) =>

@@ -29,7 +29,11 @@ export const followUpMakeSchema = z.object({
   assigned_to: idSchema,
   due_date: dateParam,
   subject: optionalNote(1, 200, 'Subject'),
-}).strict();
+  /** CRM-4 (R-13): the special day this call is for; it stays when `due_date` changes. */
+  special_date: dateParam.optional(),
+}).strict().refine(value => value.special_date === undefined || (value.kind === 'SPECIAL_DAY' && value.customer_ids.length === 1), {
+  message: 'special_date: only with kind SPECIAL_DAY and one customer', path: ['special_date'],
+});
 export type FollowUpMakeInput = z.infer<typeof followUpMakeSchema>;
 
 export const followUpAnswerSchema = z.object({

@@ -25,5 +25,7 @@ export function registerPosFollowUpRoutes(app: FastifyInstance, repository: Foll
   app.post<IdParams>('/api/pos/follow-up-calls/:id/answer', async request => service.answer(await auth(request), request.params.id, request.body));
   app.post<IdParams>('/api/pos/follow-up-calls/:id/change', async request => service.change(await auth(request), request.params.id, request.body));
   app.post<IdParams>('/api/pos/follow-up-calls/:id/cancel', async request => service.cancel(await auth(request), request.params.id, request.body));
+  // CRM-4 (docs/engineering/crm-4-special-days-contract.md 4).
+  app.get('/api/pos/special-days', async (request, reply) => sendPage(reply, await service.specialDays(await auth(request), request.query)));
   app.put<IdParams>('/api/pos/customers/:id/no-contact', async request => service.setNoContact(await auth(request), request.params.id, request.body));
 }

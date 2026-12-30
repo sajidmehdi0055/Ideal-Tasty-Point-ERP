@@ -8,6 +8,7 @@ import {
   type FollowUpHistoryQuery, type FollowUpHistoryRow, type FollowUpListQuery, type FollowUpMakeInput, type FollowUpSummary, type NoContactMark,
 } from '../domain/follow-up-calls.js';
 import { idSchema } from '../domain/schemas.js';
+import { specialDaysQuerySchema, type SpecialDayRow, type SpecialDaysQuery } from '../domain/special-days.js';
 import type { PermissionHolders, Saved } from './feedback-service.js';
 import { customerId } from './pay-ids.js';
 
@@ -27,6 +28,7 @@ export interface FollowUpRepository {
   change(id: string, input: FollowUpChangeInput, auth: AuthContext): Promise<FollowUpCallDetail>;
   cancel(id: string, input: FollowUpCancelInput, auth: AuthContext): Promise<FollowUpCallDetail>;
   setNoContact(customerId: string, noContact: boolean, auth: AuthContext): Promise<{ no_contact: NoContactMark | null; stopped_call: boolean }>;
+  specialDays(query: SpecialDaysQuery, auth: AuthContext): Promise<Page<SpecialDayRow>>;
   userNames(ids: readonly string[], auth: AuthContext): Promise<{ id: string; name: string }[]>;
 }
 
@@ -53,6 +55,12 @@ export class FollowUpService {
     const auth = requirePermission(context, VIEW);
     const input = followUpHistorySchema.parse(query ?? {});
     return this.repository.history(input, this.personOf(input.person, auth), !hasPermission(auth, MANAGE), auth);
+  }
+
+  /** CRM-4 (crm-4-special-days-contract.md R-6): the special days of the next days, for who makes the calls. */
+  async specialDays(context: unknown, query: unknown): Promise<Page<SpecialDayRow>> {
+    const auth = requirePermission(context, MANAGE);
+    return this.repository.specialDays(specialDaysQuerySchema.parse(query ?? {}), auth);
   }
 
   async staff(context: unknown): Promise<{ items: { id: string; name: string }[] }> {

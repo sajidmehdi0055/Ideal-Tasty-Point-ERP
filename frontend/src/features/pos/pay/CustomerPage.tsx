@@ -24,6 +24,7 @@ import { CompactChoice, Sheet, type SheetColumn } from '../reports/sales-parts';
 import type { CustomerDetail, CustomerOrderRow, CustomerPageSummary, FollowUpCall, FollowUpHistoryRow } from '../types';
 import { ACTION_TEXT, ANSWER_TEXT, dayText, describeFollowUpError, KIND_TEXT } from './follow-up-labels';
 import { AnswerDialog, CallDialog, MakeCallsDialog } from './FollowUpDialogs';
+import { DaysCard } from './CustomerDays';
 import { lastOrderText } from './CustomerFilters';
 import { customerPath, useCustomerRecord } from './CustomersPage';
 
@@ -155,6 +156,7 @@ function CustomerScreen({ customerId }: { customerId: string }) {
               <div className="text-[14px] break-words text-ink">{detail.preference}</div>
             </div>
           ) : null}
+          <DaysCard customer={detail} />
           {detail.no_contact !== undefined ? (
             <div data-testid="customer-contact">
               <div className="mb-1 text-[12px] font-semibold text-ink-muted">Rabta</div>

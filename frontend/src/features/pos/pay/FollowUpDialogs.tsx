@@ -35,8 +35,10 @@ function DayInput({ label, value, onChange, disabled }: { label: string; value: 
   );
 }
 
-export function MakeCallsDialog({ customers, onMade, onBlocked, onClose }: {
+export function MakeCallsDialog({ customers, preset, onMade, onBlocked, onClose }: {
   customers: { id: string; name: string }[];
+  /** CRM-4: filled in for one special day; `specialDate` goes with the call while its kind stays SPECIAL_DAY. */
+  preset?: { kind: FollowUpKind; day: string; subject: string; specialDate: string };
   onMade: () => void;
   /** Some cannot get a call any more: nothing was made (R-8). */
   onBlocked?: (blocked: BlockedCustomer[]) => void;
@@ -45,10 +47,10 @@ export function MakeCallsDialog({ customers, onMade, onBlocked, onClose }: {
   const me = useCurrentUser();
   const toast = useToast();
   const staff = useFollowUpStaff(true);
-  const [kind, setKind] = useState<FollowUpKind>('WIN_BACK');
+  const [kind, setKind] = useState<FollowUpKind>(preset?.kind ?? 'WIN_BACK');
   const [person, setPerson] = useState(me.id);
-  const [day, setDay] = useState(() => addDays(karachiToday(), 1));
-  const [subject, setSubject] = useState('');
+  const [day, setDay] = useState(() => preset?.day ?? addDays(karachiToday(), 1));
+  const [subject, setSubject] = useState(preset?.subject ?? '');
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<ReactNode>(null);
   // One key per request: the same form sent again (a lost answer) makes no second set.
@@ -60,7 +62,8 @@ export function MakeCallsDialog({ customers, onMade, onBlocked, onClose }: {
   async function save(event?: FormEvent) {
     event?.preventDefault();
     if (saving || subjectError || dayProblem(day) || customers.length === 0) return;
-    const body = { customer_ids: customers.map(row => row.id), kind, assigned_to: person, due_date: day, ...(subject.trim() ? { subject: subject.trim() } : {}) };
+    const body = { customer_ids: customers.map(row => row.id), kind, assigned_to: person, due_date: day, ...(subject.trim() ? { subject: subject.trim() } : {}),
+      ...(preset && kind === 'SPECIAL_DAY' ? { special_date: preset.specialDate } : {}) };
     const text = JSON.stringify(body);
     if (sent.current.text !== text) sent.current = { text, key: newIdempotencyKey() };
     setSaving(true);

@@ -304,6 +304,12 @@ Contract: [crm-3-follow-up-calls-contract.md](../docs/engineering/crm-3-follow-u
 
 **Upgrading to CRM-3:** stop the API, take a backup, run `npm run migrate` (migration `202612310760_pos_follow_up_call`; owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (without the new grants the customer lists, a customer's page and the calls fail), then start the new build and the new frontend together. Custom roles get neither code by themselves. The Down migration refuses once a call, a mark or a personal setting of the codes exists.
 
+## Special days (CRM-4)
+
+Contract: [crm-4-special-days-contract.md](../docs/engineering/crm-4-special-days-contract.md). `GET /api/pos/special-days` (next 7 or 30 days, `crm.followup.manage`), `birthday` (MM-DD, without a year) and `special_days` on `POST` / `PATCH /api/pos/customers` and on one customer's answer, `special_date` on a follow-up call. The named days are written and read only with `crm.followup.manage`; no message is ever sent.
+
+**Upgrading to CRM-4:** stop the API, take a backup, run `npm run migrate` (migration `202612310800_pos_customer_special_days`; owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (without the new grants no customer can be saved and no call made), then start the new build and the new frontend together. The Down migration refuses once a birthday without a year, a named day or a call made for a special day exists.
+
 ## Daily variance (Mahir 6.6)
 
 Contract: [mahir-6.6-daily-variance-contract.md](../docs/engineering/mahir-6.6-daily-variance-contract.md). `GET /api/inventory/reports/daily-variance` (one day) and `/item-variance` (one item at one place, at most 31 days), each with `/export.csv`: `count.finalise` + `item.cost.view`. From the last posted count to this one; the difference and its Rs are Din ka hisaab's (`src/inventory/persistence/count-difference-sql.ts`). Read only, no migration.

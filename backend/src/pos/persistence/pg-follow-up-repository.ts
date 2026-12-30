@@ -14,11 +14,13 @@ import {
   type FollowUpChangeInput, type FollowUpHistoryQuery, type FollowUpHistoryRow, type FollowUpListQuery, type FollowUpMakeInput, type FollowUpStatus,
   type FollowUpStep, type FollowUpSummary, type NoContactMark, type NotCallable,
 } from '../domain/follow-up-calls.js';
+import type { SpecialDayRow, SpecialDaysQuery } from '../domain/special-days.js';
 import { readFigures, readLevelsOf, STATS_JSON } from './customer-figures-sql.js';
 import { customerNotFound } from './customer-store.js';
 import { readContact } from './follow-up-sql.js';
 import { appendMoneyAudit } from './money-audit.js';
 import type { Db } from './order-sql.js';
+import { listSpecialDays } from './special-days-sql.js';
 import { ts } from './sql-time.js';
 
 type RetryKey = { key: string; hash: string };
@@ -217,14 +219,15 @@ export class PgFollowUpRepository implements FollowUpRepository {
         const earlier = await storedCalls(client, retry, auth);
         if (earlier) return { value: earlier, replay: true };
         await checkDay(client, input.due_date);
+        if (input.special_date !== undefined) await checkDay(client, input.special_date);
         const blocked = await notCallable(client, auth.branchId, input.customer_ids, true);
         if (blocked.length > 0) throw customersNotCallable(blocked);
         const calls = [...input.customer_ids].sort().map(customer_id => ({ id: randomUUID(), customer_id }));
         await client.query(
-          `INSERT INTO pos_follow_up_call (id, branch_id, customer_id, kind, subject, assigned_to, due_date, request_key, request_hash, created_by)
-           SELECT x.id, $1, x.customer_id, $4, $5, $6, $7, $8, $9, $10 FROM unnest($2::uuid[], $3::uuid[]) AS x(id, customer_id)`,
+          `INSERT INTO pos_follow_up_call (id, branch_id, customer_id, kind, subject, assigned_to, due_date, request_key, request_hash, created_by, special_date)
+           SELECT x.id, $1, x.customer_id, $4, $5, $6, $7, $8, $9, $10, $11 FROM unnest($2::uuid[], $3::uuid[]) AS x(id, customer_id)`,
           [auth.branchId, calls.map(call => call.id), calls.map(call => call.customer_id), input.kind, input.subject ?? null, input.assigned_to, input.due_date,
-            retry.key, retry.hash, auth.userId]);
+            retry.key, retry.hash, auth.userId, input.special_date ?? null]);
         await insertSteps(client, auth, calls.map(call => call.id), 'MADE', null, null);
         return { value: { calls }, replay: false };
       });
@@ -286,6 +289,10 @@ export class PgFollowUpRepository implements FollowUpRepository {
       }
       return { no_contact: (await readContact(client, auth.branchId, customerId)).no_contact, stopped_call: stopped };
     });
+  }
+
+  specialDays(query: SpecialDaysQuery, auth: AuthContext): Promise<Page<SpecialDayRow>> {
+    return listSpecialDays(this.pool, auth.branchId, query);
   }
 
   async userNames(ids: readonly string[], auth: AuthContext): Promise<{ id: string; name: string }[]> {

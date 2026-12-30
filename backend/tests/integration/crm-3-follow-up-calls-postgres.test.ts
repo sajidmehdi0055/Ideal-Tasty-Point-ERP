@@ -399,7 +399,7 @@ describe('AC-13: the database itself, and the way back (last)', () => {
   it('Down refuses with a call, a mark or a setting, and changes nothing; without them Down and Up', async () => {
     const url = process.env.TEST_DATABASE_URL!;
     const shape = async () => (await h.admin.query(`SELECT string_agg(table_name || '.' || column_name, ',' ORDER BY table_name, column_name) AS c
-      FROM information_schema.columns WHERE table_schema = $1 AND (table_name LIKE 'pos_follow_up%' OR column_name LIKE 'no_contact%')`, [h.schema])).rows[0].c;
+      FROM information_schema.columns WHERE table_schema = $1 AND column_name <> 'special_date' AND (table_name LIKE 'pos_follow_up%' OR column_name LIKE 'no_contact%')`, [h.schema])).rows[0].c;
     const before = await shape();
     await runAuthoritativeMigrateDownTo(url, h.schema, '202612310760_pos_follow_up_call');
     const down = () => runAuthoritativeMigrateDown(url, h.schema);

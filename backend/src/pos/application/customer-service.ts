@@ -29,6 +29,8 @@ const BLACKLIST_APPROVE = 'customer.credit.manage';
 const SPEND_VIEW = 'customer.credit.manage';
 /** CRM-3 (crm-3-follow-up-calls-contract.md 2, R-3): who sees everybody's follow-up calls. */
 const CALLS_MANAGE = 'crm.followup.manage';
+/** CRM-4 (crm-4-special-days-contract.md R-4): only Owner and Manager can hold it, unlike customer.credit.manage. */
+const NAMED_DAYS_WRITE = CALLS_MANAGE;
 
 /** Customers, credit ledger, opening balance and collection (docs/engineering/pos-3-contract.md 6.8; PKQ-08, PKQ-33, PKQ-34, PKQ-38). */
 export class CustomerService {
@@ -131,13 +133,17 @@ export class CustomerService {
 
   create(context: unknown, body: unknown): Promise<CustomerRow> {
     const auth = requirePermission(context, 'customer.credit.manage');
-    return this.repository.createCustomer(customerCreateSchema.parse(body), auth);
+    const input = customerCreateSchema.parse(body);
+    if (input.special_days !== undefined) requirePermission(auth, NAMED_DAYS_WRITE);
+    return this.repository.createCustomer(input, auth);
   }
 
   update(context: unknown, id: unknown, body: unknown): Promise<CustomerRow> {
     const auth = requirePermission(context, 'customer.credit.manage');
     const customer = customerId(id);
-    return this.repository.updateCustomer(customer, customerPatchSchema.parse(body), auth);
+    const input = customerPatchSchema.parse(body);
+    if (input.special_days !== undefined) requirePermission(auth, NAMED_DAYS_WRITE);
+    return this.repository.updateCustomer(customer, input, auth);
   }
 
   /* ---------- Counter (Mahir parity 1.2, contract 3 A1 – A6) ---------- */
