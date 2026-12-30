@@ -150,6 +150,8 @@ export function getBreadcrumb(pathname: string): Breadcrumb {
   if (pos) return pos;
   if (pathname === '/notifications') return { title: 'Notifications', crumbs: ['Notifications'] };
   if (/^\/notifications\/[^/]+$/.test(pathname)) return { title: 'Notification', crumbs: ['Notifications', 'Notification'] };
+  if (pathname === '/settings') return { title: 'All settings', crumbs: ['Settings', 'All settings'] };
+  if (pathname === '/settings/this-computer') return { title: 'This computer', crumbs: ['Settings', 'All settings', 'This computer'] };
   if (pathname === '/settings/notifications') return { title: 'Phone notifications', crumbs: ['Settings', 'Phone notifications'] };
   return { title: 'Ideal Tasty Point ERP', crumbs: [] };
 }

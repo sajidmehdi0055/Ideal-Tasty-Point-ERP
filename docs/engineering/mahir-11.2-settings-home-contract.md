@@ -8,12 +8,12 @@ Module: app frontend (new `features/settings`). Review: one combined QA + Securi
 2. An entry shows only when `navSectionsFor` offers its screen to the user and the user holds the part's own permission (POS setup tabs: `POS_TABS`; Catalog Settings tabs: the tab's view code; daily count list: `keepsDailyList`). The screens and the server keep their own checks.
 3. `/settings/this-computer`: the two print switches (same stored values as the ticks in the Pay and Rider out windows; shown with `pos.order.view`), the theme (same as the header), a link to Phone notifications.
 4. A link opens the right place: `/pos/billing#tax | #receipt-text | #payment-methods | #expense-heads`, `/pos-setup/counters#car-service` (`lib/use-hash-section.ts`), Delivery setup's Areas tab and Catalog Settings' tab by link state.
+5. Menu (after Side Menu 1, main 2350fe05): "All settings", first in the category "Settings". `offeredWith` shows it when the menu offers the user another entry of that category, so no permission list is repeated and the Accountant's menu (4.4, 10.1) stays as it is; never to a Kitchen or station login, never a start screen. A Cashier without a setup screen does not get it (the print ticks are in his own windows). Page paths in `breadcrumbs.ts`.
 
 ## Must not
 No API, DB, migration, permission or dependency change. No rule, value or handler of Billing setup, Counters or Delivery setup changes (only section ids, scroll and the first tab).
 
 ## Left out on purpose
-- Menu entry and page path: `nav-items.ts` and `breadcrumbs.ts` belong to Side Menu 1 (`feat/side-menu-1-categories`) until it is on main. Then: "All settings" first in the category "Settings" (`notLanding`), `/settings` and `/settings/this-computer` in the breadcrumbs. **Until then the page has no menu entry: this branch is not merged before that step.**
 - Paper width 80 / 58 mm, printer list: 11.4. Restaurant details: 11.8. Tax rates, bill number, FBR: 11.3.
 
 ## Done when

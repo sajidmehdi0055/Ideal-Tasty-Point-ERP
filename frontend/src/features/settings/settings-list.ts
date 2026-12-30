@@ -96,14 +96,14 @@ export const SETTING_GROUPS: readonly SettingGroup[] = [
     name: 'Accounting',
     items: [
       { name: 'Chart of accounts', note: 'Khaton ki list', words: 'khata', ...own('/accounts/chart') },
-      { name: 'Years and months', note: 'Saal, mahina band karna', ...own('/accounts/years') },
+      { name: 'Years & months', note: 'Saal, mahina band karna', ...own('/accounts/years') },
     ],
   },
   {
     name: 'Users and security',
     items: [
       { name: 'Users', note: 'Login aur password', words: 'staff', ...own('/admin/users') },
-      { name: 'Roles and permissions', note: 'Kaun kya kar sakta hai', words: 'ijazat', ...own('/admin/permissions') },
+      { name: 'Roles & permissions', note: 'Kaun kya kar sakta hai', words: 'ijazat', ...own('/admin/permissions') },
       { name: 'Devices and logins', note: 'Kaun kahan login hai', ...own('/admin/devices') },
       { name: 'Data import', note: 'CSV se data', words: 'excel', ...own('/admin/import') },
     ],

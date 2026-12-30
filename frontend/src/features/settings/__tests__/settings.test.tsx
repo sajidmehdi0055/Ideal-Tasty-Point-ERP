@@ -70,6 +70,20 @@ describe('settings list', () => {
     expect(names(fakeUser('CASHIER', { permissions: [] }))).toEqual(['Light or dark', 'Phone notifications']);
   });
 
+  it.each<Role>(['OWNER', 'MANAGER', 'STORE_KEEPER', 'CASHIER', 'ACCOUNTANT'])('the menu offers All settings to a %s exactly when another Settings screen is offered', role => {
+    const setupScreens = ['/catalog-settings', '/pos-setup', '/pos/billing', '/pos/delivery-setup', '/stock/adjustment-reasons', '/stock/count-reasons', '/admin/import'];
+    for (const codes of [[], ...owner().permissions.map(code => [code])]) {
+      const paths = navSectionsFor(codes, role).flatMap(section => section.items.map(item => item.to));
+      expect([codes, paths.includes('/settings')]).toEqual([codes, setupScreens.some(path => paths.includes(path))]);
+    }
+  });
+
+  it('the menu never offers it to a Kitchen or station login', () => {
+    for (const role of ['KITCHEN', 'STATION'] as const) {
+      expect(navSectionsFor(owner().permissions, role).flatMap(section => section.items.map(item => item.to))).not.toContain('/settings');
+    }
+  });
+
   it('the menu offering a screen is not enough: each part keeps its own permission', () => {
     const units = names(fakeUser('STORE_KEEPER', { permissions: ['uom.view'] }));
     expect(units).toContain('Units');
@@ -95,7 +109,7 @@ describe('settings list', () => {
     expect(find('GST')).toEqual(['Tax']);
     expect(find('gari')).toEqual(['Car Service']);
     expect(find('expiry label')).toEqual(['Expiry label']);
-    expect(find('accounting')).toEqual(['Chart of accounts', 'Years and months']);
+    expect(find('accounting')).toEqual(['Chart of accounts', 'Years & months']);
     expect(find('zzz')).toEqual([]);
     expect(find('  ')).toHaveLength(SETTING_GROUPS.flatMap(group => group.items).length);
   });

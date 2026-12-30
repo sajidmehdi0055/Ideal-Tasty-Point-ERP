@@ -16,7 +16,7 @@ export function SettingsHomePage() {
   return (
     <div className="flex flex-col gap-5">
       <PageIntro
-        title="All settings"
+        title="Har setting ek jagah"
         description="Naam par click karein, us ki screen khulegi. Aap ko sirf woh settings dikhti hain jin ki aap ko ijazat hai."
         actions={
           <SearchField
