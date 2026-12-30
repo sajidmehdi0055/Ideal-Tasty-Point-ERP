@@ -64,7 +64,7 @@ export interface MenuRow {
 export interface MenuAddon { key: string; name: string; state: MenuCostState; quantity: number; sale: Money; price: Money | null; cost: Money | null; profit_each: Money | null; profit: Money | null }
 export interface MenuCategory extends MenuFigures {
   key: string; name: string; items: number; counts: Record<MenuGroup, number>;
-  /** M-11, the lines of the chart: the smallest quantity that sells, and the average profit per piece. */
+  /** M-11, the lines of the chart: the smallest quantity that sells, and the profit per piece that earns (the average, never below 0). */
   sells_from: number; earns_from: Money;
 }
 export interface MenuEngineeringReport {
@@ -97,12 +97,14 @@ export interface CategorySum { items: number; quantity: number; profit: bigint }
 export function categorySum(rows: readonly Sold[]): CategorySum {
   return { items: rows.length, quantity: rows.reduce((sum, x) => sum + x.quantity, 0), profit: rows.reduce((sum, x) => sum + profitOf(x), 0n) };
 }
-/** At least 70 % of the average quantity; at least the average profit per piece. Compared unrounded; equal counts. */
+/** At least 70 % of the average quantity; at least the average profit per piece, and never a loss (PKQ-358). Compared unrounded; equal counts. */
 export function groupOf(x: Sold, all: CategorySum): MenuGroup {
   const sells = 10n * BigInt(x.quantity) * BigInt(all.items) >= 7n * BigInt(all.quantity);
-  const earns = profitOf(x) * BigInt(all.quantity) >= all.profit * BigInt(x.quantity);
+  const earns = profitOf(x) >= 0n && profitOf(x) * BigInt(all.quantity) >= all.profit * BigInt(x.quantity);
   return sells ? (earns ? 'STAR' : 'SELLS') : earns ? 'EARNS' : 'NEITHER';
 }
+/** The profit per piece from which an item earns: the average, or 0 when that is a loss (PKQ-358). */
+export const earnsFrom = ({ quantity, profit }: CategorySum): Money => average(money(profit < 0n ? 0n : profit), quantity)!;
 /** The smallest whole quantity that sells: ceil(7Q / 10N). */
 export const sellsFrom = ({ items, quantity }: CategorySum): number => {
   const by = 10n * BigInt(items);

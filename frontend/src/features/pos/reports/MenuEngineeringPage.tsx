@@ -129,7 +129,7 @@ function Body({ report, addressOf }: BodyProps) {
       {report.view === 'items' ? <ItemsView {...props} /> : report.category_id !== null ? <CategoryView {...props} /> : <SummaryView {...props} />}
       <Card title="Yeh hisaab kaise bana">
         <p className="leading-relaxed text-ink-secondary print:text-[9.5px]" data-testid="rule-note">
-          Har item ka muqabla apni category ke items se hota hai. "Zyada bikta hai" = category ki ausat bikri ke 70% ya us se zyada. "Achha munafa" = fi item bachat category ki ausat bachat ke barabar ya zyada. Bachat =
+          Har item ka muqabla apni category ke items se hota hai. "Zyada bikta hai" = category ki ausat bikri ke 70% ya us se zyada. "Achha munafa" = fi item bachat category ki ausat bachat ke barabar ya zyada; nuqsan mein bikne wala item kabhi Star nahi hota. Bachat =
           bikri ki ausat qeemat − recipe ki lagat. Discount (bill ya item ka), delivery charge aur tax is mein nahi.
         </p>
         <Note testId="cost-note">Lagat aaj ki recipe aur aaj ke average rate se hai, bikne wale din ki nahi; pichli muddat bhi isi lagat se hai.</Note>
@@ -149,17 +149,6 @@ const ItemName = ({ row, linked }: { row: MenuRow; linked: boolean }) => (
 );
 const Rs = ({ value }: { value: string | null }) => <Signed value={value} text={amount(value)} />;
 const Alone = ({ row }: { row: MenuRow }) => (row.alone ? <span className="block text-[12.5px] font-medium whitespace-normal text-ink-secondary print:text-[length:inherit]">muqable ke liye is category mein ek hi item hai</span> : null);
-
-/** Q-1 (open): by the rule an item sold at a loss can be a star; the box says so, also for one that is not among the rows it shows. */
-function StarLoss({ rows }: { rows: readonly MenuRow[] }) {
-  const losses = rows.filter(row => isNegative(row.profit));
-  if (losses.length === 0) return null;
-  return (
-    <p className="mt-2.5 leading-normal font-semibold text-danger-700 print:mt-1 print:text-[9.5px]" data-testid="star-loss">
-      {losses.length === 1 ? `${nameOf(losses[0]!)} nuqsan mein bikta hai` : `${itemsText(losses.length)} nuqsan mein bikte hain`}. Star sirf is liye: category ki ausat bachat is se bhi kam ya barabar hai.
-    </p>
-  );
-}
 
 function SummaryView({ report, addressOf }: BodyProps) {
   const { totals, apart, addons, rows, categories } = report;
@@ -215,7 +204,6 @@ function SummaryView({ report, addressOf }: BodyProps) {
                 {addressOf ? <To to={addressOf({ view: 'items', group: group.key })}>Sab {count(group.items)} dekhein</To> : `Kul ${itemsText(group.items)}; yahan pehle ${BOX_ROWS}, munafe ke hisaab se.`}
               </Note>
             ) : null}
-            {group.key === 'STAR' ? <StarLoss rows={group.rows.map(key => byKey.get(key)!)} /> : null}
           </Card>
         ))}
       </GroupGrid>
@@ -328,7 +316,7 @@ function CategoryView({ report, addressOf }: BodyProps) {
               corners={[GROUPS.EARNS.label, GROUPS.STAR.label, GROUPS.NEITHER.label, GROUPS.SELLS.label]}
             />
             <Note testId="lines-note">
-              Khari line = {count(category.sells_from)} bikna (category ki ausat ka 70%). Leti line = Rs {averageText(category.earns_from)} fi item bachat (category ki ausat).
+              Khari line = {count(category.sells_from)} bikna (category ki ausat ka 70%). Leti line = Rs {averageText(category.earns_from)} fi item bachat ({isNegative(category.profit) ? 'category ki ausat nuqsan mein hai, aur nuqsan achha munafa nahi' : 'category ki ausat'}).
             </Note>
           </>
         ) : (

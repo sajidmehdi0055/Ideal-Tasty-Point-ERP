@@ -6,7 +6,7 @@ import { money } from '../domain/bill-math.js';
 import type { ClosedDayCache } from '../domain/closed-day-cache.js';
 import { DEALS, type ItemRow } from '../domain/item-sales.js';
 import {
-  categorySum, figuresOf, groupOf, MENU_GROUPS, profitOf, sellsFrom, type CategorySum, type MenuAddon, type MenuCostState, type MenuEngineeringQuery,
+  categorySum, earnsFrom, figuresOf, groupOf, MENU_GROUPS, profitOf, sellsFrom, type CategorySum, type MenuAddon, type MenuCostState, type MenuEngineeringQuery,
   type MenuEngineeringReport, type MenuGroup, type MenuRow, type Sold,
 } from '../domain/menu-engineering.js';
 import { ORDER_TYPES, type OrderType } from '../domain/order-types.js';
@@ -196,7 +196,7 @@ export async function menuEngineeringReport(pool: Pool, auth: AuthContext, query
         return {
           key, name: categoryName.get(key)!, items: list.length, ...figuresOf(list, whole),
           counts: Object.fromEntries(MENU_GROUPS.map(group => [group, inGroup(list, group).length])) as Record<MenuGroup, number>,
-          sells_from: sellsFrom(sum), earns_from: average(money(sum.profit), sum.quantity)!,
+          sells_from: sellsFrom(sum), earns_from: earnsFrom(sum),
         };
       }).sort((a, b) => Number(signedPaisa(b.profit) - signedPaisa(a.profit)) || a.name.localeCompare(b.name) || a.key.localeCompare(b.key)),
       rows: shown.map((x): MenuRow => {

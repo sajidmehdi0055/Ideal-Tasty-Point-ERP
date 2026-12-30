@@ -23,10 +23,10 @@ Module: POS reports, with one new read contract offered by Inventory. Screen lis
 - **M-8** It is today's cost, not that of the day of sale (PKQ-185); the page says so, for both periods.
 
 **Group**, inside the category of today (I-2; its note is on the page, print and CSV). N, Q, P = number, quantity and profit of the category's rows with a known cost and quantity above 0:
-- **M-9** Sells: `10 x q x N >= 7 x Q`. Earns: `p x Q >= P x q`. Whole numbers and paisa in `bigint`, no division, no floating point; equal counts as yes. STAR both; SELLS; EARNS; NEITHER. Rows apart are in neither average (requirement: "apart from the groups and the averages").
+- **M-9** Sells: `10 x q x N >= 7 x Q`. Earns: `p >= 0` and `p x Q >= P x q` (a loss never earns: PKQ-358). Whole numbers and paisa in `bigint`, no division, no floating point; equal counts as yes. STAR both; SELLS; EARNS; NEITHER. Rows apart are in neither average (requirement: "apart from the groups and the averages").
 - **M-10** The groups follow days and order type. Category and group choose what is **shown** and never move an average or a share. "% munafa" = of the whole report's profit; "—" when that is 0 or less.
-- **M-11** Chart lines: quantity = the smallest whole number that sells, `ceil(7Q / 10N)`; profit = P / Q in Rs. Both come from the server. Price, cost and profit each are rounded each by itself (2 decimals, half away from zero), so they can differ by 0.01; the group uses the unrounded figures.
-- **M-12** A loss shows with a minus, in red. The rule is not bent for it, nor for a category with one item (always STAR): a note "is category mein ek hi item hai". DEFAULT, Q-1, Q-2.
+- **M-11** Chart lines: quantity = the smallest whole number that sells, `ceil(7Q / 10N)`; profit = P / Q in Rs, or 0 when that is a loss. Both come from the server. Price, cost and profit each are rounded each by itself (2 decimals, half away from zero), so they can differ by 0.01; the group uses the unrounded figures.
+- **M-12** A loss shows with a minus, in red. It never counts as good profit (PKQ-358), so it is SELLS or NEITHER. A category with one item: STAR, or SELLS at a loss, with a note "is category mein ek hi item hai". DEFAULT, Q-2.
 
 **The period before**
 - **M-13** k = different business dates held in the range (an open day counts); before = the last k business dates held before `from`. Closed days have no row, so they are skipped. Fewer than k: those there are, and the page says how many; none: "—".
@@ -82,7 +82,7 @@ Figures and answers of 8.1 to 8.6, Item sale and Food cost (but 1.3); recipes, r
 
 | # | Question | Recommended | Until he answers |
 |---|---|---|---|
-| Q-1 | An item sold at a loss can still be "Star" when its category earns even less. May a loss count as "achha munafa"? | No: a loss never counts as good profit | The approved rule, loss in red |
+| Q-1 | An item sold at a loss can still be "Star" when its category earns even less. May a loss count as "achha munafa"? | No: a loss never counts as good profit | **Answered 2026-12-31 (PKQ-358): "Nuqsan mein bikne wala item kabhi Star na ho."** |
 | Q-2 | A category with one item: that item is always "Star". Leave it, or "Muqabla nahi"? | "Muqabla nahi" | Star, with the note |
 | Q-3 | Add-ons: a line of their own, or their profit inside the cards? | A line of their own | The same |
 
@@ -128,3 +128,5 @@ After the review of `b1fd9927` (PASS WITH NOTES), each with a test that fails wi
 - CSV: a row `APART` (how many listed items have no known cost, their pieces and sale), so that `TOTAL` + `APART` + `ADDON` = Item sale's total.
 - Chart: the room for the upright axis follows its longest figure, so that −10,000 and beyond stay clear of the title.
 - Star: a red line when an item of the group (also one below the five) is sold at a loss, with the rule that put it there. The rule is unchanged (Q-1).
+
+After the owner's answer to Q-1 (2026-12-31, PKQ-358): a loss (below 0, unrounded) never earns; no profit and no loss is compared as before. So an item at a loss moves from Star to "Bikta hai, munafa kam", and from "Munafa hai, bikta kam" to "Dono kam" (the same rule, told to the owner). The chart's lying line does not go below 0, so that a point stands in the part of its group. The red line under Star is gone: nothing is left to warn of. The period before follows the same rule.

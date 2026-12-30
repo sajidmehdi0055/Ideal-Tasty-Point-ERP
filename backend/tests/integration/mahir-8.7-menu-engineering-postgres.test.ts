@@ -280,6 +280,11 @@ describe('AC-8: the closed days in memory', () => {
     await asOwner('UPDATE menu_item SET name = $2, category_id = $3 WHERE id = $1', [m.mango.id, 'Aam ras', comboCategory]);
     try {
       expect(await mango()).toMatchObject({ name: 'Aam ras', category_id: comboCategory, cost: '90.00', alone: true, group: 'STAR' });
+      // PKQ-358: at a loss the only item of its category is no star, and the line of good profit does not go below 0.
+      await recipe(m.mango.size, [rs(9000), BOX()]);
+      expect(await mango()).toMatchObject({ alone: true, group: 'SELLS', profit_each: expect.stringMatching(/^-/) });
+      expect((await report(DAY2)).categories.find((x: Json) => x.key === comboCategory)).toMatchObject({ earns_from: '0.00', profit_each: expect.stringMatching(/^-/), counts: { STAR: 0, SELLS: 1, EARNS: 0, NEITHER: 0 } });
+      await recipe(m.mango.size, [rs(90), BOX()]);
     } finally { await asOwner('UPDATE menu_item SET name = $2, category_id = $3 WHERE id = $1', [m.mango.id, name, baseCategory]); }
     expect((await mango()).category).toBe(category);
   });

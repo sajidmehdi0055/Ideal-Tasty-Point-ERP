@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ClosedDayCache } from '../../src/pos/domain/closed-day-cache.js';
 import { menuEngineeringCsv } from '../../src/pos/domain/menu-engineering-csv.js';
 import {
-  categorySum, figuresOf, groupOf, menuEngineeringQuerySchema, sellsFrom, type MenuEngineeringReport, type MenuRow, type Sold,
+  categorySum, earnsFrom, figuresOf, groupOf, menuEngineeringQuerySchema, sellsFrom, type MenuEngineeringReport, type MenuRow, type Sold,
 } from '../../src/pos/domain/menu-engineering.js';
 
 /** Mahir 8.7 (docs/engineering/mahir-8.7-menu-engineering-contract.md M-9 to M-12, AC-5, AC-9): the group rule, the query and the CSV. */
@@ -13,7 +13,7 @@ const groups = (rows: Sold[]) => rows.map(x => groupOf(x, categorySum(rows)));
 const plain = (rows: Sold[]) => {
   const quantity = rows.reduce((sum, x) => sum + x.quantity, 0);
   const profit = rows.reduce((sum, x) => sum + Number(x.sale - x.cost), 0);
-  return rows.map(x => `${x.quantity >= 0.7 * (quantity / rows.length) - 1e-9}${Number(x.sale - x.cost) / x.quantity >= profit / quantity - 1e-9}`);
+  return rows.map(x => `${x.quantity >= 0.7 * (quantity / rows.length) - 1e-9}${Number(x.sale - x.cost) / x.quantity >= Math.max(0, profit / quantity) - 1e-9}`);
 };
 const NAMES: Record<string, string> = { STAR: 'truetrue', SELLS: 'truefalse', EARNS: 'falsetrue', NEITHER: 'falsefalse' };
 
@@ -46,10 +46,17 @@ describe('the group of an item inside its category (M-9)', () => {
     expect(groups([{ quantity: 3, sale: 1n, cost: 0n }, { quantity: 6, sale: 2n, cost: 0n }])).toEqual(['EARNS', 'STAR']);
   });
 
-  it('one item is always a star, also at a loss; a loss is compared as any other; price 0; equal items', () => {
-    expect(groups([sold(1, 100, 150)])).toEqual(['STAR']);
-    // -50 and -10 a piece, average -30: the smaller loss "earns" (Q-1, until the owner answers).
-    expect(groups([sold(10, 100, 150), sold(10, 100, 110)])).toEqual(['SELLS', 'STAR']);
+  it('a loss never earns, so it is never a star (PKQ-358): alone, the smaller of two, by a paisa; no profit and no loss is compared as any other; price 0; equal items', () => {
+    expect(groups([sold(1, 100, 50)])).toEqual(['STAR']);
+    expect(groups([sold(1, 100, 150)])).toEqual(['SELLS']);
+    // -50 and -10 a piece, average -30: above the average, but a loss. The same where it sells little.
+    expect(groups([sold(10, 100, 150), sold(10, 100, 110)])).toEqual(['SELLS', 'SELLS']);
+    expect(groups([sold(100, 100, 150), sold(1, 100, 110)])).toEqual(['SELLS', 'NEITHER']);
+    const loss: Sold = { quantity: 10, sale: 0n, cost: 5000n };
+    expect(groups([loss, { quantity: 10, sale: 1000n, cost: 1001n }])).toEqual(['SELLS', 'SELLS']);
+    expect(groups([loss, { quantity: 10, sale: 1000n, cost: 1000n }])).toEqual(['SELLS', 'STAR']);
+    // The line of the chart: the average, or 0 when that is a loss.
+    expect([earnsFrom(categorySum([loss])), earnsFrom(categorySum([sold(2, 100, 60)]))]).toEqual(['0.00', '40.00']);
     expect(groups([sold(10, 0, 20), sold(10, 100, 50)])).toEqual(['SELLS', 'STAR']);
     expect(groups([sold(5, 100, 40), sold(5, 100, 40), sold(5, 100, 40)])).toEqual(['STAR', 'STAR', 'STAR']);
   });
