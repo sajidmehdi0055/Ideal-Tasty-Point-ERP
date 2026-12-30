@@ -1,14 +1,13 @@
-import { useCallback, useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Button, EmptyState, ErrorState, LoadingState } from '../../../design-system/components';
+import { EmptyState, ErrorState, LoadingState } from '../../../design-system/components';
 import { useCurrentUser } from '../../../lib/auth';
 import { can } from '../../../lib/auth-types';
 import { useDebouncedValue } from '../../../lib/paging';
 import { useMediaQuery } from '../../../lib/use-media-query';
-import { OrderDetail } from '../order/OrderDetail';
 import { ORDER_TYPE_LABELS, type OrderType } from '../order-types';
-import { PrintPortal } from '../pay/receipt/print';
 import { percent } from './item-sales-parts';
+import { Pager, useOrderOpener, usePages } from './list-parts';
 import { downloadTimingCsv, getTiming } from './sales-api';
 import { clock, count, dayMonth, spanText } from './sales-format';
 import {
@@ -35,7 +34,6 @@ export function TimingPage() {
 }
 
 export const LIMITS_PATH = '/pos-setup/time-limits';
-export const TIMING_PAGE_SIZE = 50;
 const TITLE = 'Kitchen & delivery time';
 const VIEWS: { value: TimingView; label: string }[] = [
   { value: 'summary', label: 'Khulasa' },
@@ -71,23 +69,17 @@ function TimingScreen({ search }: { search: string }) {
     range.days && !overError ? { view, ...range.days, order_type: orderType || undefined, stage: ofList && stage !== 'total' ? stage : undefined, over: (ofList && over) || undefined } : null;
   const filtersChanged = useFilterAddress(filters && { ...filters });
 
-  // The cursor of every page of the list opened so far; other filters start again at the first page.
   const filterKey = JSON.stringify(filters);
-  const [paging, setPaging] = useState<{ key: string; cursors: string[] }>({ key: '', cursors: [] });
-  const cursors = paging.key === filterKey ? paging.cursors : [];
-  const cursor = cursors.at(-1) ?? null;
+  const pages = usePages(filterKey);
+  const { cursor } = pages;
   const { load, retry } = useReport<TimingReport>(filters ? `${filterKey}${cursor ?? ''}` : null, () => getTiming(filters!, cursor));
   const report = load.status === 'live' ? load.report : null;
   const about = report ? `${spanText(report.from, report.to)} · ${count(report.days)} din · ${ordersText(report.orders)}` : '';
-  const first = cursors.length * TIMING_PAGE_SIZE + 1;
   const list = report?.view === 'orders' ? report : null;
-  const shown = list && list.rows.length > 0 ? `${count(list.listed)} mein se ${count(first)} se ${count(first + list.rows.length - 1)}` : '';
+  const shown = list && list.rows.length > 0 ? `${count(list.listed)} mein se ${pages.span(list.rows.length)}` : '';
   const chosen = [orderType && `Order type: ${ORDER_TYPE_LABELS[orderType]}`, list && shown && `is kaghaz par ${shown}`].filter(Boolean);
 
-  const [openOrder, setOpenOrder] = useState<string | null>(null);
-  const [printJob, setPrintJob] = useState<{ id: number; node: ReactNode } | null>(null);
-  const print = useCallback((node: ReactNode) => setPrintJob(job => ({ id: (job?.id ?? 0) + 1, node })), []);
-  const donePrinting = useCallback(() => setPrintJob(null), []);
+  const order = useOrderOpener();
   const isPhone = useMediaQuery('(max-width: 639px)');
   const empty = report !== null && (report.days === 0 || report.orders === 0);
 
@@ -138,48 +130,14 @@ function TimingScreen({ search }: { search: string }) {
         <EmptyState title="Koi order nahi" message={orderType ? 'Filter badal kar dekhein.' : 'Is muddat mein koi order nahi likha gaya.'} />
       ) : (
         <>
-          <TimingBody report={load.report} layout={isPhone ? 'phone' : 'desktop'} canSetLimits={canSetLimits} onOpen={canOpenOrder ? row => setOpenOrder(row.id) : undefined} />
+          <TimingBody report={load.report} layout={isPhone ? 'phone' : 'desktop'} canSetLimits={canSetLimits} onOpen={canOpenOrder ? row => order.open(row.id) : undefined} />
           {list && list.rows.length > 0 ? (
-            <nav aria-label="Pages" className="flex flex-wrap items-center justify-between gap-3">
-              <p className="text-ink-secondary" data-testid="timing-shown">
-                {shown}
-              </p>
-              <div className="flex gap-2">
-                <Button variant="secondary" className="h-11" disabled={cursors.length === 0} onClick={() => setPaging({ key: filterKey, cursors: cursors.slice(0, -1) })}>
-                  Pichhla
-                </Button>
-                <Button
-                  variant="secondary"
-                  className="h-11"
-                  disabled={list.next_cursor === null}
-                  onClick={() => list.next_cursor !== null && setPaging({ key: filterKey, cursors: [...cursors, list.next_cursor] })}
-                >
-                  Agla
-                </Button>
-              </div>
-            </nav>
+            <Pager pages={pages} next={list.next_cursor} shown={shown} testId="timing-shown" />
           ) : null}
           {list && list.rows.length > 0 ? <p className="text-ink-secondary">Print mein sirf is page ke orders aate hain; CSV mein poori list hoti hai.</p> : null}
         </>
       )}
-      {openOrder ? (
-        <OrderDetail
-          orderId={openOrder}
-          row={undefined}
-          canAddItems={false}
-          canHandOver={false}
-          handOverBusy={false}
-          onAddItems={() => {}}
-          onHandOver={() => {}}
-          onClose={() => setOpenOrder(null)}
-          payment={{ canPay: false, payBlocked: null, canReprint: false, onPay: () => {}, print }}
-        />
-      ) : null}
-      {printJob ? (
-        <PrintPortal key={printJob.id} onDone={donePrinting}>
-          {printJob.node}
-        </PrintPortal>
-      ) : null}
+      {order.dialog}
     </div>
   );
 }
