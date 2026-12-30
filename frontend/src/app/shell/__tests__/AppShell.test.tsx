@@ -6,7 +6,7 @@ import { AppShell, PEEK_CLOSE_DELAY_MS, PEEK_OPEN_DELAY_MS } from '../AppShell';
 import { TestAuthProvider } from '../../../test/auth';
 import { ThemeProvider } from '../../../lib/theme';
 import { SIDEBAR_PINNED_KEY } from '../sidebar-prefs';
-import { PEEK_CLICK_GUARD_MS } from '../Sidebar';
+import { DOUBLE_CLICK_GUARD_MS, PEEK_CLICK_GUARD_MS } from '../Sidebar';
 import { stubMatchMedia } from '../../../test/media';
 
 function renderShell(path = '/items') {
@@ -211,12 +211,24 @@ describe('AppShell — desktop with mouse (≥ 768px, hover)', () => {
   describe('coming back to the menu with the mouse (PKQ-353)', () => {
     const railIcon = (name: string) => within(screen.getByRole('navigation', { name: 'Primary' })).getByRole('button', { name });
     const peekButton = (name: string) => within(screen.getByTestId('sidebar-peek')).getByRole('button', { name });
-    /** Rests on an icon that lies at x 12-52, y 100-140. */
-    function restOn(name: string) {
+    /** jsdom has no layout: the rail is 64px wide, icon n lies at y 100 + 40n. */
+    function layRail() {
+      const rect = (left: number, right: number, top: number, bottom: number) => ({ left, right, top, bottom, width: right - left, height: bottom - top, x: left, y: top, toJSON: () => ({}) });
+      const icons = [...document.querySelectorAll<HTMLElement>('[data-rail-category]')];
+      icons.forEach((icon, index) => {
+        icon.getBoundingClientRect = () => rect(12, 52, 100 + 40 * index, 140 + 40 * index);
+      });
+      const rail = icons[0]?.closest<HTMLElement>('[data-testid="sidebar-rail"]');
+      if (rail) rail.getBoundingClientRect = () => rect(0, 64, 0, 768);
+    }
+    /** The middle of an icon, as a mouse click. */
+    const at = (index: number, x = 30) => ({ clientX: x, clientY: 120 + 40 * index, detail: 1 });
+    const SETTINGS = 9;
+    const stranger = () => within(screen.getByTestId('sidebar-peek')).getByRole('link', { name: 'Stock Ledger' });
+    const title = () => screen.getByRole('heading', { level: 1 }).textContent;
+    function hoverRail() {
+      layRail();
       fireEvent.mouseEnter(railRegion());
-      const icon = railIcon(name);
-      icon.getBoundingClientRect = () => ({ left: 12, right: 52, top: 100, bottom: 140, width: 40, height: 40, x: 12, y: 100, toJSON: () => ({}) });
-      fireEvent.mouseEnter(icon);
       act(() => vi.advanceTimersByTime(PEEK_OPEN_DELAY_MS));
     }
     function leave() {
@@ -234,31 +246,79 @@ describe('AppShell — desktop with mouse (≥ 768px, hover)', () => {
       fireEvent.click(railIcon('Accounting'));
       expect(peekButton('Accounting')).toHaveAttribute('aria-expanded', 'true');
       leave();
-      restOn('POS');
+      hoverRail();
       expect(peekButton('Accounting')).toHaveAttribute('aria-expanded', 'true');
       expect(peekButton('POS')).toHaveAttribute('aria-expanded', 'false');
       expect(peekButton('Store')).toHaveAttribute('aria-expanded', 'false');
     });
 
-    it('a click where the icon was, just after the peek covered it, still means that icon', () => {
+    it('a click where any icon was means that icon, not the entry that lies there now', () => {
       renderShell('/items');
-      restOn('Settings');
-      const stranger = within(screen.getByTestId('sidebar-peek')).getByRole('link', { name: 'Stock Ledger' });
-      fireEvent.click(stranger, { clientX: 30, clientY: 120 });
+      hoverRail();
+      fireEvent.click(stranger(), at(SETTINGS));
       expect(peekButton('Settings')).toHaveAttribute('aria-expanded', 'true');
-      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Item Master');
+      expect(title()).toBe('Item Master');
+      // The second click of a double click does not close it; a later one does.
+      fireEvent.click(peekButton('Settings'), at(SETTINGS));
+      expect(peekButton('Settings')).toHaveAttribute('aria-expanded', 'true');
+      act(() => vi.advanceTimersByTime(DOUBLE_CLICK_GUARD_MS));
+      fireEvent.click(peekButton('Settings'), at(SETTINGS));
+      expect(peekButton('Settings')).toHaveAttribute('aria-expanded', 'false');
     });
 
-    it('a click elsewhere in the peek, or a later one, means what it hits', () => {
+    it('a click where a direct link was follows that link', () => {
       renderShell('/items');
-      restOn('Settings');
-      fireEvent.click(peekButton('Purchase'), { clientX: 150, clientY: 120 });
-      expect(peekButton('Purchase')).toHaveAttribute('aria-expanded', 'true');
+      hoverRail();
+      fireEvent.click(stranger(), at(0));
+      expect(title()).toBe('Dashboard');
+    });
+
+    it('a still pointer means the icon also later; once moved, or outside the strip, a click means what it hits', () => {
+      renderShell('/items');
+      hoverRail();
+      act(() => vi.advanceTimersByTime(PEEK_CLICK_GUARD_MS * 3));
+      fireEvent.click(stranger(), at(SETTINGS));
+      expect(peekButton('Settings')).toHaveAttribute('aria-expanded', 'true');
+
       leave();
-      restOn('Settings');
+      hoverRail();
       act(() => vi.advanceTimersByTime(PEEK_CLICK_GUARD_MS));
-      fireEvent.click(peekButton('Purchase'), { clientX: 30, clientY: 120 });
-      expect(peekButton('Purchase')).toHaveAttribute('aria-expanded', 'false');
+      fireEvent.mouseMove(peekButton('POS'), { clientX: 30, clientY: 200 });
+      fireEvent.mouseMove(peekButton('POS'), { clientX: 30, clientY: 210 });
+      fireEvent.click(peekButton('Purchase'), at(SETTINGS));
+      expect(peekButton('Purchase')).toHaveAttribute('aria-expanded', 'true');
+
+      leave();
+      hoverRail();
+      fireEvent.mouseMove(peekButton('POS'), { clientX: 150, clientY: 200 });
+      fireEvent.click(peekButton('Store'), at(SETTINGS));
+      expect(peekButton('Store')).toHaveAttribute('aria-expanded', 'true');
+    });
+
+    it('Enter right after a hover peek opens what has the focus', () => {
+      renderShell('/items');
+      hoverRail();
+      fireEvent.click(stranger(), { ...at(SETTINGS), detail: 0 });
+      expect(title()).toBe('Stock Ledger');
+    });
+
+    it('no peek opens between press and release on an icon, so the click is not lost', () => {
+      renderShell('/items');
+      fireEvent.mouseEnter(railRegion());
+      act(() => vi.advanceTimersByTime(PEEK_OPEN_DELAY_MS - 10));
+      fireEvent.pointerDown(railIcon('Settings'));
+      act(() => vi.advanceTimersByTime(PEEK_OPEN_DELAY_MS));
+      expect(screen.queryByTestId('sidebar-peek')).not.toBeInTheDocument();
+      fireEvent.click(railIcon('Settings'));
+      expect(peekButton('Settings')).toHaveAttribute('aria-expanded', 'true');
+    });
+
+    it('a double click on a rail icon leaves its category open', () => {
+      renderShell('/items');
+      layRail();
+      fireEvent.click(railIcon('Settings'));
+      fireEvent.click(peekButton('Settings'), at(SETTINGS));
+      expect(peekButton('Settings')).toHaveAttribute('aria-expanded', 'true');
     });
   });
 

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent, type ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
-import { SidebarPanel, SidebarRail, type AimedIcon } from './Sidebar';
+import { coverRail, SidebarPanel, SidebarRail, type CoveredRail } from './Sidebar';
 import { CopyBar } from './CopyBar';
 import { Header, HeaderSlotContext } from './Header';
 import { useOpenCategory, useSidebarPinned } from './sidebar-prefs';
@@ -41,8 +41,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [peekFocusIndex, setPeekFocusIndex] = useState<number | undefined>(undefined);
   // UI-MENU-001: one open category for rail, peek, pinned menu and drawer, so it is still open on coming back.
   const [openCategory, setOpenCategory] = useOpenCategory(sections, pathname);
-  const [aimedIcon, setAimedIcon] = useState<AimedIcon | undefined>(undefined);
-  const aimedIconRef = useRef<AimedIcon | undefined>(undefined);
+  const [coveredRail, setCoveredRail] = useState<CoveredRail | undefined>(undefined);
+  const railRef = useRef<HTMLDivElement>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   // The header's page slot (the Counter's tabs, pos-counter-v2-part1-contract 1): set once the header is mounted.
   const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
@@ -89,7 +89,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const openPeek = useCallback(
     (focusIndex?: number, category?: string) => {
       clearTimer();
-      setAimedIcon(undefined);
+      setCoveredRail(category === undefined ? undefined : coverRail(railRef.current, 'press'));
       if (category !== undefined) setOpenCategory(category);
       setPeekFocusIndex(focusIndex);
       setPeekOpen(true);
@@ -149,7 +149,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       timerRef.current = window.setTimeout(() => {
         timerRef.current = null;
         setPeekFocusIndex(undefined);
-        setAimedIcon(aimedIconRef.current);
+        setCoveredRail(coverRail(railRef.current, 'hover'));
         setPeekOpen(true);
       }, PEEK_OPEN_DELAY_MS);
     }
@@ -228,7 +228,9 @@ export function AppShell({ children }: { children: ReactNode }) {
           className="sticky top-0 z-40 h-screen shrink-0"
           onMouseEnter={handleMouseEnter}
           onMouseLeave={handleMouseLeave}
-          onPointerDown={() => {
+          onPointerDown={event => {
+            // A peek opening between press and release would swallow the click on the icon (also one opening right now).
+            if (event.target instanceof Node && railRef.current?.contains(event.target)) closePeek();
             pointerDownRef.current = true;
             window.setTimeout(() => {
               pointerDownRef.current = false;
@@ -236,7 +238,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           }}
           onBlur={handleRegionBlur}
         >
-          <div className="h-full" inert={showPeek}>
+          <div ref={railRef} className="h-full" inert={showPeek} data-testid="sidebar-rail">
             <SidebarRail
               sections={sections}
               onExpand={handleRailExpand}
@@ -244,9 +246,6 @@ export function AppShell({ children }: { children: ReactNode }) {
               expandRef={railExpandRef}
               onLinkFocus={handleRailLinkFocus}
               onOpenCategory={openPeek}
-              onAimIcon={icon => {
-                aimedIconRef.current = icon;
-              }}
             />
           </div>
           {showPeek ? (
@@ -264,7 +263,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 navLabel="Primary (expanded)"
                 openCategory={openCategory}
                 onOpenCategory={setOpenCategory}
-                aimedIcon={aimedIcon}
+                coveredRail={coveredRail}
                 onNavigate={peekIsModal ? closePeek : undefined}
                 onPin={pin}
                 autoFocusIndex={peekIsModal ? (peekFocusIndex ?? 0) : peekFocusIndex}

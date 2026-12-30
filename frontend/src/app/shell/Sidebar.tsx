@@ -26,15 +26,30 @@ import {
 const focusRing =
   'focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sidebar-text-active';
 
-/** A hover peek opens under the pointer, often just before the click meant for the rail icon: for this long, a click where the icon was still means the icon. */
+/**
+ * The peek opens under the pointer, over the rail's icons, and what the user left open may lie where an icon was. For
+ * this long after it opened, a click in the rail's strip means the icon that was there; for a hover peek also later, as
+ * long as the pointer has not moved since.
+ */
 export const PEEK_CLICK_GUARD_MS = 1000;
+/** After a press on an icon: the second click of a double click. */
+export const DOUBLE_CLICK_GUARD_MS = 500;
+const POINTER_STILL_PX = 3;
 
-/** The rail icon the pointer rested on when a hover peek opened, and where it was. */
-export interface AimedIcon {
-  category: string;
+/** Where the rail's icons were when the peek covered them. */
+export interface CoveredRail {
+  openedBy: 'hover' | 'press';
   right: number;
-  top: number;
-  bottom: number;
+  icons: readonly { category: string; top: number; bottom: number }[];
+}
+
+export function coverRail(rail: HTMLElement | null, openedBy: CoveredRail['openedBy']): CoveredRail | undefined {
+  if (!rail) return undefined;
+  const icons = [...rail.querySelectorAll<HTMLElement>('[data-rail-category]')].map(icon => {
+    const { top, bottom } = icon.getBoundingClientRect();
+    return { category: icon.dataset.railCategory ?? '', top, bottom };
+  });
+  return { openedBy, right: rail.getBoundingClientRect().right, icons };
 }
 
 const activeBar = 'before:absolute before:rounded-r-sm before:bg-sidebar-indicator before:w-[3px]';
@@ -71,8 +86,8 @@ interface SidebarPanelProps {
   /** The open category and its setter (useOpenCategory). */
   openCategory: string | null;
   onOpenCategory: (category: string | null) => void;
-  /** peek opened by hover: the icon under the pointer. */
-  aimedIcon?: AimedIcon | undefined;
+  /** peek opened with the mouse or a tap: the rail under it. */
+  coveredRail?: CoveredRail | undefined;
   onNavigate?: (() => void) | undefined;
   /** peek: keep the sidebar open (becomes `pinned`). */
   onPin?: (() => void) | undefined;
@@ -91,7 +106,7 @@ export function SidebarPanel({
   navLabel,
   openCategory,
   onOpenCategory,
-  aimedIcon,
+  coveredRail,
   onNavigate,
   onPin,
   onCollapse,
@@ -106,24 +121,39 @@ export function SidebarPanel({
   const activePath = navPathFor(pathname);
   const pageCategory = categoryOf(sections, pathname);
   const navigate = useNavigate();
-  const justOpenedRef = useRef(true);
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      justOpenedRef.current = false;
-    }, PEEK_CLICK_GUARD_MS);
-    return () => window.clearTimeout(timer);
-  }, []);
+  // While set, clicks in the rail's strip mean its icons (handleCoveredClick). `at`: where the pointer last was in time.
+  const guardRef = useRef<{ rail: CoveredRail; byHover: boolean; until: number; at: { x: number; y: number } | null } | null>(null);
+  useLayoutEffect(() => {
+    if (!coveredRail) return;
+    const byHover = coveredRail.openedBy === 'hover';
+    guardRef.current = { rail: coveredRail, byHover, until: Date.now() + (byHover ? PEEK_CLICK_GUARD_MS : DOUBLE_CLICK_GUARD_MS), at: null };
+  }, [coveredRail]);
 
-  /** A click meant for the rail icon that the peek has just covered: does what the icon does, not what lies there now. */
-  function handleAimedClick(event: MouseEvent) {
-    if (!aimedIcon || !justOpenedRef.current) return;
-    if (event.clientX > aimedIcon.right || event.clientY < aimedIcon.top || event.clientY > aimedIcon.bottom) return;
-    const section = sections.find(candidate => candidate.label === aimedIcon.category);
+  function handleGuardMove(event: MouseEvent) {
+    const guard = guardRef.current;
+    if (!guard) return;
+    const at = { x: event.clientX, y: event.clientY };
+    const inTime = Date.now() < guard.until;
+    const moved = guard.at !== null && Math.hypot(at.x - guard.at.x, at.y - guard.at.y) > POINTER_STILL_PX;
+    if (at.x > guard.rail.right || (!inTime && (moved || !guard.byHover))) guardRef.current = null;
+    else if (inTime || guard.at === null) guard.at = at;
+  }
+
+  /** A click meant for a rail icon that the peek has covered does what the icon does, not what lies there now. */
+  function handleCoveredClick(event: MouseEvent) {
+    const guard = guardRef.current;
+    // detail 0: pressed with the keyboard, which means what has the focus.
+    if (!guard || event.detail === 0 || event.clientX > guard.rail.right) return;
+    if (!guard.byHover && Date.now() >= guard.until) return;
+    const icon = guard.rail.icons.find(({ top, bottom }) => event.clientY >= top && event.clientY < bottom);
+    const section = icon && sections.find(candidate => candidate.label === icon.category);
     if (!section) return;
-    justOpenedRef.current = false;
+    guardRef.current = { ...guard, byHover: false, until: Date.now() + DOUBLE_CLICK_GUARD_MS };
+    const direct = directItem(section);
+    // The icon's own link lies there still: let the browser follow it (Ctrl+click too).
+    if (direct && event.target instanceof Element && event.target.closest('a')?.getAttribute('href') === direct.to) return;
     event.preventDefault();
     event.stopPropagation();
-    const direct = directItem(section);
     if (direct) void navigate(direct.to);
     else onOpenCategory(section.label);
   }
@@ -166,7 +196,7 @@ export function SidebarPanel({
         ) : null}
       </div>
 
-      <nav aria-label={navLabel} onClickCapture={handleAimedClick} className="flex flex-1 flex-col gap-0.5 overflow-y-auto px-3 py-2">
+      <nav aria-label={navLabel} onClickCapture={handleCoveredClick} onMouseMove={handleGuardMove} className="flex flex-1 flex-col gap-0.5 overflow-y-auto px-3 py-2">
         {sections.map((section, index) => {
           const setRow = (element: HTMLElement | null) => {
             rowRefs.current[index] = element;
@@ -316,12 +346,10 @@ interface SidebarRailProps {
   onLinkFocus?: ((index: number) => void) | undefined;
   /** A category's icon was pressed: open the sidebar on it. */
   onOpenCategory?: ((index: number, category: string) => void) | undefined;
-  /** The pointer is on this icon, or left the icons (undefined). */
-  onAimIcon?: ((icon: AimedIcon | undefined) => void) | undefined;
 }
 
 /** One icon per main category; a category with one entry is a link to it. */
-export function SidebarRail({ sections, onExpand, expandLabel, expandRef, onLinkFocus, onOpenCategory, onAimIcon }: SidebarRailProps) {
+export function SidebarRail({ sections, onExpand, expandLabel, expandRef, onLinkFocus, onOpenCategory }: SidebarRailProps) {
   const { pathname } = useLocation();
   const activePath = navPathFor(pathname);
   return (
@@ -330,7 +358,7 @@ export function SidebarRail({ sections, onExpand, expandLabel, expandRef, onLink
       {/* No overflow clipping here: the hover tooltips extend past the rail's
           right edge. When the module list outgrows the viewport, move the
           tooltip to a portal before adding overflow-y-auto. */}
-      <nav aria-label="Primary" onMouseLeave={() => onAimIcon?.(undefined)} className="mt-3 flex w-full flex-1 flex-col items-center border-t border-sidebar-border pt-3">
+      <nav aria-label="Primary" className="mt-3 flex w-full flex-1 flex-col items-center border-t border-sidebar-border pt-3">
         {sections.map((section, index) => (
           <RailCategory
             key={section.label}
@@ -338,10 +366,6 @@ export function SidebarRail({ sections, onExpand, expandLabel, expandRef, onLink
             current={section.items.some(item => item.to === activePath)}
             onFocus={() => onLinkFocus?.(index)}
             onOpen={() => onOpenCategory?.(index, section.label)}
-            onHover={element => {
-              const { right, top, bottom } = element.getBoundingClientRect();
-              onAimIcon?.({ category: section.label, right, top, bottom });
-            }}
           />
         ))}
       </nav>
@@ -367,11 +391,10 @@ interface RailCategoryProps {
   current: boolean;
   onFocus: () => void;
   onOpen: () => void;
-  onHover: (element: HTMLElement) => void;
 }
 
 /** One icon of the rail, with the counts of its entries together, also in its name for screen readers. */
-function RailCategory({ section, current, onFocus, onOpen, onHover }: RailCategoryProps) {
+function RailCategory({ section, current, onFocus, onOpen }: RailCategoryProps) {
   const count = useNavBadgeTotal(section.items.map(item => item.to));
   const direct = directItem(section);
   const label = direct?.label ?? section.label;
@@ -402,7 +425,7 @@ function RailCategory({ section, current, onFocus, onOpen, onHover }: RailCatego
   );
   if (!direct) {
     return (
-      <button type="button" aria-label={name} aria-haspopup="true" aria-current={current ? 'true' : undefined} onClick={onOpen} onFocus={onFocus} onMouseEnter={event => onHover(event.currentTarget)} className={className}>
+      <button type="button" data-rail-category={section.label} aria-label={name} aria-haspopup="true" aria-current={current ? 'true' : undefined} onClick={onOpen} onFocus={onFocus} className={className}>
         {content}
       </button>
     );
@@ -410,12 +433,10 @@ function RailCategory({ section, current, onFocus, onOpen, onHover }: RailCatego
   return (
     <Link
       to={direct.to}
+      data-rail-category={section.label}
       aria-label={name}
       aria-current={current ? 'page' : undefined}
-      onMouseEnter={event => {
-        preloadRoute(direct.to);
-        onHover(event.currentTarget);
-      }}
+      onMouseEnter={() => preloadRoute(direct.to)}
       onFocus={() => {
         preloadRoute(direct.to);
         onFocus();
