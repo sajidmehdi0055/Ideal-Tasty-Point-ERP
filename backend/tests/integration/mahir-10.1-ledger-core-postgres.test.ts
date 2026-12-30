@@ -249,7 +249,7 @@ describe('1. an entry must balance', () => {
     // The stamped columns and the kinds of later slices cannot be written by the runtime role.
     expect(await sqlTx(h.runtime, [[`INSERT INTO acc_entry (id, branch_id, kind, entry_date, narration, created_by, request_key, request_hash, needs_decision)
       VALUES ($1, 'branch-main', 'JOURNAL', $2::date, 'x', $3, 'sql-nd', $4, false)`, [id(), today, h.users.Accountant!.id, HASH]]])).toMatch(/permission denied/);
-    for (const kind of ['SORT', 'YEAR_CLOSE']) {
+    for (const kind of ['YEAR_CLOSE']) {
       expect(await sqlTx(h.runtime, [[`INSERT INTO acc_entry (id, branch_id, kind, entry_date, narration, created_by, request_key, request_hash)
         VALUES ($1, 'branch-main', $2, $3::date, 'x', $4, $5, $6)`, [id(), kind, today, h.users.Owner!.id, `sql-${kind}`, HASH]]])).toMatch(/ENTRY_KIND_NOT_BUILT/);
     }

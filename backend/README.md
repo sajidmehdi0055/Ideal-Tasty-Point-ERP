@@ -133,6 +133,10 @@ Endpoints, response fields and error codes: [docs/engineering/stock-count-contra
 
 **Upgrading to S3:** stop the API, run `npm run migrate` with the migration-owner `DATABASE_URL` (owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (every ledger insert now draws `stock_movement_ledger_seq`: without the new sequence grant **every stock movement fails** with a permission error), then start the new build and the new frontend together.
 
+## Automatic accounting entries (Mahir 10.3)
+
+Contract: [mahir-10.3-counter-entries-contract.md](../docs/engineering/mahir-10.3-counter-entries-contract.md). Every API process posts the closed business days that have no entry yet: at start, then 60 s after each run ends (`src/accounts/application/counter-posting.ts`); several processes are safe. Setting `ACCOUNTS_WORKER` (`on` / `off`, default `on`): **`off` on every copy of the restaurant server**, where "Run now" is refused too. A day that fails is logged as `ACCOUNTS_DAY_NOT_POSTED` with its id and error code and tried again by the next run; POS and the day close never wait for it. At shutdown the day in progress commits or rolls back. The migration needs `scripts/runtime-grants.sql` again.
+
 ## Live notifications (ADR-0020 D-03, slice P1a)
 
 Endpoints, events, the stream and error codes: [docs/engineering/notifications-p1a-contract.md](../docs/engineering/notifications-p1a-contract.md). Design: [phase-p1-notifications-design.md](../docs/engineering/phase-p1-notifications-design.md) revision 3. Code: `src/platform/outbox/` (the writer), `src/inventory/domain/events.ts` (fact schemas), `src/inventory/persistence/outbox-events.ts` (producer hooks), `src/notifications/{domain,application,persistence,api}`.

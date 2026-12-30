@@ -88,6 +88,8 @@ export interface MonthData {
   over: boolean;
   /** Entries of the month that still wait for the Owner. */
   waiting_entries: number;
+  /** Mahir 10.3: business days of the month that are open or have no entry yet; the month is not locked before. */
+  unposted_days?: number;
 }
 /** `before_start`: the books begin after it (a live opening entry), so it is never reopened; not part of the answer. */
 export interface StoredMonth extends MonthData { before_start?: boolean }
@@ -233,6 +235,8 @@ export interface EntryRecord {
   /** The live reversal of this entry (waiting or counted). */
   reversal: { id: string; number: string } | null;
   file_count: number;
+  /** Mahir 10.3: the business day of an automatic counter entry (its day report); else null. */
+  source_day_id?: string | null;
 }
 export interface EntryDetailData extends EntryRecord { lines: EntryLine[]; files: EntryFile[] }
 export interface EntryAllowed { decide: boolean; reverse: boolean; add_file: boolean }

@@ -13,8 +13,13 @@ import {
   yearInputSchema, type Account, type EntryDetail, type EntryRecord, type EntryRow, type Ledger, type TrialBalance, type Year, type YearData,
   type YearsData,
 } from '../domain/ledger.js';
+import {
+  checksQuerySchema, linkInputSchema, postingRunSchema, sortInputSchema, TO_SORT_CSV_COLUMNS, toSortCells, toSortExportQuerySchema, toSortQuerySchema, type Checks,
+  type Links, type LinkSource, type PostingRun, type ToSortPage,
+} from '../domain/counter.js';
 import { openingInputSchema, type OpeningBalances, type OpeningPreview } from '../domain/opening.js';
 import type { AccountsRepository, EntryScope } from './accounts-repository.js';
+import type { CounterPosting } from './counter-posting.js';
 
 /** The six codes of contract 7 (`accounts.entry.approve` and `accounts.period.reopen` are Owner-only). */
 const RECORD = 'accounts.entry.record';
@@ -24,6 +29,17 @@ const LOCK = 'accounts.period.lock';
 const APPROVE = 'accounts.entry.approve';
 const REOPEN = 'accounts.period.reopen';
 
+/**
+ * Mahir 10.3 section 12, OPEN (owner): may the Manager use "To sort"? Until answered only with the right to see the whole
+ * ledger. Changing the answer means changing these two functions.
+ */
+const sortReader = (context: unknown): AuthContext => requirePermission(context, VIEW);
+const sortWriter = (context: unknown): AuthContext => { sortReader(context); return requirePermission(context, RECORD); };
+
+const headNotFound = () => new AppError(404, 'EXPENSE_HEAD_NOT_FOUND', 'Expense head not found');
+const methodNotFound = () => new AppError(404, 'PAYMENT_METHOD_NOT_FOUND', 'Payment method not found');
+const noOpening = () => new AppError(409, 'NO_OPENING', 'The opening balances are not saved yet, so the books have not begun');
+const postingOff = () => new AppError(409, 'POSTING_OFF_HERE', 'Automatic entries are written on the restaurant server only, not on this copy');
 const accountNotFound = () => new AppError(404, 'ACCOUNT_NOT_FOUND', 'Account not found');
 const monthNotFound = () => new AppError(404, 'MONTH_NOT_FOUND', 'Month not found');
 const entryNotFound = () => new AppError(404, 'ENTRY_NOT_FOUND', 'Entry not found');
@@ -67,7 +83,7 @@ const year = (data: YearData, auth: AuthContext): Year => ({
   months: data.months.map(({ before_start: beforeStart, ...month }) => ({
     ...month,
     allowed: {
-      lock: data.status === 'OPEN' && month.status === 'OPEN' && month.over && month.waiting_entries === 0 && hasPermission(auth, LOCK),
+      lock: data.status === 'OPEN' && month.status === 'OPEN' && month.over && month.waiting_entries === 0 && !month.unposted_days && hasPermission(auth, LOCK),
       reopen: data.status === 'OPEN' && month.status === 'LOCKED' && beforeStart !== true && hasPermission(auth, REOPEN),
     },
   })),
@@ -79,7 +95,8 @@ const year = (data: YearData, auth: AuthContext): Year => ({
  * the request (400), then the repository. The branch is always the caller's.
  */
 export class AccountsService {
-  constructor(private readonly repository: AccountsRepository) {}
+  /** `posting` null: this server is a copy (ACCOUNTS_WORKER=off) and writes no automatic entry. */
+  constructor(private readonly repository: AccountsRepository, private readonly posting: CounterPosting | null = null) {}
 
   /** The chart: for whoever sees the ledger, writes entries (the names for the form) or manages the chart. */
   listAccounts(query: unknown, context: unknown): Promise<Account[]> {
@@ -217,6 +234,56 @@ export class AccountsService {
   async file(entryId: unknown, fileId: unknown, context: unknown) {
     const { auth, scope } = entryReader(context);
     return found(await this.repository.file(idOf(entryId, fileNotFound), idOf(fileId, fileNotFound), scope, auth), fileNotFound);
+  }
+
+  links(context: unknown): Promise<Links> {
+    return this.repository.links(requireAnyPermission(context, [VIEW, CHART]));
+  }
+
+  /** Mahir 10.3: the account a head or method leads to from the next posted day on; null takes the link off. Answers every link. */
+  async setLink(source: LinkSource, id: unknown, body: unknown, context: unknown): Promise<Links> {
+    const auth = requirePermission(context, CHART);
+    const input = linkInputSchema.parse(body);
+    const notFound = source === 'HEAD' ? headNotFound : methodNotFound;
+    return found(await this.repository.setLink(source, idOf(id, notFound), input.account_id, auth), notFound);
+  }
+
+  toSort(query: unknown, context: unknown): Promise<ToSortPage> {
+    const auth = sortReader(context);
+    const { limit = PAGE_DEFAULT_LIMIT, ...rest } = toSortQuerySchema.parse(query ?? {});
+    return this.repository.toSort({ ...rest, limit }, auth);
+  }
+
+  async toSortCsv(query: unknown, context: unknown) {
+    const auth = sortReader(context);
+    const lines = await this.repository.exportToSort(toSortExportQuerySchema.parse(query ?? {}), CSV_EXPORT_MAX_ROWS, auth);
+    if (lines.length > CSV_EXPORT_MAX_ROWS) throw exportTooLarge();
+    return { filename: 'to-sort.csv', body: csvFile(TO_SORT_CSV_COLUMNS, lines.map(toSortCells)) };
+  }
+
+  async sortEntry(body: unknown, context: unknown, keyHeader: unknown): Promise<EntryDetail> {
+    const auth = sortWriter(context);
+    const key = keyOf(keyHeader);
+    const input = sortInputSchema.parse(body);
+    return row(await this.repository.sortEntry(input, { key, hash: requestHash('POST /api/accounts/to-sort/entries', input) }, auth), auth);
+  }
+
+  checks(query: unknown, context: unknown): Promise<Checks> {
+    const auth = requirePermission(context, VIEW);
+    const { month } = checksQuerySchema.parse(query ?? {});
+    return this.repository.checks(month, { customers: hasPermission(auth, 'customer.view'), riders: hasPermission(auth, 'pos.rider.view') }, auth);
+  }
+
+  /** "Run now": what the worker does each minute, for the caller's branch only. */
+  async runPosting(body: unknown, context: unknown, keyHeader: unknown): Promise<PostingRun> {
+    const auth = requirePermission(context, CHART);
+    keyOf(keyHeader);
+    postingRunSchema.parse(body ?? {});
+    if (this.posting === null) throw postingOff();
+    if (!await this.repository.booksBegun(auth.branchId)) throw noOpening();
+    const { readOnly, ...result } = await this.posting.runBranch(auth.branchId);
+    if (readOnly) throw postingOff();
+    return result;
   }
 
   async ledger(query: unknown, context: unknown): Promise<Ledger> {

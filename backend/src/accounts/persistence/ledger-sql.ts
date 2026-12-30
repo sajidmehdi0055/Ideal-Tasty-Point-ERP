@@ -35,17 +35,19 @@ export async function accountRows(db: Db, branchId: string, query: AccountListQu
 interface YearMonthRow {
   id: string; name: string; start_date: string; end_date: string; status: YearData['status']; month_id: string; month_start: string; month_end: string;
   month_status: 'OPEN' | 'LOCKED'; changed_by_name: string | null; changed_at: Date | null; reason: string | null; over: boolean; waiting_entries: number;
-  before_start: boolean;
+  before_start: boolean; unposted_days: number;
 }
 
 /** The years of the branch, newest first, each with its months in order; `yearId` narrows to one. */
 export async function yearRows(db: Db, branchId: string, yearId?: string): Promise<YearData[]> {
   const result = await db.query<YearMonthRow>(
-    `SELECT y.id, y.name, ${ymd('y.start_date')} AS start_date, ${ymd('y.end_date')} AS end_date, y.status, m.id AS month_id,
+    `WITH pending AS MATERIALIZED (SELECT business_date FROM acc_pending_days($1))
+     SELECT y.id, y.name, ${ymd('y.start_date')} AS start_date, ${ymd('y.end_date')} AS end_date, y.status, m.id AS month_id,
             ${ymd('m.start_date')} AS month_start, ${ymd('m.end_date')} AS month_end, m.status AS month_status, u.display_name AS changed_by_name,
             m.changed_at, m.reason, (m.end_date < acc_today()) AS over, ${WAITING_IN_MONTH} AS waiting_entries,
             EXISTS (SELECT 1 FROM acc_entry e JOIN acc_entry_state s ON s.id = e.id WHERE e.branch_id = m.branch_id AND e.kind = 'OPENING'
-              AND e.entry_date > m.end_date AND s.state <> 'REVERSED') AS before_start
+              AND e.entry_date > m.end_date AND s.state <> 'REVERSED') AS before_start,
+            (SELECT count(*) FROM pending p WHERE p.business_date BETWEEN m.start_date AND m.end_date)::int AS unposted_days
      FROM acc_year y JOIN acc_month m ON m.year_id = y.id LEFT JOIN app_user u ON u.id = m.changed_by
      WHERE y.branch_id = $1 AND ($2::uuid IS NULL OR y.id = $2::uuid) ORDER BY y.start_date DESC, m.start_date`,
     [branchId, yearId ?? null],
@@ -56,7 +58,7 @@ export async function yearRows(db: Db, branchId: string, yearId?: string): Promi
     year.months.push({
       id: row.month_id, start_date: row.month_start, end_date: row.month_end, status: row.month_status, changed_by_name: row.changed_by_name,
       changed_at: row.changed_at?.toISOString() ?? null, reason: row.reason, over: row.over, waiting_entries: row.waiting_entries,
-      before_start: row.before_start,
+      before_start: row.before_start, unposted_days: row.unposted_days,
     });
     years.set(row.id, year);
   }
@@ -73,14 +75,15 @@ interface EntryDbRow {
   state: EntryRecord['state']; amount: string; created_by_name: string | null; created_role: string | null; created_at: Date; created_at_text: string;
   posted_at: Date | null; decision: 'APPROVED' | 'REJECTED' | null; decision_reason: string | null; decided_by_name: string | null; decided_at: Date | null;
   reverses_entry_id: string | null; reverses_series: string | null; reverses_number: string | null; reversal_id: string | null;
-  reversal_series: string | null; reversal_number: string | null; file_count: number;
+  reversal_series: string | null; reversal_number: string | null; file_count: number; source_day_id: string | null;
 }
 
 const ENTRY_SELECT = `SELECT e.id, e.series, e.entry_number::text AS entry_number, e.kind, ${ymd('e.entry_date')} AS entry_date, e.narration, e.reference, s.state,
     ${money('(SELECT sum(l.debit) FROM acc_entry_line l WHERE l.entry_id = e.id)')} AS amount, uc.display_name AS created_by_name, e.created_role,
     e.created_at, e.created_at::text AS created_at_text, s.posted_at, s.decision, s.decision_reason, ud.display_name AS decided_by_name, s.decided_at,
     e.reverses_entry_id, o.series AS reverses_series, o.entry_number::text AS reverses_number, s.reversal_id, rv.series AS reversal_series,
-    rv.entry_number::text AS reversal_number, (SELECT count(*) FROM acc_entry_file f WHERE f.entry_id = e.id)::int AS file_count
+    rv.entry_number::text AS reversal_number, (SELECT count(*) FROM acc_entry_file f WHERE f.entry_id = e.id)::int AS file_count,
+    CASE WHEN e.source_kind = 'POS_DAY' THEN e.source_id END AS source_day_id
   FROM acc_entry e JOIN acc_entry_state s ON s.id = e.id
   LEFT JOIN app_user uc ON uc.id = e.created_by LEFT JOIN app_user ud ON ud.id = s.decided_by
   LEFT JOIN acc_entry o ON o.id = e.reverses_entry_id LEFT JOIN acc_entry rv ON rv.id = s.reversal_id`;
@@ -93,7 +96,7 @@ function toEntry(row: EntryDbRow): EntryRecord {
     decision: row.decision ? { outcome: row.decision, reason: row.decision_reason, by: row.decided_by_name, at: row.decided_at!.toISOString() } : null,
     reverses: row.reverses_entry_id ? { id: row.reverses_entry_id, number: formatEntryNumber(row.reverses_series!, row.reverses_number!) } : null,
     reversal: row.reversal_id ? { id: row.reversal_id, number: formatEntryNumber(row.reversal_series!, row.reversal_number!) } : null,
-    file_count: row.file_count,
+    file_count: row.file_count, source_day_id: row.source_day_id,
   };
 }
 

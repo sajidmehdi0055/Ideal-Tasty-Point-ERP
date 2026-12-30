@@ -155,3 +155,13 @@ Two business days may have the same date: S-1 and S-3 go by day id, S-2, S-4 and
 - The same pattern: one read function per module, rules in the database, one posting function per source kind, the same worker and pending list. Supplier and stock events may be late: for them 10.1, 5.4 (today, marked late) still holds.
 - S-6; proposing pairs (equal amounts within two days) on "To sort", where the supplier's cash payment meets the Cash out (PKQ-257); skip by a person for a line without a rate; the second tax account (PKQ-256).
 - `MONTH_HAS_UNPOSTED` must then ask for those events too.
+
+## 14. As built (backend)
+Choices the text left open and deviations from it; no new business rule. Shapes: `backend/src/accounts/domain/counter.ts`.
+- **To sort** answers `{ totals: [CASH, BANK], lines, next_cursor }`; `account` = `CASH` or `BANK`; pages by `limit` and `cursor` as every list of 10.1, not by a page number (a sorted line would shift the pages). `OPEN` = not yet sorted in full: a line that only waits for the Owner stays in the list. An account "to sort" among the `lines` of a sorting entry is refused with `ACCOUNT_NOT_BY_HAND`.
+- **Links:** both `PUT` answer all links, as `GET`. The same choice again writes nothing.
+- **Checks** answer one row per business day; for riders and customers both totals and only the names that differ. Balances (S-2, S-4, S-5) are compared from the first pending day on no more, as the ledger is then incomplete. Counter cash is one account in the ledger: the counts are listed per counter, the difference is one total (the design shows one per counter).
+- **Names in the checks:** customers with `customer.view`, riders with `pos.rider.view`; else none (the Accountant has neither by default).
+- **Worker:** a day is asked again inside one transaction, so only writers older than its first try are waited for. After a day that did not settle, the next ones are asked once without waiting.
+- **Added to 10.1 answers:** `source_day_id` of an entry (its day report), `unposted_days` of a month; `allowed.lock` is false while it is above 0. `MONTH_HAS_UNPOSTED` names the days.
+- **Lock order:** a reversal takes `acc_sort` before the month row, as the guard does.

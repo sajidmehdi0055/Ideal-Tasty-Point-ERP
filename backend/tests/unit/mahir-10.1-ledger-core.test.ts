@@ -258,6 +258,17 @@ describe('over HTTP without a database', () => {
       ledger: vi.fn<AccountsRepository['ledger']>().mockResolvedValue(null),
       trialBalance: vi.fn<AccountsRepository['trialBalance']>().mockResolvedValue({ date_from: null, date_to: null, rows: [], totals: {
         opening_debit: '0.00', opening_credit: '0.00', movement_debit: '0.00', movement_credit: '0.00', closing_debit: '0.00', closing_credit: '0.00' }, difference: '0.00' }),
+      // Mahir 10.3, tested in mahir-10.3-counter-entries.test.ts.
+      links: vi.fn<AccountsRepository['links']>(),
+      setLink: vi.fn<AccountsRepository['setLink']>(),
+      toSort: vi.fn<AccountsRepository['toSort']>(),
+      exportToSort: vi.fn<AccountsRepository['exportToSort']>(),
+      sortEntry: vi.fn<AccountsRepository['sortEntry']>(),
+      checks: vi.fn<AccountsRepository['checks']>(),
+      booksBegun: vi.fn<AccountsRepository['booksBegun']>(),
+      postingBranches: vi.fn<AccountsRepository['postingBranches']>(),
+      pendingDays: vi.fn<AccountsRepository['pendingDays']>(),
+      postDay: vi.fn<AccountsRepository['postDay']>(),
     } satisfies AccountsRepository;
     const app = buildApp({ ...unused, accountsRepository: accounts, authProvider: async () => auth });
     apps.push(app);

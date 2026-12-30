@@ -8,7 +8,8 @@ import { idempotencyKeyOf } from '../../platform/idempotency/idempotency.js';
 import type { AccountsService } from '../application/accounts-service.js';
 
 /**
- * Mahir 10.1 and 10.2 (docs/engineering/mahir-10.1-ledger-core-contract.md 7, mahir-10.2-opening-balances-contract.md 9): /api/accounts. No DELETE anywhere and no PATCH
+ * Mahir 10.1 to 10.3 (docs/engineering/mahir-10.1-ledger-core-contract.md 7, mahir-10.2-opening-balances-contract.md 9,
+ * mahir-10.3-counter-entries-contract.md 8): /api/accounts. No DELETE anywhere and no PATCH
  * of an entry: an entry is decided or reversed by its own record, never edited. `files` absent (an app without the
  * bill file store): the two file routes are not registered.
  */
@@ -47,6 +48,16 @@ export function registerAccountsRoutes(app: FastifyInstance, service: AccountsSe
   app.get('/api/accounts/trial-balance', async request => service.trialBalance(request.query, await caller(request)));
   app.get('/api/accounts/trial-balance/export.csv', async (request, reply) =>
     sendCsv(reply, await service.trialBalanceCsv(request.query, await caller(request))));
+
+  app.get('/api/accounts/links', async request => service.links(await caller(request)));
+  app.put<WithId>('/api/accounts/links/heads/:id', async request => service.setLink('HEAD', request.params.id, request.body, await caller(request)));
+  app.put<WithId>('/api/accounts/links/methods/:id', async request => service.setLink('METHOD', request.params.id, request.body, await caller(request)));
+  app.get('/api/accounts/to-sort', async request => service.toSort(request.query, await caller(request)));
+  app.get('/api/accounts/to-sort/export.csv', async (request, reply) => sendCsv(reply, await service.toSortCsv(request.query, await caller(request))));
+  app.post('/api/accounts/to-sort/entries', async (request, reply) =>
+    reply.code(201).send(await service.sortEntry(request.body, await caller(request), key(request))));
+  app.get('/api/accounts/checks', async request => service.checks(request.query, await caller(request)));
+  app.post('/api/accounts/posting/run', async request => service.runPosting(request.body, await caller(request), key(request)));
 
   if (files) {
     registerFileRoutes(app, authProvider, files, {

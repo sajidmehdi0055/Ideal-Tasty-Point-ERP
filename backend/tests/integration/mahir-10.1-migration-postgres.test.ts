@@ -135,12 +135,17 @@ describe('upgrade to the ledger core, re-run, grants and Down (real PostgreSQL)'
       'acc_entry_decision SELECT *',
       'acc_entry_file INSERT branch_id,entry_id,id,media_type,original_size_bytes,request_key,sha256,size_bytes,storage_path,uploaded_by',
       'acc_entry_file SELECT *',
-      'acc_entry_line INSERT account_id,branch_id,credit,customer_id,debit,entry_id,id,line_no,remark,rider_id,staff_id,supplier_id',
+      'acc_entry_line INSERT account_id,branch_id,credit,customer_id,debit,entry_id,id,line_no,remark,rider_id,settles_line_id,staff_id,supplier_id',
       'acc_entry_line SELECT *',
       'acc_entry_state SELECT *',
       'acc_ledger_line SELECT *',
+      'acc_link INSERT account_id,branch_id,expense_head_id,id,method_kind,payment_method_id,updated_by',
+      'acc_link SELECT *',
+      'acc_link UPDATE account_id,updated_by',
       'acc_month SELECT *',
       'acc_month UPDATE changed_by,reason,status',
+      'acc_source_skip SELECT *',
+      'acc_to_sort_line SELECT *',
       'acc_year INSERT branch_id,created_by,end_date,id,name,start_date',
       'acc_year SELECT *',
     ]);
@@ -148,7 +153,8 @@ describe('upgrade to the ledger core, re-run, grants and Down (real PostgreSQL)'
     expect((await runtime.query('SELECT count(*)::int AS n FROM acc_ledger_line')).rows[0].n).toBe(0);
     expect((await runtime.query('SELECT count(*)::int AS n FROM acc_entry_state')).rows[0].n).toBe(0);
     await expect(runtime.query('SELECT 1 FROM acc_audit')).rejects.toThrow(/permission denied/);
-    await expect(runtime.query('SELECT 1 FROM acc_source_skip')).rejects.toThrow(/permission denied/);
+    // Mahir 10.3: the skips are read, still never written.
+    await expect(runtime.query(`INSERT INTO acc_source_skip (branch_id, source_kind, source_id, source_step, reason) VALUES ('b', 'POS_DAY', gen_random_uuid(), 'CLOSE', 'x')`)).rejects.toThrow(/permission denied/);
     await expect(runtime.query('SELECT acc_write_audit()')).rejects.toThrow(/permission denied|trigger/);
     await expect(runtime.query('SELECT acc_create_months()')).rejects.toThrow(/permission denied|trigger/);
     expect((await runtime.query(`SELECT acc_needs_decision('MANAGER') AS waits`)).rows[0].waits).toBe(true);
