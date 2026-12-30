@@ -8,6 +8,7 @@ import {
   ClipboardListIcon,
   ClipboardPenIcon,
   ClockIcon,
+  Columns3Icon,
   HistoryIcon,
   KeyRoundIcon,
   LayoutDashboardIcon,
@@ -162,6 +163,8 @@ export const NAV_SECTIONS: NavSection[] = [
       // Mahir 8.6: what was cancelled, and the discounts.
       { to: '/pos/reports/cancellations', label: 'Cancellations', pending: false, icon: CircleAlertIcon, permissions: ['pos.report.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
       { to: '/pos/reports/discounts', label: 'Discounts', pending: false, icon: TrendingDownIcon, permissions: ['pos.report.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
+      // Mahir 8.7: how each item sells and earns; it shows recipe costs, so Food cost's permission as well.
+      { to: '/pos/reports/menu-engineering', label: 'Menu engineering', pending: false, icon: Columns3Icon, permissions: ['pos.report.view'], alsoRequires: ['item.cost.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
       // Mahir 8.5: kitchen and delivery time, and the waiters.
       { to: '/pos/reports/timing', label: 'Kitchen & delivery time', pending: false, icon: TruckIcon, permissions: ['pos.report.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
       { to: '/pos/reports/waiters', label: 'Waiter', pending: false, icon: UsersIcon, permissions: ['pos.report.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },

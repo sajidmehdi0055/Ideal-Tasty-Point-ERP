@@ -133,6 +133,7 @@ export function getBreadcrumb(pathname: string): Breadcrumb {
   if (pathname === '/pos/reports/hours') return { title: 'Hourly sales', crumbs: ['Sale reports', 'Hourly sales'] };
   if (pathname === '/pos/reports/cancellations') return { title: 'Cancellations', crumbs: ['Sale reports', 'Cancellations'] };
   if (pathname === '/pos/reports/discounts') return { title: 'Discounts', crumbs: ['Sale reports', 'Discounts'] };
+  if (pathname === '/pos/reports/menu-engineering') return { title: 'Menu engineering', crumbs: ['Sale reports', 'Menu engineering'] };
   if (pathname === '/pos/reports/timing') return { title: 'Kitchen & delivery time', crumbs: ['Sale reports', 'Kitchen & delivery time'] };
   if (pathname === '/pos/reports/waiters') return { title: 'Waiter', crumbs: ['Sale reports', 'Waiter'] };
   if (pathname === '/pos/reports/day') return { title: 'Day report', crumbs: ['Sale reports', 'Day report'] };

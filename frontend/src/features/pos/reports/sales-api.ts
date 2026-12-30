@@ -3,6 +3,7 @@ import { queryString } from '../../../lib/paging';
 import type { CancellationsFilters, CancellationsReport, DiscountsFilters, DiscountsReport } from './cancel-discount-types';
 import type { HoursFilters, HoursReport } from './hour-sales-types';
 import type { CategoriesFilters, CategoriesReport, ItemsFilters, ItemsReport } from './item-sales-types';
+import type { MenuEngineeringFilters, MenuEngineeringReport } from './menu-engineering-types';
 import type { BillsFilters, BillsReport, SaleFilters, SaleReport } from './sales-list-types';
 import type { TimingFilters, TimingReport, WaitersReport } from './timing-types';
 import type { PackReport, RegistersFilters, RegistersReport, ZReport, ZReportFilters } from './sales-types';
@@ -41,3 +42,6 @@ export const getCancellations = (filters: CancellationsFilters, cursor: string |
 export const downloadCancellationsCsv = (filters: CancellationsFilters) => downloadCsv(`${BASE}/cancellations.csv${queryString({ ...filters })}`, 'cancellations.csv');
 export const getDiscounts = (filters: DiscountsFilters, cursor: string | null = null) => apiClient.get<DiscountsReport>(`${BASE}/discounts${queryString({ ...filters, cursor })}`);
 export const downloadDiscountsCsv = (filters: DiscountsFilters) => downloadCsv(`${BASE}/discounts.csv${queryString({ ...filters })}`, 'discounts.csv');
+/** Mahir 8.7 (docs/engineering/mahir-8.7-menu-engineering-contract.md 4): `pos.report.view` and `item.cost.view`. The CSV is the whole list of the filters. */
+export const getMenuEngineering = (filters: MenuEngineeringFilters) => apiClient.get<MenuEngineeringReport>(`${BASE}/menu-engineering${queryString({ ...filters })}`);
+export const downloadMenuEngineeringCsv = (filters: MenuEngineeringFilters) => downloadCsv(`${BASE}/menu-engineering.csv${queryString({ ...filters })}`, 'menu-engineering.csv');
