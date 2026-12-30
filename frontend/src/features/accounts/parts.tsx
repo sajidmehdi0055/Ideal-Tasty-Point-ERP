@@ -37,7 +37,7 @@ export function NotSetUp() {
       action={
         owner ? (
           <Link to={ACCOUNTS_PATHS.years} className="text-[13px] font-semibold text-info-700 underline underline-offset-2">
-            Saal aur mahine kholein
+            Years & months kholein
           </Link>
         ) : undefined
       }

@@ -104,7 +104,7 @@ export function ItemFormPage() {
       <NoAccessState
         title="Not permitted"
         who=""
-        message={`You don't have permission to ${mode === 'create' ? 'create' : 'edit'} items. An Owner can give it to you in Administration → Roles & permissions.`}
+        message={`You don't have permission to ${mode === 'create' ? 'create' : 'edit'} items. An Owner can give it to you in Users → Roles & permissions.`}
       />
     );
   }

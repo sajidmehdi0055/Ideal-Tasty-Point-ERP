@@ -18,7 +18,7 @@ const CLOSING_TEXT: Record<string, string> = {
   COUNT_REASON_NAME_TAKEN: 'Is naam ki wajah pehle se hai. Doosra naam likhein.',
   COUNT_REASON_IN_USE: 'Yeh wajah istemal ho chuki hai: naam, taraf aur note ka qaida ab nahi badal sakta. Band karein aur nayi wajah banayein.',
   COUNT_REASON_OTHER_FIXED: '"Doosri wajah" badli ya band nahi ho sakti.',
-  COUNT_LIST_OWNER_MANAGER_ONLY: 'Roz ginne wali list sirf Owner ya Manager badal sakte hain.',
+  COUNT_LIST_OWNER_MANAGER_ONLY: 'Daily count list sirf Owner ya Manager badal sakte hain.',
   COUNT_NOT_YOUR_KITCHEN: 'Yeh location aap ki kitchen ya us ka freezer nahi.',
   RANGE_TOO_LONG: 'Zyada se zyada 31 din chunein.',
   COUNT_REASON_NOT_FOUND: 'Yeh wajah ab nahi mili (shayad kisi ne badal di). Safha dobara kholein aur wajah phir chunein.',

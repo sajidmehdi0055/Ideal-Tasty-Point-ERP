@@ -347,13 +347,13 @@ describe('signed in', () => {
     expect(calls('GET', '/api/users')).toHaveLength(2);
   });
 
-  it('opens /admin/users for an Owner, with Administration → Users in the sidebar', async () => {
+  it('opens /admin/users for an Owner, with the Users category in the sidebar', async () => {
     routes['POST /api/auth/refresh'] = signedInAs(fakeUser('OWNER'));
     routes['GET /api/users'] = () => jsonResponse([]);
     startApp('/admin/users');
 
     expect(await screen.findByRole('heading', { name: 'Users', level: 2 })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Users' })).toBeInTheDocument();
+    expect(within(screen.getByRole('navigation', { name: 'Primary' })).getByRole('button', { name: 'Users' })).toHaveAttribute('aria-current', 'true');
   });
 
   it('gives a Manager the no-access state on /admin/users, no Users link, and no API call', async () => {
@@ -362,24 +362,25 @@ describe('signed in', () => {
 
     expect(await screen.findByText("You don't have access to Users")).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Users' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Users' })).not.toBeInTheDocument();
     expect(calls('GET', '/api/users')).toHaveLength(0);
   });
 });
 
 describe('permissions from the session (Identity 1B)', () => {
-  it('opens Roles & permissions for an Owner from Administration', async () => {
+  it('opens Roles & permissions for an Owner', async () => {
     routes['POST /api/auth/refresh'] = signedInAs(fakeUser('OWNER'));
     routes['GET /api/permissions'] = () => jsonResponse({ catalog: [], roles: { OWNER: [], MANAGER: [], STORE_KEEPER: [] } });
     startApp('/admin/permissions');
     expect(await screen.findByRole('heading', { name: 'Roles & permissions', level: 2 })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Roles & permissions' })).toBeInTheDocument();
+    expect(within(screen.getByRole('navigation', { name: 'Primary' })).getByRole('button', { name: 'Users' })).toHaveAttribute('aria-current', 'true');
   });
 
   it('gives a Manager no Roles & permissions link and the no-access state, without an API call', async () => {
     routes['POST /api/auth/refresh'] = signedInAs(fakeUser('MANAGER'));
     startApp('/admin/permissions');
     expect(await screen.findByText("You don't have access to Roles & permissions")).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Roles & permissions' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Users' })).not.toBeInTheDocument();
     expect(calls('GET', '/api/permissions')).toHaveLength(0);
   });
 
@@ -388,11 +389,14 @@ describe('permissions from the session (Identity 1B)', () => {
     startApp('/items');
     await screen.findByRole('button', { name: 'User menu: Asad Ali, Store Keeper' });
     const rail = screen.getByRole('navigation', { name: 'Primary' });
-    expect(within(rail).getAllByRole('link').map(link => link.getAttribute('aria-label'))).toEqual([
+    // UI-MENU-001: both permissions open screens of Store only, so the rail has that one icon.
+    expect(within(rail).queryAllByRole('link')).toEqual([]);
+    await userEvent.click(within(rail).getByRole('button', { name: 'Store' }));
+    expect(within(screen.getByTestId('sidebar-peek')).getAllByRole('link').map(link => link.textContent)).toEqual([
       'Item Master',
       'Stock Ledger',
-      // Mahir 4.5: Department ka stock needs stock.view only.
-      'Department ka stock',
+      // Mahir 4.5: Department stock needs stock.view only.
+      'Department stock',
       // POS-6: the department-location report needs stock.view only.
       'Sales usage',
     ]);

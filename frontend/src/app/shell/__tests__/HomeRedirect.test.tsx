@@ -2,10 +2,11 @@ import { screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { firstAllowedPath, HomeRedirect } from '../HomeRedirect';
 import { renderWithAuth } from '../../../test/auth';
+import type { Role } from '../../../lib/auth-types';
 import { defaultPermissions } from '../../../test/permissions';
 
 describe('firstAllowedPath (Identity 1B home screen)', () => {
-  it('follows sidebar order: Item Master, Catalog Settings, Stock Locations, Stock Ledger, then Administration', () => {
+  it('follows its own fixed order, not the order of the menu (UI-MENU-001): Item Master, Catalog Settings, Stock Locations, Stock Ledger, then Users', () => {
     // DASH-1: Owner and Manager land on the dashboard, which is above every section.
     expect(firstAllowedPath(defaultPermissions('OWNER'))).toBe('/dashboard');
     expect(firstAllowedPath(defaultPermissions('MANAGER'))).toBe('/dashboard');
@@ -41,6 +42,16 @@ describe('firstAllowedPath (Identity 1B home screen)', () => {
     expect(firstAllowedPath(['accounts.entry.record'], 'STORE_KEEPER')).toBe('/accounts/entries');
     expect(firstAllowedPath(['accounts.chart.manage'], 'STORE_KEEPER')).toBe('/accounts/chart');
     expect(firstAllowedPath(['accounts.period.lock'], 'STORE_KEEPER')).toBe('/accounts/years');
+  });
+
+  it('UI-MENU-001: regrouping the menu moved no role to another start screen', () => {
+    const start = (role: Role) => firstAllowedPath(defaultPermissions(role), role);
+    expect((['OWNER', 'MANAGER', 'ACCOUNTANT', 'STORE_KEEPER', 'KITCHEN', 'CASHIER', 'STATION'] as const).map(start)).toEqual([
+      '/dashboard', '/dashboard', '/dashboard', '/items', '/transfers', '/pos', null,
+    ]);
+    // Menu order would give the Counter and the Suppliers here.
+    expect(firstAllowedPath(['pos.order.view', 'stock.view'])).toBe('/stock/ledger');
+    expect(firstAllowedPath(['supplier.view', 'item.view'])).toBe('/items');
   });
 
   it('a user who still has the removed PURCHASER role gets the "No screens yet" page, not a crash', () => {

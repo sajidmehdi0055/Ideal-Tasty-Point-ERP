@@ -67,7 +67,7 @@ const cells = (name: string, header: string | RegExp) => [...within(table(name))
 const heads = (name: string) => within(table(name)).getAllByRole('columnheader').map(cell => cell.textContent);
 const BY_TYPE = 'Har ghanta, order type ke hisaab se (Rs)';
 
-describe('Ghante ke hisaab se', () => {
+describe('Hourly sales', () => {
   it('opens on yesterday by order type: cards, chart with the figures on hover, the table over midnight, the notes', async () => {
     const stub = stubApi(routes());
     renderWithAuth(<HourSalePage />, { role: 'MANAGER' });
@@ -225,6 +225,6 @@ it('hours and shades; no access without pos.report.view; the page title', () => 
   expect([0, 10, 20, 40, 65].map(value => depthClass(value, 100).split(' ')[0])).toEqual(['text-ink-secondary', 'bg-primary-600/8', 'bg-primary-600/20', 'bg-primary-600/40', 'bg-primary-600']);
   stubApi({ 'GET /api/pos/days': () => json([DAY]) });
   renderWithAuth(<HourSalePage />, { role: 'CASHIER', permissions: CASHIER_CODES.filter(code => code !== 'pos.report.view') });
-  expect(screen.getByText("You don't have access to Ghante ke hisaab se")).toBeInTheDocument();
-  expect(getBreadcrumb('/pos/reports/hours').title).toBe('Ghante ke hisaab se');
+  expect(screen.getByText("You don't have access to Hourly sales")).toBeInTheDocument();
+  expect(getBreadcrumb('/pos/reports/hours').title).toBe('Hourly sales');
 });

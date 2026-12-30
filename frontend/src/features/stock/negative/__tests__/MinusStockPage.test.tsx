@@ -101,15 +101,15 @@ describe('Minus stock (ADR-0018 D-03)', () => {
     expect(stockApi.listNegativeBalances).not.toHaveBeenCalled();
   });
 
-  it('is in the Stock group only with stock.negative.view, with its breadcrumb', () => {
+  it('is in the Store category only with stock.negative.view, with its breadcrumb', () => {
     const stock = (permissions: string[]) =>
-      navSectionsFor(permissions).find(section => section.label === 'Stock')?.items.map(item => item.label) ?? [];
-    expect(stock(NEGATIVE_VIEW)).toEqual(['Stock Locations', 'Stock Ledger', 'Department ka stock', 'Minus stock', 'Sales usage']);
+      navSectionsFor(permissions).find(section => section.label === 'Store')?.items.map(item => item.label) ?? [];
+    expect(stock(NEGATIVE_VIEW)).toEqual(['Item Master', 'Stock Ledger', 'Stock Locations', 'Department stock', 'Minus stock', 'Sales usage']);
     expect(stock(['stock.view', 'location.view', 'item.view'])).not.toContain('Minus stock');
     expect(stock(defaultPermissions('MANAGER'))).toContain('Minus stock');
     expect(stock(defaultPermissions('OWNER'))).toContain('Minus stock');
     expect(stock(defaultPermissions('STORE_KEEPER'))).not.toContain('Minus stock');
-    expect(getBreadcrumb('/stock/negative')).toEqual({ title: 'Minus stock', crumbs: ['Stock', 'Minus stock'] });
+    expect(getBreadcrumb('/stock/negative')).toEqual({ title: 'Minus stock', crumbs: ['Store', 'Minus stock'] });
   });
 });
 

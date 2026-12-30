@@ -69,7 +69,7 @@ describe('Who can do what', () => {
     renderWithAuth(<WhoCanDoWhatPage />, { role: 'MANAGER' });
     expect(screen.getByText("You don't have access to Roles & permissions")).toBeInTheDocument();
     expect(server.fetchMock).not.toHaveBeenCalled();
-    expect(getBreadcrumb('/admin/permissions/who')).toEqual({ title: 'Who can do what', crumbs: ['Administration', 'Roles & permissions', 'Who can do what'] });
+    expect(getBreadcrumb('/admin/permissions/who')).toEqual({ title: 'Who can do what', crumbs: ['Users', 'Roles & permissions', 'Who can do what'] });
   });
 
   it('loading, error with Try again, then the two empty look-ups', async () => {

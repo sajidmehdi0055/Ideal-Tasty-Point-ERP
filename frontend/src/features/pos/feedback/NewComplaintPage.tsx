@@ -22,7 +22,7 @@ import type { ComplaintCategory, ComplaintPriority, ReceivedVia, ReviewRow, Staf
 export function NewComplaintPage() {
   const [params] = useSearchParams();
   if (!can(useCurrentUser(), 'complaint.manage')) {
-    return <NoAccessState title="You don't have access to Nayi shikayat" who="" message={NO_PERMISSION_MESSAGE} />;
+    return <NoAccessState title="You don't have access to New complaint" who="" message={NO_PERMISSION_MESSAGE} />;
   }
   // Another review is another form.
   return <NewComplaintForm key={params.get('review')} />;
@@ -131,8 +131,8 @@ function NewComplaintForm() {
 
   return (
     <div className="flex max-w-[860px] flex-col gap-4">
-      <PageIntro title="Nayi shikayat" />
-      <form ref={formRef} noValidate aria-label="Nayi shikayat" onSubmit={event => void submit(event)} className={`${CARD} flex flex-col gap-3.5`}>
+      <PageIntro title="New complaint" />
+      <form ref={formRef} noValidate aria-label="New complaint" onSubmit={event => void submit(event)} className={`${CARD} flex flex-col gap-3.5`}>
         {reviewId ? (
           <p role="note" className="rounded-control bg-info-50 px-3 py-2 text-[13px] text-info-700">
             Yeh shikayat customer ke review se ban rahi hai.{review?.order || !review ? ' Order review wala hi rahega.' : ''}

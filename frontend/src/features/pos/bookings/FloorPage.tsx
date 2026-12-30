@@ -20,7 +20,7 @@ import { useFreshRead } from './use-fresh-read';
  * docs/design/mahir-9.2/Floor.dc.html): what every table is doing now. `booking.view`; the states are the server's.
  */
 export function FloorPage() {
-  if (!useCan()('booking.view')) return <NoAccessState title="Hall abhi dekhne ki ijazat nahi" who="" message={NO_PERMISSION_MESSAGE} />;
+  if (!useCan()('booking.view')) return <NoAccessState title="Hall status dekhne ki ijazat nahi" who="" message={NO_PERMISSION_MESSAGE} />;
   return <FloorScreen />;
 }
 
@@ -107,7 +107,7 @@ function FloorScreen() {
     body = (
       <>
         <SummaryTiles
-          ariaLabel="Hall abhi"
+          ariaLabel="Hall status"
           phonePairs
           tiles={[
             { id: 'free', label: 'Khali', value: `${counts.free} / ${counts.tables}` },
@@ -168,7 +168,7 @@ function FloorScreen() {
   return (
     <div className="flex flex-col gap-4">
       <PageIntro
-        title="Hall abhi"
+        title="Hall status"
         actions={
           <>
             <Link to="/pos/bookings" className={getButtonClassName({ variant: 'secondary' })}>

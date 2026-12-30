@@ -48,7 +48,7 @@ describe('who sees it (AC-1)', () => {
     for (const role of ['CASHIER', 'MANAGER', 'OWNER'] as const) expect(items(role)[items(role).indexOf('/pos/riders') + 1]).toBe('/pos/rider-hub');
     for (const role of ['STATION', 'KITCHEN'] as const) expect(items(role, [...defaultPermissions(role), 'pos.rider.view'])).not.toContain('/pos/rider-hub');
     expect(items('CASHIER', defaultPermissions('CASHIER').filter(code => code !== 'pos.rider.view'))).not.toContain('/pos/rider-hub');
-    expect(getBreadcrumb('/pos/rider-hub')).toEqual({ title: 'Rider hub', crumbs: ['POS', 'Rider hub'] });
+    expect(getBreadcrumb('/pos/rider-hub')).toEqual({ title: 'Rider hub', crumbs: ['Delivery', 'Rider hub'] });
   });
 
   it('is a lazy chunk with its route', () => {
