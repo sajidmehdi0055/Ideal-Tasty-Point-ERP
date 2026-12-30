@@ -217,3 +217,7 @@ The purchaser's bill photos ([pur-1-contract.md](pur-1-contract.md) section 7) a
 - Linux: `backend/scripts/backup/backup.sh --folder /path/outside/project` and `backend/scripts/backup/restore-test.sh --file /path/to/itp-erp-erp_local-<date>-<time>.dump`. Use `--help` for all options. The bash scripts create backup files that only the owner of the files can read.
 - Automated test of the bash scripts (disposable test server only; it creates and drops only `bk_test_src` and `bk_test_src_restore_check`):
   `PGHOST=127.0.0.1 PGUSER=postgres PGPASSWORD=... bash backend/scripts/backup/test/backup-scripts.test.sh`
+
+## Backups made before migration 202612310755
+
+A backup of a database that already had a discount, made before this migration, does not restore by itself: it stops at the table `pos_discount` with "function pos_bill_tax ... does not exist". Nothing is lost in it. Restore it in two steps: first the structure (`pg_restore --section=pre-data`), then run `ALTER FUNCTION public.pos_discount_amount(numeric, text, numeric) SET search_path = public, pg_temp;`, then the rest (`--section=data --section=post-data`). Ask the Master before doing this on real data. Backups made after the migration restore as described above.

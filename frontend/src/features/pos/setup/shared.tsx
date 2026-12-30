@@ -1,5 +1,5 @@
-import type { ComponentProps, ReactNode } from 'react';
-import { Link, Navigate, NavLink } from 'react-router-dom';
+import { useEffect, useRef, type ComponentProps, type ReactNode } from 'react';
+import { Link, Navigate, NavLink, useLocation } from 'react-router-dom';
 import { Badge, Button, Input, NoAccessState, Tooltip } from '../../../design-system/components';
 import { UploadIcon } from '../../../design-system/icons';
 import { useCurrentUser } from '../../../lib/auth';
@@ -67,9 +67,15 @@ const tabClass = ({ isActive }: { isActive: boolean }) =>
 
 export function PosSetupTabs() {
   const user = useCurrentUser();
+  const { pathname } = useLocation();
+  const strip = useRef<HTMLElement>(null);
+  // The strip is wider than the screen: bring the open tab into view (jsdom has no scrollIntoView).
+  useEffect(() => {
+    strip.current?.querySelector('[aria-current="page"]')?.scrollIntoView?.({ block: 'nearest', inline: 'center' });
+  }, [pathname]);
   return (
     <div className="flex items-end gap-4 overflow-x-auto border-b border-line">
-      <nav aria-label="POS setup" className="flex flex-1 gap-5">
+      <nav ref={strip} aria-label="POS setup" className="flex flex-1 gap-5">
         {posTabsFor(user).map(tab => (
           <NavLink key={tab.to} to={tab.to} className={tabClass}>
             {tab.label}

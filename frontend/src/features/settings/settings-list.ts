@@ -98,6 +98,7 @@ export const SETTING_GROUPS: readonly SettingGroup[] = [
     name: 'Accounting',
     items: [
       { name: 'Chart of accounts', note: 'Khaton ki list', words: 'khata', ...own('/accounts/chart') },
+      { name: 'Automatic entries', note: 'Counter ki sale aur kharcha kahan likha jaye', words: 'links', ...own('/accounts/automatic') },
       { name: 'Years & months', note: 'Saal, mahina band karna', ...own('/accounts/years') },
     ],
   },

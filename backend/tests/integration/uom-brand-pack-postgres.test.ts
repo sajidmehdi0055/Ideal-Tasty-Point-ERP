@@ -598,6 +598,7 @@ describe('S-02 base_uom migration safety refinement (real authoritative CLI comm
         '202612310735_identity_store_keeper_item_create',
         '202612310740_pos_customer_lists',
         '202612310750_accounts_counter_entries',
+        '202612310755_pos_discount_amount_search_path',
       ]);
 
       // Step i: confirm successful backfill, FK, preserved legacy text, Pack Variant structures, and valid Item behavior.
