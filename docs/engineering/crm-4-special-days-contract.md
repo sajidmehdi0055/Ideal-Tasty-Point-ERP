@@ -80,7 +80,7 @@ Audit: UPDATE has `birthday`, `date_of_birth` and `special_days` before / after 
 
 **Customer's page,** left card "Khaas din": "Salgirah 14 March 1990" or "14 March", then the named days, with "Aaj" / "Kal"; absent when there is none. Its place is taken from "Date of birth" in the summary below, which stays only in the drawer.
 
-**Customers form** (add and edit): "Salgirah" Din · Mahina · Saal (marzi se), instead of "Date of birth"; "Khaas din 1 ka naam", "Khaas din 2 ka naam" with Din · Mahina, only with `crm.followup.manage`. "Khaas din ke liye sirf din aur mahina. Salgirah mein saal likhna zaroori nahi. Khali chhor dein to woh din hat jata hai." A half-filled day, or a date that does not exist (29 February 2023), is an error at the field. After the save the record is read again.
+**Customers form** (add and edit): "Salgirah" Din · Mahina · Saal (marzi se), instead of "Date of birth"; "Khaas din 1 ka naam", "Khaas din 2 ka naam" with Din · Mahina, only with `crm.followup.manage`. "Khaas din ke liye sirf din aur mahina. Salgirah mein saal likhna zaroori nahi. Khali chhor dein to woh din hat jata hai." A half-filled day, or a date that does not exist (29 February 2023), is an error at the field. After a save that changed a day the record is read again (the answer does not carry them).
 
 ## 6. Files
 
