@@ -107,7 +107,7 @@ Tax not of section 3; a rate, group, mark or invoice text that is not the settin
 
 Too big for one pass. **A. Backend** (sections 5, 6, tests below through the API), then **B. Frontend** (section 7). B starts when A's answers are fixed. One review pair over both. A alone changes nothing for the user.
 
-**Old tests:** the full list and the one changed expectation are in section 11. In pass A no old expected value may change except added keys.
+**Old tests:** section 11. In pass A no old expected value may change except added keys.
 
 **New tests:** the API cases of the table in section 3; a card payment at the cash total → 409 with the digital total; rate or group changed with the window open, in both modes; repeated key after a change; credit part with card part, over the limit, approved after a rate change; Market Delivery; discount, cancel, delivery charge with a split; rider by card on the same day, on a later day, two orders with two methods; refund by parts, card paid out in cash, with a cancellation; mark changed between two bills and a reprint of both; invoice switched off and a reprint; day report = sum of bills; Z-report over two days meets; food cost included / added; activity text; two cashiers paying while the Owner saves the rates; property test browser = server.
 
@@ -124,7 +124,15 @@ Too big for one pass. **A. Backend** (sections 5, 6, tests below through the API
 
 ## 11. Proof and tests
 
-@@PROOF@@
+Seen on PostgreSQL 16, own server, present application code:
+
+- Migration: fresh; re-run "No migrations to run"; Down gives a schema dump identical to before; Up again. Upgrade of a real 0790 database with 100 bills made through the API (no tax, 16% added, 16% included, 13.5% added; 132 payments, 12 refunds): hash of every old column of ten tables unchanged; an approval request asked before the upgrade was approved after it, a hand-over made before was received after. Down with new data: refused, nothing changed.
+- Arithmetic, the real CHECKs of `pos_bill` against `tax-split.ts`: 120,000 random bills and splits, no difference (60,242 right; 55,916 wrong refused by both; 2,556 changed by a paisa or more that are a valid split of their own). Over 60,000 random refund steps: no difference, every bill's refunds add up to its two taxes.
+- 14 wrong bills written as the runtime role refused, 4 wrong refunds, 2 wrong hand-overs, 1 wrong rider receipt; changed snapshots refused; TEMP tables change nothing; a change of rate or group waits for a payment being saved.
+- `pg_dump` / `pg_restore` with two-rate bills, refunds and hand-overs: the same rows. Live copy tests (stage 0 and 3, two servers, one-rate bills): 14 passed. Two-rate bills over the live copy: not run, pass A adds them.
+- Full backend integration run: 2,030 passed, 6 files failed, all from the new migration or column, none from a figure. Fixed and passed when run again: `item`, `uom-brand-pack`, `pos5-migration`, `pos6-db` (list of migrations), `mahir-1.9-upgrade` (list of columns of `pos_payment_method`; fixtures written past the triggers name `tax_group`), `mahir-10.3-speed` (same fixture). **No expected amount changed.** Unit 1,876 passed; typecheck and lint clean.
+
+Pass A must keep green without a changed amount: `pos-payments*`, `pos-riders*`, `pos-approvals`, `pos5*`, `mahir-2*`, `mahir-8*`, `mahir-9.3`, `mahir-10.*`, `mahir-11.1*`, `mahir-6.5*`, `crm-*`, `dash-1`, `fix-*`, `orders-list-amount`. `docs/reference/DATABASE.md` is regenerated; again after any change of the schema.
 
 ## 12. Open points (default built or to be built)
 
