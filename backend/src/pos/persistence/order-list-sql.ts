@@ -57,8 +57,11 @@ function whereOf(filters: Filters, branchId: string, dayId: string | null) {
   if (filters.state !== undefined) inner.push(`o.kitchen_status = ${p(filters.state)}`);
   if (filters.from !== undefined && filters.to !== undefined) {
     const within = (column: string) => `${column} >= ${p(filters.from)}::timestamptz AND ${column} < ${p(filters.to)}::timestamptz`;
-    // The rider-out time is the hand-over slip's: the slips of the range once, not one look-up per order.
-    if (filters.date_of === 'RIDER_OUT') inner.push(`rh.slip_id IN (SELECT sl.id FROM pos_rider_slip sl WHERE sl.branch_id = $1 AND ${within('sl.handed_at')})`);
+    // The rider-out time is the hand-over slip's: the range's orders first (an array), so only those are read and joined.
+    if (filters.date_of === 'RIDER_OUT') {
+      inner.push(`o.id = ANY(ARRAY(SELECT oh.order_id FROM pos_rider_handover oh JOIN pos_rider_slip sl ON sl.id = oh.slip_id
+        WHERE sl.branch_id = $1 AND ${within('sl.handed_at')}))`);
+    }
     else inner.push(within(DATE_COLUMN[filters.date_of ?? 'ORDER']));
   }
   if (filters.find !== undefined) {

@@ -97,6 +97,12 @@ describe('the table', () => {
     expect(screen.getByTestId('delivery-total')).toHaveTextContent('64 orders');
   });
 
+  it('an order taken from the counter (paid, Done, no rider): its times stop at Done', async () => {
+    await openTable({}, undefined, [row({ id: 'o30', payment_state: 'PAID', kitchen_status: 'DONE', kitchen_step: 'SERVED', created_at: '2026-12-13T11:20:00.000Z', done_at: '2026-12-13T11:30:00.000Z' })]);
+    const cell = (id: string) => screen.getByTestId('delivery-row-o30').querySelector(`[data-column="${id}"]`)!.textContent;
+    expect([cell('iht'), cell('sos')]).toEqual(['10 min', '10 min']);
+  });
+
   it('chips show the counts; a chip filters rows and totals, pressed again it shows all; search and filters go to the server', async () => {
     const { api, user } = await openTable();
     const chips = within(screen.getByRole('group', { name: 'Delivery status' }));

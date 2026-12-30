@@ -352,7 +352,7 @@ export function DeliveryOrders({
       case 'rider':
         return riderCell(row);
       case 'iht':
-        return times.known ? <Minutes from={row.created_at} to={row.handed_at} offsetMs={offsetMs} /> : '—';
+        return times.known ? <Minutes from={row.created_at} to={row.handed_at ?? times.end} offsetMs={offsetMs} /> : '—';
       case 'rot':
         return (
           <span className="flex flex-col items-center gap-1">
@@ -700,7 +700,7 @@ function printText(row: DeliveryListRow, id: ColumnId): string {
     case 'ot':
       return formatTime(row.created_at);
     case 'iht':
-      return between(row.created_at, row.handed_at);
+      return between(row.created_at, row.handed_at ?? end);
     case 'rot':
       return row.handed_at ? formatTime(row.handed_at) : KITCHEN[row.kitchen_step].label;
     case 'dt':
