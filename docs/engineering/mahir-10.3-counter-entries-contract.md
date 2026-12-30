@@ -166,5 +166,5 @@ Choices the text left open and deviations from it; no new business rule. Shapes:
 - **Names in the checks:** customers with `customer.view`, riders with `pos.rider.view`; else none (the Accountant has neither by default).
 - **Worker:** a day is asked again inside one transaction, so only writers older than its first try are waited for. After a day that did not settle, the next ones are asked once without waiting.
 - **Added to 10.1 answers:** `source_day_id` of an entry (its day report), `unposted_days` of a month; `allowed.lock` is false while it is above 0. `MONTH_HAS_UNPOSTED` names the days.
-- **Manager and "To sort":** without `ledger.view` he gets this list, `GET /accounts` (names only, as for Manual entries) and his own entries; `GET /entries/:id` of a listed line's entry stays 404 for him. The refusals name only what the list shows (`left_amount`, `line_date`).
+- **Manager and "To sort":** without `ledger.view` he gets this list, `GET /accounts` (names only, as for Manual entries) and his own entries; `GET /entries/:id` of a listed line's entry stays 404 for him. The refusals name only what the list shows (`left_amount`, `line_date`). `narration` of a listed line is null when the line has its own `remark`, for every reader.
 - **Lock order:** a reversal takes `acc_sort` before the month row, as the guard does.

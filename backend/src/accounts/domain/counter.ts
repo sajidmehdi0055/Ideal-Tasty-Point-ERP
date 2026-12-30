@@ -72,7 +72,8 @@ export interface ToSortLine {
   date: string;
   days_old: number;
   remark: string | null;
-  narration: string;
+  /** The entry's text, only for a line without a remark: the reader may not be allowed to see the entry (PKQ-260). */
+  narration: string | null;
   /** Debit: where the money went is to be found; credit: where it came from. An online payment without a link is a debit. */
   debit: string;
   credit: string;

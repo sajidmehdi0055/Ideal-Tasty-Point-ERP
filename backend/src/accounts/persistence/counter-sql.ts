@@ -68,7 +68,7 @@ async function toSortRows(db: Db, branchId: string, filters: ToSortFilters, limi
   if (cursor) where.push(`(t.entry_date, t.series, t.entry_number, t.line_no) > (${at(cursor[0])}::date, ${at(cursor[1])}, ${at(cursor[2])}::bigint, ${at(cursor[3])}::int)`);
   return (await db.query<ToSortDbRow>(
     `SELECT t.line_id, ${TO_SORT_ACCOUNT} AS account, t.entry_id, t.series, t.entry_number::text AS number, t.line_no, t.kind, t.rule, ${ymd('t.entry_date')} AS date,
-            acc_today() - t.entry_date AS days_old, t.remark, e.narration, ${money('t.debit')} AS debit, ${money('t.credit')} AS credit,
+            acc_today() - t.entry_date AS days_old, t.remark, CASE WHEN t.remark IS NULL THEN e.narration END AS narration, ${money('t.debit')} AS debit, ${money('t.credit')} AS credit,
             ${money('t.sorted_amount')} AS sorted_amount, ${money('t.waiting_amount')} AS waiting_amount, ${money('t.left_amount')} AS left_amount, t.reversal_waiting
      FROM acc_to_sort_line t JOIN acc_entry e ON e.id = t.entry_id WHERE ${where.join(' AND ')}
      ORDER BY t.entry_date, t.series, t.entry_number, t.line_no LIMIT ${at(limit + 1)}`, params)).rows;

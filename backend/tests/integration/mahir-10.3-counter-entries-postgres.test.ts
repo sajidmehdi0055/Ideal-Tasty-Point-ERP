@@ -397,6 +397,19 @@ describe('to sort (6; 11 point 8)', () => {
     expect(await amounts('Chai')).toEqual(['30.00', '0.00', '20.00']);
   });
 
+  it('PKQ-260: the text of an entry is answered only for a line without a remark, to every reader', async () => {
+    const text = 'Sirf Owner ke liye';
+    const hand = await post('Owner', `${API}/entries`, { kind: 'JOURNAL', entry_date: s.today, narration: text, lines: [{ account_id: await accountId('1110'), debit: '12' },
+      { account_id: await accountId('1910'), credit: '5', remark: 'Khula cash' }, { account_id: await accountId('1910'), credit: '7' }] });
+    for (const who of ['Manager', 'Accountant', 'Owner']) {
+      const lines = (await get(who, `${API}/to-sort?state=ALL`)).lines.filter((x: Json) => x.entry_id === hand.id);
+      expect(lines.map((x: Json) => [x.credit, x.remark, x.narration])).toEqual([['5.00', 'Khula cash', null], ['7.00', null, text]]);
+    }
+    const csv = (await h.ok('Manager', 'GET', `${API}/to-sort/export.csv`)).body.split('\r\n').filter(x => x.includes(hand.number));
+    expect(csv.map(x => x.split(',')[4])).toEqual(['Khula cash', text]);
+    await post('Owner', `${API}/entries/${hand.id}/reversal`, { reason: 'x' });
+  });
+
   it('several lines, and two opposite lines against each other without another account', async () => {
     const [khulla, bazar] = [await lineOf('Khulla'), await lineOf('Riksha: Bazar tak')];
     expect(await sort('Owner', [[khulla.line_id, '80'], [bazar.line_id, '80']], [])).toMatchObject({ status: 201, body: { state: 'POSTED', amount: '80.00' } });
