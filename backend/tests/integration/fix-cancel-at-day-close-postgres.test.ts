@@ -286,9 +286,9 @@ describe('AC-3: real parallel load with a close in the middle', () => {
       const counters: Record<string, string> = { Cashier: m.counter, Cashier2: m.counter2, Cashier3: m.counter3 };
       const cashiers = Object.keys(counters);
       for (const who of cashiers) await f.openShift(who, counters[who]!, '0');
-      // Eight orders out, each with its rider (to cancel early), eight more (to cancel around the close).
+      // Eight orders out, each with its rider (to cancel early), twelve more (to cancel around the close).
       const early = await Promise.all(Array.from({ length: 8 }, (_, i) => out(i % 2 === 0)));
-      const late = await Promise.all(Array.from({ length: 8 }, (_, i) => out(i % 2 === 0)));
+      const late = await Promise.all(Array.from({ length: 12 }, (_, i) => out(i % 2 === 0)));
       const waiting = await Promise.all(Array.from({ length: 8 }, () => f.send('Cashier', f.delivery(mango(), '600.00'))));
       const unpaid = await Promise.all(Array.from({ length: 12 }, () => f.send('Cashier', f.takeaway(mango(), '600.00'))));
       const asked = await Promise.all(early.slice(0, 3).map(async order => (await cancel(order.id, wholeBody(true), 'Cashier')).json().approval_request.id as string));
@@ -297,7 +297,7 @@ describe('AC-3: real parallel load with a close in the middle', () => {
       const done = async (id: string) => { await must('done', 200, h.call('Owner', 'POST', `/api/pos/orders/${id}/done`, { confirm_not_ready: true })); };
       const day = dayId;
 
-      // A late cancellation starts with each of the last close attempts; what is left of them comes right after the close.
+      // Two late cancellations start around each of the last close attempts; what is left of them comes right after the close.
       const spans: [number, number][] = [];
       const cancelling: Promise<void>[] = [];
       const cancelLate = (pause: number) => {
@@ -311,13 +311,13 @@ describe('AC-3: real parallel load with a close in the middle', () => {
           spans.push([from, performance.now()]);
         })());
       };
-      let lastBlockersGone = false;
+      let lastOnes = false;
       // The closer never stops asking, so every other write meets a close that holds the day and then refuses.
       let closedAt: [number, number] = [0, 0];
       const closer = (async () => {
         let confirm: unknown;
         for (;;) {
-          if (lastBlockersGone) cancelLate(8);
+          if (lastOnes) { cancelLate(10); cancelLate(30); await soon(25); }
           const from = performance.now();
           const answer = await h.call('Manager', 'POST', `/api/pos/days/${day}/close`, confirm ? { riders_out_confirm: confirm } : {});
           if (answer.statusCode === 200) {
@@ -357,8 +357,10 @@ describe('AC-3: real parallel load with a close in the middle', () => {
             reason: 'Returned', expected_refundable: '600', cancel: { scope: 'ORDER' } }));
         })(),
       ]);
-      for (const who of cashiers) await f.closeOwnShift(who);
-      lastBlockersGone = true;
+      // The last shift closes after the late cancellations have begun, so the close that succeeds has one beside it.
+      for (const who of cashiers.slice(1)) await f.closeOwnShift(who);
+      lastOnes = true;
+      await f.closeOwnShift(cashiers[0]!);
       const atClose = await closer;
       await Promise.all(cancelling);
       expect(failures).toEqual([]);
@@ -372,7 +374,7 @@ describe('AC-3: real parallel load with a close in the middle', () => {
     }
     console.info('AC-3', { rounds: ROUNDS, deadlocks, ...seen });
     expect(deadlocks).toBe(0);
-    expect(seen.before + seen.after).toBe(ROUNDS * 8);
+    expect(seen.before + seen.after).toBe(ROUNDS * 12);
     expect(seen.crossing).toBeGreaterThan(0);
   }, 600_000);
 });
