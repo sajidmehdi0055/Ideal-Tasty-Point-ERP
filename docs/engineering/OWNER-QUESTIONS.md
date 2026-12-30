@@ -337,6 +337,7 @@ The design is approved for building; the owner wants to improve the look further
 | PKQ-347 | When to build? | 2026-12-30 | CONFIRMED (a), recommended: what does not touch the Counter or the kitchen now (CRM-1 to CRM-5); CRM-6 reaches main only after the trial week or on his separate yes |
 | PKQ-348 | Design of the CRM (8 screens, https://claude.ai/artifact/6BUV63EyKxfvT5SZWTLp54, copy in docs/design/crm/) and the order CRM-1 to CRM-6 | 2026-12-30 | CONFIRMED 01:01 PKT ("ok shoro kro") |
 | PKQ-349 | Extras of a professional CRM: "do not contact", where he heard of us, merging duplicate customers, a thank-you call after the first order | 2026-12-30 | CONFIRMED (a), recommended: "do not contact" and the thank-you call now (CRM-3); "where he heard of us" later; merging much later (it moves orders and credit) |
+| PKQ-365 | CRM-1: the Cashier does not see what a customer spent, but the page's Orders tab shows him each bill, so he can add them up. Hide the bill amounts from him? (recommended: leave them, he sees each order's amount at the Counter today) | 2026-12-30 | CONFIRMED 11:52 PKT: the Cashier may see the bill amounts. The total and the average stay with Owner and Manager (PKQ-342) |
 
 
 ## Answered

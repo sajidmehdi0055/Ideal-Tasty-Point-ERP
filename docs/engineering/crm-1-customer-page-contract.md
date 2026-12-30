@@ -16,7 +16,7 @@ Not on the page yet, although in the design (no empty box, no dead button): alle
 
 ## 2. Rules
 
-- **R-1 OWNER (PKQ-342)** Owner, Manager and Cashier open the page (`customer.view`); the Rs a customer spent only with `customer.credit.manage`, as in 9.4. The server leaves `spend` and `average` out; hiding them on the screen is not enough. The amount of one order and the credit ledger are shown to a Cashier as they are today.
+- **R-1 OWNER (PKQ-342)** Owner, Manager and Cashier open the page (`customer.view`); the Rs a customer spent only with `customer.credit.manage`, as in 9.4. The server leaves `spend` and `average` out; hiding them on the screen is not enough. The amount of one order and the credit ledger are shown to a Cashier as they are today. He can add the bills up himself: accepted by the owner (PKQ-365).
 - **R-2** Each part needs its own present right, also on the server: orders and dishes `pos.order.view`, complaints `complaint.view`, reviews `review.view`, bookings `booking.view`. Without it the part is absent.
 - **R-3 DEFAULT, period:** 90 days (start), 30 days, this year, all. Calendar days in Asia/Karachi of the time the order was **written**; "Pichle 30 din" = today and the 29 days before.
 - **R-4** Orders = not cancelled whole, also unpaid (the Counter's rule). Spend = bill total less all its refunds, of the orders written in the period (L-2 of 9.4; so the page's "Shuru se" equals the list's "Khareedari (kul)"). Average = spend / orders with a bill whose spend is above 0; none: "—".
@@ -58,3 +58,7 @@ Reuse: `readOrderList`, `spentBills` / `readFigures` (customer-figures-sql.ts st
 - AC-9 Back from the page keeps the list's search, filters and sort.
 
 Old tests that must pass: PosCustomers, Mahir111*, Mahir94*, Mahir 9.1 and 9.2 suites, navigation tests, integration 1.2, 9.1, 9.2, 9.4.
+
+## 6. Review record
+
+Combined QA + Security review by an independent agent (same provider): 5e14e06 PASS WITH NOTES (two MINOR: a day before year 1 gave a 500 on the orders; two clicks at once opened the page twice), both fixed; re-check PASS on 3d256365. After it main 2350fe05 (6.6, side menu) was merged in: conflicts only in backend/README.md and `breadcrumbs.ts` (both kept; the page's path now starts with "Customers"); typecheck, lint, 1172 frontend tests of POS and shell and the crm-1 integration tests green. The Master runs the full suites and the re-check of this merge.
