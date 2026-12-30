@@ -62,11 +62,20 @@ WHERE a.action NOT IN ('RIDER_PLAN', 'CLOSE_RIDERS_OUT', 'STALE')
   AND NOT (a.entity_type = 'DISCOUNT' AND a.action = 'REMOVE' AND a.after_data ->> 'via' IS NOT DISTINCT FROM 'CANCEL')
   AND NOT (a.action = 'DELIVERY_CHARGE' AND a.after_data ->> 'correction_id' IS NOT NULL)
 UNION ALL
+-- A deal's parts are saved without a PRICES row: when the extra of a choice that stood before and stands after differs,
+-- the row is a price change (DEAL_PRICE). A bulk edit of prices only repeats its PRICES row.
 SELECT 'menu_audit', a.id, a.branch_id, a.occurred_at,
   CASE WHEN a.entity_type IN ('CUSTOMER_GROUP', 'CUSTOMER_LEVEL') THEN 'CUSTOMERS' ELSE 'MENU' END,
-  CASE a.action WHEN 'CREATE' THEN 'CREATE' ELSE 'CHANGE' END, a.action = 'PRICE_CHANGE',
-  a.actor_id, a.actor_role, a.entity_type, a.action, a.entity_id, a.before_data, a.after_data, NULL
-FROM menu_audit a WHERE a.import_batch_id IS NULL OR a.action IN ('IMPORT', 'PRICE_CHANGE')
+  CASE a.action WHEN 'CREATE' THEN 'CREATE' ELSE 'CHANGE' END, x.action IN ('PRICE_CHANGE', 'DEAL_PRICE'),
+  a.actor_id, a.actor_role, a.entity_type, x.action, a.entity_id, a.before_data, a.after_data, NULL
+FROM menu_audit a
+CROSS JOIN LATERAL (SELECT CASE WHEN a.entity_type = 'ITEM' AND a.action = 'UPDATE' AND a.after_data ? 'deal_parts' AND EXISTS (
+    SELECT 1 FROM jsonb_path_query(a.before_data, '$.deal_parts[*].options[*]') old
+    JOIN jsonb_path_query(a.after_data, '$.deal_parts[*].options[*]') new ON new ->> 'id' = old ->> 'id'
+    WHERE (new ->> 'extra_price')::numeric <> (old ->> 'extra_price')::numeric) THEN 'DEAL_PRICE' ELSE a.action END AS action) x
+WHERE (a.import_batch_id IS NULL OR a.action IN ('IMPORT', 'PRICE_CHANGE'))
+  AND NOT (a.entity_type = 'BULK_EDIT' AND jsonb_path_exists(a.after_data, '$.cells[*] ? (@.field == "price")')
+    AND NOT jsonb_path_exists(a.after_data, '$.cells[*] ? (@.field != "price")'))
 UNION ALL
 SELECT 'pos_booking_event', a.id, a.branch_id, a.created_at, 'CUSTOMERS',
   CASE WHEN a.action = 'CREATED' THEN 'CREATE' WHEN a.action IN ('CANCELLED', 'NO_SHOW') THEN 'CANCEL' ELSE 'CHANGE' END, false,
@@ -263,8 +272,9 @@ END $$;
 -- 5. One page, newest first; keyset (occurred_at, id). Reads back in growing steps (2 hours, 8 hours, 32 hours ...) and
 -- stops when the page is full, so a page never reads the whole range unless it must. p_ids: rows about one of these
 -- records (the search: the API turns the typed text into ids; the text itself never reaches an audit row).
-CREATE FUNCTION activity_log_page(p_branch_id text, p_from timestamptz, p_to timestamptz, p_sections text[], p_kinds text[], p_important boolean,
-  p_actor_id text, p_ids uuid[], p_before_at timestamptz, p_before_id uuid, p_limit integer)
+-- p_hidden: what the person may not see inside his sections, as 'SECTION:ENTITY' or 'SECTION:ENTITY:ACTION' (contract 6).
+CREATE FUNCTION activity_log_page(p_branch_id text, p_from timestamptz, p_to timestamptz, p_sections text[], p_hidden text[],
+  p_kinds text[], p_important boolean, p_actor_id text, p_ids uuid[], p_before_at timestamptz, p_before_id uuid, p_limit integer)
 RETURNS TABLE (source text, id uuid, occurred_at timestamptz, section text, kind text, important boolean, actor_id text, actor_role text,
   entity_type text, action text, entity_id uuid, before_data jsonb, after_data jsonb, ip text)
 LANGUAGE plpgsql STABLE SECURITY DEFINER AS $$
@@ -293,6 +303,7 @@ BEGIN
       FROM (
         SELECT v.* FROM activity_log v
         WHERE v.branch_id = p_branch_id AND v.occurred_at >= v_low AND v.occurred_at < v_high AND v.section = ANY (p_sections)
+          AND (p_hidden IS NULL OR NOT ARRAY[v.section || ':' || v.entity_type, v.section || ':' || v.entity_type || ':' || v.action] && p_hidden)
           AND (p_kinds IS NULL OR v.kind = ANY (p_kinds)) AND (p_important IS NOT TRUE OR v.important)
           AND (p_actor_id IS NULL OR v.actor_id = p_actor_id)
           AND (p_before_at IS NULL OR (v.occurred_at, v.id) < (p_before_at, p_before_id))
@@ -307,37 +318,43 @@ BEGIN
 END $$;
 
 -- 6. How many rows each section has in the range (and how many of them are "Khaas kaam"). Figures only.
-CREATE FUNCTION activity_log_counts(p_branch_id text, p_from timestamptz, p_to timestamptz, p_sections text[], p_kinds text[], p_actor_id text)
+CREATE FUNCTION activity_log_counts(p_branch_id text, p_from timestamptz, p_to timestamptz, p_sections text[], p_hidden text[],
+  p_kinds text[], p_actor_id text)
 RETURNS TABLE (section text, total bigint, important bigint) LANGUAGE plpgsql STABLE SECURITY DEFINER AS $$
 BEGIN
   PERFORM activity_check_range(p_branch_id, p_from, p_to, p_sections);
   RETURN QUERY
     SELECT v.section, count(*), count(*) FILTER (WHERE v.important) FROM activity_log v
     WHERE v.branch_id = p_branch_id AND v.occurred_at >= p_from AND v.occurred_at < p_to AND v.section = ANY (p_sections)
+      AND (p_hidden IS NULL OR NOT ARRAY[v.section || ':' || v.entity_type, v.section || ':' || v.entity_type || ':' || v.action] && p_hidden)
       AND (p_kinds IS NULL OR v.kind = ANY (p_kinds)) AND (p_actor_id IS NULL OR v.actor_id = p_actor_id)
     GROUP BY v.section;
 END $$;
 
--- 7. Order trail: the two things the order's history cannot know, because only audit rows hold them: each reprint of the
--- paid bill and each take-back of a kitchen Ready (who and when; no other data).
+-- 7. Order trail: the things the order's history cannot know, because only audit rows hold them: each reprint of the
+-- paid bill, each take-back of a kitchen Ready, and each Ready of which a line was taken back later (the history has only
+-- the Ready that stands). Who, when, and which lines; no other data.
 CREATE FUNCTION activity_order_events(p_branch_id text, p_order_id uuid)
-RETURNS TABLE (id uuid, occurred_at timestamptz, kind text, actor_id uuid, department_id uuid, copy_no integer)
+RETURNS TABLE (id uuid, occurred_at timestamptz, kind text, actor_id uuid, department_id uuid, copy_no integer, batch_no integer, line_ids uuid[])
 LANGUAGE sql STABLE SECURITY DEFINER AS $$
-  SELECT a.id, a.occurred_at, 'BILL_REPRINTED', a.actor_id, NULL::uuid, (a.after_data ->> 'reprint_no')::integer
+  SELECT a.id, a.occurred_at, 'BILL_REPRINTED', a.actor_id, NULL::uuid, (a.after_data ->> 'reprint_no')::integer, NULL::integer, NULL::uuid[]
   FROM pos_bill b JOIN pos_money_audit a ON a.entity_id = b.id AND a.entity_type = 'BILL' AND a.action = 'REPRINT'
   WHERE b.order_id = p_order_id AND b.branch_id = p_branch_id AND a.branch_id = p_branch_id
   UNION ALL
-  SELECT a.id, a.occurred_at, 'READY_TAKEN_BACK', a.actor_id, t.department_id, NULL
-  FROM kds_ticket t JOIN kds_ticket_audit a ON a.ticket_id = t.id AND a.action = 'RECALL'
+  SELECT a.id, a.occurred_at, CASE a.action WHEN 'RECALL' THEN 'READY_TAKEN_BACK' ELSE 'READY_BEFORE_TAKE_BACK' END, a.actor_id, t.department_id, NULL,
+    t.batch_no::integer, a.line_ids
+  FROM kds_ticket t JOIN kds_ticket_audit a ON a.ticket_id = t.id
   WHERE t.order_id = p_order_id AND t.branch_id = p_branch_id AND a.branch_id = p_branch_id
+    AND (a.action = 'RECALL' OR (a.action IN ('READY', 'HANDOVER_READY') AND EXISTS (SELECT 1 FROM kds_ticket_audit c
+      WHERE c.ticket_id = a.ticket_id AND c.action = 'RECALL' AND c.occurred_at > a.occurred_at AND c.line_ids && a.line_ids)))
 $$;
 
 DO $$
 DECLARE f text;
 BEGIN
   FOREACH f IN ARRAY ARRAY['activity_hide(jsonb)', 'activity_check_range(text, timestamptz, timestamptz, text[])',
-    'activity_log_page(text, timestamptz, timestamptz, text[], text[], boolean, text, uuid[], timestamptz, uuid, integer)',
-    'activity_log_counts(text, timestamptz, timestamptz, text[], text[], text)', 'activity_order_events(text, uuid)'] LOOP
+    'activity_log_page(text, timestamptz, timestamptz, text[], text[], text[], boolean, text, uuid[], timestamptz, uuid, integer)',
+    'activity_log_counts(text, timestamptz, timestamptz, text[], text[], text[], text)', 'activity_order_events(text, uuid)'] LOOP
     EXECUTE format('ALTER FUNCTION %s SET search_path = %I, pg_temp', f, current_schema());
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC', f);
   END LOOP;
@@ -356,8 +373,8 @@ BEGIN
   END IF;
 END $$;
 DROP FUNCTION activity_order_events(text, uuid);
-DROP FUNCTION activity_log_counts(text, timestamptz, timestamptz, text[], text[], text);
-DROP FUNCTION activity_log_page(text, timestamptz, timestamptz, text[], text[], boolean, text, uuid[], timestamptz, uuid, integer);
+DROP FUNCTION activity_log_counts(text, timestamptz, timestamptz, text[], text[], text[], text);
+DROP FUNCTION activity_log_page(text, timestamptz, timestamptz, text[], text[], text[], boolean, text, uuid[], timestamptz, uuid, integer);
 DROP FUNCTION activity_check_range(text, timestamptz, timestamptz, text[]);
 DROP VIEW activity_log;
 DROP FUNCTION activity_hide(jsonb);

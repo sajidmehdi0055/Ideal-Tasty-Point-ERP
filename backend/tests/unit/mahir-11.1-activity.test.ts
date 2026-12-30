@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { ActivityLogRow, IdsByEntity, NamesByEntity } from '../../src/activity/domain/activity-types.js';
+import { accessOf, ENTITY_CODES } from '../../src/activity/domain/access.js';
 import { FIELD_MAP } from '../../src/activity/domain/field-map.js';
 import { activityCsv, changeText, present } from '../../src/activity/domain/present.js';
 import { addQty, dateText, HIDDEN_CHANGED, NAME_MISSING, qtyText } from '../../src/activity/domain/row-view.js';
 import { activityQuerySchema, countsQuerySchema, numberSearch, orderTrailQuerySchema, rangeOf } from '../../src/activity/domain/schemas.js';
+import { isKnownPermission } from '../../src/identity/domain/permissions.js';
 import { formatRs, groupedRupees } from '../../src/platform/text/money.js';
 
 /** Mahir 11.1 (docs/engineering/mahir-11.1-activity-contract.md 5, 7, 9): the field map, the sentences, the queries and the CSV, without a database. */
@@ -36,7 +38,7 @@ describe('the sentences of Khaas kaam, as drawn', () => {
       lines: [{ kind: 'ITEM', line_id: id(10), quantity: 1, amount: '650.00', stage: 'BEFORE_READY' }],
     }, { kind: 'CANCEL' });
     expect(answer).toMatchObject({ who: { id: ACTOR, name: 'Cashier 1', role: 'CASHIER' }, text: 'ne order #1042 se 1 × Zinger Burger cancel kiya', where: 'Manager ne ijazat di', order_number: '1042' });
-    expect(answer.changes.map(changeText)).toEqual(['Cancel: 1 × Zinger Burger', 'Wajah: Customer ne mana kiya', 'Bill: Rs 650 kam']);
+    expect(answer.changes.map(changeText)).toEqual(['Cancel: 1 × Zinger Burger', 'Wajah: Customer ne mana kiya', 'Cancel ki raqam: Rs 650']);
   });
 
   it('cancel of several items and of the whole order; the parts of a deal are not counted', async () => {
@@ -150,6 +152,19 @@ describe('what may leave the server (contract 5)', () => {
     expect(answer.order_number).toBeUndefined();
   });
 
+  it('whole lines are shown and the lines left out are counted, however many fields a line has', async () => {
+    const line = (n: number, reason: boolean) => ({ item_id: id(14), base_uom_id: id(15), direction: 'UP', quantity_base: '1', reason_id: reason ? id(16) : null, note: null, balance_after: String(n + 1) });
+    const adjusted = (lines: unknown[]) => one('STOCK_ADJUSTMENT', 'APPROVED', { adjustment_number: 1, location_id: id(17), line_count: lines.length, reason: null, requested_by: ACTOR, lines });
+    const all = await adjusted(Array.from({ length: 25 }, (_, n) => line(n, true)));
+    expect([all.changes.length, all.more_changes, all.text]).toEqual([20, 15, 'ne 25 items ka stock adjust kiya']);
+    // A line of two fields is never cut in the middle.
+    const mixed = await adjusted(Array.from({ length: 25 }, (_, n) => line(n, n > 0)));
+    expect([mixed.changes.length, mixed.more_changes]).toEqual([19, 15]);
+    const parts = (count: number) => [{ id: id(1), label: 'Pizza', quantity: 1, options: Array.from({ length: count }, (_, n) => ({ id: id(600 + n), item_name: `Pizza ${n}`, size_name: '', extra_price: '0.00' })) }];
+    const deal = await one('ITEM', 'UPDATE', { deal_parts: parts(41) }, { before_data: { deal_parts: parts(40) }, section: 'MENU' });
+    expect(deal.changes.map(changeText)).toEqual([expect.stringMatching(/Pizza 9, aur 30 → 1 × Pizza 0, .*Pizza 9, aur 31$/)]);
+  });
+
   it('every entry can be written from an empty row without failing or showing a raw object', async () => {
     for (const key of FIELD_MAP.keys()) {
       const [entity = '', action = ''] = key.split(' ');
@@ -157,6 +172,33 @@ describe('what may leave the server (contract 5)', () => {
       const answer = await one(entity.replace('STOCK_ITEM', 'ITEM'), action, {}, { source, entity_id: id(77) });
       expect({ key, bad: /undefined|\[object/.test(JSON.stringify(answer)) }).toEqual({ key, bad: false });
     }
+  });
+});
+
+describe('who may see which rows (contract 6)', () => {
+  it('every entity of the field map has its codes in one section, and every code is a real one', () => {
+    const entities = Object.values(ENTITY_CODES).flatMap(Object.keys);
+    const known = new Set(entities.map(key => key.split(':')[0]));
+    // ITEM is the menu's and the stock's.
+    expect([...new Set([...FIELD_MAP.keys()].map(key => key.split(' ')[0]!.replace('STOCK_ITEM', 'ITEM')))].filter(entity => !known.has(entity))).toEqual([]);
+    expect(ENTITY_CODES.MENU.ITEM).toBeDefined();
+    expect(ENTITY_CODES.STOCK.ITEM).toBeDefined();
+    for (const key of entities.filter(entity => entity.includes(':'))) expect(FIELD_MAP.has(key.replace(':', ' '))).toBe(true);
+    expect(Object.values(ENTITY_CODES).flatMap(Object.values).flat(2).filter(code => !isKnownPermission(code as string))).toEqual([]);
+  });
+
+  it('all codes: nothing is hidden; one code less hides what it guards and no more', () => {
+    expect(accessOf(() => true)).toMatchObject({ hidden: null });
+    const without = (...codes: string[]) => accessOf(code => !codes.includes(code)).hidden;
+    expect(without('complaint.view')).toEqual(['CUSTOMERS:COMPLAINT']);
+    expect(without('booking.view')).toEqual(['CUSTOMERS:BOOKING']);
+    expect(without('count.finalise')).toEqual(['STOCK:STOCK_COUNT:FINALISE']);
+    expect(without('recipe.view')).toEqual(['STOCK:RECIPE', 'STOCK:RECIPE_GROUP']);
+    expect(without('supplier.balance.view')).toEqual(['PURCHASES:SUPPLIER_LEDGER:OPENING_SET', 'PURCHASES:SUPPLIER_LEDGER:OPENING_CORRECT']);
+    // One of two codes is enough where the module's own screen asks for either.
+    expect(without('stock.adjust.request')).toBeNull();
+    expect(without('stock.adjust', 'stock.adjust.request')).toEqual(['STOCK:STOCK_ADJUSTMENT', 'STOCK:ADJUSTMENT_REASON']);
+    expect(accessOf(code => code === 'menu.view').sections).toEqual([]);
   });
 });
 

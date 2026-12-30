@@ -1,6 +1,6 @@
 import type { Change, Json } from './activity-types.js';
 import {
-  created, date, dateText, hidden, named, qty, qtyText, rowsOf, rs, rsText, scalar, txt, words, yesNo, type ActionEntry, type ListField, type RowView,
+  created, date, dateText, hidden, named, qty, qtyText, rowsOf, rs, rsText, scalar, txt, words, yesNo, type ActionEntry, type EachField, type ListField, type RowView,
 } from './row-view.js';
 import { APPROVAL_WORDS, ORDER_TYPE_WORDS, PAY_KIND_WORDS, TAX_MODE_WORDS } from './words.js';
 
@@ -20,6 +20,11 @@ const payParts = (value: 'method_name' | 'payout_kind' = 'method_name'): ListFie
   list: 'parts', kind: 'rs', value: line => rsText(line.amount),
   label: line => (value === 'payout_kind' ? PAY_KIND_WORDS[String(line.payout_kind)] : null) ?? scalar(line.method_name) ?? 'Payment',
 });
+/** A refund that also cancelled items: its row names the cancellation, whose own row is left out (contract 3). */
+const refundedItems: EachField = {
+  each: x => (x.name('cancellation', x.after('cancellation_id')) ?? '').split('\n').filter(item => item !== '').map(item => ({ item })),
+  show: line => [{ label: 'Cancel', kind: 'text', before: null, after: scalar(line.item) }],
+};
 const orderSums = (list: string): ListField => ({
   list, kind: 'rs', label: line => `Order #${scalar(line.order_number) ?? '?'}`, value: line => rsText(line.amount ?? line.amount_due),
 });
@@ -156,13 +161,14 @@ export const ORDER_ENTRIES: Readonly<Record<string, ActionEntry>> = {
     text: cancelText, where: approvalNote, order: ofOrderId,
     fields: [
       { list: 'lines', kind: 'text', keep: notPart, label: () => 'Cancel', value: (line, x) => `${scalar(line.quantity) ?? '?'} × ${x.name('order_line', line.line_id)}` },
-      txt('reason', 'Wajah'), { derive: x => [{ label: 'Bill', kind: 'rs', before: null, after: `${x.rs('amount')} kam` }] },
+      txt('reason', 'Wajah'), // The value of the cancelled items as recorded; with a discount or tax the bill goes down by another amount.
+      rs('amount', 'Cancel ki raqam'),
     ],
   },
   'REFUND REFUND': {
     text: x => `ne order #${ofOrderId(x)} ke ${x.rs('amount')} wapas kiye`, where: approvalNote, order: ofOrderId,
     fields: [
-      rs('amount', 'Wapas'), { derive: x => [{ label: 'Bill', kind: 'text', before: null, after: `#${x.text('bill_number')}` }] }, txt('reason', 'Wajah'),
+      rs('amount', 'Wapas'), refundedItems, { derive: x => [{ label: 'Bill', kind: 'text', before: null, after: `#${x.text('bill_number')}` }] }, txt('reason', 'Wajah'),
       payParts('payout_kind'),
     ],
   },

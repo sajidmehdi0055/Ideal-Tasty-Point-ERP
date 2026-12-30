@@ -9,9 +9,11 @@ export const SECTION_LABELS: Readonly<Record<Section, string>> = {
   ORDERS: 'Orders and bills', SHIFTS: 'Shift and day close', MENU: 'Menu', STOCK: 'Stock', PURCHASES: 'Purchases', CUSTOMERS: 'Customers',
   ACCOUNTING: 'Accounting', USERS: 'Users and logins',
 };
-/** Contract 6: `activity.view` opens the screen; each section also needs every one of these. */
-export const SECTION_CODES: Readonly<Record<Section, readonly string[]>> = {
-  ORDERS: ['pos.order.view'], SHIFTS: ['pos.shift.manage'], MENU: ['menu.view'], STOCK: ['stock.view'],
+/** Every entry is needed; an inner list means one of its codes is enough. */
+export type Codes = readonly (string | readonly string[])[];
+/** Contract 6: `activity.view` opens the screen; each section also needs these. What is narrower inside a section: access.ts. */
+export const SECTION_CODES: Readonly<Record<Section, Codes>> = {
+  ORDERS: ['pos.order.view'], SHIFTS: ['pos.shift.manage'], MENU: ['menu.view', ['menu.manage', 'menu.price', 'pos.setup']], STOCK: ['stock.view'],
   PURCHASES: ['purchase.view', 'supplier.payment.view'], CUSTOMERS: ['customer.view'], ACCOUNTING: ['accounts.ledger.view'], USERS: ['users.manage'],
 };
 

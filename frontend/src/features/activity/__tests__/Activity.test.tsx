@@ -176,6 +176,49 @@ describe('Activity', () => {
     expect(lists().at(-1)!.searchParams.has('cursor')).toBe(false);
   });
 
+  describe('the day is worked out again', () => {
+    const at = (iso: string) => vi.setSystemTime(new Date(iso));
+    const from = () => lists().at(-1)!.searchParams.get('from');
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+      at('2026-12-30T18:59:00Z');
+    });
+    afterEach(() => vi.useRealTimers());
+
+    it('on return to the window after midnight: Aaj, and Kal and Pichle 7 din too, in one request each', async () => {
+      renderAt();
+      await items();
+      expect(from()).toBe('2026-12-30T00:00:00+05:00');
+      at('2026-12-31T04:00:00Z');
+      const before = lists().length;
+      fireEvent.focus(window);
+      await waitFor(() => expect(from()).toBe('2026-12-31T00:00:00+05:00'));
+      expect(lists()).toHaveLength(before + 1);
+      await waitFor(() => expect(countCalls().at(-1)!.searchParams.get('from')).toBe('2026-12-31T00:00:00+05:00'));
+      fireEvent.change(screen.getByLabelText('Kab'), { target: { value: 'yesterday' } });
+      await waitFor(() => expect(from()).toBe('2026-12-30T00:00:00+05:00'));
+      at('2027-01-01T04:00:00Z');
+      fireEvent.focus(window);
+      await waitFor(() => expect(from()).toBe('2026-12-31T00:00:00+05:00'));
+      fireEvent.change(screen.getByLabelText('Kab'), { target: { value: 'week' } });
+      await waitFor(() => expect(from()).toBe('2026-12-26T00:00:00+05:00'));
+    });
+
+    it('at midnight while the page stays open; an own range stays as chosen and starts with the day of now', async () => {
+      renderAt();
+      await items();
+      await vi.advanceTimersByTimeAsync(61_000);
+      await waitFor(() => expect(from()).toBe('2026-12-31T00:00:00+05:00'));
+      fireEvent.change(screen.getByLabelText('Kab'), { target: { value: 'custom' } });
+      expect(screen.getByLabelText('Kab se')).toHaveValue('2026-12-31T00:00');
+      at('2027-01-01T04:00:00Z');
+      const before = lists().length;
+      fireEvent.focus(window);
+      await waitFor(() => expect(lists()).toHaveLength(before + 1));
+      expect(from()).toBe('2026-12-31T00:00:00+05:00');
+    });
+  });
+
   it('empty, refused and failed lists say so in words', async () => {
     answer = url => (url.pathname === '/api/activity' ? json([]) : usual(url));
     renderAt();
@@ -201,7 +244,7 @@ describe('Activity', () => {
 
   it('who may see it: the code and at least one section; the sections of the person only; no trail link without orders', async () => {
     const manager = (permissions: PermissionCode[]) => fakeUser('MANAGER', { permissions });
-    renderAt('/admin/activity', manager(['activity.view', 'menu.view', 'stock.view']));
+    renderAt('/admin/activity', manager(['activity.view', 'menu.view', 'menu.price', 'stock.view']));
     const rows = await items();
     const nav = screen.getByRole('navigation', { name: 'Hissa' });
     expect(within(nav).getAllByRole('button').map(button => button.textContent?.replace(/ ?[0-9]*$/, ''))).toEqual(['Khaas kaam', 'Sab', 'Menu', 'Stock']);
@@ -254,7 +297,7 @@ describe('Order trail', () => {
     expect(cells).toEqual([
       ['3:05 PM30 Dec 2026', 'Cashier 1', 'Order banaya', '2 × Zinger Burger, 1 × Pepsi. Rs 1,800'],
       ['3:19 PM', 'Fried chicken kitchenScreen', 'Kitchen ne tayyar kiya', '2 × Zinger Burger, 14 minute'],
-      ['3:36 PM', 'Cashier 1Manager ki ijazat se', '1 × Zinger Burger cancel', 'Wajah: Customer ne mana kiya. Rs 650 kam'],
+      ['3:36 PM', 'Cashier 1Manager ki ijazat se', '1 × Zinger Burger cancel', 'Wajah: Customer ne mana kiya. Cancel ki raqam: Rs 650'],
       ['3:50 PM', 'Cashier 1', 'Bill print kiya', 'Rs 1,150'],
       ['3:54 PM', 'Cashier 1', 'Payment li', 'Cash Rs 1,150. Bill #88'],
       ['3:56 PM', 'Cashier 1', 'Bill dobara print kiya', 'Doosri copy'],
@@ -297,6 +340,9 @@ describe('Order trail', () => {
 
   it('writes every kind the server sends, a taken-back Ready and a later batch', () => {
     expect(trailLine(event('READY_TAKEN_BACK', '10:20', {}, { department_name: 'Pizza', by_name: 'Screen' }), EVENTS)).toMatchObject({ who: 'Pizza', whoNote: 'Screen', what: 'Tayyar wapas liya' });
+    expect(trailLine(event('READY_BEFORE_TAKE_BACK', '10:15', { batch_no: 1, lines: [zinger(2)] }, { department_name: 'Pizza', by_name: 'Screen' }), EVENTS))
+      .toMatchObject({ who: 'Pizza', whoNote: 'Screen', what: 'Kitchen ne tayyar kiya', detail: '2 × Zinger Burger, 10 minute' });
+    expect(trailLine(event('READY_TAKEN_BACK', '10:20', { batch_no: 1, lines: [zinger(2)] }), EVENTS).detail).toBe('2 × Zinger Burger');
     const second = [...EVENTS, event('LINES_ADDED', '11:00', { batch_no: 2, lines: [] })];
     expect(trailLine(event('TICKET_READY', '11:07', { batch_no: 2, lines: [zinger(1)] }), second).detail).toBe('1 × Zinger Burger, 7 minute');
     expect(trailLine(event('REFUNDED', '11:20', { amount: '300.00', reason: 'Thanda tha', parts: [{ method_name: 'Cash', amount: '300.00' }] }), EVENTS)).toMatchObject({ tone: 'danger', detail: 'Cash Rs 300. Wajah: Thanda tha' });

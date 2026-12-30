@@ -788,5 +788,5 @@ GRANT INSERT (delivery_limit_minutes), UPDATE (delivery_limit_minutes) ON pos_se
 -- limit, personal values hidden). No SELECT on the view activity_log or on any audit table; the audit tables stay
 -- insert-only. activity_hide() and activity_check_range() are called by them only (no grant).
 GRANT EXECUTE ON FUNCTION
-  activity_log_page(text, timestamptz, timestamptz, text[], text[], boolean, text, uuid[], timestamptz, uuid, integer),
-  activity_log_counts(text, timestamptz, timestamptz, text[], text[], text), activity_order_events(text, uuid) TO :"runtime_role";
+  activity_log_page(text, timestamptz, timestamptz, text[], text[], text[], boolean, text, uuid[], timestamptz, uuid, integer),
+  activity_log_counts(text, timestamptz, timestamptz, text[], text[], text[], text), activity_order_events(text, uuid) TO :"runtime_role";

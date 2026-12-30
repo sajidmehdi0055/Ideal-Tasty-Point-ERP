@@ -15,7 +15,11 @@ const NAMES: Readonly<Record<string, string>> = {
   order: 'SELECT o.id, o.order_number::text AS name FROM pos_order o WHERE o.branch_id = $1 AND o.id = ANY($2::uuid[])',
   bill: `SELECT b.id, b.bill_number::text AS name, o.order_number::text AS order_number FROM pos_bill b JOIN pos_order o ON o.id = b.order_id
          WHERE b.branch_id = $1 AND b.id = ANY($2::uuid[])`,
-  order_line: `SELECT l.id, ${lineName} AS name FROM pos_order_line l WHERE l.branch_id = $1 AND l.id = ANY($2::uuid[])`,
+  order_line: `SELECT l.id, ${lineName} AS name, l.quantity::text AS quantity, l.line_kind AS kind FROM pos_order_line l WHERE l.branch_id = $1 AND l.id = ANY($2::uuid[])`,
+  // The items of a cancellation, one text line each (a refund's row names only its cancellation).
+  cancellation: `SELECT c.cancellation_id AS id, string_agg(c.quantity::text || ' × ' || ${lineName}, chr(10) ORDER BY l.line_no) AS name
+                 FROM pos_cancellation_line c JOIN pos_order_line l ON l.id = c.line_id
+                 WHERE c.branch_id = $1 AND c.cancellation_id = ANY($2::uuid[]) AND l.line_kind <> 'DEAL_PART' GROUP BY c.cancellation_id`,
   shift: `SELECT s.id, c.name, u.display_name AS cashier FROM pos_shift s JOIN pos_counter c ON c.id = s.pos_counter_id JOIN app_user u ON u.id = s.cashier_id
           WHERE s.branch_id = $1 AND s.id = ANY($2::uuid[])`,
   // The day's closed shifts together, as the day close shows them (contract 9).

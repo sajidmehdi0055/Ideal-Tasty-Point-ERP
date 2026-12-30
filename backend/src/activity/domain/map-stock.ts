@@ -1,7 +1,7 @@
 import type { Change, Json } from './activity-types.js';
 import {
   addQty, changed, created, date, hidden, named, NAME_MISSING, qty, qtyText, rowsOf, scalar, txt, words, yesNo,
-  type ActionEntry, type Field, type ListField, type RowView,
+  type ActionEntry, type EachField, type Field, type ListField, type RowView,
 } from './row-view.js';
 import {
   COUNT_TYPE_WORDS, DIRECTION_WORDS, LOCATION_TYPE_WORDS, ORDER_TYPE_WORDS, PRODUCTION_MODE_WORDS, WASTAGE_REASON_WORDS,
@@ -18,8 +18,9 @@ const status = txt('status_reason', 'Wajah', { always: true });
 const active = yesNo('active', 'Chalu');
 
 /** Stock before and after (contract 9): from the balance after the change and its quantity; without a balance only the change. */
-function adjustmentLines(x: RowView): Change[] {
-  return rowsOf(x.after('lines')).slice(0, 20).flatMap((line): Change[] => {
+const adjustmentLines: EachField = {
+  each: x => rowsOf(x.after('lines')),
+  show: (line, x) => {
     const unit = x.name('uom', line.base_uom_id) ?? x.itemUnit(line.item_id);
     const up = line.direction === 'UP';
     const reason = x.name('adjustment_reason', line.reason_id);
@@ -29,11 +30,11 @@ function adjustmentLines(x: RowView): Change[] {
       : { label: itemName(line, x), kind: 'qty', before: qtyText(before, unit), after: qtyText(line.balance_after, unit) };
     const note = scalar(line.note);
     return [stock, ...(reason ? [{ label: 'Wajah', kind: 'text' as const, before: null, after: note ? `${reason}: ${note}` : reason }] : [])];
-  });
-}
+  },
+};
 function adjustedWhat(x: RowView): string {
-  const names = [...new Set(rowsOf(x.after('lines')).slice(0, 20).map(line => itemName(line, x)))];
-  return names.length === 1 && x.after('line_count') === 1 ? names[0]! : `${scalar(x.after('line_count')) ?? names.length} items`;
+  const lines = rowsOf(x.after('lines'));
+  return lines.length === 1 ? itemName(lines[0]!, x) : `${scalar(x.after('line_count')) ?? lines.length} items`;
 }
 const askedBy = (x: RowView) => (scalar(x.after('requested_by')) !== null && !x.isActor(x.after('requested_by')) ? `, ${x.person(x.after('requested_by'))} ne likha` : '');
 
@@ -41,15 +42,16 @@ const askedBy = (x: RowView) => (scalar(x.after('requested_by')) !== null && !x.
 const countLines: Field = { derive: x => [{ label: 'Kitne items', kind: 'qty', before: null, after: String(rowsOf(x.after('lines')).length) }] };
 const countType = words('count_type', 'Qism', COUNT_TYPE_WORDS, { always: true });
 const countWhere = (x: RowView) => x.text('location_name') ?? x.name('location', x.after('location_id'));
-const countDifferences: Field = {
-  derive: x => {
-    const items = new Map(rowsOf(x.after('lines')).map(line => [scalar(line.id), line]));
-    return rowsOf(x.after('results')).filter(result => !/^-?0*(\.0*)?$/.test(scalar(result.difference_quantity) ?? '0')).slice(0, 20).map(result => {
-      const line = items.get(scalar(result.stock_count_line_id)) ?? {};
-      const difference = scalar(result.difference_quantity)!;
-      const amount = qtyText(difference.replace('-', ''), x.itemUnit(line.item_id));
-      return { label: itemName(line, x), kind: 'qty' as const, before: null, after: `${amount} ${difference.startsWith('-') ? 'kam' : 'zyada'}` };
-    });
+const countDifferences: EachField = {
+  each: x => {
+    const items = new Map(rowsOf(x.after('lines')).map(line => [scalar(line.id), line.item_id]));
+    return rowsOf(x.after('results')).filter(result => !/^-?0*(\.0*)?$/.test(scalar(result.difference_quantity) ?? '0'))
+      .map(result => ({ item_id: items.get(scalar(result.stock_count_line_id)), difference: result.difference_quantity }));
+  },
+  show: (line, x) => {
+    const difference = scalar(line.difference)!;
+    const amount = qtyText(difference.replace('-', ''), x.itemUnit(line.item_id));
+    return [{ label: itemName(line, x), kind: 'qty', before: null, after: `${amount} ${difference.startsWith('-') ? 'kam' : 'zyada'}` }];
   },
 };
 const count = (did: string, extra: Field[] = []): ActionEntry => ({
@@ -106,10 +108,10 @@ export const STOCK_ENTRIES: Readonly<Record<string, ActionEntry>> = {
   },
   'STOCK_ADJUSTMENT APPROVED': {
     text: x => (askedBy(x) === '' ? `ne ${adjustedWhat(x)} ka stock adjust kiya` : `ne ${adjustedWhat(x)} ki stock adjustment manzoor ki`),
-    where: x => `${place()(x)}${askedBy(x)}`, fields: [{ derive: adjustmentLines }, txt('reason', 'Note')],
+    where: x => `${place()(x)}${askedBy(x)}`, fields: [adjustmentLines, txt('reason', 'Note')],
   },
   'STOCK_ADJUSTMENT REJECTED': {
-    text: x => `ne ${adjustedWhat(x)} ki stock adjustment radd ki`, where: x => `${place()(x)}${askedBy(x)}`, fields: [{ derive: adjustmentLines }, txt('reason', 'Radd ki wajah')],
+    text: x => `ne ${adjustedWhat(x)} ki stock adjustment radd ki`, where: x => `${place()(x)}${askedBy(x)}`, fields: [adjustmentLines, txt('reason', 'Radd ki wajah')],
   },
   'STOCK_MOVEMENT OPENING': {
     text: x => `ne ${x.name('item', x.after('item_id'))} ka shuru ka stock likha`, where: place(), fields: [{ derive: movementChange }],

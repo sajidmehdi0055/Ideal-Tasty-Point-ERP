@@ -12032,9 +12032,9 @@ Bodies are in the migration files.
 | `acc_write_audit` |  | `trigger` | plpgsql |
 | `activity_check_range` | `p_branch_id text, p_from timestamp with time zone, p_to timestamp with time zone, p_sections text[]` | `void` | plpgsql |
 | `activity_hide` | `p_data jsonb` | `jsonb` | sql |
-| `activity_log_counts` | `p_branch_id text, p_from timestamp with time zone, p_to timestamp with time zone, p_sections text[], p_kinds text[], p_actor_id text` | `TABLE(section text, total bigint, important bigint)` | plpgsql |
-| `activity_log_page` | `p_branch_id text, p_from timestamp with time zone, p_to timestamp with time zone, p_sections text[], p_kinds text[], p_important boolean, p_actor_id text, p_ids uuid[], p_before_at timestamp with time zone, p_before_id uuid, p_limit integer` | `TABLE(source text, id uuid, occurred_at timestamp with time zone, section text, kind text, important boolean, actor_id text, actor_role text, entity_type text, action text, entity_id uuid, before_data jsonb, after_data jsonb, ip text)` | plpgsql |
-| `activity_order_events` | `p_branch_id text, p_order_id uuid` | `TABLE(id uuid, occurred_at timestamp with time zone, kind text, actor_id uuid, department_id uuid, copy_no integer)` | sql |
+| `activity_log_counts` | `p_branch_id text, p_from timestamp with time zone, p_to timestamp with time zone, p_sections text[], p_hidden text[], p_kinds text[], p_actor_id text` | `TABLE(section text, total bigint, important bigint)` | plpgsql |
+| `activity_log_page` | `p_branch_id text, p_from timestamp with time zone, p_to timestamp with time zone, p_sections text[], p_hidden text[], p_kinds text[], p_important boolean, p_actor_id text, p_ids uuid[], p_before_at timestamp with time zone, p_before_id uuid, p_limit integer` | `TABLE(source text, id uuid, occurred_at timestamp with time zone, section text, kind text, important boolean, actor_id text, actor_role text, entity_type text, action text, entity_id uuid, before_data jsonb, after_data jsonb, ip text)` | plpgsql |
+| `activity_order_events` | `p_branch_id text, p_order_id uuid` | `TABLE(id uuid, occurred_at timestamp with time zone, kind text, actor_id uuid, department_id uuid, copy_no integer, batch_no integer, line_ids uuid[])` | sql |
 | `identity_check_station_change` |  | `trigger` | plpgsql |
 | `identity_guard_custom_role` |  | `trigger` | plpgsql |
 | `identity_guard_session` |  | `trigger` | plpgsql |

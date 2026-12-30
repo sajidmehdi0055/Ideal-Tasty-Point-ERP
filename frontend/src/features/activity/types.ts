@@ -8,11 +8,12 @@ export type SectionCode = 'ORDERS' | 'SHIFTS' | 'MENU' | 'STOCK' | 'PURCHASES' |
 /** What the strip on the left offers: "Khaas kaam", everything, or one section. */
 export type SectionChoice = 'important' | 'all' | SectionCode;
 
-/** The sections in the order of the design; each needs the person's own view codes too (contract 6; the server decides). */
-export const SECTIONS: readonly { code: SectionCode; label: string; permissions: readonly PermissionCode[] }[] = [
+/** The sections in the order of the design; each needs the person's own view codes too, all of `permissions` and one of `anyOf` (contract 6; the server decides,
+ * and leaves out inside a section what the person could not see on its own screen). */
+export const SECTIONS: readonly { code: SectionCode; label: string; permissions: readonly PermissionCode[]; anyOf?: readonly PermissionCode[] }[] = [
   { code: 'ORDERS', label: 'Orders and bills', permissions: ['pos.order.view'] },
   { code: 'SHIFTS', label: 'Shift and day close', permissions: ['pos.shift.manage'] },
-  { code: 'MENU', label: 'Menu', permissions: ['menu.view'] },
+  { code: 'MENU', label: 'Menu', permissions: ['menu.view'], anyOf: ['menu.manage', 'menu.price', 'pos.setup'] },
   { code: 'STOCK', label: 'Stock', permissions: ['stock.view'] },
   { code: 'PURCHASES', label: 'Purchases', permissions: ['purchase.view', 'supplier.payment.view'] },
   { code: 'CUSTOMERS', label: 'Customers', permissions: ['customer.view'] },
@@ -63,7 +64,7 @@ export interface ActivityFilters {
   search?: string | undefined;
 }
 
-export type TrailEvent = OrderHistoryEvent | (Omit<OrderHistoryEvent, 'kind'> & { kind: 'BILL_REPRINTED' | 'READY_TAKEN_BACK' });
+export type TrailEvent = OrderHistoryEvent | (Omit<OrderHistoryEvent, 'kind'> & { kind: 'BILL_REPRINTED' | 'READY_BEFORE_TAKE_BACK' | 'READY_TAKEN_BACK' });
 export interface OrderTrail {
   matched_by: 'ORDER' | 'BILL';
   /** The same number is also the bill of another order. */

@@ -57,15 +57,17 @@ export function trailLine(event: TrailEvent, all: readonly TrailEvent[]): TrailL
       const total = rows(d.lines).map(entry => text(entry.line_total));
       return line(event.kind === 'ORDER_CREATED' ? 'Order banaya' : 'Aur items dale', join(items(d.lines), total.length > 0 && total.every(entry => entry !== null) ? formatRs(sumMoney(total)) : null, event.counter_name));
     }
+    // The Ready that was taken back later: only the audit has its time (contract 8).
+    case 'READY_BEFORE_TAKE_BACK':
     case 'TICKET_READY': {
       const sent = sentAt(all, num(d.batch_no));
       return line('Kitchen ne tayyar kiya', [items(d.lines), sent ? minutesText(sent, event.at) : null].filter(Boolean).join(', '), { who: event.department_name ?? event.by_name, whoNote: event.department_name ? event.by_name : null });
     }
     case 'READY_TAKEN_BACK':
-      return line('Tayyar wapas liya', '', { who: event.department_name ?? event.by_name, whoNote: event.department_name ? event.by_name : null, tone: 'warning' });
+      return line('Tayyar wapas liya', items(d.lines), { who: event.department_name ?? event.by_name, whoNote: event.department_name ? event.by_name : null, tone: 'warning' });
     case 'CANCELLED': {
       const what = d.scope === 'ORDER' ? 'Poora order cancel' : `${items(d.lines) || 'Items'} cancel`;
-      return line(what, join(why(d.reason), rs(d.amount) ? `${rs(d.amount)} kam` : null), { tone: 'danger', ...byLeave });
+      return line(what, join(why(d.reason), rs(d.amount) ? `Cancel ki raqam: ${rs(d.amount)}` : null), { tone: 'danger', ...byLeave });
     }
     case 'CANCEL_SEEN':
       return line('Kitchen ne cancel dekha', one(d.line), { who: event.department_name ?? event.by_name, whoNote: event.department_name ? event.by_name : null });

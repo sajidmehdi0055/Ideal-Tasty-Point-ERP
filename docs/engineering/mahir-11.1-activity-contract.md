@@ -14,9 +14,9 @@ The runtime role may INSERT into most audit tables but not SELECT. That stays. I
 
 | Function | Returns |
 |---|---|
-| `activity_log_page(branch, from, to, sections, kinds, important, actor_id, ids, before_at, before_id, limit)` | one page, newest first |
-| `activity_log_counts(branch, from, to, sections, kinds, actor_id)` | per section: total, important |
-| `activity_order_events(branch, order_id)` | bill reprints and taken-back Ready of one order |
+| `activity_log_page(branch, from, to, sections, hidden, kinds, important, actor_id, ids, before_at, before_id, limit)` | one page, newest first |
+| `activity_log_counts(branch, from, to, sections, hidden, kinds, actor_id)` | per section: total, important |
+| `activity_order_events(branch, order_id)` | bill reprints, taken-back Ready and the Ready before it, of one order |
 
 - **Why not SELECT grants or a granted view:** either would give any SQL running as the app's login all branches, all time, every raw `before / after`, and usernames people typed. The functions force one branch, at most 31 days, 1 to 501 rows, at least one section (else SQLSTATE 22023).
 - The functions read the view `activity_log`, which has no grant. The view is the **only** place that decides section, kind, "Khaas kaam" and which rows are repeats. TypeScript never decides these again.
@@ -32,7 +32,7 @@ Actor column is `actor_id` and branch column `branch_id` unless noted. "Setup" =
 | ORDERS "Orders and bills" | `pos_order_audit` ORDER, SETTING | DONE (one per order; in the trail) |
 | | `pos_money_audit` BILL, DISCOUNT, CANCELLATION, REFUND, APPROVAL_REQUEST, ORDER, RIDER*, DELIVERY_AREA, SPARE, PAYMENT_METHOD, EXPENSE_HEAD | APPROVAL_REQUEST APPROVE (the discount / cancel / refund / blacklist row carries the approver); STALE, RIDER_PLAN (technical); CANCELLATION written with a refund; DISCOUNT REMOVE caused by a cancel; DELIVERY_CHARGE that belongs to a correction |
 | SHIFTS "Shift and day close" | `pos_order_audit` DAY; `pos_money_audit` SHIFT | BUSINESS_DAY CLOSE_RIDERS_OUT (same action as DAY_CLOSE) |
-| MENU "Menu" | `menu_audit` | CUSTOMER_GROUP / LEVEL go to CUSTOMERS; rows of an import except IMPORT and PRICES |
+| MENU "Menu" | `menu_audit` | CUSTOMER_GROUP / LEVEL go to CUSTOMERS; rows of an import except IMPORT and PRICES; a BULK_EDIT of prices only (its PRICES row) |
 | STOCK "Stock" | `stock_adjustment` (waiting) and `stock_adjustment_decision` (they have no audit table; actors `created_by`, `decided_by`) | the adjuster's own immediate decision is one row |
 | | `stock_movement_audit` OPENING, and ADJUSTMENT without a document (before 4.6) | all other types: second row of a sale, receipt, transfer, count, batch, wastage, return |
 | | `stock_count_audit` START, SUBMIT, SEND_BACK, FINALISE, CANCEL | ADD_LINES, SAVE, SET_REASONS (steps of one count) |
@@ -56,11 +56,13 @@ Not sources: `menu_price_history`, `item_cost_history`, `pos_delivery_charge_cha
 | Order cancellation | `pos_money_audit` CANCELLATION: CANCEL (without a refund; else the refund is the row) |
 | Refund | `pos_money_audit` REFUND: REFUND |
 | Discount given | `pos_money_audit` DISCOUNT: APPLY |
-| Price change | `menu_audit` PRICES: PRICE_CHANGE (base, add-on, deal, price group, bulk, import, undo); `supplier_price_audit`: PRICE_CHANGE |
+| Price change | `menu_audit` PRICES: PRICE_CHANGE (base, add-on, deal, price group, bulk, import, undo); `menu_audit` ITEM: DEAL_PRICE (below); `supplier_price_audit`: PRICE_CHANGE |
 | Stock adjustment | `stock_adjustment_decision`: APPROVED; `stock_movement_audit`: ADJUSTMENT without a document; `stock_count_audit`: FINALISE when it moved stock |
 | Permission / role | `identity_audit`: PERMISSIONS_CHANGED; USER_UPDATED when `after` has `role` or `custom_role_id` |
 | Wrong or locked login | `identity_audit`: LOGIN_FAILED, ACCOUNT_LOCKED |
 | Day close | `pos_order_audit` DAY: DAY_CLOSE |
+
+**DEAL_PRICE:** saving a deal's parts writes no PRICES row, but its ITEM UPDATE row holds every part and choice before and after. When a choice that stood before and still stands has another `extra_price`, the view gives the row the action DEAL_PRICE: one row, important, "Drink: Pepsi · Extra: Rs 0 → Rs 75". Nothing more is written. A choice that is added, removed or switched on again is an ordinary row, because no choice on offer changed its price.
 
 DEFAULT (Master may change): not in it are rider write-off, credit approval, supplier payment approval, delivery charge change, blacklist, reopening an accounts month, purchase order cancel. Adding one is one line in the view.
 
@@ -69,7 +71,7 @@ DEFAULT (Master may change): not in it are rider write-off, credit approval, sup
 ## 5. What may leave the server
 
 1. The database never returns `username_attempted`, session ids or any `identity_audit.details` key that is not named in the view. `activity_hide()` replaces phones, email, birth date, NTN, addresses, bank account number, payment reference, file path / hash and request keys at the top level of `before / after` with `"(hidden)"`.
-2. The API sends **only** fields of a field map: `activity/domain/field-map.ts`, keyed by `entity_type` + `action`, each entry `{ key, label, kind }`, kind = `rs | qty | text | yes_no | date_time | name(<entity>) | hidden`. A key not in the map is dropped. An action not in the map gives a general sentence and no fields. Nested lists (order lines, payment parts, PO lines, price arrays) are read through their own small maps, at most 20 lines, then "aur N". Raw jsonb, `lines[].reference` and `parts[].reference` are never sent.
+2. The API sends **only** fields of a field map: `activity/domain/field-map.ts`, keyed by `entity_type` + `action`, each entry `{ key, label, kind }`, kind = `rs | qty | text | yes_no | date_time | name(<entity>) | hidden`. A key not in the map is dropped. An action not in the map gives a general sentence and no fields. Nested lists (order lines, payment parts, PO lines, price arrays) are read through their own small maps, at most 20 fields, then "aur N". N counts what is left out of the list: lines, not fields. A stock adjustment line has two fields (stock, reason), so 25 items show 10 and "aur 15"; a count with 25 differences shows 20 and "aur 5". Names inside one text: ten, then "aur N". Raw jsonb, `lines[].reference` and `parts[].reference` are never sent.
 3. `hidden` sends "Badla gaya" without a value: phone, address, email, account number, supplier contact; also `default_price` of an item and every cost of a recipe, batch or wastage. So the Stock section has no cost figure and needs no cost permission.
 4. A stock count shows number, place, type and number of lines; the differences only on FINALISE (blind count, ADR-0019).
 5. Customer name is shown; phone never, not even the last digits.
@@ -86,12 +88,35 @@ Rule: `activity.view` opens the screen; each section also needs the person's own
 |---|---|
 | ORDERS | `pos.order.view` |
 | SHIFTS | `pos.shift.manage` |
-| MENU | `menu.view` |
+| MENU | `menu.view`, and one of `menu.manage`, `menu.price`, `pos.setup` (nothing of the section is open without) |
 | STOCK | `stock.view` |
 | PURCHASES | `purchase.view` and `supplier.payment.view` |
 | CUSTOMERS | `customer.view` |
 | ACCOUNTING | `accounts.ledger.view` |
 | USERS | `users.manage` (Owner only, so nobody else ever sees logins) |
+
+**Inside a section** a person sees only what the module's own screen shows him (the guards of its GET routes). The list is `backend/src/activity/domain/access.ts`; the service turns the missing codes into `hidden` (`SECTION:ENTITY` or `SECTION:ENTITY:ACTION`), and both functions leave those rows out, so list, counts, "Khaas kaam", search and CSV always agree. One missing code never hides more than it guards.
+
+| Section | Rows | Also need |
+|---|---|---|
+| ORDERS | riders, slips, receipts, write-offs, debt; "delivered" (names the rider) | `pos.rider.view` |
+| | approval requests (amount and reason) | the approve codes of all kinds: `pos.discount.approve`, `pos.cancel.approve`, `pos.refund.approve`, `customer.credit.manage` |
+| | POS settings / expense heads | `pos.setup` / `pos.bill.setup` |
+| SHIFTS | day start and close | `pos.day.manage` or `pos.report.view` |
+| MENU | items, sizes, categories, add-ons, variants, departments, price groups, bulk edit, import | `menu.manage` or `menu.price` (as "Menu changes") |
+| | price changes, also DEAL_PRICE | `menu.price` |
+| | counters, halls, tables, waiters, ready notes | `pos.setup` |
+| STOCK | adjustments and their reasons | `stock.adjust` or `stock.adjust.request` |
+| | counts, daily list, count reasons / FINALISE (differences; blind count) | `count.view` / `count.finalise` |
+| | transfers, kitchen demands, wastage, production | `transfer.view`, `requisition.view`, `wastage.view`, `production.batch.view` |
+| | recipes and recipe groups | `recipe.view` |
+| | items and categories, units, brands, packs, places | `item.view`, `uom.view`, `brand.view`, `pack_variant.view`, `location.view` |
+| | stock setting | `production.batch.view` or `item.edit` |
+| PURCHASES | orders and repeating orders, receipts and returns, demands, suppliers | `po.view`, `receipt.view`, `purchase.demand.view`, `supplier.view` |
+| | agreed rates / a supplier's old balance | `supplier.price.view` / `supplier.balance.view` |
+| CUSTOMERS | bookings, complaints, credit requests, levels | `booking.view`, `complaint.view`, `pos.credit.approve`, `pos.setup` |
+
+"Kis ne" is only the names of the branch and needs no more. The order trail keeps the hiding rules of the order's history. A new entity needs an entry in `access.ts` (unit test).
 
 Roles KITCHEN and STATION: always 403 (their own screens are limited to one kitchen, this one is not). No section left: 403.
 
@@ -124,13 +149,14 @@ All GET, `Cache-Control: no-store`, strict zod query (unknown key 400), branch f
 `GET /api/activity/order-trail?number=1042` (digits, 1 to 15). Needs `activity.view` **and** `pos.order.view`.
 
 - Order numbers are unique per branch and never restart (`pos_order_number_unique`); bill numbers likewise (`pos_bill_number_unique`). They are two series, so 1042 may be one order and another order's bill. The order wins; `bill_match: { order_number }` then offers "Bill #1042 order #1038 ka hai". Neither: 404 `POS_ORDER_NOT_FOUND`. Tokens restart daily and are not searched. A lookup is needed because `GET /api/pos/orders` accepts only 31 days.
-- Answer: `{ matched_by: ORDER|BILL, bill_match?, order: { id, order_number, token_no, order_type, table_name, total, payment_state }, events, server_time }`. `order` from the existing order read; `events` = the existing history (`OrderService.orderHistory`, same hiding rules, not copied) plus two kinds from `activity_order_events`: `BILL_REPRINTED` (copy number) and `READY_TAKEN_BACK` (department), sorted by time.
+- Answer: `{ matched_by: ORDER|BILL, bill_match?, order: { id, order_number, token_no, order_type, table_name, total, payment_state }, events, server_time }`. `order` from the existing order read; `events` = the existing history (`OrderService.orderHistory`, same hiding rules, not copied) plus three kinds from `activity_order_events`: `BILL_REPRINTED` (copy number), `READY_TAKEN_BACK` and `READY_BEFORE_TAKE_BACK` (department, batch, lines), sorted by time.
+- **Ready taken back:** the history has only the Ready that stands now. Every tap is recorded in `kds_ticket_audit`, so a Ready of which a line was taken back later is shown with its own time, before "Tayyar wapas liya". The Ready that stands comes from the history alone, so none is shown twice.
 
 | Drawn | Status |
 |---|---|
 | Order made, kitchen ready (who, department, minutes since the batch), cancel with approver and reason, unpaid bill print, payment with parts | in the history already |
 | "Bill dobara print kiya", with time and person | was only a count; now from `activity_order_events` |
-| Cancel "Rs 1,800 se Rs 1,150" | only the cancelled amount is recorded: show "Rs 650 kam" |
+| Cancel "Rs 1,800 se Rs 1,150" | only the value of the cancelled items is recorded: "Cancel ki raqam: Rs 650". Never "Bill: … kam": with a discount or tax the bill goes down by another amount. A refund that also cancelled names the items ("1 × Mango") |
 | First print of a **paid** bill; the counter of a print | not recorded: not shown |
 | Shuru se aakhir tak | last event minus first event |
 

@@ -114,11 +114,18 @@ export interface ValueField extends FieldBase {
 /** A nested list with its own small map; `by` pairs the lines before and after (unchanged ones are left out). */
 export interface ListField {
   list: string; kind: ChangeKind; keep?: (line: Json) => boolean; by?: (line: Json) => string | null;
-  label: (line: Json, x: RowView) => string; value: (line: Json, x: RowView) => string | null; from?: (line: Json, x: RowView) => string | null;
+  label: (line: Json, x: RowView) => string; value: (line: Json, x: RowView) => string | null;
+  /** What tells whether a line changed, when `value` is a shortened text. */
+  whole?: (line: Json) => string; from?: (line: Json, x: RowView) => string | null;
 }
-/** A value worked out from what is recorded (contract 9: the day's cash, a login that is locked). */
+/**
+ * A list of which one line may give several fields (an adjustment: the stock and the reason). It is never cut here: as
+ * many whole lines are shown as fit in LIST_MAX fields, and "aur N" counts the lines that are left, not their fields.
+ */
+export interface EachField { each: (x: RowView) => Json[]; show: (line: Json, x: RowView) => Change[] }
+/** A value worked out from what is recorded (contract 9: the day's cash, a login that is locked). Never cut in a map: changesOf counts what is left. */
 export interface DerivedField { derive: (x: RowView) => Change[] }
-export type Field = ValueField | ListField | DerivedField;
+export type Field = ValueField | ListField | EachField | DerivedField;
 
 export interface ActionEntry {
   /** The sentence without the name of the person. */
@@ -197,7 +204,7 @@ function listChanges(field: ListField, x: RowView): { shown: Change[]; more: num
     ...after.map(line => ({ line, was: field.by ? old.get(field.by(line)) ?? null : null, gone: false })),
     ...before.filter(line => !now.has(field.by!(line))).map(line => ({ line, was: line, gone: true })),
   ];
-  const changed = pairs.filter(({ line, was, gone }) => !was || gone || field.value(line, x) !== field.value(was, x));
+  const changed = pairs.filter(({ line, was, gone }) => !was || gone || (field.whole ? field.whole(line) !== field.whole(was) : field.value(line, x) !== field.value(was, x)));
   return {
     shown: changed.slice(0, LIST_MAX).map(({ line, was, gone }) => ({
       label: field.label(line, x), kind: field.kind, before: field.from ? field.from(line, x) : was ? field.value(was, x) : null,
@@ -208,6 +215,23 @@ function listChanges(field: ListField, x: RowView): { shown: Change[]; more: num
 }
 const EMPTY_LINE = 'Nikal diya';
 
+function eachChanges(field: EachField, x: RowView): { shown: Change[]; more: number } {
+  const lines = field.each(x);
+  const shown: Change[] = [];
+  let taken = 0;
+  for (const line of lines) {
+    // Only the lines that are shown are named (a count can have hundreds).
+    if (shown.length >= LIST_MAX) break;
+    const changes = field.show(line, x);
+    if (shown.length + changes.length > LIST_MAX) break;
+    shown.push(...changes);
+    taken += 1;
+  }
+  return { shown, more: lines.length - taken };
+}
+/** Names in one text: the first ten, then "aur N". */
+export const joinNames = (names: readonly string[]) => (names.length > 10 ? `${names.slice(0, 10).join(', ')}, aur ${names.length - 10}` : names.join(', '));
+
 /** Every field of the map that has something to show; a key that is not in the map never comes here (contract 5.2). */
 export function changesOf(x: RowView, entry: ActionEntry): { changes: Change[]; more_changes: number } {
   const changes: Change[] = [];
@@ -217,8 +241,8 @@ export function changesOf(x: RowView, entry: ActionEntry): { changes: Change[]; 
       const derived = field.derive(x);
       changes.push(...derived.slice(0, LIST_MAX));
       more += Math.max(0, derived.length - LIST_MAX);
-    } else if ('list' in field) {
-      const list = listChanges(field, x);
+    } else if ('list' in field || 'each' in field) {
+      const list = 'list' in field ? listChanges(field, x) : eachChanges(field, x);
       changes.push(...list.shown);
       more += list.more;
     } else {

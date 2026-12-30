@@ -1,5 +1,5 @@
 import type { Json } from './activity-types.js';
-import { changed, created, NAME_MISSING, qty, qtyText, rowsOf, rs, rsText, scalar, txt, yesNo, named, type ActionEntry, type Field, type ListField, type RowView } from './row-view.js';
+import { changed, created, joinNames, NAME_MISSING, qty, qtyText, rowsOf, rs, rsText, scalar, txt, yesNo, named, type ActionEntry, type Field, type ListField, type RowView } from './row-view.js';
 import { ORDER_TYPE_WORDS } from './words.js';
 
 /** Mahir 11.1: the section Menu (menu_audit; the prices, bulk and link rows hold a list, not one record). */
@@ -44,10 +44,22 @@ const idNames = (key: string, label: string, entity: string): Field => ({
 const timing: Field = {
   derive: x => (JSON.stringify(x.before('timing') ?? null) === JSON.stringify(x.after('timing') ?? null) ? [] : [{ label: 'Waqt', kind: 'text', before: null, after: 'Badla gaya' }]),
 };
-const optionNames = (part: Json) => rowsOf(part.options).map(option => [scalar(option.item_name), scalar(option.size_name)].filter(Boolean).join(' ')).join(', ');
+const optionName = (option: Json) => [scalar(option.item_name), scalar(option.size_name)].filter(Boolean).join(' ');
+const optionNames = (part: Json) => rowsOf(part.options).map(optionName);
 const dealParts: ListField = {
   list: 'deal_parts', kind: 'text', by: part => scalar(part.id), label: part => scalar(part.label) ?? 'Hissa',
-  value: part => `${qtyText(part.quantity) ?? '?'} × ${optionNames(part)}`.slice(0, 300),
+  value: part => `${qtyText(part.quantity) ?? '?'} × ${joinNames(optionNames(part))}`,
+  whole: part => JSON.stringify([part.quantity, optionNames(part)]),
+};
+/** The choices that stood before and stand after, with another extra price: the same rule as the view's DEAL_PRICE. */
+const extraPrices: Field = {
+  derive: x => {
+    const optionsOf = (value: unknown) => rowsOf(value).flatMap(part => rowsOf(part.options).map(option => ({ part, option })));
+    const old = new Map(optionsOf(x.before('deal_parts')).map(({ option }) => [option.id, rsText(option.extra_price)]));
+    return optionsOf(x.after('deal_parts')).filter(({ option }) => old.has(option.id) && old.get(option.id) !== rsText(option.extra_price)).map(({ part, option }) => ({
+      label: `${scalar(part.label) ?? 'Hissa'}: ${optionName(option)} · Extra`, kind: 'rs' as const, before: old.get(option.id) ?? null, after: rsText(option.extra_price),
+    }));
+  },
 };
 const orderTypes: Field = {
   derive: x => {
@@ -74,9 +86,10 @@ function cellValue(x: RowView, cell: Json): string | null {
   return typeof value === 'boolean' ? (value ? 'Haan' : 'Nahi') : scalar(value);
 }
 const cellKey = (cell: Json) => `${String(cell.target)}:${String(cell.id)}:${String(cell.field)}`;
+const notPrice = (cell: Json) => cell.field !== 'price';
 const bulkCells: ListField = {
   // A changed price is its own row (PRICES), written by the same save.
-  list: 'cells', kind: 'text', keep: cell => cell.field !== 'price' && typeof cell.field === 'string' && cell.field in CELL_LABELS, by: cellKey,
+  list: 'cells', kind: 'text', keep: cell => notPrice(cell) && typeof cell.field === 'string' && cell.field in CELL_LABELS, by: cellKey,
   label: (cell, x) => `${x.name(cell.target === 'SIZE' ? 'size' : 'menu_item', cell.id)} · ${CELL_LABELS[String(cell.field)]}`, value: (cell, x) => cellValue(x, cell),
 };
 const table: Field[] = [txt('name', 'Naam'), txt('hall_name', 'Hall'), qty('seats', 'Kursiyan'), ...tail];
@@ -100,7 +113,7 @@ export const MENU_ENTRIES: Readonly<Record<string, ActionEntry>> = {
     text: () => 'ne menu ki file import ki', where: x => x.text('file_name'),
     fields: [qty('sizes', 'Kitne size'), qty('prices', 'Kitni qeemat')],
   },
-  'BULK_EDIT UPDATE': { text: x => `ne menu mein ${rowsOf(x.after('cells')).length} cheezein ek saath badli`, fields: [bulkCells] },
+  'BULK_EDIT UPDATE': { text: x => `ne menu mein ${rowsOf(x.after('cells')).filter(notPrice).length} cheezein ek saath badli`, fields: [bulkCells] },
   'SIZE_LINK UPDATE': {
     text: x => `ne ${rowsOf(x.row.after_data).length} size variant se jore`,
     fields: [{ derive: x => rowsOf(x.row.after_data).map(link => ({ label: x.name('size', link.size_id)!, kind: 'name' as const, before: null, after: x.name('variant', link.variant_id) })) }],
@@ -120,6 +133,8 @@ export const MENU_ENTRIES: Readonly<Record<string, ActionEntry>> = {
       yesNo('available', 'Mil raha hai'), idNames('addon_group_ids', 'Add-on groups', 'addon_group'), dealParts, ...tail,
     ],
   },
+  // The view gives this action to a save of the parts that changed the extra price of a choice.
+  'ITEM DEAL_PRICE': { text: x => `ne deal ${x.self('menu_item')} ke extra ki qeemat badli`, fields: [extraPrices, dealParts] },
   'SIZE CREATE': { text: x => `ne naya size ${x.self('size')} banaya`, fields: [rs('price', 'Qeemat'), ...active] },
   'SIZE UPDATE': { text: x => `ne size ${x.self('size')} badla`, fields: [...base, named('variant_id', 'Variant', 'variant'), ...tail] },
   'CATEGORY CREATE': created('category', [...active], 'nayi'),

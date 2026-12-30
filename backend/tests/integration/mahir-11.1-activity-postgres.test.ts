@@ -183,7 +183,7 @@ describe('Khaas kaam from real actions (contract 4, acceptance 2)', () => {
     const find = (part: string) => rows.find(row => (row.text as string).includes(part));
     const cancel = find('cancel kiya')!;
     expect(cancel).toMatchObject({ section: 'ORDERS', kind: 'CANCEL', who: { name: 'Manager Person', role: 'MANAGER' }, where: 'Cashier Person ne manga', order_number: String(numbers.order) });
-    expect(changes(cancel)!.slice(1)).toEqual([['Wajah', null, 'Customer ne mana kiya'], ['Bill', null, 'Rs 850 kam']]);
+    expect(changes(cancel)!.slice(1)).toEqual([['Wajah', null, 'Customer ne mana kiya'], ['Cancel ki raqam', null, 'Rs 850']]);
     expect(changes(find('ki qeemat badli'))).toEqual([['Qeemat', 'Rs 850', 'Rs 900']]);
     expect(changes(find('supplier rate badla'))![0]).toEqual(['Rate', 'Rs 100', 'Rs 110']);
     expect(find('ka stock adjust kiya')).toMatchObject({ kind: 'CHANGE', where: 'Main store' });
@@ -347,13 +347,13 @@ describe('what leaves the server (contract 5, acceptance 4)', () => {
       }
       expect(await denied('UPDATE pos_money_audit SET action = action')).toBe('42501');
       for (const fn of [`activity_hide('{}'::jsonb)`, `activity_check_range('b', now() - interval '1 day', now(), ARRAY['MENU'])`]) expect(await denied(`SELECT ${fn}`)).toBe('42501');
-      const count = async () => (await client.query(`SELECT count(*)::int AS n FROM activity_log_page('branch-main', now() - interval '1 day', now(), ARRAY['MENU'], NULL, false, NULL, NULL, NULL, NULL, 501)`)).rows[0].n as number;
+      const count = async () => (await client.query(`SELECT count(*)::int AS n FROM activity_log_page('branch-main', now() - interval '1 day', now(), ARRAY['MENU'], NULL, NULL, false, NULL, NULL, NULL, NULL, 501)`)).rows[0].n as number;
       const before = await count();
       expect(before).toBeGreaterThan(0);
       await client.query('CREATE TEMP TABLE activity_log (source text) ON COMMIT DROP');
       await client.query('CREATE TEMP TABLE app_user (id uuid, branch_id text) ON COMMIT DROP');
       expect(await count()).toBe(before);
-      expect(await denied(`SELECT * FROM activity_log_page('branch-main', now() - interval '40 days', now(), ARRAY['MENU'], NULL, false, NULL, NULL, NULL, NULL, 10)`)).toBe('22023');
+      expect(await denied(`SELECT * FROM activity_log_page('branch-main', now() - interval '40 days', now(), ARRAY['MENU'], NULL, NULL, false, NULL, NULL, NULL, NULL, 10)`)).toBe('22023');
     } finally {
       await client.query('ROLLBACK');
       client.release();
@@ -377,9 +377,9 @@ describe('Order trail (contract 8, acceptance 8)', () => {
     expect(answer.events.find((e: Json) => e.kind === 'READY_TAKEN_BACK')).toMatchObject({ by_name: 'Screen Person', department_name: expect.stringMatching(/^Pizza/) });
     const paid = answer.events.find((e: Json) => e.kind === 'PAID');
     expect(answer.order.total).toBe(paid.details.total);
-    // The history the POS shows is unchanged and is the same, but for the two kinds.
+    // The history the POS shows is unchanged and is the same, but for the three kinds.
     const history = await get(`/api/pos/orders/${ids.order}/history`);
-    expect(answer.events.filter((e: Json) => !['BILL_REPRINTED', 'READY_TAKEN_BACK'].includes(e.kind))).toEqual(history.events);
+    expect(answer.events.filter((e: Json) => !['BILL_REPRINTED', 'READY_BEFORE_TAKE_BACK', 'READY_TAKEN_BACK'].includes(e.kind))).toEqual(history.events);
   });
 
   it('the order number wins over another order\'s bill number, which is offered; a bill number alone finds its order; unknown is 404', async () => {
@@ -411,6 +411,163 @@ describe('Order trail (contract 8, acceptance 8)', () => {
     expect(texts(await log(`section=ORDERS&search=${order.order_number}`))).toEqual(expect.arrayContaining([
       `ne order #${order.order_number} ka delivery charge badla`, `ne rider Imran Rider ko order #${order.order_number} diya`,
     ]));
+  });
+});
+
+describe('after the first review: true words, whole numbers, own rights (contract 4, 5, 6, 8)', () => {
+  const newRows = async (work: () => Promise<unknown>, query = 'section=all') => {
+    const seen = new Set((await log(query)).map(row => row.id));
+    await work();
+    return (await log(query)).filter(row => !seen.has(row.id));
+  };
+
+  it('a cancel with an order discount: the cancelled amount, never called the change of the bill', async () => {
+    const order = await f.send('Cashier', f.dineIn([ITEM(m.burger, 2, '1800.00'), ITEM(m.pepsi.size, 1, '100.00')], '1900.00'));
+    await post('Manager', `/api/pos/orders/${order.id}/discounts`, { line_id: null, kind: 'PERCENT', value: '10', reason: 'Dost', expected_amount: '190' });
+    const before = Number((await get(`/api/pos/orders/${order.id}`)).grand_total);
+    const [row] = await newRows(() => post('Manager', `/api/pos/orders/${order.id}/cancellations`,
+      { scope: 'LINES', lines: [{ line_id: order.lines.find((l: Json) => l.menu_item_size_id === m.burger).id, quantity: 1 }], reason: 'Nahi chahiye', expected_amount: '900' }), 'section=ORDERS&kind=CANCEL');
+    expect(before - Number((await get(`/api/pos/orders/${order.id}`)).grand_total)).toBe(810);
+    expect(changes(row)!.at(-1)).toEqual(['Cancel ki raqam', null, 'Rs 900']);
+    expect(JSON.stringify(row)).not.toContain('Bill');
+    const due = (await get(`/api/pos/orders/${order.id}`)).grand_total as string;
+    expect((await f.payLater('Cashier', order.id, f.payment(due, [f.cash(due)]))).statusCode).toBe(201);
+  });
+
+  it('a refund with a cancel names the cancelled items', async () => {
+    const [refund] = (await log('section=important')).filter(row => row.text === `ne order #${numbers.refunded} ke Rs 300 wapas kiye`);
+    expect(changes(refund)).toContainEqual(['Cancel', null, expect.stringMatching(/^1 × Mango/)]);
+  });
+
+  it('the extra price of a deal choice: one row in Khaas kaam with old and new; without a new price it is an ordinary row', async () => {
+    const parts = (extra: string, label = 'Drink') => ({ parts: [
+      { id: m.deal.pizzaPart, label: 'Pizza', quantity: 1, kind: 'FIXED', options: [{ size_id: m.pizza.medium, extra_price: '0' }] },
+      { id: m.deal.drinkPart, label, quantity: 2, kind: 'CHOICE', options: [{ size_id: m.pepsi.size, extra_price: extra }, { size_id: m.sevenUp.size, extra_price: '0' }] }] });
+    const save = (body: Json) => () => h.ok('Owner', 'PUT', `/api/pos/menu/items/${m.deal.id}/deal-parts`, body, 200);
+    const priced = await newRows(save(parts('75')));
+    expect(priced).toHaveLength(1);
+    expect(priced[0]).toMatchObject({ section: 'MENU', kind: 'CHANGE', important: true, text: expect.stringMatching(/^ne deal .* ke extra ki qeemat badli$/) });
+    expect(changes(priced[0])).toEqual([[expect.stringMatching(/^Drink: Pepsi.* · Extra$/), 'Rs 0', 'Rs 75']]);
+    expect((await log('section=important')).filter(row => row.id === priced[0]!.id)).toHaveLength(1);
+    const renamed = await newRows(save(parts('75', 'Cold drink')));
+    expect(renamed).toHaveLength(1);
+    expect(renamed[0]).toMatchObject({ important: false, text: expect.stringMatching(/ke hisse badle$/) });
+    // The same amount written differently is no new price.
+    const same = await newRows(save(parts('75.00', 'Drink')));
+    expect(same.filter(row => row.important)).toEqual([]);
+  });
+
+  it('a bulk edit of prices only is one row; with another field the second row has only that field', async () => {
+    const cell = (field: string, value: unknown, expected: unknown, target = 'SIZE', id = m.mango.size) => ({ target, id, field, value, expected });
+    const bulk = (cells: Json[]) => () => h.ok('Manager', 'POST', '/api/pos/menu/bulk', { cells }, 200);
+    const priced = await newRows(bulk([cell('price', '333', '300.00')]));
+    expect(priced.map(row => [row.important, row.changes.length])).toEqual([[true, 1]]);
+    const mango = (await h.admin.query('SELECT i.id, i.name FROM menu_item i JOIN menu_item_size s ON s.menu_item_id = i.id WHERE s.id = $1', [m.mango.size])).rows[0] as { id: string; name: string };
+    const both = await newRows(bulk([cell('price', '300', '333.00'), cell('name', `${mango.name} x`, mango.name, 'ITEM', mango.id)]));
+    expect(both.map(row => row.important).sort()).toEqual([false, true]);
+    expect(both.find(row => !row.important)).toMatchObject({ text: 'ne menu mein 1 cheezein ek saath badli', changes: [{ before: mango.name, after: `${mango.name} x` }], more_changes: 0 });
+  });
+
+  it('25 lines: an adjustment shows 10 items and says 15 more, a count 20 differences and 5 more, also in the CSV', async () => {
+    const store = (await post('Owner', '/api/inventory/locations', { name: uniq('Bara store'), location_type: 'STORE' })).id as string;
+    const items: string[] = [];
+    for (let i = 0; i < 25; i += 1) {
+      const item = await post('Owner', '/api/inventory/items', { item_name: uniq(`Cheez ${i}`), primary_item_type: 'RAW_MATERIAL', base_uom: 'KG', brand: 'Generic / No Brand' });
+      items.push(item.id);
+      await post('Owner', '/api/inventory/stock/opening', { item_id: item.id, location_id: store, quantity: '10' });
+    }
+    const reason = (await get('/api/inventory/stock-adjustments/reasons') as Json[]).find(r => r.name === 'Ginti mein kam nikla')!.id;
+    const [adjusted] = await newRows(() => post('Manager', '/api/inventory/stock-adjustments', { location_id: store, lines: items.map(id => ({ item_id: id, direction: 'DOWN', quantity: '1', reason_id: reason })) }));
+    expect(adjusted).toMatchObject({ text: 'ne 25 items ka stock adjust kiya', more_changes: 15 });
+    expect(adjusted!.changes).toHaveLength(20);
+    const count = await post('Keeper', '/api/inventory/counts', { location_id: store, count_type: 'SURPRISE', item_ids: items });
+    await h.ok('Keeper', 'PUT', `/api/inventory/counts/${count.id}/entries`, { entries: count.lines.map((l: Json) => ({ line_id: l.id, counted_quantity: '5' })) }, 200);
+    await h.ok('Keeper', 'POST', `/api/inventory/counts/${count.id}/submit`, {}, 200);
+    const why = (await get('/api/inventory/counts/reasons') as Json[]).find(r => r.name === 'Ginti ki ghalti')!.id;
+    const [posted] = await newRows(() => h.ok('Manager', 'POST', `/api/inventory/counts/${count.id}/finalise`, { round: 1, reasons: count.lines.map((l: Json) => ({ line_id: l.id, reason_id: why })) }, 200));
+    expect(posted!.changes.filter((c: Json) => c.after === '4 KG kam')).toHaveLength(20);
+    expect(posted!.more_changes).toBe(5);
+    const file = await csv('section=STOCK');
+    expect(file.split('\r\n').find(line => line.includes('ne 25 items ka stock adjust kiya'))).toMatch(/aur 15/);
+    expect(file.split('\r\n').find(line => line.includes(posted!.text))).toMatch(/aur 5/);
+  });
+
+  it('the trail shows the Ready that was taken back, with its time, then the take-back, then the Ready that stands', async () => {
+    const answer = await get(`/api/activity/order-trail?number=${numbers.order}`);
+    const kitchen = answer.events.filter((e: Json) => ['READY_BEFORE_TAKE_BACK', 'READY_TAKEN_BACK', 'TICKET_READY'].includes(e.kind)) as Json[];
+    expect(kitchen.map(e => e.kind)).toEqual(['READY_BEFORE_TAKE_BACK', 'READY_TAKEN_BACK', 'TICKET_READY']);
+    expect(kitchen[0]).toMatchObject({ by_name: 'Screen Person', department_name: expect.stringMatching(/^Pizza/), details: { batch_no: 1, lines: [{ item_name: expect.stringMatching(/^Burger/) }] } });
+    expect(kitchen[1]!.details.lines).toEqual(kitchen[0]!.details.lines);
+    const recorded = (await h.admin.query(`SELECT to_char(occurred_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at FROM kds_ticket_audit WHERE order_id = $1 AND action = 'READY' ORDER BY occurred_at LIMIT 1`, [ids.order])).rows[0].at;
+    expect(kitchen[0]!.at).toBe(recorded);
+  });
+
+  it('every view code blocked: the rows it guards are nowhere (list, counts, search, CSV), all others stay', async () => {
+    // One real action of each kind that the first actions did not do.
+    const tomorrow = new Date(Date.now() + 29 * 3_600_000).toISOString().slice(0, 10);
+    await post('Manager', '/api/pos/complaints', { order_id: ids.order, category: 'FOOD_QUALITY', priority: 'HIGH', received_via: 'PHONE', subject: 'Thanda tha' });
+    await post('Manager', '/api/pos/bookings', { date: tomorrow, time: '20:00', stay_minutes: 60, guests: 4, guest_name: 'Bilal', guest_phone: '0300 9998887', kind: 'REGULAR', table_ids: [] });
+    await post('Manager', '/api/pos/riders', { name: 'Kashif Rider', phone: '0300 1112224' });
+    await post('Owner', `/api/inventory/supplier-balances/${ids.supplier}/opening`, { side: 'WE_OWE', amount: '1000', as_of_date: today, expected_version: 0 });
+    await post('Owner', '/api/inventory/recipe-groups', { name: uniq('Gravy') });
+    const place = async (location_type: string) => (await post('Owner', '/api/inventory/locations', { name: uniq(location_type), location_type })).id as string;
+    const [a, b, kitchen] = [await place('STORE'), await place('STORE'), await place('KITCHEN')];
+    await post('Owner', '/api/inventory/stock/opening', { item_id: ids.item, location_id: a, quantity: '9' });
+    await post('Manager', '/api/inventory/transfers', { from_location_id: a, to_location_id: b, lines: [{ item_id: ids.item, quantity: '1' }] });
+    await post('Owner', '/api/inventory/requisitions', { kitchen_location_id: kitchen, lines: [{ item_id: ids.item, quantity: '1' }] });
+    await post('Manager', '/api/inventory/wastage', { kind: 'RAW', location_id: a, item_id: ids.item, quantity: '1', reason: 'SPOILED', note: 'Kharab' });
+    const all = await log();
+    // code -> the rows that must go with it.
+    const GUARDED: [string, (row: Json) => boolean][] = [
+      ['count.view', row => /ginti/.test(row.text)],
+      ['count.finalise', row => /^ne ginti .* final ki$/.test(row.text)],
+      ['supplier.price.view', row => /supplier rate/.test(row.text)],
+      ['po.view', row => /purchase order/.test(row.text)],
+      ['receipt.view', row => /receive ki$/.test(row.text) && row.section === 'PURCHASES'],
+      ['supplier.payment.view', row => row.section === 'PURCHASES'],
+      ['purchase.view', row => row.section === 'PURCHASES'],
+      ['menu.price', row => /ki qeemat badli$/.test(row.text)],
+      ['pos.rider.view', row => /rider/.test(row.text) && row.section === 'ORDERS'],
+      ['pos.refund.approve', row => /ijazat mangi|darkhwast/.test(row.text) && row.section === 'ORDERS'],
+      ['complaint.view', row => /shikayat/.test(row.text)],
+      ['booking.view', row => /booking/.test(row.text)],
+      ['supplier.balance.view', row => /purana hisaab/.test(row.text)],
+      ['recipe.view', row => /recipe/.test(row.text)],
+      ['transfer.view', row => /transfer/.test(row.text)],
+      ['requisition.view', row => /kitchen demand/.test(row.text)],
+      ['wastage.view', row => /wastage/.test(row.text)],
+      ['brand.view', row => /brand/.test(row.text)],
+      ['stock.view', row => row.section === 'STOCK'],
+      ['customer.view', row => row.section === 'CUSTOMERS' || (/ijazat mangi|darkhwast/.test(row.text) && row.section === 'ORDERS')],
+      ['pos.shift.manage', row => row.section === 'SHIFTS'],
+      ['menu.view', row => row.section === 'MENU'],
+      ['pos.order.view', row => row.section === 'ORDERS'],
+    ];
+    await h.addUser('Full', 'MANAGER', { overrides: [['activity.view', 'GRANT']] });
+    const full = await log('section=all', 'Full');
+    for (const [index, [code, gone]] of GUARDED.entries()) {
+      const who = `Blocked${index}`;
+      await h.addUser(who, 'MANAGER', { overrides: [['activity.view', 'GRANT'], [code, 'DENY']] });
+      const rows = await log('section=all', who);
+      expect([code, full.filter(gone).length]).not.toEqual([code, 0]);
+      expect([code, rows.filter(gone).map(row => row.text)]).toEqual([code, []]);
+      const counts = await get('/api/activity/counts', who);
+      expect([code, counts.all, counts.important]).toEqual([code, rows.length, rows.filter(row => row.important).length]);
+      for (const { section, count } of counts.sections as Json[]) expect([code, section, count]).toEqual([code, section, rows.filter(row => row.section === section).length]);
+      const lost = full.find(gone)!;
+      expect([code, (await csv('section=all', who)).includes(`,${lost.text},`)]).toEqual([code, false]);
+    }
+    // Only what the code guards is gone, not the section around it.
+    const texts4 = (await log('section=STOCK', 'Blocked1')).map(row => row.text);
+    expect(texts4).toEqual(full.filter(row => row.section === 'STOCK' && !/final ki$/.test(row.text)).map(row => row.text));
+    expect(await log(`section=PURCHASES&search=${ids.po}`, 'Blocked3')).toHaveLength(1);
+    expect(all.length).toBeGreaterThan(full.length);
+  });
+
+  it('a menu viewer without a right on menu changes has no Menu section', async () => {
+    await h.addUser('Viewer', 'CASHIER', { overrides: [['activity.view', 'GRANT']] });
+    expect((await get('/api/activity/counts', 'Viewer')).sections.map((x: Json) => x.section)).not.toContain('MENU');
+    expect((await h.call('Viewer', 'GET', '/api/activity?section=MENU')).statusCode).toBe(403);
   });
 });
 
@@ -538,7 +695,8 @@ describe('the sources and the field map (contract 3, acceptance 5)', () => {
     for (const [entity, actions] of await cases('pos_money_audit')) {
       add(entity, actions, ['STALE', 'RIDER_PLAN', 'CLOSE_RIDERS_OUT', ...(entity === 'APPROVAL_REQUEST' ? ['APPROVE'] : [])]);
     }
-    // Entities the view makes itself.
+    // Entities and actions the view makes itself.
+    add('ITEM', ['DEAL_PRICE']);
     add('COMPLAINT', ['CREATE', 'UPDATE']); add('STOCK_ADJUSTMENT', ['CREATE', 'APPROVED', 'REJECTED']); add('STOCK_MOVEMENT', ['OPENING', 'ADJUSTMENT']); add('STOCK_SETTING', ['UPDATE']);
     expect([...FIELD_MAP.keys()].sort()).toEqual([...accepted].sort());
   });

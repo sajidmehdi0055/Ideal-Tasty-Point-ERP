@@ -12,7 +12,8 @@ import { namesOf as posNames, idsFor as posIds, orderByNumber } from '../../pos/
 
 import type { OrderHistory, OrderHistoryEvent } from '../../pos/domain/order-history.js';
 import type { PosOrder } from '../../pos/domain/order-types.js';
-import { SECTION_CODES, SECTIONS, type Activity, type ActivityLogRow, type IdsByEntity, type NamesByEntity, type Section } from '../domain/activity-types.js';
+import { accessOf } from '../domain/access.js';
+import { type Activity, type ActivityLogRow, type IdsByEntity, type NamesByEntity, type Section } from '../domain/activity-types.js';
 import { activityCsv, present } from '../domain/present.js';
 import {
   activityFiltersSchema, activityQuerySchema, countsQuerySchema, DAY_MS, NAME_SEARCH_DAYS, noQuerySchema, numberSearch, orderTrailQuerySchema, rangeOf,
@@ -25,7 +26,7 @@ export interface OrderTrailReads {
   getOrder(context: unknown, id: unknown): Promise<PosOrder>;
   orderHistory(context: unknown, id: unknown, query: unknown): Promise<OrderHistory>;
 }
-export type TrailEvent = OrderHistoryEvent | (Omit<OrderHistoryEvent, 'kind'> & { kind: 'BILL_REPRINTED' | 'READY_TAKEN_BACK' });
+export type TrailEvent = OrderHistoryEvent | (Omit<OrderHistoryEvent, 'kind'> & { kind: 'BILL_REPRINTED' | 'READY_BEFORE_TAKE_BACK' | 'READY_TAKEN_BACK' });
 
 const BATCH = 501;
 /** Their own screens are limited to one kitchen; this one is not (contract 6). */
@@ -45,9 +46,9 @@ export class ActivityService {
   }
 
   async list(context: unknown, query: unknown): Promise<Page<Activity>> {
-    const { auth, sections } = this.caller(context);
+    const { auth, sections, hidden } = this.caller(context);
     const { limit, cursor, ...filters } = activityQuerySchema.parse(query ?? {});
-    const filter = this.filterOf(auth, sections, filters);
+    const filter = this.filterOf(auth, sections, hidden, filters);
     const term = termOf(filters, filter);
     return this.read(async client => {
       const ids = await searchIds(client, auth.branchId, term);
@@ -60,9 +61,9 @@ export class ActivityService {
   }
 
   async counts(context: unknown, query: unknown) {
-    const { auth, sections } = this.caller(context);
+    const { auth, sections, hidden } = this.caller(context);
     const filters = countsQuerySchema.parse(query ?? {});
-    const counts = await this.read(client => readLogCounts(client, this.filterOf(auth, sections, { ...filters, section: 'all' })));
+    const counts = await this.read(client => readLogCounts(client, this.filterOf(auth, sections, hidden, { ...filters, section: 'all' })));
     const of = (section: Section) => counts.get(section) ?? { total: 0, important: 0 };
     return {
       important: sections.reduce((sum, section) => sum + of(section).important, 0),
@@ -78,9 +79,9 @@ export class ActivityService {
   }
 
   async exportCsv(context: unknown, query: unknown): Promise<{ filename: string; body: string }> {
-    const { auth, sections } = this.caller(context);
+    const { auth, sections, hidden } = this.caller(context);
     const filters = activityFiltersSchema.parse(query ?? {});
-    const filter = this.filterOf(auth, sections, filters);
+    const filter = this.filterOf(auth, sections, hidden, filters);
     const term = termOf(filters, filter);
     const rows = await this.read(async client => {
       const ids = await searchIds(client, auth.branchId, term);
@@ -116,11 +117,16 @@ export class ActivityService {
       const extra = await readOrderEvents(client, auth.branchId, orderId);
       const names = await loadNames(client, auth.branchId, {
         person: extra.map(event => event.actor_id), department: extra.flatMap(event => event.department_id ?? []),
+        order_line: extra.flatMap(event => event.line_ids ?? []),
       });
       const events: TrailEvent[] = extra.map(event => ({
         at: event.at, kind: event.kind, by_name: names.person?.get(event.actor_id)?.name ?? null, counter_name: null,
         department_name: event.department_id === null ? null : names.department?.get(event.department_id)?.name ?? null,
-        details: event.kind === 'BILL_REPRINTED' ? { copy_no: event.copy_no } : {},
+        details: event.kind === 'BILL_REPRINTED' ? { copy_no: event.copy_no } : {
+          batch_no: event.batch_no,
+          lines: (event.line_ids ?? []).map(id => names.order_line?.get(id)).filter(line => line !== undefined)
+            .map(line => ({ item_name: line.name ?? null, size_name: null, quantity: Number(line.quantity), kind: line.kind ?? null })),
+        },
       }));
       return { found, orderId, events };
     });
@@ -139,18 +145,18 @@ export class ActivityService {
   }
 
   /** 401 / 403, then the sections the person may see. None: 403. */
-  private caller(context: unknown): { auth: AuthContext; sections: Section[] } {
+  private caller(context: unknown): { auth: AuthContext; sections: Section[]; hidden: string[] | null } {
     const auth = requirePermission(context, 'activity.view');
-    const sections = NEVER.has(auth.role) ? [] : SECTIONS.filter(section => SECTION_CODES[section].every(code => hasPermission(auth, code)));
-    if (sections.length === 0) throw new AppError(403, 'FORBIDDEN', 'Your role cannot see the activity log');
-    return { auth, sections };
+    const { sections, hidden } = accessOf(code => hasPermission(auth, code));
+    if (NEVER.has(auth.role) || sections.length === 0) throw new AppError(403, 'FORBIDDEN', 'Your role cannot see the activity log');
+    return { auth, sections, hidden };
   }
 
-  private filterOf(auth: AuthContext, allowed: Section[], filters: Pick<ActivityFilters, 'from' | 'to' | 'kind' | 'person' | 'section'>): LogFilter {
+  private filterOf(auth: AuthContext, allowed: Section[], hidden: string[] | null, filters: Pick<ActivityFilters, 'from' | 'to' | 'kind' | 'person' | 'section'>): LogFilter {
     const { section } = filters;
     const one = section !== 'important' && section !== 'all';
     if (one && !allowed.includes(section)) throw new AppError(403, 'FORBIDDEN', 'You may not see this section of the activity log');
-    return { branchId: auth.branchId, ...rangeOf(filters, this.clock()), sections: one ? [section] : allowed, kind: filters.kind ?? null, person: filters.person ?? null };
+    return { branchId: auth.branchId, ...rangeOf(filters, this.clock()), sections: one ? [section] : allowed, hidden, kind: filters.kind ?? null, person: filters.person ?? null };
   }
 
   private named(client: PoolClient, auth: AuthContext, rows: readonly ActivityLogRow[]): Promise<Activity[]> {

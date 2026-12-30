@@ -6,7 +6,7 @@ import {
 import { HistoryIcon } from '../../design-system/icons';
 import { useCurrentUser } from '../../lib/auth';
 import { can, ROLE_LABELS, type Role } from '../../lib/auth-types';
-import { addDays, formatDate, karachiDayKey } from '../../lib/format';
+import { addDays, formatDate } from '../../lib/format';
 import { useDebouncedValue, usePagedList } from '../../lib/paging';
 import { useCsvDownload } from '../../lib/use-csv-download';
 import { useKeyedLoad } from '../../lib/use-keyed-load';
@@ -15,6 +15,7 @@ import { clock } from '../pos/reports/sales-format';
 import { localDayRange, rangeErrors, rangeQuery, type LocalRange } from '../pos/time-range';
 import { describeActivityError, downloadActivity, listActivity, listPeople, readCounts } from './api';
 import { SECTIONS, type ActivityKind, type ActivityRow, type SectionChoice } from './types';
+import { useKarachiDay } from './use-karachi-day';
 import { useRefreshOnReturn } from './use-refresh-on-return';
 
 /**
@@ -63,7 +64,7 @@ const trailPath = (number: string) => `/admin/activity/order-trail?number=${numb
 
 export function ActivityPage() {
   const user = useCurrentUser();
-  const sections = SECTIONS.filter(section => section.permissions.every(code => can(user, code)));
+  const sections = SECTIONS.filter(section => section.permissions.every(code => can(user, code)) && (!section.anyOf || section.anyOf.some(code => can(user, code))));
   if (!can(user, 'activity.view') || user.role === 'KITCHEN' || user.role === 'STATION' || sections.length === 0) {
     return <NoAccessState title="You don't have access to Activity" who="an Owner" />;
   }
@@ -71,9 +72,9 @@ export function ActivityPage() {
 }
 
 function ActivityContent({ sections, canTrail }: { sections: typeof SECTIONS; canTrail: boolean }) {
-  const [today] = useState(() => karachiDayKey(new Date()));
+  const { today, check: checkDay } = useKarachiDay();
   const [when, setWhen] = useState<When>('today');
-  const [custom, setCustom] = useState<LocalRange>(() => localDayRange(today));
+  const [custom, setCustom] = useState<LocalRange | null>(null);
   const [person, setPerson] = useState('');
   const [kind, setKind] = useState('');
   const [search, setSearch] = useState('');
@@ -82,9 +83,10 @@ function ActivityContent({ sections, canTrail }: { sections: typeof SECTIONS; ca
   const beside = useMediaQuery(ASIDE_QUERY);
   const applied = useDebouncedValue(search.trim(), SEARCH_DEBOUNCE_MS);
 
-  const errors = when === 'custom' ? rangeErrors(custom) : {};
+  const own = custom ?? localDayRange(today);
+  const errors = when === 'custom' ? rangeErrors(own) : {};
   const invalid = Object.keys(errors).length > 0;
-  const local = localRangeOf(when, today, custom);
+  const local = localRangeOf(when, today, own);
   const base = { ...(invalid ? {} : rangeQuery(local)), kind: kind || undefined, person: person || undefined };
   const filters = { ...base, section, search: applied || undefined };
   const list = usePagedList<ActivityRow>(
@@ -99,11 +101,13 @@ function ActivityContent({ sections, canTrail }: { sections: typeof SECTIONS; ca
   if (state.status !== 'loading' && !listed) setListed(true);
   const countsKey = !listed || invalid ? null : JSON.stringify(base);
   const counts = useKeyedLoad(countsKey, () => readCounts(base), describeActivityError);
-  useRefreshOnReturn(() => {
-    if (invalid) return;
+  const refresh = () => {
+    // "Aaj", "Kal" and "Pichle 7 din" of a new day are other filters: the list and the counts are read again by themselves.
+    if ((checkDay() && when !== 'custom') || invalid) return;
     list.retry();
     counts.retry();
-  });
+  };
+  useRefreshOnReturn(refresh);
   const { downloading, exportCsv } = useCsvDownload(() => downloadActivity(filters), describeActivityError, 'CSV nahi ban saki');
 
   // The numbers are of every row: hidden while a search narrows the list.
@@ -122,7 +126,7 @@ function ActivityContent({ sections, canTrail }: { sections: typeof SECTIONS; ca
   let body: ReactNode;
   if (invalid) body = <p className="px-4 py-10 text-center text-[13px] text-ink-muted">Tareekh theek karein, phir list aayegi.</p>;
   else if (state.status === 'loading') body = <LoadingState label="List aa rahi hai…" />;
-  else if (state.status === 'error') body = <ErrorState title="List nahi aa saki" message={state.message} onRetry={list.retry} />;
+  else if (state.status === 'error') body = <ErrorState title="List nahi aa saki" message={state.message} onRetry={refresh} />;
   else if (rows.length === 0) {
     body = (
       <EmptyState
@@ -154,15 +158,20 @@ function ActivityContent({ sections, canTrail }: { sections: typeof SECTIONS; ca
     <div className="flex flex-col gap-4">
       <div className="grid grid-cols-2 items-end gap-3 md:flex md:flex-wrap">
         <div className="md:flex-[1_1_130px]">
-          <Select label="Kab" options={WHEN_OPTIONS} value={when} onChange={event => setWhen(event.target.value as When)} />
+          <Select label="Kab" options={WHEN_OPTIONS} value={when} onChange={event => {
+              const next = event.target.value as When;
+              setWhen(next);
+              // An own range starts with the day of now, and stays as it is from then on.
+              if (next === 'custom') setCustom(own);
+            }} />
         </div>
         {when === 'custom' ? (
           <>
             <div className="col-span-2 md:w-[210px]">
-              <Input label="Kab se" type="datetime-local" className="w-full" value={custom.from} error={errors.from} onChange={event => setCustom(current => ({ ...current, from: event.target.value }))} />
+              <Input label="Kab se" type="datetime-local" className="w-full" value={own.from} error={errors.from} onChange={event => setCustom({ ...own, from: event.target.value })} />
             </div>
             <div className="col-span-2 md:w-[210px]">
-              <Input label="Kab tak" type="datetime-local" className="w-full" value={custom.to} error={errors.to} onChange={event => setCustom(current => ({ ...current, to: event.target.value }))} />
+              <Input label="Kab tak" type="datetime-local" className="w-full" value={own.to} error={errors.to} onChange={event => setCustom({ ...own, to: event.target.value })} />
             </div>
           </>
         ) : null}
