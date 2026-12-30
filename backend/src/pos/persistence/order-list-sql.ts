@@ -33,10 +33,8 @@ function sortOf(state: Filters['state']): { column: string; desc: boolean } {
   return { column: 'o.created_at', desc: false };
 }
 
-/** What `from` / `to` are compared with (UI Counter 5 `date_of`); the hand-over's time is its slip's. */
-const DATE_COLUMN = {
-  ORDER: 'o.created_at', RIDER_OUT: '(SELECT sl.handed_at FROM pos_rider_slip sl WHERE sl.id = rh.slip_id)', DELIVERED: 'rh.delivered_at', PAID: 'o.paid_at',
-} as const;
+/** What `from` / `to` are compared with (UI Counter 5 `date_of`; RIDER_OUT is the hand-over slip's time, in whereOf). */
+const DATE_COLUMN = { ORDER: 'o.created_at', DELIVERED: 'rh.delivered_at', PAID: 'o.paid_at' } as const;
 /** UI Counter 5: the steps of a delivery order (domain/order-types.ts), one definition for the rows, the filter and the counts. */
 const STEP_COLUMNS = `, CASE WHEN o.kitchen_status = 'DONE' THEN 'SERVED' WHEN o.kitchen_status = 'READY' THEN 'READY'
        WHEN EXISTS (SELECT 1 FROM kds_ticket kt WHERE kt.order_id = o.id AND kt.batch_no > 1 AND kt.status = 'NEW') THEN 'ITEM_UPDATE'
@@ -58,19 +56,25 @@ function whereOf(filters: Filters, branchId: string, dayId: string | null) {
   if (dayId !== null) inner.push(`o.business_day_id = ${p(dayId)}`);
   if (filters.state !== undefined) inner.push(`o.kitchen_status = ${p(filters.state)}`);
   if (filters.from !== undefined && filters.to !== undefined) {
-    const at = DATE_COLUMN[filters.date_of ?? 'ORDER'];
-    inner.push(`${at} >= ${p(filters.from)}::timestamptz`, `${at} < ${p(filters.to)}::timestamptz`);
+    const within = (column: string) => `${column} >= ${p(filters.from)}::timestamptz AND ${column} < ${p(filters.to)}::timestamptz`;
+    // The rider-out time is the hand-over slip's: the slips of the range once, not one look-up per order.
+    if (filters.date_of === 'RIDER_OUT') inner.push(`rh.slip_id IN (SELECT sl.id FROM pos_rider_slip sl WHERE sl.branch_id = $1 AND ${within('sl.handed_at')})`);
+    else inner.push(within(DATE_COLUMN[filters.date_of ?? 'ORDER']));
   }
   if (filters.find !== undefined) {
-    // UI Counter 5: the table's one search box: token, order or bill number, customer name, phone, address.
+    // UI Counter 5: the table's one search box: token, order or bill number, name, phone, address; "#1043" and "B-409" as the rows print them.
+    const printed = /^(#|b-?)([0-9]{1,15})$/i.exec(filters.find);
     const pattern = p(likePattern(filters.find));
     const any = [`o.customer_name ILIKE ${pattern}`, `o.customer_phone ILIKE ${pattern}`, `o.delivery_address ILIKE ${pattern}`];
-    if (/^[0-9]{1,15}$/.test(filters.find)) {
-      const n = p(Number(filters.find));
-      any.push(`o.token_no = ${n}::bigint`, `o.order_number = ${n}::bigint`, billHas(`fb.bill_number = ${n}::bigint`));
+    const number = printed?.[2] ?? (/^[0-9]{1,15}$/.test(filters.find) ? filters.find : null);
+    if (number !== null) {
+      const n = `${p(Number(number))}::bigint`;
+      if (printed?.[1] !== '#') any.push(billHas(`fb.bill_number = ${n}`));
+      if (!printed || printed[1] === '#') any.push(`o.order_number = ${n}`);
+      if (!printed) any.push(`o.token_no = ${n}`);
     }
     const digits = filters.find.replace(/[^0-9]/g, '');
-    if (digits.length >= 4) any.push(`regexp_replace(o.customer_phone, '[^0-9]', '', 'g') LIKE ${p(`%${digits}%`)}`);
+    if (!printed && digits.length >= 4) any.push(`regexp_replace(o.customer_phone, '[^0-9]', '', 'g') LIKE ${p(`%${digits}%`)}`);
     inner.push(`(${any.join(' OR ')})`);
   }
   if (filters.search !== undefined) {
@@ -189,7 +193,7 @@ export async function readDeliveryColumns(db: Db, branchId: string, orderIds: re
   const rows = (await db.query<DeliveryExtra>({
     name: 'uic5-delivery-columns',
     text: `WITH page AS (
-             SELECT o.id, o.business_day_id, o.customer_phone, o.delivery_address, pr.name AS planned_rider_name, rh.rider_id, rd.phone AS rider_phone,
+             SELECT o.id, o.business_day_id, o.customer_phone, o.delivery_address, pr.name AS planned_rider_name, COALESCE(rh.rider_id, pr.id) AS any_rider_id, rd.phone AS rider_phone,
                     rh.id AS handover_id, rh.slip_id, rh.status AS handover_status, sl.handed_at, rh.due_at, rh.delivered_at, rh.settled_at,
                     COALESCE(rh.return_minutes, da.return_minutes)::int AS target_minutes${STEP_COLUMNS}
              FROM pos_order o
@@ -205,12 +209,12 @@ export async function readDeliveryColumns(db: Db, branchId: string, orderIds: re
                     round(avg(extract(epoch FROM h.settled_at - s.handed_at)) / 60)::int AS minutes
              FROM pos_rider_handover h JOIN pos_rider_slip s ON s.id = h.slip_id
              WHERE h.branch_id = $1 AND h.status = 'SETTLED'
-               AND (h.rider_id, h.business_day_id) IN (SELECT rider_id, business_day_id FROM page WHERE rider_id IS NOT NULL)
+               AND (h.rider_id, h.business_day_id) IN (SELECT any_rider_id, business_day_id FROM page WHERE any_rider_id IS NOT NULL)
              GROUP BY h.rider_id, h.business_day_id)
            SELECT p.id, p.customer_phone, p.delivery_address, p.kitchen_step, p.planned_rider_name, p.rider_phone, p.handover_id, p.slip_id, p.handover_status,
                   ${ts('p.handed_at')} AS handed_at, ${ts('p.due_at')} AS due_at, ${ts('p.delivered_at')} AS delivered_at, ${ts('p.settled_at')} AS back_at,
                   p.target_minutes, a.minutes AS rider_avg_minutes, a.orders AS rider_orders
-           FROM page p LEFT JOIN average a ON a.rider_id = p.rider_id AND a.business_day_id = p.business_day_id`,
+           FROM page p LEFT JOIN average a ON a.rider_id = p.any_rider_id AND a.business_day_id = p.business_day_id`,
     values: [branchId, orderIds],
   })).rows;
   return new Map(rows.map(row => [row.id, row]));

@@ -114,7 +114,10 @@ export function ReceiveDialog({
   useEffect(() => {
     if (load.status !== 'live' || focusedLines.current) return;
     focusedLines.current = true;
-    const first = bodyRef.current?.querySelector<HTMLInputElement>('input[type="checkbox"]:not(:disabled)');
+    // "Make payment" on one bill: that bill's box (the only one ticked), not the first.
+    const first =
+      bodyRef.current?.querySelector<HTMLInputElement>('input[type="checkbox"]:checked:not(:disabled)') ??
+      bodyRef.current?.querySelector<HTMLInputElement>('input[type="checkbox"]:not(:disabled)');
     first?.focus();
   }, [load.status]);
 
@@ -168,7 +171,12 @@ export function ReceiveDialog({
   let blocked: string | null = null;
   if (!data) blocked = 'Loading…';
   else if (!hasShift || noShift) blocked = 'Open your shift to receive money (it goes into your drawer).';
-  else if (ticked.length === 0 && tickedChange.length === 0) blocked = 'Tick at least one order or the change.';
+  else if (ticked.length === 0 && tickedChange.length === 0) {
+    blocked =
+      onlyOrderId !== undefined && !handovers.some(handover => handover.order_id === onlyOrderId)
+        ? 'This bill is already received; it is not with the rider any more.'
+        : 'Tick at least one order or the change.';
+  }
   else if (referenceProblems.size > 0) blocked = 'Type the reference of each card / online payment.';
 
   function touched() {

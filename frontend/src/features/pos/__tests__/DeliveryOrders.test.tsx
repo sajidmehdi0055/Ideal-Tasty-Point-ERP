@@ -3,7 +3,6 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderWithAuth } from '../../../test/auth';
 import { defaultPermissions } from '../../../test/permissions';
-import { karachiDayKey } from '../../../lib/format';
 import { dispatchLiveData } from '../../../lib/live';
 import { apiError, stubApi, type RouteHandler } from '../../catalog-settings/__tests__/fetch-routes';
 import type { PermissionCode } from '../../../lib/auth-types';
@@ -81,7 +80,8 @@ describe('the table', () => {
     expect(asked.get('view')).toBe('delivery');
     expect(asked.get('order_type')).toBe('DELIVERY,MARKET_DELIVERY');
     expect(asked.get('payment_state')).toBe('UNPAID,APPROVAL_PENDING,WITH_RIDER,PAID');
-    expect(asked.get('to')).toBe(`${karachiDayKey(new Date())}T23:59:59.999+05:00`);
+    // The day is the server's (the start data's server_time), not this computer's.
+    expect(asked.get('to')).toBe('2026-12-13T23:59:59.999+05:00');
     for (const text of ['23', '#1043', 'Ali Khan', '0300 1234567', 'House 4 · Gulberg', 'Ready', 'Not handed over', 'Not delivered', 'Not entered', '1,850']) {
       expect(tr('o9').getByText(text)).toBeInTheDocument();
     }
@@ -121,10 +121,45 @@ describe('the table', () => {
   });
 
   it('a live order row re-reads rows and chips in place', async () => {
-    const { api } = await openTable();
+    let rows = [WAIT];
+    const { api } = await openTable({ 'GET /api/pos/orders': () => json(rows) }, undefined, [WAIT]);
     const before = api.calls('GET', '/api/pos/orders/delivery-counts').length;
+    rows = [PLANNED, WAIT];
     act(() => dispatchLiveData({ type: 'POS_ORDER', id: 'o9', version: '99', op: 'UPSERT', fields: { ...orderRow({ id: 'o9' }) } as unknown as Record<string, unknown> }));
     await waitFor(() => expect(api.calls('GET', '/api/pos/orders/delivery-counts').length).toBeGreaterThan(before));
+    expect(await screen.findByTestId('delivery-row-o10')).toBeInTheDocument();
+    expect(screen.getByTestId('delivery-row-o9')).toBeInTheDocument();
+  });
+
+  it('left open past midnight the range moves on by itself; a range the user chose stays', async () => {
+    const { api, user } = await openTable();
+    const tomorrow = Date.now() + 86_400_000;
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: Date.now() });
+    try {
+      vi.setSystemTime(tomorrow);
+      await act(() => vi.advanceTimersByTimeAsync(11_000));
+      await waitFor(() => expect(query(api).get('to')).toBe('2026-12-14T23:59:59.999+05:00'));
+    } finally {
+      vi.useRealTimers();
+    }
+    await user.click(screen.getByRole('button', { name: 'Previous day' }));
+    await waitFor(() => expect(query(api).get('to')).not.toBe('2026-12-14T23:59:59.999+05:00'));
+    const chosen = query(api).get('to');
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: tomorrow + 86_400_000 });
+    try {
+      await act(() => vi.advanceTimersByTimeAsync(11_000));
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(query(api).get('to')).toBe(chosen);
+  });
+
+  it('without pos.rider.view: no rider filter, and the delivered / rider-out filters are not offered', async () => {
+    await openTable({}, defaultPermissions('CASHIER').filter(code => !['pos.rider.view', 'pos.delivery.handover', 'pos.rider.receive'].includes(code)));
+    const form = within(screen.getByRole('form', { name: 'Delivery order filters' }));
+    expect(form.queryByLabelText('Rider')).not.toBeInTheDocument();
+    expect(form.queryByRole('option', { name: 'Delivered date' })).not.toBeInTheDocument();
+    expect(within(screen.getByRole('group', { name: 'Delivery status' })).queryByRole('button', { name: /^(Not d|D)elivered/ })).not.toBeInTheDocument();
   });
 });
 
@@ -181,6 +216,28 @@ describe('the row buttons (existing actions, existing rules)', () => {
     expect(boxes.map(box => box.checked)).toEqual([true, false, false]);
   });
 
+  it('the chosen bill has the focus, not the first; a bill received elsewhere says so and nothing is ticked', async () => {
+    const other = handover({ id: 'h5', order_id: 'o55', order_number: 1055, token_no: 55 });
+    let answer = outstanding({ handovers: [other, handover({ order_id: 'o21' })], change: [] });
+    const { user } = await openTable({ 'GET /api/pos/riders/r1/outstanding': () => json(answer) });
+    await user.click(tr('o21').getByRole('button', { name: 'Make payment: Token 6' }));
+    const boxes = await within(await screen.findByRole('dialog')).findAllByRole<HTMLInputElement>('checkbox');
+    expect(boxes.map(box => box.checked)).toEqual([false, true]);
+    await waitFor(() => expect(boxes[1]).toHaveFocus());
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+    answer = outstanding({ handovers: [other], change: [] });
+    await user.click(tr('o21').getByRole('button', { name: 'Make payment: Token 6' }));
+    expect(await within(await screen.findByRole('dialog')).findByText(/This bill is already received/)).toBeInTheDocument();
+  });
+
+  it('paid before the rider left: his return is entered from the row', async () => {
+    const paidOut = row({ ...OUT, payment_state: 'PAID', bill_number: 410 });
+    const { user } = await openTable({}, undefined, [paidOut]);
+    expect(tr('o21').getByRole('button', { name: /^Make payment/ })).toBeDisabled();
+    await user.click(tr('o21').getByRole('button', { name: 'Rider enter: Token 6' }));
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+  });
+
   it('Make payment before the hand-over: the payment window; without pos.payment.take and pos.rider.receive no payment', async () => {
     const { user } = await openTable({ 'GET /api/pos/orders/o9': () => json(deliveryOrder()) });
     await user.click(tr('o9').getByRole('button', { name: 'Make payment: Token 23' }));
@@ -209,5 +266,8 @@ describe('helpers', () => {
   it('timesOf: hidden for an order with a rider whose hand-over the user may not see', () => {
     expect(timesOf({ ...OUT, handover_id: null })).toEqual({ known: false, end: null });
     expect(timesOf({ ...BACK, delivered_at: null })).toEqual({ known: true, end: BACK.back_at });
+    // Taken from the counter: paid and Done, never with a rider. Unpaid and waiting for a rider: still running.
+    expect(timesOf({ ...WAIT, payment_state: 'PAID', done_at: '2026-12-13T11:50:00.000Z' }).end).toBe('2026-12-13T11:50:00.000Z');
+    expect(timesOf({ ...WAIT, done_at: '2026-12-13T11:50:00.000Z' }).end).toBeNull();
   });
 });

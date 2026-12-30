@@ -426,8 +426,8 @@ export interface DeliveryListRow extends PosOrderListRow {
   target_minutes: number | null;
   rider_avg_minutes: number | null; rider_orders: number | null;
 }
-/** `GET /api/pos/orders/delivery-counts`: the filtered orders at each step. */
-export type DeliveryCounts = Record<KitchenStep | DeliveryStep, number>;
+/** `GET /api/pos/orders/delivery-counts`: the filtered orders at each step (null: not shown to this user). */
+export type DeliveryCounts = Record<KitchenStep | DeliveryStep, number | null>;
 /** Mahir 2.3: `GET /api/pos/orders/summary`: the totals of every order matching the filters (not one page). */
 export interface OrderListSummary {
   count: number;

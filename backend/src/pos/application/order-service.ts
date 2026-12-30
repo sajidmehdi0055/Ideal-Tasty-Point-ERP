@@ -6,7 +6,7 @@ import { idempotencyKeyOf, requestHash } from '../../platform/idempotency/idempo
 import type { Page } from '../../inventory/domain/paging.js';
 import {
   addLinesSchema, availabilitySchema, requireDeliveryCustomer, boardQuerySchema, createOrderSchema, daysQuerySchema, doneSchema, lineIdsSchema,
-  ordersQuerySchema, settingsSchema, orderFiltersSchema, cancellationsQuerySchema, withoutApproverPassword,
+  ordersQuerySchema, settingsSchema, orderFiltersSchema, cancellationsQuerySchema, withoutApproverPassword, type OrderFilters,
 } from '../domain/order-schemas.js';
 import {
   DELIVERY_STEPS, KITCHEN_STEPS, type BusinessDay, type DeliveryCounts, type DeliveryListRow, type KdsBoard, type KdsTicket,
@@ -36,9 +36,19 @@ const viewListRow = (auth: AuthContext, row: PosOrderListRow): PosOrderListRow =
 const viewDeliveryRow = (auth: AuthContext, row: DeliveryListRow): DeliveryListRow => ({
   ...row, ...viewListRow(auth, row),
   ...(seesCredit(auth) ? {} : { customer_phone: null, delivery_address: null }),
-  ...(seesRiders(auth) ? {} : { planned_rider_name: null, rider_phone: null, handover_id: null, slip_id: null, handed_at: null, due_at: null, delivered_at: null, back_at: null,
+  ...(seesRiders(auth) ? {} : { planned_rider_name: null, rider_phone: null, handover_id: null, slip_id: null, handover_status: null, handed_at: null, due_at: null, delivered_at: null, back_at: null,
     rider_avg_minutes: null, rider_orders: null }),
 });
+
+/**
+ * UI Counter 5: a filter by the rider-out or delivered time, or by Delivered, is refused without pos.rider.view: the row
+ * hides those times, and a filter would give them away (security review MINOR-1).
+ */
+function guardRiderFilters(auth: AuthContext, filters: OrderFilters): void {
+  if (filters.date_of === 'RIDER_OUT' || filters.date_of === 'DELIVERED' || filters.delivery_step === 'DELIVERED' || filters.delivery_step === 'NOT_DELIVERED') {
+    requirePermission(auth, 'pos.rider.view');
+  }
+}
 
 /** An empty JSON body (or none). */
 const emptyBody = z.object({}).strict();
@@ -130,21 +140,28 @@ export class OrderService {
 
   listOrders(context: unknown, query: unknown): Promise<Page<PosOrderRow | PosOrderListRow | DeliveryListRow>> {
     const auth = requirePermission(context, 'pos.order.view');
-    return this.repository.listOrders(ordersQuerySchema.parse(query ?? {}), auth)
+    const filters = ordersQuerySchema.parse(query ?? {});
+    guardRiderFilters(auth, filters);
+    return this.repository.listOrders(filters, auth)
       .then(page => ({ ...page, rows: page.rows.map(row => ('kitchen_step' in row ? viewDeliveryRow(auth, row) : 'rider_name' in row ? viewListRow(auth, row) : row)) }));
   }
 
   /** Mahir 2.3 (mahir-2-order-lists-contract.md 4): the footer totals of the filtered list (pos.order.view). */
   orderSummary(context: unknown, query: unknown): Promise<OrderListSummary> {
     const auth = requirePermission(context, 'pos.order.view');
-    return this.repository.orderSummary(orderFiltersSchema.parse(query ?? {}), auth);
+    const filters = orderFiltersSchema.parse(query ?? {});
+    guardRiderFilters(auth, filters);
+    return this.repository.orderSummary(filters, auth);
   }
 
   /** UI Counter 5: how many of the filtered orders stand at each kitchen and delivery step (pos.order.view, as the list). */
   async deliveryCounts(context: unknown, query: unknown): Promise<DeliveryCounts> {
     const auth = requirePermission(context, 'pos.order.view');
-    const counts = await this.repository.deliveryCounts(orderFiltersSchema.parse(query ?? {}), auth);
-    return counts ?? (Object.fromEntries([...KITCHEN_STEPS, ...DELIVERY_STEPS].map(step => [step, 0])) as DeliveryCounts);
+    const filters = orderFiltersSchema.parse(query ?? {});
+    guardRiderFilters(auth, filters);
+    const counts = (await this.repository.deliveryCounts(filters, auth))
+      ?? (Object.fromEntries([...KITCHEN_STEPS, ...DELIVERY_STEPS].map(step => [step, 0])) as DeliveryCounts);
+    return seesRiders(auth) ? counts : { ...counts, DELIVERED: null, NOT_DELIVERED: null };
   }
 
   /**
@@ -154,6 +171,7 @@ export class OrderService {
   async exportOrders(context: unknown, query: unknown): Promise<{ filename: string; body: string }> {
     const auth = requireAllPermissions(context, ['pos.order.view', 'pos.report.view']);
     const filters = orderFiltersSchema.parse(query ?? {});
+    guardRiderFilters(auth, filters);
     const rows = await this.repository.exportOrders(filters, ORDER_EXPORT_MAX_ROWS, auth);
     if (rows.length > ORDER_EXPORT_MAX_ROWS) {
       throw new AppError(400, 'ORDER_EXPORT_TOO_LARGE', `At most ${ORDER_EXPORT_MAX_ROWS} orders in one file; narrow the dates or filters`,

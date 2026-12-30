@@ -84,7 +84,12 @@ const DATE_KINDS = [
   { value: 'PAID', label: 'Payment date' },
 ];
 
-interface Draft extends LocalRange {
+/** Not offered without pos.rider.view. */
+const RIDER_DATES = new Set(['RIDER_OUT', 'DELIVERED']);
+
+interface Draft {
+  /** Null: the opening range (today), which moves on by itself at midnight; else the dates the user chose. */
+  range: LocalRange | null;
   dateOf: string;
   user: string;
   rider: string;
@@ -102,7 +107,18 @@ export function openingRange(day: Pick<BusinessDay, 'status' | 'opened_at'> | nu
   const from = `${karachiDayKey(new Date(day.opened_at))}T00:00`;
   return from < today.from && Date.parse(`${today.to}Z`) - Date.parse(`${from}Z`) < MAX_RANGE_MS - 60_000 ? { from, to: today.to } : today;
 }
-const draftOf = (range: LocalRange): Draft => ({ ...range, dateOf: 'ORDER', user: '', rider: '', area: '', customer: '' });
+const EMPTY: Draft = { range: null, dateOf: 'ORDER', user: '', rider: '', area: '', customer: '' };
+
+/** Today's date in Karachi by the server's clock; changes at midnight while the table is open. */
+function useKarachiDay(offsetMs: number): string {
+  const read = () => karachiDayKey(new Date(Date.now() + offsetMs));
+  const [key, setKey] = useState(read);
+  useEffect(() => {
+    const timer = setInterval(() => setKey(karachiDayKey(new Date(Date.now() + offsetMs))), 10_000);
+    return () => clearInterval(timer);
+  }, [offsetMs]);
+  return key;
+}
 
 /** The day before the range's first day. */
 function previousDay(range: LocalRange): LocalRange {
@@ -158,14 +174,16 @@ export function DeliveryOrders({
   /** `pos.payment.take` and an open shift: the payment of an order not with a rider. */
   canPay: boolean;
   onPay: (row: PosOrderRow) => void;
-  /** `pos.rider.receive`: the payment of an order out with a rider (the receive dialog, only this bill ticked). */
+  /** `pos.rider.receive`: the payment (or, paid before, the return) of an order out with a rider (the receive dialog, only this bill ticked). */
   onReceive?: ((rider: { id: string; name: string }, orderId: string) => void) | undefined;
   onView: (row: PosOrderRow) => void;
   onEdit?: ((row: PosOrderRow) => void) | undefined;
   canCancel: boolean;
 }) {
   const toast = useToast();
-  const [draft, setDraft] = useState<Draft>(() => draftOf(openingRange(day)));
+  const dayKey = useKarachiDay(offsetMs);
+  const opening = useMemo(() => openingRange(day, new Date(`${dayKey}T12:00:00+05:00`)), [day, dayKey]);
+  const [draft, setDraft] = useState<Draft>(EMPTY);
   const [applied, setApplied] = useState<Draft>(draft);
   const [showErrors, setShowErrors] = useState(false);
   const [kitchen, setKitchen] = useState<KitchenStep | null>(null);
@@ -180,9 +198,10 @@ export function DeliveryOrders({
   const prints = useOrderPrints(print);
   const printRiderSlip = useRiderSlipPrint(print, receiptText);
 
+  const range = applied.range ?? opening;
   const filters = useMemo<OrderListFilters>(
     () => ({
-      ...rangeQuery(applied),
+      ...rangeQuery(range),
       order_type: ['DELIVERY', 'MARKET_DELIVERY'],
       payment_state: [...SHOWN_STATES],
       date_of: applied.dateOf === 'ORDER' ? undefined : (applied.dateOf as OrderListFilters['date_of']),
@@ -194,7 +213,7 @@ export function DeliveryOrders({
       kitchen_step: kitchen ?? undefined,
       delivery_step: step ?? undefined,
     }),
-    [applied, find, kitchen, step],
+    [applied, range, find, kitchen, step],
   );
   const { list, summary, refresh, people, version } = useOrderList<DeliveryListRow>(filters, listDeliveryRows, pageSize);
   // A hand-over, a Delivered or a receipt also changes the rider's row.
@@ -215,7 +234,8 @@ export function DeliveryOrders({
   const patchRow = (id: string, change: Partial<DeliveryListRow>) => list.patch(rows => rows.map(row => (row.id === id ? { ...row, ...change } : row)));
   const deliver = useMarkDelivered(handover => patchRow(handover.order_id, { delivered_at: handover.delivered_at }));
 
-  const errors = rangeErrors(draft);
+  const shownRange = draft.range ?? opening;
+  const errors = rangeErrors(shownRange);
   function apply(next: Draft) {
     setDraft(next);
     setApplied(next);
@@ -227,12 +247,13 @@ export function DeliveryOrders({
     else apply(draft);
   }
   function clear() {
-    apply(draftOf(openingRange(day)));
+    apply(EMPTY);
     setKitchen(null);
     setStep(null);
     setSearch('');
   }
-  const set = (name: keyof Draft, value: string) => setDraft(current => ({ ...current, [name]: value }));
+  const setRange = (change: Partial<LocalRange>) => setDraft(current => ({ ...current, range: { ...shownRange, ...change } }));
+  const set = (name: Exclude<keyof Draft, 'range'>, value: string) => setDraft(current => ({ ...current, [name]: value }));
 
   async function planRider(row: DeliveryListRow, riderId: string) {
     setPlanning(row.id);
@@ -262,6 +283,8 @@ export function DeliveryOrders({
     }
   }
   const donePrinting = useCallback(() => setPrinting(null), []);
+  // The server refuses these without pos.rider.view (the delivered time is hidden on the row).
+  const deliverySteps = riders ? DELIVERY_ORDER : DELIVERY_ORDER.filter(id => id !== 'DELIVERED' && id !== 'NOT_DELIVERED');
   const visible = DELIVERY_COLUMNS.filter(column => columns.has(column.id));
 
   function riderCell(row: DeliveryListRow): ReactNode {
@@ -367,6 +390,20 @@ export function DeliveryOrders({
           '—'
         );
       case 'ret':
+        // Paid before he left: nothing to collect, so his return is entered here (the same receive dialog, Rs 0).
+        if (row.payment_state === 'PAID' && row.handover_status === 'OUT' && row.rider_id && onReceive) {
+          const rider = { id: row.rider_id, name: row.rider_name ?? 'Rider' };
+          return (
+            <button
+              type="button"
+              onClick={() => onReceive(rider, row.id)}
+              aria-label={`Rider enter: ${orderHandle(row)}`}
+              className="pos-3d h-6 whitespace-nowrap rounded-control border border-line-strong bg-canvas px-2 text-[11px] font-bold text-ink"
+            >
+              Rider enter ✓
+            </button>
+          );
+        }
         return row.back_at ? <span className="font-bold">{formatTime(row.back_at)}</span> : times.known ? open('Not entered') : '—';
       case 'rtt':
         return row.handed_at ? <Minutes from={row.handed_at} to={row.back_at} offsetMs={offsetMs} /> : '—';
@@ -474,7 +511,7 @@ export function DeliveryOrders({
   }
 
   const field = 'h-8! text-[12px]!';
-  const select = (name: keyof Draft, label: string, options: { value: string; label: string }[], width: string) => (
+  const select = (name: Exclude<keyof Draft, 'range'>, label: string, options: { value: string; label: string }[], width: string) => (
     <div className={width}>
       <Select label={label} value={draft[name]} onChange={event => set(name, event.target.value)} options={options} className={field} />
     </div>
@@ -485,13 +522,13 @@ export function DeliveryOrders({
   return (
     <div className="flex flex-col gap-2">
       <form aria-label="Delivery order filters" onSubmit={show} noValidate className="flex flex-wrap items-end gap-2 rounded-card border border-line bg-canvas px-3 py-2 shadow-card">
-        {select('dateOf', 'Date type', DATE_KINDS, 'w-[128px]')}
+        {select('dateOf', 'Date type', riders ? DATE_KINDS : DATE_KINDS.filter(kind => !RIDER_DATES.has(kind.value)), 'w-[128px]')}
         <div className="w-[136px]">
           <Select
             label="Delivery status"
             value={step ?? ''}
             onChange={event => setStep((event.target.value || null) as DeliveryStep | null)}
-            options={[{ value: '', label: 'All statuses' }, ...DELIVERY_ORDER.map(id => ({ value: id, label: DELIVERY[id].label }))]}
+            options={[{ value: '', label: 'All statuses' }, ...deliverySteps.map(id => ({ value: id, label: DELIVERY[id].label }))]}
             className={field}
           />
         </div>
@@ -502,15 +539,15 @@ export function DeliveryOrders({
           <Input label="Customer (name / phone)" value={draft.customer} maxLength={60} onChange={event => set('customer', event.target.value)} className={field} />
         </div>
         <div className="w-[166px]">
-          <Input label="From" type="datetime-local" value={draft.from} onChange={event => set('from', event.target.value)} error={showErrors ? errors.from : undefined} className={field} />
+          <Input label="From" type="datetime-local" value={shownRange.from} onChange={event => setRange({ from: event.target.value })} error={showErrors ? errors.from : undefined} className={field} />
         </div>
         <div className="w-[166px]">
-          <Input label="To" type="datetime-local" value={draft.to} onChange={event => set('to', event.target.value)} error={showErrors ? errors.to : undefined} className={field} />
+          <Input label="To" type="datetime-local" value={shownRange.to} onChange={event => setRange({ to: event.target.value })} error={showErrors ? errors.to : undefined} className={field} />
         </div>
-        <Button type="button" size="xs" variant="secondary" onClick={() => apply({ ...draft, ...previousDay(draft) })}>
+        <Button type="button" size="xs" variant="secondary" onClick={() => apply({ ...draft, range: previousDay(shownRange) })}>
           Previous day
         </Button>
-        <Button type="button" size="xs" variant="secondary" onClick={() => apply({ ...draft, ...openingRange(day) })}>
+        <Button type="button" size="xs" variant="secondary" onClick={() => apply({ ...draft, range: null })}>
           Today
         </Button>
         <Button type="submit" size="xs">
@@ -571,7 +608,7 @@ export function DeliveryOrders({
         </div>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
           <Chips label="Kitchen" order={KITCHEN_ORDER} looks={KITCHEN} counts={counts} chosen={kitchen} onChoose={setKitchen} />
-          <Chips label="Delivery" order={DELIVERY_ORDER} looks={DELIVERY} counts={counts} chosen={step} onChoose={setStep} />
+          <Chips label="Delivery" order={deliverySteps} looks={DELIVERY} counts={counts} chosen={step} onChoose={setStep} />
         </div>
         {body}
         {state.status === 'live' && state.nextCursor ? <LoadMore noun="orders" state={state.more} onLoadMore={list.loadMore} /> : null}
@@ -640,7 +677,7 @@ function Chips<Step extends KitchenStep | DeliveryStep>({
           }`}
         >
           {looks[step].label}
-          {counts ? <span className="ml-1 tabular-nums">{counts[step]}</span> : null}
+          {counts && counts[step] !== null ? <span className="ml-1 tabular-nums">{counts[step]}</span> : null}
         </button>
       ))}
     </div>

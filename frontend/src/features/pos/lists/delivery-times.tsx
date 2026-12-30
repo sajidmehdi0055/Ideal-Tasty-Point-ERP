@@ -1,38 +1,18 @@
 import { useSyncExternalStore } from 'react';
+import { createTicker } from '../../../lib/ticker';
 import type { DeliveryListRow } from '../types';
 
-/**
- * UI Counter 5: the running times of the Delivery orders table. One shared second ticker (stopped when no time runs);
- * a time that has ended does not tick.
- */
-let second = Math.floor(Date.now() / 1000);
-let timer: ReturnType<typeof setInterval> | null = null;
-const listeners = new Set<() => void>();
-
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-  timer ??= setInterval(() => {
-    second = Math.floor(Date.now() / 1000);
-    for (const fn of [...listeners]) fn();
-  }, 1000);
-  return () => {
-    listeners.delete(listener);
-    if (listeners.size === 0 && timer) {
-      clearInterval(timer);
-      timer = null;
-    }
-  };
-}
+/** UI Counter 5: the running times of the Delivery orders table, on one second ticker; a time that has ended does not tick. */
+const ticker = createTicker(1000);
 const idle = () => () => undefined;
-const now = () => (timer ? second : Math.floor(Date.now() / 1000));
 
 /** Seconds from `from` to `to`, or to the server's now while `to` is null; re-read every second only while running. */
 function useSeconds(from: string, to: string | null, offsetMs: number, unit: number): number {
   const read = () => {
-    const end = to === null ? now() * 1000 + offsetMs : Date.parse(to);
+    const end = to === null ? ticker.now() + offsetMs : Date.parse(to);
     return Math.max(0, Math.floor((end - Date.parse(from)) / 1000 / unit));
   };
-  return useSyncExternalStore(to === null ? subscribe : idle, read, read);
+  return useSyncExternalStore(to === null ? ticker.subscribe : idle, read, read);
 }
 
 /** "14 min". */
@@ -63,8 +43,10 @@ export function Clock({ from, to, target, offsetMs }: { from: string; to: string
 
 /**
  * `known`: the hand-over's times may be shown (without pos.rider.view an order out with a rider has none). `end`: when
- * the delivery ended — Delivered, else the rider's return for an order nobody marked delivered; null while it runs.
+ * the delivery ended: Delivered, else the rider's return for an order nobody marked delivered, else Done for a paid
+ * order that never went out with a rider (the customer took it); null while it runs.
  */
 export function timesOf(row: DeliveryListRow): { known: boolean; end: string | null } {
-  return { known: row.rider_id === null || row.handover_id !== null, end: row.delivered_at ?? row.back_at };
+  const taken = row.rider_id === null && row.payment_state === 'PAID' ? row.done_at : null;
+  return { known: row.rider_id === null || row.handover_id !== null, end: row.delivered_at ?? row.back_at ?? taken };
 }

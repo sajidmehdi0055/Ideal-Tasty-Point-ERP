@@ -11,6 +11,8 @@ import type { OrderListSummary, PosOrderListRow } from '../types';
  * shown (ADR-0021: never a page reload) and the people seen in the rows (no staff list is open to the Counter).
  */
 
+/** The most rows one request may ask for (the server's page limit). */
+const MAX_PAGE = 500;
 /** A burst of live rows gives one re-read, this long after the last. */
 export const ORDER_LIST_LIVE_DEBOUNCE_MS = 400;
 
@@ -71,18 +73,20 @@ export function useOrderList<Row extends PosOrderListRow>(
     };
   }, [filters, key, version]);
 
-  // ADR-0021: a live order row re-reads the first page and the totals (debounced), merged into the rows shown.
+  // ADR-0021: a live order row re-reads the rows shown and the totals (debounced), merged into the rows shown.
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const latest = useRef({ filters, load, pageSize });
+  // After Load more the re-read covers the rows shown, so a later page does not go stale.
+  const shownRows = list.state.status === 'live' ? list.state.rows.length : 0;
+  const latest = useRef({ filters, load, pageSize, shownRows });
   useEffect(() => {
-    latest.current = { filters, load, pageSize };
+    latest.current = { filters, load, pageSize, shownRows };
   });
   const refresh = useCallback(() => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => {
       timer.current = null;
       const asked = latest.current;
-      asked.load(asked.filters, { limit: asked.pageSize }).then(
+      asked.load(asked.filters, { limit: Math.min(MAX_PAGE, Math.max(asked.pageSize, asked.shownRows)) }).then(
         page => {
           if (latest.current.filters !== asked.filters || latest.current.pageSize !== asked.pageSize) return;
           patch(rows => mergeFirstPage(rows, page.rows, page.nextCursor !== null));

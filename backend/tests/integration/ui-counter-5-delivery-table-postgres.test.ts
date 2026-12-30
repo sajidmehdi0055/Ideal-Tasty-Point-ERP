@@ -74,7 +74,7 @@ describe('view=delivery rows', () => {
     expect(await row('WAIT')).toMatchObject({ kitchen_step: 'PROCESSING', planned_rider_id: null, planned_rider_name: null, handover_id: null, handed_at: null,
       delivered_at: null, back_at: null, target_minutes: 45, area_name: expect.any(String), customer_phone: expect.any(String), delivery_address: expect.any(String),
       placed_by_name: 'Cashier Person', grand_total: '950.00' });
-    expect(await row('PLAN')).toMatchObject({ planned_rider_id: asif, planned_rider_name: expect.stringContaining('Asif'), rider_id: null });
+    expect(await row('PLAN')).toMatchObject({ planned_rider_id: asif, planned_rider_name: expect.stringContaining('Asif'), rider_id: null, rider_avg_minutes: null });
     expect((await row('PART')).kitchen_step).toBe('PARTIAL');
     expect((await row('ADDED')).kitchen_step).toBe('ITEM_UPDATE');
     expect(await row('OUT')).toMatchObject({ kitchen_step: 'SERVED', payment_state: 'WITH_RIDER', rider_id: imran, rider_name: expect.stringContaining('Imran'),
@@ -117,6 +117,8 @@ describe('filters', () => {
     expect(await ids(`&find=${o.WAIT.order_number}`)).toContain(o.WAIT.id);
     const phone = (await row('WAIT')).customer_phone as string;
     expect(await ids(`&find=${encodeURIComponent(phone.replace(/[^0-9]/g, '').slice(-6))}`)).toContain(o.WAIT.id);
+    expect(await ids(`&find=${encodeURIComponent(`#${o.WAIT.order_number}`)}`)).toEqual(idsOf('WAIT'));
+    expect(await ids(`&find=B-${(await row('BACK')).bill_number}`)).toEqual(idsOf('BACK'));
     expect(await ids(`&find=${encodeURIComponent("%' OR 1=1 --")}`)).toEqual([]);
   });
 
@@ -134,10 +136,21 @@ describe('filters', () => {
 describe('who sees what', () => {
   it('without pos.rider.view no rider name, phone, times or average; without customer.view no phone or address', async () => {
     const hidden = await row('OUT', 'NoRider');
-    expect(hidden).toMatchObject({ rider_name: null, planned_rider_name: null, rider_phone: null, handover_id: null, slip_id: null, handed_at: null, due_at: null, delivered_at: null,
+    expect(hidden).toMatchObject({ rider_name: null, planned_rider_name: null, rider_phone: null, handover_id: null, slip_id: null, handover_status: null, handed_at: null, due_at: null, delivered_at: null,
       back_at: null, rider_avg_minutes: null, rider_orders: null, customer_phone: expect.any(String) });
     expect((await row('PLAN', 'NoRider')).planned_rider_name).toBeNull();
     expect(await row('OUT', 'NoCustomer')).toMatchObject({ customer_phone: null, delivery_address: null, rider_name: expect.stringContaining('Imran') });
+  });
+
+  it('without pos.rider.view the hidden times cannot be filtered out either: 403 on list, summary, counts and CSV; those two counts null', async () => {
+    await h.addUser('NoRiderReport', 'CASHIER', { overrides: [['pos.rider.view', 'DENY'], ['pos.delivery.handover', 'DENY'], ['pos.rider.receive', 'DENY'], ['pos.report.view', 'GRANT']] });
+    for (const filter of ['date_of=RIDER_OUT', 'date_of=DELIVERED', 'delivery_step=DELIVERED', 'delivery_step=NOT_DELIVERED']) {
+      for (const path of ['/api/pos/orders', '/api/pos/orders/summary', '/api/pos/orders/delivery-counts', '/api/pos/orders/export.csv']) {
+        expect([path, filter, (await h.call('NoRiderReport', 'GET', `${path}?${range}&${filter}`)).statusCode]).toEqual([path, filter, 403]);
+      }
+    }
+    expect((await h.ok('NoRiderReport', 'GET', `/api/pos/orders/delivery-counts?${range}`)).json()).toMatchObject({ DELIVERED: null, NOT_DELIVERED: null, HANDED_OVER: 2 });
+    expect((await h.ok('NoRiderReport', 'GET', `/api/pos/orders/export.csv?${range}&date_of=PAID`)).statusCode).toBe(200);
   });
 
   it('another branch sees none and counts none; a department screen gets 403', async () => {

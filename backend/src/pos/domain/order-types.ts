@@ -139,11 +139,11 @@ export interface DeliveryListRow extends PosOrderListRow {
   handed_at: string | null; due_at: string | null; delivered_at: string | null; back_at: string | null;
   /** The target: the hand-over's return minutes, before it the area's. */
   target_minutes: number | null;
-  /** The rider's average minutes per order (out to back) and his orders back, on the order's business day. */
+  /** The rider's (or the planned rider's) average minutes per order (out to back) and his orders back, on the order's business day. */
   rider_avg_minutes: number | null; rider_orders: number | null;
 }
-/** How many of the filtered orders stand at each step (kitchen_step / delivery_step themselves left out of the filter). */
-export type DeliveryCounts = Record<KitchenStep | DeliveryStep, number>;
+/** How many of the filtered orders stand at each step (DELIVERED / NOT_DELIVERED null without pos.rider.view; kitchen_step / delivery_step themselves left out of the filter). */
+export type DeliveryCounts = Record<KitchenStep | DeliveryStep, number | null>;
 
 /** Mahir 2.3: the footer of a filtered list (every matching order, not one page). */
 export interface OrderListSummary {
