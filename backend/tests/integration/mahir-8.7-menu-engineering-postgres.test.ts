@@ -327,6 +327,8 @@ describe('AC-7: who, and which branch', () => {
     await f.send('Other', f.takeaway([ITEM(naan, 2, '100.00')], '100.00', counter));
     const r = await report(DAY1, today, '', 'Other');
     expect(r).toMatchObject({ days: 1, category_options: [{ id: category, name: 'Naan' }], totals: { items: 1, sale: '100.00', cost: '40.00', profit: '60.00' }, addons: { rows: [] }, apart: { items: 0 } });
+    // This branch's days are not the other's period before.
+    expect((await report(today, today, '', 'Other')).previous).toBeNull();
     expect(r.rows).toMatchObject([{ key: naan, name: 'Roghni', category: 'Naan', cost: '20.00' }]);
     expect(still(await report(DAY1, today))).toEqual(mine);
     // The other branch's category: nothing, and no word about it.
@@ -357,5 +359,18 @@ describe('AC-9: limits and the CSV', () => {
     expect(rows.find(x => x.startsWith('TOTAL'))).toBe(`TOTAL,,,,${r.totals.quantity},,,${r.totals.cost_pct},${r.totals.profit_each},${r.totals.sale},${r.totals.profit},100.0,,`);
     expect(rows.at(-1)).toContain(CATEGORY_NOTE);
     for (const text of [answer.body, JSON.stringify(r)]) expect(text).not.toMatch(/Sara|Customer|0300|House 1/);
+  });
+});
+
+describe('AC-8: the day is closed after the report was open', () => {
+  it('what was sold after the last look, and the closed day from then on', async () => {
+    const before = rowOf(await report(today), m.pepsi.size)!.quantity;
+    await send(f.takeaway([ITEM(m.pepsi.size, 5, '500.00')], '500.00'));
+    await asOwner(`UPDATE pos_business_day SET status = 'CLOSED', closed_at = clock_timestamp(), closed_by = $2 WHERE id = $1`, [days[2], h.users.Manager!.id]);
+    for (let look = 0; look < 2; look += 1) {
+      const r = await report(today);
+      expect([r.open, rowOf(r, m.pepsi.size)!.quantity]).toEqual([false, before + 5]);
+      expect(still(r)).toEqual(still(await fresh(today)));
+    }
   });
 });
