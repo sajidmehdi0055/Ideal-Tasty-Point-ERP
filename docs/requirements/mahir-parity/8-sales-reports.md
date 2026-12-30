@@ -224,7 +224,7 @@ Made = the line was Ready or handed over when it was cancelled. "Khud" = the Man
 
 # Slice 8.7 — Menu engineering
 
-Written 2026-12-30. Status: screen list and design (Design artifact "Phase 8.7: Menu engineering design", https://claude.ai/artifact/4kaV5aMp55cddDMg7Wqd8S; copy in `docs/design/mahir-8.7/`). **Not approved yet; no code before the owner's OK.** Source: read-only look at Mahir on 2026-12-30 (its report is marked beta, admins only).
+Written 2026-12-30. Status: screen list and design (Design artifact "Phase 8.7: Menu engineering design", https://claude.ai/artifact/4kaV5aMp55cddDMg7Wqd8S; copy in `docs/design/mahir-8.7/`). **Approved by the owner 2026-12-30 (PKQ-357): compared with its own category; design OK.** Source: read-only look at Mahir on 2026-12-30 (its report is marked beta, admins only).
 
 | Mahir | Ours in 8.7 |
 |---|---|
@@ -241,7 +241,7 @@ Our figures (proposal): sold and sale as Item sale (8.3: business days, net of c
 
 Reads another module's data: the Architect is required.
 
-## Owner questions for 8.7
+## Owner questions for 8.7 (answered, PKQ-357)
 
 - **Q-1** Compare an item with its own category (recommended; as Mahir: a pizza against pizzas), or with the whole menu?
 - **Q-2** Is the design OK to start the code?
