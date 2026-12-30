@@ -19,7 +19,7 @@ import { addUser, identityApp } from './helpers/identity-app.js';
  */
 const SUPPLIER = '1e8a523b-6a0f-4a5f-9a43-1f7d2b6c9e10';
 const BANK = '2e8a523b-6a0f-4a5f-9a43-1f7d2b6c9e10';
-const base = { direction: 'TO_SUPPLIER', supplier_id: SUPPLIER, amount: '100', method: 'CASH' };
+const base = { direction: 'TO_SUPPLIER', supplier_id: SUPPLIER, amount: '100', parts: [{ amount: '100', method: 'CASH', cash_from: 'OFFICE' }] };
 const apps: FastifyInstance[] = [];
 let passwordHash = '';
 beforeAll(async () => { passwordHash = await hashPassword('good-password-1'); });
@@ -35,32 +35,38 @@ describe('requests (5)', () => {
     expect(ok({ payment_date: '2026-12-01' })).toBe(false);
     expect(ok({ note: ' ' })).toBe(false);
     expect(ok({ note: 'x'.repeat(501) })).toBe(false);
-    expect(ok({ reference: 'x'.repeat(61) })).toBe(false);
-    expect(ok({ reference: 'TRX\n1' })).toBe(false);
+    const part = (extra: object) => ok({ parts: [{ amount: '100', method: 'CARD', ...extra }] });
+    expect([part({ reference: 'x' }), part({ reference: 'x'.repeat(61) }), part({ reference: 'TRX\n1' }), part({ amount: '0' }), part({ amount: 100 }), part({ state: 'COUNTED' })])
+      .toEqual([true, false, false, false, false, false]);
+    expect([ok({ parts: [] }), ok({ parts: Array(11).fill(base.parts[0]) }), ok({ method: 'CASH' }), ok({ bank_id: BANK })]).toEqual([false, false, false, false]);
     expect(ok({ approver: { username: 'imran', password: 'x', role: 'OWNER' } })).toBe(false);
   });
 
-  it('D-7: bank and reference by method', () => {
-    const reason = (extra: object) => {
+  it('10.4a A-2, A-4: cash source, account and reference by method, each refusal with its part', () => {
+    const refusal = (...parts: object[]) => {
       try {
-        const { approver: _approver, ...input } = supplierPaymentInputSchema.parse({ ...base, ...extra });
+        const { approver: _approver, ...input } = supplierPaymentInputSchema.parse({ ...base, parts: parts.map(part => ({ amount: '1', ...part })) });
         void _approver;
         checkPaymentInput(input);
         return null;
       } catch (error) {
-        return (error as { details: { reason: string } }).details.reason;
+        const { reason, part_no } = (error as { details: { reason: string; part_no: number } }).details;
+        return [reason, part_no];
       }
     };
-    expect(reason({})).toBeNull();
-    expect(reason({ reference: 'x' })).toBe('REFERENCE_NOT_ALLOWED');
-    expect(reason({ bank_id: BANK })).toBe('BANK_NOT_ALLOWED');
-    expect(reason({ method: 'CARD' })).toBeNull();
-    expect(reason({ method: 'CARD', reference: 'slip 4' })).toBeNull();
-    expect(reason({ method: 'CARD', bank_id: BANK })).toBe('BANK_NOT_ALLOWED');
+    const cash = { method: 'CASH', cash_from: 'COUNTER' };
+    expect(refusal(cash, { ...cash, cash_from: 'OFFICE' })).toBeNull();
+    expect(refusal(cash, { method: 'CASH' })).toEqual(['CASH_FROM_REQUIRED', 2]);
+    expect(refusal({ ...cash, reference: 'x' })).toEqual(['REFERENCE_NOT_ALLOWED', 1]);
+    expect(refusal({ ...cash, account_id: BANK })).toEqual(['ACCOUNT_NOT_ALLOWED', 1]);
+    expect(refusal({ method: 'CARD', account_id: BANK })).toBeNull();
+    expect(refusal({ method: 'CARD', account_id: BANK, reference: 'slip 4' })).toBeNull();
+    expect(refusal({ method: 'CARD' })).toEqual(['ACCOUNT_REQUIRED', 1]);
     for (const method of ['BANK', 'CHEQUE']) {
-      expect(reason({ method, reference: 'x' })).toBe('BANK_REQUIRED');
-      expect(reason({ method, bank_id: BANK })).toBe('REFERENCE_REQUIRED');
-      expect(reason({ method, bank_id: BANK, reference: 'x' })).toBeNull();
+      expect(refusal({ method, reference: 'x' })).toEqual(['ACCOUNT_REQUIRED', 1]);
+      expect(refusal(cash, cash, { method, account_id: BANK })).toEqual(['REFERENCE_REQUIRED', 3]);
+      expect(refusal({ method, account_id: BANK, reference: 'x', cash_from: 'OFFICE' })).toEqual(['CASH_FROM_NOT_ALLOWED', 1]);
+      expect(refusal({ method, account_id: BANK, reference: 'x' })).toBeNull();
     }
   });
 
@@ -99,6 +105,10 @@ describe('numbers and texts (5)', () => {
     expect(statementDetails(line)).toBe('Cheque · Meezan · 003401 · likhi: 15 Dec');
     expect(statementDetails({ ...line, direction: 'FROM_SUPPLIER', method: 'CASH', bank_name: null, reference: null, written_on: null })).toBe('Supplier se wapas mila · Cash');
     expect(statementDetails({ ...line, kind: 'REVERSAL', reason: 'Wrong supplier' })).toBe('SP-000015 ki ulti entry · Wrong supplier');
+    // 10.4a: a cash part says from which cash; one line per part of a reversed payment, each naming its part.
+    const cash = { ...line, method: 'CASH' as const, cash_from: 'COUNTER' as const, bank_name: null, reference: null, written_on: null };
+    expect(statementDetails(cash)).toBe('Cash · Counter');
+    expect(statementDetails({ ...cash, kind: 'REVERSAL', reason: 'Twice', in_parts: true })).toBe('SP-000015 ki ulti entry · Cash · Counter · Twice');
     expect(statementDetails({ ...line, kind: 'RETURN', of_bill_number: '131' })).toBe('GR-000131 se');
     expect(statementDetails({ ...line, kind: 'OPENING', note: 'Purana khata' })).toBe('Owner ne likha · Purana khata');
     expect(statementDetails({ ...line, kind: 'BILL', supplier_bill_no: '4410' })).toBe('Bill no. 4410');
@@ -111,7 +121,8 @@ describe('numbers and texts (5)', () => {
       totals: { up: '10.00', down: '0.00' }, closing_balance: '5.00', current_balance: '5.00', balance_if_all_count: '2.00', opening: null,
       pending: [{ source: 'PAYMENT', id: SUPPLIER, number: 'SP-000002', direction: 'TO_SUPPLIER', supplier: { id: SUPPLIER, name: 'Metro' }, amount: '3.00', method: 'BANK',
         bank_name: 'Meezan', reference: '+1', note: null, date: '2026-12-03', created_by_name: 'Bilal', created_role: 'CASHIER', created_at: '2026-12-03T00:00:00Z',
-        state: 'WAITING_APPROVAL', counted_on: null, decision: null, cheque: null, reversal: null }],
+        state: 'WAITING_APPROVAL', counted_on: null, decision: null, cheque: null, reversal: null, counted_amount: '0.00', to_clear_amount: '0.00',
+        parts: [{ id: SUPPLIER, part_no: 1, amount: '3.00', method: 'BANK', cash_from: null, account_name: 'Meezan', reference: '+1', state: 'WAITING_APPROVAL', counted_on: null, cheque: null }] }],
       reversals_waiting: [],
     };
     expect(csvFile(['Date', 'What', 'Number', 'Details', 'Up', 'Down', 'Balance'], statementCells(statement)).split('\r\n')).toEqual([
@@ -132,7 +143,8 @@ describe('numbers and texts (5)', () => {
     const raised = (message: string, code = 'P0001') => Object.assign(new Error(message), { code });
     expect(mapLedgerGuard(raised('SUPPLIER_PAYMENT_REVERSAL_EXISTS: raw text'))).toMatchObject({ status: 409, code: 'SUPPLIER_PAYMENT_REVERSAL_EXISTS' });
     expect(String(mapLedgerGuard(raised('SUPPLIER_INACTIVE: raw text')))).not.toContain('raw text');
-    expect(mapLedgerGuard(raised('BANK_INVALID: x'))).toMatchObject({ status: 400, details: { reason: 'BANK_INVALID' } });
+    // Mahir 10.4a: these two can only be a fault of the software: 500 with a log line.
+    for (const fault of ['PAYMENT_PARTS_REQUIRED: x', 'PAYMENT_PARTS_NOT_EQUAL: x'].map(m => raised(m))) expect(mapLedgerGuard(fault)).toBe(fault);
     expect(mapLedgerGuard(raised('OPENING_AFTER_FIRST_ENTRY: … (2026-12-05)'))).toMatchObject({ status: 409, details: { first_entry_date: '2026-12-05' } });
     expect(mapLedgerGuard(raised('SUPPLIER_PAYMENT_OWNER_ONLY: x'))).toMatchObject({ status: 403 });
     for (const other of [raised('Supplier cheque: it must be a cheque of the branch'), raised('SUPPLIER_INACTIVE: x', '23505'), new Error('x')]) expect(mapLedgerGuard(other)).toBe(other);
