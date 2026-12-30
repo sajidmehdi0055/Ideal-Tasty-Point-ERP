@@ -1,10 +1,11 @@
 import { useCallback, useState, type ReactNode } from 'react';
 import { Button, Modal, useToast } from '../../../design-system/components';
 import { PrinterIcon } from '../../../design-system/icons';
-import { getOrder, getOrderBill, printUnpaidBill as recordUnpaidPrint, reprintBill } from '../api';
+import { getOrder, getOrderBill, getRiderSlip, printUnpaidBill as recordUnpaidPrint, reprintBill } from '../api';
 import { describePosError } from '../messages';
 import { BillReceipt } from '../pay/receipt/Receipts';
 import { handoverCandidates } from '../riders/HandoverDialog';
+import { RiderSlipPrint } from '../riders/receipt/RiderSlip';
 import { PrintSlip } from '../order/KitchenSlip';
 import { orderHandle, orderLabel } from '../order/shared';
 import type { OrderTicket, PosOrder, PosOrderRow } from '../types';
@@ -139,4 +140,17 @@ export function useOrderPrints(print: (node: ReactNode) => void): OrderPrints {
   );
 
   return { busy, printBill, printKitchenSlip, overlay };
+}
+
+/** Prints a rider slip again (Dispatcher; the Delivery orders table, whose unpaid bill is on the slip while the order is out). */
+export function useRiderSlipPrint(print: (node: ReactNode) => void, receiptText: { header: string | null; footer: string | null }) {
+  const toast = useToast();
+  return async (slipId: string, label: string) => {
+    try {
+      const slip = await getRiderSlip(slipId);
+      print(<RiderSlipPrint slip={slip} header={receiptText.header} footer={receiptText.footer} />);
+    } catch (error) {
+      toast.error({ title: `Couldn't print ${label}`, detail: describePosError(error) });
+    }
+  };
 }

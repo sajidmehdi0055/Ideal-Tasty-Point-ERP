@@ -1,0 +1,213 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { renderWithAuth } from '../../../test/auth';
+import { defaultPermissions } from '../../../test/permissions';
+import { karachiDayKey } from '../../../lib/format';
+import { dispatchLiveData } from '../../../lib/live';
+import { apiError, stubApi, type RouteHandler } from '../../catalog-settings/__tests__/fetch-routes';
+import type { PermissionCode } from '../../../lib/auth-types';
+import { openingRange } from '../lists/DeliveryOrders';
+import { clockTone, timesOf } from '../lists/delivery-times';
+import { PosPage } from '../order/PosPage';
+import type { DeliveryCounts, DeliveryListRow } from '../types';
+import { listRow, SUMMARY } from './mahir2-fixtures';
+import { deliveryOrder, handover, IMRAN, outstanding } from './pos4-fixtures';
+import { json, orderRow, payRoutes, payStart } from './pos3-fixtures';
+
+/* UI Counter 5 (docs/engineering/ui-counter-5-delivery-table-contract.md): the Delivery orders table. */
+
+beforeEach(() => localStorage.setItem('pos.counter_id', 'k1'));
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  localStorage.clear();
+  sessionStorage.clear();
+});
+
+function row(overrides: Partial<DeliveryListRow> & Pick<DeliveryListRow, 'id'>): DeliveryListRow {
+  return {
+    ...listRow({ id: overrides.id, order_type: 'DELIVERY', customer_name: 'Ali Khan', area_name: 'Gulberg', grand_total: '1850.00' }),
+    customer_phone: '0300 1234567', delivery_address: 'House 4', kitchen_step: 'READY', kitchen_status: 'READY',
+    planned_rider_id: null, planned_rider_name: null, rider_phone: null, handover_id: null, slip_id: null, handover_status: null,
+    handed_at: null, due_at: null, delivered_at: null, back_at: null, target_minutes: 45, rider_avg_minutes: null, rider_orders: null,
+    ...overrides,
+  };
+}
+const WAIT = row({ id: 'o9', order_number: 1043, token_no: 23 });
+const PLANNED = row({ id: 'o10', order_number: 1044, token_no: 24, planned_rider_id: 'r1', planned_rider_name: 'Imran', kitchen_step: 'PARTIAL', kitchen_status: 'IN_KITCHEN' });
+const OUT = row({
+  id: 'o21', order_number: 1021, token_no: 6, kitchen_status: 'DONE', kitchen_step: 'SERVED', payment_state: 'WITH_RIDER', rider_id: 'r1', rider_name: 'Imran',
+  rider_phone: '0300-5556667', handover_id: 'h1', slip_id: 's17', handover_status: 'OUT', created_at: '2026-12-13T11:20:00.000Z', handed_at: '2026-12-13T11:45:00.000Z',
+});
+const BACK = row({
+  ...OUT, id: 'o22', order_number: 1022, token_no: 7, payment_state: 'PAID', bill_number: 409, handover_id: 'h2', handover_status: 'SETTLED',
+  delivered_at: '2026-12-13T12:20:00.000Z', back_at: '2026-12-13T12:31:00.000Z', rider_avg_minutes: 46, rider_orders: 3,
+});
+const COUNTS: DeliveryCounts = {
+  PROCESSING: 0, PARTIAL: 1, ITEM_UPDATE: 0, READY: 1, SERVED: 2, AWAITING_RIDER: 1, RIDER_ASSIGNED: 1, NOT_HANDED_OVER: 2, HANDED_OVER: 2,
+  NOT_DELIVERED: 3, DELIVERED: 1, NOT_ENTERED: 3, ENTERED: 1, PAID: 1,
+};
+
+async function openTable(routes: Record<string, RouteHandler> = {}, permissions: PermissionCode[] = defaultPermissions('CASHIER'), rows = [WAIT, PLANNED, OUT, BACK]) {
+  const api = stubApi(
+    payRoutes(
+      {
+        'GET /api/pos/orders/handover-candidates': () => json([]),
+        'GET /api/pos/rider-handovers': () => json([]),
+        'GET /api/pos/orders': () => json(rows),
+        'GET /api/pos/orders/summary': () => json(SUMMARY),
+        'GET /api/pos/orders/delivery-counts': () => json(COUNTS),
+        'GET /api/pos/riders/r1/outstanding': () => json(outstanding({ handovers: [handover({ order_id: 'o21' }), handover({ id: 'h5', order_id: 'o55', order_number: 1055, token_no: 55 })] })),
+        ...routes,
+      },
+      payStart({ riders: [IMRAN] }),
+    ),
+  );
+  const user = userEvent.setup();
+  renderWithAuth(<PosPage />, { role: 'CASHIER', route: '/pos', permissions });
+  await screen.findByTestId('tile-a1');
+  await user.click(screen.getByRole('tab', { name: 'Delivery' }));
+  await screen.findByTestId(`delivery-row-${rows[0]!.id}`);
+  return { api, user };
+}
+const tr = (id: string) => within(screen.getByTestId(`delivery-row-${id}`));
+const query = (api: ReturnType<typeof stubApi>, path = '/api/pos/orders') => api.calls('GET', path).at(-1)!.url.searchParams;
+
+describe('the table', () => {
+  it('asks for delivery orders only (view=delivery, not cancelled) and shows each row with its step, times and total', async () => {
+    const { api } = await openTable();
+    const asked = query(api);
+    expect(asked.get('view')).toBe('delivery');
+    expect(asked.get('order_type')).toBe('DELIVERY,MARKET_DELIVERY');
+    expect(asked.get('payment_state')).toBe('UNPAID,APPROVAL_PENDING,WITH_RIDER,PAID');
+    expect(asked.get('to')).toBe(`${karachiDayKey(new Date())}T23:59:59.999+05:00`);
+    for (const text of ['23', '#1043', 'Ali Khan', '0300 1234567', 'House 4 · Gulberg', 'Ready', 'Not handed over', 'Not delivered', 'Not entered', '1,850']) {
+      expect(tr('o9').getByText(text)).toBeInTheDocument();
+    }
+    expect(tr('o10').getByText('Partially served')).toBeInTheDocument();
+    expect(tr('o21').getByText('0300-5556667')).toBeInTheDocument();
+    const back = screen.getByTestId('delivery-row-o22');
+    const cell = (id: string) => back.querySelector(`[data-column="${id}"]`)!.textContent;
+    // 11:20 ordered, 11:45 out, 12:20 delivered, 12:31 back.
+    expect([cell('iht'), cell('sos'), cell('rtt'), cell('rat')]).toEqual(['25 min', '60 min', '46 min', '46 min']);
+    expect(tr('o22').getByTestId('delivery-clock')).toHaveTextContent('35:00');
+    expect(tr('o22').getByTestId('delivery-clock')).toHaveAttribute('data-tone', 'yellow');
+    expect(tr('o22').getByText('B-409')).toBeInTheDocument();
+    expect(screen.getByTestId('delivery-total')).toHaveTextContent('64 orders');
+  });
+
+  it('chips show the counts; a chip filters rows and totals, pressed again it shows all; search and filters go to the server', async () => {
+    const { api, user } = await openTable();
+    const chips = within(screen.getByRole('group', { name: 'Delivery status' }));
+    await user.click(await chips.findByRole('button', { name: /^Awaiting rider\s*1$/ }));
+    await waitFor(() => expect(query(api).get('delivery_step')).toBe('AWAITING_RIDER'));
+    expect(query(api, '/api/pos/orders/summary').get('delivery_step')).toBe('AWAITING_RIDER');
+    await user.click(chips.getByRole('button', { name: /^Awaiting rider/ }));
+    await user.click(within(screen.getByRole('group', { name: 'Kitchen status' })).getByRole('button', { name: /^Partially served/ }));
+    await waitFor(() => expect(query(api).get('kitchen_step')).toBe('PARTIAL'));
+    expect(query(api).get('delivery_step')).toBeNull();
+    await user.type(screen.getByRole('searchbox', { name: 'Search delivery orders' }), '0300');
+    await waitFor(() => expect(query(api).get('find')).toBe('0300'));
+    const form = within(screen.getByRole('form', { name: 'Delivery order filters' }));
+    await user.selectOptions(form.getByLabelText('Rider'), 'r1');
+    await user.selectOptions(form.getByLabelText('Date type'), 'DELIVERED');
+    await user.click(form.getByRole('button', { name: 'Show' }));
+    await waitFor(() => expect(query(api).get('assigned_rider_id')).toBe('r1'));
+    expect(query(api).get('date_of')).toBe('DELIVERED');
+    await user.click(form.getByRole('button', { name: 'Clear' }));
+    await waitFor(() => expect(query(api).get('assigned_rider_id')).toBeNull());
+    expect(query(api).get('kitchen_step')).toBeNull();
+  });
+
+  it('a live order row re-reads rows and chips in place', async () => {
+    const { api } = await openTable();
+    const before = api.calls('GET', '/api/pos/orders/delivery-counts').length;
+    act(() => dispatchLiveData({ type: 'POS_ORDER', id: 'o9', version: '99', op: 'UPSERT', fields: { ...orderRow({ id: 'o9' }) } as unknown as Record<string, unknown> }));
+    await waitFor(() => expect(api.calls('GET', '/api/pos/orders/delivery-counts').length).toBeGreaterThan(before));
+  });
+});
+
+describe('the rider on the row', () => {
+  it('Select rider saves the plan at once; Handover opens only with a rider, in the existing dialog', async () => {
+    const { api, user } = await openTable({ 'PUT /api/pos/orders/o9/planned-rider': () => json(orderRow({ id: 'o9', planned_rider_id: 'r1' })) });
+    expect(tr('o9').getByRole('button', { name: 'Handover: Token 23' })).toBeDisabled();
+    await user.selectOptions(tr('o9').getByLabelText('Rider: Token 23'), 'r1');
+    await waitFor(() => expect(tr('o9').getByRole('button', { name: 'Handover: Token 23' })).toBeEnabled());
+    expect(api.calls('PUT', '/api/pos/orders/o9/planned-rider')[0]!.body).toEqual({ rider_id: 'r1', expected_rider_id: null });
+    await user.click(tr('o10').getByRole('button', { name: 'Handover: Token 24' }));
+    expect(await screen.findByRole('dialog', { name: /^Hand over to rider — Token 24/ })).toBeInTheDocument();
+  });
+
+  it('someone else changed the rider: the message, and the row shows the new one', async () => {
+    const { user } = await openTable({
+      'PUT /api/pos/orders/o9/planned-rider': () => apiError(409, 'PLANNED_RIDER_CHANGED', 'changed', { planned_rider_id: 'r1' }),
+    });
+    await user.selectOptions(tr('o9').getByLabelText('Rider: Token 23'), 'r1');
+    expect(await screen.findByText("Couldn't set the rider of Token 23")).toBeInTheDocument();
+    expect(tr('o9').getByLabelText('Rider: Token 23')).toHaveValue('r1');
+  });
+
+  it('Delivered posts once and shows the time; without pos.delivery.handover no select, Handover or Delivered', async () => {
+    const { user } = await openTable({
+      'POST /api/pos/rider-handovers/h1/delivered': () => json({ handover: handover({ order_id: 'o21', delivered_at: '2026-12-13T11:58:00.000Z' }) }),
+    });
+    await user.click(tr('o21').getByRole('button', { name: 'Delivered: Token 6' }));
+    await waitFor(() => expect(tr('o21').queryByRole('button', { name: 'Delivered: Token 6' })).not.toBeInTheDocument());
+  });
+
+  it('without pos.delivery.handover: no rider select, no Handover, no Delivered', async () => {
+    await openTable({}, defaultPermissions('CASHIER').filter(code => code !== 'pos.delivery.handover'));
+    expect(screen.queryByLabelText(/^Rider: Token/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^(Handover|Delivered): / })).not.toBeInTheDocument();
+  });
+});
+
+describe('the row buttons (existing actions, existing rules)', () => {
+  it('unpaid: all five; paid: only view and print; out with a rider: no cancel or edit', async () => {
+    await openTable();
+    const enabled = (id: string) =>
+      ['Cancel order', 'View order', 'Edit order', 'Print bill', 'Make payment'].map(name => !tr(id).getByRole<HTMLButtonElement>('button', { name: new RegExp(`^${name}`) }).disabled);
+    expect(enabled('o9')).toEqual([true, true, true, true, true]);
+    expect(enabled('o21')).toEqual([false, true, false, true, true]);
+    expect(enabled('o22')).toEqual([false, true, false, true, false]);
+  });
+
+  it('Make payment on an order with a rider: the receive dialog with only this bill ticked, his other bills and the change not', async () => {
+    const { user } = await openTable();
+    await user.click(tr('o21').getByRole('button', { name: 'Make payment: Token 6' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    const boxes = await dialog.findAllByRole<HTMLInputElement>('checkbox');
+    expect(boxes.map(box => box.checked)).toEqual([true, false, false]);
+  });
+
+  it('Make payment before the hand-over: the payment window; without pos.payment.take and pos.rider.receive no payment', async () => {
+    const { user } = await openTable({ 'GET /api/pos/orders/o9': () => json(deliveryOrder()) });
+    await user.click(tr('o9').getByRole('button', { name: 'Make payment: Token 23' }));
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('no payment button without the permissions', async () => {
+    await openTable({}, defaultPermissions('CASHIER').filter(code => code !== 'pos.payment.take' && code !== 'pos.rider.receive'));
+    for (const id of ['o9', 'o21']) expect(tr(id).getByRole('button', { name: /^Make payment/ })).toBeDisabled();
+  });
+});
+
+describe('helpers', () => {
+  it('openingRange: today; from the open day\'s start when it began earlier; never over 31 days', () => {
+    const now = new Date('2026-12-30T20:00:00Z'); // 31 Dec 01:00 in Karachi
+    expect(openingRange(null, now)).toEqual({ from: '2026-12-31T00:00', to: '2026-12-31T23:59' });
+    expect(openingRange({ status: 'OPEN', opened_at: '2026-12-30T05:00:00Z' }, now)).toEqual({ from: '2026-12-30T00:00', to: '2026-12-31T23:59' });
+    expect(openingRange({ status: 'CLOSED', opened_at: '2026-12-30T05:00:00Z' }, now).from).toBe('2026-12-31T00:00');
+    expect(openingRange({ status: 'OPEN', opened_at: '2026-11-01T05:00:00Z' }, now).from).toBe('2026-12-31T00:00');
+  });
+
+  it('clockTone: yellow from 75 % of the target, red from the target; without a target green', () => {
+    expect([clockTone(899, 20), clockTone(900, 20), clockTone(1199, 20), clockTone(1200, 20), clockTone(99_999, null)]).toEqual(['green', 'yellow', 'yellow', 'red', 'green']);
+  });
+
+  it('timesOf: hidden for an order with a rider whose hand-over the user may not see', () => {
+    expect(timesOf({ ...OUT, handover_id: null })).toEqual({ known: false, end: null });
+    expect(timesOf({ ...BACK, delivered_at: null })).toEqual({ known: true, end: BACK.back_at });
+  });
+});

@@ -1,12 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { Badge, Button, EmptyState, ErrorState, Input, LoadingState, LoadMore, Select, useToast } from '../../../design-system/components';
 import { DownloadIcon, PrinterIcon, SlidersHorizontalIcon } from '../../../design-system/icons';
 import { saveDownload } from '../../../lib/api-client';
 import { formatDateTime, formatTime } from '../../../lib/format';
-import { useLiveRows } from '../../../lib/live';
-import { usePagedList } from '../../../lib/paging';
 import { ActionMenu, type ActionMenuItem } from '../../stock/components/ActionMenu';
-import { downloadOrdersCsv, getOrder, getOrderSummary, listOrderRows, listShifts, type OrderListFilters } from '../api';
+import { downloadOrdersCsv, getOrder, listOrderRows, listShifts, type OrderListFilters } from '../api';
 import { RefundDialog } from '../approvals/RefundDialog';
 import { orderClosed } from '../approvals/OrderMoney';
 import { describePosError } from '../messages';
@@ -15,10 +13,11 @@ import { formatMoney, formatRs, paisaOf } from '../money';
 import { offeredOrderTypes, ORDER_TYPES } from '../order-types';
 import { ResizableHeader } from '../order/OrderBoard';
 import { ORDER_TYPE_LABELS, orderHandle, PaymentBadge, PendingApprovalBadge, ReferenceNote } from '../order/shared';
-import { A4Print } from '../reports/DayReportPage';
 import type { OrderListSummary, OrderType, PaymentState, PosOrder, PosOrderListRow, PosOrderRow, PosStart, ShiftSummary } from '../types';
 import { ColumnChooser, usePersistedColumns, type ChoosableColumn } from './ColumnChooser';
 import { ItemHistoryDialog } from './ItemHistory';
+import { OrderListPrint } from './OrderListPrint';
+import { useOrderList } from './use-order-list';
 import { billPrintAllowed, editable, receivable, refundOffered, riderAssignable, useOrderPrints } from './order-actions';
 
 /**
@@ -34,8 +33,6 @@ import { billPrintAllowed, editable, receivable, refundOffered, riderAssignable,
 
 export const DONE_ORDERS_PAGE_SIZE = 50;
 export const DONE_COLUMNS_KEY = 'pos.done_orders.columns';
-/** A burst of live rows gives one re-read, this long after the last. */
-export const DONE_LIVE_DEBOUNCE_MS = 400;
 
 type ColumnId =
   | 'type' | 'order' | 'bill' | 'token' | 'order_time' | 'paid_time' | 'waiter' | 'customer' | 'payment' | 'subtotal' | 'discount' | 'tax'
@@ -163,38 +160,6 @@ function activeCount(draft: DoneFilterDraft): number {
   return (draft.orderTypes.length > 0 ? 1 : 0) + (draft.paymentStates.length > 0 ? 1 : 0) + TEXT_FILTERS.filter(name => draft[name].trim() !== '').length;
 }
 
-/**
- * Merges a fresh first page into the rows shown (newest created first): rows in the page are replaced or added; a
- * shown row newer than the page's last row that the page no longer has (it left the filters) is dropped; older rows
- * (later pages) stay. A last page (no next cursor) is the whole list.
- */
-export function mergeFirstPage(shown: readonly PosOrderListRow[], page: readonly PosOrderListRow[], hasMore: boolean): PosOrderListRow[] {
-  if (!hasMore) return [...page];
-  const fresh = new Map(page.map(row => [row.id, row]));
-  const boundary = page.length > 0 ? page[page.length - 1]!.created_at : null;
-  const kept = shown.filter(row => !fresh.has(row.id) && boundary !== null && row.created_at < boundary);
-  return [...page, ...kept];
-}
-
-interface Person {
-  name: string;
-  received: boolean;
-  placed: boolean;
-}
-/** The people of some rows added to those seen before (who took the money, who placed the order). */
-function notePeople(seen: ReadonlyMap<string, Person>, rows: readonly PosOrderListRow[]): ReadonlyMap<string, Person> {
-  const next = new Map(seen);
-  const note = (id: string, name: string, which: 'received' | 'placed') => {
-    const known = next.get(id);
-    next.set(id, { received: known?.received ?? false, placed: known?.placed ?? false, name, [which]: true });
-  };
-  for (const row of rows) {
-    if (row.received_by && row.received_by_name) note(row.received_by, row.received_by_name, 'received');
-    note(row.placed_by, row.placed_by_name, 'placed');
-  }
-  return next;
-}
-
 const plain = (value: string | null | undefined) => (value ? value : '—');
 /** A discount shown as taken off ("-150"); none "0". */
 const minus = (value: string) => (paisaOf(value) > 0n ? `-${formatMoney(value)}` : formatMoney(value));
@@ -269,62 +234,7 @@ export function DoneOrders({
   const prints = useOrderPrints(print);
 
   const filters = useMemo(() => filtersOf(applied), [applied]);
-  const key = useMemo(() => JSON.stringify(filters), [filters]);
-  const list = usePagedList<PosOrderListRow>(key, cursor => listOrderRows(filters, { limit: DONE_ORDERS_PAGE_SIZE, cursor }), describePosError);
-  const { patch } = list;
-
-  const [summary, setSummary] = useState<{ key: string; status: 'live'; data: OrderListSummary } | { key: string; status: 'error' } | null>(null);
-  const [summaryToken, setSummaryToken] = useState(0);
-  useEffect(() => {
-    let ignore = false;
-    getOrderSummary(filters).then(
-      data => !ignore && setSummary({ key, status: 'live', data }),
-      () => !ignore && setSummary(current => (current?.key === key && current.status === 'live' ? current : { key, status: 'error' })),
-    );
-    return () => {
-      ignore = true;
-    };
-  }, [filters, key, summaryToken]);
-  const shownSummary = summary?.key === key ? summary : null;
-
-  // ADR-0021: a live order row re-reads the first page and the totals (debounced), merged into the rows shown.
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const filtersRef = useRef(filters);
-  useEffect(() => {
-    filtersRef.current = filters;
-  });
-  const refresh = useCallback(() => {
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(() => {
-      timer.current = null;
-      const forFilters = filtersRef.current;
-      listOrderRows(forFilters, { limit: DONE_ORDERS_PAGE_SIZE }).then(
-        page => {
-          if (filtersRef.current !== forFilters) return;
-          patch(rows => mergeFirstPage(rows, page.rows, page.nextCursor !== null));
-        },
-        () => undefined, // the next live row or Dikhao brings it
-      );
-      setSummaryToken(value => value + 1);
-    }, DONE_LIVE_DEBOUNCE_MS);
-  }, [patch]);
-  useEffect(
-    () => () => {
-      if (timer.current) clearTimeout(timer.current);
-    },
-    [],
-  );
-  useLiveRows('POS_ORDER', { onData: refresh, onReset: refresh });
-
-  // Received by / Placed by: the people seen in the rows read (no staff list is open to the Counter); kept across filters.
-  const rows = list.state.status === 'live' ? list.state.rows : null;
-  const [people, setPeople] = useState<{ from: readonly PosOrderListRow[] | null; seen: ReadonlyMap<string, Person> }>({ from: null, seen: new Map() });
-  if (rows && rows !== people.from) setPeople({ from: rows, seen: notePeople(people.seen, rows) });
-  const peopleOptions = (which: 'received' | 'placed') =>
-    [...people.seen]
-      .filter(([, entry]) => entry[which])
-      .map(([id, entry]) => ({ value: id, label: entry.name }))
-      .sort((a, b) => a.label.localeCompare(b.label));
+  const { list, summary: shownSummary, refresh, people: peopleOptions } = useOrderList<PosOrderListRow>(filters, listOrderRows, DONE_ORDERS_PAGE_SIZE);
 
   const [shifts, setShifts] = useState<ShiftSummary[]>([]);
   useEffect(() => {
@@ -600,39 +510,16 @@ export function DoneOrders({
         />
       ) : null}
       {printing && list.state.status === 'live' ? (
-        <A4Print key={printing.id} onDone={donePrinting}>
-          <h1 style={{ fontSize: '14px', fontWeight: 800 }}>Done orders</h1>
-          <p>
-            {rangeText} · printed {formatDateTime(printing.at)}
-          </p>
-          <table style={{ width: '100%', borderCollapse: 'collapse' }} aria-label="Done orders print">
-            <thead>
-              <tr>
-                {visible.map(column => (
-                  <th key={column.id} style={{ textAlign: MONEY_COLUMNS.has(column.id) ? 'right' : 'left', borderBottom: '1px solid #000', padding: '2px 4px' }}>
-                    {column.label}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {list.state.rows.map(row => (
-                <tr key={row.id}>
-                  {visible.map(column => (
-                    <td key={column.id} style={{ textAlign: MONEY_COLUMNS.has(column.id) ? 'right' : 'left', padding: '2px 4px' }}>
-                      {printText(row, column.id, shiftName)}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-            {shownSummary?.status === 'live' ? (
-              <tfoot>
-                <TotalsRow visible={visible} summary={shownSummary} total={total} />
-              </tfoot>
-            ) : null}
-          </table>
-        </A4Print>
+        <OrderListPrint
+          key={printing.id}
+          title="Done orders"
+          subtitle={`${rangeText} · printed ${formatDateTime(printing.at)}`}
+          columns={visible.map(column => ({ id: column.id, label: column.label, right: MONEY_COLUMNS.has(column.id) }))}
+          rows={list.state.rows}
+          text={(row, id) => printText(row, id as ColumnId, shiftName)}
+          footer={shownSummary?.status === 'live' ? <TotalsRow visible={visible} summary={shownSummary} total={total} /> : null}
+          onDone={donePrinting}
+        />
       ) : null}
     </section>
   );

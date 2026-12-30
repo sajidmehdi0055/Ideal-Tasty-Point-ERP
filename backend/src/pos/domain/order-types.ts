@@ -116,6 +116,35 @@ export interface PosOrderListRow extends PosOrderRow {
   paid: Money; due: Money;
 }
 
+/**
+ * UI Counter 5 (docs/engineering/ui-counter-5-delivery-table-contract.md 3): where a delivery order stands, all from
+ * existing records. Kitchen: SERVED = left the kitchen (Done), READY, ITEM_UPDATE = items added later still to make,
+ * PARTIAL = some departments ready, PROCESSING = none ready yet.
+ */
+export const KITCHEN_STEPS = ['PROCESSING', 'PARTIAL', 'ITEM_UPDATE', 'READY', 'SERVED'] as const;
+export type KitchenStep = (typeof KITCHEN_STEPS)[number];
+/** The delivery chips; they overlap (an order handed over and delivered is under both). ENTERED = the rider's receipt. */
+export const DELIVERY_STEPS = ['AWAITING_RIDER', 'RIDER_ASSIGNED', 'NOT_HANDED_OVER', 'HANDED_OVER', 'NOT_DELIVERED', 'DELIVERED', 'NOT_ENTERED',
+  'ENTERED', 'PAID'] as const;
+export type DeliveryStep = (typeof DELIVERY_STEPS)[number];
+/** Which time `from` / `to` are of: the order (default), rider out, delivered, paid. */
+export const DATE_KINDS = ['ORDER', 'RIDER_OUT', 'DELIVERED', 'PAID'] as const;
+
+/** A row of the Delivery orders table (`view=delivery`). The rider fields and times are null without pos.rider.view, phone and address without customer.view. */
+export interface DeliveryListRow extends PosOrderListRow {
+  customer_phone: string | null; delivery_address: string | null;
+  kitchen_step: KitchenStep;
+  planned_rider_name: string | null; rider_phone: string | null;
+  handover_id: string | null; slip_id: string | null; handover_status: string | null;
+  handed_at: string | null; due_at: string | null; delivered_at: string | null; back_at: string | null;
+  /** The target: the hand-over's return minutes, before it the area's. */
+  target_minutes: number | null;
+  /** The rider's average minutes per order (out to back) and his orders back, on the order's business day. */
+  rider_avg_minutes: number | null; rider_orders: number | null;
+}
+/** How many of the filtered orders stand at each step (kitchen_step / delivery_step themselves left out of the filter). */
+export type DeliveryCounts = Record<KitchenStep | DeliveryStep, number>;
+
 /** Mahir 2.3: the footer of a filtered list (every matching order, not one page). */
 export interface OrderListSummary {
   count: number;

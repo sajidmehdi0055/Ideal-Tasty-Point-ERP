@@ -1,7 +1,8 @@
 import { likePattern } from '../../inventory/domain/paging.js';
 import type { CustomerPeriod } from '../domain/customer-page.js';
 import type { CancellationsQuery, OrderFilters } from '../domain/order-schemas.js';
-import type { OrderCancellationRow, OrderListSummary, OrderType, PosOrderListRow } from '../domain/order-types.js';
+import { DELIVERY_STEPS, KITCHEN_STEPS, type DeliveryCounts, type DeliveryListRow, type DeliveryStep, type OrderCancellationRow, type OrderListSummary,
+  type OrderType, type PosOrderListRow } from '../domain/order-types.js';
 import { orderDays } from './customer-figures-sql.js';
 import { ORDER_GRAND, ORDER_ROW_FROM, ORDER_ROW_SELECT, toOrderRow, ts, type Db, type OrderRowDb } from './order-sql.js';
 import { readCancellationsById } from './pos5-sql.js';
@@ -32,6 +33,22 @@ function sortOf(state: Filters['state']): { column: string; desc: boolean } {
   return { column: 'o.created_at', desc: false };
 }
 
+/** What `from` / `to` are compared with (UI Counter 5 `date_of`); the hand-over's time is its slip's. */
+const DATE_COLUMN = {
+  ORDER: 'o.created_at', RIDER_OUT: '(SELECT sl.handed_at FROM pos_rider_slip sl WHERE sl.id = rh.slip_id)', DELIVERED: 'rh.delivered_at', PAID: 'o.paid_at',
+} as const;
+/** UI Counter 5: the steps of a delivery order (domain/order-types.ts), one definition for the rows, the filter and the counts. */
+const STEP_COLUMNS = `, CASE WHEN o.kitchen_status = 'DONE' THEN 'SERVED' WHEN o.kitchen_status = 'READY' THEN 'READY'
+       WHEN EXISTS (SELECT 1 FROM kds_ticket kt WHERE kt.order_id = o.id AND kt.batch_no > 1 AND kt.status = 'NEW') THEN 'ITEM_UPDATE'
+       WHEN tk.ready > 0 THEN 'PARTIAL' ELSE 'PROCESSING' END AS kitchen_step,
+  rh.id IS NOT NULL AS step_out, rh.delivered_at IS NOT NULL AS step_delivered, COALESCE(rh.status = 'SETTLED', false) AS step_entered`;
+const STEP_IS: Record<DeliveryStep, string> = {
+  AWAITING_RIDER: '(NOT x.step_out AND x.planned_rider_id IS NULL)', RIDER_ASSIGNED: '(NOT x.step_out AND x.planned_rider_id IS NOT NULL)',
+  NOT_HANDED_OVER: 'NOT x.step_out', HANDED_OVER: 'x.step_out', NOT_DELIVERED: 'NOT x.step_delivered', DELIVERED: 'x.step_delivered',
+  NOT_ENTERED: 'NOT x.step_entered', ENTERED: 'x.step_entered', PAID: "x.payment_state = 'PAID'",
+};
+const needsSteps = (filters: Filters) => filters.kitchen_step !== undefined || filters.delivery_step !== undefined;
+
 /** The WHERE of the inner query (on `o` and the ORDER_ROW_FROM joins) and of the outer one (on the computed payment_state). */
 function whereOf(filters: Filters, branchId: string, dayId: string | null) {
   const values: unknown[] = [branchId];
@@ -41,7 +58,20 @@ function whereOf(filters: Filters, branchId: string, dayId: string | null) {
   if (dayId !== null) inner.push(`o.business_day_id = ${p(dayId)}`);
   if (filters.state !== undefined) inner.push(`o.kitchen_status = ${p(filters.state)}`);
   if (filters.from !== undefined && filters.to !== undefined) {
-    inner.push(`o.created_at >= ${p(filters.from)}::timestamptz`, `o.created_at < ${p(filters.to)}::timestamptz`);
+    const at = DATE_COLUMN[filters.date_of ?? 'ORDER'];
+    inner.push(`${at} >= ${p(filters.from)}::timestamptz`, `${at} < ${p(filters.to)}::timestamptz`);
+  }
+  if (filters.find !== undefined) {
+    // UI Counter 5: the table's one search box: token, order or bill number, customer name, phone, address.
+    const pattern = p(likePattern(filters.find));
+    const any = [`o.customer_name ILIKE ${pattern}`, `o.customer_phone ILIKE ${pattern}`, `o.delivery_address ILIKE ${pattern}`];
+    if (/^[0-9]{1,15}$/.test(filters.find)) {
+      const n = p(Number(filters.find));
+      any.push(`o.token_no = ${n}::bigint`, `o.order_number = ${n}::bigint`, billHas(`fb.bill_number = ${n}::bigint`));
+    }
+    const digits = filters.find.replace(/[^0-9]/g, '');
+    if (digits.length >= 4) any.push(`regexp_replace(o.customer_phone, '[^0-9]', '', 'g') LIKE ${p(`%${digits}%`)}`);
+    inner.push(`(${any.join(' OR ')})`);
   }
   if (filters.search !== undefined) {
     // POS-2 board search, as before: customer name, table name, order number or token.
@@ -73,6 +103,7 @@ function whereOf(filters: Filters, branchId: string, dayId: string | null) {
   if (filters.table_id !== undefined) inner.push(`o.pos_table_id = ${p(filters.table_id)}::uuid`);
   if (filters.waiter_id !== undefined) inner.push(`o.waiter_id = ${p(filters.waiter_id)}::uuid`);
   if (filters.rider_id !== undefined) inner.push(`rh.rider_id = ${p(filters.rider_id)}::uuid`);
+  if (filters.assigned_rider_id !== undefined) inner.push(`COALESCE(rh.rider_id, pos_order_planned_rider(o.id)) = ${p(filters.assigned_rider_id)}::uuid`);
   if (filters.placed_by !== undefined) inner.push(`o.taken_by = ${p(filters.placed_by)}::uuid`);
   if (filters.area_id !== undefined) inner.push(`o.delivery_area_id = ${p(filters.area_id)}::uuid`);
   if (filters.token !== undefined) inner.push(`o.token_no = ${p(filters.token)}::bigint`);
@@ -83,6 +114,8 @@ function whereOf(filters: Filters, branchId: string, dayId: string | null) {
     inner.push(`(${sort.column}, o.id) ${sort.desc ? '<' : '>'} (${p(filters.cursor[0])}::timestamptz, ${p(filters.cursor[1])}::uuid)`);
   }
   const outer = filters.payment_state !== undefined ? [`x.payment_state = ANY(${p(filters.payment_state)}::text[])`] : [];
+  if (filters.kitchen_step !== undefined) outer.push(`x.kitchen_step = ${p(filters.kitchen_step)}`);
+  if (filters.delivery_step !== undefined) outer.push(STEP_IS[filters.delivery_step]);
   return { inner, outer, values, sort };
 }
 
@@ -110,8 +143,8 @@ const FULL_FROM = `
 const DUE = `CASE WHEN x.bill_id IS NULL AND x.payment_state NOT IN ('CANCELLED', 'WRITTEN_OFF') THEN x.grand_n ELSE 0 END`;
 const m2 = (expression: string) => `(${expression})::numeric(14,2)::text`;
 
-function innerSql(full: boolean, sortColumn: string, inner: string[]): string {
-  return `${ORDER_ROW_SELECT}, ${sortColumn} AS sort_at, ${sortColumn}::text AS sort_text${full ? FULL_SELECT : ''}
+function innerSql(full: boolean, sortColumn: string, inner: string[], steps = false): string {
+  return `${ORDER_ROW_SELECT}, ${sortColumn} AS sort_at, ${sortColumn}::text AS sort_text${full ? FULL_SELECT : ''}${steps ? STEP_COLUMNS : ''}
     ${ORDER_ROW_FROM}${full ? FULL_FROM : ''}
     WHERE ${inner.join(' AND ')}`;
 }
@@ -135,7 +168,7 @@ export async function readOrderList(db: Db, branchId: string, dayId: string | nu
   const { inner, outer, values, sort } = whereOf(filters, branchId, dayId);
   values.push(limit);
   const direction = sort.desc ? 'DESC' : 'ASC';
-  return (await db.query<OrderListDb>(`SELECT ${full ? FULL_OUTER : 'x.*'} FROM (${innerSql(full, sort.column, inner)}) x
+  return (await db.query<OrderListDb>(`SELECT ${full ? FULL_OUTER : 'x.*'} FROM (${innerSql(full, sort.column, inner, needsSteps(filters))}) x
     ${outer.length > 0 ? `WHERE ${outer.join(' AND ')}` : ''}
     ORDER BY x.sort_at ${direction}, x.id ${direction} LIMIT $${values.length}`, values)).rows;
 }
@@ -148,6 +181,50 @@ export const toListRow = (row: FullDb): PosOrderListRow => ({
   tax_amount: row.tax_amount, delivery_charge: row.delivery_charge, paid: row.paid, due: row.due,
 });
 
+type DeliveryExtra = Omit<DeliveryListRow, keyof PosOrderListRow> & { id: string };
+
+/** UI Counter 5: the delivery columns of the listed orders (one page), by order id. Read only; every value from an existing record. */
+export async function readDeliveryColumns(db: Db, branchId: string, orderIds: readonly string[]): Promise<Map<string, DeliveryExtra>> {
+  if (orderIds.length === 0) return new Map();
+  const rows = (await db.query<DeliveryExtra>({
+    name: 'uic5-delivery-columns',
+    text: `WITH page AS (
+             SELECT o.id, o.business_day_id, o.customer_phone, o.delivery_address, pr.name AS planned_rider_name, rh.rider_id, rd.phone AS rider_phone,
+                    rh.id AS handover_id, rh.slip_id, rh.status AS handover_status, sl.handed_at, rh.due_at, rh.delivered_at, rh.settled_at,
+                    COALESCE(rh.return_minutes, da.return_minutes)::int AS target_minutes${STEP_COLUMNS}
+             FROM pos_order o
+             CROSS JOIN LATERAL (SELECT count(*) FILTER (WHERE t.status = 'READY')::int AS ready FROM kds_ticket t WHERE t.order_id = o.id) tk
+             LEFT JOIN pos_rider_handover rh ON rh.order_id = o.id
+             LEFT JOIN pos_rider_slip sl ON sl.id = rh.slip_id
+             LEFT JOIN pos_rider rd ON rd.id = rh.rider_id
+             LEFT JOIN pos_rider pr ON pr.id = pos_order_planned_rider(o.id)
+             LEFT JOIN pos_delivery_area da ON da.id = o.delivery_area_id
+             WHERE o.branch_id = $1 AND o.id = ANY($2::uuid[])),
+           average AS (
+             SELECT h.rider_id, h.business_day_id, count(*)::int AS orders,
+                    round(avg(extract(epoch FROM h.settled_at - s.handed_at)) / 60)::int AS minutes
+             FROM pos_rider_handover h JOIN pos_rider_slip s ON s.id = h.slip_id
+             WHERE h.branch_id = $1 AND h.status = 'SETTLED'
+               AND (h.rider_id, h.business_day_id) IN (SELECT rider_id, business_day_id FROM page WHERE rider_id IS NOT NULL)
+             GROUP BY h.rider_id, h.business_day_id)
+           SELECT p.id, p.customer_phone, p.delivery_address, p.kitchen_step, p.planned_rider_name, p.rider_phone, p.handover_id, p.slip_id, p.handover_status,
+                  ${ts('p.handed_at')} AS handed_at, ${ts('p.due_at')} AS due_at, ${ts('p.delivered_at')} AS delivered_at, ${ts('p.settled_at')} AS back_at,
+                  p.target_minutes, a.minutes AS rider_avg_minutes, a.orders AS rider_orders
+           FROM page p LEFT JOIN average a ON a.rider_id = p.rider_id AND a.business_day_id = p.business_day_id`,
+    values: [branchId, orderIds],
+  })).rows;
+  return new Map(rows.map(row => [row.id, row]));
+}
+
+/** UI Counter 5: how many of the filtered orders stand at each step (the chips); the step filters themselves are left out. */
+export async function readDeliveryCounts(db: Db, branchId: string, dayId: string | null, filters: Filters): Promise<DeliveryCounts> {
+  const { inner, outer, values, sort } = whereOf({ ...filters, kitchen_step: undefined, delivery_step: undefined }, branchId, dayId);
+  const counts = [...KITCHEN_STEPS.map(step => [step, `x.kitchen_step = '${step}'`]), ...DELIVERY_STEPS.map(step => [step, STEP_IS[step]])]
+    .map(([step, condition]) => `count(*) FILTER (WHERE ${condition})::int AS "${step}"`);
+  return (await db.query<DeliveryCounts>(`SELECT ${counts.join(', ')} FROM (${innerSql(false, sort.column, inner, true)}) x
+    ${outer.length > 0 ? `WHERE ${outer.join(' AND ')}` : ''}`, values)).rows[0]!;
+}
+
 /** The footer of the filtered list: every matching order (not one page), the same rows and money as the list. */
 export async function readOrderSummary(db: Db, branchId: string, dayId: string | null, filters: Filters): Promise<OrderListSummary> {
   const { inner, outer, values, sort } = whereOf(filters, branchId, dayId);
@@ -155,7 +232,7 @@ export async function readOrderSummary(db: Db, branchId: string, dayId: string |
       ${m2('COALESCE(sum(x.cancelled_n), 0)')} AS cancelled_total, ${m2('COALESCE(sum(x.discount_n), 0)')} AS discount_total,
       ${m2('COALESCE(sum(x.tax_n), 0)')} AS tax_amount, ${m2('COALESCE(sum(x.delivery_n), 0)')} AS delivery_charge,
       ${m2('COALESCE(sum(x.grand_n), 0)')} AS grand_total, ${m2('COALESCE(sum(x.paid_n), 0)')} AS paid, ${m2(`COALESCE(sum(${DUE}), 0)`)} AS due
-    FROM (${innerSql(true, sort.column, inner)}) x ${outer.length > 0 ? `WHERE ${outer.join(' AND ')}` : ''}`, values)).rows[0]!;
+    FROM (${innerSql(true, sort.column, inner, needsSteps(filters))}) x ${outer.length > 0 ? `WHERE ${outer.join(' AND ')}` : ''}`, values)).rows[0]!;
 }
 
 /**

@@ -48,6 +48,7 @@ export function ReceiveDialog({
   print,
   onOpenShift,
   onClose,
+  onlyOrderId,
 }: {
   riderId: string;
   riderName: string;
@@ -64,6 +65,11 @@ export function ReceiveDialog({
   print: (node: ReactNode) => void;
   onOpenShift?: (() => void) | undefined;
   onClose: () => void;
+  /**
+   * UI Counter 5, "Make payment" on one bill (owner PKQ-336: each bill is paid on its own, by whichever cashier takes
+   * it): the dialog opens with only this order ticked; his other orders and the change stay on him unless ticked here.
+   */
+  onlyOrderId?: string | undefined;
 }) {
   const [load, setLoad] = useState<Load>({ status: 'loading' });
   const [token, setToken] = useState(0);
@@ -80,6 +86,22 @@ export function ReceiveDialog({
   const [result, setResult] = useState<ReceiveResult | null>(null);
   const keyRef = useRef<{ key: string; body: string } | null>(null);
   const resultRef = useRef<HTMLDivElement>(null);
+  /** What the dialog has shown already: with `onlyOrderId`, anything new comes unticked. */
+  const shownIds = useRef(new Set<string>());
+  const accept = useCallback(
+    (data: RiderOutstanding) => {
+      if (onlyOrderId !== undefined) {
+        const fresh = (id: string) => !shownIds.current.has(id);
+        const others = data.handovers.filter(handover => fresh(handover.id) && handover.order_id !== onlyOrderId).map(handover => handover.id);
+        const slips = data.change.filter(slip => fresh(slip.slip_id)).map(slip => slip.slip_id);
+        setUnticked(current => new Set([...current, ...others]));
+        setUntickedChange(current => new Set([...current, ...slips]));
+        for (const id of [...data.handovers.map(handover => handover.id), ...slips]) shownIds.current.add(id);
+      }
+      setLoad({ status: 'live', data });
+    },
+    [onlyOrderId],
+  );
   // The result panel takes the focus, so Enter closes (POS-3 MINOR-2 rule).
   useEffect(() => {
     if (result) resultRef.current?.focus();
@@ -106,7 +128,7 @@ export function ReceiveDialog({
     let ignore = false;
     getRiderOutstanding(riderId).then(
       data => {
-        if (!ignore) setLoad({ status: 'live', data });
+        if (!ignore) accept(data);
       },
       (error: unknown) => {
         if (!ignore) setLoad(current => (current.status === 'live' ? current : { status: 'error', message: describePosError(error) }));
@@ -115,7 +137,7 @@ export function ReceiveDialog({
     return () => {
       ignore = true;
     };
-  }, [riderId, token]);
+  }, [riderId, token, accept]);
 
   const data = load.status === 'live' ? load.data : null;
   const handovers = data?.handovers ?? [];
@@ -204,7 +226,7 @@ export function ReceiveDialog({
         if (fresh && Array.isArray(fresh.handovers)) {
           const still = new Set(fresh.handovers.map(handover => handover.id));
           setGone(current => [...current, ...handovers.filter(handover => !still.has(handover.id)).map(handover => ({ handover, text: 'Already received elsewhere' }))]);
-          setLoad({ status: 'live', data: fresh });
+          accept(fresh);
         } else setToken(value => value + 1);
         return;
       }
