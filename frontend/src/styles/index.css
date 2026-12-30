@@ -188,13 +188,30 @@
   --itp-pos-3d-pressed: inset 0 1px 2px rgba(0, 0, 0, 0.5), 0 1px 0 rgba(0, 0, 0, 0.4);
 }
 
-.pos-3d {
+.pos-3d,
+[role='tab'],
+.tab-3d {
   box-shadow: var(--itp-pos-3d);
 }
 
-.pos-3d:active:not(:disabled) {
+.pos-3d:active:not(:disabled),
+[role='tab']:active:not(:disabled),
+.tab-3d:active {
   box-shadow: var(--itp-pos-3d-pressed);
   transform: translateY(1px);
+}
+
+/*
+ * UI Counter 2 (owner 2026-12-30): the tabs of every screen are raised too. In the base layer, so a tab's own
+ * colour, radius and padding classes still win; a plain underline tab gets a surface, round corners and side room.
+ */
+@layer base {
+  [role='tab'],
+  .tab-3d {
+    background-color: var(--color-canvas);
+    border-radius: var(--radius-control);
+    padding-inline: 10px;
+  }
 }
 
 @media (min-width: 768px) {

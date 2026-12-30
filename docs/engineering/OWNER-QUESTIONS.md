@@ -322,6 +322,7 @@ The design is approved for building; the owner wants to improve the look further
 |---|---|---|---|
 | PKQ-330 | New look of the Counter's New order screen: cart over the whole right side up to the header, one row per cart item, smaller raised ("3D") buttons, thinner header, "+" inside the customer field, History only with a picked customer, Reference in the top row. Owner: "is screen ko code ma add kro, baqi bad ma dekhtay han" | 2026-12-30 | CONFIRMED. Built as `ui-counter-1-cart-layout-contract.md`; look and order only, no money rule touched |
 | PKQ-331 | With a picked customer the top row is tight on a 1366 px screen: (1) narrower Order type, (2) History as an icon, (3) as it is | OPEN; DEFAULT (Master, PKQ-103): as designed (word button, name cut with "…", full text as tooltip); "+" hidden while a customer is picked |
+| PKQ-332 | Raised ("3D") look on every screen: all shared buttons, the text-only ones too, and all tabs. Owner: "sab ko 3D effect do"; after seeing three screens: "jaise banaya hai theek hai ... dono ko 3D effect do saari screenon"; smaller buttons and phone layouts later, screen by screen | 2026-12-30 | CONFIRMED. Built as `ui-counter-2-3d-everywhere-contract.md`; look only |
 
 ## Answered
 
