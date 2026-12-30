@@ -174,9 +174,9 @@ export class PgFollowUpRepository implements FollowUpRepository {
        FROM pos_follow_up_call k WHERE k.branch_id = $1 AND k.status = 'OPEN' AND ($2::uuid IS NULL OR k.assigned_to = $2)`, [auth.branchId, person])).rows[0]!;
   }
 
-  async history(query: FollowUpHistoryQuery, person: string | null, auth: AuthContext): Promise<Page<FollowUpHistoryRow>> {
+  async history(query: FollowUpHistoryQuery, person: string | null, answersOnly: boolean, auth: AuthContext): Promise<Page<FollowUpHistoryRow>> {
     const { values, p } = parameters(auth.branchId);
-    const where = ['e.branch_id = $1', query.customer_id === undefined ? `e.action = 'ANSWERED'` : `e.action IN ('ANSWERED', 'CANCELLED', 'STOPPED')`];
+    const where = ['e.branch_id = $1', query.customer_id === undefined || answersOnly ? `e.action = 'ANSWERED'` : `e.action IN ('ANSWERED', 'CANCELLED', 'STOPPED')`];
     if (person !== null) where.push(`e.created_by = ${p(person, 'uuid')}`);
     if (query.customer_id !== undefined) where.push(`k.customer_id = ${p(query.customer_id, 'uuid')}`);
     if (query.from !== undefined) {
@@ -195,10 +195,10 @@ export class PgFollowUpRepository implements FollowUpRepository {
   get(id: string, person: string | null, auth: AuthContext): Promise<FollowUpCallDetail> {
     return readFigures(this.pool, async db => {
       if (person !== null) {
-        // R-3: his open call, or a closed one that he answered himself.
+        // R-3: his open call, or one that his own answer closed; not what a colleague wrote after the call went to him.
         const seen = (await db.query(
           `SELECT 1 FROM pos_follow_up_call k WHERE k.id = $1 AND k.branch_id = $2 AND CASE WHEN k.status = 'OPEN' THEN k.assigned_to = $3
-             ELSE EXISTS (SELECT 1 FROM pos_follow_up_event e WHERE e.call_id = k.id AND e.action = 'ANSWERED' AND e.created_by = $3) END`,
+             ELSE EXISTS (SELECT 1 FROM pos_follow_up_event e WHERE e.call_id = k.id AND e.event_no = k.version AND e.action = 'ANSWERED' AND e.created_by = $3) END`,
           [id, auth.branchId, person])).rows;
         if (seen.length === 0) throw followUpNotFound();
       }

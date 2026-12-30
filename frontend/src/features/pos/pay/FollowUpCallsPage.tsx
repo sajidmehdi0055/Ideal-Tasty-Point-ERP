@@ -149,6 +149,21 @@ function CallsScreen() {
     if (rows.length === 0) return <EmptyState title={done ? 'Abhi koi call nahi hui' : 'Aaj abhi koi call nahi hui'} message="" />;
     return (
       <>
+        {phone ? (
+          <ul aria-label="Ho chuki calls" className="flex flex-col divide-y divide-line">
+            {rows.map(row => (
+              <li key={row.id} className="flex flex-wrap items-center justify-between gap-2.5 p-3">
+                <div className="min-w-0 flex-1 text-[14px]">
+                  {name(row.customer)}
+                  <div className="my-1">{row.answer ? <Badge tone={ANSWER_TEXT[row.answer].tone}>{ANSWER_TEXT[row.answer].label}</Badge> : null}</div>
+                  {row.note ? <div className="break-words">{row.note}</div> : null}
+                  <div className="text-[13px] text-ink-secondary">{KIND_TEXT[row.kind]} · {formatDateTime(row.at)}{manages ? ` · ${row.by_name}` : ''}</div>
+                </div>
+                {look(row.call_id, row.customer.name)}
+              </li>
+            ))}
+          </ul>
+        ) : (
         <Sheet<FollowUpHistoryRow>
           label="Ho chuki calls"
           rows={rows}
@@ -168,6 +183,7 @@ function CallsScreen() {
             { label: '', width: '10%', numeric: true, render: row => look(row.call_id, row.customer.name) },
           ]}
         />
+        )}
         {nextCursor ? <LoadMore noun="calls" state={more} onLoadMore={history.loadMore} /> : null}
       </>
     );

@@ -77,6 +77,7 @@ function ListsScreen() {
   );
   const csv = useCsvDownload(() => downloadCustomersCsv(query), describePosError, 'CSV nahi bani');
 
+  const [ticks, setTicks] = useState<{ code: CustomerListCode; people: { id: string; name: string }[] }>({ code: chosen.code, people: [] });
   const opening = useRef(false);
   async function open(id: string) {
     if (opening.current) return;
@@ -86,13 +87,13 @@ function ListsScreen() {
   }
   function choose(next: CustomerListCode) {
     setCode(next);
+    if (next !== chosen.code) setTicks({ code: next, people: [] });
     // On a phone the list is below the seven cards.
     if (window.innerWidth < 768) panel.current?.scrollIntoView?.({ block: 'start' });
   }
 
   // CRM-3 (R-5, R-8): ticks stay over more pages and a search; another list starts without.
   const makesCalls = can(user, 'crm.followup.manage');
-  const [ticks, setTicks] = useState<{ code: CustomerListCode; people: { id: string; name: string }[] }>({ code: chosen.code, people: [] });
   const [making, setMaking] = useState(false);
   const ticked = ticks.code === chosen.code ? ticks.people : [];
   const setTicked = (people: { id: string; name: string }[]) => setTicks({ code: chosen.code, people });

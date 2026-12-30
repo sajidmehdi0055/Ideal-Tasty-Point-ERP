@@ -167,3 +167,11 @@ Complaint form: `<Link to="/pos/complaints/new" state={{ contact: { name, phone 
 - AC-15 Nothing of this at the Counter or in the kitchen: their answers carry no new key.
 
 Old tests that must pass: integration 1.2, 1.11, 7.1 (both), 9.1, 9.4, crm-1, crm-2, permissions, pos-station, pos-payments, db-reference and the four with migration lists; unit permissions, custom-roles, 9.1, 9.4, reference-docs; frontend PosCustomers, PosCustomerBook, PosReceipts, Crm1*, Crm2*, Mahir91*, Mahir94*, Mahir111*, permissions screens, auth-types, nav-items, AppShell, Sidebar, HomeRedirect. The full suites once at the end.
+
+## 8. Review record
+
+2026-12-30, independent combined QA + Security review of e3c30e35: PASS WITH NOTES, no BLOCKER or MAJOR. Review condition met. Fixed: a Cashier could open a closed call that was once his and read a colleague's answer (now only a call his own answer closed, R-3); the count on the tab and its rows differed for a Manager who became a Cashier; ticks came back after another list; one test that failed by chance; the finished calls on a phone are cards.
+
+Known, left as it is: when a Manager closes a call while its Cashier is answering it, the Cashier's refused answer (409) shows him that call as it is now (section 4). The day edges at Karachi midnight are proven by the reviewer's probe, not by a test of ours.
+
+The reviewer comes from the same provider as the implementer. The full suites run on the head that becomes main.

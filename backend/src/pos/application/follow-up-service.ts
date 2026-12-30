@@ -18,7 +18,8 @@ export interface MadeCalls { calls: { id: string; customer_id: string }[] }
 export interface FollowUpRepository {
   list(query: FollowUpListQuery, person: string | null, auth: AuthContext): Promise<Page<FollowUpCallRow>>;
   summary(person: string | null, auth: AuthContext): Promise<FollowUpSummary>;
-  history(query: FollowUpHistoryQuery, person: string | null, auth: AuthContext): Promise<Page<FollowUpHistoryRow>>;
+  /** `answersOnly`: also with a customer no cancelled or stopped calls (R-3). */
+  history(query: FollowUpHistoryQuery, person: string | null, answersOnly: boolean, auth: AuthContext): Promise<Page<FollowUpHistoryRow>>;
   get(id: string, person: string | null, auth: AuthContext): Promise<FollowUpCallDetail>;
   findRequest(retry: RetryKey, auth: AuthContext): Promise<MadeCalls | null>;
   make(input: FollowUpMakeInput, retry: RetryKey, auth: AuthContext): Promise<Saved<MadeCalls>>;
@@ -51,7 +52,7 @@ export class FollowUpService {
   async history(context: unknown, query: unknown): Promise<Page<FollowUpHistoryRow>> {
     const auth = requirePermission(context, VIEW);
     const input = followUpHistorySchema.parse(query ?? {});
-    return this.repository.history(input, this.personOf(input.person, auth), auth);
+    return this.repository.history(input, this.personOf(input.person, auth), !hasPermission(auth, MANAGE), auth);
   }
 
   async staff(context: unknown): Promise<{ items: { id: string; name: string }[] }> {

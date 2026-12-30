@@ -276,8 +276,14 @@ describe('AC-8, AC-10, AC-12: who sees what, branches, pages', () => {
     const all = await get('Manager', `${CALLS}/summary`) as Json;
     expect(own).toEqual(await get('Manager', `${CALLS}/summary?person=${id('Cashier2')}`));
     expect(all.due_today).toBeGreaterThan(own.due_today);
+    expect(own.done_today).toBe((await history('Cashier2', `&from=${day(0)}&to=${day(0)}`)).length);
+    expect(all.done_today).toBeGreaterThan(own.done_today);
+    // The colleague closes the call that was once his: what he wrote stays his own.
+    await answer('Cashier', moved.id, { answer: 'NOT_NOW', note: 'Sirf mere liye', expected_version: 3 });
+    expect(await outcome('Cashier2', 'GET', `${CALLS}/${moved.id}`)).toEqual([404, 'FOLLOW_UP_CALL_NOT_FOUND']);
+    expect((await read(moved.id, 'Cashier')).steps).toHaveLength(4);
     expect((await get('Cashier2', `/api/pos/customers/${moved.who.id}/summary`)).calls).toEqual({ count: 1 });
-    expect((await get('Manager', `/api/pos/customers/${moved.who.id}/summary`)).calls).toEqual({ count: 2 });
+    expect((await get('Manager', `/api/pos/customers/${moved.who.id}/summary`)).calls).toEqual({ count: 2 }); // both answers
     expect((await get('Blocked', `/api/pos/customers/${moved.who.id}/summary`)).calls).toBeNull();
     expect(await get('Cashier2', `/api/pos/customers/${mine.who.id}`)).not.toHaveProperty('open_call');
     expect((await get('Manager', `/api/pos/customers/${mine.who.id}`)).open_call).toEqual({ id: mine.id, due_date: day(0) });
@@ -285,6 +291,19 @@ describe('AC-8, AC-10, AC-12: who sees what, branches, pages', () => {
       expect([url, await outcome('Cashier2', 'GET', url)]).toEqual([url, [403, 'FORBIDDEN']]);
     }
     expect((await send('Cashier2', 'GET', `${CALLS}?person=${id('Cashier2')}`)).status).toBe(200);
+  });
+
+  it('a Manager who becomes a Cashier: the number on the tab and its rows are the same, answers only', async () => {
+    await h.addUser('Former', 'MANAGER');
+    const { who, id: callId } = await one();
+    await send('Former', 'POST', `${CALLS}/${callId}/cancel`, { expected_version: 1, reason: 'Ghalat' });
+    const [next] = await make([who]);
+    await answer('Former', next!.id, { answer: 'NOT_NOW' });
+    await h.admin.query(`UPDATE app_user SET role = 'CASHIER' WHERE id = $1`, [id('Former')]);
+    await h.login('Former', h.users.Former!.username);
+    expect((await history('Former', `&customer_id=${who.id}`)).map(row => row.action)).toEqual(['ANSWERED']);
+    expect((await get('Former', `/api/pos/customers/${who.id}/summary`)).calls).toEqual({ count: 1 });
+    expect((await history('Manager', `&customer_id=${who.id}`)).map(row => row.action)).toEqual(['ANSWERED', 'CANCELLED']);
   });
 
   it('making, changing, cancelling and the mark: 403 for a Cashier, also with a tick; STATION and others nothing', async () => {
@@ -316,11 +335,11 @@ describe('AC-8, AC-10, AC-12: who sees what, branches, pages', () => {
   it('due, late and later; pages without a gap or a double when many calls have one day', async () => {
     const [today, past, future] = [await one(), await one(), await one({ due_date: day(3) })];
     await late(past.id, day(-2));
-    const due = await open('Manager', '&view=DUE');
-    expect(due[0]).toBe(past.id);
-    expect(due).toContain(today.id);
-    expect(due).not.toContain(future.id);
-    expect(await open('Manager', '&view=LATER')).toContain(future.id);
+    // The latest first; the others by customer: this file makes more due calls than one page holds.
+    expect((await open('Manager', '&view=DUE'))[0]).toBe(past.id);
+    for (const [row, due, later] of [[past, 1, 0], [today, 1, 0], [future, 0, 1]] as const) {
+      expect([await open('Manager', `&view=DUE&customer_id=${row.who.id}`), await open('Manager', `&view=LATER&customer_id=${row.who.id}`)].map(ids => ids.length)).toEqual([due, later]);
+    }
     expect(await read(past.id)).toMatchObject({ overdue: true });
     const counts = await get('Manager', `${CALLS}/summary`) as Json;
     const everything = async (url: string) => {

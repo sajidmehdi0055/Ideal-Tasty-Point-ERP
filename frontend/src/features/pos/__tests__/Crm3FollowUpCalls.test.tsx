@@ -92,6 +92,7 @@ describe('Follow-up calls', () => {
     show('/pos/follow-up-calls', { role: 'CASHIER' });
     const list = await screen.findByRole('list', { name: 'Calls' });
     expect(within(list).getByRole('link', { name: '0300-1234567' })).toHaveAttribute('href', 'tel:03001234567');
+    expect(await screen.findByRole('list', { name: 'Ho chuki calls' })).toHaveTextContent('HinaBaat hui, order karegaKal aayenge');
     expect(screen.getByText('Yahan sirf aap ke zimme ki calls dikhti hain.')).toBeInTheDocument();
     expect(screen.queryByLabelText('Kis ki calls')).not.toBeInTheDocument();
     expect(query(api, CALLS)).not.toHaveProperty('person');
@@ -247,6 +248,9 @@ describe('making calls from a list', () => {
     await user.click(await screen.findByLabelText('Amna chunein'));
     await user.click(screen.getByRole('button', { name: /^Naye/ }));
     await screen.findByRole('region', { name: 'Naye' });
+    expect(screen.queryByText(/chune hue/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^60 din/ }));
+    expect(await screen.findByLabelText('Amna chunein')).not.toBeChecked();
     expect(screen.queryByText(/chune hue/)).not.toBeInTheDocument();
   });
 });
