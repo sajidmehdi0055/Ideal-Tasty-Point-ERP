@@ -129,6 +129,38 @@
    "h": 1160,
    "expand": "fill",
    "title": "15. Payments ki list, tafseel aur statement"
+  },
+  "Tax.dc.html": {
+   "x": 0,
+   "y": 7080,
+   "w": 1440,
+   "h": 1060,
+   "expand": "fill",
+   "title": "16. Kharid ka tax: setting"
+  },
+  "Checks2.dc.html": {
+   "x": 1520,
+   "y": 7080,
+   "w": 1440,
+   "h": 1080,
+   "expand": "fill",
+   "title": "17. Checks: suppliers aur stock"
+  },
+  "Pairs.dc.html": {
+   "x": 3040,
+   "y": 7080,
+   "w": 1440,
+   "h": 850,
+   "expand": "fill",
+   "title": "18. To sort: do lines, ek hi paisa"
+  },
+  "MonthClose.dc.html": {
+   "x": 4560,
+   "y": 7080,
+   "w": 1440,
+   "h": 1300,
+   "expand": "fill",
+   "title": "19. Mahina band karna"
   }
  },
  "order": [
@@ -146,7 +178,11 @@
   "Checks.dc.html",
   "PayForm.dc.html",
   "Receive.dc.html",
-  "PayList.dc.html"
+  "PayList.dc.html",
+  "Tax.dc.html",
+  "Checks2.dc.html",
+  "Pairs.dc.html",
+  "MonthClose.dc.html"
  ],
  "notes": {
   "t1": {
