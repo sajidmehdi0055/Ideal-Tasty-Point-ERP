@@ -30,13 +30,13 @@ const base = { kind: 'EXPENSE', entry_date: '2027-01-04', narration: 'Bijli ka b
 
 describe('the chart of the set-up (contract 3.1, design screen 1)', () => {
   it('38 accounts in six groups with unique codes and names; the 22 system keys once each', () => {
-    expect(CHART_SEED).toHaveLength(38);
-    expect(new Set(CHART_SEED.map(a => a.code)).size).toBe(38);
-    expect(new Set(CHART_SEED.map(a => a.name.toLowerCase())).size).toBe(38);
+    expect(CHART_SEED).toHaveLength(39);
+    expect(new Set(CHART_SEED.map(a => a.code)).size).toBe(39);
+    expect(new Set(CHART_SEED.map(a => a.name.toLowerCase())).size).toBe(39);
     expect(CHART_SEED.map(a => a.code)).toEqual([...CHART_SEED.map(a => a.code)].sort());
     expect(new Set(CHART_SEED.map(a => a.group))).toEqual(new Set(ACCOUNT_GROUPS));
     expect(CHART_SEED.map(a => a.system_key).filter(Boolean).sort()).toEqual([...SYSTEM_KEYS].sort());
-    expect(SYSTEM_KEYS).toHaveLength(22);
+    expect(SYSTEM_KEYS).toHaveLength(23);
     for (const account of CHART_SEED) {
       expect(accountInputSchema.safeParse({ code: account.code, name: account.name, account_group: account.group }).success).toBe(true);
       // The first digit of a design code is its group.
@@ -48,7 +48,7 @@ describe('the chart of the set-up (contract 3.1, design screen 1)', () => {
     const byKey = Object.fromEntries(CHART_SEED.filter(a => a.system_key).map(a => [a.system_key, a.code]));
     expect(byKey).toEqual({ COUNTER_CASH: '1010', OFFICE_CASH: '1020', CARD_CLEARING: '1130', RIDER_CASH: '1140', CUSTOMERS: '1210', RIDER_DEBT: '1220', STOCK: '1310',
       CASH_TO_SORT: '1910', BANK_TO_SORT: '1920', SUPPLIERS: '2010', SALES_TAX: '2110', OWNER_CAPITAL: '3010', OWNER_DRAWINGS: '3020', PAST_PROFIT: '3030', SALES: '4010',
-      DELIVERY_INCOME: '4020', DISCOUNT: '4030', REFUND: '4040', FOOD_USED: '5010', WASTAGE: '5020', PURCHASE_TAX: '6100', CASH_DIFFERENCE: '6110' });
+      DELIVERY_INCOME: '4020', DISCOUNT: '4030', REFUND: '4040', FOOD_USED: '5010', WASTAGE: '5020', PURCHASE_TAX: '6100', CASH_DIFFERENCE: '6110', PURCHASE_TAX_CLAIM: '1320' });
     expect(Object.fromEntries(CHART_SEED.filter(a => a.party_kind).map(a => [a.system_key, a.party_kind])))
       .toEqual({ RIDER_CASH: 'RIDER', CUSTOMERS: 'CUSTOMER', RIDER_DEBT: 'RIDER', SUPPLIERS: 'SUPPLIER' });
     expect(CHART_SEED.filter(a => !a.hand_allowed).map(a => a.code)).toEqual(['1010', '1140', '1210', '1220', '1310', '2010', '2110', '3030', '4010', '4020', '4030', '4040',
@@ -61,9 +61,11 @@ describe('the chart of the set-up (contract 3.1, design screen 1)', () => {
 
   it('the migration knows exactly the same groups and system keys', () => {
     const up = readFileSync(resolve('migrations', '202612310500_accounts_ledger_core.sql'), 'utf8').split('-- Down Migration')[0]!;
-    const list = (after: string) => [...up.slice(up.indexOf(after)).split(')')[0]!.matchAll(/'([A-Z_]+)'/g)].map(m => m[1]);
+    const claim = readFileSync(resolve('migrations', '202612310780_accounts_purchase_stock_entries.sql'), 'utf8');
+    const list = (after: string, text = up) => [...text.slice(text.indexOf(after)).split(')')[0]!.matchAll(/'([A-Z_]+)'/g)].map(m => m[1]);
     expect(list('account_group IN (')).toEqual([...ACCOUNT_GROUPS]);
-    expect(list('system_key IN (')).toEqual([...SYSTEM_KEYS]);
+    // The list as slice 10.4b left it.
+    expect(list('system_key IN (', claim)).toEqual([...SYSTEM_KEYS]);
   });
 });
 
@@ -269,6 +271,13 @@ describe('over HTTP without a database', () => {
       postingBranches: vi.fn<AccountsRepository['postingBranches']>(),
       pendingDays: vi.fn<AccountsRepository['pendingDays']>(),
       postDay: vi.fn<AccountsRepository['postDay']>(),
+      // Mahir 10.4b, tested in mahir-10.4b-stock-entries.test.ts.
+      closePreview: vi.fn<AccountsRepository['closePreview']>(),
+      purchaseTax: vi.fn<AccountsRepository['purchaseTax']>(),
+      setPurchaseTax: vi.fn<AccountsRepository['setPurchaseTax']>(),
+      sortPairs: vi.fn<AccountsRepository['sortPairs']>(),
+      pendingEvents: vi.fn<AccountsRepository['pendingEvents']>(),
+      postEvent: vi.fn<AccountsRepository['postEvent']>(),
     } satisfies AccountsRepository;
     const app = buildApp({ ...unused, accountsRepository: accounts, authProvider: async () => auth });
     apps.push(app);

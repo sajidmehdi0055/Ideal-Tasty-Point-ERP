@@ -8,11 +8,11 @@
 export const ACCOUNT_GROUPS = ['ASSET', 'LIABILITY', 'OWNER', 'INCOME', 'FOOD_COST', 'EXPENSE'] as const;
 export type AccountGroup = typeof ACCOUNT_GROUPS[number];
 
-/** The value list of acc_account.system_key (migration 202612310500). */
+/** The value list of acc_account.system_key (migration 202612310500; PURCHASE_TAX_CLAIM: 202612310780). */
 export const SYSTEM_KEYS = [
   'COUNTER_CASH', 'OFFICE_CASH', 'CARD_CLEARING', 'RIDER_CASH', 'CUSTOMERS', 'RIDER_DEBT', 'STOCK', 'CASH_TO_SORT', 'BANK_TO_SORT', 'SUPPLIERS',
   'SALES_TAX', 'OWNER_CAPITAL', 'OWNER_DRAWINGS', 'PAST_PROFIT', 'SALES', 'DELIVERY_INCOME', 'DISCOUNT', 'REFUND', 'FOOD_USED', 'WASTAGE',
-  'PURCHASE_TAX', 'CASH_DIFFERENCE',
+  'PURCHASE_TAX', 'CASH_DIFFERENCE', 'PURCHASE_TAX_CLAIM',
 ] as const;
 export type SystemKey = typeof SYSTEM_KEYS[number];
 
@@ -51,6 +51,8 @@ export const CHART_SEED: readonly ChartSeed[] = Object.freeze([
   seed('1220', 'Rider ke zimme (jo jama nahi karaya)', 'ASSET', false, 'RIDER_DEBT', 'RIDER'),
   seed('1230', 'Staff ka advance', 'ASSET', true),
   seed('1310', 'Stock (maal)', 'ASSET', false, 'STOCK'),
+  // Mahir 10.4b (PKQ-256): purchase tax that is claimed back; PURCHASE_TAX is the one that is not.
+  seed('1320', 'Kharid ka tax, wapas lena hai', 'ASSET', true, 'PURCHASE_TAX_CLAIM'),
   seed('1510', 'Machinery aur furniture', 'ASSET', true),
   seed('1910', 'Cash, sort karna baqi', 'ASSET', true, 'CASH_TO_SORT'),
   seed('1920', 'Bank, sort karna baqi', 'ASSET', true, 'BANK_TO_SORT'),

@@ -14,9 +14,10 @@ import {
   type YearsData,
 } from '../domain/ledger.js';
 import {
-  checkCells, CHECKS_CSV_COLUMNS, checksQuerySchema, linkInputSchema, postingRunSchema, sortInputSchema, TO_SORT_CSV_COLUMNS, toSortCells, toSortExportQuerySchema, toSortQuerySchema, type Checks,
+  CHECKS_CSV_COLUMNS, checksQuerySchema, linkInputSchema, postingRunSchema, sortInputSchema, TO_SORT_CSV_COLUMNS, toSortCells, toSortExportQuerySchema, toSortQuerySchema,
   type Links, type LinkSource, type PostingRun, type ToSortPage,
 } from '../domain/counter.js';
+import { checksRows, PURCHASE_CHECK_CSV_COLUMNS, purchaseTaxSchema, type Checks, type ClosePreview, type PurchaseTax, type SortPair } from '../domain/stock-entries.js';
 import { openingInputSchema, type OpeningBalances, type OpeningPreview } from '../domain/opening.js';
 import type { AccountsRepository, EntryScope } from './accounts-repository.js';
 import type { CounterPosting } from './counter-posting.js';
@@ -83,7 +84,8 @@ const year = (data: YearData, auth: AuthContext): Year => ({
   months: data.months.map(({ before_start: beforeStart, ...month }) => ({
     ...month,
     allowed: {
-      lock: data.status === 'OPEN' && month.status === 'OPEN' && month.over && month.waiting_entries === 0 && !month.unposted_days && hasPermission(auth, LOCK),
+      lock: data.status === 'OPEN' && month.status === 'OPEN' && month.over && month.waiting_entries === 0 && !month.unposted_days && !month.unposted_events
+        && hasPermission(auth, LOCK),
       reopen: data.status === 'OPEN' && month.status === 'LOCKED' && beforeStart !== true && hasPermission(auth, REOPEN),
     },
   })),
@@ -142,8 +144,30 @@ export class AccountsService {
   async lockMonth(id: unknown, body: unknown, context: unknown, keyHeader: unknown): Promise<Year> {
     const auth = requirePermission(context, LOCK);
     keyOf(keyHeader);
-    monthLockSchema.parse(body ?? {});
-    return year(found(await this.repository.setMonthState(idOf(id, monthNotFound), 'LOCK', null, auth), monthNotFound), auth);
+    const accepted = monthLockSchema.parse(body ?? {}).accept_uncounted ?? [];
+    // PKQ-261: only the Owner locks a month in which a place was not counted.
+    if (accepted.length > 0) requirePermission(auth, REOPEN);
+    // The lock writes an automatic entry: on the restaurant server only, as the posting.
+    if (this.posting === null) throw postingOff();
+    return year(found(await this.repository.setMonthState(idOf(id, monthNotFound), 'LOCK', null, auth, accepted), monthNotFound), auth);
+  }
+
+  /** Mahir 10.4b: the food cost the month would get now, and what is missing before it can be locked. */
+  async closePreview(id: unknown, context: unknown): Promise<ClosePreview> {
+    const auth = requirePermission(context, LOCK);
+    const preview = found(await this.repository.closePreview(idOf(id, monthNotFound), auth), monthNotFound);
+    const needsOwner = preview.uncounted.length > 0;
+    return { ...preview, needs_owner: needsOwner, can_lock: this.posting !== null && preview.blocked_by.length === 0 && (!needsOwner || hasPermission(auth, REOPEN)) };
+  }
+
+  /** Mahir 10.4b (PKQ-256): is the tax on purchases claimed back? */
+  purchaseTax(context: unknown): Promise<PurchaseTax> {
+    return this.repository.purchaseTax(requirePermission(context, VIEW));
+  }
+
+  setPurchaseTax(body: unknown, context: unknown): Promise<PurchaseTax> {
+    const auth = requirePermission(context, REOPEN);
+    return this.repository.setPurchaseTax(purchaseTaxSchema.parse(body).claimed_back, auth);
   }
 
   async reopenMonth(id: unknown, body: unknown, context: unknown, keyHeader: unknown): Promise<Year> {
@@ -261,6 +285,11 @@ export class AccountsService {
     return { filename: 'to-sort.csv', body: csvFile(TO_SORT_CSV_COLUMNS, lines.map(toSortCells)) };
   }
 
+  /** Mahir 10.4b: only proposed; a person confirms with an entry like any other (sortEntry). */
+  sortPairs(context: unknown): Promise<SortPair[]> {
+    return this.repository.sortPairs(sortReader(context));
+  }
+
   async sortEntry(body: unknown, context: unknown, keyHeader: unknown): Promise<EntryDetail> {
     const auth = sortWriter(context);
     const key = keyOf(keyHeader);
@@ -274,10 +303,10 @@ export class AccountsService {
     return this.repository.checks(month, { customers: hasPermission(auth, 'customer.view'), riders: hasPermission(auth, 'pos.rider.view') }, auth);
   }
 
-  /** The days of the month with their differences, without names. */
+  /** The days of the month with their differences, without names of customers, riders or suppliers. */
   async checksCsv(query: unknown, context: unknown) {
-    const { month, days } = await this.checks(query, context);
-    return { filename: `checks-${month}.csv`, body: csvFile(CHECKS_CSV_COLUMNS, days.map(checkCells)) };
+    const checks = await this.checks(query, context);
+    return { filename: `checks-${checks.month}.csv`, body: csvFile([...CHECKS_CSV_COLUMNS, ...PURCHASE_CHECK_CSV_COLUMNS], checksRows(checks)) };
   }
 
   /** "Run now": what the worker does each minute, for the caller's branch only. */

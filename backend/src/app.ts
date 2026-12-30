@@ -165,8 +165,8 @@ export interface AppOptions {
    */
   accountsRepository?: AccountsRepository;
   /**
-   * Mahir 10.3: true = this process posts the closed business days by itself (server.ts, ACCOUNTS_WORKER=on); false = a copy:
-   * neither that nor "Run now". Absent (tests): only "Run now".
+   * Mahir 10.3, 10.4b: true = this process posts business days, purchases and wastage by itself (server.ts, ACCOUNTS_WORKER=on); false = a copy:
+   * neither that nor "Run now" nor the lock of a month. Absent (tests): all but the first.
    */
   accountsWorker?: boolean;
   /** Mahir 4.4 Part B (contract 4): registers /api/inventory/supplier-prices*. */

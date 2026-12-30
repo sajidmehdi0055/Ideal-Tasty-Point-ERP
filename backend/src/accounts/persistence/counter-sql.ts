@@ -6,7 +6,8 @@ import {
   type ToSortCursor, type ToSortFilters, type ToSortLine, type ToSortPage, type ToSortTotal,
 } from '../domain/counter.js';
 import { formatEntryNumber, type Account } from '../domain/ledger.js';
-import { accountRows, money, ymd } from './ledger-sql.js';
+import { accountRows } from './ledger-sql.js';
+import { money, ymd } from './sql-text.js';
 
 /**
  * Mahir parity slice 10.3, reads (docs/engineering/mahir-10.3-counter-entries-contract.md 2, 5 to 8). What is pending comes only
@@ -62,9 +63,10 @@ function toSortWhere(branchId: string, filters: ToSortFilters): { params: unknow
 }
 
 /** At most `limit` + 1 lines, oldest first. */
-async function toSortRows(db: Db, branchId: string, filters: ToSortFilters, limit: number, cursor?: ToSortCursor): Promise<ToSortDbRow[]> {
+async function toSortRows(db: Db, branchId: string, filters: ToSortFilters, limit: number, cursor?: ToSortCursor, lineIds?: readonly string[]): Promise<ToSortDbRow[]> {
   const { params, where, at } = toSortWhere(branchId, filters);
   if (filters.account) where.push(`t.system_key = ${at(TO_SORT_KEYS[filters.account])}`);
+  if (lineIds) where.push(`t.line_id = ANY (${at(lineIds)}::uuid[])`);
   if (cursor) where.push(`(t.entry_date, t.series, t.entry_number, t.line_no) > (${at(cursor[0])}::date, ${at(cursor[1])}, ${at(cursor[2])}::bigint, ${at(cursor[3])}::int)`);
   return (await db.query<ToSortDbRow>(
     `SELECT t.line_id, ${TO_SORT_ACCOUNT} AS account, t.entry_id, t.series, t.entry_number::text AS number, t.line_no, t.kind, t.rule, ${ymd('t.entry_date')} AS date,
@@ -90,6 +92,12 @@ export async function toSortPage(db: Db, branchId: string, filters: ToSortFilter
 
 export async function toSortExport(db: Db, branchId: string, filters: ToSortFilters, max: number): Promise<ToSortLine[]> {
   return (await toSortRows(db, branchId, filters, max)).map(toLine);
+}
+
+/** These lines, exactly as the list shows them. */
+export async function toSortLines(db: Db, branchId: string, lineIds: readonly string[]): Promise<ToSortLine[]> {
+  if (lineIds.length === 0) return [];
+  return (await toSortRows(db, branchId, { state: 'ALL' }, lineIds.length, undefined, lineIds)).map(toLine);
 }
 
 export interface SortTarget { line_id: string; account_id: string; is_debit: boolean; left: string; date: string; reversal_waiting: boolean }

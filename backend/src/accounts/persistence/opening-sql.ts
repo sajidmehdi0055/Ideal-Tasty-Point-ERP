@@ -4,7 +4,8 @@ import { formatEntryNumber } from '../domain/ledger.js';
 import {
   openingFigures, type OpeningBlocker, type OpeningEntry, type OpeningFigures, type PosFigure, type StockFigure, type SupplierFigure,
 } from '../domain/opening.js';
-import { ACCOUNT_COLUMNS, GROUP_ORDER, money, ymd } from './ledger-sql.js';
+import { ACCOUNT_COLUMNS, GROUP_ORDER } from './ledger-sql.js';
+import { money, ymd } from './sql-text.js';
 
 /**
  * Mahir parity slice 10.2, reads (docs/engineering/mahir-10.2-opening-balances-contract.md 2 to 5). The figures of POS

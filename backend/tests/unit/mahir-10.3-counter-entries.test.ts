@@ -30,6 +30,8 @@ function store(days: PendingDay[], answers: Record<string, (PostingAnswer | Erro
   const value: PostingStore = {
     postingBranches: async () => ['branch-1'],
     pendingDays: async () => [...pending],
+    pendingEvents: async () => [],
+    postEvent: async () => 'POSTED',
     postDay: async (_branch, day, waitMs) => {
       calls.push({ day, waitMs });
       const answer = answers[day]?.shift() ?? 'POSTED';
@@ -48,7 +50,7 @@ describe('the worker (contract 2)', () => {
     const s = store([waiting(1), waiting(2), waiting(3), waiting(4, 'MONTH_LOCKED'), waiting(5, 'DAY_OPEN')], { [uuid(2)]: [failure], [uuid(3)]: ['NOTHING_TO_POST'] });
     const log = logger();
     const posting = new CounterPosting(s.value, log);
-    expect(await posting.runBranch('branch-1')).toEqual({ posted: 1, nothing: 1, busy: false, readOnly: false, pending: [
+    expect(await posting.runBranch('branch-1')).toEqual({ posted: 1, nothing: 1, busy: false, readOnly: false, posted_events: 0, nothing_events: 0, pending_events: [], pending: [
       { day_id: uuid(2), business_date: '2027-01-02', reason: 'WAITING' }, { day_id: uuid(4), business_date: '2027-01-04', reason: 'MONTH_LOCKED' }, { day_id: uuid(5), business_date: '2027-01-05', reason: 'DAY_OPEN' }] });
     expect(s.calls.map(x => x.day)).toEqual([uuid(1), uuid(2), uuid(3)]);
     expect(log.error.mock.calls).toEqual([[{ branchId: 'branch-1', dayId: uuid(2), errorCode: '23505' }, 'ACCOUNTS_DAY_NOT_POSTED']]);
@@ -216,8 +218,8 @@ describe('over HTTP without a database', () => {
     const empty = { heads: [], methods: [] };
     const repository = {
       links: vi.fn().mockResolvedValue(empty), setLink: vi.fn().mockResolvedValue(empty), toSort: vi.fn().mockResolvedValue({ totals: [], lines: [], next_cursor: null }),
-      exportToSort: vi.fn().mockResolvedValue([]), sortEntry: vi.fn().mockResolvedValue({ id: uuid(9), state: 'WAITING', kind: 'SORT', file_count: 0 }), checks: vi.fn().mockResolvedValue({ month: '2027-01', days: [] }),
-      booksBegun: vi.fn().mockResolvedValue(true), postingBranches: vi.fn().mockResolvedValue([]), pendingDays: vi.fn().mockResolvedValue([]), postDay: vi.fn(),
+      exportToSort: vi.fn().mockResolvedValue([]), sortEntry: vi.fn().mockResolvedValue({ id: uuid(9), state: 'WAITING', kind: 'SORT', file_count: 0 }), checks: vi.fn().mockResolvedValue({ month: '2027-01', days: [], suppliers: [], stock: [], closing_stock: null, late: [], unrated_wastage: [], pending_events: [] }),
+      booksBegun: vi.fn().mockResolvedValue(true), postingBranches: vi.fn().mockResolvedValue([]), pendingDays: vi.fn().mockResolvedValue([]), postDay: vi.fn(), pendingEvents: vi.fn().mockResolvedValue([]), postEvent: vi.fn(),
     };
     const unused = {} as never;
     const app = buildApp({

@@ -211,8 +211,9 @@ RETURNS TABLE (day date, purchases numeric, returned numeric, wasted numeric) LA
     SELECT r.return_date, 0, round(sum(l.cost_value), 2), 0 FROM purchase_return r JOIN purchase_return_line l ON l.purchase_return_id = r.id
     WHERE r.branch_id = p_branch_id AND r.return_date BETWEEN p_from AND p_to GROUP BY r.id
     UNION ALL
-    SELECT w.business_day, 0, 0, w.total_cost FROM (SELECT (e.decided_at AT TIME ZONE 'Asia/Karachi')::date AS business_day, e.total_cost FROM wastage_entry e
-      WHERE e.branch_id = p_branch_id AND e.status = 'APPROVED' AND e.total_cost IS NOT NULL) w WHERE w.business_day BETWEEN p_from AND p_to) x
+    -- By line: an entry with one item without a rate has no total_cost, but its priced items are posted (P10).
+    SELECT (w.decided_at AT TIME ZONE 'Asia/Karachi')::date, 0, 0, l.cost FROM wastage_entry w JOIN wastage_line l ON l.wastage_id = w.id
+    WHERE w.branch_id = p_branch_id AND w.status = 'APPROVED' AND l.cost IS NOT NULL AND (w.decided_at AT TIME ZONE 'Asia/Karachi')::date BETWEEN p_from AND p_to) x
   GROUP BY x.day
 $$;
 
