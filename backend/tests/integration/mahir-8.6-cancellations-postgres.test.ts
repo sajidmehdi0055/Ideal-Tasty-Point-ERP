@@ -228,7 +228,7 @@ describe('AC-5: privacy, permission, branch', () => {
     const texts = [JSON.stringify([await summary(DATES[0]!, DATES[2]!), await items(DATES[0]!, DATES[2]!), await drafts(DATES[0]!, DATES[2]!)])];
     for (const view of ['summary', 'items', 'drafts']) texts.push(await csv(view, DATES[0]!, DATES[2]!));
     for (const text of texts) {
-      for (const secret of ['Sara', '0300', 'House 1', 'remark', 'customer_', 'phone', 'address']) expect([secret, text.includes(secret)]).toEqual([secret, false]);
+      for (const secret of ['Sara', '0300 ', '7654321', '9998887', 'House 1', 'remark', 'customer_', 'phone', 'address']) expect([secret, text.includes(secret)]).toEqual([secret, false]);
     }
   });
 

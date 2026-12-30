@@ -178,7 +178,7 @@ describe('AC-5, AC-6: privacy, permission, branch, limits, pages', () => {
     await h.addUser('Accountant', 'ACCOUNTANT');
     for (const view of ['summary', 'orders']) {
       const texts = [JSON.stringify(await get(url(view, DATES[0]!, DATES[2]!))), await csv(view, DATES[0]!, DATES[2]!)];
-      for (const text of texts) for (const secret of ['Sara', '0300', 'House 1', 'phone', 'address', 'customer_']) expect([secret, text.includes(secret)]).toEqual([secret, false]);
+      for (const text of texts) for (const secret of ['Sara', '0300 ', '7654321', '9998887', 'House 1', 'phone', 'address', 'customer_']) expect([secret, text.includes(secret)]).toEqual([secret, false]);
       for (const at of [url(view, DATES[2]!), url(view, DATES[2]!).replace('?', '.csv?')]) {
         for (const who of ['Cashier', 'NoReport']) expect([at, who, (await h.call(who, 'GET', at)).statusCode]).toEqual([at, who, 403]);
         expect((await h.app.inject({ method: 'GET', url: at })).statusCode).toBe(401);
