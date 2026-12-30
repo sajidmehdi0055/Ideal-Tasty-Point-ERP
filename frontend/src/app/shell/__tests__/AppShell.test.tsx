@@ -5,7 +5,8 @@ import { MemoryRouter } from 'react-router-dom';
 import { AppShell, PEEK_CLOSE_DELAY_MS, PEEK_OPEN_DELAY_MS } from '../AppShell';
 import { TestAuthProvider } from '../../../test/auth';
 import { ThemeProvider } from '../../../lib/theme';
-import { SIDEBAR_COLLAPSED_GROUPS_KEY, SIDEBAR_PINNED_KEY } from '../sidebar-prefs';
+import { SIDEBAR_PINNED_KEY } from '../sidebar-prefs';
+import { PEEK_CLICK_GUARD_MS } from '../Sidebar';
 import { stubMatchMedia } from '../../../test/media';
 
 function renderShell(path = '/items') {
@@ -64,8 +65,21 @@ describe('AppShell — mobile drawer (< 768px)', () => {
     expect(drawer()).toHaveAttribute('inert');
 
     await open();
+    await userEvent.click(within(drawer()).getByRole('button', { name: 'Settings' }));
     await userEvent.click(within(drawer()).getByRole('link', { name: /catalog settings/i }));
     expect(drawer()).toHaveAttribute('inert');
+  });
+
+  it('opens on the category of the page again after another one was left open (UI-MENU-001)', async () => {
+    stubMatchMedia({ wide: false });
+    renderShell('/items');
+    const open = () => userEvent.click(screen.getByRole('button', { name: 'Open navigation' }));
+    await open();
+    await userEvent.click(within(drawer()).getByRole('button', { name: 'Customers' }));
+    await userEvent.click(within(drawer()).getByRole('button', { name: 'Close navigation' }));
+    await open();
+    expect(within(drawer()).getByRole('button', { name: 'Store' })).toHaveAttribute('aria-expanded', 'true');
+    expect(within(drawer()).getByRole('button', { name: 'Customers' })).toHaveAttribute('aria-expanded', 'false');
   });
 
   it('returns focus to the menu button only after the content is no longer inert', async () => {
@@ -108,9 +122,11 @@ describe('AppShell — desktop with mouse (≥ 768px, hover)', () => {
     stubMatchMedia({ wide: true, hover: true });
     renderShell();
     const rail = screen.getByRole('navigation', { name: 'Primary' });
-    expect(within(rail).getByRole('link', { name: 'Item Master' })).toBeInTheDocument();
-    expect(within(rail).getByRole('link', { name: 'Suppliers' })).toBeInTheDocument();
-    expect(within(rail).getByRole('link', { name: 'Purchases & Rates' })).toBeInTheDocument();
+    // UI-MENU-001: one icon per main category; Dashboard is a direct link.
+    expect(within(rail).getAllByRole('link').map(link => link.getAttribute('aria-label'))).toEqual(['Dashboard']);
+    expect(within(rail).getAllByRole('button').map(button => button.getAttribute('aria-label'))).toEqual([
+      'POS', 'Delivery', 'Customers', 'Sale reports', 'Purchase', 'Store', 'Kitchen & recipes', 'Accounting', 'Settings', 'Users',
+    ]);
     expect(screen.queryByTestId('sidebar-peek')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Open navigation' })).not.toBeInTheDocument();
   });
@@ -181,16 +197,42 @@ describe('AppShell — desktop with mouse (≥ 768px, hover)', () => {
     expect(screen.queryByTestId('sidebar-peek')).not.toBeInTheDocument();
   });
 
+  it('pressing a rail icon opens the sidebar on that category (UI-MENU-001)', async () => {
+    stubMatchMedia({ wide: true, hover: true });
+    renderShell('/items');
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Primary' })).getByRole('button', { name: 'Purchase' }));
+    const peek = screen.getByTestId('sidebar-peek');
+    expect(within(peek).getByRole('button', { name: 'Purchase' })).toHaveAttribute('aria-expanded', 'true');
+    expect(within(peek).getByRole('button', { name: 'Purchase' })).toHaveFocus();
+    expect(within(peek).getByRole('button', { name: 'Store' })).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('a hover peek opens on the category under the pointer, and the click that follows does not close it', () => {
+    vi.useFakeTimers();
+    stubMatchMedia({ wide: true, hover: true });
+    renderShell('/items');
+    fireEvent.mouseEnter(railRegion());
+    fireEvent.mouseEnter(within(screen.getByRole('navigation', { name: 'Primary' })).getByRole('button', { name: 'POS' }));
+    act(() => vi.advanceTimersByTime(PEEK_OPEN_DELAY_MS));
+    const pos = within(screen.getByTestId('sidebar-peek')).getByRole('button', { name: 'POS' });
+    expect(pos).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(pos);
+    expect(pos).toHaveAttribute('aria-expanded', 'true');
+    act(() => vi.advanceTimersByTime(PEEK_CLICK_GUARD_MS));
+    fireEvent.click(pos);
+    expect(pos).toHaveAttribute('aria-expanded', 'false');
+  });
+
   it('opens from keyboard focus on a rail link, moving focus to the same item, and Esc closes back to the rail', async () => {
     stubMatchMedia({ wide: true, hover: true });
     renderShell();
-    const railLink = within(screen.getByRole('navigation', { name: 'Primary' })).getByRole('link', {
-      name: 'Catalog Settings',
+    const railLink = within(screen.getByRole('navigation', { name: 'Primary' })).getByRole('button', {
+      name: 'Settings',
     });
 
     act(() => railLink.focus());
     const peek = screen.getByTestId('sidebar-peek');
-    expect(within(peek).getByRole('link', { name: /catalog settings/i })).toHaveFocus();
+    expect(within(peek).getByRole('button', { name: 'Settings' })).toHaveFocus();
 
     await userEvent.keyboard('{Escape}');
     expect(screen.queryByTestId('sidebar-peek')).not.toBeInTheDocument();
@@ -201,8 +243,8 @@ describe('AppShell — desktop with mouse (≥ 768px, hover)', () => {
   it('closes a keyboard-opened peek when focus leaves it', async () => {
     stubMatchMedia({ wide: true, hover: true });
     renderShell();
-    const railLink = within(screen.getByRole('navigation', { name: 'Primary' })).getByRole('link', {
-      name: 'Item Master',
+    const railLink = within(screen.getByRole('navigation', { name: 'Primary' })).getByRole('button', {
+      name: 'Store',
     });
     act(() => railLink.focus());
     expect(screen.getByTestId('sidebar-peek')).toBeInTheDocument();
@@ -234,37 +276,50 @@ describe('AppShell — tablet / touch (≥ 768px, no hover)', () => {
     expect(content()).not.toHaveAttribute('inert');
   });
 
+  it('a rail icon opens the modal peek on its category, with focus on it (UI-MENU-001)', () => {
+    stubMatchMedia({ wide: true, hover: false });
+    renderShell();
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Primary' })).getByRole('button', { name: 'Kitchen & recipes' }));
+    const peek = screen.getByRole('dialog', { name: 'Primary navigation' });
+    expect(within(peek).getByRole('button', { name: 'Kitchen & recipes' })).toHaveAttribute('aria-expanded', 'true');
+    expect(within(peek).getByRole('button', { name: 'Kitchen & recipes' })).toHaveFocus();
+  });
+
   it('closes the modal peek when a link is chosen', async () => {
     stubMatchMedia({ wide: true, hover: false });
     renderShell();
     await userEvent.click(screen.getByRole('button', { name: 'Expand navigation' }));
+    await userEvent.click(within(screen.getByTestId('sidebar-peek')).getByRole('button', { name: 'Settings' }));
     await userEvent.click(within(screen.getByTestId('sidebar-peek')).getByRole('link', { name: /catalog settings/i }));
     expect(screen.queryByTestId('sidebar-peek')).not.toBeInTheDocument();
   });
 });
 
 describe('AppShell — groups', () => {
-  it('collapses a group, hides its links and remembers it', async () => {
+  it('opens the category of the page, keeps one open at a time, and follows the page', async () => {
     stubMatchMedia({ wide: true, hover: true });
     window.localStorage.setItem(SIDEBAR_PINNED_KEY, 'true');
-    const { unmount } = renderShell();
+    renderShell('/stock/ledger');
+    const openOnes = () =>
+      screen.queryAllByRole('button', { expanded: true }).map(button => button.textContent).filter(name => name !== '');
+    expect(openOnes()).toEqual(['Store']);
 
-    const stock = screen.getByRole('button', { name: 'Stock' });
-    expect(stock).toHaveAttribute('aria-expanded', 'true');
-    await userEvent.click(stock);
-    expect(stock).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByRole('link', { name: /stock ledger/i })).not.toBeInTheDocument();
-    expect(JSON.parse(window.localStorage.getItem(SIDEBAR_COLLAPSED_GROUPS_KEY) ?? '[]')).toEqual(['Stock']);
+    await userEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    expect(openOnes()).toEqual(['Settings']);
+    expect(screen.queryByRole('link', { name: 'Stock Ledger' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    expect(openOnes()).toEqual([]);
 
-    unmount();
-    renderShell();
-    expect(screen.getByRole('button', { name: 'Stock' })).toHaveAttribute('aria-expanded', 'false');
+    await userEvent.click(screen.getByRole('button', { name: 'Purchase' }));
+    await userEvent.click(screen.getByRole('link', { name: 'Suppliers' }));
+    expect(openOnes()).toEqual(['Purchase']);
+    await userEvent.click(screen.getByRole('link', { name: 'Dashboard' }));
+    expect(openOnes()).toEqual([]);
   });
 
   it('ignores corrupt stored preferences', () => {
     stubMatchMedia({ wide: true, hover: true });
     window.localStorage.setItem(SIDEBAR_PINNED_KEY, 'maybe');
-    window.localStorage.setItem(SIDEBAR_COLLAPSED_GROUPS_KEY, '{not json');
     renderShell();
     expect(screen.getByRole('button', { name: 'Pin sidebar' })).toBeInTheDocument();
   });
@@ -288,7 +343,7 @@ describe('Header', () => {
     stubMatchMedia({ wide: true, hover: true });
     renderShell('/catalog-settings');
     const crumbs = screen.getByRole('navigation', { name: 'Breadcrumb' });
-    expect(within(crumbs).getByText('Inventory')).toBeInTheDocument();
+    expect(within(crumbs).getByText('Settings')).toBeInTheDocument();
     expect(within(crumbs).getByText('Catalog Settings')).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('heading', { level: 1, name: 'Catalog Settings' })).toBeInTheDocument();
   });
@@ -299,7 +354,7 @@ describe('Header', () => {
     const title = screen.getByRole('heading', { level: 1, name: 'Stock Ledger' });
     expect(title).toHaveClass('font-extrabold', 'md:text-[20px]');
     const crumbs = screen.getByRole('navigation', { name: 'Breadcrumb' });
-    expect(within(crumbs).getByText('Stock')).toBeInTheDocument();
+    expect(within(crumbs).getByText('Store')).toBeInTheDocument();
     expect(within(crumbs).getByRole('list')).toHaveClass('text-xs', 'text-ink-muted');
     expect(screen.getByRole('main')).toHaveClass('md:p-gutter');
   });
@@ -316,7 +371,7 @@ describe('AppShell — edge cases from independent review', () => {
     fireEvent.click(within(screen.getByTestId('sidebar-peek')).getByRole('button', { name: 'Pin sidebar' }));
     fireEvent.click(screen.getByRole('button', { name: 'Collapse sidebar' }));
 
-    const railLink = within(screen.getByRole('navigation', { name: 'Primary' })).getByRole('link', { name: 'Item Master' });
+    const railLink = within(screen.getByRole('navigation', { name: 'Primary' })).getByRole('button', { name: 'Store' });
     act(() => railLink.focus());
     expect(screen.getByTestId('sidebar-peek')).toBeInTheDocument();
     act(() => screen.getByRole('button', { name: 'Dark theme' }).focus());

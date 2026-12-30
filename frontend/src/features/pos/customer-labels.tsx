@@ -27,7 +27,7 @@ export function useCustomerLabels(): { labels: CustomerLabels; error: string | n
         if (!ignore) setState({ labels, error: null });
       },
       (failure: unknown) => {
-        if (!ignore) setState({ labels: NO_LABELS, error: `Groups aur levels nahi khule: ${describePosError(failure)}` });
+        if (!ignore) setState({ labels: NO_LABELS, error: `Groups & levels nahi khule: ${describePosError(failure)}` });
       },
     );
     return () => {

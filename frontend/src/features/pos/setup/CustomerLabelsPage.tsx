@@ -43,8 +43,8 @@ const count = (value: number) => value.toLocaleString('en-US');
 
 export function PosCustomerLabelsPage() {
   return (
-    <PosSetupScreen permissions={['pos.setup']} title="Groups aur levels">
-      <PageIntro title="Groups aur levels" />
+    <PosSetupScreen permissions={['pos.setup']} title="Groups & levels">
+      <PageIntro title="Groups & levels" />
       <div className="flex flex-wrap items-start gap-4">
         <GroupsCard />
         <LevelsCard />

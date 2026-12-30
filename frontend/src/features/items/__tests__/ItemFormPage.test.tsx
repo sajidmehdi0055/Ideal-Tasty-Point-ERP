@@ -148,7 +148,7 @@ describe('ItemFormPage', () => {
     vi.mocked(itemsApi.getItem).mockRejectedValue(new ApiError(403, 'FORBIDDEN', 'no permission'));
     renderAt('/items/1/edit');
 
-    expect(await screen.findByText(/you don't have permission for this\. an owner can give it to you in administration → roles & permissions/i)).toBeInTheDocument();
+    expect(await screen.findByText(/you don't have permission for this\. an owner can give it to you in users → roles & permissions/i)).toBeInTheDocument();
   });
 
   it('reloads the item when the user clicks Try again after a failed load', async () => {

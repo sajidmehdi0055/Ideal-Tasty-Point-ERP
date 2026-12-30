@@ -231,7 +231,7 @@ describe('One item over several days', () => {
     await waitFor(() => expect(screen.getByRole('combobox', { name: 'Item' })).toHaveValue('Mozzarella cheese · CHZ'));
     // The tab of Daily variance stays lit.
     expect(screen.getByRole('link', { name: 'Daily variance' }).className).toContain('border-action');
-    expect(getBreadcrumb(ITEM_URL).crumbs.at(-1)).toBe('Ek item');
+    expect(getBreadcrumb(ITEM_URL).crumbs.at(-1)).toBe('One item');
   });
 
   it('goods that went out get their column; counts left out are named, and no first and last figure then', async () => {

@@ -17,22 +17,22 @@ describe('Goods Receiving and Stock Transfers in the shell (Phase 2E / 2F)', () 
     vi.clearAllMocks();
   });
 
-  it('adds both screens to the Stock group, each behind its view permission', () => {
+  it('Goods Receiving is in Purchase, Stock Transfers in Store, each behind its view permission', () => {
     const stock = (permissions: string[]) =>
-      navSectionsFor(permissions).find(section => section.label === 'Stock')?.items.map(item => item.label) ?? [];
+      navSectionsFor(permissions).find(section => section.label === 'Store')?.items.map(item => item.label) ?? [];
     expect(stock(['location.view', 'stock.view', 'receipt.view', 'transfer.view'])).toEqual([
-      'Stock Locations',
       'Stock Ledger',
-      'Goods Receiving',
+      'Stock Locations',
       'Stock Transfers',
       // Mahir 4.5: one location's stock (stock.view).
-      'Department ka stock',
+      'Department stock',
       // POS-6: the department-location report (stock.view).
       'Sales usage',
     ]);
-    expect(stock(['receipt.view'])).toEqual(['Goods Receiving']);
+    expect(stock(['receipt.view'])).toEqual([]);
+    expect(navSectionsFor(['receipt.view']).map(section => [section.label, section.items.map(item => item.label)])).toEqual([['Purchase', ['Goods Receiving']]]);
     expect(stock(['transfer.view'])).toEqual(['Stock Transfers']);
-    expect(stock(['item.view'])).toEqual([]);
+    expect(stock(['item.view'])).toEqual(['Item Master']);
     expect(firstAllowedPath(['receipt.view'])).toBe('/receiving');
     expect(firstAllowedPath(['transfer.view'])).toBe('/transfers');
   });
@@ -47,12 +47,12 @@ describe('Goods Receiving and Stock Transfers in the shell (Phase 2E / 2F)', () 
     expect(labels('STORE_KEEPER')).toEqual(['Item Master', 'Stock Locations', 'Stock Transfers']);
     // Extra screens an Owner grants to a Kitchen user do appear.
     expect(navSectionsFor([...kitchen, 'stock.view'], 'KITCHEN').flatMap(section => section.items.map(item => item.label)))
-      .toEqual(['Stock Ledger', 'Stock Transfers', 'Department ka stock', 'Sales usage']);
+      .toEqual(['Stock Ledger', 'Stock Transfers', 'Department stock', 'Sales usage']);
   });
 
   it('has titles and breadcrumbs for /receiving and /transfers', () => {
-    expect(getBreadcrumb('/receiving')).toEqual({ title: 'Goods Receiving', crumbs: ['Stock', 'Goods Receiving'] });
-    expect(getBreadcrumb('/transfers')).toEqual({ title: 'Stock Transfers', crumbs: ['Stock', 'Stock Transfers'] });
+    expect(getBreadcrumb('/receiving')).toEqual({ title: 'Goods Receiving', crumbs: ['Purchase', 'Goods Receiving'] });
+    expect(getBreadcrumb('/transfers')).toEqual({ title: 'Stock Transfers', crumbs: ['Store', 'Stock Transfers'] });
   });
 
   it('the Stock Ledger "Transfers in transit" count links to /transfers', async () => {

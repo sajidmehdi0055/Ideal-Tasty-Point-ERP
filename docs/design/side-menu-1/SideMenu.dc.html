@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="ur-Latn">
+<head>
+<meta charset="utf-8">
+<title>Side menu</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="height: 820px; font-family: Inter, system-ui, sans-serif; color: #475569">
+<sc-if value="{{ isRail }}" hint-placeholder-val="{{ false }}">
+<div style="width: 64px; height: 100%; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; background: #ffffff; border-right: 1px solid #e6e9f0; padding: 12px 0">
+<span style="width: 32px; height: 32px; margin-top: 4px; border-radius: 8px; background: #e6e9f0; flex: none"></span>
+<nav aria-label="Main menu, sirf icons" style="margin-top: 12px; padding-top: 12px; border-top: 1px solid #e6e9f0; width: 100%; flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px">
+<sc-for list="{{ cats }}" as="c" hint-placeholder-count="11">
+<button type="button" onClick="{{ c.railClick }}" aria-label="{{ c.aria }}" title="{{ c.shown }}" style="position: relative; width: 44px; height: 44px; flex: none; border: 0; border-radius: 8px; cursor: pointer; display: flex; align-items: center; justify-content: center; background: {{ c.railBg }}; color: {{ c.railInk }}">
+<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="{{ c.d }}"></path></svg>
+<sc-if value="{{ c.count }}" hint-placeholder-val="{{ false }}"><span style="position: absolute; top: 1px; right: 0; min-width: 16px; padding: 0 4px; box-sizing: border-box; border-radius: 99px; background: #c0262d; color: #ffffff; font-size: 10px; line-height: 16px; font-weight: 700; text-align: center">{{ c.count }}</span></sc-if>
+</button>
+</sc-for>
+</nav>
+</div>
+</sc-if>
+<sc-if value="{{ isPanel }}" hint-placeholder-val="{{ true }}">
+<div style="width: 264px; height: 100%; box-sizing: border-box; display: flex; flex-direction: column; background: #ffffff; border-right: 1px solid #e6e9f0">
+<div style="height: 64px; flex: none; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 0 16px; border-bottom: 1px solid #e6e9f0">
+<span style="width: 32px; height: 32px; border-radius: 8px; background: #e6e9f0; flex: none"></span>
+<span style="display: flex; flex-direction: column; line-height: 1.25"><strong style="font-size: 14px; color: #0f172a">Ideal Tasty Point</strong><span style="font-size: 11px; font-weight: 500">ERP</span></span>
+</div>
+<nav aria-label="Main menu" style="flex: 1; min-height: 0; overflow-y: auto; padding: 8px 12px; display: flex; flex-direction: column; gap: 2px">
+<sc-for list="{{ cats }}" as="c" hint-placeholder-count="11">
+<div>
+<button type="button" onClick="{{ c.click }}" aria-expanded="{{ c.expanded }}" style="width: 100%; min-height: {{ catH }}; box-sizing: border-box; border: 0; border-radius: 8px; cursor: pointer; display: flex; align-items: center; gap: 10px; padding: 0 8px 0 12px; font: 600 14px Inter, system-ui, sans-serif; text-align: left; background: {{ c.bg }}; color: {{ c.ink }}">
+<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="{{ c.d }}"></path></svg>
+<span style="flex: 1; min-width: 0">{{ c.shown }}</span>
+<sc-if value="{{ c.badge }}" hint-placeholder-val="{{ false }}"><span style="border-radius: 99px; background: #c0262d; color: #ffffff; font-size: 11px; font-weight: 700; padding: 2px 7px">{{ c.badge }}</span></sc-if>
+<sc-if value="{{ c.many }}" hint-placeholder-val="{{ true }}"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex: none; transform: rotate({{ c.turn }})"><path d="m6 9 6 6 6-6"></path></svg></sc-if>
+</button>
+<sc-if value="{{ c.open }}" hint-placeholder-val="{{ false }}">
+<ul style="list-style: none; margin: 2px 0 6px 20px; padding: 0 0 0 9px; border-left: 1px solid #cfd5e0; display: flex; flex-direction: column; gap: 1px">
+<sc-for list="{{ c.subs }}" as="s" hint-placeholder-count="5">
+<li><button type="button" onClick="{{ s.go }}" style="width: 100%; min-height: {{ rowH }}; border: 0; border-radius: 8px; cursor: pointer; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 10px; font: {{ s.weight }} 13px Inter, system-ui, sans-serif; text-align: left; background: {{ s.bg }}; color: {{ s.ink }}">
+<span style="flex: 1; min-width: 0">{{ s.label }}</span>
+<sc-if value="{{ s.badge }}" hint-placeholder-val="{{ false }}"><span style="border-radius: 99px; background: #c0262d; color: #ffffff; font-size: 11px; font-weight: 700; padding: 2px 7px">{{ s.badge }}</span></sc-if>
+</button></li>
+</sc-for>
+</ul>
+</sc-if>
+</div>
+</sc-for>
+</nav>
+</div>
+</sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":264,"height":820},"role":{"editor":"enum","options":["Owner","Manager","Accountant","Store Keeper","Kitchen","Cashier"],"default":"Owner"},"mode":{"editor":"enum","options":["panel","rail"],"default":"panel"},"path":{"editor":null},"start":{"editor":null},"onGo":{"editor":null},"onCat":{"editor":null},"rowH":{"editor":null}}'>
+class Component extends DCLogic {
+constructor(props) {
+super(props);
+this.CATS = [
+['Dashboard', 'M4 3h5a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM15 3h5a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM15 12h5a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1zM4 16h5a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1z', 'Dashboard'],
+['POS', 'M7 21a1 1 0 1 0 2 0 1 1 0 1 0-2 0M18 21a1 1 0 1 0 2 0 1 1 0 1 0-2 0M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12', 'Counter|Hall status|Bookings|My shift|Shifts|Business days|Approvals|Kitchen screens'],
+['Delivery', 'M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2M15 18H9M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.624l-3.48-4.35A1 1 0 0 0 17.52 8H14M15 18a2 2 0 1 0 4 0 2 2 0 1 0-4 0M5 18a2 2 0 1 0 4 0 2 2 0 1 0-4 0', 'Riders|Rider hub'],
+['Customers', 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M16 3.128a4 4 0 0 1 0 7.744M22 21v-2a4 4 0 0 0-3-3.87M5 7a4 4 0 1 0 8 0 4 4 0 1 0-8 0', 'Customers|Complaints|Reviews|Credit approvals'],
+['Sale reports', 'M16 7h6v6M22 7l-8.5 8.5-5-5L2 17', 'Z-report|Registers|Daily pack|Sale report|Bill wise|Item sale|Category & department|Hourly sales|Kitchen & delivery time|Waiter|Day report'],
+['Purchase', 'M9 2h6a1 1 0 0 1 1 1v2a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1zM16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2M12 11h4M12 16h4M8 11h.01M8 16h.01', 'Suppliers|Supplier balances|Supplier payments|Price list|Purchases & Rates|Purchase Orders|Repeating orders|Purchase demands|Reorder list|Goods Receiving|Purchase bills|Purchase returns'],
+['Store', 'M18 21V10a1 1 0 0 0-1-1H7a1 1 0 0 0-1 1v11M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 1.132-1.803l7.95-3.974a2 2 0 0 1 1.837 0l7.948 3.974A2 2 0 0 1 22 8zM6 13h12M6 17h12', 'Item Master|Stock Ledger|Stock Locations|Stock Transfers|Kitchen demands|Items to send|Department stock|Stock Adjustments|Minus stock|Closing Inventory|Daily reconciliation|Sales usage|Stock reports'],
+['Kitchen & recipes', 'M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2M7 2v20M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7', 'Recipes|Batch recipes|Recipe approvals|Production|Wastage'],
+['Accounting', 'M13 16H8M14 8H8M16 12H8M4 3a1 1 0 0 1 1-1l2 1 2.5-1L12 3l2.5-1L17 3l2-1a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1l-2-1-2.500 1L12 21l-2.500 1L7 21l-2 1a1 1 0 0 1-1-1z', 'Manual entries|Ledger|Trial balance|Chart of accounts|Years & months'],
+['Settings', 'M10 5H3M12 19H3M14 3v4M16 17v4M21 12h-9M21 19h-5M21 5h-7M8 10v4M8 12H3', 'Catalog Settings|POS setup|Billing setup|Delivery setup|Adjustment reasons|Variance reasons|Data import'],
+['Users', 'M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.500 20.500 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.500-1.200 6.240-2.720a1.170 1.170 0 0 1 1.520 0C14.510 3.810 17 5 19 5a1 1 0 0 1 1 1zM9 12l2 2 4-4', 'Users|Roles & permissions|Devices and logins']
+].map(([name, d, subs]) => ({ name, d, subs: subs.split('|') }));
+this.NOT = { Manager: 'Adjustment reasons|Variance reasons|Recipe approvals|Ledger|Trial balance|Chart of accounts|Years & months|Users|Roles & permissions|Devices and logins|Data import'.split('|') };
+this.ONLY = {
+Accountant: 'Dashboard|Supplier balances|Supplier payments|Price list|Purchases & Rates|Purchase bills|Purchase returns|Z-report|Registers|Daily pack|Sale report|Bill wise|Item sale|Category & department|Hourly sales|Kitchen & delivery time|Waiter|Day report|Manual entries|Ledger|Trial balance|Chart of accounts|Years & months'.split('|'),
+'Store Keeper': 'Item Master|Stock Locations|Stock Adjustments|Purchase demands|Stock Transfers|Kitchen demands|Items to send|Closing Inventory|Wastage'.split('|'),
+Kitchen: 'Stock Adjustments|Stock Transfers|Kitchen demands|Items to send|Closing Inventory|Production|Wastage'.split('|'),
+Cashier: 'Supplier payments|Counter|Hall status|Bookings|My shift|Customers|Complaints|Reviews|Approvals|Riders|Rider hub|Business days'.split('|')
+};
+this.BADGES = { Owner: { Approvals: 3, Riders: 2, 'Supplier payments': 1, 'Recipe approvals': 2, Wastage: 1 }, Manager: { Approvals: 3, Riders: 2, Wastage: 1 }, Cashier: { Riders: 2 } };
+const path = props.path || 'Dashboard';
+this.state = { path, open: props.start || this.catOf(path) };
+}
+role() { return this.props.role || 'Owner'; }
+catOf(label) { const c = this.CATS.find((x) => x.subs.includes(label)); return c ? c.name : null; }
+may(label) {
+const r = this.role();
+if (this.ONLY[r]) return this.ONLY[r].includes(label);
+return !(this.NOT[r] || []).includes(label);
+}
+componentDidUpdate(prev) {
+if (prev.path !== this.props.path && this.props.path) this.setState({ path: this.props.path, open: this.catOf(this.props.path) });
+else if (prev.start !== this.props.start && this.props.start) this.setState({ open: this.props.start });
+}
+go(label) {
+this.setState({ path: label, open: this.catOf(label) });
+if (this.props.onGo) this.props.onGo(label);
+}
+renderVals() {
+const here = this.props.path || this.state.path;
+const counts = this.BADGES[this.role()] || {};
+const cats = this.CATS.map((c) => ({ ...c, subs: c.subs.filter((s) => this.may(s)) })).filter((c) => c.subs.length).map((c) => {
+const many = c.subs.length > 1;
+const shown = many ? c.name : c.subs[0];
+const inside = c.subs.includes(here);
+const open = many && this.state.open === c.name;
+const count = c.subs.reduce((n, s) => n + (counts[s] || 0), 0) || '';
+const lit = inside && !open;
+return {
+d: c.d, many, shown, open, count, badge: open ? '' : count, expanded: many ? open : undefined, turn: open ? '180deg' : '0deg',
+aria: shown + (count ? ', ' + count + ' baqi' : ''),
+bg: lit ? '#eef2ff' : 'transparent', ink: inside ? '#3346d3' : open ? '#0f172a' : '#475569',
+railBg: inside ? '#eef2ff' : 'transparent', railInk: inside ? '#3346d3' : '#475569',
+click: () => (many ? this.setState({ open: open ? null : c.name }) : this.go(c.subs[0])),
+railClick: () => (many ? this.props.onCat && this.props.onCat(c.name) : this.go(c.subs[0])),
+subs: c.subs.map((s) => ({ label: s, badge: counts[s] || '', go: () => this.go(s), bg: s === here ? '#eef2ff' : 'transparent', ink: s === here ? '#3346d3' : '#475569', weight: s === here ? 600 : 500 }))
+};
+});
+const rail = this.props.mode === 'rail';
+return { cats, isRail: rail, isPanel: !rail, rowH: this.props.rowH || '34px', catH: this.props.rowH || '38px' };
+}
+}
+</script>
+</body>
+</html>

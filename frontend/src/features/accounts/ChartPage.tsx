@@ -26,7 +26,7 @@ const GROUP_OPTIONS = ACCOUNT_GROUPS.map(value => ({ value, label: GROUP_HEADING
 export function ChartPage() {
   const can = useCan();
   if (!can('accounts.ledger.view') && !can('accounts.chart.manage')) {
-    return <NoAccessState title="You don't have access to Khaton ki list" who="an Owner" message={NO_PERMISSION_MESSAGE} />;
+    return <NoAccessState title="You don't have access to Chart of accounts" who="an Owner" message={NO_PERMISSION_MESSAGE} />;
   }
   return <Chart />;
 }
@@ -40,8 +40,8 @@ function Chart() {
   const setUp = accounts !== null && accounts.length > 0;
 
   let body: ReactNode;
-  if (state.status === 'error') body = <ErrorState title="Khaton ki list nahi khul saki" message={state.message} onRetry={retry} />;
-  else if (!accounts) body = <LoadingState label="Khaton ki list aa rahi hai…" rows={8} />;
+  if (state.status === 'error') body = <ErrorState title="Chart of accounts nahi khul saki" message={state.message} onRetry={retry} />;
+  else if (!accounts) body = <LoadingState label="Chart of accounts aa rahi hai…" rows={8} />;
   else if (!setUp) body = <Block><NotSetUp /></Block>;
   else {
     body = (
@@ -109,7 +109,7 @@ function Chart() {
   return (
     <div className="flex flex-col gap-5">
       <PageIntro
-        title="Khaton ki list"
+        title="Chart of accounts"
         description="Har rupaya in mein se kisi do khaton mein likha jata hai."
         actions={
           setUp ? (

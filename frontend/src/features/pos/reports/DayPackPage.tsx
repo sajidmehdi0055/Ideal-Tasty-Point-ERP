@@ -15,7 +15,7 @@ import type { LastYearRow, PackFigures, PackReport, PackRowKey } from './sales-t
  */
 export function DayPackPage() {
   return (
-    <ReportGate title="Din ka pack">
+    <ReportGate title="Daily pack">
       <DayPackScreen />
     </ReportGate>
   );
@@ -38,7 +38,7 @@ function DayPackScreen() {
   return (
     <div className="flex flex-col gap-4 text-[14px] text-ink" data-testid="day-pack">
       <ReportHeader
-        title="Din ka pack"
+        title="Daily pack"
         about={about}
         disabled={!report?.day}
         download={() => downloadPackCsv(date)}
@@ -68,7 +68,7 @@ function DayPackScreen() {
       {load.status === 'loading' ? (
         <LoadingState label="Pack ban raha hai…" rows={6} />
       ) : load.status === 'error' ? (
-        <ErrorState title="Din ka pack nahi ban saka" message={load.message} onRetry={retry} />
+        <ErrorState title="Daily pack nahi ban saka" message={load.message} onRetry={retry} />
       ) : load.report.day ? (
         <PackBody report={load.report} />
       ) : (

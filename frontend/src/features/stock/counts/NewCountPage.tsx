@@ -33,7 +33,7 @@ type Loaded<T> = { status: 'off' } | { status: 'loading' } | { status: 'live'; v
 export function NewCountPage() {
   const can = useCan();
   if (!can('count.enter')) {
-    return <NoAccessState title="You don't have access to Nayi ginti" who="" message={NO_PERMISSION_MESSAGE} />;
+    return <NoAccessState title="You don't have access to New count" who="" message={NO_PERMISSION_MESSAGE} />;
   }
   return <NewCountForm />;
 }
@@ -189,12 +189,12 @@ function NewCountForm() {
   }
 
   const waiting = pending.status === 'live' ? pending.value : [];
-  const title = locationName ? `Nayi ginti: ${locationName}, ${dayText(type === 'SURPRISE' ? today : day)}` : 'Nayi ginti';
+  const title = locationName ? `New count: ${locationName}, ${dayText(type === 'SURPRISE' ? today : day)}` : 'New count';
 
   return (
     <div className="flex flex-col gap-4">
       <PageIntro title={title} description='Ginne wale ko system ka stock nahi dikhta. Jo shelf par hai wohi likhein. Sab likh kar "Jama karein".' />
-      <form noValidate aria-label="Nayi ginti" onSubmit={event => void handleSubmit(event)} className="relative z-30 flex flex-col gap-4">
+      <form noValidate aria-label="New count" onSubmit={event => void handleSubmit(event)} className="relative z-30 flex flex-col gap-4">
         {formError ? (
           <p role="alert" className="flex flex-wrap items-start gap-2 rounded-control border border-danger-50 bg-danger-50 px-3 py-2 text-sm font-medium text-danger-700">
             <CircleAlertIcon className="mt-0.5 h-4 w-4 shrink-0" />

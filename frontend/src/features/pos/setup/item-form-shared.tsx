@@ -201,7 +201,7 @@ export function NoAddAccess({ kind }: { kind: Kind }) {
     <NoAccessState
       title={kind === 'ITEM' ? "You can't add menu items" : "You can't add deals"}
       who=""
-      message="Adding an item or a deal sets its price: it needs both the menu permission and the price permission. An Owner can give them in Administration → Roles & permissions."
+      message="Adding an item or a deal sets its price: it needs both the menu permission and the price permission. An Owner can give them in Users → Roles & permissions."
       action={<BackLink kind={kind} />}
     />
   );

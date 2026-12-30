@@ -165,7 +165,7 @@ export function CountSheet({ count, editable, onChanged }: CountSheetProps) {
   }
 
   return (
-    <section aria-label="Ginti" className="flex flex-col gap-4">
+    <section aria-label="Count" className="flex flex-col gap-4">
       {editable && waiting.length > 0 ? (
         <div role="status" className="flex items-start gap-2 rounded-card bg-warning-50 px-3.5 py-3 text-[14px] leading-6 text-ink">
           <TriangleAlertIcon className="mt-1 h-4 w-4 shrink-0 text-warning-700" />

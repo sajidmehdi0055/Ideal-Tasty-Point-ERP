@@ -53,7 +53,7 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
-describe('Hath se entry: the list', () => {
+describe('Manual entries: the list', () => {
   it('shows every entry with its state to the Owner, who approves at once', async () => {
     vi.mocked(api.decideEntry).mockResolvedValue(detail(entry({ state: 'POSTED' })));
     open('/accounts/entries', 'OWNER');
@@ -170,7 +170,7 @@ describe('Hath se entry: the list', () => {
 
   it('is closed without an accounts code, and shows no form with accounts.ledger.view alone', async () => {
     const { unmount } = open('/accounts/entries', 'CASHIER');
-    expect(screen.getByText("You don't have access to Hath se entry")).toBeInTheDocument();
+    expect(screen.getByText("You don't have access to Manual entries")).toBeInTheDocument();
     expect(api.listEntries).not.toHaveBeenCalled();
     unmount();
     open('/accounts/entries', 'STORE_KEEPER', ['accounts.ledger.view']);
@@ -179,7 +179,7 @@ describe('Hath se entry: the list', () => {
   });
 });
 
-describe('Hath se entry: the form', () => {
+describe('Manual entries: the form', () => {
   const saved = detail(entry({ id: 'e-40', number: 'JV-000040', narration: 'December ka bijli ka bill', amount: '310000.00' }));
 
   it('Kharcha: offers the right accounts, shows what will be written and sends a two-line entry to the Owner', async () => {
@@ -350,23 +350,23 @@ describe('Hath se entry: the form', () => {
     vi.mocked(api.listEntries).mockResolvedValue({ rows: [], nextCursor: null });
     const { unmount } = open('/accounts/entries', 'OWNER');
     expect(await screen.findByText(NOT_SET_UP_TITLE)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Saal aur mahine kholein' })).toHaveAttribute('href', '/accounts/years');
+    expect(screen.getByRole('link', { name: 'Years & months kholein' })).toHaveAttribute('href', '/accounts/years');
     expect(screen.queryByRole('form', { name: 'Entry' })).not.toBeInTheDocument();
     expect(await screen.findByText('Abhi koi entry nahi.')).toBeInTheDocument();
     unmount();
     open('/accounts/entries', 'MANAGER', WRITER);
     expect(await screen.findByText(NOT_SET_UP_TITLE)).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Saal aur mahine kholein' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Years & months kholein' })).not.toBeInTheDocument();
     expect(await screen.findByText('Aap ne abhi koi entry nahi likhi.')).toBeInTheDocument();
   });
 });
 
-describe('Khata (ledger)', () => {
+describe('Ledger', () => {
   it('shows the opening balance, every line with the balance after it and the totals', async () => {
     open('/accounts/ledger?account=acc-1110', 'ACCOUNTANT');
-    expect(await screen.findByRole('heading', { name: 'Khata: HBL' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Ledger: HBL' })).toBeInTheDocument();
     expect(api.getLedger).toHaveBeenCalledWith({ account_id: 'acc-1110', date_from: monthStart, date_to: today });
-    const table = screen.getByRole('table', { name: 'Khata' });
+    const table = screen.getByRole('table', { name: 'Ledger' });
     for (const name of ['Tareekh', 'Tafseel', 'Number', 'Aaya', 'Gaya', 'Baqaya']) expect(within(table).getByRole('columnheader', { name })).toBeInTheDocument();
     expect(screen.getByTestId('ledger-opening')).toHaveTextContent('Shuru ka baqaya620,000');
     const lines = screen.getAllByTestId('ledger-line');
@@ -385,7 +385,7 @@ describe('Khata (ledger)', () => {
 
   it('starts with the first account, changes account and dates, and refuses a wrong range without asking the server', async () => {
     open('/accounts/ledger', 'OWNER');
-    await screen.findByRole('table', { name: 'Khata' });
+    await screen.findByRole('table', { name: 'Ledger' });
     expect(api.getLedger).toHaveBeenLastCalledWith({ account_id: 'acc-1010', date_from: monthStart, date_to: today });
     expect(within(screen.getByRole('combobox', { name: 'Khata' })).getByRole('option', { name: '6080 · Advertising (band)' })).toBeInTheDocument();
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Khata' }), BANK.id);
@@ -403,7 +403,7 @@ describe('Khata (ledger)', () => {
     first.unmount();
     vi.mocked(api.getLedger).mockRejectedValue(refuse(400, 'REPORT_TOO_LARGE'));
     const second = open('/accounts/ledger', 'OWNER');
-    expect(await screen.findByText('Khata nahi khul saka')).toBeInTheDocument();
+    expect(await screen.findByText('Ledger nahi khul saka')).toBeInTheDocument();
     expect(screen.getByText('5000 se zyada lines aa rahi hain. Tareekh ya filter kam karein. (400 · REPORT_TOO_LARGE)')).toBeInTheDocument();
     second.unmount();
     vi.mocked(api.listAccounts).mockResolvedValue([]);
@@ -415,13 +415,13 @@ describe('Khata (ledger)', () => {
   it('prints what is on screen, downloads the CSV of the filters, and is closed to the Manager', async () => {
     const print = vi.spyOn(window, 'print').mockImplementation(() => {
       const root = screen.getByTestId('a4-print-root');
-      expect(root).toHaveTextContent('Khata: 1110 · HBL');
+      expect(root).toHaveTextContent('Ledger: 1110 · HBL');
       expect(root).toHaveTextContent('Shuru ka baqaya');
       expect(root).toHaveTextContent('560,000');
     });
     vi.mocked(api.downloadLedgerCsv).mockRejectedValue(refuse(404, 'ACCOUNT_NOT_FOUND'));
     const { unmount } = open('/accounts/ledger?account=acc-1110', 'ACCOUNTANT');
-    await screen.findByRole('table', { name: 'Khata' });
+    await screen.findByRole('table', { name: 'Ledger' });
     await userEvent.click(screen.getByRole('button', { name: 'Print / PDF' }));
     await waitFor(() => expect(print).toHaveBeenCalledTimes(1));
     await userEvent.click(screen.getByRole('button', { name: 'CSV (Excel)' }));
@@ -430,7 +430,7 @@ describe('Khata (ledger)', () => {
     unmount();
     vi.mocked(api.getLedger).mockClear();
     open('/accounts/ledger', 'MANAGER');
-    expect(screen.getByText("You don't have access to Khata")).toBeInTheDocument();
+    expect(screen.getByText("You don't have access to Ledger")).toBeInTheDocument();
     expect(api.getLedger).not.toHaveBeenCalled();
   });
 });
@@ -478,7 +478,7 @@ describe('Trial balance', () => {
   });
 });
 
-describe('Khaton ki list', () => {
+describe('Chart of accounts', () => {
   it('shows the six groups with who writes each account; the Accountant cannot change the chart', async () => {
     open('/accounts/chart', 'ACCOUNTANT');
     const assets = await screen.findByRole('table', { name: '1 · Hamare paas kya hai (assets)' });
@@ -575,16 +575,16 @@ describe('Khaton ki list', () => {
     expect(screen.queryByRole('button', { name: 'Naya khata' })).not.toBeInTheDocument();
     vi.mocked(api.listAccounts).mockRejectedValue(refuse(500, 'INTERNAL_ERROR'));
     fireEvent.focus(window);
-    expect(await screen.findByText('Khaton ki list nahi khul saki')).toBeInTheDocument();
+    expect(await screen.findByText('Chart of accounts nahi khul saki')).toBeInTheDocument();
     first.unmount();
     vi.mocked(api.listAccounts).mockClear();
     open('/accounts/chart', 'MANAGER');
-    expect(screen.getByText("You don't have access to Khaton ki list")).toBeInTheDocument();
+    expect(screen.getByText("You don't have access to Chart of accounts")).toBeInTheDocument();
     expect(api.listAccounts).not.toHaveBeenCalled();
   });
 });
 
-describe('Saal aur mahine', () => {
+describe('Years & months', () => {
   it('first time: the Owner gives the month and the books start on its first day', async () => {
     vi.mocked(api.getYears).mockResolvedValue({ today: '2026-12-24', years: [] });
     vi.mocked(api.setUpAccounts).mockResolvedValue({ accounts: ACCOUNTS, years: [YEAR] });
@@ -693,7 +693,7 @@ describe('Saal aur mahine', () => {
     first.unmount();
     vi.mocked(api.getYears).mockClear();
     open('/accounts/years', 'MANAGER');
-    expect(screen.getByText("You don't have access to Saal aur mahine")).toBeInTheDocument();
+    expect(screen.getByText("You don't have access to Years & months")).toBeInTheDocument();
     expect(api.getYears).not.toHaveBeenCalled();
   });
 });

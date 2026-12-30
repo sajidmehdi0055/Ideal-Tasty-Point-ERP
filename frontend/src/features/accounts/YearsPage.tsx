@@ -41,7 +41,7 @@ function lockNote(month: Month): string {
 export function YearsPage() {
   const can = useCan();
   if (!can('accounts.ledger.view') && !can('accounts.period.lock')) {
-    return <NoAccessState title="You don't have access to Saal aur mahine" who="an Owner" message={NO_PERMISSION_MESSAGE} />;
+    return <NoAccessState title="You don't have access to Years & months" who="an Owner" message={NO_PERMISSION_MESSAGE} />;
   }
   return <Years />;
 }
@@ -261,7 +261,7 @@ function Years() {
   } else if (asking?.kind === 'setup') {
     overlay = confirm(
       `${formatPlainDate(asking.start)} se hisaab shuru karein?`,
-      <p>Khaton ki list aur pehla financial saal ban jayenge. Yeh ek hi dafa hota hai: shuru ki tareekh baad mein nahi badalti.</p>,
+      <p>Chart of accounts aur pehla financial saal ban jayenge. Yeh ek hi dafa hota hai: shuru ki tareekh baad mein nahi badalti.</p>,
       'Haan, shuru karein',
       () => setUpAccounts(asking.start, keyFor(`setup:${asking.start}`)),
       'Hisaab shuru ho gaya',
