@@ -22,7 +22,7 @@ CREATE TABLE supplier_payment_part (
   payment_id uuid REFERENCES supplier_payment (id) ON DELETE RESTRICT,
   purchase_bill_id uuid REFERENCES purchase_bill (id) ON DELETE RESTRICT,
   part_no smallint NOT NULL CHECK (part_no BETWEEN 1 AND 10),
-  amount numeric(18,2) NOT NULL CHECK (amount > 0),
+  amount numeric(18,2) NOT NULL CHECK (amount > 0 AND amount <> 'NaN'), -- NaN counts as greater than every number; Infinity does not fit (18,2)
   method text NOT NULL CHECK (method IN ('CASH', 'BANK', 'CHEQUE', 'CARD')),
   cash_from text CHECK (cash_from IN ('COUNTER', 'OFFICE')),
   account_method_id uuid,
@@ -204,7 +204,7 @@ BEGIN
     FROM supplier_payment_part t WHERE t.id = NEW.payment_part_id;
   END IF;
   PERFORM inventory_lock_supplier_ledger(CASE doc_source WHEN 'PAYMENT' THEN 'supplier_payment:' ELSE 'supplier_bill_cheque:' END || doc::text);
-  SELECT x.branch_id, x.supplier_id, x.state, x.stored INTO s FROM supplier_payment_part_state x
+  SELECT x.branch_id, x.supplier_id, x.state INTO s FROM supplier_payment_part_state x
   WHERE x.source = doc_source AND x.id = doc AND x.part_id = COALESCE(NEW.payment_part_id, doc);
   IF s.branch_id IS NOT NULL AND s.branch_id <> NEW.branch_id THEN RAISE EXCEPTION 'Supplier cheque: it must be a cheque of the branch'; END IF;
   IF s.state IS DISTINCT FROM 'CHEQUE_TO_CLEAR' THEN
@@ -290,12 +290,17 @@ BEGIN
 END $$;
 CREATE TRIGGER supplier_payment_part_audit AFTER INSERT ON supplier_payment_part FOR EACH ROW WHEN (NEW.payment_id IS NOT NULL) EXECUTE FUNCTION inventory_write_payment_part_audit();
 
--- 7. Fixed search_path (as 10.2 section 8): a TEMP table of the caller never stands in for a real one. Also the functions of 4.4 these rely on.
+-- 7. Fixed search_path (as 10.2 section 8): a TEMP table of the caller never stands in for a real one. Also the functions of 4.4
+--    these rely on, and every guard of the bills, receipts and returns (0300 and before) that reads a table: the supplier balance is made of their rows.
 DO $$ DECLARE f text;
 BEGIN
   FOREACH f IN ARRAY ARRAY['inventory_guard_supplier_payment()', 'inventory_guard_supplier_cheque_event()', 'inventory_guard_supplier_payment_part()',
     'inventory_check_supplier_payment_parts()', 'inventory_write_payment_part_audit()', 'inventory_guard_supplier_payment_reversal()', 'inventory_guard_supplier_payment_decision()',
-    'inventory_guard_supplier_opening_balance()'] LOOP
+    'inventory_guard_supplier_opening_balance()',
+    'inventory_guard_purchase_bill()', 'inventory_guard_purchase_bill_line()', 'inventory_check_purchase_bill_lines()', 'inventory_guard_purchase_bill_file()',
+    'inventory_check_receipt_has_bill()', 'inventory_check_receipt_line_billed()', 'inventory_validate_goods_receipt_po()', 'inventory_validate_goods_receipt_line_po()',
+    'inventory_refuse_approval_item_receipt_at_kitchen()', 'inventory_guard_purchase_return()', 'inventory_guard_purchase_return_line()',
+    'inventory_check_purchase_return_lines()', 'inventory_stamp_purchase_43_audit()'] LOOP
     EXECUTE format('ALTER FUNCTION %s SET search_path = %I, pg_temp', f, current_schema());
   END LOOP;
 END $$;
@@ -422,7 +427,11 @@ END $$;
 DO $$ DECLARE f text;
 BEGIN
   FOREACH f IN ARRAY ARRAY['inventory_guard_supplier_payment()', 'inventory_guard_supplier_cheque_event()', 'inventory_guard_supplier_payment_reversal()',
-    'inventory_guard_supplier_payment_decision()', 'inventory_guard_supplier_opening_balance()'] LOOP
+    'inventory_guard_supplier_payment_decision()', 'inventory_guard_supplier_opening_balance()',
+    'inventory_guard_purchase_bill()', 'inventory_guard_purchase_bill_line()', 'inventory_check_purchase_bill_lines()', 'inventory_guard_purchase_bill_file()',
+    'inventory_check_receipt_has_bill()', 'inventory_check_receipt_line_billed()', 'inventory_validate_goods_receipt_po()', 'inventory_validate_goods_receipt_line_po()',
+    'inventory_refuse_approval_item_receipt_at_kitchen()', 'inventory_guard_purchase_return()', 'inventory_guard_purchase_return_line()',
+    'inventory_check_purchase_return_lines()', 'inventory_stamp_purchase_43_audit()'] LOOP
     EXECUTE format('ALTER FUNCTION %s RESET search_path', f);
   END LOOP;
 END $$;
