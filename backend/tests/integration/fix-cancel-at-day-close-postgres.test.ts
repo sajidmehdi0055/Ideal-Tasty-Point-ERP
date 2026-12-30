@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createHarness, sleep, uniq } from './helpers/pos2-harness.js';
 import { ITEM, key, pos3, type Menu } from './helpers/pos3-fixtures.js';
@@ -99,10 +100,21 @@ async function heldAcrossClose(request: () => Promise<Answer>, confirm?: unknown
   return { first, asked, closed: answer, atClose, after: await answers() };
 }
 
+/** Every deadlock PostgreSQL reports to the runtime role: withRetriedTransaction would hide it by running the work again. */
+let deadlocks = 0;
+h.runtime.on('connect', client => {
+  const query = client.query.bind(client) as (...args: unknown[]) => unknown;
+  (client as unknown as { query: typeof query }).query = (...args) => {
+    const result = query(...args);
+    if (result instanceof Promise) result.catch((error: { code?: string }) => { if (error.code === '40P01') deadlocks += 1; });
+    return result;
+  };
+});
+
 beforeAll(async () => {
   await h.setUp();
   await h.addUser('Manager', 'MANAGER');
-  await h.addUser('Cashier', 'CASHIER');
+  for (const who of ['Cashier', 'Cashier2', 'Cashier3']) await h.addUser(who, 'CASHIER');
   ({ m } = await f.setUpMenu());
   dayId = (await get('/api/pos/start')).day.id;
 }, 120_000);
@@ -214,6 +226,23 @@ describe('AC-2: the close is first, the cancellation comes while it is open', ()
   });
 });
 
+describe('the next day starts in the moment the close ends', () => {
+  it('a cancellation that waited for the close finds the new open day: the food that came back is a spare of it', async () => {
+    const order = await out();
+    // Close and start in one commit (past the guards), the narrowest case: the waiting statement cannot see the new day.
+    const next = randomUUID();
+    const held = await gate(`SET LOCAL session_replication_role = replica;
+      UPDATE pos_business_day SET status = 'CLOSED', closed_by = opened_by, closed_at = clock_timestamp() WHERE id = '${dayId}';
+      INSERT INTO pos_business_day (id, branch_id, business_date, opened_by) SELECT '${next}', branch_id, business_date, opened_by FROM pos_business_day WHERE id = '${dayId}'`);
+    const asking = cancel(order.id, wholeBody(true));
+    expect(await waiterOf(held.pid, asking)).not.toBeNull();
+    await held.open();
+    expect((await asking).statusCode).toBe(201);
+    expect(await moment(order.id)).toBe('AFTER THE CLOSE');
+    expect(await h.count('SELECT count(*)::int AS n FROM pos_spare WHERE business_day_id = $1', [next])).toBe(1);
+  });
+});
+
 describe('AC-4: no day is open', () => {
   it('an unpaid order of the closed day, out with a rider, is cancelled as before; no spare, the closed day stays as it was', async () => {
     const [first, second] = [await out(), await out()];
@@ -236,4 +265,114 @@ describe('two cancellations at once', () => {
     await held.open();
     expect((await asking).statusCode).toBe(201);
   });
+});
+
+describe('AC-3: real parallel load with a close in the middle', () => {
+  const ROUNDS = Number(process.env.CANCEL_CLOSE_ROUNDS ?? 6);
+  const REFUSALS = new Set(['DAY_HAS_OPEN_ORDERS', 'DAY_HAS_RIDERS_OUT', 'DAY_HAS_PENDING_APPROVALS', 'DAY_HAS_UNPAID_ORDERS', 'DAY_HAS_OPEN_SHIFTS']);
+  const soon = (ms: number) => sleep(Math.random() * ms);
+  const mango = () => [ITEM(m.mango.size, 2, '600.00')];
+
+  it('cancellations (direct, approved, with a refund), payments, sends and hand-overs: no deadlock, no failure, no wrong day', async () => {
+    const seen = { crossing: 0, before: 0, after: 0, refusedCloses: 0 };
+    deadlocks = 0;
+    for (let round = 0; round < ROUNDS; round += 1) {
+      const failures: string[] = [];
+      const must = async (what: string, status: number, asking: Promise<Answer>) => {
+        const answer = await asking;
+        if (answer.statusCode !== status) failures.push(`${what}: ${answer.statusCode} ${answer.body.slice(0, 200)}`);
+        return answer;
+      };
+      const counters: Record<string, string> = { Cashier: m.counter, Cashier2: m.counter2, Cashier3: m.counter3 };
+      const cashiers = Object.keys(counters);
+      for (const who of cashiers) await f.openShift(who, counters[who]!, '0');
+      // Eight orders out, each with its rider (to cancel early), eight more (to cancel around the close).
+      const early = await Promise.all(Array.from({ length: 8 }, (_, i) => out(i % 2 === 0)));
+      const late = await Promise.all(Array.from({ length: 8 }, (_, i) => out(i % 2 === 0)));
+      const waiting = await Promise.all(Array.from({ length: 8 }, () => f.send('Cashier', f.delivery(mango(), '600.00'))));
+      const unpaid = await Promise.all(Array.from({ length: 12 }, () => f.send('Cashier', f.takeaway(mango(), '600.00'))));
+      const asked = await Promise.all(early.slice(0, 3).map(async order => (await cancel(order.id, wholeBody(true), 'Cashier')).json().approval_request.id as string));
+      const paid = await f.paid('Cashier', f.takeaway(mango(), '600.00'), f.payment('600.00', [f.card('600.00', 'A1')]));
+      const part = (await h.admin.query('SELECT id FROM pos_payment WHERE bill_id = $1', [paid.bill.id])).rows[0].id as string;
+      const done = async (id: string) => { await must('done', 200, h.call('Owner', 'POST', `/api/pos/orders/${id}/done`, { confirm_not_ready: true })); };
+      const day = dayId;
+
+      // A late cancellation starts with each of the last close attempts; what is left of them comes right after the close.
+      const spans: [number, number][] = [];
+      const cancelling: Promise<void>[] = [];
+      const cancelLate = (pause: number) => {
+        const order = late[cancelling.length];
+        if (!order) return;
+        const cameBack = cancelling.length % 2 === 0;
+        cancelling.push((async () => {
+          await soon(pause);
+          const from = performance.now();
+          await must('late cancel', 201, cancel(order.id, wholeBody(cameBack)));
+          spans.push([from, performance.now()]);
+        })());
+      };
+      let lastBlockersGone = false;
+      // The closer never stops asking, so every other write meets a close that holds the day and then refuses.
+      let closedAt: [number, number] = [0, 0];
+      const closer = (async () => {
+        let confirm: unknown;
+        for (;;) {
+          if (lastBlockersGone) cancelLate(8);
+          const from = performance.now();
+          const answer = await h.call('Manager', 'POST', `/api/pos/days/${day}/close`, confirm ? { riders_out_confirm: confirm } : {});
+          if (answer.statusCode === 200) {
+            closedAt = [from, performance.now()];
+            while (cancelling.length < late.length) cancelLate(20);
+            // The next day starts at once, while cancellations are still coming.
+            const [atClose] = await Promise.all([answers(day), must('start', 201, post('Owner', '/api/pos/days/start', {}))]);
+            return atClose;
+          }
+          if (!REFUSALS.has(answer.json().error)) { failures.push(`close: ${answer.statusCode} ${answer.body.slice(0, 200)}`); if (answer.statusCode >= 500) return null; }
+          seen.refusedCloses += 1;
+          confirm = answer.json().blockers?.riders_out?.confirm ?? undefined;
+          await soon(4);
+        }
+      })();
+      await Promise.all([
+        ...asked.map(async id => { await soon(150); await must('approve', 200, post('Manager', `/api/pos/approval-requests/${id}/decision`, { decision: 'APPROVE' })); }),
+        ...early.slice(3).map(async (order, i) => { await soon(150); await must('cancel', 201, cancel(order.id, wholeBody(i % 2 === 0))); }),
+        // The same riders get more orders while theirs are cancelled.
+        ...waiting.map(async (order, i) => {
+          await soon(150);
+          await must('hand-over', 201, post('Cashier2', `/api/pos/riders/${early[i % 4]!.rider}/handovers`, { order_ids: [order.id], change_amount: '0', confirm_not_ready: true }));
+        }),
+        ...unpaid.map(async (order, i) => {
+          await soon(150);
+          if (i % 3 === 0) await must('cancel unpaid', 201, cancel(order.id, { scope: 'ORDER', expected_amount: '600' }));
+          else { await must('pay', 201, f.payLater(cashiers[i % 3]!, order.id, f.payment('600.00', [f.cash('600.00')]))); await done(order.id); }
+        }),
+        ...cashiers.map(async who => {
+          await soon(150);
+          const order = await f.paid(who, f.takeaway(mango(), '600.00', counters[who]), f.payment('600.00', [f.cash('600.00')]));
+          await done(order.order.id);
+        }),
+        (async () => {
+          await soon(150);
+          await must('refund', 201, post('Manager', `/api/pos/bills/${paid.bill.id}/refunds`, { parts: [{ payment_id: part, amount: '600', reference: 'R1' }],
+            reason: 'Returned', expected_refundable: '600', cancel: { scope: 'ORDER' } }));
+        })(),
+      ]);
+      for (const who of cashiers) await f.closeOwnShift(who);
+      lastBlockersGone = true;
+      const atClose = await closer;
+      await Promise.all(cancelling);
+      expect(failures).toEqual([]);
+      expect(await answers(day)).toEqual(atClose);
+      seen.crossing += spans.filter(([from, to]) => from < closedAt[1] && to > closedAt[0]).length;
+      const split = (await h.admin.query(`SELECT count(*) FILTER (WHERE c.created_at <= d.closed_at)::int AS before, count(*) FILTER (WHERE c.created_at > d.closed_at)::int AS after
+        FROM pos_cancellation c, pos_business_day d WHERE c.order_id = ANY($1::uuid[]) AND d.id = $2`, [late.map(o => o.id), day])).rows[0];
+      seen.before += split.before;
+      seen.after += split.after;
+      dayId = (await get('/api/pos/start')).day.id;
+    }
+    console.info('AC-3', { rounds: ROUNDS, deadlocks, ...seen });
+    expect(deadlocks).toBe(0);
+    expect(seen.before + seen.after).toBe(ROUNDS * 8);
+    expect(seen.crossing).toBeGreaterThan(0);
+  }, 600_000);
 });
