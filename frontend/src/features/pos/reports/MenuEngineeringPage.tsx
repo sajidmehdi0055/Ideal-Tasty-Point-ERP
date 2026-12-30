@@ -45,6 +45,8 @@ const NO_RECIPE = 'Recipe nahi';
 const GROUP_FILTER: { value: GroupFilter | ''; label: string }[] = [
   { value: '', label: 'Sab' }, ...GROUP_KEYS.map(value => ({ value, label: GROUPS[value].label })), { value: 'APART', label: NO_RECIPE },
 ];
+/** A box shows this many of its group; the rest are in the list. */
+const BOX_ROWS = 5;
 const itemsText = (items: number) => `${count(items)} ${items === 1 ? 'item' : 'items'}`;
 
 function MenuEngineeringScreen({ search }: { search: string }) {
@@ -148,6 +150,17 @@ const ItemName = ({ row, linked }: { row: MenuRow; linked: boolean }) => (
 const Rs = ({ value }: { value: string | null }) => <Signed value={value} text={amount(value)} />;
 const Alone = ({ row }: { row: MenuRow }) => (row.alone ? <span className="block text-[12.5px] font-medium whitespace-normal text-ink-secondary print:text-[length:inherit]">muqable ke liye is category mein ek hi item hai</span> : null);
 
+/** Q-1 (open): by the rule an item sold at a loss can be a star; the box says so, also for one that is not among the rows it shows. */
+function StarLoss({ rows }: { rows: readonly MenuRow[] }) {
+  const losses = rows.filter(row => isNegative(row.profit));
+  if (losses.length === 0) return null;
+  return (
+    <p className="mt-2.5 leading-normal font-semibold text-danger-700 print:mt-1 print:text-[9.5px]" data-testid="star-loss">
+      {losses.length === 1 ? `${nameOf(losses[0]!)} nuqsan mein bikta hai` : `${itemsText(losses.length)} nuqsan mein bikte hain`}. Star sirf is liye: category ki ausat bachat is se bhi kam ya barabar hai.
+    </p>
+  );
+}
+
 function SummaryView({ report, addressOf }: BodyProps) {
   const { totals, apart, addons, rows, categories } = report;
   const byKey = new Map(rows.map(row => [row.key, row]));
@@ -179,7 +192,7 @@ function SummaryView({ report, addressOf }: BodyProps) {
               <Sheet<MenuRow>
                 label={GROUPS[group.key].label}
                 minWidth="min-w-[420px]"
-                rows={group.rows.map(key => byKey.get(key)!)}
+                rows={group.rows.slice(0, BOX_ROWS).map(key => byKey.get(key)!)}
                 rowKey={row => row.key}
                 columns={[
                   {
@@ -197,6 +210,12 @@ function SummaryView({ report, addressOf }: BodyProps) {
                 ]}
               />
             )}
+            {group.items > BOX_ROWS ? (
+              <Note testId={`more-${group.key}`}>
+                {addressOf ? <To to={addressOf({ view: 'items', group: group.key })}>Sab {count(group.items)} dekhein</To> : `Kul ${itemsText(group.items)}; yahan pehle ${BOX_ROWS}, munafe ke hisaab se.`}
+              </Note>
+            ) : null}
+            {group.key === 'STAR' ? <StarLoss rows={group.rows.map(key => byKey.get(key)!)} /> : null}
           </Card>
         ))}
       </GroupGrid>

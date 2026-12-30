@@ -154,6 +154,54 @@ describe('Khulasa', () => {
   });
 });
 
+describe('the boxes and the chart after the review', () => {
+  const many = Array.from({ length: 7 }, (_, index) => row(`n${index}`, `Item ${index + 1}`, null, 10, 100, index === 6 ? 130 : 10 + index, 'STAR', { only_size: true }));
+  const starOnly = (rows: MenuRow[]): Partial<MenuEngineeringReport> => ({ rows, groups: answer(new URLSearchParams()).groups.map(x => ({ ...x, items: x.key === 'STAR' ? rows.length : 0, rows: x.key === 'STAR' ? rows.map(y => y.key) : [] })) });
+
+  it('a box shows five, the link opens the list of its group with the days and the order type; print has the count; the heading is the whole group', async () => {
+    stub(starOnly(many));
+    const first = open(`?view=summary&${RANGE}&order_type=DELIVERY`);
+    await screen.findByRole('table', { name: 'Star' });
+    expect(lines('Star').map(x => x[0])).toEqual(['Item 1', 'Item 2', 'Item 3', 'Item 4', 'Item 5']);
+    expect(screen.getByRole('region', { name: 'Star' })).toHaveTextContent('7 items · munafa Rs 309,700 · 50.3%');
+    const href = screen.getByRole('link', { name: 'Sab 7 dekhein' }).getAttribute('href')!;
+    expect(Object.fromEntries(new URL(href, 'http://x').searchParams)).toEqual({ view: 'items', from: '2026-12-01', to: '2026-12-29', order_type: 'DELIVERY', group: 'STAR' });
+    await userEvent.click(screen.getByRole('button', { name: /Print/ }));
+    await waitFor(() => expect(printed).toHaveLength(1));
+    expect(printed[0]).toContain('Kul 7 items; yahan pehle 5, munafe ke hisaab se.');
+    expect(printed[0]).toContain('Item 5');
+    expect(printed[0]).not.toContain('Item 6');
+    expect(printed[0]).not.toContain('dekhein</a>');
+    first.unmount();
+    stub(starOnly(many.slice(0, 5)));
+    open(`?view=summary&${RANGE}`);
+    await screen.findByRole('table', { name: 'Star' });
+    expect(lines('Star')).toHaveLength(5);
+    expect(screen.queryByTestId('more-STAR')).not.toBeInTheDocument();
+  });
+
+  it('a star at a loss is named with the rule that put it there, also below the five; without a loss no line', async () => {
+    stub(starOnly(many));
+    const first = open(`?view=summary&${RANGE}`);
+    expect(await screen.findByTestId('star-loss')).toHaveTextContent('Item 7 nuqsan mein bikta hai. Star sirf is liye: category ki ausat bachat is se bhi kam ya barabar hai.');
+    first.unmount();
+    stub(starOnly(many.slice(0, 6)));
+    open(`?view=summary&${RANGE}`);
+    await screen.findByRole('table', { name: 'Star' });
+    expect(screen.queryByTestId('star-loss')).not.toBeInTheDocument();
+  });
+
+  it('long figures of the upright axis stay clear of its title and of the plot', async () => {
+    stub({ rows: [row('big', 'Bara nuqsan', null, 10, 100, 1, 'STAR', { category_id: 'deals', category: 'Deals', profit_each: '-48000.00' })],
+      categories: [category('deals', 'Deals', { earns_from: '-48000.00', sells_from: 7 })] });
+    open(`?view=summary&${RANGE}&category_id=deals`);
+    const text = await screen.findByText('−50,000');
+    const right = Number(text.getAttribute('x'));
+    expect(right - text.textContent!.length * 7.4).toBeGreaterThanOrEqual(23);
+    expect(right).toBeLessThan(Number(screen.getByTestId('earns-line').getAttribute('x1')));
+  });
+});
+
 describe('Items ki list', () => {
   it('every row with its category, what is not known as a dash, and where it was before', async () => {
     stub();

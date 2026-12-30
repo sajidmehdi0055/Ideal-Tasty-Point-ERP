@@ -122,3 +122,9 @@ Defaults of the builder:
 Differences from the design: "Pichla mahina" is not in "Muddat" (the list shared by all sale reports does not have it); the notes stand on all three boards, and the lines "Add-ons" and "Lagat aaj ki…" are new (M-2, M-8).
 
 Not run or not provable: an average rate of 0 (AC-4) cannot exist, the database refuses it; an average that costs 0.00 is tested instead. The full suites are for the reviewer's run before the merge.
+
+After the review of `b1fd9927` (PASS WITH NOTES), each with a test that fails without it:
+- Khulasa: a box shows its first five items by profit and "Sab N dekhein" (the list with that group, days and order type); the print shows the same five and the count; the heading stays of the whole group.
+- CSV: a row `APART` (how many listed items have no known cost, their pieces and sale), so that `TOTAL` + `APART` + `ADDON` = Item sale's total.
+- Chart: the room for the upright axis follows its longest figure, so that −10,000 and beyond stay clear of the title.
+- Star: a red line when an item of the group (also one below the five) is sold at a loss, with the rule that put it there. The rule is unchanged (Q-1).

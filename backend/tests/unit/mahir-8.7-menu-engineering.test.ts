@@ -114,16 +114,20 @@ describe('the CSV', () => {
 
   it('the rows, the total, the add-ons, the notes; a name that is a formula is text', () => {
     const all = lines(report());
-    expect(all.slice(0, 7)).toEqual([
+    expect(all.slice(0, 8)).toEqual([
       'line,category,item,size,quantity,price,cost,cost_percent,profit_each,amount,profit,profit_percent,group,group_before',
       'ITEM,Pizza,Tikka,Large,2,10.00,4.00,40.0,6.00,20.00,12.00,100.0,Star,Naya item',
       "ITEM,'@x,'=1+1,'+S,2,10.00,,,,20.00,,,Recipe nahi,",
       'ITEM,Pizza,Tikka,Large,2,10.00,,,,20.00,,,Rate nahi,Nahi bika',
       'ITEM,Pizza,Tikka,Large,0,10.00,,,,20.00,,,Sab cancel,"Bikta hai, munafa kam"',
       'TOTAL,,,,2,,,40.0,6.00,20.00,12.00,100.0,,',
+      'APART,,"3 items, lagat maloom nahi",,4,,,,,60.00,,,,',
       "ADDON,,'-Dip,,1,5.00,,,,5.00,,,Recipe nahi,",
     ]);
-    expect(all.slice(7).map(x => x.slice(0, 5))).toEqual(['NOTE,', 'NOTE,', 'NOTE,']);
+    expect(all.slice(8).map(x => x.slice(0, 5))).toEqual(['NOTE,', 'NOTE,', 'NOTE,']);
+  });
+  it('no row for items without a cost when there are none', () => {
+    expect(lines(report({ rows: [row({})], apart: { items: 0, sale: '0.00' } })).some(x => x.startsWith('APART'))).toBe(false);
   });
   it('no add-ons in the file of one category or one group: they are of the whole report', () => {
     for (const one of [{ category_id: 'c' }, { group: 'STAR' as const }]) expect(lines(report(one)).some(x => x.startsWith('ADDON'))).toBe(false);

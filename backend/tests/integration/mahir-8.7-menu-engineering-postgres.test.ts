@@ -353,10 +353,14 @@ describe('AC-9: limits and the CSV', () => {
     expect(answer.headers['content-disposition']).toBe(`attachment; filename="menu-engineering-${DAY1}-${today}.csv"`);
     const r = await report(DAY1, today);
     const rows = answer.body.replace(/^\ufeff/, '').trimEnd().split('\r\n');
-    expect(rows).toHaveLength(1 + r.rows.length + 1 + r.addons.rows.length + 3);
+    expect(rows).toHaveLength(1 + r.rows.length + 1 + 1 + r.addons.rows.length + 3);
     expect(rows.slice(1, 1 + r.rows.length).map(x => x.split(',')[0])).toEqual(r.rows.map((x: Json) => x.kind));
     expect(rows.find(x => x.startsWith('ITEM') && x.includes('1+1'))).toContain(",'=1+1,Regular,1,200.00,,,,200.00,,,Recipe nahi,");
     expect(rows.find(x => x.startsWith('TOTAL'))).toBe(`TOTAL,,,,${r.totals.quantity},,,${r.totals.cost_pct},${r.totals.profit_each},${r.totals.sale},${r.totals.profit},100.0,,`);
+    // M-4: the file's TOTAL, APART and ADDON lines are Item sale's total (the amount stands before profit, %, group and group before).
+    expect(r.apart.items).toBeGreaterThan(0);
+    const amounts = rows.filter(x => /^(TOTAL|APART|ADDON),/.test(x)).map(x => x.split(',').at(-5)!);
+    expect(addMoney(amounts)).toBe((await items(DAY1, today)).total.amount);
     expect(rows.at(-1)).toContain(CATEGORY_NOTE);
     for (const text of [answer.body, JSON.stringify(r)]) expect(text).not.toMatch(/Sara|Customer|0300|House 1/);
   });
