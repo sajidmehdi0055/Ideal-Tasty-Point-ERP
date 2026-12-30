@@ -107,4 +107,8 @@ export function registerPosApprovalRoutes(
   app.get('/api/pos/reports/cancellations.csv', async (request, reply) => sendCsv(reply, await service.cancellationsCsv(await auth(request), request.query)));
   app.get('/api/pos/reports/discounts', async request => service.discountsReport(await auth(request), request.query));
   app.get('/api/pos/reports/discounts.csv', async (request, reply) => sendCsv(reply, await service.discountsCsv(await auth(request), request.query)));
+
+  /* Mahir 8.7 (docs/engineering/mahir-8.7-menu-engineering-contract.md 4): menu engineering, also as CSV. */
+  app.get('/api/pos/reports/menu-engineering', async request => service.menuEngineeringReport(await auth(request), request.query));
+  app.get('/api/pos/reports/menu-engineering.csv', async (request, reply) => sendCsv(reply, await service.menuEngineeringCsv(await auth(request), request.query)));
 }

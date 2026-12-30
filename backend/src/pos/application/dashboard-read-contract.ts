@@ -1,6 +1,7 @@
 import type { PoolClient } from 'pg';
 import { hasPermission, type AuthContext } from '../../auth/context.js';
 import type { Run } from '../../platform/db/pg-lanes.js';
+import type { ClosedDayCache } from '../domain/closed-day-cache.js';
 import { APPROVAL_KINDS, APPROVE_CODE, type ApprovalKind } from '../domain/approval-types.js';
 import type { OrderType } from '../domain/order-types.js';
 import {
@@ -55,13 +56,6 @@ const changes = (now: DayTotals, before: DayTotals | null) => {
     average: comparable ? change(averageOf(now.total, now.orders), averageOf(before.total, before.orders)) : null,
   };
 };
-
-/** Full figures of CLOSED days (as at their close; they do not change). Memory only, keyed by day id. */
-export class ClosedDayCache {
-  private readonly days = new Map<string, DayTotals>();
-  get(id: string): DayTotals | undefined { return this.days.get(id); }
-  set(id: string, value: DayTotals): void { this.days.set(id, value); }
-}
 
 /** The hour bars: today's days against the comparison days, matched by hours since the midnight of their business date. */
 function hourBars(rows: readonly HourRow[], todayIds: ReadonlySet<string>, hasPrevious: boolean) {
@@ -271,7 +265,7 @@ export async function readPosApprovals(client: PoolClient, auth: AuthContext) {
 export interface TrendPoint { date: string; previous_date: string | null; amount: Money | null; previous: Money | null }
 
 /** Week (from Monday) or month (from the 1st) to today against the same days before; no business day = no bar. */
-export async function readTrendPoints(client: PoolClient, auth: AuthContext, period: 'week' | 'month', cache: ClosedDayCache) {
+export async function readTrendPoints(client: PoolClient, auth: AuthContext, period: 'week' | 'month', cache: ClosedDayCache<DayTotals>) {
   const today = await readPosToday(client, auth);
   const date = today.business_date;
   const weekday = (new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7;
