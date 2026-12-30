@@ -71,7 +71,7 @@ beforeAll(async () => {
   const pack = await post('Owner', '/api/inventory/pack-variants', { item_id: item.id, brand_id: brand.id, pack_uom_id: TIN, conversion_factor: '1' });
   product = { item, line: { item_id: item.id, brand_id: brand.id, pack_variant_id: pack.id } };
   const newBank = async (who: string) => (await post(who, '/api/pos/payment-methods',
-    { name: uniq('Meezan Bank'), kind: 'BANK', reference_required: true, account_no: '0123-4567890-01', sort_order: 5 })).id as string;
+    { name: uniq('Test Bank'), kind: 'BANK', reference_required: true, account_no: '0123-4567890-01', sort_order: 5 })).id as string;
   bank = await newBank('Owner');
   otherBank = await newBank('Other');
   today = (await h.admin.query(`SELECT to_char((now() AT TIME ZONE 'Asia/Karachi')::date, 'YYYY-MM-DD') AS d`)).rows[0].d;
@@ -104,7 +104,7 @@ describe('1. payment and the Owner\'s approval (D-1)', () => {
     await post('Owner', PAY, pay(s, '700'));
     expect(await total(s)).toBe('-100.00');
     const back = await post('Manager', PAY, pay(s, '100', { direction: 'FROM_SUPPLIER' }, { method: 'BANK', account_id: bank, reference: 'TRX 1' }));
-    expect(back.bank_name).toContain('Meezan Bank');
+    expect(back.bank_name).toContain('Test Bank');
     expect(await total(s)).toBe('-100.00');
     await approve(back.id);
     expect(await total(s)).toBe('0.00');

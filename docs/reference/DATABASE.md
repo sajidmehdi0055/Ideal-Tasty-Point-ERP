@@ -11514,7 +11514,7 @@ Mahir 6.3 (PERF-3): one marker per branch and built day of the day-end stock sna
 
 - `supplier_payment_part_account`: `CHECK ((method = 'CASH'::text) = (account_method_id IS NULL) AND (account_method_id IS NULL) = (account_kind IS NULL) AND (account_method_id IS NULL) = (account_name IS NULL))`
 - `supplier_payment_part_account_kind_check`: `CHECK (account_kind = ANY (ARRAY['BANK'::text, 'ONLINE'::text]))`
-- `supplier_payment_part_amount_check`: `CHECK (amount > 0::numeric)`
+- `supplier_payment_part_amount_check`: `CHECK (amount > 0::numeric AND amount <> 'NaN'::numeric)`
 - `supplier_payment_part_branch_id_check`: `CHECK (length(btrim(branch_id)) > 0)`
 - `supplier_payment_part_cash`: `CHECK ((method = 'CASH'::text) = (cash_from IS NOT NULL))`
 - `supplier_payment_part_cash_from_check`: `CHECK (cash_from = ANY (ARRAY['COUNTER'::text, 'OFFICE'::text]))`

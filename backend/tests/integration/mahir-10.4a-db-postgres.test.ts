@@ -48,13 +48,14 @@ async function payment(c: PoolClient, amount: string, extra: Json = {}, who = 'O
   return id;
 }
 /** A receipt of 1,000 with its bill, written as SQL (the API writes no bill of the old shape any more). */
-async function bill(c: PoolClient, paid: string, extra: Json = {}): Promise<string> {
+async function bill(c: PoolClient, paid: string, extra: Json = {}, before: (receipt: string) => Promise<unknown> = async () => undefined): Promise<string> {
   const [receipt, record, movement, receiptLine, id] = [randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID()];
   await insert(c, 'goods_receipt', { id: receipt, supplier_id: s, location_id: store, receipt_date: today });
   await insert(c, 'purchase_record', { id: record, supplier_id: s, ...product, quantity: 2, rate: 500, purchase_date: today });
   await insert(c, 'stock_movement', { id: movement, item_id: product.item_id, location_id: store, movement_type: 'RECEIPT', quantity_delta: 2 });
   await insert(c, 'goods_receipt_line', { id: receiptLine, goods_receipt_id: receipt, line_no: 1, ...product, pack_quantity: 2, conversion_factor: 1, base_quantity: 2, rate: 500,
     purchase_record_id: record, stock_movement_id: movement });
+  await before(receipt);
   await insert(c, 'purchase_bill', { id, branch_id: 'branch-main', goods_receipt_id: receipt, supplier_id: s, receipt_date: today, bill_number: 900_000 + (n += 1), items_amount: 1000,
     discount_type: 'AMOUNT', discount_value: 0, discount_amount: 0, tax_amount: 0, other_charges: 0, bill_total: 1000, amount_paid: paid, created_by: h.users.Owner!.id, ...extra });
   await insert(c, 'purchase_bill_line', { goods_receipt_line_id: receiptLine, purchase_bill_id: id, branch_id: 'branch-main', line_amount: 1000, discount_share: 0, tax_share: 0, charges_share: 0, landed_amount: 1000 });
@@ -188,6 +189,12 @@ describe('the runtime role (contract 7, point 7)', () => {
     await refused(() => make('100', []), /PAYMENT_PARTS_NOT_EQUAL/);
     await refused(() => make('100', [{ amount: '99.99' }]), /PAYMENT_PARTS_NOT_EQUAL/);
     await refused(() => tx(h.runtime, async c => parts(c, { payment_id: await payment(c, '100') }, [{}], 2)), /PAYMENT_PARTS_NOT_EQUAL/);
+    // Security review: NaN is "greater than 0" for PostgreSQL; neither a part nor its payment or bill can be one.
+    await refused(() => make('NaN', [{ amount: 'NaN' }]), /supplier_payment_part_amount_check/);
+    await refused(() => make('100', [{}, { amount: 'NaN' }]), /supplier_payment_part_amount_check/);
+    await refused(() => make('NaN', [{}]), /PAYMENT_PARTS_NOT_EQUAL/);
+    await refused(() => tx(h.runtime, async c => parts(c, { purchase_bill_id: await bill(c, '100') }, [{ amount: 'NaN' }])), /supplier_payment_part_amount_check/);
+    for (const amount of ['Infinity', '-Infinity']) await refused(() => make('100', [{ amount }]), /numeric field overflow/);
     await refused(() => make('1100', Array(11).fill({})), /part_no_check/);
     await refused(() => make('100', [{ cash_from: null }]), /supplier_payment_part_cash/);
     await refused(() => make('100', [{ ...bankPart, account_method_id: null }]), /supplier_payment_part_account/);
@@ -219,6 +226,32 @@ describe('the runtime role (contract 7, point 7)', () => {
     }), /ACCOUNT_INVALID/);
     expect(await rows('SELECT action, actor_role, after_data->>\'amount\' AS amount FROM supplier_ledger_audit WHERE entity_id = (SELECT id FROM supplier_payment_part WHERE payment_id = $1)', [id]))
       .toEqual([{ action: 'PAYMENT_PART', actor_role: 'OWNER', amount: '100.00' }]);
+  });
+
+  it('a TEMP table does not stand in for the receipt of a bill or a return (security review)', async () => {
+    const other = (await post('Owner', '/api/inventory/suppliers', { name: uniq('Supplier Two'), type: 'CREDIT' })).id;
+    const fake = (c: PoolClient, receipt: string) => c.query(
+      'CREATE TEMP TABLE goods_receipt AS SELECT id, $2::uuid AS supplier_id, location_id, receipt_date, purchase_order_id FROM goods_receipt WHERE id = $1', [receipt, other]);
+    await refused(() => tx(h.runtime, c => bill(c, '0', { supplier_id: other }, receipt => fake(c, receipt))), /supplier and date must be the receipt/);
+    // The bill of 1,000 as one of 2,000, with a receipt line of twice the rate beside the real one.
+    await refused(() => tx(h.runtime, async c => {
+      const id = await bill(c, '0', { items_amount: 2000, bill_total: 2000 }, receipt =>
+        c.query('CREATE TEMP TABLE goods_receipt_line AS SELECT id, goods_receipt_id, stock_movement_id, pack_quantity, rate * 2 AS rate FROM goods_receipt_line WHERE goods_receipt_id = $1', [receipt]));
+      await c.query('CREATE TEMP TABLE purchase_bill_line AS SELECT goods_receipt_line_id, purchase_bill_id, 2000::numeric AS line_amount, discount_share, tax_share, charges_share FROM purchase_bill_line WHERE purchase_bill_id = $1', [id]);
+    }), /the lines do not add up to the bill/);
+    const [real] = await rows('SELECT id, goods_receipt_id FROM purchase_bill WHERE id = $1', [old.billCash]);
+    await refused(() => tx(h.runtime, async c => {
+      await fake(c, real!.goods_receipt_id);
+      await insert(c, 'purchase_return', { id: randomUUID(), branch_id: 'branch-main', return_number: 900_000, goods_receipt_id: real!.goods_receipt_id, purchase_bill_id: real!.id,
+        supplier_id: other, location_id: store, goods_amount: 1, discount_amount: 0, tax_amount: 0, return_value: 1, created_by: h.users.Owner!.id });
+    }), /supplier and location must be the receipt/);
+  });
+
+  it('every guard of the payments, bills, receipts and returns that reads a table has a fixed search_path', async () => {
+    const loose = await rows(`SELECT DISTINCT p.proname AS name FROM pg_trigger t JOIN pg_proc p ON p.oid = t.tgfoid JOIN pg_class c ON c.oid = t.tgrelid
+      WHERE c.relnamespace = $1::regnamespace AND NOT t.tgisinternal AND c.relname ~ '^(supplier_payment|supplier_cheque|supplier_opening|supplier_ledger|purchase_bill|purchase_return|goods_receipt)'
+        AND p.proconfig IS DISTINCT FROM ARRAY[$2::text]`, [schema, `search_path=${schema}, pg_temp`]);
+    expect(loose).toEqual([{ name: 'inventory_reject_history_mutation' }]); // reads nothing
   });
 
   it('Down is refused once a part exists and changes nothing', async () => {

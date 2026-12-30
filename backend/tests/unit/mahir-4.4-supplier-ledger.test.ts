@@ -100,9 +100,9 @@ describe('numbers and texts (5)', () => {
   });
 
   it('D-2, D-4: details name the day a payment was written and the payment a reversal is of', () => {
-    const line: StatementLineFacts = { kind: 'PAYMENT', doc_number: '15', direction: 'TO_SUPPLIER', method: 'CHEQUE', bank_name: 'Meezan', reference: '003401', note: null,
+    const line: StatementLineFacts = { kind: 'PAYMENT', doc_number: '15', direction: 'TO_SUPPLIER', method: 'CHEQUE', bank_name: 'Test Bank', reference: '003401', note: null,
       reason: null, written_on: '15 Dec', supplier_bill_no: null, of_bill_number: null, by: null };
-    expect(statementDetails(line)).toBe('Cheque · Meezan · 003401 · likhi: 15 Dec');
+    expect(statementDetails(line)).toBe('Cheque · Test Bank · 003401 · likhi: 15 Dec');
     expect(statementDetails({ ...line, direction: 'FROM_SUPPLIER', method: 'CASH', bank_name: null, reference: null, written_on: null })).toBe('Supplier se wapas mila · Cash');
     expect(statementDetails({ ...line, kind: 'REVERSAL', reason: 'Wrong supplier' })).toBe('SP-000015 ki ulti entry · Wrong supplier');
     // 10.4a: a cash part says from which cash; one line per part of a reversed payment, each naming its part.
@@ -120,15 +120,15 @@ describe('numbers and texts (5)', () => {
       lines: [{ kind: 'REVERSAL', date: '2026-12-02', number: 'SP-000001', details: '=HYPERLINK("http://x")', up: '10.00', down: null, balance: '5.00' }],
       totals: { up: '10.00', down: '0.00' }, closing_balance: '5.00', current_balance: '5.00', balance_if_all_count: '2.00', opening: null,
       pending: [{ source: 'PAYMENT', id: SUPPLIER, number: 'SP-000002', direction: 'TO_SUPPLIER', supplier: { id: SUPPLIER, name: 'Metro' }, amount: '3.00', method: 'BANK',
-        bank_name: 'Meezan', reference: '+1', note: null, date: '2026-12-03', created_by_name: 'Bilal', created_role: 'CASHIER', created_at: '2026-12-03T00:00:00Z',
+        bank_name: 'Test Bank', reference: '+1', note: null, date: '2026-12-03', created_by_name: 'Bilal', created_role: 'CASHIER', created_at: '2026-12-03T00:00:00Z',
         state: 'WAITING_APPROVAL', counted_on: null, decision: null, cheque: null, reversal: null, counted_amount: '0.00', to_clear_amount: '0.00',
-        parts: [{ id: SUPPLIER, part_no: 1, amount: '3.00', method: 'BANK', cash_from: null, account_name: 'Meezan', reference: '+1', state: 'WAITING_APPROVAL', counted_on: null, cheque: null }] }],
+        parts: [{ id: SUPPLIER, part_no: 1, amount: '3.00', method: 'BANK', cash_from: null, account_name: 'Test Bank', reference: '+1', state: 'WAITING_APPROVAL', counted_on: null, cheque: null }] }],
       reversals_waiting: [],
     };
     expect(csvFile(['Date', 'What', 'Number', 'Details', 'Up', 'Down', 'Balance'], statementCells(statement)).split('\r\n')).toEqual([
       '\ufeffDate,What,Number,Details,Up,Down,Balance', '2026-12-01,Brought forward,,,,,-5.00',
       `2026-12-02,Reversal,SP-000001,"'=HYPERLINK(""http://x"")",10.00,,5.00`, ',Total,,,10.00,0.00,5.00',
-      'Not in the balance yet,State,Number,Details,Amount', '2026-12-03,Waiting for the Owner,SP-000002,Bank · Meezan · +1,3.00',
+      'Not in the balance yet,State,Number,Details,Amount', '2026-12-03,Waiting for the Owner,SP-000002,Bank · Test Bank · +1,3.00',
       'Reversal waiting for the Owner (still in the balance),State,Number,Details,Amount', '',
     ]);
   });

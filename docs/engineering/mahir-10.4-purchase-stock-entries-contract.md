@@ -180,3 +180,10 @@ Fresh from zero, re-run no-op, Down = schema of 0750 exactly, Up again the same,
 - **Rights and races:** runtime role, Manager, TEMP tables, other branch; ten posts of one event; two closers; an open transaction; 25 locks while bills are written: ledger stock = closing stock.
 - **Dump and restore** into an empty database: every table equal, the month locked again there. A live copy (logical replication) was not set up.
 - **Speed** (17,000 papers, 1,000 items, 500,000 movements): one entry 8 ms or less, first run of 1,160 events 5 to 9 s, close about 1 s, pending 0.1 s, S-6 of a month 0.1 s.
+
+## 11. Reviews of 10.4a (2026-12-31)
+- ea12b0d9 (backend, screens, main 20735f78 merged in): Security PASS WITH NOTES, QA PASS WITH NOTES. Fixed in 89b3c7d0: NaN as the amount of a part, 13 older guards on purchase bills, receipts and returns without a fixed search_path, a real bank name in tests.
+- Moved to 10.4b (0780): finite amounts in bills, returns and the other sources, and the open guards on stock movement and cost tables.
+- Left as they are: the statement shows an old cash payment as "Cash" (list and payment say "jagah nahi likhi"); an account switched off in the same moment is refused without the number of its part.
+- Not from this slice: `mahir-7.4-identity-lock-order-postgres.test.ts:214` failed in the reviewer's environment also on main 20735f78 (timing).
+- Deploy: API, migration 0770 and screens together, then `runtime-grants.sql`. The full suites are run by the Master at the merge.
