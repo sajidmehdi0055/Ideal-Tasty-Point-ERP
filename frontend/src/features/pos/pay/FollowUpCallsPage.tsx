@@ -194,13 +194,14 @@ function CallsScreen() {
       <PageIntro
         title="Follow-up calls"
         actions={
-          <>
+          // The actions box does not shrink: on a phone a long name would push the second choice over the edge.
+          <div className="flex max-w-[calc(100vw-2rem)] flex-wrap gap-2">
             {manages ? (
               <CompactChoice label="Kis ki calls" value={who} onChange={setWho}
                 options={[{ value: 'ME', label: 'Meri calls' }, { value: 'ALL', label: 'Sab ki calls' }, ...people.filter(row => row.id !== user.id).map(row => ({ value: row.id, label: `${row.name} ki calls` }))]} />
             ) : null}
             <CompactChoice label="Kaunsi calls" value={view} options={VIEWS} onChange={setView} />
-          </>
+          </div>
         }
       />
       {summary.state.status === 'error' ? (

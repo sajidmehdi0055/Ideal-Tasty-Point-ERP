@@ -79,7 +79,7 @@ Branch from the AuthContext, strict queries and bodies, 400 `VALIDATION_ERROR`, 
 |---|---|---|
 | `GET /api/pos/follow-up-calls?view=DUE\|LATER&person&customer_id&limit&cursor` | view | open calls, by day then id; `DUE` = today and late; no `view` = all |
 | `GET /api/pos/follow-up-calls/summary?person` | view | `{ due_today, overdue, later, done_today }` |
-| `GET /api/pos/follow-up-calls/history?person&customer_id&from&to&limit&cursor` | view | `ANSWERED` steps, newest first; with `customer_id` also `CANCELLED` and `STOPPED`; `person` = who wrote it; `from` and `to` both or neither |
+| `GET /api/pos/follow-up-calls/history?person&customer_id&from&to&limit&cursor` | view | `ANSWERED` steps, newest first; with `customer_id` and `manage` also `CANCELLED` and `STOPPED`; `person` = who wrote it; `from` and `to` both or neither |
 | `GET /api/pos/follow-up-calls/staff` | manage | `{ items: [{ id, name }] }` of R-6 |
 | `GET /api/pos/follow-up-calls/:id` | view | the call with all its steps |
 | `POST /api/pos/follow-up-calls` + `Idempotency-Key` | manage | `{ customer_ids, kind, assigned_to, due_date, subject? }` → 201 `{ calls: [{ id, customer_id }] }` |
@@ -170,7 +170,7 @@ Old tests that must pass: integration 1.2, 1.11, 7.1 (both), 9.1, 9.4, crm-1, cr
 
 ## 8. Review record
 
-2026-12-30, independent combined QA + Security review of e3c30e35: PASS WITH NOTES, no BLOCKER or MAJOR. Review condition met. Fixed: a Cashier could open a closed call that was once his and read a colleague's answer (now only a call his own answer closed, R-3); the count on the tab and its rows differed for a Manager who became a Cashier; ticks came back after another list; one test that failed by chance; the finished calls on a phone are cards.
+2026-12-30, independent combined QA + Security review of e3c30e35: PASS WITH NOTES, no BLOCKER or MAJOR. Review condition met. Fixed: a Cashier could open a closed call that was once his and read a colleague's answer (now only a call his own answer closed, R-3); on a Manager's phone the two choices ran over the edge; the count on the tab and its rows differed for a Manager who became a Cashier; ticks came back after another list; one test that failed by chance; the finished calls on a phone are cards.
 
 Known, left as it is: when a Manager closes a call while its Cashier is answering it, the Cashier's refused answer (409) shows him that call as it is now (section 4). The day edges at Karachi midnight are proven by the reviewer's probe, not by a test of ours.
 
