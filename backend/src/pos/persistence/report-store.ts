@@ -7,7 +7,7 @@ import { money } from '../domain/bill-math.js';
 import type { OrderType } from '../domain/order-types.js';
 import type { DayReport, SalesRow, StockLinks } from '../domain/report-types.js';
 import { paisa } from '../domain/schemas.js';
-import { readDiscounts, readRefunds, readSpares, rupees } from './pos5-sql.js';
+import { readDiscountsAsAt, readRefunds, readSpares, rupees } from './pos5-sql.js';
 import { CASH_OUT_SPLIT_SQL, REPORT_SQL, STOCK_LINKS_SQL, type ReportStatement } from './report-sql.js';
 import { readLocationNames } from '../../inventory/application/location-read-contract.js';
 import { readWriteoffs } from './rider-writeoff.js';
@@ -255,8 +255,10 @@ async function assemble(client: PoolClient, auth: AuthContext, dayId: string, r:
            WHERE o.id = ANY($1::uuid[])`,
     values: [orderIds],
   })).rows.map(o => [o.id, o]));
-  const discountsNow = new Map<string, Discount>();
-  for (const orderId of new Set(r.R3_discounts.map(x => String(x.order_id)))) for (const d of await readDiscounts(client, orderId)) discountsNow.set(d.id, d);
+  // What each discount counts, as at the day's close like every statement (POS-5 9.2, 9.3): the formula of pos5-sql.ts
+  // discountSelect, changed together with the database function pos_order_discount_total (migration 202612310700).
+  const discountsAsAt = new Map<string, Discount>();
+  for (const orderId of new Set(r.R3_discounts.map(x => String(x.order_id)))) for (const d of await readDiscountsAsAt(client, orderId, dayId)) discountsAsAt.set(d.id, d);
   const requestNumbers = new Map((await client.query<{ id: string; n: number; note: string | null; decided_at: string | null }>({
     name: 'pos5-report-request-numbers',
     text: `SELECT id, request_number::int AS n, decision_note AS note, decided_at::text AS decided_at FROM pos_approval_request WHERE id = ANY($1::uuid[])`,
@@ -264,14 +266,14 @@ async function assemble(client: PoolClient, auth: AuthContext, dayId: string, r:
   })).rows.map(x => [x.id, x]));
   const printed = (x: Row) => (x.unpaid_bill_printed_at ? { printed_at: iso(x.unpaid_bill_printed_at)!, total: m(x.unpaid_bill_printed_total) } : null);
   const discounts = r.R3_discounts.map(x => {
-    const now = discountsNow.get(String(x.id));
+    const asAt = discountsAsAt.get(String(x.id));
     const status = x.status as 'ACTIVE' | 'REMOVED';
     return {
-      id: String(x.id), line_id: s(x.line_id), line_label: now?.line_label ?? null, kind: x.discount_kind as 'AMOUNT' | 'PERCENT', value: m(x.value),
-      base_amount: m(x.base_amount), amount: m(x.amount), counted_amount: status === 'REMOVED' ? '0.00' : now?.counted_amount ?? m(x.amount),
+      id: String(x.id), line_id: s(x.line_id), line_label: asAt?.line_label ?? null, kind: x.discount_kind as 'AMOUNT' | 'PERCENT', value: m(x.value),
+      base_amount: m(x.base_amount), amount: m(x.amount), counted_amount: status === 'REMOVED' ? '0.00' : asAt?.counted_amount ?? m(x.amount),
       reason: String(x.reason), requested_by_name: user(x.requested_by) ?? '', approved_by_name: user(x.approved_by),
       approval_request_number: x.approval_request_id ? requestNumbers.get(String(x.approval_request_id))?.n ?? null : null, status,
-      removed_by_name: user(x.removed_by), removed_at: status === 'REMOVED' ? now?.removed_at ?? null : null, remove_reason: s(x.remove_reason),
+      removed_by_name: user(x.removed_by), removed_at: status === 'REMOVED' ? asAt?.removed_at ?? null : null, remove_reason: s(x.remove_reason),
       created_at: iso(x.created_at)!, order_number: n(x.order_number), token_no: orders.get(String(x.order_id))?.token_no ?? null, unpaid_bill_printed: printed(x),
     };
   });
