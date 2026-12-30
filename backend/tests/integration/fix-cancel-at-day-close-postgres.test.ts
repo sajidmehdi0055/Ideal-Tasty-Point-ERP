@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createHarness, sleep, uniq } from './helpers/pos2-harness.js';
 import { ITEM, key, pos3, type Menu } from './helpers/pos3-fixtures.js';
 import { CURSOR, dayCloseRace } from './helpers/day-close-race.js';
@@ -15,7 +15,7 @@ type Answer = Awaited<ReturnType<typeof h.call>>;
 
 const h = createHarness('canclose');
 const f = pos3(h);
-const { waiterOf, gate, deadlocks, ...race } = dayCloseRace(h);
+const { waiterOf, gate, openGates, deadlocks, ...race } = dayCloseRace(h);
 let m: Menu;
 let dayId: string;
 
@@ -82,6 +82,7 @@ beforeAll(async () => {
 }, 120_000);
 afterAll(async () => { await h.tearDown(); });
 
+afterEach(openGates);
 /** Every test starts in an open day of its own, with nothing left of the one before. */
 beforeEach(async () => {
   const open = (await get('/api/pos/start')).day;

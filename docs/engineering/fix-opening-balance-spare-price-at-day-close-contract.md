@@ -21,46 +21,41 @@ Module: POS (customers, menu prices, day close). Owner's instruction 2026-12-31 
 
 ## Build record (2026-12-31, one builder)
 
-**Status: not complete.** The opening balance and eight of the ten price paths are fixed. The bulk change and the import are stopped at a choice (below), as the rules above ask; until then their gap is open.
+**Cause.** `pos_customer_ledger.created_at` and `menu_price_history.changed_at` are stamped by the insert trigger with `clock_timestamp()`, before the commit (not by transaction start); neither write was in one order with the close.
 
-**Cause.** `pos_customer_ledger.created_at` and `menu_price_history.changed_at` are stamped by the insert trigger with `clock_timestamp()`, before the commit; neither write locked the day. Transaction start (`now()`) is not used.
+**Fix.**
+- Opening balance: `shareOpenDayIfAny`, before the customer.
+- Menu prices: a lock of their own, advisory, `pos-prices:<branch>` (`price-close-lock.ts`). Price writes share it before the menu version (`menuWrite` with `prices`); the day close takes it alone before the day. `closeDay` is the only writer of `closed_at` in the code and the scripts.
+- No migration; no API, permission, error code or `report-sql.ts` change.
 
-**Fix.** `shareOpenDayIfAny` as the first statement of `openingBalance`, and of `menuWrite` when the caller says `prices: true`, before the menu version. No migration; no API, permission, error code or `report-sql.ts` change.
+**The choice** (Master, technical). Sharing the day row in price writes was tried and dropped: an order create needs that row alone, so any order waited for a whole save (2.1 s for a bulk change, 4.5 s for an import of 1 000 names and prices).
+With the lock of its own no order touches it; one rule holds for all ten paths.
 
-**Every path that writes `menu_price_history`** (one writer, `appendPriceHistory`; a size's price is written only with it):
+**The ten paths** that write `menu_price_history` (one writer, `appendPriceHistory`): price page, undo of a price, bulk change, import (these four can change a closed day); new item, new size, deal parts, new add-on group, new add-on, price group prices (these cannot; same rule). A bulk change or import without a price takes no lock.
 
-| Path | Can change a closed day | State |
-|---|---|---|
-| Price page; undo of a price | Yes, the spare's value | Fixed |
-| New item; new size; deal parts (extra amount); new add-on group; new add-on; price group prices | No (not a price an old spare is valued at) | Same lock, by the contract's rule |
-| **Bulk change; import (`menu_prices`, `menu_sizes`)** | **Yes, the spare's value** | **Open** |
+**Lock order.** POS-5 2.4 (opening balance, menu price write, day close), POS-1 2.2, POS-3. The close asks for the price lock while it holds nothing, so no cycle can pass through it. PostgreSQL queues later price writes behind a waiting close, so steady price writes cannot hold it off. The lock ends with the transaction: saved, unchanged, refused or retried.
 
-**Lock order.** POS-5 2.4 has two new rows (opening balance, menu price write); POS-1 2.2 and the POS-3 row name the day. The menu version now comes after the day; no order, payment or close locks it.
+**What changes for a user.** A close asked during a price write waits for that write (an import of 1 000 rows: about 5 s), also when the close is then refused; there is no time limit on the wait, as for the day row today. A price write asked during a close waits for the close.
 
-**The choice.** An order create needs the day alone, so it waits for the whole price write. Longest wait of an order (three cashiers, 1 000 sizes, 5 to 12 saves each; ms):
-
-| Save | Order | Today | Day shared | Own lock |
-|---|---|---|---|---|
-| Price page, 500 prices (its limit) | no item of the save | 166 / 195 | 292 / 271 | not measured |
-| Import, 1 000 prices only | no item of the save | 302 / 300 | 377 / 349 | not measured |
-| Import, 5 000 prices only | no item of the save | 653 | 1 342 | not measured |
-| Bulk, 500 names and 500 prices | no item of the save | 200 | **2 067** | 265 |
-| Import, 200 names and prices | no item of the save | 163 | **972** | 195 |
-| Import, 1 000 names and prices | no item of the save | 328 | **4 528** | 259 |
-| Import, 1 000 names and prices | an item of the save | 3 575 | not comparable: refused orders (price changed) are not counted | 4 173 |
-
-Today one order that names an item of the save already waits for it with the day in its hands, and stops every order behind it (last row). With the day shared this happens on every such save.
-- **A. Share the day in these two as well:** `prices` in `bulk-store.ts` and `menu-import-store.ts`. The counter stands still for the length of the save.
-- **B. A lock of its own (recommended):** price writes take an advisory lock shared, the close takes it alone before the day. Orders never touch it; only the close waits. It adds one statement to the close and one step to the lock order, for all price paths or for these two.
-
-Both were run on the test file with all ten paths: A 36 of 36 (AC-3 with 40 rounds); B every AC-1, AC-2, AC-3 (20 rounds) and AC-4 test, and only the ten tests that assert the day lock itself failed, as they must. Neither is committed.
-
-**Red / green** (`fix-opening-balance-spare-price-at-day-close-postgres.test.ts`). Old code, all ten paths: 34 failed, 2 passed (AC-4, AC-3). For the opening balance and the four paths marked Yes the closed day's report changed; the other six are red because the close did not wait. AC-3 is green on the old code too: it guards against deadlocks, the held tests prove the gap. Committed code: 30 passed, 4 skipped (bulk change and import in AC-1 and AC-2, waiting for the choice).
-- AC-3, 40 rounds: 0 deadlocks, 0 failed requests, 0 changed days; 295 price and opening writes overlapped the close that succeeded.
+**Red / green** (`fix-opening-balance-spare-price-at-day-close-postgres.test.ts`, 49 tests): old code 36 failed, 13 passed; new code 49 passed. The 13 are guards that main also meets: AC-3, AC-4, the ten orders of another item, and no lock left behind.
+- AC-3, 40 rounds with price page, bulk change and import: 0 deadlocks, 0 changed days; 231 price and opening writes overlapped the close that succeeded. The only refusal was today's `409 IMPORT_PREVIEW_STALE` (another menu write since the preview).
+- An order of another item is saved while a price write of each path is still open.
 - The gate, wait and deadlock helpers of the sister test moved to `helpers/day-close-race.ts`; its tests are unchanged.
 
-**Known limit.** As in the sister fix: a whole new day started and closed within one write.
+**Measured** (ms; two runs each; three cashiers, 1 000 sizes, 5 saves, orders of an item not in the save):
 
-**Checks** (Node 24.24, PostgreSQL 16): typecheck, lint, build; unit 114 files / 1855 passed; the AC-5 files with this one, 56 files: 776 passed, 4 skipped, 0 failed (in five groups; two larger groups first ran into the time limit of the command, without a result). `db:reference --check` up to date.
+| | Main | New |
+|---|---|---|
+| Longest order wait, price page 500 | 156 / 166 | 156 / 163 |
+| … bulk, 500 names and 500 prices | 98 / 99 | 108 / 111 |
+| … import, 200 names and prices | 75 / 82 | 84 / 92 |
+| … import, 1 000 names and prices | 132 / 93 | 169 / 149 |
+| Day close without price writes, p50 (p95), 180 closes of an empty day | 4.1 (7.2) / 4.3 (7.0) | 3.9 (6.5) / 3.7 (6.1) |
+
+An order of an item that is in the save waits for the save, as on main.
+
+**Known limit.** For the opening balance as in the sister fix: a whole new day started and closed within one write. Not for prices: their lock does not need an open day.
+
+**Checks** (Node 24.24, PostgreSQL 16): typecheck, lint, build; unit 114 files / 1855 passed; the AC-5 files with this one, 56 files / 795 passed, 0 failed or skipped; `db:reference --check` up to date. After that run only the test gates changed (they now open after a failed test); both files that use them were run again, 65 passed.
 
 **Not run:** the full integration suite, the frontend suite, `migrate:check`.

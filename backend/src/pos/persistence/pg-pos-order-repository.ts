@@ -43,6 +43,7 @@ import {
   addLinesInTransaction, appendOrderAudit, appendTicketAudit, claimRetryIdentity, consumeReadyLines, createOrderInTransaction, findRetryIdentity, lockOrderTickets,
   markDoneInTransaction, openTicketsOf, orderTypeOff, reverseTakenBackLines, waiterInactive, withVersions, type CreatedOrder,
 } from './order-write.js';
+import { holdPricesForClose } from './price-close-lock.js';
 import {
   DAY_SELECT, ORDER_ROW_FROM, ORDER_ROW_SELECT, readBoardCards, readCards, readDay, readLateAfterMinutes, readOpenDay, readOrder, readOrderSettings, readSettings,
   readOrderCards, readOrderRow, toOrderRow, ts, type Db, type OrderRowDb,
@@ -356,6 +357,8 @@ export class PgPosOrderRepository implements PosOrderRepository {
 
   async closeDay(id: string, input: DayCloseInput, auth: AuthContext): Promise<BusinessDay> {
     return mapDayCloseRace(this.pool, auth, id, () => withRetriedTransaction(this.pool, async client => {
+      // Before the day and every other lock: no price is written while the day closes (PKQ-359, POS-5 2.4).
+      await holdPricesForClose(client, auth.branchId);
       // FOR NO KEY UPDATE, not FOR UPDATE: the close publishes spares (data_change_cursor) while holding the day, and
       // another writer's foreign-key check needs KEY SHARE on it after its own cursor draw (pos-5-contract.md 21, QA F4).
       const locked = (await client.query<{ status: string }>({

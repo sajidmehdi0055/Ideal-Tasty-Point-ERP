@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { CURSOR, dayCloseRace } from './helpers/day-close-race.js';
 import { createHarness, sleep, uniq } from './helpers/pos2-harness.js';
 import { ITEM, key, pos3, type Menu } from './helpers/pos3-fixtures.js';
@@ -14,7 +14,7 @@ type Request = () => Promise<Answer>;
 
 const h = createHarness('spareclose');
 const f = pos3(h);
-const { answers, waiterOf, gate, deadlocks } = dayCloseRace(h);
+const { answers, waiterOf, gate, openGates, deadlocks } = dayCloseRace(h);
 let m: Menu;
 let dayId: string;
 /** What the price paths write to: a deal of its own, a price group, the add-on group and the code of the pizza. */
@@ -35,7 +35,7 @@ const change = (size: string, expected: string, price: string) =>
   h.call('Owner', 'PUT', '/api/pos/menu/prices', { changes: [{ target: 'SIZE', id: size, price, expected_price: expected }] });
 
 type Path = [string, boolean, () => Promise<Request>];
-/** The paths that write menu_price_history, with WAITING all of them: [what, does it move the price of the spare's size, the request]. */
+/** Every path that writes menu_price_history: [what, does it move the price of the spare's size, the request]. */
 const PATHS: Path[] = [
   ['the price page', true, async () => {
     const now = await priceOf(m.pizza.medium);
@@ -45,6 +45,15 @@ const PATHS: Path[] = [
     expect((await change(m.pizza.medium, await priceOf(m.pizza.medium), next())).statusCode).toBe(200);
     const id = (await h.admin.query('SELECT id FROM menu_price_history WHERE menu_item_size_id = $1 ORDER BY changed_at DESC LIMIT 1', [m.pizza.medium])).rows[0].id;
     return () => h.call('Owner', 'POST', `/api/pos/menu/changes/price/${id}/undo`, {});
+  }],
+  ['the bulk change', true, async () => {
+    const now = await priceOf(m.pizza.medium);
+    return () => h.call('Owner', 'POST', '/api/pos/menu/bulk', { cells: [{ target: 'SIZE', id: m.pizza.medium, field: 'price', expected: now, value: next() }] });
+  }],
+  ['the import', true, async () => {
+    const file = { kind: 'menu_prices', file_name: 'prices.csv', csv: `code,size,price\nPZ1,Medium,${next()}\n` };
+    const { checksum } = (await h.ok('Owner', 'POST', '/api/admin/imports/preview', file, 200)).json();
+    return () => h.call('Owner', 'POST', '/api/admin/imports/commit', { ...file, checksum });
   }],
   ['the item form: a new item', false, async () => () => h.call('Owner', 'POST', '/api/pos/menu/items', { kind: 'ITEM', name: uniq('Naan'),
     category_id: extra.category, department_id: m.pizzaDept, sizes: [{ name: 'Regular', price: '40' }] })],
@@ -56,18 +65,6 @@ const PATHS: Path[] = [
   ['a price group', false, async () => {
     const now = (await h.admin.query('SELECT price::text AS price FROM menu_price_group_price WHERE menu_item_size_id = $1', [m.pizza.large])).rows[0]?.price ?? null;
     return () => h.call('Owner', 'PUT', '/api/pos/menu/price-groups/prices', { changes: [{ group_id: extra.group, size_id: m.pizza.large, price: next(), expected_price: now }] });
-  }],
-];
-/** Still open: a long save would hold the orders at the counter with the day; the lock waits for a choice (contract, Build record). */
-const WAITING: Path[] = [
-  ['the bulk change', true, async () => {
-    const now = await priceOf(m.pizza.medium);
-    return () => h.call('Owner', 'POST', '/api/pos/menu/bulk', { cells: [{ target: 'SIZE', id: m.pizza.medium, field: 'price', expected: now, value: next() }] });
-  }],
-  ['the import', true, async () => {
-    const file = { kind: 'menu_prices', file_name: 'prices.csv', csv: `code,size,price\nPZ1,Medium,${next()}\n` };
-    const { checksum } = (await h.ok('Owner', 'POST', '/api/admin/imports/preview', file, 200)).json();
-    return () => h.call('Owner', 'POST', '/api/admin/imports/commit', { ...file, checksum });
   }],
 ];
 const opening = (customer: string, amount = '500') => post('Manager', `/api/pos/customers/${customer}/opening-balance`, { amount, note: 'From the old book' });
@@ -114,6 +111,7 @@ beforeAll(async () => {
 }, 120_000);
 afterAll(async () => { await h.tearDown(); });
 
+afterEach(openGates);
 /** Every test starts in an open day of its own, with nothing left of the one before. */
 beforeEach(async () => {
   if ((await get('/api/pos/start')).day) expect((await close()).statusCode).toBe(200);
@@ -157,7 +155,7 @@ describe('AC-1: a write held open across the day close: it commits first and the
     expect([Number(owed(x.after)) - Number(before), await moment(OPENING_STAMP), x.first]).toEqual([500, 'BEFORE THE CLOSE', 'WAITED']);
   });
 
-  const counted = async (_: string, moves: boolean, prepare: Path[2]) => {
+  it.each(PATHS)('a price through %s: the value of the wasted deal part', async (_, moves, prepare) => {
     await dealSpare();
     const request = await prepare();
     const before = await priceOf(m.pizza.medium);
@@ -166,9 +164,7 @@ describe('AC-1: a write held open across the day close: it commits first and the
     expect(x.after).toEqual(x.atClose);
     const now = await priceOf(m.pizza.medium);
     expect([wasted(x.after), now !== before, await moment(PRICE_STAMP), x.first]).toEqual([now, moves, 'BEFORE THE CLOSE', 'WAITED']);
-  };
-  it.each(PATHS)('a price through %s: the value of the wasted deal part', counted);
-  it.skip.each(WAITING)('a price through %s: the value of the wasted deal part', counted);
+  });
 });
 
 describe('AC-2: the close is first, the write comes while it is open: it is after the close', () => {
@@ -180,7 +176,7 @@ describe('AC-2: the close is first, the write comes while it is open: it is afte
     expect([x.asked.statusCode, await moment(OPENING_STAMP), owed(await answers(dayId)), x.first]).toEqual([201, 'AFTER THE CLOSE', before, 'WAITED']);
   });
 
-  const after = async (_: string, moves: boolean, prepare: Path[2]) => {
+  it.each(PATHS)('a price through %s; the close has not stamped closed_at yet', async (_, moves, prepare) => {
     await dealSpare();
     const request = await prepare();
     const before = await priceOf(m.pizza.medium);
@@ -188,9 +184,7 @@ describe('AC-2: the close is first, the write comes while it is open: it is afte
     expect(x.asked.statusCode).toBeLessThan(300);
     expect([await moment(PRICE_STAMP), wasted(await answers(dayId)), x.first]).toEqual(['AFTER THE CLOSE', before, 'WAITED']);
     expect(await priceOf(m.pizza.medium) !== before).toBe(moves);
-  };
-  it.each(PATHS)('a price through %s; the close has not stamped closed_at yet', after);
-  it.skip.each(WAITING)('a price through %s; the close has not stamped closed_at yet', after);
+  });
 });
 
 describe('AC-4: no day is open', () => {
@@ -200,28 +194,86 @@ describe('AC-4: no day is open', () => {
     expect((await close()).statusCode).toBe(200);
     const before = await answers(dayId);
     expect((await opening(customer.id)).statusCode).toBe(201);
-    for (const [, , prepare] of [...PATHS, ...WAITING]) expect((await (await prepare())()).statusCode).toBeLessThan(300);
+    for (const [, , prepare] of PATHS) expect((await (await prepare())()).statusCode).toBeLessThan(300);
     expect(await answers(dayId)).toEqual(before);
   });
 });
 
-describe('the lock order: the day before the customer and before the menu version (POS-5 2.4)', () => {
-  /** Stopped at its first row lock after the day, the request must already have the day. */
-  async function holdsDay(stopAt: string, params: unknown[], request: Request) {
-    const held = await gate(stopAt, params);
+describe('the lock order (POS-5 2.4)', () => {
+  const dayLock = () => h.admin.query('SELECT 1 FROM pos_business_day WHERE id = $1 FOR NO KEY UPDATE NOWAIT', [dayId]).then(() => 'FREE', (error: { code?: string }) => error.code);
+  /** The close's side of the price lock, asked without waiting. */
+  const priceLock = async () => (await h.admin.query(`SELECT pg_try_advisory_xact_lock(hashtextextended('pos-prices:branch-main', 0)) AS free`)).rows[0].free as boolean;
+  /** Stopped at its first row lock: what the request already holds. */
+  async function stoppedAt(sql: string, params: unknown[], request: Request) {
+    const held = await gate(sql, params);
     const asking = request();
     const waits = await waiterOf(held.pid, asking);
-    const day = await h.admin.query('SELECT 1 FROM pos_business_day WHERE id = $1 FOR NO KEY UPDATE NOWAIT', [dayId]).then(() => 'FREE', (error: { code?: string }) => error.code);
+    const holds = { waits: waits !== null, day: await dayLock(), priceLockFree: await priceLock() };
     await held.open();
     expect((await asking).statusCode).toBeLessThan(300);
-    expect([waits === null, day]).toEqual([false, '55P03']);
+    return holds;
   }
-  it('an opening balance that waits for its customer', async () => {
+
+  it('an opening balance that waits for its customer already holds the day', async () => {
     const customer = await f.customer();
-    await holdsDay('SELECT 1 FROM pos_customer WHERE id = $1 FOR UPDATE', [customer.id], () => opening(customer.id));
+    expect(await stoppedAt('SELECT 1 FROM pos_customer WHERE id = $1 FOR UPDATE', [customer.id], () => opening(customer.id)))
+      .toEqual({ waits: true, day: '55P03', priceLockFree: true });
   });
-  it.each(PATHS)('a price through %s that waits for the menu version', async (_, __, prepare) => {
-    await holdsDay('SELECT 1 FROM pos_menu_version FOR UPDATE', [], await prepare());
+
+  it.each(PATHS)('a price through %s that waits for the menu version already holds the price lock, and never the day', async (_, __, prepare) => {
+    expect(await stoppedAt('SELECT 1 FROM pos_menu_version FOR UPDATE', [], await prepare())).toEqual({ waits: true, day: 'FREE', priceLockFree: false });
+  });
+
+  it('the close waits for a price write before it takes the day', async () => {
+    const held = await gate(PRICE_AUDIT);
+    const asking = (await PATHS[0]![2]())();
+    const writer = (await waiterOf(held.pid, asking))!;
+    const closing = close();
+    expect(await waiterOf(writer, closing)).not.toBeNull();
+    expect(await dayLock()).toBe('FREE');
+    await held.open();
+    expect([(await asking).statusCode, (await closing).statusCode]).toEqual([200, 200]);
+  });
+
+  it.each(PATHS)('an order of another item is not held by an open price write through %s', async (_, __, prepare) => {
+    const request = await prepare();
+    const held = await gate(PRICE_AUDIT);
+    const asking = request();
+    expect(await waiterOf(held.pid, asking)).not.toBeNull();
+    const order = await f.send('Cashier', f.takeaway(f.burger(), '850.00'));
+    // The write is still open: the order was saved beside it, not after it.
+    expect(await waiterOf(held.pid, asking)).not.toBeNull();
+    await held.open();
+    expect((await asking).statusCode).toBeLessThan(300);
+    expect((await post('Manager', `/api/pos/orders/${order.id}/cancellations`, { reason: 'Customer refused', scope: 'ORDER', expected_amount: '850' })).statusCode).toBe(201);
+  });
+
+  it('price writes that keep coming do not hold off the close: the next one queues behind it', async () => {
+    await dealSpare();
+    const held = await gate(PRICE_AUDIT);
+    const first = (await PATHS[0]![2]())();
+    const writer = (await waiterOf(held.pid, first))!;
+    const closing = close();
+    const closer = (await waiterOf(writer, closing))!;
+    expect(closer).not.toBeNull();
+    const rowsBefore = await h.count('SELECT count(*)::int AS n FROM menu_price_history');
+    const second = h.call('Owner', 'POST', '/api/pos/menu/addon-groups', { name: uniq('Late'), addons: [{ name: 'Mint', price: '10' }] });
+    expect(await waiterOf(closer, second)).not.toBeNull();
+    await held.open();
+    expect([(await first).statusCode, (await closing).statusCode, (await second).statusCode]).toEqual([200, 200, 201]);
+    expect([await moment(PRICE_STAMP), await h.count('SELECT count(*)::int AS n FROM menu_price_history')]).toEqual(['AFTER THE CLOSE', rowsBefore + 2]);
+  });
+
+  it('a save that changes nothing, a refused save and a refused close leave no lock behind', async () => {
+    const now = await priceOf(m.pizza.medium);
+    expect((await change(m.pizza.medium, now, now)).statusCode).toBe(200);
+    expect(await priceLock()).toBe(true);
+    expect((await change(m.pizza.medium, '1.00', '2.00')).json().error).toBe('PRICE_CHANGED');
+    expect(await priceLock()).toBe(true);
+    const order = await f.send('Cashier', f.takeaway(f.burger(), '850.00'));
+    expect((await close()).json().error).toBe('DAY_HAS_OPEN_ORDERS');
+    expect(await priceLock()).toBe(true);
+    expect((await post('Manager', `/api/pos/orders/${order.id}/cancellations`, { reason: 'Customer refused', scope: 'ORDER', expected_amount: '850' })).statusCode).toBe(201);
   });
 });
 
@@ -231,7 +283,7 @@ describe('AC-3: real parallel load with a close in the middle', () => {
   const soon = (ms: number) => sleep(Math.random() * ms);
 
   it('prices, opening balances, orders, payments, collections and cancellations: no deadlock, no failure, no changed day', async () => {
-    const seen = { prices: 0, pricesBefore: 0, openings: 0, openingsBefore: 0, crossing: 0, refusedCloses: 0 };
+    const seen = { imports: 0, prices: 0, pricesBefore: 0, openings: 0, openingsBefore: 0, crossing: 0, refusedCloses: 0 };
     deadlocks.count = 0;
     const cashMethod = f.methods().cash;
     for (let round = 0; round < ROUNDS; round += 1) {
@@ -258,10 +310,21 @@ describe('AC-3: real parallel load with a close in the middle', () => {
       const prices = (async () => {
         for (let i = 0; !until(); i += 1) {
           const from = performance.now();
-          // Every third save prices the mango too: orders of it need the row that is locked here.
-          const sizes = i % 3 === 0 ? [m.pizza.medium, m.mango.size] : [m.pizza.medium];
-          const changes = await Promise.all(sizes.map(async id => ({ target: 'SIZE', id, expected_price: await priceOf(id), price: id === m.mango.size ? '300' : next() })));
-          await must('price', 200, h.call('Owner', 'PUT', '/api/pos/menu/prices', { changes }));
+          // In turn: the price page (with the mango: orders of it need the row locked here), the bulk change, the import.
+          const [pizza, price] = [await priceOf(m.pizza.medium), next()];
+          if (i % 3 === 0) {
+            await must('price', 200, h.call('Owner', 'PUT', '/api/pos/menu/prices', { changes: [{ target: 'SIZE', id: m.pizza.medium, expected_price: pizza, price },
+              { target: 'SIZE', id: m.mango.size, expected_price: '300', price: '300' }] }));
+          } else if (i % 3 === 1) {
+            await must('bulk', 200, h.call('Owner', 'POST', '/api/pos/menu/bulk', { cells: [{ target: 'SIZE', id: m.pizza.medium, field: 'price', expected: pizza, value: price }] }));
+          } else {
+            const file = { kind: 'menu_prices', file_name: 'prices.csv', csv: `code,size,price\nPZ1,Medium,${price}\n` };
+            const { checksum } = (await h.ok('Owner', 'POST', '/api/admin/imports/preview', file, 200)).json();
+            const answer = await h.call('Owner', 'POST', '/api/admin/imports/commit', { ...file, checksum });
+            // Another menu write since the preview: today's answer of an import, nothing is written.
+            if (answer.statusCode === 201) seen.imports += 1;
+            else if (answer.json().error !== 'IMPORT_PREVIEW_STALE') failures.push(`import: ${answer.statusCode} ${answer.body.slice(0, 200)}`);
+          }
           spans.push([from, performance.now()]);
           await soon(8);
         }
@@ -325,6 +388,7 @@ describe('AC-3: real parallel load with a close in the middle', () => {
     console.info('AC-3', { rounds: ROUNDS, deadlocks: deadlocks.count, ...seen });
     expect(deadlocks.count).toBe(0);
     expect(seen.openings).toBe(ROUNDS * 16);
+    expect(seen.imports).toBeGreaterThan(0);
     expect(seen.crossing).toBeGreaterThan(0);
   }, 600_000);
 });

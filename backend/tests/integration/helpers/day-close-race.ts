@@ -31,14 +31,23 @@ export function dayCloseRace(h: Harness) {
     if (!settled) throw new Error(`nobody waits for ${pid}`);
     return null;
   }
+  const gates = new Set<() => Promise<void>>();
   /** A lock of the schema owner: the request that needs it stops there. */
   async function gate(sql: string, params: unknown[] = []) {
     const client = await h.admin.connect();
     await client.query('BEGIN');
     await client.query(sql, params);
     const pid = (await client.query('SELECT pg_backend_pid() AS pid')).rows[0].pid as number;
-    return { pid, open: async () => { await client.query('COMMIT'); client.release(); } };
+    const open = async () => {
+      if (!gates.delete(open)) return;
+      await client.query('COMMIT');
+      client.release();
+    };
+    gates.add(open);
+    return { pid, open };
   }
+  /** After each test: a failed one must not leave its gate shut for the next. */
+  const openGates = async () => { for (const open of [...gates]) await open(); };
   /** Every deadlock PostgreSQL reports to the runtime role: withRetriedTransaction would hide it by running the work again. */
   const deadlocks = { count: 0 };
   h.runtime.on('connect', client => {
@@ -49,5 +58,5 @@ export function dayCloseRace(h: Harness) {
       return result;
     };
   });
-  return { answers, waiterOf, gate, deadlocks };
+  return { answers, waiterOf, gate, openGates, deadlocks };
 }
