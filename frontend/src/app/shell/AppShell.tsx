@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent, type ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
-import { SidebarPanel, SidebarRail } from './Sidebar';
+import { SidebarPanel, SidebarRail, type AimedIcon } from './Sidebar';
 import { CopyBar } from './CopyBar';
 import { Header, HeaderSlotContext } from './Header';
-import { useSidebarPinned } from './sidebar-prefs';
+import { useOpenCategory, useSidebarPinned } from './sidebar-prefs';
 import { useMediaQuery } from '../../lib/use-media-query';
 import { useCurrentUser } from '../../lib/auth';
 import { navSectionsFor } from './nav-items';
@@ -39,9 +39,10 @@ export function AppShell({ children }: { children: ReactNode }) {
   const pinned = pinnedPreference && !fullWidth;
   const [peekOpen, setPeekOpen] = useState(false);
   const [peekFocusIndex, setPeekFocusIndex] = useState<number | undefined>(undefined);
-  // UI-MENU-001: the category the peek opens on (the rail icon pressed or rested on); none: the page's own.
-  const [peekCategory, setPeekCategory] = useState<string | undefined>(undefined);
-  const hoveredCategoryRef = useRef<string | undefined>(undefined);
+  // UI-MENU-001: one open category for rail, peek, pinned menu and drawer, so it is still open on coming back.
+  const [openCategory, setOpenCategory] = useOpenCategory(sections, pathname);
+  const [aimedIcon, setAimedIcon] = useState<AimedIcon | undefined>(undefined);
+  const aimedIconRef = useRef<AimedIcon | undefined>(undefined);
   const [drawerOpen, setDrawerOpen] = useState(false);
   // The header's page slot (the Counter's tabs, pos-counter-v2-part1-contract 1): set once the header is mounted.
   const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
@@ -88,11 +89,12 @@ export function AppShell({ children }: { children: ReactNode }) {
   const openPeek = useCallback(
     (focusIndex?: number, category?: string) => {
       clearTimer();
-      setPeekCategory(category);
+      setAimedIcon(undefined);
+      if (category !== undefined) setOpenCategory(category);
       setPeekFocusIndex(focusIndex);
       setPeekOpen(true);
     },
-    [clearTimer],
+    [clearTimer, setOpenCategory],
   );
   const closePeek = useCallback(() => {
     clearTimer();
@@ -147,7 +149,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       timerRef.current = window.setTimeout(() => {
         timerRef.current = null;
         setPeekFocusIndex(undefined);
-        setPeekCategory(hoveredCategoryRef.current);
+        setAimedIcon(aimedIconRef.current);
         setPeekOpen(true);
       }, PEEK_OPEN_DELAY_MS);
     }
@@ -213,6 +215,8 @@ export function AppShell({ children }: { children: ReactNode }) {
           <SidebarPanel
             variant="pinned"
             sections={sections}
+            openCategory={openCategory}
+            onOpenCategory={setOpenCategory}
             navLabel="Primary"
             onCollapse={collapse}
           />
@@ -240,8 +244,8 @@ export function AppShell({ children }: { children: ReactNode }) {
               expandRef={railExpandRef}
               onLinkFocus={handleRailLinkFocus}
               onOpenCategory={openPeek}
-              onHoverCategory={category => {
-                hoveredCategoryRef.current = category;
+              onAimIcon={icon => {
+                aimedIconRef.current = icon;
               }}
             />
           </div>
@@ -258,7 +262,9 @@ export function AppShell({ children }: { children: ReactNode }) {
                 variant="peek"
                 sections={sections}
                 navLabel="Primary (expanded)"
-                initialCategory={peekCategory}
+                openCategory={openCategory}
+                onOpenCategory={setOpenCategory}
+                aimedIcon={aimedIcon}
                 onNavigate={peekIsModal ? closePeek : undefined}
                 onPin={pin}
                 autoFocusIndex={peekIsModal ? (peekFocusIndex ?? 0) : peekFocusIndex}
@@ -278,11 +284,11 @@ export function AppShell({ children }: { children: ReactNode }) {
             drawerOpen ? 'translate-x-0' : '-translate-x-full'
           }`}
         >
-          {/* Mounted afresh when it opens, so it opens on the page's own category. */}
           <SidebarPanel
-            key={drawerOpen ? 'open' : 'closed'}
             variant="drawer"
             sections={sections}
+            openCategory={openCategory}
+            onOpenCategory={setOpenCategory}
             navLabel="Primary"
             onNavigate={() => setDrawerOpen(false)}
             onClose={() => setDrawerOpen(false)}

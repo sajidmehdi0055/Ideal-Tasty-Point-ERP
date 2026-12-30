@@ -410,6 +410,12 @@ export function navPathFor(pathname: string): string | null {
     .reduce<string | null>((best, to) => (best === null || to.length > best.length ? to : best), null);
 }
 
+/** The main category a page belongs to, of those this user has. */
+export function categoryOf(sections: readonly NavSection[], pathname: string): string | null {
+  const path = navPathFor(pathname);
+  return sections.find(section => section.items.some(item => item.to === path))?.label ?? null;
+}
+
 /** The entries the signed-in user may see; a section with none left is not shown. */
 export function navSectionsFor(permissions: readonly PermissionCode[], role?: Role): NavSection[] {
   const user = { permissions: [...permissions] };

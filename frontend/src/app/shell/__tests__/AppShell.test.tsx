@@ -70,16 +70,17 @@ describe('AppShell — mobile drawer (< 768px)', () => {
     expect(drawer()).toHaveAttribute('inert');
   });
 
-  it('opens on the category of the page again after another one was left open (UI-MENU-001)', async () => {
+  it('still has the category open that was left open, after closing and opening again (PKQ-353)', async () => {
     stubMatchMedia({ wide: false });
     renderShell('/items');
     const open = () => userEvent.click(screen.getByRole('button', { name: 'Open navigation' }));
     await open();
-    await userEvent.click(within(drawer()).getByRole('button', { name: 'Customers' }));
+    expect(within(drawer()).getByRole('button', { name: 'Store' })).toHaveAttribute('aria-expanded', 'true');
+    await userEvent.click(within(drawer()).getByRole('button', { name: 'Accounting' }));
     await userEvent.click(within(drawer()).getByRole('button', { name: 'Close navigation' }));
     await open();
-    expect(within(drawer()).getByRole('button', { name: 'Store' })).toHaveAttribute('aria-expanded', 'true');
-    expect(within(drawer()).getByRole('button', { name: 'Customers' })).toHaveAttribute('aria-expanded', 'false');
+    expect(within(drawer()).getByRole('button', { name: 'Accounting' })).toHaveAttribute('aria-expanded', 'true');
+    expect(within(drawer()).getByRole('button', { name: 'Store' })).toHaveAttribute('aria-expanded', 'false');
   });
 
   it('returns focus to the menu button only after the content is no longer inert', async () => {
@@ -207,20 +208,58 @@ describe('AppShell — desktop with mouse (≥ 768px, hover)', () => {
     expect(within(peek).getByRole('button', { name: 'Store' })).toHaveAttribute('aria-expanded', 'false');
   });
 
-  it('a hover peek opens on the category under the pointer, and the click that follows does not close it', () => {
-    vi.useFakeTimers();
-    stubMatchMedia({ wide: true, hover: true });
-    renderShell('/items');
-    fireEvent.mouseEnter(railRegion());
-    fireEvent.mouseEnter(within(screen.getByRole('navigation', { name: 'Primary' })).getByRole('button', { name: 'POS' }));
-    act(() => vi.advanceTimersByTime(PEEK_OPEN_DELAY_MS));
-    const pos = within(screen.getByTestId('sidebar-peek')).getByRole('button', { name: 'POS' });
-    expect(pos).toHaveAttribute('aria-expanded', 'true');
-    fireEvent.click(pos);
-    expect(pos).toHaveAttribute('aria-expanded', 'true');
-    act(() => vi.advanceTimersByTime(PEEK_CLICK_GUARD_MS));
-    fireEvent.click(pos);
-    expect(pos).toHaveAttribute('aria-expanded', 'false');
+  describe('coming back to the menu with the mouse (PKQ-353)', () => {
+    const railIcon = (name: string) => within(screen.getByRole('navigation', { name: 'Primary' })).getByRole('button', { name });
+    const peekButton = (name: string) => within(screen.getByTestId('sidebar-peek')).getByRole('button', { name });
+    /** Rests on an icon that lies at x 12-52, y 100-140. */
+    function restOn(name: string) {
+      fireEvent.mouseEnter(railRegion());
+      const icon = railIcon(name);
+      icon.getBoundingClientRect = () => ({ left: 12, right: 52, top: 100, bottom: 140, width: 40, height: 40, x: 12, y: 100, toJSON: () => ({}) });
+      fireEvent.mouseEnter(icon);
+      act(() => vi.advanceTimersByTime(PEEK_OPEN_DELAY_MS));
+    }
+    function leave() {
+      fireEvent.mouseLeave(railRegion());
+      act(() => vi.advanceTimersByTime(PEEK_CLOSE_DELAY_MS));
+      expect(screen.queryByTestId('sidebar-peek')).not.toBeInTheDocument();
+    }
+    beforeEach(() => {
+      vi.useFakeTimers();
+      stubMatchMedia({ wide: true, hover: true });
+    });
+
+    it('shows the category the user opened, whatever icon the pointer comes over', () => {
+      renderShell('/items');
+      fireEvent.click(railIcon('Accounting'));
+      expect(peekButton('Accounting')).toHaveAttribute('aria-expanded', 'true');
+      leave();
+      restOn('POS');
+      expect(peekButton('Accounting')).toHaveAttribute('aria-expanded', 'true');
+      expect(peekButton('POS')).toHaveAttribute('aria-expanded', 'false');
+      expect(peekButton('Store')).toHaveAttribute('aria-expanded', 'false');
+    });
+
+    it('a click where the icon was, just after the peek covered it, still means that icon', () => {
+      renderShell('/items');
+      restOn('Settings');
+      const stranger = within(screen.getByTestId('sidebar-peek')).getByRole('link', { name: 'Stock Ledger' });
+      fireEvent.click(stranger, { clientX: 30, clientY: 120 });
+      expect(peekButton('Settings')).toHaveAttribute('aria-expanded', 'true');
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Item Master');
+    });
+
+    it('a click elsewhere in the peek, or a later one, means what it hits', () => {
+      renderShell('/items');
+      restOn('Settings');
+      fireEvent.click(peekButton('Purchase'), { clientX: 150, clientY: 120 });
+      expect(peekButton('Purchase')).toHaveAttribute('aria-expanded', 'true');
+      leave();
+      restOn('Settings');
+      act(() => vi.advanceTimersByTime(PEEK_CLICK_GUARD_MS));
+      fireEvent.click(peekButton('Purchase'), { clientX: 30, clientY: 120 });
+      expect(peekButton('Purchase')).toHaveAttribute('aria-expanded', 'false');
+    });
   });
 
   it('opens from keyboard focus on a rail link, moving focus to the same item, and Esc closes back to the rail', async () => {
