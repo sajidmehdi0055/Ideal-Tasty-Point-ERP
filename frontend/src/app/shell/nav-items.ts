@@ -159,6 +159,9 @@ export const NAV_SECTIONS: NavSection[] = [
       { to: '/pos/reports/items', label: 'Item sale', pending: false, icon: UtensilsIcon, permissions: ['pos.report.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
       { to: '/pos/reports/categories', label: 'Category & department', pending: false, icon: BoxesIcon, permissions: ['pos.report.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
       { to: '/pos/reports/hours', label: 'Hourly sales', pending: false, icon: ClockIcon, permissions: ['pos.report.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
+      // Mahir 8.6: what was cancelled, and the discounts.
+      { to: '/pos/reports/cancellations', label: 'Cancellations', pending: false, icon: CircleAlertIcon, permissions: ['pos.report.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
+      { to: '/pos/reports/discounts', label: 'Discounts', pending: false, icon: TrendingDownIcon, permissions: ['pos.report.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
       // Mahir 8.5: kitchen and delivery time, and the waiters.
       { to: '/pos/reports/timing', label: 'Kitchen & delivery time', pending: false, icon: TruckIcon, permissions: ['pos.report.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
       { to: '/pos/reports/waiters', label: 'Waiter', pending: false, icon: UsersIcon, permissions: ['pos.report.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },

@@ -1,5 +1,6 @@
 import { apiClient, downloadCsv } from '../../../lib/api-client';
 import { queryString } from '../../../lib/paging';
+import type { CancellationsFilters, CancellationsReport, DiscountsFilters, DiscountsReport } from './cancel-discount-types';
 import type { HoursFilters, HoursReport } from './hour-sales-types';
 import type { CategoriesFilters, CategoriesReport, ItemsFilters, ItemsReport } from './item-sales-types';
 import type { BillsFilters, BillsReport, SaleFilters, SaleReport } from './sales-list-types';
@@ -35,3 +36,8 @@ export const getTiming = (filters: TimingFilters, cursor: string | null = null) 
 export const downloadTimingCsv = (filters: TimingFilters) => downloadCsv(`${BASE}/timing.csv${queryString({ ...filters })}`, 'timing.csv');
 export const getWaiters = (days: { from: string; to: string }) => apiClient.get<WaitersReport>(`${BASE}/waiters${queryString(days)}`);
 export const downloadWaitersCsv = (days: { from: string; to: string }) => downloadCsv(`${BASE}/waiters.csv${queryString(days)}`, 'waiters.csv');
+/** Mahir 8.6 (docs/engineering/mahir-8.6-cancellations-discounts-contract.md 3). The lists come fifty a page; their CSV is the whole list. */
+export const getCancellations = (filters: CancellationsFilters, cursor: string | null = null) => apiClient.get<CancellationsReport>(`${BASE}/cancellations${queryString({ ...filters, cursor })}`);
+export const downloadCancellationsCsv = (filters: CancellationsFilters) => downloadCsv(`${BASE}/cancellations.csv${queryString({ ...filters })}`, 'cancellations.csv');
+export const getDiscounts = (filters: DiscountsFilters, cursor: string | null = null) => apiClient.get<DiscountsReport>(`${BASE}/discounts${queryString({ ...filters, cursor })}`);
+export const downloadDiscountsCsv = (filters: DiscountsFilters) => downloadCsv(`${BASE}/discounts.csv${queryString({ ...filters })}`, 'discounts.csv');

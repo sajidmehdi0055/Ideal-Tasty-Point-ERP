@@ -252,6 +252,33 @@ describe('AC-5: privacy, permission, branch', () => {
   });
 });
 
+describe('AC-5: two branches with cancellations and deleted drafts at the same moments', () => {
+  it('each sees its own only', async () => {
+    // Day 3 with its orders, cancellations and held orders copied into branch-two, past the guards.
+    const before = [still(await summary(DATES[0]!, DATES[2]!)), still(await items(DATES[0]!, DATES[2]!)), still(await drafts(DATES[0]!, DATES[2]!))];
+    const id = (text: string) => `md5('two' || ${text})::uuid`;
+    const copy = async (table: string, where: string, set: Record<string, string>) => {
+      const columns = (await h.admin.query(`SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = $1 AND is_generated = 'NEVER' ORDER BY ordinal_position`, [table])).rows.map(x => x.column_name as string);
+      const changes: Record<string, string> = { id: id('s.id'), branch_id: `'branch-two'`, ...set };
+      await asOwner(`INSERT INTO ${table} (${columns.join(', ')}) SELECT ${columns.map(c => changes[c] ?? `s.${c}`).join(', ')} FROM ${table} s WHERE ${where}`, [days[2]]);
+    };
+    const dayThree = 'IN (SELECT o.id FROM pos_order o WHERE o.business_day_id = $1)';
+    await copy('pos_business_day', 's.id = $1', {});
+    await copy('pos_order', 's.business_day_id = $1', { business_day_id: id('s.business_day_id') });
+    await copy('pos_order_line', `s.order_id ${dayThree}`, { order_id: id('s.order_id'), parent_line_id: id('s.parent_line_id') });
+    await copy('pos_cancellation', `s.order_id ${dayThree}`, { order_id: id('s.order_id') });
+    await copy('pos_cancellation_line', `s.cancellation_id IN (SELECT c.id FROM pos_cancellation c WHERE c.order_id ${dayThree})`, { cancellation_id: id('s.cancellation_id'), line_id: id('s.line_id') });
+    await copy('pos_order_draft', 's.business_day_id = $1', { business_day_id: id('s.business_day_id') });
+    const two = await get(url('summary', DATES[0]!, DATES[2]!), 'Other');
+    // The three orders of day 3 itself, less the one of day 2 cancelled that day and the refund.
+    expect([two.days, two.total.amount, two.total.orders]).toEqual([1, '5650.00', 2]);
+    expect((await get(url('drafts', DATES[0]!, DATES[2]!), 'Other')).total).toEqual({ drafts: 2, amount: '4561.50' });
+    expect([still(await summary(DATES[0]!, DATES[2]!)), still(await items(DATES[0]!, DATES[2]!)), still(await drafts(DATES[0]!, DATES[2]!))]).toEqual(before);
+    // Gone again: the copied lines name day 3's own kitchen tickets.
+    for (const table of ['pos_order_draft', 'pos_cancellation_line', 'pos_cancellation', 'pos_order_line', 'pos_order', 'pos_business_day']) await asOwner(`DELETE FROM ${table} WHERE branch_id = $1`, ['branch-two']);
+  });
+});
+
 describe('AC-6: limits, bad input, pages', () => {
   it('31 days pass, 32 are refused; bad view, scope, made, by and cursor; an empty range', async () => {
     const bad = async (at: string) => { const r = await h.call('Manager', 'GET', at); return [at, r.statusCode, r.json().error]; };

@@ -17,3 +17,6 @@ export { CategorySalePage } from './CategorySalePage';
 export { HourSalePage } from './HourSalePage';
 export { TimingPage } from './TimingPage';
 export { WaiterSalePage } from './WaiterSalePage';
+// Mahir 8.6 (docs/engineering/mahir-8.6-cancellations-discounts-contract.md).
+export { CancellationsPage } from './CancellationsPage';
+export { DiscountsPage } from './DiscountsPage';
