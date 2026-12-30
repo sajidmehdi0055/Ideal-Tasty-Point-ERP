@@ -19,6 +19,10 @@ export function registerPosCustomerLabelRoutes(app: FastifyInstance, repository:
   app.post('/api/pos/customer-levels', async (request, reply) => reply.code(201).send(await customers.createLevel(await auth(request), request.body)));
   app.patch<IdParams>('/api/pos/customer-levels/:id', async request => customers.updateLevel(await auth(request), request.params.id, request.body));
   app.get('/api/pos/customer-labels', async request => customers.labels(await auth(request)));
+  // CRM-2 (crm-2-customer-lists-contract.md 4).
+  app.get('/api/pos/customer-lists', async request => customers.lists(await auth(request)));
+  app.get('/api/pos/customer-list-settings', async request => customers.listLimits(await auth(request)));
+  app.patch('/api/pos/customer-list-settings', async request => customers.updateListLimits(await auth(request), request.body));
   app.post('/api/pos/customers/group', async request => customers.setGroup(await auth(request), request.body));
 
   // Contract 6: one log line with person, filters and row count. The request's own log lines are off (logLevel), because

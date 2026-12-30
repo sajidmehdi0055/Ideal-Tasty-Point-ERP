@@ -37,6 +37,8 @@ export interface ComplaintFilters {
   from?: string | undefined;
   to?: string | undefined;
   search?: string | undefined;
+  /** Only from the customer's page (CRM-1). */
+  customer_id?: string | undefined;
 }
 export interface ComplaintInput {
   order_id?: string | undefined; review_id?: string | undefined;

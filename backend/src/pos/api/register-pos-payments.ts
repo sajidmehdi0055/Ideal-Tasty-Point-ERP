@@ -80,6 +80,10 @@ export function registerPosPaymentRoutes(
   app.patch<IdParams>('/api/pos/customers/:id', async request => customers.update(await auth(request), request.params.id, request.body));
   app.get<IdParams>('/api/pos/customers/:id/ledger', async (request, reply) =>
     sendPage(reply, await customers.ledger(await auth(request), request.params.id, request.query)));
+  /* One customer's page (CRM-1, crm-1-customer-page-contract.md 3). */
+  app.get<IdParams>('/api/pos/customers/:id/summary', async request => customers.pageSummary(await auth(request), request.params.id, request.query));
+  app.get<IdParams>('/api/pos/customers/:id/orders', async (request, reply) =>
+    sendPage(reply, await customers.orders(await auth(request), request.params.id, request.query)));
   app.post<IdParams>('/api/pos/customers/:id/opening-balance', async (request, reply) =>
     reply.code(201).send(await customers.openingBalance(await auth(request), request.params.id, request.body)));
   app.post<IdParams>('/api/pos/customers/:id/collections', async (request, reply) => {

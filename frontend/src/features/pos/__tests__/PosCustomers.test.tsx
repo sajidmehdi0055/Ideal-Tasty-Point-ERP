@@ -8,7 +8,7 @@ import { NotificationPage } from '../../notifications/NotificationPage';
 import type { Notification } from '../../notifications/types';
 import { IDEMPOTENCY_KEY_PATTERN } from '../../stock/receiving/idempotency';
 import { CreditApprovalsPage } from '../pay/CreditApprovalsPage';
-import { CustomersPage } from '../pay/CustomersPage';
+import { renderCustomers } from './customer-routes';
 import {
   ALI,
   ALI_ADVANCE,
@@ -37,7 +37,7 @@ describe('Customers (13.8)', () => {
       'GET /api/pos/customers/cu1': () => json(customerDetail()),
     });
     const user = userEvent.setup();
-    renderWithAuth(<CustomersPage />, { role: 'CASHIER', route: '/pos/customers' });
+    renderCustomers({ role: 'CASHIER', route: '/pos/customers' });
     const table = await screen.findByRole('table', { name: 'Customers' });
     expect(within(screen.getByTestId('customer-cu1')).getByTestId('outstanding')).toHaveTextContent('Rs 600');
     expect(within(screen.getByTestId('customer-cu2')).getByTestId('advance')).toHaveTextContent('Outstanding 0 · Advance Rs 300');
@@ -45,11 +45,11 @@ describe('Customers (13.8)', () => {
     // A Cashier: no Add, no Edit, no Opening balance; Receive payment yes.
     expect(screen.queryByRole('button', { name: '+ Customer' })).not.toBeInTheDocument();
     await user.click(within(screen.getByTestId('customer-cu1')).getByRole('button', { name: 'Ali Traders' }));
-    const drawer = await screen.findByRole('dialog', { name: 'Customer' });
-    await within(drawer).findByTestId('customer-detail');
-    expect(within(drawer).queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
-    expect(within(drawer).queryByRole('button', { name: 'Opening balance' })).not.toBeInTheDocument();
-    expect(within(drawer).getByRole('button', { name: 'Receive payment' })).toBeInTheDocument();
+    const page = await screen.findByRole('region', { name: 'Customer' });
+    await within(page).findByTestId('customer-detail');
+    expect(within(page).queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+    expect(within(page).queryByRole('button', { name: 'Opening balance' })).not.toBeInTheDocument();
+    expect(within(page).getByRole('button', { name: 'Receive payment' })).toBeInTheDocument();
   });
 
   it('Opening balance is offered only while the customer has no ledger entry (MINOR-1); a negative running balance reads "Advance Rs X"', async () => {
@@ -60,21 +60,22 @@ describe('Customers (13.8)', () => {
       'GET /api/pos/customers/cu3': () => json(customerDetail({ ...customer({ id: 'cu3', name: 'New Customer', opening_balance_allowed: true }), ledger: [] })),
     });
     const user = userEvent.setup();
-    renderWithAuth(<CustomersPage />, { role: 'MANAGER', route: '/pos/customers' });
+    renderCustomers({ role: 'MANAGER', route: '/pos/customers' });
     await screen.findByRole('table', { name: 'Customers' });
     await user.click(within(screen.getByTestId('customer-cu1')).getByRole('button', { name: 'Ali Traders' }));
-    let drawer = await screen.findByRole('dialog', { name: 'Customer' });
-    await within(drawer).findByTestId('customer-detail');
-    expect(within(drawer).queryByRole('button', { name: 'Opening balance' })).not.toBeInTheDocument();
-    expect(within(drawer).getByTestId('ledger-3')).toHaveTextContent('Collection 45');
-    expect(within(within(drawer).getByTestId('ledger-3')).getByTestId('balance-after')).toHaveTextContent('Advance Rs 300');
+    let page = await screen.findByRole('region', { name: 'Customer' });
+    await within(page).findByTestId('customer-detail');
+    expect(within(page).queryByRole('button', { name: 'Opening balance' })).not.toBeInTheDocument();
+    await user.click(within(page).getByRole('tab', { name: 'Udhaar ka khata' }));
+    expect(within(page).getByTestId('ledger-3')).toHaveTextContent('Collection 45');
+    expect(within(within(page).getByTestId('ledger-3')).getByTestId('balance-after')).toHaveTextContent('Advance Rs 300');
     // The API's COLLECTION amount is negative (integration §20): shown once with a minus, never "−Rs -900".
-    expect(within(drawer).getByTestId('ledger-3')).toHaveTextContent('−Rs 900');
-    expect(within(drawer).getByTestId('ledger-3')).not.toHaveTextContent('Rs -900');
-    await user.click(within(drawer).getByRole('button', { name: 'Close' }));
-    await user.click(within(screen.getByTestId('customer-cu3')).getByRole('button', { name: 'New Customer' }));
-    drawer = await screen.findByRole('dialog', { name: 'Customer' });
-    expect(await within(drawer).findByRole('button', { name: 'Opening balance' })).toBeInTheDocument();
+    expect(within(page).getByTestId('ledger-3')).toHaveTextContent('−Rs 900');
+    expect(within(page).getByTestId('ledger-3')).not.toHaveTextContent('Rs -900');
+    await user.click(within(page).getByRole('button', { name: '← Customers' }));
+    await user.click(within(await screen.findByTestId('customer-cu3')).getByRole('button', { name: 'New Customer' }));
+    page = await screen.findByRole('region', { name: 'Customer' });
+    expect(await within(page).findByRole('button', { name: 'Opening balance' })).toBeInTheDocument();
   });
 
   it('ledger "Load more" pages with the server\'s opaque X-Next-Cursor (integration §20): the first reads one page more without a cursor, the next sends the cursor', async () => {
@@ -89,24 +90,25 @@ describe('Customers (13.8)', () => {
           : json(range(10, 1)),
     });
     const user = userEvent.setup();
-    renderWithAuth(<CustomersPage />, { role: 'CASHIER', route: '/pos/customers' });
+    renderCustomers({ role: 'CASHIER', route: '/pos/customers' });
     await screen.findByRole('table', { name: 'Customers' });
     await user.click(within(screen.getByTestId('customer-cu1')).getByRole('button', { name: 'Ali Traders' }));
-    const drawer = await screen.findByRole('dialog', { name: 'Customer' });
-    await within(drawer).findByTestId('ledger-31');
-    await user.click(within(drawer).getByRole('button', { name: 'Load more entries' }));
-    await within(drawer).findByTestId('ledger-11');
+    const page = await screen.findByRole('region', { name: 'Customer' });
+    await user.click(await within(page).findByRole('tab', { name: 'Udhaar ka khata' }));
+    await within(page).findByTestId('ledger-31');
+    await user.click(within(page).getByRole('button', { name: 'Load more entries' }));
+    await within(page).findByTestId('ledger-11');
     let calls = api.calls('GET', '/api/pos/customers/cu1/ledger');
     expect(calls).toHaveLength(1);
     expect(calls[0]!.url.searchParams.get('limit')).toBe('40');
     expect(calls[0]!.url.searchParams.has('cursor')).toBe(false);
-    expect(within(drawer).getAllByTestId(/^ledger-\d+$/)).toHaveLength(40);
-    await user.click(within(drawer).getByRole('button', { name: 'Load more entries' }));
-    await within(drawer).findByTestId('ledger-1');
+    expect(within(page).getAllByTestId(/^ledger-\d+$/)).toHaveLength(40);
+    await user.click(within(page).getByRole('button', { name: 'Load more entries' }));
+    await within(page).findByTestId('ledger-1');
     calls = api.calls('GET', '/api/pos/customers/cu1/ledger');
     expect(calls[1]!.url.searchParams.get('cursor')).toBe('WzExXQ');
     expect(calls[1]!.url.searchParams.get('limit')).toBe('20');
-    expect(within(drawer).queryByRole('button', { name: 'Load more entries' })).not.toBeInTheDocument();
+    expect(within(page).queryByRole('button', { name: 'Load more entries' })).not.toBeInTheDocument();
   });
 
   it('edit asks "This change is recorded" before saving credit allowed / limit; switching credit off with an advance shows "Advance Rs X cannot be used while credit is off"', async () => {
@@ -116,11 +118,11 @@ describe('Customers (13.8)', () => {
       'PATCH /api/pos/customers/cu1': () => json({ ...ALI_ADVANCE, credit_allowed: false, available_credit: '0.00' }),
     });
     const user = userEvent.setup();
-    renderWithAuth(<CustomersPage />, { role: 'MANAGER', route: '/pos/customers' });
+    renderCustomers({ role: 'MANAGER', route: '/pos/customers' });
     await screen.findByRole('table', { name: 'Customers' });
     await user.click(within(screen.getByTestId('customer-cu1')).getByRole('button', { name: 'Ali Traders' }));
-    const drawer = await screen.findByRole('dialog', { name: 'Customer' });
-    await user.click(await within(drawer).findByRole('button', { name: 'Edit' }));
+    const page = await screen.findByRole('region', { name: 'Customer' });
+    await user.click(await within(page).findByRole('button', { name: 'Edit' }));
     const form = screen.getByRole('dialog', { name: 'Edit Ali Traders' });
     expect(within(form).queryByTestId('advance-blocked')).not.toBeInTheDocument();
     await user.click(within(form).getByLabelText('Credit allowed (udhaar)'));
@@ -132,22 +134,23 @@ describe('Customers (13.8)', () => {
     await waitFor(() => expect(api.calls('PATCH', '/api/pos/customers/cu1')).toHaveLength(1));
     expect(api.calls('PATCH', '/api/pos/customers/cu1')[0]!.body).toEqual({ credit_allowed: false });
     // The drawer now shows the note too (the API returns the advance).
-    expect(await within(screen.getByRole('dialog', { name: 'Customer' })).findByTestId('advance-blocked')).toBeInTheDocument();
+    expect(await within(await screen.findByRole('region', { name: 'Customer' })).findByTestId('advance-blocked')).toBeInTheDocument();
   });
 
   it('receive payment: above the outstanding shows "Rs X more than the outstanding will be kept as advance"; one POST with an Idempotency-Key; the collection receipt prints', async () => {
     const print = vi.spyOn(window, 'print').mockImplementation(() => {});
+    let received = false;
     const api = stubApi({
       'GET /api/pos/customers': () => json([ALI]),
-      'GET /api/pos/customers/cu1': () => json(customerDetail()),
+      'GET /api/pos/customers/cu1': () => json(customerDetail(received ? { ...ALI_ADVANCE } : {})),
       'GET /api/pos/payment-methods': () => json([CASH, CARD]),
-      'POST /api/pos/customers/cu1/collections': () => json({ collection: collection(), receipt: COLLECTION_RECEIPT, customer: ALI_ADVANCE }, 201),
+      'POST /api/pos/customers/cu1/collections': () => (received = true) && json({ collection: collection(), receipt: COLLECTION_RECEIPT, customer: ALI_ADVANCE }, 201),
     });
     const user = userEvent.setup();
-    renderWithAuth(<CustomersPage />, { role: 'CASHIER', route: '/pos/customers' });
+    renderCustomers({ role: 'CASHIER', route: '/pos/customers' });
     await screen.findByRole('table', { name: 'Customers' });
     await user.click(within(screen.getByTestId('customer-cu1')).getByRole('button', { name: 'Ali Traders' }));
-    await user.click(await within(screen.getByRole('dialog', { name: 'Customer' })).findByRole('button', { name: 'Receive payment' }));
+    await user.click(await within(await screen.findByRole('region', { name: 'Customer' })).findByRole('button', { name: 'Receive payment' }));
     const dialog = screen.getByRole('dialog', { name: 'Receive payment · Ali Traders' });
     await within(dialog).findByRole('button', { name: 'Cash' });
     await user.type(within(dialog).getByLabelText(/^Amount\*?$/), '900');
@@ -160,7 +163,8 @@ describe('Customers (13.8)', () => {
     const headers = api.fetchMock.mock.calls.find(([input]) => String(input).includes('/collections'))![1]!.headers as Record<string, string>;
     expect(headers['Idempotency-Key']).toMatch(IDEMPOTENCY_KEY_PATTERN);
     await waitFor(() => expect(print).toHaveBeenCalledTimes(1));
-    expect(within(screen.getByTestId('customer-cu1')).getByTestId('advance')).toHaveTextContent('Outstanding 0 · Advance Rs 300');
+    // The page shows the new balance at once.
+    expect(screen.getByTestId('detail-advance')).toHaveTextContent('Rs 300');
   });
 
   it('a customer with credit off can pay at most the outstanding (no advance)', async () => {
@@ -171,10 +175,10 @@ describe('Customers (13.8)', () => {
       'GET /api/pos/payment-methods': () => json([CASH]),
     });
     const user = userEvent.setup();
-    renderWithAuth(<CustomersPage />, { role: 'CASHIER', route: '/pos/customers' });
+    renderCustomers({ role: 'CASHIER', route: '/pos/customers' });
     await screen.findByRole('table', { name: 'Customers' });
     await user.click(within(screen.getByTestId('customer-cu1')).getByRole('button', { name: 'Ali Traders' }));
-    await user.click(await within(screen.getByRole('dialog', { name: 'Customer' })).findByRole('button', { name: 'Receive payment' }));
+    await user.click(await within(await screen.findByRole('region', { name: 'Customer' })).findByRole('button', { name: 'Receive payment' }));
     const dialog = screen.getByRole('dialog', { name: 'Receive payment · Ali Traders' });
     await within(dialog).findByRole('button', { name: 'Cash' });
     await user.type(within(dialog).getByLabelText(/^Amount\*?$/), '900');

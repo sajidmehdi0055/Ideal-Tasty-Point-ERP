@@ -12,6 +12,8 @@ export const getFloor = () => apiClient.get<Floor>('/api/pos/floor');
 export function listBookings(range: DateRange, limit: number, cursor: string | null): Promise<PageResult<Booking>> {
   return getPage<Booking>(`${BASE}${queryString({ ...range, limit, cursor })}`);
 }
+/** CRM-1: every booking of one customer, the newest start first. */
+export const listCustomerBookings = (customer_id: string, cursor: string | null) => getPage<Booking>(`${BASE}${queryString({ customer_id, cursor })}`);
 export const getBookingSummary = (range: DateRange) => apiClient.get<BookingSummary>(`${BASE}/summary${queryString({ ...range })}`);
 export async function getFreeTables(slot: { date: string; time: string; stay_minutes: number; booking_id?: string | undefined }): Promise<FreeTable[]> {
   return (await apiClient.get<{ tables: FreeTable[] }>(`${BASE}/free-tables${queryString(slot)}`)).tables;

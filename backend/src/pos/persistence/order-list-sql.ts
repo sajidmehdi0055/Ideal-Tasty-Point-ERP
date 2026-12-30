@@ -1,6 +1,8 @@
 import { likePattern } from '../../inventory/domain/paging.js';
+import type { CustomerPeriod } from '../domain/customer-page.js';
 import type { CancellationsQuery, OrderFilters } from '../domain/order-schemas.js';
 import type { OrderCancellationRow, OrderListSummary, OrderType, PosOrderListRow } from '../domain/order-types.js';
+import { orderDays } from './customer-figures-sql.js';
 import { ORDER_GRAND, ORDER_ROW_FROM, ORDER_ROW_SELECT, toOrderRow, ts, type Db, type OrderRowDb } from './order-sql.js';
 import { readCancellationsById } from './pos5-sql.js';
 
@@ -20,7 +22,8 @@ export async function defaultDayId(db: Db, branchId: string): Promise<string | n
   })).rows[0]?.id ?? null;
 }
 
-type Filters = OrderFilters & { cursor?: [string, string] | undefined };
+/** `of_customer` only from the customer page (CRM-1): one customer, calendar days; the lists' own requests do not know it. */
+type Filters = OrderFilters & { cursor?: [string, string] | undefined; of_customer?: { id: string; days: CustomerPeriod } };
 
 /** Sort of a list: Done by done_at newest first, In kitchen / Ready by created_at oldest first (POS-2); no state: newest created first. */
 function sortOf(state: Filters['state']): { column: string; desc: boolean } {
@@ -59,6 +62,10 @@ function whereOf(filters: Filters, branchId: string, dayId: string | null) {
     const pattern = p(likePattern(filters.customer));
     inner.push(`(o.customer_name ILIKE ${pattern} OR o.customer_phone ILIKE ${pattern}${digits.length >= 3
       ? ` OR regexp_replace(o.customer_phone, '[^0-9]', '', 'g') LIKE ${p(`%${digits}%`)}` : ''})`);
+  }
+  if (filters.of_customer !== undefined) {
+    const { id, days } = filters.of_customer;
+    inner.push(`o.customer_id = ${p(id)}::uuid`, orderDays(p(days.from ?? null), p(days.to ?? null)));
   }
   if (filters.item_id !== undefined) {
     inner.push(`EXISTS (SELECT 1 FROM pos_order_line fl WHERE fl.order_id = o.id AND fl.menu_item_id = ${p(filters.item_id)}::uuid)`);

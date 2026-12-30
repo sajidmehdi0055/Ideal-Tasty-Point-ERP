@@ -596,6 +596,7 @@ describe('S-02 base_uom migration safety refinement (real authoritative CLI comm
         '202612310720_accounts_opening_balances',
         '202612310730_platform_sync_heartbeat',
         '202612310735_identity_store_keeper_item_create',
+        '202612310740_pos_customer_lists',
         '202612310750_accounts_counter_entries',
       ]);
 

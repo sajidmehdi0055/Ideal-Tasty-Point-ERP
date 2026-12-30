@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { boolParam } from '../../platform/validation/schemas.js';
 import { cursorParam, dateParam, limitParam, PAGE_DEFAULT_LIMIT, searchParam, timestampText } from '../../inventory/domain/paging.js';
+import { CUSTOMER_LISTS } from './customer-lists.js';
 import { approverSchema, createOrderSchema, freeText, requireDeliveryCustomer } from './order-schemas.js';
 import { idSchema, nameText, noRefused, normaliseMoney, refusedMessage } from './schemas.js';
 import { karachiToday } from '../../platform/text/karachi-date.js';
@@ -149,6 +150,12 @@ const dateOfBirth = dateParam.refine(value => value >= '1900-01-01', 'date_of_bi
 const ntnText = z.string().trim().transform(value => (value === '' ? null : value))
   .pipe(z.string().regex(/^[0-9A-Za-z-]{1,20}$/, 'ntn: 1 … 20 letters, digits or "-"').nullable()).nullable().optional();
 
+/**
+ * CRM-2 (crm-2-customer-lists-contract.md R-1, R-2): only in the Customers form. Not in `profileFields`: the Counter shares
+ * those and does not take these before CRM-6.
+ */
+const crmTexts = { allergy: optionalNote(1, 100, 'Allergy'), preference: optionalNote(1, 200, 'Preference') };
+
 /** The profile fields (no default here, so a PATCH leaves an absent field unchanged). */
 const profileFields = {
   customer_type: z.enum(CUSTOMER_TYPES).optional(),
@@ -188,6 +195,7 @@ export const customerCreateSchema = z.object({
   credit_allowed: z.boolean(),
   credit_limit: moneyZeroCapped('Credit limit'),
   ...profileFields,
+  ...crmTexts,
 }).strict().superRefine(blacklistReasonRule);
 export type CustomerCreateInput = z.infer<typeof customerCreateSchema>;
 
@@ -198,6 +206,7 @@ export const customerPatchSchema = z.object({
   credit_limit: moneyZeroCapped('Credit limit').optional(),
   active: z.boolean().optional(),
   ...profileFields,
+  ...crmTexts,
 }).strict().refine(value => Object.values(value).some(field => field !== undefined), 'At least one editable field is required')
   .superRefine(blacklistReasonRule);
 export type CustomerPatchInput = z.infer<typeof customerPatchSchema>;
@@ -272,7 +281,9 @@ const customerFilters = {
   group: labelFilter.optional(),
   level: labelFilter.optional(),
   who: z.enum(['NOT_SEEN_30', 'NEW_THIS_MONTH']).optional(),
-  sort: z.enum(['name', 'spend', 'orders']).default('name'),
+  /** CRM-2 (crm-2-customer-lists-contract.md 4): one automatic list; `list_spend` sorts the top buyers by their list's spend. */
+  list: z.enum(CUSTOMER_LISTS).optional(),
+  sort: z.enum(['name', 'spend', 'orders', 'last_order', 'list_spend']).default('name'),
   figures: boolParam.optional(),
 };
 /** By name: lower(name), id. By spend or orders the cursor names its sort: a cursor of another sort is refused. */
@@ -280,19 +291,25 @@ const customersCursor = z.union([
   z.tuple([z.string().max(400), z.uuid()]),
   z.tuple([z.literal('spend'), z.string().regex(/^-?[0-9]{1,20}(\.[0-9]{1,2})?$/), z.uuid()]),
   z.tuple([z.literal('orders'), z.string().regex(/^[0-9]{1,18}$/), z.uuid()]),
+  z.tuple([z.literal('last_order'), z.string().regex(/^[0-9]{1,12}(\.[0-9]{1,6})?$/), z.uuid()]),
+  z.tuple([z.literal('list_spend'), z.string().regex(/^[0-9]{1,20}(\.[0-9]{1,2})?$/), z.uuid()]),
 ]);
+/** `list_spend` is the order of the top buyers only. */
+function listSpendRule(value: { sort: string; list?: string | undefined }, ctx: z.RefinementCtx) {
+  if (value.sort === 'list_spend' && value.list !== 'TOP') ctx.addIssue({ code: 'custom', path: ['sort'], message: 'list_spend goes only with list=TOP' });
+}
 export const customersQuerySchema = z.object({
   ...customerFilters,
   limit: limitParam.default(PAGE_DEFAULT_LIMIT),
   cursor: cursorParam(customersCursor).optional(),
-}).strict().superRefine((value, ctx) => {
+}).strict().superRefine(listSpendRule).superRefine((value, ctx) => {
   if (value.cursor && (value.cursor.length === 2 ? 'name' : value.cursor[0]) !== value.sort) {
     ctx.addIssue({ code: 'custom', path: ['cursor'], message: 'cursor is of another sort; start again from the first page' });
   }
 });
 export type CustomersQuery = z.infer<typeof customersQuerySchema>;
 /** The CSV: the filters and sort of the list, every row (`figures` is accepted and always on). */
-export const customersExportSchema = z.object(customerFilters).strict();
+export const customersExportSchema = z.object(customerFilters).strict().superRefine(listSpendRule);
 export type CustomersFilter = z.infer<typeof customersExportSchema>;
 
 export const ledgerQuerySchema = z.object({

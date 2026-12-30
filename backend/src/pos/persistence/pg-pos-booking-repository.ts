@@ -154,11 +154,14 @@ export class PgPosBookingRepository implements PosBookingRepository {
   }
 
   async list(query: BookingListQuery, auth: AuthContext): Promise<Page<BookingRow>> {
+    const ofCustomer = query.customer_id !== undefined;
+    const [after, order] = ofCustomer ? ['<', 'DESC'] : ['>', 'ASC'];
     const { rows } = await readerFor(this.pool).query<BookingRow & { sort_text: string }>(
       `${BOOKING_WITH} SELECT * FROM (SELECT ${BOOKING_COLUMNS}, b.starts_at::text AS sort_text, b.starts_at AS sort_at FROM pos_booking b
-         WHERE b.branch_id = $1 AND ${PERIOD} AND ($6::timestamptz IS NULL OR (b.starts_at, b.id) > ($6::timestamptz, $7::uuid))) x
-       WHERE $5::text[] IS NULL OR x.state = ANY($5::text[]) ORDER BY x.sort_at, x.id LIMIT $8`,
-      [auth.branchId, null, query.from, query.to, query.state ?? null, query.cursor?.[0] ?? null, query.cursor?.[1] ?? null, query.limit + 1]);
+         WHERE b.branch_id = $1 AND ${ofCustomer ? 'b.customer_id = $3::uuid AND $4::text IS NULL' : PERIOD}
+           AND ($6::timestamptz IS NULL OR (b.starts_at, b.id) ${after} ($6::timestamptz, $7::uuid))) x
+       WHERE $5::text[] IS NULL OR x.state = ANY($5::text[]) ORDER BY x.sort_at ${order}, x.id ${order} LIMIT $8`,
+      [auth.branchId, null, query.customer_id ?? query.from, query.to ?? null, query.state ?? null, query.cursor?.[0] ?? null, query.cursor?.[1] ?? null, query.limit + 1]);
     return toPage(rows, query.limit, row => [row.sort_text, row.id], row => {
       const { sort_text: _text, sort_at: _at, ...booking } = row as typeof row & { sort_at: Date };
       void _text; void _at;

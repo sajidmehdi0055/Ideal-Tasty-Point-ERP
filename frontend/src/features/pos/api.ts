@@ -79,10 +79,15 @@ import type {
   CustomerDetail,
   CustomerGroupRow,
   CustomerHistory,
+  CustomerOrderRow,
+  CustomerPageSummary,
   CustomerInput,
   CustomerLabels,
   CustomerLevelInput,
   CustomerLevelRow,
+  CustomerListCode,
+  CustomerListLimits,
+  CustomerListsOverview,
   CustomerPatch,
   CustomerRow,
   LedgerEntry,
@@ -593,7 +598,7 @@ export async function listShifts(query: ShiftListQuery): Promise<PageResult<Shif
 
 // --- Customers (6.8) -------------------------------------------------------
 export type CustomerWho = 'NOT_SEEN_30' | 'NEW_THIS_MONTH';
-export type CustomerSort = 'name' | 'spend' | 'orders';
+export type CustomerSort = 'name' | 'spend' | 'orders' | 'last_order' | 'list_spend';
 export interface CustomerListQuery {
   search?: string | undefined;
   credit_allowed?: boolean | undefined;
@@ -605,6 +610,8 @@ export interface CustomerListQuery {
   group?: string | undefined;
   level?: string | undefined;
   who?: CustomerWho | undefined;
+  /** CRM-2: one automatic list; `list_spend` only with TOP and `customer.credit.manage`. */
+  list?: CustomerListCode | undefined;
   sort?: CustomerSort | undefined;
   limit?: number | undefined;
   cursor?: string | null | undefined;
@@ -629,6 +636,16 @@ export function updateCustomer(customerId: string, body: CustomerPatch): Promise
 // --- Mahir 9.4: groups and levels (mahir-9.4-groups-levels-contract.md 6) ---------------------------------
 export function downloadCustomersCsv(query: Omit<CustomerListQuery, 'figures' | 'limit' | 'cursor'>) {
   return downloadCsv(`/api/pos/customers.csv${queryString({ ...query })}`, 'customers.csv');
+}
+// CRM-2: the automatic lists and their limits.
+export function getCustomerLists(): Promise<CustomerListsOverview> {
+  return apiClient.get<CustomerListsOverview>('/api/pos/customer-lists');
+}
+export function getCustomerListLimits(): Promise<CustomerListLimits> {
+  return apiClient.get<CustomerListLimits>('/api/pos/customer-list-settings');
+}
+export function updateCustomerListLimits(body: Partial<CustomerListLimits>): Promise<CustomerListLimits> {
+  return apiClient.patch<CustomerListLimits>('/api/pos/customer-list-settings', body);
 }
 export function getCustomerLabels(): Promise<CustomerLabels> {
   return apiClient.get<CustomerLabels>('/api/pos/customer-labels');
@@ -673,6 +690,14 @@ export function updateCustomerAddress(customerId: string, addressId: string, bod
 }
 export function getCustomerHistory(customerId: string): Promise<CustomerHistory> {
   return apiClient.get<CustomerHistory>(`/api/pos/customers/${id(customerId)}/history`);
+}
+/** CRM-1: one customer's page; `period` = calendar days, empty for all. */
+export interface CustomerPeriod { from?: string; to?: string }
+export function getCustomerPageSummary(customerId: string, period: CustomerPeriod): Promise<CustomerPageSummary> {
+  return apiClient.get<CustomerPageSummary>(`/api/pos/customers/${id(customerId)}/summary${queryString({ ...period })}`);
+}
+export function listCustomerOrders(customerId: string, period: CustomerPeriod, cursor: string | null): Promise<PageResult<CustomerOrderRow>> {
+  return getPage<CustomerOrderRow>(`/api/pos/customers/${id(customerId)}/orders${queryString({ ...period, cursor })}`);
 }
 export function addOpeningBalance(customerId: string, body: { amount: string; note: string }): Promise<CustomerRow> {
   return apiClient.post<CustomerRow>(`/api/pos/customers/${id(customerId)}/opening-balance`, body);

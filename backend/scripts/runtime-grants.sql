@@ -806,3 +806,10 @@ GRANT EXECUTE ON FUNCTION acc_link_fits(uuid, boolean), acc_books_start(text), a
 
 -- Two servers, stage 3 (migration 202612310730_platform_sync_heartbeat, ADR-0028): one row, overwritten. No DELETE or TRUNCATE.
 GRANT SELECT, INSERT, UPDATE ON sync_heartbeat TO :"runtime_role";
+
+-- CRM-2 (migration 202612310740_pos_customer_lists, docs/engineering/crm-2-customer-lists-contract.md 3). Allergy and
+-- preference of a customer; the limits of the customer lists on the per-branch POS setting row (a new row takes the start
+-- values of the columns, so no INSERT; SELECT on both tables is granted above).
+GRANT INSERT (allergy, preference), UPDATE (allergy, preference) ON pos_customer TO :"runtime_role";
+GRANT UPDATE (crm_new_days, crm_regular_days, crm_regular_orders, crm_not_seen_days, crm_lost_days, crm_top_days, crm_top_count,
+  crm_complaint_days) ON pos_setting TO :"runtime_role";

@@ -12,6 +12,8 @@ import type {
   CustomerLabels, CustomerLevelRow, CustomerListRow, CustomerRow, ExpenseHead, ExpenseRow,
   ExpenseTotals, LedgerEntry, PaymentMethod, Receipt, ShiftDetail, ShiftSummary,
 } from '../domain/pay-types.js';
+import type { CustomerListLimits, CustomerListLimitsPatch, CustomerListsOverview } from '../domain/customer-lists.js';
+import type { CustomerOrderRow, CustomerOrdersQuery, CustomerPageRights, CustomerPageSummary, CustomerPeriod } from '../domain/customer-page.js';
 import type { CustomerGroupInput, LevelCreateInput, LevelPatchInput, LevelsQuery } from '../domain/customer-label-schemas.js';
 import type { Approver } from './approver-port.js';
 import type { ApprovalRequest, ApprovalRequestRef } from '../domain/approval-types.js';
@@ -61,6 +63,13 @@ export interface PosPaymentRepository {
   /* Mahir parity 9.4 (mahir-9.4-groups-levels-contract.md 6): the customer file, the labels, a customer's group, the levels. */
   exportCustomers(query: CustomersFilter, auth: AuthContext): Promise<CustomerExportRow[]>;
   customerLabels(auth: AuthContext): Promise<CustomerLabels>;
+  /* CRM-2 (crm-2-customer-lists-contract.md 4): the automatic lists and their limits. */
+  customerLists(auth: AuthContext, withComplaints: boolean): Promise<CustomerListsOverview>;
+  customerListLimits(auth: AuthContext): Promise<CustomerListLimits>;
+  patchCustomerListLimits(patch: CustomerListLimitsPatch, auth: AuthContext): Promise<CustomerListLimits>;
+  /* CRM-1 (crm-1-customer-page-contract.md 3): one customer's page. */
+  customerPageSummary(id: string, period: CustomerPeriod, rights: CustomerPageRights, auth: AuthContext): Promise<CustomerPageSummary>;
+  customerOrders(id: string, query: CustomerOrdersQuery, auth: AuthContext): Promise<Page<CustomerOrderRow>>;
   setCustomerGroup(input: CustomerGroupInput, auth: AuthContext): Promise<{ changed: number }>;
   listLevels(query: LevelsQuery, auth: AuthContext): Promise<Page<CustomerLevelRow>>;
   createLevel(input: LevelCreateInput, auth: AuthContext): Promise<CustomerLevelRow>;
