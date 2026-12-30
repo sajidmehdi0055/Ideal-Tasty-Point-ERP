@@ -152,6 +152,14 @@ describe('AC-4: D-1, the Sale report\'s Discount', () => {
       expect([r.givers, r.approvers, r.sale_items]).toEqual([all.givers, all.approvers, all.sale_items]);
       if (free) expect(r.total.amount).toBe(r.free.amount);
     }
+    // Only a total that is the Sale report's is called so: in the answer and in the CSV of both views.
+    const equalNote = 'Total Sale report ke';
+    for (const [more, same] of [['', true], ['&order_type=DELIVERY', true], ['&free=yes', false], [`&by=${user('Manager')}`, false], ['&approved_by=self', false]] as const) {
+      for (const view of ['summary', 'orders']) {
+        const at = url(view, DATES[0]!, DATES[2]!, more);
+        expect([at, (await get(at)).is_sale_total, (await h.ok('Manager', 'GET', at.replace('?', '.csv?'))).body.includes(equalNote)]).toEqual([at, same, same]);
+      }
+    }
     const amount = async (more: string) => (await summary(DATES[0]!, DATES[2]!, more)).total.amount;
     expect(await amount('&free=yes')).toBe('2000.00');
     expect(await amount(`&approved_by=${user('Owner')}`)).toBe('850.00');

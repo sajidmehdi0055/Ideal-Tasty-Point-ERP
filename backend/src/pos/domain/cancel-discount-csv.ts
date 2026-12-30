@@ -1,6 +1,6 @@
 import { num, text, type Cell } from '../../platform/text/csv.js';
 import {
-  CANCEL_NOTE, DISCOUNT_NOTE, DRAFT_NOTE, ORDERS_NOTE, SELF, type CancellationsReport, type CancelItems, type CancelSummary, type DeletedDrafts, type DiscountOrders,
+  CANCEL_NOTE, DISCOUNT_NOTE, DRAFT_NOTE, ORDERS_NOTE, SALE_TOTAL_NOTE, SELF, type CancellationsReport, type CancelItems, type CancelSummary, type DeletedDrafts, type DiscountOrders,
   type DiscountsReport, type DiscountsSummary, type GroupRow, type Totals,
 } from './cancel-discount.js';
 import { file } from './item-sales-csv.js';
@@ -58,12 +58,14 @@ export function cancellationsCsv(report: CancellationsReport): string {
   return report.view === 'summary' ? cancelSummaryCsv(report) : report.view === 'items' ? cancelItemsCsv(report) : draftsCsv(report);
 }
 
+const discountNote = (report: DiscountsReport) => (report.is_sale_total ? `${SALE_TOTAL_NOTE} ${DISCOUNT_NOTE}` : DISCOUNT_NOTE);
+
 function discountSummaryCsv(report: DiscountsSummary): string {
   return file(['line', 'name', 'orders', 'discounts', 'amount', 'percent', 'per_order'], [
     ...groups([['GIVEN_BY', report.by_giver], ['APPROVED_BY', report.by_approver], ['REASON', report.by_reason], ['ORDER_TYPE', report.by_type], ['DAY', report.by_day]], report.total),
     [text('SALE_BEFORE_DISCOUNT'), blank, blank, blank, num(report.sale_items), num(report.sale_share), blank],
     [text('FREE_ORDERS'), blank, num(report.free.orders), blank, num(report.free.amount), blank, blank],
-  ], [DISCOUNT_NOTE, ORDERS_NOTE]);
+  ], [discountNote(report), ORDERS_NOTE]);
 }
 
 function discountOrdersCsv(report: DiscountOrders): string {
@@ -72,7 +74,7 @@ function discountOrdersCsv(report: DiscountOrders): string {
     ...report.rows.map(x => [text('DISCOUNT'), text(x.given_at), num(x.order_number), num(x.token_no), text(x.order_type), text(x.item === null ? 'ORDER' : 'ITEM'), text(x.item), text(x.size),
       num(x.base), text(x.kind), num(x.value), num(x.amount), yesNo(x.free), text(x.by), approver(x.approved_by), text(x.reason)]),
     [text('TOTAL'), ...blanks(10), num(report.total.amount), ...blanks(4)],
-  ], [DISCOUNT_NOTE]);
+  ], [discountNote(report)]);
 }
 
 export function discountsCsv(report: DiscountsReport): string {

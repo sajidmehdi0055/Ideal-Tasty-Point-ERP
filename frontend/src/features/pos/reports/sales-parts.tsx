@@ -330,7 +330,7 @@ export function ReportHeader({ title, about, disabled, download, printLabel = 'P
       {printing ? (
         <A4Print onDone={donePrinting}>
           <h1 style={{ fontSize: '18px', fontWeight: 800 }}>{title}</h1>
-          <p style={{ fontSize: '11px', marginBottom: '8px' }}>{print.about}</p>
+          <p style={{ fontSize: '11px', marginBottom: '8px', overflowWrap: 'anywhere' }}>{print.about}</p>
           <div className="flex flex-col gap-3">{print.body}</div>
         </A4Print>
       ) : null}
@@ -344,7 +344,7 @@ export function Kpi({ label, value, tone, children }: { label: string; value: st
   return (
     <div className={CARD} data-testid={`kpi-${label}`}>
       <div className="font-semibold text-ink-secondary">{label}</div>
-      <div className={`text-[26px] leading-snug font-extrabold print:text-[14px] ${tone === 'bad' ? 'text-danger-700' : 'text-ink'}`}>{value}</div>
+      <div className={`text-[26px] leading-snug font-extrabold [overflow-wrap:anywhere] print:text-[14px] ${tone === 'bad' ? 'text-danger-700' : 'text-ink'}`}>{value}</div>
       {children}
     </div>
   );

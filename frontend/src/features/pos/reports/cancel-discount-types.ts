@@ -122,6 +122,8 @@ interface DiscountsHead extends Head {
   order_type: OrderType | null;
   givers: Person[];
   approvers: Person[];
+  /** The total is the Sale report's Discount: no person and no "muft" is chosen. */
+  is_sale_total: boolean;
 }
 export interface DiscountsSummary extends DiscountsHead {
   view: 'summary';

@@ -5,7 +5,7 @@ import { useCurrentUser } from '../../../lib/auth';
 import { can } from '../../../lib/auth-types';
 import { useMediaQuery } from '../../../lib/use-media-query';
 import { ORDER_TYPE_LABELS, type OrderType } from '../order-types';
-import { GroupCard, GroupGrid, KHUD, Mark, MarkedLine, Moment, ordersText, PeopleChoice, sized, Strong, tokenColumn, Under, usePeople, type Layout } from './cancel-discount-parts';
+import { FreeText, GroupCard, GroupGrid, KHUD, Mark, MarkedLine, Moment, ordersText, PeopleChoice, sized, Strong, tokenColumn, Under, usePeople, type Layout } from './cancel-discount-parts';
 import type { CancellationsFilters, CancellationsReport, CancelItems, CancelledItem, CancelSummary, CancelView, DeletedDraft, DeletedDrafts } from './cancel-discount-types';
 import { percent } from './item-sales-parts';
 import { Pager, useOrderOpener, usePages } from './list-parts';
@@ -254,16 +254,16 @@ function ItemsView({ report, layout, onOpen }: BodyProps & { report: CancelItems
               label: 'Item',
               render: row => (
                 <>
-                  {sized(row.item, row.size)} {row.late ? <Mark tone="warning">din band ke baad</Mark> : null} {row.refunded ? <Mark>paisa wapas</Mark> : null}
+                  <FreeText>{sized(row.item, row.size)}</FreeText> {row.late ? <Mark tone="warning">din band ke baad</Mark> : null} {row.refunded ? <Mark>paisa wapas</Mark> : null}
                 </>
               ),
             },
             { label: 'Tadaad', numeric: true, render: row => count(row.quantity) },
             ...(phone ? [] : [rs]),
             { label: 'Khana', render: row => (row.made ? <Mark tone="danger">Ban chuka</Mark> : <Mark>Nahi bana</Mark>) },
-            { label: 'Kis ne', render: row => row.by },
-            { label: 'Kis ne ijazat di', render: row => row.approved_by ?? KHUD },
-            { label: 'Wajah', render: row => row.reason },
+            { label: 'Kis ne', render: row => <FreeText>{row.by}</FreeText> },
+            { label: 'Kis ne ijazat di', render: row => <FreeText>{row.approved_by ?? KHUD}</FreeText> },
+            { label: 'Wajah', render: row => <FreeText>{row.reason}</FreeText> },
             { label: 'Kitni der baad', numeric: true, render: row => <span className="whitespace-nowrap">{count(row.minutes)} min</span> },
           ]}
         />
@@ -305,16 +305,16 @@ function DraftsView({ report, layout }: BodyProps & { report: DeletedDrafts }) {
           columns={[
             { label: 'Kab delete hua', render: row => <Moment at={row.deleted_at} /> },
             ...(phone ? [rs] : []),
-            { label: 'Counter', render: row => row.counter },
-            { label: 'Order type', render: row => (row.table === null ? ORDER_TYPE_LABELS[row.order_type] : `${ORDER_TYPE_LABELS[row.order_type]} · ${row.table}`) },
-            { label: 'Kya tha', render: row => row.items.map(item => `${count(item.quantity)} × ${sized(item.name, item.size)}`).join(', ') },
+            { label: 'Counter', render: row => <FreeText>{row.counter}</FreeText> },
+            { label: 'Order type', render: row => <FreeText>{row.table === null ? ORDER_TYPE_LABELS[row.order_type] : `${ORDER_TYPE_LABELS[row.order_type]} · ${row.table}`}</FreeText> },
+            { label: 'Kya tha', render: row => <FreeText>{row.items.map(item => `${count(item.quantity)} × ${sized(item.name, item.size)}`).join(', ')}</FreeText> },
             ...(phone ? [] : [rs]),
-            { label: 'Kis ne rakha', render: row => row.held_by },
+            { label: 'Kis ne rakha', render: row => <FreeText>{row.held_by}</FreeText> },
             {
               label: 'Kis ne delete kiya',
               render: row => (
                 <>
-                  {row.deleted_by} {row.other_person ? <Mark tone="warning">doosra banda</Mark> : null}
+                  <FreeText>{row.deleted_by}</FreeText> {row.other_person ? <Mark tone="warning">doosra banda</Mark> : null}
                 </>
               ),
             },

@@ -166,8 +166,9 @@ export async function readDiscountsAsAt(db: Db, orderId: string, dayId: string):
 
 /**
  * Mahir 8.6 (D-1): what each discount of one order of a larger statement counts as at the close of the day `day`, for a
- * LATERAL join: `order` and `day` are columns of that statement, under an alias this text does not use itself (d, l, o, t, x, c, cl). `base` = what it is counted on: the line's items, or
- * the order's items less the cancellations and the line discounts.
+ * LATERAL join: `order` and `day` are columns of that statement, under an alias this text does not use itself (d, l, o, t,
+ * x, c, cl). `base` = what it is counted on: the line's items, or the order's items less the cancellations and the line
+ * discounts.
  */
 export const countedDiscountsSql = (order: string, day: string) => `${discountBase(DISCOUNTS_AS_AT, order).replace('$2', () => day)}
 SELECT d.id, d.line_id, d.discount_kind AS kind, d.value, d.reason, d.requested_by, d.approved_by, d.created_at, l.item_name, l.size_name,

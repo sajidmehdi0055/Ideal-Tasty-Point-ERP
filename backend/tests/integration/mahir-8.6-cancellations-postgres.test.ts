@@ -223,6 +223,30 @@ describe('AC-3: deleted drafts', () => {
   });
 });
 
+describe('AC-3: a held order at the limits of what the Counter may hold', () => {
+  it('two of the largest carts, held and deleted: list, cards and CSV answer with the exact amount', async () => {
+    const before = await drafts(DATES[2]!);
+    // 50 lines of 99 and 150 deal parts of 999, each at the highest price with nine add-ons at the highest price: 200 lines, near the 256 KB a cart may have.
+    const top = '99999999999.99';
+    const addons = Array.from({ length: 9 }, () => ({ addon_id: m.cheese, name: 'Cheese', unit_price: top }));
+    const lines = [...Array.from({ length: 49 }, () => draftLine('Mango', 99, top, { addons })), { ...draftLine('Deal', 99, top, { addons }), line_kind: 'DEAL', menu_item_size_id: null },
+      ...Array.from({ length: 150 }, () => draftLine('Part', 999, top, { addons, line_kind: 'DEAL_PART', deal_part_id: m.deal.pizzaPart }))];
+    for (let n = 0; n < 2; n += 1) await endDraft('Cashier', await hold('Cashier', lines), 'discard');
+    // (50 x 99 + 150 x 999) x 10 x 99 999 999 999.99.
+    const paisa = (50n * 99n + 150n * 999n) * 10n * 9_999_999_999_999n;
+    const rupees = (value: bigint) => `${value / 100n}.${String(value % 100n).padStart(2, '0')}`;
+    const r = await drafts(DATES[2]!);
+    expect(r.rows.slice(0, 2).map((x: Json) => x.amount)).toEqual([rupees(paisa), rupees(paisa)]);
+    expect(r.total).toEqual({ drafts: before.total.drafts + 2, amount: addMoney([before.total.amount, rupees(2n * paisa)]) });
+    expect((await drafts(DATES[0]!, DATES[2]!)).total).toEqual(r.total);
+    const file = await csv('drafts', DATES[2]!);
+    expect(file.split(rupees(paisa))).toHaveLength(3);
+    expect(file).toContain(`TOTAL,,,,,,${r.total.amount},,,,`);
+    await asOwner(`DELETE FROM pos_order_draft WHERE status = 'DISCARDED' AND octet_length(snapshot::text) > $1`, [20_000]);
+    expect((await drafts(DATES[2]!)).total).toEqual(before.total);
+  });
+});
+
 describe('AC-5: privacy, permission, branch', () => {
   it('P-1: no customer name, phone, address or remark anywhere', async () => {
     const texts = [JSON.stringify([await summary(DATES[0]!, DATES[2]!), await items(DATES[0]!, DATES[2]!), await drafts(DATES[0]!, DATES[2]!)])];

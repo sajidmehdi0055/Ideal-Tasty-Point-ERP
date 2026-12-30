@@ -55,7 +55,7 @@ const drafts = (change: Partial<DeletedDrafts> = {}): DeletedDrafts => ({
   ], ...change,
 });
 const discountSummary = (change: Partial<DiscountsSummary> = {}): DiscountsSummary => ({
-  view: 'summary', ...head, order_type: null, givers: PEOPLE, approvers: [PEOPLE[1]!], total: totals(7, 7, '2520.00'), sale_items: '712400.00', sale_share: '0.35', free: { orders: 2, amount: '1470.00' },
+  view: 'summary', ...head, order_type: null, is_sale_total: true, givers: PEOPLE, approvers: [PEOPLE[1]!], total: totals(7, 7, '2520.00'), sale_items: '712400.00', sale_share: '0.35', free: { orders: 2, amount: '1470.00' },
   by_giver: [row('u1', 'Cashier A', 7, 7, '2520.00')], by_approver: [row('u2', 'Manager', 4, 4, '2190.00', '86.9', '547.50'), row('self', null, 3, 3, '330.00', '13.1', '110.00')],
   by_reason: [row('staff', 'Staff ka khana', 7, 7, '2520.00')], by_type: [row('DINE_IN', null, 7, 7, '2520.00')], by_day: [row('2026-12-20', null, 7, 7, '2520.00')], ...change,
 });
@@ -64,12 +64,15 @@ const given = (index: number, change: Partial<DiscountRow> = {}): DiscountRow =>
   amount: '180.00', free: false, by: 'Cashier A', approved_by: 'Manager', reason: 'Purana customer', ...change,
 });
 const discountOrders = (change: Partial<DiscountOrders> = {}): DiscountOrders => ({
-  view: 'orders', ...head, order_type: null, givers: PEOPLE, approvers: [PEOPLE[1]!], next_cursor: null, total: { discounts: 3, orders: 2, amount: '1110.00' },
+  view: 'orders', ...head, order_type: null, is_sale_total: true, givers: PEOPLE, approvers: [PEOPLE[1]!], next_cursor: null, total: { discounts: 3, orders: 2, amount: '1110.00' },
   rows: [given(0), given(1, { base: '850.00', value: '100.00', amount: '850.00', free: true }), given(2, { item: 'Zinger Burger', size: 'Large', base: '480.00', kind: 'AMOUNT', value: '80.00', amount: '80.00', by: 'Manager', approved_by: null })], ...change,
 });
 
 const cancelAnswer = (params: URLSearchParams): CancellationsReport => (params.get('view') === 'items' ? cancelItems() : params.get('view') === 'drafts' ? drafts() : cancelSummary());
-const discountAnswer = (params: URLSearchParams): DiscountsReport => (params.get('view') === 'orders' ? discountOrders() : discountSummary());
+const discountAnswer = (params: URLSearchParams): DiscountsReport => {
+  const is_sale_total = !['free', 'by', 'approved_by'].some(name => params.has(name));
+  return params.get('view') === 'orders' ? discountOrders({ is_sale_total }) : discountSummary({ is_sale_total });
+};
 const routes = (cancel = cancelAnswer, discount = discountAnswer) => ({
   'GET /api/pos/days': () => json([{ ...DAY, business_date: '2026-12-20' }]),
   [`GET ${CANCEL}`]: (call: { url: URL }) => json(cancel(call.url.searchParams)),
@@ -234,6 +237,11 @@ describe('Discounts', () => {
     await screen.findByTestId('discount-note');
     await userEvent.selectOptions(field('Order type'), 'Dine-in');
     expect(await screen.findByTestId('discount-note')).toHaveTextContent('Sale report');
+    // The print says it too with only an order type chosen.
+    await userEvent.click(screen.getByRole('button', { name: /Print/ }));
+    await waitFor(() => expect(printed).toHaveLength(1));
+    expect(printed[0]).toContain('Order type: Dine-in');
+    expect(printed[0]).toContain('Total Sale report ke "Discount" ke barabar hai.');
     await userEvent.selectOptions(field('Kya'), 'Sirf muft orders (100%)');
     await userEvent.selectOptions(field('Kis ne diya'), 'Cashier A');
     await userEvent.selectOptions(field('Kis ne ijazat di'), 'Khud');
@@ -266,6 +274,26 @@ describe('Discounts', () => {
     discountPage(WEEK);
     expect(await screen.findByText('Discounts ki report nahi ban saki')).toBeInTheDocument();
   });
+});
+
+it('a reason or name with a word longer than a column breaks anywhere, in the tables and the lists; ordinary ones keep their words whole', async () => {
+  const long = 'x'.repeat(200);
+  const breaks = (text: string) => screen.getAllByText(text).filter(node => node.tagName !== 'OPTION').map(node => node.className.includes('[overflow-wrap:anywhere]'));
+  stubApi(routes(params => (params.get('view') === 'items' ? cancelItems({ rows: [item(0, { reason: long, by: `${long}y`, item: `${long}z`, size: null })] }) : cancelSummary({ by_reason: [row('x', long, 8, 15, '7100.00')] })), params =>
+    (params.get('view') === 'orders' ? discountOrders({ rows: [given(0, { reason: long })] }) : discountSummary({ by_giver: [row('u1', long, 7, 7, '2520.00')] }))));
+  for (const page of [cancelPage, discountPage]) for (const view of ['summary', page === cancelPage ? 'items' : 'orders']) {
+    const shown = page(`view=${view}&${WEEK}`);
+    await screen.findAllByRole('table');
+    expect([view, breaks(long)]).toEqual([view, [true]]);
+    if (view === 'items') expect([breaks(`${long}y`), breaks(`${long}z`), breaks('Manager')]).toEqual([[true], [true], [false]]);
+    shown.unmount();
+  }
+});
+
+it('the amount of the largest held orders is written exactly', async () => {
+  stubApi(routes(() => drafts({ total: { drafts: 2, amount: '3405599999999659440.00' } })));
+  cancelPage(`view=drafts&${WEEK}`);
+  expect(await screen.findByTestId('kpi-Delete hue drafts')).toHaveTextContent('Rs 3,405,599,999,999,659,440 ka saman tha');
 });
 
 it('both pages are under "Sale reports" at the top of the page', () => {

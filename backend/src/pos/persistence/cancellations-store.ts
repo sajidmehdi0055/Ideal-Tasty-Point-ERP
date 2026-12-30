@@ -56,10 +56,11 @@ interface CancelledRow extends Counted {
 
 const WRITTEN_SQL = `WITH ${T_DAYS} SELECT count(*) AS orders FROM t JOIN pos_order o ON o.business_day_id = t.id WHERE $3::text IS NULL OR o.order_type = $3`;
 
-/** C-6: what was held, its price as stored in the cart: (price + add-ons) x quantity of every line, a deal's parts with their extra amount. */
+/** C-6: what was held, its price as stored in the cart: (price + add-ons) x quantity of every line, a deal's parts with their extra amount.
+ * A held cart's prices are the caller's own (up to 11 digits each), so its amount has no numeric(14,2) limit. */
 const DRAFTS_SQL = `WITH ${DAY_WINDOWS}
 SELECT dr.id, ${ts('dr.ended_at')} AS deleted_at, k.name AS counter, dr.snapshot ->> 'order_type' AS order_type, tb.name AS table, cart.items,
-       cart.amount::numeric(14,2)::text AS amount, cu.display_name AS held_by, dr.ended_by AS by_id, eu.display_name AS deleted_by, dr.ended_by <> dr.created_by AS other_person,
+       round(cart.amount, 2)::text AS amount, cu.display_name AS held_by, dr.ended_by AS by_id, eu.display_name AS deleted_by, dr.ended_by <> dr.created_by AS other_person,
        floor(EXTRACT(EPOCH FROM dr.ended_at - dr.created_at) / 60)::int AS minutes
 FROM w JOIN pos_order_draft dr ON dr.branch_id = $1 AND dr.status = 'DISCARDED' AND dr.ended_at > w.after AND dr.ended_at <= w.at
 JOIN pos_counter k ON k.id = dr.pos_counter_id JOIN app_user cu ON cu.id = dr.created_by JOIN app_user eu ON eu.id = dr.ended_by

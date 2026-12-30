@@ -88,7 +88,7 @@ describe('the files', () => {
     };
     expect(lines(cancellationsCsv(drafts)).slice(1, 3)).toEqual([`DRAFT,${moment},Counter 1,DINE_IN,Table 6,"2 × Zinger, 1 × Fries · Large",1160.00,A,B,yes,14`, 'TOTAL,,,,,,1160.00,,,,']);
     const discounts: DiscountOrders = {
-      view: 'orders', ...head, order_type: null, givers: [], approvers: [], next_cursor: null, total: { discounts: 1, orders: 1, amount: '850.00' },
+      view: 'orders', ...head, order_type: null, is_sale_total: true, givers: [], approvers: [], next_cursor: null, total: { discounts: 1, orders: 1, amount: '850.00' },
       rows: [{ id: id(1), order_id: id(2), order_number: 8, token_no: 118, order_type: 'DINE_IN', given_at: moment, item: null, size: null, base: '850.00', kind: 'PERCENT', value: '100.00', amount: '850.00', free: true, by: 'B',
         approved_by: 'Owner', reason: 'Staff' }],
     };

@@ -5,7 +5,7 @@ import { useCurrentUser } from '../../../lib/auth';
 import { can } from '../../../lib/auth-types';
 import { useMediaQuery } from '../../../lib/use-media-query';
 import { ORDER_TYPE_LABELS, type OrderType } from '../order-types';
-import { GroupCard, GroupGrid, KHUD, Mark, MarkedLine, Moment, ordersText, PeopleChoice, sized, Strong, tokenColumn, Under, usePeople, type Layout } from './cancel-discount-parts';
+import { FreeText, GroupCard, GroupGrid, KHUD, Mark, MarkedLine, Moment, ordersText, PeopleChoice, sized, Strong, tokenColumn, Under, usePeople, type Layout } from './cancel-discount-parts';
 import { SELF, type DiscountOrders, type DiscountRow, type DiscountsFilters, type DiscountsReport, type DiscountsSummary, type DiscountView } from './cancel-discount-types';
 import { averageText } from './item-sales-parts';
 import { Pager, useOrderOpener, usePages } from './list-parts';
@@ -82,7 +82,7 @@ function DiscountsScreen({ search }: { search: string }) {
         about={about || ' '}
         disabled={!report || empty}
         download={() => downloadDiscountsCsv(filters!)}
-        print={{ about: [about, ...chosen].join(' · '), body: report ? <DiscountBody report={report} layout="paper" filtered={chosen.length > 0} /> : null }}
+        print={{ about: [about, ...chosen].join(' · '), body: report ? <DiscountBody report={report} layout="paper" /> : null }}
       />
       <ViewFilters tabs label="Kaise dekhna hai" view={view} options={VIEWS} onView={setView} onChange={filtersChanged} error={range.error}>
         {range.fields}
@@ -101,7 +101,7 @@ function DiscountsScreen({ search }: { search: string }) {
         <EmptyState title="Koi discount nahi" message={chosen.length > 0 ? 'Filter badal kar dekhein.' : 'Is muddat ki sale mein koi discount nahi diya gaya.'} />
       ) : (
         <>
-          <DiscountBody report={load.report} layout={isPhone ? 'phone' : 'desktop'} filtered={free || by !== '' || approver !== ''} onOpen={canOpenOrder ? order.open : undefined} />
+          <DiscountBody report={load.report} layout={isPhone ? 'phone' : 'desktop'} onOpen={canOpenOrder ? order.open : undefined} />
           {paged ? (
             <>
               <Pager pages={pages} next={paged.next_cursor} shown={shown} testId="discounts-shown" />
@@ -117,14 +117,12 @@ function DiscountsScreen({ search }: { search: string }) {
 
 interface BodyProps {
   layout: Layout;
-  /** A person or "muft" is chosen: the total is then not the Sale report's. */
-  filtered: boolean;
   onOpen?: ((orderId: string) => void) | undefined;
 }
 const DiscountBody = ({ report, ...props }: BodyProps & { report: DiscountsReport }) =>
   report.view === 'summary' ? <SummaryView report={report} {...props} /> : <OrdersView report={report} {...props} />;
 
-function SummaryView({ report, layout, filtered }: BodyProps & { report: DiscountsSummary }) {
+function SummaryView({ report, layout }: BodyProps & { report: DiscountsSummary }) {
   const { total, free } = report;
   const table = { total, layout, perOrder: true };
   return (
@@ -153,7 +151,7 @@ function SummaryView({ report, layout, filtered }: BodyProps & { report: Discoun
         <GroupCard title="Din ke hisaab se" first="Din" rows={report.by_day} nameOf={row => dayShort(row.key)} {...table} />
       </GroupGrid>
       <MarkedLine mark={null} testId="discount-note">
-        {filtered ? '' : 'Total Sale report ke "Discount" ke barabar hai. '}Jo discount de kar hata diya gaya ya jis ka order cancel ho gaya, woh nahi gina jata.
+        {report.is_sale_total ? 'Total Sale report ke "Discount" ke barabar hai. ' : ''}Jo discount de kar hata diya gaya ya jis ka order cancel ho gaya, woh nahi gina jata.
         {report.open ? ' Khule din ke jo orders abhi paid nahi, un ka discount abhi shamil nahi.' : ''}
       </MarkedLine>
     </>
@@ -180,7 +178,7 @@ function OrdersView({ report, layout, onOpen }: BodyProps & { report: DiscountOr
           tokenColumn(onOpen),
           ...(phone ? [rs] : []),
           { label: 'Order type', render: row => ORDER_TYPE_LABELS[row.order_type] },
-          { label: 'Kis par', render: row => (row.item === null ? 'Poora bill' : sized(row.item, row.size)) },
+          { label: 'Kis par', render: row => (row.item === null ? <span className="whitespace-nowrap">Poora bill</span> : <FreeText>{sized(row.item, row.size)}</FreeText>) },
           { label: 'Bill Rs', numeric: true, render: row => amount(row.base) },
           {
             label: 'Discount',
@@ -191,9 +189,9 @@ function OrdersView({ report, layout, onOpen }: BodyProps & { report: DiscountOr
             ),
           },
           ...(phone ? [] : [rs]),
-          { label: 'Kis ne', render: row => row.by },
-          { label: 'Kis ne ijazat di', render: row => row.approved_by ?? KHUD },
-          { label: 'Wajah', render: row => row.reason },
+          { label: 'Kis ne', render: row => <FreeText>{row.by}</FreeText> },
+          { label: 'Kis ne ijazat di', render: row => <FreeText>{row.approved_by ?? KHUD}</FreeText> },
+          { label: 'Wajah', render: row => <FreeText>{row.reason}</FreeText> },
         ]}
       />
       <Note testId="discounts-total">

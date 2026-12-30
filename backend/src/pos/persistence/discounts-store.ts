@@ -54,6 +54,7 @@ export function discountsReport(pool: Pool, auth: AuthContext, query: DiscountsQ
     const rows = found.filter(x => (query.order_type === undefined || x.order_type === query.order_type) && (query.free === undefined || x.free)
       && (query.by === undefined || x.by_id === query.by) && (query.approved_by === undefined || (x.approved_by_id ?? SELF) === query.approved_by));
     const head = {
+      is_sale_total: query.free === undefined && query.by === undefined && query.approved_by === undefined,
       from: query.from, to: query.to, order_type: query.order_type ?? null, days: dates(days), open: days.some(x => x.status === 'OPEN'),
       givers: peopleOf(found.map(x => ({ id: x.by_id, name: x.by }))),
       approvers: peopleOf(found.flatMap(x => (x.approved_by_id === null ? [] : [{ id: x.approved_by_id, name: x.approved_by! }]))),

@@ -64,3 +64,11 @@ GET only, `pos.report.view`, branch from the AuthContext, parameterized, one REP
 - D-1 on the demo data, 31 days: 442 014.00 in both reports.
 - Screenshots (1440, 390, print, dark) in `/tmp/shots86` on the build machine. The demo discounts, reasons and drafts are invented.
 - Not run: the full integration and frontend suites (the Master, Lean rule 5); a real printer.
+- Fixed after the reviews of 792582e2 (Security FAIL, one MAJOR; QA PASS WITH NOTES; the four deviations accepted):
+  1. MAJOR: a held cart's amount has no `numeric(14,2)` limit any more; two carts at the hold's limits (200 lines, highest prices, near 256 KB) answer exactly in the list, the cards and the CSV.
+  2. The CSV says "equals the Sale report" only without a person or "muft" filter. One rule: `is_sale_total` in the answer, read by the page, its print and the CSV.
+  3. A reason or name with a word of 17 letters or more breaks anywhere, on screen and paper; seen with a 196-letter reason, no page or paper overflow.
+  4. The print keeps the Sale report line with only an order type chosen.
+  5. "Poora bill" stays on one line; token links have the classes of the links on the pages beside.
+  6. The long comment line in `pos5-sql.ts` is wrapped.
+  Each of 1 to 4 has a test that failed with the fix taken out.

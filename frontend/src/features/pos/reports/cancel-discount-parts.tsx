@@ -17,6 +17,12 @@ export const Mark = ({ tone, children }: { tone?: BadgeTone; children: ReactNode
   </Badge>
 );
 export const KHUD = 'Khud';
+/**
+ * A name or a reason as somebody typed it. One with a word too long for a column (a reason has up to 200 letters) breaks
+ * anywhere, so it never pushes the figures off the screen or the paper; any other keeps its words whole.
+ */
+export const FreeText = ({ children }: { children: string }) =>
+  /\S{17,}/.test(children) ? <span className="inline-block min-w-[8em] [overflow-wrap:anywhere]">{children}</span> : children;
 export const Strong = ({ children }: { children: ReactNode }) => <strong className="font-extrabold">{children}</strong>;
 export const Under = ({ children }: { children: ReactNode }) => <div className="mt-0.5 text-ink-secondary">{children}</div>;
 export const ordersText = (orders: number) => `${count(orders)} ${orders === 1 ? 'order' : 'orders'}`;
@@ -36,14 +42,16 @@ export function tokenColumn<T extends { order_id: string; token_no: number | nul
     label: 'Token',
     render: row =>
       onOpen ? (
-        <button
-          type="button"
-          className="font-bold whitespace-nowrap text-info-700 hover:underline"
-          onClick={() => onOpen(row.order_id)}
-          aria-label={row.token_no === null ? `Order ${row.order_number} kholein` : `Token ${row.token_no} kholein`}
-        >
-          {tokenText(row)}
-        </button>
+        <span className="whitespace-nowrap">
+          <button
+            type="button"
+            className="font-bold text-info-700 hover:underline"
+            onClick={() => onOpen(row.order_id)}
+            aria-label={row.token_no === null ? `Order ${row.order_number} kholein` : `Token ${row.token_no} kholein`}
+          >
+            {tokenText(row)}
+          </button>
+        </span>
       ) : (
         tokenText(row)
       ),
@@ -82,7 +90,7 @@ export function GroupCard({ title, first, rows, total, nameOf, counted, perOrder
         rows={rows}
         rowKey={row => row.key}
         columns={[
-          { label: first, render: nameOf },
+          { label: first, render: row => <FreeText>{nameOf(row)}</FreeText> },
           ...(phone ? [rs] : []),
           { label: 'Orders', numeric: true, render: row => count(row.orders) },
           ...(counted ? [{ label: counted, numeric: true, render: (row: GroupRow) => count(row.count) }] : []),

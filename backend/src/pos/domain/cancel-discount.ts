@@ -132,6 +132,8 @@ interface DiscountsHead extends Head {
   order_type: OrderType | null;
   /** Everybody who gave, and who approved, a counted discount in the range, whoever is chosen. */
   givers: Person[]; approvers: Person[];
+  /** D-1: the total is the Sale report's Discount (no person and no "muft" filter); the page, its print and its CSV say so only then. */
+  is_sale_total: boolean;
 }
 export interface DiscountsSummary extends DiscountsHead {
   view: 'summary';
@@ -208,4 +210,5 @@ export function pageOf<T>(rows: readonly T[], keyOf: (x: T) => ListCursor, after
 export const CANCEL_NOTE = 'Cancel us din mein gina jata hai jis din cancel hua, order ke din mein nahi. "Ban chuka tha" = kitchen ne item "Ready" kar diya tha.';
 export const ORDERS_NOTE = 'Ek order do rows mein aa sakta hai (do wajah ya do log), is liye rows ke orders jama karein to Total se zyada ho sakte hain; Total mein har order ek dafa gina gaya hai.';
 export const DRAFT_NOTE = 'Draft = Counter par "Hold" kiya hua order jo kitchen ko kabhi nahi gaya. Is ka paisa sale ya cancel mein nahi gina jata; Rs us waqt ki qeemat hai. Jo draft din band hone par khud khatam hua, woh yahan nahi aata.';
-export const DISCOUNT_NOTE = 'Total Sale report ke "Discount" ke barabar hai. Jo discount de kar hata diya gaya ya jis ka order cancel ho gaya, woh nahi gina jata.';
+export const SALE_TOTAL_NOTE = 'Total Sale report ke "Discount" ke barabar hai.';
+export const DISCOUNT_NOTE = 'Jo discount de kar hata diya gaya ya jis ka order cancel ho gaya, woh nahi gina jata.';
