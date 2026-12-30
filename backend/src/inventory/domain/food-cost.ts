@@ -131,17 +131,22 @@ const total = (costs: (bigint | null)[]) =>
   (costs.some(cost => cost === null) ? null : costs.reduce<bigint>((sum, cost) => sum + cost!, 0n));
 const text = (cost: bigint | null) => (cost === null ? null : money(cost));
 
+/** F-3 to F-8: each line's cost at these rates (null = no rate) and their sum. The one formula of a recipe's cost (Mahir 8.7 uses it too). */
+export function recipeCost(lines: readonly Pick<FoodCostLine, 'item_id' | 'quantity'>[], rates: FoodCostRates): { costs: (bigint | null)[]; total: bigint | null } {
+  const costs = lines.map(line => {
+    const rate = rates.get(line.item_id);
+    return rate ? lineCost(line.quantity, rate.rate) : null;
+  });
+  return { costs, total: total(costs) };
+}
+
 /** One report row from its source, the lines of its recipe, today's rates and (with purchase.view) the newest purchase rates. */
 export function foodCostRow(source: FoodCostSource, lines: readonly FoodCostLine[], rates: FoodCostRates, last: FoodCostRates | null, withIngredients: boolean): FoodCostRow {
   const { version_id, ...names } = source;
-  const costOf = (by: FoodCostRates) => lines.map(line => {
-    const rate = by.get(line.item_id);
-    return rate ? lineCost(line.quantity, rate.rate) : null;
-  });
-  const costs = costOf(rates);
-  const lastCosts = last === null ? null : costOf(last);
+  const { costs, total: recipe } = recipeCost(lines, rates);
+  const newestCost = last === null ? null : recipeCost(lines, last);
   const hasRecipe = version_id !== null;
-  const cost = hasRecipe ? total(costs) : null;
+  const cost = hasRecipe ? recipe : null;
   const price = paisa(source.price);
   const pct = cost === null ? null : foodCostTenths(cost, price);
   const row: FoodCostRow = {
@@ -149,7 +154,7 @@ export function foodCostRow(source: FoodCostSource, lines: readonly FoodCostLine
     state: foodCostState({ hasRecipe, cost, pct, target: source.target_pct === null ? null : tenths(source.target_pct) }),
     lines_without_rate: costs.filter(value => value === null).length,
   };
-  if (lastCosts !== null) row.last_cost = hasRecipe ? text(total(lastCosts)) : null;
+  if (newestCost !== null) row.last_cost = hasRecipe ? text(newestCost.total) : null;
   if (withIngredients) {
     row.ingredients = lines.map((line, index): FoodCostIngredient => {
       const rate = rates.get(line.item_id) ?? null;
@@ -157,7 +162,7 @@ export function foodCostRow(source: FoodCostSource, lines: readonly FoodCostLine
       return {
         ...line, rate: rate && fromMicro(toMicro(rate.rate)), rate_source: rate && (rate.source as FoodCostRateSource), line_cost: text(costs[index]!),
         ...(last === null ? {} : {
-          last_rate: newest && fromMicro(toMicro(newest.rate)), last_line_cost: text(lastCosts![index]!),
+          last_rate: newest && fromMicro(toMicro(newest.rate)), last_line_cost: text(newestCost!.costs[index]!),
           last_is_fallback: newest !== null && (newest.source === 'AVERAGE' || newest.source === 'DEFAULT'),
         }),
       };
