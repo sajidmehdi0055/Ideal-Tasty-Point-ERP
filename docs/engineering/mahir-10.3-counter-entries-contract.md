@@ -4,7 +4,7 @@ Status: **CONTRACT for the build; the migration is written and proven.** Module:
 
 ## 1. What is built, what is not
 **Built:** one automatic entry per closed business day, the worker, links (expense head, payment method), "to sort", checks S-1 to S-5, S-7, S-8.
-**Not built:** suppliers, stock, S-6, proposing pairs to sort (10.4); cash and bank book (10.5). No POS table, rule or screen changes. No new permission code or dependency. The code of the three new screens (section 9) waits for the owner's OK on a design; everything else can start.
+**Not built:** suppliers, stock, S-6, proposing pairs to sort (10.4); cash and bank book (10.5). No POS table, rule or screen changes. No new permission code or dependency. The code of the three new screens (section 9) was approved by the owner on 2026-12-30 (PKQ-260).
 
 ## 2. How a day is posted
 1. **The database posts, the application only asks.** `acc_post_counter_day(branch, day)` reads the day, applies the rules and writes the entry in the caller's transaction. It is `SECURITY DEFINER`, because the runtime role has no right on the source columns, on `rule` or on `acc_source_skip`. So nobody can write, extend or skip an automatic entry by hand, and no figure is ever passed in. A change of a rule is a migration with a new `rule_version`.
@@ -113,9 +113,9 @@ Two business days may have the same date: S-1 and S-3 go by day id, S-2, S-4 and
 | Menu name | Address | Design |
 |---|---|---|
 | Automatic entries | `/accounts/automatic` | Approved: `docs/design/mahir-10/AutoEntries.dc.html`. Differences to show him: rows for C3, C4, C7, C12 and Cash in are added; the rows of 10.4 say "abhi hath se". An `AE-` entry opens the day report of its day |
-| Automatic entries, tab "Links" | same | Drawn 2026-12-30, waits for the owner's OK: `docs/design/mahir-10/Links.dc.html` |
-| To sort | `/accounts/to-sort` | Drawn 2026-12-30, waits for the owner's OK: `docs/design/mahir-10/Sort.dc.html` |
-| Checks | `/accounts/checks` | Drawn 2026-12-30, waits for the owner's OK: `docs/design/mahir-10/Checks.dc.html` |
+| Automatic entries, tab "Links" | same | Approved 2026-12-30 (PKQ-260): `docs/design/mahir-10/Links.dc.html` |
+| To sort | `/accounts/to-sort` | Approved 2026-12-30 (PKQ-260): `docs/design/mahir-10/Sort.dc.html` |
+| Checks | `/accounts/checks` | Approved 2026-12-30 (PKQ-260): `docs/design/mahir-10/Checks.dc.html` |
 
 **To be drawn for the owner:**
 1. **Links.** Two lists. Expense heads: name, account (choice), "band" if switched off. Online and bank methods: name, kind, account (choice). A fixed line: Cash → Counter ka galla, Card → Card ka paisa, Udhaar → Customers. Not linked = red mark, with the count on the tab. A link that no longer fits says why. Before saving a change: "Jo din likhe ja chuke hain woh nahi badlenge." Without the right: read only.
@@ -147,7 +147,7 @@ Two business days may have the same date: S-1 and S-3 go by day id, S-2, S-4 and
 **Proven by the Architect (PostgreSQL 16, own database):** points 1 (example A by its figures), 2 (three mixed days made through the API), 5 to 9 in part, 12. Measured: day of 400 bills 38 ms on average (first 66 ms), 31 days 1.2 s, S-2 and S-5 for that month 0.08 s.
 
 ## 12. Open question and defaults
-- **OPEN (owner):** may the Manager see and use "To sort"? PKQ-192 (4) lets him write entries, (6) shows him only his own. **(a), recommended:** yes, this list only; he already sees the same cash entries in the shifts, no profit is shown. (b) Owner and Accountant only. Until answered: (b), as in section 8.
+- **ANSWERED (PKQ-260, 2026-12-30):** the Manager sees and uses "To sort" (this list only); his entry waits for the Owner. So `GET /to-sort` and its CSV ask for `ledger.view` or `entry.record`, `POST /to-sort/entries` for `entry.record`; no new code and no change of a role. This replaces those three permission cells of section 8.
 - **Already open elsewhere, not asked again:** where a later cancelled order shows in a day report (`fix-closed-day-discount-contract.md`, F-1). C4 takes the sale off on the day of the cancellation.
 - **DEFAULT (Architect), to be told to him:** a month waits for its business days before it can be locked; an expense head may lead to staff advance or to the Owner's home use; missing cash may be sorted to "Galle mein cash ka farq"; a cancelled rider order from before the start day lowers the first month's sales.
 
