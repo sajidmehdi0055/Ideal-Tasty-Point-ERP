@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Badge, Button, ErrorState, Input, LoadingState, LoadMore, NoAccessState, PageIntro, Select, TableBody, TableCell, TableHead, TableHeaderCell, TableRow } from '../../design-system/components';
 import { useCan } from '../../lib/auth';
 import { NO_PERMISSION_MESSAGE } from '../../lib/auth-types';
+import { newIdempotencyKey } from '../../lib/idempotency';
 import { setNavBadge } from '../../lib/nav-badges';
 import { usePagedList } from '../../lib/paging';
 import { useMediaQuery } from '../../lib/use-media-query';
@@ -10,13 +11,13 @@ import { useAnswer, useRefetchOnFocus } from '../purchasing/supplier-ledger/hook
 import { shortDay } from '../purchasing/supplier-ledger/messages';
 import { ExportButtons } from '../purchasing/supplier-ledger/parts';
 import { formatPlainDate } from '../stock/receiving/helpers';
-import { downloadToSortCsv, getToSort, listAccounts } from './api';
+import { createSortEntry, downloadToSortCsv, getToSort, listAccounts } from './api';
 import { RANGE_ERROR } from './LedgerPage';
 import { ACCOUNTS_PATHS, balanceText, describeAccountsError, figure, rangeText } from './messages';
 import { Block, Footnote, NotSetUp, Tabs } from './parts';
 import { SortForm } from './SortForm';
 import { canPick, EMPTY_DRAFT, isOut, lineReason, lineTitle, newPick, type SortDraft } from './to-sort';
-import type { ToSortAccount, ToSortFilters, ToSortLine, ToSortPage as Answer, ToSortTotal } from './types';
+import type { SortInput, ToSortAccount, ToSortFilters, ToSortLine, ToSortPage as Answer, ToSortTotal } from './types';
 
 export const TO_SORT_PAGE_SIZE = 50;
 
@@ -63,6 +64,19 @@ function ToSort() {
   const [to, setTo] = useState('');
   // One form per account: the other tab, a filter or a new reading never loses what was chosen and typed.
   const [drafts, setDrafts] = useState<Record<ToSortAccount, SortDraft>>({ CASH: EMPTY_DRAFT, BANK: EMPTY_DRAFT });
+  const [saving, setSaving] = useState<Record<ToSortAccount, boolean>>({ CASH: false, BANK: false });
+  const [refusals, setRefusals] = useState<Partial<Record<ToSortAccount, string | undefined>>>({});
+  /** The key of every body that was sent and not answered as saved: sent again, the server knows it. */
+  const keys = useRef(new Map<string, string>());
+  async function send(input: SortInput) {
+    const body = JSON.stringify(input);
+    const key = keys.current.get(body) ?? newIdempotencyKey();
+    keys.current.set(body, key);
+    const saved = await createSortEntry(input, key);
+    // The same part of a line may be sorted a second time: that is a new entry with a new key.
+    keys.current.delete(body);
+    return saved;
+  }
   const formRef = useRef<HTMLDivElement>(null);
 
   const rangeError = from && to && from > to ? RANGE_ERROR : undefined;
@@ -109,7 +123,7 @@ function ToSort() {
       type="checkbox"
       aria-label={`${shortDay(line.date)} ${lineTitle(line)}${lineReason(line) ? `, ${lineReason(line)}` : ''} chunein`}
       checked={picked(line)}
-      disabled={!picked(line) && !canPick(line)}
+      disabled={saving[tab] || (!picked(line) && !canPick(line))}
       onChange={() => toggle(line)}
       className="h-5 w-5 cursor-pointer rounded accent-action focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-50"
     />
@@ -246,7 +260,23 @@ function ToSort() {
   if (writes && draft.picks.length > 0) {
     if (chart.state.status === 'error') form = <ErrorState title="Chart of accounts nahi khul saki" message={chart.state.message} onRetry={chart.retry} />;
     else if (!chart.value) form = <Block><LoadingState label="Form aa raha hai…" rows={3} /></Block>;
-    else form = <SortForm key={tab} account={tab} accounts={chart.value} draft={draft} onDraft={setDraft} onRead={retry} />;
+    else {
+      form = (
+        <SortForm
+          key={tab}
+          account={tab}
+          accounts={chart.value}
+          draft={draft}
+          onDraft={setDraft}
+          submitting={saving[tab]}
+          onSubmitting={on => setSaving(current => ({ ...current, [tab]: on }))}
+          formError={refusals[tab]}
+          onFormError={error => setRefusals(current => ({ ...current, [tab]: error }))}
+          onSend={send}
+          onRead={retry}
+        />
+      );
+    }
   }
 
   const count = (account: ToSortAccount) => totals?.find(entry => entry.account === account)?.lines;

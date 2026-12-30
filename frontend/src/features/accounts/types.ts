@@ -322,7 +322,8 @@ export interface ToSortLine {
   date: string;
   days_old: number;
   remark: string | null;
-  narration: string;
+  /** null when the line has its own remark. */
+  narration: string | null;
   debit: string;
   credit: string;
   sorted_amount: string;

@@ -52,7 +52,7 @@ export function lineTitle(line: ToSortLine): string {
       return KIND_LABELS[line.kind];
   }
 }
-export const lineReason = (line: ToSortLine) => line.remark ?? (line.rule === null ? line.narration : '');
+export const lineReason = (line: ToSortLine) => line.remark ?? (line.rule === null ? (line.narration ?? '') : '');
 
 /** Σ out − Σ in of the chosen amounts; unreadable ones count as zero (their field shows its own error on save). */
 export function netOf(picks: readonly Pick[]): bigint {

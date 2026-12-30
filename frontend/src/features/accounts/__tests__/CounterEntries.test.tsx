@@ -280,6 +280,73 @@ describe('To sort', () => {
     expect(screen.getByLabelText('Tafseel')).toHaveValue('Gas');
   });
 
+  const PART = { entry_date: '2027-01-02', narration: 'Gas', settles: [{ line_id: 'l-gas', amount: '1000.00' }], lines: [{ account_id: GAS.id, debit: '1000.00' }] };
+  async function fillPart() {
+    await userEvent.click(box(/Gas cylinder/));
+    const part = screen.getByLabelText(/Gas cylinder: kitna sort karna hai/);
+    await userEvent.clear(part);
+    await userEvent.type(part, '1000');
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Khata 1' }), GAS.id);
+    await userEvent.type(screen.getByLabelText('Tafseel'), 'Gas');
+  }
+  async function toBankAndBack() {
+    await userEvent.click(screen.getByRole('tab', { name: /^Bank/ }));
+    await screen.findByRole('table', { name: 'To sort: Bank' });
+    await userEvent.click(screen.getByRole('tab', { name: /^Cash/ }));
+    await screen.findByRole('table', { name: 'To sort: Cash' });
+  }
+  const saveButton = () => screen.getByRole('button', { name: 'Save, Owner ko bhejein' });
+
+  it('a save still running is not sent again after a change of the tab', async () => {
+    let answer: (saved: typeof SORTED) => void = () => {};
+    vi.mocked(api.createSortEntry).mockReturnValue(new Promise(resolve => (answer = resolve)));
+    open('/accounts/to-sort', 'MANAGER');
+    await screen.findByRole('table', { name: 'To sort: Cash' });
+    await fillPart();
+    await userEvent.click(saveButton());
+    await toBankAndBack();
+    expect(saveButton()).toBeDisabled();
+    expect(box(/Gas cylinder/)).toBeDisabled();
+    fireEvent.submit(screen.getByRole('form', { name: 'Sort karein' }));
+    expect(api.createSortEntry).toHaveBeenCalledTimes(1);
+    answer(SORTED);
+    expect(await screen.findByText('JV-000050: Owner ki OK ka intezar')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('form', { name: 'Sort karein' })).not.toBeInTheDocument());
+    expect(box(/Gas cylinder/)).toBeEnabled();
+  });
+
+  it('after a lost answer the same body goes with the same key, also after a change of the tab; a second part gets a new one', async () => {
+    vi.mocked(api.createSortEntry).mockRejectedValueOnce(new ApiError(0, 'NETWORK_ERROR', 'x')).mockResolvedValue(SORTED);
+    open('/accounts/to-sort', 'MANAGER');
+    await screen.findByRole('table', { name: 'To sort: Cash' });
+    await fillPart();
+    await userEvent.click(saveButton());
+    expect(await screen.findByRole('alert')).toHaveTextContent('NETWORK_ERROR');
+    await toBankAndBack();
+    expect(screen.getByRole('alert')).toHaveTextContent('NETWORK_ERROR');
+    await userEvent.click(saveButton());
+    await waitFor(() => expect(screen.queryByRole('form', { name: 'Sort karein' })).not.toBeInTheDocument());
+    await fillPart();
+    await userEvent.click(saveButton());
+    await waitFor(() => expect(api.createSortEntry).toHaveBeenCalledTimes(3));
+    const calls = vi.mocked(api.createSortEntry).mock.calls;
+    expect(calls.map(([body]) => body)).toEqual([PART, PART, PART]);
+    expect(calls[1]![1]).toBe(calls[0]![1]);
+    expect(calls[2]![1]).not.toBe(calls[0]![1]);
+  });
+
+  it('a line without a narration shows its own remark, or nothing', async () => {
+    vi.mocked(api.getToSort).mockResolvedValue({
+      ...TO_SORT,
+      lines: [sortLine({ narration: null }), sortLine({ line_id: 'l-hand', rule: null, kind: 'JOURNAL', remark: null, narration: 'Hath ki entry' }), sortLine({ line_id: 'l-none', rule: null, kind: 'JOURNAL', remark: null, narration: null })],
+    });
+    open('/accounts/to-sort', 'OWNER');
+    const table = await screen.findByRole('table', { name: 'To sort: Cash' });
+    expect(within(table).getByRole('row', { name: /Cash out/ })).toHaveTextContent('Gas cylinder');
+    expect(within(table).getByRole('row', { name: /Hath ki entry/ })).toBeInTheDocument();
+    expect(table).not.toHaveTextContent('null');
+  });
+
   it('proposes today when the month of the line is locked: known to the Accountant, told by the server to the Manager', async () => {
     vi.mocked(api.getYears).mockResolvedValue(YEARS); // January is locked
     const first = open('/accounts/to-sort', 'ACCOUNTANT');

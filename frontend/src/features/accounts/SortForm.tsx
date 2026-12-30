@@ -6,13 +6,12 @@ import { useCan } from '../../lib/auth';
 import { karachiToday } from '../../lib/format';
 import { fromPaisa } from '../../lib/money';
 import { useKeyedLoad } from '../../lib/use-keyed-load';
-import { useRequestKeys } from '../../lib/use-request-keys';
 import { amountText, shortDay } from '../purchasing/supplier-ledger/messages';
-import { createSortEntry, getYears } from './api';
+import { getYears } from './api';
 import { accountLabel, describeAccountsError, describeSortError, STATE_CHIP } from './messages';
 import { Block } from './parts';
 import { clearsItself, EMPTY_DRAFT, isOut, latestDate, lineReason, lineTitle, matchedPair, netOf, sortAccounts, sortInput, sortSums, targetAmounts, type Pick, type SortDraft, type SortErrors, type Target } from './to-sort';
-import { MAX_ENTRY_LINES, NARRATION_MAX, type Account, type ToSortAccount } from './types';
+import { MAX_ENTRY_LINES, NARRATION_MAX, type Account, type EntryDetail, type SortInput, type ToSortAccount } from './types';
 
 const NO_ERRORS: SortErrors = {};
 const paisaText = (value: bigint) => amountText(fromPaisa(value));
@@ -25,6 +24,15 @@ interface SortFormProps {
   /** At least one chosen line. */
   draft: SortDraft;
   onDraft: (update: (current: SortDraft) => SortDraft) => void;
+  /**
+   * Held by the page, because this form is left with its tab while an answer is still on its way: whether a save is
+   * running, the last refusal, and the sending itself (one key per body until it is saved).
+   */
+  submitting: boolean;
+  onSubmitting: (submitting: boolean) => void;
+  formError: string | undefined;
+  onFormError: (error: string | undefined) => void;
+  onSend: (input: SortInput) => Promise<EntryDetail>;
   /** Read the list again. */
   onRead: () => void;
 }
@@ -34,15 +42,11 @@ interface SortFormProps {
  * the money really went to or came from; lines that clear each other need none. The Owner's own entry counts at once,
  * everyone else's waits for him (PKQ-192).
  */
-export function SortForm({ account, accounts, draft, onDraft, onRead }: SortFormProps) {
+export function SortForm({ account, accounts, draft, onDraft, submitting, onSubmitting: setSubmitting, formError, onFormError: setFormError, onSend, onRead }: SortFormProps) {
   const can = useCan();
   const owner = can('accounts.entry.approve');
   const toast = useToast();
-  const keyFor = useRequestKeys();
-  const [saves, setSaves] = useState(0);
   const [errors, setErrors] = useState<SortErrors>(NO_ERRORS);
-  const [formError, setFormError] = useState<string>();
-  const [submitting, setSubmitting] = useState(false);
 
   // The line's own day while its month is open, else today. Who may not read the months gets the line's day; the server refuses a locked one.
   const seesYears = can('accounts.ledger.view') || can('accounts.period.lock');
@@ -76,9 +80,7 @@ export function SortForm({ account, accounts, draft, onDraft, onRead }: SortForm
     setErrors(NO_ERRORS);
     setSubmitting(true);
     try {
-      // The same part of a line may be sorted twice: a new key after every save.
-      const saved = await createSortEntry(checked.input, keyFor(`${saves}:${JSON.stringify(checked.input)}`));
-      setSaves(value => value + 1);
+      const saved = await onSend(checked.input);
       toast.success({ title: `${saved.number}: ${STATE_CHIP[saved.state].label}`, detail: saved.narration });
       onDraft(() => EMPTY_DRAFT);
       onRead();
