@@ -63,6 +63,12 @@ itp-erp status
 
 Database `..._kept_...` and the dumps in `/var/backups/itp-erp/deploy` hold old data. Removing a kept database is a deletion: owner's approval.
 
+**Once, on a server that already has a discount and is older than migration 202612310755:** `itp-erp deploy` stops at "the database changes failed on the copy", nothing is changed. The old function `pos_discount_amount` cannot be restored from a backup. Correct it first, then deploy again (`DB` is the database of the server, for the test server `erp_demo`):
+
+```
+sudo -u postgres psql -d DB -c "ALTER FUNCTION public.pos_discount_amount(numeric, text, numeric) SET search_path = public, pg_temp"
+```
+
 ## 5. Not here yet
 
 - Encrypted backups and a copy outside the VPS (stage 5). With dummy data nothing is lost by waiting.

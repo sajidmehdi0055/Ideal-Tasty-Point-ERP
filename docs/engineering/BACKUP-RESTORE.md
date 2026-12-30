@@ -220,4 +220,10 @@ The purchaser's bill photos ([pur-1-contract.md](pur-1-contract.md) section 7) a
 
 ## Backups made before migration 202612310755
 
-A backup of a database that already had a discount, made before this migration, does not restore by itself: it stops at the table `pos_discount` with "function pos_bill_tax ... does not exist". Nothing is lost in it. Restore it in two steps: first the structure (`pg_restore --section=pre-data`), then run `ALTER FUNCTION public.pos_discount_amount(numeric, text, numeric) SET search_path = public, pg_temp;`, then the rest (`--section=data --section=post-data`). Ask the Master before doing this on real data. Backups made after the migration restore as described above.
+A backup of a database that already had a discount, made before this migration, does not restore by itself: it stops at the table `pos_discount` with "function pos_bill_tax ... does not exist". Nothing is lost in it. Restore it into an empty database in three commands (`FILE` is the backup file, `DB` the empty database):
+
+1. `pg_restore --no-owner --no-privileges --exit-on-error --section=pre-data -d DB FILE`
+2. `psql -d DB -c "ALTER FUNCTION public.pos_discount_amount(numeric, text, numeric) SET search_path = public, pg_temp"`
+3. `pg_restore --no-owner --no-privileges --exit-on-error --single-transaction --section=data --section=post-data -d DB FILE`
+
+Then run the migrations and the runtime grants as after every restore. Ask the Master before doing this on real data. Backups made after the migration restore as described above.

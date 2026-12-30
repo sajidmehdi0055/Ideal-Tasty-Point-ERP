@@ -109,7 +109,7 @@ describe('settings list', () => {
     expect(find('GST')).toEqual(['Tax']);
     expect(find('gari')).toEqual(['Car Service']);
     expect(find('expiry label')).toEqual(['Expiry label']);
-    expect(find('accounting')).toEqual(['Chart of accounts', 'Years & months']);
+    expect(find('accounting')).toEqual(['Chart of accounts', 'Automatic entries', 'Years & months']);
     expect(find('zzz')).toEqual([]);
     expect(find('  ')).toHaveLength(SETTING_GROUPS.flatMap(group => group.items).length);
   });
