@@ -153,6 +153,9 @@ function SignedInApp() {
           <Route path="/admin/permissions/roles/:role" element={<Screens.RoleEditorPage />} />
           {/* Mahir 7.3 (docs/engineering/mahir-7.3-devices-and-logins-contract.md 2). */}
           <Route path="/admin/devices" element={<Screens.DevicesPage />} />
+          {/* Mahir 11.1 (docs/engineering/mahir-11.1-activity-contract.md 11). */}
+          <Route path="/admin/activity" element={<Screens.ActivityPage />} />
+          <Route path="/admin/activity/order-trail" element={<Screens.OrderTrailPage />} />
           <Route path="/admin/import" element={<Screens.DataImportPage />} />
 
           {/* POS-1 (docs/engineering/pos-1-contract.md 8.1): POS setup. */}

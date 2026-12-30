@@ -283,6 +283,12 @@ Contract: [mahir-9.4-groups-levels-contract.md](../docs/engineering/mahir-9.4-gr
 
 **Upgrading to 9.4:** stop the API, take a backup, run `npm run migrate` (migration `202612310660_pos_customer_groups_levels`; owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (without the new grants the Customers page and the Counter's customer search fail), then start the new build and the new frontend together. Gold and Silver are written for every branch with users; on a fresh install `npm run user:create-owner` writes them. The Down migration refuses once a group, a changed level or a setting of `customer.export` exists: fix forward, or restore the backup.
 
+## Activity and Order trail (Mahir 11.1)
+
+Contract: [mahir-11.1-activity-contract.md](../docs/engineering/mahir-11.1-activity-contract.md). `GET /api/activity`, `/counts`, `/people`, `/export.csv` and `/order-trail`: `activity.view` (no role starts with it) and, per section, the person's own view code. Audit rows are read only through three `SECURITY DEFINER` functions; `src/activity/domain/field-map.ts` names every value that may be shown. Read only.
+
+**Upgrading to 11.1:** stop the API with the shop closed, take a backup, run `npm run migrate` (migration `202612310760_activity_log_read`; owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (without the new grants the two pages answer 500; nothing else changes), then start the new build and the new frontend together. The Down migration refuses while anyone holds `activity.view`.
+
 ## Daily variance (Mahir 6.6)
 
 Contract: [mahir-6.6-daily-variance-contract.md](../docs/engineering/mahir-6.6-daily-variance-contract.md). `GET /api/inventory/reports/daily-variance` (one day) and `/item-variance` (one item at one place, at most 31 days), each with `/export.csv`: `count.finalise` + `item.cost.view`. From the last posted count to this one; the difference and its Rs are Din ka hisaab's (`src/inventory/persistence/count-difference-sql.ts`). Read only, no migration.
