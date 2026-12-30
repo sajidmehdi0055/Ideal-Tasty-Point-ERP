@@ -13,10 +13,10 @@ import { approvalBasis, decideRequest } from './approval-request-write.js';
 import { lockCustomer } from './bill-write.js';
 import { readCounterCustomer } from './customer-address-store.js';
 import { setBlacklist } from './customer-store.js';
-import { applyCancellation, lockCancelTargets, openDayId, planCancellation, publishCancellation } from './cancel-write.js';
+import { applyCancellation, lockCancelTargets, planCancellation, publishCancellation } from './cancel-write.js';
 import { applyDiscount, checkDiscount } from './discount-write.js';
 import { readOrder } from './order-sql.js';
-import { lockOrder, lockRiderOfOutOrder, mapPos5Race, shareOpenDay, StaleRace } from './pos5-common.js';
+import { lockOrder, lockRiderOfOutOrder, mapPos5Race, shareOpenDay, shareOpenDayIfAny, StaleRace } from './pos5-common.js';
 import {
   APPROVAL_SELECT, newestUnpaidPrint, publicRequest, readApprovalRequests, readCancellationsById, readDiscount, readLinesNow, readOrderFigures,
   readRefund, type ApprovalRequestDb,
@@ -115,10 +115,11 @@ export async function decideApproval(pool: Pool, auth: AuthContext, id: string, 
       const action = head.action as unknown as Record<string, unknown>;
       const cancelSpec: CancelSpec | null = head.kind === 'CANCEL' ? action as unknown as CancelSpec
         : head.kind === 'REFUND' && action.cancel && typeof action.cancel === 'object' ? action.cancel as CancelSpec : null;
-      // Locks of 2.4: (refund with cash) the requester's shift -> (refund) the day -> (cancel of an order OUT) the rider -> order -> tickets, hand-over -> bill -> request.
+      // Locks of 2.4: (refund with cash) the requester's shift -> (refund, cancel) the day -> (cancel of an order OUT) the rider -> order -> tickets, hand-over -> bill -> request.
       const approving = decision === 'APPROVE';
       if (approving && head.kind === 'REFUND' && head.shift_id) await lockRefunderShift(client, auth.branchId, head.requested_by, head.shift_id);
-      const day = approving && head.kind === 'REFUND' ? await shareOpenDay(client, auth.branchId) : null;
+      const day = approving && head.kind === 'REFUND' ? await shareOpenDay(client, auth.branchId)
+        : approving && head.kind === 'CANCEL' ? await shareOpenDayIfAny(client, auth.branchId) : null;
       if (approving && cancelSpec) await lockRiderOfOutOrder(client, headOrderId);
       const order = await lockOrder(client, auth.branchId, headOrderId);
       if (approving && cancelSpec) await lockCancelTargets(client, order);
@@ -176,7 +177,7 @@ export async function decideApproval(pool: Pool, auth: AuthContext, id: string, 
         };
       }
       if (head.kind === 'CANCEL') {
-        const dayId = await openDayId(client, auth.branchId);
+        const dayId = day?.id ?? null;
         const plan = await planCancellation(client, auth, order, cancelSpec!, { refund: false, deciding: true, hasOpenDay: dayId !== null });
         if (paisa(plan.amount) !== paisa(head.amount)) throw new AppError(409, 'CANCEL_CHANGED', 'The value to cancel changed', { amount: plan.amount, figures: await readOrderFigures(client, order.id) });
         await decideRequest(client, auth, { id, number: locked.number, kind: head.kind, status: 'APPROVED', note });

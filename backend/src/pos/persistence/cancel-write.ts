@@ -22,7 +22,7 @@ import { readCards, readOrder, readOrderRow } from './order-sql.js';
 import { lockOrderTickets, markDoneInTransaction } from './order-write.js';
 import {
   approvalPending, claimActionRetry, creditApprovalPending, insertActionRetry, lockOrder, lockRiderOfOutOrder, mapPos5Race, orderAlreadyPaid,
-  orderCancelled, orderOfBranch, orderWrittenOff, shareOpenDay, type LockedOrder, type RetryKey,
+  orderCancelled, orderOfBranch, orderWrittenOff, shareOpenDay, shareOpenDayIfAny, type LockedOrder, type RetryKey,
 } from './pos5-common.js';
 import { billTotalOf, cancelLineValue, newestUnpaidPrint, readBillState, readCancellationsById, readDiscounts, readOrderFigures, readSpares, type BillState } from './pos5-sql.js';
 import { readRiderRow } from './rider-sql.js';
@@ -160,8 +160,8 @@ export interface AppliedCancellation { id: string; ticketIds: string[]; spareIds
  * The write order of 2.2 notes: header -> lines (line_no order) -> line
  * statuses -> tickets -> the order -> discounts of fully cancelled lines
  * REMOVED -> spares -> the hand-over CANCELLED -> audits -> outbox. The
- * caller holds the order, ticket and hand-over (rider) locks and publishes
- * the live rows LAST.
+ * caller holds the OPEN day (FOR SHARE, when there is one), the order, ticket
+ * and hand-over (rider) locks and publishes the live rows LAST.
  */
 export async function applyCancellation(client: PoolClient, auth: AuthContext, input: {
   order: LockedOrder; plan: CancelPlan; reason: string; requestedBy: string; approvedBy: string | null; request: { id: string; number: number } | null;
@@ -309,13 +309,6 @@ export async function lockCancelTargets(client: PoolClient, order: LockedOrder):
   }
 }
 
-/** The OPEN day's id without a lock (the spare guard takes it FOR SHARE), or null. */
-export async function openDayId(client: PoolClient, branchId: string): Promise<string | null> {
-  return (await client.query<{ id: string }>({
-    name: 'pos5-open-day-id', text: `SELECT id FROM pos_business_day WHERE branch_id = $1 AND status = 'OPEN'`, values: [branchId],
-  })).rows[0]?.id ?? null;
-}
-
 export type CancelAnswer =
   | { status: 201; cancellation: Cancellation; order: PosOrderFull; replay: boolean }
   | { status: 202; approval_request: ApprovalRequest; order: PosOrderFull; replay: boolean };
@@ -332,11 +325,11 @@ export async function cancelOrder(pool: Pool, auth: AuthContext, orderId: string
     await orderOfBranch(client, auth.branchId, orderId);
     const spec: CancelSpec = { scope: body.scope, lines: body.lines, food_came_back: body.food_came_back };
     await checkLinesExist(client, orderId, spec);
-    const day = mode === 'REQUEST' ? await shareOpenDay(client, auth.branchId) : null;
+    const day = await (mode === 'REQUEST' ? shareOpenDay : shareOpenDayIfAny)(client, auth.branchId);
     await lockRiderOfOutOrder(client, orderId);
     const order = await lockOrder(client, auth.branchId, orderId);
     await lockCancelTargets(client, order);
-    const dayId = day?.id ?? await openDayId(client, auth.branchId);
+    const dayId = day?.id ?? null;
     const plan = await planCancellation(client, auth, order, spec, { refund: false, deciding: false, hasOpenDay: dayId !== null });
     if (paisa(plan.amount) !== paisa(body.expected_amount)) {
       throw new AppError(409, 'CANCEL_CHANGED', 'The value to cancel changed; check the new figures', {
