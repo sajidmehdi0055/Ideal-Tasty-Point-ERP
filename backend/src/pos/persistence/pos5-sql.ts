@@ -130,18 +130,20 @@ const DISCOUNTS_AS_AT: DiscountMoment = {
  * after any refund. The same question as the database function pos_order_discount_total (migration 202612310700): change
  * both together.
  */
-const discountSelect = ({ moment, from, active, lineCancelled, orderCancelled }: DiscountMoment) => `WITH ${moment}lines AS (
+const discountBase = ({ moment, from, active, lineCancelled, orderCancelled }: DiscountMoment, order: string) => `WITH ${moment}lines AS (
     SELECT COALESCE(sum(d.amount), 0) AS amount FROM pos_discount d JOIN pos_order_line l ON l.id = d.line_id${from}
-    WHERE d.order_id = $1 AND ${active} AND l.quantity > ${lineCancelled}),
-  base AS (SELECT GREATEST(o.items_total - ${orderCancelled} - lines.amount, 0) AS amount FROM pos_order o CROSS JOIN lines${from} WHERE o.id = $1)
+    WHERE d.order_id = ${order} AND ${active} AND l.quantity > ${lineCancelled}),
+  base AS (SELECT GREATEST(o.items_total - ${orderCancelled} - lines.amount, 0) AS amount FROM pos_order o CROSS JOIN lines${from} WHERE o.id = ${order})`;
+const discountCounted = ({ active, lineCancelled }: DiscountMoment) => `(CASE WHEN NOT ${active} THEN 0
+        WHEN d.line_id IS NOT NULL THEN CASE WHEN l.quantity > ${lineCancelled} THEN d.amount ELSE 0 END
+        ELSE LEAST(d.amount, pos_discount_amount(base.amount, d.discount_kind, d.value)) END)`;
+const discountSelect = (at: DiscountMoment) => `${discountBase(at, '$1')}
 SELECT d.id, d.line_id, CASE WHEN l.id IS NULL THEN NULL ELSE ${lineLabel('l')} END AS line_label, d.discount_kind AS kind, d.value::text AS value,
   d.base_amount::text AS base_amount, d.amount::text AS amount,
-  (CASE WHEN NOT ${active} THEN 0
-        WHEN d.line_id IS NOT NULL THEN CASE WHEN l.quantity > ${lineCancelled} THEN d.amount ELSE 0 END
-        ELSE LEAST(d.amount, pos_discount_amount(base.amount, d.discount_kind, d.value)) END)::numeric(14,2)::text AS counted_amount,
+  ${discountCounted(at)}::numeric(14,2)::text AS counted_amount,
   d.reason, ru.display_name AS requested_by_name, au.display_name AS approved_by_name, ar.request_number::int AS approval_request_number,
   d.status, xu.display_name AS removed_by_name, ${ts('d.removed_at')} AS removed_at, d.remove_reason, ${ts('d.created_at')} AS created_at
-FROM pos_discount d CROSS JOIN base${from}
+FROM pos_discount d CROSS JOIN base${at.from}
 LEFT JOIN pos_order_line l ON l.id = d.line_id
 JOIN app_user ru ON ru.id = d.requested_by
 LEFT JOIN app_user au ON au.id = d.approved_by
@@ -161,6 +163,16 @@ export async function readDiscountsAsAt(db: Db, orderId: string, dayId: string):
     name: 'pos5-discounts-as-at', text: `${discountSelect(DISCOUNTS_AS_AT)} ORDER BY d.created_at, d.id`, values: [orderId, dayId],
   })).rows;
 }
+
+/**
+ * Mahir 8.6 (D-1): what each discount of one order of a larger statement counts as at the close of the day `day`, for a
+ * LATERAL join: `order` and `day` are columns of that statement, under an alias this text does not use itself (d, l, o, t, x, c, cl). `base` = what it is counted on: the line's items, or
+ * the order's items less the cancellations and the line discounts.
+ */
+export const countedDiscountsSql = (order: string, day: string) => `${discountBase(DISCOUNTS_AS_AT, order).replace('$2', () => day)}
+SELECT d.id, d.line_id, d.discount_kind AS kind, d.value, d.reason, d.requested_by, d.approved_by, d.created_at, l.item_name, l.size_name,
+       CASE WHEN d.line_id IS NULL THEN base.amount ELSE d.base_amount END AS base, ${discountCounted(DISCOUNTS_AS_AT)}::numeric(14,2) AS counted
+FROM pos_discount d CROSS JOIN base CROSS JOIN t LEFT JOIN pos_order_line l ON l.id = d.line_id WHERE d.order_id = ${order}`;
 
 export async function readDiscount(db: Db, orderId: string, id: string): Promise<Discount | null> {
   return (await db.query<Discount>({ name: 'pos5-discount', text: `${DISCOUNT_SELECT} AND d.id = $2`, values: [orderId, id] })).rows[0] ?? null;
