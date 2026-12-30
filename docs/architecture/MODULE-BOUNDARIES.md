@@ -116,6 +116,13 @@ Record written with slice 10.1 from the boundary draft of [mahir-10.1-ledger-cor
 - It reads POS through `pos/application/dashboard-read-contract.ts` and Inventory through `inventory/application/dashboard-read-contract.ts`. Both take the composer's client (a `REPEATABLE READ READ ONLY` transaction; further connections use its exported snapshot through `platform/db/pg-lanes.ts`) and the caller's `AuthContext`; the branch always comes from it.
 - Read only. A figure is the existing report's or list's own figure; a new one belongs in the owning module's contract.
 
+### Activity (composer, Mahir 11.1, 2026-12-30, [mahir-11.1-activity-contract.md](../engineering/mahir-11.1-activity-contract.md) 2, 11)
+
+- `backend/src/activity/` owns no table and **writes nothing**. It reads every module's audit tables, but only through the view `activity_log`, which no role may read: the runtime role has EXECUTE on `activity_log_page`, `activity_log_counts` and `activity_order_events` (`SECURITY DEFINER`, one branch, at most 31 days, a row limit). `activity/persistence` holds these three calls and no other SQL.
+- The view is the only place that decides the section, the kind, "Khaas kaam" and which rows repeat another row. A slice that adds an audit table or an action adds it to the view in its own migration and to `activity/domain/field-map.ts`, or lists it as left out; `tests/integration/mahir-11.1-activity-postgres.test.ts` fails otherwise.
+- Names and search ids come from one read contract per module, `application/activity-read-contract.ts` in POS, Inventory, Accounts and Identity (`namesOf`, `idsFor`), on the composer's client (`REPEATABLE READ READ ONLY`); the branch always comes from the AuthContext. The order trail uses the POS order service (`getOrder`, `orderHistory`) with its own checks.
+- What leaves the server is only what the field map names, as display text; raw `before / after` never leave `activity/domain/present.ts`.
+
 ## Enforcement
 
 Every task names its module scope and exclusions. No opportunistic cross-module refactors or changes. Do not duplicate business rules across modules. Do not directly access or mutate another module's internals; use approved contracts. A missing or ambiguous boundary is a blocker, not permission to invent one. Escalate to the Manager and obtain an approved decision before dependent work resumes.
