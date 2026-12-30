@@ -14,7 +14,7 @@ import { applyRuntimeGrants } from './helpers/runtime-grants.js';
  */
 const connectionString = process.env.TEST_DATABASE_URL!;
 if (!connectionString) throw new Error('TEST_DATABASE_URL is required for real PostgreSQL integration tests');
-const MIGRATION = '202612310710_accounts_opening_balances';
+const MIGRATION = '202612310720_accounts_opening_balances';
 const ALL = readdirSync(resolve('migrations')).filter(name => name.endsWith('.sql')).sort();
 const EARLIER = ALL.filter(name => name < MIGRATION);
 const FUNCTIONS = ['acc_writers_settled', 'inventory_accounts_stock_read', 'inventory_accounts_supplier_read', 'pos_accounts_last_close_read', 'pos_accounts_opening_read'];

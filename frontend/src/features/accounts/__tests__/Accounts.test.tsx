@@ -117,7 +117,7 @@ describe('Manual entries: the list', () => {
     const dialog = screen.getByRole('dialog', { name: 'JV-000030: ulti entry' });
     await userEvent.type(within(dialog).getByLabelText(/Wajah/), 'Test entry');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Ulti entry karein' }));
-    expect(await within(dialog).findByText(/usi entry ki tareekh mein lagti hai.*Pehle Owner "Saal aur mahine" mein woh mahina dobara khole\. \(409 · MONTH_LOCKED\)/)).toBeInTheDocument();
+    expect(await within(dialog).findByText(/usi entry ki tareekh mein lagti hai.*Pehle Owner "Years & months" mein woh mahina dobara khole\. \(409 · MONTH_LOCKED\)/)).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Ulti entry karein' }));
     expect(await within(dialog).findByText(/Purane baqaye ki ulti entry nahi hoti.*\(409 · ENTRY_IS_OPENING\)/)).toBeInTheDocument();
   });

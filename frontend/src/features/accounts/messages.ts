@@ -129,7 +129,7 @@ const CODES: Record<string, string> = {
   REVERSAL_EXISTS: 'Is entry ki ulti entry pehle se hai.',
   ENTRY_IS_AUTOMATIC: 'Khud bani entry hath se ulti nahi hoti: use us ki asal jagah par theek karein.',
   ENTRY_IS_REVERSAL: 'Ulti entry ki ulti entry nahi hoti.',
-  ENTRY_IS_OPENING: 'Purane baqaye ki ulti entry nahi hoti: "Saal aur mahine" mein "Durust karein" se theek hote hain.',
+  ENTRY_IS_OPENING: 'Purane baqaye ki ulti entry nahi hoti: "Years & months" mein "Durust karein" se theek hote hain.',
   // Opening balances (Mahir 10.2).
   MONEY_KIND_NOT_ALLOWED: 'Cash, bank ya wallet sirf us aam khate par lagta hai jo "Hamare paas kya hai" ke group mein ho.',
   MONTH_BEFORE_START: 'Hisaab is mahine ke baad shuru hota hai, is liye yeh mahina band hi rehta hai.',
@@ -183,7 +183,7 @@ function extraText({ code, details = {} }: ApiError): string {
 /** A reversal: before the books begin it stands on the entry's own day, so that month must be open (10.2 contract 5, PKQ-259). */
 export function describeReversalError(error: unknown): string {
   if (error instanceof ApiError && error.code === 'MONTH_LOCKED') {
-    return `Jab tak purane baqaye save nahi hue, ulti entry usi entry ki tareekh mein lagti hai, aur us ka mahina band hai. Pehle Owner "Saal aur mahine" mein woh mahina dobara khole. ${codeSuffix(error)}`;
+    return `Jab tak purane baqaye save nahi hue, ulti entry usi entry ki tareekh mein lagti hai, aur us ka mahina band hai. Pehle Owner "Years & months" mein woh mahina dobara khole. ${codeSuffix(error)}`;
   }
   return describeAccountsError(error);
 }

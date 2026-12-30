@@ -105,7 +105,7 @@ const GUARD_ERRORS: Readonly<Record<string, () => AppError>> = {
   REVERSAL_EXISTS: reversalExists,
   ENTRY_IS_AUTOMATIC: entryIsAutomatic,
   ENTRY_IS_REVERSAL: entryIsReversal,
-  // Migration 202612310710 (10.2). OPENING_DATE_INVALID: a month was locked or reopened while the entry was being saved.
+  // Migration 202612310720 (10.2). OPENING_DATE_INVALID: a month was locked or reopened while the entry was being saved.
   MONTH_BEFORE_START: monthBeforeStart,
   OPENING_EXISTS: openingExists,
   OPENING_TOO_EARLY: openingTooEarly,

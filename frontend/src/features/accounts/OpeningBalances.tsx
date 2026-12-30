@@ -240,7 +240,7 @@ export function OpeningBalances({ version, onSaved }: OpeningBalancesProps) {
           {dropped.length > 0 ? (
             <ErrorBox>
               Yeh khate ab band hain, durusti mein nahi aayenge aur un ki raqam Owner ke paise mein chali jayegi: {dropped.map(row => `${row.account.name} (${figure(row.debit) || figure(row.credit)})`).join(', ')}. Rakhna ho to pehle
-              &quot;Khaton ki list&quot; mein khata chalu karein.
+              &quot;Chart of accounts&quot; mein khata chalu karein.
             </ErrorBox>
           ) : null}
         </div>
@@ -480,7 +480,7 @@ function OpeningForm({ preview, typed, changes, added, checked, disabled, onType
             value=""
             onChange={event => onAdd(event.target.value)}
             disabled={disabled}
-            hint={'Jo hamare paas ho ya dena ho. Khata list mein na ho to pehle "Khaton ki list" mein banayein.'}
+            hint={'Jo hamare paas ho ya dena ho. Khata list mein na ho to pehle "Chart of accounts" mein banayein.'}
           />
         </div>
       ) : null}
