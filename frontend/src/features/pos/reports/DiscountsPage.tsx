@@ -1,11 +1,11 @@
 import { useMemo, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { Badge, EmptyState, ErrorState, LoadingState } from '../../../design-system/components';
+import { EmptyState, ErrorState, LoadingState } from '../../../design-system/components';
 import { useCurrentUser } from '../../../lib/auth';
 import { can } from '../../../lib/auth-types';
 import { useMediaQuery } from '../../../lib/use-media-query';
 import { ORDER_TYPE_LABELS, type OrderType } from '../order-types';
-import { GroupCard, GroupGrid, KHUD, MarkedLine, Moment, ordersText, PeopleChoice, sized, Strong, tokenColumn, Under, usePeople, type Layout } from './cancel-discount-parts';
+import { GroupCard, GroupGrid, KHUD, Mark, MarkedLine, Moment, ordersText, PeopleChoice, sized, Strong, tokenColumn, Under, usePeople, type Layout } from './cancel-discount-parts';
 import { SELF, type DiscountOrders, type DiscountRow, type DiscountsFilters, type DiscountsReport, type DiscountsSummary, type DiscountView } from './cancel-discount-types';
 import { averageText } from './item-sales-parts';
 import { Pager, useOrderOpener, usePages } from './list-parts';
@@ -186,7 +186,7 @@ function OrdersView({ report, layout, onOpen }: BodyProps & { report: DiscountOr
             label: 'Discount',
             render: row => (
               <>
-                {valueText(row)} {row.free ? <Badge tone="warning">muft</Badge> : null}
+                {valueText(row)} {row.free ? <Mark tone="warning">muft</Mark> : null}
               </>
             ),
           },

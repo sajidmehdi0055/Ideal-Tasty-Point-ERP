@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { Badge, type BadgeTone } from '../../../design-system/components';
 import { formatTime, karachiDayKey } from '../../../lib/format';
 import type { GroupRow, Person, Totals } from './cancel-discount-types';
 import { averageText, FilterChoice, percent, wholePercent } from './item-sales-parts';
@@ -9,6 +10,12 @@ import { Card, CARD, Note, Sheet, type SheetColumn } from './sales-parts';
 
 /** On a phone the Rs stand right after the name; on paper there are no links. */
 export type Layout = 'desktop' | 'phone' | 'paper';
+/** A mark inside a cell or a line; on paper as small as the text beside it. */
+export const Mark = ({ tone, children }: { tone?: BadgeTone; children: ReactNode }) => (
+  <Badge {...(tone ? { tone } : {})} className="print:px-0 print:py-0 print:text-[length:inherit]">
+    {children}
+  </Badge>
+);
 export const KHUD = 'Khud';
 export const Strong = ({ children }: { children: ReactNode }) => <strong className="font-extrabold">{children}</strong>;
 export const Under = ({ children }: { children: ReactNode }) => <div className="mt-0.5 text-ink-secondary">{children}</div>;

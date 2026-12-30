@@ -22,8 +22,10 @@ export const SELF = 'self';
 
 /** A moment as the database formats it for an answer (sql-time.ts); compared as text, never sent to the database. */
 const moment = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/);
+/** An id as the database writes it: every one a list can hold, whatever made it. */
+const rowId = z.string().regex(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
 /** The last row of the page before: its moment, its id and, for the lines of one cancellation, the line's number. */
-const cursor = cursorParam(z.tuple([moment, idSchema, z.number().int().min(0)]));
+const cursor = cursorParam(z.tuple([moment, rowId, z.number().int().min(0)]));
 export type ListCursor = [string, string, number];
 
 const onlyFor = (keys: readonly string[], allowed: (view: string) => boolean) => (value: unknown, ctx: z.RefinementCtx) => {

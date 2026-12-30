@@ -1,11 +1,11 @@
 import { useMemo, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { Badge, EmptyState, ErrorState, LoadingState } from '../../../design-system/components';
+import { EmptyState, ErrorState, LoadingState } from '../../../design-system/components';
 import { useCurrentUser } from '../../../lib/auth';
 import { can } from '../../../lib/auth-types';
 import { useMediaQuery } from '../../../lib/use-media-query';
 import { ORDER_TYPE_LABELS, type OrderType } from '../order-types';
-import { GroupCard, GroupGrid, KHUD, MarkedLine, Moment, ordersText, PeopleChoice, sized, Strong, tokenColumn, Under, usePeople, type Layout } from './cancel-discount-parts';
+import { GroupCard, GroupGrid, KHUD, Mark, MarkedLine, Moment, ordersText, PeopleChoice, sized, Strong, tokenColumn, Under, usePeople, type Layout } from './cancel-discount-parts';
 import type { CancellationsFilters, CancellationsReport, CancelItems, CancelledItem, CancelSummary, CancelView, DeletedDraft, DeletedDrafts } from './cancel-discount-types';
 import { percent } from './item-sales-parts';
 import { Pager, useOrderOpener, usePages } from './list-parts';
@@ -171,7 +171,7 @@ function PendingLine({ report }: { report: CancellationsReport }) {
   if (report.view === 'drafts' || report.pending === null) return null;
   const { orders, amount: value } = report.pending;
   return (
-    <MarkedLine mark={<Badge tone="warning">Agle din mein</Badge>} testId="pending">
+    <MarkedLine mark={<Mark tone="warning">Agle din mein</Mark>} testId="pending">
       {ordersText(orders)}, Rs {amount(value)}. Din band hone ke baad cancel {orders === 1 ? 'hua' : 'hue'} aur agla din abhi nahi khula, is liye upar ya neeche kisi hisaab mein shamil nahi; agla din
       khulte hi us din mein gina jayega.
     </MarkedLine>
@@ -182,7 +182,7 @@ function LateLine({ late }: { late: CancelSummary['late'] }) {
   if (late.orders === 0) return null;
   const one = late.orders === 1;
   return (
-    <MarkedLine mark={<Badge tone="warning">Din band hone ke baad</Badge>} testId="late">
+    <MarkedLine mark={<Mark tone="warning">Din band hone ke baad</Mark>} testId="late">
       {ordersText(late.orders)}, Rs {amount(late.amount)}. {one ? 'Order' : 'Yeh orders'} {late.dates.map(dayShort).join(', ')} {one ? 'ka tha' : 'ke thay'} (rider ke paas),{' '}
       {one ? 'us din ke band hone ke baad cancel hua. Is liye Day report mein nahi aata' : 'apne din ke band hone ke baad cancel hue. Is liye Day report mein nahi aate'}; yahan us din mein{' '}
       {one ? 'gina gaya hai' : 'gine gaye hain'} jis din cancel {one ? 'hua' : 'hue'}.
@@ -249,18 +249,18 @@ function ItemsView({ report, layout, onOpen }: BodyProps & { report: CancelItems
             tokenColumn(onOpen),
             ...(phone ? [rs] : []),
             { label: 'Order type', render: row => ORDER_TYPE_LABELS[row.order_type] },
-            { label: 'Kya', render: row => (row.whole ? 'Poora order' : 'Item') },
+            { label: 'Kya', render: row => <span className="whitespace-nowrap">{row.whole ? 'Poora order' : 'Item'}</span> },
             {
               label: 'Item',
               render: row => (
                 <>
-                  {sized(row.item, row.size)} {row.late ? <Badge tone="warning">din band ke baad</Badge> : null} {row.refunded ? <Badge>paisa wapas</Badge> : null}
+                  {sized(row.item, row.size)} {row.late ? <Mark tone="warning">din band ke baad</Mark> : null} {row.refunded ? <Mark>paisa wapas</Mark> : null}
                 </>
               ),
             },
             { label: 'Tadaad', numeric: true, render: row => count(row.quantity) },
             ...(phone ? [] : [rs]),
-            { label: 'Khana', render: row => (row.made ? <Badge tone="danger">Ban chuka</Badge> : <Badge>Nahi bana</Badge>) },
+            { label: 'Khana', render: row => (row.made ? <Mark tone="danger">Ban chuka</Mark> : <Mark>Nahi bana</Mark>) },
             { label: 'Kis ne', render: row => row.by },
             { label: 'Kis ne ijazat di', render: row => row.approved_by ?? KHUD },
             { label: 'Wajah', render: row => row.reason },
@@ -314,7 +314,7 @@ function DraftsView({ report, layout }: BodyProps & { report: DeletedDrafts }) {
               label: 'Kis ne delete kiya',
               render: row => (
                 <>
-                  {row.deleted_by} {row.other_person ? <Badge tone="warning">doosra banda</Badge> : null}
+                  {row.deleted_by} {row.other_person ? <Mark tone="warning">doosra banda</Mark> : null}
                 </>
               ),
             },

@@ -44,3 +44,23 @@ GET only, `pos.report.view`, branch from the AuthContext, parameterized, one REP
 - AC-7 Screens match the design on test data (screenshots, 1440 and 390 wide), print readable, address follows the filters, both menu entries and paths.
 - AC-8 Speed, 31 days, median of 10, every view under 200 ms (ADR-0021).
 - AC-9 Old tests that must pass: 8.1 to 8.5, day report, both discount fixes, navigation and side menu.
+
+## 6. Record
+
+- Built 2026-12-30, one builder. Backend: `cancel-discount.ts` (queries, shapes, sums, pages), `cancel-discount-csv.ts`, `cancellations-store.ts`, `discounts-store.ts`. Each report reads the rows of its days with one statement; filters, tables, people, pages and CSV all come from those rows, so list and summary cannot differ. D-1: the orders are the Sale report's own statement up to its sums, and the counted discount is formula 5.2 of `pos5-sql.ts`, taken apart (`countedDiscountsSql`) without a second copy. Frontend: `CancellationsPage`, `DiscountsPage`; the pager and the read-only order view moved out of `TimingPage` / `BillWisePage` into `list-parts.tsx` and are shared by the four pages. No migration, index, dependency, permission or error code.
+- **Difference from C-3:** a deal's parts do not always carry 0. An option's extra amount and add-ons stand on the part's cancellation line (Mahir 3.2, 3.3). The deal's row therefore shows deal + parts, else the total would miss them.
+- **C-1 and AC-1:** the line of what is in no day yet comes only when the range reaches the newest day. So until the next day is opened, that newest closed day's answer gains the line (no figure moves); every older day stays byte-identical. A moment two touching days share is the earlier day's.
+- Builder's defaults (the owner may change them):
+  - "Poore orders" / "Sirf kuch items" filter by the cancellation's own kind; "Ban chuka" of a deal is the deal line's stage.
+  - The people of the filters are those of the range, whatever other filter is chosen. Order types of the "Kul orders" and "Sale ka hissa" divisors follow the order type filter only.
+  - A held order's Rs are the prices stored at hold (the design's "us waqt ki qeemat"), summed as the Counter sums a cart; the Counter's own hold window shows today's prices.
+  - "Bill Rs" of an order discount is what it is counted on (items less cancellations and line discounts), so that base, percent and Rs agree after a cancellation; not the base stored when it was given.
+  - As in the Sale report, an open day's unpaid order has no discount yet; the page says so. With a person or "muft" chosen the page does not claim the Sale report's equality.
+  - Both pages open on "Is hafte". The pager shows only above 50 rows; print has the page shown, the CSV the whole list.
+- Differences from the design: names wrap in the list (real names are longer); a first column heading "Khana" where the design has none; on a phone Rs come right after the name or token.
+- Checks: typecheck, lint, build of both sides pass. Backend unit 1 784 tests pass; integration (PostgreSQL 16) 239 tests in 15 files pass: 8.1 to 8.6, both discount fixes, dashboard, approvals, POS-5 review, db-reference. Frontend `src/features/pos` and `src/app`: 1 177 tests pass. `db:reference -- --check` current.
+- Rules broken on purpose, one at a time (35): the tests failed each time, but for one that changes nothing (the unpaid-order test beside "discount > 0", which already leaves those orders out). A missing branch filter was not noticed at first; a two-branch test was added and catches it.
+- Speed (31 days x about 450 orders, 947 discounts, 333 orders with a cancellation; median of 10): cancellations summary 18 ms, list 13, a later page 13, drafts 6, CSV 14; discounts summary 104, list 98, a later page 99, CSV 102 (slowest single call 206). All medians under 200 ms.
+- D-1 on the demo data, 31 days: 442 014.00 in both reports.
+- Screenshots (1440, 390, print, dark) in `/tmp/shots86` on the build machine. The demo discounts, reasons and drafts are invented.
+- Not run: the full integration and frontend suites (the Master, Lean rule 5); a real printer.
