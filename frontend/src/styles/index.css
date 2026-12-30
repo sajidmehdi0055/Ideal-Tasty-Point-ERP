@@ -201,6 +201,12 @@
   transform: translateY(1px);
 }
 
+/* The selected tab keeps a mark of its own (review of UI Counter 2): an accent line along its bottom edge. */
+[role='tab'][aria-selected='true'],
+.tab-3d[aria-current='page'] {
+  box-shadow: var(--itp-pos-3d), inset 0 -3px 0 var(--color-action);
+}
+
 /*
  * UI Counter 2 (owner 2026-12-30): the tabs of every screen are raised too. In the base layer, so a tab's own
  * colour, radius and padding classes still win; a plain underline tab gets a surface, round corners and side room.
