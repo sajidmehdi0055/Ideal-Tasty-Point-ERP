@@ -121,6 +121,10 @@ export function getBreadcrumb(pathname: string): Breadcrumb {
   if (pathname === '/pos/shift') return { title: 'My shift', crumbs: ['POS', 'My shift'] };
   if (pathname === '/pos/shifts') return { title: 'Shifts', crumbs: ['POS', 'Shifts'] };
   if (pathname === '/pos/customers') return { title: 'Customers', crumbs: ['Customers'] };
+  // CRM-2 (crm-2-customer-lists-contract 5).
+  if (pathname === '/pos/customer-lists') return { title: 'Customer lists', crumbs: ['Customers', 'Customer lists'] };
+  // CRM-1 (crm-1-customer-page-contract 4).
+  if (/^\/pos\/customers\/[^/]+$/.test(pathname)) return { title: 'Customer', crumbs: ['Customers', 'Customer'] };
   // Mahir 9.1 (mahir-9.1-complaints-reviews-contract 6).
   if (pathname === '/pos/complaints') return { title: 'Complaints', crumbs: ['Customers', 'Complaints'] };
   if (pathname === '/pos/complaints/new') return { title: 'New complaint', crumbs: ['Customers', 'Complaints', 'New complaint'] };
@@ -136,6 +140,8 @@ export function getBreadcrumb(pathname: string): Breadcrumb {
   if (pathname === '/pos/reports/items') return { title: 'Item sale', crumbs: ['Sale reports', 'Item sale'] };
   if (pathname === '/pos/reports/categories') return { title: 'Category & department', crumbs: ['Sale reports', 'Category & department'] };
   if (pathname === '/pos/reports/hours') return { title: 'Hourly sales', crumbs: ['Sale reports', 'Hourly sales'] };
+  if (pathname === '/pos/reports/cancellations') return { title: 'Cancellations', crumbs: ['Sale reports', 'Cancellations'] };
+  if (pathname === '/pos/reports/discounts') return { title: 'Discounts', crumbs: ['Sale reports', 'Discounts'] };
   if (pathname === '/pos/reports/timing') return { title: 'Kitchen & delivery time', crumbs: ['Sale reports', 'Kitchen & delivery time'] };
   if (pathname === '/pos/reports/waiters') return { title: 'Waiter', crumbs: ['Sale reports', 'Waiter'] };
   if (pathname === '/pos/reports/day') return { title: 'Day report', crumbs: ['Sale reports', 'Day report'] };
@@ -150,6 +156,10 @@ export function getBreadcrumb(pathname: string): Breadcrumb {
   if (pathname === '/accounts/ledger') return { title: 'Ledger', crumbs: ['Accounting', 'Ledger'] };
   if (pathname === '/accounts/trial-balance') return { title: 'Trial balance', crumbs: ['Accounting', 'Trial balance'] };
   if (pathname === '/accounts/chart') return { title: 'Chart of accounts', crumbs: ['Accounting', 'Chart of accounts'] };
+  // Mahir 10.3.
+  if (pathname === '/accounts/to-sort') return { title: 'To sort', crumbs: ['Accounting', 'To sort'] };
+  if (pathname === '/accounts/checks') return { title: 'Checks', crumbs: ['Accounting', 'Checks'] };
+  if (pathname === '/accounts/automatic') return { title: 'Automatic entries', crumbs: ['Accounting', 'Automatic entries'] };
   if (pathname === '/accounts/years') return { title: 'Years & months', crumbs: ['Accounting', 'Years & months'] };
   const pos = posBreadcrumb(pathname);
   if (pos) return pos;
@@ -173,7 +183,9 @@ const POS_TAB_TITLES: Record<string, string> = {
   'ready-notes': 'Ready notes',
   variants: 'Variants',
   customers: 'Groups & levels',
+  'customer-lists': 'Customer lists',
   'time-limits': 'Time limits',
+  'prep-times': 'Preparation time',
   preview: 'Preview',
   changes: 'Menu changes',
 };

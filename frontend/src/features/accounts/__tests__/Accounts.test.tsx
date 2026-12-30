@@ -11,7 +11,7 @@ import { stubMatchMedia } from '../../../test/media';
 import * as api from '../api';
 import { ChartPage, EntriesPage, LedgerPage, TrialBalancePage, YearsPage } from '..';
 import { ACCOUNTS_ERROR_CODES, describeAccountsError, NOT_SET_UP_TITLE } from '../messages';
-import { ACCOUNTS, BANK, DRAWINGS, ENTRIES, LEDGER, OFFICE, POSTED, POWER, TRIAL, WAITING, YEAR, YEARS, detail, entry } from './fixtures';
+import { ACCOUNTS, BANK, DRAWINGS, ENTRIES, LEDGER, NOT_SAVED, OFFICE, POSTED, POWER, PREVIEW, TRIAL, WAITING, YEAR, YEARS, detail, entry } from './fixtures';
 
 /* Mahir 10.1 (docs/engineering/mahir-10.1-ledger-core-contract.md 7, 9, 11; pictures docs/design/mahir-10). */
 vi.mock('../api');
@@ -44,6 +44,8 @@ beforeEach(() => {
   vi.mocked(api.getLedger).mockResolvedValue(LEDGER);
   vi.mocked(api.getTrialBalance).mockResolvedValue(TRIAL);
   vi.mocked(api.getYears).mockResolvedValue(YEARS);
+  vi.mocked(api.getOpeningBalances).mockResolvedValue(NOT_SAVED);
+  vi.mocked(api.getOpeningPreview).mockResolvedValue(PREVIEW);
 });
 
 afterEach(() => {
@@ -88,7 +90,7 @@ describe('Manual entries: the list', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Ulti entry: JV-000030' }));
     dialog = screen.getByRole('dialog', { name: 'JV-000030: ulti entry' });
-    expect(dialog).toHaveTextContent('Ulti entry aaj ki tareekh mein foran hisaab mein lag jayegi.');
+    expect(dialog).toHaveTextContent('Ulti entry foran hisaab mein lag jayegi. Us ki tareekh aaj ki hoti hai; jab tak purane baqaye save nahi hue, isi entry ki tareekh.');
     await userEvent.type(within(dialog).getByLabelText(/Wajah/), 'Raqam ghalat thi');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Ulti entry karein' }));
     await waitFor(() => expect(api.reverseEntry).toHaveBeenCalledWith('e-30', 'Raqam ghalat thi', key));
@@ -106,6 +108,18 @@ describe('Manual entries: the list', () => {
     expect(await screen.findByText('Pehle hi ho chuka')).toBeInTheDocument();
     expect(screen.getByText('Is entry ki ulti entry pehle se hai. (409 · REVERSAL_EXISTS)')).toBeInTheDocument();
     await waitFor(() => expect(api.listEntries).toHaveBeenCalledTimes(2));
+  });
+
+  it('says why the opening entry and an entry of a locked month cannot be reversed', async () => {
+    vi.mocked(api.reverseEntry).mockRejectedValueOnce(refuse(409, 'MONTH_LOCKED')).mockRejectedValueOnce(refuse(409, 'ENTRY_IS_OPENING'));
+    open('/accounts/entries', 'OWNER');
+    await userEvent.click(await screen.findByRole('button', { name: 'Ulti entry: JV-000030' }));
+    const dialog = screen.getByRole('dialog', { name: 'JV-000030: ulti entry' });
+    await userEvent.type(within(dialog).getByLabelText(/Wajah/), 'Test entry');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Ulti entry karein' }));
+    expect(await within(dialog).findByText(/usi entry ki tareekh mein lagti hai.*Pehle Owner "Years & months" mein woh mahina dobara khole\. \(409 · MONTH_LOCKED\)/)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Ulti entry karein' }));
+    expect(await within(dialog).findByText(/Purane baqaye ki ulti entry nahi hoti.*\(409 · ENTRY_IS_OPENING\)/)).toBeInTheDocument();
   });
 
   it('opens one entry with its lines, its decision and its photos', async () => {
@@ -472,8 +486,8 @@ describe('Chart of accounts', () => {
       expect(screen.getByRole('heading', { name: heading })).toBeInTheDocument();
     }
     for (const name of ['Code', 'Khata', 'Kaun likhta hai']) expect(within(assets).getByRole('columnheader', { name })).toBeInTheDocument();
-    expect(within(assets).getByRole('row', { name: /Counter ka galla/ })).toHaveTextContent('1010Counter ka gallaKhud');
-    expect(within(assets).getByRole('row', { name: /HBL/ })).toHaveTextContent('1110HBLHath se');
+    expect(within(assets).getByRole('row', { name: /Counter ka galla/ })).toHaveTextContent('1010Counter ka gallaCashKhud');
+    expect(within(assets).getByRole('row', { name: /HBL/ })).toHaveTextContent('1110HBLBankHath se');
     expect(screen.getByRole('row', { name: /Advertising/ })).toHaveTextContent('6080AdvertisingBandHath se');
     expect(screen.queryByRole('button', { name: 'Naya khata' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Badlein/ })).not.toBeInTheDocument();
@@ -519,6 +533,39 @@ describe('Chart of accounts', () => {
     expect(within(dialog).getByLabelText('Group')).toBeDisabled();
     expect(within(dialog).getByLabelText('Halat')).toBeDisabled();
     expect(within(dialog).getByLabelText('Code')).toBeEnabled();
+  });
+
+  it('Cash, bank ya wallet: only on an ordinary asset account; sent when set, changed or taken away', async () => {
+    vi.mocked(api.createAccount).mockResolvedValue({ ...BANK, id: 'acc-1111', code: '1111', name: 'Bank Bay' });
+    vi.mocked(api.updateAccount).mockRejectedValueOnce(refuse(400, 'MONEY_KIND_NOT_ALLOWED')).mockResolvedValue({ ...BANK, money_kind: null });
+    open('/accounts/chart', 'OWNER');
+    await userEvent.click(await screen.findByRole('button', { name: 'Naya khata' }));
+    let dialog = screen.getByRole('dialog', { name: 'Naya khata' });
+    expect(within(dialog).queryByLabelText('Cash, bank ya wallet')).not.toBeInTheDocument();
+    await userEvent.type(within(dialog).getByLabelText('Code'), '1111');
+    await userEvent.type(within(dialog).getByLabelText('Khate ka naam'), 'Bank Bay');
+    await userEvent.selectOptions(within(dialog).getByLabelText('Group'), 'ASSET');
+    await userEvent.selectOptions(within(dialog).getByLabelText('Cash, bank ya wallet'), 'Bank');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save karein' }));
+    await waitFor(() => expect(api.createAccount).toHaveBeenCalledWith({ code: '1111', name: 'Bank Bay', account_group: 'ASSET', money_kind: 'BANK' }, key));
+
+    // Another group takes the mark away; so does "In mein se koi nahi".
+    await userEvent.click(screen.getByRole('button', { name: 'Badlein: HBL' }));
+    dialog = screen.getByRole('dialog', { name: 'Khata badlein: 1110' });
+    expect(within(dialog).getByLabelText('Cash, bank ya wallet')).toHaveValue('BANK');
+    await userEvent.selectOptions(within(dialog).getByLabelText('Group'), 'LIABILITY');
+    expect(within(dialog).queryByLabelText('Cash, bank ya wallet')).not.toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save karein' }));
+    expect(await within(dialog).findByText(/Cash, bank ya wallet sirf us aam khate par lagta hai.*\(400 · MONEY_KIND_NOT_ALLOWED\)/)).toBeInTheDocument();
+    expect(api.updateAccount).toHaveBeenLastCalledWith('acc-1110', { account_group: 'LIABILITY', money_kind: null });
+    await userEvent.selectOptions(within(dialog).getByLabelText('Group'), 'ASSET');
+    await userEvent.selectOptions(within(dialog).getByLabelText('Cash, bank ya wallet'), '');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save karein' }));
+    await waitFor(() => expect(api.updateAccount).toHaveBeenLastCalledWith('acc-1110', { money_kind: null }));
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Badlein: Office cash' }));
+    dialog = screen.getByRole('dialog', { name: 'Khata badlein: 1020' });
+    expect(within(dialog).queryByLabelText('Cash, bank ya wallet')).not.toBeInTheDocument();
   });
 
   it('shows the not-set-up and error states and is closed to the Manager', async () => {
@@ -584,7 +631,6 @@ describe('Years & months', () => {
     expect(within(years).getByRole('row', { name: /2026-27/ })).toHaveTextContent('2026-2701 Jan 202730 Jun 2027Khula');
     // "Saal band karein" is a later slice: no dead button.
     expect(screen.queryByRole('button', { name: /Saal band/ })).not.toBeInTheDocument();
-    expect(screen.queryByText(/Purane baqaye/)).not.toBeInTheDocument();
     const months = screen.getByRole('table', { name: 'Mahine' });
     for (const name of ['Mahina', 'Halat', 'Kis ne band kiya', 'Kaam']) expect(within(months).getByRole('columnheader', { name })).toBeInTheDocument();
     expect(within(months).getByRole('row', { name: /January 2027/ })).toHaveTextContent('January 2027BandImran Ahmed, 05 Feb 2027Dobara kholein');
@@ -623,6 +669,16 @@ describe('Years & months', () => {
     expect(await within(dialog).findByText(/Agla saal pichle saal ke aakhri din ke agle din se shuru hota hai\. Agli tareekh: 01 Jul 2027\. \(400 · YEAR_NOT_NEXT\)/)).toBeInTheDocument();
   });
 
+  it('a month before the books begin is not reopened: the refusal stays in the dialog', async () => {
+    vi.mocked(api.reopenMonth).mockRejectedValue(refuse(409, 'MONTH_BEFORE_START'));
+    open('/accounts/years', 'OWNER');
+    await userEvent.click(await screen.findByRole('button', { name: 'Dobara kholein: January 2027' }));
+    const dialog = screen.getByRole('dialog', { name: 'January 2027 dobara kholein?' });
+    await userEvent.type(within(dialog).getByLabelText(/Wajah/), 'Test');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Dobara kholein' }));
+    expect(await within(dialog).findByText('Hisaab is mahine ke baad shuru hota hai, is liye yeh mahina band hi rehta hai. (409 · MONTH_BEFORE_START)')).toBeInTheDocument();
+  });
+
   it('without accounts.period.lock nothing can be changed; without any code the page is closed', async () => {
     // The server gives no `allowed` to a reader.
     const reader = { ...YEARS, years: [{ ...YEAR, months: YEAR.months.map(month => ({ ...month, allowed: { lock: false, reopen: false } })) }] };
@@ -643,11 +699,17 @@ describe('Years & months', () => {
 });
 
 describe('Error texts', () => {
-  /** Contract 7 (10.1 routes) and 11 ("Extra error codes", the BILL_FILE_* codes of 4.2). */
+  /** Contract 7 (10.1 routes) and 11 ("Extra error codes", the BILL_FILE_* codes of 4.2); 10.2 contract 5, 7, 9 and 13. */
   const CONTRACT_CODES = [
     'ACCOUNT_CODE_EXISTS', 'ACCOUNT_NAME_EXISTS', 'ACCOUNT_IN_USE', 'SYSTEM_ACCOUNT', 'ALREADY_SET_UP', 'YEAR_OVERLAP', 'MONTH_NOT_OVER', 'MONTH_HAS_WAITING',
     'MONTH_STATE_CHANGED', 'YEAR_CLOSED', 'MONTH_LOCKED', 'NO_YEAR', 'ACCOUNT_INACTIVE', 'ACCOUNT_NOT_BY_HAND', 'ENTRY_NOT_BALANCED', 'PARTY_REQUIRED',
     'ENTRY_NOT_WAITING', 'ENTRY_NOT_POSTED', 'REVERSAL_EXISTS', 'ENTRY_IS_AUTOMATIC', 'REPORT_TOO_LARGE',
+    'ENTRY_IS_OPENING', 'MONEY_KIND_NOT_ALLOWED', 'MONTH_BEFORE_START', 'OPENING_EXISTS', 'OPENING_FIGURES_CHANGED', 'OPENING_TRY_AGAIN', 'OPENING_DAY_NOT_CLOSED',
+    'OPENING_UNVALUED_STOCK', 'OPENING_CUT_OFF_FIXED', 'OPENING_TOO_EARLY', 'ENTRIES_BEFORE_START', 'OPENING_MONEY_MISSING', 'OPENING_ACCOUNT_NOT_TYPED', 'OPENING_EMPTY',
+    'OPENING_TOO_MANY_LINES', 'OPENING_CUT_OFF_INVALID',
+    // Mahir 10.3 contract 8.
+    'MONTH_HAS_UNPOSTED', 'LINE_IS_SORTED', 'ALREADY_SORTED', 'SORT_BEFORE_LINE', 'LINE_NOT_FOUND', 'LINK_ACCOUNT_NOT_ALLOWED', 'METHOD_NOT_LINKABLE', 'EXPENSE_HEAD_NOT_FOUND',
+    'PAYMENT_METHOD_NOT_FOUND', 'NO_OPENING', 'POSTING_OFF_HERE',
     'NOT_SET_UP', 'YEAR_NOT_NEXT', 'ENTRY_IS_REVERSAL', 'ACCOUNT_NOT_FOUND', 'ENTRY_NOT_FOUND', 'MONTH_NOT_FOUND', 'PARTY_NOT_FOUND', 'IDEMPOTENCY_CONFLICT',
     'BILL_FILE_TOO_LARGE', 'BILL_FILE_TYPE_NOT_ALLOWED', 'BILL_FILE_INVALID', 'BILL_FILE_LIMIT', 'BILL_FILE_RATE_LIMITED', 'BILL_FILE_STORAGE_UNAVAILABLE',
     'BILL_FILE_NOT_FOUND', 'BILL_FILE_MISSING', 'BILL_FILE_INTEGRITY',
@@ -661,6 +723,13 @@ describe('Error texts', () => {
       expect(text, code).toMatch(new RegExp(`\\(409 · ${code}\\)$`));
     }
     expect(new Set(CONTRACT_CODES.map(code => describeAccountsError(refuse(409, code)).replace(/ \(409.*$/, ''))).size).toBe(CONTRACT_CODES.length);
+  });
+
+  it('adds the names and dates an opening refusal carries', () => {
+    expect(describeAccountsError(refuse(409, 'OPENING_DAY_NOT_CLOSED', { open_day_date: '2026-12-31' }))).toMatch(/Khula din: 31 Dec 2026\./);
+    expect(describeAccountsError(refuse(400, 'OPENING_MONEY_MISSING', { accounts: [{ name: 'Bank Alif' }, { name: 'Wallet Bay' }] }))).toMatch(/Baqi: Bank Alif, Wallet Bay\./);
+    expect(describeAccountsError(refuse(400, 'OPENING_ACCOUNT_NOT_TYPED', { account: { name: 'Stock (maal)' } }))).toMatch(/Khata: Stock \(maal\)\./);
+    expect(describeAccountsError(refuse(400, 'OPENING_TOO_MANY_LINES', { lines: 5200, max_lines: 5000 }))).toMatch(/5200 lines hain, zyada se zyada 5000\./);
   });
 
   it('explains each way an entry does not balance, a refused field and a missing permission', () => {

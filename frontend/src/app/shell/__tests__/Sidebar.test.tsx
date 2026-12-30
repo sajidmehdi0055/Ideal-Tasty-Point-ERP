@@ -268,11 +268,11 @@ describe('Sidebar visibility by permission (Identity 1B)', () => {
     const names = (role: Role) => navSectionsFor(defaultPermissions(role), role).flatMap(section => section.items.map(item => item.label));
     // Mahir 4.4 Part B (contract 6): plus the Price list, read-only.
     // Mahir 8.1 (PKQ-179): the sales reports are for whoever sees the day report.
-    // Mahir 10.1 (PKQ-192 Q-7 a, Q-8 a): plus the five Accounting screens.
+    // Mahir 10.1 (PKQ-192 Q-7 a, Q-8 a): plus the Accounting screens; Mahir 10.3 adds three.
     expect(names('ACCOUNTANT')).toEqual([
-      'Dashboard', 'Z-report', 'Registers', 'Daily pack', 'Sale report', 'Bill wise', 'Item sale', 'Category & department', 'Hourly sales', 'Kitchen & delivery time', 'Waiter', 'Day report',
+      'Dashboard', 'Z-report', 'Registers', 'Daily pack', 'Sale report', 'Bill wise', 'Item sale', 'Category & department', 'Hourly sales', 'Cancellations', 'Discounts', 'Kitchen & delivery time', 'Waiter', 'Day report',
       'Supplier balances', 'Supplier payments', 'Price list', 'Purchases & Rates', 'Purchase bills', 'Purchase returns',
-      'Manual entries', 'Ledger', 'Trial balance', 'Chart of accounts', 'Years & months',
+      'Manual entries', 'To sort', 'Ledger', 'Trial balance', 'Checks', 'Chart of accounts', 'Automatic entries', 'Years & months',
     ]);
     expect(names('CASHIER')).toContain('Supplier payments');
     expect(names('CASHIER')).not.toContain('Supplier balances');
@@ -281,20 +281,21 @@ describe('Sidebar visibility by permission (Identity 1B)', () => {
 
   it('Mahir 10.1: the Accounting group shows only the screens each accounts.* code opens, and nothing of later slices', () => {
     const labels = (codes: string[]) => navSectionsFor(codes).flatMap(section => section.items.map(item => `${section.label} › ${item.label}`));
-    expect(labels(['accounts.entry.record'])).toEqual(['Accounting › Manual entries']);
+    expect(labels(['accounts.entry.record'])).toEqual(['Accounting › Manual entries', 'Accounting › To sort']);
     expect(labels(['accounts.ledger.view'])).toEqual([
-      'Accounting › Manual entries', 'Accounting › Ledger', 'Accounting › Trial balance', 'Accounting › Chart of accounts', 'Accounting › Years & months',
+      'Accounting › Manual entries', 'Accounting › To sort', 'Accounting › Ledger', 'Accounting › Trial balance', 'Accounting › Checks', 'Accounting › Chart of accounts',
+      'Accounting › Automatic entries', 'Accounting › Years & months',
     ]);
-    expect(labels(['accounts.chart.manage'])).toEqual(['Accounting › Chart of accounts']);
+    expect(labels(['accounts.chart.manage'])).toEqual(['Accounting › Chart of accounts', 'Accounting › Automatic entries']);
     expect(labels(['accounts.period.lock'])).toEqual(['Accounting › Years & months']);
     // The two Owner-only codes open no screen by themselves.
     expect(labels(['accounts.entry.approve', 'accounts.period.reopen'])).toEqual([]);
     const names = (role: Role) => navSectionsFor(defaultPermissions(role), role).flatMap(section => section.items.map(item => item.label));
-    // The Manager writes entries and sees only his own (PKQ-192 Q-16 a); Cashier, Store Keeper and Kitchen see no Accounting.
-    expect(names('MANAGER').filter(label => ['Manual entries', 'Ledger', 'Trial balance', 'Chart of accounts', 'Years & months'].includes(label))).toEqual(['Manual entries']);
-    expect(navSectionsFor(defaultPermissions('OWNER'), 'OWNER').find(section => section.label === 'Accounting')?.items.map(item => item.label)).toEqual(['Manual entries', 'Ledger', 'Trial balance', 'Chart of accounts', 'Years & months']);
+    // The Manager writes entries and sees only his own (PKQ-192 Q-16 a) and To sort (PKQ-260); Cashier, Store Keeper and Kitchen see no Accounting.
+    expect(names('MANAGER').filter(label => ['Manual entries', 'To sort', 'Ledger', 'Trial balance', 'Checks', 'Chart of accounts', 'Automatic entries', 'Years & months'].includes(label))).toEqual(['Manual entries', 'To sort']);
+    expect(navSectionsFor(defaultPermissions('OWNER'), 'OWNER').find(section => section.label === 'Accounting')?.items.map(item => item.label)).toEqual(['Manual entries', 'To sort', 'Ledger', 'Trial balance', 'Checks', 'Chart of accounts', 'Automatic entries', 'Years & months']);
     for (const role of ['CASHIER', 'STORE_KEEPER', 'KITCHEN', 'STATION'] as const) expect(names(role)).not.toContain('Manual entries');
-    for (const later of ['Cash book', 'Nafa nuqsan', 'Balance sheet', 'Khud banne wali entries']) expect(names('OWNER')).not.toContain(later);
+    for (const later of ['Cash book', 'Nafa nuqsan', 'Balance sheet']) expect(names('OWNER')).not.toContain(later);
     renderWith(['accounts.entry.record']);
     expect(screen.getByRole('link', { name: 'Manual entries', hidden: true })).toHaveAttribute('href', '/accounts/entries');
   });

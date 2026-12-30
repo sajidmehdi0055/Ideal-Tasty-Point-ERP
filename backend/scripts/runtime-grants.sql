@@ -522,6 +522,10 @@ GRANT INSERT (branch_id, recipe_id, group_id, actor_id) ON menu_recipe_group_ass
 -- docs/engineering/mahir-3.4-food-timing-contract.md D-1, D-4, 3). A category's
 -- or item's selling days and hours are editable columns (menu.manage; audited).
 GRANT INSERT (sell_days, sell_from, sell_to), UPDATE (sell_days, sell_from, sell_to) ON menu_category, menu_item TO :"runtime_role";
+-- Preparation time per item (migration 202612310710_menu_item_preparation_time,
+-- docs/engineering/item-preparation-time-contract.md 2): an editable column (menu.manage; audited). Stamped (no grant):
+-- kds_ticket.prep_minutes, prep_general.
+GRANT INSERT (prep_minutes), UPDATE (prep_minutes) ON menu_item TO :"runtime_role";
 -- Mahir parity slice 5.4 (migration 202612310140_inventory_production, docs/engineering/mahir-5.4-production-contract.md 3.2).
 -- Stamped (no grant): scale, updated_at, finalized_role, finalized_at, extra_cost, input_cost, unpriced_lines, total_cost,
 -- unit_cost, output_cost, business_date; lines: planned_quantity_base, conversion_factor, quantity_base, base_uom_id, cost;
@@ -783,7 +787,34 @@ GRANT UPDATE (group_id) ON pos_customer TO :"runtime_role";
 -- of the per-branch POS setting row (SELECT on pos_setting is granted above).
 GRANT INSERT (delivery_limit_minutes), UPDATE (delivery_limit_minutes) ON pos_setting TO :"runtime_role";
 
--- Mahir parity slice 11.1 (migration 202612310760_activity_log_read, docs/engineering/mahir-11.1-activity-contract.md 2).
+-- Mahir parity slice 10.2 (migration 202612310720_accounts_opening_balances, docs/engineering/mahir-10.2-opening-balances-contract.md).
+-- The opening entry's cut-off and the mark of a money account; the read functions of POS and Inventory are SELECT only.
+GRANT INSERT (cut_off_at) ON acc_entry TO :"runtime_role";
+GRANT INSERT (money_kind), UPDATE (money_kind) ON acc_account TO :"runtime_role";
+GRANT EXECUTE ON FUNCTION acc_writers_settled(), pos_accounts_last_close_read(text, date), pos_accounts_opening_read(text, date, timestamptz),
+  inventory_accounts_supplier_read(text, date, timestamptz), inventory_accounts_stock_read(text, date, timestamptz) TO :"runtime_role";
+
+-- Mahir parity slice 10.3 (migration 202612310750_accounts_counter_entries, docs/engineering/mahir-10.3-counter-entries-contract.md).
+-- Automatic entries are written by acc_post_counter_day (SECURITY DEFINER) only: still no INSERT on the source columns of
+-- acc_entry, on acc_entry_line.rule or on acc_source_skip, and no EXECUTE on the functions it calls inside.
+GRANT SELECT ON acc_link, acc_to_sort_line, acc_source_skip TO :"runtime_role";
+GRANT INSERT (id, branch_id, expense_head_id, payment_method_id, method_kind, account_id, updated_by), UPDATE (account_id, updated_by)
+  ON acc_link TO :"runtime_role";
+GRANT INSERT (settles_line_id) ON acc_entry_line TO :"runtime_role";
+GRANT EXECUTE ON FUNCTION acc_link_fits(uuid, boolean), acc_books_start(text), acc_pending_days(text), pos_accounts_days_read(text, date),
+  acc_post_counter_day(text, uuid) TO :"runtime_role";
+
+-- Two servers, stage 3 (migration 202612310730_platform_sync_heartbeat, ADR-0028): one row, overwritten. No DELETE or TRUNCATE.
+GRANT SELECT, INSERT, UPDATE ON sync_heartbeat TO :"runtime_role";
+
+-- CRM-2 (migration 202612310740_pos_customer_lists, docs/engineering/crm-2-customer-lists-contract.md 3). Allergy and
+-- preference of a customer; the limits of the customer lists on the per-branch POS setting row (a new row takes the start
+-- values of the columns, so no INSERT; SELECT on both tables is granted above).
+GRANT INSERT (allergy, preference), UPDATE (allergy, preference) ON pos_customer TO :"runtime_role";
+GRANT UPDATE (crm_new_days, crm_regular_days, crm_regular_orders, crm_not_seen_days, crm_lost_days, crm_top_days, crm_top_count,
+  crm_complaint_days) ON pos_setting TO :"runtime_role";
+
+-- Mahir parity slice 11.1 (migration 202612310790_activity_log_read, docs/engineering/mahir-11.1-activity-contract.md 2).
 -- The Activity screen reads audit rows only through these SECURITY DEFINER functions (one branch, at most 31 days, a row
 -- limit, personal values hidden). No SELECT on the view activity_log or on any audit table; the audit tables stay
 -- insert-only. activity_hide() and activity_check_range() are called by them only (no grant).

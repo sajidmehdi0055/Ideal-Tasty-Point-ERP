@@ -90,6 +90,8 @@ export interface MenuItem extends Omit<MenuItemRow, 'size_count' | 'price_from' 
   deal_parts: DealPart[] | null; // active parts in order; null for an ITEM
   /** Mahir 3.4 (D-4): the item's / deal's OWN timing (not its category's), or null; absent from an older server. */
   timing?: SellTiming | null;
+  /** The item's own preparation time in minutes (item-preparation-time-contract.md 4); null = the general kitchen limit; absent from an older server. */
+  prep_minutes?: number | null;
   created_at: string;
 }
 export interface AddonRow { id: string; name: string; name_ur: string | null; price: Money; sort_order: number; active: boolean }
@@ -154,6 +156,8 @@ export interface BulkSize { id: string; name: string; name_ur: string | null; pr
 export interface BulkItem {
   id: string; kind: Kind; code: string | null; name: string; name_ur: string | null;
   category_id: string; category_name: string; department_id: string | null; department_name: string | null; active: boolean;
+  /** The item's own preparation time; null = the general kitchen limit (always on a deal). */
+  prep_minutes?: number | null;
   sizes: BulkSize[];
 }
 export interface BulkGrid { rows: BulkItem[]; truncated: boolean }
@@ -185,10 +189,11 @@ export interface PriceGroupPricesResult {
 export type BulkItemField = 'code' | 'name' | 'name_ur' | 'category_id' | 'department_id' | 'active';
 export type BulkSizeField = 'price' | 'active' | 'name' | 'name_ur';
 export type BulkCell =
+  | { target: 'ITEM'; id: string; field: 'prep_minutes'; expected: number | null; value: number | null }
   | { target: 'ITEM'; id: string; field: BulkItemField; expected: string | boolean | null; value: string | boolean | null }
   | { target: 'SIZE'; id: string; field: BulkSizeField; expected: string | boolean | null; value: string | boolean | null };
 export type BulkTool = 'GRID' | 'PRICE_CHANGE' | 'TIDY_SPACES' | 'FILL_CODES';
-export interface BulkSummary { prices: number; names: number; urdu_names: number; codes: number; categories: number; departments: number; on_off: number }
+export interface BulkSummary { prices: number; names: number; urdu_names: number; codes: number; categories: number; departments: number; on_off: number; prep_times: number }
 export interface BulkSaveResult { menu_version: string; changed: number; summary: BulkSummary }
 export interface BulkChangedRow {
   target: 'ITEM' | 'SIZE'; id: string; field: string; expected: unknown; current: unknown; item_id: string; item_name: string; size_name: string | null;
@@ -294,6 +299,7 @@ export interface CreateItem {
   price?: Money; // → one size "Regular"
   addon_group_ids?: string[]; // 0 … 20, active groups
   timing?: SellTiming | null; // Mahir 3.4 (D-4)
+  prep_minutes?: number | null; // 1 … 240; null / absent = the general kitchen limit
 }
 export interface DealPartInput {
   id?: string; // PUT only: an existing active part of this deal (kept, edited); absent = new part
@@ -314,6 +320,8 @@ export interface ItemPatch {
   department_id?: string; sort_order?: number; active?: boolean;
   /** Mahir 3.4 (D-4): absent = unchanged, null = removed. */
   timing?: SellTiming | null;
+  /** Absent = unchanged, null = removed; never on a deal. */
+  prep_minutes?: number | null;
 }
 export interface SizePatch { name?: string; name_ur?: string | null; sort_order?: number; active?: boolean; variant_id?: string | null }
 
@@ -656,6 +664,9 @@ export interface CustomerRow extends Partial<CustomerProfile> {
   blacklisted_by?: string | null;
   blacklisted_by_name?: string | null;
   blacklisted_at?: string | null;
+  /** CRM-2: absent from an older server. */
+  allergy?: string | null;
+  preference?: string | null;
   /** Mahir 9.4 (6): the active group. `level` and `figures` only with `figures=true`; `spend` only for `customer.credit.manage`. */
   group?: { id: string; name: string } | null;
   level?: ({ id: string; held_until?: string } & CustomerLevelLabel) | null; // held_until: one customer (GET /:id)
@@ -665,7 +676,7 @@ export interface CustomerRow extends Partial<CustomerProfile> {
 // --- Mahir 9.4: customer groups and levels (mahir-9.4-groups-levels-contract.md 6) ----------------------
 export type CustomerLevelColour = 'AMBER' | 'GREY' | 'BLUE' | 'GREEN';
 export interface CustomerLevelLabel { name: string; colour: CustomerLevelColour }
-export interface CustomerFigures { order_count: number; last_order_at: string | null; spend?: Money }
+export interface CustomerFigures { order_count: number; last_order_at: string | null; spend?: Money; list_spend?: Money } // list_spend: CRM-2, only list=TOP
 /** GET /api/pos/customer-labels: the active ones, for filters and the form. */
 export interface CustomerLabels { groups: { id: string; name: string }[]; levels: ({ id: string } & CustomerLevelLabel)[] }
 export interface CustomerGroupRow extends SetupRow { customer_count: number }
@@ -742,6 +753,27 @@ export interface LedgerEntry {
 export interface CustomerDetail extends CustomerRow {
   ledger: LedgerEntry[]; // newest 20
   pending_credit_requests: CreditRequest[];
+}
+// --- CRM-2: customer lists (crm-2-customer-lists-contract.md 2, 4) ---------------------------------------
+export type CustomerListCode = 'NEW' | 'REGULAR' | 'NOT_SEEN' | 'LOST' | 'TOP' | 'CREDIT' | 'COMPLAINT';
+export interface CustomerListLimits {
+  crm_new_days: number; crm_regular_days: number; crm_regular_orders: number; crm_not_seen_days: number; crm_lost_days: number;
+  crm_top_days: number; crm_top_count: number; crm_complaint_days: number;
+}
+/** `COMPLAINT` is null without `complaint.view`. */
+export interface CustomerListsOverview { limits: CustomerListLimits; counts: Record<CustomerListCode, number | null> }
+/** CRM-1 (docs/engineering/crm-1-customer-page-contract.md 3): a part is null, and `spend` / `average` absent, without its right. */
+export interface CustomerDish { menu_item_id: string; name: string; orders: number; quantity: number }
+export interface CustomerPageSummary {
+  orders: { order_count: number; spend?: Money; average?: Money | null; first_order_at: string | null; last_order_at: string | null; dishes: CustomerDish[] } | null;
+  complaints: { count: number } | null;
+  reviews: { count: number } | null;
+  bookings: { count: number } | null;
+}
+export interface CustomerOrderRow {
+  id: string; order_number: number; order_type: OrderType; order_reference: string | null; created_at: string;
+  grand_total: Money; payment_state: PaymentState; on_credit: boolean; refunded: Money;
+  items: { item_name: string; size_name: string; quantity: number }[];
 }
 export interface Collection {
   id: string; collection_number: number; customer: { id: string; name: string; phone: string };
@@ -893,8 +925,8 @@ export interface CashEntryBody {
   corrects_entry_id?: string;
 }
 export interface CloseShiftBody { counted_cash: Money; expected_cash: Money; note?: string }
-export interface CustomerInput extends Partial<CustomerProfile> { name: string; phone: string; credit_allowed: boolean; credit_limit: Money; note?: string | null; blacklist_reason?: string }
-export interface CustomerPatch extends Partial<CustomerProfile> { name?: string; phone?: string; credit_allowed?: boolean; credit_limit?: Money; note?: string | null; active?: boolean; blacklist_reason?: string }
+export interface CustomerInput extends Partial<CustomerProfile> { name: string; phone: string; credit_allowed: boolean; credit_limit: Money; note?: string | null; allergy?: string | null; preference?: string | null; blacklist_reason?: string }
+export interface CustomerPatch extends Partial<CustomerProfile> { name?: string; phone?: string; credit_allowed?: boolean; credit_limit?: Money; note?: string | null; allergy?: string | null; preference?: string | null; active?: boolean; blacklist_reason?: string }
 export interface CollectionBody { method_id: string; amount: Money; tendered?: Money; reference?: string | null; note?: string | null }
 export interface PaymentMethodInput { name: string; kind: 'CARD' | 'ONLINE' | 'BANK'; reference_required: boolean; sort_order?: number; account_no?: string }   // 1.9: account_no iff BANK
 export interface PaymentMethodPatch { name?: string; reference_required?: boolean; sort_order?: number; active?: boolean; account_no?: string }

@@ -54,7 +54,7 @@ describe('settings list', () => {
 
   it('every POS setup entry names a real tab, so its permissions are the tab\'s own', () => {
     const tabs = SETTING_GROUPS.flatMap(group => group.items).filter(entry => entry.to.startsWith('/pos-setup/'));
-    expect(tabs).toHaveLength(8);
+    expect(tabs).toHaveLength(10);
     for (const entry of tabs) expect(POS_TABS.find(tab => tab.to === entry.to.split('#')[0])?.permissions).toEqual(entry.permissions);
   });
 
@@ -109,7 +109,7 @@ describe('settings list', () => {
     expect(find('GST')).toEqual(['Tax']);
     expect(find('gari')).toEqual(['Car Service']);
     expect(find('expiry label')).toEqual(['Expiry label']);
-    expect(find('accounting')).toEqual(['Chart of accounts', 'Years & months']);
+    expect(find('accounting')).toEqual(['Chart of accounts', 'Automatic entries', 'Years & months']);
     expect(find('zzz')).toEqual([]);
     expect(find('  ')).toHaveLength(SETTING_GROUPS.flatMap(group => group.items).length);
   });

@@ -5,6 +5,9 @@
 export const ACCOUNT_GROUPS = ['ASSET', 'LIABILITY', 'OWNER', 'INCOME', 'FOOD_COST', 'EXPENSE'] as const;
 export type AccountGroup = (typeof ACCOUNT_GROUPS)[number];
 
+export const MONEY_KINDS = ['CASH', 'BANK', 'WALLET'] as const;
+export type MoneyKind = (typeof MONEY_KINDS)[number];
+
 export interface Account {
   id: string;
   code: string;
@@ -14,12 +17,16 @@ export interface Account {
   /** false: written by the software only (no hand-written line). */
   hand_allowed: boolean;
   party_kind: 'CUSTOMER' | 'SUPPLIER' | 'RIDER' | 'STAFF' | null;
+  /** Cash box, bank account or wallet (Mahir 10.2); counter and office cash are always CASH. */
+  money_kind: MoneyKind | null;
   active: boolean;
 }
 export interface AccountInput {
   code: string;
   name: string;
   account_group: AccountGroup;
+  /** Only on an ordinary asset account; null takes the mark away. */
+  money_kind?: MoneyKind | null;
 }
 export type AccountPatch = Partial<AccountInput> & { active?: boolean };
 export const ACCOUNT_CODE_PATTERN = /^[0-9A-Za-z][0-9A-Za-z.-]{0,11}$/;
@@ -37,6 +44,8 @@ export interface Month {
   over: boolean;
   /** Entries of the month that still wait for the Owner. */
   waiting_entries: number;
+  /** Mahir 10.3: business days of the month that are open or have no entry yet; the month is not locked before. */
+  unposted_days?: number;
   allowed: { lock: boolean; reopen: boolean };
 }
 export interface Year {
@@ -111,6 +120,8 @@ export interface EntryRow {
   /** The live reversal of this entry (waiting or counted). */
   reversal: { id: string; number: string } | null;
   file_count: number;
+  /** Mahir 10.3: the business day of an automatic counter entry (its day report); else null. */
+  source_day_id?: string | null;
   allowed: { decide: boolean; reverse: boolean; add_file: boolean };
 }
 export interface EntryDetail extends EntryRow {
@@ -178,4 +189,213 @@ export interface TrialBalance {
   totals: TrialBalanceFigures;
   /** closing debit − closing credit of the totals; 0.00 when the books balance. */
   difference: string;
+}
+
+/* Mahir 10.2 opening balances, exactly as backend/src/accounts/domain/opening.ts. Debit = "Hamare paas", credit = "Dena hai". */
+
+/** One counter, customer, supplier or rider of a software row; exactly one side is above zero (a counter counted at 0: none). */
+export interface OpeningPart {
+  id: string;
+  name: string;
+  debit: string;
+  credit: string;
+  /** Counter cash only: when that counter's cash was counted; else null. */
+  counted_at: string | null;
+}
+export interface OpeningSoftwareRow {
+  account: Account;
+  debit: string;
+  credit: string;
+  /** Empty for stock. */
+  parts: OpeningPart[];
+}
+/** Stock that is in no total. `location_name` null: on the way between places. */
+export interface UnvaluedStock {
+  item_id: string;
+  item_code: string;
+  item_name: string;
+  location_id: string | null;
+  location_name: string | null;
+  quantity: string;
+  reason: 'NO_RATE' | 'MINUS';
+}
+export interface OpeningFigures {
+  start_date: string;
+  cut_off_at: string;
+  figures_hash: string;
+  software_rows: OpeningSoftwareRow[];
+  unvalued_stock: UnvaluedStock[];
+}
+export interface OpeningTypedAccount extends Account {
+  /** The save needs a line for it, 0 allowed. */
+  required: boolean;
+  /** A correction: the saved amounts, 0 where 0 was answered. null: a first entry, or an account to ask again. */
+  saved: { debit: string; credit: string } | null;
+}
+export type OpeningBlocker = 'OPENING_TOO_EARLY' | 'MONTH_LOCKED' | 'ENTRIES_BEFORE_START' | 'OPENING_DAY_NOT_CLOSED';
+export interface OpeningPreview extends OpeningFigures {
+  typed_accounts: OpeningTypedAccount[];
+  replaces_entry_id: string | null;
+  /** That entry, to show old and new side by side; null = the first one. */
+  saved_entry: OpeningEntry | null;
+  /** The codes that would refuse a save now. */
+  blocked_by: OpeningBlocker[];
+  open_day_date: string | null;
+}
+export interface OpeningEntry {
+  id: string;
+  number: string;
+  entry_date: string;
+  cut_off_at: string;
+  state: EntryState;
+  created_by_name: string | null;
+  created_at: string;
+  rows: { account: Account; debit: string; credit: string; remark: string | null }[];
+  totals: { debit: string; credit: string };
+}
+export interface OpeningBalances {
+  start_date: string | null;
+  entry: OpeningEntry | null;
+}
+export interface OpeningLineInput {
+  account_id: string;
+  /** Exactly one of `debit` and `credit`; 0 allowed. */
+  debit?: string;
+  credit?: string;
+}
+export interface OpeningInput {
+  cut_off_at: string;
+  figures_hash: string;
+  lines: OpeningLineInput[];
+  accept_unvalued_stock: boolean;
+  /** A correction: both together. */
+  replaces_entry_id?: string;
+  reason?: string;
+}
+
+/* Mahir 10.3 entries from the counter, exactly as backend/src/accounts/domain/counter.ts. */
+
+export type LinkSource = 'HEAD' | 'METHOD';
+export interface AccountLink {
+  id: string;
+  name: string;
+  active: boolean;
+  account: Account | null;
+  /** The account can still take the link; null without an account. false: its money goes to "to sort". */
+  fits: boolean | null;
+}
+export interface Links {
+  heads: AccountLink[];
+  methods: (AccountLink & { kind: string })[];
+}
+
+export type PendingReason = 'DAY_OPEN' | 'NO_YEAR' | 'YEAR_CLOSED' | 'MONTH_LOCKED' | 'WAITING';
+export interface PendingDay {
+  day_id: string;
+  business_date: string;
+  closed_at: string | null;
+  reason: PendingReason;
+}
+export interface PostingRun {
+  posted: number;
+  nothing: number;
+  pending: Omit<PendingDay, 'closed_at'>[];
+  busy: boolean;
+}
+
+export type ToSortAccount = 'CASH' | 'BANK';
+export interface ToSortFilters {
+  account: ToSortAccount;
+  /** OPEN: not yet sorted in full (what waits for the Owner is still open). */
+  state: 'OPEN' | 'ALL';
+  from?: string;
+  to?: string;
+}
+export interface ToSortLine {
+  line_id: string;
+  account: ToSortAccount;
+  entry_id: string;
+  entry_number: string;
+  kind: EntryKind;
+  /** The posting rule of an automatic line (C8, C10, C14 …); null on a hand-written one. */
+  rule: string | null;
+  date: string;
+  days_old: number;
+  remark: string | null;
+  /** null when the line has its own remark. */
+  narration: string | null;
+  debit: string;
+  credit: string;
+  sorted_amount: string;
+  waiting_amount: string;
+  left_amount: string;
+  /** A reversal of its entry waits for the Owner: it cannot be sorted now. */
+  reversal_waiting: boolean;
+}
+export interface ToSortTotal {
+  account: ToSortAccount;
+  lines: number;
+  debit: string;
+  credit: string;
+  sorted: string;
+  waiting: string;
+  left_debit: string;
+  left_credit: string;
+}
+export interface ToSortPage {
+  /** Of every line the filters choose, both accounts always. */
+  totals: ToSortTotal[];
+  lines: ToSortLine[];
+  next_cursor: string | null;
+}
+export interface SortInput {
+  entry_date: string;
+  narration: string;
+  settles: { line_id: string; amount: string }[];
+  lines: EntryLineInput[];
+}
+
+/** `difference` = ledger − source. */
+export interface Compared {
+  ledger: string;
+  source: string;
+  difference: string;
+}
+export interface NamedDifference extends Compared {
+  id: string;
+  /** null without the caller's right to see customers (customer.view) or riders (pos.rider.view). */
+  name: string | null;
+}
+export type CheckKind = 'CASH' | 'CARD' | 'BANK' | 'CREDIT';
+export interface PartyCheck extends Compared {
+  equal: boolean;
+  /** Only the names that differ: two of them can cancel each other out in the total. */
+  differing: NamedDifference[];
+}
+export interface CheckedDay {
+  day_id: string;
+  business_date: string;
+  closed_at: string | null;
+  state: 'POSTED' | 'NOTHING_TO_POST' | PendingReason;
+  entry: { id: string; number: string } | null;
+  sales: (Compared & { cancelled_later: string }) | null;
+  methods: (Compared & { kind: CheckKind })[] | null;
+  /** Balances at the end of the date, on its last day; null while a day up to it has no entry. */
+  counter_cash: (Compared & { counters: { id: string; name: string; counted: string }[] }) | null;
+  rider_cash: PartyCheck | null;
+  rider_debt: PartyCheck | null;
+  customers: PartyCheck | null;
+}
+export interface Checks {
+  month: string;
+  /** The day the books start; null: no opening balances yet, so nothing is compared. */
+  start_date: string | null;
+  checked_at: string;
+  differences: number;
+  all_equal: boolean;
+  days: CheckedDay[];
+  /** Every day without its entry, of any month. */
+  pending: PendingDay[];
+  to_sort: (Compared & { account: ToSortAccount })[];
+  both_sides: Compared;
 }

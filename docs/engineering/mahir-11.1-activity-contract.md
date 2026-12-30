@@ -1,6 +1,6 @@
 # Mahir 11.1: Activity and Order trail, build contract
 
-Module: a new read-only composer `activity`. Screens: [11-staff-settings.md](../requirements/mahir-parity/11-staff-settings.md) (last section). Design (approved, build as drawn; its names and figures are samples): `docs/design/mahir-11.1/`. Decision: PKQ-274. Branch `feat/mahir-11.1-activity`. One builder, backend and frontend. Written and proved by the Architect: migration `202612310760_activity_log_read.sql` and its block in `runtime-grants.sql`.
+Module: a new read-only composer `activity`. Screens: [11-staff-settings.md](../requirements/mahir-parity/11-staff-settings.md) (last section). Design (approved, build as drawn; its names and figures are samples): `docs/design/mahir-11.1/`. Decision: PKQ-274. Branch `feat/mahir-11.1-activity`. One builder, backend and frontend. Written and proved by the Architect: migration `202612310790_activity_log_read.sql` and its block in `runtime-grants.sql`.
 
 ## 1. Built, not touched
 

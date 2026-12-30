@@ -101,4 +101,10 @@ export function registerPosApprovalRoutes(
   app.get('/api/pos/reports/timing.csv', async (request, reply) => sendCsv(reply, await service.timingCsv(await auth(request), request.query)));
   app.get('/api/pos/reports/waiters', async request => service.waitersReport(await auth(request), request.query));
   app.get('/api/pos/reports/waiters.csv', async (request, reply) => sendCsv(reply, await service.waitersCsv(await auth(request), request.query)));
+
+  /* Mahir 8.6 (docs/engineering/mahir-8.6-cancellations-discounts-contract.md 3): cancellations, discounts, each also as CSV. */
+  app.get('/api/pos/reports/cancellations', async request => service.cancellationsReport(await auth(request), request.query));
+  app.get('/api/pos/reports/cancellations.csv', async (request, reply) => sendCsv(reply, await service.cancellationsCsv(await auth(request), request.query)));
+  app.get('/api/pos/reports/discounts', async request => service.discountsReport(await auth(request), request.query));
+  app.get('/api/pos/reports/discounts.csv', async (request, reply) => sendCsv(reply, await service.discountsCsv(await auth(request), request.query)));
 }

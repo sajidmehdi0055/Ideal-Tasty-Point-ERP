@@ -35,7 +35,7 @@ Endpoints, bodies and error codes: [docs/engineering/identity-1a-contract.md](..
 - An Owner cannot reset their own password (`409 CANNOT_RESET_SELF`); they use change-password, which checks the current one.
 - Login usernames that do not match the username format answer 401 and are not stored in the log (`username_attempted` null, `details.username_format_invalid: true`), so a password typed into the username field is not kept.
 - Security log: `identity_audit` is append-only (triggers reject UPDATE/DELETE/TRUNCATE; the API role can only INSERT, and not `occurred_at`, which the database stamps). Each row records the actor with their role and branch at that moment (`actor_role`, `actor_branch_id`; null when there is no actor, e.g. CLI, failed login, refresh reuse). Users and sessions can never be deleted.
-- Audited IP: the API does not configure Fastify `trustProxy`, so behind a reverse proxy the logged IP is the proxy's address until `trustProxy` is set for that deployment.
+- Audited IP: set `TRUST_PROXY=loopback` when a web server on the same machine passes the requests on (the VPS, deploy/vps); the logged IP is then the client's, taken from `X-Forwarded-For`, and only when the request comes from this machine. Without it the logged IP is the proxy's address.
 
 Settings (in `backend/.env`; defaults are ADR-0014 defaults the owner may revise):
 
@@ -132,6 +132,10 @@ Endpoints, response fields and error codes: [docs/engineering/stock-count-contra
 - Tables (migration `202612090040_inventory_stock_count`, additive): `stock_count`, `stock_count_line`, `stock_count_result`, `stock_count_audit`, sequences `stock_count_no_seq` and `stock_movement_ledger_seq`. No DELETE / TRUNCATE; lines updatable only while COUNTING; results and audit insert-only. Down refuses while any count exists or a per-user override of a count code exists; otherwise it removes the count objects, the `count.*` role rows and `ledger_seq` (the Store Keeper's `item.view` / `location.view` rows stay).
 
 **Upgrading to S3:** stop the API, run `npm run migrate` with the migration-owner `DATABASE_URL` (owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (every ledger insert now draws `stock_movement_ledger_seq`: without the new sequence grant **every stock movement fails** with a permission error), then start the new build and the new frontend together.
+
+## Automatic accounting entries (Mahir 10.3)
+
+Contract: [mahir-10.3-counter-entries-contract.md](../docs/engineering/mahir-10.3-counter-entries-contract.md). Every API process posts the closed business days that have no entry yet: at start, then 60 s after each run ends (`src/accounts/application/counter-posting.ts`); several processes are safe. Setting `ACCOUNTS_WORKER` (`on` / `off`, default `on`): **`off` on every copy of the restaurant server**, where "Run now" is refused too. A day that fails is logged as `ACCOUNTS_DAY_NOT_POSTED` with its id and error code and tried again by the next run; POS and the day close never wait for it. At shutdown the day in progress commits or rolls back. A long write transaction in any database of the same PostgreSQL server delays the posting (the check for unfinished writers is server-wide). The migration needs `scripts/runtime-grants.sql` again.
 
 ## Live notifications (ADR-0020 D-03, slice P1a)
 
@@ -270,6 +274,7 @@ Contract: [mahir-6.5-food-cost-contract.md](../docs/engineering/mahir-6.5-food-c
 
 **Upgrading to 6.5:** stop the API, take a backup, run `npm run migrate` (migration `202612310630_inventory_food_cost_target`; owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (without the new grants the food cost report and its targets fail), then start the new build and the new frontend together. The Down migration refuses once any target was entered: fix forward, or restore the backup.
 **Upgrading to Mahir 8.5:** stop the API, take a backup, run `npm run migrate` (migration `202612310690_pos_delivery_time_limit`: one column on `pos_setting`, 40 for every branch; owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (without the new grant every save of the POS settings fails, the Car Service switch included), then start the new build and the new frontend together. Every branch starts with a delivery limit of 40 minutes: an Owner or Manager changes it under POS setup, "Waqt ki hadein". The Down migration drops the column, and with it a changed limit.
+**Upgrading to the preparation time per item:** stop the API, take a backup, run `npm run migrate` (migration `202612310710_menu_item_preparation_time`: one column on `menu_item`, two stamped columns and a trigger on `kds_ticket`, no row rewritten; owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (without the new grant every save of a menu item fails), then start the new build and the new frontend together. Contract: [item-preparation-time-contract.md](../docs/engineering/item-preparation-time-contract.md). The Down migration refuses once an item or a ticket has a time.
 
 ## Low stock, demand sheet and levels per kitchen (Mahir 6.9)
 
@@ -283,11 +288,21 @@ Contract: [mahir-9.4-groups-levels-contract.md](../docs/engineering/mahir-9.4-gr
 
 **Upgrading to 9.4:** stop the API, take a backup, run `npm run migrate` (migration `202612310660_pos_customer_groups_levels`; owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (without the new grants the Customers page and the Counter's customer search fail), then start the new build and the new frontend together. Gold and Silver are written for every branch with users; on a fresh install `npm run user:create-owner` writes them. The Down migration refuses once a group, a changed level or a setting of `customer.export` exists: fix forward, or restore the backup.
 
+## One customer's page (CRM-1)
+
+Contract: [crm-1-customer-page-contract.md](../docs/engineering/crm-1-customer-page-contract.md). Read only, no migration, no new permission. `GET /api/pos/customers/:id/summary` and `/orders` (calendar days `from` / `to` in Asia/Karachi, both or neither); the lists of complaints, reviews and bookings take `customer_id` (bookings then without days). Each part needs its own present right; `spend` and `average` only with `customer.credit.manage`.
+
+## Customer lists, allergy and preference (CRM-2)
+
+Contract: [crm-2-customer-lists-contract.md](../docs/engineering/crm-2-customer-lists-contract.md). `GET /api/pos/customer-lists` (limits and counts), `GET /api/pos/customers?list=CODE` and its CSV, `GET` / `PATCH /api/pos/customer-list-settings` (`pos.setup`). Seven lists worked out on every read, never stored; who is on a list is only in `src/pos/persistence/customer-figures-sql.ts`. No new permission.
+
+**Upgrading to CRM-2:** stop the API, take a backup, run `npm run migrate` (migration `202612310740_pos_customer_lists`; owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (without the new grants a customer cannot be saved and the limits cannot be changed), then start the new build and the new frontend together. The Down migration refuses once a customer has an allergy or a preference.
+
 ## Activity and Order trail (Mahir 11.1)
 
 Contract: [mahir-11.1-activity-contract.md](../docs/engineering/mahir-11.1-activity-contract.md). `GET /api/activity`, `/counts`, `/people`, `/export.csv` and `/order-trail`: `activity.view` (no role starts with it) and, per section, the person's own view code. Audit rows are read only through three `SECURITY DEFINER` functions; `src/activity/domain/field-map.ts` names every value that may be shown. Read only.
 
-**Upgrading to 11.1:** stop the API with the shop closed, take a backup, run `npm run migrate` (migration `202612310760_activity_log_read`; owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (without the new grants the two pages answer 500; nothing else changes), then start the new build and the new frontend together. The Down migration refuses while anyone holds `activity.view`.
+**Upgrading to 11.1:** stop the API with the shop closed, take a backup, run `npm run migrate` (migration `202612310790_activity_log_read`; owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (without the new grants the two pages answer 500; nothing else changes), then start the new build and the new frontend together. The Down migration refuses while anyone holds `activity.view`.
 
 ## Daily variance (Mahir 6.6)
 
@@ -573,3 +588,5 @@ The optional AI layer of ADR-0012 (`/api/ai/*`, `AI_*` settings, `ai_audit_log`)
 - **Limitation:** without the header (all current clients) every POST is a separate receipt, exactly as before. Protection exists only for a client that generates one key per intended delivery and re-sends that same key and body on retry. This is **not** supplier-bill de-duplication: `supplier_bill_no` stays optional free text (ADR-0009 O-08) and two receipts with the same bill number are still allowed.
 
 Migration `202610030001_inventory_receipt_idempotency` (additive): new table `goods_receipt_request` (branch, actor, key, SHA-256 of the parsed body, unique FK to `goods_receipt`), immutable via the existing `inventory_reject_history_mutation()` triggers; the down migration refuses. Runtime role: `SELECT, INSERT` only — re-run `scripts/runtime-grants.sql` after migrating. No existing table or row is changed.
+
+**Upgrading to 10.2:** stop the API, take a backup, run `npm run migrate` (migration `202612310720_accounts_opening_balances`: two nullable columns, five functions, no row changed; owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (without the new grants the accounts set-up, a new or changed account and the opening balances fail), then start the new build. Where the accounts are already set up, the Owner marks his bank and wallet accounts himself.

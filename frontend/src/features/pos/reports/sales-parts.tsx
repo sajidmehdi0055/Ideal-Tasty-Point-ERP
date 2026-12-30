@@ -216,8 +216,8 @@ export function useFilterAddress(filters: Record<string, string | undefined> | n
   }, []);
 }
 
-/** The filters of a report with a choice of view above them, as in the designs of 8.2 and 8.3. */
-export function ViewFilters<V extends string>({ label, view, options, onView, onChange, error, children }: {
+/** The filters of a report with a choice of view above them, as in the designs of 8.2 and 8.3; `tabs`: the views stand above the card, as in the design of 8.6. */
+export function ViewFilters<V extends string>({ label, view, options, onView, onChange, error, tabs = false, children }: {
   label: string;
   view: V;
   options: readonly { value: V; label: string }[];
@@ -225,12 +225,23 @@ export function ViewFilters<V extends string>({ label, view, options, onView, on
   /** Any change of the view or of a filter. */
   onChange: () => void;
   error: string | undefined;
+  tabs?: boolean;
   children: ReactNode;
 }) {
+  const fields = (
+    <>
+      <div className="flex flex-wrap items-end gap-3">{children}</div>
+      {error ? (
+        <p role="alert" className="text-[13px] font-medium text-danger-700">
+          {error}
+        </p>
+      ) : null}
+    </>
+  );
   return (
-    <section aria-label="Filters" className={`${CARD} flex flex-col gap-3.5`} onChange={onChange}>
-      <div role="group" aria-label={label} className="flex flex-wrap items-center gap-1.5">
-        <span className="pr-2 font-bold">{label}:</span>
+    <section aria-label="Filters" className={tabs ? 'flex flex-col gap-4' : `${CARD} flex flex-col gap-3.5`} onChange={onChange}>
+      <div role="group" aria-label={label} className={`flex flex-wrap items-center ${tabs ? 'gap-2' : 'gap-1.5'}`}>
+        {tabs ? null : <span className="pr-2 font-bold">{label}:</span>}
         {options.map(option => (
           <button
             key={option.value}
@@ -246,12 +257,7 @@ export function ViewFilters<V extends string>({ label, view, options, onView, on
           </button>
         ))}
       </div>
-      <div className="flex flex-wrap items-end gap-3">{children}</div>
-      {error ? (
-        <p role="alert" className="text-[13px] font-medium text-danger-700">
-          {error}
-        </p>
-      ) : null}
+      {tabs ? <div className={`${CARD} flex flex-col gap-3.5`}>{fields}</div> : fields}
     </section>
   );
 }
@@ -324,7 +330,7 @@ export function ReportHeader({ title, about, disabled, download, printLabel = 'P
       {printing ? (
         <A4Print onDone={donePrinting}>
           <h1 style={{ fontSize: '18px', fontWeight: 800 }}>{title}</h1>
-          <p style={{ fontSize: '11px', marginBottom: '8px' }}>{print.about}</p>
+          <p style={{ fontSize: '11px', marginBottom: '8px', overflowWrap: 'anywhere' }}>{print.about}</p>
           <div className="flex flex-col gap-3">{print.body}</div>
         </A4Print>
       ) : null}
@@ -338,7 +344,7 @@ export function Kpi({ label, value, tone, children }: { label: string; value: st
   return (
     <div className={CARD} data-testid={`kpi-${label}`}>
       <div className="font-semibold text-ink-secondary">{label}</div>
-      <div className={`text-[26px] leading-snug font-extrabold print:text-[14px] ${tone === 'bad' ? 'text-danger-700' : 'text-ink'}`}>{value}</div>
+      <div className={`text-[26px] leading-snug font-extrabold [overflow-wrap:anywhere] print:text-[14px] ${tone === 'bad' ? 'text-danger-700' : 'text-ink'}`}>{value}</div>
       {children}
     </div>
   );

@@ -8,7 +8,7 @@ import { apiError, stubApi, type RouteHandler } from '../../catalog-settings/__t
 import { PosPage } from '../order/PosPage';
 import { COUNTER_STORAGE_KEY } from '../order/send-store';
 import { lastOrderText } from '../pay/CustomerFilters';
-import { CustomersPage } from '../pay/CustomersPage';
+import { renderCustomers } from './customer-routes';
 import { PosCustomerLabelsPage, ruleText } from '../setup/CustomerLabelsPage';
 import type { CounterCustomer, CustomerGroupRow, CustomerLabels, CustomerLevelRow, CustomerRow } from '../types';
 import { counterCustomer, createdOrder, json, menuHolder, POS2_MENU, stubCounterApi } from './pos2-fixtures';
@@ -40,11 +40,13 @@ const routes = (more: Record<string, RouteHandler> = {}): Record<string, RouteHa
   'GET /api/pos/customer-labels': () => json(LABELS),
   'GET /api/pos/customers/cu1': () => json(customerDetail({ ...ALI, level: { ...GOLD, held_until: '2027-01-12T07:00:00.000Z' } })),
   'GET /api/pos/customers/cu1/addresses': () => json({ items: [] }),
+  'GET /api/pos/customers/cu1/summary': () => json({ orders: { order_count: 3, spend: '900.00', average: '300.00', first_order_at: NOON, last_order_at: NOON, dishes: [] }, complaints: { count: 0 }, reviews: { count: 0 }, bookings: { count: 0 } }),
+  'GET /api/pos/customers/cu1/orders': () => json([]),
   'GET /api/pos/approval-requests': () => json([]),
   ...more,
 });
 const openPage = async (role: 'OWNER' | 'MANAGER' | 'CASHIER' = 'OWNER', permissions?: string[]) => {
-  renderWithAuth(<CustomersPage />, { role, ...(permissions ? { permissions } : {}), route: '/pos/customers' });
+  renderCustomers({ role, ...(permissions ? { permissions } : {}), route: '/pos/customers' });
   await screen.findByRole('table', { name: 'Customers' });
   return userEvent.setup();
 };
@@ -105,7 +107,7 @@ describe('Mahir 9.4: Customers page', () => {
   it('CSV: not for a Manager until customer.export is ticked; the same filters and sort, no page', async () => {
     vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:csv'), revokeObjectURL: vi.fn() }));
     const api = stubApi(routes({ 'GET /api/pos/customers.csv': () => new Response('name\n', { status: 200 }) }));
-    const first = renderWithAuth(<CustomersPage />, { role: 'MANAGER' });
+    const first = renderCustomers({ role: 'MANAGER' });
     await screen.findByRole('table', { name: 'Customers' });
     expect(screen.queryByRole('button', { name: 'CSV' })).not.toBeInTheDocument();
     first.unmount();
@@ -120,7 +122,7 @@ describe('Mahir 9.4: Customers page', () => {
   it('loading, a labels error (the list still works), an empty filter, a list error with Try again, and no access', async () => {
     let answer: () => Response = () => json([]);
     stubApi(routes({ [LIST]: () => answer(), 'GET /api/pos/customer-labels': () => apiError(500, 'INTERNAL_ERROR', 'Server down') }));
-    const view = renderWithAuth(<CustomersPage />, { role: 'OWNER' });
+    const view = renderCustomers({ role: 'OWNER' });
     expect(screen.getByText('Loading customers…')).toBeInTheDocument();
     expect(await screen.findByText('Abhi koi customer nahi')).toBeInTheDocument();
     expect(await screen.findByText(/^Groups & levels nahi khule/)).toBeInTheDocument();
@@ -134,7 +136,7 @@ describe('Mahir 9.4: Customers page', () => {
     await user.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByTestId('customer-cu1')).toBeInTheDocument();
     view.unmount();
-    renderWithAuth(<CustomersPage />, { permissions: ['item.view'] });
+    renderCustomers({ permissions: ['item.view'] });
     expect(screen.getByText("You don't have access to Customers")).toBeInTheDocument();
   });
 
@@ -177,16 +179,19 @@ describe('Mahir 9.4: Customers page', () => {
     expect(screen.getByRole('button', { name: 'Group lagayein' })).toBeDisabled();
   });
 
-  it('the drawer shows group, "Gold 12 Jan tak" and the figures; an edit keeps level and figures of the row', async () => {
+  it('the page shows group, "Gold 12 Jan tak" and the figures; an edit keeps level and figures', async () => {
     const api = stubApi(routes({
       'PATCH /api/pos/customers/cu1': () => json(plain({ ...ALI, name: 'Ali Sons' })),
       'POST /api/pos/customers/group': () => json({ changed: 1 }),
     }));
     const user = await openPage();
     await user.click(screen.getByRole('button', { name: 'Ali Traders kholein' }));
-    const drawer = await screen.findByRole('dialog', { name: 'Customer' });
-    expect(await within(drawer).findByTestId('customer-labels')).toHaveTextContent('GroupGharLevelGold12 Jan takOrders48Khareedari (kul)Rs 71,200Aakhri orderAaj');
-    await user.click(within(drawer).getByRole('button', { name: 'Edit' }));
+    const page = await screen.findByRole('region', { name: 'Customer' });
+    expect(await within(page).findByTestId('customer-labels')).toHaveTextContent('Gold12 Jan takGroup: Ghar');
+    const tiles = () => screen.getByLabelText('Khulasa');
+    await waitFor(() => expect(tiles()).toHaveTextContent('Shuru se: 48'));
+    expect(tiles()).toHaveTextContent('Shuru se: Rs 71,200');
+    await user.click(within(page).getByRole('button', { name: 'Edit' }));
     const form = screen.getByRole('dialog', { name: 'Edit Ali Traders' });
     await within(form).findByRole('option', { name: 'Daftar' });
     expect(within(form).getByLabelText('Group')).toHaveValue('g-ghar');
@@ -194,11 +199,12 @@ describe('Mahir 9.4: Customers page', () => {
     await user.type(within(form).getByLabelText(/^Name/), 'Ali Sons');
     await user.selectOptions(within(form).getByLabelText('Group'), 'Daftar');
     await user.click(within(form).getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(rowOf('cu1').getByText('Ali Sons')).toBeInTheDocument());
+    expect(await screen.findByRole('heading', { name: 'Ali Sons' })).toBeInTheDocument();
     // The group is its own call; the present edit call does not know it.
     expect(api.calls('PATCH', '/api/pos/customers/cu1')[0]!.body).toEqual({ name: 'Ali Sons' });
     expect(api.calls('POST', '/api/pos/customers/group')[0]!.body).toEqual({ customer_ids: ['cu1'], group_id: 'g-daftar' });
-    expect(screen.getByTestId('customer-cu1')).toHaveTextContent('Ali Sons0300-1234567DaftarGold48Rs 71,200Aaj');
+    expect(screen.getByTestId('customer-labels')).toHaveTextContent('Gold12 Jan takGroup: Daftar');
+    expect(tiles()).toHaveTextContent('Shuru se: 48');
   });
 
   it('only the group changed: no edit call; a refusal stays in the form', async () => {
@@ -234,7 +240,8 @@ describe('Mahir 9.4: Customers page', () => {
     expect(within(half).getByRole('alert')).toHaveTextContent('Customer save ho gaya, group nahi laga.');
     refuse = false;
     await user.click(within(half).getByRole('button', { name: 'Dobara koshish' }));
-    await waitFor(() => expect(rowOf('cu1').getByText('Ghar')).toBeInTheDocument());
+    // Saved: his page opens.
+    expect(await screen.findByRole('region', { name: 'Customer' })).toBeInTheDocument();
     expect(api.calls('POST', '/api/pos/customers')).toHaveLength(1);
     expect(api.calls('POST', '/api/pos/customers')[0]!.body).not.toHaveProperty('group_id');
     expect(api.calls('POST', '/api/pos/customers/group')).toHaveLength(2);

@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react';
-import { newIdempotencyKey } from '../../../lib/idempotency';
+import { useEffect } from 'react';
 import { usePagedList } from '../../../lib/paging';
 import { useCsvDownload as useSharedCsvDownload } from '../../../lib/use-csv-download';
 import { describeLedgerError } from './messages';
@@ -18,15 +17,8 @@ export function useRefetchOnFocus(refetch: () => void): void {
   }, [refetch]);
 }
 
-/** One `Idempotency-Key` per write, kept for a retry of the same write. */
-export function useRequestKeys(): (slot: string) => string {
-  const keys = useRef(new Map<string, string>());
-  return useCallback((slot: string) => {
-    const key = keys.current.get(slot) ?? newIdempotencyKey();
-    keys.current.set(slot, key);
-    return key;
-  }, []);
-}
+// Shared by every module with its own writes: lib/use-request-keys.ts.
+export { useRequestKeys } from '../../../lib/use-request-keys';
 
 /** "CSV (Excel)": the file of the filters on screen, or the reason it could not be made (lib/use-csv-download). `describe`: another module's error texts (Mahir 10.1). */
 export function useCsvDownload(download: () => Promise<{ blob: Blob; filename: string }>, describe: (error: unknown) => string = describeLedgerError) {

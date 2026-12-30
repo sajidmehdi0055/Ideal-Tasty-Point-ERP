@@ -62,12 +62,16 @@ SELECT order_type, count(*)::int AS orders, count(kitchen)::int AS kitchen_order
        ${bands('kitchen', 'kitchen')}, ${bands('door', 'total', 'delivery AND ')}
 FROM o GROUP BY GROUPING SETS ((order_type), ())`;
 
-/** T-6: a ticket from its arrival on the department's screen to Ready; a ticket cancelled whole is none. */
+/**
+ * T-6: a ticket from its arrival on the department's screen to Ready; a ticket cancelled whole is none. Late (R-6 of
+ * item-preparation-time-contract.md): the limit of the items made last, stamped on the ticket when it became Ready;
+ * the general limit $4 counts when one of them had no time of its own.
+ */
 const DEPARTMENTS_SQL = `${ORDERS},
-k AS (SELECT k.department_id, ${seconds('k.created_at', 'k.ready_at')} AS taken, $5::int AS delivery_limit
+k AS (SELECT k.department_id, ${seconds('k.created_at', 'k.ready_at')} AS taken, GREATEST(k.prep_minutes, CASE WHEN k.prep_general THEN $4::int END) AS late_at, $5::int AS delivery_limit
       FROM o JOIN kds_ticket k ON k.order_id = o.id AND k.status <> 'CANCELLED'),
 s AS (SELECT department_id, GROUPING(department_id) AS whole, count(*)::int AS tickets, count(taken)::int AS timed, ${average('taken')} AS average,
-             ${longest('taken')} AS longest, count(*) FILTER (WHERE taken >= $4 * 60)::int AS over
+             ${longest('taken')} AS longest, count(*) FILTER (WHERE taken >= late_at * 60)::int AS over
       FROM k GROUP BY GROUPING SETS ((department_id), ()))
 SELECT s.*, d.name FROM s LEFT JOIN pos_department d ON d.id = s.department_id AND d.branch_id = $1
 ORDER BY s.whole, d.sort_order, lower(d.name), s.department_id`;

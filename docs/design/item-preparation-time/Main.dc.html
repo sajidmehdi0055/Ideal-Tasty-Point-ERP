@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="ur-Latn">
+<head>
+<meta charset="utf-8">
+<title>Kitchen card: tayyari ka waqt</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&amp;family=Noto+Nastaliq+Urdu:wght@700&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#3346d3}a:hover{color:#2a3bb8}
+button{font-family:inherit}
+</style>
+</helmet>
+<div style="min-height:690px;box-sizing:border-box;padding:28px;background:#eef0f5;color:#0f172a;font-family:Manrope,system-ui,sans-serif;display:flex;flex-direction:column;gap:20px">
+<h1 style="margin:0;font-size:24px;font-weight:800">Kitchen screen: Pizza aur Biryani ka ek order, char waqton par</h1>
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:20px;align-items:start">
+<sc-for list="{{cards}}" as="c" hint-placeholder-count="4">
+<section style="display:flex;flex-direction:column;gap:10px">
+<h2 style="margin:0;font-size:16px;font-weight:800">{{c.title}}</h2>
+<article style="border:3px solid {{c.border}};border-radius:12px;overflow:hidden;background:{{c.bg}}">
+<div style="display:flex;align-items:center;gap:8px;padding:6px 12px;background:{{c.head}};color:#ffffff">
+<div style="flex:1;font-size:28px;font-weight:800">Token 45</div>
+<div style="background:{{c.clockBg}};color:{{c.clockFg}};border-radius:8px;padding:2px 10px;font-size:20px;font-weight:800">{{c.minutes}}</div>
+</div>
+<div style="display:flex;justify-content:space-between;padding:8px 12px;font-size:15px;background:#f1f3f8"><span style="font-weight:700">Takeaway · 7:40 PM</span><span style="color:#475569">#1245</span></div>
+<sc-for list="{{c.lines}}" as="l" hint-placeholder-count="2">
+<div style="display:flex;align-items:flex-start;gap:10px;padding:12px;border-top:1px solid #d9dee8;background:{{l.bg}};color:{{l.fg}}">
+<div style="flex:1;min-width:0">
+<div lang="ur" dir="rtl" style="font-family:'Noto Nastaliq Urdu',serif;font-size:24px;font-weight:700;line-height:2;text-align:right;text-decoration:{{l.strike}}">{{l.ur}}</div>
+<div style="font-size:18px;font-weight:600;text-decoration:{{l.strike}}">{{l.en}}</div>
+<div style="font-size:15px;font-weight:700;margin-top:4px">{{l.time}}</div>
+</div>
+<div style="font-size:24px;font-weight:800">1 ×</div>
+<div style="min-width:86px;text-align:center;border-radius:999px;padding:4px 8px;font-size:13px;font-weight:800;background:{{l.pillBg}};color:{{l.pillFg}}">{{l.pill}}</div>
+</div>
+</sc-for>
+<div style="padding:10px;border-top:1px solid #d9dee8"><button style="width:100%;min-height:52px;border:{{c.btnBorder}};border-radius:999px;background:#b42318;color:#ffffff;font-size:19px;font-weight:800">Prepared</button></div>
+</article>
+<p style="margin:0;font-size:15px;line-height:1.5;color:#334155">{{c.note}}</p>
+</section>
+</sc-for>
+</div>
+<p style="margin:0;font-size:15px;line-height:1.6;color:#334155">Is misaal mein Biryani ka waqt 5 minute aur Pizza ka 20 minute likha hai. Ginti us waqt se shuru hoti hai jab order kitchen ki screen par aata hai. Jis item par waqt nahi likha, us par aam had (abhi 15 minute) lagti hai. Tadaad zyada hone se waqt nahi barhta.</p>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1680,"height":690}}'>
+class Component extends DCLogic {
+renderVals() {
+const RED = '#b42318';
+const line = (ur, en, state, time) => ({ ur, en, time,
+  bg: state === 'late' ? RED : '#ffffff', fg: state === 'late' ? '#ffffff' : state === 'ready' ? '#5b6678' : '#0f172a',
+  strike: state === 'ready' ? 'line-through' : 'none', pill: state === 'ready' ? 'Ready' : 'Processing',
+  pillBg: state === 'ready' ? '#18794e' : state === 'late' ? '#ffffff' : '#1d5fc4', pillFg: state === 'late' ? RED : '#ffffff' });
+const card = (title, minutes, all, lines, note) => ({ title, minutes, lines, note, border: all ? RED : '#94a3b8', bg: all ? RED : '#ffffff', head: all ? RED : '#0e7490', clockBg: all ? '#ffffff' : '#0b5a70', clockFg: all ? RED : '#ffffff', btnBorder: all ? '2px solid #ffffff' : '0' });
+const B = ['بریانی فل', 'Biryani · Full'], P = ['چکن تکہ پیزا', 'Chicken tikka pizza · Large'];
+return { cards: [
+  card('1. Sab waqt par', '3 min', false, [line(...B, 'ok', 'Waqt 5 min'), line(...P, 'ok', 'Waqt 20 min')], 'Kisi item ka waqt poora nahi hua, kuch laal nahi.'),
+  card('2. Ek item ka waqt guzra', '8 min', false, [line(...B, 'late', '5 min tha · 3 min upar'), line(...P, 'ok', 'Waqt 20 min')], 'Sirf Biryani laal hui. Pizza ka waqt abhi baqi hai.'),
+  card('3. Sab items ka waqt guzra', '23 min', true, [line(...B, 'late', '5 min tha · 18 min upar'), line(...P, 'late', '20 min tha · 3 min upar')], 'Dono ka waqt guzar gaya, is liye poora card laal hai.'),
+  card('4. Ek item tayyar, baqi ka waqt guzra', '23 min', true, [line(...B, 'ready', 'Tayyar'), line(...P, 'late', '20 min tha · 3 min upar')], 'Biryani tayyar ho chuki. Jo baqi hai (Pizza) us ka waqt guzar gaya, is liye card laal hai.') ] };
+}
+}
+</script>
+</body>
+</html>

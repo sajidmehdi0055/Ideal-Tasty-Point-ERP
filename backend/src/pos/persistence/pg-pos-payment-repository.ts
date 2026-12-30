@@ -7,6 +7,10 @@ import type {
   AddressCreateInput, AddressPatchInput, BillSettingsInput, BlacklistTarget, CollectionInput, CounterCustomerInput, CustomerLookupQuery, CreditRequestsQuery, CustomerCreateInput, CustomerPatchInput, CustomersFilter, CustomersQuery, LedgerQuery,
   CashEntryWrite, ExpenseHeadCreateInput, ExpenseHeadPatchInput, ExpensesQuery, MethodCreateInput, MethodPatchInput, PaymentInput, ShiftsQuery, UnpaidQuery,
 } from '../domain/pay-schemas.js';
+import type { CustomerOrdersQuery, CustomerPageRights, CustomerPeriod } from '../domain/customer-page.js';
+import type { CustomerListLimitsPatch } from '../domain/customer-lists.js';
+import { patchListLimits, readListLimits } from './customer-list-settings-store.js';
+import { customerOrders, customerPageSummary } from './customer-page-store.js';
 import type { CustomerGroupInput, LevelCreateInput, LevelPatchInput, LevelsQuery } from '../domain/customer-label-schemas.js';
 import type { Approver } from '../application/approver-port.js';
 import {
@@ -14,7 +18,7 @@ import {
 } from './bill-settings-store.js';
 import { decideCreditRequest, getCreditRequest, listCreditRequests, withdrawCreditRequest } from './credit-request-store.js';
 import {
-  collect, createCustomer, customerDetail, customerLedger, exportCustomers, listCustomers, openingBalance, updateCustomer,
+  collect, createCustomer, customerDetail, customerLedger, customerListsOverview, exportCustomers, listCustomers, openingBalance, updateCustomer,
 } from './customer-store.js';
 import { createLevel, customerLabels, listLevels, setCustomerGroup, updateLevel } from './customer-label-store.js';
 import { readDueItems } from './due-orders-sql.js';
@@ -58,6 +62,11 @@ export class PgPosPaymentRepository implements PosPaymentRepository {
   listCustomers(query: CustomersQuery, auth: AuthContext, withSpend: boolean) { return listCustomers(this.pool, auth.branchId, query, withSpend); }
   customer(id: string, auth: AuthContext, withSpend: boolean) { return customerDetail(this.pool, auth.branchId, id, withSpend); }
   exportCustomers(query: CustomersFilter, auth: AuthContext) { return exportCustomers(this.pool, auth.branchId, query); }
+  customerPageSummary(id: string, period: CustomerPeriod, rights: CustomerPageRights, auth: AuthContext) { return customerPageSummary(this.pool, auth.branchId, id, period, rights); }
+  customerOrders(id: string, query: CustomerOrdersQuery, auth: AuthContext) { return customerOrders(this.pool, auth.branchId, id, query); }
+  customerLists(auth: AuthContext, withComplaints: boolean) { return customerListsOverview(this.pool, auth.branchId, withComplaints); }
+  customerListLimits(auth: AuthContext) { return readListLimits(readerFor(this.pool), auth.branchId); }
+  patchCustomerListLimits(patch: CustomerListLimitsPatch, auth: AuthContext) { return patchListLimits(this.pool, auth, patch); }
   customerLabels(auth: AuthContext) { return customerLabels(this.pool, auth.branchId); }
   setCustomerGroup(input: CustomerGroupInput, auth: AuthContext) { return setCustomerGroup(this.pool, auth, input); }
   listLevels(query: LevelsQuery, auth: AuthContext) { return listLevels(this.pool, auth.branchId, query); }

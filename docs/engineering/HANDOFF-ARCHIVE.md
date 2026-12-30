@@ -1,5 +1,31 @@
 # Handoff Archive
 
+## Second joint merge — fast-forwarded to main 02551bff
+
+Date: 2026-12-26. Authority: owner in the Master chat, 2026-12-25 23:57 PKT, "merge karo", after the Master had listed these branches. Joined on `integration/2026-12-26-batch` from main 9d7c30fd, in this order (heads as pushed by their chats): 6.9 bffca626 (migration 202612310680), 9.4 e8f5faba (0660), 7.4 part 2 dfd24175 (0670), 8.5 5a9bb347 (0690; holds 8.4 89a61d30), day-report discount fix 21ad510b (0700, PKQ-230), Orders list amount and report day e98b4850 (PKQ-231), 9.5 documents 00ef1e6e. Main had not moved: fast-forward to 02551bff. Highest migration on main: 202612310700.
+
+## What
+
+- Each slice's own record is in its contract under `docs/engineering/`.
+- Conflicts were in the shared lists and in the setup code where 9.2 (halls) and 9.4 (customer groups) meet (`setup-store.ts`, `register-pos.ts`, `menu-audit.ts`, `PlacesPages.tsx`). 9.4's list `UNSEEDED_CODES` was joined into `MANAGER_NOT_STARTING_CODES`: `customer.export` starts with no role but the Owner.
+- Master commits on top: reference docs regenerated; PKQ-247 CONFIRMED (9.5 is built after the store trial); stale duplicate rows PKQ-182 to 185 removed again; test corrections only: the 9.4 and 6.9 migration tests hold when later migrations exist, and the 9.4 search tag is never digits only (digits are searched as a phone).
+
+**Upgrading (all five together):** stop the API, take a backup, `npm run migrate` (0660, 0670, 0680, 0690, 0700; owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` at once (without the 6.9 grants every stock movement fails, order Ready included), then start the new backend and frontend together. 0670 and 0700 have no note of their own in `backend/README.md`: the new backend needs both (login with run-out sessions; reading an order's discounts).
+
+## Verification and review
+
+- Two separate reviewers on exactly 02551bff (money and stock). Security / Review: **PASS WITH NOTES**, two MINOR (below). QA: **PASS WITH NOTES**, no BLOCKER / MAJOR / MINOR.
+- Full suites on 02551bff: backend unit 106 files / 1772 passed; integration 139 files, 1776 passed, 0 failed, 1 skipped (`mahir-6.3-speed`, opt-in); frontend 209 files / 2615 passed; typecheck, lint, build; `migrate:check`, `db:reference` clean; upgrade from 0650 with demo data, re-run, Down and Up of the five.
+- QA probes on the built app with runtime grants only: kitchen alert fires once on Ready; order screen, Orders list, Done orders and bill show the same amount; day report, Z-report and Sale report keep the discount after a line refund.
+- Limits: PostgreSQL 16, not 17; reviewers are Claude (same provider); designs not compared again at the join; paper printing and phone push not tested; no real-data migration run.
+
+## Notes / later
+
+- MINOR, before a real install, with PKQ-209: pin `search_path` on `inventory_guard_item_kitchen_level()` (0680), `pos_line_cancelled_before_payment()` and `pos_order_discount_total()` (0700), `pos_seed_customer_levels()` (0660).
+- MINOR: upgrade notes for 0670 and 0700 are missing in `backend/README.md` (text above).
+- NOTE: the hour, timing and waiter reports still open on yesterday (PKQ-231 names only Item sale and Category; ask the owner). With 16 setup tabs "Menu changes" needs sideways scrolling at 1366 px. `/pos-setup/customers` preloads another page's chunk. Some test titles still say the Manager lacks three codes (it is five).
+- Known defect, not fixed: a closed day's discount section changes when an order that was unpaid at the close is cancelled whole later (chat 8, waits for the owner's word).
+
 ## Joint merge of thirteen slices — fast-forwarded to main 6ca5c20
 
 Date: 2026-12-25. Authority: owner in the Master chat, 2026-12-25 09:54 PKT, "han kr do" to "Kya PKQ-202 par haan hai, aur in 13 hisson ko main mein le kar GitHub par push kar doon?" (PKQ-197; PKQ-202 CONFIRMED). The Master joined the pushed, already reviewed branches on `integration/2026-12-25-batch` from main 5cf95f1 in this order (heads as pushed by their chats): 4.5 cdbfa4fa, 6.3 f3b21564, 4.6 3a776fc9, 7.4 ba4fd250, 8.2 3617de21, 8.3 e8d286e6, 10.1 6901ace6, 9.1 f8240069, 9.3 b404f0f8, 9.2 14fb5b2e, 4.7 060afe48, 6.5 e9c34338, DASH-1 f070e6e6. Main had not moved: fast-forward to 6ca5c20e.

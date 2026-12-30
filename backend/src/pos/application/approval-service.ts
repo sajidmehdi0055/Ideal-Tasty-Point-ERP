@@ -29,6 +29,10 @@ import { timingExportQuerySchema, timingQuerySchema, type TimingReport } from '.
 import { timingCsv } from '../domain/order-times-csv.js';
 import { waitersQuerySchema, type WaitersReport } from '../domain/waiter-sales.js';
 import { waitersCsv } from '../domain/waiter-sales-csv.js';
+import {
+  cancellationsExportQuerySchema, cancellationsQuerySchema, discountsExportQuerySchema, discountsQuerySchema, type CancellationsReport, type DiscountsReport,
+} from '../domain/cancel-discount.js';
+import { cancellationsCsv, discountsCsv } from '../domain/cancel-discount-csv.js';
 import { idSchema } from '../domain/schemas.js';
 import type { PosApprovalRepository } from '../persistence/pg-pos-approval-repository.js';
 import { seesCredit, viewOrder, viewReceipt, withCreditView } from './credit-view.js';
@@ -350,5 +354,26 @@ export class ApprovalService {
   async waitersCsv(context: unknown, query: unknown): Promise<{ filename: string; body: string }> {
     const report = await this.waitersReport(context, query);
     return { filename: `waiters-${report.from}-${report.to}.csv`, body: waitersCsv(report) };
+  }
+
+  /* ---------- Mahir 8.6: cancellations (and deleted drafts), discounts ---------- */
+  cancellationsReport(context: unknown, query: unknown): Promise<CancellationsReport> {
+    const auth = requirePermission(context, 'pos.report.view');
+    return this.repository.cancellationsReport(cancellationsQuerySchema.parse(query ?? {}), auth);
+  }
+  /** A list as a file is the whole list of the range, not one page. */
+  async cancellationsCsv(context: unknown, query: unknown): Promise<{ filename: string; body: string }> {
+    const auth = requirePermission(context, 'pos.report.view');
+    const report = await this.repository.cancellationsReport(cancellationsExportQuerySchema.parse(query ?? {}), auth, null);
+    return { filename: `cancellations-${report.view}-${report.from}-${report.to}.csv`, body: cancellationsCsv(report) };
+  }
+  discountsReport(context: unknown, query: unknown): Promise<DiscountsReport> {
+    const auth = requirePermission(context, 'pos.report.view');
+    return this.repository.discountsReport(discountsQuerySchema.parse(query ?? {}), auth);
+  }
+  async discountsCsv(context: unknown, query: unknown): Promise<{ filename: string; body: string }> {
+    const auth = requirePermission(context, 'pos.report.view');
+    const report = await this.repository.discountsReport(discountsExportQuerySchema.parse(query ?? {}), auth, null);
+    return { filename: `discounts-${report.view}-${report.from}-${report.to}.csv`, body: discountsCsv(report) };
   }
 }

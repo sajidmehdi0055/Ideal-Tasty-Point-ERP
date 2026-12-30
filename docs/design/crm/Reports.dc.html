@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="ur-Latn">
+<head>
+<meta charset="utf-8">
+<title>5 CRM reports</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<style>
+body{margin:0}a{color:#3346d3}a:hover{color:#2a3bb8}
+.pg{font:14px/1.45 Inter,system-ui,sans-serif;color:#0f172a;background:#f6f7fb;padding:24px;box-sizing:border-box;min-height:600px}
+.pg *{box-sizing:border-box}
+.card{background:#fff;border:1px solid #e6e9f0;border-radius:10px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.btn{font:600 14px Inter,sans-serif;height:44px;padding:0 16px;border-radius:8px;border:1px solid #cfd5e0;background:#fff;color:#0f172a}
+.in{font:14px Inter,sans-serif;height:44px;padding:0 12px;border-radius:8px;border:1px solid #cfd5e0;background:#fff;color:#0f172a}
+.mut{color:#5f6b7e;font-size:13px}
+.t{width:100%;border-collapse:separate;border-spacing:0;overflow:clip}
+.t th{font-size:12px;font-weight:600;color:#475569;text-align:left;padding:10px 12px;background:#fafbfd;border-bottom:1px solid #e6e9f0}
+.t td,.t tbody th{padding:11px 12px;border-bottom:1px solid #e6e9f0;text-align:left;font-size:14px;font-weight:400;color:#0f172a;vertical-align:middle}
+.t tbody tr:last-child>*{border-bottom:0}
+.tab{font:600 14px Inter,sans-serif;height:44px;padding:0 14px;border:0;border-bottom:3px solid transparent;background:transparent;color:#475569}
+.on{color:#3346d3;border-bottom-color:#3346d3}
+.bar{height:10px;border-radius:5px;background:#3346d3}
+.h2{margin:0;font-size:15px;font-weight:700}
+</style>
+</helmet>
+<div class="pg">
+<div class="row" style="justify-content: space-between; margin-bottom: 16px"><div><div class="mut">POS › Reports › CRM &nbsp;·&nbsp; namoona data &nbsp;·&nbsp; Owner aur Manager</div><h1 style="margin: 2px 0 0; font-size: 24px; line-height: 1.2">CRM reports</h1></div><div class="row"><input class="in" aria-label="Se" value="1 Oct 2026" style="width: 130px"><input class="in" aria-label="Tak" value="29 Dec 2026" style="width: 130px"><button class="btn">CSV (Owner)</button></div></div>
+
+<section class="card" style="padding: 0; min-width: 0; margin-bottom: 16px">
+<div class="row" style="gap: 0; padding: 0 8px; border-bottom: 1px solid #e6e9f0"><button class="tab on">1 Naye, wapas, kho gaye</button><button class="tab">2 Zyada khareedne wale</button><button class="tab">3 Follow-up calls</button><button class="tab">4 Shikayat aur reviews</button><button class="tab">5 Lists waqt ke saath</button></div>
+<div style="overflow-x: auto"><table class="t" style="min-width: 760px"><thead><tr><th scope="col" style="width: 14%">Mahina</th><th scope="col" style="width: 14%; text-align: right">Naye</th><th scope="col" style="width: 16%; text-align: right">Wapas aaye</th><th scope="col" style="width: 16%; text-align: right">Kho gaye (60 din)</th><th scope="col" style="width: 16%; text-align: right">Kul order karne wale</th><th scope="col" style="width: 24%">Wapas aane wale ka hissa</th></tr></thead><tbody>
+<tr><th scope="row">Oct 2026</th><td style="text-align: right">41</td><td style="text-align: right">298</td><td style="text-align: right">52</td><td style="text-align: right">339</td><td><div class="row" style="flex-wrap: nowrap"><div style="flex: 1; background: #eef0f6; border-radius: 5px"><div class="bar" style="width: 88%"></div></div><span>88%</span></div></td></tr>
+<tr><th scope="row">Nov 2026</th><td style="text-align: right">55</td><td style="text-align: right">311</td><td style="text-align: right">47</td><td style="text-align: right">366</td><td><div class="row" style="flex-wrap: nowrap"><div style="flex: 1; background: #eef0f6; border-radius: 5px"><div class="bar" style="width: 85%"></div></div><span>85%</span></div></td></tr>
+<tr><th scope="row">Dec 2026</th><td style="text-align: right">38</td><td style="text-align: right">326</td><td style="text-align: right">87</td><td style="text-align: right">364</td><td><div class="row" style="flex-wrap: nowrap"><div style="flex: 1; background: #eef0f6; border-radius: 5px"><div class="bar" style="width: 90%"></div></div><span>90%</span></div></td></tr>
+</tbody></table></div>
+<div class="mut" style="padding: 10px 12px; border-top: 1px solid #e6e9f0">Naya = pehla order is mahine. Wapas = pehle bhi order kiya tha. Kho gaya = is mahine 60 din poore hue aur order nahi aaya. Adad par tap karne se un customers ki list khulti hai.</div>
+</section>
+
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px">
+<section class="card" style="padding: 0; min-width: 0">
+<div style="padding: 14px 16px 6px"><h2 class="h2">3 Follow-up calls (jhalak)</h2><div class="mut">Jawab ke hisaab se</div></div>
+<table class="t"><thead><tr><th scope="col" style="width: 52%">Jawab</th><th scope="col" style="width: 22%; text-align: right">Calls</th><th scope="col" style="width: 26%; text-align: right">7 din mein order</th></tr></thead><tbody>
+<tr><th scope="row">Baat hui, order karega</th><td style="text-align: right">46</td><td style="text-align: right">31</td></tr>
+<tr><th scope="row">Baat hui, abhi nahi</th><td style="text-align: right">38</td><td style="text-align: right">6</td></tr>
+<tr><th scope="row">Phone nahi uthaya</th><td style="text-align: right">52</td><td style="text-align: right">4</td></tr>
+<tr><th scope="row">Number ghalat ya band</th><td style="text-align: right">9</td><td style="text-align: right">0</td></tr>
+<tr><th scope="row">Shikayat ki</th><td style="text-align: right">5</td><td style="text-align: right">1</td></tr>
+<tr><th scope="row">Rabta na karne ko kaha</th><td style="text-align: right">3</td><td style="text-align: right">0</td></tr>
+</tbody><tfoot><tr><th scope="row" style="padding: 11px 12px; font-size: 14px; background: #fafbfd; color: #0f172a; border-top: 1px solid #e6e9f0; border-bottom: 0">Kul</th><td style="text-align: right; font-weight: 700; background: #fafbfd; border-top: 1px solid #e6e9f0; border-bottom: 0">153</td><td style="text-align: right; font-weight: 700; background: #fafbfd; border-top: 1px solid #e6e9f0; border-bottom: 0">42</td></tr></tfoot></table>
+<div class="mut" style="padding: 10px 12px; border-top: 1px solid #e6e9f0">"7 din mein order" sirf andaza hai; zaroori nahi ke order call ki wajah se aaya. Doosra table: kis ne kitni calls ki.</div>
+</section>
+
+<section class="card" style="padding: 16px; display: flex; flex-direction: column; gap: 12px">
+<h2 class="h2">Baqi reports mein kya hoga</h2>
+<div><strong>2 Zyada khareedne wale</strong><div class="mut">Muddat chun kar upar ke customers: orders, khareedari, ausat bill, aakhri order. Order ki qisam ka filter.</div></div>
+<div><strong>4 Shikayat aur reviews</strong><div class="mut">Shikayat qisam ke hisaab se, kitni hal hui, kitni der mein; ausat rating khana, delivery, staff; bar bar shikayat karne wale.</div></div>
+<div><strong>5 Lists waqt ke saath</strong><div class="mut">Har hafte Rozana wale, 30 din, 60 din aur Naye kitne the: barh rahe hain ya ghat rahe hain. Yeh orders se nikalti hai, is liye pichle mahinon ki bhi ban jayegi.</div></div>
+<div class="mut" style="border-top: 1px solid #e6e9f0; padding-top: 10px">Rupay wale column sirf un ko dikhte hain jin ke paas khareedari dekhne ka haq hai. CSV sirf us ko jis ko Owner ne haq diya ho.</div>
+</section>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1360,"height":900}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

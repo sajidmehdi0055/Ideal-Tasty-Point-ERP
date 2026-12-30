@@ -1,16 +1,15 @@
 import { useState, type ReactNode } from 'react';
-import { Badge, Button, ErrorState, Input, LoadingState, Modal, NoAccessState, PageIntro, Select, TableBody, TableCell, TableHead, TableHeaderCell, TableRow, useToast } from '../../design-system/components';
+import { Badge, Button, ErrorBox, ErrorState, Input, LoadingState, Modal, NoAccessState, PageIntro, Select, TableBody, TableCell, TableHead, TableHeaderCell, TableRow, useToast } from '../../design-system/components';
 import { DownloadIcon } from '../../design-system/icons';
 import { ApiError } from '../../lib/api-client';
 import { useCan } from '../../lib/auth';
 import { NO_PERMISSION_MESSAGE } from '../../lib/auth-types';
 import { newIdempotencyKey } from '../../lib/idempotency';
 import { useAnswer, useCsvDownload, useRefetchOnFocus } from '../purchasing/supplier-ledger/hooks';
-import { ErrorBox } from '../purchasing/supplier-ledger/parts';
 import { createAccount, downloadAccountsCsv, listAccounts, updateAccount } from './api';
-import { describeAccountsError, GROUP_HEADINGS } from './messages';
+import { describeAccountsError, GROUP_HEADINGS, MONEY_KIND_LABELS } from './messages';
 import { Block, Footnote, NotSetUp } from './parts';
-import { ACCOUNT_CODE_PATTERN, ACCOUNT_GROUPS, ACCOUNT_NAME_MAX, type Account, type AccountGroup, type AccountPatch } from './types';
+import { ACCOUNT_CODE_PATTERN, ACCOUNT_GROUPS, ACCOUNT_NAME_MAX, MONEY_KINDS, type Account, type AccountGroup, type AccountPatch, type MoneyKind } from './types';
 
 /** The two columns of picture Main. */
 const SIDES: readonly (readonly AccountGroup[])[] = [
@@ -74,6 +73,7 @@ function Chart() {
                             <th scope="row" className="px-4 py-3 text-left text-sm font-semibold text-ink">
                               <span className="flex flex-wrap items-center gap-2">
                                 {account.name}
+                                {account.money_kind ? <Badge tone="info">{MONEY_KIND_LABELS[account.money_kind]}</Badge> : null}
                                 {account.active ? null : <Badge tone="neutral">Band</Badge>}
                               </span>
                             </th>
@@ -160,12 +160,17 @@ function AccountDialog({ account, onSaved, onClose }: { account: Account | null;
   const [name, setName] = useState(account?.name ?? '');
   const [group, setGroup] = useState<AccountGroup | ''>(account?.account_group ?? '');
   const [active, setActive] = useState(account?.active ?? true);
+  const [moneyMark, setMoneyMark] = useState<MoneyKind | ''>(account?.money_kind ?? '');
   const [errors, setErrors] = useState<{ code?: string | undefined; name?: string | undefined; group?: string | undefined }>({});
   const [formError, setFormError] = useState<string>();
   const [submitting, setSubmitting] = useState(false);
   const [requestKey] = useState(newIdempotencyKey);
   const system = account?.system_key != null;
-  const dirty = code !== (account?.code ?? '') || name !== (account?.name ?? '') || group !== (account?.account_group ?? '') || active !== (account?.active ?? true);
+  // Cash, bank or wallet: only an ordinary asset account (Mahir 10.2 contract 7); another group takes the mark away.
+  const takesMark = !system && group === 'ASSET';
+  const moneyKind = takesMark ? moneyMark || null : null;
+  const markChanged = !system && moneyKind !== (account?.money_kind ?? null);
+  const dirty = markChanged || code !== (account?.code ?? '') || name !== (account?.name ?? '') || group !== (account?.account_group ?? '') || active !== (account?.active ?? true);
 
   async function save() {
     const found: typeof errors = {};
@@ -184,11 +189,12 @@ function AccountDialog({ account, onSaved, onClose }: { account: Account | null;
           ...(name.trim() !== account.name ? { name: name.trim() } : {}),
           ...(group !== account.account_group ? { account_group: group } : {}),
           ...(active !== account.active ? { active } : {}),
+          ...(markChanged ? { money_kind: moneyKind } : {}),
         };
         if (Object.keys(patch).length === 0) return onClose();
         saved = await updateAccount(account.id, patch);
       } else {
-        saved = await createAccount({ code: code.trim(), name: name.trim(), account_group: group }, requestKey);
+        saved = await createAccount({ code: code.trim(), name: name.trim(), account_group: group, ...(moneyKind ? { money_kind: moneyKind } : {}) }, requestKey);
       }
       toast.success({ title: account ? 'Khata badal gaya' : 'Naya khata ban gaya', detail: `${saved.code} · ${saved.name}` });
       onSaved();
@@ -234,6 +240,16 @@ function AccountDialog({ account, onSaved, onClose }: { account: Account | null;
           disabled={submitting || system}
           hint={system ? 'Is khate mein software khud likhta hai: group nahi badalta.' : account ? 'Entry ho chuki ho to group nahi badalta.' : undefined}
         />
+        {takesMark ? (
+          <Select
+            label="Cash, bank ya wallet"
+            options={[{ value: '', label: 'In mein se koi nahi' }, ...MONEY_KINDS.map(value => ({ value, label: MONEY_KIND_LABELS[value] }))]}
+            value={moneyMark}
+            onChange={event => setMoneyMark(event.target.value as MoneyKind | '')}
+            disabled={submitting}
+            hint="Jis khate mein paisa rakha hai (galla, bank account, JazzCash) us par lagayein. Purane baqaye mein us ki raqam likhna lazmi hota hai."
+          />
+        ) : null}
         {account ? (
           <Select
             label="Halat"

@@ -7,6 +7,7 @@ import { ThemeProvider } from './lib/theme';
 import { LoadingState, ToastProvider } from './design-system/components';
 import { FullPageLoading } from './features/auth/AuthLayout';
 import { isStationUser, StationAwareLoginPage, StationScreen } from './features/kitchen-screen/station-gate';
+import { TestLoginChooser, TestLoginTab } from './features/auth/QuickLoginPanel';
 import { ChangePasswordPage } from './features/auth/ChangePassword';
 import { NotificationsProvider } from './features/notifications/NotificationsProvider';
 import { usePushSync } from './features/notifications/push/usePushSync';
@@ -37,6 +38,18 @@ export default function App() {
  * page they asked for after signing in.
  */
 function AuthGate() {
+  const { status, user, testLogin } = useAuth();
+  const signedIn = status === 'signed-in' && user !== null;
+  if (signedIn && testLogin === 'choose' && !user.must_change_password) return <TestLoginChooser />;
+  return (
+    <>
+      <AuthScreens />
+      {signedIn ? <TestLoginTab /> : null}
+    </>
+  );
+}
+
+function AuthScreens() {
   const { status, user } = useAuth();
   if (status === 'loading') return <FullPageLoading />;
   // POS-2 (pos-2-contract 11.1, 11.4): a department screen signed out from elsewhere says why on the Login screen.
@@ -84,6 +97,9 @@ function SignedInApp() {
           <Route path="/accounts/trial-balance" element={<Screens.AccountsTrialBalancePage />} />
           <Route path="/accounts/chart" element={<Screens.AccountsChartPage />} />
           <Route path="/accounts/years" element={<Screens.AccountsYearsPage />} />
+          <Route path="/accounts/automatic" element={<Screens.AccountsAutomaticEntriesPage />} />
+          <Route path="/accounts/to-sort" element={<Screens.AccountsToSortPage />} />
+          <Route path="/accounts/checks" element={<Screens.AccountsChecksPage />} />
           <Route path="/price-list" element={<Screens.PriceListPage />} />
           <Route path="/purchases" element={<Screens.PurchasesPage />} />
           <Route path="/purchase-orders" element={<Screens.PurchaseOrdersPage />} />
@@ -175,7 +191,9 @@ function SignedInApp() {
           <Route path="/pos-setup/ready-notes" element={<Screens.PosReadyNotesPage />} />
           <Route path="/pos-setup/customers" element={<Screens.PosCustomerLabelsPage />} />
           <Route path="/pos-setup/variants" element={<Screens.PosVariantsPage />} />
+          <Route path="/pos-setup/customer-lists" element={<Screens.PosCustomerListLimitsPage />} />
           <Route path="/pos-setup/time-limits" element={<Screens.PosTimeLimitsPage />} />
+          <Route path="/pos-setup/prep-times" element={<Screens.PosPrepTimesPage />} />
           <Route path="/pos-setup/preview" element={<Screens.PosPreviewPage />} />
           <Route path="/pos-setup/changes" element={<Screens.PosMenuChangesPage />} />
           <Route path="/pos-setup/bulk" element={<Screens.PosBulkEditPage />} />
@@ -187,7 +205,9 @@ function SignedInApp() {
           {/* POS-3 (docs/engineering/pos-3-contract.md 13.1). */}
           <Route path="/pos/shift" element={<Screens.PosMyShiftPage />} />
           <Route path="/pos/shifts" element={<Screens.PosShiftsPage />} />
+          <Route path="/pos/customer-lists" element={<Screens.PosCustomerListsPage />} />
           <Route path="/pos/customers" element={<Screens.PosCustomersPage />} />
+          <Route path="/pos/customers/:id" element={<Screens.PosCustomerPage />} />
           <Route path="/pos/credit-approvals" element={<Screens.PosCreditApprovalsPage />} />
           <Route path="/pos/billing" element={<Screens.PosBillingSetupPage />} />
           {/* POS-4 (docs/engineering/pos-4-contract.md 14.1). */}
@@ -209,6 +229,8 @@ function SignedInApp() {
           <Route path="/pos/reports/hours" element={<Screens.PosHourSalePage />} />
           <Route path="/pos/reports/timing" element={<Screens.PosTimingPage />} />
           <Route path="/pos/reports/waiters" element={<Screens.PosWaiterSalePage />} />
+          <Route path="/pos/reports/cancellations" element={<Screens.PosCancellationsPage />} />
+          <Route path="/pos/reports/discounts" element={<Screens.PosDiscountsPage />} />
           {/* Mahir 9.1 (docs/engineering/mahir-9.1-complaints-reviews-contract.md 6). */}
           <Route path="/pos/complaints" element={<Screens.PosComplaintsPage />} />
           <Route path="/pos/complaints/new" element={<Screens.PosNewComplaintPage />} />

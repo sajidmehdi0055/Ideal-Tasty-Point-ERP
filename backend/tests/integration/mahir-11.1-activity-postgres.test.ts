@@ -703,7 +703,7 @@ describe('the sources and the field map (contract 3, acceptance 5)', () => {
 });
 
 describe('the migration (acceptance 9)', () => {
-  const MIGRATION = '202612310760_activity_log_read';
+  const MIGRATION = '202612310790_activity_log_read';
   const functions = () => h.count(`SELECT count(*) AS n FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = $1 AND p.proname LIKE 'activity\\_%'`, [h.schema]);
   it('a second run is a no-op; the Down is refused while the code is held; Down and Up bring the same rows back', async () => {
     const applied = () => h.count('SELECT count(*) AS n FROM pgmigrations');

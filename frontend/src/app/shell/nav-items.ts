@@ -134,6 +134,8 @@ export const NAV_SECTIONS: NavSection[] = [
     icon: UsersIcon,
     items: [
       { to: '/pos/customers', label: 'Customers', pending: false, icon: UsersIcon, permissions: ['customer.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
+      // CRM-2 (crm-2-customer-lists-contract 5).
+      { to: '/pos/customer-lists', label: 'Customer lists', pending: false, icon: UsersIcon, permissions: ['customer.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
       // Mahir 9.1 (mahir-9.1-complaints-reviews-contract 6).
       { to: '/pos/complaints', label: 'Complaints', pending: false, icon: CircleAlertIcon, permissions: ['complaint.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
       { to: '/pos/reviews', label: 'Reviews', pending: false, icon: ClipboardPenIcon, permissions: ['review.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
@@ -161,6 +163,9 @@ export const NAV_SECTIONS: NavSection[] = [
       { to: '/pos/reports/items', label: 'Item sale', pending: false, icon: UtensilsIcon, permissions: ['pos.report.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
       { to: '/pos/reports/categories', label: 'Category & department', pending: false, icon: BoxesIcon, permissions: ['pos.report.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
       { to: '/pos/reports/hours', label: 'Hourly sales', pending: false, icon: ClockIcon, permissions: ['pos.report.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
+      // Mahir 8.6: what was cancelled, and the discounts.
+      { to: '/pos/reports/cancellations', label: 'Cancellations', pending: false, icon: CircleAlertIcon, permissions: ['pos.report.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
+      { to: '/pos/reports/discounts', label: 'Discounts', pending: false, icon: TrendingDownIcon, permissions: ['pos.report.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
       // Mahir 8.5: kitchen and delivery time, and the waiters.
       { to: '/pos/reports/timing', label: 'Kitchen & delivery time', pending: false, icon: TruckIcon, permissions: ['pos.report.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
       { to: '/pos/reports/waiters', label: 'Waiter', pending: false, icon: UsersIcon, permissions: ['pos.report.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
@@ -292,9 +297,13 @@ export const NAV_SECTIONS: NavSection[] = [
     icon: ReceiptTextIcon,
     items: [
       { to: '/accounts/entries', label: 'Manual entries', pending: false, icon: ClipboardPenIcon, permissions: ['accounts.entry.record', 'accounts.ledger.view'] },
+      // Mahir 10.3 (PKQ-260): the Manager writes sorting entries here; badge = lines still to sort, set by the page.
+      { to: '/accounts/to-sort', label: 'To sort', pending: false, icon: SlidersHorizontalIcon, permissions: ['accounts.entry.record', 'accounts.ledger.view'], badgeNoun: 'to sort' },
       { to: '/accounts/ledger', label: 'Ledger', pending: false, icon: ReceiptTextIcon, permissions: ['accounts.ledger.view'] },
       { to: '/accounts/trial-balance', label: 'Trial balance', pending: false, icon: ClipboardCheckIcon, permissions: ['accounts.ledger.view'] },
+      { to: '/accounts/checks', label: 'Checks', pending: false, icon: ShieldCheckIcon, permissions: ['accounts.ledger.view'] },
       { to: '/accounts/chart', label: 'Chart of accounts', pending: false, icon: ClipboardListIcon, permissions: ['accounts.ledger.view', 'accounts.chart.manage'] },
+      { to: '/accounts/automatic', label: 'Automatic entries', pending: false, icon: ArrowLeftRightIcon, permissions: ['accounts.ledger.view', 'accounts.chart.manage'] },
       { to: '/accounts/years', label: 'Years & months', pending: false, icon: CalendarDaysIcon, permissions: ['accounts.ledger.view', 'accounts.period.lock'] },
     ],
   },

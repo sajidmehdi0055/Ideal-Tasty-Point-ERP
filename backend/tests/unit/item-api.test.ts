@@ -97,12 +97,14 @@ describe('S-01 ADR-0002/0003 mandatory fields and single type', () => {
 });
 describe('S-01 INV-11 and ADR-0006 authorization', () => {
   for (const endpoint of endpoints) {
-    it.each(['OWNER', 'MANAGER'])(`${endpoint.method} permits %s with trusted branch`, async role => {
+    // PKQ-325: the Store Keeper creates, and never changes.
+    const creates = endpoint.method === 'POST';
+    it.each(['OWNER', 'MANAGER', ...(creates ? ['STORE_KEEPER'] : [])])(`${endpoint.method} permits %s with trusted branch`, async role => {
       const auth = withRoleDefaults({ ...owner, role, branchId: 'different-branch' }); const { app, repository } = setup(auth);
       expect((await app.inject({ ...endpoint, payload: input, headers: { 'x-branch-id': 'attacker-branch' } })).statusCode).toBe(endpoint.method === 'POST' ? 201 : 200);
       if (endpoint.method === 'POST') expect(repository.create).toHaveBeenCalledWith(input, auth); else expect(repository.update).toHaveBeenCalledWith(id, input, auth);
     });
-    it.each(['STAFF', 'STORE_KEEPER', 'owner', 'SUPER_ADMIN', 'UNKNOWN'])(`${endpoint.method} denies %s`, async role => {
+    it.each(['STAFF', ...(creates ? [] : ['STORE_KEEPER']), 'owner', 'SUPER_ADMIN', 'UNKNOWN'])(`${endpoint.method} denies %s`, async role => {
       const { app, repository } = setup(withRoleDefaults({ ...owner, role })); expect((await app.inject({ ...endpoint, payload: input })).statusCode).toBe(403);
       expect(repository.create).not.toHaveBeenCalled(); expect(repository.update).not.toHaveBeenCalled();
     });

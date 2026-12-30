@@ -85,6 +85,8 @@ export interface CustomerRow extends CustomerProfile {
   has_opening_balance: boolean;
   opening_balance_allowed: boolean;
   note: string | null;
+  /** CRM-2: not in the Counter's answers before CRM-6. */
+  allergy: string | null; preference: string | null;
   /** Mahir 9.4 (mahir-9.4-groups-levels-contract.md 6): the customer's group while it is active, else null. */
   group: { id: string; name: string } | null;
 }
@@ -98,7 +100,11 @@ export interface CustomerLevelHeld extends CustomerLevelRef { held_until: string
 /** Orders not cancelled whole (as the Counter's stats); `spend` (all time) only for a holder of customer.credit.manage. */
 export interface CustomerFigures { order_count: number; last_order_at: string | null; spend?: Money }
 /** `level` and `figures` only with ?figures=true. */
-export interface CustomerListRow extends CustomerRow { level?: CustomerLevelRef | null; figures?: CustomerFigures }
+export interface CustomerListRow extends CustomerRow {
+  level?: CustomerLevelRef | null;
+  /** `list_spend`: only with list=TOP and the right to see a spend (CRM-2). */
+  figures?: CustomerFigures & { list_spend?: Money };
+}
 /** GET /api/pos/customers/:id: the last ledger rows, the waiting credit requests, his level with its end, his figures. */
 export interface CustomerDetail extends CustomerRow {
   ledger: LedgerEntry[]; pending_credit_requests: CreditRequest[]; level: CustomerLevelHeld | null; figures: CustomerFigures;
@@ -113,6 +119,8 @@ export interface CustomerLabels { groups: { id: string; name: string }[]; levels
 export interface CustomerExportRow {
   name: string; phone: string; customer_type: CustomerProfile['customer_type']; group_name: string | null; level_name: string | null;
   order_count: number; spend: Money | null; last_order_at: string | null; created_at: string; active: boolean;
+  /** CRM-2: the spend of the top buyers' days, only with list=TOP. */
+  spend_in_period?: Money;
 }
 
 /* ---------- Counter address book (Mahir parity 1.2, contract 3) ---------- */

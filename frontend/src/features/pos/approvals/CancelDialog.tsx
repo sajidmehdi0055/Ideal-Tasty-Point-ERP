@@ -12,7 +12,7 @@ import { BeforeAfter, CANCEL_REASON_CHIPS, FoodBackQuestion, newestPrint, Printe
 type Line = PosOrder['lines'][number];
 
 export type CancelOutcome =
-  | { kind: 'CANCELLED'; order: PosOrder; cancellation: Cancellation }
+  | { kind: 'CANCELLED'; order: PosOrder; cancellation: Cancellation; foodCameBack: boolean }
   | { kind: 'ASKED'; order: PosOrder; request: ApprovalRequest };
 
 /** 14.3: the kitchen state of a line now (the server records the stage again at the cancel). */
@@ -24,6 +24,17 @@ export function lineStage(order: Pick<PosOrder, 'kitchen_status' | 'lines'>, lin
 
 function lineName(line: Line): string {
   return `${line.item_name}${line.size_name !== 'Regular' ? ` ${line.size_name}` : ''}`;
+}
+
+/**
+ * The line under "Order cancelled". Served food that came back is kept as a spare only in an open business day (5.3), so
+ * a cancelled served line and no spare means that no day was open: the person is told.
+ */
+export function cancelledDetail(cancellation: Pick<Cancellation, 'kept_as_spare' | 'lines'>, foodCameBack: boolean): string {
+  const served = cancellation.lines.some(line => line.kind !== 'DEAL' && line.stage === 'AFTER_DONE');
+  return foodCameBack && served && cancellation.kept_as_spare === 0
+    ? 'Nothing was kept as a spare: no business day was open.'
+    : 'The kitchen sees it until it taps Seen.';
 }
 
 /** The ITEM and DEAL lines with something left (deal parts follow their deal, O-7). */
@@ -165,7 +176,7 @@ export function CancelDialog({
     try {
       const answer = await cancelOrderItems(order.id, input, keyFor(input));
       setConfirmPrint(null);
-      if (answer.cancellation) onDone({ kind: 'CANCELLED', order: answer.order, cancellation: answer.cancellation });
+      if (answer.cancellation) onDone({ kind: 'CANCELLED', order: answer.order, cancellation: answer.cancellation, foodCameBack: input.food_came_back === true });
       else onDone({ kind: 'ASKED', order: answer.order, request: answer.approval_request });
     } catch (error) {
       const code = error instanceof ApiError ? error.code : '';
