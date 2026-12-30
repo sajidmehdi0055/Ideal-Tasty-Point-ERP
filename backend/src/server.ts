@@ -156,7 +156,8 @@ const app = buildApp({
   supplierPriceRepository: new PgSupplierPriceRepository(pool),
   repeatOrderRepository: new PgRepeatOrderRepository(pool),
   accountsRepository: new PgAccountsRepository(pool),
-  accountsWorker: env.ACCOUNTS_WORKER === 'on',
+  // ADR-0028: never on the copy, whatever the setting says; it may not write.
+  accountsWorker: env.ACCOUNTS_WORKER === 'on' && !isCopy,
   stockTransferRepository: new PgStockTransferRepository(pool),
   requisitionRepository: new PgRequisitionRepository(pool),
   importRepository: new PgImportRepository(pool),

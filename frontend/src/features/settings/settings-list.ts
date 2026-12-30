@@ -68,6 +68,7 @@ export const SETTING_GROUPS: readonly SettingGroup[] = [
       { name: 'Departments', note: 'Kitchen aur us ka stock', ...posTab('departments') },
       { name: 'Ready notes', note: 'Kitchen ke liye tayyar likhai', words: 'remarks', ...posTab('ready-notes') },
       { name: 'Time limits', note: 'Kitchen aur delivery ke minute', words: 'waqt ki hadein late', ...posTab('time-limits') },
+      { name: 'Preparation time', note: 'Har dish ke minute', words: 'tayyari waqt late red', ...posTab('prep-times') },
     ],
   },
   {
@@ -88,6 +89,7 @@ export const SETTING_GROUPS: readonly SettingGroup[] = [
     name: 'Customers and delivery',
     items: [
       { name: 'Customer groups and levels', ...posTab('customers') },
+      { name: 'Customer lists', note: 'Naye, rozana, purane customers ki hadein', words: 'crm limits hadein', ...posTab('customer-lists') },
       { name: 'Delivery areas', note: 'Charges aur wapsi ka waqt', ...own('/pos/delivery-setup'), state: { tab: 'AREAS' } },
       { name: 'Riders', note: 'Naam aur phone', ...own('/pos/delivery-setup'), state: { tab: 'RIDERS' } },
     ],

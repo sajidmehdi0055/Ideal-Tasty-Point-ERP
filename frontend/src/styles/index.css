@@ -218,6 +218,7 @@
     border-radius: var(--radius-control);
     padding-inline: 10px;
   }
+}
 
 /*
  * UI Counter 3 (owner OK 2026-12-30, PKQ-333): a cart field with its name inside the box, to save the label's line.

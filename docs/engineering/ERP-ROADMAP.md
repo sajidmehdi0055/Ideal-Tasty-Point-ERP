@@ -147,6 +147,7 @@ Record: [2026-12-17-mahir-a-to-z-parity.md](../decisions/2026-12-17-mahir-a-to-z
 | 10 Expenses and accounting | Full accounting (PKQ-95 DEFAULT): COA, 9 voucher types, cash / bank book, ledger, trial balance, P&L, balance sheet, PDC, fiscal year close | Largest | Planned |
 | 11 Staff and settings | Employees; tax, invoice scheme, printers; POS settings; FBR on / off (PKQ-96); WhatsApp (PKQ-97, ask again); audit screens | Medium | Planned |
 | 12 Dashboard, apps, AI | Owner dashboard (its first version, DASH-1, comes before the store trial: PKQ-82); rider, waiter, owner, customer apps (last, PKQ-94); AI assistant (needs a new decision: AI was removed by ADR-0013) | Large | Planned |
+| 13 CRM | Owner 2026-12-30 ("make CRM part of the plan", paraphrased); the number says nothing about the order, it runs beside the other phases. Customer page · automatic lists, allergy and preference · follow-up calls · special days · reports · Counter and kitchen part (only after the trial week or on his separate yes, PKQ-347). Answers PKQ-340 to 349, 365 on | Medium | Started 2026-12-30 (CRM-1, CRM-2) |
 
 **Mapping of the old Part C slices:** UX-1 and POS-7 → Phase 1 (1.1 to 1.8) and Phase 2.1 · UX-2 → each phase's screens · POS-8 (stock count on buttons) → Phase 3 / 4 · CID-1 (caller ID) → Phase 1.2 area, needs its own owner approval · CRM-1 → Phase 9 · POS-6 (stock from sales) → done earlier; extended in Phase 5 · PUR-1 / PUR-2 → removed with the Purchaser module (PKQ-86); purchase screens come in Phase 4 · Installation → before the trial.
 
