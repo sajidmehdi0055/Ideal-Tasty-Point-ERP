@@ -585,12 +585,19 @@ export class PgAccountsRepository implements AccountsRepository {
    */
   async postDay(branchId: string, dayId: string, waitMs: number, stopped: () => boolean): Promise<PostingAnswer> {
     // A connection lost meanwhile (database restart) fails this day only: without a listener it would end the API process,
-    // POS too. It stays until the connection is given back, as the loss is reported after the query has failed.
+    // POS too. The listener covers the connection from the moment it is taken until it is given back, BEGIN and ROLLBACK too.
+    // By callback, not await: the server's last word can come in the same packet as "ready", before an awaited step goes on.
     const lost = () => {};
-    let used: PoolClient | null = null;
-    try {
-      return await inTransaction(this.pool, 'BEGIN', async client => {
+    let used: PoolClient | undefined;
+    const connect = () => new Promise<PoolClient>((done, failed) => {
+      this.pool.connect((error, client) => {
+        if (!client) return failed(error ?? new Error('No connection'));
         used = client.on('error', lost);
+        done(client);
+      });
+    });
+    try {
+      return await inTransaction({ connect } as Pick<Pool, 'connect'> as Pool, 'BEGIN', async client => {
         for (const until = Date.now() + waitMs; ;) {
           const answer = (await client.query<{ answer: PostingAnswer }>('SELECT acc_post_counter_day($1, $2) AS answer', [branchId, dayId])).rows[0]!.answer;
           if (answer !== 'NOT_SETTLED' || stopped() || Date.now() >= until) return answer;
@@ -600,7 +607,7 @@ export class PgAccountsRepository implements AccountsRepository {
     } catch (error) {
       throw mapAccountsGuard(error);
     } finally {
-      (used as PoolClient | null)?.off('error', lost);
+      used?.off('error', lost);
     }
   }
 

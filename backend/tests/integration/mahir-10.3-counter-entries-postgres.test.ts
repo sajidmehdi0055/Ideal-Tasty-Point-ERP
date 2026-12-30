@@ -152,6 +152,36 @@ describe('the worker on real days (2; 11 points 3 to 6)', () => {
     expect((await reasons())[0]).toBe('WAITING');
   }, 30_000);
 
+  it('200 connections killed at any moment (connecting, BEGIN, posting, ROLLBACK): each try fails or answers, the process lives', async () => {
+    await plant(0, `PERFORM pg_sleep(0.004); RAISE EXCEPTION 'fault'`);
+    const name = `kill-${h.schema.slice(-12)}`;
+    const dying = new Pool({ connectionString: process.env.TEST_DATABASE_URL, options: `-c search_path=${h.schema} -c role=${h.role}`, application_name: name, max: 1 });
+    // An idle connection belongs to the pool, not to the posting; every other loss without a listener fails this file.
+    dying.on('error', () => {});
+    const victim = new PgAccountsRepository(dying);
+    let killing = true;
+    let kills = 0;
+    const killer = (async () => {
+      while (killing) {
+        kills += (await h.admin.query('SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = $1', [name])).rowCount ?? 0;
+        await new Promise(done => setTimeout(done, Math.random() * 12));
+      }
+    })();
+    const seen: Record<string, number> = {};
+    for (const until = Date.now() + 60_000; kills < 200 && Date.now() < until;) {
+      const answer = await victim.postDay(B, days[0]!, 0, never).then(x => x as string, () => 'failed');
+      seen[answer] = (seen[answer] ?? 0) + 1;
+    }
+    killing = false;
+    await killer;
+    await dying.end();
+    await unplant();
+    expect(kills).toBeGreaterThanOrEqual(200);
+    expect(seen.failed).toBeGreaterThan(0);
+    expect(seen.POSTED).toBeUndefined();
+    expect(await entries(0)).toEqual([]);
+  }, 90_000);
+
   it('an error on day 2 of 3 posts 1 and 3; POS sells and closes meanwhile; the next run posts 2 and the new day', async () => {
     await plant(1, `RAISE EXCEPTION 'secret figure 4711'`);
     const log = logger();

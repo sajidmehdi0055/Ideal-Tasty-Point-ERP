@@ -142,7 +142,7 @@ Two business days may have the same date: S-1 and S-3 go by day id, S-2, S-4 and
 12. Migration: fresh, re-run, upgrade from 0720 with data, grants, down refused with data and exact without; not assuming that it is the newest.
 13. Screenshots against the designs, invented names.
 
-**Old tests that must pass:** all of 10.1 and 10.2, POS shifts, payments, riders, approvals, day report, 8.1. **Legitimately changed, four assertions** (seen failing, nothing else did, in 73 files): in the 10.1 ledger test `SORT` leaves the list of kinds not built; in the 10.1 migration test the exact grants gain those of section 10; the lists of later migrations in `pos5-migration` and `pos6-db` gain 0750. `docs/reference/*` is regenerated (`npm run db:reference`).
+**Old tests that must pass:** all of 10.1 and 10.2, POS shifts, payments, riders, approvals, day report, 8.1. **Legitimately changed, four assertions** (seen failing, nothing else did, in 73 files): in the 10.1 ledger test `SORT` leaves the list of kinds not built; in the 10.1 migration test the exact grants gain those of section 10; the lists of later migrations in `pos5-migration` and `pos6-db` gain 0750. **Two more, seen while building:** the lists of all migrations in `item-postgres` and `uom-brand-pack-postgres` gain 0750 (six in all). `docs/reference/*` is regenerated (`npm run db:reference`).
 
 **Proven by the Architect (PostgreSQL 16, own database):** points 1 (example A by its figures), 2 (three mixed days made through the API), 5 to 9 in part, 12. Measured: day of 400 bills 38 ms on average (first 66 ms), 31 days 1.2 s, S-2 and S-5 for that month 0.08 s.
 
