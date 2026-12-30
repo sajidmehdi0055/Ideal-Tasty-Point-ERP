@@ -11,8 +11,8 @@ import type { CustomerListLimits, CustomerListsOverview } from '../domain/custom
 import type {
   BlacklistTarget, CollectionInput, CustomerCreateInput, CustomerPatchInput, CustomersFilter, CustomersQuery, LedgerQuery,
 } from '../domain/pay-schemas.js';
-import type { CustomerDays,
-  Collection, CollectionReceipt, CreditRequest, CustomerDetail, CustomerExportRow, CustomerLevelHeld, CustomerListRow, CustomerRow, LedgerEntry,
+import type {
+  CustomerDays, Collection, CollectionReceipt, CreditRequest, CustomerDetail, CustomerExportRow, CustomerLevelHeld, CustomerListRow, CustomerRow, LedgerEntry,
 } from '../domain/pay-types.js';
 import { paisa } from '../domain/schemas.js';
 import { lockCustomer, lockOwnOpenShift, readBillContext } from './bill-write.js';
@@ -426,8 +426,10 @@ export async function insertCustomer(client: Db, auth: AuthContext, input: Custo
       input.city ?? null, input.ntn ?? null, false, input.allergy ?? null, input.preference ?? null, input.birthday ?? null, ...dayColumns(input.special_days ?? [])],
   });
   const row = (await readCustomerRow(client, auth.branchId, id))!;
+  // As stored, like the other fields.
+  const { birthday, special_days } = await readCustomerDays(client, id);
   await appendMoneyAudit(client, auth, { entityType: 'CUSTOMER', entityId: id, action: 'CREATE', before: null, after: {
-    ...auditFields(row), ...(input.birthday ? { birthday: input.birthday } : {}), ...(input.special_days?.length ? { special_days: input.special_days } : {}),
+    ...auditFields(row), ...(birthday ? { birthday } : {}), ...(special_days.length > 0 ? { special_days } : {}),
   } });
   // Mahir 1.11 (A2 / A8): a customer added blacklisted goes through the one blacklist write (reason, by, its own audit row).
   if (input.blacklisted === true) await setBlacklist(client, auth, id, { blacklisted: true, reason: input.blacklist_reason! }, reader);
@@ -496,13 +498,14 @@ export async function updateCustomer(pool: Pool, auth: AuthContext, id: string, 
         next.alt_phone, next.landline, next.email, next.date_of_birth, next.city, next.ntn, next.allergy, next.preference, days.birthday, d1, n1, d2, n2],
     });
     const after = (await readCustomerRow(client, auth.branchId, id))!;
+    const daysAfter = await readCustomerDays(client, id);
     const creditStopped = (before.credit_allowed && !after.credit_allowed) || (before.active && !after.active);
     await appendMoneyAudit(client, auth, {
       entityType: 'CUSTOMER', entityId: id, action: 'UPDATE',
       before: { ...Object.fromEntries(changed.map(key => [key, auditFields(before)[key]])), ...Object.fromEntries(changedDays.map(key => [key, daysBefore[key]])) },
       after: {
         ...Object.fromEntries(changed.map(key => [key, auditFields(after)[key]])),
-        ...Object.fromEntries(changedDays.map(key => [key, days[key]])),
+        ...Object.fromEntries(changedDays.map(key => [key, daysAfter[key]])),
         balance: locked.balance,
         ...(creditStopped && before.advance !== '0.00' ? { advance_at_change: before.advance } : {}),
       },

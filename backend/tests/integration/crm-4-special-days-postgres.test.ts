@@ -91,6 +91,8 @@ describe('AC-1 to AC-3: the days of a customer', () => {
     for (const special_days of [[one, two, one], [{ name: 'x'.repeat(61), day: '01-01' }], [{ name: 'a\nb', day: '01-01' }], [{ name: ' ', day: '01-01' }], [{ name: 'x' }], null]) {
       expect(await outcome('Manager', 'PATCH', `/api/pos/customers/${id}`, { special_days })).toEqual([400, 'VALIDATION_ERROR']);
     }
+    // Half a character: stored and audited like every other text.
+    expect((await patch('Manager', id, { special_days: [{ name: 'a\ud800b', day: '12-31' }] })).status).toBe(200);
     await patch('Manager', id, { special_days: [] });
     expect((await days(id)).special_days).toEqual([]);
   });
@@ -147,9 +149,9 @@ describe('AC-5 to AC-7: the list', () => {
   });
 
   it('the age with a year; born today is no birthday yet; the marks', async () => {
-    const born = `${Number(day(2).slice(0, 4)) - 35}${day(2).slice(4)}`;
+    const born = `${Number(day(2).slice(0, 4)) - 36}${day(2).slice(4)}`; // 36: a leap year stays one
     const grown = await customer({ date_of_birth: born });
-    expect(await of(grown.id)).toEqual([{ date: day(2), in_days: 2, what: 'BIRTHDAY', name: null, age: 35, open_call: false, answered: null,
+    expect(await of(grown.id)).toEqual([{ date: day(2), in_days: 2, what: 'BIRTHDAY', name: null, age: 36, open_call: false, answered: null,
       customer: { id: grown.id, name: grown.name, phone: grown.phone, blacklisted: false, level: null, last_order_at: null } }]);
     const baby = await customer({ date_of_birth: day(0) });
     expect(await of(baby.id)).toEqual([]);

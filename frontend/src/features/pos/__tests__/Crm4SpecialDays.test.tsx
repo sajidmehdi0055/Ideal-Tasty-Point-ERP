@@ -117,19 +117,22 @@ describe('the days of a customer', () => {
   const path = `/api/pos/customers/${ALI.id}`;
   const shadi = { name: 'Shadi ki salgirah', day: addDays(TODAY, 1).slice(5) };
 
+  // Never today or tomorrow, so no mark stands in between.
+  const [month, monthName] = ['03', '04'].includes(TODAY.slice(5, 7)) ? ['09', 'September'] : ['03', 'March'];
+
   it('his page shows them; Edit sends only what changed and reads the record again', async () => {
-    const saved = customerDetail({ date_of_birth: '1990-03-14', birthday: null, special_days: [shadi] });
+    const saved = customerDetail({ date_of_birth: `1990-${month}-14`, birthday: null, special_days: [shadi] });
     const api = stubApi({ [`GET ${path}`]: () => json(saved), [`PATCH ${path}`]: () => json(ALI) });
     show('customer');
     const user = userEvent.setup();
     const card = await screen.findByTestId('customer-days');
-    expect(card).toHaveTextContent('Salgirah14 March 1990');
+    expect(card).toHaveTextContent(`Salgirah14 ${monthName} 1990`);
     expect(card).toHaveTextContent(/Shadi ki salgirahKal/);
     await user.click(screen.getByRole('button', { name: 'Edit' }));
     const dialog = within(await screen.findByRole('dialog', { name: /Edit/ }));
     const birthday = within(dialog.getByRole('group', { name: 'Salgirah' }));
     expect(dialog.queryByLabelText('Date of birth')).not.toBeInTheDocument();
-    expect(birthday.getByLabelText('Mahina')).toHaveValue('03');
+    expect(birthday.getByLabelText('Mahina')).toHaveValue(month);
     await user.clear(birthday.getByLabelText('Din'));
     expect(dialog.getByRole('alert')).toHaveTextContent('Din aur mahina dono likhein.');
     expect(dialog.getByRole('button', { name: 'Save' })).toBeDisabled();
@@ -142,7 +145,7 @@ describe('the days of a customer', () => {
     const reads = api.calls('GET', path).length;
     await user.click(dialog.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(api.calls('GET', path)).toHaveLength(reads + 1));
-    expect(api.calls('PATCH', path)[0]!.body).toEqual({ date_of_birth: null, birthday: '03-15', special_days: [shadi, { name: 'Dukan', day: '02-29' }] });
+    expect(api.calls('PATCH', path)[0]!.body).toEqual({ date_of_birth: null, birthday: `${month}-15`, special_days: [shadi, { name: 'Dukan', day: '02-29' }] });
   });
 
   it('who may edit but not manage calls writes the birthday only', async () => {
