@@ -103,3 +103,22 @@ PostgreSQL 16, a disposable copy of the reports' demo data (358 days, 160 719 or
   31 days without the period before: 302 to 306 ms (Item sale at the same moment: 229 ms; 156 ms in its own record on a quieter machine). Inventory's part: 33 ms for all 532 targets.
 - **Without the cache the 200 ms of ADR-0021 are missed.** Summing 84 000 lines is the cost: a forced index path gave 511 against 573 ms, and summing before netting was slower, so no index alone reaches it. The cache is the smallest remedy: no migration. The first opening of a range after a server start still takes about 0.6 s, and the page shows its loading state. The other remedy, a stored summary per closed day, needs a table and a write at day close; not proposed.
 - **Not proven here:** the API, permissions, HTTP time, the screens, an open day under the cache, more than one branch: the builder's tests (section 6). No migration, so no migration test.
+
+## 9. Record (builder, 2026-12-30)
+
+- **Built as section 1.** Inventory: `menu-cost-read-contract.ts`, `recipeCost` in `domain/food-cost.ts`. POS: `domain/menu-engineering.ts`, `menu-engineering-csv.ts`, `closed-day-cache.ts` (the dashboard's class, now shared), `persistence/menu-engineering-store.ts`; `entriesSql` / `readEntries` extended (`part_size_id`, no order counts). Frontend: `MenuEngineeringPage.tsx`, `MenuChart.tsx`; `ReportGate withCost`, `Card aside`. No migration, dependency, permission or error code (`ERROR-CODES.md` only names one more file for `FORBIDDEN`).
+- **Ran and passed:** typecheck, lint, build on both sides. Backend unit 109 files (the reference-docs test failed first, passed after `ERROR-CODES.md` was regenerated). Integration, PostgreSQL 16: the 2 new files (4 + 22 tests), 6.5 with speed, 8.1 to 8.6, recipes, recipe tools, RCP-1, batch recipes, dashboard, `db:reference --check`: 22 files with the reference-docs unit test. Frontend `features/pos`, `app`, Food cost: 74 files, 1 209 tests.
+- **Broken on purpose:** 22 rules in the backend and 13 in the frontend. One survived: the branch in the outer part of `readDaysBefore`; the inner part and the entries' own branch check already keep other branches out.
+- **Unchanged answers:** 28 answers of Item sale and Category, 6 of Food cost (JSON and CSV), old code against new on the demo data: identical but for `server_time`.
+- **AC-11,** over HTTP on demo data (31 days and the 31 before, about 450 orders a day, 46 sizes with recipes of 10 lines): first opening after a start 645 ms; then median 26 to 38 ms, slowest 55 ms; Item sale beside it 167 to 181 ms. The whole year in memory (357 days, 97 204 entries): 27 MB.
+- **AC-10:** the three boards at 1440 and 390, dark, and the print were compared with the design; pictures are not in the repository.
+
+Defaults of the builder:
+- One address answers the same shape for both views; `groups[].rows` are keys into `rows`. `totals` and `apart` follow the rows shown; `addons` is always of the whole report, and is in the CSV only without a category or group. An add-on of items in two categories is one row.
+- A fourth state `NOTHING_LEFT` ("Sab cancel") for M-4's quantity 0 with Rs left; it is under "Recipe nahi" in the filter. An item sold then without a known cost has "—" in "Pichli muddat"; one not sold then says so also when it has no recipe today.
+- Paisa are shown where there are any (as Food cost); averages of a category in whole rupees, as the design. The note of a single item reads "muqable ke liye is category mein ek hi item hai", true also when others there have no recipe.
+- The chart leaves out a name that has no free place and says how many; the point has it as a tip.
+
+Differences from the design: "Pichla mahina" is not in "Muddat" (the list shared by all sale reports does not have it); the notes stand on all three boards, and the lines "Add-ons" and "Lagat aaj ki…" are new (M-2, M-8).
+
+Not run or not provable: an average rate of 0 (AC-4) cannot exist, the database refuses it; an average that costs 0.00 is tested instead. The full suites are for the reviewer's run before the merge.
