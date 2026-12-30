@@ -297,7 +297,7 @@ describe('Order detail on the Counter (14.1, 14.6)', () => {
     expect(within(dialogOf('cancel-dialog')).getByTestId('unpaid-print-banner')).toBeInTheDocument();
   });
 
-  const NOT_KEPT = 'Nothing was kept as a spare: no business day was open. If the food is thrown away, write the wastage by hand.';
+  const NOT_KEPT = 'Nothing was kept as a spare: no business day was open.';
   const SEEN = 'The kitchen sees it until it taps Seen.';
   it.each([
     ['the food came back and no spare was kept (no day open)', 'Yes — keep it as a spare', 0, NOT_KEPT, SEEN],

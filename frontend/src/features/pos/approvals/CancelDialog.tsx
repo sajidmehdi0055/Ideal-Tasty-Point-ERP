@@ -33,7 +33,7 @@ function lineName(line: Line): string {
 export function cancelledDetail(cancellation: Pick<Cancellation, 'kept_as_spare' | 'lines'>, foodCameBack: boolean): string {
   const served = cancellation.lines.some(line => line.kind !== 'DEAL' && line.stage === 'AFTER_DONE');
   return foodCameBack && served && cancellation.kept_as_spare === 0
-    ? 'Nothing was kept as a spare: no business day was open. If the food is thrown away, write the wastage by hand.'
+    ? 'Nothing was kept as a spare: no business day was open.'
     : 'The kitchen sees it until it taps Seen.';
 }
 
