@@ -264,16 +264,19 @@ describe('AC-5: two branches with cancellations and deleted drafts at the same m
     };
     const dayThree = 'IN (SELECT o.id FROM pos_order o WHERE o.business_day_id = $1)';
     await copy('pos_business_day', 's.id = $1', {});
+    // And a closed day opened just before main's day 3 and closed after its cancellations: no part of main's days.
+    await copy('pos_business_day', 's.id = $1', { id: 'gen_random_uuid()', business_date: `DATE '2020-01-01'`, status: `'CLOSED'`, closed_by: 's.opened_by', opened_at: `s.opened_at - interval '1 microsecond'`, closed_at: `s.opened_at + interval '1 hour'` });
     await copy('pos_order', 's.business_day_id = $1', { business_day_id: id('s.business_day_id') });
     await copy('pos_order_line', `s.order_id ${dayThree}`, { order_id: id('s.order_id'), parent_line_id: id('s.parent_line_id') });
     await copy('pos_cancellation', `s.order_id ${dayThree}`, { order_id: id('s.order_id') });
     await copy('pos_cancellation_line', `s.cancellation_id IN (SELECT c.id FROM pos_cancellation c WHERE c.order_id ${dayThree})`, { cancellation_id: id('s.cancellation_id'), line_id: id('s.line_id') });
     await copy('pos_order_draft', 's.business_day_id = $1', { business_day_id: id('s.business_day_id') });
+    expect([still(await summary(DATES[0]!, DATES[2]!)), still(await items(DATES[0]!, DATES[2]!)), still(await drafts(DATES[0]!, DATES[2]!))]).toEqual(before);
+    await asOwner(`DELETE FROM pos_business_day WHERE branch_id = $1 AND status = 'CLOSED'`, ['branch-two']);
     const two = await get(url('summary', DATES[0]!, DATES[2]!), 'Other');
     // The three orders of day 3 itself, less the one of day 2 cancelled that day and the refund.
     expect([two.days, two.total.amount, two.total.orders]).toEqual([1, '5650.00', 2]);
     expect((await get(url('drafts', DATES[0]!, DATES[2]!), 'Other')).total).toEqual({ drafts: 2, amount: '4561.50' });
-    expect([still(await summary(DATES[0]!, DATES[2]!)), still(await items(DATES[0]!, DATES[2]!)), still(await drafts(DATES[0]!, DATES[2]!))]).toEqual(before);
     // Gone again: the copied lines name day 3's own kitchen tickets.
     for (const table of ['pos_order_draft', 'pos_cancellation_line', 'pos_cancellation', 'pos_order_line', 'pos_order', 'pos_business_day']) await asOwner(`DELETE FROM ${table} WHERE branch_id = $1`, ['branch-two']);
   });
