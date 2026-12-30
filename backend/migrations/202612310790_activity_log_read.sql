@@ -29,10 +29,76 @@ CREATE INDEX stock_movement_audit_activity_idx ON stock_movement_audit (branch_i
 CREATE FUNCTION activity_hide(p_data jsonb) RETURNS jsonb LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
   SELECT CASE WHEN jsonb_typeof(p_data) = 'object' THEN p_data || COALESCE((
     SELECT jsonb_object_agg(k.key, '(hidden)'::text) FROM unnest(ARRAY['phone', 'alt_phone', 'landline', 'email', 'date_of_birth', 'ntn', 'contact',
-      'contact_phone', 'guest_phone', 'customer_phone', 'address_text', 'landmark', 'delivery_address', 'old_address', 'new_address', 'account_no',
+      'contact_phone', 'guest_phone', 'customer_phone', 'allergy', 'preference', 'address_text', 'landmark', 'delivery_address', 'old_address', 'new_address', 'account_no',
       'account_last4', 'reference', 'via', 'session_id', 'storage_path', 'sha256', 'request_key', 'request_hash', 'fingerprint_now', 'basis']) AS k(key)
     WHERE p_data ->> k.key IS NOT NULL), '{}'::jsonb) ELSE p_data END
 $$;
+
+-- What happened to the extra prices of a deal's choices in one save: [{kind: CHANGED | ADDED | REMOVED, part, name, was, now}].
+-- A choice is followed by what it sells (the size), not by its row: a part sent without its id gets new rows. Paired by row
+-- id, else by part name and size, else by size (equal extras first). A size that was not in the deal before this save but
+-- once was is compared with the last extra it had: taken out at 40 and put back at 90 is a change of the price.
+-- Plain loops, and jsonb_array_elements (guessed at 100 rows, jsonb_path_query at 1,000): a deal has a few choices, and a
+-- joined statement with too high a guess costs from 30 ms (JIT) to seconds for one row.
+CREATE FUNCTION activity_deal_extras(p_branch_id text, p_deal_id uuid, p_at timestamptz, p_before jsonb, p_after jsonb) RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
+DECLARE
+  v_was jsonb[] := ARRAY(SELECT o.v || jsonb_build_object('part', p.v ->> 'label') FROM jsonb_array_elements(jsonb_path_query_array(p_before, '$.deal_parts[*]')) WITH ORDINALITY AS p(v, n)
+    CROSS JOIN LATERAL jsonb_array_elements(jsonb_path_query_array(p.v, '$.options[*]')) WITH ORDINALITY AS o(v, n) ORDER BY p.n, o.n);
+  v_now jsonb[] := ARRAY(SELECT o.v || jsonb_build_object('part', p.v ->> 'label') FROM jsonb_array_elements(jsonb_path_query_array(p_after, '$.deal_parts[*]')) WITH ORDINALITY AS p(v, n)
+    CROSS JOIN LATERAL jsonb_array_elements(jsonb_path_query_array(p.v, '$.options[*]')) WITH ORDINALITY AS o(v, n) ORDER BY p.n, o.n);
+  v_pair integer[] := array_fill(0, ARRAY[cardinality(v_now)]);
+  v_taken boolean[] := array_fill(false, ARRAY[cardinality(v_was)]);
+  v_known boolean;
+  v_extra numeric;
+  v_last numeric;
+  v_kind text;
+  v_result jsonb := '[]';
+BEGIN
+  FOR v_step IN 1..4 LOOP
+    FOR i IN 1..cardinality(v_now) LOOP
+      CONTINUE WHEN v_pair[i] > 0;
+      FOR j IN 1..cardinality(v_was) LOOP
+        CONTINUE WHEN v_taken[j];
+        v_known := CASE v_step
+          WHEN 1 THEN v_now[i] ->> 'id' = v_was[j] ->> 'id'
+          WHEN 2 THEN v_now[i] ->> 'size_id' = v_was[j] ->> 'size_id' AND v_now[i] ->> 'part' = v_was[j] ->> 'part'
+          WHEN 3 THEN v_now[i] ->> 'size_id' = v_was[j] ->> 'size_id' AND (v_now[i] ->> 'extra_price')::numeric = (v_was[j] ->> 'extra_price')::numeric
+          ELSE v_now[i] ->> 'size_id' = v_was[j] ->> 'size_id' END;
+        IF v_known THEN
+          v_pair[i] := j;
+          v_taken[j] := true;
+          EXIT;
+        END IF;
+      END LOOP;
+    END LOOP;
+  END LOOP;
+  FOR i IN 1..cardinality(v_now) LOOP
+    v_extra := (v_now[i] ->> 'extra_price')::numeric;
+    IF v_pair[i] > 0 THEN
+      v_last := (v_was[v_pair[i]] ->> 'extra_price')::numeric;
+      CONTINUE WHEN v_last = v_extra;
+      v_kind := 'CHANGED';
+    ELSE
+      SELECT EXISTS (SELECT 1 FROM unnest(v_was) AS w(v) WHERE w.v ->> 'size_id' = v_now[i] ->> 'size_id') INTO v_known;
+      v_last := NULL;
+      IF NOT v_known THEN
+        SELECT (o.v ->> 'extra_price')::numeric INTO v_last FROM menu_audit m CROSS JOIN LATERAL jsonb_array_elements(jsonb_path_query_array(m.before_data, '$.deal_parts[*].options[*]')) AS o(v)
+        WHERE m.entity_id = p_deal_id AND m.branch_id = p_branch_id AND m.entity_type = 'ITEM' AND m.occurred_at < p_at AND o.v ->> 'size_id' = v_now[i] ->> 'size_id'
+        ORDER BY m.occurred_at DESC, ((o.v ->> 'extra_price')::numeric = v_extra) DESC LIMIT 1;
+      END IF;
+      v_kind := CASE WHEN v_last <> v_extra THEN 'CHANGED' ELSE 'ADDED' END;
+      IF v_kind = 'ADDED' THEN v_last := NULL; END IF;
+    END IF;
+    v_result := v_result || jsonb_build_object('kind', v_kind, 'part', v_now[i] ->> 'part', 'name', concat_ws(' ', v_now[i] ->> 'item_name', NULLIF(v_now[i] ->> 'size_name', '')),
+      'was', v_last::text, 'now', v_extra::text);
+  END LOOP;
+  FOR j IN 1..cardinality(v_was) LOOP
+    CONTINUE WHEN v_taken[j];
+    v_result := v_result || jsonb_build_object('kind', 'REMOVED', 'part', v_was[j] ->> 'part', 'name', concat_ws(' ', v_was[j] ->> 'item_name', NULLIF(v_was[j] ->> 'size_name', '')),
+      'was', v_was[j] ->> 'extra_price', 'now', NULL);
+  END LOOP;
+  RETURN v_result;
+END $$;
 
 -- 3. The one place that says which audit row is shown, in which section, as which kind of work, and what is
 -- "Khaas kaam" (contract 3 and 4 give the reasons). Kinds: CREATE, CHANGE, CANCEL, DECIDE, LOGIN; OTHER (prints) has no
@@ -62,17 +128,17 @@ WHERE a.action NOT IN ('RIDER_PLAN', 'CLOSE_RIDERS_OUT', 'STALE')
   AND NOT (a.entity_type = 'DISCOUNT' AND a.action = 'REMOVE' AND a.after_data ->> 'via' IS NOT DISTINCT FROM 'CANCEL')
   AND NOT (a.action = 'DELIVERY_CHARGE' AND a.after_data ->> 'correction_id' IS NOT NULL)
 UNION ALL
--- A deal's parts are saved without a PRICES row: when the extra of a choice that stood before and stands after differs,
--- the row is a price change (DEAL_PRICE). A bulk edit of prices only repeats its PRICES row.
+-- A deal's parts are saved without a PRICES row: when the extra price of what a choice sells differs, the row is a price
+-- change (DEAL_PRICE); after_data says which (extra_changes). A bulk edit of prices only repeats its PRICES row.
 SELECT 'menu_audit', a.id, a.branch_id, a.occurred_at,
   CASE WHEN a.entity_type IN ('CUSTOMER_GROUP', 'CUSTOMER_LEVEL') THEN 'CUSTOMERS' ELSE 'MENU' END,
   CASE a.action WHEN 'CREATE' THEN 'CREATE' ELSE 'CHANGE' END, x.action IN ('PRICE_CHANGE', 'DEAL_PRICE'),
-  a.actor_id, a.actor_role, a.entity_type, x.action, a.entity_id, a.before_data, a.after_data, NULL
+  a.actor_id, a.actor_role, a.entity_type, x.action, a.entity_id, a.before_data,
+  CASE WHEN e.extras IS NULL THEN a.after_data ELSE a.after_data || jsonb_build_object('extra_changes', e.extras) END, NULL
 FROM menu_audit a
-CROSS JOIN LATERAL (SELECT CASE WHEN a.entity_type = 'ITEM' AND a.action = 'UPDATE' AND a.after_data ? 'deal_parts' AND EXISTS (
-    SELECT 1 FROM jsonb_path_query(a.before_data, '$.deal_parts[*].options[*]') old
-    JOIN jsonb_path_query(a.after_data, '$.deal_parts[*].options[*]') new ON new ->> 'id' = old ->> 'id'
-    WHERE (new ->> 'extra_price')::numeric <> (old ->> 'extra_price')::numeric) THEN 'DEAL_PRICE' ELSE a.action END AS action) x
+CROSS JOIN LATERAL (SELECT CASE WHEN a.entity_type = 'ITEM' AND a.action = 'UPDATE' AND a.after_data ? 'deal_parts'
+  THEN activity_deal_extras(a.branch_id, a.entity_id, a.occurred_at, a.before_data, a.after_data) END AS extras) e
+CROSS JOIN LATERAL (SELECT CASE WHEN jsonb_path_exists(e.extras, '$[*] ? (@.kind == "CHANGED")') THEN 'DEAL_PRICE' ELSE a.action END AS action) x
 WHERE (a.import_batch_id IS NULL OR a.action IN ('IMPORT', 'PRICE_CHANGE'))
   AND NOT (a.entity_type = 'BULK_EDIT' AND jsonb_path_exists(a.after_data, '$.cells[*] ? (@.field == "price")')
     AND NOT jsonb_path_exists(a.after_data, '$.cells[*] ? (@.field != "price")'))
@@ -250,7 +316,7 @@ WHERE NOT (a.action IN ('PAYMENT_APPROVE', 'REVERSAL_APPROVE') AND EXISTS (SELEC
 UNION ALL
 -- Accounting: hand-made entries and settings; an entry the system posts by itself has no person.
 SELECT 'acc_audit', a.id, a.branch_id, a.occurred_at, 'ACCOUNTING',
-  CASE WHEN a.action IN ('ACCOUNT_CREATE', 'YEAR_CREATE', 'ENTRY_CREATE', 'FILE_ADD') THEN 'CREATE' WHEN a.action IN ('ENTRY_APPROVE', 'ENTRY_REJECT') THEN 'DECIDE' ELSE 'CHANGE' END,
+  CASE WHEN a.action IN ('ACCOUNT_CREATE', 'YEAR_CREATE', 'ENTRY_CREATE', 'LINK_CREATE', 'FILE_ADD') THEN 'CREATE' WHEN a.action IN ('ENTRY_APPROVE', 'ENTRY_REJECT') THEN 'DECIDE' ELSE 'CHANGE' END,
   false, a.actor_id::text, a.actor_role, 'ACCOUNTS', a.action, a.entity_id, a.before_data, a.after_data, NULL
 FROM acc_audit a WHERE a.actor_id IS NOT NULL;
 COMMENT ON VIEW activity_log IS 'Mahir 11.1: the audit tables of every module as one list. Read only through activity_log_page() and activity_log_counts(); no role is granted SELECT.';
@@ -352,7 +418,7 @@ $$;
 DO $$
 DECLARE f text;
 BEGIN
-  FOREACH f IN ARRAY ARRAY['activity_hide(jsonb)', 'activity_check_range(text, timestamptz, timestamptz, text[])',
+  FOREACH f IN ARRAY ARRAY['activity_hide(jsonb)', 'activity_deal_extras(text, uuid, timestamptz, jsonb, jsonb)', 'activity_check_range(text, timestamptz, timestamptz, text[])',
     'activity_log_page(text, timestamptz, timestamptz, text[], text[], text[], boolean, text, uuid[], timestamptz, uuid, integer)',
     'activity_log_counts(text, timestamptz, timestamptz, text[], text[], text[], text)', 'activity_order_events(text, uuid)'] LOOP
     EXECUTE format('ALTER FUNCTION %s SET search_path = %I, pg_temp', f, current_schema());
@@ -377,6 +443,7 @@ DROP FUNCTION activity_log_counts(text, timestamptz, timestamptz, text[], text[]
 DROP FUNCTION activity_log_page(text, timestamptz, timestamptz, text[], text[], text[], boolean, text, uuid[], timestamptz, uuid, integer);
 DROP FUNCTION activity_check_range(text, timestamptz, timestamptz, text[]);
 DROP VIEW activity_log;
+DROP FUNCTION activity_deal_extras(text, uuid, timestamptz, jsonb, jsonb);
 DROP FUNCTION activity_hide(jsonb);
 DROP INDEX goods_receipt_audit_activity_idx, purchase_record_audit_activity_idx, purchase_order_audit_activity_idx, stock_transfer_audit_activity_idx,
   stock_requisition_audit_activity_idx, stock_count_audit_activity_idx, production_audit_activity_idx, wastage_audit_activity_idx,

@@ -47,35 +47,36 @@ const NAMES: Readonly<Record<string, string>> = {
 export const namesOf = (client: Db, branchId: string, idsByEntity: Readonly<Record<string, readonly string[]>>) =>
   readNameRows(client, 'mahir111-pos', NAMES, branchId, idsByEntity);
 
-const FOUND = (sql: string) => `SELECT f.id, to_char(f.at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US') AS at FROM (${sql}) f ORDER BY f.at DESC, f.id LIMIT ${SEARCH_MAX_IDS}`;
+const FOUND = (sql: string) => `SELECT f.id, to_char(f.at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US') AS at FROM (${sql}) f(id, at, kind) WHERE NOT f.kind = ANY($3::text[]) ORDER BY f.at DESC, f.id LIMIT ${SEARCH_MAX_IDS}`;
 
 /**
  * An order or bill number, exactly (the bill, requests and complaints of an order are found with it, as their own rows
  * do not all name it); else a part of the name of a menu item, add-on, customer or rider. A phone is never compared.
+ * `hidden`: the kinds of record the person may not see; they take none of the places (contract 7).
  */
-export async function idsFor(client: Db, branchId: string, term: SearchTerm): Promise<{ id: string; at: string }[]> {
+export async function idsFor(client: Db, branchId: string, term: SearchTerm, hidden: readonly string[]): Promise<{ id: string; at: string }[]> {
   if ('number' in term) {
     if (term.number.prefix !== null) return [];
     return (await client.query<{ id: string; at: string }>({
       name: 'mahir111-pos-number',
       text: FOUND(`WITH o AS (SELECT id, created_at FROM pos_order WHERE branch_id = $1 AND order_number = $2::bigint)
-        SELECT id, created_at AS at FROM o
-        UNION SELECT b.id, b.paid_at FROM pos_bill b WHERE b.branch_id = $1 AND (b.bill_number = $2::bigint OR b.order_id = (SELECT id FROM o))
-        UNION SELECT r.id, r.created_at FROM pos_approval_request r WHERE r.branch_id = $1 AND r.order_id = (SELECT id FROM o)
-        UNION SELECT r.id, r.created_at FROM pos_credit_request r WHERE r.branch_id = $1 AND r.order_id = (SELECT id FROM o)
-        UNION SELECT k.id, k.created_at FROM pos_complaint k WHERE k.branch_id = $1 AND (k.complaint_number = $2::bigint OR k.order_id = (SELECT id FROM o))`),
-      values: [branchId, term.number.digits],
+        SELECT id, created_at AS at, 'order' FROM o
+        UNION SELECT b.id, b.paid_at, 'bill' FROM pos_bill b WHERE b.branch_id = $1 AND (b.bill_number = $2::bigint OR b.order_id = (SELECT id FROM o))
+        UNION SELECT r.id, r.created_at, 'approval' FROM pos_approval_request r WHERE r.branch_id = $1 AND r.order_id = (SELECT id FROM o)
+        UNION SELECT r.id, r.created_at, 'credit_request' FROM pos_credit_request r WHERE r.branch_id = $1 AND r.order_id = (SELECT id FROM o)
+        UNION SELECT k.id, k.created_at, 'complaint' FROM pos_complaint k WHERE k.branch_id = $1 AND (k.complaint_number = $2::bigint OR k.order_id = (SELECT id FROM o))`),
+      values: [branchId, term.number.digits, hidden],
     })).rows;
   }
   return (await client.query<{ id: string; at: string }>({
     name: 'mahir111-pos-names',
     text: FOUND(`WITH i AS (SELECT id, created_at FROM menu_item WHERE branch_id = $1 AND name ILIKE $2),
         c AS (SELECT id, created_at FROM pos_customer WHERE branch_id = $1 AND name ILIKE $2)
-      SELECT id, created_at AS at FROM i UNION ALL SELECT s.id, s.created_at FROM menu_item_size s JOIN i ON i.id = s.menu_item_id
-      UNION ALL SELECT a.id, a.created_at FROM menu_addon a WHERE a.branch_id = $1 AND a.name ILIKE $2
-      UNION ALL SELECT id, created_at FROM c UNION ALL SELECT k.id, k.created_at FROM pos_complaint k JOIN c ON c.id = k.customer_id
-      UNION ALL SELECT r.id, r.created_at FROM pos_rider r WHERE r.branch_id = $1 AND r.name ILIKE $2`),
-    values: [branchId, term.pattern],
+      SELECT id, created_at AS at, 'menu_item' FROM i UNION ALL SELECT s.id, s.created_at, 'menu_item' FROM menu_item_size s JOIN i ON i.id = s.menu_item_id
+      UNION ALL SELECT a.id, a.created_at, 'menu_item' FROM menu_addon a WHERE a.branch_id = $1 AND a.name ILIKE $2
+      UNION ALL SELECT id, created_at, 'customer' FROM c UNION ALL SELECT k.id, k.created_at, 'complaint' FROM pos_complaint k JOIN c ON c.id = k.customer_id
+      UNION ALL SELECT r.id, r.created_at, 'rider' FROM pos_rider r WHERE r.branch_id = $1 AND r.name ILIKE $2`),
+    values: [branchId, term.pattern, hidden],
   })).rows;
 }
 

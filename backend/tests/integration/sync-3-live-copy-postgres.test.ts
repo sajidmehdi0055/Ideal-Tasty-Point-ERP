@@ -180,7 +180,7 @@ describe.skipIf(!replicaUrl)('two-server sync, stage 3: the ERP on the copy', ()
     }
     process.stderr.write(`[sync-3] ${routes.length} GET routes, ${answered} answers with data compared\n`);
     expect(different).toEqual([]);
-    for (const path of [`/api/pos/orders/${paidOrder}`, `/api/pos/orders/${paidOrder}/bill`, `/api/pos/menu/items/${m.pizza.id}`]) {
+    for (const path of [`/api/pos/orders/${paidOrder}`, `/api/pos/orders/${paidOrder}/bill`, `/api/pos/menu/items/${m.pizza.id}`, '/api/activity?section=all', '/api/activity/order-trail?number=1']) {
       const there = await onCopy('GET', path);
       expect([path, there.statusCode, JSON.parse(steady(there.body))]).toEqual([path, 200, JSON.parse(steady((await h.call('Owner', 'GET', path)).body))]);
     }

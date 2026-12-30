@@ -51,15 +51,18 @@ const dealParts: ListField = {
   value: part => `${qtyText(part.quantity) ?? '?'} × ${joinNames(optionNames(part))}`,
   whole: part => JSON.stringify([part.quantity, optionNames(part)]),
 };
-/** The choices that stood before and stand after, with another extra price: the same rule as the view's DEAL_PRICE. */
+/** What the view found about the extras (activity_deal_extras); a choice that comes or goes without an extra needs no line. */
 const extraPrices: Field = {
-  derive: x => {
-    const optionsOf = (value: unknown) => rowsOf(value).flatMap(part => rowsOf(part.options).map(option => ({ part, option })));
-    const old = new Map(optionsOf(x.before('deal_parts')).map(({ option }) => [option.id, rsText(option.extra_price)]));
-    return optionsOf(x.after('deal_parts')).filter(({ option }) => old.has(option.id) && old.get(option.id) !== rsText(option.extra_price)).map(({ part, option }) => ({
-      label: `${scalar(part.label) ?? 'Hissa'}: ${optionName(option)} · Extra`, kind: 'rs' as const, before: old.get(option.id) ?? null, after: rsText(option.extra_price),
-    }));
-  },
+  derive: x => rowsOf(x.after('extra_changes')).filter(extra => extra.kind === 'CHANGED' || !/^0*(\.0*)?$/.test(scalar(extra.now) ?? scalar(extra.was) ?? '0')).map(extra => ({
+    label: extraLabel(extra.part, scalar(extra.name)), kind: 'rs' as const, before: rsText(extra.was), after: extra.kind === 'REMOVED' ? 'Nikal diya' : rsText(extra.now),
+  })),
+};
+const extraLabel = (part: unknown, name: string | null) => `${scalar(part) ?? 'Hissa'}: ${name ?? NAME_MISSING} · Extra`;
+/** The same on a new deal. */
+const firstExtras: Field = {
+  derive: x => rowsOf(x.after('deal_parts')).flatMap(part => rowsOf(part.options).filter(option => !/^0*(\.0*)?$/.test(scalar(option.extra_price) ?? '0')).map(option => ({
+    label: extraLabel(part.label, optionName(option)), kind: 'rs' as const, before: null, after: rsText(option.extra_price),
+  }))),
 };
 const orderTypes: Field = {
   derive: x => {
@@ -75,8 +78,11 @@ const hallNames: Field = {
     return before === after ? [] : [{ label: 'Hall', kind: 'text', before, after }];
   },
 };
+const PREP_LABEL = 'Tayyari ka waqt (minute)';
+const prepTime = qty('prep_minutes', PREP_LABEL);
 const CELL_LABELS: Readonly<Record<string, string>> = {
   price: 'Qeemat', name: 'Naam', name_ur: 'Urdu naam', code: 'Code', category_id: 'Category', department_id: 'Department', active: 'Chalu', sort_order: 'Tarteeb',
+  prep_minutes: PREP_LABEL,
 };
 function cellValue(x: RowView, cell: Json): string | null {
   const { field, value } = cell;
@@ -123,17 +129,17 @@ export const MENU_ENTRIES: Readonly<Record<string, ActionEntry>> = {
     text: x => `ne ${x.after('kind') === 'DEAL' ? 'nayi deal' : 'naya item'} ${x.text('name')} ${x.after('kind') === 'DEAL' ? 'banayi' : 'banaya'}`,
     fields: [
       txt('category_name', 'Category'), txt('department_name', 'Department'), txt('code', 'Code'),
-      { list: 'sizes', kind: 'rs', label: size => scalar(size.name) ?? 'Qeemat', value: size => rsText(size.price) }, dealParts, ...active,
+      { list: 'sizes', kind: 'rs', label: size => scalar(size.name) ?? 'Qeemat', value: size => rsText(size.price) }, dealParts, firstExtras, prepTime, ...active,
     ],
   },
   'ITEM UPDATE': {
     text: itemText,
     fields: [
       txt('code', 'Code'), ...base, named('category_id', 'Category', 'category'), named('department_id', 'Department', 'department'), timing,
-      yesNo('available', 'Mil raha hai'), idNames('addon_group_ids', 'Add-on groups', 'addon_group'), dealParts, ...tail,
+      yesNo('available', 'Mil raha hai'), idNames('addon_group_ids', 'Add-on groups', 'addon_group'), extraPrices, dealParts, prepTime, ...tail,
     ],
   },
-  // The view gives this action to a save of the parts that changed the extra price of a choice.
+  // The view gives this action to a save of the parts that changed the extra price of what a choice sells.
   'ITEM DEAL_PRICE': { text: x => `ne deal ${x.self('menu_item')} ke extra ki qeemat badli`, fields: [extraPrices, dealParts] },
   'SIZE CREATE': { text: x => `ne naya size ${x.self('size')} banaya`, fields: [rs('price', 'Qeemat'), ...active] },
   'SIZE UPDATE': { text: x => `ne size ${x.self('size')} badla`, fields: [...base, named('variant_id', 'Variant', 'variant'), ...tail] },

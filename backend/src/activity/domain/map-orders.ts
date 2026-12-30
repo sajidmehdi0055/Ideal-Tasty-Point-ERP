@@ -133,6 +133,10 @@ export const ORDER_ENTRIES: Readonly<Record<string, ActionEntry>> = {
       qty('late_after_minutes', 'Kitni der baad late (minute)'), yesNo('car_service_enabled', 'Car service'), qty('delivery_limit_minutes', 'Delivery ki had (minute)'),
       txt('tax.label', 'Tax'), qty('tax.rate', 'Tax %'), words('tax.mode', 'Tax kahan', TAX_MODE_WORDS), txt('receipt_header', 'Receipt ke upar'),
       txt('receipt_footer', 'Receipt ke neeche'),
+      // The limits of the customer lists (CRM-2), with the words of their page.
+      qty('crm_new_days', 'Naye customer, din'), qty('crm_regular_days', 'Rozana wale, din'), qty('crm_regular_orders', 'Rozana wale, orders'),
+      qty('crm_not_seen_days', 'Nahi aaye pehli list, din'), qty('crm_lost_days', 'Nahi aaye doosri list, din'), qty('crm_top_days', 'Zyada khareedne wale, din'),
+      qty('crm_top_count', 'Zyada khareedne wale, tadaad'), qty('crm_complaint_days', 'Shikayat wale, din'),
     ],
   },
   'BILL PAY': {

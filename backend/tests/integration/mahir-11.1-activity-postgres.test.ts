@@ -346,7 +346,7 @@ describe('what leaves the server (contract 5, acceptance 4)', () => {
         if (table !== 'activity_log') expect([table, await denied(`DELETE FROM ${table}`)]).toEqual([table, '42501']);
       }
       expect(await denied('UPDATE pos_money_audit SET action = action')).toBe('42501');
-      for (const fn of [`activity_hide('{}'::jsonb)`, `activity_check_range('b', now() - interval '1 day', now(), ARRAY['MENU'])`]) expect(await denied(`SELECT ${fn}`)).toBe('42501');
+      for (const fn of [`activity_hide('{}'::jsonb)`, `activity_deal_extras('b', NULL, now(), '{}'::jsonb, '{}'::jsonb)`, `activity_check_range('b', now() - interval '1 day', now(), ARRAY['MENU'])`]) expect(await denied(`SELECT ${fn}`)).toBe('42501');
       const count = async () => (await client.query(`SELECT count(*)::int AS n FROM activity_log_page('branch-main', now() - interval '1 day', now(), ARRAY['MENU'], NULL, NULL, false, NULL, NULL, NULL, NULL, 501)`)).rows[0].n as number;
       const before = await count();
       expect(before).toBeGreaterThan(0);
@@ -455,6 +455,76 @@ describe('after the first review: true words, whole numbers, own rights (contrac
     // The same amount written differently is no new price.
     const same = await newRows(save(parts('75.00', 'Drink')));
     expect(same.filter(row => row.important)).toEqual([]);
+  });
+
+  it('a deal extra is followed by product, not by row: a part sent without its id, a choice taken out and put back; an extra that comes or goes is told', async () => {
+    const pizza = { id: m.deal.pizzaPart, label: 'Pizza', quantity: 1, kind: 'FIXED', options: [{ size_id: m.pizza.medium, extra_price: '0' }] };
+    const url = `/api/pos/menu/items/${m.deal.id}`;
+    let drink: string | undefined;
+    const save = async (pepsi: string | null) => {
+      const options = [...(pepsi === null ? [] : [{ size_id: m.pepsi.size, extra_price: pepsi }]), { size_id: m.sevenUp.size, extra_price: '0' }, { size_id: m.mango.size, extra_price: '0' }];
+      const rows = await newRows(() => h.ok('Owner', 'PUT', `${url}/deal-parts`, { parts: [pizza, { ...(drink ? { id: drink } : {}), label: 'Drink', quantity: 2, kind: 'CHOICE', options }] }, 200));
+      drink = (await get(url)).deal_parts.find((part: Json) => part.label === 'Drink').id;
+      expect(rows).toHaveLength(1);
+      return rows[0]!;
+    };
+    const extra = (row: Json) => row.changes.filter((c: Json) => /Extra$/.test(c.label)).map((c: Json) => [c.before, c.after]);
+    // The part has no id: its rows are all new, the price of Pepsi went from 75 to 10.
+    const anew = await save('10');
+    expect(anew).toMatchObject({ important: true, text: expect.stringMatching(/ke extra ki qeemat badli$/) });
+    expect(extra(anew)).toEqual([['Rs 75', 'Rs 10']]);
+    const out = await save(null);
+    expect(out).toMatchObject({ important: false, text: expect.stringMatching(/ke hisse badle$/) });
+    expect(extra(out)).toEqual([['Rs 10', 'Nikal diya']]);
+    const back = await save('90');
+    expect(back.important).toBe(true);
+    expect(extra(back)).toEqual([['Rs 10', 'Rs 90']]);
+    await save(null);
+    const again = await save('90');
+    expect(again.important).toBe(false);
+    expect(extra(again)).toEqual([[null, 'Rs 90']]);
+  });
+
+  it('an allergy and a preference never leave the server, only that they changed; the limits of the customer lists have their words', async () => {
+    const secret = { allergy: 'Moongphali khatarnak', preference: 'Mirch bilkul nahi' };
+    let id = '';
+    const made = await newRows(async () => { id = (await post('Manager', '/api/pos/customers', { name: 'Nasreen', phone: '0321 4440001', credit_allowed: false, credit_limit: '0', ...secret })).id; });
+    expect(made).toHaveLength(1);
+    const [changed] = await newRows(() => h.ok('Manager', 'PATCH', `/api/pos/customers/${id}`, { allergy: 'Doodh khatarnak', preference: null, credit_allowed: true, credit_limit: '700' }, 200));
+    expect(changes(changed)).toEqual(expect.arrayContaining([['Allergy', null, 'Badla gaya'], ['Pasand', null, 'Badla gaya'], ['Udhaar ki had', 'Rs 0', 'Rs 700']]));
+    const body = JSON.stringify(await log()) + await csv();
+    for (const word of ['Moongphali', 'khatarnak', 'Mirch bilkul', 'Doodh']) {
+      expect([word, body.includes(word)]).toEqual([word, false]);
+      expect([word, (await log(`section=all&search=${encodeURIComponent(word)}`)).length]).toEqual([word, 0]);
+    }
+    const raw = await h.admin.query(`SELECT l.before_data::text || l.after_data::text AS t FROM activity_log_page('branch-main', now() - interval '1 day', now() + interval '1 minute', ARRAY['CUSTOMERS'], NULL, NULL, false, NULL, NULL, NULL, NULL, 501) l`);
+    expect(raw.rows.some(row => /khatarnak|Mirch/.test(row.t ?? ''))).toBe(false);
+    const [limits] = await newRows(() => h.ok('Owner', 'PATCH', '/api/pos/customer-list-settings', { crm_new_days: 45, crm_top_count: 30 }, 200));
+    expect(limits).toMatchObject({ section: 'ORDERS', text: 'ne POS ki setting badli' });
+    expect(changes(limits)).toEqual([['Naye customer, din', '30', '45'], ['Zyada khareedne wale, tadaad', expect.any(String), '30']]);
+  });
+
+  it('the preparation time of an item: on its own, in a bulk edit, and taken away', async () => {
+    const item = (await h.admin.query('SELECT menu_item_id AS id FROM menu_item_size WHERE id = $1', [m.mango.size])).rows[0].id as string;
+    const label = 'Tayyari ka waqt (minute)';
+    const [own] = await newRows(() => h.ok('Manager', 'PATCH', `/api/pos/menu/items/${item}`, { prep_minutes: 12 }, 200));
+    expect(changes(own)).toEqual([[label, null, '12']]);
+    const bulk = (value: number | null, expected: number | null, price: [string, string]) => newRows(() => h.ok('Manager', 'POST', '/api/pos/menu/bulk', { cells: [
+      { target: 'ITEM', id: item, field: 'prep_minutes', value, expected }, { target: 'SIZE', id: m.mango.size, field: 'price', value: price[0], expected: price[1] }] }, 200));
+    const both = await bulk(15, 12, ['310', '300.00']);
+    expect(both).toHaveLength(2);
+    expect(changes(both.find(row => !row.important))).toEqual([[expect.stringContaining(label), '12', '15']]);
+    const gone = await bulk(null, 15, ['300', '310.00']);
+    expect(changes(gone.find(row => !row.important))).toEqual([[expect.stringContaining(label), '15', 'Khali']]);
+  });
+
+  it('a name search takes no place for records the login may not see', async () => {
+    const name = 'Zafran';
+    const item = await post('Owner', '/api/inventory/items', { item_name: uniq(name), primary_item_type: 'RAW_MATERIAL', base_uom: 'KG', brand: 'Generic / No Brand' });
+    await h.admin.query(`INSERT INTO pos_customer (id, branch_id, name, phone, credit_allowed, credit_limit, created_by, updated_by)
+      SELECT gen_random_uuid(), 'branch-main', $1 || g, '0345' || lpad(g::text, 7, '0'), false, 0, $2, $2 FROM generate_series(1, 60) g`, [name, h.users.Owner!.id]);
+    await h.addUser('NoCustomers', 'MANAGER', { overrides: [['activity.view', 'GRANT'], ['customer.view', 'DENY']] });
+    expect(texts(await log(`section=all&search=${name}`, 'NoCustomers'))).toEqual([expect.stringContaining(item.item_name)]);
   });
 
   it('a bulk edit of prices only is one row; with another field the second row has only that field', async () => {
@@ -713,13 +783,13 @@ describe('the migration (acceptance 9)', () => {
     const rows = await log('section=important');
     await runAuthoritativeMigrateDownTo(URL_DB, h.schema, MIGRATION);
     await expect(runAuthoritativeMigrateDown(URL_DB, h.schema)).rejects.toThrow(/Rollback of slice 11\.1 refused/);
-    expect(await functions()).toBe(5);
+    expect(await functions()).toBe(6);
     await h.admin.query(`DELETE FROM user_permission_override WHERE permission_code = 'activity.view'`);
     await runAuthoritativeMigrateDown(URL_DB, h.schema);
     expect(await functions()).toBe(0);
     await runAuthoritativeMigrate(URL_DB, h.schema);
     await applyRuntimeGrants(h.admin, h.role, h.schema);
-    expect(await functions()).toBe(5);
+    expect(await functions()).toBe(6);
     expect(await log('section=important')).toEqual(rows);
   });
 });

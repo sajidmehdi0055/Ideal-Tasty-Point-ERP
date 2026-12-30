@@ -40,12 +40,12 @@ Actor column is `actor_id` and branch column `branch_id` unless noted. "Setup" =
 | | setup: `inventory_audit`, `uom_audit`, `brand_audit`, `pack_variant_audit`, `item_category_audit`, `recipe_group_audit`, `stock_location_audit`, `inventory_setting_audit`, `stock_adjustment_reason_audit`, `stock_count_setup_audit` | SEED rows (no person) |
 | PURCHASES "Purchases" | `purchase_order_audit`, `goods_receipt_audit`, `purchase_record_audit`, `purchase_return_audit`, `purchase_demand_audit`, `repeat_order_audit`, `supplier_audit`, `supplier_price_audit`, `supplier_ledger_audit` | PO RECEIPT and purchase records of a receipt (the receipt's row); a payment / reversal approval by its own writer |
 | CUSTOMERS "Customers" | `pos_money_audit` CUSTOMER, CUSTOMER_ADDRESS, COLLECTION, CREDIT_REQUEST; `pos_booking_event`, `pos_complaint_event` (actor `created_by`, no role column); customer groups and levels | |
-| ACCOUNTING "Accounting" | `acc_audit` with a person | rows without a person (posted by the system) |
+| ACCOUNTING "Accounting" | `acc_audit` with a person | rows without a person: the automatic entries of 10.3 (AUTO). Links of heads and payment methods (LINK_CREATE, LINK_UPDATE) and the opening balances are work of a person and are shown; nothing of Accounting is Khaas kaam |
 | USERS "Users and logins" | `identity_audit` (actor `actor_user_id`, else the person concerned; branch: section 6) | REFRESH_GRACE_USED, STATION_ACCESS_REFUSED (technical); APPROVER_VERIFIED (the approved action's row names the approver); SESSIONS_REVOKED by a station's new login |
 
 Not sources: `menu_price_history`, `item_cost_history`, `pos_delivery_charge_change`, `supplier_cheque_event` (each repeats an audit row above); `kds_ticket_audit` (kitchen taps, thousands a day; taken-back Ready is in the trail); `role_permission_change` (marker; the PERMISSIONS_CHANGED row has the detail); `user_session_refresh_history` (token hashes); `outbox_event`, `data_change*` (technical); `food_cost_target`, `import_batch` (own screens show who and when). `ai_audit_log` and the Purchaser tables no longer exist.
 
-**Rule for later slices:** a new audit table or action is added to the view by that slice's migration (`CREATE OR REPLACE VIEW`), or listed as left out. A test compares every table named `*_audit`, `*_event`, `*_change`, `*_history` with a fixed list and fails on an unknown one. At the merge, check the open branches holding 0710 to 0750 this way.
+**Rule for later slices:** a new audit table or action is added to the view by that slice's migration (`CREATE OR REPLACE VIEW`), or listed as left out. A test compares every table named `*_audit`, `*_event`, `*_change`, `*_history` with a fixed list and fails on an unknown one. Checked at the merge of main 20735f78 (migrations 0710 to 0755).
 
 ## 4. Khaas kaam, kinds
 
@@ -62,7 +62,7 @@ Not sources: `menu_price_history`, `item_cost_history`, `pos_delivery_charge_cha
 | Wrong or locked login | `identity_audit`: LOGIN_FAILED, ACCOUNT_LOCKED |
 | Day close | `pos_order_audit` DAY: DAY_CLOSE |
 
-**DEAL_PRICE:** saving a deal's parts writes no PRICES row, but its ITEM UPDATE row holds every part and choice before and after. When a choice that stood before and still stands has another `extra_price`, the view gives the row the action DEAL_PRICE: one row, important, "Drink: Pepsi · Extra: Rs 0 → Rs 75". Nothing more is written. A choice that is added, removed or switched on again is an ordinary row, because no choice on offer changed its price.
+**DEAL_PRICE:** saving a deal's parts writes no PRICES row, but its ITEM UPDATE row holds every part and choice before and after. `activity_deal_extras()` compares the extra prices by what a choice sells (the size), not by row id: paired by row id, else by part name and size, else by size. When one differs, the view gives the row the action DEAL_PRICE: one row, important, "Drink: Pepsi · Extra: Rs 0 → Rs 75". So a part sent without its id counts, and so does a choice that was taken out at Rs 40 and is put back at Rs 90 later (compared with the last extra it had in this deal). A choice that only comes or goes, or comes back at the same extra, is an ordinary row; its extra, when it has one, stands in the details ("Rs 40 → Nikal diya"). Nothing more is written.
 
 DEFAULT (Master may change): not in it are rider write-off, credit approval, supplier payment approval, delivery charge change, blacklist, reopening an accounts month, purchase order cancel. Adding one is one line in the view.
 
@@ -70,9 +70,9 @@ DEFAULT (Master may change): not in it are rider write-off, credit approval, sup
 
 ## 5. What may leave the server
 
-1. The database never returns `username_attempted`, session ids or any `identity_audit.details` key that is not named in the view. `activity_hide()` replaces phones, email, birth date, NTN, addresses, bank account number, payment reference, file path / hash and request keys at the top level of `before / after` with `"(hidden)"`.
+1. The database never returns `username_attempted`, session ids or any `identity_audit.details` key that is not named in the view. `activity_hide()` replaces phones, email, birth date, NTN, a customer's allergy and preference, addresses, bank account number, payment reference, file path / hash and request keys at the top level of `before / after` with `"(hidden)"`.
 2. The API sends **only** fields of a field map: `activity/domain/field-map.ts`, keyed by `entity_type` + `action`, each entry `{ key, label, kind }`, kind = `rs | qty | text | yes_no | date_time | name(<entity>) | hidden`. A key not in the map is dropped. An action not in the map gives a general sentence and no fields. Nested lists (order lines, payment parts, PO lines, price arrays) are read through their own small maps, at most 20 fields, then "aur N". N counts what is left out of the list: lines, not fields. A stock adjustment line has two fields (stock, reason), so 25 items show 10 and "aur 15"; a count with 25 differences shows 20 and "aur 5". Names inside one text: ten, then "aur N". Raw jsonb, `lines[].reference` and `parts[].reference` are never sent.
-3. `hidden` sends "Badla gaya" without a value: phone, address, email, account number, supplier contact; also `default_price` of an item and every cost of a recipe, batch or wastage. So the Stock section has no cost figure and needs no cost permission.
+3. `hidden` sends "Badla gaya" without a value: phone, address, email, allergy, preference, account number, supplier contact; also `default_price` of an item and every cost of a recipe, batch or wastage. So the Stock section has no cost figure and needs no cost permission.
 4. A stock count shows number, place, type and number of lines; the differences only on FINALISE (blind count, ADR-0019).
 5. Customer name is shown; phone never, not even the last digits.
 6. `ip` is sent only on USERS rows, as "IP 192.168.1.5". It is the address the server saw; behind a tunnel or proxy it may be the same for everybody. The drawing's "Counter 2 ka computer" is not recorded anywhere, so the IP stands there.
@@ -100,7 +100,7 @@ Rule: `activity.view` opens the screen; each section also needs the person's own
 | Section | Rows | Also need |
 |---|---|---|
 | ORDERS | riders, slips, receipts, write-offs, debt; "delivered" (names the rider) | `pos.rider.view` |
-| | approval requests (amount and reason) | the approve codes of all kinds: `pos.discount.approve`, `pos.cancel.approve`, `pos.refund.approve`, `customer.credit.manage` |
+| | approval requests (asked, refused, taken back; they show amount and reason) | **all four** approve codes together, because a row can be of any kind and one missing code hides them all: `pos.discount.approve`, `pos.cancel.approve`, `pos.refund.approve`, `customer.credit.manage` |
 | | POS settings / expense heads | `pos.setup` / `pos.bill.setup` |
 | SHIFTS | day start and close | `pos.day.manage` or `pos.report.view` |
 | MENU | items, sizes, categories, add-ons, variants, departments, price groups, bulk edit, import | `menu.manage` or `menu.price` (as "Menu changes") |
@@ -136,7 +136,7 @@ All GET, `Cache-Control: no-store`, strict zod query (unknown key 400), branch f
 `text` is the Roman Urdu sentence without the name ("ne order #1042 se 1 × Zinger Burger cancel kiya"), built on the server by pure functions so the screen and the CSV agree. Opening a row makes no request.
 
 - **Cursor** = (`occurred_at` as microsecond text, `id`), the existing `cursorParam(z.tuple([timestampText, z.uuid()]))`. One order across all tables; ids are random uuids. New rows arrive above, so a page never shifts.
-- **Search:** the typed text is first turned into record ids by the modules' read contracts (order, bill, PO, transfer and other numbers exactly; names of menu items, stock items, customers, suppliers, people by part), at most 50 ids, newest first; then rows about those ids. Typed text never reaches an audit row, so search cannot be used to test a hidden phone. No id: empty list. Name search: at most 7 days, else 400 "Naam se talash 7 din tak"; a number: 31 days.
+- **Search:** the typed text is first turned into record ids by the modules' read contracts (order, bill, PO, transfer and other numbers exactly; names of menu items, stock items, customers, suppliers, people by part), at most 50 ids, newest first; then rows about those ids. A kind of record the person may not see (`SEARCH_CODES` in `access.ts`, for example customers without `customer.view`) takes none of the 50 places, so it can neither be searched nor push out a visible one. Typed text never reaches an audit row, so search cannot be used to test a hidden phone. No id: empty list. Name search: at most 7 days, else 400 "Naam se talash 7 din tak"; a number: 31 days.
 
 **`/api/activity/counts`** query: `from`, `to`, `kind`, `person`. `{ important, all, sections: [{ section, count }] }`, allowed sections only, zero included. A separate request after the list; the page hides the numbers while a search is typed.
 
@@ -203,7 +203,7 @@ Full backend and frontend suites. Expected values may change only in: migration 
 6. Paging through a day returns every row once, also with equal times; counts equal the rows paged.
 7. CSV: formula guard, 5,000 limit, same text as the screen.
 8. Trail: order with two batches, taken-back Ready, cancel with approver, discount, unpaid print, reprint, refund, delivery; number that is both an order and a bill; unknown number; another branch's number.
-9. Migration: fresh, re-run no-op, upgrade from 202612310700, Down refused while the code is held, Down / Up.
+9. Migration: fresh, re-run no-op, upgrade from 202612310755, a `pg_dump -Fc` with real rows restored by `pg_restore` into an empty database, the same answers on the live copy (ADR-0028), Down refused while the code is held, Down / Up.
 10. Section 10 speeds; screenshots at 1440 and 390 px against the design.
 
 **Review:** one combined QA + Security reviewer. The slice has a migration but writes nothing, moves no money or stock and changes no calculation.

@@ -1,6 +1,7 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { ActivityLogRow, IdsByEntity, NamesByEntity } from '../../src/activity/domain/activity-types.js';
-import { accessOf, ENTITY_CODES } from '../../src/activity/domain/access.js';
+import { accessOf, ENTITY_CODES, SEARCH_CODES } from '../../src/activity/domain/access.js';
 import { FIELD_MAP } from '../../src/activity/domain/field-map.js';
 import { activityCsv, changeText, present } from '../../src/activity/domain/present.js';
 import { addQty, dateText, HIDDEN_CHANGED, NAME_MISSING, qtyText } from '../../src/activity/domain/row-view.js';
@@ -185,6 +186,14 @@ describe('who may see which rows (contract 6)', () => {
     expect(ENTITY_CODES.STOCK.ITEM).toBeDefined();
     for (const key of entities.filter(entity => entity.includes(':'))) expect(FIELD_MAP.has(key.replace(':', ' '))).toBe(true);
     expect(Object.values(ENTITY_CODES).flatMap(Object.values).flat(2).filter(code => !isKnownPermission(code as string))).toEqual([]);
+    expect(Object.values(SEARCH_CODES).flat(2).filter(code => !isKnownPermission(code as string))).toEqual([]);
+    // Every kind that a module's search answers with is judged here.
+    const kinds = ['pos', 'inventory'].flatMap(name => [...readFileSync(`src/${name}/application/activity-read-contract.ts`, 'utf8').split('export async function idsFor')[1]!.matchAll(/, '([a-z_]+)' FROM/g)].map(x => x[1]!));
+    expect(kinds.length).toBeGreaterThan(10);
+    expect([...new Set(kinds)].filter(kind => !(kind in SEARCH_CODES))).toEqual([]);
+    const tables = [...readFileSync('src/inventory/application/activity-read-contract.ts', 'utf8').matchAll(/as(?:Text|Number)\('[A-Z]+', '([a-z_]+)'/g)].map(x => x[1]!);
+    expect(tables.length).toBeGreaterThan(8);
+    expect(tables.filter(kind => !(kind in SEARCH_CODES))).toEqual([]);
   });
 
   it('all codes: nothing is hidden; one code less hides what it guards and no more', () => {
@@ -195,6 +204,11 @@ describe('who may see which rows (contract 6)', () => {
     expect(without('count.finalise')).toEqual(['STOCK:STOCK_COUNT:FINALISE']);
     expect(without('recipe.view')).toEqual(['STOCK:RECIPE', 'STOCK:RECIPE_GROUP']);
     expect(without('supplier.balance.view')).toEqual(['PURCHASES:SUPPLIER_LEDGER:OPENING_SET', 'PURCHASES:SUPPLIER_LEDGER:OPENING_CORRECT']);
+    const unsearched = (...codes: string[]) => accessOf(code => !codes.includes(code)).unsearched;
+    expect(unsearched()).toEqual([]);
+    expect(unsearched('customer.view')).toEqual(['credit_request', 'complaint', 'customer']);
+    expect(unsearched('po.view')).toEqual([]);
+    expect(unsearched('po.view', 'receipt.view')).toEqual(['purchase_order', 'purchase_bill', 'purchase_return']);
     // One of two codes is enough where the module's own screen asks for either.
     expect(without('stock.adjust.request')).toBeNull();
     expect(without('stock.adjust', 'stock.adjust.request')).toEqual(['STOCK:STOCK_ADJUSTMENT', 'STOCK:ADJUSTMENT_REASON']);

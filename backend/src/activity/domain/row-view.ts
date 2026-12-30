@@ -208,7 +208,7 @@ function listChanges(field: ListField, x: RowView): { shown: Change[]; more: num
   return {
     shown: changed.slice(0, LIST_MAX).map(({ line, was, gone }) => ({
       label: field.label(line, x), kind: field.kind, before: field.from ? field.from(line, x) : was ? field.value(was, x) : null,
-      after: gone ? EMPTY_LINE : field.value(line, x),
+      after: gone ? EMPTY_LINE : field.value(line, x) ?? (was ? EMPTY : null),
     })),
     more: Math.max(0, changed.length - LIST_MAX),
   };

@@ -46,12 +46,12 @@ export class ActivityService {
   }
 
   async list(context: unknown, query: unknown): Promise<Page<Activity>> {
-    const { auth, sections, hidden } = this.caller(context);
+    const { auth, sections, hidden, unsearched } = this.caller(context);
     const { limit, cursor, ...filters } = activityQuerySchema.parse(query ?? {});
     const filter = this.filterOf(auth, sections, hidden, filters);
     const term = termOf(filters, filter);
     return this.read(async client => {
-      const ids = await searchIds(client, auth.branchId, term);
+      const ids = await searchIds(client, auth.branchId, term, unsearched);
       const rows = await readLogPage(client, {
         ...filter, important: filters.section === 'important', ids, before: cursor ? { at: cursor[0], id: cursor[1] } : null, limit: limit + 1,
       });
@@ -79,12 +79,12 @@ export class ActivityService {
   }
 
   async exportCsv(context: unknown, query: unknown): Promise<{ filename: string; body: string }> {
-    const { auth, sections, hidden } = this.caller(context);
+    const { auth, sections, hidden, unsearched } = this.caller(context);
     const filters = activityFiltersSchema.parse(query ?? {});
     const filter = this.filterOf(auth, sections, hidden, filters);
     const term = termOf(filters, filter);
     const rows = await this.read(async client => {
-      const ids = await searchIds(client, auth.branchId, term);
+      const ids = await searchIds(client, auth.branchId, term, unsearched);
       const found: ActivityLogRow[] = [];
       for (;;) {
         const last = found.at(-1);
@@ -145,11 +145,11 @@ export class ActivityService {
   }
 
   /** 401 / 403, then the sections the person may see. None: 403. */
-  private caller(context: unknown): { auth: AuthContext; sections: Section[]; hidden: string[] | null } {
+  private caller(context: unknown): { auth: AuthContext; sections: Section[]; hidden: string[] | null; unsearched: string[] } {
     const auth = requirePermission(context, 'activity.view');
-    const { sections, hidden } = accessOf(code => hasPermission(auth, code));
+    const { sections, hidden, unsearched } = accessOf(code => hasPermission(auth, code));
     if (NEVER.has(auth.role) || sections.length === 0) throw new AppError(403, 'FORBIDDEN', 'Your role cannot see the activity log');
-    return { auth, sections, hidden };
+    return { auth, sections, hidden, unsearched };
   }
 
   private filterOf(auth: AuthContext, allowed: Section[], hidden: string[] | null, filters: Pick<ActivityFilters, 'from' | 'to' | 'kind' | 'person' | 'section'>): LogFilter {
@@ -182,9 +182,9 @@ function termOf(filters: Pick<ActivityFilters, 'search'>, range: { from: string;
 }
 
 /** Contract 7: the typed text becomes record ids here and never reaches an audit row; the newest 50 of all modules. */
-async function searchIds(client: PoolClient, branchId: string, term: SearchTerm | null): Promise<string[] | null> {
+async function searchIds(client: PoolClient, branchId: string, term: SearchTerm | null, unsearched: readonly string[]): Promise<string[] | null> {
   if (term === null) return null;
   const found: { id: string; at: string }[] = [];
-  for (const read of [posIds, inventoryIds, accountIds, identityIds]) found.push(...await read(client, branchId, term));
+  for (const read of [posIds, inventoryIds, accountIds, identityIds]) found.push(...await read(client, branchId, term, unsearched));
   return found.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0)).slice(0, SEARCH_MAX_IDS).map(row => row.id);
 }

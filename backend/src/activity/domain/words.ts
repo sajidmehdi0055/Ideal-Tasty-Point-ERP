@@ -27,5 +27,7 @@ export const PAYMENT_DIRECTION_WORDS: Words = { TO_SUPPLIER: 'Supplier ko', FROM
 export const TAX_MODE_WORDS: Words = { EXCLUSIVE: 'Bill ke upar', INCLUSIVE: 'Bill ke andar' };
 export const ENTRY_KIND_WORDS: Words = {
   EXPENSE: 'Kharcha', MONEY_IN: 'Paisa aaya', TRANSFER: 'Transfer', OWNER_DREW: 'Owner ne nikala', JOURNAL: 'Journal', REVERSAL: 'Ulat entry',
+  OPENING: 'Shuru ka hisaab', SORT: 'To sort se nikala', AUTO: 'Khud bani', YEAR_CLOSE: 'Saal band',
 };
+export const MONEY_KIND_WORDS: Words = { CASH: 'Cash', BANK: 'Bank', WALLET: 'Wallet' };
 export const MONTH_STATUS_WORDS: Words = { OPEN: 'Khula', LOCKED: 'Band' };

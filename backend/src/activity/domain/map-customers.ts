@@ -3,13 +3,13 @@ import {
   created, date, dateText, hidden, named, qty, rowsOf, rs, scalar, txt, words, yesNo, type ActionEntry, type Field, type RowView,
 } from './row-view.js';
 import {
-  ADDRESS_LABEL_WORDS, BOOKING_STATUS_WORDS, COMPLAINT_PRIORITY_WORDS, COMPLAINT_STATUS_WORDS, CUSTOMER_TYPE_WORDS, ENTRY_KIND_WORDS, MONTH_STATUS_WORDS,
+  ADDRESS_LABEL_WORDS, BOOKING_STATUS_WORDS, COMPLAINT_PRIORITY_WORDS, COMPLAINT_STATUS_WORDS, CUSTOMER_TYPE_WORDS, ENTRY_KIND_WORDS, MONEY_KIND_WORDS, MONTH_STATUS_WORDS,
 } from './words.js';
 
-/** Mahir 11.1: the sections Customers and Accounting. The customer's name is shown; phone, address, email and birth date never (contract 5.5). */
+/** Mahir 11.1: the sections Customers and Accounting. The customer's name is shown; phone, address, email, birth date, allergy and preference never (contract 5.5). */
 const customerFields: Field[] = [
   txt('name', 'Naam'), hidden('phone', 'Phone'), hidden('alt_phone', 'Doosra phone'), hidden('landline', 'Landline'), hidden('email', 'Email'),
-  hidden('date_of_birth', 'Salgirah'), hidden('ntn', 'NTN'), txt('city', 'Shehar'), words('customer_type', 'Qism', CUSTOMER_TYPE_WORDS), txt('group_name', 'Group'),
+  hidden('date_of_birth', 'Salgirah'), hidden('ntn', 'NTN'), hidden('allergy', 'Allergy'), hidden('preference', 'Pasand'), txt('city', 'Shehar'), words('customer_type', 'Qism', CUSTOMER_TYPE_WORDS), txt('group_name', 'Group'),
   yesNo('credit_allowed', 'Udhaar ki ijazat'), rs('credit_limit', 'Udhaar ki had'), yesNo('blacklisted', 'Blacklist'), txt('blacklist_reason', 'Blacklist ki wajah'),
   named('blacklist_approved_by', 'Kis ne manzoor kiya', 'person'), txt('note', 'Note'), yesNo('active', 'Chalu'),
 ];
@@ -97,7 +97,18 @@ const entry = (did: string, fields: Field[]): ActionEntry => ({
   text: x => `ne accounting entry ${x.name('acc_entry', x.after('entry_id') ?? x.after('id'))} ${did}`,
   where: x => x.info('acc_entry', x.after('entry_id') ?? x.after('id'))?.narration ?? null, fields,
 });
-const accountFields: Field[] = [txt('code', 'Code'), txt('name', 'Naam'), txt('account_group', 'Group'), yesNo('hand_allowed', 'Haath se entry'), yesNo('active', 'Chalu')];
+const accountFields: Field[] = [txt('code', 'Code'), txt('name', 'Naam'), txt('account_group', 'Group'), yesNo('hand_allowed', 'Haath se entry'),
+  words('money_kind', 'Paisa kahan', MONEY_KIND_WORDS), yesNo('active', 'Chalu')];
+/** Which account takes an expense head or a payment method of the Counter (10.3). */
+const link = (did: string): ActionEntry => ({
+  text: x => (scalar(x.after('expense_head_id')) !== null ? `ne kharche "${x.name('expense_head', x.after('expense_head_id'))}" ka khata ${did}`
+    : `ne payment ke tareeqe "${x.name('payment_method', x.after('payment_method_id'))}" ka khata ${did}`),
+  fields: [named('account_id', 'Khata', 'acc_account')],
+});
+const written = entry('likhi', [
+  words('kind', 'Qism', ENTRY_KIND_WORDS), { derive: x => { const amount = x.info('acc_entry', x.after('id'))?.amount; return amount ? [{ label: 'Raqam', kind: 'rs', before: null, after: formatRs(amount) }] : []; } },
+  date('entry_date', 'Tareekh'), txt('narration', 'Tafseel'), yesNo('needs_decision', 'Manzoori chahiye'),
+]);
 const month = (did: string): ActionEntry => ({
   text: () => `ne accounts ka mahina ${did}`, where: x => `${dateText(x.after('start_date'))} se ${dateText(x.after('end_date'))}`,
   fields: [words('status', 'Haal', MONTH_STATUS_WORDS), txt('reason', 'Wajah', { always: true })],
@@ -109,10 +120,10 @@ export const ACCOUNT_ENTRIES: Readonly<Record<string, ActionEntry>> = {
   'ACCOUNTS YEAR_CREATE': { text: x => `ne accounts ka naya saal ${x.text('name')} banaya`, fields: [date('start_date', 'Shuru'), date('end_date', 'Aakhir')] },
   'ACCOUNTS MONTH_LOCK': month('band kiya'),
   'ACCOUNTS MONTH_REOPEN': month('dobara khola'),
-  'ACCOUNTS ENTRY_CREATE': entry('likhi', [
-    words('kind', 'Qism', ENTRY_KIND_WORDS), { derive: x => { const amount = x.info('acc_entry', x.after('id'))?.amount; return amount ? [{ label: 'Raqam', kind: 'rs', before: null, after: formatRs(amount) }] : []; } },
-    date('entry_date', 'Tareekh'), txt('narration', 'Tafseel'), yesNo('needs_decision', 'Manzoori chahiye'),
-  ]),
+  // Only what a person writes: an entry the system posts by itself has no person and is no row (contract 3).
+  'ACCOUNTS ENTRY_CREATE': { ...written, text: x => (x.after('kind') === 'OPENING' ? `ne accounts ka shuru ka hisaab ${x.name('acc_entry', x.after('id'))} likha` : written.text(x)) },
+  'ACCOUNTS LINK_CREATE': link('chuna'),
+  'ACCOUNTS LINK_UPDATE': link('badla'),
   'ACCOUNTS ENTRY_APPROVE': entry('manzoor ki', [txt('reason', 'Wajah')]),
   'ACCOUNTS ENTRY_REJECT': entry('radd ki', [txt('reason', 'Wajah')]),
   'ACCOUNTS FILE_ADD': entry('ke saath photo lagayi', []),

@@ -35,12 +35,12 @@ const NAMES: Readonly<Record<string, string>> = {
 export const namesOf = (client: Db, branchId: string, idsByEntity: Readonly<Record<string, readonly string[]>>) =>
   readNameRows(client, 'mahir111-inventory', NAMES, branchId, idsByEntity);
 
-const FOUND = (sql: string) => `SELECT f.id, to_char(f.at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US') AS at FROM (${sql}) f ORDER BY f.at DESC, f.id LIMIT ${SEARCH_MAX_IDS}`;
+const FOUND = (sql: string, hidden: string) => `SELECT f.id, to_char(f.at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US') AS at FROM (${sql}) f(id, at, kind) WHERE NOT f.kind = ANY(${hidden}::text[]) ORDER BY f.at DESC, f.id LIMIT ${SEARCH_MAX_IDS}`;
 /** A number kept as text ("PO-000215") or as a number; $2 = its prefix (or none), $3 = the digits. */
 const asText = (prefix: string, table: string, column: string, branch = 't.branch_id = $1') =>
-  `SELECT t.id, t.created_at AS at FROM ${table} t WHERE ${branch} AND COALESCE($2::text, '${prefix}') = '${prefix}' AND t.${column} = '${prefix}-' || lpad($3::text, greatest(6, length($3::text)), '0')`;
+  `SELECT t.id, t.created_at AS at, '${table}' FROM ${table} t WHERE ${branch} AND COALESCE($2::text, '${prefix}') = '${prefix}' AND t.${column} = '${prefix}-' || lpad($3::text, greatest(6, length($3::text)), '0')`;
 const asNumber = (prefix: string, table: string, column: string, id = 't.id') =>
-  `SELECT ${id} AS id, t.created_at AS at FROM ${table} t WHERE t.branch_id = $1 AND COALESCE($2::text, '${prefix}') = '${prefix}' AND t.${column} = $3::bigint`;
+  `SELECT ${id} AS id, t.created_at AS at, '${table}' FROM ${table} t WHERE t.branch_id = $1 AND COALESCE($2::text, '${prefix}') = '${prefix}' AND t.${column} = $3::bigint`;
 const inLocation = (column: string) => `EXISTS (SELECT 1 FROM stock_location l WHERE l.id = t.${column} AND l.branch_id = $1)`;
 const NUMBERS = [
   asText('PO', 'purchase_order', 'po_number'), asText('TRF', 'stock_transfer', 'transfer_number', inLocation('from_location_id')),
@@ -48,21 +48,21 @@ const NUMBERS = [
   asText('PB', 'production_batch', 'batch_number'), asText('WST', 'wastage_entry', 'wastage_number'), asNumber('GR', 'purchase_bill', 'bill_number', 't.goods_receipt_id'),
   asNumber('DM', 'purchase_demand', 'demand_number'), asNumber('RT', 'purchase_return', 'return_number'), asNumber('ADJ', 'stock_adjustment', 'adjustment_number'),
   asNumber('SP', 'supplier_payment', 'payment_number'),
-  `SELECT v.id, v.created_at FROM supplier_payment_reversal v JOIN supplier_payment t ON t.id = v.payment_id
+  `SELECT v.id, v.created_at, 'supplier_payment' FROM supplier_payment_reversal v JOIN supplier_payment t ON t.id = v.payment_id
    WHERE v.branch_id = $1 AND COALESCE($2::text, 'SP') = 'SP' AND t.payment_number = $3::bigint`,
 ].join('\nUNION ALL ');
 
-/** A document number exactly ("PO-215", "215"), else a part of the name of a stock item or supplier. */
-export async function idsFor(client: Db, branchId: string, term: SearchTerm): Promise<{ id: string; at: string }[]> {
+/** A document number exactly ("PO-215", "215"), else a part of the name of a stock item or supplier. `hidden`: kinds (tables) the person may not see; they take no place. */
+export async function idsFor(client: Db, branchId: string, term: SearchTerm, hidden: readonly string[]): Promise<{ id: string; at: string }[]> {
   if ('number' in term) {
     return (await client.query<{ id: string; at: string }>({
-      name: 'mahir111-inventory-number', text: FOUND(NUMBERS), values: [branchId, term.number.prefix, term.number.digits],
+      name: 'mahir111-inventory-number', text: FOUND(NUMBERS, '$4'), values: [branchId, term.number.prefix, term.number.digits, hidden],
     })).rows;
   }
   return (await client.query<{ id: string; at: string }>({
     name: 'mahir111-inventory-names',
-    text: FOUND(`SELECT i.id, i.created_at AS at FROM item_master i WHERE i.branch_id = $1 AND i.item_name ILIKE $2
-      UNION ALL SELECT s.id, s.created_at FROM supplier_master s WHERE s.name ILIKE $2`),
-    values: [branchId, term.pattern],
+    text: FOUND(`SELECT i.id, i.created_at AS at, 'item_master' FROM item_master i WHERE i.branch_id = $1 AND i.item_name ILIKE $2
+      UNION ALL SELECT s.id, s.created_at, 'supplier_master' FROM supplier_master s WHERE s.name ILIKE $2`, '$3'),
+    values: [branchId, term.pattern, hidden],
   })).rows;
 }

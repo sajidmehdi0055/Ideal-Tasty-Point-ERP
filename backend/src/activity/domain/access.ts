@@ -46,11 +46,29 @@ export const ENTITY_CODES: Readonly<Record<Section, Readonly<Record<string, Code
   USERS: { LOGIN: [] },
 };
 
+/**
+ * What the search may find (contract 7), by the kinds of the modules' `idsFor`: a record of a kind the person may not see
+ * takes none of the 50 places. A menu item is also named by the orders, a purchase
+ * order by its receipt, a kitchen demand by its transfer. People are open: "Kis ne" lists them all.
+ */
+export const SEARCH_CODES: Readonly<Record<string, Codes>> = {
+  order: ['pos.order.view'], bill: ['pos.order.view'], approval: ['pos.order.view', ...ENTITY_CODES.ORDERS.APPROVAL_REQUEST!],
+  credit_request: ['customer.view', ...ENTITY_CODES.CUSTOMERS.CREDIT_REQUEST!], complaint: ['customer.view', 'complaint.view'],
+  menu_item: [['menu.view', 'pos.order.view']], customer: ['customer.view'], rider: ['pos.rider.view'],
+  purchase_order: [['po.view', 'receipt.view']], stock_transfer: ['transfer.view'], stock_requisition: [['requisition.view', 'transfer.view']], stock_count: ['count.view'],
+  production_batch: ['production.batch.view'], wastage_entry: ['wastage.view'], purchase_bill: ['receipt.view'], purchase_demand: ['purchase.demand.view'],
+  purchase_return: ['receipt.view'], stock_adjustment: ADJUSTMENTS, supplier_payment: ['supplier.payment.view'], item_master: ['item.view'], supplier_master: ['supplier.view'],
+  acc_entry: ['accounts.ledger.view'],
+};
+
 const holds = (codes: Codes, can: (code: string) => boolean) => codes.every(code => (typeof code === 'string' ? can(code) : code.some(can)));
 
-/** The sections of a person, and what is left out inside them ('SECTION:ENTITY' or 'SECTION:ENTITY:ACTION'; null = nothing). */
-export function accessOf(can: (code: string) => boolean): { sections: Section[]; hidden: string[] | null } {
+/** The sections of a person, what is left out inside them ('SECTION:ENTITY' or 'SECTION:ENTITY:ACTION'; null = nothing) and what a search skips. */
+export function accessOf(can: (code: string) => boolean): { sections: Section[]; hidden: string[] | null; unsearched: string[] } {
   const sections = SECTIONS.filter(section => holds(SECTION_CODES[section], can));
   const hidden = sections.flatMap(section => Object.entries(ENTITY_CODES[section]).filter(([, codes]) => !holds(codes, can)).map(([entity]) => `${section}:${entity}`));
-  return { sections, hidden: hidden.length === 0 ? null : hidden };
+  return {
+    sections, hidden: hidden.length === 0 ? null : hidden,
+    unsearched: Object.keys(SEARCH_CODES).filter(kind => !holds(SEARCH_CODES[kind]!, can)),
+  };
 }
