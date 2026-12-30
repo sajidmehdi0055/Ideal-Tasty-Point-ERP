@@ -59,6 +59,8 @@ itp-erp status
 
 `itp-erp auto on` installs a new `release-YYYYMMDD-n` tag from main by itself, looking every 5 minutes. **It is off**: AGENTS.md asks for the owner's yes for every deployment until he decides otherwise. A release that failed once is not tried again.
 
+**Test servers and migration numbers.** A test server also runs versions that are not merged, so it can have run a change under a number that is different on main. `RENUMBERED` in `itp-erp` lists such changes; a deploy renames them in the database's own list, so they do not run twice (PKQ-327). On a `_demo` / `_test` database a lower number may arrive after a higher one; everywhere else that stops the update. A renumbered version must be deployed with its own `itp-erp`, because the installed one does not know the new name: `cd /root/itp-src && git checkout <commit> && bash deploy/vps/itp-erp deploy <commit> --unmerged`.
+
 Database `..._kept_...` and the dumps in `/var/backups/itp-erp/deploy` hold old data. Removing a kept database is a deletion: owner's approval.
 
 ## 5. Not here yet
@@ -110,6 +112,10 @@ What it cannot show: a public certificate, the provider's network and firewall, 
 | `/etc/itp-erp` | settings and secrets, root only. Never copy, send or commit |
 | `/var/lib/itp-erp/bill-files` | bill files |
 | `/var/backups/itp-erp` | nightly backups; `deploy/` the ones before each deploy (30 days) |
+
+## Guessed prices (test server only)
+
+`itp-erp demo-prices <owner username>` (PKQ-326) makes a backup and then sets the prices of `backend/demo-data/prices.csv` as "default price" on the dummy stock items that have none. `itp-erp demo` includes it. The change goes through the item service as that Owner, so it is checked and audited; a price that is already there stays, and the average cost of a real receipt is used before it. It refuses a database not named `..._demo` / `..._test`, and a live copy.
 
 ## Test login buttons (test server only)
 

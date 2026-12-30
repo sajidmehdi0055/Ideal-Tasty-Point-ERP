@@ -10,6 +10,7 @@
 #   itp-erp backup | backup-test      backup now | open the newest backup in a test database and compare
 #   itp-erp create-owner              first Owner (asks for the password, hidden)
 #   itp-erp demo <owner username>     dummy data; only on a database named ..._demo or ..._test
+#   itp-erp demo-prices <owner>       guessed prices on the dummy stock items that have none (backup first; part of demo)
 #   itp-erp test-login on | off       buttons to open any user without a password, where an Owner has signed in; dummy data only
 #   itp-erp auto on | off             install new releases from GitHub by itself (off after installation)
 #   itp-erp copy start                become the live copy of the restaurant server (asks for its address and password)
@@ -56,8 +57,31 @@ grants() { # release database
     && sql "$2" -v runtime_role=itp_runtime -v schema_name=public -f "$1/backend/scripts/runtime-grants.sql" >/dev/null \
     && PGOPTIONS='-c client_min_messages=error' sql "$2" -c ANALYZE >/dev/null
 }
+# A database change that got its final number only after this server had run it: "old new". The list is for test servers;
+# a release on main never changes a number.
+RENUMBERED=("202612310710_platform_sync_heartbeat 202612310730_platform_sync_heartbeat")
+new_numbers() { # release; names on the input, on the output as this release calls them
+  local pair old new script=()
+  for pair in "${RENUMBERED[@]}"; do
+    read -r old new <<<"$pair"
+    [[ ! -f "$1/backend/migrations/$new.sql" || -f "$1/backend/migrations/$old.sql" ]] || script+=(-e "s/^$old\$/$new/")
+  done
+  sed "${script[@]}" -e ''
+}
+renumber() { # release database: the same in the database's own list
+  local name new
+  while read -r name; do
+    new="$(new_numbers "$1" <<<"$name")"
+    [[ "$new" == "$name" ]] || sql "$2" -c "UPDATE pgmigrations SET name = '$new' WHERE name = '$name'" || return 1
+  done < <(applied "$2")
+}
 migrate() { # release database
-  local out; out="$(as_db_owner "$1" "$2" npm run --silent migrate 2>&1)" || { tail -25 <<<"$out" >&2; return 1; }
+  local out order=()
+  # A test server also runs versions that are not merged, so their numbers can arrive in any order. Everywhere else a
+  # number out of order stops the update.
+  ! is_test_server || order=(-- --no-check-order)
+  renumber "$1" "$2" || return 1
+  out="$(as_db_owner "$1" "$2" npm run --silent migrate "${order[@]}" 2>&1)" || { tail -25 <<<"$out" >&2; return 1; }
   grants "$1" "$2"
 }
 applied() { [[ "$(sql "$1" -c "SELECT to_regclass('public.pgmigrations') IS NOT NULL")" == t ]] && sql "$1" -c "SELECT name FROM pgmigrations ORDER BY name" || true; }
@@ -296,7 +320,7 @@ cmd_deploy() {
   fi
 
   # Which migrations does the new version bring, and does it know every one the database has?
-  local have; have="$(applied "$DATABASE")"
+  local have; have="$(applied "$DATABASE" | new_numbers "$new")"
   for name in "$new"/backend/migrations/*.sql; do name="$(basename "$name" .sql)"; grep -qxF "$name" <<<"$have" || pending+=("$name"); done
   stray="$(while read -r name; do [[ -z "$name" || -f "$new/backend/migrations/$name.sql" ]] || echo "$name"; done <<<"$have")"
   [[ -z "$stray" ]] || die "the database is newer than version ${commit:0:12} ($(head -1 <<<"$stray")). To go back use: itp-erp rollback"
@@ -385,6 +409,15 @@ cmd_demo() {
   local rel; rel="$(readlink -f "$BASE/current")"
   as_db_owner "$rel" "$DATABASE" npm run --silent demo:load -- --owner "$1"
   export DEMO_STAFF_PASSWORD="$pw"; as_db_owner "$rel" "$DATABASE" npm run --silent demo:staff -- --owner "$1"
+  as_db_owner "$rel" "$DATABASE" npm run --silent demo:prices -- --owner "$1"
+}
+cmd_demo_prices() {
+  ! is_copy || die "this server is a copy of the restaurant; it takes no data of its own"
+  is_test_server || die "guessed prices go only into a database named ..._demo or ..._test, not $DATABASE"
+  [[ "${1:-}" =~ ^[A-Za-z0-9._-]+$ ]] || die "name the Owner's username: itp-erp demo-prices <username>"
+  local file; file="$(dump "$BACKUPS/deploy" 30)" || die "no backup, no change"
+  say "Backup: $file"
+  as_db_owner "$(readlink -f "$BASE/current")" "$DATABASE" npm run --silent demo:prices -- --owner "$1"
 }
 cmd_test_login() {
   local before; before="$(cat "$ETC/erp.env")"
@@ -475,12 +508,12 @@ cmd_status() {
 
 cmd="$1"; shift
 case "$cmd" in
-  deploy|rollback|recover|backup|nightly|backup-test|auto-run|demo|copy|test-login)
+  deploy|rollback|recover|backup|nightly|backup-test|auto-run|demo|demo-prices|copy|test-login)
     exec 9>/run/itp-erp.lock; flock -w 5 9 || die "another itp-erp command is running" ;;
 esac
 case "$cmd" in
   status) cmd_status ;; deploy) cmd_deploy "$@" ;; rollback) cmd_rollback "$@" ;; recover) cmd_recover ;;
-  backup) cmd_backup ;; nightly) cmd_nightly ;; copy) cmd_copy "$@" ;; backup-test) cmd_backup_test ;; create-owner) cmd_create_owner ;; demo) cmd_demo "$@" ;; test-login) cmd_test_login "$@" ;;
+  backup) cmd_backup ;; nightly) cmd_nightly ;; copy) cmd_copy "$@" ;; backup-test) cmd_backup_test ;; create-owner) cmd_create_owner ;; demo) cmd_demo "$@" ;; demo-prices) cmd_demo_prices "$@" ;; test-login) cmd_test_login "$@" ;;
   auto) cmd_auto "$@" ;; auto-run) cmd_auto_run ;; secure-ssh) cmd_secure_ssh "$@" ;;
   logs) journalctl -u itp-erp -n 100 --no-pager -o cat ;;
   *) die "unknown command $cmd (itp-erp help)" ;;

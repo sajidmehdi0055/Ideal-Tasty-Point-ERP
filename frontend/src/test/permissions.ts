@@ -274,6 +274,8 @@ export const STORE_KEEPER_CODES: PermissionCode[] = [
   'wastage.view', 'wastage.record',
   // Mahir 4.6 (contract 6): Store Keeper writes a stock adjustment for approval.
   'stock.adjust.request',
+  // Owner 2026-12-30 (PKQ-325): adds a stock item, never changes one.
+  'item.create',
 ];
 
 /**

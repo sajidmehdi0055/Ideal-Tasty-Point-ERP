@@ -783,5 +783,5 @@ GRANT UPDATE (group_id) ON pos_customer TO :"runtime_role";
 -- of the per-branch POS setting row (SELECT on pos_setting is granted above).
 GRANT INSERT (delivery_limit_minutes), UPDATE (delivery_limit_minutes) ON pos_setting TO :"runtime_role";
 
--- Two servers, stage 3 (migration 202612310710_platform_sync_heartbeat, ADR-0028): one row, overwritten. No DELETE or TRUNCATE.
+-- Two servers, stage 3 (migration 202612310730_platform_sync_heartbeat, ADR-0028): one row, overwritten. No DELETE or TRUNCATE.
 GRANT SELECT, INSERT, UPDATE ON sync_heartbeat TO :"runtime_role";

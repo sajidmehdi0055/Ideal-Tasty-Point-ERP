@@ -105,6 +105,7 @@ run('itp-erp create-owner', [('username', 'malik'), ('name', 'Malik'), ('branch'
 run('itp-erp demo malik', [('staff', pw), ('again', pw)])
 P
 is 'one Owner' "$(db "SELECT count(*) FROM app_user WHERE role = 'OWNER' AND active")" 1
+is 'guessed prices on every dummy item' "$(db 'SELECT count(*) FROM item_master WHERE default_price IS NULL')" 0
 (( $(db 'SELECT count(*) FROM menu_item') >= 30 )) && pass 'dummy menu' || fail 'dummy menu'
 login="$(on "curl -ksi --resolve $DOMAIN:443:127.0.0.1 https://$DOMAIN/api/auth/login -H 'content-type: application/json' -H 'x-forwarded-for: 6.6.6.6' -d '{\"username\":\"malik\",\"password\":\"$PW\"}'")"
 grep -q '^HTTP/2 200' <<<"$login" && grep -i '^set-cookie: itp_refresh' <<<"$login" | grep -qi secure && pass 'sign-in, cookie for HTTPS only' || fail 'sign-in'
@@ -159,7 +160,10 @@ on 'itp-erp auto-run' || fail auto-run
 is 'the newest release was installed' "$(version)" "${V3:0:12}"
 on 'itp-erp rollback' || fail rollback
 is 'one step back' "$(version):$(health)" "${V2:0:12}:{\"status\":\"ok\"}"
-on "itp-erp deploy release-20990101-2 >/dev/null"
+# As on the owner's test server: it ran the heartbeat change under its first number, and a newer number is still missing.
+db "UPDATE pgmigrations SET name = '202612310710_platform_sync_heartbeat' WHERE name = '202612310730_platform_sync_heartbeat'; DELETE FROM pgmigrations WHERE name = '202612310735_identity_store_keeper_item_create'; DELETE FROM role_permission WHERE role = 'STORE_KEEPER' AND permission_code = 'item.create'"
+on "itp-erp deploy release-20990101-2 >/dev/null" || fail 'deploy with a renumbered change'
+is 'a change that got another number runs once, a lower number still runs' "$(db "SELECT string_agg(name, ' ' ORDER BY name) FROM pgmigrations WHERE name ~ '2026123107[1-9]'"):$(db "SELECT count(*) FROM role_permission WHERE role = 'STORE_KEEPER' AND permission_code = 'item.create'")" '202612310730_platform_sync_heartbeat 202612310735_identity_store_keeper_item_create:1'
 refused 'SSH without a password: not without a key' 'echo YES | itp-erp secure-ssh on' 'lock yourself out'
 on 'mkdir -p -m 700 /root/.ssh; ssh-keygen -q -t ed25519 -N "" -f /root/k; cat /root/k.pub >> /root/.ssh/authorized_keys; echo YES | itp-erp secure-ssh on' >/dev/null || fail 'secure-ssh on'
 is 'SSH with a key only' "$(on 'sshd -T | grep -cE "^(password|kbdinteractive)authentication no"')" 2

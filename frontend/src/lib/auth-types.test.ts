@@ -52,6 +52,8 @@ describe('fakeUser defaults follow ADR-0015 starting values', () => {
       'wastage.view', 'wastage.record',
       // Mahir 4.6 (mahir-4.6-adjustment-contract 6).
       'stock.adjust.request',
+      // PKQ-325.
+      'item.create',
     ]);
     expect(fakeUser('STORE_KEEPER', { permissions: ['stock.view'] }).permissions).toEqual(['stock.view']);
     expect(userWith(['item.view']).role).toBe('STORE_KEEPER');

@@ -397,13 +397,16 @@ export const STORE_KEEPER_PURCHASE_DEMAND_CODES: readonly string[] = Object.free
   'item.view', 'location.view', 'purchase.demand.view', 'purchase.demand.create',
 ]);
 
+/** Store Keeper may add a stock item, not change one (owner 2026-12-30, PKQ-325; seeded by migration 202612310735). */
+export const STORE_KEEPER_ITEM_CODES: readonly string[] = Object.freeze(['item.view', 'item.create']);
+
 /**
  * Store Keeper starting permissions (ADR-0019 OQ-5): what the S2, S3,
- * Mahir 5.5, Mahir 4.3 and Mahir 4.6 migrations seed together, in catalog order.
+ * Mahir 5.5, Mahir 4.3, Mahir 4.6 and PKQ-325 migrations seed together, in catalog order.
  */
 export const STORE_KEEPER_STARTING_CODES: readonly string[] = Object.freeze(
   inCatalogOrder([...STORE_KEEPER_DEMAND_CODES, ...STORE_KEEPER_COUNT_CODES, ...STORE_KEEPER_WASTAGE_CODES,
-    ...STORE_KEEPER_PURCHASE_DEMAND_CODES, ...STORE_KEEPER_ADJUSTMENT_CODES]),
+    ...STORE_KEEPER_PURCHASE_DEMAND_CODES, ...STORE_KEEPER_ADJUSTMENT_CODES, ...STORE_KEEPER_ITEM_CODES]),
 );
 
 /**

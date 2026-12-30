@@ -46,16 +46,16 @@ it('sends each role the revision this screen was opened on, also after another r
   });
   await renderPage();
   await userEvent.click(box('Create items — Manager'));
-  await userEvent.click(box('Create items — Store Keeper'));
+  await userEvent.click(box('Edit items — Store Keeper'));
   await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
 
   expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't save the Store Keeper permissions: Someone else changed this role in the meantime");
   expect(server.bodyOf('PUT', '/api/permissions/roles/MANAGER').revision).toBe('rev-MANAGER');
   expect(server.bodyOf('PUT', '/api/permissions/roles/STORE_KEEPER').revision).toBe('rev-STORE_KEEPER');
-  expect(box('Create items — Store Keeper')).toBeChecked();
+  expect(box('Edit items — Store Keeper')).toBeChecked();
   expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled();
   await userEvent.click(screen.getByRole('button', { name: 'Load it again' }));
   await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
   await screen.findByRole('table', { name: 'Permissions by role' });
-  expect(box('Create items — Store Keeper')).not.toBeChecked();
+  expect(box('Edit items — Store Keeper')).not.toBeChecked();
 });
