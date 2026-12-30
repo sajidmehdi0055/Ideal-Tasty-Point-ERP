@@ -823,3 +823,9 @@ GRANT INSERT (id, branch_id, customer_id, kind, subject, assigned_to, due_date, 
 GRANT INSERT (id, branch_id, call_id, event_no, action, answer, note, status, assigned_to, due_date, created_by)
   ON pos_follow_up_event TO :"runtime_role";
 GRANT UPDATE (no_contact_via, no_contact_by) ON pos_customer TO :"runtime_role";
+
+-- CRM-4 (migration 202612310800_pos_customer_special_days, docs/engineering/crm-4-special-days-contract.md 3). The special
+-- days of a customer; a call keeps the special day it was made for (INSERT only).
+GRANT INSERT (birthday, special_day_1, special_day_1_name, special_day_2, special_day_2_name),
+  UPDATE (birthday, special_day_1, special_day_1_name, special_day_2, special_day_2_name) ON pos_customer TO :"runtime_role";
+GRANT INSERT (special_date) ON pos_follow_up_call TO :"runtime_role";
