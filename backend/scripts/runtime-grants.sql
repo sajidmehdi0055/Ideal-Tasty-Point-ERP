@@ -821,3 +821,13 @@ GRANT UPDATE (crm_new_days, crm_regular_days, crm_regular_orders, crm_not_seen_d
 GRANT SELECT ON pos_money_account_read, supplier_payment_part, supplier_payment_leg, supplier_payment_head, supplier_payment_part_state TO :"runtime_role";
 GRANT INSERT (id, branch_id, payment_id, purchase_bill_id, part_no, amount, method, cash_from, account_method_id, reference) ON supplier_payment_part TO :"runtime_role";
 GRANT INSERT (payment_part_id) ON supplier_cheque_event TO :"runtime_role";
+
+-- Mahir parity slice 10.4b (migration 202612310780_accounts_purchase_stock_entries, docs/engineering/mahir-10.4-purchase-stock-entries-contract.md 3 to 5).
+-- As 10.3: entries are written by acc_post_event and acc_close_month (SECURITY DEFINER) only. No EXECUTE on inventory_accounts_event_read and acc_event_lines, which they
+-- call inside, no write on acc_month_close, and still none on the source columns, acc_entry_line.rule and acc_source_skip.
+GRANT SELECT ON acc_purchase_tax_setting, acc_month_close TO :"runtime_role";
+GRANT INSERT (id, branch_id, claimed_back, created_by) ON acc_purchase_tax_setting TO :"runtime_role";
+GRANT EXECUTE ON FUNCTION acc_purchase_tax_claimed(text, timestamptz), acc_event_day(text, date, date), acc_pending_events(text), acc_post_event(text, text, uuid, text),
+  acc_sort_pairs(text), acc_month_figures(text, uuid, timestamptz), acc_check_month_lock(text, date, date), acc_close_month(text, uuid, uuid, uuid[]),
+  inventory_accounts_events_read(text, date, timestamptz), inventory_accounts_month_read(text, date, date, timestamptz),
+  inventory_accounts_supplier_days_read(text, date, date, timestamptz), inventory_accounts_stock_days_read(text, date, date) TO :"runtime_role";
