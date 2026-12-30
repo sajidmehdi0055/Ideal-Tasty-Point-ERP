@@ -199,7 +199,7 @@ Our times: order written, all departments Ready, handed to the customer or the r
 
 # Slice 8.6 — Cancellations and discounts
 
-Written 2026-12-30. Status: screen list and design (Design artifact "Phase 8.6: Cancellations aur Discounts design", https://claude.ai/artifact/BGCLgWbQCA2ggMGrdbxB5q; copy in `docs/design/mahir-8.6/`). **Not approved yet; no code before the owner's OK.** Source: read-only look at Mahir on 2026-12-30 (Made Food Order, Cancelled Items, Deleted Drafts, Discount Report, Complimentary Orders).
+Written 2026-12-30. Status: screen list and design (Design artifact "Phase 8.6: Cancellations aur Discounts design", https://claude.ai/artifact/BGCLgWbQCA2ggMGrdbxB5q; copy in `docs/design/mahir-8.6/`). **Approved by the owner 2026-12-30 (PKQ-355).** Source: read-only look at Mahir on 2026-12-30 (Made Food Order, Cancelled Items, Deleted Drafts, Discount Report, Complimentary Orders).
 
 | Mahir | Ours in 8.6 |
 |---|---|
@@ -217,7 +217,7 @@ Written 2026-12-30. Status: screen list and design (Design artifact "Phase 8.6: 
 
 Made = the line was Ready or handed over when it was cancelled. "Khud" = the Manager or Owner did it himself; a Cashier always needs an approval (PKQ-10).
 
-## Owner questions for 8.6
+## Owner questions for 8.6 (answered 2026-12-30, PKQ-355: the day it was cancelled; design OK)
 
 - **Q-1** The day of a cancellation: the day it was cancelled (recommended; as Mahir), or the day of the order? With the first, a cancellation made after its day was closed is seen here, marked; today no report shows it.
 - **Q-2** Is the design OK to start the code?
