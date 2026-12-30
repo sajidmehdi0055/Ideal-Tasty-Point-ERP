@@ -50,10 +50,11 @@ const toReview = ({ sort_text: _s, complaint_id, complaint_number, ...row }: Rev
 };
 
 /** Numbered parameters of one statement; `$1` is always the caller's branch. */
-function conditions(alias: 'c' | 'r', branchId: string, filters: { from?: string | undefined; to?: string | undefined }) {
+function conditions(alias: 'c' | 'r', branchId: string, filters: { customer_id?: string | undefined; from?: string | undefined; to?: string | undefined }) {
   const values: unknown[] = [branchId];
   const p = (value: unknown) => { values.push(value); return `$${values.length}`; };
   const where = [`${alias}.branch_id = $1`];
+  if (filters.customer_id !== undefined) where.push(`${alias}.customer_id = ${p(filters.customer_id)}::uuid`);
   // R-10: calendar days in Asia/Karachi.
   if (filters.from !== undefined) where.push(`${alias}.created_at >= (${p(filters.from)}::date::timestamp AT TIME ZONE 'Asia/Karachi')`);
   if (filters.to !== undefined) where.push(`${alias}.created_at < ((${p(filters.to)}::date + 1)::timestamp AT TIME ZONE 'Asia/Karachi')`);

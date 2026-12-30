@@ -35,7 +35,7 @@ Endpoints, bodies and error codes: [docs/engineering/identity-1a-contract.md](..
 - An Owner cannot reset their own password (`409 CANNOT_RESET_SELF`); they use change-password, which checks the current one.
 - Login usernames that do not match the username format answer 401 and are not stored in the log (`username_attempted` null, `details.username_format_invalid: true`), so a password typed into the username field is not kept.
 - Security log: `identity_audit` is append-only (triggers reject UPDATE/DELETE/TRUNCATE; the API role can only INSERT, and not `occurred_at`, which the database stamps). Each row records the actor with their role and branch at that moment (`actor_role`, `actor_branch_id`; null when there is no actor, e.g. CLI, failed login, refresh reuse). Users and sessions can never be deleted.
-- Audited IP: the API does not configure Fastify `trustProxy`, so behind a reverse proxy the logged IP is the proxy's address until `trustProxy` is set for that deployment.
+- Audited IP: set `TRUST_PROXY=loopback` when a web server on the same machine passes the requests on (the VPS, deploy/vps); the logged IP is then the client's, taken from `X-Forwarded-For`, and only when the request comes from this machine. Without it the logged IP is the proxy's address.
 
 Settings (in `backend/.env`; defaults are ADR-0014 defaults the owner may revise):
 
@@ -280,6 +280,7 @@ Contract: [mahir-6.5-food-cost-contract.md](../docs/engineering/mahir-6.5-food-c
 
 **Upgrading to 6.5:** stop the API, take a backup, run `npm run migrate` (migration `202612310630_inventory_food_cost_target`; owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (without the new grants the food cost report and its targets fail), then start the new build and the new frontend together. The Down migration refuses once any target was entered: fix forward, or restore the backup.
 **Upgrading to Mahir 8.5:** stop the API, take a backup, run `npm run migrate` (migration `202612310690_pos_delivery_time_limit`: one column on `pos_setting`, 40 for every branch; owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (without the new grant every save of the POS settings fails, the Car Service switch included), then start the new build and the new frontend together. Every branch starts with a delivery limit of 40 minutes: an Owner or Manager changes it under POS setup, "Waqt ki hadein". The Down migration drops the column, and with it a changed limit.
+**Upgrading to the preparation time per item:** stop the API, take a backup, run `npm run migrate` (migration `202612310710_menu_item_preparation_time`: one column on `menu_item`, two stamped columns and a trigger on `kds_ticket`, no row rewritten; owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (without the new grant every save of a menu item fails), then start the new build and the new frontend together. Contract: [item-preparation-time-contract.md](../docs/engineering/item-preparation-time-contract.md). The Down migration refuses once an item or a ticket has a time.
 
 ## Low stock, demand sheet and levels per kitchen (Mahir 6.9)
 
@@ -292,6 +293,16 @@ Contract: [mahir-6.9-low-stock-demand-sheet-contract.md](../docs/engineering/mah
 Contract: [mahir-9.4-groups-levels-contract.md](../docs/engineering/mahir-9.4-groups-levels-contract.md). A group is a label set by hand (`/api/pos/customer-groups`, `POST /api/pos/customers/group`). A level (Gold, Silver) is worked out from the paid bills on every read and never stored; `src/pos/persistence/customer-figures-sql.ts` is the only place of its rules, `/api/pos/customer-levels` holds the limits. Neither changes a price, a bill or a credit rule. What a customer spent is only in the answers for `customer.credit.manage`. `GET /api/pos/customers.csv` needs `customer.export`, which no role starts with; it writes one log line `CUSTOMERS_EXPORTED` (person, filters, row count).
 
 **Upgrading to 9.4:** stop the API, take a backup, run `npm run migrate` (migration `202612310660_pos_customer_groups_levels`; owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (without the new grants the Customers page and the Counter's customer search fail), then start the new build and the new frontend together. Gold and Silver are written for every branch with users; on a fresh install `npm run user:create-owner` writes them. The Down migration refuses once a group, a changed level or a setting of `customer.export` exists: fix forward, or restore the backup.
+
+## One customer's page (CRM-1)
+
+Contract: [crm-1-customer-page-contract.md](../docs/engineering/crm-1-customer-page-contract.md). Read only, no migration, no new permission. `GET /api/pos/customers/:id/summary` and `/orders` (calendar days `from` / `to` in Asia/Karachi, both or neither); the lists of complaints, reviews and bookings take `customer_id` (bookings then without days). Each part needs its own present right; `spend` and `average` only with `customer.credit.manage`.
+
+## Customer lists, allergy and preference (CRM-2)
+
+Contract: [crm-2-customer-lists-contract.md](../docs/engineering/crm-2-customer-lists-contract.md). `GET /api/pos/customer-lists` (limits and counts), `GET /api/pos/customers?list=CODE` and its CSV, `GET` / `PATCH /api/pos/customer-list-settings` (`pos.setup`). Seven lists worked out on every read, never stored; who is on a list is only in `src/pos/persistence/customer-figures-sql.ts`. No new permission.
+
+**Upgrading to CRM-2:** stop the API, take a backup, run `npm run migrate` (migration `202612310740_pos_customer_lists`; owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (without the new grants a customer cannot be saved and the limits cannot be changed), then start the new build and the new frontend together. The Down migration refuses once a customer has an allergy or a preference.
 
 ## Daily variance (Mahir 6.6)
 

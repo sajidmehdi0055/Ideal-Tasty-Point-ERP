@@ -102,10 +102,12 @@ const wholePeriod = (value: { from: string; to: string }) => {
 const PERIOD_MESSAGE = { message: `from not after to, at most ${BOOKING_LIST_MAX_DAYS} days`, path: ['to'] };
 export const bookingSummarySchema = z.object(days).strict().refine(wholePeriod, PERIOD_MESSAGE);
 export type BookingPeriod = z.infer<typeof bookingSummarySchema>;
+/** The days, or (CRM-1, the customer page) one customer: all his bookings, the newest start first. */
 export const bookingListSchema = z.object({
-  ...days, state: enumListParam(BOOKING_STATES).optional(), limit: limitParam.default(PAGE_DEFAULT_LIMIT),
+  from: dateParam.optional(), to: dateParam.optional(), customer_id: idSchema.optional(), state: enumListParam(BOOKING_STATES).optional(), limit: limitParam.default(PAGE_DEFAULT_LIMIT),
   cursor: cursorParam(z.tuple([timestampText, z.uuid()])).optional(),
-}).strict().refine(wholePeriod, PERIOD_MESSAGE);
+}).strict().refine(({ from, to, customer_id }) => (customer_id === undefined
+  ? from !== undefined && to !== undefined && wholePeriod({ from, to }) : from === undefined && to === undefined), PERIOD_MESSAGE);
 export type BookingListQuery = z.infer<typeof bookingListSchema>;
 export const freeTablesSchema = z.object({
   date: dateParam, time: timeOfDay, stay_minutes: z.string().regex(/^[0-9]{1,3}$/).transform(Number).pipe(stayMinutes), booking_id: idSchema.optional(),

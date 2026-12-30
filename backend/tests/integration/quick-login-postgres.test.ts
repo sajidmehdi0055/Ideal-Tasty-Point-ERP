@@ -94,6 +94,21 @@ describe('TEST_QUICK_LOGIN (spawned server, real PostgreSQL)', () => {
     expect(exited.output).toContain('The API was not started.');
   }, 60_000);
 
+  it('TEST_OWNER_LOGIN: refuses a real database and a copy; on a test database the buttons wait for the Owner', async () => {
+    for (const [env, message] of [[{ DATABASE_URL: urlFor(realName) }, 'does not end in _test or _demo'], [{ TEST_QUICK_LOGIN: 'on' }, 'only one of them'],
+      [{ SYNC_ROLE: 'copy' }, 'live copy']] as [Record<string, string>, string][]) {
+      const outcome = await start({ TEST_OWNER_LOGIN: 'on', HOST: '127.0.0.1', NODE_ID: 'main', ...env });
+      expect([outcome.kind, (outcome as Exited).output]).toEqual(['exited', expect.stringContaining(message)]);
+    }
+    const { child, port, output } = await start({ TEST_OWNER_LOGIN: 'on', HOST: '127.0.0.1', NODE_ID: 'main' }) as Outcome;
+    try {
+      expect(output()).toContain('TEST login buttons are ACTIVE');
+      expect((await fetch(`http://127.0.0.1:${port}/api/auth/quick-login/users`)).status).toBe(404);
+    } finally {
+      child.kill('SIGTERM');
+    }
+  }, 90_000);
+
   it('without the flag the quick-login routes do not exist (404)', async () => {
     const outcome = await start({ HOST: '127.0.0.1', NODE_ID: 'laptop-test' });
     expect(outcome.kind).toBe('listening');

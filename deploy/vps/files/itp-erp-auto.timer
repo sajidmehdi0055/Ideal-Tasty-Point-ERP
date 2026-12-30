@@ -1,0 +1,9 @@
+[Unit]
+Description=ITP ERP: look for a new release every 5 minutes (off until "itp-erp auto on")
+
+[Timer]
+OnBootSec=5min
+OnUnitInactiveSec=5min
+
+[Install]
+WantedBy=timers.target

@@ -7,7 +7,7 @@ import { ApprovalsPage } from '../approvals/ApprovalsPage';
 import { ApiError } from '../../../lib/api-client';
 import { BLACKLIST_APPROVAL_TEXT as A, CUSTOMER_DELIVERY_TEXT as T, describeBlacklistApproverError, describeBlacklistError } from '../messages';
 import { CustomerQuickAdd } from '../order/CustomerQuickAdd';
-import { CustomersPage } from '../pay/CustomersPage';
+import { renderCustomers } from './customer-routes';
 import { RegisterBar } from '../pay/RegisterBar';
 import type { ApprovalRequest, CustomerRow } from '../types';
 import { counterCustomer } from './pos2-fixtures';
@@ -262,11 +262,11 @@ describe('13.5 Customers screen: the waiting request of one customer', () => {
       'GET /api/pos/approval-requests': () => json([blacklistRequest()]),
     });
     const user = userEvent.setup();
-    renderWithAuth(<CustomersPage />, { role: 'MANAGER', route: '/pos/customers' });
+    renderCustomers({ role: 'MANAGER', route: '/pos/customers' });
     await screen.findByRole('table', { name: 'Customers' });
     await user.click(within(screen.getByTestId('customer-cu7')).getByRole('button', { name: 'Sara Ahmed' }));
-    const drawer = await screen.findByRole('dialog', { name: 'Customer' });
-    expect(await within(drawer).findByTestId('customer-blacklist-pending')).toHaveTextContent('Manzoori ka intezar · #31');
+    const page = await screen.findByRole('region', { name: 'Customer' });
+    expect(await within(page).findByTestId('customer-blacklist-pending')).toHaveTextContent('Manzoori ka intezar · #31');
     const query = api.calls('GET', '/api/pos/approval-requests')[0]!.url.searchParams;
     expect([query.get('kind'), query.get('status'), query.get('customer_id')]).toEqual(['BLACKLIST', 'PENDING', 'cu7']);
   });

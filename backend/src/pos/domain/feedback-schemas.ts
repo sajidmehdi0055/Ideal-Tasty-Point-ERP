@@ -78,6 +78,7 @@ const complaintFilters = {
   priority: enumListParam(COMPLAINT_PRIORITIES).optional(),
   assigned_to: z.union([z.literal('none'), idSchema]).optional(),
   search: searchParam.optional(),
+  customer_id: idSchema.optional(),
   ...period,
 };
 export const complaintFiltersSchema = z.object(complaintFilters).strict().refine(wholePeriod, PERIOD_MESSAGE);
@@ -85,8 +86,10 @@ export const complaintListSchema = z.object({ ...complaintFilters, ...page }).st
 export type ComplaintFilters = z.infer<typeof complaintFiltersSchema>;
 export type ComplaintListQuery = z.infer<typeof complaintListSchema>;
 
-export const reviewFiltersSchema = z.object(period).strict().refine(wholePeriod, PERIOD_MESSAGE);
-export const reviewListSchema = z.object({ ...period, ...page }).strict().refine(wholePeriod, PERIOD_MESSAGE);
+/** `customer_id` (complaints and reviews): the customer page, CRM-1. */
+const reviewFilters = { customer_id: idSchema.optional(), ...period };
+export const reviewFiltersSchema = z.object(reviewFilters).strict().refine(wholePeriod, PERIOD_MESSAGE);
+export const reviewListSchema = z.object({ ...reviewFilters, ...page }).strict().refine(wholePeriod, PERIOD_MESSAGE);
 export type ReviewFilters = z.infer<typeof reviewFiltersSchema>;
 export type ReviewListQuery = z.infer<typeof reviewListSchema>;
 

@@ -522,6 +522,10 @@ GRANT INSERT (branch_id, recipe_id, group_id, actor_id) ON menu_recipe_group_ass
 -- docs/engineering/mahir-3.4-food-timing-contract.md D-1, D-4, 3). A category's
 -- or item's selling days and hours are editable columns (menu.manage; audited).
 GRANT INSERT (sell_days, sell_from, sell_to), UPDATE (sell_days, sell_from, sell_to) ON menu_category, menu_item TO :"runtime_role";
+-- Preparation time per item (migration 202612310710_menu_item_preparation_time,
+-- docs/engineering/item-preparation-time-contract.md 2): an editable column (menu.manage; audited). Stamped (no grant):
+-- kds_ticket.prep_minutes, prep_general.
+GRANT INSERT (prep_minutes), UPDATE (prep_minutes) ON menu_item TO :"runtime_role";
 -- Mahir parity slice 5.4 (migration 202612310140_inventory_production, docs/engineering/mahir-5.4-production-contract.md 3.2).
 -- Stamped (no grant): scale, updated_at, finalized_role, finalized_at, extra_cost, input_cost, unpriced_lines, total_cost,
 -- unit_cost, output_cost, business_date; lines: planned_quantity_base, conversion_factor, quantity_base, base_uom_id, cost;
@@ -799,6 +803,16 @@ GRANT INSERT (id, branch_id, expense_head_id, payment_method_id, method_kind, ac
 GRANT INSERT (settles_line_id) ON acc_entry_line TO :"runtime_role";
 GRANT EXECUTE ON FUNCTION acc_link_fits(uuid, boolean), acc_books_start(text), acc_pending_days(text), pos_accounts_days_read(text, date),
   acc_post_counter_day(text, uuid) TO :"runtime_role";
+
+-- Two servers, stage 3 (migration 202612310730_platform_sync_heartbeat, ADR-0028): one row, overwritten. No DELETE or TRUNCATE.
+GRANT SELECT, INSERT, UPDATE ON sync_heartbeat TO :"runtime_role";
+
+-- CRM-2 (migration 202612310740_pos_customer_lists, docs/engineering/crm-2-customer-lists-contract.md 3). Allergy and
+-- preference of a customer; the limits of the customer lists on the per-branch POS setting row (a new row takes the start
+-- values of the columns, so no INSERT; SELECT on both tables is granted above).
+GRANT INSERT (allergy, preference), UPDATE (allergy, preference) ON pos_customer TO :"runtime_role";
+GRANT UPDATE (crm_new_days, crm_regular_days, crm_regular_orders, crm_not_seen_days, crm_lost_days, crm_top_days, crm_top_count,
+  crm_complaint_days) ON pos_setting TO :"runtime_role";
 
 -- Mahir parity slice 10.4a (migration 202612310770_inventory_supplier_payment_parts, docs/engineering/mahir-10.4-purchase-stock-entries-contract.md 2).
 -- Parts are insert-only and written with their payment or bill. Stamped by triggers (no grant): supplier_id, account_kind, account_name, created_at.

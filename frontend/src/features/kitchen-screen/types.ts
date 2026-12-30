@@ -69,7 +69,9 @@ export interface KdsTicket {
   /** null only in a live event with lines_omitted (9.4): the screen reads that one ticket. */
   /** POS-5 (6.2): spare_available: an OPEN spare of the line's size ("Use spare"); from_spare: made Ready from a spare;
    *  takeback_allowed (20 d): false when the Ready's food became a spare or came from one ("Take back" hidden; the server refuses too). */
-  lines: (KdsLine & { cancelled_quantity: number; spare_available: string | null; from_spare: boolean; takeback_allowed: boolean })[] | null;
+  lines: (KdsLine & { cancelled_quantity: number; spare_available: string | null; from_spare: boolean; takeback_allowed: boolean;
+    /** The item's own preparation time (item-preparation-time-contract.md 4); null, or absent from an older live row = the general limit. */
+    prep_minutes?: number | null })[] | null;
   lines_omitted?: true;
   live_version: string;
 }

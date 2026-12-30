@@ -235,7 +235,8 @@ describe('Sidebar visibility by permission (Identity 1B)', () => {
 
   it.each([['uom.view'], ['brand.view'], ['pack_variant.view']])('shows Catalog Settings with %s alone', code => {
     renderWith([code]);
-    expect(linkNames()).toEqual(['Catalog Settings']);
+    // Mahir 11.2: All settings comes with any Settings screen.
+    expect(linkNames()).toEqual(['All settings', 'Catalog Settings']);
   });
 
   it('maps Stock Locations to location.view, Suppliers to supplier.view and Purchases & Rates to purchase.view', () => {
@@ -269,7 +270,7 @@ describe('Sidebar visibility by permission (Identity 1B)', () => {
     // Mahir 8.1 (PKQ-179): the sales reports are for whoever sees the day report.
     // Mahir 10.1 (PKQ-192 Q-7 a, Q-8 a): plus the Accounting screens; Mahir 10.3 adds three.
     expect(names('ACCOUNTANT')).toEqual([
-      'Dashboard', 'Z-report', 'Registers', 'Daily pack', 'Sale report', 'Bill wise', 'Item sale', 'Category & department', 'Hourly sales', 'Kitchen & delivery time', 'Waiter', 'Day report',
+      'Dashboard', 'Z-report', 'Registers', 'Daily pack', 'Sale report', 'Bill wise', 'Item sale', 'Category & department', 'Hourly sales', 'Cancellations', 'Discounts', 'Kitchen & delivery time', 'Waiter', 'Day report',
       'Supplier balances', 'Supplier payments', 'Price list', 'Purchases & Rates', 'Purchase bills', 'Purchase returns',
       'Manual entries', 'To sort', 'Ledger', 'Trial balance', 'Checks', 'Chart of accounts', 'Automatic entries', 'Years & months',
     ]);
@@ -331,6 +332,6 @@ describe('Sidebar visibility by permission (Identity 1B)', () => {
     expect(screen.getByRole('link', { name: 'Data import', hidden: true })).toHaveAttribute('href', '/admin/import');
     owner.unmount();
     renderWith(['data.import']);
-    expect(linkNames()).toEqual(['Data import']);
+    expect(linkNames()).toEqual(['All settings', 'Data import']);
   });
 });

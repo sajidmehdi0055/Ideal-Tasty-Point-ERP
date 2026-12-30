@@ -74,7 +74,7 @@ export interface DepartmentRow {
   department_id: string | null; name: string | null;
   /** Tickets of the orders, and those with a Ready time; the figures are of the timed ones. */
   tickets: number; timed: number; average: number | null; longest: number | null;
-  /** The kitchen limit reached (T-5), and its share of the timed tickets. */
+  /** Late by its items' own times, else the kitchen limit (item-preparation-time-contract.md R-6), and its share of the timed tickets. */
   over: number; share: string | null;
 }
 export interface DeliveryRow extends StageAverages {
@@ -117,6 +117,6 @@ export type TimingReport = TimingSummary | TimingGroups | TimingOrders;
 export const limitOf = (stage: Stage, limits: Limits): number | null => (stage === 'kitchen' ? limits.kitchen_minutes : stage === 'total' ? limits.delivery_minutes : null);
 
 /** T-5: on the page, in its print and in its CSV. */
-export const LIMITS_NOTE = 'Hadein aaj ki setting se hain aur muddat ke har din par wahi lagti hain; had badlein to purane dinon ka hisaab bhi nayi had se banta hai.';
-export const LATE_NOTE = 'Had poori hote hi order der mein gina jata hai (had 40 min ho to 40 min 00 sec se), jaise kitchen ki screen par laal hota hai; us se kam "andar" hai.';
+export const LIMITS_NOTE = 'Jis item ka apna tayyari ka waqt likha hai woh usi waqt se dekha jata hai, jo ticket tayyar hote waqt likha tha; jis ka nahi likha us par kitchen ki aam had lagti hai. Kitchen ki aam had aur delivery ki had aaj ki setting se hain aur muddat ke har din par wahi lagti hain; had badlein to purane dinon ka hisaab bhi nayi had se banta hai.';
+export const LATE_NOTE = 'Waqt ya had poori hote hi der gini jati hai (had 40 min ho to 40 min 00 sec se), jaise kitchen ki screen par laal hota hai; us se kam "andar" hai. Department ka ticket der mein tab gina jata hai jab us ke sab se aakhir mein bane items der se tayyar hue.';
 export const MINUTES_NOTE = 'Minute poore gine jate hain (10 min 59 sec = 10). Har ausat sirf un orders ka hai jin ka woh waqt likha gaya. Cancel orders shamil nahi.';

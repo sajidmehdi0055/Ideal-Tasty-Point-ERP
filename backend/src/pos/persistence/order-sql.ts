@@ -178,6 +178,7 @@ export async function readOrderRow(db: Db, id: string): Promise<PosOrderRow> {
  * table (Mahir 1.4: + waiter name and covers; Mahir 1.5: + the order's kitchen remark, never the bill remark); lines
  * with size, deal and part, add-on names and instruction; no price, phone or address. Mahir 2.1 (PKQ-107, owner
  * 2026-12-18 "Customer aur cashier dono"): + the order's customer name and the name of the user who took the order.
+ * + each line's preparation time from the menu (item-preparation-time-contract.md 4).
  */
 const CARD_SELECT = `SELECT t.id, o.id AS order_id, o.order_number::text AS order_number, o.token_no, o.order_type, o.order_reference,
   tb.name AS table_name, w.name AS waiter_name, o.covers::int AS covers, o.kitchen_remark,
@@ -201,7 +202,8 @@ const CARD_SELECT = `SELECT t.id, o.id AS order_id, o.order_number::text AS orde
       'from_spare', l.ready_seq > 0 AND EXISTS (SELECT 1 FROM pos_spare_use u WHERE u.line_id = l.id AND u.ready_seq = l.ready_seq),
       'takeback_allowed', l.status = 'READY'
          AND NOT EXISTS (SELECT 1 FROM pos_spare_use u WHERE u.line_id = l.id AND u.ready_seq = l.ready_seq)
-         AND NOT EXISTS (SELECT 1 FROM pos_spare sp JOIN pos_cancellation_line x ON x.id = sp.cancellation_line_id WHERE x.line_id = l.id))
+         AND NOT EXISTS (SELECT 1 FROM pos_spare sp JOIN pos_cancellation_line x ON x.id = sp.cancellation_line_id WHERE x.line_id = l.id),
+      'prep_minutes', (SELECT i.prep_minutes FROM menu_item i WHERE i.id = l.menu_item_id))
       ORDER BY l.line_no)
     FROM pos_order_line l LEFT JOIN pos_order_line p ON p.id = l.parent_line_id WHERE l.ticket_id = t.id) AS lines,
   EXISTS (SELECT 1 FROM pos_cancellation_line cl WHERE cl.ticket_id = t.id AND cl.seen_at IS NULL) AS cancel_alert,

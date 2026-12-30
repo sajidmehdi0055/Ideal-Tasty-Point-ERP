@@ -100,6 +100,26 @@ describe('Identity 1B: permission matrix (real PostgreSQL)', () => {
     expect((await login('first.owner', OWNER_PASSWORD)).user.permissions).toHaveLength(ALL_PERMISSION_CODES.length);
   });
 
+  it('a Store Keeper with the starting values adds a stock item and cannot change one (PKQ-325)', async () => {
+    const keeper = await activeUser('item.keeper', 'STORE_KEEPER');
+    expect(keeper.permissions).toContain('item.create');
+    expect(keeper.permissions).not.toContain('item.edit');
+    const body = { item_name: 'Keeper lemon', primary_item_type: 'RAW_MATERIAL', base_uom: 'KG', brand: 'Generic / No Brand' };
+    const created = await app.inject({ method: 'POST', url: '/api/inventory/items', headers: keeper.headers, payload: body });
+    expect(created.statusCode).toBe(201);
+    const url = `/api/inventory/items/${created.json().id as string}`;
+    const before = (await admin.query('SELECT * FROM item_master WHERE id = $1', [created.json().id])).rows;
+    for (const change of [{ item_name: 'Keeper lime' }, { default_price: '5' }, { active: false }]) {
+      expect((await app.inject({ method: 'PATCH', url, headers: keeper.headers, payload: change })).statusCode).toBe(403);
+    }
+    // Nor a price or a kitchen approval while creating: those are not his.
+    for (const extra of [{ default_price: '5' }, { needs_kitchen_approval: true }]) {
+      expect((await app.inject({ method: 'POST', url: '/api/inventory/items', headers: keeper.headers, payload: { ...body, item_name: 'Keeper more', ...extra } })).statusCode).toBe(403);
+    }
+    expect((await admin.query('SELECT * FROM item_master')).rows).toEqual(before);
+    expect((await admin.query(`SELECT actor_id, actor_role FROM inventory_audit WHERE item_id = $1`, [created.json().id])).rows).toEqual([{ actor_id: keeper.id, actor_role: 'STORE_KEEPER' }]);
+  });
+
   it('a Store Keeper allowed receipt.create can receive goods but cannot adjust stock', async () => {
     // Start from a Store Keeper without any permission (the OQ-5 seed is removed by an Owner here).
     const cleared = await app.inject({ method: 'PUT', url: '/api/permissions/roles/STORE_KEEPER', headers: await ownerAuth(), payload: { permissions: [] } });

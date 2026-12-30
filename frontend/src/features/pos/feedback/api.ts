@@ -19,6 +19,8 @@ export const saveComplaintStep = (id: string, expected_version: number, change: 
   apiClient.post<ComplaintDetailData>(`${COMPLAINTS}/${encodeURIComponent(id)}/steps`, { expected_version, ...change });
 
 export interface ReviewPeriod { from: string; to: string }
+/** CRM-1: every review of one customer. */
+export const listCustomerReviews = (customer_id: string, cursor: string | null) => getPage<ReviewRow>(`${REVIEWS}${queryString({ customer_id, cursor })}`);
 export const listReviews = (period: ReviewPeriod, cursor: string | null) => getPage<ReviewRow>(`${REVIEWS}${queryString({ ...period, cursor })}`);
 export const getReviewSummary = (period: ReviewPeriod) => apiClient.get<ReviewSummary>(`${REVIEWS}/summary${queryString({ ...period })}`);
 export const downloadReviewsCsv = (period: ReviewPeriod) => downloadCsv(`${REVIEWS}/export.csv${queryString({ ...period })}`, 'reviews.csv');

@@ -82,7 +82,7 @@ describe('schemas (B-1, B-2)', () => {
 
   it('summary counts by kind; tidySpaces makes spaces plain, collapses runs and trims', () => {
     expect(summarize([{ field: 'price' }, { field: 'price' }, { field: 'name' }, { field: 'name_ur' }, { field: 'code' }, { field: 'category_id' },
-      { field: 'department_id' }, { field: 'active' }])).toEqual({ prices: 2, names: 1, urdu_names: 1, codes: 1, categories: 1, departments: 1, on_off: 1 });
+      { field: 'department_id' }, { field: 'active' }])).toEqual({ prices: 2, names: 1, urdu_names: 1, codes: 1, categories: 1, departments: 1, on_off: 1, prep_times: 0 });
     expect(tidySpaces('  Chicken \u00a0 Tikka\u2003Pizza ')).toBe('Chicken Tikka Pizza');
     expect(tidySpaces('چکن  تکہ')).toBe('چکن تکہ');
     expect(tidySpaces('Plain')).toBe('Plain');

@@ -29,6 +29,7 @@ import { LinkSizesByNameButton } from './LinkSizesByName';
 import { LinkLocationDialog, StockLocationCell, useStockLocations } from './DepartmentLocation';
 import { StationCategoriesDialog } from './StationCategories';
 import { plural } from '../../../lib/format';
+import { useHashSection } from '../../../lib/use-hash-section';
 import { ErrorBanner, OnOffBadge, PosSetupScreen, RowActions, UrduText } from './shared';
 import { useMenuVersion } from './use-menu-version';
 import { Panel } from '../bookings/parts';
@@ -208,6 +209,8 @@ export function OrderTypesCard() {
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string>();
   const [token, setToken] = useState(0);
+  // Mahir 11.2: All settings → Car Service (`#car-service`).
+  useHashSection(state.status !== 'loading');
   useEffect(() => {
     if (!canRead) return undefined;
     let ignore = false;
@@ -275,7 +278,7 @@ export function OrderTypesCard() {
       </div>
     );
   return (
-    <Card title="Order types" data-testid="order-types-card">
+    <Card title="Order types" data-testid="order-types-card" id="car-service" tabIndex={-1} className="scroll-mt-20 outline-none">
       <div className="flex flex-col gap-2">
         {body}
         <ErrorBanner>{problem}</ErrorBanner>

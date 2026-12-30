@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { idSchema, itemPatchSchema, moneyText, sizePatchSchema } from './schemas.js';
+import { idSchema, itemPatchSchema, moneyText, prepMinutes, sizePatchSchema } from './schemas.js';
 
 /**
  * Mahir parity slice 3.6a (docs/engineering/mahir-3.6a-bulk-edit-menu-check-contract.md): the bulk edit grid's
@@ -16,7 +16,7 @@ export type BulkGridQuery = z.infer<typeof bulkGridQuerySchema>;
 /** B-1 DEFAULT (Master): at most this many items in one grid read (`truncated` when more). */
 export const BULK_GRID_MAX_ITEMS = 1000;
 
-export const BULK_ITEM_FIELDS = ['code', 'name', 'name_ur', 'category_id', 'department_id', 'active'] as const;
+export const BULK_ITEM_FIELDS = ['code', 'name', 'name_ur', 'category_id', 'department_id', 'active', 'prep_minutes'] as const;
 export const BULK_SIZE_FIELDS = ['price', 'active', 'name', 'name_ur'] as const;
 export type BulkItemField = typeof BULK_ITEM_FIELDS[number];
 export type BulkSizeField = typeof BULK_SIZE_FIELDS[number];
@@ -25,8 +25,10 @@ export const BULK_MAX_CELLS = 1000;
 export const BULK_MAX_PRICE_CELLS = 500;
 export const BULK_TOOLS = ['GRID', 'PRICE_CHANGE', 'TIDY_SPACES', 'FILL_CODES'] as const;
 
-/** The value the screen showed: text, a price string, an id, on / off, or null (no code / Urdu name). */
-const expectedValue = z.union([z.string().max(400), z.boolean(), z.null()]);
+/** The value the screen showed: text, a price string, an id, on / off, minutes (prep_minutes only), or null (no code / Urdu name / time). */
+const expectedValue = z.union([z.string().max(400), z.boolean(), z.number(), z.null()]);
+/** A cell's value as the API and the database have it. */
+export type BulkValue = string | boolean | number | null;
 
 const cellSchema = z.object({
   target: z.enum(['ITEM', 'SIZE']),
@@ -37,19 +39,19 @@ const cellSchema = z.object({
 }).strict();
 
 export type BulkCell =
-  | { target: 'ITEM'; id: string; field: BulkItemField; expected: string | boolean | null; value: string | boolean | null }
-  | { target: 'SIZE'; id: string; field: BulkSizeField; expected: string | boolean | null; value: string | boolean | null };
+  | { target: 'ITEM'; id: string; field: BulkItemField; expected: BulkValue; value: BulkValue }
+  | { target: 'SIZE'; id: string; field: BulkSizeField; expected: BulkValue; value: BulkValue };
 
 /**
  * B-2: one value through the record's own edit rule (item / size patch, price format). Returns the parsed value, or
  * the issues (paths relative to the cell).
  */
-function parseValue(target: 'ITEM' | 'SIZE', field: string, value: unknown): { ok: true; value: string | boolean | null } | { ok: false; message: string } {
+function parseValue(target: 'ITEM' | 'SIZE', field: string, value: unknown): { ok: true; value: BulkValue } | { ok: false; message: string } {
   if (target === 'ITEM') {
     if (!(BULK_ITEM_FIELDS as readonly string[]).includes(field)) return { ok: false, message: `field: one of ${BULK_ITEM_FIELDS.join(', ')}` };
     const parsed = itemPatchSchema.safeParse({ [field]: value });
     if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? 'invalid value' };
-    return { ok: true, value: (parsed.data as Record<string, string | boolean | null>)[field] ?? null };
+    return { ok: true, value: (parsed.data as Record<string, BulkValue>)[field] ?? null };
   }
   if (!(BULK_SIZE_FIELDS as readonly string[]).includes(field)) return { ok: false, message: `field: one of ${BULK_SIZE_FIELDS.join(', ')}` };
   if (field === 'price') {
@@ -58,7 +60,7 @@ function parseValue(target: 'ITEM' | 'SIZE', field: string, value: unknown): { o
   }
   const parsed = sizePatchSchema.safeParse({ [field]: value });
   if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? 'invalid value' };
-  return { ok: true, value: (parsed.data as Record<string, string | boolean | null>)[field] ?? null };
+  return { ok: true, value: (parsed.data as Record<string, BulkValue>)[field] ?? null };
 }
 
 /** B-2: the bulk save body. */
@@ -84,6 +86,9 @@ export const bulkSaveSchema = z.object({
         ctx.addIssue({ code: 'custom', path: ['cells', index, 'expected'], message: 'expected: the price the screen showed' });
       }
     }
+    if (cell.field === 'prep_minutes' ? !prepMinutes.safeParse(cell.expected).success : typeof cell.expected === 'number') {
+      ctx.addIssue({ code: 'custom', path: ['cells', index, 'expected'], message: 'expected: the value the screen showed (minutes only for prep_minutes)' });
+    }
     cells.push({ ...cell, value: parsed.value } as BulkCell);
   });
   if (prices > BULK_MAX_PRICE_CELLS) ctx.addIssue({ code: 'custom', path: ['cells'], message: `at most ${BULK_MAX_PRICE_CELLS} prices in one save` });
@@ -100,12 +105,12 @@ export const bulkSaveSchema = z.object({
 export type BulkSave = z.output<typeof bulkSaveSchema>;
 
 /** B-5: what a save changed, by kind. */
-export interface BulkSummary { prices: number; names: number; urdu_names: number; codes: number; categories: number; departments: number; on_off: number }
+export interface BulkSummary { prices: number; names: number; urdu_names: number; codes: number; categories: number; departments: number; on_off: number; prep_times: number }
 
 export function summarize(cells: readonly Pick<BulkCell, 'field'>[]): BulkSummary {
-  const summary: BulkSummary = { prices: 0, names: 0, urdu_names: 0, codes: 0, categories: 0, departments: 0, on_off: 0 };
+  const summary: BulkSummary = { prices: 0, names: 0, urdu_names: 0, codes: 0, categories: 0, departments: 0, on_off: 0, prep_times: 0 };
   const key: Record<string, keyof BulkSummary> = {
-    price: 'prices', name: 'names', name_ur: 'urdu_names', code: 'codes', category_id: 'categories', department_id: 'departments', active: 'on_off',
+    price: 'prices', name: 'names', name_ur: 'urdu_names', code: 'codes', category_id: 'categories', department_id: 'departments', active: 'on_off', prep_minutes: 'prep_times',
   };
   for (const cell of cells) summary[key[cell.field]!] += 1;
   return summary;
@@ -115,6 +120,8 @@ export interface BulkSize { id: string; name: string; name_ur: string | null; pr
 export interface BulkItem {
   id: string; kind: 'ITEM' | 'DEAL'; code: string | null; name: string; name_ur: string | null;
   category_id: string; category_name: string; department_id: string | null; department_name: string | null; active: boolean;
+  /** The item's own preparation time; null = the general limit, and always on a deal. */
+  prep_minutes: number | null;
   sizes: BulkSize[];
 }
 export interface BulkGrid { rows: BulkItem[]; truncated: boolean }

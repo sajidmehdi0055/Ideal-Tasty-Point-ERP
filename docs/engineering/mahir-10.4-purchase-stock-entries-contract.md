@@ -6,7 +6,7 @@ Status: **CONTRACT for the build; screens of section 6 need the owner's OK befor
 | Part | Builds | Module | Migration |
 |---|---|---|---|
 | **10.4a** | A supplier payment, and the money given at receiving, in parts, each with its account | Inventory (POS read view) | `202612310770_inventory_supplier_payment_parts.sql`: **written and proven** (section 8) |
-| **10.4b** | Entries P1 to P11, purchase tax setting, S-6 and S-9, pairs on "To sort", month lock | Accounts (read functions owned by Inventory) | `202612310780_accounts_purchase_stock_entries.sql`: written when 10.4a is built and question Q-1 is answered |
+| **10.4b** | Entries P1 to P11, purchase tax setting, S-6 and S-9, pairs on "To sort", month lock | Accounts (read functions owned by Inventory) | `202612310780_accounts_purchase_stock_entries.sql`: written when 10.4a is built (Q-1 answered: PKQ-261) |
 
 10.4a changes forms people use every day and is useful alone; 10.4b only reads what 10.4a stores. A merges first.
 **Not built in either:** cash and bank book (10.5), undoing a cheque marked cleared (4.4, O-1), a link from a payment to a bill (PKQ-157), any write to a shift or the drawer (PKQ-156). No new permission code or dependency.
@@ -154,7 +154,7 @@ Fresh from zero, re-run no-op, Down = schema of 0750 exactly, Up again the same,
 **Recovery:** backup before the upgrade; with parts stored, forward with a new migration. **Deploy:** API and database together (the old API cannot write a payment after 0770), then `runtime-grants.sql`.
 
 ## 9. Open for the owner, and defaults to tell him
-- **Q-1 (blocks 10.4b, changes money): a place was not counted on the last day.** (a) **Recommended:** the Owner alone may still lock the month after a clear warning that names the places; for them the software's own figure is used and the month is marked "ginti poori nahi"; (b) the month stays open until a count, then taken on a later day with that day's stock.
+- **Q-1 ANSWERED (a), PKQ-261, 2026-12-31: a place was not counted on the last day.** (a) **Recommended:** the Owner alone may still lock the month after a clear warning that names the places; for them the software's own figure is used and the month is marked "ginti poori nahi"; (b) the month stays open until a count, then taken on a later day with that day's stock.
 - **Q-2 (does not block): money given at receiving now also lowers Office cash or the bank in the books, and needs no OK (PKQ-168).** (a) **Recommended:** leave it so, he sees it in the list and in Checks; (b) Office cash and bank at receiving wait for his OK, Galla does not. Built as (a) until he answers.
 - **DEFAULT, to be told:** wallet allowed for a transfer; up to 10 parts; reference at receiving; reversal only of the whole payment; adjustments and count differences are inside food used; months locked in order; pairs within two days; a change of the tax setting touches new bills only.
 - **MODULE-BOUNDARIES** gets the POS view `pos_money_account_read` (10.4a) and the Inventory read functions (10.4b) with the build.

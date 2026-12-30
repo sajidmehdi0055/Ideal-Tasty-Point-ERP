@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { renderWithAuth } from '../../../test/auth';
+import { MemoryRouter } from 'react-router-dom';
+import { ToastProvider } from '../../../design-system/components';
+import { fakeUser, renderWithAuth, TestAuthProvider } from '../../../test/auth';
 import { defaultPermissions } from '../../../test/permissions';
 import { apiError, json, stubApi } from '../../catalog-settings/__tests__/fetch-routes';
 import { NotificationRow } from '../../notifications/NotificationRow';
@@ -305,6 +307,21 @@ describe('Delivery setup (14.7)', () => {
     expect(api.calls('PATCH', '/api/pos/delivery-areas/ar1')[0]!.body).toEqual({
       name: 'Gulberg', name_ur: 'گلبرگ', delivery_charge: '180.00', return_minutes: 50, sort_order: 1,
     });
+  });
+
+  it('opens the Delivery areas tab when All settings names it (Mahir 11.2)', async () => {
+    stubApi(routes());
+    render(
+      <ToastProvider>
+        <TestAuthProvider user={fakeUser('OWNER')}>
+          <MemoryRouter initialEntries={[{ pathname: '/pos/delivery-setup', state: { tab: 'AREAS' } }]}>
+            <DeliverySetupPage />
+          </MemoryRouter>
+        </TestAuthProvider>
+      </ToastProvider>,
+    );
+    expect(await screen.findByTestId('setup-area-ar1')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Delivery areas' })).toHaveAttribute('aria-selected', 'true');
   });
 
   it('is a no-access page without pos.rider.manage (a Cashier)', () => {

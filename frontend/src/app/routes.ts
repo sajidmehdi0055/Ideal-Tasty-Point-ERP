@@ -48,7 +48,9 @@ const loaders = {
   posPlaces: () => import('../features/pos/setup/PlacesPages'),
   // Mahir 9.4: customer groups and levels.
   posCustomerLabels: () => import('../features/pos/setup/CustomerLabelsPage'),
+  posCustomerListLimits: () => import('../features/pos/setup/CustomerListLimitsPage'),
   posTimeLimits: () => import('../features/pos/setup/TimeLimitsPage'),
+  posPrepTimes: () => import('../features/pos/setup/PrepTimesPage'),
   posPreview: () => import('../features/pos/setup/PreviewPage'),
   // Mahir 3.5: Menu changes and undo.
   posMenuChanges: () => import('../features/pos/setup/MenuChangesPage'),
@@ -92,6 +94,8 @@ const loaders = {
   purchaseReturns: () => import('../features/stock/purchase-returns/PurchaseReturnsPage'),
   // Mahir 10.1 (docs/engineering/mahir-10.1-ledger-core-contract.md 7): the five Accounting screens share a chunk.
   accounts: () => import('../features/accounts'),
+  // Mahir 11.2 (docs/engineering/mahir-11.2-settings-home-contract.md): All settings and This computer.
+  settings: () => import('../features/settings'),
 } satisfies Record<string, Loader>;
 
 type LoaderKey = keyof typeof loaders;
@@ -157,7 +161,9 @@ export const Screens = {
   PosReadyNotesPage: screen('posPlaces', 'PosReadyNotesPage'),
   PosVariantsPage: screen('posPlaces', 'PosVariantsPage'),
   PosCustomerLabelsPage: screen('posCustomerLabels', 'PosCustomerLabelsPage'),
+  PosCustomerListLimitsPage: screen('posCustomerListLimits', 'CustomerListLimitsPage'),
   PosTimeLimitsPage: screen('posTimeLimits', 'PosTimeLimitsPage'),
+  PosPrepTimesPage: screen('posPrepTimes', 'PosPrepTimesPage'),
   PosPreviewPage: screen('posPreview', 'PosPreviewPage'),
   PosMenuChangesPage: screen('posMenuChanges', 'PosMenuChangesPage'),
   PosBulkEditPage: screen('posBulkEdit', 'PosBulkEditPage'),
@@ -166,7 +172,9 @@ export const Screens = {
   PosDaysPage: screen('posOrder', 'DaysPage'),
   PosMyShiftPage: screen('posOrder', 'MyShiftPage'),
   PosShiftsPage: screen('posPay', 'ShiftsPage'),
+  PosCustomerListsPage: screen('posPay', 'CustomerListsPage'),
   PosCustomersPage: screen('posPay', 'CustomersPage'),
+  PosCustomerPage: screen('posPay', 'CustomerPage'),
   PosCreditApprovalsPage: screen('posPay', 'CreditApprovalsPage'),
   PosBillingSetupPage: screen('posPay', 'BillingSetupPage'),
   // POS-4 (docs/engineering/pos-4-contract.md 14.1).
@@ -187,6 +195,9 @@ export const Screens = {
   // Mahir 8.5 (docs/engineering/mahir-8.5-timing-waiter-contract.md).
   PosTimingPage: screen('posReport', 'TimingPage'),
   PosWaiterSalePage: screen('posReport', 'WaiterSalePage'),
+  // Mahir 8.6 (docs/engineering/mahir-8.6-cancellations-discounts-contract.md).
+  PosCancellationsPage: screen('posReport', 'CancellationsPage'),
+  PosDiscountsPage: screen('posReport', 'DiscountsPage'),
   PosDayPackPage: screen('posReport', 'DayPackPage'),
   PosComplaintsPage: screen('posFeedback', 'ComplaintsPage'),
   PosNewComplaintPage: screen('posFeedback', 'NewComplaintPage'),
@@ -236,6 +247,8 @@ export const Screens = {
   AccountsAutomaticEntriesPage: screen('accounts', 'AutomaticEntriesPage'),
   AccountsToSortPage: screen('accounts', 'ToSortPage'),
   AccountsChecksPage: screen('accounts', 'ChecksPage'),
+  SettingsHomePage: screen('settings', 'SettingsHomePage'),
+  ThisComputerPage: screen('settings', 'ThisComputerPage'),
 };
 
 /** Sidebar path → the chunk to preload (the first path segment decides). */
@@ -272,9 +285,12 @@ const PRELOAD: [RegExp, LoaderKey][] = [
   [/^\/admin\/devices/, 'devices'],
   [/^\/admin\/import/, 'dataImport'],
   [/^\/notifications/, 'notificationCentre'],
+  [/^\/pos-setup\/customer-lists/, 'posCustomerListLimits'],
+  [/^\/settings(\/this-computer)?$/, 'settings'],
   [/^\/pos-setup\/time-limits/, 'posTimeLimits'],
+  [/^\/pos-setup\/prep-times/, 'posPrepTimes'],
   [/^\/pos-setup/, 'posMenu'],
-  [/^\/pos\/(shifts|customers|credit-approvals|billing|riders|delivery-setup|approvals)/, 'posPay'],
+  [/^\/pos\/(shifts|customers|customer-lists|credit-approvals|billing|riders|delivery-setup|approvals)/, 'posPay'],
   [/^\/pos\/reports/, 'posReport'],
   [/^\/pos\/(complaints|reviews)/, 'posFeedback'],
   [/^\/pos\/rider-hub/, 'posRiderHub'],

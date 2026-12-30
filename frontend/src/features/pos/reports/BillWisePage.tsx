@@ -1,13 +1,12 @@
-import { useCallback, useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { Button, EmptyState, ErrorState, LoadingState } from '../../../design-system/components';
+import { EmptyState, ErrorState, LoadingState } from '../../../design-system/components';
 import { useCurrentUser } from '../../../lib/auth';
 import { can } from '../../../lib/auth-types';
 import { useDebouncedValue } from '../../../lib/paging';
-import { OrderDetail } from '../order/OrderDetail';
 import { fromPaisa, paisaOf } from '../money';
 import { ORDER_TYPE_LABELS, type OrderType } from '../order-types';
-import { PrintPortal } from '../pay/receipt/print';
+import { Pager, useOrderOpener, usePages } from './list-parts';
 import { downloadBillsCsv, getBills } from './sales-api';
 import { amount, clock, count, dayMonth, spanText } from './sales-format';
 import type { BillRow, BillsFilters, BillsReport } from './sales-list-types';
@@ -19,8 +18,6 @@ import { Card, Choice, Field, FIELD, FilterBar, Note, OrderTypeChoice, orderType
  * every page. `pos.report.view`; with `pos.order.view` a bill opens the Counter's order detail, here read-only. No
  * customer name, phone or address on this page.
  */
-export const BILLS_PAGE_SIZE = 50;
-
 export function BillWisePage() {
   const { key, search } = useLocation();
   return (
@@ -47,11 +44,9 @@ function BillWiseScreen({ search }: { search: string }) {
   const filters: BillsFilters | null =
     range.days && !numberError ? { ...range.days, order_type: orderType || undefined, method: method || undefined, cashier_id: cashier || undefined, number: number || undefined } : null;
 
-  // The cursor of every page opened so far; other filters start again at the first page.
   const filterKey = JSON.stringify(filters);
-  const [paging, setPaging] = useState<{ key: string; cursors: string[] }>({ key: '', cursors: [] });
-  const cursors = paging.key === filterKey ? paging.cursors : [];
-  const cursor = cursors.at(-1) ?? null;
+  const pages = usePages(filterKey);
+  const { cursor } = pages;
   const [options, setOptions] = useState<{ methods: Option[]; cashiers: Option[] }>({ methods: [], cashiers: [] });
   const { load, retry } = useReport<BillsReport>(filters ? `${filterKey}${cursor ?? ''}` : null, async () => {
     const report = await getBills(filters!, cursor);
@@ -64,15 +59,11 @@ function BillWiseScreen({ search }: { search: string }) {
     return report;
   });
   const report = load.status === 'live' ? load.report : null;
-  const first = cursors.length * BILLS_PAGE_SIZE + 1;
-  const shown = report ? `${count(first)} se ${count(first + report.rows.length - 1)}, kul ${count(report.total.bills)}` : '';
+  const shown = report ? `${pages.span(report.rows.length)}, kul ${count(report.total.bills)}` : '';
   const about = report ? `${spanText(report.from, report.to)} · ${count(report.total.bills)} ${report.total.bills === 1 ? 'bill' : 'bills'}` : '';
   const chosen = [orderType && ORDER_TYPE_LABELS[orderType], options.methods.find(entry => entry.value === method)?.label, options.cashiers.find(entry => entry.value === cashier)?.label, number && `number ${number}`].filter(Boolean);
 
-  const [openOrder, setOpenOrder] = useState<string | null>(null);
-  const [printJob, setPrintJob] = useState<{ id: number; node: ReactNode } | null>(null);
-  const print = useCallback((node: ReactNode) => setPrintJob(job => ({ id: (job?.id ?? 0) + 1, node })), []);
-  const donePrinting = useCallback(() => setPrintJob(null), []);
+  const order = useOrderOpener();
 
   return (
     <div className="flex flex-col gap-4 text-[14px] text-ink" data-testid="bill-wise">
@@ -100,48 +91,14 @@ function BillWiseScreen({ search }: { search: string }) {
         <EmptyState title="Koi bill nahi" message={chosen.length > 0 ? 'Filter badal kar dekhein.' : 'In dinon mein koi bill paid nahi hua.'} />
       ) : (
         <>
-          <BillsTable report={load.report} onOpen={canOpenBill ? row => setOpenOrder(row.order_id) : undefined} />
-          <nav aria-label="Pages" className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-ink-secondary" data-testid="bills-shown">
-              {shown}
-            </p>
-            <div className="flex gap-2">
-              <Button variant="secondary" className="h-11" disabled={cursors.length === 0} onClick={() => setPaging({ key: filterKey, cursors: cursors.slice(0, -1) })}>
-                Pichla
-              </Button>
-              <Button
-                variant="secondary"
-                className="h-11"
-                disabled={load.report.next_cursor === null}
-                onClick={() => load.report.next_cursor !== null && setPaging({ key: filterKey, cursors: [...cursors, load.report.next_cursor] })}
-              >
-                Agla
-              </Button>
-            </div>
-          </nav>
+          <BillsTable report={load.report} onOpen={canOpenBill ? row => order.open(row.order_id) : undefined} />
+          <Pager pages={pages} next={load.report.next_cursor} shown={shown} testId="bills-shown" backLabel="Pichla" />
           <p className="text-ink-secondary" data-testid="bills-limits">
             Print mein sirf is page ke bills aate hain. CSV ek dafa mein zyada se zyada {count(BILLS_CSV_MAX)} bills deta hai; zyada hon to din ya filter kam karein.
           </p>
         </>
       )}
-      {openOrder ? (
-        <OrderDetail
-          orderId={openOrder}
-          row={undefined}
-          canAddItems={false}
-          canHandOver={false}
-          handOverBusy={false}
-          onAddItems={() => {}}
-          onHandOver={() => {}}
-          onClose={() => setOpenOrder(null)}
-          payment={{ canPay: false, payBlocked: null, canReprint: false, onPay: () => {}, print }}
-        />
-      ) : null}
-      {printJob ? (
-        <PrintPortal key={printJob.id} onDone={donePrinting}>
-          {printJob.node}
-        </PrintPortal>
-      ) : null}
+      {order.dialog}
     </div>
   );
 }

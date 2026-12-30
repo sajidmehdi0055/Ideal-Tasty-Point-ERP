@@ -162,7 +162,7 @@ export function DineInList({
         </div>
       </div>
       {body}
-      <p className="text-[12px] text-ink-muted">The time turns red after the kitchen's late minutes ({lateAfterMinutes} min).</p>
+      <p className="text-[12px] text-ink-muted">The time turns red after the general kitchen limit ({lateAfterMinutes} min).</p>
       {prints.overlay}
     </section>
   );

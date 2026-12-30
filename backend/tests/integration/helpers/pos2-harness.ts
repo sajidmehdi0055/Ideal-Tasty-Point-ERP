@@ -58,6 +58,33 @@ export interface SseEvent { id: string | undefined; event: string; data: Record<
 export type Method = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
 export interface User { id: string; username: string; token: string; cookie: string }
 
+/** Every module's repository on one pool, as server.ts builds them (the sync tests build a second app on the VPS's copy). */
+export function repositoriesOn(runtime: Pool, billFiles?: AppOptions['billFiles']) {
+  return {
+    repository: new PgItemRepository(runtime), uomRepository: new PgUomRepository(runtime), brandRepository: new PgBrandRepository(runtime),
+    packVariantRepository: new PgPackVariantRepository(runtime), supplierRepository: new PgSupplierRepository(runtime),
+    purchaseRecordRepository: new PgPurchaseRecordRepository(runtime), stockLocationRepository: new PgStockLocationRepository(runtime),
+    stockRepository: new PgStockRepository(runtime), goodsReceiptRepository: new PgGoodsReceiptRepository(runtime),
+    purchaseBillRepository: new PgPurchaseBillRepository(runtime), ...(billFiles ? { billFiles } : {}),
+    purchaseOrderRepository: new PgPurchaseOrderRepository(runtime),
+    purchaseDemandRepository: new PgPurchaseDemandRepository(runtime), purchaseReturnRepository: new PgPurchaseReturnRepository(runtime),
+    supplierLedgerRepository: new PgSupplierLedgerRepository(runtime),
+    supplierPriceRepository: new PgSupplierPriceRepository(runtime),
+    repeatOrderRepository: new PgRepeatOrderRepository(runtime),
+    accountsRepository: new PgAccountsRepository(runtime),
+    stockTransferRepository: new PgStockTransferRepository(runtime),
+    requisitionRepository: new PgRequisitionRepository(runtime), stockCountRepository: new PgStockCountRepository(runtime),
+    recipeRepository: new PgRecipeRepository(runtime), productionRepository: new PgProductionRepository(runtime),
+    wastageRepository: new PgWastageRepository(runtime), stockAdjustmentRepository: new PgStockAdjustmentRepository(runtime), inventorySettingsRepository: new PgInventorySettingsRepository(runtime),
+    importRepository: new PgImportRepository(runtime),
+    posRepository: new PgPosRepository(runtime), posOrderRepository: new PgPosOrderRepository(runtime),
+    posPaymentRepository: new PgPosPaymentRepository(runtime), posRiderRepository: new PgPosRiderRepository(runtime),
+    posApprovalRepository: new PgPosApprovalRepository(runtime), posFeedbackRepository: new PgPosFeedbackRepository(runtime),
+    posDraftRepository: new PgPosDraftRepository(runtime),
+    posBookingRepository: new PgPosBookingRepository(runtime),
+  };
+}
+
 export function createHarness(prefix: string, options: {
   clock?: { now: Date | null }; quickTestLogin?: boolean; billFiles?: AppOptions['billFiles'];
 } = {}) {
@@ -75,27 +102,7 @@ export function createHarness(prefix: string, options: {
   };
   const clock = options.clock;
   const app = buildApp({
-    repository: new PgItemRepository(runtime), uomRepository: new PgUomRepository(runtime), brandRepository: new PgBrandRepository(runtime),
-    packVariantRepository: new PgPackVariantRepository(runtime), supplierRepository: new PgSupplierRepository(runtime),
-    purchaseRecordRepository: new PgPurchaseRecordRepository(runtime), stockLocationRepository: new PgStockLocationRepository(runtime),
-    stockRepository: new PgStockRepository(runtime), goodsReceiptRepository: new PgGoodsReceiptRepository(runtime),
-    purchaseBillRepository: new PgPurchaseBillRepository(runtime), ...(options.billFiles ? { billFiles: options.billFiles } : {}),
-    purchaseOrderRepository: new PgPurchaseOrderRepository(runtime),
-    purchaseDemandRepository: new PgPurchaseDemandRepository(runtime), purchaseReturnRepository: new PgPurchaseReturnRepository(runtime),
-    supplierLedgerRepository: new PgSupplierLedgerRepository(runtime),
-    supplierPriceRepository: new PgSupplierPriceRepository(runtime),
-    repeatOrderRepository: new PgRepeatOrderRepository(runtime),
-    accountsRepository: new PgAccountsRepository(runtime),
-    stockTransferRepository: new PgStockTransferRepository(runtime),
-    requisitionRepository: new PgRequisitionRepository(runtime), stockCountRepository: new PgStockCountRepository(runtime),
-    recipeRepository: new PgRecipeRepository(runtime), productionRepository: new PgProductionRepository(runtime),
-    wastageRepository: new PgWastageRepository(runtime), stockAdjustmentRepository: new PgStockAdjustmentRepository(runtime), inventorySettingsRepository: new PgInventorySettingsRepository(runtime),
-    importRepository: new PgImportRepository(runtime),
-    posRepository: new PgPosRepository(runtime), posOrderRepository: new PgPosOrderRepository(runtime),
-    posPaymentRepository: new PgPosPaymentRepository(runtime), posRiderRepository: new PgPosRiderRepository(runtime),
-    posApprovalRepository: new PgPosApprovalRepository(runtime), posFeedbackRepository: new PgPosFeedbackRepository(runtime),
-    posDraftRepository: new PgPosDraftRepository(runtime),
-    posBookingRepository: new PgPosBookingRepository(runtime),
+    ...repositoriesOn(runtime, options.billFiles),
     identity: {
       repository: identityRepository, config, ...(clock ? { clock: () => clock.now ?? new Date() } : {}),
       ...(options.quickTestLogin ? { quickTestLogin: true } : {}),

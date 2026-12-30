@@ -121,9 +121,11 @@ describe('upgrade to custom roles, re-run and Down (real PostgreSQL)', () => {
       const withAdjustmentSeed = withoutLater(await oldRights());
       // Mahir 4.7 (migration 202612310620, contract D-9, PKQ-206) seeds count.view and count.enter for Kitchen only.
       const kitchenCount = ['count.view', 'count.enter'];
+      // PKQ-325 (migration 202612310735) seeds item.create for the Store Keeper only.
       const apartFromIt = (all: Record<string, string[]>) =>
         Object.fromEntries(Object.entries(all).map(([id, codes]) => [id, codes.filter(code =>
-          code !== 'stock.adjust.request' && !(users.get(id) === 'KITCHEN' && kitchenCount.includes(code)))]));
+          code !== 'stock.adjust.request' && !(users.get(id) === 'KITCHEN' && kitchenCount.includes(code)) &&
+          !(users.get(id) === 'STORE_KEEPER' && code === 'item.create'))]));
       expect(apartFromIt(withAdjustmentSeed)).toEqual(apartFromIt(withoutLater(rights)));
       const gained = [...users].filter(([id]) => withAdjustmentSeed[id]!.includes('stock.adjust.request') && !rights[id]!.includes('stock.adjust.request'));
       expect([...new Set(gained.map(([, r]) => r))].sort()).toEqual(['KITCHEN', 'MANAGER', 'STORE_KEEPER']);

@@ -334,6 +334,8 @@ describe('Cash & Send (D-7, F-4 – F-7; PKQ-113 option 1)', () => {
     expect(cashGiven()).toHaveValue('120');
     expect(within(payDialog()).getByTestId('pay-remaining')).toHaveTextContent('Remaining Rs 0');
     expect(within(payDialog()).queryByTestId('change-due')).not.toBeInTheDocument();
+    // UI Counter 4: with no change to give, what remains stands beside the total.
+    expect(within(payDialog()).getByTestId('pay-figures').parentElement).toContainElement(within(payDialog()).getByTestId('pay-remaining'));
     const pay = within(payDialog()).getByRole('button', { name: 'Pay Rs 120 & Send' });
     expect(pay).toHaveFocus();
     expect(api.calls('POST', '/api/pos/orders/pay-and-send')).toHaveLength(0);
@@ -358,6 +360,11 @@ describe('Cash & Send (D-7, F-4 – F-7; PKQ-113 option 1)', () => {
     await user.clear(cashGiven());
     await user.type(cashGiven(), '200');
     expect(within(payDialog()).getByTestId('change-due')).toHaveTextContent('Change due Rs 80');
+    // UI Counter 4: the change due stands beside the total; what remains moves to the Add method row (one of each).
+    const totalRow = within(payDialog()).getByTestId('pay-figures').parentElement as HTMLElement;
+    expect(totalRow).toContainElement(within(payDialog()).getByTestId('change-due'));
+    expect(within(payDialog()).getAllByTestId('pay-remaining')).toHaveLength(1);
+    expect(totalRow).not.toContainElement(within(payDialog()).getByTestId('pay-remaining'));
     await user.click(within(payDialog()).getByRole('button', { name: 'Pay Rs 120 & Send' }));
     await screen.findByTestId('pay-result');
     expect(api.calls('POST', '/api/pos/orders/pay-and-send')[0]!.body).toMatchObject({

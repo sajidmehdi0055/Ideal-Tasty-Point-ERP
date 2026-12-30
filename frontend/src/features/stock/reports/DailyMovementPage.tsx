@@ -82,7 +82,7 @@ function StateBadge({ state }: { state: DayState }) {
 /** The two views of Daily movement. */
 function ViewSwitch() {
   const link = ({ isActive }: { isActive: boolean }) =>
-    `rounded-control px-3 py-1.5 text-[13px] font-bold ${isActive ? 'bg-info-50 text-info-700' : 'text-ink-secondary hover:bg-canvas-hover'}`;
+    `tab-3d rounded-control px-3 py-1.5 text-[13px] font-bold ${isActive ? 'bg-info-50 text-info-700' : 'text-ink-secondary hover:bg-canvas-hover'}`;
   return (
     <nav aria-label="Daily movement view" className="flex gap-1">
       <NavLink to={DAILY_MOVEMENT_PATH} end className={link}>
