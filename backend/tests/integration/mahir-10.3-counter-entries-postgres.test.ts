@@ -238,6 +238,9 @@ describe('the checks (7; 11 points 2, 10)', () => {
     const report = await get('Owner', `/api/pos/reports/day?day_id=${days[0]}`);
     expect(first).toMatchObject({ entry: { number: 'AE-000001' }, sales: { source: report.sales.total.sales_total }, rider_cash: { source: report.outstanding.riders_total } });
     expect(first.counter_cash.counters).toHaveLength(3);
+    const csv = (await h.ok('Accountant', 'GET', `${API}/checks/export.csv?month=${start.slice(0, 7)}`)).body.split('\r\n');
+    expect(csv).toHaveLength((await a.checks(start)).days.length + 2);
+    expect(csv[1]).toMatch(new RegExp(`^${start},.+,AE-000001,POSTED(,0\\.00){9},0,0\\.00$`));
     expect(await get('Other', `${API}/checks?month=${start.slice(0, 7)}`)).toMatchObject({ days: [], pending: [], start_date: null });
   });
 
@@ -302,7 +305,6 @@ describe('to sort (6; 11 point 8)', () => {
     const csv = await h.ok('Accountant', 'GET', `${API}/to-sort/export.csv`);
     expect(csv.body.split('\r\n')).toHaveLength(all.lines.length + 2);
     expect(csv.body).toContain(`${start},AE-000001,CASH,C10,Chai,50.00,0.00,0.00,0.00,50.00,`);
-    expect((await tried('Manager', 'GET', '/to-sort')).status).toBe(403);
     expect((await get('Other', `${API}/to-sort?state=ALL`)).lines).toEqual([]);
   });
 
@@ -327,6 +329,42 @@ describe('to sort (6; 11 point 8)', () => {
     await post('Owner', `${API}/entries/${won.id}/reversal`, { reason: 'Ghalat' });
     expect(await amounts('Chai')).toEqual(['30.00', '0.00', '20.00']);
     expect((await a.checks(start)).to_sort.map((x: Json) => x.difference)).toEqual(['0.00', '0.00']);
+  });
+
+  it('PKQ-260: the Manager sees the list and sorts, waiting for the Owner; nothing else opens; Cashier nothing; a custom role with the ledger only reads', async () => {
+    const name = 'Hisaab dekhne wala';
+    const role = (await post('Owner', '/api/permissions/roles', { name, base_role: 'ACCOUNTANT', permissions: ['accounts.ledger.view'] })).role_list.find((x: Json) => x.name === name);
+    await h.addUser('Viewer', 'ACCOUNTANT');
+    await h.ok('Owner', 'PATCH', `/api/users/${h.users.Viewer!.id}`, { custom_role_id: role.key });
+    await h.login('Viewer', h.users.Viewer!.username);
+    expect([...(await h.contextOf(h.users.Viewer!.id)).permissions!]).toEqual(['accounts.ledger.view']);
+    const list = await get('Manager', `${API}/to-sort?state=ALL`);
+    expect(list).toEqual(await page('?state=ALL'));
+    expect(await get('Viewer', `${API}/to-sort?state=ALL`)).toEqual(list);
+    expect((await h.ok('Manager', 'GET', `${API}/to-sort/export.csv`)).body).toContain('Chai');
+    for (const url of ['/to-sort', '/to-sort/export.csv']) expect((await h.call('Cashier', 'GET', `${API}${url}`)).statusCode).toBe(403);
+    const chai = list.lines.find((x: Json) => x.remark === 'Chai');
+    for (const who of ['Cashier', 'Viewer']) expect(await sort(who, [[chai.line_id, '5']], [['6060', 'debit', '5']])).toMatchObject({ status: 403, error: 'FORBIDDEN' });
+
+    // The accounts of the form: as for Manual entries, names without a balance.
+    const accounts = await get('Manager', `${API}/accounts`) as unknown as Json[];
+    expect(accounts.map(x => x.code)).toEqual(expect.arrayContaining(['6060', '6110', '1230']));
+    expect(Object.keys(accounts[0]!).sort()).toEqual(['account_group', 'active', 'code', 'hand_allowed', 'id', 'money_kind', 'name', 'party_kind', 'system_key']);
+
+    const mine = await sort('Manager', [[chai.line_id, '5']], [['6060', 'debit', '5']]);
+    expect(mine).toMatchObject({ status: 201, body: { state: 'WAITING', created_role: 'MANAGER', amount: '5.00', source_day_id: null, allowed: { decide: false } } });
+    expect(mine.body.lines).toHaveLength(2);
+    expect((await get('Manager', `${API}/entries/${mine.body.id}`)).id).toBe(mine.body.id);
+    expect(await amounts('Chai')).toEqual(['30.00', '5.00', '15.00']);
+    const { message: _message, ...refusal } = (await sort('Manager', [[chai.line_id, '16']], [['6060', 'debit', '16']])).body;
+    void _message;
+    expect(refusal).toEqual({ error: 'ALREADY_SORTED', line_id: chai.line_id, left_amount: '15.00' });
+    // The entry behind a line, the ledger, the checks and the decision stay closed.
+    expect(await tried('Manager', 'GET', `/entries/${chai.entry_id}`)).toMatchObject({ status: 404 });
+    for (const url of ['/trial-balance', `/ledger?account_id=${accounts[0]!.id}`, `/checks?month=${start.slice(0, 7)}`, '/links']) expect((await tried('Manager', 'GET', url)).status).toBe(403);
+    expect((await tried('Manager', 'POST', `/entries/${mine.body.id}/decision`, { decision: 'APPROVE' })).status).toBe(403);
+    await decide(mine.body.id, 'REJECT');
+    expect(await amounts('Chai')).toEqual(['30.00', '0.00', '20.00']);
   });
 
   it('several lines, and two opposite lines against each other without another account', async () => {
@@ -429,12 +467,19 @@ describe('by SQL as the runtime role (2.1; 11 point 9)', () => {
     expect(await attempt([`INSERT INTO acc_source_skip (branch_id, source_kind, source_id, source_step, reason) VALUES ($1, 'POS_DAY', $2, 'CLOSE', 'x')`, [B, day]])).toMatch(/permission denied/);
     for (const call of ['acc_counter_day_lines', 'pos_accounts_day_read']) expect(await attempt([`SELECT * FROM ${call}($1, $2, now())`, [B, day]])).toMatch(/permission denied/);
     expect(await attempt(added)).toMatch(/only together with its entry/);
-    expect(await attempt(posting, added)).toMatch(/AUTO_BY_SOFTWARE_ONLY/);
+    // Another database with an open write transaction: NOT_SETTLED, nothing posted yet; asked again until it is.
+    let refused = '';
+    for (let n = 0; n < 100 && !/AUTO_BY_SOFTWARE_ONLY/.test(refused); n += 1) {
+      if (n > 0) await new Promise(done => setTimeout(done, 100));
+      refused = await attempt(posting, added);
+    }
+    expect(refused).toMatch(/AUTO_BY_SOFTWARE_ONLY/);
     expect(await entries(index)).toEqual([]);
     for (const table of ['acc_entry', 'acc_entry_line', 'acc_source_skip']) expect(await attempt([`DELETE FROM ${table}`, []])).toMatch(/permission denied/);
     expect((await rows(`SELECT acc_post_counter_day('branch-two', $1) AS answer`, [day]))[0]!.answer).toBe('NO_OPENING');
     // A table of the caller's own with the name of the real one: the posted figures are the real ones.
-    for (let n = 0; n < 5 && (await entries(index)).length === 0; n += 1) {
+    for (let n = 0; n < 100 && (await entries(index)).length === 0; n += 1) {
+      if (n > 0) await new Promise(done => setTimeout(done, 100));
       expect(await attempt(['CREATE TEMP TABLE pos_business_day (id uuid) ON COMMIT DROP', []], ['CREATE TEMP TABLE pos_bill (id uuid) ON COMMIT DROP', []], posting)).toBe('ok');
     }
     expect((await a.perAccount(index, ['C1']))).toEqual({ 1010: [100, 0], 4010: [0, 100] });

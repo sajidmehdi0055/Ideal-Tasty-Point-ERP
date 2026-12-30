@@ -14,7 +14,7 @@ import {
   type YearsData,
 } from '../domain/ledger.js';
 import {
-  checksQuerySchema, linkInputSchema, postingRunSchema, sortInputSchema, TO_SORT_CSV_COLUMNS, toSortCells, toSortExportQuerySchema, toSortQuerySchema, type Checks,
+  checkCells, CHECKS_CSV_COLUMNS, checksQuerySchema, linkInputSchema, postingRunSchema, sortInputSchema, TO_SORT_CSV_COLUMNS, toSortCells, toSortExportQuerySchema, toSortQuerySchema, type Checks,
   type Links, type LinkSource, type PostingRun, type ToSortPage,
 } from '../domain/counter.js';
 import { openingInputSchema, type OpeningBalances, type OpeningPreview } from '../domain/opening.js';
@@ -30,11 +30,11 @@ const APPROVE = 'accounts.entry.approve';
 const REOPEN = 'accounts.period.reopen';
 
 /**
- * Mahir 10.3 section 12, OPEN (owner): may the Manager use "To sort"? Until answered only with the right to see the whole
- * ledger. Changing the answer means changing these two functions.
+ * Mahir 10.3 (PKQ-260): whoever writes entries sees the whole list "To sort" and sorts from it, also without the ledger (the
+ * Manager). Everything else of an entry he did not write stays closed to him, and his sorting entry waits for the Owner.
  */
-const sortReader = (context: unknown): AuthContext => requirePermission(context, VIEW);
-const sortWriter = (context: unknown): AuthContext => { sortReader(context); return requirePermission(context, RECORD); };
+const sortReader = (context: unknown): AuthContext => requireAnyPermission(context, [VIEW, RECORD]);
+const sortWriter = (context: unknown): AuthContext => requirePermission(context, RECORD);
 
 const headNotFound = () => new AppError(404, 'EXPENSE_HEAD_NOT_FOUND', 'Expense head not found');
 const methodNotFound = () => new AppError(404, 'PAYMENT_METHOD_NOT_FOUND', 'Payment method not found');
@@ -272,6 +272,12 @@ export class AccountsService {
     const auth = requirePermission(context, VIEW);
     const { month } = checksQuerySchema.parse(query ?? {});
     return this.repository.checks(month, { customers: hasPermission(auth, 'customer.view'), riders: hasPermission(auth, 'pos.rider.view') }, auth);
+  }
+
+  /** The days of the month with their differences, without names. */
+  async checksCsv(query: unknown, context: unknown) {
+    const { month, days } = await this.checks(query, context);
+    return { filename: `checks-${month}.csv`, body: csvFile(CHECKS_CSV_COLUMNS, days.map(checkCells)) };
   }
 
   /** "Run now": what the worker does each minute, for the caller's branch only. */
