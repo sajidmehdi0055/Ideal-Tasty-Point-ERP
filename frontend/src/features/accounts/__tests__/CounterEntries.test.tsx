@@ -375,6 +375,7 @@ describe('To sort', () => {
     await userEvent.click(screen.getByRole('tab', { name: 'Bank (1)' }));
     const table = await screen.findByRole('table', { name: 'To sort: Bank' });
     expect(within(table).getByRole('columnheader', { name: 'Kahan gaya?' })).toBeInTheDocument();
+    expect(within(table).getByTestId('to-sort-total')).toHaveTextContent(/kahan gaya\?$/);
     expect(within(table).getByRole('link', { name: 'AE-000002' })).toHaveAttribute('href', '/accounts/entries?open=e-ae2');
     expect(screen.queryByRole('form', { name: 'Sort karein' })).not.toBeInTheDocument();
     await userEvent.click(box(/Wallet B/));

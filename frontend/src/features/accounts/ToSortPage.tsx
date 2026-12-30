@@ -35,9 +35,13 @@ const STATE_OPTIONS = [
   { value: 'ALL', label: 'Sab' },
 ];
 const num = 'text-right tabular-nums';
+const LEFT_WORDS: Record<ToSortAccount, { out: string; in: string }> = {
+  CASH: { out: 'gaya', in: 'aaya' },
+  BANK: { out: 'kahan gaya?', in: 'kahan se aaya?' },
+};
 const leftTexts = (total: ToSortTotal) => [
-  ...(figure(total.left_debit) ? [`${figure(total.left_debit)} gaya`] : []),
-  ...(figure(total.left_credit) ? [`${figure(total.left_credit)} aaya`] : []),
+  ...(figure(total.left_debit) ? [`${figure(total.left_debit)} ${LEFT_WORDS[total.account].out}`] : []),
+  ...(figure(total.left_credit) ? [`${figure(total.left_credit)} ${LEFT_WORDS[total.account].in}`] : []),
 ];
 
 /**

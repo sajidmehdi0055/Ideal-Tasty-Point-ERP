@@ -1,6 +1,6 @@
 # Mahir parity slice 10.3: entries from the counter
 
-Status: **CONTRACT for the build; the migration is written and proven.** Module: Accounts (read functions owned by POS). Branch `feat/mahir-10.3-counter-entries`, on top of 10.2. Owner answers: PKQ-192, 253, 254 ([OWNER-QUESTIONS](OWNER-QUESTIONS.md)). Builds on [10.1](mahir-10.1-ledger-core-contract.md) and [10.2](mahir-10.2-opening-balances-contract.md); where this text differs from 10.1 sections 5, 6.1 and 8, this text holds. **Money: two separate reviewers.**
+Status: **BUILT and reviewed on the branch (section 15); not on main.** Module: Accounts (read functions owned by POS). Branch `feat/mahir-10.3-counter-entries`, on top of 10.2. Owner answers: PKQ-192, 253, 254 ([OWNER-QUESTIONS](OWNER-QUESTIONS.md)). Builds on [10.1](mahir-10.1-ledger-core-contract.md) and [10.2](mahir-10.2-opening-balances-contract.md); where this text differs from 10.1 sections 5, 6.1 and 8, this text holds. **Money: two separate reviewers.**
 
 ## 1. What is built, what is not
 **Built:** one automatic entry per closed business day, the worker, links (expense head, payment method), "to sort", checks S-1 to S-5, S-7, S-8.
@@ -168,3 +168,9 @@ Choices the text left open and deviations from it; no new business rule. Shapes:
 - **Added to 10.1 answers:** `source_day_id` of an entry (its day report), `unposted_days` of a month; `allowed.lock` is false while it is above 0. `MONTH_HAS_UNPOSTED` names the days.
 - **Manager and "To sort":** without `ledger.view` he gets this list, `GET /accounts` (names only, as for Manual entries) and his own entries; `GET /entries/:id` of a listed line's entry stays 404 for him. The refusals name only what the list shows (`left_amount`, `line_date`). `narration` of a listed line is null when the line has its own `remark`, for every reader.
 - **Lock order:** a reversal takes `acc_sort` before the month row, as the guard does.
+
+## 15. Reviews (2026-12-30)
+- bdd0750a (backend): Security PASS WITH NOTES, QA PASS WITH NOTES. Fixed: order of the row locks, lost connection while posting, unstable test, missing test of C6 with change.
+- 16a52386 (backend and screens): Security PASS WITH NOTES, QA PASS WITH NOTES. Fixed: narration of an entry beside a line's own remark (eb5c7bb4), the same sorting sent twice after a change of tab (a19e3170), words of the Bank total.
+- Left as they are: on a phone the table of Checks scrolls sideways (the line on top names every difference); after a lost answer a **changed** sorting of a part amount is a new request. **On main, a separate fix:** `server.ts` has no `pool.on('error')` and `inTransaction` no listener, so a lost database connection ends the API process.
+- The full suites are run by the Master at the merge.
