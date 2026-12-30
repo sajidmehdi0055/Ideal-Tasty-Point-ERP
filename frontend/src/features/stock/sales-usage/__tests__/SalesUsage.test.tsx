@@ -124,14 +124,14 @@ describe('Sales usage (F-2)', () => {
     expect(stockApi.getSalesUsage).not.toHaveBeenCalled();
   });
 
-  it('nav: "Sales usage" under Stock only with stock.view (Owner, Manager), not for a Cashier or a STATION; breadcrumb', () => {
+  it('nav: "Sales usage" under Store only with stock.view (Owner, Manager), not for a Cashier or a STATION; breadcrumb', () => {
     const stock = (permissions: string[], role?: 'KITCHEN') =>
-      navSectionsFor(permissions, role).find(section => section.label === 'Stock')?.items.map(item => item.label) ?? [];
+      navSectionsFor(permissions, role).find(section => section.label === 'Store')?.items.map(item => item.label) ?? [];
     expect(stock(defaultPermissions('OWNER'))).toContain('Sales usage');
     expect(stock(defaultPermissions('MANAGER'))).toContain('Sales usage');
     expect(stock(defaultPermissions('CASHIER'))).not.toContain('Sales usage');
     expect(stock(defaultPermissions('STATION'))).not.toContain('Sales usage');
     expect(stock(['recipe.view', 'item.view'])).not.toContain('Sales usage');
-    expect(getBreadcrumb('/stock/sales-usage')).toEqual({ title: 'Sales usage', crumbs: ['Stock', 'Sales usage'] });
+    expect(getBreadcrumb('/stock/sales-usage')).toEqual({ title: 'Sales usage', crumbs: ['Store', 'Sales usage'] });
   });
 });

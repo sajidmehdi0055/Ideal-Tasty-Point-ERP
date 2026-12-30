@@ -64,7 +64,7 @@ describe('Devices and logins', () => {
     renderWithAuth(<DevicesPage />, { role: 'MANAGER' });
     expect(screen.getByText("You don't have access to Devices and logins")).toBeInTheDocument();
     expect(server.fetchMock).not.toHaveBeenCalled();
-    expect(getBreadcrumb('/admin/devices')).toEqual({ title: 'Devices and logins', crumbs: ['Administration', 'Devices and logins'] });
+    expect(getBreadcrumb('/admin/devices')).toEqual({ title: 'Devices and logins', crumbs: ['Users', 'Devices and logins'] });
   });
 
   it('loading, error with Try again, and nobody signed in', async () => {

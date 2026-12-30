@@ -47,7 +47,7 @@ export const STATE_CHIP: Record<EntryState, { label: string; tone: BadgeTone }> 
 };
 
 export const NOT_SET_UP_TITLE = 'Hisaab abhi shuru nahi hua';
-export const NOT_SET_UP_OWNER = 'Owner "Saal aur mahine" mein shuru ki tareekh deta hai; khaton ki list aur pehla financial saal usi waqt bante hain.';
+export const NOT_SET_UP_OWNER = 'Owner "Years & months" mein shuru ki tareekh deta hai; khaton ki list aur pehla financial saal usi waqt bante hain.';
 export const REASON_LABELS = { reason: 'Wajah', missing: 'Wajah likhein.' } as const;
 
 /** "1110 · HBL", as every list of accounts in the pictures. */
@@ -103,7 +103,7 @@ const CODES: Record<string, string> = {
   ACCOUNT_NOT_FOUND: 'Yeh khata is branch mein nahi mila.',
   // Set-up, years and months.
   ALREADY_SET_UP: 'Hisaab pehle hi shuru ho chuka hai. Page dobara kholein.',
-  NOT_SET_UP: 'Hisaab abhi shuru nahi hua. Pehle Owner "Saal aur mahine" mein shuru ki tareekh de.',
+  NOT_SET_UP: 'Hisaab abhi shuru nahi hua. Pehle Owner "Years & months" mein shuru ki tareekh de.',
   YEAR_OVERLAP: 'In tareekhon ka financial saal pehle se hai.',
   YEAR_NOT_NEXT: 'Agla saal pichle saal ke aakhri din ke agle din se shuru hota hai.',
   YEAR_CLOSED: 'Is tareekh ka financial saal band hai.',

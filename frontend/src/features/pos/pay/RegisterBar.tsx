@@ -88,7 +88,7 @@ export function RegisterBar({
   const open = shift !== null && shift.status === 'OPEN';
   const noShift = open ? undefined : TOP_BAR_TEXT.noShift;
   const saved = (next: ShiftDetail) => setLoad({ status: 'live', shift: next });
-  const buttonClass = 'min-h-10';
+  const buttonClass = 'pos-3d min-h-8 px-2.5! text-[12.5px]!'; // UI Counter 1: smaller, raised
 
   return (
     <div role="toolbar" aria-label={TOP_BAR_TEXT.register} className="flex flex-wrap items-center gap-2 rounded-card border border-line bg-canvas px-3 py-2 shadow-card" data-testid="register-bar">

@@ -173,8 +173,8 @@ function NewAdjustmentForm() {
   if (reasons.state.status === 'error') return <ErrorState title="Couldn't load the reasons" message={reasons.state.message} onRetry={reasons.retry} />;
 
   return (
-    <form noValidate onSubmit={event => void submit(event)} aria-label="Naya adjustment" className="flex flex-col gap-4">
-      <PageIntro title="Naya adjustment" description="Ek location, kai items. Har line ki apni wajah. Save ke baad badalta ya mitta nahi." />
+    <form noValidate onSubmit={event => void submit(event)} aria-label="New adjustment" className="flex flex-col gap-4">
+      <PageIntro title="New adjustment" description="Ek location, kai items. Har line ki apni wajah. Save ke baad badalta ya mitta nahi." />
       <div className="grid max-w-2xl grid-cols-1 gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <Select
           label="Location"

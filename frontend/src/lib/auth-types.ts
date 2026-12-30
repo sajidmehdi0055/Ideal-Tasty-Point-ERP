@@ -87,4 +87,4 @@ export function canAny(user: Pick<CurrentUser, 'permissions'> | null | undefined
 
 /** Text for a 403 FORBIDDEN, or a page opened without its view permission. */
 export const NO_PERMISSION_MESSAGE =
-  "You don't have permission for this. An Owner can give it to you in Administration → Roles & permissions.";
+  "You don't have permission for this. An Owner can give it to you in Users → Roles & permissions.";

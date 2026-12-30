@@ -144,6 +144,8 @@ function SignedInApp() {
           <Route path="/stock/reports/food-cost/targets" element={<Screens.FoodCostTargetsPage />} />
           <Route path="/stock/reports/low-stock" element={<Screens.LowStockPage />} />
           <Route path="/stock/reports/demand-sheet" element={<Screens.DemandSheetPage />} />
+          <Route path="/stock/reports/daily-variance" element={<Screens.DailyVariancePage />} />
+          <Route path="/stock/reports/daily-variance/item" element={<Screens.ItemVariancePage />} />
           <Route path="/stock/wastage" element={<Screens.WastagePage />} />
           {/* Mahir 4.6 (docs/engineering/mahir-4.6-adjustment-contract.md 1). */}
           <Route path="/stock/adjustments" element={<Screens.StockAdjustmentsPage />} />

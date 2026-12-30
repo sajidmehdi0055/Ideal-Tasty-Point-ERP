@@ -28,3 +28,8 @@ function subscribe(listener: () => void): () => void {
 export function useNavBadge(path: string): number {
   return useSyncExternalStore(subscribe, () => counts.get(path) ?? 0, () => 0);
 }
+
+/** The counts of several entries together: a closed main category of the sidebar (UI-MENU-001). */
+export function useNavBadgeTotal(paths: readonly string[]): number {
+  return useSyncExternalStore(subscribe, () => paths.reduce((total, path) => total + (counts.get(path) ?? 0), 0), () => 0);
+}

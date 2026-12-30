@@ -43,7 +43,7 @@ type Load = { status: 'off' } | { status: 'loading' } | { status: 'error'; messa
 export function DailyListPage() {
   const user = useCurrentUser();
   if (!keepsDailyList(user)) {
-    return <NoAccessState title="You don't have access to Roz ginne wali list" who="an Owner or Manager" message={NO_PERMISSION_MESSAGE} />;
+    return <NoAccessState title="You don't have access to Daily count list" who="an Owner or Manager" message={NO_PERMISSION_MESSAGE} />;
   }
   return <DailyListScreen />;
 }
@@ -166,7 +166,7 @@ function DailyListScreen() {
   return (
     <div className="flex flex-col gap-4">
       <PageIntro
-        title="Roz ginne wali list"
+        title="Daily count list"
         description='Har location ki apni list: "Roz ki" ginti mein yeh items aate hain, taa ke roz saare items na ginne parein. Sirf Owner / Manager badal sakte hain.'
         actions={
           <Link to={CLOSING_PATH} className={getButtonClassName({ variant: 'secondary', size: 'sm' })}>
@@ -204,7 +204,7 @@ function DailyListScreen() {
           chhoot jata hai.
         </p>
       ) : null}
-      <section aria-label="Roz ginne wali list">{body}</section>
+      <section aria-label="Daily count list">{body}</section>
     </div>
   );
 }

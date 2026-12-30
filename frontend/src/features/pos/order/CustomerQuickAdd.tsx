@@ -373,6 +373,7 @@ export function CustomerSearch({
   onPick,
   onClear,
   onAdd,
+  onNew = null,
   error,
 }: {
   text: string;
@@ -384,6 +385,8 @@ export function CustomerSearch({
   onPick: (customer: CounterCustomer) => void;
   onClear: () => void;
   onAdd: (typed: string) => void;
+  /** UI Counter 1: "+" (Naya customer) inside the field while no customer is picked (null: not offered). */
+  onNew?: (() => void) | null;
   error?: string | undefined;
 }) {
   const [open, setOpen] = useState(false);
@@ -447,7 +450,7 @@ export function CustomerSearch({
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOpen(false);
       }}
     >
-      <label className="flex h-[46px] items-center rounded-control border border-line-strong bg-canvas-muted px-2.5 focus-within:border-primary-500">
+      <label className="flex h-10 items-center gap-1 rounded-control border border-line-strong bg-canvas-muted pl-2.5 pr-1 focus-within:border-primary-500">
         <span className="sr-only">Customer naam ya phone</span>
         <input
           aria-label="Customer naam ya phone"
@@ -470,11 +473,21 @@ export function CustomerSearch({
           }}
           autoComplete="off"
           aria-invalid={error ? true : undefined}
-          className="min-w-0 flex-1 truncate border-0 bg-transparent text-[16px] text-ink outline-none"
+          className="min-w-0 flex-1 truncate border-0 bg-transparent text-[15px] text-ink outline-none"
         />
         {picked ? (
           <button type="button" onClick={onClear} aria-label="Customer hatayen" className="flex h-8 w-8 items-center justify-center rounded-control text-ink-secondary hover:bg-canvas-hover">
             <XIcon className="h-4 w-4" />
+          </button>
+        ) : onNew ? (
+          <button
+            type="button"
+            onClick={onNew}
+            aria-label="Naya customer"
+            title="Naya customer"
+            className="pos-3d flex h-8 w-8 shrink-0 items-center justify-center rounded-control bg-action text-[20px] font-bold leading-none text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+          >
+            +
           </button>
         ) : null}
       </label>
@@ -484,7 +497,7 @@ export function CustomerSearch({
         </p>
       ) : null}
       {showList ? (
-        <ul aria-label="Saved customers" className="absolute left-0 right-0 top-[50px] z-20 flex flex-col gap-0.5 rounded-[10px] border border-line-strong bg-canvas p-1 shadow-card">
+        <ul aria-label="Saved customers" className="absolute left-0 top-[44px] z-20 flex min-w-full w-max max-w-[472px] flex-col gap-0.5 rounded-[10px] border border-line-strong bg-canvas p-1 shadow-card">
           {state.status === 'loading' ? (
             <li className="flex items-center gap-2 px-2.5 py-2 text-[13px] text-ink-muted">
               <Spinner size="sm" /> Searching…

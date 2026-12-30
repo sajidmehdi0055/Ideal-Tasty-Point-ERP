@@ -134,15 +134,15 @@ describe('Kitchen demands list (ADR-0019 D-03)', () => {
     expect(rowsForTab([{ ...SUMMARIES[3]!, lines_waiting: 1, lines_ready: 1 }], 'waiting')).toEqual([]);
   });
 
-  it('nav and breadcrumbs: Kitchen demands under Stock for requisition.view, Kitchen included', () => {
+  it('nav and breadcrumbs: Kitchen demands under Store for requisition.view, Kitchen included', () => {
     const stock = (permissions: string[], role?: 'KITCHEN') =>
-      navSectionsFor(permissions, role).find(section => section.label === 'Stock')?.items.map(item => item.label) ?? [];
-    // Mahir 4.7 (contract D-9): Kitchen enters its closing count, so its Stock menu has Closing Inventory.
-    expect(stock(defaultPermissions('KITCHEN'), 'KITCHEN')).toEqual(['Stock Adjustments', 'Stock Transfers', 'Kitchen demands', 'Abhi bhejna hai', 'Closing Inventory', 'Production', 'Wastage']);
+      navSectionsFor(permissions, role).find(section => section.label === 'Store')?.items.map(item => item.label) ?? [];
+    // Mahir 4.7 (contract D-9): Kitchen enters its closing count, so its Store menu has Closing Inventory.
+    expect(stock(defaultPermissions('KITCHEN'), 'KITCHEN')).toEqual(['Stock Transfers', 'Kitchen demands', 'Items to send', 'Stock Adjustments', 'Closing Inventory']);
     expect(stock(defaultPermissions('STORE_KEEPER'))).toContain('Kitchen demands');
     expect(stock(['item.view', 'location.view'])).not.toContain('Kitchen demands');
-    expect(getBreadcrumb('/stock/demands')).toEqual({ title: 'Kitchen demands', crumbs: ['Stock', 'Kitchen demands'] });
-    expect(getBreadcrumb('/stock/demands/req-7').crumbs).toEqual(['Stock', 'Kitchen demands', 'Demand']);
+    expect(getBreadcrumb('/stock/demands')).toEqual({ title: 'Kitchen demands', crumbs: ['Store', 'Kitchen demands'] });
+    expect(getBreadcrumb('/stock/demands/req-7').crumbs).toEqual(['Store', 'Kitchen demands', 'Demand']);
   });
 });
 
