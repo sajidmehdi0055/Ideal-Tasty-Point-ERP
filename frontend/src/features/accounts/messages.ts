@@ -3,7 +3,7 @@ import { ApiError, codeSuffix } from '../../lib/api-client';
 import { amountText } from '../purchasing/supplier-ledger/messages';
 import { describeStockError } from '../stock/format';
 import { formatPlainDate } from '../stock/receiving/helpers';
-import type { Account, AccountGroup, EntryKind, EntryRow, EntryState, MoneyKind } from './types';
+import type { Account, AccountGroup, EntryKind, EntryRow, EntryState, MoneyKind, PendingDay, PendingReason } from './types';
 
 /* Texts of Mahir 10.1 (owner-approved pictures docs/design/mahir-10/*.dc.html; contract 7 and 11 for the codes). */
 
@@ -13,7 +13,22 @@ export const ACCOUNTS_PATHS = {
   trialBalance: '/accounts/trial-balance',
   chart: '/accounts/chart',
   years: '/accounts/years',
+  automatic: '/accounts/automatic',
+  toSort: '/accounts/to-sort',
+  checks: '/accounts/checks',
 } as const;
+
+/** The day report behind an automatic entry (Mahir 10.3). */
+export const dayReportPath = (dayId: string) => `/pos/reports/day?day=${encodeURIComponent(dayId)}`;
+
+/** Why a business day has no entry yet (Mahir 10.3 contract 2.4). */
+export const PENDING_LABELS: Record<PendingReason, string> = {
+  DAY_OPEN: 'Din band hoga to khud likha jayega',
+  WAITING: 'Chand minute mein khud likha jayega',
+  MONTH_LOCKED: 'Is ka mahina band hai: Owner mahina dobara khole to likha jayega',
+  NO_YEAR: 'Is tareekh ka financial saal nahi bana',
+  YEAR_CLOSED: 'Is tareekh ka financial saal band hai',
+};
 
 /** The six fixed groups, in the order and words of picture Main. */
 export const GROUP_HEADINGS: Record<AccountGroup, string> = {
@@ -146,6 +161,18 @@ const CODES: Record<string, string> = {
   OPENING_EMPTY: 'Har raqam 0 hai, save karne ko kuch nahi.',
   OPENING_TOO_MANY_LINES: 'Purane baqaye mein bohat zyada naam hain, ek entry mein nahi aate.',
   OPENING_CUT_OFF_INVALID: 'Yeh raqam ab purani ho chuki hai. Raqam dobara layi gayi hai, dekh kar phir save karein.',
+  // Entries from the counter (Mahir 10.3).
+  MONTH_HAS_UNPOSTED: 'Is mahine ka koi business day abhi khula hai ya us ki entry nahi likhi gayi. Us ke baad mahina band ho sakta hai.',
+  LINE_IS_SORTED: 'Is entry ki koi line "To sort" mein sort ho chuki hai. Pehle us sort ki ulti entry karein.',
+  ALREADY_SORTED: 'Is line mein itni raqam baqi nahi: koi aur ise sort kar chuka hai, ya sort Owner ki OK ke intezar mein hai.',
+  SORT_BEFORE_LINE: 'Sort ki tareekh chuni hui line se pehle ki nahi ho sakti.',
+  LINE_NOT_FOUND: 'Yeh line ab "To sort" ki list mein nahi. List dobara dekhein.',
+  LINK_ACCOUNT_NOT_ALLOWED: 'Yeh khata yahan nahi lag sakta: kharche ke liye kharche ka chalu khata, payment ke tareeqe ke liye chalu bank ya wallet chunein.',
+  METHOD_NOT_LINKABLE: 'Cash, card aur udhaar ka khata pakka hai, badalta nahi.',
+  EXPENSE_HEAD_NOT_FOUND: 'Yeh counter ka kharcha nahi mila. Page dobara kholein.',
+  PAYMENT_METHOD_NOT_FOUND: 'Yeh payment ka tareeqa nahi mila. Page dobara kholein.',
+  NO_OPENING: 'Purane baqaye abhi save nahi hue, is liye khud banne wali entries shuru nahi huin.',
+  POSTING_OFF_HERE: 'Khud banne wali entries sirf restaurant ke asal server par likhi jati hain, is copy par nahi.',
   IDEMPOTENCY_CONFLICT: 'Yeh form pehle hi doosri raqam ya tafseel ke saath save ho chuka hai. List dekh kar dobara likhein.',
   // Ledger, trial balance and the CSV files.
   REPORT_TOO_LARGE: '5000 se zyada lines aa rahi hain. Tareekh ya filter kam karein.',
@@ -176,6 +203,12 @@ function extraText({ code, details = {} }: ApiError): string {
   if (code === 'OPENING_DAY_NOT_CLOSED' && typeof details.open_day_date === 'string') return ` Khula din: ${formatPlainDate(details.open_day_date)}.`;
   if (code === 'OPENING_MONEY_MISSING' && names(details.accounts)) return ` Baqi: ${names(details.accounts)}.`;
   if (code === 'OPENING_ACCOUNT_NOT_TYPED' && names(details.account)) return ` Khata: ${names(details.account)}.`;
+  if (code === 'MONTH_HAS_UNPOSTED' && Array.isArray(details.unposted_days)) {
+    const days = (details.unposted_days as Partial<PendingDay>[]).flatMap(day => (day.business_date ? [`${formatPlainDate(day.business_date)} (${day.reason === 'DAY_OPEN' ? 'khula hai' : 'likha nahi gaya'})`] : []));
+    if (days.length > 0) return ` Baqi din: ${days.join(', ')}.`;
+  }
+  if (code === 'ALREADY_SORTED' && typeof details.left_amount === 'string') return ` Ab baqi: Rs ${balanceText(details.left_amount)}.`;
+  if (code === 'SORT_BEFORE_LINE' && typeof details.line_date === 'string') return ` Line ki tareekh: ${formatPlainDate(details.line_date)}.`;
   if (code === 'OPENING_TOO_MANY_LINES' && typeof details.max_lines === 'number') return ` ${String(details.lines)} lines hain, zyada se zyada ${details.max_lines}.`;
   return '';
 }
@@ -184,6 +217,14 @@ function extraText({ code, details = {} }: ApiError): string {
 export function describeReversalError(error: unknown): string {
   if (error instanceof ApiError && error.code === 'MONTH_LOCKED') {
     return `Jab tak purane baqaye save nahi hue, ulti entry usi entry ki tareekh mein lagti hai, aur us ka mahina band hai. Pehle Owner "Years & months" mein woh mahina dobara khole. ${codeSuffix(error)}`;
+  }
+  return describeAccountsError(error);
+}
+
+/** Sorting: the entry that is not posted is the one the chosen line belongs to. */
+export function describeSortError(error: unknown): string {
+  if (error instanceof ApiError && error.code === 'ENTRY_NOT_POSTED') {
+    return `Chuni hui line ki asal entry ki ulti entry Owner ki OK ke intezar mein hai, is liye abhi sort nahi ho sakti. ${codeSuffix(error)}`;
   }
   return describeAccountsError(error);
 }

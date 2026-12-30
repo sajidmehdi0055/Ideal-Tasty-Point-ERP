@@ -25,10 +25,11 @@ type Asking = { kind: 'lock' | 'reopen'; month: Month } | { kind: 'next'; start:
 
 const stateBadge = (open: boolean) => <Badge tone={open ? 'success' : 'info'}>{open ? 'Khula' : 'Band'}</Badge>;
 
-/** Why an open month has no "Mahina band karein" (contract 4: the month is over and has no waiting entry). */
+/** Why an open month has no "Mahina band karein" (contract 4: the month is over and has no waiting entry; 10.3: every business day has its entry). */
 function lockNote(month: Month): string {
   if (!month.over) return 'Mahina abhi khatam nahi hua';
   if (month.waiting_entries > 0) return `${month.waiting_entries} entry Owner ki OK ke intezar mein`;
+  if (month.unposted_days) return `${month.unposted_days} din abhi khula hai ya likha nahi gaya`;
   return '–';
 }
 

@@ -233,6 +233,9 @@ export const Screens = {
   AccountsTrialBalancePage: screen('accounts', 'TrialBalancePage'),
   AccountsChartPage: screen('accounts', 'ChartPage'),
   AccountsYearsPage: screen('accounts', 'YearsPage'),
+  AccountsAutomaticEntriesPage: screen('accounts', 'AutomaticEntriesPage'),
+  AccountsToSortPage: screen('accounts', 'ToSortPage'),
+  AccountsChecksPage: screen('accounts', 'ChecksPage'),
 };
 
 /** Sidebar path → the chunk to preload (the first path segment decides). */

@@ -5,6 +5,7 @@ import type {
   Account,
   AccountInput,
   AccountPatch,
+  Checks,
   DecisionInput,
   EntryDetail,
   EntryFile,
@@ -13,9 +14,15 @@ import type {
   EntryRow,
   Ledger,
   LedgerFilters,
+  Links,
+  LinkSource,
   OpeningBalances,
   OpeningInput,
   OpeningPreview,
+  PostingRun,
+  SortInput,
+  ToSortFilters,
+  ToSortPage,
   TrialBalance,
   TrialBalanceFilters,
   Year,
@@ -131,4 +138,39 @@ export function getTrialBalance(filters: TrialBalanceFilters): Promise<TrialBala
 
 export function downloadTrialBalanceCsv(filters: TrialBalanceFilters): Download {
   return downloadCsv(`${path('trial-balance')}/export.csv${queryString({ ...filters })}`, 'trial-balance.csv');
+}
+
+/* Mahir 10.3, entries from the counter (docs/engineering/mahir-10.3-counter-entries-contract.md 8, 14). */
+
+/** Every expense head and every online or bank method with its account (`accounts.ledger.view` or `accounts.chart.manage`). */
+export function getLinks(): Promise<Links> {
+  return apiClient.get<Links>(path('links'));
+}
+
+/** `null` takes the link off. Answers every link (`accounts.chart.manage`). */
+export function setLink(source: LinkSource, id: string, accountId: string | null): Promise<Links> {
+  return apiClient.put<Links>(path('links', source === 'HEAD' ? 'heads' : 'methods', id), { account_id: accountId });
+}
+
+/** What the software could not place (`accounts.ledger.view`, or `accounts.entry.record`: PKQ-260). */
+export function getToSort(filters: ToSortFilters, page: { limit?: number; cursor?: string | null } = {}): Promise<ToSortPage> {
+  return apiClient.get<ToSortPage>(`${path('to-sort')}${queryString({ ...filters, limit: page.limit, cursor: page.cursor })}`);
+}
+
+export function downloadToSortCsv(filters: ToSortFilters): Download {
+  return downloadCsv(`${path('to-sort')}/export.csv${queryString({ ...filters })}`, 'to-sort.csv');
+}
+
+export function createSortEntry(input: SortInput, key: string): Promise<EntryDetail> {
+  return post<EntryDetail>(path('to-sort', 'entries'), input, key);
+}
+
+/** `month`: YYYY-MM (`accounts.ledger.view`). */
+export function getChecks(month: string): Promise<Checks> {
+  return apiClient.get<Checks>(`${path('checks')}${queryString({ month })}`);
+}
+
+/** "Abhi chalayein": what the worker does each minute (`accounts.chart.manage`). */
+export function runPosting(key: string): Promise<PostingRun> {
+  return post<PostingRun>(path('posting', 'run'), {}, key);
 }

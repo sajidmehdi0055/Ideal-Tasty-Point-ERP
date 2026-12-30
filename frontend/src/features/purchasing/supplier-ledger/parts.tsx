@@ -99,13 +99,16 @@ export interface PrintTable {
 
 const printCell = (right: boolean | undefined) => ({ textAlign: right ? ('right' as const) : ('left' as const), padding: '3px 5px', borderBottom: '1px solid #999' });
 
+const noCsv = () => Promise.reject(new Error('No CSV for this page'));
+
 /** The two buttons every ledger page has: CSV of the filters, and the browser print (Save as PDF, PKQ-130) of what is on screen. */
 export function ExportButtons({
-  download,
+  download = noCsv,
   print,
   describe,
 }: {
-  download: () => Promise<{ blob: Blob; filename: string }>;
+  /** Left out: the server makes no CSV of this page (Mahir 10.3 Checks), so there is only the print. */
+  download?: () => Promise<{ blob: Blob; filename: string }>;
   /** Null while nothing is loaded. */
   print: { title: string; lines: string[]; tables: PrintTable[] } | null;
   /** Another module's error texts for a failed CSV (Mahir 10.1); default: the supplier ledger's. */
@@ -116,9 +119,11 @@ export function ExportButtons({
   const done = useCallback(() => setPrintedAt(null), []);
   return (
     <>
-      <Button variant="secondary" onClick={() => void csv.run()} loading={csv.downloading}>
-        <DownloadIcon className="h-4 w-4" /> CSV (Excel)
-      </Button>
+      {download === noCsv ? null : (
+        <Button variant="secondary" onClick={() => void csv.run()} loading={csv.downloading}>
+          <DownloadIcon className="h-4 w-4" /> CSV (Excel)
+        </Button>
+      )}
       <Button variant="secondary" onClick={() => setPrintedAt(new Date().toISOString())} disabled={!print || printedAt !== null}>
         <PrinterIcon className="h-4 w-4" /> Print / PDF
       </Button>

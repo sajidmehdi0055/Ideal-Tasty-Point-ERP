@@ -145,6 +145,10 @@ export function getBreadcrumb(pathname: string): Breadcrumb {
   if (pathname === '/accounts/ledger') return { title: 'Ledger', crumbs: ['Accounting', 'Ledger'] };
   if (pathname === '/accounts/trial-balance') return { title: 'Trial balance', crumbs: ['Accounting', 'Trial balance'] };
   if (pathname === '/accounts/chart') return { title: 'Chart of accounts', crumbs: ['Accounting', 'Chart of accounts'] };
+  // Mahir 10.3.
+  if (pathname === '/accounts/to-sort') return { title: 'To sort', crumbs: ['Accounting', 'To sort'] };
+  if (pathname === '/accounts/checks') return { title: 'Checks', crumbs: ['Accounting', 'Checks'] };
+  if (pathname === '/accounts/automatic') return { title: 'Automatic entries', crumbs: ['Accounting', 'Automatic entries'] };
   if (pathname === '/accounts/years') return { title: 'Years & months', crumbs: ['Accounting', 'Years & months'] };
   const pos = posBreadcrumb(pathname);
   if (pos) return pos;

@@ -1,4 +1,4 @@
-import type { Account, AccountGroup, EntryDetail, EntryRow, Ledger, Month, OpeningBalances, OpeningEntry, OpeningPreview, OpeningTypedAccount, TrialBalance, TrialBalanceFigures, Year, YearsAnswer } from '../types';
+import type { Account, AccountGroup, AccountLink, CheckedDay, Checks, EntryDetail, EntryRow, Ledger, Links, Month, OpeningBalances, OpeningEntry, OpeningPreview, OpeningTypedAccount, ToSortLine, ToSortPage, TrialBalance, TrialBalanceFigures, Year, YearsAnswer } from '../types';
 
 /* Test data in the shapes of backend/src/accounts/domain/ledger.ts (figures of the pictures docs/design/mahir-10). */
 
@@ -224,4 +224,76 @@ export const CORRECTION: OpeningPreview = {
     const row = OPENING_ENTRY.rows.find(({ account: { id } }) => id === from.id);
     return { ...from, saved: row ? { debit: row.debit, credit: row.credit } : null };
   }),
+};
+
+/* Mahir 10.3: the pictures AutoEntries, Links, Sort and Checks in the shapes of backend/src/accounts/domain/counter.ts. */
+export const GAS = account('6040', 'Gas', 'EXPENSE');
+export const ADVANCE = account('1230', 'Staff ka advance', 'ASSET');
+export const DIFFERENCE = account('6110', 'Galle mein cash ka farq', 'EXPENSE', { system_key: 'CASH_DIFFERENCE', hand_allowed: false });
+export const CASH_TO_SORT = account('1910', 'Cash, sort karna baqi', 'ASSET', { system_key: 'CASH_TO_SORT' });
+export const OLD_BANK = account('1115', 'Bank Bay', 'ASSET', { money_kind: 'BANK', active: false });
+export const COUNTER_ACCOUNTS: Account[] = [COUNTER, OFFICE, TEST_BANK, OLD_BANK, TEST_WALLET, ADVANCE, CASH_TO_SORT, DRAWINGS, GAS, OLD_EXPENSE, DIFFERENCE];
+
+const link = (id: string, name: string, to: Account | null, fits: boolean | null = to ? true : null, active = true): AccountLink => ({ id, name, active, account: to, fits });
+export const LINKS: Links = {
+  heads: [link('h-gas', 'Gas', GAS), link('h-chai', 'Chai pani', null), link('h-old', 'Purana kharcha', ADVANCE, true, false)],
+  methods: [{ ...link('p-a', 'Wallet A', TEST_WALLET), kind: 'ONLINE' }, { ...link('p-b', 'Bank transfer', OLD_BANK, false), kind: 'BANK' }],
+};
+
+export function sortLine(patch: Partial<ToSortLine> = {}): ToSortLine {
+  return {
+    line_id: 'l-gas', account: 'CASH', entry_id: 'e-ae2', entry_number: 'AE-000002', kind: 'AUTO', rule: 'C10', date: '2027-01-02', days_old: 5, remark: 'Gas cylinder', narration: 'Counter, 2 Jan',
+    debit: '4500.00', credit: '0.00', sorted_amount: '0.00', waiting_amount: '0.00', left_amount: '4500.00', reversal_waiting: false, ...patch,
+  };
+}
+export const SORT_LINES: ToSortLine[] = [
+  sortLine(),
+  sortLine({ line_id: 'l-supplier', date: '2027-01-03', remark: 'Supplier ko diya', debit: '12000.00', waiting_amount: '12000.00', left_amount: '0.00' }),
+  sortLine({ line_id: 'l-advance', date: '2027-01-04', remark: 'Staff ko advance', debit: '5000.00', sorted_amount: '2000.00', left_amount: '3000.00' }),
+  sortLine({ line_id: 'l-in', date: '2027-01-05', remark: 'Khula cash, office se', debit: '0.00', credit: '10000.00', left_amount: '10000.00' }),
+  sortLine({ line_id: 'l-float', date: '2027-01-06', rule: 'C14', remark: 'Counter 1', debit: '500.00', left_amount: '500.00' }),
+];
+export const TO_SORT: ToSortPage = {
+  totals: [
+    { account: 'CASH', lines: 5, debit: '22000.00', credit: '10000.00', sorted: '2000.00', waiting: '12000.00', left_debit: '8000.00', left_credit: '10000.00' },
+    { account: 'BANK', lines: 1, debit: '900.00', credit: '0.00', sorted: '0.00', waiting: '0.00', left_debit: '900.00', left_credit: '0.00' },
+  ],
+  lines: SORT_LINES,
+  next_cursor: null,
+};
+export const TO_SORT_BANK: ToSortPage = {
+  ...TO_SORT,
+  lines: [sortLine({ line_id: 'l-bank', account: 'BANK', rule: 'C1', remark: 'Wallet B', debit: '900.00', left_amount: '900.00' })],
+};
+
+const compare = (ledger: string, source: string, difference = '0.00') => ({ ledger, source, difference });
+const party = (ledger = '0.00') => ({ ...compare(ledger, ledger), equal: true, differing: [] });
+export function checkedDay(date: string, patch: Partial<CheckedDay> = {}): CheckedDay {
+  return {
+    day_id: `d-${date.slice(8)}`, business_date: date, closed_at: `${date}T20:10:00.000Z`, state: 'POSTED', entry: { id: `e-${date}`, number: `AE-0000${date.slice(8)}` },
+    sales: { ...compare('90000.00', '90000.00'), cancelled_later: '0.00' },
+    methods: (['CASH', 'CARD', 'BANK', 'CREDIT'] as const).map(kind => ({ kind, ...compare('100.00', '100.00') })),
+    counter_cash: { ...compare('40500.00', '40500.00'), counters: [{ id: 'k-1', name: 'Counter 1', counted: '25000.00' }, { id: 'k-2', name: 'Counter 2', counted: '15500.00' }] },
+    rider_cash: party('700.00'), rider_debt: party(), customers: party('5000.00'), ...patch,
+  };
+}
+const notCompared = { entry: null, sales: null, methods: null, counter_cash: null, rider_cash: null, rider_debt: null, customers: null };
+export const EQUAL_CHECKS: Checks = {
+  month: '2027-01', start_date: '2027-01-01', checked_at: '2027-01-08T05:00:00.000Z', differences: 0, all_equal: true, days: [checkedDay('2027-01-05')], pending: [],
+  to_sort: [{ account: 'CASH', ...compare('1.00', '1.00') }, { account: 'BANK', ...compare('0.00', '0.00') }], both_sides: compare('10.00', '10.00'),
+};
+export const CHECKS: Checks = {
+  ...EQUAL_CHECKS,
+  differences: 1,
+  all_equal: false,
+  days: [
+    checkedDay('2027-01-04', { sales: { ...compare('90000.00', '90000.00'), cancelled_later: '1250.00' } }),
+    checkedDay('2027-01-06', { counter_cash: { ...compare('41000.00', '40500.00', '500.00'), counters: checkedDay('2027-01-06').counter_cash!.counters } }),
+    checkedDay('2027-01-07', { ...notCompared, state: 'WAITING', closed_at: '2027-01-07T20:10:00.000Z' }),
+    checkedDay('2027-01-08', { ...notCompared, state: 'DAY_OPEN', closed_at: null }),
+  ],
+  pending: [
+    { day_id: 'd-07', business_date: '2027-01-07', closed_at: '2027-01-07T20:10:00.000Z', reason: 'WAITING' },
+    { day_id: 'd-08', business_date: '2027-01-08', closed_at: null, reason: 'DAY_OPEN' },
+  ],
 };

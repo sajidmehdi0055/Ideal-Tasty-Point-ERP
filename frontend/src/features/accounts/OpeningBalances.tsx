@@ -227,6 +227,12 @@ export function OpeningBalances({ version, onSaved }: OpeningBalancesProps) {
               <div className="flex flex-col gap-1">
                 <b>Save karne se pehle:</b>
                 <ul className="flex list-disc flex-col gap-1 pl-4">
+                  <li>
+                    <Link to={`${ACCOUNTS_PATHS.automatic}?tab=links`} className="font-semibold underline underline-offset-2">
+                      Automatic entries ke Links
+                    </Link>{' '}
+                    mein counter ke kharchon aur payment ke tareeqon ke khate chunein: save hote hi shuru se ab tak ke din khud likhe jate hain, aur likhe hue din baad mein nahi badalte.
+                  </li>
                   <li>Aakhri shaam ko stock ki har jagah ki ginti karein.</li>
                   <li>Aakhri business day band karein.</li>
                   <li>Suppliers aur customers ke purane baqaye pehle un ki apni list mein likhein.</li>

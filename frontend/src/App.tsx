@@ -84,6 +84,9 @@ function SignedInApp() {
           <Route path="/accounts/trial-balance" element={<Screens.AccountsTrialBalancePage />} />
           <Route path="/accounts/chart" element={<Screens.AccountsChartPage />} />
           <Route path="/accounts/years" element={<Screens.AccountsYearsPage />} />
+          <Route path="/accounts/automatic" element={<Screens.AccountsAutomaticEntriesPage />} />
+          <Route path="/accounts/to-sort" element={<Screens.AccountsToSortPage />} />
+          <Route path="/accounts/checks" element={<Screens.AccountsChecksPage />} />
           <Route path="/price-list" element={<Screens.PriceListPage />} />
           <Route path="/purchases" element={<Screens.PurchasesPage />} />
           <Route path="/purchase-orders" element={<Screens.PurchaseOrdersPage />} />
