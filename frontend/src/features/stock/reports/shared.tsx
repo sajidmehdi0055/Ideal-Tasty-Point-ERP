@@ -82,7 +82,7 @@ export function ReportTabs() {
           to={tab.to}
           end={tab.to !== FOOD_COST_PATH}
           className={({ isActive }) =>
-            `-mb-px border-b-[3px] px-3.5 py-2.5 text-[13.5px] font-bold ${isActive || tab.also?.includes(pathname) ? 'border-action text-info-700' : 'border-transparent text-ink-secondary hover:text-ink'}`
+            `tab-3d -mb-px border-b-[3px] px-3.5 py-2.5 text-[13.5px] font-bold ${isActive || tab.also?.includes(pathname) ? 'border-action text-info-700' : 'border-transparent text-ink-secondary hover:text-ink'}`
           }
         >
           {tab.label}

@@ -61,7 +61,7 @@ export function PosSetupHome() {
 }
 
 const tabClass = ({ isActive }: { isActive: boolean }) =>
-  `-mb-px flex items-center whitespace-nowrap border-b-2 pb-2.5 pt-3 text-[13.5px] leading-[normal] transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus ${
+  `tab-3d -mb-px flex items-center whitespace-nowrap border-b-2 pb-2.5 pt-3 text-[13.5px] leading-[normal] transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus ${
     isActive ? 'border-action font-bold text-ink' : 'border-transparent font-medium text-ink-muted hover:text-ink'
   }`;
 
