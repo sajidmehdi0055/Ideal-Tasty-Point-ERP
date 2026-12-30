@@ -356,6 +356,7 @@ The design is approved for building; the owner wants to improve the look further
 | PKQ-271 | Printers. Owner: "ham nay lan printers use krnay han" | 2026-12-30 | CONFIRMED: LAN printers. How the slips reach them (a new way of printing) is OPEN: design and his separate OK in slice 11.4. Until then printing stays as today |
 | PKQ-272 | Design of 11.2 (All settings; This computer, without the paper width, which goes to each printer in 11.4) | 2026-12-30 | CONFIRMED ("ok"). Built as `mahir-11.2-settings-home-contract.md` |
 | PKQ-274 | 11.1: is the design of Activity and Order trail OK (https://claude.ai/artifact/NN3mPJA7C1TXPRjSKFiKxH, copy in `docs/design/mahir-11.1/`), and who may see them? (Recommended: the Owner only, a new permission he can give to others later in Roles.) Owner: "ok" | 2026-12-30 | CONFIRMED as recommended |
+| PKQ-275 | Mahir slice 11.3, question 1 (asked 2026-12-31 in the chat "11"): with which tax authority is the restaurant registered? (a) not registered now, or not known: build the whole tax and invoice setting, switched off, he types the rates himself, the live link to the authority is a later slice of its own; (b) SRB (Sindh); (c) FBR, PRA or another. Recommended: (a) if not certain | 2026-12-31 | His words: "a". CONFIRMED: (a). He was told to ask his tax consultant before switching a rate on |
 
 **Owner answers 2026-12-29 / 30, CRM** (chat "CRM"; asked one at a time in Roman Urdu; plan in the Project file claude/CRM-PLAN.md; first contract [crm-1-customer-page-contract.md](crm-1-customer-page-contract.md)):
 
