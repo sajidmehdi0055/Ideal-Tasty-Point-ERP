@@ -328,6 +328,19 @@ DASH-1 follow-up to PKQ-283 (no own number, block 280-284 is used): should waiti
 
 The design is approved for building; the owner wants to improve the look further later (same reply). DEFAULT (Master): build the approved design now; later UI changes are their own step.
 
+**Owner answers 2026-12-25 to 30, two servers** (chat "Sync"; plan `claude/TWO-SERVER-SYNC-PLAN.md`, [ADR-0028](../decisions/ADR-0028-two-servers-one-writer.md); block 320-329):
+
+| ID | Question and answer | Date | Effect |
+|---|---|---|---|
+| PKQ-320 | What is copied to the VPS? Only the ERP; HRMS later | 2026-12-25 | CONFIRMED |
+| PKQ-321 | Where is data written? Only on the restaurant server. The VPS is a live copy and the door from outside; without the restaurant's internet, a person outside can only look | 2026-12-26 | CONFIRMED ("ye plan theek hai") |
+| PKQ-322 | The friend's VPS: dummy data only. For real data the owner buys his own VPS when testing is complete | 2026-12-26 | CONFIRMED |
+| PKQ-323 | Build the live copy (stage 3) as described: a bar with the time of the last update, reading only, an alarm when the restaurant server is missing | 2026-12-26 | CONFIRMED ("kr do"). Who signs in on the copy: DEFAULT Owner only, still to be confirmed |
+| PKQ-324 | Test server only: after one Owner sign-in in a browser, buttons open every user without a password | 2026-12-28 | CONFIRMED. `itp-erp test-login`; the ERP does not start with it on a database that is not `_demo` / `_test` |
+| PKQ-325 | May the Store Keeper create stock items? Yes, `item.create` from the start; creating only, not `item.edit`. Extends INV-11 | 2026-12-30 | CONFIRMED. Migration 202612310735. A role the Owner changed himself keeps his other ticks |
+| PKQ-326 | Guessed market prices on the stock items, so that stock value, food cost and variance show amounts: on the test copy only, through the software, after a backup | 2026-12-30 | CONFIRMED. `backend/demo-data/prices.csv`, `itp-erp demo-prices`. Not real prices; never for `erp_local` |
+| PKQ-327 | The heartbeat migration gets number 202612310730 (0710 is chat 8's) | 2026-12-30 | CONFIRMED. The test server had run it under 0710; `itp-erp deploy` renames it there |
+
 **Owner answers 2026-12-29 / 30, UI Counter** (chat "UI Counter"; design https://claude.ai/artifact/4BEukU63g8r364fkWX4Z8V, changed one request at a time; block 330-339):
 
 | ID | Question and picked option | Date | Effect |

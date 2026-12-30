@@ -35,7 +35,7 @@ Endpoints, bodies and error codes: [docs/engineering/identity-1a-contract.md](..
 - An Owner cannot reset their own password (`409 CANNOT_RESET_SELF`); they use change-password, which checks the current one.
 - Login usernames that do not match the username format answer 401 and are not stored in the log (`username_attempted` null, `details.username_format_invalid: true`), so a password typed into the username field is not kept.
 - Security log: `identity_audit` is append-only (triggers reject UPDATE/DELETE/TRUNCATE; the API role can only INSERT, and not `occurred_at`, which the database stamps). Each row records the actor with their role and branch at that moment (`actor_role`, `actor_branch_id`; null when there is no actor, e.g. CLI, failed login, refresh reuse). Users and sessions can never be deleted.
-- Audited IP: the API does not configure Fastify `trustProxy`, so behind a reverse proxy the logged IP is the proxy's address until `trustProxy` is set for that deployment.
+- Audited IP: set `TRUST_PROXY=loopback` when a web server on the same machine passes the requests on (the VPS, deploy/vps); the logged IP is then the client's, taken from `X-Forwarded-For`, and only when the request comes from this machine. Without it the logged IP is the proxy's address.
 
 Settings (in `backend/.env`; defaults are ADR-0014 defaults the owner may revise):
 

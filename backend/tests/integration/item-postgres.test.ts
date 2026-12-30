@@ -152,6 +152,8 @@ describe('S-01 real PostgreSQL migration and persistence', () => {
       '202612310700_pos_discount_counts_before_payment',
       '202612310710_menu_item_preparation_time',
       '202612310720_accounts_opening_balances',
+      '202612310730_platform_sync_heartbeat',
+      '202612310735_identity_store_keeper_item_create',
       '202612310750_accounts_counter_entries',
     ]);
     // Re-running the same authoritative command against an up-to-date schema

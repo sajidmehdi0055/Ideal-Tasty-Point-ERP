@@ -310,12 +310,12 @@ function Write-ItpProtectedFile {
 }
 
 # The TEST COPY quick login (password-free sign-in buttons, TEST_QUICK_LOGIN) belongs only to
-# deploy\laptop-test. True when an env file has a TEST_QUICK_LOGIN line, whatever its value; the
+# deploy\laptop-test. True when an env file has a TEST_QUICK_LOGIN line (or TEST_OWNER_LOGIN, the test server's), whatever its value; the
 # restaurant server refuses to install or run with it (the API itself also refuses it off the test copy).
 function Test-ItpQuickLoginLine([string]$EnvFile) {
     if (-not (Test-Path -LiteralPath $EnvFile -PathType Leaf)) { return $false }
     foreach ($line in [System.IO.File]::ReadAllLines($EnvFile)) {
-        if ($line -match '^\s*(export\s+)?TEST_QUICK_LOGIN\s*=') { return $true }
+        if ($line -match '^\s*(export\s+)?TEST_(QUICK|OWNER)_LOGIN\s*=') { return $true }
     }
     return $false
 }

@@ -38,7 +38,7 @@ export const testConfig: IdentityConfig = {
 };
 
 /** Builds the full app with a fake identity repository, a controllable clock and an Inventory supplier list. */
-export function identityApp(config: IdentityConfig = testConfig, authProvider?: AuthContextProvider, options: { quickTestLogin?: boolean } = {}) {
+export function identityApp(config: IdentityConfig = testConfig, authProvider?: AuthContextProvider, options: { quickTestLogin?: boolean | 'owner'; trustLoopbackProxy?: boolean } = {}) {
   const repository = new InMemoryIdentityRepository();
   const clock = { now: new Date('2026-12-09T08:00:00.000Z') };
   const supplierRepository: SupplierRepository = {
@@ -56,6 +56,7 @@ export function identityApp(config: IdentityConfig = testConfig, authProvider?: 
     } satisfies RepeatOrderRepository,
   };
   const app = buildApp({
+    ...(options.trustLoopbackProxy ? { trustLoopbackProxy: true } : {}),
     repository: { create: vi.fn(), update: vi.fn(), list: vi.fn(), get: vi.fn() } satisfies ItemRepository,
     uomRepository: { create: vi.fn(), update: vi.fn(), list: vi.fn(), findActiveByName: vi.fn() } satisfies UomRepository,
     ...repositories,
@@ -95,7 +96,7 @@ export function identityApp(config: IdentityConfig = testConfig, authProvider?: 
     stockAdjustmentRepository: { listReasons: vi.fn(), createReason: vi.fn(), updateReason: vi.fn(), create: vi.fn(), decide: vi.fn(), list: vi.fn(),
       get: vi.fn(), listLines: vi.fn(), summary: vi.fn() } satisfies StockAdjustmentRepository,
     inventorySettingsRepository: { get: vi.fn(), update: vi.fn() } satisfies InventorySettingsRepository,
-    identity: { repository, config, clock: () => new Date(clock.now.getTime()), ...(options.quickTestLogin ? { quickTestLogin: true } : {}) },
+    identity: { repository, config, clock: () => new Date(clock.now.getTime()), ...(options.quickTestLogin ? { quickTestLogin: options.quickTestLogin } : {}) },
     ...(authProvider ? { authProvider } : {}),
   });
   return { app, repository, clock, supplierRepository, repositories };

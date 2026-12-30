@@ -803,3 +803,6 @@ GRANT INSERT (id, branch_id, expense_head_id, payment_method_id, method_kind, ac
 GRANT INSERT (settles_line_id) ON acc_entry_line TO :"runtime_role";
 GRANT EXECUTE ON FUNCTION acc_link_fits(uuid, boolean), acc_books_start(text), acc_pending_days(text), pos_accounts_days_read(text, date),
   acc_post_counter_day(text, uuid) TO :"runtime_role";
+
+-- Two servers, stage 3 (migration 202612310730_platform_sync_heartbeat, ADR-0028): one row, overwritten. No DELETE or TRUNCATE.
+GRANT SELECT, INSERT, UPDATE ON sync_heartbeat TO :"runtime_role";

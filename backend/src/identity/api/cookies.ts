@@ -1,4 +1,6 @@
 export const REFRESH_COOKIE = 'itp_refresh';
+/** TEST SERVER ONLY (identity/test-unlock.ts). */
+export const TEST_UNLOCK_COOKIE = 'itp_test_unlock';
 const COOKIE_ATTRIBUTES = 'HttpOnly; SameSite=Strict; Path=/api/auth';
 
 /** Minimal RFC 6265 `Cookie` header parser. The first occurrence of a name wins. */
@@ -28,4 +30,8 @@ export function refreshCookie(token: string, maxAgeSeconds: number, secure: bool
 
 export function clearRefreshCookie(secure: boolean): string {
   return `${REFRESH_COOKIE}=; ${COOKIE_ATTRIBUTES}; Max-Age=0${secure ? '; Secure' : ''}`;
+}
+
+export function testUnlockCookie(token: string, maxAgeSeconds: number, secure: boolean): string {
+  return `${TEST_UNLOCK_COOKIE}=${token}; ${COOKIE_ATTRIBUTES}; Max-Age=${maxAgeSeconds}${secure ? '; Secure' : ''}`;
 }
