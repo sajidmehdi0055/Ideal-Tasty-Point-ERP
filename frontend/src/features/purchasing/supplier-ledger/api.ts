@@ -28,7 +28,7 @@ type Download = Promise<{ blob: Blob; filename: string }>;
 const path = (base: string, ...parts: string[]) => [base, ...parts.map(encodeURIComponent)].join('/');
 const post = <T>(url: string, body: unknown, key: string) => apiClient.post<T>(url, body, { headers: { 'Idempotency-Key': key } });
 
-/** Active suppliers (no contact), active banks and the server's today (`supplier.payment.record`). */
+/** Active suppliers (no contact), active banks and wallets and the server's today (`supplier.payment.record`). */
 export function getPaymentOptions(): Promise<PaymentOptions> {
   return apiClient.get<PaymentOptions>(`${PAYMENTS}/options`);
 }

@@ -9,9 +9,10 @@ import { useItemLookup } from '../../stock/item-lookup';
 import { formatPlainDate } from '../../stock/receiving/helpers';
 import { usePackLookup } from '../../stock/receiving/pack-lookup';
 import { ReceiptDetailDialog } from '../../stock/receiving/ReceiptDetailDialog';
+import { openAmount, openText } from '../payment-parts/part-texts';
 import { downloadStatementCsv, getOpening, getStatement } from './api';
 import { useAnswer, useRefetchOnFocus } from './hooks';
-import { amountText, balanceWords, lineLabel, methodText, OPENING_AFTER_FIRST, shortDay, splitPending, STATE_CHIP } from './messages';
+import { amountText, balanceWords, lineDetails, lineLabel, OPENING_AFTER_FIRST, shortDay, splitPending, STATE_CHIP } from './messages';
 import { OpeningBalanceDialog } from './OpeningBalanceDialog';
 import { ErrorBox, ExportButtons, StateChip } from './parts';
 import { SupplierPaymentDialog } from './SupplierPaymentDialog';
@@ -46,7 +47,7 @@ const lineTexts = (line: StatementLine) => [
   shortDay(line.date),
   lineLabel(line),
   line.number ?? '–',
-  line.details ?? '',
+  lineDetails(line),
   line.up === null ? '' : amountText(line.up),
   line.down === null ? '' : amountText(line.down),
   amountText(line.balance),
@@ -61,7 +62,7 @@ const broughtForwardTexts = ({ date, balance }: NonNullable<StatementAnswer['bro
   amountText(balance),
 ];
 const totalTexts = (statement: StatementAnswer) => ['Kul', '', '', '', amountText(statement.totals.up), amountText(statement.totals.down), amountText(statement.closing_balance)];
-const pendingTexts = (row: PaymentRow) => [shortDay(row.date), row.number, methodText(row), STATE_CHIP[row.state].label, amountText(row.amount)];
+const pendingTexts = (row: PaymentRow) => [shortDay(row.date), row.number, openText(row), STATE_CHIP[row.state].label, amountText(openAmount(row))];
 
 const PENDING_HEADING = 'Abhi baqaya mein shamil nahi';
 const REVERSALS_HEADING = 'Ulti entry ka intezar (abhi baqaya mein shamil hai)';
