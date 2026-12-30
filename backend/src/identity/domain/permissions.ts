@@ -262,7 +262,7 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = Object.freeze
   p('Kitchen screens', 'kds.ticket.view', 'See department tickets (a department screen: only its own department)'),
   p('Kitchen screens', 'kds.ticket.ready', 'Mark tickets or lines Ready and take a Ready back'),
   // Mahir 10.1 (mahir-10.1-ledger-core-contract.md 7; PKQ-192): the last two are Owner-only, never grantable.
-  p('Accounts', 'accounts.entry.record', 'Write an accounting entry (the Owner approves it) and ask for its reversal; see own entries'),
+  p('Accounts', 'accounts.entry.record', 'Write an accounting entry (the Owner approves it) and ask for its reversal; see own entries; see and sort the list "To sort"'),
   p('Accounts', 'accounts.ledger.view', 'See all accounting entries, the ledger and the trial balance, with CSV (they show sales, profit and stock value)'),
   p('Accounts', 'accounts.chart.manage', 'Add, rename, renumber and switch off accounts'),
   p('Accounts', 'accounts.period.lock', 'Add the next financial year and lock a finished month'),

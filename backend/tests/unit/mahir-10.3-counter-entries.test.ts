@@ -6,7 +6,7 @@ import { buildApp } from '../../src/app.js';
 import type { AccountsRepository } from '../../src/accounts/application/accounts-repository.js';
 import { CounterPosting, CounterPostingWorker, SETTLE_WAIT_MS, type PostingStore } from '../../src/accounts/application/counter-posting.js';
 import {
-  buildChecks, comparableDates, sortInputSchema, toSortCells, toSortQuerySchema, type CheckFigures, type PendingDay, type PostingAnswer, type ToSortLine,
+  buildChecks, CHECKS_CSV_COLUMNS, checkCells, comparableDates, sortInputSchema, toSortCells, toSortQuerySchema, type CheckFigures, type PendingDay, type PostingAnswer, type ToSortLine,
 } from '../../src/accounts/domain/counter.js';
 import { mapAccountsGuard } from '../../src/accounts/persistence/pg-accounts-repository.js';
 import type { AuthContext } from '../../src/auth/context.js';
@@ -160,6 +160,16 @@ describe('the checks (contract 7)', () => {
     expect(comparableDates([{ business_date: '2027-01-03' }, { business_date: '2027-01-01' }, { business_date: '2027-01-01' }, { business_date: '2027-01-02' }], [waiting(3)])).toEqual(['2027-01-01', '2027-01-02']);
   });
 
+  it('CSV: one row per day with the differences, the later cancellations and the reason of an unposted day; no names', () => {
+    const f = figures({ pending: [{ ...waiting(3, 'MONTH_LOCKED'), business_date: '2027-01-03' }] });
+    f.days.push({ day_id: uuid(3), business_date: '2027-01-03', closed_at: '2027-01-03T20:00:00.000Z', entry: null });
+    f.movements.push({ key: 'CUSTOMERS', date: '2027-01-01', party_id: uuid(7), amount: '5.00' }, { key: 'CUSTOMERS', date: '2027-01-01', party_id: uuid(6), amount: '-5.00' });
+    const rows = build(f).days.map(day => csvRow(checkCells(day)));
+    expect(rows).toEqual(['2027-01-01,2027-01-02 00:00:00,AE-000001,POSTED,0.00,,0.00,0.00,0.00,0.00,,,,,50.00',
+      '2027-01-01,2027-01-02 01:00:00,AE-000002,POSTED,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,2,0.00', '2027-01-03,2027-01-04 01:00:00,,MONTH_LOCKED,,,,,,,,,,,']);
+    expect(rows.every(row => row.split(',').length === CHECKS_CSV_COLUMNS.length)).toBe(true);
+  });
+
   it('S-7 and S-8 count too', () => {
     expect(build(figures({ to_sort: [{ account: 'CASH', ledger: '5.00', listed: '4.00' }], totals: { debit: '9.00', credit: '8.00' } }))).toMatchObject({ differences: 2, to_sort: [{ difference: '1.00' }], both_sides: { difference: '1.00' } });
   });
@@ -206,7 +216,7 @@ describe('over HTTP without a database', () => {
     const empty = { heads: [], methods: [] };
     const repository = {
       links: vi.fn().mockResolvedValue(empty), setLink: vi.fn().mockResolvedValue(empty), toSort: vi.fn().mockResolvedValue({ totals: [], lines: [], next_cursor: null }),
-      exportToSort: vi.fn().mockResolvedValue([]), sortEntry: vi.fn().mockResolvedValue({ id: uuid(9), state: 'WAITING', kind: 'SORT', file_count: 0 }), checks: vi.fn().mockResolvedValue({ days: [] }),
+      exportToSort: vi.fn().mockResolvedValue([]), sortEntry: vi.fn().mockResolvedValue({ id: uuid(9), state: 'WAITING', kind: 'SORT', file_count: 0 }), checks: vi.fn().mockResolvedValue({ month: '2027-01', days: [] }),
       booksBegun: vi.fn().mockResolvedValue(true), postingBranches: vi.fn().mockResolvedValue([]), pendingDays: vi.fn().mockResolvedValue([]), postDay: vi.fn(),
     };
     const unused = {} as never;
@@ -225,10 +235,10 @@ describe('over HTTP without a database', () => {
   const SORT = { entry_date: '2027-01-04', narration: 'Gas', settles: [{ line_id: uuid(1), amount: '10' }], lines: [{ account_id: uuid(2), debit: '10' }] };
   const ROUTES = [
     ['GET', '/links'], ['PUT', `/links/heads/${uuid(1)}`, { account_id: null }], ['PUT', `/links/methods/${uuid(1)}`, { account_id: null }], ['GET', '/to-sort'], ['GET', '/to-sort/export.csv'],
-    ['POST', '/to-sort/entries', SORT], ['GET', '/checks?month=2027-01'], ['POST', '/posting/run', {}],
+    ['POST', '/to-sort/entries', SORT], ['GET', '/checks?month=2027-01'], ['GET', '/checks/export.csv?month=2027-01'], ['POST', '/posting/run', {}],
   ] as const;
 
-  it('who may do what (contract 8): Owner all; Accountant reads and sorts; the Manager nothing until the owner has answered; chart.manage alone links and runs', async () => {
+  it('who may do what (contract 8): Owner all; Accountant reads and sorts; the Manager only the list and its sorting (PKQ-260); chart.manage links and runs', async () => {
     const allowed = async (auth: AuthContext) => {
       const { call } = setup(auth);
       const result: string[] = [];
@@ -236,11 +246,13 @@ describe('over HTTP without a database', () => {
       return result;
     };
     expect(await allowed(as('OWNER'))).toHaveLength(ROUTES.length);
-    expect(await allowed(as('ACCOUNTANT'))).toEqual(['/links', '/to-sort', '/to-sort/export.csv', '/to-sort/entries', '/checks']);
-    expect(await allowed(as('MANAGER'))).toEqual([]);
-    expect(await allowed(as('MANAGER', ['accounts.chart.manage']))).toEqual(['/links', '/links/heads', '/links/methods', '/posting/run']);
+    expect(await allowed(as('ACCOUNTANT'))).toEqual(['/links', '/to-sort', '/to-sort/export.csv', '/to-sort/entries', '/checks', '/checks/export.csv']);
+    const sorting = ['/to-sort', '/to-sort/export.csv', '/to-sort/entries'];
+    expect(await allowed(as('MANAGER'))).toEqual(sorting);
+    expect(await allowed({ ...as('MANAGER'), permissions: new Set(['accounts.chart.manage']) })).toEqual(['/links', '/links/heads', '/links/methods', '/posting/run']);
     for (const role of ['CASHIER', 'STORE_KEEPER', 'KITCHEN']) expect(await allowed(as(role))).toEqual([]);
     const reader = setup({ ...as('ACCOUNTANT'), permissions: new Set(['accounts.ledger.view']) });
+    expect((await reader.call('GET', '/to-sort')).status).toBe(200);
     expect(await reader.call('POST', '/to-sort/entries', SORT)).toEqual({ status: 403, error: 'FORBIDDEN' });
     expect(reader.repository.sortEntry).not.toHaveBeenCalled();
   });

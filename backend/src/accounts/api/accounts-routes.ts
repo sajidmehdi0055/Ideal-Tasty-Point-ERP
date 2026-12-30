@@ -57,6 +57,7 @@ export function registerAccountsRoutes(app: FastifyInstance, service: AccountsSe
   app.post('/api/accounts/to-sort/entries', async (request, reply) =>
     reply.code(201).send(await service.sortEntry(request.body, await caller(request), key(request))));
   app.get('/api/accounts/checks', async request => service.checks(request.query, await caller(request)));
+  app.get('/api/accounts/checks/export.csv', async (request, reply) => sendCsv(reply, await service.checksCsv(request.query, await caller(request))));
   app.post('/api/accounts/posting/run', async request => service.runPosting(request.body, await caller(request), key(request)));
 
   if (files) {

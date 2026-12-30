@@ -542,7 +542,8 @@ END $$;
 
 -- 7. Posts one closed day, in the caller's transaction, or says why not. The only writer of automatic entries: SECURITY DEFINER,
 --    because the runtime role has no right on the source and rule columns; the figures are read here, never passed in.
---    Lock order: acc_posting (tried, never waited for), acc_opening, month row, counter row. Refusals of the guards
+--    Lock order: acc_posting (tried, never waited for), acc_opening, the named riders, then customers (KEY SHARE, by id), month row,
+--    counter row. Refusals of the guards
 --    (NO_YEAR, MONTH_LOCKED, YEAR_CLOSED) are raised.
 CREATE FUNCTION acc_post_counter_day(p_branch_id text, p_day_id uuid) RETURNS text LANGUAGE plpgsql SECURITY DEFINER AS $$
 DECLARE books record; day record; v_lines jsonb; v_entry uuid := gen_random_uuid();
@@ -578,6 +579,10 @@ BEGIN
     INSERT INTO acc_source_skip (branch_id, source_kind, source_id, source_step, reason) VALUES (p_branch_id, 'POS_DAY', p_day_id, 'CLOSE', 'Nothing to post');
     RETURN 'NOTHING_TO_POST';
   END IF;
+  -- The foreign keys of the lines take these KEY SHARE locks anyway, in line order. Taken here in the lock order of POS (riders, then
+  -- customers, each by id; pos-5-contract 2.4) and before the month and counter rows, so waiting for one cannot close a circle.
+  PERFORM 1 FROM pos_rider r WHERE r.id IN (SELECT (x->>'rider_id')::uuid FROM jsonb_array_elements(v_lines) x) ORDER BY r.id FOR KEY SHARE;
+  PERFORM 1 FROM pos_customer c WHERE c.id IN (SELECT (x->>'customer_id')::uuid FROM jsonb_array_elements(v_lines) x) ORDER BY c.id FOR KEY SHARE;
   INSERT INTO acc_entry (id, branch_id, kind, entry_date, narration, source_kind, source_id, source_step, rule_version)
   VALUES (v_entry, p_branch_id, 'AUTO', day.business_date, 'Counter, din ' || to_char(day.business_date, 'DD-MM-YYYY'), 'POS_DAY', p_day_id, 'CLOSE', 1);
   INSERT INTO acc_entry_line (id, branch_id, entry_id, line_no, account_id, debit, credit, customer_id, rider_id, remark, rule)

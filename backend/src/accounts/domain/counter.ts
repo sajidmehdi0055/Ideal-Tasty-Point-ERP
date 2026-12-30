@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { AppError } from '../../errors.js';
-import { num, text, type Cell } from '../../platform/text/csv.js';
+import { karachiDateTime, num, text, type Cell } from '../../platform/text/csv.js';
 import { money, signedPaisa } from '../../platform/text/money.js';
 import { plainText } from '../../platform/text/plain-text.js';
 import { bigintText, cursorParam, dateParam, limitParam } from '../../platform/validation/paging.js';
@@ -73,7 +73,7 @@ export interface ToSortLine {
   days_old: number;
   remark: string | null;
   narration: string;
-  /** Debit: money went out of the counter or bank; credit: it came in. */
+  /** Debit: where the money went is to be found; credit: where it came from. An online payment without a link is a debit. */
   debit: string;
   credit: string;
   sorted_amount: string;
@@ -107,7 +107,7 @@ export const alreadySorted = (details?: Record<string, unknown>) =>
 export const sortBeforeLine = (details?: Record<string, unknown>) =>
   new AppError(409, 'SORT_BEFORE_LINE', 'A line is not sorted before its own day', details);
 
-export const TO_SORT_CSV_COLUMNS = ['Date', 'Entry', 'Account', 'Rule', 'Reason', 'Out', 'In', 'Sorted', 'Waiting', 'Left', 'Days old'] as const;
+export const TO_SORT_CSV_COLUMNS = ['Date', 'Entry', 'Account', 'Rule', 'Reason', 'Where did it go?', 'Where did it come from?', 'Sorted', 'Waiting', 'Left', 'Days old'] as const;
 export const toSortCells = (line: ToSortLine): Cell[] => [
   text(line.date), text(line.entry_number), text(line.account), text(line.rule ?? line.kind), text(line.remark ?? line.narration), num(line.debit), num(line.credit),
   num(line.sorted_amount), num(line.waiting_amount), num(line.left_amount), num(line.days_old),
@@ -166,6 +166,19 @@ export interface Checks {
   /** S-8, now: Σ debit (ledger) and Σ credit (source) of everything that counts. */
   both_sides: Compared;
 }
+
+/** Differences only (ledger − source). `Names that differ`: riders and customers, as two of them can cancel out in their column. */
+export const CHECKS_CSV_COLUMNS = ['Date', 'Closed at', 'Entry', 'State', 'Sales', 'Counter cash', 'Paid in cash', 'Paid by card', 'Paid online or bank', 'Paid on credit',
+  'Rider cash', 'Rider debt', 'Customers', 'Names that differ', 'Cancelled later'] as const;
+/** One day per row; empty: not compared. */
+export const checkCells = (day: CheckedDay): Cell[] => {
+  const parties = [day.rider_cash, day.rider_debt, day.customers];
+  const names = parties.every(x => x === null) ? null : parties.reduce((sum, x) => sum + (x?.differing.length ?? 0), 0);
+  return [
+    text(day.business_date), text(day.closed_at && karachiDateTime(day.closed_at)), text(day.entry?.number), text(day.state), num(day.sales?.difference), num(day.counter_cash?.difference),
+    ...CHECK_KINDS.map(kind => num(day.methods?.find(x => x.kind === kind)?.difference)), ...parties.map(x => num(x?.difference)), num(names), num(day.sales?.cancelled_later),
+  ];
+};
 
 export type BalanceKey = 'COUNTER_CASH' | 'RIDER_CASH' | 'RIDER_DEBT' | 'CUSTOMERS';
 export interface CheckFigures {

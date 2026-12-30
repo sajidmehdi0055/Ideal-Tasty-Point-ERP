@@ -15,8 +15,8 @@ Status: **CONTRACT for the build; the migration is written and proven.** Module:
 
 ### Worker
 - In the API process: at start, then 60 seconds after each run ends, and "Run now". For each branch with a live opening entry: pending days with reason `WAITING`, oldest first, **one transaction per day**. `NOT_SETTLED`: try the day again for up to 3 seconds, then leave it for the next run. `BUSY`: another process is posting this branch; stop this branch. Any other error: roll back, log day id and error code, go on with the next day; the next run tries again.
-- **Several processes:** `acc_posting:<branch>` is tried, never waited for; the source key is the last line. **Lock order:** `acc_posting`, `acc_opening`, month row, counter row.
-- **POS and day close are never touched:** they do not know the worker, it takes no lock on a POS row, and a fault here leaves only a pending day.
+- **Several processes:** `acc_posting:<branch>` is tried, never waited for; the source key is the last line. **Lock order:** `acc_posting`, `acc_opening`, riders, customers, month row, counter row.
+- **POS and day close are never touched:** they do not know the worker, and a fault here leaves only a pending day. The only POS rows it locks are the riders and customers named in the day's lines: `KEY SHARE` (the foreign keys need it), riders first, each by id, as POS does (pos-5-contract 2.4), until the commit (under 0.1 s for 400 bills). Cash sales and the day close go on; a POS step that takes such a row `FOR UPDATE` (a credit sale or an order of that customer, a hand-over or receipt of that rider) waits that long. POS repeats a transaction that meets a deadlock (`40P01`), the worker takes the day in its next run.
 - **Two servers (one writer, the restaurant server):** setting `ACCOUNTS_WORKER=on|off` (default `on`), `off` on every copy; "Run now" is then refused too. A standby copy of PostgreSQL answers `READ_ONLY_COPY` by itself.
 
 ### Which days, which date
@@ -97,9 +97,9 @@ Two business days may have the same date: S-1 and S-3 go by day id, S-2, S-4 and
 |---|---|---|
 | `GET /links` → heads and methods with name, active, account, `fits` | `ledger.view` or `chart.manage` | 409 `NOT_SET_UP` |
 | `PUT /links/heads/:id`, `PUT /links/methods/:id` `{ account_id \| null }` | `chart.manage` | 409 `LINK_ACCOUNT_NOT_ALLOWED`; 400 `METHOD_NOT_LINKABLE` |
-| `GET /to-sort?account&state=OPEN\|ALL&from&to&page` and `/to-sort/export.csv` | `ledger.view` | |
-| `POST /to-sort/entries` `{ entry_date, narration, settles: [{ line_id, amount }], lines: [{ account_id, debit or credit, remark? }] }`, `Idempotency-Key` | `ledger.view` and `entry.record` | 409 `ALREADY_SORTED` (with `left_amount`), `SORT_BEFORE_LINE`, `MONTH_LOCKED`, `NO_YEAR`, `ACCOUNT_INACTIVE`, `ACCOUNT_NOT_BY_HAND`, `ENTRY_NOT_POSTED` (the line's entry has a reversal waiting); 400 `ENTRY_NOT_BALANCED`; 404 `LINE_NOT_FOUND` |
-| `GET /checks?month=YYYY-MM` | `ledger.view` | 409 `NOT_SET_UP` |
+| `GET /to-sort?account&state=OPEN\|ALL&from&to&page` and `/to-sort/export.csv` | `ledger.view` or `entry.record` (PKQ-260) | |
+| `POST /to-sort/entries` `{ entry_date, narration, settles: [{ line_id, amount }], lines: [{ account_id, debit or credit, remark? }] }`, `Idempotency-Key` | `entry.record` (PKQ-260) | 409 `ALREADY_SORTED` (with `left_amount`), `SORT_BEFORE_LINE`, `MONTH_LOCKED`, `NO_YEAR`, `ACCOUNT_INACTIVE`, `ACCOUNT_NOT_BY_HAND`, `ENTRY_NOT_POSTED` (the line's entry has a reversal waiting); 400 `ENTRY_NOT_BALANCED`; 404 `LINE_NOT_FOUND` |
+| `GET /checks?month=YYYY-MM` and `/checks/export.csv?month=` | `ledger.view` | 409 `NOT_SET_UP` |
 | `POST /posting/run` → `{ posted, nothing, pending: [{ day_id, business_date, reason }], busy }` | `chart.manage` | 409 `NO_OPENING`, `POSTING_OFF_HERE` |
 | `POST /months/:id/lock`; `POST /entries/:id/reversal` (as before) | as 10.1 | new 409 `MONTH_HAS_UNPOSTED`; new 409 `LINE_IS_SORTED` |
 
@@ -147,7 +147,7 @@ Two business days may have the same date: S-1 and S-3 go by day id, S-2, S-4 and
 **Proven by the Architect (PostgreSQL 16, own database):** points 1 (example A by its figures), 2 (three mixed days made through the API), 5 to 9 in part, 12. Measured: day of 400 bills 38 ms on average (first 66 ms), 31 days 1.2 s, S-2 and S-5 for that month 0.08 s.
 
 ## 12. Open question and defaults
-- **ANSWERED (PKQ-260, 2026-12-30):** the Manager sees and uses "To sort" (this list only); his entry waits for the Owner. So `GET /to-sort` and its CSV ask for `ledger.view` or `entry.record`, `POST /to-sort/entries` for `entry.record`; no new code and no change of a role. This replaces those three permission cells of section 8.
+- **ANSWERED (PKQ-260, 2026-12-30):** the Manager sees and uses "To sort" (this list only); his entry waits for the Owner. So `GET /to-sort` and its CSV ask for `ledger.view` or `entry.record`, `POST /to-sort/entries` for `entry.record`; no new code and no change of a role. Section 8 says so since.
 - **Already open elsewhere, not asked again:** where a later cancelled order shows in a day report (`fix-closed-day-discount-contract.md`, F-1). C4 takes the sale off on the day of the cancellation.
 - **DEFAULT (Architect), to be told to him:** a month waits for its business days before it can be locked; an expense head may lead to staff advance or to the Owner's home use; missing cash may be sorted to "Galle mein cash ka farq"; a cancelled rider order from before the start day lowers the first month's sales.
 
@@ -161,7 +161,10 @@ Choices the text left open and deviations from it; no new business rule. Shapes:
 - **To sort** answers `{ totals: [CASH, BANK], lines, next_cursor }`; `account` = `CASH` or `BANK`; pages by `limit` and `cursor` as every list of 10.1, not by a page number (a sorted line would shift the pages). `OPEN` = not yet sorted in full: a line that only waits for the Owner stays in the list. An account "to sort" among the `lines` of a sorting entry is refused with `ACCOUNT_NOT_BY_HAND`.
 - **Links:** both `PUT` answer all links, as `GET`. The same choice again writes nothing.
 - **Checks** answer one row per business day; for riders and customers both totals and only the names that differ. Balances (S-2, S-4, S-5) are compared from the first pending day on no more, as the ledger is then incomplete. Counter cash is one account in the ledger: the counts are listed per counter, the difference is one total (the design shows one per counter).
+- **CSV of the checks:** one row per day: Date, Closed at, Entry, State (`POSTED`, `NOTHING_TO_POST` or the reason it is not posted), then the differences Sales, Counter cash, Paid in cash, Paid by card, Paid online or bank, Paid on credit, Rider cash, Rider debt, Customers; Names that differ (a count, as two people can cancel out), Cancelled later (C4). Empty = not compared. No names. S-7 and S-8 belong to no day and are not in it.
+- **CSV of "to sort":** debit and credit are headed "Where did it go?" and "Where did it come from?", which is true for cash and bank.
 - **Names in the checks:** customers with `customer.view`, riders with `pos.rider.view`; else none (the Accountant has neither by default).
 - **Worker:** a day is asked again inside one transaction, so only writers older than its first try are waited for. After a day that did not settle, the next ones are asked once without waiting.
 - **Added to 10.1 answers:** `source_day_id` of an entry (its day report), `unposted_days` of a month; `allowed.lock` is false while it is above 0. `MONTH_HAS_UNPOSTED` names the days.
+- **Manager and "To sort":** without `ledger.view` he gets this list, `GET /accounts` (names only, as for Manual entries) and his own entries; `GET /entries/:id` of a listed line's entry stays 404 for him. The refusals name only what the list shows (`left_amount`, `line_date`).
 - **Lock order:** a reversal takes `acc_sort` before the month row, as the guard does.

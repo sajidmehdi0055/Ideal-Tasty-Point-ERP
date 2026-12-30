@@ -135,7 +135,7 @@ Endpoints, response fields and error codes: [docs/engineering/stock-count-contra
 
 ## Automatic accounting entries (Mahir 10.3)
 
-Contract: [mahir-10.3-counter-entries-contract.md](../docs/engineering/mahir-10.3-counter-entries-contract.md). Every API process posts the closed business days that have no entry yet: at start, then 60 s after each run ends (`src/accounts/application/counter-posting.ts`); several processes are safe. Setting `ACCOUNTS_WORKER` (`on` / `off`, default `on`): **`off` on every copy of the restaurant server**, where "Run now" is refused too. A day that fails is logged as `ACCOUNTS_DAY_NOT_POSTED` with its id and error code and tried again by the next run; POS and the day close never wait for it. At shutdown the day in progress commits or rolls back. The migration needs `scripts/runtime-grants.sql` again.
+Contract: [mahir-10.3-counter-entries-contract.md](../docs/engineering/mahir-10.3-counter-entries-contract.md). Every API process posts the closed business days that have no entry yet: at start, then 60 s after each run ends (`src/accounts/application/counter-posting.ts`); several processes are safe. Setting `ACCOUNTS_WORKER` (`on` / `off`, default `on`): **`off` on every copy of the restaurant server**, where "Run now" is refused too. A day that fails is logged as `ACCOUNTS_DAY_NOT_POSTED` with its id and error code and tried again by the next run; POS and the day close never wait for it. At shutdown the day in progress commits or rolls back. A long write transaction in any database of the same PostgreSQL server delays the posting (the check for unfinished writers is server-wide). The migration needs `scripts/runtime-grants.sql` again.
 
 ## Live notifications (ADR-0020 D-03, slice P1a)
 
