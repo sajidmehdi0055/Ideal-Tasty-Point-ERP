@@ -38,6 +38,7 @@ import { PgPosPaymentRepository } from '../../../src/pos/persistence/pg-pos-paym
 import { PgPosRiderRepository } from '../../../src/pos/persistence/pg-pos-rider-repository.js';
 import { PgPosDraftRepository } from '../../../src/pos/persistence/pg-pos-draft-repository.js';
 import { PgPosApprovalRepository } from '../../../src/pos/persistence/pg-pos-approval-repository.js';
+import { PgFollowUpRepository } from '../../../src/pos/persistence/pg-follow-up-repository.js';
 import { PgPosFeedbackRepository } from '../../../src/pos/persistence/pg-pos-feedback-repository.js';
 import { PgPosBookingRepository } from '../../../src/pos/persistence/pg-pos-booking-repository.js';
 import { PgImportRepository } from '../../../src/data-import/persistence/pg-import-repository.js';
@@ -94,6 +95,7 @@ export function createHarness(prefix: string, options: {
     posRepository: new PgPosRepository(runtime), posOrderRepository: new PgPosOrderRepository(runtime),
     posPaymentRepository: new PgPosPaymentRepository(runtime), posRiderRepository: new PgPosRiderRepository(runtime),
     posApprovalRepository: new PgPosApprovalRepository(runtime), posFeedbackRepository: new PgPosFeedbackRepository(runtime),
+    followUpRepository: new PgFollowUpRepository(runtime),
     posDraftRepository: new PgPosDraftRepository(runtime),
     posBookingRepository: new PgPosBookingRepository(runtime),
     identity: {

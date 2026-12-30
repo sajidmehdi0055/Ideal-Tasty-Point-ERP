@@ -185,6 +185,7 @@ function SignedInApp() {
           {/* POS-3 (docs/engineering/pos-3-contract.md 13.1). */}
           <Route path="/pos/shift" element={<Screens.PosMyShiftPage />} />
           <Route path="/pos/shifts" element={<Screens.PosShiftsPage />} />
+          <Route path="/pos/follow-up-calls" element={<Screens.PosFollowUpCallsPage />} />
           <Route path="/pos/customer-lists" element={<Screens.PosCustomerListsPage />} />
           <Route path="/pos/customers" element={<Screens.PosCustomersPage />} />
           <Route path="/pos/customers/:id" element={<Screens.PosCustomerPage />} />

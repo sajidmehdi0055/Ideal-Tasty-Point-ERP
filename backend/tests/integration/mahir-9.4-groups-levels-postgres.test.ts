@@ -653,7 +653,7 @@ describe('AC-13: the migration', () => {
     }
     await db.query(`INSERT INTO pos_customer (id, branch_id, name, phone, created_by) VALUES (gen_random_uuid(), 'b-1', 'Ali', '0300 1234567', $1)`, [owner]);
     const old = await shape();
-    const person = async () => (await db.query(`SELECT to_jsonb(c) - '{group_id,allergy,preference}'::text[] AS row FROM pos_customer c`)).rows;
+    const person = async () => (await db.query(`SELECT to_jsonb(c) - '{group_id,allergy,preference,no_contact_via,no_contact_by,no_contact_at}'::text[] AS row FROM pos_customer c`)).rows;
     const ali = await person();
     await runAuthoritativeMigrate(url, schema);
     expect(await levels()).toEqual([...seeded('b-1'), ...seeded('b-2')]);

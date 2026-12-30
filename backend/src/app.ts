@@ -12,6 +12,8 @@ import { registerPosRiderRoutes } from './pos/api/register-pos-riders.js';
 import type { PosDraftRepository } from './pos/application/draft-repository.js';
 import { registerPosDraftRoutes } from './pos/api/register-pos-drafts.js';
 import type { PosFeedbackRepository } from './pos/application/feedback-service.js';
+import type { FollowUpRepository } from './pos/application/follow-up-service.js';
+import { registerPosFollowUpRoutes } from './pos/api/register-pos-follow-up.js';
 import { registerPosFeedbackRoutes } from './pos/api/register-pos-feedback.js';
 import type { PosBookingRepository } from './pos/application/booking-service.js';
 import { registerPosBookingRoutes } from './pos/api/register-pos-bookings.js';
@@ -236,6 +238,8 @@ export interface AppOptions {
    * people a complaint can be given to come from `identity`.
    */
   posFeedbackRepository?: PosFeedbackRepository;
+  /** Registers the CRM-3 routes (follow-up calls; docs/engineering/crm-3-follow-up-calls-contract.md 4); people as above. */
+  followUpRepository?: FollowUpRepository;
   /** Registers the Mahir 9.2 routes (floor and bookings; docs/engineering/mahir-9.2-halls-bookings-contract.md 7). Same pool as POS-1 and POS-2. */
   posBookingRepository?: PosBookingRepository;
   /** Injected trusted provider (tests). When absent and `identity` is given, the real login provider is used. */
@@ -447,10 +451,12 @@ export function buildApp(options: AppOptions) {
   if (options.posApprovalRepository) {
     registerPosApprovalRoutes(app, options.posApprovalRepository, authProvider, approverVerifier);
   }
+  const noPeople = { listUsersWithPermission: () => Promise.reject(new Error('Users are not available in this application')) };
   if (options.posFeedbackRepository) {
-    registerPosFeedbackRoutes(app, options.posFeedbackRepository, options.identity?.repository ?? {
-      listUsersWithPermission: () => Promise.reject(new Error('Users are not available in this application')),
-    }, authProvider);
+    registerPosFeedbackRoutes(app, options.posFeedbackRepository, options.identity?.repository ?? noPeople, authProvider);
+  }
+  if (options.followUpRepository) {
+    registerPosFollowUpRoutes(app, options.followUpRepository, options.identity?.repository ?? noPeople, authProvider);
   }
   if (options.posBookingRepository) {
     registerPosBookingRoutes(app, options.posBookingRepository, authProvider);

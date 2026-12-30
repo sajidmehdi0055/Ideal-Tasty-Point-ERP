@@ -88,6 +88,13 @@ import type {
   CustomerListCode,
   CustomerListLimits,
   CustomerListsOverview,
+  FollowUpAnswer,
+  FollowUpCall,
+  FollowUpCallDetail,
+  FollowUpHistoryRow,
+  FollowUpMakeBody,
+  FollowUpSummary,
+  NoContactMark,
   CustomerPatch,
   CustomerRow,
   LedgerEntry,
@@ -637,6 +644,25 @@ export function updateCustomer(customerId: string, body: CustomerPatch): Promise
 export function downloadCustomersCsv(query: Omit<CustomerListQuery, 'figures' | 'limit' | 'cursor'>) {
   return downloadCsv(`/api/pos/customers.csv${queryString({ ...query })}`, 'customers.csv');
 }
+// CRM-3: follow-up calls and "do not contact" (crm-3-follow-up-calls-contract.md 4).
+const FOLLOW_UPS = '/api/pos/follow-up-calls';
+export const listFollowUps = (query: { person?: string | undefined; view?: 'DUE' | 'LATER'; customer_id?: string; limit?: number; cursor?: string | null }) =>
+  getPage<FollowUpCall>(`${FOLLOW_UPS}${queryString({ ...query })}`);
+export const getFollowUpSummary = (person?: string) => apiClient.get<FollowUpSummary>(`${FOLLOW_UPS}/summary${queryString({ person })}`);
+export const listFollowUpHistory = (query: { person?: string | undefined; customer_id?: string; from?: string; to?: string; limit?: number; cursor?: string | null }) =>
+  getPage<FollowUpHistoryRow>(`${FOLLOW_UPS}/history${queryString({ ...query })}`);
+export const listFollowUpStaff = () => apiClient.get<{ items: { id: string; name: string }[] }>(`${FOLLOW_UPS}/staff`);
+export const getFollowUp = (callId: string) => apiClient.get<FollowUpCallDetail>(`${FOLLOW_UPS}/${id(callId)}`);
+export const makeFollowUps = (body: FollowUpMakeBody, key: string) =>
+  apiClient.post<{ calls: { id: string; customer_id: string }[] }>(FOLLOW_UPS, body, { headers: { 'Idempotency-Key': key } });
+export const answerFollowUp = (callId: string, body: { expected_version: number; answer: FollowUpAnswer; note?: string; next_date?: string }) =>
+  apiClient.post<FollowUpCallDetail>(`${FOLLOW_UPS}/${id(callId)}/answer`, body);
+export const changeFollowUp = (callId: string, body: { expected_version: number; assigned_to?: string; due_date?: string }) =>
+  apiClient.post<FollowUpCallDetail>(`${FOLLOW_UPS}/${id(callId)}/change`, body);
+export const cancelFollowUp = (callId: string, body: { expected_version: number; reason: string }) =>
+  apiClient.post<FollowUpCallDetail>(`${FOLLOW_UPS}/${id(callId)}/cancel`, body);
+export const setNoContact = (customerId: string, no_contact: boolean) =>
+  apiClient.put<{ no_contact: NoContactMark | null; stopped_call: boolean }>(`/api/pos/customers/${id(customerId)}/no-contact`, { no_contact });
 // CRM-2: the automatic lists and their limits.
 export function getCustomerLists(): Promise<CustomerListsOverview> {
   return apiClient.get<CustomerListsOverview>('/api/pos/customer-lists');

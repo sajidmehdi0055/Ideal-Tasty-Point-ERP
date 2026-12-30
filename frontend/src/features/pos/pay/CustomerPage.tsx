@@ -1,13 +1,13 @@
 import { useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
-  ActiveStatusBadge, Badge, Button, EmptyState, ErrorState, getButtonClassName, LoadingState, LoadMore, NoAccessState, SummaryTiles, type SummaryTile,
+  ActiveStatusBadge, Badge, Button, EmptyState, ErrorState, getButtonClassName, LoadingState, LoadMore, Modal, NoAccessState, SummaryTiles, useToast, type SummaryTile,
 } from '../../../design-system/components';
 import { useCurrentUser } from '../../../lib/auth';
 import { can, NO_PERMISSION_MESSAGE } from '../../../lib/auth-types';
 import { addDays, formatDate, formatDateTime, karachiToday } from '../../../lib/format';
 import { usePagedList, type PagedState, type PageResult } from '../../../lib/paging';
-import { getCustomerPageSummary, listCustomerOrders, type CustomerPeriod } from '../api';
+import { getCustomerPageSummary, listCustomerOrders, listFollowUpHistory, listFollowUps, setNoContact, type CustomerPeriod } from '../api';
 import { listCustomerBookings } from '../bookings/api';
 import { KIND_LABELS, STATE_BADGE, tablesText } from '../bookings/labels';
 import type { Booking } from '../bookings/types';
@@ -21,7 +21,9 @@ import { formatRs, paisaOf } from '../money';
 import { ORDER_TYPE_LABELS, PaymentBadge } from '../order/shared';
 import { count, dayMonth } from '../reports/sales-format';
 import { CompactChoice, Sheet, type SheetColumn } from '../reports/sales-parts';
-import type { CustomerOrderRow, CustomerPageSummary } from '../types';
+import type { CustomerDetail, CustomerOrderRow, CustomerPageSummary, FollowUpCall, FollowUpHistoryRow } from '../types';
+import { ACTION_TEXT, ANSWER_TEXT, dayText, describeFollowUpError, KIND_TEXT } from './follow-up-labels';
+import { AnswerDialog, CallDialog, MakeCallsDialog } from './FollowUpDialogs';
 import { lastOrderText } from './CustomerFilters';
 import { customerPath, useCustomerRecord } from './CustomersPage';
 
@@ -56,6 +58,7 @@ const TABS = [
   { id: 'COMPLAINTS', label: 'Shikayat', permission: 'complaint.view', count: 'complaints' },
   { id: 'REVIEWS', label: 'Reviews', permission: 'review.view', count: 'reviews' },
   { id: 'BOOKINGS', label: 'Bookings', permission: 'booking.view', count: 'bookings' },
+  { id: 'CALLS', label: 'Calls', permission: 'crm.followup.view', count: 'calls' },
 ] as const;
 type TabId = (typeof TABS)[number]['id'];
 
@@ -66,6 +69,10 @@ function CustomerScreen({ customerId }: { customerId: string }) {
   const navigate = useNavigate();
   // `backTo`: the list he came from when it is not the Customers page (CRM-2).
   const { fromList = false, backTo } = (useLocation().state ?? {}) as { fromList?: boolean; backTo?: string };
+  const [making, setMaking] = useState(false);
+  const [marking, setMarking] = useState(false);
+  // Each write of a call or the mark reads the record, the counts and the open tab again.
+  const [callsToken, setCallsToken] = useState(0);
   const { detail, error, retry, record, ledgerList, dialogs, edit, openingBalance, receive } =
     useCustomerRecord(customerId, { onOpen: other => void navigate(customerPath(other), { replace: true, state: { fromList, backTo } }) });
   const [choice, setChoice] = useState('D90');
@@ -94,6 +101,15 @@ function CustomerScreen({ customerId }: { customerId: string }) {
   }
 
   const { level, group, figures } = detail;
+  const manages = can(user, 'crm.followup.manage');
+  const notCallable = detail.no_contact ? 'Rabta na karein' : detail.open_call ? 'Call pehle se baqi hai' : !detail.active ? 'Customer band hai' : null;
+  function callsChanged() {
+    setMaking(false);
+    setMarking(false);
+    setCallsToken(value => value + 1);
+    retry();
+    summary.retry();
+  }
   return (
     <section aria-label="Customer" className="flex flex-col gap-4">
       <header className="flex flex-wrap items-center justify-between gap-3">
@@ -114,6 +130,8 @@ function CustomerScreen({ customerId }: { customerId: string }) {
               Shikayat likhein
             </Link>
           ) : null}
+          {manages ? <Button onClick={() => setMaking(true)} disabled={notCallable !== null} title={notCallable ?? undefined}>Call banayein</Button> : null}
+          {manages && notCallable ? <span className="self-center text-[13px] text-ink-secondary">{notCallable}</span> : null}
         </div>
       </header>
 
@@ -135,6 +153,20 @@ function CustomerScreen({ customerId }: { customerId: string }) {
             <div data-testid="customer-preference">
               <div className="text-[12px] font-semibold text-ink-muted">Pasand</div>
               <div className="text-[14px] break-words text-ink">{detail.preference}</div>
+            </div>
+          ) : null}
+          {detail.no_contact !== undefined ? (
+            <div data-testid="customer-contact">
+              <div className="mb-1 text-[12px] font-semibold text-ink-muted">Rabta</div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                {detail.no_contact ? (
+                  <div className="min-w-0 flex-1 rounded-control border border-danger-600 bg-danger-50 px-3 py-2 text-danger-700">
+                    <strong>Rabta na karein</strong>
+                    <div className="text-[13px]">{formatDate(detail.no_contact.at)} · {detail.no_contact.by_name} · {detail.no_contact.via === 'CALL' ? 'call par kaha' : 'page par lagaya'}</div>
+                  </div>
+                ) : <Badge tone="success">Call kar sakte hain</Badge>}
+                {manages ? <Button size="sm" variant="secondary" aria-label="Rabta badlein" onClick={() => setMarking(true)}>Badlein</Button> : null}
+              </div>
             </div>
           ) : null}
           {receive || openingBalance ? (
@@ -184,6 +216,7 @@ function CustomerScreen({ customerId }: { customerId: string }) {
               {tab === 'COMPLAINTS' ? <ComplaintsTab customerId={customerId} /> : null}
               {tab === 'REVIEWS' ? <ReviewsTab customerId={customerId} /> : null}
               {tab === 'BOOKINGS' ? <BookingsTab customerId={customerId} /> : null}
+              {tab === 'CALLS' ? <CallsTab key={callsToken} customerId={customerId} onChanged={callsChanged} /> : null}
             </div>
           </section>
 
@@ -191,6 +224,8 @@ function CustomerScreen({ customerId }: { customerId: string }) {
         </div>
       </div>
       {dialogs}
+      {making ? <MakeCallsDialog customers={[{ id: detail.id, name: detail.name }]} onMade={callsChanged} onClose={() => { setMaking(false); retry(); }} /> : null}
+      {marking ? <NoContactDialog customer={detail} onSaved={callsChanged} onClose={() => setMarking(false)} /> : null}
     </section>
   );
 }
@@ -354,5 +389,98 @@ function BookingsTab({ customerId }: { customerId: string }) {
         { label: 'Halat', width: '14%', render: row => <Badge tone={STATE_BADGE[row.state].tone}>{STATE_BADGE[row.state].label}</Badge> },
       ]}
     />
+  );
+}
+
+/** CRM-3 (R-16): one question before the mark is set or removed. */
+function NoContactDialog({ customer, onSaved, onClose }: { customer: CustomerDetail; onSaved: () => void; onClose: () => void }) {
+  const toast = useToast();
+  const [saving, setSaving] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const set = !customer.no_contact;
+  async function save() {
+    setSaving(true);
+    setProblem(null);
+    try {
+      await setNoContact(customer.id, set);
+    } catch (error) {
+      setProblem(describeFollowUpError(error));
+      setSaving(false);
+      return;
+    }
+    toast.success({ title: set ? 'Nishan lag gaya: rabta na karein' : 'Nishan hat gaya: call kar sakte hain' });
+    onSaved();
+  }
+  return (
+    <Modal
+      open
+      size="small"
+      title={set ? 'Rabta na karein?' : 'Nishan hatayein?'}
+      onClose={onClose}
+      dismissible={!saving}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose} disabled={saving}>Wapas</Button>
+          <Button onClick={() => void save()} loading={saving}>{set ? 'Haan, nishan lagayein' : 'Haan, hatayein'}</Button>
+        </>
+      }
+    >
+      <p className="text-[14px] text-ink">
+        {set
+          ? `${customer.name} ki koi nayi follow-up call nahi banegi.${customer.open_call ? ' Us ki baqi call bhi band ho jayegi.' : ''}`
+          : `${customer.name} ki follow-up call phir ban sakegi. Purani band call wapas nahi khulti.`}
+      </p>
+      {problem ? <p role="alert" className="mt-3 rounded-control bg-danger-50 px-3 py-2 text-[13px] font-medium text-danger-700">{problem}</p> : null}
+    </Modal>
+  );
+}
+
+/** CRM-3: his open call first, then what was answered; a Cashier gets only his own (the server decides). */
+function CallsTab({ customerId, onChanged }: { customerId: string; onChanged: () => void }) {
+  const open = usePagedList<FollowUpCall>('open', () => listFollowUps({ customer_id: customerId }), describeFollowUpError);
+  const history = usePagedList<FollowUpHistoryRow>('history', cursor => listFollowUpHistory({ customer_id: customerId, cursor }), describeFollowUpError);
+  const [answering, setAnswering] = useState<FollowUpCall | null>(null);
+  const [looking, setLooking] = useState<string | null>(null);
+  const call = open.state.status === 'live' ? open.state.rows[0] : undefined;
+  return (
+    <>
+      {open.state.status === 'error' ? <ErrorState title="Baqi call nahi khul saki" message={open.state.message} onRetry={open.retry} /> : null}
+      {call ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-info-50 p-3" data-testid="open-call">
+          <div className="min-w-0 text-[14px]">
+            <span className="flex flex-wrap items-center gap-2">
+              <Badge tone={call.overdue ? 'danger' : 'info'}>Baqi</Badge>
+              <strong>{KIND_TEXT[call.kind]}</strong> {dayText(call.due_date)} tak · {call.assigned_to.name}
+            </span>
+            {call.subject ? <span className="block text-[13px] break-words text-ink-secondary">{call.subject}</span> : null}
+          </div>
+          <span className="flex flex-wrap gap-2">
+            <Button size="sm" variant="secondary" onClick={() => setLooking(call.id)}>Dekhein</Button>
+            <Button size="sm" onClick={() => setAnswering(call)}>Jawab likhein</Button>
+          </span>
+        </div>
+      ) : null}
+      {/* An open call without an answer yet: no "koi call nahi" under it. */}
+      {call && history.state.status === 'live' && history.state.rows.length === 0 ? null : (
+        <TabList<FollowUpHistoryRow>
+          label="Calls"
+          noun="calls"
+          empty="Koi call nahi"
+          list={history}
+          rowKey={row => row.id}
+          columns={[
+            { label: 'Kab', width: '18%', render: row => <span className="whitespace-nowrap">{formatDateTime(row.at)}</span> },
+            { label: 'Qisam', width: '17%', render: row => KIND_TEXT[row.kind] },
+            { label: 'Kis ne ki', width: '15%', render: row => row.by_name },
+            { label: 'Jawab', width: '22%', render: row => (row.answer ? <Badge tone={ANSWER_TEXT[row.answer].tone}>{ANSWER_TEXT[row.answer].label}</Badge> : row.action === 'ANSWERED' ? '—' : ACTION_TEXT[row.action]) },
+            { label: 'Note', width: '28%', render: row => (
+              <span className="break-words">{[row.note, row.next_date ? `Dobara: ${dayText(row.next_date)}` : null].filter(Boolean).join(' · ') || '—'}</span>
+            ) },
+          ]}
+        />
+      )}
+      {answering ? <AnswerDialog call={answering} onSaved={onChanged} onClose={() => { setAnswering(null); open.retry(); }} /> : null}
+      {looking ? <CallDialog callId={looking} onChanged={onChanged} onClose={() => setLooking(null)} /> : null}
+    </>
   );
 }

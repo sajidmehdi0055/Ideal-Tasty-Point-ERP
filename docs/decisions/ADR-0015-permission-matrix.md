@@ -125,3 +125,14 @@ Source: contract [mahir-9.4-groups-levels-contract.md](../engineering/mahir-9.4-
 | Code | Allows | Requires | Grantable |
 |---|---|---|---|
 | `customer.export` | Take out the customer list as a file, with every phone number | `customer.credit.manage` | yes |
+
+## Update 2026-12-30: follow-up calls (CRM-3)
+
+Source: PKQ-366 (CONFIRMED 2026-12-30: a Cashier sees only the calls given to him; Owner and Manager see all, make them, and alone remove "do not contact"); contract [crm-3-follow-up-calls-contract.md](../engineering/crm-3-follow-up-calls-contract.md) section 2. Migration `202612310760_pos_follow_up_call` seeds both codes for MANAGER and the first for CASHIER; custom roles do not get them by themselves. In the group "Customers and credit", after `customer.export`:
+
+| Code | Label | Requires |
+|---|---|---|
+| `crm.followup.view` | See and answer the follow-up calls given to me | `customer.view` |
+| `crm.followup.manage` | See all follow-up calls, make, change and cancel them, and set or remove "do not contact" | `crm.followup.view` |
+
+`crm.followup.manage` is an Owner-and-Manager code (`OWNER_MANAGER_ONLY_CODES`): no tick gives it to another role.

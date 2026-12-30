@@ -4,6 +4,7 @@
  * string; times are ISO strings (UTC, microseconds), as POS-2.
  */
 import type { Money, OrderType } from './order-types.js';
+import type { CustomerFollowUp, NoContactMark } from './follow-up-calls.js';
 import type { TaxMode } from './bill-math.js';
 import type { RidersOut } from './rider-types.js';
 import type { ApprovalRequest, PendingApprovalBrief, RefundBrief, Spare } from './approval-types.js';
@@ -104,10 +105,14 @@ export interface CustomerListRow extends CustomerRow {
   level?: CustomerLevelRef | null;
   /** `list_spend`: only with list=TOP and the right to see a spend (CRM-2). */
   figures?: CustomerFigures & { list_spend?: Money };
+  /** CRM-3: only with ?list and ?figures, for who manages the follow-up calls. */
+  follow_up?: CustomerFollowUp;
 }
 /** GET /api/pos/customers/:id: the last ledger rows, the waiting credit requests, his level with its end, his figures. */
 export interface CustomerDetail extends CustomerRow {
   ledger: LedgerEntry[]; pending_credit_requests: CreditRequest[]; level: CustomerLevelHeld | null; figures: CustomerFigures;
+  /** CRM-3: "do not contact"; the open follow-up call only for who manages them. */
+  no_contact: NoContactMark | null; open_call?: { id: string; due_date: string } | null;
 }
 export interface CustomerLevelRow extends CustomerLevelRef {
   rank: number; min_spend: Money; min_orders: number; window_days: number; hold_days: number; active: boolean;

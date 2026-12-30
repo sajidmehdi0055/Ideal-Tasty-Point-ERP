@@ -293,6 +293,12 @@ Contract: [crm-2-customer-lists-contract.md](../docs/engineering/crm-2-customer-
 
 **Upgrading to CRM-2:** stop the API, take a backup, run `npm run migrate` (migration `202612310740_pos_customer_lists`; owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (without the new grants a customer cannot be saved and the limits cannot be changed), then start the new build and the new frontend together. The Down migration refuses once a customer has an allergy or a preference.
 
+## Follow-up calls (CRM-3)
+
+Contract: [crm-3-follow-up-calls-contract.md](../docs/engineering/crm-3-follow-up-calls-contract.md). `/api/pos/follow-up-calls` (list, `/summary`, `/history`, `/staff`, one call, make with an `Idempotency-Key`, `/answer`, `/change`, `/cancel`) and `PUT /api/pos/customers/:id/no-contact`. `crm.followup.view`: the calls given to me; `crm.followup.manage` (Owner and Manager only): all of them, making them, "do not contact". A call changes only together with an insert-only step; no message is ever sent.
+
+**Upgrading to CRM-3:** stop the API, take a backup, run `npm run migrate` (migration `202612310760_pos_follow_up_call`; owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (without the new grants the customer lists, a customer's page and the calls fail), then start the new build and the new frontend together. Custom roles get neither code by themselves. The Down migration refuses once a call, a mark or a personal setting of the codes exists.
+
 ## Daily variance (Mahir 6.6)
 
 Contract: [mahir-6.6-daily-variance-contract.md](../docs/engineering/mahir-6.6-daily-variance-contract.md). `GET /api/inventory/reports/daily-variance` (one day) and `/item-variance` (one item at one place, at most 31 days), each with `/export.csv`: `count.finalise` + `item.cost.view`. From the last posted count to this one; the difference and its Rs are Din ka hisaab's (`src/inventory/persistence/count-difference-sql.ts`). Read only, no migration.

@@ -22,6 +22,7 @@ import {
   SORT_VALUES, type ActiveLevel,
 } from './customer-figures-sql.js';
 import { readListLimits } from './customer-list-settings-store.js';
+import { readContact, readCustomerFollowUps } from './follow-up-sql.js';
 import { appendMoneyAudit, drawDocNumber } from './money-audit.js';
 import { ts } from './sql-time.js';
 
@@ -158,9 +159,9 @@ async function checkLabels(db: Db, branchId: string, query: CustomersFilter): Pr
 /**
  * The Customers screen list. By name without figures (the Pay dialog's way) it is one statement, as before Mahir 9.4;
  * else one snapshot: who is on the page first, then the rows, levels and figures of those only. `withSpend` = the
- * caller may see what a customer spent (customer.credit.manage).
+ * caller may see what a customer spent (customer.credit.manage); `withCalls` = he manages the follow-up calls (CRM-3).
  */
-export async function listCustomers(pool: Pool, branchId: string, query: CustomersQuery, withSpend: boolean): Promise<Page<CustomerListRow>> {
+export async function listCustomers(pool: Pool, branchId: string, query: CustomersQuery, withSpend: boolean, withCalls: boolean): Promise<Page<CustomerListRow>> {
   if (query.sort === 'name' && query.level === undefined && query.list === undefined && !query.figures) {
     const db = readerFor(pool);
     if (query.group !== undefined && query.group !== 'none') await activeGroup(db, branchId, query.group);
@@ -188,6 +189,7 @@ export async function listCustomers(pool: Pool, branchId: string, query: Custome
     const held = everybody ?? await readHeldLevels(db, branchId, levels, page.rows);
     const figures = await readOrderFigures(db, branchId, page.rows, withSpend);
     const listSpend = query.list === 'TOP' && withSpend ? await readTopSpend(db, branchId, limits!, page.rows) : null;
+    const calls = query.list !== undefined && withCalls ? await readCustomerFollowUps(db, branchId, page.rows) : null;
     return {
       ...page,
       rows: page.rows.map(id => {
@@ -195,6 +197,7 @@ export async function listCustomers(pool: Pool, branchId: string, query: Custome
         return {
           ...rows.get(id)!, level: level ? { id: level.id, name: level.name, colour: level.colour } : null,
           figures: { ...figures(id), ...(listSpend ? { list_spend: listSpend(id) } : {}) },
+          ...(calls ? { follow_up: calls.get(id)! } : {}),
         };
       }),
     };
@@ -255,7 +258,7 @@ export async function customerLedger(pool: Pool, branchId: string, id: string, q
   return toPage(rows, query.limit, row => [row.entry_no], row => row);
 }
 
-export async function customerDetail(pool: Pool, branchId: string, id: string, withSpend: boolean): Promise<CustomerDetail> {
+export async function customerDetail(pool: Pool, branchId: string, id: string, withSpend: boolean, withCalls: boolean): Promise<CustomerDetail> {
   const db = readerFor(pool);
   const row = await readCustomerRow(db, branchId, id);
   if (!row) throw customerNotFound();
@@ -267,7 +270,8 @@ export async function customerDetail(pool: Pool, branchId: string, id: string, w
   const labels = await readFigures(pool, async read => ({
     level: (await readLevelsOf(read, branchId, [id])).get(id) ?? null, figures: (await readOrderFigures(read, branchId, [id], withSpend))(id),
   }));
-  return { ...row, ledger, pending_credit_requests: pending, ...labels };
+  const { no_contact, open_call } = await readContact(db, branchId, id);
+  return { ...row, ledger, pending_credit_requests: pending, ...labels, no_contact, ...(withCalls ? { open_call } : {}) };
 }
 
 /** Reads the existing customer a 409 DUPLICATE_CUSTOMER_PHONE carries (the Counter routes pass their own, credit-free reader). */
