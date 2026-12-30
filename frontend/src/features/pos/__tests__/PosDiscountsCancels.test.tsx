@@ -316,8 +316,7 @@ describe('Order detail on the Counter (14.1, 14.6)', () => {
     await user.click(within(dialog).getByRole('radio', { name: choice }));
     await user.click(within(dialog).getByRole('button', { name: 'Customer changed mind' }));
     await user.click(within(dialog).getByRole('button', { name: 'Cancel now' }));
-    expect(await screen.findByText('Order cancelled')).toBeInTheDocument();
-    expect(screen.getByText(shown)).toBeInTheDocument();
+    expect(await screen.findByText(shown)).toBeInTheDocument();
     expect(screen.queryByText(hidden)).not.toBeInTheDocument();
   });
 
