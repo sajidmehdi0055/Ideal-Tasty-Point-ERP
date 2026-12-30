@@ -64,15 +64,28 @@ export async function orderOfBranch(client: Db, branchId: string, orderId: strin
   if (!known) throw orderNotFound();
 }
 
+interface SharedDay { id: string; business_date: string }
+const lockOpenDayShared = async (client: Db, branchId: string): Promise<SharedDay | null> => (await client.query<SharedDay>({
+  name: 'pos5-open-day-share',
+  text: `SELECT id, to_char(business_date, 'YYYY-MM-DD') AS business_date FROM pos_business_day WHERE branch_id = $1 AND status = 'OPEN' FOR SHARE`,
+  values: [branchId],
+})).rows[0] ?? null;
+
 /** The branch's OPEN business day, FOR SHARE (a request and a day close never pass each other, MINOR B), or 409 NO_OPEN_DAY. */
-export async function shareOpenDay(client: Db, branchId: string): Promise<{ id: string; business_date: string }> {
-  const day = (await client.query<{ id: string; business_date: string }>({
-    name: 'pos5-open-day-share',
-    text: `SELECT id, to_char(business_date, 'YYYY-MM-DD') AS business_date FROM pos_business_day WHERE branch_id = $1 AND status = 'OPEN' FOR SHARE`,
-    values: [branchId],
-  })).rows[0];
+export async function shareOpenDay(client: Db, branchId: string): Promise<SharedDay> {
+  const day = await lockOpenDayShared(client, branchId);
   if (!day) throw noOpenDay();
   return day;
+}
+
+/**
+ * The same lock for a write that is also allowed while no day is open (a cancellation), or null. Taken BEFORE the rider
+ * and the order (2.4) and before the write's time stamp: the close holds the day while it stamps closed_at, so the write
+ * either commits before the close reads, or is stamped after closed_at (fix-cancel-at-day-close-contract.md). The second
+ * look: after waiting for a close, the first statement cannot see a day started meanwhile.
+ */
+export async function shareOpenDayIfAny(client: Db, branchId: string): Promise<SharedDay | null> {
+  return await lockOpenDayShared(client, branchId) ?? await lockOpenDayShared(client, branchId);
 }
 
 export interface LockedOrder {
