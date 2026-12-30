@@ -5,6 +5,7 @@ import type {
 } from '../domain/approval-types.js';
 import type { TaxSetting } from '../domain/pay-types.js';
 import { paisa } from '../domain/schemas.js';
+import { groupedRupees } from '../../platform/text/money.js';
 import { ts } from './sql-time.js';
 
 /**
@@ -274,11 +275,7 @@ export async function readLinesNow(db: Db, orderId: string): Promise<LineNow[]> 
 }
 
 /** "2,550" / "2,550.50": money as the screens and notifications write it. */
-export function rupees(value: string): string {
-  const [whole, fraction] = value.split('.');
-  const grouped = whole!.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-  return fraction && fraction !== '00' ? `${grouped}.${fraction}` : grouped;
-}
+export const rupees = groupedRupees;
 
 const STAGE_TEXT: Record<CancelStage, string> = { BEFORE_READY: 'in kitchen', AFTER_READY: 'Ready', AFTER_DONE: 'served' };
 
