@@ -93,6 +93,12 @@ try {
   process.exit(1);
 }
 const pool = new Pool({ connectionString: env.DATABASE_URL });
+/**
+ * An idle connection that is lost (database restart) must not end the API: without this listener it would. The pool has
+ * already dropped it and opens a new one when needed. Only the error code is logged, never the connection's details.
+ */
+let logLostConnection = (code: string) => console.error(`DATABASE_CONNECTION_LOST ${code}`);
+pool.on('error', error => logLostConnection('code' in error && typeof error.code === 'string' ? error.code : 'CONNECTION_ENDED'));
 // TEST COPY ONLY: password-free quick login. Off unless TEST_QUICK_LOGIN is set; set but not on the
 // laptop test copy (loopback HOST, NODE_ID laptop-test, a _test / _demo database) -> the API does not start.
 let quickTestLogin = false;
@@ -161,6 +167,7 @@ const app = buildApp({
     push: { config: pushConfig },
   },
 });
+logLostConnection = code => app.log.warn({ code }, 'DATABASE_CONNECTION_LOST');
 if (quickTestLogin) {
   app.log.warn(`${QUICK_LOGIN_FLAG}=on: TEST COPY quick login is ACTIVE - anyone who can open this page signs in as any active user without a password. Never use this on the real install.`);
 }
