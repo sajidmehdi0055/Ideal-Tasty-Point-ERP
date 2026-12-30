@@ -782,3 +782,10 @@ GRANT UPDATE (group_id) ON pos_customer TO :"runtime_role";
 -- docs/engineering/mahir-8.5-timing-waiter-contract.md 3). The delivery time limit (starts at 40) is part
 -- of the per-branch POS setting row (SELECT on pos_setting is granted above).
 GRANT INSERT (delivery_limit_minutes), UPDATE (delivery_limit_minutes) ON pos_setting TO :"runtime_role";
+
+-- CRM-2 (migration 202612310740_pos_customer_lists, docs/engineering/crm-2-customer-lists-contract.md 3). Allergy and
+-- preference of a customer; the limits of the customer lists on the per-branch POS setting row (a new row takes the start
+-- values of the columns, so no INSERT; SELECT on both tables is granted above).
+GRANT INSERT (allergy, preference), UPDATE (allergy, preference) ON pos_customer TO :"runtime_role";
+GRANT UPDATE (crm_new_days, crm_regular_days, crm_regular_orders, crm_not_seen_days, crm_lost_days, crm_top_days, crm_top_count,
+  crm_complaint_days) ON pos_setting TO :"runtime_role";
