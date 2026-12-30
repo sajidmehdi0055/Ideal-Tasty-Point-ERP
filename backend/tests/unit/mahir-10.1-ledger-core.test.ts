@@ -153,7 +153,7 @@ describe('requests (7)', () => {
 });
 
 describe('CSV files and guard messages', () => {
-  const account: Account = { id: A1, code: '6030', name: '=HYPERLINK("x")', account_group: 'EXPENSE', system_key: null, hand_allowed: true, party_kind: null, active: true };
+  const account: Account = { id: A1, code: '6030', name: '=HYPERLINK("x")', account_group: 'EXPENSE', system_key: null, hand_allowed: true, party_kind: null, money_kind: null, active: true };
   it('text cells are safe for a spreadsheet, money cells are plain numbers', () => {
     expect(csvFile(['Code'], [accountCells(account)])).toContain(`6030,"'=HYPERLINK(""x"")",EXPENSE,Hand,,Yes`);
     expect(accountCells({ ...account, name: 'Stock', hand_allowed: false, system_key: 'STOCK', active: false }).map(cell => Object.values(cell)[0]))
@@ -223,7 +223,7 @@ describe('over HTTP without a database', () => {
     purchaseOrderRepository: { create: vi.fn(), update: vi.fn(), cancel: vi.fn(), close: vi.fn(), list: vi.fn(), get: vi.fn() },
     stockTransferRepository: { send: vi.fn(), receive: vi.fn(), cancel: vi.fn(), list: vi.fn(), get: vi.fn() },
   };
-  const account: Account = { id: A1, code: '6030', name: 'Bijli', account_group: 'EXPENSE', system_key: null, hand_allowed: true, party_kind: null, active: true };
+  const account: Account = { id: A1, code: '6030', name: 'Bijli', account_group: 'EXPENSE', system_key: null, hand_allowed: true, party_kind: null, money_kind: null, active: true };
   const detail = (extra: Partial<EntryDetailData> = {}): EntryDetailData => ({
     id: ENTRY, number: 'JV-000003', kind: 'EXPENSE', entry_date: '2027-01-04', narration: 'Bijli', reference: null, state: 'POSTED', amount: '310000.00',
     created_by_name: 'Ali', created_role: 'ACCOUNTANT', created_at: '2027-01-04T05:00:00.000Z', posted_at: '2027-01-04T06:00:00.000Z', decision: null, reverses: null,
@@ -244,6 +244,9 @@ describe('over HTTP without a database', () => {
       years: vi.fn<AccountsRepository['years']>().mockResolvedValue({ today: '2027-04-10', years: [yearData] }),
       createYear: vi.fn<AccountsRepository['createYear']>().mockResolvedValue(yearData),
       setMonthState: vi.fn<AccountsRepository['setMonthState']>().mockResolvedValue(yearData),
+      openingBalances: vi.fn<AccountsRepository['openingBalances']>(),
+      openingPreview: vi.fn<AccountsRepository['openingPreview']>(),
+      saveOpening: vi.fn<AccountsRepository['saveOpening']>(),
       createEntry: vi.fn<AccountsRepository['createEntry']>().mockResolvedValue(detail()),
       listEntries: vi.fn<AccountsRepository['listEntries']>().mockResolvedValue({ rows: [detail()], next_cursor: 'next' }),
       exportEntries: vi.fn<AccountsRepository['exportEntries']>().mockResolvedValue([detail()]),
@@ -255,6 +258,17 @@ describe('over HTTP without a database', () => {
       ledger: vi.fn<AccountsRepository['ledger']>().mockResolvedValue(null),
       trialBalance: vi.fn<AccountsRepository['trialBalance']>().mockResolvedValue({ date_from: null, date_to: null, rows: [], totals: {
         opening_debit: '0.00', opening_credit: '0.00', movement_debit: '0.00', movement_credit: '0.00', closing_debit: '0.00', closing_credit: '0.00' }, difference: '0.00' }),
+      // Mahir 10.3, tested in mahir-10.3-counter-entries.test.ts.
+      links: vi.fn<AccountsRepository['links']>(),
+      setLink: vi.fn<AccountsRepository['setLink']>(),
+      toSort: vi.fn<AccountsRepository['toSort']>(),
+      exportToSort: vi.fn<AccountsRepository['exportToSort']>(),
+      sortEntry: vi.fn<AccountsRepository['sortEntry']>(),
+      checks: vi.fn<AccountsRepository['checks']>(),
+      booksBegun: vi.fn<AccountsRepository['booksBegun']>(),
+      postingBranches: vi.fn<AccountsRepository['postingBranches']>(),
+      pendingDays: vi.fn<AccountsRepository['pendingDays']>(),
+      postDay: vi.fn<AccountsRepository['postDay']>(),
     } satisfies AccountsRepository;
     const app = buildApp({ ...unused, accountsRepository: accounts, authProvider: async () => auth });
     apps.push(app);

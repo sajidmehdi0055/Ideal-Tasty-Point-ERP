@@ -58,6 +58,8 @@ const env = z.object({
   STOP_FILE: z.string().refine(isAbsolute, 'STOP_FILE must be an absolute path').optional(),
   // P1 notifications (design 11.3): technical settings, not business rules.
   NOTIFICATION_WORKER: z.enum(['on', 'off']).default('on'),
+  // Mahir 10.3 (contract 2): off on every copy; only the restaurant server writes automatic accounting entries.
+  ACCOUNTS_WORKER: z.enum(['on', 'off']).default('on'),
   NOTIFICATION_MAX_STREAMS: z.coerce.number().int().min(1).max(100_000).default(500),
   // Live data (ADR-0021 D-02, design 8.2 / 13.3): technical caps.
   LIVE_MAX_EVENTS_PER_SECOND: z.coerce.number().int().min(1).max(10_000).default(50),
@@ -130,6 +132,7 @@ const app = buildApp({
   supplierPriceRepository: new PgSupplierPriceRepository(pool),
   repeatOrderRepository: new PgRepeatOrderRepository(pool),
   accountsRepository: new PgAccountsRepository(pool),
+  accountsWorker: env.ACCOUNTS_WORKER === 'on',
   stockTransferRepository: new PgStockTransferRepository(pool),
   requisitionRepository: new PgRequisitionRepository(pool),
   importRepository: new PgImportRepository(pool),

@@ -290,9 +290,13 @@ export const NAV_SECTIONS: NavSection[] = [
     icon: ReceiptTextIcon,
     items: [
       { to: '/accounts/entries', label: 'Manual entries', pending: false, icon: ClipboardPenIcon, permissions: ['accounts.entry.record', 'accounts.ledger.view'] },
+      // Mahir 10.3 (PKQ-260): the Manager writes sorting entries here; badge = lines still to sort, set by the page.
+      { to: '/accounts/to-sort', label: 'To sort', pending: false, icon: SlidersHorizontalIcon, permissions: ['accounts.entry.record', 'accounts.ledger.view'], badgeNoun: 'to sort' },
       { to: '/accounts/ledger', label: 'Ledger', pending: false, icon: ReceiptTextIcon, permissions: ['accounts.ledger.view'] },
       { to: '/accounts/trial-balance', label: 'Trial balance', pending: false, icon: ClipboardCheckIcon, permissions: ['accounts.ledger.view'] },
+      { to: '/accounts/checks', label: 'Checks', pending: false, icon: ShieldCheckIcon, permissions: ['accounts.ledger.view'] },
       { to: '/accounts/chart', label: 'Chart of accounts', pending: false, icon: ClipboardListIcon, permissions: ['accounts.ledger.view', 'accounts.chart.manage'] },
+      { to: '/accounts/automatic', label: 'Automatic entries', pending: false, icon: ArrowLeftRightIcon, permissions: ['accounts.ledger.view', 'accounts.chart.manage'] },
       { to: '/accounts/years', label: 'Years & months', pending: false, icon: CalendarDaysIcon, permissions: ['accounts.ledger.view', 'accounts.period.lock'] },
     ],
   },

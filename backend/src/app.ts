@@ -70,6 +70,7 @@ import { registerRepeatOrderRoutes } from './inventory/api/repeat-order-routes.j
 import { BILL_FILES_DEFAULTS, BILL_FILE_EXTENSIONS } from './inventory/domain/purchase-bill.js';
 import type { AccountsRepository } from './accounts/application/accounts-repository.js';
 import { AccountsService } from './accounts/application/accounts-service.js';
+import { CounterPosting, CounterPostingWorker } from './accounts/application/counter-posting.js';
 import { registerAccountsRoutes } from './accounts/api/accounts-routes.js';
 import type { FileRouteOptions } from './platform/files/file-routes.js';
 import { FileStorage, type FileStorageConfig } from './platform/files/file-storage.js';
@@ -157,6 +158,11 @@ export interface AppOptions {
    * (`billFiles`); the same pool as the other repositories.
    */
   accountsRepository?: AccountsRepository;
+  /**
+   * Mahir 10.3: true = this process posts the closed business days by itself (server.ts, ACCOUNTS_WORKER=on); false = a copy:
+   * neither that nor "Run now". Absent (tests): only "Run now".
+   */
+  accountsWorker?: boolean;
   /** Mahir 4.4 Part B (contract 4): registers /api/inventory/supplier-prices*. */
   supplierPriceRepository?: SupplierPriceRepository;
   /** Mahir 4.4 Part C: repeating orders and their drafts. */
@@ -428,7 +434,14 @@ export function buildApp(options: AppOptions) {
     registerVarianceRoutes(app, new VarianceService(options.notifications?.pool), authProvider);
   }
   if (options.accountsRepository) {
-    registerAccountsRoutes(app, new AccountsService(options.accountsRepository), authProvider, fileRoutes);
+    const posting = options.accountsWorker === false ? null : new CounterPosting(options.accountsRepository, app.log);
+    registerAccountsRoutes(app, new AccountsService(options.accountsRepository, posting), authProvider, fileRoutes);
+    if (posting) {
+      const worker = new CounterPostingWorker(posting);
+      if (options.accountsWorker) app.addHook('onReady', async () => worker.start());
+      // Before the open requests are waited for: also a "Run now" ends after the day it is writing.
+      app.addHook('preClose', async () => worker.stop());
+    }
   }
   if (options.posRepository) {
     registerPosRoutes(app, options.posRepository, authProvider);

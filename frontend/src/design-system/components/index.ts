@@ -1,5 +1,6 @@
 export { Button, getButtonClassName } from './Button';
 export type { ButtonVariant, ButtonSize } from './Button';
+export { ErrorBox } from './ErrorBox';
 export { FormField } from './FormField';
 export { Input } from './Input';
 export { Select } from './Select';
