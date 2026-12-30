@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useState, type CSSProperties, type ReactNode } from 'react';
 import { Badge, Button, FormField, Input, Select } from '../../../design-system/components';
 import { ClockIcon, XIcon } from '../../../design-system/icons';
 import { formatMoney, formatRs, paisaOf, taxLineText, type BillFigures } from '../money';
@@ -80,6 +80,11 @@ const PLACE_BASE = 'pos-3d h-auto! min-h-8 gap-x-1.5! whitespace-nowrap rounded-
 const PRINT_OUTLINE = `${PLACE_BASE} border-info-700 text-info-700!`;
 const CASH_OUTLINE = `${PLACE_BASE} border-pos-pay text-success-700!`;
 const KEY_HINT = 'text-[10.5px] font-semibold opacity-80';
+
+/** UI Counter 3: the short name shown inside a `.pos-inline-field` box (the field's full label stays its accessible name). */
+function inlineLabel(text: string): CSSProperties {
+  return { '--pos-inline-label': `"${text}"` } as CSSProperties;
+}
 
 /** The top row's unlabelled parts start under the label line of the labelled ones (Reference, Order type). */
 const TOP_ROW_PAD = 'pt-[22px]';
@@ -749,13 +754,14 @@ function OrderTypeFields({
           {orderType !== 'DINE_IN' && picked ? <CustomerFlag customer={picked} /> : null}
           {deliveryLike ? (
             <>
-              <div className="flex items-end gap-2">
+              {/* UI Counter 3: the delivery details in two rows, each field's name inside its box (`.pos-inline-field`). */}
+              <div className="flex items-start gap-1.5">
                 {book.canAdd && picked ? (
                   <button type="button" onClick={() => setAddingAddress(true)} aria-label="Naya address" title="Naya address" className={`${square} bg-action text-[24px] font-bold`}>
                     +
                   </button>
                 ) : null}
-                <div className="min-w-0 flex-1">
+                <div className="pos-inline-field min-w-0 flex-1" style={inlineLabel('ADDRESS')}>
                   {picked && picked.addresses.length > 0 ? (
                     <Select
                       label="Address"
@@ -781,17 +787,20 @@ function OrderTypeFields({
                   )}
                 </div>
               </div>
-              <div className="grid grid-cols-2 items-start gap-2">
-                <AreaPicker areas={areas} selected={customer.areaId ?? ''} onSelect={areaId => onCustomer({ areaId })} error={errors.areaId} />
+              <div className="flex items-start gap-1.5">
+                <div className="min-w-0 flex-[1.4]">
+                  <AreaPicker areas={areas} selected={customer.areaId ?? ''} onSelect={areaId => onCustomer({ areaId })} error={errors.areaId} />
+                </div>
                 {/* Read-only: the area's charge, or the cashier's changed one (POS-4 14.2, 14.2a; changed through "Change delivery charge"). */}
-                <Input label="Delivery charge" value={delivery?.area ? formatRs(delivery.charge) : ''} readOnly tabIndex={-1} className={`${FIELD} bg-canvas-muted`} />
-              </div>
-              {delivery?.plan ? (
-                <div className="w-1/2 shrink-0">
+                <div className="pos-inline-field pos-inline-field--muted w-[124px] shrink-0" style={inlineLabel('CHARGE')}>
+                  <Input label="Delivery charge" value={delivery?.area ? formatRs(delivery.charge) : ''} readOnly tabIndex={-1} className={`${FIELD} text-right`} />
+                </div>
+                {delivery?.plan ? (
+                <div className="pos-inline-field min-w-0 flex-1" style={inlineLabel('RIDER')}>
                   <Select
                     label={CUSTOMER_DELIVERY_TEXT.colPlan}
                     options={[
-                      { value: '', label: CUSTOMER_DELIVERY_TEXT.noPlan },
+                      { value: '', label: 'Tay nahi' },
                       ...delivery.plan.riders.filter(rider => rider.active).map(rider => ({ value: rider.id, label: rider.name })),
                     ]}
                     value={delivery.plan.riderId}
@@ -801,6 +810,7 @@ function OrderTypeFields({
                   />
                 </div>
               ) : null}
+              </div>
             </>
           ) : null}
           {orderType === 'MARKET_DELIVERY' ? (
@@ -811,7 +821,7 @@ function OrderTypeFields({
               {picked && marketCredit ? <MarketCreditLine credit={marketCredit} /> : null}
             </>
           ) : null}
-          {orderType !== 'DINE_IN' && picked ? <CustomerStatsRow customer={picked} /> : null}
+          {orderType !== 'DINE_IN' && picked ? <CustomerStatsRow customer={picked} compact /> : null}
         </div>
         {children}
       </div>
@@ -1046,14 +1056,22 @@ function AreaPicker({ areas, selected, onSelect, error }: { areas: DeliveryArea[
   return (
     <div className="flex flex-col gap-1.5" data-testid="area-picker">
       {active.length > AREA_SEARCH_FROM ? (
-        <Input label="Find area" value={search} onChange={event => setSearch(event.target.value)} autoComplete="off" />
+        <div className="pos-inline-field" style={inlineLabel('FIND')}>
+          <Input label="Find area" value={search} onChange={event => setSearch(event.target.value)} autoComplete="off" className={FIELD} />
+        </div>
       ) : null}
+      <div className="pos-inline-field" style={inlineLabel('AREA')}>
       <Select
         label="Delivery area"
         placeholder="Choose the area"
         options={shown.map(area => ({
           value: area.id,
-          label: `${area.name} · ${paisaOf(area.delivery_charge) === 0n ? 'Free' : formatRs(area.delivery_charge)}${area.name_ur ? ` · ${area.name_ur}` : ''}`,
+          // UI Counter 3: the chosen area shows its name only (its charge is in the box beside it), so the narrow
+          // closed box cannot cut the charge to a wrong-looking figure; the open list shows name, charge and Urdu name.
+          label:
+            area.id === selected
+              ? area.name
+              : `${area.name} · ${paisaOf(area.delivery_charge) === 0n ? 'Free' : formatRs(area.delivery_charge)}${area.name_ur ? ` · ${area.name_ur}` : ''}`,
         }))}
         value={selected}
         onChange={event => onSelect(event.target.value)}
@@ -1061,6 +1079,7 @@ function AreaPicker({ areas, selected, onSelect, error }: { areas: DeliveryArea[
         required
         className={FIELD}
       />
+      </div>
     </div>
   );
 }
