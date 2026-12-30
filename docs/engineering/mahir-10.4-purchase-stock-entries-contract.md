@@ -158,3 +158,10 @@ Fresh from zero, re-run no-op, Down = schema of 0750 exactly, Up again the same,
 - **Q-2 ANSWERED (a), PKQ-262, 2026-12-31: money given at receiving now also lowers Office cash or the bank in the books, and needs no OK (PKQ-168).** (a) **Recommended:** leave it so, he sees it in the list and in Checks; (b) Office cash and bank at receiving wait for his OK, Galla does not. Built as (a) until he answers.
 - **DEFAULT, to be told:** wallet allowed for a transfer; up to 10 parts; reference at receiving; reversal only of the whole payment; adjustments and count differences are inside food used; months locked in order; pairs within two days; a change of the tax setting touches new bills only.
 - **MODULE-BOUNDARIES** gets the POS view `pos_money_account_read` (10.4a) and the Inventory read functions (10.4b) with the build.
+
+## 10. Reviews of 10.4a (2026-12-31)
+- ea12b0d9 (backend, screens, main 20735f78 merged in): Security PASS WITH NOTES, QA PASS WITH NOTES. Fixed in 89b3c7d0: NaN as the amount of a part, 13 older guards on purchase bills, receipts and returns without a fixed search_path, a real bank name in tests.
+- Moved to 10.4b (0780): finite amounts in bills, returns and the other sources, and the open guards on stock movement and cost tables.
+- Left as they are: the statement shows an old cash payment as "Cash" (list and payment say "jagah nahi likhi"); an account switched off in the same moment is refused without the number of its part.
+- Not from this slice: `mahir-7.4-identity-lock-order-postgres.test.ts:214` failed in the reviewer's environment also on main 20735f78 (timing).
+- Deploy: API, migration 0770 and screens together, then `runtime-grants.sql`. The full suites are run by the Master at the merge.
