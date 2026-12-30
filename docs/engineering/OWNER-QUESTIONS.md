@@ -347,6 +347,9 @@ The design is approved for building; the owner wants to improve the look further
 |---|---|---|---|
 | PKQ-330 | New look of the Counter's New order screen: cart over the whole right side up to the header, one row per cart item, smaller raised ("3D") buttons, thinner header, "+" inside the customer field, History only with a picked customer, Reference in the top row. Owner: "is screen ko code ma add kro, baqi bad ma dekhtay han" | 2026-12-30 | CONFIRMED. Built as `ui-counter-1-cart-layout-contract.md`; look and order only, no money rule touched |
 | PKQ-331 | With a picked customer the top row is tight on a 1366 px screen: (1) narrower Order type, (2) History as an icon, (3) as it is | OPEN; DEFAULT (Master, PKQ-103): as designed (word button, name cut with "…", full text as tooltip); "+" hidden while a customer is picked |
+| PKQ-270 | Phase 11.2: Mahir has service charges, rounding of the bill and a time limit for cancelling an item, in no slice of ours. Which are wanted? (Recommended: none now; the first two change the bill's total, look again after the trial.) Owner: "abhi teeno nahi" | 2026-12-30 | CONFIRMED. None is built |
+| PKQ-271 | Printers. Owner: "ham nay lan printers use krnay han" | 2026-12-30 | CONFIRMED: LAN printers. How the slips reach them (a new way of printing) is OPEN: design and his separate OK in slice 11.4. Until then printing stays as today |
+| PKQ-272 | Design of 11.2 (All settings; This computer, without the paper width, which goes to each printer in 11.4) | 2026-12-30 | CONFIRMED ("ok"). Built as `mahir-11.2-settings-home-contract.md` |
 
 **Owner answers 2026-12-29 / 30, CRM** (chat "CRM"; asked one at a time in Roman Urdu; plan in the Project file claude/CRM-PLAN.md; first contract [crm-1-customer-page-contract.md](crm-1-customer-page-contract.md)):
 

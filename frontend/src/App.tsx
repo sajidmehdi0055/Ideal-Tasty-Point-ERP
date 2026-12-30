@@ -239,6 +239,8 @@ function SignedInApp() {
 
           <Route path="/notifications" element={<Screens.NotificationCentrePage />} />
           <Route path="/notifications/:id" element={<Screens.NotificationPage />} />
+          <Route path="/settings" element={<Screens.SettingsHomePage />} />
+          <Route path="/settings/this-computer" element={<Screens.ThisComputerPage />} />
           <Route path="/settings/notifications" element={<Screens.PhoneNotificationsPage />} />
 
           <Route path="*" element={<HomeRedirect />} />
