@@ -28,7 +28,7 @@ function lineName(line: Line): string {
 
 /**
  * The line under "Order cancelled". Served food that came back is kept as a spare only in an open business day (5.3), so
- * a cancelled served line and no spare means that no day was open: the person is told, or nobody writes the wastage.
+ * a cancelled served line and no spare means that no day was open: the person is told.
  */
 export function cancelledDetail(cancellation: Pick<Cancellation, 'kept_as_spare' | 'lines'>, foodCameBack: boolean): string {
   const served = cancellation.lines.some(line => line.kind !== 'DEAL' && line.stage === 'AFTER_DONE');
