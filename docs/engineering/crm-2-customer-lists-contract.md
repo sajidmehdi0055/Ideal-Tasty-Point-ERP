@@ -109,3 +109,13 @@ Tests with a list of migrations, to extend with `202612310740_pos_customer_lists
 - AC-12 Migration: fresh, no-op, Down / Up, refusal with a text.
 
 Old tests that must pass: integration 1.2, 1.3, 1.11, 8.5, 9.1, 9.4, crm-1, pos-payments, db-reference; unit 8.5, 9.4, reference-docs; frontend PosCustomers, PosCustomerBook, Mahir94*, Mahir111*, Mahir85*, Crm1*, nav-items (paths too), AppShell, Sidebar, HomeRedirect. The full suites once at the end.
+
+## 8. Review record
+
+2026-12-30, independent combined QA + Security review of 95c97c40: PASS WITH NOTES, no BLOCKER or MAJOR. Review condition met. Fixed: on a phone the chosen list's heading went under the top bar; a test now protects R-9 for the order lists.
+
+Known, left as it is:
+- `GET /api/pos/customers` is also read by the Counter's credit customer picker and blacklist window, so that JSON carries the two texts (section 4); the Counter does not show them.
+- Someone given `pos.setup` without `customer.credit.manage` could work out the order by spend by changing `crm_top_count` (each change is audited). No standard role has that pair.
+
+The reviewer comes from the same provider as the implementer. The full suites run on the head that becomes main.

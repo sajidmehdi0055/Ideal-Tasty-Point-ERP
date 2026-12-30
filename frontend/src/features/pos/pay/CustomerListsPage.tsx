@@ -145,7 +145,7 @@ function ListsScreen() {
           ) : null}
         </nav>
 
-        <section ref={panel} aria-label={title} className={CARD}>
+        <section ref={panel} aria-label={title} className={`scroll-mt-20 ${CARD}`}>
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line p-3">
             <h2 className="text-[15px] font-bold text-ink">
               {title}

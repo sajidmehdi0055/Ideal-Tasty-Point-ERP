@@ -125,6 +125,13 @@ beforeAll(async () => {
   await complain(off.phone);
   await h.ok('Manager', 'PATCH', `/api/pos/customers/${off.id}`, { active: false });
 
+  // R-9: switched off, they would else be on NEW and REGULAR, and on NOT_SEEN and LOST.
+  for (const [name, days] of [['Off fresh', [1, 2, 3, 4]], ['Off long ago', [70]]] as const) {
+    const gone = await customer(name);
+    for (const day of days) await order(gone, day * DAY);
+    await h.ok('Manager', 'PATCH', `/api/pos/customers/${gone.id}`, { active: false });
+  }
+
   const angry = await customer('Complained');
   await complain(angry.phone);
   await complain(angry.phone);
