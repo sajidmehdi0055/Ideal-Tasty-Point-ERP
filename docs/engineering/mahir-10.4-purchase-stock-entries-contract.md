@@ -21,7 +21,7 @@ Status: **CONTRACT for the build; screens of section 6 need the owner's OK befor
 | A-4 | Reference: transfer and cheque required, card optional, cash none (4.4 D-7), **now also at receiving**, where none was asked | DEFAULT, on the drawing |
 | A-5 | The Owner approves or rejects the payment once, as a whole. Then every part counts except a cheque, which counts when it is cleared; a bounced or cancelled cheque never counts and the other parts stay | PKQ-155, 158, 258 |
 | A-6 | Reversal takes back the whole payment, that is the parts that count. While a cheque of it still waits: `SUPPLIER_PAYMENT_NOT_COUNTED`; mark the cheque first. Nothing of what was given at receiving can be reversed (as today) | DEFAULT |
-| A-7 | Money at receiving needs no approval, as today | PKQ-168; see Q-2 |
+| A-7 | Money at receiving needs no approval, as today | PKQ-168, PKQ-262 |
 | A-8 | **Old records are not changed:** read as one part without a cash source, with a bank only where the payment had one. An old payment still waiting is approved, an old cheque cleared, as before | technical |
 
 **States** of a payment stay the seven of 4.4. `CHEQUE_TO_CLEAR`: a cheque waits, other parts may already count. `BOUNCED`: nothing counts. `COUNTED`: something counts and nothing waits.
@@ -155,6 +155,6 @@ Fresh from zero, re-run no-op, Down = schema of 0750 exactly, Up again the same,
 
 ## 9. Open for the owner, and defaults to tell him
 - **Q-1 ANSWERED (a), PKQ-261, 2026-12-31: a place was not counted on the last day.** (a) **Recommended:** the Owner alone may still lock the month after a clear warning that names the places; for them the software's own figure is used and the month is marked "ginti poori nahi"; (b) the month stays open until a count, then taken on a later day with that day's stock.
-- **Q-2 (does not block): money given at receiving now also lowers Office cash or the bank in the books, and needs no OK (PKQ-168).** (a) **Recommended:** leave it so, he sees it in the list and in Checks; (b) Office cash and bank at receiving wait for his OK, Galla does not. Built as (a) until he answers.
+- **Q-2 ANSWERED (a), PKQ-262, 2026-12-31: money given at receiving now also lowers Office cash or the bank in the books, and needs no OK (PKQ-168).** (a) **Recommended:** leave it so, he sees it in the list and in Checks; (b) Office cash and bank at receiving wait for his OK, Galla does not. Built as (a) until he answers.
 - **DEFAULT, to be told:** wallet allowed for a transfer; up to 10 parts; reference at receiving; reversal only of the whole payment; adjustments and count differences are inside food used; months locked in order; pairs within two days; a change of the tax setting touches new bills only.
 - **MODULE-BOUNDARIES** gets the POS view `pos_money_account_read` (10.4a) and the Inventory read functions (10.4b) with the build.
