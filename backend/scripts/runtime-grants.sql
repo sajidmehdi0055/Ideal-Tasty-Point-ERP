@@ -782,3 +782,11 @@ GRANT UPDATE (group_id) ON pos_customer TO :"runtime_role";
 -- docs/engineering/mahir-8.5-timing-waiter-contract.md 3). The delivery time limit (starts at 40) is part
 -- of the per-branch POS setting row (SELECT on pos_setting is granted above).
 GRANT INSERT (delivery_limit_minutes), UPDATE (delivery_limit_minutes) ON pos_setting TO :"runtime_role";
+
+-- Mahir parity slice 11.1 (migration 202612310760_activity_log_read, docs/engineering/mahir-11.1-activity-contract.md 2).
+-- The Activity screen reads audit rows only through these SECURITY DEFINER functions (one branch, at most 31 days, a row
+-- limit, personal values hidden). No SELECT on the view activity_log or on any audit table; the audit tables stay
+-- insert-only. activity_hide() and activity_check_range() are called by them only (no grant).
+GRANT EXECUTE ON FUNCTION
+  activity_log_page(text, timestamptz, timestamptz, text[], text[], boolean, text, uuid[], timestamptz, uuid, integer),
+  activity_log_counts(text, timestamptz, timestamptz, text[], text[], text), activity_order_events(text, uuid) TO :"runtime_role";
