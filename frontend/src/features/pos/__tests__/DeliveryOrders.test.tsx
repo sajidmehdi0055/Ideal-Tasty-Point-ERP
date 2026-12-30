@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderWithAuth } from '../../../test/auth';
 import { defaultPermissions } from '../../../test/permissions';
@@ -266,6 +266,14 @@ describe('bulk actions (UI Counter 6)', () => {
   };
   const bulk = (name: string | RegExp) => within(screen.getByRole('group', { name: 'Ticked orders' })).getByRole('button', { name });
 
+  const pastCloseGuard = () => act(() => new Promise(resolve => setTimeout(resolve, 650)));
+  /** An answer that comes only when told. */
+  const held = (answer: () => Response) => {
+    let release = () => {};
+    const gate = new Promise<void>(resolve => (release = resolve));
+    return { handler: () => gate.then(answer), release: () => release() };
+  };
+
   it('nothing ticked: no bulk action; Select all ticks the rows shown and again unticks them', async () => {
     const { user } = await openTable({}, undefined, [A, B, C, D]);
     for (const name of ['Bulk print', 'Bulk deliver', 'Bulk payment', 'Bulk payment & print']) expect(bulk(name)).toBeDisabled();
@@ -300,6 +308,7 @@ describe('bulk actions (UI Counter 6)', () => {
     ]);
     expect(dialog.getByTestId('bulk-total')).toHaveTextContent('950.50');
     expect(dialog.queryByRole('alert')).not.toBeInTheDocument();
+    await pastCloseGuard();
     await user.click(dialog.getByRole('button', { name: 'Close' }));
     // Only the order that could not be paid is still ticked.
     expect(screen.getByText('1 ticked')).toBeInTheDocument();
@@ -319,7 +328,7 @@ describe('bulk actions (UI Counter 6)', () => {
     await user.click(bulk('Bulk payment (3)'));
     const dialog = within(await screen.findByRole('dialog', { name: 'Bulk payment' }));
     await user.click(dialog.getByRole('button', { name: /^Receive/ }));
-    const retry = await dialog.findByRole('button', { name: 'Retry it' });
+    const retry = await dialog.findByRole('button', { name: 'Retry' });
     expect(dialog.getByTestId('bulk-pay-a1x')).toHaveAttribute('data-status', 'refused');
     expect(dialog.getByTestId('bulk-pay-b1x')).toHaveAttribute('data-status', 'lost');
     expect(dialog.getByTestId('bulk-total')).toHaveTextContent('Rs 0');
@@ -334,7 +343,83 @@ describe('bulk actions (UI Counter 6)', () => {
     expect(calls[1]!.body).toEqual(calls[0]!.body);
     expect(api.calls('POST', '/api/pos/orders/a1x/payments')).toHaveLength(1);
     expect(dialog.getByTestId('bulk-total')).toHaveTextContent('850.50');
-    expect(dialog.getByRole('alert')).toHaveTextContent(/Some bills were not received/);
+    expect(dialog.getByRole('alert')).toHaveTextContent(/were not taken by this payment/);
+  });
+
+  it('while sending: a second press and Esc do nothing; a double press never closes the result unseen', async () => {
+    const answer = held(() => apiError(409, 'BILL_TOTAL_CHANGED', 'changed', {}));
+    const { api, user } = await openTable({ 'POST /api/pos/orders/a1x/payments': answer.handler }, undefined, [A]);
+    await tick(user, 1);
+    await user.click(bulk('Bulk payment (1)'));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Bulk payment' }));
+    const receive = dialog.getByRole('button', { name: /^Receive/ });
+    await user.dblClick(receive);
+    expect(receive).toBeDisabled();
+    await user.keyboard('{Escape}');
+    expect(screen.getByRole('dialog', { name: 'Bulk payment' })).toBeInTheDocument();
+    answer.release();
+    await user.click(await dialog.findByRole('button', { name: 'Close' }));
+    expect(dialog.getByTestId('bulk-pay-a1x')).toHaveAttribute('data-status', 'refused');
+    expect(api.calls('POST', '/api/pos/orders/a1x/payments')).toHaveLength(1);
+    await pastCloseGuard();
+    await user.click(dialog.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('a lost answer stops the run; a refusal of the retry does not turn it into "not taken"', async () => {
+    let first = true;
+    const { api, user } = await openTable(
+      {
+        'POST /api/pos/orders/a1x/payments': () => {
+          const answer = first ? apiError(503, 'UNAVAILABLE', 'down', {}) : apiError(403, 'FORBIDDEN', 'no', {});
+          first = false;
+          return answer;
+        },
+        'POST /api/pos/riders/r1/receipts': received,
+      },
+      undefined,
+      [A, B, C],
+    );
+    await user.click(bulk('Select all'));
+    await user.click(bulk('Bulk payment (3)'));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Bulk payment' }));
+    await user.click(dialog.getByRole('button', { name: /^Receive/ }));
+    const retry = await dialog.findByRole('button', { name: 'Retry' });
+    expect(dialog.getByTestId('bulk-pay-b1x')).toHaveTextContent('Not sent yet');
+    await user.click(retry);
+    await waitFor(() => expect(api.calls('POST', '/api/pos/orders/a1x/payments')).toHaveLength(2));
+    await dialog.findByRole('button', { name: 'Retry' });
+    expect(dialog.getByTestId('bulk-pay-a1x')).toHaveAttribute('data-status', 'lost');
+    expect(dialog.getByRole('alert')).toHaveTextContent(/not known if that bill was taken/);
+    expect(api.calls('POST', '/api/pos/riders/r1/receipts')).toHaveLength(0);
+  });
+
+  it('leaving the page stops the run: the bills not sent yet are not sent', async () => {
+    const answer = held(() => paidBill('a1x'));
+    const { api, user } = await openTable({ 'POST /api/pos/orders/a1x/payments': answer.handler, 'POST /api/pos/riders/r1/receipts': received }, undefined, [A, B, C]);
+    await user.click(bulk('Select all'));
+    await user.click(bulk('Bulk payment (3)'));
+    await user.click(within(await screen.findByRole('dialog', { name: 'Bulk payment' })).getByRole('button', { name: /^Receive/ }));
+    cleanup();
+    answer.release();
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(api.calls('POST', '/api/pos/riders/r1/receipts')).toHaveLength(0);
+  });
+
+  it('a Market Delivery bill (on the partner\'s account) is not in the bulk payment; more than 50 orders: no bulk print or payment', async () => {
+    const market = row({ id: 'm1x', order_number: 900, token_no: 900, order_type: 'MARKET_DELIVERY', due: '700.00' });
+    const many = Array.from({ length: 49 }, (_, i) => row({ id: `n${i}`, order_number: 100 + i, token_no: 100 + i, due: '10.00' }));
+    const { user } = await openTable({}, undefined, [market, A, ...many]);
+    await user.click(bulk('Select all'));
+    expect(screen.getByText('51 ticked')).toBeInTheDocument();
+    expect(bulk('Bulk payment (50)')).toBeDisabled();
+    expect(bulk('Bulk print')).toBeDisabled();
+    await tick(user, 100);
+    expect(bulk('Bulk print')).toBeEnabled();
+    await user.click(bulk('Bulk payment (49)'));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Bulk payment' }));
+    expect(dialog.queryByTestId('bulk-pay-m1x')).not.toBeInTheDocument();
+    expect(dialog.getByText(/1 ticked order is not in this payment/)).toBeInTheDocument();
   });
 
   it('JazzCash with one reference goes to every bill; a card needs its reference first; the & print button prints once', async () => {
@@ -372,16 +457,38 @@ describe('bulk actions (UI Counter 6)', () => {
     expect(api.calls('POST', '/api/pos/rider-handovers/hc/delivered')).toHaveLength(1);
   });
 
-  it('Bulk print: one print job, a rider slip shared by two orders once', async () => {
+  it('Bulk deliver: one that fails is named, the other is delivered', async () => {
+    const { user } = await openTable(
+      {
+        'POST /api/pos/rider-handovers/hb/delivered': () => json({ handover: handover({ order_id: 'b1x' }) }),
+        'POST /api/pos/rider-handovers/hc/delivered': () => apiError(409, 'HANDOVER_NOT_OUT', 'no', {}),
+      },
+      undefined,
+      [B, C],
+    );
+    await tick(user, 2, 3);
+    await user.click(bulk('Bulk deliver (2)'));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delivered' }));
+    expect(await screen.findByText('1 delivered')).toBeInTheDocument();
+    expect(screen.getByText('1 not marked delivered')).toBeInTheDocument();
+    expect(screen.getByText(/^Token 3: /)).toBeInTheDocument();
+  });
+
+  it('Bulk print: one print job with a page break, a slip shared by two orders once; an order without a paper is named', async () => {
+    let paper = '';
+    const printed = vi.spyOn(window, 'print').mockImplementation(() => void (paper = document.getElementById('pos-receipt-print')?.innerHTML ?? ''));
     const { api, user } = await openTable(
       { 'GET /api/pos/rider-slips/s17': () => json(slip()), 'POST /api/pos/orders/a1x/unpaid-bill/print': () => json({ receipt: receipt() }) },
-      undefined,
-      [A, B, C],
+      defaultPermissions('CASHIER').filter(code => code !== 'pos.bill.reprint'),
+      [A, B, C, D],
     );
-    await tick(user, 1, 2, 3);
+    await tick(user, 1, 2, 3, 4);
     await user.click(bulk('Bulk print'));
     await waitFor(() => expect(api.calls('GET', '/api/pos/rider-slips/s17')).toHaveLength(1));
     expect(api.calls('POST', '/api/pos/orders/a1x/unpaid-bill/print')).toHaveLength(1);
+    await waitFor(() => expect(printed).toHaveBeenCalledTimes(1));
+    expect(paper.match(/break-after: page/g)).toHaveLength(1);
+    expect(screen.getByText('Token 4: no bill you may print')).toBeInTheDocument();
   });
 
   it('without the permissions: no bulk payment, no bulk deliver', async () => {

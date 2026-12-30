@@ -79,7 +79,7 @@ const PILL = 'inline-flex items-center whitespace-nowrap rounded-full border fon
 const KITCHEN_ORDER = Object.keys(KITCHEN) as KitchenStep[];
 const DELIVERY_ORDER = Object.keys(DELIVERY) as DeliveryStep[];
 
-/** A rider receipt takes at most 50 orders. */
+/** A rider receipt takes at most 50 orders; the same limit for a bulk print (each print is recorded). */
 const BULK_MAX = 50;
 type Bulk = { kind: 'DELIVER' } | { kind: 'PAY'; items: BulkItem[]; skipped: number; print: boolean };
 
@@ -481,29 +481,26 @@ export function DeliveryOrders({
   const tickedRows = shownRows.filter(row => ticked.has(row.id));
   const toDeliver = canMarkDelivered ? tickedRows.filter(row => row.handover_id && row.handover_status === 'OUT' && !row.delivered_at) : [];
   const toPay = tickedRows.flatMap(row => {
-    const way = payWay(row);
+    // Market Delivery is paid on the partner's account only (PKQ-104): the row's own button, never cash here.
+    const way = row.order_type === 'MARKET_DELIVERY' ? null : payWay(row);
     return way ? [{ row, way }] : [];
   });
-  const tooMany = toPay.length > BULK_MAX;
+  const tooMany = tickedRows.length > BULK_MAX;
   const allTicked = shownRows.length > 0 && tickedRows.length === shownRows.length;
   const tickAll = () => setTicked(allTicked ? new Set() : new Set(shownRows.map(row => row.id)));
 
   /** Bulk print: each ticked order's paper (its rider slip while out unpaid, one slip once), in one print job. */
   async function bulkPrint() {
     const papers = new Map<string, { label: string; make: () => Promise<ReactNode> }>();
+    const problems: string[] = [];
     for (const row of tickedRows) {
       const slip = row.slip_id;
-      if (row.payment_state === 'WITH_RIDER') {
-        if (slip) papers.set(slip, { label: orderHandle(row), make: () => riderSlipNode(slip, receiptText) });
-      } else if (billPrintAllowed(row, canReprint)) papers.set(row.id, { label: orderHandle(row), make: () => billPrintNode(row) });
-    }
-    if (papers.size === 0) {
-      toast.error({ title: 'Nothing to print', detail: 'The ticked orders have no bill you may print.' });
-      return;
+      if (row.payment_state === 'WITH_RIDER' && slip) papers.set(slip, { label: orderHandle(row), make: () => riderSlipNode(slip, receiptText) });
+      else if (row.payment_state !== 'WITH_RIDER' && billPrintAllowed(row, canReprint)) papers.set(row.id, { label: orderHandle(row), make: () => billPrintNode(row) });
+      else problems.push(`${orderHandle(row)}: no bill you may print`);
     }
     setBulkPrinting(true);
     const pages: ReactNode[] = [];
-    const problems: string[] = [];
     for (const paper of papers.values()) {
       try {
         pages.push(await paper.make());
@@ -683,7 +680,7 @@ export function DeliveryOrders({
           <span className="text-[12.5px] font-bold text-ink" aria-live="polite">
             {tickedRows.length === 0 ? 'Tick orders for:' : `${tickedRows.length} ticked`}
           </span>
-          <Button size="xs" variant="secondary" disabled={tickedRows.length === 0} loading={bulkPrinting} onClick={() => void bulkPrint()}>
+          <Button size="xs" variant="secondary" disabled={tickedRows.length === 0 || tooMany} loading={bulkPrinting} onClick={() => void bulkPrint()}>
             Bulk print
           </Button>
           {canMarkDelivered ? (
@@ -704,7 +701,7 @@ export function DeliveryOrders({
           <Button size="xs" variant="secondary" disabled={shownRows.length === 0} onClick={tickAll}>
             {allTicked ? 'Untick all' : 'Select all'}
           </Button>
-          {tooMany ? <span className="text-[12px] text-warning-700">At most {BULK_MAX} bills in one bulk payment.</span> : null}
+          {tooMany ? <span className="text-[12px] text-warning-700">At most {BULK_MAX} orders in one bulk print or payment.</span> : null}
         </div>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
           <Chips label="Kitchen" order={KITCHEN_ORDER} looks={KITCHEN} counts={counts} chosen={kitchen} onChoose={setKitchen} />
