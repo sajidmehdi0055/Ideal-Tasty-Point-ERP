@@ -23,6 +23,8 @@ export interface DeliveryCorrection {
 /** Mahir 1.11 (B5): a hand-over candidate = the board row + the area, address and charge now (the plan is on the row). */
 export interface HandoverCandidate extends PosOrderRow {
   delivery_area_id: string | null; delivery_area_name: string | null; delivery_address: string | null; delivery_charge: Money;
+  /** Mahir 11.3: `grand_total` when paid digitally; null with one rate or when paid. */
+  digital_total: Money | null;
 }
 
 export interface DeliveryArea {
@@ -47,6 +49,8 @@ export interface RiderHandover {
   handed_at: string; due_at: string; handed_by_name: string;
   paid_before: boolean;
   subtotal: Money | null; delivery_charge: Money | null; tax: (TaxSetting & { amount: Money }) | null; amount_due: Money;
+  /** Mahir 11.3: what the order comes to when the customer pays digitally; null with one rate. He owes `amount_due`, the cash total. */
+  digital_total: Money | null;
   /** POS-5 (6.9): + CANCELLED (its order cancelled whole), WRITTEN_OFF (a write-off). */
   status: 'OUT' | 'SETTLED' | 'CANCELLED' | 'WRITTEN_OFF'; settled_at: string | null;
   business_date: string;
@@ -74,6 +78,8 @@ export interface RiderReceiptLine {
   handover_id: string; order_number: number; token_no: number | null; customer_name: string; area_name: string;
   paid_before: boolean; amount: Money; method_name: string | null; method_kind: Exclude<MethodKind, 'CREDIT'> | null;
   reference: string | null; bill_number: number | null;
+  /** Mahir 11.3: what was received for it (the bill's total); `amount` stays the slip's amount. */
+  received: Money;
 }
 export interface RiderReceipt {
   id: string; receipt_number: number; rider: { id: string; name: string; phone: string };

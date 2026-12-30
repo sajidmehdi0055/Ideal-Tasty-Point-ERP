@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { cursorParam, limitParam, PAGE_DEFAULT_LIMIT, searchParam, timestampText } from '../../inventory/domain/paging.js';
 import { AppError } from '../../errors.js';
 import { idSchema, normaliseMoney } from './schemas.js';
+import { parseBillNo } from './bill-tax.js';
 import { isDeliveryLike, ORDER_TYPES, type PaymentState } from './order-types.js';
 import { approverSchema, type ApproverInput } from '../../auth/approver-check.js';
 
@@ -277,8 +278,15 @@ function listParam<T extends readonly [string, ...string[]]>(values: T) {
     .transform(value => (Array.isArray(value) ? value : [value]).flatMap(part => part.split(',')).map(part => part.trim()))
     .pipe(z.array(z.enum(values)).min(1).max(values.length).refine(list => new Set(list).size === list.length, 'each value once'));
 }
-/** A whole number as typed in a filter box (token, bill or order number). */
+/** A whole number as typed in a filter box (token or order number). */
 const numberParam = z.string().trim().regex(/^[0-9]{1,15}$/, 'must be a whole number').transform(Number);
+/** Mahir 11.3: a bill number, with or without its mark. */
+export const billNoParam = z.string().max(40).transform((value, ctx) => {
+  const billNo = parseBillNo(value);
+  if (billNo) return billNo;
+  ctx.addIssue({ code: 'custom', message: 'must be a bill number, such as 15240 or ITP-15240' });
+  return z.NEVER;
+});
 const textParam = (max: number) => z.string().trim().min(1).max(max).refine(value => !value.includes('\u0000'), 'NUL characters are invalid');
 
 /**
@@ -304,7 +312,7 @@ const orderFilters = {
   placed_by: idSchema.optional(),
   area_id: idSchema.optional(),
   token: numberParam.optional(),
-  bill_no: numberParam.optional(),
+  bill_no: billNoParam.optional(),
   order_no: numberParam.optional(),
   reference: textParam(30).optional(),
 };

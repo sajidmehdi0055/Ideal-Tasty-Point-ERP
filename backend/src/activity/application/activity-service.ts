@@ -109,9 +109,8 @@ export class ActivityService {
     const { auth } = this.caller(context);
     requireAllPermissions(context, ['activity.view', 'pos.order.view']);
     const { number } = orderTrailQuerySchema.parse(query ?? {});
-    const digits = number.replace(/^0+(?=.)/, '');
     const match = await this.read(async client => {
-      const found = await orderByNumber(client, auth.branchId, digits);
+      const found = await orderByNumber(client, auth.branchId, number);
       const orderId = found.order ?? found.bill?.order_id ?? null;
       if (orderId === null) throw new AppError(404, 'POS_ORDER_NOT_FOUND', 'Order not found');
       const extra = await readOrderEvents(client, auth.branchId, orderId);

@@ -1,5 +1,6 @@
 import type { PoolClient } from 'pg';
-import { readNameRows, SEARCH_MAX_IDS, type SearchTerm } from '../../platform/db/name-rows.js';
+import { readNameRows, SEARCH_MAX_IDS, type NameRow, type SearchTerm } from '../../platform/db/name-rows.js';
+import { billLabel, type BillNo } from '../domain/bill-tax.js';
 
 /**
  * Mahir 11.1 (docs/engineering/mahir-11.1-activity-contract.md 11): what the Activity composer reads of POS: the names
@@ -13,7 +14,7 @@ const sizeName = "i.name || CASE WHEN s.name <> '' THEN ' ' || s.name ELSE '' EN
 
 const NAMES: Readonly<Record<string, string>> = {
   order: 'SELECT o.id, o.order_number::text AS name FROM pos_order o WHERE o.branch_id = $1 AND o.id = ANY($2::uuid[])',
-  bill: `SELECT b.id, b.bill_number::text AS name, o.order_number::text AS order_number FROM pos_bill b JOIN pos_order o ON o.id = b.order_id
+  bill: `SELECT b.id, b.bill_number::text AS name, b.bill_mark AS mark, o.order_number::text AS order_number FROM pos_bill b JOIN pos_order o ON o.id = b.order_id
          WHERE b.branch_id = $1 AND b.id = ANY($2::uuid[])`,
   order_line: `SELECT l.id, ${lineName} AS name, l.quantity::text AS quantity, l.line_kind AS kind FROM pos_order_line l WHERE l.branch_id = $1 AND l.id = ANY($2::uuid[])`,
   // The items of a cancellation, one text line each (a refund's row names only its cancellation).
@@ -44,8 +45,12 @@ const NAMES: Readonly<Record<string, string>> = {
   department: simple('pos_department'), delivery_area: simple('pos_delivery_area'), payment_method: simple('pos_payment_method'), expense_head: simple('pos_expense_head'),
 };
 
-export const namesOf = (client: Db, branchId: string, idsByEntity: Readonly<Record<string, readonly string[]>>) =>
-  readNameRows(client, 'mahir111-pos', NAMES, branchId, idsByEntity);
+export async function namesOf(client: Db, branchId: string, idsByEntity: Readonly<Record<string, readonly string[]>>): Promise<Record<string, Map<string, NameRow>>> {
+  const names = await readNameRows(client, 'mahir111-pos', NAMES, branchId, idsByEntity);
+  // Mahir 11.3: + the bill's number as printed.
+  for (const [id, { mark = null, ...row }] of names.bill ?? []) names.bill!.set(id, { ...row, label: billLabel(mark, row.name!) });
+  return names;
+}
 
 const FOUND = (sql: string) => `SELECT f.id, to_char(f.at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US') AS at FROM (${sql}) f(id, at, kind) WHERE NOT f.kind = ANY($3::text[]) ORDER BY f.at DESC, f.id LIMIT ${SEARCH_MAX_IDS}`;
 
@@ -80,13 +85,14 @@ export async function idsFor(client: Db, branchId: string, term: SearchTerm, hid
   })).rows;
 }
 
-/** Order trail (contract 8): the order of a number, and the order whose bill has that number (two series). */
-export async function orderByNumber(client: Db, branchId: string, digits: string): Promise<{ order: string | null; bill: { order_id: string; order_number: string } | null }> {
+/** Order trail (contract 8): the order of a number, and the order whose bill has that number (two series). With a mark only that bill (Mahir 11.3). */
+export async function orderByNumber(client: Db, branchId: string, { mark, number }: BillNo): Promise<{ order: string | null; bill: { order_id: string; order_number: string } | null }> {
   const row = (await client.query<{ order_id: string | null; bill_order_id: string | null; bill_order_number: string | null }>({
     name: 'mahir111-order-by-number',
-    text: `SELECT (SELECT id FROM pos_order WHERE branch_id = $1 AND order_number = $2::bigint) AS order_id, b.order_id AS bill_order_id, o.order_number::text AS bill_order_number
-           FROM (SELECT 1) one LEFT JOIN pos_bill b ON b.branch_id = $1 AND b.bill_number = $2::bigint LEFT JOIN pos_order o ON o.id = b.order_id`,
-    values: [branchId, digits],
+    text: `SELECT (SELECT id FROM pos_order WHERE branch_id = $1 AND order_number = $2::bigint AND $3::text IS NULL) AS order_id, b.order_id AS bill_order_id, o.order_number::text AS bill_order_number
+           FROM (SELECT 1) one LEFT JOIN pos_bill b ON b.branch_id = $1 AND b.bill_number = $2::bigint AND ($3::text IS NULL OR b.bill_mark = $3)
+           LEFT JOIN pos_order o ON o.id = b.order_id`,
+    values: [branchId, number, mark],
   })).rows[0]!;
   return { order: row.order_id, bill: row.bill_order_id === null ? null : { order_id: row.bill_order_id, order_number: row.bill_order_number! } };
 }

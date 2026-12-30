@@ -24,6 +24,7 @@ export const CUSTOMER_TYPE_WORDS: Words = { INDIVIDUAL: 'Aam customer', BUSINESS
 export const LOCATION_TYPE_WORDS: Words = { STORE: 'Store', KITCHEN: 'Kitchen', FREEZER: 'Freezer' };
 export const SUPPLIER_TYPE_WORDS: Words = { CASH: 'Cash', CREDIT: 'Udhaar' };
 export const PAYMENT_DIRECTION_WORDS: Words = { TO_SUPPLIER: 'Supplier ko', FROM_SUPPLIER: 'Supplier se' };
+export const TAX_GROUP_WORDS: Words = { CASH: 'Cash rate', DIGITAL: 'Digital rate' };
 export const TAX_MODE_WORDS: Words = { EXCLUSIVE: 'Bill ke upar', INCLUSIVE: 'Bill ke andar' };
 export const ENTRY_KIND_WORDS: Words = {
   EXPENSE: 'Kharcha', MONEY_IN: 'Paisa aaya', TRANSFER: 'Transfer', OWNER_DREW: 'Owner ne nikala', JOURNAL: 'Journal', REVERSAL: 'Ulat entry',

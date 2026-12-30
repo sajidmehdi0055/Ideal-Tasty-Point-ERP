@@ -23,7 +23,7 @@ import { openShiftsOfDay, readFigures } from '../persistence/shift-sql.js';
  */
 type Money = string;
 
-export type DashboardPaymentKind = 'CASH' | 'CARD' | 'BANK' | 'CREDIT' | 'WITH_RIDER' | 'WRITTEN_OFF' | 'CANCELLED_LATER' | 'EARLIER_ORDERS';
+export type DashboardPaymentKind = 'CASH' | 'CARD' | 'BANK' | 'CREDIT' | 'WITH_RIDER' | 'WRITTEN_OFF' | 'CANCELLED_LATER' | 'EARLIER_ORDERS' | 'TAX_DIFFERENCE';
 
 export interface PosToday {
   server_time: string;
@@ -86,7 +86,7 @@ function paymentRows(payments: Awaited<ReturnType<typeof zSalesOfDays>>['payment
     { kind: 'CASH', amount: method('CASH') }, { kind: 'CARD', amount: method('CARD') }, { kind: 'BANK', amount: method('ONLINE', 'BANK') },
     { kind: 'CREDIT', amount: method('CREDIT') }, { kind: 'WITH_RIDER', amount: of(x => x.kind === 'WITH_RIDER') },
   ];
-  for (const kind of ['WRITTEN_OFF', 'CANCELLED_LATER', 'EARLIER_ORDERS'] as const) {
+  for (const kind of ['WRITTEN_OFF', 'CANCELLED_LATER', 'EARLIER_ORDERS', 'TAX_DIFFERENCE'] as const) {
     const amount = of(x => x.kind === kind);
     if (rupees(amount).top !== 0n) rows.push({ kind, amount });
   }

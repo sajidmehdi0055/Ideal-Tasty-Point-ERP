@@ -15,6 +15,8 @@ import { insertApprovalRequest } from './approval-request-write.js';
 import { lockCustomer, readBillContext } from './bill-write.js';
 import { applyCancellation, checkLinesExist, lockCancelTargets, planCancellation, publishCancellation, type AppliedCancellation } from './cancel-write.js';
 import { replayAction } from './discount-write.js';
+import { billLabel, taxLines } from '../domain/bill-tax.js';
+import { splitRefundTax, type TaxGroup } from '../domain/tax-split.js';
 import { appendMoneyAudit, drawDocNumber, userName } from './money-audit.js';
 import { readOrder } from './order-sql.js';
 import {
@@ -34,8 +36,12 @@ import { ts } from './sql-time.js';
 export interface RefundPart { payment_id: string; amount: string; payout_kind: PayKind; reference: string | null }
 export interface NormalizedRefund { parts: RefundPart[]; reason: string; expected_refundable: string; cancel: CancelSpec | null }
 
-interface PaymentRow { id: string; part_no: number; method_kind: PayKind; method_name: string; amount: string; customer_id: string | null; refunded: string }
+interface PaymentRow { id: string; part_no: number; method_kind: PayKind; method_name: string; amount: string; customer_id: string | null; refunded: string; tax_group: TaxGroup | null }
 interface BillRow { id: string; order_id: string; bill_number: number; total: string; tax_amount: string }
+/** Mahir 11.3: + the rates, the digital part of a two-rate bill (else null) and the mark. */
+interface LockedBill extends BillRow {
+  tax_group: TaxGroup | null; tax_rate: string | null; digital_tax_rate: string | null; digital_amount: string | null; digital_tax_amount: string | null; bill_mark: string | null;
+}
 
 const billNotFound = () => new AppError(404, 'POS_BILL_NOT_FOUND', 'Bill not found');
 const issue = (path: (string | number)[], message: string) => ({ code: 'custom' as const, path, message, input: undefined });
@@ -51,7 +57,7 @@ async function readBillHead(client: PoolClient, branchId: string, billId: string
 async function readPayments(client: PoolClient, billId: string): Promise<PaymentRow[]> {
   return (await client.query<PaymentRow>({
     name: 'pos5-bill-payments',
-    text: `SELECT p.id, p.part_no, p.method_kind, p.method_name, p.amount::text AS amount, p.customer_id,
+    text: `SELECT p.id, p.part_no, p.method_kind, p.method_name, p.amount::text AS amount, p.customer_id, p.tax_group,
                   (SELECT COALESCE(sum(x.amount), 0)::numeric(14,2)::text FROM pos_refund_part x WHERE x.payment_id = p.id) AS refunded
            FROM pos_payment p WHERE p.bill_id = $1 ORDER BY p.part_no`,
     values: [billId],
@@ -81,7 +87,8 @@ export function normalizeRefund(body: RefundBody, payments: PaymentRow[]): Norma
   return { parts, reason: body.reason, expected_refundable: body.expected_refundable, cancel: body.cancel ? { scope: body.cancel.scope, lines: body.cancel.lines, food_came_back: body.cancel.food_came_back } : null };
 }
 
-export interface RefundContext { order: LockedOrder; bill: BillRow; payments: PaymentRow[]; refundable: string; refundedBefore: string; taxBefore: string; amount: string }
+interface Refunded { amount: string; tax: string; digital: string; digital_tax: string }
+export interface RefundContext { order: LockedOrder; bill: LockedBill; payments: PaymentRow[]; refundable: string; before: Refunded; amount: string }
 
 /**
  * (6) – (9) of 2.4 under the order and bill locks: the age (PKQ-67), what is
@@ -93,9 +100,11 @@ export async function checkRefund(client: PoolClient, input: { order: LockedOrde
   dayDate: string; deciding: boolean }): Promise<RefundContext> {
   const { order, refund } = input;
   if (!input.deciding && order.pending_approval_id) throw await approvalPending(client, order.pending_approval_id);
-  const bill = (await client.query<BillRow & { bill_date: string; paid_date: string; today: string }>({
-    name: 'pos5-lock-bill',
+  const bill = (await client.query<LockedBill & { bill_date: string; paid_date: string; today: string }>({
+    name: 'mahir113-lock-bill',
     text: `SELECT b.id, b.order_id, b.bill_number::int AS bill_number, b.total::text AS total, b.tax_amount::text AS tax_amount,
+                  b.tax_group, b.tax_rate::text AS tax_rate, b.digital_tax_rate::text AS digital_tax_rate, b.digital_amount::text AS digital_amount,
+                  b.digital_tax_amount::text AS digital_tax_amount, b.bill_mark,
                   to_char(d.business_date, 'YYYY-MM-DD') AS bill_date, to_char((b.paid_at AT TIME ZONE 'Asia/Karachi')::date, 'YYYY-MM-DD') AS paid_date,
                   to_char((clock_timestamp() AT TIME ZONE 'Asia/Karachi')::date, 'YYYY-MM-DD') AS today
            FROM pos_bill b JOIN pos_business_day d ON d.id = b.business_day_id WHERE b.id = $1 FOR UPDATE OF b`,
@@ -110,13 +119,15 @@ export async function checkRefund(client: PoolClient, input: { order: LockedOrde
       bill_date: bill.bill_date, paid_date: bill.paid_date, last_refund_date: lastByBill < lastByPayment ? lastByBill : lastByPayment,
     });
   }
-  const totals = (await client.query<{ refunded: string; tax: string }>({
-    name: 'pos5-bill-refunded',
-    text: 'SELECT COALESCE(sum(amount), 0)::numeric(14,2)::text AS refunded, COALESCE(sum(tax_amount), 0)::numeric(14,2)::text AS tax FROM pos_refund WHERE bill_id = $1',
+  const before = (await client.query<Refunded>({
+    name: 'mahir113-bill-refunded',
+    text: `SELECT COALESCE(sum(amount), 0)::numeric(14,2)::text AS amount, COALESCE(sum(tax_amount), 0)::numeric(14,2)::text AS tax,
+                  COALESCE(sum(digital_amount), 0)::numeric(14,2)::text AS digital, COALESCE(sum(digital_tax_amount), 0)::numeric(14,2)::text AS digital_tax
+           FROM pos_refund WHERE bill_id = $1`,
     values: [input.billId],
   })).rows[0]!;
   const payments = await readPayments(client, input.billId);
-  const refundable = money(paisa(bill.total) - paisa(totals.refunded));
+  const refundable = money(paisa(bill.total) - paisa(before.amount));
   if (paisa(refundable) === 0n) {
     throw new AppError(409, 'BILL_FULLY_REFUNDED', 'This bill is refunded in full', { refunds: await readRefundBriefsOfBill(client, input.billId) });
   }
@@ -144,7 +155,25 @@ export async function checkRefund(client: PoolClient, input: { order: LockedOrde
       throw new AppError(409, 'REFUND_EXCEEDS_DRAWER', `A cash refund cannot be more than the cash in the drawer (Rs ${drawer})`, { expected_cash: drawer });
     }
   }
-  return { order, bill, payments, refundable, refundedBefore: totals.refunded, taxBefore: totals.tax, amount };
+  return { order, bill, payments, refundable, before, amount };
+}
+
+/** The tax inside the refund: of a two-rate bill per group, by the money the refund gives back (Mahir 11.3, contract 3.5). */
+function refundTaxOf({ bill, before, amount, payments }: RefundContext, parts: readonly RefundPart[]) {
+  if (bill.digital_amount === null) {
+    const tax = refundTax(amount, bill.total, bill.tax_amount, before.amount, before.tax);
+    return { tax, digital: null, split: { tax_group: bill.tax_group, tax_rate: bill.tax_rate, tax_amount: tax, total: amount, digital: null } };
+  }
+  const minus = (a: string, b: string) => money(paisa(a) - paisa(b));
+  const group = new Map(payments.map(p => [p.id, p.tax_group]));
+  const digital = money(parts.filter(part => group.get(part.payment_id) === 'DIGITAL').reduce((sum, part) => sum + paisa(part.amount), 0n));
+  const { tax_amount: tax, digital_tax_amount: digitalTax } = splitRefundTax({
+    cash: minus(amount, digital), digital,
+    bill: { cash: minus(bill.total, bill.digital_amount), cash_tax: minus(bill.tax_amount, bill.digital_tax_amount!), digital: bill.digital_amount, digital_tax: bill.digital_tax_amount! },
+    before: { cash: minus(before.amount, before.digital), cash_tax: minus(before.tax, before.digital_tax), digital: before.digital, digital_tax: before.digital_tax },
+  });
+  const both = { rate: bill.digital_tax_rate!, amount: digital, tax: digitalTax };
+  return { tax, digital: both, split: { tax_group: bill.tax_group, tax_rate: bill.tax_rate, tax_amount: tax, total: amount, digital: both } };
 }
 
 /**
@@ -164,13 +193,13 @@ export async function applyRefund(client: PoolClient, auth: AuthContext, input: 
   }
   const number = await drawDocNumber(client, auth.branchId, 'REFUND');
   const id = randomUUID();
-  const tax = refundTax(ctx.amount, ctx.bill.total, ctx.bill.tax_amount, ctx.refundedBefore, ctx.taxBefore);
+  const { tax, digital, split } = refundTaxOf(ctx, refund.parts);
   await client.query({
-    name: 'pos5-insert-refund',
+    name: 'mahir113-insert-refund',
     text: `INSERT INTO pos_refund (id, branch_id, refund_number, bill_id, order_id, business_day_id, shift_id, refunded_by, approved_by, approval_request_id,
-             amount, tax_amount, reason) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+             amount, tax_amount, reason, digital_amount, digital_tax_amount) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
     values: [id, auth.branchId, number, ctx.bill.id, ctx.order.id, input.dayId, input.shiftId, input.refundedBy, input.approvedBy, input.request?.id ?? null,
-      ctx.amount, tax, refund.reason],
+      ctx.amount, tax, refund.reason, digital?.amount ?? null, digital?.tax ?? null],
   });
   const written: { partId: string; part: RefundPart; payment: PaymentRow }[] = [];
   for (const [index, part] of refund.parts.entries()) {
@@ -209,8 +238,8 @@ export async function applyRefund(client: PoolClient, auth: AuthContext, input: 
   await appendMoneyAudit(client, auth, {
     entityType: 'REFUND', entityId: id, action: 'REFUND', before: null,
     after: {
-      refund_number: number, bill_id: ctx.bill.id, bill_number: ctx.bill.bill_number, order_id: ctx.order.id, order_number: ctx.order.order_number,
-      amount: ctx.amount, tax_amount: tax, shift_id: input.shiftId, refunded_by: input.refundedBy, approved_by: input.approvedBy,
+      refund_number: number, bill_id: ctx.bill.id, bill_number: ctx.bill.bill_number, bill_label: billLabel(ctx.bill.bill_mark, ctx.bill.bill_number), order_id: ctx.order.id,
+      order_number: ctx.order.order_number, amount: ctx.amount, tax_amount: tax, tax_lines: taxLines(split).filter(x => x.base !== '0.00' || x.amount !== '0.00'), shift_id: input.shiftId, refunded_by: input.refundedBy, approved_by: input.approvedBy,
       approval_request_number: input.request?.number ?? null, reason: refund.reason,
       parts: written.map((w, i) => ({ part_no: i + 1, payment_id: w.payment.id, method_kind: w.payment.method_kind, method_name: w.payment.method_name,
         payout_kind: w.part.payout_kind, amount: w.part.amount, reference: w.part.reference, customer_id: w.payment.customer_id })),
@@ -256,7 +285,7 @@ export async function refundReceipt(client: Pick<PoolClient, 'query'>, refund: R
   const split = reversal ? splitBalance(reversal.balance_after) : null;
   return {
     kind: 'REFUND', duplicate: options.duplicate, printed_at: head.printed_at, header: head.receipt_header, footer: head.receipt_footer,
-    refund_number: refund.refund_number, bill_number: refund.bill_number, order_number: refund.order_number, token_no: refund.token_no,
+    refund_number: refund.refund_number, bill_number: refund.bill_number, bill_label: refund.bill_label, order_number: refund.order_number, token_no: refund.token_no,
     lines: refund.cancellation?.lines.filter(l => l.kind !== 'DEAL_PART').map(l => ({ label: l.label, quantity: l.quantity })) ?? [],
     parts: refund.parts.map(part => ({
       method_name: part.payout_kind === 'CASH' && part.method_kind !== 'CASH' ? `${part.method_name} — paid in cash` : part.method_name,

@@ -6,6 +6,7 @@
 import type { Money, OrderType } from './order-types.js';
 import type { CounterCustomer, MethodKind, TaxSetting } from './pay-types.js';
 import type { RiderHandoverBrief } from './rider-types.js';
+import type { TaxLine } from './bill-tax.js';
 
 /** Mahir 1.11 Amendment 1 (contract 13.2): BLACKLIST is a Cashier's blacklist of a customer; it has no order. */
 export type ApprovalKind = 'DISCOUNT' | 'CANCEL' | 'REFUND' | 'BLACKLIST';
@@ -32,6 +33,8 @@ export interface OrderFigures {
   delivery_charge: Money;
   tax: (TaxSetting & { amount: Money }) | null;
   bill_total: Money;
+  /** Mahir 11.3: `bill_total` when an unpaid order is paid digitally; null with one rate or when paid. */
+  digital_total: Money | null;
   refunded_total: Money;
   refundable: Money;
 }
@@ -76,6 +79,8 @@ export interface Refund extends RefundBrief {
   counter_name: string | null;
   approval_request_number: number | null; parts: RefundPartOut[]; cancellation: Cancellation | null;
   bill_total: Money; refunded_total: Money; refundable: Money;
+  /** Mahir 11.3: `tax_amount` per rate; the bill's number as printed. */
+  tax_lines: TaxLine[]; bill_label: string;
 }
 
 /** Request bodies (also the request's `action`). */
@@ -139,7 +144,7 @@ export interface PendingApprovalBrief {
 
 export interface RefundReceipt {
   kind: 'REFUND'; duplicate: boolean; printed_at: string; header: string | null; footer: string | null;
-  refund_number: number; bill_number: number; order_number: number; token_no: number | null;
+  refund_number: number; bill_number: number; bill_label: string; order_number: number; token_no: number | null;
   lines: { label: string; quantity: number }[];
   parts: { method_name: string; amount: Money; reference: string | null; customer_name: string | null }[];
   amount: Money; tax_amount: Money; reason: string; refunded_by_name: string; approved_by_name: string | null; counter_name: string | null;

@@ -3,7 +3,8 @@ import type { CustomerPeriod } from '../domain/customer-page.js';
 import type { CancellationsQuery, OrderFilters } from '../domain/order-schemas.js';
 import type { OrderCancellationRow, OrderListSummary, OrderType, PosOrderListRow } from '../domain/order-types.js';
 import { orderDays } from './customer-figures-sql.js';
-import { ORDER_GRAND, ORDER_ROW_FROM, ORDER_ROW_SELECT, toOrderRow, ts, type Db, type OrderRowDb } from './order-sql.js';
+import { billLabel } from '../domain/bill-tax.js';
+import { ORDER_DIGITAL, ORDER_GRAND, ORDER_ROW_FROM, ORDER_ROW_SELECT, toOrderRow, ts, type Db, type OrderRowDb } from './order-sql.js';
 import { readCancellationsById } from './pos5-sql.js';
 
 /**
@@ -56,7 +57,11 @@ function whereOf(filters: Filters, branchId: string, dayId: string | null) {
   }
   if (filters.shift_id !== undefined) inner.push(billHas(`fb.shift_id = ${p(filters.shift_id)}::uuid`));
   if (filters.received_by !== undefined) inner.push(billHas(`fb.paid_by = ${p(filters.received_by)}::uuid`));
-  if (filters.bill_no !== undefined) inner.push(billHas(`fb.bill_number = ${p(filters.bill_no)}::bigint`));
+  if (filters.bill_no !== undefined) {
+    // Mahir 11.3: a mark that was typed must be the bill's own.
+    const { mark, number } = filters.bill_no;
+    inner.push(billHas(`fb.bill_number = ${p(number)}::bigint${mark === null ? '' : ` AND fb.bill_mark = ${p(mark)}`}`));
+  }
   if (filters.customer !== undefined) {
     const digits = filters.customer.replace(/[^0-9]/g, '');
     const pattern = p(likePattern(filters.customer));
@@ -91,7 +96,7 @@ function whereOf(filters: Filters, branchId: string, dayId: string | null) {
  * `lv`): the bill's figures when paid, the hand-over's while it is OUT unpaid, else the order's money now.
  */
 const FULL_SELECT = `, o.pos_table_id, o.taken_by AS placed_by, tu.display_name AS placed_by_name,
-  b.id AS bill_id, b.bill_number::int AS bill_number, ${ts('b.paid_at')} AS paid_at, b.shift_id, b.paid_by AS received_by, bu.display_name AS received_by_name,
+  b.id AS bill_id, b.bill_number::int AS bill_number, b.bill_mark, ${ts('b.paid_at')} AS paid_at, b.shift_id, b.paid_by AS received_by, bu.display_name AS received_by_name,
   COALESCE((SELECT jsonb_agg(pp.method_name ORDER BY pp.part_no) FROM pos_payment pp WHERE pp.bill_id = b.id), '[]'::jsonb) AS payment_methods,
   rd.name AS rider_name, o.delivery_area_id, da.name AS area_name, da.name_ur AS area_name_ur,
   o.items_total AS subtotal_n,
@@ -99,7 +104,7 @@ const FULL_SELECT = `, o.pos_table_id, o.taken_by AS placed_by, tu.display_name 
   CASE fs.src WHEN 'BILL' THEN b.discount_total WHEN 'HANDOVER' THEN rh.discount_total ELSE lv.discount END AS discount_n,
   CASE fs.src WHEN 'BILL' THEN b.tax_amount WHEN 'HANDOVER' THEN rh.tax_amount ELSE lv.tax END AS tax_n,
   CASE fs.src WHEN 'BILL' THEN b.delivery_charge WHEN 'HANDOVER' THEN rh.delivery_charge ELSE lv.delivery END AS delivery_n,
-  ${ORDER_GRAND} AS grand_n,
+  ${ORDER_GRAND} AS grand_n, ${ORDER_DIGITAL} AS digital_n,
   COALESCE(b.total, 0) AS paid_n`;
 const FULL_FROM = `
   JOIN app_user tu ON tu.id = o.taken_by
@@ -107,7 +112,8 @@ const FULL_FROM = `
   LEFT JOIN pos_rider rd ON rd.id = rh.rider_id
   LEFT JOIN pos_delivery_area da ON da.id = o.delivery_area_id`;
 /** Not paid, not cancelled, not written off: what is still to be received. */
-const DUE = `CASE WHEN x.bill_id IS NULL AND x.payment_state NOT IN ('CANCELLED', 'WRITTEN_OFF') THEN x.grand_n ELSE 0 END`;
+const OWED = `x.bill_id IS NULL AND x.payment_state NOT IN ('CANCELLED', 'WRITTEN_OFF')`;
+const DUE = `CASE WHEN ${OWED} THEN x.grand_n ELSE 0 END`;
 const m2 = (expression: string) => `(${expression})::numeric(14,2)::text`;
 
 function innerSql(full: boolean, sortColumn: string, inner: string[]): string {
@@ -119,16 +125,17 @@ function innerSql(full: boolean, sortColumn: string, inner: string[]): string {
 export interface FullDb extends OrderRowDb {
   sort_text: string;
   pos_table_id: string | null; placed_by: string; placed_by_name: string;
-  bill_id: string | null; bill_number: number | null; paid_at: string | null; shift_id: string | null;
+  bill_id: string | null; bill_number: number | null; bill_mark: string | null; paid_at: string | null; shift_id: string | null;
   received_by: string | null; received_by_name: string | null; payment_methods: string[]; rider_name: string | null;
   delivery_area_id: string | null; area_name: string | null; area_name_ur: string | null;
   subtotal: string; cancelled_total: string; discount_total: string; tax_amount: string; delivery_charge: string;
-  paid: string; due: string;
+  paid: string; due: string; digital_total: string | null;
 }
 export type OrderListDb = (OrderRowDb & { sort_text: string }) | FullDb;
 
 const FULL_OUTER = `x.*, ${m2('x.subtotal_n')} AS subtotal, ${m2('x.cancelled_n')} AS cancelled_total, ${m2('x.discount_n')} AS discount_total,
-  ${m2('x.tax_n')} AS tax_amount, ${m2('x.delivery_n')} AS delivery_charge, ${m2('x.paid_n')} AS paid, ${m2(DUE)} AS due`;
+  ${m2('x.tax_n')} AS tax_amount, ${m2('x.delivery_n')} AS delivery_charge, ${m2('x.paid_n')} AS paid, ${m2(DUE)} AS due,
+  ${m2(`CASE WHEN ${OWED} THEN x.digital_n END`)} AS digital_total`;
 
 /** One page (limit + 1 rows) of the filtered list; `full`: with the Done-orders columns. */
 export async function readOrderList(db: Db, branchId: string, dayId: string | null, filters: Filters, full: boolean, limit: number): Promise<OrderListDb[]> {
@@ -145,7 +152,8 @@ export const toListRow = (row: FullDb): PosOrderListRow => ({
   bill_number: row.bill_number, paid_at: row.paid_at, shift_id: row.shift_id, received_by: row.received_by, received_by_name: row.received_by_name,
   payment_methods: row.payment_methods, rider_name: row.rider_name, delivery_area_id: row.delivery_area_id, area_name: row.area_name,
   area_name_ur: row.area_name_ur, subtotal: row.subtotal, cancelled_total: row.cancelled_total, discount_total: row.discount_total,
-  tax_amount: row.tax_amount, delivery_charge: row.delivery_charge, paid: row.paid, due: row.due,
+  tax_amount: row.tax_amount, delivery_charge: row.delivery_charge, paid: row.paid, due: row.due, digital_total: row.digital_total,
+  bill_label: row.bill_number === null ? null : billLabel(row.bill_mark, row.bill_number),
 });
 
 /** The footer of the filtered list: every matching order (not one page), the same rows and money as the list. */

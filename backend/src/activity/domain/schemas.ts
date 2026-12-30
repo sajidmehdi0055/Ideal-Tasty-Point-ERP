@@ -3,6 +3,7 @@ import { karachiToday } from '../../platform/text/karachi-date.js';
 import { cursorParam, limitParam, searchParam, timestampText } from '../../platform/validation/paging.js';
 import { idSchema } from '../../platform/validation/schemas.js';
 import { checkRange, instant } from '../../platform/validation/time-range.js';
+import { billNoParam } from '../../pos/domain/order-schemas.js';
 import { FILTER_KINDS, SECTIONS } from './activity-types.js';
 
 /** Mahir 11.1 (contract 7): the queries. Strict: an unknown key is a 400. The branch is never one of them. */
@@ -26,8 +27,8 @@ export const activityFiltersSchema = z.object(list).strict().superRefine(checkRa
 export type ActivityFilters = z.infer<typeof activityFiltersSchema>;
 export const countsQuerySchema = z.object({ ...range, ...people }).strict().superRefine(checkRange);
 export const noQuerySchema = z.object({}).strict();
-/** Digits only (contract 8); a number no document can have is simply not found. */
-export const orderTrailQuerySchema = z.object({ number: z.string().trim().regex(/^[0-9]{1,15}$/, 'number must be 1 to 15 digits') }).strict();
+/** An order or a bill number (contract 8; Mahir 11.3: a bill's with its mark); a number no document can have is simply not found. */
+export const orderTrailQuerySchema = z.object({ number: billNoParam }).strict();
 
 /** The range asked for, or today (Karachi, the calendar day). */
 export function rangeOf(query: { from?: string | undefined; to?: string | undefined }, now: Date): { from: string; to: string } {

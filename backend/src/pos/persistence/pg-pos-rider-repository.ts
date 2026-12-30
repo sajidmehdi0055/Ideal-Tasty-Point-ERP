@@ -19,7 +19,7 @@ import { readRiderPerformance, readRiderReturned } from './rider-hub-store.js';
 import { brief, HANDOVER_SELECT, listRiderRows, readOutstanding, readReceipt, readSlip, RECEIPT_SELECT, toHandover, type HandoverDb } from './rider-sql.js';
 import { areas, createArea, createRider, patchArea, patchRider, riderNotFound, riders, setPlannedRider } from './rider-store.js';
 import { ts } from './sql-time.js';
-import { ORDER_ROW_FROM, ORDER_ROW_SELECT, toOrderRow, type OrderRowDb } from './order-sql.js';
+import { ORDER_DIGITAL, ORDER_ROW_FROM, ORDER_ROW_SELECT, toOrderRow, type OrderRowDb } from './order-sql.js';
 
 /** PostgreSQL implementation of POS-4 (the same pool as POS-2 / POS-3 and the notifications module: live data and outbox). */
 export class PgPosRiderRepository implements PosRiderRepository {
@@ -51,9 +51,10 @@ export class PgPosRiderRepository implements PosRiderRepository {
    */
   async handoverCandidates(auth: AuthContext): Promise<HandoverCandidate[]> {
     const rows = (await readerFor(this.pool).query<OrderRowDb & Omit<HandoverCandidate, keyof OrderRowDb>>({
-      name: 'mahir111-handover-candidates',
+      name: 'mahir113-handover-candidates',
       text: `${ORDER_ROW_SELECT}, o.delivery_area_id, (SELECT a.name FROM pos_delivery_area a WHERE a.id = o.delivery_area_id) AS delivery_area_name,
-               o.delivery_address, pos_order_delivery_charge(o.id)::numeric(14,2)::text AS delivery_charge
+               o.delivery_address, pos_order_delivery_charge(o.id)::numeric(14,2)::text AS delivery_charge,
+               (${ORDER_DIGITAL})::numeric(14,2)::text AS digital_total
              ${ORDER_ROW_FROM}
              JOIN pos_business_day d ON d.id = o.business_day_id AND d.status = 'OPEN'
              WHERE o.branch_id = $1 AND pos_order_delivery_like(o.order_type) AND (o.order_type <> 'MARKET_DELIVERY' OR o.paid_at IS NOT NULL)
@@ -65,7 +66,7 @@ export class PgPosRiderRepository implements PosRiderRepository {
     })).rows;
     return rows.map(row => ({
       ...toOrderRow(row), delivery_area_id: row.delivery_area_id, delivery_area_name: row.delivery_area_name,
-      delivery_address: row.delivery_address, delivery_charge: row.delivery_charge,
+      delivery_address: row.delivery_address, delivery_charge: row.delivery_charge, digital_total: row.digital_total,
     }));
   }
 

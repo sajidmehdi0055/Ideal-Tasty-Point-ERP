@@ -1,5 +1,6 @@
 import type { PoolClient } from 'pg';
 import { ORDER_HISTORY_KINDS, type OrderHistoryRow } from '../domain/order-history.js';
+import { labelled } from './order-sql.js';
 import { ts } from './sql-time.js';
 
 type Db = Pick<PoolClient, 'query'>;
@@ -84,7 +85,7 @@ SELECT r.decided_at, 'CREDIT_DECIDED', ${u('r.decided_by')}, NULL, NULL,
 FROM pos_credit_request r WHERE r.order_id = $1 AND r.decided_at IS NOT NULL
 UNION ALL
 SELECT b.paid_at, 'PAID', ${u('b.paid_by')}, pc.name, NULL,
-       jsonb_build_object('bill_id', b.id, 'bill_number', b.bill_number, 'total', b.total::text, 'by_rider_receipt', b.rider_settlement_id IS NOT NULL, 'reprint_count', b.reprint_count,
+       jsonb_build_object('bill_id', b.id, 'bill_number', b.bill_number, 'bill_mark', b.bill_mark, 'total', b.total::text, 'by_rider_receipt', b.rider_settlement_id IS NOT NULL, 'reprint_count', b.reprint_count,
          'parts', COALESCE((SELECT jsonb_agg(jsonb_build_object('method_name', p.method_name, 'method_kind', p.method_kind, 'amount', p.amount::text)
              ORDER BY p.part_no) FROM pos_payment p WHERE p.bill_id = b.id), '[]'::jsonb)),
        jsonb_build_object('credit_customers', COALESCE((SELECT jsonb_agg(cu.name ORDER BY p.part_no) FROM pos_payment p JOIN pos_customer cu ON cu.id = p.customer_id
@@ -113,8 +114,9 @@ SELECT h.delivered_at, 'RIDER_DELIVERED', ${u('h.delivered_by')}, NULL, NULL, '{
 FROM pos_rider_handover h JOIN pos_rider rd ON rd.id = h.rider_id WHERE h.order_id = $1 AND h.delivered_at IS NOT NULL
 UNION ALL
 SELECT h.settled_at, 'RIDER_RECEIVED', ${u('t.received_by')}, tc.name, NULL, jsonb_build_object('receipt_number', t.receipt_number),
-       jsonb_build_object('rider_name', rd.name, 'amount', h.amount_due::text), 'RIDER'
+       jsonb_build_object('rider_name', rd.name, 'amount', COALESCE(b.total, h.amount_due)::text), 'RIDER'
 FROM pos_rider_handover h JOIN pos_rider rd ON rd.id = h.rider_id JOIN pos_rider_settlement t ON t.id = h.settlement_id
+LEFT JOIN pos_bill b ON b.order_id = h.order_id AND b.rider_settlement_id = t.id
 LEFT JOIN pos_shift tsh ON tsh.id = t.shift_id LEFT JOIN pos_counter tc ON tc.id = tsh.pos_counter_id WHERE h.order_id = $1
 UNION ALL
 SELECT h.closed_at, CASE h.status WHEN 'WRITTEN_OFF' THEN 'RIDER_WRITTEN_OFF' ELSE 'RIDER_HANDOVER_CANCELLED' END,
@@ -135,5 +137,6 @@ export async function readOrderHistory(db: Db, branchId: string, orderId: string
            FROM (${EVENTS}) e ORDER BY e.at, array_position($2::text[], e.kind), e.details::text`,
     values: [orderId, ORDER_HISTORY_KINDS],
   })).rows;
-  return { order_number: Number(order.order_number), events };
+  const shown = events.map(event => (event.kind === 'PAID' ? { ...event, details: labelled(event.details as { bill_mark: string | null; bill_number: number })! } : event));
+  return { order_number: Number(order.order_number), events: shown };
 }

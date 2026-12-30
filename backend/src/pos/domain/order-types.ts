@@ -114,6 +114,8 @@ export interface PosOrderListRow extends PosOrderRow {
   delivery_area_id: string | null; area_name: string | null; area_name_ur: string | null;
   subtotal: Money; cancelled_total: Money; discount_total: Money; tax_amount: Money; delivery_charge: Money;
   paid: Money; due: Money;
+  /** Mahir 11.3: `due` when it is paid digitally (two rates; else null); the bill's number as printed. */
+  digital_total: Money | null; bill_label: string | null;
 }
 
 /** Mahir 2.3: the footer of a filtered list (every matching order, not one page). */
@@ -139,7 +141,7 @@ export interface PosOrder extends PosOrderRow {
   lines: (OrderLine & { cancelled_quantity: number; left_quantity: number })[];
   tickets: OrderTicket[];
   /** POS-3 (pos-3-contract.md 6.2): the bill summary, and the PENDING credit request (else the newest). */
-  bill: { id: string; bill_number: number; total: Money; paid_at: string } | null;
+  bill: { id: string; bill_number: number; bill_label: string; total: Money; paid_at: string } | null;
   /** The full request, or only `{ id, request_number, status }` for a caller without `customer.view` (MINOR-3). */
   credit_request: CreditRequest | CreditRequestRef | null;
   /** POS-4 (6.2): the delivery area, the area's charge the order took, the charge now, its changes (PKQ-41), the hand-over. */

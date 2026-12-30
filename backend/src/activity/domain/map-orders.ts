@@ -1,13 +1,16 @@
 import type { Change, Json } from './activity-types.js';
 import {
-  created, date, dateText, hidden, named, qty, qtyText, rowsOf, rs, rsText, scalar, txt, words, yesNo, type ActionEntry, type EachField, type ListField, type RowView,
+  created, date, dateText, hidden, isObject, named, qty, qtyText, rowsOf, rs, rsText, scalar, txt, words, yesNo, type ActionEntry, type DerivedField, type EachField, type ListField, type RowView,
 } from './row-view.js';
-import { APPROVAL_WORDS, ORDER_TYPE_WORDS, PAY_KIND_WORDS, TAX_MODE_WORDS } from './words.js';
+import { APPROVAL_WORDS, ORDER_TYPE_WORDS, PAY_KIND_WORDS, TAX_GROUP_WORDS, TAX_MODE_WORDS } from './words.js';
 
 /** Mahir 11.1: "Orders and bills" and "Shift and day close" (pos_order_audit, pos_money_audit), from the values these rows really hold. */
 const ofSelf = (x: RowView) => x.text('order_number') ?? x.self('order');
 const ofOrderId = (x: RowView) => x.text('order_number') ?? x.name('order', x.after('order_id'));
 const ofBill = (x: RowView) => x.self('bill', 'order_number');
+/** "#15240", with its mark as printed "ITP-15240" (Mahir 11.3; `label` is built by POS). */
+const billNo = (number: string | null, label: string | null) => (label === null || label === number ? `#${number}` : label);
+const billOf: DerivedField = { derive: x => [{ label: 'Bill', kind: 'text', before: null, after: billNo(x.text('bill_number'), x.text('bill_label')) }] };
 const ofRequest = (x: RowView) => x.info('approval', x.row.entity_id)?.order_number ?? null;
 const counterOf = (x: RowView) => x.name('shift', x.after('shift_id'));
 
@@ -26,7 +29,7 @@ const refundedItems: EachField = {
   show: line => [{ label: 'Cancel', kind: 'text', before: null, after: scalar(line.item) }],
 };
 const orderSums = (list: string): ListField => ({
-  list, kind: 'rs', label: line => `Order #${scalar(line.order_number) ?? '?'}`, value: line => rsText(line.amount ?? line.amount_due),
+  list, kind: 'rs', label: line => `Order #${scalar(line.order_number) ?? '?'}`, value: line => rsText(line.received ?? line.amount ?? line.amount_due),
 });
 
 /** Who asked and who allowed, when it was not the person of the row himself. */
@@ -94,6 +97,18 @@ const cashMove = (label: string): ActionEntry['fields'] => [
   rs('expected_cash', 'Drawer mein cash'),
 ];
 
+/** Mahir 11.3: "Tax %" while one rate is in force before and after, else the two rates. */
+const taxRates: DerivedField = {
+  derive: x => {
+    const sides = [x.b, x.a].map(side => (isObject(side.tax) ? side.tax : {})).map(tax => ({ cash: qtyText(tax.rate), digital: qtyText(tax.digital_rate ?? tax.rate) }));
+    const [before, after] = sides as [typeof sides[number], typeof sides[number]];
+    const change = (label: string, was: string | null, now: string | null): Change[] =>
+      (was === now ? [] : [{ label, kind: 'qty', before: was, after: now }]);
+    return sides.every(side => side.cash === side.digital) ? change('Tax %', before.cash, after.cash)
+      : [...change('Cash rate %', before.cash, after.cash), ...change('Digital rate %', before.digital, after.digital)];
+  },
+};
+
 export const ORDER_ENTRIES: Readonly<Record<string, ActionEntry>> = {
   'ORDER CREATE': {
     text: x => `ne order #${ofSelf(x)} banaya, ${x.rs('items_total')}`, where: x => x.text('counter.name'), order: ofSelf,
@@ -131,8 +146,10 @@ export const ORDER_ENTRIES: Readonly<Record<string, ActionEntry>> = {
     text: () => 'ne POS ki setting badli',
     fields: [
       qty('late_after_minutes', 'Kitni der baad late (minute)'), yesNo('car_service_enabled', 'Car service'), qty('delivery_limit_minutes', 'Delivery ki had (minute)'),
-      txt('tax.label', 'Tax'), qty('tax.rate', 'Tax %'), words('tax.mode', 'Tax kahan', TAX_MODE_WORDS), txt('receipt_header', 'Receipt ke upar'),
+      txt('tax.label', 'Tax'), taxRates, words('tax.mode', 'Tax kahan', TAX_MODE_WORDS), txt('receipt_header', 'Receipt ke upar'),
       txt('receipt_footer', 'Receipt ke neeche'),
+      txt('bill_mark', 'Bill ka nishan'), yesNo('tax_invoice.on', 'Tax invoice'), txt('tax_invoice.authority', 'Tax invoice par idara'),
+      txt('tax_invoice.registered_name', 'Tax invoice par naam'), txt('tax_invoice.registration_no', 'Tax invoice par number'),
       // The limits of the customer lists (CRM-2), with the words of their page.
       qty('crm_new_days', 'Naye customer, din'), qty('crm_regular_days', 'Rozana wale, din'), qty('crm_regular_orders', 'Rozana wale, orders'),
       qty('crm_not_seen_days', 'Nahi aaye pehli list, din'), qty('crm_lost_days', 'Nahi aaye doosri list, din'), qty('crm_top_days', 'Zyada khareedne wale, din'),
@@ -142,13 +159,13 @@ export const ORDER_ENTRIES: Readonly<Record<string, ActionEntry>> = {
   'BILL PAY': {
     text: x => `ne order #${ofOrderId(x)} ki payment li, ${x.rs('total')}`, where: counterOf, order: ofOrderId,
     fields: [
-      { derive: x => [{ label: 'Bill', kind: 'text', before: null, after: `#${x.text('bill_number')}` }] }, rs('total', 'Total'),
+      billOf, rs('total', 'Total'),
       { derive: x => nonZero('Discount', x.after('discount_total')) }, { derive: x => nonZero('Delivery charge', x.after('delivery_charge')) },
       { derive: x => nonZero('Tax', x.after('tax.amount')) }, payParts(),
     ],
   },
   'BILL REPRINT': {
-    text: x => `ne bill #${x.self('bill')} dobara print kiya`, order: ofBill,
+    text: x => `ne bill ${billNo(x.self('bill'), x.info('bill', x.row.entity_id)?.label ?? null)} dobara print kiya`, order: ofBill,
     fields: [qty('reprint_no', 'Kitni dafa dobara')],
   },
   'DISCOUNT APPLY': {
@@ -172,7 +189,7 @@ export const ORDER_ENTRIES: Readonly<Record<string, ActionEntry>> = {
   'REFUND REFUND': {
     text: x => `ne order #${ofOrderId(x)} ke ${x.rs('amount')} wapas kiye`, where: approvalNote, order: ofOrderId,
     fields: [
-      rs('amount', 'Wapas'), refundedItems, { derive: x => [{ label: 'Bill', kind: 'text', before: null, after: `#${x.text('bill_number')}` }] }, txt('reason', 'Wajah'),
+      rs('amount', 'Wapas'), refundedItems, billOf, txt('reason', 'Wajah'),
       payParts('payout_kind'),
     ],
   },
@@ -219,7 +236,7 @@ export const ORDER_ENTRIES: Readonly<Record<string, ActionEntry>> = {
   'PAYMENT_METHOD CREATE': created('payment ka tareeqa', [words('kind', 'Qism', PAY_KIND_WORDS), yesNo('reference_required', 'Reference zaroori'), yesNo('active', 'Chalu')]),
   'PAYMENT_METHOD UPDATE': {
     text: x => `ne payment ka tareeqa ${x.self('payment_method')} badla`, partial: true,
-    fields: [txt('name', 'Naam'), hidden('account_no', 'Account number'), yesNo('reference_required', 'Reference zaroori'), qty('sort_order', 'Tarteeb'), yesNo('active', 'Chalu')],
+    fields: [txt('name', 'Naam'), words('tax_group', 'Rate', TAX_GROUP_WORDS), hidden('account_no', 'Account number'), yesNo('reference_required', 'Reference zaroori'), qty('sort_order', 'Tarteeb'), yesNo('active', 'Chalu')],
   },
   'EXPENSE_HEAD CREATE': created('kharche ka naam', [yesNo('active', 'Chalu')]),
   'EXPENSE_HEAD UPDATE': {
