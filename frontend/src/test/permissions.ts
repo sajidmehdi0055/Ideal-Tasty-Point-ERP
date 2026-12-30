@@ -248,12 +248,14 @@ export const PERMISSION_CATALOG: CatalogEntry[] = [
   entry('Dashboard', 'dashboard.supplier.view', 'See what is owed to suppliers on the dashboard'),
   entry('Administration', 'users.manage', 'Users, password resets, permissions', true),
   entry('Administration', 'data.import', 'Import master data and opening stock from CSV files', true),
+  // Mahir 11.1 (docs/engineering/mahir-11.1-activity-contract.md 6): grantable, no role starts with it.
+  entry('Administration', 'activity.view', 'See the activity log (who did what) and the order trail'),
 ];
 
 export const ALL_CODES: PermissionCode[] = PERMISSION_CATALOG.map(item => item.code);
 export const GRANTABLE_CODES: PermissionCode[] = PERMISSION_CATALOG.filter(item => !item.owner_only).map(item => item.code);
 /** Mahir 10.1 (contract status block, PKQ-192): grantable codes the Manager does not start with (backend MANAGER_NOT_STARTING_CODES). */
-export const MANAGER_NOT_STARTING_CODES: readonly PermissionCode[] = ['accounts.ledger.view', 'accounts.chart.manage', 'accounts.period.lock', 'dashboard.supplier.view', 'customer.export'];
+export const MANAGER_NOT_STARTING_CODES: readonly PermissionCode[] = ['accounts.ledger.view', 'accounts.chart.manage', 'accounts.period.lock', 'dashboard.supplier.view', 'customer.export', 'activity.view'];
 export const MANAGER_CODES: PermissionCode[] = GRANTABLE_CODES.filter(code => !MANAGER_NOT_STARTING_CODES.includes(code));
 
 /** ADR-0019 D-02 Kitchen starting values (migrations 202612090020 + 202612090050), RCP-1 4.1 adds production.batch.view only (m-1). */
