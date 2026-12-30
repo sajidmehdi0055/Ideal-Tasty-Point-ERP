@@ -15,11 +15,11 @@ import { ADJUSTMENTS_PATH, describeAdjustmentError } from './messages';
 export function AdjustmentReasonsPage() {
   const can = useCan();
   if (!can('stock.adjust.reason.manage')) {
-    return <NoAccessState title="You don't have access to Adjustment ki wajahein" who="the Owner" message="Sirf Owner wajahein jod, badal ya band kar sakta hai." />;
+    return <NoAccessState title="You don't have access to Adjustment reasons" who="the Owner" message="Sirf Owner wajahein jod, badal ya band kar sakta hai." />;
   }
   return (
     <ReasonSettings
-      title="Adjustment ki wajahein"
+      title="Adjustment reasons"
       description="Shuru ki 13 wajahein. Sirf Owner nayi wajah jod sakta hai ya band kar sakta hai. Purani entry ki wajah kabhi nahi badalti."
       footer="Band ki hui wajah naye adjustment mein nahi aati, magar purani entries par waisi hi likhi rehti hai. Naam sirf pehli dafa istemal se pehle badal sakta hai."
       back={{ to: ADJUSTMENTS_PATH, label: 'Stock Adjustments' }}

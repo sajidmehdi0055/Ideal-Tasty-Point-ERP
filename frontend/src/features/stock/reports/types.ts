@@ -491,3 +491,94 @@ export interface DemandSheet {
   as_at: string;
   rows: DemandSheetRow[];
 }
+
+/** Mahir 6.6 Daily variance (docs/engineering/mahir-6.6-daily-variance-contract.md 4). Quantities in the base unit. */
+export type VarianceKind = 'DAILY' | 'SURPRISE';
+export type VarianceShow = 'DIFFERENCE' | 'SHORT' | 'OVER' | 'NOT_COUNTED';
+
+export interface DailyVarianceFilters {
+  day: string;
+  location_id?: string | undefined;
+  /** Absent = both kinds, and counts from before 4.7. */
+  count_type?: VarianceKind | undefined;
+  category_id?: string | undefined;
+  search?: string | undefined;
+  show?: VarianceShow | undefined;
+}
+
+export interface VarianceRow {
+  status: 'COUNTED' | 'NOT_COUNTED';
+  day: string;
+  item: { id: string; item_code: string; item_name: string; base_uom: string; category_name: string | null };
+  place: { id: string; name: string };
+  count: { id: string; number: string; type: VarianceKind | null; status: 'SUBMITTED' | 'FINALISED' } | null;
+  counted_at: string | null;
+  last_counted_at: string | null;
+  last_day: string | null;
+  /** No count before: `opening` is the system stock at the start of the day. */
+  first_count: boolean;
+  opening: string;
+  came_in: string;
+  went_out: string;
+  wasted: string;
+  recipe: string;
+  book: string;
+  counted: string | null;
+  used: string | null;
+  difference: string | null;
+  difference_pct: string | null;
+  difference_value: string | null;
+  reason: string | null;
+  /** A count waiting for approval: Rs at today's cost. */
+  estimated: boolean;
+}
+
+/** Rs of the rows shown; short_value is zero or negative. */
+export interface VarianceTotals {
+  short_value: string;
+  over_value: string;
+  net_value: string;
+  short_rows: number;
+  over_rows: number;
+  no_cost_rows: number;
+  estimated_included: boolean;
+}
+
+export interface DailyVarianceReport {
+  as_at: string;
+  day: string;
+  location_id: string | null;
+  rows: VarianceRow[];
+  totals: VarianceTotals;
+  not_counted: number;
+}
+
+export interface ItemVarianceFilters {
+  item_id: string;
+  location_id: string;
+  date_from: string;
+  date_to: string;
+  count_type?: VarianceKind | undefined;
+}
+
+export interface ItemVarianceReport {
+  as_at: string;
+  date_from: string;
+  date_to: string;
+  item: VarianceRow['item'];
+  place: VarianceRow['place'];
+  rows: VarianceRow[];
+  totals: VarianceTotals & {
+    came_in: string;
+    went_out: string;
+    wasted: string;
+    recipe: string;
+    used: string;
+    difference: string;
+    difference_pct: string | null;
+    /** null when a count between the rows is left out. */
+    opening: string | null;
+    counted: string | null;
+  };
+  left_out: number;
+}

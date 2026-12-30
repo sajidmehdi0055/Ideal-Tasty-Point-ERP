@@ -171,7 +171,7 @@ describe('Ingredient usage', () => {
   });
 });
 
-describe('Recipe mein kahan', () => {
+describe('Where used', () => {
   it('asks nothing until an ingredient is chosen; then rows with kind, quantity, order types and sold', async () => {
     const user = userEvent.setup();
     renderWithAuth(<WhereUsedPage />, { route: '/stock/reports/where-used', permissions: ['recipe.view', 'item.view', 'menu.view'] });
@@ -189,7 +189,7 @@ describe('Recipe mein kahan', () => {
 
   it('no access without recipe.view', () => {
     renderWithAuth(<WhereUsedPage />, { route: '/stock/reports/where-used', permissions: [...VIEW] });
-    expect(screen.getByText("You don't have access to Recipe mein kahan")).toBeInTheDocument();
+    expect(screen.getByText("You don't have access to Where used")).toBeInTheDocument();
   });
 });
 
@@ -198,14 +198,14 @@ describe('reports page, tabs and titles', () => {
     const { unmount } = renderWithAuth(<StockReportsPage />, { route: '/stock/reports', permissions: [...VIEW, 'recipe.view'] });
     expect(screen.getByRole('link', { name: /^Ingredient usage.*Kholen/ })).toHaveAttribute('href', '/stock/reports/ingredient-usage');
     expect(screen.getByRole('link', { name: /Estimated consumption.*Kholen/ })).toHaveAttribute('href', '/stock/reports/ingredient-usage');
-    expect(screen.getByRole('link', { name: /Recipe mein kahan.*Kholen/ })).toHaveAttribute('href', '/stock/reports/where-used');
+    expect(screen.getByRole('link', { name: /Where used.*Kholen/ })).toHaveAttribute('href', '/stock/reports/where-used');
     const tabs = within(screen.getByRole('navigation', { name: 'Stock reports' }));
     expect(tabs.getByRole('link', { name: 'Ingredient usage' })).toHaveAttribute('href', '/stock/reports/ingredient-usage');
-    expect(tabs.getByRole('link', { name: 'Recipe mein kahan' })).toHaveAttribute('href', '/stock/reports/where-used');
+    expect(tabs.getByRole('link', { name: 'Where used' })).toHaveAttribute('href', '/stock/reports/where-used');
     unmount();
     renderWithAuth(<StockReportsPage />, { route: '/stock/reports', permissions: [...VIEW] });
-    expect(screen.queryByRole('link', { name: /Recipe mein kahan/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Where used/ })).not.toBeInTheDocument();
     expect(getBreadcrumb('/stock/reports/ingredient-usage').title).toBe('Ingredient usage');
-    expect(getBreadcrumb('/stock/reports/where-used').title).toBe('Recipe mein kahan');
+    expect(getBreadcrumb('/stock/reports/where-used').title).toBe('Where used');
   });
 });

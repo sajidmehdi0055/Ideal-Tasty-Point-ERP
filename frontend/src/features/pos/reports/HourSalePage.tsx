@@ -24,13 +24,13 @@ export function HourSalePage() {
   // A category's link leads to this same page: every navigation starts it afresh from its address.
   const { key, search } = useLocation();
   return (
-    <ReportGate title="Ghante ke hisaab se">
+    <ReportGate title="Hourly sales">
       <HourSaleScreen key={key} search={search} />
     </ReportGate>
   );
 }
 
-const TITLE = 'Ghante ke hisaab se sale';
+const TITLE = 'Hourly sales';
 const VIEWS: { value: HourView; label: string }[] = [
   { value: 'order_type', label: 'Order type' },
   { value: 'usual', label: 'Aam din se muqabla' },

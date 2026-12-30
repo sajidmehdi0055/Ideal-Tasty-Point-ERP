@@ -597,7 +597,7 @@ function AdjustmentsScreen() {
               </Link>
             ) : null}
             <Link to={NEW_ADJUSTMENT_PATH} className={getButtonClassName({ size: 'sm' })}>
-              Naya adjustment
+              New adjustment
             </Link>
           </>
         }

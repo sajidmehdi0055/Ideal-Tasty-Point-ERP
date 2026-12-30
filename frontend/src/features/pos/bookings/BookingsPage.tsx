@@ -155,7 +155,7 @@ function BookingsScreen() {
         actions={
           <>
             <Link to="/pos/floor" className={getButtonClassName({ variant: 'secondary' })}>
-              Hall abhi
+              Hall status
             </Link>
             {can('booking.manage') ? (
               <Link to="/pos/bookings/new" className={getButtonClassName()}>

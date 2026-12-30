@@ -20,7 +20,7 @@ import type { ComplaintDetailData, ComplaintFilters, ComplaintRow, ComplaintSumm
  */
 export function ComplaintsPage() {
   if (!can(useCurrentUser(), 'complaint.view')) {
-    return <NoAccessState title="You don't have access to Shikayatein" who="" message={NO_PERMISSION_MESSAGE} />;
+    return <NoAccessState title="You don't have access to Complaints" who="" message={NO_PERMISSION_MESSAGE} />;
   }
   return <ComplaintsScreen />;
 }
@@ -113,14 +113,14 @@ function ComplaintsScreen() {
   const due = (row: ComplaintRow) => (row.due_at ? whenText(row.due_at) : '—');
 
   let rows;
-  if (state.status === 'loading') rows = <LoadingState label="Shikayatein aa rahi hain…" rows={5} />;
-  else if (state.status === 'error') rows = <ErrorState title="Shikayatein nahi khul sakin" message={state.message} onRetry={list.retry} />;
+  if (state.status === 'loading') rows = <LoadingState label="Complaints aa rahi hain…" rows={5} />;
+  else if (state.status === 'error') rows = <ErrorState title="Complaints nahi khul sakin" message={state.message} onRetry={list.retry} />;
   else if (state.rows.length === 0) rows = <EmptyState title="Koi shikayat nahi" message={filtered ? 'Filter badal kar dekhein.' : 'Abhi tak koi shikayat darj nahi hui.'} />;
   else
     rows = (
       <>
         <Sheet<ComplaintRow>
-          label="Shikayatein"
+          label="Complaints"
           minWidth={phone ? '' : 'min-w-[660px]'}
           rows={state.rows}
           rowKey={row => row.id}
@@ -180,7 +180,7 @@ function ComplaintsScreen() {
   return (
     <div className="flex flex-col gap-4">
       <PageIntro
-        title="Shikayatein"
+        title="Complaints"
         actions={
           <>
             <Button
@@ -197,20 +197,20 @@ function ComplaintsScreen() {
             </Button>
             {canManage ? (
               <Link to="/pos/complaints/new" className={getButtonClassName()}>
-                + Nayi shikayat
+                + New complaint
               </Link>
             ) : null}
           </>
         }
       />
       <SummaryTiles
-        ariaLabel="Shikayatein ki ginti"
+        ariaLabel="Complaints ki ginti"
         columns={5}
         tiles={COUNTERS.map(([id, key]) => ({ id, label: STATUS[key].label, value: counts ? counts[id] : '—', tone: id === 'overdue' && counts && counts.overdue > 0 ? 'danger' : 'default' }))}
       />
       {summary.state.status === 'error' ? <p role="alert" className="text-[13px] text-danger-700">Ginti nahi aa saki. {summary.state.message}</p> : null}
       <div className={openId === null ? '' : 'grid grid-cols-[minmax(0,1fr)_340px] items-start gap-4'}>
-        <section aria-label="Shikayatein ki list" className="min-w-0 overflow-hidden rounded-card border border-line bg-canvas shadow-card">
+        <section aria-label="Complaints ki list" className="min-w-0 overflow-hidden rounded-card border border-line bg-canvas shadow-card">
           <form role="search" aria-label="Filters" onSubmit={event => event.preventDefault()} className="flex flex-wrap items-end gap-2.5 border-b border-line p-3">
             <SearchField label="Talash" placeholder="Number, order, naam ya phone" maxLength={60} value={search} onChange={event => setSearch(event.target.value)} onClear={() => setSearch('')} className="min-w-0 flex-[1_1_270px]" />
             {select('status', 'Halat', 'Sab halat', optionsOf(STATUS))}

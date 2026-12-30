@@ -56,38 +56,126 @@ export interface NavItem {
   badgeNoun?: string;
 }
 
+/** A main category. With one entry left for a user it is shown as that entry, a direct link. */
 export interface NavSection {
   label: string;
+  icon: NavItem['icon'];
   items: NavItem[];
 }
 
-// UI-UOM-001: sections match the approved Figma sidebar (node 4:2) — Item
-// Master and Catalog Settings (UOM Master live, Brands/Pack Variants tabs
-// pending) under Inventory, plus placeholder-only Purchasing. Stock Locations
-// and Stock Ledger are live since UI-STOCK-002.
+// UI-MENU-001 (owner, 2026-12-30; docs/engineering/side-menu-1-contract.md): two levels only, main category and option.
+// The order here is the menu's order; the screen after login has its own order (LANDING_ORDER). Names are English.
 export const NAV_SECTIONS: NavSection[] = [
   {
-    // DASH-1 (docs/engineering/dash-1-contract.md 1): first, above every section, so login and `/` land on it. The
-    // empty label means: no section heading.
-    label: '',
-    items: [{ to: '/dashboard', label: 'Dashboard', pending: false, icon: LayoutDashboardIcon, permissions: ['dashboard.view', 'dashboard.supplier.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] }],
+    label: 'Dashboard',
+    icon: LayoutDashboardIcon,
+    items: [
+      // DASH-1 (docs/engineering/dash-1-contract.md 1).
+      { to: '/dashboard', label: 'Dashboard', pending: false, icon: LayoutDashboardIcon, permissions: ['dashboard.view', 'dashboard.supplier.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
+    ],
   },
   {
-    label: 'Inventory',
+    label: 'POS',
+    icon: ShoppingCartIcon,
     items: [
-      { to: '/items', label: 'Item Master', pending: false, icon: PackageIcon, permissions: ['item.view'], hiddenForKitchen: true, hiddenForRoles: ['ACCOUNTANT'] },
+      { to: '/pos', label: 'Counter', pending: false, icon: ShoppingCartIcon, permissions: ['pos.order.view'], hiddenForKitchen: true },
+      // Mahir 9.2 (mahir-9.2-halls-bookings-contract 8): the halls now and the day's bookings, after the Counter.
+      { to: '/pos/floor', label: 'Hall status', pending: false, icon: BoxesIcon, permissions: ['booking.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
+      { to: '/pos/bookings', label: 'Bookings', pending: false, icon: CalendarDaysIcon, permissions: ['booking.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
+      { to: '/pos/shift', label: 'My shift', pending: false, icon: UserIcon, permissions: ['pos.shift.own'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
+      { to: '/pos/shifts', label: 'Shifts', pending: false, icon: ClipboardCheckIcon, permissions: ['pos.shift.manage'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
       {
-        to: '/catalog-settings',
-        label: 'Catalog Settings',
+        to: '/pos/days',
+        label: 'Business days',
         pending: false,
-        icon: SlidersHorizontalIcon,
-        permissions: ['uom.view', 'brand.view', 'pack_variant.view'],
-        hiddenForRoles: ['ACCOUNTANT'],
+        icon: CalendarDaysIcon,
+        permissions: ['pos.day.manage'],
+        hiddenForKitchen: true,
+      },
+      // POS-5 (pos-5-contract 14.1): Approvals (badge: requests the caller may decide, from the start data and the
+      // approvals list) and the Day report (Owner / Manager).
+      {
+        to: '/pos/approvals',
+        label: 'Approvals',
+        pending: false,
+        icon: ShieldCheckIcon,
+        permissions: ['pos.discount.approve', 'pos.cancel.approve', 'pos.refund.approve', 'pos.discount.request', 'pos.cancel.request', 'pos.refund.request',
+          // Mahir 1.11 amendment 1 (13.4): the approver of a Cashier's BLACKLIST request (APPROVALS_CODES).
+          'customer.credit.manage'],
+        hiddenForKitchen: true,
+        hiddenForRoles: ['STATION'],
+        badgeNoun: 'waiting',
+      },
+      {
+        to: '/kds',
+        label: 'Kitchen screens',
+        pending: false,
+        icon: MonitorIcon,
+        permissions: ['kds.ticket.view'],
+        hiddenForKitchen: true,
+        hiddenForRoles: ['STATION'],
       },
     ],
   },
   {
-    label: 'Purchasing',
+    label: 'Delivery',
+    icon: TruckIcon,
+    items: [
+      // POS-4 (pos-4-contract 14.1): Riders (badge: late riders, set by the Counter) and Delivery setup.
+      { to: '/pos/riders', label: 'Riders', pending: false, icon: TruckIcon, permissions: ['pos.rider.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
+      // Mahir 9.3: the rider hub (display only), right after Riders, for whoever sees riders.
+      { to: '/pos/rider-hub', label: 'Rider hub', pending: false, icon: TruckIcon, permissions: ['pos.rider.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
+    ],
+  },
+  {
+    label: 'Customers',
+    icon: UsersIcon,
+    items: [
+      { to: '/pos/customers', label: 'Customers', pending: false, icon: UsersIcon, permissions: ['customer.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
+      // Mahir 9.1 (mahir-9.1-complaints-reviews-contract 6).
+      { to: '/pos/complaints', label: 'Complaints', pending: false, icon: CircleAlertIcon, permissions: ['complaint.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
+      { to: '/pos/reviews', label: 'Reviews', pending: false, icon: ClipboardPenIcon, permissions: ['review.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
+      {
+        to: '/pos/credit-approvals',
+        label: 'Credit approvals',
+        pending: false,
+        icon: ShieldCheckIcon,
+        permissions: ['pos.credit.approve'],
+        hiddenForKitchen: true,
+        hiddenForRoles: ['STATION'],
+      },
+    ],
+  },
+  {
+    label: 'Sale reports',
+    icon: TrendingUpIcon,
+    items: [
+      // Mahir 8.1: the sales reports, before the Day report, with its permission.
+      { to: '/pos/reports/z', label: 'Z-report', pending: false, icon: ReceiptTextIcon, permissions: ['pos.report.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
+      { to: '/pos/reports/registers', label: 'Registers', pending: false, icon: MonitorIcon, permissions: ['pos.report.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
+      { to: '/pos/reports/pack', label: 'Daily pack', pending: false, icon: CalendarDaysIcon, permissions: ['pos.report.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
+      { to: '/pos/reports/sales', label: 'Sale report', pending: false, icon: TrendingUpIcon, permissions: ['pos.report.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
+      { to: '/pos/reports/bills', label: 'Bill wise', pending: false, icon: HistoryIcon, permissions: ['pos.report.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
+      { to: '/pos/reports/items', label: 'Item sale', pending: false, icon: UtensilsIcon, permissions: ['pos.report.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
+      { to: '/pos/reports/categories', label: 'Category & department', pending: false, icon: BoxesIcon, permissions: ['pos.report.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
+      { to: '/pos/reports/hours', label: 'Hourly sales', pending: false, icon: ClockIcon, permissions: ['pos.report.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
+      // Mahir 8.5: kitchen and delivery time, and the waiters.
+      { to: '/pos/reports/timing', label: 'Kitchen & delivery time', pending: false, icon: TruckIcon, permissions: ['pos.report.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
+      { to: '/pos/reports/waiters', label: 'Waiter', pending: false, icon: UsersIcon, permissions: ['pos.report.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
+      {
+        to: '/pos/reports/day',
+        label: 'Day report',
+        pending: false,
+        icon: ClipboardListIcon,
+        permissions: ['pos.report.view'],
+        hiddenForKitchen: true,
+        hiddenForRoles: ['STATION'],
+      },
+    ],
+  },
+  {
+    label: 'Purchase',
+    icon: ClipboardListIcon,
     items: [
       // Mahir 4.4 (contract 6): an Accountant holds item, catalog, supplier, location and receipt views only because
       // purchase.view / receipt.view require them; those five entries are not offered (the pages stay permission-checked).
@@ -120,11 +208,23 @@ export const NAV_SECTIONS: NavSection[] = [
       },
       // Mahir 4.4 Part C (contract 5): after Purchase Orders, same right.
       { to: '/repeating-orders', label: 'Repeating orders', pending: false, icon: CalendarDaysIcon, permissions: ['po.view'] },
+      // Mahir 4.3 (contract F-1, F-5): demands need purchase.demand.view; returns list receipt.view + purchase.view.
+      { to: '/stock/purchase-demands', label: 'Purchase demands', pending: false, icon: ClipboardPenIcon, permissions: ['purchase.demand.view'], hiddenForKitchen: true },
+      // Mahir 4.1 F-6: the page needs stock.view and po.view.
+      { to: '/stock/reorder', label: 'Reorder list', pending: false, icon: ClipboardListIcon, permissions: ['stock.view'], alsoRequires: ['po.view'], hiddenForKitchen: true },
+      // Phase 2E / 2F: appended after the existing Stock entries.
+      { to: '/receiving', label: 'Goods Receiving', pending: false, icon: PackageCheckIcon, permissions: ['receipt.view'], hiddenForRoles: ['ACCOUNTANT'] },
+      // Mahir 4.2 F-3 (contract D-8): the page needs receipt.view and purchase.view.
+      { to: '/stock/purchase-bills', label: 'Purchase bills', pending: false, icon: ReceiptTextIcon, permissions: ['receipt.view'], alsoRequires: ['purchase.view'] },
+      { to: '/stock/purchase-returns', label: 'Purchase returns', pending: false, icon: ArrowLeftRightIcon, permissions: ['receipt.view'], alsoRequires: ['purchase.view'] },
     ],
   },
   {
-    label: 'Stock',
+    label: 'Store',
+    icon: WarehouseIcon,
     items: [
+      { to: '/items', label: 'Item Master', pending: false, icon: PackageIcon, permissions: ['item.view'], hiddenForKitchen: true, hiddenForRoles: ['ACCOUNTANT'] },
+      { to: '/stock/ledger', label: 'Stock Ledger', pending: false, icon: BoxesIcon, permissions: ['stock.view'] },
       {
         to: '/stock/locations',
         label: 'Stock Locations',
@@ -134,7 +234,12 @@ export const NAV_SECTIONS: NavSection[] = [
         hiddenForKitchen: true,
         hiddenForRoles: ['ACCOUNTANT'],
       },
-      { to: '/stock/ledger', label: 'Stock Ledger', pending: false, icon: BoxesIcon, permissions: ['stock.view'] },
+      { to: '/transfers', label: 'Stock Transfers', pending: false, icon: ArrowLeftRightIcon, permissions: ['transfer.view'] },
+      // ADR-0019 D-03.
+      { to: '/stock/demands', label: 'Kitchen demands', pending: false, icon: ClipboardPenIcon, permissions: ['requisition.view'] },
+      // Mahir 4.5 (issuance contract 4.2, 4.3, 5): the lines still to send; one location's stock (Rs only with item.cost.view).
+      { to: '/stock/pending', label: 'Items to send', pending: false, icon: ClipboardListIcon, permissions: ['requisition.view'] },
+      { to: '/stock/department-stock', label: 'Department stock', pending: false, icon: BoxesIcon, permissions: ['stock.view'] },
       // Mahir 4.6 (mahir-4.6-adjustment-contract 6): adjust at once or write for approval; badge = waiting documents, set for
       // approvers by the page. Not a landing screen: Store Keeper and Kitchen logins keep the screen they start on today.
       {
@@ -146,29 +251,23 @@ export const NAV_SECTIONS: NavSection[] = [
         badgeNoun: 'waiting',
         notLanding: true,
       },
-      // Mahir 4.6: the reasons setup, Owner only.
-      { to: '/stock/adjustment-reasons', label: 'Adjustment ki wajahein', pending: false, icon: ClipboardListIcon, permissions: ['stock.adjust.reason.manage'], notLanding: true },
-      // Phase 2E / 2F: appended after the existing Stock entries.
-      { to: '/receiving', label: 'Goods Receiving', pending: false, icon: PackageCheckIcon, permissions: ['receipt.view'], hiddenForRoles: ['ACCOUNTANT'] },
-      // Mahir 4.2 F-3 (contract D-8): the page needs receipt.view and purchase.view.
-      { to: '/stock/purchase-bills', label: 'Purchase bills', pending: false, icon: ReceiptTextIcon, permissions: ['receipt.view'], alsoRequires: ['purchase.view'] },
-      // Mahir 4.3 (contract F-1, F-5): demands need purchase.demand.view; returns list receipt.view + purchase.view.
-      { to: '/stock/purchase-demands', label: 'Purchase demands', pending: false, icon: ClipboardPenIcon, permissions: ['purchase.demand.view'], hiddenForKitchen: true },
-      { to: '/stock/purchase-returns', label: 'Purchase returns', pending: false, icon: ArrowLeftRightIcon, permissions: ['receipt.view'], alsoRequires: ['purchase.view'] },
-      { to: '/transfers', label: 'Stock Transfers', pending: false, icon: ArrowLeftRightIcon, permissions: ['transfer.view'] },
-      // ADR-0019 D-03.
-      { to: '/stock/demands', label: 'Kitchen demands', pending: false, icon: ClipboardPenIcon, permissions: ['requisition.view'] },
-      // Mahir 4.5 (issuance contract 4.2, 4.3, 5): the lines still to send; one location's stock (Rs only with item.cost.view).
-      { to: '/stock/pending', label: 'Abhi bhejna hai', pending: false, icon: ClipboardListIcon, permissions: ['requisition.view'] },
-      { to: '/stock/department-stock', label: 'Department ka stock', pending: false, icon: BoxesIcon, permissions: ['stock.view'] },
       // ADR-0018 D-03.
       { to: '/stock/negative', label: 'Minus stock', pending: false, icon: TrendingDownIcon, permissions: ['stock.negative.view'] },
       // ADR-0019 D-04 (S3); Mahir 4.7 (mahir-4.7-closing-contract 6): "Closing Inventory" (was Stock counts). Kitchen holds
       // count.view from 4.7 (own kitchen and its freezers, D-9). Not a landing screen: every login keeps its start screen.
       { to: '/stock/counts', label: 'Closing Inventory', pending: false, icon: ClipboardCheckIcon, permissions: ['count.view'], notLanding: true },
       // Mahir 4.7: Din ka hisaab (count.finalise, Owner / Manager) and the reasons setup (Owner only).
-      { to: '/stock/count-day', label: 'Din ka hisaab', pending: false, icon: CalendarDaysIcon, permissions: ['count.finalise'], notLanding: true },
-      { to: '/stock/count-reasons', label: 'Farq ki wajahein', pending: false, icon: ClipboardListIcon, permissions: ['count.reason.manage'], notLanding: true },
+      { to: '/stock/count-day', label: 'Daily reconciliation', pending: false, icon: CalendarDaysIcon, permissions: ['count.finalise'], notLanding: true },
+      // POS-6 (pos-6-contract 11, 7.2): what sales took from each department location.
+      { to: '/stock/sales-usage', label: 'Sales usage', pending: false, icon: TrendingDownIcon, permissions: ['stock.view'] },
+      // Mahir 6.1: the stock reports; each report checks its own permissions.
+      { to: '/stock/reports', label: 'Stock reports', pending: false, icon: TrendingUpIcon, permissions: ['item.cost.view'], hiddenForKitchen: true },
+    ],
+  },
+  {
+    label: 'Kitchen & recipes',
+    icon: UtensilsIcon,
+    items: [
       // RCP-1 / PRD-0 (rcp-1-prd-0-contract 12): Recipes, Recipe approvals (Owner; badge = waiting changes); Production (Mahir 5.4, was Batches).
       { to: '/stock/recipes', label: 'Recipes', pending: false, icon: UtensilsIcon, permissions: ['recipe.view'] },
       // Mahir 5.3 (mahir-5.3-batch-recipe-contract.md 4): batch recipes of WIP items.
@@ -184,103 +283,39 @@ export const NAV_SECTIONS: NavSection[] = [
       { to: '/stock/production', label: 'Production', pending: false, icon: PackageCheckIcon, permissions: ['production.batch.view'] },
       // Mahir 5.5 (mahir-5.5-wastage-contract 5): badge = waiting entries, set for approvers by the page.
       { to: '/stock/wastage', label: 'Wastage', pending: false, icon: TriangleAlertIcon, permissions: ['wastage.view'], badgeNoun: 'waiting' },
-      // POS-6 (pos-6-contract 11, 7.2): what sales took from each department location.
-      { to: '/stock/sales-usage', label: 'Sales usage', pending: false, icon: TrendingDownIcon, permissions: ['stock.view'] },
-      // Mahir 4.1 F-6: the page needs stock.view and po.view.
-      { to: '/stock/reorder', label: 'Reorder list', pending: false, icon: ClipboardListIcon, permissions: ['stock.view'], alsoRequires: ['po.view'], hiddenForKitchen: true },
-      // Mahir 6.1: the stock reports; each report checks its own permissions.
-      { to: '/stock/reports', label: 'Stock reports', pending: false, icon: TrendingUpIcon, permissions: ['item.cost.view'], hiddenForKitchen: true },
     ],
   },
   {
-    // POS-1 (docs/engineering/pos-1-contract.md 8.1); POS-2 (pos-2-contract 11.1) adds Counter, Kitchen screens and
-    // Business days, and hides POS setup for the Cashier role (POS-1 O-5). POS-3 (pos-3-contract 13.1) adds My shift,
-    // Shifts, Customers, Credit approvals and Billing setup.
-    label: 'POS',
+    label: 'Accounting',
+    icon: ReceiptTextIcon,
     items: [
-      { to: '/pos', label: 'Counter', pending: false, icon: ShoppingCartIcon, permissions: ['pos.order.view'], hiddenForKitchen: true },
-      // Mahir 9.2 (mahir-9.2-halls-bookings-contract 8): the halls now and the day's bookings, after the Counter.
-      { to: '/pos/floor', label: 'Hall abhi', pending: false, icon: BoxesIcon, permissions: ['booking.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
-      { to: '/pos/bookings', label: 'Bookings', pending: false, icon: CalendarDaysIcon, permissions: ['booking.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
-      { to: '/pos/shift', label: 'My shift', pending: false, icon: UserIcon, permissions: ['pos.shift.own'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
-      { to: '/pos/shifts', label: 'Shifts', pending: false, icon: ClipboardCheckIcon, permissions: ['pos.shift.manage'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
-      { to: '/pos/customers', label: 'Customers', pending: false, icon: UsersIcon, permissions: ['customer.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
-      // Mahir 9.1 (mahir-9.1-complaints-reviews-contract 6).
-      { to: '/pos/complaints', label: 'Shikayatein', pending: false, icon: CircleAlertIcon, permissions: ['complaint.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
-      { to: '/pos/reviews', label: 'Reviews', pending: false, icon: ClipboardPenIcon, permissions: ['review.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
+      { to: '/accounts/entries', label: 'Manual entries', pending: false, icon: ClipboardPenIcon, permissions: ['accounts.entry.record', 'accounts.ledger.view'] },
+      { to: '/accounts/ledger', label: 'Ledger', pending: false, icon: ReceiptTextIcon, permissions: ['accounts.ledger.view'] },
+      { to: '/accounts/trial-balance', label: 'Trial balance', pending: false, icon: ClipboardCheckIcon, permissions: ['accounts.ledger.view'] },
+      { to: '/accounts/chart', label: 'Chart of accounts', pending: false, icon: ClipboardListIcon, permissions: ['accounts.ledger.view', 'accounts.chart.manage'] },
+      { to: '/accounts/years', label: 'Years & months', pending: false, icon: CalendarDaysIcon, permissions: ['accounts.ledger.view', 'accounts.period.lock'] },
+    ],
+  },
+  {
+    label: 'Settings',
+    icon: SlidersHorizontalIcon,
+    items: [
       {
-        to: '/pos/credit-approvals',
-        label: 'Credit approvals',
-        pending: false,
-        icon: ShieldCheckIcon,
-        permissions: ['pos.credit.approve'],
-        hiddenForKitchen: true,
-        hiddenForRoles: ['STATION'],
-      },
-      // POS-5 (pos-5-contract 14.1): Approvals (badge: requests the caller may decide, from the start data and the
-      // approvals list) and the Day report (Owner / Manager).
-      {
-        to: '/pos/approvals',
-        label: 'Approvals',
-        pending: false,
-        icon: ShieldCheckIcon,
-        permissions: ['pos.discount.approve', 'pos.cancel.approve', 'pos.refund.approve', 'pos.discount.request', 'pos.cancel.request', 'pos.refund.request',
-          // Mahir 1.11 amendment 1 (13.4): the approver of a Cashier's BLACKLIST request (APPROVALS_CODES).
-          'customer.credit.manage'],
-        hiddenForKitchen: true,
-        hiddenForRoles: ['STATION'],
-        badgeNoun: 'waiting',
-      },
-      // Mahir 8.1: the sales reports, before the Day report, with its permission.
-      { to: '/pos/reports/z', label: 'Z-report', pending: false, icon: ReceiptTextIcon, permissions: ['pos.report.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
-      { to: '/pos/reports/registers', label: 'Registers', pending: false, icon: MonitorIcon, permissions: ['pos.report.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
-      { to: '/pos/reports/pack', label: 'Din ka pack', pending: false, icon: CalendarDaysIcon, permissions: ['pos.report.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
-      { to: '/pos/reports/sales', label: 'Sale report', pending: false, icon: TrendingUpIcon, permissions: ['pos.report.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
-      { to: '/pos/reports/bills', label: 'Bill wise', pending: false, icon: HistoryIcon, permissions: ['pos.report.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
-      { to: '/pos/reports/items', label: 'Item sale', pending: false, icon: UtensilsIcon, permissions: ['pos.report.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
-      { to: '/pos/reports/categories', label: 'Category aur department', pending: false, icon: BoxesIcon, permissions: ['pos.report.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
-      { to: '/pos/reports/hours', label: 'Ghante ke hisaab se', pending: false, icon: ClockIcon, permissions: ['pos.report.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
-      // Mahir 8.5: kitchen and delivery time, and the waiters.
-      { to: '/pos/reports/timing', label: 'Kitchen aur delivery ka waqt', pending: false, icon: TruckIcon, permissions: ['pos.report.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
-      { to: '/pos/reports/waiters', label: 'Waiter', pending: false, icon: UsersIcon, permissions: ['pos.report.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
-      {
-        to: '/pos/reports/day',
-        label: 'Day report',
-        pending: false,
-        icon: ClipboardListIcon,
-        permissions: ['pos.report.view'],
-        hiddenForKitchen: true,
-        hiddenForRoles: ['STATION'],
-      },
-      // POS-4 (pos-4-contract 14.1): Riders (badge: late riders, set by the Counter) and Delivery setup.
-      { to: '/pos/riders', label: 'Riders', pending: false, icon: TruckIcon, permissions: ['pos.rider.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
-      // Mahir 9.3: the rider hub (display only), right after Riders, for whoever sees riders.
-      { to: '/pos/rider-hub', label: 'Rider hub', pending: false, icon: TruckIcon, permissions: ['pos.rider.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
-      {
-        to: '/pos/delivery-setup',
-        label: 'Delivery setup',
+        to: '/catalog-settings',
+        label: 'Catalog Settings',
         pending: false,
         icon: SlidersHorizontalIcon,
-        permissions: ['pos.rider.manage'],
-        hiddenForKitchen: true,
-        hiddenForRoles: ['STATION'],
+        permissions: ['uom.view', 'brand.view', 'pack_variant.view'],
+        hiddenForRoles: ['ACCOUNTANT'],
       },
       {
-        to: '/kds',
-        label: 'Kitchen screens',
+        to: '/pos-setup',
+        label: 'POS setup',
         pending: false,
-        icon: MonitorIcon,
-        permissions: ['kds.ticket.view'],
+        icon: UtensilsIcon,
+        permissions: ['menu.view', 'pos.setup'],
         hiddenForKitchen: true,
-        hiddenForRoles: ['STATION'],
-      },
-      {
-        to: '/pos/days',
-        label: 'Business days',
-        pending: false,
-        icon: CalendarDaysIcon,
-        permissions: ['pos.day.manage'],
-        hiddenForKitchen: true,
+        hiddenForRoles: ['CASHIER'],
       },
       {
         to: '/pos/billing',
@@ -292,30 +327,24 @@ export const NAV_SECTIONS: NavSection[] = [
         hiddenForRoles: ['STATION'],
       },
       {
-        to: '/pos-setup',
-        label: 'POS setup',
+        to: '/pos/delivery-setup',
+        label: 'Delivery setup',
         pending: false,
-        icon: UtensilsIcon,
-        permissions: ['menu.view', 'pos.setup'],
+        icon: SlidersHorizontalIcon,
+        permissions: ['pos.rider.manage'],
         hiddenForKitchen: true,
-        hiddenForRoles: ['CASHIER'],
+        hiddenForRoles: ['STATION'],
       },
+      // Mahir 4.6: the reasons setup, Owner only.
+      { to: '/stock/adjustment-reasons', label: 'Adjustment reasons', pending: false, icon: ClipboardListIcon, permissions: ['stock.adjust.reason.manage'], notLanding: true },
+      { to: '/stock/count-reasons', label: 'Variance reasons', pending: false, icon: ClipboardListIcon, permissions: ['count.reason.manage'], notLanding: true },
+      // ADR-0017 D-01: Owner only.
+      { to: '/admin/import', label: 'Data import', pending: false, icon: UploadIcon, permissions: ['data.import'] },
     ],
   },
   {
-    // Mahir 10.1 (mahir-10.1-ledger-core-contract 7; picture docs/design/mahir-10): only the screens of 10.1. An entry
-    // writer without accounts.ledger.view sees "Hath se entry" alone (his own entries, PKQ-192 Q-16 a).
-    label: 'Accounting',
-    items: [
-      { to: '/accounts/entries', label: 'Hath se entry', pending: false, icon: ClipboardPenIcon, permissions: ['accounts.entry.record', 'accounts.ledger.view'] },
-      { to: '/accounts/ledger', label: 'Khata (ledger)', pending: false, icon: ReceiptTextIcon, permissions: ['accounts.ledger.view'] },
-      { to: '/accounts/trial-balance', label: 'Trial balance', pending: false, icon: ClipboardCheckIcon, permissions: ['accounts.ledger.view'] },
-      { to: '/accounts/chart', label: 'Khaton ki list', pending: false, icon: ClipboardListIcon, permissions: ['accounts.ledger.view', 'accounts.chart.manage'] },
-      { to: '/accounts/years', label: 'Saal aur mahine', pending: false, icon: CalendarDaysIcon, permissions: ['accounts.ledger.view', 'accounts.period.lock'] },
-    ],
-  },
-  {
-    label: 'Administration',
+    label: 'Users',
+    icon: ShieldCheckIcon,
     items: [
       { to: '/admin/users', label: 'Users', pending: false, icon: UsersIcon, permissions: ['users.manage'] },
       {
@@ -327,11 +356,36 @@ export const NAV_SECTIONS: NavSection[] = [
       },
       // Mahir 7.3: every login of every user.
       { to: '/admin/devices', label: 'Devices and logins', pending: false, icon: KeyRoundIcon, permissions: ['users.manage'] },
-      // ADR-0017 D-01: Owner only.
-      { to: '/admin/import', label: 'Data import', pending: false, icon: UploadIcon, permissions: ['data.import'] },
     ],
   },
 ];
+
+/**
+ * The order in which the screen after login is looked for (HomeRedirect): the menu's order before UI-MENU-001, kept so
+ * that regrouping the menu moves nobody's start screen. A screen missing here comes after these, in menu order.
+ */
+export const LANDING_ORDER: readonly string[] = [
+  '/dashboard', '/items', '/catalog-settings', '/suppliers', '/supplier-balances', '/supplier-payments',
+  '/price-list', '/purchases', '/purchase-orders', '/repeating-orders', '/stock/locations', '/stock/ledger',
+  '/stock/adjustments', '/stock/adjustment-reasons', '/receiving', '/stock/purchase-bills',
+  '/stock/purchase-demands', '/stock/purchase-returns', '/transfers', '/stock/demands', '/stock/pending',
+  '/stock/department-stock', '/stock/negative', '/stock/counts', '/stock/count-day', '/stock/count-reasons',
+  '/stock/recipes', '/stock/batch-recipes', '/stock/recipe-approvals', '/stock/production', '/stock/wastage',
+  '/stock/sales-usage', '/stock/reorder', '/stock/reports', '/pos', '/pos/floor', '/pos/bookings', '/pos/shift',
+  '/pos/shifts', '/pos/customers', '/pos/complaints', '/pos/reviews', '/pos/credit-approvals', '/pos/approvals',
+  '/pos/reports/z', '/pos/reports/registers', '/pos/reports/pack', '/pos/reports/sales', '/pos/reports/bills',
+  '/pos/reports/items', '/pos/reports/categories', '/pos/reports/hours', '/pos/reports/timing',
+  '/pos/reports/waiters', '/pos/reports/day', '/pos/riders', '/pos/rider-hub', '/pos/delivery-setup', '/kds',
+  '/pos/days', '/pos/billing', '/pos-setup', '/accounts/entries', '/accounts/ledger', '/accounts/trial-balance',
+  '/accounts/chart', '/accounts/years', '/admin/users', '/admin/permissions', '/admin/devices', '/admin/import',
+];
+
+/** The menu entry a page belongs to: the longest address that is the page itself or above it. */
+export function navPathFor(pathname: string): string | null {
+  return NAV_SECTIONS.flatMap(section => section.items.map(item => item.to))
+    .filter(to => pathname === to || pathname.startsWith(`${to}/`))
+    .reduce<string | null>((best, to) => (best === null || to.length > best.length ? to : best), null);
+}
 
 /** The entries the signed-in user may see; a section with none left is not shown. */
 export function navSectionsFor(permissions: readonly PermissionCode[], role?: Role): NavSection[] {

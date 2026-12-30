@@ -125,7 +125,7 @@ describe('Mahir 9.4: Customers page', () => {
     const view = renderCustomers({ role: 'OWNER' });
     expect(screen.getByText('Loading customers…')).toBeInTheDocument();
     expect(await screen.findByText('Abhi koi customer nahi')).toBeInTheDocument();
-    expect(await screen.findByText(/^Groups aur levels nahi khule/)).toBeInTheDocument();
+    expect(await screen.findByText(/^Groups & levels nahi khule/)).toBeInTheDocument();
     const user = userEvent.setup();
     await user.selectOptions(screen.getByLabelText('Group'), 'Baghair group');
     expect(await screen.findByText('Koi customer nahi mila')).toBeInTheDocument();
@@ -255,7 +255,7 @@ describe('Mahir 9.4: Customers page', () => {
   });
 });
 
-describe('Mahir 9.4: Groups aur levels (setup)', () => {
+describe('Mahir 9.4: Groups & levels (setup)', () => {
   const group = (over: Partial<CustomerGroupRow> = {}): CustomerGroupRow => ({ ...GHAR, sort_order: 0, active: true, created_at: NOON, updated_at: NOON, customer_count: 1240, ...over });
   const level = (over: Partial<CustomerLevelRow> = {}): CustomerLevelRow => ({ ...GOLD, rank: 2, min_spend: '20000.00', min_orders: 15, window_days: 30, hold_days: 30, active: true, customer_count: 7, ...over });
   const silver = level({ ...SILVER, rank: 1, min_spend: '10000.00', min_orders: 8, customer_count: 12 });
@@ -362,7 +362,7 @@ describe('Mahir 9.4: Groups aur levels (setup)', () => {
     expect(await screen.findByTestId('level-row-l-gold')).toBeInTheDocument();
     view.unmount();
     renderWithAuth(<PosCustomerLabelsPage />, { permissions: ['menu.view'] });
-    expect(screen.getByText("You don't have access to Groups aur levels")).toBeInTheDocument();
+    expect(screen.getByText("You don't have access to Groups & levels")).toBeInTheDocument();
   });
 });
 

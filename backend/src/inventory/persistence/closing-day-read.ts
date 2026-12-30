@@ -1,12 +1,13 @@
 import type { PoolClient } from 'pg';
 import type { ClosingDay, ClosingDayInput } from '../domain/stock-count.js';
+import { COUNT_DIFFERENCE_JOINS, countDaySql } from './count-difference-sql.js';
 
 type Db = Pick<PoolClient, 'query'>;
 
 /**
- * Din ka hisaab (Mahir 4.7, docs/engineering/mahir-4.7-closing-contract.md D-12, 5.3), ONE SQL statement, exported
- * for 6.6 (ideal vs actual). $1 branch, $2 from, $3 to, $4 locations (null = all), $5 types (null = all, counts
- * started before 4.7 included), $6 kitchen set (null = no limit).
+ * Din ka hisaab (Mahir 4.7, docs/engineering/mahir-4.7-closing-contract.md D-12, 5.3), ONE SQL statement; the day
+ * and the difference of a line are shared with 6.6 (count-difference-sql.ts). $1 branch, $2 from, $3 to, $4 locations
+ * (null = all), $5 types (null = all, counts started before 4.7 included), $6 kitchen set (null = no limit).
  *
  * - day of a count = its business date, or (count before 4.7) its creation day in Asia/Karachi;
  * - a line of a FINALISED count: the stored difference, value and reason (never recomputed); of a SUBMITTED count:
@@ -25,11 +26,11 @@ WITH days AS (
   WHERE sl.branch_id = $1 AND sl.active AND ($4::uuid[] IS NULL OR sl.id = ANY($4::uuid[])) AND ($6::uuid[] IS NULL OR sl.id = ANY($6::uuid[]))
 ), counts AS (
   SELECT sc.id, sc.count_number, sc.status, sc.count_type, sc.location_id, sl.name AS location_name,
-         COALESCE(sc.business_date, (sc.created_at AT TIME ZONE 'Asia/Karachi')::date) AS day
+         ${countDaySql('sc')} AS day
   FROM stock_count sc
   JOIN stock_location sl ON sl.id = sc.location_id
   WHERE sl.branch_id = $1 AND sc.status <> 'CANCELLED'
-    AND COALESCE(sc.business_date, (sc.created_at AT TIME ZONE 'Asia/Karachi')::date) BETWEEN least($2::date, $3::date - 6) AND $3::date
+    AND ${countDaySql('sc')} BETWEEN least($2::date, $3::date - 6) AND $3::date
     AND ($4::uuid[] IS NULL OR sc.location_id = ANY($4::uuid[])) AND ($6::uuid[] IS NULL OR sc.location_id = ANY($6::uuid[]))
     AND ($5::text[] IS NULL OR sc.count_type = ANY($5::text[]))
 ), diffs AS (
@@ -38,14 +39,7 @@ WITH days AS (
   JOIN stock_count_line l ON l.stock_count_id = c.id
   JOIN item_master im ON im.id = l.item_id
   JOIN uom_master um ON um.id = im.base_uom_id
-  LEFT JOIN stock_count_result r ON r.stock_count_line_id = l.id
-  LEFT JOIN stock_count_line_reason lr ON lr.line_id = l.id
-  LEFT JOIN item_cost ic ON ic.item_id = l.item_id
-  CROSS JOIN LATERAL (SELECT
-      CASE WHEN c.status = 'FINALISED' THEN r.difference_quantity ELSE l.counted_quantity - l.book_at_count END AS diff,
-      CASE WHEN c.status = 'FINALISED' THEN r.difference_value
-           ELSE round((l.counted_quantity - l.book_at_count) * COALESCE(ic.avg_cost, im.default_price), 2) END AS value,
-      CASE WHEN c.status = 'FINALISED' THEN r.reason_id ELSE lr.reason_id END AS reason_id) x
+  ${COUNT_DIFFERENCE_JOINS}
   WHERE c.status IN ('SUBMITTED', 'FINALISED') AND x.diff <> 0
 ), in_range AS (
   SELECT * FROM diffs WHERE day >= $2::date

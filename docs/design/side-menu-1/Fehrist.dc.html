@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ur-Latn">
+<head>
+<meta charset="utf-8">
+<title>Kaun sa option kahan gaya</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="min-height: 880px; box-sizing: border-box; padding: 40px; background: #ffffff; color: #0f172a; font-family: Inter, system-ui, sans-serif; display: flex; flex-direction: column; gap: 28px">
+<div style="display: flex; flex-direction: column; gap: 8px">
+<h1 style="margin: 0; font-size: 30px; line-height: 1.2">71 options, 11 main categories</h1>
+<p style="margin: 0; font-size: 15px; line-height: 1.5; color: #475569; max-width: 860px">Aaj ke menu ka har option yahan hai. Neele rang wale do option aap ki list mein nahi likhe thay; maine unhein Purchase mein rakha hai.</p>
+</div>
+<div style="columns: 4 240px; column-gap: 32px">
+<sc-for list="{{ cats }}" as="c" hint-placeholder-count="11">
+<div style="break-inside: avoid; padding-bottom: 26px">
+<h2 style="margin: 0 0 8px; padding-bottom: 8px; border-bottom: 2px solid #0f172a; font-size: 16px; display: flex; justify-content: space-between"><span>{{ c.name }}</span><span style="font-weight: 500; color: #5f6b7e">{{ c.n }}</span></h2>
+<sc-for list="{{ c.subs }}" as="s" hint-placeholder-count="5">
+<div style="font-size: 14px; line-height: 1.75; color: {{ s.ink }}; font-weight: {{ s.weight }}">{{ s.label }}</div>
+</sc-for>
+</div>
+</sc-for>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":880}}'>
+class Component extends DCLogic {
+renderVals() {
+const added = ['Purchases & Rates', 'Repeating orders'];
+const list = [
+['Dashboard', 'Dashboard (seedha link)'],
+['POS', 'Counter|Hall status|Bookings|My shift|Shifts|Business days|Approvals|Kitchen screens'],
+['Delivery', 'Riders|Rider hub'],
+['Customers', 'Customers|Complaints|Reviews|Credit approvals'],
+['Sale reports', 'Z-report|Registers|Daily pack|Sale report|Bill wise|Item sale|Category & department|Hourly sales|Kitchen & delivery time|Waiter|Day report'],
+['Purchase', 'Suppliers|Supplier balances|Supplier payments|Price list|Purchases & Rates|Purchase Orders|Repeating orders|Purchase demands|Reorder list|Goods Receiving|Purchase bills|Purchase returns'],
+['Store', 'Item Master|Stock Ledger|Stock Locations|Stock Transfers|Kitchen demands|Items to send|Department stock|Stock Adjustments|Minus stock|Closing Inventory|Daily reconciliation|Sales usage|Stock reports'],
+['Kitchen & recipes', 'Recipes|Batch recipes|Recipe approvals|Production|Wastage'],
+['Accounting', 'Manual entries|Ledger|Trial balance|Chart of accounts|Years & months'],
+['Settings', 'Catalog Settings|POS setup|Billing setup|Delivery setup|Adjustment reasons|Variance reasons|Data import'],
+['Users', 'Users|Roles & permissions|Devices and logins']
+];
+return { cats: list.map(([name, subs]) => { const all = subs.split('|'); return { name, n: all.length, subs: all.map((label) => ({ label, ink: added.includes(label) ? '#3346d3' : '#334155', weight: added.includes(label) ? 700 : 400 })) }; }) };
+}
+}
+</script>
+</body>
+</html>

@@ -6,12 +6,11 @@ import { formatDate, formatQuantity, formatTime, isValidCalendarDate, karachiTod
 import { useDebouncedValue } from '../../../lib/paging';
 import { listItemCategories } from '../../catalog-settings/categories/api';
 import type { Item } from '../../items/types';
-import { listLocations } from '../api';
 import { ToolbarSelect } from '../components/ToolbarSelect';
 import { ItemPicker } from '../ledger/ItemPicker';
 import { LocationFilter } from '../ledger/LocationFilter';
-import type { StockLocation } from '../types';
 import { downloadDailyMovementCsv, downloadDayMovementCsv, getDailyMovement, getDayMovement } from './api';
+import { useLocations } from './filter-lists';
 import { usePeriod } from './periods';
 import { DAILY_MOVEMENT_PATH, DAY_FIELD, DAY_MOVEMENT_PATH, describeReportError, formatSignedMoney, PeriodFields, PrintTable, ReportActions, ReportTabs, useCanOpenReport, type PrintColumn } from './shared';
 import type {
@@ -110,19 +109,6 @@ function Labeled({ label, children }: { label: string; children: ReactNode }) {
       {children}
     </div>
   );
-}
-
-function useLocations(): StockLocation[] {
-  const [locations, setLocations] = useState<StockLocation[]>([]);
-  useEffect(() => {
-    let ignore = false;
-    // A filter list that cannot be read stays at "all"; the report shows its own errors.
-    listLocations().then(rows => { if (!ignore) setLocations(rows); }, () => {});
-    return () => {
-      ignore = true;
-    };
-  }, []);
-  return locations;
 }
 
 type Load<Report> = { status: 'loading' } | { status: 'error'; message: string } | { status: 'live'; report: Report; readAt: string };

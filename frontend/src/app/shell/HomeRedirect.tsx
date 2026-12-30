@@ -3,14 +3,17 @@ import { EmptyState } from '../../design-system/components';
 import { LockIcon } from '../../design-system/icons';
 import { useCurrentUser } from '../../lib/auth';
 import type { Role } from '../../lib/auth-types';
-import { navSectionsFor } from './nav-items';
+import { LANDING_ORDER, navSectionsFor } from './nav-items';
 
 /**
- * First live (not pending) screen the user may view, in sidebar order; null when there is none.
+ * First live (not pending) screen the user may view, in LANDING_ORDER (not the menu's order); null when there is none.
  * A `notLanding` entry (Supplier payments, Mahir 4.4) counts only when nothing else is offered.
  */
 export function firstAllowedPath(permissions: readonly string[], role?: Role): string | null {
-  const live = navSectionsFor(permissions, role).flatMap(section => section.items.filter(item => !item.pending));
+  const place = (path: string) => (LANDING_ORDER.includes(path) ? LANDING_ORDER.indexOf(path) : LANDING_ORDER.length);
+  const live = navSectionsFor(permissions, role)
+    .flatMap(section => section.items.filter(item => !item.pending))
+    .sort((a, b) => place(a.to) - place(b.to));
   return (live.find(item => !item.notLanding) ?? live[0])?.to ?? null;
 }
 

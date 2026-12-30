@@ -63,16 +63,16 @@ afterEach(() => {
 });
 
 describe('who may see it', () => {
-  const posLabels = (role: Role, codes = defaultPermissions(role)) => navSectionsFor(codes, role).find(section => section.label === 'POS')?.items.map(item => item.label) ?? [];
+  const customerLabels = (role: Role, codes = defaultPermissions(role)) => navSectionsFor(codes, role).find(section => section.label === 'Customers')?.items.map(item => item.label) ?? [];
 
   it('Cashier, Manager and Owner get both menu entries after Customers; a STATION or a missing code none', () => {
     for (const role of ['OWNER', 'MANAGER', 'CASHIER'] as const) {
-      const labels = posLabels(role);
-      expect(labels.slice(labels.indexOf('Customers'), labels.indexOf('Customers') + 3), role).toEqual(['Customers', 'Shikayatein', 'Reviews']);
+      const labels = customerLabels(role);
+      expect(labels.slice(labels.indexOf('Customers'), labels.indexOf('Customers') + 3), role).toEqual(['Customers', 'Complaints', 'Reviews']);
     }
-    for (const role of ['STATION', 'KITCHEN'] as const) expect(posLabels(role, ['complaint.view', 'review.view'])).toEqual([]);
-    expect(posLabels('CASHIER', CASHIER_CODES.filter(code => !/^(complaint|review)/.test(code)))).not.toContain('Shikayatein');
-    expect(getBreadcrumb('/pos/complaints/new').crumbs).toEqual(['POS', 'Shikayatein', 'Nayi shikayat']);
+    for (const role of ['STATION', 'KITCHEN'] as const) expect(customerLabels(role, ['complaint.view', 'review.view'])).toEqual([]);
+    expect(customerLabels('CASHIER', CASHIER_CODES.filter(code => !/^(complaint|review)/.test(code)))).not.toContain('Complaints');
+    expect(getBreadcrumb('/pos/complaints/new').crumbs).toEqual(['Customers', 'Complaints', 'New complaint']);
   });
 
   it('without the code each screen says so and asks the server nothing', () => {
@@ -89,22 +89,22 @@ describe('who may see it', () => {
     stubApi(complaintRoutes());
     renderWithAuth(<ComplaintsPage />, { role: 'CASHIER', permissions: ['complaint.view'], route: '/pos/complaints?id=c56' });
     expect(await screen.findByRole('complementary', { name: 'Shikayat SH-0056' })).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: '+ Nayi shikayat' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: '+ New complaint' })).not.toBeInTheDocument();
     for (const name of ['Hal ho gayi', 'Note save', 'Badlein', 'Mansookh']) expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Note likhein')).not.toBeInTheDocument();
   });
 });
 
-describe('Shikayatein', () => {
+describe('Complaints', () => {
   it('shows the counters and the rows; a late one says so in place of its status', async () => {
     stubApi(complaintRoutes());
     renderWithAuth(<ComplaintsPage />, { role: 'CASHIER' });
-    const table = await screen.findByRole('table', { name: 'Shikayatein' });
+    const table = await screen.findByRole('table', { name: 'Complaints' });
     const [first, second] = within(table).getAllByRole('row').slice(1);
     expect(first).toHaveTextContent('SH-0056Customer A0300-0000001Zinger ki jagah chicken burger aayaGhalat / kam item · Order 1042ZyadaKhuli—');
     expect(second).toHaveTextContent('SH-00550300-0000002Dair se pohnchaDair se deliveryBohat zyadaWaqt guzar gaya1 Jun 2025 6:00 PM');
     expect(within(second!).queryByText('Khuli')).not.toBeInTheDocument();
-    const counters = screen.getByLabelText('Shikayatein ki ginti');
+    const counters = screen.getByLabelText('Complaints ki ginti');
     await waitFor(() => expect(counters).toHaveTextContent('Khuli4Kaam ho raha hai2Waqt guzar gaya1Hal ho gayi11Band38'));
   });
 
@@ -131,8 +131,8 @@ describe('Shikayatein', () => {
     let answer: () => Response = () => apiError(500, 'INTERNAL_ERROR', 'Broken');
     stubApi(complaintRoutes({ 'GET /api/pos/complaints': () => answer() }));
     renderWithAuth(<ComplaintsPage />, { role: 'OWNER' });
-    expect(screen.getByText('Shikayatein aa rahi hain…')).toBeInTheDocument();
-    expect(await screen.findByText('Shikayatein nahi khul sakin')).toBeInTheDocument();
+    expect(screen.getByText('Complaints aa rahi hain…')).toBeInTheDocument();
+    expect(await screen.findByText('Complaints nahi khul sakin')).toBeInTheDocument();
     answer = () => json([]);
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('Koi shikayat nahi')).toBeInTheDocument();
@@ -165,7 +165,7 @@ describe('Shikayatein', () => {
     expect(heading).toHaveFocus();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('link', { name: /Sab shikayatein/ }));
-    expect(await screen.findByRole('table', { name: 'Shikayatein' })).toBeInTheDocument();
+    expect(await screen.findByRole('table', { name: 'Complaints' })).toBeInTheDocument();
     expect(router.state.location.search).toBe('');
   });
 });
@@ -251,7 +251,7 @@ describe('one complaint', () => {
   });
 });
 
-describe('Nayi shikayat', () => {
+describe('New complaint', () => {
   const routes = (more: Record<string, RouteHandler> = {}) => complaintRoutes({ 'GET /api/pos/orders': () => json([ORDER]), 'GET /api/pos/orders/o1': () => json(ORDER), ...more });
 
   it('saves without an order with the design\'s first choices, then opens the new complaint', async () => {

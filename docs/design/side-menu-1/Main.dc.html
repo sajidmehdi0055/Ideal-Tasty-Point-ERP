@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="ur-Latn">
+<head>
+<meta charset="utf-8">
+<title>Naya side menu, laptop</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="min-height: 820px; display: flex; background: #f6f7fb; color: #0f172a; font-family: Inter, system-ui, sans-serif">
+<div style="position: relative; flex: none; width: {{ menuW }}; height: 820px">
+<dc-import name="SideMenu" role="{{ role }}" path="{{ path }}" mode="{{ mode }}" on-go="{{ go }}" on-cat="{{ openCat }}" hint-size="264px,820px"></dc-import>
+<sc-if value="{{ peek }}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; z-index: 3; left: 0; top: 0; width: 264px; height: 820px; box-shadow: 0 12px 32px rgba(15, 23, 42, 0.22)">
+<dc-import name="SideMenu" role="{{ role }}" path="{{ path }}" start="{{ peek }}" mode="panel" on-go="{{ go }}" hint-size="264px,820px"></dc-import>
+</div>
+</sc-if>
+</div>
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+<div style="height: 64px; flex: none; box-sizing: border-box; display: flex; align-items: center; padding: 0 28px; background: #ffffff; border-bottom: 1px solid #e6e9f0; font-size: 16px; font-weight: 600">{{ path }}</div>
+<div style="padding: 28px; display: flex; flex-direction: column; gap: 24px; max-width: 760px">
+<section style="display: flex; flex-direction: column; gap: 10px">
+<h1 style="margin: 0; font-size: 22px; line-height: 1.3">Kis login ka menu dekhna hai?</h1>
+<div style="display: flex; flex-wrap: wrap; gap: 8px">
+<sc-for list="{{ roles }}" as="r" hint-placeholder-count="6">
+<button type="button" onClick="{{ r.pick }}" aria-pressed="{{ r.on }}" style="min-height: 44px; padding: 0 16px; border-radius: 8px; border: 1px solid {{ r.line }}; background: {{ r.bg }}; color: {{ r.ink }}; font: 600 14px Inter, system-ui, sans-serif; cursor: pointer">{{ r.name }}</button>
+</sc-for>
+</div>
+<p style="margin: 0; font-size: 14px; line-height: 1.5; color: #475569">{{ role }} login ke baad <strong style="color: #0f172a">{{ land }}</strong> par khulta hai. Aaj bhi yahi hai, badla nahi.</p>
+</section>
+<section style="display: flex; flex-direction: column; gap: 10px">
+<h2 style="margin: 0; font-size: 16px">Menu khula ya band</h2>
+<div style="display: flex; flex-wrap: wrap; gap: 8px">
+<button type="button" onClick="{{ showPanel }}" aria-pressed="{{ isPanel }}" style="min-height: 44px; padding: 0 16px; border-radius: 8px; border: 1px solid {{ pLine }}; background: {{ pBg }}; color: {{ pInk }}; font: 600 14px Inter, system-ui, sans-serif; cursor: pointer">Khula menu</button>
+<button type="button" onClick="{{ showRail }}" aria-pressed="{{ isRail }}" style="min-height: 44px; padding: 0 16px; border-radius: 8px; border: 1px solid {{ qLine }}; background: {{ qBg }}; color: {{ qInk }}; font: 600 14px Inter, system-ui, sans-serif; cursor: pointer">Band menu (sirf icons)</button>
+</div>
+<p style="margin: 0; font-size: 14px; line-height: 1.5; color: #475569">Band menu mein icon dabane se poora menu usi category par khulta hai.</p>
+</section>
+<section style="background: #ffffff; border: 1px solid #e6e9f0; border-radius: 12px; padding: 20px 24px; display: flex; flex-direction: column; gap: 10px; font-size: 14px; line-height: 1.55; color: #475569">
+<h2 style="margin: 0; font-size: 16px; color: #0f172a">Yeh aazma kar dekhein</h2>
+<div><strong style="color: #0f172a">Store dabayein, phir Purchase:</strong> Store khud band ho jata hai. Ek waqt mein ek hi category khuli.</div>
+<div><strong style="color: #0f172a">Laal ginti:</strong> category band ho to us par sab ka jor, khuli ho to apne option par. Ginti yahan misaal hai.</div>
+<div><strong style="color: #0f172a">Store Keeper chunein:</strong> "Purchase demands" aur "Wastage" seedhe link hain, kyun ke un categories mein us ka ek hi option hai.</div>
+</section>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":820}}'>
+class Component extends DCLogic {
+constructor(props) {
+super(props);
+this.LAND = { Owner: 'Dashboard', Manager: 'Dashboard', Accountant: 'Dashboard', 'Store Keeper': 'Item Master', Kitchen: 'Stock Transfers', Cashier: 'Counter' };
+this.state = { role: 'Owner', path: 'Counter', mode: 'panel', peek: null };
+}
+renderVals() {
+const { role, path, mode, peek } = this.state;
+const look = (on) => ({ on, line: on ? '#3346d3' : '#cfd5e0', bg: on ? '#3346d3' : '#ffffff', ink: on ? '#ffffff' : '#475569' });
+const p = look(mode === 'panel'), q = look(mode === 'rail');
+return {
+role, path, mode, peek, land: this.LAND[role], menuW: mode === 'rail' ? '64px' : '264px',
+isPanel: p.on, isRail: q.on, pLine: p.line, pBg: p.bg, pInk: p.ink, qLine: q.line, qBg: q.bg, qInk: q.ink,
+roles: Object.keys(this.LAND).map((name) => ({ name, ...look(name === role), pick: () => this.setState({ role: name, path: this.LAND[name], peek: null }) })),
+go: (label) => this.setState({ path: label, peek: null }),
+openCat: (cat) => this.setState({ peek: cat }),
+showPanel: () => this.setState({ mode: 'panel', peek: null }),
+showRail: () => this.setState({ mode: 'rail', peek: null })
+};
+}
+}
+</script>
+</body>
+</html>

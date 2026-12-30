@@ -86,7 +86,7 @@ function TrialBalanceView() {
   else if (report.rows.length === 0) {
     body = (
       <p className="px-4 py-10 text-center text-[13px] text-ink-muted">
-        In tareekhon tak kisi khate mein koi raqam nahi. Hisaab shuru na hua ho to pehle Owner "Saal aur mahine" mein shuru ki tareekh deta hai.
+        In tareekhon tak kisi khate mein koi raqam nahi. Hisaab shuru na hua ho to pehle Owner "Years & months" mein shuru ki tareekh deta hai.
       </p>
     );
   } else {

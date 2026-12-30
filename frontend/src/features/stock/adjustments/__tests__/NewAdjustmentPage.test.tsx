@@ -27,7 +27,7 @@ async function fillLine(number: number, item: RegExp, direction: '− kam' | '+ 
 const keyOf = (api: ReturnType<typeof stubApi>, index: number) =>
   new Headers(api.fetchMock.mock.calls.filter(([input, init]) => String(input) === BASE && init?.method === 'POST')[index]![1]?.headers).get('Idempotency-Key');
 
-describe('Naya adjustment', () => {
+describe('New adjustment', () => {
   it('shows no page, and asks the server nothing, without stock.adjust or stock.adjust.request', () => {
     const api = stubApi(adjustmentRoutes());
     renderAt(cashier(), NEW);
