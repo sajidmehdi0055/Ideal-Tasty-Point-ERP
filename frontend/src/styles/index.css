@@ -224,12 +224,17 @@
   background: var(--color-canvas-muted);
 }
 
-.pos-inline-field div:has(> label):focus-within::before {
-  border-color: var(--color-primary-500);
-}
-
 .pos-inline-field div:has(> label):has([aria-invalid='true'])::before {
   border-color: var(--color-danger-600);
+}
+
+/* Focus: the box takes the ring the field itself had (a field in error keeps its red border and gets the ring). */
+.pos-inline-field div:has(> label):focus-within::before {
+  box-shadow: 0 0 0 2px var(--color-primary-100);
+}
+
+.pos-inline-field div:has(> label):focus-within:not(:has([aria-invalid='true']))::before {
+  border-color: var(--color-primary-500);
 }
 
 .pos-inline-field div > label {
@@ -267,13 +272,12 @@
 
 .pos-inline-field input,
 .pos-inline-field select {
+  /* Height and text size come from the field's own classes (CartPanel's INLINE_FIELD). */
   width: 100%;
-  height: 38px !important;
   border: 0 !important;
   background: transparent !important;
   box-shadow: none !important;
   padding-left: 0 !important;
-  font-size: 14px !important;
   font-weight: 600;
 }
 

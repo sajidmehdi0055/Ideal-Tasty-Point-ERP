@@ -81,6 +81,9 @@ const PRINT_OUTLINE = `${PLACE_BASE} border-info-700 text-info-700!`;
 const CASH_OUTLINE = `${PLACE_BASE} border-pos-pay text-success-700!`;
 const KEY_HINT = 'text-[10.5px] font-semibold opacity-80';
 
+/** UI Counter 3: size of a field inside a `.pos-inline-field` box (the box itself is 40 px). */
+const INLINE_FIELD = 'h-[38px]! text-[14px]!';
+
 /** UI Counter 3: the short name shown inside a `.pos-inline-field` box (the field's full label stays its accessible name). */
 function inlineLabel(text: string): CSSProperties {
   return { '--pos-inline-label': `"${text}"` } as CSSProperties;
@@ -771,7 +774,7 @@ function OrderTypeFields({
                       onChange={event => onCustomer(addressCartFields(picked.addresses.find(address => address.id === event.target.value), areas))}
                       error={errors.address}
                       required
-                      className={FIELD}
+                      className={INLINE_FIELD}
                     />
                   ) : (
                     <Input
@@ -782,7 +785,7 @@ function OrderTypeFields({
                       error={errors.address}
                       autoComplete="off"
                       required
-                      className={FIELD}
+                      className={INLINE_FIELD}
                     />
                   )}
                 </div>
@@ -792,8 +795,8 @@ function OrderTypeFields({
                   <AreaPicker areas={areas} selected={customer.areaId ?? ''} onSelect={areaId => onCustomer({ areaId })} error={errors.areaId} />
                 </div>
                 {/* Read-only: the area's charge, or the cashier's changed one (POS-4 14.2, 14.2a; changed through "Change delivery charge"). */}
-                <div className="pos-inline-field pos-inline-field--muted w-[124px] shrink-0" style={inlineLabel('CHARGE')}>
-                  <Input label="Delivery charge" value={delivery?.area ? formatRs(delivery.charge) : ''} readOnly tabIndex={-1} className={`${FIELD} text-right`} />
+                <div className="pos-inline-field pos-inline-field--muted w-[132px] shrink-0" style={inlineLabel('CHARGE')}>
+                  <Input label="Delivery charge" value={delivery?.area ? formatRs(delivery.charge) : ''} readOnly tabIndex={-1} className={`${INLINE_FIELD} text-right`} />
                 </div>
                 {delivery?.plan ? (
                 <div className="pos-inline-field min-w-0 flex-1" style={inlineLabel('RIDER')}>
@@ -806,7 +809,7 @@ function OrderTypeFields({
                     value={delivery.plan.riderId}
                     onChange={event => delivery.plan?.onChange(event.target.value)}
                     data-testid="cart-plan"
-                    className={FIELD}
+                    className={INLINE_FIELD}
                   />
                 </div>
               ) : null}
@@ -1057,7 +1060,7 @@ function AreaPicker({ areas, selected, onSelect, error }: { areas: DeliveryArea[
     <div className="flex flex-col gap-1.5" data-testid="area-picker">
       {active.length > AREA_SEARCH_FROM ? (
         <div className="pos-inline-field" style={inlineLabel('FIND')}>
-          <Input label="Find area" value={search} onChange={event => setSearch(event.target.value)} autoComplete="off" className={FIELD} />
+          <Input label="Find area" value={search} onChange={event => setSearch(event.target.value)} autoComplete="off" className={INLINE_FIELD} />
         </div>
       ) : null}
       <div className="pos-inline-field" style={inlineLabel('AREA')}>
@@ -1077,7 +1080,7 @@ function AreaPicker({ areas, selected, onSelect, error }: { areas: DeliveryArea[
         onChange={event => onSelect(event.target.value)}
         error={error}
         required
-        className={FIELD}
+        className={INLINE_FIELD}
       />
       </div>
     </div>
