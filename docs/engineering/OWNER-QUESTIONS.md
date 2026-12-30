@@ -322,6 +322,7 @@ The design is approved for building; the owner wants to improve the look further
 |---|---|---|---|
 | PKQ-330 | New look of the Counter's New order screen: cart over the whole right side up to the header, one row per cart item, smaller raised ("3D") buttons, thinner header, "+" inside the customer field, History only with a picked customer, Reference in the top row. Owner: "is screen ko code ma add kro, baqi bad ma dekhtay han" | 2026-12-30 | CONFIRMED. Built as `ui-counter-1-cart-layout-contract.md`; look and order only, no money rule touched |
 | PKQ-331 | With a picked customer the top row is tight on a 1366 px screen: (1) narrower Order type, (2) History as an icon, (3) as it is | OPEN; DEFAULT (Master, PKQ-103): as designed (word button, name cut with "…", full text as tooltip); "+" hidden while a customer is picked |
+| PKQ-334 | Payment window: change due (or what remains) beside the total, the pay-by buttons on one row, smaller fields and buttons; nothing removed. Owner: "ok" | 2026-12-30 | CONFIRMED. Built as `ui-counter-4-payment-window-contract.md`; look and order only |
 
 ## Answered
 
