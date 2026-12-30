@@ -132,26 +132,24 @@ describe('the table', () => {
   });
 
   it('left open past midnight the range moves on by itself; a range the user chose stays', async () => {
-    const { api, user } = await openTable();
-    const tomorrow = Date.now() + 86_400_000;
-    vi.useFakeTimers({ shouldAdvanceTime: true, now: Date.now() });
+    // Fake from the start, so the table's own timers follow the clock moved below.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
-      vi.setSystemTime(tomorrow);
-      await act(() => vi.advanceTimersByTimeAsync(11_000));
+      const nextDay = () => act(async () => {
+        vi.setSystemTime(Date.now() + 86_400_000);
+        await vi.advanceTimersByTimeAsync(11_000);
+      });
+      const { api } = await openTable();
+      await nextDay();
       await waitFor(() => expect(query(api).get('to')).toBe('2026-12-14T23:59:59.999+05:00'));
+      // The open day began on the 13th, so the list covers the 13th and 14th; the day before is the 12th.
+      act(() => screen.getByRole('button', { name: 'Previous day' }).click());
+      await waitFor(() => expect(query(api).get('to')).toBe('2026-12-12T23:59:59.999+05:00'));
+      await nextDay();
+      expect(query(api).get('to')).toBe('2026-12-12T23:59:59.999+05:00');
     } finally {
       vi.useRealTimers();
     }
-    await user.click(screen.getByRole('button', { name: 'Previous day' }));
-    await waitFor(() => expect(query(api).get('to')).not.toBe('2026-12-14T23:59:59.999+05:00'));
-    const chosen = query(api).get('to');
-    vi.useFakeTimers({ shouldAdvanceTime: true, now: tomorrow + 86_400_000 });
-    try {
-      await act(() => vi.advanceTimersByTimeAsync(11_000));
-    } finally {
-      vi.useRealTimers();
-    }
-    expect(query(api).get('to')).toBe(chosen);
   });
 
   it('without pos.rider.view: no rider filter, and the delivered / rider-out filters are not offered', async () => {
