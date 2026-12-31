@@ -176,4 +176,40 @@ describe('bulk payment with two tax rates (cash 15 %, digital 8 %)', () => {
     const after = await rows();
     for (const order of [t.R4, t.R5, t.R6]) expect(after.get(order.id)).toMatchObject({ payment_state: 'PAID', due: '0.00' });
   });
+
+  // Joined with UI Counter 7 (the "Due" button): what the bulk payment reads and sends for an order in Due orders.
+  it('a Due order: its row keeps both totals and is paid once, as a bill; its old rider slip takes no money for it', async () => {
+    const make = () => f.send('Cashier', f.delivery([ITEM(m.pepsi.size, 10, '1000.00')], '1000.00'));
+    const [plain, wasOut, stillOut] = [await make(), await make(), await make()];
+    await posted('Cashier', `/api/pos/riders/${rider}/handovers`, { order_ids: [wasOut.id, stillOut.id], confirm_not_ready: true });
+    for (const order of [plain, wasOut]) await posted('Cashier', `/api/pos/orders/${order.id}/due`, { customer_name: 'Hina Shah' }, 200);
+    const list = await rows();
+    // Not WITH_RIDER any more: the screen builds a bill payment for it, never a line of the rider's receipt.
+    expect(list.get(plain.id)).toMatchObject({ payment_state: 'UNPAID', in_due_since: expect.any(String), due: '1150.00', digital_total: '1080.00' });
+    expect(list.get(wasOut.id)).toMatchObject({ payment_state: 'UNPAID', handover_status: 'DUE', in_due_since: expect.any(String), due: '1150.00', digital_total: '1080.00' });
+    expect(list.get(stillOut.id)).toMatchObject({ payment_state: 'WITH_RIDER', handover_status: 'OUT', in_due_since: null });
+    const before = await drawer('Cashier');
+    // A receipt that still names the Due order's slip is refused whole, by cash and by card.
+    const url = `/api/pos/riders/${rider}/receipts`;
+    const both = [list.get(wasOut.id)!, list.get(stillOut.id)!];
+    expect((await post('Cashier', url, receiptOf(both))).statusCode).toBe(409);
+    expect((await post('Cashier', url, digitalReceipt(both, row => row.digital_total))).statusCode).toBe(409);
+    // By a digital method: `digital_total`, not `due`; a second payment of the same order (another key) is refused.
+    const byCard = (order: Json, amount: string) => post('Cashier', `/api/pos/orders/${order.id}/payments`, { expected_bill_total: amount, parts: [{ method_id: card, amount, reference: 'TX-2' }] });
+    expect((await byCard(plain, '1150.00')).statusCode).toBe(409);
+    const paid = await byCard(plain, '1080.00');
+    expect([paid.statusCode, paid.json().bill.total]).toEqual([201, '1080.00']);
+    expect((await byCard(plain, '1080.00')).statusCode).toBe(409);
+    const byCash = (order: Json) => post('Cashier', `/api/pos/orders/${order.id}/payments`, { expected_bill_total: '1150.00', parts: [{ method_id: cash, amount: '1150.00', tendered: '1150.00' }] });
+    expect((await byCash(plain)).statusCode).toBe(409);
+    expect((await byCash(wasOut)).statusCode).toBe(201);
+    expect((await byCash(wasOut)).statusCode).toBe(409);
+    expect(await drawer('Cashier')).toBeCloseTo(before + 1150, 2);
+    // The rider owes only the order that is still out; nothing of the Due order is left with him.
+    const rest = await posted('Cashier', url, receiptOf([list.get(stillOut.id)!]));
+    expect(rest.rider.outstanding).toBe('0.00');
+    const after = await rows();
+    for (const order of [plain, wasOut, stillOut]) expect(after.get(order.id)).toMatchObject({ payment_state: 'PAID', due: '0.00', digital_total: null });
+    expect((await h.admin.query('SELECT count(*)::int AS n FROM pos_bill WHERE order_id = ANY($1::uuid[])', [[plain.id, wasOut.id, stillOut.id]])).rows[0].n).toBe(3);
+  }, 60_000);
 });
