@@ -17,6 +17,7 @@ export interface SalesRow {
   discounts: Money; delivery_charges: Money; tax: Money;
   sales_total: Money;            // Σ bill totals + unpaid hand-overs' amounts (5.7)
   with_rider_unpaid: Money;      // carried: in sales, money not yet received (as at as_at)
+  due_unpaid: Money;             // in sales, waiting in Due orders (UI Counter 7), as at as_at
   written_off: Money;            // in sales, written off with the rider (never a hand-over paid before), as at as_at
 }
 export interface DayReport {

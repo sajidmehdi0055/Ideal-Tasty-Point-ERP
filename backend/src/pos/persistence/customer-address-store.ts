@@ -16,6 +16,7 @@ import {
   ACTIVE_GROUP, blacklistApprovalPending, customerNotFound, customerSearch, insertCustomer, mapPhoneRace, pendingBlacklistRequest, PROFILE_COLUMNS, setBlacklist,
   type BlacklistTarget,
 } from './customer-store.js';
+import { ORDER_GRAND, ORDER_ROW_FROM } from './order-sql.js';
 import { shareOpenDay } from './pos5-common.js';
 import { publicRequest, readApprovalRequests } from './pos5-sql.js';
 import { appendMoneyAudit } from './money-audit.js';
@@ -303,7 +304,7 @@ export async function customerHistory(pool: Pool, branchId: string, customerId: 
   const lastOrders = (await db.query<HistoryOrder>({
     name: 'mahir13-history-orders',
     text: `SELECT o.id AS order_id, o.order_number::int AS order_number, ${ts('o.created_at')} AS created_at, o.order_type, o.order_reference,
-             o.items_total::text AS items_total,
+             o.items_total::text AS items_total, (${ORDER_GRAND})::numeric(14,2)::text AS bill_total,
              EXISTS (SELECT 1 FROM pos_cancellation x WHERE x.order_id = o.id AND x.scope = 'ORDER') AS cancelled_whole,
              COALESCE((SELECT jsonb_agg(jsonb_build_object('line_id', l.id, 'line_kind', l.line_kind, 'menu_item_id', l.menu_item_id,
                          'menu_item_size_id', l.menu_item_size_id, 'deal_part_id', l.deal_part_id, 'parent_line_id', l.parent_line_id,
@@ -312,7 +313,7 @@ export async function customerHistory(pool: Pool, branchId: string, customerId: 
                                              ORDER BY ad.sort_order, ad.id) FROM pos_order_line_addon ad WHERE ad.line_id = l.id), '[]'::jsonb),
                          'instruction', l.instruction) ORDER BY l.batch_no, l.line_no)
                        FROM pos_order_line l WHERE l.order_id = o.id), '[]'::jsonb) AS lines
-           FROM pos_order o WHERE o.customer_id = $1 AND o.branch_id = $2
+           ${ORDER_ROW_FROM} WHERE o.customer_id = $1 AND o.branch_id = $2
            ORDER BY o.created_at DESC, o.id DESC LIMIT 3`,
     values: [customerId, branchId],
   })).rows;

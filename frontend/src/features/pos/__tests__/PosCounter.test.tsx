@@ -145,6 +145,8 @@ describe('the Counter: cart, Send and the order board (contract 11.2, 11.3, 13.3
     expect(within(deal).getByRole('button', { name: 'More: Drink: 7up' })).toBeDisabled();
     await user.click(add());
     expect(screen.getByTestId('cart-total')).toHaveTextContent('3,000');
+    // The deal's choices stand in full under its name.
+    expect(screen.getByTestId('line-choices')).toHaveTextContent(/^Medium pizza: Chicken Tikka Pizza Medium ×2 · Drink: Pepsi ×3, 7up ×1/);
 
     await user.click(sendButton());
     await screen.findByText('Token 23 · #1043 sent');

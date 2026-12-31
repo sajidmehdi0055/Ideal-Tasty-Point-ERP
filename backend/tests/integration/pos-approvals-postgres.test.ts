@@ -50,7 +50,7 @@ const liveRow = async (orderId: string): Promise<Json> =>
   (await h.admin.query(`SELECT fields FROM data_change WHERE entity_type = 'POS_ORDER' AND entity_key = $1`, [orderId])).rows[0].fields;
 const BOARD_KEYS = ['id', 'order_number', 'business_day_id', 'token_no', 'order_type', 'table_name', 'customer_name', 'counter_name', 'kitchen_status',
   'tickets_total', 'tickets_ready', 'items_total', 'grand_total', 'created_at', 'ready_at', 'done_at', 'payment_state', 'rider_id', 'pending_approval',
-  'order_reference', 'customer_id', 'waiter_id', 'waiter_name', 'covers', 'planned_rider_id'];
+  'order_reference', 'customer_id', 'waiter_id', 'waiter_name', 'covers', 'planned_rider_id', 'in_due_since'];
 const boardRow = (order: Json) => Object.fromEntries(BOARD_KEYS.map(k => [k, order[k]]));
 
 beforeAll(async () => {
@@ -492,7 +492,7 @@ describe('day close and the day report (6.10, 6.11, 9; plan acceptance 7, 8; PKQ
     const refused = await post('Owner', `/api/pos/days/${day}/close`, {});
     expect(refused.json().error).toMatch(/DAY_HAS_RIDERS_OUT|DAY_HAS_PENDING_APPROVALS/);
     const blockers = refused.json().blockers;
-    expect(Object.keys(blockers).sort()).toEqual(['open_orders', 'open_shifts', 'open_spares', 'pending_approvals', 'riders_out', 'unpaid_orders']);
+    expect(Object.keys(blockers).sort()).toEqual(['due_orders', 'open_orders', 'open_shifts', 'open_spares', 'pending_approvals', 'riders_out', 'unpaid_orders']);
     expect(blockers.open_spares.spares.map((s: Json) => s.id)).toContain(spare);
     const cashierView = (await post('Cashier', `/api/pos/days/${day}/close`, {})).json().blockers.pending_approvals.requests;
     expect(cashierView.find((r: Json) => r.id === asked.approval_request.id)).toEqual(expect.objectContaining({ own: true, kind: 'DISCOUNT' }));

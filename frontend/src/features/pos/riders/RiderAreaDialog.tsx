@@ -4,7 +4,7 @@ import { ApiError } from '../../../lib/api-client';
 import { useCurrentUser } from '../../../lib/auth';
 import { can } from '../../../lib/auth-types';
 import { useLiveRows } from '../../../lib/live';
-import { listHandoverCandidates, setPlannedRider } from '../api';
+import { listHandoverCandidates, listOrderRows, setPlannedRider } from '../api';
 import { CUSTOMER_DELIVERY_TEXT as T, describePosError } from '../messages';
 import { formatRs } from '../money';
 import { riderCanTake } from '../order-types';
@@ -42,9 +42,12 @@ export function correctable(row: HandoverCandidate): boolean {
  */
 export function waitingInKitchen(rows: readonly PosOrderRow[]): HandoverCandidate[] {
   return rows.filter(
-    row => row.kitchen_status === 'IN_KITCHEN' && riderCanTake(row.order_type, row.payment_state) && !row.rider_id && (row.payment_state === 'UNPAID' || row.payment_state === 'PAID'),
+    row => row.kitchen_status === 'IN_KITCHEN' && riderCanTake(row.order_type, row.payment_state, row.in_due_since) && !row.rider_id,
   );
 }
+
+/** The order list's largest page. */
+const KITCHEN_ROWS_MAX = 500;
 
 /** A row's change after a save, kept while its source row is still the version that was shown (`base`). */
 interface Override {
@@ -88,8 +91,15 @@ export function RiderAreaDialog({
   const [correcting, setCorrecting] = useState<HandoverCandidate | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
+  /** Area and charge of the orders still in the kitchen: the board's rows do not carry them (without an answer the row shows the customer only). */
+  const [kitchenAreas, setKitchenAreas] = useState<ReadonlyMap<string, Pick<HandoverCandidate, 'delivery_area_name' | 'delivery_charge'>>>(new Map());
+
   useEffect(() => {
     let ignore = false;
+    listOrderRows({ state: 'IN_KITCHEN', order_type: ['DELIVERY', 'MARKET_DELIVERY'] }, { limit: KITCHEN_ROWS_MAX }).then(
+      page => !ignore && setKitchenAreas(new Map(page.rows.map(row => [row.id, { delivery_area_name: row.area_name, delivery_charge: row.delivery_charge }]))),
+      () => undefined,
+    );
     listHandoverCandidates().then(
       rows => !ignore && setLoad({ status: 'live', rows }),
       // A failed live re-read keeps the rows shown; only the first read shows the error.
@@ -121,14 +131,14 @@ export function RiderAreaDialog({
   const rows = useMemo(() => {
     if (load.status !== 'live') return [];
     const fromServer = new Set(load.rows.map(row => row.id));
-    const merged = [...load.rows, ...waitingInKitchen(inKitchen).filter(row => !fromServer.has(row.id))].sort(
+    const merged = [...load.rows, ...waitingInKitchen(inKitchen).filter(row => !fromServer.has(row.id)).map(row => ({ ...row, ...kitchenAreas.get(row.id) }))].sort(
       (a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id),
     );
     return merged.map(row => {
       const override = overrides.get(row.id);
       return override && override.base === row.live_version ? { ...row, ...override.change } : row;
     });
-  }, [load, inKitchen, overrides]);
+  }, [load, inKitchen, overrides, kitchenAreas]);
   const riderName = (riderId: string | null | undefined) => (riderId ? (riders.find(rider => rider.id === riderId)?.name ?? '—') : null);
 
   /** `row` is the shown row; an override never carries `live_version`, so the shown version is the source's. */
@@ -258,7 +268,7 @@ export function RiderAreaDialog({
                   <td className="px-3 py-2">
                     <div className="flex flex-wrap justify-end gap-1.5">
                       {canCorrect && correctable(row) ? (
-                        <Button size="xs" variant="secondary" onClick={() => setCorrecting(row)} disabled={saving}>
+                        <Button size="xs" variant="secondary" className="whitespace-nowrap" onClick={() => setCorrecting(row)} disabled={saving}>
                           {T.fixDelivery}
                         </Button>
                       ) : null}
@@ -282,7 +292,7 @@ export function RiderAreaDialog({
     <>
       <Modal
         open={!correcting}
-        size="medium"
+        size="wide"
         title={T.riderAreaTitle}
         onClose={onClose}
         dismissible={!saving}
@@ -312,6 +322,10 @@ export function RiderAreaDialog({
           orderId={correcting.id}
           areas={areas}
           onSaved={result => {
+            // The order's next live row drops the patch below: the kitchen list must hold the new area by then.
+            setKitchenAreas(current =>
+              new Map(current).set(correcting.id, { delivery_area_name: result.correction.new_area_name, delivery_charge: result.delivery_charge }),
+            );
             patchRow(correcting, {
               ...result.order,
               delivery_area_id: result.correction.new_area_id,

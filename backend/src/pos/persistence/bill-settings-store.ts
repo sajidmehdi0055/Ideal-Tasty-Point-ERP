@@ -113,6 +113,13 @@ export async function putBillSettings(pool: Pool, auth: AuthContext, input: Bill
           count: out,
         });
       }
+      const due = (await client.query<{ n: number }>({
+        name: 'uic7-tax-lock-due',
+        text: 'SELECT count(*)::int AS n FROM pos_order_due WHERE branch_id = $1 AND removed_at IS NULL AND pos_order_is_due(order_id)', values: [auth.branchId],
+      })).rows[0]!.n;
+      if (due > 0) {
+        throw new AppError(409, 'TAX_LOCKED_DUE_ORDERS', `The tax setting cannot change while ${due} order(s) wait in Due orders; their amount is fixed`, { count: due });
+      }
     }
     if (JSON.stringify(before) !== JSON.stringify(after)) {
       const { tax, tax_invoice: invoice } = after;

@@ -6,11 +6,12 @@ import type { CashParts, PaymentRow, ZReport } from './sales-types';
 /** Mahir 8.1: the names and lines the Z-report's screen, A4 page and 80 mm slip share. */
 export const KIND_NAMES: Record<Exclude<PaymentRow['kind'], 'METHOD'>, string> = {
   WITH_RIDER: 'Rider ke paas, abhi nahi mila',
+  DUE: 'Due orders mein, abhi nahi mila',
   WRITTEN_OFF: 'Rider write-off, paisa nahi mila',
   CANCELLED_LATER: 'Din band hone ke baad cancel',
   EARLIER_ORDERS: 'Pehle ke dinon ke orders ka paisa',
   // Mahir 11.3: handed over at the cash total, received digitally on a later day.
-  TAX_DIFFERENCE: 'Tax ka farq (rider, digital payment)',
+  TAX_DIFFERENCE: 'Tax ka farq (rider ya Due, digital payment)',
 };
 export function paymentName(row: PaymentRow): string {
   if (row.kind !== 'METHOD') return KIND_NAMES[row.kind];

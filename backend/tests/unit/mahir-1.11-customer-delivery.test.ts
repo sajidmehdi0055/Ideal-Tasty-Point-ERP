@@ -109,7 +109,7 @@ describe('request shapes (strict)', () => {
       id: ID, order_number: 1, business_day_id: ID, token_no: 3, order_type: 'DELIVERY', table_name: null, customer_name: 'Ali', counter_name: 'POS 1',
       kitchen_status: 'IN_KITCHEN', tickets_total: 1, tickets_ready: 0, items_total: '100.00', grand_total: '100.00', created_at: '2026-12-19T10:00:00.000000Z',
       ready_at: null, done_at: null, payment_state: 'UNPAID', rider_id: null, pending_approval: null, order_reference: null, customer_id: ID,
-      waiter_id: null, waiter_name: null, covers: null, planned_rider_id: RIDER, live_version: '1',
+      waiter_id: null, waiter_name: null, covers: null, planned_rider_id: RIDER, in_due_since: null, live_version: '1',
     };
     expect(posOrderFields(row)).toMatchObject({ planned_rider_id: RIDER });
     expect(posOrderFields({ ...row, planned_rider_id: null })).toMatchObject({ planned_rider_id: null });

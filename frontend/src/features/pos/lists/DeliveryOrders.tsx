@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { Button, EmptyState, ErrorState, Input, LoadingState, LoadMore, Modal, Select, useToast } from '../../../design-system/components';
-import { BanknoteIcon, DownloadIcon, EyeIcon, PencilIcon, PrinterIcon, XIcon } from '../../../design-system/icons';
+import { BanknoteIcon, DownloadIcon, EyeIcon, LockIcon, PencilIcon, PrinterIcon, XIcon } from '../../../design-system/icons';
 import { ApiError, saveDownload } from '../../../lib/api-client';
 import { formatDateTime, formatTime, karachiDayKey } from '../../../lib/format';
 import { useLiveRows } from '../../../lib/live';
@@ -8,7 +8,7 @@ import { useDebouncedValue } from '../../../lib/paging';
 import { downloadOrdersCsv, getDeliveryCounts, listDeliveryRows, setPlannedRider, type OrderListFilters } from '../api';
 import { describePosError } from '../messages';
 import { billNumberText, formatMoney } from '../money';
-import { orderHandle, PendingApprovalBadge } from '../order/shared';
+import { orderHandle, PaymentBadge, PendingApprovalBadge } from '../order/shared';
 import { planOptions } from '../riders/RiderAreaDialog';
 import { localDayRange, MAX_RANGE_MS, rangeErrors, rangeQuery, todayRange, type LocalRange } from '../time-range';
 import type { BusinessDay, DeliveryArea, DeliveryCounts, DeliveryListRow, DeliveryStep, KitchenStep, PaymentMethod, PosOrderRow, RiderRow } from '../types';
@@ -18,7 +18,7 @@ import { ColumnChooser, usePersistedColumns, type ChoosableColumn } from './Colu
 import { Clock, Minutes, timesOf } from './delivery-times';
 import { useMarkDelivered } from './delivered';
 import { OrderListPrint } from './OrderListPrint';
-import { billPrintAllowed, billPrintNode, editable, PrintPages, receivable, riderAssignable, riderSlipNode, useOrderPrints, useRiderSlipPrint } from './order-actions';
+import { billPrintAllowed, billPrintNode, dueOffered, editable, PrintPages, receivable, riderAssignable, riderSlipNode, useOrderPrints, useRiderSlipPrint } from './order-actions';
 import { useOrderList } from './use-order-list';
 
 /**
@@ -164,6 +164,7 @@ export function DeliveryOrders({
   onView,
   onEdit,
   canCancel,
+  onDue,
 }: {
   day: BusinessDay | null;
   offsetMs: number;
@@ -192,6 +193,8 @@ export function DeliveryOrders({
   onView: (row: PosOrderRow) => void;
   onEdit?: ((row: PosOrderRow) => void) | undefined;
   canCancel: boolean;
+  /** `pos.payment.take`: the Due window (UI Counter 7). */
+  onDue?: ((row: DeliveryListRow) => void) | undefined;
 }) {
   const toast = useToast();
   const dayKey = useKarachiDay(offsetMs);
@@ -420,9 +423,11 @@ export function DeliveryOrders({
             </button>
           );
         }
+        // He brought nothing for it: the customer owes it, or paid it himself since.
+        if (row.handover_status === 'DUE') return row.in_due_since ? open('Due') : '—';
         return row.back_at ? <span className="font-bold">{formatTime(row.back_at)}</span> : times.known ? open('Not entered') : '—';
       case 'rtt':
-        return row.handed_at ? <Minutes from={row.handed_at} to={row.back_at} offsetMs={offsetMs} /> : '—';
+        return row.handed_at && row.handover_status !== 'DUE' ? <Minutes from={row.handed_at} to={row.back_at} offsetMs={offsetMs} /> : '—';
       case 'rat':
         return row.rider_avg_minutes === null ? '—' : <span title={`${row.rider_orders ?? 0} orders`}>{row.rider_avg_minutes} min</span>;
       case 'gt':
@@ -452,7 +457,7 @@ export function DeliveryOrders({
         <RowButton label={`View order: ${handle}`} tone="bg-[#0c8599] text-white" onClick={() => onView(row)}>
           <EyeIcon className="h-4 w-4" />
         </RowButton>
-        <RowButton label={`Edit order: ${handle}`} tone="bg-[#3b5566] text-white" onClick={onEdit && editable(row) && row.kitchen_status !== 'DONE' ? () => onEdit(row) : null}>
+        <RowButton label={`Edit order: ${handle}`} tone="bg-[#3b5566] text-white" onClick={onEdit && editable(row) && !row.in_due_since && row.kitchen_status !== 'DONE' ? () => onEdit(row) : null}>
           <PencilIcon className="h-4 w-4" />
         </RowButton>
         <RowButton
@@ -470,6 +475,9 @@ export function DeliveryOrders({
         </RowButton>
         <RowButton label={`Make payment: ${handle}`} tone="bg-[#2b7a3b] text-white" onClick={pay}>
           <BanknoteIcon className="h-4 w-4" />
+        </RowButton>
+        <RowButton label={`${row.in_due_since ? 'In Due orders' : 'Due'}: ${handle}`} tone="bg-[#f2a900] text-[#212529]" onClick={onDue && dueOffered(row, true) ? () => onDue(row) : null}>
+          <LockIcon className="h-4 w-4" />
         </RowButton>
       </span>
     );
@@ -569,6 +577,7 @@ export function DeliveryOrders({
                     <span className="flex flex-col items-end gap-1">
                       {rowButtons(row)}
                       <PendingApprovalBadge kind={row.pending_approval} />
+                      {row.in_due_since ? <PaymentBadge state={row.payment_state} due /> : null}
                     </span>
                   </td>
                 </tr>

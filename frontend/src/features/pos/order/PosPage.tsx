@@ -95,6 +95,7 @@ import { DoneOrders } from '../lists/DoneOrders';
 import { DineInList } from '../lists/DineInList';
 import { DeliveryOrders } from '../lists/DeliveryOrders';
 import { Dispatcher } from '../lists/Dispatcher';
+import { DueDialog, type DueTarget } from '../lists/DueDialog';
 import { DueOrders } from '../lists/DueOrders';
 import { SellPanel } from './SellPanel';
 import { clearPendingSend, loadCounterId, loadPendingSend, saveCounterId, savePendingSend, withoutApproverPassword, type PendingPay, type PendingSend } from './send-store';
@@ -152,8 +153,6 @@ type StartState = { status: 'loading' } | { status: 'error'; error: unknown } | 
 function PosScreen() {
   const user = useCurrentUser();
   const toast = useToast();
-  // "Sent" toasts at the top, one at a time: never over Send to kitchen (review fix MINOR-2).
-  useToastPlacement('top');
   const canSell = can(user, 'pos.order.create');
   const canHandOver = can(user, 'pos.order.done');
   const canManageDay = can(user, 'pos.day.manage');
@@ -228,6 +227,8 @@ function PosScreen() {
   }, [startToken, applyStart, resetRiders, canViewRiders]);
   const start = startState.status === 'live' ? startState.start : null;
   const day = start?.day ?? null;
+  // "Sent" toasts at the bottom left, one at a time: never over the tabs or the send buttons. Without an open day "Start day" is there.
+  useToastPlacement(day ? 'bottom-left' : 'bottom-right');
   // POS-5 (6.3, 14.1): the Approvals badge — requests the caller may decide.
   const pendingApprovals = start?.pending_approvals ?? null;
   useEffect(() => {
@@ -1016,6 +1017,11 @@ function PosScreen() {
     setPay({ target: { kind: 'ORDER', orderId: order.id, label: orderLabel(order) }, sentKeys: [], creditOnly: creditOnlyOf(order) });
   }
 
+  function openDue(order: DueTarget & Pick<PosOrderRow, 'rider_id'>) {
+    setDetailId(null);
+    setDueFor(order);
+  }
+
   const watch = useCallback((orderId: string, request: CreditRequest | null, version: string | null) => {
     setWatching(current => {
       const next = new Map(current);
@@ -1082,6 +1088,10 @@ function PosScreen() {
   const [view, setView] = useState<'SELL' | 'ORDERS' | 'DONE' | 'DUE' | 'DINE_IN' | 'DELIVERY' | 'DISPATCHER' | 'RIDERS'>(canSell ? 'SELL' : 'ORDERS');
   // POS-4: the hand-over dialog (14.3) and the receive dialog (14.5).
   const [handoverFor, setHandoverFor] = useState<PosOrderRow | PosOrder | null>(null);
+  /** Credit collections taken on Due orders: the drawer figure is read again. */
+  const [collections, setCollections] = useState(0);
+  /** UI Counter 7: the order of the Due window. */
+  const [dueFor, setDueFor] = useState<(DueTarget & Pick<PosOrderRow, 'rider_id'>) | null>(null);
   const [receiveFor, setReceiveFor] = useState<{ id: string; name: string; onlyOrderId?: string } | null>(null);
   const [boardTab, setBoardTab] = useState<BoardTab>('IN_KITCHEN');
   const [detailId, setDetailId] = useState<string | null>(null);
@@ -1236,15 +1246,15 @@ function PosScreen() {
   }
 
   const counterTabs = (
-    <div className="pos-counter-tabs flex shrink-0 gap-1.5">
-      <div role="tablist" aria-label="Counter" className="flex shrink-0 gap-1.5">
+    <div className="pos-counter-tabs flex shrink-0 gap-1 min-[1536px]:gap-1.5">
+      <div role="tablist" aria-label="Counter" className="flex shrink-0 gap-1 min-[1536px]:gap-1.5">
         {canSell ? (
           <button
             type="button"
             role="tab"
             aria-selected={view === 'SELL'}
             onClick={() => setView('SELL')}
-            className={`pos-3d min-h-[30px] whitespace-nowrap rounded-control border px-2.5 text-[13px] font-bold ${view === 'SELL' ? 'border-action bg-action text-on-action' : 'border-line-strong bg-canvas text-ink'}`}
+            className={`pos-3d min-h-[30px] whitespace-nowrap rounded-control border px-1.5 text-[12px] font-bold min-[1536px]:px-2.5 min-[1536px]:text-[13px] ${view === 'SELL' ? 'border-action bg-action text-on-action' : 'border-line-strong bg-canvas text-ink'}`}
           >
             {mode.kind === 'ADD' ? `Adding to ${orderHandle(mode.order)}` : 'New order'}
           </button>
@@ -1255,7 +1265,7 @@ function PosScreen() {
           aria-selected={view === 'ORDERS'}
           onClick={() => setView('ORDERS')}
           data-highlighted={board.highlighted.size > 0 || undefined}
-          className={`pos-3d min-h-[30px] whitespace-nowrap rounded-control border px-2.5 text-[13px] font-bold ${
+          className={`pos-3d min-h-[30px] whitespace-nowrap rounded-control border px-1.5 text-[12px] font-bold min-[1536px]:px-2.5 min-[1536px]:text-[13px] ${
             view === 'ORDERS' ? 'border-action bg-action text-on-action' : board.highlighted.size > 0 ? 'border-success-600 bg-success-50 text-success-700' : 'border-line-strong bg-canvas text-ink'
           }`}
         >
@@ -1278,7 +1288,7 @@ function PosScreen() {
             role="tab"
             aria-selected={view === id}
             onClick={() => setView(id)}
-            className={`pos-3d min-h-[30px] whitespace-nowrap rounded-control border px-2.5 text-[13px] font-bold ${view === id ? 'border-action bg-action text-on-action' : 'border-line-strong bg-canvas text-ink'}`}
+            className={`pos-3d min-h-[30px] whitespace-nowrap rounded-control border px-1.5 text-[12px] font-bold min-[1536px]:px-2.5 min-[1536px]:text-[13px] ${view === id ? 'border-action bg-action text-on-action' : 'border-line-strong bg-canvas text-ink'}`}
           >
             {label}
           </button>
@@ -1290,7 +1300,7 @@ function PosScreen() {
             aria-selected={view === 'RIDERS'}
             onClick={() => setView('RIDERS')}
             data-testid="riders-tab"
-            className={`pos-3d min-h-[30px] whitespace-nowrap rounded-control border px-2.5 text-[13px] font-bold ${
+            className={`pos-3d min-h-[30px] whitespace-nowrap rounded-control border px-1.5 text-[12px] font-bold min-[1536px]:px-2.5 min-[1536px]:text-[13px] ${
               view === 'RIDERS' ? 'border-action bg-action text-on-action' : riders.lateCount > 0 ? 'border-danger-600 bg-danger-50 text-danger-700' : 'border-line-strong bg-canvas text-ink'
             }`}
           >
@@ -1305,7 +1315,7 @@ function PosScreen() {
           onClick={() => setHoldOpen(true)}
           data-testid="hold-orders-button"
           data-held={drafts.count > 0 || undefined}
-          className={`pos-3d min-h-[30px] whitespace-nowrap rounded-control border border-warning-700 px-2.5 text-[13px] font-bold ${drafts.count > 0 ? 'bg-warning-50 text-warning-700' : 'bg-canvas text-ink'}`}
+          className={`pos-3d min-h-[30px] whitespace-nowrap rounded-control border border-warning-700 px-1.5 text-[12px] font-bold min-[1536px]:px-2.5 min-[1536px]:text-[13px] ${drafts.count > 0 ? 'bg-warning-50 text-warning-700' : 'bg-canvas text-ink'}`}
         >
           {HOLD_TEXT.headerButton(drafts.count)}
         </button>
@@ -1327,7 +1337,7 @@ function PosScreen() {
       <div className={sellLayout ? 'contents xl:flex xl:min-w-0 xl:flex-col xl:gap-3' : 'flex min-w-0 flex-1 flex-col gap-3'}>
       {/* Mahir 1.10 (F-1): the Register toolbar under the header; the drawer figure follows the Counter's live refresh. */}
       <RegisterBar
-        refreshKey={`${startToken}|${myShift?.id ?? ''}|${board.unpaidCount}|${board.done.length}`}
+        refreshKey={`${startToken}|${myShift?.id ?? ''}|${board.savedCount}|${collections}`}
         shiftOpen={myShift !== null}
         delivery={{ riders: riders.rows, areas, inKitchen: board.inKitchen, onHandOver: canHandoverRider && canViewRiders ? row => setHandoverFor(row) : undefined }}
       />
@@ -1430,7 +1440,16 @@ function PosScreen() {
           }
         />
       ) : view === 'DUE' && canViewCustomers ? (
-        <DueOrders print={print} />
+        <DueOrders
+          print={print}
+          refreshKey={board.savedCount}
+          canPay={canTakePayment && payBlocked === null}
+          onPay={order => payOrderLater(order)}
+          onReceive={canViewRiders ? (riderId, orderId) => setReceiveFor({ id: riderId, name: riders.byId(riderId)?.name ?? 'Rider', onlyOrderId: orderId }) : undefined}
+          onCollected={() => setCollections(value => value + 1)}
+          openDayId={day?.status === 'OPEN' ? day.id : null}
+          onTakeOut={canTakePayment ? row => board.applySaved(row) : undefined}
+        />
       ) : view === 'DISPATCHER' && canViewRiders ? (
         <Dispatcher
           dayId={day?.id ?? null}
@@ -1486,6 +1505,7 @@ function PosScreen() {
           onView={row => setDetailId(row.id)}
           onEdit={canSell ? row => void editOrder(row) : undefined}
           canCancel={liveStart.can?.cancel != null}
+          onDue={canTakePayment ? row => openDue(row) : undefined}
         />
       ) : view === 'RIDERS' && canViewRiders ? (
         <RidersPanel riders={riders.rows} offsetMs={startState.offsetMs} now={minuteNow} onOpen={row => setReceiveFor({ id: row.id, name: row.name })} />
@@ -1678,6 +1698,17 @@ function PosScreen() {
         />
       ) : null}
 
+      {dueFor ? (
+        <DueDialog
+          order={dueFor}
+          riderName={canViewRiders && dueFor.rider_id ? riders.byId(dueFor.rider_id)?.name : undefined}
+          onSaved={row => {
+            board.applySaved(row);
+            setDueFor(null);
+          }}
+          onClose={() => setDueFor(null)}
+        />
+      ) : null}
       {detailId ? (
         <OrderDetail
           orderId={detailId}
@@ -1688,7 +1719,7 @@ function PosScreen() {
           onAddItems={order => addItemsTo(order)}
           onHandOver={order => handOver.start({ id: order.id, label: orderLabel(order) })}
           onClose={() => setDetailId(null)}
-          payment={{ canPay: canTakePayment, payBlocked, canReprint, onPay: order => payOrderLater(order), print }}
+          payment={{ canPay: canTakePayment, payBlocked, canReprint, onPay: order => payOrderLater(order), onDue: order => openDue(order), print }}
           delivery={{
             canEditCharge,
             riderName: canViewRiders ? id => riders.byId(id)?.name : undefined,

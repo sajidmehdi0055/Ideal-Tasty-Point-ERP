@@ -16,6 +16,7 @@ import { readDeliveryCorrection, readDeliveryCorrections, readOrder } from './or
 import { readBillOfOrder } from './receipt-sql.js';
 import { brief, readHandoversOfOrders } from './rider-sql.js';
 import { ts } from './sql-time.js';
+import { assertNotDue } from './pos5-common.js';
 import { newestUnpaidPrint } from './pos5-sql.js';
 import { unpaidBillPrinted } from './discount-write.js';
 
@@ -95,6 +96,7 @@ async function lockUnpaidDeliveryOrder(client: Db, auth: AuthContext, orderId: s
     throw new AppError(409, 'ORDER_HAS_NO_DELIVERY_AREA', `This delivery order was taken before delivery areas; ${what} cannot be changed`);
   }
   if (order.paid) throw new AppError(409, 'ORDER_ALREADY_PAID', 'This order is already paid', { bill: await readBillOfOrder(client, orderId) });
+  await assertNotDue(client, [orderId]);
   const handovers = await readHandoversOfOrders(client, [orderId]);
   if (handovers.length > 0) {
     throw new AppError(409, 'ALREADY_HANDED_OVER', `This order is already handed to a rider; ${what} does not change`, {

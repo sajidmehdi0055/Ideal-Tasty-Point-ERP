@@ -868,3 +868,8 @@ GRANT EXECUTE ON FUNCTION acc_purchase_tax_claimed(text, timestamptz), acc_event
   acc_sort_pairs(text), acc_month_figures(text, uuid, timestamptz), acc_check_month_lock(text, date, date), acc_close_month(text, uuid, uuid, uuid[]),
   inventory_accounts_events_read(text, date, timestamptz), inventory_accounts_month_read(text, date, date, timestamptz),
   inventory_accounts_supplier_days_read(text, date, date, timestamptz), inventory_accounts_stock_days_read(text, date, date) TO :"runtime_role";
+
+-- UI Counter 7 (migration 202612310850_pos_due_orders, docs/engineering/ui-counter-7-due-order-contract.md). A press of "Due" and its
+-- end: the amounts and both times are stamped by the guard (no grant). No DELETE or TRUNCATE.
+GRANT SELECT ON pos_order_due, pos_order_slip TO :"runtime_role";
+GRANT INSERT (id, branch_id, order_id, customer_name, customer_phone, marked_by), UPDATE (removed_by) ON pos_order_due TO :"runtime_role";

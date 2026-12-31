@@ -115,7 +115,7 @@ export interface ZSales {
   share: string | null; average: Money | null;
 }
 /** TAX_DIFFERENCE: Mahir 11.3 (contract 6), an order handed over at the cash total and received digitally on a later day of the range. */
-export type PaymentRowKind = 'METHOD' | 'WITH_RIDER' | 'WRITTEN_OFF' | 'CANCELLED_LATER' | 'EARLIER_ORDERS' | 'TAX_DIFFERENCE';
+export type PaymentRowKind = 'METHOD' | 'WITH_RIDER' | 'DUE' | 'WRITTEN_OFF' | 'CANCELLED_LATER' | 'EARLIER_ORDERS' | 'TAX_DIFFERENCE';
 export interface PaymentRow {
   kind: PaymentRowKind; name: string | null; method_kind: 'CASH' | 'CARD' | 'ONLINE' | 'BANK' | 'CREDIT' | null; count: number; amount: Money;
 }

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useState } from 'react';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ApiError } from '../../../lib/api-client';
@@ -75,6 +76,13 @@ afterEach(() => {
   localStorage.clear();
   sessionStorage.clear();
 });
+
+/** An area correction of order o9: Gulberg to DHA. */
+const correction: DeliveryCorrection = {
+  id: 'dc1', correction_no: 1, old_area_id: 'ar1', old_area_name: 'Gulberg', new_area_id: 'ar2', new_area_name: 'DHA', old_area_charge: '150.00', new_area_charge: '200.00',
+  old_delivery_charge: '100.00', old_address: 'House 4, Street 9, Gulberg III', new_address: 'Office 2, Main Boulevard (Bank ke upar)', reason: 'Ghalat area',
+  corrected_by: 'user-cashier', corrected_by_name: 'Sana Riaz', corrected_at: '2026-12-13T12:05:00.000Z',
+};
 
 describe('F-1: the Register bar buttons', () => {
   it('a Cashier sees Blacklist, Customer addresses and Rider aur area after Register Detail', async () => {
@@ -344,6 +352,7 @@ describe('F-4 / F-5: Rider aur area and the correction', () => {
     ];
     const api = riderRoutes({
       'GET /api/pos/orders/handover-candidates': () => json([CAND_1]),
+      'GET /api/pos/orders': () => json([{ ...kitchen, area_name: 'Township', delivery_charge: '250.00' }]),
       'PUT /api/pos/orders/o12/planned-rider': () => json({ ...kitchen, planned_rider_id: 'r1', live_version: '51' }),
       'GET /api/pos/orders/o12': () => json(deliveryOrder({ id: 'o12', order_number: 1046, kitchen_status: 'IN_KITCHEN' })),
     });
@@ -354,7 +363,9 @@ describe('F-4 / F-5: Rider aur area and the correction', () => {
     const row = await within(box).findByTestId('rider-area-row-o12');
     expect(row).toHaveTextContent('In kitchen');
     expect(row).toHaveTextContent('Sara');
-    expect(row).not.toHaveTextContent('Rs '); // the board row has no charge
+    // The board row has no area and no charge: they come from the order list (state=IN_KITCHEN).
+    await waitFor(() => expect(row).toHaveTextContent('Sara · Township'));
+    expect(row).toHaveTextContent('Rs 250');
     expect(within(box).getByTestId('rider-area-row-o9')).toBeInTheDocument();
     for (const id of ['o1', 'o13', 'o14', 'o15', 'o16']) expect(within(box).queryByTestId(`rider-area-row-${id}`)).toBeNull();
     expect(api.calls('GET', '/api/pos/orders/handover-candidates')).toHaveLength(1);
@@ -406,16 +417,44 @@ describe('F-4 / F-5: Rider aur area and the correction', () => {
     expect(within(box).queryByRole('button', { name: T.fixDelivery })).toBeNull();
   });
 
+  it('an order in the kitchen keeps the corrected area when its live row arrives and the area list cannot be read again', async () => {
+    let kitchen = { ...ROW_DELIVERY_2, id: 'o9', live_version: '40' };
+    let fail = false;
+    riderRoutes({
+      'GET /api/pos/orders/handover-candidates': () => json([]),
+      'GET /api/pos/orders/o9': () => json(deliveryOrder({ kitchen_status: 'IN_KITCHEN', delivery_charge: '100.00' })),
+      'GET /api/pos/orders': () => (fail ? apiError(500, 'INTERNAL') : json([{ ...kitchen, area_name: 'Gulberg', delivery_charge: '100.00' }])),
+      'PUT /api/pos/orders/o9/delivery': () => json({ order: { ...kitchen, live_version: '41' }, correction, delivery_charge: '200.00' }),
+    });
+    const user = userEvent.setup();
+    let arrive: () => void = () => {};
+    function Bar() {
+      const [rows, setRows] = useState([kitchen]);
+      arrive = () => act(() => setRows([kitchen]));
+      return <RegisterBar delivery={{ ...delivery(), inKitchen: rows }} />;
+    }
+    renderWithAuth(<Bar />, { role: 'CASHIER' });
+    await user.click(within(bar()).getByRole('button', { name: T.riderAreaButton }));
+    const row = () => within(dialog(T.riderAreaTitle)).getByTestId('rider-area-row-o9');
+    await waitFor(() => expect(row()).toHaveTextContent('Gulberg'));
+    await user.click(within(row()).getByRole('button', { name: T.fixDelivery }));
+    const fix = await screen.findByRole('dialog', { name: T.correctionTitle });
+    await user.selectOptions(await within(fix).findByLabelText(/^Area/), 'ar2');
+    await user.type(within(fix).getByLabelText(/^Wajah \(zaroori\)/), 'Ghalat area');
+    fail = true;
+    await user.click(within(fix).getByRole('button', { name: T.correctionSave }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: T.correctionTitle })).toBeNull());
+    kitchen = { ...kitchen, live_version: '42' };
+    arrive();
+    expect(row()).toHaveTextContent('DHA');
+    expect(row()).toHaveTextContent('Rs 200');
+  });
+
   it('correction: an area change shows the new charge (earlier lowering gone); reason required; B4 with expected values; the row updates', async () => {
     const lowered = deliveryOrder({
       customer_id: 'cu7', delivery_charge: '100.00',
       delivery_charge_changes: [{ change_no: 1, old_charge: '150.00', new_charge: '100.00', reason: 'Near home', changed_by_name: 'Sana Riaz', changed_at: '2026-12-13T12:01:00.000Z' }],
     });
-    const correction: DeliveryCorrection = {
-      id: 'dc1', correction_no: 1, old_area_id: 'ar1', old_area_name: 'Gulberg', new_area_id: 'ar2', new_area_name: 'DHA', old_area_charge: '150.00', new_area_charge: '200.00',
-      old_delivery_charge: '100.00', old_address: 'House 4, Street 9, Gulberg III', new_address: 'Office 2, Main Boulevard (Bank ke upar)', reason: 'Ghalat area',
-      corrected_by: 'user-cashier', corrected_by_name: 'Sana Riaz', corrected_at: '2026-12-13T12:05:00.000Z',
-    };
     const api = riderRoutes({
       'GET /api/pos/orders/o9': () => json(lowered),
       'GET /api/pos/customers/cu7/addresses': () =>

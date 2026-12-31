@@ -124,7 +124,14 @@ SELECT h.closed_at, CASE h.status WHEN 'WRITTEN_OFF' THEN 'RIDER_WRITTEN_OFF' EL
        jsonb_build_object('rider_name', rd.name, 'amount', h.amount_due::text, 'reason', COALESCE(w.reason, cn.reason)), 'RIDER'
 FROM pos_rider_handover h JOIN pos_rider rd ON rd.id = h.rider_id LEFT JOIN pos_rider_writeoff w ON w.id = h.writeoff_id
 LEFT JOIN pos_cancellation cn ON cn.id = h.cancellation_id
-WHERE h.order_id = $1 AND h.closed_at IS NOT NULL`;
+WHERE h.order_id = $1 AND h.status IN ('CANCELLED', 'WRITTEN_OFF')
+UNION ALL
+SELECT d.marked_at, 'DUE_MARKED', ${u('d.marked_by')}, NULL, NULL, jsonb_build_object('amount', d.amount_due::text),
+       jsonb_build_object('customer_name', d.customer_name), 'CREDIT'
+FROM pos_order_due d WHERE d.order_id = $1
+UNION ALL
+SELECT d.removed_at, 'DUE_REMOVED', ${u('d.removed_by')}, NULL, NULL, '{}'::jsonb, NULL, NULL
+FROM pos_order_due d WHERE d.order_id = $1 AND d.removed_at IS NOT NULL`;
 
 export async function readOrderHistory(db: Db, branchId: string, orderId: string): Promise<{ order_number: number; events: OrderHistoryRow[] } | null> {
   const order = (await db.query<{ order_number: string }>({

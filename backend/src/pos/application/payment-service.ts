@@ -1,6 +1,7 @@
 import { requirePermission } from '../../auth/context.js';
 import type { Page } from '../../inventory/domain/paging.js';
 import { idempotencyKeyOf, requestHash } from '../../platform/idempotency/idempotency.js';
+import { putInDueSchema } from '../domain/due-orders.js';
 import type { PosOrderRow } from '../domain/order-types.js';
 import { emptyBodySchema, parsePayAndSend, paymentSchema, unpaidQuerySchema } from '../domain/pay-schemas.js';
 import type { Bill, Receipt } from '../domain/pay-types.js';
@@ -44,6 +45,19 @@ export class PaymentService {
     const order = orderId(id);
     const payment = paymentSchema.parse(body);
     return withCreditView(auth, async () => viewAnswer(auth, await this.repository.payLater(order, payment, { key, hash: requestHash(`PAY:${order}`, body) }, auth)));
+  }
+
+  /** UI Counter 7 (PKQ-338): whoever may take a payment puts an unpaid order into Due orders, and takes it out. */
+  putInDue(context: unknown, id: unknown, body: unknown): Promise<PosOrderRow> {
+    const auth = requirePermission(context, 'pos.payment.take');
+    return this.repository.putInDue(orderId(id), putInDueSchema.parse(body ?? {}), auth);
+  }
+
+  takeOutOfDue(context: unknown, id: unknown, body: unknown): Promise<PosOrderRow> {
+    const auth = requirePermission(context, 'pos.payment.take');
+    const order = orderId(id);
+    emptyBodySchema.parse(body ?? {});
+    return this.repository.takeOutOfDue(order, auth);
   }
 
   orderBill(context: unknown, id: unknown): Promise<{ bill: Bill | null; receipt: Receipt }> {

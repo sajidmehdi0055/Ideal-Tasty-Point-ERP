@@ -51,7 +51,7 @@ const GROUP_UNPAID_SQL = unpaidSql('SELECT v.grp, t.id, t.at FROM unnest($3::tex
 const ALL = '';
 const NO_SHIFT = 'NO_SHIFT';
 const UNPAID_KEY: Record<string, SaleAmount> = {
-  NOT_PAID: 'not_paid', WITH_RIDER: 'with_rider', WRITTEN_OFF: 'written_off', CANCELLED_LATER: 'cancelled_later', EARLIER_ORDERS: 'earlier_orders',
+  NOT_PAID: 'not_paid', WITH_RIDER: 'with_rider', DUE: 'due', WRITTEN_OFF: 'written_off', CANCELLED_LATER: 'cancelled_later', EARLIER_ORDERS: 'earlier_orders',
   TAX_DIFFERENCE: 'tax_difference',
 };
 const AMOUNTS: readonly SaleAmount[] = [...SALE_FIGURES, ...SALE_MONEY, 'not_paid'];

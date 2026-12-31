@@ -21,7 +21,7 @@ import { csvFile, num, text, type Cell } from '../../platform/text/csv.js';
 /** The fixed columns of every section (rule 5). */
 export const CSV_COLUMNS: Readonly<Record<ReportSection, readonly string[]>> = {
   sales: ['group', 'key', 'name', 'orders', 'orders_cancelled', 'orders_open', 'gross_items', 'cancelled', 'discounts', 'delivery_charges', 'tax',
-    'sales_total', 'with_rider_unpaid', 'written_off'],
+    'sales_total', 'with_rider_unpaid', 'written_off', 'due_unpaid'],
   payments: ['section', 'name', 'kind', 'received', 'refunded', 'net', 'count', 'from_riders'],
   shifts: ['counter', 'cashier', 'status', 'opening_float', 'cash_sales', 'cash_collections', 'cash_in', 'cash_out', 'rider_change_out',
     'rider_change_back', 'rider_debt_received', 'cash_refunds', 'expected_cash', 'counted_cash', 'difference', 'close_note', 'closed_by',
@@ -39,7 +39,7 @@ export function reportCsv(report: DayReport, section: ReportSection, seesCustome
   if (section === 'sales') {
     const sales = (group: string, key: string, name: string, x: DayReport['sales']['total']) => rows.push([
       text(group), text(key), text(name), num(x.orders), num(x.orders_cancelled), num(x.orders_open), num(x.gross_items), num(x.cancelled), num(x.discounts),
-      num(x.delivery_charges), num(x.tax), num(x.sales_total), num(x.with_rider_unpaid), num(x.written_off)]);
+      num(x.delivery_charges), num(x.tax), num(x.sales_total), num(x.with_rider_unpaid), num(x.written_off), num(x.due_unpaid)]);
     sales('TOTAL', '', 'All', report.sales.total);
     for (const x of report.sales.by_counter) sales('POS', x.counter_id, x.counter_name, x);
     for (const x of report.sales.by_cashier) sales('CASHIER', x.user_id, x.name, x);

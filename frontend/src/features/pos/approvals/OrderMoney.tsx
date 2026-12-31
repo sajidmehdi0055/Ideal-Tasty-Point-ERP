@@ -80,6 +80,8 @@ export function OrderMoney({
 
   const waiting = order.pending_approval !== null || request?.status === 'PENDING';
   const unpaid = order.payment_state === 'UNPAID';
+  // UI Counter 7: the amount of an order in Due orders is fixed; only the whole order is cancelled.
+  const open = unpaid && !order.in_due_since;
   const withRider = order.payment_state === 'WITH_RIDER';
   const paid = order.payment_state === 'PAID';
   const refundable = paisaOf(order.figures.refundable) > 0n;
@@ -105,7 +107,7 @@ export function OrderMoney({
                 {discount.reason} · {discount.approved_by_name ? `${discount.requested_by_name}, approved by ${discount.approved_by_name}${discount.approval_request_number === null ? ` (${APPROVER_TEXT.counterLabel})` : ''}` : discount.requested_by_name}
                 {discount.status === 'REMOVED' ? ` · removed by ${discount.removed_by_name ?? ''}: ${discount.remove_reason ?? ''}` : ''}
               </span>
-              {discount.status === 'ACTIVE' && unpaid && !waiting && can.discount ? (
+              {discount.status === 'ACTIVE' && open && !waiting && can.discount ? (
                 <Button size="xs" variant="ghost" onClick={() => setDialog({ kind: 'REMOVE', discount })}>
                   Remove
                 </Button>
@@ -158,16 +160,18 @@ export function OrderMoney({
       ) : null}
       {!waiting && !orderClosed(order) ? (
         <div className="flex flex-wrap gap-2" aria-label="Order actions">
-          {unpaid && can.discount ? (
+          {open && can.discount ? (
             <Button size="sm" variant="secondary" onClick={() => setDialog({ kind: 'DISCOUNT' })} className="min-h-11">
               {can.discount === 'DIRECT' ? 'Discount' : 'Ask for discount'}
             </Button>
           ) : null}
           {unpaid && can.cancel ? (
             <>
-              <Button size="sm" variant="secondary" onClick={() => setDialog({ kind: 'CANCEL', whole: false })} className="min-h-11">
-                Cancel items
-              </Button>
+              {open ? (
+                <Button size="sm" variant="secondary" onClick={() => setDialog({ kind: 'CANCEL', whole: false })} className="min-h-11">
+                  Cancel items
+                </Button>
+              ) : null}
               <Button size="sm" variant="secondary" onClick={() => setDialog({ kind: 'CANCEL', whole: true })} className="min-h-11">
                 Cancel order
               </Button>

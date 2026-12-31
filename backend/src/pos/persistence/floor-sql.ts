@@ -28,13 +28,13 @@ const HELD_LIMIT = `${T} + interval '${HELD_BEFORE_MINUTES} minutes'`;
 
 /**
  * `running`: the dine-in orders of the OPEN business day on a table that are not cancelled and either not Done in the kitchen
- * or not paid (the rule of the Dine-in list, frontend card-parts.tsx `stillOpen`).
+ * or not paid (a Due order counts as settled with the guest: UI Counter 7; the rule of the Dine-in list, frontend card-parts.tsx `stillOpen`).
  */
 export const BOOKING_WITH = `WITH clock AS MATERIALIZED (SELECT COALESCE($2::timestamptz, clock_timestamp()) AS t),
 running AS MATERIALIZED (
   SELECT o.id, o.pos_table_id, o.order_number, o.covers, o.created_at
   FROM pos_order o JOIN pos_business_day d ON d.id = o.business_day_id AND d.status = 'OPEN'
-  WHERE o.branch_id = $1 AND o.order_type = 'DINE_IN' AND o.pos_table_id IS NOT NULL AND (o.kitchen_status <> 'DONE' OR o.paid_at IS NULL)
+  WHERE o.branch_id = $1 AND o.order_type = 'DINE_IN' AND o.pos_table_id IS NOT NULL AND (o.kitchen_status <> 'DONE' OR (o.paid_at IS NULL AND NOT pos_order_is_due(o.id)))
     AND NOT EXISTS (SELECT 1 FROM pos_cancellation c WHERE c.order_id = o.id AND c.scope = 'ORDER'))`;
 
 /** B-6, B-9: LAPSED, or DONE after the planned end when no order runs on its tables. */

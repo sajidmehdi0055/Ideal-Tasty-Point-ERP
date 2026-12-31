@@ -80,6 +80,8 @@ export interface PosOrderRow {
   waiter_id: string | null; waiter_name: string | null; covers: number | null;
   /** Mahir 1.11 (D-10, PKQ-151 (b)): the planned rider ("Rider tay") of a delivery order, else null; no name, no money. */
   planned_rider_id: string | null;
+  /** UI Counter 7: since when the order waits in Due orders (its amount is fixed meanwhile); null when it does not, or is paid or cancelled. */
+  in_due_since: string | null;
   live_version: string;
 }
 
