@@ -1,4 +1,4 @@
-import { formatRs, sumMoney } from '../pos/money';
+import { billNumberText, formatRs, sumMoney } from '../pos/money';
 import type { OrderTrail, TrailEvent } from './types';
 
 /**
@@ -90,7 +90,7 @@ export function trailLine(event: TrailEvent, all: readonly TrailEvent[]): TrailL
     case 'UNPAID_BILL_PRINTED':
       return line('Bill print kiya', join(rs(d.printed_total)));
     case 'PAID':
-      return line(d.by_rider_receipt === true ? 'Payment rider se mili' : 'Payment li', join(rows(d.parts).map(part => [text(part.method_name), rs(part.amount)].filter(Boolean).join(' ')).join(', '), num(d.bill_number) === null ? null : `Bill #${num(d.bill_number)}`, event.counter_name));
+      return line(d.by_rider_receipt === true ? 'Payment rider se mili' : 'Payment li', join(rows(d.parts).map(part => [text(part.method_name), rs(part.amount)].filter(Boolean).join(' ')).join(', '), num(d.bill_number) === null ? null : `Bill ${billNumberText({ bill_number: num(d.bill_number), bill_label: text(d.bill_label) }, '#')}`, event.counter_name));
     case 'BILL_REPRINTED': {
       const copy = num(d.copy_no);
       return line('Bill dobara print kiya', copy === null ? '' : `${COPIES[copy - 1] ?? `${copy + 1}wi`} copy`, { tone: 'warning' });

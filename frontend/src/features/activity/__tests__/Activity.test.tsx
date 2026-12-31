@@ -304,14 +304,14 @@ describe('Order trail', () => {
     ]);
   });
 
-  it('the number typed: digits only; the bill of another order is offered; an unknown number says so', async () => {
+  it('the number typed: digits, before them the mark of a bill (Mahir 11.3); the bill of another order is offered; an unknown number says so', async () => {
     answer = () => json({ ...TRAIL, bill_match: { order_number: 1038 } });
     const router = renderAt('/admin/activity/order-trail');
     expect(calls).toHaveLength(0);
     const field = screen.getByLabelText('Order ya bill number');
     await userEvent.type(field, 'abc');
     await userEvent.click(screen.getByRole('button', { name: 'Dikhao' }));
-    expect(screen.getByText('Sirf number likhein, jaise 1042.')).toBeInTheDocument();
+    expect(screen.getByText('Number likhein, jaise 1042 ya ITP-15240.')).toBeInTheDocument();
     await userEvent.clear(field);
     await userEvent.type(field, '#1042{Enter}');
     expect(await screen.findByText(/Bill #1042 order/)).toHaveTextContent('Bill #1042 order #1038 ka hai.');
@@ -320,6 +320,10 @@ describe('Order trail', () => {
     await userEvent.clear(screen.getByLabelText('Order ya bill number'));
     await userEvent.type(screen.getByLabelText('Order ya bill number'), '7{Enter}');
     expect(await screen.findByText('#7 nahi mila')).toBeInTheDocument();
+    await userEvent.clear(screen.getByLabelText('Order ya bill number'));
+    await userEvent.type(screen.getByLabelText('Order ya bill number'), 'itp-88{Enter}');
+    expect(await screen.findByText('ITP-88 nahi mila')).toBeInTheDocument();
+    expect(calls.at(-1)!.search).toBe('?number=itp-88');
   });
 
   it('on a phone the events are a list', async () => {

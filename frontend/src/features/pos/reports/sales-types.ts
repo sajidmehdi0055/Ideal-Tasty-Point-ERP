@@ -25,7 +25,7 @@ export interface ZSales {
   average: Money | null;
 }
 export interface PaymentRow {
-  kind: 'METHOD' | 'WITH_RIDER' | 'WRITTEN_OFF' | 'CANCELLED_LATER' | 'EARLIER_ORDERS';
+  kind: 'METHOD' | 'WITH_RIDER' | 'WRITTEN_OFF' | 'CANCELLED_LATER' | 'EARLIER_ORDERS' | 'TAX_DIFFERENCE';
   name: string | null;
   method_kind: 'CASH' | 'CARD' | 'ONLINE' | 'BANK' | 'CREDIT' | null;
   count: number;

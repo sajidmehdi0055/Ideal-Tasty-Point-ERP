@@ -4,7 +4,7 @@ import { ApiError } from '../../../lib/api-client';
 import { formatTime } from '../../../lib/format';
 import { decideCreditRequest, getCreditRequest } from '../api';
 import { describePosError } from '../messages';
-import { formatRs, paisaOf } from '../money';
+import { billNumberText, formatRs, paisaOf } from '../money';
 import type { CreditRequest } from '../types';
 
 /**
@@ -57,7 +57,7 @@ export async function decide(requestId: string, decision: 'APPROVE' | 'REJECT', 
   try {
     const text = note.trim();
     const answer = await decideCreditRequest(requestId, { decision, ...(text ? { note: text } : {}) }, notification);
-    return { kind: 'DONE', tone: 'success', text: decision === 'APPROVE' ? `Approved · Bill ${answer.bill?.bill_number ?? ''}`.trim() : 'Rejected', request: answer.credit_request };
+    return { kind: 'DONE', tone: 'success', text: decision === 'APPROVE' ? `Approved · Bill ${answer.bill ? billNumberText(answer.bill) : ''}`.trim() : 'Rejected', request: answer.credit_request };
   } catch (error) {
     if (error instanceof ApiError) {
       const details = error.details ?? {};

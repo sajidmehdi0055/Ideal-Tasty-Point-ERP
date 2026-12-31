@@ -8,7 +8,7 @@ import { can } from '../../lib/auth-types';
 import { formatDate, karachiDayKey } from '../../lib/format';
 import { useKeyedLoad } from '../../lib/use-keyed-load';
 import { useMediaQuery } from '../../lib/use-media-query';
-import { formatRs } from '../pos/money';
+import { formatRs, isBillNumber } from '../pos/money';
 import { clock } from '../pos/reports/sales-format';
 import { ORDER_TYPE_LABELS } from '../pos/order-types';
 import { describeActivityError, readOrderTrail } from './api';
@@ -21,6 +21,8 @@ import type { OrderTrail } from './types';
  * `activity.view` and `pos.order.view`.
  */
 const TONE: Record<TrailLine['tone'], string> = { normal: 'text-ink', danger: 'text-danger-700', warning: 'text-warning-700' };
+/** "#15240"; with its mark as it was typed, "ITP-15240" (Mahir 11.3). */
+const named = (number: string) => (/^[0-9]/.test(number) ? `#${number}` : number.toUpperCase());
 const trailPath = (number: number) => `/admin/activity/order-trail?number=${number}`;
 
 export function OrderTrailPage() {
@@ -33,7 +35,7 @@ export function OrderTrailPage() {
 
 function TrailContent() {
   const [params, setParams] = useSearchParams();
-  const number = /^[0-9]{1,15}$/.test(params.get('number') ?? '') ? params.get('number')! : '';
+  const number = isBillNumber(params.get('number') ?? '') ? params.get('number')! : '';
   // `asked` follows the address: a link from the log, or Back, brings its number into the field.
   const [typed, setTyped] = useState({ asked: number, value: number });
   if (typed.asked !== number) setTyped({ asked: number, value: number });
@@ -50,8 +52,8 @@ function TrailContent() {
   function submit(event: FormEvent) {
     event.preventDefault();
     const value = typed.value.trim().replace(/^#/, '');
-    if (!/^[0-9]{1,15}$/.test(value)) {
-      setError('Sirf number likhein, jaise 1042.');
+    if (!isBillNumber(value)) {
+      setError('Number likhein, jaise 1042 ya ITP-15240.');
       return;
     }
     setError(undefined);
@@ -66,7 +68,6 @@ function TrailContent() {
           <Input
             label="Order ya bill number"
             type="search"
-            inputMode="numeric"
             autoFocus={number === ''}
             className="w-full bg-canvas text-[15px] font-semibold"
             value={typed.value}
@@ -85,7 +86,7 @@ function TrailContent() {
       ) : trail.load.status === 'error' ? (
         <ErrorState title="Order nahi aa saka" message={trail.load.message} onRetry={trail.retry} />
       ) : trail.load.data === null ? (
-        <EmptyState icon={<HistoryIcon />} title={`#${number} nahi mila`} message="Is number ka koi order ya bill nahi. Token number yahan nahi chalta: woh roz naya shuru hota hai." />
+        <EmptyState icon={<HistoryIcon />} title={`${named(number)} nahi mila`} message="Is number ka koi order ya bill nahi. Token number yahan nahi chalta: woh roz naya shuru hota hai." />
       ) : (
         <Trail trail={trail.load.data} number={number} />
       )}
@@ -112,12 +113,12 @@ function Trail({ trail, number }: { trail: OrderTrail; number: string }) {
     <>
       {trail.matched_by === 'BILL' ? (
         <p className="text-[13px] text-ink-secondary">
-          Bill #{number} order #{order.order_number} ka hai.
+          Bill {named(number)} order #{order.order_number} ka hai.
         </p>
       ) : null}
       {trail.bill_match ? (
         <p className="text-[13px] text-ink-secondary">
-          Bill #{number} order{' '}
+          Bill {named(number)} order{' '}
           <Link to={trailPath(trail.bill_match.order_number)} className="font-semibold text-info-700 underline-offset-2 hover:underline">
             #{trail.bill_match.order_number}
           </Link>{' '}

@@ -52,6 +52,10 @@ const FALLBACK_NOTE = '* = yeh cheez kabhi khareedi nahi gayi, aaj ka rate laga.
 const rupees = (value: string | null | undefined) => (value ? formatSignedMoney(value) : '–');
 const percent = (value: string | null) => (value === null ? '–' : `${value}%`);
 /** "30.0" → "30%", "30.5" → "30.5%". */
+/** Mahir 11.3 (PKQ-213): the tax is inside the prices, so the % is of less than the menu price. */
+const priceBeforeTax = (row: FoodCostRow) => row.price_before_tax ?? row.price;
+const taxInPrices = (rows: readonly FoodCostRow[]) => rows.some(row => priceBeforeTax(row) !== row.price);
+const BEFORE_TAX = 'Price (tax ke baghair)';
 const targetText = (value: string | null) => percent(value === null ? null : value.replace(/\.0$/, ''));
 
 /** "Mozzarella cheese: 0.12 × Rs 1,480"; what is special about the rate stands after it. */
@@ -145,6 +149,7 @@ function FoodCostScreen() {
     { label: 'Food item', text: entry => (entry.line ? `${PRINT_INDENT}${ingredientLabel(entry.line)}` : dish(entry.row)) },
     { label: 'Department', text: dishOnly(row => row.department_name) },
     { label: 'Price (Rs)', numeric: true, text: dishOnly(row => rupees(row.price)) },
+    ...(live && taxInPrices(live.report.rows) ? [{ label: BEFORE_TAX, numeric: true, text: dishOnly(row => rupees(priceBeforeTax(row))) }] : []),
     { label: 'Recipe cost (Rs)', numeric: true, text: entry => rupees(entry.line ? entry.line.line_cost : entry.row.recipe_cost) },
     { label: 'Food cost %', numeric: true, text: dishOnly(row => percent(row.food_cost_pct)) },
     { label: 'Target %', numeric: true, text: dishOnly(row => targetText(row.target_pct)) },
@@ -210,7 +215,7 @@ function FoodCostScreen() {
       {body}
       <p className="max-w-[100ch] text-[12.5px] leading-5 text-ink-secondary">
         Recipe cost = recipe ki har cheez × aaj ka average rate (average na ho to item ki default price). Batch ki cheez ka rate us ki batch recipe se. Food
-        cost % = recipe cost ÷ price. Margin = price − recipe cost. Price menu ki price hai; delivery app ka commission nahi ghataya. Kisi ek cheez ka bhi rate
+        cost % = recipe cost ÷ price. Margin = price − recipe cost.{live && taxInPrices(live.report.rows) ? ' Dono tax ke baghair wali price se.' : ''} Price menu ki price hai; delivery app ka commission nahi ghataya. Kisi ek cheez ka bhi rate
         na ho to cost nahi dikhaya jata.
         {withLast ? ` “Aakhri khareed par” = wahi recipe sab se nayi khareed ke rate se; ${FALLBACK_NOTE}` : ''} Recipe
         ki screen aakhri khareed ka rate dikhati hai, is liye wahan cost alag ho sakta hai. Deals aur add-ons is report mein nahi.
@@ -245,6 +250,7 @@ function Cards({ report }: { report: FoodCostReport }) {
 }
 
 function FoodCostTable({ report, withLast }: { report: FoodCostReport; withLast: boolean }) {
+  const beforeTax = taxInPrices(report.rows);
   const head = 'border-b border-line bg-canvas-sunken px-3 py-2 align-bottom text-[11.5px] font-semibold text-ink-muted';
   const cell = 'border-b border-line px-3 py-2.5';
   const figure = `${cell} text-right`;
@@ -261,7 +267,7 @@ function FoodCostTable({ report, withLast }: { report: FoodCostReport; withLast:
               <th scope="col" className={`${head} text-left`}>
                 Department
               </th>
-              {['Price (Rs)', 'Recipe cost (Rs)', 'Food cost %', 'Target %', 'Margin (Rs)', ...(withLast ? ['Aakhri khareed par (Rs)'] : [])].map(label => (
+              {['Price (Rs)', ...(beforeTax ? [BEFORE_TAX] : []), 'Recipe cost (Rs)', 'Food cost %', 'Target %', 'Margin (Rs)', ...(withLast ? ['Aakhri khareed par (Rs)'] : [])].map(label => (
                 <th key={label} scope="col" className={`${head} text-right`}>
                   {label}
                 </th>
@@ -280,6 +286,7 @@ function FoodCostTable({ report, withLast }: { report: FoodCostReport; withLast:
                   </th>
                   <td className={cell}>{row.department_name}</td>
                   <td className={figure}>{rupees(row.price)}</td>
+                  {beforeTax ? <td className={figure}>{rupees(priceBeforeTax(row))}</td> : null}
                   <td className={figure}>{rupees(row.recipe_cost)}</td>
                   <td className={`${figure} font-extrabold`}>{percent(row.food_cost_pct)}</td>
                   <td className={figure}>{targetText(row.target_pct)}</td>
@@ -301,6 +308,7 @@ function FoodCostTable({ report, withLast }: { report: FoodCostReport; withLast:
                     </th>
                     <td className={sub} />
                     <td className={sub} />
+                    {beforeTax ? <td className={sub} /> : null}
                     <td className={sub}>{rupees(line.line_cost)}</td>
                     <td className={sub} />
                     <td className={sub} />

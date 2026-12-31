@@ -390,6 +390,8 @@ export interface FoodCostRow {
   department_id: string;
   department_name: string;
   price: string;
+  /** Mahir 11.3: the price without the tax inside it, what the % and the margin are of; `price` stays the menu price. */
+  price_before_tax?: string;
   recipe_cost: string | null;
   food_cost_pct: string | null;
   target_pct: string | null;

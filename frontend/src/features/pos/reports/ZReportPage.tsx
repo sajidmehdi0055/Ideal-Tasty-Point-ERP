@@ -118,8 +118,8 @@ function ZReportScreen() {
 
 function ZReportBody({ report }: { report: ZReport }) {
   const { total, cash, cancelled } = report;
-  // The counts add up to the orders, unless a bill was paid by two methods.
-  const partsCount = report.payments.reduce((sum, row) => sum + (row.kind === 'EARLIER_ORDERS' ? -row.count : row.count), 0);
+  // The counts add up to the orders, unless a bill was paid by two methods (the tax difference is of a bill counted already).
+  const partsCount = report.payments.reduce((sum, row) => sum + (row.kind === 'EARLIER_ORDERS' ? -row.count : row.kind === 'TAX_DIFFERENCE' ? 0 : row.count), 0);
   const earlier = report.payments.find(row => row.kind === 'EARLIER_ORDERS');
   const open = cash.open_shifts > 0;
   return (

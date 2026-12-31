@@ -4,7 +4,7 @@ import { EmptyState, ErrorState, LoadingState } from '../../../design-system/com
 import { useCurrentUser } from '../../../lib/auth';
 import { can } from '../../../lib/auth-types';
 import { useDebouncedValue } from '../../../lib/paging';
-import { fromPaisa, paisaOf } from '../money';
+import { billNumberText, fromPaisa, paisaOf } from '../money';
 import { ORDER_TYPE_LABELS, type OrderType } from '../order-types';
 import { Pager, useOrderOpener, usePages } from './list-parts';
 import { downloadBillsCsv, getBills } from './sales-api';
@@ -119,11 +119,11 @@ const billColumns = (onOpen: ((row: BillRow) => void) | undefined): SheetColumn<
     width: '9%',
     render: row =>
       onOpen ? (
-        <button type="button" className="font-bold text-info-700 hover:underline" onClick={() => onOpen(row)} aria-label={`Bill ${row.bill_number} kholein`}>
-          {row.bill_number}
+        <button type="button" className="font-bold text-info-700 hover:underline" onClick={() => onOpen(row)} aria-label={`Bill ${billNumberText(row)} kholein`}>
+          {billNumberText(row)}
         </button>
       ) : (
-        row.bill_number
+        billNumberText(row)
       ),
   },
   { label: 'Waqt', width: '14%', render: row => <span className="whitespace-nowrap">{`${dayMonth(row.paid_at)}, ${clock(row.paid_at)}`}</span> },

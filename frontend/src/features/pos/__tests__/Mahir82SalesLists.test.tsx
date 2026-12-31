@@ -28,7 +28,7 @@ afterEach(() => {
 
 const line = (key: string, change: Partial<SaleLine> = {}): SaleLine => ({
   key, name: null, shift: null, days: null, shifts: null, open: false, orders: 0, items: '0.00', discounts: '0.00', delivery_charges: '0.00', tax: '0.00', sale: '0.00', average: null,
-  sale_per_day: null, cash: '0.00', card: '0.00', credit: '0.00', with_rider: '0.00', written_off: '0.00', cancelled_later: '0.00', earlier_orders: '0.00', not_paid: '0.00',
+  sale_per_day: null, cash: '0.00', card: '0.00', credit: '0.00', with_rider: '0.00', written_off: '0.00', cancelled_later: '0.00', earlier_orders: '0.00', tax_difference: '0.00', not_paid: '0.00',
   by_type: { DINE_IN: '0.00', TAKEAWAY: '0.00', DELIVERY: '0.00', MARKET_DELIVERY: '0.00', CAR_SERVICE: '0.00' }, ...change,
 });
 const SAT = line('2026-12-19', { days: 1, orders: 215, items: '212600.00', discounts: '3100.00', delivery_charges: '5000.00', sale: '214500.00', average: '997.67', cash: '177500.00', card: '28000.00',
@@ -80,6 +80,18 @@ describe('Sale report', () => {
     expect(screen.getByTestId('own-range-note')).toHaveTextContent('us din ke aakhir ka');
     expect(screen.getByTestId('extra-note')).toHaveTextContent('Pehle ke din = Pehle ke dinon ke orders ka paisa');
     expect(screen.getByTestId('not-paid-note')).toHaveTextContent('Rs 300');
+  });
+
+  it('Mahir 11.3: the tax difference of a rider paid digitally later has its own named column', async () => {
+    stubApi(routes(saleReport({
+      lines: [line('2026-12-19', { days: 1, orders: 1, items: '1000.00', tax: '150.00', sale: '1150.00', with_rider: '1150.00' }), line('2026-12-20', { days: 1, card: '1080.00', earlier_orders: '-1080.00' })],
+      total: line('TOTAL', { days: 2, orders: 1, items: '1000.00', tax: '150.00', sale: '1150.00', card: '1080.00', tax_difference: '70.00' }),
+    })));
+    renderWithAuth(<SaleReportPage />, { role: 'MANAGER' });
+    await screen.findByRole('table', { name: 'Din ke hisaab se sale' });
+    expect(heads('Din ke hisaab se sale').slice(-2)).toEqual(['Pehle ke din', 'Tax ka farq']);
+    expect(cells('Din ke hisaab se sale', 'Total').at(-1)).toBe('70');
+    expect(screen.getByTestId('extra-note')).toHaveTextContent('Tax ka farq (rider, digital payment)');
   });
 
   it('by month: six months to this one; daily average; a month without days is "—"; a month opens its days', async () => {
