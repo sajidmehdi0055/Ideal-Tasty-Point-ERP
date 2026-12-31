@@ -103,6 +103,31 @@ describe('the customer of a dine-in order (R-1, R-2)', () => {
     expect((await orderRow(id)).customer_id).toBeNull();
   });
 
+  it('a TEMP table named pos_customer does not stand in front of the record', async () => {
+    const id = await dineIn();
+    const off = await customer('Off 2', { allergy: 'Asli' });
+    await h.ok('Manager', 'PATCH', `/api/pos/customers/${off.id}`, { active: false });
+    const client = await h.runtime.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(`CREATE TEMP TABLE pos_customer ON COMMIT DROP AS SELECT * FROM ${h.schema}.pos_customer`);
+      await client.query(`UPDATE pg_temp.pos_customer SET active = true, name = 'Forged', allergy = 'FORGED'`);
+      await expect(client.query('UPDATE pos_order SET customer_id = $2 WHERE id = $1', [id, off.id])).rejects.toThrow(/CUSTOMER_INACTIVE/);
+      await client.query('ROLLBACK');
+      await client.query('BEGIN');
+      await client.query(`CREATE TEMP TABLE pos_customer ON COMMIT DROP AS SELECT * FROM ${h.schema}.pos_customer`);
+      await client.query(`UPDATE pg_temp.pos_customer SET name = 'Forged', allergy = 'FORGED'`);
+      await client.query('UPDATE pos_order SET customer_id = $2 WHERE id = $1', [id, nuts.id]);
+      await client.query('COMMIT');
+    } finally {
+      await client.query('ROLLBACK').catch(() => undefined);
+      client.release();
+    }
+    expect(await orderRow(id)).toMatchObject({ customer_id: nuts.id, customer_name: 'Nuts', customer_allergy: 'Mungphali (peanut)' });
+    const pinned = (await h.admin.query(`SELECT proconfig FROM pg_proc WHERE pronamespace = $1::regnamespace AND proname = 'pos_guard_order_customer'`, [h.schema])).rows[0] as Json;
+    expect(pinned.proconfig).toEqual([`search_path=${h.schema}, pg_temp`]);
+  });
+
   it('a paid order and a Done order keep their customer; any other order type always does', async () => {
     const paid = await dineIn();
     await setCustomer(paid, nuts.id);

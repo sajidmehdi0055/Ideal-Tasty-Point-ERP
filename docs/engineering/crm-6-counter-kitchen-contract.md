@@ -100,3 +100,12 @@ Old tests that must pass: integration pos-orders, pos-orders-db, pos-payments, p
 
 - **Q-1 (owner)** PKQ-369 (5) says a dine-in bill shows "name and number as a takeaway bill does". A takeaway bill prints the name only; the number is printed on delivery bills (`receipt-sql.ts`, `readOrderPrint`). (a) dine-in like takeaway today: name only (built now, no change); (b) name and number on dine-in bills only; (c) on dine-in and takeaway bills. (b) and (c) are one condition in that statement.
 - **Q-2 (Master)** The change of a dine-in order's customer is in the audit and the activity log, not in the order's "Item history" (`order-history.ts`); the waiter's change is not there either. Add an event only if wanted.
+
+## 9. Review record
+
+Reviewers are Claude agents that did not build the slice (same provider as the builders).
+
+- **2c6fd549** — QA: PASS WITH NOTES (backend typecheck, lint, build, unit 1966; 38 named integration files, 516 tests; frontend typecheck, lint, build, 1461 tests; 104 own probes on a running server; 10 of 10 mutations killed; screenshots against the six boards). BLOCKED: the two sync files skip without a second PostgreSQL. Security: **FAIL**, one MAJOR: `pos_guard_order_customer()` had no pinned `search_path`, so a TEMP table named `pos_customer` (arbitrary SQL as the runtime role, not reachable through the API) could forge the name, phone and allergy copied to an order.
+- **Fix:** the Up pins the function to `<schema>, pg_temp` (as `pos_guard_bill`); the Down re-creates it without the setting; test "a TEMP table named pos_customer does not stand in front of the record" in `crm-6-db-postgres.test.ts`.
+- Open MINOR (QA), not fixed: at 1366x768 a dine-in cart with allergy, last time and preference together leaves room for one cart line and hides the FIRST / LAST / ORDERS row (the area scrolls). Notes: the last-time date shows the year; after Save in "Add items" the hint still reads "Order bhejte waqt yeh likhi thi"; the kitchen band is `role="alert"` on every card; allergy text is kept in `pos_order_audit` before / after (hidden on read).
+- Full suites not run: the Master runs them at the merge (lean rule 5). Node 22 here, engines ask 24.

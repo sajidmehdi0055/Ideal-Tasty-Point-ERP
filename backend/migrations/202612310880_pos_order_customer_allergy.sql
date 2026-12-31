@@ -90,6 +90,11 @@ BEGIN
   END IF;
   RETURN NEW;
 END $$;
+-- It reads pos_customer by name: pinned, so that a TEMP table of that name never stands in front of it
+-- (as pos_guard_bill, 202612310820). The Down re-creates the function without the setting.
+DO $$ BEGIN
+  EXECUTE format('ALTER FUNCTION pos_guard_order_customer() SET search_path = %I, pg_temp', current_schema());
+END $$;
 DROP TRIGGER pos_order_customer_guard ON pos_order;
 CREATE TRIGGER pos_order_customer_guard BEFORE INSERT OR UPDATE OF customer_id, last_batch_no, customer_allergy ON pos_order
 FOR EACH ROW EXECUTE FUNCTION pos_guard_order_customer();
