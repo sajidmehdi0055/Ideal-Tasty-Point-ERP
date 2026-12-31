@@ -14,7 +14,7 @@ import { withTransaction } from './transaction.js';
 
 /**
  * Mahir slice 6.5 (docs/engineering/mahir-6.5-food-cost-contract.md 2, 6). Prices and departments only through POS's read contracts
- * pos_menu_price_read, pos_department_read and pos_menu_recipe_target; targets are insert-only rows of food_cost_target.
+ * pos_menu_price_read, pos_department_read, pos_menu_recipe_target and pos_price_before_tax (Mahir 11.3, PKQ-213); targets are insert-only rows of food_cost_target.
  */
 type Db = Pick<PoolClient, 'query'>;
 
@@ -75,7 +75,7 @@ export class PgFoodCostRepository {
       }
       const rows = (await db.query<FoodCostSource>(
         `SELECT p.menu_item_size_id, t.item_code, t.item_name, t.size_name, ${ONLY_SIZE} AS only_size, t.category_name, t.department_id, t.department_name,
-                p.price::text AS price, ct.target_pct::text AS target_pct, v.id AS version_id
+                p.price::text AS price, pos_price_before_tax(p.branch_id, p.price)::numeric(14,2)::text AS price_before_tax, ct.target_pct::text AS target_pct, v.id AS version_id
          FROM pos_menu_price_read p
          JOIN pos_menu_recipe_target t ON t.target_id = p.menu_item_size_id AND t.target_kind = 'SIZE' AND t.branch_id = p.branch_id
          JOIN pos_department_read d ON d.id = t.department_id AND d.branch_id = p.branch_id ${CURRENT_TARGET}

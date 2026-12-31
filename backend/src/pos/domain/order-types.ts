@@ -5,7 +5,7 @@
  * microseconds); money is a decimal string; live_version a decimal string.
  */
 import { AppError } from '../../errors.js';
-import type { BillSettings, CreditRequest, CreditRequestRef, PaymentMethod, ShiftSummary } from './pay-types.js';
+import type { ReadBillSettings, CreditRequest, CreditRequestRef, PaymentMethod, ShiftSummary } from './pay-types.js';
 import type { DeliveryArea, DeliveryChargeChange, DeliveryCorrection, RiderHandoverBrief, RiderHandoverRef, RiderRow, RidersCarried } from './rider-types.js';
 import type {
   ActionMode, ApprovalKind, ApprovalRequest, ApprovalRequestRef, Cancellation, Discount, OrderFigures, RefundBrief, Spare, UnpaidBillPrinted,
@@ -114,7 +114,38 @@ export interface PosOrderListRow extends PosOrderRow {
   delivery_area_id: string | null; area_name: string | null; area_name_ur: string | null;
   subtotal: Money; cancelled_total: Money; discount_total: Money; tax_amount: Money; delivery_charge: Money;
   paid: Money; due: Money;
+  /** Mahir 11.3: `due` when it is paid digitally (two rates; else null); the bill's number as printed. */
+  digital_total: Money | null; bill_label: string | null;
 }
+
+/**
+ * UI Counter 5 (docs/engineering/ui-counter-5-delivery-table-contract.md 3): where a delivery order stands, all from
+ * existing records. Kitchen: SERVED = left the kitchen (Done), READY, ITEM_UPDATE = items added later still to make,
+ * PARTIAL = some departments ready, PROCESSING = none ready yet.
+ */
+export const KITCHEN_STEPS = ['PROCESSING', 'PARTIAL', 'ITEM_UPDATE', 'READY', 'SERVED'] as const;
+export type KitchenStep = (typeof KITCHEN_STEPS)[number];
+/** The delivery chips; they overlap (an order handed over and delivered is under both). ENTERED = the rider's receipt. */
+export const DELIVERY_STEPS = ['AWAITING_RIDER', 'RIDER_ASSIGNED', 'NOT_HANDED_OVER', 'HANDED_OVER', 'NOT_DELIVERED', 'DELIVERED', 'NOT_ENTERED',
+  'ENTERED', 'PAID'] as const;
+export type DeliveryStep = (typeof DELIVERY_STEPS)[number];
+/** Which time `from` / `to` are of: the order (default), rider out, delivered, paid. */
+export const DATE_KINDS = ['ORDER', 'RIDER_OUT', 'DELIVERED', 'PAID'] as const;
+
+/** A row of the Delivery orders table (`view=delivery`). The rider fields and times are null without pos.rider.view, phone and address without customer.view. */
+export interface DeliveryListRow extends PosOrderListRow {
+  customer_phone: string | null; delivery_address: string | null;
+  kitchen_step: KitchenStep;
+  planned_rider_name: string | null; rider_phone: string | null;
+  handover_id: string | null; slip_id: string | null; handover_status: string | null;
+  handed_at: string | null; due_at: string | null; delivered_at: string | null; back_at: string | null;
+  /** The target: the hand-over's return minutes, before it the area's. */
+  target_minutes: number | null;
+  /** The rider's (or the planned rider's) average minutes per order (out to back) and his orders back, on the order's business day. */
+  rider_avg_minutes: number | null; rider_orders: number | null;
+}
+/** How many of the filtered orders stand at each step (DELIVERED / NOT_DELIVERED null without pos.rider.view; kitchen_step / delivery_step themselves left out of the filter). */
+export type DeliveryCounts = Record<KitchenStep | DeliveryStep, number | null>;
 
 /** Mahir 2.3: the footer of a filtered list (every matching order, not one page). */
 export interface OrderListSummary {
@@ -139,7 +170,7 @@ export interface PosOrder extends PosOrderRow {
   lines: (OrderLine & { cancelled_quantity: number; left_quantity: number })[];
   tickets: OrderTicket[];
   /** POS-3 (pos-3-contract.md 6.2): the bill summary, and the PENDING credit request (else the newest). */
-  bill: { id: string; bill_number: number; total: Money; paid_at: string } | null;
+  bill: { id: string; bill_number: number; bill_label: string; total: Money; paid_at: string } | null;
   /** The full request, or only `{ id, request_number, status }` for a caller without `customer.view` (MINOR-3). */
   credit_request: CreditRequest | CreditRequestRef | null;
   /** POS-4 (6.2): the delivery area, the area's charge the order took, the charge now, its changes (PKQ-41), the hand-over. */
@@ -238,7 +269,7 @@ export interface PosStart {
   /** POS-3 (6.3): the caller's OPEN shift (no figures), active methods, bill settings, unpaid orders of the open day. */
   my_shift: ShiftSummary | null;
   payment_methods: PaymentMethod[];
-  bill_settings: BillSettings;
+  bill_settings: ReadBillSettings;
   unpaid_count: number;
   /** POS-4 (6.3): active delivery areas (sort order); riders only for a holder of pos.rider.view (key absent otherwise). */
   delivery_areas: DeliveryArea[];

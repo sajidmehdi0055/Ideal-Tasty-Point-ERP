@@ -177,3 +177,5 @@ Built as written; the migration is unchanged. Differences and choices:
 - **Old tests changed beyond section 7, same rule:** `mahir-6.5-food-cost-postgres` ("the recipe screen keeps the last purchase rate" now expects the report's rates), `production-db-postgres` (its cheese gets a default price). Type-only fixture keys: `ItemLevelsLive`, `KitchenLevels`, `ReceivingCost`.
 - `batch-recipes-postgres` needs no new price: the Up of 4.1 in that file starts the average from the purchase.
 - New: `average-rate-everywhere-postgres.test.ts` (criteria 1 to 7, 9, 10, 12).
+
+Main 48bb4ee8 (fourth joint merge) merged in on 2026-12-31; the migration stays `202612310860`. 0830, 0840 and 0850 of other chats are not on main yet: they land before this one, or one side renumbers (Master, at merge).

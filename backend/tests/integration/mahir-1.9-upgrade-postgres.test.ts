@@ -26,7 +26,7 @@ const CHECKS: [string, string][] = [
 const def = async (table: string, constraint: string) => (await h.admin.query<{ d: string }>(
   'SELECT pg_get_constraintdef(c.oid) AS d FROM pg_constraint c WHERE c.conrelid = $1::regclass AND c.conname = $2', [table, constraint])).rows[0]?.d ?? '';
 const columns = async () => (await h.admin.query(`SELECT column_name, is_generated FROM information_schema.columns WHERE table_schema = $1
-  AND table_name = 'pos_payment_method' ORDER BY ordinal_position`, [h.schema])).rows.map(r => `${r.column_name}${r.is_generated === 'ALWAYS' ? ' (generated)' : ''}`);
+  AND table_name = 'pos_payment_method' AND column_name <> 'tax_group' /* 11.3 */ ORDER BY ordinal_position`, [h.schema])).rows.map(r => `${r.column_name}${r.is_generated === 'ALWAYS' ? ' (generated)' : ''}`);
 const shapes = async () => ({ checks: Object.fromEntries(await Promise.all(CHECKS.map(async ([t, c]) => [c, await def(t, c)]))), columns: await columns() });
 const latest = async () => (await h.admin.query('SELECT name FROM pgmigrations ORDER BY run_on DESC, id DESC LIMIT 1')).rows[0].name as string;
 const money = async () => (await h.admin.query(`SELECT (SELECT count(*) FROM pos_payment) AS payments, (SELECT count(*) FROM pos_refund_part) AS refund_parts,
@@ -52,7 +52,7 @@ async function asFixture(sql: string, params: unknown[], keep = false): Promise<
   }
 }
 const insertMethod = (kind: string, accountNo: string | null, keep = false) => asFixture(
-  `INSERT INTO pos_payment_method (id, branch_id, name, kind, account_no, created_by) VALUES (gen_random_uuid(), $1, $2, $3, $4, $5)`,
+  `INSERT INTO pos_payment_method (id, branch_id, name, kind, account_no, created_by, tax_group) VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, 'DIGITAL')`,
   ['branch-main', uniq('Fixture'), kind, accountNo, h.users.Owner!.id], keep);
 
 beforeAll(async () => {
@@ -125,8 +125,8 @@ describe(`migration ${MIGRATION}`, () => {
       expect([bad, await insertMethod('BANK', bad)]).toEqual([bad, 'pos_payment_method_account']);
     }
     expect(await insertMethod('BANK', 'A'.repeat(34))).toBeNull();
-    expect(await asFixture(`INSERT INTO pos_payment_method (id, branch_id, name, kind, reference_required, created_by)
-      VALUES (gen_random_uuid(), 'branch-main', 'Ref Cash', 'CASH', true, $1)`, [h.users.Owner!.id])).toBe('pos_payment_method_reference');
+    expect(await asFixture(`INSERT INTO pos_payment_method (id, branch_id, name, kind, reference_required, created_by, tax_group)
+      VALUES (gen_random_uuid(), 'branch-main', 'Ref Cash', 'CASH', true, $1, 'CASH')`, [h.users.Owner!.id])).toBe('pos_payment_method_reference');
     expect(await asFixture(`UPDATE pos_payment_method SET account_last4 = '1' WHERE kind = 'CASH'`, [])).toMatch(/account_last4/);
 
     // A BANK payment part: never tendered / change / customer; a reference is fine. Refund parts: payout BANK or CASH, never CARD.

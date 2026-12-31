@@ -12,6 +12,7 @@ import { resetUploadQueueForTests } from '../../../../shared/files/file-pipeline
 import { clearFileUrls } from '../../../../shared/files/file-url';
 import * as api from '../api';
 import { GoodsReceivingPage } from '../GoodsReceivingPage';
+import { newPart, type PartDraft } from '../../../purchasing/payment-parts/parts-form';
 import { computeBill, EMPTY_BILL_FORM, formatGrNumber, formatRs, roundToPaisa } from '../helpers';
 import type { GoodsReceipt, PurchaseBillView } from '../types';
 import { AL_REHMAN, BRANDS, ITEMS, PACKS, PURCHASE_ORDERS, RECEIPT_DIRECT_DETAIL, RECEIPTS, SUPPLIERS, UOMS } from './fixtures';
@@ -37,7 +38,10 @@ const BILL: PurchaseBillView = {
   other_charges: '500.00',
   bill_total: '39302.00',
   amount_paid: '30000.00',
-  payment_method: 'CASH',
+  payments: [
+    { id: 'bp-1', part_no: 1, amount: '27000.00', method: 'CASH', cash_from: 'COUNTER', account_name: null, reference: null, state: 'COUNTED', counted_on: '2026-12-19', cheque: null },
+    { id: 'bp-2', part_no: 2, amount: '3000.00', method: 'CHEQUE', cash_from: null, account_name: 'Bank Alif', reference: 'CHQ 1', state: 'CHEQUE_TO_CLEAR', counted_on: null, cheque: null },
+  ],
   payment_status: 'PARTLY',
   balance: '9302.00',
   files: [],
@@ -97,6 +101,7 @@ beforeEach(() => {
   vi.mocked(api.getItemWithLevels).mockRejectedValue(new Error('not needed'));
   vi.mocked(api.getSupplierBalance).mockResolvedValue('22760.00');
   vi.mocked(api.createReceipt).mockResolvedValue(SAVED_WITH_BILL);
+  vi.mocked(api.getPaymentAccounts).mockResolvedValue(ACCOUNTS);
 });
 
 afterEach(() => {
@@ -105,19 +110,24 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+const ACCOUNTS = [
+  { id: 'bank-1', name: 'Bank Alif', kind: 'BANK' as const, account_last4: null },
+  { id: 'wallet-1', name: 'Wallet Bay', kind: 'ONLINE' as const, account_last4: null },
+];
+const cash = (id: number, amount: string, cashFrom: PartDraft['cashFrom'] = 'OFFICE'): PartDraft => ({ ...newPart(id, amount), cashFrom });
+
 describe('Bill sums (helpers, contract D-2 / D-5)', () => {
   it('adds up items, discount (Rs or %), tax and charges to paisa', () => {
     const items = 53_260_000_000n; // Rs 53,260
-    const { sums, input } = computeBill(items, { ...EMPTY_BILL_FORM, discount: '1000', charges: '500', payment: 'PARTLY', paid: '30000', method: 'CASH' });
+    const { sums, input } = computeBill(items, { ...EMPTY_BILL_FORM, discount: '1000', charges: '500', parts: [cash(1, '30000')] });
     expect(sums.total).toBe(52_760_000_000n);
     expect(sums.balance).toBe(22_760_000_000n);
-    expect(input).toEqual({ discount_type: 'AMOUNT', discount_value: '1000', tax_amount: '0', other_charges: '500', amount_paid: '30000', payment_method: 'CASH' });
+    expect(input).toEqual({ discount_type: 'AMOUNT', discount_value: '1000', tax_amount: '0', other_charges: '500', amount_paid: '30000', payments: [{ amount: '30000.00', method: 'CASH', cash_from: 'OFFICE' }] });
 
     const percent = computeBill(18_040_000_000n, { ...EMPTY_BILL_FORM, discountType: 'PERCENT', discount: '2', charges: '300' });
     expect(percent.sums.discount).toBe(360_800_000n); // 2% of 18,040 = 360.80
     expect(percent.sums.total).toBe(17_979_200_000n);
-    expect(percent.input).toMatchObject({ discount_type: 'PERCENT', discount_value: '2', amount_paid: '0' });
-    expect(percent.input).not.toHaveProperty('payment_method');
+    expect(percent.input).toMatchObject({ discount_type: 'PERCENT', discount_value: '2', amount_paid: '0', payments: [] });
   });
 
   it('checks the rules of 5.1 before sending', () => {
@@ -125,10 +135,13 @@ describe('Bill sums (helpers, contract D-2 / D-5)', () => {
     expect(computeBill(items, { ...EMPTY_BILL_FORM, discount: '1000' }).errors.discount).toMatch(/less than the items amount/);
     expect(computeBill(items, { ...EMPTY_BILL_FORM, discountType: 'PERCENT', discount: '100.5' }).errors.discount).toMatch(/over 100/);
     expect(computeBill(items, { ...EMPTY_BILL_FORM, tax: '1.234' }).errors.tax).toMatch(/2 decimals/);
-    expect(computeBill(items, { ...EMPTY_BILL_FORM, payment: 'PARTLY', paid: '1000', method: 'CASH' }).errors.paid).toMatch(/less than the bill total/);
-    expect(computeBill(items, { ...EMPTY_BILL_FORM, payment: 'PARTLY', paid: '0', method: 'CASH' }).errors.paid).toMatch(/above zero/);
-    expect(computeBill(items, { ...EMPTY_BILL_FORM, payment: 'PAID' }).errors.method).toBe('Choose how it was paid.');
-    expect(computeBill(items, { ...EMPTY_BILL_FORM, payment: 'PAID', method: 'BANK' }).input).toMatchObject({ amount_paid: '1000', payment_method: 'BANK' });
+    // The whole bill may be given, more than it not; a part says where it came from.
+    expect(computeBill(items, { ...EMPTY_BILL_FORM, parts: [cash(1, '600'), cash(2, '400.01')] }).errors.paid).toMatch(/zyada nahi ho sakta/);
+    expect(computeBill(items, { ...EMPTY_BILL_FORM, parts: [cash(1, '600'), cash(2, '400')] }).input).toMatchObject({ amount_paid: '1000' });
+    expect(computeBill(items, { ...EMPTY_BILL_FORM, parts: [newPart(1, '500')] }).errors.parts?.parts[1]).toEqual({ cashFrom: 'Galla ya Office cash chunein.' });
+    const wallet: PartDraft = { ...newPart(2, '100'), method: 'BANK', accountId: 'wallet-1', reference: 'TRX 1' };
+    expect(computeBill(items, { ...EMPTY_BILL_FORM, parts: [newPart(1), wallet] }, ACCOUNTS).input?.payments).toEqual([{ amount: '100.00', method: 'BANK', account_id: 'wallet-1', reference: 'TRX 1' }]);
+    expect(computeBill(items, { ...EMPTY_BILL_FORM, parts: [{ ...wallet, method: 'CHEQUE' }] }, ACCOUNTS).errors.parts?.parts[2]).toEqual({ accountId: 'Khata chunein.' });
   });
 
   it('rounds half away from zero and formats Rs and GR numbers', () => {
@@ -155,19 +168,27 @@ describe('Receive goods with the purchase bill (F-1)', () => {
     expect(within(panel).getByText('= Rs 1,080')).toBeInTheDocument();
     expect(within(panel).getByTestId('bill-total')).toHaveTextContent('Rs 10,520');
 
-    const payment = within(dialog).getByRole('region', { name: 'Payment' });
-    expect(await within(payment).findByTestId('supplier-balance')).toHaveTextContent('Rs 22,760');
+    const money = within(within(dialog).getByRole('region', { name: 'Abhi kitna paisa diya' }));
+    expect(await within(dialog).findByTestId('supplier-balance')).toHaveTextContent('Rs 22,760');
     expect(api.getSupplierBalance).toHaveBeenCalledWith(AL_REHMAN.id);
-    await userEvent.click(within(payment).getByLabelText('Poora diya'));
-    expect(within(payment).getByLabelText('Kitna diya (Rs)')).toHaveValue('10,520');
-    expect(within(payment).getByTestId('bill-balance')).toHaveTextContent('Rs 0');
+    expect(within(dialog).getByTestId('bill-balance')).toHaveTextContent('Rs 10,520');
 
-    // Paid needs a method.
+    // Two parts: Galla (with the cashier's hint) and a wallet transfer, which needs its number.
+    await userEvent.type(money.getByLabelText('Raqam (Rs)'), '2,000');
+    await userEvent.selectOptions(money.getByLabelText('Kahan se'), 'COUNTER');
+    expect(money.getByText('Galle se diya hai to cashier apni shift mein Cash out bhi likhe.')).toBeInTheDocument();
+    await userEvent.click(money.getByRole('button', { name: 'Aur hissa' }));
+    const second = within(money.getByRole('group', { name: 'Hissa 2' }));
+    await userEvent.selectOptions(second.getByLabelText('Tareeqa'), 'BANK');
+    await userEvent.type(second.getByLabelText('Raqam (Rs)'), '3000');
+    await userEvent.selectOptions(second.getByLabelText('Kis khate se'), 'wallet-1');
+    expect(within(dialog).getByTestId('bill-paid')).toHaveTextContent('Rs 5,000');
+    expect(within(dialog).getByText('Abhi diya (2 hisse)')).toBeInTheDocument();
+    expect(within(dialog).getByTestId('bill-balance')).toHaveTextContent('Rs 5,520');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save receipt' }));
-    expect(await within(payment).findByText('Choose how it was paid.')).toBeInTheDocument();
+    expect(await second.findByText('Transaction number likhein.')).toBeInTheDocument();
     expect(api.createReceipt).not.toHaveBeenCalled();
-
-    await userEvent.selectOptions(within(payment).getByRole('combobox', { name: 'Kaise' }), 'CASH');
+    await userEvent.type(second.getByLabelText('Transaction number'), 'TRX 88107');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save receipt' }));
     await waitFor(() => expect(api.createReceipt).toHaveBeenCalledTimes(1));
     expect(vi.mocked(api.createReceipt).mock.calls[0]![0].bill).toEqual({
@@ -175,28 +196,46 @@ describe('Receive goods with the purchase bill (F-1)', () => {
       discount_value: '10',
       tax_amount: '500',
       other_charges: '300',
-      amount_paid: '10520',
-      payment_method: 'CASH',
+      amount_paid: '5000',
+      payments: [{ amount: '2000.00', method: 'CASH', cash_from: 'COUNTER' }, { amount: '3000.00', method: 'BANK', account_id: 'wallet-1', reference: 'TRX 88107' }],
     });
   });
 
-  it('Kuch diya needs an amount above zero and below the total', async () => {
+  it('left empty the whole bill goes on credit; more than the bill is refused; a part can be taken away', async () => {
     renderPage(WITH_BILL);
     const { dialog } = await openFilled();
-    const payment = within(dialog).getByRole('region', { name: 'Payment' });
-    await userEvent.click(within(payment).getByLabelText('Kuch diya'));
-    await userEvent.type(within(payment).getByLabelText('Kitna diya (Rs)'), '10800');
-    await userEvent.selectOptions(within(payment).getByRole('combobox', { name: 'Kaise' }), 'BANK');
+    const money = within(within(dialog).getByRole('region', { name: 'Abhi kitna paisa diya' }));
+    await userEvent.type(money.getByLabelText('Raqam (Rs)'), '10801');
+    await userEvent.selectOptions(money.getByLabelText('Kahan se'), 'OFFICE');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save receipt' }));
-    expect(await within(payment).findByText(/less than the bill total/)).toBeInTheDocument();
+    expect(await money.findByText('Jitna diya woh bill ke total se zyada nahi ho sakta.')).toBeInTheDocument();
     expect(api.createReceipt).not.toHaveBeenCalled();
-
-    await userEvent.clear(within(payment).getByLabelText('Kitna diya (Rs)'));
-    await userEvent.type(within(payment).getByLabelText('Kitna diya (Rs)'), '4000');
-    expect(within(payment).getByTestId('bill-balance')).toHaveTextContent('Rs 6,800');
+    await userEvent.click(money.getByRole('button', { name: 'Hissa 1 hatayein' }));
+    expect(money.getByLabelText('Raqam (Rs)')).toHaveValue('');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save receipt' }));
     await waitFor(() => expect(api.createReceipt).toHaveBeenCalledTimes(1));
-    expect(vi.mocked(api.createReceipt).mock.calls[0]![0].bill).toMatchObject({ amount_paid: '4000', payment_method: 'BANK' });
+    expect(vi.mocked(api.createReceipt).mock.calls[0]![0].bill).toMatchObject({ amount_paid: '0', payments: [] });
+  });
+
+  it('a server refusal stands at its part, counted without the empty ones; the accounts can be read again', async () => {
+    vi.mocked(api.getPaymentAccounts).mockRejectedValueOnce(new ApiError(500, 'INTERNAL_ERROR', 'x'));
+    vi.mocked(api.createReceipt).mockRejectedValue(new ApiError(400, 'INVALID_BILL', 'x', undefined, { error: 'INVALID_BILL', reason: 'ACCOUNT_INVALID', part_no: 1 }));
+    renderPage(WITH_BILL);
+    const { dialog } = await openFilled();
+    const money = within(within(dialog).getByRole('region', { name: 'Abhi kitna paisa diya' }));
+    await userEvent.click(await money.findByRole('button', { name: 'Dobara layein' }));
+    await userEvent.click(money.getByRole('button', { name: 'Aur hissa' }));
+    const second = within(money.getByRole('group', { name: 'Hissa 2' }));
+    await userEvent.type(second.getByLabelText('Raqam (Rs)'), '100');
+    await userEvent.selectOptions(second.getByLabelText('Tareeqa'), 'CHEQUE');
+    // A wallet writes no cheque.
+    await waitFor(() => expect(within(second.getByLabelText('Kis khate se')).getAllByRole('option')).toHaveLength(2));
+    await userEvent.selectOptions(second.getByLabelText('Kis khate se'), 'bank-1');
+    await userEvent.type(second.getByLabelText('Cheque number'), 'CHQ 9');
+    expect(within(dialog).getByText(/tab tak us ki raqam bhi supplier ke udhaar mein rehti hai/)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save receipt' }));
+    expect(await second.findByText(/Yeh khata ab chalu nahi/)).toBeInTheDocument();
+    expect(second.getByLabelText('Kis khate se')).toHaveAttribute('aria-invalid', 'true');
   });
 
   it('shows a server INVALID_BILL reason on its field', async () => {
@@ -206,13 +245,13 @@ describe('Receive goods with the purchase bill (F-1)', () => {
     renderPage(WITH_BILL);
     const { dialog } = await openFilled();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save receipt' }));
-    expect(await within(dialog).findByText(/The amount paid cannot be more than the bill total. \(400 · INVALID_BILL\)/)).toBeInTheDocument();
+    expect(await within(dialog).findByText(/zyada nahi ho sakta\. \(400 · INVALID_BILL\)/)).toBeInTheDocument();
   });
 
   it('hides the supplier balance without either balance code (Mahir 4.4); below zero it reads "Supplier se lena hai"', async () => {
     const view = renderPage([...STORE_KEEPER, 'purchase.view']);
     const { dialog } = await openFilled();
-    expect(within(dialog).getByRole('region', { name: 'Payment' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('region', { name: 'Abhi kitna paisa diya' })).toBeInTheDocument();
     expect(within(dialog).queryByTestId('supplier-balance')).not.toBeInTheDocument();
     expect(api.getSupplierBalance).not.toHaveBeenCalled();
     view.unmount();
@@ -229,7 +268,7 @@ describe('Receive goods with the purchase bill (F-1)', () => {
     const { dialog, line } = await openFilled();
     expect(within(line).getByTestId('line-amount')).toHaveTextContent('Rs 10,800');
     expect(within(dialog).queryByRole('region', { name: 'Bill ka hisaab' })).not.toBeInTheDocument();
-    expect(within(dialog).queryByRole('region', { name: 'Payment' })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole('region', { name: 'Abhi kitna paisa diya' })).not.toBeInTheDocument();
     expect(within(dialog).queryByRole('region', { name: 'Bill ki photo' })).not.toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save receipt' }));
     await waitFor(() => expect(api.createReceipt).toHaveBeenCalledTimes(1));
@@ -298,7 +337,9 @@ describe('Receipt detail with the bill (F-2)', () => {
     expect(bill).toHaveTextContent('Bill totalRs 39,302');
     expect(bill).toHaveTextContent('Us waqt kuch diya');
     expect(bill).not.toHaveTextContent('Baqaya');
-    expect(bill).toHaveTextContent('KaiseCash');
+    const parts = within(bill).getByRole('table', { name: 'Maal lete waqt diya' });
+    expect(parts).toHaveTextContent('1CashGalla27,000Lag gaya, 19 Dec');
+    expect(parts).toHaveTextContent('2ChequeBank AlifCHQ 13,000Clear hona baqi');
     for (const name of ['Amount', 'Discount share', 'Tax share', 'Charges share', 'Asal qeemat / unit']) {
       expect(within(lines).getByRole('columnheader', { name })).toBeInTheDocument();
     }

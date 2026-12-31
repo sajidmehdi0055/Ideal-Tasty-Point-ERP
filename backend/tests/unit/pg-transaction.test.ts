@@ -22,6 +22,8 @@ function fakePool(fail: { work?: boolean; rollback?: boolean }) {
       return { rows: [{ menu_version: '1', menu: '{}' }] };
     }),
     release: vi.fn(),
+    on: () => client,
+    off: () => client,
   };
   const pool = { connect: vi.fn(async () => client) } as unknown as Pool;
   return { pool, client, statements };

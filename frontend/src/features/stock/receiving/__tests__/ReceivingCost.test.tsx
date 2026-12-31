@@ -80,6 +80,7 @@ describe('Goods receiving — rate badge and average cost (Mahir 4.1)', () => {
     vi.mocked(api.getItemWithLevels).mockResolvedValue(gheeWithLevels('312.5'));
     vi.mocked(api.createReceipt).mockResolvedValue({ ...RECEIPT_DIRECT_DETAIL, id: 'rcpt-new' });
     vi.mocked(api.getSupplierBalance).mockResolvedValue('0.00');
+    vi.mocked(api.getPaymentAccounts).mockResolvedValue([]);
   });
 
   afterEach(() => {

@@ -7,8 +7,9 @@ import {
 import { connectionBudget, lanes, type Run } from '../../platform/db/pg-lanes.js';
 import { inTransaction } from '../../platform/db/pg-transaction.js';
 import {
-  ClosedDayCache, readDrawers, readOrdersOpen, readPosApprovals, readPosToday, readRiders, readSales, readTrendPoints,
+  readDrawers, readOrdersOpen, readPosApprovals, readPosToday, readRiders, readSales, readTrendPoints, type DayTotals,
 } from '../../pos/application/dashboard-read-contract.js';
+import { ClosedDayCache } from '../../pos/domain/closed-day-cache.js';
 
 /**
  * DASH-1 (docs/engineering/dash-1-contract.md 4 to 6): the composer. No SQL here: it decides which parts the caller
@@ -27,7 +28,7 @@ const noQuery = z.object({}).strict();
 const trendQuery = z.object({ period: z.enum(['week', 'month']) }).strict();
 
 export class DashboardService {
-  private readonly closedDays = new ClosedDayCache();
+  private readonly closedDays = new ClosedDayCache<DayTotals>();
   private readonly budget = connectionBudget(DASHBOARD_CONNECTIONS);
   constructor(private readonly pool: Pool | undefined) {}
 

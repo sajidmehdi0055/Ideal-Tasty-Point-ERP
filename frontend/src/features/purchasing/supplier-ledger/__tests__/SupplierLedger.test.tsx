@@ -10,7 +10,7 @@ import { stubMatchMedia } from '../../../../test/media';
 import * as api from '../api';
 import { SupplierBalancesPage, SupplierPaymentsPage, SupplierStatementPage } from '..';
 import { OPENING_AFTER_FIRST } from '../messages';
-import { BALANCES, CHEQUE, COUNTED, KARACHI, REVERSAL_WAITING, NO_OPENING, OPENING, OPTIONS, payment, RECEIVING_CHEQUE, REJECTED, STATEMENT, SUMMARY, WAITING } from './fixtures';
+import { BALANCES, CHEQUE, COUNTED, IN_PARTS, KARACHI, OLD, part, REVERSAL_WAITING, NO_OPENING, OPENING, OPTIONS, payment, RECEIVING_CHEQUE, REJECTED, STATEMENT, SUMMARY, WAITING } from './fixtures';
 
 /* Mahir 4.4 (docs/engineering/mahir-4.4-supplier-ledger-contract.md 5–8; pictures Main, Statement, Payment, Payments, Opening). */
 vi.mock('../api');
@@ -113,11 +113,13 @@ describe('Statement', () => {
     expect(screen.getByTestId('brought-forward')).toHaveTextContent('Pichla baqaya');
     const lines = screen.getAllByTestId('statement-line');
     expect(lines[0]).toHaveTextContent('12 DecBillGR-000139Bill no. 446788,400138,400');
-    expect(lines[1]).toHaveTextContent('Maal lete waqt diya');
+    // The server's cash source in the words of the picture; a note that looks alike is left alone.
+    expect(lines[1]).toHaveTextContent('Maal lete waqt diyaGR-000139Cash, Galla20,000');
+    expect(lines[2]).toHaveTextContent('Cash, Office cash · Cash · Counter wala note');
     expect(lines[3]).toHaveTextContent('Supplier ne wapas diya');
     expect(screen.getByTestId('statement-total')).toHaveTextContent('Kul89,40070,00069,400');
     const waiting = screen.getByRole('table', { name: 'Abhi baqaya mein shamil nahi' });
-    expect(waiting).toHaveTextContent('SP-000018Cheque · no. 003412Cheque clear hona baqi80,000');
+    expect(waiting).toHaveTextContent('SP-000018Cheque, Bank Alif · 003412Cheque clear hona baqi80,000');
     expect(within(waiting).getByRole('link', { name: 'SP-000018' })).toHaveAttribute('href', '/supplier-payments?open=sp-18');
     expect(screen.getByText(/Yeh sab lag jayein to supplier se Rs 50,600 lena hoga/)).toBeInTheDocument();
     // A waiting reversal is still in the balance: its own heading, never under "not included" (review M1).
@@ -214,13 +216,19 @@ describe('Nayi supplier payment', () => {
     expect(await dialog.findByText('Rs 171,600')).toBeInTheDocument();
     expect(dialog.getByText('Kul baqaya, dena hai')).toBeInTheDocument();
     expect(dialog.getByText('Owner ko notification jayegi. Us ki OK ke baad baqaya kam hoga.')).toBeInTheDocument();
-    expect(dialog.getByText(/Counter ke cash se diya hai\?/)).toBeInTheDocument();
+    expect(dialog.getByText('Ek hi tareeqa ho to raqam dobara nahi likhni parti.')).toBeInTheDocument();
+    expect(dialog.queryByLabelText('Raqam (Rs)')).not.toBeInTheDocument();
     await userEvent.click(dialog.getByRole('button', { name: 'Owner ko bhejein' }));
     expect(dialog.getByText('Raqam likhein, maslan 40000 ya 99.50.')).toBeInTheDocument();
-    await userEvent.type(dialog.getByLabelText('Raqam (Rs)'), '40,000');
+    await userEvent.type(dialog.getByLabelText('Kul raqam (Rs)'), '40,000');
+    await userEvent.click(dialog.getByRole('button', { name: 'Owner ko bhejein' }));
+    expect(dialog.getByText('Galla ya Office cash chunein.')).toBeInTheDocument();
+    expect(api.createPayment).not.toHaveBeenCalled();
+    await userEvent.selectOptions(dialog.getByLabelText('Kahan se'), 'COUNTER');
+    expect(dialog.getByText(/cashier apni shift mein Cash out bhi likhe/)).toBeInTheDocument();
     await userEvent.click(dialog.getByRole('button', { name: 'Owner ko bhejein' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(api.createPayment).toHaveBeenCalledWith({ direction: 'TO_SUPPLIER', supplier_id: KARACHI.id, amount: '40000.00', method: 'CASH' }, expect.any(String));
+    expect(api.createPayment).toHaveBeenCalledWith({ direction: 'TO_SUPPLIER', supplier_id: KARACHI.id, amount: '40000.00', parts: [{ amount: '40000.00', method: 'CASH', cash_from: 'COUNTER' }] }, expect.any(String));
     expect(screen.getByText('SP-000019 save ho gayi')).toBeInTheDocument();
   });
 
@@ -233,20 +241,20 @@ describe('Nayi supplier payment', () => {
   it('a cheque needs its bank and number; more than the balance is only a note (D-7, D-8)', async () => {
     vi.mocked(api.createPayment).mockResolvedValue(CHEQUE);
     const dialog = await openForm('ACCOUNTANT');
-    await userEvent.type(dialog.getByLabelText('Raqam (Rs)'), '200000');
+    await userEvent.type(dialog.getByLabelText('Kul raqam (Rs)'), '200000');
     expect(await dialog.findByText(/Yeh raqam baqaya se zyada hai/)).toBeInTheDocument();
-    await userEvent.click(dialog.getByRole('button', { name: 'Cheque' }));
+    await userEvent.selectOptions(dialog.getByLabelText('Tareeqa'), 'CHEQUE');
     expect(dialog.getByText('Pehle Owner OK karega, phir cheque clear hoga, tab baqaya kam hoga.')).toBeInTheDocument();
-    expect(dialog.queryByText(/Counter ke cash/)).not.toBeInTheDocument();
+    expect(dialog.queryByText(/Cash out bhi likhe/)).not.toBeInTheDocument();
     await userEvent.click(dialog.getByRole('button', { name: 'Owner ko bhejein' }));
-    expect(dialog.getByText('Bank chunein.')).toBeInTheDocument();
+    expect(dialog.getByText('Khata chunein.', { selector: '[role=alert]' })).toBeInTheDocument();
     expect(dialog.getByText('Cheque number likhein.')).toBeInTheDocument();
-    await userEvent.selectOptions(dialog.getByLabelText('Bank'), 'bank-1');
+    await userEvent.selectOptions(dialog.getByLabelText('Kis khate se'), 'bank-1');
     await userEvent.type(dialog.getByLabelText('Cheque number'), '003412');
     await userEvent.click(dialog.getByRole('button', { name: 'Owner ko bhejein' }));
     await waitFor(() =>
       expect(api.createPayment).toHaveBeenCalledWith(
-        { direction: 'TO_SUPPLIER', supplier_id: KARACHI.id, amount: '200000.00', method: 'CHEQUE', bank_id: 'bank-1', reference: '003412' },
+        { direction: 'TO_SUPPLIER', supplier_id: KARACHI.id, amount: '200000.00', parts: [{ amount: '200000.00', method: 'CHEQUE', account_id: 'bank-1', reference: '003412' }] },
         expect.any(String),
       ),
     );
@@ -255,17 +263,20 @@ describe('Nayi supplier payment', () => {
   it('the Owner saves at once and is never asked for a password', async () => {
     vi.mocked(api.createPayment).mockResolvedValue(COUNTED);
     const dialog = await openForm('OWNER');
-    await userEvent.click(dialog.getByRole('button', { name: 'Supplier ne wapas diya' }));
+    await userEvent.selectOptions(dialog.getByLabelText('Kya hua'), 'FROM_SUPPLIER');
+    await userEvent.selectOptions(dialog.getByLabelText('Kahan rakha'), 'COUNTER');
+    expect(dialog.getByText(/cashier apni shift mein Cash in bhi likhe/)).toBeInTheDocument();
     expect(dialog.getByText('Baqaya foran zyada ho jayega. Kisi aur ki OK nahi chahiye.')).toBeInTheDocument();
     expect(dialog.queryByRole('button', { name: 'Owner yahin password se OK kare' })).not.toBeInTheDocument();
-    await userEvent.type(dialog.getByLabelText('Raqam (Rs)'), '500');
+    await userEvent.type(dialog.getByLabelText('Kul raqam (Rs)'), '500');
     await userEvent.click(dialog.getByRole('button', { name: 'Save karein' }));
     await waitFor(() => expect(api.createPayment).toHaveBeenCalledWith(expect.objectContaining({ direction: 'FROM_SUPPLIER', amount: '500.00' }), expect.any(String)));
   });
 
   it('password on the spot: each refusal stays in the popup with its text, then the right one saves with the same key', async () => {
     const dialog = await openForm('MANAGER');
-    await userEvent.type(dialog.getByLabelText('Raqam (Rs)'), '40000');
+    await userEvent.type(dialog.getByLabelText('Kul raqam (Rs)'), '40000');
+    await userEvent.selectOptions(dialog.getByLabelText('Kahan se'), 'OFFICE');
     await userEvent.click(dialog.getByRole('button', { name: 'Owner yahin password se OK kare' }));
     const popup = within(await screen.findByRole('dialog', { name: 'Owner ki OK' }));
     expect(popup.getByText(/Karachi Poultry · Rs 40,000 · Cash/)).toBeInTheDocument();
@@ -296,16 +307,115 @@ describe('Nayi supplier payment', () => {
 
   it('puts a server refusal at its field or over the form', async () => {
     const dialog = await openForm('CASHIER');
-    await userEvent.type(dialog.getByLabelText('Raqam (Rs)'), '100');
-    await userEvent.click(dialog.getByRole('button', { name: 'Bank' }));
-    await userEvent.selectOptions(dialog.getByLabelText('Bank'), 'bank-1');
+    await userEvent.type(dialog.getByLabelText('Kul raqam (Rs)'), '100');
+    await userEvent.selectOptions(dialog.getByLabelText('Tareeqa'), 'BANK');
+    await userEvent.selectOptions(dialog.getByLabelText('Kis khate se'), 'bank-1');
     await userEvent.type(dialog.getByLabelText('Transaction number'), 'TRX 1');
-    vi.mocked(api.createPayment).mockRejectedValueOnce(refuse(400, 'INVALID_SUPPLIER_PAYMENT', { reason: 'BANK_INVALID' }));
+    vi.mocked(api.createPayment).mockRejectedValueOnce(refuse(400, 'INVALID_SUPPLIER_PAYMENT', { reason: 'ACCOUNT_INVALID', part_no: 1 }));
     await userEvent.click(dialog.getByRole('button', { name: 'Owner ko bhejein' }));
-    expect(await dialog.findByText('Yeh bank ab active nahi. Doosra chunein.')).toBeInTheDocument();
+    expect(await dialog.findByText(/Yeh khata ab chalu nahi/)).toBeInTheDocument();
     vi.mocked(api.createPayment).mockRejectedValueOnce(refuse(409, 'SUPPLIER_INACTIVE'));
     await userEvent.click(dialog.getByRole('button', { name: 'Owner ko bhejein' }));
     expect(await dialog.findByText(/Yeh supplier band hai/)).toBeInTheDocument();
+  });
+
+  it('"Aur hissa": three parts with the live rest, sent in order; the total must be met', async () => {
+    vi.mocked(api.createPayment).mockResolvedValue(IN_PARTS);
+    const dialog = await openForm('MANAGER');
+    await userEvent.type(dialog.getByLabelText('Kul raqam (Rs)'), '10,000');
+    await userEvent.selectOptions(dialog.getByLabelText('Tareeqa'), 'BANK');
+    // A transfer may come from a wallet, a cheque and a card not.
+    expect(within(dialog.getByLabelText('Kis khate se')).getAllByRole('option').map(option => option.textContent)).toEqual(['Khata chunein', 'Bank Alif · 4471', 'Wallet Bay']);
+    await userEvent.selectOptions(dialog.getByLabelText('Kis khate se'), 'wallet-1');
+    await userEvent.type(dialog.getByLabelText('Transaction number'), 'TRX 55210');
+    await userEvent.click(dialog.getByRole('button', { name: 'Aur hissa' }));
+
+    const hissa = (no: number) => within(dialog.getByRole('group', { name: `Hissa ${no}` }));
+    expect(hissa(1).getByLabelText('Raqam (Rs)')).toHaveValue('10000');
+    await waitFor(() => expect(hissa(2).getByLabelText('Raqam (Rs)')).toHaveFocus());
+    await userEvent.clear(hissa(1).getByLabelText('Raqam (Rs)'));
+    await userEvent.type(hissa(1).getByLabelText('Raqam (Rs)'), '6000');
+    await userEvent.type(hissa(2).getByLabelText('Raqam (Rs)'), '1500');
+    await userEvent.selectOptions(hissa(2).getByLabelText('Kahan se'), 'COUNTER');
+    expect(dialog.getByTestId('parts-rest')).toHaveTextContent('Hisson ka total 7,500 · Baqi 2,500');
+    await userEvent.click(dialog.getByRole('button', { name: 'Owner ko bhejein' }));
+    expect(dialog.getByText(/Hisson ka total kul raqam ke barabar nahi/)).toBeInTheDocument();
+    expect(api.createPayment).not.toHaveBeenCalled();
+
+    await userEvent.click(dialog.getByRole('button', { name: 'Aur hissa' }));
+    expect(hissa(3).getByLabelText('Raqam (Rs)')).toHaveValue('2500');
+    await userEvent.selectOptions(hissa(3).getByLabelText('Tareeqa'), 'CHEQUE');
+    expect(within(hissa(3).getByLabelText('Kis khate se')).queryByRole('option', { name: 'Wallet Bay' })).not.toBeInTheDocument();
+    await userEvent.selectOptions(hissa(3).getByLabelText('Kis khate se'), 'bank-1');
+    await userEvent.type(hissa(3).getByLabelText('Cheque number'), 'CHQ 004512');
+    expect(dialog.getByTestId('parts-rest')).toHaveTextContent('Hisson ka total 10,000 · Baqi 0');
+    expect(dialog.getByText('Owner ek hi dafa OK karega. Cheque clear hone par lagega.')).toBeInTheDocument();
+    await userEvent.click(dialog.getByRole('button', { name: 'Owner ko bhejein' }));
+    await waitFor(() =>
+      expect(api.createPayment).toHaveBeenCalledWith(
+        {
+          direction: 'TO_SUPPLIER', supplier_id: KARACHI.id, amount: '10000.00',
+          parts: [
+            { amount: '6000.00', method: 'BANK', account_id: 'wallet-1', reference: 'TRX 55210' },
+            { amount: '1500.00', method: 'CASH', cash_from: 'COUNTER' },
+            { amount: '2500.00', method: 'CHEQUE', account_id: 'bank-1', reference: 'CHQ 004512' },
+          ],
+        },
+        expect.any(String),
+      ),
+    );
+  });
+
+  it('every refusal of the server stands at its own part; at most ten; back to one part is the short form', async () => {
+    const dialog = await openForm('OWNER');
+    await userEvent.type(dialog.getByLabelText('Kul raqam (Rs)'), '100');
+    await userEvent.selectOptions(dialog.getByLabelText('Kahan se'), 'OFFICE');
+    await userEvent.click(dialog.getByRole('button', { name: 'Aur hissa' }));
+    const hissa = (no: number) => within(dialog.getByRole('group', { name: `Hissa ${no}` }));
+    await userEvent.clear(hissa(1).getByLabelText('Raqam (Rs)'));
+    await userEvent.type(hissa(1).getByLabelText('Raqam (Rs)'), '40');
+    await userEvent.type(hissa(2).getByLabelText('Raqam (Rs)'), '60');
+    await userEvent.selectOptions(hissa(2).getByLabelText('Tareeqa'), 'CARD');
+    await userEvent.selectOptions(hissa(2).getByLabelText('Kis khate se'), 'bank-1');
+    const refusals: [string, RegExp][] = [
+      ['CASH_FROM_REQUIRED', /Galla ya Office cash chunein/], ['ACCOUNT_REQUIRED', /^Khata chunein\.$/], ['ACCOUNT_INVALID', /ab chalu nahi/], ['REFERENCE_REQUIRED', /Number likhein/],
+      ['CASH_FROM_NOT_ALLOWED', /Tareeqa dobara chunein/], ['ACCOUNT_NOT_ALLOWED', /Tareeqa dobara chunein/], ['REFERENCE_NOT_ALLOWED', /Tareeqa dobara chunein/],
+    ];
+    for (const [reason, text] of refusals) {
+      // Cash has no account or number field, a card no cash source: such a fault is asked of the part that has the field.
+      const no = reason === 'CASH_FROM_REQUIRED' ? 1 : 2;
+      vi.mocked(api.createPayment).mockRejectedValueOnce(refuse(400, 'INVALID_SUPPLIER_PAYMENT', { reason, part_no: no }));
+      await userEvent.click(dialog.getByRole('button', { name: 'Save karein' }));
+      expect(await hissa(no).findByRole('alert'), reason).toHaveTextContent(text);
+      expect(hissa(no === 1 ? 2 : 1).queryByRole('alert')).not.toBeInTheDocument();
+    }
+    vi.mocked(api.createPayment).mockRejectedValueOnce(refuse(400, 'INVALID_SUPPLIER_PAYMENT', { reason: 'PARTS_NOT_EQUAL' }));
+    await userEvent.click(dialog.getByRole('button', { name: 'Save karein' }));
+    expect(await dialog.findByText(/Hisson ka total kul raqam ke barabar nahi/)).toBeInTheDocument();
+    vi.mocked(api.createPayment).mockRejectedValueOnce(new ApiError(400, 'VALIDATION_ERROR', 'x', [{ path: ['parts', 1, 'reference'], message: 'No line breaks' }]));
+    await userEvent.click(dialog.getByRole('button', { name: 'Save karein' }));
+    expect(await hissa(2).findByText('No line breaks')).toBeInTheDocument();
+
+    for (let no = 3; no <= 10; no += 1) await userEvent.click(dialog.getByRole('button', { name: 'Aur hissa' }));
+    expect(dialog.getByRole('button', { name: 'Aur hissa' })).toBeDisabled();
+    for (let no = 10; no >= 2; no -= 1) await userEvent.click(dialog.getByRole('button', { name: `Hissa ${no} hatayein` }));
+    expect(dialog.queryByLabelText('Raqam (Rs)')).not.toBeInTheDocument();
+    vi.mocked(api.createPayment).mockResolvedValueOnce(COUNTED);
+    await userEvent.click(dialog.getByRole('button', { name: 'Save karein' }));
+    await waitFor(() => expect(api.createPayment).toHaveBeenLastCalledWith(expect.objectContaining({ amount: '100.00', parts: [{ amount: '100.00', method: 'CASH', cash_from: 'OFFICE' }] }), expect.any(String)));
+  }, 30_000);
+
+  it('a fault of a part found with the password goes back to the form', async () => {
+    const dialog = await openForm('MANAGER');
+    await userEvent.type(dialog.getByLabelText('Kul raqam (Rs)'), '100');
+    await userEvent.selectOptions(dialog.getByLabelText('Kahan se'), 'OFFICE');
+    await userEvent.click(dialog.getByRole('button', { name: 'Owner yahin password se OK kare' }));
+    const popup = within(await screen.findByRole('dialog', { name: 'Owner ki OK' }));
+    await userEvent.type(popup.getByLabelText('Owner user name'), 'owner');
+    vi.mocked(api.createPayment).mockRejectedValueOnce(refuse(400, 'INVALID_SUPPLIER_PAYMENT', { reason: 'CASH_FROM_REQUIRED', part_no: 1 }));
+    await userEvent.type(popup.getByLabelText('Owner password'), 'test-only{Enter}');
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Owner ki OK' })).not.toBeInTheDocument());
+    expect(dialog.getByText('Galla ya Office cash chunein.')).toBeInTheDocument();
   });
 });
 
@@ -369,7 +479,7 @@ describe('Supplier payments', () => {
     expect(confirm.getByText(/is ki ulti entry nahi hoti/)).toBeInTheDocument();
     expect(api.recordCheque).not.toHaveBeenCalled();
     await userEvent.click(confirm.getByRole('button', { name: 'Haan, clear ho gaya' }));
-    await waitFor(() => expect(api.recordCheque).toHaveBeenCalledWith(RECEIVING_CHEQUE, { outcome: 'CLEARED' }, expect.any(String)));
+    await waitFor(() => expect(api.recordCheque).toHaveBeenCalledWith(RECEIVING_CHEQUE, { outcome: 'CLEARED', part_id: 'part-bill-139' }, expect.any(String)));
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     await userEvent.click(screen.getByRole('button', { name: 'Bounce: SP-000018' }));
@@ -378,7 +488,7 @@ describe('Supplier payments', () => {
     expect(bounce.getByText('Wajah likhein.')).toBeInTheDocument();
     await userEvent.type(bounce.getByLabelText(/Wajah/), 'Paise nahi thay');
     await userEvent.click(bounce.getByRole('button', { name: 'Bounce likhein' }));
-    await waitFor(() => expect(api.recordCheque).toHaveBeenLastCalledWith(CHEQUE, { outcome: 'BOUNCED', reason: 'Paise nahi thay' }, expect.any(String)));
+    await waitFor(() => expect(api.recordCheque).toHaveBeenLastCalledWith(CHEQUE, { outcome: 'BOUNCED', reason: 'Paise nahi thay', part_id: 'part-sp-18' }, expect.any(String)));
   });
 
   it('Ulti entry: a reason, then to the Owner or his password on the spot', async () => {
@@ -449,6 +559,52 @@ describe('Supplier payments', () => {
     vi.mocked(api.getPayment).mockRejectedValue(refuse(404, 'SUPPLIER_PAYMENT_NOT_FOUND'));
     open('/supplier-payments?open=sp-x', 'CASHIER');
     expect(await screen.findByText(/Yeh payment nahi mili/)).toBeInTheDocument();
+  });
+
+  it('in parts: the list says how much counts, the payment shows each part, and each cheque has its own buttons (10.4a)', async () => {
+    const two = payment({
+      ...IN_PARTS, id: 'sp-62', number: 'SP-000062',
+      parts: [part({ id: 'c-1', method: 'CHEQUE', cash_from: null, reference: 'CHQ 1', state: 'CHEQUE_TO_CLEAR' }), part({ id: 'c-2', part_no: 2, method: 'CHEQUE', cash_from: null, reference: 'CHQ 2', state: 'CHEQUE_TO_CLEAR' })],
+    });
+    const bounced = payment({ ...IN_PARTS, id: 'sp-63', number: 'SP-000063', state: 'COUNTED', to_clear_amount: '0.00', allowed: COUNTED.allowed, parts: IN_PARTS.parts.map(entry => (entry.id === 'p-3' ? { ...entry, state: 'BOUNCED', cheque: { outcome: 'BOUNCED', reason: 'Paise nahi thay', by: 'Hina Malik', at: '2026-12-21T09:00:00Z' } } : entry)) });
+    vi.mocked(api.listPayments).mockResolvedValue({ rows: [IN_PARTS, two, bounced, OLD], nextCursor: null, summary: SUMMARY });
+    vi.mocked(api.getPayment).mockResolvedValue(IN_PARTS);
+    vi.mocked(api.recordCheque).mockResolvedValue(IN_PARTS);
+    vi.mocked(api.createReversal).mockResolvedValue(bounced);
+    open('/supplier-payments', 'ACCOUNTANT');
+    const row = await screen.findByTestId('payment-SP-000061');
+    expect(row).toHaveTextContent('3 hisse: Bank Alif, Galla, ChequeTRX 55210 · CHQ 00451210,000');
+    expect(row).toHaveTextContent('Cheque clear hona baqi7,500 lag gaye, 2,500 baqi');
+    expect(screen.getByTestId('payment-SP-000063')).toHaveTextContent('7,500 lag gaye, 2,500 bounce');
+    expect(screen.getByTestId('payment-SP-000031')).toHaveTextContent('Cash (jagah nahi likhi)');
+    await userEvent.click(screen.getByRole('button', { name: 'Clear ho gaya: SP-000062, cheque CHQ 2' }));
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Haan, clear ho gaya' }));
+    await waitFor(() => expect(api.recordCheque).toHaveBeenLastCalledWith(two, { outcome: 'CLEARED', part_id: 'c-2' }, expect.any(String)));
+
+    // A reversal takes back what counted, not the bounced cheque.
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await userEvent.click(screen.getByRole('button', { name: 'Ulti entry: SP-000063' }));
+    expect(screen.getByRole('dialog', { name: 'SP-000063: ulti entry' })).toHaveTextContent('Poori payment wapas hoti hai, jitni lagi thi: Rs 7,500 (7,500 lag gaye, 2,500 bounce).');
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Wapas' }));
+
+    await userEvent.click(within(row).getByRole('button', { name: 'SP-000061' }));
+    const dialog = within(await screen.findByRole('dialog', { name: /SP-000061/ }));
+    const parts = await dialog.findByRole('table', { name: 'Hisse' });
+    expect(parts).toHaveTextContent('1Bank transferBank AlifTRX 552106,000Lag gaya, 20 Dec2CashGalla1,500Lag gaya, 20 Dec3ChequeBank AlifCHQ 0045122,500Clear hona baqi');
+    expect(parts).toHaveTextContent('Kul10,0007,500 lag gaye, 2,500 baqi');
+    await userEvent.click(within(parts).getByRole('button', { name: 'Bounce: SP-000061, cheque CHQ 004512' }));
+    const bounce = within(screen.getByRole('dialog', { name: 'SP-000061: cheque bounce?' }));
+    expect(bounce.getByText(/Rs 2,500 · Cheque, Bank Alif · CHQ 004512/)).toBeInTheDocument();
+    expect(bounce.getByText(/baqi hisse apni jagah rehte hain/)).toBeInTheDocument();
+  });
+
+  it('on a phone the parts are cards with the same buttons', async () => {
+    stubMatchMedia({ wide: false, hover: false });
+    vi.mocked(api.getPayment).mockResolvedValue(IN_PARTS);
+    open('/supplier-payments?open=sp-61', 'ACCOUNTANT');
+    const list = await screen.findByRole('list', { name: 'Hisse' });
+    expect(within(list).getAllByRole('listitem')[2]).toHaveTextContent('3. Cheque, Bank Alif2,500CHQ 004512Clear hona baqi');
+    expect(within(list).getByRole('button', { name: 'Clear ho gaya: SP-000061, cheque CHQ 004512' })).toBeInTheDocument();
   });
 
   it('is closed without either code', () => {

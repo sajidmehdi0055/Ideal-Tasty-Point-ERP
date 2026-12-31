@@ -9,7 +9,7 @@ import { batchLineRate, batchUnitCosts } from '../../src/inventory/domain/recipe
 const D = '0d9b6a52-5f0e-4c1e-9a77-1c3f0a5b7e01';
 const source = (extra: Partial<FoodCostSource> = {}): FoodCostSource => ({
   menu_item_size_id: 's', item_code: null, item_name: 'Pizza', size_name: 'Medium', only_size: true, category_name: 'Pizza', department_id: D, department_name: 'Pizza',
-  price: '1000.00', target_pct: '30.0', version_id: 'v', ...extra,
+  price: '1000.00', price_before_tax: extra.price ?? '1000.00', target_pct: '30.0', version_id: 'v', ...extra,
 });
 const line = (item_id: string, quantity: string, is_batch = false): FoodCostLine => ({ item_id, item_name: item_id, base_uom: 'kg', is_batch, quantity });
 const RATES: FoodCostRates = new Map([['one', { rate: '1.000000', source: 'AVERAGE' }], ['none', null]]);

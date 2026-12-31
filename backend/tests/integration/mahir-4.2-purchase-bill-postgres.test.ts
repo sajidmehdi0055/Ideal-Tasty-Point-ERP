@@ -17,6 +17,7 @@ let supplierId = '';
 let supplier2 = '';
 let store = '';
 let today = '';
+let bank = '';
 
 const post = async (who: string, url: string, body: unknown, status = 201) => (await h.ok(who, 'POST', url, body, status)).json();
 const get = async (who: string, url: string) => (await h.ok(who, 'GET', url)).json();
@@ -38,6 +39,9 @@ const refused = async (lines: Json[], bill: Json, who = 'Owner') => {
   return { status: response.statusCode, body: response.json() };
 };
 const zero = { discount_type: 'AMOUNT', discount_value: '0', tax_amount: '0', other_charges: '0', amount_paid: '0' };
+/** Slice 10.4a: the money given at receiving, in one part. */
+const given = (amount: string, method: string): Json => ({ amount_paid: amount, payments: [{ amount, method,
+  ...(method === 'CASH' ? { cash_from: 'COUNTER' } : { account_id: bank, reference: uniq('REF') }) }] });
 const shares = (receipt: Json) => receipt.lines.map((l: Json) => [l.bill_shares.discount_share, l.bill_shares.tax_share, l.bill_shares.charges_share]);
 const avgOf = async (itemId: string) => (await h.admin.query('SELECT avg_cost::text AS a FROM item_cost WHERE item_id = $1', [itemId])).rows[0]?.a ?? null;
 const lines3 = async (rates: string[]) => {
@@ -54,6 +58,7 @@ beforeAll(async () => {
   await h.addUser('Keeper', 'STORE_KEEPER', { overrides: keeper.map(code => [code, 'GRANT'] as [string, 'GRANT']) });
   await h.addUser('Buyer', 'STORE_KEEPER', { overrides: [...keeper, 'purchase.view'].map(code => [code, 'GRANT'] as [string, 'GRANT']) });
   await h.addUser('Other', 'OWNER', { branch: 'branch-other' });
+  bank = (await post('Owner', '/api/pos/payment-methods', { name: uniq('Bank'), kind: 'BANK', reference_required: true, account_no: '0123-4567890-01', sort_order: 5 })).id;
   supplierId = (await post('Owner', '/api/inventory/suppliers', { name: uniq('Supplier'), type: 'CREDIT' })).id;
   supplier2 = (await post('Owner', '/api/inventory/suppliers', { name: uniq('Second Supplier'), type: 'CREDIT' })).id;
   store = (await post('Owner', '/api/inventory/locations', { name: uniq('Main Store'), location_type: 'STORE' })).id;
@@ -68,7 +73,7 @@ describe('allocation (D-2, D-3): each component by line amount, remainder to the
     expect(receipt.lines.map((l: Json) => l.amount)).toEqual(['100.000000', '200.000000', '300.000000']);
     expect(receipt.lines.map((l: Json) => l.bill_shares.landed_amount)).toEqual(['98.330000', '196.670000', '295.000000']);
     expect(receipt.bill).toMatchObject({ items_amount: '600.000000', discount_amount: '10.00', bill_total: '590.00', payment_status: 'UNPAID',
-      balance: '590.00', amount_paid: '0.00', payment_method: null, files: [] });
+      balance: '590.00', amount_paid: '0.00', payments: [], files: [] });
     expect(receipt.bill.gr_number).toMatch(/^GR-\d{6}$/);
   });
 
@@ -100,9 +105,9 @@ describe('allocation (D-2, D-3): each component by line amount, remainder to the
     expect(await refused(two, { ...zero, discount_value: '300' })).toMatchObject({ status: 400, body: { error: 'INVALID_BILL', reason: 'DISCOUNT_NOT_BELOW_ITEMS' } });
     expect(await refused(two, { ...zero, discount_type: 'PERCENT', discount_value: '100' })).toMatchObject({ status: 400, body: { reason: 'DISCOUNT_NOT_BELOW_ITEMS' } });
     expect(await refused(two, { ...zero, discount_type: 'PERCENT', discount_value: '100.01' })).toMatchObject({ status: 400, body: { reason: 'PERCENT_OVER_100' } });
-    expect(await refused(two, { ...zero, amount_paid: '300.01', payment_method: 'CASH' })).toMatchObject({ status: 400, body: { reason: 'PAID_OVER_TOTAL' } });
-    expect(await refused(two, { ...zero, amount_paid: '10' })).toMatchObject({ status: 400, body: { reason: 'METHOD_REQUIRED' } });
-    expect(await refused(two, { ...zero, payment_method: 'BANK' })).toMatchObject({ status: 400, body: { reason: 'METHOD_WITHOUT_PAYMENT' } });
+    expect(await refused(two, { ...zero, ...given('300.01', 'CASH') })).toMatchObject({ status: 400, body: { reason: 'PAID_OVER_TOTAL' } });
+    expect(await refused(two, { ...zero, amount_paid: '10' })).toMatchObject({ status: 400, body: { reason: 'PARTS_NOT_EQUAL' } });
+    expect(await refused(two, { ...zero, payments: given('5', 'BANK').payments })).toMatchObject({ status: 400, body: { reason: 'PARTS_NOT_EQUAL' } });
     // 0.01 and 1000, discount 1000 (below the items 1000.01): line 1's share round(0.0099…, 2) = 0.01 leaves it at 0.
     const small = await lines3(['0.01', '1000']);
     const notPositive = await refused(small, { ...zero, discount_value: '1000' });
@@ -113,9 +118,9 @@ describe('allocation (D-2, D-3): each component by line amount, remainder to the
   });
 
   it('payment at receiving (D-5): PARTLY and PAID with a method; balance = total − paid', async () => {
-    const partly = await receive(await lines3(['500']), { ...zero, amount_paid: '200', payment_method: 'CHEQUE' });
-    expect(partly.bill).toMatchObject({ bill_total: '500.00', amount_paid: '200.00', payment_method: 'CHEQUE', payment_status: 'PARTLY', balance: '300.00' });
-    const paid = await receive(await lines3(['500']), { ...zero, tax_amount: '20', amount_paid: '520', payment_method: 'CARD' });
+    const partly = await receive(await lines3(['500']), { ...zero, ...given('200', 'CHEQUE') });
+    expect(partly.bill).toMatchObject({ bill_total: '500.00', amount_paid: '200.00', payments: [{ part_no: 1, amount: '200.00', method: 'CHEQUE', state: 'CHEQUE_TO_CLEAR' }], payment_status: 'PARTLY', balance: '300.00' });
+    const paid = await receive(await lines3(['500']), { ...zero, tax_amount: '20', ...given('520', 'CARD') });
     expect(paid.bill).toMatchObject({ bill_total: '520.00', payment_status: 'PAID', balance: '0.00' });
   });
 });
@@ -160,12 +165,12 @@ describe('landed cost into the weighted average (D-4, PKQ-118)', () => {
 describe('idempotent replay and the GR number counter', () => {
   it('a replay with the same Idempotency-Key returns the same bill and writes no second one', async () => {
     const lines = await lines3(['150']);
-    const bill = { ...zero, other_charges: '5', amount_paid: '155', payment_method: 'CASH' };
+    const bill = { ...zero, other_charges: '5', ...given('155', 'CASH') };
     const first = await receive(lines, bill, 'Owner', {}, { 'idempotency-key': 'bill-replay-1' });
     const again = await receive(lines, bill, 'Owner', {}, { 'idempotency-key': 'bill-replay-1' });
     expect(again).toEqual(first);
     expect(await h.count('SELECT count(*) AS n FROM purchase_bill WHERE goods_receipt_id = $1', [first.id])).toBe(1);
-    const changed = await h.call('Owner', 'POST', '/api/inventory/receipts', body(lines, { ...bill, other_charges: '6', amount_paid: '156' }),
+    const changed = await h.call('Owner', 'POST', '/api/inventory/receipts', body(lines, { ...bill, other_charges: '6', ...given('156', 'CASH') }),
       { 'idempotency-key': 'bill-replay-1' });
     expect(changed.statusCode).toBe(409);
   });
@@ -242,8 +247,8 @@ describe('permissions (D-8) and branch isolation', () => {
 describe('bills list (5.3): filters, paging, summary, supplier balance', () => {
   let s2Bills: Json[] = [];
   beforeAll(async () => {
-    const a = await receive(await lines3(['1000']), { ...zero, amount_paid: '400', payment_method: 'BANK' }, 'Owner', { supplier_id: supplier2, supplier_bill_no: 'INV-77' });
-    const b = await receive(await lines3(['300']), { ...zero, amount_paid: '300', payment_method: 'CASH' }, 'Owner', { supplier_id: supplier2 });
+    const a = await receive(await lines3(['1000']), { ...zero, ...given('400', 'BANK') }, 'Owner', { supplier_id: supplier2, supplier_bill_no: 'INV-77' });
+    const b = await receive(await lines3(['300']), { ...zero, ...given('300', 'CASH') }, 'Owner', { supplier_id: supplier2 });
     const c = await receive(await lines3(['250']), undefined, 'Owner', { supplier_id: supplier2 });
     s2Bills = [a, b, c];
   });

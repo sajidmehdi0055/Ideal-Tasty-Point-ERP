@@ -215,15 +215,22 @@ describe('Roles & permissions — the matrix', () => {
   it('a group tick box sets every grantable permission of the group for that role, and shows "some" when mixed', async () => {
     await renderPage();
     const groupBox = boxNamed('All Stock permissions — Store Keeper');
-    expect(groupBox.indeterminate).toBe(true); // only stock.view is ticked
+    // Only stock.view is ticked. The mark is set in an effect after the first paint, so wait for it.
+    await waitFor(() => expect(groupBox.indeterminate).toBe(true));
     await userEvent.click(groupBox);
     expect(box('Enter opening stock', 'Store Keeper')).toBeChecked();
     expect(box('Stock adjustments', 'Store Keeper')).toBeChecked();
     expect(groupBox).toBeChecked();
     expect(groupBox.indeterminate).toBe(false);
 
-    // A group with only Owner-only codes has no group box.
-    expect(queryBoxNamed('All Administration permissions — Manager')).not.toBeInTheDocument();
+    // Administration (Mahir 11.1): its box covers the one grantable code, activity.view; the Owner-only codes stay unticked.
+    const activity = 'See the activity log (who did what) and the order trail';
+    expect(box(activity, 'Store Keeper')).not.toBeChecked();
+    await userEvent.click(boxNamed('All Administration permissions — Store Keeper'));
+    expect(box(activity, 'Store Keeper')).toBeChecked();
+    expect(box('Import master data and opening stock from CSV files', 'Store Keeper')).not.toBeChecked();
+    await userEvent.click(boxNamed('All Administration permissions — Store Keeper'));
+    expect(box(activity, 'Store Keeper')).not.toBeChecked();
     // Locations: the group box only covers the grantable codes.
     await userEvent.click(boxNamed('All Locations permissions — Store Keeper'));
     expect(box('List stock locations', 'Store Keeper')).toBeChecked();
@@ -242,10 +249,12 @@ describe('Roles & permissions — the matrix', () => {
       expect(box(label, role)).not.toBeChecked();
       expect(box(label, role)).toBeDisabled();
     }
-    // Both Administration rows sit together after the group row, which has no group tick box.
+    // The Administration rows sit together after the group row (Mahir 11.1 adds activity.view, the one grantable code there).
     const order = screen.getAllByTestId(/^(group|permission-row)-/).map(element => element.getAttribute('data-testid'));
-    expect(order.slice(-3)).toEqual(['group-Administration', 'permission-row-users.manage', 'permission-row-data.import']);
-    expect(queryBoxNamed('All Administration permissions — Store Keeper')).not.toBeInTheDocument();
+    expect(order.slice(-4)).toEqual(['group-Administration', 'permission-row-users.manage', 'permission-row-data.import', 'permission-row-activity.view']);
+    // Ticking the whole group never ticks data.import.
+    await userEvent.click(boxNamed('All Administration permissions — Store Keeper'));
+    expect(box(label, 'Store Keeper')).not.toBeChecked();
 
     // Saving another change never sends data.import for a role.
     await userEvent.click(boxNamed('All Stock permissions — Store Keeper'));

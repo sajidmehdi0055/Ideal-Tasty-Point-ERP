@@ -3,12 +3,12 @@ import { Button, ErrorState, Input, LoadingState, Modal } from '../../../design-
 import { ApiError } from '../../../lib/api-client';
 import { getCurrentShift, getOrderBill, refundBill } from '../api';
 import { describePosError } from '../messages';
-import { formatRs, fromPaisa, paisaOf, parseAmount } from '../money';
+import { billNumberText, formatRs, fromPaisa, paisaOf, parseAmount, refundTax } from '../money';
 import { karachiToday } from '../../../lib/format';
 import { RefundSlips } from '../pay/receipt/RefundSlip';
 import type { ApprovalRequest, Bill, BillPayment, Money, PayKind, PosOrder, Refund, RefundInput, RefundReceipt } from '../types';
 import { CancelPicker, cancellableLines } from './CancelDialog';
-import { proposeRefundSplit, refundTax, returnedItemsRefund } from './discount-math';
+import { paidAtTwoRates, proposeRefundSplit, refundTaxTwoRates, returnedItemsRefund, spreadRefund } from './discount-math';
 import { FoodBackQuestion, REFUND_REASON_CHIPS, ReasonField, reasonError, useActionKey } from './parts';
 
 /** A payment part as the refund dialog needs it: its `id` and `refunded` (pos-5-contract 20 a, Master addition). */
@@ -125,7 +125,7 @@ export function RefundDialog({
   function choose(next: Map<string, number>) {
     setPicks(next);
     const picked = [...next].map(([line_id, quantity]) => ({ line_id, quantity }));
-    const amount = picked.length > 0 ? paisaOf(returnedItemsRefund(order, picked)) : refundable;
+    const amount = picked.length > 0 ? paisaOf(returnedItemsRefund(order, picked, bill !== null && paidAtTwoRates(bill))) : refundable;
     if (bill) setParts(draftsOf(bill, amount, hasShift));
   }
 
@@ -135,7 +135,9 @@ export function RefundDialog({
   const tooOld = bill ? refundTooOld(bill.paid_at, openDate) : false;
   const refundsBefore = bill?.refunds ?? order.refunds;
   const taxBefore = refundsBefore.reduce((sum, refund) => sum + paisaOf(refund.tax_amount), 0n);
-  const taxShare = bill?.tax ? refundTax(fromPaisa(total), bill.tax.amount, bill.total, fromPaisa(taxBefore), total === refundable) : '0.00';
+  let taxShare: Money = '0.00';
+  if (bill?.tax && paidAtTwoRates(bill)) taxShare = refundTaxTwoRates(bill, new Map(parts.map(part => [part.payment.id, parseAmount(part.amount) ?? 0n])));
+  else if (bill?.tax) taxShare = refundTax(fromPaisa(total), bill.total, bill.tax.amount, bill.refunded_total, fromPaisa(taxBefore));
 
   const partProblem = (part: PartDraft): string | null => {
     const paisa = parseAmount(part.amount);
@@ -212,7 +214,7 @@ export function RefundDialog({
     body = (
       <div className="flex flex-col gap-3" data-testid="refund-dialog">
         <p className="text-[15px] font-semibold text-ink">
-          Bill {bill.bill_number} · {formatRs(bill.total)}
+          Bill {billNumberText(bill)} · {formatRs(bill.total)}
           {refundsBefore.length > 0 ? ` · refunded ${formatRs(order.figures.refunded_total)}` : ''} ·{' '}
           <strong data-testid="refundable">Refundable {formatRs(order.figures.refundable)}</strong>
         </p>
@@ -322,7 +324,7 @@ export function RefundDialog({
     <Modal
       open
       size="medium"
-      title={`Refund — ${order.bill ? `Bill ${order.bill.bill_number}` : `#${order.order_number}`}`}
+      title={`Refund — ${order.bill ? `Bill ${billNumberText(order.bill)}` : `#${order.order_number}`}`}
       onClose={onClose}
       dismissible={!saving}
       footer={
@@ -343,7 +345,7 @@ export function RefundDialog({
   );
 }
 
-/** The parts of the bill with what is left of each, filled with the proposed split of `amount`. */
+/** The parts of the bill with what is left of each, filled with the proposed split of `amount` (Mahir 11.3: at two tax rates in proportion). */
 function draftsOf(bill: Bill, amount: bigint, hasShift: boolean): PartDraft[] {
   const payments: RefundablePayment[] = bill.payments;
   const left = (payment: RefundablePayment) => {
@@ -351,7 +353,7 @@ function draftsOf(bill: Bill, amount: bigint, hasShift: boolean): PartDraft[] {
     return rest > 0n ? rest : 0n;
   };
   // Without a shift no cash can go out: the cash parts are left out of the proposal.
-  const split = proposeRefundSplit(
+  const split = (paidAtTwoRates(bill) ? spreadRefund : proposeRefundSplit)(
     payments.filter(payment => hasShift || payment.method_kind !== 'CASH').map(payment => ({ payment_id: String(payment.part_no), method_kind: payment.method_kind, left: left(payment) })),
     amount,
   );

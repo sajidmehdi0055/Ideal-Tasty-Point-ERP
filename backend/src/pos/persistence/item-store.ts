@@ -434,7 +434,7 @@ export class ItemStore {
       const item = (await loadItem(client, branch, id))!;
       await appendMenuAudit(client, auth, { entityType: 'ITEM', entityId: id, action: 'CREATE', menuVersion, before: null, after: item });
       return item;
-    });
+    }, { prices: true });
   }
 
   async update(id: string, patch: ItemPatch, auth: AuthContext): Promise<Versioned<MenuItem>> {
@@ -465,7 +465,7 @@ export class ItemStore {
       await appendMenuAudit(client, auth, { entityType: 'SIZE', entityId: sizeId, action: 'CREATE', menuVersion, before: null,
         after: { ...sizeSnapshot(size), menu_item_id: itemId } });
       return loaded;
-    });
+    }, { prices: true });
   }
 
   async updateSize(itemId: string, sizeId: string, patch: SizePatch, auth: AuthContext): Promise<Versioned<MenuItem>> {
@@ -588,7 +588,7 @@ export class ItemStore {
       await appendMenuAudit(client, auth, { entityType: 'ITEM', entityId: dealId, action: 'UPDATE', menuVersion,
         before: { deal_parts: before.deal_parts }, after: { deal_parts: after.deal_parts } });
       return after;
-    });
+    }, { prices: true });
   }
 }
 

@@ -4,6 +4,7 @@ import { addDays, karachiToday } from '../../../lib/format';
 import { useDebouncedValue, usePagedList } from '../../../lib/paging';
 import { getOrder, listOrderRows } from '../api';
 import { describePosError } from '../messages';
+import { billNumberText, isBillNumber } from '../money';
 import { PHONE_PATTERN } from '../order/cart';
 import { ORDER_TYPE_LABELS } from '../order-types';
 import { rangeQuery } from '../time-range';
@@ -20,11 +21,13 @@ export async function searchOrders(query: string): Promise<PosOrderListRow[]> {
   const today = karachiToday();
   const range = rangeQuery({ from: `${addDays(today, -30)}T00:00`, to: `${today}T23:59` });
   const digits = query.replace(/[^0-9]/g, '');
-  if (/\p{L}/u.test(query) || digits.length >= 7) return (await listOrderRows({ ...range, customer: query }, { limit: FOUND_LIMIT })).rows;
+  const named = /\p{L}/u.test(query);
+  if ((named && !isBillNumber(query)) || (!named && digits.length >= 7)) return (await listOrderRows({ ...range, customer: query }, { limit: FOUND_LIMIT })).rows;
   if (digits === '') return [];
   const [bills, orders] = await Promise.all([
-    listOrderRows({ ...range, bill_no: digits }, { limit: FOUND_LIMIT }),
-    listOrderRows({ ...range, order_no: digits }, { limit: FOUND_LIMIT }),
+    // Mahir 11.3: "ITP-15240" is a bill with its mark, or part of a customer's name.
+    listOrderRows({ ...range, bill_no: named ? query : digits }, { limit: FOUND_LIMIT }),
+    listOrderRows({ ...range, ...(named ? { customer: query } : { order_no: digits }) }, { limit: FOUND_LIMIT }),
   ]);
   const found = new Map([...bills.rows, ...orders.rows].map(row => [row.id, row]));
   return [...found.values()].sort((a, b) => b.created_at.localeCompare(a.created_at));
@@ -111,7 +114,7 @@ function OrderPicker({ order, onPick, locked }: { order: PosOrder | null; onPick
               >
                 <strong>{orderLine(row)}</strong>
                 <span className="block text-[12px] text-ink-secondary">
-                  {[row.customer_name, row.bill_number !== null ? `Bill B-${row.bill_number}` : null].filter(Boolean).join(' · ') || 'Naam nahi likha'}
+                  {[row.customer_name, row.bill_number !== null ? `Bill ${billNumberText(row, 'B-')}` : null].filter(Boolean).join(' · ') || 'Naam nahi likha'}
                 </span>
               </button>
             </li>

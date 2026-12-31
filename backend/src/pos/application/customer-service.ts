@@ -27,6 +27,10 @@ export const COUNTER_CUSTOMER_ADD: readonly [string, ...string[]] = ['pos.order.
 const BLACKLIST_APPROVE = 'customer.credit.manage';
 /** Mahir 9.4 (mahir-9.4-groups-levels-contract.md 5): who sees what a customer spent; everybody else's answers leave it out. */
 const SPEND_VIEW = 'customer.credit.manage';
+/** CRM-3 (crm-3-follow-up-calls-contract.md 2, R-3): who sees everybody's follow-up calls. */
+const CALLS_MANAGE = 'crm.followup.manage';
+/** CRM-4 (crm-4-special-days-contract.md R-4): only Owner and Manager can hold it, unlike customer.credit.manage. */
+const NAMED_DAYS_WRITE = CALLS_MANAGE;
 
 /** Customers, credit ledger, opening balance and collection (docs/engineering/pos-3-contract.md 6.8; PKQ-08, PKQ-33, PKQ-34, PKQ-38). */
 export class CustomerService {
@@ -38,12 +42,12 @@ export class CustomerService {
     const input = customersQuerySchema.parse(query ?? {});
     if (input.sort === 'spend' || input.sort === 'list_spend') requirePermission(auth, SPEND_VIEW);
     if (input.list === 'COMPLAINT') requirePermission(auth, 'complaint.view');
-    return this.repository.listCustomers(input, auth, hasPermission(auth, SPEND_VIEW));
+    return this.repository.listCustomers(input, auth, hasPermission(auth, SPEND_VIEW), hasPermission(auth, CALLS_MANAGE));
   }
 
   get(context: unknown, id: unknown): Promise<CustomerDetail> {
     const auth = requirePermission(context, 'customer.view');
-    return this.repository.customer(customerId(id), auth, hasPermission(auth, SPEND_VIEW));
+    return this.repository.customer(customerId(id), auth, hasPermission(auth, SPEND_VIEW), hasPermission(auth, CALLS_MANAGE));
   }
 
   /* ---------- one customer's page (CRM-1, crm-1-customer-page-contract.md) ---------- */
@@ -56,6 +60,7 @@ export class CustomerService {
     return this.repository.customerPageSummary(customer, customerPeriodSchema.parse(query ?? {}), {
       orders, spend: orders && hasPermission(auth, SPEND_VIEW), complaints: hasPermission(auth, 'complaint.view'),
       reviews: hasPermission(auth, 'review.view'), bookings: hasPermission(auth, 'booking.view'),
+      calls: hasPermission(auth, 'crm.followup.view') ? { person: hasPermission(auth, CALLS_MANAGE) ? null : auth.userId } : null,
     }, auth);
   }
 
@@ -128,13 +133,17 @@ export class CustomerService {
 
   create(context: unknown, body: unknown): Promise<CustomerRow> {
     const auth = requirePermission(context, 'customer.credit.manage');
-    return this.repository.createCustomer(customerCreateSchema.parse(body), auth);
+    const input = customerCreateSchema.parse(body);
+    if (input.special_days !== undefined) requirePermission(auth, NAMED_DAYS_WRITE);
+    return this.repository.createCustomer(input, auth);
   }
 
   update(context: unknown, id: unknown, body: unknown): Promise<CustomerRow> {
     const auth = requirePermission(context, 'customer.credit.manage');
     const customer = customerId(id);
-    return this.repository.updateCustomer(customer, customerPatchSchema.parse(body), auth);
+    const input = customerPatchSchema.parse(body);
+    if (input.special_days !== undefined) requirePermission(auth, NAMED_DAYS_WRITE);
+    return this.repository.updateCustomer(customer, input, auth);
   }
 
   /* ---------- Counter (Mahir parity 1.2, contract 3 A1 – A6) ---------- */
