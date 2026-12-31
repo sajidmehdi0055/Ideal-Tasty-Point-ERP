@@ -27,7 +27,7 @@ export const STATS_JSON = `(SELECT jsonb_build_object('first_order_at', ${ts('mi
  * `and` narrows them. The refunds are joined as one list for the whole branch (`all`), and looked up per bill for a few
  * customers: each the faster way, the same sum.
  */
-const spentBills = (scope: 'all' | 'some', and = '') => `SELECT o.customer_id, b.paid_at, b.total - COALESCE(r.amount, 0) AS net
+export const spentBills = (scope: 'all' | 'some', and = '') => `SELECT o.customer_id, b.paid_at, b.total - COALESCE(r.amount, 0) AS net
   FROM pos_bill b JOIN pos_order o ON o.id = b.order_id
   LEFT JOIN ${scope === 'all' ? '(SELECT f.bill_id, sum(f.amount) AS amount FROM pos_refund f WHERE f.branch_id = $1 GROUP BY f.bill_id) r ON r.bill_id = b.id'
     : 'LATERAL (SELECT sum(f.amount) AS amount FROM pos_refund f WHERE f.bill_id = b.id) r ON true'}

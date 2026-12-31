@@ -44,6 +44,7 @@ import { PgPosRiderRepository } from './pos/persistence/pg-pos-rider-repository.
 import { PgPosDraftRepository } from './pos/persistence/pg-pos-draft-repository.js';
 import { PgPosApprovalRepository } from './pos/persistence/pg-pos-approval-repository.js';
 import { PgFollowUpRepository } from './pos/persistence/pg-follow-up-repository.js';
+import { PgCrmReportRepository } from './pos/persistence/crm-reports-sql.js';
 import { PgPosFeedbackRepository } from './pos/persistence/pg-pos-feedback-repository.js';
 import { PgPosBookingRepository } from './pos/persistence/pg-pos-booking-repository.js';
 import { OWNER_LOGIN_FLAG, QUICK_LOGIN_FLAG, QuickLoginConfigError, resolveOwnerLogin, resolveQuickLogin } from './identity/quick-login.js';
@@ -176,6 +177,7 @@ const app = buildApp({
   posApprovalRepository: new PgPosApprovalRepository(pool),
   posFeedbackRepository: new PgPosFeedbackRepository(pool),
   followUpRepository: new PgFollowUpRepository(pool),
+  crmReportRepository: new PgCrmReportRepository(pool),
   posBookingRepository: new PgPosBookingRepository(pool),
   identity: { repository: identityRepository, config: identityConfig, quickTestLogin },
   health: { pool },

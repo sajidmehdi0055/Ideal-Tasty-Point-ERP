@@ -39,6 +39,7 @@ import { PgPosRiderRepository } from '../../../src/pos/persistence/pg-pos-rider-
 import { PgPosDraftRepository } from '../../../src/pos/persistence/pg-pos-draft-repository.js';
 import { PgPosApprovalRepository } from '../../../src/pos/persistence/pg-pos-approval-repository.js';
 import { PgFollowUpRepository } from '../../../src/pos/persistence/pg-follow-up-repository.js';
+import { PgCrmReportRepository } from '../../../src/pos/persistence/crm-reports-sql.js';
 import { PgPosFeedbackRepository } from '../../../src/pos/persistence/pg-pos-feedback-repository.js';
 import { PgPosBookingRepository } from '../../../src/pos/persistence/pg-pos-booking-repository.js';
 import { PgImportRepository } from '../../../src/data-import/persistence/pg-import-repository.js';
@@ -82,6 +83,7 @@ export function repositoriesOn(runtime: Pool, billFiles?: AppOptions['billFiles'
     posPaymentRepository: new PgPosPaymentRepository(runtime), posRiderRepository: new PgPosRiderRepository(runtime),
     posApprovalRepository: new PgPosApprovalRepository(runtime), posFeedbackRepository: new PgPosFeedbackRepository(runtime),
     followUpRepository: new PgFollowUpRepository(runtime),
+    crmReportRepository: new PgCrmReportRepository(runtime),
     posDraftRepository: new PgPosDraftRepository(runtime),
     posBookingRepository: new PgPosBookingRepository(runtime),
   };
