@@ -284,29 +284,31 @@ describe('Recipe editor (12.2)', () => {
     expect(within(screen.getByTestId('line-1')).getByRole('alert')).toHaveTextContent('switched off');
   });
 
-  it('cost panel with purchase.view: saved rates, "no price" for WIP, rates asked once for an added item; total of the known part', async () => {
+  it('cost panel with purchase.view: saved rates, "no price" with the reason, rates asked once for an added item; total of the known part', async () => {
     const api = stubApi(
       rcpRoutes({
         'GET /api/inventory/recipes/size-tikka-l': () => json(detail({ active: version({ lines: [withCost(DOUGH, null, null), withCost(CHEESE_015, '1450.00', '217.50')] }) })),
-        'GET /api/inventory/recipe-rates': () => json([{ item_id: 'item-box', rate_per_base: '25.00', rate_date: '2026-12-01' }]),
+        'GET /api/inventory/recipe-rates': () => json([{ item_id: 'item-box', rate: '25.333333', rate_per_base: '25.33', rate_source: 'DEFAULT' }]),
       }),
     );
     const user = userEvent.setup();
     renderRcp(fakeUser('OWNER'), '/stock/recipes/size-tikka-l');
-    expect(await screen.findByTestId('cost-1')).toHaveTextContent('Rs 1,450 / kg (03 Dec) → Rs 217.50');
+    expect(await screen.findByTestId('cost-1')).toHaveTextContent('Rs 1,450 / kg → Rs 217.50');
     expect(screen.getByTestId('cost-0')).toHaveTextContent('no price');
     expect(screen.getByTestId('cost-total')).toHaveTextContent('Total Rs 217.50 known · 1 line without price');
+    expect(screen.getByTestId('no-rate-note')).toHaveTextContent('Rate nahi: receiving ya default price chahiye');
     const quantity = screen.getByRole('textbox', { name: 'Quantity, line 2' });
     await user.clear(quantity);
     await user.type(quantity, '0.2');
     expect(screen.getByTestId('cost-1')).toHaveTextContent('→ Rs 290');
     await user.click(screen.getByRole('button', { name: 'Add line' }));
     await pickItem(user, 3, 'box', /Pizza box/);
-    await user.type(screen.getByRole('textbox', { name: 'Quantity, line 3' }), '2');
-    expect(await screen.findByTestId('cost-2')).toHaveTextContent('Rs 25 / pcs (01 Dec) → Rs 50');
+    await user.type(screen.getByRole('textbox', { name: 'Quantity, line 3' }), '3');
+    // Counted with the 6-decimal rate (76.00), as the server does; 3 × 25.33 would be 75.99.
+    expect(await screen.findByTestId('cost-2')).toHaveTextContent('Rs 25.33 / pcs (default) → Rs 76');
     expect(api.calls('GET', '/api/inventory/recipe-rates')).toHaveLength(1);
     expect(api.calls('GET', '/api/inventory/recipe-rates')[0]!.url.searchParams.get('item_ids')).toBe('item-box');
-    expect(screen.getByTestId('cost-total')).toHaveTextContent('Total Rs 340 known · 1 line without price');
+    expect(screen.getByTestId('cost-total')).toHaveTextContent('Total Rs 366 known · 1 line without price');
   });
 
   it('history: versions newest first; Open shows the version with its differences to the previous one', async () => {

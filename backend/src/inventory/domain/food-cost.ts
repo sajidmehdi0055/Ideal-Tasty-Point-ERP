@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { money, paisa } from '../../platform/text/money.js';
 import { searchParam } from './paging.js';
+import type { RateSource } from './recipe.js';
 import { fromMicro, toMicro } from './recipe-totals.js';
 
 /**
@@ -47,7 +48,7 @@ export interface FoodCostTargets {
 }
 
 export type FoodCostState = 'NO_RECIPE' | 'NO_RATE' | 'NO_PRICE' | 'NO_TARGET' | 'ABOVE' | 'OK';
-export type FoodCostRateSource = 'BATCH_RECIPE' | 'AVERAGE' | 'DEFAULT';
+export type FoodCostRateSource = RateSource;
 
 export interface FoodCostIngredient {
   item_id: string;

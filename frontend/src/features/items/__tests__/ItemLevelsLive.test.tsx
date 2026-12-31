@@ -22,7 +22,7 @@ const ghee = (stock: string, status: 'OK' | 'LOW'): Item => ({
   active: true,
   created_at: T,
   updated_at: T,
-  levels: { store_stock: stock, branch_stock: stock, status, suggested_qty: null },
+  levels: { store_stock: stock, kitchen_stock: '0', in_transit: '0', branch_stock: stock, status, suggested_qty: null },
 });
 
 function position(itemId: string) {

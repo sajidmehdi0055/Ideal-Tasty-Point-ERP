@@ -130,7 +130,7 @@ Per base unit; other-branch or unknown ids absent; no lock. Phase 5 writing a ba
 | B-3 | `item-service.ts` / `pg-item-repository.ts` | new fields, permission split (D-9), `levels=true`, category filter, cost history |
 | B-4 | `store-levels.ts`, `live-changes.ts`, `transaction.ts`, `record-locks.ts` | before moved pairs are taken (non-bulk): items moved at a store location with `alert_qty` → upsert `item_stock_alert`, emit on crossing; bulk import: state only, no notification |
 | B-5 | `permissions.ts`, `events.ts`, `templates.ts`, `lock-screen.ts` | D-8, 5.6 |
-| F-1 | `ItemListPage` / `ItemTable` | columns Category, Stock (store), Avg cost, Last price, Min–max, Stock value, Levels, Status badge; category filter; value tile (cost viewers); cost / rate columns hidden without permission |
+| F-1 | `ItemListPage` / `ItemTable` | columns Category, Stock (store), Avg cost, Last price, Min–max, Stock value, Levels, Status badge; category filter; value tile (cost viewers); cost / rate columns hidden without permission **Columns replaced by PKQ-314 (2026-12-31): [contract](fix-average-cost-and-item-list-contract.md)** |
 | F-2 | `ItemForm` | tab "Qeemat aur levels": category select, default price (D-9), read-only avg / last / min / max with "No price" / "default" labels, alert / reorder / max (base unit), cost history table |
 | F-3 | Catalog settings | tab "Categories" (list, add, rename, on / off) |
 | F-4 | `ReceiveGoodsDialog` | per line: "Avg now Rs x / unit" (cost viewers, from `levels`), rate badge "+12% vs last" / "−5% vs last" / "First purchase" (purchase.view; fetched once per pack, debounced) |

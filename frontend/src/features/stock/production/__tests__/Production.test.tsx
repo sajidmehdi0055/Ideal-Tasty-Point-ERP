@@ -417,6 +417,18 @@ describe('Finalized record: costs and reversal', () => {
     expect(screen.getByTestId('production-costs')).toHaveTextContent('Kul cost Rs 3,333.30');
   });
 
+  it('a finalized line says when its Rs came from the old rule, and why a line has none', async () => {
+    const line = FINAL.lines[0]!;
+    const mixed = { ...FINAL, costs: { ...FINAL.costs!, total_cost: null, unpriced_lines: 1 }, lines: [{ ...line, rate_source: 'PURCHASE' as const },
+      { ...line, line_no: 2, item: { ...line.item, id: 'item-salt', name: 'Salt' }, rate: null, rate_source: null, cost: null }] };
+    stubApi(routes({ 'GET /api/inventory/productions/p1': () => json(mixed) }));
+    renderAt(OWNER_ALL, '/stock/production/p1');
+    const table = await screen.findByRole('table', { name: 'Kacha maal' });
+    expect(within(table).getByText('Whole chicken').closest('tr')).toHaveTextContent('Rs 3,333.30purana: aakhri khareed ka rate');
+    expect(within(table).getByText('Salt').closest('tr')).toHaveTextContent('no rate');
+    expect(screen.getByTestId('no-rate-note')).toHaveTextContent('us waqt is cheez ki receiving ya default price nahi thi');
+  });
+
   it('without purchase.view no Rs (the server also leaves the fields out)', async () => {
     stubApi(routes({ 'GET /api/inventory/productions/p1': () => json({ ...omit(FINAL, ['costs']), outputs: FINAL.outputs.map(output => omit(output, ['cost', 'unit_cost'])) }) }));
     renderAt(OWNER_PLAIN, '/stock/production/p1');

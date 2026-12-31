@@ -73,17 +73,16 @@ describe('F-11: cards', () => {
 });
 
 describe('F-5: batchLineRate and batchUnitCosts', () => {
-  it('without the fallback as before; with it only when the batch recipe gives no figure', async () => {
-    expect(batchLineRate(true, 9, () => null)).toBeNull();
+  it('the own rate of a batch item counts only when its batch recipe gives no figure', async () => {
     expect(batchLineRate(true, 9, () => 4)).toEqual({ rate: 4, source: 'BATCH_RECIPE' });
-    expect(batchLineRate(false, 9, () => 4, 7)).toEqual({ rate: 9, source: 'PURCHASE' });
-    expect(batchLineRate(false, null, () => 4, 7)).toBeNull();
-    expect(batchLineRate(true, null, () => 4, 7)).toEqual({ rate: 4, source: 'BATCH_RECIPE' });
-    expect(batchLineRate(true, null, () => null, 7)).toEqual({ rate: 7, source: 'WIP_FALLBACK' });
-    const load = (fallback: { wip_fallback?: number }) => async () => new Map([['top', { output_quantity: 2, extra_cost: 1,
-      lines: [{ item_id: 'inner', quantity_stock_base: 1, is_wip: true, purchase_rate: null, ...fallback }] }]]);
-    expect((await batchUnitCosts(['top'], load({}))).get('top')).toBeNull();
-    expect((await batchUnitCosts(['top'], load({ wip_fallback: 5 }))).get('top')).toBe(3);
+    expect(batchLineRate(true, 7, () => null)).toEqual({ rate: 7, source: 'OWN' });
+    expect(batchLineRate(true, null, () => null)).toBeNull();
+    expect(batchLineRate(false, 9, () => 4)).toEqual({ rate: 9, source: 'OWN' });
+    expect(batchLineRate(false, null, () => 4)).toBeNull();
+    const load = (own_rate: number | null) => async () => new Map([['top', { output_quantity: 2, extra_cost: 1,
+      lines: [{ item_id: 'inner', quantity_stock_base: 1, is_wip: true, own_rate }] }]]);
+    expect((await batchUnitCosts(['top'], load(null))).get('top')).toBeNull();
+    expect((await batchUnitCosts(['top'], load(5))).get('top')).toBe(3);
   });
 });
 

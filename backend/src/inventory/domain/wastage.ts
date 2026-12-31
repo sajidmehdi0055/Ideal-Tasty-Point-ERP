@@ -3,7 +3,7 @@ import { idSchema } from '../../platform/validation/schemas.js';
 import { money } from '../../platform/text/money.js';
 import { plainText } from '../../platform/text/plain-text.js';
 import { cursorParam, dateParam, timestampText } from './paging.js';
-import { quantitySchema, RECIPE_ORDER_TYPES, RECIPE_PAGE_DEFAULT, recipeLimitParam, type Money, type Person, type Qty, type RecipeOrderType } from './recipe.js';
+import { quantitySchema, RECIPE_ORDER_TYPES, RECIPE_PAGE_DEFAULT, recipeLimitParam, type Money, type Person, type Qty, type RecipeOrderType, type StoredRateSource } from './recipe.js';
 import { toMicro } from './recipe-totals.js';
 
 /**
@@ -129,6 +129,9 @@ export function lineCostCents(quantityBase: string, rate: string): bigint {
   return (product + 5_000_000_000n) / 10_000_000_000n;
 }
 
+/** A rate per base unit as money for showing (2 decimals, half away from zero); costs are counted with the rate itself. */
+export const rateMoney = (rate: string): Money => money((roundedMicro(rate) + 5_000n) / 10_000n);
+
 /** Cents as money text (the one helper of platform/text/money: a negative value keeps its sign). */
 export const centsText: (cents: bigint) => Money = money;
 
@@ -174,7 +177,7 @@ export interface WastageDetailLine {
   stock_now?: Qty;
   /** purchase.view. */
   rate?: Money | null;
-  rate_source?: 'PURCHASE' | 'BATCH_RECIPE' | null;
+  rate_source?: StoredRateSource | null;
   cost?: Money | null;
   covered_by_count: { count_number: string } | null;
 }

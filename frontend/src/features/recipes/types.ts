@@ -75,7 +75,16 @@ export interface RecipeLine {
   /** Mahir 5.3: "Stock se kam hoga" = quantity_base × (1 + waste % / 100), stored (menu lines: = quantity_base). */
   quantity_stock_base: Qty;
   // only with purchase.view (omitted otherwise):
-  cost?: { rate_per_base: Money | null; rate_date: string | null; line_cost: Money | null; rate_source: 'PURCHASE' | 'BATCH_RECIPE' | null };
+  cost?: LineRate & { line_cost: Money | null };
+}
+
+/** Today's rate per base unit (PKQ-313: average, else default price; a batch item first its batch recipe); all null = no rate. */
+export interface LineRate {
+  /** 6 decimals: costs are counted with this one, so a preview equals the saved figure. */
+  rate: Qty | null;
+  /** The same in 2 decimals, for showing. */
+  rate_per_base: Money | null;
+  rate_source: 'AVERAGE' | 'DEFAULT' | 'BATCH_RECIPE' | null;
 }
 
 export interface RecipeVersion {

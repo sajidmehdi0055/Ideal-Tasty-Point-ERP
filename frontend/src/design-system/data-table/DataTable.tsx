@@ -152,8 +152,10 @@ export function DataTable({ settings, ariaLabel, caption, children, footer, maxH
                     // Explicit name so the resize handle inside does not become part of the header name.
                     aria-label={column.label}
                     data-column-id={column.id}
-                    className={`sticky top-0 h-row-header bg-canvas-sunken px-4 py-0 align-middle text-[11px] font-semibold uppercase tracking-[0.5px] whitespace-nowrap text-ink-muted shadow-[inset_0_-1px_0_var(--color-line)] ${
-                      activeHandle === column.id ? 'z-20' : 'z-10'
+                    className={`sticky top-0 h-row-header bg-canvas-sunken px-4 py-0 align-middle text-[11px] font-semibold uppercase tracking-[0.5px] whitespace-nowrap text-ink-muted ${
+                      column.pin === 'right'
+                        ? 'right-0 z-30 shadow-[inset_1px_0_0_var(--color-line),inset_0_-1px_0_var(--color-line)]'
+                        : `shadow-[inset_0_-1px_0_var(--color-line)] ${activeHandle === column.id ? 'z-20' : 'z-10'}`
                     } ${column.align === 'right' ? 'text-right' : 'text-left'}`}
                   >
                     <span data-column-label className={`block truncate ${column.hideLabel ? 'sr-only' : ''}`}>
@@ -367,17 +369,21 @@ interface DataCellProps extends TdHTMLAttributes<HTMLTableCellElement> {
   numeric?: boolean;
   /** Allow text to wrap instead of truncating with an ellipsis. */
   wrap?: boolean;
+  /** The cell of a column with `pin: 'right'`: stays at the right edge, over the cells that scroll under it. */
+  pin?: 'right';
 }
 
 /** Body cell. Truncates with an ellipsis by default so resized columns never overlap. */
-export function DataCell({ align, numeric = false, wrap = false, className = '', children, ...rest }: DataCellProps) {
+export function DataCell({ align, numeric = false, wrap = false, pin, className = '', children, ...rest }: DataCellProps) {
   const right = numeric || align === 'right';
   return (
     <td
       {...rest}
       className={`px-4 py-0 align-middle text-[13px] text-ink ${wrap ? '' : 'overflow-hidden text-ellipsis whitespace-nowrap'} ${
         right ? 'text-right' : 'text-left'
-      } ${numeric ? 'tabular-nums' : ''} ${focusRing} ${className}`}
+      } ${numeric ? 'tabular-nums' : ''} ${
+        pin === 'right' ? 'sticky right-0 z-[5] bg-canvas shadow-[inset_1px_0_0_var(--color-line)] [tr:hover>&]:bg-canvas-hover' : ''
+      } ${focusRing} ${className}`}
     >
       {children}
     </td>

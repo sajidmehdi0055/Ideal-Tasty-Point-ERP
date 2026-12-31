@@ -84,11 +84,10 @@ export function packLabelOf(pack: { pack_uom_name: string; conversion_factor: st
   return `${pack.pack_uom_name} of ${formatQuantityText(pack.conversion_factor).text} ${unitLabel(baseUom)}${brand}`;
 }
 
-/** Line cost = base quantity × rate per base unit, rounded to 2 decimals (5.5). */
-export function lineCostPaisa(base: bigint, rate: Money): bigint {
-  const ratePaisa = paisaOf(rate);
-  // millionths × paisa → paisa × 1e6; round half up.
-  return (base * ratePaisa + 500_000n) / 1_000_000n;
+/** Line cost = base quantity × rate per base unit (6 decimals), rounded to 2 decimals half up, as the server does. */
+export function lineCostPaisa(base: bigint, rate: Qty): bigint {
+  // millionths × millionths → paisa × 1e10.
+  return (base * (parseQuantity(rate) ?? 0n) + 5_000_000_000n) / 10_000_000_000n;
 }
 
 export function costText(paisa: bigint): string {
@@ -106,7 +105,7 @@ export interface CostTotal {
 }
 
 /** Total of the known line costs and the count of lines without a price. */
-export function totalCost(lines: { base: bigint | null; rate: Money | null | undefined }[]): CostTotal {
+export function totalCost(lines: { base: bigint | null; rate: Qty | null | undefined }[]): CostTotal {
   let known = 0n;
   let withoutPrice = 0;
   for (const line of lines) {

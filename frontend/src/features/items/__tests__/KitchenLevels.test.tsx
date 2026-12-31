@@ -20,7 +20,7 @@ const T = '2026-12-25T00:00:00Z';
 const CHEESE: Item = {
   id: 'i-1', item_code: 'ITM-1', branch_id: 'branch-main', item_name: 'Mozzarella', primary_item_type: 'RAW_MATERIAL', base_uom: 'KG', brand: 'Generic / No Brand',
   active: true, created_at: T, updated_at: T, category_id: null, alert_qty: '5.000000', reorder_qty: '10.000000', max_qty: '25.000000',
-  levels: { store_stock: '3.000000', branch_stock: '4.200000', status: 'LOW', suggested_qty: '22.000000' },
+  levels: { store_stock: '3.000000', kitchen_stock: '1.200000', in_transit: '0', branch_stock: '4.200000', status: 'LOW', suggested_qty: '22.000000' },
 };
 const kitchen = (location_id: string, location_name: string, extra: Partial<ItemKitchenLevel> = {}): ItemKitchenLevel => ({
   location_id, location_name, stock: null, alert_qty: null, reorder_qty: null, max_qty: null, status: 'NO_LEVELS', suggested_qty: null, ...extra,

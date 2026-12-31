@@ -606,6 +606,7 @@ describe('S-02 base_uom migration safety refinement (real authoritative CLI comm
         '202612310820_pos_tax_by_payment_method',
         '202612310830_accounts_purchase_stock_entries',
         '202612310850_pos_due_orders',
+        '202612310860_inventory_average_rate_source',
       ]);
 
       // Step i: confirm successful backfill, FK, preserved legacy text, Pack Variant structures, and valid Item behavior.

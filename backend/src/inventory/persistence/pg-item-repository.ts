@@ -43,9 +43,10 @@ function toItem(row: ItemRow): Item {
 
 function levelsOf(row: LevelsColumns): ItemLevels {
   return {
-    store_stock: row.lv_store_stock, branch_stock: row.lv_branch_stock, status: row.lv_status as LevelStatus,
+    store_stock: row.lv_store_stock, kitchen_stock: row.lv_kitchen_stock, in_transit: row.lv_in_transit, branch_stock: row.lv_branch_stock, status: row.lv_status as LevelStatus,
     suggested_qty: row.lv_suggested_qty, last_rate: row.lv_last_rate, min_rate: row.lv_min_rate, max_rate: row.lv_max_rate,
-    last_purchase_date: row.lv_last_purchase_date, avg_cost: row.lv_avg_cost, cost_source: row.lv_cost_source, stock_value: row.lv_stock_value,
+    last_purchase_date: row.lv_last_purchase_date, avg_cost: row.lv_avg_cost, unit_cost: row.lv_unit_cost,
+    cost_source: row.lv_cost_source, stock_value: row.lv_stock_value,
   };
 }
 
@@ -351,15 +352,19 @@ export class PgItemRepository implements ItemRepository {
     };
   }
 
-  /** D-13 `X-Item-Value-Summary` over every item matching the list filters (no limit). */
+  /**
+   * D-13 `X-Item-Value-Summary` over every item matching the list filters (no limit). `items_without_price` counts the active ones
+   * only, as the list shows them; the inactive ones with the filter active=false.
+   */
   async valueSummary(query: ItemListQuery, auth: AuthContext): Promise<ItemValueSummary> {
     const pattern = query.search === undefined ? null : `%${escapeLikePattern(query.search)}%`;
     const result = await readerFor(this.pool).query<{ total: string; without_price: number }>(
       `WITH base AS (
          SELECT im.id, im.alert_qty, im.reorder_qty, im.max_qty, im.default_price FROM item_master im WHERE ${ITEM_FILTER}
        ), ${itemLevelsCtes('$1')}
-       SELECT COALESCE(sum(stock_value), 0)::numeric(20,2)::text AS total, count(*) FILTER (WHERE unit_cost IS NULL)::int AS without_price
-       FROM levels`,
+       SELECT COALESCE(sum(lv.stock_value), 0)::numeric(20,2)::text AS total,
+              count(*) FILTER (WHERE lv.unit_cost IS NULL AND im.active = COALESCE($3::boolean, true))::int AS without_price
+       FROM levels lv JOIN item_master im ON im.id = lv.item_id`,
       [auth.branchId, pattern, query.active ?? null, query.category_id ?? null],
     );
     const row = result.rows[0]!;

@@ -190,7 +190,7 @@ describe('Batch recipe editor (Mahir 5.3)', () => {
   it('with purchase.view: line costs include waste, nested WIP rate from its batch recipe, "Batch ki qeemat" with total and unit cost', async () => {
     const priced = version({
       ...RICE_V1,
-      lines: [withCost(RICE_LINE, '260.00', '2121.60'), { ...withCost(MASALA_LINE, '900.00', '450.00'), cost: { rate_per_base: '900.00', rate_date: null, line_cost: '450.00', rate_source: 'BATCH_RECIPE' } }],
+      lines: [withCost(RICE_LINE, '260.00', '2121.60'), { ...withCost(MASALA_LINE, '900.00', '450.00'), cost: { rate: '900.000000', rate_per_base: '900.00', line_cost: '450.00', rate_source: 'BATCH_RECIPE' } }],
       batch_cost: { total: '2871.60', unit_cost: '143.58' },
     });
     stubApi(batchRoutes({ 'GET /api/inventory/batch-recipes/item-rice-batch': () => json(batchDetail({ active: priced, save_mode: null })) }));
@@ -208,7 +208,7 @@ describe('Batch recipe editor (Mahir 5.3)', () => {
     expect(screen.getByTestId('batch-cost-total')).toHaveTextContent('Rs 2,871.60');
     expect(screen.getByText('Kul (20 kg)')).toBeInTheDocument();
     expect(screen.getByTestId('batch-cost-unit')).toHaveTextContent('Rs 143.58 / kg');
-    expect(screen.getByText(/Rate = last purchase rate/)).toBeInTheDocument();
+    expect(screen.getByText(/Rate = aaj ka average rate \(average na ho to default price\)/)).toBeInTheDocument();
   });
 
   it('a line without rate: total and unit cost stay unknown, "1 line without rate"', async () => {
@@ -219,6 +219,7 @@ describe('Batch recipe editor (Mahir 5.3)', () => {
     expect(screen.getByTestId('batch-cost-total')).toHaveTextContent('—');
     expect(screen.getByTestId('batch-cost-unit')).toHaveTextContent('—');
     expect(screen.getByTestId('cost-1')).toHaveTextContent('no rate');
+    expect(screen.getByTestId('no-rate-note')).toHaveTextContent('Rate nahi: receiving ya default price chahiye');
   });
 
   it('a change keeps the header, needs a reason, and maps RECIPE_CYCLE to the offending line', async () => {

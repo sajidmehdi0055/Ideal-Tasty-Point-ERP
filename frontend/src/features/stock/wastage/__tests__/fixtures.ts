@@ -50,7 +50,7 @@ export const SPARE_ROW: WastageRow = {
 export function detailOf(row: WastageRow, overrides: Partial<WastageDetail> = {}): WastageDetail {
   return {
     ...row, recipe: null, unpriced_lines: 0,
-    lines: [{ line_no: 1, item: { id: 'item-cheese', code: 'RM-010', name: 'Mozzarella cheese', base_uom: 'KG' }, quantity_base: '2.000000', stock_now: '5.000000', rate: '550.00', rate_source: 'PURCHASE', cost: '1100.00', covered_by_count: null }],
+    lines: [{ line_no: 1, item: { id: 'item-cheese', code: 'RM-010', name: 'Mozzarella cheese', base_uom: 'KG' }, quantity_base: '2.000000', stock_now: '5.000000', rate: '550.00', rate_source: 'AVERAGE', cost: '1100.00', covered_by_count: null }],
     ...overrides,
   };
 }

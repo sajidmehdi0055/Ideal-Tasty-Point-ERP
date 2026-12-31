@@ -781,6 +781,11 @@ describe('the migration (acceptance 9)', () => {
     await runAuthoritativeMigrate(URL_DB, h.schema);
     expect(await applied()).toBe(before);
     const rows = await log('section=important');
+    // 202612310860 rightly refuses its own Down once lines are priced at the average or default rate; this test is about 11.1's Down, so
+    // the test's own lines get an old source first (no row is removed: the log must come back the same).
+    await h.admin.query(`BEGIN; SET LOCAL session_replication_role = replica;
+      UPDATE wastage_line SET rate_source = 'PURCHASE' WHERE rate_source IN ('AVERAGE', 'DEFAULT');
+      UPDATE production_batch_line SET rate_source = 'PURCHASE' WHERE rate_source IN ('AVERAGE', 'DEFAULT'); COMMIT`);
     await runAuthoritativeMigrateDownTo(URL_DB, h.schema, MIGRATION);
     await expect(runAuthoritativeMigrateDown(URL_DB, h.schema)).rejects.toThrow(/Rollback of slice 11\.1 refused/);
     expect(await functions()).toBe(6);

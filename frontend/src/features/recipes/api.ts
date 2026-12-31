@@ -4,7 +4,7 @@ import type { PackVariantView } from '../catalog-settings/pack-variants/types';
 import type {
   BatchRecipeSaveBody,
   DecisionBody,
-  Money,
+  LineRate,
   RecipeChangeRow,
   RecipeDetail,
   RecipeGroup,
@@ -105,10 +105,8 @@ export function getRecipeReview(versionId: string): Promise<RecipeReview> {
 }
 
 /** `GET /api/inventory/recipe-rates` row (8.3; `recipe.view` + `purchase.view`). */
-export interface RecipeRate {
+export interface RecipeRate extends LineRate {
   item_id: string;
-  rate_per_base: Money | null;
-  rate_date: string | null;
 }
 
 export function getRecipeRates(itemIds: string[]): Promise<RecipeRate[]> {

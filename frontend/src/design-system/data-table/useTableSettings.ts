@@ -14,7 +14,7 @@ export interface TableSettings {
   screenId: string;
   /** Every column the screen defined, in display order. */
   columns: readonly ColumnDef[];
-  /** True on a fine-pointer desktop ≥1024px. When false, density is always comfortable, all columns except `defaultHidden` ones show, no stored widths apply. */
+  /** True on a fine-pointer desktop ≥1024px. When false, density is always comfortable, all columns except `defaultHidden: true` ones show, no stored widths apply. */
   enabled: boolean;
   /** Effective density ('comfortable' whenever `enabled` is false). */
   density: Density;
@@ -61,7 +61,7 @@ export function useTableSettings(screenId: string, columns: readonly ColumnDef[]
       const column = byId.get(id);
       if (!column) return false;
       if (column.required) return true;
-      if (column.defaultHidden) return enabled && stored.shown.includes(id);
+      if (column.defaultHidden) return enabled ? stored.shown.includes(id) : column.defaultHidden === 'with-menu';
       return !enabled || !stored.hidden.includes(id);
     },
     [byId, enabled, stored.hidden, stored.shown],

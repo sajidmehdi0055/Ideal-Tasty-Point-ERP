@@ -10,10 +10,10 @@ import type { RetryIdentity } from '../application/recipe-repository.js';
 import type { WastageRepository } from '../application/wastage-repository.js';
 import { clip, trimQuantity } from '../domain/events.js';
 import { toPage, type Page } from '../domain/paging.js';
-import { fromMicro, recipeTotals, toMicro } from '../domain/recipe-totals.js';
-import type { Person, RecipeOrderType } from '../domain/recipe.js';
+import { fromMicro, recipeTotals } from '../domain/recipe-totals.js';
+import type { Person, RecipeOrderType, StoredRateSource } from '../domain/recipe.js';
 import {
-  centsText, DEFAULT_FOOD_ORDER_TYPE, isWastageDecider, lineCostCents, selfApproves,
+  centsText, DEFAULT_FOOD_ORDER_TYPE, isWastageDecider, lineCostCents, rateMoney, selfApproves,
   type WastageAccess, type WastageCreate, type WastageDecision, type WastageDetail, type WastageDetailLine, type WastageFilters, type WastageItemRef,
   type WastageKind, type WastageListQuery, type WastagePreview, type WastagePreviewQuery, type WastageReason, type WastageRow, type WastageStatus,
   type WastageSummary,
@@ -115,8 +115,6 @@ function price(lines: readonly Planned[], rates: Map<string, LineRate>): Pricing
   return { value: unpriced === 0 && priced.length > 0 ? centsText(total) : null, unpriced, lines: priced };
 }
 
-/** A stored or shown rate as money (2 decimals, half away from zero). */
-const moneyOfRate = (rate: string) => centsText((toMicro(rate.includes('.') ? rate.slice(0, rate.indexOf('.') + 7) : rate) + 5_000n) / 10_000n);
 
 interface RecipeInForce { versionId: string; versionNo: number; lines: { itemId: string; quantityBase: string; orderTypes: string[] | null }[] }
 
@@ -270,7 +268,7 @@ async function detailOf(db: Db, branchId: string, entry: EntryDbRow, actor: Acto
   let unpriced = 0;
   let value: { value: string | null; estimate: boolean } = { value: null, estimate: false };
   if (entry.status === 'APPROVED') {
-    const stored = (await db.query<{ line_no: number; item_id: string; quantity_base: string; rate: string | null; rate_source: 'PURCHASE' | 'BATCH_RECIPE' | null;
+    const stored = (await db.query<{ line_no: number; item_id: string; quantity_base: string; rate: string | null; rate_source: StoredRateSource | null;
       cost: string | null; count_number: string | null }>(
       `SELECT l.line_no, l.item_id, trim_scale(l.quantity_base)::text AS quantity_base, l.rate::text AS rate, l.rate_source, l.cost::text AS cost,
               c.count_number
@@ -282,7 +280,7 @@ async function detailOf(db: Db, branchId: string, entry: EntryDbRow, actor: Acto
     const items = await itemRefs(db, stored.map(line => line.item_id));
     lines = stored.map(line => ({
       line_no: line.line_no, item: items.get(line.item_id)!, quantity_base: line.quantity_base,
-      ...(access.canSeeCost ? { rate: line.rate === null ? null : moneyOfRate(line.rate), rate_source: line.rate_source, cost: line.cost } : {}),
+      ...(access.canSeeCost ? { rate: line.rate === null ? null : rateMoney(line.rate), rate_source: line.rate_source, cost: line.cost } : {}),
       covered_by_count: line.count_number === null ? null : { count_number: line.count_number },
     }));
     recipe = entry.recipe_version_id === null ? null : { version_id: entry.recipe_version_id, version_no: entry.recipe_version_no! };
@@ -306,7 +304,7 @@ async function detailOf(db: Db, branchId: string, entry: EntryDbRow, actor: Acto
         line_no: index + 1, item: items.get(line.itemId)!, quantity_base: trimQuantity(line.quantityBase),
         ...(access.canSeeStock ? { stock_now: stock.get(line.itemId) ?? '0' } : {}),
         ...(access.canSeeCost ? {
-          rate: rate.rate === null ? null : moneyOfRate(rate.rate.rate), rate_source: rate.rate?.source ?? null,
+          rate: rate.rate === null ? null : rateMoney(rate.rate.rate), rate_source: rate.rate?.source ?? null,
           cost: rate.cents === null ? null : centsText(rate.cents),
         } : {}),
         covered_by_count: covers.has(line.itemId) ? { count_number: covers.get(line.itemId)!.countNumber } : null,
@@ -385,7 +383,7 @@ async function approveLocked(client: PoolClient, auth: AuthContext, actor: Actor
      WHERE id = $1`,
     [entry.id, actor.id, decision.note, decision.key, decision.hash, recipe?.versionId ?? null],
   );
-  const stored = (await client.query<{ line_no: number; item_id: string; quantity_base: string; rate: string | null; rate_source: string | null;
+  const stored = (await client.query<{ line_no: number; item_id: string; quantity_base: string; rate: string | null; rate_source: StoredRateSource | null;
     cost: string | null; stock_movement_id: string | null; covered_by_count_line_id: string | null }>(
     `SELECT line_no, item_id, trim_scale(quantity_base)::text AS quantity_base, rate::text AS rate, rate_source, cost::text AS cost, stock_movement_id,
             covered_by_count_line_id FROM wastage_line WHERE wastage_id = $1 ORDER BY line_no`, [entry.id],
@@ -710,7 +708,7 @@ export class PgWastageRepository implements WastageRepository {
         item: items.get(line.itemId)!, quantity_base: trimQuantity(line.quantityBase),
         ...(stock !== null ? { stock_now: stock.get(line.itemId) ?? '0' } : {}),
         ...(access.canSeeCost ? {
-          rate: priced.lines[index]!.rate === null ? null : moneyOfRate(priced.lines[index]!.rate!.rate),
+          rate: priced.lines[index]!.rate === null ? null : rateMoney(priced.lines[index]!.rate!.rate),
           cost: priced.lines[index]!.cents === null ? null : centsText(priced.lines[index]!.cents!),
         } : {}),
       })),

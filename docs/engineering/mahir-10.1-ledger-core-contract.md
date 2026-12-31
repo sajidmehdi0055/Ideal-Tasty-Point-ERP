@@ -158,7 +158,7 @@ C14 exists because the cashier types each float and nothing records what happens
 
 - **P3:** a negative difference (rounding) goes to the credit side. A bill line keeps its freight in the cost, but the supplier does not credit it (PKQ-143, 144).
 - **P9:** the view `supplier_ledger_line` shows only the newest version, so the Inventory read view must expose all versions.
-- **P10:** `cost` uses the last purchase rate or the batch recipe, not the average (5.5); P11 evens it out. Lines without a rate are listed as `NO_RATE`, never posted as zero. Lines covered by a count are posted too: the count moved quantity, not money.
+- **P10:** `cost` uses the last purchase rate or the batch recipe, not the average (5.5); P11 evens it out. Lines without a rate are listed as `NO_RATE`, never posted as zero. Lines covered by a count are posted too: the count moved quantity, not money. **Replaced by PKQ-313 (2026-12-31): lines approved from then on hold the average rate, else the default price; older ones the last purchase rate.** [contract](fix-average-cost-and-item-list-contract.md)
 - **P11:** needs a count of every stock place at month end. Without it the month shows no food used, and the statements must say so.
 - **`production_batch.extra_cost`** is a costing figure, not money paid. Gas and wages are posted when paid; posting it too would count them twice.
 

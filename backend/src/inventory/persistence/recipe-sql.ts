@@ -1,27 +1,27 @@
 import type { PoolClient } from 'pg';
 import { likePattern, toPage, type Page } from '../domain/paging.js';
 import {
-  batchCostCents, batchHeaderChanged, batchLineRate, batchUnitCosts, diffCounts, diffLines, refOfKind, saveModeFor, type BatchCostSource, type BatchHeader, type LineCost, type Person, type RecipeChangeRow, type RecipeChangesQuery, type RecipeDetail,
+  batchCostCents, batchHeaderChanged, batchLineRate, batchUnitCosts, diffCounts, diffLines, refOfKind, saveModeFor, type BatchCostSource, type BatchHeader, type Person, type RateSource, type RecipeChangeRow, type RecipeChangesQuery, type RecipeDetail,
   type RecipeLine, type RecipeListQuery, type RecipeListRow, type RecipeOrderType, type RecipeRate, type RecipeReview, type RecipeSummary, type RecipeTarget,
-  type RecipeTargetKind, type RecipeTargetRef, type RecipeVersion, type RecipeVersionStatus, type RecipeVersionSummary, type RecipeVersionsQuery, type StockItemType,
+  type RecipeTargetKind, type RecipeTargetRef, type RecipeVersion, type RecipeVersionStatus, type RecipeVersionSummary, type RecipeVersionsQuery, type StockItemType, type StoredRateSource,
 } from '../domain/recipe.js';
 import type { RecipeGroupRef } from '../domain/recipe-group.js';
 import { money, signedPaisa } from '../../platform/text/money.js';
 import type { ActorRow } from './actor-row.js';
+import { lineCostCents, rateMoney } from '../domain/wastage.js';
 import { NEWEST_PURCHASE_FIRST, PURCHASE_RATE_JOINS, PURCHASE_UNIT_RATE } from './item-cost.js';
 
 /**
  * The read SQL of RCP-1 (docs/engineering/rcp-1-prd-0-contract.md 5, 8.3,
  * 8.4). Inventory reads the menu only through POS's read-contract view
- * pos_menu_recipe_target (MODULE-BOUNDARIES). Cost (5.5) only when the
- * caller may see purchase rates: the last purchase record of the item (any
- * supplier, brand or pack) ÷ its pack's factor; a WIP item has no price.
+ * pos_menu_recipe_target (MODULE-BOUNDARIES). Cost only when the caller may
+ * see purchase rates (purchase.view), at the rates of readLineRates: one
+ * average rate everywhere (PKQ-313, fix-average-cost-and-item-list-contract.md 1).
  *
  * Mahir 5.3 (docs/engineering/mahir-5.3-batch-recipe-contract.md 3): a batch
  * recipe's target is a WIP item of item_master, read in the same TargetRow
  * shape (kind BATCH, size_name = the item's base unit); its head is found
- * by menu_recipe.wip_item_id (target_id is NULL). In a batch version a WIP
- * line is priced from that item's batch recipe in force (batchUnitCosts).
+ * by menu_recipe.wip_item_id (target_id is NULL).
  */
 export type Db = Pick<PoolClient, 'query'>;
 
@@ -114,32 +114,22 @@ const VERSION_SELECT = `
 interface LineRow {
   version_id: string; line_no: number; item_id: string; item_code: string; item_name: string; item_type: StockItemType; base_uom: string;
   pack_variant_id: string | null; pack_label: string | null; quantity: string; conversion_factor: string; quantity_base: string;
-  order_types: RecipeOrderType[] | null; waste_pct: string | null; quantity_stock_base: string; in_batch: boolean;
-  rate_per_base?: string | null; rate_date?: string | null; line_cost?: string | null;
+  order_types: RecipeOrderType[] | null; waste_pct: string | null; quantity_stock_base: string;
 }
 
-/** The last purchase rate per base unit of `l.item_id` (5.5); none for a WIP item (made, never bought). */
-const RATE_LATERAL = `
-  LEFT JOIN LATERAL (
-    SELECT pr.rate / rpv.conversion_factor AS rate, pr.purchase_date
-    FROM purchase_record pr JOIN pack_variant rpv ON rpv.id = pr.pack_variant_id
-    WHERE pr.item_id = im.id AND im.primary_item_type <> 'WIP_SEMI_FINISHED'
-    ORDER BY pr.purchase_date DESC, pr.created_at DESC, pr.id DESC LIMIT 1) r ON true`;
-
 /**
- * Which rate per base unit an ingredient has: PURCHASE = its last purchase (RATE_LATERAL; recipe screens, production, wastage);
- * AVERAGE = today's weighted average, else the default price; NEWEST = the newest purchase as "Last price" on the Item page, else the
- * AVERAGE one (both Mahir 6.5, docs/engineering/mahir-6.5-food-cost-contract.md F-4..F-6). In the last two the row of a WIP item
- * holds its own average / default price: the fallback when its batch recipe gives no figure (F-5).
+ * Which own rate per base unit an item has (docs/engineering/mahir-6.5-food-cost-contract.md F-4..F-6): AVERAGE = today's weighted
+ * average, else the default price — the rate of recipes, production, wastage and the food cost report (PKQ-313); NEWEST = the newest
+ * purchase as "Last price" on the Item page, else the AVERAGE one (the food cost report only). The row of a WIP item holds its own
+ * average / default price: the fallback when its batch recipe gives no figure (F-5).
  */
-export type RateSetting = 'PURCHASE' | 'AVERAGE' | 'NEWEST';
+export type RateSetting = 'AVERAGE' | 'NEWEST';
 
 /**
  * Joins the rate of item `im` as `r` (rate, source; no row or a null rate = none). OFFSET 0 keeps PostgreSQL on the item's own purchases:
  * without it, it walks the whole list by date for an item that was never purchased.
  */
 function rateJoin(setting: RateSetting): string {
-  if (setting === 'PURCHASE') return RATE_LATERAL;
   const newest = setting === 'NEWEST';
   return `
   LEFT JOIN item_cost ric ON ric.item_id = im.id
@@ -166,7 +156,7 @@ function person(id: string, name: string, role: string): Person {
  * 5.3: the batch versions in force of these WIP items, with their lines and
  * rates of the setting (the loader of batchUnitCosts).
  */
-async function loadBatchCostSources(db: Db, itemIds: string[], setting: RateSetting = 'PURCHASE'): Promise<Map<string, BatchCostSource>> {
+async function loadBatchCostSources(db: Db, itemIds: string[], setting: RateSetting): Promise<Map<string, BatchCostSource>> {
   const result = await db.query<{ wip_item_id: string; output_quantity: string; extra_cost: string; item_id: string; quantity_stock_base: string;
     is_wip: boolean; rate: string | null }>(
     `SELECT h.wip_item_id, v.output_quantity::text AS output_quantity, v.extra_cost::text AS extra_cost, l.item_id,
@@ -182,75 +172,66 @@ async function loadBatchCostSources(db: Db, itemIds: string[], setting: RateSett
   const sources = new Map<string, BatchCostSource>();
   for (const row of result.rows) {
     const source = sources.get(row.wip_item_id) ?? { output_quantity: Number(row.output_quantity), extra_cost: Number(row.extra_cost), lines: [] };
-    const rate = row.rate === null ? null : Number(row.rate);
     source.lines.push({ item_id: row.item_id, quantity_stock_base: Number(row.quantity_stock_base), is_wip: row.is_wip,
-      purchase_rate: rate, ...(setting === 'PURCHASE' || !row.is_wip ? {} : { wip_fallback: rate }) });
+      own_rate: row.rate === null ? null : Number(row.rate) });
     sources.set(row.wip_item_id, source);
   }
   return sources;
 }
 
-/** A stock line's rate per base unit (5.3 rule): its value as text (unrounded) and where it comes from; null = no rate. */
-export type LineRate = { rate: string; source: 'PURCHASE' | 'BATCH_RECIPE' } | null;
-/** The rate of the settings AVERAGE and NEWEST (6 decimals); a WIP item with the source AVERAGE / DEFAULT has no usable batch recipe. */
-export type ItemRate = { rate: string; source: 'PURCHASE' | 'BATCH_RECIPE' | 'AVERAGE' | 'DEFAULT' } | null;
+/** An item's rate per base unit today (6 decimals) and where it comes from; null = no rate. A WIP item with AVERAGE / DEFAULT has no usable batch recipe. */
+export type LineRate = { rate: string; source: RateSource } | null;
+/** The rate of the setting NEWEST: also PURCHASE, the newest purchase. */
+export type NewestRate = { rate: string; source: StoredRateSource } | null;
 
 /**
- * Mahir 5.4 / 5.5 (mahir-5.4-production-contract.md 4, mahir-5.5-wastage-contract.md 1.6): the rate per base unit
- * of each stock item of the branch, for costs stored at Finalize / approval. One rule with the recipe screens
- * (batchLineRate): a non-WIP item costs its last purchase rate (RATE_LATERAL, unrounded); a WIP item the unit cost
- * of its batch recipe in force (batchUnitCosts, nested); else no rate. Mahir 6.5 asks for another setting (RateSetting).
+ * The rate per base unit of each stock item of the branch: the one rule (batchLineRate) of the recipe screens, production, wastage
+ * (stored at Finalize / approval) and the food cost report. A WIP item costs the unit cost of its batch recipe in force
+ * (batchUnitCosts, nested), else its own rate; any other item its own rate of the setting; else no rate.
  */
-export async function readLineRates(db: Db, branchId: string, itemIds: readonly string[]): Promise<Map<string, LineRate>>;
-export async function readLineRates(db: Db, branchId: string, itemIds: readonly string[], setting: 'AVERAGE' | 'NEWEST'): Promise<Map<string, ItemRate>>;
-export async function readLineRates(db: Db, branchId: string, itemIds: readonly string[], setting: RateSetting = 'PURCHASE'): Promise<Map<string, ItemRate>> {
+export async function readLineRates(db: Db, branchId: string, itemIds: readonly string[], setting?: 'AVERAGE'): Promise<Map<string, LineRate>>;
+export async function readLineRates(db: Db, branchId: string, itemIds: readonly string[], setting: 'NEWEST'): Promise<Map<string, NewestRate>>;
+export async function readLineRates(db: Db, branchId: string, itemIds: readonly string[], setting: RateSetting = 'AVERAGE'): Promise<Map<string, NewestRate>> {
   const ids = [...new Set(itemIds)];
   if (ids.length === 0) return new Map();
-  const result = await db.query<{ id: string; is_wip: boolean; rate: string | null; source: 'PURCHASE' | 'AVERAGE' | 'DEFAULT' | null }>(
-    `SELECT im.id, im.primary_item_type = 'WIP_SEMI_FINISHED' AS is_wip, r.rate::text AS rate, ${setting === 'PURCHASE' ? "'PURCHASE'" : 'r.source'} AS source
+  const result = await db.query<{ id: string; is_wip: boolean; rate: string | null; source: Exclude<StoredRateSource, 'BATCH_RECIPE'> | null }>(
+    `SELECT im.id, im.primary_item_type = 'WIP_SEMI_FINISHED' AS is_wip, r.rate::text AS rate, r.source
      FROM item_master im ${rateJoin(setting)}
      WHERE im.id = ANY($1::uuid[]) AND im.branch_id = $2`,
     [ids, branchId],
   );
   const nested = await batchUnitCosts(result.rows.filter(row => row.is_wip).map(row => row.id), wip => loadBatchCostSources(db, wip, setting));
-  const rates = new Map<string, ItemRate>();
-  for (const row of result.rows) {
-    const own = row.rate === null ? null : Number(row.rate);
-    const rate = batchLineRate(row.is_wip, own, () => nested.get(row.id) ?? null, setting === 'PURCHASE' ? null : own);
-    rates.set(row.id, rate === null ? null
-      : rate.source === 'BATCH_RECIPE' ? { rate: rate.rate.toFixed(6), source: 'BATCH_RECIPE' } : { rate: row.rate!, source: row.source! });
-  }
-  return rates;
+  return new Map(result.rows.map(row => {
+    const rate = batchLineRate(row.is_wip, row.rate === null ? null : Number(row.rate), () => nested.get(row.id) ?? null);
+    // The item's own rate as the database holds it, never through a float.
+    return [row.id, rate === null ? null
+      : rate.source === 'BATCH_RECIPE' ? { rate: rate.rate.toFixed(6), source: 'BATCH_RECIPE' } : { rate: row.rate!, source: row.source! }];
+  }));
 }
 
-async function readLines(db: Db, versionIds: string[], withCost: boolean): Promise<Map<string, RecipeLine[]>> {
+/** A rate as the recipe answers carry it: exact for calculating, 2 decimals for showing. */
+const shownRate = (rate: LineRate) => (rate === null
+  ? { rate: null, rate_per_base: null, rate_source: null }
+  : { rate: rate.rate, rate_per_base: rateMoney(rate.rate), rate_source: rate.source });
+
+async function readLines(db: Db, branchId: string, versionIds: string[], withCost: boolean): Promise<Map<string, RecipeLine[]>> {
   const result = await db.query<LineRow>(
     `SELECT l.version_id, l.line_no, l.item_id, im.item_code, im.item_name, im.primary_item_type AS item_type, bu.name AS base_uom,
             l.pack_variant_id,
             CASE WHEN l.pack_variant_id IS NULL THEN NULL ELSE pu.name || ' of ' || trim_scale(l.conversion_factor)::text || ' ' || bu.name END AS pack_label,
             trim_scale(l.quantity)::text AS quantity, trim_scale(l.conversion_factor)::text AS conversion_factor,
             trim_scale(l.quantity_base)::text AS quantity_base, l.order_types,
-            trim_scale(l.waste_pct)::text AS waste_pct, trim_scale(l.quantity_stock_base)::text AS quantity_stock_base,
-            h.target_kind = 'BATCH' AS in_batch
-            ${withCost ? `, round(r.rate, 2)::text AS rate_per_base, r.purchase_date::text AS rate_date,
-              round(l.quantity_stock_base * r.rate, 2)::text AS line_cost` : ''}
+            trim_scale(l.waste_pct)::text AS waste_pct, trim_scale(l.quantity_stock_base)::text AS quantity_stock_base
      FROM menu_recipe_line l
-     JOIN menu_recipe_version lv ON lv.id = l.version_id
-     JOIN menu_recipe h ON h.id = lv.recipe_id
      JOIN item_master im ON im.id = l.item_id
      JOIN uom_master bu ON bu.id = l.base_uom_id
      LEFT JOIN pack_variant pv ON pv.id = l.pack_variant_id
      LEFT JOIN uom_master pu ON pu.id = pv.pack_uom_id
-     ${withCost ? RATE_LATERAL : ''}
      WHERE l.version_id = ANY($1::uuid[])
      ORDER BY l.version_id, l.line_no`,
     [versionIds],
   );
-  // 5.3: a WIP line of a batch version costs the unit cost of that item's batch recipe in force (menu WIP lines: no price, RCP-1 5.5).
-  const nested = withCost
-    ? await batchUnitCosts(result.rows.filter(row => row.in_batch && row.item_type === 'WIP_SEMI_FINISHED').map(row => row.item_id),
-      ids => loadBatchCostSources(db, ids))
-    : new Map<string, number | null>();
+  const rates = withCost ? await readLineRates(db, branchId, result.rows.map(row => row.item_id)) : null;
   const lines = new Map<string, RecipeLine[]>();
   for (const row of result.rows) {
     const line: RecipeLine = {
@@ -259,18 +240,9 @@ async function readLines(db: Db, versionIds: string[], withCost: boolean): Promi
       conversion_factor: row.conversion_factor, quantity_base: row.quantity_base, order_types: row.order_types,
       waste_pct: row.waste_pct, quantity_stock_base: row.quantity_stock_base,
     };
-    if (withCost) {
-      // One rule with the nested cost (batchLineRate); a WIP line of a menu version has no batch unit here (no price, RCP-1 5.5).
-      const purchase = row.rate_per_base === null || row.rate_per_base === undefined ? null : Number(row.rate_per_base);
-      const rate = batchLineRate(row.item_type === 'WIP_SEMI_FINISHED', purchase, () => (row.in_batch ? nested.get(row.item_id) ?? null : null));
-      const cost: LineCost = rate === null
-        ? { rate_per_base: null, rate_date: null, line_cost: null, rate_source: null }
-        : rate.source === 'PURCHASE'
-          // The purchase figures as the SQL rounded them (line cost from the unrounded rate, RCP-1 5.5).
-          ? { rate_per_base: row.rate_per_base!, rate_date: row.rate_date ?? null, line_cost: row.line_cost ?? null, rate_source: 'PURCHASE' }
-          : { rate_per_base: rate.rate.toFixed(2), rate_date: null,
-            line_cost: (Math.round(Number(row.quantity_stock_base) * rate.rate * 100) / 100).toFixed(2), rate_source: 'BATCH_RECIPE' };
-      line.cost = cost;
+    if (rates) {
+      const rate = rates.get(row.item_id) ?? null;
+      line.cost = { ...shownRate(rate), line_cost: rate === null ? null : money(lineCostCents(row.quantity_stock_base, rate.rate)) };
     }
     const list = lines.get(row.version_id) ?? [];
     list.push(line);
@@ -313,11 +285,11 @@ function batchHeaderOf(row: VersionRow): BatchHeader | null {
 }
 
 /** Full versions (lines, names, base number; cost with `withCost`) by id. */
-export async function readVersions(db: Db, ids: (string | null)[], withCost: boolean): Promise<Map<string, RecipeVersion>> {
+export async function readVersions(db: Db, branchId: string, ids: (string | null)[], withCost: boolean): Promise<Map<string, RecipeVersion>> {
   const wanted = [...new Set(ids.filter((id): id is string => id !== null))];
   if (wanted.length === 0) return new Map();
   const rows = await db.query<VersionRow>(`${VERSION_SELECT} WHERE v.id = ANY($1::uuid[])`, [wanted]);
-  const lines = await readLines(db, wanted, withCost);
+  const lines = await readLines(db, branchId, wanted, withCost);
   return new Map(rows.rows.map(row => [row.id, toVersion(row, lines.get(row.id) ?? [], withCost)]));
 }
 
@@ -393,7 +365,7 @@ export async function readCurrentGroup(db: Db, recipeId: string | null): Promise
 
 export async function readDetail(db: Db, target: TargetRow, viewer: RecipeViewer): Promise<RecipeDetail> {
   const state = await readRecipeState(db, refOfTarget(target));
-  const versions = await readVersions(db, [state.activeId, state.pendingId], viewer.withCost);
+  const versions = await readVersions(db, target.branch_id, [state.activeId, state.pendingId], viewer.withCost);
   const active = state.activeId ? versions.get(state.activeId) ?? null : null;
   const waiting = state.pendingId ? versions.get(state.pendingId) ?? null : null;
   return {
@@ -415,7 +387,7 @@ export async function readReview(db: Db, branchId: string, versionId: string, vi
   if (!head) return null;
   const target = await readTarget(db, branchId, refOfTarget(head));
   if (!target) return null;
-  const versions = await readVersions(db, [head.id, head.base_version_id, head.active_id], viewer.withCost);
+  const versions = await readVersions(db, branchId, [head.id, head.base_version_id, head.active_id], viewer.withCost);
   const version = versions.get(head.id)!;
   const base = head.base_version_id ? versions.get(head.base_version_id) ?? null : null;
   return {
@@ -546,7 +518,7 @@ export async function listChanges(db: Db, branchId: string, query: RecipeChanges
   );
   const kept = result.rows.slice(0, query.limit);
   const targets = await readTargets(db, branchId, kept.map(refOfTarget));
-  const versions = await readVersions(db, kept.flatMap(row => [row.id, row.base_version_id]), false);
+  const versions = await readVersions(db, branchId, kept.flatMap(row => [row.id, row.base_version_id]), false);
   return toPage(result.rows, query.limit, row => [row.sort_at, row.id], (row): RecipeChangeRow => {
     const version = versions.get(row.id);
     const base = row.base_version_id ? versions.get(row.base_version_id) : undefined;
@@ -563,16 +535,10 @@ export async function listChanges(db: Db, branchId: string, query: RecipeChanges
   });
 }
 
-/** Rates per base unit of the given stock items of the branch (8.3 recipe-rates); items of another branch are left out. */
+/** Rates per base unit of the given stock items of the branch (8.3 recipe-rates), by id; items of another branch are left out. */
 export async function readRates(db: Db, branchId: string, itemIds: string[]): Promise<RecipeRate[]> {
-  const result = await db.query<RecipeRate>(
-    `SELECT im.id AS item_id, round(r.rate, 2)::text AS rate_per_base, r.purchase_date::text AS rate_date
-     FROM item_master im ${RATE_LATERAL}
-     WHERE im.id = ANY($1::uuid[]) AND im.branch_id = $2
-     ORDER BY im.id`,
-    [itemIds, branchId],
-  );
-  return result.rows;
+  const rates = await readLineRates(db, branchId, itemIds);
+  return [...rates].sort(([a], [b]) => (a < b ? -1 : 1)).map(([itemId, rate]) => ({ item_id: itemId, ...shownRate(rate) }));
 }
 
 /* ---------- Mahir 6.4: where an item is used ---------- */

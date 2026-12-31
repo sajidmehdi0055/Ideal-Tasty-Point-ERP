@@ -12,14 +12,10 @@ import { key, rcp1Fixtures } from './helpers/rcp1-fixtures.js';
 const h = createHarness('prd54');
 let f: Awaited<ReturnType<typeof rcp1Fixtures>>;
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
-let box = '';
-let brand = '';
 
 beforeAll(async () => {
   await h.setUp();
   f = await rcp1Fixtures(h);
-  box = (await h.ok('Owner', 'POST', '/api/inventory/uoms', { name: uniq('BOX'), unit_type: 'PACKAGING' })).json().id;
-  brand = f.brand.id;
   await h.addUser('Plain', 'MANAGER', { overrides: [['purchase.view', 'DENY'], ['stock.view', 'DENY']] });
 }, 180_000);
 afterAll(() => h.tearDown());
@@ -36,18 +32,10 @@ const reverse = (who: string, id: string, reason = 'Wrong count entered', header
 const get = async (who: string, id: string) => (await h.ok(who, 'GET', `${P}/${id}`)).json() as Json;
 const err = (response: { statusCode: number; json: () => Json }) => [response.statusCode, response.json().error];
 
-/** A stock item of the branch; `rate`: its last purchase per kg (a BOX of 1 kg). */
+/** A stock item of the branch; `rate`: its default price per kg, its rate while it has no average (PKQ-313). */
 async function item(name: string, type: 'RAW_MATERIAL' | 'WIP_SEMI_FINISHED' | 'FINISHED_SELLING_PRODUCT', rate: string | null = null, needs = false) {
-  const made = (await h.ok('Owner', 'POST', '/api/inventory/items', { item_name: uniq(name), primary_item_type: type, base_uom: f.kg.name, brand: 'House',
-    needs_kitchen_approval: needs })).json() as { id: string };
-  if (rate !== null) {
-    const pack = (await h.ok('Owner', 'POST', '/api/inventory/pack-variants', { item_id: made.id, brand_id: brand, pack_uom_id: box, conversion_factor: '1' })).json().id;
-    const supplier = randomUUID();
-    await h.admin.query(`INSERT INTO supplier_master (id, name, type) VALUES ($1, $2, 'CASH')`, [supplier, uniq('Supplier')]);
-    await h.admin.query(`INSERT INTO purchase_record (id, supplier_id, item_id, brand_id, pack_variant_id, quantity, rate, purchase_date)
-      VALUES ($1, $2, $3, $4, $5, 1, $6, DATE '2026-12-01')`, [randomUUID(), supplier, made.id, brand, pack, rate]);
-  }
-  return made.id;
+  return ((await h.ok('Owner', 'POST', '/api/inventory/items', { item_name: uniq(name), primary_item_type: type, base_uom: f.kg.name, brand: 'House',
+    needs_kitchen_approval: needs, ...(rate === null ? {} : { default_price: rate }) })).json() as { id: string }).id;
 }
 const manual = (outputs: Json[], lines: Json[], extra: Json = {}) => ({ mode: 'MANUAL', outputs, lines, ...extra });
 /** Moves a production to yesterday (test-only: the schema owner bypasses the guard triggers in this disposable schema). */
@@ -153,7 +141,7 @@ describe('RECIPE production (contract 1.2 – 1.5, 3.4)', () => {
     const seen = await get('Owner', d.id);
     expect(seen).toMatchObject({ total_cost: '2980.00', costs: { input_cost: '1980.00', extra_cost: '1000.00', total_cost: '2980.00', unpriced_lines: 0 },
       outputs: [{ cost: '2980.00', unit_cost: '75.443038', share_pct: '100' }],
-      lines: [{ rate: '100', rate_source: 'PURCHASE', cost: '1650.00' }, { rate: '50', cost: '330.00' }] });
+      lines: [{ rate: '100', rate_source: 'DEFAULT', cost: '1650.00' }, { rate: '50', cost: '330.00' }] });
     const plain = await get('Plain', d.id);
     for (const field of ['total_cost', 'costs']) expect(plain).not.toHaveProperty(field);
     expect(plain.outputs[0]).not.toHaveProperty('cost');

@@ -219,8 +219,7 @@ function FoodCostScreen() {
         Recipe cost = recipe ki har cheez × aaj ka average rate (average na ho to item ki default price). Batch ki cheez ka rate us ki batch recipe se. Food
         cost % = recipe cost ÷ price. Margin = price − recipe cost.{live && taxInPrices(live.report.rows) ? ' Dono tax ke baghair wali price se.' : ''} Price menu ki price hai; delivery app ka commission nahi ghataya. Kisi ek cheez ka bhi rate
         na ho to cost nahi dikhaya jata.
-        {withLast ? ` “Aakhri khareed par” = wahi recipe sab se nayi khareed ke rate se; ${FALLBACK_NOTE}` : ''} Recipe
-        ki screen aakhri khareed ka rate dikhati hai, is liye wahan cost alag ho sakta hai. Deals aur add-ons is report mein nahi.
+        {withLast ? ` “Aakhri khareed par” = wahi recipe sab se nayi khareed ke rate se; ${FALLBACK_NOTE}` : ''} Deals aur add-ons is report mein nahi.
       </p>
     </div>
   );

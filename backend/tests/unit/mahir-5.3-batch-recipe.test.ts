@@ -125,8 +125,8 @@ describe('batch cost (contract 1.5, 3)', () => {
   });
 
   const source = (output: number, extra: number, lines: BatchCostSource['lines']): BatchCostSource => ({ output_quantity: output, extra_cost: extra, lines });
-  const raw = (item: string, quantity: number, rate: number | null) => ({ item_id: item, quantity_stock_base: quantity, is_wip: false, purchase_rate: rate });
-  const wip = (item: string, quantity: number) => ({ item_id: item, quantity_stock_base: quantity, is_wip: true, purchase_rate: null });
+  const raw = (item: string, quantity: number, rate: number | null) => ({ item_id: item, quantity_stock_base: quantity, is_wip: false, own_rate: rate });
+  const wip = (item: string, quantity: number) => ({ item_id: item, quantity_stock_base: quantity, is_wip: true, own_rate: null });
 
   it('nested: a WIP line costs its own batch unit cost; no batch recipe in force -> null; each item loaded once (memo)', async () => {
     const graph: Record<string, BatchCostSource> = {
@@ -149,17 +149,18 @@ describe('batch cost (contract 1.5, 3)', () => {
     expect(new Set(loaded).size).toBe(loaded.length);
   });
 
-  it('one rate rule (batchLineRate): WIP -> batch unit cost else none, its purchase rate never used; other -> purchase rate', async () => {
+  it('one rate rule (batchLineRate): WIP -> batch unit cost, else its own rate; other -> own rate (PKQ-313)', async () => {
     const unit = vi.fn(() => 60);
     expect(batchLineRate(true, 999, unit)).toEqual({ rate: 60, source: 'BATCH_RECIPE' });
-    expect(batchLineRate(true, 999, () => null)).toBeNull();
-    expect(batchLineRate(false, 12.5, unit)).toEqual({ rate: 12.5, source: 'PURCHASE' });
+    expect(batchLineRate(true, 999, () => null)).toEqual({ rate: 999, source: 'OWN' });
+    expect(batchLineRate(true, null, () => null)).toBeNull();
+    expect(batchLineRate(false, 12.5, unit)).toEqual({ rate: 12.5, source: 'OWN' });
     expect(batchLineRate(false, null, unit)).toBeNull();
     expect(unit).toHaveBeenCalledTimes(1);
-    // The nested cost follows the same rule: a WIP line with a stray purchase rate and no batch recipe is unpriced.
+    // The nested cost follows the same rule: a WIP line without a batch recipe costs its own rate.
     const costs = await batchUnitCosts(['X'], async ids =>
-      new Map(ids.filter(id => id === 'X').map(id => [id, source(1, 0, [{ item_id: 'W', quantity_stock_base: 1, is_wip: true, purchase_rate: 5 }])])));
-    expect(costs.get('X')).toBeNull();
+      new Map(ids.filter(id => id === 'X').map(id => [id, source(1, 0, [{ item_id: 'W', quantity_stock_base: 1, is_wip: true, own_rate: 5 }])])));
+    expect(costs.get('X')).toBe(5);
   });
 
   it('depth limit: a chain deeper than the limit has no rate; within it, it is priced', async () => {

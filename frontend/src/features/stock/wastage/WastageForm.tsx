@@ -12,6 +12,7 @@ import { RecipeItemPicker, type PickedItem } from '../../recipes/RecipeItemPicke
 import { RecipeTargetSearch } from '../../recipes/RecipeTargetSearch';
 import { cleanFreeText, freeTextError } from '../../recipes/text';
 import type { RecipeListRow } from '../../recipes/types';
+import { NoRateNote } from '../components/RateNotes';
 import { parseQuantity } from '../quantity';
 import { usePackLookup } from '../receiving/pack-lookup';
 import type { StockLocation } from '../types';
@@ -404,6 +405,7 @@ function PreviewPanel({
           </span>
         </p>
       ) : null}
+      {showCost && value.total === null ? <NoRateNote /> : null}
       {short.length > 0 ? (
         <p role="status" className="flex items-start gap-1.5 font-medium text-warning-700" data-testid="below-zero-warning">
           <TriangleAlertIcon className="mt-1 h-4 w-4 shrink-0" />
