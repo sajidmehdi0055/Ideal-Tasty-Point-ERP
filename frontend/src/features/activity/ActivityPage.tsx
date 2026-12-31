@@ -46,7 +46,7 @@ const TAGS: Record<ActivityKind, { label: string; tone: BadgeTone }> = {
   LOGIN: { label: 'Login', tone: 'neutral' },
   OTHER: { label: 'Print', tone: 'neutral' },
 };
-const IMPORTANT_TITLE = 'Khaas kaam: cancel, discount, qeemat, stock, ijazat, ghalat login';
+const IMPORTANT_TITLE = 'Khaas kaam: cancel, discount, qeemat, stock, ijazat, ghalat login, rider ne slip se kam diye';
 /** From here the details stand beside the list; below it they open under the row. */
 const ASIDE_QUERY = '(min-width: 1200px)';
 const SEARCH_DEBOUNCE_MS = 300;

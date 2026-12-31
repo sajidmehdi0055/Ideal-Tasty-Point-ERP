@@ -1113,7 +1113,9 @@ export interface Spare {   // PKQ-69; also the KDS_SPARE live row (no price)
   created_at: string; closed_by_name: string | null; closed_at: string | null; close_reason: string | null }
 export interface RefundPartOut { part_no: number; method_name: string; method_kind: PayKind; payout_kind: PayKind; amount: Money; reference: string | null;
                           customer?: { id: string; name: string; phone: string } | null }   // left out without customer.view (POS-3 credit view)
-export interface RefundBrief { id: string; refund_number: number; amount: Money; tax_amount: Money; reason: string; refunded_by_name: string;
+export interface RefundBrief { id: string; refund_number: number; amount: Money; tax_amount: Money;
+                        /** Mahir 11.3: the part of `tax_amount` at the digital rate; null for a bill of one rate. */
+                        digital_tax_amount?: Money | null; reason: string; refunded_by_name: string;
                         approved_by_name: string | null; created_at: string; business_date: string }
 export interface Refund extends RefundBrief {
   bill_id: string; bill_number: number; bill_label?: string; order_id: string; order_number: number; token_no: number | null;

@@ -72,6 +72,8 @@ export interface ZReport {
   refunds: Money;
   payments: PaymentRow[];
   not_paid: { orders: number; amount: Money } | null;
+  /** The tax in `total.tax` that the bills do not have (Mahir 11.3). */
+  slip_tax_difference: Money;
   cancelled: { whole: CancelRow; part: CancelRow; total: CancelRow };
   cash: CashParts & {
     expenses_by_head: { head_id: string; head_name: string; net: Money }[];

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderWithAuth } from '../../../test/auth';
 import { apiError, stubApi, type RouteHandler } from '../../catalog-settings/__tests__/fetch-routes';
@@ -16,6 +16,7 @@ import { BillReceipt } from '../pay/receipt/Receipts';
 import { DayReportPage } from '../reports/DayReportPage';
 import { DaySummary80 } from '../reports/DaySummary80';
 import { ZReportPage } from '../reports/ZReportPage';
+import { ZSlip80 } from '../reports/ZSlip80';
 import { ReceiveDialog } from '../riders/ReceiveDialog';
 import { RiderReceiptPrint } from '../riders/receipt/RiderReceipt';
 import { RiderSlipPrint } from '../riders/receipt/RiderSlip';
@@ -410,15 +411,18 @@ describe('a refund of a two-rate bill (7.4)', () => {
   const payment = (id: string, kind: 'CASH' | 'CARD', amount: string, refunded = '0.00'): Bill['payments'][number] => ({
     id, refunded, part_no: kind === 'CASH' ? 1 : 2, method_id: `m-${id}`, method_name: kind === 'CASH' ? 'Cash' : 'Card', method_kind: kind, amount, reference: null, tendered: null, change_due: null, tax_group: kind === 'CASH' ? 'CASH' : 'DIGITAL',
   });
-  const split = (cashBack = '0.00', cardBack = '0.00') => ({ tax: SPLIT_TAX, tax_lines: LINES, payments: [payment('cash', 'CASH', '575.00', cashBack), payment('card', 'CARD', '540.00', cardBack)] });
+  /** Of the refunds before only their taxes count here. */
+  const before = (...taxes: [string, string][]): Bill['refunds'] => taxes.map(([tax_amount, digital_tax_amount], index) => (
+    { id: `r${index}`, refund_number: index + 1, amount: '0.00', tax_amount, digital_tax_amount, reason: '', refunded_by_name: '', approved_by_name: null, created_at: '', business_date: '' }));
+  const split = (cashBack = '0.00', cardBack = '0.00', refunds: Bill['refunds'] = []) => ({ refunds, tax: SPLIT_TAX, tax_lines: LINES, payments: [payment('cash', 'CASH', '575.00', cashBack), payment('card', 'CARD', '540.00', cardBack)] });
   const amounts = (cash: bigint, card: bigint) => new Map([['cash', cash], ['card', card]]);
 
-  it('card 100, cash 200, then the rest: 7.41, 26.09, 81.50; unknown to the paisa: nothing is claimed', () => {
-    expect(refundTaxTwoRates(split(), amounts(0n, 10_000n), '0.00')).toBe('7.41');
-    expect(refundTaxTwoRates(split('0.00', '100.00'), amounts(20_000n, 0n), '7.41')).toBe('26.09');
-    expect(refundTaxTwoRates(split('200.00', '100.00'), amounts(37_500n, 44_000n), '33.50')).toBe('81.50');
-    expect(refundTaxTwoRates(split('0.00', '100.00'), amounts(0n, 44_000n), '7.41')).toBe('32.59');
-    expect(refundTaxTwoRates(split('200.00', '100.00'), amounts(0n, 44_000n), '33.50')).toBeNull();
+  it('card 100, cash 200, then the rest: 7.41, 26.09, 81.50; the rest of the card alone: 32.59, also after both', () => {
+    expect(refundTaxTwoRates(split(), amounts(0n, 10_000n))).toBe('7.41');
+    expect(refundTaxTwoRates(split('0.00', '100.00', before(['7.41', '7.41'])), amounts(20_000n, 0n))).toBe('26.09');
+    expect(refundTaxTwoRates(split('200.00', '100.00', before(['7.41', '7.41'], ['26.09', '0.00'])), amounts(37_500n, 44_000n))).toBe('81.50');
+    expect(refundTaxTwoRates(split('0.00', '100.00', before(['7.41', '7.41'])), amounts(0n, 44_000n))).toBe('32.59');
+    expect(refundTaxTwoRates(split('200.00', '100.00', before(['7.41', '7.41'], ['26.09', '0.00'])), amounts(0n, 44_000n))).toBe('32.59');
   });
 
   it('spreads an amount over the parts in proportion, never more than is left, to the paisa', () => {
@@ -477,6 +481,20 @@ describe('reports (7.5)', () => {
     renderWithAuth(<ZReportPage />, { role: 'MANAGER', route: '/pos/reports/z' });
     expect(await screen.findByRole('rowheader', { name: 'Tax ka farq (rider, digital payment)' })).toBeInTheDocument();
     expect(screen.queryByText(/do tareeqon se paid hua/)).not.toBeInTheDocument();
+    expect(screen.queryByTestId('slip-tax-note')).not.toBeInTheDocument();
+  });
+
+  it('the Z-report over several days says, on the page and the slip, by how much its tax is above the bills\'', async () => {
+    const report = { ...zReport(), slip_tax_difference: '56.36' };
+    stubApi({ 'GET /api/pos/days': () => json([{ ...DAY, business_date: '2026-12-20' }]), 'GET /api/pos/reports/z': () => json(report) });
+    renderWithAuth(<ZReportPage />, { role: 'MANAGER', route: '/pos/reports/z' });
+    expect(await screen.findByTestId('slip-tax-note')).toHaveTextContent('Tax mein Rs 56.36 bills se zyada hai: rider ki slip cash rate par thi, paisa baad ke din digital rate par aaya. Dene wala tax Day report ki tax table mein hai.');
+    const slip = (shown: typeof report) => render(<ZSlip80 report={shown} shift="sab" cashier="Sab" printedBy="Ahmed" printedAt="2026-12-13T18:58:00.000Z" />);
+    slip(report);
+    expect(screen.getByTestId('z-slip-80')).toHaveTextContent('Tax bills se Rs 56.36 zyada (slip ka rate). Dene wala tax Day report mein.');
+    cleanup();
+    slip(zReport());
+    expect(screen.getByTestId('z-slip-80')).not.toHaveTextContent('Tax bills se');
   });
 });
 

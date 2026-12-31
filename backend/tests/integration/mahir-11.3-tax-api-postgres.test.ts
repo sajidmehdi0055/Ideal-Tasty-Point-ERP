@@ -351,6 +351,35 @@ describe('credit (udhaar)', () => {
     expect((await decide(rate.id)).statusCode).toBe(200);
   });
 
+  it('a setting that changes between the reading and the bill of an approval: read again, then approved with the new mark, or stale at a new rate', async () => {
+    await set({ tax: TAX(), method_groups: groups('DIGITAL'), bill_mark: null });
+    /** The approval stops at the customer's row, after it read the setting; `change` is saved meanwhile. */
+    const lostRace = async (change: Json) => {
+      const customer = await f.customer({ credit_limit: '100' });
+      const { credit_request: request } = (await f.payAndSend('Cashier', thousand(), f.payment('1150', [f.credit('1150', customer.id)], { credit_over_limit: 'REQUEST_APPROVAL' }))).json();
+      const held = await h.admin.connect();
+      try {
+        await held.query('BEGIN');
+        await held.query('SELECT 1 FROM pos_customer WHERE id = $1 FOR UPDATE', [customer.id]);
+        const pid = (await held.query('SELECT pg_backend_pid() AS pid')).rows[0].pid as number;
+        const deciding = decide(request.id);
+        for (let i = 0; (await rows('SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))', [pid])).length === 0; i += 1) {
+          if (i === 1000) throw new Error('the approval does not wait');
+          await new Promise(resolve => setTimeout(resolve, 5));
+        }
+        await set(change);
+        await held.query('COMMIT');
+        return await deciding;
+      } finally {
+        await held.query('ROLLBACK');
+        held.release();
+      }
+    };
+    const marked = await lostRace({ tax: TAX(), bill_mark: 'ITP' });
+    expect([marked.statusCode, marked.json().bill.bill_label]).toEqual([200, `ITP-${marked.json().bill.bill_number}`]);
+    expect(await refused(await lostRace({ tax: TAX('EXCLUSIVE', '16') }))).toMatchObject({ status: 409, error: 'CREDIT_REQUEST_STALE', details: { reason: 'BILL_TOTAL_CHANGED', bill_total_now: '1160.00' } });
+  });
+
   it('Market Delivery goes to credit at the rate of the Credit method', async () => {
     const customer = await f.customer({ credit_limit: '50000' });
     const area = await h.deliveryAreaFixture('0');
@@ -458,7 +487,8 @@ describe('the bill number, its mark, the tax invoice', () => {
     const today = (await get('/api/pos/start')).day.business_date;
     const wise = await get(`/api/pos/reports/bills?from=${today}&to=${today}&number=${n}`);
     expect(wise.rows.find((x: Json) => x.bill_number === n)).toMatchObject({ bill_label: `ITP-${n}` });
-    expect((await h.ok('Manager', 'GET', `/api/pos/reports/bills.csv?from=${today}&to=${today}&number=${n}`)).body).toContain(`\r\n${n},ITP-${n},`);
+    expect((await h.ok('Manager', 'GET', `/api/pos/reports/bills.csv?from=${today}&to=${today}&number=${n}`)).body.split('\r\n')
+      .find(line => line.startsWith(`${n},`))).toMatch(new RegExp(`,ITP-${n}$`));
   });
 });
 

@@ -199,6 +199,28 @@ export function restOfBill(base: Money, rates: TaxRates, typedGroup: TaxGroup, t
   return { typed: part, rest: onTop(fromPaisa(left), rates.mode, restRate) };
 }
 
+/**
+ * pos-5-contract 5.4 (the copy of `refundTax` in bill-math.ts): the tax inside a refund = amount × tax / total, half up; the refund
+ * that completes the total takes the rest (500 of 1 305 with tax 180 → 68.97; then 805 → 111.03).
+ */
+export function refundTax(amount: Money, total: Money, tax: Money, refundedBefore: Money, taxRefundedBefore: Money): Money {
+  const [a, all, whole] = [paisaOf(amount), paisaOf(total), paisaOf(tax)];
+  const rest = whole > paisaOf(taxRefundedBefore) ? whole - paisaOf(taxRefundedBefore) : 0n;
+  if (whole <= 0n || all <= 0n) return '0.00';
+  if (paisaOf(refundedBefore) + a >= all) return fromPaisa(rest);
+  const share = (2n * a * whole + all) / (2n * all);
+  return fromPaisa(share < rest ? share : rest);
+}
+
+export interface GroupMoney { cash: Money; cash_tax: Money; digital: Money; digital_tax: Money }
+/** The tax inside a refund of a two-rate bill: per group its own share, and the refund that empties a group takes its rest. */
+export function splitRefundTax(input: { cash: Money; digital: Money; bill: GroupMoney; before: GroupMoney }): { tax_amount: Money; digital_tax_amount: Money } {
+  const { bill, before } = input;
+  const cashTax = refundTax(input.cash, bill.cash, bill.cash_tax, before.cash, before.cash_tax);
+  const digitalTax = refundTax(input.digital, bill.digital, bill.digital_tax, before.digital, before.digital_tax);
+  return { tax_amount: plus(cashTax, digitalTax), digital_tax_amount: digitalTax };
+}
+
 /** True when the two groups pay a different rate; only then does anything on a screen or a slip differ from one rate. */
 export const twoRates = (tax: TaxRatesSetting | null | undefined): tax is TaxRatesSetting & { digital_rate: Money } =>
   !!tax && tax.digital_rate !== undefined && paisaOf(tax.digital_rate) !== paisaOf(tax.rate);

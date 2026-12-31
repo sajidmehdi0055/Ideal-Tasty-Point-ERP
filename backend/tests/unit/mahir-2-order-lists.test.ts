@@ -112,7 +112,7 @@ describe('ordersCsv (report-csv.ts rules)', () => {
     expect(line).toContain(`'+92 300`);
     expect(line).toContain(`"A, ""B"""`);
     expect(line).toContain('Cash; Card');
-    expect(line.endsWith(',850.00,0.00,0.00,0.00,0.00,850.00,850.00,0.00')).toBe(true);
+    expect(line.endsWith(',850.00,0.00,0.00,0.00,0.00,850.00,850.00,0.00,55')).toBe(true);
     expect(ordersCsv([listRow()], false).split('\r\n')[1]).not.toContain('Sara');
     expect(ordersCsv([], true)).toBe(`\ufeff${ORDER_CSV_COLUMNS.join(',')}\r\n`);
   });

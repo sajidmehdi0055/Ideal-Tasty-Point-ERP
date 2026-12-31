@@ -49,6 +49,13 @@ describe('the sentences of Khaas kaam, as drawn', () => {
     expect((await one('CANCELLATION', 'CANCEL', { ...after, scope: 'ORDER' })).text).toBe('ne poora order #7 cancel kiya');
   });
 
+  it('a rider receipt: slip, received and method where he brought less, else the amount alone (Mahir 11.3)', async () => {
+    const line = (order_number: number, received: string, more = {}) => ({ order_number, amount: '1150.00', received, method_kind: 'CARD', ...more });
+    const after = { receipt_number: 4, rider_id: null, orders_total: '3310.00', change_total: '0.00', lines: [line(1, '1080.00', { method_name: 'HBL Card' }), line(2, '1080.00'), line(3, '1150.00', { method_kind: 'CASH' })] };
+    expect(await lines('RIDER_RECEIPT', 'RECEIVE', after)).toEqual(expect.arrayContaining(['Order #1: Slip Rs 1,150, liye Rs 1,080, HBL Card',
+      'Order #2: Slip Rs 1,150, liye Rs 1,080, Card', 'Order #3: Rs 1,150']));
+  });
+
   it('discount: given, approved from a list, or with a password at the counter', async () => {
     const after = { order_number: 1039, amount: '200.00', kind: 'AMOUNT', value: '200.00', line_id: null, reason: 'Regular customer' };
     expect(await one('DISCOUNT', 'APPLY', { ...after, requested_by: ACTOR, approved_by: null })).toMatchObject({ text: 'ne order #1039 par Rs 200 ka discount diya', where: null });

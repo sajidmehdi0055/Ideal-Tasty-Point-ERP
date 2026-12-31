@@ -147,6 +147,8 @@ export interface ZReport {
   payments: PaymentRow[];
   /** Orders of an open day without a bill: their items are in `items`, never in the sale. */
   not_paid: { orders: number; amount: Money } | null;
+  /** Mahir 11.3: the tax in `total.tax` that the bills do not have (slip at the cash rate, received by a digital payment on a later day of the range). */
+  slip_tax_difference: Money;
   cancelled: { whole: CancelRow; part: CancelRow; total: CancelRow };
   cash: CashParts & {
     expenses_by_head: { head_id: string; head_name: string; net: Money }[];

@@ -231,8 +231,8 @@ export async function receiveFromRider(pool: Pool, auth: AuthContext, riderId: s
       });
       auditLines.push({
         handover_id: handover.id, order_id: handover.order_id, order_number: Number(handover.order_number), paid_before: handover.paid_before,
-        amount: handover.amount_due, received: received(handover), bill_number: billNumber, method_id: plan?.method.id ?? null, method_kind: plan?.method.kind ?? null,
-        reference: plan?.reference ?? null,
+        amount: handover.amount_due, received: received(handover), bill_number: billNumber, method_id: plan?.method.id ?? null, method_name: plan?.method.name ?? null,
+        method_kind: plan?.method.kind ?? null, reference: plan?.reference ?? null,
       });
     }
     for (const slip of slips) {

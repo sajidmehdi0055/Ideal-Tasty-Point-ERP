@@ -135,15 +135,15 @@ export function reportCsv(report: DayReport, section: ReportSection, seesCustome
  * (1 – 3) and file shape; rule 4: the customer name only with customer.view, never a phone or an address; the rider
  * name only with pos.rider.view (as the list row).
  */
-export const ORDER_CSV_COLUMNS: readonly string[] = ['order_number', 'bill_number', 'bill_label', 'token', 'order_type', 'reference', 'kitchen_status', 'payment_state',
+export const ORDER_CSV_COLUMNS: readonly string[] = ['order_number', 'bill_number', 'token', 'order_type', 'reference', 'kitchen_status', 'payment_state',
   'order_time', 'paid_time', 'counter', 'table', 'waiter', 'covers', 'customer', 'placed_by', 'received_by', 'payment_methods', 'rider', 'area',
-  'subtotal', 'cancelled', 'discount', 'tax', 'delivery_charge', 'grand_total', 'paid', 'due'];
+  'subtotal', 'cancelled', 'discount', 'tax', 'delivery_charge', 'grand_total', 'paid', 'due', 'bill_label'];
 
 export function ordersCsv(rows: readonly PosOrderListRow[], seesCustomers: boolean): string {
   return csvFile(ORDER_CSV_COLUMNS, rows.map(x => [
-    num(x.order_number), num(x.bill_number), text(x.bill_label), num(x.token_no), text(x.order_type), text(x.order_reference), text(x.kitchen_status), text(x.payment_state),
+    num(x.order_number), num(x.bill_number), num(x.token_no), text(x.order_type), text(x.order_reference), text(x.kitchen_status), text(x.payment_state),
     text(x.created_at), text(x.paid_at), text(x.counter_name), text(x.table_name), text(x.waiter_name), num(x.covers),
     text(seesCustomers ? x.customer_name : null), text(x.placed_by_name), text(x.received_by_name), text(x.payment_methods.join('; ')), text(x.rider_name),
     text(x.area_name), num(x.subtotal), num(x.cancelled_total), num(x.discount_total), num(x.tax_amount), num(x.delivery_charge), num(x.grand_total),
-    num(x.paid), num(x.due)]));
+    num(x.paid), num(x.due), text(x.bill_label)]));
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as server from '../../../../../backend/src/pos/domain/tax-split';
-import { fromPaisa, onTop, paisaOf, restOfBill, taxInside, type TaxRates } from '../money';
+import { fromPaisa, onTop, paisaOf, restOfBill, splitRefundTax, taxInside, type GroupMoney, type TaxRates } from '../money';
 import { checkPlan, paymentInput, type PartDraft } from '../pay/pay-plan';
 import { addPartTwoRates, billOfParts, typeAmount, wholeBill, withRest, type TwoRates } from '../pay/two-rates';
 import type { PaymentMethod, TaxGroup } from '../types';
@@ -49,6 +49,32 @@ describe('browser = server (property test)', () => {
       expect(taxInside(typed, rates.rate)).toEqual(server.taxInside(typed, rates.rate));
       expect(onTop(base, rates.mode, rates.rate)).toEqual(server.onTop(base, rates.mode, rates.rate));
       for (const group of ['CASH', 'DIGITAL'] as const) expect(restOfBill(base, rates, group, typed)).toEqual(server.restOfBill(base, rates, group, typed));
+    }
+  });
+
+  it('the tax of 20,000 random refunds, group by group until the bill is empty', () => {
+    const next = random(1135);
+    const add = (a: string, b: string) => fromPaisa(paisaOf(a) + paisaOf(b));
+    const less = (a: string, b: string) => fromPaisa(paisaOf(a) - paisaOf(b));
+    for (let round = 0; round < 4_000; round += 1) {
+      const paid = (rate: bigint) => taxInside(fromPaisa(BigInt(next(round % 3 === 0 ? 300 : 2_000_000))), fromPaisa(rate));
+      const [cash, digital] = [paid(1_500n), paid(BigInt(1 + next(3_000)))];
+      const bill: GroupMoney = { cash: cash.amount, cash_tax: cash.tax, digital: digital.amount, digital_tax: digital.tax };
+      let before: GroupMoney = { cash: '0.00', cash_tax: '0.00', digital: '0.00', digital_tax: '0.00' };
+      for (let refund = 0; refund < 5; refund += 1) {
+        const take = (group: 'cash' | 'digital') => {
+          const left = paisaOf(less(bill[group], before[group]));
+          return refund === 4 ? fromPaisa(left) : fromPaisa(BigInt(next(Number(left) + 1)));
+        };
+        const input = { cash: take('cash'), digital: take('digital'), bill, before };
+        const answer = splitRefundTax(input);
+        expect(answer).toEqual(server.splitRefundTax(input));
+        before = {
+          cash: add(before.cash, input.cash), cash_tax: add(before.cash_tax, less(answer.tax_amount, answer.digital_tax_amount)),
+          digital: add(before.digital, input.digital), digital_tax: add(before.digital_tax, answer.digital_tax_amount),
+        };
+      }
+      expect(before).toEqual(bill);
     }
   });
 

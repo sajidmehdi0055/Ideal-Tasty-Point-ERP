@@ -61,6 +61,7 @@ Not sources: `menu_price_history`, `item_cost_history`, `pos_delivery_charge_cha
 | Permission / role | `identity_audit`: PERMISSIONS_CHANGED; USER_UPDATED when `after` has `role` or `custom_role_id` |
 | Wrong or locked login | `identity_audit`: LOGIN_FAILED, ACCOUNT_LOCKED |
 | Day close | `pos_order_audit` DAY: DAY_CLOSE |
+| Rider brought less than his slip (Mahir 11.3) | `pos_money_audit` RIDER_RECEIPT: RECEIVE when a line has `received` below `amount` (paid at the digital rate) |
 
 **DEAL_PRICE:** saving a deal's parts writes no PRICES row, but its ITEM UPDATE row holds every part and choice before and after. `activity_deal_extras()` compares the extra prices by what a choice sells (the size), not by row id: paired by row id, else by part name and size, else by size. When one differs, the view gives the row the action DEAL_PRICE: one row, important, "Drink: Pepsi · Extra: Rs 0 → Rs 75". So a part sent without its id counts, and so does a choice that was taken out at Rs 40 and is put back at Rs 90 later (compared with the last extra it had in this deal). A choice that only comes or goes, or comes back at the same extra, is an ordinary row; its extra, when it has one, stands in the details ("Rs 40 → Nikal diya"). Nothing more is written.
 

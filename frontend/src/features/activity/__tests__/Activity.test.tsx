@@ -79,7 +79,7 @@ describe('Activity', () => {
     expect(first).toHaveTextContent('3:36 PMCancelCashier 1 ne order #1042 se 1 × Zinger Burger cancel kiyaOrders and bills · Manager ne password diya');
     expect(second).toHaveTextContent('Badla');
     expect(third).toHaveTextContent('LoginNa-maloom naam se login ki koshishUsers and logins · IP 192.168.1.5');
-    expect(screen.getByRole('heading', { name: 'Khaas kaam: cancel, discount, qeemat, stock, ijazat, ghalat login' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Khaas kaam: cancel, discount, qeemat, stock, ijazat, ghalat login, rider ne slip se kam diye' })).toBeInTheDocument();
     const query = Object.fromEntries(lists()[0]!.searchParams);
     expect(query).toMatchObject({ section: 'important', limit: '50' });
     expect(Date.parse(query.to!) - Date.parse(query.from!)).toBe(86_400_000 - 1);

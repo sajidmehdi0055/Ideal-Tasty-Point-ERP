@@ -29,8 +29,20 @@ const refundedItems: EachField = {
   show: line => [{ label: 'Cancel', kind: 'text', before: null, after: scalar(line.item) }],
 };
 const orderSums = (list: string): ListField => ({
-  list, kind: 'rs', label: line => `Order #${scalar(line.order_number) ?? '?'}`, value: line => rsText(line.received ?? line.amount ?? line.amount_due),
+  list, kind: 'rs', label: line => `Order #${scalar(line.order_number) ?? '?'}`, value: line => rsText(line.amount ?? line.amount_due),
 });
+
+/** Mahir 11.3: a rider can bring less than his slip says (paid by card at the digital rate). Then the line says all three. */
+const receivedOrders: EachField = {
+  each: x => rowsOf(x.after('lines')),
+  show: line => {
+    const [slip, received] = [rsText(line.amount), rsText(line.received ?? line.amount)];
+    const label = `Order #${scalar(line.order_number) ?? '?'}`;
+    if (slip === received) return [{ label, kind: 'rs', before: null, after: received }];
+    const method = scalar(line.method_name) ?? PAY_KIND_WORDS[String(line.method_kind)];
+    return [{ label, kind: 'text', before: null, after: [`Slip ${slip}`, `liye ${received}`, method].filter(Boolean).join(', ') }];
+  },
+};
 
 /** Who asked and who allowed, when it was not the person of the row himself. */
 export function approvalNote(x: RowView): string | null {
@@ -213,7 +225,7 @@ export const ORDER_ENTRIES: Readonly<Record<string, ActionEntry>> = {
     text: x => `ne rider ${x.name('rider', x.after('rider_id'))} se ${x.rs('orders_total')} liye`, where: counterOf, order: x => onlyOrder(x, 'lines'),
     fields: [
       qty('receipt_number', 'Receipt number'), rs('orders_total', 'Orders ke paise'), { derive: x => nonZero('Change wapas', x.after('change_total')) }, txt('note', 'Note'),
-      orderSums('lines'),
+      receivedOrders,
     ],
   },
   'RIDER_WRITEOFF WRITE_OFF': {

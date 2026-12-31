@@ -527,6 +527,7 @@ describe('payment received at any POS (6.7, 8; R-61, R-64, PKQ-42; 15.2 rows 2 â
     expect(out.handovers.map((x: Json) => x.order_id)).toEqual([orderB.id]);
     // Audit: RIDER_RECEIPT / RECEIVE and BILL / PAY with the receipt.
     expect((await audit('RIDER_RECEIPT', receipt1.id)).map(r => r.action)).toEqual(['RECEIVE']);
+    expect((await h.admin.query(`SELECT important FROM activity_log WHERE entity_type = 'RIDER_RECEIPT' AND entity_id = $1`, [receipt1.id])).rows).toEqual([{ important: false }]);
     expect((await audit('BILL', bill.bill.id))[0].after_data.rider_receipt_id).toBe(receipt1.id);
     // Resolve events for both hand-overs.
     expect(await h.count(`SELECT count(*) AS n FROM outbox_event WHERE event_type = 'pos.rider_overdue_resolved' AND entity_id = ANY($1::uuid[])`,

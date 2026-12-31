@@ -1,4 +1,4 @@
-import { computeBill, fromPaisa, paisaOf, taxPaisa } from '../money';
+import { computeBill, fromPaisa, paisaOf, splitRefundTax, taxPaisa } from '../money';
 import type { Bill, Discount, Money, OrderFigures, PayKind, PosOrder, TaxGroup, TaxSetting } from '../types';
 
 /**
@@ -160,19 +160,6 @@ export function previewCancel(order: Pick<PosOrder, 'figures' | 'discounts' | 'l
   return { amount: fromPaisa(value), newTotal: billTotalWith(figures, cancelled, lineDiscounts + counted) };
 }
 
-/**
- * 5.4: the tax inside a refund = amount × bill tax / bill total, half up to the paisa; the refund that completes
- * the bill takes the rest of the bill's tax (500 of 1 305 with tax 180 → 68.97; then 805 → 111.03).
- */
-export function refundTax(amount: Money, billTax: Money, billTotal: Money, taxRefundedBefore: Money = '0.00', completes = false): Money {
-  const tax = paisaOf(billTax);
-  if (tax <= 0n) return '0.00';
-  if (completes) return fromPaisa(tax - paisaOf(taxRefundedBefore));
-  const total = paisaOf(billTotal);
-  if (total <= 0n) return '0.00';
-  return fromPaisa((2n * paisaOf(amount) * tax + total) / (2n * total));
-}
-
 export interface RefundablePart {
   payment_id: string;
   method_kind: PayKind;
@@ -215,26 +202,21 @@ export function spreadRefund(parts: readonly RefundablePart[], amount: bigint): 
 /** A bill that was paid at both tax rates (Mahir 11.3). */
 export const paidAtTwoRates = (bill: Pick<Bill, 'tax_lines'>): boolean => (bill.tax_lines ?? []).length > 1;
 
-/**
- * Mahir 11.3 (contract 3.5): the tax inside a refund of such a bill — per group its own share, the refund that empties a
- * group takes the rest of that group's tax. Null when the screen cannot know it to the paisa: a group is emptied and
- * earlier refunds, whose tax it knows only together, took from both.
- */
-export function refundTaxTwoRates(bill: Pick<Bill, 'payments' | 'tax_lines' | 'tax'>, amounts: ReadonlyMap<string, bigint>, taxBefore: Money): Money | null {
-  const groups = (['CASH', 'DIGITAL'] as const).map((group: TaxGroup) => {
-    const payments = bill.payments.filter(payment => payment.tax_group === group);
-    const sum = (of: (payment: Bill['payments'][number]) => bigint) => payments.reduce((total, payment) => total + of(payment), 0n);
-    const [paid, before, now] = [sum(payment => paisaOf(payment.amount)), sum(payment => paisaOf(payment.refunded)), sum(payment => amounts.get(payment.id) ?? 0n)];
-    return { paid, before, now, empties: now > 0n && before + now >= paid, tax: bill.tax_lines?.find(line => line.tax_group === group)?.amount ?? '0.00' };
-  });
-  if (groups.every(group => group.before + group.now >= group.paid)) return fromPaisa(paisaOf(bill.tax?.amount) - paisaOf(taxBefore));
-  const bothBefore = groups.every(group => group.before > 0n);
-  let total = 0n;
-  for (const group of groups) {
-    if (group.empties && bothBefore) return null;
-    total += paisaOf(refundTax(fromPaisa(group.now), group.tax, fromPaisa(group.paid), group.before > 0n ? taxBefore : '0.00', group.empties));
-  }
-  return fromPaisa(total);
+/** The money of a refund of such a bill per tax group, for `splitRefundTax`: what is given back now, the bill, the refunds before. */
+export function refundTaxTwoRates(bill: Pick<Bill, 'payments' | 'tax_lines' | 'refunds'>, amounts: ReadonlyMap<string, bigint>): Money {
+  const sum = (group: TaxGroup, of: (payment: Bill['payments'][number]) => bigint) =>
+    fromPaisa(bill.payments.filter(payment => payment.tax_group === group).reduce((total, payment) => total + of(payment), 0n));
+  const taxOf = (group: TaxGroup) => bill.tax_lines?.find(line => line.tax_group === group)?.amount ?? '0.00';
+  const now = (payment: Bill['payments'][number]) => amounts.get(payment.id) ?? 0n;
+  const amount = (payment: Bill['payments'][number]) => paisaOf(payment.amount);
+  const refunded = (payment: Bill['payments'][number]) => paisaOf(payment.refunded);
+  const digitalBefore = bill.refunds.reduce((total, refund) => total + paisaOf(refund.digital_tax_amount ?? '0.00'), 0n);
+  const taxBefore = bill.refunds.reduce((total, refund) => total + paisaOf(refund.tax_amount), 0n);
+  return splitRefundTax({
+    cash: sum('CASH', now), digital: sum('DIGITAL', now),
+    bill: { cash: sum('CASH', amount), cash_tax: taxOf('CASH'), digital: sum('DIGITAL', amount), digital_tax: taxOf('DIGITAL') },
+    before: { cash: sum('CASH', refunded), cash_tax: fromPaisa(taxBefore - digitalBefore), digital: sum('DIGITAL', refunded), digital_tax: fromPaisa(digitalBefore) },
+  }).tax_amount;
 }
 
 /**

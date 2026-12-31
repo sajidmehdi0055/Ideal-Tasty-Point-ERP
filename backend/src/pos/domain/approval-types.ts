@@ -73,6 +73,8 @@ export interface RefundPartOut {
 export interface RefundBrief {
   id: string; refund_number: number; amount: Money; tax_amount: Money; reason: string; refunded_by_name: string;
   approved_by_name: string | null; created_at: string; business_date: string;
+  /** Mahir 11.3: the part of `tax_amount` at the digital rate; null for a bill of one rate. */
+  digital_tax_amount: Money | null;
 }
 export interface Refund extends RefundBrief {
   bill_id: string; bill_number: number; order_id: string; order_number: number; token_no: number | null;

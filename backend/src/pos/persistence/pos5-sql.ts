@@ -216,7 +216,8 @@ export async function readCancellationsById(db: Db, ids: string[]): Promise<Canc
 
 /* ---------- refunds ---------- */
 
-const REFUND_BRIEF_SELECT = `SELECT r.id, r.refund_number::int AS refund_number, r.amount::text AS amount, r.tax_amount::text AS tax_amount, r.reason,
+const REFUND_BRIEF_SELECT = `SELECT r.id, r.refund_number::int AS refund_number, r.amount::text AS amount, r.tax_amount::text AS tax_amount,
+  r.digital_tax_amount::text AS digital_tax_amount, r.reason,
   ru.display_name AS refunded_by_name, au.display_name AS approved_by_name, ${ts('r.created_at')} AS created_at,
   to_char(d.business_date, 'YYYY-MM-DD') AS business_date`;
 const REFUND_FROM = `FROM pos_refund r

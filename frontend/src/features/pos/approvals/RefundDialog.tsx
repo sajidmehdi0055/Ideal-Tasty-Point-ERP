@@ -3,12 +3,12 @@ import { Button, ErrorState, Input, LoadingState, Modal } from '../../../design-
 import { ApiError } from '../../../lib/api-client';
 import { getCurrentShift, getOrderBill, refundBill } from '../api';
 import { describePosError } from '../messages';
-import { billNumberText, formatRs, fromPaisa, paisaOf, parseAmount } from '../money';
+import { billNumberText, formatRs, fromPaisa, paisaOf, parseAmount, refundTax } from '../money';
 import { karachiToday } from '../../../lib/format';
 import { RefundSlips } from '../pay/receipt/RefundSlip';
 import type { ApprovalRequest, Bill, BillPayment, Money, PayKind, PosOrder, Refund, RefundInput, RefundReceipt } from '../types';
 import { CancelPicker, cancellableLines } from './CancelDialog';
-import { paidAtTwoRates, proposeRefundSplit, refundTax, refundTaxTwoRates, returnedItemsRefund, spreadRefund } from './discount-math';
+import { paidAtTwoRates, proposeRefundSplit, refundTaxTwoRates, returnedItemsRefund, spreadRefund } from './discount-math';
 import { FoodBackQuestion, REFUND_REASON_CHIPS, ReasonField, reasonError, useActionKey } from './parts';
 
 /** A payment part as the refund dialog needs it: its `id` and `refunded` (pos-5-contract 20 a, Master addition). */
@@ -135,9 +135,9 @@ export function RefundDialog({
   const tooOld = bill ? refundTooOld(bill.paid_at, openDate) : false;
   const refundsBefore = bill?.refunds ?? order.refunds;
   const taxBefore = refundsBefore.reduce((sum, refund) => sum + paisaOf(refund.tax_amount), 0n);
-  let taxShare: Money | null = '0.00';
-  if (bill?.tax && paidAtTwoRates(bill)) taxShare = refundTaxTwoRates(bill, new Map(parts.map(part => [part.payment.id, parseAmount(part.amount) ?? 0n])), fromPaisa(taxBefore));
-  else if (bill?.tax) taxShare = refundTax(fromPaisa(total), bill.tax.amount, bill.total, fromPaisa(taxBefore), total === refundable);
+  let taxShare: Money = '0.00';
+  if (bill?.tax && paidAtTwoRates(bill)) taxShare = refundTaxTwoRates(bill, new Map(parts.map(part => [part.payment.id, parseAmount(part.amount) ?? 0n])));
+  else if (bill?.tax) taxShare = refundTax(fromPaisa(total), bill.total, bill.tax.amount, bill.refunded_total, fromPaisa(taxBefore));
 
   const partProblem = (part: PartDraft): string | null => {
     const paisa = parseAmount(part.amount);
@@ -302,7 +302,7 @@ export function RefundDialog({
             </ul>
             <p className="text-[15px] font-bold text-ink" data-testid="refund-total">
               Refund {formatRs(fromPaisa(total))}
-              {taxShare !== null && paisaOf(taxShare) > 0n ? <span className="text-[12.5px] font-normal text-ink-secondary"> · includes tax {formatRs(taxShare)}</span> : null}
+              {paisaOf(taxShare) > 0n ? <span className="text-[12.5px] font-normal text-ink-secondary"> · includes tax {formatRs(taxShare)}</span> : null}
               {cashOut > 0n ? <span className="text-[12.5px] font-normal text-ink-secondary"> · cash out {formatRs(fromPaisa(cashOut))}</span> : null}
             </p>
             {cashToCard ? <p className="text-[12.5px] font-medium text-warning-700">Card / JazzCash refunded as cash: the Owners are told; the day report lists it.</p> : null}

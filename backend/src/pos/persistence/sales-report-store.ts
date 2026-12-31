@@ -83,6 +83,14 @@ SELECT ${by}, count(*) AS count, sum(x.amount) AS amount FROM (
   SELECT g.grp, e.order_type, -e.total, 'EARLIER_ORDERS' FROM e JOIN g ON g.id = e.day_id
   WHERE NOT EXISTS (SELECT 1 FROM g own WHERE own.grp = g.grp AND own.id = e.order_day_id)) x
 GROUP BY ${by}`;
+/**
+ * Mahir 11.3: what the Tax line holds above the tax of the bills. The sale keeps the slip's tax of an order received by a digital
+ * payment on a later day of the range (TAX_DIFFERENCE above is its money, 0 with the tax included in the price).
+ */
+const SLIP_TAX_SQL = `WITH ${T_DAYS}
+SELECT COALESCE(sum(h.tax_amount - b.tax_amount), 0) AS amount
+FROM t JOIN pos_order o ON o.business_day_id = t.id JOIN pos_bill b ON b.order_id = o.id AND b.paid_at > t.at
+JOIN t paid ON paid.id = b.business_day_id AND b.paid_at <= paid.at JOIN pos_rider_handover h ON h.order_id = o.id AND h.settlement_id = b.rider_settlement_id`;
 const UNPAID_SQL = unpaidSql(`SELECT '' AS grp, id, at FROM t`, 'x.kind');
 
 /** D-5: cancellations before payment (a refund's cancellation is a refund), per order whole or part; made = Ready or handed over. */
@@ -283,6 +291,7 @@ export async function zReport(pool: Pool, auth: AuthContext, query: ZReportQuery
 
     const payments = methodRows(methods);
     const notPaid = chosen ? null : await addUnpaidRows(client, auth.branchId, dayIds, payments);
+    const slipTax = chosen ? '0.00' : m((await many(client, 'slip-tax', SLIP_TAX_SQL, [auth.branchId, dayIds]))[0]!.amount);
 
     const cancelled = await many(client, 'cancelled', CANCELLED_SQL, values);
     const cancelRow = (isWhole: boolean): CancelRow => {
@@ -309,7 +318,7 @@ export async function zReport(pool: Pool, auth: AuthContext, query: ZReportQuery
     return {
       from: query.from, to: query.to, days, chosen, shift_count: selected.length, shift_options: shifts.map(brief),
       total: withRates(total), by_order_type: ORDER_TYPES.map(type => ({ order_type: type, ...withRates(sumSales(byType.get(type)!)) })),
-      refunds, payments, not_paid: notPaid,
+      refunds, payments, not_paid: notPaid, slip_tax_difference: slipTax,
       cancelled: {
         whole, part, total: {
           orders: whole.orders + part.orders, made: addMoney([whole.made, part.made]), not_made: addMoney([whole.not_made, part.not_made]),

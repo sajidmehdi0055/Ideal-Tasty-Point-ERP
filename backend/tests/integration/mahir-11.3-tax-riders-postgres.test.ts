@@ -115,7 +115,10 @@ describe('received on the same day (day 1)', () => {
     expect(history.find(x => x.kind === 'RIDER_HANDOVER')!.details.amount_due).toBe('1150.00');
     expect(history.find(x => x.kind === 'RIDER_RECEIVED')!.details.amount).toBe('1080.00');
     const log = ((await h.ok('Owner', 'GET', '/api/activity?section=all&limit=1')).json() as Json[])[0]!;
-    expect(log.changes.map((x: Json) => x.after)).toEqual(expect.arrayContaining(['Rs 2,230', 'Rs 1,150', 'Rs 1,080']));
+    expect(log.changes.map((x: Json) => x.after)).toEqual(expect.arrayContaining(['Rs 2,230', 'Rs 1,150', 'Slip Rs 1,150, liye Rs 1,080, Card']));
+    // Less than the slip is Khaas kaam (pos-riders-postgres: a receipt that brought the slip's amount is not).
+    const important = (await h.ok('Owner', 'GET', '/api/activity?section=important&limit=20')).json() as Json[];
+    expect([log.important, important.map(x => x.id)]).toEqual([true, expect.arrayContaining([log.id])]);
     // The same receipt again answers the stored one.
     expect((await receive([[cash], [card, methods.card]], '2730', [answer.slip.id], again)).json().receipt).toEqual(receipt);
   });
@@ -151,6 +154,13 @@ describe('received on the same day (day 1)', () => {
     const { money: cash } = await report(1);
     expect(cash.tax_by_rate).toEqual([{ tax_group: 'CASH', rate: '15.00', sale_before_tax: '1000.00', tax: '150.00' }, { tax_group: 'DIGITAL', rate: '8.00', sale_before_tax: '2000.00', tax: '160.00' }]);
     expect(cash.tax_collected).toBe('310.00');
+    // The report is as at the close: a bill stamped after it is in neither figure.
+    const [late] = await rows(`SELECT b.id, b.paid_at::text AS at FROM pos_bill b WHERE b.business_day_id = $1 AND b.tax_group = 'CASH' AND b.tax_amount = 150`, [days[1]]);
+    const stamp = (at: string) => a.asOwner(q => q('UPDATE pos_bill SET paid_at = $2::timestamptz WHERE id = $1', [late!.id, at]));
+    await stamp((await rows(`SELECT (closed_at + interval '1 second')::text AS at FROM pos_business_day WHERE id = $1`, [days[1]]))[0]!.at);
+    expect((await report(1)).money).toMatchObject({ tax_by_rate: [{ tax_group: 'DIGITAL', tax: '160.00' }], tax_collected: '160.00' });
+    await stamp(late!.at);
+    expect((await report(1)).money.tax_by_rate).toEqual(cash.tax_by_rate);
   });
 });
 
@@ -191,6 +201,9 @@ describe('received on a later day', () => {
     const both = await z(2, 3);
     expect(both.total.sale).toBe('2300.00');
     expect(difference(both)).toEqual({ kind: 'TAX_DIFFERENCE', name: null, method_kind: null, count: 1, amount: '70.00' });
+    // The Tax line keeps the slips' tax (300); the bills have 230: the difference is said, each day alone has none.
+    expect([both.total.tax, both.slip_tax_difference]).toEqual(['300.00', '70.00']);
+    expect([(await z(2)).slip_tax_difference, (await z(3)).slip_tax_difference]).toEqual(['0.00', '0.00']);
     expect((await h.ok('Owner', 'GET', `/api/pos/reports/z.csv?from=${dateOf(2)}&to=${dateOf(3)}`)).body).toContain('PAYMENT,TAX_DIFFERENCE,1,,,,,70.00');
     // Each day of its own: the first with the rider, the second an earlier order.
     expect(difference(await z(2))).toBeUndefined();
@@ -208,6 +221,8 @@ describe('received on a later day', () => {
     expect(await salesTax()).toBeCloseTo(before + 204.5, 6);
     const both = await z(4, 5);
     expect([both.total.sale, difference(both)]).toEqual(['2000.00', undefined]);
+    expect([both.total.tax, both.slip_tax_difference]).toEqual(['260.86', '56.36']);
+    expect((await get('Owner', `/api/pos/reports/z?from=${dateOf(4)}&to=${dateOf(5)}&cashier_id=${h.users.Cashier!.id}`)).slip_tax_difference).toBe('0.00');
   });
 
   it('one rate (days 6 and 7): as before, no second total, no difference', async () => {
@@ -215,7 +230,26 @@ describe('received on a later day', () => {
     expect((await rows('SELECT digital_due FROM pos_rider_handover ORDER BY due_at DESC LIMIT 2')).map(x => x.digital_due)).toEqual([null, null]);
     const both = await z(6, 7);
     expect([both.total.sale, difference(both)]).toEqual(['2320.00', undefined]);
+    expect(both.slip_tax_difference).toBe('0.00');
     // The whole range: one difference, everything meets.
     expect(difference(await z(1, 7))).toMatchObject({ count: 1, amount: '70.00' });
+  });
+});
+
+describe('two business days on one date', () => {
+  it('the dashboard has the row TAX_DIFFERENCE of the Z-report, and its payments add up to the sale', async () => {
+    const zToday = () => get('Owner', `/api/pos/reports/z?from=${today}&to=${today}`);
+    await startDay();
+    await set({ tax: tax('EXCLUSIVE') });
+    const before = difference(await zToday())?.amount ?? '0.00';
+    const card = await order();
+    const { slip } = await handOver([card]);
+    await a.closeDay(days[8]!, ['Cashier']);
+    await startDay();
+    expect((await receive([[of(slip, card), methods.card]], '1080')).statusCode).toBe(201);
+    const board = await get('Owner', '/api/dashboard');
+    const row = board.sales.payments.find((x: Json) => x.kind === 'TAX_DIFFERENCE');
+    expect([row.amount, difference(await zToday())!.amount]).toEqual([addMoney([before, '70.00']), row.amount]);
+    expect(addMoney(board.sales.payments.map((x: Json) => x.amount))).toBe((await zToday()).total.sale);
   });
 });
