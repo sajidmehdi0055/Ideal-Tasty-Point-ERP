@@ -9,4 +9,6 @@ Module: POS sale reports. Owner's instruction 2026-12-31 12:37: numbers 4 and 8 
 
 Complaints, Reviews and Customers (`feedback-csv.ts`, `customer-csv.ts`) are fixed by the CRM chat on its own branch.
 
+4. **Day report on a phone** (bug list 2, number 37; owner 2026-12-31 17:52: "Table side par scroll ho ya lines neeche neeche aayein. Ise fix/csv-times-karachi mein daal do"). Below 768 px a cell of every table of the page is as wide as its text, up to 240 px, headings stay on one line, and the table scrolls sideways inside its card. Laptop, A4 print and the 80 mm summary are unchanged. Number 49 is left for a later design (his word).
+
 **Acceptance.** Both pages show and print "#order · Ttoken", "#order" without a token; the search of Bill wise by order number finds the row that shows that number; CSV times equal the screen, also after midnight; an open register has an empty `closed_at`; amounts and all other columns are unchanged.

@@ -238,6 +238,15 @@ export interface Column<T> {
   numeric?: boolean;
 }
 
+/**
+ * On a phone a cell is as wide as its text, up to 240 px, and the table scrolls sideways; before, eight columns shared
+ * 330 px and one line broke into seven. Only on the screen: A4 paper is narrow too, and there nothing can scroll.
+ */
+const PHONE_CELL = '[@media_screen_and_(max-width:767px)]:w-max [@media_screen_and_(max-width:767px)]:max-w-60';
+function CellText({ numeric, children }: { numeric: boolean | undefined; children: ReactNode }) {
+  return <div className={`${PHONE_CELL} ${numeric ? 'ml-auto' : ''}`}>{children}</div>;
+}
+
 /** A report table, sortable on screen by any column header (9.4). */
 export function ReportTable<T>({ label, columns, rows, rowKey, totals }: { label: string; columns: Column<T>[]; rows: readonly T[]; rowKey: (row: T, index: number) => string; totals?: ReactNode[] }) {
   const [sort, setSort] = useState<{ key: string; dir: 1 | -1 } | null>(null);
@@ -259,7 +268,7 @@ export function ReportTable<T>({ label, columns, rows, rowKey, totals }: { label
         <thead>
           <tr className="border-b border-line-strong text-left text-[11.5px] uppercase tracking-wide text-ink-secondary">
             {columns.map(column => (
-              <th key={column.key} scope="col" className={`px-2 py-1.5 font-bold ${column.numeric ? 'text-right' : ''}`} aria-sort={sort?.key === column.key ? (sort.dir === 1 ? 'ascending' : 'descending') : undefined}>
+              <th key={column.key} scope="col" className={`px-2 py-1.5 font-bold [@media_screen_and_(max-width:767px)]:whitespace-nowrap ${column.numeric ? 'text-right' : ''}`} aria-sort={sort?.key === column.key ? (sort.dir === 1 ? 'ascending' : 'descending') : undefined}>
                 {column.sort ? (
                   <button type="button" className="font-bold uppercase hover:underline" onClick={() => setSort(current => (current?.key === column.key ? { key: column.key, dir: current.dir === 1 ? -1 : 1 } : { key: column.key, dir: column.numeric ? -1 : 1 }))}>
                     {column.label}
@@ -277,7 +286,7 @@ export function ReportTable<T>({ label, columns, rows, rowKey, totals }: { label
             <tr key={rowKey(row, index)} className="border-b border-line align-top">
               {columns.map(column => (
                 <td key={column.key} className={`px-2 py-1.5 ${column.numeric ? 'text-right tabular-nums' : ''}`}>
-                  {column.render(row)}
+                  <CellText numeric={column.numeric}>{column.render(row)}</CellText>
                 </td>
               ))}
             </tr>
@@ -288,7 +297,7 @@ export function ReportTable<T>({ label, columns, rows, rowKey, totals }: { label
             <tr className="border-t-2 border-line-strong font-bold">
               {totals.map((cell, index) => (
                 <td key={index} className={`px-2 py-1.5 ${columns[index]?.numeric ? 'text-right tabular-nums' : ''}`}>
-                  {cell}
+                  <CellText numeric={columns[index]?.numeric}>{cell}</CellText>
                 </td>
               ))}
             </tr>
