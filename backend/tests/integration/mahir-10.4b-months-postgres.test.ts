@@ -213,7 +213,9 @@ it('who may: tax setting and places Owner only, preview the month lock, another 
   expect(await get(`${API}/purchase-tax`)).toEqual(before);
   expect((await tried('Owner', 'PUT', `${API}/purchase-tax`, { claimed_back: 'yes' })).status).toBe(400);
   expect((await tried('Owner', 'POST', `${API}/months/${id}/lock`, { accept_uncounted: ['x'] })).status).toBe(400);
-  expect(await close('2026-12-01', 'Owner', [w.store])).toMatchObject({ status: 409, error: 'MONTH_NOT_OVER' });
+  // The running month by the books' own clock (its year is the first one, up to 2027-06-30).
+  const running = (await rows(`SELECT to_char(date_trunc('month', acc_today()), 'YYYY-MM-DD') AS start`))[0]!.start as string;
+  expect(await close(running, 'Owner', [w.store])).toMatchObject({ status: 409, error: 'MONTH_NOT_OVER' });
   await h.addUser('Other', 'OWNER', { branch: 'branch-two' });
   for (const url of ['/purchase-tax', `/months/${id}/close-preview`]) expect(await tried('Other', 'GET', `${API}${url}`)).toMatchObject({ status: 409, error: 'NOT_SET_UP' });
   expect(await tried('Other', 'PUT', `${API}/purchase-tax`, { claimed_back: false })).toMatchObject({ status: 409, error: 'NOT_SET_UP' });

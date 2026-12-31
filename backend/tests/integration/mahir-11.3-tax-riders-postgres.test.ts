@@ -10,7 +10,8 @@ import type { Json } from './helpers/sales-days.js';
 /**
  * Mahir 11.3 pass A (docs/engineering/mahir-11.3-tax-bill-number-contract.md 5, 6, 8, 9): riders with two rates through the API, on
  * the same day and over the day close; the books of 10.3 after every day; the Z-report and the sale report over several days.
- * The business days are moved to the first days of this month, day 0 to the day before (inside the opening entry).
+ * The business days are moved to the first seven days of a month, day 0 to the day before (inside the opening entry): this month,
+ * or on its first six days the month before, because a business day does not start on a date before the latest one.
  */
 const h = createHarness('mahir113riders');
 const f = pos3(h);
@@ -18,7 +19,7 @@ const days: string[] = [];
 const a = accountsDays(h, f, index => days[index]!);
 const { get, post, rows, run } = a;
 const today = new Date(Date.now() + 5 * 3_600_000).toISOString().slice(0, 10);
-const start = `${today.slice(0, 8)}01`;
+const start = `${addDays(today, -6).slice(0, 8)}01`;
 const dateOf = (index: number) => addDays(start, index - 1);
 let m: Menu;
 let methods: Methods;
