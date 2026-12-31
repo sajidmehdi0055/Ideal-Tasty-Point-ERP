@@ -23,6 +23,7 @@ import {
 } from './customer-figures-sql.js';
 import { readListLimits } from './customer-list-settings-store.js';
 import { appendMoneyAudit, drawDocNumber } from './money-audit.js';
+import { shareOpenDayIfAny } from './pos5-common.js';
 import { ts } from './sql-time.js';
 
 /**
@@ -488,6 +489,8 @@ export async function updateCustomer(pool: Pool, auth: AuthContext, id: string, 
 /** Opening balance (9.4): once, only as the customer's first ledger entry (review MINOR-1), with a note. */
 export async function openingBalance(pool: Pool, auth: AuthContext, id: string, input: { amount: string; note: string }): Promise<CustomerRow> {
   return withRetriedTransaction(pool, async client => {
+    // The OPEN day before the customer and the entry's time stamp (POS-5 2.4, PKQ-359): the day close counts it, or it is after closed_at.
+    await shareOpenDayIfAny(client, auth.branchId);
     const locked = await lockCustomer(client, auth.branchId, id);
     if (!locked) throw customerNotFound();
     const first = (await client.query<LedgerEntry>({
