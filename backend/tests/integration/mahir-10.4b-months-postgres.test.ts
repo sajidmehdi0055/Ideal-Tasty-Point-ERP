@@ -12,6 +12,9 @@ const API = '/api/accounts';
 let big: Json;
 let noTaxBill: Json;
 let count2: Json;
+/** What the wasted goods cost over 500.00: the price of a wastage is the inventory's rule (last or average rate, PKQ-313); the books take its stored cost. */
+let over = 0;
+const rs = (amount: number) => Math.round(amount * 100) / 100;
 const checks = (month: string, who = 'Owner') => get(`${API}/checks?month=${month}`, who);
 const preview = async (start: string, who = 'Owner') => get(`${API}/months/${await k.monthId(start)}/close-preview`, who);
 const refOf = async (entryId: string) => (await get(`${API}/entries/${entryId}`)).source_ref;
@@ -78,8 +81,10 @@ it('September event by event: P1, P2, P3, P4, P6, P9, P10, the tax setting, and 
   await on('2026-09-28', () => post(`/api/inventory/supplier-balances/${w.s2}/opening`, { side: 'WE_OWE', amount: '700', as_of_date: '2026-08-01', expected_version: 0 }));
   expect(await runNow()).toMatchObject({ posted: 4, pending: [] });
   expect((await lines(parts[2]!)).map(l => [l.rule, l.code, l.amount, l.date])).toEqual([['P6', '2010', 3000, '2026-09-10'], ['P6', '1110', -3000, '2026-09-10']]);
+  over = rs(Number((await rows('SELECT sum(cost)::text AS cost FROM wastage_line WHERE wastage_id = $1', [waste.id]))[0]!.cost) - 500);
+  expect(Math.abs(over)).toBeLessThan(1);
   const wasted = await lines(waste.id);
-  expect(wasted.map(l => [l.rule, l.code, l.amount, l.date])).toEqual([['P10', '5020', 500, '2026-09-12'], ['P10', '1310', -500, '2026-09-12']]);
+  expect(wasted.map(l => [l.rule, l.code, l.amount, l.date])).toEqual([['P10', '5020', rs(500 + over), '2026-09-12'], ['P10', '1310', rs(-500 - over), '2026-09-12']]);
   const paid = await lines((await partsOf(payment.id))[0]!);
   expect(paid.map(l => [l.rule, l.code, l.amount, l.date])).toEqual([['P4', '2010', 2000, '2026-09-20'], ['P4', '1910', -2000, '2026-09-20']]);
   expect(flat(await lines(noTaxBill.bill.id))).toEqual([['P1', '1310', 1000], ['P1', '6100', 50], ['P1', '2010', -1050]]);
@@ -89,7 +94,7 @@ it('September event by event: P1, P2, P3, P4, P6, P9, P10, the tax setting, and 
     .toEqual([{ kind: 'WASTAGE', id: waste.id }, { kind: 'SUPPLIER_PAYMENT', id: payment.id }, { kind: 'SUPPLIER', id: w.s2 }]);
   expect({ stock: await balance('1310'), s1: await balance('2010', undefined, w.s1), s2: await balance('2010', undefined, w.s2), claim: await balance('1320'), tax: await balance('6100'),
     office: await balance('1020'), bank: await balance('1110'), sort: await balance('1910') })
-    .toEqual({ stock: 15922, s1: -9150.5, s2: -700, claim: 845.5, tax: 50, office: 49000, bank: 95000, sort: -2000 });
+    .toEqual({ stock: rs(15922 - over), s1: -9150.5, s2: -700, claim: 845.5, tax: 50, office: 49000, bank: 95000, sort: -2000 });
   expect(await get(`${API}/purchase-tax`, 'Accountant')).toEqual({ claimed_back: false, changed_by: 'Owner Person', changed_at: expect.stringMatching(/^2026-09-25T/), claim_balance: '845.50' });
 }, 60_000);
 
@@ -106,8 +111,8 @@ it('September is locked: first the missing count, then counted; food used 3,938.
   const count = await on('2026-09-30', () => k.startCount(w.store, '120'), '23:00');
   expect(await close('2026-09-01')).toMatchObject({ error: 'MONTH_COUNT_MISSING', body: { places: [{ open_counts: 1 }] } });
   await on('2026-09-30', () => k.finalise(count), '23:30');
-  const figures = { opening_stock: '6200.00', purchases: '11300.00', returned: '1078.00', returned_lost: '33.00', wasted: '500.00', adjusted: '300.39', count_difference: '3604.84', other_used: '0.64',
-    closing_stock: '12016.13', food_used: '3938.87', food_cost: '4438.87' };
+  const figures = { opening_stock: '6200.00', purchases: '11300.00', returned: '1078.00', returned_lost: '33.00', wasted: (500 + over).toFixed(2), adjusted: '300.39', count_difference: '3604.84', other_used: (0.64 - over).toFixed(2),
+    closing_stock: '12016.13', food_used: (3938.87 - over).toFixed(2), food_cost: '4438.87' };
   const ready = await preview('2026-09-01', 'Closer');
   expect(ready).toMatchObject({ can_lock: true, needs_owner: false, uncounted: [], figures });
   const year = await close('2026-09-01', 'Closer');
@@ -115,10 +120,12 @@ it('September is locked: first the missing count, then counted; food used 3,938.
   const month = year.body.months.find((m: Json) => m.start_date === '2026-09-01');
   expect(month).toMatchObject({ status: 'LOCKED', unposted_events: 0, close: { close_no: 1, entry: { number: expect.stringMatching(/^AE-\d{6}$/) }, figures, uncounted: [], unvalued: [], closed_by: 'Closer Person' } });
   const food = await lines(month.id);
-  expect(food.map(l => [l.rule, l.code, l.amount, l.remark, l.date])).toEqual([['P11', '5010', 0.64, 'Istemal hua', '2026-09-30'], ['P11', '5010', 300.39, 'Stock adjustments', '2026-09-30'],
-    ['P11', '5010', 3604.84, 'Ginti ke farq', '2026-09-30'], ['P11', '1310', -3905.87, 'Ginti ke baad stock', '2026-09-30']]);
+  // Debits stand first; which side "Istemal hua" takes depends on `over`.
+  const byRemark = (x: unknown[], y: unknown[]) => String(x[3]).localeCompare(String(y[3]));
+  expect(food.map(l => [l.rule, l.code, l.amount, l.remark, l.date]).sort(byRemark)).toEqual([['P11', '5010', rs(0.64 - over), 'Istemal hua', '2026-09-30'], ['P11', '5010', 300.39, 'Stock adjustments', '2026-09-30'],
+    ['P11', '5010', 3604.84, 'Ginti ke farq', '2026-09-30'], ['P11', '1310', rs(-3905.87 + over), 'Ginti ke baad stock', '2026-09-30']].sort(byRemark));
   expect(await refOf(month.close.entry.id)).toEqual({ kind: 'MONTH', id: month.id });
-  expect([await balance('1310', '2026-09-30'), await balance('5010'), await balance('5020')]).toEqual([12016.13, 3938.87, 500]);
+  expect([await balance('1310', '2026-09-30'), await balance('5010'), await balance('5020')]).toEqual([12016.13, rs(3938.87 - over), rs(500 + over)]);
   expect(await close('2026-09-01')).toMatchObject({ status: 409, error: 'MONTH_STATE_CHANGED' });
   expect((await preview('2026-09-01')).blocked_by).toEqual(['MONTH_LOCKED']);
 }, 60_000);
@@ -154,7 +161,7 @@ it('November: more counted than booked turns the entry round; reopened and locke
   expect(await balance('1310', '2026-11-30')).toBe(16215.95);
   // Three months in a row: Σ food used = opening + purchases − returns − wastage − the last closing.
   const sum = (await rows(`SELECT sum(food_used)::text AS used, (6200 + sum(purchases) - sum(returned - returned_lost) - sum(wasted) - 16215.95)::text AS expected FROM acc_month_close`))[0]!;
-  expect(sum).toEqual({ used: '3939.05', expected: '3939.05' });
+  expect(sum).toEqual({ used: (3939.05 - over).toFixed(2), expected: (3939.05 - over).toFixed(2) });
   await k.finalise(count2);
   const reopen = (reason: string) => post(`${API}/months/${id}/reopen`, { reason }, 200);
   const opened = (await reopen('Ginti baad mein lagi')).months.find((m: Json) => m.id === id);

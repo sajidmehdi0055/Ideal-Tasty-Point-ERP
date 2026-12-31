@@ -113,6 +113,9 @@ describe('upgrade with running books', () => {
 
 describe('amounts are numbers; the stock guards read the real tables', () => {
   beforeAll(async () => {
+    // The software of today needs the migrations after this one too (a wastage: PKQ-313).
+    await up();
+    await applyRuntimeGrants(h.admin, h.role, h.schema);
     await k.waste('1');
     await k.adjust('1');
     await k.finalise(await k.startCount(w.store, '90'));
