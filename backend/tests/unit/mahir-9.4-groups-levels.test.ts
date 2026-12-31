@@ -70,9 +70,10 @@ describe('request shapes (strict)', () => {
 
 it('the file: formula cells are safe, empty cells stay empty', () => {
   const row = { name: '=1+1', phone: '+92 300 1234567', customer_type: 'BUSINESS' as const, group_name: '@home', level_name: null, order_count: 0, spend: '0.00', last_order_at: null,
-    created_at: '2026-12-01T00:00:00.000000Z', active: false };
+    created_at: '2026-12-30T21:26:00.000000Z', active: false };
   expect(customersCsv([row]).split('\r\n')).toEqual(['\ufeffname,phone,type,group,level,orders,spend,last_order,customer_since,active',
-    `'=1+1,'+92 300 1234567,BUSINESS,'@home,,0,0.00,,2026-12-01T00:00:00.000000Z,false`, '']);
+    `'=1+1,'+92 300 1234567,BUSINESS,'@home,,0,0.00,,2026-12-31 02:26:00,false`, '']); // the restaurant's time, not UTC (bug list 8)
+  expect(customersCsv([{ ...row, last_order_at: '2026-12-31T18:59:59.000000Z' }])).toContain(',2026-12-31 23:59:59,2026-12-31 02:26:00,');
 });
 
 describe('rights (contract 5): permission first, then the request, then the repository', () => {

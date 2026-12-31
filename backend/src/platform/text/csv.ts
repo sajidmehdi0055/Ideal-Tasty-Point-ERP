@@ -51,6 +51,8 @@ export const csvRow = (cells: Cell[]) => cells.map(csvCell).join(',');
  * read as the UTC day in Excel. Moved here from the 6.x stock report export (Mahir 4.7) so every export shares it.
  */
 export const karachiDateTime = (iso: string) => new Date(iso).toLocaleString('sv-SE', { timeZone: 'Asia/Karachi' });
+/** That moment as a cell; empty when there is none. */
+export const moment = (iso: string | null | undefined) => text(iso ? karachiDateTime(iso) : null);
 
 /** At most this many rows in one exported file (Mahir 2.3 order export; 5.5 wastage export): narrow the filters for more. */
 export const CSV_EXPORT_MAX_ROWS = 5000;
