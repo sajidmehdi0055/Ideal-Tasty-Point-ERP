@@ -86,7 +86,7 @@ function ReportsScreen() {
   );
   const body: Record<CrmReportCode, () => ReactNode> = {
     returning: () => <Returning range={range} phone={phone} chosen={chosen} onChoose={choice => set({ ...choice })} />,
-    top: () => <Top query={{ ...range, order_type: orderType, sort }} seesSpend={seesSpend} />,
+    top: () => <Top query={{ ...range, order_type: orderType, sort }} seesSpend={seesSpend} phone={phone} />,
     calls: () => <Calls query={{ ...range, kind }} />,
     feedback: () => <Feedback range={range} />,
     lists: () => <Lists range={range} part={oneOf(LIST_PARTS, params.get('list')) ?? 'regular'} onPart={list => set({ list })} />,
@@ -127,7 +127,7 @@ function ReportsScreen() {
       <div {...(phone ? {} : { role: 'tabpanel', id: 'crm-report', 'aria-labelledby': `crm-tab-${report}` })} className="flex min-w-0 flex-col gap-4">
         {error ? <p role="alert" className="text-[13px] font-medium text-danger-700">{error}</p> : body[report]()}
       </div>
-      <p className="text-[13px] text-ink-secondary">Dine-in ke orders par abhi customer nahi lagta, is liye woh in reports mein nahi.</p>
+      {report === 'feedback' ? null : <p className="text-[13px] text-ink-secondary">Dine-in ke orders par abhi customer nahi lagta, is liye woh in reports mein nahi.</p>}
     </div>
   );
 }
@@ -148,9 +148,9 @@ function Returning({ range, phone, chosen, onChoose }: { range: CrmRange; phone:
     </>
   );
 }
-function Top({ query, seesSpend }: { query: Parameters<typeof getCrmTop>[0]; seesSpend: boolean }) {
+function Top({ query, seesSpend, phone }: { query: Parameters<typeof getCrmTop>[0]; seesSpend: boolean; phone: boolean }) {
   const { load, retry } = useReport(JSON.stringify(query), () => getCrmTop(query));
-  return <Loaded load={load} retry={retry}>{report => <TopBody report={report} seesSpend={seesSpend} />}</Loaded>;
+  return <Loaded load={load} retry={retry}>{report => <TopBody report={report} seesSpend={seesSpend} phone={phone} />}</Loaded>;
 }
 function Calls({ query }: { query: Parameters<typeof getCrmCalls>[0] }) {
   const { load, retry } = useReport(JSON.stringify(query), () => getCrmCalls(query));

@@ -143,18 +143,21 @@ export function MonthCustomers({ choice, token, onCall }: { choice: MonthChoice;
 
 /* ---------- 2: top customers ---------- */
 
-export function TopBody({ report, seesSpend }: { report: TopReport; seesSpend: boolean }) {
+/** On a phone the figures come right after the name, the level last. */
+export function TopBody({ report, seesSpend, phone }: { report: TopReport; seesSpend: boolean; phone: boolean }) {
   if (report.rows.length === 0) return <div className={CARD}><EmptyState title="Is muddat mein kisi customer ka order nahi" message="Koi aur muddat chunein." /></div>;
+  const level: SheetColumn<CrmTopRow> = { label: 'Level', width: '14%', render: row => (row.level ? <LevelBadge level={row.level} /> : '—') };
   const columns: SheetColumn<CrmTopRow>[] = [
     { label: '#', width: '6%', render: row => report.rows.indexOf(row) + 1 },
     { label: 'Customer', width: '28%', render: row => <CustomerName customer={row} /> },
-    { label: 'Level', width: '14%', render: row => (row.level ? <LevelBadge level={row.level} /> : '—') },
+    ...(phone ? [] : [level]),
     { label: 'Orders', width: '11%', numeric: true, render: row => count(row.order_count) },
     ...(seesSpend ? [
       { label: 'Khareedari (Rs)', width: '15%', numeric: true, render: (row: CrmTopRow) => amount(row.spend) },
       { label: 'Ausat bill (Rs)', width: '14%', numeric: true, render: (row: CrmTopRow) => (row.average ? amount(row.average) : '—') },
     ] : []),
     { label: 'Aakhri order', width: '12%', render: row => (row.last_order_at ? lastOrderText(row.last_order_at) : '—') },
+    ...(phone ? [level] : []),
   ];
   return (
     <Panel title="Zyada khareedne wale">
@@ -285,6 +288,8 @@ function Change({ value, part }: { value: number; part: ListPart }) {
 }
 
 const BAR_HEIGHT = 120;
+/** Where the weeks do not fit, the last ones show first. */
+const showNewest = (chart: HTMLElement | null) => { if (chart) chart.scrollLeft = chart.scrollWidth; };
 export function ListsBody({ report: { weeks, limits }, part, onPart }: { report: ListsReport; part: ListPart; onPart: (part: ListPart) => void }) {
   if (weeks.length === 0) return <div className={CARD}><EmptyState title="Is muddat mein koi hafta poora nahi hua" message="Hafta Itwar ki raat ko khatam hota hai. Lambi muddat chunein." /></div>;
   const highest = Math.max(1, ...weeks.map(week => week[part]));
@@ -299,7 +304,7 @@ export function ListsBody({ report: { weeks, limits }, part, onPart }: { report:
           </select>
         </div>
         {/* Every figure is in the table below. */}
-        <div role="img" aria-label={`${name}, har hafte: ${weekText(weeks.at(-1)!.day)} ko ${weeks.at(-1)![part]}, ${weekText(weeks[0]!.day)} ko ${weeks[0]![part]}`} className="overflow-x-auto px-3 pb-3">
+        <div role="img" aria-label={`${name}, har hafte: ${weekText(weeks.at(-1)!.day)} ko ${weeks.at(-1)![part]}, ${weekText(weeks[0]!.day)} ko ${weeks[0]![part]}`} className="overflow-x-auto px-3 pb-3" ref={showNewest}>
           <div className="flex items-end gap-1.5" style={{ minWidth: weeks.length * 46 }}>
             {[...weeks].reverse().map(week => (
               <div key={week.day} className="min-w-0 flex-1 text-center">
