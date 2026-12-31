@@ -4,6 +4,7 @@ import type {
 } from '../domain/order-types.js';
 import { SETTINGS_AT_START } from '../domain/order-types.js';
 import type { DeliveryChargeChange, DeliveryCorrection } from '../domain/rider-types.js';
+import { NOT_CANCELLED_WHOLE } from './customer-figures-sql.js';
 import { readOrderCreditRequest } from './credit-request-sql.js';
 import { newestUnpaidPrint, readCancellations, readDiscounts, readOrderApprovalRequest, readOrderFigures, readRefundBriefsOfOrder } from './pos5-sql.js';
 import { brief, readHandoversOfOrders } from './rider-sql.js';
@@ -26,6 +27,7 @@ export type Db = Pick<PoolClient, 'query'>;
  * twin). A deliberate copy of readOrderFigures' bill figures, in SQL so a list can show, filter and sum them in one
  * statement: change both together. Agreement tests: mahir-2-order-lists-postgres.test.ts ("agrees with
  * readOrderFigures") and orders-list-amount-postgres.test.ts. Needs `o` and `rh`; gives `b` (the bill), `fs`, `lv`.
+ * An unpaid order cancelled whole owes nothing: its delivery charge counts 0 too (the amount the approval showed).
  * OFFSET 0: the planner then runs each function once per order, not once per use of its result (measured: half the time).
  */
 const ORDER_MONEY_FROM = `
@@ -34,7 +36,7 @@ const ORDER_MONEY_FROM = `
   LEFT JOIN LATERAL (
     SELECT n.cancelled, n.discount, n.delivery, t.tax, n.base + CASE WHEN st.tax_mode = 'EXCLUSIVE' THEN t.tax ELSE 0 END AS total
     FROM (SELECT q.c AS cancelled, q.d AS discount, q.dc AS delivery, o.items_total - q.c + q.dc - q.d AS base
-          FROM (SELECT pos_order_cancelled_total(o.id) AS c, pos_order_discount_total(o.id) AS d, pos_order_delivery_charge(o.id) AS dc OFFSET 0) q) n
+          FROM (SELECT pos_order_cancelled_total(o.id) AS c, pos_order_discount_total(o.id) AS d, CASE WHEN ${NOT_CANCELLED_WHOLE} THEN pos_order_delivery_charge(o.id) ELSE 0 END AS dc OFFSET 0) q) n
     LEFT JOIN pos_setting st ON st.branch_id = o.branch_id
     CROSS JOIN LATERAL (SELECT COALESCE(pos_bill_tax(n.base, st.tax_mode, st.tax_rate), 0) AS tax) t
     WHERE fs.src = 'NOW') lv ON true`;

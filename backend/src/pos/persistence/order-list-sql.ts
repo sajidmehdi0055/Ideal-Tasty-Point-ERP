@@ -1,7 +1,7 @@
 import { likePattern } from '../../inventory/domain/paging.js';
 import type { CustomerPeriod } from '../domain/customer-page.js';
 import type { CancellationsQuery, OrderFilters } from '../domain/order-schemas.js';
-import type { OrderCancellationRow, OrderListSummary, OrderType, PosOrderListRow } from '../domain/order-types.js';
+import type { OrderCancellationRow, OrderListSummary, OrderType, PosOrderListRow, PosOrderRow } from '../domain/order-types.js';
 import { orderDays } from './customer-figures-sql.js';
 import { ORDER_GRAND, ORDER_ROW_FROM, ORDER_ROW_SELECT, toOrderRow, ts, type Db, type OrderRowDb } from './order-sql.js';
 import { readCancellationsById } from './pos5-sql.js';
@@ -163,11 +163,13 @@ export async function readOrderSummary(db: Db, branchId: string, dayId: string |
  * written off, with its amount still to receive > 0: exactly the Done list's `due` (DUE above, the same money), its
  * age in whole days from the order's time.
  */
-export async function readUnpaidDues(db: Db, branchId: string): Promise<{ id: string; order_number: string; order_type: OrderType;
-  customer_id: string | null; customer_name: string | null; created_at: string; days: number; due: string }[]> {
+export async function readUnpaidDues(db: Db, branchId: string): Promise<(Pick<PosOrderRow, 'id' | 'order_type' | 'token_no'
+  | 'table_name' | 'customer_id' | 'customer_name' | 'created_at' | 'payment_state' | 'pending_approval' | 'rider_id'>
+  & { order_number: string; days: number; due: string })[]> {
   return (await db.query({
     name: 'mahir25-unpaid-dues',
-    text: `SELECT x.id, x.order_number, x.order_type, x.customer_id, x.customer_name, x.created_at,
+    text: `SELECT x.id, x.order_number, x.order_type, x.token_no, x.table_name, x.customer_id, x.customer_name, x.created_at,
+                  x.payment_state, x.pending_approval, x.rider_id,
                   floor(extract(epoch FROM clock_timestamp() - x.sort_at) / 86400)::int AS days, ${m2(DUE)} AS due
            FROM (${innerSql(true, 'o.created_at', ['o.branch_id = $1', 'o.paid_at IS NULL'])}) x
            WHERE ${DUE} > 0 ORDER BY x.sort_at, x.id`,

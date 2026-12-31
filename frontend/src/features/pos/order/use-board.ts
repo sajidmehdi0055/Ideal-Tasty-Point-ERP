@@ -44,6 +44,8 @@ export interface Board {
   rowById: (id: string) => PosOrderRow | undefined;
   /** A save's answer (Send, add items, Done): applied like an event, without a sound. */
   applySaved: (order: PosOrder | PosOrderRow) => void;
+  /** How many saves of this screen were applied: whatever shows money read from the server reads it again. */
+  savedCount: number;
   /** The start data (first load and every re-read): the truth for In kitchen and Ready. */
   applyStart: (start: PosStart) => void;
   loadDone: () => void;
@@ -203,7 +205,14 @@ export function usePosBoard({
     onReset: onDataReset,
   });
 
-  const applySaved = useCallback((order: PosOrder | PosOrderRow) => apply(rowOf(order), false), [apply]);
+  const [savedCount, setSavedCount] = useState(0);
+  const applySaved = useCallback(
+    (order: PosOrder | PosOrderRow) => {
+      apply(rowOf(order), false);
+      setSavedCount(value => value + 1);
+    },
+    [apply],
+  );
 
   const loadPage = useCallback(
     (cursor: string | null) => {
@@ -302,6 +311,7 @@ export function usePosBoard({
     highlighted,
     rowById,
     applySaved,
+    savedCount,
     applyStart,
     loadDone,
     dayId,

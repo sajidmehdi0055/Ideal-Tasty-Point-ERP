@@ -61,6 +61,7 @@ export async function readDueItems(db: Db, branchId: string): Promise<{ items: D
     ...unpaid.map(row => ({
       kind: 'UNPAID_ORDER' as const, order_id: row.id, order_number: Number(row.order_number), order_type: row.order_type,
       ...who(row.customer_id, row.customer_name), at: row.created_at, days: row.days, amount: row.due,
+      open: { token_no: row.token_no, table_name: row.table_name, payment_state: row.payment_state, pending_approval: row.pending_approval, rider_id: row.rider_id },
     })),
     ...credit.map(row => ({
       kind: row.kind === 'OPENING' ? 'OPENING_BALANCE' as const : 'CREDIT_BILL' as const, order_id: row.order_id,

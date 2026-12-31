@@ -1,3 +1,4 @@
+import type { ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -12,7 +13,7 @@ import { historyDetail } from '../lists/ItemHistory';
 import { telHref, whatsappHref } from '../lists/delivered';
 import { PosPage } from '../order/PosPage';
 import type { PermissionCode } from '../../../lib/auth-types';
-import type { Dispatcher as DispatcherData, DispatcherOrder, DispatcherRider, DueGroups, DueSummary, OrderHistory } from '../types';
+import type { Dispatcher as DispatcherData, DispatcherOrder, DispatcherRider, DueGroups, DueOpenOrder, DueSummary, OrderHistory } from '../types';
 import { listRow, SUMMARY } from './mahir2-fixtures';
 import { customerDetail, json, payRoutes, payStart, shiftDetail } from './pos3-fixtures';
 import { handover, IMRAN, ROW_DELIVERY } from './pos4-fixtures';
@@ -96,6 +97,7 @@ const BY_CUSTOMER: DueGroups = {
   rows: [
     {
       key: 'cu1', label: 'Faisal Store', customer_id: 'cu1', phone: '0300-1234567', customer_type: 'BUSINESS', credit_limit: '25000.00',
+      credit_due: '18200.00', unpaid_orders: [],
       orders: 6, amount_due: '18200.00', oldest_days: 52, aging: { '0-7': '2100.00', '8-30': '6300.00', '31-60': '0.00', '60+': '9800.00' },
     },
     { key: null, label: null, customer_id: null, phone: null, customer_type: null, credit_limit: null, orders: 2, amount_due: '1100.00', oldest_days: 2, aging: { ...AGING0, '0-7': '1100.00' } },
@@ -129,9 +131,14 @@ function dueRoutes(routes: Record<string, RouteHandler> = {}): Record<string, Ro
   };
 }
 
-function renderDue(permissions: PermissionCode[] = CASHIER) {
-  return renderWithAuth(<DueOrders print={() => {}} />, { role: 'CASHIER', permissions });
+function renderDue(permissions: PermissionCode[] = CASHIER, props: Partial<ComponentProps<typeof DueOrders>> = {}) {
+  return renderWithAuth(<DueOrders print={() => {}} {...props} />, { role: 'CASHIER', permissions });
 }
+const OPEN_ORDER: DueOpenOrder = {
+  id: 'o77', order_number: 1077, order_type: 'DELIVERY', customer_id: 'cu1', token_no: 7, table_name: null, payment_state: 'UNPAID', pending_approval: null, rider_id: null, due: '1100.00',
+};
+const withDues = (credit_due: string, unpaid_orders: DueOpenOrder[], key: string | null = 'cu1') =>
+  dueRoutes({ 'GET /api/pos/due-orders': () => json({ ...BY_CUSTOMER, rows: [{ ...BY_CUSTOMER.rows[key ? 0 : 1]!, credit_due, unpaid_orders }] }) });
 
 describe('Due orders (2.5)', () => {
   it('five cards, customer rows with type, bills, due, limit, oldest and aging, and the total', async () => {
@@ -180,6 +187,51 @@ describe('Due orders (2.5)', () => {
     await user.keyboard('{Escape}');
     await user.click(screen.getByRole('button', { name: 'Ledger: Faisal Store' }));
     expect(await screen.findByRole('table', { name: 'Ledger entries' })).toBeInTheDocument();
+  });
+
+  it('an unpaid order only: "Paisay lo" opens its own payment, never a collection (it would become an advance)', async () => {
+    stubApi(withDues('0.00', [OPEN_ORDER]));
+    const onPay = vi.fn();
+    const user = userEvent.setup();
+    renderDue(CASHIER, { canPay: true, onPay });
+    await user.click(await screen.findByRole('button', { name: 'Paisay lo: Faisal Store' }));
+    expect(onPay).toHaveBeenCalledWith(expect.objectContaining({ id: 'o77' }));
+    expect(screen.queryByTestId('collection-dialog')).not.toBeInTheDocument();
+  });
+
+  it('several dues: the cashier picks one; with the rider his return; an approval waiting cannot be taken', async () => {
+    const out: DueOpenOrder = { ...OPEN_ORDER, id: 'o78', token_no: 8, payment_state: 'WITH_RIDER', rider_id: 'r1' };
+    stubApi(withDues('500.00', [OPEN_ORDER, out, { ...OPEN_ORDER, id: 'o79', token_no: 9, payment_state: 'APPROVAL_PENDING' }]));
+    const [onPay, onReceive, onCollected] = [vi.fn(), vi.fn(), vi.fn()];
+    const user = userEvent.setup();
+    renderDue(CASHIER, { canPay: true, onPay, onReceive, onCollected });
+    const pick = async (name: RegExp) => {
+      await user.click(await screen.findByRole('button', { name: 'Paisay lo: Faisal Store' }));
+      const button = within(screen.getByRole('dialog', { name: 'Paisay lo · Faisal Store' })).getByRole('button', { name });
+      if (button.hasAttribute('disabled')) return false;
+      await user.click(button);
+      return true;
+    };
+    expect(await pick(/^Paisay lo: Token 8 .*with the rider/)).toBe(true);
+    expect(onReceive).toHaveBeenCalledWith('r1');
+    expect(await pick(/^Paisay lo: Token 7 /)).toBe(true);
+    expect(onPay).toHaveBeenCalledWith(expect.objectContaining({ id: 'o77' }));
+    expect(await pick(/^Paisay lo: Udhaar/)).toBe(true);
+    expect(await screen.findByTestId('collection-dialog')).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(await pick(/^Paisay lo: Token 9 .*waiting for approval/)).toBe(false);
+  });
+
+  it('an unpaid order without an open shift: no "Paisay lo"; an order without a customer can be paid too', async () => {
+    stubApi(withDues('0.00', [{ ...OPEN_ORDER, customer_id: null }], null));
+    const onPay = vi.fn();
+    const { unmount } = renderDue(CASHIER, { canPay: false, onPay });
+    await screen.findByTestId('due-row-none');
+    expect(screen.queryByRole('button', { name: /^Paisay lo/ })).not.toBeInTheDocument();
+    unmount();
+    renderDue(CASHIER, { canPay: true, onPay });
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Paisay lo: Without a customer' }));
+    expect(onPay).toHaveBeenCalledTimes(1);
   });
 
   it('without customer.credit.collect there is no "Paisay lo" (Ledger stays)', async () => {

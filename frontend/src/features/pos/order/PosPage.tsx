@@ -1084,6 +1084,8 @@ function PosScreen() {
   const [view, setView] = useState<'SELL' | 'ORDERS' | 'DONE' | 'DUE' | 'DINE_IN' | 'DELIVERY' | 'DISPATCHER' | 'RIDERS'>(canSell ? 'SELL' : 'ORDERS');
   // POS-4: the hand-over dialog (14.3) and the receive dialog (14.5).
   const [handoverFor, setHandoverFor] = useState<PosOrderRow | PosOrder | null>(null);
+  /** Credit collections taken on Due orders: the drawer figure is read again. */
+  const [collections, setCollections] = useState(0);
   const [receiveFor, setReceiveFor] = useState<{ id: string; name: string } | null>(null);
   const [boardTab, setBoardTab] = useState<BoardTab>('IN_KITCHEN');
   const [detailId, setDetailId] = useState<string | null>(null);
@@ -1329,7 +1331,7 @@ function PosScreen() {
       <div className={sellLayout ? 'contents xl:flex xl:min-w-0 xl:flex-col xl:gap-3' : 'flex min-w-0 flex-1 flex-col gap-3'}>
       {/* Mahir 1.10 (F-1): the Register toolbar under the header; the drawer figure follows the Counter's live refresh. */}
       <RegisterBar
-        refreshKey={`${startToken}|${myShift?.id ?? ''}|${board.unpaidCount}|${board.done.length}`}
+        refreshKey={`${startToken}|${myShift?.id ?? ''}|${board.savedCount}|${collections}`}
         shiftOpen={myShift !== null}
         delivery={{ riders: riders.rows, areas, inKitchen: board.inKitchen, onHandOver: canHandoverRider && canViewRiders ? row => setHandoverFor(row) : undefined }}
       />
@@ -1432,7 +1434,14 @@ function PosScreen() {
           }
         />
       ) : view === 'DUE' && canViewCustomers ? (
-        <DueOrders print={print} />
+        <DueOrders
+          print={print}
+          refreshKey={board.savedCount}
+          canPay={canTakePayment && payBlocked === null}
+          onPay={order => payOrderLater(order)}
+          onReceive={canViewRiders ? riderId => setReceiveFor({ id: riderId, name: riders.byId(riderId)?.name ?? 'Rider' }) : undefined}
+          onCollected={() => setCollections(value => value + 1)}
+        />
       ) : view === 'DISPATCHER' && canViewRiders ? (
         <Dispatcher
           dayId={day?.id ?? null}

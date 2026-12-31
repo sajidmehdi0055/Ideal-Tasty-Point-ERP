@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Button, EmptyState, ErrorState, LoadingState, SummaryTiles, useToast } from '../../../design-system/components';
+import { Button, EmptyState, ErrorState, LoadingState, Modal, SummaryTiles, useToast } from '../../../design-system/components';
 import { PrinterIcon } from '../../../design-system/icons';
 import { useCurrentUser } from '../../../lib/auth';
 import { can } from '../../../lib/auth-types';
@@ -8,20 +8,23 @@ import { useLiveRows } from '../../../lib/live';
 import { getCustomer, getDueAging, getDueSummary, listDueGroups } from '../api';
 import { describePosError } from '../messages';
 import { formatMoney, formatRs } from '../money';
-import { ORDER_TYPE_LABELS } from '../order/shared';
+import { orderHandle, ORDER_TYPE_LABELS } from '../order/shared';
 import { balanceText, CustomerPicker } from '../pay/CustomerPicker';
 import { CollectionDialog, CustomerDrawer } from '../pay/CustomersPage';
 import { autoPrintEnabled } from '../pay/receipt/print';
 import { CollectionReceiptView } from '../pay/receipt/Receipts';
 import { A4Print } from '../reports/DayReportPage';
-import type { CustomerDetail, CustomerType, DueAging, DueBucketKey, DueGroup, DueGroupRow, DueGroups, DueSummary, OrderType } from '../types';
+import { receivable } from './order-actions';
+import type { CustomerDetail, CustomerType, DueAging, DueBucketKey, DueGroup, DueGroupRow, DueGroups, DueOpenOrder, DueSummary, OrderType } from '../types';
 
 /**
  * Mahir parity 2.5 — Due orders (docs/requirements/mahir-parity/2.2-2.8-order-lists.md "Due Orders"; contract
  * docs/engineering/mahir-2-order-lists-contract.md): five cards (GET /api/pos/due-orders/summary), tabs Customer wise ·
  * Order type wise · Customer type wise (GET /api/pos/due-orders?group=…) · Summary (aging, /aging) · Customer
- * ledger (the existing customer drawer with its ledger). Read only: "Paisay lo" opens the existing credit collection
- * dialog with its own permission (customer.credit.collect); no new money path. Print / PDF prints the tab shown.
+ * ledger (the existing customer drawer with its ledger). No new money path: "Paisay lo" leads each due to its own existing
+ * window — credit (bills on credit, opening balance) to the credit collection (customer.credit.collect), an unpaid order
+ * to its bill payment or, out with a rider, to the rider's return; with more than one due the cashier picks which. An
+ * unpaid order is never taken as a collection: it would become an advance and stay due. Print / PDF prints the tab shown.
  * Live POS_ORDER rows re-read the cards and the tab (debounced).
  */
 export const DUE_LIVE_DEBOUNCE_MS = 600;
@@ -55,7 +58,25 @@ const aging = (value: string) => (value === '0.00' ? '—' : formatMoney(value))
 
 type Load<T> = { status: 'loading' } | { status: 'error'; message: string } | { status: 'live'; data: T };
 
-export function DueOrders({ print }: { print: (node: ReactNode) => void }) {
+export function DueOrders({
+  print,
+  refreshKey = 0,
+  canPay = false,
+  onPay,
+  onReceive,
+  onCollected,
+}: {
+  print: (node: ReactNode) => void;
+  /** Changes after a save on this Counter: the dues are read again. */
+  refreshKey?: number;
+  /** `pos.payment.take` and an open shift: the payment of an unpaid order. */
+  canPay?: boolean;
+  onPay?: ((order: DueOpenOrder) => void) | undefined;
+  /** The rider's return, for an order out with him. */
+  onReceive?: ((riderId: string) => void) | undefined;
+  /** A credit collection went into the drawer. */
+  onCollected?: (() => void) | undefined;
+}) {
   const user = useCurrentUser();
   const toast = useToast();
   const canCollect = can(user, 'customer.credit.collect');
@@ -67,6 +88,8 @@ export function DueOrders({ print }: { print: (node: ReactNode) => void }) {
   const [ledgerOf, setLedgerOf] = useState<string | null>(null);
   const [collectFor, setCollectFor] = useState<CustomerDetail | null>(null);
   const [opening, setOpening] = useState<string | null>(null);
+  /** The row (its key) whose dues are listed to pick one. */
+  const [choosing, setChoosing] = useState<string | null>(null);
   const [printing, setPrinting] = useState<{ id: number; at: string } | null>(null);
 
   const keep = <T,>(current: Load<T>, message: string): Load<T> => (current.status === 'live' ? current : { status: 'error', message });
@@ -80,7 +103,7 @@ export function DueOrders({ print }: { print: (node: ReactNode) => void }) {
     return () => {
       ignore = true;
     };
-  }, [token]);
+  }, [token, refreshKey]);
 
   const group: DueGroup | null = tab === 'customer' || tab === 'order_type' || tab === 'customer_type' ? tab : null;
   // The customer rows also feed the ledger tab's quick list.
@@ -96,7 +119,7 @@ export function DueOrders({ print }: { print: (node: ReactNode) => void }) {
     return () => {
       ignore = true;
     };
-  }, [groupToRead, token]);
+  }, [groupToRead, token, refreshKey]);
 
   useEffect(() => {
     if (tab !== 'summary') return undefined;
@@ -108,7 +131,7 @@ export function DueOrders({ print }: { print: (node: ReactNode) => void }) {
     return () => {
       ignore = true;
     };
-  }, [tab, token]);
+  }, [tab, token, refreshKey]);
 
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const refresh = useCallback(() => {
@@ -135,6 +158,29 @@ export function DueOrders({ print }: { print: (node: ReactNode) => void }) {
     } finally {
       setOpening(null);
     }
+  }
+
+  /** The window that takes the money of an unpaid order, or null (no right, no shift, an approval waiting). */
+  function payOrder(order: DueOpenOrder): (() => void) | null {
+    if (order.payment_state === 'WITH_RIDER') return onReceive && order.rider_id ? () => onReceive(order.rider_id!) : null;
+    return onPay && receivable(order, canPay) ? () => onPay(order) : null;
+  }
+  /** The dues of a customer row, each with the way it is paid. */
+  function duesOf(row: DueGroupRow) {
+    const credit = row.credit_due ?? '0.00';
+    return [
+      ...(row.customer_id && credit !== '0.00'
+        ? [{ id: 'credit', label: 'Udhaar (credit bills)', amount: credit, take: canCollect ? () => void collect(row.customer_id!, dueRowLabel('customer', row)) : null }]
+        : []),
+      ...(row.unpaid_orders ?? []).map(order => ({
+        id: order.id,
+        label: `${orderHandle(order)} · #${order.order_number} · ${ORDER_TYPE_LABELS[order.order_type]}${
+          order.payment_state === 'WITH_RIDER' ? ' · with the rider' : order.payment_state === 'APPROVAL_PENDING' || order.pending_approval ? ' · waiting for approval' : ''
+        }`,
+        amount: order.due,
+        take: payOrder(order),
+      })),
+    ];
   }
 
   const retry = () => setToken(value => value + 1);
@@ -201,6 +247,8 @@ export function DueOrders({ print }: { print: (node: ReactNode) => void }) {
         <tbody className={forPrint ? undefined : 'divide-y divide-line'}>
           {data.rows.map(row => {
             const name = dueRowLabel(g, row);
+            const dues = customer && !forPrint ? duesOf(row) : [];
+            const only = dues.length === 1 ? dues[0]!.take : null;
             return (
               <tr key={row.key ?? 'none'} data-testid={forPrint ? undefined : `due-row-${row.key ?? 'none'}`} className={forPrint ? undefined : 'hover:bg-canvas-hover'}>
                 <td className={`${cellClass} font-semibold text-ink`}>{name}</td>
@@ -231,18 +279,18 @@ export function DueOrders({ print }: { print: (node: ReactNode) => void }) {
                 ))}
                 {customer && !forPrint ? (
                   <td className={`${cellClass} text-right`}>
-                    {row.customer_id ? (
-                      <span className="inline-flex gap-1.5">
-                        {canCollect ? (
-                          <Button size="xs" onClick={() => void collect(row.customer_id!, name)} loading={opening === row.customer_id} aria-label={`Paisay lo: ${name}`}>
-                            Paisay lo
-                          </Button>
-                        ) : null}
+                    <span className="inline-flex gap-1.5">
+                      {dues.some(due => due.take) ? (
+                        <Button size="xs" onClick={only ?? (() => setChoosing(row.key ?? ''))} loading={opening !== null && opening === row.customer_id} aria-label={`Paisay lo: ${name}`}>
+                          Paisay lo
+                        </Button>
+                      ) : null}
+                      {row.customer_id ? (
                         <Button size="xs" variant="secondary" onClick={() => setLedgerOf(row.customer_id)} aria-label={`Ledger: ${name}`}>
                           Ledger
                         </Button>
-                      </span>
-                    ) : null}
+                      ) : null}
+                    </span>
                   </td>
                 ) : null}
               </tr>
@@ -318,6 +366,7 @@ export function DueOrders({ print }: { print: (node: ReactNode) => void }) {
     );
   }
 
+  const chosen = choosing !== null && group === 'customer' && shownGroups?.status === 'live' ? shownGroups.data.rows.find(row => (row.key ?? '') === choosing) : undefined;
   const printable = group ? shownGroups?.status === 'live' && shownGroups.data.rows.length > 0 : tab === 'summary' && agingState.status === 'live';
 
   return (
@@ -360,15 +409,53 @@ export function DueOrders({ print }: { print: (node: ReactNode) => void }) {
       </div>
 
       {body}
-      <p className="text-[12px] text-ink-muted">"Paisay lo" is the existing credit collection, with its own permission. Unpaid orders are received with Receive bill.</p>
+      <p className="text-[12px] text-ink-muted">"Paisay lo" opens the bill of an unpaid order, or the credit payment for udhaar.</p>
 
-      {ledgerOf ? <CustomerDrawer customerId={ledgerOf} onSaved={() => retry()} onClose={() => setLedgerOf(null)} onOpen={id => setLedgerOf(id)} /> : null}
+      {chosen ? (
+        <Modal
+          open
+          size="small"
+          title={`Paisay lo · ${dueRowLabel('customer', chosen)}`}
+          onClose={() => setChoosing(null)}
+          footer={
+            <Button variant="secondary" onClick={() => setChoosing(null)}>
+              Close
+            </Button>
+          }
+        >
+          <ul className="max-h-[50vh] divide-y divide-line overflow-y-auto rounded-control border border-line" aria-label="Dues">
+            {duesOf(chosen).map(due => (
+              <li key={due.id} className="flex items-center gap-3 px-3 py-2 text-[13px]">
+                <span className="min-w-0 flex-1 text-ink">{due.label}</span>
+                <span className="font-extrabold tabular-nums text-ink">{formatRs(due.amount)}</span>
+                <Button
+                  size="xs"
+                  disabled={!due.take}
+                  aria-label={`Paisay lo: ${due.label}`}
+                  onClick={() => {
+                    setChoosing(null);
+                    due.take?.();
+                  }}
+                >
+                  Paisay lo
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </Modal>
+      ) : null}
+
+      {ledgerOf ? <CustomerDrawer customerId={ledgerOf} onSaved={() => {
+            retry();
+            onCollected?.();
+          }} onClose={() => setLedgerOf(null)} onOpen={id => setLedgerOf(id)} /> : null}
       {collectFor ? (
         <CollectionDialog
           customer={collectFor}
           onSaved={answer => {
             setCollectFor(null);
             retry();
+            onCollected?.();
             toast.success({ title: `Collection ${answer.collection.collection_number} received`, detail: balanceText(answer.customer) });
             if (autoPrintEnabled()) print(<CollectionReceiptView receipt={answer.receipt} />);
           }}

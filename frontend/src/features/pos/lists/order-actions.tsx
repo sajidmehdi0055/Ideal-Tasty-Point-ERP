@@ -15,12 +15,8 @@ import type { OrderTicket, PosOrder, PosOrderRow } from '../types';
  * bill), Kitchen slip print (the department slip), and the rules of "Receive bill" and "Rider chunein".
  */
 
-/**
- * "Rider chunein": a delivery order not yet with a rider — the hand-over dialog's own rule for the orders it takes —
- * and not cancelled or written off (review MINOR: the server would refuse those).
- */
+/** "Rider chunein": a delivery order not yet with a rider — the hand-over dialog's own rule for the orders it takes. */
 export function riderAssignable(row: PosOrderRow): boolean {
-  if (row.payment_state === 'CANCELLED' || row.payment_state === 'WRITTEN_OFF') return false;
   return handoverCandidates([row], new Set()).length > 0;
 }
 
