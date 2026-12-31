@@ -229,7 +229,8 @@ export function DoneOrders({
   const [draft, setDraft] = useState<DoneFilterDraft>(() => todayDraft());
   const [applied, setApplied] = useState<DoneFilterDraft>(draft);
   const [showErrors, setShowErrors] = useState(false);
-  const [filtersOpen, setFiltersOpen] = useState(true);
+  // Closed at first: the filters filled the screen and no order was in view (bug 33).
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [columns, setColumns] = usePersistedColumns(DONE_COLUMNS_KEY, DONE_COLUMNS);
   const [downloading, setDownloading] = useState(false);
   const [printing, setPrinting] = useState<{ id: number; at: string } | null>(null);

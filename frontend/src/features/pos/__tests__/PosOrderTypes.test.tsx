@@ -484,6 +484,7 @@ describe('Mahir 1.3: the reference on the lists, detail and prints (8.3); hand-o
     await user.click(screen.getByRole('tab', { name: 'Done orders' }));
     expect(await screen.findByTestId('done-row-m1')).toHaveTextContent('Ref: Shop 4');
     // Car Service is switched off: no Car Service choice in the type filter.
+    await user.click(screen.getByRole('button', { name: /^Filters/ }));
     const types = screen.getByRole('group', { name: 'Order type' });
     expect(within(types).queryByRole('button', { name: 'Car Service' })).not.toBeInTheDocument();
     await user.click(within(types).getByRole('button', { name: 'Market Delivery' }));

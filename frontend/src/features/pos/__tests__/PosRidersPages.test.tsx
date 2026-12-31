@@ -212,6 +212,8 @@ describe('Riders page (14.6)', () => {
     const user = userEvent.setup();
     renderWithAuth(<RidersPage />, { role: 'MANAGER', route: '/pos/riders' });
     await screen.findByRole('list', { name: 'Riders' });
+    // Bug 28: the four tabs wrap on a phone.
+    expect(screen.getByRole('tablist', { name: 'Riders' })).toHaveClass('flex-wrap');
     await user.click(screen.getByRole('tab', { name: 'Rider receipts' }));
     await user.click(await screen.findByRole('button', { name: 'Reprint rider receipt 45' }));
     await waitFor(() => expect(printSpy).toHaveBeenCalledTimes(1));

@@ -289,6 +289,8 @@ describe('F-4 / F-5: Rider aur area and the correction', () => {
     await user.click(within(bar()).getByRole('button', { name: T.riderAreaButton }));
     const box = dialog(T.riderAreaTitle);
     const row1 = await within(box).findByTestId('rider-area-row-o9');
+    // Bug 51: on a phone a row stacks, so that its buttons stay on the screen (jsdom has no layout: the class is the guard).
+    expect(row1).toHaveClass('max-md:block');
     expect(row1).toHaveTextContent('Ali Khan · Gulberg');
     expect(row1).toHaveTextContent('Ready');
     const plan1 = within(row1).getByRole('combobox');
