@@ -38,7 +38,7 @@ export const MINUS_STOCK_COLUMNS: readonly ColumnDef[] = [
 
 const PAGE_TITLE = 'Minus stock';
 const PAGE_DESCRIPTION =
-  'Items whose balance went below zero through a transfer. A balance comes back up by itself when the missing stock is entered, for example with a goods receipt.';
+  'Items whose balance went below zero through a transfer, a production or a sale by recipe. A balance comes back up by itself when the missing stock is entered, for example with a goods receipt.';
 
 /**
  * Minus stock (ADR-0018 D-03): every item + location of the branch below
