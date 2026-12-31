@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { Badge, Button, ErrorState, Input, LoadingState, LoadMore, NoAccessState, PageIntro, Select, TableBody, TableCell, TableHead, TableHeaderCell, TableRow } from '../../design-system/components';
+import { Badge, Button, ErrorState, Input, LoadingState, LoadMore, NoAccessState, PageIntro, Select, TableBody, TableCell, TableHead, TableHeaderCell, TableRow, useToast } from '../../design-system/components';
+import { ApiError } from '../../lib/api-client';
 import { useCan } from '../../lib/auth';
 import { NO_PERMISSION_MESSAGE } from '../../lib/auth-types';
+import { karachiToday } from '../../lib/format';
 import { newIdempotencyKey } from '../../lib/idempotency';
 import { setNavBadge } from '../../lib/nav-badges';
 import { usePagedList } from '../../lib/paging';
@@ -11,13 +13,14 @@ import { useAnswer, useRefetchOnFocus } from '../purchasing/supplier-ledger/hook
 import { shortDay } from '../purchasing/supplier-ledger/messages';
 import { ExportButtons } from '../purchasing/supplier-ledger/parts';
 import { formatPlainDate } from '../stock/receiving/helpers';
-import { createSortEntry, downloadToSortCsv, getToSort, listAccounts } from './api';
+import { createSortEntry, downloadToSortCsv, getSortPairs, getToSort, listAccounts } from './api';
 import { RANGE_ERROR } from './LedgerPage';
-import { ACCOUNTS_PATHS, balanceText, describeAccountsError, figure, rangeText } from './messages';
+import { ACCOUNTS_PATHS, balanceText, describeAccountsError, describeSortError, figure, rangeText, STATE_CHIP } from './messages';
 import { Block, Footnote, NotSetUp, Tabs } from './parts';
+import { PairsBlock } from './PairsBlock';
 import { SortForm } from './SortForm';
-import { canPick, EMPTY_DRAFT, isOut, lineReason, lineTitle, newPick, type SortDraft } from './to-sort';
-import type { SortInput, ToSortAccount, ToSortFilters, ToSortLine, ToSortPage as Answer, ToSortTotal } from './types';
+import { canPick, EMPTY_DRAFT, isOut, lineReason, lineTitle, newPick, pairDate, pairId, pairInput, READ_AGAIN, type SortDraft } from './to-sort';
+import type { SortInput, SortPair, ToSortAccount, ToSortFilters, ToSortLine, ToSortPage as Answer, ToSortTotal } from './types';
 
 export const TO_SORT_PAGE_SIZE = 50;
 
@@ -47,7 +50,7 @@ const leftTexts = (total: ToSortTotal) => [
 /**
  * To sort `/accounts/to-sort` (Mahir 10.3 contract 6, 9; picture Sort): the money the software could not place. Seen with
  * `accounts.ledger.view` or `accounts.entry.record`, sorted with the latter (PKQ-260: the Manager sees this list only and
- * his entry waits for the Owner). Nothing is read here that needs more than those two.
+ * his entry waits for the Owner). Over the Cash list the pairs the software proposes (10.4b contract 3; picture Pairs). Nothing is read here that needs more than those two.
  */
 export function ToSortPage() {
   const can = useCan();
@@ -59,6 +62,7 @@ export function ToSortPage() {
 
 function ToSort() {
   const can = useCan();
+  const toast = useToast();
   const writes = can('accounts.entry.record');
   const seesEntries = can('accounts.ledger.view');
   const wide = useMediaQuery('(min-width: 768px)');
@@ -81,6 +85,10 @@ function ToSort() {
     keys.current.delete(body);
     return saved;
   }
+  /** The pairs the software proposes: what is being saved, what was refused, and today's date once the server said the day is locked. */
+  const [pairSaving, setPairSaving] = useState<ReadonlySet<string>>(new Set());
+  const [pairRefusals, setPairRefusals] = useState<Readonly<Record<string, string | undefined>>>({});
+  const [pairDates, setPairDates] = useState<Readonly<Record<string, string>>>({});
   const formRef = useRef<HTMLDivElement>(null);
 
   const rangeError = from && to && from > to ? RANGE_ERROR : undefined;
@@ -98,8 +106,42 @@ function ToSort() {
     },
     describeAccountsError,
   );
-  useRefetchOnFocus(retry);
+  const pairs = useAnswer('pairs', getSortPairs, describeAccountsError);
+  const { retry: readPairs } = pairs;
+  const readAgain = useCallback(() => {
+    retry();
+    readPairs();
+  }, [retry, readPairs]);
+  useRefetchOnFocus(readAgain);
 
+  async function confirmPair(pair: SortPair) {
+    const id = pairId(pair);
+    if (pairSaving.has(id)) return;
+    setPairSaving(current => new Set(current).add(id));
+    setPairRefusals(current => ({ ...current, [id]: undefined }));
+    const date = pairDates[id] ?? pairDate(pair);
+    try {
+      const saved = await send(pairInput(pair, date));
+      toast.success({ title: `${saved.number}: ${STATE_CHIP[saved.state].label}`, detail: saved.narration });
+      // They are sorted now: the form under the list must not hold them any longer.
+      setDrafts(current => ({ ...current, CASH: { ...current.CASH, picks: current.CASH.picks.filter(pick => !pair.lines.some(line => line.line_id === pick.line.line_id)) } }));
+      readAgain();
+    } catch (failure) {
+      const code = failure instanceof ApiError ? failure.code : '';
+      const today = karachiToday();
+      if (READ_AGAIN.includes(code)) {
+        toast.error({ title: 'Yeh do ab barabar nahi ho sakte', detail: describeSortError(failure) });
+        readAgain();
+      } else if (code === 'MONTH_LOCKED' && date < today) {
+        setPairDates(current => ({ ...current, [id]: today }));
+        setPairRefusals(current => ({ ...current, [id]: `${describeSortError(failure)} Ab entry aaj ki tareekh mein lagegi: theek ho to "Haan, barabar" dobara dabayein.` }));
+      } else setPairRefusals(current => ({ ...current, [id]: describeSortError(failure) }));
+    } finally {
+      setPairSaving(current => new Set([...current].filter(entry => entry !== id)));
+    }
+  }
+
+  const proposed = pairs.value ?? [];
   const pages = state.status === 'live' ? state.rows : [];
   const totals = pages[0]?.totals ?? null;
   const total = totals?.find(entry => entry.account === tab) ?? null;
@@ -277,7 +319,7 @@ function ToSort() {
           formError={refusals[tab]}
           onFormError={error => setRefusals(current => ({ ...current, [tab]: error }))}
           onSend={send}
-          onRead={retry}
+          onRead={readAgain}
         />
       );
     }
@@ -288,7 +330,11 @@ function ToSort() {
     <div className="flex flex-col gap-5">
       <PageIntro
         title="To sort"
-        description="Woh paisa jis ka software ko pata nahi ke kahan gaya ya kahan se aaya."
+        description={
+          proposed.length > 0
+            ? 'Supplier ko galle se diya paisa do jagah likha jata hai. Yahan dono ko ek dafa barabar kar dein.'
+            : 'Woh paisa jis ka software ko pata nahi ke kahan gaya ya kahan se aaya.'
+        }
         actions={
           <ExportButtons
             describe={describeAccountsError}
@@ -321,12 +367,14 @@ function ToSort() {
         }
       />
       <Tabs label="Cash ya bank" value={tab} options={(['CASH', 'BANK'] as const).map(value => ({ value, label: count(value) === undefined ? TAB_NAMES[value] : `${TAB_NAMES[value]} (${count(value)})` }))} onChange={setTab} />
+      {tab === 'CASH' && pairs.state.status === 'error' ? <ErrorState title="Barabar lagne wali lines nahi khul sakin" message={pairs.state.message} onRetry={readPairs} /> : null}
+      {tab === 'CASH' && proposed.length > 0 ? <PairsBlock pairs={proposed} onConfirm={writes ? pair => void confirmPair(pair) : null} saving={pairSaving} refusals={pairRefusals} /> : null}
       <form aria-label="Filter" onSubmit={event => event.preventDefault()} className="grid grid-cols-1 gap-3 sm:grid-cols-3 lg:max-w-3xl">
         <Select label="Dikhayein" options={STATE_OPTIONS} value={show} onChange={event => setShow(event.target.value === 'ALL' ? 'ALL' : 'OPEN')} />
         <Input label="Kab se" type="date" value={from} max={to || undefined} onChange={event => setFrom(event.target.value)} error={rangeError} className="bg-canvas" />
         <Input label="Kab tak" type="date" value={to} onChange={event => setTo(event.target.value)} className="bg-canvas" />
       </form>
-      <Block>
+      <Block {...(tab === 'CASH' && proposed.length > 0 ? { heading: 'Sab lines', id: 'sort-lines' } : {})}>
         {body}
         {more && lines.length > 0 ? <LoadMore noun="lines" state={more} onLoadMore={loadMore} /> : null}
       </Block>
@@ -344,6 +392,9 @@ function ToSort() {
       ) : null}
       {form ? <div ref={formRef}>{form}</div> : null}
       <Footnote>
+        {tab === 'CASH' && proposed.length > 0
+          ? 'Software sirf mashwara deta hai: raqam barabar ho aur do din ke andar ho. Khud kabhi nahi jorta; alag hon to chhor dein. Manager ya Accountant "Haan" kare to entry Owner ki OK ke baad lagti hai. '
+          : ''}
         Ek line thori thori bhi sort ho sakti hai. Agar ek taraf se paisa gaya aur doosri taraf wohi paisa aaya, to dono lines chun kar aapas mein barabar kar dein.
       </Footnote>
     </div>

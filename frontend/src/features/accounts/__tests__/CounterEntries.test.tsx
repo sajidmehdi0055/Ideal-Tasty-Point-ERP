@@ -48,6 +48,7 @@ beforeEach(() => {
   vi.mocked(api.getYears).mockResolvedValue(YEARS);
   vi.mocked(api.getToSort).mockImplementation(async filters => (filters.account === 'CASH' ? TO_SORT : TO_SORT_BANK));
   vi.mocked(api.getChecks).mockResolvedValue(CHECKS);
+  vi.mocked(api.getSortPairs).mockResolvedValue([]);
 });
 afterEach(() => {
   window.localStorage.clear();
@@ -55,7 +56,7 @@ afterEach(() => {
 });
 
 describe('Automatic entries', () => {
-  it('says what goes where, with the added rows, and that supplier and stock entries are still written by hand', async () => {
+  it('says what goes where, with the added rows; supplier and stock entries are live', async () => {
     open('/accounts/automatic', 'ACCOUNTANT');
     const counter = screen.getByRole('table', { name: 'Counter' });
     for (const name of [
@@ -63,7 +64,9 @@ describe('Automatic entries', () => {
       'Customer ka purana baqaya baad mein likha', 'Rider ko change (khulla) diya', 'Rider ne change wapas diya',
     ]) expect(within(counter).getByRole('rowheader', { name })).toBeInTheDocument();
     const store = screen.getByRole('table', { name: 'Kharid aur stock' });
-    expect(within(store).getAllByText('Abhi hath se')).toHaveLength(within(store).getAllByRole('rowheader').length);
+    expect(within(store).queryByText('Abhi hath se')).not.toBeInTheDocument();
+    expect(within(store).getByRole('row', { name: /^Zaya maal/ })).toHaveTextContent('OK hone ke din');
+    expect(within(store).getByRole('row', { name: /^Mahine ki ginti/ })).toHaveTextContent('Mahina band karte waqt');
     expect(await screen.findByRole('tab', { name: 'Links (2 baqi)' })).toHaveAttribute('aria-selected', 'false');
   });
 
@@ -435,14 +438,14 @@ describe('To sort', () => {
 describe('Checks', () => {
   it('names the one difference and opens it with both figures; the days without an entry say why', async () => {
     open('/accounts/checks', 'OWNER');
-    expect(await screen.findByText('1 farq mila: 6 January, counter ka cash')).toBeInTheDocument();
+    expect(await screen.findByText('1 farq mila: 6 January, counter cash')).toBeInTheDocument();
     expect(api.getChecks).toHaveBeenCalledWith(karachiToday().slice(0, 7));
     const days = screen.getByRole('table', { name: 'Din ke hisab se' });
     const rows = within(days).getAllByRole('row').slice(1);
     expect(rows.map(row => within(row).getByRole('rowheader').textContent)).toEqual(['08 Jan 2027', '07 Jan 2027', '06 Jan 2027AE-000006', '04 Jan 2027AE-000004']);
     expect(rows[0]).toHaveTextContent('Abhi likha nahi gaya');
     expect(rows[3]).toHaveTextContent('BarabarBaad mein cancel: 1,250');
-    const detailTable = screen.getByRole('table', { name: '06 Jan 2027, counter ka cash' });
+    const detailTable = screen.getByRole('table', { name: '06 Jan 2027, counter cash' });
     expect(detailTable).toHaveTextContent('Counter 1 ki ginti25,000Counter 2 ki ginti15,500Asal ginti, kul40,500Hisaab mein41,000Farq500');
     const pending = screen.getByRole('table', { name: 'Abhi likha nahi gaya' });
     expect(within(pending).getByRole('row', { name: /^07 Jan/ })).toHaveTextContent('Ab tak likh jana chahiye tha');
@@ -460,11 +463,11 @@ describe('Checks', () => {
   });
 
   it('the Owner runs the missing days; a copy of the server refuses', async () => {
-    vi.mocked(api.runPosting).mockResolvedValueOnce({ posted: 1, nothing: 0, pending: [{ day_id: 'd-08', business_date: '2027-01-08', reason: 'DAY_OPEN' }], busy: false }).mockRejectedValueOnce(refuse(409, 'POSTING_OFF_HERE'));
+    vi.mocked(api.runPosting).mockResolvedValueOnce({ posted: 1, nothing: 0, posted_events: 2, nothing_events: 0, pending_events: [], pending: [{ day_id: 'd-08', business_date: '2027-01-08', reason: 'DAY_OPEN' }], busy: false }).mockRejectedValueOnce(refuse(409, 'POSTING_OFF_HERE'));
     open('/accounts/checks', 'OWNER');
     await userEvent.click(await screen.findByRole('button', { name: 'Abhi chalayein' }));
     expect(api.runPosting).toHaveBeenCalledWith(key);
-    expect(await screen.findByText('1 din likhe gaye')).toBeInTheDocument();
+    expect(await screen.findByText('1 din aur 2 kaghaz likhe gaye')).toBeInTheDocument();
     await waitFor(() => expect(api.getChecks).toHaveBeenCalledTimes(2));
     await userEvent.click(screen.getByRole('button', { name: 'Abhi chalayein' }));
     expect(await screen.findByText(/sirf restaurant ke asal server par/)).toBeInTheDocument();
@@ -483,7 +486,7 @@ describe('Checks', () => {
     expect(screen.queryByRole('button', { name: 'Abhi chalayein' })).not.toBeInTheDocument();
     expect(screen.getByRole('table', { name: 'Rider ke paas cash' })).toHaveTextContent('Rider 1700900200');
     expect(screen.getByText(/Riders ke naam yahan nahi dikhte/)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: /Customers ka udhaar: Naam ka farq/ }));
+    await userEvent.click(screen.getByRole('button', { name: /Customers: Naam ka farq/ }));
     expect(screen.getByRole('table', { name: 'Customer' })).toHaveTextContent('Customer 1700900200Customer 2300100−200Kul, sab naam1,0001,0000');
     expect(screen.getByText(/Customers ke naam yahan nahi dikhte/)).toBeInTheDocument();
   });

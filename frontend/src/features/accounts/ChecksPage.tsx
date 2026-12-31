@@ -7,13 +7,13 @@ import { NO_PERMISSION_MESSAGE } from '../../lib/auth-types';
 import { formatDateTime, karachiToday } from '../../lib/format';
 import { newIdempotencyKey } from '../../lib/idempotency';
 import { useAnswer, useRefetchOnFocus } from '../purchasing/supplier-ledger/hooks';
-import { amountText } from '../purchasing/supplier-ledger/messages';
+import { amountText, shortDay } from '../purchasing/supplier-ledger/messages';
 import { ExportButtons } from '../purchasing/supplier-ledger/parts';
 import { downloadChecksCsv, getChecks, runPosting } from './api';
-import { cellOf, cellText, CHECK_COLUMNS, dayName, differencePlaces, differs, headline, isLate, METHOD_LABELS, unwritten, type CheckColumn, type Place } from './checks';
-import { ACCOUNTS_PATHS, balanceText, dayReportPath, describeAccountsError, figure, monthName, PENDING_LABELS } from './messages';
+import { cellOf, cellText, CHECK_COLUMNS, checkRows, dayName, differencePlaces, differs, headline, isLate, lateIn, METHOD_LABELS, rowName, stockParts, unwritten, type CheckColumn, type CheckRow, type Place } from './checks';
+import { ACCOUNTS_PATHS, balanceText, dayReportPath, describeAccountsError, eventName, EVENT_REASONS, figure, monthName, PENDING_LABELS } from './messages';
 import { Block, Footnote, Notice, NotSetUp } from './parts';
-import type { CheckedDay, Checks, Compared, PartyCheck, PendingDay } from './types';
+import type { Checks, Compared, LateEntry, PartyCheck, PendingDay, PendingEvent, UnratedWastage } from './types';
 
 const LATE_TEXT = 'Ab tak likh jana chahiye tha';
 const num = 'text-right tabular-nums';
@@ -21,8 +21,8 @@ const NOT_COMPARED = 'Abhi nahi';
 
 /**
  * Checks `/accounts/checks` (Mahir 10.3 contract 7, 9; picture Checks): the ledger against the counter's own report, one
- * row per business day of a month, computed by the server each time. It changes nothing; "Abhi chalayein"
- * (`accounts.chart.manage`) only writes the days that are missing.
+ * row per day of a month, computed by the server each time; suppliers and stock (10.4b contract 5; picture Checks2) go by
+ * calendar day. It changes nothing; "Abhi chalayein" (`accounts.chart.manage`) only writes what is missing.
  */
 export function ChecksPage() {
   if (!useCan()('accounts.ledger.view')) return <NoAccessState title="You don't have access to Checks" who="an Owner" message={NO_PERMISSION_MESSAGE} />;
@@ -51,10 +51,15 @@ function ChecksView() {
     if (running) return;
     setRunning(true);
     try {
-      const { posted, nothing, pending, busy } = await runPosting(newIdempotencyKey());
-      const left = pending.filter(day => day.reason !== 'DAY_OPEN').length;
-      const title = posted > 0 ? `${posted} din likhe gaye` : busy ? 'Entries isi waqt likhi ja rahi hain' : 'Likhne ko koi naya din nahi tha';
-      const notes = [...(nothing > 0 ? [`${nothing} din mein koi raqam nahi thi.`] : []), ...(left > 0 ? [`${left} din abhi baqi: wajah list mein hai.`] : [])];
+      const { posted, nothing, pending, busy, posted_events: papers, nothing_events: empty, pending_events: waiting } = await runPosting(newIdempotencyKey());
+      const written = [...(posted > 0 ? [`${posted} din`] : []), ...(papers > 0 ? [`${papers} kaghaz`] : [])].join(' aur ');
+      const title = written ? `${written} likhe gaye` : busy ? 'Entries isi waqt likhi ja rahi hain' : 'Likhne ko kuch naya nahi tha';
+      const left = unwritten(pending, waiting);
+      const notes = [
+        ...(nothing > 0 ? [`${nothing} din mein koi raqam nahi thi.`] : []),
+        ...(empty > 0 ? [`${empty} kaghaz mein likhne ko koi raqam nahi thi.`] : []),
+        ...(left ? [`${left} abhi baqi: wajah list mein hai.`] : []),
+      ];
       toast.success({ title, ...(notes.length > 0 ? { detail: notes.join(' ') } : {}) });
       retry();
     } catch (error) {
@@ -65,14 +70,13 @@ function ChecksView() {
   }
 
   const checks = value === 'NOT_SET_UP' ? null : value;
-  // Newest first, as the picture.
-  const days = checks ? [...checks.days].reverse() : [];
-  const places = differencePlaces(days);
-  const top = checks && checks.start_date ? headline(checks, places) : null;
-  const isPlace = (place: Place) => (days.some(day => day.day_id === place.dayId) ? place : null);
+  const rows = checks ? checkRows(checks) : [];
+  const places = differencePlaces(rows);
+  const top = checks && checks.start_date ? headline(checks, rows, places) : null;
+  const isPlace = (place: Place) => (rows.some(row => row.key === place.row) ? place : null);
   // The newest difference is open until another one is chosen.
   const open = (chosen && isPlace(chosen)) ?? places[0] ?? null;
-  const openDay = open && days.find(day => day.day_id === open.dayId);
+  const openRow = open && rows.find(row => row.key === open.row);
 
   let body: ReactNode;
   if (state.status === 'error') body = <ErrorState title="Checks nahi khul sake" message={state.message} onRetry={retry} />;
@@ -100,9 +104,13 @@ function ChecksView() {
             <span className="text-[16px] font-bold">{top.text}</span>
           </Notice>
         </div>
-        <DaysTable days={days} month={month} open={open} onOpen={setChosen} />
-        {openDay && open ? <Detail key={`${open.dayId}:${open.column}`} day={openDay} name={dayName(openDay, checks.days)} column={open.column} focus={chosen !== null} /> : null}
+        <DaysTable rows={rows} checks={checks} open={open} onOpen={setChosen} />
+        {openRow && open ? <Detail key={`${open.row}:${open.column}`} row={openRow} name={rowName(openRow, checks)} column={open.column} focus={chosen !== null} /> : null}
         <PendingBlock checks={checks} onRun={runs ? () => void run() : null} running={running} />
+        <LinesBlock id="checks-papers" lines={paperLines(checks.pending_events)} />
+        <LinesBlock id="checks-unrated" lines={unratedLines(checks.unrated_wastage)} />
+        <LinesBlock id="checks-late" lines={lateLines(checks.late)} />
+        {checks.closing_stock ? <ClosingBlock month={checks.month} value={checks.closing_stock} /> : null}
         <WholeBlock checks={checks} />
       </>
     );
@@ -112,8 +120,8 @@ function ChecksView() {
     <div className="flex flex-col gap-5">
       <PageIntro
         title="Checks"
-        description="Accounting ka hisaab counter ki asal report se milta hai ya nahi."
-        actions={<ExportButtons describe={describeAccountsError} download={() => downloadChecksCsv(month)} print={checks && top ? printOf(checks, days, top.text) : null} />}
+        description="Accounting ka hisaab counter ki asal report, supplier ki list aur stock ke kaghazon se milta hai ya nahi."
+        actions={<ExportButtons describe={describeAccountsError} download={() => downloadChecksCsv(month)} print={checks && top ? printOf(checks, rows, top.text) : null} />}
       />
       <form aria-label="Filter" onSubmit={event => event.preventDefault()} className="max-w-[220px]">
         <Input
@@ -133,7 +141,8 @@ function ChecksView() {
       </form>
       {body}
       <Footnote>
-        Sab theek ho to upar sabz rang mein &quot;Sab barabar&quot; likha aata hai. Yeh page koi raqam nahi badalta. &quot;Abhi chalayein&quot; sirf woh din likhta hai jo reh gaya ho.
+        Sab theek ho to upar sabz rang mein &quot;Sab barabar&quot; likha aata hai. Yeh page koi raqam nahi badalta. &quot;Abhi chalayein&quot; sirf woh din aur kaghaz likhta hai jo reh gaye hon.
+        Der se aaya kaghaz: jo band mahine ka ho aur baad mein likha gaya. Woh likhne ke din ki tareekh mein lagta hai, is liye laal nahi hota.
       </Footnote>
     </div>
   );
@@ -141,16 +150,17 @@ function ChecksView() {
 
 /* ---------- the days ---------- */
 
-function DaysTable({ days, month, open, onOpen }: { days: readonly CheckedDay[]; month: string; open: Place | null; onOpen: (place: Place) => void }) {
+function DaysTable({ rows, checks, open, onOpen }: { rows: readonly CheckRow[]; checks: Checks; open: Place | null; onOpen: (place: Place) => void }) {
   const seesReport = useCan()('pos.report.view');
-  const partly = days.some(day => day.sales !== null && day.counter_cash === null);
+  const partly = rows.some(row => (row.day !== null && row.day.sales !== null && row.day.counter_cash === null) || row.suppliers === null || row.stock?.purchases == null);
+  const counterColumns = CHECK_COLUMNS.length - 2;
   return (
     <Block heading="Din ke hisab se" id="checks-days">
-      {days.length === 0 ? (
-        <p className="px-4 pb-8 pt-4 text-center text-[13.5px] text-ink-secondary">{monthName(`${month}-01`)} mein koi business day nahi.</p>
+      {rows.length === 0 ? (
+        <p className="px-4 pb-8 pt-4 text-center text-[13.5px] text-ink-secondary">{monthName(`${checks.month}-01`)} mein koi business day nahi.</p>
       ) : (
         <div className="overflow-x-auto">
-          <table aria-labelledby="checks-days" className="w-full min-w-[820px] text-left text-sm">
+          <table aria-labelledby="checks-days" className="w-full min-w-[880px] text-left text-sm">
             <TableHead>
               <tr>
                 <TableHeaderCell>Din</TableHeaderCell>
@@ -160,31 +170,35 @@ function DaysTable({ days, month, open, onOpen }: { days: readonly CheckedDay[];
               </tr>
             </TableHead>
             <TableBody>
-              {days.map(day => {
-                const name = dayName(day, [...days].reverse());
+              {rows.map(row => {
+                const { day } = row;
+                const name = rowName(row, checks);
+                const cells = (columns: readonly (typeof CHECK_COLUMNS)[number][]) =>
+                  columns.map(column => (
+                    <TableCell key={column.id} className="py-2.5!">
+                      <Cell row={row} name={name} column={column.id} label={column.label} open={open?.row === row.key && open.column === column.id} onOpen={onOpen} />
+                    </TableCell>
+                  ));
                 return (
-                  <TableRow key={day.day_id}>
+                  <TableRow key={row.key}>
                     <th scope="row" className="whitespace-nowrap px-4 py-2.5 text-left text-sm font-bold text-ink">
-                      {seesReport ? (
+                      {seesReport && day ? (
                         <Link to={dayReportPath(day.day_id)} aria-label={`${name}: day report`} className="underline underline-offset-2">
                           {name}
                         </Link>
                       ) : (
                         name
                       )}
-                      {day.entry ? <span className="block text-xs font-medium text-ink-muted">{day.entry.number}</span> : null}
+                      {day?.entry ? <span className="block text-xs font-medium text-ink-muted">{day.entry.number}</span> : null}
                     </th>
-                    {day.sales === null ? (
-                      <TableCell colSpan={CHECK_COLUMNS.length} className="py-2.5! text-ink-secondary">
-                        Abhi likha nahi gaya
+                    {!day || day.sales === null ? (
+                      <TableCell colSpan={counterColumns} className="py-2.5! text-ink-secondary">
+                        {day ? 'Abhi likha nahi gaya' : 'Koi business day nahi'}
                       </TableCell>
                     ) : (
-                      CHECK_COLUMNS.map(column => (
-                        <TableCell key={column.id} className="py-2.5!">
-                          <Cell day={day} name={name} column={column.id} label={column.label} open={open?.dayId === day.day_id && open.column === column.id} onOpen={onOpen} />
-                        </TableCell>
-                      ))
+                      cells(CHECK_COLUMNS.slice(0, counterColumns))
                     )}
+                    {cells(CHECK_COLUMNS.slice(counterColumns))}
                   </TableRow>
                 );
               })}
@@ -194,18 +208,27 @@ function DaysTable({ days, month, open, onOpen }: { days: readonly CheckedDay[];
       )}
       {partly ? (
         <p className="border-t border-line px-4 py-3 text-[13px] text-ink-secondary">
-          &quot;{NOT_COMPARED}&quot;: din ke aakhir ki raqam tab milti hai jab us tak ke sab din likhe ja chuke hon. Ek tareekh ke do business days hon to yeh raqam aakhri wale par hoti hai.
+          &quot;{NOT_COMPARED}&quot;: din ke aakhir ki raqam tab milti hai jab us tak ke sab din aur kaghaz likhe ja chuke hon. Ek tareekh ke do business days hon to yeh raqam aakhri wale par hoti hai.
         </p>
       ) : null}
     </Block>
   );
 }
 
-function Cell({ day, name, column, label, open, onOpen }: { day: CheckedDay; name: string; column: CheckColumn; label: string; open: boolean; onOpen: (place: Place) => void }) {
-  const cell = cellOf(day, column);
-  if (!cell) return <span className="text-[13px] text-ink-muted">{NOT_COMPARED}</span>;
+function Cell({ row, name, column, label, open, onOpen }: { row: CheckRow; name: string; column: CheckColumn; label: string; open: boolean; onOpen: (place: Place) => void }) {
+  const cell = cellOf(row, column);
+  const late = lateIn(row, column);
+  const lateNote = late > 0 ? <span className="mt-1 block whitespace-nowrap text-xs font-medium text-ink-secondary">{late} kaghaz der se aaya</span> : null;
+  if (!cell) {
+    return (
+      <>
+        <span className="text-[13px] text-ink-muted">{NOT_COMPARED}</span>
+        {lateNote}
+      </>
+    );
+  }
   const text = cellText(cell.gaps);
-  const later = column === 'sales' ? figure(day.sales!.cancelled_later) : '';
+  const later = column === 'sales' ? figure(row.day!.sales!.cancelled_later) : '';
   return (
     <>
       {cell.gaps.length === 0 ? (
@@ -215,13 +238,14 @@ function Cell({ day, name, column, label, open, onOpen }: { day: CheckedDay; nam
           type="button"
           aria-expanded={open}
           aria-label={`${name}, ${label}: ${text}, tafseel dekhein`}
-          onClick={() => onOpen({ dayId: day.day_id, column })}
+          onClick={() => onOpen({ row: row.key, column })}
           className="inline-flex min-h-8 items-center rounded-full underline decoration-danger-700 underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
         >
           <Badge tone="danger">{text}</Badge>
         </button>
       )}
       {later ? <span className="mt-1 block text-xs font-medium text-ink-secondary">Baad mein cancel: {later}</span> : null}
+      {lateNote}
     </>
   );
 }
@@ -230,7 +254,7 @@ function Cell({ day, name, column, label, open, onOpen }: { day: CheckedDay; nam
 
 const gapClass = (value: Compared) => (differs(value) ? 'text-danger-700' : '');
 
-function Detail({ day, name, column, focus }: { day: CheckedDay; name: string; column: CheckColumn; focus: boolean }) {
+function Detail({ row, name, column, focus }: { row: CheckRow; name: string; column: CheckColumn; focus: boolean }) {
   const can = useCan();
   const ref = useRef<HTMLDivElement>(null);
   // Only after a press: the page itself opens with the newest difference and must not move by itself.
@@ -242,7 +266,24 @@ function Detail({ day, name, column, focus }: { day: CheckedDay; name: string; c
   const label = CHECK_COLUMNS.find(entry => entry.id === column)!.label;
 
   let body: ReactNode = null;
-  if (column === 'sales' && day.sales) {
+  const { day } = row;
+  const stock = stockParts(row.stock);
+  if (column === 'suppliers' && row.suppliers) {
+    body = (
+      <Compare
+        head="Supplier"
+        source="Supplier ki list mein"
+        ledgerFirst
+        rows={row.suppliers.differing.map((entry, index) => ({ key: entry.id, name: entry.name ?? `Supplier ${index + 1}`, value: entry }))}
+        foot={row.suppliers}
+        footName="Kul, sab suppliers"
+      />
+    );
+  } else if (column === 'stock' && stock) {
+    body = <Compare head="Stock, us din ka" source="Kaghazon mein" ledgerFirst rows={stock.map(({ id, name: part, value }) => ({ key: id, name: part, value }))} />;
+  } else if (!day) {
+    body = null;
+  } else if (column === 'sales' && day.sales) {
     body = <TwoFigures head="Sale, us din ki" rows={[['Day report mein', day.sales.source]]} value={day.sales} />;
   } else if (column === 'counter_cash' && day.counter_cash) {
     const { counters, source } = day.counter_cash;
@@ -318,11 +359,20 @@ interface CompareRow {
   name: string;
   value: Compared;
 }
-function Compare({ head, source, rows, foot }: { head: string; source: string; rows: CompareRow[]; foot?: Compared }) {
+interface CompareProps {
+  head: string;
+  source: string;
+  rows: CompareRow[];
+  foot?: Compared;
+  footName?: string;
+  /** Picture Checks2 has the ledger's figure first, picture Checks the counter's. */
+  ledgerFirst?: boolean;
+}
+function Compare({ head, source, rows, foot, footName = 'Kul, sab naam', ledgerFirst = false }: CompareProps) {
   const cells = (value: Compared) => (
     <>
-      <TableCell className={`${num} py-2.5!`}>{balanceText(value.source)}</TableCell>
-      <TableCell className={`${num} py-2.5!`}>{balanceText(value.ledger)}</TableCell>
+      <TableCell className={`${num} py-2.5!`}>{balanceText(ledgerFirst ? value.ledger : value.source)}</TableCell>
+      <TableCell className={`${num} py-2.5!`}>{balanceText(ledgerFirst ? value.source : value.ledger)}</TableCell>
       <TableCell className={`${num} py-2.5! font-bold`}>
         <span className={gapClass(value)}>{balanceText(value.difference)}</span>
       </TableCell>
@@ -334,8 +384,8 @@ function Compare({ head, source, rows, foot }: { head: string; source: string; r
         <TableHead>
           <tr>
             <TableHeaderCell className="w-[40%]">{head}</TableHeaderCell>
-            <TableHeaderCell className="text-right">{source}</TableHeaderCell>
-            <TableHeaderCell className="text-right">Hisaab mein</TableHeaderCell>
+            <TableHeaderCell className="text-right">{ledgerFirst ? 'Hisaab mein' : source}</TableHeaderCell>
+            <TableHeaderCell className="text-right">{ledgerFirst ? source : 'Hisaab mein'}</TableHeaderCell>
             <TableHeaderCell className="text-right">Farq</TableHeaderCell>
           </tr>
         </TableHead>
@@ -353,7 +403,7 @@ function Compare({ head, source, rows, foot }: { head: string; source: string; r
           <tfoot className="border-t border-line-strong bg-canvas-sunken font-bold text-ink">
             <tr>
               <th scope="row" className="px-4 py-3 text-left text-sm">
-                Kul, sab naam
+                {footName}
               </th>
               {cells(foot)}
             </tr>
@@ -415,6 +465,98 @@ function PendingBlock({ checks, onRun, running }: { checks: Checks; onRun: (() =
   );
 }
 
+/* ---------- purchase and stock: papers without an entry, without a rate, written late (10.4b) ---------- */
+
+/** The same words on screen and on paper; no rows: nothing is shown. */
+interface Lines {
+  heading: string;
+  columns: string[];
+  rows: { key: string; cells: string[]; to?: string }[];
+}
+const paperLines = (events: readonly PendingEvent[]): Lines => ({
+  heading: 'Kharid ke kaghaz jo abhi nahi likhe gaye',
+  columns: ['Kaghaz', 'Tareekh', 'Kyun nahi likha'],
+  rows: events.map(event => ({ key: `${event.kind}:${event.source_id}:${event.step}`, cells: [eventName(event), shortDay(event.event_date), EVENT_REASONS[event.reason]] })),
+});
+const unratedLines = (list: readonly UnratedWastage[]): Lines => ({
+  heading: 'Zaya maal jis ka rate nahi',
+  columns: ['Item', 'Kaghaz', 'Tareekh', 'Hisaab mein', 'Kya karein'],
+  rows: list.map(waste => ({ key: waste.number, cells: [waste.items, waste.number, shortDay(waste.date), waste.partly ? 'Baqi items likhe gaye' : 'Kuch nahi likha', 'Is ki kharid ka rate likhein'] })),
+});
+const lateLines = (list: readonly LateEntry[]): Lines => ({
+  heading: 'Kaghaz jo der se aaye',
+  columns: ['Entry', 'Kaghaz', 'Kaghaz ki tareekh', 'Hisaab mein laga'],
+  rows: list.map(entry => ({ key: entry.id, cells: [entry.number, entry.narration, shortDay(entry.event_date), shortDay(entry.entry_date)], to: `${ACCOUNTS_PATHS.entries}?open=${encodeURIComponent(entry.id)}` })),
+});
+
+function LinesBlock({ id, lines }: { id: string; lines: Lines }) {
+  if (lines.rows.length === 0) return null;
+  return (
+    <Block heading={lines.heading} id={id}>
+      <div className="overflow-x-auto">
+        <table aria-labelledby={id} className="w-full min-w-[560px] text-left text-sm">
+          <TableHead>
+            <tr>
+              {lines.columns.map(column => (
+                <TableHeaderCell key={column}>{column}</TableHeaderCell>
+              ))}
+            </tr>
+          </TableHead>
+          <TableBody>
+            {lines.rows.map(row => (
+              <TableRow key={row.key}>
+                <th scope="row" className="px-4 py-2.5 text-left text-sm font-semibold text-ink">
+                  {row.to ? (
+                    <Link to={row.to} className="underline underline-offset-2">
+                      {row.cells[0]}
+                    </Link>
+                  ) : (
+                    row.cells[0]
+                  )}
+                </th>
+                {row.cells.slice(1).map((cell, index) => (
+                  <TableCell key={index} className="py-2.5!">
+                    {cell}
+                  </TableCell>
+                ))}
+              </TableRow>
+            ))}
+          </TableBody>
+        </table>
+      </div>
+    </Block>
+  );
+}
+
+const closingRows = (value: NonNullable<Checks['closing_stock']>): [string, string][] => [
+  ['Hisaab mein, stock ka khata', balanceText(value.ledger)],
+  ['Mahina band karte waqt stock', balanceText(value.source)],
+  ['Farq', balanceText(value.difference)],
+  ['Stock value report (sirf maloomat)', balanceText(value.report_value)],
+];
+const closingHeading = (month: string) => `${monthName(`${month}-01`)} ke aakhir ka stock`;
+/** S-9b, a locked month. The report beside it is no check: it also holds what was written after midnight for that day. */
+function ClosingBlock({ month, value }: { month: string; value: NonNullable<Checks['closing_stock']> }) {
+  return (
+    <Block heading={closingHeading(month)} id="checks-closing">
+      <table aria-labelledby="checks-closing" className="w-full text-left text-sm">
+        <TableBody>
+          {closingRows(value).map(([name, amount], index) => (
+            <TableRow key={name} className={index === 2 ? 'bg-canvas-sunken font-bold' : ''}>
+              <th scope="row" className={`w-[70%] px-4 py-2.5 text-left text-sm text-ink ${index === 2 ? 'font-bold' : 'font-semibold'}`}>
+                {name}
+              </th>
+              <TableCell className={`${num} py-2.5!`}>
+                <span className={index === 2 ? gapClass(value) : index === 3 ? 'text-ink-secondary' : ''}>{amount}</span>
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </table>
+    </Block>
+  );
+}
+
 const TO_SORT_NAMES = { CASH: 'cash', BANK: 'bank' } as const;
 const wholeText = (values: readonly { name?: string; value: Compared }[]) => {
   const wrong = values.filter(({ value }) => differs(value));
@@ -452,20 +594,22 @@ function WholeBlock({ checks }: { checks: Checks }) {
   );
 }
 
-function printOf(checks: Checks, days: readonly CheckedDay[], top: string) {
+function printOf(checks: Checks, rows: readonly CheckRow[], top: string) {
+  const purchase = [paperLines(checks.pending_events), unratedLines(checks.unrated_wastage), lateLines(checks.late)].filter(lines => lines.rows.length > 0);
   return {
     title: 'Checks',
-    lines: [monthName(`${checks.month}-01`), top, ...(unwritten(checks).length > 0 ? ['Kuch din abhi likhe nahi gaye.'] : [])],
+    lines: [monthName(`${checks.month}-01`), top, ...(unwritten(checks.pending, checks.pending_events) ? [`Abhi likhe nahi gaye: ${unwritten(checks.pending, checks.pending_events)}.`] : [])],
     tables: [
       {
         heading: 'Din ke hisab se',
         columns: [{ label: 'Din' }, { label: 'Entry' }, ...CHECK_COLUMNS.map(column => ({ label: column.label }))],
-        rows: days.map(day => [
-          dayName(day, checks.days),
-          day.entry?.number ?? '',
+        rows: rows.map(row => [
+          rowName(row, checks),
+          row.day?.entry?.number ?? '',
           ...CHECK_COLUMNS.map(column => {
-            const cell = cellOf(day, column.id);
-            return cell ? cellText(cell.gaps) : NOT_COMPARED;
+            const cell = cellOf(row, column.id);
+            const late = lateIn(row, column.id);
+            return `${cell ? cellText(cell.gaps) : NOT_COMPARED}${late > 0 ? ` (${late} der se)` : ''}`;
           }),
         ]),
       },
@@ -476,6 +620,8 @@ function printOf(checks: Checks, days: readonly CheckedDay[], top: string) {
             rows: checks.pending.map(day => [dayName(day, checks.pending), day.closed_at ? formatDateTime(day.closed_at) : 'Abhi khula hai', reasonText(day, checks.checked_at)]),
           }]
         : []),
+      ...purchase.map(lines => ({ heading: lines.heading, columns: lines.columns.map(label => ({ label })), rows: lines.rows.map(row => row.cells) })),
+      ...(checks.closing_stock ? [{ heading: closingHeading(checks.month), columns: [{ label: 'Kya' }, { label: 'Rs', right: true }], rows: closingRows(checks.closing_stock) }] : []),
       { heading: 'Poore hisaab ki jaanch', columns: [{ label: 'Kya' }, { label: 'Halat' }], rows: wholeRows(checks) },
     ],
   };

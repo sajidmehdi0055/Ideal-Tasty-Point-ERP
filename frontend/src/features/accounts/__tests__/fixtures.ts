@@ -1,4 +1,31 @@
-import type { Account, AccountGroup, AccountLink, CheckedDay, Checks, EntryDetail, EntryRow, Ledger, Links, Month, OpeningBalances, OpeningEntry, OpeningPreview, OpeningTypedAccount, ToSortLine, ToSortPage, TrialBalance, TrialBalanceFigures, Year, YearsAnswer } from '../types';
+import type {
+  Account,
+  AccountGroup,
+  AccountLink,
+  CheckedDay,
+  Checks,
+  ClosePreview,
+  EntryDetail,
+  EntryRow,
+  FoodFigures,
+  Ledger,
+  Links,
+  Month,
+  MonthClose,
+  OpeningBalances,
+  OpeningEntry,
+  OpeningPreview,
+  OpeningTypedAccount,
+  PendingEvent,
+  PurchaseTax,
+  SortPair,
+  ToSortLine,
+  ToSortPage,
+  TrialBalance,
+  TrialBalanceFigures,
+  Year,
+  YearsAnswer,
+} from '../types';
 
 /* Test data in the shapes of backend/src/accounts/domain/ledger.ts (figures of the pictures docs/design/mahir-10). */
 
@@ -278,12 +305,18 @@ export function checkedDay(date: string, patch: Partial<CheckedDay> = {}): Check
   };
 }
 const notCompared = { entry: null, sales: null, methods: null, counter_cash: null, rider_cash: null, rider_debt: null, customers: null };
+const supplierDay = (date: string, value: Checks['suppliers'][number]['suppliers'] = party('64700.00')) => ({ date, suppliers: value });
+const stockDay = (date: string, patch: Partial<Checks['stock'][number]> = {}) => ({ date, purchases: compare('9800.00', '9800.00'), returned: compare('0.00', '0.00'), wasted: compare('0.00', '0.00'), ...patch });
+const NO_PURCHASE = { closing_stock: null, late: [], unrated_wastage: [], pending_events: [] };
 export const EQUAL_CHECKS: Checks = {
+  ...NO_PURCHASE, suppliers: [supplierDay('2027-01-05')], stock: [stockDay('2027-01-05')],
   month: '2027-01', start_date: '2027-01-01', checked_at: '2027-01-08T05:00:00.000Z', differences: 0, all_equal: true, days: [checkedDay('2027-01-05')], pending: [],
   to_sort: [{ account: 'CASH', ...compare('1.00', '1.00') }, { account: 'BANK', ...compare('0.00', '0.00') }], both_sides: compare('10.00', '10.00'),
 };
 export const CHECKS: Checks = {
   ...EQUAL_CHECKS,
+  suppliers: [supplierDay('2027-01-04'), supplierDay('2027-01-06'), supplierDay('2027-01-07', null), supplierDay('2027-01-08', null)],
+  stock: ['2027-01-04', '2027-01-06', '2027-01-07', '2027-01-08'].map(date => stockDay(date)),
   differences: 1,
   all_equal: false,
   days: [
@@ -296,4 +329,58 @@ export const CHECKS: Checks = {
     { day_id: 'd-07', business_date: '2027-01-07', closed_at: '2027-01-07T20:10:00.000Z', reason: 'WAITING' },
     { day_id: 'd-08', business_date: '2027-01-08', closed_at: null, reason: 'DAY_OPEN' },
   ],
+};
+
+/* Mahir 10.4b: the pictures Tax, Checks2, Pairs and MonthClose in the shapes of backend/src/accounts/domain/stock-entries.ts. */
+export const TAX: PurchaseTax = { claimed_back: true, changed_by: null, changed_at: null, claim_balance: '37500.00' };
+export const pendingPaper = (patch: Partial<PendingEvent> = {}): PendingEvent => ({
+  kind: 'PURCHASE_BILL', source_id: 'b-1', step: 'SAVED', number: 'GR-000230', event_date: '2027-01-06', entry_date: '2027-01-06', reason: 'WAITING', ...patch,
+});
+/** Business days on 4 and 6 January only; suppliers differ on the 6th, stock on the 5th, a day without a business day. */
+export const PURCHASE_CHECKS: Checks = {
+  ...EQUAL_CHECKS,
+  differences: 2,
+  all_equal: false,
+  days: [checkedDay('2027-01-04'), checkedDay('2027-01-06')],
+  suppliers: [
+    supplierDay('2027-01-04'),
+    supplierDay('2027-01-05'),
+    supplierDay('2027-01-06', { ...compare('64700.00', '62700.00', '2000.00'), equal: false, differing: [{ id: 's-b', name: 'Supplier B', ...compare('20500.00', '18500.00', '2000.00') }] }),
+    supplierDay('2027-01-07', null),
+  ],
+  stock: [stockDay('2027-01-04'), stockDay('2027-01-05', { wasted: compare('0.00', '500.00', '-500.00') }), stockDay('2027-01-06'), stockDay('2027-01-07', { purchases: null, returned: null, wasted: null })],
+  closing_stock: { ...compare('560000.00', '560000.00'), report_value: '558000.00' },
+  late: [
+    { id: 'e-late', number: 'AE-000031', narration: 'Supplier ka bill, GR-000212, Supplier A', event_date: '2027-01-04', entry_date: '2027-02-02' },
+    { id: 'e-waste', number: 'AE-000032', narration: 'Zaya maal, WST-000004', event_date: '2027-01-04', entry_date: '2027-02-02' },
+  ],
+  unrated_wastage: [{ number: 'WST-000003', date: '2027-01-05', items: 'Item A', partly: false }],
+  pending_events: [pendingPaper({ number: 'GR-000230', event_date: '2027-01-07' })],
+};
+
+const cashOut = sortLine({ line_id: 'l-out', date: '2027-01-03', remark: 'Supplier ko diya', debit: '12000.00', left_amount: '12000.00' });
+const toSupplier = sortLine({ line_id: 'l-sp', entry_number: 'AE-000009', rule: 'P4', date: '2027-01-04', remark: 'SP-000058, Supplier A', debit: '0.00', credit: '12000.00', left_amount: '12000.00' });
+export const PAIR: SortPair = { lines: [cashOut, toSupplier], amount: '12000.00' };
+/** A payment and its own reversal: the reversal's line goes first. */
+export const REVERSED_PAIR: SortPair = {
+  lines: [sortLine({ line_id: 'l-r8', rule: 'P8', date: '2027-01-05', remark: 'SP-000060, Supplier B', debit: '700.00', left_amount: '700.00' }), sortLine({ line_id: 'l-r4', rule: 'P4', date: '2027-01-04', remark: 'SP-000060, Supplier B', debit: '0.00', credit: '700.00', left_amount: '700.00' })],
+  amount: '700.00',
+};
+
+export const FIGURES: FoodFigures = {
+  opening_stock: '620000.00', purchases: '1130000.00', returned: '45000.00', returned_lost: '0.00', wasted: '18000.00', adjusted: '9000.00', count_difference: '20000.00', other_used: '1098000.00',
+  closing_stock: '560000.00', food_used: '1127000.00', food_cost: '1145000.00',
+};
+export const STORE_2 = { location_id: 'loc-2', name: 'Store 2', items: 14, open_counts: 0 };
+export const KITCHEN = { location_id: 'loc-k', name: 'Kitchen', items: 3, open_counts: 1 };
+export const CLOSE_PREVIEW: ClosePreview = {
+  id: 'm-2', start_date: '2027-02-01', end_date: '2027-02-28', status: 'OPEN', blocked_by: [], waiting_entries: 0, unposted_days: [], unposted_events: [], earlier_month: null,
+  figures: FIGURES, uncounted: [], unvalued: [], can_lock: true, needs_owner: false,
+};
+export const UNCOUNTED_PREVIEW: ClosePreview = {
+  ...CLOSE_PREVIEW, uncounted: [STORE_2, KITCHEN], needs_owner: true,
+  unvalued: [{ item_id: 'i-b', item_name: 'Item B', location_id: 'loc-2', location_name: 'Store 2', quantity: '6.000000', reason: 'NO_RATE' }],
+};
+export const MONTH_CLOSE: MonthClose = {
+  close_no: 1, entry: { id: 'e-close', number: 'AE-000040' }, figures: FIGURES, uncounted: [STORE_2], unvalued: [], closed_by: 'Imran Ahmed', closed_at: '2027-02-05T06:00:00.000Z',
 };

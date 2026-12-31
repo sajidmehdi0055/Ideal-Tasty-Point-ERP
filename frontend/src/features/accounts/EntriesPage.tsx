@@ -14,7 +14,7 @@ import { formatPlainDate, formatRsText } from '../stock/receiving/helpers';
 import { downloadEntriesCsv, getEntry, listAccounts, listEntries } from './api';
 import { EntryButtons, useEntryActions, type EntryAction } from './entry-actions';
 import { ENTRY_FILE_TRANSPORT, EntryForm } from './EntryForm';
-import { accountLabel, ACCOUNTS_PATHS, dayReportPath, describeAccountsError, figure, KIND_LABELS, STATE_CHIP, stateNote } from './messages';
+import { accountLabel, ACCOUNTS_PATHS, describeAccountsError, figure, KIND_LABELS, sourceLink, STATE_CHIP, stateNote } from './messages';
 import { Block, EntryStateChip, Footnote, NotSetUp } from './parts';
 import { ENTRY_STATES, type EntryFilters, type EntryRow, type EntryState } from './types';
 
@@ -49,7 +49,6 @@ function Entries() {
   const can = useCan();
   const writes = can('accounts.entry.record');
   const seesAll = can('accounts.ledger.view');
-  const seesReport = can('pos.report.view');
   const [params, setParams] = useSearchParams();
   const openId = params.get('open');
   const status = isState(params.get('state')) ? (params.get('state') as EntryState) : '';
@@ -82,12 +81,13 @@ function Entries() {
 
   function cell(row: EntryRow, id: string): ReactNode {
     switch (id) {
-      case 'number':
+      case 'number': {
+        const source = sourceLink(row, can);
         return (
           <DataCell key={id} className="font-bold">
-            {row.source_day_id && seesReport ? (
-              // Mahir 10.3: an automatic entry opens the day report of its day; its lines are under "Lines dekhein".
-              <Link to={dayReportPath(row.source_day_id)} aria-label={`${row.number}: day report`} className="rounded-control underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus">
+            {source ? (
+              // Mahir 10.3 and 10.4b: an automatic entry opens its day report, bill, payment …; its lines are under "Lines dekhein".
+              <Link to={source.to} aria-label={`${row.number}: ${source.label}`} className="rounded-control underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus">
                 {row.number}
               </Link>
             ) : (
@@ -97,6 +97,7 @@ function Entries() {
             )}
           </DataCell>
         );
+      }
       case 'date':
         return <DataCell key={id}>{shortDay(row.entry_date)}</DataCell>;
       case 'kind':
@@ -130,7 +131,7 @@ function Entries() {
       default:
         return (
           <DataCell key={id} wrap>
-            {row.source_day_id ? (
+            {row.kind === 'AUTO' ? (
               <Button size="sm" variant="secondary" className="my-1" aria-label={`Lines dekhein: ${row.number}`} onClick={() => setParam('open', row.id)}>
                 Lines dekhein
               </Button>
@@ -260,6 +261,7 @@ function EntryDetailDialog({
       {target.number}
     </button>
   );
+  const source = entry ? sourceLink(entry, can) : null;
   const facts: [string, ReactNode][] = entry
     ? [
         ['Qisam', KIND_LABELS[entry.kind]],
@@ -271,12 +273,12 @@ function EntryDetailDialog({
           'Kis ne likha',
           entry.created_by_name ? `${entry.created_by_name} (${ROLE_LABELS[entry.created_role as Role] ?? entry.created_role ?? ''}) · ${formatDateTime(entry.created_at)}` : `Software · ${formatDateTime(entry.created_at)}`,
         ],
-        ...(entry.source_day_id && can('pos.report.view')
+        ...(source
           ? ([
               [
-                'Day report',
-                <Link key="day" to={dayReportPath(entry.source_day_id)} className="font-semibold underline underline-offset-2">
-                  {formatPlainDate(entry.entry_date)} ki day report kholein
+                'Kis se bani',
+                <Link key="source" to={source.to} className="font-semibold underline underline-offset-2">
+                  {entry.source_ref && entry.source_ref.kind !== 'POS_DAY' ? `${source.label} kholein` : `${formatPlainDate(entry.entry_date)} ki day report kholein`}
                 </Link>,
               ],
             ] as [string, ReactNode][])

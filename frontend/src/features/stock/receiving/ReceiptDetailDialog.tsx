@@ -98,7 +98,9 @@ export function ReceiptDetailDialog({ summary, locationLabel, items, packs, onUn
 
   // The loaded receipt's own date; before it loads, the caller's (none when the caller does not know it, Mahir 4.4).
   const receiptDate = state.status === 'live' ? state.receipt.receipt_date : summary.receipt_date;
-  const title = ['Receipt', receiptDate ? formatPlainDate(receiptDate) : '', summary.supplier_name].filter(Boolean).join(' · ');
+  // A caller with only the receipt's id (a link) has no name either (Mahir 10.4b).
+  const supplierName = summary.supplier_name || (state.status === 'live' ? (state.receipt.supplier_name ?? '') : '');
+  const title = ['Receipt', receiptDate ? formatPlainDate(receiptDate) : '', supplierName].filter(Boolean).join(' · ');
   // Mahir 4.3 F-4 (PKQ-145, PKQ-148): returns by purchase.return holders, only of a receipt with a 4.2 bill.
   const canReturn = can('purchase.return') && state.status === 'live' && state.receipt.bill !== undefined;
 
@@ -155,7 +157,7 @@ export function ReceiptDetailDialog({ summary, locationLabel, items, packs, onUn
           <dt className="text-ink-muted">Receipt date</dt>
           <dd className="text-[13px] font-medium text-ink">{formatPlainDate(receipt.receipt_date)}</dd>
           <dt className="text-ink-muted">Supplier</dt>
-          <dd className="text-[13px] font-semibold text-ink">{summary.supplier_name}</dd>
+          <dd className="text-[13px] font-semibold text-ink">{supplierName}</dd>
           <dt className="text-ink-muted">Received at</dt>
           <dd className="text-[13px] font-medium text-ink">{receipt.location_name ?? locationLabel}</dd>
           <dt className="text-ink-muted">Supplier bill no.</dt>
