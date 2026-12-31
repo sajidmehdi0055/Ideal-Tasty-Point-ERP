@@ -88,6 +88,7 @@ describe('Mahir 1.3: the one order type list (contract 4)', () => {
     expect(riderCanTake('MARKET_DELIVERY', 'APPROVAL_PENDING')).toBe(false);
     expect(riderCanTake('MARKET_DELIVERY', 'PAID')).toBe(true);
     expect(riderCanTake('CAR_SERVICE', 'PAID')).toBe(false);
+    for (const state of ['CANCELLED', 'WRITTEN_OFF', 'WITH_RIDER', 'APPROVAL_PENDING']) expect(riderCanTake('DELIVERY', state)).toBe(false);
     expect(ORDER_TYPE_LABELS.MARKET_DELIVERY).toBe('Market Delivery');
     expect(ORDER_TYPE_LABELS.CAR_SERVICE).toBe('Car Service');
     expect(ORDER_TYPE_COLOURS.MARKET_DELIVERY).toBe('bg-pos-type-market');

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Button, Modal, Select } from '../../../design-system/components';
 import { formatTime } from '../../../lib/format';
-import { getShift, listShifts } from '../api';
+import { getCurrentShift, getShift, listShifts } from '../api';
 import { describePosError, TOP_BAR_TEXT } from '../messages';
 import type { ShiftDetail, ShiftSummary } from '../types';
 import { PrintPortal } from './receipt/print';
@@ -11,7 +11,7 @@ import { ShiftFiguresView } from './shift-parts';
 /**
  * Mahir 1.10 Register Detail (docs/engineering/mahir-1.10-top-bar-contract.md 9 F-6, D-11; design `dReg`): the open
  * shift's figures in a top-bar popup — the My shift `ShiftFiguresView` (compact) with the split cash out lines —
- * and Print (80 mm) = the existing `ShiftReport`. A holder of `pos.shift.manage` may pick any open shift of the
+ * read again when it opens and whenever the bar's figure changes — and Print (80 mm) = the existing `ShiftReport`. A holder of `pos.shift.manage` may pick any open shift of the
  * branch (`GET /api/pos/shifts?status=OPEN`, then `GET /api/pos/shifts/:id`): his own by default, else the first.
  */
 type Load = { status: 'loading' } | { status: 'error'; message: string } | { status: 'live'; shift: ShiftDetail | null };
@@ -19,8 +19,8 @@ type Load = { status: 'loading' } | { status: 'error'; message: string } | { sta
 export function RegisterDetailDialog({ ownShift, canManage, onClose }: { ownShift: ShiftDetail | null; canManage: boolean; onClose: () => void }) {
   const [openShifts, setOpenShifts] = useState<{ status: 'loading' } | { status: 'error'; message: string } | { status: 'live'; rows: ShiftSummary[] }>({ status: 'loading' });
   const [picked, setPicked] = useState<string | null>(null);
-  /** The detail of another open shift (a Manager / Owner's pick), keyed by its id. */
-  const [other, setOther] = useState<{ id: string; load: Load } | null>(null);
+  /** The detail of the shift shown, keyed by its id. */
+  const [detail, setDetail] = useState<{ id: string; load: Load } | null>(null);
   const [token, setToken] = useState(0);
   const [printing, setPrinting] = useState<ReactNode | null>(null);
   const donePrinting = useCallback(() => setPrinting(null), []);
@@ -47,24 +47,23 @@ export function RegisterDetailDialog({ ownShift, canManage, onClose }: { ownShif
   const showingOwn = ownShift !== null && pickedId === ownShift.id;
 
   useEffect(() => {
-    if (!pickedId || showingOwn) return undefined;
+    if (!pickedId) return undefined;
     let ignore = false;
-    getShift(pickedId).then(
+    (showingOwn ? getCurrentShift().then(answer => answer.shift) : getShift(pickedId)).then(
       shift => {
-        if (!ignore) setOther({ id: pickedId, load: { status: 'live', shift } });
+        if (!ignore) setDetail({ id: pickedId, load: { status: 'live', shift } });
       },
       (error: unknown) => {
-        if (!ignore) setOther({ id: pickedId, load: { status: 'error', message: describePosError(error) } });
+        if (!ignore) setDetail({ id: pickedId, load: { status: 'error', message: describePosError(error) } });
       },
     );
     return () => {
       ignore = true;
     };
-  }, [pickedId, showingOwn, token]);
+  }, [pickedId, showingOwn, ownShift, token]);
 
   let load: Load;
-  if (showingOwn) load = { status: 'live', shift: ownShift };
-  else if (pickedId) load = other?.id === pickedId ? other.load : { status: 'loading' };
+  if (pickedId) load = detail?.id === pickedId ? detail.load : { status: 'loading' };
   else if (!canManage) load = { status: 'live', shift: null };
   else if (openShifts.status === 'error') load = openShifts;
   else load = openShifts.status === 'loading' ? { status: 'loading' } : { status: 'live', shift: null };
@@ -85,7 +84,7 @@ export function RegisterDetailDialog({ ownShift, canManage, onClose }: { ownShif
           size="xs"
           variant="secondary"
           onClick={() => {
-            setOther(null);
+            setDetail(null);
             setToken(value => value + 1);
           }}
         >

@@ -7,7 +7,8 @@ import { IDEMPOTENCY_KEY_PATTERN } from '../../stock/receiving/idempotency';
 import { TOP_BAR_TEXT } from '../messages';
 import { PosPage } from '../order/PosPage';
 import { BillingSetupPage } from '../pay/BillingSetupPage';
-import { RegisterBar } from '../pay/RegisterBar';
+import { dispatchLiveData } from '../../../lib/live';
+import { DRAWER_LIVE_DEBOUNCE_MS, RegisterBar } from '../pay/RegisterBar';
 import { cashOutSplit, ShiftReport } from '../pay/receipt/Receipts';
 import { DayReportPage } from '../reports/DayReportPage';
 import { DaySummary80 } from '../reports/DaySummary80';
@@ -123,6 +124,46 @@ describe('Register bar (F-1)', () => {
     expect(await screen.findByTestId('drawer-cash')).toHaveTextContent('Drawer mein cash: 20,150 Rs');
     expect(screen.getAllByRole('toolbar', { name: 'Register' })).toHaveLength(1);
     localStorage.clear();
+  });
+
+  it('the drawer figure is read again after a live order row (a burst gives one read)', async () => {
+    let cash = '20150.00';
+    const api = stub({ 'GET /api/pos/shifts/current': () => json({ shift: shiftDetail({ figures: { ...shiftDetail().figures, expected_cash: cash } }) }) });
+    renderWithAuth(<RegisterBar />, { role: 'CASHIER' });
+    expect(await screen.findByTestId('drawer-cash')).toHaveTextContent('20,150 Rs');
+    cash = '19650.00'; // a Manager approved a cash refund of 500 on another computer
+    for (const version of ['7', '8', '9']) dispatchLiveData({ type: 'POS_ORDER', id: 'o1', version, op: 'UPSERT', fields: {} });
+    await waitFor(() => expect(screen.getByTestId('drawer-cash')).toHaveTextContent('19,650 Rs'), { timeout: DRAWER_LIVE_DEBOUNCE_MS + 1000 });
+    expect(api.calls('GET', '/api/pos/shifts/current')).toHaveLength(2);
+  });
+
+  it('a read that started before a save and answers after it does not bring the old figure back', async () => {
+    let release = () => {};
+    let reads = 0;
+    const gate = new Promise<void>(resolve => (release = resolve));
+    stub({
+      'GET /api/pos/shifts/current': async () => {
+        reads += 1;
+        if (reads === 2) await gate;
+        return json({ shift: shiftDetail() });
+      },
+      [`POST ${CASH_ENTRIES}`]: () => json(shiftDetail({ figures: { ...shiftDetail().figures, expected_cash: '19300.00' } }), 201),
+    });
+    const user = userEvent.setup();
+    renderWithAuth(<RegisterBar />, { role: 'CASHIER' });
+    await screen.findByTestId('drawer-cash');
+    await user.click(within(bar()).getByRole('button', { name: TOP_BAR_TEXT.addExpense }));
+    const dialog = dialogNamed(TOP_BAR_TEXT.expenseTitle);
+    await user.selectOptions(await within(dialog).findByLabelText(new RegExp(TOP_BAR_TEXT.head)), 'h-gas');
+    await user.type(within(dialog).getByLabelText(/Raqam/), '850');
+    await user.type(within(dialog).getByLabelText(/Tafseel/), 'Doodh');
+    dispatchLiveData({ type: 'POS_ORDER', id: 'o1', version: '7', op: 'UPSERT', fields: {} });
+    await waitFor(() => expect(reads).toBe(2), { timeout: DRAWER_LIVE_DEBOUNCE_MS + 1000 });
+    await user.click(within(dialog).getByRole('button', { name: TOP_BAR_TEXT.saveExpense }));
+    await waitFor(() => expect(screen.getByTestId('drawer-cash')).toHaveTextContent('19,300 Rs'));
+    release();
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(screen.getByTestId('drawer-cash')).toHaveTextContent('19,300 Rs');
   });
 
   it('shiftOpen false (the Counter start has no shift) reads nothing', () => {
@@ -384,6 +425,26 @@ describe('Register Detail (F-6) and the split figures (F-4, section 8)', () => {
     await waitFor(() => expect(window.print).toHaveBeenCalledTimes(1));
     expect(printed[0]).toContain('Shift report');
     expect(printed[0]).toContain('Cash handover20,000');
+  });
+
+  it('opens with figures read then, not the bar\'s; a failed read shows no figures to print', async () => {
+    let reads = 0;
+    let fail = false;
+    stub({
+      'GET /api/pos/shifts/current': () =>
+        fail ? apiError(500, 'INTERNAL', 'Server down') : json({ shift: shiftDetail({ figures: { ...shiftDetail().figures, expected_cash: ++reads === 1 ? '20150.00' : '20400.00' } }) }),
+    });
+    const user = userEvent.setup();
+    renderWithAuth(<RegisterBar />, { role: 'CASHIER' });
+    expect(await screen.findByTestId('drawer-cash')).toHaveTextContent('20,150 Rs');
+    await user.click(within(bar()).getByRole('button', { name: TOP_BAR_TEXT.registerDetail }));
+    const dialog = dialogNamed(TOP_BAR_TEXT.detailTitle);
+    expect(await within(dialog).findByLabelText('Shift figures')).toHaveTextContent('20,400');
+    await user.keyboard('{Escape}');
+    fail = true;
+    await user.click(within(bar()).getByRole('button', { name: TOP_BAR_TEXT.registerDetail }));
+    expect(await within(dialogNamed(TOP_BAR_TEXT.detailTitle)).findByRole('alert')).toHaveTextContent('Server down');
+    expect(within(dialogNamed(TOP_BAR_TEXT.detailTitle)).getByRole('button', { name: TOP_BAR_TEXT.printSlip })).toBeDisabled();
   });
 
   it('a Manager picks any open shift of the branch (GET /api/pos/shifts?status=OPEN, then the shift)', async () => {

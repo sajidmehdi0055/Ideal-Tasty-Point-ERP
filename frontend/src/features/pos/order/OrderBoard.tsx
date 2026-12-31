@@ -126,7 +126,7 @@ export function OrderBoard({
                 collect={row.rider_id ? collectOf?.(row.id) : undefined}
                 carried={isCarried(row, board.dayId)}
                 onRider={
-                  onHandOverRider && riderCanTake(row.order_type, row.payment_state) && !row.rider_id && row.kitchen_status === 'READY' && row.payment_state !== 'APPROVAL_PENDING'
+                  onHandOverRider && riderCanTake(row.order_type, row.payment_state) && !row.rider_id && row.kitchen_status === 'READY'
                     ? () => onHandOverRider(row)
                     : undefined
                 }

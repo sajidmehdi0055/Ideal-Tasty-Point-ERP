@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button, useToast } from '../../../design-system/components';
 import { useCurrentUser } from '../../../lib/auth';
 import { can } from '../../../lib/auth-types';
 import { formatTime } from '../../../lib/format';
+import { useLiveRows } from '../../../lib/live';
 import { getCurrentShift } from '../api';
 import { CUSTOMER_DELIVERY_TEXT, describePosError, TOP_BAR_TEXT } from '../messages';
 import { formatMoney, formatRs, paisaOf } from '../money';
@@ -18,14 +19,17 @@ import { CashEntryDialog, type CorrectionTarget } from './shift-parts';
  * Mahir 1.10 (docs/engineering/mahir-1.10-top-bar-contract.md 9 F-1; owner-approved Counter design, the "Register"
  * toolbar under the header): "Register · {cashier} · Shift {hh:mm} se", the buttons + Add Expense, Expense List,
  * Cash Handover, Register Detail, and "Drawer mein cash" on the right. The drawer figure is the caller's open shift
- * (`GET /api/pos/shifts/current`), read again on `refreshKey` (the Counter's live refresh) and replaced by the answer of
- * every save (ADR-0021). Add Expense / Cash Handover: `pos.cash.inout`, disabled without an open shift. Expense List:
+ * (`GET /api/pos/shifts/current`), read again on `refreshKey` (this Counter's own saves) and after a live order row (a
+ * payment, a refund a Manager approved elsewhere), and replaced by the answer of every save (ADR-0021). Add Expense / Cash Handover: `pos.cash.inout`, disabled without an open shift. Expense List:
  * `pos.shift.own` or `pos.shift.manage`. Register Detail: `pos.shift.own` (and `pos.shift.manage` for the picker).
  * No bar for a session with none of them.
  *
  * Mahir 1.11 (mahir-1.11-customer-delivery-contract.md 6 F-1): after Register Detail, Blacklist and Customer
  * addresses (`customer.view`) and Rider aur area (`pos.delivery.handover`); none needs an open shift. One dialog at a time.
  */
+/** A burst of live order rows gives one read of the drawer. */
+export const DRAWER_LIVE_DEBOUNCE_MS = 600;
+
 type Load = { status: 'loading' } | { status: 'error'; message: string } | { status: 'live'; shift: ShiftDetail | null };
 type Dialog =
   | { kind: 'EXPENSE' } | { kind: 'HANDOVER' } | { kind: 'LIST' } | { kind: 'DETAIL' } | { kind: 'CORRECTION'; target: CorrectionTarget }
@@ -65,12 +69,16 @@ export function RegisterBar({
   /** Read again by the Expense List after a correction. */
   const [listToken, setListToken] = useState(0);
 
+  /** Counts reads and saves: an answer older than the last save must not bring the old figure back. */
+  const turn = useRef(0);
   useEffect(() => {
     if (!reads) return undefined;
     let ignore = false;
+    turn.current += 1;
+    const mine = turn.current;
     getCurrentShift().then(
       answer => {
-        if (!ignore) setLoad({ status: 'live', shift: answer.shift });
+        if (!ignore && mine === turn.current) setLoad({ status: 'live', shift: answer.shift });
       },
       (error: unknown) => {
         // A live re-read that fails keeps the figure on screen.
@@ -82,12 +90,28 @@ export function RegisterBar({
     };
   }, [reads, refreshKey, token]);
 
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const refresh = useCallback(() => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => setToken(value => value + 1), DRAWER_LIVE_DEBOUNCE_MS);
+  }, []);
+  useEffect(
+    () => () => {
+      if (timer.current) clearTimeout(timer.current);
+    },
+    [],
+  );
+  useLiveRows('POS_ORDER', { onData: refresh, onReset: refresh });
+
   if (!canCash && !canOwn && !canManage && !canCustomers && !canRiderArea) return null;
   // Without pos.shift.own, or without an open shift, there is no own shift to read.
   const shift = reads && load.status === 'live' ? load.shift : null;
   const open = shift !== null && shift.status === 'OPEN';
   const noShift = open ? undefined : TOP_BAR_TEXT.noShift;
-  const saved = (next: ShiftDetail) => setLoad({ status: 'live', shift: next });
+  const saved = (next: ShiftDetail) => {
+    turn.current += 1;
+    setLoad({ status: 'live', shift: next });
+  };
   const buttonClass = 'pos-3d min-h-8 px-2.5! text-[12.5px]!'; // UI Counter 1: smaller, raised
 
   return (

@@ -5,6 +5,7 @@ import type {
 } from '../domain/approval-types.js';
 import type { TaxSetting } from '../domain/pay-types.js';
 import { paisa } from '../domain/schemas.js';
+import { NOT_CANCELLED_WHOLE } from './customer-figures-sql.js';
 import { ts } from './sql-time.js';
 
 /**
@@ -44,7 +45,7 @@ interface FiguresDb {
 /**
  * OrderFigures (6.2): for a paid order its bill's figures and the refunds; for
  * an order OUT with a rider (not paid before) the slip's figures; otherwise the
- * bill of this moment (5.1: the current tax setting).
+ * bill of this moment (5.1: the current tax setting); an unpaid order cancelled whole owes nothing, its delivery charge included.
  * order-sql.ts (ORDER_MONEY_FROM / ORDER_GRAND) deliberately repeats these figures in SQL for the board row and the
  * order lists: change both together (agreement tests: mahir-2-order-lists- and orders-list-amount-postgres.test.ts).
  */
@@ -52,7 +53,8 @@ export async function readOrderFigures(db: Db, orderId: string): Promise<OrderFi
   const row = (await db.query<FiguresDb>({
     name: 'pos5-order-figures',
     text: `SELECT o.items_total::text AS items_total, pos_order_cancelled_total(o.id)::numeric(14,2)::text AS cancelled,
-                  pos_order_discount_total(o.id)::numeric(14,2)::text AS discount, pos_order_delivery_charge(o.id)::numeric(14,2)::text AS delivery,
+                  pos_order_discount_total(o.id)::numeric(14,2)::text AS discount,
+                  (CASE WHEN ${NOT_CANCELLED_WHOLE} THEN pos_order_delivery_charge(o.id) ELSE 0 END)::numeric(14,2)::text AS delivery,
                   s.tax_mode, s.tax_rate::text AS tax_rate, s.tax_label,
                   (SELECT jsonb_build_object('subtotal', b.subtotal::text, 'cancelled_total', b.cancelled_total::text, 'discount_total', b.discount_total::text,
                             'delivery_charge', b.delivery_charge::text, 'tax_mode', b.tax_mode, 'tax_rate', b.tax_rate::text, 'tax_label', b.tax_label,

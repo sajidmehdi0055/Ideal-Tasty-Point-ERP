@@ -1364,10 +1364,17 @@ export interface DueSummary {
   oldest: { kind: DueKind; order_number: number | null; days: number; customer_name: string | null } | null;
   server_time: string;
 }
+/** An unpaid order in a customer row of Due orders: paid as an order, never as a credit collection. */
+export interface DueOpenOrder
+  extends Pick<PosOrderRow, 'id' | 'order_number' | 'order_type' | 'customer_id' | 'token_no' | 'table_name' | 'payment_state' | 'pending_approval' | 'rider_id'> {
+  due: Money;
+}
 export interface DueGroupRow {
   key: string | null; label: string | null;
   customer_id: string | null; phone: string | null; customer_type: CustomerType | null; credit_limit: Money | null;
   orders: number; amount_due: Money; oldest_days: number; aging: DueAgingAmounts;
+  /** group=customer: the part a credit collection settles, and the unpaid orders, oldest first. */
+  credit_due?: Money; unpaid_orders?: DueOpenOrder[];
 }
 export interface DueGroups { group: DueGroup; rows: DueGroupRow[]; total: { orders: number; amount_due: Money }; server_time: string }
 export interface DueBucket { key: DueBucketKey; from_days: number; to_days: number | null; amount: Money; count: number }

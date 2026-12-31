@@ -51,7 +51,7 @@ function local(): Storage | null {
 type Detail = { status: 'loading' } | { status: 'error'; message: string } | { status: 'live'; order: PosOrder };
 
 /**
- * Orders this dialog may add: delivery orders of the day not yet with a rider, no credit approval waiting —
+ * Orders this dialog may add: delivery orders of the day not yet with a rider, not cancelled or written off, no credit approval waiting —
  * the board's (In kitchen / Ready, live) first, then the server's Ready / Done ones not handed over
  * (review fix Nit-2, 22: `GET /api/pos/orders/handover-candidates`); one row per order, the board's row wins.
  */
@@ -62,7 +62,7 @@ export function handoverCandidates(rows: readonly PosOrderRow[], exclude: Readon
     if (seen.has(row.id)) continue;
     seen.add(row.id);
     // Mahir 1.3 (F-10, D-6): delivery-like; a Market Delivery order only once its bill is on credit.
-    if (riderCanTake(row.order_type, row.payment_state) && !row.rider_id && row.payment_state !== 'APPROVAL_PENDING' && row.payment_state !== 'WITH_RIDER') offered.push(row);
+    if (riderCanTake(row.order_type, row.payment_state) && !row.rider_id) offered.push(row);
   }
   return offered;
 }

@@ -159,6 +159,8 @@ describe('Pay & Send and the pay dialog (13.3, 13.4)', () => {
     await user.type(cashGiven(), '500{Enter}');
     await screen.findByTestId('pay-result');
     expect(api.calls('POST', '/api/pos/orders/pay-and-send')).toHaveLength(1);
+    // The drawer figure is read again after this Counter's own sale (no live row arrived here).
+    await waitFor(() => expect(api.calls('GET', '/api/pos/shifts/current').length).toBeGreaterThanOrEqual(2));
     expect(printSpy).not.toHaveBeenCalled();
   });
 

@@ -125,10 +125,25 @@ describe('the board row carries the bill amount, and every change of it reaches 
       const order = await delivery(near);
       if (out) await handOver(order.id);
       await post(`/api/pos/orders/${order.id}/cancellations`, { scope: 'ORDER', reason: 'Customer left', expected_amount: '850', ...(out ? { food_came_back: true } : {}) });
-      const now = await get(`/api/pos/orders/${order.id}`);
-      expect(now.payment_state).toBe('CANCELLED');
-      await shows(order.id, now.figures.bill_total, `cancelled whole, out: ${out}`);
+      // The delivery charge goes with it: nothing is owed, as the approval's "bill after" says.
+      const now = await shows(order.id, '0.00', `cancelled whole, out: ${out}`);
+      expect([now.payment_state, now.figures.delivery_charge]).toEqual(['CANCELLED', '0.00']);
+      expect((await get(`/api/pos/orders/${order.id}/bill`)).receipt).toMatchObject({ total: '0.00', delivery_charge: '0.00' });
+      const to = new Date(Date.now() + 60_000).toISOString();
+      const row = (await get(`/api/pos/orders?view=full&from=${from}&to=${to}&limit=500`) as Json[]).find(entry => entry.id === order.id);
+      expect(row).toMatchObject({ subtotal: '850.00', cancelled_total: '850.00', delivery_charge: '0.00', grand_total: '0.00', due: '0.00' });
+      expect((await get('/api/pos/orders/handover-candidates') as Json[]).map(entry => entry.id)).not.toContain(order.id);
     }
+    // The same with a tax added to the bill, and a waiting order that is offered to a rider until it is cancelled.
+    await setTax({ mode: 'EXCLUSIVE', rate: '16', label: 'GST' });
+    const taxed = await delivery(near);
+    await h.ok('Cashier', 'POST', `/api/pos/orders/${taxed.id}/done`, { confirm_not_ready: true }, 200);
+    const offered = async () => (await get('/api/pos/orders/handover-candidates') as Json[]).some(entry => entry.id === taxed.id);
+    expect(await offered()).toBe(true);
+    await post(`/api/pos/orders/${taxed.id}/cancellations`, { scope: 'ORDER', reason: 'Customer left', expected_amount: '850', food_came_back: true });
+    await shows(taxed.id, '0.00', 'cancelled whole with tax');
+    expect(await offered()).toBe(false);
+    await setTax(null);
     const plain = await f.send('Cashier', f.takeaway(f.burger(2), '1700.00'));
     await post(`/api/pos/orders/${plain.id}/cancellations`, { scope: 'ORDER', reason: 'Customer left', expected_amount: '1700' });
     await shows(plain.id, '0.00', 'cancelled whole');

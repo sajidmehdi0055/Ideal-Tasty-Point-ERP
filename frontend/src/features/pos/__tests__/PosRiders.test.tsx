@@ -336,6 +336,16 @@ describe('Order detail: delivery charge change and the rider (14.2a, 14.3)', () 
     await user.click(within(dialog).getByRole('button', { name: 'Hand over to rider' }));
     expect(await screen.findByTestId('handover-dialog')).toBeInTheDocument();
   });
+
+  it('an order cancelled whole is not offered to a rider, and its delivery charge counts 0', async () => {
+    const figures = { items_total: '1700.00', cancelled_total: '1700.00', discount_total: '0.00', delivery_charge: '0.00', tax: null, bill_total: '0.00', refunded_total: '0.00', refundable: '0.00' };
+    stub({ 'GET /api/pos/orders/o9': () => json(deliveryOrder({ payment_state: 'CANCELLED', kitchen_status: 'DONE', live_version: '60', figures })) });
+    const user = await openCounter();
+    await openDetail(user);
+    const dialog = screen.getByTestId('order-detail').closest('dialog') as HTMLElement;
+    expect(within(dialog).queryByRole('button', { name: 'Hand over to rider' })).not.toBeInTheDocument();
+    expect(screen.getByTestId('order-delivery-line')).toHaveTextContent(/\(Gulberg\)0$/);
+  });
 });
 
 describe('Hand-over dialog (14.3)', () => {

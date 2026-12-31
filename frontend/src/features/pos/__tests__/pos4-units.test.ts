@@ -59,7 +59,8 @@ describe('rider sums (5.2 – 5.4)', () => {
   });
 
   it('hand-over candidates: delivery orders not with a rider, not Done, no credit approval waiting', () => {
-    const rows = [ROW_DELIVERY, ROW_DELIVERY_2, { ...ROW_DELIVERY_2, id: 'x1', rider_id: 'r1' }, { ...ROW_DELIVERY_2, id: 'x2', payment_state: 'APPROVAL_PENDING' as const }, { ...ROW_DELIVERY_2, id: 'x3', order_type: 'TAKEAWAY' as const }];
+    const rows = [ROW_DELIVERY, ROW_DELIVERY_2, { ...ROW_DELIVERY_2, id: 'x1', rider_id: 'r1' }, { ...ROW_DELIVERY_2, id: 'x2', payment_state: 'APPROVAL_PENDING' as const }, { ...ROW_DELIVERY_2, id: 'x3', order_type: 'TAKEAWAY' as const },
+      { ...ROW_DELIVERY_2, id: 'x4', payment_state: 'CANCELLED' as const }, { ...ROW_DELIVERY_2, id: 'x5', payment_state: 'WRITTEN_OFF' as const }];
     expect(handoverCandidates(rows, new Set(['o9'])).map(row => row.id)).toEqual(['o10']);
   });
 });

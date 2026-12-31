@@ -19,6 +19,7 @@ import { readRiderPerformance, readRiderReturned } from './rider-hub-store.js';
 import { brief, HANDOVER_SELECT, listRiderRows, readOutstanding, readReceipt, readSlip, RECEIPT_SELECT, toHandover, type HandoverDb } from './rider-sql.js';
 import { areas, createArea, createRider, patchArea, patchRider, riderNotFound, riders, setPlannedRider } from './rider-store.js';
 import { ts } from './sql-time.js';
+import { NOT_CANCELLED_WHOLE } from './customer-figures-sql.js';
 import { ORDER_ROW_FROM, ORDER_ROW_SELECT, toOrderRow, type OrderRowDb } from './order-sql.js';
 
 /** PostgreSQL implementation of POS-4 (the same pool as POS-2 / POS-3 and the notifications module: live data and outbox). */
@@ -45,7 +46,7 @@ export class PgPosRiderRepository implements PosRiderRepository {
 
   /**
    * Review fix Nit-2 (22): the OPEN day's delivery orders Ready or Done with a
-   * delivery area, no hand-over and no credit approval waiting; oldest first,
+   * delivery area, no hand-over, not cancelled whole and no credit approval waiting; oldest first,
    * at most 50 (the dialog adds them to the board's rows). No open day -> [].
    * Mahir 1.11 (B5): each row + its area, address and charge now (the plan is on the board row).
    */
@@ -57,7 +58,7 @@ export class PgPosRiderRepository implements PosRiderRepository {
              ${ORDER_ROW_FROM}
              JOIN pos_business_day d ON d.id = o.business_day_id AND d.status = 'OPEN'
              WHERE o.branch_id = $1 AND pos_order_delivery_like(o.order_type) AND (o.order_type <> 'MARKET_DELIVERY' OR o.paid_at IS NOT NULL)
-               AND o.delivery_area_id IS NOT NULL AND rh.id IS NULL
+               AND o.delivery_area_id IS NOT NULL AND rh.id IS NULL AND ${NOT_CANCELLED_WHOLE}
                AND o.kitchen_status IN ('READY', 'DONE')
                AND NOT EXISTS (SELECT 1 FROM pos_credit_request r WHERE r.order_id = o.id AND r.status = 'PENDING')
              ORDER BY o.created_at, o.id LIMIT 50`,

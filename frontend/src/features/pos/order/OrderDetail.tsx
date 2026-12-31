@@ -133,8 +133,6 @@ export function OrderDetail({
     order.delivery_area !== undefined &&
     !order.rider_handover &&
     !order.rider_id &&
-    paymentState !== 'APPROVAL_PENDING' &&
-    paymentState !== 'WITH_RIDER' &&
     delivery?.onHandOverRider !== undefined;
   return (
     <Modal
@@ -309,7 +307,7 @@ function OrderBody({ order, onPrint }: { order: PosOrder; onPrint: (ticket: Orde
           <span>
             Delivery charge{order.delivery_charge_changes.length > 0 ? ' (changed)' : ''} ({order.delivery_area.name})
           </span>
-          <span className="tabular-nums">{formatMoney(order.delivery_charge)}</span>
+          <span className="tabular-nums">{formatMoney(order.figures?.delivery_charge ?? order.delivery_charge)}</span>
         </p>
       ) : null}
       {order.figures && paisaOf(order.figures.cancelled_total) > 0n ? (
