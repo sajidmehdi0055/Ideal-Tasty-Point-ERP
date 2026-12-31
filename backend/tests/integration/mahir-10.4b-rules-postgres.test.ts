@@ -16,11 +16,12 @@ const cheque = (amount: string, reference = 'C'): Json => ({ method: 'CHEQUE', a
 const clear = (id: string, outcome = 'CLEARED') => post(`/api/inventory/supplier-payments/${id}/cheque`, { outcome, ...(outcome === 'BOUNCED' ? { reason: 'Nahi hua' } : {}) }, 200);
 const reverse = (id: string) => post(`/api/inventory/supplier-payments/${id}/reversal`, { reason: 'Ghalat' });
 let covered: Json;
+let inOpening: Json;
 let oldCheque: Json;
 
 beforeAll(async () => {
   await k.world('2026-11-01');
-  await on('2026-10-20', () => k.bill('2026-10-20', '100', '100'));
+  inOpening = await on('2026-10-20', () => k.bill('2026-10-20', '100', '100'));
   covered = await on('2026-10-22', () => k.pay('500', [cash('OFFICE', '500')]));
   oldCheque = await on('2026-10-23', () => k.pay('700', [cheque('700')]));
   await on('2026-10-24', () => post(`/api/inventory/supplier-balances/${w.s2}/opening`, { side: 'WE_OWE', amount: '900', as_of_date: '2026-08-01', expected_version: 0 }));
@@ -30,6 +31,12 @@ afterAll(async () => { await h.tearDown(); });
 
 it('nothing twice with the opening: a covered payment and its reversal, an old cheque that clears later, an old balance corrected', async () => {
   expect([await run(), await balance('2010', undefined, w.s1), await balance('2010', undefined, w.s2)]).toEqual([[], -9500, -900]);
+  // Asked for one by one too, whoever asks: a bill, a payment and an old balance the opening holds.
+  const oldBalance = (await rows('SELECT id FROM supplier_opening_balance WHERE supplier_id = $1', [w.s2]))[0]!.id;
+  for (const [kind, id, step] of [['PURCHASE_BILL', inOpening.bill.id, 'SAVED'], ['SUPPLIER_PART', (await partsOf(covered.id))[0]!, 'COUNTED'], ['SUPPLIER_OPENING', oldBalance, 'SAVED']] as const) {
+    expect([kind, await k.postOne(kind, id, step)]).toEqual([kind, 'EVENT_NOT_FOUND']);
+    expect((await rt('SELECT acc_post_event($1, $2, $3, $4) AS a', [B, kind, id, step]))[0]!.a).toBe('EVENT_NOT_FOUND');
+  }
   await on('2026-11-03', () => clear(oldCheque.id));
   await on('2026-11-04', () => reverse(covered.id));
   await on('2026-11-05', () => post(`/api/inventory/supplier-balances/${w.s2}/opening`, { side: 'WE_OWE', amount: '650', as_of_date: '2026-08-01', expected_version: 1, reason: 'Ghalat likha' }));
@@ -228,6 +235,34 @@ it('a lock while a record is being saved: TRY_AGAIN after three seconds, nothing
   expect(both.slice(0, 2).map(x => (x as Json).error ?? 'locked').sort()).toEqual(['MONTH_STATE_CHANGED', 'locked']);
   expect(await h.count('SELECT count(*) AS n FROM acc_month_close')).toBe(before + 1);
   await expect(h.admin.query('DELETE FROM acc_month_close')).rejects.toThrow(/insert-only/);
+}, 60_000);
+
+it('in the database: only an Owner locks with a place not counted; a paper written and posted since the lock began is not guessed at', async () => {
+  const id = await k.monthId('2026-11-01');
+  if ((await k.monthOf('2026-11-01')).status === 'LOCKED') await post(`/api/accounts/months/${id}/reopen`, { reason: 'x' }, 200);
+  await run();
+  const closeAs = 'SELECT acc_writers_settled() AS settled, acc_close_month($1, $2, $3, $4::uuid[]) AS a';
+  const accepted = [w.store, w.store2];
+  for (const who of ['Closer', 'Manager']) {
+    const message = await k.settled(() => rt(closeAs, [B, id, h.users[who]!.id, accepted]).then(x => x[0]!.a as string, (error: Error) => error.message), x => x === 'NOT_SETTLED');
+    expect(message).toMatch(/^ACC_OWNER_ONLY/);
+  }
+  let seen = false;
+  for (let n = 0; n < 60 && !seen; n += 1) {
+    const client = await h.runtime.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('SELECT now()');
+      await k.bill('2026-11-20', '1', '100');
+      await run();
+      const { settled, a } = (await client.query(closeAs, [B, id, h.users.Owner!.id, accepted])).rows[0];
+      expect(a).toBe('NOT_SETTLED');
+      seen = settled; // false: another database of the server was writing, which gives the same answer
+    } finally { await client.query('ROLLBACK'); client.release(); }
+  }
+  expect(seen).toBe(true);
+  expect((await k.monthOf('2026-11-01')).status).toBe('OPEN');
+  await k.close('2026-11-01', 'Owner', accepted);
 }, 60_000);
 
 it('bills written while the month is locked again and again: every one lands on one side, ledger stock = closing stock', async () => {

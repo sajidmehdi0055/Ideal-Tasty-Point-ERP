@@ -42,14 +42,14 @@ interface YearMonthRow {
 /** The years of the branch, newest first, each with its months in order; `yearId` narrows to one. */
 export async function yearRows(db: Db, branchId: string, yearId?: string): Promise<YearData[]> {
   const result = await db.query<YearMonthRow>(
-    `WITH pending AS MATERIALIZED (SELECT business_date FROM acc_pending_days($1)), event AS MATERIALIZED (SELECT entry_date FROM acc_pending_events($1))
+    `WITH pending AS MATERIALIZED (SELECT business_date FROM acc_pending_days($1)), event AS MATERIALIZED (SELECT entry_date, counts_from FROM acc_pending_events($1))
      SELECT y.id, y.name, ${ymd('y.start_date')} AS start_date, ${ymd('y.end_date')} AS end_date, y.status, m.id AS month_id,
             ${ymd('m.start_date')} AS month_start, ${ymd('m.end_date')} AS month_end, m.status AS month_status, u.display_name AS changed_by_name,
             m.changed_at, m.reason, (m.end_date < acc_today()) AS over, ${WAITING_IN_MONTH} AS waiting_entries,
             EXISTS (SELECT 1 FROM acc_entry e JOIN acc_entry_state s ON s.id = e.id WHERE e.branch_id = m.branch_id AND e.kind = 'OPENING'
               AND e.entry_date > m.end_date AND s.state <> 'REVERSED') AS before_start,
             (SELECT count(*) FROM pending p WHERE p.business_date BETWEEN m.start_date AND m.end_date)::int AS unposted_days,
-            (SELECT count(*) FROM event v WHERE v.entry_date BETWEEN m.start_date AND m.end_date)::int AS unposted_events, ${closeJson('m')} AS close
+            (SELECT count(*) FROM event v WHERE v.entry_date >= m.start_date AND v.counts_from <= m.end_date AND (m.status = 'OPEN' OR v.entry_date <= m.end_date))::int AS unposted_events, ${closeJson('m')} AS close
      FROM acc_year y JOIN acc_month m ON m.year_id = y.id LEFT JOIN app_user u ON u.id = m.changed_by
      WHERE y.branch_id = $1 AND ($2::uuid IS NULL OR y.id = $2::uuid) ORDER BY y.start_date DESC, m.start_date`,
     [branchId, yearId ?? null],

@@ -12378,7 +12378,7 @@ Bodies are in the migration files.
 | `acc_month_figures` | `p_branch_id text, p_month_id uuid, p_known timestamp with time zone` | `TABLE(opening_stock numeric, purchases numeric, returned numeric, returned_lost numeric, wasted numeric, posted_before numeric, adjusted numeric, count_difference numeric, closing_stock numeric, used numeric, uncounted jsonb, unvalued jsonb)` | sql |
 | `acc_needs_decision` | `p_role text` | `boolean` | sql |
 | `acc_pending_days` | `p_branch_id text` | `TABLE(day_id uuid, business_date date, closed_at timestamp with time zone, reason text)` | sql |
-| `acc_pending_events` | `p_branch_id text` | `TABLE(kind text, source_id uuid, step text, number text, event_date date, entry_date date, written_at timestamp with time zone, reason text)` | sql |
+| `acc_pending_events` | `p_branch_id text` | `TABLE(kind text, source_id uuid, step text, number text, event_date date, entry_date date, written_at timestamp with time zone, reason text, counts_from date)` | sql |
 | `acc_post_counter_day` | `p_branch_id text, p_day_id uuid` | `text` | plpgsql |
 | `acc_post_event` | `p_branch_id text, p_kind text, p_id uuid, p_step text` | `text` | plpgsql |
 | `acc_purchase_tax_claimed` | `p_branch_id text, p_at timestamp with time zone` | `boolean` | sql |

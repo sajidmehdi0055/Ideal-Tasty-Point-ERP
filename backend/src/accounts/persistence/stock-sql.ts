@@ -16,10 +16,12 @@ import { money, ymd } from './sql-text.js';
  */
 type Db = Pick<PoolClient, 'query'>;
 
-export async function pendingEvents(db: Db, branchId: string): Promise<PendingEvent[]> {
+/** `month`: only those a lock of this month waits for, also a late paper whose goods are in its stock (as acc_check_month_lock). */
+export async function pendingEvents(db: Db, branchId: string, month?: { start_date: string; end_date: string }): Promise<PendingEvent[]> {
   return (await db.query<PendingEvent>(
     `SELECT kind, source_id, step, number, ${ymd('event_date')} AS event_date, ${ymd('entry_date')} AS entry_date, reason FROM acc_pending_events($1)
-     ORDER BY written_at, kind, step, source_id`, [branchId])).rows;
+     ${month ? 'WHERE entry_date >= $2::date AND counts_from <= $3::date' : ''}
+     ORDER BY written_at, kind, step, source_id`, month ? [branchId, month.start_date, month.end_date] : [branchId])).rows;
 }
 
 /* ---------- purchase tax ---------- */
@@ -51,7 +53,7 @@ export async function monthState(db: Db, branchId: string, monthId: string): Pro
   const { year_closed: yearClosed, over, ...rest } = month;
   const inMonth = (date: string) => date >= month.start_date && date <= month.end_date;
   const unposted_days = (await pendingDays(db, branchId)).filter(day => inMonth(day.business_date)).map(({ day_id, business_date, reason }) => ({ day_id, business_date, reason }));
-  const unposted_events = (await pendingEvents(db, branchId)).filter(event => inMonth(event.entry_date));
+  const unposted_events = await pendingEvents(db, branchId, month);
   const blockers: [MonthBlocker, boolean][] = [
     ['MONTH_LOCKED', month.status === 'LOCKED'], ['YEAR_CLOSED', yearClosed], ['MONTH_NOT_OVER', !over], ['MONTH_HAS_WAITING', month.waiting_entries > 0],
     ['MONTH_HAS_UNPOSTED', unposted_days.length + unposted_events.length > 0], ['EARLIER_MONTH_OPEN', month.earlier_month !== null],

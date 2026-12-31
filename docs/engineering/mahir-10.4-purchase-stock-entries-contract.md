@@ -88,11 +88,17 @@ Day entry: Dr `CASH_TO_SORT`, Cr `COUNTER_CASH` (C10, the cashier's Cash out). P
 - **A change** touches only bills written after it. Old bills, old returns and what stands on 1320 stay; the page says so before saving. A bill without tax has no tax line.
 
 ## 4. Month-end count = food cost (PKQ-255), exact formula
-`C` = value of all stock at the end of the month = Σ `value` of `inventory_accounts_stock_read(branch, first day of the next month, now)`: the function of the opening, so the closing of one month is the opening of the next. Quantity at the day's end, with count differences for that month and late receipts and returns included; rate as the Stock value report 6.1; stock without a rate and minus stock left out **and listed**, as in 10.2.
+`V` = value of all stock at the end of the month = Σ `value` of `inventory_accounts_stock_read(branch, first day of the next month, now)`: the function of the opening, so the closing of one month is the opening of the next. Quantity at the day's end, with count differences for that month and late receipts and returns included; rate as the Stock value report 6.1; stock without a rate and minus stock left out **and listed**, as in 10.2.
+
+`L` = the late papers in it = Σ (debit − credit) on `STOCK` of the automatic entries with `event_date` ≤ last day < `entry_date`: a bill +, a return or wastage −. **C = V − L.**
 
 **P11 = balance of `STOCK` on the last day − C**, and so
 **Food used (5010) = opening stock + purchases (without tax) − returns (goods − discount) − wastage − C.**
 Food cost of the month = food used + wastage.
+
+**Late papers.** A bill, return or wastage of a locked month that is written later is in `V` of that month, but its entry stands on the day it was posted. Stock and ledger of a month must hold the same papers, so `L` is taken out, with the amount of the entry itself: the stock moves in the month of the entry, and any rate difference falls into that month's food. Every closing is the balance of `STOCK` and so the opening of the next month; over all months Σ food used = opening + purchases − returns − wastage − last closing.
+Example: 100 kg at 100, October counted at 60 kg and locked: food 4,000, C 6,000. A bill of 30 October (20 kg, 2,000) is written on 5 November. October reopened and locked again: V 8,000, L 2,000, C 6,000, food 4,000, no new entry (without L: 2,000). November: balance 6,000 + 2,000, V 8,000, L 0, food 0. A late wastage of 500 the other way round: V 5,500, L −500, C 6,000.
+A late paper without an entry yet keeps every open month from its own day on from being locked (`MONTH_HAS_UNPOSTED`, `counts_from` of `acc_pending_events`): its goods are in V and its amount is not in L.
 
 **No gap, no double count with 4.6 and 4.7.** Adjustments, daily and surprise count differences, sales from stock, production and transfers change quantity, so they change C, and with it P11. They get **no entry of their own**: the month's figure would be the same, and one written after P11 would count the same goods twice. "Stock adjustment" is therefore a **line inside the P11 entry**, all on 5010: "Stock adjustments" (Σ `stock_adjustment_posting.value` of the month), "Ginti ke farq" (Σ `difference_value` of its counts), "Istemal hua" (the rest). The rest can carry small rate differences: wastage is valued at the last purchase rate, stock at the average.
 
@@ -100,7 +106,7 @@ Food cost of the month = food used + wastage.
 
 **When:** at "Mahina band karein", as the approved design says, not at the count: a December bill written on 3 January still belongs to December. `acc_close_month(branch, month, user, accepted places)` does it in one transaction: waits for the worker, settles, checks, posts P11, writes one row in `acc_month_close` (all figures, places not counted, stock without a rate, who) and locks. The guard of the month row refuses any other way to lock a month of the books (`MONTH_CLOSE_REQUIRED`). Months before the start day are locked as before.
 - **For the backend:** the call is the **first statement** of its transaction (no lock on the user's row before it, else it can never settle: 10.2 section 13); `NOT_SETTLED` = roll back and begin again, up to 3 seconds, then `TRY_AGAIN`. Preview: `acc_month_figures(branch, month, now())`.
-- **Every stock place counted (PKQ-261).** A place is counted when **every item in stock there at the end of the last day** has a line in a posted count (4.7) for that day, whatever its scope; so the daily list is enough when nothing else lies there. Not counted, or a count of the month still open or waiting: `MONTH_COUNT_MISSING` with place, number of items, open counts. **Only the Owner** may lock then, sending exactly the places he was shown (`accept_uncounted`); one more place refuses again. The software's figure stands for them, the narration says "ginti poori nahi", and the month keeps the mark from its last lock.
+- **Every stock place counted (PKQ-261).** A place is counted when **every item in stock there at the end of the last day** (as `V` has it: also goods of that day written after midnight) has a line in a posted count (4.7) for that day, whatever its scope; so the daily list is enough when nothing else lies there. Not counted, or a count of the month still open or waiting: `MONTH_COUNT_MISSING` with place, number of items, open counts. **Only the Owner** may lock then, sending exactly the places he was shown (`accept_uncounted`); one more place refuses again. The software's figure stands for them, the narration says "ginti poori nahi", and the month keeps the mark from its last lock.
 - **Stock without a rate or below zero** at the end is listed and stored with the close; it does not stop the lock. DEFAULT.
 - Months are locked in order (`EARLIER_MONTH_OPEN`), else the food of two months falls into one. DEFAULT. A month after the start day that was locked before the books began is reopened and locked again.
 - **Reopened and locked again:** only what changed since is posted, as `COUNT_2` …; without a difference no entry, but a new close row. Until the lock the month shows "Khane ki lagat abhi nahi": purchases stand in stock.
@@ -113,7 +119,7 @@ Food cost of the month = food used + wastage.
 |---|---|---|
 | S-6 | `SUPPLIERS` per supplier, end of each day from the start day on, plus lines whose `event_date` ≤ the day < `entry_date` ("late", named, not red) | `inventory_accounts_supplier_days_read(branch, from, to, cut-off)`: the supplier list day by day |
 | S-9a | `STOCK` by `event_date`: P1 debit, P3 credit, P10 credit | `inventory_accounts_stock_days_read(branch, from, to)`: bills without tax, returns at cost, wastage |
-| S-9b | `STOCK` at the end of a locked month | `closing_stock` of its last close. Beside it for information: the Stock value report (6.1) of that day; it differs by what was written after midnight for it |
+| S-9b | `STOCK` at the end of a locked month | `closing_stock` of its last close. Beside it for information: the Stock value report (6.1) of that day; it differs by the late papers (`L`) and by what was written after midnight for that day |
 
 The two functions read the lists' own view and tables, never the event functions of section 3. S-8 counts pending events too. After the first pending event a balance is not compared (10.3 section 14).
 
@@ -163,6 +169,7 @@ The two functions read the lists' own view and tables, never the event functions
 **Legitimately changed by 10.4b** (105 integration files run on 89b3c7d0 with 0830 and that commit's application: 1,462 passed, 13 failed):
 - `mahir-10.2-opening-balances` (1), `mahir-10.3-counter-entries` (5, four of them only follow the first): they lock a month of the books the old way. With that one requirement taken out all of 10.1 to 10.3 pass.
 - `mahir-10.1-migration` (1): the exact grants. `mahir-10.4a-db` (1): a payment of NaN is now refused by `supplier_payment_no_nan` before its part. Lists of migrations: `item-postgres`, `uom-brand-pack`, `pos5-migration`, `pos6-db`.
+- `inventory-settings` (1, "Down refuses while a setting row exists"): it compared `item_master` before and after stepping all later migrations down; `item_master_no_nan` goes on that way. The shape is now taken after the later ones are stepped back, as the same file does in its first test.
 - `mahir-7.4-identity-lock-order` failed once ("nobody won in 200 rounds", no deadlock) and passed three times after, with and without 0830: timing.
 - Expected, not run: chart and system key lists, unit and frontend tests, `docs/reference/*`.
 

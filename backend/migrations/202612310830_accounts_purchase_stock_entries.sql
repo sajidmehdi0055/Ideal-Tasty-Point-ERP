@@ -156,6 +156,7 @@ END $$;
 
 -- What a month-end needs besides the value of the stock, for p_from .. p_to (p_to = its last day), written up to p_known:
 --   PLACE: a stock place where an item in stock at the end of p_to has no posted count for that day (items), or a count of the month is still open (open_counts).
+--     "In stock" as the stock figure itself has it: also goods of that day that were written after midnight.
 --   ADJUSTMENT: stock adjustments posted in the month (slice 4.6), COUNT: differences of its posted counts (4.7); amount > 0: goods are gone. Without a rate: not in it.
 CREATE FUNCTION inventory_accounts_month_read(p_branch_id text, p_from date, p_to date, p_known timestamptz)
 RETURNS TABLE (part text, location_id uuid, location_name text, items integer, open_counts integer, amount numeric) LANGUAGE sql STABLE AS $$
@@ -164,8 +165,7 @@ RETURNS TABLE (part text, location_id uuid, location_name text, items integer, o
     SELECT c.id, c.location_id, c.status, COALESCE(c.business_date, (c.created_at AT TIME ZONE 'Asia/Karachi')::date) AS day
     FROM stock_count c JOIN stock_location l ON l.id = c.location_id WHERE l.branch_id = p_branch_id
   ), held AS (
-    SELECT m.location_id, m.item_id FROM t JOIN stock_movement m ON m.created_at < t.until JOIN stock_location l ON l.id = m.location_id AND l.branch_id = p_branch_id
-    GROUP BY m.location_id, m.item_id HAVING sum(m.quantity_delta) <> 0
+    SELECT s.location_id, s.item_id FROM inventory_accounts_stock_read(p_branch_id, p_to + 1, p_known) s WHERE s.location_id IS NOT NULL -- NULL: on the way between two places
   ), counted AS (
     SELECT DISTINCT c.location_id, cl.item_id FROM counts c JOIN stock_count_line cl ON cl.stock_count_id = c.id JOIN stock_count_result r ON r.stock_count_line_id = cl.id
     WHERE c.status = 'FINALISED' AND c.day = p_to AND r.created_at <= p_known
@@ -289,10 +289,13 @@ CREATE FUNCTION acc_event_day(p_branch_id text, p_event date, p_start date) RETU
 $$;
 
 -- Events that have neither entry nor skip, computed live. entry_date: the day the entry would get now. reason: NO_YEAR (the Owner makes the next year), else WAITING.
+-- counts_from: the day from which it is in a figure of a month: a paper of goods is in the stock from its own day on, also when its entry will be late. A month p_from .. p_to waits
+-- for every event with entry_date >= p_from and counts_from <= p_to.
 CREATE FUNCTION acc_pending_events(p_branch_id text)
-RETURNS TABLE (kind text, source_id uuid, step text, number text, event_date date, entry_date date, written_at timestamptz, reason text) LANGUAGE sql STABLE AS $$
+RETURNS TABLE (kind text, source_id uuid, step text, number text, event_date date, entry_date date, written_at timestamptz, reason text, counts_from date) LANGUAGE sql STABLE AS $$
   SELECT v.kind, v.source_id, v.step, v.number, v.event_date, d.day, v.written_at,
-         CASE WHEN EXISTS (SELECT 1 FROM acc_month m WHERE m.branch_id = p_branch_id AND d.day BETWEEN m.start_date AND m.end_date) THEN 'WAITING' ELSE 'NO_YEAR' END
+         CASE WHEN EXISTS (SELECT 1 FROM acc_month m WHERE m.branch_id = p_branch_id AND d.day BETWEEN m.start_date AND m.end_date) THEN 'WAITING' ELSE 'NO_YEAR' END,
+         CASE WHEN v.kind IN ('PURCHASE_BILL', 'PURCHASE_RETURN', 'WASTAGE') THEN least(greatest(v.event_date, b.start_date), d.day) ELSE d.day END
   FROM acc_books_start(p_branch_id) b CROSS JOIN LATERAL inventory_accounts_events_read(p_branch_id, b.start_date, b.cut_off_at) v
   CROSS JOIN LATERAL (SELECT acc_event_day(p_branch_id, v.event_date, b.start_date) AS day) d
   WHERE NOT EXISTS (SELECT 1 FROM acc_entry e WHERE e.branch_id = p_branch_id AND e.source_kind = v.kind AND e.source_id = v.source_id AND e.source_step = v.step)
@@ -417,6 +420,8 @@ RETURNS TABLE (cash_line_id uuid, supplier_line_id uuid, amount numeric, days_ap
 $$;
 
 -- 7. The month. Its figures: book = what the ledger holds as stock on the last day, closing = what is really there (contract 4). used = book - closing is what is left to post.
+--    Both hold the same papers: the stock has a late paper (event_date in or before the month, entry after it) already, the ledger of the month never will. So the amount its entry has on
+--    STOCK is taken out of the closing: a late bill off, a late return or wastage back on. It moves the stock in the month of its entry, where the ledger and the stock have it both.
 CREATE FUNCTION acc_month_figures(p_branch_id text, p_month_id uuid, p_known timestamptz)
 RETURNS TABLE (opening_stock numeric, purchases numeric, returned numeric, returned_lost numeric, wasted numeric, posted_before numeric, adjusted numeric, count_difference numeric, closing_stock numeric,
   used numeric, uncounted jsonb, unvalued jsonb) LANGUAGE sql STABLE AS $$
@@ -437,12 +442,16 @@ RETURNS TABLE (opening_stock numeric, purchases numeric, returned numeric, retur
            COALESCE(jsonb_agg(jsonb_build_object('item_id', s.item_id, 'item_name', s.item_name, 'location_id', s.location_id, 'location_name', s.location_name, 'quantity', s.quantity::text,
              'reason', CASE WHEN s.quantity < 0 THEN 'MINUS' ELSE 'NO_RATE' END) ORDER BY s.item_name, s.location_name) FILTER (WHERE s.value IS NULL), '[]') AS unvalued
     FROM m CROSS JOIN LATERAL inventory_accounts_stock_read(p_branch_id, m.end_date + 1, p_known) s
+  ), late AS (
+    SELECT COALESCE(sum(l.debit - l.credit), 0) AS value FROM m JOIN acc_account a ON a.branch_id = p_branch_id AND a.system_key = 'STOCK'
+    JOIN acc_ledger_line l ON l.branch_id = p_branch_id AND l.account_id = a.id AND l.kind = 'AUTO' AND l.event_date <= m.end_date AND l.entry_date > m.end_date
   ), month AS (
     SELECT COALESCE(sum(r.amount) FILTER (WHERE r.part = 'ADJUSTMENT'), 0) AS adjusted, COALESCE(sum(r.amount) FILTER (WHERE r.part = 'COUNT'), 0) AS counted,
            COALESCE(jsonb_agg(jsonb_build_object('location_id', r.location_id, 'name', r.location_name, 'items', r.items, 'open_counts', r.open_counts) ORDER BY r.location_name) FILTER (WHERE r.part = 'PLACE'), '[]') AS places
     FROM m CROSS JOIN LATERAL inventory_accounts_month_read(p_branch_id, m.start_date, m.end_date, p_known) r
   )
-  SELECT b.opening, b.bought, b.returned, b.lost, b.wasted, b.posted, x.adjusted, x.counted, s.value, b.balance - s.value, x.places, s.unvalued FROM book b CROSS JOIN stock s CROSS JOIN month x
+  SELECT b.opening, b.bought, b.returned, b.lost, b.wasted, b.posted, x.adjusted, x.counted, s.value - y.value, b.balance - (s.value - y.value), x.places, s.unvalued
+  FROM book b CROSS JOIN stock s CROSS JOIN late y CROSS JOIN month x
 $$;
 
 -- What a month must have before it is locked; asked by the lock below and again by the guard of the month row.
@@ -456,8 +465,8 @@ BEGIN
     RAISE EXCEPTION 'MONTH_HAS_WAITING: an entry of this month still waits for the Owner';
   END IF;
   IF EXISTS (SELECT 1 FROM acc_pending_days(p_branch_id) p WHERE p.business_date BETWEEN p_from AND p_to)
-     OR EXISTS (SELECT 1 FROM acc_pending_events(p_branch_id) p WHERE p.entry_date BETWEEN p_from AND p_to) THEN
-    RAISE EXCEPTION 'MONTH_HAS_UNPOSTED: a business day, bill, payment or wastage of this month has no entry yet';
+     OR EXISTS (SELECT 1 FROM acc_pending_events(p_branch_id) p WHERE p.entry_date >= p_from AND p.counts_from <= p_to) THEN
+    RAISE EXCEPTION 'MONTH_HAS_UNPOSTED: a business day, bill, payment or wastage of this month, or a late one whose goods it holds, has no entry yet';
   END IF;
   -- In order: the food of two months would fall into one. A month locked before the books began running has no figures: reopen and lock it.
   IF EXISTS (SELECT 1 FROM acc_books_start(p_branch_id) b JOIN acc_month m ON m.branch_id = p_branch_id AND m.start_date >= b.start_date AND m.start_date < p_from

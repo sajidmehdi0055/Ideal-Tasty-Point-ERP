@@ -74,10 +74,17 @@ it('the cashier wrote the Cash out: proposed, never by itself; the Manager sees 
 }, 120_000);
 
 it('two that fit, another amount, or too many days between: nothing proposed; without a Cash out the line stays; a payment and its reversal: proposed', async () => {
-  await day([['500', 'Aaa'], ['500', 'Bbb'], ['300', 'Ccc'], ['700', 'Ddd']], s.today);
+  await day([['500', 'Aaa'], ['500', 'Bbb'], ['300', 'Ccc'], ['700', 'Ddd'], ['800', 'Eee']], s.today);
   await pay('500');
   await pay('299');
+  // One Cash out and two payments of its amount.
+  await pay('800');
+  await pay('800');
   await events();
+  // Two Cash outs of 500 for one payment, 300 against 299, and the 800: on the same day, still nobody is asked "yes, the same?".
+  expect((await rows(`SELECT left_amount::int AS a, (debit > 0) AS out, count(*)::int AS n FROM acc_to_sort_line WHERE left_amount IN (500, 800) GROUP BY 1, 2 ORDER BY 1, 2`)))
+    .toEqual([{ a: 500, out: false, n: 1 }, { a: 500, out: true, n: 2 }, { a: 800, out: false, n: 2 }, { a: 800, out: true, n: 1 }]);
+  expect(await pairs()).toEqual([]);
   await a.asOwner(q => q(`UPDATE acc_entry SET entry_date = entry_date - 3, event_date = event_date - 3 WHERE source_kind = 'POS_DAY' AND source_id = $1`, [days.at(-1)]));
   await pay('700');
   await events();

@@ -19,6 +19,9 @@ import type { Checks, Compared, LateEntry, PartyCheck, PendingDay, NamedPendingE
 const LATE_TEXT = 'Ab tak likh jana chahiye tha';
 const num = 'text-right tabular-nums';
 const NOT_COMPARED = 'Abhi nahi';
+const COUNTER_COLUMNS = CHECK_COLUMNS.length - 2;
+/** Why a row has no counter figures, on screen and on paper; null: it has them. */
+const noCounter = ({ day }: CheckRow) => (!day ? 'Koi business day nahi' : day.sales === null ? 'Abhi likha nahi gaya' : null);
 
 /**
  * Checks `/accounts/checks` (Mahir 10.3 contract 7, 9; picture Checks): the ledger against the counter's own report, one
@@ -158,7 +161,6 @@ function ChecksView() {
 function DaysTable({ rows, checks, running, open, onOpen }: { rows: readonly CheckRow[]; checks: Checks; running: Running; open: Place | null; onOpen: (place: Place) => void }) {
   const seesReport = useCan()('pos.report.view');
   const partly = rows.some(row => (row.day !== null && row.day.sales !== null && row.day.counter_cash === null) || row.suppliers === null || row.stock?.purchases == null);
-  const counterColumns = CHECK_COLUMNS.length - 2;
   return (
     <Block heading="Din ke hisab se" id="checks-days">
       {rows.length === 0 ? (
@@ -196,14 +198,14 @@ function DaysTable({ rows, checks, running, open, onOpen }: { rows: readonly Che
                       )}
                       {day?.entry ? <span className="block text-xs font-medium text-ink-muted">{day.entry.number}</span> : null}
                     </th>
-                    {!day || day.sales === null ? (
-                      <TableCell colSpan={counterColumns} className="py-2.5! text-ink-secondary">
-                        {day ? 'Abhi likha nahi gaya' : 'Koi business day nahi'}
+                    {noCounter(row) ? (
+                      <TableCell colSpan={COUNTER_COLUMNS} className="py-2.5! text-ink-secondary">
+                        {noCounter(row)}
                       </TableCell>
                     ) : (
-                      cells(CHECK_COLUMNS.slice(0, counterColumns))
+                      cells(CHECK_COLUMNS.slice(0, COUNTER_COLUMNS))
                     )}
-                    {cells(CHECK_COLUMNS.slice(counterColumns))}
+                    {cells(CHECK_COLUMNS.slice(COUNTER_COLUMNS))}
                   </TableRow>
                 );
               })}
@@ -612,7 +614,9 @@ function printOf(checks: Checks, rows: readonly CheckRow[], running: Running, to
         rows: rows.map(row => [
           rowName(row, checks),
           row.day?.entry?.number ?? '',
-          ...CHECK_COLUMNS.map(column => {
+          ...CHECK_COLUMNS.map((column, index) => {
+            const missing = index < COUNTER_COLUMNS && noCounter(row);
+            if (missing) return missing;
             const cell = cellView(row, column.id, running);
             const late = lateIn(row, column.id);
             return `${cell ? [cell.text, cell.note].filter(Boolean).join('; ') : NOT_COMPARED}${late > 0 ? ` (${late} der se)` : ''}`;

@@ -219,6 +219,18 @@ describe('Checks, suppliers and stock', () => {
     expect(screen.getByRole('table', { name: 'January 2027 ke aakhir ka stock' })).toHaveTextContent('560,000Mahina band karte waqt stock560,000Farq0Stock value report (sirf maloomat)558,000');
   });
 
+  it('print has the same words as the screen for a date without a business day', async () => {
+    open('/accounts/checks', 'ACCOUNTANT');
+    await screen.findByRole('table', { name: 'Din ke hisab se' });
+    let printed: string[] = [];
+    vi.spyOn(window, 'print').mockImplementation(() => {
+      const row = [...document.querySelectorAll('tr')].filter(entry => entry.textContent?.startsWith('07 Jan 2027')).at(-1)!;
+      printed = [...row.children].map(cell => cell.textContent ?? '');
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'Print / PDF' }));
+    await waitFor(() => expect(printed).toEqual(['07 Jan 2027', '', ...Array<string>(5).fill('Koi business day nahi'), 'Abhi nahi', 'Abhi nahi']));
+  });
+
   type Party = [id: string, difference: string];
   const owed = (date: string, ...parties: Party[]) => ({
     date,
@@ -279,6 +291,12 @@ describe('Checks, suppliers and stock', () => {
     const fresh = open('/accounts/checks', 'OWNER');
     expect(await screen.findByText('1 farq mila: 1 February se, suppliers')).toBeInTheDocument();
     fresh.unmount();
+    // The same amount under another name is another difference.
+    answer(owing('2027-01', '2027-01-01', owed('2027-01-31', ['B', '10.00'])));
+    const other = open('/accounts/checks', 'OWNER');
+    expect(await screen.findByText('1 farq mila: 1 February se, suppliers')).toBeInTheDocument();
+    expect(supplierCells()).toEqual(['Wahi farq, 01 Feb 2027 se', 'Farq 10']);
+    other.unmount();
     answer(null);
     open('/accounts/checks', 'OWNER');
     expect(await screen.findByText('1 farq mila: mahine ke shuru se, suppliers')).toBeInTheDocument();
@@ -372,6 +390,23 @@ describe('Years & months, closing a month', () => {
     expect(await screen.findByText('February 2027 band ho gaya')).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(vi.mocked(api.lockMonth).mock.calls.at(-1)).toEqual(['m-2', ['loc-2', 'loc-k'], key]);
+  });
+
+  it('a tick given while the places are read again holds only for the places it was given for', async () => {
+    let arrive: (preview: typeof UNCOUNTED_PREVIEW) => void = () => undefined;
+    vi.mocked(api.getClosePreview).mockResolvedValueOnce({ ...UNCOUNTED_PREVIEW, uncounted: [STORE_2] }).mockImplementation(() => new Promise(done => { arrive = done; }));
+    vi.mocked(api.lockMonth).mockRejectedValueOnce(refuse(409, 'MONTH_COUNT_MISSING', { places: [STORE_2, KITCHEN] }));
+    const dialog = await openClose('OWNER');
+    const tick = () => within(dialog).findByRole('checkbox', { name: /Mujhe pata hai/ });
+    await userEvent.click(await tick());
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Mahina band karein' }));
+    await waitFor(() => expect(api.getClosePreview).toHaveBeenCalledTimes(2));
+    await userEvent.click(await tick());
+    expect(await tick()).toBeChecked();
+    arrive(UNCOUNTED_PREVIEW);
+    expect(await within(dialog).findByRole('checkbox', { name: /Store 2 aur Kitchen/ })).not.toBeChecked();
+    expect(within(dialog).getByRole('button', { name: 'Mahina band karein' })).toBeDisabled();
+    expect(api.lockMonth).toHaveBeenCalledTimes(1);
   });
 
   it('who is not the Owner has no tick and no button while a place is missing; with every place counted he locks', async () => {
