@@ -322,6 +322,10 @@ export function RiderAreaDialog({
           orderId={correcting.id}
           areas={areas}
           onSaved={result => {
+            // The order's next live row drops the patch below: the kitchen list must hold the new area by then.
+            setKitchenAreas(current =>
+              new Map(current).set(correcting.id, { delivery_area_name: result.correction.new_area_name, delivery_charge: result.delivery_charge }),
+            );
             patchRow(correcting, {
               ...result.order,
               delivery_area_id: result.correction.new_area_id,

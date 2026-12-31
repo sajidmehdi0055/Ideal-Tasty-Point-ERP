@@ -458,6 +458,7 @@ export function CustomerSearch({
           ref={input}
           value={picked ? picked.phone : text}
           title={pickedText ?? undefined}
+          aria-description={picked?.name}
           readOnly={picked !== null}
           onChange={event => {
             onType(event.target.value);
@@ -473,7 +474,7 @@ export function CustomerSearch({
           }}
           autoComplete="off"
           aria-invalid={error ? true : undefined}
-          className={`min-w-0 flex-1 truncate border-0 bg-transparent ${picked ? 'text-[13px] tabular-nums' : 'text-[15px]'} text-ink outline-none`}
+          className={`min-w-0 flex-1 truncate border-0 bg-transparent ${picked ? 'text-[12px] tabular-nums' : 'text-[15px]'} text-ink outline-none`}
         />
         {picked ? (
           <button type="button" onClick={onClear} aria-label="Customer hatayen" className="flex h-8 w-8 items-center justify-center rounded-control text-ink-secondary hover:bg-canvas-hover">

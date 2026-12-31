@@ -9,14 +9,16 @@ Module: POS, plus the shared header and toast. No migration, route, permission o
 | 13 | Rider aur area: the area and charge of orders still in the kitchen come from the order list (`state=IN_KITCHEN`); the window is wide, its button one line |
 | 15 | "Manager approval needed" stands under the discount; SUB TOTAL stays on one line in its box |
 | 16 | The picked customer's whole name above the field, his phone in it; "Token / Car no." fits; the rider's name and "Choose area" fit |
-| 17 | Header: the page path is clipped, never behind the tabs; below 1440 px the tabs are smaller, all in view at 1366 px |
+| 17 | Header: the page path is clipped, never behind the tabs; below 1536 px the tabs are smaller, all in view at 1366 px |
 | 18 | Dispatcher card: the six times in two rows of three |
 | 19 | Expense List: medium window, "Ghalat hai — wapas karein" on one line in its button |
 | 20 | Riders: names tabs that exist |
 | 27 | Register Detail: medium window, amounts of 100,000 and more fit |
 | 30 | Cart line of a deal or an item with add-ons: the whole name, the choices under it. A plain item stays one row (UI Counter 1) |
-| 31 | Counter messages at the bottom left, over the day text; a success message lets clicks through (its close button does not), errors stay clickable. On a phone at the top, as before |
+| 31 | Counter messages at the bottom left, over the day text (bottom right while no day is open, because "Start day" is there); a success message lets clicks through (its close button does not), errors stay clickable. On a phone at the top, as before |
 | 32 | "Marzi se, jitne chahein" for add-ons without limits; "Kam se kam 2" with only a minimum |
 
-Not changed: any price, total, payment or permission. Known and left (slice 12 of `POS-ORDER-LISTS-PLAN`): below 1366 px the last tab needs a scroll. Until `fix/counter-bugs-1` is merged too, an order cancelled whole still shows its delivery charge in History (with its "Cancelled" mark).
+Not changed: any price, total, payment or permission. Known and left (slice 12 of `POS-ORDER-LISTS-PLAN`): below 1366 px the last tab needs a scroll; amounts of a million and more in Register Detail and very long names (over about 27 letters) are still cut. Until `fix/counter-bugs-1` is merged too, an order cancelled whole still shows its delivery charge in History (with its "Cancelled" mark).
 Done when: typecheck, lint, builds; `mahir-1.2` integration; the frontend suite; screenshots at 1366 and 1280 px, light and dark; combined review PASS on the exact commit.
+
+Review record: round 1 on 253e8c18 PASS WITH NOTES (no BLOCKER, no MAJOR). Fixed after it: the last digits of a phone cut in its field, the last tab cut at 1440 px, an old area shown again after a correction in the kitchen, an error message over "Start day".
