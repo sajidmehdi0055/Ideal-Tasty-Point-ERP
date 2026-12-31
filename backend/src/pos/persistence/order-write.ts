@@ -9,7 +9,7 @@ import type { AddLinesInput, CreateOrderInput } from '../domain/order-schemas.js
 import { isDeliveryLike, type KdsTicket, type OrderLine, type OrderTicket, type OrderType, type PosOrder, type PosOrderRow } from '../domain/order-types.js';
 import { paisa } from '../domain/schemas.js';
 import { readCartMenu } from './order-menu-read.js';
-import { orderIsDue } from './pos5-common.js';
+import { assertNotDue } from './pos5-common.js';
 import { readCreditRequest } from './credit-request-sql.js';
 import { assertCustomerMayTakeCredit, customerBlacklisted } from './customer-store.js';
 import { insertRiderPlan } from './rider-store.js';
@@ -344,10 +344,9 @@ export async function addLinesInTransaction(
     cartAccess(auth));
   const locked = (await client.query<{
     kitchen_status: string; last_batch_no: number; items_total: string; paid: boolean; order_type: OrderType; waiter_id: string | null; covers: number | null;
-    is_due: boolean;
   }>({
     name: 'mahir14-lock-order', text: `SELECT kitchen_status, last_batch_no, items_total::text AS items_total, paid_at IS NOT NULL AS paid,
-                                         order_type, waiter_id, covers::int AS covers, pos_order_is_due(id) AS is_due
+                                         order_type, waiter_id, covers::int AS covers
                                        FROM pos_order WHERE id = $1 FOR UPDATE`,
     values: [input.orderId],
   })).rows[0]!;
@@ -362,7 +361,7 @@ export async function addLinesInTransaction(
       credit_request: await readCreditRequest(client, branch, pending.id),
     });
   }
-  if (locked.is_due) throw orderIsDue();
+  await assertNotDue(client, [input.orderId]);
   if (locked.kitchen_status === 'DONE') throw new AppError(409, 'ORDER_DONE', 'This order is Done; take a new order instead');
   if (locked.last_batch_no >= 99) throw new AppError(409, 'BATCH_LIMIT', 'An order can have at most 99 batches of added items');
   // Mahir 1.4 (5.3, D-6): the waiter and covers of a dine-in order, changed only with "Add items" (absent = unchanged, null = cleared).

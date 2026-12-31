@@ -21,7 +21,7 @@ import { appendMoneyAudit, userName } from './money-audit.js';
 import { readCards, readOrder, readOrderRow } from './order-sql.js';
 import { lockOrderTickets, markDoneInTransaction } from './order-write.js';
 import {
-  approvalPending, claimActionRetry, creditApprovalPending, insertActionRetry, lockOrder, lockRiderOfOutOrder, mapPos5Race, orderAlreadyPaid,
+  approvalPending, claimActionRetry, creditApprovalPending, insertActionRetry, lockRiderAndOrder, mapPos5Race, orderAlreadyPaid,
   orderCancelled, orderIsDue, orderOfBranch, orderWrittenOff, shareOpenDay, shareOpenDayIfAny, type LockedOrder, type RetryKey,
 } from './pos5-common.js';
 import { billTotalOf, cancelLineValue, newestUnpaidPrint, readBillState, readCancellationsById, readDiscounts, readOrderFigures, readSpares, type BillState } from './pos5-sql.js';
@@ -333,8 +333,7 @@ export async function cancelOrder(pool: Pool, auth: AuthContext, orderId: string
     const spec: CancelSpec = { scope: body.scope, lines: body.lines, food_came_back: body.food_came_back };
     await checkLinesExist(client, orderId, spec);
     const day = await (mode === 'REQUEST' ? shareOpenDay : shareOpenDayIfAny)(client, auth.branchId);
-    await lockRiderOfOutOrder(client, orderId);
-    const order = await lockOrder(client, auth.branchId, orderId);
+    const order = await lockRiderAndOrder(client, auth.branchId, orderId);
     await lockCancelTargets(client, order);
     const dayId = day?.id ?? null;
     const plan = await planCancellation(client, auth, order, spec, { refund: false, deciding: false, hasOpenDay: dayId !== null });

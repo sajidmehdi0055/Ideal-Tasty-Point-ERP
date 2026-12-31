@@ -18,7 +18,7 @@ import type { RiderRow, RiderSlip } from '../domain/rider-types.js';
 import { paisa } from '../domain/schemas.js';
 import { lockOwnOpenShift, type ShiftRow } from './bill-write.js';
 import { readOrderMoney } from './pos5-sql.js';
-import { approvalPending, orderIsDue } from './pos5-common.js';
+import { approvalPending, assertNotDue } from './pos5-common.js';
 import { appendMoneyAudit, drawDocNumber } from './money-audit.js';
 import { readOrderCards, readOrderRow } from './order-sql.js';
 import { consumeReadyLines, lockOrderTickets, markDoneInTransaction, openTicketsOf } from './order-write.js';
@@ -43,7 +43,7 @@ export interface HandoverAnswer { slip: RiderSlip; rider: RiderRow; orders: PosO
 
 interface LockedOrder {
   id: string; order_number: string; token_no: number | null; order_type: OrderType; business_day_id: string; kitchen_status: string;
-  delivery_area_id: string | null; items_total: string; paid: boolean; is_due: boolean;
+  delivery_area_id: string | null; items_total: string; paid: boolean;
 }
 
 /** The answer read now (7.3 replay; also the answer of a fresh hand-over, read in its transaction). */
@@ -117,7 +117,7 @@ export async function handOver(pool: Pool, auth: AuthContext, riderId: string, i
     const orders = (await client.query<LockedOrder>({
       name: 'pos4-lock-handover-orders',
       text: `SELECT id, order_number::text AS order_number, token_no, order_type, business_day_id, kitchen_status, delivery_area_id,
-                    items_total::text AS items_total, paid_at IS NOT NULL AS paid, pos_order_is_due(id) AS is_due
+                    items_total::text AS items_total, paid_at IS NOT NULL AS paid
              FROM pos_order WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE`,
       values: [ids],
     })).rows;
@@ -133,7 +133,7 @@ export async function handOver(pool: Pool, auth: AuthContext, riderId: string, i
       throw new AppError(409, 'ORDER_HAS_NO_DELIVERY_AREA', 'This delivery order was taken before delivery areas; it cannot be handed to a rider',
         { order_ids: noArea });
     }
-    if (orders.some(o => o.is_due)) throw orderIsDue();
+    await assertNotDue(client, ids);
     const already = await readHandoversOfOrders(client, ids);
     if (already.length > 0) {
       throw new AppError(409, 'ALREADY_HANDED_OVER', 'An order is already handed to a rider', { handovers: already.map(brief) });

@@ -185,7 +185,7 @@ FROM pg_proc p WHERE p.pronamespace = current_schema()::regnamespace AND p.prona
 
 -- 5. What an order owes by a paper with a fixed amount, one row per order at most: the rider's slip, or its place in Due.
 --    A Due order that was out with a rider first keeps the rider and the time he took it (due_at - return_minutes);
---    closed_at is when it went into Due. The reports and the accounts read hand-overs through this view, so the sale of a Due
+--    closed_at is when it went into Due. An order paid out of Due and then handed to a rider is on the rider's slip alone. The reports and the accounts read hand-overs through this view, so the sale of a Due
 --    order counts in the order's own day and its money in the day it is paid, exactly as for a rider's order (PKQ-43).
 CREATE VIEW pos_order_slip AS
 SELECT h.id, h.branch_id, h.order_id, h.rider_id, h.due_at, h.return_minutes, h.paid_before, h.subtotal, h.cancelled_total, h.discount_total,
@@ -194,7 +194,8 @@ FROM pos_rider_handover h WHERE h.status <> 'DUE'
 UNION ALL
 SELECT d.id, d.branch_id, d.order_id, h.rider_id, COALESCE(h.due_at, d.marked_at), COALESCE(h.return_minutes, 0), false, d.subtotal, d.cancelled_total, d.discount_total,
        d.delivery_charge, d.tax_mode, d.tax_amount, d.amount_due, 'DUE', NULL, d.marked_at, NULL
-FROM pos_order_due d LEFT JOIN pos_rider_handover h ON h.order_id = d.order_id WHERE d.removed_at IS NULL;
+FROM pos_order_due d LEFT JOIN pos_rider_handover h ON h.order_id = d.order_id
+WHERE d.removed_at IS NULL AND (h.id IS NULL OR h.status = 'DUE');
 
 -- 6. Accounts (10.3): the customer owes a Due order, not the rider. A new system account DUE_ORDERS, without a name on its lines
 --    (a Due order may have a typed name only); a chart that exists gets it now, a new one from the chart seed.

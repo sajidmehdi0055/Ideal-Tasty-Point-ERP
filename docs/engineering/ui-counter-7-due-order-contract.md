@@ -22,7 +22,7 @@ Paths below without a folder are `backend/src/pos/persistence/`; migrations by t
 - `pos_order_due`: one row per press (who, when, name, phone, the bill of that moment) and its end (`removed_by`, `removed_at`); at most one open row per order. A table, not columns on `pos_order`: a Done order's row accepts nothing but its payment (0340:357), and columns would lose the history. The runtime role writes only name, phone and who; amounts and times are the guard's. Never deleted.
 - `pos_order_is_due(order)` is the one test: open row, unpaid, not cancelled whole. Payment and cancellation end Due by themselves; nothing is updated then.
 - Hand-over end state `DUE` (`closed_at` set), written by the insert into `pos_order_due`. Rejected: CANCELLED needs a cancellation, WRITTEN_OFF makes it the rider's debt (`pos_rider_debt`, 202612200010:481), SETTLED needs a bill, and staying OUT keeps him owing.
-- `pos_order_slip` (view): what an order owes on a fixed paper, hand-over or Due, at most one row per order. Reports and Accounts read it where they read `pos_rider_handover` for money.
+- `pos_order_slip` (view): what an order owes on a fixed paper, hand-over or Due, at most one row per order (paid out of Due and then out with a rider: the hand-over alone, else the sale would count twice). Reports and Accounts read it where they read `pos_rider_handover` for money.
 - Money audit: `DUE_ORDER` / `CREATE` and `UPDATE` (entity id = the Due row; after: order id, number, name, amount).
 - System account `DUE_ORDERS`. CUSTOMERS cannot serve: its lines must name a customer (0500:504), and it is compared with the customer ledger every day (`accounts/domain/counter.ts` customers check).
 
@@ -79,6 +79,7 @@ Lock order as pos-5 2.4: open day FOR SHARE (`shareOpenDayIfAny`), rider (`lockR
 - Due / rider receipt: rider then order on both sides. The receipt gets 409 HANDOVER_NOT_OUT and nothing of it is saved; the screen reads the rider again. Its text says "already received": say "received or put in Due".
 - Take out / day close: the day lock; never an unpaid order that is not Due in a closed day.
 - No Idempotency-Key: the state answers a repeat. Pressed again on a Due order, or taken out again: 200, nothing written.
+- A write that locks its orders itself asks `assertNotDue` after the lock, in its own statement (an order put in Due while it waited: 409, not 500). An order that went with a rider between the two locks of Due or of a cancellation starts again (`lockRiderAndOrder`).
 
 ## 7. API
 `POST /api/pos/orders/:id/due`, body `{ customer_name?: customerNameField, customer_phone?: phoneText }` strict. 200 `{ order: PosOrderRow }`.
@@ -95,3 +96,8 @@ Mutations that must fail a test: `NOT pos_order_is_due` out of the day guard or 
 ## 9. Screens
 `lists/DueDialog.tsx` (the window: amount, the order's own name or a typed one, phone, the rider's note), opened by the lock button of a Delivery row (the last one) and by "Due" in the order's payment block (every other type). `lists/DueOrders.tsx` opens on the new tab "Orders" (rows with `in_due_since`, newest first, from the customer rows it already reads; no new read). "Paisay lo" = the window each due already had. "Due se nikalein" only for an order of the open day. Everywhere else: badge "Due", no Edit / Add items / part cancel / discount / charge / hand-over button; the server refuses them anyway. The day-close window names the Due orders that stay; reports and the dashboard have a "Due orders" line.
 Deploy: API, migration 0850 and screens together, then `runtime-grants.sql`; the live copy (Sync) needs a fresh full copy.
+
+## 10. Left open
+- Inherent to the owner's rule, told to him: a cashier who took cash can press Due (trace: audit, history, "Due kis ne kiya", the reports' Due line); Due has no credit limit; a rider's bill leaves him without a Manager.
+- A name typed in the Due window is not found by the order search (it is in Due orders).
+- No daily accounts check compares account 1240 with the Due list; the tests do.

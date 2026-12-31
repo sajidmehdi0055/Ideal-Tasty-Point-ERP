@@ -11,7 +11,7 @@ import { appendMoneyAudit } from './money-audit.js';
 import { publishOrderRow } from './order-publish.js';
 import { readOrderRow } from './order-sql.js';
 import {
-  approvalPending, creditApprovalPending, lockOrder, lockRiderOfOutOrder, mapPos5Race, orderAlreadyPaid, orderCancelled, orderOfBranch, orderWrittenOff,
+  approvalPending, creditApprovalPending, lockOrder, lockRiderAndOrder, mapPos5Race, orderAlreadyPaid, orderCancelled, orderOfBranch, orderWrittenOff,
   shareOpenDayIfAny, type LockedOrder,
 } from './pos5-common.js';
 import { readOrderFigures } from './pos5-sql.js';
@@ -35,8 +35,7 @@ export async function putInDue(pool: Pool, auth: AuthContext, orderId: string, i
   return mapPos5Race(pool, () => withRetriedTransaction(pool, async client => {
     await orderOfBranch(client, auth.branchId, orderId);
     await shareOpenDayIfAny(client, auth.branchId);
-    await lockRiderOfOutOrder(client, orderId);
-    const order = await lockOrder(client, auth.branchId, orderId);
+    const order = await lockRiderAndOrder(client, auth.branchId, orderId);
     await assertUnpaid(client, order);
     const now = await readOrderRow(client, orderId);
     if (order.is_due) return now;

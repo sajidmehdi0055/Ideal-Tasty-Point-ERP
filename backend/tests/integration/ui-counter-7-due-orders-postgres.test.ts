@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { addDays } from '../../src/pos/domain/sales-report.js';
 import { accountsDays } from './helpers/accounts-days.js';
-import { uniq } from './helpers/pos2-harness.js';
+import { sleep, uniq } from './helpers/pos2-harness.js';
 import { ITEM, key, type Menu } from './helpers/pos3-fixtures.js';
 import { salesDays, type Json } from './helpers/sales-days.js';
 
@@ -171,6 +171,52 @@ describe('the button', () => {
     expect(await riderRow()).toMatchObject({ outstanding: '0.00' });
     const history = (await s.get(`/api/pos/orders/${x.id}/history`)).events.map((e: Json) => e.kind);
     expect(history).not.toContain('RIDER_HANDOVER_CANCELLED');
+  });
+
+  it('paid out of Due, then out with a rider: the sale is counted once', async () => {
+    const sale = async () => { const t = (await s.get(`/api/pos/reports/day?day_id=${days[0]}`)).sales.total; return [t.orders, t.sales_total, t.due_unpaid]; };
+    const [orders, total] = await sale();
+    const order = await delivery();
+    await putIn(order);
+    const once = [orders + 1, (Number(total) + 330).toFixed(2)];
+    expect(await sale()).toEqual([...once, '330.00']);
+    expect((await pay('Cashier', order)).statusCode).toBe(201);
+    expect(await sale()).toEqual([...once, '0.00']);
+    const slip = await handOver([order]);
+    expect(await sale()).toEqual([...once, '0.00']);
+    expect((await receipt('Cashier', [handoverOf(slip, order)], '0.00')).statusCode).toBe(201);
+    expect(await sale()).toEqual([...once, '0.00']);
+  });
+
+  it('an order that was just put in Due while another action waited for it: a clean 409; one that just went with a rider: Due still works', async () => {
+    const held = async (sql: string, params: unknown[], act: () => Promise<{ statusCode: number; json: () => Json }>) => {
+      const client = await h.admin.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query(sql, params);
+        const waiting = act();
+        await sleep(400);
+        await client.query('COMMIT');
+        return answer(await waiting);
+      } finally { client.release(); }
+    };
+    const mark = `WITH o AS (SELECT id FROM pos_order WHERE id = $1 FOR UPDATE)
+      INSERT INTO pos_order_due (id, branch_id, order_id, customer_name, marked_by) SELECT gen_random_uuid(), 'branch-main', o.id, 'X', $2 FROM o`;
+    const by = h.users.Cashier!.id;
+    const refused = { status: 409, error: 'ORDER_IS_DUE' };
+    const [x, y, z] = [await delivery(), await delivery(), await delivery()];
+    expect(await held(mark, [x.id, by], () => send('Cashier', `/api/pos/riders/${rider}/handovers`, { order_ids: [x.id], confirm_not_ready: true }))).toEqual(refused);
+    const version = await h.menuVersion();
+    expect(await held(mark, [y.id, by], () => send('Cashier', `/api/pos/orders/${y.id}/lines`, { menu_version: version, expected_batch_total: '300.00', lines: mango() }))).toEqual(refused);
+    expect(await held(mark, [z.id, by], () => h.call('Manager', 'PUT', `/api/pos/orders/${z.id}/delivery-charge`, { delivery_charge: '0', expected_delivery_charge: '0', reason: 'Regular customer' }))).toEqual(refused);
+    for (const order of [x, y, z]) expect((await pay('Cashier', order)).statusCode).toBe(201);
+    for (let i = 0; i < 6; i += 1) {
+      const order = await delivery();
+      const [out1, d] = await Promise.all([send('Cashier', `/api/pos/riders/${rider}/handovers`, { order_ids: [order.id], confirm_not_ready: true }), due('Cashier2', order)]);
+      expect([[201, 200], [409, 200]]).toContainEqual([out1.statusCode, d.statusCode]);
+      expect((await pay('Cashier', order)).statusCode).toBe(201);
+    }
+    expect(await riderRow()).toMatchObject({ outstanding: '0.00' });
   });
 
   it('races: Due against payment, against the rider\'s receipt and against a second press end in one clean state', async () => {
