@@ -438,7 +438,7 @@ describe('To sort', () => {
 describe('Checks', () => {
   it('names the one difference and opens it with both figures; the days without an entry say why', async () => {
     open('/accounts/checks', 'OWNER');
-    expect(await screen.findByText('1 farq mila: 6 January, counter cash')).toBeInTheDocument();
+    expect(await screen.findByText('1 farq mila: 6 January se, counter cash')).toBeInTheDocument();
     expect(api.getChecks).toHaveBeenCalledWith(karachiToday().slice(0, 7));
     const days = screen.getByRole('table', { name: 'Din ke hisab se' });
     const rows = within(days).getAllByRole('row').slice(1);

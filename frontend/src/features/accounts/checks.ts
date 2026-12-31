@@ -1,7 +1,7 @@
 import { paisaOf } from '../../lib/money';
 import { amountText, shortDay } from '../purchasing/supplier-ledger/messages';
 import { longDate } from './messages';
-import type { CheckedDay, CheckKind, Checks, Compared, LateEntry, PartyCheck, PendingDay, StockCheck } from './types';
+import type { CheckedDay, CheckKind, Checks, Compared, LateEntry, NamedDifference, PartyCheck, PendingDay, StockCheck } from './types';
 
 /* Mahir 10.3 Checks (contract 7, 9) with suppliers and stock (10.4b contract 5): what one day's comparison shows. Every figure is the server's. */
 
@@ -91,18 +91,23 @@ export function cellText(gaps: readonly string[]): string {
   return gaps[0] ? `Farq ${amountText(gaps[0])}` : 'Naam ka farq';
 }
 
-/* ---------- differences that go on (balances of riders, customers and suppliers) ---------- */
+/* ---------- differences that go on (balances of the counters, riders, customers and suppliers) ---------- */
 
 /**
  * These compare a balance at the end of a day, so one mistake shows again on every later day. One name with one unchanged
  * difference is one difference, from the day it began; another name or another amount is a new one.
+ * The counters' cash is one total.
  */
+type NamedGap = Pick<NamedDifference, 'id' | 'difference'>;
+const partiesOf = (part: PartyCheck | null | undefined): NamedGap[] | null => part?.differing ?? null;
+const totalOf = (value: Compared | null | undefined): NamedGap[] | null => (value ? (differs(value) ? [{ id: 'total', difference: value.difference }] : []) : null);
 const RUNNING = [
-  { id: 'rider_cash', column: 'riders', of: (row: CheckRow) => row.day?.rider_cash ?? null },
-  { id: 'rider_debt', column: 'riders', of: (row: CheckRow) => row.day?.rider_debt ?? null },
-  { id: 'customers', column: 'customers', of: (row: CheckRow) => row.day?.customers ?? null },
-  { id: 'suppliers', column: 'suppliers', of: (row: CheckRow) => row.suppliers },
-] as const satisfies readonly { id: string; column: CheckColumn; of: (row: CheckRow) => PartyCheck | null }[];
+  { column: 'counter_cash', of: (row: CheckRow) => totalOf(row.day?.counter_cash) },
+  { column: 'riders', of: (row: CheckRow) => partiesOf(row.day?.rider_cash) },
+  { column: 'riders', of: (row: CheckRow) => partiesOf(row.day?.rider_debt) },
+  { column: 'customers', of: (row: CheckRow) => partiesOf(row.day?.customers) },
+  { column: 'suppliers', of: (row: CheckRow) => partiesOf(row.suppliers) },
+] as const satisfies readonly { column: CheckColumn; of: (row: CheckRow) => NamedGap[] | null }[];
 
 export interface RunningDifference {
   column: CheckColumn;
@@ -122,10 +127,14 @@ export interface Running {
   at: (row: CheckRow, column: CheckColumn) => RunningDifference[];
 }
 
-const compareOldest = (rows: readonly CheckRow[], of: (row: CheckRow) => PartyCheck | null) => [...rows].reverse().flatMap(row => (of(row) ? [{ row, part: of(row)! }] : []));
+const compareOldest = (rows: readonly CheckRow[], of: (row: CheckRow) => NamedGap[] | null) =>
+  [...rows].reverse().flatMap(row => {
+    const gaps = of(row);
+    return gaps ? [{ row, gaps }] : [];
+  });
 const hasEarlierMonth = (checks: Checks) => checks.start_date !== null && checks.start_date < `${checks.month}-01`;
 /** A balance already differs on the first compared day: only the month before tells whether that is new. */
-export const needsMonthBefore = (checks: Checks, rows: readonly CheckRow[]) => hasEarlierMonth(checks) && RUNNING.some(({ of }) => (compareOldest(rows, of)[0]?.part.differing.length ?? 0) > 0);
+export const needsMonthBefore = (checks: Checks, rows: readonly CheckRow[]) => hasEarlierMonth(checks) && RUNNING.some(({ of }) => (compareOldest(rows, of)[0]?.gaps.length ?? 0) > 0);
 
 /** `before`: the checks of the month before, when they were needed and could be read. */
 export function runningDifferences(checks: Checks, rows: readonly CheckRow[], before: Checks | null): Running {
@@ -134,11 +143,11 @@ export function runningDifferences(checks: Checks, rows: readonly CheckRow[], be
   const beforeRows = before ? checkRows(before) : [];
   for (const { column, of } of RUNNING) {
     const days = compareOldest(rows, of);
-    const earlier = compareOldest(beforeRows, of).at(-1)?.part.differing;
+    const earlier = compareOldest(beforeRows, of).at(-1)?.gaps;
     let open = new Map<string, RunningDifference>();
-    days.forEach(({ row, part }, index) => {
+    days.forEach(({ row, gaps }, index) => {
       const now = new Map<string, RunningDifference>();
-      for (const { id, difference } of part.differing) {
+      for (const { id, difference } of gaps) {
         let entry = open.get(id);
         if (!entry || entry.difference !== difference) {
           const asked = index === 0 && hasEarlierMonth(checks);
@@ -209,7 +218,7 @@ function whenText(row: CheckRow, column: CheckColumn, running: Running): string 
 }
 /** The server counts a balance that differs once a day; here it counts once. */
 function countOf(checks: Checks, rows: readonly CheckRow[], running: Running): number {
-  const repeated = rows.reduce((sum, row) => sum + RUNNING.filter(({ of }) => of(row)?.equal === false).length, 0);
+  const repeated = rows.reduce((sum, row) => sum + RUNNING.filter(({ of }) => (of(row)?.length ?? 0) > 0).length, 0);
   return checks.differences - repeated + running.all.length;
 }
 

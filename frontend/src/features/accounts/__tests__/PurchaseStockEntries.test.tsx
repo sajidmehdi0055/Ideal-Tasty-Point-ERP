@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes, useLocation } from 'react-router-dom';
 import { ApiError } from '../../../lib/api-client';
@@ -285,7 +285,27 @@ describe('Checks, suppliers and stock', () => {
     expect(supplierCells()).toEqual(['Wahi farq, mahine ke shuru se', 'Farq 10']);
   });
 
-  it('riders and customers go on in the same way; sale and counter cash stay per day; print says the same', async () => {
+  it('the counter cash goes on as one total: a changed total is new, also over the end of a month', async () => {
+    const till = (date: string, difference: string) => checkedDay(date, { counter_cash: { ledger: difference, source: '0.00', difference, counters: [] } });
+    const month = (name: string, count: number, ...days: ReturnType<typeof till>[]): Checks => ({ ...EQUAL_CHECKS, month: name, days, suppliers: [], stock: [], differences: count, all_equal: false });
+    const january = month('2027-01', 3, till('2027-01-28', '0.00'), till('2027-01-29', '500.00'), till('2027-01-30', '500.00'), till('2027-01-31', '300.00'));
+    vi.mocked(api.getChecks).mockImplementation(async asked => (asked === '2027-01' ? january : month('2027-02', 2, till('2027-02-01', '300.00'), till('2027-02-02', '300.00'))));
+    const cells = () => within(screen.getByRole('table', { name: 'Din ke hisab se' })).getAllByRole('row').slice(1).map(row => within(row).getAllByRole('cell')[1]!.textContent);
+    open('/accounts/checks', 'ACCOUNTANT');
+    expect(await screen.findByText('1 farq mila: pichle mahine se, counter cash')).toBeInTheDocument();
+    expect(cells()).toEqual(['Wahi farq, pichle mahine se', 'Wahi farq, pichle mahine se']);
+    fireEvent.change(screen.getByLabelText('Mahina'), { target: { value: '2027-01' } });
+    expect(await screen.findByText('2 farq mile. Sab se naya: 31 January se, counter cash')).toBeInTheDocument();
+    expect(cells()).toEqual(['Farq 300', 'Wahi farq, 29 Jan 2027 se', 'Farq 500', 'Barabar']);
+    let printed = 0;
+    vi.spyOn(window, 'print').mockImplementation(() => {
+      printed = screen.getAllByText('Wahi farq, 29 Jan 2027 se').length;
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'Print / PDF' }));
+    await waitFor(() => expect(printed).toBe(2));
+  });
+
+  it('riders and customers go on in the same way; sale stays per day; print says the same', async () => {
     const gap = { ledger: '700.00', source: '500.00', difference: '200.00' };
     const both = (id: string) => ({ ...gap, equal: false, differing: [{ id, name: null, ...gap }] });
     const day = (date: string) => checkedDay(date, { rider_debt: both('r-1'), customers: both('c-1'), sales: { ...gap, cancelled_later: '0.00' } });
