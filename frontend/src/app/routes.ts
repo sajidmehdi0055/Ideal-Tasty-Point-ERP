@@ -98,6 +98,8 @@ const loaders = {
   settings: () => import('../features/settings'),
   // Mahir 11.1 (docs/engineering/mahir-11.1-activity-contract.md): Activity and Order trail.
   activity: () => import('../features/activity'),
+  // Mahir 11.5 (docs/engineering/mahir-11.5-staff-contract.md): Staff, the form and Positions.
+  staff: () => import('../features/staff'),
 } satisfies Record<string, Loader>;
 
 type LoaderKey = keyof typeof loaders;
@@ -146,6 +148,9 @@ export const Screens = {
   CompareRolesPage: screen('permissions', 'CompareRolesPage'),
   WhoCanDoWhatPage: screen('permissions', 'WhoCanDoWhatPage'),
   DevicesPage: screen('devices', 'DevicesPage'),
+  StaffPage: screen('staff', 'StaffPage'),
+  StaffFormPage: screen('staff', 'StaffFormPage'),
+  PositionsPage: screen('staff', 'PositionsPage'),
   DataImportPage: screen('dataImport', 'DataImportPage'),
   NotificationCentrePage: screen('notificationCentre', 'NotificationCentrePage'),
   NotificationPage: screen('notification', 'NotificationPage'),
@@ -285,6 +290,7 @@ const PRELOAD: [RegExp, LoaderKey][] = [
   [/^\/stock\/purchase-demands/, 'purchaseDemands'],
   [/^\/stock\/purchase-returns/, 'purchaseReturns'],
   [/^\/admin\/users/, 'users'],
+  [/^\/admin\/staff/, 'staff'],
   [/^\/admin\/permissions/, 'permissions'],
   [/^\/admin\/devices/, 'devices'],
   [/^\/admin\/import/, 'dataImport'],

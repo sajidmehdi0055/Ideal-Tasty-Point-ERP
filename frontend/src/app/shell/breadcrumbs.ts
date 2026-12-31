@@ -86,6 +86,13 @@ export function getBreadcrumb(pathname: string): Breadcrumb {
   }
   if (pathname === '/stock/purchase-returns') return { title: 'Purchase returns', crumbs: ['Purchase', 'Purchase returns'] };
   if (pathname === '/admin/users') return { title: 'Users', crumbs: ['Users'] };
+  // Mahir 11.5.
+  if (pathname === '/admin/staff') return { title: 'Staff', crumbs: ['Users', 'Staff'] };
+  if (pathname === '/admin/staff/positions') return { title: 'Positions', crumbs: ['Users', 'Staff', 'Positions'], links: { Staff: '/admin/staff' } };
+  if (/^\/admin\/staff\/[^/]+$/.test(pathname)) {
+    const title = pathname.endsWith('/new') ? 'Add staff' : 'Edit staff';
+    return { title, crumbs: ['Users', 'Staff', title], links: { Staff: '/admin/staff' } };
+  }
   if (pathname === '/admin/permissions') {
     return { title: 'Roles & permissions', crumbs: ['Users', 'Roles & permissions'] };
   }

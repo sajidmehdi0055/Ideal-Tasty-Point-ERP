@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { karachiToday } from '../../src/platform/text/karachi-date.js';
 import { createHarness, uniq, type Method } from './helpers/pos2-harness.js';
-import { ITEM, key, pos3, type Menu } from './helpers/pos3-fixtures.js';
+import { key, pos3, type Menu } from './helpers/pos3-fixtures.js';
 
 /**
  * Mahir 11.5 (docs/engineering/mahir-11.5-staff-contract.md 3 to 9): the staff record through the API, on the runtime

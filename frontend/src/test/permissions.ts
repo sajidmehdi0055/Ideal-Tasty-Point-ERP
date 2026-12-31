@@ -114,6 +114,8 @@ export const REQUIRES: Record<PermissionCode, PermissionCode[]> = {
   'complaint.manage': ['complaint.view'],
   'review.view': ['pos.order.view', 'customer.view'],
   'review.manage': ['review.view'],
+  // Mahir 11.5 (docs/engineering/mahir-11.5-staff-contract.md 4).
+  'staff.manage': ['staff.view'],
   // Mahir 9.2 (docs/engineering/mahir-9.2-halls-bookings-contract.md 6).
   'booking.view': ['pos.order.view'],
   'booking.manage': ['booking.view'],
@@ -246,6 +248,8 @@ export const PERMISSION_CATALOG: CatalogEntry[] = [
   entry('Accounts', 'accounts.period.reopen', 'Set up the accounts and reopen a locked month', true),
   entry('Dashboard', 'dashboard.view', 'See the dashboard (sales, cash, riders, approvals)'),
   entry('Dashboard', 'dashboard.supplier.view', 'See what is owed to suppliers on the dashboard'),
+  entry('Staff', 'staff.view', 'See the staff list with phone numbers (works only for Owner and Manager logins)'),
+  entry('Staff', 'staff.manage', 'Add and change staff and positions, mark someone as left or back (works only for Owner and Manager logins)'),
   entry('Administration', 'users.manage', 'Users, password resets, permissions', true),
   entry('Administration', 'data.import', 'Import master data and opening stock from CSV files', true),
   // Mahir 11.1 (docs/engineering/mahir-11.1-activity-contract.md 6): grantable, no role starts with it.

@@ -260,9 +260,9 @@ describe('Activity', () => {
 
   it('the menu entry stands after "Devices and logins", for the Owner or whoever holds the code, never a kitchen', () => {
     const users = (permissions: readonly PermissionCode[], role?: CurrentUser['role']) => navSectionsFor(permissions, role).find(section => section.label === 'Users')?.items.map(item => item.label);
-    expect(users(fakeUser('OWNER').permissions, 'OWNER')).toEqual(['Users', 'Roles & permissions', 'Devices and logins', 'Activity']);
-    expect(users(MANAGER_CODES, 'MANAGER')).toBeUndefined();
-    expect(users([...MANAGER_CODES, 'activity.view'], 'MANAGER')).toEqual(['Activity']);
+    expect(users(fakeUser('OWNER').permissions, 'OWNER')).toEqual(['Users', 'Staff', 'Roles & permissions', 'Devices and logins', 'Activity']);
+    expect(users(MANAGER_CODES, 'MANAGER')).toEqual(['Staff']);
+    expect(users([...MANAGER_CODES, 'activity.view'], 'MANAGER')).toEqual(['Staff', 'Activity']);
     expect(users(['activity.view'], 'KITCHEN')).toBeUndefined();
     expect(getBreadcrumb('/admin/activity')).toEqual({ title: 'Activity', crumbs: ['Users', 'Activity'] });
     expect(getBreadcrumb('/admin/activity/order-trail')).toEqual({ title: 'Order trail', crumbs: ['Users', 'Activity', 'Order trail'], links: { Activity: '/admin/activity' } });

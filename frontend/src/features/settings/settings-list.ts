@@ -108,6 +108,8 @@ export const SETTING_GROUPS: readonly SettingGroup[] = [
     name: 'Users and security',
     items: [
       { name: 'Users', note: 'Login aur password', words: 'staff', ...own('/admin/users') },
+      { name: 'Staff', note: 'Kaun kaam karta hai, kaun chhor gaya', words: 'banda mulazim rider waiter', ...own('/admin/staff') },
+      { name: 'Positions', note: 'Kaam ki list', words: 'position ohda', to: '/admin/staff/positions', screen: '/admin/staff' },
       { name: 'Roles & permissions', note: 'Kaun kya kar sakta hai', words: 'ijazat', ...own('/admin/permissions') },
       { name: 'Devices and logins', note: 'Kaun kahan login hai', ...own('/admin/devices') },
       { name: 'Data import', note: 'CSV se data', words: 'excel', ...own('/admin/import') },

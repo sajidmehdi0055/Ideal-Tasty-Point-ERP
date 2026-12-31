@@ -123,3 +123,20 @@ Open, with the default taken:
 3. Old written-off debt does not stop anyone from leaving.
 4. Phone and joining date are **optional** (decided by the Master, 2026-12-31): a cleaner may have no phone, and for someone who has been here for years the date is often unknown. Empty is shown as "—". A rider made here still needs a phone by the rider's own rule; the field says so.
 5. Manager may take the CSV with phone numbers.
+
+## 12. As built (2026-12-31)
+
+Everything above is built as written, with these points decided while building:
+
+- **Module accepted** by the Master with the defaults of section 11; phone and joining date optional (point 4). `left_on` got its own lower limit (1950), because a missing joining date no longer gives one.
+- **Phone in the activity:** the log hides every phone on both sides alike, so a change could not be told. The audit trigger adds `phone_changed: true` to the new row; the field map says "Phone: Badla gaya".
+- **Identity:** `UserService.updateIn(tx, …)` is the old body of `update`; `update` runs it in Identity's own transaction as before. When it answers "decided from an overtaken read", Staff runs its whole transaction again with the Owners locked first.
+- **Repeats:** besides deadlocks, the transaction is run again after a lost race on a link, a request key or a new rider's or waiter's name; the second run sees the other row and gives the clean 409.
+- **Answers added:** 400 `STAFF_DATE_FUTURE` and `STAFF_DATE_ORDER`; 404 `STAFF_POSITION_NOT_FOUND`; 409 `STAFF_LEFT_STILL_ON` (rider or waiter switched on in the same moment). `login`, `rider` and `waiter` carry `name` (the person's name of a login, never the username). `GET /api/staff/:id` gives the rider's own phone with the figures, only with `pos.rider.view`. An entry left out of `done` on a repeated press is null.
+- **Choices:** `other_logins` holds the kitchen and Owner logins, for the form only; `entries` (the banner) leaves out what the caller may not link, and is empty without `staff.manage`.
+- **"NEW" rider without a phone:** 400 at the field `phone`. Linking an existing rider asks nothing: he has his own phone.
+- **Last Owner:** Identity counts the active Owners of all branches; unchanged.
+- **Form** is a page: `/admin/staff/new` (`?from=RIDER:<id>` from the banner) and `/admin/staff/:id`; `/admin/staff?open=<id>` of the notice goes there. The breadcrumb says "Edit staff", the name stands above the form. Dates are shown as on every screen ("01 Mar 2025"). Below 768 px the list is cards.
+- **Live copy:** reads equal to the restaurant's (sync-3), no starting positions written there, every change refused, the buttons off.
+
+Still for the Master at the merge: the record of section 1 into MODULE-BOUNDARIES.md.

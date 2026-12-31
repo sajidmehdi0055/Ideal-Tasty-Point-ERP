@@ -133,6 +133,7 @@ describe('Users → Permissions', () => {
       'Accounts',
       // DASH-1.
       'Dashboard',
+      'Staff',
       // Mahir 11.1: activity.view, the one grantable code of the group.
       'Administration',
     ]);

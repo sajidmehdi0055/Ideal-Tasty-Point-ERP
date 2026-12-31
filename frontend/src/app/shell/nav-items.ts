@@ -370,6 +370,8 @@ export const NAV_SECTIONS: NavSection[] = [
     icon: ShieldCheckIcon,
     items: [
       { to: '/admin/users', label: 'Users', pending: false, icon: UsersIcon, permissions: ['users.manage'] },
+      // Mahir 11.5 (mahir-11.5-staff-contract.md 7): Owner and Manager; nobody starts here after login.
+      { to: '/admin/staff', label: 'Staff', pending: false, icon: UserIcon, permissions: ['staff.view'], notLanding: true },
       {
         to: '/admin/permissions',
         label: 'Roles & permissions',

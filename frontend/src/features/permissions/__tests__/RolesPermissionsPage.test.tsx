@@ -145,6 +145,7 @@ describe('Roles & permissions — the matrix', () => {
       'Accounts',
       // DASH-1 4: before Administration.
       'Dashboard',
+      'Staff',
       'Administration',
     ]);
 
