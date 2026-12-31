@@ -1,7 +1,7 @@
 -- Up Migration
 -- Mahir parity slice 11.3: tax by payment method, bill number mark, tax invoice switch (docs/engineering/
 -- mahir-11.3-tax-bill-number-contract.md; owner answers PKQ-275 to 279, 213). Additive: new columns, all empty (tax off or one rate:
--- nothing changes), small guards, one view, one read function. Re-created with the parts marked 11.3: seven POS functions
+-- nothing changes), small guards, one view, one read function; one more condition in the view activity_log (11.1). Re-created with the parts marked 11.3: seven POS functions
 -- and the two that post a closed day (10.3); one CHECK of pos_bill is replaced by a wider one. No bill, payment, refund,
 -- hand-over or posted entry is changed. "Cash rate" and "digital rate" are the two tax groups CASH and DIGITAL.
 
@@ -155,18 +155,25 @@ END $$;
 CREATE TRIGGER pos_payment_tax_group_guard BEFORE INSERT ON pos_payment FOR EACH ROW EXECUTE FUNCTION pos_guard_payment_tax_group();
 
 -- At COMMIT: the digital money of the bill is exactly its payment parts of the digital group. A bill without a part (total 0) is
--- of the cash group.
+-- of the cash group. Asked by the bill and by every part: whoever brings the bill's own check forward (SET CONSTRAINTS ...
+-- IMMEDIATE) and adds the parts after it is still checked with the last part.
 CREATE FUNCTION pos_check_bill_tax_group() RETURNS trigger LANGUAGE plpgsql AS $$
-DECLARE digital numeric(14,2);
+DECLARE
+  b record;
+  digital numeric(14,2);
+  bill uuid;
 BEGIN
-  SELECT COALESCE(sum(p.amount), 0) INTO digital FROM pos_payment p WHERE p.bill_id = NEW.id AND p.tax_group = 'DIGITAL';
-  IF digital <> (CASE WHEN NEW.tax_group = 'DIGITAL' THEN NEW.total ELSE COALESCE(NEW.digital_amount, 0) END)
-     OR (NEW.tax_group = 'DIGITAL' AND NEW.total = 0) THEN
-    RAISE EXCEPTION 'Bill %: its digital payments (%) carry the digital rate, the others the cash rate', NEW.bill_number, digital;
+  IF TG_TABLE_NAME = 'pos_bill' THEN bill := NEW.id; ELSE bill := NEW.bill_id; END IF;
+  SELECT bill_number, tax_group, total, digital_amount INTO b FROM pos_bill WHERE id = bill;
+  SELECT COALESCE(sum(p.amount), 0) INTO digital FROM pos_payment p WHERE p.bill_id = bill AND p.tax_group = 'DIGITAL';
+  IF digital <> (CASE WHEN b.tax_group = 'DIGITAL' THEN b.total ELSE COALESCE(b.digital_amount, 0) END) OR (b.tax_group = 'DIGITAL' AND b.total = 0) THEN
+    RAISE EXCEPTION 'Bill %: its digital payments (%) carry the digital rate, the others the cash rate', b.bill_number, digital;
   END IF;
   RETURN NULL;
 END $$;
 CREATE CONSTRAINT TRIGGER pos_bill_tax_group_state AFTER INSERT ON pos_bill DEFERRABLE INITIALLY DEFERRED
+FOR EACH ROW WHEN (NEW.tax_group IS NOT NULL) EXECUTE FUNCTION pos_check_bill_tax_group();
+CREATE CONSTRAINT TRIGGER pos_payment_tax_group_state AFTER INSERT ON pos_payment DEFERRABLE INITIALLY DEFERRED
 FOR EACH ROW WHEN (NEW.tax_group IS NOT NULL) EXECUTE FUNCTION pos_check_bill_tax_group();
 
 -- 5. Riders. amount_due stays the cash total: that is what he owes. With two rates the slip also keeps the digital rate and total.
@@ -465,18 +472,26 @@ BEGIN
   RETURN NEW;
 END $$;
 
+-- At COMMIT, asked by the refund and by every part of it (as for a bill). NULL: the refund of a bill with one rate, not asked.
 CREATE FUNCTION pos_check_refund_tax_group() RETURNS trigger LANGUAGE plpgsql AS $$
-DECLARE digital numeric(14,2);
+DECLARE
+  r record;
+  digital numeric(14,2);
+  refund uuid;
 BEGIN
+  IF TG_TABLE_NAME = 'pos_refund' THEN refund := NEW.id; ELSE refund := NEW.refund_id; END IF;
+  SELECT refund_number, digital_amount INTO r FROM pos_refund WHERE id = refund;
   SELECT COALESCE(sum(rp.amount), 0) INTO digital FROM pos_refund_part rp JOIN pos_payment p ON p.id = rp.payment_id
-   WHERE rp.refund_id = NEW.id AND p.tax_group = 'DIGITAL';
-  IF digital <> NEW.digital_amount THEN
-    RAISE EXCEPTION 'Refund %: its digital money (%) is what it takes back from digital payments (%)', NEW.refund_number, NEW.digital_amount, digital;
+   WHERE rp.refund_id = refund AND p.tax_group = 'DIGITAL';
+  IF digital <> r.digital_amount THEN
+    RAISE EXCEPTION 'Refund %: its digital money (%) is what it takes back from digital payments (%)', r.refund_number, r.digital_amount, digital;
   END IF;
   RETURN NULL;
 END $$;
 CREATE CONSTRAINT TRIGGER pos_refund_tax_group_state AFTER INSERT ON pos_refund DEFERRABLE INITIALLY DEFERRED
 FOR EACH ROW WHEN (NEW.digital_amount IS NOT NULL) EXECUTE FUNCTION pos_check_refund_tax_group();
+CREATE CONSTRAINT TRIGGER pos_refund_part_tax_group_state AFTER INSERT ON pos_refund_part DEFERRABLE INITIALLY DEFERRED
+FOR EACH ROW EXECUTE FUNCTION pos_check_refund_tax_group();
 
 -- 7. The tax of bills and refunds per rate, one row per rate of a document (a refund is negative): the only source of a tax
 --    table. amount holds the tax; sale before tax = amount - tax_amount. A document without tax has no row.
@@ -675,7 +690,227 @@ RETURNS TABLE (line_no bigint, account_id uuid, debit numeric, credit numeric, c
   FROM summed s LEFT JOIN acc_account a ON a.id = s.account_id
 $$;
 
--- 11. Every function of this migration names its schema (a TEMP table of the same name does not stand in front).
+-- 11. "Khaas kaam" (11.1): + a rider receipt of less than the slip. The view of 202612310790 to the letter, but for that one condition.
+CREATE OR REPLACE VIEW activity_log AS
+SELECT 'pos_order_audit'::text AS source, a.id, a.branch_id, a.occurred_at,
+  CASE a.entity_type WHEN 'DAY' THEN 'SHIFTS' ELSE 'ORDERS' END AS section,
+  CASE a.action WHEN 'CREATE' THEN 'CREATE' WHEN 'DAY_START' THEN 'CREATE' WHEN 'DAY_CLOSE' THEN 'DECIDE' ELSE 'CHANGE' END AS kind,
+  a.action = 'DAY_CLOSE' AS important, a.actor_id::text AS actor_id, a.actor_role, a.entity_type, a.action, a.entity_id,
+  a.before_data, a.after_data, NULL::text AS ip
+FROM pos_order_audit a WHERE a.action <> 'DONE'
+UNION ALL
+SELECT 'pos_money_audit', a.id, a.branch_id, a.occurred_at,
+  CASE WHEN a.entity_type = 'SHIFT' THEN 'SHIFTS'
+       WHEN a.entity_type IN ('CUSTOMER', 'CUSTOMER_ADDRESS', 'COLLECTION', 'CREDIT_REQUEST') THEN 'CUSTOMERS' ELSE 'ORDERS' END,
+  CASE WHEN a.entity_type = 'DISCOUNT' AND a.action = 'APPLY' AND a.after_data ->> 'approved_by' IS NOT NULL THEN 'DECIDE'
+       WHEN a.action IN ('CANCEL', 'REFUND', 'WITHDRAW', 'REMOVE', 'WRITE_OFF') THEN 'CANCEL'
+       WHEN a.action IN ('APPROVE', 'REJECT', 'REVIEW') THEN 'DECIDE'
+       WHEN a.action IN ('REPRINT', 'PRINT_UNPAID') THEN 'OTHER'
+       WHEN a.action IN ('UPDATE', 'CLOSE', 'DELIVERY_CHARGE', 'DELIVERY_CORRECTION', 'DELIVERED', 'WASTE') THEN 'CHANGE' ELSE 'CREATE' END,
+  a.entity_type IN ('CANCELLATION', 'REFUND') OR (a.entity_type = 'DISCOUNT' AND a.action = 'APPLY')
+    -- 11.3: a rider brought less than his slip says, because the customer paid digitally.
+    OR (a.entity_type = 'RIDER_RECEIPT' AND jsonb_path_exists(a.after_data, '$.lines[*] ? (@.received.double() < @.amount.double())')),
+  a.actor_id::text, a.actor_role, a.entity_type, a.action, a.entity_id, a.before_data, a.after_data, NULL
+FROM pos_money_audit a
+WHERE a.action NOT IN ('RIDER_PLAN', 'CLOSE_RIDERS_OUT', 'STALE')
+  AND NOT (a.entity_type = 'APPROVAL_REQUEST' AND a.action = 'APPROVE')
+  AND NOT (a.entity_type = 'CANCELLATION' AND a.after_data ->> 'refund_number' IS NOT NULL)
+  AND NOT (a.entity_type = 'DISCOUNT' AND a.action = 'REMOVE' AND a.after_data ->> 'via' IS NOT DISTINCT FROM 'CANCEL')
+  AND NOT (a.action = 'DELIVERY_CHARGE' AND a.after_data ->> 'correction_id' IS NOT NULL)
+UNION ALL
+-- A deal's parts are saved without a PRICES row: when the extra price of what a choice sells differs, the row is a price
+-- change (DEAL_PRICE); after_data says which (extra_changes). A bulk edit of prices only repeats its PRICES row.
+SELECT 'menu_audit', a.id, a.branch_id, a.occurred_at,
+  CASE WHEN a.entity_type IN ('CUSTOMER_GROUP', 'CUSTOMER_LEVEL') THEN 'CUSTOMERS' ELSE 'MENU' END,
+  CASE a.action WHEN 'CREATE' THEN 'CREATE' ELSE 'CHANGE' END, x.action IN ('PRICE_CHANGE', 'DEAL_PRICE'),
+  a.actor_id, a.actor_role, a.entity_type, x.action, a.entity_id, a.before_data,
+  CASE WHEN e.extras IS NULL THEN a.after_data ELSE a.after_data || jsonb_build_object('extra_changes', e.extras) END, NULL
+FROM menu_audit a
+CROSS JOIN LATERAL (SELECT CASE WHEN a.entity_type = 'ITEM' AND a.action = 'UPDATE' AND a.after_data ? 'deal_parts'
+  THEN activity_deal_extras(a.branch_id, a.entity_id, a.occurred_at, a.before_data, a.after_data) END AS extras) e
+CROSS JOIN LATERAL (SELECT CASE WHEN jsonb_path_exists(e.extras, '$[*] ? (@.kind == "CHANGED")') THEN 'DEAL_PRICE' ELSE a.action END AS action) x
+WHERE (a.import_batch_id IS NULL OR a.action IN ('IMPORT', 'PRICE_CHANGE'))
+  AND NOT (a.entity_type = 'BULK_EDIT' AND jsonb_path_exists(a.after_data, '$.cells[*] ? (@.field == "price")')
+    AND NOT jsonb_path_exists(a.after_data, '$.cells[*] ? (@.field != "price")'))
+UNION ALL
+SELECT 'pos_booking_event', a.id, a.branch_id, a.created_at, 'CUSTOMERS',
+  CASE WHEN a.action = 'CREATED' THEN 'CREATE' WHEN a.action IN ('CANCELLED', 'NO_SHOW') THEN 'CANCEL' ELSE 'CHANGE' END, false,
+  a.created_by::text, NULL, 'BOOKING', a.action, a.booking_id, NULL, a.after_data || jsonb_build_object('note', a.note), NULL
+FROM pos_booking_event a
+UNION ALL
+SELECT 'pos_complaint_event', a.id, a.branch_id, a.created_at, 'CUSTOMERS', CASE WHEN a.event_no = 1 THEN 'CREATE' ELSE 'CHANGE' END, false,
+  a.created_by::text, NULL, 'COMPLAINT', CASE WHEN a.event_no = 1 THEN 'CREATE' ELSE 'UPDATE' END, a.complaint_id, NULL,
+  jsonb_build_object('status', a.status, 'priority', a.priority, 'assigned_to', a.assigned_to, 'due_at', a.due_at, 'note', a.note), NULL
+FROM pos_complaint_event a
+UNION ALL
+-- The branch of a login row: the actor's, else the person's. A row with neither (an unknown username) is shown only
+-- while the installation has one branch. username_attempted is never read; details are named one by one.
+SELECT 'identity_audit', a.id, b.branch_id, a.occurred_at, 'USERS',
+  CASE WHEN a.event_type = 'USER_CREATED' THEN 'CREATE'
+       WHEN a.event_type IN ('USER_UPDATED', 'PERMISSIONS_CHANGED', 'PASSWORD_CHANGED', 'PASSWORD_RESET') THEN 'CHANGE' ELSE 'LOGIN' END,
+  a.event_type IN ('LOGIN_FAILED', 'ACCOUNT_LOCKED', 'PERMISSIONS_CHANGED')
+    OR (a.event_type = 'USER_UPDATED' AND (a.details -> 'after') ?| ARRAY['role', 'custom_role_id']),
+  COALESCE(a.actor_user_id, a.target_user_id)::text, a.actor_role, 'LOGIN', a.event_type, a.target_user_id, NULL,
+  jsonb_strip_nulls(jsonb_build_object('reason', a.details -> 'reason', 'source', a.details -> 'source', 'purpose', a.details -> 'purpose',
+    'username_format_invalid', a.details -> 'username_format_invalid', 'failed_attempts', a.details -> 'failed_attempts',
+    'locked_until', a.details -> 'locked_until', 'sessions_revoked', a.details -> 'sessions_revoked', 'was_locked', a.details -> 'was_locked',
+    'quick_test_login', a.details -> 'quick_test_login', 'username', a.details -> 'username', 'display_name', a.details -> 'display_name',
+    'role', a.details -> 'role', 'custom_role_name', a.details -> 'custom_role_name', 'scope', a.details -> 'scope', 'action', a.details -> 'action',
+    'role_id', a.details -> 'role_id', 'base_role', a.details -> 'base_role', 'added', a.details -> 'added', 'removed', a.details -> 'removed'))
+  || CASE WHEN a.event_type IN ('USER_UPDATED', 'PERMISSIONS_CHANGED') THEN jsonb_build_object(
+    'before', (SELECT jsonb_object_agg(f.key, f.value) FROM jsonb_each(CASE jsonb_typeof(a.details -> 'before') WHEN 'object' THEN a.details -> 'before' END) f
+      WHERE f.key IN ('display_name', 'role', 'active', 'kitchen_location_id', 'pos_department_id', 'custom_role_id', 'custom_role_name', 'name', 'description')),
+    'after', (SELECT jsonb_object_agg(f.key, f.value) FROM jsonb_each(CASE jsonb_typeof(a.details -> 'after') WHEN 'object' THEN a.details -> 'after' END) f
+      WHERE f.key IN ('display_name', 'role', 'active', 'kitchen_location_id', 'pos_department_id', 'custom_role_id', 'custom_role_name', 'name', 'description')))
+  ELSE '{}'::jsonb END, a.ip
+FROM identity_audit a
+CROSS JOIN LATERAL (
+  SELECT COALESCE(a.actor_branch_id, (SELECT u.branch_id FROM app_user u WHERE u.id = a.target_user_id),
+    (SELECT CASE WHEN min(u.branch_id) = max(u.branch_id) THEN min(u.branch_id) END FROM app_user u)) AS branch_id) b
+WHERE a.event_type NOT IN ('REFRESH_GRACE_USED', 'STATION_ACCESS_REFUSED', 'APPROVER_VERIFIED')
+  AND NOT (a.event_type = 'SESSIONS_REVOKED' AND a.details ->> 'reason' IS NOT DISTINCT FROM 'REPLACED_BY_LOGIN')
+UNION ALL
+-- Stock. A stock adjustment has no audit table: the document (waiting) and its decision are the record. The adjuster's own
+-- immediate decision is one row (the decision), not two.
+SELECT 'stock_adjustment', a.id, a.branch_id, a.created_at, 'STOCK', 'CREATE', false, a.created_by::text, a.created_role, 'STOCK_ADJUSTMENT', 'CREATE', a.id, NULL,
+  jsonb_build_object('adjustment_number', a.adjustment_number, 'location_id', a.location_id, 'line_count', a.line_count), NULL
+FROM stock_adjustment a
+WHERE NOT EXISTS (SELECT 1 FROM stock_adjustment_decision d WHERE d.adjustment_id = a.id AND d.decided_by = a.created_by)
+UNION ALL
+SELECT 'stock_adjustment_decision', d.id, d.branch_id, d.decided_at, 'STOCK', CASE WHEN d.decided_by = a.created_by THEN 'CHANGE' ELSE 'DECIDE' END,
+  d.decision = 'APPROVED', d.decided_by::text, d.decided_role, 'STOCK_ADJUSTMENT', d.decision, a.id, NULL,
+  jsonb_build_object('adjustment_number', a.adjustment_number, 'location_id', a.location_id, 'line_count', a.line_count, 'reason', d.reason,
+    'requested_by', a.created_by, 'lines', (SELECT jsonb_agg(jsonb_build_object('item_id', l.item_id, 'base_uom_id', l.base_uom_id, 'direction', l.direction,
+        'quantity_base', l.quantity_base::text, 'reason_id', l.reason_id, 'note', l.note, 'balance_after', p.balance_after::text) ORDER BY l.line_no)
+      FROM stock_adjustment_line l LEFT JOIN stock_adjustment_posting p ON p.line_id = l.id WHERE l.adjustment_id = a.id)), NULL
+FROM stock_adjustment_decision d JOIN stock_adjustment a ON a.id = d.adjustment_id
+UNION ALL
+-- Movements: every other type is the second row of a sale, receipt, transfer, count, batch, wastage or return.
+SELECT 'stock_movement_audit', a.id, a.branch_id, a.occurred_at, 'STOCK', CASE a.after_data ->> 'movement_type' WHEN 'OPENING' THEN 'CREATE' ELSE 'CHANGE' END,
+  a.after_data ->> 'movement_type' = 'ADJUSTMENT', a.actor_id, a.actor_role, 'STOCK_MOVEMENT', a.after_data ->> 'movement_type', a.stock_movement_id,
+  a.before_data, a.after_data, NULL
+FROM stock_movement_audit a
+WHERE a.after_data ->> 'movement_type' IN ('OPENING', 'ADJUSTMENT') AND COALESCE(a.after_data ->> 'reason', '') !~* '^\s*stock count cnt-'
+  AND NOT EXISTS (SELECT 1 FROM stock_adjustment_posting p WHERE p.stock_movement_id = a.stock_movement_id)
+UNION ALL
+SELECT 'stock_count_audit', a.id, a.branch_id, a.occurred_at, 'STOCK',
+  CASE a.action WHEN 'START' THEN 'CREATE' WHEN 'SUBMIT' THEN 'CHANGE' WHEN 'CANCEL' THEN 'CANCEL' ELSE 'DECIDE' END,
+  a.action = 'FINALISE' AND jsonb_path_exists(a.after_data, '$.results[*] ? (@.adjustment_movement_id != null)'),
+  a.actor_id, a.actor_role, 'STOCK_COUNT', a.action, a.stock_count_id, a.before_data, a.after_data, NULL
+FROM stock_count_audit a WHERE a.action IN ('START', 'SUBMIT', 'SEND_BACK', 'FINALISE', 'CANCEL')
+UNION ALL
+SELECT 'stock_transfer_audit', a.id, a.branch_id, a.occurred_at, 'STOCK', CASE a.action WHEN 'CREATE' THEN 'CREATE' WHEN 'CANCEL' THEN 'CANCEL' ELSE 'CHANGE' END,
+  false, a.actor_id, a.actor_role, 'STOCK_TRANSFER', a.action, a.stock_transfer_id, a.before_data, a.after_data, NULL
+FROM stock_transfer_audit a
+UNION ALL
+SELECT 'stock_requisition_audit', a.id, a.branch_id, a.occurred_at, 'STOCK',
+  CASE a.action WHEN 'CREATE' THEN 'CREATE' WHEN 'DECIDE' THEN 'DECIDE' WHEN 'CANCEL' THEN 'CANCEL' ELSE 'CHANGE' END,
+  false, a.actor_id, a.actor_role, 'KITCHEN_DEMAND', a.action, a.stock_requisition_id, a.before_data, a.after_data, NULL
+FROM stock_requisition_audit a WHERE a.action NOT IN ('SEND', 'TRANSFER_CANCELLED')
+UNION ALL
+SELECT 'wastage_audit', a.id, a.branch_id, a.occurred_at, 'STOCK', CASE a.action WHEN 'RECORD' THEN 'CREATE' ELSE 'DECIDE' END,
+  false, a.actor_id::text, a.actor_role, 'WASTAGE', a.action, a.wastage_id, NULL, a.after_data, NULL
+FROM wastage_audit a
+WHERE NOT (a.action = 'APPROVE' AND EXISTS (SELECT 1 FROM wastage_audit r WHERE r.wastage_id = a.wastage_id AND r.action = 'RECORD' AND r.actor_id = a.actor_id))
+UNION ALL
+SELECT 'production_audit', a.id, a.branch_id, a.occurred_at, 'STOCK', CASE WHEN a.action = 'RECORD' THEN 'CREATE' WHEN a.action IN ('CANCEL', 'REVERSE') THEN 'CANCEL' ELSE 'CHANGE' END,
+  false, a.actor_id::text, a.actor_role, 'PRODUCTION', a.action, a.batch_id, NULL, a.after_data, NULL
+FROM production_audit a
+UNION ALL
+SELECT 'menu_recipe_audit', a.id, a.branch_id, a.occurred_at, 'STOCK',
+  CASE a.action WHEN 'PROPOSE' THEN 'CREATE' WHEN 'ACTIVATE' THEN 'CHANGE' WHEN 'WITHDRAW' THEN 'CANCEL' ELSE 'DECIDE' END,
+  false, a.actor_id::text, a.actor_role, 'RECIPE', a.action, a.recipe_id, a.before_data, a.after_data, NULL
+FROM menu_recipe_audit a
+UNION ALL
+SELECT 'inventory_audit', a.id, a.branch_id, a.occurred_at, 'STOCK', CASE a.action WHEN 'CREATE' THEN 'CREATE' ELSE 'CHANGE' END,
+  false, a.actor_id, a.actor_role, 'ITEM', a.action, a.item_id, a.before_data, a.after_data, NULL
+FROM inventory_audit a
+UNION ALL
+SELECT 'uom_audit', a.id, a.branch_id, a.occurred_at, 'STOCK', CASE a.action WHEN 'CREATE' THEN 'CREATE' ELSE 'CHANGE' END,
+  false, a.actor_id, a.actor_role, 'UOM', a.action, a.uom_id, a.before_data, a.after_data, NULL
+FROM uom_audit a
+UNION ALL
+SELECT 'brand_audit', a.id, a.branch_id, a.occurred_at, 'STOCK', CASE a.action WHEN 'CREATE' THEN 'CREATE' ELSE 'CHANGE' END,
+  false, a.actor_id, a.actor_role, 'BRAND', a.action, a.brand_id, a.before_data, a.after_data, NULL
+FROM brand_audit a
+UNION ALL
+SELECT 'pack_variant_audit', a.id, a.branch_id, a.occurred_at, 'STOCK', CASE a.action WHEN 'CREATE' THEN 'CREATE' ELSE 'CHANGE' END,
+  false, a.actor_id, a.actor_role, 'PACK', a.action, a.pack_variant_id, a.before_data, a.after_data, NULL
+FROM pack_variant_audit a
+UNION ALL
+SELECT 'item_category_audit', a.id, a.branch_id, a.occurred_at, 'STOCK', CASE a.action WHEN 'CREATE' THEN 'CREATE' ELSE 'CHANGE' END,
+  false, a.actor_id, a.actor_role, 'ITEM_CATEGORY', a.action, a.category_id, a.before_data, a.after_data, NULL
+FROM item_category_audit a
+UNION ALL
+SELECT 'recipe_group_audit', a.id, a.branch_id, a.occurred_at, 'STOCK', CASE a.action WHEN 'CREATE' THEN 'CREATE' ELSE 'CHANGE' END,
+  false, a.actor_id, a.actor_role, 'RECIPE_GROUP', a.action, a.group_id, a.before_data, a.after_data, NULL
+FROM recipe_group_audit a
+UNION ALL
+SELECT 'stock_location_audit', a.id, a.branch_id, a.occurred_at, 'STOCK', CASE a.action WHEN 'CREATE' THEN 'CREATE' ELSE 'CHANGE' END,
+  false, a.actor_id, a.actor_role, 'LOCATION', a.action, a.location_id, a.before_data, a.after_data, NULL
+FROM stock_location_audit a
+UNION ALL
+SELECT 'inventory_setting_audit', a.id, a.branch_id, a.occurred_at, 'STOCK', 'CHANGE',
+  false, a.actor_id::text, a.actor_role, 'STOCK_SETTING', 'UPDATE', NULL, a.before_data, a.after_data, NULL
+FROM inventory_setting_audit a
+UNION ALL
+SELECT 'stock_adjustment_reason_audit', a.id, a.branch_id, a.occurred_at, 'STOCK', CASE a.action WHEN 'CREATE' THEN 'CREATE' ELSE 'CHANGE' END,
+  false, a.actor_id::text, a.actor_role, 'ADJUSTMENT_REASON', a.action, a.reason_id, a.before_data, a.after_data, NULL
+FROM stock_adjustment_reason_audit a WHERE a.action <> 'SEED'
+UNION ALL
+SELECT 'stock_count_setup_audit', a.id, a.branch_id, a.occurred_at, 'STOCK', CASE a.action WHEN 'CREATE' THEN 'CREATE' ELSE 'CHANGE' END,
+  false, a.actor_id::text, a.actor_role, 'COUNT_' || a.entity_type, a.action, a.entity_id, a.before_data, a.after_data, NULL
+FROM stock_count_setup_audit a WHERE a.action <> 'SEED'
+UNION ALL
+-- Purchases. A receipt's rows in purchase_order_audit (RECEIPT) and purchase_record_audit are the same action.
+SELECT 'purchase_order_audit', a.id, a.branch_id, a.occurred_at, 'PURCHASES', CASE a.action WHEN 'CREATE' THEN 'CREATE' WHEN 'CANCEL' THEN 'CANCEL' ELSE 'CHANGE' END,
+  false, a.actor_id, a.actor_role, 'PURCHASE_ORDER', a.action, a.purchase_order_id, a.before_data, a.after_data, NULL
+FROM purchase_order_audit a WHERE a.action <> 'RECEIPT'
+UNION ALL
+SELECT 'goods_receipt_audit', a.id, a.branch_id, a.occurred_at, 'PURCHASES', 'CREATE',
+  false, a.actor_id, a.actor_role, 'GOODS_RECEIPT', a.action, a.goods_receipt_id, a.before_data, a.after_data, NULL
+FROM goods_receipt_audit a
+UNION ALL
+SELECT 'purchase_record_audit', a.id, a.branch_id, a.occurred_at, 'PURCHASES', 'CREATE',
+  false, a.actor_id, a.actor_role, 'PURCHASE', a.action, a.purchase_record_id, a.before_data, a.after_data, NULL
+FROM purchase_record_audit a WHERE NOT EXISTS (SELECT 1 FROM goods_receipt_line l WHERE l.purchase_record_id = a.purchase_record_id)
+UNION ALL
+SELECT 'purchase_return_audit', a.id, a.branch_id, a.occurred_at, 'PURCHASES', 'CANCEL',
+  false, a.actor_id::text, a.actor_role, 'PURCHASE_RETURN', a.action, a.purchase_return_id, NULL, a.after_data, NULL
+FROM purchase_return_audit a
+UNION ALL
+SELECT 'purchase_demand_audit', a.id, a.branch_id, a.occurred_at, 'PURCHASES', CASE a.action WHEN 'CREATE' THEN 'CREATE' WHEN 'CANCEL' THEN 'CANCEL' ELSE 'DECIDE' END,
+  false, a.actor_id::text, a.actor_role, 'PURCHASE_DEMAND', a.action, a.purchase_demand_id, NULL, a.after_data, NULL
+FROM purchase_demand_audit a
+UNION ALL
+SELECT 'repeat_order_audit', a.id, a.branch_id, a.occurred_at, 'PURCHASES',
+  CASE a.action WHEN 'REPEAT_CREATE' THEN 'CREATE' WHEN 'DRAFT_CONFIRM' THEN 'DECIDE' WHEN 'DRAFT_SKIP' THEN 'DECIDE' ELSE 'CHANGE' END,
+  false, a.actor_id::text, a.actor_role, 'REPEATING_ORDER', a.action, a.repeat_order_id, a.before_data, a.after_data, NULL
+FROM repeat_order_audit a
+UNION ALL
+SELECT 'supplier_audit', a.id, a.branch_id, a.occurred_at, 'PURCHASES', CASE a.action WHEN 'CREATE' THEN 'CREATE' ELSE 'CHANGE' END,
+  false, a.actor_id, a.actor_role, 'SUPPLIER', a.action, a.supplier_id, a.before_data, a.after_data, NULL
+FROM supplier_audit a
+UNION ALL
+SELECT 'supplier_price_audit', a.id, a.branch_id, a.occurred_at, 'PURCHASES', CASE a.action WHEN 'PRICE_SET' THEN 'CREATE' ELSE 'CHANGE' END,
+  a.action = 'PRICE_CHANGE', a.actor_id::text, a.actor_role, 'SUPPLIER_PRICE', a.action, a.supplier_id, a.before_data, a.after_data, NULL
+FROM supplier_price_audit a
+UNION ALL
+SELECT 'supplier_ledger_audit', a.id, a.branch_id, a.occurred_at, 'PURCHASES',
+  CASE WHEN a.action IN ('PAYMENT_CREATE', 'OPENING_SET') THEN 'CREATE' WHEN a.action = 'REVERSAL_CREATE' THEN 'CANCEL'
+       WHEN a.action IN ('CHEQUE_CLEAR', 'CHEQUE_BOUNCE', 'OPENING_CORRECT') THEN 'CHANGE' ELSE 'DECIDE' END,
+  false, a.actor_id::text, a.actor_role, 'SUPPLIER_LEDGER', a.action, a.supplier_id, a.before_data, a.after_data, NULL
+FROM supplier_ledger_audit a
+WHERE NOT (a.action IN ('PAYMENT_APPROVE', 'REVERSAL_APPROVE') AND EXISTS (SELECT 1 FROM supplier_ledger_audit c
+  WHERE c.entity_id = COALESCE(a.after_data ->> 'payment_id', a.after_data ->> 'reversal_id')::uuid AND c.actor_id = a.actor_id))
+UNION ALL
+-- Accounting: hand-made entries and settings; an entry the system posts by itself has no person.
+SELECT 'acc_audit', a.id, a.branch_id, a.occurred_at, 'ACCOUNTING',
+  CASE WHEN a.action IN ('ACCOUNT_CREATE', 'YEAR_CREATE', 'ENTRY_CREATE', 'LINK_CREATE', 'FILE_ADD') THEN 'CREATE' WHEN a.action IN ('ENTRY_APPROVE', 'ENTRY_REJECT') THEN 'DECIDE' ELSE 'CHANGE' END,
+  false, a.actor_id::text, a.actor_role, 'ACCOUNTS', a.action, a.entity_id, a.before_data, a.after_data, NULL
+FROM acc_audit a WHERE a.actor_id IS NOT NULL;
+
+-- 12. Every function of this migration names its schema (a TEMP table of the same name does not stand in front).
 DO $$ DECLARE f text;
 BEGIN
   FOREACH f IN ARRAY ARRAY['pos_guard_bill()',
@@ -700,7 +935,7 @@ END $$;
 -- Refuses (and changes nothing) once anything of this slice was written: a second rate, a mark, a tax invoice text, a method moved to
 -- the other rate, or a bill, payment, hand-over or refund that carries one of them. A bill is never rewritten. Otherwise it
 -- restores 202612310790 exactly. Recovery with data: go forward with a new migration.
-LOCK TABLE pos_setting, pos_payment_method, pos_rider_handover, pos_bill, pos_payment, pos_refund IN ACCESS EXCLUSIVE MODE;
+LOCK TABLE pos_setting, pos_payment_method, pos_rider_handover, pos_bill, pos_payment, pos_refund, pos_refund_part IN ACCESS EXCLUSIVE MODE;
 DO $$ BEGIN
   IF EXISTS (SELECT 1 FROM pos_setting WHERE tax_invoice_on OR num_nonnulls(digital_tax_rate, bill_mark, tax_invoice_authority, tax_registered_name, tax_registration_no) > 0)
      OR EXISTS (SELECT 1 FROM pos_payment_method WHERE tax_group <> CASE WHEN kind IN ('CASH', 'CREDIT') THEN 'CASH' ELSE 'DIGITAL' END)
@@ -710,10 +945,228 @@ DO $$ BEGIN
     RAISE EXCEPTION 'Rollback of slice 11.3 refused: a second tax rate, a bill mark, a tax invoice text or a record that carries one exists and is never deleted';
   END IF;
 END $$;
+CREATE OR REPLACE VIEW activity_log AS
+SELECT 'pos_order_audit'::text AS source, a.id, a.branch_id, a.occurred_at,
+  CASE a.entity_type WHEN 'DAY' THEN 'SHIFTS' ELSE 'ORDERS' END AS section,
+  CASE a.action WHEN 'CREATE' THEN 'CREATE' WHEN 'DAY_START' THEN 'CREATE' WHEN 'DAY_CLOSE' THEN 'DECIDE' ELSE 'CHANGE' END AS kind,
+  a.action = 'DAY_CLOSE' AS important, a.actor_id::text AS actor_id, a.actor_role, a.entity_type, a.action, a.entity_id,
+  a.before_data, a.after_data, NULL::text AS ip
+FROM pos_order_audit a WHERE a.action <> 'DONE'
+UNION ALL
+SELECT 'pos_money_audit', a.id, a.branch_id, a.occurred_at,
+  CASE WHEN a.entity_type = 'SHIFT' THEN 'SHIFTS'
+       WHEN a.entity_type IN ('CUSTOMER', 'CUSTOMER_ADDRESS', 'COLLECTION', 'CREDIT_REQUEST') THEN 'CUSTOMERS' ELSE 'ORDERS' END,
+  CASE WHEN a.entity_type = 'DISCOUNT' AND a.action = 'APPLY' AND a.after_data ->> 'approved_by' IS NOT NULL THEN 'DECIDE'
+       WHEN a.action IN ('CANCEL', 'REFUND', 'WITHDRAW', 'REMOVE', 'WRITE_OFF') THEN 'CANCEL'
+       WHEN a.action IN ('APPROVE', 'REJECT', 'REVIEW') THEN 'DECIDE'
+       WHEN a.action IN ('REPRINT', 'PRINT_UNPAID') THEN 'OTHER'
+       WHEN a.action IN ('UPDATE', 'CLOSE', 'DELIVERY_CHARGE', 'DELIVERY_CORRECTION', 'DELIVERED', 'WASTE') THEN 'CHANGE' ELSE 'CREATE' END,
+  a.entity_type IN ('CANCELLATION', 'REFUND') OR (a.entity_type = 'DISCOUNT' AND a.action = 'APPLY'),
+  a.actor_id::text, a.actor_role, a.entity_type, a.action, a.entity_id, a.before_data, a.after_data, NULL
+FROM pos_money_audit a
+WHERE a.action NOT IN ('RIDER_PLAN', 'CLOSE_RIDERS_OUT', 'STALE')
+  AND NOT (a.entity_type = 'APPROVAL_REQUEST' AND a.action = 'APPROVE')
+  AND NOT (a.entity_type = 'CANCELLATION' AND a.after_data ->> 'refund_number' IS NOT NULL)
+  AND NOT (a.entity_type = 'DISCOUNT' AND a.action = 'REMOVE' AND a.after_data ->> 'via' IS NOT DISTINCT FROM 'CANCEL')
+  AND NOT (a.action = 'DELIVERY_CHARGE' AND a.after_data ->> 'correction_id' IS NOT NULL)
+UNION ALL
+-- A deal's parts are saved without a PRICES row: when the extra price of what a choice sells differs, the row is a price
+-- change (DEAL_PRICE); after_data says which (extra_changes). A bulk edit of prices only repeats its PRICES row.
+SELECT 'menu_audit', a.id, a.branch_id, a.occurred_at,
+  CASE WHEN a.entity_type IN ('CUSTOMER_GROUP', 'CUSTOMER_LEVEL') THEN 'CUSTOMERS' ELSE 'MENU' END,
+  CASE a.action WHEN 'CREATE' THEN 'CREATE' ELSE 'CHANGE' END, x.action IN ('PRICE_CHANGE', 'DEAL_PRICE'),
+  a.actor_id, a.actor_role, a.entity_type, x.action, a.entity_id, a.before_data,
+  CASE WHEN e.extras IS NULL THEN a.after_data ELSE a.after_data || jsonb_build_object('extra_changes', e.extras) END, NULL
+FROM menu_audit a
+CROSS JOIN LATERAL (SELECT CASE WHEN a.entity_type = 'ITEM' AND a.action = 'UPDATE' AND a.after_data ? 'deal_parts'
+  THEN activity_deal_extras(a.branch_id, a.entity_id, a.occurred_at, a.before_data, a.after_data) END AS extras) e
+CROSS JOIN LATERAL (SELECT CASE WHEN jsonb_path_exists(e.extras, '$[*] ? (@.kind == "CHANGED")') THEN 'DEAL_PRICE' ELSE a.action END AS action) x
+WHERE (a.import_batch_id IS NULL OR a.action IN ('IMPORT', 'PRICE_CHANGE'))
+  AND NOT (a.entity_type = 'BULK_EDIT' AND jsonb_path_exists(a.after_data, '$.cells[*] ? (@.field == "price")')
+    AND NOT jsonb_path_exists(a.after_data, '$.cells[*] ? (@.field != "price")'))
+UNION ALL
+SELECT 'pos_booking_event', a.id, a.branch_id, a.created_at, 'CUSTOMERS',
+  CASE WHEN a.action = 'CREATED' THEN 'CREATE' WHEN a.action IN ('CANCELLED', 'NO_SHOW') THEN 'CANCEL' ELSE 'CHANGE' END, false,
+  a.created_by::text, NULL, 'BOOKING', a.action, a.booking_id, NULL, a.after_data || jsonb_build_object('note', a.note), NULL
+FROM pos_booking_event a
+UNION ALL
+SELECT 'pos_complaint_event', a.id, a.branch_id, a.created_at, 'CUSTOMERS', CASE WHEN a.event_no = 1 THEN 'CREATE' ELSE 'CHANGE' END, false,
+  a.created_by::text, NULL, 'COMPLAINT', CASE WHEN a.event_no = 1 THEN 'CREATE' ELSE 'UPDATE' END, a.complaint_id, NULL,
+  jsonb_build_object('status', a.status, 'priority', a.priority, 'assigned_to', a.assigned_to, 'due_at', a.due_at, 'note', a.note), NULL
+FROM pos_complaint_event a
+UNION ALL
+-- The branch of a login row: the actor's, else the person's. A row with neither (an unknown username) is shown only
+-- while the installation has one branch. username_attempted is never read; details are named one by one.
+SELECT 'identity_audit', a.id, b.branch_id, a.occurred_at, 'USERS',
+  CASE WHEN a.event_type = 'USER_CREATED' THEN 'CREATE'
+       WHEN a.event_type IN ('USER_UPDATED', 'PERMISSIONS_CHANGED', 'PASSWORD_CHANGED', 'PASSWORD_RESET') THEN 'CHANGE' ELSE 'LOGIN' END,
+  a.event_type IN ('LOGIN_FAILED', 'ACCOUNT_LOCKED', 'PERMISSIONS_CHANGED')
+    OR (a.event_type = 'USER_UPDATED' AND (a.details -> 'after') ?| ARRAY['role', 'custom_role_id']),
+  COALESCE(a.actor_user_id, a.target_user_id)::text, a.actor_role, 'LOGIN', a.event_type, a.target_user_id, NULL,
+  jsonb_strip_nulls(jsonb_build_object('reason', a.details -> 'reason', 'source', a.details -> 'source', 'purpose', a.details -> 'purpose',
+    'username_format_invalid', a.details -> 'username_format_invalid', 'failed_attempts', a.details -> 'failed_attempts',
+    'locked_until', a.details -> 'locked_until', 'sessions_revoked', a.details -> 'sessions_revoked', 'was_locked', a.details -> 'was_locked',
+    'quick_test_login', a.details -> 'quick_test_login', 'username', a.details -> 'username', 'display_name', a.details -> 'display_name',
+    'role', a.details -> 'role', 'custom_role_name', a.details -> 'custom_role_name', 'scope', a.details -> 'scope', 'action', a.details -> 'action',
+    'role_id', a.details -> 'role_id', 'base_role', a.details -> 'base_role', 'added', a.details -> 'added', 'removed', a.details -> 'removed'))
+  || CASE WHEN a.event_type IN ('USER_UPDATED', 'PERMISSIONS_CHANGED') THEN jsonb_build_object(
+    'before', (SELECT jsonb_object_agg(f.key, f.value) FROM jsonb_each(CASE jsonb_typeof(a.details -> 'before') WHEN 'object' THEN a.details -> 'before' END) f
+      WHERE f.key IN ('display_name', 'role', 'active', 'kitchen_location_id', 'pos_department_id', 'custom_role_id', 'custom_role_name', 'name', 'description')),
+    'after', (SELECT jsonb_object_agg(f.key, f.value) FROM jsonb_each(CASE jsonb_typeof(a.details -> 'after') WHEN 'object' THEN a.details -> 'after' END) f
+      WHERE f.key IN ('display_name', 'role', 'active', 'kitchen_location_id', 'pos_department_id', 'custom_role_id', 'custom_role_name', 'name', 'description')))
+  ELSE '{}'::jsonb END, a.ip
+FROM identity_audit a
+CROSS JOIN LATERAL (
+  SELECT COALESCE(a.actor_branch_id, (SELECT u.branch_id FROM app_user u WHERE u.id = a.target_user_id),
+    (SELECT CASE WHEN min(u.branch_id) = max(u.branch_id) THEN min(u.branch_id) END FROM app_user u)) AS branch_id) b
+WHERE a.event_type NOT IN ('REFRESH_GRACE_USED', 'STATION_ACCESS_REFUSED', 'APPROVER_VERIFIED')
+  AND NOT (a.event_type = 'SESSIONS_REVOKED' AND a.details ->> 'reason' IS NOT DISTINCT FROM 'REPLACED_BY_LOGIN')
+UNION ALL
+-- Stock. A stock adjustment has no audit table: the document (waiting) and its decision are the record. The adjuster's own
+-- immediate decision is one row (the decision), not two.
+SELECT 'stock_adjustment', a.id, a.branch_id, a.created_at, 'STOCK', 'CREATE', false, a.created_by::text, a.created_role, 'STOCK_ADJUSTMENT', 'CREATE', a.id, NULL,
+  jsonb_build_object('adjustment_number', a.adjustment_number, 'location_id', a.location_id, 'line_count', a.line_count), NULL
+FROM stock_adjustment a
+WHERE NOT EXISTS (SELECT 1 FROM stock_adjustment_decision d WHERE d.adjustment_id = a.id AND d.decided_by = a.created_by)
+UNION ALL
+SELECT 'stock_adjustment_decision', d.id, d.branch_id, d.decided_at, 'STOCK', CASE WHEN d.decided_by = a.created_by THEN 'CHANGE' ELSE 'DECIDE' END,
+  d.decision = 'APPROVED', d.decided_by::text, d.decided_role, 'STOCK_ADJUSTMENT', d.decision, a.id, NULL,
+  jsonb_build_object('adjustment_number', a.adjustment_number, 'location_id', a.location_id, 'line_count', a.line_count, 'reason', d.reason,
+    'requested_by', a.created_by, 'lines', (SELECT jsonb_agg(jsonb_build_object('item_id', l.item_id, 'base_uom_id', l.base_uom_id, 'direction', l.direction,
+        'quantity_base', l.quantity_base::text, 'reason_id', l.reason_id, 'note', l.note, 'balance_after', p.balance_after::text) ORDER BY l.line_no)
+      FROM stock_adjustment_line l LEFT JOIN stock_adjustment_posting p ON p.line_id = l.id WHERE l.adjustment_id = a.id)), NULL
+FROM stock_adjustment_decision d JOIN stock_adjustment a ON a.id = d.adjustment_id
+UNION ALL
+-- Movements: every other type is the second row of a sale, receipt, transfer, count, batch, wastage or return.
+SELECT 'stock_movement_audit', a.id, a.branch_id, a.occurred_at, 'STOCK', CASE a.after_data ->> 'movement_type' WHEN 'OPENING' THEN 'CREATE' ELSE 'CHANGE' END,
+  a.after_data ->> 'movement_type' = 'ADJUSTMENT', a.actor_id, a.actor_role, 'STOCK_MOVEMENT', a.after_data ->> 'movement_type', a.stock_movement_id,
+  a.before_data, a.after_data, NULL
+FROM stock_movement_audit a
+WHERE a.after_data ->> 'movement_type' IN ('OPENING', 'ADJUSTMENT') AND COALESCE(a.after_data ->> 'reason', '') !~* '^\s*stock count cnt-'
+  AND NOT EXISTS (SELECT 1 FROM stock_adjustment_posting p WHERE p.stock_movement_id = a.stock_movement_id)
+UNION ALL
+SELECT 'stock_count_audit', a.id, a.branch_id, a.occurred_at, 'STOCK',
+  CASE a.action WHEN 'START' THEN 'CREATE' WHEN 'SUBMIT' THEN 'CHANGE' WHEN 'CANCEL' THEN 'CANCEL' ELSE 'DECIDE' END,
+  a.action = 'FINALISE' AND jsonb_path_exists(a.after_data, '$.results[*] ? (@.adjustment_movement_id != null)'),
+  a.actor_id, a.actor_role, 'STOCK_COUNT', a.action, a.stock_count_id, a.before_data, a.after_data, NULL
+FROM stock_count_audit a WHERE a.action IN ('START', 'SUBMIT', 'SEND_BACK', 'FINALISE', 'CANCEL')
+UNION ALL
+SELECT 'stock_transfer_audit', a.id, a.branch_id, a.occurred_at, 'STOCK', CASE a.action WHEN 'CREATE' THEN 'CREATE' WHEN 'CANCEL' THEN 'CANCEL' ELSE 'CHANGE' END,
+  false, a.actor_id, a.actor_role, 'STOCK_TRANSFER', a.action, a.stock_transfer_id, a.before_data, a.after_data, NULL
+FROM stock_transfer_audit a
+UNION ALL
+SELECT 'stock_requisition_audit', a.id, a.branch_id, a.occurred_at, 'STOCK',
+  CASE a.action WHEN 'CREATE' THEN 'CREATE' WHEN 'DECIDE' THEN 'DECIDE' WHEN 'CANCEL' THEN 'CANCEL' ELSE 'CHANGE' END,
+  false, a.actor_id, a.actor_role, 'KITCHEN_DEMAND', a.action, a.stock_requisition_id, a.before_data, a.after_data, NULL
+FROM stock_requisition_audit a WHERE a.action NOT IN ('SEND', 'TRANSFER_CANCELLED')
+UNION ALL
+SELECT 'wastage_audit', a.id, a.branch_id, a.occurred_at, 'STOCK', CASE a.action WHEN 'RECORD' THEN 'CREATE' ELSE 'DECIDE' END,
+  false, a.actor_id::text, a.actor_role, 'WASTAGE', a.action, a.wastage_id, NULL, a.after_data, NULL
+FROM wastage_audit a
+WHERE NOT (a.action = 'APPROVE' AND EXISTS (SELECT 1 FROM wastage_audit r WHERE r.wastage_id = a.wastage_id AND r.action = 'RECORD' AND r.actor_id = a.actor_id))
+UNION ALL
+SELECT 'production_audit', a.id, a.branch_id, a.occurred_at, 'STOCK', CASE WHEN a.action = 'RECORD' THEN 'CREATE' WHEN a.action IN ('CANCEL', 'REVERSE') THEN 'CANCEL' ELSE 'CHANGE' END,
+  false, a.actor_id::text, a.actor_role, 'PRODUCTION', a.action, a.batch_id, NULL, a.after_data, NULL
+FROM production_audit a
+UNION ALL
+SELECT 'menu_recipe_audit', a.id, a.branch_id, a.occurred_at, 'STOCK',
+  CASE a.action WHEN 'PROPOSE' THEN 'CREATE' WHEN 'ACTIVATE' THEN 'CHANGE' WHEN 'WITHDRAW' THEN 'CANCEL' ELSE 'DECIDE' END,
+  false, a.actor_id::text, a.actor_role, 'RECIPE', a.action, a.recipe_id, a.before_data, a.after_data, NULL
+FROM menu_recipe_audit a
+UNION ALL
+SELECT 'inventory_audit', a.id, a.branch_id, a.occurred_at, 'STOCK', CASE a.action WHEN 'CREATE' THEN 'CREATE' ELSE 'CHANGE' END,
+  false, a.actor_id, a.actor_role, 'ITEM', a.action, a.item_id, a.before_data, a.after_data, NULL
+FROM inventory_audit a
+UNION ALL
+SELECT 'uom_audit', a.id, a.branch_id, a.occurred_at, 'STOCK', CASE a.action WHEN 'CREATE' THEN 'CREATE' ELSE 'CHANGE' END,
+  false, a.actor_id, a.actor_role, 'UOM', a.action, a.uom_id, a.before_data, a.after_data, NULL
+FROM uom_audit a
+UNION ALL
+SELECT 'brand_audit', a.id, a.branch_id, a.occurred_at, 'STOCK', CASE a.action WHEN 'CREATE' THEN 'CREATE' ELSE 'CHANGE' END,
+  false, a.actor_id, a.actor_role, 'BRAND', a.action, a.brand_id, a.before_data, a.after_data, NULL
+FROM brand_audit a
+UNION ALL
+SELECT 'pack_variant_audit', a.id, a.branch_id, a.occurred_at, 'STOCK', CASE a.action WHEN 'CREATE' THEN 'CREATE' ELSE 'CHANGE' END,
+  false, a.actor_id, a.actor_role, 'PACK', a.action, a.pack_variant_id, a.before_data, a.after_data, NULL
+FROM pack_variant_audit a
+UNION ALL
+SELECT 'item_category_audit', a.id, a.branch_id, a.occurred_at, 'STOCK', CASE a.action WHEN 'CREATE' THEN 'CREATE' ELSE 'CHANGE' END,
+  false, a.actor_id, a.actor_role, 'ITEM_CATEGORY', a.action, a.category_id, a.before_data, a.after_data, NULL
+FROM item_category_audit a
+UNION ALL
+SELECT 'recipe_group_audit', a.id, a.branch_id, a.occurred_at, 'STOCK', CASE a.action WHEN 'CREATE' THEN 'CREATE' ELSE 'CHANGE' END,
+  false, a.actor_id, a.actor_role, 'RECIPE_GROUP', a.action, a.group_id, a.before_data, a.after_data, NULL
+FROM recipe_group_audit a
+UNION ALL
+SELECT 'stock_location_audit', a.id, a.branch_id, a.occurred_at, 'STOCK', CASE a.action WHEN 'CREATE' THEN 'CREATE' ELSE 'CHANGE' END,
+  false, a.actor_id, a.actor_role, 'LOCATION', a.action, a.location_id, a.before_data, a.after_data, NULL
+FROM stock_location_audit a
+UNION ALL
+SELECT 'inventory_setting_audit', a.id, a.branch_id, a.occurred_at, 'STOCK', 'CHANGE',
+  false, a.actor_id::text, a.actor_role, 'STOCK_SETTING', 'UPDATE', NULL, a.before_data, a.after_data, NULL
+FROM inventory_setting_audit a
+UNION ALL
+SELECT 'stock_adjustment_reason_audit', a.id, a.branch_id, a.occurred_at, 'STOCK', CASE a.action WHEN 'CREATE' THEN 'CREATE' ELSE 'CHANGE' END,
+  false, a.actor_id::text, a.actor_role, 'ADJUSTMENT_REASON', a.action, a.reason_id, a.before_data, a.after_data, NULL
+FROM stock_adjustment_reason_audit a WHERE a.action <> 'SEED'
+UNION ALL
+SELECT 'stock_count_setup_audit', a.id, a.branch_id, a.occurred_at, 'STOCK', CASE a.action WHEN 'CREATE' THEN 'CREATE' ELSE 'CHANGE' END,
+  false, a.actor_id::text, a.actor_role, 'COUNT_' || a.entity_type, a.action, a.entity_id, a.before_data, a.after_data, NULL
+FROM stock_count_setup_audit a WHERE a.action <> 'SEED'
+UNION ALL
+-- Purchases. A receipt's rows in purchase_order_audit (RECEIPT) and purchase_record_audit are the same action.
+SELECT 'purchase_order_audit', a.id, a.branch_id, a.occurred_at, 'PURCHASES', CASE a.action WHEN 'CREATE' THEN 'CREATE' WHEN 'CANCEL' THEN 'CANCEL' ELSE 'CHANGE' END,
+  false, a.actor_id, a.actor_role, 'PURCHASE_ORDER', a.action, a.purchase_order_id, a.before_data, a.after_data, NULL
+FROM purchase_order_audit a WHERE a.action <> 'RECEIPT'
+UNION ALL
+SELECT 'goods_receipt_audit', a.id, a.branch_id, a.occurred_at, 'PURCHASES', 'CREATE',
+  false, a.actor_id, a.actor_role, 'GOODS_RECEIPT', a.action, a.goods_receipt_id, a.before_data, a.after_data, NULL
+FROM goods_receipt_audit a
+UNION ALL
+SELECT 'purchase_record_audit', a.id, a.branch_id, a.occurred_at, 'PURCHASES', 'CREATE',
+  false, a.actor_id, a.actor_role, 'PURCHASE', a.action, a.purchase_record_id, a.before_data, a.after_data, NULL
+FROM purchase_record_audit a WHERE NOT EXISTS (SELECT 1 FROM goods_receipt_line l WHERE l.purchase_record_id = a.purchase_record_id)
+UNION ALL
+SELECT 'purchase_return_audit', a.id, a.branch_id, a.occurred_at, 'PURCHASES', 'CANCEL',
+  false, a.actor_id::text, a.actor_role, 'PURCHASE_RETURN', a.action, a.purchase_return_id, NULL, a.after_data, NULL
+FROM purchase_return_audit a
+UNION ALL
+SELECT 'purchase_demand_audit', a.id, a.branch_id, a.occurred_at, 'PURCHASES', CASE a.action WHEN 'CREATE' THEN 'CREATE' WHEN 'CANCEL' THEN 'CANCEL' ELSE 'DECIDE' END,
+  false, a.actor_id::text, a.actor_role, 'PURCHASE_DEMAND', a.action, a.purchase_demand_id, NULL, a.after_data, NULL
+FROM purchase_demand_audit a
+UNION ALL
+SELECT 'repeat_order_audit', a.id, a.branch_id, a.occurred_at, 'PURCHASES',
+  CASE a.action WHEN 'REPEAT_CREATE' THEN 'CREATE' WHEN 'DRAFT_CONFIRM' THEN 'DECIDE' WHEN 'DRAFT_SKIP' THEN 'DECIDE' ELSE 'CHANGE' END,
+  false, a.actor_id::text, a.actor_role, 'REPEATING_ORDER', a.action, a.repeat_order_id, a.before_data, a.after_data, NULL
+FROM repeat_order_audit a
+UNION ALL
+SELECT 'supplier_audit', a.id, a.branch_id, a.occurred_at, 'PURCHASES', CASE a.action WHEN 'CREATE' THEN 'CREATE' ELSE 'CHANGE' END,
+  false, a.actor_id, a.actor_role, 'SUPPLIER', a.action, a.supplier_id, a.before_data, a.after_data, NULL
+FROM supplier_audit a
+UNION ALL
+SELECT 'supplier_price_audit', a.id, a.branch_id, a.occurred_at, 'PURCHASES', CASE a.action WHEN 'PRICE_SET' THEN 'CREATE' ELSE 'CHANGE' END,
+  a.action = 'PRICE_CHANGE', a.actor_id::text, a.actor_role, 'SUPPLIER_PRICE', a.action, a.supplier_id, a.before_data, a.after_data, NULL
+FROM supplier_price_audit a
+UNION ALL
+SELECT 'supplier_ledger_audit', a.id, a.branch_id, a.occurred_at, 'PURCHASES',
+  CASE WHEN a.action IN ('PAYMENT_CREATE', 'OPENING_SET') THEN 'CREATE' WHEN a.action = 'REVERSAL_CREATE' THEN 'CANCEL'
+       WHEN a.action IN ('CHEQUE_CLEAR', 'CHEQUE_BOUNCE', 'OPENING_CORRECT') THEN 'CHANGE' ELSE 'DECIDE' END,
+  false, a.actor_id::text, a.actor_role, 'SUPPLIER_LEDGER', a.action, a.supplier_id, a.before_data, a.after_data, NULL
+FROM supplier_ledger_audit a
+WHERE NOT (a.action IN ('PAYMENT_APPROVE', 'REVERSAL_APPROVE') AND EXISTS (SELECT 1 FROM supplier_ledger_audit c
+  WHERE c.entity_id = COALESCE(a.after_data ->> 'payment_id', a.after_data ->> 'reversal_id')::uuid AND c.actor_id = a.actor_id))
+UNION ALL
+-- Accounting: hand-made entries and settings; an entry the system posts by itself has no person.
+SELECT 'acc_audit', a.id, a.branch_id, a.occurred_at, 'ACCOUNTING',
+  CASE WHEN a.action IN ('ACCOUNT_CREATE', 'YEAR_CREATE', 'ENTRY_CREATE', 'LINK_CREATE', 'FILE_ADD') THEN 'CREATE' WHEN a.action IN ('ENTRY_APPROVE', 'ENTRY_REJECT') THEN 'DECIDE' ELSE 'CHANGE' END,
+  false, a.actor_id::text, a.actor_role, 'ACCOUNTS', a.action, a.entity_id, a.before_data, a.after_data, NULL
+FROM acc_audit a WHERE a.actor_id IS NOT NULL;
 DROP VIEW pos_tax_line;
 DROP FUNCTION pos_price_before_tax(text, numeric);
+DROP TRIGGER pos_refund_part_tax_group_state ON pos_refund_part;
 DROP TRIGGER pos_refund_tax_group_state ON pos_refund;
 DROP TRIGGER pos_bill_tax_group_state ON pos_bill;
+DROP TRIGGER pos_payment_tax_group_state ON pos_payment;
 DROP TRIGGER pos_payment_tax_group_guard ON pos_payment;
 DROP TRIGGER pos_payment_method_tax_group_guard ON pos_payment_method;
 DROP TRIGGER pos_setting_tax_riders_guard ON pos_setting;

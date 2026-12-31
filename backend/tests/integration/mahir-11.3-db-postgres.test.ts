@@ -60,7 +60,7 @@ const draw = async (q: Q, kind: string) => (await q(`INSERT INTO pos_doc_counter
 
 interface Part { method: 'cash' | 'card'; amount: string; group?: string | null }
 /** One payment as the service writes it: bill, parts, drawer entry, order paid. `change` is what a wrong service would write. */
-async function writeBill(q: Q, order: Json, shift: Json, base: string, tax: SplitTax, parts: Part[], change: Json = {}): Promise<string> {
+async function writeBill(q: Q, order: Json, shift: Json, base: string, tax: SplitTax, parts: Part[], change: Json = {}, afterBill = async () => { /* nothing */ }): Promise<string> {
   const setting = (await q(`SELECT * FROM pos_setting WHERE branch_id = 'branch-main'`))[0]!;
   const on = setting.tax_invoice_on as boolean;
   const bill: Json = {
@@ -73,6 +73,7 @@ async function writeBill(q: Q, order: Json, shift: Json, base: string, tax: Spli
   };
   const names = Object.keys(bill);
   await q(`INSERT INTO pos_bill (${names.join(', ')}) VALUES (${names.map((_, i) => `$${i + 1}`).join(', ')})`, names.map(n => bill[n]));
+  await afterBill();
   for (const [i, part] of parts.entries()) {
     const id = randomUUID();
     const cash = part.method === 'cash';
@@ -343,16 +344,34 @@ describe('two rates, as the runtime role', () => {
     await setSetting({ digital_tax_rate: '8' });
   });
 
+  it('the check brought forward (SET CONSTRAINTS ... IMMEDIATE) before the parts are there does not let a wrong bill through', async () => {
+    const early = (q: Q, name: string) => async () => { await q(`SET CONSTRAINTS ${name} IMMEDIATE`); await q(`SET CONSTRAINTS ${name} DEFERRED`); };
+    const attack = async (tax: SplitTax, parts: Part[]) => {
+      const order = await newOrder();
+      const shift = await shiftRow();
+      return asRuntime(q => writeBill(q, order, shift, '1000.00', tax, parts, {}, early(q, 'pos_bill_tax_group_state')));
+    };
+    // The whole bill by card at the cash rate; and half of it.
+    await expect(attack(split('1150.00', '0.00'), [{ method: 'card', amount: '1150.00' }])).rejects.toThrow(/its digital payments \(1150\.00\) carry the digital rate/);
+    await expect(attack(split('1150.00', '0.00'), [{ method: 'cash', amount: '610.00' }, { method: 'card', amount: '540.00' }])).rejects.toThrow(/its digital payments \(540\.00\)/);
+    // A right bill written the same way passes.
+    await attack(split('1150.00', '0.00'), [{ method: 'cash', amount: '1150.00' }]);
+  });
+
   it('refunds of a two-rate bill: each rate gives back its own tax, the last refund takes the rest; a wrong share is refused', async () => {
     const bill = await pay(HALF, split('575.00', '540.00'));
     const parts = Object.fromEntries((await rows('SELECT id, tax_group FROM pos_payment WHERE bill_id = $1', [bill])).map(p => [p.tax_group, p.id])) as Record<string, string>;
     const shift = await shiftRow();
     const order = (await rows('SELECT order_id FROM pos_bill WHERE id = $1', [bill]))[0]!.order_id as string;
-    const refund = (cash: string, digital: string, tax: string, digitalTax: string | null, digitalAmount: string | null = digital) => asRuntime(async q => {
+    const refund = (cash: string, digital: string, tax: string, digitalTax: string | null, digitalAmount: string | null = digital, early = false) => asRuntime(async q => {
       const id = randomUUID();
       await q(`INSERT INTO pos_refund (id, branch_id, refund_number, bill_id, order_id, business_day_id, shift_id, refunded_by, amount, tax_amount, digital_amount, digital_tax_amount, reason)
         VALUES ($1, 'branch-main', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'Not sweet')`,
       [id, await draw(q, 'REFUND'), bill, order, shift.business_day_id, shift.id, h.users.Cashier!.id, money(paisa(cash) + paisa(digital)), tax, digitalAmount, digitalTax]);
+      if (early) {
+        await q('SET CONSTRAINTS pos_refund_tax_group_state IMMEDIATE');
+        await q('SET CONSTRAINTS pos_refund_tax_group_state DEFERRED');
+      }
       let no = 0;
       for (const [group, amount] of [['CASH', cash], ['DIGITAL', digital]] as const) {
         if (paisa(amount) === 0n) continue;
@@ -367,6 +386,8 @@ describe('two rates, as the runtime role', () => {
     await expect(refund('0.00', '100.00', '10.31', '10.31')).rejects.toThrow(/its share of the bill's tax/); // the mixed rate
     await expect(refund('0.00', '100.00', '7.41', null, null)).rejects.toThrow(/how much of it is digital/);
     await expect(refund('100.00', '0.00', '7.41', '7.41', '100.00')).rejects.toThrow(/its digital money/);
+    // The refund's own check brought forward while it has no part yet: card money given back at the cash rate.
+    await expect(refund('0.00', '100.00', '13.04', '0.00', '0.00', true)).rejects.toThrow(/its digital money \(0\.00\)/);
     await expect(refund('0.00', '541.00', '40.00', '40.00')).rejects.toThrow(/more than what is left/);
     await refund('0.00', '100.00', '7.41', '7.41'); // 100 × 40 / 540
     await refund('200.00', '0.00', '26.09', '0.00'); // 200 × 75 / 575
