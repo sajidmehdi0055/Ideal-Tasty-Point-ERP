@@ -299,7 +299,7 @@ export function ItemForm({
       <Input
         label="Base UOM"
         required
-        hint='Must match an active unit in UOM Master (e.g. "kg", "pcs"; not case-sensitive). A picker is coming later.'
+        hint='Must match an active unit in UOM Master (e.g. "kg", "pcs"; not case-sensitive).'
         value={values.base_uom}
         onChange={handleChange('base_uom')}
         error={fieldErrors.base_uom}

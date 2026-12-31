@@ -256,7 +256,7 @@ function CategoryPanel({
             <li
               key={row.id}
               data-testid={`category-${row.id}`}
-              className={`group flex items-start gap-1 rounded-control ${overIndex === index && dragIndex !== null && dragIndex !== index ? 'outline outline-2 outline-focus' : ''} ${dragIndex === index ? 'opacity-50' : ''}`}
+              className={`group flex flex-wrap items-start gap-1 rounded-control ${overIndex === index && dragIndex !== null && dragIndex !== index ? 'outline outline-2 outline-focus' : ''} ${dragIndex === index ? 'opacity-50' : ''}`}
               draggable={canOrder && !ordering}
               onDragStart={event => {
                 if (!canOrder) return;
@@ -287,12 +287,12 @@ function CategoryPanel({
                   <GripVerticalIcon className="h-4 w-4" />
                 </span>
               ) : null}
-              {/* min-w-0 + flex-1: a long name (often Urdu) truncates instead of pushing Edit / Off out of the panel. */}
+              {/* The name keeps at least 140 px: in a narrow panel the buttons go to a line of their own under it. A longer name (often Urdu) truncates. */}
               <button
                 type="button"
                 aria-pressed={selected === row.id}
                 title={row.name_ur ? `${row.name} — ${row.name_ur}` : row.name}
-                className={`${entryClass(selected === row.id)} min-w-0 flex-1`}
+                className={`${entryClass(selected === row.id)} min-w-[140px] flex-1`}
                 onClick={() => onSelect(row.id)}
               >
                 <span className="min-w-0">
@@ -309,7 +309,7 @@ function CategoryPanel({
                 </span>
               </button>
               {canManage ? (
-                <div className="flex shrink-0 gap-0.5 pt-1">
+                <div className="ml-auto flex shrink-0 gap-0.5 pt-1">
                   {canOrder ? (
                     <>
                       <Button size="xs" variant="ghost" aria-label={`Move ${row.name} up`} disabled={index === 0 || ordering} onClick={() => void move(index, index - 1)}>

@@ -50,7 +50,7 @@ function DaysScreen() {
             <Badge tone={day.status === 'OPEN' ? 'success' : 'neutral'} dot>
               {day.status === 'OPEN' ? 'Open' : 'Closed'}
             </Badge>
-            <span className="min-w-0 flex-1 text-ink-secondary">
+            <span className="w-full text-ink-secondary sm:w-auto sm:min-w-0 sm:flex-1">
               Started {formatDateTime(day.opened_at)} by {day.opened_by_name}
               {day.closed_at ? ` · closed ${formatDateTime(day.closed_at)}${day.closed_by_name ? ` by ${day.closed_by_name}` : ''}` : ''}
             </span>

@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import { ErrorState, LoadingState } from '../../design-system/components';
 import { XIcon } from '../../design-system/icons';
-import { ORDER_TYPE_COLOURS } from '../pos/order-types';
+import { ORDER_TYPE_COLOURS, ORDER_TYPE_TEXT_COLOURS } from '../pos/order-types';
 import { describeKdsError, KDS_TEXT, orderTypeLabel } from './messages';
 import { useMinutesSince } from './clock';
 import { fitsTab, fitsToken, itemTotals, KDS_TABS, readViewMode, saveViewMode, type KdsTab, type KdsViewMode } from './kds-view';
@@ -94,7 +94,7 @@ export function KdsBoardView({
         <div role="group" aria-label="Order type" className="flex flex-wrap overflow-hidden rounded-control">
           {KDS_TABS.map(key => {
             const active = key === tab;
-            const colour = key === 'ALL' ? 'bg-action' : ORDER_TYPE_COLOURS[key];
+            const colour = key === 'ALL' ? 'bg-action text-on-action' : `${ORDER_TYPE_COLOURS[key]} ${ORDER_TYPE_TEXT_COLOURS[key]}`;
             const label = key === 'ALL' ? KDS_TEXT.allOrders : orderTypeLabel(key);
             return (
               <button
@@ -102,7 +102,7 @@ export function KdsBoardView({
                 type="button"
                 aria-pressed={active}
                 onClick={() => setTab(key)}
-                className={`min-h-[48px] min-w-[104px] px-3 text-[17px] font-semibold text-on-action ${colour} ${
+                className={`min-h-[48px] min-w-[104px] px-3 text-[17px] font-semibold ${colour} ${
                   active ? 'shadow-[inset_0_-5px_0_rgba(0,0,0,0.35)]' : 'opacity-85'
                 }`}
               >
@@ -140,7 +140,7 @@ export function KdsBoardView({
           placeholder={KDS_TEXT.tokenSearchHint}
           value={token}
           onChange={event => setToken(event.target.value)}
-          className="h-[44px] w-[240px] max-w-full rounded-control border-2 border-danger-solid bg-canvas px-3 text-[17px] text-ink outline-none"
+          className="h-[44px] w-[240px] max-w-full rounded-control border-2 border-line-strong bg-canvas px-3 text-[17px] text-ink outline-none focus:border-primary-500"
         />
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-3 p-3 lg:flex-row">

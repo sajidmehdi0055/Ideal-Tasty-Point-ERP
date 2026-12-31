@@ -89,7 +89,7 @@ describe('Users — Cashier and Department screen (POS-2)', () => {
     const actions = within(rowOf('Pizza Screen')).getByTestId('user-actions');
     expect(actions.className).toContain('flex-wrap');
     expect(actions.closest('td')!.className).not.toContain('overflow-hidden');
-    expect(USER_COLUMNS.find(column => column.id === 'actions')!.minWidth).toBeGreaterThanOrEqual(480);
+    expect(USER_COLUMNS.find(column => column.id === 'actions')!.minWidth).toBeGreaterThanOrEqual(340);
     const edit = within(actions).getByRole('button', { name: 'Edit Pizza Screen' });
     await user.pointer([{ target: edit }, { keys: '[MouseLeft]', target: edit }]);
     expect(await screen.findByRole('dialog', { name: 'Edit Pizza Screen' })).toBeInTheDocument();

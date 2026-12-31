@@ -28,7 +28,7 @@ import type { Booking, BookingDetail, BookingInput, BookingKind } from './types'
  */
 export function BookingFormPage() {
   const { id } = useParams();
-  if (!useCan()('booking.manage')) return <NoAccessState title="Booking likhne ki ijazat nahi" who="" message={NO_PERMISSION_MESSAGE} />;
+  if (!useCan()('booking.manage')) return <NoAccessState title={`You don't have access to ${id ? 'Edit booking' : 'New booking'}`} who="" message={NO_PERMISSION_MESSAGE} />;
   return id ? <EditBooking key={id} id={id} /> : <BookingForm booking={null} onReload={() => undefined} />;
 }
 

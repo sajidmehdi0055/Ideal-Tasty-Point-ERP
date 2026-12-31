@@ -118,9 +118,14 @@ export function SendFromDemandDialog({ demand, defaultFromId, onSent, onStale, o
         else setFormError(`${error.message} ${suffix}`);
         return;
       }
-      case 'NO_STOCK_RECORD':
-        setFormError(`An item has no stock entry at ${fromLabel} yet. Enter its opening stock there first, or send from another location. ${suffix}`);
+      case 'NO_STOCK_RECORD': {
+        // The answer names the line (details.lines[0]: item_id, and line_no = its place among the lines sent).
+        const refused = Array.isArray(error.details?.lines) ? (error.details.lines[0] as { line_no?: unknown; item_id?: unknown } | undefined) : undefined;
+        const line =
+          demand.lines.find(entry => entry.item_id === refused?.item_id) ?? (typeof refused?.line_no === 'number' ? toSend[refused.line_no - 1] : undefined);
+        setFormError(`${line ? line.item_name : 'An item'} has no stock entry at ${fromLabel} yet. Enter its opening stock there first, or send from another location. ${suffix}`);
         return;
+      }
       case 'APPROVAL_REQUIRED':
       case 'QUANTITY_EXCEEDS_OPEN':
       case 'REQUISITION_STATUS_CONFLICT':

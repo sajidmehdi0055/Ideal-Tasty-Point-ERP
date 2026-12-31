@@ -20,7 +20,7 @@ import { useFreshRead } from './use-fresh-read';
  * docs/design/mahir-9.2/Floor.dc.html): what every table is doing now. `booking.view`; the states are the server's.
  */
 export function FloorPage() {
-  if (!useCan()('booking.view')) return <NoAccessState title="Hall status dekhne ki ijazat nahi" who="" message={NO_PERMISSION_MESSAGE} />;
+  if (!useCan()('booking.view')) return <NoAccessState title="You don't have access to Hall status" who="" message={NO_PERMISSION_MESSAGE} />;
   return <FloorScreen />;
 }
 

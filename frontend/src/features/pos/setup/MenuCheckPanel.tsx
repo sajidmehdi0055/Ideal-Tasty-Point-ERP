@@ -55,10 +55,10 @@ export function MenuCheckPanel({ reloadToken, onFixed }: { reloadToken: number; 
     };
   }, [canRecipes, reloadToken, refresh]);
 
-  if (state.status === 'loading') return <aside className="w-full xl:w-[320px]"><LoadingState label="Checking the menu…" rows={3} /></aside>;
+  if (state.status === 'loading') return <aside className="w-full 2xl:w-[320px]"><LoadingState label="Checking the menu…" rows={3} /></aside>;
   if (state.status === 'error') {
     return (
-      <aside className="w-full xl:w-[320px]">
+      <aside className="w-full 2xl:w-[320px]">
         <ErrorState title="Couldn't check the menu" message={state.message} onRetry={() => setRefresh(token => token + 1)} />
       </aside>
     );
@@ -66,7 +66,7 @@ export function MenuCheckPanel({ reloadToken, onFixed }: { reloadToken: number; 
   const { check } = state;
   const toggle = (key: string) => setOpen(current => (current === key ? null : key));
   return (
-    <aside aria-label="Menu check" className="w-full shrink-0 rounded-card border border-line bg-canvas p-4 xl:w-[320px]">
+    <aside aria-label="Menu check" className="w-full shrink-0 rounded-card border border-line bg-canvas p-4 2xl:w-[320px]">
       <h2 className="mb-3 text-[15px] font-bold text-ink">Menu check</h2>
       <ul className="flex flex-col divide-y divide-line text-[13px]">
         <CheckLine
