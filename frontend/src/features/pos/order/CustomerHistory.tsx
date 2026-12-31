@@ -165,7 +165,7 @@ export function CustomerHistoryPopup({
                   </div>
                   <div className="text-[15px] font-semibold text-ink">{itemsText(order)}</div>
                 </div>
-                <b className="shrink-0 text-[15px] tabular-nums">{formatRs(order.items_total)}</b>
+                <b className="shrink-0 text-[15px] tabular-nums">{formatRs(order.bill_total)}</b>
                 {onRepeat ? (
                   <Button size="sm" onClick={() => onRepeat(order)}>
                     Dobara order

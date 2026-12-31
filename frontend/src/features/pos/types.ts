@@ -737,6 +737,8 @@ export interface HistoryOrderLine {
 }
 export interface HistoryOrder {
   order_id: string; order_number: number; created_at: string; order_type: OrderType; items_total: Money;
+  /** The bill's amount, or what it would be now, as on every order list. */
+  bill_total: Money;
   cancelled_whole: boolean;
   /** Mahir 1.3 (6.4). */
   order_reference: string | null;

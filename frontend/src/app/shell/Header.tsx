@@ -56,7 +56,8 @@ export function Header({ showMenuButton, onOpenNav, triggerRef, slotRef }: Heade
           </button>
         </Tooltip>
       ) : null}
-      <div className="min-w-0 flex-1">
+      {/* Clipped: with the Counter's tabs in the slot there is no room left, and the path must not show behind them. */}
+      <div className="min-w-0 flex-1 overflow-hidden">
         {crumbs.length > 1 ? (
           <nav aria-label="Breadcrumb" className="hidden md:block">
             <ol className="flex items-center gap-1 text-xs font-medium text-ink-muted">
@@ -66,7 +67,7 @@ export function Header({ showMenuButton, onOpenNav, triggerRef, slotRef }: Heade
                   <ChevronRightIcon className="h-3 w-3" />
                 </li>
               ))}
-              <li aria-current="page" className="text-ink-secondary">
+              <li aria-current="page" className="min-w-0 truncate text-ink-secondary">
                 {crumbs[crumbs.length - 1]}
               </li>
             </ol>

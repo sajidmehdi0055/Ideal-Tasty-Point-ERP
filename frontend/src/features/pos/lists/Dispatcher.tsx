@@ -180,7 +180,7 @@ export function Dispatcher({
           </span>
           {lateNote(order)}
         </div>
-        <dl className="grid grid-cols-3 gap-x-3 gap-y-1 text-[12.5px] sm:grid-cols-6" data-testid="dispatch-times">
+        <dl className="grid grid-cols-3 gap-x-3 gap-y-1 text-[12.5px]" data-testid="dispatch-times">
           {(
             [
               ['OT', time(order.placed_at)],

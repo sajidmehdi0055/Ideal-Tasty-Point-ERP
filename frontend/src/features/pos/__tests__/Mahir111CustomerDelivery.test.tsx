@@ -344,6 +344,7 @@ describe('F-4 / F-5: Rider aur area and the correction', () => {
     ];
     const api = riderRoutes({
       'GET /api/pos/orders/handover-candidates': () => json([CAND_1]),
+      'GET /api/pos/orders': () => json([{ ...kitchen, area_name: 'Township', delivery_charge: '250.00' }]),
       'PUT /api/pos/orders/o12/planned-rider': () => json({ ...kitchen, planned_rider_id: 'r1', live_version: '51' }),
       'GET /api/pos/orders/o12': () => json(deliveryOrder({ id: 'o12', order_number: 1046, kitchen_status: 'IN_KITCHEN' })),
     });
@@ -354,7 +355,9 @@ describe('F-4 / F-5: Rider aur area and the correction', () => {
     const row = await within(box).findByTestId('rider-area-row-o12');
     expect(row).toHaveTextContent('In kitchen');
     expect(row).toHaveTextContent('Sara');
-    expect(row).not.toHaveTextContent('Rs '); // the board row has no charge
+    // The board row has no area and no charge: they come from the order list (state=IN_KITCHEN).
+    await waitFor(() => expect(row).toHaveTextContent('Sara · Township'));
+    expect(row).toHaveTextContent('Rs 250');
     expect(within(box).getByTestId('rider-area-row-o9')).toBeInTheDocument();
     for (const id of ['o1', 'o13', 'o14', 'o15', 'o16']) expect(within(box).queryByTestId(`rider-area-row-${id}`)).toBeNull();
     expect(api.calls('GET', '/api/pos/orders/handover-candidates')).toHaveLength(1);

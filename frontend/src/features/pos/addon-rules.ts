@@ -21,9 +21,9 @@ export function addonRule(group: { min_select?: number | null | undefined; max_s
 
 export const isLazmi = (rule: AddonRule) => rule.min >= 1;
 
-/** "0 se 3", "1" (min = max), "0 se koi had nahi". */
+/** "0 se 3", "1" (min = max), "Marzi se, jitne chahein" (no limit), "Kam se kam 2". */
 export function ruleRange(rule: AddonRule): string {
-  if (rule.max === null) return `${rule.min} se koi had nahi`;
+  if (rule.max === null) return rule.min === 0 ? 'Marzi se, jitne chahein' : `Kam se kam ${rule.min}`;
   if (rule.max === rule.min) return String(rule.min);
   return `${rule.min} se ${rule.max}`;
 }

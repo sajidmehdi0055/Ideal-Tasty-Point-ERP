@@ -148,7 +148,9 @@ export interface HistoryOrderLine {
   addons: { addon_id: string; name: string; unit_price: Money }[]; instruction: string | null;
 }
 export interface HistoryOrder {
-  order_id: string; order_number: number; created_at: string; order_type: OrderType; items_total: Money; cancelled_whole: boolean;
+  order_id: string; order_number: number; created_at: string; order_type: OrderType; items_total: Money;
+  /** The bill's amount, or what it would be now (as every order list: delivery charge, discount and tax in it). */
+  bill_total: Money; cancelled_whole: boolean;
   /** Mahir 1.3 (6.4): the order's Reference / Token / Car no., else null. */
   order_reference: string | null;
   lines: HistoryOrderLine[];

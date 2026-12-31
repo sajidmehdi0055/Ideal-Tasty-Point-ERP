@@ -399,7 +399,7 @@ export function CustomerSearch({
   const input = useRef<HTMLInputElement>(null);
   const pickedText = picked ? `${picked.name} · ${picked.phone}` : null;
 
-  // A picked customer shows from the start (name first; a long one ends in "…"), not scrolled to where the typing ended.
+  // A picked customer's phone (his name stands above the field, CartPanel) shows from the start, not scrolled to where the typing ended.
   useLayoutEffect(() => {
     const field = input.current;
     if (!pickedText || !field) return;
@@ -456,7 +456,7 @@ export function CustomerSearch({
           aria-label="Customer naam ya phone"
           placeholder="Walk-In (naam ya phone)"
           ref={input}
-          value={pickedText ?? text}
+          value={picked ? picked.phone : text}
           title={pickedText ?? undefined}
           readOnly={picked !== null}
           onChange={event => {
@@ -473,7 +473,7 @@ export function CustomerSearch({
           }}
           autoComplete="off"
           aria-invalid={error ? true : undefined}
-          className="min-w-0 flex-1 truncate border-0 bg-transparent text-[15px] text-ink outline-none"
+          className={`min-w-0 flex-1 truncate border-0 bg-transparent ${picked ? 'text-[13px] tabular-nums' : 'text-[15px]'} text-ink outline-none`}
         />
         {picked ? (
           <button type="button" onClick={onClear} aria-label="Customer hatayen" className="flex h-8 w-8 items-center justify-center rounded-control text-ink-secondary hover:bg-canvas-hover">

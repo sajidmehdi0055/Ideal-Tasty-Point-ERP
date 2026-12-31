@@ -31,7 +31,7 @@ const SARA: CounterCustomer = counterCustomer({
 });
 
 const HISTORY_ORDER: HistoryOrder = {
-  order_id: 'o77', order_number: 1001, created_at: '2026-12-14T09:00:00.000Z', order_type: 'DELIVERY', items_total: '3100.00', cancelled_whole: false, order_reference: null,
+  order_id: 'o77', order_number: 1001, created_at: '2026-12-14T09:00:00.000Z', order_type: 'DELIVERY', items_total: '3100.00', bill_total: '3250.00', cancelled_whole: false, order_reference: null,
   lines: [
     // Pizza Medium was 1,100 then (today 1,200), with Extra cheese 150 (same today).
     { line_kind: 'ITEM', menu_item_id: 'a1', menu_item_size_id: 'b1', deal_part_id: null, parent_line_id: null, item_name: 'Chicken Tikka Pizza', size_name: 'Medium', quantity: 1, unit_price: '1100.00', addons: [{ addon_id: 'f2', name: 'Extra cheese', unit_price: '150.00' }], instruction: 'No onion' },
@@ -90,7 +90,9 @@ describe('Mahir 1.2: Counter customer search, address and stats (contract 6.1, 6
     await pickSara(user);
     // Debounced: one request for the whole typed text.
     expect(api.calls('GET', '/api/pos/customers/lookup')).toHaveLength(1);
-    expect(search()).toHaveValue('Sara Ahmed · 0321 0000101');
+    // The whole name above the field, the phone in it.
+    expect(screen.getByTestId('picked-customer-name')).toHaveTextContent('Sara Ahmed');
+    expect(search()).toHaveValue('0321 0000101');
     // Shown from the start (name first, not scrolled to where the typing ended); the full text on hover.
     expect(search()).toHaveAttribute('title', 'Sara Ahmed · 0321 0000101');
     expect((search() as HTMLInputElement).selectionStart).toBe(0);
@@ -205,7 +207,7 @@ describe('Mahir 1.2: "Naya customer" (A2, contract 6.2)', () => {
     expect(api.calls('POST', '/api/pos/customers/counter')).toHaveLength(0);
     await user.type(within(popup).getByLabelText(/^Wajah \(zaroori\)/), 'Fake order');
     await user.click(within(popup).getByRole('button', { name: 'Save karein' }));
-    await waitFor(() => expect(search()).toHaveValue('Hamza · 0333 5551234'));
+    await waitFor(() => expect(search()).toHaveValue('0333 5551234'));
     const body = api.calls('POST', '/api/pos/customers/counter')[0]!.body as Record<string, unknown>;
     expect(body).toMatchObject({ name: 'Hamza', phone: '0333 5551234', customer_type: 'BUSINESS', ntn: '1234567-8', blacklisted: true, blacklist_reason: 'Fake order', address: { label: 'GHAR', address_text: 'House 1', delivery_area_id: 'ar1' } });
     expect(body).not.toHaveProperty('credit_allowed');
@@ -228,7 +230,7 @@ describe('Mahir 1.2: "Naya customer" (A2, contract 6.2)', () => {
     expect(within(popup).getByRole('textbox', { name: /^Naam/ })).toHaveValue('Sara');
     await user.type(within(popup).getByLabelText(/^Mobile/), '0321 0000101');
     await user.click(within(popup).getByRole('button', { name: 'Save karein' }));
-    await waitFor(() => expect(search()).toHaveValue('Sara Ahmed · 0321 0000101'));
+    await waitFor(() => expect(search()).toHaveValue('0321 0000101'));
     expect(screen.queryByRole('dialog', { name: 'Naya customer' })).not.toBeInTheDocument();
   });
 
@@ -284,6 +286,8 @@ describe('Mahir 1.2: history and "Dobara order" (A6, contract 3, 6.5)', () => {
     const popup = await screen.findByRole('dialog', { name: 'Pichle orders · Sara Ahmed' });
     expect(await within(popup).findByTestId('history-stats')).toHaveTextContent('Kul orders12');
     expect(within(popup).getByTestId('history-order-1001')).toHaveTextContent('1 × Chicken Tikka Pizza Medium, 2 × Pepsi, 1 × Zinger Burger, 1 × Deal 1');
+    // The bill's amount (with its delivery charge), as every order list; not the items' 3,100.
+    expect(within(popup).getByTestId('history-order-1001')).toHaveTextContent('Rs 3,250');
     expect(within(popup).getByTestId('history-order-990')).toHaveTextContent('Cancelled');
     expect(within(popup).getByText('Cart ki 1 line hat kar naya cart banega.')).toBeInTheDocument();
     await user.click(within(within(popup).getByTestId('history-order-1001')).getByRole('button', { name: 'Dobara order' }));

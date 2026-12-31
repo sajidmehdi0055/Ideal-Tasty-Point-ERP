@@ -153,7 +153,7 @@ function PosScreen() {
   const user = useCurrentUser();
   const toast = useToast();
   // "Sent" toasts at the top, one at a time: never over Send to kitchen (review fix MINOR-2).
-  useToastPlacement('top');
+  useToastPlacement('bottom-left');
   const canSell = can(user, 'pos.order.create');
   const canHandOver = can(user, 'pos.order.done');
   const canManageDay = can(user, 'pos.day.manage');
@@ -1238,15 +1238,15 @@ function PosScreen() {
   }
 
   const counterTabs = (
-    <div className="pos-counter-tabs flex shrink-0 gap-1.5">
-      <div role="tablist" aria-label="Counter" className="flex shrink-0 gap-1.5">
+    <div className="pos-counter-tabs flex shrink-0 gap-1 min-[1440px]:gap-1.5">
+      <div role="tablist" aria-label="Counter" className="flex shrink-0 gap-1 min-[1440px]:gap-1.5">
         {canSell ? (
           <button
             type="button"
             role="tab"
             aria-selected={view === 'SELL'}
             onClick={() => setView('SELL')}
-            className={`pos-3d min-h-[30px] whitespace-nowrap rounded-control border px-2.5 text-[13px] font-bold ${view === 'SELL' ? 'border-action bg-action text-on-action' : 'border-line-strong bg-canvas text-ink'}`}
+            className={`pos-3d min-h-[30px] whitespace-nowrap rounded-control border px-1.5 text-[12px] font-bold min-[1440px]:px-2.5 min-[1440px]:text-[13px] ${view === 'SELL' ? 'border-action bg-action text-on-action' : 'border-line-strong bg-canvas text-ink'}`}
           >
             {mode.kind === 'ADD' ? `Adding to ${orderHandle(mode.order)}` : 'New order'}
           </button>
@@ -1257,7 +1257,7 @@ function PosScreen() {
           aria-selected={view === 'ORDERS'}
           onClick={() => setView('ORDERS')}
           data-highlighted={board.highlighted.size > 0 || undefined}
-          className={`pos-3d min-h-[30px] whitespace-nowrap rounded-control border px-2.5 text-[13px] font-bold ${
+          className={`pos-3d min-h-[30px] whitespace-nowrap rounded-control border px-1.5 text-[12px] font-bold min-[1440px]:px-2.5 min-[1440px]:text-[13px] ${
             view === 'ORDERS' ? 'border-action bg-action text-on-action' : board.highlighted.size > 0 ? 'border-success-600 bg-success-50 text-success-700' : 'border-line-strong bg-canvas text-ink'
           }`}
         >
@@ -1280,7 +1280,7 @@ function PosScreen() {
             role="tab"
             aria-selected={view === id}
             onClick={() => setView(id)}
-            className={`pos-3d min-h-[30px] whitespace-nowrap rounded-control border px-2.5 text-[13px] font-bold ${view === id ? 'border-action bg-action text-on-action' : 'border-line-strong bg-canvas text-ink'}`}
+            className={`pos-3d min-h-[30px] whitespace-nowrap rounded-control border px-1.5 text-[12px] font-bold min-[1440px]:px-2.5 min-[1440px]:text-[13px] ${view === id ? 'border-action bg-action text-on-action' : 'border-line-strong bg-canvas text-ink'}`}
           >
             {label}
           </button>
@@ -1292,7 +1292,7 @@ function PosScreen() {
             aria-selected={view === 'RIDERS'}
             onClick={() => setView('RIDERS')}
             data-testid="riders-tab"
-            className={`pos-3d min-h-[30px] whitespace-nowrap rounded-control border px-2.5 text-[13px] font-bold ${
+            className={`pos-3d min-h-[30px] whitespace-nowrap rounded-control border px-1.5 text-[12px] font-bold min-[1440px]:px-2.5 min-[1440px]:text-[13px] ${
               view === 'RIDERS' ? 'border-action bg-action text-on-action' : riders.lateCount > 0 ? 'border-danger-600 bg-danger-50 text-danger-700' : 'border-line-strong bg-canvas text-ink'
             }`}
           >
@@ -1307,7 +1307,7 @@ function PosScreen() {
           onClick={() => setHoldOpen(true)}
           data-testid="hold-orders-button"
           data-held={drafts.count > 0 || undefined}
-          className={`pos-3d min-h-[30px] whitespace-nowrap rounded-control border border-warning-700 px-2.5 text-[13px] font-bold ${drafts.count > 0 ? 'bg-warning-50 text-warning-700' : 'bg-canvas text-ink'}`}
+          className={`pos-3d min-h-[30px] whitespace-nowrap rounded-control border border-warning-700 px-1.5 text-[12px] font-bold min-[1440px]:px-2.5 min-[1440px]:text-[13px] ${drafts.count > 0 ? 'bg-warning-50 text-warning-700' : 'bg-canvas text-ink'}`}
         >
           {HOLD_TEXT.headerButton(drafts.count)}
         </button>

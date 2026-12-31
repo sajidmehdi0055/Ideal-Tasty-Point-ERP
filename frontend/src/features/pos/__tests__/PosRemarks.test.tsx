@@ -306,7 +306,7 @@ describe('Mahir 1.5: a sent order — read-only remarks, detail and prints (D-8,
 
   it('repeat order (D-10) copies the line remarks, not the order remarks', () => {
     const history = {
-      order_id: 'o70', order_number: 1001, created_at: T1, order_type: 'TAKEAWAY', items_total: '120.00', cancelled_whole: false, order_reference: null,
+      order_id: 'o70', order_number: 1001, created_at: T1, order_type: 'TAKEAWAY', items_total: '120.00', bill_total: '0.00', cancelled_whole: false, order_reference: null,
       // Even if a server sent them, the repeat never reads order remarks.
       kitchen_remark: 'Kam mirch', bill_remark: 'Office ka bill',
       lines: [

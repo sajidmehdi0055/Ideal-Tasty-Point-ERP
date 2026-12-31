@@ -29,7 +29,7 @@ export function RidersPanel({ riders, offsetMs, now, onOpen }: { riders: readonl
     <section aria-label="Riders" className="flex flex-col gap-3 rounded-card border border-line bg-canvas p-3 shadow-card" data-testid="riders-panel">
       <div>
         <h2 className="text-[16px] font-extrabold text-ink">Riders</h2>
-        <p className="text-[12.5px] text-ink-secondary">A delivery order goes to a rider from Order history.</p>
+        <p className="text-[12.5px] text-ink-secondary">A delivery order goes to a rider from Orders, Delivery or Dispatcher.</p>
       </div>
       {out.length === 0 ? <p className="rounded-card border border-line bg-canvas px-4 py-3 text-[13.5px] text-ink-secondary">No rider is out. Every rider has paid.</p> : null}
       <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3" aria-label="Riders out">

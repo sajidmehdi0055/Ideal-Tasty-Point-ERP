@@ -190,6 +190,7 @@ export function ExpenseListDialog({
                       <Button
                         size="xs"
                         variant="secondary"
+                        className="whitespace-nowrap"
                         onClick={() => onCorrect({ entry_id: row.entry_id, head_name: row.head_name, amount: row.amount.replace(/^-/, ''), reason: row.reason })}
                       >
                         {TOP_BAR_TEXT.undo}
@@ -242,7 +243,7 @@ export function ExpenseListDialog({
   return (
     <Modal
       open
-      size="lg"
+      size="medium"
       title={TOP_BAR_TEXT.listTitle}
       onClose={onClose}
       footer={
