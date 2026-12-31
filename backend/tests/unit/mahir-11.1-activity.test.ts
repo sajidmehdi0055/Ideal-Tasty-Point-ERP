@@ -22,6 +22,7 @@ const NAMES: Record<string, Record<string, Record<string, string | null>>> = {
   day: { [id(19)]: { name: '2026-12-29', shifts: '4', expected: '86450.00', counted: '86300.00', difference: '-150.00' } },
   permission: { 'pos.discount.approve': { name: 'Discount manzoor karna' } }, purchase_order: { [id(20)]: { name: 'PO-000215' } }, supplier: { [id(21)]: { name: 'Al-Rehman' } },
   recipe: { [id(22)]: { name: null, size_id: id(12), addon_id: null } }, customer: { [id(23)]: { name: 'Ahmed' } },
+  supplier_cheque: { [id(24)]: { name: 'SP-000012', of: 'supplier payment', reference: 'CHQ-1', amount: '2000.00' }, [id(25)]: { name: 'GR-000007', of: 'purchase', reference: null, amount: '150.00' } },
 };
 const load = async (ids: IdsByEntity): Promise<NamesByEntity> =>
   Object.fromEntries(Object.entries(ids).map(([entity, list]) => [entity, new Map(list.flatMap(one => (NAMES[entity]?.[one] ? [[one, NAMES[entity][one]] as const] : [])))]));
@@ -187,6 +188,37 @@ describe('what may leave the server (contract 5)', () => {
       const answer = await one(entity.replace('STOCK_ITEM', 'ITEM'), action, {}, { source, entity_id: id(77) });
       expect({ key, bad: /undefined|\[object/.test(JSON.stringify(answer)) }).toEqual({ key, bad: false });
     }
+  });
+
+  it('no sentence, place or field of any entry has the word null or undefined, whatever the row lacks', async () => {
+    const words = (answer: Awaited<ReturnType<typeof one>>) => [answer.text, answer.where, ...answer.changes.flatMap(change => [change.label, change.before, change.after])].filter(word => word !== null);
+    for (const key of [...FIELD_MAP.keys(), 'ROCKET LAUNCH']) {
+      const [entity = '', action = ''] = key.split(' ');
+      const more = { source: entity === 'STOCK_ITEM' ? 'inventory_audit' : 'x', actor_id: null, actor_role: null };
+      for (const [after, before, entity_id] of [[{}, null, null], [{}, {}, null], [{}, {}, id(77)], [null, null, null]] as const) {
+        const answer = await one(entity.replace('STOCK_ITEM', 'ITEM'), action, after, { ...more, before_data: before, entity_id });
+        expect({ key, bad: words(answer).filter(word => /null|undefined/i.test(word)) }).toEqual({ key, bad: [] });
+      }
+    }
+  });
+
+  it('a cheque: its payment or purchase, number and amount; what is not recorded is left out, one that is not found says so', async () => {
+    const event = (more: object) => ({ outcome: 'CLEARED', reason: null, payment_id: null, purchase_bill_id: null, payment_part_id: null, supplier_id: id(21), ...more });
+    const text = async (action: string, more: object) => (await one('SUPPLIER_LEDGER', action, event(more), { section: 'PURCHASES' })).text;
+    expect(await text('CHEQUE_CLEAR', { payment_part_id: id(24) })).toBe('ne supplier payment SP-000012 ka cheque CHQ-1 (Rs 2,000) clear likha');
+    expect(await text('CHEQUE_BOUNCE', { purchase_bill_id: id(25) })).toBe('ne purchase GR-000007 ka cheque (Rs 150) bounce likha');
+    expect(await text('CHEQUE_CLEAR', { payment_id: id(26) })).toBe(`ne cheque ${NAME_MISSING} clear likha`);
+  });
+
+  it('birthday and special days say only that they changed; "Rabta na karein" says Haan or Nahi', async () => {
+    const customer = (after: object, before: object) => lines('CUSTOMER', 'UPDATE', after, { entity_id: id(23), section: 'CUSTOMERS', before_data: before });
+    expect(await customer({ birthday: '(hidden)', special_days: '(hidden)' }, { birthday: null, special_days: '(hidden)' })).toEqual(['Salgirah: Badla gaya', 'Khaas din: Badla gaya']);
+    expect(await customer({ birthday: null, date_of_birth: '(hidden)' }, { birthday: '(hidden)', date_of_birth: null })).toEqual(['Salgirah: Badla gaya']);
+    // Also when the database had not hidden them.
+    expect(JSON.stringify(await customer({ birthday: '02-29', special_days: [{ name: 'Shaadi', day: '07-19' }] }, { birthday: '03-01', special_days: [] }))).not.toMatch(/02-29|03-01|Shaadi|07-19/);
+    expect(await customer({ no_contact_via: 'PAGE', no_contact_by: ACTOR }, { no_contact_via: null, no_contact_by: null })).toEqual(['Rabta na karein: Nahi → Haan']);
+    expect(await customer({ no_contact_via: null, no_contact_by: null }, { no_contact_via: 'CALL', no_contact_by: ACTOR })).toEqual(['Rabta na karein: Haan → Nahi']);
+    expect(await customer({ city: 'Lahore' }, { city: null })).toEqual(['Shehar: Lahore']);
   });
 });
 

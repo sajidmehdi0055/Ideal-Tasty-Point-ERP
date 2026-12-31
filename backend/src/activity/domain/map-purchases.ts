@@ -33,8 +33,18 @@ const price = (did: string): ActionEntry => ({
   fields: [rs('rate', 'Rate'), named('pack_variant_id', 'Pack', 'pack', { always: true }), date('start_date', 'Kab se'), txt('note', 'Note')],
 });
 const payment = (x: RowView) => x.name('supplier_payment', x.after('payment_id'));
-/** A cheque pays a supplier payment, or a purchase bill at its receipt. */
-const cheque = (x: RowView) => payment(x) ?? x.name('purchase_bill', x.after('purchase_bill_id'));
+/**
+ * A cheque pays a supplier payment, or a purchase at its receipt. Since 10.4a the event names only its part; before, the
+ * payment or the bill itself. The event holds neither number nor amount: they are read with the name of the document.
+ */
+const cheque = (did: string): ActionEntry => ({
+  text: x => {
+    const found = x.info('supplier_cheque', x.after('payment_part_id') ?? x.after('payment_id') ?? x.after('purchase_bill_id'));
+    if (!found) return `ne cheque ${NAME_MISSING} ${did}`;
+    return ['ne', found.of, found.name, 'ka cheque', found.reference, `(${rsText(found.amount) ?? 'Rs ?'})`, did].filter(Boolean).join(' ');
+  },
+  where: supplier, fields: [why],
+});
 const reversed = (x: RowView) => x.name('supplier_reversal', x.after('reversal_id'));
 const opening: Field[] = [rs('amount', 'Purana hisaab'), date('as_of_date', 'Kis tareekh ka'), txt('note', 'Note'), why];
 
@@ -96,8 +106,8 @@ export const PURCHASE_ENTRIES: Readonly<Record<string, ActionEntry>> = {
   'SUPPLIER_LEDGER REVERSAL_CREATE': { text: x => `ne supplier payment ${payment(x)} ulat karne ko kaha`, where: supplier, fields: [why] },
   'SUPPLIER_LEDGER REVERSAL_APPROVE': { text: x => `ne supplier payment ${reversed(x)} ka ulat manzoor kiya`, where: supplier, fields: [why] },
   'SUPPLIER_LEDGER REVERSAL_REJECT': { text: x => `ne supplier payment ${reversed(x)} ka ulat radd kiya`, where: supplier, fields: [why] },
-  'SUPPLIER_LEDGER CHEQUE_CLEAR': { text: x => `ne cheque ${cheque(x)} clear likha`, where: supplier, fields: [why] },
-  'SUPPLIER_LEDGER CHEQUE_BOUNCE': { text: x => `ne cheque ${cheque(x)} bounce likha`, where: supplier, fields: [why] },
+  'SUPPLIER_LEDGER CHEQUE_CLEAR': cheque('clear likha'),
+  'SUPPLIER_LEDGER CHEQUE_BOUNCE': cheque('bounce likha'),
   'SUPPLIER_LEDGER OPENING_SET': { text: () => 'ne supplier ka purana hisaab likha', where: supplier, fields: opening },
   'SUPPLIER_LEDGER OPENING_CORRECT': { text: () => 'ne supplier ka purana hisaab theek kiya', where: supplier, fields: opening },
 };

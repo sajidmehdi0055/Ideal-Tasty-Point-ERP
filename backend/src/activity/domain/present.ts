@@ -4,15 +4,19 @@ import { entryOf } from './field-map.js';
 import { changesOf, NAME_MISSING, Names, RowView } from './row-view.js';
 import { ROLE_WORDS } from './words.js';
 
+/** The last guard of every sentence and place: what a row does not name reads "(naam nahi mila)", never "null". */
+const spoken = (sentence: string) => sentence.replace(/\b(null|undefined)\b/g, NAME_MISSING);
+
 /** One row as the list answers it: the sentence, the place and the mapped fields. Raw `before / after` never leave this function. */
 function presentRow(row: ActivityLogRow, names: Names): Activity {
   const x = new RowView(row, names);
   const entry = entryOf(row);
   const order = entry.order?.(x) ?? null;
+  const where = entry.where?.(x) ?? null;
   return {
     id: row.id, at: row.at, section: row.section, kind: row.kind, important: row.important,
     who: row.actor_id === null ? null : { id: row.actor_id, name: x.person(row.actor_id)!, role: row.actor_role },
-    text: entry.text(x), where: entry.where?.(x) ?? null,
+    text: spoken(entry.text(x)), where: where === null ? null : spoken(where),
     // Contract 5.6: the address the server saw, only on the rows of "Users and logins".
     ...(row.section === 'USERS' && row.ip !== null ? { ip: row.ip } : {}),
     ...(order !== null && order !== NAME_MISSING ? { order_number: order } : {}),
