@@ -60,8 +60,8 @@ export class PgPosPaymentRepository implements PosPaymentRepository {
   reviewShift(id: string, note: string | null, auth: AuthContext) { return reviewShift(this.pool, auth, id, note); }
   listShifts(query: ShiftsQuery, auth: AuthContext) { return listShifts(this.pool, auth, query); }
 
-  listCustomers(query: CustomersQuery, auth: AuthContext, withSpend: boolean) { return listCustomers(this.pool, auth.branchId, query, withSpend); }
-  customer(id: string, auth: AuthContext, withSpend: boolean) { return customerDetail(this.pool, auth.branchId, id, withSpend); }
+  listCustomers(query: CustomersQuery, auth: AuthContext, withSpend: boolean, withCalls: boolean) { return listCustomers(this.pool, auth.branchId, query, withSpend, withCalls); }
+  customer(id: string, auth: AuthContext, withSpend: boolean, withCalls: boolean) { return customerDetail(this.pool, auth.branchId, id, withSpend, withCalls); }
   exportCustomers(query: CustomersFilter, auth: AuthContext) { return exportCustomers(this.pool, auth.branchId, query); }
   customerPageSummary(id: string, period: CustomerPeriod, rights: CustomerPageRights, auth: AuthContext) { return customerPageSummary(this.pool, auth.branchId, id, period, rights); }
   customerOrders(id: string, query: CustomerOrdersQuery, auth: AuthContext) { return customerOrders(this.pool, auth.branchId, id, query); }

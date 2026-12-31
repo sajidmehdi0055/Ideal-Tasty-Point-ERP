@@ -137,6 +137,10 @@ export const NAV_SECTIONS: NavSection[] = [
       { to: '/pos/customers', label: 'Customers', pending: false, icon: UsersIcon, permissions: ['customer.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
       // CRM-2 (crm-2-customer-lists-contract 5).
       { to: '/pos/customer-lists', label: 'Customer lists', pending: false, icon: UsersIcon, permissions: ['customer.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
+      // CRM-3 (crm-3-follow-up-calls-contract 5).
+      { to: '/pos/follow-up-calls', label: 'Follow-up calls', pending: false, icon: ClipboardCheckIcon, permissions: ['crm.followup.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
+      // CRM-4 (crm-4-special-days-contract 5).
+      { to: '/pos/special-days', label: 'Special days', pending: false, icon: CalendarDaysIcon, permissions: ['crm.followup.manage'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
       // Mahir 9.1 (mahir-9.1-complaints-reviews-contract 6).
       { to: '/pos/complaints', label: 'Complaints', pending: false, icon: CircleAlertIcon, permissions: ['complaint.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
       { to: '/pos/reviews', label: 'Reviews', pending: false, icon: ClipboardPenIcon, permissions: ['review.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },

@@ -103,6 +103,9 @@ const REQUIRES: Readonly<Record<string, readonly string[]>> = {
   'customer.credit.collect': ['customer.view', 'pos.shift.own'],
   // Mahir 9.4 (mahir-9.4-groups-levels-contract.md 5).
   'customer.export': ['customer.credit.manage'],
+  // CRM-3 (crm-3-follow-up-calls-contract.md 2).
+  'crm.followup.view': ['customer.view'],
+  'crm.followup.manage': ['crm.followup.view'],
   // POS-4 (docs/engineering/pos-4-contract.md 4.1).
   'pos.day.close.override': ['pos.day.manage'],
   'pos.rider.view': ['pos.order.view'],
@@ -234,6 +237,9 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = Object.freeze
   p('Customers and credit', 'customer.credit.collect', "Receive a credit customer's payment at the counter (into my own shift)"),
   // Mahir 9.4 (contract 5): every phone number at once; seeded to no role, an Owner ticks it.
   p('Customers and credit', 'customer.export', 'Take out the customer list as a file, with every phone number'),
+  // CRM-3 (contract 2, PKQ-366): everybody else sees only his own calls.
+  p('Customers and credit', 'crm.followup.view', 'See and answer the follow-up calls given to me'),
+  p('Customers and credit', 'crm.followup.manage', 'See all follow-up calls, make, change and cancel them, and set or remove "do not contact"'),
   // Mahir 9.1 (contract 4, PKQ-193): Cashier, Manager and Owner; staff type reviews in.
   p('Complaints and reviews', 'complaint.view', 'See customer complaints, with CSV'),
   p('Complaints and reviews', 'complaint.manage', 'Write, assign, work on, close and reopen complaints'),
@@ -290,7 +296,7 @@ const KNOWN_CODES: ReadonlySet<string> = new Set(ALL_PERMISSION_CODES);
  * repeats the rule (purchase_return.created_role, supplier_price.created_role). To make one an ordinary grantable code,
  * remove it from this list.
  */
-export const OWNER_MANAGER_ONLY_CODES: ReadonlySet<string> = new Set(['purchase.return', 'supplier.price.manage']);
+export const OWNER_MANAGER_ONLY_CODES: ReadonlySet<string> = new Set(['purchase.return', 'supplier.price.manage', 'crm.followup.manage']);
 
 export function isOwnerManagerOnly(code: string): boolean {
   return OWNER_MANAGER_ONLY_CODES.has(code);
@@ -429,6 +435,8 @@ export const CASHIER_STARTING_CODES: readonly string[] = Object.freeze([
   'booking.view', 'booking.manage',
   'pos.shift.own', 'pos.cash.inout', 'pos.payment.take', 'pos.payment.credit', 'pos.bill.reprint',
   'customer.view', 'customer.credit.collect',
+  // CRM-3 (contract 2, PKQ-366; seeded by 202612310760).
+  'crm.followup.view',
   // Mahir 9.1 (contract 4, PKQ-193; seeded by 202612310600).
   'complaint.view', 'complaint.manage', 'review.view', 'review.manage',
   // POS-5 (pos-5-contract.md 4.1, PKQ-10: a Cashier always asks; seeded by 202612200010).

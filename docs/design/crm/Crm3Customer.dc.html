@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="ur-Latn">
+<head>
+<meta charset="utf-8">
+<title>CRM-3: customer ke page par calls</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<style>
+body{margin:0}a{color:#3346d3}a:hover{color:#2a3bb8}
+.pg{font:14px/1.45 Inter,system-ui,sans-serif;color:#0f172a;background:#f6f7fb;padding:24px;box-sizing:border-box;min-height:600px}
+.pg *{box-sizing:border-box}
+.card{background:#fff;border:1px solid #e6e9f0;border-radius:10px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.btn{font:600 14px Inter,sans-serif;height:44px;padding:0 16px;border-radius:8px;border:1px solid #cfd5e0;background:#fff;color:#0f172a}
+.pri{background:#3346d3;border-color:#3346d3;color:#fff}
+.in{font:14px Inter,sans-serif;height:44px;padding:0 12px;border-radius:8px;border:1px solid #cfd5e0;background:#fff;color:#0f172a}
+.mut{color:#5f6b7e;font-size:13px}
+.chip{display:inline-block;padding:3px 9px;border-radius:99px;font-size:12px;font-weight:600;white-space:nowrap}
+.red{background:#fde8e8;color:#a31f25}.amb{background:#fff2dc;color:#8a4f00}.grn{background:#e3f6ec;color:#0a6b42}.blu{background:#eef2ff;color:#3346d3}.gry{background:#f1f3f8;color:#475569}
+.t{width:100%;border-collapse:separate;border-spacing:0;overflow:clip}
+.t th{font-size:12px;font-weight:600;color:#475569;text-align:left;padding:10px 12px;background:#fafbfd;border-bottom:1px solid #e6e9f0}
+.t td,.t tbody th{padding:11px 12px;border-bottom:1px solid #e6e9f0;text-align:left;font-size:14px;font-weight:400;color:#0f172a;vertical-align:top}
+.t tbody tr:last-child>*{border-bottom:0}
+.opt{display:flex;align-items:center;gap:10px;min-height:44px;padding:8px 12px;border:1px solid #cfd5e0;border-radius:8px;background:#fff}
+.osel{border-color:#3346d3;background:#eef2ff}
+.tab{font:600 14px Inter,sans-serif;min-height:44px;padding:0 12px;border:0;border-bottom:2px solid transparent;background:transparent;color:#475569}
+.on{border-bottom-color:#3346d3;color:#0f172a}
+.dlg{background:#fff;border:1px solid #cfd5e0;border-radius:12px;box-shadow:0 12px 32px rgba(15,23,42,.16);padding:16px;display:flex;flex-direction:column;gap:12px}
+.lb{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600;color:#475569}
+.num{font-size:22px;font-weight:700}
+</style>
+</helmet>
+<div class="pg" style="">
+<div class="row" style="justify-content: space-between; margin-bottom: 16px"><div class="row"><button class="btn">← Customers</button><h1 style="margin: 0; font-size: 24px; line-height: 1.2">Customer T</h1></div><div class="row"><button class="btn">Edit</button><button class="btn">Shikayat likhein</button><button class="btn pri">Call banayein</button></div></div>
+<div class="row" style="align-items: flex-start; gap: 16px">
+<section class="card" style="flex: 1 1 300px; max-width: 360px; padding: 16px; display: flex; flex-direction: column; gap: 14px">
+<div><div class="mut">Phone</div><div style="font-weight: 600">0300-0000020</div></div>
+<div><div class="mut">Rabta</div><div class="row" style="justify-content: space-between"><span class="chip grn">Call kar sakte hain</span><button class="btn">Badlein</button></div></div>
+<div style="border-top: 1px solid #e6e9f0; padding-top: 14px"><div class="mut" style="margin-bottom: 8px">Jab customer mana kar de, yehi jagah aisi dikhegi:</div><div style="background: #fde8e8; border: 1px solid #f3b9bc; border-radius: 8px; padding: 10px 12px; color: #7a1319"><strong>Rabta na karein</strong><div style="font-size: 13px">22 Dec · Cashier 2 · call par kaha</div></div></div>
+</section>
+<section class="card" style="flex: 999 1 560px; min-width: 0">
+<div class="row" style="gap: 0; padding: 0 8px; border-bottom: 1px solid #e6e9f0"><button class="tab">Orders</button><button class="tab">Udhaar ka khata</button><button class="tab">Shikayat (0)</button><button class="tab">Reviews (1)</button><button class="tab">Bookings (0)</button><button class="tab on">Calls (3)</button></div>
+<div style="overflow-x: auto"><table class="t" style="min-width: 720px"><thead><tr><th scope="col" style="width: 15%">Kab</th><th scope="col" style="width: 18%">Qisam</th><th scope="col" style="width: 15%">Kis ne ki</th><th scope="col" style="width: 22%">Jawab</th><th scope="col" style="width: 30%">Note</th></tr></thead><tbody>
+<tr><th scope="row">31 Dec tak</th><td>Wapas bulana</td><td>Manager 1</td><td><span class="chip blu">Baqi</span></td><td>Naya platter batana</td></tr>
+<tr><th scope="row">20 Dec, 5:10 pm</th><td>Wapas bulana</td><td>Manager 1</td><td><span class="chip amb">Baat hui, abhi nahi</span></td><td>Shehar se bahar hain, January mein aayenge</td></tr>
+<tr><th scope="row">18 Dec, 4:02 pm</th><td>Wapas bulana</td><td>Manager 1</td><td><span class="chip gry">Phone nahi uthaya</span></td><td>Dobara 20 Dec ko</td></tr>
+</tbody></table></div>
+</section>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1360,"height":600}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

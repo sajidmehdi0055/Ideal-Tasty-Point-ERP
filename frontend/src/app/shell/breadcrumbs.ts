@@ -123,6 +123,10 @@ export function getBreadcrumb(pathname: string): Breadcrumb {
   if (pathname === '/pos/customers') return { title: 'Customers', crumbs: ['Customers'] };
   // CRM-2 (crm-2-customer-lists-contract 5).
   if (pathname === '/pos/customer-lists') return { title: 'Customer lists', crumbs: ['Customers', 'Customer lists'] };
+  // CRM-3 (crm-3-follow-up-calls-contract 5).
+  if (pathname === '/pos/follow-up-calls') return { title: 'Follow-up calls', crumbs: ['Customers', 'Follow-up calls'] };
+  // CRM-4 (crm-4-special-days-contract 5).
+  if (pathname === '/pos/special-days') return { title: 'Special days', crumbs: ['Customers', 'Special days'] };
   // CRM-1 (crm-1-customer-page-contract 4).
   if (/^\/pos\/customers\/[^/]+$/.test(pathname)) return { title: 'Customer', crumbs: ['Customers', 'Customer'] };
   // Mahir 9.1 (mahir-9.1-complaints-reviews-contract 6).

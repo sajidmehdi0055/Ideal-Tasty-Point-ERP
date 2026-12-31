@@ -43,6 +43,7 @@ import { PgPosPaymentRepository } from './pos/persistence/pg-pos-payment-reposit
 import { PgPosRiderRepository } from './pos/persistence/pg-pos-rider-repository.js';
 import { PgPosDraftRepository } from './pos/persistence/pg-pos-draft-repository.js';
 import { PgPosApprovalRepository } from './pos/persistence/pg-pos-approval-repository.js';
+import { PgFollowUpRepository } from './pos/persistence/pg-follow-up-repository.js';
 import { PgPosFeedbackRepository } from './pos/persistence/pg-pos-feedback-repository.js';
 import { PgPosBookingRepository } from './pos/persistence/pg-pos-booking-repository.js';
 import { OWNER_LOGIN_FLAG, QUICK_LOGIN_FLAG, QuickLoginConfigError, resolveOwnerLogin, resolveQuickLogin } from './identity/quick-login.js';
@@ -180,6 +181,7 @@ const app = buildApp({
   posDraftRepository: new PgPosDraftRepository(pool),
   posApprovalRepository: new PgPosApprovalRepository(pool),
   posFeedbackRepository: new PgPosFeedbackRepository(pool),
+  followUpRepository: new PgFollowUpRepository(pool),
   posBookingRepository: new PgPosBookingRepository(pool),
   identity: { repository: identityRepository, config: identityConfig, quickTestLogin },
   health: { pool },

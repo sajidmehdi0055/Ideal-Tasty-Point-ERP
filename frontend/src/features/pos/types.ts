@@ -695,6 +695,8 @@ export interface CustomerRow extends Partial<CustomerProfile> {
   group?: { id: string; name: string } | null;
   level?: ({ id: string; held_until?: string } & CustomerLevelLabel) | null; // held_until: one customer (GET /:id)
   figures?: CustomerFigures;
+  /** CRM-3: only on a customer list, for `crm.followup.manage`. */
+  follow_up?: { open: boolean; no_contact: boolean; last: { at: string; answer: FollowUpAnswer } | null };
 }
 
 // --- Mahir 9.4: customer groups and levels (mahir-9.4-groups-levels-contract.md 6) ----------------------
@@ -775,8 +777,47 @@ export interface LedgerEntry {
   note: string | null; created_by_name: string; created_at: string;
 }
 export interface CustomerDetail extends CustomerRow {
+  /** CRM-3 (absent from an older server); `open_call` only for `crm.followup.manage`. */
+  no_contact?: NoContactMark | null;
+  open_call?: { id: string; due_date: string } | null;
+  /** CRM-4 (absent from an older server): MM-DD without a year, else `date_of_birth`; the named days only for `crm.followup.manage`. */
+  birthday?: string | null;
+  special_days?: CustomerSpecialDay[];
   ledger: LedgerEntry[]; // newest 20
   pending_credit_requests: CreditRequest[];
+}
+// --- CRM-3: follow-up calls (crm-3-follow-up-calls-contract.md 4) ---------------------------------------
+export type FollowUpKind = 'WIN_BACK' | 'THANK_YOU' | 'SPECIAL_DAY' | 'OTHER';
+export type FollowUpAnswer = 'WILL_ORDER' | 'NOT_NOW' | 'NO_ANSWER' | 'WRONG_NUMBER' | 'COMPLAINED' | 'NO_CONTACT';
+export type FollowUpAction = 'MADE' | 'CHANGED' | 'ANSWERED' | 'CANCELLED' | 'STOPPED';
+export interface FollowUpCall {
+  id: string; version: number; status: 'OPEN' | 'DONE' | 'CANCELLED'; kind: FollowUpKind; subject: string | null;
+  due_date: string; // calendar day in Karachi
+  overdue: boolean; tries: number; last_try_at: string | null;
+  assigned_to: { id: string; name: string; available?: boolean }; // available: only for crm.followup.manage
+  created_by_name: string; created_at: string;
+  customer: {
+    id: string; name: string; phone: string; active: boolean; blacklisted: boolean; preference: string | null;
+    level: ({ id: string } & CustomerLevelLabel) | null; first_order_at: string | null; last_order_at: string | null;
+  };
+}
+export interface FollowUpCallDetail extends FollowUpCall {
+  steps: { event_no: number; at: string; action: FollowUpAction; answer: FollowUpAnswer | null; note: string | null; by_name: string; assigned_to_name: string; due_date: string }[];
+}
+export interface FollowUpHistoryRow {
+  id: string; call_id: string; at: string; action: FollowUpAction; kind: FollowUpKind; subject: string | null; answer: FollowUpAnswer | null;
+  note: string | null; by_name: string; next_date: string | null; customer: { id: string; name: string; phone: string };
+}
+export interface FollowUpSummary { due_today: number; overdue: number; later: number; done_today: number }
+export interface BlockedCustomer { id: string; name: string; reason: 'OPEN_CALL' | 'NO_CONTACT' | 'INACTIVE' }
+export interface NoContactMark { at: string; by_name: string; via: 'CALL' | 'PAGE' }
+export interface FollowUpMakeBody { customer_ids: string[]; kind: FollowUpKind; assigned_to: string; due_date: string; subject?: string; special_date?: string }
+// --- CRM-4: special days (crm-4-special-days-contract.md 4) ---------------------------------------------
+export interface CustomerSpecialDay { name: string; day: string }
+export interface SpecialDayRow {
+  date: string; in_days: number; what: 'BIRTHDAY' | 'NAMED'; name: string | null; age: number | null;
+  customer: { id: string; name: string; phone: string; blacklisted: boolean; level: CustomerLevelLabel | null; last_order_at: string | null };
+  open_call: boolean; answered: { at: string; answer: FollowUpAnswer } | null;
 }
 // --- CRM-2: customer lists (crm-2-customer-lists-contract.md 2, 4) ---------------------------------------
 export type CustomerListCode = 'NEW' | 'REGULAR' | 'NOT_SEEN' | 'LOST' | 'TOP' | 'CREDIT' | 'COMPLAINT';
@@ -793,6 +834,8 @@ export interface CustomerPageSummary {
   complaints: { count: number } | null;
   reviews: { count: number } | null;
   bookings: { count: number } | null;
+  /** CRM-3; absent from an older server. */
+  calls?: { count: number } | null;
 }
 export interface CustomerOrderRow {
   id: string; order_number: number; order_type: OrderType; order_reference: string | null; created_at: string;
@@ -953,8 +996,8 @@ export interface CashEntryBody {
   corrects_entry_id?: string;
 }
 export interface CloseShiftBody { counted_cash: Money; expected_cash: Money; note?: string }
-export interface CustomerInput extends Partial<CustomerProfile> { name: string; phone: string; credit_allowed: boolean; credit_limit: Money; note?: string | null; allergy?: string | null; preference?: string | null; blacklist_reason?: string }
-export interface CustomerPatch extends Partial<CustomerProfile> { name?: string; phone?: string; credit_allowed?: boolean; credit_limit?: Money; note?: string | null; allergy?: string | null; preference?: string | null; active?: boolean; blacklist_reason?: string }
+export interface CustomerInput extends Partial<CustomerProfile> { name: string; phone: string; credit_allowed: boolean; credit_limit: Money; note?: string | null; allergy?: string | null; preference?: string | null; birthday?: string | null; special_days?: CustomerSpecialDay[]; blacklist_reason?: string }
+export interface CustomerPatch extends Partial<CustomerProfile> { name?: string; phone?: string; credit_allowed?: boolean; credit_limit?: Money; note?: string | null; allergy?: string | null; preference?: string | null; birthday?: string | null; special_days?: CustomerSpecialDay[]; active?: boolean; blacklist_reason?: string }
 export interface CollectionBody { method_id: string; amount: Money; tendered?: Money; reference?: string | null; note?: string | null }
 export interface PaymentMethodInput { name: string; kind: 'CARD' | 'ONLINE' | 'BANK'; reference_required: boolean; sort_order?: number; account_no?: string }   // 1.9: account_no iff BANK
 export interface PaymentMethodPatch { name?: string; reference_required?: boolean; sort_order?: number; active?: boolean; account_no?: string }

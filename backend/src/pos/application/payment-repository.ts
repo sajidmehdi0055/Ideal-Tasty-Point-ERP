@@ -58,8 +58,8 @@ export interface PosPaymentRepository {
   listShifts(query: ShiftsQuery, auth: AuthContext): Promise<{ page: Page<ShiftSummary>; notReviewed: number }>;
 
   /** Mahir 9.4: `withSpend` = the caller may see what a customer spent. */
-  listCustomers(query: CustomersQuery, auth: AuthContext, withSpend: boolean): Promise<Page<CustomerListRow>>;
-  customer(id: string, auth: AuthContext, withSpend: boolean): Promise<CustomerDetail>;
+  listCustomers(query: CustomersQuery, auth: AuthContext, withSpend: boolean, withCalls: boolean): Promise<Page<CustomerListRow>>;
+  customer(id: string, auth: AuthContext, withSpend: boolean, withCalls: boolean): Promise<CustomerDetail>;
   /* Mahir parity 9.4 (mahir-9.4-groups-levels-contract.md 6): the customer file, the labels, a customer's group, the levels. */
   exportCustomers(query: CustomersFilter, auth: AuthContext): Promise<CustomerExportRow[]>;
   customerLabels(auth: AuthContext): Promise<CustomerLabels>;

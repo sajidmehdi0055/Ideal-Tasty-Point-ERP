@@ -44,6 +44,7 @@ import { LABELS_NOTE, LevelBadge, useCustomerLabels } from '../customer-labels';
 import { ADDRESS_LABELS, addressLine, AddressPopup } from '../order/AddressPopup';
 import { blacklistedByText, blacklistReasonOf } from '../order/BlacklistDialog';
 import { CustomerTypeSwitch, ProfileFields, profileDraftOf, profilePatch, profileValues, validateProfile, type ProfileDraft } from '../order/CustomerQuickAdd';
+import { DaysFields, daysDraftOf, daysValues, validateDays } from './CustomerDays';
 import { BLACKLIST_APPROVAL_TEXT, CUSTOMER_DELIVERY_TEXT, describeBlacklistError, describePosError } from '../messages';
 import { pendingFor, usePendingBlacklistRequests } from '../order/blacklist-requests';
 import { billNumberText, formatRs, fromPaisa, paisaOf, parseAmount } from '../money';
@@ -412,7 +413,7 @@ export function useCustomerRecord(customerId: string, { onOpen, onSaved, drawer 
         </dl>
         <p className="text-[13px] text-ink-secondary">{balanceText(detail)}{detail.note ? ` · ${detail.note}` : ''}</p>
         {drawer && detail.figures ? <LabelSummary detail={detail} figures={detail.figures} /> : null}
-        <ProfileSummary customer={detail} pending={pendingFor(pendingBlacklist.state, detail.id)} />
+        <ProfileSummary customer={detail} withDateOfBirth={drawer} pending={pendingFor(pendingBlacklist.state, detail.id)} />
         <AddressBook customerId={detail.id} customerName={detail.name} canManage={canManage} />
         {paisaOf(detail.advance) > 0n && (!detail.credit_allowed || !detail.active) ? (
           <p className="rounded-control bg-warning-50 px-3 py-2 text-[13px] font-semibold text-warning-700" data-testid="advance-blocked">
@@ -488,9 +489,10 @@ export function useCustomerRecord(customerId: string, { onOpen, onSaved, drawer 
       {detail && dialog === 'EDIT' ? (
         <CustomerFormDialog
           customer={detail}
-          onSaved={row => {
+          onSaved={(row, daysChanged) => {
             changed(row);
             setDialog(null);
+            if (daysChanged) setToken(value => value + 1);
             toast.success({ title: 'Customer saved', detail: 'The change is recorded.' });
           }}
           onOpenExisting={id => {
@@ -629,12 +631,13 @@ function LabelSummary({ detail, figures }: { detail: CustomerDetail; figures: Cu
 // --- Add / edit (6.8, PKQ-33) ----------------------------------------------------------------------
 export function CustomerFormDialog({
   customer,
-  onSaved,
+  onSaved: onSavedWith,
   onOpenExisting,
   onClose,
 }: {
-  customer: CustomerRow | null;
-  onSaved: (row: CustomerRow) => void;
+  customer: (CustomerRow & Partial<Pick<CustomerDetail, 'birthday' | 'special_days'>>) | null;
+  /** `daysChanged`: also the birthday or a named day, which the answer does not carry (CRM-4). */
+  onSaved: (row: CustomerRow, daysChanged: boolean) => void;
   onOpenExisting: (id: string) => void;
   onClose: () => void;
 }) {
@@ -649,6 +652,11 @@ export function CustomerFormDialog({
   const [active, setActive] = useState(customer?.active ?? true);
   // Mahir 1.2 (contract 4, 6.7): the profile fields, shared with the Counter's quick add.
   const [profile, setProfile] = useState<ProfileDraft>(() => profileDraftOf(customer));
+  // CRM-4: the birthday and the named days; those only for who may write them.
+  const writesNamedDays = can(useCurrentUser(), 'crm.followup.manage');
+  const [days, setDays] = useState(() => daysDraftOf(customer));
+  const daysErrors = validateDays(days);
+  const onSaved = (row: CustomerRow) => onSavedWith(row, JSON.stringify(daysValues(days)) !== JSON.stringify(daysValues(daysDraftOf(customer))));
   const [confirming, setConfirming] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -668,8 +676,9 @@ export function CustomerFormDialog({
   const noteError = noteLength > 0 && (noteLength < REASON_MIN || noteLength > NOTE_MAX) ? `A note has ${REASON_MIN} to ${NOTE_MAX} characters (or none).` : undefined;
   const allergyError = allergy.trim().length > ALLERGY_MAX ? `At most ${ALLERGY_MAX} characters.` : undefined;
   const preferenceError = preference.trim().length > PREFERENCE_MAX ? `At most ${PREFERENCE_MAX} characters.` : undefined;
-  const profileErrors = validateProfile(profile);
-  const valid = !nameError && !phoneError && !limitError && !noteError && !allergyError && !preferenceError && Object.keys(profileErrors).length === 0;
+  const profileErrors = validateProfile({ ...profile, dateOfBirth: '' });
+  const valid = !nameError && !phoneError && !limitError && !noteError && !allergyError && !preferenceError && Object.keys(profileErrors).length === 0
+    && !daysErrors.birthday && !(writesNamedDays && daysErrors.named.some(Boolean));
   const advance = customer ? paisaOf(customer.advance) : 0n;
 
   function body(): CustomerInput | CustomerPatch {
@@ -681,8 +690,13 @@ export function CustomerFormDialog({
       note: note.trim() || null,
     };
     const texts = { allergy: allergy.trim() || null, preference: preference.trim() || null };
-    if (!customer) return { ...values, ...(texts.allergy ? { allergy: texts.allergy } : {}), ...(texts.preference ? { preference: texts.preference } : {}), ...profileValues(profile) };
-    const patch: CustomerPatch = { ...profilePatch(profile, customer) };
+    const { date_of_birth, birthday, special_days } = daysValues(days);
+    const full = { ...profile, dateOfBirth: date_of_birth ?? '' };
+    if (!customer) return { ...values, ...(birthday ? { birthday } : {}), ...(writesNamedDays && special_days.length > 0 ? { special_days } : {}), ...(texts.allergy ? { allergy: texts.allergy } : {}), ...(texts.preference ? { preference: texts.preference } : {}), ...profileValues(full) };
+    const patch: CustomerPatch = { ...profilePatch(full, customer) };
+    // A date with its year takes the place of a birthday without one by itself (contract R-3).
+    if (!date_of_birth && birthday !== (customer.birthday ?? null)) patch.birthday = birthday;
+    if (writesNamedDays && JSON.stringify(special_days) !== JSON.stringify((customer.special_days ?? []).map(({ name: label, day }) => ({ name: label, day })))) patch.special_days = special_days;
     if (values.name !== customer.name) patch.name = values.name;
     if (values.phone !== customer.phone) patch.phone = values.phone;
     if (values.credit_allowed !== customer.credit_allowed) patch.credit_allowed = values.credit_allowed;
@@ -835,12 +849,13 @@ export function CustomerFormDialog({
         <Input label="Note (optional)" value={note} maxLength={NOTE_MAX + 10} onChange={event => setNote(event.target.value)} error={noteError} />
         <Input label="Allergy (optional)" value={allergy} maxLength={ALLERGY_MAX + 10} onChange={event => setAllergy(event.target.value)} error={allergyError} hint="Jaise: mungphali, anda. Khali = koi allergy nahi likhi." />
         <Input label="Pasand (optional)" value={preference} maxLength={PREFERENCE_MAX + 10} onChange={event => setPreference(event.target.value)} error={preferenceError} hint="Jaise: mirch kam, raita saath." />
+        <DaysFields draft={days} onChange={setDays} errors={daysErrors} named={writesNamedDays} disabled={saving} />
         {groupSelect}
         <CustomerTypeSwitch value={profile.customerType} onChange={customerType => setProfile(current => ({ ...current, customerType }))} />
         <details className="rounded-control border border-line px-3 py-2" open={Object.keys(profileErrors).length > 0 || undefined}>
           <summary className="cursor-pointer text-[13.5px] font-bold">Mazeed (optional)</summary>
           <div className="mt-3">
-            <ProfileFields draft={profile} onChange={change => setProfile(current => ({ ...current, ...change }))} errors={profileErrors} />
+            <ProfileFields draft={profile} onChange={change => setProfile(current => ({ ...current, ...change }))} errors={profileErrors} withDateOfBirth={false} />
           </div>
         </details>
         {error ? (
@@ -860,12 +875,13 @@ export function CustomerFormDialog({
 }
 
 // --- Mahir 1.2: profile and address book (contract 6.7) ------------------------------------------
-function ProfileSummary({ customer, pending }: { customer: CustomerRow; pending: ApprovalRequest | null }) {
+function ProfileSummary({ customer, withDateOfBirth, pending }: { customer: CustomerRow; withDateOfBirth: boolean; pending: ApprovalRequest | null }) {
   const rows: [string, string | null | undefined][] = [
     ['Doosra number', customer.alt_phone],
     ['Landline', customer.landline],
     ['Email', customer.email],
-    ['Date of birth', customer.date_of_birth],
+    // On the page it stands under "Khaas din" (CRM-4).
+    ['Date of birth', withDateOfBirth ? customer.date_of_birth : null],
     ['City', customer.city],
     ['NTN', customer.ntn],
   ];

@@ -842,3 +842,19 @@ GRANT INSERT (digital_tax_rate, digital_due) ON pos_rider_handover TO :"runtime_
 GRANT INSERT (digital_amount, digital_tax_amount) ON pos_refund TO :"runtime_role";
 GRANT SELECT ON pos_tax_line TO :"runtime_role";
 GRANT EXECUTE ON FUNCTION pos_price_before_tax(text, numeric) TO :"runtime_role";
+
+-- CRM-3 (migration 202612310760_pos_follow_up_call, docs/engineering/crm-3-follow-up-calls-contract.md 3). A call changes only
+-- together with a step (checked at COMMIT); steps are insert-only. Stamped by triggers (no grant): created_at, no_contact_at.
+-- No DELETE or TRUNCATE.
+GRANT SELECT ON pos_follow_up_call, pos_follow_up_event TO :"runtime_role";
+GRANT INSERT (id, branch_id, customer_id, kind, subject, assigned_to, due_date, request_key, request_hash, created_by),
+  UPDATE (assigned_to, due_date, status, version) ON pos_follow_up_call TO :"runtime_role";
+GRANT INSERT (id, branch_id, call_id, event_no, action, answer, note, status, assigned_to, due_date, created_by)
+  ON pos_follow_up_event TO :"runtime_role";
+GRANT UPDATE (no_contact_via, no_contact_by) ON pos_customer TO :"runtime_role";
+
+-- CRM-4 (migration 202612310800_pos_customer_special_days, docs/engineering/crm-4-special-days-contract.md 3). The special
+-- days of a customer; a call keeps the special day it was made for (INSERT only).
+GRANT INSERT (birthday, special_day_1, special_day_1_name, special_day_2, special_day_2_name),
+  UPDATE (birthday, special_day_1, special_day_1_name, special_day_2, special_day_2_name) ON pos_customer TO :"runtime_role";
+GRANT INSERT (special_date) ON pos_follow_up_call TO :"runtime_role";
