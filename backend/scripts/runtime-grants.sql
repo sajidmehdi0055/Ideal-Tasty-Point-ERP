@@ -858,3 +858,8 @@ GRANT UPDATE (no_contact_via, no_contact_by) ON pos_customer TO :"runtime_role";
 GRANT INSERT (birthday, special_day_1, special_day_1_name, special_day_2, special_day_2_name),
   UPDATE (birthday, special_day_1, special_day_1_name, special_day_2, special_day_2_name) ON pos_customer TO :"runtime_role";
 GRANT INSERT (special_date) ON pos_follow_up_call TO :"runtime_role";
+
+-- CRM-6 (migration 202612310880_pos_order_customer_allergy, docs/engineering/crm-6-counter-kitchen-contract.md 3). A dine-in
+-- order's customer is set, changed or removed until the order is paid or Done (pos_guard_order_customer; any other order
+-- keeps its customer). Written by that guard (no grant): customer_allergy, and on such a change customer_name, customer_phone.
+GRANT UPDATE (customer_id) ON pos_order TO :"runtime_role";

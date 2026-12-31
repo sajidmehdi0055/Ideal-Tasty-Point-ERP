@@ -114,6 +114,7 @@ describe(`migration ${MIGRATION}`, () => {
     const order = await f.send('Cashier', deliveryTo(gulberg));
     const legacy = await creditCustomer();
     const orderBefore = await row('pos_order', order.id);
+    delete orderBefore.customer_allergy; // CRM-6 (202612310880) is stepped back with the later slices
     await runAuthoritativeMigrateDownTo(url(), h.schema, MIGRATION);
     expect(await latest()).toBe(MIGRATION);
     const widened = await shapes();

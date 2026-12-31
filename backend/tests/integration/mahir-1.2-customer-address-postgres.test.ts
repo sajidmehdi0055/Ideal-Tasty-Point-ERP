@@ -312,6 +312,8 @@ describe('database guards (contract 2, 9)', () => {
     await refused('UPDATE pos_customer_address SET customer_id = customer_id WHERE id = $1', [address], h.runtime);
     await refused(`UPDATE pos_customer SET alt_phone_key = '1' WHERE id = $1`, [c.id], h.runtime);
     await refused(`UPDATE pos_customer SET branch_id = 'x' WHERE id = $1`, [c.id], h.runtime);
+    // CRM-6 (202612310880): the runtime role may now name customer_id (a dine-in order's customer); the guard keeps every other order's.
+    expect((await createOrder('Cashier', order({ customer_id: c.id }))).statusCode).toBe(201);
     await refused('UPDATE pos_order SET customer_id = NULL WHERE customer_id = $1', [c.id], h.runtime);
     await h.runtime.query('UPDATE pos_customer_address SET landmark = $2 WHERE id = $1', [address, 'Gate']);
   });
