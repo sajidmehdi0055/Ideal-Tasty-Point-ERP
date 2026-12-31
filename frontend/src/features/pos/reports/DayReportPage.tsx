@@ -242,7 +242,7 @@ export interface Column<T> {
  * On a phone a cell is as wide as its text, up to 240 px, and the table scrolls sideways; before, eight columns shared
  * 330 px and one line broke into seven. Only on the screen: A4 paper is narrow too, and there nothing can scroll.
  */
-const PHONE_CELL = '[@media_screen_and_(max-width:767px)]:w-max [@media_screen_and_(max-width:767px)]:max-w-60';
+const PHONE_CELL = '[@media_screen_and_(max-width:767px)]:w-max [@media_screen_and_(max-width:767px)]:max-w-60 [@media_screen_and_(max-width:767px)]:wrap-anywhere';
 function CellText({ numeric, children }: { numeric: boolean | undefined; children: ReactNode }) {
   return <div className={`${PHONE_CELL} ${numeric ? 'ml-auto' : ''}`}>{children}</div>;
 }
