@@ -48,7 +48,7 @@ Order: 5.1 → 5.3 → 5.4 → 5.5 → 5.2 → 5.6 (packing and production chang
 
 ## Collisions with other chats
 
-- Phase 4 (Stock / purchase) owns ingredients, average cost, adjustment reasons and closing inventory. Phase 5 only reads the cost; until Phase 4 lands, cost shows the last purchase rate (as RCP-1 does). Wastage is its own ledger type, not an adjustment reason, so it does not collide with Phase 4's adjustment reasons; the reason lists stay separate (to be checked with the Phase 4 chat at contract time).
+- Phase 4 (Stock / purchase) owns ingredients, average cost, adjustment reasons and closing inventory. Phase 5 only reads the cost; until Phase 4 lands, cost shows the last purchase rate (as RCP-1 does). Wastage is its own ledger type, not an adjustment reason, so it does not collide with Phase 4's adjustment reasons; the reason lists stay separate (to be checked with the Phase 4 chat at contract time). **Replaced by PKQ-313 (2026-12-31): recipe, production and wastage cost now uses the average rate, else the default price.** [Contract](../../engineering/fix-average-cost-and-item-list-contract.md)
 - Shared files expected to conflict mechanically: `runtime-grants.sql`, generated DATABASE.md / ERROR-CODES.md, migration-list tests. Migrations are numbered above main's highest at merge time.
 
 ## Owner questions (to ask with the design)
