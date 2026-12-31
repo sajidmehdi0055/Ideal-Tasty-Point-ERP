@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="ur-Latn">
+<head>
+<meta charset="utf-8">
+<title>Staff ki list</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap">
+<style>
+body{margin:0}
+a{color:#3346d3}a:hover{color:#2a3bb8}
+h1,p{margin:0}
+button{font:600 13px Manrope,sans-serif;min-height:44px;border-radius:8px;border:1px solid #cfd5e0;background:#fff;color:#0f172a;padding:0 14px}
+.lab{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600}
+.lab input,.lab select{font:500 14px Manrope,sans-serif;min-height:44px;border:1px solid #cfd5e0;border-radius:8px;padding:0 12px;background:#fff;color:#0f172a;box-sizing:border-box;width:100%}
+.t{border-collapse:separate;border-spacing:0;overflow:clip;background:#fff;border:1px solid #e6e9f0;border-radius:12px;width:100%;min-width:980px}
+.t th,.t td{text-align:left;padding:10px 14px;border-bottom:1px solid #e6e9f0;font-size:14px}
+.t thead th{font-size:12px;color:#475569;background:#f1f3f8}
+.t tbody tr:last-child th,.t tbody tr:last-child td{border-bottom:0}
+.p{display:inline-block;border-radius:99px;padding:3px 10px;font-size:12px;font-weight:700;background:#e9ecfc;color:#2a3bb8;margin-right:6px}
+.g{background:#e3f6ec;color:#0a6b42}.n{background:#eef1f6;color:#475569}
+</style>
+</helmet>
+<div style="font-family: Manrope, system-ui, sans-serif; font-size: 14px; line-height: 1.45; color: #0f172a; background: #f6f7fb; min-height: 860px; box-sizing: border-box">
+<header style="background: #ffffff; border-bottom: 1px solid #e6e9f0; padding: 12px 28px">
+<div style="font-size: 12px; color: #5f6b7e">Users › Staff</div>
+<h1 style="font-size: 17px; font-weight: 700">Staff</h1>
+</header>
+<main style="padding: 20px 28px 28px; display: flex; flex-direction: column; gap: 16px">
+<div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: end">
+<label class="lab" style="flex: 2 1 240px">Talash<input placeholder="Naam ya phone"></label>
+<label class="lab" style="flex: 1 1 150px">Kaam<select><option>Sab</option></select></label>
+<label class="lab" style="flex: 1 1 150px">Department<select><option>Sab</option></select></label>
+<label class="lab" style="flex: 1 1 150px">Haal<select><option>Kaam par</option><option>Chhor gaye</option></select></label>
+<button>CSV</button>
+<a href="Positions.dc.html" style="display: inline-flex; align-items: center; min-height: 42px; border: 1px solid #cfd5e0; border-radius: 8px; background: #ffffff; color: #0f172a; padding: 0 14px; font-size: 13px; font-weight: 600; text-decoration: none">Kaam ki list</a>
+<a href="StaffForm.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; border-radius: 8px; background: #3346d3; color: #ffffff; padding: 0 18px; font-weight: 700; text-decoration: none">Add staff</a>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; justify-content: space-between; background: #fdf0d5; border-radius: 10px; padding: 12px 16px">
+<p style="color: #6b4200; flex: 1 1 480px"><b>5 log ERP mein pehle se hain magar staff mein nahi:</b> 2 logins, 2 riders, 1 waiter. Ek ek kar ke staff mein le aayein, dobara likhna nahi parega.</p>
+<button>Dekhein</button>
+</div>
+<div style="overflow-x: auto">
+<table class="t">
+<thead><tr><th scope="col">Naam</th><th scope="col">Kaam</th><th scope="col">Department</th><th scope="col">Phone</th><th scope="col">Kab se</th><th scope="col">ERP mein</th><th scope="col"><br></th></tr></thead>
+<tbody>
+<tr><th scope="row">Ali Raza</th><td>Cashier</td><td>Counter</td><td>0300-0000101</td><td>1 Mar 2025</td><td><span class="p">Login: Cashier</span></td><td><button>Edit</button></td></tr>
+<tr><th scope="row">Babar Hussain</th><td>Rider</td><td>Delivery</td><td>0300-0000102</td><td>12 Aug 2025</td><td><span class="p g">Rider</span></td><td><button>Edit</button></td></tr>
+<tr><th scope="row">Farhan Siddiqui</th><td>Manager</td><td>Sab</td><td>0300-0000103</td><td>5 Jan 2024</td><td><span class="p">Login: Manager</span></td><td><button>Edit</button></td></tr>
+<tr><th scope="row">Imran Shah</th><td>Cook</td><td>Pizza kitchen</td><td>0300-0000104</td><td>20 Oct 2025</td><td><span class="p n">Kuch nahi</span></td><td><button>Edit</button></td></tr>
+<tr><th scope="row">Kashif Ahmed</th><td>Waiter</td><td>Dine-in hall</td><td>0300-0000105</td><td>3 Nov 2025</td><td><span class="p g">Waiter</span></td><td><button>Edit</button></td></tr>
+<tr><th scope="row">Naveed Iqbal</th><td>Store Keeper</td><td>Main store</td><td>0300-0000106</td><td>15 Jun 2024</td><td><span class="p">Login: Store Keeper</span></td><td><button>Edit</button></td></tr>
+<tr><th scope="row">Rashid Ali</th><td>Safai</td><td>Sab</td><td>0300-0000107</td><td>1 Dec 2026</td><td><span class="p n">Kuch nahi</span></td><td><button>Edit</button></td></tr>
+</tbody>
+</table>
+</div>
+<p style="font-size: 13px; color: #5f6b7e">Namoona: naam aur phone farzi hain. Yeh screen sirf Owner aur Manager ko nazar aati hai.</p>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":860}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

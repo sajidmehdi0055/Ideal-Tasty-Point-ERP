@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="ur-Latn">
+<head>
+<meta charset="utf-8">
+<title>Naya banda</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap">
+<style>
+body{margin:0}
+a{color:#3346d3}a:hover{color:#2a3bb8}
+h1,h2,p{margin:0}
+button{font:600 14px Manrope,sans-serif;min-height:44px;border-radius:8px;border:1px solid #cfd5e0;background:#fff;color:#0f172a;padding:0 16px}
+.lab{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600}
+.lab input,.lab select{font:500 14px Manrope,sans-serif;min-height:44px;border:1px solid #cfd5e0;border-radius:8px;padding:0 12px;background:#fff;color:#0f172a;box-sizing:border-box;width:100%}
+.h{font-size:13px;font-weight:400;color:#5f6b7e}
+</style>
+</helmet>
+<div style="font-family: Manrope, system-ui, sans-serif; font-size: 14px; line-height: 1.45; color: #0f172a; background: #f6f7fb; min-height: 860px; box-sizing: border-box">
+<header style="background: #ffffff; border-bottom: 1px solid #e6e9f0; padding: 12px 28px">
+<div style="font-size: 12px; color: #5f6b7e">Users › <a href="Main.dc.html">Staff</a> › Babar Hussain</div>
+<h1 style="font-size: 17px; font-weight: 700">Edit staff</h1>
+</header>
+<main style="padding: 20px 28px 28px; display: flex; flex-direction: column; gap: 16px">
+<section aria-label="Record" style="background: #ffffff; border: 1px solid #e6e9f0; border-radius: 12px; padding: 18px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px">
+<label class="lab">Naam<input value="Babar Hussain"></label>
+<label class="lab">Phone<input value="0300-0000102" inputmode="tel"></label>
+<label class="lab">Kaam<select><option>Rider</option></select></label>
+<label class="lab">Department (marzi ho to)<select><option>Delivery</option></select></label>
+<label class="lab">Kab se kaam par<input value="12 Aug 2025"></label>
+<label class="lab">Note (marzi ho to)<input placeholder="Jaise: shaam ki shift"></label>
+</section>
+<section aria-label="ERP mein kaunsa" style="background: #ffffff; border: 1px solid #e6e9f0; border-radius: 12px; padding: 18px; display: flex; flex-direction: column; gap: 14px">
+<h2 style="font-size: 16px; font-weight: 700">ERP mein yeh kaunsa hai</h2>
+<label class="lab">Rider<select><option>Nahi</option><option selected>Babar Hussain (riders ki list se)</option><option>Naya rider banao</option></select></label>
+<label class="lab">Waiter<select><option>Nahi</option><option>Naya waiter banao</option></select></label>
+<label class="lab">Login<select><option>Nahi</option></select><span class="h">Login sirf Owner jor sakta hai. Manager ko yahan sirf likha nazar aata hai. Naya login Users screen se banta hai.</span></label>
+</section>
+<p style="background: #eef1fd; color: #2a3580; border-radius: 10px; padding: 12px 16px">Kaam chunne se ERP mein koi ijazat nahi milti. Ijazat login ke role se milti hai.</p>
+<div style="display: flex; gap: 10px">
+<button style="background: #3346d3; border-color: #3346d3; color: #ffffff">Save</button>
+<button>Cancel</button>
+<a href="Left.dc.html" style="margin-left: auto; display: inline-flex; align-items: center; min-height: 42px; border: 1px solid #b42318; border-radius: 8px; background: #ffffff; color: #a31b1b; padding: 0 16px; font-weight: 600; text-decoration: none">Kaam chhor diya</a>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":760,"height":860}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

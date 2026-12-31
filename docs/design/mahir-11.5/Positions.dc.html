@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="ur-Latn">
+<head>
+<meta charset="utf-8">
+<title>Kaam ki list</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap">
+<style>
+body{margin:0}
+a{color:#3346d3}a:hover{color:#2a3bb8}
+h1,p{margin:0}
+button{font:600 13px Manrope,sans-serif;min-height:40px;border-radius:8px;border:1px solid #cfd5e0;background:#fff;color:#0f172a;padding:0 14px}
+.t{border-collapse:separate;border-spacing:0;overflow:clip;background:#fff;border:1px solid #e6e9f0;border-radius:12px;width:100%}
+.t th,.t td{text-align:left;padding:6px 14px;border-bottom:1px solid #e6e9f0;font-size:14px}
+.t thead th{font-size:12px;color:#475569;background:#f1f3f8;padding:10px 14px}
+.t .c{text-align:right;font-variant-numeric:tabular-nums}
+.t tbody tr:last-child th,.t tbody tr:last-child td{border-bottom:0}
+</style>
+</helmet>
+<div style="font-family: Manrope, system-ui, sans-serif; font-size: 14px; line-height: 1.45; color: #0f172a; background: #f6f7fb; min-height: 850px; box-sizing: border-box">
+<header style="background: #ffffff; border-bottom: 1px solid #e6e9f0; padding: 12px 28px">
+<div style="font-size: 12px; color: #5f6b7e">Users › <a href="Main.dc.html">Staff</a> › Positions</div>
+<h1 style="font-size: 17px; font-weight: 700">Positions (kaam ki list)</h1>
+</header>
+<main style="padding: 20px 28px 28px; display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; gap: 12px; align-items: center; justify-content: space-between"><p style="color: #475569">Jis naam par log hon woh band ho sakta hai, mitaya nahi ja sakta.</p><button style="background: #3346d3; border-color: #3346d3; color: #ffffff; min-height: 44px">Add position</button></div>
+<table class="t">
+<thead><tr><th scope="col">Kaam</th><th scope="col" class="c">Log</th><th scope="col"><br></th></tr></thead>
+<tbody>
+<tr><th scope="row">Manager</th><td class="c">1</td><td class="c"><button>Edit</button></td></tr>
+<tr><th scope="row">Cashier</th><td class="c">4</td><td class="c"><button>Edit</button></td></tr>
+<tr><th scope="row">Waiter</th><td class="c">5</td><td class="c"><button>Edit</button></td></tr>
+<tr><th scope="row">Rider</th><td class="c">6</td><td class="c"><button>Edit</button></td></tr>
+<tr><th scope="row">Cook</th><td class="c">8</td><td class="c"><button>Edit</button></td></tr>
+<tr><th scope="row">Helper</th><td class="c">6</td><td class="c"><button>Edit</button></td></tr>
+<tr><th scope="row">Store Keeper</th><td class="c">1</td><td class="c"><button>Edit</button></td></tr>
+<tr><th scope="row">Purchaser</th><td class="c">1</td><td class="c"><button>Edit</button></td></tr>
+<tr><th scope="row">Accountant</th><td class="c">1</td><td class="c"><button>Edit</button></td></tr>
+<tr><th scope="row">Safai</th><td class="c">2</td><td class="c"><button>Edit</button></td></tr>
+<tr><th scope="row">Guard</th><td class="c">1</td><td class="c"><button>Edit</button></td></tr>
+</tbody>
+</table>
+<p style="font-size: 13px; color: #5f6b7e">Yeh list abhi tajweez hai, aap ke batane par badlegi.</p>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":760,"height":850}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

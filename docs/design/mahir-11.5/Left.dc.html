@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="ur-Latn">
+<head>
+<meta charset="utf-8">
+<title>Kaam chhor diya</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap">
+<style>
+body{margin:0}
+a{color:#3346d3}a:hover{color:#2a3bb8}
+h1,h2,h3,p,ul{margin:0}
+button{font:600 14px Manrope,sans-serif;min-height:44px;border-radius:8px;border:1px solid #cfd5e0;background:#fff;color:#0f172a;padding:0 16px}
+.d{flex:1 1 320px;box-sizing:border-box;background:#fff;border:1px solid #e6e9f0;border-radius:12px;padding:18px;display:flex;flex-direction:column;gap:14px}
+.lab{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600}
+.lab input{font:500 14px Manrope,sans-serif;min-height:44px;border:1px solid #cfd5e0;border-radius:8px;padding:0 12px;box-sizing:border-box;width:100%;color:#0f172a}
+.r{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid #e6e9f0}
+.red{background:#b42318;border-color:#b42318;color:#fff}
+.k{color:#475569;font-size:13px;font-weight:700}
+</style>
+</helmet>
+<div style="font-family: Manrope, system-ui, sans-serif; font-size: 14px; line-height: 1.45; color: #0f172a; background: #f6f7fb; min-height: 560px; box-sizing: border-box">
+<header style="background: #ffffff; border-bottom: 1px solid #e6e9f0; padding: 12px 28px">
+<div style="font-size: 12px; color: #5f6b7e">Users › <a href="Main.dc.html">Staff</a></div>
+<h1 style="font-size: 17px; font-weight: 700">"Kaam chhor diya" dabane par</h1>
+</header>
+<main style="padding: 20px 28px 28px; display: flex; flex-wrap: wrap; gap: 16px; align-items: stretch">
+<section class="d" aria-label="Owner dabaye">
+<p class="k">Owner dabaye</p>
+<h2 style="font-size: 17px">Ali Raza ne kaam chhor diya?</h2>
+<label class="lab">Kis din<input value="31 Dec 2026"></label>
+<div><div class="r"><span>Login: Cashier</span><b style="color: #a31b1b">Band hoga</b></div><div class="r"><span>Jahan se login hai</span><b style="color: #a31b1b">Sab se bahar</b></div></div>
+<p>Record rahega. Purane bill aur shift par us ka naam waisa hi rahega.</p>
+<div style="display: flex; gap: 10px; margin-top: auto"><button class="red">Haan, chhor diya</button><button>Cancel</button></div>
+</section>
+<section class="d" aria-label="Manager dabaye">
+<p class="k">Manager dabaye</p>
+<h2 style="font-size: 17px">Ali Raza ne kaam chhor diya?</h2>
+<label class="lab">Kis din<input value="31 Dec 2026"></label>
+<div><div class="r"><span>Login: Cashier</span><b style="color: #7a4b00">Owner band karega</b></div></div>
+<p>Owner ko foran ittila jayegi: "Ali Raza chhor gaya, login band karein". Jab tak login khula hai, list mein laal nishan rahega.</p>
+<div style="display: flex; gap: 10px; margin-top: auto"><button class="red">Haan, chhor diya</button><button>Cancel</button></div>
+</section>
+<section class="d" aria-label="Rider ke paas paise baqi">
+<p class="k">Rider ke paas paise baqi hon</p>
+<h2 style="font-size: 17px">Babar Hussain abhi band nahi ho sakta</h2>
+<div><div class="r"><span>Orders us ke paas</span><b>2</b></div><div class="r"><span>Us ke zimme</span><b>Rs 2,645</b></div></div>
+<p>Pehle us se paise aur orders wasool karein, phir yahan dobara dabayein.</p>
+<div style="display: flex; gap: 10px; margin-top: auto"><button style="background: #3346d3; border-color: #3346d3; color: #ffffff">Riders kholo</button><button>Cancel</button></div>
+</section>
+</main>
+<p style="padding: 0 28px 24px; font-size: 13px; color: #5f6b7e">Wapas aa jaye to "Wapas kaam par" dabayein: rider aur waiter dobara chalu ho jate hain, login Owner khud kholta hai.</p>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":560}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>
