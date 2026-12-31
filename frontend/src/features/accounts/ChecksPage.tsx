@@ -4,13 +4,14 @@ import { Badge, Button, EmptyState, ErrorState, Input, LoadingState, NoAccessSta
 import { ApiError } from '../../lib/api-client';
 import { useCan } from '../../lib/auth';
 import { NO_PERMISSION_MESSAGE } from '../../lib/auth-types';
-import { formatDateTime, formatQuantity, karachiToday, unitLabel } from '../../lib/format';
+import { addDays, formatDateTime, formatQuantity, karachiToday, unitLabel } from '../../lib/format';
 import { newIdempotencyKey } from '../../lib/idempotency';
+import { useKeyedLoad } from '../../lib/use-keyed-load';
 import { useAnswer, useRefetchOnFocus } from '../purchasing/supplier-ledger/hooks';
 import { amountText, shortDay } from '../purchasing/supplier-ledger/messages';
 import { ExportButtons } from '../purchasing/supplier-ledger/parts';
 import { downloadChecksCsv, getChecks, runPosting } from './api';
-import { cellOf, cellText, CHECK_COLUMNS, checkRows, dayName, differencePlaces, differs, headline, isLate, lateIn, METHOD_LABELS, rowName, stockParts, unwritten, type CheckColumn, type CheckRow, type Place } from './checks';
+import { cellView, CHECK_COLUMNS, checkRows, dayName, differencePlaces, differs, headline, isLate, lateIn, METHOD_LABELS, needsMonthBefore, rowName, runningDifferences, stockParts, unwritten, type CheckColumn, type CheckRow, type Place, type Running } from './checks';
 import { ACCOUNTS_PATHS, balanceText, dayReportPath, describeAccountsError, eventName, EVENT_REASONS, figure, monthName, PENDING_LABELS } from './messages';
 import { Block, Footnote, Notice, NotSetUp } from './parts';
 import type { Checks, Compared, LateEntry, PartyCheck, PendingDay, NamedPendingEvent, UnratedWastage } from './types';
@@ -71,10 +72,14 @@ function ChecksView() {
 
   const checks = value === 'NOT_SET_UP' ? null : value;
   const rows = checks ? checkRows(checks) : [];
-  const places = differencePlaces(rows);
-  const top = checks && checks.start_date ? headline(checks, rows, places) : null;
+  // A balance that differs on the first day: the month before says whether it is the same difference. Without that answer the page says only what it knows.
+  const monthBefore = checks && needsMonthBefore(checks, rows) ? addDays(`${checks.month}-01`, -1).slice(0, 7) : null;
+  const { load: before } = useKeyedLoad(monthBefore, () => getChecks(monthBefore!), describeAccountsError);
+  const lasting = checks ? runningDifferences(checks, rows, before.status === 'live' ? before.data : null) : null;
+  const places = lasting ? differencePlaces(rows, lasting) : [];
+  const top = checks && lasting && checks.start_date ? headline(checks, rows, places, lasting) : null;
   const isPlace = (place: Place) => (rows.some(row => row.key === place.row) ? place : null);
-  // The newest difference is open until another one is chosen.
+  // The difference that began last is open, on its first day, until another one is chosen.
   const open = (chosen && isPlace(chosen)) ?? places[0] ?? null;
   const openRow = open && rows.find(row => row.key === open.row);
 
@@ -82,7 +87,7 @@ function ChecksView() {
   if (state.status === 'error') body = <ErrorState title="Checks nahi khul sake" message={state.message} onRetry={retry} />;
   else if (value === 'NOT_SET_UP') body = <Block><NotSetUp /></Block>;
   else if (!checks) body = <Block><LoadingState label="Hisaab counter ki report se milaya ja raha hai…" rows={6} /></Block>;
-  else if (!top) {
+  else if (!top || !lasting) {
     body = (
       <Block>
         <EmptyState
@@ -104,7 +109,7 @@ function ChecksView() {
             <span className="text-[16px] font-bold">{top.text}</span>
           </Notice>
         </div>
-        <DaysTable rows={rows} checks={checks} open={open} onOpen={setChosen} />
+        <DaysTable rows={rows} checks={checks} running={lasting} open={open} onOpen={setChosen} />
         {openRow && open ? <Detail key={`${open.row}:${open.column}`} row={openRow} name={rowName(openRow, checks)} column={open.column} focus={chosen !== null} /> : null}
         <PendingBlock checks={checks} onRun={runs ? () => void run() : null} running={running} />
         <LinesBlock id="checks-papers" lines={paperLines(checks.pending_events)} />
@@ -121,7 +126,7 @@ function ChecksView() {
       <PageIntro
         title="Checks"
         description="Accounting ka hisaab counter ki asal report, supplier ki list aur stock ke kaghazon se milta hai ya nahi."
-        actions={<ExportButtons describe={describeAccountsError} download={() => downloadChecksCsv(month)} print={checks && top ? printOf(checks, rows, top.text) : null} />}
+        actions={<ExportButtons describe={describeAccountsError} download={() => downloadChecksCsv(month)} print={checks && lasting && top ? printOf(checks, rows, lasting, top.text) : null} />}
       />
       <form aria-label="Filter" onSubmit={event => event.preventDefault()} className="max-w-[220px]">
         <Input
@@ -142,7 +147,7 @@ function ChecksView() {
       {body}
       <Footnote>
         Sab theek ho to upar sabz rang mein &quot;Sab barabar&quot; likha aata hai. Yeh page koi raqam nahi badalta. &quot;Abhi chalayein&quot; sirf woh din aur kaghaz likhta hai jo reh gaye hon.
-        Der se aaya kaghaz: jo band mahine ka ho aur baad mein likha gaya. Woh likhne ke din ki tareekh mein lagta hai, is liye laal nahi hota.
+        &quot;Wahi farq&quot;: pehle din ka hi farq jo abhi theek nahi hua, is liye ek hi dafa gina jata hai. Der se aaya kaghaz: jo band mahine ka ho aur baad mein likha gaya. Woh likhne ke din ki tareekh mein lagta hai, is liye laal nahi hota.
       </Footnote>
     </div>
   );
@@ -150,7 +155,7 @@ function ChecksView() {
 
 /* ---------- the days ---------- */
 
-function DaysTable({ rows, checks, open, onOpen }: { rows: readonly CheckRow[]; checks: Checks; open: Place | null; onOpen: (place: Place) => void }) {
+function DaysTable({ rows, checks, running, open, onOpen }: { rows: readonly CheckRow[]; checks: Checks; running: Running; open: Place | null; onOpen: (place: Place) => void }) {
   const seesReport = useCan()('pos.report.view');
   const partly = rows.some(row => (row.day !== null && row.day.sales !== null && row.day.counter_cash === null) || row.suppliers === null || row.stock?.purchases == null);
   const counterColumns = CHECK_COLUMNS.length - 2;
@@ -176,7 +181,7 @@ function DaysTable({ rows, checks, open, onOpen }: { rows: readonly CheckRow[]; 
                 const cells = (columns: readonly (typeof CHECK_COLUMNS)[number][]) =>
                   columns.map(column => (
                     <TableCell key={column.id} className="py-2.5!">
-                      <Cell row={row} name={name} column={column.id} label={column.label} open={open?.row === row.key && open.column === column.id} onOpen={onOpen} />
+                      <Cell row={row} running={running} name={name} column={column.id} label={column.label} open={open?.row === row.key && open.column === column.id} onOpen={onOpen} />
                     </TableCell>
                   ));
                 return (
@@ -215,8 +220,8 @@ function DaysTable({ rows, checks, open, onOpen }: { rows: readonly CheckRow[]; 
   );
 }
 
-function Cell({ row, name, column, label, open, onOpen }: { row: CheckRow; name: string; column: CheckColumn; label: string; open: boolean; onOpen: (place: Place) => void }) {
-  const cell = cellOf(row, column);
+function Cell({ row, running, name, column, label, open, onOpen }: { row: CheckRow; running: Running; name: string; column: CheckColumn; label: string; open: boolean; onOpen: (place: Place) => void }) {
+  const cell = cellView(row, column, running);
   const late = lateIn(row, column);
   const lateNote = late > 0 ? <span className="mt-1 block whitespace-nowrap text-xs font-medium text-ink-secondary">{late} kaghaz der se aaya</span> : null;
   if (!cell) {
@@ -227,23 +232,24 @@ function Cell({ row, name, column, label, open, onOpen }: { row: CheckRow; name:
       </>
     );
   }
-  const text = cellText(cell.gaps);
+  const { text, note } = cell;
   const later = column === 'sales' ? figure(row.day!.sales!.cancelled_later) : '';
   return (
     <>
-      {cell.gaps.length === 0 ? (
+      {cell.state === 'EQUAL' ? (
         <Badge tone="success">{text}</Badge>
       ) : (
         <button
           type="button"
           aria-expanded={open}
-          aria-label={`${name}, ${label}: ${text}, tafseel dekhein`}
+          aria-label={`${name}, ${label}: ${text}${note ? `, ${note}` : ''}, tafseel dekhein`}
           onClick={() => onOpen({ row: row.key, column })}
-          className="inline-flex min-h-8 items-center rounded-full underline decoration-danger-700 underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+          className="inline-flex min-h-8 items-center rounded-full underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
         >
-          <Badge tone="danger">{text}</Badge>
+          <Badge tone={cell.state === 'NEW' ? 'danger' : 'neutral'}>{text}</Badge>
         </button>
       )}
+      {note ? <span className="mt-1 block text-xs font-medium text-ink-secondary">{note}</span> : null}
       {later ? <span className="mt-1 block text-xs font-medium text-ink-secondary">Baad mein cancel: {later}</span> : null}
       {lateNote}
     </>
@@ -257,7 +263,7 @@ const gapClass = (value: Compared) => (differs(value) ? 'text-danger-700' : '');
 function Detail({ row, name, column, focus }: { row: CheckRow; name: string; column: CheckColumn; focus: boolean }) {
   const can = useCan();
   const ref = useRef<HTMLDivElement>(null);
-  // Only after a press: the page itself opens with the newest difference and must not move by itself.
+  // Only after a press: the page itself opens with a difference and must not move by itself.
   useEffect(() => {
     if (!focus) return;
     ref.current?.focus({ preventScroll: true });
@@ -594,7 +600,7 @@ function WholeBlock({ checks }: { checks: Checks }) {
   );
 }
 
-function printOf(checks: Checks, rows: readonly CheckRow[], top: string) {
+function printOf(checks: Checks, rows: readonly CheckRow[], running: Running, top: string) {
   const purchase = [paperLines(checks.pending_events), unratedLines(checks.unrated_wastage), lateLines(checks.late)].filter(lines => lines.rows.length > 0);
   return {
     title: 'Checks',
@@ -607,9 +613,9 @@ function printOf(checks: Checks, rows: readonly CheckRow[], top: string) {
           rowName(row, checks),
           row.day?.entry?.number ?? '',
           ...CHECK_COLUMNS.map(column => {
-            const cell = cellOf(row, column.id);
+            const cell = cellView(row, column.id, running);
             const late = lateIn(row, column.id);
-            return `${cell ? cellText(cell.gaps) : NOT_COMPARED}${late > 0 ? ` (${late} der se)` : ''}`;
+            return `${cell ? [cell.text, cell.note].filter(Boolean).join('; ') : NOT_COMPARED}${late > 0 ? ` (${late} der se)` : ''}`;
           }),
         ]),
       },

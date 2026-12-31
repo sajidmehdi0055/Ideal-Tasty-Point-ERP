@@ -11,9 +11,9 @@ import { stubMatchMedia } from '../../../test/media';
 import * as api from '../api';
 import { AutomaticEntriesPage, ChecksPage, EntriesPage, ToSortPage, YearsPage } from '..';
 import { describeAccountsError } from '../messages';
-import type { EntryRow, SourceRef } from '../types';
+import type { Checks, EntryRow, SourceRef } from '../types';
 import {
-  CLOSE_PREVIEW, COUNTER_ACCOUNTS, detail, entry, FEBRUARY, JANUARY, KITCHEN, LINKS, MONTH_CLOSE, namedPaper, PAIR, pendingPaper, PURCHASE_CHECKS, REVERSED_PAIR, SAVED, STORE_2, TAX, TO_SORT, TO_SORT_BANK, UNCOUNTED_PREVIEW,
+  checkedDay, CLOSE_PREVIEW, COUNTER_ACCOUNTS, detail, entry, EQUAL_CHECKS, FEBRUARY, JANUARY, KITCHEN, LINKS, MONTH_CLOSE, namedPaper, PAIR, pendingPaper, PURCHASE_CHECKS, REVERSED_PAIR, SAVED, STORE_2, TAX, TO_SORT, TO_SORT_BANK, UNCOUNTED_PREVIEW,
   YEAR, YEARS,
 } from './fixtures';
 
@@ -197,7 +197,7 @@ describe('To sort, the proposed pairs', () => {
 describe('Checks, suppliers and stock', () => {
   it('goes by calendar day, opens a difference with both figures, and names late, unwritten and unrated papers', async () => {
     open('/accounts/checks', 'ACCOUNTANT');
-    expect(await screen.findByText('2 farq mile. Sab se naya: 6 January, suppliers')).toBeInTheDocument();
+    expect(await screen.findByText('2 farq mile. Sab se naya: 6 January se, suppliers')).toBeInTheDocument();
     const days = screen.getByRole('table', { name: 'Din ke hisab se' });
     expect(within(days).getAllByRole('columnheader').map(head => head.textContent)).toEqual(['Din', 'Sale', 'Counter cash', 'Payment', 'Riders', 'Customers', 'Suppliers', 'Stock']);
     const rows = within(days).getAllByRole('row').slice(1);
@@ -217,6 +217,92 @@ describe('Checks, suppliers and stock', () => {
     expect(within(late).getByRole('row', { name: /GR-000212/ })).toHaveTextContent('04 Jan 202702 Feb 2027');
     expect(within(late).getByRole('link', { name: 'AE-000031' })).toHaveAttribute('href', '/accounts/entries?open=e-late');
     expect(screen.getByRole('table', { name: 'January 2027 ke aakhir ka stock' })).toHaveTextContent('560,000Mahina band karte waqt stock560,000Farq0Stock value report (sirf maloomat)558,000');
+  });
+
+  type Party = [id: string, difference: string];
+  const owed = (date: string, ...parties: Party[]) => ({
+    date,
+    suppliers: {
+      ledger: '0.00', source: '0.00', difference: `${parties.reduce((sum, [, amount]) => sum + Number(amount), 0).toFixed(2)}`, equal: parties.length === 0,
+      differing: parties.map(([id, difference]) => ({ id, name: `Supplier ${id}`, ledger: difference, source: '0.00', difference })),
+    },
+  });
+  /** A month with suppliers only; the server counts every unequal day. */
+  const owing = (month: string, start: string, ...days: ReturnType<typeof owed>[]): Checks => ({
+    ...EQUAL_CHECKS, month, start_date: start, days: [], stock: days.map(({ date }) => ({ ...EQUAL_CHECKS.stock[0]!, date })), suppliers: days,
+    differences: days.filter(day => !day.suppliers.equal).length, all_equal: false,
+  });
+  const supplierCells = () => within(screen.getByRole('table', { name: 'Din ke hisab se' })).getAllByRole('row').slice(1).map(row => within(row).getAllByRole('cell')[1]!.textContent);
+
+  it('a balance that goes on differing is one difference: named with its first day, quieter afterwards, never equal', async () => {
+    vi.mocked(api.getChecks).mockResolvedValue(owing('2027-01', '2027-01-01', owed('2027-01-05'), owed('2027-01-06', ['B', '150.00']), owed('2027-01-07', ['B', '150.00']), owed('2027-01-08', ['B', '150.00'])));
+    open('/accounts/checks', 'OWNER');
+    expect(await screen.findByText('1 farq mila: 6 January se, suppliers')).toBeInTheDocument();
+    expect(supplierCells()).toEqual(['Wahi farq, 06 Jan 2027 se', 'Wahi farq, 06 Jan 2027 se', 'Farq 150', 'Barabar']);
+    // Its first day is open by itself; a later day opens too.
+    expect(screen.getByRole('heading', { name: '06 Jan 2027, suppliers' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: '08 Jan 2027, Suppliers: Wahi farq, 06 Jan 2027 se, tafseel dekhein' }));
+    expect(screen.getByRole('heading', { name: '08 Jan 2027, suppliers' })).toBeInTheDocument();
+    expect(api.getChecks).toHaveBeenCalledTimes(1);
+  });
+
+  it('per name, not per total: another supplier with the same or the opposite amount and a changed amount are new', async () => {
+    vi.mocked(api.getChecks).mockResolvedValue(
+      owing('2027-01', '2027-01-01', owed('2027-01-05', ['A', '150.00']), owed('2027-01-06', ['B', '150.00']), owed('2027-01-07', ['B', '150.00'], ['C', '-150.00']), owed('2027-01-08', ['B', '200.00'], ['C', '-150.00']), owed('2027-01-09')),
+    );
+    open('/accounts/checks', 'OWNER');
+    // A, B, C, and B with its new amount; the last one was put right on the 9th.
+    expect(await screen.findByText('4 farq mile. Sab se naya: 8 January, suppliers')).toBeInTheDocument();
+    expect(supplierCells()).toEqual(['Barabar', 'Naya farq 200Wahi farq, 07 Jan 2027 se', 'Naya farq −150Wahi farq, 06 Jan 2027 se', 'Farq 150', 'Farq 150']);
+  });
+
+  it('a difference that was put right says until when', async () => {
+    vi.mocked(api.getChecks).mockResolvedValue(owing('2027-01', '2027-01-01', owed('2027-01-05', ['A', '10.00']), owed('2027-01-06', ['A', '10.00']), owed('2027-01-07')));
+    open('/accounts/checks', 'OWNER');
+    expect(await screen.findByText('1 farq mila: 5 January se 6 January tak, suppliers')).toBeInTheDocument();
+  });
+
+  it('on the first day of a later month the month before is asked: the same, or new; without an answer only what is known', async () => {
+    const february = owing('2027-02', '2027-01-01', owed('2027-02-01', ['A', '10.00']), owed('2027-02-02', ['A', '10.00']));
+    const answer = (before: Checks | null) => vi.mocked(api.getChecks).mockImplementation(async month => {
+      if (month !== '2027-01') return february;
+      if (!before) throw refuse(500, 'INTERNAL_ERROR');
+      return before;
+    });
+    answer(owing('2027-01', '2027-01-01', owed('2027-01-30'), owed('2027-01-31', ['A', '10.00'])));
+    const same = open('/accounts/checks', 'OWNER');
+    expect(await screen.findByText('1 farq mila: pichle mahine se, suppliers')).toBeInTheDocument();
+    expect(supplierCells()).toEqual(['Wahi farq, pichle mahine se', 'Wahi farq, pichle mahine se']);
+    expect(screen.getByRole('heading', { name: '01 Feb 2027, suppliers' })).toBeInTheDocument();
+    same.unmount();
+    answer(owing('2027-01', '2027-01-01', owed('2027-01-31', ['A', '20.00'])));
+    const fresh = open('/accounts/checks', 'OWNER');
+    expect(await screen.findByText('1 farq mila: 1 February se, suppliers')).toBeInTheDocument();
+    fresh.unmount();
+    answer(null);
+    open('/accounts/checks', 'OWNER');
+    expect(await screen.findByText('1 farq mila: mahine ke shuru se, suppliers')).toBeInTheDocument();
+    expect(supplierCells()).toEqual(['Wahi farq, mahine ke shuru se', 'Farq 10']);
+  });
+
+  it('riders and customers go on in the same way; sale and counter cash stay per day; print says the same', async () => {
+    const gap = { ledger: '700.00', source: '500.00', difference: '200.00' };
+    const both = (id: string) => ({ ...gap, equal: false, differing: [{ id, name: null, ...gap }] });
+    const day = (date: string) => checkedDay(date, { rider_debt: both('r-1'), customers: both('c-1'), sales: { ...gap, cancelled_later: '0.00' } });
+    vi.mocked(api.getChecks).mockResolvedValue({ ...EQUAL_CHECKS, days: [day('2027-01-05'), day('2027-01-06')], suppliers: [], stock: [], differences: 6, all_equal: false });
+    const words = () => screen.getAllByText('Wahi farq, 05 Jan 2027 se').length;
+    let printed = 0;
+    vi.spyOn(window, 'print').mockImplementation(() => {
+      printed = words();
+    });
+    open('/accounts/checks', 'ACCOUNTANT');
+    // Two sales, one rider, one customer.
+    expect(await screen.findByText('4 farq mile. Sab se naya: 6 January, sale')).toBeInTheDocument();
+    const row = within(screen.getByRole('table', { name: 'Din ke hisab se' })).getByRole('row', { name: /^06 Jan 2027/ });
+    expect(within(row).getAllByRole('cell').map(cell => cell.textContent).slice(0, 5)).toEqual(['Farq 200', 'Barabar', 'Barabar', 'Wahi farq, 05 Jan 2027 se', 'Wahi farq, 05 Jan 2027 se']);
+    expect(words()).toBe(2);
+    await userEvent.click(screen.getByRole('button', { name: 'Print / PDF' }));
+    await waitFor(() => expect(printed).toBe(4));
   });
 
   it('without differences the papers not written yet are named on top, never green', async () => {

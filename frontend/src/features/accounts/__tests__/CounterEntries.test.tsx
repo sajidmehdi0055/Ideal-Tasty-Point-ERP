@@ -482,7 +482,7 @@ describe('Checks', () => {
     });
     vi.mocked(api.getChecks).mockResolvedValue({ ...CHECKS, differences: 2, days: [day] });
     open('/accounts/checks', 'ACCOUNTANT');
-    expect(await screen.findByText('2 farq mile. Sab se naya: 6 January, riders')).toBeInTheDocument();
+    expect(await screen.findByText('3 farq mile. Sab se naya: 6 January se, riders')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Abhi chalayein' })).not.toBeInTheDocument();
     expect(screen.getByRole('table', { name: 'Rider ke paas cash' })).toHaveTextContent('Rider 1700900200');
     expect(screen.getByText(/Riders ke naam yahan nahi dikhte/)).toBeInTheDocument();

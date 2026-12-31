@@ -91,13 +91,103 @@ export function cellText(gaps: readonly string[]): string {
   return gaps[0] ? `Farq ${amountText(gaps[0])}` : 'Naam ka farq';
 }
 
+/* ---------- differences that go on (balances of riders, customers and suppliers) ---------- */
+
+/**
+ * These compare a balance at the end of a day, so one mistake shows again on every later day. One name with one unchanged
+ * difference is one difference, from the day it began; another name or another amount is a new one.
+ */
+const RUNNING = [
+  { id: 'rider_cash', column: 'riders', of: (row: CheckRow) => row.day?.rider_cash ?? null },
+  { id: 'rider_debt', column: 'riders', of: (row: CheckRow) => row.day?.rider_debt ?? null },
+  { id: 'customers', column: 'customers', of: (row: CheckRow) => row.day?.customers ?? null },
+  { id: 'suppliers', column: 'suppliers', of: (row: CheckRow) => row.suppliers },
+] as const satisfies readonly { id: string; column: CheckColumn; of: (row: CheckRow) => PartyCheck | null }[];
+
+export interface RunningDifference {
+  column: CheckColumn;
+  difference: string;
+  /** The first row that shows it. */
+  row: string;
+  date: string;
+  /** EARLIER: the last compared day of the month before had it too. UNKNOWN: it stands on the first compared day and the month before could not be asked. */
+  began: 'HERE' | 'EARLIER' | 'UNKNOWN';
+  /** The last date that shows it; `stands`: that is the last compared one. */
+  last: string;
+  stands: boolean;
+}
+export interface Running {
+  all: RunningDifference[];
+  /** What a cell of the table holds. */
+  at: (row: CheckRow, column: CheckColumn) => RunningDifference[];
+}
+
+const compareOldest = (rows: readonly CheckRow[], of: (row: CheckRow) => PartyCheck | null) => [...rows].reverse().flatMap(row => (of(row) ? [{ row, part: of(row)! }] : []));
+const hasEarlierMonth = (checks: Checks) => checks.start_date !== null && checks.start_date < `${checks.month}-01`;
+/** A balance already differs on the first compared day: only the month before tells whether that is new. */
+export const needsMonthBefore = (checks: Checks, rows: readonly CheckRow[]) => hasEarlierMonth(checks) && RUNNING.some(({ of }) => (compareOldest(rows, of)[0]?.part.differing.length ?? 0) > 0);
+
+/** `before`: the checks of the month before, when they were needed and could be read. */
+export function runningDifferences(checks: Checks, rows: readonly CheckRow[], before: Checks | null): Running {
+  const all: RunningDifference[] = [];
+  const cells = new Map<string, RunningDifference[]>();
+  const beforeRows = before ? checkRows(before) : [];
+  for (const { column, of } of RUNNING) {
+    const days = compareOldest(rows, of);
+    const earlier = compareOldest(beforeRows, of).at(-1)?.part.differing;
+    let open = new Map<string, RunningDifference>();
+    days.forEach(({ row, part }, index) => {
+      const now = new Map<string, RunningDifference>();
+      for (const { id, difference } of part.differing) {
+        let entry = open.get(id);
+        if (!entry || entry.difference !== difference) {
+          const asked = index === 0 && hasEarlierMonth(checks);
+          const began = !asked ? 'HERE' : !earlier ? 'UNKNOWN' : earlier.some(old => old.id === id && old.difference === difference) ? 'EARLIER' : 'HERE';
+          entry = { column, difference, row: row.key, date: row.date, began, last: row.date, stands: false };
+          all.push(entry);
+        }
+        entry.last = row.date;
+        entry.stands = index === days.length - 1;
+        now.set(id, entry);
+        const key = `${row.key}:${column}`;
+        cells.set(key, [...(cells.get(key) ?? []), entry]);
+      }
+      open = now;
+    });
+  }
+  return { all, at: (row, column) => cells.get(`${row.key}:${column}`) ?? [] };
+}
+
+const beginsIn = (row: CheckRow) => (entry: RunningDifference) => entry.row === row.key && entry.began !== 'EARLIER';
+const EARLIER_TEXTS = { EARLIER: 'pichle mahine se', UNKNOWN: 'mahine ke shuru se' } as const;
+/** "Wahi farq, 6 Nov se" */
+function sameText(entries: readonly RunningDifference[]): string {
+  const since = new Set(entries.map(entry => (entry.began === 'HERE' ? `${shortDay(entry.date)} se` : EARLIER_TEXTS[entry.began])));
+  return `Wahi ${entries.length > 1 ? `${entries.length} ` : ''}farq${since.size === 1 ? `, ${[...since][0]}` : ''}`;
+}
+/** One cell in words, on screen and on paper; null: not compared. `note`: what goes on beside something new. */
+export function cellView(row: CheckRow, column: CheckColumn, running: Running): { state: 'EQUAL' | 'NEW' | 'SAME'; text: string; note: string } | null {
+  const cell = cellOf(row, column);
+  if (!cell) return null;
+  const here = running.at(row, column);
+  const fresh = here.filter(beginsIn(row));
+  const same = here.filter(entry => !beginsIn(row)(entry));
+  if (same.length === 0) return { state: cell.gaps.length > 0 ? 'NEW' : 'EQUAL', text: cellText(cell.gaps), note: '' };
+  if (fresh.length === 0) return { state: 'SAME', text: sameText(same), note: '' };
+  return { state: 'NEW', text: fresh.length > 1 ? `${fresh.length} naye farq` : `Naya farq ${amountText(fresh[0]!.difference)}`, note: sameText(same) };
+}
+
 export interface Place {
   row: string;
   column: CheckColumn;
 }
-/** Every cell with a difference, newest day first as the list. */
-export function differencePlaces(rows: readonly CheckRow[]): Place[] {
-  return rows.flatMap(row => CHECK_COLUMNS.filter(column => (cellOf(row, column.id)?.gaps.length ?? 0) > 0).map(column => ({ row: row.key, column: column.id })));
+/** Every cell where a difference begins, newest day first as the list. */
+export function differencePlaces(rows: readonly CheckRow[], running: Running): Place[] {
+  const begins = (row: CheckRow, column: CheckColumn) => {
+    const here = running.at(row, column);
+    return here.length > 0 ? here.some(entry => entry.row === row.key) : (cellOf(row, column)?.gaps.length ?? 0) > 0;
+  };
+  return rows.flatMap(row => CHECK_COLUMNS.filter(column => begins(row, column.id)).map(column => ({ row: row.key, column: column.id })));
 }
 
 /** What has no entry yet and is not just an open day: "2 din aur 1 kaghaz"; '' for nothing. */
@@ -107,14 +197,31 @@ export function unwritten(days: readonly Pick<PendingDay, 'reason'>[], papers: r
 }
 export const isLate = (day: PendingDay, checkedAt: string) => day.reason === 'WAITING' && day.closed_at !== null && Date.parse(checkedAt) - Date.parse(day.closed_at) > LATE_MS;
 
+const dayAndMonth = (date: string) => longDate(date).replace(/ \d{4}$/, '');
+/** "6 November se", "6 November se 9 November tak", or the one day. */
+function whenText(row: CheckRow, column: CheckColumn, running: Running): string {
+  const begun = running.at(row, column).filter(entry => entry.row === row.key);
+  const entry = begun.find(({ stands }) => stands) ?? begun[0];
+  if (!entry) return dayAndMonth(row.date);
+  const from = entry.began === 'HERE' ? `${dayAndMonth(entry.date)} se` : EARLIER_TEXTS[entry.began];
+  if (entry.stands) return from;
+  return entry.last === entry.date && entry.began === 'HERE' ? dayAndMonth(entry.date) : `${from} ${dayAndMonth(entry.last)} tak`;
+}
+/** The server counts a balance that differs once a day; here it counts once. */
+function countOf(checks: Checks, rows: readonly CheckRow[], running: Running): number {
+  const repeated = rows.reduce((sum, row) => sum + RUNNING.filter(({ of }) => of(row)?.equal === false).length, 0);
+  return checks.differences - repeated + running.all.length;
+}
+
 /** The line on top of the page. */
-export function headline(checks: Checks, rows: readonly CheckRow[], places: readonly Place[]): { tone: 'success' | 'warning' | 'danger'; text: string } {
-  if (checks.differences > 0) {
+export function headline(checks: Checks, rows: readonly CheckRow[], places: readonly Place[], running: Running): { tone: 'success' | 'warning' | 'danger'; text: string } {
+  const count = countOf(checks, rows, running);
+  if (count > 0) {
     const [first] = places;
     const row = first && rows.find(entry => entry.key === first.row);
-    const where = first && row ? `${longDate(row.date).replace(/ \d{4}$/, '')}, ${CHECK_COLUMNS.find(column => column.id === first.column)!.label.toLowerCase()}` : 'poore hisaab ki jaanch mein';
-    if (checks.differences === 1) return { tone: 'danger', text: `1 farq mila: ${where}` };
-    return { tone: 'danger', text: `${checks.differences} farq mile. ${first ? `Sab se naya: ${where}` : 'Neeche poore hisaab ki jaanch dekhein'}` };
+    const where = first && row ? `${whenText(row, first.column, running)}, ${CHECK_COLUMNS.find(column => column.id === first.column)!.label.toLowerCase()}` : 'poore hisaab ki jaanch mein';
+    if (count === 1) return { tone: 'danger', text: `1 farq mila: ${where}` };
+    return { tone: 'danger', text: `${count} farq mile. ${first ? `Sab se naya: ${where}` : 'Neeche poore hisaab ki jaanch dekhein'}` };
   }
   const waiting = unwritten(checks.pending, checks.pending_events);
   if (waiting) return { tone: 'warning', text: `Jo likha gaya hai woh barabar hai, ${waiting} abhi likhe nahi gaye` };
