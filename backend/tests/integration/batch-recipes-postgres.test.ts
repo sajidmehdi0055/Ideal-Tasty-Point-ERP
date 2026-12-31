@@ -396,23 +396,28 @@ describe('list and summary (contract 3)', () => {
 });
 
 describe('cost preview (contract 1.5)', () => {
-  it('purchase line with waste, nested WIP without and with its own recipe; without purchase.view no cost fields', async () => {
-    // Cheese: last purchase Rs 2 900 per 2 kg block = 1 450 / kg; 8 kg at 3 % = 8.24 kg -> 11 948.00.
+  it('average line with waste, nested WIP without and with its own recipe, also in a menu recipe; without purchase.view no cost fields', async () => {
+    // Cheese: the Up of 4.1 above started its average from its last purchase, 1 450 / kg; 8 kg at 3 % = 8.24 kg -> 11 948.00.
     let version = (await detail(kheer.id)).active;
-    expect(version.lines[0].cost).toEqual({ rate_per_base: '1450.00', rate_date: '2026-12-03', line_cost: '11948.00', rate_source: 'PURCHASE' });
-    expect(version.lines[1].cost).toEqual({ rate_per_base: null, rate_date: null, line_cost: null, rate_source: null });
+    expect(version.lines[0].cost).toEqual({ rate: '1450.000000', rate_per_base: '1450.00', line_cost: '11948.00', rate_source: 'AVERAGE' });
+    expect(version.lines[1].cost).toEqual({ rate: null, rate_per_base: null, line_cost: null, rate_source: null });
     expect(version.cost_total).toEqual({ known: '11948.00', lines_without_price: 1 });
     expect(version.batch_cost).toEqual({ total: null, unit_cost: null });
     // The sauce gets its own batch recipe: 10 kg from 1 kg cheese + Rs 50 -> (1 450 + 50) ÷ 10 = 150 / kg.
     await saved('Owner', f.sauce.id, { output_quantity: '10', extra_cost: '50', lines: [line(f.cheese.id, '1')] });
     version = (await detail(kheer.id)).active;
-    expect(version.lines[1].cost).toEqual({ rate_per_base: '150.00', rate_date: null, line_cost: '75.00', rate_source: 'BATCH_RECIPE' });
+    expect(version.lines[1].cost).toEqual({ rate: '150.000000', rate_per_base: '150.00', line_cost: '75.00', rate_source: 'BATCH_RECIPE' });
     // Total = 11 948 + 75 + 120 extra = 12 143; unit = 12 143 ÷ 20 = 607.15.
     expect(version.batch_cost).toEqual({ total: '12143.00', unit_cost: '607.15' });
-    // A menu recipe's WIP line keeps "no price" (RCP-1 5.5).
-    const menu = (await h.ok('Owner', 'GET', `/api/inventory/recipes/${f.menu.pizza.large}`)).json().active;
-    expect(menu.lines.find((l: Json) => l.item_id === f.dough.id).cost).toEqual({ rate_per_base: null, rate_date: null, line_cost: null, rate_source: null });
-    expect(menu.lines.find((l: Json) => l.item_id === f.cheese.id).cost).toMatchObject({ line_cost: '217.50', rate_source: 'PURCHASE' });
+    // A menu recipe's WIP line without a batch recipe and without an own price has no rate; with a batch recipe it costs that (PKQ-313).
+    const menuLarge = async () => (await h.ok('Owner', 'GET', `/api/inventory/recipes/${f.menu.pizza.large}`)).json().active;
+    let menu = await menuLarge();
+    expect(menu.lines.find((l: Json) => l.item_id === f.dough.id).cost).toEqual({ rate: null, rate_per_base: null, line_cost: null, rate_source: null });
+    expect(menu.lines.find((l: Json) => l.item_id === f.cheese.id).cost).toMatchObject({ line_cost: '217.50', rate_source: 'AVERAGE' });
+    await saved('Owner', f.dough.id, { output_quantity: '3', extra_cost: '10', lines: [line(f.sauce.id, '1')] }); // (150 + 10) ÷ 3
+    menu = await menuLarge();
+    expect(menu.lines.find((l: Json) => l.item_id === f.dough.id).cost)
+      .toEqual({ rate: '53.333333', rate_per_base: '53.33', line_cost: '53.33', rate_source: 'BATCH_RECIPE' });
     expect(menu.batch).toBeNull();
     // Without purchase.view (the Head: recipe.view, recipe.manage): no cost fields; the extra cost is recipe content.
     const head = (await detail(kheer.id, 'Head')).active;

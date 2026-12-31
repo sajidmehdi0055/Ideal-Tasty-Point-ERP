@@ -107,7 +107,7 @@ describe('Wastage list (contract 5)', () => {
     expect(row).not.toHaveTextContent('Rs');
     expect(screen.queryByRole('columnheader', { name: /Rs/ })).toBeNull();
     expect(within(row).queryByRole('button', { name: /Approve/ })).toBeNull();
-    expect(screen.getByText(/Spare \(cancel\)" POS-5/)).not.toHaveTextContent('last purchase rate');
+    expect(screen.getByText(/Spare \(cancel\)" POS-5/)).not.toHaveTextContent('average rate');
   });
 
   it('tabs and filters go to the server; Manzoori baqi ignores the dates', async () => {
@@ -263,7 +263,7 @@ describe('Decide (contract 1.2, 5)', () => {
   it('?open=<id> opens the entry: lines, stock now, Rs, a line covered by a count, and Manzoor', async () => {
     const detail = detailOf(entryRow(), {
       lines: [
-        { line_no: 1, item: { id: 'item-cheese', code: 'RM-010', name: 'Mozzarella cheese', base_uom: 'KG' }, quantity_base: '2.000000', stock_now: '5.000000', rate: '550.00', rate_source: 'PURCHASE', cost: '1100.00', covered_by_count: { count_number: 'CNT-000045' } },
+        { line_no: 1, item: { id: 'item-cheese', code: 'RM-010', name: 'Mozzarella cheese', base_uom: 'KG' }, quantity_base: '2.000000', stock_now: '5.000000', rate: '550.00', rate_source: 'AVERAGE', cost: '1100.00', covered_by_count: { count_number: 'CNT-000045' } },
       ],
     });
     const api = stubApi(
@@ -282,6 +282,21 @@ describe('Decide (contract 1.2, 5)', () => {
     expect(within(body).getByTestId('wastage-detail-total')).toHaveTextContent('≈ Rs 1,100');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Manzoor' }));
     await waitFor(() => expect(api.calls('POST', '/api/inventory/wastage/w1/decision')).toHaveLength(1));
+  });
+
+  it('an approved entry says which rate each Rs came from (old, default, batch; nothing for the average) and why one is missing', async () => {
+    const stored = (line_no: number, name: string, rate_source: 'PURCHASE' | 'DEFAULT' | 'BATCH_RECIPE' | 'AVERAGE' | null) => ({
+      line_no, item: { id: `i${line_no}`, code: `RM-${line_no}`, name, base_uom: 'KG' }, quantity_base: '1.000000', rate: rate_source && '100.00', rate_source,
+      cost: rate_source && '100.00', covered_by_count: null,
+    });
+    const detail = detailOf(entryRow({ status: 'APPROVED', can_decide: false, value: null, value_is_estimate: false }), { unpriced_lines: 1,
+      lines: [stored(1, 'Onion', 'PURCHASE'), stored(2, 'Tomato', 'DEFAULT'), stored(3, 'Dough', 'BATCH_RECIPE'), stored(4, 'Cheese', 'AVERAGE'), stored(5, 'Spice', null)] });
+    stubApi(wastageRoutes({ 'GET /api/inventory/wastage/w1': () => json(detail) }));
+    renderPage(owner(), '/stock/wastage?open=w1');
+    const body = await within(await screen.findByRole('dialog')).findByTestId('wastage-detail');
+    const texts = [1, 2, 3, 4, 5].map(no => within(body).getByTestId(`wastage-line-${no}`).lastElementChild!.textContent);
+    expect(texts).toEqual(['Rs 100purana: aakhri khareed ka rate', 'Rs 100default price', 'Rs 100batch recipe', 'Rs 100', 'no rate']);
+    expect(within(body).getByTestId('no-rate-note')).toHaveTextContent('Rate nahi: us waqt is cheez ki receiving ya default price nahi thi');
   });
 });
 
@@ -362,6 +377,7 @@ describe('Wastage likhein (contract 5)', () => {
     expect(preview).toHaveTextContent('Recipe se kam hoga (2 plate, Takeaway):');
     expect(preview).toHaveTextContent('Mozzarella cheese 0.36 kg');
     expect(within(preview).getByTestId('wastage-preview-total')).toHaveTextContent('1 line without rate');
+    expect(within(preview).getByTestId('no-rate-note')).toHaveTextContent('Rate nahi: receiving ya default price chahiye');
     const previewQuery = api.calls('GET', '/api/inventory/wastage/preview').at(-1)!.url.searchParams;
     expect(previewQuery.get('menu_item_size_id')).toBe('size-tikka-l');
     expect(previewQuery.get('order_type')).toBe('TAKEAWAY');

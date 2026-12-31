@@ -236,7 +236,7 @@ export class PgRecipeRepository implements RecipeRepository {
       const viewer = await this.viewer(client, auth, access);
       const target = await readTarget(client, auth.branchId, refOfTarget(prior));
       if (!target) throw targetNotFound();
-      const version = (await readVersions(client, [prior.id], access.withCost)).get(prior.id)!;
+      const version = (await readVersions(client, auth.branchId, [prior.id], access.withCost)).get(prior.id)!;
       return {
         replay: true,
         result: { outcome: prior.needs_approval ? 'PENDING' : 'ACTIVE', version, recipe: await readDetail(client, target, viewer) },
@@ -312,7 +312,7 @@ export class PgRecipeRepository implements RecipeRepository {
           lines.map(l => l.pack_variant_id), lines.map(l => l.quantity), lines.map(l => l.order_types?.join(',') ?? null), lines.map(l => l.waste_pct)],
       );
     }
-    const versions = await readVersions(client, [versionId, state.lastInForceId], access.withCost);
+    const versions = await readVersions(client, auth.branchId, [versionId, state.lastInForceId], access.withCost);
     const version = versions.get(versionId)!;
     const base = state.lastInForceId ? versions.get(state.lastInForceId) ?? null : null;
     // (9) Audit (lines, base, note; no cost).

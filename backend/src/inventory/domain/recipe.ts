@@ -249,8 +249,12 @@ export interface RecipeSummary {
 
 export type StockItemType = 'RAW_MATERIAL' | 'WIP_SEMI_FINISHED' | 'FINISHED_SELLING_PRODUCT' | 'DIRECT_PURCHASE_SALE';
 
-/** 5.3: `rate_source` PURCHASE (last purchase rate), BATCH_RECIPE (unit cost of the item's batch recipe in force), null (no rate). */
-export interface LineCost { rate_per_base: Money | null; rate_date: string | null; line_cost: Money | null; rate_source: 'PURCHASE' | 'BATCH_RECIPE' | null }
+/** PKQ-313: where today's rate comes from: the item's average, else its default price; a WIP item first its batch recipe in force. */
+export type RateSource = 'BATCH_RECIPE' | 'AVERAGE' | 'DEFAULT';
+/** The source on a stored wastage / production line: PURCHASE = the last purchase rate, the rule until PKQ-313. */
+export type StoredRateSource = 'PURCHASE' | RateSource;
+/** `rate`: 6 decimals, the one costs are counted with; `rate_per_base`: the same in 2 decimals, for showing; null = no rate. */
+export interface LineCost { rate: string | null; rate_per_base: Money | null; line_cost: Money | null; rate_source: RateSource | null }
 
 export interface RecipeLine {
   line_no: number;
@@ -352,7 +356,7 @@ export interface RecipeChangeRow {
 
 export interface RecipeSaveResult { outcome: 'ACTIVE' | 'PENDING'; version: RecipeVersion; recipe: RecipeDetail }
 
-export interface RecipeRate { item_id: string; rate_per_base: Money | null; rate_date: string | null }
+export interface RecipeRate extends Omit<LineCost, 'line_cost'> { item_id: string }
 
 /* ---------- rules shared by the service, the repository and the events ---------- */
 
@@ -428,34 +432,26 @@ export function batchCostCents(lineCosts: readonly (bigint | null)[], extraCost:
 }
 
 /**
- * One batch version in force as the nested cost needs it: output, extra cost, its lines with a rate (null for none or a WIP item;
- * the last purchase rate, or the rate of another setting of recipe-sql, 6.5). `wip_fallback`: the item's own rate of a WIP line,
- * used when its batch recipe gives no figure (6.5 F-5 only; absent elsewhere).
+ * One batch version in force as the nested cost needs it: output, extra cost and its lines. `own_rate`: the item's own rate of the
+ * setting (recipe-sql RateSetting), null for none; of a WIP line it counts only when its batch recipe gives no figure (6.5 F-5).
  */
 export interface BatchCostSource {
   output_quantity: number;
   extra_cost: number;
-  lines: { item_id: string; quantity_stock_base: number; is_wip: boolean; purchase_rate: number | null; wip_fallback?: number | null }[];
+  lines: { item_id: string; quantity_stock_base: number; is_wip: boolean; own_rate: number | null }[];
 }
 
 /**
- * 5.3 the one rate rule of a batch line (contract 5.5), used for the lines
- * shown (recipe-sql readLines) and inside nested unit costs
- * (batchUnitCosts): a WIP item costs the unit cost of its batch recipe in
- * force, else it has no rate (a purchase rate of a WIP item is never used);
- * any other item costs its last purchase rate, else no rate. `batchUnit` is
- * called only for a WIP item. `wipFallback` (6.5 F-5, PKQ-212): the rate of a
- * WIP item whose batch recipe gives no figure; without it there is none.
+ * The one rate rule (PKQ-313; 6.5 F-4, F-5), used for the lines of recipe-sql readLineRates and inside nested unit costs
+ * (batchUnitCosts): a WIP item costs the unit cost of its batch recipe in force, else its own rate; any other item its own rate;
+ * else no rate. `batchUnit` is called only for a WIP item.
  */
 export function batchLineRate(
-  isWip: boolean, purchaseRate: number | null, batchUnit: () => number | null, wipFallback: number | null = null,
-): { rate: number; source: 'PURCHASE' | 'BATCH_RECIPE' | 'WIP_FALLBACK' } | null {
-  if (isWip) {
-    const unit = batchUnit();
-    if (unit !== null) return { rate: unit, source: 'BATCH_RECIPE' };
-    return wipFallback === null ? null : { rate: wipFallback, source: 'WIP_FALLBACK' };
-  }
-  return purchaseRate === null ? null : { rate: purchaseRate, source: 'PURCHASE' };
+  isWip: boolean, ownRate: number | null, batchUnit: () => number | null,
+): { rate: number; source: 'BATCH_RECIPE' | 'OWN' } | null {
+  const unit = isWip ? batchUnit() : null;
+  if (unit !== null) return { rate: unit, source: 'BATCH_RECIPE' };
+  return ownRate === null ? null : { rate: ownRate, source: 'OWN' };
 }
 
 /**
@@ -488,7 +484,7 @@ export async function batchUnitCosts(
     if (!source || busy.has(id)) return null;
     busy.add(id);
     const costs = source.lines.map(line => {
-      const rate = batchLineRate(line.is_wip, line.purchase_rate, () => unitOf(line.item_id), line.wip_fallback ?? null);
+      const rate = batchLineRate(line.is_wip, line.own_rate, () => unitOf(line.item_id));
       return rate === null ? null : line.quantity_stock_base * rate.rate;
     });
     busy.delete(id);

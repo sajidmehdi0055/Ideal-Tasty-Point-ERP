@@ -2,7 +2,7 @@ import type { PickedItem } from './RecipeItemPicker';
 import { baseOf, checkExtraCost, checkLineQuantity, checkWaste, CHANGE_NOTE_MAX, CHANGE_NOTE_MIN, INSTRUCTIONS_MAX, multiplyText } from './lines';
 import { parseQuantity } from '../stock/quantity';
 import { cleanFreeText, cleanInstructions, freeTextError, instructionsError } from './text';
-import type { BatchHeader, BatchRecipeSaveBody, Money, RecipeLine, RecipeSaveBody } from './types';
+import type { BatchHeader, BatchRecipeSaveBody, RecipeLine, RecipeSaveBody } from './types';
 import type { OrderType } from '../pos/order-types';
 import { normaliseOrderTypes } from './line-order-types';
 
@@ -37,14 +37,6 @@ export interface LineErrors {
   unit?: string;
   orderTypes?: string;
   waste?: string;
-}
-
-/** A rate per base unit of an item (5.5): from the detail's saved lines or `GET /recipe-rates`. */
-export interface Rate {
-  rate_per_base: Money | null;
-  rate_date: string | null;
-  /** Mahir 5.3: where a saved line's rate came from (a nested WIP line: its batch recipe). */
-  source?: 'PURCHASE' | 'BATCH_RECIPE' | null | undefined;
 }
 
 let counter = 0;

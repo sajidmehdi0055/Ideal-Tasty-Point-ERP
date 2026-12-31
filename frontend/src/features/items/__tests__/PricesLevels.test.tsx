@@ -23,6 +23,8 @@ vi.mock('../../catalog-settings/categories/api');
 const T = '2026-12-18T00:00:00Z';
 const COST_LEVELS: ItemLevels = {
   store_stock: '8.000000',
+  kitchen_stock: '0.500000',
+  in_transit: '0.500000',
   branch_stock: '9.000000',
   status: 'LOW',
   suggested_qty: '42.000000',
@@ -31,6 +33,7 @@ const COST_LEVELS: ItemLevels = {
   max_rate: '340.000000',
   last_purchase_date: '2026-12-10',
   avg_cost: '312.500000',
+  unit_cost: '312.500000',
   cost_source: 'AVERAGE',
   stock_value: '2500.000000',
 };
@@ -65,7 +68,7 @@ const salt: Item = {
   alert_qty: null,
   reorder_qty: null,
   max_qty: null,
-  levels: { store_stock: '3', branch_stock: '3', status: 'NO_LEVELS', suggested_qty: null, avg_cost: null, cost_source: null, stock_value: null },
+  levels: { store_stock: '3', kitchen_stock: '0', in_transit: '0', branch_stock: '3', status: 'NO_LEVELS', suggested_qty: null, avg_cost: null, unit_cost: null, cost_source: null, stock_value: null },
 };
 
 /** Owner / Manager with the two Mahir 4.1 codes (the test catalog predates them). */
@@ -116,7 +119,9 @@ afterEach(() => {
 });
 
 describe('All items — stock and price columns (F-1)', () => {
-  it('shows every column, status badges and the stock tiles to a cost viewer', async () => {
+  const showColumn = async (name: string) => userEvent.click(screen.getByRole('checkbox', { name: new RegExp(`^${name}`) }));
+
+  it('shows the columns that fit first, the others from the Columns menu, status badges and the stock tiles to a cost viewer', async () => {
     vi.mocked(itemsApi.listItems).mockResolvedValue({
       items: [ghee, salt],
       truncated: false,
@@ -125,14 +130,18 @@ describe('All items — stock and price columns (F-1)', () => {
     renderList(COST_VIEWER);
     const table = await screen.findByRole('table', { name: 'Items' });
     expect(itemsApi.listItems).toHaveBeenCalledWith({ levels: true });
-    for (const name of ['Category', 'Stock', 'Avg cost', 'Last price', 'Min–max', 'Stock value', 'Reorder', 'Stock status']) {
-      expect(within(table).getByRole('columnheader', { name })).toBeInTheDocument();
-    }
+    const headers = () => within(table).getAllByRole('columnheader').map(header => header.getAttribute('aria-label'));
+    expect(headers()).toEqual(['Item', 'Store stock', 'Kitchen stock', 'Avg cost', 'Stock value', 'Stock status', 'Actions']);
+    await userEvent.click(screen.getByRole('button', { name: /^Columns/ }));
+    for (const name of ['Category', 'Last price', 'Min–max', 'Reorder']) await showColumn(name);
+    expect(headers()).toEqual(['Item', 'Category', 'Store stock', 'Kitchen stock', 'Avg cost', 'Last price', 'Min–max', 'Stock value', 'Reorder', 'Stock status', 'Actions']);
     const gheeRow = within(table).getByText('Ghee').closest('tr')!;
     expect(gheeRow).toHaveTextContent('Oils');
     expect(gheeRow).toHaveTextContent('Rs 312.5');
     expect(gheeRow).toHaveTextContent('290 – 340');
     expect(gheeRow).toHaveTextContent('2,500');
+    expect(gheeRow).toHaveTextContent('8 kg0.5 kg+ 0.5 kg on the way');
+    expect(within(gheeRow).getByText('2,500')).toHaveAttribute('title', '9 kg × Rs 312.5');
     expect(within(gheeRow).getByText('Low')).toBeInTheDocument();
     const saltRow = within(table).getByText('Salt').closest('tr')!;
     expect(within(saltRow).getByText('No price')).toBeInTheDocument();
@@ -145,11 +154,11 @@ describe('All items — stock and price columns (F-1)', () => {
   });
 
   it('leaves the cost and rate columns out (not blank) for a user without item.cost.view and purchase.view', async () => {
-    const storeView: Item = { ...ghee, levels: { store_stock: '8', branch_stock: '9', status: 'LOW', suggested_qty: '42' } };
+    const storeView: Item = { ...ghee, levels: { store_stock: '8', kitchen_stock: '1', in_transit: '0', branch_stock: '9', status: 'LOW', suggested_qty: '42' } };
     vi.mocked(itemsApi.listItems).mockResolvedValue({ items: [storeView], truncated: false, valueSummary: null });
     renderList(STOCK_ONLY);
     const table = await screen.findByRole('table', { name: 'Items' });
-    expect(within(table).getByRole('columnheader', { name: 'Stock' })).toBeInTheDocument();
+    expect(within(table).getByRole('columnheader', { name: 'Store stock' })).toBeInTheDocument();
     for (const name of ['Avg cost', 'Last price', 'Min–max', 'Stock value']) {
       expect(within(table).queryByRole('columnheader', { name })).not.toBeInTheDocument();
     }
@@ -161,6 +170,51 @@ describe('All items — stock and price columns (F-1)', () => {
     expect(screen.queryByRole('checkbox', { name: /^Avg cost/ })).not.toBeInTheDocument();
   });
 
+  it('"No price" is one rule for column, tile and filter: a default price is a price; below zero the value is "—"', async () => {
+    const priced: Item = { ...salt, id: 'i-3', item_code: 'ITM-000003', item_name: 'Tomato',
+      levels: { ...salt.levels!, unit_cost: '130.000000', cost_source: 'DEFAULT', stock_value: '390.00' } };
+    const below: Item = { ...ghee, id: 'i-4', item_code: 'ITM-000004', item_name: 'Sugar', levels: { ...COST_LEVELS, store_stock: '-2', branch_stock: '-1', stock_value: null } };
+    const off: Item = { ...salt, id: 'i-5', item_code: 'ITM-000005', item_name: 'Old salt', active: false };
+    vi.mocked(itemsApi.listItems).mockResolvedValue({ items: [ghee, salt, priced, below, off], truncated: false, valueSummary: { total_stock_value: '2890.00', items_without_price: 1 } });
+    renderList(COST_VIEWER);
+    const table = await screen.findByRole('table', { name: 'Items' });
+    const row = (name: string) => within(table).getByText(name).closest('tr')!;
+    expect(row('Tomato')).toHaveTextContent('Rs 130default price');
+    expect(row('Tomato')).not.toHaveTextContent('No price');
+    expect(within(row('Sugar')).getByTitle('Stock is below zero')).toHaveTextContent('—');
+    expect(within(row('Salt')).getByText('No price')).toHaveAttribute('title', 'Rate nahi: receiving ya default price chahiye');
+    await userEvent.click(screen.getByRole('button', { name: 'No price' }));
+    expect(screen.getByLabelText('Stock summary')).toHaveTextContent('No price1');
+    expect(within(table).getAllByRole('row')).toHaveLength(1 + 1);
+    expect(row('Salt')).toBeInTheDocument();
+    // An inactive item says so beside its name while the Status column is off.
+    await userEvent.click(screen.getByRole('button', { name: 'All' }));
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Show inactive' }));
+    expect(within(row('Old salt')).getByText('Inactive')).toBeInTheDocument();
+  });
+
+  it('Edit is pinned to the right edge in every row; stored choices of a person keep working', async () => {
+    window.localStorage.setItem('itp-erp:table:items', JSON.stringify({ v: 1, density: 'comfortable', widths: { stock: 90, item: 700 }, hidden: ['avg_cost', 'type'], shown: ['brand'] }));
+    vi.mocked(itemsApi.listItems).mockResolvedValue({ items: [ghee, salt], truncated: false, valueSummary: null });
+    renderList(COST_VIEWER);
+    const table = await screen.findByRole('table', { name: 'Items' });
+    expect(within(table).getAllByRole('columnheader').map(header => header.getAttribute('aria-label')))
+      .toEqual(['Item', 'Store stock', 'Kitchen stock', 'Stock value', 'Stock status', 'Brand', 'Actions']);
+    expect(table.querySelector<HTMLElement>('col[data-column-id="item"]')!.style.width).toBe('700px');
+    expect(table.querySelector<HTMLElement>('col[data-column-id="stock"]')!.style.width).toBe('118px'); // never narrower than its heading
+    expect(within(table).getByRole('columnheader', { name: 'Actions' })).toHaveClass('sticky', 'right-0');
+    for (const edit of within(table).getAllByRole('link', { name: 'Edit' })) expect(edit.closest('td')).toHaveClass('sticky', 'right-0');
+  });
+
+  it('on touch or a narrow screen, without a Columns menu, no stock or price column is switched off', async () => {
+    stubMatchMedia({ hover: false, wide: false });
+    vi.mocked(itemsApi.listItems).mockResolvedValue({ items: [ghee], truncated: false, valueSummary: null });
+    renderList(COST_VIEWER);
+    const table = await screen.findByRole('table', { name: 'Items' });
+    expect(within(table).getAllByRole('columnheader').map(header => header.getAttribute('aria-label'))).toEqual(['Item', 'Category', 'Primary type',
+      'Store stock', 'Kitchen stock', 'Base unit', 'Avg cost', 'Last price', 'Min–max', 'Stock value', 'Reorder', 'Stock status', 'Status', 'Actions']);
+  });
+
   it('without stock.view reads the plain list (no levels) and shows no stock columns', async () => {
     const plain: Item = { ...ghee };
     delete plain.levels;
@@ -168,7 +222,7 @@ describe('All items — stock and price columns (F-1)', () => {
     renderList(userWith(['item.view']));
     const table = await screen.findByRole('table', { name: 'Items' });
     expect(itemsApi.listItems).toHaveBeenCalledWith({});
-    expect(within(table).queryByRole('columnheader', { name: 'Stock' })).not.toBeInTheDocument();
+    expect(within(table).queryByRole('columnheader', { name: 'Store stock' })).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Stock summary')).not.toBeInTheDocument();
   });
 
@@ -274,7 +328,7 @@ describe('Item form — "Qeemat aur levels" (F-2)', () => {
     delete noCost.default_price;
     vi.mocked(itemsApi.getItem).mockResolvedValue({
       ...noCost,
-      levels: { store_stock: '8', branch_stock: '9', status: 'LOW', suggested_qty: '42' },
+      levels: { store_stock: '8', kitchen_stock: '1', in_transit: '0', branch_stock: '9', status: 'LOW', suggested_qty: '42' },
     });
     vi.mocked(itemsApi.updateItem).mockResolvedValue(ghee);
     await openTab(STOCK_ONLY);

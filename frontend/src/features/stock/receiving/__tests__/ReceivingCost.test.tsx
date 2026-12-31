@@ -40,7 +40,7 @@ function comparison(currentRate: string | null): RateComparisonResult {
 function gheeWithLevels(avg: string | null): Item {
   return {
     ...GHEE,
-    levels: { store_stock: '10', branch_stock: '10', status: 'OK', suggested_qty: null, avg_cost: avg, cost_source: avg ? 'AVERAGE' : null, stock_value: null },
+    levels: { store_stock: '10', kitchen_stock: '0', in_transit: '0', branch_stock: '10', status: 'OK', suggested_qty: null, avg_cost: avg, unit_cost: avg, cost_source: avg ? 'AVERAGE' : null, stock_value: null },
   };
 }
 

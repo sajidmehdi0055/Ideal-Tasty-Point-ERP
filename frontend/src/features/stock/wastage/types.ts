@@ -1,3 +1,4 @@
+import type { RateSource } from '../components/RateNotes';
 import type { OrderType } from '../../pos/order-types';
 
 /**
@@ -33,7 +34,7 @@ export interface WastageRow {
 
 export interface WastageLine {
   line_no: number; item: { id: string; code: string; name: string; base_uom: string }; quantity_base: Qty;
-  stock_now?: Qty /* PENDING, stock.view */; rate?: Money | null; rate_source?: 'PURCHASE' | 'BATCH_RECIPE' | null; cost?: Money | null;
+  stock_now?: Qty /* PENDING, stock.view */; rate?: Money | null; rate_source?: RateSource | null; cost?: Money | null;
   covered_by_count: { count_number: string } | null;
 }
 

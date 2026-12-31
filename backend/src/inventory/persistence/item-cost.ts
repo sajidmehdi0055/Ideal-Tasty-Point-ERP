@@ -127,7 +127,8 @@ export const NEWEST_PURCHASE_FIRST = 'purchase_date DESC, created_at DESC, id DE
  * The levels CTEs (contract 3 "Levels SQL"). Expects a preceding CTE `base` with the columns id, alert_qty,
  * reorder_qty, max_qty and default_price of the items wanted (one branch: `branch`, a SQL parameter), and adds
  * the CTEs `stock_at` (STOCK_AT_CTE) and `levels` with one row per base item:
- * item_id, store_stock (physical store locations only; goods in transit are in no location), branch_stock (all
+ * item_id, store_stock (physical store locations only; goods in transit are in no location), kitchen_stock (every other
+ * location: a KITCHEN or a FREEZER under one), in_transit (sent, not yet received; read once per item), branch_stock (all
  * locations plus goods in transit, SQL inventory_item_in_transit), status, suggested_qty (D-6, D-7), last_rate, min_rate, max_rate,
  * last_purchase_date, last_purchase_record_id (D-5: per base unit, all purchase records of the item; the receipt
  * line's snapshot factor, else the pack's current one), avg_cost, cost_source, unit_cost, stock_value (D-13:
@@ -139,7 +140,8 @@ export function itemLevelsCtes(branch: string): string {
   ${STOCK_AT_CTE},
   stock AS (
     SELECT sa.item_id, sum(sa.quantity) AS branch_stock,
-           COALESCE(sum(sa.quantity) FILTER (WHERE sa.location_id IN (SELECT id FROM store_loc)), 0) AS store_stock
+           COALESCE(sum(sa.quantity) FILTER (WHERE sa.location_id IN (SELECT id FROM store_loc)), 0) AS store_stock,
+           COALESCE(sum(sa.quantity) FILTER (WHERE sa.location_id NOT IN (SELECT id FROM store_loc)), 0) AS kitchen_stock
     FROM stock_at sa GROUP BY sa.item_id
   ),
   rates AS (
@@ -154,11 +156,13 @@ export function itemLevelsCtes(branch: string): string {
   levels_raw AS (
     SELECT b.id AS item_id, b.alert_qty, b.reorder_qty, b.max_qty,
            round(COALESCE(s.store_stock, 0), 6) AS store_stock,
-           round(COALESCE(s.branch_stock, 0) + inventory_item_in_transit(b.id), 6) AS branch_stock,
+           round(COALESCE(s.kitchen_stock, 0), 6) AS kitchen_stock, round(t.in_transit, 6) AS in_transit,
+           round(COALESCE(s.branch_stock, 0) + t.in_transit, 6) AS branch_stock,
            lb.unit_rate AS last_rate, rr.min_rate, rr.max_rate, lb.purchase_date AS last_purchase_date, lb.id AS last_purchase_record_id,
            ic.avg_cost, COALESCE(ic.avg_cost, b.default_price) AS unit_cost,
            CASE WHEN ic.avg_cost IS NOT NULL THEN 'AVERAGE' WHEN b.default_price IS NOT NULL THEN 'DEFAULT' END AS cost_source
     FROM base b
+    CROSS JOIN LATERAL (SELECT inventory_item_in_transit(b.id) AS in_transit OFFSET 0) t
     LEFT JOIN stock s ON s.item_id = b.id
     LEFT JOIN item_cost ic ON ic.item_id = b.id
     LEFT JOIN rate_range rr ON rr.item_id = b.id
@@ -175,13 +179,14 @@ export function itemLevelsCtes(branch: string): string {
 }
 
 /** The text columns of `levels` for an ItemLevels answer (prefix `lv_` so they never collide with item columns). */
-export const LEVELS_COLUMNS = `lv.store_stock::text AS lv_store_stock, lv.branch_stock::text AS lv_branch_stock, lv.status AS lv_status,
+export const LEVELS_COLUMNS = `lv.store_stock::text AS lv_store_stock, lv.kitchen_stock::text AS lv_kitchen_stock,
+  lv.in_transit::text AS lv_in_transit, lv.branch_stock::text AS lv_branch_stock, lv.status AS lv_status,
   lv.suggested_qty::text AS lv_suggested_qty, lv.last_rate::text AS lv_last_rate, lv.min_rate::text AS lv_min_rate,
   lv.max_rate::text AS lv_max_rate, to_char(lv.last_purchase_date, 'YYYY-MM-DD') AS lv_last_purchase_date,
-  lv.avg_cost::text AS lv_avg_cost, lv.cost_source AS lv_cost_source, lv.stock_value::text AS lv_stock_value`;
+  lv.avg_cost::text AS lv_avg_cost, lv.unit_cost::text AS lv_unit_cost, lv.cost_source AS lv_cost_source, lv.stock_value::text AS lv_stock_value`;
 
 export interface LevelsColumns {
-  lv_store_stock: string; lv_branch_stock: string; lv_status: string; lv_suggested_qty: string | null;
+  lv_store_stock: string; lv_kitchen_stock: string; lv_in_transit: string; lv_branch_stock: string; lv_status: string; lv_suggested_qty: string | null;
   lv_last_rate: string | null; lv_min_rate: string | null; lv_max_rate: string | null; lv_last_purchase_date: string | null;
-  lv_avg_cost: string | null; lv_cost_source: 'AVERAGE' | 'DEFAULT' | null; lv_stock_value: string | null;
+  lv_avg_cost: string | null; lv_unit_cost: string | null; lv_cost_source: 'AVERAGE' | 'DEFAULT' | null; lv_stock_value: string | null;
 }

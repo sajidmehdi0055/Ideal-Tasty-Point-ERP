@@ -11,9 +11,10 @@ export interface ColumnDef {
    * Optional column that starts hidden (e.g. Item Master "Brand", not in the
    * approved Figma). The user can show it from the Columns menu; "Reset to
    * default" hides it again. Where table settings are off (touch / < 1024 px)
-   * it stays hidden. Ignored on a required column.
+   * it stays hidden, or, with 'with-menu', shows: it starts hidden only where
+   * the user has a Columns menu to show it. Ignored on a required column.
    */
-  defaultHidden?: boolean;
+  defaultHidden?: boolean | 'with-menu';
   /** Smallest width in px the user can drag/fit the column to, so text never disappears. */
   minWidth: number;
   /**
@@ -26,6 +27,11 @@ export interface ColumnDef {
   align?: 'left' | 'right';
   /** Default true. `false` hides the resize handle on this column's right edge. */
   resizable?: boolean;
+  /**
+   * Keeps the column in view at the right edge while the table scrolls sideways
+   * (e.g. a row's Edit button). Its cells get the same `pin` on their DataCell.
+   */
+  pin?: 'right';
   /** Visually hide the header text (e.g. an Actions column); it stays available to screen readers. */
   hideLabel?: boolean;
 }

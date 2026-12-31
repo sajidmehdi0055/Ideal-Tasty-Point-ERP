@@ -72,7 +72,13 @@ export function suggestedQtySql(status: string, store: string, reorder: string, 
 
 /** ItemLevels (5.2): rates per base unit; rate keys only with purchase.view, cost keys only with item.cost.view. */
 export interface ItemLevels {
+  /** Stores and their freezers; `status` and `suggested_qty` are of this figure (PKQ-314). */
   store_stock: string;
+  /** Kitchens and their freezers. */
+  kitchen_stock: string;
+  /** Sent, not yet received, between any two places. */
+  in_transit: string;
+  /** Always the three above added. */
   branch_stock: string;
   status: LevelStatus;
   suggested_qty: string | null;
@@ -81,12 +87,14 @@ export interface ItemLevels {
   max_rate?: string | null;
   last_purchase_date?: string | null;
   avg_cost?: string | null;
+  /** The average, else the default price; null = "No price". */
+  unit_cost?: string | null;
   cost_source?: 'AVERAGE' | 'DEFAULT' | null;
   stock_value?: string | null;
 }
 
 export const ITEM_VALUE_SUMMARY_HEADER = 'x-item-value-summary';
-/** `X-Item-Value-Summary` (D-13): over the filtered branch items; negative stock and items without a price left out. */
+/** `X-Item-Value-Summary` (D-13): over the filtered branch items; negative stock and items without a price left out; `items_without_price`: active items with no `unit_cost`. */
 export interface ItemValueSummary { total_stock_value: string; items_without_price: number }
 
 /** What a caller may see of costs and purchase rates (D-9). */
@@ -103,6 +111,7 @@ export function visibleLevels(levels: ItemLevels, visibility: CostVisibility): I
   }
   if (!visibility.cost) {
     delete copy.avg_cost;
+    delete copy.unit_cost;
     delete copy.cost_source;
     delete copy.stock_value;
   }

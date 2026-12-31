@@ -3,6 +3,7 @@ import { Badge, Button, Modal } from '../../design-system/components';
 import { ApiError } from '../../lib/api-client';
 import { useCan } from '../../lib/auth';
 import { formatDateTime, formatQuantity } from '../../lib/format';
+import { NoRateNote } from '../stock/components/RateNotes';
 import { parseQuantity } from '../stock/quantity';
 import { decideRecipeChange, getRecipeReview, listItemPacks, withdrawRecipeChange, type NotificationLink } from './api';
 import { costText, DECISION_NOTE_MAX, quantityLabel } from './lines';
@@ -185,12 +186,15 @@ export function CostCompare({ before, after }: { before: RecipeVersion | null; a
   const delta = then === null ? null : now - then;
   const missing = after.cost_total.lines_without_price;
   return (
-    <p className="text-[13px] text-ink" data-testid="cost-compare">
-      Cost at today&apos;s prices: {then !== null ? `${costText(then)} → ` : ''}
-      <strong>{costText(now)}</strong>
-      {delta !== null && delta !== 0n ? ` (${delta > 0n ? '+' : '−'}${costText(delta > 0n ? delta : -delta)} each)` : ''}
-      {missing > 0 ? ` · ${missing} ${missing === 1 ? 'line' : 'lines'} without price` : ''}
-    </p>
+    <>
+      <p className="text-[13px] text-ink" data-testid="cost-compare">
+        Cost at today&apos;s prices: {then !== null ? `${costText(then)} → ` : ''}
+        <strong>{costText(now)}</strong>
+        {delta !== null && delta !== 0n ? ` (${delta > 0n ? '+' : '−'}${costText(delta > 0n ? delta : -delta)} each)` : ''}
+        {missing > 0 ? ` · ${missing} ${missing === 1 ? 'line' : 'lines'} without price` : ''}
+      </p>
+      {missing > 0 ? <NoRateNote /> : null}
+    </>
   );
 }
 

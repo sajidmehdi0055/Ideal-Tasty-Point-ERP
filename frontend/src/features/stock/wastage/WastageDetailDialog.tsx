@@ -4,6 +4,7 @@ import { formatDateTime, formatQuantity, unitLabel } from '../../../lib/format';
 import { formatRs } from '../../pos/money';
 import { ORDER_TYPE_LABELS } from '../../pos/order-types';
 import { roleLabel } from '../../recipes/messages';
+import { NoRateNote, RateSourceNote } from '../components/RateNotes';
 import { getWastage } from './api';
 import { describeWastageError, KIND_LABELS, REASON_LABELS, STATUS_CHIP, thingName } from './messages';
 import type { WastageDetail } from './types';
@@ -194,6 +195,7 @@ function DetailBody({ detail, showCost }: { detail: WastageDetail; showCost: boo
                 {costShown ? (
                   <td className="border-b border-line py-1.5 text-right tabular-nums">
                     {line.cost ? `${detail.value_is_estimate ? '≈ ' : ''}${formatRs(line.cost)}` : 'no rate'}
+                    {detail.value_is_estimate ? null : <RateSourceNote source={line.rate_source} />}
                   </td>
                 ) : null}
               </tr>
@@ -211,6 +213,7 @@ function DetailBody({ detail, showCost }: { detail: WastageDetail; showCost: boo
           </span>
         </p>
       ) : null}
+      {costShown && detail.lines.some(line => line.cost === null) ? <NoRateNote stored={!detail.value_is_estimate} /> : null}
     </div>
   );
 }

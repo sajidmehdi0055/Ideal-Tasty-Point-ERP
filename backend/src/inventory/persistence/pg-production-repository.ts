@@ -16,6 +16,7 @@ import {
   type ProductionStatus,
 } from '../domain/production.js';
 import { fromMicro, toMicro } from '../domain/recipe-totals.js';
+import type { StoredRateSource } from '../domain/recipe.js';
 import { APPROVAL_ITEM_KITCHEN_OWNER_MANAGER_ONLY_MESSAGE } from '../domain/stock.js';
 import { centsText, lineCostCents } from '../domain/wastage.js';
 import { useBeforeSql, type ShelfLifeUnit } from '../domain/shelf-life.js';
@@ -137,7 +138,7 @@ async function readOutputs(db: Db, batchIds: readonly string[]): Promise<Map<str
 interface LineDbRow {
   id: string; line_no: number; item_id: string; item_code: string; item_name: string; item_name_ur: string | null; base_uom: string; is_wip: boolean;
   recipe_line_no: number | null; recipe_line_id: string | null; planned_quantity_base: string | null; pack_variant_id: string | null;
-  pack_label: string | null; quantity: string; quantity_base: string; rate: string | null; rate_source: 'PURCHASE' | 'BATCH_RECIPE' | null;
+  pack_label: string | null; quantity: string; quantity_base: string; rate: string | null; rate_source: StoredRateSource | null;
   cost: string | null; stock_movement_id: string | null;
 }
 

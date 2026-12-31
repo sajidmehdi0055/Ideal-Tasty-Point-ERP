@@ -130,7 +130,13 @@ export const NEEDS_REORDER: readonly ItemStockStatus[] = ['OUT', 'LOW', 'REORDER
  * `item.cost.view` — absent otherwise (not null).
  */
 export interface ItemLevels {
+  /** Stores and their freezers; the status is of this figure (PKQ-314). */
   store_stock: string;
+  /** Kitchens and their freezers. */
+  kitchen_stock: string;
+  /** Sent, not yet received. */
+  in_transit: string;
+  /** The three above together: what Stock value counts. */
   branch_stock: string;
   status: ItemStockStatus;
   suggested_qty: string | null;
@@ -139,6 +145,8 @@ export interface ItemLevels {
   max_rate?: string | null;
   last_purchase_date?: string | null;
   avg_cost?: string | null;
+  /** The average, else the default price; null = "No price". */
+  unit_cost?: string | null;
   cost_source?: 'AVERAGE' | 'DEFAULT' | null;
   stock_value?: string | null;
 }

@@ -457,7 +457,7 @@ function WastageScreen() {
               </div>
             ) : null}
             <p className="border-t border-line px-4 py-3 text-[12px] leading-5 text-ink-muted">
-              {showCost ? '* Rs = last purchase rate (abhi); Phase 4 ke baad average cost. ' : ''}
+              {showCost ? '* Rs = average rate (average na ho to default price), manzoori ke waqt ka. Purani entries aakhri khareed ke rate par hain. ' : ''}
               &quot;Spare (cancel)&quot; POS-5 ki purani entries hain, yahan sirf nazar aati hain. Din ki ginti ka farq alag rahega: wastage likhne se woh farq kam ho
               jayega, double nahi katega.
             </p>

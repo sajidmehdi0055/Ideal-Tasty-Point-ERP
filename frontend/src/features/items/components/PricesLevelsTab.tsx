@@ -37,18 +37,27 @@ export function formatRs(value: string): { text: string; full: string } {
   return { text: `Rs ${formatted.text}`, full: `Rs ${formatted.full}` };
 }
 
+/** "No price" has one meaning on every screen: no average and no default price. False when the cost may not be seen (no key). */
+export const hasNoPrice = (levels: ItemLevels): boolean => levels.unit_cost === null;
+
 /**
- * The effective cost of an item (contract D-4 / D-13): the average, else the
- * default price labelled "default", else "No price". Only rendered for an
+ * The effective cost of an item: the average, else the default price with
+ * "default price" under it, else "No price". Only rendered for an
  * `item.cost.view` holder (the keys are absent for everyone else).
  */
 export function ItemCostText({ levels }: { levels: ItemLevels }) {
-  if (!levels.avg_cost) return <span className="text-ink-muted">No price</span>;
-  const value = formatRs(levels.avg_cost);
+  if (!levels.unit_cost) {
+    return (
+      <span className="text-ink-muted" title="Rate nahi: receiving ya default price chahiye">
+        No price
+      </span>
+    );
+  }
+  const value = formatRs(levels.unit_cost);
   return (
     <span title={value.full}>
       {value.text}
-      {levels.cost_source === 'DEFAULT' ? <span className="ml-1 text-xs font-medium text-ink-muted">default</span> : null}
+      {levels.cost_source === 'DEFAULT' ? <span className="block text-[11.5px] leading-4 font-medium text-ink-muted">default price</span> : null}
     </span>
   );
 }

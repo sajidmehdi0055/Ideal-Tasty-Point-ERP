@@ -163,3 +163,16 @@ Written and tested on this branch. It widens two CHECKs, `wastage_line_rate_sour
 | Q-2 | An item whose only purchases since 4.1 were typed on the Purchases screen, without goods receiving, has no average (D-2) and may have no default price. It had a cost until now | "No rate", exactly as the Stock value report says today; remedy: type a default price. PKQ-313's card told the owner of the gain (default price), not of this loss |
 | Q-3 | Stock value report for batch items: own average / default price, or the batch recipe as everywhere else? | Leave the report as it is; changing it changes the stock value |
 | Q-4 | Which columns of the item list are off at first on a computer? | The nine of 6.1: only so do all shown ones fit at 1280 px |
+
+## 10. Build record (2026-12-31)
+
+Built as written; the migration is unchanged. Differences and choices:
+
+- **Actions column 96 px, not 72:** the Edit button and the heading "Actions" need it. Sum 910; measured 958 px of room at 1280 with the side menu open.
+- **"No rate" says why** (Master): under the lines of wastage, production, recipe and batch screens "Rate nahi: receiving ya default price chahiye …"; a stored line says there was none at that time.
+- `defaultHidden: 'with-menu'` is new on `ColumnDef`: starts hidden only where there is a Columns menu, so nothing is off on touch.
+- The "Inactive" badge stands beside the name while the Status column is off.
+- `kitchen_stock` = every location that is not a store location, so the three parts always add up to `branch_stock`.
+- **Old tests changed beyond section 7, same rule:** `mahir-6.5-food-cost-postgres` ("the recipe screen keeps the last purchase rate" now expects the report's rates), `production-db-postgres` (its cheese gets a default price). Type-only fixture keys: `ItemLevelsLive`, `KitchenLevels`, `ReceivingCost`.
+- `batch-recipes-postgres` needs no new price: the Up of 4.1 in that file starts the average from the purchase.
+- New: `average-rate-everywhere-postgres.test.ts` (criteria 1 to 7, 9, 10, 12).

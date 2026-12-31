@@ -107,8 +107,8 @@ export class PgFoodCostRepository {
       const items = found.map(line => line.item_id);
       return {
         rows, lines,
-        rates: await readLineRates(db, auth.branchId, items, 'AVERAGE') as FoodCostRates,
-        last: withLast ? await readLineRates(db, auth.branchId, items, 'NEWEST') as FoodCostRates : null,
+        rates: await readLineRates(db, auth.branchId, items),
+        last: withLast ? await readLineRates(db, auth.branchId, items, 'NEWEST') : null,
       };
     }, undefined, true);
   }
