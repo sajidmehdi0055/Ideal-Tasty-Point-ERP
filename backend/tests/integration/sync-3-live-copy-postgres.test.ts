@@ -9,7 +9,7 @@ import { writeHeartbeat } from '../../src/platform/sync/heartbeat.js';
 import { createHarness, PASSWORD, repositoriesOn, sleep } from './helpers/pos2-harness.js';
 import { applyRuntimeGrants } from './helpers/runtime-grants.js';
 import { runAuthoritativeMigrate } from './helpers/migrate-cli.js';
-import { pos3, type Menu } from './helpers/pos3-fixtures.js';
+import { ITEM, key, pos3, type Menu } from './helpers/pos3-fixtures.js';
 
 /**
  * Two-server sync, stage 3 (ADR-0028): the real ERP on the live copy. The restaurant's API writes into one PostgreSQL
@@ -33,6 +33,7 @@ describe.skipIf(!replicaUrl)('two-server sync, stage 3: the ERP on the copy', ()
   let state: CopyState;
   let token = '';
   let cookie = '';
+  let backToNoTax = async () => { /* set by the test with two rates */ };
   let paidOrder = '';
   const alarms: string[] = [];
   let now: Date | null = null;
@@ -144,6 +145,32 @@ describe.skipIf(!replicaUrl)('two-server sync, stage 3: the ERP on the copy', ()
     expect((await onCopy('POST', '/api/auth/refresh')).statusCode).toBe(200);
   });
 
+  it('Mahir 11.3: two tax rates, a bill mark, a refund of a two-rate bill and an order out with a rider arrive with every figure', async () => {
+    expect((await signInOnCopy('Owner')).statusCode).toBe(200);
+    const tax = { mode: 'EXCLUSIVE', rate: '15', digital_rate: '8', label: 'GST' };
+    await h.ok('Owner', 'PUT', '/api/pos/bill-settings', { tax, receipt_header: null, receipt_footer: null, bill_mark: 'ITP',
+      tax_invoice: { on: true, authority: 'PRA', registered_name: 'Ideal Tasty Point', registration_no: '1234567-8' } }, 200);
+    const ten = (order: (lines: unknown[], total: string) => Record<string, unknown>) => order([ITEM(m.pepsi.size, 10, '1000.00')], '1000.00');
+    const { bill } = await f.paid('Cashier', ten(f.takeaway), f.payment('1115', [f.card('540'), f.cash('575')]));
+    const refund = (await h.ok('Manager', 'POST', `/api/pos/bills/${bill.id}/refunds`, { parts: [{ payment_id: bill.payments[0].id, amount: '100', payout_kind: 'CARD' }], reason: 'Not sweet',
+      expected_refundable: '1115' }, 201, { 'idempotency-key': key() })).json().refund;
+    const rider = (await h.ok('Manager', 'POST', '/api/pos/riders', { name: 'Imran', phone: '0300 1112223' })).json().id as string;
+    const out = await f.send('Cashier', ten(f.delivery));
+    const { slip } = (await h.ok('Cashier', 'POST', `/api/pos/riders/${rider}/handovers`, { order_ids: [out.id], confirm_not_ready: true }, 201, { 'idempotency-key': key() })).json();
+    backToNoTax = async () => {
+      await h.ok('Cashier', 'POST', `/api/pos/riders/${rider}/receipts`, { handovers: [{ handover_id: slip.handovers[0].id, method_id: f.methods().card }], change_slip_ids: [], expected_total: '1080' }, 201, { 'idempotency-key': key() });
+      await h.ok('Owner', 'PUT', '/api/pos/bill-settings', { tax: null, receipt_header: null, receipt_footer: null, tax_invoice: { on: false } }, 200);
+    };
+    await caughtUp();
+    const there = async (url: string) => { const r = await onCopy('GET', url); expect([url, r.statusCode]).toEqual([url, 200]); return r.json(); };
+    expect((await there(`/api/pos/bills/${bill.id}`)).bill).toMatchObject({ total: '1115.00', bill_label: `ITP-${bill.bill_number}`, tax_invoice: { registration_no: '1234567-8' }, tax_lines: bill.tax_lines });
+    expect((await there(`/api/pos/refunds/${refund.id}`)).refund).toMatchObject({ tax_amount: '7.41', tax_lines: refund.tax_lines });
+    expect((await there(`/api/pos/riders/${rider}/outstanding`)).handovers).toMatchObject([{ amount_due: '1150.00', digital_total: '1080.00' }]);
+    expect((await there('/api/pos/reports/day')).money.tax_by_rate).toEqual((await h.ok('Owner', 'GET', '/api/pos/reports/day')).json().money.tax_by_rate);
+    expect((await there(`/api/activity/order-trail?number=ITP-${bill.bill_number}`)).order.id).toBe(bill.order_id);
+    // The next test compares every list and report with these records in them.
+  });
+
   it('every list and report answers exactly as at the restaurant', async () => {
     expect((await signInOnCopy('Owner')).statusCode).toBe(200);
     await caughtUp();
@@ -184,6 +211,7 @@ describe.skipIf(!replicaUrl)('two-server sync, stage 3: the ERP on the copy', ()
       const there = await onCopy('GET', path);
       expect([path, there.statusCode, JSON.parse(steady(there.body))]).toEqual([path, 200, JSON.parse(steady((await h.call('Owner', 'GET', path)).body))]);
     }
+    await backToNoTax();
   }, 180_000);
 
   it('refuses every change with a clear answer, and the database login could not make one either', async () => {

@@ -1,6 +1,6 @@
 # Mahir 11.3: Tax by payment method, bill number mark, tax invoice switch, build contract
 
-Module POS (owner of every table here); Accounts and Inventory read through POS functions. **Money slice: two separate reviewers.** Branch `feat/mahir-11.3-tax-bill-number`, stacked on 11.1. Owner: PKQ-275 to 279, 213, 07, 37, 96, 192, 256. Design (approved): `docs/design/mahir-11.3/`; its rates and names are samples. Written and proved by the Architect: migration `202612310820_pos_tax_by_payment_method.sql`, its grants, `backend/src/pos/domain/tax-split.ts` (pure arithmetic), `tests/integration/mahir-11.3-db-postgres.test.ts`. **No route, service or screen uses them yet.** Not on main in the trial week without the owner's separate yes (PKQ-279).
+Module POS (owner of every table here); Accounts and Inventory read through POS functions. **Money slice: two separate reviewers.** Branch `feat/mahir-11.3-tax-bill-number`, stacked on 11.1. Owner: PKQ-275 to 279, 213, 07, 37, 96, 192, 256. Design (approved): `docs/design/mahir-11.3/`; its rates and names are samples. Written and proved by the Architect: migration `202612310820_pos_tax_by_payment_method.sql`, its grants, `backend/src/pos/domain/tax-split.ts` (pure arithmetic), `tests/integration/mahir-11.3-db-postgres.test.ts`. Pass A (routes, services, their tests) is built, see section 13; no screen uses it yet. Not on main in the trial week without the owner's separate yes (PKQ-279).
 
 ## 1. Facts found
 
@@ -78,6 +78,21 @@ Tax not of section 3; a rate, group, mark or invoice text that is not the settin
 - Day report: + `tax_by_rate: [{ tax_group, rate, sale_before_tax, tax }]` from `pos_tax_line` (day, `at <= as_at`), empty without tax; its sum = `tax_collected`. A new statement beside `REPORT_SQL` (that text is fixed by the POS-5 contract).
 - `bill_no` of the order list, order picker and Order trail: `15240`, `#15240`, `ITP-15240`, `itp15240` (letters-only mark). With a mark typed, the bill's own mark must match.
 
+**As built (pass A), where a detail differs or was open:**
+
+- `Bill.tax.rate` = the rate of the bill (digital rate when all was paid digitally; cash rate of a two-rate bill). `tax_lines` hold every rate; `[]` without tax. A refund's lines are positive amounts, a rate it gave nothing back of is left out.
+- `Receipt` also: `digital_total` (only `UNPAID_BILL`), `payments[].tax_group`; an `UNPAID_BILL` has the one tax line of the cash total, `bill_label` and `tax_invoice` null.
+- 409 `BILL_TOTAL_CHANGED` + `tax_lines`. More digital money than the bill: its figures are those of "all digital". A lost race still answers with `bill_settings` only.
+- `digital_total`: on the full order list (`view=full`; only while something is due), the hand-over candidates and `RiderHandover`; **not** on the board row, whose live fields are a fixed strict set; the payment window reads `GET /orders/:id/bill`.
+- Rider receipt line: the slip's amount keeps its name `amount`; new `received`.
+- `bill_label` also on `PosOrder.bill`, the order list, bill wise (both CSVs: a column beside `bill_number`), the PAID event of the order history, `Refund`, `RefundReceipt`.
+- Day report: `money.tax_by_rate`, beside `tax_collected`; CSV section `payments`: rows `SALE_BEFORE_TAX` and `TAX` per rate.
+- `PUT bill-settings`: inside `tax_invoice` too a missing key keeps what is stored; `null` or blank clears a text. A new cash rate alone keeps the second rate only when there is one. An unknown method: 404 `PAYMENT_METHOD_NOT_FOUND`. `TAX_LOCKED_RIDERS_OUT` for a group only while two rates are on (as the database).
+- `next_bill_number` is what the counter says now; another bill can take it first. It is not in the audit row.
+- Credit approval that loses a race with a save of the setting is read again (at most three times), so a change of the mark alone does not make it fail.
+- Food cost row: `price` stays the menu price, new `price_before_tax` (its % and margin; CSV: after the old columns).
+- Activity map: "Tax %" stays while one rate is in force before and after; also the three texts of the tax invoice, else a change of them would show as an empty row. Rider receipt: the money received per order.
+
 **Permission:** the existing `pos.bill.setup` (Owner; Manager by default, the Owner can take it away). No new one. The day report keeps `pos.report.view`.
 
 **Audit:** `pos_order_audit` SETTING / UPDATE with the new keys, `pos_money_audit` PAYMENT_METHOD / UPDATE per moved method, BILL PAY and REFUND with `tax_lines`. Activity map: "Cash rate %", "Digital rate %", "Bill ka nishan", "Tax invoice", method "Rate"; bill text with its mark.
@@ -88,6 +103,7 @@ Tax not of section 3; a rate, group, mark or invoice text that is not the settin
 |---|---|
 | Order lists, board, due orders, dispatcher, approvals, credit limit, customer figures, dashboard, waiter, hourly, bill wise, order type | none in the figures (cash total until paid, then the bill's); labels of the bill number only |
 | Z-report and sale report over several days | **new row** `TAX_DIFFERENCE` "Tax ka farq (rider, digital payment)" = slip − bill, for orders RECEIVED on a later day of the range, else sale and money do not meet |
+| Sale report (8.2), dashboard | `tax_difference` per line (CSV: last column); the dashboard's payment row `TAX_DIFFERENCE` only when it is not 0 |
 | Item sales, item reports | none: line prices as printed; with INCLUDED they hold the tax, as today |
 | Order history `RIDER_RECEIVED` | amount = the bill's total, not `amount_due` |
 | Food cost % (6.5) | price = `pos_price_before_tax(branch, price)`; the margin too; show "Price (tax ke baghair)" only when it differs |
