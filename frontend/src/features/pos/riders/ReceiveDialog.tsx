@@ -10,7 +10,7 @@ import { retryable, withTimeout } from '../order/send-utils';
 import { autoPrintEnabled } from '../pay/receipt/print';
 import type { ChangeOut, PaymentMethod, ReceiveBody, ReceiveResult, RiderHandover, RiderHandoverBrief, RiderOutstanding } from '../types';
 import { RiderReceiptPrint } from './receipt/RiderReceipt';
-import { carriedFrom, isLate, minutesPast, receivedFor, receiveTotals, type ReceiveMethodKind } from './rider-math';
+import { carriedFrom, isLate, minutesPast, receivedFor, receiveMethods, receiveTotals, type ReceiveMethodKind } from './rider-math';
 
 const REFERENCE_MAX = 60;
 
@@ -48,6 +48,7 @@ export function ReceiveDialog({
   print,
   onOpenShift,
   onClose,
+  onlyOrderId,
 }: {
   riderId: string;
   riderName: string;
@@ -64,6 +65,11 @@ export function ReceiveDialog({
   print: (node: ReactNode) => void;
   onOpenShift?: (() => void) | undefined;
   onClose: () => void;
+  /**
+   * UI Counter 5, "Make payment" on one bill (owner PKQ-336: each bill is paid on its own, by whichever cashier takes
+   * it): the dialog opens with only this order ticked; his other orders and the change stay on him unless ticked here.
+   */
+  onlyOrderId?: string | undefined;
 }) {
   const [load, setLoad] = useState<Load>({ status: 'loading' });
   const [token, setToken] = useState(0);
@@ -80,6 +86,22 @@ export function ReceiveDialog({
   const [result, setResult] = useState<ReceiveResult | null>(null);
   const keyRef = useRef<{ key: string; body: string } | null>(null);
   const resultRef = useRef<HTMLDivElement>(null);
+  /** What the dialog has shown already: with `onlyOrderId`, anything new comes unticked. */
+  const shownIds = useRef(new Set<string>());
+  const accept = useCallback(
+    (data: RiderOutstanding) => {
+      if (onlyOrderId !== undefined) {
+        const fresh = (id: string) => !shownIds.current.has(id);
+        const others = data.handovers.filter(handover => fresh(handover.id) && handover.order_id !== onlyOrderId).map(handover => handover.id);
+        const slips = data.change.filter(slip => fresh(slip.slip_id)).map(slip => slip.slip_id);
+        setUnticked(current => new Set([...current, ...others]));
+        setUntickedChange(current => new Set([...current, ...slips]));
+        for (const id of [...data.handovers.map(handover => handover.id), ...slips]) shownIds.current.add(id);
+      }
+      setLoad({ status: 'live', data });
+    },
+    [onlyOrderId],
+  );
   // The result panel takes the focus, so Enter closes (POS-3 MINOR-2 rule).
   useEffect(() => {
     if (result) resultRef.current?.focus();
@@ -92,23 +114,23 @@ export function ReceiveDialog({
   useEffect(() => {
     if (load.status !== 'live' || focusedLines.current) return;
     focusedLines.current = true;
-    const first = bodyRef.current?.querySelector<HTMLInputElement>('input[type="checkbox"]:not(:disabled)');
+    // "Make payment" on one bill: that bill's box (the only one ticked), not the first.
+    const first =
+      bodyRef.current?.querySelector<HTMLInputElement>('input[type="checkbox"]:checked:not(:disabled)') ??
+      bodyRef.current?.querySelector<HTMLInputElement>('input[type="checkbox"]:not(:disabled)');
     first?.focus();
   }, [load.status]);
 
   /** Mahir 11.3: read again when the server counts another total: a method may have moved to the other tax rate. */
   const [methodsNow, setMethodsNow] = useState<readonly PaymentMethod[] | null>(null);
-  const offered = useMemo(
-    () => (methodsNow ?? methods).filter(method => method.active && method.kind !== 'CREDIT').sort((a, b) => (a.kind === 'CASH' ? -1 : b.kind === 'CASH' ? 1 : a.sort_order - b.sort_order)),
-    [methods, methodsNow],
-  );
+  const offered = useMemo(() => receiveMethods(methodsNow ?? methods), [methods, methodsNow]);
   const cash = offered.find(method => method.kind === 'CASH') ?? null;
 
   useEffect(() => {
     let ignore = false;
     getRiderOutstanding(riderId).then(
       data => {
-        if (!ignore) setLoad({ status: 'live', data });
+        if (!ignore) accept(data);
       },
       (error: unknown) => {
         if (!ignore) setLoad(current => (current.status === 'live' ? current : { status: 'error', message: describePosError(error) }));
@@ -117,7 +139,7 @@ export function ReceiveDialog({
     return () => {
       ignore = true;
     };
-  }, [riderId, token]);
+  }, [riderId, token, accept]);
 
   const data = load.status === 'live' ? load.data : null;
   const handovers = data?.handovers ?? [];
@@ -150,7 +172,12 @@ export function ReceiveDialog({
   let blocked: string | null = null;
   if (!data) blocked = 'Loading…';
   else if (!hasShift || noShift) blocked = 'Open your shift to receive money (it goes into your drawer).';
-  else if (ticked.length === 0 && tickedChange.length === 0) blocked = 'Tick at least one order or the change.';
+  else if (ticked.length === 0 && tickedChange.length === 0) {
+    blocked =
+      onlyOrderId !== undefined && !handovers.some(handover => handover.order_id === onlyOrderId)
+        ? 'This bill is already received; it is not with the rider any more.'
+        : 'Tick at least one order or the change.';
+  }
   else if (referenceProblems.size > 0) blocked = 'Type the reference of each card / online payment.';
 
   function touched() {
@@ -208,7 +235,7 @@ export function ReceiveDialog({
         if (fresh && Array.isArray(fresh.handovers)) {
           const still = new Set(fresh.handovers.map(handover => handover.id));
           setGone(current => [...current, ...handovers.filter(handover => !still.has(handover.id)).map(handover => ({ handover, text: 'Already received elsewhere' }))]);
-          setLoad({ status: 'live', data: fresh });
+          accept(fresh);
         } else setToken(value => value + 1);
         if (handovers.some(handover => handover.digital_total)) listPaymentMethods({ active: true }).then(setMethodsNow, () => {});
         return;

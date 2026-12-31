@@ -414,6 +414,22 @@ export interface PosOrderListRow extends PosOrderRow {
   subtotal: Money; cancelled_total: Money; discount_total: Money; tax_amount: Money; delivery_charge: Money;
   paid: Money; due: Money;
 }
+/** UI Counter 5 (ui-counter-5-delivery-table-contract.md 3): where a delivery order stands; the delivery steps overlap. */
+export type KitchenStep = 'PROCESSING' | 'PARTIAL' | 'ITEM_UPDATE' | 'READY' | 'SERVED';
+export type DeliveryStep =
+  | 'AWAITING_RIDER' | 'RIDER_ASSIGNED' | 'NOT_HANDED_OVER' | 'HANDED_OVER' | 'NOT_DELIVERED' | 'DELIVERED' | 'NOT_ENTERED' | 'ENTERED' | 'PAID';
+/** `GET /api/pos/orders?view=delivery` (rider fields null without pos.rider.view, phone and address without customer.view). */
+export interface DeliveryListRow extends PosOrderListRow {
+  customer_phone: string | null; delivery_address: string | null;
+  kitchen_step: KitchenStep;
+  planned_rider_name: string | null; rider_phone: string | null;
+  handover_id: string | null; slip_id: string | null; handover_status: string | null;
+  handed_at: string | null; due_at: string | null; delivered_at: string | null; back_at: string | null;
+  target_minutes: number | null;
+  rider_avg_minutes: number | null; rider_orders: number | null;
+}
+/** `GET /api/pos/orders/delivery-counts`: the filtered orders at each step (null: not shown to this user). */
+export type DeliveryCounts = Record<KitchenStep | DeliveryStep, number | null>;
 /** Mahir 2.3: `GET /api/pos/orders/summary`: the totals of every order matching the filters (not one page). */
 export interface OrderListSummary {
   count: number;

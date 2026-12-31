@@ -7,6 +7,10 @@ import type {
   DeliveryCorrectionBody,
   DeliveryCorrectionResult,
   HandoverCandidate,
+  DeliveryCounts,
+  DeliveryListRow,
+  DeliveryStep,
+  KitchenStep,
   PlannedRiderBody,
   Dispatcher,
   DueAging,
@@ -475,6 +479,12 @@ export interface OrderListFilters {
   bill_no?: string | undefined;
   order_no?: string | undefined;
   reference?: string | undefined;
+  /** UI Counter 5: the Delivery orders table. */
+  find?: string | undefined;
+  assigned_rider_id?: string | undefined;
+  date_of?: 'ORDER' | 'RIDER_OUT' | 'DELIVERED' | 'PAID' | undefined;
+  kitchen_step?: KitchenStep | undefined;
+  delivery_step?: DeliveryStep | undefined;
 }
 /** The query parameters of the filters (empty values left out: the server's schemas are strict). */
 export function orderFilterParams(filters: OrderListFilters): Record<string, string | undefined> {
@@ -487,9 +497,20 @@ export function orderFilterParams(filters: OrderListFilters): Record<string, str
   return params;
 }
 /** Mahir 2.3: one page of the order list with the Done-orders columns (`view=full`). */
-export async function listOrderRows(filters: OrderListFilters, page: { limit?: number; cursor?: string | null } = {}): Promise<PageResult<PosOrderListRow>> {
-  const result = await getPage<PosOrderListRow>(`/api/pos/orders${queryString({ ...orderFilterParams(filters), view: 'full', limit: page.limit, cursor: page.cursor })}`);
+export function listOrderRows(filters: OrderListFilters, page: { limit?: number; cursor?: string | null } = {}): Promise<PageResult<PosOrderListRow>> {
+  return orderPage<PosOrderListRow>(filters, 'full', page);
+}
+/** UI Counter 5: one page of the Delivery orders table (`view=delivery`). */
+export function listDeliveryRows(filters: OrderListFilters, page: { limit?: number; cursor?: string | null } = {}): Promise<PageResult<DeliveryListRow>> {
+  return orderPage<DeliveryListRow>(filters, 'delivery', page);
+}
+async function orderPage<Row>(filters: OrderListFilters, view: 'full' | 'delivery', page: { limit?: number; cursor?: string | null }): Promise<PageResult<Row>> {
+  const result = await getPage<Row>(`/api/pos/orders${queryString({ ...orderFilterParams(filters), view, limit: page.limit, cursor: page.cursor })}`);
   return { rows: result.rows, nextCursor: result.nextCursor };
+}
+/** UI Counter 5: how many of the filtered orders stand at each step (the chips). */
+export function getDeliveryCounts(filters: OrderListFilters): Promise<DeliveryCounts> {
+  return apiClient.get<DeliveryCounts>(`/api/pos/orders/delivery-counts${queryString(orderFilterParams(filters))}`);
 }
 /** Mahir 2.3: the totals of every order matching the filters. */
 export function getOrderSummary(filters: OrderListFilters): Promise<OrderListSummary> {

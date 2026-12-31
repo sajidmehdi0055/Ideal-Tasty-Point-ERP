@@ -1,7 +1,7 @@
 import { safeStorageGet, safeStorageSet } from '../../../lib/safe-storage';
 import { computeBill, fromPaisa, paisaOf } from '../money';
 import { shortDate } from '../order/shared';
-import type { BillSettings, ChangeOut, Money, PosOrder, RiderHandover, RiderRow, TaxGroup } from '../types';
+import type { BillSettings, ChangeOut, Money, PaymentMethod, PosOrder, RiderHandover, RiderRow, TaxGroup } from '../types';
 
 /**
  * Rider sums on the screen (docs/engineering/pos-4-contract.md 5.2 – 5.4,
@@ -23,6 +23,13 @@ export function isLate(dueAt: string | null, offsetMs: number, now: number = Dat
   if (!dueAt) return false;
   const at = Date.parse(dueAt);
   return !Number.isNaN(at) && at < now + offsetMs;
+}
+
+/** The methods a rider's money (and a bulk payment) may be taken by: active, not credit; cash first. */
+export function receiveMethods(methods: readonly PaymentMethod[]): PaymentMethod[] {
+  return methods
+    .filter(method => method.active && method.kind !== 'CREDIT')
+    .sort((a, b) => (a.kind === 'CASH' ? -1 : b.kind === 'CASH' ? 1 : a.sort_order - b.sort_order));
 }
 
 /** A rider who owes or has orders out. */
