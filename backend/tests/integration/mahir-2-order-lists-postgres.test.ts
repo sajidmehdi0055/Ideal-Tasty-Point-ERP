@@ -236,7 +236,7 @@ describe('GET /api/pos/orders/export.csv', () => {
     expect(response.headers['content-type']).toBe('text/csv; charset=utf-8');
     expect(response.headers['content-disposition']).toBe('attachment; filename="orders.csv"');
     const lines = response.body.replace(/^\ufeff/, '').split('\r\n');
-    expect(lines[0]).toBe('order_number,bill_number,token,order_type,reference,kitchen_status,payment_state,order_time,paid_time,counter,table,waiter,covers,'
+    expect(lines[0]).toBe('order_number,bill_number,bill_label,token,order_type,reference,kitchen_status,payment_state,order_time,paid_time,counter,table,waiter,covers,'
       + 'customer,placed_by,received_by,payment_methods,rider,area,subtotal,cancelled,discount,tax,delivery_charge,grand_total,paid,due');
     expect(lines).toHaveLength(1 + 7 + 1);
     const lineA = lines.find(l => l.startsWith(`${o.A.order_number},`))!;

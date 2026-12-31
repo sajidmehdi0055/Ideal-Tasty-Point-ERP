@@ -888,7 +888,7 @@ describe('review fixes (22)', () => {
     // Mahir 1.11 (B5): the board row + the area, address and charge now.
     expect(rows.find(o => o.id === done.id)).toEqual({
       ...(await h.ok('Cashier', 'GET', '/api/pos/orders?state=DONE&limit=500')).json().find((o: Json) => o.id === done.id),
-      delivery_area_id: dha.id, delivery_area_name: dha.name, delivery_address: done.delivery_address, delivery_charge: '200.00',
+      digital_total: null, delivery_area_id: dha.id, delivery_area_name: dha.name, delivery_address: done.delivery_address, delivery_charge: '200.00',
     });
     // A Done order offered here is handed over (7.1: already Done skips the Done write), then leaves the list.
     await handed('Cashier', imran, { order_ids: [done.id, ready.id] });
