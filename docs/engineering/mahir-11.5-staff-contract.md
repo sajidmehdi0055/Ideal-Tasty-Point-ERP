@@ -2,7 +2,7 @@
 
 New small module **Staff**. Branch `feat/mahir-11.5-staff`, stacked on 11.3. Owner: PKQ-385 to 389. Design (approved): `docs/design/mahir-11.5/` (names are samples). Written and proved by the Architect: migration `202612310840_staff_record.sql`, its grants, the two codes in `permissions.ts`, `tests/integration/mahir-11.5-db-postgres.test.ts`. **Two reviewers** (it switches off riders and logins: rider money and sessions).
 
-## 1. Owner of the data (boundary record; draft until the Master accepts it at the merge, then into MODULE-BOUNDARIES.md)
+## 1. Owner of the data (boundary record; accepted, short form in MODULE-BOUNDARIES.md)
 
 - **Staff** (`backend/src/staff`: domain, application, persistence, api) owns `staff_member`, `staff_position`, `staff_audit` and `/api/staff*`.
 - Not part of Identity: a login is not a person, and Identity would have to call POS, which depends on Identity. Staff depends on Identity, POS and Platform; **none of them knows Staff**.

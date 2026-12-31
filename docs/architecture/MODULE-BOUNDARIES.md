@@ -127,6 +127,13 @@ Record written with slice 10.1 from the boundary draft of [mahir-10.1-ledger-cor
 - Names and search ids come from one read contract per module, `application/activity-read-contract.ts` in POS, Inventory, Accounts and Identity (`namesOf`, `idsFor`), on the composer's client (`REPEATABLE READ READ ONLY`); the branch always comes from the AuthContext. The order trail uses the POS order service (`getOrder`, `orderHistory`) with its own checks.
 - What leaves the server is only what the field map names, as display text; raw `before / after` never leave `activity/domain/present.ts`.
 
+### Staff (module, Mahir 11.5, 2026-12-31, accepted by the Master; [mahir-11.5-staff-contract.md](../engineering/mahir-11.5-staff-contract.md) 1, 3)
+
+- **Owns** `staff_member`, `staff_position`, `staff_audit` and `/api/staff*`. A login is not a person: Staff links to at most one login, one rider and one waiter. Staff depends on Identity, POS and Platform; none of them knows Staff.
+- **Never writes** `app_user`, `user_session`, `pos_rider` or `pos_waiter`, and holds no rule about them. It uses the POS repositories (riders, waiters; `patchRider` with the POS-owned option `settledOnly`) and Identity's user list and switch-off on a given transaction.
+- **Reads as a backstop only:** foreign keys to those tables, and the database guards of migration 202612310840 that read them.
+- `acc_entry_line.staff_id` (Accounts) names a login, not a staff record.
+
 ## Enforcement
 
 Every task names its module scope and exclusions. No opportunistic cross-module refactors or changes. Do not duplicate business rules across modules. Do not directly access or mutate another module's internals; use approved contracts. A missing or ambiguous boundary is a blocker, not permission to invent one. Escalate to the Manager and obtain an approved decision before dependent work resumes.
