@@ -138,7 +138,7 @@ beforeAll(async () => {
   await post('Owner', '/api/inventory/supplier-prices', agreed('100', 0));
   await post('Owner', '/api/inventory/supplier-prices', agreed('110', 1));
   // The Owner's own payment, approved by himself: one row.
-  const own = await post('Owner', '/api/inventory/supplier-payments', { direction: 'TO_SUPPLIER', supplier_id: supplier.id, amount: '500', method: 'CASH' });
+  const own = await post('Owner', '/api/inventory/supplier-payments', { direction: 'TO_SUPPLIER', supplier_id: supplier.id, amount: '500', parts: [{ amount: '500', method: 'CASH', cash_from: 'OFFICE' }] });
   await h.call('Owner', 'POST', `/api/inventory/supplier-payments/${own.id}/decision`, { decision: 'APPROVE' }, { 'idempotency-key': key() });
 
   /* ----- users and logins ----- */
@@ -717,7 +717,7 @@ describe('the sources and the field map (contract 3, acceptance 5)', () => {
     'purchase_order_audit', 'purchase_record_audit', 'purchase_return_audit', 'recipe_group_audit', 'repeat_order_audit', 'stock_adjustment_reason_audit', 'stock_count_audit',
     'stock_count_setup_audit', 'stock_location_audit', 'stock_movement_audit', 'stock_requisition_audit', 'stock_transfer_audit', 'supplier_audit', 'supplier_ledger_audit',
     'supplier_price_audit', 'uom_audit', 'wastage_audit'];
-  const LEFT_OUT = ['data_change', 'item_cost_history', 'kds_ticket_audit', 'menu_price_history', 'outbox_event', 'pos_delivery_charge_change', 'role_permission_change',
+  const LEFT_OUT = ['data_change', 'item_cost_history', 'kds_ticket_audit', 'menu_price_history', 'outbox_event', 'pos_delivery_charge_change', 'pos_follow_up_event', 'role_permission_change',
     'supplier_cheque_event', 'user_session_refresh_history'];
 
   it('no audit, event, change or history table is unknown to the activity log', async () => {
@@ -746,7 +746,7 @@ describe('the sources and the field map (contract 3, acceptance 5)', () => {
       ['purchase_demand_audit', 'PURCHASE_DEMAND', []], ['purchase_order_audit', 'PURCHASE_ORDER', ['RECEIPT']], ['purchase_record_audit', 'PURCHASE', []], ['purchase_return_audit', 'PURCHASE_RETURN', []],
       ['recipe_group_audit', 'RECIPE_GROUP', []], ['repeat_order_audit', 'REPEATING_ORDER', []], ['stock_adjustment_reason_audit', 'ADJUSTMENT_REASON', ['SEED']],
       ['stock_count_audit', 'STOCK_COUNT', ['ADD_LINES', 'SAVE', 'SET_REASONS']], ['stock_location_audit', 'LOCATION', []], ['stock_requisition_audit', 'KITCHEN_DEMAND', ['SEND', 'TRANSFER_CANCELLED']],
-      ['stock_transfer_audit', 'STOCK_TRANSFER', []], ['supplier_audit', 'SUPPLIER', []], ['supplier_ledger_audit', 'SUPPLIER_LEDGER', []], ['supplier_price_audit', 'SUPPLIER_PRICE', []],
+      ['stock_transfer_audit', 'STOCK_TRANSFER', []], ['supplier_audit', 'SUPPLIER', []], ['supplier_ledger_audit', 'SUPPLIER_LEDGER', ['PAYMENT_PART']], ['supplier_price_audit', 'SUPPLIER_PRICE', []],
       ['uom_audit', 'UOM', []], ['wastage_audit', 'WASTAGE', []]];
     for (const [table, entity, out] of SINGLE) add(entity, await listOf(table, 'action'), out);
     add('LOGIN', await listOf('identity_audit', 'event_type'), ['REFRESH_GRACE_USED', 'STATION_ACCESS_REFUSED', 'APPROVER_VERIFIED']);
