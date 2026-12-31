@@ -133,6 +133,7 @@ Everything above is built as written, with these points decided while building:
 - **Identity:** `UserService.updateIn(tx, …)` is the old body of `update`; `update` runs it in Identity's own transaction as before. When it answers "decided from an overtaken read", Staff runs its whole transaction again with the Owners locked first.
 - **Repeats:** besides deadlocks, the transaction is run again after a lost race on a link, a request key or a new rider's or waiter's name; the second run sees the other row and gives the clean 409.
 - **Answers added:** 400 `STAFF_DATE_FUTURE` and `STAFF_DATE_ORDER`; 404 `STAFF_POSITION_NOT_FOUND`; 409 `STAFF_LEFT_STILL_ON` (rider or waiter switched on in the same moment). `login`, `rider` and `waiter` carry `name` (the person's name of a login, never the username). `GET /api/staff/:id` gives the rider's own phone with the figures, only with `pos.rider.view`. An entry left out of `done` on a repeated press is null.
+- **Request log:** the staff routes write no request line (`logLevel: 'warn'`): a phone typed into the search would stand in the address. Errors are logged as everywhere, without values.
 - **Choices:** `other_logins` holds the kitchen and Owner logins, for the form only; `entries` (the banner) leaves out what the caller may not link, and is empty without `staff.manage`.
 - **"NEW" rider without a phone:** 400 at the field `phone`. Linking an existing rider asks nothing: he has his own phone.
 - **Last Owner:** Identity counts the active Owners of all branches; unchanged.

@@ -6,7 +6,10 @@ import type { StaffService } from '../application/staff-service.js';
 
 type WithId = { Params: { id: string } };
 
-/** Mahir 11.5 (docs/engineering/mahir-11.5-staff-contract.md 5). Phone numbers: nothing is kept by the browser. */
+/**
+ * Mahir 11.5 (docs/engineering/mahir-11.5-staff-contract.md 5). Phone numbers: nothing is kept by the browser, and a
+ * phone typed into the search is in the address, so these requests are not written to the request log (errors still are).
+ */
 export function registerStaffRoutes(app: FastifyInstance, service: StaffService, authProvider: AuthContextProvider) {
   void app.register(async routes => {
     routes.addHook('onRequest', async (_request, reply) => { reply.header('cache-control', 'no-store'); });
@@ -27,5 +30,5 @@ export function registerStaffRoutes(app: FastifyInstance, service: StaffService,
     routes.get('/api/staff/positions', async request => service.positions(await authProvider(request)));
     routes.post('/api/staff/positions', async (request, reply) => reply.code(201).send(await service.createPosition(await authProvider(request), request.body)));
     routes.patch<WithId>('/api/staff/positions/:id', async request => service.patchPosition(await authProvider(request), request.params.id, request.body));
-  });
+  }, { logLevel: 'warn' });
 }
