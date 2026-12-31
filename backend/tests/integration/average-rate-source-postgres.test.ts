@@ -12,7 +12,6 @@ import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeM
 const connectionString = process.env.TEST_DATABASE_URL!;
 if (!connectionString) throw new Error('TEST_DATABASE_URL is required for real PostgreSQL integration tests');
 const MIGRATION = '202612310860_inventory_average_rate_source';
-const BEFORE = '202612310755_pos_discount_amount_search_path';
 const schema = `avgsrc_${randomUUID().slice(0, 8)}`;
 const admin = new Pool({ connectionString, options: `-c search_path=${schema}` });
 
@@ -62,7 +61,7 @@ afterAll(async () => {
 
 describe('migration 202612310860: AVERAGE and DEFAULT as a stored rate source', () => {
   it('upgrade keeps old lines byte for byte, re-run is a no-op, Down with only old lines is exact', async () => {
-    expect((await admin.query('SELECT name FROM pgmigrations ORDER BY run_on DESC, id DESC LIMIT 1')).rows[0].name).toBe(BEFORE);
+    expect(await applied()).toBe(0);
     for (const add of [wastage, production]) {
       await add('150.333333', 'PURCHASE', '300.67');
       await add('73.300000', 'BATCH_RECIPE', '146.60');
