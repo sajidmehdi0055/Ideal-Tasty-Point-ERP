@@ -4,14 +4,14 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeMigrateDownTo } from './helpers/migrate-cli.js';
 
 /**
- * PKQ-313 (docs/engineering/fix-average-cost-and-item-list-contract.md 3): migration 202612310830 on real PostgreSQL.
+ * PKQ-313 (docs/engineering/fix-average-cost-and-item-list-contract.md 3): migration 202612310860 on real PostgreSQL.
  * Stored lines stay byte for byte as they were; AVERAGE and DEFAULT become possible; Down is exact while no line has
  * them and is refused afterwards. The rows are written without triggers and foreign keys (this disposable schema
  * only): the CHECK is what is tested; the real write paths are tested by the wastage and production suites.
  */
 const connectionString = process.env.TEST_DATABASE_URL!;
 if (!connectionString) throw new Error('TEST_DATABASE_URL is required for real PostgreSQL integration tests');
-const MIGRATION = '202612310830_inventory_average_rate_source';
+const MIGRATION = '202612310860_inventory_average_rate_source';
 const BEFORE = '202612310755_pos_discount_amount_search_path';
 const schema = `avgsrc_${randomUUID().slice(0, 8)}`;
 const admin = new Pool({ connectionString, options: `-c search_path=${schema}` });
@@ -60,7 +60,7 @@ afterAll(async () => {
   await admin.end();
 });
 
-describe('migration 202612310830: AVERAGE and DEFAULT as a stored rate source', () => {
+describe('migration 202612310860: AVERAGE and DEFAULT as a stored rate source', () => {
   it('upgrade keeps old lines byte for byte, re-run is a no-op, Down with only old lines is exact', async () => {
     expect((await admin.query('SELECT name FROM pgmigrations ORDER BY run_on DESC, id DESC LIMIT 1')).rows[0].name).toBe(BEFORE);
     for (const add of [wastage, production]) {

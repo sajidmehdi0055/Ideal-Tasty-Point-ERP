@@ -609,7 +609,7 @@ export class PgProductionRepository implements ProductionRepository {
   /**
    * Finalize of the locked draft (contract 1.4, 1.5, 3.3) in the caller's transaction: every output has a quantity
    * and (MANUAL) the shares total 100.00; at least one used input; location active; output items active; an
-   * output needing kitchen approval at a kitchen only by an Owner / Manager (Q-046); then rates, pair locks,
+   * output needing kitchen approval at a kitchen only by an Owner / Manager (Q-046); then pair locks, rates,
    * movements, line / output / header UPDATEs (the database stamps costs) and the FINALIZE audit.
    */
   private async finalizeLocked(client: PoolClient, auth: AuthContext, actor: ActorRow, header: HeaderDbRow, retry: RetryIdentity | null) {

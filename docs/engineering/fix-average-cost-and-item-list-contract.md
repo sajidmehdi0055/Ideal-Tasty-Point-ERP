@@ -42,16 +42,16 @@ Checked, no reader of these costs: accounts (10.x), dashboard, day report, POS, 
 - The browser editor must use the 6-decimal rate for its live cost (`lineCostPaisa` uses the 2-decimal one today, so 0.5 kg × 130.333333 could differ from the saved figure). Rounding to 2 decimals is for showing only.
 - The batch screen shows a unit cost from its rounded lines in 2 decimals. Where that item is used, the 6-decimal unit cost counts. Up to a paisa per unit apart by sight; not a fault.
 
-## 3. Migration `202612310830_inventory_average_rate_source`
+## 3. Migration `202612310860_inventory_average_rate_source`
 
 Written and tested on this branch. It widens two CHECKs, `wastage_line_rate_source_check` and `production_batch_line_rate_source_check`, from (`PURCHASE`, `BATCH_RECIPE`) to also `AVERAGE`, `DEFAULT`. Nothing else: triggers do not name the sources; the cost is still stamped as round(quantity × rate, 2); grants unchanged.
 
 - **Old rows:** not read into anything, not rewritten; they keep `PURCHASE` with rate and cost.
 - **Down:** exact while no line has a new source. Afterwards it **refuses**, because turning `AVERAGE` into `PURCHASE` would falsify history.
-- **Recovery:** a forward fix. `deploy` refuses a version that lacks a migration the database has, and after a database change `rollback` needs `--restore-data`, which takes the data back to that moment: what was entered since leaves the ERP. Impact of the Up: a short exclusive lock on the two tables while the CHECK reads them.
+- **Recovery:** a forward fix. On the restaurant server `update.ps1 -Rollback` refuses after a migration; going back is a full restore with the owner's approval. On the VPS (`itp-erp`) `deploy` refuses a version that lacks a migration the database has, and after a database change `rollback` needs `--restore-data`, which takes the data back to that moment: what was entered since leaves the ERP. Impact of the Up: a short exclusive lock on the two tables while the CHECK reads them.
 - **VPS live copy:** rebuild it right after the restaurant server is updated. The old copy's CHECK refuses the new sources, so the first new line with `AVERAGE` or `DEFAULT` stops the replication (from the code and PostgreSQL's behaviour, not run).
 - **Order:** the migration must be in before the new program starts; otherwise the first approval or finalize fails (visibly, nothing saved).
-- **Number:** the migration tool refuses a lower number after a higher one. 0760 to 0820 must merge before 0830, or this one is renumbered (Master, at merge).
+- **Number:** the migration tool refuses a lower number after a higher one. 0760 to 0850 are held by other chats (0830 = 10.4b) and must merge before 0860, or this one is renumbered (Master, at merge).
 
 **Mixed history on screen.** Detail of an approved wastage and of a finalized production: under a line's Rs, small muted text by `rate_source`: `PURCHASE` "purana: aakhri khareed ka rate"; `DEFAULT` "default price"; `BATCH_RECIPE` "batch recipe"; `AVERAGE` nothing. A line without a rate stays "no rate". Lists, sums and the CSV do not separate old from new.
 
@@ -133,7 +133,7 @@ Written and tested on this branch. It widens two CHECKs, `wastage_line_rate_sour
 | frontend `PricesLevels`, `ItemListPage` | headings, default columns, default price shown |
 
 - These fixtures insert `purchase_record` directly, which starts no average. They get their average by a real goods receipt or their price by `default_price`; **the expected rupees stay the same** where the rate is the same number.
-- A test that rolls the schema back below 0830 after an approval or a finalize with a rate now meets this Down's refusal. It removes those test rows first, as `removeClosingRowsForDownTest` does; the refusal is not weakened.
+- A test that rolls the schema back below 0860 after an approval or a finalize with a rate now meets this Down's refusal. It removes those test rows first, as `removeClosingRowsForDownTest` does; the refusal is not weakened.
 - Every other test must pass unchanged, above all the 6.1, 6.2 and 6.5 reports, item levels, reorder, 6.9 low stock and the speed tests.
 
 **Documents with a "replaced by PKQ-313" note** (added with this contract): RCP-1 5.5, 5.3 decision 5, 5.4 decision 5, 5.5 decision 6, 6.5 section 5, 10.1 P10, screen list 5. 4.1 F-1 gets the PKQ-314 note. The builder updates comments in the code that name the old rule and regenerates nothing else (`DATABASE.md` is done).
