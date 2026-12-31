@@ -765,6 +765,8 @@ describe('the sources and the field map (contract 3, acceptance 5)', () => {
     for (const [entity, actions] of await cases('pos_money_audit')) {
       add(entity, actions, ['STALE', 'RIDER_PLAN', 'CLOSE_RIDERS_OUT', ...(entity === 'APPROVAL_REQUEST' ? ['APPROVE'] : [])]);
     }
+    // Mahir 11.5: a position is only created and changed.
+    for (const entity of await listOf('staff_audit', 'entity_type')) add(entity, entity === 'STAFF' ? await listOf('staff_audit', 'action') : ['CREATE', 'UPDATE']);
     // Entities and actions the view makes itself.
     add('ITEM', ['DEAL_PRICE']);
     add('COMPLAINT', ['CREATE', 'UPDATE']); add('STOCK_ADJUSTMENT', ['CREATE', 'APPROVED', 'REJECTED']); add('STOCK_MOVEMENT', ['OPENING', 'ADJUSTMENT']); add('STOCK_SETTING', ['UPDATE']);

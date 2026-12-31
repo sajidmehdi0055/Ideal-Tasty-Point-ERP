@@ -211,7 +211,8 @@ describe('leaving and coming back (PKQ-387)', () => {
     const page = (await run(`SELECT * FROM activity_log_page('branch-main', now() - interval '1 hour', now() + interval '1 minute', ARRAY['USERS'], NULL, NULL, false, NULL, ARRAY[$1]::uuid[], NULL, NULL, 50)`, [ids.babar])).rows as Json[];
     expect(page.map(r => [r.entity_type, r.action, r.kind, r.actor_role])).toEqual([['STAFF', 'UPDATE', 'CHANGE', 'MANAGER'], ['STAFF', 'BACK', 'CHANGE', 'MANAGER'],
       ['STAFF', 'UPDATE', 'CHANGE', 'MANAGER'], ['STAFF', 'LEFT', 'CHANGE', 'MANAGER'], ['STAFF', 'CREATE', 'CREATE', 'MANAGER']]);
-    expect(page[0]!.after_data).toMatchObject({ name: 'Babar Hussain', phone: '(hidden)', position_name: 'Rider', rider_name: 'Babar', waiter_name: 'Kashif', login_name: null });
+    expect(page[0]!.after_data).toMatchObject({ name: 'Babar Hussain', phone: '(hidden)', phone_changed: true, position_name: 'Rider', rider_name: 'Babar', waiter_name: 'Kashif', login_name: null });
+    expect(page.filter(r => r.after_data.phone_changed)).toHaveLength(1);
     expect(JSON.stringify(page)).not.toMatch(/0300-/);
     expect(await h.count(`SELECT count(*) AS n FROM activity_log WHERE source = 'staff_audit' AND entity_type = 'STAFF_POSITION'`)).toBe(1);
   });

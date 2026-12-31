@@ -1,9 +1,9 @@
 import type { Change } from './activity-types.js';
-import { date, isObject, NAME_MISSING, qty, scalar, txt, words, yesNo, type ActionEntry, type DerivedField, type RowView } from './row-view.js';
+import { changed, created, date, HIDDEN_CHANGED, isObject, NAME_MISSING, qty, scalar, txt, words, yesNo, type ActionEntry, type DerivedField, type RowView } from './row-view.js';
 import { ROLE_WORDS } from './words.js';
 
 /**
- * Mahir 11.1: the section "Users and logins" (identity_audit). The person who did it is the actor, or, on a login
+ * Mahir 11.1: the section "Users and logins" (identity_audit; Mahir 11.5: staff_audit). The person who did it is the actor, or, on a login
  * that names nobody, the person of the login; without either the username was unknown and is never shown (contract 5.7).
  */
 const target = (x: RowView) => x.self('person');
@@ -77,6 +77,14 @@ function permissionsText(x: RowView): string {
   }
 }
 
+/** Mahir 11.5: the audit row carries the names as they were; of a phone only that it changed (contract 6). */
+const staffFields = [
+  txt('name', 'Naam'), { derive: (x: RowView) => (x.after('phone_changed') === true ? [{ label: 'Phone', kind: 'hidden' as const, before: null, after: HIDDEN_CHANGED }] : []) },
+  txt('position_name', 'Kaam'), txt('department', 'Department'), date('joined_on', 'Kab se kaam par'), date('left_on', 'Kaam chhora'), txt('note', 'Note'),
+  txt('login_name', 'Login'), txt('rider_name', 'Rider'), txt('waiter_name', 'Waiter'),
+];
+const staffName = (x: RowView) => x.text('name') ?? NAME_MISSING;
+
 export const USER_ENTRIES: Readonly<Record<string, ActionEntry>> = {
   'LOGIN LOGIN_SUCCEEDED': { text: () => 'ne login kiya', fields: [] },
   'LOGIN LOGIN_FAILED': { text: failedText, where: loginWhere, fields: [] },
@@ -119,4 +127,10 @@ export const USER_ENTRIES: Readonly<Record<string, ActionEntry>> = {
   'LOGIN APPROVAL_PHONE_ENDED': {
     text: x => (aboutSelf(x) ? 'ka ijazat wala phone band hua' : `ne ${target(x)} ka ijazat wala phone band kiya`), fields: [],
   },
+  'STAFF CREATE': { text: x => `ne ${staffName(x)} ko staff mein daala`, fields: staffFields },
+  'STAFF UPDATE': { text: x => `ne ${staffName(x)} ka staff record badla`, fields: staffFields },
+  'STAFF LEFT': { text: x => `ne likha ke ${staffName(x)} ne kaam chhor diya`, fields: staffFields },
+  'STAFF BACK': { text: x => `ne ${staffName(x)} ko wapas kaam par liya`, fields: staffFields },
+  'STAFF_POSITION CREATE': created('kaam', []),
+  'STAFF_POSITION UPDATE': changed('kaam', [txt('name', 'Naam'), yesNo('active', 'Chalu')]),
 };

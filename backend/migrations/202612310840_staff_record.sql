@@ -238,6 +238,8 @@ BEGIN
     IF v_action = 'UPDATE' AND (v_before ->> 'left_on' IS NULL) <> (v_after ->> 'left_on' IS NULL) THEN
       v_action := CASE WHEN v_after ->> 'left_on' IS NULL THEN 'BACK' ELSE 'LEFT' END;
     END IF;
+    -- The activity hides every phone, on both sides alike: this says that it changed, never to what.
+    IF v_action <> 'CREATE' AND v_before ->> 'phone' IS DISTINCT FROM v_after ->> 'phone' THEN v_after := v_after || '{"phone_changed": true}'; END IF;
     v_after := v_after || staff_audit_names(v_after);
     v_before := v_before || staff_audit_names(v_before);
   END IF;

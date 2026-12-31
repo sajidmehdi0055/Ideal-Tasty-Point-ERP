@@ -43,7 +43,8 @@ export const ENTITY_CODES: Readonly<Record<Section, Readonly<Record<string, Code
     BOOKING: ['booking.view'], COMPLAINT: ['complaint.view'],
   },
   ACCOUNTING: { ACCOUNTS: [] },
-  USERS: { LOGIN: [] },
+  // Mahir 11.5: the section is the Owner's; the staff list needs the code of its own screen.
+  USERS: { LOGIN: [], STAFF: ['staff.view'], STAFF_POSITION: ['staff.view'] },
 };
 
 /**
