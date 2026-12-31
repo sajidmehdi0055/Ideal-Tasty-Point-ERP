@@ -49,6 +49,7 @@ describe('Minus stock (ADR-0018 D-03)', () => {
   it('lists every balance below zero in red, with since-when and the last movement', async () => {
     renderWithAuth(<MinusStockPage />, { route: '/stock/negative', permissions: NEGATIVE_VIEW });
     expect(screen.getByText('Loading minus stock…')).toBeInTheDocument();
+    expect(screen.getByText(/^Items whose balance went below zero through a transfer, a production or a sale by recipe\./)).toBeInTheDocument();
     const table = await screen.findByRole('table', { name: 'Minus stock' });
     const ghee = within(table).getByTestId('minus-row-item-ghee-loc-main-store');
     expect(ghee).toHaveTextContent('Ghee');

@@ -26,7 +26,8 @@ interface Draft {
   qty: string;
   note: string;
 }
-type RowState = { state: 'saving' } | { state: 'saved' } | { state: 'error'; message: string };
+/** `server`: the value is fine but the server did not save it (the save can be tried again); without it the value was refused on the screen. */
+type RowState = { state: 'saving' } | { state: 'saved' } | { state: 'error'; message: string; server?: true };
 
 const fromServer = (line: StockCountLine): Draft => {
   const parsed = line.counted_quantity === null ? null : parseQuantity(line.counted_quantity);
@@ -56,9 +57,14 @@ export function CountSheet({ count, editable, onChanged }: CountSheetProps) {
   const [rows, setRows] = useState<Record<string, RowState>>({});
   // The lines that were not saved, readable at once by "Jama karein" after it waited for the saves (state is one render behind).
   const unsaved = useRef(new Set<string>());
+  // Of those, the lines whose save failed on the server: "Jama karein" tries them again.
+  const failedOnServer = useRef(new Set<string>());
+  // The unsaved lines that stopped the last "Jama karein": its text under the button shows only while one of them is still unsaved.
+  const [blockedBy, setBlockedBy] = useState<readonly string[]>([]);
   function setRow(lineId: string, row: RowState | null) {
     if (row?.state === 'error') unsaved.current.add(lineId);
     else unsaved.current.delete(lineId);
+    failedOnServer.current.delete(lineId);
     setRows(current => {
       if (row) return { ...current, [lineId]: row };
       return Object.fromEntries(Object.entries(current).filter(([id]) => id !== lineId));
@@ -100,6 +106,14 @@ export function CountSheet({ count, editable, onChanged }: CountSheetProps) {
   const linesById = useMemo(() => new Map(count.lines.map(line => [line.id, line])), [count.lines]);
   const countedCount = count.lines.filter(line => line.counted_quantity !== null).length;
   const saving = Object.values(rows).some(row => row.state === 'saving');
+  // Under the button, only while a line that stopped "Jama karein" is still unsaved: it goes once the line is corrected and saved.
+  const stillBlocking = blockedBy.map(id => rows[id]).filter(row => row?.state === 'error');
+  const blockedText =
+    stillBlocking.length === 0
+      ? undefined
+      : stillBlocking.every(row => row?.state === 'error' && row.server)
+        ? 'Ek line save nahi ho saki: wajah line par likhi hai. Dobara "Jama karein" dabayein.'
+        : 'Ek line save nahi hui: us ki ghalti line par likhi hai. Theek kar ke dobara "Jama karein" dabayein.';
   const visible = onlyOpen ? count.lines.filter(line => line.counted_quantity === null) : count.lines;
 
   function save(lineId: string) {
@@ -136,7 +150,8 @@ export function CountSheet({ count, editable, onChanged }: CountSheetProps) {
         onChanged(updated);
       } catch (error) {
         unsaved.current.add(lineId);
-        setRows(current => ({ ...current, [lineId]: { state: 'error', message: describeCountError(error) } }));
+        failedOnServer.current.add(lineId);
+        setRows(current => ({ ...current, [lineId]: { state: 'error', message: describeCountError(error), server: true } }));
       }
     });
   }
@@ -150,12 +165,15 @@ export function CountSheet({ count, editable, onChanged }: CountSheetProps) {
 
   async function handleSubmit() {
     setSubmitError(undefined);
+    setBlockedBy([]);
     setSubmitting(true);
     try {
-      // A field left by this very click is being saved: wait for it. A line that was not saved stops here, with its error on the line.
+      // A line the server did not save at an earlier try is saved again now (its value is fine). A value refused on the screen is not.
+      [...failedOnServer.current].forEach(save);
+      // A field left by this very click is being saved too: wait for all of them. A line that is still not saved stops here, with its error on the line.
       await queue.current;
       if (unsaved.current.size > 0) {
-        setSubmitError('Ek line save nahi hui: us ki ghalti line par likhi hai. Theek kar ke dobara "Jama karein" dabayein.');
+        setBlockedBy([...unsaved.current]);
         return;
       }
       const updated = await submitCount(count.id);
@@ -320,9 +338,9 @@ export function CountSheet({ count, editable, onChanged }: CountSheetProps) {
               Jama karein
             </Button>
           </div>
-          {submitError ? (
+          {(submitError ?? blockedText) ? (
             <p role="alert" className="max-w-[480px] text-right text-xs font-medium text-danger-600">
-              {submitError}
+              {submitError ?? blockedText}
             </p>
           ) : null}
         </div>
