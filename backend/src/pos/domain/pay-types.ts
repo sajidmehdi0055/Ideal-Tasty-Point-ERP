@@ -287,6 +287,8 @@ export interface DayCloseBlockers<Row> {
   riders_out: RidersOut;
   /** Without WITH_RIDER orders (they are in riders_out). */
   unpaid_orders: { count: number; orders: Row[] };
+  /** Not a blocker (UI Counter 7, PKQ-378): the day's Due orders stay in Due orders after the close. */
+  due_orders: { count: number; amount: Money };
   /**
    * `cash_out_total` is null on another cashier's shift when the caller lacks
    * `pos.shift.manage` (security review N-2): a day closer sees who still has a

@@ -44,9 +44,10 @@ export function Clock({ from, to, target, offsetMs }: { from: string; to: string
 /**
  * `known`: the hand-over's times may be shown (without pos.rider.view an order out with a rider has none). `end`: when
  * the delivery ended: Delivered, else the rider's return for an order nobody marked delivered, else Done for a paid
- * order that never went out with a rider (the customer took it); null while it runs.
+ * order that never went out with a rider (the customer took it) or waits in Due orders; for an order that left its rider
+ * for Due orders, that moment (the payment once paid); null while it runs.
  */
 export function timesOf(row: DeliveryListRow): { known: boolean; end: string | null } {
-  const taken = row.rider_id === null && row.payment_state === 'PAID' ? row.done_at : null;
+  const taken = row.handover_status === 'DUE' ? (row.in_due_since ?? row.paid_at) : row.rider_id === null && (row.payment_state === 'PAID' || row.in_due_since) ? row.done_at : null;
   return { known: row.rider_id === null || row.handover_id !== null, end: row.delivered_at ?? row.back_at ?? taken };
 }

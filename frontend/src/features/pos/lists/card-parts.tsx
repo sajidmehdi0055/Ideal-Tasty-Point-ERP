@@ -30,9 +30,9 @@ export function useOpenOrders(board: Board, types: readonly OrderType[], open: (
   }, [board.inKitchen, board.ready, board.unpaid, board.done, types, open, withDone]);
 }
 
-/** Still being served or still owing: kitchen not done, or money still due. */
+/** Still being served or still owing: kitchen not done, or money still due (an order put in Due orders is settled with the guest; floor-sql.ts `running`). */
 export function stillOpen(row: PosOrderRow): boolean {
-  return row.kitchen_status !== 'DONE' || owesMoney(row.payment_state);
+  return row.kitchen_status !== 'DONE' || (owesMoney(row.payment_state) && !row.in_due_since);
 }
 
 /** A line's kitchen state for the card: its own (a deal from its parts); a done order's lines are Done. */

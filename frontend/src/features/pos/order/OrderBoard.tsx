@@ -126,7 +126,7 @@ export function OrderBoard({
                 collect={row.rider_id ? collectOf?.(row.id) : undefined}
                 carried={isCarried(row, board.dayId)}
                 onRider={
-                  onHandOverRider && riderCanTake(row.order_type, row.payment_state) && !row.rider_id && row.kitchen_status === 'READY'
+                  onHandOverRider && riderCanTake(row.order_type, row.payment_state, row.in_due_since) && !row.rider_id && row.kitchen_status === 'READY'
                     ? () => onHandOverRider(row)
                     : undefined
                 }
@@ -245,7 +245,7 @@ function BoardRow({
       </td>
       <td className={cell}>
         <span className="flex flex-wrap items-center gap-1">
-          <PaymentBadge state={row.payment_state} riderName={riderName} />
+          <PaymentBadge state={row.payment_state} riderName={riderName} due={Boolean(row.in_due_since)} />
           <PendingApprovalBadge kind={row.pending_approval} />
         </span>
       </td>

@@ -52,7 +52,7 @@ SELECT COALESCE(sum(r.amount), 0) AS amount FROM t JOIN pos_refund r ON r.busine
 /**
  * D-4: the orders without a bill at their day's close (not cancelled whole), by where their money is at the end of
  * the range: no hand-over = NOT_PAID (open day only, not in the sale); received on a later day of the range = its
- * bill is in the methods; else with the rider, written off or cancelled later. EARLIER_ORDERS = bills of these days for
+ * bill is in the methods; else with the rider, in Due orders, written off or cancelled later. EARLIER_ORDERS = bills of these days for
  * orders of days outside the range (in the methods, not in the sale). A range is a group `g` of the days (Mahir 8.2:
  * every day or month beside the whole); `groups` is the text of g (grp, id, at), `by` the columns of the answer.
  */
@@ -63,7 +63,7 @@ u AS MATERIALIZED (
            JOIN pos_cancellation_line cl ON cl.cancellation_id = c.id WHERE c.order_id = o.id AND c.refund_id IS NULL AND c.created_at <= t.at), 0) END AS amount
   FROM t JOIN pos_order o ON o.business_day_id = t.id
   LEFT JOIN pos_bill b ON b.order_id = o.id AND b.paid_at <= t.at
-  LEFT JOIN pos_rider_handover h ON h.order_id = o.id AND h.due_at - make_interval(mins => h.return_minutes) <= t.at
+  LEFT JOIN pos_order_slip h ON h.order_id = o.id AND h.due_at - make_interval(mins => h.return_minutes) <= t.at
   WHERE b.id IS NULL AND NOT EXISTS (SELECT 1 FROM pos_cancellation c WHERE c.order_id = o.id AND c.scope = 'ORDER' AND c.refund_id IS NULL
                                        AND c.created_at <= t.at)),
 e AS MATERIALIZED (
@@ -72,6 +72,8 @@ e AS MATERIALIZED (
 SELECT ${by}, count(*) AS count, sum(x.amount) AS amount FROM (
   SELECT g.grp, u.order_type, u.amount, CASE WHEN u.handover_id IS NULL THEN 'NOT_PAID'
       WHEN EXISTS (SELECT 1 FROM pos_bill b JOIN g paid ON paid.id = b.business_day_id AND paid.grp = g.grp WHERE b.order_id = u.id AND b.paid_at <= paid.at) THEN 'RECEIVED'
+      WHEN u.status = 'DUE' AND u.closed_at <= fin.at THEN CASE WHEN EXISTS (SELECT 1 FROM pos_cancellation c WHERE c.order_id = u.id AND c.scope = 'ORDER'
+        AND c.created_at <= fin.at) THEN 'CANCELLED_LATER' ELSE 'DUE' END
       WHEN u.status = 'WRITTEN_OFF' AND u.closed_at <= fin.at THEN 'WRITTEN_OFF'
       WHEN u.status = 'CANCELLED' AND u.closed_at <= fin.at THEN 'CANCELLED_LATER' ELSE 'WITH_RIDER' END AS kind
   FROM u JOIN g ON g.id = u.day_id JOIN fin ON fin.grp = g.grp
@@ -228,7 +230,7 @@ async function readDaySums(client: PoolClient, days: readonly ReportDay[], sales
 /** D-4: adds where the unpaid money is to the payment rows; returns what is not paid yet. */
 async function addUnpaidRows(client: Db, branchId: string, dayIds: string[], payments: PaymentRow[]): Promise<ZReport['not_paid']> {
   const unpaid = await many(client, 'unpaid', UNPAID_SQL, [branchId, dayIds]);
-  for (const kind of ['WITH_RIDER', 'WRITTEN_OFF', 'CANCELLED_LATER', 'EARLIER_ORDERS'] satisfies PaymentRowKind[]) {
+  for (const kind of ['WITH_RIDER', 'DUE', 'WRITTEN_OFF', 'CANCELLED_LATER', 'EARLIER_ORDERS'] satisfies PaymentRowKind[]) {
     const x = unpaid.find(row => row.kind === kind);
     if (x) payments.push({ kind, name: null, method_kind: null, count: n(x.count), amount: m(x.amount) });
   }

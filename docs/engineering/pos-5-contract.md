@@ -3351,7 +3351,7 @@ o AS (
          COALESCE(b.total, CASE WHEN NOT h.paid_before THEN h.amount_due END) AS total
   FROM t JOIN pos_order o ON o.business_day_id = t.id
   LEFT JOIN pos_bill b ON b.order_id = o.id AND b.paid_at <= t.at
-  LEFT JOIN pos_rider_handover h ON h.order_id = o.id AND h.due_at - make_interval(mins => h.return_minutes) <= t.at
+  LEFT JOIN pos_order_slip h ON h.order_id = o.id AND h.due_at - make_interval(mins => h.return_minutes) <= t.at
   LEFT JOIN LATERAL (SELECT sum(cl.amount) AS amount FROM pos_cancellation c JOIN pos_cancellation_line cl ON cl.cancellation_id = c.id
                      WHERE c.order_id = o.id AND c.refund_id IS NULL AND c.created_at <= t.at) cx ON true)
 SELECT pos_counter_id, taken_by, order_type,
@@ -3362,7 +3362,8 @@ SELECT pos_counter_id, taken_by, order_type,
        sum(discount) FILTER (WHERE NOT cancelled_whole) AS discounts, sum(delivery) FILTER (WHERE NOT cancelled_whole) AS delivery_charges,
        sum(tax) FILTER (WHERE NOT cancelled_whole) AS tax, sum(total) FILTER (WHERE NOT cancelled_whole) AS sales_total,
        sum(amount_due) FILTER (WHERE h_status = 'WRITTEN_OFF' AND NOT paid_before) AS written_off,
-       sum(amount_due) FILTER (WHERE NOT billed AND h_status = 'OUT' AND NOT paid_before) AS with_rider_unpaid
+       sum(amount_due) FILTER (WHERE NOT billed AND h_status = 'OUT' AND NOT paid_before) AS with_rider_unpaid,
+       sum(amount_due) FILTER (WHERE NOT billed AND h_status = 'DUE' AND NOT cancelled_whole) AS due_unpaid
 FROM o GROUP BY GROUPING SETS ((pos_counter_id), (taken_by), (order_type), ())
 ORDER BY pos_counter_id NULLS LAST, taken_by NULLS LAST, order_type NULLS LAST;
 

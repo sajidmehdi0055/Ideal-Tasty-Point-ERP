@@ -17,7 +17,8 @@ const REFERENCE_MAX = 60;
 type Load = { status: 'loading' } | { status: 'error'; message: string } | { status: 'live'; data: RiderOutstanding };
 
 /** "Already received at POS 2 by Ali · 14:05" (6.7 HANDOVER_NOT_OUT). */
-export function receivedElsewhere(handover: Pick<RiderHandoverBrief, 'receipt' | 'settled_at'>): string {
+export function receivedElsewhere(handover: Pick<RiderHandoverBrief, 'receipt' | 'settled_at' | 'status'>): string {
+  if (handover.status === 'DUE') return 'Put in Due orders: the customer pays it';
   const receipt = handover.receipt;
   if (!receipt) return 'Already received elsewhere';
   return `Already received at ${receipt.counter_name} by ${receipt.received_by_name}${handover.settled_at ? ` · ${formatTime(handover.settled_at)}` : ''}`;

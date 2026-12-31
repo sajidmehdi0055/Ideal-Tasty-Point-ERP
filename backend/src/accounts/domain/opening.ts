@@ -69,7 +69,7 @@ export interface OpeningFigures {
   cut_off_at: string;
   /** SHA-256 of the software figures; the save compares it. */
   figures_hash: string;
-  /** Counter cash, customers, suppliers and stock always; the two rider accounts only when not 0. */
+  /** Counter cash, customers, suppliers and stock always; the two rider accounts and Due orders only when not 0. */
   software_rows: OpeningSoftwareRow[];
   unvalued_stock: UnvaluedStock[];
 }
@@ -122,7 +122,7 @@ export interface OpeningBalances {
 
 /* ---------- figures ---------- */
 
-export type PosPart = 'COUNTER_CASH' | 'CUSTOMER' | 'RIDER_CASH' | 'RIDER_DEBT';
+export type PosPart = 'COUNTER_CASH' | 'CUSTOMER' | 'RIDER_CASH' | 'RIDER_DEBT' | 'DUE_ORDERS';
 export interface PosFigure { part: PosPart; party_id: string | null; party_name: string | null; amount: string; counted_at: Date | null }
 export interface SupplierFigure { supplier_id: string; supplier_name: string; amount: string }
 export interface StockFigure {
@@ -169,13 +169,16 @@ export function openingFigures(startDate: string, cutOffAt: string, raw: RawFigu
     named('RIDER_CASH', people('RIDER_CASH')),
     named('CUSTOMERS', people('CUSTOMER')),
     named('RIDER_DEBT', people('RIDER_DEBT')),
+    // UI Counter 7: without names (a Due order may have a typed name only).
+    plain('DUE_ORDERS', raw.pos.filter(x => x.part === 'DUE_ORDERS').reduce((sum, x) => sum + signedPaisa(x.amount), 0n)),
     plain('STOCK', raw.stock.reduce((sum, x) => sum + (x.value === null ? 0n : signedPaisa(x.value)), 0n)),
     // The list says what we owe him: the credit side.
     named('SUPPLIERS', raw.suppliers.map(x => ({ id: x.supplier_id, name: x.supplier_name, amount: -signedPaisa(x.amount) }))),
   ];
   return {
     start_date: startDate, cut_off_at: cutOffAt, figures_hash: figuresHash(startDate, raw),
-    software_rows: rows.filter(row => row.account.party_kind !== 'RIDER' || row.parts.length > 0),
+    software_rows: rows.filter(row => (row.account.party_kind !== 'RIDER' || row.parts.length > 0)
+      && (row.account.system_key !== 'DUE_ORDERS' || row.debit !== '0.00')),
     unvalued_stock: raw.stock.filter(x => x.value === null).map(x => ({
       item_id: x.item_id, item_code: x.item_code, item_name: x.item_name, location_id: x.location_id, location_name: x.location_name, quantity: x.quantity,
       reason: x.quantity.startsWith('-') ? 'MINUS' as const : 'NO_RATE' as const,
@@ -186,7 +189,7 @@ export function openingFigures(startDate: string, cutOffAt: string, raw: RawFigu
 /* ---------- accounts to type ---------- */
 
 /** Written by the software here, or never part of an opening (contract 3, "Not typed"). */
-const NOT_TYPED: readonly SystemKey[] = ['COUNTER_CASH', 'STOCK', 'OWNER_CAPITAL', 'OWNER_DRAWINGS', 'PAST_PROFIT', 'CASH_TO_SORT', 'BANK_TO_SORT'];
+const NOT_TYPED: readonly SystemKey[] = ['COUNTER_CASH', 'DUE_ORDERS', 'STOCK', 'OWNER_CAPITAL', 'OWNER_DRAWINGS', 'PAST_PROFIT', 'CASH_TO_SORT', 'BANK_TO_SORT'];
 
 export function isTyped(account: Account): boolean {
   return account.active && account.party_kind === null && ['ASSET', 'LIABILITY', 'OWNER'].includes(account.account_group)

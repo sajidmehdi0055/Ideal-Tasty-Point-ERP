@@ -93,6 +93,8 @@ export interface LockedOrder {
   paid: boolean; items_total: string; table_name: string | null; counter_name: string;
   cancelled_whole: boolean; handover: { id: string; status: string; rider_id: string; rider_name: string; paid_before: boolean } | null;
   pending_credit_id: string | null; pending_approval_id: string | null;
+  /** UI Counter 7: waiting in Due orders. */
+  is_due: boolean;
 }
 
 /** The order FOR UPDATE (marked locked for the live writer), then its state in a statement of its own (2.2 notes). */
@@ -108,7 +110,8 @@ export async function lockOrder(client: PoolClient, branchId: string, orderId: s
                   (SELECT jsonb_build_object('id', h.id, 'status', h.status, 'rider_id', h.rider_id, 'rider_name', r.name, 'paid_before', h.paid_before)
                      FROM pos_rider_handover h JOIN pos_rider r ON r.id = h.rider_id WHERE h.order_id = o.id) AS handover,
                   (SELECT q.id FROM pos_credit_request q WHERE q.order_id = o.id AND q.status = 'PENDING') AS pending_credit_id,
-                  (SELECT a.id FROM pos_approval_request a WHERE a.order_id = o.id AND a.status = 'PENDING') AS pending_approval_id
+                  (SELECT a.id FROM pos_approval_request a WHERE a.order_id = o.id AND a.status = 'PENDING') AS pending_approval_id,
+                  pos_order_is_due(o.id) AS is_due
            FROM pos_order o JOIN pos_counter c ON c.id = o.pos_counter_id LEFT JOIN pos_table tb ON tb.id = o.pos_table_id WHERE o.id = $1`,
     values: [orderId],
   })).rows[0]!;
@@ -132,6 +135,8 @@ export async function orderAlreadyPaid(client: Db, orderId: string, message: str
   return new AppError(409, 'ORDER_ALREADY_PAID', message, { bill: await readBillOfOrder(client, orderId) });
 }
 export const orderCancelled = () => new AppError(409, 'ORDER_CANCELLED', 'This order is cancelled');
+/** UI Counter 7 (D-8): the amount of an order in Due orders is fixed; only its payment, its whole cancellation and "take out of Due" go on. */
+export const orderIsDue = () => new AppError(409, 'ORDER_IS_DUE', 'This order is in Due orders: take it out of Due first');
 export const orderWrittenOff = () => new AppError(409, 'ORDER_WRITTEN_OFF', 'This order was written off with its rider; it is not paid or changed');
 export async function alreadyHandedOver(client: Db, orderId: string): Promise<AppError> {
   return new AppError(409, 'ALREADY_HANDED_OVER', 'This order was handed to a rider: the rider collects the amount on his slip', {

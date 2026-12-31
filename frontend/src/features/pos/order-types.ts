@@ -46,11 +46,11 @@ export function paysFirst(type: OrderType): boolean {
 }
 
 /**
- * Can the order go with a rider now? Paid or unpaid only: not cancelled, written off, with a rider already or waiting for a
+ * Can the order go with a rider now? Paid or unpaid only: not in Due orders, not cancelled, written off, with a rider already or waiting for a
  * credit approval. A Market Delivery order only after its bill is on credit (D-6, F-9, F-10).
  */
-export function riderCanTake(type: OrderType, paymentState: string): boolean {
-  return isDeliveryLike(type) && (paymentState === 'PAID' || (paymentState === 'UNPAID' && type !== 'MARKET_DELIVERY'));
+export function riderCanTake(type: OrderType, paymentState: string, dueAt?: string | null): boolean {
+  return isDeliveryLike(type) && !dueAt && (paymentState === 'PAID' || (paymentState === 'UNPAID' && type !== 'MARKET_DELIVERY'));
 }
 
 /** The Reference / Token / Car no. box (D-9): 1 to 30 characters, one line. */

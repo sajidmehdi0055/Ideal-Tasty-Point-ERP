@@ -279,9 +279,14 @@ export function CloseDayDialog({
                   }
                 />
               ) : null}
+              {blocking.due_orders && blocking.due_orders.count > 0 ? (
+                <p className="text-[13px] font-medium text-ink-secondary" data-testid="due-stays">
+                  {blocking.due_orders.count} Due {blocking.due_orders.count === 1 ? 'order' : 'orders'} ({formatRs(blocking.due_orders.amount)}): Due orders mein rahenge, din band ho sakta hai.
+                </p>
+              ) : null}
               {blocking.unpaid_orders.count > 0 ? (
                 <BlockList
-                  title={`${blocking.unpaid_orders.count} unpaid ${blocking.unpaid_orders.count === 1 ? 'order' : 'orders'}. Take the payment first.`}
+                  title={`${blocking.unpaid_orders.count} unpaid ${blocking.unpaid_orders.count === 1 ? 'order' : 'orders'}. Take the payment first, or put it in Due (order → Due).`}
                   label="Unpaid orders"
                   count={blocking.unpaid_orders.count}
                   rows={blocking.unpaid_orders.orders}
@@ -502,6 +507,7 @@ export function blockersOf(error: ApiError): DayCloseBlockers {
   return {
     open_orders: list(blockers.open_orders),
     unpaid_orders: list(blockers.unpaid_orders),
+    ...(blockers.due_orders ? { due_orders: blockers.due_orders } : {}),
     open_shifts: Array.isArray(blockers.open_shifts) ? blockers.open_shifts : [],
     ...pos5,
     ...(blockers.riders_out && typeof blockers.riders_out === 'object' ? { riders_out: blockers.riders_out } : {}),

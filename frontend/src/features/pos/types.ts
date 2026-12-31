@@ -395,6 +395,8 @@ export interface PosOrderRow {
   covers: number | null;
   /** Mahir 1.11 (contract 5, D-10): the planned rider ("Rider tay") of a delivery-like order, or null (absent from an older server). */
   planned_rider_id?: string | null;
+  /** UI Counter 7: since when the order waits in Due orders (its amount is fixed meanwhile), else null. */
+  in_due_since?: string | null;
 }
 
 /**
@@ -920,6 +922,8 @@ export interface DayCloseBlockers {
   /** POS-4 (6.10): absent from a POS-3 answer. */
   riders_out?: RidersOut;
   unpaid_orders: { count: number; orders: PosOrderRow[] };
+  /** UI Counter 7: not a blocker; the day's Due orders stay in Due orders after the close. */
+  due_orders?: { count: number; amount: Money };
   /** `cash_out_total` is null on another cashier's shift for a caller without `pos.shift.manage` (21, N-2). */
   open_shifts: (Omit<ShiftSummary, 'cash_out_total'> & { cash_out_total: Money | null })[];
   /** POS-5 (pos-5-contract 6.2, 6.10). */
@@ -978,7 +982,7 @@ export interface RiderHandover {
   handed_at: string; due_at: string; handed_by_name: string;
   paid_before: boolean;
   subtotal: Money | null; delivery_charge: Money | null; tax: (TaxSetting & { amount: Money }) | null; amount_due: Money;
-  status: 'OUT' | 'SETTLED' | 'CANCELLED' | 'WRITTEN_OFF'; settled_at: string | null; // POS-5 (6.9): + CANCELLED, WRITTEN_OFF
+  status: 'OUT' | 'SETTLED' | 'CANCELLED' | 'WRITTEN_OFF' | 'DUE'; settled_at: string | null; // POS-5 (6.9): + CANCELLED, WRITTEN_OFF
   business_date: string; // the hand-over's day; ≠ the OPEN day's date → "carried from 12 Dec" (PKQ-43)
   receipt: { id: string; receipt_number: number; received_by_name: string; counter_name: string } | null;
   /** Mahir 2.8 (owner answer 4): when the rider delivered the order and who marked it; null until then. Changes no money. */
@@ -1218,6 +1222,7 @@ export interface SalesRow {
   cancelled: Money;              // before payment (incl. orders cancelled whole)
   discounts: Money; delivery_charges: Money; tax: Money;
   sales_total: Money;            // Σ bill totals + unpaid hand-overs' amounts (5.7)
+  due_unpaid?: Money;            // in sales, waiting in Due orders (UI Counter 7)
   with_rider_unpaid: Money;      // carried: in sales, money not yet received (as at as_at)
   written_off: Money;            // in sales, written off with the rider (never a hand-over paid before), as at as_at
 }
@@ -1368,7 +1373,10 @@ export interface DueSummary {
 }
 /** An unpaid order in a customer row of Due orders: paid as an order, never as a credit collection. */
 export interface DueOpenOrder
-  extends Pick<PosOrderRow, 'id' | 'order_number' | 'order_type' | 'customer_id' | 'token_no' | 'table_name' | 'payment_state' | 'pending_approval' | 'rider_id'> {
+  extends Pick<PosOrderRow, 'id' | 'order_number' | 'order_type' | 'customer_id' | 'customer_name' | 'business_day_id' | 'token_no' | 'table_name' | 'payment_state' | 'pending_approval' | 'rider_id'> {
+  customer_phone: string | null;
+  /** The order's time; since when and by whom it is in Due orders (null: an unpaid order nobody put there). */
+  at: string; in_due_since: string | null; due_by_name: string | null;
   due: Money;
 }
 export interface DueGroupRow {
@@ -1386,7 +1394,7 @@ export interface DueAging { buckets: DueBucket[]; total: Money; count: number; s
 export type OrderHistoryKind =
   | 'ORDER_CREATED' | 'LINES_ADDED' | 'DISCOUNT_APPLIED' | 'DISCOUNT_REMOVED' | 'APPROVAL_REQUESTED' | 'APPROVAL_DECIDED' | 'CANCELLED' | 'CANCEL_SEEN'
   | 'SPARE_USED' | 'TICKET_READY' | 'ORDER_DONE' | 'DELIVERY_CHARGE_CHANGED' | 'UNPAID_BILL_PRINTED' | 'CREDIT_REQUESTED' | 'CREDIT_DECIDED' | 'PAID'
-  | 'RIDER_HANDOVER' | 'RIDER_DELIVERED' | 'RIDER_RECEIVED' | 'RIDER_WRITTEN_OFF' | 'RIDER_HANDOVER_CANCELLED' | 'REFUNDED';
+  | 'RIDER_HANDOVER' | 'RIDER_DELIVERED' | 'RIDER_RECEIVED' | 'RIDER_WRITTEN_OFF' | 'RIDER_HANDOVER_CANCELLED' | 'DUE_MARKED' | 'DUE_REMOVED' | 'REFUNDED';
 export interface OrderHistoryEvent {
   at: string; kind: OrderHistoryKind; by_name: string | null; counter_name: string | null; department_name: string | null;
   details: Record<string, unknown>;

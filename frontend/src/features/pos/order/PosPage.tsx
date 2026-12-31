@@ -95,6 +95,7 @@ import { DoneOrders } from '../lists/DoneOrders';
 import { DineInList } from '../lists/DineInList';
 import { DeliveryOrders } from '../lists/DeliveryOrders';
 import { Dispatcher } from '../lists/Dispatcher';
+import { DueDialog, type DueTarget } from '../lists/DueDialog';
 import { DueOrders } from '../lists/DueOrders';
 import { SellPanel } from './SellPanel';
 import { clearPendingSend, loadCounterId, loadPendingSend, saveCounterId, savePendingSend, withoutApproverPassword, type PendingPay, type PendingSend } from './send-store';
@@ -1016,6 +1017,11 @@ function PosScreen() {
     setPay({ target: { kind: 'ORDER', orderId: order.id, label: orderLabel(order) }, sentKeys: [], creditOnly: creditOnlyOf(order) });
   }
 
+  function openDue(order: DueTarget & Pick<PosOrderRow, 'rider_id'>) {
+    setDetailId(null);
+    setDueFor(order);
+  }
+
   const watch = useCallback((orderId: string, request: CreditRequest | null, version: string | null) => {
     setWatching(current => {
       const next = new Map(current);
@@ -1084,6 +1090,8 @@ function PosScreen() {
   const [handoverFor, setHandoverFor] = useState<PosOrderRow | PosOrder | null>(null);
   /** Credit collections taken on Due orders: the drawer figure is read again. */
   const [collections, setCollections] = useState(0);
+  /** UI Counter 7: the order of the Due window. */
+  const [dueFor, setDueFor] = useState<(DueTarget & Pick<PosOrderRow, 'rider_id'>) | null>(null);
   const [receiveFor, setReceiveFor] = useState<{ id: string; name: string; onlyOrderId?: string } | null>(null);
   const [boardTab, setBoardTab] = useState<BoardTab>('IN_KITCHEN');
   const [detailId, setDetailId] = useState<string | null>(null);
@@ -1439,6 +1447,8 @@ function PosScreen() {
           onPay={order => payOrderLater(order)}
           onReceive={canViewRiders ? (riderId, orderId) => setReceiveFor({ id: riderId, name: riders.byId(riderId)?.name ?? 'Rider', onlyOrderId: orderId }) : undefined}
           onCollected={() => setCollections(value => value + 1)}
+          openDayId={day?.status === 'OPEN' ? day.id : null}
+          onTakeOut={canTakePayment ? row => board.applySaved(row) : undefined}
         />
       ) : view === 'DISPATCHER' && canViewRiders ? (
         <Dispatcher
@@ -1495,6 +1505,7 @@ function PosScreen() {
           onView={row => setDetailId(row.id)}
           onEdit={canSell ? row => void editOrder(row) : undefined}
           canCancel={liveStart.can?.cancel != null}
+          onDue={canTakePayment ? row => openDue(row) : undefined}
         />
       ) : view === 'RIDERS' && canViewRiders ? (
         <RidersPanel riders={riders.rows} offsetMs={startState.offsetMs} now={minuteNow} onOpen={row => setReceiveFor({ id: row.id, name: row.name })} />
@@ -1687,6 +1698,17 @@ function PosScreen() {
         />
       ) : null}
 
+      {dueFor ? (
+        <DueDialog
+          order={dueFor}
+          riderName={canViewRiders && dueFor.rider_id ? riders.byId(dueFor.rider_id)?.name : undefined}
+          onSaved={row => {
+            board.applySaved(row);
+            setDueFor(null);
+          }}
+          onClose={() => setDueFor(null)}
+        />
+      ) : null}
       {detailId ? (
         <OrderDetail
           orderId={detailId}
@@ -1697,7 +1719,7 @@ function PosScreen() {
           onAddItems={order => addItemsTo(order)}
           onHandOver={order => handOver.start({ id: order.id, label: orderLabel(order) })}
           onClose={() => setDetailId(null)}
-          payment={{ canPay: canTakePayment, payBlocked, canReprint, onPay: order => payOrderLater(order), print }}
+          payment={{ canPay: canTakePayment, payBlocked, canReprint, onPay: order => payOrderLater(order), onDue: order => openDue(order), print }}
           delivery={{
             canEditCharge,
             riderName: canViewRiders ? id => riders.byId(id)?.name : undefined,

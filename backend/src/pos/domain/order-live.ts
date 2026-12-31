@@ -34,6 +34,8 @@ export const posOrderLiveFields = z.object({
   waiter_id: uuid.nullable(), waiter_name: waiterName, covers,
   /** Mahir 1.11 (D-10, 7): the planned rider's id (no name, no money); the screens name it from their POS_RIDER rows. */
   planned_rider_id: uuid.nullable(),
+  /** UI Counter 7: since when the order waits in Due orders; who put it there is in the order's history. */
+  in_due_since: iso.nullable(),
   /**
    * Build review fix (pos-5-contract.md 21.2, Security MINOR-4): set when the customer, table, counter (and, Mahir 1.4,
    * waiter) names were left out (null) to keep the row within 1 KB; the board / detail then reads the order for them.

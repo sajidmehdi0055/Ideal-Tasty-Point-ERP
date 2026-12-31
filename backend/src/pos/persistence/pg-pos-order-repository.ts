@@ -155,10 +155,18 @@ async function readDayBlockers(db: Db, auth: AuthContext, dayId: string): Promis
     name: 'pos5-day-unpaid-orders',
     text: `${ORDER_ROW_SELECT}, count(*) OVER ()::int AS n ${ORDER_ROW_FROM}
            WHERE o.business_day_id = $1 AND o.paid_at IS NULL AND rh.status IS DISTINCT FROM 'OUT' AND rh.status IS DISTINCT FROM 'WRITTEN_OFF'
+             AND od.id IS NULL
              AND NOT EXISTS (SELECT 1 FROM pos_cancellation cw WHERE cw.order_id = o.id AND cw.scope = 'ORDER')
            ORDER BY o.created_at, o.id LIMIT 50`,
     values: [dayId],
   });
+  const due = (await db.query<{ count: number; amount: string }>({
+    name: 'uic7-day-due-orders',
+    text: `SELECT count(*)::int AS count, COALESCE(sum(d.amount_due), 0)::numeric(14,2)::text AS amount
+           FROM pos_order_due d JOIN pos_order o ON o.id = d.order_id
+           WHERE o.business_day_id = $1 AND d.removed_at IS NULL AND pos_order_is_due(o.id)`,
+    values: [dayId],
+  })).rows[0]!;
   const shifts = await openShiftsOfDay(db, dayId);
   const openCount = open.rows[0]?.n ?? 0;
   // POS-5 (6.10): every PENDING request of the branch (any day's); a Cashier (no approve code) sees the reduced shape (nit).
@@ -190,6 +198,7 @@ async function readDayBlockers(db: Db, auth: AuthContext, dayId: string): Promis
       open_orders: { count: openCount, orders: open.rows.map(toOrderRow) },
       riders_out: ridersOut,
       unpaid_orders: { count: unpaid.rows[0]?.n ?? 0, orders: unpaid.rows.map(toOrderRow) },
+      due_orders: due,
       // N-2: another cashier's cash out total only for a caller who manages shifts.
       open_shifts: hasPermission(auth, 'pos.shift.manage') ? shifts
         : shifts.map(shift => (shift.cashier_id === auth.userId ? shift : { ...shift, cash_out_total: null })),

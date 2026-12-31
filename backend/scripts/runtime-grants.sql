@@ -813,3 +813,8 @@ GRANT SELECT, INSERT, UPDATE ON sync_heartbeat TO :"runtime_role";
 GRANT INSERT (allergy, preference), UPDATE (allergy, preference) ON pos_customer TO :"runtime_role";
 GRANT UPDATE (crm_new_days, crm_regular_days, crm_regular_orders, crm_not_seen_days, crm_lost_days, crm_top_days, crm_top_count,
   crm_complaint_days) ON pos_setting TO :"runtime_role";
+
+-- UI Counter 7 (migration 202612310850_pos_due_orders, docs/engineering/ui-counter-7-due-order-contract.md). A press of "Due" and its
+-- end: the amounts and both times are stamped by the guard (no grant). No DELETE or TRUNCATE.
+GRANT SELECT ON pos_order_due, pos_order_slip TO :"runtime_role";
+GRANT INSERT (id, branch_id, order_id, customer_name, customer_phone, marked_by), UPDATE (removed_by) ON pos_order_due TO :"runtime_role";

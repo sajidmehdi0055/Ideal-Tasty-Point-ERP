@@ -16,6 +16,7 @@ import { readDeliveryCorrection, readDeliveryCorrections, readOrder } from './or
 import { readBillOfOrder } from './receipt-sql.js';
 import { brief, readHandoversOfOrders } from './rider-sql.js';
 import { ts } from './sql-time.js';
+import { orderIsDue } from './pos5-common.js';
 import { newestUnpaidPrint } from './pos5-sql.js';
 import { unpaidBillPrinted } from './discount-write.js';
 
@@ -79,10 +80,10 @@ interface LockedDeliveryOrder {
 async function lockUnpaidDeliveryOrder(client: Db, auth: AuthContext, orderId: string, subject: 'charge' | 'delivery'): Promise<LockedDeliveryOrder> {
   const known = (await client.query({ name: 'pos4-order-known', text: 'SELECT 1 FROM pos_order WHERE id = $1 AND branch_id = $2', values: [orderId, auth.branchId] })).rowCount;
   if (!known) throw orderNotFound();
-  const order = (await client.query<Omit<LockedDeliveryOrder, 'delivery_area_id'> & { delivery_area_id: string | null; paid: boolean }>({
+  const order = (await client.query<Omit<LockedDeliveryOrder, 'delivery_area_id'> & { delivery_area_id: string | null; paid: boolean; is_due: boolean }>({
     name: 'mahir111-lock-order-delivery',
     text: `SELECT o.order_number::text AS order_number, o.order_type, o.delivery_area_id, o.area_delivery_charge::text AS area_delivery_charge,
-                  o.delivery_address, o.paid_at IS NOT NULL AS paid, (SELECT a.name FROM pos_delivery_area a WHERE a.id = o.delivery_area_id) AS area_name
+                  o.delivery_address, o.paid_at IS NOT NULL AS paid, pos_order_is_due(o.id) AS is_due, (SELECT a.name FROM pos_delivery_area a WHERE a.id = o.delivery_area_id) AS area_name
            FROM pos_order o WHERE o.id = $1 FOR UPDATE OF o`,
     values: [orderId],
   })).rows[0]!;
@@ -95,6 +96,7 @@ async function lockUnpaidDeliveryOrder(client: Db, auth: AuthContext, orderId: s
     throw new AppError(409, 'ORDER_HAS_NO_DELIVERY_AREA', `This delivery order was taken before delivery areas; ${what} cannot be changed`);
   }
   if (order.paid) throw new AppError(409, 'ORDER_ALREADY_PAID', 'This order is already paid', { bill: await readBillOfOrder(client, orderId) });
+  if (order.is_due) throw orderIsDue();
   const handovers = await readHandoversOfOrders(client, [orderId]);
   if (handovers.length > 0) {
     throw new AppError(409, 'ALREADY_HANDED_OVER', `This order is already handed to a rider; ${what} does not change`, {
@@ -114,8 +116,9 @@ async function lockUnpaidDeliveryOrder(client: Db, auth: AuthContext, orderId: s
     name: 'pos5-order-cancelled-whole', text: `SELECT 1 FROM pos_cancellation WHERE order_id = $1 AND scope = 'ORDER'`, values: [orderId],
   })).rowCount;
   if (cancelled) throw new AppError(409, 'ORDER_CANCELLED', 'This order is cancelled');
-  const { paid: _paid, ...locked } = order;
+  const { paid: _paid, is_due: _due, ...locked } = order;
   void _paid;
+  void _due;
   return { ...locked, delivery_area_id: order.delivery_area_id };
 }
 

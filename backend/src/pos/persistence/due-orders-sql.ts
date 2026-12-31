@@ -50,18 +50,19 @@ export async function readDueItems(db: Db, branchId: string): Promise<{ items: D
     text: `SELECT id, name, phone, customer_type, credit_limit::text AS credit_limit FROM pos_customer WHERE branch_id = $1 AND id = ANY($2::uuid[])`,
     values: [branchId, ids],
   })).rows.map(row => [row.id, row]));
-  const who = (id: string | null, fallbackName: string | null) => {
+  const who = (id: string | null, fallbackName: string | null, fallbackPhone: string | null = null) => {
     const c = id ? customers.get(id) : undefined;
     return {
-      customer_id: c ? c.id : null, customer_name: c ? c.name : fallbackName, customer_phone: c ? c.phone : null,
+      customer_id: c ? c.id : null, customer_name: c ? c.name : fallbackName, customer_phone: c ? c.phone : fallbackPhone,
       customer_type: c ? c.customer_type : null, credit_limit: c ? c.credit_limit : null,
     };
   };
   const items: DueItem[] = [
     ...unpaid.map(row => ({
       kind: 'UNPAID_ORDER' as const, order_id: row.id, order_number: Number(row.order_number), order_type: row.order_type,
-      ...who(row.customer_id, row.customer_name), at: row.created_at, days: row.days, amount: row.due,
-      open: { token_no: row.token_no, table_name: row.table_name, payment_state: row.payment_state, pending_approval: row.pending_approval, rider_id: row.rider_id },
+      ...who(row.customer_id, row.customer_name, row.due_phone), at: row.created_at, days: row.days, amount: row.due,
+      open: { token_no: row.token_no, table_name: row.table_name, payment_state: row.payment_state, pending_approval: row.pending_approval, rider_id: row.rider_id,
+        business_day_id: row.business_day_id, in_due_since: row.in_due_since, due_by_name: row.in_due_since === null ? null : row.due_by_name },
     })),
     ...credit.map(row => ({
       kind: row.kind === 'OPENING' ? 'OPENING_BALANCE' as const : 'CREDIT_BILL' as const, order_id: row.order_id,

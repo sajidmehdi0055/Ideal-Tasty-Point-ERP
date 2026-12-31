@@ -37,6 +37,7 @@ const handleOf = (order: DispatcherOrder) => orderHandle({ order_type: order.ord
 function moneyNote(order: DispatcherOrder): { text: string; tone: string } {
   if (order.status === 'CANCELLED') return { text: 'Cancelled', tone: 'text-danger-700' };
   if (order.status === 'WRITTEN_OFF') return { text: 'Written off', tone: 'text-danger-700' };
+  if (order.status === 'DUE') return { text: 'Due orders mein', tone: 'text-warning-700' };
   if (paisaOf(order.credit_amount) > 0n) return { text: `Udhaar ${formatRs(order.credit_amount)}`, tone: 'text-info-700' };
   if (order.paid_before) return { text: 'Paid', tone: 'text-success-700' };
   if (order.status === 'SETTLED') return { text: 'Received', tone: 'text-success-700' };

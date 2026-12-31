@@ -1,6 +1,6 @@
 import { useState, type ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderWithAuth } from '../../../test/auth';
 import { defaultPermissions } from '../../../test/permissions';
@@ -67,6 +67,7 @@ describe('Counter tabs by permission (Part B)', () => {
     renderWithAuth(<PosPage />, { role: 'CASHIER', route: '/pos' });
     await screen.findByTestId('tile-a1');
     await user.click(screen.getByRole('tab', { name: 'Due orders' }));
+    customerWise();
     expect(await screen.findByTestId('due-row-cu1')).toBeInTheDocument();
     await user.click(screen.getByRole('tab', { name: 'Dispatcher' }));
     expect(await screen.findByTestId('dispatch-order-h1')).toBeInTheDocument();
@@ -132,10 +133,15 @@ function dueRoutes(routes: Record<string, RouteHandler> = {}): Record<string, Ro
 }
 
 function renderDue(permissions: PermissionCode[] = CASHIER, props: Partial<ComponentProps<typeof DueOrders>> = {}) {
-  return renderWithAuth(<DueOrders print={() => {}} {...props} />, { role: 'CASHIER', permissions });
+  const view = renderWithAuth(<DueOrders print={() => {}} {...props} />, { role: 'CASHIER', permissions });
+  customerWise();
+  return view;
 }
+/** The screen opens on Orders (UI Counter 7, DueButton.test.tsx); these tests are of the customer rows. */
+const customerWise = () => fireEvent.click(screen.getByRole('tab', { name: 'Customer wise' }));
 const OPEN_ORDER: DueOpenOrder = {
   id: 'o77', order_number: 1077, order_type: 'DELIVERY', customer_id: 'cu1', token_no: 7, table_name: null, payment_state: 'UNPAID', pending_approval: null, rider_id: null, due: '1100.00',
+  customer_name: 'Shabana Riaz', customer_phone: '0300 1112223', business_day_id: 'day-1', at: '2026-12-18T09:00:00.000Z', in_due_since: null, due_by_name: null,
 };
 const withDues = (credit_due: string, unpaid_orders: DueOpenOrder[], key: string | null = 'cu1') =>
   dueRoutes({ 'GET /api/pos/due-orders': () => json({ ...BY_CUSTOMER, rows: [{ ...BY_CUSTOMER.rows[key ? 0 : 1]!, credit_due, unpaid_orders }] }) });
@@ -246,6 +252,7 @@ describe('Due orders (2.5)', () => {
       return <DueOrders {...props} refreshKey={key} />;
     }
     renderWithAuth(<Counter />, { role: 'CASHIER', permissions: CASHIER });
+    customerWise();
     await user.click(await screen.findByRole('button', { name: 'Paisay lo: Faisal Store' }));
     expect(screen.getByRole('dialog', { name: 'Paisay lo · Faisal Store' })).toBeInTheDocument();
     const shown = rows;
@@ -274,6 +281,7 @@ describe('Due orders (2.5)', () => {
     renderWithAuth(<PosPage />, { role: 'CASHIER', route: '/pos' });
     await screen.findByTestId('tile-a1');
     await user.click(screen.getByRole('tab', { name: 'Due orders' }));
+    customerWise();
     const pick = async (name: RegExp) => {
       await user.click(await screen.findByRole('button', { name: 'Paisay lo: Faisal Store' }));
       await user.click(within(screen.getByRole('dialog', { name: 'Paisay lo · Faisal Store' })).getByRole('button', { name }));

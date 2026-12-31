@@ -305,7 +305,7 @@ export function DoneOrders({
       case 'payment':
         return (
           <span className="flex flex-wrap items-center gap-1">
-            <PaymentBadge state={row.payment_state} riderName={row.rider_name ?? undefined} />
+            <PaymentBadge state={row.payment_state} riderName={row.rider_name ?? undefined} due={Boolean(row.in_due_since)} />
             <PendingApprovalBadge kind={row.pending_approval} />
           </span>
         );

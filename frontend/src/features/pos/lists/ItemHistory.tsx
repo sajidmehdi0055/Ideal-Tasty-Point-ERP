@@ -34,6 +34,8 @@ export const HISTORY_LABELS: Record<OrderHistoryKind, string> = {
   RIDER_RECEIVED: 'Rider back (money received)',
   RIDER_WRITTEN_OFF: 'Rider written off',
   RIDER_HANDOVER_CANCELLED: 'Rider hand-over cancelled',
+  DUE_MARKED: 'Put in Due orders',
+  DUE_REMOVED: 'Taken out of Due orders',
   REFUNDED: 'Refunded',
 };
 
@@ -107,6 +109,8 @@ export function historyDetail(event: OrderHistoryEvent): string {
     case 'RIDER_WRITTEN_OFF':
     case 'RIDER_HANDOVER_CANCELLED':
       return join(text(d.rider_name), num(d.writeoff_number) !== null ? `Write-off ${num(d.writeoff_number)}` : null, rs(d.amount), text(d.reason));
+    case 'DUE_MARKED':
+      return join(text(d.customer_name), rs(d.amount));
     case 'ORDER_DONE':
     default:
       return '';

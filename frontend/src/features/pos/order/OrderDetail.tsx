@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Badge, Button, ErrorState, LoadingState, Modal } from '../../../design-system/components';
-import { CheckIcon, PrinterIcon } from '../../../design-system/icons';
+import { CheckIcon, LockIcon, PrinterIcon } from '../../../design-system/icons';
 import { formatDateTime, formatTime } from '../../../lib/format';
 import { isNewer, LIVE_REFETCH_DEBOUNCE_MS } from '../../../lib/live';
 import { getOrder, getOrderBill, printUnpaidBill as recordUnpaidPrint, reprintBill } from '../api';
@@ -14,6 +14,7 @@ import { DeliveryChargeDialog } from '../riders/DeliveryChargeDialog';
 import { BillReceipt, TokenSlip } from '../pay/receipt/Receipts';
 import { isFullCreditRequest, isHandoverBrief, type Bill, type CreditRequestStatus, type OrderLine, type OrderTicket, type PosOrder, type PosOrderRow } from '../types';
 import { PrintSlip } from './KitchenSlip';
+import { dueOffered } from '../lists/order-actions';
 import { KitchenStatusBadge, ORDER_TYPE_LABELS, orderHandle, orderLabel, PaymentBadge, PendingApprovalBadge, Urdu } from './shared';
 
 /** The request's state in words (the Credit approvals page tabs). */
@@ -123,12 +124,14 @@ export function OrderDetail({
   const done = order?.kitchen_status === 'DONE';
   // R-49 / PKQ-27: nothing is added to a paid order, nor while a credit approval waits.
   const paymentState = row && order && isNewer(row.live_version, order.live_version) ? row.payment_state : order?.payment_state;
-  const addable = paymentState === undefined || paymentState === 'UNPAID';
+  // UI Counter 7: the amount of a Due order is fixed.
+  const dueAt = row && order && isNewer(row.live_version, order.live_version) ? row.in_due_since : order?.in_due_since;
+  const addable = (paymentState === undefined || paymentState === 'UNPAID') && !dueAt;
   // POS-4 (14.3): a delivery order not yet with a rider goes to a rider ("Hand over to rider" first, "Customer collected" second).
   const riderable =
     order !== null &&
     // Mahir 1.3 (F-8, D-6): delivery-like; a Market Delivery order only once its bill is on credit.
-    riderCanTake(order.order_type, paymentState ?? order.payment_state) &&
+    riderCanTake(order.order_type, paymentState ?? order.payment_state, dueAt) &&
     order.delivery_area !== null &&
     order.delivery_area !== undefined &&
     !order.rider_handover &&
@@ -390,6 +393,7 @@ export function chargeEditable(order: PosOrder): boolean {
     order.payment_state === 'UNPAID' &&
     !order.rider_handover &&
     !order.rider_id &&
+    !order.in_due_since &&
     paisaOf(order.area_delivery_charge) > 0n
   );
 }
@@ -495,6 +499,8 @@ export interface PaymentActions {
   payBlocked: string | null;
   canReprint: boolean;
   onPay: (order: PosOrder) => void;
+  /** UI Counter 7: the Due window. */
+  onDue?: (order: PosOrder) => void;
   print: (node: ReactNode) => void;
 }
 
@@ -570,12 +576,17 @@ function PaymentBlock({
       </Button>
     ) : null;
   const request = order.credit_request;
+  const dueButton = actions.onDue && dueOffered(order, actions.canPay) ? (
+    <Button size="sm" variant="secondary" className="self-start" onClick={() => actions.onDue?.(order)}>
+      <LockIcon className="h-4 w-4" /> Due
+    </Button>
+  ) : null;
 
   return (
     <section aria-label="Payment" className="mt-4 flex flex-col gap-2 rounded-control border border-line px-3 py-3" data-testid="payment-block">
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="text-[13px] font-bold uppercase tracking-wide text-ink-secondary">Payment</h3>
-        <PaymentBadge state={order.payment_state} riderName={riderName} />
+        <PaymentBadge state={order.payment_state} riderName={riderName} due={Boolean(order.in_due_since)} />
         <PendingApprovalBadge kind={order.pending_approval} />
       </div>
       {order.payment_state === 'CANCELLED' ? (
@@ -588,12 +599,15 @@ function PaymentBlock({
         </p>
       ) : order.payment_state === 'WITH_RIDER' ? (
         // POS-4 (3.8): an order out with a rider is paid only through his rider receipt.
+        <>
         <p className="rounded-control bg-info-50 px-3 py-2 text-[13.5px] font-semibold text-info-700" data-testid="detail-with-rider">
           Out with {riderName ?? (isHandoverBrief(order.rider_handover) ? order.rider_handover.rider_name : null) ?? 'a rider'}
           {/* QA MINOR-4 (22): what the rider collects (the slip's amount: bill total with the delivery charge). */}
           {isHandoverBrief(order.rider_handover) && order.rider_handover.status === 'OUT' ? ` · Collect ${formatRs(order.rider_handover.amount_due)}` : ''} — the
           rider pays at any POS (Riders → Payment received).
         </p>
+        {dueButton}
+        </>
       ) : paid ? (
         <>
           <p className="text-[14px] font-semibold text-ink">
@@ -656,8 +670,14 @@ function PaymentBlock({
             <Button size="sm" variant="secondary" onClick={() => void printUnpaidBill()} loading={busy === 'bill'}>
               <PrinterIcon className="h-4 w-4" /> Print bill (unpaid)
             </Button>
+            {dueButton}
             {tokenButton}
           </div>
+          {order.in_due_since ? (
+            <p className="text-[12.5px] font-medium text-ink-secondary" data-testid="detail-due">
+              {formatDateTime(order.in_due_since)} se Due orders mein. Items, discount ya charge badalne ho to pehle Due se nikalein.
+            </p>
+          ) : null}
           {actions.canPay && actions.payBlocked ? <p className="text-[12.5px] font-medium text-warning-700">{actions.payBlocked}</p> : null}
           {actions.canPay && !actions.payBlocked && order.pending_approval !== null ? (
             <p className="text-[12.5px] font-medium text-warning-700">A request waits for an Owner / Manager: pay after the decision.</p>

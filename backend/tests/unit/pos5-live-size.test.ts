@@ -56,7 +56,7 @@ describe('POS_ORDER live row (21.2, Security MINOR-4)', () => {
     // Mahir 1.4 (5.4): + the waiter at its maximum name (40) and the most covers.
     waiter_id: uuid, waiter_name: text(40), covers: 99,
     // Mahir 1.11 (7): + the planned rider's id.
-    planned_rider_id: uuid,
+    planned_rider_id: uuid, in_due_since: '2026-12-31T10:00:00.000000Z',
     live_version: '9223372036854775807',
   });
 
@@ -64,13 +64,12 @@ describe('POS_ORDER live row (21.2, Security MINOR-4)', () => {
     const fields = posOrderFields(order(text));
     expect(withVersion(fields)).toBeLessThanOrEqual(LIVE_ROW_MAX_FIELD_BYTES);
     expect(fields).toMatchObject({ customer_name: null, table_name: null, counter_name: null, waiter_name: null, names_omitted: true, order_number: 999999999999 });
-    // Mahir 1.11 (7): the planned rider's id stays; the reference is left out (null) when the row still does not
-    // fit without the names. Since the bill's amount (PKQ-231) that is so in 3-byte characters too, at the largest
-    // amounts and numbers a column can hold; with a restaurant's amounts the 3-byte reference stays.
+    // Mahir 1.11 (7): the planned rider's id stays; the reference is left out (null) when the row still does not fit
+    // without the names. Since the time in Due orders (UI Counter 7) that is so in 3-byte characters too; an Urdu
+    // reference (2 bytes a character) stays, and the screens read the order again for what was left out.
     expect(fields).toMatchObject({ planned_rider_id: uuid, order_reference: null });
-    const usual = posOrderFields({ ...order(text), order_number: 160710, token_no: 221, tickets_total: 9, tickets_ready: 9,
-      items_total: '99999.99', grand_total: '99999.99' });
-    expect(usual).toMatchObject({ names_omitted: true, order_reference: text === three ? three(30) : null });
+    const usual = { order_number: 160710, token_no: 221, tickets_total: 9, tickets_ready: 9, items_total: '99999.99', grand_total: '99999.99', in_due_since: null };
+    expect(posOrderFields({ ...order(text), ...usual, order_reference: 'و'.repeat(30) })).toMatchObject({ names_omitted: true, order_reference: 'و'.repeat(30) });
   });
 
   it('a row that fits keeps its names (no flag)', () => {

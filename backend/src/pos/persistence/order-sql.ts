@@ -45,7 +45,7 @@ export const ORDER_GRAND = `CASE fs.src WHEN 'BILL' THEN b.total WHEN 'HANDOVER'
 
 /** The POS board row (PosOrderRow = the POS_ORDER live fields). `grand_total`: the bill's amount (ORDER_GRAND). */
 export const ORDER_ROW_SELECT = `SELECT o.id, o.order_number::text AS order_number, o.business_day_id, o.token_no, o.order_type,
-  tb.name AS table_name, o.customer_name, c.name AS counter_name, o.kitchen_status,
+  tb.name AS table_name, COALESCE(o.customer_name, od.customer_name) AS customer_name, c.name AS counter_name, o.kitchen_status,
   tk.total AS tickets_total, tk.ready AS tickets_ready, (o.items_total - pos_order_cancelled_total(o.id))::numeric(14,2)::text AS items_total,
   (${ORDER_GRAND})::numeric(14,2)::text AS grand_total,
   ${ts('o.created_at')} AS created_at, ${ts('o.ready_at')} AS ready_at, ${ts('o.done_at')} AS done_at,
@@ -58,13 +58,15 @@ export const ORDER_ROW_SELECT = `SELECT o.id, o.order_number::text AS order_numb
   rh.rider_id,
   (SELECT ar.kind FROM pos_approval_request ar WHERE ar.order_id = o.id AND ar.status = 'PENDING') AS pending_approval,
   o.order_reference, o.customer_id, o.waiter_id, w.name AS waiter_name, o.covers::int AS covers,
-  pos_order_planned_rider(o.id) AS planned_rider_id, o.live_version::text AS live_version`;
+  pos_order_planned_rider(o.id) AS planned_rider_id,
+  CASE WHEN o.paid_at IS NULL AND ${NOT_CANCELLED_WHOLE} THEN ${ts('od.marked_at')} END AS in_due_since, o.live_version::text AS live_version`;
 /** POS-4 (pos-4-contract.md 11.1): the order's hand-over (unique per order), for WITH_RIDER and rider_id. Mahir 1.4 (5.4): + the waiter; + the order's money. */
 export const ORDER_ROW_FROM = `FROM pos_order o
   JOIN pos_counter c ON c.id = o.pos_counter_id
   LEFT JOIN pos_table tb ON tb.id = o.pos_table_id
   LEFT JOIN pos_waiter w ON w.id = o.waiter_id
   LEFT JOIN pos_rider_handover rh ON rh.order_id = o.id
+  LEFT JOIN pos_order_due od ON od.order_id = o.id AND od.removed_at IS NULL
   CROSS JOIN LATERAL (SELECT count(*) FILTER (WHERE t.status <> 'CANCELLED')::int AS total, count(*) FILTER (WHERE t.status = 'READY')::int AS ready
                       FROM kds_ticket t WHERE t.order_id = o.id) tk${ORDER_MONEY_FROM}`;
 
@@ -75,7 +77,7 @@ export const toOrderRow = (row: OrderRowDb): PosOrderRow => ({
   kitchen_status: row.kitchen_status, tickets_total: row.tickets_total, tickets_ready: row.tickets_ready, items_total: row.items_total, grand_total: row.grand_total,
   created_at: row.created_at, ready_at: row.ready_at, done_at: row.done_at, payment_state: row.payment_state, rider_id: row.rider_id,
   pending_approval: row.pending_approval, order_reference: row.order_reference, customer_id: row.customer_id,
-  waiter_id: row.waiter_id, waiter_name: row.waiter_name, covers: row.covers, planned_rider_id: row.planned_rider_id,
+  waiter_id: row.waiter_id, waiter_name: row.waiter_name, covers: row.covers, planned_rider_id: row.planned_rider_id, in_due_since: row.in_due_since,
   live_version: row.live_version,
 });
 

@@ -47,6 +47,11 @@ export function editable(row: Pick<PosOrderRow, 'payment_state' | 'pending_appro
   return row.payment_state === 'UNPAID' && !row.pending_approval;
 }
 
+/** UI Counter 7 "Due" (lock): `pos.payment.take`, unpaid at the counter or with a rider, no approval waiting; Market Delivery is on its customer's account only. */
+export function dueOffered(row: Pick<PosOrderRow, 'payment_state' | 'pending_approval' | 'order_type' | 'in_due_since'>, canTakePayment: boolean): boolean {
+  return canTakePayment && (row.payment_state === 'UNPAID' || row.payment_state === 'WITH_RIDER') && !row.pending_approval && !row.in_due_since && row.order_type !== 'MARKET_DELIVERY';
+}
+
 /** Mahir 2.4 "Refund": a paid order with no request waiting (the refund dialog's own rules decide the rest). */
 export function refundOffered(row: Pick<PosOrderRow, 'payment_state' | 'pending_approval'>): boolean {
   return row.payment_state === 'PAID' && !row.pending_approval;

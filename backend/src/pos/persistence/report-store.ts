@@ -58,7 +58,7 @@ async function names(client: PoolClient, table: 'app_user' | 'pos_counter' | 'po
 export const salesRow = (r: Row): SalesRow => ({
   orders: n(r.orders), orders_cancelled: n(r.orders_cancelled), orders_open: n(r.orders_open), gross_items: m(r.gross_items), cancelled: m(r.cancelled),
   discounts: m(r.discounts), delivery_charges: m(r.delivery_charges), tax: m(r.tax), sales_total: m(r.sales_total),
-  with_rider_unpaid: m(r.with_rider_unpaid), written_off: m(r.written_off),
+  with_rider_unpaid: m(r.with_rider_unpaid), due_unpaid: m(r.due_unpaid), written_off: m(r.written_off),
 });
 
 /** GET /api/pos/reports/day (9.1). */

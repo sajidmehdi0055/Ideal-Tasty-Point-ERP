@@ -29,14 +29,14 @@ const line = (accountId: string, side: 'debit' | 'credit', amount: string) => ({
 const base = { kind: 'EXPENSE', entry_date: '2027-01-04', narration: 'Bijli ka bill', lines: [line(A1, 'debit', '310000'), line(A2, 'credit', '310000')] };
 
 describe('the chart of the set-up (contract 3.1, design screen 1)', () => {
-  it('38 accounts in six groups with unique codes and names; the 22 system keys once each', () => {
-    expect(CHART_SEED).toHaveLength(38);
-    expect(new Set(CHART_SEED.map(a => a.code)).size).toBe(38);
-    expect(new Set(CHART_SEED.map(a => a.name.toLowerCase())).size).toBe(38);
+  it('39 accounts in six groups with unique codes and names; the 23 system keys once each', () => {
+    expect(CHART_SEED).toHaveLength(39);
+    expect(new Set(CHART_SEED.map(a => a.code)).size).toBe(39);
+    expect(new Set(CHART_SEED.map(a => a.name.toLowerCase())).size).toBe(39);
     expect(CHART_SEED.map(a => a.code)).toEqual([...CHART_SEED.map(a => a.code)].sort());
     expect(new Set(CHART_SEED.map(a => a.group))).toEqual(new Set(ACCOUNT_GROUPS));
     expect(CHART_SEED.map(a => a.system_key).filter(Boolean).sort()).toEqual([...SYSTEM_KEYS].sort());
-    expect(SYSTEM_KEYS).toHaveLength(22);
+    expect(SYSTEM_KEYS).toHaveLength(23);
     for (const account of CHART_SEED) {
       expect(accountInputSchema.safeParse({ code: account.code, name: account.name, account_group: account.group }).success).toBe(true);
       // The first digit of a design code is its group.
@@ -46,12 +46,12 @@ describe('the chart of the set-up (contract 3.1, design screen 1)', () => {
 
   it('system keys have the codes of contract 3.1; only the four name-list accounts ask for a name; they and the other "Khud" accounts take no hand entry', () => {
     const byKey = Object.fromEntries(CHART_SEED.filter(a => a.system_key).map(a => [a.system_key, a.code]));
-    expect(byKey).toEqual({ COUNTER_CASH: '1010', OFFICE_CASH: '1020', CARD_CLEARING: '1130', RIDER_CASH: '1140', CUSTOMERS: '1210', RIDER_DEBT: '1220', STOCK: '1310',
+    expect(byKey).toEqual({ COUNTER_CASH: '1010', OFFICE_CASH: '1020', CARD_CLEARING: '1130', RIDER_CASH: '1140', CUSTOMERS: '1210', RIDER_DEBT: '1220', DUE_ORDERS: '1240', STOCK: '1310',
       CASH_TO_SORT: '1910', BANK_TO_SORT: '1920', SUPPLIERS: '2010', SALES_TAX: '2110', OWNER_CAPITAL: '3010', OWNER_DRAWINGS: '3020', PAST_PROFIT: '3030', SALES: '4010',
       DELIVERY_INCOME: '4020', DISCOUNT: '4030', REFUND: '4040', FOOD_USED: '5010', WASTAGE: '5020', PURCHASE_TAX: '6100', CASH_DIFFERENCE: '6110' });
     expect(Object.fromEntries(CHART_SEED.filter(a => a.party_kind).map(a => [a.system_key, a.party_kind])))
       .toEqual({ RIDER_CASH: 'RIDER', CUSTOMERS: 'CUSTOMER', RIDER_DEBT: 'RIDER', SUPPLIERS: 'SUPPLIER' });
-    expect(CHART_SEED.filter(a => !a.hand_allowed).map(a => a.code)).toEqual(['1010', '1140', '1210', '1220', '1310', '2010', '2110', '3030', '4010', '4020', '4030', '4040',
+    expect(CHART_SEED.filter(a => !a.hand_allowed).map(a => a.code)).toEqual(['1010', '1140', '1210', '1220', '1240', '1310', '2010', '2110', '3030', '4010', '4020', '4030', '4040',
       '5010', '5020', '6100', '6110']);
     expect(CHART_SEED.filter(a => !a.hand_allowed).every(a => a.system_key !== null)).toBe(true);
     // Banks and wallets are ordinary accounts (the brief: one "Bank", one "JazzCash / Easypaisa").
@@ -59,11 +59,11 @@ describe('the chart of the set-up (contract 3.1, design screen 1)', () => {
       { name: 'JazzCash / Easypaisa', system_key: null, hand_allowed: true }]);
   });
 
-  it('the migration knows exactly the same groups and system keys', () => {
+  it('the migrations know exactly the same groups and system keys (DUE_ORDERS: 202612310850)', () => {
     const up = readFileSync(resolve('migrations', '202612310500_accounts_ledger_core.sql'), 'utf8').split('-- Down Migration')[0]!;
     const list = (after: string) => [...up.slice(up.indexOf(after)).split(')')[0]!.matchAll(/'([A-Z_]+)'/g)].map(m => m[1]);
     expect(list('account_group IN (')).toEqual([...ACCOUNT_GROUPS]);
-    expect(list('system_key IN (')).toEqual([...SYSTEM_KEYS]);
+    expect(list('system_key IN (')).toEqual(SYSTEM_KEYS.filter(key => key !== 'DUE_ORDERS'));
   });
 });
 

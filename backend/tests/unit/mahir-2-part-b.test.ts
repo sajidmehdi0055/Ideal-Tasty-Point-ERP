@@ -94,7 +94,7 @@ describe('due sums (pure)', () => {
       [C2, 'Hina', '1000.00', 1, 61, '1000.00'], [C1, 'Faisal', '300.00', 2, 31, '5000.00'], [null, null, '100.00', 1, 0, null]]);
     expect(byCustomer[1]!.aging).toEqual({ '0-7': '0.00', '8-30': '250.50', '31-60': '49.50', '60+': '0.00' });
     expect(byCustomer.map(r => [r.credit_due, r.unpaid_orders])).toEqual([['1000.00', []], ['300.00', []], ['0.00', []]]);
-    const open = { token_no: 5, table_name: null, payment_state: 'UNPAID' as const, pending_approval: null, rider_id: null };
+    const open = { token_no: 5, table_name: null, payment_state: 'UNPAID' as const, pending_approval: null, rider_id: null, business_day_id: ID, in_due_since: null, due_by_name: null };
     const mixed = dueGroups([...items, item({ order_number: 9, customer_id: C1, customer_name: 'Faisal', amount: '1100.00', open })], 'customer', 'T').rows[0]!;
     expect(mixed).toMatchObject({ key: C1, amount_due: '1400.00', credit_due: '300.00',
       unpaid_orders: [{ id: ID, order_number: 9, order_type: 'TAKEAWAY', customer_id: C1, due: '1100.00', ...open }] });

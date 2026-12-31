@@ -114,7 +114,7 @@ export interface ZSales {
   orders: number; items_sent: Money; cancelled: Money; items: Money; discounts: Money; delivery_charges: Money; tax: Money; sale: Money;
   share: string | null; average: Money | null;
 }
-export type PaymentRowKind = 'METHOD' | 'WITH_RIDER' | 'WRITTEN_OFF' | 'CANCELLED_LATER' | 'EARLIER_ORDERS';
+export type PaymentRowKind = 'METHOD' | 'WITH_RIDER' | 'DUE' | 'WRITTEN_OFF' | 'CANCELLED_LATER' | 'EARLIER_ORDERS';
 export interface PaymentRow {
   kind: PaymentRowKind; name: string | null; method_kind: 'CASH' | 'CARD' | 'ONLINE' | 'BANK' | 'CREDIT' | null; count: number; amount: Money;
 }

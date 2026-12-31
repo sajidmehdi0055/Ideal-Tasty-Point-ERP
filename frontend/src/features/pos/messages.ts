@@ -512,7 +512,7 @@ export function describePos4(error: ApiError): string | null {
     case 'ORDER_WITH_RIDER':
       return `This order is out with ${typeof details.rider_name === 'string' ? details.rider_name : 'a rider'}. Receive the money from the rider (Riders → Payment received).`;
     case 'HANDOVER_NOT_OUT':
-      return 'This order was already received from the rider, at this or another POS.';
+      return 'This order was already received from the rider or put in Due orders, at this or another POS.';
     case 'HANDOVER_OTHER_RIDER':
       return 'This order is out with another rider.';
     // Mahir 2.8 (owner answer 4): the Delivered step.
@@ -524,6 +524,15 @@ export function describePos4(error: ApiError): string | null {
       return "What the rider owes changed meanwhile (another POS received some of it). The list is shown again — check it and receive again.";
     case 'DAY_HAS_RIDERS_OUT':
       return 'Riders are still out. A Manager or the Owner can close the day; what they owe carries to the next day.';
+    // UI Counter 7: the "Due" button.
+    case 'ORDER_IS_DUE':
+      return 'This order is in Due orders. Take it out of Due first (Due orders → Due se nikalein).';
+    case 'NOTHING_DUE':
+      return 'Nothing is to be paid for this order, so it cannot be Due. Receive its bill of Rs 0.';
+    case 'MARKET_DELIVERY_NOT_DUE':
+      return "A Market Delivery order goes on its customer's account, not to Due orders.";
+    case 'TAX_LOCKED_DUE_ORDERS':
+      return 'The tax setting cannot change while orders wait in Due orders. Receive or cancel them first.';
     case 'TAX_LOCKED_RIDERS_OUT':
       return 'The tax setting cannot change while unpaid bills are out with riders. Receive the riders\' money first.';
     default:

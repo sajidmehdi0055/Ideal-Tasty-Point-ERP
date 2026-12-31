@@ -22,7 +22,7 @@ import { readCards, readOrder, readOrderRow } from './order-sql.js';
 import { lockOrderTickets, markDoneInTransaction } from './order-write.js';
 import {
   approvalPending, claimActionRetry, creditApprovalPending, insertActionRetry, lockOrder, lockRiderOfOutOrder, mapPos5Race, orderAlreadyPaid,
-  orderCancelled, orderOfBranch, orderWrittenOff, shareOpenDay, shareOpenDayIfAny, type LockedOrder, type RetryKey,
+  orderCancelled, orderIsDue, orderOfBranch, orderWrittenOff, shareOpenDay, shareOpenDayIfAny, type LockedOrder, type RetryKey,
 } from './pos5-common.js';
 import { billTotalOf, cancelLineValue, newestUnpaidPrint, readBillState, readCancellationsById, readDiscounts, readOrderFigures, readSpares, type BillState } from './pos5-sql.js';
 import { readRiderRow } from './rider-sql.js';
@@ -71,6 +71,7 @@ export async function planCancellation(client: PoolClient, auth: AuthContext, or
     });
   }
   if (order.handover?.status === 'WRITTEN_OFF') throw orderWrittenOff();
+  if (order.is_due && spec.scope === 'LINES') throw orderIsDue();
   const state = await readBillState(client, order.id);
   const byId = new Map(state.lines.map(line => [line.id, line]));
   const left = (line: Line) => line.quantity - line.cancelled;
@@ -265,13 +266,7 @@ export async function applyCancellation(client: PoolClient, auth: AuthContext, i
       text: `UPDATE pos_rider_handover SET status = 'CANCELLED', cancellation_id = $2 WHERE id = $1 RETURNING ${ts('closed_at')} AS closed_at`,
       values: [order.handover.id, id],
     })).rows[0]!.closed_at;
-    await appendOutboxEvent(client, {
-      eventType: RIDER_OVERDUE_RESOLVED, branchId: auth.branchId, entityType: 'POS_RIDER_HANDOVER', entityId: order.handover.id, locationId: null,
-      facts: riderOverdueResolvedFacts.parse({
-        handover_id: order.handover.id, outcome: 'CANCELLED', by_name: (await userName(client, auth.userId)) || null, at: closedAt, counter_name: null,
-      }),
-      dedupeKey: `${RIDER_OVERDUE_RESOLVED}:${order.handover.id}`, actorId: auth.userId,
-    });
+    await resolveRiderLate(client, auth, order.handover.id, 'CANCELLED', closedAt);
   }
   await appendMoneyAudit(client, auth, {
     entityType: 'CANCELLATION', entityId: id, action: 'CANCEL', before: null,
@@ -287,8 +282,20 @@ export async function applyCancellation(client: PoolClient, auth: AuthContext, i
   return { id, ticketIds: done ? [] : ticketIds, spareIds, riderId, orderClosed };
 }
 
+/** The "rider late" alert of a hand-over that ended without a rider receipt: its order cancelled, or put in Due orders. */
+export async function resolveRiderLate(client: PoolClient, auth: AuthContext, handoverId: string, outcome: 'CANCELLED' | 'DUE', at: string): Promise<void> {
+  await appendOutboxEvent(client, {
+    eventType: RIDER_OVERDUE_RESOLVED, branchId: auth.branchId, entityType: 'POS_RIDER_HANDOVER', entityId: handoverId, locationId: null,
+    facts: riderOverdueResolvedFacts.parse({
+      handover_id: handoverId, outcome, by_name: (await userName(client, auth.userId)) || null, at, counter_name: null,
+    }),
+    dedupeKey: `${RIDER_OVERDUE_RESOLVED}:${handoverId}`, actorId: auth.userId,
+  });
+}
+
 /** LAST: the POS_ORDER row, the KDS_TICKET cards touched, the KDS_SPARE rows, the rider's POS_RIDER row. */
-export async function publishCancellation(client: PoolClient, auth: AuthContext, orderId: string, applied: AppliedCancellation | null): Promise<void> {
+export async function publishCancellation(client: PoolClient, auth: AuthContext, orderId: string,
+  applied: Pick<AppliedCancellation, 'ticketIds' | 'spareIds' | 'riderId'> | null): Promise<void> {
   const row = await readOrderRow(client, orderId);
   const cards = applied ? await readCards(client, applied.ticketIds) : [];
   const spares = applied ? await readSpares(client, applied.spareIds) : [];

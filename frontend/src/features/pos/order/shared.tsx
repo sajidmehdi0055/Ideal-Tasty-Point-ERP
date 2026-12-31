@@ -213,7 +213,7 @@ export function Stepper({
 }
 
 /** POS-3 13.5: "Unpaid" (grey), "Waiting for approval" (amber, pulsing), "Paid" (green); POS-4 11.1: "With Imran" (blue). */
-export function PaymentBadge({ state, riderName }: { state: PaymentState | undefined; riderName?: string | undefined }) {
+export function PaymentBadge({ state, riderName, due = false }: { state: PaymentState | undefined; riderName?: string | undefined; /** In Due orders (UI Counter 7). */ due?: boolean }) {
   if (!state) return null;
   if (state === 'WITH_RIDER') {
     return (
@@ -239,7 +239,7 @@ export function PaymentBadge({ state, riderName }: { state: PaymentState | undef
       </Badge>
     );
   }
-  return <Badge tone="neutral">Unpaid</Badge>;
+  return due ? <Badge tone="warning">Due</Badge> : <Badge tone="neutral">Unpaid</Badge>;
 }
 
 /** POS-5 (14.8): "Discount waiting", "Cancel waiting", "Refund waiting" (the board row's `pending_approval`). */

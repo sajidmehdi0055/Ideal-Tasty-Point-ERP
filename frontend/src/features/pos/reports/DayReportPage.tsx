@@ -346,6 +346,7 @@ function ReportBody({ report, seesCustomers }: { report: DayReport; seesCustomer
           <Tile label="Sales" value={money(sales.total.sales_total)} strong />
           <Tile label="Orders" value={String(sales.total.orders)} />
           <Tile label="With rider, unpaid" value={money(sales.total.with_rider_unpaid)} />
+          <Tile label="In Due orders, unpaid" value={money(sales.total.due_unpaid ?? '0.00')} />
           <Tile label="Written off (in sales)" value={money(sales.total.written_off)} />
           {open ? <Tile label="Orders not yet paid" value={String(sales.total.orders_open)} /> : null}
         </dl>

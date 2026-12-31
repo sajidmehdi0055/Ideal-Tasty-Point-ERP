@@ -49,6 +49,11 @@ export function registerPosPaymentRoutes(
       : reply.send({ credit_request: answer.credit_request, order: answer.order });
   });
 
+  /* UI Counter 7: into Due orders and out of it. */
+  app.post<IdParams>('/api/pos/orders/:id/due', async request => ({ order: await payments.putInDue(await auth(request), request.params.id, request.body) }));
+  app.post<IdParams>('/api/pos/orders/:id/due/remove', async request =>
+    ({ order: await payments.takeOutOfDue(await auth(request), request.params.id, request.body) }));
+
   /* Bills (6.6). The static /unpaid route wins over /:id. */
   app.get('/api/pos/orders/unpaid', async (request, reply) => sendPage(reply, await payments.unpaid(await auth(request), request.query)));
   app.get<IdParams>('/api/pos/orders/:id/bill', async request => payments.orderBill(await auth(request), request.params.id));

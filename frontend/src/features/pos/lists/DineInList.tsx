@@ -107,7 +107,7 @@ export function DineInList({
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2">
                 <span className="text-[15px] font-extrabold tabular-nums text-ink">{formatRs(order?.figures.bill_total ?? row.items_total)}</span>
                 <span className="flex flex-wrap items-center gap-1">
-                  <PaymentBadge state={row.payment_state} />
+                  <PaymentBadge state={row.payment_state} due={Boolean(row.in_due_since)} />
                   <PendingApprovalBadge kind={row.pending_approval} />
                   {row.payment_state === 'UNPAID' && order?.unpaid_bill_printed ? <Badge tone="info">Bill printed</Badge> : null}
                 </span>

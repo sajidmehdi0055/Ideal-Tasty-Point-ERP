@@ -62,7 +62,7 @@ export function handoverCandidates(rows: readonly PosOrderRow[], exclude: Readon
     if (seen.has(row.id)) continue;
     seen.add(row.id);
     // Mahir 1.3 (F-10, D-6): delivery-like; a Market Delivery order only once its bill is on credit.
-    if (riderCanTake(row.order_type, row.payment_state) && !row.rider_id) offered.push(row);
+    if (riderCanTake(row.order_type, row.payment_state, row.in_due_since) && !row.rider_id) offered.push(row);
   }
   return offered;
 }
