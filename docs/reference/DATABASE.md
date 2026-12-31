@@ -6127,6 +6127,10 @@ Expense heads of a branch (slice 1.10, PKQ-126): kept by pos.bill.setup; never d
 - `pos_payment_reference_check`: `CHECK (reference IS NULL OR char_length(reference) >= 1 AND char_length(reference) <= 40 AND reference = btrim(reference))`
 - `pos_payment_tax_group_check`: `CHECK (tax_group = ANY (ARRAY['CASH'::text, 'DIGITAL'::text]))`
 
+**Constraint triggers**
+
+- `pos_payment_tax_group_state`: `TRIGGER DEFERRABLE INITIALLY DEFERRED`
+
 **Indexes**
 
 | Name | Kind | Definition |
@@ -6150,6 +6154,7 @@ Expense heads of a branch (slice 1.10, PKQ-126): kept by pos.bill.setup; never d
 | `pos_payment_market_delivery_guard` | `BEFORE INSERT FOR EACH ROW EXECUTE FUNCTION pos_guard_market_delivery_credit()` |
 | `pos_payment_no_truncate` | `BEFORE TRUNCATE FOR EACH STATEMENT EXECUTE FUNCTION pos_reject_mutation()` |
 | `pos_payment_tax_group_guard` | `BEFORE INSERT FOR EACH ROW EXECUTE FUNCTION pos_guard_payment_tax_group()` |
+| `pos_payment_tax_group_state` | `AFTER INSERT DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (new.tax_group IS NOT NULL) EXECUTE FUNCTION pos_check_bill_tax_group()` |
 
 ### pos_payment_method
 
@@ -6427,6 +6432,10 @@ Expense heads of a branch (slice 1.10, PKQ-126): kept by pos.bill.setup; never d
 - `pos_refund_part_payout_kind_check`: `CHECK (payout_kind = ANY (ARRAY['CASH'::text, 'CARD'::text, 'ONLINE'::text, 'CREDIT'::text, 'BANK'::text]))`
 - `pos_refund_part_reference_check`: `CHECK (reference IS NULL OR char_length(reference) >= 1 AND char_length(reference) <= 40 AND reference = btrim(reference))`
 
+**Constraint triggers**
+
+- `pos_refund_part_tax_group_state`: `TRIGGER DEFERRABLE INITIALLY DEFERRED`
+
 **Indexes**
 
 | Name | Kind | Definition |
@@ -6444,6 +6453,7 @@ Expense heads of a branch (slice 1.10, PKQ-126): kept by pos.bill.setup; never d
 | `pos_refund_part_guard` | `BEFORE INSERT FOR EACH ROW EXECUTE FUNCTION pos_guard_refund_part()` |
 | `pos_refund_part_immutable` | `BEFORE DELETE OR UPDATE FOR EACH ROW EXECUTE FUNCTION pos_reject_mutation()` |
 | `pos_refund_part_no_truncate` | `BEFORE TRUNCATE FOR EACH STATEMENT EXECUTE FUNCTION pos_reject_mutation()` |
+| `pos_refund_part_tax_group_state` | `AFTER INSERT DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION pos_check_refund_tax_group()` |
 
 ### pos_review
 
