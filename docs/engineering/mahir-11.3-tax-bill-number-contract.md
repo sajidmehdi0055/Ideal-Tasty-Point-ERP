@@ -1,6 +1,6 @@
 # Mahir 11.3: Tax by payment method, bill number mark, tax invoice switch, build contract
 
-Module POS (owner of every table here); Accounts and Inventory read through POS functions. **Money slice: two separate reviewers.** Branch `feat/mahir-11.3-tax-bill-number`, stacked on 11.1. Owner: PKQ-275 to 279, 213, 07, 37, 96, 192, 256. Design (approved): `docs/design/mahir-11.3/`; its rates and names are samples. Written and proved by the Architect: migration `202612310820_pos_tax_by_payment_method.sql`, its grants, `backend/src/pos/domain/tax-split.ts` (pure arithmetic), `tests/integration/mahir-11.3-db-postgres.test.ts`. Pass A (routes, services, their tests) is built, see section 13; no screen uses it yet. Not on main in the trial week without the owner's separate yes (PKQ-279).
+Module POS (owner of every table here); Accounts and Inventory read through POS functions. **Money slice: two separate reviewers.** Branch `feat/mahir-11.3-tax-bill-number`, stacked on 11.1. Owner: PKQ-275 to 279, 213, 07, 37, 96, 192, 256. Design (approved): `docs/design/mahir-11.3/`; its rates and names are samples. Written and proved by the Architect: migration `202612310820_pos_tax_by_payment_method.sql`, its grants, `backend/src/pos/domain/tax-split.ts` (pure arithmetic), `tests/integration/mahir-11.3-db-postgres.test.ts`. Pass A (routes, services, their tests) is built, see section 13; pass B (the screens) see section 14. Not on main in the trial week without the owner's separate yes (PKQ-279).
 
 ## 1. Facts found
 
@@ -134,6 +134,11 @@ Too big for one pass. **A. Backend** (sections 5, 6, tests below through the API
 ## 10. Clashes, out of scope
 
 - **UI Counter 5** (`ReceiveDialog`, `DeliveryList`, `DoneOrders`, `order-list-sql.ts`, `types.ts`) and **UI Counter 6** (`bulk-payment.ts` sends `row.due` whatever the method): merge them first; bulk payment then takes `digital_total` for a digital method. Without that the server refuses it safely (409).
+- **When UI Counter 5 / 6 meet this branch (pass B, to do in that merge):**
+  1. `ReceiveDialog.tsx`: both sides change it in other lines. Keep 5's `onlyOrderId` / `accept` and 11.3's `groupOf`, `receivedFor` and `methodsNow`. In `RIDER_TOTAL_CHANGED` call `accept(fresh)` (5) and after it `listPaymentMethods(...)` (11.3).
+  2. `types.ts`: `PosOrderListRow` has `bill_label`, `digital_total`; `DeliveryListRow` inherits them. The server must send them for `view=delivery` too: check the select of `order-list-sql.ts` after its merge.
+  3. `DeliveryList.tsx` is deleted by 5: drop 11.3's one line there; `DeliveryOrders.tsx` writes its bill number with `billNumberText(row, 'B-')`. `DoneOrders.tsx`: keep `isBillNumber` in `draftErrors`, `billNumberText` in `printText` and no `inputMode="numeric"` on "Bill no.".
+  4. `bulk-payment.ts` (6): the amount of a bill or hand-over is `row.digital_total ?? row.due` when `method.tax_group === 'DIGITAL'`, else `row.due`; in `expected_bill_total`, the part, `expected_total` and the total on the dialog. Test with 15 / 8. Until then a digital bulk payment is refused by the server (409), nothing wrong is written.
 - **10.4:** if it re-creates `pos_accounts_day_read` or `acc_counter_day_lines`, the later one must carry both changes. **8.7:** its menu cost must use `pos_price_before_tax`. **CRM-3** (0760): `runtime-grants.sql`, `customer-page-store.ts`, text only.
 - **Order of migrations:** 0760 and 0770 must be in before 0820 runs on a database that stays; node-pg-migrate refuses an older number afterwards.
 - Out: live link to an authority, its number and QR; rate 0% for one group; more than two rates; tax per item; two methods for one order in a rider receipt; collections of credit (no tax); an entry for tax paid to the authority.
@@ -157,3 +162,15 @@ Pass A must keep green without a changed amount: `pos-payments*`, `pos-riders*`,
 ## 13. Pass A: tests seen
 
 PostgreSQL 16, Node 24. New: `mahir-11.3-tax-api-postgres` (27), `mahir-11.3-tax-riders-postgres` (7), `tests/unit/mahir-11.3-tax` (7), one case each in `mahir-6.5-food-cost` and `sync-3-live-copy` (its comparison of all lists and reports then runs over two-rate records). Unit 1,883 passed. Every integration file was run, in three parts and before the last changes to test files; the six cases that failed did so only on an added key or column, and passed after the test knew it. **No expected amount of an older test changed.** The full run on one commit is the reviewer's.
+
+## 14. Pass B: as built
+
+- `money.ts` holds the one copy of `tax-split.ts` (`taxInside`, `onTop`, `restOfBill`); `splitTax` is not copied, because the window only makes splits that are right by construction. `tax-split.test.ts` imports the server's module: the same figures for 20,000 random bills in both directions, and every plan the window can send out of 15,000 passes the server's `splitTax` with the total and the tax shown.
+- `pay/two-rates.ts`: the plan while two rates are in force. One part takes the rest: the cash part, else the last one. Tax off or one rate: it is not used.
+- After a 409 the window works with the `bill_settings` of the answer and reads the start data again (a method's group comes from there).
+- Refund of a two-rate bill: the proposal is spread over the parts in proportion to what is left of each, so both taxes go back as taken. If a group is emptied after refunds that took from both groups, the screen does not say how much tax is inside (it cannot know it to the paisa); the slip does.
+- Food cost, day report, Z-report, sale report, dashboard: section 7.5 and 6. The Z-report does not count `TAX_DIFFERENCE` as a second payment of a bill.
+
+**Differences from the design.** The unpaid bill prints the tax in rupees of both totals ("GST shamil: 150 cash, 80 card / online") instead of the two rates: the receipt does not carry the digital rate. With the tax inside the prices both totals are the same, so it prints one TOTAL. "UNPAID BILL" stays at the top as today, not "ABHI PAID NAHI" at the bottom. The tax invoice names the authority beside the number and prints the registered name. The payment window keeps its parts ("Cash (takes the rest)") in place of the lines "Card par diye / Baqi cash".
+
+**No `bill_label` from the server, so the plain number stays:** rider receipt lines, cash entries of a shift, customer ledger, approval requests. The search of Bill wise takes digits only.
