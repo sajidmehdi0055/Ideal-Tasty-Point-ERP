@@ -30,7 +30,7 @@ const babar = person('s-babar', 'Babar Hussain', {
 const rashid = person('s-rashid', 'Rashid Ali', { position: { id: 'p4', name: 'Safai' }, phone: null, joined_on: null, department: null });
 const entry = (kind: FreeEntry['kind'], id: string, name: string, change: Partial<FreeEntry> = {}): FreeEntry => ({ kind, id, name, phone: null, role_label: null, ...change });
 const ENTRIES = [entry('LOGIN', 'u-sana', 'Sana', { role_label: 'Cashier' }), entry('LOGIN', 'u-omar', 'Omar', { role_label: 'Cashier' }), entry('RIDER', 'r-bilal', 'Bilal', { phone: '0300-0000222' }), entry('WAITER', 'w-kashif', 'Kashif')];
-const CHOICES: StaffChoices = { positions: POSITIONS, departments: ['Pizza kitchen', 'Counter', 'Delivery'], entries: ENTRIES, other_logins: [entry('LOGIN', 'u-kitchen', 'Upper Kitchen', { role_label: 'Kitchen' })] };
+const CHOICES: StaffChoices = { positions: POSITIONS, closed_positions: [{ id: 'p9', name: 'Driver', active: false, staff_count: 1 }], departments: ['Pizza kitchen', 'Counter', 'Delivery'], entries: ENTRIES, other_logins: [entry('LOGIN', 'u-kitchen', 'Upper Kitchen', { role_label: 'Kitchen' })] };
 
 const LIST = 'GET /api/staff?state=working';
 const GET = (id: string) => `GET /api/staff/${id}`;
@@ -106,6 +106,17 @@ describe('Staff list', () => {
     expect(screen.queryByText('Login khula hai')).not.toBeInTheDocument();
   });
 
+  it('the first view shows on top, in red, who left with the login open; a closed position somebody has stays in the filter', async () => {
+    const gone = person('s-gone', 'Zahid', { left_on: '2026-12-31', login: LOGIN, still_open: ['LOGIN'] });
+    on({ [LIST]: () => jsonResponse([gone, ali]), 'GET /api/staff?state=working&position_id=p9': () => jsonResponse([]) });
+    open('/admin/staff', 'MANAGER');
+    const first = within((await table()).getAllByRole('row')[1]!);
+    expect(first.getByText('Login khula hai')).toBeInTheDocument();
+    expect(first.getByText('31 Dec 2026')).toBeInTheDocument();
+    await userEvent.selectOptions(await screen.findByLabelText('Kaam'), await screen.findByRole('option', { name: 'Driver (band)' }));
+    expect(await screen.findByText('Is talash mein koi nahi mila')).toBeInTheDocument();
+  });
+
   it('a phone shows cards in place of the table', async () => {
     stubMatchMedia({ wide: false });
     open('/admin/staff');
@@ -153,6 +164,15 @@ describe('"Staff mein nahi" (the banner)', () => {
     await dialog('Staff mein nahi');
     expect(router.state.location.search).toBe('?entries=1');
     expect(server.bodyOf('POST', '/api/staff')).toEqual({ name: 'Bilal', phone: '0300-0000222', position_id: 'p2', department: null, joined_on: null, note: null, login_id: null, rider: 'r-bilal', waiter: null });
+  });
+
+  it('"Mojood bande se jorein" does not offer someone who left', async () => {
+    on({ [LIST]: () => jsonResponse([person('s-gone', 'Zahid', { left_on: '2026-12-31', still_open: ['LOGIN'] }), ali]) });
+    open('/admin/staff?entries=1');
+    const box = await dialog('Staff mein nahi');
+    await click('Kashif: mojood bande se jorein', box);
+    await box.findByRole('option', { name: /Ali Raza/ });
+    expect(box.queryByRole('option', { name: /Zahid/ })).not.toBeInTheDocument();
   });
 
   it('"Mojood bande se jorein" gives the waiter to someone who has none', async () => {
@@ -222,6 +242,41 @@ describe('the form', () => {
       'Upper Kitchen, Kitchen (logins ki list se)']);
   });
 
+  it('a rider who has not settled stays on the record: what he has out is shown as when leaving', async () => {
+    on({ 'PATCH /api/staff/s-babar': () => errorResponse(409, 'RIDER_NOT_SETTLED', { rider: { id: 'r-babar', name: 'Babar' }, out_orders: 2, outstanding: '2645.00', debt: '0.00' }) });
+    open('/admin/staff/s-babar');
+    await userEvent.selectOptions(await screen.findByLabelText('Rider'), '');
+    await click('Save');
+    const box = await dialog('Babar abhi hata nahi sakte');
+    expect(box.getByText('Rs 2,645')).toBeInTheDocument();
+    expect(box.getByRole('link', { name: 'Riders kholo' })).toHaveAttribute('href', '/pos/riders');
+    await click('Cancel', box);
+    expect(screen.getByLabelText('Rider')).toHaveValue('');
+  });
+
+  it('a name too long for a new rider or waiter is said on the field, before anything is sent', async () => {
+    open('/admin/staff/new');
+    await userEvent.type(await screen.findByLabelText('Naam'), 'a'.repeat(41));
+    await userEvent.selectOptions(screen.getByLabelText('Kaam'), 'p3');
+    await userEvent.selectOptions(screen.getByLabelText('Waiter'), 'NEW');
+    await click('Save');
+    expect(screen.getByRole('alert')).toHaveTextContent('Naye rider ya waiter ka naam 40 huroof tak ho sakta hai.');
+    expect(server.calls('POST', '/api/staff')).toHaveLength(0);
+  });
+
+  it('leaving with something unsaved asks first', async () => {
+    const { router } = open('/admin/staff/s-ali');
+    await userEvent.type(await screen.findByLabelText('Note (marzi ho to)'), 'Shaam');
+    await userEvent.click(screen.getByRole('link', { name: 'Cancel' }));
+    const box = await dialog('Leave without saving?');
+    expect(router.state.location.pathname).toBe('/admin/staff/s-ali');
+    await click('Keep editing', box);
+    expect(screen.getByLabelText('Note (marzi ho to)')).toHaveValue('Shaam');
+    await userEvent.click(screen.getByRole('link', { name: 'Cancel' }));
+    await click('Discard changes', await dialog('Leave without saving?'));
+    await table();
+  });
+
   it('without the rider and waiter rights the choices are not offered', async () => {
     renderWithAuth(screens, { route: '/admin/staff/s-babar', user: fakeUser('MANAGER', { permissions: ['staff.view', 'staff.manage'] }) });
     await screen.findByLabelText('Naam');
@@ -277,6 +332,30 @@ describe('"Kaam chhor diya" and "Wapas kaam par"', () => {
     expect(server.bodyOf('POST', '/api/staff/s-ali/leave')).toEqual({ version: 3, left_on: TODAY });
     expect(await screen.findByRole('button', { name: 'Wapas kaam par' })).toBeInTheDocument();
     expect(screen.getByLabelText('Kaam kab chhora')).toHaveValue(TODAY);
+  });
+
+  it('an open shift is said, and stops nothing', async () => {
+    on({ [GET('s-ali')]: () => jsonResponse({ ...ali, open_shift: true }) });
+    open('/admin/staff/s-ali');
+    await userEvent.click(await screen.findByRole('button', { name: 'Kaam chhor diya' }));
+    const box = await dialog('Ali Raza ne kaam chhor diya?');
+    expect(await box.findByText('Is ki shift khuli hai, pehle band karwayein.')).toBeInTheDocument();
+    expect(box.getByRole('button', { name: 'Haan, chhor diya' })).toBeEnabled();
+  });
+
+  it('back: a record changed meanwhile is shown again before it is taken back', async () => {
+    let gone: StaffDetail = { ...ali, left_on: '2026-12-01', version: 5 };
+    on({ [GET('s-ali')]: () => jsonResponse(gone), 'POST /api/staff/s-ali/back': init => (JSON.parse(String(init!.body)).version === 6 ? jsonResponse({ staff: ali, done: { login: null, rider: null, waiter: null } }) : errorResponse(409, 'STAFF_CHANGED', { staff: gone })) });
+    open('/admin/staff/s-ali');
+    await userEvent.click(await screen.findByRole('button', { name: 'Wapas kaam par' }));
+    const box = await dialog('Ali Raza wapas kaam par?');
+    await userEvent.click(await box.findByRole('button', { name: 'Haan, wapas kaam par' }));
+    await box.findByText(/abhi kisi aur ne badla hai/);
+    expect(box.queryByRole('button', { name: 'Haan, wapas kaam par' })).not.toBeInTheDocument();
+    gone = { ...gone, version: 6 };
+    await click('Naya record dikhayein', box);
+    await userEvent.click(await box.findByRole('button', { name: 'Haan, wapas kaam par' }));
+    await waitFor(() => expect(server.bodyOf('POST', '/api/staff/s-ali/back', 1)).toEqual({ version: 6 }));
   });
 
   it('a Manager: the Owner closes the login and is told', async () => {

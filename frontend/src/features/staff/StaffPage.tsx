@@ -73,7 +73,7 @@ function StaffContent({ canManage, canClose }: { canManage: boolean; canClose: b
           message={filtered ? 'Doosra naam, kaam ya haal chunein.' : 'Jo yahan kaam karte hain unhein ek ek kar ke likhein.'} action={filtered ? undefined : add} />
       </div>
     );
-  } else if (wide) body = <StaffTable rows={load.data} showLeft={state !== 'working'} canManage={canManage && !readOnly} canClose={canClose} readOnly={readOnly} onChanged={reload} />;
+  } else if (wide) body = <StaffTable rows={load.data} showLeft={state !== 'working' || load.data.some(row => row.left_on !== null)} canManage={canManage && !readOnly} canClose={canClose} readOnly={readOnly} onChanged={reload} />;
   else {
     body = (
       <ul aria-label="Staff" className="flex flex-col gap-2.5">
@@ -105,7 +105,8 @@ function StaffContent({ canManage, canClose }: { canManage: boolean; canClose: b
         </div>
         <div className="md:flex-[1_1_140px]">
           <Select label="Kaam" value={position} onChange={event => setPosition(event.target.value)}
-            options={[{ value: '', label: 'Sab' }, ...(words?.positions ?? []).map(entry => ({ value: entry.id, label: entry.name }))]} />
+            options={[{ value: '', label: 'Sab' }, ...(words?.positions ?? []).map(entry => ({ value: entry.id, label: entry.name })),
+              ...(words?.closed_positions ?? []).map(entry => ({ value: entry.id, label: `${entry.name} (band)` }))]} />
         </div>
         <div className="md:flex-[1_1_140px]">
           <Select label="Department" value={department} onChange={event => setDepartment(event.target.value)}

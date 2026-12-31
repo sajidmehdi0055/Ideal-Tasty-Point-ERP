@@ -28,8 +28,10 @@ export interface StaffRow {
   /** Left, but these are still on (read from the entries themselves). */
   still_open: LinkKind[];
 }
-/** GET /api/staff/:id: the rider's own phone and what he has out, only with `pos.rider.view`. */
+/** GET /api/staff/:id: the rider's own phone and what he has out, only with `pos.rider.view`; his open shift with `pos.shift.manage`. */
 export interface StaffDetail extends StaffRow {
+  /** Told before he is marked as left; it stops nothing. Absent without a login or without the right to see shifts. */
+  open_shift?: boolean;
   rider: (Linked & { phone?: string; out_orders?: number; outstanding?: string; debt?: string }) | null;
 }
 export interface StaffPosition { id: string; name: string; active: boolean; staff_count: number }
@@ -96,8 +98,11 @@ export function phoneKey(value: string): string {
 export const samePerson = (a: { name: string; phone: string | null }, b: { name: string; phone: string | null }) =>
   key(a.name) === key(b.name) || (a.phone !== null && b.phone !== null && phoneKey(a.phone) === phoneKey(b.phone));
 
+/** "Working" also shows who left while his login is still open: that is still to be done, and must not wait behind a filter. */
+export const loginLeftOpen = (row: StaffRow) => row.still_open.includes('LOGIN');
 export function matches(row: StaffRow, query: StaffQuery): boolean {
-  if (query.state !== 'all' && (row.left_on === null) !== (query.state === 'working')) return false;
+  if (query.state === 'left' && row.left_on === null) return false;
+  if (query.state === 'working' && row.left_on !== null && !loginLeftOpen(row)) return false;
   if (query.position_id !== undefined && row.position.id !== query.position_id) return false;
   if (query.department !== undefined && (row.department === null || key(row.department) !== key(query.department))) return false;
   if (query.search === undefined || key(row.name).includes(key(query.search))) return true;

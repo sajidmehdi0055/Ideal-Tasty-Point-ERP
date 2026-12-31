@@ -23,6 +23,8 @@ describe('staff rules', () => {
   it('filters: state, name, phone in any spelling, department without case', () => {
     expect(matches(row(), query())).toBe(true);
     expect(matches(row({ left_on: '2026-01-01' }), query())).toBe(false);
+    expect(matches(row({ left_on: '2026-01-01', still_open: ['LOGIN'] }), query())).toBe(true);
+    expect(matches(row({ left_on: '2026-01-01', still_open: ['RIDER'] }), query())).toBe(false);
     expect(matches(row({ left_on: '2026-01-01' }), query({ state: 'left' }))).toBe(true);
     expect(matches(row({ left_on: '2026-01-01' }), query({ state: 'all' }))).toBe(true);
     expect(matches(row(), query({ search: 'raz' }))).toBe(true);

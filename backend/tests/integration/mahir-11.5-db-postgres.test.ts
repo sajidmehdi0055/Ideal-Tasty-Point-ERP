@@ -105,6 +105,22 @@ describe('what the runtime role cannot write', () => {
     await refused(run('UPDATE staff_position SET name = $2, updated_by = $3 WHERE id = $1', [guard, 'rider', id('Manager')]), /staff_position_name_unique/);
   });
 
+  it('a position without a creator comes from the seeding function only; a change that does not name who made it is refused, not put on the one before; no control character in a note', async () => {
+    await refused(run('INSERT INTO staff_position (id, branch_id, name) VALUES ($1, $2, $3)', [randomUUID(), 'branch-main', 'Nobody']), /STAFF_ACTOR/);
+    const staff = await addStaff('Owner', { name: 'Unnamed change' });
+    const audits = () => h.count('SELECT count(*) AS n FROM staff_audit');
+    const before = await audits();
+    await refused(run(`UPDATE staff_member SET note = 'x' WHERE id = $1`, [staff]), /STAFF_ACTOR/);
+    await run(`UPDATE staff_position SET name = 'Rider', updated_by = $2 WHERE id = $1`, [position, id('Owner')]);
+    await refused(run(`UPDATE staff_position SET name = 'Raider' WHERE id = $1`, [position]), /STAFF_ACTOR/);
+    expect(await audits()).toBe(before);
+    // The same person again is named, so it is a change of his.
+    await change(staff, 'Owner', `note = 'ok'`);
+    await refused(run('UPDATE staff_member SET note = $2, updated_by = $3 WHERE id = $1', [staff, 'a\nb', id('Owner')]), /staff_member_note_check/);
+    await run(`SELECT staff_seed_positions('branch-new')`);
+    expect(await h.count(`SELECT count(*) AS n FROM staff_position WHERE branch_id = 'branch-new'`)).toBe(11);
+  });
+
   it('phone and joining date may be unknown; leaving works without a joining date', async () => {
     const staff = await addStaff('Manager', { name: 'Safai Wala', phone: null, joined_on: null });
     await refused(change(staff, 'Manager', `left_on = '1949-12-31'`), /staff_member_left_on_check/);
@@ -152,6 +168,11 @@ describe('leaving and coming back (PKQ-387)', () => {
     await refused(change(own, 'Manager', `left_on = ${DAY}`), /STAFF_SELF/);
     await refused(change(owner, 'Owner', `left_on = ${DAY}`), /STAFF_SELF/);
     await refused(change(owner, 'Manager', `left_on = ${DAY}`), /STAFF_OWNER_RECORD/);
+    // The date of an Owner who left is the same rule.
+    const gone = await addStaff('Owner', { name: 'Owner Two Person', user_id: id('Owner2') });
+    await change(gone, 'Owner', `left_on = ${DAY}`);
+    await refused(change(gone, 'Manager', `left_on = ${DAY} - 1`), /STAFF_OWNER_RECORD/);
+    await change(gone, 'Manager', `note = 'Chabi wapas ki'`);
   });
 
   it('"left" without switching off his rider or waiter is refused at COMMIT', async () => {

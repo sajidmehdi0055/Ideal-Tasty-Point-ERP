@@ -70,7 +70,7 @@ CREATE TABLE staff_member (
   department text CHECK (char_length(department) BETWEEN 1 AND 40 AND department = btrim(department) AND department !~ '[[:cntrl:]]'),
   joined_on date CHECK (joined_on >= DATE '1950-01-01'),
   left_on date CHECK (left_on >= DATE '1950-01-01'),
-  note text CHECK (char_length(note) BETWEEN 1 AND 300 AND note = btrim(note)),
+  note text CHECK (char_length(note) BETWEEN 1 AND 300 AND note = btrim(note) AND note !~ '[[:cntrl:]]'),
   user_id uuid REFERENCES app_user (id) ON DELETE RESTRICT,
   rider_id uuid,
   waiter_id uuid,
@@ -126,10 +126,21 @@ BEGIN
   RETURN v_role;
 END $$;
 
+-- Runs before the guards, and only when the statement names updated_by: it stamps updated_at, which the runtime role cannot
+-- write. A guard that finds no stamp refuses, so no change is ever put on whoever made the one before.
+CREATE FUNCTION staff_name_actor() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  NEW.updated_at := greatest(clock_timestamp(), OLD.updated_at + interval '1 microsecond');
+  RETURN NEW;
+END $$;
+
 CREATE FUNCTION staff_guard_position() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   IF TG_OP = 'INSERT' THEN
-    IF NEW.created_by IS NOT NULL THEN PERFORM staff_actor_role(NEW.created_by, NEW.branch_id); END IF;
+    -- A starting name has no creator: only staff_seed_positions() writes one, which runs as the owner of the table.
+    IF NEW.created_by IS NOT NULL OR current_user <> (SELECT pg_get_userbyid(c.relowner) FROM pg_class c WHERE c.oid = TG_RELID) THEN
+      PERFORM staff_actor_role(NEW.created_by, NEW.branch_id);
+    END IF;
     NEW.updated_by := NEW.created_by;
     NEW.created_at := clock_timestamp();
     NEW.updated_at := NEW.created_at;
@@ -138,8 +149,8 @@ BEGIN
   IF (NEW.id, NEW.branch_id, NEW.created_by, NEW.created_at) IS DISTINCT FROM (OLD.id, OLD.branch_id, OLD.created_by, OLD.created_at) THEN
     RAISE EXCEPTION 'A position keeps its id, branch and creation';
   END IF;
+  IF NEW.updated_at = OLD.updated_at THEN RAISE EXCEPTION 'STAFF_ACTOR: a change names who made it'; END IF;
   PERFORM staff_actor_role(NEW.updated_by, NEW.branch_id);
-  NEW.updated_at := clock_timestamp();
   RETURN NEW;
 END $$;
 
@@ -163,7 +174,7 @@ BEGIN
        IS DISTINCT FROM (OLD.id, OLD.branch_id, OLD.request_key, OLD.request_hash, OLD.created_by, OLD.created_at) THEN
       RAISE EXCEPTION 'A staff record keeps its id, branch and creation';
     END IF;
-    NEW.updated_at := clock_timestamp();
+    IF NEW.updated_at = OLD.updated_at THEN RAISE EXCEPTION 'STAFF_ACTOR: a change names who made it'; END IF;
     NEW.version := OLD.version + 1;
   END IF;
   v_role := staff_actor_role(NEW.updated_by, NEW.branch_id);
@@ -196,7 +207,7 @@ BEGIN
     END IF;
   END IF;
 
-  IF TG_OP = 'UPDATE' AND (NEW.left_on IS NULL) <> (OLD.left_on IS NULL) AND NEW.user_id IS NOT NULL THEN
+  IF TG_OP = 'UPDATE' AND NEW.left_on IS DISTINCT FROM OLD.left_on AND NEW.user_id IS NOT NULL THEN
     IF NEW.user_id = NEW.updated_by THEN
       RAISE EXCEPTION 'STAFF_SELF: nobody marks himself as left or back';
     END IF;
@@ -271,17 +282,19 @@ END $$;
 
 DO $$ DECLARE f text;
 BEGIN
-  FOREACH f IN ARRAY ARRAY['staff_reject_mutation()', 'staff_actor_role(uuid, text)', 'staff_guard_position()', 'staff_guard_member()',
+  FOREACH f IN ARRAY ARRAY['staff_reject_mutation()', 'staff_name_actor()', 'staff_actor_role(uuid, text)', 'staff_guard_position()', 'staff_guard_member()',
     'staff_check_left()', 'staff_write_audit()', 'staff_audit_names(jsonb)', 'staff_seed_positions(text)'] LOOP
     EXECUTE format('ALTER FUNCTION %s SET search_path = %I, pg_temp', f, current_schema());
   END LOOP;
 END $$;
 REVOKE ALL ON FUNCTION staff_write_audit(), staff_audit_names(jsonb), staff_seed_positions(text) FROM PUBLIC;
 
+CREATE TRIGGER staff_position_actor BEFORE UPDATE OF updated_by ON staff_position FOR EACH ROW EXECUTE FUNCTION staff_name_actor();
 CREATE TRIGGER staff_position_guard BEFORE INSERT OR UPDATE ON staff_position FOR EACH ROW EXECUTE FUNCTION staff_guard_position();
 CREATE TRIGGER staff_position_audit AFTER INSERT OR UPDATE ON staff_position FOR EACH ROW EXECUTE FUNCTION staff_write_audit();
 CREATE TRIGGER staff_position_no_delete BEFORE DELETE ON staff_position FOR EACH ROW EXECUTE FUNCTION staff_reject_mutation();
 CREATE TRIGGER staff_position_no_truncate BEFORE TRUNCATE ON staff_position FOR EACH STATEMENT EXECUTE FUNCTION staff_reject_mutation();
+CREATE TRIGGER staff_member_actor BEFORE UPDATE OF updated_by ON staff_member FOR EACH ROW EXECUTE FUNCTION staff_name_actor();
 CREATE TRIGGER staff_member_guard BEFORE INSERT OR UPDATE ON staff_member FOR EACH ROW EXECUTE FUNCTION staff_guard_member();
 CREATE TRIGGER staff_member_audit AFTER INSERT OR UPDATE ON staff_member FOR EACH ROW EXECUTE FUNCTION staff_write_audit();
 CREATE CONSTRAINT TRIGGER staff_member_left_check AFTER UPDATE ON staff_member DEFERRABLE INITIALLY DEFERRED
@@ -377,6 +390,7 @@ DROP FUNCTION staff_audit_names(jsonb);
 DROP FUNCTION staff_check_left();
 DROP FUNCTION staff_guard_member();
 DROP FUNCTION staff_guard_position();
+DROP FUNCTION staff_name_actor();
 DROP FUNCTION staff_actor_role(uuid, text);
 DROP FUNCTION staff_reject_mutation();
 SELECT pg_temp.staff115_set_values('outbox_event', 'outbox_event_entity_type_check', 'entity_type', ARRAY[]::text[], ARRAY['STAFF']);

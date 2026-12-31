@@ -11,7 +11,7 @@ import { useKeyedLoad } from '../../lib/use-keyed-load';
 import { useRequestKeys } from '../../lib/use-request-keys';
 import { createStaff, describeStaffError, patchStaff, readChoices, readStaff, type FreeEntry, type LinkKind, type StaffChoices, type StaffDetail, type StaffInput, type StaffRow } from './api';
 import { entryKey, KIND_LABEL } from './EntriesDialog';
-import { BackDialog, LeaveDialog } from './MarkDialogs';
+import { BackDialog, LeaveDialog, unsettledBy, UnsettledDialog } from './MarkDialogs';
 import { CloseLoginButton, DayInput, dayText, LinkBadges, orDash, STAFF_PATH, useWrite } from './parts';
 
 /**
@@ -20,6 +20,8 @@ import { CloseLoginButton, DayInput, dayText, LinkBadges, orDash, STAFF_PATH, us
  */
 const OTHER = '__other__';
 const NEW = 'NEW';
+/** POS's own limit for a rider's or waiter's name; the staff record takes 100. */
+const POS_NAME_MAX = 40;
 const LIST_OF: Record<LinkKind, string> = { LOGIN: 'logins ki list se', RIDER: 'riders ki list se', WAITER: 'waiters ki list se' };
 
 export function StaffFormPage() {
@@ -97,8 +99,9 @@ function StaffForm({ staff, choices, from, onReload }: { staff: StaffDetail | nu
   const issues = error instanceof ApiError ? error.issues ?? [] : [];
   const issueOf = (field: string) => (issues.some(issue => issue.path[0] === field) ? 'Theek nahi, dobara dekhein.' : undefined);
   const phoneError = values.RIDER === NEW && text(values.phone) === null ? 'Rider ke liye phone zaroori hai.' : issueOf('phone') ? 'Phone 7 se 20 number ka ho, jaise 0300-1234567.' : undefined;
+  const longName = (values.RIDER === NEW || values.WAITER === NEW) && values.name.trim().length > POS_NAME_MAX;
   const problems = {
-    name: input.name === '' ? 'Naam likhein.' : issueOf('name'),
+    name: input.name === '' ? 'Naam likhein.' : longName ? `Naye rider ya waiter ka naam ${POS_NAME_MAX} huroof tak ho sakta hai.` : issueOf('name'),
     position_id: input.position_id === '' ? 'Kaam chunein.' : undefined,
     phone: phoneError,
     left_on: left && values.left_on === '' ? 'Tareekh likhein.' : undefined,
@@ -108,7 +111,7 @@ function StaffForm({ staff, choices, from, onReload }: { staff: StaffDetail | nu
   const back = from ? `${STAFF_PATH}?entries=1` : STAFF_PATH;
   const save = (confirmSame: boolean) => void run(async () => {
     setTouched(true);
-    if (input.name === '' || input.position_id === '' || (values.RIDER === NEW && input.phone === null) || problems.left_on) return;
+    if (input.name === '' || longName || input.position_id === '' || (values.RIDER === NEW && input.phone === null) || problems.left_on) return;
     try {
       const body = confirmSame ? { ...input, confirm_same: true } : input;
       const saved = staff ? await patchStaff(staff.id, staff.version, changes) : await createStaff(body, requestKey(JSON.stringify(body)));
@@ -128,6 +131,8 @@ function StaffForm({ staff, choices, from, onReload }: { staff: StaffDetail | nu
   }
   const duplicate: LinkKind | null = error instanceof ApiError ? (error.code === 'DUPLICATE_RIDER_NAME' ? 'RIDER' : error.code === 'DUPLICATE_WAITER_NAME' ? 'WAITER' : null) : null;
   const same = error instanceof ApiError && error.code === 'STAFF_LOOKS_SAME' ? (error.details?.staff as StaffRow[]) : null;
+
+  const unsettled = unsettledBy(error);
 
   const current: Record<LinkKind, StaffRow['rider']> = { LOGIN: staff?.login ?? null, RIDER: staff?.rider ?? null, WAITER: staff?.waiter ?? null };
   const linkOptions = (kind: LinkKind): SelectOption[] => {
@@ -209,7 +214,7 @@ function StaffForm({ staff, choices, from, onReload }: { staff: StaffDetail | nu
         </fieldset>
         <p className="rounded-card bg-info-50 px-4 py-3 text-sm text-info-700">Kaam chunne se ERP mein koi ijazat nahi milti. Ijazat login ke role se milti hai.</p>
 
-        {error && !same ? (
+        {error && !same && !unsettled ? (
           <div className="flex flex-col items-start gap-2">
             <ErrorBox>{describeStaffError(error)}</ErrorBox>
             {duplicate ? <Button variant="secondary" size="sm" onClick={() => set({ [duplicate]: [...found].reverse().find(entry => entry.kind === duplicate)?.id ?? '' })}>Isi {KIND_LABEL[duplicate].toLowerCase()} se jorein</Button> : null}
@@ -230,6 +235,7 @@ function StaffForm({ staff, choices, from, onReload }: { staff: StaffDetail | nu
       </form>
 
       {same ? <SameDialog people={same} busy={busy} onClose={clear} onSave={() => save(true)} onOpen={() => guard.allowLeave()} /> : null}
+      {unsettled ? <UnsettledDialog unsettled={unsettled} onClose={clear} /> : null}
       {staff && marking === 'leave' ? <LeaveDialog id={staff.id} name={staff.name} onClose={() => setMarking(null)} onDone={() => { setMarking(null); onReload(); }} /> : null}
       {staff && marking === 'back' ? <BackDialog id={staff.id} name={staff.name} onClose={() => setMarking(null)} onDone={() => { setMarking(null); onReload(); }} /> : null}
       <UnsavedDialog guard={guard} message="Jo badla hai woh save nahi hua." />

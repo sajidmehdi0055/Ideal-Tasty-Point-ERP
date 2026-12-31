@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { karachiToday } from '../../src/platform/text/karachi-date.js';
 import { createHarness, uniq, type Method } from './helpers/pos2-harness.js';
 import { key, pos3, type Menu } from './helpers/pos3-fixtures.js';
@@ -195,6 +195,7 @@ describe('add and change', () => {
     expect(await answer('Manager', 'POST', '/api/staff', { name: uniq('P'), position_id: made.id })).toEqual([409, 'STAFF_POSITION_CLOSED']);
     const choices = (await h.ok('Manager', 'GET', '/api/staff/choices')).json() as Json;
     expect(choices.positions.map((p: Json) => p.name)).not.toContain('Van driver');
+    expect(choices.closed_positions.map((p: Json) => p.name)).toEqual(['Van driver']);
     // At work only.
     await leave('Manager', { ...staff, version: 2 });
     expect(((await h.ok('Manager', 'GET', '/api/staff/positions')).json() as Json[]).find(p => p.id === made.id)!.staff_count).toBe(0);
@@ -360,9 +361,14 @@ describe('"Kaam chhor diya" and "Wapas kaam par" (PKQ-387)', () => {
     expect(JSON.stringify([told, facts])).not.toMatch(/0300-0000101/);
     expect(JSON.stringify([told, facts])).not.toContain(h.users[who]!.username);
     expect((await list('Owner', '?state=left')).find(s => s.id === staff.id)!.still_open).toEqual(['LOGIN']);
+    // Also in the view everybody opens, before all who are at work.
+    const shown = await list('Owner');
+    expect(shown[0]).toMatchObject({ id: staff.id, still_open: ['LOGIN'] });
+    expect(shown.slice(1).every(s => s.left_on === null)).toBe(true);
     await h.ok('Owner', 'PATCH', `/api/users/${id(who)}`, { active: false });
     expect(await alive(who)).toBe(401);
     expect((await get('Owner', staff.id)).still_open).toEqual([]);
+    expect((await list('Owner')).some(s => s.id === staff.id)).toBe(false);
     // Switched on again elsewhere: allowed, and the mark comes back.
     await h.ok('Owner', 'PATCH', `/api/users/${id(who)}`, { active: true });
     expect((await get('Manager', staff.id)).still_open).toEqual(['LOGIN']);
@@ -394,6 +400,10 @@ describe('"Kaam chhor diya" and "Wapas kaam par" (PKQ-387)', () => {
     const both = await Promise.all([leave('Owner', owner), leave('Owner2', mine)]);
     expect(both.map(r => r.statusCode).filter(code => code === 200)).toHaveLength(1);
     expect(await h.count(`SELECT count(*) AS n FROM app_user WHERE role = 'OWNER' AND active AND branch_id = 'branch-main'`)).toBe(1);
+    // The leaving date of an Owner is his kind's to change too; the rest of the record is not.
+    const gone = both.find(r => r.statusCode === 200)!.json().staff;
+    expect(await answer('Manager2', 'PATCH', `/api/staff/${gone.id}`, { version: gone.version, left_on: yesterday })).toEqual([409, 'STAFF_OWNER_RECORD']);
+    expect((await h.ok('Manager2', 'PATCH', `/api/staff/${gone.id}`, { version: gone.version, left_on: today, note: 'Ok' })).json().note).toBe('Ok');
     await h.admin.query(`UPDATE app_user SET active = true WHERE id = ANY($1)`, [[id('Owner'), id('Owner2'), id('OtherOwner')]]);
     for (const who of ['Owner', 'Owner2']) await h.login(who, h.users[who]!.username);
   });
@@ -418,6 +428,42 @@ describe('"Kaam chhor diya" and "Wapas kaam par" (PKQ-387)', () => {
     const paid = await settle(r.id);
     expect([paid.statusCode, paid.body.slice(0, 300)]).toEqual([201, expect.any(String)]);
     expect((await leave('Owner', staff)).json().done).toEqual({ login: 'OFF', rider: 'ALREADY', waiter: 'OFF' });
+  });
+
+  it('an unsettled rider is not unlinked or replaced either, so leaving cannot go around it; settled, he may be', async () => {
+    const r = await rider();
+    const staff = await add('Manager', { rider: r.id, phone: '0300-6660001' });
+    const spare = await rider();
+    await out(r.id, 1, '100');
+    const [before, live] = [await audits(), (await riderRow(r.id)).live_version];
+    for (const link of [null, spare.id, 'NEW']) {
+      const refused = await h.call('Manager', 'PATCH', `/api/staff/${staff.id}`, { version: 1, rider: link, waiter: 'NEW' });
+      expect([refused.statusCode, refused.json()]).toEqual([409, expect.objectContaining({ error: 'RIDER_NOT_SETTLED', rider: { id: r.id, name: r.name }, out_orders: 1, outstanding: '950.00' })]);
+    }
+    expect([await audits(), (await riderRow(r.id)).live_version, (await get('Manager', staff.id)).waiter]).toEqual([before, live, null]);
+    expect((await settle(r.id)).statusCode).toBe(201);
+    expect((await h.ok('Manager', 'PATCH', `/api/staff/${staff.id}`, { version: 1, rider: spare.id })).json().rider.id).toBe(spare.id);
+    expect((await riderRow(r.id)).active).toBe(true);
+  });
+
+  it('back: a record changed meanwhile is not taken back unseen', async () => {
+    const staff = await add('Manager');
+    const left = (await leave('Manager', staff)).json().staff;
+    await h.ok('Owner', 'PATCH', `/api/staff/${staff.id}`, { version: left.version, note: 'Dobara na rakhein' });
+    const stale = await back('Manager', left);
+    expect([stale.statusCode, stale.json().error, stale.json().staff.note]).toEqual([409, 'STAFF_CHANGED', 'Dobara na rakhein']);
+    expect((await get('Manager', staff.id)).left_on).toBe(today);
+  });
+
+  it('an open shift is told with the person, to who may see shifts; it stops nothing', async () => {
+    const who = await login('Shift', 'CASHIER');
+    const staff = await add('Owner', { login_id: id(who) });
+    expect((await get('Manager', staff.id)).open_shift).toBe(false);
+    await f.openShift(who, m.counter2, '100');
+    expect((await get('Manager', staff.id)).open_shift).toBe(true);
+    const blind = await login('NoShift', 'MANAGER', { overrides: [['pos.shift.manage', 'DENY']] });
+    expect(await get(blind, staff.id)).not.toHaveProperty('open_shift');
+    expect((await leave('Owner', staff)).statusCode).toBe(200);
   });
 
   it('only change out still blocks; an old written-off debt does not, and is named', async () => {
@@ -486,6 +532,29 @@ describe('"Kaam chhor diya" and "Wapas kaam par" (PKQ-387)', () => {
     const planned = await h.call('Manager', 'PUT', `/api/pos/orders/${order}/planned-rider`, { rider_id: r.id, expected_rider_id: null });
     expect([planned.statusCode, planned.statusCode === 200 ? '' : planned.body]).toEqual([200, '']);
     expect((await leave('Manager', staff)).statusCode).toBe(200);
+  });
+});
+
+describe('request log', () => {
+  it('a searched phone never stands in the log; the search, its refusals, every other request and each CSV do', async () => {
+    const written: string[] = [];
+    // Everything the app logs, read at the logger's own stream (the requests' child loggers share it).
+    const log = h.app.log as unknown as Record<symbol, { write: (line: string) => unknown }>;
+    const streamKey = (function find(object: object): symbol {
+      return Object.getOwnPropertySymbols(object).find(symbol => symbol.description === 'pino.stream') ?? find(Object.getPrototypeOf(object));
+    })(log);
+    const write = vi.spyOn(log[streamKey]!, 'write').mockImplementation(line => { written.push(line); return true; });
+    const staff = await add('Manager');
+    for (const [who, url] of [['Manager', '/api/staff?search=0300-9191919'], ['Cashier', '/api/staff?search=0300-9191919'], ['Manager', '/api/staff.csv?search=0300-9191919&state=all'],
+      ['Manager', `/api/staff/${staff.id}`], ['Manager', `/api/staff/${randomUUID()}`]] as const) await h.call(who, 'GET', url);
+    await leave('Cashier', staff);
+    await new Promise(resolve => setTimeout(resolve, 100));
+    write.mockRestore();
+    const lines = written.join('').split('\n').filter(line => line.startsWith('{')).map(line => JSON.parse(line) as Json);
+    expect(written.join('')).not.toMatch(/9191919/);
+    expect(lines.filter(l => l.statusCode).map(l => [l.method, l.url, l.statusCode])).toEqual([['GET', '/api/staff', 200], ['GET', '/api/staff', 403], ['GET', '/api/staff.csv', 200]]);
+    expect(lines.filter(l => l.msg === 'STAFF_EXPORTED')).toMatchObject([{ userId: id('Manager'), rows: 0, filters: { state: 'all', searched: true } }]);
+    expect(lines.filter(l => l.msg === 'request completed' && l.res).map(l => l.res.statusCode)).toEqual([201, 200, 404, 403]);
   });
 });
 

@@ -20,13 +20,14 @@ export interface StaffRow {
   waiter: Linked | null;
   still_open: LinkKind[];
 }
-/** One person: the rider's own phone and what he has out, with `pos.rider.view` only. */
+/** One person: the rider's own phone and what he has out, with `pos.rider.view` only; his open shift with `pos.shift.manage`. */
 export interface StaffDetail extends StaffRow {
+  open_shift?: boolean;
   rider: (Linked & { phone?: string; out_orders?: number; outstanding?: string; debt?: string }) | null;
 }
 export interface StaffPosition { id: string; name: string; active: boolean; staff_count: number }
 export interface FreeEntry { kind: LinkKind; id: string; name: string; phone: string | null; role_label: string | null }
-export interface StaffChoices { positions: StaffPosition[]; departments: string[]; entries: FreeEntry[]; other_logins: FreeEntry[] }
+export interface StaffChoices { positions: StaffPosition[]; closed_positions: StaffPosition[]; departments: string[]; entries: FreeEntry[]; other_logins: FreeEntry[] }
 export type Step = 'OFF' | 'ON' | 'ALREADY' | 'OWNER_NOTIFIED' | null;
 export interface MarkResult { staff: StaffDetail; done: { login: Step; rider: Step; waiter: Step } }
 export interface StaffFilters { state: string; position_id?: string | undefined; department?: string | undefined; search?: string | undefined }

@@ -474,11 +474,11 @@ export function buildApp(options: AppOptions) {
   if (options.posRiderRepository) {
     registerPosRiderRoutes(app, options.posRiderRepository, authProvider);
   }
-  if (options.posRepository && options.posRiderRepository && options.identity && identity && options.notifications) {
+  if (options.posRepository && options.posRiderRepository && options.posPaymentRepository && options.identity && identity && options.notifications) {
     // Mahir 11.5: the staff record. Its writes are one transaction with Identity's and POS's, so all are on this pool.
     const users = options.identity.repository;
     registerStaffRoutes(app, new StaffService({
-      pool: options.notifications.pool, pos: options.posRepository, riders: options.posRiderRepository, copy: options.copy !== undefined,
+      pool: options.notifications.pool, pos: options.posRepository, riders: options.posRiderRepository, shifts: options.posPaymentRepository, copy: options.copy !== undefined,
       logins: { list: () => users.listUsers(), on: client => new PgIdentityTransaction(client, pushDeviceSql), updateIn: identity.updateUserIn },
     }), authProvider);
   }

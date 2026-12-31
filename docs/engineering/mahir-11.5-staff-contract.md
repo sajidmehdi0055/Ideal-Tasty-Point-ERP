@@ -133,10 +133,17 @@ Everything above is built as written, with these points decided while building:
 - **Identity:** `UserService.updateIn(tx, …)` is the old body of `update`; `update` runs it in Identity's own transaction as before. When it answers "decided from an overtaken read", Staff runs its whole transaction again with the Owners locked first.
 - **Repeats:** besides deadlocks, the transaction is run again after a lost race on a link, a request key or a new rider's or waiter's name; the second run sees the other row and gives the clean 409.
 - **Answers added:** 400 `STAFF_DATE_FUTURE` and `STAFF_DATE_ORDER`; 404 `STAFF_POSITION_NOT_FOUND`; 409 `STAFF_LEFT_STILL_ON` (rider or waiter switched on in the same moment). `login`, `rider` and `waiter` carry `name` (the person's name of a login, never the username). `GET /api/staff/:id` gives the rider's own phone with the figures, only with `pos.rider.view`. An entry left out of `done` on a repeated press is null.
-- **Request log:** the staff routes write no request line (`logLevel: 'warn'`): a phone typed into the search would stand in the address. Errors are logged as everywhere, without values.
+- **Request log:** the two routes with a search write their request line without the query (a phone typed into the search would stand in the address); all other staff routes log as everywhere. The CSV also writes `STAFF_EXPORTED`: who, filters, rows, that there was a search but not its text.
 - **Choices:** `other_logins` holds the kitchen and Owner logins, for the form only; `entries` (the banner) leaves out what the caller may not link, and is empty without `staff.manage`.
 - **"NEW" rider without a phone:** 400 at the field `phone`. Linking an existing rider asks nothing: he has his own phone.
 - **Last Owner:** Identity counts the active Owners of all branches; unchanged.
+- **After the review (2026-12-31):**
+  - A rider with orders or money out is not unlinked or replaced on the record either: the same 409 `RIDER_NOT_SETTLED`, asked of POS with `patchRider(id, {}, …, { settledOnly: true })`.
+  - Changing the leaving date follows the rule of left / back: not one's own, and an Owner's only by an Owner (service and database).
+  - Database: only the seeding function writes a position without a creator; a change that does not name `updated_by` is refused (`STAFF_ACTOR`), so none is audited under the person before; a note takes no control characters.
+  - `state=working`, the first view, also shows on top who left while his login is still open.
+  - `closed_positions` in the choices: closed, but somebody has it; for the filter, "Driver (band)".
+  - `GET /api/staff/:id` tells `open_shift` (read through POS's shift list, only with a linked login and `pos.shift.manage`). The dialog warns "Is ki shift khuli hai, pehle band karwayein."; it stops nothing.
 - **Form** is a page: `/admin/staff/new` (`?from=RIDER:<id>` from the banner) and `/admin/staff/:id`; `/admin/staff?open=<id>` of the notice goes there. The breadcrumb says "Edit staff", the name stands above the form. Dates are shown as on every screen ("01 Mar 2025"). Below 768 px the list is cards.
 - **Live copy:** reads equal to the restaurant's (sync-3), no starting positions written there, every change refused, the buttons off.
 

@@ -55,7 +55,7 @@ function JoinForm({ entry, onLinked }: { entry: FreeEntry; onLinked: () => void 
   const { load } = useKeyedLoad('working', () => listStaff({ state: 'working' }), describeStaffError);
   const [chosen, setChosen] = useState('');
   const { busy, error, run } = useWrite();
-  const people = load.status === 'live' ? load.data.filter(person => linkOf(person, entry.kind) === null) : [];
+  const people = load.status === 'live' ? load.data.filter(person => person.left_on === null && linkOf(person, entry.kind) === null) : [];
   const person = people.find(row => row.id === chosen);
   return (
     <div className="flex flex-col gap-2.5 rounded-card border border-line bg-canvas-sunken p-3">

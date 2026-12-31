@@ -11,13 +11,43 @@ import { backStaff, describeStaffError, leaveStaff, readStaff, type StaffDetail 
 import { DayInput, doneText, StepRow, useWrite } from './parts';
 
 interface Props { id: string; name: string; onClose: () => void; onDone: () => void }
-interface Unsettled { out_orders: number; outstanding: string; debt?: string | undefined }
+interface Unsettled { rider?: { name: string }; out_orders: number; outstanding: string; debt?: string | undefined }
 
+/** The figures the server refused with (409 RIDER_NOT_SETTLED). */
+export function unsettledBy(error: unknown): Unsettled | null {
+  return error instanceof ApiError && error.code === 'RIDER_NOT_SETTLED' ? (error.details as unknown as Unsettled) : null;
+}
 /** What he has out as read, or as the server refused with (a hand-over in between, or a login that may not see the figures). */
 function unsettledOf(staff: StaffDetail, error: unknown): Unsettled | null {
-  if (error instanceof ApiError && error.code === 'RIDER_NOT_SETTLED') return error.details as unknown as Unsettled;
+  const refused = unsettledBy(error);
+  if (refused) return refused;
   const { out_orders = 0, outstanding = '0', debt } = staff.rider ?? {};
   return out_orders > 0 || paisaOf(outstanding) > 0n ? { out_orders, outstanding, debt } : null;
+}
+
+const RIDERS_LINK = <Link to="/pos/riders" className={getButtonClassName()}>Riders kholo</Link>;
+const isChanged = (error: unknown) => error instanceof ApiError && error.code === 'STAFF_CHANGED';
+
+function UnsettledBody({ unsettled }: { unsettled: Unsettled }) {
+  return (
+    <div className="flex flex-col gap-3 text-sm">
+      <dl>
+        <StepRow label="Orders us ke paas">{unsettled.out_orders}</StepRow>
+        <StepRow label="Us ke zimme">Rs {formatMoney(unsettled.outstanding)}</StepRow>
+        {paisaOf(unsettled.debt) > 0n ? <StepRow label="Purana udhaar (write-off), is se rukta nahi">Rs {formatMoney(unsettled.debt!)}</StepRow> : null}
+      </dl>
+      <p>Pehle us se paise aur orders wasool karein, phir yahan dobara dabayein.</p>
+    </div>
+  );
+}
+
+/** The form's answer when an unsettled rider was to be taken off the record or replaced. */
+export function UnsettledDialog({ unsettled, onClose }: { unsettled: Unsettled; onClose: () => void }) {
+  return (
+    <Modal open size="small" title={`${unsettled.rider?.name ?? 'Rider'} abhi hata nahi sakte`} onClose={onClose} footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button>{RIDERS_LINK}</>}>
+      <UnsettledBody unsettled={unsettled} />
+    </Modal>
+  );
 }
 
 /**
@@ -33,7 +63,6 @@ export function LeaveDialog({ id, name, onClose, onDone }: Props) {
   const { busy, error, run, clear } = useWrite();
   const staff = load.status === 'live' ? load.data : null;
   const unsettled = staff ? unsettledOf(staff, error) : null;
-  const changed = error instanceof ApiError && error.code === 'STAFF_CHANGED';
 
   const submit = () => void run(async () => {
     const { done } = await leaveStaff(id, staff!.version, day);
@@ -53,12 +82,12 @@ export function LeaveDialog({ id, name, onClose, onDone }: Props) {
         unsettled ? (
           <>
             {cancel}
-            <Link to="/pos/riders" className={getButtonClassName()}>Riders kholo</Link>
+            {RIDERS_LINK}
           </>
         ) : staff ? (
           <>
             {cancel}
-            {changed ? (
+            {isChanged(error) ? (
               <Button onClick={() => { clear(); retry(); }}>Naya record dikhayein</Button>
             ) : (
               <Button variant="danger" loading={busy} disabled={day === ''} onClick={submit}>Haan, chhor diya</Button>
@@ -70,14 +99,7 @@ export function LeaveDialog({ id, name, onClose, onDone }: Props) {
       {load.status === 'loading' ? <LoadingState label="Record aa raha hai…" rows={3} /> : null}
       {load.status === 'error' ? <ErrorState title="Record nahi aa saka" message={load.message} onRetry={retry} /> : null}
       {staff && unsettled ? (
-        <div className="flex flex-col gap-3 text-sm">
-          <dl>
-            <StepRow label="Orders us ke paas">{unsettled.out_orders}</StepRow>
-            <StepRow label="Us ke zimme">Rs {formatMoney(unsettled.outstanding)}</StepRow>
-            {paisaOf(unsettled.debt) > 0n ? <StepRow label="Purana udhaar (write-off), is se rukta nahi">Rs {formatMoney(unsettled.debt!)}</StepRow> : null}
-          </dl>
-          <p>Pehle us se paise aur orders wasool karein, phir yahan dobara dabayein.</p>
-        </div>
+        <UnsettledBody unsettled={unsettled} />
       ) : null}
       {staff && !unsettled ? (
         <div className="flex flex-col gap-3.5 text-sm">
@@ -96,6 +118,7 @@ export function LeaveDialog({ id, name, onClose, onDone }: Props) {
               {paisaOf(staff.rider?.debt) > 0n ? <StepRow label="Purana udhaar (write-off)" tone="warning">Rs {formatMoney(staff.rider!.debt!)}</StepRow> : null}
             </dl>
           ) : null}
+          {staff.open_shift ? <p role="status" className="rounded-control bg-warning-50 px-3 py-2 font-semibold text-warning-700">Is ki shift khuli hai, pehle band karwayein.</p> : null}
           {staff.login?.active && !isOwner ? (
             <p>Owner ko foran ittila jayegi: &quot;{name} chhor gaya, login band karein&quot;. Jab tak login khula hai, list mein laal nishan rahega.</p>
           ) : (
@@ -113,7 +136,7 @@ export function BackDialog({ id, name, onClose, onDone }: Props) {
   const toast = useToast();
   const isOwner = can(useCurrentUser(), 'users.manage');
   const { load, retry } = useKeyedLoad(id, () => readStaff(id), describeStaffError);
-  const { busy, error, run } = useWrite();
+  const { busy, error, run, clear } = useWrite();
   const staff = load.status === 'live' ? load.data : null;
   return (
     <Modal
@@ -125,13 +148,17 @@ export function BackDialog({ id, name, onClose, onDone }: Props) {
       footer={staff ? (
         <>
           <Button variant="secondary" disabled={busy} onClick={onClose}>Cancel</Button>
-          <Button loading={busy} onClick={() => void run(async () => {
-            const { done } = await backStaff(id, staff.version);
-            toast.success({ title: `${name} wapas kaam par`, detail: doneText(done) });
-            onDone();
-          })}>
-            Haan, wapas kaam par
-          </Button>
+          {isChanged(error) ? (
+            <Button onClick={() => { clear(); retry(); }}>Naya record dikhayein</Button>
+          ) : (
+            <Button loading={busy} onClick={() => void run(async () => {
+              const { done } = await backStaff(id, staff.version);
+              toast.success({ title: `${name} wapas kaam par`, detail: doneText(done) });
+              onDone();
+            })}>
+              Haan, wapas kaam par
+            </Button>
+          )}
         </>
       ) : null}
     >

@@ -12,13 +12,15 @@ import { appendOutboxEvent } from '../../platform/outbox/outbox-writer.js';
 import { karachiToday } from '../../platform/text/karachi-date.js';
 import { PAGE_MAX_LIMIT } from '../../platform/validation/paging.js';
 import { idSchema } from '../../platform/validation/schemas.js';
+import type { PosPaymentRepository } from '../../pos/application/payment-repository.js';
 import type { PosRepository } from '../../pos/application/pos-repository.js';
 import type { PosRiderRepository } from '../../pos/application/rider-repository.js';
+import { shiftsQuerySchema } from '../../pos/domain/pay-schemas.js';
 import { riderCreateSchema } from '../../pos/domain/rider-schemas.js';
 import type { RiderRow } from '../../pos/domain/rider-types.js';
 import { setupCreateSchema, setupListQuerySchema } from '../../pos/domain/schemas.js';
 import {
-  backSchema, DEPARTMENT_WORDS, distinctWords, knownSpelling, leaveSchema, matches, positionCreateSchema, positionPatchSchema, samePerson, STAFF_LEFT_LOGIN_OPEN,
+  backSchema, DEPARTMENT_WORDS, distinctWords, knownSpelling, leaveSchema, loginLeftOpen, matches, positionCreateSchema, positionPatchSchema, samePerson, STAFF_LEFT_LOGIN_OPEN,
   staffCreateSchema, staffCsv, staffLeftFacts, staffPatchSchema, staffQuerySchema, type FreeEntry, type LinkKind, type StaffDetail, type StaffPatch, type StaffPosition,
   type StaffRow, type StepsDone,
 } from '../domain/staff.js';
@@ -32,6 +34,7 @@ export interface StaffPorts {
   pool: Pool;
   pos: Pick<PosRepository, 'listSetup' | 'createSetup' | 'updateSetup'>;
   riders: Pick<PosRiderRepository, 'riders' | 'createRider' | 'patchRider'>;
+  shifts: Pick<PosPaymentRepository, 'listShifts'>;
   logins: {
     list(): Promise<UserRecord[]>;
     /** Identity's work inside the shared transaction. */
@@ -76,11 +79,20 @@ export class StaffService {
   async list(context: unknown, query: unknown): Promise<StaffRow[]> {
     const auth = requirePermission(context, 'staff.view');
     const filter = staffQuerySchema.parse(query ?? {});
-    return (await this.everyone(auth)).filter(row => matches(row, filter));
+    const rows = (await this.everyone(auth)).filter(row => matches(row, filter));
+    // Who left with his login still open stands first.
+    return filter.state === 'working' ? [...rows.filter(loginLeftOpen), ...rows.filter(row => !loginLeftOpen(row))] : rows;
   }
 
-  async exportCsv(context: unknown, query: unknown): Promise<{ filename: string; body: string }> {
-    return { body: staffCsv(await this.list(context, query)), filename: `staff-${karachiToday()}.csv` };
+  /** `log`: who took the list out, with which filters and how many rows; that there was a search, never its text. */
+  async exportCsv(context: unknown, query: unknown): Promise<{ filename: string; body: string; log: Record<string, unknown> }> {
+    const auth = requirePermission(context, 'staff.view');
+    const rows = await this.list(auth, query);
+    const { search, ...filters } = staffQuerySchema.parse(query ?? {});
+    return {
+      body: staffCsv(rows), filename: `staff-${karachiToday()}.csv`,
+      log: { userId: auth.userId, branchId: auth.branchId, rows: rows.length, filters: { ...filters, searched: search !== undefined } },
+    };
   }
 
   async get(context: unknown, id: unknown): Promise<StaffDetail> {
@@ -89,7 +101,7 @@ export class StaffService {
   }
 
   /** The words of the form and the filters, and the entries no record names (the banner). */
-  async choices(context: unknown): Promise<{ positions: StaffPosition[]; departments: string[]; entries: FreeEntry[]; other_logins: FreeEntry[] }> {
+  async choices(context: unknown): Promise<{ positions: StaffPosition[]; closed_positions: StaffPosition[]; departments: string[]; entries: FreeEntry[]; other_logins: FreeEntry[] }> {
     const auth = requirePermission(context, 'staff.view');
     const [members, positions, entries, kitchens] = await Promise.all([
       readMembers(this.ports.pool, auth.branchId), this.positionRows(auth), this.entries(auth), this.setup('DEPARTMENT', auth, true),
@@ -104,6 +116,8 @@ export class StaffService {
     const login = (user: UserRecord & Entry) => entry('LOGIN', user, { role_label: roleLabelOf(user) });
     return {
       positions: positions.filter(p => p.active),
+      // For the filter only: closed, but somebody has it.
+      closed_positions: positions.filter(p => !p.active && members.some(m => m.position_id === p.id)),
       departments: distinctWords([...kitchens.map(d => d.name), ...DEPARTMENT_WORDS, ...members.flatMap(m => m.department ?? [])]),
       entries: [
         ...logins.filter(offered).map(login),
@@ -146,6 +160,7 @@ export class StaffService {
       const row = await this.locked(client, auth, staffId, input.version);
       if (input.left_on !== undefined && row.left_on === null) throw invalid('left_on', 'Only someone who left has a leaving date');
       const values = { ...await this.values(client, auth, row, input, null), left_on: input.left_on ?? row.left_on };
+      if (values.left_on !== row.left_on) await this.checkMark(this.ports.logins.on(client), auth, row);
       checkDates(values);
       if ((Object.keys(values) as (keyof typeof values)[]).some(name => values[name] !== row[name])) await updateMember(client, row.id, auth.userId, values);
     });
@@ -268,7 +283,9 @@ export class StaffService {
     if (!member) throw notFound();
     const view = viewOf(member, entries);
     const rider = view.rider && hasPermission(auth, 'pos.rider.view') ? entries.riders.get(view.rider.id) : undefined;
-    return rider ? { ...view, rider: { ...view.rider!, phone: rider.phone, out_orders: rider.out_orders, outstanding: rider.outstanding, debt: rider.debt } } : view;
+    const shift = view.login && hasPermission(auth, 'pos.shift.manage')
+      ? { open_shift: (await this.ports.shifts.listShifts(shiftsQuerySchema.parse({ status: 'OPEN', cashier_id: view.login.id, limit: '1' }), auth)).page.rows.length > 0 } : {};
+    return { ...view, ...shift, ...(rider ? { rider: { ...view.rider!, phone: rider.phone, out_orders: rider.out_orders, outstanding: rider.outstanding, debt: rider.debt } } : {}) };
   }
 
   private async write<T>(auth: AuthContext, work: (client: PoolClient, attempt: number) => Promise<T>): Promise<T> {
@@ -345,6 +362,8 @@ export class StaffService {
         : knownSpelling(department, [...(await this.setup('DEPARTMENT', auth, true)).map(d => d.name), ...DEPARTMENT_WORDS, ...members.flatMap(m => m.department ?? [])]),
       user_id: keep(input.login_id, row?.user_id), rider_id: row?.rider_id ?? null, waiter_id: row?.waiter_id ?? null,
     };
+    // Taking the rider off the record is no way around the settling (PKQ-387): POS checks it, and holds his row till the end.
+    if (riderChanges && row?.rider_id) await this.ports.riders.patchRider(row.rider_id, {}, auth, { settledOnly: true });
     // Links to existing entries are checked before anything is made; the rider, with his live row, is made last.
     if (riderChanges && input.rider !== 'NEW') {
       if (input.rider && !(await this.ports.riders.riders(undefined, auth)).some(r => r.id === input.rider)) throw new AppError(404, 'POS_RIDER_NOT_FOUND', 'Rider not found');

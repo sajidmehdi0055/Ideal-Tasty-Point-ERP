@@ -9575,7 +9575,7 @@ Customer reviews typed by staff (slice 9.1): food, delivery, staff 1 to 5; never
 - `staff_member_joined_on_check`: `CHECK (joined_on >= '1950-01-01'::date)`
 - `staff_member_left_on_check`: `CHECK (left_on >= '1950-01-01'::date)`
 - `staff_member_name_check`: `CHECK (char_length(name) >= 1 AND char_length(name) <= 100 AND name = btrim(name) AND name !~ '[[:cntrl:]]'::text)`
-- `staff_member_note_check`: `CHECK (char_length(note) >= 1 AND char_length(note) <= 300 AND note = btrim(note))`
+- `staff_member_note_check`: `CHECK (char_length(note) >= 1 AND char_length(note) <= 300 AND note = btrim(note) AND note !~ '[[:cntrl:]]'::text)`
 - `staff_member_phone_check`: `CHECK (phone ~ '^[+]?[0-9][0-9 -]{5,18}[0-9]$'::text)`
 - `staff_member_request_hash_check`: `CHECK (request_hash ~ '^[0-9a-f]{64}$'::text)`
 - `staff_member_request_key_check`: `CHECK (request_key ~ '^[A-Za-z0-9_-]{1,128}$'::text)`
@@ -9601,6 +9601,7 @@ Customer reviews typed by staff (slice 9.1): food, delivery, staff 1 to 5; never
 
 | Name | Definition |
 | --- | --- |
+| `staff_member_actor` | `BEFORE UPDATE OF updated_by FOR EACH ROW EXECUTE FUNCTION staff_name_actor()` |
 | `staff_member_audit` | `AFTER INSERT OR UPDATE FOR EACH ROW EXECUTE FUNCTION staff_write_audit()` |
 | `staff_member_guard` | `BEFORE INSERT OR UPDATE FOR EACH ROW EXECUTE FUNCTION staff_guard_member()` |
 | `staff_member_left_check` | `AFTER UPDATE DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (old.left_on IS NULL AND new.left_on IS NOT NULL) EXECUTE FUNCTION staff_check_left()` |
@@ -9652,6 +9653,7 @@ Customer reviews typed by staff (slice 9.1): food, delivery, staff 1 to 5; never
 
 | Name | Definition |
 | --- | --- |
+| `staff_position_actor` | `BEFORE UPDATE OF updated_by FOR EACH ROW EXECUTE FUNCTION staff_name_actor()` |
 | `staff_position_audit` | `AFTER INSERT OR UPDATE FOR EACH ROW EXECUTE FUNCTION staff_write_audit()` |
 | `staff_position_guard` | `BEFORE INSERT OR UPDATE FOR EACH ROW EXECUTE FUNCTION staff_guard_position()` |
 | `staff_position_no_delete` | `BEFORE DELETE FOR EACH ROW EXECUTE FUNCTION staff_reject_mutation()` |
@@ -12760,6 +12762,7 @@ Bodies are in the migration files.
 | `staff_check_left` |  | `trigger` | plpgsql |
 | `staff_guard_member` |  | `trigger` | plpgsql |
 | `staff_guard_position` |  | `trigger` | plpgsql |
+| `staff_name_actor` |  | `trigger` | plpgsql |
 | `staff_reject_mutation` |  | `trigger` | plpgsql |
 | `staff_seed_positions` | `p_branch_id text` | `void` | plpgsql |
 | `staff_write_audit` |  | `trigger` | plpgsql |
