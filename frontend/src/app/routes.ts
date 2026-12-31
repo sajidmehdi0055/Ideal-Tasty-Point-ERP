@@ -198,6 +198,8 @@ export const Screens = {
   // Mahir 8.6 (docs/engineering/mahir-8.6-cancellations-discounts-contract.md).
   PosCancellationsPage: screen('posReport', 'CancellationsPage'),
   PosDiscountsPage: screen('posReport', 'DiscountsPage'),
+  // Mahir 8.7 (docs/engineering/mahir-8.7-menu-engineering-contract.md).
+  PosMenuEngineeringPage: screen('posReport', 'MenuEngineeringPage'),
   PosDayPackPage: screen('posReport', 'DayPackPage'),
   PosComplaintsPage: screen('posFeedback', 'ComplaintsPage'),
   PosNewComplaintPage: screen('posFeedback', 'NewComplaintPage'),

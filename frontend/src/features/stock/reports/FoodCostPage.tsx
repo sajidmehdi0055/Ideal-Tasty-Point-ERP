@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { Badge, Checkbox, EmptyState, ErrorState, Input, LoadingState, NoAccessState, PageIntro, Select, type BadgeTone } from '../../../design-system/components';
 import { useCan } from '../../../lib/auth';
 import { NO_PERMISSION_MESSAGE } from '../../../lib/auth-types';
@@ -73,7 +73,9 @@ function FoodCostScreen() {
   const [departmentId, setDepartmentId] = useState('');
   const [categoryId, setCategoryId] = useState('');
   const [show, setShow] = useState<Show>('ALL');
-  const [search, setSearch] = useState('');
+  // Mahir 8.7: Menu engineering opens this page at one item.
+  const { search: address } = useLocation();
+  const [search, setSearch] = useState(() => (new URLSearchParams(address).get('search') ?? '').slice(0, 100));
   const [withIngredients, setWithIngredients] = useState(false);
   const departments = useMenuOptions('departments');
   const categories = useMenuOptions('categories');
