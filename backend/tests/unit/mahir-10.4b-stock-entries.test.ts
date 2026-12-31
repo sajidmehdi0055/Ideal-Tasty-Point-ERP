@@ -124,9 +124,9 @@ describe('the comparisons S-6 and S-9 (contract 5)', () => {
   });
 });
 
-it('the guards of 202612310780: each message prefix becomes its API error without the raw text; four can only be a fault', () => {
+it('the guards of 202612310830: each message prefix becomes its API error without the raw text; four can only be a fault', () => {
   const raised = (message: string) => Object.assign(new Error(message), { code: 'P0001' });
-  const up = readFileSync(resolve('migrations', '202612310780_accounts_purchase_stock_entries.sql'), 'utf8').split('-- Down Migration')[0]!;
+  const up = readFileSync(resolve('migrations', '202612310830_accounts_purchase_stock_entries.sql'), 'utf8').split('-- Down Migration')[0]!;
   const prefixes = [...new Set([...up.matchAll(/RAISE EXCEPTION '([A-Z_]+):/g)].map(m => m[1]!))];
   expect(prefixes.filter(prefix => !(mapAccountsGuard(raised(`${prefix}: raw 4711`)) instanceof AppError)).sort()).toEqual(['MONTH_CLOSE_REQUIRED', 'PURCHASE_TAX_UNCHANGED']);
   for (const [prefix, status] of [['MONTH_COUNT_MISSING', 409], ['EARLIER_MONTH_OPEN', 409], ['MONTH_NOT_FOUND', 404], ['MONTH_HAS_UNPOSTED', 409]] as const) {

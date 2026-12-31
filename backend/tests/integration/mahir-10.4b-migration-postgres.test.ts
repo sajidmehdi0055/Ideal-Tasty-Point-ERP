@@ -10,7 +10,7 @@ import { applyRuntimeGrants } from './helpers/runtime-grants.js';
  * PostgreSQL: the upgrade of a database whose books run (also with a NaN in old data, and the new account's code in use), a re-run,
  * Down exact and refused, the waiting events posted afterwards; amounts that are not a number; TEMP tables and the stock guards.
  */
-const MIGRATION = '202612310780_accounts_purchase_stock_entries';
+const MIGRATION = '202612310830_accounts_purchase_stock_entries';
 const connectionString = process.env.TEST_DATABASE_URL!;
 const k = purchaseBooks('mahir104bu');
 const { h, w, on, rows } = k;

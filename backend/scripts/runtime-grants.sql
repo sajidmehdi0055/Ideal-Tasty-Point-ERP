@@ -822,7 +822,7 @@ GRANT SELECT ON pos_money_account_read, supplier_payment_part, supplier_payment_
 GRANT INSERT (id, branch_id, payment_id, purchase_bill_id, part_no, amount, method, cash_from, account_method_id, reference) ON supplier_payment_part TO :"runtime_role";
 GRANT INSERT (payment_part_id) ON supplier_cheque_event TO :"runtime_role";
 
--- Mahir parity slice 10.4b (migration 202612310780_accounts_purchase_stock_entries, docs/engineering/mahir-10.4-purchase-stock-entries-contract.md 3 to 5).
+-- Mahir parity slice 10.4b (migration 202612310830_accounts_purchase_stock_entries, docs/engineering/mahir-10.4-purchase-stock-entries-contract.md 3 to 5).
 -- As 10.3: entries are written by acc_post_event and acc_close_month (SECURITY DEFINER) only. No EXECUTE on inventory_accounts_event_read and acc_event_lines, which they
 -- call inside, no write on acc_month_close, and still none on the source columns, acc_entry_line.rule and acc_source_skip.
 GRANT SELECT ON acc_purchase_tax_setting, acc_month_close TO :"runtime_role";

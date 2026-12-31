@@ -61,7 +61,7 @@ describe('the chart of the set-up (contract 3.1, design screen 1)', () => {
 
   it('the migration knows exactly the same groups and system keys', () => {
     const up = readFileSync(resolve('migrations', '202612310500_accounts_ledger_core.sql'), 'utf8').split('-- Down Migration')[0]!;
-    const claim = readFileSync(resolve('migrations', '202612310780_accounts_purchase_stock_entries.sql'), 'utf8');
+    const claim = readFileSync(resolve('migrations', '202612310830_accounts_purchase_stock_entries.sql'), 'utf8');
     const list = (after: string, text = up) => [...text.slice(text.indexOf(after)).split(')')[0]!.matchAll(/'([A-Z_]+)'/g)].map(m => m[1]);
     expect(list('account_group IN (')).toEqual([...ACCOUNT_GROUPS]);
     // The list as slice 10.4b left it.

@@ -8,7 +8,7 @@
 export const ACCOUNT_GROUPS = ['ASSET', 'LIABILITY', 'OWNER', 'INCOME', 'FOOD_COST', 'EXPENSE'] as const;
 export type AccountGroup = typeof ACCOUNT_GROUPS[number];
 
-/** The value list of acc_account.system_key (migration 202612310500; PURCHASE_TAX_CLAIM: 202612310780). */
+/** The value list of acc_account.system_key (migration 202612310500; PURCHASE_TAX_CLAIM: 202612310830). */
 export const SYSTEM_KEYS = [
   'COUNTER_CASH', 'OFFICE_CASH', 'CARD_CLEARING', 'RIDER_CASH', 'CUSTOMERS', 'RIDER_DEBT', 'STOCK', 'CASH_TO_SORT', 'BANK_TO_SORT', 'SUPPLIERS',
   'SALES_TAX', 'OWNER_CAPITAL', 'OWNER_DRAWINGS', 'PAST_PROFIT', 'SALES', 'DELIVERY_INCOME', 'DISCOUNT', 'REFUND', 'FOOD_USED', 'WASTAGE',

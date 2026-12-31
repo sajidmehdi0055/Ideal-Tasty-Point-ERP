@@ -148,7 +148,7 @@ const GUARD_ERRORS: Readonly<Record<string, () => AppError>> = {
   LINE_NOT_FOUND: lineNotFound,
   ALREADY_SORTED: alreadySorted,
   SORT_BEFORE_LINE: sortBeforeLine,
-  // Migration 202612310780 (10.4b). MONTH_CLOSE_REQUIRED and PURCHASE_TAX_UNCHANGED cannot come from the API: a 500 with a log line.
+  // Migration 202612310830 (10.4b). MONTH_CLOSE_REQUIRED and PURCHASE_TAX_UNCHANGED cannot come from the API: a 500 with a log line.
   MONTH_COUNT_MISSING: monthCountMissing,
   EARLIER_MONTH_OPEN: earlierMonthOpen,
   MONTH_NOT_FOUND: monthNotFound,

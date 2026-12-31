@@ -6,7 +6,7 @@ Status: **CONTRACT for the build; screens of section 6 need the owner's OK befor
 | Part | Builds | Module | Migration |
 |---|---|---|---|
 | **10.4a** | A supplier payment, and the money given at receiving, in parts, each with its account | Inventory (POS read view) | `202612310770_inventory_supplier_payment_parts.sql`: **written and proven** (section 8) |
-| **10.4b** | Entries P1 to P11, purchase tax setting, S-6 and S-9, pairs on "To sort", month lock | Accounts (read functions owned by Inventory) | `202612310780_accounts_purchase_stock_entries.sql`: **written and proven** (section 10) |
+| **10.4b** | Entries P1 to P11, purchase tax setting, S-6 and S-9, pairs on "To sort", month lock | Accounts (read functions owned by Inventory) | `202612310830_accounts_purchase_stock_entries.sql`: **written and proven** (section 10) |
 
 10.4a changes forms people use every day and is useful alone; 10.4b only reads what 10.4a stores. A merges first.
 **Not built in either:** cash and bank book (10.5), undoing a cheque marked cleared (4.4, O-1), a link from a payment to a bill (PKQ-157), any write to a shift or the drawer (PKQ-156). No new permission code or dependency.
@@ -57,7 +57,7 @@ The pattern of 10.3 section 2, with these differences:
 - **Lock order:** `acc_posting`, `acc_opening`, supplier `KEY SHARE`, month row, counter row.
 - **Date:** the day of the event. If that month is locked or its year closed: today, `event_date` keeps the true day, marked "late" (10.1, 5.4). A date before the start day: the start day, or today if that month is locked.
 - **Not counted twice with the opening (10.2 section 6).** Covered and never posted: bills, returns, parts and wastage dated before the start day **and** written up to the cut-off; supplier opening versions written up to the cut-off. A cheque of before the start day that clears later is posted on its clearing day: the opening still held it. The reversal of a covered part is posted.
-  **Defect of 10.2 to close here (reproduced, window 15 ms):** the stock figure goes by the stock movement's time, the bill by its own. A receipt dated before the start day and being saved at the very moment of the cut-off can have its goods in the opening and its bill outside; P1 would then add the goods again. **Closed:** 0780 re-creates `inventory_accounts_stock_read` so that a late receipt or return is taken by the time of its bill or return.
+  **Defect of 10.2 to close here (reproduced, window 15 ms):** the stock figure goes by the stock movement's time, the bill by its own. A receipt dated before the start day and being saved at the very moment of the cut-off can have its goods in the opening and its bill outside; P1 would then add the goods again. **Closed:** 0830 re-creates `inventory_accounts_stock_read` so that a late receipt or return is taken by the time of its bill or return.
 
 ### Rules (rule version 1)
 | Rule | Event, date | Debit | Credit |
@@ -128,7 +128,7 @@ The two functions read the lists' own view and tables, never the event functions
 
 `source_ref` of an `AE-` entry opens its bill, return, payment, wastage or month. Supplier names as in the ledger; the Manager sees in a pair only what his "To sort" list shows.
 
-**Data of 0780:** tables `acc_purchase_tax_setting`, `acc_month_close` (both insert-only); the system key `PURCHASE_TAX_CLAIM`; the functions named above. Re-created with marked parts: `acc_guard_month`, `acc_write_audit`, `inventory_accounts_stock_read`. All pinned, no `EXECUTE` for PUBLIC, JIT off (one entry took 1.5 s with it, 8 ms without). Grants: `EXECUTE` on what the runtime asks, insert on the setting; none on source columns, `rule`, skips, `acc_month_close`, `inventory_accounts_event_read`, `acc_event_lines`.
+**Data of 0830:** tables `acc_purchase_tax_setting`, `acc_month_close` (both insert-only); the system key `PURCHASE_TAX_CLAIM`; the functions named above. Re-created with marked parts: `acc_guard_month`, `acc_write_audit`, `inventory_accounts_stock_read`. All pinned, no `EXECUTE` for PUBLIC, JIT off (one entry took 1.5 s with it, 8 ms without). Grants: `EXECUTE` on what the runtime asks, insert on the setting; none on source columns, `rule`, skips, `acc_month_close`, `inventory_accounts_event_read`, `acc_event_lines`.
 **Added after the security review of 10.4a:**
 - **Amounts are numbers:** a check `<table>_no_nan` on 23 tables (bills, returns, receipts, purchase records, supplier payments and old balances, stock movements, costs, item price, pack factor, counts, adjustments, transfers, wastage, ledger lines, closes). `NaN` passed "> 0", "total = sum" and "debit = credit". **Old data that breaks it stops the migration**: nothing is changed, the message names table and row. The Owner decides the right amount, it is corrected with the triggers off, and the migration runs again (tried).
 - **Fixed `search_path`** on 41 guards of stock movements, costs, wastage, counts, adjustments and transfers. Still open: the guards of production, recipes, sales consumption, requisitions, purchase demand and setup lists (PKQ-209).
@@ -156,10 +156,10 @@ The two functions read the lists' own view and tables, never the event functions
 - Lists of migrations gain 0770: `item-postgres`, `uom-brand-pack-postgres`, `pos5-migration`, `pos6-db`.
 - Not run here, expected: unit tests of 4.2 and 4.4; frontend `PurchaseBill`, `PurchaseBillsPage`, `SupplierLedger`, its `api`; `docs/reference/*` regenerated.
 
-**Legitimately changed by 10.4b** (105 integration files run on 89b3c7d0 with 0780 and that commit's application: 1,462 passed, 13 failed):
+**Legitimately changed by 10.4b** (105 integration files run on 89b3c7d0 with 0830 and that commit's application: 1,462 passed, 13 failed):
 - `mahir-10.2-opening-balances` (1), `mahir-10.3-counter-entries` (5, four of them only follow the first): they lock a month of the books the old way. With that one requirement taken out all of 10.1 to 10.3 pass.
 - `mahir-10.1-migration` (1): the exact grants. `mahir-10.4a-db` (1): a payment of NaN is now refused by `supplier_payment_no_nan` before its part. Lists of migrations: `item-postgres`, `uom-brand-pack`, `pos5-migration`, `pos6-db`.
-- `mahir-7.4-identity-lock-order` failed once ("nobody won in 200 rounds", no deadlock) and passed three times after, with and without 0780: timing.
+- `mahir-7.4-identity-lock-order` failed once ("nobody won in 200 rounds", no deadlock) and passed three times after, with and without 0830: timing.
 - Expected, not run: chart and system key lists, unit and frontend tests, `docs/reference/*`.
 
 ## 8. Proof of 0770 (PostgreSQL 16.16, own databases, dropped)
@@ -173,7 +173,7 @@ Fresh from zero, re-run no-op, Down = schema of 0750 exactly, Up again the same,
 - **DEFAULT, to be told:** wallet allowed for a transfer; up to 10 parts; reference at receiving; reversal only of the whole payment; adjustments and count differences are inside food used; months locked in order; pairs within two days; a change of the tax setting touches new bills only; a place counts as counted when every item lying there was counted, also from the daily list; stock without a rate is shown at the lock but does not stop it.
 - **MODULE-BOUNDARIES** gets the POS view `pos_money_account_read` (10.4a) and the Inventory read functions (10.4b) with the build.
 
-## 10. Proof of 0780 (PostgreSQL 16.16, own databases, dropped)
+## 10. Proof of 0830 (PostgreSQL 16.16, own databases, dropped)
 - **Schema:** fresh, re-run no-op, Down = 0770 exactly, Up again the same, grants twice. Upgrade of a database with running books: only the tax account is added; Down and Up with that data; Down refused after use.
 - **Three months from opening to lock against a hand calculation**, made through the API and moved to their days: opening 6,200; September bills 11,300, returned 1,078 (33 of it lost), wasted 500, adjustments 300.39, count differences 3,604.84, closing 12,016.13, **food used 3,938.87**; October 202.88 with a place not counted; November −202.70 (more counted than booked). Sum 3,939.05 = 6,200 + purchases 15,500 − returns 1,045 − wastage 500 − last closing 16,215.95. A count posted later: `COUNT_2` 304.05.
 - **Each rule P1 to P10**, start day and cut-off from both sides (also straddling it), a late bill, link changed before a reversal, tax setting changed between bills and before a return, wastage without a rate, pairs from a real counter day (counter cash and supplier fall once), S-6 and S-9 on 91 days with a planted difference.
@@ -183,7 +183,7 @@ Fresh from zero, re-run no-op, Down = schema of 0750 exactly, Up again the same,
 
 ## 11. Reviews of 10.4a (2026-12-31)
 - ea12b0d9 (backend, screens, main 20735f78 merged in): Security PASS WITH NOTES, QA PASS WITH NOTES. Fixed in 89b3c7d0: NaN as the amount of a part, 13 older guards on purchase bills, receipts and returns without a fixed search_path, a real bank name in tests.
-- Moved to 10.4b (0780): finite amounts in bills, returns and the other sources, and the open guards on stock movement and cost tables.
+- Moved to 10.4b (0830): finite amounts in bills, returns and the other sources, and the open guards on stock movement and cost tables.
 - Left as they are: the statement shows an old cash payment as "Cash" (list and payment say "jagah nahi likhi"); an account switched off in the same moment is refused without the number of its part.
 - Not from this slice: `mahir-7.4-identity-lock-order-postgres.test.ts:214` failed in the reviewer's environment also on main 20735f78 (timing).
 - Deploy: API, migration 0770 and screens together, then `runtime-grants.sql`. The full suites are run by the Master at the merge.
