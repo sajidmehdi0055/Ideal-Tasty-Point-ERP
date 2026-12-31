@@ -442,7 +442,7 @@ describe('purchase return: limits, money, permissions, isolation, idempotency, r
   it('money (D-12): the supplier balance and the bills list go down; a return after full payment -> a negative net balance', async () => {
     const supplier = (await post('Owner', '/api/inventory/suppliers', { name: uniq('Return Supplier'), type: 'CREDIT' })).id;
     const p = await product('1');
-    const paid = await receive([p.line('10', '100')], { ...zero, amount_paid: '1000', payment_method: 'CASH' }, { supplier_id: supplier });
+    const paid = await receive([p.line('10', '100')], { ...zero, amount_paid: '1000', payments: [{ amount: '1000', method: 'CASH', cash_from: 'COUNTER' }] }, { supplier_id: supplier });
     const open = await receive([p.line('5', '100')], zero, { supplier_id: supplier });
     // Mahir 4.4: the supplier's balance is the ledger's (the bill summary's balance_total is gone).
     const balance = async () => (await get('Owner', `/api/inventory/supplier-balances/${supplier}/total`)).balance;

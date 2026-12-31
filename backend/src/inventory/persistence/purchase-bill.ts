@@ -5,8 +5,10 @@ import type { GoodsReceiptLine } from '../domain/goods-receipt.js';
 import { karachiMonthStart } from '../domain/calendar-date.js';
 import { likePattern, toPage, withoutCursorText, type Page } from '../domain/paging.js';
 import { SUPPLIER_TOTALS_SQL } from './supplier-ledger.js';
+import { billParts, insertParts, type StoredPart } from './payment-parts.js';
+import type { PaymentPartInput } from '../domain/payment-parts.js';
 import {
-  formatGrNumber, invalidBill, type BillFile, type BillInput, type BillLineShares, type PaymentMethod, type PurchaseBillListQuery,
+  formatGrNumber, invalidBill, type BillFile, type BillInput, type BillLineShares, type PurchaseBillListQuery,
   type PurchaseBillRow, type PurchaseBillSummary, type PurchaseBillView,
 } from '../domain/purchase-bill.js';
 
@@ -34,7 +36,6 @@ export interface ComputedBill {
   other_charges: string;
   bill_total: string;
   amount_paid: string;
-  payment_method: PaymentMethod | null;
   /** In receipt line order (line_no 1, 2, …). */
   lines: ComputedBillLine[];
 }
@@ -123,7 +124,7 @@ export async function computeBill(client: Db, lines: readonly { pack_quantity: s
   return {
     items_amount: head.items_amount, discount_type: bill.discount_type, discount_value: bill.discount_value,
     discount_amount: head.discount_amount, tax_amount: bill.tax_amount, other_charges: bill.other_charges, bill_total: head.bill_total,
-    amount_paid: bill.amount_paid, payment_method: bill.payment_method ?? null,
+    amount_paid: bill.amount_paid,
     lines: rows.map(r => ({
       line_amount: r.line_amount, discount_share: r.discount_share, tax_share: r.tax_share, charges_share: r.charges_share,
       landed_amount: r.landed_amount,
@@ -154,25 +155,27 @@ export function returnedBySql(bill: string): string {
   return `LEFT JOIN LATERAL (SELECT sum(r.return_value) AS returned_value FROM purchase_return r WHERE r.purchase_bill_id = ${bill}.id) ret ON true`;
 }
 
-/** Mahir 4.4 (contract 5): the state of the cheque given at receiving, from the one payment-state view; NULL for any other bill. */
+/** Mahir 4.4 (contract 5): the state of the cheques given at receiving (several: 10.4a, the view's rule), from the one payment-state view; NULL for any other bill. */
 const billChequeStateSql = (bill: string) => `(SELECT CASE s.state WHEN 'CHEQUE_TO_CLEAR' THEN 'TO_CLEAR' WHEN 'COUNTED' THEN 'CLEARED' ELSE s.state END
   FROM supplier_payment_state s WHERE s.source = 'RECEIVING' AND s.id = ${bill}.id)`;
 
 /**
  * B-3: the next GR number of the branch (the counter row is locked by the upsert until commit: no gap, no
- * duplicate under parallel receipts), then the bill and one bill line per receipt line.
+ * duplicate under parallel receipts), then the bill, one bill line per receipt line and the parts of the money given
+ * (Mahir 10.4a; answered as stored, for the receipt's audit row).
  */
 export async function writeBill(
   client: Db, auth: AuthContext, receiptId: string, supplierId: string, receiptDate: string, lines: readonly GoodsReceiptLine[], bill: ComputedBill,
-): Promise<{ id: string; bill_number: string }> {
+  payments: readonly PaymentPartInput[],
+): Promise<{ id: string; bill_number: string; payments: StoredPart[] }> {
   const billNumber = await nextDocNumber(client, auth.branchId, 'PURCHASE_BILL');
   const id = randomUUID();
   await client.query(
     `INSERT INTO purchase_bill (id, branch_id, goods_receipt_id, supplier_id, receipt_date, bill_number, items_amount, discount_type,
-       discount_value, discount_amount, tax_amount, other_charges, bill_total, amount_paid, payment_method, created_by)
-     VALUES ($1, $2, $3, $4, $5::date, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
+       discount_value, discount_amount, tax_amount, other_charges, bill_total, amount_paid, created_by)
+     VALUES ($1, $2, $3, $4, $5::date, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
     [id, auth.branchId, receiptId, supplierId, receiptDate, billNumber, bill.items_amount, bill.discount_type, bill.discount_value,
-      bill.discount_amount, bill.tax_amount, bill.other_charges, bill.bill_total, bill.amount_paid, bill.payment_method, auth.userId],
+      bill.discount_amount, bill.tax_amount, bill.other_charges, bill.bill_total, bill.amount_paid, auth.userId],
   );
   await client.query(
     `INSERT INTO purchase_bill_line (goods_receipt_line_id, purchase_bill_id, branch_id, line_amount, discount_share, tax_share,
@@ -182,14 +185,14 @@ export async function writeBill(
     [id, auth.branchId, lines.map(l => l.id), bill.lines.map(l => l.line_amount), bill.lines.map(l => l.discount_share),
       bill.lines.map(l => l.tax_share), bill.lines.map(l => l.charges_share), bill.lines.map(l => l.landed_amount)],
   );
-  return { id, bill_number: billNumber };
+  return { id, bill_number: billNumber, payments: await insertParts(client, auth.branchId, { purchase_bill_id: id }, payments, invalidBill) };
 }
 
-type BillRow = Omit<PurchaseBillView, 'files' | 'gr_number'> & { bill_number: string };
+type BillRow = Omit<PurchaseBillView, 'files' | 'gr_number' | 'payments'> & { bill_number: string; branch_id: string };
 
-const BILL_COLUMNS = `b.id, b.bill_number::text AS bill_number, b.items_amount::text AS items_amount, b.discount_type,
+const BILL_COLUMNS = `b.id, b.branch_id, b.bill_number::text AS bill_number, b.items_amount::text AS items_amount, b.discount_type,
   b.discount_value::text AS discount_value, b.discount_amount::text AS discount_amount, b.tax_amount::text AS tax_amount,
-  b.other_charges::text AS other_charges, b.bill_total::text AS bill_total, b.amount_paid::text AS amount_paid, b.payment_method,
+  b.other_charges::text AS other_charges, b.bill_total::text AS bill_total, b.amount_paid::text AS amount_paid,
   b.payment_status, b.balance::text AS balance, COALESCE(ret.returned_value, 0)::numeric(18,2)::text AS returned_value,
   (b.balance - COALESCE(ret.returned_value, 0))::numeric(18,2)::text AS net_balance, ${billChequeStateSql('b')} AS cheque_state`;
 
@@ -215,9 +218,9 @@ export async function loadReceiptBill(db: Db, receiptId: string): Promise<{ bill
      FROM purchase_bill_line WHERE purchase_bill_id = $1`,
     [row.id],
   );
-  const { bill_number: billNumber, ...rest } = row;
+  const { bill_number: billNumber, branch_id: branchId, ...rest } = row;
   return {
-    bill: { ...rest, gr_number: formatGrNumber(billNumber), files: await loadBillFiles(db, row.id) },
+    bill: { ...rest, payments: await billParts(db, row.id, branchId), gr_number: formatGrNumber(billNumber), files: await loadBillFiles(db, row.id) },
     shares: new Map(lines.rows.map(({ goods_receipt_line_id: lineId, ...shares }) => [lineId, shares])),
   };
 }

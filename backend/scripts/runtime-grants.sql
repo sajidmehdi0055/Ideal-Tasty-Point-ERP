@@ -813,3 +813,11 @@ GRANT SELECT, INSERT, UPDATE ON sync_heartbeat TO :"runtime_role";
 GRANT INSERT (allergy, preference), UPDATE (allergy, preference) ON pos_customer TO :"runtime_role";
 GRANT UPDATE (crm_new_days, crm_regular_days, crm_regular_orders, crm_not_seen_days, crm_lost_days, crm_top_days, crm_top_count,
   crm_complaint_days) ON pos_setting TO :"runtime_role";
+
+-- Mahir parity slice 10.4a (migration 202612310770_inventory_supplier_payment_parts, docs/engineering/mahir-10.4-purchase-stock-entries-contract.md 2).
+-- Parts are insert-only and written with their payment or bill. Stamped by triggers (no grant): supplier_id, account_kind, account_name, created_at.
+-- How a new payment or bill was paid stands in its parts: the guards refuse a value in the old columns (method, bank_method_id, reference,
+-- purchase_bill.payment_method), so their older grants above give nothing.
+GRANT SELECT ON pos_money_account_read, supplier_payment_part, supplier_payment_leg, supplier_payment_head, supplier_payment_part_state TO :"runtime_role";
+GRANT INSERT (id, branch_id, payment_id, purchase_bill_id, part_no, amount, method, cash_from, account_method_id, reference) ON supplier_payment_part TO :"runtime_role";
+GRANT INSERT (payment_part_id) ON supplier_cheque_event TO :"runtime_role";

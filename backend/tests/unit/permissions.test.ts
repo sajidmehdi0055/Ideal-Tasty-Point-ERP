@@ -555,6 +555,8 @@ const INVENTORY_ROUTES: { method: 'GET' | 'POST' | 'PATCH' | 'PUT'; url: string;
   { method: 'POST', url: '/api/inventory/receipts', code: 'receipt.create' },
   // Mahir 4.2 (D-8): the bills list. The bill file routes (own plugin) are covered in mahir-4.2-files-postgres.test.ts.
   { method: 'GET', url: '/api/inventory/purchase-bills', code: ['receipt.view', 'purchase.view'], all: true },
+  // Mahir 10.4a: the accounts to choose from for the money given at receiving.
+  { method: 'GET', url: '/api/inventory/purchase-bills/payment-accounts', code: ['receipt.create', 'purchase.view'], all: true },
   { method: 'GET', url: '/api/inventory/locations', code: 'location.view' },
   { method: 'POST', url: '/api/inventory/locations', code: 'location.manage' },
   { method: 'PATCH', url: `/api/inventory/locations/${ID}`, code: 'location.manage' },

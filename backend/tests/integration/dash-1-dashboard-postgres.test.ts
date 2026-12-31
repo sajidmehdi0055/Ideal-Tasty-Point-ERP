@@ -132,8 +132,8 @@ beforeAll(async () => {
   if (credit.statusCode !== 202) throw new Error(`credit request: ${credit.body}`);
   const supplier = randomUUID();
   await h.admin.query(`INSERT INTO supplier_master (id, name, type) VALUES ($1, $2, 'CREDIT')`, [supplier, uniq('Supplier')]);
-  await post('Accountant', '/api/inventory/supplier-payments', { direction: 'FROM_SUPPLIER', supplier_id: supplier, amount: '85000', method: 'CASH' });
-  await post('Manager', '/api/inventory/supplier-payments', { direction: 'TO_SUPPLIER', supplier_id: supplier, amount: '500', method: 'CASH' });
+  await post('Accountant', '/api/inventory/supplier-payments', { direction: 'FROM_SUPPLIER', supplier_id: supplier, amount: '85000', parts: [{ amount: '85000', method: 'CASH', cash_from: 'OFFICE' }] });
+  await post('Manager', '/api/inventory/supplier-payments', { direction: 'TO_SUPPLIER', supplier_id: supplier, amount: '500', parts: [{ amount: '500', method: 'CASH', cash_from: 'COUNTER' }] });
 
   /* ----- stock: one item below its minimum, one below zero ----- */
   const location = async (type: string) => (await h.ok('Owner', 'POST', '/api/inventory/locations', { name: uniq(type), location_type: type })).json().id as string;

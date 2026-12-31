@@ -8,6 +8,7 @@ import type { Page } from '../domain/paging.js';
 import {
   formatGrNumber, type BillFile, type BillFileType, type PurchaseBillListQuery, type PurchaseBillRow, type PurchaseBillSummary,
 } from '../domain/purchase-bill.js';
+import { moneyAccounts } from './payment-parts.js';
 import { billOfBranch, listPurchaseBills, purchaseBillSummary } from './purchase-bill.js';
 import { readerFor, withTransaction } from './transaction.js';
 
@@ -20,6 +21,10 @@ export class PgPurchaseBillRepository implements PurchaseBillRepository {
 
   list(query: Omit<PurchaseBillListQuery, 'summary'>, auth: AuthContext): Promise<Page<PurchaseBillRow>> {
     return listPurchaseBills(readerFor(this.pool), query, auth.branchId);
+  }
+
+  paymentAccounts(auth: AuthContext) {
+    return moneyAccounts(readerFor(this.pool), auth.branchId);
   }
 
   summary(query: Omit<PurchaseBillListQuery, 'summary'>, auth: AuthContext, withWeOwe: boolean, now?: Date): Promise<PurchaseBillSummary> {
