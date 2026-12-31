@@ -10,7 +10,7 @@ import * as api from '../api';
 import { YearsPage } from '..';
 import { openingLines, openingTotals, typedFromSaved, typedSides } from '../opening';
 import type { OpeningPreview } from '../types';
-import { CAPITAL, CORRECTION, MACHINERY, NOT_SAVED, OFFICE, OPENING_ENTRY, PREVIEW, SALARY_DUE, SAVED, TEST_BANK, TEST_WALLET, UNVALUED, YEARS, YEAR } from './fixtures';
+import { CAPITAL, CLOSE_PREVIEW, CORRECTION, MACHINERY, NOT_SAVED, OFFICE, OPENING_ENTRY, PREVIEW, SALARY_DUE, SAVED, TEST_BANK, TEST_WALLET, UNVALUED, YEARS, YEAR } from './fixtures';
 
 /* Mahir 10.2 (docs/engineering/mahir-10.2-opening-balances-contract.md 4, 5, 10, 11, 13; picture docs/design/mahir-10/Year). */
 vi.mock('../api');
@@ -242,12 +242,13 @@ describe('Purane baqaye: first save', () => {
 
   it('keeps the typed amounts when the years cannot be read again or a month changes, and warns when he leaves the page', async () => {
     vi.mocked(api.lockMonth).mockResolvedValue(YEAR);
+    vi.mocked(api.getClosePreview).mockResolvedValue(CLOSE_PREVIEW);
     const { router } = open();
     await screen.findByRole('table', { name: 'Purane baqaye, 1 January 2027 ko' });
     await type('Office cash', '150000');
     vi.mocked(api.getOpeningPreview).mockResolvedValue({ ...PREVIEW, start_date: '2027-03-01' });
     await userEvent.click(screen.getByRole('button', { name: 'Mahina band karein: February 2027' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Haan, band karein' }));
+    await userEvent.click(await within(screen.getByRole('dialog')).findByRole('button', { name: 'Mahina band karein' }));
     expect(await screen.findByRole('table', { name: 'Purane baqaye, 1 March 2027 ko' })).toBeInTheDocument();
     expect(field('Office cash')).toHaveValue('150000');
     vi.mocked(api.getYears).mockRejectedValue(refuse(500, 'INTERNAL_ERROR'));

@@ -322,4 +322,28 @@ describe('Purchase returns list (F-5)', () => {
     renderWithAuth(<PurchaseReturnsPage />, { permissions: VIEWER });
     expect(await screen.findByText('Database unavailable')).toBeInTheDocument();
   });
+
+  it('?open= shows one saved return by its id, whatever the filters (Mahir 10.4b), and says when it cannot', async () => {
+    vi.mocked(api.listPurchaseReturnPage).mockResolvedValue({ rows: [], nextCursor: null, totals: { month_total: '0' } });
+    vi.mocked(api.getPurchaseReturn).mockResolvedValue(SAVED);
+    const view = renderWithAuth(<PurchaseReturnsPage />, { route: '/stock/purchase-returns?open=rt-14', permissions: VIEWER });
+    const dialog = await screen.findByRole('dialog', { name: 'Return RT-000014' });
+    expect(api.getPurchaseReturn).toHaveBeenCalledWith('rt-14');
+    expect(within(dialog).getByRole('table', { name: 'Returned items' })).toHaveTextContent('Atta (flour)1 BagRs 6,386Damaged');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    view.unmount();
+    vi.mocked(api.getPurchaseReturn).mockRejectedValue(new ApiError(404, 'PURCHASE_RETURN_NOT_FOUND', 'x'));
+    renderWithAuth(<PurchaseReturnsPage />, { route: '/stock/purchase-returns?open=rt-99', permissions: VIEWER });
+    expect(await screen.findByText("Couldn't load the return")).toBeInTheDocument();
+  });
+
+  it('?open= on Purchase bills shows the receipt by its id, with the supplier of the receipt itself', async () => {
+    vi.mocked(receivingApi.getReceipt).mockResolvedValue({ ...DETAIL, supplier_name: AL_REHMAN.name });
+    renderWithAuth(<PurchaseBillsPage />, { route: '/stock/purchase-bills?open=rcpt-1', permissions: VIEWER });
+    const dialog = await screen.findByRole('dialog', { name: /^Receipt · .* · Al-Rehman Traders$/ });
+    expect(receivingApi.getReceipt).toHaveBeenCalledWith('rcpt-1');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Close dialog' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
 });

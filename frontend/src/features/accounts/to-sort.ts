@@ -1,7 +1,7 @@
 import { formatPlain, fromPaisa, paisaOf, parseAmount } from '../../lib/money';
 import { amountText } from '../purchasing/supplier-ledger/messages';
 import { KIND_LABELS } from './messages';
-import type { Account, SortInput, ToSortLine } from './types';
+import type { Account, SortInput, SortPair, ToSortLine } from './types';
 
 /* Mahir 10.3 "To sort" (contract 6, 9): the pure steps between the list and a sorting entry. Whole paisa, no floats. */
 
@@ -48,11 +48,45 @@ export function lineTitle(line: ToSortLine): string {
       return 'Refund';
     case 'C14':
       return `Float pichli ginti se ${amountText(out ? line.debit : line.credit)} ${out ? 'kam' : 'zyada'}`;
+    case 'P2':
+      return 'Maal lete waqt supplier ko diya';
+    case 'P4':
+      return 'Supplier ko payment';
+    case 'P5':
+      return 'Supplier ne paisa wapas diya';
+    case 'P6':
+      return 'Supplier ka cheque';
+    case 'P8':
+      return 'Supplier ki payment, ulti entry';
     default:
       return KIND_LABELS[line.kind];
   }
 }
 export const lineReason = (line: ToSortLine) => line.remark ?? (line.rule === null ? (line.narration ?? '') : '');
+
+/** Refusals that say the list is out of date: it is read again. */
+export const READ_AGAIN: readonly string[] = ['ALREADY_SORTED', 'LINE_NOT_FOUND', 'ENTRY_NOT_POSTED'];
+
+/* Mahir 10.4b: two lines that are very likely the same money. */
+
+export const pairId = (pair: SortPair) => pair.lines.map(line => line.line_id).join(':');
+/** A supplier line's remark is "SP-000058, Supplier A". */
+export function paperOf(line: ToSortLine): { number: string; rest: string } {
+  const [number = '', ...rest] = (line.remark ?? '').split(', ');
+  return { number, rest: rest.join(', ') };
+}
+export const pairDate = (pair: SortPair) => (pair.lines[0].date > pair.lines[1].date ? pair.lines[0].date : pair.lines[1].date);
+/** Both lines in full against each other: no other account is needed. */
+export function pairInput(pair: SortPair, date: string): SortInput {
+  const paper = pair.lines[1];
+  const what = pair.lines[0].rule === 'P8' ? 'Supplier ki payment aur us ki ulti entry' : `${lineTitle(pair.lines[0])} aur ${lineTitle(paper)} ek hi paisa hai`;
+  return {
+    entry_date: date,
+    narration: [what, paper.remark].filter(Boolean).join(': '),
+    settles: pair.lines.map(line => ({ line_id: line.line_id, amount: pair.amount })),
+    lines: [],
+  };
+}
 
 /** Σ out − Σ in of the chosen amounts; unreadable ones count as zero (their field shows its own error on save). */
 export function netOf(picks: readonly Pick[]): bigint {

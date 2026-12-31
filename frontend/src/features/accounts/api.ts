@@ -6,6 +6,7 @@ import type {
   AccountInput,
   AccountPatch,
   Checks,
+  ClosePreview,
   DecisionInput,
   EntryDetail,
   EntryFile,
@@ -20,7 +21,9 @@ import type {
   OpeningInput,
   OpeningPreview,
   PostingRun,
+  PurchaseTax,
   SortInput,
+  SortPair,
   ToSortFilters,
   ToSortPage,
   TrialBalance,
@@ -66,8 +69,14 @@ export function createYear(startDate: string, key: string): Promise<Year> {
   return post<Year>(path('years'), { start_date: startDate }, key);
 }
 
-export function lockMonth(id: string, key: string): Promise<Year> {
-  return post<Year>(`${path('months', id)}/lock`, {}, key);
+/** Mahir 10.4b: what "Mahina band karein" would write now, and what keeps the month open (`accounts.period.lock`). */
+export function getClosePreview(id: string): Promise<ClosePreview> {
+  return apiClient.get<ClosePreview>(`${path('months', id)}/close-preview`);
+}
+
+/** `acceptUncounted`: exactly the places without a count the Owner was shown (PKQ-261). */
+export function lockMonth(id: string, acceptUncounted: readonly string[], key: string): Promise<Year> {
+  return post<Year>(`${path('months', id)}/lock`, acceptUncounted.length > 0 ? { accept_uncounted: acceptUncounted } : {}, key);
 }
 
 export function reopenMonth(id: string, reason: string, key: string): Promise<Year> {
@@ -163,6 +172,21 @@ export function downloadToSortCsv(filters: ToSortFilters): Download {
 
 export function createSortEntry(input: SortInput, key: string): Promise<EntryDetail> {
   return post<EntryDetail>(path('to-sort', 'entries'), input, key);
+}
+
+/** Lines that are very likely the same money (Mahir 10.4b; rights as `getToSort`); a person confirms them with `createSortEntry`. */
+export function getSortPairs(): Promise<SortPair[]> {
+  return apiClient.get<SortPair[]>(path('to-sort', 'pairs'));
+}
+
+/** Is the tax on supplier bills claimed back (Mahir 10.4b; `accounts.ledger.view`)? */
+export function getPurchaseTax(): Promise<PurchaseTax> {
+  return apiClient.get<PurchaseTax>(path('purchase-tax'));
+}
+
+/** Owner only (`accounts.period.reopen`); touches only bills written after it. */
+export function setPurchaseTax(claimedBack: boolean): Promise<PurchaseTax> {
+  return apiClient.put<PurchaseTax>(path('purchase-tax'), { claimed_back: claimedBack });
 }
 
 /** `month`: YYYY-MM (`accounts.ledger.view`). */

@@ -196,8 +196,9 @@ describe('GET / PATCH /api/inventory/settings (contract 2, 4; D-1)', () => {
   });
 
   it('Down refuses (and changes nothing) while a setting row exists', async () => {
-    const before = await shape();
+    // Later slices also touch item_master (10.4b: its amounts are numbers): the shape is that of 5.6, after they are stepped back.
     await runAuthoritativeMigrateDownTo(url(), h.schema, MIGRATION);
+    const before = await shape();
     await expect(runAuthoritativeMigrateDown(url(), h.schema)).rejects.toMatchObject({
       stderr: expect.stringMatching(/^error: Rollback of slice 5\.6 refused: inventory settings or item shelf life values exist$/m) });
     expect([await latest(), await shape(), await h.count('SELECT count(*) AS n FROM inventory_setting')]).toEqual([MIGRATION, before, 1]);

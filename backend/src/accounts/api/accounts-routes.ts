@@ -9,7 +9,7 @@ import type { AccountsService } from '../application/accounts-service.js';
 
 /**
  * Mahir 10.1 to 10.3 (docs/engineering/mahir-10.1-ledger-core-contract.md 7, mahir-10.2-opening-balances-contract.md 9,
- * mahir-10.3-counter-entries-contract.md 8): /api/accounts. No DELETE anywhere and no PATCH
+ * mahir-10.3-counter-entries-contract.md 8, mahir-10.4-purchase-stock-entries-contract.md 5): /api/accounts. No DELETE anywhere and no PATCH
  * of an entry: an entry is decided or reversed by its own record, never edited. `files` absent (an app without the
  * bill file store): the two file routes are not registered.
  */
@@ -27,6 +27,7 @@ export function registerAccountsRoutes(app: FastifyInstance, service: AccountsSe
   app.post('/api/accounts/setup', async (request, reply) => reply.code(201).send(await service.setup(request.body, await caller(request), key(request))));
   app.get('/api/accounts/years', async request => service.years(await caller(request)));
   app.post('/api/accounts/years', async (request, reply) => reply.code(201).send(await service.createYear(request.body, await caller(request), key(request))));
+  app.get<WithId>('/api/accounts/months/:id/close-preview', async request => service.closePreview(request.params.id, await caller(request)));
   app.post<WithId>('/api/accounts/months/:id/lock', async request => service.lockMonth(request.params.id, request.body, await caller(request), key(request)));
   app.post<WithId>('/api/accounts/months/:id/reopen', async request => service.reopenMonth(request.params.id, request.body, await caller(request), key(request)));
 
@@ -49,10 +50,13 @@ export function registerAccountsRoutes(app: FastifyInstance, service: AccountsSe
   app.get('/api/accounts/trial-balance/export.csv', async (request, reply) =>
     sendCsv(reply, await service.trialBalanceCsv(request.query, await caller(request))));
 
+  app.get('/api/accounts/purchase-tax', async request => service.purchaseTax(await caller(request)));
+  app.put('/api/accounts/purchase-tax', async request => service.setPurchaseTax(request.body, await caller(request)));
   app.get('/api/accounts/links', async request => service.links(await caller(request)));
   app.put<WithId>('/api/accounts/links/heads/:id', async request => service.setLink('HEAD', request.params.id, request.body, await caller(request)));
   app.put<WithId>('/api/accounts/links/methods/:id', async request => service.setLink('METHOD', request.params.id, request.body, await caller(request)));
   app.get('/api/accounts/to-sort', async request => service.toSort(request.query, await caller(request)));
+  app.get('/api/accounts/to-sort/pairs', async request => service.sortPairs(await caller(request)));
   app.get('/api/accounts/to-sort/export.csv', async (request, reply) => sendCsv(reply, await service.toSortCsv(request.query, await caller(request))));
   app.post('/api/accounts/to-sort/entries', async (request, reply) =>
     reply.code(201).send(await service.sortEntry(request.body, await caller(request), key(request))));

@@ -126,5 +126,7 @@ export const ACCOUNT_ENTRIES: Readonly<Record<string, ActionEntry>> = {
   'ACCOUNTS LINK_UPDATE': link('badla'),
   'ACCOUNTS ENTRY_APPROVE': entry('manzoor ki', [txt('reason', 'Wajah')]),
   'ACCOUNTS ENTRY_REJECT': entry('radd ki', [txt('reason', 'Wajah')]),
+  // 10.4b: every save of the setting is a row of its own (no before).
+  'ACCOUNTS PURCHASE_TAX_SET': { text: () => 'ne "Kharid ka tax" ki setting badli', fields: [yesNo('claimed_back', 'Sarkar se wapas lena hai')] },
   'ACCOUNTS FILE_ADD': entry('ke saath photo lagayi', []),
 };

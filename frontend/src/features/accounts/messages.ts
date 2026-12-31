@@ -3,7 +3,8 @@ import { ApiError, codeSuffix } from '../../lib/api-client';
 import { amountText } from '../purchasing/supplier-ledger/messages';
 import { describeStockError } from '../stock/format';
 import { formatPlainDate } from '../stock/receiving/helpers';
-import type { Account, AccountGroup, EntryKind, EntryRow, EntryState, MoneyKind, PendingDay, PendingReason } from './types';
+import type { Account, AccountGroup, EntryKind, EntryRow, EntryState, EventKind, MoneyKind, PendingDay, PendingEvent, PendingReason, SourceRef, UncountedPlace } from './types';
+import type { PermissionCode } from '../../lib/auth-types';
 
 /* Texts of Mahir 10.1 (owner-approved pictures docs/design/mahir-10/*.dc.html; contract 7 and 11 for the codes). */
 
@@ -29,6 +30,42 @@ export const PENDING_LABELS: Record<PendingReason, string> = {
   NO_YEAR: 'Is tareekh ka financial saal nahi bana',
   YEAR_CLOSED: 'Is tareekh ka financial saal band hai',
 };
+
+/** Mahir 10.4b: a purchase or stock paper without its entry. */
+export const EVENT_LABELS: Record<EventKind, string> = {
+  PURCHASE_BILL: 'Bill',
+  PURCHASE_RETURN: 'Maal wapas',
+  SUPPLIER_PART: 'Supplier ka paisa',
+  SUPPLIER_OPENING: 'Supplier ka purana baqaya',
+  WASTAGE: 'Zaya maal',
+};
+/** "Bill GR-000230, Supplier C"; the supplier only where the server names him (Checks). */
+export const eventName = (event: Pick<PendingEvent, 'kind' | 'number'> & { supplier_name?: string | null }) =>
+  `${EVENT_LABELS[event.kind]}${event.number ? ` ${event.number}` : ''}${event.supplier_name ? `, ${event.supplier_name}` : ''}`;
+export const EVENT_REASONS: Record<PendingEvent['reason'], string> = {
+  WAITING: 'Abhi baari aani hai, ek minute mein likha jayega',
+  NO_YEAR: PENDING_LABELS.NO_YEAR,
+};
+/** "Store 2 aur Kitchen" */
+export function andList(names: readonly string[]): string {
+  return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} aur ${names.at(-1)}`;
+}
+
+const SOURCES: Record<SourceRef['kind'], { label: string; to: (id: string) => string; may: (can: (code: PermissionCode) => boolean) => boolean }> = {
+  POS_DAY: { label: 'day report', to: dayReportPath, may: can => can('pos.report.view') },
+  RECEIPT: { label: 'purchase bill', to: id => `/stock/purchase-bills?open=${id}`, may: can => can('receipt.view') && can('purchase.view') },
+  PURCHASE_RETURN: { label: 'purchase return', to: id => `/stock/purchase-returns?open=${id}`, may: can => can('receipt.view') && can('purchase.view') },
+  SUPPLIER_PAYMENT: { label: 'supplier payment', to: id => `/supplier-payments?open=${id}`, may: can => can('supplier.payment.view') },
+  SUPPLIER: { label: 'supplier ka hisaab', to: id => `/supplier-balances/${id}`, may: can => can('supplier.balance.view') },
+  WASTAGE: { label: 'wastage', to: id => `/stock/wastage?open=${id}`, may: can => can('wastage.view') },
+  MONTH: { label: 'mahine ki laagat', to: id => `${ACCOUNTS_PATHS.years}?month=${id}`, may: can => can('accounts.ledger.view') },
+};
+/** The page behind an automatic entry; null when the login may not read it. */
+export function sourceLink(entry: Pick<EntryRow, 'source_day_id' | 'source_ref'>, can: (code: PermissionCode) => boolean): { to: string; label: string } | null {
+  const ref = entry.source_ref ?? (entry.source_day_id ? { kind: 'POS_DAY' as const, id: entry.source_day_id } : null);
+  const source = ref && SOURCES[ref.kind];
+  return source?.may(can) ? { to: source.to(encodeURIComponent(ref!.id)), label: source.label } : null;
+}
 
 /** The six fixed groups, in the order and words of picture Main. */
 export const GROUP_HEADINGS: Record<AccountGroup, string> = {
@@ -162,7 +199,11 @@ const CODES: Record<string, string> = {
   OPENING_TOO_MANY_LINES: 'Purane baqaye mein bohat zyada naam hain, ek entry mein nahi aate.',
   OPENING_CUT_OFF_INVALID: 'Yeh raqam ab purani ho chuki hai. Raqam dobara layi gayi hai, dekh kar phir save karein.',
   // Entries from the counter (Mahir 10.3).
-  MONTH_HAS_UNPOSTED: 'Is mahine ka koi business day abhi khula hai ya us ki entry nahi likhi gayi. Us ke baad mahina band ho sakta hai.',
+  MONTH_HAS_UNPOSTED: 'Is mahine ka koi din ya kaghaz abhi hisaab mein nahi laga. Us ke baad mahina band ho sakta hai.',
+  // Purchase, stock and the month close (Mahir 10.4b).
+  MONTH_COUNT_MISSING: 'Mahine ke aakhri din har jagah ki ginti poori nahi. Phir bhi sirf Owner band kar sakta hai.',
+  EARLIER_MONTH_OPEN: 'Mahine tarteeb se band hote hain. Pehle pichla mahina band karein.',
+  TRY_AGAIN: 'Isi waqt koi aur record save ho raha hai, mahina band nahi hua. Chand second baad dobara karein.',
   LINE_IS_SORTED: 'Is entry ki koi line "To sort" mein sort ho chuki hai. Pehle us sort ki ulti entry karein.',
   ALREADY_SORTED: 'Is line mein itni raqam baqi nahi: koi aur ise sort kar chuka hai, ya sort Owner ki OK ke intezar mein hai.',
   SORT_BEFORE_LINE: 'Sort ki tareekh chuni hui line se pehle ki nahi ho sakti.',
@@ -196,6 +237,9 @@ export const ACCOUNTS_ERROR_CODES: readonly string[] = [...Object.keys(CODES), '
 const STALE_CODES: readonly string[] = ['ENTRY_NOT_WAITING', 'ENTRY_NOT_POSTED', 'REVERSAL_EXISTS', 'MONTH_STATE_CHANGED', 'ALREADY_SET_UP', 'OPENING_EXISTS'];
 export const isStale = (error: unknown) => error instanceof ApiError && STALE_CODES.includes(error.code);
 
+/** A long list is cut: the whole one stands on the page. */
+const someNames = (names: readonly string[]) => (names.length > 8 ? `${names.slice(0, 8).join(', ')} aur ${names.length - 8} aur` : names.join(', '));
+
 /** What the extra fields of an answer add to its text (contract 10.1, 11 and 10.2, 13). */
 function extraText({ code, details = {} }: ApiError): string {
   const names = (list: unknown) => (Array.isArray(list) ? list : [list]).map(account => (account as Partial<Account> | undefined)?.name).filter(Boolean).join(', ');
@@ -205,8 +249,11 @@ function extraText({ code, details = {} }: ApiError): string {
   if (code === 'OPENING_ACCOUNT_NOT_TYPED' && names(details.account)) return ` Khata: ${names(details.account)}.`;
   if (code === 'MONTH_HAS_UNPOSTED' && Array.isArray(details.unposted_days)) {
     const days = (details.unposted_days as Partial<PendingDay>[]).flatMap(day => (day.business_date ? [`${formatPlainDate(day.business_date)} (${day.reason === 'DAY_OPEN' ? 'khula hai' : 'likha nahi gaya'})`] : []));
-    if (days.length > 0) return ` Baqi din: ${days.join(', ')}.`;
+    const papers = Array.isArray(details.unposted_events) ? (details.unposted_events as PendingEvent[]).map(eventName) : [];
+    return `${days.length > 0 ? ` Baqi din: ${days.join(', ')}.` : ''}${papers.length > 0 ? ` Baqi kaghaz: ${someNames(papers)}.` : ''}`;
   }
+  if (code === 'MONTH_COUNT_MISSING' && Array.isArray(details.places) && details.places.length > 0) return ` Jagah: ${andList((details.places as UncountedPlace[]).map(place => place.name))}.`;
+  if (code === 'EARLIER_MONTH_OPEN' && typeof details.earlier_month === 'string') return ` Baqi: ${monthName(details.earlier_month)}.`;
   if (code === 'ALREADY_SORTED' && typeof details.left_amount === 'string') return ` Ab baqi: Rs ${balanceText(details.left_amount)}.`;
   if (code === 'SORT_BEFORE_LINE' && typeof details.line_date === 'string') return ` Line ki tareekh: ${formatPlainDate(details.line_date)}.`;
   if (code === 'OPENING_TOO_MANY_LINES' && typeof details.max_lines === 'number') return ` ${String(details.lines)} lines hain, zyada se zyada ${details.max_lines}.`;

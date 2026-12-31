@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   Button,
   EmptyState,
@@ -27,6 +28,7 @@ import { listSuppliers } from '../receiving/api';
 import { formatGrNumber, formatPlainDate, formatRsText } from '../receiving/helpers';
 import type { Supplier } from '../receiving/types';
 import { listPurchaseReturnPage } from './api';
+import { PurchaseReturnDetailDialog } from './PurchaseReturnDetailDialog';
 import { PurchaseReturnDialog } from './PurchaseReturnDialog';
 import type { PurchaseReturnListQuery, PurchaseReturnSummary, PurchaseReturnTotals, PurchaseReturnView } from './types';
 
@@ -87,6 +89,9 @@ function PurchaseReturnsContent({ canReturn }: { canReturn: boolean }) {
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [totals, setTotals] = useState<PurchaseReturnTotals | null>(null);
   const [dialog, setDialog] = useState<DialogState | null>(null);
+  // `?open=<return id>`: the link of an automatic accounting entry (Mahir 10.4b).
+  const [params, setParams] = useSearchParams();
+  const openId = params.get('open');
   useSlashFocus(searchRef, { onClear: () => setSearch('') });
   const appliedSearch = useDebouncedValue(search.trim(), PURCHASE_RETURNS_SEARCH_DEBOUNCE_MS);
 
@@ -250,6 +255,17 @@ function PurchaseReturnsContent({ canReturn }: { canReturn: boolean }) {
         {more && rows.length > 0 ? <LoadMore noun="returns" state={more} onLoadMore={list.loadMore} /> : null}
       </section>
 
+      {openId && !dialog ? (
+        <PurchaseReturnDetailDialog
+          key={openId}
+          id={openId}
+          onClose={() => {
+            const next = new URLSearchParams(params);
+            next.delete('open');
+            setParams(next, { replace: true });
+          }}
+        />
+      ) : null}
       {dialog?.kind === 'pick' ? (
         <PickReceiptDialog onPick={receiptId => setDialog({ kind: 'return', receiptId })} onClose={() => setDialog(null)} />
       ) : null}

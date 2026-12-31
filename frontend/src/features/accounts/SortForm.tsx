@@ -10,13 +10,11 @@ import { amountText, shortDay } from '../purchasing/supplier-ledger/messages';
 import { getYears } from './api';
 import { accountLabel, describeAccountsError, describeSortError, STATE_CHIP } from './messages';
 import { Block } from './parts';
-import { clearsItself, EMPTY_DRAFT, isOut, latestDate, lineReason, lineTitle, matchedPair, netOf, sortAccounts, sortInput, sortSums, targetAmounts, type Pick, type SortDraft, type SortErrors, type Target } from './to-sort';
+import { clearsItself, EMPTY_DRAFT, isOut, latestDate, lineReason, lineTitle, matchedPair, netOf, READ_AGAIN, sortAccounts, sortInput, sortSums, targetAmounts, type Pick, type SortDraft, type SortErrors, type Target } from './to-sort';
 import { MAX_ENTRY_LINES, NARRATION_MAX, type Account, type EntryDetail, type SortInput, type ToSortAccount } from './types';
 
 const NO_ERRORS: SortErrors = {};
 const paisaText = (value: bigint) => amountText(fromPaisa(value));
-/** Refusals that say the list is out of date: it is read again, what was typed stays. */
-const READ_AGAIN: readonly string[] = ['ALREADY_SORTED', 'LINE_NOT_FOUND', 'ENTRY_NOT_POSTED'];
 
 interface SortFormProps {
   account: ToSortAccount;

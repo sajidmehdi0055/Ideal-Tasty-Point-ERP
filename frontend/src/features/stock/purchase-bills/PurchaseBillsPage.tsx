@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   Badge,
   Button,
@@ -198,6 +198,9 @@ function PurchaseBillsContent({ canCreate, canViewPurchaseOrders, canViewPacks }
   const [locations, setLocations] = useState<StockLocation[]>([]);
   const [totals, setTotals] = useState<PurchaseBillTotals | null>(null);
   const [dialog, setDialog] = useState<DialogState | null>(null);
+  // `?open=<receipt id>`: the link of an automatic accounting entry (Mahir 10.4b). The receipt is read by itself, whatever the filters.
+  const [params, setParams] = useSearchParams();
+  const linkedReceipt = params.get('open');
   const [packsWanted, setPacksWanted] = useState(false);
   const packs = usePackLookup(canViewPacks && packsWanted);
 
@@ -404,6 +407,23 @@ function PurchaseBillsContent({ canCreate, canViewPurchaseOrders, canViewPacks }
           canViewPurchaseOrders={canViewPurchaseOrders}
           onSaved={handleSaved}
           onClose={() => setDialog(null)}
+        />
+      ) : null}
+      {linkedReceipt && !dialog ? (
+        <ReceiptDetailDialog
+          key={linkedReceipt}
+          summary={{ id: linkedReceipt, receipt_date: '', supplier_name: '', po_number: null }}
+          locationLabel="—"
+          items={items}
+          packs={packs}
+          onUnlabelled={() => setPacksWanted(true)}
+          onBillChanged={handleBillChanged}
+          onReturned={handleReturned}
+          onClose={() => {
+            const next = new URLSearchParams(params);
+            next.delete('open');
+            setParams(next, { replace: true });
+          }}
         />
       ) : null}
       {dialog?.kind === 'detail' ? (

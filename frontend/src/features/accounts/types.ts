@@ -46,6 +46,10 @@ export interface Month {
   waiting_entries: number;
   /** Mahir 10.3: business days of the month that are open or have no entry yet; the month is not locked before. */
   unposted_days?: number;
+  /** Mahir 10.4b: bills, supplier money, returns and wastage of the month without their entry yet. */
+  unposted_events?: number;
+  /** Mahir 10.4b: the food cost of its lock; null while it is open and for a month before the books begin. */
+  close?: MonthClose | null;
   allowed: { lock: boolean; reopen: boolean };
 }
 export interface Year {
@@ -122,6 +126,8 @@ export interface EntryRow {
   file_count: number;
   /** Mahir 10.3: the business day of an automatic counter entry (its day report); else null. */
   source_day_id?: string | null;
+  /** Mahir 10.4b: what an automatic entry was made from; `id` opens it. */
+  source_ref?: SourceRef | null;
   allowed: { decide: boolean; reverse: boolean; add_file: boolean };
 }
 export interface EntryDetail extends EntryRow {
@@ -300,6 +306,10 @@ export interface PostingRun {
   posted: number;
   nothing: number;
   pending: Omit<PendingDay, 'closed_at'>[];
+  /** Mahir 10.4b: the same for bills, supplier money, returns and wastage. */
+  posted_events: number;
+  nothing_events: number;
+  pending_events: PendingEvent[];
   busy: boolean;
 }
 
@@ -386,7 +396,8 @@ export interface CheckedDay {
   rider_debt: PartyCheck | null;
   customers: PartyCheck | null;
 }
-export interface Checks {
+/** The checks of the counter (10.3); with purchase and stock: `Checks`. */
+export interface CounterChecks {
   month: string;
   /** The day the books start; null: no opening balances yet, so nothing is compared. */
   start_date: string | null;
@@ -398,4 +409,131 @@ export interface Checks {
   pending: PendingDay[];
   to_sort: (Compared & { account: ToSortAccount })[];
   both_sides: Compared;
+}
+
+/* Mahir 10.4b entries from purchase and stock, exactly as backend/src/accounts/domain/stock-entries.ts. */
+
+export type EventKind = 'PURCHASE_BILL' | 'PURCHASE_RETURN' | 'SUPPLIER_PART' | 'SUPPLIER_OPENING' | 'WASTAGE';
+export interface PendingEvent {
+  kind: EventKind;
+  source_id: string;
+  step: 'SAVED' | 'COUNTED' | 'REVERSED' | 'APPROVED';
+  /** GR-, RT-, SP- or WST- number; null for a supplier's old balance. */
+  number: string | null;
+  event_date: string;
+  /** The day the entry would get now: today when the month of `event_date` is locked. */
+  entry_date: string;
+  reason: 'WAITING' | 'NO_YEAR';
+}
+/** In the checks only; null: no supplier (wastage). */
+export interface NamedPendingEvent extends PendingEvent {
+  supplier_name: string | null;
+}
+export interface SourceRef {
+  kind: 'POS_DAY' | 'RECEIPT' | 'PURCHASE_RETURN' | 'SUPPLIER_PAYMENT' | 'SUPPLIER' | 'WASTAGE' | 'MONTH';
+  id: string;
+}
+
+export interface PurchaseTax {
+  claimed_back: boolean;
+  /** Both null: nobody changed it yet (yes from the start). */
+  changed_by: string | null;
+  changed_at: string | null;
+  claim_balance: string;
+}
+
+/** First the cash line, then the supplier's; the software only proposes. */
+export interface SortPair {
+  lines: [ToSortLine, ToSortLine];
+  amount: string;
+}
+
+export interface UncountedPlace {
+  location_id: string;
+  name: string;
+  items: number;
+  open_counts: number;
+}
+export type UnvaluedItem = Omit<UnvaluedStock, 'item_code'> & { unit: string | null };
+/** food_used = opening + purchases - returned + returned_lost - wasted - closing = adjusted + count_difference + returned_lost + other_used. */
+export interface FoodFigures {
+  opening_stock: string;
+  purchases: string;
+  returned: string;
+  returned_lost: string;
+  wasted: string;
+  adjusted: string;
+  count_difference: string;
+  other_used: string;
+  closing_stock: string;
+  food_used: string;
+  /** Food used + wastage. */
+  food_cost: string;
+}
+export interface MonthClose {
+  close_no: number;
+  entry: { id: string; number: string } | null;
+  figures: FoodFigures;
+  /** Not empty: "ginti poori nahi", closed by the Owner nevertheless. */
+  uncounted: UncountedPlace[];
+  unvalued: UnvaluedItem[];
+  closed_by: string | null;
+  closed_at: string;
+}
+export type MonthBlocker = 'MONTH_LOCKED' | 'YEAR_CLOSED' | 'MONTH_NOT_OVER' | 'MONTH_HAS_WAITING' | 'MONTH_HAS_UNPOSTED' | 'EARLIER_MONTH_OPEN';
+export interface ClosePreview {
+  id: string;
+  start_date: string;
+  end_date: string;
+  status: 'OPEN' | 'LOCKED';
+  blocked_by: MonthBlocker[];
+  waiting_entries: number;
+  unposted_days: Omit<PendingDay, 'closed_at'>[];
+  unposted_events: PendingEvent[];
+  earlier_month: string | null;
+  /** null: a month before the books begin; it is locked without a food cost. */
+  figures: FoodFigures | null;
+  uncounted: UncountedPlace[];
+  unvalued: UnvaluedItem[];
+  can_lock: boolean;
+  /** A place was not counted: only an Owner locks, naming the places. */
+  needs_owner: boolean;
+}
+
+/** Per calendar day; null while an entry up to it is missing. */
+export interface SupplierCheck {
+  date: string;
+  suppliers: PartyCheck | null;
+}
+export interface StockCheck {
+  date: string;
+  purchases: Compared | null;
+  returned: Compared | null;
+  wasted: Compared | null;
+}
+export interface LateEntry {
+  id: string;
+  number: string;
+  kind: EventKind;
+  narration: string;
+  event_date: string;
+  entry_date: string;
+}
+export interface UnratedWastage {
+  number: string;
+  date: string;
+  /** Without a rate; `quantity` in `unit`. */
+  items: { name: string; quantity: string; unit: string }[];
+  /** Some items had a rate and are in an entry. */
+  partly: boolean;
+}
+export interface Checks extends CounterChecks {
+  suppliers: SupplierCheck[];
+  stock: StockCheck[];
+  /** Only of a locked month; `report_value`: the Stock value report, for information. */
+  closing_stock: (Compared & { report_value: string }) | null;
+  late: LateEntry[];
+  unrated_wastage: UnratedWastage[];
+  /** Every event without its entry, of any month. */
+  pending_events: NamedPendingEvent[];
 }

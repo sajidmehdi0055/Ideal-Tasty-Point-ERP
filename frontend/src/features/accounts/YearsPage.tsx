@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Badge, Button, ErrorBox, ErrorState, Input, LoadingState, Modal, NoAccessState, PageIntro, Select, TableBody, TableCell, TableHead, TableHeaderCell, TableRow, useToast } from '../../design-system/components';
 import { useCan } from '../../lib/auth';
 import { NO_PERMISSION_MESSAGE } from '../../lib/auth-types';
@@ -8,8 +9,9 @@ import { ReasonPrompt } from '../purchasing/purchase-orders/ReasonDialog';
 import { useAnswer, useRefetchOnFocus } from '../purchasing/supplier-ledger/hooks';
 import { shortDay } from '../purchasing/supplier-ledger/messages';
 import { formatPlainDate } from '../stock/receiving/helpers';
-import { createYear, getYears, lockMonth, reopenMonth, setUpAccounts } from './api';
-import { describeAccountsError, isStale, monthName, REASON_LABELS } from './messages';
+import { createYear, getYears, reopenMonth, setUpAccounts } from './api';
+import { balanceText, describeAccountsError, isStale, monthName, REASON_LABELS } from './messages';
+import { MonthCloseDialog, MonthFiguresDialog } from './MonthClose';
 import { OpeningBalances, useSeesOpening } from './OpeningBalances';
 import { Block, Footnote, NotSetUp } from './parts';
 import type { Month, Year } from './types';
@@ -21,23 +23,25 @@ const MONTH_OPTIONS = Array.from({ length: 12 }, (_, index) => {
 const YEAR_MIN = 2000;
 const YEAR_MAX = 2100;
 
-type Asking = { kind: 'lock' | 'reopen'; month: Month } | { kind: 'next'; start: string } | { kind: 'setup'; start: string };
+type Asking = { kind: 'lock' | 'reopen' | 'figures'; month: Month } | { kind: 'next'; start: string } | { kind: 'setup'; start: string };
 
 const stateBadge = (open: boolean) => <Badge tone={open ? 'success' : 'info'}>{open ? 'Khula' : 'Band'}</Badge>;
 
-/** Why an open month has no "Mahina band karein" (contract 4: the month is over and has no waiting entry; 10.3: every business day has its entry). */
+/** Why an open month has no "Mahina band karein" (contract 4: the month is over and has no waiting entry; 10.3 and 10.4b: every day and paper has its entry). */
 function lockNote(month: Month): string {
   if (!month.over) return 'Mahina abhi khatam nahi hua';
   if (month.waiting_entries > 0) return `${month.waiting_entries} entry Owner ki OK ke intezar mein`;
-  if (month.unposted_days) return `${month.unposted_days} din abhi khula hai ya likha nahi gaya`;
-  return '–';
+  const papers = month.unposted_events ? `${month.unposted_events} kaghaz abhi likhe nahi gaye` : '';
+  if (month.unposted_days) return `${month.unposted_days} din abhi khula hai ya likha nahi gaya${papers ? `, ${papers}` : ''}`;
+  return papers || '–';
 }
 
 /**
  * Financial saal, mahine aur purane baqaye `/accounts/years` (Mahir 10.1 contract status block and 7, 10.2 contract
  * 10; picture Year). Before the set-up the Owner (`accounts.period.reopen`) gives the first month; after
  * it the years and their months, lock (`accounts.period.lock`) and reopen with a reason (Owner). The server's
- * `allowed` decides each month's button.
+ * `allowed` decides each month's button; the lock shows the food cost first (10.4b, MonthClose.tsx), and `?month=<id>`
+ * opens one month (the link of its automatic entry).
  */
 export function YearsPage() {
   const can = useCan();
@@ -54,7 +58,8 @@ function Years() {
   const { state, value: answer, retry } = useAnswer('years', getYears, describeAccountsError);
   useRefetchOnFocus(retry);
   const [yearId, setYearId] = useState('');
-  const [asking, setAsking] = useState<Asking | null>(null);
+  const [params, setParams] = useSearchParams();
+  const [asked, setAsking] = useState<Asking | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string>();
   const seesOpening = useSeesOpening();
@@ -69,8 +74,17 @@ function Years() {
   const shown = years.find(year => year.id === yearId) ?? years.find(year => year.start_date <= today && today <= year.end_date) ?? years[years.length - 1] ?? null;
   const last = years.reduce<Year | null>((latest, year) => (latest === null || year.end_date > latest.end_date ? year : latest), null);
 
+  const linked = params.get('month');
+  const linkedMonth = linked ? years.flatMap(year => year.months).find(month => month.id === linked) : undefined;
+  const asking = asked ?? (linkedMonth ? { kind: 'figures' as const, month: linkedMonth } : null);
+
   function close() {
     setAsking(null);
+    if (linked) {
+      const next = new URLSearchParams(params);
+      next.delete('month');
+      setParams(next, { replace: true });
+    }
     setError(undefined);
   }
 
@@ -146,13 +160,14 @@ function Years() {
             }
           >
             <div className="overflow-x-auto">
-              <table aria-labelledby="accounts-months" className="w-full min-w-[640px] text-left text-sm">
+              <table aria-labelledby="accounts-months" className="w-full min-w-[820px] text-left text-sm">
                 <TableHead>
                   <tr>
-                    <TableHeaderCell className="w-[20%]">Mahina</TableHeaderCell>
-                    <TableHeaderCell className="w-[16%]">Halat</TableHeaderCell>
+                    <TableHeaderCell className="w-[16%]">Mahina</TableHeaderCell>
+                    <TableHeaderCell className="w-[20%]">Halat</TableHeaderCell>
+                    <TableHeaderCell className="w-[15%] text-right">Khane ki laagat</TableHeaderCell>
                     <TableHeaderCell>Kis ne band kiya</TableHeaderCell>
-                    <TableHeaderCell className="w-[28%]">Kaam</TableHeaderCell>
+                    <TableHeaderCell className="w-[24%]">Kaam</TableHeaderCell>
                   </tr>
                 </TableHead>
                 <TableBody>
@@ -164,7 +179,26 @@ function Years() {
                         <th scope="row" className="px-4 py-3 text-left text-sm font-bold text-ink">
                           {name}
                         </th>
-                        <TableCell>{stateBadge(month.status === 'OPEN')}</TableCell>
+                        <TableCell>
+                          <span className="flex flex-wrap gap-1.5">
+                            {stateBadge(month.status === 'OPEN')}
+                            {month.close && month.close.uncounted.length > 0 ? <Badge tone="warning">Ginti poori nahi</Badge> : null}
+                          </span>
+                        </TableCell>
+                        <TableCell className="text-right tabular-nums">
+                          {month.close ? (
+                            <button
+                              type="button"
+                              aria-label={`Khane ki laagat dekhein: ${name}, ${balanceText(month.close.figures.food_cost)}`}
+                              onClick={() => setAsking({ kind: 'figures', month })}
+                              className="rounded-control font-semibold underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus"
+                            >
+                              {balanceText(month.close.figures.food_cost)}
+                            </button>
+                          ) : (
+                            <span className="text-[13px] text-ink-muted">{month.status === 'OPEN' && month.over ? 'Abhi nahi' : '–'}</span>
+                          )}
+                        </TableCell>
                         <TableCell>{month.status === 'LOCKED' ? who : who ? `Dobara khola: ${who}${month.reason ? ` · ${month.reason}` : ''}` : ''}</TableCell>
                         <TableCell>
                           {month.allowed.lock ? (
@@ -176,7 +210,22 @@ function Years() {
                               Dobara kholein
                             </Button>
                           ) : (
-                            <span className="text-[13px] text-ink-muted">{month.status === 'OPEN' && can('accounts.period.lock') && shown.status === 'OPEN' ? lockNote(month) : '–'}</span>
+                            <span className="text-[13px] text-ink-muted">
+                              {month.status === 'OPEN' && can('accounts.period.lock') && shown.status === 'OPEN' ? lockNote(month) : '–'}
+                              {month.status === 'OPEN' && can('accounts.period.lock') && shown.status === 'OPEN' && (month.unposted_days || month.unposted_events) && month.over ? (
+                                <>
+                                  {' '}
+                                  <button
+                                    type="button"
+                                    aria-label={`Kya baqi hai: ${name}`}
+                                    onClick={() => setAsking({ kind: 'lock', month })}
+                                    className="rounded-control font-semibold text-info-700 underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus"
+                                  >
+                                    Kya baqi hai
+                                  </button>
+                                </>
+                              ) : null}
+                            </span>
                           )}
                         </TableCell>
                       </TableRow>
@@ -218,14 +267,13 @@ function Years() {
 
   let overlay: ReactNode = null;
   if (asking?.kind === 'lock') {
-    const name = monthName(asking.month.start_date);
-    overlay = confirm(
-      `${name} band karein?`,
-      <p>Is ke baad is mahine mein koi nayi entry nahi ho sakti. Dobara sirf Owner khol sakta hai, wajah likh kar.</p>,
-      'Haan, band karein',
-      () => lockMonth(asking.month.id, keyFor(`lock:${asking.month.id}`)),
-      `${name} band ho gaya`,
-    );
+    const done = () => {
+      close();
+      changed();
+    };
+    overlay = <MonthCloseDialog key={asking.month.id} month={asking.month} onClose={close} onLocked={done} onStale={done} />;
+  } else if (asking?.kind === 'figures') {
+    overlay = <MonthFiguresDialog month={asking.month} onClose={close} />;
   } else if (asking?.kind === 'reopen') {
     const name = monthName(asking.month.start_date);
     overlay = (
@@ -281,7 +329,7 @@ function Years() {
       {setUp ? (
         <Footnote>
           {seesOpening ? 'Purane baqaye ek dafa likhe jate hain, us subah jab hisaab shuru ho. Customers, suppliers aur stock ki raqam software apni list se khud uthata hai. ' : ''}
-          Band mahina sirf Owner dobara khol sakta hai, wajah likh kar.
+          Mahine tarteeb se band hote hain: pehle December, phir January. Koi kaghaz ya din abhi hisaab mein na laga ho to button ki jagah us ka naam aata hai. Band mahina sirf Owner dobara khol sakta hai, wajah likh kar.
         </Footnote>
       ) : null}
       {overlay}

@@ -6,6 +6,7 @@ import { plainText } from '../../platform/text/plain-text.js';
 import { bigintText, cursorParam, dateParam, limitParam } from '../../platform/validation/paging.js';
 import { idSchema, rupees } from '../../platform/validation/schemas.js';
 import { formatEntryNumber, MAX_ENTRY_LINES, type Account, type EntryKind } from './ledger.js';
+import type { PendingEvent } from './stock-entries.js';
 
 /**
  * Mahir parity slice 10.3, entries from the counter (docs/engineering/mahir-10.3-counter-entries-contract.md 2, 5 to 8):
@@ -36,7 +37,11 @@ export interface Links { heads: Link[]; methods: (Link & { kind: string })[] }
 export type PostingAnswer = 'POSTED' | 'NOTHING_TO_POST' | 'ALREADY_POSTED' | 'DAY_OPEN' | 'DAY_NOT_FOUND' | 'NO_OPENING' | 'NOT_SETTLED' | 'BUSY' | 'READ_ONLY_COPY';
 export type PendingReason = 'DAY_OPEN' | 'NO_YEAR' | 'YEAR_CLOSED' | 'MONTH_LOCKED' | 'WAITING';
 export interface PendingDay { day_id: string; business_date: string; closed_at: string | null; reason: PendingReason }
-export interface PostingRun { posted: number; nothing: number; pending: Omit<PendingDay, 'closed_at'>[]; busy: boolean }
+/** `posted` and `nothing` count business days, `posted_events` and `nothing_events` bills, returns, supplier money and wastage (10.4b). */
+export interface PostingRun {
+  posted: number; nothing: number; pending: Omit<PendingDay, 'closed_at'>[]; busy: boolean;
+  posted_events: number; nothing_events: number; pending_events: PendingEvent[];
+}
 export const postingRunSchema = z.object({}).strict();
 
 /* ---------- to sort ---------- */
@@ -150,7 +155,8 @@ export interface CheckedDay {
   rider_debt: PartyCheck | null;
   customers: PartyCheck | null;
 }
-export interface Checks {
+/** What the counter's days are compared with; the whole answer adds purchase and stock (stock-entries.ts). */
+export interface CounterChecks {
   month: string;
   /** The day the books start; null: no opening balances yet, so nothing is compared. */
   start_date: string | null;
@@ -200,7 +206,7 @@ export interface CheckFigures {
 
 const S1_RULES = ['C1', 'C2'];
 const S3_RULES = ['C1', 'C3', 'C11', 'C13'];
-const compared = (ledger: bigint, source: bigint): Compared => ({ ledger: money(ledger), source: money(source), difference: money(ledger - source) });
+export const compared = (ledger: bigint, source: bigint): Compared => ({ ledger: money(ledger), source: money(source), difference: money(ledger - source) });
 const total = (amounts: Iterable<string>) => { let sum = 0n; for (const amount of amounts) sum += signedPaisa(amount); return sum; };
 const reportKind = (kind: string): CheckKind => (kind === 'ONLINE' || kind === 'BANK' ? 'BANK' : kind as CheckKind);
 
@@ -211,7 +217,7 @@ export function comparableDates(days: readonly { business_date: string }[], pend
 }
 
 /** Contract 7: every comparison of the month. `may`: whose names the caller may see. */
-export function buildChecks(month: string, startDate: string | null, checkedAt: string, f: CheckFigures, may: { customers: boolean; riders: boolean }): Checks {
+export function buildChecks(month: string, startDate: string | null, checkedAt: string, f: CheckFigures, may: { customers: boolean; riders: boolean }): CounterChecks {
   const reasons = new Map(f.pending.map(day => [day.day_id, day.reason]));
   const dates = new Set(comparableDates(f.days, f.pending));
   const lastOfDate = new Map(f.days.map(day => [day.business_date, day.day_id]));
