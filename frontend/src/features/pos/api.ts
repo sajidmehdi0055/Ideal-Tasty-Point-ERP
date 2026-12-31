@@ -1,3 +1,6 @@
+import type {
+  CallsReport, CrmCallsQuery, CrmMonthCustomer, CrmRange, CrmTopQuery, FeedbackReport, ListsReport, MonthGroup, ReturningReport, TopReport,
+} from './pay/crm-report-types';
 import { apiClient, downloadCsv } from '../../lib/api-client';
 import { getPage, queryString, type PageResult } from '../../lib/paging';
 import type {
@@ -676,6 +679,18 @@ export const listFollowUpHistory = (query: { person?: string | undefined; custom
   getPage<FollowUpHistoryRow>(`${FOLLOW_UPS}/history${queryString({ ...query })}`);
 export const listFollowUpStaff = () => apiClient.get<{ items: { id: string; name: string }[] }>(`${FOLLOW_UPS}/staff`);
 export const getFollowUp = (callId: string) => apiClient.get<FollowUpCallDetail>(`${FOLLOW_UPS}/${id(callId)}`);
+/** CRM-5 (crm-5-reports-contract.md 3). */
+const CRM_REPORTS = '/api/pos/crm-reports';
+export type CrmReportCode = 'returning' | 'top' | 'calls' | 'feedback' | 'lists';
+export const getCrmReturning = (range: CrmRange) => apiClient.get<ReturningReport>(`${CRM_REPORTS}/returning${queryString({ ...range })}`);
+export const listCrmMonthCustomers = (query: { month: string; group: MonthGroup; limit?: number; cursor?: string | null }) =>
+  getPage<CrmMonthCustomer>(`${CRM_REPORTS}/returning/customers${queryString({ ...query })}`);
+export const getCrmTop = (query: CrmTopQuery) => apiClient.get<TopReport>(`${CRM_REPORTS}/top${queryString({ ...query })}`);
+export const getCrmCalls = (query: CrmCallsQuery) => apiClient.get<CallsReport>(`${CRM_REPORTS}/calls${queryString({ ...query })}`);
+export const getCrmFeedback = (range: CrmRange) => apiClient.get<FeedbackReport>(`${CRM_REPORTS}/feedback${queryString({ ...range })}`);
+export const getCrmLists = (range: CrmRange) => apiClient.get<ListsReport>(`${CRM_REPORTS}/lists${queryString({ ...range })}`);
+export const downloadCrmReport = (report: CrmReportCode, query: Record<string, string | undefined>) =>
+  downloadCsv(`${CRM_REPORTS}/${report}.csv${queryString(query)}`, `crm-${report}.csv`);
 export const listSpecialDays = (query: { days: string; limit?: number; cursor?: string | null }) => getPage<SpecialDayRow>(`/api/pos/special-days${queryString({ ...query })}`);
 export const makeFollowUps = (body: FollowUpMakeBody, key: string) =>
   apiClient.post<{ calls: { id: string; customer_id: string }[] }>(FOLLOW_UPS, body, { headers: { 'Idempotency-Key': key } });

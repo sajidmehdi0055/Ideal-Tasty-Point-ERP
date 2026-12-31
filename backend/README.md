@@ -328,6 +328,10 @@ Contract: [crm-4-special-days-contract.md](../docs/engineering/crm-4-special-day
 
 **Upgrading to CRM-4:** stop the API, take a backup, run `npm run migrate` (migration `202612310800_pos_customer_special_days`; owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (without the new grants no customer can be saved and no call made), then start the new build and the new frontend together. The Down migration refuses once a birthday without a year, a named day or a call made for a special day exists.
 
+## CRM reports (CRM-5)
+
+Contract: [crm-5-reports-contract.md](../docs/engineering/crm-5-reports-contract.md). `GET /api/pos/crm-reports/{returning,returning/customers,top,calls,feedback,lists}` with `crm.followup.manage`, and the five reports as `.csv` with `customer.export` too. Reads only: no migration, no grant. The CSV of customers, complaints and reviews now gives the restaurant's time instead of UTC.
+
 ## Daily variance (Mahir 6.6)
 
 Contract: [mahir-6.6-daily-variance-contract.md](../docs/engineering/mahir-6.6-daily-variance-contract.md). `GET /api/inventory/reports/daily-variance` (one day) and `/item-variance` (one item at one place, at most 31 days), each with `/export.csv`: `count.finalise` + `item.cost.view`. From the last posted count to this one; the difference and its Rs are Din ka hisaab's (`src/inventory/persistence/count-difference-sql.ts`). Read only, no migration.

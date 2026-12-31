@@ -51,6 +51,8 @@ export const csvRow = (cells: Cell[]) => cells.map(csvCell).join(',');
  * read as the UTC day in Excel. Moved here from the 6.x stock report export (Mahir 4.7) so every export shares it.
  */
 export const karachiDateTime = (iso: string) => new Date(iso).toLocaleString('sv-SE', { timeZone: 'Asia/Karachi' });
+/** That moment as a cell; empty when there is none. */
+export const moment = (iso: string | null | undefined) => text(iso ? karachiDateTime(iso) : null);
 
 /** A moment as a cell in Karachi time; empty when there is none. */
 export const moment = (iso: string | null | undefined): Cell => text(iso ? karachiDateTime(iso) : null);
