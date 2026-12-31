@@ -636,12 +636,13 @@ export class PgProductionRepository implements ProductionRepository {
       throw approvalOnly();
     }
     await lockedPacks(client, [{ item_id: header.item_id, pack_variant_id: header.pack_variant_id }, ...others, ...lines], false);
-    const rates = await readLineRates(client, auth.branchId, used.map(line => line.item_id));
     const moves = [
       ...outputs.map(output => ({ itemId: output.item_id, type: 'PRODUCTION_OUTPUT' as const, delta: output.quantity_base! })),
       ...used.map(line => ({ itemId: line.item_id, type: 'PRODUCTION_INPUT' as const, delta: `-${line.quantity_base}` })),
     ].sort((a, b) => (a.itemId < b.itemId ? -1 : 1));
     await lockStockPairs(client, moves.map(move => ({ itemId: move.itemId, locationId: header.location_id })));
+    // Under the pair locks, as the wastage approval: a receipt of these goods at this place is either in the average or comes after.
+    const rates = await readLineRates(client, auth.branchId, used.map(line => line.item_id));
     // PKQ-122: inputs may go below zero (the one switch shared with wastage); a no-op while it allows it.
     await checkOutflowStock(client, header.location_id, used.map(line => ({ itemId: line.item_id, quantityBase: line.quantity_base })),
       short => new AppError(409, 'PRODUCTION_STOCK_SHORT', 'Not enough stock at this location for this production', { lines: short }));

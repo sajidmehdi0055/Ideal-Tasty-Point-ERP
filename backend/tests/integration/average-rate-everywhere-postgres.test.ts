@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createHarness, uniq } from './helpers/pos2-harness.js';
+import { createHarness, sleep, uniq } from './helpers/pos2-harness.js';
 import { key, rcp1Fixtures } from './helpers/rcp1-fixtures.js';
 
 /**
@@ -81,6 +81,8 @@ describe('wastage (criteria 1 to 4, 6)', () => {
     const bag = await pack(oil.id);
     await receive(oil.id, bag, '1000');
     await receive(oil.id, bag, '1500');
+    // The average comes before the default price (999), also in the item list and its value.
+    expect(await levels(oil.id)).toMatchObject({ avg_cost: '125.000000', unit_cost: '125.000000', cost_source: 'AVERAGE', stock_value: '2500.00' });
     expect(await preview(oil.id, '1')).toMatchObject({ total: '125.00', lines: [{ rate: '125.00', cost: '125.00' }] });
     const [first, second] = [await waste(oil.id, '1', 'Keeper'), await waste(oil.id, '1', 'Keeper')];
     expect(await get(`/api/inventory/wastage/${first.id}`)).toMatchObject({ value: '125.00', value_is_estimate: true, lines: [{ rate_source: 'AVERAGE' }] });
@@ -142,7 +144,7 @@ describe('recipes, batch recipes and production equal the Food cost report (crit
     const category = (await post('/api/pos/menu/categories', { name: uniq('Cat') })).id;
     const made = await post('/api/pos/menu/items', { kind: 'ITEM', name, category_id: category, department_id: f.menu.pizzaDept, sizes: [{ name: 'Regular', price: '900' }] });
     dish = { name, size: made.sizes[0].id };
-    await save(`/api/inventory/recipes/${dish.size}`, { lines: [line(butter.id, '0.5'), line(salt.id, '0.015'), line(masala.id, '0.123456'),
+    await save(`/api/inventory/recipes/${dish.size}`, { lines: [line(butter.id, '3'), line(salt.id, '0.015'), line(masala.id, '0.123456'),
       line(gravy.id, '0.777'), line(paste.id, '0.1'), line(f.cheese.id, '0.2', { order_types: ['DELIVERY'] })] });
   }, 120_000);
 
@@ -156,8 +158,8 @@ describe('recipes, batch recipes and production equal the Food cost report (crit
     }
     expect((dineIn.ingredients as Json[]).map(i => i.rate_source)).toEqual(['AVERAGE', 'DEFAULT', 'BATCH_RECIPE', 'BATCH_RECIPE', 'DEFAULT']);
     expect(active.cost_total).toEqual({ known: dineIn.recipe_cost, lines_without_price: 1 }); // the cheese, for delivery only, has no rate
-    // The figure by hand of the first line: 0.5 × 130.333333, not × 130.33 (65.165 would round up the same; 3 kg does not).
-    expect(shown.get(butter.id)).toMatchObject({ rate: '130.333333', rate_per_base: '130.33', line_cost: '65.17' });
+    // By hand: 3 × 130.333333 = 391.00; with the shown 130.33 it would be 390.99.
+    expect(shown.get(butter.id)).toMatchObject({ rate: '130.333333', rate_per_base: '130.33', line_cost: '391.00' });
     // Every line with a rate: the total for the order type that takes the cheese too.
     await h.ok('Owner', 'PATCH', `/api/inventory/items/${f.cheese.id}`, { default_price: '1450' }, 200);
     const now = (await get(`/api/inventory/recipes/${dish.size}`)).active;
@@ -230,6 +232,40 @@ describe('production taken back (criterion 7)', () => {
       expect(await storedLines('production_batch_line', 'batch_id', reversal.id)).toEqual(lines);
       expect(await storedLines('production_batch_line', 'batch_id', production.id)).toEqual(lines);
     }
+  });
+});
+
+describe('finalize against a receipt of the same item and place', () => {
+  it('waits for an open receipt and stores the average after it', async () => {
+    const sugar = await item('Sugar');
+    const bag = await pack(sugar.id);
+    await receive(sugar.id, bag, '1000');
+    const out = await item('Syrup', undefined, 'WIP_SEMI_FINISHED');
+    const draft = await post('/api/inventory/productions', { mode: 'MANUAL', outputs: [{ item_id: out.id, quantity: '1' }], lines: [{ item_id: sugar.id, quantity: '2' }],
+      location_id: f.store.id }, 'Owner', 201, key());
+    const waiting = async (count: number) => {
+      const read = () => h.count(`SELECT count(*) AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted
+        AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`);
+      for (let i = 0; i < 100 && await read() < count; i += 1) await sleep(50);
+      expect(await read()).toBe(count);
+    };
+    // The receipt already holds the item + place lock and stops at the item's cost lock, held here: open, not committed.
+    const gate = await h.admin.connect();
+    try {
+      await gate.query('BEGIN');
+      await gate.query("SELECT pg_advisory_xact_lock(hashtextextended('item_cost:' || $1::text, 0))", [sugar.id]);
+      const receipt = receive(sugar.id, bag, '2000');
+      await waiting(1);
+      const finalized = post(`/api/inventory/productions/${draft.id}/finalize`, { revision: 0 }, 'Owner', 200, key());
+      await waiting(2);
+      await gate.query('COMMIT');
+      await receipt;
+      expect((await finalized).total_cost).toBe('300.00');
+    } finally {
+      await gate.query('ROLLBACK');
+      gate.release();
+    }
+    expect(await storedLines('production_batch_line', 'batch_id', draft.id)).toEqual([{ rate: '150.000000', rate_source: 'AVERAGE', cost: '300.00' }]);
   });
 });
 

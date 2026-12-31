@@ -48,7 +48,8 @@ Written and tested on this branch. It widens two CHECKs, `wastage_line_rate_sour
 
 - **Old rows:** not read into anything, not rewritten; they keep `PURCHASE` with rate and cost.
 - **Down:** exact while no line has a new source. Afterwards it **refuses**, because turning `AVERAGE` into `PURCHASE` would falsify history.
-- **Recovery:** the older program version runs on the new schema (it only writes the two old values), so going back means the old program, not Down. Impact: a short exclusive lock on the two tables while the CHECK reads them.
+- **Recovery:** a forward fix. `deploy` refuses a version that lacks a migration the database has, and after a database change `rollback` needs `--restore-data`, which takes the data back to that moment: what was entered since leaves the ERP. Impact of the Up: a short exclusive lock on the two tables while the CHECK reads them.
+- **VPS live copy:** rebuild it right after the restaurant server is updated. The old copy's CHECK refuses the new sources, so the first new line with `AVERAGE` or `DEFAULT` stops the replication (from the code and PostgreSQL's behaviour, not run).
 - **Order:** the migration must be in before the new program starts; otherwise the first approval or finalize fails (visibly, nothing saved).
 - **Number:** the migration tool refuses a lower number after a higher one. 0760 to 0820 must merge before 0830, or this one is renumbered (Master, at merge).
 

@@ -100,7 +100,7 @@ function buildStockTiles(items: Item[] | null, summary: ItemValueSummary | null)
     tiles.push({ id: 'below_reorder', label: 'Below reorder', value: below, note: 'on the Reorder list' });
   }
   if (summary) {
-    tiles.push({ id: 'no_price', label: 'No price', value: summary.items_without_price, note: 'active items: no receipt, no default price', tone: 'neutral' });
+    tiles.push({ id: 'no_price', label: 'No price', value: summary.items_without_price, note: 'only active items', tone: 'neutral' });
   }
   return tiles;
 }
@@ -361,6 +361,12 @@ function ItemListContent({ canCreate, canEdit, access }: { canCreate: boolean; c
             </>
           }
         />
+
+        {status === 'live' && levelFilter === 'no_price' && shownItems.some(item => !item.active) ? (
+          <p role="status" className="px-4 pb-3 text-xs text-ink-secondary">
+            Inactive items are included in this list; the “No price” card counts active items only.
+          </p>
+        ) : null}
 
         {status === 'live' && truncated ? <TruncationBanner className="mx-4 mb-3" /> : null}
 

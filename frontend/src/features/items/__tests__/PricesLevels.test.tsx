@@ -187,6 +187,11 @@ describe('All items — stock and price columns (F-1)', () => {
     expect(screen.getByLabelText('Stock summary')).toHaveTextContent('No price1');
     expect(within(table).getAllByRole('row')).toHaveLength(1 + 1);
     expect(row('Salt')).toBeInTheDocument();
+    expect(screen.queryByText(/Inactive items are included/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Show inactive' }));
+    expect(within(table).getAllByRole('row')).toHaveLength(1 + 2);
+    expect(screen.getByText(/Inactive items are included in this list; the “No price” card counts active items only/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Show inactive' }));
     // An inactive item says so beside its name while the Status column is off.
     await userEvent.click(screen.getByRole('button', { name: 'All' }));
     await userEvent.click(screen.getByRole('checkbox', { name: 'Show inactive' }));
