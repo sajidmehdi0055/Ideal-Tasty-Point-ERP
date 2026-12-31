@@ -11,7 +11,7 @@ export const KIND_NAMES: Record<Exclude<PaymentRow['kind'], 'METHOD'>, string> =
   CANCELLED_LATER: 'Din band hone ke baad cancel',
   EARLIER_ORDERS: 'Pehle ke dinon ke orders ka paisa',
   // Mahir 11.3: handed over at the cash total, received digitally on a later day.
-  TAX_DIFFERENCE: 'Tax ka farq (rider, digital payment)',
+  TAX_DIFFERENCE: 'Tax ka farq (rider ya Due, digital payment)',
 };
 export function paymentName(row: PaymentRow): string {
   if (row.kind !== 'METHOD') return KIND_NAMES[row.kind];

@@ -91,7 +91,7 @@ describe('Sale report', () => {
     await screen.findByRole('table', { name: 'Din ke hisaab se sale' });
     expect(heads('Din ke hisaab se sale').slice(-2)).toEqual(['Pehle ke din', 'Tax ka farq']);
     expect(cells('Din ke hisaab se sale', 'Total').at(-1)).toBe('70');
-    expect(screen.getByTestId('extra-note')).toHaveTextContent('Tax ka farq (rider, digital payment)');
+    expect(screen.getByTestId('extra-note')).toHaveTextContent('Tax ka farq (rider ya Due, digital payment)');
   });
 
   it('by month: six months to this one; daily average; a month without days is "—"; a month opens its days', async () => {

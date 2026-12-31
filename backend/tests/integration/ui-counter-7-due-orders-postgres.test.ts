@@ -410,6 +410,13 @@ describe('the opening balances take the Due orders over', () => {
   }, 120_000);
 });
 
+it('a TEMP table of the same name does not hide a Due order from the guards', async () => {
+  const names = await a.rows(`SELECT proname FROM pg_proc WHERE pronamespace = (SELECT relnamespace FROM pg_class WHERE oid = 'pos_order_due'::regclass)
+    AND proname IN ('pos_order_is_due', 'pos_guard_order_due', 'pos_guard_handover_to_due', 'pos_order_due_ends_handover', 'pos_guard_order_not_due')
+    AND EXISTS (SELECT 1 FROM unnest(proconfig) c WHERE c LIKE 'search_path=%, pg_temp')`);
+  expect(names).toHaveLength(5);
+});
+
 describe('two tax rates (Mahir 11.3)', () => {
   const s3 = salesDays('uic7c');
   const c = accountsDays(s3.h, s3.f, index => s3.days[index]!);
@@ -433,6 +440,10 @@ describe('two tax rates (Mahir 11.3)', () => {
     const method = f3.card('1').method_id;
     expect(answer(await h3.call('Owner', 'PUT', '/api/pos/bill-settings', { ...tax('5'), method_groups: [{ method_id: method, tax_group: 'CASH' }] }))).toEqual({ status: 409, error: 'TAX_LOCKED_DUE_ORDERS' });
     await expect(h3.admin.query(`UPDATE pos_payment_method SET tax_group = 'CASH' WHERE id = $1`, [method])).rejects.toThrow(/tax setting cannot change/);
+    // The dashboard of the open day names it, and its lines add up to the sale.
+    const { sales } = await s3.get('/api/dashboard', 'Owner');
+    expect(sales.payments.find((x: Json) => x.kind === 'DUE')).toMatchObject({ amount: '660.00' });
+    expect(sales.payments.reduce((n: number, x: Json) => n + Number(x.amount), 0)).toBe(Number(sales.total));
     await c.closeDay(s3.days[0]!, []);
     await c.moveDay(s3.days[0]!, addDays(today, -1));
 

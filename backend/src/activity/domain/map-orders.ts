@@ -190,9 +190,9 @@ export const ORDER_ENTRIES: Readonly<Record<string, ActionEntry>> = {
   'DISCOUNT REMOVE': {
     text: x => `ne order #${ofOrderId(x)} se discount hataya`, order: ofOrderId, fields: [rs('amount', 'Discount'), txt('remove_reason', 'Wajah')],
   },
-  // UI Counter 7 (contract 7). The rider it left is not named: this row needs no right to see riders.
+  // UI Counter 7 (contract 7). The rider it left and the customer's name are not shown: this row needs no right to see riders or customers.
   'DUE_ORDER CREATE': {
-    text: x => `ne order #${ofOrderId(x)} Due mein dala, ${x.rs('amount_due')}`, order: ofOrderId, fields: [rs('amount_due', 'Lene hain'), txt('customer_name', 'Kis se')],
+    text: x => `ne order #${ofOrderId(x)} Due mein dala, ${x.rs('amount_due')}`, order: ofOrderId, fields: [rs('amount_due', 'Lene hain')],
   },
   'DUE_ORDER UPDATE': { text: x => `ne order #${ofOrderId(x)} Due se nikala`, order: ofOrderId, fields: [] },
   'CANCELLATION CANCEL': {

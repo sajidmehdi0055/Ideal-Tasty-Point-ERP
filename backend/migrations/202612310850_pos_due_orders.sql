@@ -240,6 +240,14 @@ SELECT pg_temp.uic7_patch('pos_accounts_opening_read', $q$SELECT 'RIDER_DEBT', r
 -- 7. Money audit: DUE_ORDER / CREATE (put in Due) and UPDATE (taken out); pos_money_audit_action allows both already.
 SELECT pg_temp.uic7_value('pos_money_audit', 'pos_money_audit_entity_type_check', 'DUE_ORDER', true);
 
+-- 8. The new functions name their schema, as 0820's do (a TEMP table of the same name does not stand in front).
+DO $$ DECLARE f text;
+BEGIN
+  FOREACH f IN ARRAY ARRAY['pos_order_is_due(uuid)', 'pos_guard_order_due()', 'pos_guard_handover_to_due()', 'pos_order_due_ends_handover()', 'pos_guard_order_not_due()'] LOOP
+    EXECUTE format('ALTER FUNCTION %s SET search_path = %I, pg_temp', f, current_schema());
+  END LOOP;
+END $$;
+
 DROP FUNCTION pg_temp.uic7_patch(regproc, text, text, boolean);
 DROP FUNCTION pg_temp.uic7_value(regclass, text, text, boolean);
 

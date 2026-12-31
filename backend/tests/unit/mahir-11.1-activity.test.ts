@@ -64,10 +64,10 @@ describe('the sentences of Khaas kaam, as drawn', () => {
     expect(await lines('DISCOUNT', 'APPLY', { ...after, kind: 'PERCENT', value: '10.00' })).toEqual(['Discount: Rs 200', 'Percent: 10%', 'Wajah: Regular customer']);
   });
 
-  it('Due orders (UI Counter 7): put in and taken out, without the rider it left', async () => {
+  it('Due orders (UI Counter 7): put in and taken out, without the rider it left or the customer', async () => {
     const after = { order_id: id(1), order_number: 1039, customer_name: 'Farhan Ali', customer_phone: '(hidden)', amount_due: '330.00', from_rider: { id: id(40), name: 'Imran' } };
     expect(await one('DUE_ORDER', 'CREATE', after)).toMatchObject({ text: 'ne order #1039 Due mein dala, Rs 330' });
-    expect(await lines('DUE_ORDER', 'CREATE', after)).toEqual(['Lene hain: Rs 330', 'Kis se: Farhan Ali']);
+    expect(await lines('DUE_ORDER', 'CREATE', after)).toEqual(['Lene hain: Rs 330']);
     expect(await one('DUE_ORDER', 'UPDATE', { in_due: false, order_id: id(1), order_number: 1039 }, { before_data: { in_due: true } })).toMatchObject({ text: 'ne order #1039 Due se nikala' });
   });
 

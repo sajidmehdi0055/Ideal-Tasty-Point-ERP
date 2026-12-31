@@ -9,7 +9,7 @@ import { CARD, CardHead, MUTED, RIGHT, ShareBar, TABLE } from './parts';
 const USUAL_TYPES: readonly OrderType[] = ['DINE_IN', 'TAKEAWAY', 'DELIVERY'];
 const PAYMENTS: Record<PaymentKind, string> = {
   CASH: 'Cash', CARD: 'Card', BANK: 'Bank / JazzCash', CREDIT: 'Udhaar', WITH_RIDER: 'Rider ke paas',
-  DUE: 'Due orders', WRITTEN_OFF: 'Rider write-off', CANCELLED_LATER: 'Baad mein cancel', EARLIER_ORDERS: 'Pichle dinon ke orders', TAX_DIFFERENCE: 'Tax ka farq (rider, digital payment)',
+  DUE: 'Due orders', WRITTEN_OFF: 'Rider write-off', CANCELLED_LATER: 'Baad mein cancel', EARLIER_ORDERS: 'Pichle dinon ke orders', TAX_DIFFERENCE: 'Tax ka farq (rider ya Due, digital payment)',
 };
 
 export function OrderTypes({ sales }: { sales: Sales }) {

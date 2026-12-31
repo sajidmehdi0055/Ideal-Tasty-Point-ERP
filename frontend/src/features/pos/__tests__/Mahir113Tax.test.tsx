@@ -493,7 +493,7 @@ describe('reports (7.5)', () => {
     const payments = [{ kind: 'METHOD' as const, name: 'Cash', method_kind: 'CASH' as const, count: z.total.orders, amount: '199930.00' }, { kind: 'TAX_DIFFERENCE' as const, name: null, method_kind: null, count: 1, amount: '70.00' }];
     stubApi({ 'GET /api/pos/days': () => json([{ ...DAY, business_date: '2026-12-20' }]), 'GET /api/pos/reports/z': () => json({ ...z, payments }) });
     renderWithAuth(<ZReportPage />, { role: 'MANAGER', route: '/pos/reports/z' });
-    expect(await screen.findByRole('rowheader', { name: 'Tax ka farq (rider, digital payment)' })).toBeInTheDocument();
+    expect(await screen.findByRole('rowheader', { name: 'Tax ka farq (rider ya Due, digital payment)' })).toBeInTheDocument();
     expect(screen.queryByText(/do tareeqon se paid hua/)).not.toBeInTheDocument();
     expect(screen.queryByTestId('slip-tax-note')).not.toBeInTheDocument();
   });
@@ -502,7 +502,7 @@ describe('reports (7.5)', () => {
     const report = { ...zReport(), slip_tax_difference: '56.36' };
     stubApi({ 'GET /api/pos/days': () => json([{ ...DAY, business_date: '2026-12-20' }]), 'GET /api/pos/reports/z': () => json(report) });
     renderWithAuth(<ZReportPage />, { role: 'MANAGER', route: '/pos/reports/z' });
-    expect(await screen.findByTestId('slip-tax-note')).toHaveTextContent('Tax mein Rs 56.36 bills se zyada hai: rider ki slip cash rate par thi, paisa baad ke din digital rate par aaya. Dene wala tax Day report ki tax table mein hai.');
+    expect(await screen.findByTestId('slip-tax-note')).toHaveTextContent('Tax mein Rs 56.36 bills se zyada hai: rider ki slip ya Due cash rate par tha, paisa baad ke din digital rate par aaya. Dene wala tax Day report ki tax table mein hai.');
     const slip = (shown: typeof report) => render(<ZSlip80 report={shown} shift="sab" cashier="Sab" printedBy="Ahmed" printedAt="2026-12-13T18:58:00.000Z" />);
     slip(report);
     expect(screen.getByTestId('z-slip-80')).toHaveTextContent('Tax bills se Rs 56.36 zyada (slip ka rate). Dene wala tax Day report mein.');
