@@ -6,6 +6,7 @@ import {
   type EntryFilters, type EntryLine, type EntryRecord, type Ledger, type LedgerLine, type LedgerQuery, type TrialBalance, type TrialBalanceFigures,
   type TrialBalanceQuery, type TrialBalanceRow, type YearData, type YearsData,
 } from '../domain/ledger.js';
+import { readItemUnits } from '../../inventory/application/accounts-read-contract.js';
 import { closeJson, closeOf, sourceRefs, type CloseJson } from './source-sql.js';
 import { money, ymd } from './sql-text.js';
 
@@ -53,13 +54,14 @@ export async function yearRows(db: Db, branchId: string, yearId?: string): Promi
      WHERE y.branch_id = $1 AND ($2::uuid IS NULL OR y.id = $2::uuid) ORDER BY y.start_date DESC, m.start_date`,
     [branchId, yearId ?? null],
   );
+  const units = await readItemUnits(db, branchId, [...new Set(result.rows.flatMap(row => row.close?.unvalued.map(item => item.item_id) ?? []))]);
   const years = new Map<string, YearData>();
   for (const row of result.rows) {
     const year = years.get(row.id) ?? { id: row.id, name: row.name, start_date: row.start_date, end_date: row.end_date, status: row.status, months: [] };
     year.months.push({
       id: row.month_id, start_date: row.month_start, end_date: row.month_end, status: row.month_status, changed_by_name: row.changed_by_name,
       changed_at: row.changed_at?.toISOString() ?? null, reason: row.reason, over: row.over, waiting_entries: row.waiting_entries,
-      before_start: row.before_start, unposted_days: row.unposted_days, unposted_events: row.unposted_events, close: closeOf(row.close),
+      before_start: row.before_start, unposted_days: row.unposted_days, unposted_events: row.unposted_events, close: closeOf(row.close, units),
     });
     years.set(row.id, year);
   }

@@ -42,12 +42,15 @@ it('September event by event: P1, P2, P3, P4, P6, P9, P10, the tax setting, and 
   expect(open.pending_events.map((x: Json) => [x.kind, x.number?.slice(0, 3) ?? null, x.event_date, x.entry_date, x.reason])).toEqual([
     ['PURCHASE_BILL', 'GR-', '2026-08-31', '2026-09-01', 'WAITING'], ['PURCHASE_BILL', 'GR-', '2026-09-05', '2026-09-05', 'WAITING'], ['SUPPLIER_PART', 'GR-', '2026-09-05', '2026-09-05', 'WAITING'],
     ['SUPPLIER_PART', 'GR-', '2026-09-05', '2026-09-05', 'WAITING'], ['PURCHASE_RETURN', 'RT-', '2026-09-08', '2026-09-08', 'WAITING']]);
+  expect(open.pending_events.map((x: Json) => x.supplier_name)).toEqual(Array(5).fill('Supplier One'));
   expect(open).toMatchObject({ all_equal: false, differences: 0 });
   expect(open.suppliers.every((x: Json) => x.suppliers === null)).toBe(true);
   expect(open.stock.filter((x: Json) => x.purchases === null).map((x: Json) => x.date)).toEqual(['2026-09-05', '2026-09-08']);
   const refused = await close('2026-09-01');
   expect(refused).toMatchObject({ status: 409, error: 'MONTH_HAS_UNPOSTED', body: { unposted_days: [] } });
   expect(refused.body.unposted_events).toHaveLength(5);
+  // Month lock and "Run now" need no right to the ledger: no supplier there.
+  expect(refused.body.unposted_events.some((x: Json) => 'supplier_name' in x)).toBe(false);
 
   expect(await runNow()).toEqual({ posted: 5, nothing: 0, pending: [] });
   expect((await lines(after.bill.id)).map(l => [l.rule, l.code, l.amount, l.date, l.event])).toEqual([['P1', '1310', 500, '2026-09-01', '2026-08-31'], ['P1', '2010', -500, '2026-09-01', '2026-08-31']]);
@@ -136,7 +139,7 @@ it('October: a bill of the locked month is late; places without a count: only th
   expect(flat(await lines(month.id))).toEqual([['P11', '5010', 202.88], ['P11', '1310', -202.88]]);
   expect((await get(`${API}/entries/${month.close.entry.id}`)).narration).toBe('Mahine ki ginti, 10-2026, ginti poori nahi');
   const september = await checks('2026-09');
-  expect(september.late).toEqual([{ id: (await lines(late.bill.id))[0]!.entry_id, number: expect.stringMatching(/^AE-/), narration: expect.stringContaining('Supplier One'), event_date: '2026-09-29', entry_date: '2026-10-12' }]);
+  expect(september.late).toEqual([{ id: (await lines(late.bill.id))[0]!.entry_id, number: expect.stringMatching(/^AE-/), kind: 'PURCHASE_BILL', narration: expect.stringContaining('Supplier One'), event_date: '2026-09-29', entry_date: '2026-10-12' }]);
 }, 60_000);
 
 it('November: more counted than booked turns the entry round; reopened and locked again posts only the difference', async () => {

@@ -13,7 +13,7 @@ import { AutomaticEntriesPage, ChecksPage, EntriesPage, ToSortPage, YearsPage } 
 import { describeAccountsError } from '../messages';
 import type { EntryRow, SourceRef } from '../types';
 import {
-  CLOSE_PREVIEW, COUNTER_ACCOUNTS, detail, entry, FEBRUARY, JANUARY, KITCHEN, LINKS, MONTH_CLOSE, PAIR, pendingPaper, PURCHASE_CHECKS, REVERSED_PAIR, SAVED, STORE_2, TAX, TO_SORT, TO_SORT_BANK, UNCOUNTED_PREVIEW,
+  CLOSE_PREVIEW, COUNTER_ACCOUNTS, detail, entry, FEBRUARY, JANUARY, KITCHEN, LINKS, MONTH_CLOSE, namedPaper, PAIR, pendingPaper, PURCHASE_CHECKS, REVERSED_PAIR, SAVED, STORE_2, TAX, TO_SORT, TO_SORT_BANK, UNCOUNTED_PREVIEW,
   YEAR, YEARS,
 } from './fixtures';
 
@@ -211,8 +211,8 @@ describe('Checks, suppliers and stock', () => {
     expect(screen.getByRole('heading', { name: '05 Jan 2027, stock' })).toBeInTheDocument();
     expect(screen.getByRole('table', { name: 'Stock, us din ka' })).toHaveTextContent('Kharid (tax ke baghair)9,8009,8000Supplier ko wapas000Zaya maal0500−500');
 
-    expect(screen.getByRole('table', { name: 'Kharid ke kaghaz jo abhi nahi likhe gaye' })).toHaveTextContent('Bill GR-00023007 Jan 2027Abhi baari aani hai, ek minute mein likha jayega');
-    expect(screen.getByRole('table', { name: 'Zaya maal jis ka rate nahi' })).toHaveTextContent('Item AWST-00000305 Jan 2027Kuch nahi likhaIs ki kharid ka rate likhein');
+    expect(screen.getByRole('table', { name: 'Kharid ke kaghaz jo abhi nahi likhe gaye' })).toHaveTextContent('Bill GR-000230, Supplier C07 Jan 2027Abhi baari aani hai, ek minute mein likha jayega');
+    expect(screen.getByRole('table', { name: 'Zaya maal jis ka rate nahi' })).toHaveTextContent('Item AWST-00000305 Jan 20272 kgKuch nahi likhaIs ki kharid ka rate likhein');
     const late = screen.getByRole('table', { name: 'Kaghaz jo der se aaye' });
     expect(within(late).getByRole('row', { name: /GR-000212/ })).toHaveTextContent('04 Jan 202702 Feb 2027');
     expect(within(late).getByRole('link', { name: 'AE-000031' })).toHaveAttribute('href', '/accounts/entries?open=e-late');
@@ -220,7 +220,7 @@ describe('Checks, suppliers and stock', () => {
   });
 
   it('without differences the papers not written yet are named on top, never green', async () => {
-    vi.mocked(api.getChecks).mockResolvedValue({ ...PURCHASE_CHECKS, differences: 0, suppliers: [], stock: [], pending_events: [pendingPaper(), pendingPaper({ source_id: 'w-1', kind: 'WASTAGE', number: 'WST-000009', reason: 'NO_YEAR' })] });
+    vi.mocked(api.getChecks).mockResolvedValue({ ...PURCHASE_CHECKS, differences: 0, suppliers: [], stock: [], pending_events: [namedPaper(), namedPaper({ source_id: 'w-1', kind: 'WASTAGE', number: 'WST-000009', supplier_name: null, reason: 'NO_YEAR' })] });
     open('/accounts/checks', 'OWNER');
     expect(await screen.findByText('Jo likha gaya hai woh barabar hai, 2 kaghaz abhi likhe nahi gaye')).toBeInTheDocument();
     expect(screen.getByRole('row', { name: /Zaya maal WST-000009/ })).toHaveTextContent('Is tareekh ka financial saal nahi bana');
@@ -244,7 +244,7 @@ describe('Years & months, closing a month', () => {
     expect(figures).toHaveTextContent(
       'Mahine ke shuru mein stock620,000+ Kharid (tax ke baghair)1,130,000− Supplier ko wapas45,000− Zaya maal18,000− Mahine ke aakhir mein stock (ginti)560,000Khane mein istemal1,127,000Istemal hua1,098,000Stock adjustments9,000Ginti ke farq20,000+ Zaya maal18,000Khane ki kul laagat1,145,000',
     );
-    expect(within(dialog).getByRole('table', { name: 'Stock jis ka rate nahi' })).toHaveTextContent('Item BStore 26Laagat mein nahi gina');
+    expect(within(dialog).getByRole('table', { name: 'Stock jis ka rate nahi' })).toHaveTextContent('Item BStore 26 kgLaagat mein nahi gina');
     const lock = within(dialog).getByRole('button', { name: 'Mahina band karein' });
     expect(lock).toBeDisabled();
     await userEvent.click(within(dialog).getByRole('checkbox', { name: /Mujhe pata hai ke Store 2 ki ginti poori nahi/ }));

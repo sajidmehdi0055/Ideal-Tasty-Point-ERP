@@ -4,7 +4,7 @@ import { Badge, Button, EmptyState, ErrorState, Input, LoadingState, NoAccessSta
 import { ApiError } from '../../lib/api-client';
 import { useCan } from '../../lib/auth';
 import { NO_PERMISSION_MESSAGE } from '../../lib/auth-types';
-import { formatDateTime, karachiToday } from '../../lib/format';
+import { formatDateTime, formatQuantity, karachiToday, unitLabel } from '../../lib/format';
 import { newIdempotencyKey } from '../../lib/idempotency';
 import { useAnswer, useRefetchOnFocus } from '../purchasing/supplier-ledger/hooks';
 import { amountText, shortDay } from '../purchasing/supplier-ledger/messages';
@@ -13,7 +13,7 @@ import { downloadChecksCsv, getChecks, runPosting } from './api';
 import { cellOf, cellText, CHECK_COLUMNS, checkRows, dayName, differencePlaces, differs, headline, isLate, lateIn, METHOD_LABELS, rowName, stockParts, unwritten, type CheckColumn, type CheckRow, type Place } from './checks';
 import { ACCOUNTS_PATHS, balanceText, dayReportPath, describeAccountsError, eventName, EVENT_REASONS, figure, monthName, PENDING_LABELS } from './messages';
 import { Block, Footnote, Notice, NotSetUp } from './parts';
-import type { Checks, Compared, LateEntry, PartyCheck, PendingDay, PendingEvent, UnratedWastage } from './types';
+import type { Checks, Compared, LateEntry, PartyCheck, PendingDay, NamedPendingEvent, UnratedWastage } from './types';
 
 const LATE_TEXT = 'Ab tak likh jana chahiye tha';
 const num = 'text-right tabular-nums';
@@ -473,15 +473,15 @@ interface Lines {
   columns: string[];
   rows: { key: string; cells: string[]; to?: string }[];
 }
-const paperLines = (events: readonly PendingEvent[]): Lines => ({
+const paperLines = (events: readonly NamedPendingEvent[]): Lines => ({
   heading: 'Kharid ke kaghaz jo abhi nahi likhe gaye',
   columns: ['Kaghaz', 'Tareekh', 'Kyun nahi likha'],
   rows: events.map(event => ({ key: `${event.kind}:${event.source_id}:${event.step}`, cells: [eventName(event), shortDay(event.event_date), EVENT_REASONS[event.reason]] })),
 });
 const unratedLines = (list: readonly UnratedWastage[]): Lines => ({
   heading: 'Zaya maal jis ka rate nahi',
-  columns: ['Item', 'Kaghaz', 'Tareekh', 'Hisaab mein', 'Kya karein'],
-  rows: list.map(waste => ({ key: waste.number, cells: [waste.items, waste.number, shortDay(waste.date), waste.partly ? 'Baqi items likhe gaye' : 'Kuch nahi likha', 'Is ki kharid ka rate likhein'] })),
+  columns: ['Item', 'Kaghaz', 'Tareekh', 'Kitna', 'Hisaab mein', 'Kya karein'],
+  rows: list.flatMap(waste => waste.items.map((item, index) => ({ key: `${waste.number}:${index}`, cells: [item.name, waste.number, shortDay(waste.date), `${formatQuantity(item.quantity).text} ${unitLabel(item.unit)}`, waste.partly ? 'Baqi items likhe gaye' : 'Kuch nahi likha', 'Is ki kharid ka rate likhein'] }))),
 });
 const lateLines = (list: readonly LateEntry[]): Lines => ({
   heading: 'Kaghaz jo der se aaye',

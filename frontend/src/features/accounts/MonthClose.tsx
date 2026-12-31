@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { Badge, Button, ErrorBox, ErrorState, LoadingState, Modal, TableBody, TableCell, TableHead, TableHeaderCell, TableRow, useToast } from '../../design-system/components';
 import { ApiError } from '../../lib/api-client';
 import { useCan } from '../../lib/auth';
-import { formatDateTime, formatQuantity } from '../../lib/format';
+import { formatDateTime, formatQuantity, unitLabel } from '../../lib/format';
 import { useRequestKeys } from '../../lib/use-request-keys';
 import { useAnswer } from '../purchasing/supplier-ledger/hooks';
 import { shortDay } from '../purchasing/supplier-ledger/messages';
@@ -108,7 +108,7 @@ function UnvaluedTable({ items }: { items: readonly UnvaluedItem[] }) {
                 {item.item_name}
               </th>
               <TableCell className="py-2.5!">{item.location_name ?? 'Raste mein'}</TableCell>
-              <TableCell className={`${num} py-2.5!`}>{formatQuantity(item.quantity).text}</TableCell>
+              <TableCell className={`${num} py-2.5!`}>{formatQuantity(item.quantity).text}{item.unit ? ` ${unitLabel(item.unit)}` : ''}</TableCell>
               <TableCell className="py-2.5!">{item.reason === 'MINUS' ? 'Stock minus mein hai, laagat mein nahi gina' : 'Laagat mein nahi gina'}</TableCell>
             </TableRow>
           ))}

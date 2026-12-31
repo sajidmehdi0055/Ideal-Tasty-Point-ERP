@@ -425,6 +425,10 @@ export interface PendingEvent {
   entry_date: string;
   reason: 'WAITING' | 'NO_YEAR';
 }
+/** In the checks only; null: no supplier (wastage). */
+export interface NamedPendingEvent extends PendingEvent {
+  supplier_name: string | null;
+}
 export interface SourceRef {
   kind: 'POS_DAY' | 'RECEIPT' | 'PURCHASE_RETURN' | 'SUPPLIER_PAYMENT' | 'SUPPLIER' | 'WASTAGE' | 'MONTH';
   id: string;
@@ -450,7 +454,7 @@ export interface UncountedPlace {
   items: number;
   open_counts: number;
 }
-export type UnvaluedItem = Omit<UnvaluedStock, 'item_code'>;
+export type UnvaluedItem = Omit<UnvaluedStock, 'item_code'> & { unit: string | null };
 /** food_used = opening + purchases - returned + returned_lost - wasted - closing = adjusted + count_difference + returned_lost + other_used. */
 export interface FoodFigures {
   opening_stock: string;
@@ -510,6 +514,7 @@ export interface StockCheck {
 export interface LateEntry {
   id: string;
   number: string;
+  kind: EventKind;
   narration: string;
   event_date: string;
   entry_date: string;
@@ -517,7 +522,8 @@ export interface LateEntry {
 export interface UnratedWastage {
   number: string;
   date: string;
-  items: string;
+  /** Without a rate; `quantity` in `unit`. */
+  items: { name: string; quantity: string; unit: string }[];
   /** Some items had a rate and are in an entry. */
   partly: boolean;
 }
@@ -529,5 +535,5 @@ export interface Checks extends CounterChecks {
   late: LateEntry[];
   unrated_wastage: UnratedWastage[];
   /** Every event without its entry, of any month. */
-  pending_events: PendingEvent[];
+  pending_events: NamedPendingEvent[];
 }

@@ -39,7 +39,9 @@ export const EVENT_LABELS: Record<EventKind, string> = {
   SUPPLIER_OPENING: 'Supplier ka purana baqaya',
   WASTAGE: 'Zaya maal',
 };
-export const eventName = (event: Pick<PendingEvent, 'kind' | 'number'>) => (event.number ? `${EVENT_LABELS[event.kind]} ${event.number}` : EVENT_LABELS[event.kind]);
+/** "Bill GR-000230, Supplier C"; the supplier only where the server names him (Checks). */
+export const eventName = (event: Pick<PendingEvent, 'kind' | 'number'> & { supplier_name?: string | null }) =>
+  `${EVENT_LABELS[event.kind]}${event.number ? ` ${event.number}` : ''}${event.supplier_name ? `, ${event.supplier_name}` : ''}`;
 export const EVENT_REASONS: Record<PendingEvent['reason'], string> = {
   WAITING: 'Abhi baari aani hai, ek minute mein likha jayega',
   NO_YEAR: PENDING_LABELS.NO_YEAR,

@@ -54,8 +54,8 @@ export function checkRows(checks: Checks): CheckRow[] {
   // Stable: two business days of one date keep the server's order.
   return rows.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)).reverse();
 }
-/** The software's own words of a wastage entry (acc_post_event); everything else late is a supplier's paper. */
-const isWaste = (entry: LateEntry) => entry.narration.startsWith('Zaya maal');
+/** Everything else late is a supplier's paper. */
+const isWaste = (entry: LateEntry) => entry.kind === 'WASTAGE';
 export const lateIn = (row: CheckRow, column: CheckColumn) => (column === 'suppliers' ? row.late.filter(entry => !isWaste(entry)) : column === 'stock' ? row.late.filter(isWaste) : []).length;
 
 /** null: not compared. `gaps`: the differences of the cell; '' when only names differ and their total is equal. */

@@ -1,13 +1,12 @@
 import type { PoolClient } from 'pg';
-import { readSupplierNames, readUnratedWastage } from '../../inventory/application/accounts-read-contract.js';
+import { readEventSuppliers, readItemUnits, readSupplierNames, readUnratedWastage } from '../../inventory/application/accounts-read-contract.js';
 import type { SystemKey } from '../domain/chart.js';
 import { formatEntryNumber } from '../domain/ledger.js';
 import type {
   ClosePreviewData, FoodFigures, LateEntry, MonthBlocker, MonthState, PendingEvent, PurchaseCheckFigures, PurchaseTax, UncountedPlace,
-  UnvaluedItem,
 } from '../domain/stock-entries.js';
 import { booksStart, pendingDays } from './counter-sql.js';
-import { figuresJson } from './source-sql.js';
+import { figuresJson, withUnits, type StoredUnvalued } from './source-sql.js';
 import { money, ymd } from './sql-text.js';
 
 /**
@@ -62,9 +61,10 @@ export async function monthState(db: Db, branchId: string, monthId: string): Pro
 
 /** The food cost the month would get now (contract 4). */
 export async function monthFigures(db: Db, branchId: string, monthId: string): Promise<Pick<ClosePreviewData, 'uncounted' | 'unvalued'> & { figures: FoodFigures }> {
-  return (await db.query<{ figures: FoodFigures; uncounted: UncountedPlace[]; unvalued: UnvaluedItem[] }>(
+  const now = (await db.query<{ figures: FoodFigures; uncounted: UncountedPlace[]; unvalued: StoredUnvalued[] }>(
     `SELECT ${figuresJson('f')} AS figures, f.uncounted, f.unvalued
      FROM (SELECT x.*, x.posted_before + x.used + x.returned_lost AS food_used FROM acc_month_figures($1, $2, now()) x) f`, [branchId, monthId])).rows[0]!;
+  return { ...now, unvalued: withUnits(now.unvalued, await readItemUnits(db, branchId, now.unvalued.map(item => item.item_id))) };
 }
 
 /* ---------- pairs ---------- */
@@ -85,7 +85,9 @@ export async function purchaseCheckFigures(client: PoolClient, branchId: string,
   const dates = (await client.query<{ date: string }>(
     `SELECT ${ymd('d')} AS date FROM generate_series(greatest($1::date, $2::date)::timestamp, least(($1::date + interval '1 month')::date - 1, acc_today())::timestamp, interval '1 day') d ORDER BY d`,
     [`${month}-01`, books.start_date])).rows.map(row => row.date);
-  const pending = await pendingEvents(client, branchId);
+  const events = await pendingEvents(client, branchId);
+  const suppliers = await readEventSuppliers(client, branchId, events);
+  const pending = events.map(event => ({ ...event, supplier_name: suppliers.get(`${event.kind}:${event.source_id}`) ?? null }));
   const nothing = { dates, pending, supplier_ledger: [], supplier_list: [], names: new Map<string, string>(), stock_ledger: [], stock_list: [], closing_stock: null, late: [], unrated_wastage: [] };
   const [from, to] = [dates[0], dates.at(-1)];
   if (from === undefined || to === undefined) return nothing;
@@ -113,7 +115,7 @@ export async function purchaseCheckFigures(client: PoolClient, branchId: string,
      FROM acc_month m JOIN acc_month_close c ON c.month_id = m.id WHERE m.branch_id = $1 AND m.start_date = $2::date AND m.status = 'LOCKED' ORDER BY c.close_no DESC LIMIT 1`,
     [branchId, `${month}-01`])).rows[0];
   const late = (await client.query<Omit<LateEntry, 'number'> & { series: string; entry_number: string }>(
-    `SELECT e.id, e.series, e.entry_number::text AS entry_number, e.narration, ${ymd('e.event_date')} AS event_date, ${ymd('e.entry_date')} AS entry_date
+    `SELECT e.id, e.series, e.entry_number::text AS entry_number, e.source_kind AS kind, e.narration, ${ymd('e.event_date')} AS event_date, ${ymd('e.entry_date')} AS entry_date
      FROM acc_entry e WHERE e.branch_id = $1 AND e.kind = 'AUTO' AND e.source_kind NOT IN ('POS_DAY', 'STOCK_MONTH') AND e.event_date < e.entry_date
        AND e.entry_date > $2::date AND e.event_date <= $3::date ORDER BY e.event_date, e.entry_number`, [branchId, from, to])).rows;
   return {

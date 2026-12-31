@@ -6,7 +6,7 @@ import { CounterPosting, SETTLE_WAIT_MS, type PostingStore } from '../../src/acc
 import type { AccountsRepository } from '../../src/accounts/application/accounts-repository.js';
 import type { CounterChecks } from '../../src/accounts/domain/counter.js';
 import {
-  buildPurchaseChecks, checksRows, joinChecks, type ClosePreviewData, type EventAnswer, type PendingEvent, type PurchaseCheckFigures,
+  buildPurchaseChecks, checksRows, joinChecks, type ClosePreviewData, type EventAnswer, type NamedPendingEvent, type PendingEvent, type PurchaseCheckFigures,
 } from '../../src/accounts/domain/stock-entries.js';
 import { mapAccountsGuard } from '../../src/accounts/persistence/pg-accounts-repository.js';
 import { buildApp } from '../../src/app.js';
@@ -20,8 +20,8 @@ import { withRoleDefaults } from '../helpers/role-defaults.js';
  * events after the days, the comparisons S-6 and S-9 with their CSV, the guards' messages, and permissions and requests over HTTP.
  */
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
-const event = (n: number, extra: Partial<PendingEvent> = {}): PendingEvent =>
-  ({ kind: 'PURCHASE_BILL', source_id: uuid(n), step: 'SAVED', number: `GR-00000${n}`, event_date: `2027-01-0${n}`, entry_date: `2027-01-0${n}`, reason: 'WAITING', ...extra });
+const event = (n: number, extra: Partial<NamedPendingEvent> = {}): NamedPendingEvent =>
+  ({ kind: 'PURCHASE_BILL', source_id: uuid(n), step: 'SAVED', number: `GR-00000${n}`, event_date: `2027-01-0${n}`, entry_date: `2027-01-0${n}`, reason: 'WAITING', supplier_name: null, ...extra });
 
 describe('the worker: events after the days (contract 3)', () => {
   function store(events: PendingEvent[], answers: Record<string, (EventAnswer | Error)[]> = {}, dayAnswer: 'POSTED' | 'BUSY' = 'POSTED') {
@@ -112,15 +112,15 @@ describe('the comparisons S-6 and S-9 (contract 5)', () => {
   it('S-9: per day by the paper\'s own date, and the closing stock of a locked month; the CSV shows a day without business only when it differs', () => {
     const result = buildPurchaseChecks('2027-01-01', figures({
       stock_ledger: [{ date: '2027-01-02', purchases: '10.00', returned: '0.00', wasted: '3.00' }], stock_list: [{ date: '2027-01-02', purchases: '12.00', returned: '0.00', wasted: '3.00' }],
-      closing_stock: { ledger: '50.00', closed: '50.00', report: '49' }, pending: [event(4, { kind: 'SUPPLIER_OPENING', number: null, event_date: '2027-02-04' })],
-      unrated_wastage: [{ number: 'WST-000001', date: '2027-01-03', items: '=Herb', partly: true }],
+      closing_stock: { ledger: '50.00', closed: '50.00', report: '49' }, pending: [event(4, { kind: 'SUPPLIER_OPENING', number: null, event_date: '2027-02-04', supplier_name: 'Supplier A' })],
+      unrated_wastage: [{ number: 'WST-000001', date: '2027-01-03', items: [{ name: '=Herb', quantity: '2.500000', unit: 'KG' }, { name: 'Oil', quantity: '10.000000', unit: 'LITRE' }], partly: true }],
     }));
     expect(result.closing_stock).toEqual({ ledger: '50.00', source: '50.00', difference: '0.00', report_value: '49.00' });
     const all = joinChecks(counter(), result);
     expect(all.differences).toBe(1);
     expect(csvFile(['Date'], checksRows(all)).split('\r\n').slice(1)).toEqual([`2027-01-02${','.repeat(15)}0.00,0,-2.00,0.00,0.00`,
       'Stock at the end of the locked month,Ledger,Closing stock,Difference,Stock value report', '2027-01,50.00,50.00,0.00,49.00',
-      'Not written yet,Kind,Number,Reason', '2027-02-04,SUPPLIER_OPENING,,WAITING', 'Wastage without a rate,Number,Items,Written', `2027-01-03,WST-000001,'=Herb,Partly`, '']);
+      'Not written yet,Kind,Number,Supplier,Reason', '2027-02-04,SUPPLIER_OPENING,,Supplier A,WAITING', 'Wastage without a rate,Number,Items,Written', `2027-01-03,WST-000001,"'=Herb 2.5 KG, Oil 10 LITRE",Partly`, '']);
   });
 });
 

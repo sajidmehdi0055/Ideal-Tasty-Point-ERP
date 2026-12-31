@@ -72,12 +72,27 @@ it('wastage without a rate: no entry but a named skip, shown in the checks and i
   expect(await run()).toEqual(['WASTAGE APPROVED NOTHING_TO_POST']);
   expect((await rows('SELECT reason FROM acc_source_skip WHERE source_id = $1', [entry.id]))[0]!.reason).toMatch(/^No rate: WST-\d{6}: Herb$/);
   const checks = await k.get('/api/accounts/checks?month=2026-11');
-  expect(checks.unrated_wastage).toEqual([{ number: expect.stringMatching(/^WST-/), date: '2026-11-12', items: 'Herb', partly: false }]);
+  expect(checks.unrated_wastage).toEqual([{ number: expect.stringMatching(/^WST-/), date: '2026-11-12', items: [{ name: 'Herb', quantity: '1.000000', unit: 'KG' }], partly: false }]);
   expect(checks).toMatchObject({ differences: 0, pending_events: [] });
   const csv = (await h.ok('Owner', 'GET', '/api/accounts/checks/export.csv?month=2026-11')).body;
-  expect(csv).toMatch(/Wastage without a rate,Number,Items,Written\r\n2026-11-12,WST-\d+,Herb,No\r\n$/);
+  expect(csv).toMatch(/Wastage without a rate,Number,Items,Written\r\n2026-11-12,WST-\d+,Herb 1 KG,No\r\n$/);
   const preview = await k.get(`/api/accounts/months/${await k.monthId('2026-11-01')}/close-preview`);
-  expect(preview.unvalued).toEqual([{ item_id: herb.id, item_name: 'Herb', location_id: w.store, location_name: 'Main Store', quantity: '4.000000', reason: 'NO_RATE' }]);
+  expect(preview.unvalued).toEqual([{ item_id: herb.id, item_name: 'Herb', location_id: w.store, location_name: 'Main Store', quantity: '4.000000', unit: 'KG', reason: 'NO_RATE' }]);
+  // A stored close holds no unit: it is read from the item; an item that is not of the branch has none.
+  const unknown = randomUUID();
+  const month = await k.monthId('2026-11-01');
+  const { unit: _unit, ...stored } = preview.unvalued[0];
+  void _unit;
+  await k.asOwner(async q => {
+    await q(`UPDATE acc_month SET status = 'LOCKED', changed_by = $2, changed_at = now() WHERE id = $1`, [month, h.users.Owner!.id]);
+    await q(`INSERT INTO acc_month_close (id, branch_id, month_id, close_no, known_at, opening_stock, purchases, returned, returned_lost, wasted, adjusted, count_difference, closing_stock, food_used, uncounted, unvalued, closed_by)
+      SELECT gen_random_uuid(), branch_id, id, 1, now(), 0, 0, 0, 0, 0, 0, 0, 0, 0, '[]', $2::jsonb, $3 FROM acc_month WHERE id = $1`, [month, JSON.stringify([stored, { ...stored, item_id: unknown }]), h.users.Owner!.id]);
+  });
+  expect((await k.monthOf('2026-11-01')).close.unvalued).toEqual([{ ...stored, unit: 'KG' }, { ...stored, item_id: unknown, unit: null }]);
+  await k.asOwner(async q => {
+    await q('DELETE FROM acc_month_close WHERE month_id = $1', [month]);
+    await q(`UPDATE acc_month SET status = 'OPEN', changed_by = NULL, changed_at = NULL WHERE id = $1`, [month]);
+  });
 });
 
 it('wastage with a rate for some items only: the priced ones are posted, the others named, and S-9 agrees', async () => {
@@ -92,7 +107,7 @@ it('wastage with a rate for some items only: the priced ones are posted, the oth
   expect(flat(await lines(entry.id))).toEqual([['P10', '5020', 100], ['P10', '1310', -100]]);
   expect((await rows('SELECT narration FROM acc_entry WHERE source_id = $1', [entry.id]))[0]!.narration).toMatch(/^Zaya maal, WST-\d+, baghair rate: Herb$/);
   const checks = await k.get('/api/accounts/checks?month=2026-11');
-  expect(checks.unrated_wastage).toMatchObject([{ items: 'Herb', partly: false }, { items: 'Herb', partly: true }]);
+  expect(checks.unrated_wastage).toMatchObject([{ items: [{ name: 'Herb' }], partly: false }, { items: [{ name: 'Herb', quantity: '1.000000', unit: 'KG' }], partly: true }]);
   expect(checks.stock.find((x: Json) => x.date === '2026-11-12').wasted).toEqual({ ledger: '100.00', source: '100.00', difference: '0.00' });
 });
 

@@ -121,10 +121,10 @@ The two functions read the lists' own view and tables, never the event functions
 |---|---|---|
 | `GET /purchase-tax` → `{ claimed_back, changed_by, changed_at, claim_balance }`; `PUT` `{ claimed_back }` | `ledger.view`; `accounts.period.reopen` (Owner only) | 409 `NOT_SET_UP` |
 | `GET /to-sort/pairs` → `[{ lines: [2], amount }]`; confirmed with `POST /to-sort/entries` of 10.3 | as `GET /to-sort` | From `acc_sort_pairs(branch)`. Also a payment and its own reversal |
-| `GET /checks`, `POST /posting/run` | as 10.3 | + suppliers, stock, `pending_events` `[{ kind, number, event_date, reason }]` |
-| `GET /months/:id/close-preview` → figures of `acc_month_figures`, `uncounted[]`, `unvalued[]`, `can_lock`, `needs_owner` | `accounts.period.lock` | 409 `NOT_SET_UP` |
+| `GET /checks`, `POST /posting/run` | as 10.3 | + suppliers, stock, `pending_events` `[{ kind, number, event_date, reason }]`; in the checks also `supplier_name` (null: wastage), not in `posting/run` and the month lock, which need no `ledger.view`. `late[]` with `kind`; `unrated_wastage[].items[]` = `{ name, quantity, unit }` |
+| `GET /months/:id/close-preview` → figures of `acc_month_figures`, `uncounted[]`, `unvalued[]` (with `unit`), `can_lock`, `needs_owner` | `accounts.period.lock` | 409 `NOT_SET_UP` |
 | `POST /months/:id/lock` `{ accept_uncounted?: [location ids] }` | as 10.1; with places: Owner (403) | 409 `MONTH_COUNT_MISSING` (`places`), `EARLIER_MONTH_OPEN`, `MONTH_HAS_UNPOSTED` (`unposted_days`, `unposted_events`), `TRY_AGAIN` |
-| `GET /years` | as 10.1 | month: + `unposted_events`, `close` (figures, `uncounted`, `closed_by`, time) or null |
+| `GET /years` | as 10.1 | month: + `unposted_events`, `close` (figures, `uncounted`, `unvalued` with `unit`, `closed_by`, time) or null. The unit is the item's base unit, read now: `acc_month_close` does not store it |
 
 `source_ref` of an `AE-` entry opens its bill, return, payment, wastage or month. Supplier names as in the ledger; the Manager sees in a pair only what his "To sort" list shows.
 

@@ -28,6 +28,8 @@ export interface PendingEvent {
   /** NO_YEAR: no financial year holds that day; the Owner makes the next one. */
   reason: 'WAITING' | 'NO_YEAR';
 }
+/** In the checks only, which need the right to the ledger; null: no supplier (wastage). */
+export interface NamedPendingEvent extends PendingEvent { supplier_name: string | null }
 
 /** What an automatic entry was made from; `id` opens it (a bill opens its receipt, money its payment or receipt). */
 export interface SourceRef { kind: 'POS_DAY' | 'RECEIPT' | 'PURCHASE_RETURN' | 'SUPPLIER_PAYMENT' | 'SUPPLIER' | 'WASTAGE' | 'MONTH'; id: string }
@@ -53,7 +55,12 @@ export interface SortPair { lines: [ToSortLine, ToSortLine]; amount: string }
 /* ---------- month close (PKQ-255, PKQ-261) ---------- */
 
 export interface UncountedPlace { location_id: string; name: string; items: number; open_counts: number }
-export interface UnvaluedItem { item_id: string; item_name: string; location_id: string | null; location_name: string | null; quantity: string; reason: 'NO_RATE' | 'MINUS' }
+export interface UnvaluedItem {
+  item_id: string; item_name: string; location_id: string | null; location_name: string | null; quantity: string;
+  /** The item's base unit, read now (a stored close holds none); null: the item is not known. */
+  unit: string | null;
+  reason: 'NO_RATE' | 'MINUS';
+}
 /** Food used = opening + purchases − returned + returned_lost − wasted − closing = adjusted + count_difference + returned_lost + other_used. */
 export interface FoodFigures {
   opening_stock: string;
@@ -117,12 +124,12 @@ export interface SupplierCheck { date: string; suppliers: PartyCheck | null }
 /** S-9a, the bills, returns and wastage of one day by their own date; null while one of them has no entry. */
 export interface StockCheck { date: string; purchases: Compared | null; returned: Compared | null; wasted: Compared | null }
 /** Written on a later day than its own because its month was locked: named, no difference. */
-export interface LateEntry { id: string; number: string; narration: string; event_date: string; entry_date: string }
+export interface LateEntry { id: string; number: string; kind: EventKind; narration: string; event_date: string; entry_date: string }
 export interface UnratedWastage {
   number: string;
   date: string;
-  /** The items without a rate. */
-  items: string;
+  /** The items without a rate; `quantity` in the item's base unit at that time. */
+  items: { name: string; quantity: string; unit: string }[];
   /** Some items had a rate and are in an entry; false: no entry at all. */
   partly: boolean;
 }
@@ -134,14 +141,14 @@ export interface PurchaseChecks {
   late: LateEntry[];
   unrated_wastage: UnratedWastage[];
   /** S-8: every event without its entry, of any month. */
-  pending_events: PendingEvent[];
+  pending_events: NamedPendingEvent[];
 }
 export type Checks = CounterChecks & PurchaseChecks;
 
 export interface PurchaseCheckFigures {
   /** The compared days: from the start day, up to today. */
   dates: string[];
-  pending: PendingEvent[];
+  pending: NamedPendingEvent[];
   /** Credit − debit per day and supplier; date null = before the first one. */
   supplier_ledger: { date: string | null; supplier_id: string; amount: string }[];
   supplier_list: { date: string; supplier_id: string; supplier_name: string; balance: string }[];
@@ -214,6 +221,9 @@ export function joinChecks(counter: CounterChecks, purchase: PurchaseChecks): Ch
   };
 }
 
+/** "2.500000" as "2.5". */
+const plain = (quantity: string) => quantity.replace(/\.?0+$/, '');
+
 export const PURCHASE_CHECK_CSV_COLUMNS = ['Suppliers', 'Suppliers that differ', 'Purchases', 'Goods returned', 'Wastage'] as const;
 const EMPTY_DAY: Cell[] = CHECKS_CSV_COLUMNS.map(() => text(null));
 /**
@@ -241,7 +251,7 @@ export function checksRows(checks: Checks): Cell[][] {
   const section = (heading: string[], lines: Cell[][]) => { if (lines.length > 0) result.push(heading.map(x => text(x)), ...lines); };
   section(['Stock at the end of the locked month', 'Ledger', 'Closing stock', 'Difference', 'Stock value report'], checks.closing_stock
     ? [[text(checks.month), num(checks.closing_stock.ledger), num(checks.closing_stock.source), num(checks.closing_stock.difference), num(checks.closing_stock.report_value)]] : []);
-  section(['Not written yet', 'Kind', 'Number', 'Reason'], checks.pending_events.map(x => [text(x.event_date), text(x.kind), text(x.number), text(x.reason)]));
-  section(['Wastage without a rate', 'Number', 'Items', 'Written'], checks.unrated_wastage.map(x => [text(x.date), text(x.number), text(x.items), text(x.partly ? 'Partly' : 'No')]));
+  section(['Not written yet', 'Kind', 'Number', 'Supplier', 'Reason'], checks.pending_events.map(x => [text(x.event_date), text(x.kind), text(x.number), text(x.supplier_name), text(x.reason)]));
+  section(['Wastage without a rate', 'Number', 'Items', 'Written'], checks.unrated_wastage.map(x => [text(x.date), text(x.number), text(x.items.map(item => `${item.name} ${plain(item.quantity)} ${item.unit}`).join(', ')), text(x.partly ? 'Partly' : 'No')]));
   return result;
 }

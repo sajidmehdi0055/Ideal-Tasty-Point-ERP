@@ -16,6 +16,7 @@ import type {
   OpeningEntry,
   OpeningPreview,
   OpeningTypedAccount,
+  NamedPendingEvent,
   PendingEvent,
   PurchaseTax,
   SortPair,
@@ -336,6 +337,8 @@ export const TAX: PurchaseTax = { claimed_back: true, changed_by: null, changed_
 export const pendingPaper = (patch: Partial<PendingEvent> = {}): PendingEvent => ({
   kind: 'PURCHASE_BILL', source_id: 'b-1', step: 'SAVED', number: 'GR-000230', event_date: '2027-01-06', entry_date: '2027-01-06', reason: 'WAITING', ...patch,
 });
+/** In the checks, with its supplier. */
+export const namedPaper = (patch: Partial<NamedPendingEvent> = {}): NamedPendingEvent => ({ ...pendingPaper(), supplier_name: 'Supplier C', ...patch });
 /** Business days on 4 and 6 January only; suppliers differ on the 6th, stock on the 5th, a day without a business day. */
 export const PURCHASE_CHECKS: Checks = {
   ...EQUAL_CHECKS,
@@ -351,11 +354,11 @@ export const PURCHASE_CHECKS: Checks = {
   stock: [stockDay('2027-01-04'), stockDay('2027-01-05', { wasted: compare('0.00', '500.00', '-500.00') }), stockDay('2027-01-06'), stockDay('2027-01-07', { purchases: null, returned: null, wasted: null })],
   closing_stock: { ...compare('560000.00', '560000.00'), report_value: '558000.00' },
   late: [
-    { id: 'e-late', number: 'AE-000031', narration: 'Supplier ka bill, GR-000212, Supplier A', event_date: '2027-01-04', entry_date: '2027-02-02' },
-    { id: 'e-waste', number: 'AE-000032', narration: 'Zaya maal, WST-000004', event_date: '2027-01-04', entry_date: '2027-02-02' },
+    { id: 'e-late', number: 'AE-000031', kind: 'PURCHASE_BILL', narration: 'Supplier ka bill, GR-000212, Supplier A', event_date: '2027-01-04', entry_date: '2027-02-02' },
+    { id: 'e-waste', number: 'AE-000032', kind: 'WASTAGE', narration: 'WST-000004', event_date: '2027-01-04', entry_date: '2027-02-02' },
   ],
-  unrated_wastage: [{ number: 'WST-000003', date: '2027-01-05', items: 'Item A', partly: false }],
-  pending_events: [pendingPaper({ number: 'GR-000230', event_date: '2027-01-07' })],
+  unrated_wastage: [{ number: 'WST-000003', date: '2027-01-05', items: [{ name: 'Item A', quantity: '2.000000', unit: 'KG' }], partly: false }],
+  pending_events: [namedPaper({ number: 'GR-000230', event_date: '2027-01-07' })],
 };
 
 const cashOut = sortLine({ line_id: 'l-out', date: '2027-01-03', remark: 'Supplier ko diya', debit: '12000.00', left_amount: '12000.00' });
@@ -379,7 +382,7 @@ export const CLOSE_PREVIEW: ClosePreview = {
 };
 export const UNCOUNTED_PREVIEW: ClosePreview = {
   ...CLOSE_PREVIEW, uncounted: [STORE_2, KITCHEN], needs_owner: true,
-  unvalued: [{ item_id: 'i-b', item_name: 'Item B', location_id: 'loc-2', location_name: 'Store 2', quantity: '6.000000', reason: 'NO_RATE' }],
+  unvalued: [{ item_id: 'i-b', item_name: 'Item B', location_id: 'loc-2', location_name: 'Store 2', quantity: '6.000000', unit: 'KG', reason: 'NO_RATE' }],
 };
 export const MONTH_CLOSE: MonthClose = {
   close_no: 1, entry: { id: 'e-close', number: 'AE-000040' }, figures: FIGURES, uncounted: [STORE_2], unvalued: [], closed_by: 'Imran Ahmed', closed_at: '2027-02-05T06:00:00.000Z',

@@ -34,14 +34,38 @@ export async function readSourcePapers(db: Pick<PoolClient, 'query'>, branchId: 
   return papers;
 }
 
-export interface UnratedWastageRow { number: string; date: string; items: string; partly: boolean }
+/** The supplier of each bill, return, supplier money and old balance, by `kind:id` of the event; wastage has none. */
+export async function readEventSuppliers(db: Pick<PoolClient, 'query'>, branchId: string, events: readonly { kind: string; source_id: string }[]): Promise<Map<string, string>> {
+  const ids = (kind: string) => events.filter(x => x.kind === kind).map(x => x.source_id);
+  const lists = [ids('PURCHASE_BILL'), ids('PURCHASE_RETURN'), ids('SUPPLIER_PART'), ids('SUPPLIER_OPENING')];
+  if (lists.every(list => list.length === 0)) return new Map();
+  // supplier_payment_part_state also knows the payments and bills saved before slice 10.4a, under their own id.
+  const rows = (await db.query<{ key: string; name: string }>(
+    `SELECT x.key, s.name FROM (
+       SELECT 'PURCHASE_BILL:' || b.id AS key, b.supplier_id FROM purchase_bill b WHERE b.branch_id = $1 AND b.id = ANY ($2::uuid[])
+       UNION ALL SELECT 'PURCHASE_RETURN:' || r.id, r.supplier_id FROM purchase_return r WHERE r.branch_id = $1 AND r.id = ANY ($3::uuid[])
+       UNION ALL SELECT 'SUPPLIER_PART:' || p.part_id, p.supplier_id FROM supplier_payment_part_state p WHERE p.branch_id = $1 AND p.part_id = ANY ($4::uuid[])
+       UNION ALL SELECT 'SUPPLIER_OPENING:' || o.id, o.supplier_id FROM supplier_opening_balance o WHERE o.branch_id = $1 AND o.id = ANY ($5::uuid[])
+     ) x JOIN supplier_master s ON s.id = x.supplier_id`, [branchId, ...lists])).rows;
+  return new Map(rows.map(row => [row.key, row.name]));
+}
+
+/** The base unit of items of the branch, by item id: every stock quantity is in it. */
+export async function readItemUnits(db: Pick<PoolClient, 'query'>, branchId: string, ids: readonly string[]): Promise<Map<string, string>> {
+  if (ids.length === 0) return new Map();
+  return new Map((await db.query<{ id: string; unit: string }>(
+    'SELECT im.id, um.name AS unit FROM item_master im JOIN uom_master um ON um.id = im.base_uom_id WHERE im.branch_id = $1 AND im.id = ANY ($2::uuid[])', [branchId, ids])).rows
+    .map(row => [row.id, row.unit]));
+}
+
+export interface UnratedWastageRow { number: string; date: string; items: { name: string; quantity: string; unit: string }[]; partly: boolean }
 /** Approved wastage of the days with items that had no rate: their value is in no wastage figure. */
 export async function readUnratedWastage(db: Pick<PoolClient, 'query'>, branchId: string, from: string, to: string): Promise<UnratedWastageRow[]> {
   return (await db.query<UnratedWastageRow>(
-    `SELECT w.wastage_number AS number, to_char(d.day, 'YYYY-MM-DD') AS date, string_agg(im.item_name, ', ' ORDER BY l.line_no) FILTER (WHERE l.cost IS NULL) AS items,
+    `SELECT w.wastage_number AS number, to_char(d.day, 'YYYY-MM-DD') AS date, json_agg(json_build_object('name', im.item_name, 'quantity', l.quantity_base::text, 'unit', um.name) ORDER BY l.line_no) FILTER (WHERE l.cost IS NULL) AS items,
             bool_or(l.cost IS NOT NULL) AS partly
      FROM wastage_entry w CROSS JOIN LATERAL (SELECT (w.decided_at AT TIME ZONE 'Asia/Karachi')::date AS day) d
-     JOIN wastage_line l ON l.wastage_id = w.id JOIN item_master im ON im.id = l.item_id
+     JOIN wastage_line l ON l.wastage_id = w.id JOIN item_master im ON im.id = l.item_id JOIN uom_master um ON um.id = l.base_uom_id
      WHERE w.branch_id = $1 AND w.status = 'APPROVED' AND d.day BETWEEN $2::date AND $3::date
      GROUP BY w.id, d.day HAVING bool_or(l.cost IS NULL) ORDER BY d.day, w.wastage_number`, [branchId, from, to])).rows;
 }
