@@ -23,9 +23,10 @@ export const RANGE_OF_ORDERS = `${MANY_ORDERS}; SET LOCAL random_page_cost = 1`;
 
 /**
  * The parts of the sale a report asks about; "orders" are counted per each of them. Fixed texts only. `hour` and
- * `own_date` go together: when the order was written (Mahir 8.4, written-hour.ts).
+ * `own_date` go together: when the order was written (Mahir 8.4, written-hour.ts). `part_size_id` = the size a part of a
+ * deal was sold as, its net pieces in `part_quantity` (Mahir 8.7: what the deal costs); they are in no quantity.
  */
-type Dimension = 'category_id' | 'department' | 'item_id' | 'size_id' | 'addon_id' | 'order_type' | 'day_id' | 'hour' | 'own_date';
+type Dimension = 'category_id' | 'department' | 'item_id' | 'size_id' | 'part_size_id' | 'addon_id' | 'order_type' | 'day_id' | 'hour' | 'own_date';
 
 /**
  * f = the sale as entries: every item and deal line without its add-ons (its net value less theirs, I-4), and every
@@ -34,22 +35,22 @@ type Dimension = 'category_id' | 'department' | 'item_id' | 'size_id' | 'addon_i
  * $8 waiter (Mahir 8.5 T-7: the dine-in orders of that waiter, 'none' = of no waiter).
  * w = when each order of the days was written, once per order.
  */
-const entriesSql = (withOrder: boolean, withHour: boolean) => `WITH ${T_DAYS}, ${O_ORDERS},
+const entriesSql = (withOrder: boolean, withHour: boolean, withParts: boolean) => `WITH ${T_DAYS}, ${O_ORDERS},
 ${NET_LINES},${withHour ? `
 w AS MATERIALIZED (
   SELECT po.id, po.order_type, po.waiter_id, ${writtenHourSql('po')} AS hour, ${ownDateSql('po', 'bd')} AS own_date
   FROM t JOIN pos_business_day bd ON bd.id = t.id JOIN pos_order po ON po.business_day_id = t.id),` : ''}
 x AS MATERIALIZED (
   SELECT nl.id, nl.order_id, nl.day_id, COALESCE(nl.department_id::text, '${DEALS}') AS department, COALESCE(deal.menu_item_id, nl.menu_item_id) AS item_id,
-         COALESCE(deal.menu_item_size_id, nl.menu_item_size_id) AS size_id, nl.counted, nl.quantity, nl.amount
+         COALESCE(deal.menu_item_size_id, nl.menu_item_size_id) AS size_id, nl.counted, nl.quantity, nl.amount${withParts ? ', CASE WHEN deal.id IS NOT NULL THEN nl.menu_item_size_id END AS part_size_id' : ''}
   FROM nl LEFT JOIN pos_order_line deal ON deal.id = nl.parent_line_id),
 a AS MATERIALIZED (
   SELECT x.*, la.addon_id, la.unit_price * x.quantity AS addon_amount FROM x JOIN pos_order_line_addon la ON la.line_id = x.id),
 e AS (
-  SELECT x.order_id, x.day_id, x.department, x.item_id, x.size_id, NULL::uuid AS addon_id, x.counted AS quantity, x.amount - COALESCE(own.amount, 0) AS amount
+  SELECT x.order_id, x.day_id, x.department, x.item_id, x.size_id, NULL::uuid AS addon_id, x.counted AS quantity, x.amount - COALESCE(own.amount, 0) AS amount${withParts ? ', x.part_size_id, CASE WHEN x.part_size_id IS NOT NULL THEN x.quantity END AS part_quantity' : ''}
   FROM x LEFT JOIN (SELECT id, sum(addon_amount) AS amount FROM a GROUP BY id) own ON own.id = x.id
   UNION ALL
-  SELECT order_id, day_id, department, item_id, size_id, addon_id, quantity, addon_amount FROM a),
+  SELECT order_id, day_id, department, item_id, size_id, addon_id, quantity, addon_amount${withParts ? ', NULL::uuid, NULL' : ''} FROM a),
 f AS MATERIALIZED (
   SELECT e.*, i.category_id${withOrder ? ', po.order_type' : ''}${withHour ? ', po.hour, po.own_date' : ''}
   FROM e JOIN menu_item i ON i.id = e.item_id${withOrder ? ` JOIN ${withHour ? 'w' : 'pos_order'} po ON po.id = e.order_id` : ''} LEFT JOIN menu_addon ad ON ad.id = e.addon_id
@@ -57,14 +58,15 @@ f AS MATERIALIZED (
     AND ($7::text IS NULL OR COALESCE(ad.name, i.name) ILIKE $7)
     AND ($8::text IS NULL${withOrder ? ` OR (po.order_type = 'DINE_IN' AND COALESCE(po.waiter_id::text, '${NO_WAITER}') = $8)` : ''}))`;
 
-/** `name` = one per `by` and `orders` (a prepared statement). The entries summed by `by`; and, per each of `orders` and over everything, the different orders with a quantity above 0 (I-5). */
-export async function readEntries(db: Db, name: string, auth: AuthContext, days: readonly ReportDay[], query: ItemFilters, by: readonly Dimension[], orders: readonly Dimension[]) {
+/** `name` = one per `by` and `orders` (a prepared statement). The entries summed by `by`; and, per each of `orders` and over everything, the different orders with a quantity above 0 (I-5); null = no orders counted. */
+export async function readEntries(db: Db, name: string, auth: AuthContext, days: readonly ReportDay[], query: ItemFilters, by: readonly Dimension[], orders: readonly Dimension[] | null) {
   const columns = by.join(', ');
   const withHour = by.includes('hour');
+  const withParts = by.includes('part_size_id');
   const withOrder = withHour || query.order_type !== undefined || query.waiter_id !== undefined || by.includes('order_type');
-  const rows = await many(db, withOrder ? `${name}-typed` : name, `${entriesSql(withOrder, withHour)}
-SELECT 'ROW' AS level, ${by.map(x => `${x}::text AS ${x}`).join(', ')}, sum(quantity) AS quantity, sum(amount) AS amount FROM f GROUP BY ${columns}
-${[null, ...orders].map(one => `UNION ALL
+  const rows = await many(db, withOrder ? `${name}-typed` : name, `${entriesSql(withOrder, withHour, withParts)}
+SELECT 'ROW' AS level, ${by.map(x => `${x}::text AS ${x}`).join(', ')}, sum(quantity) AS quantity, sum(amount) AS amount${withParts ? ', sum(part_quantity) AS part_quantity' : ''} FROM f GROUP BY ${columns}
+${(orders === null ? [] : [null, ...orders]).map(one => `UNION ALL
 SELECT '${one ?? 'ALL'}', ${by.map(x => (x === one ? `${x}::text` : 'NULL')).join(', ')}, count(DISTINCT order_id), NULL FROM f WHERE quantity > 0${one ? ` GROUP BY ${one}` : ''}`).join('\n')}`,
   [auth.branchId, days.map(x => x.id), null, query.order_type ?? null, query.department_id ?? null, query.category_id ?? null,
     query.name === undefined ? null : likePattern(query.name), query.waiter_id ?? null]);
@@ -83,7 +85,7 @@ export async function readNames(db: Db, auth: AuthContext, entries: readonly Row
   const departmentName = new Map<string, string | null>([...departments.map(x => [x.id, x.name] as const), [DEALS, null]]);
   return {
     categories, departments, departmentName,
-    items: await byId('item-names', 'SELECT id, name, kind FROM menu_item WHERE branch_id = $1 AND id = ANY($2::uuid[])', [ids('item_id')]),
+    items: await byId('item-names', 'SELECT id, name, kind, category_id FROM menu_item WHERE branch_id = $1 AND id = ANY($2::uuid[])', [ids('item_id')]),
     sizes: await byId('item-sizes', `SELECT z.id, z.name, NOT EXISTS (SELECT 1 FROM menu_item_size other WHERE other.menu_item_id = z.menu_item_id AND other.id <> z.id) AS only_size
       FROM menu_item_size z WHERE z.branch_id = $1 AND z.id = ANY($2::uuid[])`, [ids('size_id')]),
     addons: await byId('item-addons', `SELECT ad.id, ad.name, g.name AS group_name FROM menu_addon ad JOIN menu_addon_group g ON g.id = ad.addon_group_id
@@ -171,7 +173,7 @@ export function itemRows(list: readonly Row[], addon: boolean, bySize: boolean, 
 export function total(entries: readonly Row[], orders: number, shape: Frame): ItemsTotal {
   return { ...figures(entries, shape), orders, addon_quantity: quantityOf(entries.filter(isAddon)) };
 }
-function head(query: ItemFilters, days: readonly ReportDay[], names: Names, shape: Frame) {
+export function head(query: ItemFilters, days: readonly ReportDay[], names: Names, shape: Frame) {
   return {
     from: query.from, to: query.to, order_type: query.order_type ?? null, days: dates(days), open: days.some(x => x.status === 'OPEN'), columns: shape.columns,
     category_options: names.categories, department_options: names.departments,

@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, type RefObject } from 'react';
-import { useLocation } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../../lib/auth';
 import { ChangePasswordDialog } from '../../features/auth/ChangePassword';
 import { Tooltip } from '../../design-system/components/Tooltip';
@@ -37,7 +37,7 @@ export function useHeaderSlot(): HTMLElement | null {
  */
 export function Header({ showMenuButton, onOpenNav, triggerRef, slotRef }: HeaderProps) {
   const location = useLocation();
-  const { title, crumbs } = getBreadcrumb(location.pathname);
+  const { title, crumbs, links } = getBreadcrumb(location.pathname);
   const { logout } = useAuth();
   const [changingPassword, setChangingPassword] = useState(false);
 
@@ -63,7 +63,13 @@ export function Header({ showMenuButton, onOpenNav, triggerRef, slotRef }: Heade
             <ol className="flex items-center gap-1 text-xs font-medium text-ink-muted">
               {crumbs.slice(0, -1).map(crumb => (
                 <li key={crumb} className="flex items-center gap-1">
-                  {crumb}
+                  {links?.[crumb] ? (
+                    <Link to={links[crumb]} className="text-info-700 underline-offset-2 hover:underline">
+                      {crumb}
+                    </Link>
+                  ) : (
+                    crumb
+                  )}
                   <ChevronRightIcon className="h-3 w-3" />
                 </li>
               ))}

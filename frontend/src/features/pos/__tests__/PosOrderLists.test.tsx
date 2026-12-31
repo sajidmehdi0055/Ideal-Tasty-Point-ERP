@@ -8,16 +8,17 @@ import { dispatchLiveData } from '../../../lib/live';
 import { NEXT_CURSOR_HEADER } from '../../../lib/paging';
 import { apiError, stubApi, type RouteHandler } from '../../catalog-settings/__tests__/fetch-routes';
 import { cancelledTotals, cancelledWhat, spareStates } from '../lists/CancelledList';
-import { DONE_COLUMNS_KEY, DoneOrders, draftErrors, filtersOf, mergeFirstPage, todayDraft } from '../lists/DoneOrders';
+import { DONE_COLUMNS_KEY, DoneOrders, draftErrors, filtersOf, todayDraft } from '../lists/DoneOrders';
+import { mergeFirstPage } from '../lists/use-order-list';
 import { PosPage } from '../order/PosPage';
 import type { PermissionCode } from '../../../lib/auth-types';
-import type { PosOrder, PosStart, RiderHandoverBrief } from '../types';
+import type { PosOrder, PosStart } from '../types';
 import { cancellation, listRow, SUMMARY } from './mahir2-fixtures';
 import { createdOrder } from './pos2-fixtures';
 import { json, orderRow, payRoutes, payStart } from './pos3-fixtures';
-import { deliveryOrder, handover, IMRAN, ROW_DELIVERY, ROW_DELIVERY_2 } from './pos4-fixtures';
+import { IMRAN } from './pos4-fixtures';
 
-/* Mahir parity 2 Part A (docs/engineering/mahir-2-order-lists-contract.md): Counter tabs, Done orders, Cancelled pill, Dine-in and Delivery lists. */
+/* Mahir parity 2 Part A (docs/engineering/mahir-2-order-lists-contract.md): Counter tabs, Done orders, Cancelled pill, Dine-in list (the Delivery table: DeliveryOrders.test.tsx). */
 
 type User = ReturnType<typeof userEvent.setup>;
 
@@ -506,114 +507,5 @@ describe('Dine-in list (2.6)', () => {
     expect(screen.getByTestId('dine-card-d2')).toBeInTheDocument();
     expect(screen.queryByTestId('dine-card-d1')).not.toBeInTheDocument();
     expect(screen.queryByTestId('dine-card-d3')).not.toBeInTheDocument();
-  });
-});
-
-// --- Delivery list (2.7) ----------------------------------------------------------------------------------------
-function brief(overrides: Parameters<typeof handover>[0]): RiderHandoverBrief {
-  const full: Partial<ReturnType<typeof handover>> = handover(overrides);
-  delete full.customer_phone;
-  delete full.delivery_address;
-  return full as RiderHandoverBrief;
-}
-const OUT_ROW = orderRow({ id: 'o21', order_number: 1021, token_no: 6, order_type: 'DELIVERY', kitchen_status: 'DONE', payment_state: 'WITH_RIDER', rider_id: 'r1', live_version: '6' });
-const LATE_ROW = orderRow({ id: 'o22', order_number: 1022, token_no: 7, order_type: 'MARKET_DELIVERY', kitchen_status: 'DONE', payment_state: 'WITH_RIDER', rider_id: 'r1', live_version: '7' });
-
-async function openDelivery(permissions?: PermissionCode[], routes: Record<string, RouteHandler> = {}): Promise<User> {
-  stubApi(
-    payRoutes(
-      {
-        'GET /api/pos/shifts/current': () => json({ shift: null }),
-        'GET /api/pos/orders/handover-candidates': () => json([]),
-        'GET /api/pos/rider-handovers': () => json([brief({ order_id: 'o21' }), brief({ id: 'h22', order_id: 'o22' })]),
-        'GET /api/pos/orders/unpaid': () => json([ROW_DELIVERY_2, ROW_DELIVERY, OUT_ROW, LATE_ROW]),
-        'GET /api/pos/orders': () => json([]),
-        'GET /api/pos/orders/o9': () => json(deliveryOrder()),
-        'GET /api/pos/orders/o10': () => json(deliveryOrder({ ...ROW_DELIVERY_2, figures: { ...deliveryOrder().figures, discount_total: '100.00' } })),
-        'GET /api/pos/orders/o21': () => json(deliveryOrder({ ...OUT_ROW, rider_handover: brief({ order_id: 'o21', due_at: '2026-12-13T12:30:00.000Z' }) })),
-        'GET /api/pos/orders/o22': () => json(deliveryOrder({ ...LATE_ROW, rider_handover: brief({ id: 'h22', order_id: 'o22', due_at: '2026-12-13T11:50:00.000Z' }) })),
-        ...routes,
-      },
-      payStart({ riders: [IMRAN], board: { in_kitchen: [ROW_DELIVERY_2], ready: [ROW_DELIVERY], truncated: false } }),
-    ),
-  );
-  const user = userEvent.setup();
-  renderWithAuth(<PosPage />, { role: 'CASHIER', route: '/pos', ...(permissions ? { permissions } : {}) });
-  await screen.findByTestId('tile-a1');
-  await user.click(screen.getByRole('tab', { name: 'Delivery' }));
-  await screen.findByTestId('delivery-card-o9');
-  return user;
-}
-
-describe('Delivery list (2.7)', () => {
-  it('cards with state, customer, phone, address, area, rider, discount, total and a timer vs the return minutes', async () => {
-    await openDelivery();
-    const ready = screen.getByTestId('delivery-card-o9');
-    expect(within(ready).getByText('Ready')).toBeInTheDocument();
-    expect(await within(ready).findByText('Ali Khan · 0300 1234567')).toBeInTheDocument();
-    expect(ready).toHaveTextContent('House 4, Street 9, Gulberg III · Area: Gulberg');
-    expect(within(ready).getByTestId('card-timer')).toHaveTextContent(/^(11|12) min \/ 45 min$/);
-    expect(within(screen.getByTestId('delivery-card-o10')).getByText('Kitchen')).toBeInTheDocument();
-    expect(await within(screen.getByTestId('delivery-card-o10')).findByText('Discount -100')).toBeInTheDocument();
-    const out = screen.getByTestId('delivery-card-o21');
-    expect(await within(out).findByText('With rider')).toBeInTheDocument();
-    expect(within(out).getByTestId('delivery-rider')).toHaveTextContent('Imran');
-    expect(within(out).getByTestId('card-timer')).toHaveTextContent(/^(14|15) min \/ 45 min$/);
-    expect(within(out).getByTestId('card-timer')).toHaveClass('text-success-700');
-    const late = screen.getByTestId('delivery-card-o22');
-    expect(await within(late).findByText('Late')).toBeInTheDocument();
-    expect(late).toHaveAttribute('data-late', 'true');
-    expect(within(late).getByTestId('card-timer')).toHaveClass('text-danger-700');
-    expect(late).toHaveTextContent('Market Delivery');
-  });
-
-  it('pills: All · Kitchen · Ready, no rider · With rider · Late with counts; a pill filters the cards', async () => {
-    const user = await openDelivery();
-    await within(screen.getByTestId('delivery-card-o22')).findByText('Late');
-    const pills = within(screen.getByRole('tablist', { name: 'Delivery list' }));
-    expect(pills.getByRole('tab', { name: 'All (4)' })).toBeInTheDocument();
-    expect(pills.getByRole('tab', { name: 'Kitchen (1)' })).toBeInTheDocument();
-    expect(pills.getByRole('tab', { name: 'Ready, no rider (1)' })).toBeInTheDocument();
-    expect(pills.getByRole('tab', { name: 'With rider (2)' })).toBeInTheDocument();
-    expect(pills.getByRole('tab', { name: 'Late (1)' })).toBeInTheDocument();
-    await user.click(pills.getByRole('tab', { name: 'Late (1)' }));
-    expect(screen.getByTestId('delivery-card-o22')).toBeInTheDocument();
-    expect(screen.queryByTestId('delivery-card-o9')).not.toBeInTheDocument();
-  });
-
-  it('Rider chunein on a ready order without a rider (hand-over dialog); Rider wapas on an order out (receive dialog)', async () => {
-    const user = await openDelivery();
-    const ready = screen.getByTestId('delivery-card-o9');
-    expect(within(ready).queryByRole('button', { name: /^Rider wapas/ })).not.toBeInTheDocument();
-    const out = screen.getByTestId('delivery-card-o21');
-    expect(await within(out).findByRole('button', { name: 'Rider wapas: Token 6' })).toBeInTheDocument();
-    expect(within(out).queryByRole('button', { name: /^Rider chunein/ })).not.toBeInTheDocument();
-    expect(within(out).queryByRole('button', { name: /^Add items/ })).not.toBeInTheDocument();
-    await user.click(within(ready).getByRole('button', { name: 'Rider chunein: Token 23' }));
-    expect(await screen.findByRole('dialog', { name: /^Hand over to rider — Token 23/ })).toBeInTheDocument();
-  });
-
-  it('+ Items only before payment; without pos.delivery.handover no Rider chunein', async () => {
-    await openDelivery(defaultPermissions('CASHIER').filter(code => code !== 'pos.delivery.handover'));
-    const kitchen = screen.getByTestId('delivery-card-o10');
-    expect(await within(kitchen).findByRole('button', { name: 'Add items: Token 24' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^Rider chunein/ })).not.toBeInTheDocument();
-  });
-
-  it('Part B (2.8): Delivered on a card out with a rider posts once and shows the delivered time', async () => {
-    const delivered = handover({ order_id: 'o21', delivered_at: '2026-12-13T11:58:00.000Z', delivered_by_name: 'Sana Riaz' });
-    const user = await openDelivery(undefined, { 'POST /api/pos/rider-handovers/h1/delivered': () => json({ handover: delivered }) });
-    const out = screen.getByTestId('delivery-card-o21');
-    await user.click(await within(out).findByRole('button', { name: 'Delivered: Token 6' }));
-    expect(await within(out).findByTestId('delivery-delivered')).toHaveTextContent(/^Delivered \d{1,2}:\d{2}/);
-    expect(within(out).queryByRole('button', { name: /^Delivered/ })).not.toBeInTheDocument();
-    // A ready order (no rider yet) has no Delivered.
-    expect(within(screen.getByTestId('delivery-card-o9')).queryByRole('button', { name: /^Delivered/ })).not.toBeInTheDocument();
-  });
-
-  it('Part B (2.8): no Delivered without pos.delivery.handover', async () => {
-    await openDelivery(defaultPermissions('CASHIER').filter(code => code !== 'pos.delivery.handover'));
-    await within(screen.getByTestId('delivery-card-o21')).findByRole('button', { name: 'Rider wapas: Token 6' });
-    expect(screen.queryByRole('button', { name: /^Delivered/ })).not.toBeInTheDocument();
   });
 });

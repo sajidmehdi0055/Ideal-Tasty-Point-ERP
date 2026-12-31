@@ -5,7 +5,6 @@ import { describeApproverError } from '../../pos/messages';
 import { describeStockError } from '../../stock/format';
 import { isNegativeQuantity } from '../../stock/quantity';
 import { formatPlainDate, formatRsText } from '../../stock/receiving/helpers';
-import { PAYMENT_METHOD_LABELS } from '../../stock/receiving/types';
 import type { PaymentRow, PaymentState, StatementAnswer, StatementLine, StatementLineKind } from './types';
 
 /* Texts of Mahir 4.4 (owner-approved pictures docs/design/mahir-4.4/*.dc.html; contract 5 for the codes). */
@@ -45,6 +44,14 @@ export function lineLabel(line: StatementLine): string {
   return line.kind === 'PAYMENT' && line.up !== null ? MONEY_BACK : LINE_LABELS[line.kind];
 }
 
+/**
+ * The server's text of a statement line in the words of picture PayList. Only the cash source is English there
+ * (CASH_FROM_LABEL in backend/src/inventory/domain/payment-parts.ts, which the CSV files use as well).
+ */
+export function lineDetails(line: Pick<StatementLine, 'details'>): string {
+  return (line.details ?? '').replace(/(^| · )Cash · (Counter|Office)(?= · |$)/, (_all, before: string, from: string) => `${before}Cash, ${from === 'Counter' ? 'Galla' : 'Office cash'}`);
+}
+
 /** "171,600" / "−3,200" (the Rs is in the column's head). */
 export function amountText(text: string): string {
   return formatRsText(text).slice(3);
@@ -68,29 +75,6 @@ export function shortDay(value: string): string {
   return text.endsWith(` ${karachiToday().slice(0, 4)}`) ? text.slice(0, -5) : text;
 }
 
-export function methodText(row: PaymentRow): string {
-  const label = PAYMENT_METHOD_LABELS[row.method];
-  if (!row.reference) return label;
-  return `${label} · ${row.method === 'CHEQUE' ? 'no. ' : ''}${row.reference}`;
-}
-
-/** The line under the state chip: the reason, or who cleared the cheque and when. */
-export function stateNote(row: PaymentRow): string | null {
-  switch (row.state) {
-    case 'REJECTED':
-      return row.decision?.reason ?? null;
-    case 'BOUNCED':
-      return row.cheque?.reason ?? null;
-    case 'REVERSAL_WAITING':
-    case 'REVERSED':
-      return row.reversal?.reason ?? null;
-    case 'COUNTED':
-      return row.cheque?.outcome === 'CLEARED' ? `Clear: ${shortDay(row.cheque.at)}, ${row.cheque.by}` : null;
-    default:
-      return null;
-  }
-}
-
 export const REASON_LABELS = { reason: 'Wajah', missing: 'Wajah likhein.' } as const;
 
 const CODES: Record<string, string> = {
@@ -98,8 +82,9 @@ const CODES: Record<string, string> = {
   SUPPLIER_INACTIVE: 'Yeh supplier band hai, is par nayi payment nahi ho sakti.',
   SUPPLIER_PAYMENT_NOT_FOUND: 'Yeh payment nahi mili, ya aap ki likhi hui nahi.',
   SUPPLIER_PAYMENT_NOT_WAITING: 'Is ka faisla pehle hi ho chuka hai.',
-  SUPPLIER_PAYMENT_NOT_COUNTED: 'Ulti entry sirf us payment ki hoti hai jo lag chuki ho.',
+  SUPPLIER_PAYMENT_NOT_COUNTED: 'Ulti entry sirf us payment ki hoti hai jo lag chuki ho. Us ka cheque abhi baqi ho to pehle cheque clear ya bounce likhein.',
   SUPPLIER_PAYMENT_REVERSAL_EXISTS: 'Is payment ki ulti entry pehle se hai.',
+  CHEQUE_PART_REQUIRED: 'Is payment mein ek se zyada cheque baqi hain. Payment khol kar cheque chunein.',
   SUPPLIER_CHEQUE_NOT_WAITING: 'Is cheque ka clear ya bounce pehle hi likha ja chuka hai.',
   IDEMPOTENCY_CONFLICT: 'Yeh form pehle hi doosri raqam ya tafseel ke saath save ho chuka hai. Form band karein aur list dekh kar dobara likhein.',
   SUPPLIER_EXPORT_TOO_LARGE: 'File mein 5000 se zyada lines aa rahi hain. Tareekh ya filter kam karein.',

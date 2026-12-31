@@ -206,7 +206,7 @@ export class PriceStore {
    * history row per changed target, one PRICES audit row for the request.
    */
   async change(input: PriceChanges, auth: AuthContext): Promise<PriceChangeResult> {
-    const result = await menuWrite<PriceChangeResult>(this.pool, auth, (client, menuVersion) => writePriceChanges(client, auth, menuVersion, input));
+    const result = await menuWrite<PriceChangeResult>(this.pool, auth, (client, menuVersion) => writePriceChanges(client, auth, menuVersion, input), { prices: true });
     return { ...result.value, menu_version: result.menuVersion };
   }
 

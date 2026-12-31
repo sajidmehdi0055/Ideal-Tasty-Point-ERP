@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="ur-Latn">
+<head>
+<meta charset="utf-8">
+<title>Activity</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap">
+<style>
+body{margin:0}
+a{color:#3346d3}a:hover{color:#2a3bb8}
+button{font:600 13px Manrope,sans-serif;color:#0f172a;cursor:pointer}
+select,input{font:500 14px Manrope,sans-serif;height:42px;border:1px solid #cfd5e0;border-radius:8px;background:#fff;color:#0f172a;padding:0 10px;box-sizing:border-box;width:100%}
+button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid #3346d3;outline-offset:1px}
+.row{display:grid;grid-template-columns:64px 104px 1fr;gap:12px;width:100%;text-align:left;border:0;border-top:1px solid #e6e9f0;padding:10px 16px;min-height:58px;align-items:center}
+.row:hover{background:#f1f3f8}
+.mod{display:flex;justify-content:space-between;width:100%;border:0;border-radius:8px;padding:0 12px;min-height:38px;align-items:center;text-align:left}
+</style>
+</helmet>
+<div style="font-family: Manrope, system-ui, sans-serif; font-size: 14px; line-height: 1.4; color: #0f172a; background: #f6f7fb; min-height: 720px; box-sizing: border-box">
+<header style="background: #ffffff; border-bottom: 1px solid #e6e9f0; padding: 12px 28px">
+<div style="font-size: 12px; color: #5f6b7e">Users › Activity</div>
+<div style="font-size: 17px; font-weight: 700">Activity</div>
+</header>
+<main style="padding: 20px 28px 32px; display: flex; flex-direction: column; gap: 16px">
+<div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end">
+<label style="flex: 1 1 150px; font-size: 12px; font-weight: 600">Kab<select style="margin-top: 5px"><option>Aaj</option><option>Kal</option><option>Pichle 7 din</option><option>Apni tareekh</option></select></label>
+<label style="flex: 1 1 170px; font-size: 12px; font-weight: 600">Kis ne<select style="margin-top: 5px"><option>Sab log</option><option>Owner</option><option>Manager</option><option>Cashier 1</option></select></label>
+<label style="flex: 1 1 170px; font-size: 12px; font-weight: 600">Kya kiya<select style="margin-top: 5px"><option>Sab kaam</option><option>Naya banaya</option><option>Badla</option><option>Cancel ya wapsi</option><option>Manzoor ya radd</option></select></label>
+<label style="flex: 2 1 260px; font-size: 12px; font-weight: 600">Talash<input type="search" placeholder="Order number, item, customer, naam" style="margin-top: 5px"></label>
+<a href="OrderTrail.dc.html" style="display: inline-flex; align-items: center; height: 42px; padding: 0 14px; border: 1px solid #cfd5e0; border-radius: 8px; background: #ffffff; font-weight: 700; text-decoration: none; box-sizing: border-box">Order trail</a>
+<button style="height: 42px; padding: 0 14px; border: 1px solid #cfd5e0; border-radius: 8px; background: #ffffff">CSV</button>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
+<nav aria-label="Hissa" style="flex: 1 1 210px; max-width: 250px; background: #ffffff; border: 1px solid #e6e9f0; border-radius: 10px; padding: 8px; box-sizing: border-box; display: flex; flex-direction: column; gap: 2px">
+<sc-for list="{{ modules }}" as="m" hint-placeholder-count="10">
+<button class="mod" onClick="{{ m.pick }}" aria-pressed="{{ m.on }}" style="background: {{ m.bg }}; font-weight: {{ m.weight }}"><span>{{ m.name }}</span><span style="color: #5f6b7e">{{ m.count }}</span></button>
+</sc-for>
+</nav>
+<section aria-label="Kaam ki list" style="flex: 999 1 480px; min-width: 0; background: #ffffff; border: 1px solid #e6e9f0; border-radius: 10px; overflow: hidden">
+<div style="padding: 12px 16px; display: flex; flex-wrap: wrap; gap: 4px 16px; justify-content: space-between"><strong>{{ title }}</strong><span style="color: #5f6b7e; font-size: 13px">Sab se naya upar</span></div>
+<sc-for list="{{ rows }}" as="r" hint-placeholder-count="9">
+<button class="row" onClick="{{ r.open }}" aria-pressed="{{ r.on }}" style="background: {{ r.bg }}">
+<span style="font-weight: 700; font-size: 14px">{{ r.time }}</span>
+<span><span style="display: inline-block; border-radius: 99px; padding: 3px 10px; font-size: 12px; font-weight: 700; background: {{ r.tagBg }}; color: {{ r.tagInk }}">{{ r.tag }}</span></span>
+<span><span style="font-weight: 700; font-size: 14px">{{ r.who }}</span> <span style="font-weight: 500; font-size: 14px">{{ r.what }}</span><br><span style="font-weight: 500; color: #5f6b7e">{{ r.where }}</span></span>
+</button>
+</sc-for>
+</section>
+<aside aria-label="Tafseel" style="flex: 1 1 320px; min-width: 0; background: #ffffff; border: 1px solid #e6e9f0; border-radius: 10px; padding: 16px; box-sizing: border-box; display: flex; flex-direction: column; gap: 12px">
+<h2 style="margin: 0; font-size: 16px">{{ d.what }}</h2>
+<div style="color: #475569">{{ d.who }} · 30 Dec 2026, {{ d.time }}</div>
+<div style="display: flex; flex-direction: column">
+<sc-for list="{{ d.changes }}" as="c" hint-placeholder-count="3">
+<div style="border-top: 1px solid #e6e9f0; padding: 10px 0"><div style="font-size: 12px; font-weight: 600; color: #5f6b7e">{{ c.field }}</div><div style="display: flex; flex-wrap: wrap; gap: 4px 10px"><sc-if value="{{ c.before }}" hint-placeholder-val="{{ true }}"><span style="color: #8c1616; text-decoration: line-through">{{ c.before }}</span></sc-if><strong>{{ c.after }}</strong></div></div>
+</sc-for>
+</div>
+</aside>
+</div>
+<p style="margin: 0; font-size: 13px; color: #5f6b7e">Namoona: naam aur raqam farzi hain. ERP se yeh record koi badal ya mita nahi sakta, Owner bhi nahi.</p>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":720}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { module: 'Khaas kaam', row: 0 };
+  }
+  renderVals() {
+    const tags = {
+      cancel: ['Cancel', '#fde8e8', '#8c1616'], change: ['Badla', '#fdf0d5', '#7a4b00'],
+      add: ['Naya', '#e3f6ec', '#0a5a38'], approve: ['Manzoor', '#e4e8fd', '#2a3bb8'], login: ['Login', '#e9ecf2', '#334155']
+    };
+    // time, tag, who, what, module, extra line, important, changes [field, before, after]
+    const all = [
+      ['3:36 PM', 'cancel', 'Cashier 1', 'ne order #1042 se 1 × Zinger Burger cancel kiya', 'Orders and bills', 'Manager ne password diya', true, [['Zinger Burger', '2', '1'], ['Wajah', '', 'Customer ne mana kiya'], ['Bill', 'Rs 1,800', 'Rs 1,150']]],
+      ['3:20 PM', 'approve', 'Manager', 'ne order #1039 par Rs 200 ka discount manzoor kiya', 'Orders and bills', 'Cashier 2 ne manga', true, [['Discount', 'Rs 0', 'Rs 200'], ['Wajah', '', 'Regular customer']]],
+      ['2:58 PM', 'change', 'Owner', 'ne Chicken Tikka Pizza (Large) ki qeemat badli', 'Menu', 'POS setup', true, [['Dine-in', 'Rs 1,350', 'Rs 1,450'], ['Delivery', 'Rs 1,400', 'Rs 1,500']]],
+      ['2:41 PM', 'add', 'Cashier 1', 'ne order #1041 banaya, Rs 2,300', 'Orders and bills', 'Counter 1', false, [['Order type', '', 'Take-away'], ['Total', '', 'Rs 2,300']]],
+      ['2:10 PM', 'change', 'Store Keeper', 'ne Chicken ka stock adjust kiya', 'Stock', 'Main store', true, [['Stock', '42 kg', '40.5 kg'], ['Wajah', '', 'Kharab hua']]],
+      ['1:30 PM', 'add', 'Store Keeper', 'ne purchase PO-215 receive ki', 'Purchases', 'Main store', false, [['Items', '', '6'], ['Total', '', 'Rs 38,400']]],
+      ['12:15 PM', 'change', 'Owner', 'ne Manager role ki ijazat badli', 'Users and logins', 'Roles and permissions', true, [['Discount manzoor karna', 'Nahi', 'Haan']]],
+      ['11:55 AM', 'login', 'Cashier 2', 'ka login ghalat password se band hua', 'Users and logins', 'Counter 2 ka computer', true, [['Login', 'Khula', 'Band']]],
+      ['11:05 AM', 'add', 'Cashier 1', 'ne shift kholi, Rs 5,000 se', 'Shift and day close', 'Counter 1', false, [['Shuru ka cash', '', 'Rs 5,000']]],
+      ['3:10 AM', 'approve', 'Manager', 'ne kal ka din band kiya', 'Shift and day close', '4 shift, Rs 150 cash kam', true, [['Cash hona chahiye', '', 'Rs 86,450'], ['Cash mila', '', 'Rs 86,300'], ['Farq', '', 'Rs 150 kam']]]
+    ];
+    const names = ['Khaas kaam', 'Sab', 'Orders and bills', 'Shift and day close', 'Menu', 'Stock', 'Purchases', 'Customers', 'Accounting', 'Users and logins'];
+    const inside = name => all.filter(r => name === 'Sab' || (name === 'Khaas kaam' ? r[6] : r[4] === name));
+    const list = inside(this.state.module);
+    const pick = Math.min(this.state.row, Math.max(list.length - 1, 0));
+    const r = list[pick];
+    return {
+      title: this.state.module === 'Khaas kaam' ? 'Khaas kaam: cancel, discount, qeemat, stock, ijazat, ghalat login' : this.state.module,
+      modules: names.map(name => {
+        const on = name === this.state.module;
+        return { name, on, count: inside(name).length, bg: on ? '#e4e8fd' : 'transparent', weight: on ? 800 : 600, pick: () => this.setState({ module: name, row: 0 }) };
+      }),
+      rows: list.map((x, i) => {
+        const t = tags[x[1]];
+        return { time: x[0], tag: t[0], tagBg: t[1], tagInk: t[2], who: x[2], what: x[3], where: x[4] + ' · ' + x[5], on: i === pick, bg: i === pick ? '#eef1fe' : 'transparent', open: () => this.setState({ row: i }) };
+      }),
+      d: r
+        ? { what: r[2] + ' ' + r[3], who: r[5], time: r[0], changes: r[7].map(c => ({ field: c[0], before: c[1], after: c[2] })) }
+        : { what: 'Is hisse mein aaj koi kaam nahi', who: this.state.module, time: '', changes: [] }
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -79,7 +79,8 @@ describe('shifts are required (14.2 point 1)', () => {
     expect(start.my_shift.figures).toBeUndefined();
     expect(start.counters.find((c: { id: string }) => c.id === m.counter2).open_shift).toEqual({ cashier_name: 'Cashier2 Person' });
     expect(start.payment_methods.map((x: { kind: string }) => x.kind)).toEqual(['CASH', 'CARD', 'CREDIT']);
-    expect(start.bill_settings).toEqual({ tax: null, receipt_header: null, receipt_footer: null });
+    expect(start.bill_settings).toEqual({ tax: null, receipt_header: null, receipt_footer: null, bill_mark: null, next_bill_number: 1,
+      tax_invoice: { on: false, authority: null } }); // Mahir 11.3: the registered name and number only with pos.bill.setup
     expect((await h.call('PizzaScreen', 'POST', '/api/pos/shifts', { pos_counter_id: m.counter3, opening_float: '0' })).statusCode).toBe(403);
   });
 });
@@ -96,7 +97,7 @@ describe('Pay & Send (6.4, 7; plan points 2 – 5, 9, 11, 12)', () => {
     const body = response.json();
     expect(body.bill).toMatchObject({ bill_number: 1, status: 'PAID', total: '850.00', tax: null, change_due: '150.00', reprint_count: 0, approved_by_name: null });
     expect(body.bill.payments).toEqual([{ id: expect.any(String), refunded: '0.00', part_no: 1, method_id: methods.cash, method_name: 'Cash', method_kind: 'CASH', amount: '850.00', reference: null,
-      tendered: '1000.00', change_due: '150.00', customer: null }]);
+      tendered: '1000.00', change_due: '150.00', tax_group: null, customer: null }]);
     expect(body.receipt).toMatchObject({ kind: 'RECEIPT', duplicate: false, reprint_no: null, bill_number: 1, token_no: body.order.token_no, total: '850.00',
       change_due: '150.00', cashier_name: 'Cashier Person', credit: null });
     expect(body.receipt.lines).toEqual([expect.objectContaining({ kind: 'ITEM', quantity: 1, unit_price: '850.00', line_total: '850.00' })]);
@@ -312,7 +313,7 @@ describe('tax (PKQ-07, 5.1; plan point 8)', () => {
     expect((await h.ok('Owner', 'GET', `/api/pos/bills/${excl.bill.id}`)).json().bill.tax).toMatchObject({ mode: 'EXCLUSIVE', amount: '272.00' });
     const audits = (await h.admin.query(`SELECT before_data, after_data FROM pos_order_audit WHERE entity_type = 'SETTING' ORDER BY occurred_at`)).rows;
     expect(audits.length).toBe(3);
-    expect(audits[0].after_data.tax).toEqual({ mode: 'EXCLUSIVE', rate: '16.00', label: 'GST' });
+    expect(audits[0].after_data.tax).toEqual({ mode: 'EXCLUSIVE', rate: '16.00', digital_rate: '16.00', label: 'GST' });
     expect((await h.call('Cashier', 'PUT', '/api/pos/bill-settings', { tax: null, receipt_header: null, receipt_footer: null })).statusCode).toBe(403);
     for (const tax of [{ mode: 'EXCLUSIVE', rate: '0', label: 'GST' }, { mode: 'EXCLUSIVE', rate: '100', label: 'GST' }, { mode: 'X', rate: '5', label: 'GST' }]) {
       expect((await h.call('Manager', 'PUT', '/api/pos/bill-settings', { tax, receipt_header: null, receipt_footer: null })).statusCode).toBe(400);

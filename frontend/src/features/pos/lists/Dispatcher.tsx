@@ -1,16 +1,15 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Badge, Button, EmptyState, ErrorState, LoadingState, useToast, type BadgeTone } from '../../../design-system/components';
+import { Badge, Button, EmptyState, ErrorState, LoadingState, type BadgeTone } from '../../../design-system/components';
 import { formatTime, minutesSince } from '../../../lib/format';
 import { useLiveRows } from '../../../lib/live';
-import { getDispatcher, getRiderSlip, listHandoverCandidates } from '../api';
+import { getDispatcher, listHandoverCandidates } from '../api';
 import { CUSTOMER_DELIVERY_TEXT, describePosError } from '../messages';
 import { formatRs, paisaOf } from '../money';
 import { orderHandle, ORDER_TYPE_LABELS } from '../order/shared';
-import { RiderSlipPrint } from '../riders/receipt/RiderSlip';
 import type { Dispatcher as DispatcherData, DispatcherOrder, DispatcherRider, PosOrderRow } from '../types';
 import { OrderCard } from './card-parts';
 import { telHref, useMarkDelivered, whatsappHref } from './delivered';
-import { useOrderPrints } from './order-actions';
+import { useOrderPrints, useRiderSlipPrint } from './order-actions';
 
 /**
  * Mahir parity 2.8 — Dispatcher (docs/requirements/mahir-parity/2.2-2.8-order-lists.md; contract
@@ -90,8 +89,8 @@ export function Dispatcher({
   /** The receive dialog of a rider. */
   onRiderBack: (rider: { id: string; name: string }) => void;
 }) {
-  const toast = useToast();
   const prints = useOrderPrints(print);
+  const printRiderSlip = useRiderSlipPrint(print, receiptText);
   const [state, setState] = useState<{ status: 'loading' } | { status: 'error'; message: string } | { status: 'live'; data: DispatcherData }>({ status: 'loading' });
   const [waiting, setWaiting] = useState<{ status: 'loading' } | { status: 'error'; message: string } | { status: 'live'; rows: PosOrderRow[] }>({ status: 'loading' });
   const [token, setToken] = useState(0);
@@ -147,15 +146,6 @@ export function Dispatcher({
           },
     ),
   );
-
-  async function printSlip(order: DispatcherOrder) {
-    try {
-      const slip = await getRiderSlip(order.slip_id);
-      print(<RiderSlipPrint slip={slip} header={receiptText.header} footer={receiptText.footer} />);
-    } catch (error) {
-      toast.error({ title: `Couldn't print slip ${order.slip_number}`, detail: describePosError(error) });
-    }
-  }
 
   function orderCard(rider: DispatcherRider, order: DispatcherOrder) {
     const handle = handleOf(order);
@@ -236,7 +226,7 @@ export function Dispatcher({
               </Button>
             ) : null
           ) : out ? (
-            <Button size="xs" variant="secondary" onClick={() => void printSlip(order)} aria-label={`Rider slip print: ${handle}`}>
+            <Button size="xs" variant="secondary" onClick={() => void printRiderSlip(order.slip_id, `slip ${order.slip_number}`)} aria-label={`Rider slip print: ${handle}`}>
               Slip
             </Button>
           ) : null}

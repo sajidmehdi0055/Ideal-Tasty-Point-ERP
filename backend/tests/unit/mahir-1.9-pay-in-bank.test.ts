@@ -18,7 +18,7 @@ import { withRoleDefaults } from '../helpers/role-defaults.js';
  * holder of pos.bill.setup (Fastify inject with a fake repository).
  */
 const ID = '00000000-0000-4000-8000-000000000001';
-const bank: PaymentMethod = { id: ID, name: 'Meezan Bank', kind: 'BANK', reference_required: true, sort_order: 5, active: true,
+const bank: PaymentMethod = { id: ID, name: 'Meezan Bank', kind: 'BANK', reference_required: true, sort_order: 5, active: true, tax_group: 'DIGITAL',
   account_last4: '9001', account_no: '0123-4567890-01' };
 const ctx = (role: AuthContext['role']) => withRoleDefaults({ userId: 'u-1', role, branchId: 'branch-1' } as AuthContext);
 
@@ -87,7 +87,7 @@ describe('payment-method routes (contract 6)', () => {
     const cashier = setup(ctx('CASHIER'));
     const seen = await cashier.app.inject({ method: 'GET', url: '/api/pos/payment-methods' });
     expect(seen.statusCode).toBe(200);
-    expect(seen.json()).toEqual([{ id: ID, name: 'Meezan Bank', kind: 'BANK', reference_required: true, sort_order: 5, active: true, account_last4: '9001' }]);
+    expect(seen.json()).toEqual([{ id: ID, name: 'Meezan Bank', kind: 'BANK', reference_required: true, sort_order: 5, active: true, account_last4: '9001', tax_group: 'DIGITAL' }]);
     expect(seen.body).not.toContain('4567890');
     const manager = setup(ctx('MANAGER'));
     expect((await manager.app.inject({ method: 'GET', url: '/api/pos/payment-methods' })).json()[0].account_no).toBe('0123-4567890-01');

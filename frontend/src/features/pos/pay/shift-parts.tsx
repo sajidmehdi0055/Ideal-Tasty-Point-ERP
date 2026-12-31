@@ -7,7 +7,7 @@ import { addCashEntry, closeShift, listExpenseHeads, openShift } from '../api';
 import { ApproverFields } from '../approvals/ApproverFields';
 import { useApproverEntry } from '../approvals/use-approver-entry';
 import { BANK_TEXT, describePosError, describeReceiverError, describeTopBarError, TOP_BAR_TEXT } from '../messages';
-import { bankRowsOf, formatMoney, formatRs, fromPaisa, paisaOf, parseAmount, sumMoney } from '../money';
+import { bankRowsOf, billNumberText, formatMoney, formatRs, fromPaisa, paisaOf, parseAmount, sumMoney } from '../money';
 import { retryable } from '../order/send-utils';
 import { cashOutSplit, topBarEntryLabel } from './receipt/Receipts';
 import type { CashEntry, CashEntryBody, ExpenseHead, ShiftDetail, ShiftFigures, ShiftSummary } from '../types';
@@ -646,7 +646,7 @@ const ENTRY_LABELS: Record<CashEntry['kind'], string> = {
 /** What an entry refers to: its reason, bill, collection, rider slip or rider receipt. */
 function entryRef(entry: CashEntry): string {
   if (entry.reason) return entry.reason;
-  if (entry.bill_number) return `Bill ${entry.bill_number}`;
+  if (entry.bill_number) return `Bill ${billNumberText(entry)}`;
   if (entry.collection_number) return `Collection ${entry.collection_number}`;
   // POS-5 (6.2): REFUND names its refund; RIDER_DEBT its debt payment and rider.
   if (entry.refund_number) return `Refund ${entry.refund_number}`;

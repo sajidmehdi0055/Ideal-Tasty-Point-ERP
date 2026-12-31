@@ -5,8 +5,9 @@ import { can, NO_PERMISSION_MESSAGE } from '../../../lib/auth-types';
 import { useHashSection } from '../../../lib/use-hash-section';
 import { createExpenseHead, createPaymentMethod, getBillSettings, listExpenseHeads, listPaymentMethods, saveBillSettings, updateExpenseHead, updatePaymentMethod } from '../api';
 import { accountNoError, BANK_TEXT, describePosError, describeTopBarError, maskedAccount, TOP_BAR_TEXT } from '../messages';
-import { computeBill, fromPaisa, toPaisa } from '../money';
-import type { BillSettings, ExpenseHead, ExpenseHeadPatch, PaymentMethod, PaymentMethodPatch, Receipt, TaxSetting } from '../types';
+import { computeBill, formatMoney, fromPaisa, toPaisa, twoRates } from '../money';
+import type { BillSettings, BillSettingsInput, ExpenseHead, ExpenseHeadPatch, PaymentMethod, PaymentMethodPatch, Receipt, TaxGroup, TaxRatesSetting } from '../types';
+import { BillNumberSection, groupOfMethod, invoiceDraftOf, MethodRates, TaxInvoiceSection } from './billing-sections';
 import { BillReceipt } from './receipt/Receipts';
 
 /**
@@ -17,6 +18,8 @@ import { BillReceipt } from './receipt/Receipts';
  * Inclusive "included in the price", rate and label, with the warning
  * "Changes the total of every new bill" and a confirmation — and the receipt
  * header / footer with a live receipt preview drawn by the receipt component.
+ * Mahir 11.3 (mahir-11.3-tax-bill-number-contract.md 7.1): a cash and a digital rate and which payment carries which,
+ * the mark of the bill number and the tax invoice (billing-sections.tsx).
  */
 export const HEADER_MAX = 300;
 export const FOOTER_MAX = 200;
@@ -46,6 +49,14 @@ export function BillingSetupPage() {
 }
 
 type TaxMode = 'NONE' | 'EXCLUSIVE' | 'INCLUSIVE';
+const rateText = (rate: string) => rate.replace(/\.00$/, '');
+const badRate = (rate: string) => !RATE_PATTERN.test(rate.trim()) || (toPaisa(rate.trim()) ?? 0n) <= 0n;
+const RATE_ERROR = 'Type a rate between 0.01 and 99.99, like 16.';
+/** The same setting? One rate for all is stored without a second one. */
+const taxKey = (tax: TaxRatesSetting | null) => (tax ? [tax.mode, tax.rate, tax.digital_rate ?? tax.rate, tax.label].join('|') : '');
+/** "GST 16.00%", or with two rates "GST 15% (cash) and 8% (digital)". */
+const taxText = (tax: TaxRatesSetting) => (twoRates(tax) ? `${tax.label} ${formatMoney(tax.rate)}% (cash) and ${formatMoney(tax.digital_rate)}% (digital)` : `${tax.label} ${tax.rate}%`);
+const BILL_MARK = /^[A-Z][A-Z0-9]{0,7}$/;
 
 function BillingScreen() {
   const toast = useToast();
@@ -53,7 +64,12 @@ function BillingScreen() {
   const [token, setToken] = useState(0);
   const [mode, setMode] = useState<TaxMode>('NONE');
   const [rate, setRate] = useState('');
+  /** Null: the digital rate follows the cash rate (one rate for all) until it is typed. */
+  const [digitalTyped, setDigitalTyped] = useState<string | null>(null);
   const [label, setLabel] = useState('GST');
+  const [moved, setMoved] = useState<ReadonlyMap<string, TaxGroup>>(new Map());
+  const [mark, setMark] = useState('');
+  const [invoice, setInvoice] = useState(() => invoiceDraftOf(undefined));
   const [header, setHeader] = useState('');
   const [footer, setFooter] = useState('');
   const [confirming, setConfirming] = useState(false);
@@ -68,7 +84,11 @@ function BillingScreen() {
         if (ignore) return;
         setLoad({ status: 'live', settings, methods });
         setMode(settings.tax?.mode ?? 'NONE');
-        setRate(settings.tax ? settings.tax.rate.replace(/\.00$/, '') : '');
+        setRate(settings.tax ? rateText(settings.tax.rate) : '');
+        setDigitalTyped(twoRates(settings.tax) ? rateText(settings.tax.digital_rate) : null);
+        setMoved(new Map());
+        setMark(settings.bill_mark ?? '');
+        setInvoice(invoiceDraftOf(settings.tax_invoice));
         setLabel(settings.tax?.label ?? 'GST');
         setHeader(settings.receipt_header ?? '');
         setFooter(settings.receipt_footer ?? '');
@@ -85,21 +105,44 @@ function BillingScreen() {
   // Mahir 11.2: All settings opens this page at one section (`#tax` …).
   useHashSection(load.status === 'live');
 
-  const rateError = mode !== 'NONE' && (!RATE_PATTERN.test(rate.trim()) || (toPaisa(rate.trim()) ?? 0n) <= 0n) ? 'Type a rate between 0.01 and 99.99, like 16.' : undefined;
+  const digital = digitalTyped ?? rate;
+  const rateError = mode !== 'NONE' && badRate(rate) ? RATE_ERROR : undefined;
+  const digitalError = mode !== 'NONE' && badRate(digital) ? RATE_ERROR : undefined;
   const labelError = mode !== 'NONE' && (label.trim() === '' || label.trim().length > 20) ? 'Type a label of 1 to 20 characters, like GST.' : undefined;
   const headerError = receiptTextError(header, HEADER_MAX);
   const footerError = receiptTextError(footer, FOOTER_MAX);
-  const valid = !rateError && !labelError && !headerError && !footerError;
+  const markError = mark !== '' && !BILL_MARK.test(mark) ? '1 se 8 harf ya number, pehla harf ho, jaise ITP.' : undefined;
+  const invoiceReady = mode !== 'NONE' && [invoice.authority, invoice.registered_name, invoice.registration_no].every(text => text.trim() !== '');
+  const invoiceError = invoice.on && !invoiceReady ? 'Tax invoice on hai: tax chalu rakhein aur teeno khane bharein, ya isay off karein.' : null;
+  const valid = !rateError && !digitalError && !labelError && !headerError && !footerError && !markError && !invoiceError;
 
-  const draft: BillSettings = useMemo(() => {
-    const tax: TaxSetting | null =
-      mode === 'NONE' || rateError || labelError ? null : { mode, rate: fromPaisa(toPaisa(rate.trim()) ?? 0n), label: label.trim() };
-    return { tax, receipt_header: receiptTextOf(header) || null, receipt_footer: receiptTextOf(footer) || null };
-  }, [mode, rate, label, header, footer, rateError, labelError]);
+  const draft = useMemo(() => {
+    const rateOf = (text: string) => fromPaisa(toPaisa(text.trim()) ?? 0n);
+    const tax: TaxRatesSetting | null =
+      mode === 'NONE' || rateError || digitalError || labelError ? null : { mode, rate: rateOf(rate), digital_rate: rateOf(digital), label: label.trim() };
+    const text = (value: string) => value.trim() || null;
+    return {
+      tax,
+      receipt_header: receiptTextOf(header) || null,
+      receipt_footer: receiptTextOf(footer) || null,
+      bill_mark: mark || null,
+      tax_invoice: { on: invoice.on, authority: text(invoice.authority), registered_name: text(invoice.registered_name), registration_no: text(invoice.registration_no) },
+    } satisfies BillSettings;
+  }, [mode, rate, digital, label, header, footer, mark, invoice, rateError, digitalError, labelError]);
 
   const saved = load.status === 'live' ? load.settings : null;
-  const taxChanged = saved !== null && JSON.stringify(saved.tax) !== JSON.stringify(draft.tax);
-  const changed = saved !== null && (taxChanged || saved.receipt_header !== draft.receipt_header || saved.receipt_footer !== draft.receipt_footer);
+  const allMethods = load.status === 'live' ? load.methods : [];
+  const groupOf = (method: PaymentMethod) => moved.get(method.id) ?? groupOfMethod(method);
+  const method_groups = draft.tax ? allMethods.filter(method => groupOf(method) !== groupOfMethod(method)).map(method => ({ method_id: method.id, tax_group: groupOf(method) })) : [];
+  // Which payment carries which rate changes a total only while there are two.
+  const taxChanged = saved !== null && (taxKey(saved.tax) !== taxKey(draft.tax) || (method_groups.length > 0 && twoRates(draft.tax)));
+  const markChanged = saved !== null && (saved.bill_mark ?? null) !== draft.bill_mark;
+  const invoiceBefore = invoiceDraftOf(saved?.tax_invoice);
+  const invoiceChanged = saved !== null && (['on', 'authority', 'registered_name', 'registration_no'] as const).some(key => invoiceBefore[key] !== (draft.tax_invoice[key] ?? ''));
+  const changed =
+    saved !== null &&
+    (taxChanged || method_groups.length > 0 || markChanged || invoiceChanged || saved.receipt_header !== draft.receipt_header || saved.receipt_footer !== draft.receipt_footer);
+  const nextBill = saved?.next_bill_number === undefined ? null : `${draft.bill_mark && !markError ? `${draft.bill_mark}-` : ''}${saved.next_bill_number}`;
 
   async function save() {
     if (!valid || !saved) return;
@@ -110,10 +153,22 @@ function BillingScreen() {
     setSaving(true);
     setError(null);
     try {
-      const next = await saveBillSettings(draft);
-      setLoad(current => (current.status === 'live' ? { ...current, settings: next } : current));
+      // Only what was changed of the later keys: one that is left out keeps what is stored.
+      const body: BillSettingsInput = {
+        tax: draft.tax,
+        receipt_header: draft.receipt_header,
+        receipt_footer: draft.receipt_footer,
+        ...(markChanged ? { bill_mark: draft.bill_mark } : {}),
+        ...(invoiceChanged ? { tax_invoice: draft.tax_invoice } : {}),
+        ...(method_groups.length > 0 ? { method_groups } : {}),
+      };
+      const next = await saveBillSettings(body);
+      setLoad(current =>
+        current.status === 'live' ? { ...current, settings: next, methods: current.methods.map(method => (moved.has(method.id) && draft.tax ? { ...method, tax_group: moved.get(method.id)! } : method)) } : current,
+      );
+      if (draft.tax) setMoved(new Map());
       setConfirming(false);
-      toast.success({ title: 'Billing settings saved', detail: next.tax ? `${next.tax.label} ${next.tax.rate}% ${next.tax.mode === 'EXCLUSIVE' ? 'added to' : 'included in'} new bills.` : 'No tax on new bills.' });
+      toast.success({ title: 'Billing settings saved', detail: next.tax ? `${taxText(next.tax)} ${next.tax.mode === 'EXCLUSIVE' ? 'added to' : 'included in'} new bills.` : 'No tax on new bills.' });
     } catch (failure) {
       setError(describePosError(failure));
     } finally {
@@ -130,7 +185,7 @@ function BillingScreen() {
       <PageIntro title="Billing setup" description="Payment methods, the tax setting and the receipt text. Changes apply to new bills; a paid bill never changes." />
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
         <div className="flex flex-col gap-5">
-          <section id="payment-methods" tabIndex={-1} aria-label="Payment methods" className="scroll-mt-20 outline-none rounded-card border border-line bg-canvas shadow-card">
+          <section id="payment-methods" tabIndex={-1} aria-label="Payment methods" className="scroll-mt-20 overflow-x-auto outline-none rounded-card border border-line bg-canvas shadow-card">
             <div className="flex items-center justify-between px-4 pt-3">
               <h2 className="text-[15px] font-bold text-ink">Payment methods</h2>
               <Button size="sm" onClick={() => setEditing('NEW')}>
@@ -183,9 +238,9 @@ function BillingScreen() {
             <div role="radiogroup" aria-label="Tax" className="grid grid-cols-1 gap-2 sm:grid-cols-3">
               {(
                 [
-                  ['NONE', 'No tax', 'Bills have no tax line (default)'],
-                  ['EXCLUSIVE', 'Exclusive', 'Added to the price'],
-                  ['INCLUSIVE', 'Inclusive', 'Included in the price'],
+                  ['NONE', 'No tax', 'Bill par tax ki line nahi.'],
+                  ['EXCLUSIVE', 'Added to the price', 'Tax qeemat ke upar lagta hai.'],
+                  ['INCLUSIVE', 'Included in the price', 'Total wohi, tax us ke andar.'],
                 ] as const
               ).map(([value, title, note]) => (
                 <button
@@ -202,17 +257,33 @@ function BillingScreen() {
               ))}
             </div>
             {mode !== 'NONE' ? (
-              <div className="grid grid-cols-2 gap-3">
-                <Input label="Rate (%)" value={rate} inputMode="decimal" onChange={event => setRate(event.target.value)} error={rate !== '' ? rateError : undefined} required />
-                <Input label="Label on the bill" value={label} maxLength={25} onChange={event => setLabel(event.target.value)} error={labelError} required />
-              </div>
-            ) : null}
-            {taxChanged ? (
-              <p className="rounded-control bg-warning-50 px-3 py-2 text-[13px] font-semibold text-warning-700" data-testid="tax-warning">
-                Changes the total of every new bill.
-              </p>
+              <>
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                  <Input label="Cash rate (%)" value={rate} inputMode="decimal" onChange={event => setRate(event.target.value)} error={rate !== '' ? rateError : undefined} required />
+                  <Input label="Digital rate (%)" value={digital} inputMode="decimal" onChange={event => setDigitalTyped(event.target.value)} error={digital !== '' ? digitalError : undefined} required />
+                  <Input label="Bill par naam" value={label} maxLength={25} onChange={event => setLabel(event.target.value)} error={labelError} required />
+                </div>
+                <p className="text-[13px] text-ink-secondary">Ek hi rate chahiye to dono khanon mein wohi number likhein. Asli rate apne tax consultant se pooch kar likhein.</p>
+              </>
             ) : null}
           </section>
+
+          {mode !== 'NONE' ? (
+            <MethodRates
+              methods={methods}
+              groupOf={groupOf}
+              rates={{ CASH: rateError ? null : fromPaisa(toPaisa(rate.trim()) ?? 0n), DIGITAL: digitalError ? null : fromPaisa(toPaisa(digital.trim()) ?? 0n) }}
+              onChange={(methodId, group) => setMoved(current => new Map(current).set(methodId, group))}
+            />
+          ) : null}
+          {taxChanged ? (
+            <p className="rounded-control bg-warning-50 px-3 py-2 text-[13px] font-semibold text-warning-700" data-testid="tax-warning">
+              Is se har naye bill ka total badlega. Jo bill ban chuke hain woh nahi badlenge.
+            </p>
+          ) : null}
+
+          <BillNumberSection mark={mark} next={nextBill ?? '—'} error={markError} onChange={setMark} />
+          <TaxInvoiceSection value={invoice} ready={invoiceReady} error={invoiceError} onChange={change => setInvoice(current => ({ ...current, ...change }))} />
 
           <section id="receipt-text" tabIndex={-1} aria-label="Receipt text" className="scroll-mt-20 outline-none flex flex-col gap-3 rounded-card border border-line bg-canvas px-4 py-3 shadow-card">
             <h2 className="text-[15px] font-bold text-ink">Receipt text</h2>
@@ -222,7 +293,7 @@ function BillingScreen() {
 
           {confirming ? (
             <p role="alert" className="rounded-control border-2 border-warning-600 bg-warning-50 px-3 py-2 text-[13.5px] font-semibold text-warning-700" data-testid="tax-confirm">
-              {draft.tax ? `${draft.tax.label} ${draft.tax.rate}% ${draft.tax.mode === 'EXCLUSIVE' ? 'will be added to' : 'will be shown inside'} every new bill.` : 'New bills will have no tax.'} Bills
+              {draft.tax ? `${taxText(draft.tax)} ${draft.tax.mode === 'EXCLUSIVE' ? 'will be added to' : 'will be shown inside'} every new bill.` : 'New bills will have no tax.'} Bills
               already paid do not change. Save?
             </p>
           ) : null}
@@ -243,10 +314,10 @@ function BillingScreen() {
           </div>
         </div>
 
-        <aside aria-label="Receipt preview" className="flex flex-col gap-2">
+        <aside aria-label="Receipt preview" className="flex flex-col gap-2 xl:sticky xl:top-20 xl:self-start">
           <h2 className="text-[13px] font-bold uppercase tracking-wide text-ink-secondary">Receipt preview (80 mm)</h2>
           <div className="w-[302px] rounded-card border border-line bg-white p-3 text-black shadow-card" data-testid="receipt-preview">
-            <BillReceipt receipt={sampleReceipt(draft)} />
+            <BillReceipt receipt={sampleReceipt(draft, methods.find(method => method.active && groupOf(method) === 'DIGITAL'), nextBill)} />
           </div>
         </aside>
       </div>
@@ -287,8 +358,11 @@ function TextArea({ label, value, onChange, rows, error }: { label: string; valu
 }
 
 /** A sample bill with the draft's header, footer and tax (5.1 computed here), for the preview. */
-export function sampleReceipt(settings: BillSettings): Receipt {
-  const figures = computeBill('1440.00', settings);
+export function sampleReceipt(settings: BillSettings, digital: PaymentMethod | undefined, billLabel: string | null): Receipt {
+  // Two rates: a bill paid by card, as on the design; else cash as ever.
+  const byCard = twoRates(settings.tax) && digital ? { ...settings.tax, rate: settings.tax.digital_rate } : null;
+  const figures = computeBill('1440.00', byCard ? { tax: byCard } : settings);
+  const invoice = settings.tax_invoice;
   return {
     kind: 'RECEIPT', duplicate: false, reprint_no: null, printed_at: '2026-12-13T07:15:00.000Z',
     header: settings.receipt_header, footer: settings.receipt_footer, bill_number: 1201,
@@ -300,7 +374,9 @@ export function sampleReceipt(settings: BillSettings): Receipt {
       { kind: 'ITEM', quantity: 1, name: 'Pepsi', name_ur: 'پیپسی', size_name: 'Regular', size_name_ur: null, part_label: null, addons: [], unit_price: '90.00', line_total: '90.00' },
     ],
     subtotal: figures.subtotal, discount_total: '0.00', tax: figures.tax, total: figures.total,
-    payments: [{ method_name: 'Cash', method_kind: 'CASH', amount: figures.total, reference: null, tendered: '2000.00', change_due: fromPaisa((toPaisa('2000.00') ?? 0n) - (toPaisa(figures.total) ?? 0n)), customer_name: null }],
+    ...(billLabel ? { bill_label: billLabel } : {}),
+    tax_invoice: invoice?.on ? { authority: invoice.authority ?? '', registered_name: invoice.registered_name ?? '', registration_no: invoice.registration_no ?? '' } : null,
+    payments: byCard && digital ? [{ method_name: digital.name, method_kind: digital.kind, amount: figures.total, reference: null, tendered: null, change_due: null, customer_name: null }] : [{ method_name: 'Cash', method_kind: 'CASH', amount: figures.total, reference: null, tendered: '2000.00', change_due: fromPaisa((toPaisa('2000.00') ?? 0n) - (toPaisa(figures.total) ?? 0n)), customer_name: null }],
     change_due: '0.00', paid_at: '2026-12-13T07:15:00.000Z', credit: null,
     delivery_charge: '0.00', delivery_charge_changed: false, delivery_area_name: null, delivery_area_name_ur: null, rider_name: null, rider_receipt_number: null,
     cancelled_total: '0.00', discounts: [],

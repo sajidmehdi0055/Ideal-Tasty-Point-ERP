@@ -91,7 +91,7 @@ beforeAll(async () => {
   passwordHash = await hashPassword(PASSWORD);
   supplier = (await h.ok('Owner', 'POST', '/api/inventory/suppliers', { name: uniq('Supplier'), contact: '0300-7654321', type: 'CREDIT' })).json().id;
   // The first payment makes the branch's number row, which the forced F-2 test holds.
-  await h.ok('Owner', 'POST', PAY, { direction: 'TO_SUPPLIER', supplier_id: supplier, amount: '1', method: 'CASH' }, 201, { 'idempotency-key': 'k74-first' });
+  await h.ok('Owner', 'POST', PAY, { direction: 'TO_SUPPLIER', supplier_id: supplier, amount: '1', parts: [{ amount: '1', method: 'CASH', cash_from: 'OFFICE' }] }, 201, { 'idempotency-key': 'k74-first' });
 }, 180_000);
 afterAll(() => h.tearDown());
 
@@ -173,7 +173,7 @@ describe('F-1: logout against the Owner\'s change of the same person (criterion 
 
 describe('F-2: a supplier payment approved at the counter against a change of the people it names (criteria 1, 3)', () => {
   const payment = (login: Login, approver: string, password = PASSWORD) => as(login, 'POST', PAY,
-    { direction: 'TO_SUPPLIER', supplier_id: supplier, amount: '1', method: 'CASH', approver: { username: h.users[approver]!.username, password } },
+    { direction: 'TO_SUPPLIER', supplier_id: supplier, amount: '1', parts: [{ amount: '1', method: 'CASH', cash_from: 'OFFICE' }], approver: { username: h.users[approver]!.username, password } },
     { 'idempotency-key': `k74-${keyNo += 1}` });
   /** The password check hashes first (as a reset does); the change starts around the time the payment is written. */
   const around = (kind: Change) => sleep(kind === 'reset-password' ? Math.random() * 80 : Math.random() * 220);

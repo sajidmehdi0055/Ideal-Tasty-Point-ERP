@@ -106,7 +106,7 @@ describe('CRM-1: one customer\'s page', () => {
 
     document.body.innerHTML = '';
     const api = stubApi(routes({ ...cashier, [`GET ${BASE}/summary`]: () => json({ orders: null, complaints: null, reviews: null, bookings: null }) }));
-    const permissions = defaultPermissions('CASHIER').filter(code => !['pos.order.view', 'complaint.view', 'complaint.manage', 'review.view', 'booking.view'].includes(code));
+    const permissions = defaultPermissions('CASHIER').filter(code => !['pos.order.view', 'complaint.view', 'complaint.manage', 'review.view', 'booking.view', 'crm.followup.view'].includes(code));
     page = await open({ role: 'CASHIER', permissions });
     expect(within(page).getAllByRole('tab').map(tab => tab.textContent)).toEqual(['Udhaar ka khata']);
     await waitFor(() => expect(within(page).getByLabelText('Khulasa')).toHaveTextContent('Orders (shuru se)48Aakhri orderAaj'));

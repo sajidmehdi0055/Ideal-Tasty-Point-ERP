@@ -16,7 +16,7 @@ export function PageIntro({ title, description, actions }: PageIntroProps) {
         <h2 className="text-lg leading-[normal] font-bold text-ink">{title}</h2>
         {description ? <p className="text-[13.5px] leading-[normal] text-ink-secondary">{description}</p> : null}
       </div>
-      {actions ? <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div> : null}
+      {actions ? <div className="flex max-w-full shrink-0 flex-wrap items-center gap-2">{actions}</div> : null}
     </div>
   );
 }

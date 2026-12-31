@@ -405,6 +405,8 @@ export interface PosOrderListRow extends PosOrderRow {
   pos_table_id: string | null;
   placed_by: string; placed_by_name: string;
   bill_id: string | null; bill_number: number | null; paid_at: string | null; shift_id: string | null;
+  /** Mahir 11.3: the bill's number as printed; `due` when it is paid digitally (two rates, else null). */
+  bill_label?: string | null; digital_total?: Money | null;
   received_by: string | null; received_by_name: string | null;
   payment_methods: string[];
   rider_name: string | null;
@@ -412,6 +414,22 @@ export interface PosOrderListRow extends PosOrderRow {
   subtotal: Money; cancelled_total: Money; discount_total: Money; tax_amount: Money; delivery_charge: Money;
   paid: Money; due: Money;
 }
+/** UI Counter 5 (ui-counter-5-delivery-table-contract.md 3): where a delivery order stands; the delivery steps overlap. */
+export type KitchenStep = 'PROCESSING' | 'PARTIAL' | 'ITEM_UPDATE' | 'READY' | 'SERVED';
+export type DeliveryStep =
+  | 'AWAITING_RIDER' | 'RIDER_ASSIGNED' | 'NOT_HANDED_OVER' | 'HANDED_OVER' | 'NOT_DELIVERED' | 'DELIVERED' | 'NOT_ENTERED' | 'ENTERED' | 'PAID';
+/** `GET /api/pos/orders?view=delivery` (rider fields null without pos.rider.view, phone and address without customer.view). */
+export interface DeliveryListRow extends PosOrderListRow {
+  customer_phone: string | null; delivery_address: string | null;
+  kitchen_step: KitchenStep;
+  planned_rider_name: string | null; rider_phone: string | null;
+  handover_id: string | null; slip_id: string | null; handover_status: string | null;
+  handed_at: string | null; due_at: string | null; delivered_at: string | null; back_at: string | null;
+  target_minutes: number | null;
+  rider_avg_minutes: number | null; rider_orders: number | null;
+}
+/** `GET /api/pos/orders/delivery-counts`: the filtered orders at each step (null: not shown to this user). */
+export type DeliveryCounts = Record<KitchenStep | DeliveryStep, number | null>;
 /** Mahir 2.3: `GET /api/pos/orders/summary`: the totals of every order matching the filters (not one page). */
 export interface OrderListSummary {
   count: number;
@@ -439,7 +457,7 @@ export interface PosOrder extends PosOrderRow {
   lines: (PosOrderLine & { cancelled_quantity: number; left_quantity: number })[]; // line_no order; parts right after their deal
   tickets: OrderTicket[]; // batch, then department name
   /** POS-3 (6.2): the bill summary and the credit request (the PENDING one, else the newest). */
-  bill: { id: string; bill_number: number; total: Money; paid_at: string } | null;
+  bill: { id: string; bill_number: number; bill_label?: string; total: Money; paid_at: string } | null;
   /** The full request, or only `{ id, request_number, status }` for a caller without `customer.view` (21, MINOR-3). */
   credit_request: CreditRequest | CreditRequestRef | null;
   /** POS-4 (6.2): the delivery area the order took (DELIVERY only), its charge, the charge now and its changes. */
@@ -584,7 +602,23 @@ export type PaymentState = 'UNPAID' | 'APPROVAL_PENDING' | 'WITH_RIDER' | 'PAID'
 export type MethodKind = 'CASH' | 'CARD' | 'ONLINE' | 'BANK' | 'CREDIT';   // Mahir 1.9: + BANK
 
 export interface TaxSetting { mode: 'EXCLUSIVE' | 'INCLUSIVE'; rate: Money; label: string }
-export interface BillSettings { tax: TaxSetting | null; receipt_header: string | null; receipt_footer: string | null }
+/** Mahir 11.3 (mahir-11.3-tax-bill-number-contract.md 5): the two groups of payment methods, and the lines that hold them apart. */
+export type TaxGroup = 'CASH' | 'DIGITAL';
+/** `rate` is the cash rate; `digital_rate` = `rate` (or absent) while one rate is in force. */
+export interface TaxRatesSetting extends TaxSetting { digital_rate?: Money }
+/** One rate of a bill: `amount` is the tax, `base` what it was taken on. */
+export interface TaxLine { tax_group: TaxGroup | null; rate: Money; base: Money; amount: Money }
+/** The lines a tax invoice prints, as on the original. */
+export interface TaxInvoice { authority: string; registered_name: string; registration_no: string }
+/** The registered name and number are answered only with `pos.bill.setup`. */
+export interface TaxInvoiceSetting { on: boolean; authority: string | null; registered_name?: string | null; registration_no?: string | null }
+export interface BillSettings {
+  tax: TaxRatesSetting | null; receipt_header: string | null; receipt_footer: string | null;
+  /** Mahir 11.3: what the bill number starts with ("ITP"), the number the next bill takes, the tax invoice. */
+  bill_mark?: string | null; next_bill_number?: number; tax_invoice?: TaxInvoiceSetting;
+}
+/** `PUT /api/pos/bill-settings`: a key that is left out keeps what is stored. */
+export interface BillSettingsInput extends Omit<BillSettings, 'next_bill_number'> { method_groups?: { method_id: string; tax_group: TaxGroup }[] }
 
 export interface PaymentMethod {
   id: string; name: string; kind: MethodKind; reference_required: boolean; sort_order: number; active: boolean;
@@ -592,6 +626,8 @@ export interface PaymentMethod {
   account_last4?: string | null;
   /** Mahir 1.9: the full BANK account number, present only for holders of `pos.bill.setup` on the setup routes. */
   account_no?: string | null;
+  /** Mahir 11.3: the rate its payments carry (without effect while one rate is in force). */
+  tax_group?: TaxGroup;
 }
 
 export interface PaymentPartInput {
@@ -612,6 +648,8 @@ export interface BillPayment {
   id: string; refunded: Money;
   part_no: number; method_id: string; method_name: string; method_kind: MethodKind; amount: Money;
   reference: string | null; tendered: Money | null; change_due: Money | null;
+  /** Mahir 11.3: the group it was taxed in; null on a bill of one rate. */
+  tax_group?: TaxGroup | null;
   /** Left out for a caller without `customer.view` (21, MINOR-3). */
   customer?: { id: string; name: string; phone: string } | null;
 }
@@ -628,6 +666,8 @@ export interface Bill {
   /** POS-5 (pos-5-contract 6.2). */
   cancelled_total: Money; discounts: { label: string; amount: Money }[];
   refunded_total: Money; refunds: RefundBrief[];
+  /** Mahir 11.3: `tax.amount` per rate, the number as printed ("ITP-15240"), the tax invoice (null when it was off). */
+  tax_lines?: TaxLine[]; bill_label?: string; tax_invoice?: TaxInvoice | null;
 }
 
 export type CreditRequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
@@ -671,6 +711,8 @@ export interface CustomerRow extends Partial<CustomerProfile> {
   group?: { id: string; name: string } | null;
   level?: ({ id: string; held_until?: string } & CustomerLevelLabel) | null; // held_until: one customer (GET /:id)
   figures?: CustomerFigures;
+  /** CRM-3: only on a customer list, for `crm.followup.manage`. */
+  follow_up?: { open: boolean; no_contact: boolean; last: { at: string; answer: FollowUpAnswer } | null };
 }
 
 // --- Mahir 9.4: customer groups and levels (mahir-9.4-groups-levels-contract.md 6) ----------------------
@@ -749,12 +791,51 @@ export interface CustomerHistory { stats: CustomerStats; last_orders: HistoryOrd
 export interface LedgerEntry {
   entry_no: number; kind: 'OPENING' | 'CHARGE' | 'COLLECTION'; amount: Money;
   balance_after: Money; // signed: "-300.00" = advance 300
-  bill_number: number | null; order_number: number | null; collection_number: number | null; credit_request_number: number | null;
+  bill_number: number | null; bill_label?: string | null; order_number: number | null; collection_number: number | null; credit_request_number: number | null;
   note: string | null; created_by_name: string; created_at: string;
 }
 export interface CustomerDetail extends CustomerRow {
+  /** CRM-3 (absent from an older server); `open_call` only for `crm.followup.manage`. */
+  no_contact?: NoContactMark | null;
+  open_call?: { id: string; due_date: string } | null;
+  /** CRM-4 (absent from an older server): MM-DD without a year, else `date_of_birth`; the named days only for `crm.followup.manage`. */
+  birthday?: string | null;
+  special_days?: CustomerSpecialDay[];
   ledger: LedgerEntry[]; // newest 20
   pending_credit_requests: CreditRequest[];
+}
+// --- CRM-3: follow-up calls (crm-3-follow-up-calls-contract.md 4) ---------------------------------------
+export type FollowUpKind = 'WIN_BACK' | 'THANK_YOU' | 'SPECIAL_DAY' | 'OTHER';
+export type FollowUpAnswer = 'WILL_ORDER' | 'NOT_NOW' | 'NO_ANSWER' | 'WRONG_NUMBER' | 'COMPLAINED' | 'NO_CONTACT';
+export type FollowUpAction = 'MADE' | 'CHANGED' | 'ANSWERED' | 'CANCELLED' | 'STOPPED';
+export interface FollowUpCall {
+  id: string; version: number; status: 'OPEN' | 'DONE' | 'CANCELLED'; kind: FollowUpKind; subject: string | null;
+  due_date: string; // calendar day in Karachi
+  overdue: boolean; tries: number; last_try_at: string | null;
+  assigned_to: { id: string; name: string; available?: boolean }; // available: only for crm.followup.manage
+  created_by_name: string; created_at: string;
+  customer: {
+    id: string; name: string; phone: string; active: boolean; blacklisted: boolean; preference: string | null;
+    level: ({ id: string } & CustomerLevelLabel) | null; first_order_at: string | null; last_order_at: string | null;
+  };
+}
+export interface FollowUpCallDetail extends FollowUpCall {
+  steps: { event_no: number; at: string; action: FollowUpAction; answer: FollowUpAnswer | null; note: string | null; by_name: string; assigned_to_name: string; due_date: string }[];
+}
+export interface FollowUpHistoryRow {
+  id: string; call_id: string; at: string; action: FollowUpAction; kind: FollowUpKind; subject: string | null; answer: FollowUpAnswer | null;
+  note: string | null; by_name: string; next_date: string | null; customer: { id: string; name: string; phone: string };
+}
+export interface FollowUpSummary { due_today: number; overdue: number; later: number; done_today: number }
+export interface BlockedCustomer { id: string; name: string; reason: 'OPEN_CALL' | 'NO_CONTACT' | 'INACTIVE' }
+export interface NoContactMark { at: string; by_name: string; via: 'CALL' | 'PAGE' }
+export interface FollowUpMakeBody { customer_ids: string[]; kind: FollowUpKind; assigned_to: string; due_date: string; subject?: string; special_date?: string }
+// --- CRM-4: special days (crm-4-special-days-contract.md 4) ---------------------------------------------
+export interface CustomerSpecialDay { name: string; day: string }
+export interface SpecialDayRow {
+  date: string; in_days: number; what: 'BIRTHDAY' | 'NAMED'; name: string | null; age: number | null;
+  customer: { id: string; name: string; phone: string; blacklisted: boolean; level: CustomerLevelLabel | null; last_order_at: string | null };
+  open_call: boolean; answered: { at: string; answer: FollowUpAnswer } | null;
 }
 // --- CRM-2: customer lists (crm-2-customer-lists-contract.md 2, 4) ---------------------------------------
 export type CustomerListCode = 'NEW' | 'REGULAR' | 'NOT_SEEN' | 'LOST' | 'TOP' | 'CREDIT' | 'COMPLAINT';
@@ -771,6 +852,8 @@ export interface CustomerPageSummary {
   complaints: { count: number } | null;
   reviews: { count: number } | null;
   bookings: { count: number } | null;
+  /** CRM-3; absent from an older server. */
+  calls?: { count: number } | null;
 }
 export interface CustomerOrderRow {
   id: string; order_number: number; order_type: OrderType; order_reference: string | null; created_at: string;
@@ -806,7 +889,7 @@ export interface ExpenseHeadTotal { head_id: string; head_name: string; count: n
 export type CashEntryKind = 'FLOAT' | 'SALE' | 'COLLECTION' | 'CASH_IN' | 'CASH_OUT' | 'RIDER_CHANGE' | 'RIDER_CHANGE_BACK' | 'REFUND' | 'RIDER_DEBT';
 export interface CashEntry {
   id: string; kind: CashEntryKind; amount: Money; reason: string | null;
-  bill_number: number | null; collection_number: number | null; created_at: string;
+  bill_number: number | null; bill_label?: string | null; collection_number: number | null; created_at: string;
   /** POS-4 (6.2): RIDER_CHANGE names its slip, RIDER_CHANGE_BACK its rider receipt. */
   rider_slip_number: number | null; rider_receipt_number: number | null;
   /** POS-5 (6.2): REFUND names its refund, RIDER_DEBT its debt payment and rider. */
@@ -871,6 +954,10 @@ export interface Receipt {
   /** POS-5 (pos-5-contract 6.2, 13). */
   cancelled_total: Money;
   discounts: { label: string; amount: Money }[];   // "Discount 10 %", "Discount · Pizza Large"; no reason printed
+  /** Mahir 11.3, as on the bill. An UNPAID_BILL has the line of its cash total; `digital_total` = paid digitally instead (two rates only). */
+  tax_lines?: TaxLine[]; bill_label?: string | null; tax_invoice?: TaxInvoice | null; digital_total?: Money | null;
+  /** The rate of `digital_total`. */
+  digital_rate?: Money | null;
 }
 
 /**
@@ -927,8 +1014,8 @@ export interface CashEntryBody {
   corrects_entry_id?: string;
 }
 export interface CloseShiftBody { counted_cash: Money; expected_cash: Money; note?: string }
-export interface CustomerInput extends Partial<CustomerProfile> { name: string; phone: string; credit_allowed: boolean; credit_limit: Money; note?: string | null; allergy?: string | null; preference?: string | null; blacklist_reason?: string }
-export interface CustomerPatch extends Partial<CustomerProfile> { name?: string; phone?: string; credit_allowed?: boolean; credit_limit?: Money; note?: string | null; allergy?: string | null; preference?: string | null; active?: boolean; blacklist_reason?: string }
+export interface CustomerInput extends Partial<CustomerProfile> { name: string; phone: string; credit_allowed: boolean; credit_limit: Money; note?: string | null; allergy?: string | null; preference?: string | null; birthday?: string | null; special_days?: CustomerSpecialDay[]; blacklist_reason?: string }
+export interface CustomerPatch extends Partial<CustomerProfile> { name?: string; phone?: string; credit_allowed?: boolean; credit_limit?: Money; note?: string | null; allergy?: string | null; preference?: string | null; birthday?: string | null; special_days?: CustomerSpecialDay[]; active?: boolean; blacklist_reason?: string }
 export interface CollectionBody { method_id: string; amount: Money; tendered?: Money; reference?: string | null; note?: string | null }
 export interface PaymentMethodInput { name: string; kind: 'CARD' | 'ONLINE' | 'BANK'; reference_required: boolean; sort_order?: number; account_no?: string }   // 1.9: account_no iff BANK
 export interface PaymentMethodPatch { name?: string; reference_required?: boolean; sort_order?: number; active?: boolean; account_no?: string }
@@ -962,6 +1049,8 @@ export interface RiderHandover {
   handed_at: string; due_at: string; handed_by_name: string;
   paid_before: boolean;
   subtotal: Money | null; delivery_charge: Money | null; tax: (TaxSetting & { amount: Money }) | null; amount_due: Money;
+  /** Mahir 11.3: what the order comes to when the customer pays digitally; null with one rate. The rider owes `amount_due`, the cash total. */
+  digital_total?: Money | null;
   status: 'OUT' | 'SETTLED' | 'CANCELLED' | 'WRITTEN_OFF'; settled_at: string | null; // POS-5 (6.9): + CANCELLED, WRITTEN_OFF
   business_date: string; // the hand-over's day; ≠ the OPEN day's date → "carried from 12 Dec" (PKQ-43)
   receipt: { id: string; receipt_number: number; received_by_name: string; counter_name: string } | null;
@@ -990,6 +1079,8 @@ export interface RiderReceiptLine {
   handover_id: string; order_number: number; token_no: number | null; customer_name: string; area_name: string;
   paid_before: boolean; amount: Money; method_name: string | null; method_kind: 'CASH' | 'CARD' | 'ONLINE' | 'BANK' | null;
   reference: string | null; bill_number: number | null;
+  /** Mahir 11.3: what was received for it (the bill's total); `amount` stays the slip's amount. */
+  received?: Money; bill_label?: string | null;
 }
 export interface RiderReceipt {
   id: string; receipt_number: number; rider: { id: string; name: string; phone: string };
@@ -1086,10 +1177,12 @@ export interface Spare {   // PKQ-69; also the KDS_SPARE live row (no price)
   created_at: string; closed_by_name: string | null; closed_at: string | null; close_reason: string | null }
 export interface RefundPartOut { part_no: number; method_name: string; method_kind: PayKind; payout_kind: PayKind; amount: Money; reference: string | null;
                           customer?: { id: string; name: string; phone: string } | null }   // left out without customer.view (POS-3 credit view)
-export interface RefundBrief { id: string; refund_number: number; amount: Money; tax_amount: Money; reason: string; refunded_by_name: string;
+export interface RefundBrief { id: string; refund_number: number; amount: Money; tax_amount: Money;
+                        /** Mahir 11.3: the part of `tax_amount` at the digital rate; null for a bill of one rate. */
+                        digital_tax_amount?: Money | null; reason: string; refunded_by_name: string;
                         approved_by_name: string | null; created_at: string; business_date: string }
 export interface Refund extends RefundBrief {
-  bill_id: string; bill_number: number; order_id: string; order_number: number; token_no: number | null;
+  bill_id: string; bill_number: number; bill_label?: string; order_id: string; order_number: number; token_no: number | null;
   counter_name: string | null;            // the refunding shift's counter (null: no cash part, no shift)
   approval_request_number: number | null; parts: RefundPartOut[]; cancellation: Cancellation | null;
   bill_total: Money; refunded_total: Money; refundable: Money;        // after this refund
@@ -1113,7 +1206,7 @@ export interface ApprovalRequest {
   order: { id: string; order_number: number; token_no: number | null; order_type: OrderType; table_name: string | null;
            counter_name: string } | null;               // Mahir 1.11 (13.4): null for a BLACKLIST request
   customer: { id: string; name: string; phone: string } | null;    // Mahir 1.11 (13.4): BLACKLIST's customer; null for the order kinds
-  bill_number: number | null;                       // REFUND
+  bill_number: number | null; bill_label?: string | null;   // REFUND
   shift_counter_name: string | null;                // REFUND with cash: whose drawer pays
   requested_by_name: string; reason: string; created_at: string;
   action: DiscountInput | CancelInput | RefundInput | BlacklistAction;
@@ -1148,10 +1241,12 @@ export function isFullApprovalRequest(request: ApprovalRequest | ApprovalRequest
 
 export interface RefundReceipt {
   kind: 'REFUND'; duplicate: boolean; printed_at: string; header: string | null; footer: string | null;
-  refund_number: number; bill_number: number; order_number: number; token_no: number | null;
+  refund_number: number; bill_number: number; bill_label?: string; order_number: number; token_no: number | null;
   lines: { label: string; quantity: number }[];   // the cancelled lines, if any
   parts: { method_name: string; amount: Money; reference: string | null; customer_name: string | null }[];
   amount: Money; tax_amount: Money; reason: string; refunded_by_name: string; approved_by_name: string | null; counter_name: string | null;
+  /** Mahir 11.3: `tax_amount` per rate. */
+  tax_lines?: TaxLine[];
   credit?: { customer_name: string; outstanding_after: Money; advance_after: Money } | null;   // without customer.view: left out
 }
 
@@ -1219,6 +1314,8 @@ export interface DayReport {
     rider_debt_received: { rider_id: string; name: string; amount: Money; count: number }[];             // PKQ-70: cash of this day
     collections: { method_name: string; kind: string; amount: Money; count: number }[];
     tax_collected: Money;                                                                // Σ bills' tax − Σ refunds' tax of the day
+    /** Mahir 11.3: `tax_collected` per rate and what was sold at it, bills less refunds; empty without tax. */
+    tax_by_rate?: { tax_group: TaxGroup | null; rate: Money; sale_before_tax: Money; tax: Money }[];
     shifts: { shift_id: string; counter_name: string; cashier_name: string; status: 'OPEN' | 'CLOSED';
               opening_float: Money; cash_sales: Money; cash_collections: Money; cash_in: Money; cash_out: Money;
               rider_change_out: Money; rider_change_back: Money; rider_debt_received: Money; cash_refunds: Money;

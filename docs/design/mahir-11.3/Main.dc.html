@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="ur-Latn">
+<head>
+<meta charset="utf-8">
+<title>Tax ki setting</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap">
+<style>
+body{margin:0}
+a{color:#3346d3}a:hover{color:#2a3bb8}
+h1,h2,h3,p{margin:0}
+h2{font-size:16px;font-weight:700}
+button{font-family:inherit;color:#0f172a}
+.card{background:#fff;border:1px solid #e6e9f0;border-radius:12px;padding:16px 18px;display:flex;flex-direction:column;gap:14px}
+.hint{font-size:13px;color:#5f6b7e}
+.lab{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600}
+input{font:500 15px Manrope,sans-serif;min-height:44px;box-sizing:border-box;border:1px solid #cfd5e0;border-radius:8px;padding:0 12px;color:#0f172a;background:#fff;width:100%}
+.ch{flex:1 1 160px;min-height:56px;box-sizing:border-box;border:1px solid #cfd5e0;border-radius:8px;padding:8px 12px;background:#fff;display:flex;flex-direction:column;gap:2px}
+.ch b{font-size:14px}.ch span{font-size:12px;color:#475569}
+.ch.on{background:#3346d3;border-color:#3346d3;color:#fff}.ch.on span{color:#fff}
+.t{border-collapse:separate;border-spacing:0;overflow:clip;border:1px solid #e6e9f0;border-radius:10px;width:100%}
+.t th,.t td{text-align:left;padding:10px 12px;border-bottom:1px solid #e6e9f0;font-size:14px}
+.t thead th{font-size:12px;color:#475569;background:#f1f3f8}
+.t .n{text-align:right;font-variant-numeric:tabular-nums}
+.t tbody tr:last-child th,.t tbody tr:last-child td{border-bottom:0}
+.seg{display:inline-flex;border:1px solid #cfd5e0;border-radius:8px;overflow:hidden}
+.seg span{padding:8px 14px;font-size:13px;font-weight:600;color:#475569;background:#fff}
+.seg .on{background:#e9ecfc;color:#2a3bb8}
+.warn{background:#fdf0d5;color:#7a4b00;border-radius:8px;padding:10px 12px;font-size:13px;font-weight:600}
+.off{display:inline-block;border-radius:99px;padding:4px 12px;font-size:12px;font-weight:700;background:#eef1f6;color:#475569}
+.pri{display:inline-flex;align-items:center;justify-content:center;min-height:44px;border-radius:8px;background:#3346d3;color:#fff;padding:0 20px;font-weight:700}
+.r{width:302px;box-sizing:border-box;background:#fff;border:1px solid #d9dee8;padding:16px 14px;color:#000;font-size:13px;display:flex;flex-direction:column;gap:8px}
+.r .c{text-align:center}.r .l{display:flex;justify-content:space-between;gap:12px}
+.r .d{border-top:1px dashed #000}.r .big{font-size:17px;font-weight:800}
+.sw{width:44px;height:26px;border-radius:99px;background:#c3cad7;position:relative;flex:none}
+.sw i{position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff}
+</style>
+</helmet>
+<div style="font-family: Manrope, system-ui, sans-serif; font-size: 14px; line-height: 1.45; color: #0f172a; background: #f6f7fb; min-height: 1000px; box-sizing: border-box">
+<header style="background: #ffffff; border-bottom: 1px solid #e6e9f0; padding: 12px 28px"><div style="font-size: 12px; color: #5f6b7e">Settings › Billing setup</div><h1 style="font-size: 17px; font-weight: 700">Billing setup</h1></header>
+<main style="padding: 20px 28px 28px; display: flex; flex-direction: column; gap: 16px">
+
+<div style="display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start">
+<div style="flex: 1 1 720px; display: flex; flex-direction: column; gap: 16px">
+<section class="card" aria-label="Tax">
+<h2>Tax</h2>
+<div style="display: flex; flex-wrap: wrap; gap: 10px">
+<div class="ch"><b>No tax</b><span>Bill par tax ki line nahi. Shuru mein yehi rahega.</span></div>
+<div class="ch on"><b>Added to the price</b><span>Tax qeemat ke upar lagta hai.</span></div>
+<div class="ch"><b>Included in the price</b><span>Total wohi, tax us ke andar.</span></div>
+</div>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px">
+<label class="lab">Cash rate (%)<input value="15"></label>
+<label class="lab">Digital rate (%)<input value="8"></label>
+<label class="lab">Bill par naam<input value="GST"></label>
+</div>
+<p class="hint">Ek hi rate chahiye to dono khanon mein wohi number likhein.</p>
+</section>
+<section class="card" aria-label="Kaunsa tareeqa kis rate par">
+<h2>Kaunsa payment kis rate par</h2>
+<table class="t"><thead><tr><th scope="col">Payment</th><th scope="col">Rate</th><th scope="col" class="n">Tax</th></tr></thead><tbody><tr><th scope="row">Cash</th><td><span class="seg"><span class="on">Cash rate</span><span class="">Digital rate</span></span></td><td class="n">15%</td></tr><tr><th scope="row">Card</th><td><span class="seg"><span class="">Cash rate</span><span class="on">Digital rate</span></span></td><td class="n">8%</td></tr><tr><th scope="row">JazzCash</th><td><span class="seg"><span class="">Cash rate</span><span class="on">Digital rate</span></span></td><td class="n">8%</td></tr><tr><th scope="row">EasyPaisa</th><td><span class="seg"><span class="">Cash rate</span><span class="on">Digital rate</span></span></td><td class="n">8%</td></tr><tr><th scope="row">Bank</th><td><span class="seg"><span class="">Cash rate</span><span class="on">Digital rate</span></span></td><td class="n">8%</td></tr><tr><th scope="row">Credit (udhaar)</th><td><span class="seg"><span class="on">Cash rate</span><span class="">Digital rate</span></span></td><td class="n">15%</td></tr></tbody></table>
+</section>
+<p class="warn">Is se har naye bill ka total badlega. Jo bill ban chuke hain woh nahi badlenge.</p>
+<div style="display: flex; gap: 10px; align-items: center"><span class="pri">Save billing settings</span></div>
+</div>
+<aside style="display: flex; flex-direction: column; gap: 10px"><h2 style="font-size: 13px; color: #475569">Bill ka namoona</h2><div class="r"><div class="c" style="font-weight: 800; font-size: 16px">Ideal Tasty Point</div><div class="c">Bill #ITP-15240</div><div class="d"></div><div class="l "><span>1 × Zinger Burger</span><span>650.00</span></div><div class="l "><span>1 × Fries Large</span><span>350.00</span></div><div class="d"></div><div class="l "><span>Khana</span><span>1,000.00</span></div><div class="l "><span>GST 8% (card)</span><span>80.00</span></div><div class="d"></div><div class="l big"><span>TOTAL</span><span>Rs 1,080</span></div><div class="l "><span>Card</span><span>1,080.00</span></div></div></aside>
+</div>
+<p class="hint">15% aur 8% sirf misaal hain. Asli rate aap apne tax consultant se pooch kar likhenge.</p>
+
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1200,"height":1000}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

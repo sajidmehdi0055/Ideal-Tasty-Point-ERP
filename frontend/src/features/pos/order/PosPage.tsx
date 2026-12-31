@@ -93,7 +93,7 @@ import { OrderBoard, type BoardTab } from './OrderBoard';
 import { OrderDetail } from './OrderDetail';
 import { DoneOrders } from '../lists/DoneOrders';
 import { DineInList } from '../lists/DineInList';
-import { DeliveryList } from '../lists/DeliveryList';
+import { DeliveryOrders } from '../lists/DeliveryOrders';
 import { Dispatcher } from '../lists/Dispatcher';
 import { DueOrders } from '../lists/DueOrders';
 import { SellPanel } from './SellPanel';
@@ -205,8 +205,6 @@ function PosScreen() {
   const riders = useRiders(startState.status === 'live' ? startState.offsetMs : 0, { badge: canViewRiders });
   const resetRiders = riders.reset;
   const collectOf = useRiderCollect(canViewRiders, riders.rows);
-  /** Mahir 2.7: an order OUT with a rider (from the same hand-over read; false without pos.rider.view). */
-  const isOutWithRider = useCallback((orderId: string) => collectOf(orderId) !== undefined, [collectOf]);
   useEffect(() => {
     let ignore = false;
     getPosStart().then(
@@ -1084,7 +1082,7 @@ function PosScreen() {
   const [view, setView] = useState<'SELL' | 'ORDERS' | 'DONE' | 'DUE' | 'DINE_IN' | 'DELIVERY' | 'DISPATCHER' | 'RIDERS'>(canSell ? 'SELL' : 'ORDERS');
   // POS-4: the hand-over dialog (14.3) and the receive dialog (14.5).
   const [handoverFor, setHandoverFor] = useState<PosOrderRow | PosOrder | null>(null);
-  const [receiveFor, setReceiveFor] = useState<{ id: string; name: string } | null>(null);
+  const [receiveFor, setReceiveFor] = useState<{ id: string; name: string; onlyOrderId?: string } | null>(null);
   const [boardTab, setBoardTab] = useState<BoardTab>('IN_KITCHEN');
   const [detailId, setDetailId] = useState<string | null>(null);
   const handOver = useHandOver(order => board.applySaved(order));
@@ -1464,21 +1462,30 @@ function PosScreen() {
           onView={row => setDetailId(row.id)}
         />
       ) : view === 'DELIVERY' ? (
-        <DeliveryList
-          board={board}
-          now={minuteNow}
+        <DeliveryOrders
+          day={day}
           offsetMs={startState.offsetMs}
+          riders={canViewRiders ? riders.rows : null}
           areas={areas}
-          rider={id => (canViewRiders ? riders.byId(id) : undefined)}
-          isOut={isOutWithRider}
-          canAddItems={canSell}
-          onAddItems={order => addItemsTo(order)}
+          canExport={can(user, 'pos.report.view')}
           canReprint={canReprint}
           print={print}
-          onRider={canHandoverRider && canViewRiders ? row => setHandoverFor(row) : undefined}
-          onRiderBack={canViewRiders ? entry => setReceiveFor(entry) : undefined}
-          canMarkDelivered={canHandoverRider && canViewRiders}
+          receiptText={{ header: liveStart.bill_settings?.receipt_header ?? null, footer: liveStart.bill_settings?.receipt_footer ?? null }}
+          canPlanRider={canPlanRider}
+          onHandOver={canPlanRider ? row => setHandoverFor(row) : undefined}
+          canMarkDelivered={canPlanRider}
+          canPay={canTakePayment && payBlocked === null}
+          methods={liveStart.payment_methods ?? []}
+          hasShift={myShift !== null}
+          onPaid={(orders, rider) => {
+            for (const row of orders) board.applySaved(row);
+            if (rider) riders.apply(rider);
+          }}
+          onPay={row => payOrderLater(row)}
+          onReceive={canViewRiders && canReceiveRider ? (rider, orderId) => setReceiveFor({ ...rider, onlyOrderId: orderId }) : undefined}
           onView={row => setDetailId(row.id)}
+          onEdit={canSell ? row => void editOrder(row) : undefined}
+          canCancel={liveStart.can?.cancel != null}
         />
       ) : view === 'RIDERS' && canViewRiders ? (
         <RidersPanel riders={riders.rows} offsetMs={startState.offsetMs} now={minuteNow} onOpen={row => setReceiveFor({ id: row.id, name: row.name })} />
@@ -1776,6 +1783,7 @@ function PosScreen() {
         <ReceiveDialog
           riderId={receiveFor.id}
           riderName={receiveFor.name}
+          onlyOrderId={receiveFor.onlyOrderId}
           methods={liveStart.payment_methods ?? []}
           hasShift={myShift !== null}
           canReceive={canReceiveRider}

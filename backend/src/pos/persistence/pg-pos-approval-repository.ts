@@ -15,6 +15,8 @@ import type { CategoriesQuery, ItemsQuery } from '../domain/item-sales.js';
 import type { HoursQuery } from '../domain/hour-sales.js';
 import type { TimingQuery } from '../domain/order-times.js';
 import type { WaitersQuery } from '../domain/waiter-sales.js';
+import { ClosedDayCache } from '../domain/closed-day-cache.js';
+import { CLOSED_DAYS_KEPT, type MenuEngineeringQuery } from '../domain/menu-engineering.js';
 import type { CancellationsQuery, DiscountsQuery } from '../domain/cancel-discount.js';
 import { decideApproval, getApprovalRequest, listApprovalRequests, withdrawApproval } from './approval-store.js';
 import { cancelOrder } from './cancel-write.js';
@@ -26,6 +28,7 @@ import { categoriesReport, itemsReport } from './item-sales-store.js';
 import { hoursReport } from './hour-sales-store.js';
 import { timingReport } from './order-times-store.js';
 import { waitersReport } from './waiter-sales-store.js';
+import { menuEngineeringReport, type SoldDay } from './menu-engineering-store.js';
 import { cancellationsReport } from './cancellations-store.js';
 import { discountsReport } from './discounts-store.js';
 import { dayReport } from './report-store.js';
@@ -42,6 +45,8 @@ import { printUnpaidBill } from './unpaid-print.js';
  * and live data changes). Every method is scoped to auth.branchId.
  */
 export class PgPosApprovalRepository {
+  /** Mahir 8.7: what was sold on each closed day; one repository per process. */
+  private readonly soldDays = new ClosedDayCache<SoldDay>(CLOSED_DAYS_KEPT);
   constructor(private readonly pool: Pool) {}
 
   giveDiscount(orderId: string, body: Omit<DiscountBody, 'approver'>, retry: RetryKey, mode: DiscountMode, auth: AuthContext) {
@@ -116,6 +121,9 @@ export class PgPosApprovalRepository {
   /* Mahir 8.6: cancellations and discounts (`limit` null = the whole list). */
   cancellationsReport(query: CancellationsQuery, auth: AuthContext, limit?: number | null) { return cancellationsReport(this.pool, auth, query, limit); }
   discountsReport(query: DiscountsQuery, auth: AuthContext, limit?: number | null) { return discountsReport(this.pool, auth, query, limit); }
+
+  /* Mahir 8.7: menu engineering. */
+  menuEngineeringReport(query: MenuEngineeringQuery, auth: AuthContext) { return menuEngineeringReport(this.pool, auth, query, this.soldDays); }
 }
 
 export type PosApprovalRepository = PgPosApprovalRepository;

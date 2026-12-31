@@ -33,8 +33,8 @@ describe('months (S-4)', () => {
 
 it('Bill wise CSV: a name is never run as a formula, no customer column', () => {
   const csv = billsCsv({ from: '', to: '', next_cursor: null, cashier_options: [], method_options: [], server_time: '', total: { bills: 1, items: '1.00', discounts: '0.00', delivery_charges: '0.00', tax: '0.00', total: '1.00' },
-    rows: [{ id: 'b', order_id: 'o', bill_number: 7, business_date: '2026-12-20', paid_at: '2026-12-20T10:00:00Z', order_number: 9, token_no: null, order_type: 'DINE_IN', cashier_name: '=Ali',
+    rows: [{ id: 'b', order_id: 'o', bill_number: 7, bill_label: 'ITP-7', business_date: '2026-12-20', paid_at: '2026-12-20T10:00:00Z', order_number: 9, token_no: null, order_type: 'DINE_IN', cashier_name: '=Ali',
       payments: [{ name: 'Cash', kind: 'CASH', amount: '1.00' }], items: '1.00', discounts: '0.00', delivery_charges: '0.00', tax: '0.00', total: '1.00' }] });
-  expect(csv).toContain("\r\n7,2026-12-20,2026-12-20T10:00:00Z,9,,DINE_IN,'=Ali,Cash,1.00,0.00,0.00,0.00,1.00\r\nTOTAL,,,,,,,1 bills,1.00,");
+  expect(csv).toContain("\r\n7,2026-12-20,2026-12-20T10:00:00Z,9,,DINE_IN,'=Ali,Cash,1.00,0.00,0.00,0.00,1.00,ITP-7\r\nTOTAL,,,,,,,1 bills,1.00,0.00,0.00,0.00,1.00,\r\n");
   expect(BILL_COLUMNS.join()).not.toMatch(/customer|phone|address/);
 });

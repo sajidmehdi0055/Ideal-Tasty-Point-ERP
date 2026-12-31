@@ -32,6 +32,7 @@ export function zReport(change: Partial<ZReport> = {}): ZReport {
       { kind: 'WITH_RIDER', name: null, method_kind: null, count: 4, amount: '3000.00' },
     ],
     not_paid: null,
+    slip_tax_difference: '0.00',
     cancelled: {
       whole: { orders: 2, made: '800.00', not_made: '1100.00', total: '1900.00' }, part: { orders: 3, made: '500.00', not_made: '1200.00', total: '1700.00' },
       total: { orders: 5, made: '1300.00', not_made: '2300.00', total: '3600.00' },

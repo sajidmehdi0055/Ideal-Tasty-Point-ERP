@@ -193,6 +193,6 @@ export class PriceGroupStore {
         changed: rows.map(row => ({ ...row.target, old_price: row.old_price, new_price: row.price })),
         unchanged,
       };
-    });
+    }, { prices: true });
   }
 }
