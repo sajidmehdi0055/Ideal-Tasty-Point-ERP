@@ -1,5 +1,48 @@
 # Handoff Archive
 
+## Third joint merge — fast-forwarded to main 4b9476fe
+
+Date: 2026-12-30. Authority: owner in the Master chat, 17:00 PKT, "Haan, sab merge karo. Do alag reviewer aur poore tests pass hone par main mein mila kar GitHub par push kar do." (PKQ-295). Joined on `integration/2026-12-30-joint`, base main 2350fe05.
+
+## What
+
+| Slice | Branch head | Migration (2026123...) | Contract / record |
+|---|---|---|---|
+| Package security updates (lockfiles only) | 5b94ff1e | none | here |
+| Preparation time per item | 56d318c2 | 10710 | `item-preparation-time-contract.md` |
+| Mahir 10.2 opening balances, 10.3 entries from the counter | 3dbb86dc | 10720, 10750 | `mahir-10.2-…`, `mahir-10.3-counter-entries-contract.md` |
+| Sync stages 0, 1, 3 (ADR-0028), test login, Store Keeper `item.create` (PKQ-325) | d389e26d | 10730, 10735 | `VPS-SERVER.md`, `sync-0-proof.md`; PKQ-320 to 327 |
+| CRM-1 customer page, CRM-2 lists | ac350f52 | 10740 | `crm-1-…`, `crm-2-customer-lists-contract.md` |
+| Mahir 11.2 All settings | 1204cc43 | none | `mahir-11.2-settings-home-contract.md` |
+| Mahir 8.6 cancellations and discounts, closed-day discount fix | 28073d2f | none | 8.6 contract, `fix-closed-day-discount-contract.md` |
+| Cancellation while the day closes (PKQ-356) | 298895be | none | `fix-cancel-at-day-close-contract.md` |
+| UI Counter 2 (raised buttons and tabs), 3 (delivery cart), 4 (payment window) | 5d3f8fdb, 47cb665e, 9e8d8c0a | none | `ui-counter-2-…`, `-3-…`, `-4-…-contract.md` |
+
+By the Master on top: the accounting worker never runs on the live copy (`server.ts`); three entries in All settings; the open POS setup tab scrolls into view; a missing brace in `index.css`; Phase 13 CRM in the roadmap; and **migration 202612310755**: a backup or a live copy holding a discount did not restore, because `pos_discount_amount` had no fixed `search_path`. That fault was on main before.
+
+**Highest migration on main: 202612310755.** Reserved: 0760 CRM-3, 0770 slice 10.4. No new direct dependency. New permission default: Store Keeper `item.create`.
+
+**After taking this main in:** `npm ci` in backend and frontend, `npm run migrate`, `runtime-grants.sql` again. A server older than 0755 that already has a discount: `VPS-SERVER.md` section 4 before `itp-erp deploy`; an old backup: `BACKUP-RESTORE.md`, last section.
+
+**Side menu, UI-MENU-001** (chat "Side Menu", 2350fe05, owner 2026-12-30 03:13 "kr do", PKQ-350 to 352, `side-menu-1-contract.md`): fast-forwarded and pushed by that chat, recorded here. Frontend only: 71 options in 11 categories, English screen names. Combined review PASS, full frontend suite 2709 passed on that commit.
+
+## Verification and review
+
+- Two independent reviewers, both Claude like the implementers (no outside review). Security / Review: FAIL on 9764ce23 (the discount restore fault) and on 030e4fc4 (one test expectation) → fixed → **PASS on exactly 4b9476fe**. QA: PASS WITH NOTES on 9764ce23, **PASS on exactly 4b9476fe**.
+- Full suites on 4b9476fe (QA): backend unit 1855 passed; integration 1988 passed, 0 failed, 16 skipped; frontend 2865 passed; typecheck, lint, builds, `migrate:check`, `db:reference` clean.
+- Skipped: sync-0 and sync-3 need a second server; Security ran them on 030e4fc4, 5 / 5 and 9 / 9 (only documents and one frontend test changed after it). The opt-in speed tests of 6.3 and 6.6 were not run.
+- Proved by hand: backup and restore with 17 discounts, live copy with discounts, a money flow over two days (day report, 8.6, accounting entries agree), upgrade 0700 → 0750 with data.
+
+## Notes / later
+
+- Not checked: PostgreSQL 17 (the servers use it), a real `itp-erp deploy` of this version, the Windows backup scripts, dark mode, print on paper.
+- MINOR: 2 moderate `npm audit` findings in the backend, development only (`minimatch` through `glob`).
+- No automated test for "no accounting worker on the copy"; proved by hand.
+- Counter at 1366 px: a long rider name is cut; "Hold orders" is cut and "POS" sits under the first tab (older); on a phone the Counter is 75 px too wide (older).
+- 8.6: the share of cancelled orders can pass 100 %, late cancellations count on their own day (contract C-3).
+- Next: `fix/lost-database-connection` 1c429e19 (chat 10, pushed, not in this merge).
+- PKQ-209 stays open: `search_path` on the older functions and TEMPORARY, before a real install.
+
 ## Second joint merge — fast-forwarded to main 02551bff
 
 Date: 2026-12-26. Authority: owner in the Master chat, 2026-12-25 23:57 PKT, "merge karo", after the Master had listed these branches. Joined on `integration/2026-12-26-batch` from main 9d7c30fd, in this order (heads as pushed by their chats): 6.9 bffca626 (migration 202612310680), 9.4 e8f5faba (0660), 7.4 part 2 dfd24175 (0670), 8.5 5a9bb347 (0690; holds 8.4 89a61d30), day-report discount fix 21ad510b (0700, PKQ-230), Orders list amount and report day e98b4850 (PKQ-231), 9.5 documents 00ef1e6e. Main had not moved: fast-forward to 02551bff. Highest migration on main: 202612310700.

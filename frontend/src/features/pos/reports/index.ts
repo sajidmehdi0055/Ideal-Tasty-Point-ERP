@@ -20,3 +20,5 @@ export { WaiterSalePage } from './WaiterSalePage';
 // Mahir 8.6 (docs/engineering/mahir-8.6-cancellations-discounts-contract.md).
 export { CancellationsPage } from './CancellationsPage';
 export { DiscountsPage } from './DiscountsPage';
+// Mahir 8.7 (docs/engineering/mahir-8.7-menu-engineering-contract.md).
+export { MenuEngineeringPage } from './MenuEngineeringPage';

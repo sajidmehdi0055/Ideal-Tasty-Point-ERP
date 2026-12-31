@@ -7,6 +7,10 @@ import type {
   DeliveryCorrectionBody,
   DeliveryCorrectionResult,
   HandoverCandidate,
+  DeliveryCounts,
+  DeliveryListRow,
+  DeliveryStep,
+  KitchenStep,
   PlannedRiderBody,
   Dispatcher,
   DueAging,
@@ -63,6 +67,7 @@ import type {
   AddLinesBody,
   Bill,
   BillSettings,
+  BillSettingsInput,
   CashEntryBody,
   CloseShiftBody,
   Collection,
@@ -88,6 +93,14 @@ import type {
   CustomerListCode,
   CustomerListLimits,
   CustomerListsOverview,
+  FollowUpAnswer,
+  FollowUpCall,
+  FollowUpCallDetail,
+  FollowUpHistoryRow,
+  FollowUpMakeBody,
+  FollowUpSummary,
+  SpecialDayRow,
+  NoContactMark,
   CustomerPatch,
   CustomerRow,
   LedgerEntry,
@@ -466,6 +479,12 @@ export interface OrderListFilters {
   bill_no?: string | undefined;
   order_no?: string | undefined;
   reference?: string | undefined;
+  /** UI Counter 5: the Delivery orders table. */
+  find?: string | undefined;
+  assigned_rider_id?: string | undefined;
+  date_of?: 'ORDER' | 'RIDER_OUT' | 'DELIVERED' | 'PAID' | undefined;
+  kitchen_step?: KitchenStep | undefined;
+  delivery_step?: DeliveryStep | undefined;
 }
 /** The query parameters of the filters (empty values left out: the server's schemas are strict). */
 export function orderFilterParams(filters: OrderListFilters): Record<string, string | undefined> {
@@ -478,9 +497,20 @@ export function orderFilterParams(filters: OrderListFilters): Record<string, str
   return params;
 }
 /** Mahir 2.3: one page of the order list with the Done-orders columns (`view=full`). */
-export async function listOrderRows(filters: OrderListFilters, page: { limit?: number; cursor?: string | null } = {}): Promise<PageResult<PosOrderListRow>> {
-  const result = await getPage<PosOrderListRow>(`/api/pos/orders${queryString({ ...orderFilterParams(filters), view: 'full', limit: page.limit, cursor: page.cursor })}`);
+export function listOrderRows(filters: OrderListFilters, page: { limit?: number; cursor?: string | null } = {}): Promise<PageResult<PosOrderListRow>> {
+  return orderPage<PosOrderListRow>(filters, 'full', page);
+}
+/** UI Counter 5: one page of the Delivery orders table (`view=delivery`). */
+export function listDeliveryRows(filters: OrderListFilters, page: { limit?: number; cursor?: string | null } = {}): Promise<PageResult<DeliveryListRow>> {
+  return orderPage<DeliveryListRow>(filters, 'delivery', page);
+}
+async function orderPage<Row>(filters: OrderListFilters, view: 'full' | 'delivery', page: { limit?: number; cursor?: string | null }): Promise<PageResult<Row>> {
+  const result = await getPage<Row>(`/api/pos/orders${queryString({ ...orderFilterParams(filters), view, limit: page.limit, cursor: page.cursor })}`);
   return { rows: result.rows, nextCursor: result.nextCursor };
+}
+/** UI Counter 5: how many of the filtered orders stand at each step (the chips). */
+export function getDeliveryCounts(filters: OrderListFilters): Promise<DeliveryCounts> {
+  return apiClient.get<DeliveryCounts>(`/api/pos/orders/delivery-counts${queryString(orderFilterParams(filters))}`);
 }
 /** Mahir 2.3: the totals of every order matching the filters. */
 export function getOrderSummary(filters: OrderListFilters): Promise<OrderListSummary> {
@@ -637,6 +667,26 @@ export function updateCustomer(customerId: string, body: CustomerPatch): Promise
 export function downloadCustomersCsv(query: Omit<CustomerListQuery, 'figures' | 'limit' | 'cursor'>) {
   return downloadCsv(`/api/pos/customers.csv${queryString({ ...query })}`, 'customers.csv');
 }
+// CRM-3: follow-up calls and "do not contact" (crm-3-follow-up-calls-contract.md 4).
+const FOLLOW_UPS = '/api/pos/follow-up-calls';
+export const listFollowUps = (query: { person?: string | undefined; view?: 'DUE' | 'LATER'; customer_id?: string; limit?: number; cursor?: string | null }) =>
+  getPage<FollowUpCall>(`${FOLLOW_UPS}${queryString({ ...query })}`);
+export const getFollowUpSummary = (person?: string) => apiClient.get<FollowUpSummary>(`${FOLLOW_UPS}/summary${queryString({ person })}`);
+export const listFollowUpHistory = (query: { person?: string | undefined; customer_id?: string; from?: string; to?: string; limit?: number; cursor?: string | null }) =>
+  getPage<FollowUpHistoryRow>(`${FOLLOW_UPS}/history${queryString({ ...query })}`);
+export const listFollowUpStaff = () => apiClient.get<{ items: { id: string; name: string }[] }>(`${FOLLOW_UPS}/staff`);
+export const getFollowUp = (callId: string) => apiClient.get<FollowUpCallDetail>(`${FOLLOW_UPS}/${id(callId)}`);
+export const listSpecialDays = (query: { days: string; limit?: number; cursor?: string | null }) => getPage<SpecialDayRow>(`/api/pos/special-days${queryString({ ...query })}`);
+export const makeFollowUps = (body: FollowUpMakeBody, key: string) =>
+  apiClient.post<{ calls: { id: string; customer_id: string }[] }>(FOLLOW_UPS, body, { headers: { 'Idempotency-Key': key } });
+export const answerFollowUp = (callId: string, body: { expected_version: number; answer: FollowUpAnswer; note?: string; next_date?: string }) =>
+  apiClient.post<FollowUpCallDetail>(`${FOLLOW_UPS}/${id(callId)}/answer`, body);
+export const changeFollowUp = (callId: string, body: { expected_version: number; assigned_to?: string; due_date?: string }) =>
+  apiClient.post<FollowUpCallDetail>(`${FOLLOW_UPS}/${id(callId)}/change`, body);
+export const cancelFollowUp = (callId: string, body: { expected_version: number; reason: string }) =>
+  apiClient.post<FollowUpCallDetail>(`${FOLLOW_UPS}/${id(callId)}/cancel`, body);
+export const setNoContact = (customerId: string, no_contact: boolean) =>
+  apiClient.put<{ no_contact: NoContactMark | null; stopped_call: boolean }>(`/api/pos/customers/${id(customerId)}/no-contact`, { no_contact });
 // CRM-2: the automatic lists and their limits.
 export function getCustomerLists(): Promise<CustomerListsOverview> {
   return apiClient.get<CustomerListsOverview>('/api/pos/customer-lists');
@@ -718,7 +768,7 @@ export function collectPayment(
 export function getBillSettings(): Promise<BillSettings> {
   return apiClient.get<BillSettings>('/api/pos/bill-settings');
 }
-export function saveBillSettings(body: BillSettings): Promise<BillSettings> {
+export function saveBillSettings(body: BillSettingsInput): Promise<BillSettings> {
   return apiClient.put<BillSettings>('/api/pos/bill-settings', body);
 }
 export function listPaymentMethods(query: { active?: boolean } = {}): Promise<PaymentMethod[]> {

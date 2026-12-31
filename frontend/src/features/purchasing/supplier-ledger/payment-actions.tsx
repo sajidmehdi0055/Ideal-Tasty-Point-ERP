@@ -3,29 +3,66 @@ import { Button, Modal, useToast } from '../../../design-system/components';
 import { useCan } from '../../../lib/auth';
 import { formatRsText } from '../../stock/receiving/helpers';
 import { ReasonPrompt } from '../purchase-orders/ReasonDialog';
+import { countedText, methodText, partTextWithNumber, waitingCheques } from '../payment-parts/part-texts';
 import { createReversal, decidePayment, decideReversal, recordCheque } from './api';
 import { useRequestKeys } from './hooks';
-import { describeLedgerError, isStale, methodText, OWNER_PASSWORD, REASON_LABELS, STATE_CHIP } from './messages';
+import { describeLedgerError, isStale, OWNER_PASSWORD, REASON_LABELS, STATE_CHIP } from './messages';
 import { ErrorBox } from './parts';
 import { OwnerPasswordDialog } from './SupplierPaymentDialog';
+import type { PaymentPart } from '../../stock/receiving/types';
 import type { Approver, DecisionInput, PaymentRow, PaymentView } from './types';
 
 export type PaymentAction = 'APPROVE' | 'REJECT' | 'CLEAR' | 'BOUNCE' | 'REVERSE';
 
 const rowKey = (row: PaymentRow) => `${row.source}:${row.id}`;
 
-/** The buttons the server allows on this payment now (`allowed`), as in the picture; "–" when there is none. */
-export function PaymentButtons({ row, onAction, busy }: { row: PaymentRow; onAction: (action: PaymentAction, row: PaymentRow) => void; busy: string | null }) {
+type OnAction = (action: PaymentAction, row: PaymentRow, part?: PaymentPart) => void;
+type ActionButton = { action: PaymentAction; label: string; variant: 'primary' | 'secondary' | 'danger-text' };
+const CHEQUE_BUTTONS: ActionButton[] = [
+  { action: 'CLEAR', label: 'Clear ho gaya', variant: 'secondary' },
+  { action: 'BOUNCE', label: 'Bounce', variant: 'danger-text' },
+];
+
+/** The buttons of one waiting cheque; `named`: the payment has several, so each says which (Mahir 10.4a). */
+export function ChequeButtons({ row, part, onAction, busy, named }: { row: PaymentRow; part: PaymentPart; onAction: OnAction; busy: string | null; named: boolean }) {
+  if (!row.allowed.cheque || part.state !== 'CHEQUE_TO_CLEAR') return null;
+  return (
+    <span className="flex flex-wrap items-center gap-2 py-1">
+      {CHEQUE_BUTTONS.map(({ action, label, variant }) => (
+        <Button
+          key={action}
+          size="sm"
+          variant={variant}
+          onClick={() => onAction(action, row, part)}
+          disabled={busy === rowKey(row)}
+          aria-label={`${label}: ${row.number}${named ? `, cheque ${part.reference ?? part.part_no}` : ''}`}
+          className={variant === 'danger-text' ? 'border border-line-strong' : ''}
+        >
+          {label}
+        </Button>
+      ))}
+    </span>
+  );
+}
+
+/** The buttons the server allows on this payment now (`allowed`), as in the picture; "–" when there is none. `cheques` false: they stand at their parts. */
+export function PaymentButtons({ row, onAction, busy, cheques = true }: { row: PaymentRow; onAction: OnAction; busy: string | null; cheques?: boolean }) {
   const { allowed } = row;
-  const buttons: { action: PaymentAction; label: string; variant: 'primary' | 'secondary' | 'danger-text' }[] = [];
+  const buttons: ActionButton[] = [];
+  const waiting = cheques && allowed.cheque ? waitingCheques(row) : [];
   if (allowed.decide || allowed.decide_reversal) {
     buttons.push({ action: 'APPROVE', label: 'OK karein', variant: 'primary' }, { action: 'REJECT', label: 'Radd', variant: 'danger-text' });
   }
-  if (allowed.cheque) buttons.push({ action: 'CLEAR', label: 'Clear ho gaya', variant: 'secondary' }, { action: 'BOUNCE', label: 'Bounce', variant: 'danger-text' });
   if (allowed.reverse) buttons.push({ action: 'REVERSE', label: 'Ulti entry', variant: 'secondary' });
-  if (buttons.length === 0) return <>–</>;
+  if (buttons.length === 0 && waiting.length === 0) return <>–</>;
   return (
     <span className="flex flex-wrap gap-2 py-1">
+      {waiting.map(part => (
+        <span key={part.id}>
+          {waiting.length > 1 ? <span className="block text-xs text-ink-muted">Cheque {part.reference ?? part.part_no}</span> : null}
+          <ChequeButtons row={row} part={part} onAction={onAction} busy={busy} named={waiting.length > 1} />
+        </span>
+      ))}
       {buttons.map(({ action, label, variant }) => (
         <Button
           key={action}
@@ -50,7 +87,7 @@ export function PaymentButtons({ row, onAction, busy }: { row: PaymentRow; onAct
  * reason. `onChanged` gets the saved payment, or null when someone else was first (409): read the list again.
  */
 export function usePaymentActions(onChanged: (saved: PaymentView | null) => void): {
-  act: (action: PaymentAction, row: PaymentRow) => void;
+  act: OnAction;
   busy: string | null;
   overlay: ReactNode;
 } {
@@ -58,7 +95,7 @@ export function usePaymentActions(onChanged: (saved: PaymentView | null) => void
   const owner = useCan()('supplier.payment.approve');
   const keyFor = useRequestKeys();
   const [busy, setBusy] = useState<string | null>(null);
-  const [asking, setAsking] = useState<{ action: Exclude<PaymentAction, 'APPROVE'>; row: PaymentRow } | null>(null);
+  const [asking, setAsking] = useState<{ action: Exclude<PaymentAction, 'APPROVE'>; row: PaymentRow; part: PaymentPart | null } | null>(null);
   /** The checked reason of a reversal while the Owner types his password. */
   const [reversalReason, setReversalReason] = useState<string | null>(null);
 
@@ -108,30 +145,35 @@ export function usePaymentActions(onChanged: (saved: PaymentView | null) => void
 
   let overlay: ReactNode = null;
   if (asking) {
-    const { action, row } = asking;
-    const what = (
+    const { action, row, part } = asking;
+    const partial = countedText(row);
+    const what = part ? (
+      <p className="font-semibold text-ink">
+        {row.supplier.name} · {formatRsText(part.amount)} · {partTextWithNumber(part)}
+      </p>
+    ) : (
       <p className="font-semibold text-ink">
         {row.supplier.name} · {formatRsText(row.amount)} · {methodText(row)}
       </p>
     );
     const prompt = { keepLabel: 'Wapas', hint: 'Lazmi. Record mein rehti hai.', labels: REASON_LABELS, describe: describeLedgerError, onClose: close };
-    if (action === 'CLEAR') {
+    if (action === 'CLEAR' && part) {
       overlay = (
         <ClearChequeDialog
           row={row}
           what={what}
-          onConfirm={() => write(() => recordCheque(row, { outcome: 'CLEARED' }, keyFor(`${rowKey(row)}:CLEARED`)))}
+          onConfirm={() => write(() => recordCheque(row, { outcome: 'CLEARED', part_id: part.id }, keyFor(`${rowKey(row)}:${part.id}:CLEARED`)))}
           onClose={close}
         />
       );
-    } else if (action === 'BOUNCE') {
+    } else if (action === 'BOUNCE' && part) {
       overlay = (
         <ReasonPrompt
           {...prompt}
           title={`${row.number}: cheque bounce?`}
-          explain={<>{what}<p>Baqaya waisa hi rehta hai. Yeh likhne ke baad badalta nahi.</p></>}
+          explain={<>{what}<p>Baqaya waisa hi rehta hai{row.parts.length > 1 ? ', baqi hisse apni jagah rehte hain' : ''}. Yeh likhne ke baad badalta nahi.</p></>}
           confirmLabel="Bounce likhein"
-          onSubmit={reason => write(() => recordCheque(row, { outcome: 'BOUNCED', reason }, keyFor(`${rowKey(row)}:BOUNCED:${reason}`)))}
+          onSubmit={reason => write(() => recordCheque(row, { outcome: 'BOUNCED', reason, part_id: part.id }, keyFor(`${rowKey(row)}:${part.id}:BOUNCED:${reason}`)))}
         />
       );
     } else if (action === 'REJECT') {
@@ -144,7 +186,7 @@ export function usePaymentActions(onChanged: (saved: PaymentView | null) => void
           onSubmit={reason => decide(row, { decision: 'REJECT', reason })}
         />
       );
-    } else {
+    } else if (action === 'REVERSE') {
       overlay = (
         <>
           <ReasonPrompt
@@ -153,6 +195,7 @@ export function usePaymentActions(onChanged: (saved: PaymentView | null) => void
             explain={
               <>
                 {what}
+                {row.parts.length > 1 ? <p>Poori payment wapas hoti hai, jitni lagi thi: {formatRsText(row.counted_amount)}{partial ? ` (${partial})` : ''}.</p> : null}
                 <p>
                   {owner ? 'Baqaya foran wapas theek ho jayega.' : 'Owner ki OK ke baad baqaya wapas theek ho jayega.'} Dono lines statement mein rehti hain.
                 </p>
@@ -164,7 +207,7 @@ export function usePaymentActions(onChanged: (saved: PaymentView | null) => void
           />
           {reversalReason !== null ? (
             <OwnerPasswordDialog
-              details={`${row.number} ki ulti entry · ${row.supplier.name} · ${formatRsText(row.amount)}`}
+              details={`${row.number} ki ulti entry · ${row.supplier.name} · ${formatRsText(row.counted_amount)}`}
               onSubmit={approver => reverse(row, reversalReason, approver)}
               onClose={() => setReversalReason(null)}
             />
@@ -175,9 +218,9 @@ export function usePaymentActions(onChanged: (saved: PaymentView | null) => void
   }
 
   return {
-    act: (action, row) => {
+    act: (action, row, part) => {
       if (action === 'APPROVE') void approve(row);
-      else setAsking({ action, row });
+      else setAsking({ action, row, part: part ?? null });
     },
     busy,
     overlay,

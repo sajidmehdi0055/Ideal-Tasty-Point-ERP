@@ -1,5 +1,6 @@
 import { useCallback, useSyncExternalStore } from 'react';
 import { minutesSince } from '../../lib/format';
+import { createTicker } from '../../lib/ticker';
 
 /**
  * The cards' timers (pos-2-contract 11.4): "12 min", updated every 15 s from
@@ -9,29 +10,9 @@ import { minutesSince } from '../../lib/format';
  */
 export const CLOCK_TICK_MS = 15_000;
 
-let now = Date.now();
-let timer: ReturnType<typeof setInterval> | null = null;
-const listeners = new Set<() => void>();
-
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-  if (!timer) {
-    now = Date.now();
-    timer = setInterval(() => {
-      now = Date.now();
-      for (const fn of [...listeners]) fn();
-    }, CLOCK_TICK_MS);
-  }
-  return () => {
-    listeners.delete(listener);
-    if (listeners.size === 0 && timer) {
-      clearInterval(timer);
-      timer = null;
-    }
-  };
-}
+const ticker = createTicker(CLOCK_TICK_MS);
 
 export function useMinutesSince(iso: string, serverOffsetMs: number): number {
-  const read = useCallback(() => minutesSince(iso, serverOffsetMs, timer ? now : Date.now()), [iso, serverOffsetMs]);
-  return useSyncExternalStore(subscribe, read, read);
+  const read = useCallback(() => minutesSince(iso, serverOffsetMs, ticker.now()), [iso, serverOffsetMs]);
+  return useSyncExternalStore(ticker.subscribe, read, read);
 }

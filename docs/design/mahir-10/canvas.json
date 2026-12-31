@@ -105,6 +105,30 @@
    "h": 1320,
    "expand": "fill",
    "title": "12. Checks (jaanch)"
+  },
+  "PayForm.dc.html": {
+   "x": 0,
+   "y": 5600,
+   "w": 1440,
+   "h": 1270,
+   "expand": "fill",
+   "title": "13. Supplier payment: hisson mein"
+  },
+  "Receive.dc.html": {
+   "x": 1520,
+   "y": 5600,
+   "w": 1440,
+   "h": 1120,
+   "expand": "fill",
+   "title": "14. Maal lete waqt paisa"
+  },
+  "PayList.dc.html": {
+   "x": 3040,
+   "y": 5600,
+   "w": 1440,
+   "h": 1160,
+   "expand": "fill",
+   "title": "15. Payments ki list, tafseel aur statement"
   }
  },
  "order": [
@@ -119,7 +143,10 @@
   "BalanceSheet.dc.html",
   "Links.dc.html",
   "Sort.dc.html",
-  "Checks.dc.html"
+  "Checks.dc.html",
+  "PayForm.dc.html",
+  "Receive.dc.html",
+  "PayList.dc.html"
  ],
  "notes": {
   "t1": {

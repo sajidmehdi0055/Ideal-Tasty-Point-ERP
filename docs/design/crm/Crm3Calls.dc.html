@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="ur-Latn">
+<head>
+<meta charset="utf-8">
+<title>CRM-3: Follow-up calls</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<style>
+body{margin:0}a{color:#3346d3}a:hover{color:#2a3bb8}
+.pg{font:14px/1.45 Inter,system-ui,sans-serif;color:#0f172a;background:#f6f7fb;padding:24px;box-sizing:border-box;min-height:600px}
+.pg *{box-sizing:border-box}
+.card{background:#fff;border:1px solid #e6e9f0;border-radius:10px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.btn{font:600 14px Inter,sans-serif;height:44px;padding:0 16px;border-radius:8px;border:1px solid #cfd5e0;background:#fff;color:#0f172a}
+.pri{background:#3346d3;border-color:#3346d3;color:#fff}
+.in{font:14px Inter,sans-serif;height:44px;padding:0 12px;border-radius:8px;border:1px solid #cfd5e0;background:#fff;color:#0f172a}
+.mut{color:#5f6b7e;font-size:13px}
+.chip{display:inline-block;padding:3px 9px;border-radius:99px;font-size:12px;font-weight:600;white-space:nowrap}
+.red{background:#fde8e8;color:#a31f25}.amb{background:#fff2dc;color:#8a4f00}.grn{background:#e3f6ec;color:#0a6b42}.blu{background:#eef2ff;color:#3346d3}.gry{background:#f1f3f8;color:#475569}
+.t{width:100%;border-collapse:separate;border-spacing:0;overflow:clip}
+.t th{font-size:12px;font-weight:600;color:#475569;text-align:left;padding:10px 12px;background:#fafbfd;border-bottom:1px solid #e6e9f0}
+.t td,.t tbody th{padding:11px 12px;border-bottom:1px solid #e6e9f0;text-align:left;font-size:14px;font-weight:400;color:#0f172a;vertical-align:top}
+.t tbody tr:last-child>*{border-bottom:0}
+.opt{display:flex;align-items:center;gap:10px;min-height:44px;padding:8px 12px;border:1px solid #cfd5e0;border-radius:8px;background:#fff}
+.osel{border-color:#3346d3;background:#eef2ff}
+.tab{font:600 14px Inter,sans-serif;min-height:44px;padding:0 12px;border:0;border-bottom:2px solid transparent;background:transparent;color:#475569}
+.on{border-bottom-color:#3346d3;color:#0f172a}
+.dlg{background:#fff;border:1px solid #cfd5e0;border-radius:12px;box-shadow:0 12px 32px rgba(15,23,42,.16);padding:16px;display:flex;flex-direction:column;gap:12px}
+.lb{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600;color:#475569}
+.num{font-size:22px;font-weight:700}
+</style>
+</helmet>
+<div class="pg" style="">
+<div class="row" style="justify-content: space-between; margin-bottom: 16px"><div><div class="mut">Customers › Follow-up calls &nbsp;·&nbsp; namoona data</div><h1 style="margin: 2px 0 0; font-size: 24px; line-height: 1.2">Follow-up calls</h1></div>
+<div class="row"><select class="in" aria-label="Kis ki calls"><option>Meri calls</option><option>Sab ki calls</option><option>Cashier 2 ki calls</option></select><select class="in" aria-label="Kaunsi calls"><option>Aaj ki aur pichli baqi</option><option>Aage ki</option><option>Ho chuki</option></select></div></div>
+<div class="row" style="margin-bottom: 16px; gap: 12px">
+<div class="card" style="padding: 12px 16px; flex: 1 1 180px"><div class="mut">Aaj karni hain</div><div class="num">3</div></div>
+<div class="card" style="padding: 12px 16px; flex: 1 1 180px"><div class="mut">Tareekh guzar gayi</div><div class="num" style="color: #a31f25">1</div></div>
+<div class="card" style="padding: 12px 16px; flex: 1 1 180px"><div class="mut">Aaj ho chuki</div><div class="num" style="color: #0a6b42">1</div></div>
+</div>
+<div class="row" style="align-items: flex-start; gap: 16px">
+<section class="card" style="flex: 999 1 560px; min-width: 0">
+<div style="overflow-x: auto"><table class="t" style="min-width: 780px"><thead><tr><th scope="col" style="width: 27%">Customer</th><th scope="col" style="width: 18%">Qisam</th><th scope="col" style="width: 11%">Kab tak</th><th scope="col" style="width: 13%">Kis ke zimme</th><th scope="col" style="width: 15%">Halat</th><th scope="col" style="width: 16%"><br></th></tr></thead><tbody>
+<tr><th scope="row"><strong>Customer M</strong><div class="mut">0300-0000013 · 79 din se nahi aaye</div></th><td>Wapas bulana</td><td><span class="chip red">28 Dec</span></td><td>Manager 1</td><td>Doosri koshish<div class="mut">Pehle phone nahi uthaya</div></td><td><button class="btn pri">Jawab likhein</button></td></tr>
+<tr><th scope="row"><strong>Customer D</strong><div class="mut">0300-0000004 · Silver · 66 din</div></th><td>Wapas bulana</td><td>Aaj</td><td>Manager 1</td><td>Baqi</td><td><button class="btn pri">Jawab likhein</button></td></tr>
+<tr><th scope="row"><strong>Customer B</strong><div class="mut">0300-0000002 · pehla order kal</div></th><td>Shukriya</td><td>Aaj</td><td>Manager 1</td><td>Baqi</td><td><button class="btn pri">Jawab likhein</button></td></tr>
+<tr><th scope="row"><strong>Customer K</strong><div class="mut">0300-0000011 · 71 din</div></th><td>Wapas bulana</td><td>Aaj</td><td>Manager 1</td><td>Baqi</td><td><button class="btn pri">Jawab likhein</button></td></tr>
+</tbody></table></div>
+<h2 style="margin: 0; padding: 12px; font-size: 14px; border-top: 1px solid #e6e9f0">Aaj ho chuki</h2>
+<div style="overflow-x: auto"><table class="t" style="min-width: 780px"><thead><tr><th scope="col" style="width: 27%">Customer</th><th scope="col" style="width: 18%">Qisam</th><th scope="col" style="width: 11%">Waqt</th><th scope="col" style="width: 13%">Kis ne ki</th><th scope="col" style="width: 15%">Jawab</th><th scope="col" style="width: 16%"><br></th></tr></thead><tbody>
+<tr><th scope="row"><strong>Customer H</strong><div class="mut">0300-0000008 · Silver</div></th><td>Wapas bulana</td><td>11:20 am</td><td>Manager 1</td><td><span class="chip grn">Order karega</span></td><td><button class="btn">Dekhein</button></td></tr>
+</tbody></table></div>
+</section>
+<section class="dlg" aria-label="Jawab likhein" style="flex: 1 1 340px; max-width: 420px">
+<div><h2 style="margin: 0; font-size: 16px">Customer D</h2><a href="tel:03000000004" style="font-size: 20px; font-weight: 700">0300-0000004</a><div class="mut">Wapas bulana · aakhri order 24 Oct · Pasand: extra raita</div></div>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<label class="opt"><input type="radio" name="r"> Baat hui, order karega</label>
+<label class="opt"><input type="radio" name="r"> Baat hui, abhi nahi</label>
+<label class="opt osel"><input type="radio" name="r" checked> Phone nahi uthaya</label>
+<label class="opt"><input type="radio" name="r"> Number ghalat ya band</label>
+<label class="opt"><input type="radio" name="r"> Shikayat ki</label>
+<label class="opt"><input type="radio" name="r"> Rabta na karne ko kaha</label>
+</div>
+<label class="lb">Dobara call ki tareekh<input class="in" value="31 Dec 2026"></label>
+<label class="lb">Note (marzi se)<input class="in" placeholder="Kya baat hui"></label>
+<div class="row" style="justify-content: flex-end"><button class="btn">Band karein</button><button class="btn pri">Save karein</button></div>
+<div class="mut">Likha hua jawab baad mein badla nahi jata.</div>
+</section>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1360,"height":900}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

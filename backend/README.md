@@ -230,6 +230,12 @@ WHERE g.permission_code = 'pos.report.view' AND g.effect = 'GRANT';
 
 (a user listed by the second part still sees the report only if a DENY does not remove it; the Accountant role is listed on purpose). Holders of `pos.report.view`, the Accountant included, also get the "Day closed" notification. Bills paid by cheque before the upgrade show as "cheque to clear" and stay in the balance until an Owner, Manager or Accountant marks each one cleared once. The Down migration refuses once any payment, opening balance, cheque event, SP number, Accountant user or override of the new codes exists: fix forward, or restore the backup.
 
+## Supplier payments in parts (Mahir 10.4a)
+
+Contract: [mahir-10.4-purchase-stock-entries-contract.md](../docs/engineering/mahir-10.4-purchase-stock-entries-contract.md) section 2. A supplier payment, and the money given at receiving, has 1 to 10 `parts` that add up to it: cash from `COUNTER` or `OFFICE`, or a transfer, cheque or card with its account (a payment method of the Settings; a wallet only for a transfer). One approval for the whole payment; each cheque counts when it is cleared. A payment saved before is read as one part.
+
+**Upgrading to 10.4a:** stop the API, take a backup, run `npm run migrate` (migration `202612310770_inventory_supplier_payment_parts`; owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql`, start the new API and screens together: the API before 10.4a cannot write a payment to the new database. Down is refused once a part exists; then go forward with a new migration.
+
 ## Supplier price list (Mahir 4.4 Part B)
 
 Contract: [mahir-4.4b-price-list-contract.md](../docs/engineering/mahir-4.4b-price-list-contract.md). `/api/inventory/supplier-prices` keeps one agreed rate per supplier + pack as insert-only versions with a start date (today or later, at most 366 days ahead; a stop is a version without a rate). Which rate is in force on a day comes only from the view `supplier_price_period` (`AGREED_IN_FORCE` in `src/inventory/persistence/pg-supplier-price-repository.ts`), also for `in-force` (PO and receiving prefill) and the rate comparison; the database writes the audit row. `supplier.price.view` (Owner, Manager, Accountant) sees the list and the agreed rate; `supplier.price.manage` works only for Owner and Manager logins (as `purchase.return`). The rate comparison takes `date_from` / `date_to` (they filter only `supplier_breakdown`), adds `min_rate`, `max_rate`, `last_purchase_date`, orders the breakdown by `latest_rate` (cheapest first, then name) instead of by name, and has `export.csv`; with `supplier.price.view` each entry also has `agreed_rate` and suppliers with an agreed rate but no purchase in the dates are listed (`latest_rate` / `average_rate` null).
@@ -297,6 +303,24 @@ Contract: [crm-1-customer-page-contract.md](../docs/engineering/crm-1-customer-p
 Contract: [crm-2-customer-lists-contract.md](../docs/engineering/crm-2-customer-lists-contract.md). `GET /api/pos/customer-lists` (limits and counts), `GET /api/pos/customers?list=CODE` and its CSV, `GET` / `PATCH /api/pos/customer-list-settings` (`pos.setup`). Seven lists worked out on every read, never stored; who is on a list is only in `src/pos/persistence/customer-figures-sql.ts`. No new permission.
 
 **Upgrading to CRM-2:** stop the API, take a backup, run `npm run migrate` (migration `202612310740_pos_customer_lists`; owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (without the new grants a customer cannot be saved and the limits cannot be changed), then start the new build and the new frontend together. The Down migration refuses once a customer has an allergy or a preference.
+
+## Activity and Order trail (Mahir 11.1)
+
+Contract: [mahir-11.1-activity-contract.md](../docs/engineering/mahir-11.1-activity-contract.md). `GET /api/activity`, `/counts`, `/people`, `/export.csv` and `/order-trail`: `activity.view` (no role starts with it) and, per section, the person's own view code. Audit rows are read only through three `SECURITY DEFINER` functions; `src/activity/domain/field-map.ts` names every value that may be shown. Read only.
+
+**Upgrading to 11.1:** stop the API with the shop closed, take a backup, run `npm run migrate` (migration `202612310790_activity_log_read`; owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (without the new grants the two pages answer 500; nothing else changes), then start the new build and the new frontend together. The Down migration refuses while anyone holds `activity.view`.
+
+## Follow-up calls (CRM-3)
+
+Contract: [crm-3-follow-up-calls-contract.md](../docs/engineering/crm-3-follow-up-calls-contract.md). `/api/pos/follow-up-calls` (list, `/summary`, `/history`, `/staff`, one call, make with an `Idempotency-Key`, `/answer`, `/change`, `/cancel`) and `PUT /api/pos/customers/:id/no-contact`. `crm.followup.view`: the calls given to me; `crm.followup.manage` (Owner and Manager only): all of them, making them, "do not contact". A call changes only together with an insert-only step; no message is ever sent.
+
+**Upgrading to CRM-3:** stop the API, take a backup, run `npm run migrate` (migration `202612310760_pos_follow_up_call`; owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (without the new grants the customer lists, a customer's page and the calls fail), then start the new build and the new frontend together. Custom roles get neither code by themselves. The Down migration refuses once a call, a mark or a personal setting of the codes exists.
+
+## Special days (CRM-4)
+
+Contract: [crm-4-special-days-contract.md](../docs/engineering/crm-4-special-days-contract.md). `GET /api/pos/special-days` (next 7 or 30 days, `crm.followup.manage`), `birthday` (MM-DD, without a year) and `special_days` on `POST` / `PATCH /api/pos/customers` and on one customer's answer, `special_date` on a follow-up call. The named days are written and read only with `crm.followup.manage`; no message is ever sent.
+
+**Upgrading to CRM-4:** stop the API, take a backup, run `npm run migrate` (migration `202612310800_pos_customer_special_days`; owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (without the new grants no customer can be saved and no call made), then start the new build and the new frontend together. The Down migration refuses once a birthday without a year, a named day or a call made for a special day exists.
 
 ## Daily variance (Mahir 6.6)
 

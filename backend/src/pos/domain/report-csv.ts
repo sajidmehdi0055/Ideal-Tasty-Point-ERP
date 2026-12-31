@@ -54,6 +54,12 @@ export function reportCsv(report: DayReport, section: ReportSection, seesCustome
     for (const x of report.money.collections) rows.push([text('COLLECTION'), text(x.method_name), text(x.kind), num(x.amount), num(null), num(x.amount), num(x.count), num(null)]);
     for (const x of report.money.rider_debt_received) rows.push([text('RIDER_DEBT'), text(x.name), text('CASH'), num(x.amount), num(null), num(x.amount), num(x.count), num(null)]);
     rows.push([text('TAX_COLLECTED'), text(''), text(''), num(report.money.tax_collected), num(null), num(null), num(null), num(null)]);
+    // Mahir 11.3: per rate; no row without tax.
+    for (const x of report.money.tax_by_rate) {
+      const [rate, group] = [text(`${x.rate} %`), text(x.tax_group === null ? '' : `${x.tax_group}_RATE`)];
+      rows.push([text('SALE_BEFORE_TAX'), rate, group, num(x.sale_before_tax), num(null), num(null), num(null), num(null)]);
+      rows.push([text('TAX'), rate, group, num(x.tax), num(null), num(null), num(null), num(null)]);
+    }
   } else if (section === 'shifts') {
     for (const x of report.money.shifts) {
       rows.push([text(x.counter_name), text(x.cashier_name), text(x.status), num(x.opening_float), num(x.cash_sales), num(x.cash_collections), num(x.cash_in),
@@ -131,7 +137,7 @@ export function reportCsv(report: DayReport, section: ReportSection, seesCustome
  */
 export const ORDER_CSV_COLUMNS: readonly string[] = ['order_number', 'bill_number', 'token', 'order_type', 'reference', 'kitchen_status', 'payment_state',
   'order_time', 'paid_time', 'counter', 'table', 'waiter', 'covers', 'customer', 'placed_by', 'received_by', 'payment_methods', 'rider', 'area',
-  'subtotal', 'cancelled', 'discount', 'tax', 'delivery_charge', 'grand_total', 'paid', 'due'];
+  'subtotal', 'cancelled', 'discount', 'tax', 'delivery_charge', 'grand_total', 'paid', 'due', 'bill_label'];
 
 export function ordersCsv(rows: readonly PosOrderListRow[], seesCustomers: boolean): string {
   return csvFile(ORDER_CSV_COLUMNS, rows.map(x => [
@@ -139,5 +145,5 @@ export function ordersCsv(rows: readonly PosOrderListRow[], seesCustomers: boole
     moment(x.created_at), moment(x.paid_at), text(x.counter_name), text(x.table_name), text(x.waiter_name), num(x.covers),
     text(seesCustomers ? x.customer_name : null), text(x.placed_by_name), text(x.received_by_name), text(x.payment_methods.join('; ')), text(x.rider_name),
     text(x.area_name), num(x.subtotal), num(x.cancelled_total), num(x.discount_total), num(x.tax_amount), num(x.delivery_charge), num(x.grand_total),
-    num(x.paid), num(x.due)]));
+    num(x.paid), num(x.due), text(x.bill_label)]));
 }

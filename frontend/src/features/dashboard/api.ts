@@ -5,7 +5,7 @@ import type { Money } from '../pos/types';
 /** DASH-1 (docs/engineering/dash-1-contract.md 5). A part the caller may not see has no key. */
 export type ApprovalType =
   | 'DISCOUNT' | 'CANCEL' | 'REFUND' | 'BLACKLIST' | 'CREDIT' | 'SUPPLIER_PAYMENT' | 'RECIPE' | 'WASTAGE' | 'DEMAND' | 'COUNT';
-export type PaymentKind = 'CASH' | 'CARD' | 'BANK' | 'CREDIT' | 'WITH_RIDER' | 'WRITTEN_OFF' | 'CANCELLED_LATER' | 'EARLIER_ORDERS';
+export type PaymentKind = 'CASH' | 'CARD' | 'BANK' | 'CREDIT' | 'WITH_RIDER' | 'WRITTEN_OFF' | 'CANCELLED_LATER' | 'EARLIER_ORDERS' | 'TAX_DIFFERENCE';
 export interface Totals { total: Money; orders: number; average: Money | null }
 export interface CountAmount { count: number; amount: Money }
 

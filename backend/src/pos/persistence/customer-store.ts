@@ -7,12 +7,13 @@ import { assertSameRequest } from '../../platform/idempotency/idempotency.js';
 import { likePattern, toPage, type Page } from '../../inventory/domain/paging.js';
 import { readerFor, withRetriedTransaction } from '../../inventory/persistence/transaction.js';
 import { money, signedPaisa, splitBalance } from '../domain/bill-math.js';
+import { withLabel } from '../domain/bill-tax.js';
 import type { CustomerListLimits, CustomerListsOverview } from '../domain/customer-lists.js';
 import type {
   BlacklistTarget, CollectionInput, CustomerCreateInput, CustomerPatchInput, CustomersFilter, CustomersQuery, LedgerQuery,
 } from '../domain/pay-schemas.js';
 import type {
-  Collection, CollectionReceipt, CreditRequest, CustomerDetail, CustomerExportRow, CustomerLevelHeld, CustomerListRow, CustomerRow, LedgerEntry,
+  CustomerDays, Collection, CollectionReceipt, CreditRequest, CustomerDetail, CustomerExportRow, CustomerLevelHeld, CustomerListRow, CustomerRow, LedgerEntry,
 } from '../domain/pay-types.js';
 import { paisa } from '../domain/schemas.js';
 import { lockCustomer, lockOwnOpenShift, readBillContext } from './bill-write.js';
@@ -22,7 +23,10 @@ import {
   SORT_VALUES, type ActiveLevel,
 } from './customer-figures-sql.js';
 import { readListLimits } from './customer-list-settings-store.js';
+import { readContact, readCustomerFollowUps } from './follow-up-sql.js';
+import { readCustomerDays } from './special-days-sql.js';
 import { appendMoneyAudit, drawDocNumber } from './money-audit.js';
+import { shareOpenDayIfAny } from './pos5-common.js';
 import { ts } from './sql-time.js';
 
 /**
@@ -158,9 +162,9 @@ async function checkLabels(db: Db, branchId: string, query: CustomersFilter): Pr
 /**
  * The Customers screen list. By name without figures (the Pay dialog's way) it is one statement, as before Mahir 9.4;
  * else one snapshot: who is on the page first, then the rows, levels and figures of those only. `withSpend` = the
- * caller may see what a customer spent (customer.credit.manage).
+ * caller may see what a customer spent (customer.credit.manage); `withCalls` = he manages the follow-up calls (CRM-3).
  */
-export async function listCustomers(pool: Pool, branchId: string, query: CustomersQuery, withSpend: boolean): Promise<Page<CustomerListRow>> {
+export async function listCustomers(pool: Pool, branchId: string, query: CustomersQuery, withSpend: boolean, withCalls: boolean): Promise<Page<CustomerListRow>> {
   if (query.sort === 'name' && query.level === undefined && query.list === undefined && !query.figures) {
     const db = readerFor(pool);
     if (query.group !== undefined && query.group !== 'none') await activeGroup(db, branchId, query.group);
@@ -188,6 +192,7 @@ export async function listCustomers(pool: Pool, branchId: string, query: Custome
     const held = everybody ?? await readHeldLevels(db, branchId, levels, page.rows);
     const figures = await readOrderFigures(db, branchId, page.rows, withSpend);
     const listSpend = query.list === 'TOP' && withSpend ? await readTopSpend(db, branchId, limits!, page.rows) : null;
+    const calls = query.list !== undefined && withCalls ? await readCustomerFollowUps(db, branchId, page.rows) : null;
     return {
       ...page,
       rows: page.rows.map(id => {
@@ -195,6 +200,7 @@ export async function listCustomers(pool: Pool, branchId: string, query: Custome
         return {
           ...rows.get(id)!, level: level ? { id: level.id, name: level.name, colour: level.colour } : null,
           figures: { ...figures(id), ...(listSpend ? { list_spend: listSpend(id) } : {}) },
+          ...(calls ? { follow_up: calls.get(id)! } : {}),
         };
       }),
     };
@@ -229,8 +235,9 @@ export async function exportCustomers(pool: Pool, branchId: string, query: Custo
   });
 }
 
+type LedgerDb = Omit<LedgerEntry, 'bill_label'> & { bill_mark: string | null };
 const LEDGER_SELECT = `SELECT l.entry_no, l.kind, l.amount::text AS amount, l.balance_after::text AS balance_after,
-  b.bill_number::int AS bill_number, o.order_number::int AS order_number, k.collection_number::int AS collection_number,
+  b.bill_number::int AS bill_number, b.bill_mark, o.order_number::int AS order_number, k.collection_number::int AS collection_number,
   r.request_number::int AS credit_request_number, l.note, u.display_name AS created_by_name, ${ts('l.created_at')} AS created_at
 FROM pos_customer_ledger l
 JOIN app_user u ON u.id = l.created_by
@@ -241,11 +248,11 @@ LEFT JOIN pos_credit_collection k ON k.id = l.collection_id
 LEFT JOIN pos_credit_request r ON r.id = l.credit_request_id`;
 
 export async function readLedger(db: Db, customerId: string, limit: number, beforeEntry: number | null): Promise<LedgerEntry[]> {
-  return (await db.query<LedgerEntry>({
+  return (await db.query<LedgerDb>({
     name: 'pos3-ledger',
     text: `${LEDGER_SELECT} WHERE l.customer_id = $1 AND ($2::int IS NULL OR l.entry_no < $2) ORDER BY l.entry_no DESC LIMIT $3`,
     values: [customerId, beforeEntry, limit],
-  })).rows;
+  })).rows.map(withLabel);
 }
 
 export async function customerLedger(pool: Pool, branchId: string, id: string, query: LedgerQuery): Promise<Page<LedgerEntry>> {
@@ -255,7 +262,7 @@ export async function customerLedger(pool: Pool, branchId: string, id: string, q
   return toPage(rows, query.limit, row => [row.entry_no], row => row);
 }
 
-export async function customerDetail(pool: Pool, branchId: string, id: string, withSpend: boolean): Promise<CustomerDetail> {
+export async function customerDetail(pool: Pool, branchId: string, id: string, withSpend: boolean, withCalls: boolean): Promise<CustomerDetail> {
   const db = readerFor(pool);
   const row = await readCustomerRow(db, branchId, id);
   if (!row) throw customerNotFound();
@@ -267,7 +274,9 @@ export async function customerDetail(pool: Pool, branchId: string, id: string, w
   const labels = await readFigures(pool, async read => ({
     level: (await readLevelsOf(read, branchId, [id])).get(id) ?? null, figures: (await readOrderFigures(read, branchId, [id], withSpend))(id),
   }));
-  return { ...row, ledger, pending_credit_requests: pending, ...labels };
+  const { no_contact, open_call } = await readContact(db, branchId, id);
+  const { birthday, special_days } = await readCustomerDays(db, id);
+  return { ...row, ledger, pending_credit_requests: pending, ...labels, no_contact, birthday, ...(withCalls ? { open_call, special_days } : {}) };
 }
 
 /** Reads the existing customer a 409 DUPLICATE_CUSTOMER_PHONE carries (the Counter routes pass their own, credit-free reader). */
@@ -304,6 +313,11 @@ const auditFields = (row: CustomerRow) => ({
   customer_type: row.customer_type, alt_phone: row.alt_phone, landline: row.landline, email: row.email, date_of_birth: row.date_of_birth,
   city: row.city, ntn: row.ntn, blacklisted: row.blacklisted, allergy: row.allergy, preference: row.preference,
 });
+
+/** CRM-4: the four columns of the named days, in the order of the statements below. */
+function dayColumns([first, second]: CustomerDays['special_days']) {
+  return [first?.day ?? null, first?.name ?? null, second?.day ?? null, second?.name ?? null] as const;
+}
 
 /** Mahir 1.11 (5 B2): the 409 of a blacklisted customer; the details carry no credit field. */
 export const customerBlacklisted = (customer: { id: string; name: string; blacklist_reason: string | null },
@@ -407,14 +421,19 @@ export async function insertCustomer(client: Db, auth: AuthContext, input: Custo
   await client.query({
     name: 'mahir12-insert-customer',
     text: `INSERT INTO pos_customer (id, branch_id, name, phone, credit_allowed, credit_limit, note, created_by, customer_type, alt_phone, landline,
-             email, date_of_birth, city, ntn, blacklisted, allergy, preference)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)`,
+             email, date_of_birth, city, ntn, blacklisted, allergy, preference,
+             birthday, special_day_1, special_day_1_name, special_day_2, special_day_2_name)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23)`,
     values: [id, auth.branchId, input.name, input.phone, input.credit_allowed, input.credit_limit, input.note ?? null, auth.userId,
       input.customer_type ?? 'INDIVIDUAL', input.alt_phone ?? null, input.landline ?? null, input.email ?? null, input.date_of_birth ?? null,
-      input.city ?? null, input.ntn ?? null, false, input.allergy ?? null, input.preference ?? null],
+      input.city ?? null, input.ntn ?? null, false, input.allergy ?? null, input.preference ?? null, input.birthday ?? null, ...dayColumns(input.special_days ?? [])],
   });
   const row = (await readCustomerRow(client, auth.branchId, id))!;
-  await appendMoneyAudit(client, auth, { entityType: 'CUSTOMER', entityId: id, action: 'CREATE', before: null, after: auditFields(row) });
+  // As stored, like the other fields.
+  const { birthday, special_days } = await readCustomerDays(client, id);
+  await appendMoneyAudit(client, auth, { entityType: 'CUSTOMER', entityId: id, action: 'CREATE', before: null, after: {
+    ...auditFields(row), ...(birthday ? { birthday } : {}), ...(special_days.length > 0 ? { special_days } : {}),
+  } });
   // Mahir 1.11 (A2 / A8): a customer added blacklisted goes through the one blacklist write (reason, by, its own audit row).
   if (input.blacklisted === true) await setBlacklist(client, auth, id, { blacklisted: true, reason: input.blacklist_reason! }, reader);
   return id;
@@ -446,7 +465,8 @@ export async function updateCustomer(pool: Pool, auth: AuthContext, id: string, 
       alt_phone: patch.alt_phone === undefined ? before.alt_phone : patch.alt_phone,
       landline: patch.landline === undefined ? before.landline : patch.landline,
       email: patch.email === undefined ? before.email : patch.email,
-      date_of_birth: patch.date_of_birth === undefined ? before.date_of_birth : patch.date_of_birth,
+      // CRM-4 (R-3): of the two ways to write a birthday the last one written stays.
+      date_of_birth: patch.date_of_birth !== undefined ? patch.date_of_birth : patch.birthday ? null : before.date_of_birth,
       city: patch.city === undefined ? before.city : patch.city,
       ntn: patch.ntn === undefined ? before.ntn : patch.ntn,
       allergy: patch.allergy === undefined ? before.allergy : patch.allergy,
@@ -454,10 +474,19 @@ export async function updateCustomer(pool: Pool, auth: AuthContext, id: string, 
     };
     const changed = (Object.keys(next) as (keyof typeof next)[]).filter(key =>
       key === 'credit_limit' ? paisa(next.credit_limit) !== paisa(before.credit_limit) : next[key] !== before[key]);
+    const daysBefore = await readCustomerDays(client, id);
+    const days = {
+      birthday: patch.birthday !== undefined ? patch.birthday : patch.date_of_birth ? null : daysBefore.birthday,
+      special_days: patch.special_days ?? daysBefore.special_days,
+    };
+    const [d1, n1, d2, n2] = dayColumns(days.special_days);
+    const old = dayColumns(daysBefore.special_days);
+    const changedDays = [...(days.birthday !== daysBefore.birthday ? ['birthday' as const] : []),
+      ...([d1, n1, d2, n2].some((value, index) => value !== old[index]) ? ['special_days' as const] : [])];
     // Mahir 1.11 (A7): the blacklist through the one blacklist write (set with a reason, remove; its own audit row).
     const blacklistWritten = patch.blacklisted === undefined ? false : await setBlacklist(client, auth, id,
       patch.blacklisted ? { blacklisted: true, reason: patch.blacklist_reason! } : { blacklisted: false });
-    if (changed.length === 0) return blacklistWritten ? (await readCustomerRow(client, auth.branchId, id))! : before;
+    if (changed.length === 0 && changedDays.length === 0) return blacklistWritten ? (await readCustomerRow(client, auth.branchId, id))! : before;
     if (changed.includes('phone')) {
       const owner = await phoneOwner(client, auth.branchId, next.phone, id);
       if (owner) throw await duplicatePhone(client, auth.branchId, owner);
@@ -465,18 +494,21 @@ export async function updateCustomer(pool: Pool, auth: AuthContext, id: string, 
     await client.query({
       name: 'mahir12-update-customer',
       text: `UPDATE pos_customer SET name = $2, phone = $3, credit_allowed = $4, credit_limit = $5, note = $6, active = $7, updated_by = $8,
-               customer_type = $9, alt_phone = $10, landline = $11, email = $12, date_of_birth = $13, city = $14, ntn = $15, allergy = $16, preference = $17
+               customer_type = $9, alt_phone = $10, landline = $11, email = $12, date_of_birth = $13, city = $14, ntn = $15, allergy = $16, preference = $17,
+               birthday = $18, special_day_1 = $19, special_day_1_name = $20, special_day_2 = $21, special_day_2_name = $22
              WHERE id = $1`,
       values: [id, next.name, next.phone, next.credit_allowed, next.credit_limit, next.note, next.active, auth.userId, next.customer_type,
-        next.alt_phone, next.landline, next.email, next.date_of_birth, next.city, next.ntn, next.allergy, next.preference],
+        next.alt_phone, next.landline, next.email, next.date_of_birth, next.city, next.ntn, next.allergy, next.preference, days.birthday, d1, n1, d2, n2],
     });
     const after = (await readCustomerRow(client, auth.branchId, id))!;
+    const daysAfter = await readCustomerDays(client, id);
     const creditStopped = (before.credit_allowed && !after.credit_allowed) || (before.active && !after.active);
     await appendMoneyAudit(client, auth, {
       entityType: 'CUSTOMER', entityId: id, action: 'UPDATE',
-      before: Object.fromEntries(changed.map(key => [key, auditFields(before)[key]])),
+      before: { ...Object.fromEntries(changed.map(key => [key, auditFields(before)[key]])), ...Object.fromEntries(changedDays.map(key => [key, daysBefore[key]])) },
       after: {
         ...Object.fromEntries(changed.map(key => [key, auditFields(after)[key]])),
+        ...Object.fromEntries(changedDays.map(key => [key, daysAfter[key]])),
         balance: locked.balance,
         ...(creditStopped && before.advance !== '0.00' ? { advance_at_change: before.advance } : {}),
       },
@@ -488,11 +520,13 @@ export async function updateCustomer(pool: Pool, auth: AuthContext, id: string, 
 /** Opening balance (9.4): once, only as the customer's first ledger entry (review MINOR-1), with a note. */
 export async function openingBalance(pool: Pool, auth: AuthContext, id: string, input: { amount: string; note: string }): Promise<CustomerRow> {
   return withRetriedTransaction(pool, async client => {
+    // The OPEN day before the customer and the entry's time stamp (POS-5 2.4, PKQ-359): the day close counts it, or it is after closed_at.
+    await shareOpenDayIfAny(client, auth.branchId);
     const locked = await lockCustomer(client, auth.branchId, id);
     if (!locked) throw customerNotFound();
-    const first = (await client.query<LedgerEntry>({
+    const first = (await client.query<LedgerDb>({
       name: 'pos3-ledger-first', text: `${LEDGER_SELECT} WHERE l.customer_id = $1 AND l.entry_no = 1`, values: [id],
-    })).rows[0];
+    })).rows.map(withLabel)[0];
     if (first?.kind === 'OPENING') throw new AppError(409, 'OPENING_BALANCE_EXISTS', 'This customer already has an opening balance', { entry: first });
     if (first) {
       throw new AppError(409, 'CUSTOMER_LEDGER_STARTED', 'An opening balance can be entered only before any other entry of the customer', { first_entry: first });

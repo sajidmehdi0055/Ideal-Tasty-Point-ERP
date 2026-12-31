@@ -18,6 +18,7 @@ import type {
   GoodsReceiptListQuery,
   GoodsReceiptInput,
   GoodsReceiptSummary,
+  MoneyAccount,
   PackVariant,
   PurchaseOrder,
   PurchaseOrderSummary,
@@ -102,6 +103,11 @@ function billFilesPath(billId: string): string {
 /** The supplier's total balance before this bill (Mahir 4.4: supplier.balance.total or supplier.balance.view). */
 export function getSupplierBalance(supplierId: string): Promise<string> {
   return getSupplierTotal(supplierId);
+}
+
+/** `GET /api/inventory/purchase-bills/payment-accounts` (receipt.create + purchase.view): the active banks and wallets for the money given (Mahir 10.4a). */
+export async function getPaymentAccounts(): Promise<MoneyAccount[]> {
+  return (await apiClient.get<{ accounts: MoneyAccount[] }>(`${purchaseBillsApi.PURCHASE_BILLS_PATH}/payment-accounts`)).accounts;
 }
 
 /** `POST /api/inventory/purchase-bills/:id/files` — the file's bytes as the body (receipt.create + purchase.view). `201 BillFile`. */

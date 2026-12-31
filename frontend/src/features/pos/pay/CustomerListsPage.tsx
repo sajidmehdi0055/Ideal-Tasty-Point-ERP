@@ -13,6 +13,8 @@ import { count } from '../reports/sales-format';
 import { Sheet, type SheetColumn } from '../reports/sales-parts';
 import type { CustomerListCode, CustomerListLimits, CustomerListsOverview, CustomerRow } from '../types';
 import { lastOrderText } from './CustomerFilters';
+import { ANSWER_TEXT, FOLLOW_UP_MAX_CUSTOMERS } from './follow-up-labels';
+import { MakeCallsDialog } from './FollowUpDialogs';
 import { CUSTOMER_PAGE_SIZE, customerPath } from './CustomersPage';
 
 /**
@@ -75,6 +77,7 @@ function ListsScreen() {
   );
   const csv = useCsvDownload(() => downloadCustomersCsv(query), describePosError, 'CSV nahi bani');
 
+  const [ticks, setTicks] = useState<{ code: CustomerListCode; people: { id: string; name: string }[] }>({ code: chosen.code, people: [] });
   const opening = useRef(false);
   async function open(id: string) {
     if (opening.current) return;
@@ -84,24 +87,48 @@ function ListsScreen() {
   }
   function choose(next: CustomerListCode) {
     setCode(next);
+    if (next !== chosen.code) setTicks({ code: next, people: [] });
     // On a phone the list is below the seven cards.
     if (window.innerWidth < 768) panel.current?.scrollIntoView?.({ block: 'start' });
   }
 
+  // CRM-3 (R-5, R-8): ticks stay over more pages and a search; another list starts without.
+  const makesCalls = can(user, 'crm.followup.manage');
+  const [making, setMaking] = useState(false);
+  const ticked = ticks.code === chosen.code ? ticks.people : [];
+  const setTicked = (people: { id: string; name: string }[]) => setTicks({ code: chosen.code, people });
+  const callable = (row: CustomerRow) => row.active && row.follow_up !== undefined && !row.follow_up.open && !row.follow_up.no_contact;
+  const isTicked = (id: string) => ticked.some(person => person.id === id);
+  const shown = (state.status === 'live' ? state.rows : []).filter(callable);
+  const allShown = shown.length > 0 && shown.every(row => isTicked(row.id));
+  const add = (rows: CustomerRow[]) => setTicked([...ticked, ...rows.filter(row => !isTicked(row.id)).map(({ id, name }) => ({ id, name }))].slice(0, FOLLOW_UP_MAX_CUSTOMERS));
+  const drop = (ids: readonly string[]) => setTicked(ticked.filter(person => !ids.includes(person.id)));
+  const lastCall = ({ follow_up: calls }: CustomerRow) => {
+    if (!calls) return '—';
+    if (calls.no_contact) return <Badge tone="danger">Rabta na karein</Badge>;
+    if (calls.open) return <Badge tone="info">Call pehle se baqi hai</Badge>;
+    return calls.last ? `${lastOrderText(calls.last.at)} · ${ANSWER_TEXT[calls.last.answer].label}` : <span className="text-ink-secondary">Koi nahi</span>;
+  };
+
   const columns: SheetColumn<CustomerRow>[] = [
-    { label: 'Customer', width: '30%', render: row => (
+    { label: 'Customer', width: '28%', render: row => (
       <>
         <span className="flex flex-wrap items-center gap-2">
+          {makesCalls ? (
+            <input type="checkbox" aria-label={`${row.name} chunein`} checked={isTicked(row.id)} disabled={!callable(row) || (!isTicked(row.id) && ticked.length >= FOLLOW_UP_MAX_CUSTOMERS)}
+              onChange={event => (event.target.checked ? add([row]) : drop([row.id]))} className="h-5 w-5 shrink-0 cursor-pointer accent-action disabled:cursor-not-allowed" />
+          ) : null}
           <button type="button" className="text-left font-bold break-words hover:underline" onClick={() => void open(row.id)}>{row.name}</button>
           {row.active ? null : <Badge>Band</Badge>}
           {row.blacklisted ? <Badge tone="danger">Blacklist</Badge> : null}
         </span>
-        <span className="block text-[13px] text-ink-secondary">{row.phone}</span>
+        <span className={`block text-[13px] text-ink-secondary ${makesCalls ? 'pl-7' : ''}`}>{row.phone}</span>
       </>
     ) },
     { label: 'Level', width: '14%', render: row => (row.level ? <LevelBadge level={row.level} /> : '—') },
     { label: 'Orders (kul)', width: '12%', numeric: true, render: row => (row.figures ? count(row.figures.order_count) : '—') },
     { label: 'Aakhri order', width: '18%', render: row => <span className="whitespace-nowrap">{sinceText(row.figures?.last_order_at)}</span> },
+    ...(makesCalls ? [{ label: 'Aakhri call', width: '20%', render: lastCall }] : []),
     ...(chosen.code === 'CREDIT' ? [{ label: 'Baqi raqam', width: '14%', numeric: true, render: (row: CustomerRow) => formatRs(row.outstanding) }] : []),
     ...(chosen.code === 'TOP' && seesSpend ? [{ label: all ? `Khareedari (${all.limits.crm_top_days} din)` : 'Khareedari', width: '18%', numeric: true,
       render: (row: CustomerRow) => (row.figures?.list_spend !== undefined ? formatRs(row.figures.list_spend) : '—') }] : []),
@@ -158,16 +185,41 @@ function ListsScreen() {
               ) : null}
             </div>
           </div>
+          {makesCalls && state.status === 'live' && state.rows.length > 0 ? (
+            <div className={`flex flex-wrap items-center justify-between gap-2.5 border-b border-line px-3 py-2 ${ticked.length > 0 ? 'bg-info-50' : ''}`}>
+              <label className="flex min-h-11 cursor-pointer items-center gap-2 text-[14px]">
+                <input type="checkbox" checked={allShown} disabled={shown.length === 0} onChange={event => (event.target.checked ? add(shown) : drop(shown.map(row => row.id)))} className="h-5 w-5 accent-action" />
+                Sab chunein
+              </label>
+              {ticked.length > 0 ? (
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <strong role="status" className="text-[14px]">
+                    {ticked.length} customers chune hue{ticked.length >= FOLLOW_UP_MAX_CUSTOMERS ? ' (aik baar mein itne hi)' : ''}
+                  </strong>
+                  <Button size="sm" variant="secondary" onClick={() => setTicked([])}>Chunao khatam</Button>
+                  <Button size="sm" onClick={() => setMaking(true)}>Call banayein</Button>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
           {state.status === 'loading' ? <LoadingState label="List aa rahi hai…" rows={5} />
             : state.status === 'error' ? <ErrorState title="List nahi khul saki" message={state.message} onRetry={retry} />
             : state.rows.length === 0 ? <EmptyState title={settled ? 'Is list mein aisa koi customer nahi' : 'Is list mein abhi koi customer nahi'} message="" />
-            : <Sheet<CustomerRow> label={title} rows={state.rows} rowKey={row => row.id} columns={columns} minWidth="min-w-[720px]" />}
+            : <Sheet<CustomerRow> label={title} rows={state.rows} rowKey={row => row.id} columns={columns} minWidth={makesCalls ? 'min-w-[860px]' : 'min-w-[720px]'} />}
           {state.status === 'live' && state.nextCursor ? <LoadMore noun="customers" state={state.more} onLoadMore={loadMore} /> : null}
         </section>
       </div>
       <p className="text-[13px] text-ink-secondary">
         Lists khud banti hain. Aik customer aik se zyada lists mein ho sakta hai. Dine-in ke orders par abhi customer nahi lagta, is liye woh yahan nahi gine jate.
       </p>
+      {making ? (
+        <MakeCallsDialog
+          customers={ticked}
+          onMade={() => { setMaking(false); setTicked([]); retry(); }}
+          onBlocked={blocked => { drop(blocked.map(person => person.id)); retry(); }}
+          onClose={() => setMaking(false)}
+        />
+      ) : null}
     </div>
   );
 }

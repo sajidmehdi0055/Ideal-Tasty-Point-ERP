@@ -1,5 +1,6 @@
 import type { PoolClient } from 'pg';
 import { money } from '../domain/bill-math.js';
+import { withLabel } from '../domain/bill-tax.js';
 import type { TaxSetting } from '../domain/pay-types.js';
 import type {
   ChangeOut, DeliveryArea, RiderHandover, RiderHandoverBrief, RiderOutstanding, RiderReceipt, RiderRow, RidersOut, RiderSlip,
@@ -83,7 +84,7 @@ const HANDOVER_SELECT = `SELECT h.id, h.slip_id, sl.slip_number::int AS slip_num
   jsonb_build_object('id', a.id, 'name', a.name, 'name_ur', a.name_ur) AS area, h.return_minutes,
   ${ts('sl.handed_at')} AS handed_at, ${ts('h.due_at')} AS due_at, hu.display_name AS handed_by_name,
   h.paid_before, h.subtotal::text AS subtotal, h.delivery_charge::text AS delivery_charge,
-  h.tax_mode, h.tax_rate::text AS tax_rate, h.tax_label, h.tax_amount::text AS tax_amount, h.amount_due::text AS amount_due,
+  h.tax_mode, h.tax_rate::text AS tax_rate, h.tax_label, h.tax_amount::text AS tax_amount, h.amount_due::text AS amount_due, h.digital_due::text AS digital_total,
   h.status, ${ts('h.settled_at')} AS settled_at, to_char(d.business_date, 'YYYY-MM-DD') AS business_date,
   CASE WHEN t.id IS NULL THEN NULL ELSE jsonb_build_object('id', t.id, 'receipt_number', t.receipt_number, 'received_by_name', tu.display_name,
     'counter_name', tc.name) END AS receipt,
@@ -189,16 +190,19 @@ export async function readSlip(db: Db, branchId: string, id: string): Promise<Ri
 
 /** A rider receipt (6.7, 13.4) as stored. */
 export async function readReceipt(db: Db, branchId: string, id: string): Promise<RiderReceipt | null> {
-  return (await db.query<RiderReceipt>({
+  const row = (await db.query<ReceiptDb>({
     name: 'pos4-receipt', text: `${RECEIPT_SELECT} WHERE t.id = $1 AND t.branch_id = $2`, values: [id, branchId],
-  })).rows[0] ?? null;
+  })).rows[0];
+  return row ? toReceipt(row) : null;
 }
+export type ReceiptDb = Omit<RiderReceipt, 'lines'> & { lines: (Omit<RiderReceipt['lines'][number], 'bill_label'> & { bill_mark: string | null })[] };
+export const toReceipt = <T extends ReceiptDb>(row: T): Omit<T, 'lines'> & Pick<RiderReceipt, 'lines'> => ({ ...row, lines: row.lines.map(withLabel) });
 
 export const RECEIPT_SELECT = `SELECT t.id, t.receipt_number::int AS receipt_number, jsonb_build_object('id', r.id, 'name', r.name, 'phone', r.phone) AS rider,
   u.display_name AS received_by_name, c.name AS counter_name, t.shift_id, ${ts('t.created_at')} AS created_at,
   COALESCE((SELECT jsonb_agg(jsonb_build_object('handover_id', h.id, 'order_number', o.order_number, 'token_no', o.token_no,
               'customer_name', COALESCE(o.customer_name, ''), 'area_name', a.name, 'paid_before', h.paid_before, 'amount', h.amount_due::text,
-              'method_name', p.method_name, 'method_kind', p.method_kind, 'reference', p.reference, 'bill_number', b.bill_number)
+              'method_name', p.method_name, 'method_kind', p.method_kind, 'reference', p.reference, 'bill_number', b.bill_number, 'bill_mark', b.bill_mark, 'received', COALESCE(b.total, h.amount_due)::text)
               ORDER BY o.order_number, h.id)
             FROM pos_rider_handover h JOIN pos_order o ON o.id = h.order_id JOIN pos_delivery_area a ON a.id = h.delivery_area_id
             LEFT JOIN pos_bill b ON b.order_id = h.order_id AND b.rider_settlement_id = t.id
