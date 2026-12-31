@@ -151,7 +151,7 @@ describe('table rules, deferred checks, immutability and grants (real PostgreSQL
     }
   };
   /** A receipt (raw SQL, one line 2 packs × 500) and its bill row with the given overrides, in `c`. */
-  const billRow = async (c: PoolClient, bill: Record<string, unknown> = {}, line: Record<string, unknown> = {}) => {
+  const billRow = async (c: PoolClient, bill: Record<string, unknown> = {}, line: Record<string, unknown> = {}, parts = true) => {
     const gr = randomUUID();
     const grLine = randomUUID();
     const pr = randomUUID();
@@ -166,9 +166,14 @@ describe('table rules, deferred checks, immutability and grants (real PostgreSQL
     [grLine, gr, l.item_id, l.brand_id, l.pack_variant_id, pr, mv]);
     const b = { id: randomUUID(), branch_id: 'branch-main', goods_receipt_id: gr, supplier_id: supplier, receipt_date: today,
       bill_number: 900_000 + Math.floor(Math.random() * 99_999), items_amount: '1000', discount_type: 'AMOUNT', discount_value: '0', discount_amount: '0',
-      tax_amount: '0', other_charges: '0', bill_total: '1000', amount_paid: '0', payment_method: null, created_by: 'test', ...bill };
+      tax_amount: '0', other_charges: '0', bill_total: '1000', amount_paid: '0', created_by: 'test', ...bill };
     const cols = Object.keys(b);
     await c.query(`INSERT INTO purchase_bill (${cols.join(', ')}) VALUES (${cols.map((_, i) => `$${i + 1}`).join(', ')})`, Object.values(b));
+    // Slice 10.4a: how a bill was paid stands in its parts, written with it.
+    if (Number(b.amount_paid) > 0 && parts) {
+      await c.query(`INSERT INTO supplier_payment_part (id, branch_id, purchase_bill_id, part_no, amount, method, cash_from) VALUES ($1, $2, $3, 1, $4, 'CASH', 'OFFICE')`,
+        [randomUUID(), b.branch_id, b.id, b.amount_paid]);
+    }
     const bl = { goods_receipt_line_id: grLine, purchase_bill_id: b.id, branch_id: b.branch_id, line_amount: '1000', discount_share: '0', tax_share: '0',
       charges_share: '0', landed_amount: '1000', ...line };
     const lcols = Object.keys(bl);
@@ -187,12 +192,12 @@ describe('table rules, deferred checks, immutability and grants (real PostgreSQL
     const pack = await post('/api/inventory/pack-variants', { item_id: item.id, brand_id: brand.id, pack_uom_id: TIN_ID, conversion_factor: '1' });
     receipt = await post('/api/inventory/receipts', { supplier_id: supplier, location_id: store, receipt_date: today,
       lines: [{ item_id: item.id, brand_id: brand.id, pack_variant_id: pack.id, pack_quantity: '2', rate: '500' }],
-      bill: { discount_type: 'AMOUNT', discount_value: '0', tax_amount: '0', other_charges: '0', amount_paid: '300', payment_method: 'CASH' } });
+      bill: { discount_type: 'AMOUNT', discount_value: '0', tax_amount: '0', other_charges: '0', amount_paid: '300', payments: [{ amount: '300', method: 'CASH', cash_from: 'COUNTER' }] } });
   }, 120_000);
   afterAll(async () => { await h.tearDown(); });
 
   it('a valid raw bill commits; generated balance and status', async () => {
-    expect(await failure(c => billRow(c, { amount_paid: '400', payment_method: 'BANK' }), true)).toBeNull();
+    expect(await failure(c => billRow(c, { amount_paid: '400' }), true)).toBeNull();
     const rows = (await h.admin.query(`SELECT balance::text, payment_status FROM purchase_bill WHERE amount_paid = 400`)).rows;
     expect(rows).toEqual([{ balance: '600.00', payment_status: 'PARTLY' }]);
     expect((await h.admin.query(`SELECT balance::text, payment_status FROM purchase_bill WHERE goods_receipt_id = $1`, [receipt.id])).rows[0])
@@ -204,9 +209,10 @@ describe('table rules, deferred checks, immutability and grants (real PostgreSQL
     expect(await failure(c => billRow(c, { discount_type: 'PERCENT', discount_value: '100.5', discount_amount: '0' }))).toMatch(/purchase_bill_percent_max/);
     expect(await failure(c => billRow(c, { discount_value: '1000', discount_amount: '1000', bill_total: '0.01', other_charges: '0.01' })))
       .toMatch(/purchase_bill_discount_below_items/);
-    expect(await failure(c => billRow(c, { amount_paid: '1000.01', payment_method: 'CASH' }))).toMatch(/purchase_bill_paid_within_total/);
+    expect(await failure(c => billRow(c, { amount_paid: '1000.01' }))).toMatch(/purchase_bill_paid_within_total/);
     expect(await failure(c => billRow(c, { payment_method: 'CASH' }))).toMatch(/purchase_bill_method_with_payment/);
-    expect(await failure(c => billRow(c, { amount_paid: '10' }))).toMatch(/purchase_bill_method_with_payment/);
+    expect(await failure(c => billRow(c, { amount_paid: '10' }, {}, false), true)).toMatch(/PAYMENT_PARTS_NOT_EQUAL/);
+    expect(await failure(c => billRow(c, { amount_paid: '10', payment_method: 'CASH' }, {}, false), true)).toMatch(/PAYMENT_PARTS_REQUIRED/);
     expect(await failure(c => billRow(c, { bill_total: '1000.01' }))).toMatch(/purchase_bill_total/);
     expect(await failure(c => billRow(c, { discount_value: '5', discount_amount: '4', bill_total: '996' }))).toMatch(/purchase_bill_amount_discount/);
     expect(await failure(c => billRow(c, { payment_method: 'UPI', amount_paid: '1' }))).toMatch(/payment_method_check/);

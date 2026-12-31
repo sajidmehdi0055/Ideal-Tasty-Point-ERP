@@ -5,22 +5,24 @@ import { num, text, type Cell } from '../../platform/text/csv.js';
 import { plainText } from '../../platform/text/plain-text.js';
 import { idSchema } from '../../platform/validation/schemas.js';
 import { cursorParam, dateParam, limitParam, searchParam, timestampText } from './paging.js';
-import { formatGrNumber, PAYMENT_METHODS, rupees, type PaymentMethod } from './purchase-bill.js';
+import {
+  CASH_FROM_LABEL, checkPaymentParts, INVALID_PART_MESSAGES, joined, METHOD_LABEL, partsText, PAYMENT_METHODS, PAYMENT_STATES, paymentPartsSchema,
+  positiveRupees, STATE_LABEL, type CashSource, type ChequeMark, type InvalidPartReason, type MoneyAccount, type PaymentMethod, type PaymentPart,
+  type PaymentState, type ShownPaymentMethod,
+} from './payment-parts.js';
+import { formatGrNumber, rupees } from './purchase-bill.js';
 import { formatReturnNumber } from './purchase-return.js';
 import { SUPPLIER_TYPES } from './supplier.js';
 
 /**
  * Mahir parity slice 4.4 Part A, supplier ledger (docs/engineering/mahir-4.4-supplier-ledger-contract.md 2, 3, 5):
- * request schemas, answer shapes and the CSV files. Every figure is a decimal string read from the two views
- * supplier_payment_state and supplier_ledger_line (persistence/supplier-ledger.ts); nothing here adds or compares money.
+ * request schemas, answer shapes and the CSV files. Every figure is a decimal string read from the views
+ * supplier_payment_state, supplier_payment_part_state and supplier_ledger_line (persistence/supplier-ledger.ts); nothing
+ * here adds or compares money. Slice 10.4a: a payment is paid in parts, each with its account (payment-parts.ts).
  */
 
 export const PAYMENT_DIRECTIONS = ['TO_SUPPLIER', 'FROM_SUPPLIER'] as const;
 export type PaymentDirection = typeof PAYMENT_DIRECTIONS[number];
-export const PAYMENT_STATES = [
-  'WAITING_APPROVAL', 'REJECTED', 'CHEQUE_TO_CLEAR', 'BOUNCED', 'COUNTED', 'REVERSAL_WAITING', 'REVERSED',
-] as const;
-export type PaymentState = typeof PAYMENT_STATES[number];
 /** Filter `OPEN`: something is still to be done (the Owner's decision on a payment or a reversal, or a cheque to clear). */
 export const OPEN_STATES: readonly PaymentState[] = ['WAITING_APPROVAL', 'REVERSAL_WAITING', 'CHEQUE_TO_CLEAR'];
 
@@ -35,40 +37,25 @@ export const OPEN_STATES: readonly PaymentState[] = ['WAITING_APPROVAL', 'REVERS
 export const sentenceOf = (field: string) => z.string().overwrite(value => value.replace(/[\r\n\t]+/g, ' ')).pipe(plainText(field, 1, 500));
 /** The same rule without a field of its own in the refusal (kept for the callers that import it). */
 export const sentence = sentenceOf('Text');
-const positiveRupees = (field: string) => rupees(field).refine(value => Number(value) > 0, `${field} must be greater than 0`);
 
 export const supplierPaymentInputSchema = z.object({
   direction: z.enum(PAYMENT_DIRECTIONS),
   supplier_id: idSchema,
   amount: positiveRupees('amount'),
-  method: z.enum(PAYMENT_METHODS),
-  bank_id: idSchema.optional(),
-  /** Cheque number, transaction id …; no control character (database CHECK). */
-  reference: plainText('reference', 1, 60).optional(),
+  /** Mahir 10.4a: how it was paid, parts that add up to `amount`. */
+  parts: paymentPartsSchema.min(1),
   note: sentenceOf('note').optional(),
   approver: approverSchema.optional(),
 }).strict();
 export type SupplierPaymentInput = Omit<z.infer<typeof supplierPaymentInputSchema>, 'approver'>;
 
-export type InvalidPaymentReason = 'BANK_REQUIRED' | 'REFERENCE_REQUIRED' | 'BANK_NOT_ALLOWED' | 'REFERENCE_NOT_ALLOWED' | 'BANK_INVALID';
-const INVALID_PAYMENT: Record<InvalidPaymentReason, string> = {
-  BANK_REQUIRED: 'Choose the bank of this payment',
-  REFERENCE_REQUIRED: 'Write the cheque number or the transaction id',
-  BANK_NOT_ALLOWED: 'A bank is only for a bank transfer or a cheque',
-  REFERENCE_NOT_ALLOWED: 'A cash payment has no reference',
-  BANK_INVALID: 'Choose an active bank of this branch',
-};
-export function invalidPayment(reason: InvalidPaymentReason): AppError {
-  return new AppError(400, 'INVALID_SUPPLIER_PAYMENT', INVALID_PAYMENT[reason], { reason });
+export function invalidPayment(reason: InvalidPartReason, details: Record<string, unknown> = {}): AppError {
+  return new AppError(400, 'INVALID_SUPPLIER_PAYMENT', INVALID_PART_MESSAGES[reason], { reason, ...details });
 }
 
-/** D-7: BANK and CHEQUE need bank and reference; CARD an optional reference, no bank; CASH neither. */
+/** Mahir 10.4a (A-2, A-4): what each part needs by its method. */
 export function checkPaymentInput(input: SupplierPaymentInput): void {
-  const withBank = input.method === 'BANK' || input.method === 'CHEQUE';
-  if (withBank && input.bank_id === undefined) throw invalidPayment('BANK_REQUIRED');
-  if (!withBank && input.bank_id !== undefined) throw invalidPayment('BANK_NOT_ALLOWED');
-  if (withBank && input.reference === undefined) throw invalidPayment('REFERENCE_REQUIRED');
-  if (input.method === 'CASH' && input.reference !== undefined) throw invalidPayment('REFERENCE_NOT_ALLOWED');
+  checkPaymentParts(input.parts, invalidPayment);
 }
 
 export const supplierReversalInputSchema = z.object({ reason: sentenceOf('reason'), approver: approverSchema.optional() }).strict();
@@ -81,7 +68,12 @@ const reasonOnlyWhen = (negative: string, value: string, reason: string | undefi
 export const supplierDecisionSchema = z.object({ decision: z.enum(['APPROVE', 'REJECT']), reason: sentenceOf('reason').optional() }).strict()
   .superRefine((value, ctx) => reasonOnlyWhen('REJECT', value.decision, value.reason, ctx));
 export type SupplierDecisionInput = z.infer<typeof supplierDecisionSchema>;
-export const supplierChequeSchema = z.object({ outcome: z.enum(['CLEARED', 'BOUNCED']), reason: sentenceOf('reason').optional() }).strict()
+export const supplierChequeSchema = z.object({
+  outcome: z.enum(['CLEARED', 'BOUNCED']),
+  reason: sentenceOf('reason').optional(),
+  /** Mahir 10.4a: which cheque; needed only when more than one waits (400 CHEQUE_PART_REQUIRED). */
+  part_id: idSchema.optional(),
+}).strict()
   .superRefine((value, ctx) => reasonOnlyWhen('BOUNCED', value.outcome, value.reason, ctx));
 export type SupplierChequeInput = z.infer<typeof supplierChequeSchema>;
 
@@ -169,7 +161,13 @@ export interface SupplierPaymentRecord {
   direction: PaymentDirection;
   supplier: { id: string; name: string };
   amount: string;
-  method: PaymentMethod;
+  method: ShownPaymentMethod;
+  /** Every part of a payment (one of an old one); of a bill (RECEIVING) its cheques, which `amount` adds up. */
+  parts: PaymentPart[];
+  /** What of `amount` counts or counted in the balance, and what is a cheque still to clear. */
+  counted_amount: string;
+  to_clear_amount: string;
+  /** The account of the only part, and its reference; null with several parts (see `parts`). */
   bank_name: string | null;
   reference: string | null;
   note: string | null;
@@ -181,7 +179,8 @@ export interface SupplierPaymentRecord {
   state: PaymentState;
   counted_on: string | null;
   decision: { outcome: 'APPROVED' | 'REJECTED'; reason: string | null; by: string | null; at: string; via_password: boolean } | null;
-  cheque: { outcome: 'CLEARED' | 'BOUNCED'; reason: string | null; by: string | null; at: string } | null;
+  /** Of its only cheque; null with several (see `parts`). */
+  cheque: ChequeMark | null;
   reversal: { id: string; reason: string; by: string | null; at: string; reversed_at: string | null } | null;
   /** RECEIVING only. */
   receipt_id?: string;
@@ -197,14 +196,16 @@ export interface PaymentView extends PaymentRow { rejected_reversals: RejectedRe
 
 export interface SupplierPaymentOptions {
   suppliers: { id: string; name: string }[];
-  banks: { id: string; name: string; account_last4: string | null }[];
+  /** Active banks and wallets of the branch. */
+  accounts: MoneyAccount[];
   today: string;
 }
 
 export const SUPPLIER_PAYMENT_SUMMARY_HEADER = 'x-supplier-payment-summary';
 /**
  * `X-Supplier-Payment-Summary`, the whole branch whatever the filters: `waiting` = payments and reversals that wait for
- * the Owner; `cheques` = still to clear; `month` = money to suppliers that began to count this Asia/Karachi month, not reversed.
+ * the Owner; `cheques` = cheques still to clear, each one counted; `month` = money to suppliers that began to count this
+ * Asia/Karachi month, not reversed. A half-counted payment is in each figure only with the parts that belong there.
  */
 export interface SupplierPaymentSummary { waiting: CountAndAmount; cheques: CountAndAmount; month: CountAndAmount }
 
@@ -213,7 +214,8 @@ export interface SupplierBalanceRow {
   supplier: { id: string; name: string; type: SupplierType; active: boolean };
   balance: string;
   last_bill: { date: string; amount: string } | null;
-  last_payment: { date: string; method: PaymentMethod; amount: string } | null;
+  /** The parts of the newest payment that began to count on that day (PARTS: several). */
+  last_payment: { date: string; method: ShownPaymentMethod; amount: string } | null;
   waiting: CountAndAmount;
   cheques: CountAndAmount;
 }
@@ -267,23 +269,20 @@ export interface SupplierOpenings {
 
 /* ---------- statement texts ---------- */
 
-const METHOD_LABEL: Readonly<Record<PaymentMethod, string>> = { CASH: 'Cash', BANK: 'Bank', CHEQUE: 'Cheque', CARD: 'Card' };
-const STATE_LABEL: Readonly<Record<PaymentState, string>> = {
-  WAITING_APPROVAL: 'Waiting for the Owner', REJECTED: 'Rejected', CHEQUE_TO_CLEAR: 'Cheque to clear', BOUNCED: 'Cheque bounced',
-  COUNTED: 'Counted', REVERSAL_WAITING: 'Reversal waiting for the Owner', REVERSED: 'Reversed',
-};
-const joined = (parts: readonly (string | null)[]) => parts.filter(part => part !== null && part !== '').join(' · ');
-
 /** What the statement query knows about one line, before its texts. */
 export interface StatementLineFacts {
   kind: StatementKind;
   doc_number: string | null;
   direction: PaymentDirection | null;
   method: PaymentMethod | null;
+  /** Mahir 10.4a: cash of a part; null on every older line. */
+  cash_from?: CashSource | null;
   bank_name: string | null;
   reference: string | null;
   note: string | null;
   reason: string | null;
+  /** REVERSAL: the payment has several parts. */
+  in_parts?: boolean;
   /** "15 Dec" when the payment was written on another day than it began to count (D-2). */
   written_on: string | null;
   supplier_bill_no: string | null;
@@ -298,15 +297,18 @@ export function statementNumber(line: Pick<StatementLineFacts, 'kind' | 'doc_num
   return line.kind === 'PAYMENT' || line.kind === 'REVERSAL' ? formatPaymentNumber(line.doc_number) : formatGrNumber(line.doc_number);
 }
 
+const howPaid = (line: StatementLineFacts) => [
+  line.method && METHOD_LABEL[line.method], line.cash_from && CASH_FROM_LABEL[line.cash_from], line.bank_name, line.reference,
+];
 export function statementDetails(line: StatementLineFacts): string {
   switch (line.kind) {
     case 'OPENING': return joined(['Owner ne likha', line.note]);
     case 'BILL': return line.supplier_bill_no === null ? '' : `Bill no. ${line.supplier_bill_no}`;
     case 'RETURN': return line.of_bill_number === null ? '' : `${formatGrNumber(line.of_bill_number)} se`;
-    case 'REVERSAL': return joined([`${statementNumber(line) ?? ''} ki ulti entry`, line.reason]);
+    // Several parts: one line each, so each says which part it takes back.
+    case 'REVERSAL': return joined([`${statementNumber(line) ?? ''} ki ulti entry`, ...(line.in_parts ? howPaid(line) : []), line.reason]);
     default: return joined([
-      line.direction === 'FROM_SUPPLIER' ? 'Supplier se wapas mila' : null, line.method === null ? null : METHOD_LABEL[line.method],
-      line.bank_name, line.reference, line.note, line.written_on === null ? null : `likhi: ${line.written_on}`,
+      line.direction === 'FROM_SUPPLIER' ? 'Supplier se wapas mila' : null, ...howPaid(line), line.note, line.written_on === null ? null : `likhi: ${line.written_on}`,
     ]);
   }
 }
@@ -315,14 +317,14 @@ export function statementDetails(line: StatementLineFacts): string {
 
 export const PAYMENT_CSV_COLUMNS = [
   'Number', 'Date', 'Supplier', 'Direction', 'Method', 'Bank', 'Reference', 'Amount', 'Written by', 'State', 'Counted on', 'Decided by',
-  'Decision reason', 'Cheque marked by', 'Bounce reason', 'Reversal reason', 'Note',
+  'Decision reason', 'Cheque marked by', 'Bounce reason', 'Reversal reason', 'Note', 'Parts',
 ] as const;
 export function paymentCells(row: SupplierPaymentRecord): Cell[] {
   return [
     text(row.number), text(row.date), text(row.supplier.name), text(row.direction === 'TO_SUPPLIER' ? 'To supplier' : 'From supplier'),
     text(METHOD_LABEL[row.method]), text(row.bank_name), text(row.reference), num(row.amount), text(row.created_by_name), text(STATE_LABEL[row.state]),
     text(row.counted_on), text(row.decision?.by), text(row.decision?.reason), text(row.cheque?.by), text(row.cheque?.reason),
-    text(row.reversal?.reason), text(row.note),
+    text(row.reversal?.reason), text(row.note), text(partsText(row.parts)),
   ];
 }
 
@@ -343,6 +345,10 @@ export const STATEMENT_CSV_COLUMNS = ['Date', 'What', 'Number', 'Details', 'Up',
 const KIND_LABEL: Readonly<Record<StatementKind, string>> = {
   OPENING: 'Opening balance', BILL: 'Bill', PAID_AT_RECEIVING: 'Given at receiving', RETURN: 'Goods returned', PAYMENT: 'Payment', REVERSAL: 'Reversal',
 };
+const cashFromOf = (row: SupplierPaymentRecord) => (row.parts[0]?.cash_from ? CASH_FROM_LABEL[row.parts[0].cash_from] : null);
+/** What of an open payment is meant by its heading: the cheques that wait, or for a waiting reversal what still counts. */
+const openAmountOf = (row: SupplierPaymentRecord): string =>
+  row.state === 'CHEQUE_TO_CLEAR' ? row.to_clear_amount : row.state === 'REVERSAL_WAITING' ? row.counted_amount : row.amount;
 /** The lines, the totals, then what is not in the balance yet and the waiting reversals, each under its own heading row (contract 5). */
 export function statementCells(statement: SupplierStatementData): Cell[][] {
   const rows: Cell[][] = [];
@@ -359,8 +365,11 @@ export function statementCells(statement: SupplierStatementData): Cell[][] {
     for (const row of entries) {
       rows.push([
         text(row.date), text(STATE_LABEL[row.state]), text(row.number),
-        text(joined([row.direction === 'FROM_SUPPLIER' ? 'Supplier se wapas mila' : null, METHOD_LABEL[row.method], row.bank_name, row.reference])),
-        num(row.amount),
+        text(joined([
+          row.direction === 'FROM_SUPPLIER' ? 'Supplier se wapas mila' : null, METHOD_LABEL[row.method],
+          row.method === 'PARTS' ? partsText(row.parts) : cashFromOf(row), row.bank_name, row.reference,
+        ])),
+        num(openAmountOf(row)),
       ]);
     }
   };

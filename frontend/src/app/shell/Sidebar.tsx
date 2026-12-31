@@ -1,8 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState, type Ref } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { useEffect, useLayoutEffect, useRef, type MouseEvent, type Ref } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useNavBadge, useNavBadgeTotal } from '../../lib/nav-badges';
 import { preloadRoute } from '../routes';
-import { navPathFor, type NavItem, type NavSection } from './nav-items';
+import { categoryOf, navPathFor, type NavItem, type NavSection } from './nav-items';
 import { Tooltip } from '../../design-system/components/Tooltip';
 import {
   ChevronDownIcon,
@@ -26,8 +26,31 @@ import {
 const focusRing =
   'focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sidebar-text-active';
 
-/** A hover peek opens under the pointer, often just before the click meant for the rail icon: that click must not close it. */
-export const PEEK_CLICK_GUARD_MS = 500;
+/**
+ * The peek opens under the pointer, over the rail's icons, and what the user left open may lie where an icon was. For
+ * this long after it opened, a click in the rail's strip means the icon that was there; for a hover peek also later, as
+ * long as the pointer has not moved since.
+ */
+export const PEEK_CLICK_GUARD_MS = 1000;
+/** After a press on an icon: the second click of a double click. */
+export const DOUBLE_CLICK_GUARD_MS = 500;
+const POINTER_STILL_PX = 3;
+
+/** Where the rail's icons were when the peek covered them. */
+export interface CoveredRail {
+  openedBy: 'hover' | 'press';
+  right: number;
+  icons: readonly { category: string; top: number; bottom: number }[];
+}
+
+export function coverRail(rail: HTMLElement | null, openedBy: CoveredRail['openedBy']): CoveredRail | undefined {
+  if (!rail) return undefined;
+  const icons = [...rail.querySelectorAll<HTMLElement>('[data-rail-category]')].map(icon => {
+    const { top, bottom } = icon.getBoundingClientRect();
+    return { category: icon.dataset.railCategory ?? '', top, bottom };
+  });
+  return { openedBy, right: rail.getBoundingClientRect().right, icons };
+}
 
 const activeBar = 'before:absolute before:rounded-r-sm before:bg-sidebar-indicator before:w-[3px]';
 
@@ -60,8 +83,11 @@ interface SidebarPanelProps {
   /** The sections this user may see (see navSectionsFor). */
   sections: readonly NavSection[];
   navLabel: string;
-  /** The category open at first (a direct link's: none is open); not given: the one of the page. */
-  initialCategory?: string | undefined;
+  /** The open category and its setter (useOpenCategory). */
+  openCategory: string | null;
+  onOpenCategory: (category: string | null) => void;
+  /** peek opened with the mouse or a tap: the rail under it. */
+  coveredRail?: CoveredRail | undefined;
   onNavigate?: (() => void) | undefined;
   /** peek: keep the sidebar open (becomes `pinned`). */
   onPin?: (() => void) | undefined;
@@ -78,7 +104,9 @@ export function SidebarPanel({
   variant,
   sections,
   navLabel,
-  initialCategory,
+  openCategory,
+  onOpenCategory,
+  coveredRail,
   onNavigate,
   onPin,
   onCollapse,
@@ -91,33 +119,51 @@ export function SidebarPanel({
   const autoFocusIndexRef = useRef(autoFocusIndex);
   const { pathname } = useLocation();
   const activePath = navPathFor(pathname);
-  const pageCategory = sections.find(section => section.items.some(item => item.to === activePath))?.label ?? null;
-  const [openCategory, setOpenCategory] = useState<string | null>(initialCategory ?? pageCategory);
-  // Another page: its category opens by itself (adjusted during render, as in AppShell).
-  const [prevPathname, setPrevPathname] = useState(pathname);
-  if (pathname !== prevPathname) {
-    setPrevPathname(pathname);
-    setOpenCategory(pageCategory);
-  }
-  const justOpenedRef = useRef(variant === 'peek');
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      justOpenedRef.current = false;
-    }, PEEK_CLICK_GUARD_MS);
-    return () => window.clearTimeout(timer);
-  }, []);
+  const pageCategory = categoryOf(sections, pathname);
+  const navigate = useNavigate();
+  // While set, clicks in the rail's strip mean its icons (handleCoveredClick). `at`: where the pointer last was in time.
+  const guardRef = useRef<{ rail: CoveredRail; byHover: boolean; until: number; at: { x: number; y: number } | null } | null>(null);
+  useLayoutEffect(() => {
+    if (!coveredRail) return;
+    const byHover = coveredRail.openedBy === 'hover';
+    guardRef.current = { rail: coveredRail, byHover, until: Date.now() + (byHover ? PEEK_CLICK_GUARD_MS : DOUBLE_CLICK_GUARD_MS), at: null };
+  }, [coveredRail]);
 
-  // The pinned menu keeps the page's own entry in sight when the page changes. Never in a peek: its rows must stay
-  // where the rail's icons were, or a click meant for an icon lands on another entry.
+  function handleGuardMove(event: MouseEvent) {
+    const guard = guardRef.current;
+    if (!guard) return;
+    const at = { x: event.clientX, y: event.clientY };
+    const inTime = Date.now() < guard.until;
+    const moved = guard.at !== null && Math.hypot(at.x - guard.at.x, at.y - guard.at.y) > POINTER_STILL_PX;
+    if (at.x > guard.rail.right || (!inTime && (moved || !guard.byHover))) guardRef.current = null;
+    else if (inTime || guard.at === null) guard.at = at;
+  }
+
+  /** A click meant for a rail icon that the peek has covered does what the icon does, not what lies there now. */
+  function handleCoveredClick(event: MouseEvent) {
+    const guard = guardRef.current;
+    // detail 0: pressed with the keyboard, which means what has the focus.
+    if (!guard || event.detail === 0 || event.clientX > guard.rail.right) return;
+    if (!guard.byHover && Date.now() >= guard.until) return;
+    const icon = guard.rail.icons.find(({ top, bottom }) => event.clientY >= top && event.clientY < bottom);
+    const section = icon && sections.find(candidate => candidate.label === icon.category);
+    if (!section) return;
+    guardRef.current = { ...guard, byHover: false, until: Date.now() + DOUBLE_CLICK_GUARD_MS };
+    const direct = directItem(section);
+    // The icon's own link lies there still: let the browser follow it (Ctrl+click too).
+    if (direct && event.target instanceof Element && event.target.closest('a')?.getAttribute('href') === direct.to) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (direct) void navigate(direct.to);
+    else onOpenCategory(section.label);
+  }
+
+  // The pinned menu keeps the page's own entry in sight when the page changes. Never in a peek: its first rows stay
+  // where the rail's icons were.
   useEffect(() => {
     if (variant !== 'pinned') return;
     rootRef.current?.querySelector('[aria-current="page"]')?.scrollIntoView?.({ block: 'nearest' });
   }, [pathname, variant]);
-
-  function toggle(category: string) {
-    if (openCategory !== category) setOpenCategory(category);
-    else if (!justOpenedRef.current) setOpenCategory(null);
-  }
 
   // Layout effect (not a plain effect): when the peek opens from keyboard
   // focus on the rail, the rail becomes inert in the same commit, so focus
@@ -150,7 +196,7 @@ export function SidebarPanel({
         ) : null}
       </div>
 
-      <nav aria-label={navLabel} className="flex flex-1 flex-col gap-0.5 overflow-y-auto px-3 py-2">
+      <nav aria-label={navLabel} onClickCapture={handleCoveredClick} onMouseMove={handleGuardMove} className="flex flex-1 flex-col gap-0.5 overflow-y-auto px-3 py-2">
         {sections.map((section, index) => {
           const setRow = (element: HTMLElement | null) => {
             rowRefs.current[index] = element;
@@ -191,7 +237,7 @@ export function SidebarPanel({
                 current={section.label === pageCategory}
                 listId={listId}
                 buttonRef={setRow}
-                onClick={() => toggle(section.label)}
+                onClick={() => onOpenCategory(open ? null : section.label)}
               />
               <ul id={listId} hidden={!open} className="mb-1.5 ml-5 mt-0.5 flex flex-col gap-px border-l border-sidebar-border pl-2 [&[hidden]]:hidden">
                 {section.items.map(item => {
@@ -244,7 +290,7 @@ export function SidebarPanel({
 }
 
 const IDLE_ROW = 'text-sidebar-text hover:bg-sidebar-item-hover hover:text-ink';
-/** 38px and the 2px gap: the pitch of the rail's icons, so a hover peek puts a category's row where its icon was. */
+/** 38px and the 2px gap: the pitch of the rail's icons, so a peek puts a category's row where its icon was, as long as none above it is open. */
 const CATEGORY_ROW = `relative flex h-11 w-full shrink-0 items-center gap-2.5 rounded-control pl-3 pr-2 text-left text-sm font-semibold transition-colors can-hover:h-[38px] ${focusRing}`;
 
 /** What a category's count counts, for screen readers: the word of its counted entries. */
@@ -300,12 +346,10 @@ interface SidebarRailProps {
   onLinkFocus?: ((index: number) => void) | undefined;
   /** A category's icon was pressed: open the sidebar on it. */
   onOpenCategory?: ((index: number, category: string) => void) | undefined;
-  /** The pointer is on this category's icon, or left the icons (undefined). */
-  onHoverCategory?: ((category: string | undefined) => void) | undefined;
 }
 
 /** One icon per main category; a category with one entry is a link to it. */
-export function SidebarRail({ sections, onExpand, expandLabel, expandRef, onLinkFocus, onOpenCategory, onHoverCategory }: SidebarRailProps) {
+export function SidebarRail({ sections, onExpand, expandLabel, expandRef, onLinkFocus, onOpenCategory }: SidebarRailProps) {
   const { pathname } = useLocation();
   const activePath = navPathFor(pathname);
   return (
@@ -314,7 +358,7 @@ export function SidebarRail({ sections, onExpand, expandLabel, expandRef, onLink
       {/* No overflow clipping here: the hover tooltips extend past the rail's
           right edge. When the module list outgrows the viewport, move the
           tooltip to a portal before adding overflow-y-auto. */}
-      <nav aria-label="Primary" onMouseLeave={() => onHoverCategory?.(undefined)} className="mt-3 flex w-full flex-1 flex-col items-center border-t border-sidebar-border pt-3">
+      <nav aria-label="Primary" className="mt-3 flex w-full flex-1 flex-col items-center border-t border-sidebar-border pt-3">
         {sections.map((section, index) => (
           <RailCategory
             key={section.label}
@@ -322,7 +366,6 @@ export function SidebarRail({ sections, onExpand, expandLabel, expandRef, onLink
             current={section.items.some(item => item.to === activePath)}
             onFocus={() => onLinkFocus?.(index)}
             onOpen={() => onOpenCategory?.(index, section.label)}
-            onHover={() => onHoverCategory?.(section.label)}
           />
         ))}
       </nav>
@@ -348,11 +391,10 @@ interface RailCategoryProps {
   current: boolean;
   onFocus: () => void;
   onOpen: () => void;
-  onHover: () => void;
 }
 
 /** One icon of the rail, with the counts of its entries together, also in its name for screen readers. */
-function RailCategory({ section, current, onFocus, onOpen, onHover }: RailCategoryProps) {
+function RailCategory({ section, current, onFocus, onOpen }: RailCategoryProps) {
   const count = useNavBadgeTotal(section.items.map(item => item.to));
   const direct = directItem(section);
   const label = direct?.label ?? section.label;
@@ -383,7 +425,7 @@ function RailCategory({ section, current, onFocus, onOpen, onHover }: RailCatego
   );
   if (!direct) {
     return (
-      <button type="button" aria-label={name} aria-haspopup="true" aria-current={current ? 'true' : undefined} onClick={onOpen} onFocus={onFocus} onMouseEnter={onHover} className={className}>
+      <button type="button" data-rail-category={section.label} aria-label={name} aria-haspopup="true" aria-current={current ? 'true' : undefined} onClick={onOpen} onFocus={onFocus} className={className}>
         {content}
       </button>
     );
@@ -391,12 +433,10 @@ function RailCategory({ section, current, onFocus, onOpen, onHover }: RailCatego
   return (
     <Link
       to={direct.to}
+      data-rail-category={section.label}
       aria-label={name}
       aria-current={current ? 'page' : undefined}
-      onMouseEnter={() => {
-        preloadRoute(direct.to);
-        onHover();
-      }}
+      onMouseEnter={() => preloadRoute(direct.to)}
       onFocus={() => {
         preloadRoute(direct.to);
         onFocus();

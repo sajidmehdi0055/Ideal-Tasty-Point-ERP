@@ -4,13 +4,17 @@ import { BANK_TEXT, TOP_BAR_TEXT } from '../messages';
 import { bankRowsOf, formatMoney, paisaOf, sumMoney } from '../money';
 import { ORDER_TYPE_LABELS } from '../order/shared';
 import { cashOutSplit, Lines, Row, S } from '../pay/receipt/Receipts';
-import type { DayReport } from '../types';
+import type { DayReport, TaxGroup } from '../types';
 
 /** "2026-12-13" → "13 Dec 2026". */
 export function longDate(businessDate: string): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(businessDate);
   return match ? `${Number(match[3])} ${MONTHS[Number(match[2]) - 1] ?? match[2]} ${match[1]}` : businessDate;
 }
+
+/** "Cash rate 15%"; "16%" of a day with one rate for all (Mahir 11.3). */
+export const taxRateName = ({ tax_group, rate }: { tax_group: TaxGroup | null; rate: string }) =>
+  [tax_group === null ? null : tax_group === 'CASH' ? 'Cash rate' : 'Digital rate', `${formatMoney(rate)}%`].filter(Boolean).join(' ');
 
 const m = (value: string) => (value.startsWith('-') ? `-${formatMoney(value.slice(1))}` : formatMoney(value));
 export const Section = ({ title }: { title: string }) => <div style={{ fontWeight: 800, marginTop: '6px', borderBottom: '1px solid #000' }}>{title}</div>;
@@ -77,6 +81,10 @@ export function DaySummary80({ report, printedBy, printedAt, header = null, foot
         <Row key={entry.rider_id} left={`Rider debt paid · ${entry.name}`} right={m(entry.amount)} />
       ))}
       <Row left="Tax collected" right={m(money.tax_collected)} />
+      {/* Mahir 11.3: per rate the sale before tax and the tax. */}
+      {(money.tax_by_rate ?? []).map(row => (
+        <Row key={`${row.tax_group}:${row.rate}`} left={`  ${taxRateName(row)} (${m(row.sale_before_tax)} par)`} right={m(row.tax)} />
+      ))}
 
       <Section title="Shifts" />
       {money.shifts.map(shift => {

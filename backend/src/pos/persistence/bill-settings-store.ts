@@ -4,7 +4,9 @@ import type { AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import { readerFor, withRetriedTransaction } from '../../inventory/persistence/transaction.js';
 import type { BillSettingsInput, ExpenseHeadCreateInput, ExpenseHeadPatchInput, MethodCreateInput, MethodPatchInput } from '../domain/pay-schemas.js';
-import type { BillSettings, ExpenseHead, PaymentMethod } from '../domain/pay-types.js';
+import { twoRates } from '../domain/bill-tax.js';
+import type { BillSettings, ExpenseHead, PaymentMethod, StoredBillSettings } from '../domain/pay-types.js';
+import type { TaxGroup } from '../domain/tax-split.js';
 import { expenseHeadNotFound } from './shift-sql.js';
 import { ts } from './sql-time.js';
 import { validationError } from './pos-errors.js';
@@ -13,14 +15,14 @@ import { appendMoneyAudit } from './money-audit.js';
 import { appendOrderAudit } from './order-write.js';
 
 /**
- * Bill settings (tax off by default, receipt texts) and payment methods
+ * Bill settings (tax off by default, receipt texts; Mahir 11.3: two rates, bill mark, tax invoice) and payment methods
  * (docs/engineering/pos-3-contract.md 6.9; PKQ-07, R-40, R-41).
  */
 type Db = Pick<PoolClient, 'query'>;
 const UNIQUE_VIOLATION = '23505';
 
 /** Mahir 1.9 (D-7): the setup routes answer the full account_no; the service strips it for a caller without pos.bill.setup. */
-const METHOD_COLUMNS = 'id, name, kind, reference_required, sort_order, active, account_last4, account_no';
+const METHOD_COLUMNS = 'id, name, kind, reference_required, sort_order, active, account_last4, account_no, tax_group';
 const methodNotFound = () => new AppError(404, 'PAYMENT_METHOD_NOT_FOUND', 'Payment method not found');
 const duplicateName = () => new AppError(409, 'DUPLICATE_PAYMENT_METHOD_NAME', 'A payment method with this name already exists');
 
@@ -51,16 +53,57 @@ export async function readBillSettings(db: Db, branchId: string): Promise<BillSe
   return (await readBillContext(db, branchId)).settings;
 }
 
-/** PUT (whole): audit pos_order_audit SETTING / UPDATE with before / after (6.9, 12); same values -> nothing written. */
+/** What is stored after `input` (Mahir 11.3, contract 5): a key that is missing keeps what is stored, so an old open page wipes nothing. */
+export function mergeBillSettings(stored: StoredBillSettings, input: BillSettingsInput): StoredBillSettings {
+  const { tax: was } = stored;
+  const tax = input.tax && {
+    mode: input.tax.mode, rate: input.tax.rate, digital_rate: input.tax.digital_rate ?? (twoRates(was) ? was.digital_rate : input.tax.rate), label: input.tax.label,
+  };
+  const given = input.tax_invoice ?? {};
+  const invoice = {
+    on: given.on ?? stored.tax_invoice.on,
+    authority: given.authority === undefined ? stored.tax_invoice.authority : given.authority,
+    registered_name: given.registered_name === undefined ? stored.tax_invoice.registered_name : given.registered_name,
+    registration_no: given.registration_no === undefined ? stored.tax_invoice.registration_no : given.registration_no,
+  };
+  if (invoice.on) {
+    if (!tax) throw validationError(['tax_invoice', 'on'], 'The tax invoice needs the tax; switch the tax on, or the tax invoice off');
+    for (const key of ['authority', 'registered_name', 'registration_no'] as const) {
+      if (invoice[key] === null) throw validationError(['tax_invoice', key], 'Needed while the tax invoice is on');
+    }
+  }
+  return {
+    tax, receipt_header: input.receipt_header, receipt_footer: input.receipt_footer,
+    bill_mark: input.bill_mark === undefined ? stored.bill_mark : input.bill_mark, tax_invoice: invoice,
+  };
+}
+
+/** The methods of the request that change their group (Mahir 11.3), locked in id order after the setting row. */
+async function lockMovedMethods(client: Db, branchId: string, groups: NonNullable<BillSettingsInput['method_groups']>) {
+  if (groups.length === 0) return [];
+  const found = new Map((await client.query<{ id: string; kind: PaymentMethod['kind']; tax_group: TaxGroup }>({
+    name: 'mahir113-lock-methods', text: 'SELECT id, kind, tax_group FROM pos_payment_method WHERE branch_id = $1 AND id = ANY($2::uuid[]) ORDER BY id FOR UPDATE',
+    values: [branchId, groups.map(x => x.method_id)],
+  })).rows.map(row => [row.id, row]));
+  return groups.flatMap(({ method_id: id, tax_group: group }, index) => {
+    const method = found.get(id);
+    if (!method) throw methodNotFound();
+    if (method.kind === 'CASH' && group !== 'CASH') throw validationError(['method_groups', index, 'tax_group'], 'Cash is always at the cash rate');
+    return method.tax_group === group ? [] : [{ id, before: method.tax_group, after: group }];
+  });
+}
+
+/** PUT: audit pos_order_audit SETTING / UPDATE with before / after (6.9, 12), a moved method its own row; same values -> nothing written. */
 export async function putBillSettings(pool: Pool, auth: AuthContext, input: BillSettingsInput): Promise<BillSettings> {
   return withRetriedTransaction(pool, async client => {
     await client.query({ name: 'pos3-setting-row', text: 'INSERT INTO pos_setting (branch_id) VALUES ($1) ON CONFLICT (branch_id) DO NOTHING', values: [auth.branchId] });
     await client.query({ name: 'pos3-lock-setting', text: 'SELECT 1 FROM pos_setting WHERE branch_id = $1 FOR UPDATE', values: [auth.branchId] });
-    const before = await readBillSettings(client, auth.branchId);
-    const after: BillSettings = { tax: input.tax, receipt_header: input.receipt_header, receipt_footer: input.receipt_footer };
-    if (JSON.stringify(before) === JSON.stringify(after)) return before;
+    const moved = await lockMovedMethods(client, auth.branchId, input.method_groups ?? []);
+    const { next_bill_number: _next, ...before } = await readBillSettings(client, auth.branchId);
+    void _next;
+    const after = mergeBillSettings(before, input);
     // POS-4 (6.9, O-16): the tax does not change while unpaid bills are out with riders (their slips show the total of that moment).
-    if (JSON.stringify(before.tax) !== JSON.stringify(after.tax)) {
+    if (JSON.stringify(before.tax) !== JSON.stringify(after.tax) || (moved.length > 0 && twoRates(after.tax))) {
       const out = (await client.query<{ n: number }>({
         name: 'pos4-tax-lock-count',
         text: `SELECT count(*)::int AS n FROM pos_rider_handover WHERE branch_id = $1 AND status = 'OUT' AND NOT paid_before`, values: [auth.branchId],
@@ -71,12 +114,25 @@ export async function putBillSettings(pool: Pool, auth: AuthContext, input: Bill
         });
       }
     }
-    await client.query({
-      name: 'pos3-update-bill-settings',
-      text: `UPDATE pos_setting SET tax_mode = $2, tax_rate = $3, tax_label = $4, receipt_header = $5, receipt_footer = $6, updated_by = $7 WHERE branch_id = $1`,
-      values: [auth.branchId, input.tax?.mode ?? null, input.tax?.rate ?? null, input.tax?.label ?? null, input.receipt_header, input.receipt_footer, auth.userId],
-    });
-    await appendOrderAudit(client, auth, { entityType: 'SETTING', entityId: null, action: 'UPDATE', before, after });
+    if (JSON.stringify(before) !== JSON.stringify(after)) {
+      const { tax, tax_invoice: invoice } = after;
+      await client.query({
+        name: 'mahir113-update-bill-settings',
+        text: `UPDATE pos_setting SET tax_mode = $2, tax_rate = $3, tax_label = $4, receipt_header = $5, receipt_footer = $6, updated_by = $7, digital_tax_rate = $8,
+                 bill_mark = $9, tax_invoice_on = $10, tax_invoice_authority = $11, tax_registered_name = $12, tax_registration_no = $13 WHERE branch_id = $1`,
+        values: [auth.branchId, tax?.mode ?? null, tax?.rate ?? null, tax?.label ?? null, after.receipt_header, after.receipt_footer, auth.userId,
+          twoRates(tax) ? tax.digital_rate : null, after.bill_mark, invoice.on, invoice.authority, invoice.registered_name, invoice.registration_no],
+      });
+      await appendOrderAudit(client, auth, { entityType: 'SETTING', entityId: null, action: 'UPDATE', before, after });
+    }
+    for (const method of moved) {
+      await client.query({
+        name: 'mahir113-method-group', text: 'UPDATE pos_payment_method SET tax_group = $2, updated_by = $3 WHERE id = $1', values: [method.id, method.after, auth.userId],
+      });
+      await appendMoneyAudit(client, auth, {
+        entityType: 'PAYMENT_METHOD', entityId: method.id, action: 'UPDATE', before: { tax_group: method.before }, after: { tax_group: method.after },
+      });
+    }
     return readBillSettings(client, auth.branchId);
   });
 }

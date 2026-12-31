@@ -96,6 +96,8 @@ const loaders = {
   accounts: () => import('../features/accounts'),
   // Mahir 11.2 (docs/engineering/mahir-11.2-settings-home-contract.md): All settings and This computer.
   settings: () => import('../features/settings'),
+  // Mahir 11.1 (docs/engineering/mahir-11.1-activity-contract.md): Activity and Order trail.
+  activity: () => import('../features/activity'),
 } satisfies Record<string, Loader>;
 
 type LoaderKey = keyof typeof loaders;
@@ -172,6 +174,8 @@ export const Screens = {
   PosDaysPage: screen('posOrder', 'DaysPage'),
   PosMyShiftPage: screen('posOrder', 'MyShiftPage'),
   PosShiftsPage: screen('posPay', 'ShiftsPage'),
+  PosFollowUpCallsPage: screen('posPay', 'FollowUpCallsPage'),
+  PosSpecialDaysPage: screen('posPay', 'SpecialDaysPage'),
   PosCustomerListsPage: screen('posPay', 'CustomerListsPage'),
   PosCustomersPage: screen('posPay', 'CustomersPage'),
   PosCustomerPage: screen('posPay', 'CustomerPage'),
@@ -198,6 +202,8 @@ export const Screens = {
   // Mahir 8.6 (docs/engineering/mahir-8.6-cancellations-discounts-contract.md).
   PosCancellationsPage: screen('posReport', 'CancellationsPage'),
   PosDiscountsPage: screen('posReport', 'DiscountsPage'),
+  // Mahir 8.7 (docs/engineering/mahir-8.7-menu-engineering-contract.md).
+  PosMenuEngineeringPage: screen('posReport', 'MenuEngineeringPage'),
   PosDayPackPage: screen('posReport', 'DayPackPage'),
   PosComplaintsPage: screen('posFeedback', 'ComplaintsPage'),
   PosNewComplaintPage: screen('posFeedback', 'NewComplaintPage'),
@@ -249,6 +255,8 @@ export const Screens = {
   AccountsChecksPage: screen('accounts', 'ChecksPage'),
   SettingsHomePage: screen('settings', 'SettingsHomePage'),
   ThisComputerPage: screen('settings', 'ThisComputerPage'),
+  ActivityPage: screen('activity', 'ActivityPage'),
+  OrderTrailPage: screen('activity', 'OrderTrailPage'),
 };
 
 /** Sidebar path → the chunk to preload (the first path segment decides). */
@@ -284,13 +292,14 @@ const PRELOAD: [RegExp, LoaderKey][] = [
   [/^\/admin\/permissions/, 'permissions'],
   [/^\/admin\/devices/, 'devices'],
   [/^\/admin\/import/, 'dataImport'],
+  [/^\/admin\/activity/, 'activity'],
   [/^\/notifications/, 'notificationCentre'],
   [/^\/pos-setup\/customer-lists/, 'posCustomerListLimits'],
   [/^\/settings(\/this-computer)?$/, 'settings'],
   [/^\/pos-setup\/time-limits/, 'posTimeLimits'],
   [/^\/pos-setup\/prep-times/, 'posPrepTimes'],
   [/^\/pos-setup/, 'posMenu'],
-  [/^\/pos\/(shifts|customers|customer-lists|credit-approvals|billing|riders|delivery-setup|approvals)/, 'posPay'],
+  [/^\/pos\/(shifts|customers|customer-lists|follow-up-calls|special-days|credit-approvals|billing|riders|delivery-setup|approvals)/, 'posPay'],
   [/^\/pos\/reports/, 'posReport'],
   [/^\/pos\/(complaints|reviews)/, 'posFeedback'],
   [/^\/pos\/rider-hub/, 'posRiderHub'],

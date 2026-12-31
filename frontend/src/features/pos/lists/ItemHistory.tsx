@@ -3,7 +3,7 @@ import { Button, EmptyState, ErrorState, LoadingState, Modal } from '../../../de
 import { formatDateTime } from '../../../lib/format';
 import { getOrderHistory } from '../api';
 import { describePosError } from '../messages';
-import { formatRs } from '../money';
+import { billNumberText, formatRs } from '../money';
 import { ORDER_TYPE_LABELS } from '../order/shared';
 import type { OrderHistory, OrderHistoryEvent, OrderHistoryKind, OrderType } from '../types';
 
@@ -85,7 +85,7 @@ export function historyDetail(event: OrderHistoryEvent): string {
       return join(num(d.request_number) !== null ? `CR-${num(d.request_number)}` : null, text(d.status), text(d.note));
     case 'PAID':
       return join(
-        num(d.bill_number) !== null ? `Bill B-${num(d.bill_number)}` : null,
+        num(d.bill_number) !== null ? `Bill ${billNumberText({ bill_number: num(d.bill_number), bill_label: text(d.bill_label) }, 'B-')}` : null,
         rs(d.total),
         list(d.parts)
           .map(part => join(text(part.method_name), rs(part.amount)))

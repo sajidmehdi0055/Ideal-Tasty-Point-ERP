@@ -21,3 +21,14 @@ export function money(value: bigint): string {
   const abs = negative ? -value : value;
   return `${negative ? '-' : ''}${abs / 100n}.${(abs % 100n).toString().padStart(2, '0')}`;
 }
+
+/** "2,550" / "2,550.50" from "2550.00": rupees grouped, paisa only when there are any (moved from pos/persistence/pos5-sql.ts by Mahir 11.1). */
+export function groupedRupees(value: string): string {
+  const [whole, fraction = ''] = value.split('.');
+  const grouped = whole!.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  const paisaDigits = fraction.replace(/0+$/, '');
+  return paisaDigits === '' ? grouped : `${grouped}.${paisaDigits.padEnd(2, '0')}`;
+}
+
+/** "Rs 1,350", "Rs 1,350.50", "Rs -50", as the screens write it (frontend features/pos/money.ts formatRs). */
+export const formatRs = (value: string): string => `Rs ${groupedRupees(value)}`;

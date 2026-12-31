@@ -120,7 +120,7 @@ export class BulkStore {
         before: { cells: changed.map(cell => ({ target: cell.target, id: cell.id, field: cell.field, value: current(cell) })) },
         after: { tool: input.tool, summary, cells: changed.map(cell => ({ target: cell.target, id: cell.id, field: cell.field, value: cell.value })) } });
       return { menu_version: menuVersion, changed: changed.length, summary };
-    });
+    }, { prices: input.cells.some(cell => cell.target === 'SIZE' && cell.field === 'price') });
     return { value: { ...result.value, menu_version: result.menuVersion }, menuVersion: result.menuVersion };
   }
 

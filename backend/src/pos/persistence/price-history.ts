@@ -17,8 +17,9 @@ export interface PriceHistoryEntry {
 /**
  * One menu_price_history row per price set or changed (R-16), in the same
  * transaction and AFTER the size / add-on / deal option it points to (immediate foreign
- * key). tx_id and changed_at are stamped by the database. One statement for
- * all entries.
+ * key), inside a menuWrite with `prices` (the lock shared with the
+ * day close, PKQ-359). tx_id and changed_at are stamped by the database. One
+ * statement for all entries.
  */
 export async function appendPriceHistory(
   client: PoolClient, auth: AuthContext, entries: PriceHistoryEntry[], source: 'SCREEN' | 'IMPORT' = 'SCREEN', importBatchId: string | null = null,

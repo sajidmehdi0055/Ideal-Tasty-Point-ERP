@@ -2,7 +2,7 @@ import { hasPermission, requirePermission, type AuthContext } from '../../auth/c
 import {
   billSettingsSchema, expenseHeadCreateSchema, expenseHeadPatchSchema, expenseHeadsQuerySchema, methodCreateSchema, methodPatchSchema, methodsQuerySchema,
 } from '../domain/pay-schemas.js';
-import type { BillSettings, ExpenseHead, PaymentMethod } from '../domain/pay-types.js';
+import type { BillSettings, ReadBillSettings, ExpenseHead, PaymentMethod } from '../domain/pay-types.js';
 import type { PosPaymentRepository } from './payment-repository.js';
 import { expenseHeadId, methodId } from './pay-ids.js';
 import { requireAnyPermission } from './pos-permissions.js';
@@ -21,8 +21,8 @@ export function forCaller(method: PaymentMethod, auth: AuthContext): PaymentMeth
 export class BillSettingsService {
   constructor(private readonly repository: PosPaymentRepository) {}
 
-  /** Mahir 4.4 (contract 6): also pos.report.view, the print header of the day report. */
-  get(context: unknown): Promise<BillSettings> {
+  /** Mahir 4.4 (contract 6): also pos.report.view, the print header of the day report. The registered name and number: setup only (11.3). */
+  get(context: unknown): Promise<ReadBillSettings> {
     return this.repository.billSettings(requireAnyPermission(context, ['pos.order.view', 'pos.report.view']));
   }
 

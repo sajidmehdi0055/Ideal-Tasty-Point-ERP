@@ -6,6 +6,7 @@ import {
 } from '../domain/customer-page.js';
 import { NOT_CANCELLED_WHOLE, orderDays, readFigures, readPeriodFigures, STATS_JSON, type FiguresDb } from './customer-figures-sql.js';
 import { customerNotFound } from './customer-store.js';
+import { countCustomerCalls } from './follow-up-sql.js';
 import { readOrderList } from './order-list-sql.js';
 import { toOrderRow } from './order-sql.js';
 
@@ -47,7 +48,8 @@ export async function customerPageSummary(
         first_order_at: head.stats.first_order_at, last_order_at: head.stats.last_order_at, dishes: await readDishes(db, branchId, id, period),
       }
       : null;
-    return { orders, complaints: await counted('complaints'), reviews: await counted('reviews'), bookings: await counted('bookings') };
+    return { orders, complaints: await counted('complaints'), reviews: await counted('reviews'), bookings: await counted('bookings'),
+      calls: rights.calls ? await countCustomerCalls(db, branchId, id, rights.calls.person) : null };
   });
 }
 

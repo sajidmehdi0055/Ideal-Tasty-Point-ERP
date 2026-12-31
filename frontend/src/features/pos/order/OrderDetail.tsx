@@ -7,12 +7,12 @@ import { getOrder, getOrderBill, printUnpaidBill as recordUnpaidPrint, reprintBi
 import { OrderMoney, type Pos5Actions } from '../approvals/OrderMoney';
 import { newestPrint, type UnpaidPrint } from '../approvals/parts';
 import { CUSTOMER_DELIVERY_TEXT, describePosError } from '../messages';
-import { formatMoney, formatRs, paisaOf } from '../money';
+import { billNumberText, formatMoney, formatRs, paisaOf, taxLineTexts } from '../money';
 import { dineInText, isDeliveryLike, referenceLabel, riderCanTake } from '../order-types';
 import { sumMoney } from '../riders/rider-math';
 import { DeliveryChargeDialog } from '../riders/DeliveryChargeDialog';
 import { BillReceipt, TokenSlip } from '../pay/receipt/Receipts';
-import { isFullCreditRequest, isHandoverBrief, type Bill, type CreditRequestStatus, type OrderLine, type OrderTicket, type PosOrder, type PosOrderRow } from '../types';
+import { isFullCreditRequest, isHandoverBrief, type Bill, type CreditRequestStatus, type OrderLine, type OrderTicket, type PosOrder, type PosOrderRow, type TaxLine } from '../types';
 import { PrintSlip } from './KitchenSlip';
 import { KitchenStatusBadge, ORDER_TYPE_LABELS, orderHandle, orderLabel, PaymentBadge, PendingApprovalBadge, Urdu } from './shared';
 
@@ -66,6 +66,8 @@ export function OrderDetail({
   const [chargeGone, setChargeGone] = useState<string | null>(null);
   /** POS-5 (M-3, N-1): the unpaid bill this screen printed (the server records every print; 6.15). */
   const [knownPrint, setKnownPrint] = useState<UnpaidPrint | null>(null);
+  /** Mahir 11.3: the bill the payment block read; the order's own figures hold one rate and both taxes together. */
+  const [taxLines, setTaxLines] = useState<TaxLine[]>();
 
   useEffect(() => {
     let ignore = false;
@@ -104,7 +106,7 @@ export function OrderDetail({
   else
     body = (
       <>
-        <OrderBody order={order} onPrint={setPrinting} />
+        <OrderBody order={order} taxLines={taxLines} onPrint={setPrinting} />
         {isDeliveryLike(order.order_type) ? (
           <DeliveryBlock
             order={order}
@@ -114,7 +116,7 @@ export function OrderDetail({
           />
         ) : null}
         {payment ? (
-          <PaymentBlock order={order} actions={payment} riderName={order.rider_id ? delivery?.riderName?.(order.rider_id) : undefined} onUnpaidPrinted={setKnownPrint} />
+          <PaymentBlock order={order} actions={payment} riderName={order.rider_id ? delivery?.riderName?.(order.rider_id) : undefined} onUnpaidPrinted={setKnownPrint} onTaxLines={setTaxLines} />
         ) : null}
         {pos5 ? <OrderMoney order={order} actions={pos5} knownPrint={shownPrint} onOrder={setOrder} /> : null}
       </>
@@ -184,7 +186,7 @@ export function OrderDetail({
   );
 }
 
-function OrderBody({ order, onPrint }: { order: PosOrder; onPrint: (ticket: OrderTicket) => void }) {
+function OrderBody({ order, taxLines, onPrint }: { order: PosOrder; /** Mahir 11.3: of its paid bill (one line per rate). */ taxLines: TaxLine[] | undefined; onPrint: (ticket: OrderTicket) => void }) {
   const batches = [...new Set(order.lines.map(line => line.batch_no))].sort((a, b) => a - b);
   const ticketsById = new Map(order.tickets.map(ticket => [ticket.id, ticket]));
   const dineIn = dineInText(order.waiter_name, order.covers);
@@ -322,7 +324,14 @@ function OrderBody({ order, onPrint }: { order: PosOrder; onPrint: (ticket: Orde
           <span className="tabular-nums">−{formatMoney(order.figures.discount_total)}</span>
         </p>
       ) : null}
-      {order.figures?.tax ? (
+      {order.figures?.tax && taxLines && taxLines.length > 1 ? (
+        taxLineTexts(order.figures.tax, taxLines).map(line => (
+          <p key={line.label} className="flex justify-between text-[13.5px] text-ink-secondary" data-testid="order-tax-rate">
+            <span>{line.label}</span>
+            <span className="tabular-nums">{line.amount}</span>
+          </p>
+        ))
+      ) : order.figures?.tax ? (
         <p className="flex justify-between text-[13.5px] text-ink-secondary">
           <span>{order.figures.tax.mode === 'EXCLUSIVE' ? `${order.figures.tax.label} ${formatMoney(order.figures.tax.rate)}%` : `Includes ${order.figures.tax.label}`}</span>
           <span className="tabular-nums">{formatMoney(order.figures.tax.amount)}</span>
@@ -503,12 +512,15 @@ function PaymentBlock({
   actions,
   riderName,
   onUnpaidPrinted,
+  onTaxLines,
 }: {
   order: PosOrder;
   actions: PaymentActions;
   riderName?: string | undefined;
   /** POS-5 (6.15, M-3): the recorded print (time and total). */
   onUnpaidPrinted?: ((print: UnpaidPrint) => void) | undefined;
+  /** The paid bill's tax per rate (Mahir 11.3); a stable function. */
+  onTaxLines: (lines: TaxLine[] | undefined) => void;
 }) {
   const [bill, setBill] = useState<Bill | null>(null);
   const [busy, setBusy] = useState<'bill' | 'reprint' | null>(null);
@@ -522,14 +534,16 @@ function PaymentBlock({
     let ignore = false;
     getOrderBill(order.id).then(
       answer => {
-        if (!ignore) setBill(answer.bill);
+        if (ignore) return;
+        setBill(answer.bill);
+        onTaxLines(answer.bill?.tax_lines);
       },
       () => {},
     );
     return () => {
       ignore = true;
     };
-  }, [paid, order.id, billId]);
+  }, [paid, order.id, billId, onTaxLines]);
 
   async function printUnpaidBill() {
     setBusy('bill');
@@ -597,7 +611,7 @@ function PaymentBlock({
       ) : paid ? (
         <>
           <p className="text-[14px] font-semibold text-ink">
-            Bill {order.bill?.bill_number ?? bill?.bill_number} · {formatRs(order.bill?.total ?? bill?.total ?? order.items_total)}
+            Bill {billNumberText(order.bill ?? bill ?? { bill_number: null })} · {formatRs(order.bill?.total ?? bill?.total ?? order.items_total)}
             {order.bill?.paid_at ? <span className="font-normal text-ink-muted"> · paid {formatTime(order.bill.paid_at)}</span> : null}
           </p>
           {bill ? (

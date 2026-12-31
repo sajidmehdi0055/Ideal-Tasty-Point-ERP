@@ -8,6 +8,8 @@ function fakePool() {
   const client = {
     query: async (text: string) => { statements.push(text); return { rows: [] }; },
     release: () => { statements.push('RELEASE'); },
+    on: () => client,
+    off: () => client,
   };
   return { pool: { connect: async () => client } as unknown as Pool, statements };
 }

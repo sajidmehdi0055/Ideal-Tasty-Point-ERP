@@ -2,6 +2,7 @@ import type { PoolClient } from 'pg';
 import type {
   BusinessDay, KdsTicket, KdsTicketLine, OrderLine, OrderSettings, OrderTicket, PosOrder, PosOrderFull, PosOrderRow,
 } from '../domain/order-types.js';
+import { billLabel } from '../domain/bill-tax.js';
 import { SETTINGS_AT_START } from '../domain/order-types.js';
 import type { DeliveryChargeChange, DeliveryCorrection } from '../domain/rider-types.js';
 import { NOT_CANCELLED_WHOLE } from './customer-figures-sql.js';
@@ -34,7 +35,8 @@ const ORDER_MONEY_FROM = `
   LEFT JOIN pos_bill b ON b.order_id = o.id
   CROSS JOIN LATERAL (SELECT CASE WHEN b.id IS NOT NULL THEN 'BILL' WHEN rh.status = 'OUT' AND NOT rh.paid_before THEN 'HANDOVER' ELSE 'NOW' END AS src) fs
   LEFT JOIN LATERAL (
-    SELECT n.cancelled, n.discount, n.delivery, t.tax, n.base + CASE WHEN st.tax_mode = 'EXCLUSIVE' THEN t.tax ELSE 0 END AS total
+    SELECT n.cancelled, n.discount, n.delivery, t.tax, n.base + CASE WHEN st.tax_mode = 'EXCLUSIVE' THEN t.tax ELSE 0 END AS total,
+           CASE WHEN st.digital_tax_rate IS NOT NULL THEN n.base + CASE WHEN st.tax_mode = 'EXCLUSIVE' THEN pos_bill_tax(n.base, st.tax_mode, st.digital_tax_rate) ELSE 0 END END AS digital
     FROM (SELECT q.c AS cancelled, q.d AS discount, q.dc AS delivery, o.items_total - q.c + q.dc - q.d AS base
           FROM (SELECT pos_order_cancelled_total(o.id) AS c, pos_order_discount_total(o.id) AS d, CASE WHEN ${NOT_CANCELLED_WHOLE} THEN pos_order_delivery_charge(o.id) ELSE 0 END AS dc OFFSET 0) q) n
     LEFT JOIN pos_setting st ON st.branch_id = o.branch_id
@@ -42,6 +44,8 @@ const ORDER_MONEY_FROM = `
     WHERE fs.src = 'NOW') lv ON true`;
 /** What the bill says, or would say now (over ORDER_ROW_FROM). */
 export const ORDER_GRAND = `CASE fs.src WHEN 'BILL' THEN b.total WHEN 'HANDOVER' THEN rh.amount_due ELSE lv.total END`;
+/** Mahir 11.3: the same when an order not paid yet is paid digitally; null with one rate or when paid (figures.digital_total). */
+export const ORDER_DIGITAL = `CASE fs.src WHEN 'HANDOVER' THEN rh.digital_due WHEN 'NOW' THEN lv.digital END`;
 
 /** The POS board row (PosOrderRow = the POS_ORDER live fields). `grand_total`: the bill's amount (ORDER_GRAND). */
 export const ORDER_ROW_SELECT = `SELECT o.id, o.order_number::text AS order_number, o.business_day_id, o.token_no, o.order_type,
@@ -104,7 +108,7 @@ export async function readDeliveryCorrection(db: Db, id: string): Promise<Delive
 const ORDER_DETAIL_SELECT = `${ORDER_ROW_SELECT}, o.pos_table_id, o.pos_counter_id, o.customer_phone, o.delivery_address,
   o.kitchen_remark, o.bill_remark, o.taken_by,
   tu.display_name AS taken_by_name, du.display_name AS done_by_name, o.last_batch_no,
-  (SELECT jsonb_build_object('id', b.id, 'bill_number', b.bill_number, 'total', b.total::text, 'paid_at', ${ts('b.paid_at')})
+  (SELECT jsonb_build_object('id', b.id, 'bill_number', b.bill_number, 'bill_mark', b.bill_mark, 'total', b.total::text, 'paid_at', ${ts('b.paid_at')})
      FROM pos_bill b WHERE b.order_id = o.id) AS bill,
   CASE WHEN da.id IS NULL THEN NULL ELSE jsonb_build_object('id', da.id, 'name', da.name, 'name_ur', da.name_ur) END AS delivery_area,
   o.area_delivery_charge::text AS area_delivery_charge, pos_order_delivery_charge(o.id)::numeric(14,2)::text AS delivery_charge,
@@ -142,10 +146,18 @@ export function ticketOrder(a: Pick<OrderTicket, 'batch_no' | 'department_name' 
   return Buffer.compare(an, bn) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 }
 
+/** Mahir 11.3: a record that names a bill, with the number as printed in place of the bill's mark. */
+export function labelled<T extends { bill_mark: string | null; bill_number: number }>(row: T | null): (Omit<T, 'bill_mark'> & { bill_label: string }) | null {
+  if (!row) return null;
+  const { bill_mark: mark, ...rest } = row;
+  return { ...rest, bill_label: billLabel(mark, row.bill_number) };
+}
+
 /** One order of the branch with its lines and tickets, or null. */
 export async function readOrder(db: Db, branchId: string, id: string): Promise<PosOrderFull | null> {
-  const header = (await db.query<OrderRowDb & Omit<PosOrder, keyof PosOrderRow | 'lines' | 'tickets' | 'credit_request' | 'rider_handover'
-    | 'figures' | 'discounts' | 'cancellations' | 'refunds' | 'approval_request' | 'delivery_corrections'> & { delivery_charge_changes: DeliveryChargeChange[] }>({
+  const header = (await db.query<OrderRowDb & Omit<PosOrder, keyof PosOrderRow | 'bill' | 'lines' | 'tickets' | 'credit_request' | 'rider_handover'
+    | 'figures' | 'discounts' | 'cancellations' | 'refunds' | 'approval_request' | 'delivery_corrections'> & { delivery_charge_changes: DeliveryChargeChange[];
+    bill: (Omit<NonNullable<PosOrder['bill']>, 'bill_label'> & { bill_mark: string | null }) | null }>({
     name: 'pos2-order-detail', text: `${ORDER_DETAIL_SELECT} ${ORDER_DETAIL_FROM} WHERE o.id = $1 AND o.branch_id = $2`, values: [id, branchId],
   })).rows[0];
   if (!header) return null;
@@ -157,7 +169,7 @@ export async function readOrder(db: Db, branchId: string, id: string): Promise<P
     ...toOrderRow(header), pos_table_id: header.pos_table_id, pos_counter_id: header.pos_counter_id, customer_phone: header.customer_phone,
     delivery_address: header.delivery_address, kitchen_remark: header.kitchen_remark, bill_remark: header.bill_remark,
     taken_by: header.taken_by, taken_by_name: header.taken_by_name, done_by_name: header.done_by_name,
-    last_batch_no: header.last_batch_no, lines, tickets, bill: header.bill, credit_request: creditRequest,
+    last_batch_no: header.last_batch_no, lines, tickets, bill: labelled(header.bill), credit_request: creditRequest,
     delivery_area: header.delivery_area, area_delivery_charge: header.area_delivery_charge, delivery_charge: header.delivery_charge,
     delivery_charge_changes: header.delivery_charge_changes, delivery_corrections: await readDeliveryCorrections(db, id),
     rider_handover: handover ? brief(handover) : null,

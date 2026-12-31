@@ -16,11 +16,11 @@ import { receiveFromRider } from './rider-receipt.js';
 import { markDelivered } from './rider-delivered.js';
 import { readDispatcher } from './rider-dispatcher-sql.js';
 import { readRiderPerformance, readRiderReturned } from './rider-hub-store.js';
-import { brief, HANDOVER_SELECT, listRiderRows, readOutstanding, readReceipt, readSlip, RECEIPT_SELECT, toHandover, type HandoverDb } from './rider-sql.js';
+import { brief, HANDOVER_SELECT, listRiderRows, readOutstanding, readReceipt, readSlip, RECEIPT_SELECT, toHandover, toReceipt, type HandoverDb, type ReceiptDb } from './rider-sql.js';
 import { areas, createArea, createRider, patchArea, patchRider, riderNotFound, riders, setPlannedRider } from './rider-store.js';
 import { ts } from './sql-time.js';
 import { NOT_CANCELLED_WHOLE } from './customer-figures-sql.js';
-import { ORDER_ROW_FROM, ORDER_ROW_SELECT, toOrderRow, type OrderRowDb } from './order-sql.js';
+import { ORDER_DIGITAL, ORDER_ROW_FROM, ORDER_ROW_SELECT, toOrderRow, type OrderRowDb } from './order-sql.js';
 
 /** PostgreSQL implementation of POS-4 (the same pool as POS-2 / POS-3 and the notifications module: live data and outbox). */
 export class PgPosRiderRepository implements PosRiderRepository {
@@ -52,9 +52,10 @@ export class PgPosRiderRepository implements PosRiderRepository {
    */
   async handoverCandidates(auth: AuthContext): Promise<HandoverCandidate[]> {
     const rows = (await readerFor(this.pool).query<OrderRowDb & Omit<HandoverCandidate, keyof OrderRowDb>>({
-      name: 'mahir111-handover-candidates',
+      name: 'mahir113-handover-candidates',
       text: `${ORDER_ROW_SELECT}, o.delivery_area_id, (SELECT a.name FROM pos_delivery_area a WHERE a.id = o.delivery_area_id) AS delivery_area_name,
-               o.delivery_address, pos_order_delivery_charge(o.id)::numeric(14,2)::text AS delivery_charge
+               o.delivery_address, pos_order_delivery_charge(o.id)::numeric(14,2)::text AS delivery_charge,
+               (${ORDER_DIGITAL})::numeric(14,2)::text AS digital_total
              ${ORDER_ROW_FROM}
              JOIN pos_business_day d ON d.id = o.business_day_id AND d.status = 'OPEN'
              WHERE o.branch_id = $1 AND pos_order_delivery_like(o.order_type) AND (o.order_type <> 'MARKET_DELIVERY' OR o.paid_at IS NOT NULL)
@@ -66,7 +67,7 @@ export class PgPosRiderRepository implements PosRiderRepository {
     })).rows;
     return rows.map(row => ({
       ...toOrderRow(row), delivery_area_id: row.delivery_area_id, delivery_area_name: row.delivery_area_name,
-      delivery_address: row.delivery_address, delivery_charge: row.delivery_charge,
+      delivery_address: row.delivery_address, delivery_charge: row.delivery_charge, digital_total: row.digital_total,
     }));
   }
 
@@ -121,7 +122,7 @@ export class PgPosRiderRepository implements PosRiderRepository {
 
   async receipts(query: ReceiptsQuery, auth: AuthContext): Promise<Page<RiderReceipt>> {
     const cursor = query.cursor ?? null;
-    const rows = (await readerFor(this.pool).query<RiderReceipt & { sort_text: string }>({
+    const rows = (await readerFor(this.pool).query<ReceiptDb & { sort_text: string }>({
       name: 'pos4-receipts',
       text: `${RECEIPT_SELECT.replace('SELECT t.id,', 'SELECT t.created_at::text AS sort_text, t.id,')}
              WHERE t.branch_id = $1 AND ($2::uuid IS NULL OR sh.business_day_id = $2) AND ($3::uuid IS NULL OR t.rider_id = $3)
@@ -129,7 +130,7 @@ export class PgPosRiderRepository implements PosRiderRepository {
              ORDER BY t.created_at DESC, t.id DESC LIMIT $6`,
       values: [auth.branchId, query.day_id ?? null, query.rider_id ?? null, cursor?.[0] ?? null, cursor?.[1] ?? null, query.limit + 1],
     })).rows;
-    return toPage(rows, query.limit, row => [row.sort_text, row.id], ({ sort_text: _s, ...row }) => { void _s; return row; });
+    return toPage(rows, query.limit, row => [row.sort_text, row.id], ({ sort_text: _s, ...row }) => { void _s; return toReceipt(row); });
   }
 
   async receipt(id: string, auth: AuthContext): Promise<RiderReceipt> {

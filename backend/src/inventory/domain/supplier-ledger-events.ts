@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { PAYMENT_METHODS } from './purchase-bill.js';
+import { PAYMENT_METHODS_SHOWN } from './payment-parts.js';
 
 /**
  * Mahir 4.4 events for the transactional outbox (docs/engineering/mahir-4.4-supplier-ledger-contract.md 5, PKQ-155): a
@@ -20,7 +20,8 @@ export const supplierPaymentNeededFacts = z.object({
   payment_number: z.string().regex(/^SP-\d{6,}$/),
   supplier_name: name,
   direction: z.enum(['TO_SUPPLIER', 'FROM_SUPPLIER']),
-  method: z.enum(PAYMENT_METHODS),
+  /** PARTS: paid in several parts (Mahir 10.4a). */
+  method: z.enum(PAYMENT_METHODS_SHOWN),
   amount: z.string().regex(/^\d{1,16}\.\d{2}$/),
   written_by_name: name,
   written_role: z.string().min(1).max(40),

@@ -33,6 +33,8 @@ import {
   cancellationsExportQuerySchema, cancellationsQuerySchema, discountsExportQuerySchema, discountsQuerySchema, type CancellationsReport, type DiscountsReport,
 } from '../domain/cancel-discount.js';
 import { cancellationsCsv, discountsCsv } from '../domain/cancel-discount-csv.js';
+import { menuEngineeringQuerySchema, type MenuEngineeringReport } from '../domain/menu-engineering.js';
+import { menuEngineeringCsv } from '../domain/menu-engineering-csv.js';
 import { idSchema } from '../domain/schemas.js';
 import type { PosApprovalRepository } from '../persistence/pg-pos-approval-repository.js';
 import { seesCredit, viewOrder, viewReceipt, withCreditView } from './credit-view.js';
@@ -375,5 +377,17 @@ export class ApprovalService {
     const auth = requirePermission(context, 'pos.report.view');
     const report = await this.repository.discountsReport(discountsExportQuerySchema.parse(query ?? {}), auth, null);
     return { filename: `discounts-${report.view}-${report.from}-${report.to}.csv`, body: discountsCsv(report) };
+  }
+
+  /* ---------- Mahir 8.7: menu engineering ---------- */
+  /** The sale and the recipe costs of the whole menu: both permissions, never a kitchen login (as Food cost), before the query is read. */
+  menuEngineeringReport(context: unknown, query: unknown): Promise<MenuEngineeringReport> {
+    const auth = requirePermission(requirePermission(context, 'pos.report.view'), 'item.cost.view');
+    if (auth.role === 'KITCHEN' || auth.role === 'STATION') throw new AppError(403, 'FORBIDDEN', 'Menu engineering is not for a kitchen login');
+    return this.repository.menuEngineeringReport(menuEngineeringQuerySchema.parse(query ?? {}), auth);
+  }
+  async menuEngineeringCsv(context: unknown, query: unknown): Promise<{ filename: string; body: string }> {
+    const report = await this.menuEngineeringReport(context, query);
+    return { filename: `menu-engineering-${report.from}-${report.to}.csv`, body: menuEngineeringCsv(report) };
   }
 }

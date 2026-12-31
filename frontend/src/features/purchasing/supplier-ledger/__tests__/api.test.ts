@@ -15,9 +15,9 @@ afterEach(() => vi.unstubAllGlobals());
 describe('supplier ledger API client', () => {
   it('posts with the key, to the cheque of a payment or of a receiving bill, and to one reversal', async () => {
     const fetchMock = stub(() => answer({}));
-    await createPayment({ direction: 'TO_SUPPLIER', supplier_id: 's', amount: '1.00', method: 'CASH' }, 'key-1');
-    await recordCheque({ source: 'PAYMENT', id: 'p1' }, { outcome: 'CLEARED' }, 'key-2');
-    await recordCheque({ source: 'RECEIVING', id: 'b1' }, { outcome: 'CLEARED' }, 'key-3');
+    await createPayment({ direction: 'TO_SUPPLIER', supplier_id: 's', amount: '1.00', parts: [{ amount: '1.00', method: 'CASH', cash_from: 'OFFICE' }] }, 'key-1');
+    await recordCheque({ source: 'PAYMENT', id: 'p1' }, { outcome: 'CLEARED', part_id: 'x' }, 'key-2');
+    await recordCheque({ source: 'RECEIVING', id: 'b1' }, { outcome: 'CLEARED', part_id: 'x' }, 'key-3');
     await decideReversal('p1', 'r1', { decision: 'APPROVE' }, 'key-4');
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
       '/api/inventory/supplier-payments',

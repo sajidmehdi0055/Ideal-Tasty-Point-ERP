@@ -593,7 +593,7 @@ describe('AC-1: only labels', () => {
     const rich = await buyer(x => bills(x, 1, '50000.00'));
     const plain = await customer();
     const buy = (id: string) => f.paid('Cashier', f.takeaway([ITEM(m.mango.size, 2, '600.00')], '600.00', m.counter, { customer_id: id }), f.payment('600.00', [f.cash('600.00')]));
-    const same = ({ bill }: Json) => ({ ...bill, id: 0, bill_number: 0, order_id: 0, order_number: 0, token_no: 0, paid_at: 0, payments: bill.payments.map((p: Json) => ({ ...p, id: 0 })) });
+    const same = ({ bill }: Json) => ({ ...bill, id: 0, bill_number: 0, bill_label: '', order_id: 0, order_number: 0, token_no: 0, paid_at: 0, payments: bill.payments.map((p: Json) => ({ ...p, id: 0 })) });
     expect(await levelName(rich.id)).toBe('Gold');
     expect(same(await buy(rich.id))).toEqual(same(await buy(plain.id)));
     const state = async () => (await h.admin.query(`SELECT ${['pos_order', 'pos_bill', 'pos_payment', 'pos_refund', 'pos_customer_ledger', 'pos_cash_entry', 'menu_item_size']
@@ -653,7 +653,7 @@ describe('AC-13: the migration', () => {
     }
     await db.query(`INSERT INTO pos_customer (id, branch_id, name, phone, created_by) VALUES (gen_random_uuid(), 'b-1', 'Ali', '0300 1234567', $1)`, [owner]);
     const old = await shape();
-    const person = async () => (await db.query(`SELECT to_jsonb(c) - '{group_id,allergy,preference}'::text[] AS row FROM pos_customer c`)).rows;
+    const person = async () => (await db.query(`SELECT to_jsonb(c) - '{group_id,allergy,preference,no_contact_via,no_contact_by,no_contact_at,birthday,special_day_1,special_day_1_name,special_day_2,special_day_2_name}'::text[] AS row FROM pos_customer c`)).rows;
     const ali = await person();
     await runAuthoritativeMigrate(url, schema);
     expect(await levels()).toEqual([...seeded('b-1'), ...seeded('b-2')]);

@@ -8,7 +8,7 @@ import type { OrderType } from '../domain/order-types.js';
 import type { DayReport, SalesRow, StockLinks } from '../domain/report-types.js';
 import { paisa } from '../domain/schemas.js';
 import { readDiscountsAsAt, readRefunds, readSpares, rupees } from './pos5-sql.js';
-import { CASH_OUT_SPLIT_SQL, REPORT_SQL, STOCK_LINKS_SQL, type ReportStatement } from './report-sql.js';
+import { CASH_OUT_SPLIT_SQL, REPORT_SQL, STOCK_LINKS_SQL, TAX_BY_RATE_SQL, type ReportStatement } from './report-sql.js';
 import { readLocationNames } from '../../inventory/application/location-read-contract.js';
 import { readWriteoffs } from './rider-writeoff.js';
 import { ts } from './sql-time.js';
@@ -70,6 +70,7 @@ export async function dayReport(pool: Pool, auth: AuthContext, dayIdAsked: strin
     const report = await assemble(client, auth, dayId, results);
     report.stock_links = await stockLinks(client, auth, dayId);
     await cashOutSplit(client, dayId, report);
+    report.money.tax_by_rate = (await client.query<DayReport['money']['tax_by_rate'][number]>({ name: 'mahir113-report-tax', text: TAX_BY_RATE_SQL, values: [dayId] })).rows;
     return report;
   }, 'Read and rollback failed', true);
 }
@@ -237,7 +238,8 @@ async function assemble(client: PoolClient, auth: AuthContext, dayId: string, r:
     rider_debt_received: r.R2_debt_received.map(x => ({ rider_id: String(x.rider_id), name: riders.get(String(x.rider_id)) ?? '', amount: m(x.amount), count: n(x.payments) })),
     collections: r.R2_collections.map(x => ({ method_name: String(x.method_name), kind: String(x.method_kind), amount: m(x.amount), count: n(x.collections) })),
     tax_collected: money(paisa(head.bill_tax) - refundTax),
-    shifts, expenses_by_head: [], handovers_by_receiver: [],
+    // Mahir 11.3, 1.10: filled by their own statements in the same transaction.
+    tax_by_rate: [], shifts, expenses_by_head: [], handovers_by_receiver: [],
     cash_total: {
       expected: money(shifts.reduce((sum, x) => sum + signed(x.expected_cash), 0n)),
       counted: counted && shifts.length > 0 ? money(shifts.reduce((sum, x) => sum + signed(x.counted_cash!), 0n)) : null,

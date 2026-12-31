@@ -1,6 +1,8 @@
 interface Breadcrumb {
   title: string;
   crumbs: string[];
+  /** The address of a crumb above the page, where the design makes it a link (Mahir 11.1). */
+  links?: Readonly<Record<string, string>>;
 }
 
 export function getBreadcrumb(pathname: string): Breadcrumb {
@@ -89,6 +91,9 @@ export function getBreadcrumb(pathname: string): Breadcrumb {
   }
   // Mahir 7.3.
   if (pathname === '/admin/devices') return { title: 'Devices and logins', crumbs: ['Users', 'Devices and logins'] };
+  // Mahir 11.1.
+  if (pathname === '/admin/activity') return { title: 'Activity', crumbs: ['Users', 'Activity'] };
+  if (pathname === '/admin/activity/order-trail') return { title: 'Order trail', crumbs: ['Users', 'Activity', 'Order trail'], links: { Activity: '/admin/activity' } };
   // Mahir 7.1 (mahir-7.1-custom-roles-contract 7).
   if (pathname === '/admin/permissions/compare') {
     return { title: 'Compare all roles', crumbs: ['Users', 'Roles & permissions', 'Compare all roles'] };
@@ -118,6 +123,10 @@ export function getBreadcrumb(pathname: string): Breadcrumb {
   if (pathname === '/pos/customers') return { title: 'Customers', crumbs: ['Customers'] };
   // CRM-2 (crm-2-customer-lists-contract 5).
   if (pathname === '/pos/customer-lists') return { title: 'Customer lists', crumbs: ['Customers', 'Customer lists'] };
+  // CRM-3 (crm-3-follow-up-calls-contract 5).
+  if (pathname === '/pos/follow-up-calls') return { title: 'Follow-up calls', crumbs: ['Customers', 'Follow-up calls'] };
+  // CRM-4 (crm-4-special-days-contract 5).
+  if (pathname === '/pos/special-days') return { title: 'Special days', crumbs: ['Customers', 'Special days'] };
   // CRM-1 (crm-1-customer-page-contract 4).
   if (/^\/pos\/customers\/[^/]+$/.test(pathname)) return { title: 'Customer', crumbs: ['Customers', 'Customer'] };
   // Mahir 9.1 (mahir-9.1-complaints-reviews-contract 6).
@@ -137,6 +146,7 @@ export function getBreadcrumb(pathname: string): Breadcrumb {
   if (pathname === '/pos/reports/hours') return { title: 'Hourly sales', crumbs: ['Sale reports', 'Hourly sales'] };
   if (pathname === '/pos/reports/cancellations') return { title: 'Cancellations', crumbs: ['Sale reports', 'Cancellations'] };
   if (pathname === '/pos/reports/discounts') return { title: 'Discounts', crumbs: ['Sale reports', 'Discounts'] };
+  if (pathname === '/pos/reports/menu-engineering') return { title: 'Menu engineering', crumbs: ['Sale reports', 'Menu engineering'] };
   if (pathname === '/pos/reports/timing') return { title: 'Kitchen & delivery time', crumbs: ['Sale reports', 'Kitchen & delivery time'] };
   if (pathname === '/pos/reports/waiters') return { title: 'Waiter', crumbs: ['Sale reports', 'Waiter'] };
   if (pathname === '/pos/reports/day') return { title: 'Day report', crumbs: ['Sale reports', 'Day report'] };
