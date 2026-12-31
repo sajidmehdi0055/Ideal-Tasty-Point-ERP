@@ -21,7 +21,8 @@ async function state(): Promise<Json> {
   for (const { t } of await rows(`SELECT table_name AS t FROM information_schema.tables WHERE table_schema = $1 AND table_type = 'BASE TABLE' ORDER BY 1`, [h.schema])) {
     if (['pgmigrations', 'acc_purchase_tax_setting', 'acc_month_close'].includes(t)) continue;
     const without = t === 'acc_account' ? `WHERE system_key IS DISTINCT FROM 'PURCHASE_TAX_CLAIM'` : t === 'acc_audit' ? `WHERE after_data->>'system_key' IS DISTINCT FROM 'PURCHASE_TAX_CLAIM'` : '';
-    result[t] = (await rows(`SELECT count(*)::int || ':' || md5(COALESCE(string_agg(x::text, '|' ORDER BY x::text), '')) AS m FROM ${t} x ${without}`))[0]!.m;
+    const row = t === 'acc_month' ? `(to_jsonb(x) - 'close_id')::text` : 'x::text';
+    result[t] = (await rows(`SELECT count(*)::int || ':' || md5(COALESCE(string_agg(${row}, '|' ORDER BY ${row}), '')) AS m FROM ${t} x ${without}`))[0]!.m;
   }
   return result;
 }

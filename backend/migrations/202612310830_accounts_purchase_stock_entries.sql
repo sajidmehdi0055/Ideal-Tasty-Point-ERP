@@ -90,6 +90,9 @@ BEGIN
     EXECUTE format('CREATE TRIGGER %I BEFORE TRUNCATE ON %I FOR EACH STATEMENT EXECUTE FUNCTION acc_reject_mutation()', t || '_no_truncate', t);
   END LOOP;
 END $$;
+-- The closing that locked the month last. Only acc_close_month writes it (no grant), the month guard wants a new one for every lock: a closing locks once. No foreign key: the
+-- guard finds the row itself, and two tables that point at each other cannot be restored without switching triggers off.
+ALTER TABLE acc_month ADD COLUMN close_id uuid;
 
 -- 4. Inventory read contract (Inventory-owned, SELECT only). Every event of purchase and stock that is not inside the opening entry: dated from
 --    p_start on, or written after p_known (its cut-off). An opening version of a supplier: only the time of writing counts (10.2 contract 6).
@@ -354,13 +357,18 @@ BEGIN
     RETURN 'ALREADY_POSTED';
   END IF;
   -- The steps are a fixed list, so the source key can never be a new one for an old event.
-  IF NOT COALESCE(p_step = ANY (CASE p_kind WHEN 'SUPPLIER_PART' THEN ARRAY['COUNTED', 'REVERSED'] WHEN 'WASTAGE' THEN ARRAY['APPROVED'] ELSE ARRAY['SAVED'] END), false) THEN
+  IF NOT COALESCE(p_step = ANY (CASE p_kind WHEN 'SUPPLIER_PART' THEN ARRAY['COUNTED', 'REVERSED'] WHEN 'WASTAGE' THEN ARRAY['APPROVED']
+       WHEN 'PURCHASE_BILL' THEN ARRAY['SAVED'] WHEN 'PURCHASE_RETURN' THEN ARRAY['SAVED'] WHEN 'SUPPLIER_OPENING' THEN ARRAY['SAVED'] END), false) THEN
     RETURN 'EVENT_NOT_FOUND';
   END IF;
   -- Also "not found": of another branch, not counted yet, or inside the opening entry (the rule of inventory_accounts_events_read, asked for this one event).
   SELECT f.* INTO facts FROM inventory_accounts_event_read(p_branch_id, p_kind, p_id, p_step) f;
   IF NOT FOUND OR facts.written_at IS NULL OR (facts.written_at <= books.cut_off_at AND (p_kind = 'SUPPLIER_OPENING' OR facts.event_date < books.start_date)) THEN
     RETURN 'EVENT_NOT_FOUND';
+  END IF;
+  -- Written since this transaction began, so perhaps in it: its lines can still change. Posted once it is saved.
+  IF facts.written_at >= now() THEN
+    RETURN 'NOT_SETTLED';
   END IF;
   -- A part is taken back only after it was given: its entry comes first, unless the opening held it.
   IF p_step = 'REVERSED' AND NOT EXISTS (SELECT 1 FROM acc_entry e WHERE e.branch_id = p_branch_id AND e.source_kind = p_kind AND e.source_id = p_id AND e.source_step = 'COUNTED')
@@ -462,7 +470,7 @@ END $$;
 -- posting functions. Call it as the first statement of the transaction: everything written up to now() is in it, a record still being saved gives NOT_SETTLED (begin again).
 -- p_accepted: the places the Owner was shown and closes without a count (PKQ-261); one more than these refuses.
 CREATE FUNCTION acc_close_month(p_branch_id text, p_month_id uuid, p_user_id uuid, p_accepted uuid[]) RETURNS text LANGUAGE plpgsql SECURITY DEFINER AS $$
-DECLARE month record; books record; f record; v_known timestamptz := now(); v_role text; v_no smallint; v_entry uuid; v_missing text; v_rest numeric;
+DECLARE month record; books record; f record; v_known timestamptz := now(); v_role text; v_no smallint; v_entry uuid; v_close uuid; v_missing text; v_rest numeric;
 BEGIN
   IF pg_is_in_recovery() THEN
     RETURN 'READ_ONLY_COPY';
@@ -511,12 +519,13 @@ BEGIN
                    (3, 'FOOD_USED', CASE WHEN v_no = 1 THEN f.count_difference ELSE 0 END, 'Ginti ke farq'), (4, 'STOCK', -f.used, 'Ginti ke baad stock')) AS v(ord, key, amount, remark)
       LEFT JOIN acc_account a ON a.branch_id = p_branch_id AND a.system_key = v.key WHERE v.amount <> 0;
     END IF;
+    v_close := gen_random_uuid();
     INSERT INTO acc_month_close (id, branch_id, month_id, close_no, entry_id, known_at, opening_stock, purchases, returned, returned_lost, wasted, adjusted, count_difference, closing_stock, food_used,
       uncounted, unvalued, closed_by)
-    VALUES (gen_random_uuid(), p_branch_id, p_month_id, v_no, v_entry, v_known, f.opening_stock, f.purchases, f.returned, f.returned_lost, f.wasted, f.adjusted, f.count_difference, f.closing_stock,
+    VALUES (v_close, p_branch_id, p_month_id, v_no, v_entry, v_known, f.opening_stock, f.purchases, f.returned, f.returned_lost, f.wasted, f.adjusted, f.count_difference, f.closing_stock,
       f.posted_before + f.used + f.returned_lost, f.uncounted, f.unvalued, p_user_id);
   END IF;
-  UPDATE acc_month SET status = 'LOCKED', changed_by = p_user_id, reason = NULL WHERE id = p_month_id;
+  UPDATE acc_month SET status = 'LOCKED', changed_by = p_user_id, reason = NULL, close_id = COALESCE(v_close, close_id) WHERE id = p_month_id;
   RETURN 'LOCKED';
 END $$;
 
@@ -546,16 +555,21 @@ BEGIN
   END IF;
   IF NEW.status = 'LOCKED' THEN
     -- 10.4b: also bills, payments and wastage without an entry, and the earlier months. A month of the books is locked by acc_close_month only: it posts the food cost
-    -- and leaves its row in this very transaction.
+    -- and names the row it wrote. That row is newer than the one of the last lock, so a closing before a reopening never locks again, also not in its own transaction.
     PERFORM acc_check_month_lock(OLD.branch_id, OLD.start_date, OLD.end_date);
     IF EXISTS (SELECT 1 FROM acc_books_start(OLD.branch_id) b WHERE OLD.start_date >= b.start_date)
-       AND NOT EXISTS (SELECT 1 FROM acc_month_close c WHERE c.month_id = OLD.id AND c.created_tx = pg_current_xact_id() AND c.created_at >= now()) THEN
+       AND (NEW.close_id IS NOT DISTINCT FROM OLD.close_id
+            OR NOT EXISTS (SELECT 1 FROM acc_month_close c WHERE c.id = NEW.close_id AND c.month_id = OLD.id AND c.created_tx = pg_current_xact_id()
+                           AND c.close_no = (SELECT max(x.close_no) FROM acc_month_close x WHERE x.month_id = OLD.id))) THEN
       RAISE EXCEPTION 'MONTH_CLOSE_REQUIRED: a month of the books is locked together with its food cost entry';
     END IF;
     NEW.reason := NULL;
   ELSE
     IF actor_role <> 'OWNER' THEN
       RAISE EXCEPTION 'ACC_OWNER_ONLY: only an Owner reopens a locked month';
+    END IF;
+    IF NEW.close_id IS DISTINCT FROM OLD.close_id THEN
+      RAISE EXCEPTION 'Month: only a closing names itself';
     END IF;
     IF EXISTS (SELECT 1 FROM acc_entry e JOIN acc_entry_state s ON s.id = e.id
                WHERE e.branch_id = OLD.branch_id AND e.kind = 'OPENING' AND e.entry_date > OLD.end_date AND s.state <> 'REVERSED') THEN
@@ -662,9 +676,11 @@ BEGIN
 END $$;
 
 -- 10. Amounts are numbers. For PostgreSQL 'NaN' is greater than every number and equal to itself, so "> 0", "total = sum" and "debit = credit" let it through, and one such row makes every
---     sum above it NaN for ever (security review of 10.4a). One check per table on everything the figures of 10.2 to 10.4 are made of. Infinity does not fit these columns.
+--     sum above it NaN for ever (security review of 10.4a). One check per table on what the entries of purchase and stock (10.4) are made of, and on the ledger lines. NOT covered: the
+--     amounts of the POS (bills, payments, shifts, customer and rider ledgers: figures of 10.2 and 10.3) and of production. Infinity does not fit these columns.
 --     A row that already breaks it stops the migration: nothing is changed and the message names the row. It is history, so it is not repaired here: the Owner decides the right amount
---     (guardrail 7), it is corrected with its triggers off, and the migration is run again.
+--     (guardrail 7). It is corrected in ONE transaction that begins with SET LOCAL session_replication_role = replica (superuser; it ends with the transaction), never with DISABLE TRIGGER,
+--     which holds for everybody and stays when forgotten. No trigger runs, so no audit row is written: who, when, table, id, old and new amount are written down by hand. Then run it again.
 DO $$ DECLARE t record; v_bad text;
 BEGIN
   FOR t IN SELECT * FROM (VALUES
@@ -723,6 +739,66 @@ BEGIN
   END LOOP;
 END $$;
 
+-- 12. A paper that the ledger posts gets no line after it was saved (security review of 10.4b): the checks of 4.2 and 4.3 looked at the sums only when the paper itself was written, so a line
+--     could be added to a saved return or bill, and P3 or the stock followed it. Payment parts (0770), lines of wastage, adjustments and counts are closed already by their own guards.
+-- 12a. The paper of a new line, or the receipt of a new bill, was written in this very transaction (its xmin; so these rows are not written under a SAVEPOINT, as the parts of 0770).
+CREATE FUNCTION inventory_check_line_with_paper() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE v_xmin xid; v_line jsonb := to_jsonb(NEW);
+BEGIN
+  CASE TG_TABLE_NAME
+    WHEN 'purchase_return_line' THEN SELECT p.xmin INTO v_xmin FROM purchase_return p WHERE p.id = (v_line->>'purchase_return_id')::uuid;
+    WHEN 'purchase_bill_line' THEN SELECT p.xmin INTO v_xmin FROM purchase_bill p WHERE p.id = (v_line->>'purchase_bill_id')::uuid;
+    ELSE SELECT p.xmin INTO v_xmin FROM goods_receipt p WHERE p.id = (v_line->>'goods_receipt_id')::uuid;
+  END CASE;
+  IF v_xmin IS DISTINCT FROM pg_current_xact_id()::xid THEN
+    RAISE EXCEPTION 'PAPER_IS_SAVED: a row of % is written only together with its paper', TG_TABLE_NAME;
+  END IF;
+  RETURN NULL;
+END $$;
+-- 12b. In that transaction the sums are looked at again for every line: SET CONSTRAINTS ... IMMEDIATE makes the check of the paper run early, and never again.
+CREATE FUNCTION inventory_check_return_line_sums() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE r record; s record;
+BEGIN
+  SELECT p.return_number, p.goods_amount, p.discount_amount, p.tax_amount, p.return_value INTO r FROM purchase_return p WHERE p.id = NEW.purchase_return_id;
+  SELECT sum(l.goods_amount) AS goods, sum(l.discount_amount) AS discount, sum(l.tax_amount) AS tax, sum(l.return_value) AS value INTO s
+  FROM purchase_return_line l WHERE l.purchase_return_id = NEW.purchase_return_id;
+  IF (s.goods, s.discount, s.tax, s.value) IS DISTINCT FROM (r.goods_amount, r.discount_amount, r.tax_amount, r.return_value) THEN
+    RAISE EXCEPTION 'Purchase return %: it needs lines that add up to its amounts', r.return_number;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM item_cost_history c WHERE c.purchase_return_line_id = NEW.id) THEN
+    RAISE EXCEPTION 'Purchase return %: every line needs its item cost row', r.return_number;
+  END IF;
+  RETURN NULL;
+END $$;
+CREATE FUNCTION inventory_check_bill_line_sums() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE b record; s record;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM goods_receipt_line l WHERE l.id = NEW.goods_receipt_line_id AND NEW.line_amount = round(l.pack_quantity * l.rate, 6)) THEN
+    RAISE EXCEPTION 'Purchase bill line %: its amount is pack quantity × rate of its receipt line', NEW.goods_receipt_line_id;
+  END IF;
+  SELECT p.bill_number, p.items_amount, p.discount_amount, p.tax_amount, p.other_charges INTO b FROM purchase_bill p WHERE p.id = NEW.purchase_bill_id;
+  SELECT sum(l.line_amount) AS items, sum(l.discount_share) AS discount, sum(l.tax_share) AS tax, sum(l.charges_share) AS charges INTO s
+  FROM purchase_bill_line l WHERE l.purchase_bill_id = NEW.purchase_bill_id;
+  IF (s.items, s.discount, s.tax, s.charges) IS DISTINCT FROM (b.items_amount, b.discount_amount, b.tax_amount, b.other_charges) THEN
+    RAISE EXCEPTION 'Purchase bill %: the lines do not add up to the bill', b.bill_number;
+  END IF;
+  RETURN NULL;
+END $$;
+-- At the commit, after the older checks of the same row (triggers run in the order of their names).
+CREATE CONSTRAINT TRIGGER purchase_return_line_sums AFTER INSERT ON purchase_return_line
+DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION inventory_check_return_line_sums();
+CREATE CONSTRAINT TRIGGER purchase_bill_line_sums AFTER INSERT ON purchase_bill_line
+DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION inventory_check_bill_line_sums();
+DO $$ DECLARE t text; f text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['purchase_return_line', 'purchase_bill_line', 'goods_receipt_line', 'purchase_bill'] LOOP
+    EXECUTE format('CREATE CONSTRAINT TRIGGER %I AFTER INSERT ON %I DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION inventory_check_line_with_paper()', t || '_paper', t);
+  END LOOP;
+  FOREACH f IN ARRAY ARRAY['inventory_check_line_with_paper()', 'inventory_check_return_line_sums()', 'inventory_check_bill_line_sums()'] LOOP
+    EXECUTE format('ALTER FUNCTION %s SET search_path = %I, pg_temp', f, current_schema());
+  END LOOP;
+END $$;
+
 -- Down Migration
 -- Refuses (and changes nothing) once such an entry or skip exists, a month was closed, the tax setting was changed, or the new account was used or edited: accounting records are never
 -- deleted. Otherwise it restores the schema before it exactly; the account this migration itself added, never used, goes with it (its audit row stays). Recovery with data: go forward.
@@ -760,6 +836,15 @@ BEGIN
     EXECUTE format('ALTER TABLE %I DROP CONSTRAINT %I', t, t || '_no_nan');
   END LOOP;
 END $$;
+DROP TRIGGER purchase_return_line_sums ON purchase_return_line;
+DROP TRIGGER purchase_bill_line_sums ON purchase_bill_line;
+DROP TRIGGER purchase_return_line_paper ON purchase_return_line;
+DROP TRIGGER purchase_bill_line_paper ON purchase_bill_line;
+DROP TRIGGER goods_receipt_line_paper ON goods_receipt_line;
+DROP TRIGGER purchase_bill_paper ON purchase_bill;
+DROP FUNCTION inventory_check_line_with_paper();
+DROP FUNCTION inventory_check_return_line_sums();
+DROP FUNCTION inventory_check_bill_line_sums();
 ALTER TABLE acc_account DISABLE TRIGGER acc_account_no_delete;
 DELETE FROM acc_account WHERE system_key = 'PURCHASE_TAX_CLAIM';
 ALTER TABLE acc_account ENABLE TRIGGER acc_account_no_delete;
@@ -939,6 +1024,7 @@ DROP FUNCTION inventory_accounts_supplier_days_read(text, date, date, timestampt
 DROP FUNCTION inventory_accounts_month_read(text, date, date, timestamptz);
 DROP FUNCTION inventory_accounts_event_read(text, text, uuid, text);
 DROP FUNCTION inventory_accounts_events_read(text, date, timestamptz);
+ALTER TABLE acc_month DROP COLUMN close_id;
 DROP TABLE acc_month_close;
 DROP TABLE acc_purchase_tax_setting;
 DROP FUNCTION acc_guard_purchase_tax_setting();

@@ -599,6 +599,7 @@ Generated from migrations up to `202612310830_accounts_purchase_stock_entries` (
 | `changed_by` | uuid | null |  |
 | `changed_at` | timestamp with time zone | null |  |
 | `reason` | text | null |  |
+| `close_id` | uuid | null |  |
 
 **Primary key**
 
@@ -1349,6 +1350,7 @@ Generated from migrations up to `202612310830_accounts_purchase_stock_entries` (
 **Constraint triggers**
 
 - `goods_receipt_line_billed`: `TRIGGER DEFERRABLE INITIALLY DEFERRED`
+- `goods_receipt_line_paper`: `TRIGGER DEFERRABLE INITIALLY DEFERRED`
 
 **Indexes**
 
@@ -1371,6 +1373,7 @@ Generated from migrations up to `202612310830_accounts_purchase_stock_entries` (
 | `goods_receipt_line_no_delete` | `BEFORE DELETE FOR EACH ROW EXECUTE FUNCTION inventory_reject_history_mutation()` |
 | `goods_receipt_line_no_truncate` | `BEFORE TRUNCATE FOR EACH STATEMENT EXECUTE FUNCTION inventory_reject_history_mutation()` |
 | `goods_receipt_line_no_update` | `BEFORE UPDATE FOR EACH ROW EXECUTE FUNCTION inventory_reject_history_mutation()` |
+| `goods_receipt_line_paper` | `AFTER INSERT DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION inventory_check_line_with_paper()` |
 | `goods_receipt_line_validate_po` | `BEFORE INSERT FOR EACH ROW EXECUTE FUNCTION inventory_validate_goods_receipt_line_po()` |
 
 ### goods_receipt_request
@@ -7900,6 +7903,7 @@ Customer reviews typed by staff (slice 9.1): food, delivery, staff 1 to 5; never
 **Constraint triggers**
 
 - `purchase_bill_lines_complete`: `TRIGGER DEFERRABLE INITIALLY DEFERRED`
+- `purchase_bill_paper`: `TRIGGER DEFERRABLE INITIALLY DEFERRED`
 - `purchase_bill_parts_complete`: `TRIGGER DEFERRABLE INITIALLY DEFERRED`
 
 **Indexes**
@@ -7921,6 +7925,7 @@ Customer reviews typed by staff (slice 9.1): food, delivery, staff 1 to 5; never
 | `purchase_bill_immutable` | `BEFORE DELETE OR UPDATE FOR EACH ROW EXECUTE FUNCTION inventory_reject_history_mutation()` |
 | `purchase_bill_lines_complete` | `AFTER INSERT DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION inventory_check_purchase_bill_lines()` |
 | `purchase_bill_no_truncate` | `BEFORE TRUNCATE FOR EACH STATEMENT EXECUTE FUNCTION inventory_reject_history_mutation()` |
+| `purchase_bill_paper` | `AFTER INSERT DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION inventory_check_line_with_paper()` |
 | `purchase_bill_parts_complete` | `AFTER INSERT DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION inventory_check_supplier_payment_parts()` |
 
 ### purchase_bill_file
@@ -8015,6 +8020,11 @@ Customer reviews typed by staff (slice 9.1): food, delivery, staff 1 to 5; never
 - `purchase_bill_line_no_nan`: `CHECK (line_amount <> 'NaN'::numeric AND discount_share <> 'NaN'::numeric AND tax_share <> 'NaN'::numeric AND charges_share <> 'NaN'::numeric AND landed_amount <> 'NaN'::numeric)`
 - `purchase_bill_line_tax_share_check`: `CHECK (tax_share >= 0::numeric)`
 
+**Constraint triggers**
+
+- `purchase_bill_line_paper`: `TRIGGER DEFERRABLE INITIALLY DEFERRED`
+- `purchase_bill_line_sums`: `TRIGGER DEFERRABLE INITIALLY DEFERRED`
+
 **Indexes**
 
 | Name | Kind | Definition |
@@ -8029,6 +8039,8 @@ Customer reviews typed by staff (slice 9.1): food, delivery, staff 1 to 5; never
 | `purchase_bill_line_guard` | `BEFORE INSERT FOR EACH ROW EXECUTE FUNCTION inventory_guard_purchase_bill_line()` |
 | `purchase_bill_line_immutable` | `BEFORE DELETE OR UPDATE FOR EACH ROW EXECUTE FUNCTION inventory_reject_history_mutation()` |
 | `purchase_bill_line_no_truncate` | `BEFORE TRUNCATE FOR EACH STATEMENT EXECUTE FUNCTION inventory_reject_history_mutation()` |
+| `purchase_bill_line_paper` | `AFTER INSERT DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION inventory_check_line_with_paper()` |
+| `purchase_bill_line_sums` | `AFTER INSERT DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION inventory_check_bill_line_sums()` |
 
 ### purchase_demand
 
@@ -8755,6 +8767,11 @@ Customer reviews typed by staff (slice 9.1): food, delivery, staff 1 to 5; never
 - `purchase_return_line_tax_amount_check`: `CHECK (tax_amount >= 0::numeric)`
 - `purchase_return_line_value`: `CHECK (return_value >= 0::numeric AND return_value = (goods_amount - discount_amount + tax_amount))`
 
+**Constraint triggers**
+
+- `purchase_return_line_paper`: `TRIGGER DEFERRABLE INITIALLY DEFERRED`
+- `purchase_return_line_sums`: `TRIGGER DEFERRABLE INITIALLY DEFERRED`
+
 **Indexes**
 
 | Name | Kind | Definition |
@@ -8772,6 +8789,8 @@ Customer reviews typed by staff (slice 9.1): food, delivery, staff 1 to 5; never
 | `purchase_return_line_guard` | `BEFORE INSERT FOR EACH ROW EXECUTE FUNCTION inventory_guard_purchase_return_line()` |
 | `purchase_return_line_immutable` | `BEFORE DELETE OR UPDATE FOR EACH ROW EXECUTE FUNCTION inventory_reject_history_mutation()` |
 | `purchase_return_line_no_truncate` | `BEFORE TRUNCATE FOR EACH STATEMENT EXECUTE FUNCTION inventory_reject_history_mutation()` |
+| `purchase_return_line_paper` | `AFTER INSERT DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION inventory_check_line_with_paper()` |
+| `purchase_return_line_sums` | `AFTER INSERT DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION inventory_check_return_line_sums()` |
 
 ### push_delivery
 
@@ -12397,7 +12416,9 @@ Bodies are in the migration files.
 | `inventory_check_adjustment_movement_linked` |  | `trigger` | plpgsql |
 | `inventory_check_approval_item_kitchen_stock_up_audited` |  | `trigger` | plpgsql |
 | `inventory_check_batch_recipe_cycle` |  | `trigger` | plpgsql |
+| `inventory_check_bill_line_sums` |  | `trigger` | plpgsql |
 | `inventory_check_count_adjustment_linked` |  | `trigger` | plpgsql |
+| `inventory_check_line_with_paper` |  | `trigger` | plpgsql |
 | `inventory_check_production_movement_linked` |  | `trigger` | plpgsql |
 | `inventory_check_production_reversal_complete` |  | `trigger` | plpgsql |
 | `inventory_check_purchase_bill_lines` |  | `trigger` | plpgsql |
@@ -12412,6 +12433,7 @@ Bodies are in the migration files.
 | `inventory_check_repeat_order_version` |  | `trigger` | plpgsql |
 | `inventory_check_requisition_status` | `p_id uuid` | `void` | plpgsql |
 | `inventory_check_requisition_status_trigger` |  | `trigger` | plpgsql |
+| `inventory_check_return_line_sums` |  | `trigger` | plpgsql |
 | `inventory_check_sale_consumption_complete` |  | `trigger` | plpgsql |
 | `inventory_check_sale_movement_linked` |  | `trigger` | plpgsql |
 | `inventory_check_settlement_finalised` |  | `trigger` | plpgsql |
