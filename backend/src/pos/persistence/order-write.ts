@@ -238,12 +238,13 @@ export async function createOrderInTransaction(
   // Mahir 1.5 (5.2, D-8): the order's kitchen and bill remarks, written here once and never changed.
   const kitchenRemark = body.kitchen_remark ?? null;
   const billRemark = body.bill_remark ?? null;
-  const inserted = (await client.query<{ created_at: string }>({
+  // CRM-6 (R-3): the kept allergy is written by the database (pos_guard_order_customer), never by this statement.
+  const inserted = (await client.query<{ created_at: string; customer_allergy: string | null }>({
     name: 'mahir15-insert-order',
     text: `INSERT INTO pos_order (id, branch_id, order_number, business_day_id, token_no, order_type, pos_table_id, customer_name, customer_phone,
              delivery_address, pos_counter_id, taken_by, items_total, delivery_area_id, area_delivery_charge, customer_id, order_reference,
              waiter_id, covers, kitchen_remark, bill_remark)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21) RETURNING ${ts('created_at')} AS created_at`,
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21) RETURNING ${ts('created_at')} AS created_at, customer_allergy`,
     values: [orderId, branch, orderNumber, day.id, tokenOrder ? day.last_token : null, body.order_type, body.pos_table_id ?? null,
       customerName, customerPhone, body.delivery_address ?? null, body.pos_counter_id, auth.userId, cart.total,
       area?.id ?? null, area?.delivery_charge ?? '0.00', customer?.id ?? null, orderReference, waiter?.id ?? null, covers,
@@ -316,7 +317,7 @@ export async function createOrderInTransaction(
     order: {
       ...row, pos_table_id: body.pos_table_id ?? null, pos_counter_id: body.pos_counter_id, customer_phone: customerPhone,
       delivery_address: body.delivery_address ?? null, kitchen_remark: kitchenRemark, bill_remark: billRemark,
-      taken_by: auth.userId, taken_by_name: refs.user_name ?? '', done_by_name: null,
+      customer_allergy: inserted.customer_allergy, taken_by: auth.userId, taken_by_name: refs.user_name ?? '', done_by_name: null,
       last_batch_no: 1, lines: orderLines, tickets: orderTickets, bill: null, credit_request: null,
       delivery_area: area ? { id: area.id, name: area.name, name_ur: area.name_ur } : null,
       area_delivery_charge: area?.delivery_charge ?? '0.00', delivery_charge: change?.new_charge ?? area?.delivery_charge ?? '0.00',
@@ -334,44 +335,26 @@ export async function addLinesInTransaction(
 ): Promise<CreatedOrder> {
   const branch = auth.branchId;
   // Mahir 3.6b (S-3): added lines are priced for the order's own type (fixed once sent).
-  const exists = (await client.query<{ id: string; order_type: OrderType }>({
-    name: 'mahir36b-order-exists', text: 'SELECT id, order_type FROM pos_order WHERE id = $1 AND branch_id = $2', values: [input.orderId, branch],
-  })).rows[0];
-  if (!exists) throw orderNotFound();
+  const exists = await orderOfBranch(client, branch, input.orderId);
   const menu = await readCartMenu(client, branch, cartReferences(input.body.lines), exists.order_type);
   const cart = buildCart(input.body.lines, menu, { expectedTotal: input.body.expected_batch_total, totalField: 'expected_batch_total' },
     cartAccess(auth));
-  const locked = (await client.query<{
-    kitchen_status: string; last_batch_no: number; items_total: string; paid: boolean; order_type: OrderType; waiter_id: string | null; covers: number | null;
-  }>({
-    name: 'mahir14-lock-order', text: `SELECT kitchen_status, last_batch_no, items_total::text AS items_total, paid_at IS NOT NULL AS paid,
-                                         order_type, waiter_id, covers::int AS covers
-                                       FROM pos_order WHERE id = $1 FOR UPDATE`,
-    values: [input.orderId],
-  })).rows[0]!;
-  markRecordLocked(client, 'POS_ORDER', input.orderId);
-  // POS-3 (pos-3-contract.md 6.6, R-49, PKQ-27): a paid order gets no items; none while a credit approval waits.
-  if (locked.paid) throw new AppError(409, 'ORDER_PAID', 'This order is paid; take a new order for the extra item');
-  const pending = (await client.query<{ id: string }>({
-    name: 'pos3-order-pending-request', text: `SELECT id FROM pos_credit_request WHERE order_id = $1 AND status = 'PENDING'`, values: [input.orderId],
-  })).rows[0];
-  if (pending) {
-    throw new AppError(409, 'CREDIT_APPROVAL_PENDING', 'A credit approval of this order is waiting; no items can be added now', {
-      credit_request: await readCreditRequest(client, branch, pending.id),
-    });
-  }
-  if (locked.kitchen_status === 'DONE') throw new AppError(409, 'ORDER_DONE', 'This order is Done; take a new order instead');
+  const locked = await lockOpenOrder(client, branch, input.orderId);
   if (locked.last_batch_no >= 99) throw new AppError(409, 'BATCH_LIMIT', 'An order can have at most 99 batches of added items');
   // Mahir 1.4 (5.3, D-6): the waiter and covers of a dine-in order, changed only with "Add items" (absent = unchanged, null = cleared).
+  // CRM-6 (R-2): its customer too. The guard writes the name, phone and allergy of a changed customer, and the allergy
+  // of this moment for the new batch of an order with a customer (R-3).
   const header = await dineInChange(client, branch, input.body, locked);
   const batchNo = locked.last_batch_no + 1;
-  const after = (await client.query<{ items_total: string }>({
-    name: 'mahir14-raise-batch',
+  const after = (await client.query<{ items_total: string; customer_allergy: string | null }>({
+    name: 'crm6-raise-batch',
     text: `UPDATE pos_order SET last_batch_no = last_batch_no + 1, items_total = items_total + $2::numeric, kitchen_status = 'IN_KITCHEN', ready_at = NULL,
-             waiter_id = CASE WHEN $3::boolean THEN $4::uuid ELSE waiter_id END, covers = CASE WHEN $5::boolean THEN $6::smallint ELSE covers END
-           WHERE id = $1 RETURNING items_total::text AS items_total`,
-    values: [input.orderId, cart.total, header.waiterChanged, header.waiterId, header.coversChanged, header.covers],
+             waiter_id = CASE WHEN $3::boolean THEN $4::uuid ELSE waiter_id END, covers = CASE WHEN $5::boolean THEN $6::smallint ELSE covers END,
+             customer_id = CASE WHEN $7::boolean THEN $8::uuid ELSE customer_id END
+           WHERE id = $1 RETURNING items_total::text AS items_total, customer_allergy`,
+    values: [input.orderId, cart.total, header.waiterChanged, header.waiterId, header.coversChanged, header.covers, header.customerChanged, header.customerId],
   })).rows[0]!;
+  const allergyChanged = after.customer_allergy !== locked.customer_allergy;
   const maxLine = (await client.query<{ n: number }>({
     name: 'pos2-max-line', text: 'SELECT COALESCE(max(line_no), 0)::int AS n FROM pos_order_line WHERE order_id = $1', values: [input.orderId],
   })).rows[0]!.n;
@@ -382,22 +365,95 @@ export async function addLinesInTransaction(
     before: {
       items_total: locked.items_total, last_batch_no: locked.last_batch_no,
       ...(header.waiterChanged ? { waiter_id: locked.waiter_id } : {}), ...(header.coversChanged ? { covers: locked.covers } : {}),
+      ...(header.customerChanged ? { customer_id: locked.customer_id } : {}), ...(allergyChanged ? { allergy: locked.customer_allergy } : {}),
     },
     after: {
       items_total: after.items_total, last_batch_no: batchNo, lines: auditLines(lines),
       ...(header.waiterChanged ? { waiter_id: header.waiterId } : {}), ...(header.coversChanged ? { covers: header.covers } : {}),
+      ...(header.customerChanged ? { customer_id: header.customerId } : {}), ...(allergyChanged ? { allergy: after.customer_allergy } : {}),
     },
   });
   // The whole order is the answer (6.6); read in this transaction, it is the save's own state.
   const order = (await readOrder(client, branch, input.orderId))!;
   const newTicketIds = new Set(tickets.map(ticket => ticket.id));
   // Mahir 1.4 (5.3): a changed waiter / covers re-publishes the order's other tickets that are not CANCELLED (the KDS
-  // card shows them); lock order orders -> tickets (POS-4 2.4).
-  const others = header.waiterChanged || header.coversChanged
-    ? (await lockOrderTickets(client, [input.orderId])).filter(ticket => !newTicketIds.has(ticket.id) && ticket.status !== 'CANCELLED').map(ticket => ticket.id)
+  // card shows them); lock order orders -> tickets (POS-4 2.4). CRM-6: a changed customer or kept allergy too.
+  const others = header.waiterChanged || header.coversChanged || header.customerChanged || allergyChanged
+    ? (await openTicketIds(client, input.orderId)).filter(id => !newTicketIds.has(id))
     : [];
   const cards = await readCards(client, [...newTicketIds, ...others]);
   return { order, menuVersion: cart.menuVersion, live: { order: rowOf(order), tickets: cards } };
+}
+
+/** The order's tickets that are not CANCELLED, locked (lock order orders -> tickets, POS-4 2.4): the cards a changed order header re-publishes. */
+async function openTicketIds(client: PoolClient, orderId: string): Promise<string[]> {
+  return (await lockOrderTickets(client, [orderId])).filter(ticket => ticket.status !== 'CANCELLED').map(ticket => ticket.id);
+}
+
+/** The order of the caller's branch (another branch's or an unknown id: 404), before it is locked. */
+async function orderOfBranch(client: PoolClient, branchId: string, orderId: string): Promise<{ id: string; order_type: OrderType }> {
+  const order = (await client.query<{ id: string; order_type: OrderType }>({
+    name: 'mahir36b-order-exists', text: 'SELECT id, order_type FROM pos_order WHERE id = $1 AND branch_id = $2', values: [orderId, branchId],
+  })).rows[0];
+  if (!order) throw orderNotFound();
+  return order;
+}
+
+interface LockedOrder {
+  kitchen_status: string; last_batch_no: number; items_total: string; paid: boolean; order_type: OrderType; waiter_id: string | null; covers: number | null;
+  customer_id: string | null; customer_allergy: string | null;
+}
+
+/**
+ * The lock and the checks "Add items" and the change of a dine-in order's customer (CRM-6) share, in this order: the
+ * order FOR UPDATE, 409 ORDER_PAID, CREDIT_APPROVAL_PENDING, ORDER_DONE. The caller found the order in its branch.
+ */
+async function lockOpenOrder(client: PoolClient, branchId: string, orderId: string): Promise<LockedOrder> {
+  const locked = (await client.query<LockedOrder>({
+    name: 'crm6-lock-order', text: `SELECT kitchen_status, last_batch_no, items_total::text AS items_total, paid_at IS NOT NULL AS paid,
+                                      order_type, waiter_id, covers::int AS covers, customer_id, customer_allergy
+                                    FROM pos_order WHERE id = $1 FOR UPDATE`,
+    values: [orderId],
+  })).rows[0]!;
+  markRecordLocked(client, 'POS_ORDER', orderId);
+  // POS-3 (pos-3-contract.md 6.6, R-49, PKQ-27): a paid order gets no items; none while a credit approval waits.
+  if (locked.paid) throw new AppError(409, 'ORDER_PAID', 'This order is paid; take a new order for the extra item');
+  const pending = (await client.query<{ id: string }>({
+    name: 'pos3-order-pending-request', text: `SELECT id FROM pos_credit_request WHERE order_id = $1 AND status = 'PENDING'`, values: [orderId],
+  })).rows[0];
+  if (pending) {
+    throw new AppError(409, 'CREDIT_APPROVAL_PENDING', 'A credit approval of this order is waiting; no items can be added now', {
+      credit_request: await readCreditRequest(client, branchId, pending.id),
+    });
+  }
+  if (locked.kitchen_status === 'DONE') throw new AppError(409, 'ORDER_DONE', 'This order is Done; take a new order instead');
+  return locked;
+}
+
+/**
+ * CRM-6 (crm-6-counter-kitchen-contract.md 4, R-2): the customer of a sent dine-in order set, changed or removed without
+ * new items, through the lock and checks of "Add items" (dineInChange). No batch, line or ticket is made; the same
+ * customer again writes nothing (`live` null). The guard copies the name, phone and allergy; the audit is ORDER / SET_CUSTOMER.
+ */
+export async function setOrderCustomerInTransaction(
+  client: PoolClient, input: { orderId: string; customerId: string | null }, auth: AuthContext,
+): Promise<{ order: PosOrder; live: CreatedOrder['live'] | null }> {
+  const branch = auth.branchId;
+  await orderOfBranch(client, branch, input.orderId);
+  const locked = await lockOpenOrder(client, branch, input.orderId);
+  const header = await dineInChange(client, branch, { customer_id: input.customerId }, locked);
+  if (!header.customerChanged) return { order: (await readOrder(client, branch, input.orderId))!, live: null };
+  const after = (await client.query<{ customer_allergy: string | null }>({
+    name: 'crm6-set-order-customer', text: 'UPDATE pos_order SET customer_id = $2 WHERE id = $1 RETURNING customer_allergy', values: [input.orderId, header.customerId],
+  })).rows[0]!;
+  await appendOrderAudit(client, auth, {
+    entityType: 'ORDER', entityId: input.orderId, action: 'SET_CUSTOMER',
+    before: { customer_id: locked.customer_id, allergy: locked.customer_allergy },
+    after: { customer_id: header.customerId, allergy: after.customer_allergy },
+  });
+  const order = (await readOrder(client, branch, input.orderId))!;
+  const cards = await readCards(client, await openTicketIds(client, input.orderId));
+  return { order, live: { order: rowOf(order), tickets: cards } };
 }
 
 /** The board row (POS_ORDER live fields) of an order detail. */
@@ -433,12 +489,16 @@ function checkWaiter(waiter: WaiterRef | null): WaiterRef {
 /**
  * Add items (5.3): after the existing checks, either key on a non-dine-in order -> 409 NOT_A_DINE_IN_ORDER; a waiter
  * changed to a non-null value is read (plain read, the guard re-checks) -> 404 / 409. What changed is returned.
+ * CRM-6 (R-2): the same for `customer_id` (also the body of PUT /api/pos/orders/:id/customer): another type -> 409; a
+ * changed, non-null customer is read without a lock (the guard re-checks and writes his name, phone and allergy).
  */
 async function dineInChange(
-  client: PoolClient, branchId: string, body: AddLinesInput, locked: { order_type: OrderType; waiter_id: string | null; covers: number | null },
-): Promise<{ waiterChanged: boolean; waiterId: string | null; coversChanged: boolean; covers: number | null }> {
-  if ((body.waiter_id !== undefined || body.covers !== undefined) && locked.order_type !== 'DINE_IN') {
-    throw new AppError(409, 'NOT_A_DINE_IN_ORDER', 'Only a dine-in order has a waiter and covers');
+  client: PoolClient, branchId: string, body: Pick<AddLinesInput, 'waiter_id' | 'covers' | 'customer_id'>,
+  locked: { order_type: OrderType; waiter_id: string | null; covers: number | null; customer_id: string | null },
+): Promise<{ waiterChanged: boolean; waiterId: string | null; coversChanged: boolean; covers: number | null; customerChanged: boolean; customerId: string | null }> {
+  if (locked.order_type !== 'DINE_IN') {
+    if (body.waiter_id !== undefined || body.covers !== undefined) throw new AppError(409, 'NOT_A_DINE_IN_ORDER', 'Only a dine-in order has a waiter and covers');
+    if (body.customer_id !== undefined) throw new AppError(409, 'NOT_A_DINE_IN_ORDER', 'Only a dine-in order\'s customer can be changed');
   }
   const waiterId = body.waiter_id === undefined ? locked.waiter_id : body.waiter_id;
   const covers = body.covers === undefined ? locked.covers : body.covers;
@@ -449,8 +509,15 @@ async function dineInChange(
     })).rows[0] ?? null;
     checkWaiter(waiter);
   }
-  return { waiterChanged, waiterId, coversChanged: covers !== locked.covers, covers };
+  const customerId = body.customer_id === undefined ? locked.customer_id : body.customer_id;
+  const customerChanged = customerId !== locked.customer_id;
+  if (customerChanged && customerId !== null) await readCustomerForOrder(client, branchId, customerId, locked.order_type, false, false);
+  return { waiterChanged, waiterId, coversChanged: covers !== locked.covers, covers, customerChanged, customerId };
 }
+
+/** The 409 of a switched-off customer, shared with the guard's race mapping (CRM-6). */
+export const customerInactive = (name: string | null) =>
+  new AppError(409, 'CUSTOMER_INACTIVE', name ? `${name} is switched off; choose another customer` : 'This customer is switched off; choose another customer');
 
 /**
  * The order's customer (contract 3 A9): another branch's or an unknown id is "not found".
@@ -459,17 +526,19 @@ async function dineInChange(
  * Mahir 1.3 (D-3, PKQ-104): a Market Delivery order's customer is allowed credit (409 CREDIT_NOT_ALLOWED, as settle answers).
  * Mahir 1.11 (D-1, D-3, D-4, PKQ-62 (b)): a blacklisted customer may order, but has no Market Delivery (409
  * CUSTOMER_BLACKLISTED NO_MARKET_DELIVERY) and his DELIVERY is sent only paid in this request (PAY_FIRST otherwise).
+ * CRM-6 (contract 3, 4): `lock` false for the change of a sent dine-in order's customer: a plain read, because the guard
+ * writes the name, phone and allergy itself (a switch-off meanwhile is mapped from the guard, mapWaiterRace).
  */
-async function readCustomerForOrder(client: PoolClient, branchId: string, customerId: string, orderType: OrderType, paysNow: boolean):
+async function readCustomerForOrder(client: PoolClient, branchId: string, customerId: string, orderType: OrderType, paysNow: boolean, lock = true):
   Promise<{ id: string; name: string; phone: string }> {
   const customer = (await client.query<{ id: string; name: string; phone: string; active: boolean; credit_allowed: boolean; blacklisted: boolean;
     blacklist_reason: string | null }>({
-    name: 'mahir111-order-customer',
-    text: 'SELECT id, name, phone, active, credit_allowed, blacklisted, blacklist_reason FROM pos_customer WHERE id = $1 AND branch_id = $2 FOR UPDATE',
+    name: lock ? 'mahir111-order-customer' : 'crm6-order-customer',
+    text: `SELECT id, name, phone, active, credit_allowed, blacklisted, blacklist_reason FROM pos_customer WHERE id = $1 AND branch_id = $2${lock ? ' FOR UPDATE' : ''}`,
     values: [customerId, branchId],
   })).rows[0];
   if (!customer) throw new AppError(404, 'CUSTOMER_NOT_FOUND', 'Customer not found');
-  if (!customer.active) throw new AppError(409, 'CUSTOMER_INACTIVE', `${customer.name} is switched off; choose another customer`);
+  if (!customer.active) throw customerInactive(customer.name);
   if (orderType === 'MARKET_DELIVERY') {
     await assertCustomerMayTakeCredit(client, branchId, customer, `${customer.name} is not allowed credit`, 'NO_MARKET_DELIVERY');
   }

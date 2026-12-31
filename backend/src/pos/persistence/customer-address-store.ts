@@ -5,7 +5,7 @@ import { AppError } from '../../errors.js';
 import { readerFor, withRetriedTransaction } from '../../inventory/persistence/transaction.js';
 import { fieldOf, isUniqueViolation } from '../../platform/pg-errors.js';
 import type {
-  AddressCreateInput, AddressPatchInput, CounterCustomerInput, CustomerLookupQuery,
+  AddressCreateInput, AddressPatchInput, AllergyPreferenceInput, CounterCustomerInput, CustomerLookupQuery,
 } from '../domain/pay-schemas.js';
 import type { CounterCustomer, CustomerAddress, CustomerHistory, CustomerOrderStats, HistoryOrder } from '../domain/pay-types.js';
 import type { ApprovalRequest, ApprovalRequestRef } from '../domain/approval-types.js';
@@ -14,7 +14,7 @@ import { lockCustomer } from './bill-write.js';
 import { readLevelsOf, STATS_JSON } from './customer-figures-sql.js';
 import {
   ACTIVE_GROUP, blacklistApprovalPending, customerNotFound, customerSearch, insertCustomer, mapPhoneRace, pendingBlacklistRequest, PROFILE_COLUMNS, setBlacklist,
-  type BlacklistTarget,
+  updateCustomer, type BlacklistTarget,
 } from './customer-store.js';
 import { shareOpenDay } from './pos5-common.js';
 import { publicRequest, readApprovalRequests } from './pos5-sql.js';
@@ -34,6 +34,7 @@ type Db = Pick<PoolClient, 'query'>;
 export const MAX_ACTIVE_ADDRESSES = 20;
 
 const addressNotFound = () => new AppError(404, 'ADDRESS_NOT_FOUND', 'Address not found');
+const customerInactive = (customer: { name: string }) => new AppError(409, 'CUSTOMER_INACTIVE', `${customer.name} is switched off`);
 const duplicateAddress = () => new AppError(409, 'DUPLICATE_ADDRESS', 'This customer already has this address');
 
 const ADDRESS_JSON = `jsonb_build_object('id', a.id, 'label', a.label, 'address_text', a.address_text, 'landmark', a.landmark,
@@ -41,7 +42,7 @@ const ADDRESS_JSON = `jsonb_build_object('id', a.id, 'label', a.label, 'address_
   'created_at', ${ts('a.created_at')})`;
 const ADDRESS_SELECT = `SELECT ${ADDRESS_JSON} AS address FROM pos_customer_address a LEFT JOIN pos_delivery_area d ON d.id = a.delivery_area_id`;
 
-const COUNTER_CUSTOMER_SELECT = `SELECT c.id, c.name, c.phone, c.note, c.active, ${PROFILE_COLUMNS},
+const COUNTER_CUSTOMER_SELECT = `SELECT c.id, c.name, c.phone, c.note, c.active, c.allergy, c.preference, ${PROFILE_COLUMNS},
   COALESCE((SELECT jsonb_agg(${ADDRESS_JSON} ORDER BY a.created_at, a.id) FROM pos_customer_address a
             LEFT JOIN pos_delivery_area d ON d.id = a.delivery_area_id WHERE a.customer_id = c.id AND a.active), '[]'::jsonb) AS addresses,
   ${STATS_JSON} AS stats, ${ACTIVE_GROUP} ->> 'name' AS group_name
@@ -188,6 +189,16 @@ export async function setCustomerBlacklist(pool: Pool, auth: AuthContext, custom
 }
 
 /**
+ * CRM-6 (crm-6-counter-kitchen-contract.md 4, R-7): a Cashier's write of the allergy and the preference of an active
+ * customer, through the one customer update (its lock, statement and audit with the changed keys; same values write
+ * nothing). The answer is the Counter's credit-free customer. No order changes (R-3).
+ */
+export async function setAllergyPreference(pool: Pool, auth: AuthContext, customerId: string, input: AllergyPreferenceInput): Promise<CounterCustomer> {
+  await updateCustomer(pool, auth, customerId, input, { activeOnly: customerInactive });
+  return (await readCounterCustomer(readerFor(pool), auth.branchId, customerId))!;
+}
+
+/**
  * The BLACKLIST request of a customer (the caller's transaction): the OPEN day FOR SHARE (409 NO_OPEN_DAY), the customer
  * locked (404), not blacklisted (409 ALREADY_BLACKLISTED), no request of his waiting (409 APPROVAL_PENDING), then the one
  * request write (number, row, audit REQUEST, NEED event). Contract 13.1 E-1, E-6. With `retry`, the same requester's
@@ -241,7 +252,7 @@ export async function listAddresses(pool: Pool, branchId: string, customerId: st
 export async function addAddress(pool: Pool, auth: AuthContext, customerId: string, input: AddressCreateInput): Promise<CustomerAddress> {
   return mapAddressRace(() => withRetriedTransaction(pool, async client => {
     const customer = await lockCustomerForAddress(client, auth.branchId, customerId);
-    if (!customer.active) throw new AppError(409, 'CUSTOMER_INACTIVE', `${customer.name} is switched off`);
+    if (!customer.active) throw customerInactive(customer);
     return insertAddress(client, auth, customerId, input);
   }));
 }
@@ -303,7 +314,7 @@ export async function customerHistory(pool: Pool, branchId: string, customerId: 
   const lastOrders = (await db.query<HistoryOrder>({
     name: 'mahir13-history-orders',
     text: `SELECT o.id AS order_id, o.order_number::int AS order_number, ${ts('o.created_at')} AS created_at, o.order_type, o.order_reference,
-             o.items_total::text AS items_total,
+             o.items_total::text AS items_total, o.kitchen_remark,
              EXISTS (SELECT 1 FROM pos_cancellation x WHERE x.order_id = o.id AND x.scope = 'ORDER') AS cancelled_whole,
              COALESCE((SELECT jsonb_agg(jsonb_build_object('line_id', l.id, 'line_kind', l.line_kind, 'menu_item_id', l.menu_item_id,
                          'menu_item_size_id', l.menu_item_size_id, 'deal_part_id', l.deal_part_id, 'parent_line_id', l.parent_line_id,

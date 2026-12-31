@@ -148,6 +148,7 @@ export const createOrderSchema = z.object({
    * Mahir parity 1.2 (mahir-1.2-customer-address-contract.md 3 A9): the customer record of a takeaway or delivery
    * order (required for DELIVERY: 422 CUSTOMER_REQUIRED, see requireDeliveryCustomer). With it the server copies
    * the name and phone from the record, so customer_name / customer_phone are not sent.
+   * CRM-6 (crm-6-counter-kitchen-contract.md R-1): also, optional, on a DINE_IN order (never a typed name or phone there).
    */
   customer_id: idSchema.optional(),
   /**
@@ -195,7 +196,7 @@ export const createOrderSchema = z.object({
   const issue = (path: string, message: string) => ctx.addIssue({ code: 'custom', path: [path], message });
   const has = (field: unknown) => field !== undefined && field !== null;
   if (value.order_type === 'DINE_IN') {
-    for (const field of ['customer_name', 'customer_phone', 'delivery_address', 'customer_id'] as const) {
+    for (const field of ['customer_name', 'customer_phone', 'delivery_address'] as const) {
       if (has(value[field])) issue(field, 'A dine-in order has no customer details');
     }
   } else {
@@ -246,8 +247,13 @@ export const addLinesSchema = z.object({
   /** Mahir 1.4 (5.3, D-6): a dine-in order's waiter and covers, changed only with "Add items"; absent = unchanged, null = cleared. */
   waiter_id: waiterField,
   covers: coversField,
+  /** CRM-6 (R-2): a dine-in order's saved customer, set, changed or removed; absent = unchanged, null = removed. */
+  customer_id: idSchema.nullable().optional(),
 }).strict();
 export type AddLinesInput = z.infer<typeof addLinesSchema>;
+
+/** CRM-6 (R-2): PUT /api/pos/orders/:id/customer, the customer of a sent dine-in order without new items; null = removed. */
+export const orderCustomerSchema = z.object({ customer_id: idSchema.nullable() }).strict();
 
 export const doneSchema = z.object({ confirm_not_ready: z.boolean().optional() }).strict();
 

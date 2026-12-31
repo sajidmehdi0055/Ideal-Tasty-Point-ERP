@@ -273,7 +273,7 @@ describe('AC-7, AC-8, AC-10: rights, branches, the present list', () => {
 });
 
 describe('AC-1: allergy and preference', () => {
-  it('write, change, clear, audit; the credit stays; the Counter neither takes nor answers them', async () => {
+  it('write, change, clear, audit; the credit stays; the Counter answers them (CRM-6)', async () => {
     const who = await customer('Peanut', { credit_allowed: true, credit_limit: '900', allergy: '  Mungphali ', preference: 'Kam mirch' });
     expect(who).toMatchObject({ allergy: 'Mungphali', preference: 'Kam mirch' });
     const url = `/api/pos/customers/${who.id}`;
@@ -293,8 +293,9 @@ describe('AC-1: allergy and preference', () => {
     expect(await status('Cashier', 'PATCH', url, { allergy: 'x' })).toEqual([403, 'FORBIDDEN']);
     const seen = (await get('Cashier', `/api/pos/customers/lookup?q=${encodeURIComponent(who.phone)}`)).items[0];
     expect(seen.id).toBe(who.id);
-    for (const field of ['allergy', 'preference']) expect(seen).not.toHaveProperty(field);
-    expect(await status('Cashier', 'POST', '/api/pos/customers/counter', { name: 'X', phone: '0300-7654321', allergy: 'x' })).toEqual([400, 'VALIDATION_ERROR']);
+    // CRM-6 (R-5, R-6): the Counter's answers carry the two texts and its new-customer form takes them, with the same limits.
+    expect(seen).toMatchObject({ allergy: 'Mungphali, anda', preference: null });
+    expect(await status('Cashier', 'POST', '/api/pos/customers/counter', { name: 'Xavier', phone: '0300-7654321', allergy: 'x'.repeat(101) })).toEqual([400, 'VALIDATION_ERROR']);
   });
 });
 

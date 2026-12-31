@@ -6,7 +6,7 @@ import { idempotencyKeyOf, requestHash } from '../../platform/idempotency/idempo
 import type { Page } from '../../inventory/domain/paging.js';
 import {
   addLinesSchema, availabilitySchema, requireDeliveryCustomer, boardQuerySchema, createOrderSchema, daysQuerySchema, doneSchema, lineIdsSchema,
-  ordersQuerySchema, settingsSchema, orderFiltersSchema, cancellationsQuerySchema, withoutApproverPassword, type OrderFilters,
+  orderCustomerSchema, ordersQuerySchema, settingsSchema, orderFiltersSchema, cancellationsQuerySchema, withoutApproverPassword, type OrderFilters,
 } from '../domain/order-schemas.js';
 import {
   DELIVERY_STEPS, KITCHEN_STEPS, type BusinessDay, type DeliveryCounts, type DeliveryListRow, type KdsBoard, type KdsTicket,
@@ -129,6 +129,14 @@ export class OrderService {
     const input = addLinesSchema.parse(body);
     // POS-3 21 (MINOR-3): the order (and a CREDIT_APPROVAL_PENDING refusal) through the caller's credit view.
     return withCreditView(auth, async () => viewAnswer(auth, await this.repository.addLines(orderId, input, { key, hash: requestHash(`ADD_LINES:${orderId}`, body) }, auth)));
+  }
+
+  /** CRM-6 (contract 4, R-2): the customer of a sent dine-in order, without new items; the order through the caller's credit view, as "Add items". */
+  setCustomer(context: unknown, id: unknown, body: unknown): Promise<PosOrder> {
+    const auth = requirePermission(context, 'pos.order.create');
+    const orderId = this.orderId(id);
+    const input = orderCustomerSchema.parse(body);
+    return withCreditView(auth, async () => viewOrder(auth, await this.repository.setOrderCustomer(orderId, input.customer_id, auth)));
   }
 
   done(context: unknown, id: unknown, body: unknown): Promise<PosOrder> {

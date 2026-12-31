@@ -44,6 +44,8 @@ export function registerPosOrderRoutes(
     sendOrder(reply, await orders.createOrder(await auth(request), request.body, request.headers['idempotency-key'], { verifier, meta: requestMeta(request) })));
   app.post<IdParams>('/api/pos/orders/:id/lines', async (request, reply) =>
     sendOrder(reply, await orders.addLines(await auth(request), request.params.id, request.body, request.headers['idempotency-key'])));
+  /* CRM-6 (crm-6-counter-kitchen-contract.md 4): a sent dine-in order's customer without new items. */
+  app.put<IdParams>('/api/pos/orders/:id/customer', async request => orders.setCustomer(await auth(request), request.params.id, request.body));
   app.post<IdParams>('/api/pos/orders/:id/done', async request => orders.done(await auth(request), request.params.id, request.body));
   app.get('/api/pos/orders', async (request, reply) => sendPage(reply, await orders.listOrders(await auth(request), request.query)));
   /* Mahir parity 2.2 / 2.3 (mahir-2-order-lists-contract.md 4): read-only list totals, CSV and cancellations (static paths before /:id). */

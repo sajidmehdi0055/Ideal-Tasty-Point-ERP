@@ -154,10 +154,14 @@ describe('order customer (contract 3 A9)', () => {
     expect(createOrderSchema.safeParse(order({ order_type: 'DELIVERY', customer_id: CUSTOMER, delivery_area_id: ID, expected_delivery_charge: '0' })).success).toBe(false);
   });
 
-  it('takeaway: customer optional; dine-in: never a customer (400)', () => {
+  // CRM-6 (R-1): a dine-in order may name a saved customer; a typed name or phone stays a 400 there.
+  it('takeaway: customer optional; dine-in: a saved customer only, never a typed name or phone (400)', () => {
     expect(requireDeliveryCustomer(createOrderSchema.parse(order({}))).customer_id).toBeUndefined();
     expect(createOrderSchema.parse(order({ customer_id: CUSTOMER })).customer_id).toBe(CUSTOMER);
     expect(createOrderSchema.parse(order({ customer_name: 'Walk-in' })).customer_name).toBe('Walk-in');
-    expect(createOrderSchema.safeParse(order({ order_type: 'DINE_IN', pos_table_id: ID, customer_id: CUSTOMER })).success).toBe(false);
+    expect(createOrderSchema.parse(order({ order_type: 'DINE_IN', pos_table_id: ID, customer_id: CUSTOMER })).customer_id).toBe(CUSTOMER);
+    for (const typed of [{ customer_name: 'Walk-in' }, { customer_phone: '0300 1234567' }, { customer_id: CUSTOMER, customer_name: 'Walk-in' }]) {
+      expect(createOrderSchema.safeParse(order({ order_type: 'DINE_IN', pos_table_id: ID, ...typed })).success).toBe(false);
+    }
   });
 });

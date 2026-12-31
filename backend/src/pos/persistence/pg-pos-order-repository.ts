@@ -40,8 +40,9 @@ import { appendMenuAudit } from './menu-audit.js';
 import { currentMenuVersion } from './menu-version.js';
 import { menuWrite, Unchanged } from './menu-write.js';
 import {
-  addLinesInTransaction, appendOrderAudit, appendTicketAudit, claimRetryIdentity, consumeReadyLines, createOrderInTransaction, findRetryIdentity, lockOrderTickets,
-  markDoneInTransaction, openTicketsOf, orderTypeOff, reverseTakenBackLines, waiterInactive, withVersions, type CreatedOrder,
+  addLinesInTransaction, appendOrderAudit, appendTicketAudit, claimRetryIdentity, consumeReadyLines, createOrderInTransaction, customerInactive, findRetryIdentity,
+  lockOrderTickets, markDoneInTransaction, openTicketsOf, orderTypeOff, reverseTakenBackLines, setOrderCustomerInTransaction, waiterInactive, withVersions,
+  type CreatedOrder,
 } from './order-write.js';
 import { holdPricesForClose } from './price-close-lock.js';
 import {
@@ -122,13 +123,23 @@ async function waiterRace(pool: Pool, branchId: string, error: unknown): Promise
   return waiterInactive(waiter);
 }
 
-/** Mahir 1.4 (5.3): "Add items" with the waiter race mapped (as order create maps it in mapDeliveryAreaRace). */
-async function mapWaiterRace<T>(pool: Pool, branchId: string, work: () => Promise<T>): Promise<T> {
+/**
+ * Mahir 1.4 (5.3): "Add items" with the waiter race mapped (as order create maps it in mapDeliveryAreaRace). CRM-6
+ * (contract 4): and the customer guard's refusal of a dine-in order's new customer (switched off between the plain
+ * read and the write; the guard names him in DETAIL) -> the same 409 CUSTOMER_INACTIVE as the check.
+ */
+export async function mapWaiterRace<T>(pool: Pool, branchId: string, work: () => Promise<T>): Promise<T> {
   try {
     return await work();
   } catch (error) {
     const message = messageOf(error);
     if (message !== null && message.startsWith('WAITER_INACTIVE')) throw await waiterRace(pool, branchId, error);
+    if (message !== null && message.startsWith('CUSTOMER_INACTIVE')) {
+      const customerId = typeof error === 'object' && error !== null && 'detail' in error ? String(error.detail) : '';
+      throw customerInactive(z.uuid().safeParse(customerId).success ? (await readerFor(pool).query<{ name: string }>({
+        name: 'crm6-customer-race', text: 'SELECT name FROM pos_customer WHERE id = $1 AND branch_id = $2', values: [customerId, branchId],
+      })).rows[0]?.name ?? null : null);
+    }
     throw error;
   }
 }
@@ -483,6 +494,16 @@ export class PgPosOrderRepository implements PosOrderRepository {
 
   async addLines(orderId: string, body: AddLinesInput, retry: { key: string; hash: string }, auth: AuthContext): Promise<OrderAnswer> {
     return mapWaiterRace(this.pool, auth.branchId, () => this.orderUnitOfWork(auth, retry, client => addLinesInTransaction(client, { orderId, body, retry }, auth)));
+  }
+
+  /** CRM-6 (contract 4): no retry identity (the same customer again writes nothing); a change publishes the order and its open cards. */
+  async setOrderCustomer(orderId: string, customerId: string | null, auth: AuthContext): Promise<PosOrder> {
+    return mapWaiterRace(this.pool, auth.branchId, () => withRetriedTransaction(this.pool, async client => {
+      const changed = await setOrderCustomerInTransaction(client, { orderId, customerId }, auth);
+      if (!changed.live) return changed.order;
+      const versions = await publish(client, auth.branchId, [changed.live.order], changed.live.tickets);
+      return withVersions({ order: changed.order, menuVersion: '', live: changed.live }, versions).order;
+    }));
   }
 
   private async orderUnitOfWork(auth: AuthContext, retry: { key: string; hash: string }, body: (client: PoolClient) => Promise<CreatedOrder>): Promise<OrderAnswer> {

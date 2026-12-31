@@ -4,7 +4,7 @@ import type { DueItem } from '../domain/due-orders.js';
 import type { CreateOrderInput } from '../domain/order-schemas.js';
 import type { PosOrder, PosOrderRow } from '../domain/order-types.js';
 import type {
-  AddressCreateInput, AddressPatchInput, BillSettingsInput, BlacklistTarget, CollectionInput, CounterCustomerInput, CustomerLookupQuery, CreditRequestsQuery, CustomerCreateInput, CustomerPatchInput, CustomersFilter, CustomersQuery, LedgerQuery,
+  AddressCreateInput, AddressPatchInput, AllergyPreferenceInput, BillSettingsInput, BlacklistTarget, CollectionInput, CounterCustomerInput, CustomerLookupQuery, CreditRequestsQuery, CustomerCreateInput, CustomerPatchInput, CustomersFilter, CustomersQuery, LedgerQuery,
   CashEntryWrite, ExpenseHeadCreateInput, ExpenseHeadPatchInput, ExpensesQuery, MethodCreateInput, MethodPatchInput, PaymentInput, ShiftsQuery, UnpaidQuery,
 } from '../domain/pay-schemas.js';
 import type {
@@ -89,6 +89,8 @@ export interface PosPaymentRepository {
   addAddress(customerId: string, input: AddressCreateInput, auth: AuthContext): Promise<CustomerAddress>;
   updateAddress(customerId: string, addressId: string, patch: AddressPatchInput, auth: AuthContext): Promise<CustomerAddress>;
   customerHistory(customerId: string, auth: AuthContext): Promise<CustomerHistory>;
+  /** CRM-6 (R-7): the allergy and the preference of an active customer, from the Counter. */
+  setAllergyPreference(customerId: string, input: AllergyPreferenceInput, auth: AuthContext): Promise<CounterCustomer>;
   /* Mahir parity 1.11 (mahir-1.11-customer-delivery-contract.md 5 B2): set or remove a customer's blacklist. */
   /** Amendment 1: `approvedBy` = the approver checked at the counter for a Cashier's set (E-3 b). */
   setBlacklist(customerId: string, input: BlacklistTarget, auth: AuthContext, approvedBy?: string): Promise<CounterCustomer>;

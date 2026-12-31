@@ -7,7 +7,7 @@ const ID = '00000000-0000-4000-8000-000000000001';
 const iso = '2026-12-18T09:00:00.000000Z';
 const card = {
   id: ID, order_id: ID, order_number: 1, token_no: 23, order_type: 'DELIVERY', order_reference: null, table_name: null, waiter_name: null, covers: null,
-  kitchen_remark: null, customer_name: 'Imran Ali', taken_by_name: 'Ayesha', department_id: ID, department_name: 'BBQ', batch_no: 1, status: 'NEW',
+  kitchen_remark: null, customer_name: 'Imran Ali', taken_by_name: 'Ayesha', customer_allergy: null, department_id: ID, department_name: 'BBQ', batch_no: 1, status: 'NEW',
   order_done: false, sent_at: iso, ready_at: null, cancel_alert: false, lines: [],
 };
 

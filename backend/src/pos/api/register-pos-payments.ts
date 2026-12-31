@@ -101,6 +101,9 @@ export function registerPosPaymentRoutes(
   app.patch<{ Params: { id: string; addressId: string } }>('/api/pos/customers/:id/addresses/:addressId', async request =>
     customers.updateAddress(await auth(request), request.params.id, request.params.addressId, request.body));
   app.get<IdParams>('/api/pos/customers/:id/history', async request => customers.history(await auth(request), request.params.id));
+  /* CRM-6 (crm-6-counter-kitchen-contract.md 4): a Cashier's write of the allergy and the preference only. */
+  app.patch<IdParams>('/api/pos/customers/:id/allergy-preference', async request =>
+    customers.setAllergyPreference(await auth(request), request.params.id, request.body));
   /* Mahir parity 1.11 (mahir-1.11-customer-delivery-contract.md 5 B2): set (with a reason) or remove the blacklist. */
   app.put<IdParams>('/api/pos/customers/:id/blacklist', async (request, reply) => {
     // Amendment 1 (contract 13.4): 200 { customer } done at once; 202 { approval_request, customer } waiting for a Manager / Owner.

@@ -188,14 +188,16 @@ describe('A3 / A4 / A5: address book', () => {
 
 describe('A9: the order customer', () => {
   // Mahir 1.11 (D-4, PKQ-62 (b)): a blacklisted customer's DELIVERY is sent paid; his takeaway as before.
-  it('delivery without customer 422; dine-in with one 400; name / phone copied; blacklisted allowed (paid delivery); inactive 409; other branch 404', async () => {
+  it('delivery without customer 422; dine-in with one 201, with a typed name 400; name / phone copied; blacklisted allowed (paid delivery); inactive 409; other branch 404', async () => {
     const response = await createOrder('Cashier', deliveryOf(undefined, { customer_name: 'Sara', customer_phone: '0300 1234567' }));
     expect([response.statusCode, response.json().error]).toEqual([422, 'CUSTOMER_REQUIRED']);
     const paySend = await f.payAndSend('Cashier', deliveryOf(undefined, { customer_name: 'Sara', customer_phone: '0300 1234567' }), f.payment('300.00', [f.cash('300.00')]));
     expect(paySend.statusCode).toBe(422);
     const c = await counterCustomer({ blacklisted: true, blacklist_reason: 'Argues', note: 'Argues' }, 'Manager');
+    // CRM-6 (R-1): a dine-in order may name a saved customer (a blacklisted one too, as on takeaway); never a typed name.
     const dineIn = await createOrder('Cashier', order({ order_type: 'DINE_IN', pos_table_id: m.table, customer_id: c.id }));
-    expect(dineIn.statusCode).toBe(400);
+    expect([dineIn.statusCode, dineIn.json().customer_name, dineIn.json().customer_phone]).toEqual([201, c.name, c.phone]);
+    expect((await createOrder('Cashier', order({ order_type: 'DINE_IN', pos_table_id: m.table, customer_name: 'Sara' }))).statusCode).toBe(400);
     const unpaid = await createOrder('Cashier', deliveryOf(c.id));
     expect([unpaid.statusCode, unpaid.json().error, unpaid.json().rule]).toEqual([409, 'CUSTOMER_BLACKLISTED', 'PAY_FIRST']);
     const sent = (await f.paid('Cashier', deliveryOf(c.id), f.payment('300.00', [f.cash('300.00')]))).order;

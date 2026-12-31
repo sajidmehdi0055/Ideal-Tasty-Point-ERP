@@ -47,6 +47,8 @@ export interface PosOrderRepository {
   /** Mahir 1.8 (B-6): the stored answer of this key and hash, read-only, or null. */
   findCreateReplay(retry: { key: string; hash: string }, auth: AuthContext): Promise<OrderAnswer | null>;
   addLines(orderId: string, body: AddLinesInput, retry: { key: string; hash: string }, auth: AuthContext): Promise<OrderAnswer>;
+  /** CRM-6 (crm-6-counter-kitchen-contract.md 4): a sent dine-in order's customer set, changed or removed (null) without new items. */
+  setOrderCustomer(orderId: string, customerId: string | null, auth: AuthContext): Promise<PosOrder>;
   done(orderId: string, confirmNotReady: boolean, auth: AuthContext): Promise<PosOrder>;
   /** POS-2 board rows; Mahir 2.3 (mahir-2-order-lists-contract.md 4): widened filters, `view=full` rows are PosOrderListRow. */
   listOrders(query: OrdersQuery, auth: AuthContext): Promise<Page<PosOrderRow | PosOrderListRow | DeliveryListRow>>;

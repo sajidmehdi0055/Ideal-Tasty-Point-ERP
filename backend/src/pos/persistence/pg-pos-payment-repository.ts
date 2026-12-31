@@ -4,7 +4,7 @@ import { readerFor } from '../../inventory/persistence/transaction.js';
 import type { PosPaymentRepository, RetryKey } from '../application/payment-repository.js';
 import type { CreateOrderInput } from '../domain/order-schemas.js';
 import type {
-  AddressCreateInput, AddressPatchInput, BillSettingsInput, BlacklistTarget, CollectionInput, CounterCustomerInput, CustomerLookupQuery, CreditRequestsQuery, CustomerCreateInput, CustomerPatchInput, CustomersFilter, CustomersQuery, LedgerQuery,
+  AddressCreateInput, AddressPatchInput, AllergyPreferenceInput, BillSettingsInput, BlacklistTarget, CollectionInput, CounterCustomerInput, CustomerLookupQuery, CreditRequestsQuery, CustomerCreateInput, CustomerPatchInput, CustomersFilter, CustomersQuery, LedgerQuery,
   CashEntryWrite, ExpenseHeadCreateInput, ExpenseHeadPatchInput, ExpensesQuery, MethodCreateInput, MethodPatchInput, PaymentInput, ShiftsQuery, UnpaidQuery,
 } from '../domain/pay-schemas.js';
 import type { CustomerOrdersQuery, CustomerPageRights, CustomerPeriod } from '../domain/customer-page.js';
@@ -24,7 +24,7 @@ import {
 import { createLevel, customerLabels, listLevels, setCustomerGroup, updateLevel } from './customer-label-store.js';
 import { readDueItems } from './due-orders-sql.js';
 import {
-  addAddress, createCounterCustomer, customerHistory, listAddresses, lookupCustomers, requestCustomerBlacklist, setCustomerBlacklist, updateAddress,
+  addAddress, createCounterCustomer, customerHistory, listAddresses, lookupCustomers, requestCustomerBlacklist, setAllergyPreference, setCustomerBlacklist, updateAddress,
 } from './customer-address-store.js';
 import { findPayAndSendReplay, getBill, orderBill, payAndSend, payLater, reprintBill, unpaidOrders } from './pay-and-send.js';
 import { mapMenuRace } from './pg-pos-order-repository.js';
@@ -88,6 +88,7 @@ export class PgPosPaymentRepository implements PosPaymentRepository {
     return updateAddress(this.pool, auth, customerId, addressId, patch);
   }
   customerHistory(customerId: string, auth: AuthContext) { return customerHistory(this.pool, auth.branchId, customerId); }
+  setAllergyPreference(customerId: string, input: AllergyPreferenceInput, auth: AuthContext) { return setAllergyPreference(this.pool, auth, customerId, input); }
   setBlacklist(customerId: string, input: BlacklistTarget, auth: AuthContext, approvedBy?: string) {
     return setCustomerBlacklist(this.pool, auth, customerId, input, approvedBy ?? null);
   }

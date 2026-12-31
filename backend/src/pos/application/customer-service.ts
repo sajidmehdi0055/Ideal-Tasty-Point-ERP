@@ -2,7 +2,7 @@ import { hasPermission, requirePermission } from '../../auth/context.js';
 import type { Page } from '../../inventory/domain/paging.js';
 import { idempotencyKeyOf, requestHash } from '../../platform/idempotency/idempotency.js';
 import {
-  addressCreateSchema, addressPatchSchema, blacklistSchema, collectionSchema, counterCustomerSchema, customerCreateSchema, customerLookupSchema, customerPatchSchema, customersExportSchema, customersQuerySchema, ledgerQuerySchema, openingBalanceSchema,
+  addressCreateSchema, addressPatchSchema, allergyPreferenceSchema, blacklistSchema, collectionSchema, counterCustomerSchema, customerCreateSchema, customerLookupSchema, customerPatchSchema, customersExportSchema, customersQuerySchema, ledgerQuerySchema, openingBalanceSchema,
 } from '../domain/pay-schemas.js';
 import type {
   Collection, CollectionReceipt, CounterCustomer, CustomerAddress, CustomerDetail, CustomerHistory, CustomerLabels, CustomerLevelRow,
@@ -207,6 +207,16 @@ export class CustomerService {
     });
     if ('replay' in checked) throw new Error('A blacklist has no stored answer to replay');
     return { status: 200, customer: await this.repository.setBlacklist(customer, target, auth, checked.approver.id) };
+  }
+
+  /**
+   * CRM-6 (crm-6-counter-kitchen-contract.md R-7, PKQ-369): a Cashier writes only the allergy and the preference of an
+   * existing, active customer; everything else of the record stays with customer.credit.manage (`update`).
+   */
+  setAllergyPreference(context: unknown, id: unknown, body: unknown): Promise<CounterCustomer> {
+    const auth = requireAllPermissions(context, COUNTER_CUSTOMER_ADD);
+    const customer = customerId(id);
+    return this.repository.setAllergyPreference(customer, allergyPreferenceSchema.parse(body), auth);
   }
 
   history(context: unknown, id: unknown): Promise<CustomerHistory> {

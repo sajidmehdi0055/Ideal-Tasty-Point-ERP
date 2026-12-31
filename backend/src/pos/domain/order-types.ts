@@ -165,6 +165,8 @@ export interface PosOrder extends PosOrderRow {
   pos_table_id: string | null; pos_counter_id: string; customer_phone: string | null; delivery_address: string | null;
   /** Mahir 1.5 (5.3, D-6 – D-8): the order's kitchen and bill remarks (set at send, never changed), else null. */
   kitchen_remark: string | null; bill_remark: string | null;
+  /** CRM-6 (R-3, R-4): the customer's allergy as the order keeps it (written by the database only), else null. Order detail only. */
+  customer_allergy: string | null;
   taken_by: string; taken_by_name: string; done_by_name: string | null; last_batch_no: number;
   /** POS-5 (6.2): each line with what is cancelled and left. */
   lines: (OrderLine & { cancelled_quantity: number; left_quantity: number })[];
@@ -221,6 +223,8 @@ export interface KdsTicket {
   kitchen_remark: string | null;
   /** Mahir 2.1 (PKQ-107): the order's customer name (null for dine-in) and the name of the user who took the order. */
   customer_name: string | null; taken_by_name: string;
+  /** CRM-6 (R-4): the allergy the order keeps (at most 100 characters), else null. No phone, address or preference. */
+  customer_allergy: string | null;
   department_id: string; department_name: string; batch_no: number;
   status: TicketStatus; order_done: boolean; sent_at: string; ready_at: string | null;
   /** POS-5 (10.2): an unseen cancellation on one of its lines. */

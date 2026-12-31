@@ -108,7 +108,7 @@ export interface CustomerRow extends CustomerProfile {
   has_opening_balance: boolean;
   opening_balance_allowed: boolean;
   note: string | null;
-  /** CRM-2: not in the Counter's answers before CRM-6. */
+  /** CRM-2 (since CRM-6 in the Counter's answers too). */
   allergy: string | null; preference: string | null;
   /** Mahir 9.4 (mahir-9.4-groups-levels-contract.md 6): the customer's group while it is active, else null. */
   group: { id: string; name: string } | null;
@@ -164,6 +164,8 @@ export interface CustomerOrderStats { first_order_at: string | null; last_order_
 /** What the Counter sees of a customer: never a credit field. */
 export interface CounterCustomer extends CustomerProfile {
   id: string; name: string; phone: string; note: string | null; active: boolean;
+  /** CRM-6 (R-5): for the Counter cart. */
+  allergy: string | null; preference: string | null;
   /** Active addresses, first address first. */
   addresses: CustomerAddress[];
   stats: CustomerOrderStats;
@@ -180,6 +182,8 @@ export interface HistoryOrder {
   order_id: string; order_number: number; created_at: string; order_type: OrderType; items_total: Money; cancelled_whole: boolean;
   /** Mahir 1.3 (6.4): the order's Reference / Token / Car no., else null. */
   order_reference: string | null;
+  /** CRM-6 (R-5): the order's kitchen remark ("Pichli dafa kaha tha"), else null. */
+  kitchen_remark: string | null;
   lines: HistoryOrderLine[];
 }
 export interface CustomerHistory { stats: CustomerOrderStats; last_orders: HistoryOrder[] }

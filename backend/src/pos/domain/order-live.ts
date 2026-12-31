@@ -63,6 +63,8 @@ export const kdsTicketLiveFields = z.object({
   kitchen_remark: z.string().max(140).nullable(),
   /** Mahir 2.1 (PKQ-107): customer name (at most 60 characters) and the order taker's display name; no phone or address. */
   customer_name: z.string().max(60).nullable(), taken_by_name: z.string().min(1).max(100),
+  /** CRM-6 (R-4): the customer's allergy the order keeps (at most 100 characters). */
+  customer_allergy: z.string().max(100).nullable(),
   department_id: uuid, department_name: z.string(), batch_no: z.number().int().min(1).max(99),
   status: z.enum(['NEW', 'READY', 'CANCELLED']), order_done: z.boolean(), sent_at: iso, ready_at: iso.nullable(),
   /** POS-5 (10.2): an unseen cancellation on one of its lines. */

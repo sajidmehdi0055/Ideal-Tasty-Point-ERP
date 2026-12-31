@@ -326,6 +326,12 @@ Contract: [crm-4-special-days-contract.md](../docs/engineering/crm-4-special-day
 
 Contract: [crm-5-reports-contract.md](../docs/engineering/crm-5-reports-contract.md). `GET /api/pos/crm-reports/{returning,returning/customers,top,calls,feedback,lists}` with `crm.followup.manage`, and the five reports as `.csv` with `customer.export` too. Reads only: no migration, no grant. The CSV of customers, complaints and reviews now gives the restaurant's time instead of UTC.
 
+## Counter and kitchen (CRM-6)
+
+Contract: [crm-6-counter-kitchen-contract.md](../docs/engineering/crm-6-counter-kitchen-contract.md). A dine-in order may name a saved customer (`customer_id` on `POST /api/pos/orders` and Pay & Send; on a sent order with "Add items" or `PUT /api/pos/orders/:id/customer`, until it is paid or Done). Every order keeps the customer's allergy of the moment it was sent (`customer_allergy`, written by the database only): on the order detail and on every kitchen card and `KDS_TICKET` live row, never on a bill or a rider slip. The Counter's customer answers carry `allergy` and `preference`, its new-customer form takes them, and `PATCH /api/pos/customers/:id/allergy-preference` lets whoever may add a customer at the Counter (`pos.order.create` and `customer.view`) write those two texts only. No new permission or error code.
+
+**Upgrading to CRM-6:** stop the API, take a backup, run `npm run migrate` (migration `202612310880_pos_order_customer_allergy`; owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (without the new grants no order can be read, no items added and no dine-in customer set), then start the new build and the new frontend together. The Down migration refuses once a dine-in order names a customer, an order keeps an allergy or a `SET_CUSTOMER` audit row exists (recovery: restore a backup).
+
 ## Daily variance (Mahir 6.6)
 
 Contract: [mahir-6.6-daily-variance-contract.md](../docs/engineering/mahir-6.6-daily-variance-contract.md). `GET /api/inventory/reports/daily-variance` (one day) and `/item-variance` (one item at one place, at most 31 days), each with `/export.csv`: `count.finalise` + `item.cost.view`. From the last posted count to this one; the difference and its Rs are Din ka hisaab's (`src/inventory/persistence/count-difference-sql.ts`). Read only, no migration.

@@ -152,8 +152,8 @@ const ntnText = z.string().trim().transform(value => (value === '' ? null : valu
   .pipe(z.string().regex(/^[0-9A-Za-z-]{1,20}$/, 'ntn: 1 … 20 letters, digits or "-"').nullable()).nullable().optional();
 
 /**
- * CRM-2 (crm-2-customer-lists-contract.md R-1, R-2): only in the Customers form. Not in `profileFields`: the Counter shares
- * those and does not take these before CRM-6.
+ * CRM-2 (crm-2-customer-lists-contract.md R-1, R-2): the Customers form. Not in `profileFields`; CRM-6 (R-6, R-7): also in the
+ * Counter's new-customer form and, alone, in a Cashier's PATCH of the two texts.
  */
 const crmTexts = { allergy: optionalNote(1, 100, 'Allergy'), preference: optionalNote(1, 200, 'Preference') };
 
@@ -247,14 +247,23 @@ export const addressPatchSchema = z.object({
 }).strict().refine(value => Object.values(value).some(field => field !== undefined), 'At least one editable field is required');
 export type AddressPatchInput = z.infer<typeof addressPatchSchema>;
 
-/** A2: a customer added at the Counter. No credit fields and no `active` (strict: such a key is a 400). */
+/** A2: a customer added at the Counter. No credit fields and no `active` (strict: such a key is a 400). CRM-6 (R-6): + allergy and preference. */
 export const counterCustomerSchema = z.object({
   name: customerName,
   phone: phoneText,
   ...profileFields,
+  ...crmTexts,
   address: addressCreateSchema.optional(),
 }).strict().superRefine(blacklistReasonRule);
 export type CounterCustomerInput = z.infer<typeof counterCustomerSchema>;
+
+/**
+ * CRM-6 (crm-6-counter-kitchen-contract.md 4, R-7, PKQ-369): the only two fields of an existing customer a Cashier writes
+ * from the Counter; null clears; any other key is a 400.
+ */
+export const allergyPreferenceSchema = z.object(crmTexts).strict()
+  .refine(value => value.allergy !== undefined || value.preference !== undefined, 'Send allergy, preference or both');
+export type AllergyPreferenceInput = z.infer<typeof allergyPreferenceSchema>;
 
 /** A1: the Counter search by phone or name. */
 export const customerLookupSchema = z.object({

@@ -80,6 +80,8 @@ const requestOf = (x: RowView) => {
 
 const customerOfBill = named('customer_id', 'Customer', 'customer');
 const areaName = txt('delivery_area.name', 'Area');
+/** CRM-6: the allergy an order keeps is never shown (activity_hide), only that it changed (in rows marked `partial`: the key is there when it did, or with another customer). */
+const orderAllergy = hidden('allergy', 'Allergy');
 
 /** The day's closed shifts together (contract 9): nothing of it stands in the audit row itself. */
 function dayCash(x: RowView): Change[] {
@@ -130,8 +132,11 @@ export const ORDER_ENTRIES: Readonly<Record<string, ActionEntry>> = {
     ],
   },
   'ORDER ADD_LINES': {
-    text: x => `ne order #${ofSelf(x)} mein aur items dale`, order: ofSelf, fields: [rs('items_total', 'Items ka total'), lines],
+    text: x => `ne order #${ofSelf(x)} mein aur items dale`, order: ofSelf, partial: true,
+    fields: [rs('items_total', 'Items ka total'), customerOfBill, orderAllergy, lines],
   },
+  // CRM-6 (R-2): a dine-in order's customer set, changed or removed without new items.
+  'ORDER SET_CUSTOMER': { text: x => `ne order #${ofSelf(x)} ka customer badla`, order: ofSelf, partial: true, fields: [customerOfBill, orderAllergy] },
   'ORDER PRINT_UNPAID': { text: x => `ne order #${ofSelf(x)} ka bill print kiya`, order: ofSelf, fields: [rs('printed_total', 'Total')] },
   'ORDER DELIVERY_CHARGE': {
     text: x => `ne order #${ofSelf(x)} ka delivery charge badla`, where: x => x.text('area.name'), order: ofSelf,

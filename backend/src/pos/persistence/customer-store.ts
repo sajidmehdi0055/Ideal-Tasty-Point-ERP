@@ -451,11 +451,15 @@ export async function createCustomer(pool: Pool, auth: AuthContext, input: Custo
  * the customer deactivated while he holds an advance, the audit row carries
  * the advance of that moment; the answer (CustomerRow.advance) shows it so
  * the screen can warn that it cannot be used while credit is off (O-25).
+ * CRM-6 (R-7): `activeOnly` is the refusal of a switched-off customer (the Counter's 409 CUSTOMER_INACTIVE); without it
+ * a switched-off customer is edited as before.
  */
-export async function updateCustomer(pool: Pool, auth: AuthContext, id: string, patch: CustomerPatchInput): Promise<CustomerRow> {
+export async function updateCustomer(pool: Pool, auth: AuthContext, id: string, patch: CustomerPatchInput,
+  options: { activeOnly?: (customer: { name: string }) => AppError } = {}): Promise<CustomerRow> {
   return mapPhoneRace(pool, auth.branchId, patch.phone, () => withRetriedTransaction(pool, async client => {
     const locked = await lockCustomer(client, auth.branchId, id);
     if (!locked) throw customerNotFound();
+    if (options.activeOnly && !locked.active) throw options.activeOnly(locked);
     const before = (await readCustomerRow(client, auth.branchId, id))!;
     const next = {
       name: patch.name ?? before.name, phone: patch.phone ?? before.phone, credit_allowed: patch.credit_allowed ?? before.credit_allowed,
