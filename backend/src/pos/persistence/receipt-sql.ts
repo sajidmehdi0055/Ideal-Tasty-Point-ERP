@@ -3,6 +3,7 @@ import { computeBill, money, splitBalance } from '../domain/bill-math.js';
 import { paisa } from '../domain/schemas.js';
 import type { Bill, BillPayment, BillSettings, Receipt, ReceiptLine, TaxSetting } from '../domain/pay-types.js';
 import { settingsOf } from './bill-write.js';
+import { NOT_CANCELLED_WHOLE } from './customer-figures-sql.js';
 import { readDiscounts, readOrderMoney, readRefundBriefsOfBill } from './pos5-sql.js';
 import type { Discount } from '../domain/approval-types.js';
 import { ts } from './sql-time.js';
@@ -116,7 +117,7 @@ async function readOrderPrint(db: Db, orderId: string, at: string | null = null)
                   ${ts('clock_timestamp()')} AS printed_at,
                   s.tax_mode, s.tax_rate::text AS tax_rate, s.tax_label, s.receipt_header, s.receipt_footer,
                   a.name AS delivery_area_name, a.name_ur AS delivery_area_name_ur,
-                  pos_order_delivery_charge(o.id)::numeric(14,2)::text AS delivery_charge,
+                  (CASE WHEN ${NOT_CANCELLED_WHOLE} THEN pos_order_delivery_charge(o.id) ELSE 0 END)::numeric(14,2)::text AS delivery_charge,
                   EXISTS (SELECT 1 FROM pos_delivery_charge_change dc WHERE dc.order_id = o.id) AS delivery_charge_changed,
                   (SELECT jsonb_build_object('rider_name', r.name, 'status', h.status, 'paid_before', h.paid_before, 'subtotal', h.subtotal::text,
                             'delivery_charge', h.delivery_charge::text, 'tax_mode', h.tax_mode, 'tax_rate', h.tax_rate::text, 'tax_label', h.tax_label,
@@ -182,7 +183,7 @@ export async function billReceipt(db: Db, bill: Bill, options: { duplicate: bool
 /**
  * The unpaid bill (6.6): computed with the CURRENT tax setting and the order's
  * delivery charge now, not recorded, "UNPAID BILL — NOT A RECEIPT". POS-4
- * (6.4, 13.2): an order OUT with a rider shows the slip's figures and the rider.
+ * (6.4, 13.2): an order OUT with a rider shows the slip's figures and the rider. One cancelled whole owes 0, delivery charge included.
  */
 export async function unpaidReceipt(db: Db, orderId: string): Promise<Receipt> {
   const print = await readOrderPrint(db, orderId);

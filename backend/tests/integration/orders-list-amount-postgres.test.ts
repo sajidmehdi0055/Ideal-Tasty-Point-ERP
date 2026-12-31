@@ -128,6 +128,7 @@ describe('the board row carries the bill amount, and every change of it reaches 
       // The delivery charge goes with it: nothing is owed, as the approval's "bill after" says.
       const now = await shows(order.id, '0.00', `cancelled whole, out: ${out}`);
       expect([now.payment_state, now.figures.delivery_charge]).toEqual(['CANCELLED', '0.00']);
+      expect((await get(`/api/pos/orders/${order.id}/bill`)).receipt).toMatchObject({ total: '0.00', delivery_charge: '0.00' });
       const to = new Date(Date.now() + 60_000).toISOString();
       const row = (await get(`/api/pos/orders?view=full&from=${from}&to=${to}&limit=500`) as Json[]).find(entry => entry.id === order.id);
       expect(row).toMatchObject({ subtotal: '850.00', cancelled_total: '850.00', delivery_charge: '0.00', grand_total: '0.00', due: '0.00' });

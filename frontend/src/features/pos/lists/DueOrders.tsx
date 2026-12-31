@@ -162,6 +162,7 @@ export function DueOrders({
 
   /** The window that takes the money of an unpaid order, or null (no right, no shift, an approval waiting). */
   function payOrder(order: DueOpenOrder): (() => void) | null {
+    if (order.pending_approval) return null;
     if (order.payment_state === 'WITH_RIDER') return onReceive && order.rider_id ? () => onReceive(order.rider_id!) : null;
     return onPay && receivable(order, canPay) ? () => onPay(order) : null;
   }
@@ -175,8 +176,8 @@ export function DueOrders({
       ...(row.unpaid_orders ?? []).map(order => ({
         id: order.id,
         label: `${orderHandle(order)} · #${order.order_number} · ${ORDER_TYPE_LABELS[order.order_type]}${
-          order.payment_state === 'WITH_RIDER' ? ' · with the rider' : order.payment_state === 'APPROVAL_PENDING' || order.pending_approval ? ' · waiting for approval' : ''
-        }`,
+          order.payment_state === 'WITH_RIDER' ? ' · with the rider' : ''
+        }${order.payment_state === 'APPROVAL_PENDING' || order.pending_approval ? ' · waiting for approval' : ''}`,
         amount: order.due,
         take: payOrder(order),
       })),
@@ -367,6 +368,8 @@ export function DueOrders({
   }
 
   const chosen = choosing !== null && group === 'customer' && shownGroups?.status === 'live' ? shownGroups.data.rows.find(row => (row.key ?? '') === choosing) : undefined;
+  // The row is gone (paid elsewhere): the list closes for good, it does not come back with the customer's next due.
+  if (choosing !== null && !chosen) setChoosing(null);
   const printable = group ? shownGroups?.status === 'live' && shownGroups.data.rows.length > 0 : tab === 'summary' && agingState.status === 'live';
 
   return (
@@ -446,9 +449,9 @@ export function DueOrders({
       ) : null}
 
       {ledgerOf ? <CustomerDrawer customerId={ledgerOf} onSaved={() => {
-            retry();
-            onCollected?.();
-          }} onClose={() => setLedgerOf(null)} onOpen={id => setLedgerOf(id)} /> : null}
+          retry();
+          onCollected?.();
+        }} onClose={() => setLedgerOf(null)} onOpen={id => setLedgerOf(id)} /> : null}
       {collectFor ? (
         <CollectionDialog
           customer={collectFor}

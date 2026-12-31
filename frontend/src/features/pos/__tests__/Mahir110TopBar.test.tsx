@@ -137,6 +137,35 @@ describe('Register bar (F-1)', () => {
     expect(api.calls('GET', '/api/pos/shifts/current')).toHaveLength(2);
   });
 
+  it('a read that started before a save and answers after it does not bring the old figure back', async () => {
+    let release = () => {};
+    let reads = 0;
+    const gate = new Promise<void>(resolve => (release = resolve));
+    stub({
+      'GET /api/pos/shifts/current': async () => {
+        reads += 1;
+        if (reads === 2) await gate;
+        return json({ shift: shiftDetail() });
+      },
+      [`POST ${CASH_ENTRIES}`]: () => json(shiftDetail({ figures: { ...shiftDetail().figures, expected_cash: '19300.00' } }), 201),
+    });
+    const user = userEvent.setup();
+    renderWithAuth(<RegisterBar />, { role: 'CASHIER' });
+    await screen.findByTestId('drawer-cash');
+    await user.click(within(bar()).getByRole('button', { name: TOP_BAR_TEXT.addExpense }));
+    const dialog = dialogNamed(TOP_BAR_TEXT.expenseTitle);
+    await user.selectOptions(await within(dialog).findByLabelText(new RegExp(TOP_BAR_TEXT.head)), 'h-gas');
+    await user.type(within(dialog).getByLabelText(/Raqam/), '850');
+    await user.type(within(dialog).getByLabelText(/Tafseel/), 'Doodh');
+    dispatchLiveData({ type: 'POS_ORDER', id: 'o1', version: '7', op: 'UPSERT', fields: {} });
+    await waitFor(() => expect(reads).toBe(2), { timeout: DRAWER_LIVE_DEBOUNCE_MS + 1000 });
+    await user.click(within(dialog).getByRole('button', { name: TOP_BAR_TEXT.saveExpense }));
+    await waitFor(() => expect(screen.getByTestId('drawer-cash')).toHaveTextContent('19,300 Rs'));
+    release();
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(screen.getByTestId('drawer-cash')).toHaveTextContent('19,300 Rs');
+  });
+
   it('shiftOpen false (the Counter start has no shift) reads nothing', () => {
     const api = stub();
     renderWithAuth(<RegisterBar shiftOpen={false} />, { role: 'CASHIER' });

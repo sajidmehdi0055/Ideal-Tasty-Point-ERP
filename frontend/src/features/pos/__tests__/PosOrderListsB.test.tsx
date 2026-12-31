@@ -1,4 +1,4 @@
-import type { ComponentProps } from 'react';
+import { useState, type ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -15,8 +15,8 @@ import { PosPage } from '../order/PosPage';
 import type { PermissionCode } from '../../../lib/auth-types';
 import type { Dispatcher as DispatcherData, DispatcherOrder, DispatcherRider, DueGroups, DueOpenOrder, DueSummary, OrderHistory } from '../types';
 import { listRow, SUMMARY } from './mahir2-fixtures';
-import { customerDetail, json, payRoutes, payStart, shiftDetail } from './pos3-fixtures';
-import { handover, IMRAN, ROW_DELIVERY } from './pos4-fixtures';
+import { collection, COLLECTION_RECEIPT, customerDetail, json, payRoutes, payStart, shiftDetail } from './pos3-fixtures';
+import { handover, IMRAN, outstanding, ROW_DELIVERY } from './pos4-fixtures';
 import { paidPos5Order } from './pos5-fixtures';
 
 /* Mahir parity 2 Part B (docs/engineering/mahir-2-order-lists-contract.md): Due orders, Dispatcher, Done-order actions. */
@@ -232,6 +232,65 @@ describe('Due orders (2.5)', () => {
     renderDue(CASHIER, { canPay: true, onPay });
     await userEvent.setup().click(await screen.findByRole('button', { name: 'Paisay lo: Without a customer' }));
     expect(onPay).toHaveBeenCalledTimes(1);
+  });
+
+  it('the list to pick from closes for good when its row is gone (paid elsewhere)', async () => {
+    let rows = [{ ...BY_CUSTOMER.rows[0]!, credit_due: '500.00', unpaid_orders: [OPEN_ORDER] }];
+    stubApi(dueRoutes({ 'GET /api/pos/due-orders': () => json({ ...BY_CUSTOMER, rows }) }));
+    const user = userEvent.setup();
+    const props = { print: () => {}, canPay: true, onPay: vi.fn() };
+    let again: () => void = () => {};
+    function Counter() {
+      const [key, setKey] = useState(1);
+      again = () => act(() => setKey(value => value + 1));
+      return <DueOrders {...props} refreshKey={key} />;
+    }
+    renderWithAuth(<Counter />, { role: 'CASHIER', permissions: CASHIER });
+    await user.click(await screen.findByRole('button', { name: 'Paisay lo: Faisal Store' }));
+    expect(screen.getByRole('dialog', { name: 'Paisay lo · Faisal Store' })).toBeInTheDocument();
+    const shown = rows;
+    rows = [];
+    again();
+    expect(await screen.findByText('Nothing is due')).toBeInTheDocument();
+    rows = shown;
+    again();
+    await screen.findByTestId('due-row-cu1');
+    expect(screen.queryByRole('dialog', { name: 'Paisay lo · Faisal Store' })).not.toBeInTheDocument();
+  });
+
+  it('on the Counter: an unpaid order opens the payment window, one with a rider his return; a collection reads the drawer again', async () => {
+    const out: DueOpenOrder = { ...OPEN_ORDER, id: 'o78', token_no: 8, payment_state: 'WITH_RIDER', rider_id: 'r1' };
+    const api = stubApi(
+      payRoutes(
+        {
+          ...withDues('500.00', [OPEN_ORDER, out]),
+          'GET /api/pos/riders/r1/outstanding': () => json(outstanding()),
+          'POST /api/pos/customers/cu1/collections': () => json({ collection: collection(), receipt: COLLECTION_RECEIPT, customer: customerDetail({ id: 'cu1', name: 'Faisal Store' }) }, 201),
+        },
+        payStart({ riders: [IMRAN] }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderWithAuth(<PosPage />, { role: 'CASHIER', route: '/pos' });
+    await screen.findByTestId('tile-a1');
+    await user.click(screen.getByRole('tab', { name: 'Due orders' }));
+    const pick = async (name: RegExp) => {
+      await user.click(await screen.findByRole('button', { name: 'Paisay lo: Faisal Store' }));
+      await user.click(within(screen.getByRole('dialog', { name: 'Paisay lo · Faisal Store' })).getByRole('button', { name }));
+    };
+    await pick(/^Paisay lo: Token 7 /);
+    expect(await screen.findByRole('dialog', { name: /^Pay · Token 7/ })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    await pick(/^Paisay lo: Token 8 /);
+    expect(await screen.findByRole('dialog', { name: /^Imran/ })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    await pick(/^Paisay lo: Udhaar/);
+    const collecting = within((await screen.findByTestId('collection-dialog')).closest('dialog')!);
+    await user.type(collecting.getByLabelText(/^Amount(?! given)/), '500');
+    await user.type(collecting.getByLabelText(/^Amount given/), '500');
+    const before = api.calls('GET', '/api/pos/shifts/current').length;
+    await user.click(collecting.getByRole('button', { name: /^Receive Rs 500/ }));
+    await waitFor(() => expect(api.calls('GET', '/api/pos/shifts/current').length).toBeGreaterThan(before));
   });
 
   it('without customer.credit.collect there is no "Paisay lo" (Ledger stays)', async () => {

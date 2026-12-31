@@ -69,12 +69,16 @@ export function RegisterBar({
   /** Read again by the Expense List after a correction. */
   const [listToken, setListToken] = useState(0);
 
+  /** Counts reads and saves: an answer older than the last save must not bring the old figure back. */
+  const turn = useRef(0);
   useEffect(() => {
     if (!reads) return undefined;
     let ignore = false;
+    turn.current += 1;
+    const mine = turn.current;
     getCurrentShift().then(
       answer => {
-        if (!ignore) setLoad({ status: 'live', shift: answer.shift });
+        if (!ignore && mine === turn.current) setLoad({ status: 'live', shift: answer.shift });
       },
       (error: unknown) => {
         // A live re-read that fails keeps the figure on screen.
@@ -104,7 +108,10 @@ export function RegisterBar({
   const shift = reads && load.status === 'live' ? load.shift : null;
   const open = shift !== null && shift.status === 'OPEN';
   const noShift = open ? undefined : TOP_BAR_TEXT.noShift;
-  const saved = (next: ShiftDetail) => setLoad({ status: 'live', shift: next });
+  const saved = (next: ShiftDetail) => {
+    turn.current += 1;
+    setLoad({ status: 'live', shift: next });
+  };
   const buttonClass = 'pos-3d min-h-8 px-2.5! text-[12.5px]!'; // UI Counter 1: smaller, raised
 
   return (

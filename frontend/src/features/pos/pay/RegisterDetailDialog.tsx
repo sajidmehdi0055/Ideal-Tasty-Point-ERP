@@ -45,7 +45,6 @@ export function RegisterDetailDialog({ ownShift, canManage, onClose }: { ownShif
   const firstOpen = openShifts.status === 'live' ? (openShifts.rows[0]?.id ?? null) : null;
   const pickedId = picked ?? ownShift?.id ?? firstOpen;
   const showingOwn = ownShift !== null && pickedId === ownShift.id;
-  const ownFigures = showingOwn ? ownShift.figures.expected_cash : null;
 
   useEffect(() => {
     if (!pickedId) return undefined;
@@ -61,7 +60,7 @@ export function RegisterDetailDialog({ ownShift, canManage, onClose }: { ownShif
     return () => {
       ignore = true;
     };
-  }, [pickedId, showingOwn, ownFigures, token]);
+  }, [pickedId, showingOwn, ownShift, token]);
 
   let load: Load;
   if (pickedId) load = detail?.id === pickedId ? detail.load : { status: 'loading' };

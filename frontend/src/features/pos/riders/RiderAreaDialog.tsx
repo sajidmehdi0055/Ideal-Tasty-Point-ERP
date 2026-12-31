@@ -42,7 +42,7 @@ export function correctable(row: HandoverCandidate): boolean {
  */
 export function waitingInKitchen(rows: readonly PosOrderRow[]): HandoverCandidate[] {
   return rows.filter(
-    row => row.kitchen_status === 'IN_KITCHEN' && riderCanTake(row.order_type, row.payment_state) && !row.rider_id && (row.payment_state === 'UNPAID' || row.payment_state === 'PAID'),
+    row => row.kitchen_status === 'IN_KITCHEN' && riderCanTake(row.order_type, row.payment_state) && !row.rider_id,
   );
 }
 

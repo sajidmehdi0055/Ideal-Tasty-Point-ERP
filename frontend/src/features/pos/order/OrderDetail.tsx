@@ -133,8 +133,6 @@ export function OrderDetail({
     order.delivery_area !== undefined &&
     !order.rider_handover &&
     !order.rider_id &&
-    paymentState !== 'APPROVAL_PENDING' &&
-    paymentState !== 'WITH_RIDER' &&
     delivery?.onHandOverRider !== undefined;
   return (
     <Modal
