@@ -116,6 +116,9 @@ describe('Done orders: filters (2.3)', () => {
     const user = userEvent.setup();
     renderDone();
     await screen.findByTestId('done-row-o20');
+    // Bug 33: closed at first, so that the orders are in view.
+    expect(screen.queryByRole('form', { name: 'Done order filters' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^Filters/ }));
     const form = screen.getByRole('form', { name: 'Done order filters' });
     await user.click(within(screen.getByRole('group', { name: 'Order type' })).getByRole('button', { name: 'Delivery' }));
     await user.click(within(screen.getByRole('group', { name: 'Order type' })).getByRole('button', { name: 'Takeaway' }));
@@ -159,6 +162,7 @@ describe('Done orders: filters (2.3)', () => {
     renderDone();
     await screen.findByTestId('done-row-o20');
     const before = api.calls('GET', '/api/pos/orders').length;
+    await user.click(screen.getByRole('button', { name: /^Filters/ }));
     const form = screen.getByRole('form', { name: 'Done order filters' });
     await user.type(within(form).getByLabelText('Order no.'), '12a');
     await user.click(screen.getByRole('button', { name: 'Dikhao' }));
@@ -301,6 +305,7 @@ describe('Done orders: CSV and print (2.3)', () => {
     const user = userEvent.setup();
     renderDone([...defaultPermissions('CASHIER'), 'pos.report.view']);
     await screen.findByTestId('done-row-o20');
+    await user.click(screen.getByRole('button', { name: /^Filters/ }));
     await user.click(within(screen.getByRole('group', { name: 'Payment' })).getByRole('button', { name: 'Paid' }));
     await user.click(screen.getByRole('button', { name: 'Dikhao' }));
     await user.click(screen.getByRole('button', { name: /Excel \(CSV\)/ }));

@@ -288,6 +288,9 @@ describe('Dispatcher (2.8)', () => {
     expect(times.querySelector('[data-time="OT"]')!.textContent).toMatch(/^\d{1,2}:\d{2}/);
     expect(times.querySelector('[data-time="Delivered"]')).toHaveTextContent('—');
     expect(within(kamran).getByTestId('dispatch-money')).toHaveTextContent('Received');
+    // Bug 35: the address in full on a line of its own.
+    expect(within(kamran).getByTestId('dispatch-address')).toHaveTextContent(/^Street 7, Nipa$/);
+    expect(within(kamran).getByTestId('dispatch-address')).not.toHaveClass('truncate');
   });
 
   it('just past the due time (late, 0 whole minutes) shows "+1 min late"', async () => {

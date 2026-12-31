@@ -659,10 +659,10 @@ function entryRef(entry: CashEntry): string {
 
 function Tile({ label, value, big = false, wrap = false, testId }: { label: string; value: ReactNode; big?: boolean; wrap?: boolean; testId?: string }) {
   return (
-    <div className={`flex min-w-0 flex-col gap-0.5 rounded-card border bg-canvas px-4 py-3 shadow-card ${big ? 'border-action' : 'border-line'}`} data-testid={testId}>
+    <div className={`flex min-w-0 flex-col gap-0.5 rounded-card border bg-canvas px-4 py-3 shadow-card max-sm:px-3 ${big ? 'border-action' : 'border-line'}`} data-testid={testId}>
       <dt className={`${wrap ? 'break-words' : 'truncate'} text-[12.5px] font-semibold text-ink-muted`}>{label}</dt>
       {/* QA MINOR-2 (pos-4-contract 22): "Rs" and the number never break apart. */}
-      <dd className={`${big ? 'text-[32px]' : 'text-[22px]'} whitespace-nowrap font-extrabold tabular-nums text-ink`}>{value}</dd>
+      <dd className={`${big ? 'text-[32px]' : 'text-[22px] max-sm:text-[17px]'} whitespace-nowrap font-extrabold tabular-nums text-ink`}>{value}</dd>
     </div>
   );
 }
@@ -785,7 +785,8 @@ export function ShiftFiguresView({ shift, compact = false }: { shift: ShiftDetai
               <span className="w-12 text-ink-muted tabular-nums">{formatTime(entry.created_at)}</span>
               <span className="w-28 font-semibold text-ink">{ENTRY_LABELS[entry.kind] ?? entry.kind}</span>
               <span className={`w-28 text-right font-semibold tabular-nums ${paisaOf(entry.amount) < 0n ? 'text-danger-700' : 'text-ink'}`}>{formatRs(entry.amount)}</span>
-              <span className="min-w-0 flex-1 text-ink-secondary">
+              {/* basis-28: on a phone the text goes under the amount instead of one letter per line. */}
+              <span className="min-w-0 flex-1 basis-28 break-words text-ink-secondary">
                 {/* Mahir 1.10 (F-4): the expense's head, the handover's receiver, a correction. */}
                 {topBarEntryLabel(entry) ? <span className="mr-1.5 font-semibold text-ink">{topBarEntryLabel(entry)}</span> : null}
                 {entryRef(entry)}

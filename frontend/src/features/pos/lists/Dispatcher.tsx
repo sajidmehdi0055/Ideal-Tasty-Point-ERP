@@ -162,10 +162,15 @@ export function Dispatcher({
             <span className="block text-[15px] font-extrabold text-ink">
               {handle} <span className="text-[12px] font-semibold text-ink-muted">#{order.order_number}</span>
             </span>
-            <span className="block truncate text-[12.5px] text-ink-secondary">
-              {[order.customer_name, order.delivery_address, order.area.name].filter(Boolean).join(' · ')}
+            <span className="block break-words text-[12.5px] text-ink-secondary">
+              {[order.customer_name, order.area.name].filter(Boolean).join(' · ')}
               {order.order_type !== 'DELIVERY' ? ` · ${ORDER_TYPE_LABELS[order.order_type]}` : ''}
             </span>
+            {order.delivery_address ? (
+              <span className="block break-words text-[12.5px] text-ink-secondary" data-testid="dispatch-address">
+                {order.delivery_address}
+              </span>
+            ) : null}
             {order.carried ? <span className="block text-[12px] font-semibold text-warning-700">From an earlier day</span> : null}
           </span>
           {lateNote(order)}

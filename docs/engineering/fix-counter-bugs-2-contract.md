@@ -17,8 +17,13 @@ Module: POS, plus the shared header and toast. No migration, route, permission o
 | 30 | Cart line of a deal or an item with add-ons: the whole name, the choices under it. A plain item stays one row (UI Counter 1) |
 | 31 | Counter messages at the bottom left, over the day text (bottom right while no day is open, because "Start day" is there); a success message lets clicks through (its close button does not), errors stay clickable. On a phone at the top, as before |
 | 32 | "Marzi se, jitne chahein" for add-ons without limits; "Kam se kam 2" with only a minimum |
+| 28 (Riders, My shift) | Phone: the four tabs of Riders wrap; My shift's buttons already did; a sum of 1,000,000 and more stays in its box |
+| 33 | Done orders: the filters are closed at first; "Filters" opens them |
+| 34 | Delivery card "Rider: —": gone with the new Delivery table of UI Counter 5 (its row shows and changes the planned rider). Nothing to do |
+| 35 | Dispatcher card: the whole address on its own line under customer and area |
+| 51 | Phone: each row of Rider aur area stacks (order, customer, rider, buttons); Register Detail fits, a long cash account text goes under its amount |
 
-Not changed: any price, total, payment or permission. Known and left (slice 12 of `POS-ORDER-LISTS-PLAN`): below 1366 px the last tab needs a scroll; amounts of a million and more in Register Detail and very long names (over about 27 letters) are still cut. Until `fix/counter-bugs-1` is merged too, an order cancelled whole still shows its delivery charge in History (with its "Cancelled" mark).
+Not changed: any price, total, payment or permission. Known and left (slice 12 of `POS-ORDER-LISTS-PLAN`): below 1366 px the last tab needs a scroll; amounts of a million and more in Register Detail on a wide screen and very long names (over about 27 letters) are still cut. Until `fix/counter-bugs-1` is merged too, an order cancelled whole still shows its delivery charge in History (with its "Cancelled" mark).
 Done when: typecheck, lint, builds; `mahir-1.2` integration; the frontend suite; screenshots at 1366 and 1280 px, light and dark; combined review PASS on the exact commit.
 
 Review record: round 1 on 253e8c18 PASS WITH NOTES (no BLOCKER, no MAJOR). Fixed after it: the last digits of a phone cut in its field, the last tab cut at 1440 px, an old area shown again after a correction in the kitchen, an error message over "Start day".

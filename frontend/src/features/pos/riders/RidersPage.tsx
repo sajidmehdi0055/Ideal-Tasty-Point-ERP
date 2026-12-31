@@ -193,7 +193,7 @@ function RidersScreen() {
             : 'What each rider owes, his orders out and the money received from him.'
         }
       />
-      <div role="tablist" aria-label="Riders" className="flex gap-2">
+      <div role="tablist" aria-label="Riders" className="flex flex-wrap gap-2">
         {(
           [
             ['OUTSTANDING', 'Outstanding'],
@@ -208,7 +208,7 @@ function RidersScreen() {
             role="tab"
             aria-selected={tab === id}
             onClick={() => setTab(id)}
-            className={`min-h-11 rounded-control border px-4 text-[14px] font-semibold ${tab === id ? 'border-action bg-action text-on-action' : 'border-line-strong bg-canvas text-ink'}`}
+            className={`min-h-11 whitespace-nowrap rounded-control border px-4 text-[14px] font-semibold ${tab === id ? 'border-action bg-action text-on-action' : 'border-line-strong bg-canvas text-ink'}`}
           >
             {label}
           </button>
