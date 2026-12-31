@@ -381,7 +381,10 @@ describe('the dashboard and the pool (contract 7.1)', () => {
         if (refuse(++seen.calls)) throw new Error('no connection');
         const client = await h.admin.connect();
         seen.most = Math.max(seen.most, ++seen.held);
-        return { query: client.query.bind(client), release: (broken?: boolean) => { seen.held--; client.release(broken); } };
+        return {
+          query: client.query.bind(client), on: client.on.bind(client), off: client.off.bind(client),
+          release: (broken?: boolean) => { seen.held--; client.release(broken); },
+        };
       },
     };
     return { seen, service: new DashboardService(pool as unknown as Pool) };

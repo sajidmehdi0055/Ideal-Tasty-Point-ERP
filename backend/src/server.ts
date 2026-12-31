@@ -107,6 +107,12 @@ try {
 const isCopy = env.SYNC_ROLE === 'copy';
 // On the copy the VPS's own tables (scripts/sync/copy.sql) stand in front of the copied ones.
 const pool = new Pool({ connectionString: env.DATABASE_URL, ...(isCopy ? { options: '-c search_path=itp_local,public' } : {}) });
+/**
+ * An idle connection that is lost (database restart) must not end the API: without this listener it would. The pool has
+ * already dropped it and opens a new one when needed. Only the error code is logged, never the connection's details.
+ */
+let logLostConnection = (code: string) => console.error(`DATABASE_CONNECTION_LOST ${code}`);
+pool.on('error', error => logLostConnection('code' in error && typeof error.code === 'string' ? error.code : 'CONNECTION_ENDED'));
 // TEST COPY ONLY: password-free quick login. Off unless TEST_QUICK_LOGIN is set; set but not on the
 // laptop test copy (loopback HOST, NODE_ID laptop-test, a _test / _demo database) -> the API does not start.
 // TEST_OWNER_LOGIN is the one for a test server on the internet: only after an Owner's password in that browser.
@@ -189,6 +195,7 @@ const app = buildApp({
     push: { config: pushConfig },
   },
 });
+logLostConnection = code => app.log.warn({ code }, 'DATABASE_CONNECTION_LOST');
 if (quickTestLogin === 'owner') {
   app.log.warn(`${OWNER_LOGIN_FLAG}=on: TEST login buttons are ACTIVE - where an Owner has signed in, any active user can be opened without a password. Only for dummy data.`);
 } else if (quickTestLogin) {

@@ -4,7 +4,7 @@ import { runInSharedTransaction, withTransaction } from '../../src/inventory/per
 
 function fakePool() {
   const statements: string[] = [];
-  const client = { query: vi.fn(async (sql: string) => { statements.push(sql); return { rows: [] }; }), release: vi.fn() };
+  const client = { query: vi.fn(async (sql: string) => { statements.push(sql); return { rows: [] }; }), release: vi.fn(), on: () => client, off: () => client };
   const pool = { connect: vi.fn(async () => client) } as unknown as Pool;
   return { pool, client: client as unknown as PoolClient, statements };
 }

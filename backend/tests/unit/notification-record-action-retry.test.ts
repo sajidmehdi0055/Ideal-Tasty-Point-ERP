@@ -24,6 +24,8 @@ function fakePool(failures: { code: string }[]) {
       return { rows: [] };
     },
     release() {},
+    on: () => client,
+    off: () => client,
   };
   return { pool: { connect: async () => client } as unknown as Pool, statements };
 }
