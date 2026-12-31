@@ -1,7 +1,7 @@
 import type { ReportSection } from './approval-schemas.js';
 import type { PosOrderListRow } from './order-types.js';
 import type { DayReport } from './report-types.js';
-import { csvFile, num, text, type Cell } from '../../platform/text/csv.js';
+import { csvFile, karachiDateTime, moment, num, text, type Cell } from '../../platform/text/csv.js';
 
 /**
  * CSV export of the day report (docs/engineering/pos-5-contract.md 6.11;
@@ -58,53 +58,53 @@ export function reportCsv(report: DayReport, section: ReportSection, seesCustome
     for (const x of report.money.shifts) {
       rows.push([text(x.counter_name), text(x.cashier_name), text(x.status), num(x.opening_float), num(x.cash_sales), num(x.cash_collections), num(x.cash_in),
         num(x.cash_out), num(x.rider_change_out), num(x.rider_change_back), num(x.rider_debt_received), num(x.cash_refunds), num(x.expected_cash),
-        num(x.counted_cash), num(x.difference), text(x.close_note), text(x.closed_by_name), text(x.reviewed_by_name), text(x.reviewed_at), text(x.review_note),
+        num(x.counted_cash), num(x.difference), text(x.close_note), text(x.closed_by_name), text(x.reviewed_by_name), moment(x.reviewed_at), text(x.review_note),
         num(x.cash_out_expense), num(x.cash_out_handover), num(x.cash_out_other), num(x.expense_corrections)]);
     }
   } else if (section === 'actions') {
     const a = report.actions;
-    const flag = (p: { printed_at: string; total: string } | null) => text(p ? `${p.printed_at} ${p.total}` : null);
+    const flag = (p: { printed_at: string; total: string } | null) => text(p ? `${karachiDateTime(p.printed_at)} ${p.total}` : null);
     for (const d of a.discounts) {
       rows.push([text('DISCOUNT'), num(null), num(d.order_number), text(`${d.line_label ?? 'Order'} ${d.kind === 'PERCENT' ? `${d.value} %` : d.value}`), num(d.counted_amount),
-        text(d.reason), text(d.requested_by_name), text(d.approved_by_name), text(d.status), text(d.created_at), flag(d.unpaid_bill_printed)]);
+        text(d.reason), text(d.requested_by_name), text(d.approved_by_name), text(d.status), moment(d.created_at), flag(d.unpaid_bill_printed)]);
     }
     for (const c of a.cancellations) {
       rows.push([text('CANCELLATION'), num(c.refund_number), num(c.order_number), text(c.lines.filter(l => l.kind !== 'DEAL_PART').map(l => `${l.label} (${l.stage})`).join('; ')),
-        num(c.amount), text(c.reason), text(c.requested_by_name), text(c.approved_by_name), text(c.scope), text(c.created_at), flag(c.unpaid_bill_printed)]);
+        num(c.amount), text(c.reason), text(c.requested_by_name), text(c.approved_by_name), text(c.scope), moment(c.created_at), flag(c.unpaid_bill_printed)]);
     }
     for (const c of a.delivery_charge_changes) {
       rows.push([text('DELIVERY_CHARGE'), num(null), num(c.order_number), text(`${c.area_name} ${c.old_charge} -> ${c.new_charge}`), num(c.new_charge),
-        text(c.reason), text(c.changed_by_name), text(null), text(null), text(c.changed_at), flag(c.unpaid_bill_printed)]);
+        text(c.reason), text(c.changed_by_name), text(null), text(null), moment(c.changed_at), flag(c.unpaid_bill_printed)]);
     }
     for (const r of a.refunds) {
       rows.push([text('REFUND'), num(r.refund_number), num(r.order_number), text(r.parts.map(p => `${p.method_name}${p.payout_kind !== p.method_kind ? ' -> cash' : ''} ${p.amount}`).join('; ')),
-        num(r.amount), text(r.reason), text(r.refunded_by_name), text(r.approved_by_name), text(null), text(r.created_at), text(null)]);
+        num(r.amount), text(r.reason), text(r.refunded_by_name), text(r.approved_by_name), text(null), moment(r.created_at), text(null)]);
     }
     for (const s of a.spares) {
       rows.push([text('SPARE'), num(null), num(s.order_number), text(`${s.quantity} × ${s.item_name} ${s.size_name}`), num(null), text(s.close_reason),
-        text(null), text(s.closed_by_name), text(s.status), text(s.created_at), text(null)]);
+        text(null), text(s.closed_by_name), text(s.status), moment(s.created_at), text(null)]);
     }
     for (const w of a.rider_writeoffs) {
       rows.push([text('RIDER_WRITEOFF'), num(w.writeoff_number), num(null), text(w.rider.name), num(w.total), text(w.reason), text(w.written_by_name), text(null),
-        text(w.before_due_confirmed ? 'BEFORE_DUE' : null), text(w.created_at), text(null)]);
+        text(w.before_due_confirmed ? 'BEFORE_DUE' : null), moment(w.created_at), text(null)]);
     }
     // POS-6 (7.4) "Department links and moves": in the actions section, its fixed columns (what = the change, requested_by = who).
     const links = report.stock_links;
     for (const x of links.first_links) {
       rows.push([text('DEPARTMENT_FIRST_LINK'), num(null), num(null), text(`${x.department_name}: ${x.location_name}`), num(null), text(null), text(x.by_name),
-        text(null), text(null), text(x.at), text(null)]);
+        text(null), text(null), moment(x.at), text(null)]);
     }
     for (const x of links.link_changes) {
       rows.push([text('DEPARTMENT_LINK_CHANGE'), num(null), num(null), text(`${x.department_name}: ${x.from_location_name ?? 'none'} -> ${x.to_location_name ?? 'none'}`),
-        num(null), text(null), text(x.by_name), text(null), text(null), text(x.at), text(null)]);
+        num(null), text(null), text(x.by_name), text(null), text(null), moment(x.at), text(null)]);
     }
     for (const x of links.item_moves) {
       rows.push([text('ITEM_DEPARTMENT_MOVE'), num(null), num(null), text(`${x.item_name}: ${x.from_department_name} -> ${x.to_department_name}`), num(null),
-        text(null), text(x.by_name), text(null), text(null), text(x.at), text(null)]);
+        text(null), text(x.by_name), text(null), text(null), moment(x.at), text(null)]);
     }
     for (const r of a.approvals) {
       rows.push([text(`APPROVAL_${r.kind}`), num(r.request_number), num(r.order_number), text(r.decision_note), num(r.amount), text(r.reason), text(r.requested_by_name),
-        text(r.decided_by_name), text(r.status), text(r.created_at), text(null)]);
+        text(r.decided_by_name), text(r.status), moment(r.created_at), text(null)]);
     }
   } else if (section === 'items') {
     for (const x of report.items.lines) {
@@ -136,7 +136,7 @@ export const ORDER_CSV_COLUMNS: readonly string[] = ['order_number', 'bill_numbe
 export function ordersCsv(rows: readonly PosOrderListRow[], seesCustomers: boolean): string {
   return csvFile(ORDER_CSV_COLUMNS, rows.map(x => [
     num(x.order_number), num(x.bill_number), num(x.token_no), text(x.order_type), text(x.order_reference), text(x.kitchen_status), text(x.payment_state),
-    text(x.created_at), text(x.paid_at), text(x.counter_name), text(x.table_name), text(x.waiter_name), num(x.covers),
+    moment(x.created_at), moment(x.paid_at), text(x.counter_name), text(x.table_name), text(x.waiter_name), num(x.covers),
     text(seesCustomers ? x.customer_name : null), text(x.placed_by_name), text(x.received_by_name), text(x.payment_methods.join('; ')), text(x.rider_name),
     text(x.area_name), num(x.subtotal), num(x.cancelled_total), num(x.discount_total), num(x.tax_amount), num(x.delivery_charge), num(x.grand_total),
     num(x.paid), num(x.due)]));

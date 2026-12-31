@@ -436,6 +436,11 @@ describe('lists, summary, export, scope (contract 1.7, 2)', () => {
     const lines = csv.body.replace(/^\ufeff/, '').trim().split('\r\n');
     expect(lines[0]).toMatch(/,value,value_is_estimate$/);
     expect(lines).toHaveLength(all.length + 1);
+    // Both times in Karachi time, as the database gives them; no UTC instant anywhere.
+    const local = (await h.admin.query(`SELECT to_char(created_at AT TIME ZONE 'Asia/Karachi', 'YYYY-MM-DD HH24:MI:SS') AS at,
+      to_char(decided_at AT TIME ZONE 'Asia/Karachi', 'YYYY-MM-DD HH24:MI:SS') AS decided FROM wastage_entry WHERE status = 'APPROVED' LIMIT 1`)).rows[0];
+    expect(lines.some(line => line.startsWith(`${local.at},`) && line.includes(`,${local.decided},`))).toBe(true);
+    expect(csv.body).not.toMatch(/\dT\d\d:\d\d/);
     const keeperCsv = await h.ok('Keeper', 'GET', '/api/inventory/wastage/export.csv');
     expect(keeperCsv.body.split('\r\n')[0]).not.toContain('value');
     expect((await h.call('Owner', 'GET', '/api/inventory/wastage?date_from=2026-12-10&date_to=2026-12-01')).json().error).toBe('VALIDATION_ERROR');
