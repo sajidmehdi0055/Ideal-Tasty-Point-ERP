@@ -204,6 +204,7 @@ function SignedInApp() {
           <Route path="/pos/shifts" element={<Screens.PosShiftsPage />} />
           <Route path="/pos/follow-up-calls" element={<Screens.PosFollowUpCallsPage />} />
           <Route path="/pos/special-days" element={<Screens.PosSpecialDaysPage />} />
+          <Route path="/pos/crm-reports" element={<Screens.PosCrmReportsPage />} />
           <Route path="/pos/customer-lists" element={<Screens.PosCustomerListsPage />} />
           <Route path="/pos/customers" element={<Screens.PosCustomersPage />} />
           <Route path="/pos/customers/:id" element={<Screens.PosCustomerPage />} />
