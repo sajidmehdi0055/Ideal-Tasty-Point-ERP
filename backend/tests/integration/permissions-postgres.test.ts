@@ -226,7 +226,9 @@ describe('Identity 1B: permission matrix (real PostgreSQL)', () => {
       'pos.rider.writeoff', 'pos.report.view',
       'kds.ticket.view', 'kds.ticket.ready',
       // Mahir 10.1 (mahir-10.1-ledger-core-contract.md 7, PKQ-192): the Manager's one Accounts code.
-      'accounts.entry.record', 'dashboard.view']);
+      'accounts.entry.record', 'dashboard.view',
+      // Mahir 11.5 (mahir-11.5-staff-contract.md 4).
+      'staff.view', 'staff.manage']);
     expect((await app.inject({ method: 'GET', url: '/api/inventory/stock/balances', headers: managerB.headers })).statusCode).toBe(200);
     expect((await admin.query('SELECT effect, set_by FROM user_permission_override WHERE user_id = $1', [managerA.id])).rows).toEqual([{ effect: 'DENY', set_by: ownerId }]);
     expect((await permissionAudit()).at(-1)).toMatchObject({

@@ -127,6 +127,8 @@ const REQUIRES: Readonly<Record<string, readonly string[]>> = {
   'complaint.manage': ['complaint.view'],
   'review.view': ['pos.order.view', 'customer.view'],
   'review.manage': ['review.view'],
+  // Mahir 11.5 (mahir-11.5-staff-contract.md 4).
+  'staff.manage': ['staff.view'],
 };
 
 export const PERMISSION_CATALOG: readonly PermissionDefinition[] = Object.freeze([
@@ -271,6 +273,9 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = Object.freeze
   // DASH-1 (docs/engineering/dash-1-contract.md 6; PKQ-280, PKQ-284): each part also needs the person's own view permission.
   p('Dashboard', 'dashboard.view', 'See the dashboard (sales, cash, riders, approvals)'),
   p('Dashboard', 'dashboard.supplier.view', 'See what is owed to suppliers on the dashboard'),
+  // Mahir 11.5 (mahir-11.5-staff-contract.md 4; PKQ-386): the Owner and the Manager only; linking a login stays with users.manage.
+  p('Staff', 'staff.view', 'See the staff list with phone numbers (works only for Owner and Manager logins)'),
+  p('Staff', 'staff.manage', 'Add and change staff and positions, mark someone as left or back (works only for Owner and Manager logins)'),
   p('Administration', 'users.manage', 'Users, password resets, permissions', true),
   p('Administration', 'data.import', 'Import master data and opening stock from CSV files', true),
   // Mahir 11.1 (mahir-11.1-activity-contract.md 6; PKQ-274): each section of the log also needs the person's own view code; no role starts with it.
@@ -287,10 +292,10 @@ const KNOWN_CODES: ReadonlySet<string> = new Set(ALL_PERMISSION_CODES);
  * Mahir 4.3 O-14 (PKQ-145 "Sirf Owner aur Manager"): codes only an Owner or a Manager can ever hold. Seeded to the
  * Manager; the matrix refuses them for another role and a GRANT override for another role's user (400
  * MANAGER_ONLY_PERMISSION); effectivePermissions drops them for every other role, whatever is stored. The database
- * repeats the rule (purchase_return.created_role, supplier_price.created_role). To make one an ordinary grantable code,
+ * repeats the rule (purchase_return.created_role, supplier_price.created_role, staff_actor_role() of Mahir 11.5). To make one an ordinary grantable code,
  * remove it from this list.
  */
-export const OWNER_MANAGER_ONLY_CODES: ReadonlySet<string> = new Set(['purchase.return', 'supplier.price.manage']);
+export const OWNER_MANAGER_ONLY_CODES: ReadonlySet<string> = new Set(['purchase.return', 'supplier.price.manage', 'staff.view', 'staff.manage']);
 
 export function isOwnerManagerOnly(code: string): boolean {
   return OWNER_MANAGER_ONLY_CODES.has(code);

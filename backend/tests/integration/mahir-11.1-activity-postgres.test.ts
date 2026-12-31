@@ -714,7 +714,7 @@ describe('the sources and the field map (contract 3, acceptance 5)', () => {
   /** Every audit-like table of the ERP: read by the view, or left out for the reason in the contract. */
   const IN_VIEW = ['acc_audit', 'brand_audit', 'goods_receipt_audit', 'identity_audit', 'inventory_audit', 'inventory_setting_audit', 'item_category_audit', 'menu_audit',
     'menu_recipe_audit', 'pack_variant_audit', 'pos_booking_event', 'pos_complaint_event', 'pos_money_audit', 'pos_order_audit', 'production_audit', 'purchase_demand_audit',
-    'purchase_order_audit', 'purchase_record_audit', 'purchase_return_audit', 'recipe_group_audit', 'repeat_order_audit', 'stock_adjustment_reason_audit', 'stock_count_audit',
+    'purchase_order_audit', 'purchase_record_audit', 'purchase_return_audit', 'recipe_group_audit', 'repeat_order_audit', 'staff_audit', 'stock_adjustment_reason_audit', 'stock_count_audit',
     'stock_count_setup_audit', 'stock_location_audit', 'stock_movement_audit', 'stock_requisition_audit', 'stock_transfer_audit', 'supplier_audit', 'supplier_ledger_audit',
     'supplier_price_audit', 'uom_audit', 'wastage_audit'];
   const LEFT_OUT = ['data_change', 'item_cost_history', 'kds_ticket_audit', 'menu_price_history', 'outbox_event', 'pos_delivery_charge_change', 'role_permission_change',

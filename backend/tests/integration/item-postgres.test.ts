@@ -159,6 +159,7 @@ describe('S-01 real PostgreSQL migration and persistence', () => {
       '202612310755_pos_discount_amount_search_path',
       '202612310790_activity_log_read',
       '202612310820_pos_tax_by_payment_method',
+      '202612310840_staff_record',
     ]);
     // Re-running the same authoritative command against an up-to-date schema
     // must be a genuine no-op: same migrations recorded, nothing duplicated.

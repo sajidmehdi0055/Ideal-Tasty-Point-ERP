@@ -115,6 +115,8 @@ describe('POST /api/permissions/roles', () => {
     const closed: Record<string, string[]> = {
       'purchase.return': ALL_PERMISSION_CODES.filter(c => !OWNER_ONLY_CODES.has(c)) as string[],
       'supplier.price.manage': ALL_PERMISSION_CODES.filter(c => !OWNER_ONLY_CODES.has(c)) as string[],
+      'staff.view': ['staff.view'],
+      'staff.manage': ['staff.view', 'staff.manage'],
     };
     for (const base of CUSTOM_ROLE_BASES) {
       for (const code of OWNER_ONLY_CODES) {

@@ -54,6 +54,7 @@ const ADR_ORDER = [
   'kds.ticket.view', 'kds.ticket.ready',
   'accounts.entry.record', 'accounts.ledger.view', 'accounts.chart.manage', 'accounts.period.lock', 'accounts.entry.approve', 'accounts.period.reopen',
   'dashboard.view', 'dashboard.supplier.view',
+  'staff.view', 'staff.manage',
   'users.manage', 'data.import', 'activity.view',
 ];
 /** Mahir 10.1 grantable codes (mahir-10.1-ledger-core-contract.md 7), in catalog order; the Manager starts with the first only (PKQ-192). */
@@ -92,14 +93,14 @@ describe('permission catalog (ADR-0015)', () => {
     expect(ALL_PERMISSION_CODES).toEqual(ADR_ORDER);
     expect(new Set(ALL_PERMISSION_CODES).size).toBe(ALL_PERMISSION_CODES.length);
     const groups = PERMISSION_CATALOG.map(d => d.group).filter((group, i, all) => i === 0 || all[i - 1] !== group);
-    expect(groups).toEqual(['Items', 'Catalog', 'Suppliers', 'Purchases', 'Purchase orders', 'Receiving', 'Purchase demands', 'Purchase returns', 'Supplier payments', 'Price list', 'Locations', 'Stock', 'Transfers', 'Kitchen demands', 'Stock count', 'Recipes', 'Production', 'Wastage', 'POS menu', 'POS setup', 'POS orders', 'Tables and bookings', 'POS payments', 'Customers and credit', 'Complaints and reviews', 'POS approvals', 'Riders and delivery', 'POS reports', 'Kitchen screens', 'Accounts', 'Dashboard', 'Administration']);
+    expect(groups).toEqual(['Items', 'Catalog', 'Suppliers', 'Purchases', 'Purchase orders', 'Receiving', 'Purchase demands', 'Purchase returns', 'Supplier payments', 'Price list', 'Locations', 'Stock', 'Transfers', 'Kitchen demands', 'Stock count', 'Recipes', 'Production', 'Wastage', 'POS menu', 'POS setup', 'POS orders', 'Tables and bookings', 'POS payments', 'Customers and credit', 'Complaints and reviews', 'POS approvals', 'Riders and delivery', 'POS reports', 'Kitchen screens', 'Accounts', 'Dashboard', 'Staff', 'Administration']);
     expect(PERMISSION_CATALOG.every(d => d.label.length > 0 && /^[a-z_]+(\.[a-z_]+)+$/.test(d.code))).toBe(true);
   });
 
   it('marks exactly the thirteen Owner-only codes (RCP-1: recipe.approve, PKQ-26; POS-5: the two alerts; Mahir 4.4: supplier approval and opening balance; Mahir 4.6: adjustment reasons; Mahir 4.7: count-difference reasons; Mahir 10.1: entry approval, set-up and reopening)', () => {
     expect([...OWNER_ONLY_CODES].sort()).toEqual(['accounts.entry.approve', 'accounts.period.reopen', 'count.reason.manage', 'data.import', 'location.deactivate', 'pos.refund.cash_alert', 'pos.writeoff.alert', 'recipe.approve',
       'stock.adjust.reason.manage', 'supplier.deactivate', 'supplier.opening.manage', 'supplier.payment.approve', 'users.manage']);
-    expect(GRANTABLE_CODES).toHaveLength(108);
+    expect(GRANTABLE_CODES).toHaveLength(110);
   });
 
   it('starting values: Owner all, Manager every grantable code but three of Accounts, Store Keeper its OQ-5 set, Kitchen its ADR-0019 D-02 set', () => {
@@ -185,7 +186,7 @@ describe('permission catalog (ADR-0015)', () => {
       '202612150010_pos_riders_delivery.sql', '202612160030_inventory_recipes_production.sql',
       '202612200010_pos_discounts_cancels_refunds.sql', '202612310040_inventory_prices_levels.sql', '202612310070_inventory_wastage.sql',
       '202612310370_inventory_purchase_demand_return.sql', '202612310390_inventory_supplier_ledger.sql',
-      '202612310400_inventory_supplier_price_list.sql', '202612310450_inventory_stock_adjustment.sql', '202612310500_accounts_ledger_core.sql', '202612310600_pos_complaints_reviews.sql', '202612310610_pos_halls_bookings.sql', '202612310650_identity_dashboard_permissions.sql']);
+      '202612310400_inventory_supplier_price_list.sql', '202612310450_inventory_stock_adjustment.sql', '202612310500_accounts_ledger_core.sql', '202612310600_pos_complaints_reviews.sql', '202612310610_pos_halls_bookings.sql', '202612310650_identity_dashboard_permissions.sql', '202612310840_staff_record.sql']);
     expect(seeded.sort()).toEqual([...MANAGER_STARTING_CODES].sort());
     expect(seededFor('MANAGER', ['202612310500_accounts_ledger_core.sql'])).toEqual(['accounts.entry.record']);
     for (const role of ['CASHIER', 'STORE_KEEPER', 'KITCHEN', 'STATION']) expect(seededFor(role, ['202612310500_accounts_ledger_core.sql'])).toEqual([]);
@@ -449,7 +450,7 @@ describe('permission catalog (ADR-0015)', () => {
     expect(requiredBy('stock.adjust.reason.manage')).toEqual(['stock.view']);
     // Mahir 4.7 (mahir-4.7-closing-contract.md 6).
     expect(requiredBy('count.reason.manage')).toEqual(['count.view']);
-    expect(PERMISSION_CATALOG.filter(d => d.requires.length > 0)).toHaveLength(92);
+    expect(PERMISSION_CATALOG.filter(d => d.requires.length > 0)).toHaveLength(93);
     expect(missingRequirements(GRANTABLE_CODES)).toEqual([]);
     expect(closeUnderRequirements(GRANTABLE_CODES)).toEqual([...GRANTABLE_CODES]);
     expect(defaultRolePermissions('MANAGER')).toEqual(MANAGER_STARTING_CODES);
@@ -466,7 +467,7 @@ describe('permission catalog (ADR-0015)', () => {
     }
     // POS-1 codes need nothing from Inventory and stay.
     expect(effective).toEqual(['uom.view', 'uom.manage', 'brand.view', 'brand.manage', 'supplier.view', 'supplier.manage', ...LEDGER_CODES, 'location.view',
-      'location.manage', ...POS_CODES, ...ACCOUNTS_CODES, 'dashboard.view', 'dashboard.supplier.view', 'activity.view']);
+      'location.manage', ...POS_CODES, ...ACCOUNTS_CODES, 'dashboard.view', 'dashboard.supplier.view', 'staff.view', 'staff.manage', 'activity.view']);
   });
 
   it('closure: GRANT receipt.create alone gives nothing; with its requirements it is effective', () => {
@@ -749,10 +750,10 @@ describe('Inventory enforcement', () => {
     // count.reason.manage (Owner-only, Mahir 4.7) guards the count-difference reason writes.
     // stock.level.alert (Mahir 4.1) only chooses who gets the "stock low" notification, as pos.rider.alert.
     // The accounts.* codes (Mahir 10.1) guard the /api/accounts routes (tests/unit/mahir-10.1-ledger-core.test.ts and its integration test).
-    // activity.view (Mahir 11.1) guards the /api/activity routes (its own tests).
+    // activity.view (Mahir 11.1) guards the /api/activity routes, staff.* (Mahir 11.5) the /api/staff routes (their own tests).
     expect(new Set(INVENTORY_ROUTES.flatMap(r => r.code)))
       .toEqual(new Set([...GRANTABLE_CODES.filter(code => code !== 'transfer.receive_excess' && code !== 'stock.level.alert'
-        && !POS_CODES.includes(code) && !ACCOUNTS_CODES.includes(code) && !code.startsWith('dashboard.') && code !== 'activity.view'), 'recipe.approve', 'supplier.payment.approve', 'supplier.opening.manage', 'stock.adjust.reason.manage', 'pos.setup',
+        && !POS_CODES.includes(code) && !ACCOUNTS_CODES.includes(code) && !code.startsWith('dashboard.') && !code.startsWith('staff.') && code !== 'activity.view'), 'recipe.approve', 'supplier.payment.approve', 'supplier.opening.manage', 'stock.adjust.reason.manage', 'pos.setup',
         'count.reason.manage']));
   });
 

@@ -834,3 +834,13 @@ GRANT INSERT (digital_tax_rate, digital_due) ON pos_rider_handover TO :"runtime_
 GRANT INSERT (digital_amount, digital_tax_amount) ON pos_refund TO :"runtime_role";
 GRANT SELECT ON pos_tax_line TO :"runtime_role";
 GRANT EXECUTE ON FUNCTION pos_price_before_tax(text, numeric) TO :"runtime_role";
+
+-- Mahir parity slice 11.5 (migration 202612310840_staff_record, docs/engineering/mahir-11.5-staff-contract.md 2). Staff and
+-- positions are never deleted. Stamped by triggers (no grant): version, created_at, updated_at and, on a new row, updated_by.
+-- staff_audit is written by the database and read through the activity functions only (no grant). No DELETE or TRUNCATE.
+GRANT SELECT ON staff_position, staff_member TO :"runtime_role";
+GRANT INSERT (id, branch_id, name, created_by), UPDATE (name, active, updated_by) ON staff_position TO :"runtime_role";
+GRANT INSERT (id, branch_id, name, phone, position_id, department, joined_on, note, user_id, rider_id, waiter_id, request_key, request_hash,
+  created_by), UPDATE (name, phone, position_id, department, joined_on, left_on, note, user_id, rider_id, waiter_id, updated_by)
+  ON staff_member TO :"runtime_role";
+GRANT EXECUTE ON FUNCTION staff_seed_positions(text) TO :"runtime_role";
