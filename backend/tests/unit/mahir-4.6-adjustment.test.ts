@@ -289,6 +289,9 @@ describe('routes (contract 5, 6) with a repository double', () => {
     expect((await rowsOf(plain.app, 'documents'))[0]).toBe('number,status,business_date,created_at,location,lines,created_by,created_role,decided_by,decided_at,decision_reason');
     expect((await rowsOf(plain.app, 'lines'))[0]).not.toMatch(/value/);
     expect((await rowsOf(plain.app, 'reasons'))[0]).toBe('reason,direction,lines,quantities');
+    // A decided one: both times in Karachi time, the decision after midnight.
+    boss.repository.list.mockResolvedValueOnce({ rows: [{ ...document, status: 'REJECTED', decision: { decided_by: { ...document.created_by, name: 'Ahmed' }, decided_at: '2026-12-24T21:26:05.123Z', reason: null } }], next_cursor: null });
+    expect((await rowsOf(boss.app, 'documents'))[1]).toContain(',2026-12-24 15:00:00,Main Store,1,Kashif,STORE_KEEPER,Ahmed,2026-12-25 02:26:05,,');
     // More rows than one file holds (the page has a next cursor): narrow the filters.
     boss.repository.list.mockResolvedValue({ rows: [document], next_cursor: 'more' });
     const large = await boss.app.inject({ method: 'GET', url: `${BASE}/export.csv?view=documents&status=PENDING` });
