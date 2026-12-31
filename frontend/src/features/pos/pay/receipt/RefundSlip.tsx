@@ -1,5 +1,5 @@
 import { formatDateTime } from '../../../../lib/format';
-import { formatMoney, paisaOf } from '../../money';
+import { billNumberText, formatMoney, paisaOf } from '../../money';
 import type { RefundPartOut, RefundReceipt } from '../../types';
 import { Lines, Row, S } from './Receipts';
 
@@ -21,7 +21,7 @@ export function RefundSlip({ receipt, copy, payouts }: { receipt: RefundReceipt;
       ) : null}
       <div style={{ ...S.center, fontSize: '22px', fontWeight: 800 }}>REFUND {receipt.refund_number}</div>
       <div style={S.center}>
-        Bill {receipt.bill_number} · Order #{receipt.order_number}
+        Bill {billNumberText(receipt)} · Order #{receipt.order_number}
         {receipt.token_no !== null ? ` · Token ${receipt.token_no}` : ''}
       </div>
       <div style={S.center}>

@@ -3,14 +3,14 @@ import { Badge, Button, ErrorState, Input, LoadingState, Modal } from '../../../
 import { ApiError } from '../../../lib/api-client';
 import { formatTime, karachiToday } from '../../../lib/format';
 import { newIdempotencyKey } from '../../stock/receiving/idempotency';
-import { getRiderOutstanding, receiveFromRider } from '../api';
+import { getRiderOutstanding, listPaymentMethods, receiveFromRider } from '../api';
 import { describePosError } from '../messages';
 import { formatRs, paisaOf } from '../money';
 import { retryable, withTimeout } from '../order/send-utils';
 import { autoPrintEnabled } from '../pay/receipt/print';
 import type { ChangeOut, PaymentMethod, ReceiveBody, ReceiveResult, RiderHandover, RiderHandoverBrief, RiderOutstanding } from '../types';
 import { RiderReceiptPrint } from './receipt/RiderReceipt';
-import { carriedFrom, isLate, minutesPast, receiveTotals, type ReceiveMethodKind } from './rider-math';
+import { carriedFrom, isLate, minutesPast, receivedFor, receiveTotals, type ReceiveMethodKind } from './rider-math';
 
 const REFERENCE_MAX = 60;
 
@@ -96,9 +96,11 @@ export function ReceiveDialog({
     first?.focus();
   }, [load.status]);
 
+  /** Mahir 11.3: read again when the server counts another total: a method may have moved to the other tax rate. */
+  const [methodsNow, setMethodsNow] = useState<readonly PaymentMethod[] | null>(null);
   const offered = useMemo(
-    () => methods.filter(method => method.active && method.kind !== 'CREDIT').sort((a, b) => (a.kind === 'CASH' ? -1 : b.kind === 'CASH' ? 1 : a.sort_order - b.sort_order)),
-    [methods],
+    () => (methodsNow ?? methods).filter(method => method.active && method.kind !== 'CREDIT').sort((a, b) => (a.kind === 'CASH' ? -1 : b.kind === 'CASH' ? 1 : a.sort_order - b.sort_order)),
+    [methods, methodsNow],
   );
   const cash = offered.find(method => method.kind === 'CASH') ?? null;
 
@@ -129,8 +131,10 @@ export function ReceiveDialog({
     },
     [offered, methodOf, cash],
   );
+  /** Mahir 11.3: with two tax rates the amount follows the method's group. */
+  const groupOf = (handover: RiderHandover) => (offered.find(entry => entry.id === methodOf.get(handover.id)) ?? cash)?.tax_group;
   const totals = receiveTotals(
-    ticked.map(handover => ({ handover, kind: kindOf(handover) })),
+    ticked.map(handover => ({ handover, kind: kindOf(handover), group: groupOf(handover) })),
     tickedChange,
   );
 
@@ -206,6 +210,7 @@ export function ReceiveDialog({
           setGone(current => [...current, ...handovers.filter(handover => !still.has(handover.id)).map(handover => ({ handover, text: 'Already received elsewhere' }))]);
           setLoad({ status: 'live', data: fresh });
         } else setToken(value => value + 1);
+        if (handovers.some(handover => handover.digital_total)) listPaymentMethods({ active: true }).then(setMethodsNow, () => {});
         return;
       }
       case 'HANDOVER_NOT_OUT': {
@@ -312,7 +317,7 @@ export function ReceiveDialog({
                       </span>
                     </label>
                     <span className="shrink-0 text-[15px] font-bold tabular-nums text-ink">
-                      {handover.paid_before ? 'Delivered · Rs 0' : formatRs(handover.amount_due)}
+                      {handover.paid_before ? 'Delivered · Rs 0' : formatRs(receivedFor({ handover, group: groupOf(handover) }))}
                     </span>
                   </div>
                   {!handover.paid_before && isTicked && canReceive ? (

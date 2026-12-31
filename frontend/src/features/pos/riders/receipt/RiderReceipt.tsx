@@ -48,7 +48,8 @@ export function RiderReceiptPrint({
           ) : (
             <Row
               left={`${line.method_name ?? ''}${line.reference ? ` ref ${line.reference}` : ''}${line.bill_number !== null ? ` · Bill ${line.bill_number}` : ''}`}
-              right={formatMoney(line.amount)}
+              // Mahir 11.3: what was received; paid digitally it is not the slip's cash amount.
+              right={formatMoney(line.received ?? line.amount)}
             />
           )}
         </div>
