@@ -105,6 +105,15 @@ describe('what the runtime role cannot write', () => {
     await refused(run('UPDATE staff_position SET name = $2, updated_by = $3 WHERE id = $1', [guard, 'rider', id('Manager')]), /staff_position_name_unique/);
   });
 
+  it('phone and joining date may be unknown; leaving works without a joining date', async () => {
+    const staff = await addStaff('Manager', { name: 'Safai Wala', phone: null, joined_on: null });
+    await refused(change(staff, 'Manager', `left_on = '1949-12-31'`), /staff_member_left_on_check/);
+    await refused(change(staff, 'Manager', `left_on = ${DAY} + 1`), /STAFF_DATE_FUTURE/);
+    await change(staff, 'Manager', `left_on = '2025-02-28'`);
+    await refused(change(staff, 'Manager', `joined_on = '2025-03-01'`), /staff_member_dates/);
+    expect(await rows('SELECT phone, joined_on, left_on::text AS left_on FROM staff_member WHERE id = $1', [staff])).toEqual([{ phone: null, joined_on: null, left_on: '2025-02-28' }]);
+  });
+
   it('a login is linked by an Owner only, never a department screen, never of another branch; every entry has one staff member', async () => {
     await refused(addStaff('Manager', { user_id: id('Cashier') }), /STAFF_LOGIN_OWNER_ONLY/);
     await refused(addStaff('Owner', { user_id: id('Screen') }), /STAFF_LOGIN_INVALID/);

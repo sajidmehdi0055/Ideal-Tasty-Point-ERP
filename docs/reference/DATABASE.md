@@ -9530,10 +9530,10 @@ Customer reviews typed by staff (slice 9.1): food, delivery, staff 1 to 5; never
 | `id` | uuid | NOT NULL |  |
 | `branch_id` | text | NOT NULL |  |
 | `name` | text | NOT NULL |  |
-| `phone` | text | NOT NULL |  |
+| `phone` | text | null |  |
 | `position_id` | uuid | NOT NULL |  |
 | `department` | text | null |  |
-| `joined_on` | date | NOT NULL |  |
+| `joined_on` | date | null |  |
 | `left_on` | date | null |  |
 | `note` | text | null |  |
 | `user_id` | uuid | null |  |
@@ -9573,6 +9573,7 @@ Customer reviews typed by staff (slice 9.1): food, delivery, staff 1 to 5; never
 - `staff_member_dates`: `CHECK (left_on >= joined_on)`
 - `staff_member_department_check`: `CHECK (char_length(department) >= 1 AND char_length(department) <= 40 AND department = btrim(department) AND department !~ '[[:cntrl:]]'::text)`
 - `staff_member_joined_on_check`: `CHECK (joined_on >= '1950-01-01'::date)`
+- `staff_member_left_on_check`: `CHECK (left_on >= '1950-01-01'::date)`
 - `staff_member_name_check`: `CHECK (char_length(name) >= 1 AND char_length(name) <= 100 AND name = btrim(name) AND name !~ '[[:cntrl:]]'::text)`
 - `staff_member_note_check`: `CHECK (char_length(note) >= 1 AND char_length(note) <= 300 AND note = btrim(note))`
 - `staff_member_phone_check`: `CHECK (phone ~ '^[+]?[0-9][0-9 -]{5,18}[0-9]$'::text)`

@@ -59,16 +59,17 @@ CREATE TABLE staff_position (
 CREATE UNIQUE INDEX staff_position_name_unique ON staff_position (branch_id, lower(name));
 
 -- 3. Staff (PKQ-385). left_on NULL = at work. The three links: at most one each, and each login, rider or waiter belongs to at
--- most one staff member, also after he left. department is a word, not a link (contract 2).
+-- most one staff member, also after he left. department is a word, not a link (contract 2). phone and joined_on NULL = not known
+-- (Master's decision on the contract: a cleaner may have no phone, an old hand no known date).
 CREATE TABLE staff_member (
   id uuid PRIMARY KEY,
   branch_id text NOT NULL CHECK (length(btrim(branch_id)) > 0),
   name text NOT NULL CHECK (char_length(name) BETWEEN 1 AND 100 AND name = btrim(name) AND name !~ '[[:cntrl:]]'),
-  phone text NOT NULL CHECK (phone ~ '^[+]?[0-9][0-9 -]{5,18}[0-9]$'),
+  phone text CHECK (phone ~ '^[+]?[0-9][0-9 -]{5,18}[0-9]$'),
   position_id uuid NOT NULL,
   department text CHECK (char_length(department) BETWEEN 1 AND 40 AND department = btrim(department) AND department !~ '[[:cntrl:]]'),
-  joined_on date NOT NULL CHECK (joined_on >= DATE '1950-01-01'),
-  left_on date,
+  joined_on date CHECK (joined_on >= DATE '1950-01-01'),
+  left_on date CHECK (left_on >= DATE '1950-01-01'),
   note text CHECK (char_length(note) BETWEEN 1 AND 300 AND note = btrim(note)),
   user_id uuid REFERENCES app_user (id) ON DELETE RESTRICT,
   rider_id uuid,

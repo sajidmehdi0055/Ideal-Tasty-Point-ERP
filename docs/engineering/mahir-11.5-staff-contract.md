@@ -17,7 +17,7 @@ New small module **Staff**. Branch `feat/mahir-11.5-staff`, stacked on 11.3. Own
 | Table | Content |
 |---|---|
 | `staff_position` | per branch: name (unique without case), order, active, `created_by` (NULL = one of the eleven starting names). Renamed, closed, opened |
-| `staff_member` | name (100), phone (as a rider's), position, department (text, optional), `joined_on`, `left_on` (NULL = at work), note (300), `user_id`, `rider_id`, `waiter_id` (each unique over all records, also of people who left), `version`, request key and hash |
+| `staff_member` | name (100), phone (as a rider's; optional), position, department (text, optional), `joined_on` (optional), `left_on` (NULL = at work), note (300), `user_id`, `rider_id`, `waiter_id` (each unique over all records, also of people who left), `version`, request key and hash |
 | `staff_audit` | written by a trigger with the row: CREATE, UPDATE, LEFT, BACK, with the names of position, login, rider, waiter as they were. The runtime role can neither read nor write it |
 
 **Department is a word, not a link.** The design shows Counter, Delivery, Dine-in hall and Main store beside Pizza kitchen. `pos_department` holds only kitchen departments, `stock_location` only places with stock, and neither has a counter or a hall as a department. Nothing is computed from it, so a link would only pretend. The field is a pick list with "Aur likhein": active POS departments, the four words of the design, and the words already used. A word already used in another case is saved in the spelling already there. Empty is shown as "Sab".
@@ -121,5 +121,5 @@ Open, with the default taken:
 1. New module Staff: the Master accepts the record of section 1.
 2. Riders screen still switches off a rider with money out; only "Kaam chhor diya" insists on settling.
 3. Old written-off debt does not stop anyone from leaving.
-4. Phone and joining date are required, as the board shows only department and note as optional.
+4. Phone and joining date are **optional** (decided by the Master, 2026-12-31): a cleaner may have no phone, and for someone who has been here for years the date is often unknown. Empty is shown as "—". A rider made here still needs a phone by the rider's own rule; the field says so.
 5. Manager may take the CSV with phone numbers.
