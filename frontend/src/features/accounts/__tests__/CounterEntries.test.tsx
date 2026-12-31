@@ -8,6 +8,7 @@ import { karachiToday } from '../../../lib/format';
 import { IDEMPOTENCY_KEY_PATTERN } from '../../../lib/idempotency';
 import { setNavBadge } from '../../../lib/nav-badges';
 import { renderWithAuth } from '../../../test/auth';
+import { shortDays } from '../../../test/dates';
 import { stubMatchMedia } from '../../../test/media';
 import * as api from '../api';
 import { AutomaticEntriesPage, ChecksPage, EntriesPage, ToSortPage, YearsPage } from '..';
@@ -279,7 +280,7 @@ describe('To sort', () => {
     vi.mocked(api.getToSort).mockResolvedValue({ ...TO_SORT, lines: [sortLine({ sorted_amount: '3000.00', left_amount: '1500.00' })] });
     await userEvent.click(screen.getByRole('button', { name: 'Save, Owner ko bhejein' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(/Ab baqi: Rs 1,500\. \(409 · ALREADY_SORTED\)/);
-    await waitFor(() => expect(screen.getByLabelText('02 Jan 2027, Gas cylinder')).toHaveValue('Baqi 1,500'));
+    await waitFor(() => expect(screen.getByLabelText(shortDays('02 Jan 2027, Gas cylinder'))).toHaveValue('Baqi 1,500'));
     expect(screen.getByLabelText('Tafseel')).toHaveValue('Gas');
   });
 
@@ -410,7 +411,7 @@ describe('To sort', () => {
     stubMatchMedia({ wide: false, hover: false });
     open('/accounts/to-sort', 'MANAGER');
     const list = await screen.findByRole('list', { name: 'To sort: Cash' });
-    expect(within(list).getAllByRole('listitem')[0]).toHaveTextContent('Cash outGas cylinder2 Jan 2027 · 5 din purani · AE-000002Galle se gaya4,500Baqi 4,500'.replace('2 Jan', '02 Jan'));
+    expect(within(list).getAllByRole('listitem')[0]).toHaveTextContent(shortDays('Cash outGas cylinder2 Jan 2027 · 5 din purani · AE-000002Galle se gaya4,500Baqi 4,500'.replace('2 Jan', '02 Jan')));
     await userEvent.click(within(list).getByRole('checkbox', { name: /Gas cylinder/ }));
     expect(screen.getByRole('form', { name: 'Sort karein' })).toBeInTheDocument();
   });
@@ -442,10 +443,10 @@ describe('Checks', () => {
     expect(api.getChecks).toHaveBeenCalledWith(karachiToday().slice(0, 7));
     const days = screen.getByRole('table', { name: 'Din ke hisab se' });
     const rows = within(days).getAllByRole('row').slice(1);
-    expect(rows.map(row => within(row).getByRole('rowheader').textContent)).toEqual(['08 Jan 2027', '07 Jan 2027', '06 Jan 2027AE-000006', '04 Jan 2027AE-000004']);
+    expect(rows.map(row => within(row).getByRole('rowheader').textContent)).toEqual([shortDays('08 Jan 2027'), shortDays('07 Jan 2027'), shortDays('06 Jan 2027AE-000006'), shortDays('04 Jan 2027AE-000004')]);
     expect(rows[0]).toHaveTextContent('Abhi likha nahi gaya');
     expect(rows[3]).toHaveTextContent('BarabarBaad mein cancel: 1,250');
-    const detailTable = screen.getByRole('table', { name: '06 Jan 2027, counter cash' });
+    const detailTable = screen.getByRole('table', { name: shortDays('06 Jan 2027, counter cash') });
     expect(detailTable).toHaveTextContent('Counter 1 ki ginti25,000Counter 2 ki ginti15,500Asal ginti, kul40,500Hisaab mein41,000Farq500');
     const pending = screen.getByRole('table', { name: 'Abhi likha nahi gaya' });
     expect(within(pending).getByRole('row', { name: /^07 Jan/ })).toHaveTextContent('Ab tak likh jana chahiye tha');

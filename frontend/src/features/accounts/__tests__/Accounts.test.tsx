@@ -7,6 +7,7 @@ import type { PermissionCode, Role } from '../../../lib/auth-types';
 import { karachiToday } from '../../../lib/format';
 import { IDEMPOTENCY_KEY_PATTERN } from '../../../lib/idempotency';
 import { renderWithAuth } from '../../../test/auth';
+import { shortDays } from '../../../test/dates';
 import { stubMatchMedia } from '../../../test/media';
 import * as api from '../api';
 import { ChartPage, EntriesPage, LedgerPage, TrialBalancePage, YearsPage } from '..';
@@ -634,7 +635,7 @@ describe('Years & months', () => {
     expect(screen.queryByRole('button', { name: /Saal band/ })).not.toBeInTheDocument();
     const months = screen.getByRole('table', { name: 'Mahine' });
     for (const name of ['Mahina', 'Halat', 'Khane ki laagat', 'Kis ne band kiya', 'Kaam']) expect(within(months).getByRole('columnheader', { name })).toBeInTheDocument();
-    expect(within(months).getByRole('row', { name: /January 2027/ })).toHaveTextContent('January 2027Band–Imran Ahmed, 05 Feb 2027Dobara kholein');
+    expect(within(months).getByRole('row', { name: /January 2027/ })).toHaveTextContent(shortDays('January 2027Band–Imran Ahmed, 05 Feb 2027Dobara kholein'));
     expect(within(months).getByRole('row', { name: /March 2027/ })).toHaveTextContent('KhulaAbhi nahi2 entry Owner ki OK ke intezar mein');
     expect(within(months).getByRole('row', { name: /April 2027/ })).toHaveTextContent('Khula–Mahina abhi khatam nahi hua');
 

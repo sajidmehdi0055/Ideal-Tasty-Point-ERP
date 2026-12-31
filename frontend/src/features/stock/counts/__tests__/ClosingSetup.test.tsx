@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ApiError } from '../../../../lib/api-client';
+import { addDays, karachiToday } from '../../../../lib/format';
 import { fakeUser, renderWithAuth } from '../../../../test/auth';
 import { stubMatchMedia } from '../../../../test/media';
 import * as itemsApi from '../../../items/api';
@@ -82,7 +83,9 @@ describe('Daily reconciliation', () => {
 
   it('the cards count places: a daily and a surprise count of one location are one location; a range says location-din', async () => {
     const surprise = { ...DAY.rows[0]!, count_type: 'SURPRISE' as const, count_id: 'cnt-60', count_number: 'CNT-000060', short_value: '-10.00', value_estimated: false };
-    const missing2 = { ...DAY.rows[3]!, business_date: '2026-12-09' };
+    // A range of two days up to today: a fixed date would be more than 31 days back and be refused.
+    const yesterday = addDays(karachiToday(), -1);
+    const missing2 = { ...DAY.rows[3]!, business_date: yesterday };
     vi.mocked(api.getClosingDay).mockResolvedValue({ ...DAY, rows: [...DAY.rows, surprise, missing2], totals: { ...DAY.totals, not_counted_locations: 3 } });
     renderWithAuth(<ClosingDayPage />, { route: '/stock/count-day', permissions: FINALISER_RS });
     const cards = await screen.findByLabelText('Daily reconciliation summary');
@@ -90,7 +93,7 @@ describe('Daily reconciliation', () => {
     expect(cards).toHaveTextContent('Ginti nahi hui3 locations');
     const from = screen.getByLabelText('Kab se');
     await userEvent.clear(from);
-    await userEvent.type(from, '2026-12-09');
+    await userEvent.type(from, yesterday);
     await waitFor(() => expect(screen.getByLabelText('Daily reconciliation summary')).toHaveTextContent('3 location-din (2 locations)'));
   });
 

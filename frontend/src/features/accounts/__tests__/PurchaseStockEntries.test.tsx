@@ -7,6 +7,7 @@ import type { PermissionCode, Role } from '../../../lib/auth-types';
 import { karachiToday } from '../../../lib/format';
 import { IDEMPOTENCY_KEY_PATTERN } from '../../../lib/idempotency';
 import { renderWithAuth } from '../../../test/auth';
+import { pinToday, shortDays } from '../../../test/dates';
 import { stubMatchMedia } from '../../../test/media';
 import * as api from '../api';
 import { AutomaticEntriesPage, ChecksPage, EntriesPage, ToSortPage, YearsPage } from '..';
@@ -80,7 +81,7 @@ describe('Automatic entries, tab Kharid ka tax', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save karein' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('NETWORK_ERROR');
     await userEvent.click(screen.getByRole('button', { name: 'Save karein' }));
-    expect(await screen.findByText('Aakhri tabdeeli: Imran Ahmed, 01 Jan 2027')).toBeInTheDocument();
+    expect(await screen.findByText(shortDays('Aakhri tabdeeli: Imran Ahmed, 01 Jan 2027'))).toBeInTheDocument();
     expect(vi.mocked(api.setPurchaseTax).mock.calls).toEqual([[false], [false]]);
     expect(screen.getByRole('button', { name: 'Save karein' })).toBeDisabled();
   });
@@ -125,7 +126,7 @@ describe('To sort, the proposed pairs', () => {
     open('/accounts/to-sort', 'MANAGER');
     expect(await screen.findByRole('heading', { name: 'Yeh do ek hi lagte hain (1)' })).toBeInTheDocument();
     expect(screen.getByTestId('sort-pair')).toHaveTextContent(
-      'Galle se nikla03 Jan 2027 · Cash outWajah: Supplier ko diyaSupplier ko mila04 Jan 2027 · Payment SP-000058Supplier A · Galla seDono mein raqam 12,000Owner ki OK ke baad ginti hogi.Haan, barabar',
+      shortDays('Galle se nikla03 Jan 2027 · Cash outWajah: Supplier ko diyaSupplier ko mila04 Jan 2027 · Payment SP-000058Supplier A · Galla seDono mein raqam 12,000Owner ki OK ke baad ginti hogi.Haan, barabar'),
     );
     vi.mocked(api.getSortPairs).mockResolvedValue([]);
     await userEvent.click(yes());
@@ -173,7 +174,7 @@ describe('To sort, the proposed pairs', () => {
   it('a payment with its own reversal; only a reader has no button; a failed reading leaves the list', async () => {
     vi.mocked(api.getSortPairs).mockResolvedValue([REVERSED_PAIR]);
     const reader = open('/accounts/to-sort', 'ACCOUNTANT', ['accounts.ledger.view']);
-    expect(await screen.findByTestId('sort-pair')).toHaveTextContent('Payment ulti hui05 Jan 2027 · Ulti entry, SP-000060Supplier B · Galle meinSupplier ko mila04 Jan 2027 · Payment SP-000060Supplier B · Galla se');
+    expect(await screen.findByTestId('sort-pair')).toHaveTextContent(shortDays('Payment ulti hui05 Jan 2027 · Ulti entry, SP-000060Supplier B · Galle meinSupplier ko mila04 Jan 2027 · Payment SP-000060Supplier B · Galla se'));
     expect(screen.queryByRole('button', { name: /^Haan, barabar/ })).not.toBeInTheDocument();
     reader.unmount();
     vi.mocked(api.getSortPairs).mockRejectedValue(refuse(500, 'INTERNAL_ERROR'));
@@ -202,19 +203,19 @@ describe('Checks, suppliers and stock', () => {
     expect(within(days).getAllByRole('columnheader').map(head => head.textContent)).toEqual(['Din', 'Sale', 'Counter cash', 'Payment', 'Riders', 'Customers', 'Suppliers', 'Stock']);
     const rows = within(days).getAllByRole('row').slice(1);
     expect(rows).toHaveLength(4);
-    expect(rows[0]).toHaveTextContent('07 Jan 2027Koi business day nahiAbhi nahiAbhi nahi');
+    expect(rows[0]).toHaveTextContent(shortDays('07 Jan 2027Koi business day nahiAbhi nahiAbhi nahi'));
     expect(rows[1]).toHaveTextContent('Farq 2,000Barabar');
-    expect(rows[2]).toHaveTextContent('05 Jan 2027Koi business day nahiBarabarFarq −500');
+    expect(rows[2]).toHaveTextContent(shortDays('05 Jan 2027Koi business day nahiBarabarFarq −500'));
     expect(rows[3]).toHaveTextContent('Barabar1 kaghaz der se aayaBarabar1 kaghaz der se aaya');
     expect(screen.getByRole('table', { name: 'Supplier' })).toHaveTextContent('SupplierHisaab meinSupplier ki list meinFarqSupplier B20,50018,5002,000Kul, sab suppliers64,70062,7002,000');
-    await userEvent.click(screen.getByRole('button', { name: '05 Jan 2027, Stock: Farq −500, tafseel dekhein' }));
-    expect(screen.getByRole('heading', { name: '05 Jan 2027, stock' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: shortDays('05 Jan 2027, Stock: Farq −500, tafseel dekhein') }));
+    expect(screen.getByRole('heading', { name: shortDays('05 Jan 2027, stock') })).toBeInTheDocument();
     expect(screen.getByRole('table', { name: 'Stock, us din ka' })).toHaveTextContent('Kharid (tax ke baghair)9,8009,8000Supplier ko wapas000Zaya maal0500−500');
 
-    expect(screen.getByRole('table', { name: 'Kharid ke kaghaz jo abhi nahi likhe gaye' })).toHaveTextContent('Bill GR-000230, Supplier C07 Jan 2027Abhi baari aani hai, ek minute mein likha jayega');
-    expect(screen.getByRole('table', { name: 'Zaya maal jis ka rate nahi' })).toHaveTextContent('Item AWST-00000305 Jan 20272 kgKuch nahi likhaIs ki kharid ka rate likhein');
+    expect(screen.getByRole('table', { name: 'Kharid ke kaghaz jo abhi nahi likhe gaye' })).toHaveTextContent(shortDays('Bill GR-000230, Supplier C07 Jan 2027Abhi baari aani hai, ek minute mein likha jayega'));
+    expect(screen.getByRole('table', { name: 'Zaya maal jis ka rate nahi' })).toHaveTextContent(shortDays('Item AWST-00000305 Jan 20272 kgKuch nahi likhaIs ki kharid ka rate likhein'));
     const late = screen.getByRole('table', { name: 'Kaghaz jo der se aaye' });
-    expect(within(late).getByRole('row', { name: /GR-000212/ })).toHaveTextContent('04 Jan 202702 Feb 2027');
+    expect(within(late).getByRole('row', { name: /GR-000212/ })).toHaveTextContent(shortDays('04 Jan 202702 Feb 2027'));
     expect(within(late).getByRole('link', { name: 'AE-000031' })).toHaveAttribute('href', '/accounts/entries?open=e-late');
     expect(screen.getByRole('table', { name: 'January 2027 ke aakhir ka stock' })).toHaveTextContent('560,000Mahina band karte waqt stock560,000Farq0Stock value report (sirf maloomat)558,000');
   });
@@ -224,11 +225,11 @@ describe('Checks, suppliers and stock', () => {
     await screen.findByRole('table', { name: 'Din ke hisab se' });
     let printed: string[] = [];
     vi.spyOn(window, 'print').mockImplementation(() => {
-      const row = [...document.querySelectorAll('tr')].filter(entry => entry.textContent?.startsWith('07 Jan 2027')).at(-1)!;
+      const row = [...document.querySelectorAll('tr')].filter(entry => entry.textContent?.startsWith(shortDays('07 Jan 2027'))).at(-1)!;
       printed = [...row.children].map(cell => cell.textContent ?? '');
     });
     await userEvent.click(screen.getByRole('button', { name: 'Print / PDF' }));
-    await waitFor(() => expect(printed).toEqual(['07 Jan 2027', '', ...Array<string>(5).fill('Koi business day nahi'), 'Abhi nahi', 'Abhi nahi']));
+    await waitFor(() => expect(printed).toEqual([shortDays('07 Jan 2027'), '', ...Array<string>(5).fill('Koi business day nahi'), 'Abhi nahi', 'Abhi nahi']));
   });
 
   type Party = [id: string, difference: string];
@@ -250,11 +251,11 @@ describe('Checks, suppliers and stock', () => {
     vi.mocked(api.getChecks).mockResolvedValue(owing('2027-01', '2027-01-01', owed('2027-01-05'), owed('2027-01-06', ['B', '150.00']), owed('2027-01-07', ['B', '150.00']), owed('2027-01-08', ['B', '150.00'])));
     open('/accounts/checks', 'OWNER');
     expect(await screen.findByText('1 farq mila: 6 January se, suppliers')).toBeInTheDocument();
-    expect(supplierCells()).toEqual(['Wahi farq, 06 Jan 2027 se', 'Wahi farq, 06 Jan 2027 se', 'Farq 150', 'Barabar']);
+    expect(supplierCells()).toEqual([shortDays('Wahi farq, 06 Jan 2027 se'), shortDays('Wahi farq, 06 Jan 2027 se'), 'Farq 150', 'Barabar']);
     // Its first day is open by itself; a later day opens too.
-    expect(screen.getByRole('heading', { name: '06 Jan 2027, suppliers' })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: '08 Jan 2027, Suppliers: Wahi farq, 06 Jan 2027 se, tafseel dekhein' }));
-    expect(screen.getByRole('heading', { name: '08 Jan 2027, suppliers' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: shortDays('06 Jan 2027, suppliers') })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: shortDays('08 Jan 2027, Suppliers: Wahi farq, 06 Jan 2027 se, tafseel dekhein') }));
+    expect(screen.getByRole('heading', { name: shortDays('08 Jan 2027, suppliers') })).toBeInTheDocument();
     expect(api.getChecks).toHaveBeenCalledTimes(1);
   });
 
@@ -265,7 +266,7 @@ describe('Checks, suppliers and stock', () => {
     open('/accounts/checks', 'OWNER');
     // A, B, C, and B with its new amount; the last one was put right on the 9th.
     expect(await screen.findByText('4 farq mile. Sab se naya: 8 January, suppliers')).toBeInTheDocument();
-    expect(supplierCells()).toEqual(['Barabar', 'Naya farq 200Wahi farq, 07 Jan 2027 se', 'Naya farq −150Wahi farq, 06 Jan 2027 se', 'Farq 150', 'Farq 150']);
+    expect(supplierCells()).toEqual(['Barabar', shortDays('Naya farq 200Wahi farq, 07 Jan 2027 se'), shortDays('Naya farq −150Wahi farq, 06 Jan 2027 se'), 'Farq 150', 'Farq 150']);
   });
 
   it('a difference that was put right says until when', async () => {
@@ -275,6 +276,8 @@ describe('Checks, suppliers and stock', () => {
   });
 
   it('on the first day of a later month the month before is asked: the same, or new; without an answer only what is known', async () => {
+    // The page opens on the running month: February 2027, so its dates are of this year.
+    pinToday('2027-02-02');
     const february = owing('2027-02', '2027-01-01', owed('2027-02-01', ['A', '10.00']), owed('2027-02-02', ['A', '10.00']));
     const answer = (before: Checks | null) => vi.mocked(api.getChecks).mockImplementation(async month => {
       if (month !== '2027-01') return february;
@@ -285,7 +288,7 @@ describe('Checks, suppliers and stock', () => {
     const same = open('/accounts/checks', 'OWNER');
     expect(await screen.findByText('1 farq mila: pichle mahine se, suppliers')).toBeInTheDocument();
     expect(supplierCells()).toEqual(['Wahi farq, pichle mahine se', 'Wahi farq, pichle mahine se']);
-    expect(screen.getByRole('heading', { name: '01 Feb 2027, suppliers' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '01 Feb, suppliers' })).toBeInTheDocument();
     same.unmount();
     answer(owing('2027-01', '2027-01-01', owed('2027-01-31', ['A', '20.00'])));
     const fresh = open('/accounts/checks', 'OWNER');
@@ -295,7 +298,7 @@ describe('Checks, suppliers and stock', () => {
     answer(owing('2027-01', '2027-01-01', owed('2027-01-31', ['B', '10.00'])));
     const other = open('/accounts/checks', 'OWNER');
     expect(await screen.findByText('1 farq mila: 1 February se, suppliers')).toBeInTheDocument();
-    expect(supplierCells()).toEqual(['Wahi farq, 01 Feb 2027 se', 'Farq 10']);
+    expect(supplierCells()).toEqual(['Wahi farq, 01 Feb se', 'Farq 10']);
     other.unmount();
     answer(null);
     open('/accounts/checks', 'OWNER');
@@ -304,6 +307,7 @@ describe('Checks, suppliers and stock', () => {
   });
 
   it('the counter cash goes on as one total: a changed total is new, also over the end of a month', async () => {
+    pinToday('2027-02-02');
     const till = (date: string, difference: string) => checkedDay(date, { counter_cash: { ledger: difference, source: '0.00', difference, counters: [] } });
     const month = (name: string, count: number, ...days: ReturnType<typeof till>[]): Checks => ({ ...EQUAL_CHECKS, month: name, days, suppliers: [], stock: [], differences: count, all_equal: false });
     const january = month('2027-01', 3, till('2027-01-28', '0.00'), till('2027-01-29', '500.00'), till('2027-01-30', '500.00'), till('2027-01-31', '300.00'));
@@ -314,10 +318,10 @@ describe('Checks, suppliers and stock', () => {
     expect(cells()).toEqual(['Wahi farq, pichle mahine se', 'Wahi farq, pichle mahine se']);
     fireEvent.change(screen.getByLabelText('Mahina'), { target: { value: '2027-01' } });
     expect(await screen.findByText('2 farq mile. Sab se naya: 31 January se, counter cash')).toBeInTheDocument();
-    expect(cells()).toEqual(['Farq 300', 'Wahi farq, 29 Jan 2027 se', 'Farq 500', 'Barabar']);
+    expect(cells()).toEqual(['Farq 300', 'Wahi farq, 29 Jan se', 'Farq 500', 'Barabar']);
     let printed = 0;
     vi.spyOn(window, 'print').mockImplementation(() => {
-      printed = screen.getAllByText('Wahi farq, 29 Jan 2027 se').length;
+      printed = screen.getAllByText('Wahi farq, 29 Jan se').length;
     });
     await userEvent.click(screen.getByRole('button', { name: 'Print / PDF' }));
     await waitFor(() => expect(printed).toBe(2));
@@ -328,7 +332,7 @@ describe('Checks, suppliers and stock', () => {
     const both = (id: string) => ({ ...gap, equal: false, differing: [{ id, name: null, ...gap }] });
     const day = (date: string) => checkedDay(date, { rider_debt: both('r-1'), customers: both('c-1'), sales: { ...gap, cancelled_later: '0.00' } });
     vi.mocked(api.getChecks).mockResolvedValue({ ...EQUAL_CHECKS, days: [day('2027-01-05'), day('2027-01-06')], suppliers: [], stock: [], differences: 6, all_equal: false });
-    const words = () => screen.getAllByText('Wahi farq, 05 Jan 2027 se').length;
+    const words = () => screen.getAllByText(shortDays('Wahi farq, 05 Jan 2027 se')).length;
     let printed = 0;
     vi.spyOn(window, 'print').mockImplementation(() => {
       printed = words();
@@ -336,8 +340,8 @@ describe('Checks, suppliers and stock', () => {
     open('/accounts/checks', 'ACCOUNTANT');
     // Two sales, one rider, one customer.
     expect(await screen.findByText('4 farq mile. Sab se naya: 6 January, sale')).toBeInTheDocument();
-    const row = within(screen.getByRole('table', { name: 'Din ke hisab se' })).getByRole('row', { name: /^06 Jan 2027/ });
-    expect(within(row).getAllByRole('cell').map(cell => cell.textContent).slice(0, 5)).toEqual(['Farq 200', 'Barabar', 'Barabar', 'Wahi farq, 05 Jan 2027 se', 'Wahi farq, 05 Jan 2027 se']);
+    const row = within(screen.getByRole('table', { name: 'Din ke hisab se' })).getByRole('row', { name: new RegExp(`^${shortDays('06 Jan 2027')}`) });
+    expect(within(row).getAllByRole('cell').map(cell => cell.textContent).slice(0, 5)).toEqual(['Farq 200', 'Barabar', 'Barabar', shortDays('Wahi farq, 05 Jan 2027 se'), shortDays('Wahi farq, 05 Jan 2027 se')]);
     expect(words()).toBe(2);
     await userEvent.click(screen.getByRole('button', { name: 'Print / PDF' }));
     await waitFor(() => expect(printed).toBe(4));
@@ -379,7 +383,7 @@ describe('Years & months, closing a month', () => {
     const again = await within(dialog).findByRole('checkbox', { name: /Store 2 aur Kitchen ki ginti poori nahi/ });
     expect(again).not.toBeChecked();
     const places = within(dialog).getByRole('table', { name: 'Jagah jin ki ginti poori nahi' });
-    expect(within(places).getByRole('row', { name: /Store 2/ })).toHaveTextContent('1428 Feb 2027 ki ginti nahi hui');
+    expect(within(places).getByRole('row', { name: /Store 2/ })).toHaveTextContent(shortDays('1428 Feb 2027 ki ginti nahi hui'));
     expect(within(places).getByRole('row', { name: /Kitchen/ })).toHaveTextContent('3Ginti khuli hai, post nahi hui');
     expect(within(dialog).getByRole('button', { name: 'Mahina band karein' })).toBeDisabled();
     await userEvent.click(again);
@@ -430,7 +434,7 @@ describe('Years & months, closing a month', () => {
     });
     const dialog = await openClose('OWNER');
     const why = await within(dialog).findByRole('list', { name: 'Mahina abhi kyun band nahi hota' });
-    for (const text of ['2 entry Owner ki OK ke intezar mein', 'Din 27 Feb 2027: Din band hoga to khud likha jayega', 'Bill GR-000230, 26 Feb 2027', 'pehle January 2027 band karein']) expect(why).toHaveTextContent(text);
+    for (const text of ['2 entry Owner ki OK ke intezar mein', shortDays('Din 27 Feb 2027: Din band hoga to khud likha jayega'), shortDays('Bill GR-000230, 26 Feb 2027'), 'pehle January 2027 band karein']) expect(why).toHaveTextContent(text);
     expect(within(dialog).queryByRole('button', { name: 'Mahina band karein' })).not.toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     vi.mocked(api.getClosePreview).mockResolvedValue({ ...CLOSE_PREVIEW, can_lock: false });
