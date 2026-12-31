@@ -36,14 +36,59 @@ export type DiscountType = (typeof DISCOUNT_TYPES)[number];
 
 export const PAYMENT_METHODS = ['CASH', 'BANK', 'CHEQUE', 'CARD'] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
-export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = { CASH: 'Cash', BANK: 'Bank', CHEQUE: 'Cheque', CARD: 'Card' };
+/** The method of a whole payment: its only part's, or PARTS when it has several (Mahir 10.4a). */
+export type ShownPaymentMethod = PaymentMethod | 'PARTS';
+export const PAYMENT_METHOD_LABELS: Record<ShownPaymentMethod, string> = { CASH: 'Cash', BANK: 'Bank transfer', CHEQUE: 'Cheque', CARD: 'Card', PARTS: 'Hisson mein' };
+
+// --- Mahir 10.4a (docs/engineering/mahir-10.4-purchase-stock-entries-contract.md 2): the parts of a supplier payment or
+// of the money given at receiving, exactly as backend/src/inventory/domain/payment-parts.ts ---
+
+export type CashSource = 'COUNTER' | 'OFFICE';
+export const CASH_SOURCE_LABELS: Record<CashSource, string> = { COUNTER: 'Galla', OFFICE: 'Office cash' };
+export const MAX_PAYMENT_PARTS = 10;
+export type PaymentState = 'WAITING_APPROVAL' | 'REJECTED' | 'CHEQUE_TO_CLEAR' | 'BOUNCED' | 'COUNTED' | 'REVERSAL_WAITING' | 'REVERSED';
+
+export interface PaymentPartInput {
+  amount: string;
+  method: PaymentMethod;
+  /** CASH only. */
+  cash_from?: CashSource;
+  /** Every other method. */
+  account_id?: string;
+  reference?: string;
+}
+
+/** An active account of the branch money can lie in. ONLINE = a wallet, only for a transfer. */
+export interface MoneyAccount {
+  id: string;
+  name: string;
+  kind: 'BANK' | 'ONLINE';
+  account_last4: string | null;
+}
+
+export interface PaymentPart {
+  /** Of a record before slice 10.4a: the payment's or bill's own id. */
+  id: string;
+  part_no: number;
+  amount: string;
+  method: PaymentMethod;
+  /** null on every other method, and on cash written before slice 10.4a. */
+  cash_from: CashSource | null;
+  /** The account's name on the day of the payment; null for cash and where an old record named none. */
+  account_name: string | null;
+  reference: string | null;
+  /** This part's own state: a waiting cheque leaves the other parts counted. */
+  state: PaymentState;
+  counted_on: string | null;
+  cheque: { outcome: 'CLEARED' | 'BOUNCED'; reason: string | null; by: string | null; at: string } | null;
+}
 
 export const PAYMENT_STATUSES = ['UNPAID', 'PARTLY', 'PAID'] as const;
 export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
 /** Mahir 4.4 (contract 7, picture Opening): what was given at receiving. A later payment never belongs to a bill (PKQ-157). */
 export const PAYMENT_STATUS_LABELS: Record<PaymentStatus, string> = { UNPAID: 'Us waqt kuch nahi diya', PARTLY: 'Us waqt kuch diya', PAID: 'Us waqt poora diya' };
 
-/** Mahir 4.4 (contract 5): the cheque given at receiving; null when the bill has none. */
+/** Mahir 4.4 (contract 5), 10.4a: the cheques given at receiving: TO_CLEAR while one waits, else CLEARED if one cleared; null without any. */
 export type ChequeState = 'TO_CLEAR' | 'CLEARED' | 'BOUNCED';
 
 /** D-7: at most 5 files per bill, JPEG / PNG / WebP / PDF, each ≤ 5 MiB. */
@@ -51,14 +96,14 @@ export const MAX_BILL_FILES = 5;
 export const MAX_BILL_FILE_BYTES = 5 * 1024 * 1024;
 export const BILL_FILE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'] as const;
 
-/** `bill` of `POST /api/inventory/receipts`: Rs as decimal strings (≤ 2 decimals); the method only when paid > 0. */
+/** `bill` of `POST /api/inventory/receipts`: Rs as decimal strings (≤ 2 decimals); the parts add up to `amount_paid`, none when it is 0. */
 export interface PurchaseBillInput {
   discount_type: DiscountType;
   discount_value: string;
   tax_amount: string;
   other_charges: string;
   amount_paid: string;
-  payment_method?: PaymentMethod;
+  payments: PaymentPartInput[];
 }
 
 /** A saved bill file (`purchase.view`). */
@@ -83,7 +128,8 @@ export interface PurchaseBillView {
   other_charges: string;
   bill_total: string;
   amount_paid: string;
-  payment_method: PaymentMethod | null;
+  /** Mahir 10.4a: every part of the money given at receiving; empty when nothing was given. */
+  payments: PaymentPart[];
   payment_status: PaymentStatus;
   cheque_state?: ChequeState | null;
   balance: string;

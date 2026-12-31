@@ -148,3 +148,5 @@ Everything above is built as written, with these points decided while building:
 - **Live copy:** reads equal to the restaurant's (sync-3), no starting positions written there, every change refused, the buttons off.
 
 Still for the Master at the merge: the record of section 1 into MODULE-BOUNDARIES.md.
+
+**Main 48bb4ee8 (fourth joint merge) taken in, 2026-12-31.** 0840 adds its part to main's `activity_log` as it stands (without `PAYMENT_PART`) and the Down gives main's schema back; proved from main's 0820. Bulk deliver and bulk payment (UI Counter 6) use the existing requests: a ticked bill's receipt leaves the other bills and the change on the rider, so he is still refused until all is settled (tested). 125 permission codes, 112 grantable.

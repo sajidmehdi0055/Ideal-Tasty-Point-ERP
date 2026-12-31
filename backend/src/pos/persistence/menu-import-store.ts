@@ -38,7 +38,7 @@ export async function applyMenuImport(pool: Pool, input: MenuImportApply, auth: 
       after: { import_batch_id: input.batch_id, kind: input.kind, file_name: input.file_name, sizes: input.sizes.length, prices: input.prices.length },
     });
     return null;
-  });
+  }, { prices: input.prices.length > 0 });
 }
 
 /**

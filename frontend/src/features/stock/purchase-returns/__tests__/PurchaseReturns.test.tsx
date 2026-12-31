@@ -63,7 +63,7 @@ const DETAIL: GoodsReceipt = {
     other_charges: '64.40',
     bill_total: '44107.20',
     amount_paid: '20000.00',
-    payment_method: 'CASH',
+    payments: [],
     payment_status: 'PARTLY',
     balance: '24107.20',
     files: [],

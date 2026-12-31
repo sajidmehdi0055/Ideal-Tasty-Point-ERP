@@ -3,7 +3,7 @@ import { cursorParam, limitParam, PAGE_DEFAULT_LIMIT, searchParam, timestampText
 import { AppError } from '../../errors.js';
 import { idSchema, normaliseMoney } from './schemas.js';
 import { parseBillNo } from './bill-tax.js';
-import { isDeliveryLike, ORDER_TYPES, type PaymentState } from './order-types.js';
+import { DATE_KINDS, DELIVERY_STEPS, isDeliveryLike, KITCHEN_STEPS, ORDER_TYPES, type PaymentState } from './order-types.js';
 import { approverSchema, type ApproverInput } from '../../auth/approver-check.js';
 
 export { stripVariationSelectors, freeText } from '../../platform/text/plain-text.js';
@@ -315,16 +315,23 @@ const orderFilters = {
   bill_no: billNoParam.optional(),
   order_no: numberParam.optional(),
   reference: textParam(30).optional(),
+  /** UI Counter 5 (ui-counter-5-delivery-table-contract.md 3): the Delivery orders table. */
+  find: textParam(60).optional(),
+  assigned_rider_id: idSchema.optional(),
+  date_of: z.enum(DATE_KINDS).optional(),
+  kitchen_step: z.enum(KITCHEN_STEPS).optional(),
+  delivery_step: z.enum(DELIVERY_STEPS).optional(),
 };
 
 /**
  * Keyset of the order board: (created_at text, id) for IN_KITCHEN / READY, (done_at text, id) for DONE; without a
- * state (only with from / to, Mahir 2.3) newest created first. `view=full` adds the list columns (PosOrderListRow).
+ * state (only with from / to, Mahir 2.3) newest created first. `view=full` adds the list columns (PosOrderListRow);
+ * `view=delivery` adds the delivery columns to those (DeliveryListRow).
  */
 export const ordersQuerySchema = z.object({
   state: z.enum(ORDER_STATES).optional(),
   ...orderFilters,
-  view: z.enum(['board', 'full']).default('board'),
+  view: z.enum(['board', 'full', 'delivery']).default('board'),
   limit: limitParam.default(PAGE_DEFAULT_LIMIT),
   cursor: cursorParam(z.tuple([timestampText, z.uuid()])).optional(),
 }).strict().superRefine((value, ctx) => {

@@ -1,6 +1,7 @@
 import type { AuthContext } from '../../auth/context.js';
 import type { FileStorage } from '../../platform/files/file-storage.js';
 import type { Page } from '../domain/paging.js';
+import type { MoneyAccount } from '../domain/payment-parts.js';
 import type { BillFile, BillFileType, PurchaseBillListQuery, PurchaseBillRow, PurchaseBillSummary } from '../domain/purchase-bill.js';
 
 /** A stored bill file ready to be served (the bytes are read and checked by the route). */
@@ -26,6 +27,8 @@ export interface BillFileUpload {
  */
 export interface PurchaseBillRepository {
   list(query: Omit<PurchaseBillListQuery, 'summary'>, auth: AuthContext): Promise<Page<PurchaseBillRow>>;
+  /** Mahir 10.4a: the active banks and wallets of the branch, for the money given at receiving. */
+  paymentAccounts(auth: AuthContext): Promise<MoneyAccount[]>;
   /** `withWeOwe` (Mahir 4.4): add `we_owe`, the caller holds supplier.balance.view. */
   summary(query: Omit<PurchaseBillListQuery, 'summary'>, auth: AuthContext, withWeOwe: boolean, now?: Date): Promise<PurchaseBillSummary>;
   /**

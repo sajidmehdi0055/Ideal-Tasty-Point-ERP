@@ -11,9 +11,9 @@ import { markRecordLocked } from '../../platform/outbox/record-locks.js';
 import { kdsTicketFields, posOrderFields } from '../domain/order-live.js';
 import type { AddLinesInput, CancellationsQuery, CreateOrderInput, DaysQuery, OrderFilters, OrdersQuery, SettingsInput } from '../domain/order-schemas.js';
 import type {
-  BusinessDay, KdsBoard, KdsTicket, OrderCancellationRow, OrderListSummary, OrderSettings, PosOrder, PosOrderListRow, PosOrderRow, PosStart,
+  BusinessDay, DeliveryCounts, DeliveryListRow, KdsBoard, KdsTicket, OrderCancellationRow, OrderListSummary, OrderSettings, PosOrder, PosOrderListRow, PosOrderRow, PosStart,
 } from '../domain/order-types.js';
-import { defaultDayId, readCancellationList, readOrderList, readOrderSummary, toListRow, type FullDb } from './order-list-sql.js';
+import { defaultDayId, readCancellationList, readDeliveryColumns, readDeliveryCounts, readOrderList, readOrderSummary, toListRow, type FullDb } from './order-list-sql.js';
 import type { DayCloseBlockers } from '../domain/pay-types.js';
 import type { DayCloseInput } from '../domain/rider-schemas.js';
 import type { DeliveryArea } from '../domain/rider-types.js';
@@ -43,6 +43,7 @@ import {
   addLinesInTransaction, appendOrderAudit, appendTicketAudit, claimRetryIdentity, consumeReadyLines, createOrderInTransaction, findRetryIdentity, lockOrderTickets,
   markDoneInTransaction, openTicketsOf, orderTypeOff, reverseTakenBackLines, waiterInactive, withVersions, type CreatedOrder,
 } from './order-write.js';
+import { holdPricesForClose } from './price-close-lock.js';
 import {
   DAY_SELECT, ORDER_ROW_FROM, ORDER_ROW_SELECT, readBoardCards, readCards, readDay, readLateAfterMinutes, readOpenDay, readOrder, readOrderSettings, readSettings,
   readOrderCards, readOrderRow, toOrderRow, ts, type Db, type OrderRowDb,
@@ -356,6 +357,8 @@ export class PgPosOrderRepository implements PosOrderRepository {
 
   async closeDay(id: string, input: DayCloseInput, auth: AuthContext): Promise<BusinessDay> {
     return mapDayCloseRace(this.pool, auth, id, () => withRetriedTransaction(this.pool, async client => {
+      // Before the day and every other lock: no price is written while the day closes (PKQ-359, POS-5 2.4).
+      await holdPricesForClose(client, auth.branchId);
       // FOR NO KEY UPDATE, not FOR UPDATE: the close publishes spares (data_change_cursor) while holding the day, and
       // another writer's foreign-key check needs KEY SHARE on it after its own cursor draw (pos-5-contract.md 21, QA F4).
       const locked = (await client.query<{ status: string }>({
@@ -521,12 +524,16 @@ export class PgPosOrderRepository implements PosOrderRepository {
    * POS-2 board list, widened by Mahir 2.3 (mahir-2-order-lists-contract.md 4): without from / to the day is the one
    * asked or the open / newest one (as before); with from / to no day unless one is asked.
    */
-  async listOrders(query: OrdersQuery, auth: AuthContext): Promise<Page<PosOrderRow | PosOrderListRow>> {
+  async listOrders(query: OrdersQuery, auth: AuthContext): Promise<Page<PosOrderRow | PosOrderListRow | DeliveryListRow>> {
     const db = readerFor(this.pool);
     const dayId = await this.listDay(db, query, auth);
     if (dayId === undefined) return { rows: [], next_cursor: null };
-    const full = query.view === 'full';
+    const full = query.view !== 'board';
     const rows = await readOrderList(db, auth.branchId, dayId, query, full, query.limit + 1);
+    if (query.view === 'delivery') {
+      const extra = await readDeliveryColumns(db, auth.branchId, rows.map(row => row.id));
+      return toPage(rows, query.limit, row => [row.sort_text, row.id], row => ({ ...toListRow(row as FullDb), ...extra.get(row.id)! }));
+    }
     return toPage(rows, query.limit, row => [row.sort_text, row.id], row => (full ? toListRow(row as FullDb) : toOrderRow(row)));
   }
 
@@ -538,6 +545,13 @@ export class PgPosOrderRepository implements PosOrderRepository {
         grand_total: '0.00', paid: '0.00', due: '0.00' };
     }
     return readOrderSummary(db, auth.branchId, dayId, filters);
+  }
+
+  /** UI Counter 5: the chips of the Delivery orders table; null: no business day yet. */
+  async deliveryCounts(filters: OrderFilters, auth: AuthContext): Promise<DeliveryCounts | null> {
+    const db = readerFor(this.pool);
+    const dayId = await this.listDay(db, filters, auth);
+    return dayId === undefined ? null : readDeliveryCounts(db, auth.branchId, dayId, filters);
   }
 
   async exportOrders(filters: OrderFilters, cap: number, auth: AuthContext): Promise<PosOrderListRow[]> {

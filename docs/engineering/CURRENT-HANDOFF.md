@@ -1,8 +1,8 @@
-# Current Handoff — Third joint merge (main 4b9476fe)
+# Current Handoff — Fourth joint merge (main a2562307)
 
 ## Project status at a glance (read this first — no need to read old chats)
 
-_Updated by the Master after every merge. Last update: 2026-12-30 evening (third joint merge, 4b9476fe; before it the side menu, 2350fe05, 6.6 Daily variance, ec417c04, UI Counter 1, b3ce4ff5; earlier joint merges 02551bff, 2026-12-26, and 6ca5c20, 2026-12-25)._
+_Updated by the Master after every merge. Last update: 2026-12-31 evening (fourth joint merge, a2562307; before it the third joint merge, 4b9476fe, 2026-12-30; the side menu, 2350fe05, 6.6 Daily variance, ec417c04, UI Counter 1, b3ce4ff5; earlier joint merges 02551bff, 2026-12-26, and 6ca5c20, 2026-12-25)._
 
 **On main (done, pushed to GitHub):**
 - Platform: users, login, roles, per-user permissions; notifications (in-app + phone push); data import; demo data; local-server install scripts; nightly backup + restore test; laptop test copy (`deploy/laptop-test`, `Run-Laptop-Test.cmd` on the owner's laptop).
@@ -100,50 +100,63 @@ _Updated by the Master after every merge. Last update: 2026-12-30 evening (third
 
 ---
 
-## Third joint merge — fast-forwarded to main 4b9476fe
+## Fourth joint merge — fast-forwarded to main a2562307
 
-Date: 2026-12-30. Authority: owner in the Master chat, 17:00 PKT, "Haan, sab merge karo. Do alag reviewer aur poore tests pass hone par main mein mila kar GitHub par push kar do." (PKQ-295). Joined on `integration/2026-12-30-joint`, base main 2350fe05.
+Date: 2026-12-31. Authority: owner in the Master chat, 12:52 PKT, "ok sab merge kro", after the Master had listed the ten pieces and named 11.3 (tax) among them (PKQ-296, to be written into OWNER-QUESTIONS.md by the next branch). Joined on `integration/2026-12-31-joint`, base main 20735f78. Main had not moved.
 
 ## What
 
 | Slice | Branch head | Migration (2026123...) | Contract / record |
 |---|---|---|---|
-| Package security updates (lockfiles only) | 5b94ff1e | none | here |
-| Preparation time per item | 56d318c2 | 10710 | `item-preparation-time-contract.md` |
-| Mahir 10.2 opening balances, 10.3 entries from the counter | 3dbb86dc | 10720, 10750 | `mahir-10.2-…`, `mahir-10.3-counter-entries-contract.md` |
-| Sync stages 0, 1, 3 (ADR-0028), test login, Store Keeper `item.create` (PKQ-325) | d389e26d | 10730, 10735 | `VPS-SERVER.md`, `sync-0-proof.md`; PKQ-320 to 327 |
-| CRM-1 customer page, CRM-2 lists | ac350f52 | 10740 | `crm-1-…`, `crm-2-customer-lists-contract.md` |
-| Mahir 11.2 All settings | 1204cc43 | none | `mahir-11.2-settings-home-contract.md` |
-| Mahir 8.6 cancellations and discounts, closed-day discount fix | 28073d2f | none | 8.6 contract, `fix-closed-day-discount-contract.md` |
-| Cancellation while the day closes (PKQ-356) | 298895be | none | `fix-cancel-at-day-close-contract.md` |
-| UI Counter 2 (raised buttons and tabs), 3 (delivery cart), 4 (payment window) | 5d3f8fdb, 47cb665e, 9e8d8c0a | none | `ui-counter-2-…`, `-3-…`, `-4-…-contract.md` |
+| A lost database connection never ends the API | 1c429e19 | none | `fix-lost-database-connection.md` |
+| Mahir 8.7 menu engineering (a loss-making item is never Star, PKQ-358) | 05bd4b07 | none | `mahir-8.7-menu-engineering-contract.md` |
+| Customer opening balance and menu price while a day closes (PKQ-359) | eb06615e | none | `fix-opening-balance-spare-price-at-day-close-contract.md` |
+| Mahir 10.4a supplier payments and money at receiving in parts | d1763bca | 10770 | `mahir-10.4-purchase-stock-entries-contract.md` |
+| Mahir 11.1 Activity and Order trail (Owner only, `activity.view`) | 5fdb9dbf | 10790 | `mahir-11.1-activity-contract.md` |
+| Mahir 11.3 tax by payment method, bill mark, tax invoice switch (all OFF by default) | 6ba40a8c | 10820 | `mahir-11.3-tax-bill-number-contract.md` |
+| CRM-3 follow-up calls, CRM-4 special days (`crm.followup.view`, `crm.followup.manage`) | 66f924ba | 10760, 10800 | `crm-3-…`, `crm-4-special-days-contract.md` |
+| UI Counter 5 Delivery orders table, 6 bulk print / deliver / payment | 9b4633d9 | none | `ui-counter-5-…`, `ui-counter-6-bulk-actions-contract.md` |
+| Side menu keeps the opened category (PKQ-353) | 300bc460 | none | `side-menu-1-contract.md` |
+| Recipe and batch recipe editor: the stock item's name column is wide enough (Master) | 6217d0b7 | none | here |
 
-By the Master on top: the accounting worker never runs on the live copy (`server.ts`); three entries in All settings; the open POS setup tab scrolls into view; a missing brace in `index.css`; Phase 13 CRM in the roadmap; and **migration 202612310755**: a backup or a live copy holding a discount did not restore, because `pos_discount_amount` had no fixed `search_path`. That fault was on main before.
+By the join, on top (integration engineer; reviewed by both reviewers):
 
-**Highest migration on main: 202612310755.** Reserved: 0760 CRM-3, 0770 slice 10.4. No new direct dependency. New permission default: Store Keeper `item.create`.
+- ba41c26c (money): bulk payment takes `digital_total` for a DIGITAL method and `due` otherwise (11.3 contract section 10, pass B); Delivery orders writes and finds a bill number with its mark.
+- ca4e4593: migration 202612310820 was edited before it reached main: the Up view `activity_log` leaves out `SUPPLIER_LEDGER PAYMENT_PART`, so a supplier payment in parts is one Activity row. A test copy that ran the 11.3 branch's own 0820 needs Down / Up of 0820 or a rebuild.
+- b710c592: reference documents regenerated.
+- Conflicts by hand: `server.ts` (lost-connection listener beside the copy's `search_path` and the owner test login), `food-cost.ts` (8.7's `recipeCost` with 11.3's `price_before_tax`), `order-schemas.ts`, `ReceiveDialog.tsx`, `rider-math.ts`; `DeliveryList.tsx` is gone (UI Counter 5).
 
-**After taking this main in:** `npm ci` in backend and frontend, `npm run migrate`, `runtime-grants.sql` again. A server older than 0755 that already has a discount: `VPS-SERVER.md` section 4 before `itp-erp deploy`; an old backup: `BACKUP-RESTORE.md`, last section.
+**Highest migration on main: 202612310820.** Reserved: 0810 UI Counter (rider's return time), 0830 slice 10.4b; next free 0840. No new dependency. Permission codes: 123 (110 grantable; frontend fixture 118). New defaults only as each slice's contract says.
 
-**Side menu, UI-MENU-001** (chat "Side Menu", 2350fe05, owner 2026-12-30 03:13 "kr do", PKQ-350 to 352, `side-menu-1-contract.md`): fast-forwarded and pushed by that chat, recorded here. Frontend only: 71 options in 11 categories, English screen names. Combined review PASS, full frontend suite 2709 passed on that commit.
+**After taking this main in:** `npm ci` in backend and frontend, `npm run migrate`, `runtime-grants.sql` again (without it supplier payments, customers and calls fail). Deploy API, database and screens together: the old screens cannot save a supplier payment after 0770.
 
 ## Verification and review
 
-- Two independent reviewers, both Claude like the implementers (no outside review). Security / Review: FAIL on 9764ce23 (the discount restore fault) and on 030e4fc4 (one test expectation) → fixed → **PASS on exactly 4b9476fe**. QA: PASS WITH NOTES on 9764ce23, **PASS on exactly 4b9476fe**.
-- Full suites on 4b9476fe (QA): backend unit 1855 passed; integration 1988 passed, 0 failed, 16 skipped; frontend 2865 passed; typecheck, lint, builds, `migrate:check`, `db:reference` clean.
-- Skipped: sync-0 and sync-3 need a second server; Security ran them on 030e4fc4, 5 / 5 and 9 / 9 (only documents and one frontend test changed after it). The opt-in speed tests of 6.3 and 6.6 were not run.
-- Proved by hand: backup and restore with 17 discounts, live copy with discounts, a money flow over two days (day report, 8.6, accounting entries agree), upgrade 0700 → 0750 with data.
+- Two independent reviewers, both Claude like the implementers (no outside review), both on exactly a2562307. Security / Review: **PASS WITH NOTES**. QA: **PASS WITH NOTES**. No BLOCKER, no MAJOR.
+- Full suites on a2562307 (QA): backend unit 1954 passed; integration 2220 passed, 0 failed, 17 skipped; frontend 3015 passed; typecheck, lint, builds, `migrate:check` (97 migrations), `db:reference --check` clean; no dev identity in the build.
+- Skipped (opt-in): sync-0 (5) and sync-3 (10) need a second server and were NOT run by anyone on this commit; the speed tests of 6.3 and 6.6.
+- `mahir-7.4-identity-lock-order-postgres.test.ts:214` failed once in the integration engineer's run under load; passed in QA's full run and 3 of 3 alone. Timing; watch it.
+- Proved by hand (QA): bulk payment through the real dialog with tax off and with cash 15 % / digital 8 %, Retry after a lost answer pays once; supplier payment in three parts with approval and cheque; Activity refused for Manager and Cashier; follow-up call and special-day rights; Menu engineering equals Item sale; database restart with the API running; upgrade of a main database with bills, discounts, a closed day and supplier payments: no figure changed.
+- Proved by Security: wrong amounts, double payment, another cashier's shift, cancelled / approval-pending / other-branch orders all refused; fresh install and upgrade give the same schema; grants only added.
 
 ## Notes / later
 
-- Not checked: PostgreSQL 17 (the servers use it), a real `itp-erp deploy` of this version, the Windows backup scripts, dark mode, print on paper.
-- MINOR: 2 moderate `npm audit` findings in the backend, development only (`minimatch` through `glob`).
-- No automated test for "no accounting worker on the copy"; proved by hand.
-- Counter at 1366 px: a long rider name is cut; "Hold orders" is cut and "POS" sits under the first tab (older); on a phone the Counter is 75 px too wide (older).
-- 8.6: the share of cancelled orders can pass 100 %, late cancellations count on their own day (contract C-3).
-- Next: `fix/lost-database-connection` 1c429e19 (chat 10, pushed, not in this merge).
-- PKQ-209 stays open: `search_path` on the older functions and TEMPORARY, before a real install.
+- OPEN, owner (before tax is switched on with prices that include it): Menu engineering's sale and profit still hold the tax; how to take it out is undecided (11.3 contract section 10). No effect with tax off. To be written as a PKQ row by the next branch.
+- OPEN, owner: should follow-up calls show in the Activity (complaints and bookings do)?
+- MINOR: Activity shows "cheque null" for a cheque of a payment or bill written in parts (`activity/domain/map-purchases.ts:37`); a supplier payment's Activity row no longer shows method / bank; CRM-3 / CRM-4 customer fields have no field-map entry, and `activity_hide()` must learn `birthday` and `special_days` before they get one.
+- MINOR: recipe editors: names longer than about 20 letters are still cut (was about 10 px, now 130 to 163 px).
+- No test guards "the opened category stays" in `sidebar-prefs.ts` nor the recipe column width (QA's mutations survived).
+- Delivery find box: a bill mark with digits also matches a phone that holds those digits.
+- Known, not fixed, money, need an owner of the fix: a second cashier signing in in another tab of the same browser can take the first tab's next payment into his name and drawer (UI Counter 6 note); direct SQL as the runtime role can commit a bill whose parts do not add up (11.3 note); 500 instead of 409 APPROVAL_PENDING on a rider receipt.
+- Not checked: PostgreSQL 17, a real `itp-erp deploy`, the two-server sync tests on this commit, print on paper, the Delivery orders screens against their design boards by the Master's reviewers (each slice's own reviewers did).
+- Bug list of main 20735f78: Project doc `claude/BUG-LIST.md` (32 findings), split over the chats in `claude/MERGE-QUEUE-AND-NEXT-SLICES.md`.
+- PKQ-209 stays open.
 
-## Previous handoff — 6.6 Daily variance and UI Counter 1 — fast-forwarded to main ec417c04
+## Previous handoff — Third joint merge — fast-forwarded to main 4b9476fe
+
+Full record: HANDOFF-ARCHIVE.md, first section. Before it: 6.6 Daily variance and UI Counter 1 (ec417c04).
+
+## Older — 6.6 Daily variance and UI Counter 1 — fast-forwarded to main ec417c04
 
 Date: 2026-12-30.
 

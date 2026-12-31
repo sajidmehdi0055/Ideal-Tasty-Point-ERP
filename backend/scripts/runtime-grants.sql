@@ -814,6 +814,14 @@ GRANT INSERT (allergy, preference), UPDATE (allergy, preference) ON pos_customer
 GRANT UPDATE (crm_new_days, crm_regular_days, crm_regular_orders, crm_not_seen_days, crm_lost_days, crm_top_days, crm_top_count,
   crm_complaint_days) ON pos_setting TO :"runtime_role";
 
+-- Mahir parity slice 10.4a (migration 202612310770_inventory_supplier_payment_parts, docs/engineering/mahir-10.4-purchase-stock-entries-contract.md 2).
+-- Parts are insert-only and written with their payment or bill. Stamped by triggers (no grant): supplier_id, account_kind, account_name, created_at.
+-- How a new payment or bill was paid stands in its parts: the guards refuse a value in the old columns (method, bank_method_id, reference,
+-- purchase_bill.payment_method), so their older grants above give nothing.
+GRANT SELECT ON pos_money_account_read, supplier_payment_part, supplier_payment_leg, supplier_payment_head, supplier_payment_part_state TO :"runtime_role";
+GRANT INSERT (id, branch_id, payment_id, purchase_bill_id, part_no, amount, method, cash_from, account_method_id, reference) ON supplier_payment_part TO :"runtime_role";
+GRANT INSERT (payment_part_id) ON supplier_cheque_event TO :"runtime_role";
+
 -- Mahir parity slice 11.1 (migration 202612310790_activity_log_read, docs/engineering/mahir-11.1-activity-contract.md 2).
 -- The Activity screen reads audit rows only through these SECURITY DEFINER functions (one branch, at most 31 days, a row
 -- limit, personal values hidden). No SELECT on the view activity_log or on any audit table; the audit tables stay
@@ -834,6 +842,22 @@ GRANT INSERT (digital_tax_rate, digital_due) ON pos_rider_handover TO :"runtime_
 GRANT INSERT (digital_amount, digital_tax_amount) ON pos_refund TO :"runtime_role";
 GRANT SELECT ON pos_tax_line TO :"runtime_role";
 GRANT EXECUTE ON FUNCTION pos_price_before_tax(text, numeric) TO :"runtime_role";
+
+-- CRM-3 (migration 202612310760_pos_follow_up_call, docs/engineering/crm-3-follow-up-calls-contract.md 3). A call changes only
+-- together with a step (checked at COMMIT); steps are insert-only. Stamped by triggers (no grant): created_at, no_contact_at.
+-- No DELETE or TRUNCATE.
+GRANT SELECT ON pos_follow_up_call, pos_follow_up_event TO :"runtime_role";
+GRANT INSERT (id, branch_id, customer_id, kind, subject, assigned_to, due_date, request_key, request_hash, created_by),
+  UPDATE (assigned_to, due_date, status, version) ON pos_follow_up_call TO :"runtime_role";
+GRANT INSERT (id, branch_id, call_id, event_no, action, answer, note, status, assigned_to, due_date, created_by)
+  ON pos_follow_up_event TO :"runtime_role";
+GRANT UPDATE (no_contact_via, no_contact_by) ON pos_customer TO :"runtime_role";
+
+-- CRM-4 (migration 202612310800_pos_customer_special_days, docs/engineering/crm-4-special-days-contract.md 3). The special
+-- days of a customer; a call keeps the special day it was made for (INSERT only).
+GRANT INSERT (birthday, special_day_1, special_day_1_name, special_day_2, special_day_2_name),
+  UPDATE (birthday, special_day_1, special_day_1_name, special_day_2, special_day_2_name) ON pos_customer TO :"runtime_role";
+GRANT INSERT (special_date) ON pos_follow_up_call TO :"runtime_role";
 
 -- Mahir parity slice 11.5 (migration 202612310840_staff_record, docs/engineering/mahir-11.5-staff-contract.md 2). Staff and
 -- positions are never deleted. Stamped by triggers (no grant): version, created_at, updated_at and, on a new row, updated_by.

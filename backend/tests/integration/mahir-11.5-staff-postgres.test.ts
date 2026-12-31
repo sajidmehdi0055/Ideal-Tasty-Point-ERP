@@ -425,6 +425,14 @@ describe('"Kaam chhor diya" and "Wapas kaam par" (PKQ-387)', () => {
     // The Riders screen still switches him off (as before); leaving does not go around the settling.
     await h.ok('Manager', 'PATCH', `/api/pos/riders/${r.id}`, { active: false });
     expect((await leave('Owner', staff)).json().error).toBe('RIDER_NOT_SETTLED');
+    // Bulk deliver and bulk payment (UI Counter 6) take the ticked bills only: the other bill and the change stay on him.
+    const now = (await h.ok('Cashier', 'GET', `/api/pos/riders/${r.id}/outstanding`)).json() as Json;
+    for (const x of now.handovers) await h.ok('Cashier', 'POST', `/api/pos/rider-handovers/${x.id}/delivered`, {}, 200, { 'idempotency-key': key() });
+    expect((await leave('Owner', staff)).json()).toMatchObject({ error: 'RIDER_NOT_SETTLED', out_orders: 2 });
+    for (const [left, x] of [[1, now.handovers[0]], [0, now.handovers[1]]] as const) {
+      await h.ok('Cashier', 'POST', `/api/pos/riders/${r.id}/receipts`, { handovers: [{ handover_id: x.id }], change_slip_ids: [], expected_total: '850.00' }, 201, { 'idempotency-key': key() });
+      expect((await leave('Owner', staff)).json()).toMatchObject({ error: 'RIDER_NOT_SETTLED', out_orders: left, outstanding: left ? '1795.00' : '945.00' });
+    }
     const paid = await settle(r.id);
     expect([paid.statusCode, paid.body.slice(0, 300)]).toEqual([201, expect.any(String)]);
     expect((await leave('Owner', staff)).json().done).toEqual({ login: 'OFF', rider: 'ALREADY', waiter: 'OFF' });

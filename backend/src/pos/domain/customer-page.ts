@@ -20,7 +20,9 @@ export const customerOrdersSchema = z.object({
 export type CustomerOrdersQuery = z.infer<typeof customerOrdersSchema>;
 
 /** Which parts the caller may see (R-1, R-2); the others are null, `spend` and `average` are left out. */
-export interface CustomerPageRights { orders: boolean; spend: boolean; complaints: boolean; reviews: boolean; bookings: boolean }
+export interface CustomerPageRights { orders: boolean; spend: boolean; complaints: boolean; reviews: boolean; bookings: boolean;
+  /** CRM-3: `person` null = every call, else only this user's. */
+  calls: { person: string | null } | null }
 
 export interface CustomerDish { menu_item_id: string; name: string; orders: number; quantity: number }
 export interface CustomerPageSummary {
@@ -29,6 +31,7 @@ export interface CustomerPageSummary {
   complaints: { count: number } | null;
   reviews: { count: number } | null;
   bookings: { count: number } | null;
+  calls: { count: number } | null;
 }
 
 export interface CustomerOrderItem { item_name: string; size_name: string; quantity: number }

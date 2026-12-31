@@ -209,6 +209,8 @@ function SignedInApp() {
           {/* POS-3 (docs/engineering/pos-3-contract.md 13.1). */}
           <Route path="/pos/shift" element={<Screens.PosMyShiftPage />} />
           <Route path="/pos/shifts" element={<Screens.PosShiftsPage />} />
+          <Route path="/pos/follow-up-calls" element={<Screens.PosFollowUpCallsPage />} />
+          <Route path="/pos/special-days" element={<Screens.PosSpecialDaysPage />} />
           <Route path="/pos/customer-lists" element={<Screens.PosCustomerListsPage />} />
           <Route path="/pos/customers" element={<Screens.PosCustomersPage />} />
           <Route path="/pos/customers/:id" element={<Screens.PosCustomerPage />} />
@@ -235,6 +237,7 @@ function SignedInApp() {
           <Route path="/pos/reports/waiters" element={<Screens.PosWaiterSalePage />} />
           <Route path="/pos/reports/cancellations" element={<Screens.PosCancellationsPage />} />
           <Route path="/pos/reports/discounts" element={<Screens.PosDiscountsPage />} />
+          <Route path="/pos/reports/menu-engineering" element={<Screens.PosMenuEngineeringPage />} />
           {/* Mahir 9.1 (docs/engineering/mahir-9.1-complaints-reviews-contract.md 6). */}
           <Route path="/pos/complaints" element={<Screens.PosComplaintsPage />} />
           <Route path="/pos/complaints/new" element={<Screens.PosNewComplaintPage />} />

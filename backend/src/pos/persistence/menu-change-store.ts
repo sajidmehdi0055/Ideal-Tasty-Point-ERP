@@ -317,7 +317,7 @@ export class MenuChangeStore {
         const undoId = (await client.query<{ id: string }>(`SELECT id FROM ${table} WHERE undo_of = $1`, [row.id])).rows[0]!.id;
         const [undo, undone] = await toRows(client, auth, [(await readOneChange(client, auth, source, undoId))!, (await readOneChange(client, auth, source, row.id))!]);
         return { menu_version: menuVersion, already_undone: false, undo: undo!, undone: undone! };
-      });
+      }, { prices: source === 'PRICE' });
       return { value: { ...result.value, menu_version: result.menuVersion }, menuVersion: result.menuVersion };
     } catch (error) {
       throw mapLinkRace(error);

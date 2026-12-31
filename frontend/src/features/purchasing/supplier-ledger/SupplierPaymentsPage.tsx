@@ -10,11 +10,13 @@ import { useDebouncedValue, usePagedList } from '../../../lib/paging';
 import { periodDates, type PeriodFilter } from '../../stock/purchase-bills/PurchaseBillsPage';
 import { formatPlainDate, formatRsText } from '../../stock/receiving/helpers';
 import { PAYMENT_METHOD_LABELS, PAYMENT_METHODS, type PaymentMethod } from '../../stock/receiving/types';
+import { countedText, methodText, numbersText, partsSummary, stateNote } from '../payment-parts/part-texts';
+import { PartsTable } from '../payment-parts/PartsTable';
 import { downloadPaymentsCsv, getPayment, listPayments } from './api';
 import { useAnswer, useRefetchOnFocus } from './hooks';
-import { amountText, describeLedgerError, methodText, MONEY_BACK, shortDay, STATE_CHIP, stateNote } from './messages';
+import { amountText, describeLedgerError, MONEY_BACK, shortDay, STATE_CHIP } from './messages';
 import { ExportButtons, FilterLabel, StateChip, TileButton, TwoLine } from './parts';
-import { PaymentButtons, usePaymentActions } from './payment-actions';
+import { ChequeButtons, PaymentButtons, usePaymentActions } from './payment-actions';
 import { SupplierPaymentDialog } from './SupplierPaymentDialog';
 import type { PaymentFilters, PaymentRow, PaymentStateFilter, PaymentSummary, PaymentView } from './types';
 
@@ -25,7 +27,7 @@ const SEARCH_DEBOUNCE_MS = 250;
 const COLUMNS: readonly ColumnDef[] = [
   { id: 'number', label: 'Number', required: true, minWidth: 112, defaultWidth: 120 },
   { id: 'supplier', label: 'Supplier', required: true, minWidth: 112 },
-  { id: 'method', label: 'Tareeqa', minWidth: 88, defaultWidth: 130 },
+  { id: 'method', label: 'Tareeqa', minWidth: 120, defaultWidth: 260 },
   { id: 'amount', label: 'Rs', required: true, minWidth: 130, defaultWidth: 130, align: 'right' },
   { id: 'by', label: 'Kis ne likha', minWidth: 100, defaultWidth: 130 },
   { id: 'state', label: 'Halat', required: true, minWidth: 178, defaultWidth: 220 },
@@ -182,8 +184,8 @@ function Payments() {
         );
       case 'method':
         return (
-          <DataCell key={id} title={[row.bank_name, row.reference].filter(Boolean).join(' · ') || undefined}>
-            <TwoLine main={PAYMENT_METHOD_LABELS[row.method]} sub={row.reference} />
+          <DataCell key={id} title={[partsSummary(row.parts), numbersText(row)].filter(Boolean).join(' · ')}>
+            <TwoLine main={partsSummary(row.parts)} sub={numbersText(row)} />
           </DataCell>
         );
       case 'amount':
@@ -236,7 +238,7 @@ function Payments() {
     <div className="flex flex-col gap-5">
       <PageIntro
         title="Supplier payments"
-        description={seesAll ? 'Sab payments ek jagah. Owner yahin OK karta hai, cheque yahin clear hota hai.' : 'Aap ki likhi hui supplier payments aur un ki halat.'}
+        description={seesAll ? 'Har payment mein nazar aata hai ke kaun sa hissa lag gaya aur kaun sa baqi hai.' : 'Aap ki likhi hui supplier payments aur un ki halat.'}
         actions={
           <>
             {seesAll ? (
@@ -323,7 +325,7 @@ function Payments() {
         {more && rows.length > 0 ? <LoadMore noun="payments" state={more} onLoadMore={loadMore} /> : null}
       </section>
       <p className="rounded-control bg-info-50 px-3.5 py-3 text-[13.5px] text-ink">
-        <b>Raasta:</b> likhi gayi → Owner ki OK → (cheque ho to clear) → baqaya kam. Owner khud likhe to us ki OK ka qadam nahi hota. Cheque bounce ho to baqaya waisa hi rehta hai. Maal lete waqt
+        <b>Raasta:</b> likhi gayi → Owner ki OK → (cheque ho to clear) → baqaya kam. Owner khud likhe to us ki OK ka qadam nahi hota. Payment hisson mein ho to baqi hisse OK par lagte hain aur cheque apne clear hone par. Cheque bounce ho to us ki raqam baqaya mein rehti hai. Purani payments mein &quot;jagah nahi likhi&quot; nazar aata hai. Maal lete waqt
         diya cheque bhi isi list mein aata hai: us par Owner ki OK nahi lagti, magar baqaya clear hone par hi kam hota hai.
       </p>
       {rows.length > 0 ? (
@@ -370,7 +372,6 @@ function PaymentDetailDialog({
         ['Supplier', payment.supplier.name],
         ['Kya hua', payment.direction === 'TO_SUPPLIER' ? 'Supplier ko diya' : MONEY_BACK],
         ['Raqam', <b key="amount">{formatRsText(payment.amount)}</b>],
-        ['Tareeqa', [methodText(payment), payment.bank_name].filter(Boolean).join(' · ')],
         ['Halat', <StateChip key="state" state={payment.state} />],
         ['Kis ne likha', `${payment.created_by_name} (${ROLE_LABELS[payment.created_role] ?? payment.created_role}) · ${formatDateTime(payment.created_at)}`],
         ...(payment.note ? ([['Note', payment.note]] as [string, ReactNode][]) : []),
@@ -381,10 +382,13 @@ function PaymentDetailDialog({
         payment.decision
           ? `${payment.decision.outcome === 'APPROVED' ? 'OK' : 'Radd'}: ${payment.decision.by} · ${formatDateTime(payment.decision.at)}${payment.decision.via_password ? ' · password se' : ''}${payment.decision.reason ? ` · ${payment.decision.reason}` : ''}`
           : null,
-        payment.cheque
-          ? `Cheque ${payment.cheque.outcome === 'CLEARED' ? 'clear' : 'bounce'}: ${payment.cheque.by} · ${formatDateTime(payment.cheque.at)}${payment.cheque.reason ? ` · ${payment.cheque.reason}` : ''}`
-          : null,
-        payment.counted_on ? `Baqaya mein lagi: ${formatPlainDate(payment.counted_on)}` : null,
+        ...payment.parts.map(({ cheque, reference }) =>
+          cheque
+            ? `Cheque${payment.parts.length > 1 && reference ? ` ${reference}` : ''} ${cheque.outcome === 'CLEARED' ? 'clear' : 'bounce'}: ${cheque.by ?? '–'} · ${formatDateTime(cheque.at)}${cheque.reason ? ` · ${cheque.reason}` : ''}`
+            : null,
+        ),
+        // Several parts may count on different days: each says its own.
+        payment.counted_on && payment.parts.length === 1 ? `Baqaya mein lagi: ${formatPlainDate(payment.counted_on)}` : null,
         payment.reversal ? `Ulti entry: ${payment.reversal.by} · ${formatDateTime(payment.reversal.at)} · ${payment.reversal.reason}` : null,
         payment.reversal?.reversed_at ? `Ulti entry lagi: ${formatDateTime(payment.reversal.reversed_at)}` : null,
         ...payment.rejected_reversals.map(
@@ -396,12 +400,12 @@ function PaymentDetailDialog({
   return (
     <Modal
       open
-      size="medium"
+      size="wide"
       title={payment ? `${payment.number} · ${formatPlainDate(payment.date)}` : 'Supplier payment'}
       onClose={onClose}
       footer={
         <>
-          {payment && Object.values(payment.allowed).some(Boolean) ? <PaymentButtons row={payment} onAction={onAction} busy={busy} /> : null}
+          {payment && (payment.allowed.decide || payment.allowed.decide_reversal || payment.allowed.reverse) ? <PaymentButtons row={payment} onAction={onAction} busy={busy} cheques={false} /> : null}
           <Button variant="secondary" size="sm" className="my-1" onClick={onClose}>
             Wapas
           </Button>
@@ -420,6 +424,13 @@ function PaymentDetailDialog({
               </div>
             ))}
           </dl>
+          <PartsTable
+            label="Hisse"
+            parts={payment.parts}
+            incoming={payment.direction === 'FROM_SUPPLIER'}
+            total={payment.parts.length > 1 ? { amount: payment.amount, note: countedText(payment) ?? '' } : undefined}
+            actions={part => <ChequeButtons row={payment} part={part} onAction={onAction} busy={busy} named={payment.parts.length > 1} />}
+          />
           {steps.length > 0 ? (
             <ol aria-label="Ab tak kya hua" className="flex flex-col gap-1.5 rounded-control bg-canvas-sunken px-3.5 py-3 text-ink-secondary">
               {steps.map(step => (

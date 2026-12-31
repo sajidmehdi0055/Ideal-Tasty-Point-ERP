@@ -154,6 +154,7 @@ Too big for one pass. **A. Backend** (sections 5, 6, tests below through the API
   - **8.7:** conflicts in `food-cost.ts`, `OWNER-QUESTIONS.md`, `ERROR-CODES.md`. Taking its side of `food-cost.ts` loses PKQ-213 (price without tax). With the tax included its profit uses item sales that hold the tax, at the rates of the past.
   - **CRM-3:** 13 files, text only.
 - **Any slice that replaces the view `activity_log`** must carry the `RIDER_RECEIPT` line of Khaas kaam from 0820.
+- **Joint merge 2026-12-31 (branch `integration/2026-12-31-joint`), pass B points 1 to 4 done:** `ReceiveDialog.tsx` as point 1 (`receiveMethods(methodsNow ?? methods)`); `DeliveryList.tsx` deleted; `DeliveryOrders.tsx` writes `billNumberText(row, 'B-')` on the row and in the print; the table's `find` also takes a number with its mark (`ITP-409`, `itp409`: that mark's bill only; `B-409` and plain digits as before), in `order-list-sql.ts` with `parseBillNo`; bulk payment as point 4 (`payAmount`). Tests: `DeliveryOrders.test.tsx` (15 / 8) and `ui-counter-6-bulk-payment-postgres.test.ts` (both requests accept `digital_total` for a digital method and refuse `due` with 409). 0760, 0770 and 0800 do not re-create `activity_log`, `pos_accounts_day_read` or `acc_counter_day_lines`. **Open (8.7):** its cost uses the Food cost formula, but its sale and profit are Item sale's line prices, which hold the tax when it is included; how to take that tax out (today's cash rate, or each bill's own) is not decided anywhere, so the code is as merged.
 
 ## 11. Proof and tests
 

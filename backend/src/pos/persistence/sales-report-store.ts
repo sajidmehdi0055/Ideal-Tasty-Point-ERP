@@ -134,6 +134,17 @@ export async function readDays(db: Db, branchId: string, from: string, to: strin
   })).rows;
 }
 
+/** The business days of the last `dates` dates held before `from` (Mahir 8.7 M-13): a date without a day is skipped. */
+export async function readDaysBefore(db: Db, branchId: string, from: string, dates: number): Promise<ReportDay[]> {
+  return (await db.query<ReportDay>({
+    name: 'mahir87-days-before',
+    text: `SELECT ${DAY_COLUMNS} FROM pos_business_day d WHERE d.branch_id = $1 AND d.business_date IN (
+             SELECT DISTINCT held.business_date FROM pos_business_day held WHERE held.branch_id = $1 AND held.business_date < $2::date ORDER BY held.business_date DESC LIMIT $3)
+           ORDER BY d.opened_at, d.id`,
+    values: [branchId, from, dates],
+  })).rows;
+}
+
 interface ShiftHead extends ShiftBrief {
   opened_at: string; closed_at: string | null; closed_by_name: string | null; reviewed_by_name: string | null; review_note: string | null;
 }

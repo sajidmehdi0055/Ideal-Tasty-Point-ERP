@@ -64,6 +64,17 @@ afterEach(() => {
 });
 
 describe('Food cost', () => {
+  it('opens at the item its address names (Mahir 8.7), at most as long as the field; without one everything', async () => {
+    const page = renderWithAuth(<FoodCostPage />, { route: `/stock/reports/food-cost?search=${'x'.repeat(120)}`, permissions: VIEW });
+    await screen.findByTestId('food-m');
+    expect(lastFilters()).toEqual({ price_type: 'DINE_IN', search: 'x'.repeat(100) });
+    expect(screen.getByRole('searchbox', { name: 'Food item' })).toHaveValue('x'.repeat(100));
+    page.unmount();
+    open();
+    await screen.findByTestId('food-m');
+    expect(lastFilters()).toEqual({ price_type: 'DINE_IN' });
+  });
+
   it('every state, the columns and the cards of the server; Dine-in first', async () => {
     open();
     expect(cells(await screen.findByTestId('food-m'))).toEqual(['Pizza · Medium', 'Pizza', '1,250', '329.60', '26.4%', '30%', '920.40', '332', 'Theek']);

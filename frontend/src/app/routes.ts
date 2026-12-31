@@ -179,6 +179,8 @@ export const Screens = {
   PosDaysPage: screen('posOrder', 'DaysPage'),
   PosMyShiftPage: screen('posOrder', 'MyShiftPage'),
   PosShiftsPage: screen('posPay', 'ShiftsPage'),
+  PosFollowUpCallsPage: screen('posPay', 'FollowUpCallsPage'),
+  PosSpecialDaysPage: screen('posPay', 'SpecialDaysPage'),
   PosCustomerListsPage: screen('posPay', 'CustomerListsPage'),
   PosCustomersPage: screen('posPay', 'CustomersPage'),
   PosCustomerPage: screen('posPay', 'CustomerPage'),
@@ -205,6 +207,8 @@ export const Screens = {
   // Mahir 8.6 (docs/engineering/mahir-8.6-cancellations-discounts-contract.md).
   PosCancellationsPage: screen('posReport', 'CancellationsPage'),
   PosDiscountsPage: screen('posReport', 'DiscountsPage'),
+  // Mahir 8.7 (docs/engineering/mahir-8.7-menu-engineering-contract.md).
+  PosMenuEngineeringPage: screen('posReport', 'MenuEngineeringPage'),
   PosDayPackPage: screen('posReport', 'DayPackPage'),
   PosComplaintsPage: screen('posFeedback', 'ComplaintsPage'),
   PosNewComplaintPage: screen('posFeedback', 'NewComplaintPage'),
@@ -301,7 +305,7 @@ const PRELOAD: [RegExp, LoaderKey][] = [
   [/^\/pos-setup\/time-limits/, 'posTimeLimits'],
   [/^\/pos-setup\/prep-times/, 'posPrepTimes'],
   [/^\/pos-setup/, 'posMenu'],
-  [/^\/pos\/(shifts|customers|customer-lists|credit-approvals|billing|riders|delivery-setup|approvals)/, 'posPay'],
+  [/^\/pos\/(shifts|customers|customer-lists|follow-up-calls|special-days|credit-approvals|billing|riders|delivery-setup|approvals)/, 'posPay'],
   [/^\/pos\/reports/, 'posReport'],
   [/^\/pos\/(complaints|reviews)/, 'posFeedback'],
   [/^\/pos\/rider-hub/, 'posRiderHub'],

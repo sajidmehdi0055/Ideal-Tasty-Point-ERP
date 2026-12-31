@@ -2,11 +2,11 @@
 // Money is decimal strings with 2 places, dates are YYYY-MM-DD. Every balance comes from the server (contract 3):
 // nothing here adds or subtracts one.
 import type { Role } from '../../../lib/auth-types';
-import type { PaymentMethod } from '../../stock/receiving/types';
+import type { MoneyAccount, PaymentMethod, PaymentPart, PaymentPartInput, PaymentState, ShownPaymentMethod } from '../../stock/receiving/types';
 import type { SupplierType } from '../../suppliers/types';
 
 export type PaymentDirection = 'TO_SUPPLIER' | 'FROM_SUPPLIER';
-export type PaymentState = 'WAITING_APPROVAL' | 'REJECTED' | 'CHEQUE_TO_CLEAR' | 'BOUNCED' | 'COUNTED' | 'REVERSAL_WAITING' | 'REVERSED';
+export type { PaymentState } from '../../stock/receiving/types';
 
 export const REFERENCE_MAX = 60;
 export const NOTE_MAX = 500;
@@ -30,7 +30,14 @@ export interface PaymentRow {
   direction: PaymentDirection;
   supplier: Named;
   amount: string;
-  method: PaymentMethod;
+  /** PARTS with several parts (Mahir 10.4a). */
+  method: ShownPaymentMethod;
+  /** Every part of a payment (one of an old one); of a bill (RECEIVING) its cheques, which `amount` adds up. */
+  parts: PaymentPart[];
+  /** What of `amount` counts or counted in the balance, and what is a cheque still to clear. */
+  counted_amount: string;
+  to_clear_amount: string;
+  /** Account, reference and cheque of the only part; null with several (see `parts`). */
   bank_name: string | null;
   reference: string | null;
   note: string | null;
@@ -42,7 +49,7 @@ export interface PaymentRow {
   /** The day it began to count (D-2); null while it does not. */
   counted_on: string | null;
   decision: { outcome: 'APPROVED' | 'REJECTED'; reason: string | null; by: string; at: string; via_password: boolean } | null;
-  cheque: { outcome: 'CLEARED' | 'BOUNCED'; reason: string | null; by: string; at: string } | null;
+  cheque: PaymentPart['cheque'];
   reversal: { id: string; reason: string; by: string; at: string; reversed_at: string | null } | null;
   /** What the caller may do now (permission and state together, from the server). */
   allowed: { decide: boolean; decide_reversal: boolean; cheque: boolean; reverse: boolean };
@@ -54,7 +61,7 @@ export interface PaymentView extends PaymentRow {
 
 export interface PaymentOptions {
   suppliers: Named[];
-  banks: { id: string; name: string; account_last4: string | null }[];
+  accounts: MoneyAccount[];
   today: string;
 }
 
@@ -68,9 +75,8 @@ export interface PaymentInput {
   direction: PaymentDirection;
   supplier_id: string;
   amount: string;
-  method: PaymentMethod;
-  bank_id?: string;
-  reference?: string;
+  /** 1 to 10 parts that add up to `amount`. */
+  parts: PaymentPartInput[];
   note?: string;
   approver?: Approver;
 }
@@ -95,7 +101,8 @@ export interface PaymentSummary {
 }
 
 export type DecisionInput = { decision: 'APPROVE' } | { decision: 'REJECT'; reason: string };
-export type ChequeInput = { outcome: 'CLEARED' } | { outcome: 'BOUNCED'; reason: string };
+/** `part_id`: which cheque; always sent, a payment may have several. */
+export type ChequeInput = { outcome: 'CLEARED'; part_id: string } | { outcome: 'BOUNCED'; reason: string; part_id: string };
 export interface ReversalInput {
   reason: string;
   approver?: Approver;
@@ -118,7 +125,7 @@ export interface BalanceRow {
   /** Below zero: the supplier owes us. */
   balance: string;
   last_bill: { date: string; amount: string } | null;
-  last_payment: { date: string; method: PaymentMethod; amount: string } | null;
+  last_payment: { date: string; method: ShownPaymentMethod; amount: string } | null;
   waiting: CountAmount;
   cheques: CountAmount;
 }

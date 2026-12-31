@@ -178,12 +178,12 @@ describe('POS-3 navigation (13.1)', () => {
     // UI-MENU-001: the entries that left POS for their own categories.
     const reports = ['Z-report', 'Registers', 'Daily pack', 'Sale report', 'Bill wise', 'Item sale', 'Category & department', 'Hourly sales', 'Cancellations', 'Discounts', 'Kitchen & delivery time', 'Waiter', 'Day report'];
     for (const role of ['OWNER', 'MANAGER'] as const) {
-      expect(itemsOf(role, 'Customers')).toEqual(['Customers', 'Customer lists', 'Complaints', 'Reviews', 'Credit approvals']);
+      expect(itemsOf(role, 'Customers')).toEqual(['Customers', 'Customer lists', 'Follow-up calls', 'Special days', 'Complaints', 'Reviews', 'Credit approvals']);
       expect(itemsOf(role, 'Delivery')).toEqual(['Riders', 'Rider hub']);
       expect(itemsOf(role, 'Sale reports')).toEqual(reports);
       expect(itemsOf(role, 'Settings')).toEqual(expect.arrayContaining(['POS setup', 'Billing setup', 'Delivery setup']));
     }
-    expect(itemsOf('CASHIER', 'Customers')).toEqual(['Customers', 'Customer lists', 'Complaints', 'Reviews']);
+    expect(itemsOf('CASHIER', 'Customers')).toEqual(['Customers', 'Customer lists', 'Follow-up calls', 'Complaints', 'Reviews']);
     expect(itemsOf('CASHIER', 'Delivery')).toEqual(['Riders', 'Rider hub']);
     for (const category of ['Sale reports', 'Settings']) expect(itemsOf('CASHIER', category)).toEqual([]);
     for (const role of ['STATION', 'KITCHEN'] as const) {

@@ -50,8 +50,11 @@ export function amount(value: Money | null | undefined): string {
   const paisa = paisaOf(value);
   return paisa < 0n ? `−${formatMoney(fromPaisa(-paisa))}` : formatMoney(fromPaisa(paisa));
 }
-/** An average for reading: whole rupees, half up ("1,042"); "0" without an order. */
-export const wholeRupees = (value: Money | null) => amount(value === null ? '0.00' : fromPaisa(((paisaOf(value) + 50n) / 100n) * 100n));
+/** An average for reading: whole rupees, half away from zero ("1,042", "−150"); "0" without an order. */
+export const wholeRupees = (value: Money | null) => {
+  const paisa = value === null ? 0n : paisaOf(value);
+  return amount(fromPaisa(((paisa + (paisa < 0n ? -50n : 50n)) / 100n) * 100n));
+};
 export const count = (value: number) => value.toLocaleString('en-US');
 /** "38.0" → "38", "3.3" → "3.3". */
 export const oneDecimal = (value: string | null) => (value === null ? '—' : Number(value).toLocaleString('en-US', { maximumFractionDigits: 1 }));

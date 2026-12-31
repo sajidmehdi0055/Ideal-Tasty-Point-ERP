@@ -901,7 +901,8 @@ SELECT 'supplier_ledger_audit', a.id, a.branch_id, a.occurred_at, 'PURCHASES',
        WHEN a.action IN ('CHEQUE_CLEAR', 'CHEQUE_BOUNCE', 'OPENING_CORRECT') THEN 'CHANGE' ELSE 'DECIDE' END,
   false, a.actor_id::text, a.actor_role, 'SUPPLIER_LEDGER', a.action, a.supplier_id, a.before_data, a.after_data, NULL
 FROM supplier_ledger_audit a
-WHERE NOT (a.action IN ('PAYMENT_APPROVE', 'REVERSAL_APPROVE') AND EXISTS (SELECT 1 FROM supplier_ledger_audit c
+-- Joint merge with 10.4a (0770): PAYMENT_PART is a second row of the payment's own row (written with it, one per part), so it is left out.
+WHERE a.action <> 'PAYMENT_PART' AND NOT (a.action IN ('PAYMENT_APPROVE', 'REVERSAL_APPROVE') AND EXISTS (SELECT 1 FROM supplier_ledger_audit c
   WHERE c.entity_id = COALESCE(a.after_data ->> 'payment_id', a.after_data ->> 'reversal_id')::uuid AND c.actor_id = a.actor_id))
 UNION ALL
 -- Accounting: hand-made entries and settings; an entry the system posts by itself has no person.
