@@ -110,7 +110,7 @@ describe('the files', () => {
     };
     const rows = lines(timingCsv(list));
     expect(rows[0]).toBe('line,order_number,token,order_type,written_at,kitchen,wait,road,total,area,rider,late_department');
-    expect(rows[1]).toBe('ORDER,142,17,DELIVERY,2026-12-20T15:12:00.000000Z,31,22,43,96,Gulberg,Rider D,Pizza');
+    expect(rows[1]).toBe('ORDER,142,17,DELIVERY,2026-12-20 20:12:00,31,22,43,96,Gulberg,Rider D,Pizza');
     expect(rows.join('\n')).not.toMatch(/customer|phone|address/i);
   });
 });

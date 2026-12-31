@@ -1,4 +1,4 @@
-import { csvFile, num, text, type Cell } from '../../platform/text/csv.js';
+import { csvFile, moment, num, text, type Cell } from '../../platform/text/csv.js';
 import { ORDER_TYPES } from './order-types.js';
 import { BILL_AMOUNTS, SALE_FIGURES, SALE_MONEY, type BillsReport, type SaleLine, type SaleReport } from './sales-list.js';
 
@@ -20,7 +20,7 @@ export const BILL_COLUMNS = ['bill_number', 'business_date', 'paid_at', 'order_n
 export function billsCsv(report: BillsReport): string {
   const blank = text(null);
   return csvFile(BILL_COLUMNS, [
-    ...report.rows.map(x => [num(x.bill_number), text(x.business_date), text(x.paid_at), num(x.order_number), num(x.token_no), text(x.order_type), text(x.cashier_name),
+    ...report.rows.map(x => [num(x.bill_number), text(x.business_date), moment(x.paid_at), num(x.order_number), num(x.token_no), text(x.order_type), text(x.cashier_name),
       text(x.payments.length === 1 ? x.payments[0]!.name : x.payments.map(part => `${part.name} ${part.amount}`).join(' + ')), ...BILL_AMOUNTS.map(key => num(x[key]))]),
     [text('TOTAL'), blank, blank, blank, blank, blank, blank, text(`${report.total.bills} bills`), ...BILL_AMOUNTS.map(key => num(report.total[key]))],
   ]);

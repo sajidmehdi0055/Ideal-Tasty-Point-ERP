@@ -16,6 +16,7 @@ import { PrintPortal, usePrintOnce } from '../pay/receipt/print';
 import { cashOutSplit } from '../pay/receipt/Receipts';
 import type { BillSettings, BusinessDay, DayReport, DayReportSection, DayReportStockLinks, Money, SalesRow } from '../types';
 import { DaySummary80, longDate } from './DaySummary80';
+import { orderAndToken } from './sales-format';
 
 /**
  * The day-close report (`/pos/reports/day`, docs/engineering/pos-5-contract.md 9, 14.1; PKQ-11):
@@ -523,7 +524,7 @@ function ReportBody({ report, seesCustomers }: { report: DayReport; seesCustomer
           rows={actions.discounts}
           rowKey={row => row.id}
           columns={[
-            { key: 'order', label: 'Order', sort: row => row.order_number, render: row => `#${row.order_number}${row.token_no !== null ? ` · T${row.token_no}` : ''}` },
+            { key: 'order', label: 'Order', sort: row => row.order_number, render: orderAndToken },
             { key: 'target', label: 'On', render: row => row.line_label ?? 'Whole order' },
             { key: 'value', label: 'Kind', render: row => (row.kind === 'PERCENT' ? `${formatMoney(row.value)} %` : `Rs ${formatMoney(row.value)}`) },
             { key: 'amount', label: 'Amount / counted', numeric: true, sort: row => num(row.counted_amount), render: row => `${money(row.amount)} / ${money(row.counted_amount)}` },
@@ -547,7 +548,7 @@ function ReportBody({ report, seesCustomers }: { report: DayReport; seesCustomer
           rows={actions.cancellations}
           rowKey={row => row.id}
           columns={[
-            { key: 'order', label: 'Order', sort: row => row.order_number, render: row => `#${row.order_number}${row.token_no !== null ? ` · T${row.token_no}` : ''}` },
+            { key: 'order', label: 'Order', sort: row => row.order_number, render: orderAndToken },
             {
               key: 'lines',
               label: 'What',

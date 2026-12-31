@@ -1,4 +1,4 @@
-import { csvFile, num, text, type Cell } from '../../platform/text/csv.js';
+import { csvFile, moment, num, text, type Cell } from '../../platform/text/csv.js';
 import { CASH_IN_PARTS, CASH_OUT_PARTS, CASH_PARTS, PACK_ROWS, type PackFigures, type PackReport, type RegistersReport, type ZReport, type ZSales } from './sales-report.js';
 
 /** Mahir 8.1: the CSV files of the three sales reports; every cell through platform/text/csv.ts. */
@@ -41,7 +41,7 @@ export const REGISTER_COLUMNS = ['business_date', 'counter', 'cashier', 'status'
 export function registersCsv(report: RegistersReport): string {
   const t = report.totals;
   return csvFile(REGISTER_COLUMNS, [
-    ...report.rows.map(x => [text(x.business_date), text(x.counter_name), text(x.cashier_name), text(x.status), text(x.opened_at), text(x.closed_at),
+    ...report.rows.map(x => [text(x.business_date), text(x.counter_name), text(x.cashier_name), text(x.status), moment(x.opened_at), moment(x.closed_at),
       text(x.closed_by_name), num(x.sale_cash), num(x.sale_card), num(x.sale_credit), num(x.sale), ...CASH_PARTS.map(key => num(x[key])),
       num(x.counted), num(x.difference), text(x.close_note), text(x.reviewed_by_name), text(x.review_note)]),
     [text('TOTAL'), text(null), text(null), text(null), text(null), text(null), text(null), num(t.sale_cash), num(t.sale_card), num(t.sale_credit), num(t.sale),

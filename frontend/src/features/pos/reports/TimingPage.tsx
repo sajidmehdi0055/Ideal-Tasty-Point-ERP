@@ -9,7 +9,7 @@ import { ORDER_TYPE_LABELS, type OrderType } from '../order-types';
 import { percent } from './item-sales-parts';
 import { Pager, useOrderOpener, usePages } from './list-parts';
 import { downloadTimingCsv, getTiming } from './sales-api';
-import { clock, count, dayMonth, spanText } from './sales-format';
+import { clock, count, dayMonth, orderAndToken, spanText } from './sales-format';
 import {
   Card, CARD, Choice, Field, FIELD, Kpi, KpiGrid, Note, OrderTypeChoice, orderTypeOf, ReportGate, ReportHeader, Sheet, useDayRange, useFilterAddress, useReport, ViewFilters,
   type SheetColumn,
@@ -405,8 +405,6 @@ function GroupsView({ report, ...props }: BodyProps & { report: TimingGroups }) 
 
 // --- Der wale orders ---------------------------------------------------------------------------------------------
 
-const orderName = (row: { token_no: number | null; order_number: number }) => (row.token_no === null ? `Order ${row.order_number}` : `#${row.token_no}`);
-
 function OrdersView({ report, ...props }: BodyProps & { report: TimingOrders }) {
   const { stage, over, rows, listed, timed, share, longest, slowest } = report;
   const { layout, onOpen } = props;
@@ -427,7 +425,7 @@ function OrdersView({ report, ...props }: BodyProps & { report: TimingOrders }) 
           </Under>
         </Kpi>
         <Kpi label="Sab se lamba" value={minutesText(longest?.minutes ?? null)}>
-          <Under>{longest ? [`order ${orderName(longest)}`, longest.area].filter(Boolean).join(' · ') : ' '}</Under>
+          <Under>{longest ? [`order ${orderAndToken(longest)}`, longest.area].filter(Boolean).join(' · ') : ' '}</Under>
         </Kpi>
         <Kpi label="Sab se zyada der kahan" value={slowest ? STAGE_NAMES[slowest.stage] : '—'}>
           <Under>{slowest ? `${count(listed)} mein se ${count(slowest.orders)} orders mein` : ' '}</Under>
@@ -447,11 +445,11 @@ function OrdersView({ report, ...props }: BodyProps & { report: TimingOrders }) 
                 label: 'Order',
                 render: row =>
                   onOpen ? (
-                    <button type="button" className="font-bold text-info-700 hover:underline" onClick={() => onOpen(row)} aria-label={`Order ${orderName(row)} kholein`}>
-                      {orderName(row)}
+                    <button type="button" className="font-bold text-info-700 hover:underline" onClick={() => onOpen(row)} aria-label={`Order ${orderAndToken(row)} kholein`}>
+                      {orderAndToken(row)}
                     </button>
                   ) : (
-                    orderName(row)
+                    orderAndToken(row)
                   ),
               },
               ...(phone ? stageColumns.filter(entry => entry.key === stage).map(entry => entry.column) : []),

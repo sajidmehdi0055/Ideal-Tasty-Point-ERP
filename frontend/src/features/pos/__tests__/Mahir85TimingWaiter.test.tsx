@@ -168,10 +168,10 @@ describe('Kitchen & delivery time', () => {
     expect(screen.getByLabelText('Kitne minute ya zyada')).toHaveValue('40');
     expect(screen.getByTestId('kpi-40 min ya zyada lage')).toHaveTextContent('51 orders90 delivery orders mein se · 56.7%');
     expect(document.body.textContent).toContain('Kul waqt ki list sirf delivery orders ki hai');
-    expect(screen.getByTestId('kpi-Sab se lamba')).toHaveTextContent('96 minorder #100 · Gulberg');
+    expect(screen.getByTestId('kpi-Sab se lamba')).toHaveTextContent('96 minorder #1000 · T100 · Gulberg');
     expect(screen.getByTestId('kpi-Sab se zyada der kahan')).toHaveTextContent('Kitchen51 mein se 21 orders mein');
     expect(heads(LIST)).toEqual(['Order', 'Type', 'Likha gaya', 'Kitchen', 'Intezar', 'Raste mein', 'Kul waqt', 'Area', 'Rider', 'Der wala department']);
-    expect(cells(LIST, '#100')).toEqual(['Delivery', '8:12 PM', '31', '22', '43', '96', 'Gulberg', 'Rider D', 'Pizza']);
+    expect(cells(LIST, '#1000 · T100')).toEqual(['Delivery', '8:12 PM', '31', '22', '43', '96', 'Gulberg', 'Rider D', 'Pizza']);
     expect(screen.getByTestId('timing-shown')).toHaveTextContent('51 mein se 1 se 50');
     expect(document.body.textContent).toContain('Customer ka naam, phone aur pata is report mein nahi.');
     expect(screen.getByRole('button', { name: 'Pichhla' })).toBeDisabled();
@@ -179,7 +179,7 @@ describe('Kitchen & delivery time', () => {
     await waitFor(() => expect(screen.getByTestId('timing-shown')).toHaveTextContent('51 mein se 51 se 51'));
     expect(last(stub)).toMatchObject({ view: 'orders', cursor: 'next' });
     // An order without a token by its number; no area and no rider: "—".
-    expect(cells(LIST, 'Order 1050')).toEqual(['Dine-in', '8:12 PM', '31', '22', '43', '46', '—', '—', 'Pizza']);
+    expect(cells(LIST, '#1050')).toEqual(['Dine-in', '8:12 PM', '31', '22', '43', '46', '—', '—', 'Pizza']);
     expect(screen.getByRole('button', { name: 'Agla' })).toBeDisabled();
     // The cards are still of the whole list.
     expect(screen.getByTestId('kpi-40 min ya zyada lage')).toHaveTextContent('51 orders');
@@ -205,7 +205,7 @@ describe('Kitchen & delivery time', () => {
     accountant.unmount();
     const stub = stubApi({ ...routes(), 'GET /api/pos/orders/o0': () => apiError(404, 'ORDER_NOT_FOUND') });
     renderWithAuth(<TimingPage />, { role: 'MANAGER', route: '/pos/reports/timing?view=orders&from=2026-12-19&to=2026-12-19' });
-    await userEvent.click(await screen.findByRole('button', { name: 'Order #100 kholein' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Order #1000 · T100 kholein' }));
     await waitFor(() => expect(stub.calls('GET', '/api/pos/orders/o0')).toHaveLength(1));
   });
 
@@ -233,7 +233,7 @@ describe('Kitchen & delivery time', () => {
     const first = renderWithAuth(<TimingPage />, { role: 'MANAGER', route: '/pos/reports/timing?view=orders&from=2026-12-01&to=2026-12-19&order_type=DELIVERY&stage=road&over=25' });
     await screen.findByRole('table', { name: LIST });
     // A range of more than one day says the day too.
-    expect(cells(LIST, '#100')[1]).toBe('19 Dec, 8:12 PM');
+    expect(cells(LIST, '#1000 · T100')[1]).toBe('19 Dec, 8:12 PM');
     await userEvent.click(screen.getByRole('button', { name: /Print \/ PDF/ }));
     await waitFor(() => expect(printed).toHaveLength(1));
     expect(printed[0]).toContain('Order type: Delivery · is kaghaz par 51 mein se 1 se 50');
