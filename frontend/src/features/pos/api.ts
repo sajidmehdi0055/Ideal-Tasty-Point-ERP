@@ -82,6 +82,7 @@ import type {
   AddressInput,
   AddressPatch,
   CounterCustomer,
+  AllergyPreferenceBody,
   CounterCustomerInput,
   CustomerAddress,
   CustomerDetail,
@@ -439,6 +440,11 @@ export function markOrderDone(orderId: string, body: DoneBody = {}): Promise<Pos
   return apiClient.post<PosOrder>(`/api/pos/orders/${id(orderId)}/done`, body);
 }
 
+/** CRM-6 (R-2): the customer of a sent dine-in order, set, changed or removed (null) without a new item. No Idempotency-Key: the same again writes nothing. */
+export function setOrderCustomer(orderId: string, customerId: string | null): Promise<PosOrder> {
+  return apiClient.put<PosOrder>(`/api/pos/orders/${id(orderId)}/customer`, { customer_id: customerId });
+}
+
 export function getOrder(orderId: string): Promise<PosOrder> {
   return apiClient.get<PosOrder>(`/api/pos/orders/${id(orderId)}`);
 }
@@ -743,6 +749,10 @@ export async function lookupCustomers(q: string, limit = 8): Promise<CounterCust
 }
 export function createCounterCustomer(body: CounterCustomerInput): Promise<CreatedCounterCustomer> {
   return apiClient.post<CreatedCounterCustomer>('/api/pos/customers/counter', body);
+}
+/** CRM-6 (R-7): a Cashier writes only the allergy and the preference of an existing customer (`pos.order.create` + `customer.view`). */
+export function saveAllergyPreference(customerId: string, body: AllergyPreferenceBody): Promise<CounterCustomer> {
+  return apiClient.patch<CounterCustomer>(`/api/pos/customers/${id(customerId)}/allergy-preference`, body);
 }
 export async function listCustomerAddresses(customerId: string): Promise<CustomerAddress[]> {
   return (await apiClient.get<{ items: CustomerAddress[] }>(`/api/pos/customers/${id(customerId)}/addresses`)).items;

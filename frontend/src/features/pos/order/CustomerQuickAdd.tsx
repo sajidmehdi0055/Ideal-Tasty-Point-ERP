@@ -13,7 +13,7 @@ import { CUSTOMER_SEARCH_DELAY_MS } from '../pay/CustomerPicker';
 import { REASON_MAX, REASON_MIN } from '../pay/shift-parts';
 import type { CounterCustomer, CustomerProfile, CustomerType, DeliveryArea } from '../types';
 import { AddressFields, addressInputOf, EMPTY_ADDRESS, isEmptyAddress, validateAddress, type AddressDraft } from './AddressPopup';
-import { CUSTOMER_NAME_MAX, PHONE_PATTERN } from './cart';
+import { CONTROL, CUSTOMER_NAME_MAX, PHONE_PATTERN } from './cart';
 
 /**
  * Mahir 1.2 (mahir-1.2-customer-address-contract.md 4, 6.1, 6.2): the Counter's
@@ -185,6 +185,66 @@ export function ProfileFields({
   );
 }
 
+// --- CRM-2 / CRM-6: allergy and preference (one copy of the limits, the checks and the two fields) -------
+export const ALLERGY_MAX = 100;
+export const PREFERENCE_MAX = 200;
+export interface CareDraft {
+  allergy: string;
+  preference: string;
+}
+export type CareErrors = Partial<Record<keyof CareDraft, string>>;
+
+function careTextError(text: string, max: number): string | undefined {
+  if (text.trim().length > max) return `At most ${max} characters.`;
+  return CONTROL.test(text.trim()) ? 'Use plain text only.' : undefined;
+}
+
+export function validateCare(draft: CareDraft): CareErrors {
+  const errors: CareErrors = {};
+  const allergy = careTextError(draft.allergy, ALLERGY_MAX);
+  const preference = careTextError(draft.preference, PREFERENCE_MAX);
+  if (allergy) errors.allergy = allergy;
+  if (preference) errors.preference = preference;
+  return errors;
+}
+
+/** CRM-6 (design "Likhna" A and B): the allergy (it goes to the kitchen) and the preference (Counter only), both optional. */
+export function AllergyPreferenceFields({
+  draft,
+  onChange,
+  errors,
+  preferenceLabel = 'Pasand (sirf Counter par)',
+  autoFocus = false,
+}: {
+  draft: CareDraft;
+  onChange: (change: Partial<CareDraft>) => void;
+  errors: CareErrors;
+  preferenceLabel?: string;
+  autoFocus?: boolean;
+}) {
+  return (
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <Input
+        label="Allergy (kitchen ko jati hai)"
+        value={draft.allergy}
+        maxLength={ALLERGY_MAX + 10}
+        onChange={event => onChange({ allergy: event.target.value })}
+        error={errors.allergy}
+        autoComplete="off"
+        data-autofocus={autoFocus ? true : undefined}
+      />
+      <Input
+        label={preferenceLabel}
+        value={draft.preference}
+        maxLength={PREFERENCE_MAX + 10}
+        onChange={event => onChange({ preference: event.target.value })}
+        error={errors.preference}
+        autoComplete="off"
+      />
+    </div>
+  );
+}
+
 /** A note has 3 to 200 characters, or none (existing `optionalNote`). */
 export function noteError(note: string): string | undefined {
   const length = note.trim().length;
@@ -220,6 +280,8 @@ export function CustomerQuickAdd({
   const [name, setName] = useState(typedPhone ? '' : initial.trim());
   const [phone, setPhone] = useState(typedPhone ? initial.trim() : '');
   const [note, setNote] = useState('');
+  /** CRM-6 (R-6): the allergy and the preference, both optional. */
+  const [care, setCare] = useState<CareDraft>({ allergy: '', preference: '' });
   const [profile, setProfile] = useState<ProfileDraft>(() => profileDraftOf(null));
   const [address, setAddress] = useState<AddressDraft>(EMPTY_ADDRESS);
   const [shown, setShown] = useState(false);
@@ -231,7 +293,8 @@ export function CustomerQuickAdd({
   const profileErrors = validateProfile(profile);
   const addressErrors = validateAddress(address, true);
   const noteProblem = noteError(note);
-  const valid = !nameError && !phoneError && !noteProblem && Object.keys(profileErrors).length === 0 && Object.keys(addressErrors).length === 0;
+  const careErrors = validateCare(care);
+  const valid = !nameError && !phoneError && !noteProblem && Object.keys(careErrors).length === 0 && Object.keys(profileErrors).length === 0 && Object.keys(addressErrors).length === 0;
 
   async function save() {
     setShown(true);
@@ -244,6 +307,8 @@ export function CustomerQuickAdd({
         phone: phone.trim(),
         ...profileValues(profile),
         ...(note.trim() ? { note: note.trim() } : {}),
+        ...(care.allergy.trim() ? { allergy: care.allergy.trim() } : {}),
+        ...(care.preference.trim() ? { preference: care.preference.trim() } : {}),
         ...(isEmptyAddress(address) ? {} : { address: addressInputOf(address) }),
       });
       const { blacklist_request: request, ...customer } = created;
@@ -312,6 +377,7 @@ export function CustomerQuickAdd({
             data-autofocus={!typedPhone && initial.trim() !== '' ? true : undefined}
           />
         </div>
+        <AllergyPreferenceFields draft={care} onChange={change => setCare(current => ({ ...current, ...change }))} errors={shown ? careErrors : {}} />
         <b className="text-[13px] tracking-[.05em] text-ink-secondary">PEHLA ADDRESS (delivery ke liye)</b>
         <AddressFields draft={address} onChange={change => setAddress(current => ({ ...current, ...change }))} errors={shown ? addressErrors : {}} areas={areas} />
         <details className="rounded-[10px] border border-line px-3.5 py-2.5" open={Object.keys(shown ? profileErrors : {}).length > 0 || undefined}>
@@ -380,7 +446,8 @@ export function CustomerSearch({
   error,
 }: {
   text: string;
-  picked: CounterCustomer | null;
+  /** Shown as "Name · phone" (CRM-6: a sent order's own customer has only these two). */
+  picked: Pick<CounterCustomer, 'name' | 'phone'> | null;
   canLookup: boolean;
   canAdd: boolean;
   autoAdd: boolean;

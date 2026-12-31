@@ -43,7 +43,7 @@ import {
 import { LABELS_NOTE, LevelBadge, useCustomerLabels } from '../customer-labels';
 import { ADDRESS_LABELS, addressLine, AddressPopup } from '../order/AddressPopup';
 import { blacklistedByText, blacklistReasonOf } from '../order/BlacklistDialog';
-import { CustomerTypeSwitch, ProfileFields, profileDraftOf, profilePatch, profileValues, validateProfile, type ProfileDraft } from '../order/CustomerQuickAdd';
+import { ALLERGY_MAX, CustomerTypeSwitch, PREFERENCE_MAX, ProfileFields, profileDraftOf, profilePatch, profileValues, validateProfile, type ProfileDraft } from '../order/CustomerQuickAdd';
 import { DaysFields, daysDraftOf, daysValues, validateDays } from './CustomerDays';
 import { BLACKLIST_APPROVAL_TEXT, CUSTOMER_DELIVERY_TEXT, describeBlacklistError, describePosError } from '../messages';
 import { pendingFor, usePendingBlacklistRequests } from '../order/blacklist-requests';
@@ -79,8 +79,6 @@ export const CUSTOMER_PAGE_SIZE = 50;
 export const LEDGER_PAGE_SIZE = 20;
 const NAME_MAX = 60;
 const NOTE_MAX = 200;
-const ALLERGY_MAX = 100;
-const PREFERENCE_MAX = 200;
 const PHONE_PATTERN = /^[+]?[0-9][0-9 -]{5,18}[0-9]$/;
 
 export function CustomersPage() {

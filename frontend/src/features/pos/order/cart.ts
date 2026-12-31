@@ -574,7 +574,7 @@ export const PHONE_PATTERN = /^[+]?[0-9][0-9 -]{5,18}[0-9]$/;
 export const CUSTOMER_NAME_MAX = 60;
 export const ADDRESS_MAX = 300;
 // Control characters are refused by the server (6.1).
-const CONTROL = /[\u0000-\u001f\u007f]/;
+export const CONTROL = /[\u0000-\u001f\u007f]/;
 
 export interface CustomerFields {
   /** Dine-in: the table, optional ('' = none: the order gets the day's token, Mahir 1.4 D-1, D-2). */
@@ -598,6 +598,9 @@ export interface CustomerFields {
 
 export type CustomerErrors = Partial<Record<keyof CustomerFields, string>>;
 
+/** CRM-6 (design "Dine-in" C): a dine-in order has a name and phone only with a picked customer. */
+export const CUSTOMER_NOT_PICKED = 'Is number ka customer chuna nahi gaya';
+
 export function validateCustomer(type: OrderType, fields: CustomerFields): CustomerErrors {
   const errors: CustomerErrors = {};
   const name = fields.name.trim();
@@ -611,6 +614,8 @@ export function validateCustomer(type: OrderType, fields: CustomerFields): Custo
   if (type === 'DINE_IN') {
     // Mahir 1.4 (D-1, D-5): the table and waiter are optional; covers, when typed, a whole number 1 … 99.
     if (coversValue(fields.covers ?? '') === undefined) errors.covers = COVERS_RANGE_MESSAGE;
+    // CRM-6 (R-1, design C): the customer is optional, but a typed number or name is never dropped silently.
+    if (!fields.customerId && (name !== '' || phone !== '')) errors.customerId = CUSTOMER_NOT_PICKED;
     return errors;
   }
   // Mahir 1.2 (contract 6.6, PKQ-44): every delivery order is linked to a saved customer; a picked customer's name and phone are the record's.

@@ -84,6 +84,47 @@ export function CustomerStatsRow({ customer, compact = false }: { customer: Pick
   );
 }
 
+type HistoryState = { status: 'loading' } | { status: 'error'; message: string } | { status: 'live'; history: History };
+
+/** A6: the customer's stats and last 3 orders, read once per customer (`retry` reads again); nothing is read without an id. */
+export function useCustomerHistory(customerId: string | null): { state: HistoryState; retry: () => void } {
+  const [answer, setAnswer] = useState<{ key: string; state: HistoryState } | null>(null);
+  const [token, setToken] = useState(0);
+  const key = `${customerId ?? ''}:${token}`;
+  useEffect(() => {
+    if (!customerId) return undefined;
+    let ignore = false;
+    getCustomerHistory(customerId).then(
+      history => {
+        if (!ignore) setAnswer({ key, state: { status: 'live', history } });
+      },
+      (failure: unknown) => {
+        if (!ignore) setAnswer({ key, state: { status: 'error', message: describePosError(failure) } });
+      },
+    );
+    return () => {
+      ignore = true;
+    };
+  }, [customerId, key]);
+  return { state: answer?.key === key ? answer.state : { status: 'loading' }, retry: () => setToken(value => value + 1) };
+}
+
+/**
+ * CRM-6 (R-5): "Pichli dafa kaha tha" — the newest of the last orders that had a kitchen remark or an item
+ * instruction: the remark, then `item: instruction` per line, joined by ", " (an order cancelled whole counts).
+ */
+export function lastSaid(orders: readonly HistoryOrder[]): { at: string; text: string } | null {
+  for (const order of [...orders].sort((a, b) => b.created_at.localeCompare(a.created_at))) {
+    const remark = (order.kitchen_remark ?? '').trim();
+    const parts = [
+      ...(remark ? [remark] : []),
+      ...order.lines.filter(line => (line.instruction ?? '').trim() !== '').map(line => `${line.item_name}: ${(line.instruction ?? '').trim()}`),
+    ];
+    if (parts.length > 0) return { at: order.created_at, text: parts.join(', ') };
+  }
+  return null;
+}
+
 function itemsText(order: HistoryOrder): string {
   return order.lines
     .filter(line => line.line_kind !== 'DEAL_PART')
@@ -104,22 +145,7 @@ export function CustomerHistoryPopup({
   repeatNote: string | null;
   onClose: () => void;
 }) {
-  const [state, setState] = useState<{ status: 'loading' } | { status: 'error'; message: string } | { status: 'live'; history: History }>({ status: 'loading' });
-  const [token, setToken] = useState(0);
-  useEffect(() => {
-    let ignore = false;
-    getCustomerHistory(customer.id).then(
-      history => {
-        if (!ignore) setState({ status: 'live', history });
-      },
-      (failure: unknown) => {
-        if (!ignore) setState({ status: 'error', message: describePosError(failure) });
-      },
-    );
-    return () => {
-      ignore = true;
-    };
-  }, [customer.id, token]);
+  const { state, retry } = useCustomerHistory(customer.id);
 
   let body;
   if (state.status === 'loading') body = <LoadingState label="Pichle orders aa rahe hain…" rows={3} />;
@@ -128,10 +154,7 @@ export function CustomerHistoryPopup({
       <ErrorState
         title="Pichle orders nahi mile"
         message={state.message}
-        onRetry={() => {
-          setState({ status: 'loading' });
-          setToken(value => value + 1);
-        }}
+        onRetry={retry}
       />
     );
   else {

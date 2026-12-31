@@ -67,6 +67,19 @@ const REMARKS_LABEL = 'Remarks';
 /** The yellow box of a kitchen remark (a line's own, and the order's at the top of the card). */
 const REMARK_BOX = 'mt-1 rounded-control border-2 border-warning-600 bg-warning-50 px-2 py-1 text-[20px] font-bold text-warning-700';
 
+/**
+ * CRM-6 (R-4, board "Kitchen"): the allergy the order kept — a red band above the remarks and the items on every
+ * department's card (Classic, Compact) and in Recent; white with red text on a late (red) card, so it stands apart.
+ */
+const ALLERGY_LABEL = 'ALLERGY';
+function AllergyBand({ text, onRed = false, className }: { text: string; onRed?: boolean; className: string }) {
+  return (
+    <p role="alert" data-testid="ticket-allergy" data-on-red={onRed ? 'true' : 'false'} className={`font-extrabold break-words ${onRed ? 'bg-canvas text-danger-700' : 'bg-danger-solid text-on-action'} ${className}`}>
+      {ALLERGY_LABEL}: {text}
+    </p>
+  );
+}
+
 /** `onRed`: drawn on the red of a late line, so the second-rank texts are white too. */
 function LineBody({ line, onRed = false }: { line: CardLine; onRed?: boolean }) {
   const second = onRed ? '' : 'text-ink-secondary';
@@ -325,6 +338,7 @@ function TicketCardImpl({
           </p>
         ) : null}
       </div>
+      {ticket.customer_allergy ? <AllergyBand text={ticket.customer_allergy} onRed={late} className="px-3 py-1.5 text-[22px] leading-tight" /> : null}
       {ticket.kitchen_remark ? (
         // Mahir 1.5 (D-6, F-10): the order's kitchen remark on every ticket of the order (never the bill remark).
         <p className={`${REMARK_BOX} mx-2`} data-testid="ticket-kitchen-remark">
@@ -493,6 +507,7 @@ function ReadyItemImpl({ store, id, canAct, onAct }: { store: KdsBoardStore; id:
           #{ticket.order_number}
           {count !== null ? ` · ${count} ${count === 1 ? 'item' : 'items'}` : ''}
         </span>
+        {ticket.customer_allergy ? <AllergyBand text={ticket.customer_allergy} className="mt-0.5 self-start rounded-control px-2 text-[15px]" /> : null}
       </span>
       {undo ? (
         <button

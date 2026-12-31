@@ -5,6 +5,7 @@ import { formatMoney, formatRs, paisaOf, taxLineText, type BillFigures } from '.
 import { COUNTER_ORDER_TYPES, isDeliveryLike, offeredOrderTypes, ORDER_REFERENCE_MAX, ORDER_TYPE_COLOURS, orderHandle, paysFirst } from '../order-types';
 import type { CounterCustomer, CustomerAddress, CustomerRow, DeliveryArea, HistoryOrder, Money, OrderType, PosOrder, RiderRow } from '../types';
 import { addressCartFields, addressOption, AddressPopup } from './AddressPopup';
+import { AllergyPreferenceDialog, CareLink, CustomerCareStrip, OrderCustomerBox, UnpickedCustomer, type OrderCustomer } from './CustomerCare';
 import { CustomerHistoryPopup, CustomerStatsRow } from './CustomerHistory';
 import { CustomerQuickAdd, CustomerSearch, looksLikePhone } from './CustomerQuickAdd';
 import { ADDRESS_MAX, ENTRY_PROBLEM_TEXT, LINE_QUANTITY_MAX, type CustomerErrors, type CustomerFields, type EntryView } from './cart';
@@ -41,6 +42,8 @@ export interface CustomerBook {
   /** "Dobara order" (null while it cannot be used). */
   onRepeat: ((order: HistoryOrder) => void) | null;
   repeatNote: string | null;
+  /** CRM-6 (R-7): the allergy and preference were saved at the Counter: the picked customer shows the new texts. */
+  onCareSaved?: (customer: CounterCustomer) => void;
 }
 
 /**
@@ -60,6 +63,8 @@ export interface AddExtras {
   covers: string;
   onChange: (change: Partial<Pick<CustomerFields, 'waiterId' | 'covers'>>) => void;
   errors: Pick<CustomerErrors, 'waiterId' | 'covers'>;
+  /** CRM-6 (R-2): the dine-in order's customer, set, changed or removed here (absent: not offered). */
+  customer?: OrderCustomer | null;
 }
 
 /** Mahir 1.4 (D-2, F-5): the new dine-in cart's handle — "Table T4", or "Dine-in · Token" without a table (it gets the day's token). */
@@ -209,7 +214,7 @@ export function CartPanel({
   /** Mahir 1.3 (7.2): the Market Delivery customer's credit (null: no customer picked or another type). */
   marketCredit?: MarketCredit | null;
   /** Mahir 1.5 (F-5, F-7): the order remarks — the cart's, or the sent order's while adding (read-only) — and the Remarks button. */
-  remarks?: { kitchen: string; bill: string; onOpen: () => void } | null;
+  remarks?: { kitchen: string; bill: string; onOpen: () => void; /** CRM-6 (R-5): "Lagayein" writes the new order's kitchen remark (absent while adding). */ onKitchen?: (kitchen: string) => void } | null;
   /** Mahir 1.6 (F-7, D-6): "Hold order" — puts the new order's cart on hold (absent without `pos.order.create`; hidden while adding). */
   hold?: { onClick: () => void; busy: boolean } | null;
   /** Mahir 1.7 (F-5, D-2, D-5, D-6): "Send & Print" — the same send, then the unpaid bill prints (absent while adding and on Market Delivery). */
@@ -231,7 +236,10 @@ export function CartPanel({
   // DEFAULT R-43 (O-2): takeaway (and Car Service, contract F-2) pays first; dine-in, delivery and Market Delivery send first.
   const payFirst = offerPay && paysFirst(orderType);
   // PKQ-113 (contract 13, Q-1): the unpaid send is "Quick Order" on every order type.
-  const sendLabel = adding ? 'Send added items' : PLACE_TEXT.quickOrder;
+  // CRM-6 (R-2, board "Later" B): a dine-in order's customer is saved without a new line: the button reads "Save".
+  const orderCustomer = adding && mode.order.order_type === 'DINE_IN' ? (addExtras?.customer ?? null) : null;
+  const saveOnly = orderCustomer !== null && views.length === 0;
+  const sendLabel = saveOnly ? 'Save' : adding ? 'Send added items' : PLACE_TEXT.quickOrder;
   const sendDisabled = views.length === 0 || sendBlocked !== null || failure !== null;
   const payDisabled = sendDisabled || (payAndSend?.blocked ?? null) !== null;
   // Mahir 1.11 (F-7, D-3, D-4): a blacklisted customer's delivery is sent only paid; Market Delivery is closed to him.
@@ -301,6 +309,7 @@ export function CartPanel({
               New order instead
             </Button>
           </div>
+          {orderCustomer ? <OrderCustomerBox box={orderCustomer} canLookup={customerBook.canLookup} canAdd={customerBook.canAdd} areas={delivery?.areas ?? []} /> : null}
           {addExtras && mode.order.order_type === 'DINE_IN' ? (
             <DineInRow
               waiters={withCurrentWaiter(waiters, mode.order)}
@@ -329,6 +338,8 @@ export function CartPanel({
           delivery={delivery}
           book={customerBook}
           blacklist={blacklist}
+          kitchenRemark={remarks?.kitchen ?? ''}
+          onKitchenRemark={remarks?.onKitchen ?? null}
         >
           {middle}
         </OrderTypeFields>
@@ -518,17 +529,19 @@ export function CartPanel({
         <div className={`grid gap-1.5 ${offerBank ? 'grid-cols-[1fr_1fr_1.2fr]' : offerPay ? 'grid-cols-[1fr_1.2fr]' : 'grid-cols-1'}`} data-testid="pay-row">
           <Button
             variant="ghost"
-            onClick={onSend}
+            onClick={saveOnly ? orderCustomer.onSave : onSend}
             loading={sending && !failure}
-            disabled={sendDisabled || unpaidBlocked !== null}
+            disabled={saveOnly ? !orderCustomer.changed || sending || failure !== null : sendDisabled || unpaidBlocked !== null}
             title={unpaidBlocked ?? undefined}
             className={`${payFirst ? SEND_OUTLINE : SEND_SOLID} gap-x-1.5!`}
-            aria-keyshortcuts="Control+Enter"
+            aria-keyshortcuts={saveOnly ? undefined : 'Control+Enter'}
           >
             {sendLabel}
-            <span aria-hidden="true" className={KEY_HINT}>
-              {PLACE_TEXT.quickOrderKeys}
-            </span>
+            {saveOnly ? null : (
+              <span aria-hidden="true" className={KEY_HINT}>
+                {PLACE_TEXT.quickOrderKeys}
+              </span>
+            )}
           </Button>
           {offerBank ? (
             <Button
@@ -661,9 +674,14 @@ function OrderTypeFields({
   delivery,
   book,
   blacklist,
+  kitchenRemark,
+  onKitchenRemark,
   children,
 }: {
   blacklist: BlacklistRule;
+  /** CRM-6 (R-5): the new order's kitchen remark, and "Lagayein" writing it (null: not offered). */
+  kitchenRemark: string;
+  onKitchenRemark: ((kitchen: string) => void) | null;
   orderType: OrderType;
   onOrderType: (type: OrderType) => void;
   carServiceEnabled: boolean;
@@ -681,7 +699,13 @@ function OrderTypeFields({
   const [adding, setAdding] = useState<string | null>(null);
   const [addingAddress, setAddingAddress] = useState(false);
   const [history, setHistory] = useState(false);
+  /** CRM-6 (board "Likhna" B): the picked customer's "allergy aur pasand" window. */
+  const [care, setCare] = useState(false);
   const picked = book.picked;
+  const dineIn = orderType === 'DINE_IN';
+  const typed = customer.phone || customer.name;
+  // CRM-6 (R-1, board "Dine-in" C): Send met a typed number or name without a picked customer.
+  const unpicked = dineIn && !picked && errors.customerId !== undefined && typed.trim() !== '';
   const areas = delivery?.areas ?? [];
   const deliveryLike = isDeliveryLike(orderType);
   const isCar = orderType === 'CAR_SERVICE';
@@ -691,15 +715,16 @@ function OrderTypeFields({
     <>
       {/* UI Counter 1: one top row — the customer ("+" inside the field; History only with a picked customer), the Reference and the order type. */}
       <div className="flex shrink-0 items-start gap-2">
-        {orderType === 'DINE_IN' ? (
-          // Mahir 1.4 (D-1, D-2): the handle the order will get — the table, or the day's token without one.
-          <p className={`${TOP_ROW_PAD} min-w-0 flex-1 truncate text-[17px] font-extrabold leading-10 text-ink`} data-testid="dine-in-handle">
-            {dineInCartLabel(tables.find(table => table.id === customer.tableId)?.name)}
-          </p>
-        ) : (
-          <div className={`${TOP_ROW_PAD} flex min-w-0 flex-1 items-start gap-2`}>
+        {/* CRM-6 (R-1): the customer on Dine-in too, optional; the handle stays on the line above the field. */}
+          <div className={`${TOP_ROW_PAD} relative flex min-w-0 flex-1 items-start gap-2`}>
+            {dineIn ? (
+              // Mahir 1.4 (D-1, D-2): the handle the order will get — the table, or the day's token without one.
+              <p className="absolute inset-x-0 top-0 truncate text-[15px] leading-[22px] font-extrabold text-ink" data-testid="dine-in-handle">
+                {dineInCartLabel(tables.find(table => table.id === customer.tableId)?.name)}
+              </p>
+            ) : null}
             <CustomerSearch
-              text={customer.phone || customer.name}
+              text={typed}
               picked={picked}
               canLookup={book.canLookup}
               canAdd={book.canAdd}
@@ -708,8 +733,8 @@ function OrderTypeFields({
               onPick={book.onPick}
               onClear={() => book.onPick(null)}
               onAdd={setAdding}
-              onNew={book.canAdd ? () => setAdding(customer.phone || customer.name) : null}
-              error={errors.customerId ?? errors.name ?? errors.phone}
+              onNew={book.canAdd ? () => setAdding(typed) : null}
+              error={dineIn ? undefined : (errors.customerId ?? errors.name ?? errors.phone)}
             />
             {book.canLookup && picked ? (
               <button
@@ -723,7 +748,6 @@ function OrderTypeFields({
               </button>
             ) : null}
           </div>
-        )}
         <div className="w-[104px] shrink-0">
           <Input
             label={isCar ? 'Car no.' : 'Reference'}
@@ -743,7 +767,8 @@ function OrderTypeFields({
       </div>
       <div className={CART_MIDDLE}>
         <div className={CART_DETAILS} data-testid="cart-customer-details">
-          {orderType === 'DINE_IN' ? (
+          {unpicked ? <UnpickedCustomer onNew={book.canAdd ? () => setAdding(typed) : null} onClear={() => onCustomer({ name: '', phone: '', customerId: '' })} /> : null}
+          {dineIn ? (
             <DineInRow
               waiters={waiters}
               tables={tables}
@@ -754,7 +779,16 @@ function OrderTypeFields({
               errors={errors}
             />
           ) : null}
-          {orderType !== 'DINE_IN' && picked ? <CustomerFlag customer={picked} /> : null}
+          {picked ? <CustomerFlag customer={picked} /> : null}
+          {picked ? (
+            <CustomerCareStrip
+              customer={picked}
+              canRead={book.canLookup}
+              onEdit={book.canAdd ? () => setCare(true) : null}
+              kitchenRemark={kitchenRemark}
+              onKitchenRemark={onKitchenRemark}
+            />
+          ) : null}
           {deliveryLike ? (
             <>
               {/* UI Counter 3: the delivery details in two rows, each field's name inside its box (`.pos-inline-field`). */}
@@ -824,7 +858,8 @@ function OrderTypeFields({
               {picked && marketCredit ? <MarketCreditLine credit={marketCredit} /> : null}
             </>
           ) : null}
-          {orderType !== 'DINE_IN' && picked ? <CustomerStatsRow customer={picked} compact /> : null}
+          {picked ? <CustomerStatsRow customer={picked} compact /> : null}
+          {picked && book.canAdd && !(picked.allergy ?? '').trim() ? <CareLink onClick={() => setCare(true)} /> : null}
         </div>
         {children}
       </div>
@@ -852,6 +887,16 @@ function OrderTypeFields({
             book.onAddressAdded(address);
           }}
           onClose={() => setAddingAddress(false)}
+        />
+      ) : null}
+      {care && picked ? (
+        <AllergyPreferenceDialog
+          customer={picked}
+          onSaved={saved => {
+            setCare(false);
+            book.onCareSaved?.(saved);
+          }}
+          onClose={() => setCare(false)}
         />
       ) : null}
       {history && picked ? (

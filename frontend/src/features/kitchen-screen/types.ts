@@ -56,6 +56,8 @@ export interface KdsTicket {
   /** Mahir 2.1 (PKQ-107): the order's customer name (null when none) and the name of the user who took the order. */
   customer_name: string | null;
   taken_by_name: string;
+  /** CRM-6 (R-4): the allergy the order kept (null when none; absent from an older live row). Never the preference. */
+  customer_allergy?: string | null;
   department_id: string;
   department_name: string;
   /** batch > 1 = "Added items". */

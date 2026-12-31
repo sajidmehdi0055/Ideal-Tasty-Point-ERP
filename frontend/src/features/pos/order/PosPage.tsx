@@ -11,7 +11,7 @@ import { useCurrentUser } from '../../../lib/auth';
 import { can, NO_PERMISSION_MESSAGE } from '../../../lib/auth-types';
 import { useExtraLiveTopics } from '../../notifications/NotificationsProvider';
 import { newIdempotencyKey } from '../../stock/receiving/idempotency';
-import { addOrderLines, createOrder, discardDraft, getCustomer, getOrder, getPosStart, holdDraft, lookupCustomers, printUnpaidBill, resumeDraft } from '../api';
+import { addOrderLines, createOrder, discardDraft, getCustomer, getOrder, getPosStart, holdDraft, lookupCustomers, printUnpaidBill, resumeDraft, setOrderCustomer } from '../api';
 import { readSellingMenu, useSellingMenu } from '../menu-cache';
 import { BANK_TEXT, COVERS_RANGE_MESSAGE, describeApproverError, describePosError, HOLD_TEXT, PLACE_TEXT, WAITER_TEXT } from '../messages';
 import type {
@@ -79,6 +79,7 @@ import {
 } from './cart';
 import { addressCartFields } from './AddressPopup';
 import { CartPanel, creditUsable, dineInCartLabel, type CartMode, type MarketCredit } from './CartPanel';
+import type { OrderCustomer } from './CustomerCare';
 import { repeatNotice as repeatNoticeText, repeatOrder, type RepeatResult } from './repeat-order';
 import { draftCartFields, draftLines, toHoldBody } from './drafts';
 import { DineInHandoffReader, type DineInHandoff } from './dine-in-handoff';
@@ -334,6 +335,11 @@ function PosScreen() {
   /** Mahir 1.4 (D-6, F-7): adding to a dine-in order: its waiter and covers, prefilled from the order; only changes are sent. */
   const [addFields, setAddFields] = useState<{ waiterId: string; covers: string }>({ waiterId: '', covers: '' });
   const [addErrors, setAddErrors] = useState<Pick<CustomerErrors, 'waiterId' | 'covers'>>({});
+  /**
+   * CRM-6 (R-2): adding to a dine-in order: its customer as changed here (null = untouched: the order's own stands).
+   * `asked`: Save or Send met a typed number without a picked customer.
+   */
+  const [addCustomer, setAddCustomer] = useState<{ picked: CounterCustomer | null; text: string; asked: boolean } | null>(null);
   /** Mahir 1.5 (F-7): the new order's kitchen and bill remarks (sent with it, never changed after); the Remarks window. */
   const [remarks, setRemarks] = useState<CartRemarks>(NO_REMARKS);
   const [remarksOpen, setRemarksOpen] = useState(false);
@@ -653,6 +659,7 @@ function PosScreen() {
     setChargeChange(null);
     setCartDiscount(null);
     setCounterCustomer(null);
+    setAddCustomer(null);
     setPlannedRiderId('');
     setRepeatNotice(null);
     setTypeNotice(null);
@@ -842,8 +849,8 @@ function PosScreen() {
     if (Object.keys(errors).length > 0 || !counter) return null;
     const name = customer.name.trim();
     const phone = customer.phone.trim();
-    // Mahir 1.2 (A9): a saved customer is sent by id; the server copies the name and phone from the record.
-    const saved = orderType !== 'DINE_IN' && customer.customerId ? customer.customerId : null;
+    // Mahir 1.2 (A9): a saved customer is sent by id; the server copies the name and phone from the record. CRM-6 (R-1): on Dine-in too, optional.
+    const saved = customer.customerId ? customer.customerId : null;
     const reference = (customer.reference ?? '').trim();
     const covers = coversValue(customer.covers ?? '');
     const kitchenRemark = remarks.kitchen.trim();
@@ -906,8 +913,9 @@ function PosScreen() {
       pending = { ...owner, key: '', kind: 'CREATE', orderId: null, label: 'New order', body, ...(printAfter ? { printAfter: true as const } : {}) };
     } else {
       const extras = addedExtras(mode.order);
-      if (!extras) return;
-      const body: AddLinesBody = { menu_version: index.menu.menu_version, expected_batch_total: total, lines, ...extras };
+      const customerId = addedCustomer(mode.order);
+      if (!extras || customerId === false) return;
+      const body: AddLinesBody = { menu_version: index.menu.menu_version, expected_batch_total: total, lines, ...extras, ...(customerId !== undefined ? { customer_id: customerId } : {}) };
       pending = { ...owner, key: '', kind: 'ADD_LINES', orderId: mode.order.id, label: orderLabel(mode.order), body };
     }
     const bodyText = JSON.stringify(pending.body);
@@ -947,6 +955,37 @@ function PosScreen() {
       ...(waiterId !== (order.waiter_id ?? null) ? { waiter_id: waiterId } : {}),
       ...(covers !== (order.covers ?? null) ? { covers } : {}),
     };
+  }
+
+  /**
+   * CRM-6 (R-2): the `customer_id` of an "Add items" body or of the Save — undefined = unchanged, null = removed;
+   * false when a number was typed without a picked customer (the cart asks, nothing is sent).
+   */
+  function addedCustomer(order: PosOrder): string | null | undefined | false {
+    const change = orderCustomerChange(order, addCustomer);
+    if (change === false) setAddCustomer(current => (current ? { ...current, asked: true } : current));
+    return change;
+  }
+
+  /** CRM-6 (R-2, board "Later" B): "Save" with no new line — `PUT /api/pos/orders/:id/customer`; the cart stays on the order. */
+  async function saveOrderCustomer() {
+    if (mode.kind !== 'ADD' || sending || failure || entries.length > 0) return;
+    const customerId = addedCustomer(mode.order);
+    if (customerId === undefined || customerId === false) return;
+    setSending(true);
+    try {
+      const saved = await setOrderCustomer(mode.order.id, customerId);
+      board.applySaved(saved);
+      setMode({ kind: 'ADD', order: saved });
+      setAddCustomer(null);
+      toast.success({ title: `${orderLabel(saved)}: ${customerId ? 'customer lag gaya' : 'customer hat gaya'}` });
+    } catch (error) {
+      const code = error instanceof ApiError ? error.code : '';
+      if (code === 'ORDER_DONE' || code === 'POS_ORDER_NOT_FOUND') setMode({ kind: 'NEW' });
+      toast.error({ title: 'Customer save nahi hua', detail: describePosError(error) });
+    } finally {
+      setSending(false);
+    }
   }
 
   // --- Pay & Send, pay later (POS-3 13.3, 13.4) -------------------------------------------------------
@@ -1161,6 +1200,7 @@ function PosScreen() {
                       return next;
                     });
                   },
+                  customer: mode.order.order_type === 'DINE_IN' ? orderCustomerBox(mode.order) : null,
                 }
               : null
           }
@@ -1208,6 +1248,8 @@ function PosScreen() {
             canAdd: canAddCustomer,
             onPick: pickCustomer,
             onAddressAdded: addressAdded,
+            onCareSaved: saved =>
+              setCounterCustomer(current => (current?.id === saved.id ? { ...current, allergy: saved.allergy ?? null, preference: saved.preference ?? null } : current)),
             onRepeat: mode.kind === 'NEW' ? repeat : null,
             repeatNote: entries.length > 0 ? `Cart ki ${entries.length} line${entries.length === 1 ? '' : 's'} hat kar naya cart banega.` : null,
           }}
@@ -1225,7 +1267,15 @@ function PosScreen() {
           remarks={
             mode.kind === 'ADD'
               ? { kitchen: mode.order.kitchen_remark ?? '', bill: mode.order.bill_remark ?? '', onOpen: () => setRemarksOpen(true) }
-              : { ...remarks, onOpen: () => setRemarksOpen(true) }
+              : {
+                  ...remarks,
+                  onOpen: () => setRemarksOpen(true),
+                  // CRM-6 (R-5): "Lagayein" adds the customer's text to the kitchen remark (the same state as the Remarks window).
+                  onKitchen: kitchen => {
+                    setRemarks(current => ({ ...current, kitchen }));
+                    touched();
+                  },
+                }
           }
           hold={canSell && mode.kind === 'NEW' ? { onClick: () => void hold(), busy: holding } : null}
           sendAndPrint={mode.kind === 'NEW' && orderType !== 'MARKET_DELIVERY' ? { onClick: () => send({ print: true }) } : null}
@@ -1920,9 +1970,37 @@ function PosScreen() {
     setMode({ kind: 'ADD', order });
     setAddFields({ waiterId: order.waiter_id ?? '', covers: order.covers === null ? '' : String(order.covers) });
     setAddErrors({});
+    setAddCustomer(null);
     setView('SELL');
     touched();
   }
+
+  /** CRM-6 (R-2): the Customer box of the dine-in order being added to. */
+  function orderCustomerBox(order: PosOrder): OrderCustomer {
+    const own = order.customer_id ? { name: order.customer_name ?? '', phone: order.customer_phone ?? '', allergy: order.customer_allergy ?? null } : null;
+    const change = orderCustomerChange(order, addCustomer);
+    return {
+      shown: addCustomer ? addCustomer.picked : own,
+      text: addCustomer?.text ?? '',
+      // A typed number without a picked customer counts too: Save then asks about it (board "Dine-in" C).
+      changed: change !== undefined,
+      unpicked: addCustomer?.asked === true,
+      onType: text => setAddCustomer({ picked: null, text, asked: false }),
+      onPick: picked => setAddCustomer({ picked, text: '', asked: false }),
+      onSave: () => void saveOrderCustomer(),
+    };
+  }
+}
+
+/**
+ * CRM-6 (R-2): what the cashier's change does to a sent dine-in order's customer — undefined = nothing (untouched or
+ * the same customer), null = removed, an id = set; false = a number typed without a picked customer (never sent).
+ */
+function orderCustomerChange(order: PosOrder, change: { picked: CounterCustomer | null; text: string } | null): string | null | undefined | false {
+  if (order.order_type !== 'DINE_IN' || !change) return undefined;
+  if (!change.picked && change.text.trim() !== '') return false;
+  const wanted = change.picked?.id ?? null;
+  return wanted === (order.customer_id ?? null) ? undefined : wanted;
 }
 
 /** Mahir 1.3 (7.3): a Market Delivery order is paid in credit-only mode, for its own customer. */

@@ -106,7 +106,9 @@ describe('Mahir 1.1: the cart (Must 4–7)', () => {
     // Dine-in: the table select joins the top row; delivery: address, area and the read-only charge.
     await user.selectOptions(type, 'DINE_IN');
     expect(within(cart()).getByLabelText(/^Table/)).toBeInTheDocument();
-    expect(within(cart()).queryByLabelText('Customer naam ya phone')).not.toBeInTheDocument();
+    // CRM-6 (R-1): the customer is offered on Dine-in too (optional); the handle stays visible.
+    expect(within(cart()).getByLabelText('Customer naam ya phone')).toBeInTheDocument();
+    expect(within(cart()).getByTestId('dine-in-handle')).toHaveTextContent('Dine-in · Token');
     await user.selectOptions(type, 'DELIVERY');
     expect(within(cart()).getByLabelText(/^Delivery address/)).toBeInTheDocument();
     expect(within(cart()).getByLabelText(/^Delivery area/)).toBeInTheDocument();

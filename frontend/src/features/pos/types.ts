@@ -478,6 +478,8 @@ export interface PosOrder extends PosOrderRow {
   /** Mahir 1.5 (5.3, D-6 … D-8): the order's kitchen and bill remarks, written at send and never changed. Not on the board row. */
   kitchen_remark: string | null;
   bill_remark: string | null;
+  /** CRM-6 (R-3, R-4): the customer's allergy the order kept when it was sent; written by the server only. Not on the board row. */
+  customer_allergy?: string | null;
   /** Mahir 1.11 (B6): the area / address corrections after send, oldest first (absent from an older server). */
   delivery_corrections?: DeliveryCorrection[];
 }
@@ -524,7 +526,7 @@ export interface CreateOrderBody {
   customer_name?: string | null; // DELIVERY: required; TAKEAWAY: optional; DINE_IN: absent
   customer_phone?: string | null; // DELIVERY: required; TAKEAWAY: optional; DINE_IN: absent
   delivery_address?: string | null; // DELIVERY: required; others: absent
-  /** Mahir 1.2 (A9): the saved customer; required for DELIVERY, refused for DINE_IN. With it, name and phone are left out (the server copies them). */
+  /** Mahir 1.2 (A9): the saved customer; required for DELIVERY, optional for DINE_IN (CRM-6 R-1). With it, name and phone are left out (the server copies them). */
   customer_id?: string;
   menu_version: string;
   expected_total: Money;
@@ -578,6 +580,8 @@ export interface AddLinesBody {
   /** Mahir 1.4 (5.3, D-6): DINE_IN only. Absent = unchanged; null = cleared; a value = set. */
   waiter_id?: string | null;
   covers?: number | null;
+  /** CRM-6 (R-2): DINE_IN only. Absent = unchanged; null = removed; a value = set. */
+  customer_id?: string | null;
 }
 
 /** 6.7 `POST /api/pos/orders/:id/done`. */
@@ -754,14 +758,22 @@ export interface CounterCustomer extends CustomerProfile {
   /** Mahir 9.4: display only (absent from an older server). */
   group_name?: string | null;
   level?: CustomerLevelLabel | null;
+  /** CRM-6 (crm-6-counter-kitchen-contract.md 4): lookup, Counter add and blacklist answers (absent from an older server). */
+  allergy?: string | null;
+  preference?: string | null;
 }
 /** A2 body (strict: no credit_allowed / credit_limit / active). */
 export interface CounterCustomerInput extends Partial<CustomerProfile> {
   name: string; phone: string; note?: string | null;
+  /** CRM-6 (R-6): optional, limits of CRM-2 (100 / 200). */
+  allergy?: string | null;
+  preference?: string | null;
   /** Mahir 1.11 (A2): required with `blacklisted: true` (3 … 200). */
   blacklist_reason?: string;
   address?: AddressInput;
 }
+/** CRM-6 (R-7) `PATCH /api/pos/customers/:id/allergy-preference`: strict, at least one key; null clears. */
+export interface AllergyPreferenceBody { allergy?: string | null; preference?: string | null }
 /** A2 answer: Amendment 1 (13.4) adds the BLACKLIST request a Cashier's tick raised (null / absent when none). */
 export type CreatedCounterCustomer = CounterCustomer & { blacklist_request: ApprovalRequestRef | null };
 /** A4 body. */
@@ -782,6 +794,8 @@ export interface HistoryOrder {
   cancelled_whole: boolean;
   /** Mahir 1.3 (6.4). */
   order_reference: string | null;
+  /** CRM-6 (R-5): the order's kitchen remark (absent from an older server). */
+  kitchen_remark?: string | null;
   lines: HistoryOrderLine[];
 }
 /** A6. */

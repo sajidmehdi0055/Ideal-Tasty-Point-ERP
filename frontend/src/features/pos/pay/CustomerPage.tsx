@@ -11,7 +11,7 @@ import { getCustomerPageSummary, listCustomerOrders, listFollowUpHistory, listFo
 import { listCustomerBookings } from '../bookings/api';
 import { KIND_LABELS, STATE_BADGE, tablesText } from '../bookings/labels';
 import type { Booking } from '../bookings/types';
-import { LevelBadge } from '../customer-labels';
+import { AllergyBox, LevelBadge } from '../customer-labels';
 import { listComplaints, listCustomerReviews } from '../feedback/api';
 import { CATEGORY, itemText, statusOf } from '../feedback/labels';
 import type { ComplaintRow, ReviewRow } from '../feedback/types';
@@ -145,10 +145,7 @@ function CustomerScreen({ customerId }: { customerId: string }) {
           </div>
           {/* CRM-2: seen first; at the Counter and in the kitchen only from CRM-6. */}
           {detail.allergy ? (
-            <div className="rounded-control border border-danger-600 bg-danger-50 px-3 py-2 text-danger-700" data-testid="customer-allergy">
-              <div className="text-[12px] font-extrabold tracking-wide">ALLERGY</div>
-              <div className="text-[15px] font-bold break-words">{detail.allergy}</div>
-            </div>
+            <AllergyBox text={detail.allergy} testId="customer-allergy" />
           ) : null}
           {detail.preference ? (
             <div data-testid="customer-preference">

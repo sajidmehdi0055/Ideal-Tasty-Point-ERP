@@ -13,6 +13,8 @@ import { sumMoney } from '../riders/rider-math';
 import { DeliveryChargeDialog } from '../riders/DeliveryChargeDialog';
 import { BillReceipt, TokenSlip } from '../pay/receipt/Receipts';
 import { isFullCreditRequest, isHandoverBrief, type Bill, type CreditRequestStatus, type OrderLine, type OrderTicket, type PosOrder, type PosOrderRow, type TaxLine } from '../types';
+import { AllergyBox } from '../customer-labels';
+import { CARE_TEXT } from './CustomerCare';
 import { PrintSlip } from './KitchenSlip';
 import { KitchenStatusBadge, ORDER_TYPE_LABELS, orderHandle, orderLabel, PaymentBadge, PendingApprovalBadge, Urdu } from './shared';
 
@@ -202,6 +204,10 @@ function OrderBody({ order, taxLines, onPrint }: { order: PosOrder; /** Mahir 11
           {order.tickets_ready} of {order.tickets_total} ready
         </span>
       </div>
+      {order.customer_allergy ? (
+        // CRM-6 (R-3, R-4, board "Slip" B): the allergy the order kept when it was sent.
+        <AllergyBox text={order.customer_allergy} hint={CARE_TEXT.atSend} testId="detail-allergy" />
+      ) : null}
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[13px]">
         {dineIn ? (
           // Mahir 1.4 (D-8, F-8): the dine-in order's waiter and covers.

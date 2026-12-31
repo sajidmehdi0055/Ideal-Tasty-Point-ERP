@@ -111,7 +111,7 @@ export function createdOrder(overrides: Partial<PosOrder> = {}): PosOrder {
     delivery_area: null, area_delivery_charge: '0.00', delivery_charge: '0.00', delivery_charge_changes: [], rider_handover: null,
     figures: { items_total: '1440.00', cancelled_total: '0.00', discount_total: '0.00', delivery_charge: '0.00', tax: null, bill_total: '1440.00', refunded_total: '0.00', refundable: '0.00' },
     discounts: [], cancellations: [], refunds: [], approval_request: null, unpaid_bill_printed: null,
-    kitchen_remark: null, bill_remark: null,
+    kitchen_remark: null, bill_remark: null, customer_allergy: null,
     lines: [
       {
         id: 'l1', batch_no: 1, line_no: 1, kind: 'ITEM', parent_line_id: null, menu_item_id: 'a1', menu_item_size_id: 'b1', deal_part_id: null,
@@ -147,6 +147,7 @@ export function counterCustomer(overrides: Partial<CounterCustomer> = {}): Count
   return {
     id: 'cu1', name: 'Ali Khan', phone: '0300 1234567', customer_type: 'INDIVIDUAL', alt_phone: null, landline: null, email: null,
     date_of_birth: null, city: null, ntn: null, note: null, blacklisted: false, active: true, addresses: [],
+    allergy: null, preference: null,
     stats: { first_order_at: null, last_order_at: null, order_count: 0 },
     ...overrides,
   };

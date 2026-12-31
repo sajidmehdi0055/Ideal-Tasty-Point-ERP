@@ -13,6 +13,7 @@ import { ORDER_TYPE_LABELS, orderHandle, Urdu } from './shared';
  * same rule as the department screen, 3.20: no customer name, phone or
  * address either). No server call (POS-3 adds silent kiosk printing).
  * Mahir 1.5 (F-9): the order's kitchen remark under the header — never its bill remark.
+ * CRM-6 (R-4): the allergy the order kept, above the remarks — never the preference.
  */
 export const SLIP_ROOT_ID = 'pos-kitchen-slip';
 
@@ -52,6 +53,14 @@ export function KitchenSlip({ order, ticket }: { order: PosOrder; ticket: OrderT
         // Mahir 1.3 (8.3): the Reference / Car no. (bold for Car Service).
         <p style={{ fontSize: order.order_type === 'CAR_SERVICE' ? '14pt' : '11pt', fontWeight: order.order_type === 'CAR_SERVICE' ? 800 : 600, margin: '2pt 0' }} data-testid="slip-reference">
           {referenceText(order.order_type, order.order_reference)}
+        </p>
+      ) : null}
+      {order.customer_allergy ? (
+        // CRM-6 (R-4, board "Slip" A): the allergy the order kept, boxed above the remarks.
+        <p style={{ fontSize: '13pt', fontWeight: 800, border: '2px solid #000', padding: '2pt', margin: '4pt 0' }} data-testid="slip-allergy">
+          ALLERGY:
+          <br />
+          {order.customer_allergy}
         </p>
       ) : null}
       {order.kitchen_remark ? (

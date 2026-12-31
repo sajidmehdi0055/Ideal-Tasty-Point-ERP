@@ -309,6 +309,11 @@ describe('the Counter: cart, Send and the order board (contract 11.2, 11.3, 13.3
     // Counter v2 Part 1: the table is a select.
     await user.selectOptions(screen.getByLabelText(/^Table/), 'T4');
     await user.click(sendButton());
+    // CRM-6 (R-1, board "Dine-in" C): the "12" typed above is not dropped silently: the cart asks, nothing is sent.
+    expect(within(screen.getByTestId('customer-not-picked')).getByText('Is number ka customer chuna nahi gaya')).toBeInTheDocument();
+    expect(api.calls('POST', '/api/pos/orders')).toHaveLength(0);
+    await user.click(screen.getByRole('button', { name: 'Khali karein' }));
+    await user.click(sendButton());
     await screen.findByText('Table T4 · #1043 sent');
     const body = api.calls('POST', '/api/pos/orders')[0]!.body as Record<string, unknown>;
     expect(body).toMatchObject({ order_type: 'DINE_IN', pos_table_id: 't4' });

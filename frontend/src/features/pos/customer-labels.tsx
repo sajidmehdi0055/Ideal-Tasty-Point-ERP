@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Badge, type BadgeTone } from '../../design-system/components';
 import { getCustomerLabels } from './api';
 import { describePosError } from './messages';
@@ -35,4 +35,21 @@ export function useCustomerLabels(): { labels: CustomerLabels; error: string | n
     };
   }, []);
   return state;
+}
+
+/**
+ * CRM-2 / CRM-6: the customer's allergy in red — the customer's page, the Counter cart and the order detail. `hint`
+ * says where it goes or when it was written; `action` is a button beside it (the Counter's "Badlein").
+ */
+export function AllergyBox({ text, hint = null, action = null, testId }: { text: string; hint?: string | null; action?: ReactNode; testId: string }) {
+  return (
+    <div role="note" aria-label={`Allergy: ${text}`} className="flex shrink-0 items-start gap-2 rounded-control border border-danger-600 bg-danger-50 px-3 py-2 text-danger-700" data-testid={testId}>
+      <div className="min-w-0 flex-1">
+        <div className="text-[12px] font-extrabold tracking-wide">ALLERGY</div>
+        <div className="text-[15px] font-bold break-words">{text}</div>
+        {hint ? <div className="text-[12px] font-medium">{hint}</div> : null}
+      </div>
+      {action}
+    </div>
+  );
 }
