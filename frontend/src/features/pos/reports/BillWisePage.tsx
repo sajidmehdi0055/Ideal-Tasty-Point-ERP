@@ -4,7 +4,7 @@ import { EmptyState, ErrorState, LoadingState } from '../../../design-system/com
 import { useCurrentUser } from '../../../lib/auth';
 import { can } from '../../../lib/auth-types';
 import { useDebouncedValue } from '../../../lib/paging';
-import { billNumberText, fromPaisa, paisaOf } from '../money';
+import { billNumberText, fromPaisa, isBillNumber, paisaOf } from '../money';
 import { ORDER_TYPE_LABELS, type OrderType } from '../order-types';
 import { Pager, useOrderOpener, usePages } from './list-parts';
 import { downloadBillsCsv, getBills } from './sales-api';
@@ -40,7 +40,7 @@ function BillWiseScreen({ search }: { search: string }) {
   const [cashier, setCashier] = useState('');
   const [typed, setTyped] = useState('');
   const number = useDebouncedValue(typed.trim().replace(/^#/, ''), 300);
-  const numberError = number !== '' && !/^[0-9]{1,15}$/.test(number) ? 'Bill ya order number mein sirf hindse likhein.' : undefined;
+  const numberError = number !== '' && !isBillNumber(number) ? 'Bill ya order number likhein, jaise 4823 ya ITP-4823.' : undefined;
   const filters: BillsFilters | null =
     range.days && !numberError ? { ...range.days, order_type: orderType || undefined, method: method || undefined, cashier_id: cashier || undefined, number: number || undefined } : null;
 
@@ -80,7 +80,7 @@ function BillWiseScreen({ search }: { search: string }) {
         <Choice label="Paisa kaise aaya" value={method} options={[{ value: '', label: 'Sab' }, ...options.methods]} onChange={setMethod} />
         <Choice label="Cashier" value={cashier} options={[{ value: '', label: 'Sab' }, ...options.cashiers]} onChange={setCashier} />
         <Field label="Bill ya order number">
-          <input type="text" inputMode="numeric" className={FIELD} placeholder="maslan 4823" value={typed} onChange={event => setTyped(event.target.value)} />
+          <input type="text" className={FIELD} placeholder="maslan 4823" value={typed} onChange={event => setTyped(event.target.value)} />
         </Field>
       </FilterBar>
       {filters === null && (range.error ?? numberError) ? null : load.status === 'loading' ? (

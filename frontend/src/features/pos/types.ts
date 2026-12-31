@@ -594,7 +594,8 @@ export interface TaxRatesSetting extends TaxSetting { digital_rate?: Money }
 export interface TaxLine { tax_group: TaxGroup | null; rate: Money; base: Money; amount: Money }
 /** The lines a tax invoice prints, as on the original. */
 export interface TaxInvoice { authority: string; registered_name: string; registration_no: string }
-export interface TaxInvoiceSetting { on: boolean; authority: string | null; registered_name: string | null; registration_no: string | null }
+/** The registered name and number are answered only with `pos.bill.setup`. */
+export interface TaxInvoiceSetting { on: boolean; authority: string | null; registered_name?: string | null; registration_no?: string | null }
 export interface BillSettings {
   tax: TaxRatesSetting | null; receipt_header: string | null; receipt_footer: string | null;
   /** Mahir 11.3: what the bill number starts with ("ITP"), the number the next bill takes, the tax invoice. */
@@ -770,7 +771,7 @@ export interface CustomerHistory { stats: CustomerStats; last_orders: HistoryOrd
 export interface LedgerEntry {
   entry_no: number; kind: 'OPENING' | 'CHARGE' | 'COLLECTION'; amount: Money;
   balance_after: Money; // signed: "-300.00" = advance 300
-  bill_number: number | null; order_number: number | null; collection_number: number | null; credit_request_number: number | null;
+  bill_number: number | null; bill_label?: string | null; order_number: number | null; collection_number: number | null; credit_request_number: number | null;
   note: string | null; created_by_name: string; created_at: string;
 }
 export interface CustomerDetail extends CustomerRow {
@@ -827,7 +828,7 @@ export interface ExpenseHeadTotal { head_id: string; head_name: string; count: n
 export type CashEntryKind = 'FLOAT' | 'SALE' | 'COLLECTION' | 'CASH_IN' | 'CASH_OUT' | 'RIDER_CHANGE' | 'RIDER_CHANGE_BACK' | 'REFUND' | 'RIDER_DEBT';
 export interface CashEntry {
   id: string; kind: CashEntryKind; amount: Money; reason: string | null;
-  bill_number: number | null; collection_number: number | null; created_at: string;
+  bill_number: number | null; bill_label?: string | null; collection_number: number | null; created_at: string;
   /** POS-4 (6.2): RIDER_CHANGE names its slip, RIDER_CHANGE_BACK its rider receipt. */
   rider_slip_number: number | null; rider_receipt_number: number | null;
   /** POS-5 (6.2): REFUND names its refund, RIDER_DEBT its debt payment and rider. */
@@ -894,6 +895,8 @@ export interface Receipt {
   discounts: { label: string; amount: Money }[];   // "Discount 10 %", "Discount · Pizza Large"; no reason printed
   /** Mahir 11.3, as on the bill. An UNPAID_BILL has the line of its cash total; `digital_total` = paid digitally instead (two rates only). */
   tax_lines?: TaxLine[]; bill_label?: string | null; tax_invoice?: TaxInvoice | null; digital_total?: Money | null;
+  /** The rate of `digital_total`. */
+  digital_rate?: Money | null;
 }
 
 /**
@@ -1016,7 +1019,7 @@ export interface RiderReceiptLine {
   paid_before: boolean; amount: Money; method_name: string | null; method_kind: 'CASH' | 'CARD' | 'ONLINE' | 'BANK' | null;
   reference: string | null; bill_number: number | null;
   /** Mahir 11.3: what was received for it (the bill's total); `amount` stays the slip's amount. */
-  received?: Money;
+  received?: Money; bill_label?: string | null;
 }
 export interface RiderReceipt {
   id: string; receipt_number: number; rider: { id: string; name: string; phone: string };
@@ -1142,7 +1145,7 @@ export interface ApprovalRequest {
   order: { id: string; order_number: number; token_no: number | null; order_type: OrderType; table_name: string | null;
            counter_name: string } | null;               // Mahir 1.11 (13.4): null for a BLACKLIST request
   customer: { id: string; name: string; phone: string } | null;    // Mahir 1.11 (13.4): BLACKLIST's customer; null for the order kinds
-  bill_number: number | null;                       // REFUND
+  bill_number: number | null; bill_label?: string | null;   // REFUND
   shift_counter_name: string | null;                // REFUND with cash: whose drawer pays
   requested_by_name: string; reason: string; created_at: string;
   action: DiscountInput | CancelInput | RefundInput | BlacklistAction;
@@ -1181,6 +1184,8 @@ export interface RefundReceipt {
   lines: { label: string; quantity: number }[];   // the cancelled lines, if any
   parts: { method_name: string; amount: Money; reference: string | null; customer_name: string | null }[];
   amount: Money; tax_amount: Money; reason: string; refunded_by_name: string; approved_by_name: string | null; counter_name: string | null;
+  /** Mahir 11.3: `tax_amount` per rate. */
+  tax_lines?: TaxLine[];
   credit?: { customer_name: string; outstanding_after: Money; advance_after: Money } | null;   // without customer.view: left out
 }
 

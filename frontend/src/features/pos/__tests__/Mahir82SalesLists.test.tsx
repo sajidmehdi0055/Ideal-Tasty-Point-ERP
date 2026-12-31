@@ -225,7 +225,7 @@ describe('Bill wise', () => {
     await userEvent.type(screen.getByLabelText('Bill ya order number'), '4823');
     await waitFor(() => expect(last(stub)).toEqual({ from: '2026-12-14', to: '2026-12-14', order_type: 'DELIVERY', cashier_id: 'u2', number: '4823' }));
     await userEvent.type(screen.getByLabelText('Bill ya order number'), 'x');
-    expect(await screen.findByRole('alert')).toHaveTextContent('sirf hindse');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Bill ya order number likhein, jaise 4823 ya ITP-4823.');
     expect(stub.calls('GET', PATH).some(call => call.url.searchParams.get('number') === '4823x')).toBe(false);
   });
 

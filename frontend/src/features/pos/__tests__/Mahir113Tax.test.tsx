@@ -6,6 +6,7 @@ import { apiError, stubApi, type RouteHandler } from '../../catalog-settings/__t
 import { trailLine } from '../../activity/trail-text';
 import { SETTING_GROUPS } from '../../settings/settings-list';
 import { refundTaxTwoRates, returnedItemsRefund, spreadRefund } from '../approvals/discount-math';
+import { ApprovalsPage } from '../approvals/ApprovalsPage';
 import { RefundDialog } from '../approvals/RefundDialog';
 import { searchOrders } from '../feedback/OrderPicker';
 import { draftErrors, todayDraft } from '../lists/DoneOrders';
@@ -13,6 +14,9 @@ import { billNumberText, isBillNumber } from '../money';
 import { BillingSetupPage } from '../pay/BillingSetupPage';
 import { PayDialog, type PayDialogProps } from '../pay/PayDialog';
 import { BillReceipt } from '../pay/receipt/Receipts';
+import { RefundSlip } from '../pay/receipt/RefundSlip';
+import { ShiftFiguresView } from '../pay/shift-parts';
+import { BillWisePage } from '../reports/BillWisePage';
 import { DayReportPage } from '../reports/DayReportPage';
 import { DaySummary80 } from '../reports/DaySummary80';
 import { ZReportPage } from '../reports/ZReportPage';
@@ -22,10 +26,11 @@ import { RiderReceiptPrint } from '../riders/receipt/RiderReceipt';
 import { RiderSlipPrint } from '../riders/receipt/RiderSlip';
 import { WriteoffDialog } from '../riders/WriteoffDialog';
 import type { Bill, BillSettings, PaymentMethod, PosOrder, TaxLine } from '../types';
+import { renderCustomers } from './customer-routes';
 import { DAY } from './pos2-fixtures';
-import { ALI, bill, CARD, CASH, CREDIT, creditRequest, JAZZ, json, NO_TAX, paidOrder, receipt, shiftDetail } from './pos3-fixtures';
+import { ALI, bill, CARD, CASH, CREDIT, creditRequest, customerDetail, JAZZ, json, NO_TAX, paidOrder, receipt, shiftDetail } from './pos3-fixtures';
 import { H1, H2, outstanding, riderReceipt, slip } from './pos4-fixtures';
-import { dayReport, paidPos5Order } from './pos5-fixtures';
+import { dayReport, NOW_FIGURES, paidPos5Order, refundReceipt, refundRequest } from './pos5-fixtures';
 import { zReport } from './sales-report-fixtures';
 
 /* Mahir 11.3 (docs/engineering/mahir-11.3-tax-bill-number-contract.md 7): the screens with two tax rates, the bill mark and the tax invoice. */
@@ -337,16 +342,16 @@ describe('the payment window (7.2)', () => {
 });
 
 describe('slips (7.3)', () => {
-  const unpaid = receipt({ kind: 'UNPAID_BILL', bill_number: null, payments: [], paid_at: null, subtotal: '1000.00', total: '1150.00', tax: { mode: 'EXCLUSIVE', rate: '15.00', label: 'GST', amount: '150.00' }, tax_lines: [], digital_total: '1080.00' });
+  const unpaid = receipt({ kind: 'UNPAID_BILL', bill_number: null, payments: [], paid_at: null, subtotal: '1000.00', total: '1150.00', tax: { mode: 'EXCLUSIVE', rate: '15.00', label: 'GST', amount: '150.00' }, tax_lines: [], digital_total: '1080.00', digital_rate: '8.00' });
 
   it('an unpaid bill has both totals and the tax in each; with the tax inside one total; with one rate as before', () => {
     const { rerender } = render(<BillReceipt receipt={unpaid} />);
-    expect(screen.getByTestId('receipt-two-totals')).toHaveTextContent('Cash dein toRs 1,150Card / onlineRs 1,080GST shamil: 150 cash, 80 card / online');
+    expect(screen.getByTestId('receipt-two-totals')).toHaveTextContent('Cash dein toRs 1,150Card / onlineRs 1,080GST shamil: 150 cash (15%), 80 card / online (8%)');
     expect(screen.queryByText('TOTAL')).not.toBeInTheDocument();
     rerender(<BillReceipt receipt={{ ...unpaid, total: '1000.00', digital_total: '1000.00', tax: { mode: 'INCLUSIVE', rate: '15.00', label: 'GST', amount: '130.43' } }} />);
     expect(screen.queryByTestId('receipt-two-totals')).not.toBeInTheDocument();
-    expect(screen.getByText('Includes GST 15% (cash)')).toBeInTheDocument();
-    rerender(<BillReceipt receipt={{ ...unpaid, digital_total: null }} />);
+    expect(screen.getByTestId('receipt')).toHaveTextContent('Includes GST 15% (cash)130.43Includes GST 8% (card / online)74.07');
+    rerender(<BillReceipt receipt={{ ...unpaid, digital_total: null, digital_rate: null }} />);
     expect(screen.getByText('GST 15%')).toBeInTheDocument();
     expect(screen.getByText('TOTAL')).toBeInTheDocument();
   });
@@ -370,8 +375,17 @@ describe('slips (7.3)', () => {
     expect(screen.getByTestId('rider-slip-bring-back')).toHaveTextContent('Rs 3,900');
     unmount();
     const [cash, jazz, before] = riderReceipt().lines;
-    render(<RiderReceiptPrint receipt={riderReceipt({ lines: [cash!, { ...jazz!, received: '986.09' }, before!] })} />);
+    render(<RiderReceiptPrint receipt={riderReceipt({ lines: [cash!, { ...jazz!, received: '986.09', bill_label: `ITP-${jazz!.bill_number}` }, before!] })} />);
     expect(screen.getAllByTestId('rider-receipt-line')[1]).toHaveTextContent('986.09');
+    expect(screen.getAllByTestId('rider-receipt-line')[1]).toHaveTextContent(`Bill ITP-${jazz!.bill_number}`);
+  });
+
+  it('the refund slip has one tax line per rate when money of both went back, else the one line as before', () => {
+    const { rerender } = render(<RefundSlip receipt={refundReceipt({ tax_amount: '81.50', bill_label: 'ITP-1201', tax_lines: [{ tax_group: 'CASH', rate: '15.00', base: '326.09', amount: '48.91' }, { tax_group: 'DIGITAL', rate: '8.00', base: '407.41', amount: '32.59' }] })} />);
+    expect(screen.getByTestId('refund-slip')).toHaveTextContent('Includes GST 15%Rs 48.91Includes GST 8%Rs 32.59');
+    expect(screen.getByTestId('refund-slip')).toHaveTextContent('Bill ITP-1201');
+    rerender(<RefundSlip receipt={refundReceipt({ tax_amount: '26.09', tax_lines: [{ tax_group: 'CASH', rate: '15.00', base: '173.91', amount: '26.09' }] })} />);
+    expect(screen.getByTestId('refund-slip')).toHaveTextContent('Includes GSTRs 26.09');
   });
 });
 
@@ -505,6 +519,38 @@ describe('the bill number where it is listed and searched', () => {
     expect(billNumberText({ bill_number: 981 })).toBe('981');
     const paid = (bill_label: string) => trailLine({ kind: 'PAID', at: '2026-12-13T12:00:00.000Z', by_name: 'Ali', counter_name: null, department_name: null, details: { bill_number: 981, bill_label, parts: [] } } as never, []).detail;
     expect([paid('ITP-981'), paid('981')]).toEqual(['Bill ITP-981', 'Bill #981']);
+  });
+
+  it('is shown on the approval request, in the shift and in the customer account', async () => {
+    const request = refundRequest({ bill_number: 1201, bill_label: 'ITP-1201' });
+    stubApi({
+      'GET /api/pos/approval-requests': () => json([request]),
+      [`GET /api/pos/approval-requests/${request.id}`]: () => json({ ...request, now: NOW_FIGURES }),
+      'GET /api/pos/customers': () => json([ALI]),
+      'GET /api/pos/customers/cu1': () => json(customerDetail({ ledger: customerDetail().ledger.map(entry => (entry.bill_number === null ? entry : { ...entry, bill_label: `ITP-${entry.bill_number}` })) })),
+    });
+    const list = renderWithAuth(<ApprovalsPage />, { role: 'MANAGER', route: '/pos/approvals' });
+    const row = await screen.findByTestId(`approval-${request.id}`);
+    expect(row).toHaveTextContent('Bill ITP-1201');
+    await userEvent.click(within(row).getByRole('button', { name: `Open AR-${request.request_number}` }));
+    expect(await screen.findByTestId('decision-panel')).toHaveTextContent('Bill ITP-1201');
+    list.unmount();
+    const shift = shiftDetail();
+    const drawer = render(<ShiftFiguresView shift={{ ...shift, entries: shift.entries.map(entry => (entry.bill_number === null ? entry : { ...entry, bill_label: `ITP-${entry.bill_number}` })) }} />);
+    expect(drawer.container).toHaveTextContent('Bill ITP-1201');
+    drawer.unmount();
+    renderCustomers({ role: 'MANAGER', route: '/pos/customers' });
+    await userEvent.click(within(await screen.findByTestId('customer-cu1')).getByRole('button', { name: 'Ali Traders' }));
+    await userEvent.click(await screen.findByRole('tab', { name: 'Udhaar ka khata' }));
+    expect(screen.getByTestId('ledger-2')).toHaveTextContent('Bill ITP-1188');
+  });
+
+  it('Bill wise takes it with its mark', async () => {
+    const api = stubApi({ 'GET /api/pos/days': () => json([DAY]), 'GET /api/pos/reports/bills': () => json({ from: '2026-12-13', to: '2026-12-13', rows: [], total: { bills: 0, items: '0.00', discounts: '0.00', delivery_charges: '0.00', tax: '0.00', total: '0.00' }, next_cursor: null, cashier_options: [], method_options: [], server_time: '2026-12-13T12:00:00.000Z' }) });
+    renderWithAuth(<BillWisePage />, { role: 'MANAGER', route: '/pos/reports/bills?from=2026-12-13&to=2026-12-13' });
+    await userEvent.type(await screen.findByLabelText('Bill ya order number'), '#ITP-41');
+    await waitFor(() => expect(api.calls('GET', '/api/pos/reports/bills').at(-1)!.url.searchParams.get('number')).toBe('ITP-41'));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('is asked with or without the mark', async () => {

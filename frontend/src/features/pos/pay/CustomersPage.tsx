@@ -46,7 +46,7 @@ import { blacklistedByText, blacklistReasonOf } from '../order/BlacklistDialog';
 import { CustomerTypeSwitch, ProfileFields, profileDraftOf, profilePatch, profileValues, validateProfile, type ProfileDraft } from '../order/CustomerQuickAdd';
 import { BLACKLIST_APPROVAL_TEXT, CUSTOMER_DELIVERY_TEXT, describeBlacklistError, describePosError } from '../messages';
 import { pendingFor, usePendingBlacklistRequests } from '../order/blacklist-requests';
-import { formatRs, fromPaisa, paisaOf, parseAmount } from '../money';
+import { billNumberText, formatRs, fromPaisa, paisaOf, parseAmount } from '../money';
 import { retryable } from '../order/send-utils';
 import type { ApprovalRequest, CustomerAddress, CustomerDetail, CustomerFigures, CustomerInput, CustomerPatch, CustomerRow, DeliveryArea, LedgerEntry, PaymentMethod } from '../types';
 import { count, dayMonth } from '../reports/sales-format';
@@ -456,7 +456,7 @@ export function useCustomerRecord(customerId: string, { onOpen, onSaved, drawer 
                       <span className="font-semibold text-ink">{LEDGER_LABELS[entry.kind]}</span>{' '}
                       <span className="text-ink-secondary">
                         {[
-                          entry.bill_number !== null ? `Bill ${entry.bill_number}` : null,
+                          entry.bill_number !== null ? `Bill ${billNumberText(entry)}` : null,
                           entry.order_number !== null ? `Order #${entry.order_number}` : null,
                           entry.credit_request_number !== null ? `CR-${entry.credit_request_number}` : null,
                           entry.collection_number !== null ? `Collection ${entry.collection_number}` : null,

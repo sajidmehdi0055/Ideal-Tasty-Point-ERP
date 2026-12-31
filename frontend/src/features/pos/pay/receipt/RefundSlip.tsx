@@ -7,7 +7,7 @@ import { Lines, Row, S } from './Receipts';
  * The refund slip (docs/engineering/pos-5-contract.md 13, DEFAULT design): "REFUND 12", the bill / order /
  * token, date, counter, refunded and approved by, the lines returned, each part ("Cash 300", "Card 200 ref
  * 4321", "Credit (udhaar) 850 — Ali Traders · outstanding now 0", "Card 850 — paid in cash"), "REFUND TOTAL",
- * "Includes GST" when the bill had tax, the reason, a signature line; "DUPLICATE" on a reprint. Printed in two
+ * "Includes GST" when the bill had tax (one line per rate when two went back), the reason, a signature line; "DUPLICATE" on a reprint. Printed in two
  * copies after every refund (customer and shop, O-18).
  */
 export function RefundSlip({ receipt, copy, payouts }: { receipt: RefundReceipt; copy?: 'CUSTOMER' | 'SHOP'; payouts?: RefundPartOut[] | undefined }) {
@@ -59,7 +59,12 @@ export function RefundSlip({ receipt, copy, payouts }: { receipt: RefundReceipt;
         })}
       </div>
       <Row left={<strong>REFUND TOTAL</strong>} right={<strong>Rs {formatMoney(receipt.amount)}</strong>} style={{ fontSize: '18px', fontWeight: 800, marginTop: '4px' }} />
-      {paisaOf(receipt.tax_amount) > 0n ? <Row left="Includes GST" right={`Rs ${formatMoney(receipt.tax_amount)}`} style={{ fontSize: '11px' }} /> : null}
+      {(receipt.tax_lines ?? []).length > 1 ? (
+        // Mahir 11.3: money of both rates went back.
+        receipt.tax_lines!.map(line => <Row key={line.rate} left={`Includes GST ${formatMoney(line.rate)}%`} right={`Rs ${formatMoney(line.amount)}`} style={{ fontSize: '11px' }} />)
+      ) : paisaOf(receipt.tax_amount) > 0n ? (
+        <Row left="Includes GST" right={`Rs ${formatMoney(receipt.tax_amount)}`} style={{ fontSize: '11px' }} />
+      ) : null}
       {receipt.credit ? (
         <div style={{ marginTop: '4px' }} data-testid="refund-credit">
           {receipt.credit.customer_name} ·{' '}

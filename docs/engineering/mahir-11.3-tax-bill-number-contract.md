@@ -61,13 +61,15 @@ Rare: a typed amount can cover the whole base but be a paisa off the group's ful
 
 Tax not of section 3; a rate, group, mark or invoice text that is not the setting's; a payment not in its method's group; digital money ≠ the digital parts; any later change of these; a refund with another share; a hand-over without the digital total; a rider's bill that is neither the slip's cash total nor its digital one; a change of a rate, or of a method's group while two rates are on, with unpaid orders out (`TAX_LOCKED_RIDERS_OUT`). Every new or re-created function has a fixed `search_path`, `pg_temp` last.
 
+**The deferred check** that a bill's (refund's) groups are those of its parts runs at commit from **both sides**: from `pos_bill` / `pos_refund`, and from every `pos_payment` with a group / `pos_refund_part` (`pos_payment_tax_group_state`, `pos_refund_part_tax_group_state`). With the first alone a writer could bring the check forward (`SET CONSTRAINTS ... IMMEDIATE`, then `DEFERRED`) while the bill was still right and add a part afterwards; tested as an attack.
+
 **Races.** `pos_guard_bill` holds the setting row `FOR SHARE` until commit and a change of a group takes it `FOR UPDATE`; so a bill and its parts see one setting. A lost race raises "takes the tax setting of the moment", which `mapPaymentRace` already turns into 409 `BILL_TOTAL_CHANGED`.
 
 **Accounts.** `EARLIER_DUE` = the slip's `amount_due`; new parts `EARLIER_TAX` (slip tax − bill tax, debit Sales tax) and, when included, `EARLIER_GOODS` (credit Sales). One rate: both 0, lines as before. Posted days are not touched.
 
 ## 5. API (additive; tax off or one rate: only new keys)
 
-- `BillSettings.tax` = `{ mode, rate, digital_rate, label }` (`digital_rate` = `rate` when one rate) + `bill_mark`, `next_bill_number`, `tax_invoice { on, authority, registered_name, registration_no }`. `PaymentMethod.tax_group`.
+- `BillSettings.tax` = `{ mode, rate, digital_rate, label }` (`digital_rate` = `rate` when one rate) + `bill_mark`, `next_bill_number`, `tax_invoice { on, authority, registered_name, registration_no }`. `PaymentMethod.tax_group`. **`registered_name` and `registration_no` only for a login with `pos.bill.setup`**, else the keys are absent (GET, `/start`, every 409 with `bill_settings`), whether the invoice is on or off; the bill, receipt and reprint carry their own copy when it is on. The activity says only that they changed.
 - `PUT /api/pos/bill-settings`: the new keys and `method_groups: [{ method_id, tax_group }]`, all in one transaction, optional; **a missing key keeps what is stored** (an old open page must not wipe it). Lock the setting row first, then the methods in id order. 409 `TAX_LOCKED_RIDERS_OUT` also for `digital_rate` and groups; 400 when the invoice is on without tax or a text, or Cash is not CASH. The mark is upper-cased.
 - Pay & Send, pay later, credit approval: **body unchanged** (`expected_bill_total`, parts with amounts). The server takes the group from the method, adds up per group and calls `splitTax`. Null, or another expected total: 409 `BILL_TOTAL_CHANGED` with the right figures for the typed digital amount; same total but wrong parts: `PAYMENT_TOTAL_MISMATCH`. Pending credit request whose plan no longer fits (rate or group changed): `CREDIT_REQUEST_STALE`.
 - A repeated request (same key) answers from the stored bill, also after the setting changed.
@@ -85,13 +87,16 @@ Tax not of section 3; a rate, group, mark or invoice text that is not the settin
 - 409 `BILL_TOTAL_CHANGED` + `tax_lines`. More digital money than the bill: its figures are those of "all digital". A lost race still answers with `bill_settings` only.
 - `digital_total`: on the full order list (`view=full`; only while something is due), the hand-over candidates and `RiderHandover`; **not** on the board row, whose live fields are a fixed strict set; the payment window reads `GET /orders/:id/bill`.
 - Rider receipt line: the slip's amount keeps its name `amount`; new `received`.
-- `bill_label` also on `PosOrder.bill`, the order list, bill wise (both CSVs: a column beside `bill_number`), the PAID event of the order history, `Refund`, `RefundReceipt`.
+- `bill_label` also on `PosOrder.bill`, the order list, bill wise (both CSVs: the **last** column, so the old ones keep their places), the PAID event of the order history, `Refund`, `RefundReceipt`, `RiderReceipt.lines`, `ApprovalRequest`, `CashEntry`, `LedgerEntry` (null without a bill).
+- `Receipt.digital_rate`: the rate of `digital_total`, null with it. `RefundReceipt.tax_lines` as `Refund.tax_lines`. `RefundBrief.digital_tax_amount` (null for a bill of one rate): with it the refund window knows each group's tax to the paisa.
+- The Bill wise `number` and the activity search take a number with its mark. Bill wise: digits find a bill or an order, a mark only that bill. Activity: `ITP-41`, `itp41`, `K2-41` search the bill in the whole range; when no document has it the text is a name (7 days).
+- `ZReport.slip_tax_difference`: the tax in the Tax line that the bills do not have (section 6); 0 for a chosen shift or cashier.
 - Day report: `money.tax_by_rate`, beside `tax_collected`; CSV section `payments`: rows `SALE_BEFORE_TAX` and `TAX` per rate.
 - `PUT bill-settings`: inside `tax_invoice` too a missing key keeps what is stored; `null` or blank clears a text. A new cash rate alone keeps the second rate only when there is one. An unknown method: 404 `PAYMENT_METHOD_NOT_FOUND`. `TAX_LOCKED_RIDERS_OUT` for a group only while two rates are on (as the database).
 - `next_bill_number` is what the counter says now; another bill can take it first. It is not in the audit row.
 - Credit approval that loses a race with a save of the setting is read again (at most three times), so a change of the mark alone does not make it fail.
 - Food cost row: `price` stays the menu price, new `price_before_tax` (its % and margin; CSV: after the old columns).
-- Activity map: "Tax %" stays while one rate is in force before and after; also the three texts of the tax invoice, else a change of them would show as an empty row. Rider receipt: the money received per order.
+- Activity map: "Tax %" stays while one rate is in force before and after; also the three texts of the tax invoice, else a change of them would show as an empty row. Rider receipt: per order the money received; less than the slip: "Slip Rs 1,150, liye Rs 1,080, Card", and the row is Khaas kaam (view `activity_log`, replaced by 0820; its Down restores the one of 0790). It can be less only by the digital rate: the database takes no other amount.
 
 **Permission:** the existing `pos.bill.setup` (Owner; Manager by default, the Owner can take it away). No new one. The day report keeps `pos.report.view`.
 
@@ -102,7 +107,7 @@ Tax not of section 3; a rate, group, mark or invoice text that is not the settin
 | Reader | Change |
 |---|---|
 | Order lists, board, due orders, dispatcher, approvals, credit limit, customer figures, dashboard, waiter, hourly, bill wise, order type | none in the figures (cash total until paid, then the bill's); labels of the bill number only |
-| Z-report and sale report over several days | **new row** `TAX_DIFFERENCE` "Tax ka farq (rider, digital payment)" = slip − bill, for orders RECEIVED on a later day of the range, else sale and money do not meet |
+| Z-report and sale report over several days | **new row** `TAX_DIFFERENCE` "Tax ka farq (rider, digital payment)" = slip − bill, for orders RECEIVED on a later day of the range, else sale and money do not meet. The **Tax** line stays the slip's, as the sale does: page and 80 mm slip say by how much it is above the bills' tax and that the tax to pay is in the day report's table (`slip_tax_difference`; nothing when 0, so nothing with one rate). Also with the tax included, where there is no money row |
 | Sale report (8.2), dashboard | `tax_difference` per line (CSV: last column); the dashboard's payment row `TAX_DIFFERENCE` only when it is not 0 |
 | Item sales, item reports | none: line prices as printed; with INCLUDED they hold the tax, as today |
 | Order history `RIDER_RECEIVED` | amount = the bill's total, not `amount_due` |
@@ -143,6 +148,13 @@ Too big for one pass. **A. Backend** (sections 5, 6, tests below through the API
 - **Order of migrations:** 0760 and 0770 must be in before 0820 runs on a database that stays; node-pg-migrate refuses an older number afterwards.
 - Out: live link to an authority, its number and QR; rate 0% for one group; more than two rates; tax per item; two methods for one order in a rider receipt; collections of credit (no tax); an entry for tax paid to the authority.
 
+- **Trial merges (Security reviewer of 11.3):**
+  - **UI Counter 5:** conflicts in `order-schemas.ts` and `DeliveryList.tsx`. Without a conflict but wrong: its find box does not know a mark (use `billNoParam` / `isBillNumber`), and `DeliveryOrders.tsx:340, 693` print `B-` (use `billNumberText`).
+  - **UI Counter 6:** conflicts also in `ReceiveDialog.tsx` and `rider-math.ts`. Without a conflict: `bulk-payment.ts:41-60` and `BulkPaymentDialog.tsx:76, 174` use `row.due` (point 4 above).
+  - **8.7:** conflicts in `food-cost.ts`, `OWNER-QUESTIONS.md`, `ERROR-CODES.md`. Taking its side of `food-cost.ts` loses PKQ-213 (price without tax). With the tax included its profit uses item sales that hold the tax, at the rates of the past.
+  - **CRM-3:** 13 files, text only.
+- **Any slice that replaces the view `activity_log`** must carry the `RIDER_RECEIPT` line of Khaas kaam from 0820.
+
 ## 11. Proof and tests
 
 Seen on PostgreSQL 16, own server, present application code:
@@ -157,7 +169,7 @@ Pass A must keep green without a changed amount: `pos-payments*`, `pos-riders*`,
 
 ## 12. Open points (default built or to be built)
 
-1. Food cost price without tax uses the **cash** rate (two rates give two net prices). 2. Kind Cash cannot be moved to the digital rate, although the design draws the choice for it. 3. Credit can be moved; if it is, an unpaid Market Delivery order still shows the cash total until it is billed. 4. Mark: at most 8 capital letters / digits, printed with a dash. 5. The mark is not put on reports' CSV number column (a new column `bill_label` beside it).
+1. Food cost price without tax uses the **cash** rate (two rates give two net prices). 2. Kind Cash cannot be moved to the digital rate, although the design draws the choice for it. 3. Credit can be moved; if it is, an unpaid Market Delivery order still shows the cash total until it is billed. 4. Mark: at most 8 capital letters / digits, printed with a dash. 5. The mark is not put on reports' CSV number column (a new last column `bill_label`).
 
 ## 13. Pass A: tests seen
 
@@ -165,12 +177,12 @@ PostgreSQL 16, Node 24. New: `mahir-11.3-tax-api-postgres` (27), `mahir-11.3-tax
 
 ## 14. Pass B: as built
 
-- `money.ts` holds the one copy of `tax-split.ts` (`taxInside`, `onTop`, `restOfBill`); `splitTax` is not copied, because the window only makes splits that are right by construction. `tax-split.test.ts` imports the server's module: the same figures for 20,000 random bills in both directions, and every plan the window can send out of 15,000 passes the server's `splitTax` with the total and the tax shown.
+- `money.ts` holds the one copy of `tax-split.ts` (`taxInside`, `onTop`, `restOfBill`, `splitRefundTax`); `splitTax` is not copied, because the window only makes splits that are right by construction. `tax-split.test.ts` imports the server's module: the same figures for 20,000 random bills in both directions and 20,000 random refunds, and every plan the window can send out of 15,000 passes the server's `splitTax` with the total and the tax shown.
 - `pay/two-rates.ts`: the plan while two rates are in force. One part takes the rest: the cash part, else the last one. Tax off or one rate: it is not used.
 - After a 409 the window works with the `bill_settings` of the answer and reads the start data again (a method's group comes from there).
-- Refund of a two-rate bill: the proposal is spread over the parts in proportion to what is left of each, so both taxes go back as taken. If a group is emptied after refunds that took from both groups, the screen does not say how much tax is inside (it cannot know it to the paisa); the slip does.
+- Refund of a two-rate bill: the proposal is spread over the parts in proportion to what is left of each, so both taxes go back as taken. `refundTaxTwoRates` only sorts the money by group for `splitRefundTax`.
 - Food cost, day report, Z-report, sale report, dashboard: section 7.5 and 6. The Z-report does not count `TAX_DIFFERENCE` as a second payment of a bill.
 
-**Differences from the design.** The unpaid bill prints the tax in rupees of both totals ("GST shamil: 150 cash, 80 card / online") instead of the two rates: the receipt does not carry the digital rate. With the tax inside the prices both totals are the same, so it prints one TOTAL. "UNPAID BILL" stays at the top as today, not "ABHI PAID NAHI" at the bottom. The tax invoice names the authority beside the number and prints the registered name. The payment window keeps its parts ("Cash (takes the rest)") in place of the lines "Card par diye / Baqi cash".
+**Differences from the design.** The unpaid bill prints tax and rate of both totals in one line ("GST shamil: 150 cash (15%), 80 card / online (8%)"). With the tax inside the prices both totals are the same, so it prints one TOTAL and a line per rate. "UNPAID BILL" stays at the top as today, not "ABHI PAID NAHI" at the bottom. The tax invoice names the authority beside the number and prints the registered name. The payment window keeps its parts ("Cash (takes the rest)") in place of the lines "Card par diye / Baqi cash".
 
-**No `bill_label` from the server, so the plain number stays:** rider receipt lines, cash entries of a shift, customer ledger, approval requests. The search of Bill wise takes digits only.
+The number with its mark also stands on rider receipt lines, cash entries of a shift, the customer ledger and approval requests, and Bill wise takes it in its search. The refund slip has a tax line per rate when both went back.
