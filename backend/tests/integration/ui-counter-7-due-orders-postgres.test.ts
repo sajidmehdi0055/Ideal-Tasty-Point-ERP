@@ -375,6 +375,15 @@ describe('over the day close (PKQ-378)', () => {
     for (const date of new Set([addDays(today, -2), addDays(today, -1), today].map(x => x.slice(0, 7)))) {
       expect((await a.checks(`${date}-01`))).toMatchObject({ differences: 0 });
     }
+    // Joined with Mahir 10.4b (month close): the days with Due orders count as posted and leave nothing waiting; only the calendar holds the lock.
+    const months = (await h.admin.query<{ id: string }>(`SELECT id FROM acc_month WHERE branch_id = 'branch-main' AND start_date <= $2::date AND end_date >= $1::date ORDER BY start_date`,
+      [addDays(today, -2), today])).rows;
+    expect(months.length).toBeGreaterThan(0);
+    for (const month of months) {
+      const preview = await s.get(`/api/accounts/months/${month.id}/close-preview`, 'Owner');
+      expect(preview).toMatchObject({ waiting_entries: 0, unposted_days: [], unposted_events: [] });
+      expect((preview.blocked_by as string[]).filter(x => !['MONTH_NOT_OVER', 'EARLIER_MONTH_OPEN'].includes(x))).toEqual([]);
+    }
   });
 });
 

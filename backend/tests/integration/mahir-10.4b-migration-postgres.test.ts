@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeMigrateDownTo } from './helpers/migrate-cli.js';
 import { B, cash, purchaseBooks, type Json } from './helpers/purchase-books.js';
 import { applyRuntimeGrants } from './helpers/runtime-grants.js';
+import { SYSTEM_KEYS } from '../../src/accounts/domain/chart.js';
 
 /**
  * Mahir parity slice 10.4b (docs/engineering/mahir-10.4-purchase-stock-entries-contract.md 5 "Data", 7 point 8, 10) on real
@@ -15,12 +16,13 @@ const connectionString = process.env.TEST_DATABASE_URL!;
 const k = purchaseBooks('mahir104bu');
 const { h, w, on, rows } = k;
 
-/** Every row of every table as one hash per table, without what this migration adds. */
+/** Every row of every table as one hash per table, without what this migration adds, and without the Due account of 202612310850 (see downLater). */
 async function state(): Promise<Json> {
   const result: Json = {};
   for (const { t } of await rows(`SELECT table_name AS t FROM information_schema.tables WHERE table_schema = $1 AND table_type = 'BASE TABLE' ORDER BY 1`, [h.schema])) {
-    if (['pgmigrations', 'acc_purchase_tax_setting', 'acc_month_close'].includes(t)) continue;
-    const without = t === 'acc_account' ? `WHERE system_key IS DISTINCT FROM 'PURCHASE_TAX_CLAIM'` : t === 'acc_audit' ? `WHERE after_data->>'system_key' IS DISTINCT FROM 'PURCHASE_TAX_CLAIM'` : '';
+    if (['pgmigrations', 'acc_purchase_tax_setting', 'acc_month_close', 'pos_order_due'].includes(t)) continue;
+    const without = t === 'acc_account' ? `WHERE system_key IS NULL OR system_key NOT IN ('PURCHASE_TAX_CLAIM', 'DUE_ORDERS')`
+      : t === 'acc_audit' ? `WHERE after_data->>'system_key' IS NULL OR after_data->>'system_key' NOT IN ('PURCHASE_TAX_CLAIM', 'DUE_ORDERS')` : '';
     const row = t === 'acc_month' ? `(to_jsonb(x) - 'close_id')::text` : 'x::text';
     result[t] = (await rows(`SELECT count(*)::int || ':' || md5(COALESCE(string_agg(${row}, '|' ORDER BY ${row}), '')) AS m FROM ${t} x ${without}`))[0]!.m;
   }
@@ -34,7 +36,18 @@ const definition = async () => (await rows(`
   UNION ALL SELECT 't ' || t.tgenabled::text || pg_get_triggerdef(t.oid) FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid WHERE c.relnamespace = $1::regnamespace AND NOT t.tgisinternal
   UNION ALL SELECT 'v ' || viewname || definition FROM pg_views WHERE schemaname = $2 ORDER BY 1`, [h.schema, h.schema])).map(r => r.line as string);
 const up = () => runAuthoritativeMigrate(connectionString, h.schema);
-const down = async () => { await runAuthoritativeMigrateDownTo(connectionString, h.schema, MIGRATION); await runAuthoritativeMigrateDown(connectionString, h.schema); };
+/**
+ * 202612310850 (UI Counter 7) comes after this migration and rightly refuses its own Down while a chart holds its Due account. These tests
+ * are about 0830's Down, so the Due account, never used here, goes first (as mahir-11.1-activity-postgres.test.ts does for 0860); every Up
+ * writes it again.
+ */
+const downLater = async () => {
+  await h.admin.query(`BEGIN; SET LOCAL session_replication_role = replica;
+    DELETE FROM acc_account a WHERE a.system_key = 'DUE_ORDERS' AND NOT EXISTS (SELECT 1 FROM acc_entry_line l WHERE l.account_id = a.id); COMMIT`);
+  await runAuthoritativeMigrateDownTo(connectionString, h.schema, MIGRATION);
+};
+const down = async () => { await downLater(); await runAuthoritativeMigrateDown(connectionString, h.schema); };
+const dueAccount = () => rows(`SELECT code, name, account_group, hand_allowed, party_kind, active FROM acc_account WHERE system_key = 'DUE_ORDERS'`);
 const taxAccount = () => rows(`SELECT code, name, account_group, hand_allowed, active FROM acc_account WHERE system_key = 'PURCHASE_TAX_CLAIM'`);
 /** One transaction as the runtime role; its error, or "committed". */
 async function attempt(work: (c: PoolClient) => Promise<unknown>): Promise<string> {
@@ -52,12 +65,17 @@ async function attempt(work: (c: PoolClient) => Promise<unknown>): Promise<strin
 
 beforeAll(async () => {
   await k.world('2026-11-01');
+  // Joined with UI Counter 7: the opening balances need the chart's Due account, which a schema before 0850 cannot hold. So the bill of
+  // before the books and the opening are written first; nothing is posted yet, and neither system account is used.
+  const old = await on('2026-10-20', () => k.bill('2026-10-20', '100', '100'));
+  await on('2026-11-01', () => k.opening({ 1020: '50000', 1110: '100000' }), '10:00');
   await down(); // the set-up's own tax account was never used, so it goes
   expect(await taxAccount()).toEqual([]);
   // The Owner has the code and the name in use already.
   await k.post('/api/accounts/accounts', { code: '1320', name: 'Kharid ka tax, wapas lena hai', account_group: 'ASSET' });
-  const old = await on('2026-10-20', () => k.bill('2026-10-20', '100', '100'));
-  await on('2026-11-01', () => k.opening({ 1020: '50000', 1110: '100000' }), '10:00');
+  // And code 1240, which 202612310850 wants for its Due account.
+  await k.post('/api/accounts/accounts', { code: '1240', name: 'Hath ka khata 1240', account_group: 'ASSET' });
+  expect(await rows(`SELECT code FROM acc_account WHERE code IN ('1240', '1320') ORDER BY 1`)).toEqual([{ code: '1240' }, { code: '1320' }]);
   await on('2026-11-05', () => k.bill('2026-11-05', '10', '100', { tax_amount: '40' }, [cash('OFFICE', '100')]));
   await on('2026-11-06', () => k.giveBack(old, '1'));
 }, 240_000);
@@ -83,7 +101,17 @@ describe('upgrade with running books', () => {
     const after = await definition();
     expect(await state()).toEqual(before.state);
     expect(await taxAccount()).toEqual([{ code: '1321', name: 'Kharid ka tax, wapas lena hai (software)', account_group: 'ASSET', hand_allowed: true, active: true }]);
+    // Joined with UI Counter 7 (0850): its account takes the next free code too, and the value list of the keys holds both.
+    expect(await dueAccount()).toEqual([{ code: '1241', name: 'Due orders ka paisa', account_group: 'ASSET', hand_allowed: false, party_kind: null, active: true }]);
+    const keys = async () => (await rows(`SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conrelid = 'acc_account'::regclass AND conname = 'acc_account_system_key_check'`))[0]!.def as string;
+    expect([...(await keys()).matchAll(/'([A-Z_]+)'/g)].map(m => m[1]).sort()).toEqual([...SYSTEM_KEYS].sort());
     expect((await up()).stdout).toContain('No migrations to run!');
+    // With its account in a chart, 0850 does not go back; this migration's own key stays in the list.
+    await expect(runAuthoritativeMigrateDownTo(connectionString, h.schema, MIGRATION)).rejects.toThrow(/Rollback of UI Counter 7 refused/);
+    expect(await keys()).toContain(`'PURCHASE_TAX_CLAIM'`);
+    await downLater();
+    expect([...(await keys()).matchAll(/'([A-Z_]+)'/g)].map(m => m[1]).sort()).toEqual(SYSTEM_KEYS.filter(key => key !== 'DUE_ORDERS').sort());
+    expect(await taxAccount()).toHaveLength(1);
     await down();
     expect({ state: await state(), schema: await definition() }).toEqual(before);
     await up();
@@ -106,8 +134,12 @@ describe('upgrade with running books', () => {
     expect(await k.balance('1321')).toBe(40);
     expect((await k.close('2026-11-01', 'Owner', [w.store])).status).toBe(200);
     const before = await state();
-    await expect(down()).rejects.toThrow(/refused/);
+    await downLater();
+    await expect(runAuthoritativeMigrateDown(connectionString, h.schema)).rejects.toThrow(/Rollback of slice 10\.4b refused/);
     expect(await state()).toEqual(before);
+    await up();
+    expect(await state()).toEqual(before);
+    expect(await dueAccount()).toMatchObject([{ code: '1241' }]);
   }, 60_000);
 });
 

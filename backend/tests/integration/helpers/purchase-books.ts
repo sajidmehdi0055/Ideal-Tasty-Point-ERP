@@ -42,13 +42,12 @@ export function purchaseBooks(prefix: string) {
   }
   /** Does `work` and moves everything it wrote to `time` of `date` (today's dates in it become `date`). */
   async function on<T>(date: string, work: () => Promise<T>, time = '12:00'): Promise<T> {
-    if (columns.length === 0) {
-      columns = (await rows(
-        `SELECT c.table_name AS t, array_agg(c.column_name::text) FILTER (WHERE c.data_type LIKE 'timestamp with%') AS tz, array_agg(c.column_name::text) FILTER (WHERE c.data_type = 'date') AS d
-         FROM information_schema.columns c JOIN information_schema.tables b USING (table_schema, table_name)
-         WHERE c.table_schema = $1 AND b.table_type = 'BASE TABLE' AND c.is_generated = 'NEVER' AND c.table_name NOT IN ('app_user', 'pgmigrations')
-           AND c.table_name !~ 'session|refresh|login|outbox|notification|identity' GROUP BY 1`, [h.schema])).filter(x => x.tz).map(x => ({ t: x.t, tz: x.tz, d: x.d ?? [] }));
-    }
+    // Read every time: a migration test goes Down between two calls, and a table of the newer schema is then gone.
+    columns = (await rows(
+      `SELECT c.table_name AS t, array_agg(c.column_name::text) FILTER (WHERE c.data_type LIKE 'timestamp with%') AS tz, array_agg(c.column_name::text) FILTER (WHERE c.data_type = 'date') AS d
+       FROM information_schema.columns c JOIN information_schema.tables b USING (table_schema, table_name)
+       WHERE c.table_schema = $1 AND b.table_type = 'BASE TABLE' AND c.is_generated = 'NEVER' AND c.table_name NOT IN ('app_user', 'pgmigrations')
+         AND c.table_name !~ 'session|refresh|login|outbox|notification|identity' GROUP BY 1`, [h.schema])).filter(x => x.tz).map(x => ({ t: x.t, tz: x.tz, d: x.d ?? [] }));
     const since = (await rows('SELECT clock_timestamp()::text AS t'))[0]!.t as string;
     const result = await work();
     await asOwner(async q => {
