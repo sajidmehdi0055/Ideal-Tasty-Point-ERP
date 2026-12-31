@@ -6,7 +6,7 @@ import { toPage, type Page } from '../../inventory/domain/paging.js';
 import { readerFor, withRetriedTransaction } from '../../inventory/persistence/transaction.js';
 import { appendOutboxEvent } from '../../platform/outbox/outbox-writer.js';
 import { markRecordLocked } from '../../platform/outbox/record-locks.js';
-import { computeBill, money, signedPaisa, splitBalance, type BillFigures } from '../domain/bill-math.js';
+import { money, signedPaisa, splitBalance, type BillFigures } from '../domain/bill-math.js';
 import {
   CREDIT_APPROVAL_NEEDED, CREDIT_APPROVAL_RESOLVED, creditApprovalNeededFacts, creditApprovalResolvedFacts,
 } from '../domain/credit-events.js';
@@ -14,7 +14,7 @@ import type { CreditRequestsQuery } from '../domain/pay-schemas.js';
 import type { Bill, CreditRequest, MethodKind, Receipt } from '../domain/pay-types.js';
 import { paisa } from '../domain/schemas.js';
 import {
-  lockCustomer, overBy, planJson, readBillContext, writeBill, type CustomerLock, type PlannedPart, type ShiftRow,
+  billOfPlan, lockCustomer, overBy, planJson, readBillContext, writeBill, type CustomerLock, type PlannedPart, type ShiftRow,
 } from './bill-write.js';
 import { CREDIT_REQUEST_SELECT, readCreditRequest } from './credit-request-sql.js';
 import { assertCustomerMayTakeCredit } from './customer-store.js';
@@ -114,15 +114,19 @@ export async function cancelPaidOtherwise(client: Db, auth: AuthContext, request
 }
 
 const STALE_MESSAGE = /The credit approval is stale/;
+/** Mahir 11.3: the setting changed between the approval's read and its bill; read again, the request fits or is stale. */
+const SETTING_CHANGED = /takes the tax setting of the moment/;
 
 /** The ledger guard's "stale" message reaching here is a race the service's own check did not see (7.1) -> 409. */
 async function mapStaleRace<T>(work: () => Promise<T>, stale: () => AppError): Promise<T> {
-  try {
-    return await work();
-  } catch (error) {
-    if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'P0001' && 'message' in error
-      && STALE_MESSAGE.test(String(error.message))) throw stale();
-    throw error;
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await work();
+    } catch (error) {
+      const message = typeof error === 'object' && error !== null && 'code' in error && error.code === 'P0001' && 'message' in error ? String(error.message) : '';
+      if (STALE_MESSAGE.test(message)) throw stale();
+      if (!SETTING_CHANGED.test(message) || attempt === 2) throw error;
+    }
   }
 }
 
@@ -189,10 +193,14 @@ export async function decideCreditRequest(pool: Pool, auth: AuthContext, id: str
     // POS-4 (5.1): with the order's delivery charge now (it cannot change while the request waits, 5.6).
     // POS-5 (5.1): with the value cancelled and the discount now (neither can change while the request waits).
     const now = await readOrderMoney(client, request.order_id);
-    const figures = computeBill(order.items_total, context.settings.tax, now.delivery, now.cancelled, now.discount);
-    if (paisa(figures.total) !== paisa(request.bill_total)) {
+    // Mahir 11.3: and with the group each method has now: a plan that is no longer a payment of this bill is stale.
+    const { paid, ...planned } = billOfPlan(order.items_total, request.parts.flatMap(part => {
+      const method = context.methods.get(part.method_id);
+      return method ? [{ amount: part.amount, method }] : [];
+    }), context.settings.tax, now);
+    if (!paid || paisa(planned.figures.total) !== paisa(request.bill_total)) {
       throw new AppError(409, 'CREDIT_REQUEST_STALE', 'The bill total changed since the request; ask the cashier to send it again', {
-        reason: 'BILL_TOTAL_CHANGED', bill_total_now: figures.total, credit_request: await readCreditRequest(client, auth.branchId, id),
+        reason: 'BILL_TOTAL_CHANGED', bill_total_now: planned.figures.total, credit_request: await readCreditRequest(client, auth.branchId, id),
       });
     }
     const plan: PlannedPart[] = [];
@@ -234,7 +242,7 @@ export async function decideCreditRequest(pool: Pool, auth: AuthContext, id: str
       values: [request.shift_id],
     })).rows[0]!;
     const written = await writeBill(client, auth, {
-      cashierId: request.requested_by, shift, orderId: request.order_id, figures, tax: context.settings.tax, plan,
+      cashierId: request.requested_by, shift, orderId: request.order_id, bill: planned, tax: context.settings.tax, settings: context.settings, plan,
       creditRequest: {
         id, number: request.request_number, approvedBy: auth.userId,
         afterPayments: async billId => {

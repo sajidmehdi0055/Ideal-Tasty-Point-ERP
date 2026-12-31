@@ -63,6 +63,7 @@ import type {
   AddLinesBody,
   Bill,
   BillSettings,
+  BillSettingsInput,
   CashEntryBody,
   CloseShiftBody,
   Collection,
@@ -718,7 +719,7 @@ export function collectPayment(
 export function getBillSettings(): Promise<BillSettings> {
   return apiClient.get<BillSettings>('/api/pos/bill-settings');
 }
-export function saveBillSettings(body: BillSettings): Promise<BillSettings> {
+export function saveBillSettings(body: BillSettingsInput): Promise<BillSettings> {
   return apiClient.put<BillSettings>('/api/pos/bill-settings', body);
 }
 export function listPaymentMethods(query: { active?: boolean } = {}): Promise<PaymentMethod[]> {

@@ -96,6 +96,8 @@ const loaders = {
   accounts: () => import('../features/accounts'),
   // Mahir 11.2 (docs/engineering/mahir-11.2-settings-home-contract.md): All settings and This computer.
   settings: () => import('../features/settings'),
+  // Mahir 11.1 (docs/engineering/mahir-11.1-activity-contract.md): Activity and Order trail.
+  activity: () => import('../features/activity'),
 } satisfies Record<string, Loader>;
 
 type LoaderKey = keyof typeof loaders;
@@ -251,6 +253,8 @@ export const Screens = {
   AccountsChecksPage: screen('accounts', 'ChecksPage'),
   SettingsHomePage: screen('settings', 'SettingsHomePage'),
   ThisComputerPage: screen('settings', 'ThisComputerPage'),
+  ActivityPage: screen('activity', 'ActivityPage'),
+  OrderTrailPage: screen('activity', 'OrderTrailPage'),
 };
 
 /** Sidebar path → the chunk to preload (the first path segment decides). */
@@ -286,6 +290,7 @@ const PRELOAD: [RegExp, LoaderKey][] = [
   [/^\/admin\/permissions/, 'permissions'],
   [/^\/admin\/devices/, 'devices'],
   [/^\/admin\/import/, 'dataImport'],
+  [/^\/admin\/activity/, 'activity'],
   [/^\/notifications/, 'notificationCentre'],
   [/^\/pos-setup\/customer-lists/, 'posCustomerListLimits'],
   [/^\/settings(\/this-computer)?$/, 'settings'],

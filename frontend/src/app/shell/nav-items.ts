@@ -382,6 +382,17 @@ export const NAV_SECTIONS: NavSection[] = [
       },
       // Mahir 7.3: every login of every user.
       { to: '/admin/devices', label: 'Devices and logins', pending: false, icon: KeyRoundIcon, permissions: ['users.manage'] },
+      // Mahir 11.1 (mahir-11.1-activity-contract.md 6, 11): the Owner; no other role starts with the code.
+      {
+        to: '/admin/activity',
+        label: 'Activity',
+        pending: false,
+        icon: HistoryIcon,
+        permissions: ['activity.view'],
+        hiddenForKitchen: true,
+        hiddenForRoles: ['STATION'],
+        notLanding: true,
+      },
     ],
   },
 ];

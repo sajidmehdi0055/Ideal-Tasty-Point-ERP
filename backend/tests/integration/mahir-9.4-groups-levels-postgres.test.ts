@@ -593,7 +593,7 @@ describe('AC-1: only labels', () => {
     const rich = await buyer(x => bills(x, 1, '50000.00'));
     const plain = await customer();
     const buy = (id: string) => f.paid('Cashier', f.takeaway([ITEM(m.mango.size, 2, '600.00')], '600.00', m.counter, { customer_id: id }), f.payment('600.00', [f.cash('600.00')]));
-    const same = ({ bill }: Json) => ({ ...bill, id: 0, bill_number: 0, order_id: 0, order_number: 0, token_no: 0, paid_at: 0, payments: bill.payments.map((p: Json) => ({ ...p, id: 0 })) });
+    const same = ({ bill }: Json) => ({ ...bill, id: 0, bill_number: 0, bill_label: '', order_id: 0, order_number: 0, token_no: 0, paid_at: 0, payments: bill.payments.map((p: Json) => ({ ...p, id: 0 })) });
     expect(await levelName(rich.id)).toBe('Gold');
     expect(same(await buy(rich.id))).toEqual(same(await buy(plain.id)));
     const state = async () => (await h.admin.query(`SELECT ${['pos_order', 'pos_bill', 'pos_payment', 'pos_refund', 'pos_customer_ledger', 'pos_cash_entry', 'menu_item_size']

@@ -1,11 +1,14 @@
 import type { PoolClient } from 'pg';
 import { computeBill, money, orderDiscountTotal } from '../domain/bill-math.js';
+import { billLabel, digitalTotal, withLabel } from '../domain/bill-tax.js';
 import type {
   ApprovalKind, ApprovalRequest, CancelStage, Cancellation, Discount, OrderFigures, Refund, RefundBrief, Spare, UnpaidBillPrinted,
 } from '../domain/approval-types.js';
 import type { TaxSetting } from '../domain/pay-types.js';
 import { paisa } from '../domain/schemas.js';
+import { groupedRupees } from '../../platform/text/money.js';
 import { ts } from './sql-time.js';
+import { taxLinesSql, taxRatesOf, type TaxColumns } from './tax-sql.js';
 
 /**
  * POS-5 read statements (docs/engineering/pos-5-contract.md 6.2): the order's
@@ -31,13 +34,12 @@ export async function readOrderMoney(db: Db, orderId: string): Promise<{ cancell
   })).rows[0]!;
 }
 
-interface FiguresDb {
+interface FiguresDb extends TaxColumns {
   items_total: string; cancelled: string; discount: string; delivery: string;
-  tax_mode: TaxSetting['mode'] | null; tax_rate: string | null; tax_label: string | null;
   bill: { subtotal: string; cancelled_total: string; discount_total: string; delivery_charge: string; tax_mode: TaxSetting['mode'] | null;
     tax_rate: string | null; tax_label: string | null; tax_amount: string; total: string } | null;
   refunded: string;
-  handover: { cancelled_total: string; discount_total: string; delivery_charge: string; tax_mode: TaxSetting['mode'] | null; tax_rate: string | null;
+  handover: { digital_due: string | null; cancelled_total: string; discount_total: string; delivery_charge: string; tax_mode: TaxSetting['mode'] | null; tax_rate: string | null;
     tax_label: string | null; tax_amount: string; amount_due: string } | null;
 }
 
@@ -50,10 +52,10 @@ interface FiguresDb {
  */
 export async function readOrderFigures(db: Db, orderId: string): Promise<OrderFigures> {
   const row = (await db.query<FiguresDb>({
-    name: 'pos5-order-figures',
+    name: 'mahir113-order-figures',
     text: `SELECT o.items_total::text AS items_total, pos_order_cancelled_total(o.id)::numeric(14,2)::text AS cancelled,
                   pos_order_discount_total(o.id)::numeric(14,2)::text AS discount, pos_order_delivery_charge(o.id)::numeric(14,2)::text AS delivery,
-                  s.tax_mode, s.tax_rate::text AS tax_rate, s.tax_label,
+                  s.tax_mode, s.tax_rate::text AS tax_rate, s.tax_label, s.digital_tax_rate::text AS digital_tax_rate,
                   (SELECT jsonb_build_object('subtotal', b.subtotal::text, 'cancelled_total', b.cancelled_total::text, 'discount_total', b.discount_total::text,
                             'delivery_charge', b.delivery_charge::text, 'tax_mode', b.tax_mode, 'tax_rate', b.tax_rate::text, 'tax_label', b.tax_label,
                             'tax_amount', b.tax_amount::text, 'total', b.total::text)
@@ -61,7 +63,7 @@ export async function readOrderFigures(db: Db, orderId: string): Promise<OrderFi
                   (SELECT COALESCE(sum(r.amount), 0)::numeric(14,2)::text FROM pos_refund r WHERE r.order_id = o.id) AS refunded,
                   (SELECT jsonb_build_object('cancelled_total', h.cancelled_total::text, 'discount_total', h.discount_total::text,
                             'delivery_charge', h.delivery_charge::text, 'tax_mode', h.tax_mode, 'tax_rate', h.tax_rate::text, 'tax_label', h.tax_label,
-                            'tax_amount', h.tax_amount::text, 'amount_due', h.amount_due::text)
+                            'tax_amount', h.tax_amount::text, 'amount_due', h.amount_due::text, 'digital_due', h.digital_due::text)
                      FROM pos_rider_handover h WHERE h.order_id = o.id AND h.status = 'OUT' AND NOT h.paid_before) AS handover
            FROM pos_order o LEFT JOIN pos_setting s ON s.branch_id = o.branch_id WHERE o.id = $1`,
     values: [orderId],
@@ -73,7 +75,7 @@ export async function readOrderFigures(db: Db, orderId: string): Promise<OrderFi
     const refundable = paisa(b.total) - paisa(row.refunded);
     return {
       items_total: row.items_total, cancelled_total: b.cancelled_total, discount_total: b.discount_total, delivery_charge: b.delivery_charge,
-      tax: taxOf(b.tax_mode, b.tax_rate, b.tax_label, b.tax_amount), bill_total: b.total, refunded_total: row.refunded,
+      tax: taxOf(b.tax_mode, b.tax_rate, b.tax_label, b.tax_amount), bill_total: b.total, digital_total: null, refunded_total: row.refunded,
       refundable: money(refundable > 0n ? refundable : 0n),
     };
   }
@@ -81,14 +83,15 @@ export async function readOrderFigures(db: Db, orderId: string): Promise<OrderFi
     const h = row.handover;
     return {
       items_total: row.items_total, cancelled_total: h.cancelled_total, discount_total: h.discount_total, delivery_charge: h.delivery_charge,
-      tax: taxOf(h.tax_mode, h.tax_rate, h.tax_label, h.tax_amount), bill_total: h.amount_due, refunded_total: '0.00', refundable: '0.00',
+      tax: taxOf(h.tax_mode, h.tax_rate, h.tax_label, h.tax_amount), bill_total: h.amount_due, digital_total: h.digital_due, refunded_total: '0.00', refundable: '0.00',
     };
   }
-  const tax = row.tax_mode ? { mode: row.tax_mode, rate: row.tax_rate!, label: row.tax_label! } : null;
+  const tax = taxRatesOf(row);
   const figures = computeBill(row.items_total, tax, row.delivery, row.cancelled, row.discount);
   return {
     items_total: row.items_total, cancelled_total: figures.cancelled_total, discount_total: figures.discount_total, delivery_charge: figures.delivery_charge,
-    tax: tax ? { ...tax, amount: figures.tax_amount } : null, bill_total: figures.total, refunded_total: '0.00', refundable: '0.00',
+    tax: taxOf(row.tax_mode, row.tax_rate, row.tax_label, figures.tax_amount), bill_total: figures.total, digital_total: digitalTotal(figures, tax),
+    refunded_total: '0.00', refundable: '0.00',
   };
 }
 
@@ -213,7 +216,8 @@ export async function readCancellationsById(db: Db, ids: string[]): Promise<Canc
 
 /* ---------- refunds ---------- */
 
-const REFUND_BRIEF_SELECT = `SELECT r.id, r.refund_number::int AS refund_number, r.amount::text AS amount, r.tax_amount::text AS tax_amount, r.reason,
+const REFUND_BRIEF_SELECT = `SELECT r.id, r.refund_number::int AS refund_number, r.amount::text AS amount, r.tax_amount::text AS tax_amount,
+  r.digital_tax_amount::text AS digital_tax_amount, r.reason,
   ru.display_name AS refunded_by_name, au.display_name AS approved_by_name, ${ts('r.created_at')} AS created_at,
   to_char(d.business_date, 'YYYY-MM-DD') AS business_date`;
 const REFUND_FROM = `FROM pos_refund r
@@ -233,9 +237,9 @@ export async function readRefundBriefsOfBill(db: Db, billId: string): Promise<Re
   })).rows;
 }
 
-interface RefundDb extends Omit<Refund, 'cancellation'> { cancellation_id: string | null }
+interface RefundDb extends Omit<Refund, 'cancellation' | 'bill_label'> { cancellation_id: string | null; bill_mark: string | null }
 
-const REFUND_SELECT = `${REFUND_BRIEF_SELECT}, r.bill_id, b.bill_number::int AS bill_number, r.order_id, o.order_number::int AS order_number, o.token_no,
+const REFUND_SELECT = `${REFUND_BRIEF_SELECT}, r.bill_id, b.bill_number::int AS bill_number, b.bill_mark, ${taxLinesSql('r.bill_id', '= r.id')} AS tax_lines, r.order_id, o.order_number::int AS order_number, o.token_no,
   sc.name AS counter_name, ar.request_number::int AS approval_request_number,
   COALESCE((SELECT jsonb_agg(jsonb_build_object('part_no', p.part_no, 'method_name', p.method_name, 'method_kind', p.method_kind,
               'payout_kind', p.payout_kind, 'amount', p.amount::text, 'reference', p.reference,
@@ -257,10 +261,10 @@ LEFT JOIN pos_approval_request ar ON ar.id = r.approval_request_id`;
 export async function readRefunds(db: Db, ids: string[]): Promise<Refund[]> {
   if (ids.length === 0) return [];
   const rows = (await db.query<RefundDb>({
-    name: 'pos5-refunds-by-id', text: `${REFUND_SELECT} WHERE r.id = ANY($1::uuid[]) ORDER BY r.created_at, r.id`, values: [ids],
+    name: 'mahir113-refunds-by-id', text: `${REFUND_SELECT} WHERE r.id = ANY($1::uuid[]) ORDER BY r.created_at, r.id`, values: [ids],
   })).rows;
   const cancellations = new Map((await readCancellationsById(db, rows.flatMap(r => (r.cancellation_id ? [r.cancellation_id] : [])))).map(c => [c.id, c]));
-  return rows.map(({ cancellation_id: cancellationId, ...rest }) => ({ ...rest, cancellation: cancellationId ? cancellations.get(cancellationId) ?? null : null }));
+  return rows.map(({ cancellation_id: cancellationId, bill_mark: mark, ...rest }) => ({ ...rest, bill_label: billLabel(mark, rest.bill_number), cancellation: cancellationId ? cancellations.get(cancellationId) ?? null : null }));
 }
 
 export async function readRefund(db: Db, branchId: string, id: string): Promise<Refund | null> {
@@ -272,7 +276,8 @@ export async function readRefund(db: Db, branchId: string, id: string): Promise<
 
 /* ---------- approval requests ---------- */
 
-export interface ApprovalRequestDb extends Omit<ApprovalRequest, 'summary' | 'now'> {
+export interface ApprovalRequestDb extends Omit<ApprovalRequest, 'bill_label' | 'summary' | 'now'> {
+  bill_mark: string | null;
   /** order_id null and customer_id set for a BLACKLIST request (Mahir 1.11 Amendment 1); the reverse for the order kinds. */
   requested_by: string; order_id: string | null; customer_id: string | null; shift_id: string | null; bill_id: string | null; basis: string;
 }
@@ -281,7 +286,7 @@ export const APPROVAL_SELECT = `SELECT r.id, r.request_number::int AS request_nu
   CASE WHEN o.id IS NULL THEN NULL ELSE jsonb_build_object('id', o.id, 'order_number', o.order_number::int, 'token_no', o.token_no,
     'order_type', o.order_type, 'table_name', tb.name, 'counter_name', c.name) END AS "order",
   CASE WHEN cu.id IS NULL THEN NULL ELSE jsonb_build_object('id', cu.id, 'name', cu.name, 'phone', cu.phone) END AS customer,
-  b.bill_number::int AS bill_number, sc.name AS shift_counter_name, ru.display_name AS requested_by_name, r.reason, ${ts('r.created_at')} AS created_at,
+  b.bill_number::int AS bill_number, b.bill_mark, sc.name AS shift_counter_name, ru.display_name AS requested_by_name, r.reason, ${ts('r.created_at')} AS created_at,
   r.action, r.amount::text AS amount, r.bill_total_before::text AS bill_total_before, r.bill_total_after::text AS bill_total_after,
   du.display_name AS decided_by_name, ${ts('r.decided_at')} AS decided_at, r.decision_note,
   (SELECT jsonb_build_object('printed_at', ${ts('u.printed_at')}, 'total', u.printed_total::text) FROM pos_unpaid_print u
@@ -316,11 +321,7 @@ export async function readLinesNow(db: Db, orderId: string): Promise<LineNow[]> 
 }
 
 /** "2,550" / "2,550.50": money as the screens and notifications write it. */
-export function rupees(value: string): string {
-  const [whole, fraction] = value.split('.');
-  const grouped = whole!.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-  return fraction && fraction !== '00' ? `${grouped}.${fraction}` : grouped;
-}
+export const rupees = groupedRupees;
 
 const STAGE_TEXT: Record<CancelStage, string> = { BEFORE_READY: 'in kitchen', AFTER_READY: 'Ready', AFTER_DONE: 'served' };
 
@@ -409,7 +410,7 @@ export async function readApprovalRequests(db: Db, ids: string[]): Promise<(Appr
       row.unpaid_bill_printed, karachiClock, row.bill_id ? payments.get(row.bill_id) : [], row.customer?.name ?? null);
     const { requested_by: _r, order_id: _o, customer_id: _c, shift_id: _s, bill_id: _b, basis: _x, ...shape } = row;
     void _r; void _o; void _c; void _s; void _b; void _x;
-    result.push({ ...shape, summary, _db: row });
+    result.push({ ...withLabel(shape), summary, _db: row });
   }
   return result;
 }

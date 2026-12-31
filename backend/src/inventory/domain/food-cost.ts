@@ -75,7 +75,9 @@ export interface FoodCostRow {
   category_name: string | null;
   department_id: string;
   department_name: string;
+  /** The menu price; `price_before_tax` (Mahir 11.3, PKQ-213): without the tax inside it, what the % and the margin are of. */
   price: string;
+  price_before_tax: string;
   recipe_cost: string | null;
   food_cost_pct: string | null;
   target_pct: string | null;
@@ -93,7 +95,7 @@ export interface FoodCostReport { price_type: FoodCostPriceType; rows: FoodCostR
 
 /** One menu row as read: its price, target and recipe version in force (null = none). */
 export interface FoodCostSource extends Pick<FoodCostRow,
-  'menu_item_size_id' | 'item_code' | 'item_name' | 'size_name' | 'only_size' | 'category_name' | 'department_id' | 'department_name' | 'price' | 'target_pct'> {
+  'menu_item_size_id' | 'item_code' | 'item_name' | 'size_name' | 'only_size' | 'category_name' | 'department_id' | 'department_name' | 'price' | 'price_before_tax' | 'target_pct'> {
   version_id: string | null;
 }
 /** One recipe line that counts for the price type (F-3). */
@@ -147,7 +149,7 @@ export function foodCostRow(source: FoodCostSource, lines: readonly FoodCostLine
   const newestCost = last === null ? null : recipeCost(lines, last);
   const hasRecipe = version_id !== null;
   const cost = hasRecipe ? recipe : null;
-  const price = paisa(source.price);
+  const price = paisa(source.price_before_tax);
   const pct = cost === null ? null : foodCostTenths(cost, price);
   const row: FoodCostRow = {
     ...names, recipe_cost: text(cost), food_cost_pct: pct === null ? null : tenthsText(pct), margin: cost === null ? null : money(price - cost),

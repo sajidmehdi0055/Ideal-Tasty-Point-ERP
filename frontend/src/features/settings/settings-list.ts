@@ -53,6 +53,8 @@ export const SETTING_GROUPS: readonly SettingGroup[] = [
     items: [
       { name: 'Bill header and footer', note: 'Naam, pata, phone, neeche ki likhai', words: 'receipt', ...billing('receipt-text') },
       { name: 'Tax', note: 'Kitna, aur qeemat ke andar ya upar', words: 'gst', ...billing('tax') },
+      { name: 'Bill number', note: 'Bill par number ka nishan', words: 'mark ITP', ...billing('bill-number') },
+      { name: 'Tax invoice', note: 'Registered naam aur number bill par', words: 'fbr srb ntn', ...billing('tax-invoice') },
       { name: 'Payment methods and banks', note: 'Cash, card, online, bank', words: 'jazzcash account', ...billing('payment-methods') },
       { name: 'Expense heads', note: 'Counter ke kharche ki qismein', words: 'kharcha', ...billing('expense-heads') },
     ],

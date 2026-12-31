@@ -42,6 +42,7 @@ export function ZSlip80({ report, shift, cashier, printedBy, printedAt }: { repo
       {report.not_paid ? <Row left={`Abhi paid nahi (${count(report.not_paid.orders)})`} right={minus(report.not_paid.amount)} /> : null}
       <Row left="TOTAL SALE" right={amount(total.sale)} style={BOLD} />
       {!isZero(inside) ? <Row left="Qeemat mein shamil tax" right={amount(inside)} /> : null}
+      {isZero(report.slip_tax_difference) ? null : <div>Tax bills se Rs {amount(report.slip_tax_difference)} zyada (slip ka rate). Dene wala tax Day report mein.</div>}
       <Row left="Orders" right={count(total.orders)} />
       <Row left="Refund" right={minus(report.refunds)} />
 

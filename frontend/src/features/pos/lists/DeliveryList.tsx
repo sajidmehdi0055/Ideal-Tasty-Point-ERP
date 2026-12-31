@@ -1,7 +1,7 @@
 import { useCallback, useState, type ReactNode } from 'react';
 import { Badge, Button, EmptyState, ErrorState, LoadingState, type BadgeTone } from '../../../design-system/components';
 import { formatTime, minutesSince } from '../../../lib/format';
-import { formatMoney, formatRs, paisaOf } from '../money';
+import { billNumberText, formatMoney, formatRs, paisaOf } from '../money';
 import { ORDER_TYPE_LABELS, orderHandle, PaymentBadge, PendingApprovalBadge } from '../order/shared';
 import { owesMoney, type Board } from '../order/use-board';
 import { isHandoverBrief, type DeliveryArea, type OrderType, type PosOrder, type PosOrderRow, type RiderRow } from '../types';
@@ -161,7 +161,7 @@ export function DeliveryList({
                   <span className="block text-[16px] font-extrabold text-ink">{handle}</span>
                   <span className="block text-[12px] text-ink-muted">
                     #{row.order_number}
-                    {order?.bill ? ` · B-${order.bill.bill_number}` : ''} · {ORDER_TYPE_LABELS[row.order_type]}
+                    {order?.bill ? ` · ${billNumberText(order.bill, 'B-')}` : ''} · {ORDER_TYPE_LABELS[row.order_type]}
                   </span>
                 </button>
                 <Badge tone={STATE[timing.state].tone} dot>

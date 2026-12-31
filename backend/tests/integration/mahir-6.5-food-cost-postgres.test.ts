@@ -153,6 +153,21 @@ describe('the report (F-1 to F-11)', () => {
     expect((await get('Owner', `/api/inventory/items/${mozz.id}?levels=true`)).levels.last_rate).toBe('1550.000000');
   });
 
+  it('Mahir 11.3 (PKQ-213): a tax inside the price is not income: % and margin are of the price without it, at the cash rate; added tax changes nothing', async () => {
+    const saveTax = (tax: Json | null) => h.ok('Owner', 'PUT', '/api/pos/bill-settings', { tax, receipt_header: null, receipt_footer: null }, 200);
+    const shown = async () => rowOf(await report(`department_id=${dept}&search=P65`), pizza.Medium);
+    const plain = await shown();
+    expect(plain).toMatchObject({ price: '1250.00', price_before_tax: '1250.00', margin: '1015.46' });
+    await saveTax({ mode: 'EXCLUSIVE', rate: '16', digital_rate: '5', label: 'GST' });
+    expect(await shown()).toEqual(plain);
+    // 1,250 / 1.16 = 1,077.59; 234.54 of it = 21.8 %.
+    await saveTax({ mode: 'INCLUSIVE', rate: '16', digital_rate: '5', label: 'GST' });
+    expect(await shown()).toEqual({ ...plain, price_before_tax: '1077.59', food_cost_pct: '21.8', margin: '843.05' });
+    const [head, ...lines] = (await h.ok('Owner', 'GET', `${REPORT}/export.csv?department_id=${dept}&search=P65`)).body.trim().split('\r\n').map(x => x.split(','));
+    expect(lines[0]![head!.indexOf('price_before_tax')]).toBe('1077.59');
+    await saveTax(null);
+  });
+
   it('the recipe screen keeps the last purchase rate: its pack factor of today (unchanged by 6.5)', async () => {
     const shown = (await get('Owner', `/api/inventory/recipes/${pizza.Medium}`)).active.lines;
     expect(shown.find((l: Json) => l.item_id === mozz.id).cost).toMatchObject({ rate_per_base: '775.00', rate_source: 'PURCHASE' });

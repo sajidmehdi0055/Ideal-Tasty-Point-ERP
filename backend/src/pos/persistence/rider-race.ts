@@ -3,7 +3,7 @@ import type { AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import { fieldOf, UNIQUE_VIOLATION } from '../../platform/pg-errors.js';
 import { readerFor } from '../../inventory/persistence/transaction.js';
-import { readBillContext } from './bill-write.js';
+import { readBillContext, settingsFor } from './bill-write.js';
 import { brief, readHandoversOfOrders } from './rider-sql.js';
 
 /**
@@ -45,7 +45,7 @@ export async function mapRiderRace<T>(pool: Pool, auth: AuthContext, work: () =>
       const message = fieldOf(error, 'message') ?? '';
       if (/The tax setting cannot change|records its order's bill of this moment|takes the tax setting of the moment/.test(message)) {
         const settings = (await readBillContext(readerFor(pool), auth.branchId)).settings;
-        throw new AppError(409, 'BILL_TOTAL_CHANGED', 'The bill settings changed; check the new total', { bill_settings: settings });
+        throw new AppError(409, 'BILL_TOTAL_CHANGED', 'The bill settings changed; check the new total', { bill_settings: settingsFor(settings, auth) });
       }
       if (RIDER_SWITCHED_OFF.test(message)) throw riderSwitchedOff();
       if (/only in the OPEN business day/.test(message)) throw new AppError(409, 'NO_OPEN_DAY', 'The business day was closed; start the day first');

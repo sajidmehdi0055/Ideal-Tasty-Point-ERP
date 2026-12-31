@@ -6,6 +6,7 @@ import { assertSameRequest } from '../../platform/idempotency/idempotency.js';
 import { toPage, type Page } from '../../inventory/domain/paging.js';
 import { readerFor, withRetriedTransaction } from '../../inventory/persistence/transaction.js';
 import { money, signedPaisa } from '../domain/bill-math.js';
+import { withLabel } from '../domain/bill-tax.js';
 import type { ShiftsQuery } from '../domain/pay-schemas.js';
 import type { CashEntry, CreditRequest, ShiftDetail, ShiftFigures, ShiftSummary } from '../domain/pay-types.js';
 import { paisa } from '../domain/schemas.js';
@@ -103,9 +104,9 @@ export async function readFigures(db: Db, branchId: string, shiftId: string): Pr
 }
 
 async function readEntries(db: Db, shiftId: string): Promise<CashEntry[]> {
-  return (await db.query<CashEntry>({
+  return (await db.query<Omit<CashEntry, 'bill_label'> & { bill_mark: string | null }>({
     name: 'pos5-shift-entries',
-    text: `SELECT e.id, e.kind, e.amount::text AS amount, e.reason, b.bill_number::int AS bill_number, k.collection_number::int AS collection_number,
+    text: `SELECT e.id, e.kind, e.amount::text AS amount, e.reason, b.bill_number::int AS bill_number, b.bill_mark, k.collection_number::int AS collection_number,
                   ${ts('e.created_at')} AS created_at, rs.slip_number::int AS rider_slip_number, rt.receipt_number::int AS rider_receipt_number,
                   rf.refund_number::int AS refund_number, dp.payment_number::int AS debt_payment_number, dr.name AS rider_name,
                   e.expense_head_name, hu.display_name AS handover_to_name, e.corrects_entry_id,
@@ -123,7 +124,7 @@ async function readEntries(db: Db, shiftId: string): Promise<CashEntry[]> {
            LEFT JOIN pos_rider_settlement rt ON rt.id = e.rider_settlement_id
            WHERE e.shift_id = $1 ORDER BY e.created_at DESC, e.id DESC LIMIT ${ENTRIES_SHOWN + 1}`,
     values: [shiftId],
-  })).rows;
+  })).rows.map(withLabel);
 }
 
 export async function readShiftDetail(db: Db, branchId: string, id: string): Promise<ShiftDetail | null> {

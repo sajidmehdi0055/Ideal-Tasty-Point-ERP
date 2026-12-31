@@ -7,11 +7,10 @@ import {
   previewCancel,
   previewDiscount,
   proposeRefundSplit,
-  refundTax,
   returnedItemsRefund,
 } from '../approvals/discount-math';
 import { describePosError, unpaidPrintText } from '../messages';
-import { computeBill, fromPaisa } from '../money';
+import { computeBill, fromPaisa, refundTax } from '../money';
 import { discountOf, PIZZA_LINE, pos5Order } from './pos5-fixtures';
 
 const GST = (mode: 'EXCLUSIVE' | 'INCLUSIVE') => ({ tax: { mode, rate: '16.00', label: 'GST' } });
@@ -76,9 +75,9 @@ describe('discount math (5.2)', () => {
 
 describe('refund math (5.4)', () => {
   it('carries the tax share; the completing refund takes the rest', () => {
-    expect(refundTax('500.00', '180.00', '1305.00')).toBe('68.97');
-    expect(refundTax('805.00', '180.00', '1305.00', '68.97', true)).toBe('111.03');
-    expect(refundTax('500.00', '0.00', '850.00')).toBe('0.00');
+    expect(refundTax('500.00', '1305.00', '180.00', '0.00', '0.00')).toBe('68.97');
+    expect(refundTax('805.00', '1305.00', '180.00', '500.00', '68.97')).toBe('111.03');
+    expect(refundTax('500.00', '850.00', '0.00', '0.00', '0.00')).toBe('0.00');
   });
 
   it('proposes credit first, then card / online, then cash', () => {

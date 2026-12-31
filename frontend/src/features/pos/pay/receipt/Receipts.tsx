@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { formatDateTime, formatTime } from '../../../../lib/format';
-import { formatMoney, fromPaisa, paisaOf, taxLineText } from '../../money';
+import { billNumberText, formatMoney, fromPaisa, onTop, paisaOf, taxLineText, taxLineTexts } from '../../money';
 import { URDU_FONT_STACK } from '../../setup/shared';
 import { dineInText, hasTable, ORDER_TYPE_LABELS, referenceText } from '../../order-types';
 import { TOP_BAR_TEXT } from '../../messages';
@@ -84,7 +84,8 @@ function ReceiptLines({ lines }: { lines: ReceiptLine[] }) {
  * The bill receipt, the unpaid bill and their reprints (10.3). POS-5 (pos-5-contract 13): the discounts above
  * the tax line ("Discount 10 %  −125"; no reason printed), "Cancelled items −850" under the subtotal only on the
  * unpaid bill (a paid receipt prints its subtotal as items − cancelled), and on a reprint of a refunded bill a
- * "REFUNDED" banner (in full) or "Refunded Rs 300 (Refund 12)".
+ * "REFUNDED" banner (in full) or "Refunded Rs 300 (Refund 12)". Mahir 11.3: one tax line per rate, the tax invoice
+ * lines of the bill, and before the payment what it comes to in cash and by card / online.
  */
 export function BillReceipt({ receipt, refunds }: { receipt: Receipt; refunds?: Pick<Bill, 'total' | 'refunded_total' | 'refunds'> | undefined }) {
   const unpaid = receipt.kind === 'UNPAID_BILL';
@@ -103,10 +104,26 @@ export function BillReceipt({ receipt, refunds }: { receipt: Receipt; refunds?: 
         TOKEN {receipt.token_no}
       </div>
     ) : null;
-  const tax = receipt.tax ? taxLineText(receipt.tax) : null;
+  const taxes = receipt.tax ? taxLineTexts(receipt.tax, receipt.tax_lines) : [];
+  /** Two rates: an unpaid bill comes to another total by card / online (with the tax inside the prices the total is one). */
+  const digital = unpaid && receipt.digital_total && receipt.digital_total !== receipt.total ? receipt.digital_total : null;
+  const twoTaxes = unpaid && typeof receipt.digital_total === 'string';
+  const inclusive =
+    twoTaxes && receipt.tax?.mode === 'INCLUSIVE' && receipt.digital_rate
+      ? taxLineText({ ...receipt.tax, rate: receipt.digital_rate, amount: onTop(receipt.total, 'INCLUSIVE', receipt.digital_rate).tax })
+      : null;
   return (
     <div style={S.page} data-testid="receipt" data-kind={receipt.kind}>
       <Lines text={receipt.header} title />
+      {receipt.tax_invoice ? (
+        <div style={{ ...S.center, margin: '4px 0' }} data-testid="receipt-tax-invoice">
+          <div style={{ fontWeight: 800, fontSize: '14px' }}>TAX INVOICE</div>
+          <div>{receipt.tax_invoice.registered_name}</div>
+          <div>
+            Registration no ({receipt.tax_invoice.authority}): {receipt.tax_invoice.registration_no}
+          </div>
+        </div>
+      ) : null}
       {receipt.duplicate ? (
         <div style={S.banner} data-testid="receipt-duplicate">
           DUPLICATE{receipt.reprint_no ? ` (${receipt.reprint_no})` : ''}
@@ -127,7 +144,7 @@ export function BillReceipt({ receipt, refunds }: { receipt: Receipt; refunds?: 
       ) : null}
       {handle}
       <div style={S.center}>
-        {receipt.bill_number !== null ? `Bill ${receipt.bill_number} · ` : ''}Order #{receipt.order_number} · {ORDER_TYPE_LABELS[receipt.order_type]}
+        {receipt.bill_number !== null ? `Bill ${billNumberText(receipt)} · ` : ''}Order #{receipt.order_number} · {ORDER_TYPE_LABELS[receipt.order_type]}
       </div>
       <ReferenceLine type={receipt.order_type} reference={receipt.order_reference} />
       <DineInLine waiterName={receipt.waiter_name} covers={receipt.covers} />
@@ -166,9 +183,18 @@ export function BillReceipt({ receipt, refunds }: { receipt: Receipt; refunds?: 
       {(receipt.discounts ?? []).map((discount, index) => (
         <Row key={index} left={discount.label} right={`-${formatMoney(discount.amount)}`} />
       ))}
-      {receipt.tax && tax && receipt.tax.mode === 'EXCLUSIVE' ? <Row left={tax.label} right={tax.amount} /> : null}
-      <Row left={<strong>TOTAL</strong>} right={<strong>{formatMoney(receipt.total)}</strong>} style={{ fontSize: '20px', fontWeight: 800 }} />
-      {receipt.tax && tax && receipt.tax.mode === 'INCLUSIVE' ? <Row left={tax.label} right={tax.amount} style={{ fontSize: '11px' }} /> : null}
+      {digital !== null ? (
+        <TwoTotals label={receipt.tax?.label ?? 'Tax'} cash={receipt.total} digital={digital} cashTax={receipt.tax?.amount ?? '0.00'} rates={receipt.tax && receipt.digital_rate ? [receipt.tax.rate, receipt.digital_rate] : null} />
+      ) : (
+        <>
+          {receipt.tax?.mode === 'EXCLUSIVE' ? taxes.map(tax => <Row key={tax.label} left={tax.label} right={tax.amount} />) : null}
+          <Row left={<strong>TOTAL</strong>} right={<strong>{formatMoney(receipt.total)}</strong>} style={{ fontSize: '20px', fontWeight: 800 }} />
+          {receipt.tax?.mode === 'INCLUSIVE'
+            ? taxes.map(tax => <Row key={tax.label} left={`${tax.label}${twoTaxes ? ' (cash)' : ''}`} right={tax.amount} style={{ fontSize: '11px' }} />)
+            : null}
+          {inclusive ? <Row left={`${inclusive.label} (card / online)`} right={inclusive.amount} style={{ fontSize: '11px' }} /> : null}
+        </>
+      )}
       {!unpaid && receipt.payments.length > 0 ? (
         <div style={{ marginTop: '4px' }} data-testid="receipt-payments">
           {receipt.payments.map((payment, index) => (
@@ -212,6 +238,22 @@ export function BillReceipt({ receipt, refunds }: { receipt: Receipt; refunds?: 
       ) : null}
       <hr style={S.rule} />
       <Lines text={receipt.footer} />
+    </div>
+  );
+}
+
+/** Mahir 11.3 (docs/design/mahir-11.3/Receipts, 1): what an order not paid yet comes to, in cash and by card / online. */
+function TwoTotals({ label, cash, digital, cashTax, rates }: { label: string; cash: Money; digital: Money; cashTax: Money; rates: [Money, Money] | null }) {
+  // Both hold the same base: total − tax.
+  const digitalTax = fromPaisa(paisaOf(digital) - (paisaOf(cash) - paisaOf(cashTax)));
+  const [cashRate, digitalRate] = rates ? rates.map(rate => ` (${formatMoney(rate)}%)`) : ['', ''];
+  return (
+    <div data-testid="receipt-two-totals">
+      <Row left={<strong>Cash dein to</strong>} right={<strong>Rs {formatMoney(cash)}</strong>} style={{ fontSize: '17px', fontWeight: 800 }} />
+      <Row left={<strong>Card / online</strong>} right={<strong>Rs {formatMoney(digital)}</strong>} style={{ fontSize: '17px', fontWeight: 800 }} />
+      <div style={S.center}>
+        {label} shamil: {formatMoney(cashTax)} cash{cashRate}, {formatMoney(digitalTax)} card / online{digitalRate}
+      </div>
     </div>
   );
 }
