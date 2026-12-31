@@ -42,7 +42,7 @@ export interface StepsDone { login: Step; rider: Step; waiter: Step }
 
 /* ---------- requests ---------- */
 
-/** The same rule as a rider's phone and the CHECK of migration 202612310840. */
+/** The same rule as a rider's phone and the CHECK of migration 202612310900. */
 const PHONE = /^[+]?[0-9][0-9 -]{5,18}[0-9]$/;
 const phone = z.string().trim().regex(PHONE, 'phone: digits, spaces or "-", 7 … 20 characters, may start with "+"').nullable();
 const EARLIEST = '1950-01-01';

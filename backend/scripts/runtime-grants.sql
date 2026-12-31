@@ -859,7 +859,7 @@ GRANT INSERT (birthday, special_day_1, special_day_1_name, special_day_2, specia
   UPDATE (birthday, special_day_1, special_day_1_name, special_day_2, special_day_2_name) ON pos_customer TO :"runtime_role";
 GRANT INSERT (special_date) ON pos_follow_up_call TO :"runtime_role";
 
--- Mahir parity slice 11.5 (migration 202612310840_staff_record, docs/engineering/mahir-11.5-staff-contract.md 2). Staff and
+-- Mahir parity slice 11.5 (migration 202612310900_staff_record, docs/engineering/mahir-11.5-staff-contract.md 2). Staff and
 -- positions are never deleted. Stamped by triggers (no grant): version, created_at, updated_at and, on a new row, updated_by.
 -- staff_audit is written by the database and read through the activity functions only (no grant). No DELETE or TRUNCATE.
 GRANT SELECT ON staff_position, staff_member TO :"runtime_role";

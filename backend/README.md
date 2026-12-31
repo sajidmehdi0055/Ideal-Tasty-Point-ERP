@@ -326,7 +326,7 @@ Contract: [crm-4-special-days-contract.md](../docs/engineering/crm-4-special-day
 
 Contract: [mahir-11.5-staff-contract.md](../docs/engineering/mahir-11.5-staff-contract.md). `/api/staff*` (`src/staff`): `staff.view` and `staff.manage`, Owner and Manager only. "Kaam chhor diya" is one transaction with Identity (login off, sessions ended) and POS (rider, waiter); a rider with orders or money out answers 409 `RIDER_NOT_SETTLED`.
 
-**Upgrading to 11.5:** stop the API with the shop closed, take a backup, run `npm run migrate` (migration `202612310840_staff_record`; owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (without the new grants the Staff screens answer 500; nothing else changes), then start the new build and the new frontend together. The Down migration refuses once a staff record, a changed position, a notice or another holder of a staff code exists.
+**Upgrading to 11.5:** stop the API with the shop closed, take a backup, run `npm run migrate` (migration `202612310900_staff_record`; owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (without the new grants the Staff screens answer 500; nothing else changes), then start the new build and the new frontend together. The Down migration refuses once a staff record, a changed position, a notice or another holder of a staff code exists.
 
 ## Daily variance (Mahir 6.6)
 

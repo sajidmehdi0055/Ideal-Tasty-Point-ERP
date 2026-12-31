@@ -23,7 +23,7 @@ import { ITEM, key, pos3 } from './helpers/pos3-fixtures.js';
  * Down, and a backup that restores.
  */
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
-const MIGRATION = '202612310840_staff_record';
+const MIGRATION = '202612310900_staff_record';
 const url = process.env.TEST_DATABASE_URL!;
 const h = createHarness('mahir115');
 const f = pos3(h);

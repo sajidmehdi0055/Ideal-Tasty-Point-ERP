@@ -133,7 +133,7 @@ Record written with slice 10.1 from the boundary draft of [mahir-10.1-ledger-cor
 
 - **Owns** `staff_member`, `staff_position`, `staff_audit` and `/api/staff*`. A login is not a person: Staff links to at most one login, one rider and one waiter. Staff depends on Identity, POS and Platform; none of them knows Staff.
 - **Never writes** `app_user`, `user_session`, `pos_rider` or `pos_waiter`, and holds no rule about them. It uses the POS repositories (riders, waiters, the list of open shifts; `patchRider` with the POS-owned option `settledOnly`) and Identity's user list and switch-off on a given transaction.
-- **Reads as a backstop only:** foreign keys to those tables, and the database guards of migration 202612310840 that read them.
+- **Reads as a backstop only:** foreign keys to those tables, and the database guards of migration 202612310900 that read them.
 - `acc_entry_line.staff_id` (Accounts) names a login, not a staff record.
 
 ## Enforcement

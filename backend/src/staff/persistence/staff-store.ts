@@ -74,7 +74,7 @@ export async function updatePosition(db: Db, branchId: string, userId: string, i
 
 /* ---------- errors ---------- */
 
-/** Each code once: thrown by the service, and by the guards of migration 202612310840 when a race passed the service's check. */
+/** Each code once: thrown by the service, and by the guards of migration 202612310900 when a race passed the service's check. */
 export const STAFF_ERRORS = {
   STAFF_ACTOR: () => new AppError(403, 'FORBIDDEN', 'Only an active Owner or Manager of the branch writes staff records'),
   STAFF_DATE_FUTURE: () => new AppError(400, 'STAFF_DATE_FUTURE', 'A joining or leaving date is today or earlier'),

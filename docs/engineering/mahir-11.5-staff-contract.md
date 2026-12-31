@@ -1,6 +1,6 @@
 # Mahir 11.5: Staff record, build contract
 
-New small module **Staff**. Branch `feat/mahir-11.5-staff`, stacked on 11.3. Owner: PKQ-385 to 389. Design (approved): `docs/design/mahir-11.5/` (names are samples). Written and proved by the Architect: migration `202612310840_staff_record.sql`, its grants, the two codes in `permissions.ts`, `tests/integration/mahir-11.5-db-postgres.test.ts`. **Two reviewers** (it switches off riders and logins: rider money and sessions).
+New small module **Staff**. Branch `feat/mahir-11.5-staff`, stacked on 11.3. Owner: PKQ-385 to 389. Design (approved): `docs/design/mahir-11.5/` (names are samples). Written and proved by the Architect: migration `202612310900_staff_record.sql`, its grants, the two codes in `permissions.ts`, `tests/integration/mahir-11.5-db-postgres.test.ts`. **Two reviewers** (it switches off riders and logins: rider money and sessions).
 
 ## 1. Owner of the data (boundary record; accepted, short form in MODULE-BOUNDARIES.md)
 
@@ -12,7 +12,7 @@ New small module **Staff**. Branch `feat/mahir-11.5-staff`, stacked on 11.3. Own
 - Accepted database reads (backstop only): the foreign keys to `app_user`, `pos_rider`, `pos_waiter`; `staff_actor_role()` and the guard read `app_user`; the check at COMMIT and the audit names read `pos_rider` and `pos_waiter`.
 - `acc_entry_line.staff_id` still names a login (10.1), not a staff record.
 
-## 2. Model (migration 0840)
+## 2. Model (migration 0900)
 
 | Table | Content |
 |---|---|
@@ -110,7 +110,7 @@ New tests through the API: each row of section 8; rights of all roles and a cust
 
 ## 10. Migration proof (PostgreSQL 16)
 
-Fresh; second run a no-op; Up over real rows of 0820 with every activity row equal; Down gives the schema of 0820 again (dump compared) and refuses with a staff row, a changed position, a notification or an extra holder of a code; Up again; backup and restore with equal rows. The staff part is **appended to `activity_log` as it stands**, and the Down cuts off exactly that part, so 0830 (10.4b) may change the view without either losing the other's work. 0830 must be in before 0840 runs on a database that stays.
+Fresh; second run a no-op; Up over real rows of 0820 with every activity row equal; Down gives the schema of 0820 again (dump compared) and refuses with a staff row, a changed position, a notification or an extra holder of a code; Up again; backup and restore with equal rows. The staff part is **appended to `activity_log` as it stands**, and the Down cuts off exactly that part, so 0830 (10.4b) may change the view without either losing the other's work. 0830 must be in before 0900 runs on a database that stays.
 
 ## 11. Out of scope, open points
 
@@ -149,4 +149,4 @@ Everything above is built as written, with these points decided while building:
 
 Still for the Master at the merge: the record of section 1 into MODULE-BOUNDARIES.md.
 
-**Main 48bb4ee8 (fourth joint merge) taken in, 2026-12-31.** 0840 adds its part to main's `activity_log` as it stands (without `PAYMENT_PART`) and the Down gives main's schema back; proved from main's 0820. Bulk deliver and bulk payment (UI Counter 6) use the existing requests: a ticked bill's receipt leaves the other bills and the change on the rider, so he is still refused until all is settled (tested). 125 permission codes, 112 grantable.
+**Main 48bb4ee8 (fourth joint merge) taken in, 2026-12-31.** 0900 adds its part to main's `activity_log` as it stands (without `PAYMENT_PART`) and the Down gives main's schema back; proved from main's 0820. Bulk deliver and bulk payment (UI Counter 6) use the existing requests: a ticked bill's receipt leaves the other bills and the change on the rider, so he is still refused until all is settled (tested). 125 permission codes, 112 grantable.
