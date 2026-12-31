@@ -1,4 +1,4 @@
-import { num, text, type Cell } from '../../platform/text/csv.js';
+import { moment, num, text, type Cell } from '../../platform/text/csv.js';
 import {
   CANCEL_NOTE, DISCOUNT_NOTE, DRAFT_NOTE, ORDERS_NOTE, SALE_TOTAL_NOTE, SELF, type CancellationsReport, type CancelItems, type CancelSummary, type DeletedDrafts, type DiscountOrders,
   type DiscountsReport, type DiscountsSummary, type GroupRow, type Totals,
@@ -38,7 +38,7 @@ function cancelItemsCsv(report: CancelItems): string {
   const columns = ['line', 'cancelled_at', 'order_number', 'token', 'order_type', 'cancelled', 'item', 'size', 'quantity', 'amount', 'made', 'by', 'approved_by', 'reason', 'minutes_after_order',
     'after_day_closed', 'refunded'];
   return file(columns, [
-    ...report.rows.map(x => [text('ITEM'), text(x.cancelled_at), num(x.order_number), num(x.token_no), text(x.order_type), text(x.whole ? 'ORDER' : 'ITEM'), text(x.item), text(x.size), num(x.quantity),
+    ...report.rows.map(x => [text('ITEM'), moment(x.cancelled_at), num(x.order_number), num(x.token_no), text(x.order_type), text(x.whole ? 'ORDER' : 'ITEM'), text(x.item), text(x.size), num(x.quantity),
       num(x.amount), yesNo(x.made), text(x.by), approver(x.approved_by), text(x.reason), num(x.minutes), yesNo(x.late), yesNo(x.refunded)]),
     [text('TOTAL'), ...blanks(7), num(report.total.items), num(report.total.amount), ...blanks(7)],
     ...pendingRow(report, (_orders, amount) => [text('NEXT_DAY'), ...blanks(8), num(amount), ...blanks(7)]),
@@ -48,7 +48,7 @@ function cancelItemsCsv(report: CancelItems): string {
 function draftsCsv(report: DeletedDrafts): string {
   const columns = ['line', 'deleted_at', 'counter', 'order_type', 'table', 'items', 'amount', 'held_by', 'deleted_by', 'other_person', 'minutes_held'];
   return file(columns, [
-    ...report.rows.map(x => [text('DRAFT'), text(x.deleted_at), text(x.counter), text(x.order_type), text(x.table),
+    ...report.rows.map(x => [text('DRAFT'), moment(x.deleted_at), text(x.counter), text(x.order_type), text(x.table),
       text(x.items.map(item => `${item.quantity} × ${item.name}${item.size ? ` · ${item.size}` : ''}`).join(', ')), num(x.amount), text(x.held_by), text(x.deleted_by), yesNo(x.other_person), num(x.minutes)]),
     [text('TOTAL'), ...blanks(5), num(report.total.amount), ...blanks(4)],
   ], [DRAFT_NOTE]);
@@ -71,7 +71,7 @@ function discountSummaryCsv(report: DiscountsSummary): string {
 function discountOrdersCsv(report: DiscountOrders): string {
   const columns = ['line', 'given_at', 'order_number', 'token', 'order_type', 'on', 'item', 'size', 'base', 'kind', 'value', 'amount', 'free_order', 'by', 'approved_by', 'reason'];
   return file(columns, [
-    ...report.rows.map(x => [text('DISCOUNT'), text(x.given_at), num(x.order_number), num(x.token_no), text(x.order_type), text(x.item === null ? 'ORDER' : 'ITEM'), text(x.item), text(x.size),
+    ...report.rows.map(x => [text('DISCOUNT'), moment(x.given_at), num(x.order_number), num(x.token_no), text(x.order_type), text(x.item === null ? 'ORDER' : 'ITEM'), text(x.item), text(x.size),
       num(x.base), text(x.kind), num(x.value), num(x.amount), yesNo(x.free), text(x.by), approver(x.approved_by), text(x.reason)]),
     [text('TOTAL'), ...blanks(10), num(report.total.amount), ...blanks(4)],
   ], [discountNote(report)]);

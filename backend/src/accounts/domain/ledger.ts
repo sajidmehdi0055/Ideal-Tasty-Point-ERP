@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { AppError } from '../../errors.js';
 import { cursorParam, dateParam, limitParam, searchParam, timestampText } from '../../platform/validation/paging.js';
 import type { UploadFileType } from '../../platform/files/file-types.js';
-import { num, text, type Cell } from '../../platform/text/csv.js';
+import { moment, num, text, type Cell } from '../../platform/text/csv.js';
 import { money, paisa } from '../../platform/text/money.js';
 import { hasVisible, plainText, VISIBLE_MESSAGE } from '../../platform/text/plain-text.js';
 import { boolParam, idSchema, requiredTextMax, rupees } from '../../platform/validation/schemas.js';
@@ -318,7 +318,7 @@ export const accountCells = (account: Account): Cell[] => [
 export const ENTRY_CSV_COLUMNS = ['Number', 'Date', 'Kind', 'Narration', 'Reference', 'Amount', 'State', 'Written by', 'Written at', 'Decided by', 'Reason'] as const;
 export const entryCells = (entry: EntryRecord): Cell[] => [
   text(entry.number), text(entry.entry_date), text(entry.kind), text(entry.narration), text(entry.reference), num(entry.amount), text(entry.state),
-  text(entry.created_by_name), text(entry.created_at), text(entry.decision?.by), text(entry.decision?.reason),
+  text(entry.created_by_name), moment(entry.created_at), text(entry.decision?.by), text(entry.decision?.reason),
 ];
 
 export const LEDGER_CSV_COLUMNS = ['Date', 'Number', 'Narration', 'Remark', 'Debit', 'Credit', 'Balance'] as const;

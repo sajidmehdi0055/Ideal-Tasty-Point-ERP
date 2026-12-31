@@ -193,8 +193,8 @@ describe('Bill wise', () => {
     expect(await screen.findByText('Mon 14 se Sun 20 Dec 2026 · 1,328 bills')).toBeInTheDocument();
     expect(last(stub)).toEqual({ from: '2026-12-20', to: '2026-12-20' });
     expect(heads('Bills')).toEqual(['Bill', 'Waqt', 'Order', 'Type', 'Cashier', 'Paisa kaise aaya', 'Items', 'Discount', 'Delivery', 'Tax', 'Total']);
-    expect(billCells(4821)).toEqual(['14 Dec, 9:12 AM', 'Order 13821', 'Dine-in', 'Ali', 'Cash', '850', '0', '0', '0', '850']);
-    expect(billCells(4828).slice(1, 5)).toEqual(['#9', 'Takeaway', 'Ali', 'Cash 1,000 + Card 850']);
+    expect(billCells(4821)).toEqual(['14 Dec, 9:12 AM', '#13821', 'Dine-in', 'Ali', 'Cash', '850', '0', '0', '0', '850']);
+    expect(billCells(4828).slice(1, 5)).toEqual(['#13828 · T9', 'Takeaway', 'Ali', 'Cash 1,000 + Card 850']);
     expect(billCells(4826)[4]).toBe('Udhaar');
     expect(cells('Bills', 'Sab 1,328 bills').slice(-5)).toEqual(['1,282,900', '17,200', '30,300', '0', '1,296,000']);
     expect(screen.getByTestId('bills-shown')).toHaveTextContent('1 se 3, kul 1,328');

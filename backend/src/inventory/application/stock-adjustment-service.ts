@@ -1,7 +1,7 @@
 import { hasPermission, requireAnyPermission, requirePermission, type AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import { idempotencyKeyOf, requestHash } from '../../platform/idempotency/idempotency.js';
-import { csvFile, CSV_EXPORT_MAX_ROWS, num, text, type Cell } from '../../platform/text/csv.js';
+import { csvFile, CSV_EXPORT_MAX_ROWS, moment, num, text, type Cell } from '../../platform/text/csv.js';
 import { idSchema } from '../../platform/validation/schemas.js';
 import {
   ADJUSTMENT_DOCUMENT_CSV, ADJUSTMENT_DOCUMENT_CSV_VALUE, ADJUSTMENT_LINE_CSV, ADJUSTMENT_LINE_CSV_VALUE, ADJUSTMENT_REASON_CSV,
@@ -118,8 +118,8 @@ export class StockAdjustmentService {
       const page = await this.repository.list({ ...filters, limit: CSV_EXPORT_MAX_ROWS }, auth, access);
       if (page.next_cursor !== null) throw tooLarge();
       return { filename: 'stock-adjustments.csv', body: csvFile(withValue(ADJUSTMENT_DOCUMENT_CSV, ADJUSTMENT_DOCUMENT_CSV_VALUE), page.rows.map(row => {
-        const cells: Cell[] = [text(row.number), text(row.status), text(row.business_date), text(row.created_at), text(row.location.name),
-          num(row.lines.length), text(row.created_by.name), text(row.created_by.role), text(row.decision?.decided_by.name), text(row.decision?.decided_at),
+        const cells: Cell[] = [text(row.number), text(row.status), text(row.business_date), moment(row.created_at), text(row.location.name),
+          num(row.lines.length), text(row.created_by.name), text(row.created_by.role), text(row.decision?.decided_by.name), moment(row.decision?.decided_at),
           text(row.decision?.reason)];
         // POSTED: the stored totals; PENDING / REJECTED: today's cost (D-2), marked as the lines view marks it.
         if (access.canSeeCost) {
@@ -133,7 +133,7 @@ export class StockAdjustmentService {
       const page = await this.repository.listLines({ ...filters, limit: CSV_EXPORT_MAX_ROWS }, auth, access);
       if (page.next_cursor !== null) throw tooLarge();
       return { filename: 'stock-adjustment-lines.csv', body: csvFile(withValue(ADJUSTMENT_LINE_CSV, ADJUSTMENT_LINE_CSV_VALUE), page.rows.map(row => {
-        const cells: Cell[] = [text(row.at), text(row.business_date), text(row.document?.number), text(row.document?.status ?? 'POSTED'),
+        const cells: Cell[] = [moment(row.at), text(row.business_date), text(row.document?.number), text(row.document?.status ?? 'POSTED'),
           text(row.location.name), text(row.item.code), text(row.item.name), text(row.direction), num(row.quantity), text(row.unit),
           num(row.quantity_base), text(row.base_unit), text(row.reason?.name ?? row.reason_text), text(row.note)];
         if (access.canSeeCost) cells.push(num(row.value), text(row.value === undefined || row.value === null ? null : row.value_estimated ? 'ESTIMATE' : 'STORED'));

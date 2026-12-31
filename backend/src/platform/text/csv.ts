@@ -52,6 +52,9 @@ export const csvRow = (cells: Cell[]) => cells.map(csvCell).join(',');
  */
 export const karachiDateTime = (iso: string) => new Date(iso).toLocaleString('sv-SE', { timeZone: 'Asia/Karachi' });
 
+/** A moment as a cell in Karachi time; empty when there is none. */
+export const moment = (iso: string | null | undefined): Cell => text(iso ? karachiDateTime(iso) : null);
+
 /** At most this many rows in one exported file (Mahir 2.3 order export; 5.5 wastage export): narrow the filters for more. */
 export const CSV_EXPORT_MAX_ROWS = 5000;
 

@@ -78,7 +78,7 @@ describe('the files', () => {
       rows: [{ id: id(1), order_id: id(2), order_number: 7, token_no: null, order_type: 'TAKEAWAY', cancelled_at: moment, whole: false, item: 'Biryani', size: 'Full', quantity: 2, amount: '940.00', made: false,
         by: 'Manager', approved_by: null, reason: '=Ghalti, se', minutes: 2, late: false, refunded: true }],
     };
-    expect(lines(cancellationsCsv(report)).slice(1, 4)).toEqual([`ITEM,${moment},7,,TAKEAWAY,ITEM,Biryani,Full,2,940.00,no,Manager,Khud,"'=Ghalti, se",2,no,yes`, 'TOTAL,,,,,,,,2,940.00,,,,,,,', 'NEXT_DAY,,,,,,,,,300.00,,,,,,,']);
+    expect(lines(cancellationsCsv(report)).slice(1, 4)).toEqual([`ITEM,2026-12-20 15:00:00,7,,TAKEAWAY,ITEM,Biryani,Full,2,940.00,no,Manager,Khud,"'=Ghalti, se",2,no,yes`, 'TOTAL,,,,,,,,2,940.00,,,,,,,', 'NEXT_DAY,,,,,,,,,300.00,,,,,,,']);
   });
   it('a deleted draft and a discount', () => {
     const drafts: DeletedDrafts = {
@@ -86,12 +86,12 @@ describe('the files', () => {
       rows: [{ id: id(1), deleted_at: moment, counter: 'Counter 1', order_type: 'DINE_IN', table: 'Table 6', items: [{ quantity: 2, name: 'Zinger', size: null }, { quantity: 1, name: 'Fries', size: 'Large' }], amount: '1160.00',
         held_by: 'A', deleted_by: 'B', other_person: true, minutes: 14 }],
     };
-    expect(lines(cancellationsCsv(drafts)).slice(1, 3)).toEqual([`DRAFT,${moment},Counter 1,DINE_IN,Table 6,"2 × Zinger, 1 × Fries · Large",1160.00,A,B,yes,14`, 'TOTAL,,,,,,1160.00,,,,']);
+    expect(lines(cancellationsCsv(drafts)).slice(1, 3)).toEqual([`DRAFT,2026-12-20 15:00:00,Counter 1,DINE_IN,Table 6,"2 × Zinger, 1 × Fries · Large",1160.00,A,B,yes,14`, 'TOTAL,,,,,,1160.00,,,,']);
     const discounts: DiscountOrders = {
       view: 'orders', ...head, order_type: null, is_sale_total: true, givers: [], approvers: [], next_cursor: null, total: { discounts: 1, orders: 1, amount: '850.00' },
       rows: [{ id: id(1), order_id: id(2), order_number: 8, token_no: 118, order_type: 'DINE_IN', given_at: moment, item: null, size: null, base: '850.00', kind: 'PERCENT', value: '100.00', amount: '850.00', free: true, by: 'B',
         approved_by: 'Owner', reason: 'Staff' }],
     };
-    expect(lines(discountsCsv(discounts)).slice(1, 3)).toEqual([`DISCOUNT,${moment},8,118,DINE_IN,ORDER,,,850.00,PERCENT,100.00,850.00,yes,B,Owner,Staff`, 'TOTAL,,,,,,,,,,,850.00,,,,']);
+    expect(lines(discountsCsv(discounts)).slice(1, 3)).toEqual([`DISCOUNT,2026-12-20 15:00:00,8,118,DINE_IN,ORDER,,,850.00,PERCENT,100.00,850.00,yes,B,Owner,Staff`, 'TOTAL,,,,,,,,,,,850.00,,,,']);
   });
 });

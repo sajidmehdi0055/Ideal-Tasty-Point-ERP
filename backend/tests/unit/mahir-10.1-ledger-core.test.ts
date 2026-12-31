@@ -168,7 +168,7 @@ describe('CSV files and guard messages', () => {
     const entry = { id: ENTRY, number: 'JV-000003', kind: 'EXPENSE', entry_date: '2027-01-04', narration: '+92 300', reference: null, state: 'POSTED', amount: '310000.00',
       created_by_name: 'Ali', created_role: 'ACCOUNTANT', created_at: '2027-01-04T05:00:00.000Z', posted_at: null,
       decision: { outcome: 'APPROVED', reason: null, by: 'Owner', at: '2027-01-04T06:00:00.000Z' }, reverses: null, reversal: null, file_count: 0 } as const;
-    expect(csvFile(['x'], [entryCells(entry)]).split('\r\n')[1]).toBe(`JV-000003,2027-01-04,EXPENSE,'+92 300,,310000.00,POSTED,Ali,2027-01-04T05:00:00.000Z,Owner,`);
+    expect(csvFile(['x'], [entryCells(entry)]).split('\r\n')[1]).toBe(`JV-000003,2027-01-04,EXPENSE,'+92 300,,310000.00,POSTED,Ali,2027-01-04 10:00:00,Owner,`);
     const ledger: Ledger = { account, date_from: '2027-01-01', date_to: null, opening_balance: '-620000.00', closing_balance: '-930000.00', totals: { debit: '0.00', credit: '310000.00' },
       lines: [{ entry_id: ENTRY, number: 'JV-000003', kind: 'EXPENSE', date: '2027-01-04', narration: 'Bijli', remark: null, debit: '0.00', credit: '310000.00', balance: '-930000.00' }] };
     expect(csvFile(['x'], ledgerCells(ledger)).split('\r\n').slice(1, 4)).toEqual(['2027-01-01,,Opening balance,,,,-620000.00', '2027-01-04,JV-000003,Bijli,,0.00,310000.00,-930000.00',

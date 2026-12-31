@@ -282,13 +282,16 @@ describe('routes (contract 5, 6) with a repository double', () => {
     };
     expect(await rowsOf(boss.app, 'documents')).toEqual([
       'number,status,business_date,created_at,location,lines,created_by,created_role,decided_by,decided_at,decision_reason,total_down,total_up,value_estimated',
-      'ADJ-000001,PENDING,2026-12-24,2026-12-24T10:00:00.000Z,Main Store,1,Kashif,STORE_KEEPER,,,,100.00,,ESTIMATE']);
-    expect((await rowsOf(boss.app, 'lines'))[1]).toBe("2026-12-01T10:00:00.000Z,2026-12-01,,POSTED,Main Store,ITM-000001,Rice,UP,1,KG,1,KG,'=SUM(A1),,,");
+      'ADJ-000001,PENDING,2026-12-24,2026-12-24 15:00:00,Main Store,1,Kashif,STORE_KEEPER,,,,100.00,,ESTIMATE']);
+    expect((await rowsOf(boss.app, 'lines'))[1]).toBe("2026-12-01 15:00:00,2026-12-01,,POSTED,Main Store,ITM-000001,Rice,UP,1,KG,1,KG,'=SUM(A1),,,");
     expect((await rowsOf(boss.app, 'reasons'))[1]).toBe('Ginti mein kam nikla,DOWN,2,3 KG; 4 PCS,100.00,');
     expect(boss.repository.list.mock.calls[0]![0]).toEqual({ limit: 5000 });
     expect((await rowsOf(plain.app, 'documents'))[0]).toBe('number,status,business_date,created_at,location,lines,created_by,created_role,decided_by,decided_at,decision_reason');
     expect((await rowsOf(plain.app, 'lines'))[0]).not.toMatch(/value/);
     expect((await rowsOf(plain.app, 'reasons'))[0]).toBe('reason,direction,lines,quantities');
+    // A decided one: both times in Karachi time, the decision after midnight.
+    boss.repository.list.mockResolvedValueOnce({ rows: [{ ...document, status: 'REJECTED', decision: { decided_by: { ...document.created_by, name: 'Ahmed' }, decided_at: '2026-12-24T21:26:05.123Z', reason: null } }], next_cursor: null });
+    expect((await rowsOf(boss.app, 'documents'))[1]).toContain(',2026-12-24 15:00:00,Main Store,1,Kashif,STORE_KEEPER,Ahmed,2026-12-25 02:26:05,,');
     // More rows than one file holds (the page has a next cursor): narrow the filters.
     boss.repository.list.mockResolvedValue({ rows: [document], next_cursor: 'more' });
     const large = await boss.app.inject({ method: 'GET', url: `${BASE}/export.csv?view=documents&status=PENDING` });
