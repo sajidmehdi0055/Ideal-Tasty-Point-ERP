@@ -106,8 +106,23 @@ describe('report 1: new, returned, lost', () => {
     expect(await lines('returning.csv?from=2025-02-01&to=2025-02-28')).toEqual(['month,new,returned,total,lost,running', '2025-02,2,1,3,0,false']);
   });
 
+  it('one customer counts once in a month, also when the days are few', async () => {
+    const { id } = await customer();
+    for (const at of ['2024-05-05T07:00:00Z', '2024-05-10T07:00:00Z', '2024-05-15T07:00:00Z']) await order(id, at);
+    await h.ok('Owner', 'PATCH', '/api/pos/customer-list-settings', { crm_not_seen_days: 1, crm_lost_days: 2 });
+    try {
+      expect((await get('returning?from=2024-05-01&to=2024-05-31')).months).toEqual([{ month: '2024-05', new: 1, returned: 0, total: 1, lost: 1, running: false }]);
+      expect(await get('returning/customers?month=2024-05&group=LOST')).toHaveLength(1);
+    } finally {
+      await h.ok('Owner', 'PATCH', '/api/pos/customer-list-settings', { crm_not_seen_days: 30, crm_lost_days: 60 });
+    }
+  });
+
   it('the month that runs says so, and nobody is lost before the days are over', async () => {
-    const today = new Date(Date.now() + 5 * 3_600_000).toISOString().slice(0, 10);
+    const inDays = (days: number) => new Date(Date.now() + 5 * 3_600_000 + days * DAY).toISOString().slice(0, 10);
+    const today = inDays(0);
+    await order((await customer()).id, new Date(Date.now() - 59 * DAY).toISOString());
+    expect((await get(`returning?from=${today}&to=${inDays(62)}`)).months.map((row: Json) => row.lost)).not.toContain(1);
     const { months } = await get(`returning?from=${today}&to=${today}`);
     expect(months).toEqual([{ month: today.slice(0, 7), new: 0, returned: 0, total: 0, lost: 0, running: true }]);
   });
@@ -268,12 +283,19 @@ describe('report 5: the lists over time', () => {
     const late = new Date(Date.now() + 10 * DAY).toISOString().slice(0, 10);
     expect((await get(`lists?from=${late}&to=${late}`)).weeks).toEqual([]);
     expect((await lines('lists.csv?from=2023-07-01&to=2023-07-02'))[1]).toBe(`2023-07-02,${Object.values(byHand(sunday)).join(',')}`);
+    // An order at the very end of the Sunday belongs to the next week; the Sunday that runs or comes is not there.
+    await order((await customer()).id, '2022-07-03T19:00:00Z');
+    expect((await get('lists?from=2022-07-01&to=2022-07-10')).weeks.map((week: CrmWeek) => [week.day, week.new])).toEqual([['2022-07-10', 1], ['2022-07-03', 0]]);
+    const around = (days: number) => new Date(Date.now() + 5 * 3_600_000 + days * DAY).toISOString().slice(0, 10);
+    const near = (await get(`lists?from=${around(-7)}&to=${around(6)}`)).weeks as CrmWeek[];
+    expect([near.length, near[0]!.day < around(0)]).toEqual([1, true]);
   });
 });
 
 describe('AC-4: rights, branches and the request', () => {
   const range = 'from=2025-01-01&to=2025-12-31';
   it('Owner and Manager only; the file only with customer.export; another branch sees nothing of this one', async () => {
+    expect(await lines('top.csv?from=2021-01-01&to=2021-01-31')).toEqual(['rank,name,phone,level,orders,spend,average_bill,last_order,active']);
     for (const report of [...REPORTS, 'returning/customers']) {
       expect([report, await outcome('Cashier', `${BASE}/${report}?${range}`)]).toEqual([report, [403, 'FORBIDDEN']]);
       expect((await h.call('Screen', 'GET', `${BASE}/${report}?${range}`)).statusCode).toBe(403);

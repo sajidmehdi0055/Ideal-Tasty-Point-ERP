@@ -71,6 +71,7 @@ describe('CRM reports', () => {
     await user.click(screen.getByRole('button', { name: 'Kho gaye, Nov 2026: 47' }));
     const people = await screen.findByRole('region', { name: 'Kho gaye, Nov 2026' });
     await within(people).findByRole('row', { name: /Hina/ });
+    expect(people).toHaveTextContent('47 customers · ');
     expect(asked(api, 'returning/customers')).toMatchObject({ month: '2026-11', group: 'LOST' });
     expect(within(people).getByRole('row', { name: /Wali/ })).toHaveTextContent('Call pehle se baqi hai');
     expect(within(people).getByRole('row', { name: /Bilal/ })).toHaveTextContent('Rabta na karein');
@@ -134,6 +135,11 @@ describe('CRM reports', () => {
     const cards = within(await screen.findByRole('list', { name: 'Mahine' })).getAllByRole('listitem');
     expect(cards[0]).toHaveTextContent(/^Dec 2026/);
     expect(screen.queryByRole('tab')).not.toBeInTheDocument();
+    // A half-typed date asks nothing and stays out of the address; the field keeps what is typed.
+    fireEvent.change(screen.getByLabelText('Se'), { target: { value: '' } });
+    expect(screen.getByRole('alert')).toHaveTextContent('Dono tareekhein chunein.');
+    expect(screen.getByLabelText('Se')).toHaveValue('');
+    expect(screen.getByTestId('where')).toHaveTextContent('from=2026-10-01');
     fireEvent.change(screen.getByLabelText('Se'), { target: { value: '2027-01-01' } });
     expect(screen.getByRole('alert')).toHaveTextContent('pehle honi chahiye');
     expect(screen.getByRole('button', { name: 'CSV' })).toBeDisabled();

@@ -112,12 +112,15 @@ export function ReturningBody({ report, phone, chosen, onChoose }: { report: Ret
 }
 
 const CUSTOMERS_PAGE = 50;
-/** The customers behind a number of report 1. `token` reads them again after a call was made. */
-export function MonthCustomers({ choice, token, onCall }: { choice: MonthChoice; token: number; onCall: (customer: CrmMonthCustomer) => void }) {
+/** The customers behind a number (`total`) of report 1. `token` reads them again after a call was made. On a phone the button comes right after the name. */
+export function MonthCustomers({ choice, total, phone, token, onCall }: { choice: MonthChoice; total: number | undefined; phone: boolean; token: number; onCall: (customer: CrmMonthCustomer) => void }) {
   const { state, loadMore, retry } = usePagedList<CrmMonthCustomer>(`${choice.month}-${choice.group}-${token}`, cursor => listCrmMonthCustomers({ ...choice, limit: CUSTOMERS_PAGE, cursor }), describePosError);
   const title = `${GROUP_TEXT[choice.group]}, ${monthText(choice.month)}`;
+  const action: SheetColumn<CrmMonthCustomer> = { label: '', width: '22%', render: row => (row.follow_up.no_contact ? <Badge tone="danger">Rabta na karein</Badge>
+    : row.follow_up.open ? <Badge tone="info">Call pehle se baqi hai</Badge>
+    : row.active ? <Button size="sm" variant="secondary" aria-label={`Call banayein: ${row.name}`} onClick={() => onCall(row)}>Call banayein</Button> : null) };
   return (
-    <Panel title={title} about="Aakhri order aur orders aaj tak ke hain.">
+    <Panel title={title} about={`${total === undefined ? '' : `${count(total)} customers · `}Aakhri order aur orders aaj tak ke hain.`}>
       {state.status === 'loading' ? <LoadingState label="Customers aa rahe hain…" rows={4} />
         : state.status === 'error' ? <ErrorState title="Customers nahi aa sake" message={state.message} onRetry={retry} />
         : (
@@ -125,13 +128,12 @@ export function MonthCustomers({ choice, token, onCall }: { choice: MonthChoice;
             <Sheet<CrmMonthCustomer>
               label={title} minWidth="min-w-[640px]" rows={state.rows} rowKey={row => row.id}
               columns={[
-                { label: 'Customer', width: '34%', render: row => <CustomerName customer={row} /> },
+                { label: 'Customer', width: phone ? '30%' : '34%', render: row => <CustomerName customer={row} /> },
+                ...(phone ? [action] : []),
                 { label: 'Level', width: '14%', render: row => (row.level ? <LevelBadge level={row.level} /> : '—') },
                 { label: 'Aakhri order', width: '18%', render: row => (row.last_order_at ? lastOrderText(row.last_order_at) : '—') },
                 { label: 'Orders', width: '12%', numeric: true, render: row => count(row.order_count) },
-                { label: '', width: '22%', render: row => (row.follow_up.no_contact ? <Badge tone="danger">Rabta na karein</Badge>
-                  : row.follow_up.open ? <Badge tone="info">Call pehle se baqi hai</Badge>
-                  : row.active ? <Button size="sm" variant="secondary" aria-label={`Call banayein: ${row.name}`} onClick={() => onCall(row)}>Call banayein</Button> : null) },
+                ...(phone ? [] : [action]),
               ]}
             />
             {state.nextCursor ? <LoadMore noun="customers" state={state.more} onLoadMore={loadMore} /> : null}
@@ -147,21 +149,23 @@ export function MonthCustomers({ choice, token, onCall }: { choice: MonthChoice;
 export function TopBody({ report, seesSpend, phone }: { report: TopReport; seesSpend: boolean; phone: boolean }) {
   if (report.rows.length === 0) return <div className={CARD}><EmptyState title="Is muddat mein kisi customer ka order nahi" message="Koi aur muddat chunein." /></div>;
   const level: SheetColumn<CrmTopRow> = { label: 'Level', width: '14%', render: row => (row.level ? <LevelBadge level={row.level} /> : '—') };
+  const orders: SheetColumn<CrmTopRow> = { label: 'Orders', width: '11%', numeric: true, render: row => count(row.order_count) };
   const columns: SheetColumn<CrmTopRow>[] = [
     { label: '#', width: '6%', render: row => report.rows.indexOf(row) + 1 },
     { label: 'Customer', width: '28%', render: row => <CustomerName customer={row} /> },
     ...(phone ? [] : [level]),
-    { label: 'Orders', width: '11%', numeric: true, render: row => count(row.order_count) },
+    ...(phone ? [] : [orders]),
     ...(seesSpend ? [
       { label: 'Khareedari (Rs)', width: '15%', numeric: true, render: (row: CrmTopRow) => amount(row.spend) },
+      ...(phone ? [orders] : []),
       { label: 'Ausat bill (Rs)', width: '14%', numeric: true, render: (row: CrmTopRow) => (row.average ? amount(row.average) : '—') },
-    ] : []),
+    ] : phone ? [orders] : []),
     { label: 'Aakhri order', width: '12%', render: row => (row.last_order_at ? lastOrderText(row.last_order_at) : '—') },
     ...(phone ? [level] : []),
   ];
   return (
     <Panel title="Zyada khareedne wale">
-      <Sheet<CrmTopRow> label="Zyada khareedne wale" minWidth="min-w-[760px]" rows={report.rows} rowKey={row => row.id} columns={columns} />
+      <Sheet<CrmTopRow> label="Zyada khareedne wale" minWidth={phone ? 'min-w-[640px]' : 'min-w-[760px]'} rows={report.rows} rowKey={row => row.id} columns={columns} />
       <Note>{seesSpend ? 'Khareedari = ada hue bill, wapsi (refund) nikal kar. ' : ''}Upar ke 100 customers. Orders is muddat ke hain, aakhri order aaj tak ka.</Note>
     </Panel>
   );
@@ -326,7 +330,7 @@ export function ListsBody({ report: { weeks, limits }, part, onPart }: { report:
           ]}
         />
         <Note>
-          Har Itwar ki raat ko list mein kitne log thay, aur pichle hafte se farq. Hisaab aaj ki CRM hadon se hota hai (naye: {limits.crm_new_days} din mein pehla order; Rozana wale: {limits.crm_regular_days} din mein{' '}
+          Har Itwar ki raat ko list mein kitne log thay, aur pichle hafte se farq. Hisaab aaj ki CRM hadon se hota hai, jo POS setup mein Customer lists par badalti hain (naye: {limits.crm_new_days} din mein pehla order; Rozana wale: {limits.crm_regular_days} din mein{' '}
           {limits.crm_regular_orders}+ orders): had badlein to purane hafte bhi nayi had se bante hain.
         </Note>
       </Panel>

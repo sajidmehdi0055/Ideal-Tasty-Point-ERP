@@ -5,10 +5,10 @@ import type { CallsReport, FeedbackReport, ListsReport, ReturningReport, TopRepo
 export const returningCsv = ({ months }: ReturningReport) => csvFile(['month', 'new', 'returned', 'total', 'lost', 'running'],
   months.map(row => [text(row.month), num(row.new), num(row.returned), num(row.total), num(row.lost), text(String(row.running))]));
 
+/** Who may take the file may see Rs too (`customer.export` needs `customer.credit.manage`). */
 export function topCsv({ rows }: TopReport): string {
-  const money = rows.some(row => row.spend !== undefined);
-  return csvFile(['rank', 'name', 'phone', 'level', 'orders', ...(money ? ['spend', 'average_bill'] : []), 'last_order', 'active'], rows.map((row, index) => [
-    num(index + 1), text(row.name), text(row.phone), text(row.level?.name), num(row.order_count), ...(money ? [num(row.spend), num(row.average)] : []),
+  return csvFile(['rank', 'name', 'phone', 'level', 'orders', 'spend', 'average_bill', 'last_order', 'active'], rows.map((row, index) => [
+    num(index + 1), text(row.name), text(row.phone), text(row.level?.name), num(row.order_count), num(row.spend), num(row.average),
     moment(row.last_order_at), text(String(row.active))]));
 }
 

@@ -67,7 +67,8 @@ function ReportsScreen() {
 
   const [today] = useState(karachiToday);
   const report = REPORTS.find(entry => entry.value === params.get('report'))?.value ?? 'returning';
-  const range: CrmRange = { from: params.get('from') ?? startOf(today), to: params.get('to') ?? today };
+  // Not straight from the address: that comes a moment later, and a date being typed would be lost.
+  const [range, setRange] = useState<CrmRange>(() => ({ from: params.get('from') ?? startOf(today), to: params.get('to') ?? today }));
   const error = rangeError(range);
   const orderType = oneOf(ORDER_TYPES, params.get('order_type'));
   const sort = !seesSpend || params.get('sort') === 'orders' ? 'orders' as const : 'spend' as const;
@@ -81,7 +82,12 @@ function ReportsScreen() {
   const date = (label: string, name: 'from' | 'to') => (
     <label className="flex flex-col gap-1 text-[13px] font-semibold text-ink-secondary sm:flex-row sm:items-center sm:gap-2">
       {label}
-      <input type="date" className={`${FIELD} sm:w-[150px]`} value={range[name]} max="2099-12-31" onChange={event => set({ [name]: event.target.value, month: null, group: null })} />
+      <input type="date" className={`${FIELD} sm:w-[150px]`} value={range[name]} max="2099-12-31" onChange={event => {
+        const { value } = event.target;
+        setRange(current => ({ ...current, [name]: value }));
+        // A half-typed date stays out of the address.
+        set({ ...(isValidCalendarDate(value) ? { [name]: value } : {}), month: null, group: null });
+      }} />
     </label>
   );
   const body: Record<CrmReportCode, () => ReactNode> = {
@@ -134,6 +140,7 @@ function ReportsScreen() {
 
 function Returning({ range, phone, chosen, onChoose }: { range: CrmRange; phone: boolean; chosen: MonthChoice | null; onChoose: (choice: MonthChoice) => void }) {
   const { load, retry } = useReport(JSON.stringify(range), () => getCrmReturning(range));
+  const row = load.status === 'live' ? load.report.months.find(entry => entry.month === chosen?.month) : undefined;
   const [calling, setCalling] = useState<CrmMonthCustomer | null>(null);
   const [token, setToken] = useState(0);
   const done = () => {
@@ -143,7 +150,7 @@ function Returning({ range, phone, chosen, onChoose }: { range: CrmRange; phone:
   return (
     <>
       <Loaded load={load} retry={retry}>{report => <ReturningBody report={report} phone={phone} chosen={chosen} onChoose={onChoose} />}</Loaded>
-      {chosen ? <MonthCustomers choice={chosen} token={token} onCall={setCalling} /> : null}
+      {chosen ? <MonthCustomers choice={chosen} total={row && { NEW: row.new, RETURNED: row.returned, LOST: row.lost }[chosen.group]} phone={phone} token={token} onCall={setCalling} /> : null}
       {calling ? <MakeCallsDialog customers={[{ id: calling.id, name: calling.name }]} onMade={done} onClose={done} /> : null}
     </>
   );

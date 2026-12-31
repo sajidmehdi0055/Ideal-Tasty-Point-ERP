@@ -45,3 +45,9 @@ Backend: `domain/crm-reports.ts`, `domain/crm-reports-csv.ts`, `persistence/crm-
 ## 5. Acceptance
 
 AC-1 each figure of a hand-counted example, at the edges of month, day (Karachi) and 60 / 7 days; AC-2 the number of a month equals its customers over all pages; AC-3 the last Sunday's counts equal the lists' own rule at that moment; AC-4 rights and branches (R-1); AC-5 the CSV equals the report and its times are Karachi; AC-6 screens as the designs at 1360 and 390 px; AC-7 the tests of CRM-1 to CRM-4, 9.1, 9.4, permissions and navigation stay green.
+
+## 6. Review record
+
+Independent combined QA + Security review (same provider as the builder) of `0220de5f`, 2026-12-31: **FAIL**, one MAJOR: a date could not be typed by keyboard in "Se" / "Tak". Everything else passed: typecheck, lint, builds, backend unit 1856, chosen integration 9 files / 125, frontend (POS, app, permissions, lib) 94 files / 1434; the figures of all five reports equal the reviewer's own calculation over random data with edges of one millisecond, in five time zone settings; rights, leaks and input; 60,000 orders in under 0.6 s. Fixed after it: the MAJOR, the columns of an empty top CSV, the number over a month's customers, the phone order of the columns, and four tests that broken code would have passed. The fixes are re-checked before the push.
+
+Left as is: the filters stand below the tabs and the tabs look raised (the look of all tabs since UI Counter 2); "Rozana wale" as on the lists screen; after a call the month's list starts at its first 50 again; a forged cursor with an impossible time zone answers 500 without a leak (shared `timestampText`, on main). **Not run: the full backend and frontend suites (the Master, at the merge).**
