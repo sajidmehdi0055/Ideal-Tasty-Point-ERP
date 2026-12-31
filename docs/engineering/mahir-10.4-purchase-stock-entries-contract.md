@@ -198,3 +198,10 @@ Fresh from zero, re-run no-op, Down = schema of 0750 exactly, Up again the same,
 - Left as they are: the statement shows an old cash payment as "Cash" (list and payment say "jagah nahi likhi"); an account switched off in the same moment is refused without the number of its part.
 - Not from this slice: `mahir-7.4-identity-lock-order-postgres.test.ts:214` failed in the reviewer's environment also on main 20735f78 (timing).
 - Deploy: API, migration 0770 and screens together, then `runtime-grants.sql`. The full suites are run by the Master at the merge.
+
+## 12. Reviews of 10.4b (2026-12-31)
+- 0ff1de53 (backend and screens): Security PASS WITH NOTES; QA **FAIL**: a late paper made the food cost of an earlier month wrong, and `inventory-settings-postgres` was not adapted to 0830.
+- Fixed in 0626c1fc: a month could be closed around `acc_close_month` by direct SQL, lines added later to a saved bill, receipt or return, a paper posted while it was still being written. Fixed in c62d8d49: closing stock and books of a month hold the same papers, a late paper without an entry holds up the lock, places with goods of the last day written later are listed as not counted, words of the print, six missing tests.
+- Left as they are: if an earlier month really changes after a later one was closed, the later month shows a difference on Checks until it is reopened and closed again.
+- Not from this slice: `mahir-4.7-closing` ("two DAILY starts") and `mahir-7.4-identity-lock-order` fail now and then by timing.
+- Deploy: after 10.4a; API, migration 202612310830 and screens together, backup first, then `runtime-grants.sql`; the first run writes every paper since the start day. The full suites are run by the Master at the merge.
