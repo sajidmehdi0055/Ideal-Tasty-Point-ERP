@@ -1,7 +1,7 @@
 # UI Counter 7: the "Due" button (taala)
 
 Authority: owner PKQ-336 (b), PKQ-338, PKQ-378 (2026-12-31). Module: POS; one read function pair of Accounts (10.3). Touches money: two reviewers.
-Migration `202612310850_pos_due_orders.sql`, grants at the end of `runtime-grants.sql`. No new permission, no new dependency. DEFAULT = the Master's to confirm.
+Migration `202612310850_pos_due_orders.sql`, grants at the end of `runtime-grants.sql`. No new permission, no new dependency. DEFAULT = taken by the chat, told to the owner (PKQ-378), open to change. Branch `feat/ui-counter-7-due-button`: UI Counter 6 (with 5) + `fix/counter-bugs-1` + `fix/counter-bugs-2`, all from main 20735f78; merging this one head brings all of them.
 Paths below without a folder are `backend/src/pos/persistence/`; migrations by their number.
 
 ## 1. Rules
@@ -91,3 +91,7 @@ Writes: the row; if a rider had it, RIDER_OVERDUE_RESOLVED (outcome DUE) and his
 Integration: who may press (403 without `pos.payment.take`; other branch 404); names (own, typed, missing); every refusal of 7; rider's order today and carried over; receipt with a Due order in it; each action of 3 in both days; close with Due / with plain unpaid / with Due not Done; pay in a later day and shift; undo and Due again; two sessions for each race of 6; day report, Z, Sale report, dashboard and accounts checks over the walk of 5 with 0 differences; floor; history. Migration: fresh, repeat, Down / Up identical, Down refused with data, existing chart, grants. Unit: due rows, live row, report text, chart seed.
 `pos5-migration-postgres.test.ts` pins the list of migrations: add 0850 (58 names).
 Mutations that must fail a test: `NOT pos_order_is_due` out of the day guard or the bill guard; the day lock out of the removal; `h.closed_at <= t.at` out of the day facts; the view back to `pos_rider_handover` in R1; WRITTEN_OFF for DUE in history; the API's Due exception made for every order.
+
+## 9. Screens
+`lists/DueDialog.tsx` (the window: amount, the order's own name or a typed one, phone, the rider's note), opened by the lock button of a Delivery row (the last one) and by "Due" in the order's payment block (every other type). `lists/DueOrders.tsx` opens on the new tab "Orders" (rows with `in_due_since`, newest first, from the customer rows it already reads; no new read). "Paisay lo" = the window each due already had. "Due se nikalein" only for an order of the open day. Everywhere else: badge "Due", no Edit / Add items / part cancel / discount / charge / hand-over button; the server refuses them anyway. The day-close window names the Due orders that stay; reports and the dashboard have a "Due orders" line.
+Deploy: API, migration 0850 and screens together, then `runtime-grants.sql`; the live copy (Sync) needs a fresh full copy.

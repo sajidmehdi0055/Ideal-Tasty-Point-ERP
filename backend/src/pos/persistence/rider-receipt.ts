@@ -120,7 +120,7 @@ export async function receiveFromRider(pool: Pool, auth: AuthContext, riderId: s
     if (otherRider.length > 0) throw new AppError(409, 'HANDOVER_OTHER_RIDER', "An order is out with another rider", { handover_ids: otherRider });
     const notOut = handovers.filter(h => h.status !== 'OUT').map(h => h.id);
     if (notOut.length > 0) {
-      throw new AppError(409, 'HANDOVER_NOT_OUT', 'An order was already received', { handovers: (await readHandovers(client, notOut)).map(brief) });
+      throw new AppError(409, 'HANDOVER_NOT_OUT', 'An order was already received or put in Due orders', { handovers: (await readHandovers(client, notOut)).map(brief) });
     }
     // (7) the slips, in id order: this rider, change given and not back.
     const slips = (await client.query<LockedSlip>({
