@@ -115,6 +115,8 @@ export interface ApprovalRequest {
   /** Mahir 1.11 Amendment 1: the customer of a BLACKLIST request; null for the order kinds. */
   customer: { id: string; name: string; phone: string } | null;
   bill_number: number | null;
+  /** Mahir 11.3: the bill's number as printed. */
+  bill_label: string | null;
   shift_counter_name: string | null;
   requested_by_name: string; reason: string; created_at: string;
   action: DiscountInput | CancelInput | RefundInput | BlacklistAction;
@@ -150,6 +152,8 @@ export interface RefundReceipt {
   lines: { label: string; quantity: number }[];
   parts: { method_name: string; amount: Money; reference: string | null; customer_name: string | null }[];
   amount: Money; tax_amount: Money; reason: string; refunded_by_name: string; approved_by_name: string | null; counter_name: string | null;
+  /** Mahir 11.3: `tax_amount` per rate. */
+  tax_lines: TaxLine[];
   credit?: { customer_name: string; outstanding_after: Money; advance_after: Money } | null;
 }
 

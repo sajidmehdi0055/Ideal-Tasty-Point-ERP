@@ -78,8 +78,8 @@ export interface RiderReceiptLine {
   handover_id: string; order_number: number; token_no: number | null; customer_name: string; area_name: string;
   paid_before: boolean; amount: Money; method_name: string | null; method_kind: Exclude<MethodKind, 'CREDIT'> | null;
   reference: string | null; bill_number: number | null;
-  /** Mahir 11.3: what was received for it (the bill's total); `amount` stays the slip's amount. */
-  received: Money;
+  /** Mahir 11.3: what was received for it (the bill's total); `amount` stays the slip's amount; the bill's number as printed. */
+  received: Money; bill_label: string | null;
 }
 export interface RiderReceipt {
   id: string; receipt_number: number; rider: { id: string; name: string; phone: string };

@@ -86,7 +86,7 @@ interface OrderPrintDb extends TaxColumns {
   delivery_area_name: string | null; delivery_area_name_ur: string | null; delivery_charge: string; delivery_charge_changed: boolean;
   handover: {
     rider_name: string; status: 'OUT' | 'SETTLED'; paid_before: boolean; subtotal: string | null; delivery_charge: string | null;
-    tax_mode: TaxSetting['mode'] | null; tax_rate: string | null; tax_label: string | null; tax_amount: string | null; amount_due: string; digital_due: string | null;
+    tax_mode: TaxSetting['mode'] | null; tax_rate: string | null; tax_label: string | null; tax_amount: string | null; amount_due: string; digital_due: string | null; digital_tax_rate: string | null;
     cancelled_total: string; discount_total: string;
   } | null;
 }
@@ -124,7 +124,7 @@ async function readOrderPrint(db: Db, orderId: string, at: string | null = null)
                   EXISTS (SELECT 1 FROM pos_delivery_charge_change dc WHERE dc.order_id = o.id) AS delivery_charge_changed,
                   (SELECT jsonb_build_object('rider_name', r.name, 'status', h.status, 'paid_before', h.paid_before, 'subtotal', h.subtotal::text,
                             'delivery_charge', h.delivery_charge::text, 'tax_mode', h.tax_mode, 'tax_rate', h.tax_rate::text, 'tax_label', h.tax_label,
-                            'tax_amount', h.tax_amount::text, 'amount_due', h.amount_due::text, 'digital_due', h.digital_due::text, 'cancelled_total', h.cancelled_total::text,
+                            'tax_amount', h.tax_amount::text, 'amount_due', h.amount_due::text, 'digital_due', h.digital_due::text, 'digital_tax_rate', h.digital_tax_rate::text, 'cancelled_total', h.cancelled_total::text,
                             'discount_total', h.discount_total::text)
                      FROM pos_rider_handover h JOIN pos_rider r ON r.id = h.rider_id WHERE h.order_id = o.id) AS handover
            FROM pos_order o
@@ -180,7 +180,7 @@ export async function billReceipt(db: Db, bill: Bill, options: { duplicate: bool
     delivery_area_name: print.delivery_area_name, delivery_area_name_ur: print.delivery_area_name_ur,
     rider_name: bill.rider_receipt_number !== null ? print.handover?.rider_name ?? null : null,
     rider_receipt_number: bill.rider_receipt_number,
-    tax_lines: bill.tax_lines, bill_label: bill.bill_label, tax_invoice: bill.tax_invoice, digital_total: null,
+    tax_lines: bill.tax_lines, bill_label: bill.bill_label, tax_invoice: bill.tax_invoice, digital_total: null, digital_rate: null,
   };
 }
 
@@ -216,5 +216,6 @@ export async function unpaidReceipt(db: Db, orderId: string): Promise<Receipt> {
     delivery_charge: figures.delivery_charge, delivery_charge_changed: print.delivery_charge_changed,
     delivery_area_name: print.delivery_area_name, delivery_area_name_ur: print.delivery_area_name_ur, rider_name: out?.rider_name ?? null,
     rider_receipt_number: null, tax_lines: unpaidTaxLines(tax, figures.total, digital !== null), bill_label: null, tax_invoice: null, digital_total: digital,
+    digital_rate: digital === null ? null : out ? out.digital_tax_rate : rates!.digital_rate,
   };
 }

@@ -92,7 +92,7 @@ describe('received on the same day (day 1)', () => {
     const answer = await handOver([first, second], '500');
     expect(answer.slip).toMatchObject({ orders_due: '2300.00', bring_back: '2800.00' });
     expect(answer.slip.handovers.map((x: Json) => [x.amount_due, x.digital_total, x.tax.amount])).toEqual([['1150.00', '1080.00', '150.00'], ['1150.00', '1080.00', '150.00']]);
-    expect(answer.customer_bills[0]).toMatchObject({ kind: 'UNPAID_BILL', total: '1150.00', digital_total: '1080.00', tax_lines: [{ tax_group: 'CASH', amount: '150.00' }] });
+    expect(answer.customer_bills[0]).toMatchObject({ kind: 'UNPAID_BILL', total: '1150.00', digital_total: '1080.00', digital_rate: '8.00', tax_lines: [{ tax_group: 'CASH', amount: '150.00' }] });
     const detail = await get('Cashier', `/api/pos/orders/${first.id}`);
     expect(detail.figures).toMatchObject({ bill_total: '1150.00', digital_total: '1080.00' });
     expect(detail.rider_handover).toMatchObject({ amount_due: '1150.00', digital_total: '1080.00' });
@@ -108,6 +108,7 @@ describe('received on the same day (day 1)', () => {
     const { receipt } = done.json();
     expect(receipt).toMatchObject({ orders_total: '2230.00', change_total: '500.00', cash_total: '1650.00', non_cash_total: '1080.00' });
     expect(receipt.lines.map((x: Json) => [x.method_kind, x.amount, x.received])).toEqual([['CASH', '1150.00', '1150.00'], ['CARD', '1150.00', '1080.00']]);
+    expect(receipt.lines.map((x: Json) => x.bill_label)).toEqual(receipt.lines.map((x: Json) => String(x.bill_number)));
     expect(await owes()).toBe('0.00');
     expect((await billOf(first))).toMatchObject({ total: '1150.00', tax_lines: [{ tax_group: 'CASH', rate: '15.00', base: '1000.00', amount: '150.00' }] });
     expect((await billOf(second))).toMatchObject({ total: '1080.00', tax_lines: [{ tax_group: 'DIGITAL', rate: '8.00', base: '1000.00', amount: '80.00' }] });
@@ -130,8 +131,10 @@ describe('received on the same day (day 1)', () => {
       expect([(await put(body)).statusCode, (await put(body)).json()]).toEqual([409, expect.objectContaining({ error: 'TAX_LOCKED_RIDERS_OUT', count: 1 })]);
     }
     await set({ tax: tax('EXCLUSIVE'), bill_mark: 'ITP' });
-    expect((await receive([[of(slip, sent), methods.card]], '1080')).statusCode).toBe(201);
+    const { receipt } = (await receive([[of(slip, sent), methods.card]], '1080')).json();
     expect((await billOf(sent)).bill_label).toMatch(/^ITP-\d+$/);
+    expect(receipt.lines[0]).toMatchObject({ bill_label: (await billOf(sent)).bill_label });
+    expect((await get('Cashier', `/api/pos/rider-receipts/${receipt.id}`)).lines).toEqual(receipt.lines);
   });
 
   it('a write-off is the cash total; an order discounted to nothing is received with no part, also "by card"', async () => {

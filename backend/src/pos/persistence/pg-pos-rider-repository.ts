@@ -16,7 +16,7 @@ import { receiveFromRider } from './rider-receipt.js';
 import { markDelivered } from './rider-delivered.js';
 import { readDispatcher } from './rider-dispatcher-sql.js';
 import { readRiderPerformance, readRiderReturned } from './rider-hub-store.js';
-import { brief, HANDOVER_SELECT, listRiderRows, readOutstanding, readReceipt, readSlip, RECEIPT_SELECT, toHandover, type HandoverDb } from './rider-sql.js';
+import { brief, HANDOVER_SELECT, listRiderRows, readOutstanding, readReceipt, readSlip, RECEIPT_SELECT, toHandover, toReceipt, type HandoverDb, type ReceiptDb } from './rider-sql.js';
 import { areas, createArea, createRider, patchArea, patchRider, riderNotFound, riders, setPlannedRider } from './rider-store.js';
 import { ts } from './sql-time.js';
 import { ORDER_DIGITAL, ORDER_ROW_FROM, ORDER_ROW_SELECT, toOrderRow, type OrderRowDb } from './order-sql.js';
@@ -121,7 +121,7 @@ export class PgPosRiderRepository implements PosRiderRepository {
 
   async receipts(query: ReceiptsQuery, auth: AuthContext): Promise<Page<RiderReceipt>> {
     const cursor = query.cursor ?? null;
-    const rows = (await readerFor(this.pool).query<RiderReceipt & { sort_text: string }>({
+    const rows = (await readerFor(this.pool).query<ReceiptDb & { sort_text: string }>({
       name: 'pos4-receipts',
       text: `${RECEIPT_SELECT.replace('SELECT t.id,', 'SELECT t.created_at::text AS sort_text, t.id,')}
              WHERE t.branch_id = $1 AND ($2::uuid IS NULL OR sh.business_day_id = $2) AND ($3::uuid IS NULL OR t.rider_id = $3)
@@ -129,7 +129,7 @@ export class PgPosRiderRepository implements PosRiderRepository {
              ORDER BY t.created_at DESC, t.id DESC LIMIT $6`,
       values: [auth.branchId, query.day_id ?? null, query.rider_id ?? null, cursor?.[0] ?? null, cursor?.[1] ?? null, query.limit + 1],
     })).rows;
-    return toPage(rows, query.limit, row => [row.sort_text, row.id], ({ sort_text: _s, ...row }) => { void _s; return row; });
+    return toPage(rows, query.limit, row => [row.sort_text, row.id], ({ sort_text: _s, ...row }) => { void _s; return toReceipt(row); });
   }
 
   async receipt(id: string, auth: AuthContext): Promise<RiderReceipt> {

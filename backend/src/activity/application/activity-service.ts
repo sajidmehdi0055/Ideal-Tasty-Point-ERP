@@ -10,14 +10,14 @@ import { CSV_EXPORT_MAX_ROWS } from '../../platform/text/csv.js';
 import { likePattern, toPage, type Page } from '../../platform/validation/paging.js';
 import { namesOf as posNames, idsFor as posIds, orderByNumber } from '../../pos/application/activity-read-contract.js';
 
+import { parseBillNo } from '../../pos/domain/bill-tax.js';
 import type { OrderHistory, OrderHistoryEvent } from '../../pos/domain/order-history.js';
 import type { PosOrder } from '../../pos/domain/order-types.js';
 import { accessOf } from '../domain/access.js';
 import { type Activity, type ActivityLogRow, type IdsByEntity, type NamesByEntity, type Section } from '../domain/activity-types.js';
 import { activityCsv, present } from '../domain/present.js';
 import {
-  activityFiltersSchema, activityQuerySchema, countsQuerySchema, DAY_MS, NAME_SEARCH_DAYS, noQuerySchema, numberSearch, orderTrailQuerySchema, rangeOf,
-  type ActivityFilters,
+  activityFiltersSchema, activityQuerySchema, countsQuerySchema, DAY_MS, NAME_SEARCH_DAYS, noQuerySchema, numberSearch, orderTrailQuerySchema, rangeOf, type ActivityFilters,
 } from '../domain/schemas.js';
 import { readLogCounts, readLogPage, readOrderEvents, type LogFilter } from '../persistence/activity-store.js';
 
@@ -49,9 +49,8 @@ export class ActivityService {
     const { auth, sections, hidden, unsearched } = this.caller(context);
     const { limit, cursor, ...filters } = activityQuerySchema.parse(query ?? {});
     const filter = this.filterOf(auth, sections, hidden, filters);
-    const term = termOf(filters, filter);
     return this.read(async client => {
-      const ids = await searchIds(client, auth.branchId, term, unsearched);
+      const ids = await searchIds(client, auth.branchId, filters.search, filter, unsearched);
       const rows = await readLogPage(client, {
         ...filter, important: filters.section === 'important', ids, before: cursor ? { at: cursor[0], id: cursor[1] } : null, limit: limit + 1,
       });
@@ -82,9 +81,8 @@ export class ActivityService {
     const { auth, sections, hidden, unsearched } = this.caller(context);
     const filters = activityFiltersSchema.parse(query ?? {});
     const filter = this.filterOf(auth, sections, hidden, filters);
-    const term = termOf(filters, filter);
     const rows = await this.read(async client => {
-      const ids = await searchIds(client, auth.branchId, term, unsearched);
+      const ids = await searchIds(client, auth.branchId, filters.search, filter, unsearched);
       const found: ActivityLogRow[] = [];
       for (;;) {
         const last = found.at(-1);
@@ -170,20 +168,25 @@ async function loadNames(client: PoolClient, branchId: string, ids: IdsByEntity)
   return names;
 }
 
-function termOf(filters: Pick<ActivityFilters, 'search'>, range: { from: string; to: string }): SearchTerm | null {
-  if (filters.search === undefined) return null;
-  const number = numberSearch(filters.search);
-  if (number) return { number };
+/**
+ * Contract 7: the typed text becomes record ids here and never reaches an audit row; the newest 50 of all modules. A document
+ * number is searched in the whole range, a name in 7 days. Mahir 11.3: a text that could also be a bill number with any mark
+ * ("itp41", "K2-41") is a name when no document has it.
+ */
+async function searchIds(client: PoolClient, branchId: string, typed: string | undefined, range: { from: string; to: string }, unsearched: readonly string[]): Promise<string[] | null> {
+  if (typed === undefined) return null;
+  const idsOf = async (term: SearchTerm) => {
+    const found: { id: string; at: string }[] = [];
+    for (const read of [posIds, inventoryIds, accountIds, identityIds]) found.push(...await read(client, branchId, term, unsearched));
+    return found.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0)).slice(0, SEARCH_MAX_IDS).map(row => row.id);
+  };
+  const number = numberSearch(typed);
+  if (number) return idsOf({ number });
+  const marked = parseBillNo(typed);
+  const documents = marked ? await idsOf({ number: { prefix: marked.mark, digits: marked.number } }) : [];
+  if (documents.length > 0) return documents;
   if (Date.parse(range.to) - Date.parse(range.from) > NAME_SEARCH_DAYS * DAY_MS) {
     throw new AppError(400, 'VALIDATION_ERROR', `Naam se talash ${NAME_SEARCH_DAYS} din tak`);
   }
-  return { pattern: likePattern(filters.search) };
-}
-
-/** Contract 7: the typed text becomes record ids here and never reaches an audit row; the newest 50 of all modules. */
-async function searchIds(client: PoolClient, branchId: string, term: SearchTerm | null, unsearched: readonly string[]): Promise<string[] | null> {
-  if (term === null) return null;
-  const found: { id: string; at: string }[] = [];
-  for (const read of [posIds, inventoryIds, accountIds, identityIds]) found.push(...await read(client, branchId, term, unsearched));
-  return found.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0)).slice(0, SEARCH_MAX_IDS).map(row => row.id);
+  return idsOf({ pattern: likePattern(typed) });
 }

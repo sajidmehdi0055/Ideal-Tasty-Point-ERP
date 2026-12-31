@@ -180,8 +180,9 @@ function billsFrom(branchId: string, dayIds: string[], query: BillsQuery) {
   if (query.cashier_id !== undefined) where.push(`s.cashier_id = ${p(query.cashier_id)}::uuid`);
   if (query.method !== undefined) where.push(`EXISTS (SELECT 1 FROM pos_payment fp WHERE fp.bill_id = b.id AND fp.method_id = ${p(query.method)}::uuid)`);
   if (query.number !== undefined) {
-    const number = p(query.number);
-    where.push(`(b.bill_number = ${number}::bigint OR o.order_number = ${number}::bigint)`);
+    const number = p(query.number.number);
+    where.push(query.number.mark === null ? `(b.bill_number = ${number}::bigint OR o.order_number = ${number}::bigint)`
+      : `b.bill_number = ${number}::bigint AND b.bill_mark = ${p(query.number.mark)}`);
   }
   const text = `FROM t JOIN pos_bill b ON b.business_day_id = t.id AND b.paid_at <= t.at JOIN pos_order o ON o.id = b.order_id JOIN pos_shift s ON s.id = b.shift_id
     WHERE ${['b.branch_id = $1', ...where].join(' AND ')}`;

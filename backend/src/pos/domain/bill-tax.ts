@@ -72,6 +72,11 @@ export function paidByGroup(parts: readonly { amount: string; tax_group: TaxGrou
 export const BILL_MARK = /^[A-Z][A-Z0-9]{0,7}$/;
 /** The number as it stands on the bill, built only here: "ITP-15240", without a mark "15240". */
 export const billLabel = (mark: string | null, number: number | string): string => (mark === null ? String(number) : `${mark}-${number}`);
+/** A record that may name a bill, as it is answered: the bill's mark becomes the number as printed (null without a bill). */
+export function withLabel<T extends { bill_mark: string | null; bill_number: number | null }>(row: T): Omit<T, 'bill_mark'> & { bill_label: string | null } {
+  const { bill_mark: mark, ...rest } = row;
+  return { ...rest, bill_label: row.bill_number === null ? null : billLabel(mark, row.bill_number) };
+}
 
 export interface BillNo { mark: string | null; number: string }
 /** A bill number as a person types it: "15240", "#15240", "ITP-15240", "itp15240" (a mark of letters only); else null. */

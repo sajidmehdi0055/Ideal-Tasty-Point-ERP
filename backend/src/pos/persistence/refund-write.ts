@@ -291,7 +291,7 @@ export async function refundReceipt(client: Pick<PoolClient, 'query'>, refund: R
       method_name: part.payout_kind === 'CASH' && part.method_kind !== 'CASH' ? `${part.method_name} — paid in cash` : part.method_name,
       amount: part.amount, reference: part.reference, customer_name: part.customer?.name ?? null,
     })),
-    amount: refund.amount, tax_amount: refund.tax_amount, reason: refund.reason, refunded_by_name: refund.refunded_by_name,
+    amount: refund.amount, tax_amount: refund.tax_amount, tax_lines: refund.tax_lines, reason: refund.reason, refunded_by_name: refund.refunded_by_name,
     approved_by_name: refund.approved_by_name, counter_name: refund.counter_name,
     credit: reversal && split ? { customer_name: reversal.name, outstanding_after: split.outstanding, advance_after: split.advance } : null,
   };

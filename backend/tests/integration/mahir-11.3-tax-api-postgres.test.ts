@@ -180,7 +180,7 @@ describe('paying with two rates, tax added (15 % cash, 8 % digital)', () => {
     const sent = await order();
     expect(sent.figures).toMatchObject({ bill_total: '1150.00', digital_total: '1080.00', tax: { rate: '15.00', amount: '150.00' } });
     const { receipt } = await get(`/api/pos/orders/${sent.id}/bill`);
-    expect(receipt).toMatchObject({ kind: 'UNPAID_BILL', total: '1150.00', digital_total: '1080.00', bill_label: null, tax_invoice: null,
+    expect(receipt).toMatchObject({ kind: 'UNPAID_BILL', total: '1150.00', digital_total: '1080.00', digital_rate: '8.00', bill_label: null, tax_invoice: null,
       tax: { mode: 'EXCLUSIVE', rate: '15.00', label: 'GST', amount: '150.00' }, tax_lines: [{ tax_group: 'CASH', rate: '15.00', base: '1000.00', amount: '150.00' }] });
     const day = (await get('/api/pos/start')).day.id;
     const list = async () => (await h.ok('Manager', 'GET', `/api/pos/orders?state=IN_KITCHEN&day_id=${day}&view=full`)).json().find((x: Json) => x.id === sent.id);
@@ -239,7 +239,7 @@ describe('tax included, one rate, no tax', () => {
     expect(none.bill).toMatchObject({ total: '1000.00', tax: null, tax_lines: [], tax_invoice: null, bill_label: String(none.bill.bill_number) });
     expect(none.receipt).toMatchObject({ tax: null, tax_lines: [], digital_total: null });
     const { receipt } = await get(`/api/pos/orders/${(await order()).id}/bill`);
-    expect(receipt).toMatchObject({ total: '1000.00', tax: null, tax_lines: [], digital_total: null });
+    expect(receipt).toMatchObject({ total: '1000.00', tax: null, tax_lines: [], digital_total: null, digital_rate: null });
   });
 
   it('browser = server: any typed part and the rest that restOfBill gives is a payment of the bill', async () => {
@@ -407,7 +407,10 @@ describe('refunds', () => {
     expect([one.tax_amount, one.tax_lines, one.bill_label]).toEqual(['7.41', [{ tax_group: 'DIGITAL', rate: '8.00', base: '92.59', amount: '7.41' }], String(bill.bill_number)]);
     const two = await refundOk(bill, [[cash, '200']], '1015');
     expect([two.tax_amount, two.tax_lines]).toEqual(['26.09', [{ tax_group: 'CASH', rate: '15.00', base: '173.91', amount: '26.09' }]]);
-    const rest = await refundOk(bill, [[card, '440'], [cash, '375']], '815');
+    const both = await refund(bill, [[card, '440'], [cash, '375']], '815');
+    const { refund: rest, receipt } = both.json();
+    // The refund slip has the tax per rate.
+    expect(receipt).toMatchObject({ tax_amount: '81.50', tax_lines: rest.tax_lines });
     expect([rest.tax_amount, rest.tax_lines.map((x: Json) => x.amount)]).toEqual(['81.50', ['48.91', '32.59']]);
     expect((await rows('SELECT sum(tax_amount)::text AS tax, sum(digital_tax_amount)::text AS digital FROM pos_refund WHERE bill_id = $1', [bill.id]))[0]).toEqual({ tax: '115.00', digital: '40.00' });
     const [audit] = await rows(`SELECT after_data AS a FROM pos_money_audit WHERE entity_type = 'REFUND' AND entity_id = $1`, [one.id]);
@@ -489,6 +492,47 @@ describe('the bill number, its mark, the tax invoice', () => {
     expect(wise.rows.find((x: Json) => x.bill_number === n)).toMatchObject({ bill_label: `ITP-${n}` });
     expect((await h.ok('Manager', 'GET', `/api/pos/reports/bills.csv?from=${today}&to=${today}&number=${n}`)).body.split('\r\n')
       .find(line => line.startsWith(`${n},`))).toMatch(new RegExp(`,ITP-${n}$`));
+    // Bill wise: with the mark only that bill; another mark finds nothing.
+    for (const typed of [`ITP-${n}`, `itp${n}`]) expect((await get(`/api/pos/reports/bills?from=${today}&to=${today}&number=${typed}`)).rows.map((x: Json) => x.id)).toEqual([marked.bill.id]);
+    expect((await get(`/api/pos/reports/bills?from=${today}&to=${today}&number=K2-${n}`)).rows).toEqual([]);
+    expect((await h.call('Manager', 'GET', `/api/pos/reports/bills?from=${today}&to=${today}&number=ITP`)).statusCode).toBe(400);
+  });
+
+  it('the activity search takes it with its mark in the whole range; a name that looks like one is still a name', async () => {
+    await set({ tax: TAX(), method_groups: groups('DIGITAL'), bill_mark: 'ITP' });
+    const paid = (await f.paid('Cashier', thousand(), f.payment('1150', [f.cash('1150')]))).bill;
+    const n = paid.bill_number as number;
+    const search = async (typed: string, range = '') => h.call('Owner', 'GET', `/api/activity?section=all&search=${encodeURIComponent(typed)}${range}`);
+    const long = `&from=${new Date(Date.now() - 20 * 86_400_000).toISOString()}&to=${new Date(Date.now() + 60_000).toISOString()}`;
+    for (const typed of [`ITP-${n}`, `itp${n}`, `#ITP-${n}`]) {
+      for (const range of ['', long]) {
+        const found = (await search(typed, range)).json() as Json[];
+        expect([typed, found.length > 0, found.every(x => x.changes.some((c: Json) => c.after === `ITP-${n}`))]).toEqual([typed, true, true]);
+      }
+    }
+    expect((await search(`KHI-${n}`)).json()).toEqual([]);
+    await f.customer({ name: `Zed${n}` });
+    expect(((await search(`zed${n}`)).json() as Json[]).map(x => x.text)).toEqual([expect.stringContaining(`Zed${n}`)]);
+    const refusedName = await search(`zed${n}`, long);
+    expect([refusedName.statusCode, refusedName.json().message]).toEqual([400, 'Naam se talash 7 din tak']);
+  });
+
+  it('every list that names a bill has the number as printed: the shift, the customer account, the approval requests', async () => {
+    await set({ tax: TAX(), method_groups: groups('DIGITAL'), bill_mark: 'ITP' });
+    const customer = await f.customer({ credit_limit: '50000' });
+    const { bill } = await f.paid('Cashier', thousand(), f.payment('1150', [f.cash('150'), f.credit('1000', customer.id)]));
+    const label = `ITP-${bill.bill_number}`;
+    const entries = (await f.currentShift('Cashier')).entries as Json[];
+    expect(entries.find(x => x.bill_number === bill.bill_number)).toMatchObject({ kind: 'SALE', bill_label: label });
+    expect(entries.find(x => x.kind === 'FLOAT') ?? { bill_number: null, bill_label: null }).toMatchObject({ bill_number: null, bill_label: null });
+    expect(((await get(`/api/pos/customers/${customer.id}/ledger`)) as Json[])[0]).toMatchObject({ kind: 'CHARGE', bill_number: bill.bill_number, bill_label: label });
+    const asked = await h.call('Cashier', 'POST', `/api/pos/bills/${bill.id}/refunds`, { parts: [{ payment_id: part(bill, 'CASH').id, amount: '50' }], reason: 'Too salty', expected_refundable: '1150' }, { 'idempotency-key': key() });
+    expect(asked.json().approval_request).toMatchObject({ bill_label: label });
+    expect(asked.json().approval_request).not.toHaveProperty('bill_mark');
+    const sent = await order();
+    await h.call('Cashier', 'POST', `/api/pos/orders/${sent.id}/discounts`, { line_id: null, kind: 'PERCENT', value: '10', reason: 'Regular', expected_amount: '100' }, { 'idempotency-key': key() });
+    const waiting = (await get('/api/pos/approval-requests')) as unknown as Json[];
+    expect(waiting.filter(x => x.bill_number === bill.bill_number || x.order?.id === sent.id).map(x => [x.kind, x.bill_label]).sort()).toEqual([['DISCOUNT', null], ['REFUND', label]]);
   });
 });
 

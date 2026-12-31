@@ -1,6 +1,6 @@
 import type { PoolClient } from 'pg';
 import { computeBill, money, orderDiscountTotal } from '../domain/bill-math.js';
-import { billLabel, digitalTotal } from '../domain/bill-tax.js';
+import { billLabel, digitalTotal, withLabel } from '../domain/bill-tax.js';
 import type {
   ApprovalKind, ApprovalRequest, CancelStage, Cancellation, Discount, OrderFigures, Refund, RefundBrief, Spare, UnpaidBillPrinted,
 } from '../domain/approval-types.js';
@@ -276,7 +276,8 @@ export async function readRefund(db: Db, branchId: string, id: string): Promise<
 
 /* ---------- approval requests ---------- */
 
-export interface ApprovalRequestDb extends Omit<ApprovalRequest, 'summary' | 'now'> {
+export interface ApprovalRequestDb extends Omit<ApprovalRequest, 'bill_label' | 'summary' | 'now'> {
+  bill_mark: string | null;
   /** order_id null and customer_id set for a BLACKLIST request (Mahir 1.11 Amendment 1); the reverse for the order kinds. */
   requested_by: string; order_id: string | null; customer_id: string | null; shift_id: string | null; bill_id: string | null; basis: string;
 }
@@ -285,7 +286,7 @@ export const APPROVAL_SELECT = `SELECT r.id, r.request_number::int AS request_nu
   CASE WHEN o.id IS NULL THEN NULL ELSE jsonb_build_object('id', o.id, 'order_number', o.order_number::int, 'token_no', o.token_no,
     'order_type', o.order_type, 'table_name', tb.name, 'counter_name', c.name) END AS "order",
   CASE WHEN cu.id IS NULL THEN NULL ELSE jsonb_build_object('id', cu.id, 'name', cu.name, 'phone', cu.phone) END AS customer,
-  b.bill_number::int AS bill_number, sc.name AS shift_counter_name, ru.display_name AS requested_by_name, r.reason, ${ts('r.created_at')} AS created_at,
+  b.bill_number::int AS bill_number, b.bill_mark, sc.name AS shift_counter_name, ru.display_name AS requested_by_name, r.reason, ${ts('r.created_at')} AS created_at,
   r.action, r.amount::text AS amount, r.bill_total_before::text AS bill_total_before, r.bill_total_after::text AS bill_total_after,
   du.display_name AS decided_by_name, ${ts('r.decided_at')} AS decided_at, r.decision_note,
   (SELECT jsonb_build_object('printed_at', ${ts('u.printed_at')}, 'total', u.printed_total::text) FROM pos_unpaid_print u
@@ -409,7 +410,7 @@ export async function readApprovalRequests(db: Db, ids: string[]): Promise<(Appr
       row.unpaid_bill_printed, karachiClock, row.bill_id ? payments.get(row.bill_id) : [], row.customer?.name ?? null);
     const { requested_by: _r, order_id: _o, customer_id: _c, shift_id: _s, bill_id: _b, basis: _x, ...shape } = row;
     void _r; void _o; void _c; void _s; void _b; void _x;
-    result.push({ ...shape, summary, _db: row });
+    result.push({ ...withLabel(shape), summary, _db: row });
   }
   return result;
 }

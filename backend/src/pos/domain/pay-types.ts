@@ -177,6 +177,8 @@ export interface LedgerEntry {
   balance_after: Money;
   bill_number: number | null; order_number: number | null; collection_number: number | null; credit_request_number: number | null;
   note: string | null; created_by_name: string; created_at: string;
+  /** Mahir 11.3: the bill's number as printed. */
+  bill_label: string | null;
 }
 export interface Collection {
   id: string; collection_number: number; customer: { id: string; name: string; phone: string };
@@ -207,6 +209,8 @@ export interface CashEntry {
   id: string; kind: 'FLOAT' | 'SALE' | 'COLLECTION' | 'CASH_IN' | 'CASH_OUT' | 'RIDER_CHANGE' | 'RIDER_CHANGE_BACK' | 'REFUND' | 'RIDER_DEBT';
   amount: Money; reason: string | null;
   bill_number: number | null; collection_number: number | null; created_at: string;
+  /** Mahir 11.3: the bill's number as printed. */
+  bill_label: string | null;
   rider_slip_number: number | null; rider_receipt_number: number | null;
   /** POS-5 (5.6). */
   refund_number: number | null; debt_payment_number: number | null; rider_name: string | null;
@@ -280,6 +284,8 @@ export interface Receipt {
   rider_receipt_number: number | null;
   /** Mahir 11.3, as on the bill. UNPAID_BILL: the line of the cash total, no label, no invoice; `digital_total`: paid digitally instead (two rates only). */
   tax_lines: TaxLine[]; bill_label: string | null; tax_invoice: TaxInvoice | null; digital_total: Money | null;
+  /** The rate of `digital_total` (null with it). */
+  digital_rate: string | null;
 }
 
 /**

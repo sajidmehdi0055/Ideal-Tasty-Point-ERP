@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import { bigintText, cursorParam, timestampText } from '../../inventory/domain/paging.js';
+import type { BillNo } from './bill-tax.js';
+import { billNoParam } from './order-schemas.js';
 import { ORDER_TYPES, type OrderType } from './order-types.js';
 import { idSchema } from './schemas.js';
 import { range, type ShiftBrief } from './sales-report.js';
@@ -42,13 +44,13 @@ export interface SaleReportQuery { by: SaleBy; from: string; to: string; order_t
 export const BILLS_PAGE = 50;
 const billFilters = {
   ...orderType, method: idSchema.optional(), cashier_id: idSchema.optional(),
-  /** A bill number or an order number. */
-  number: bigintText.optional(),
+  /** A bill number or an order number; with a mark ('ITP-41', Mahir 11.3) only that bill. */
+  number: z.union([bigintText.transform((number): BillNo => ({ mark: null, number })), billNoParam]).optional(),
 };
 export const billsExportQuerySchema = range(billFilters);
 export const billsQuerySchema = range({ ...billFilters, cursor: cursorParam(z.tuple([timestampText, idSchema])).optional() });
 export interface BillsQuery {
-  from: string; to: string; order_type?: OrderType | undefined; method?: string | undefined; cashier_id?: string | undefined; number?: string | undefined;
+  from: string; to: string; order_type?: OrderType | undefined; method?: string | undefined; cashier_id?: string | undefined; number?: BillNo | undefined;
   cursor?: [string, string] | undefined;
 }
 

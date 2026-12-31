@@ -61,7 +61,13 @@ const FOUND = (sql: string) => `SELECT f.id, to_char(f.at AT TIME ZONE 'UTC', 'Y
  */
 export async function idsFor(client: Db, branchId: string, term: SearchTerm, hidden: readonly string[]): Promise<{ id: string; at: string }[]> {
   if ('number' in term) {
-    if (term.number.prefix !== null) return [];
+    // Mahir 11.3: with a prefix it is a bill number with its mark ("ITP-41"): only that bill.
+    if (term.number.prefix !== null) {
+      return (await client.query<{ id: string; at: string }>({
+        name: 'mahir113-pos-marked', text: FOUND(`SELECT id, paid_at, 'bill' FROM pos_bill WHERE branch_id = $1 AND bill_number = $2::bigint AND bill_mark = $4`),
+        values: [branchId, term.number.digits, hidden, term.number.prefix],
+      })).rows;
+    }
     return (await client.query<{ id: string; at: string }>({
       name: 'mahir111-pos-number',
       text: FOUND(`WITH o AS (SELECT id, created_at FROM pos_order WHERE branch_id = $1 AND order_number = $2::bigint)
