@@ -6,7 +6,7 @@ import { AppError } from '../../errors.js';
 import { computeBill, money, signedPaisa } from '../domain/bill-math.js';
 import { billForParts, billLabel, paidByGroup, taxLines, type TaxedBill } from '../domain/bill-tax.js';
 import type { PaymentInput } from '../domain/pay-schemas.js';
-import type { BillSettings, MethodKind, PaymentMethod, StoredBillSettings, TaxRatesSetting, TaxSetting } from '../domain/pay-types.js';
+import type { BillSettings, MethodKind, PaymentMethod, ReadBillSettings, StoredBillSettings, TaxRatesSetting, TaxSetting } from '../domain/pay-types.js';
 import { paisa } from '../domain/schemas.js';
 import { appendMoneyAudit, drawDocNumber } from './money-audit.js';
 import { taxRatesOf, type TaxColumns } from './tax-sql.js';
@@ -134,18 +134,25 @@ export function billOfPlan(itemsTotal: string, plan: readonly Pick<PlannedPart, 
 const taxAnswer = (tax: Pick<TaxSetting, 'mode' | 'label'> | null, bill: TaxedBill) =>
   (tax ? { mode: tax.mode, rate: bill.split.tax_rate!, label: tax.label, amount: bill.split.tax_amount } : null);
 
+/** Mahir 11.3: the bill settings in an answer to `auth`: without pos.bill.setup neither the registered name nor its number. */
+export function settingsFor(settings: BillSettings, auth: AuthContext): ReadBillSettings {
+  if (hasPermission(auth, 'pos.bill.setup')) return settings;
+  const { on, authority } = settings.tax_invoice;
+  return { ...settings, tax_invoice: { on, authority } };
+}
+
 /**
  * Step (5): the bill from the order total and the settings read; 409 BILL_TOTAL_CHANGED (with the right figures) /
  * PAYMENT_TOTAL_MISMATCH.
  */
-export function checkBill(itemsTotal: string, payment: PaymentInput, plan: PlannedPart[], settings: BillSettings,
+export function checkBill(auth: AuthContext, itemsTotal: string, payment: PaymentInput, plan: PlannedPart[], settings: BillSettings,
   now: { delivery: string; cancelled: string; discount: string }): TaxedBill {
   const { paid, ...bill } = billOfPlan(itemsTotal, plan, settings.tax, now);
   const { figures } = bill;
   if (paisa(payment.expected_bill_total) !== paisa(figures.total)) {
     throw new AppError(409, 'BILL_TOTAL_CHANGED', 'The bill total changed; check the new total', {
       subtotal: figures.subtotal, delivery_charge: figures.delivery_charge, tax: taxAnswer(settings.tax, bill),
-      total: figures.total, bill_settings: settings, cancelled_total: figures.cancelled_total, discount_total: figures.discount_total, tax_lines: taxLines(bill.split),
+      total: figures.total, bill_settings: settingsFor(settings, auth), cancelled_total: figures.cancelled_total, discount_total: figures.discount_total, tax_lines: taxLines(bill.split),
     });
   }
   if (!paid) {

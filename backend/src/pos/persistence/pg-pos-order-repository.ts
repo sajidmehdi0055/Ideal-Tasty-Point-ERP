@@ -28,7 +28,7 @@ import { ackCancel } from './kds-cancel-ack.js';
 import { userName } from './money-audit.js';
 import type { Spare } from '../domain/approval-types.js';
 import { appendMoneyAudit } from './money-audit.js';
-import { readBillContext } from './bill-write.js';
+import { readBillContext, settingsFor } from './bill-write.js';
 import { seedPaymentMethods } from './bill-settings-store.js';
 import { openShiftsOfDay, readOwnOpenShift } from './shift-sql.js';
 import type { MenuItemRow, Versioned } from '../domain/types.js';
@@ -310,7 +310,7 @@ export class PgPosOrderRepository implements PosOrderRepository {
       ready_notes: lists.ready_notes, late_after_minutes: settings.late_after_minutes,
       car_service_enabled: settings.car_service_enabled,
       board: { in_kitchen: inKitchen.slice(0, 500), ready: ready.slice(0, 500), truncated },
-      my_shift: myShift, payment_methods: [...context.methods.values()].filter(method => method.active), bill_settings: context.settings,
+      my_shift: myShift, payment_methods: [...context.methods.values()].filter(method => method.active), bill_settings: settingsFor(context.settings, auth),
       unpaid_count: unpaid, delivery_areas: areas, ...riders,
       // POS-5 (6.3): requests the caller may decide; direct / request / nothing per action.
       pending_approvals: await countDecidable(db, auth),

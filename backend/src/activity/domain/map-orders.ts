@@ -161,7 +161,7 @@ export const ORDER_ENTRIES: Readonly<Record<string, ActionEntry>> = {
       txt('tax.label', 'Tax'), taxRates, words('tax.mode', 'Tax kahan', TAX_MODE_WORDS), txt('receipt_header', 'Receipt ke upar'),
       txt('receipt_footer', 'Receipt ke neeche'),
       txt('bill_mark', 'Bill ka nishan'), yesNo('tax_invoice.on', 'Tax invoice'), txt('tax_invoice.authority', 'Tax invoice par idara'),
-      txt('tax_invoice.registered_name', 'Tax invoice par naam'), txt('tax_invoice.registration_no', 'Tax invoice par number'),
+      hidden('tax_invoice.registered_name', 'Tax invoice par naam'), hidden('tax_invoice.registration_no', 'Tax invoice par number'),
       // The limits of the customer lists (CRM-2), with the words of their page.
       qty('crm_new_days', 'Naye customer, din'), qty('crm_regular_days', 'Rozana wale, din'), qty('crm_regular_orders', 'Rozana wale, orders'),
       qty('crm_not_seen_days', 'Nahi aaye pehli list, din'), qty('crm_lost_days', 'Nahi aaye doosri list, din'), qty('crm_top_days', 'Zyada khareedne wale, din'),

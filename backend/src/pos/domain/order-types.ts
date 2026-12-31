@@ -5,7 +5,7 @@
  * microseconds); money is a decimal string; live_version a decimal string.
  */
 import { AppError } from '../../errors.js';
-import type { BillSettings, CreditRequest, CreditRequestRef, PaymentMethod, ShiftSummary } from './pay-types.js';
+import type { ReadBillSettings, CreditRequest, CreditRequestRef, PaymentMethod, ShiftSummary } from './pay-types.js';
 import type { DeliveryArea, DeliveryChargeChange, DeliveryCorrection, RiderHandoverBrief, RiderHandoverRef, RiderRow, RidersCarried } from './rider-types.js';
 import type {
   ActionMode, ApprovalKind, ApprovalRequest, ApprovalRequestRef, Cancellation, Discount, OrderFigures, RefundBrief, Spare, UnpaidBillPrinted,
@@ -240,7 +240,7 @@ export interface PosStart {
   /** POS-3 (6.3): the caller's OPEN shift (no figures), active methods, bill settings, unpaid orders of the open day. */
   my_shift: ShiftSummary | null;
   payment_methods: PaymentMethod[];
-  bill_settings: BillSettings;
+  bill_settings: ReadBillSettings;
   unpaid_count: number;
   /** POS-4 (6.3): active delivery areas (sort order); riders only for a holder of pos.rider.view (key absent otherwise). */
   delivery_areas: DeliveryArea[];

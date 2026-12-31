@@ -25,6 +25,8 @@ export interface StoredBillSettings {
   bill_mark: string | null; tax_invoice: TaxInvoiceSetting;
 }
 export interface BillSettings extends StoredBillSettings { next_bill_number: number }
+/** What a caller reads: the registered name and number only with pos.bill.setup (else the keys are absent). They print from the bill's own copy. */
+export type ReadBillSettings = Omit<BillSettings, 'tax_invoice'> & { tax_invoice: Pick<TaxInvoiceSetting, 'on' | 'authority'> & Partial<TaxInvoiceSetting> };
 
 export interface PaymentMethod {
   id: string; name: string; kind: MethodKind; reference_required: boolean; sort_order: number; active: boolean;

@@ -92,6 +92,28 @@ describe('settings', () => {
     expect(await audits()).toEqual([before[0]! + 1, before[1]! + 1]);
   });
 
+  it('the registered name and number are read only by a login that may set them, whether the invoice is on or off; the bill has its own copy', async () => {
+    const texts = /Ideal Tasty Point|1234567-8|registered_name|registration_no/;
+    for (const on of [true, false]) {
+      await set({ tax: TAX(), tax_invoice: { ...INVOICE, on } });
+      expect((await get('/api/pos/bill-settings', 'Manager')).tax_invoice).toEqual({ ...INVOICE, on });
+      expect((await get('/api/pos/start', 'Manager')).bill_settings.tax_invoice).toEqual({ ...INVOICE, on });
+      for (const who of ['Cashier', 'NoSetup']) {
+        for (const answer of [await get('/api/pos/bill-settings', who), (await get('/api/pos/start', who)).bill_settings]) {
+          expect(answer.tax_invoice).toEqual({ on, authority: 'PRA' });
+          expect(JSON.stringify(answer)).not.toMatch(texts);
+        }
+      }
+      const stale = await f.payAndSend('Cashier', thousand(), f.payment('999', [f.cash('999')]));
+      expect([stale.statusCode, stale.json().error, stale.json().bill_settings.tax_invoice]).toEqual([409, 'BILL_TOTAL_CHANGED', { on, authority: 'PRA' }]);
+      expect(stale.body).not.toMatch(texts);
+    }
+    const log = await h.ok('Owner', 'GET', '/api/activity?section=all&limit=5');
+    expect(log.body).toContain('Tax invoice');
+    expect(log.body).not.toMatch(/1234567-8/);
+    await set({ tax: TAX(), tax_invoice: INVOICE });
+  });
+
   it('a page opened before the slice sends three keys: nothing new is wiped, also when it changes the cash rate', async () => {
     const old = { tax: { mode: 'EXCLUSIVE', rate: '16', label: 'GST' }, receipt_header: 'Ideal', receipt_footer: null };
     expect(await set(old)).toMatchObject({ tax: { rate: '16.00', digital_rate: '8.00' }, bill_mark: 'ITP', tax_invoice: INVOICE });

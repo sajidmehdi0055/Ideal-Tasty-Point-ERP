@@ -80,7 +80,7 @@ describe('shifts are required (14.2 point 1)', () => {
     expect(start.counters.find((c: { id: string }) => c.id === m.counter2).open_shift).toEqual({ cashier_name: 'Cashier2 Person' });
     expect(start.payment_methods.map((x: { kind: string }) => x.kind)).toEqual(['CASH', 'CARD', 'CREDIT']);
     expect(start.bill_settings).toEqual({ tax: null, receipt_header: null, receipt_footer: null, bill_mark: null, next_bill_number: 1,
-      tax_invoice: { on: false, authority: null, registered_name: null, registration_no: null } });
+      tax_invoice: { on: false, authority: null } }); // Mahir 11.3: the registered name and number only with pos.bill.setup
     expect((await h.call('PizzaScreen', 'POST', '/api/pos/shifts', { pos_counter_id: m.counter3, opening_float: '0' })).statusCode).toBe(403);
   });
 });
