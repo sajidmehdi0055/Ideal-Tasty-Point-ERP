@@ -30,6 +30,11 @@ const NAMES: Readonly<Record<string, string>> = {
   supplier_payment: `SELECT p.id, ${numbered('SP', 'p.payment_number')} AS name FROM supplier_payment p WHERE p.branch_id = $1 AND p.id = ANY($2::uuid[])`,
   supplier_reversal: `SELECT v.id, ${numbered('SP', 'p.payment_number')} AS name FROM supplier_payment_reversal v JOIN supplier_payment p ON p.id = v.payment_id
                       WHERE v.branch_id = $1 AND v.id = ANY($2::uuid[])`,
+  // A cheque by its part (10.4a), an older one by its payment or bill, with the number written on it: an old bill has none.
+  supplier_cheque: `SELECT g.part_id AS id, CASE WHEN p.id IS NULL THEN ${numbered('GR', 'b.bill_number')} ELSE ${numbered('SP', 'p.payment_number')} END AS name,
+                      CASE WHEN p.id IS NULL THEN 'purchase' ELSE 'supplier payment' END AS of, g.reference, g.amount::text AS amount
+                    FROM supplier_payment_leg g LEFT JOIN supplier_payment p ON p.id = g.payment_id LEFT JOIN purchase_bill b ON b.id = g.purchase_bill_id
+                    WHERE COALESCE(p.branch_id, b.branch_id) = $1 AND g.method = 'CHEQUE' AND g.part_id = ANY($2::uuid[])`,
 };
 
 export const namesOf = (client: Db, branchId: string, idsByEntity: Readonly<Record<string, readonly string[]>>) =>
