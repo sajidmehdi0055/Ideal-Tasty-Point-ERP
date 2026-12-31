@@ -27,3 +27,5 @@ Not changed: any price, total, payment or permission. Known and left (slice 12 o
 Done when: typecheck, lint, builds; `mahir-1.2` integration; the frontend suite; screenshots at 1366 and 1280 px, light and dark; combined review PASS on the exact commit.
 
 Review record: round 1 on 253e8c18 PASS WITH NOTES (no BLOCKER, no MAJOR). Fixed after it: the last digits of a phone cut in its field, the last tab cut at 1440 px, an old area shown again after a correction in the kitchen, an error message over "Start day".
+
+Round 2 (rows 28, 33, 34, 35, 51; main 48bb4ee8 merged in): one combined reviewer. 5912c8db FAIL (a red test; on a phone the windows were 465 px wide over the New order page), fixed; **PASS WITH NOTES on exactly 91a16910**, full frontend suite there 228 files, 3016 tests passed. Left for slice 12: phones of 360 px; at 390 px the menu tiles stick out 10 px of their card and the search hint is cut.
