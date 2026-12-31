@@ -98,3 +98,82 @@ describe('bulk payment: the listed amounts through the existing requests', () =>
     for (const order of [o.R1, o.R2, o.R3]) expect((await rows()).get(order.id)).toMatchObject({ payment_state: 'PAID', due: '0.00' });
   });
 });
+
+/**
+ * Mahir 11.3 meets UI Counter 6 (mahir-11.3-tax-bill-number-contract.md 10, pass B 4): with cash 15 % and digital 8 % the
+ * bulk payment sends `digital_total` for a digital method and `due` for cash. Both requests accept exactly those figures,
+ * and refuse the cash total for a digital method without taking anything.
+ */
+describe('bulk payment with two tax rates (cash 15 %, digital 8 %)', () => {
+  let card: string;
+  const t = {} as Record<'CASH' | 'DIGITAL' | 'R4' | 'R5' | 'R6', Json>;
+  const digitalReceipt = (picked: Json[], amount: (row: Json) => string) => ({
+    handovers: picked.map(row => ({ handover_id: row.handover_id, method_id: card, reference: 'TX-1' })), change_slip_ids: [],
+    expected_total: picked.reduce((sum, row) => sum + Number(amount(row)), 0).toFixed(2),
+  });
+
+  beforeAll(async () => {
+    card = (await f.readMethods()).card;
+    await h.ok('Owner', 'PUT', '/api/pos/bill-settings', {
+      tax: { mode: 'EXCLUSIVE', rate: '15', digital_rate: '8', label: 'GST' }, receipt_header: null, receipt_footer: null, bill_mark: 'ITP',
+      method_groups: [{ method_id: card, tax_group: 'DIGITAL' }],
+    });
+    // 1,000 of food, no delivery charge: 1,150 by cash, 1,080 digitally.
+    for (const name of ['CASH', 'DIGITAL', 'R4', 'R5', 'R6'] as const) t[name] = await f.send('Cashier', f.delivery([ITEM(m.pepsi.size, 10, '1000.00')], '1000.00'));
+    await posted('Cashier', `/api/pos/riders/${rider}/handovers`, { order_ids: [t.R4.id, t.R5.id, t.R6.id], confirm_not_ready: true });
+  }, 120_000);
+
+  it('the table rows carry both totals; tax off rows of before carried none', async () => {
+    const list = await rows();
+    for (const order of Object.values(t)) expect(list.get(order.id)).toMatchObject({ due: '1150.00', digital_total: '1080.00' });
+    // Paid bills owe nothing at either rate.
+    expect(list.get(o.PLAIN.id)).toMatchObject({ due: '0.00', digital_total: null });
+  });
+
+  it('an order not with a rider: cash pays `due`, a digital method pays `digital_total`; `due` by a digital method is refused', async () => {
+    const list = await rows();
+    const [byCash, byCard] = [list.get(t.CASH.id)!, list.get(t.DIGITAL.id)!];
+    const before = await drawer('Cashier');
+    const cashBill = await posted('Cashier', `/api/pos/orders/${t.CASH.id}/payments`,
+      { expected_bill_total: byCash.due, parts: [{ method_id: cash, amount: byCash.due, tendered: byCash.due }] });
+    expect(cashBill.bill).toMatchObject({ total: '1150.00', tax: { amount: '150.00' } });
+    const wrong = await post('Cashier', `/api/pos/orders/${t.DIGITAL.id}/payments`,
+      { expected_bill_total: byCard.due, parts: [{ method_id: card, amount: byCard.due, reference: 'TX-1' }] });
+    expect([wrong.statusCode, wrong.json().error]).toEqual([409, 'BILL_TOTAL_CHANGED']);
+    const cardBill = await posted('Cashier', `/api/pos/orders/${t.DIGITAL.id}/payments`,
+      { expected_bill_total: byCard.digital_total, parts: [{ method_id: card, amount: byCard.digital_total, reference: 'TX-1' }] });
+    expect(cardBill.bill).toMatchObject({ total: '1080.00', tax: { amount: '80.00' } });
+    // Only the cash bill is in the drawer.
+    expect(await drawer('Cashier')).toBeCloseTo(before + 1150, 2);
+    const after = await rows();
+    for (const order of [t.CASH, t.DIGITAL]) expect(after.get(order.id)).toMatchObject({ payment_state: 'PAID', due: '0.00', digital_total: null });
+    // The find box of the table knows the bill's mark (pass B 3).
+    const label = cardBill.bill.bill_label as string;
+    expect(label).toBe(`ITP-${cardBill.bill.bill_number}`);
+    expect(after.get(t.DIGITAL.id)!.bill_label).toBe(label);
+    const found = async (text: string) => ((await h.ok('Cashier', 'GET', `/api/pos/orders?${range}&view=delivery&find=${encodeURIComponent(text)}`)).json() as Json[]).map(row => row.id);
+    expect(await found(label)).toEqual([t.DIGITAL.id]);
+    expect(await found(`itp${cardBill.bill.bill_number}`)).toEqual([t.DIGITAL.id]);
+    expect(await found(`XY-${cardBill.bill.bill_number}`)).toEqual([]);
+    expect(await found(`B-${cardBill.bill.bill_number}`)).toEqual([t.DIGITAL.id]);
+  });
+
+  it("a rider's bills by a digital method: the sum of `digital_total` is accepted, the sum of `due` refused; by cash the sum of `due`", async () => {
+    const list = await rows();
+    const [r4, r5, r6] = [t.R4, t.R5, t.R6].map(order => list.get(order.id)!) as [Json, Json, Json];
+    const url = `/api/pos/riders/${rider}/receipts`;
+    const before = await drawer('Cashier');
+    const wrong = await post('Cashier', url, digitalReceipt([r4, r5], row => row.due));
+    expect(wrong.statusCode).toBe(409);
+    expect(await drawer('Cashier')).toBe(before);
+    const digital = await posted('Cashier', url, digitalReceipt([r4, r5], row => row.digital_total));
+    expect(digital.receipt.orders_total).toBe('2160.00');
+    expect(await drawer('Cashier')).toBe(before);
+    const byCash = await posted('Cashier', url, receiptOf([r6]));
+    expect(byCash.receipt.orders_total).toBe('1150.00');
+    expect(await drawer('Cashier')).toBeCloseTo(before + 1150, 2);
+    expect(byCash.rider.outstanding).toBe('0.00');
+    const after = await rows();
+    for (const order of [t.R4, t.R5, t.R6]) expect(after.get(order.id)).toMatchObject({ payment_state: 'PAID', due: '0.00' });
+  });
+});

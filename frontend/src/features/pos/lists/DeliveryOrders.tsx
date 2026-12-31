@@ -7,7 +7,7 @@ import { useLiveRows } from '../../../lib/live';
 import { useDebouncedValue } from '../../../lib/paging';
 import { downloadOrdersCsv, getDeliveryCounts, listDeliveryRows, setPlannedRider, type OrderListFilters } from '../api';
 import { describePosError } from '../messages';
-import { formatMoney } from '../money';
+import { billNumberText, formatMoney } from '../money';
 import { orderHandle, PendingApprovalBadge } from '../order/shared';
 import { planOptions } from '../riders/RiderAreaDialog';
 import { localDayRange, MAX_RANGE_MS, rangeErrors, rangeQuery, todayRange, type LocalRange } from '../time-range';
@@ -353,7 +353,7 @@ export function DeliveryOrders({
       case 'bill':
         return (
           <span className="flex flex-col">
-            <span className="font-bold">{row.bill_number === null ? '—' : `B-${row.bill_number}`}</span>
+            <span className="font-bold">{row.bill_number === null ? '—' : billNumberText(row, 'B-')}</span>
             <span className="text-[11px] text-ink-secondary">#{row.order_number}</span>
           </span>
         );
@@ -831,7 +831,7 @@ function printText(row: DeliveryListRow, id: ColumnId): string {
   const between = (from: string | null, to: string | null) => (from && to ? `${Math.max(0, Math.floor((Date.parse(to) - Date.parse(from)) / 60_000))} min` : '—');
   switch (id) {
     case 'bill':
-      return `${row.bill_number === null ? '' : `B-${row.bill_number} `}#${row.order_number}`;
+      return `${row.bill_number === null ? '' : `${billNumberText(row, 'B-')} `}#${row.order_number}`;
     case 'user':
       return row.placed_by_name;
     case 'customer':

@@ -4,7 +4,7 @@ import type { CancellationsQuery, OrderFilters } from '../domain/order-schemas.j
 import { DELIVERY_STEPS, KITCHEN_STEPS, type DeliveryCounts, type DeliveryListRow, type DeliveryStep, type OrderCancellationRow, type OrderListSummary,
   type OrderType, type PosOrderListRow } from '../domain/order-types.js';
 import { orderDays } from './customer-figures-sql.js';
-import { billLabel } from '../domain/bill-tax.js';
+import { billLabel, parseBillNo } from '../domain/bill-tax.js';
 import { ORDER_DIGITAL, ORDER_GRAND, ORDER_ROW_FROM, ORDER_ROW_SELECT, toOrderRow, ts, type Db, type OrderRowDb } from './order-sql.js';
 import { readCancellationsById } from './pos5-sql.js';
 
@@ -77,6 +77,9 @@ function whereOf(filters: Filters, branchId: string, dayId: string | null) {
       if (!printed || printed[1] === '#') any.push(`o.order_number = ${n}`);
       if (!printed) any.push(`o.token_no = ${n}`);
     }
+    // Mahir 11.3: a bill number typed with its mark ("ITP-409", "itp409") finds the bill of that mark; "B-409" stays any bill 409.
+    const marked = printed ? null : parseBillNo(filters.find);
+    if (marked && marked.mark !== null) any.push(billHas(`fb.bill_number = ${p(marked.number)}::bigint AND fb.bill_mark = ${p(marked.mark)}`));
     const digits = filters.find.replace(/[^0-9]/g, '');
     if (!printed && digits.length >= 4) any.push(`regexp_replace(o.customer_phone, '[^0-9]', '', 'g') LIKE ${p(`%${digits}%`)}`);
     inner.push(`(${any.join(' OR ')})`);

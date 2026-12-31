@@ -26,6 +26,14 @@ export interface PayJob {
   send: () => Promise<PaidAnswer>;
 }
 
+/**
+ * What one bill or hand-over takes by this method (Mahir 11.3, contract 10 pass B 4): with two tax rates in force a
+ * digital method pays the row's digital total, every other method (and tax off or one rate) the cash total `due`.
+ */
+export function payAmount(row: Pick<DeliveryListRow, 'due' | 'digital_total'>, method: Pick<PaymentMethod, 'tax_group'>): Money {
+  return method.tax_group === 'DIGITAL' ? (row.digital_total ?? row.due) : row.due;
+}
+
 /** The requests of one bulk payment, built once (body and key fixed: a retry repeats exactly the same request). */
 export function payJobs(items: readonly BulkItem[], method: PaymentMethod, reference: string): PayJob[] {
   const withReference = method.kind !== 'CASH' && reference !== '' ? { reference } : {};
@@ -37,14 +45,15 @@ export function payJobs(items: readonly BulkItem[], method: PaymentMethod, refer
       continue;
     }
     const key = newIdempotencyKey();
+    const amount = payAmount(row, method);
     const body: PaymentInput = {
-      expected_bill_total: row.due,
-      parts: row.due === '0.00' ? [] : [{ method_id: method.id, amount: row.due, ...(method.kind === 'CASH' ? { tendered: row.due } : {}), ...withReference }],
+      expected_bill_total: amount,
+      parts: amount === '0.00' ? [] : [{ method_id: method.id, amount, ...(method.kind === 'CASH' ? { tendered: amount } : {}), ...withReference }],
     };
     jobs.push({
       key,
       rows: [row],
-      total: row.due,
+      total: amount,
       send: async () => {
         const answer = await payOrder(row.id, body, key);
         // Without a credit part (a bulk payment has none) the answer is always the paid bill.
@@ -57,7 +66,7 @@ export function payJobs(items: readonly BulkItem[], method: PaymentMethod, refer
     const body: ReceiveBody = {
       handovers: rows.map(row => ({ handover_id: row.handover_id!, method_id: method.id, ...withReference })),
       change_slip_ids: [],
-      expected_total: sumMoney(rows.map(row => row.due)),
+      expected_total: sumMoney(rows.map(row => payAmount(row, method))),
     };
     jobs.push({
       key,
