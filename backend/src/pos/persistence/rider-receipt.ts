@@ -11,7 +11,7 @@ import { markRecordLocked } from '../../platform/outbox/record-locks.js';
 import { money } from '../domain/bill-math.js';
 import { posOrderFields } from '../domain/order-live.js';
 import type { PosOrderRow } from '../domain/order-types.js';
-import type { TaxSetting } from '../domain/pay-types.js';
+import { taxBase, splitTax, type TaxGroup } from '../domain/tax-split.js';
 import { RIDER_OVERDUE_RESOLVED, riderOverdueResolvedFacts } from '../domain/rider-events.js';
 import { posRiderFields } from '../domain/rider-live.js';
 import type { ReceiptInput } from '../domain/rider-schemas.js';
@@ -24,12 +24,13 @@ import { mapRiderRace } from './rider-race.js';
 import { brief, readHandovers, readOutstanding, readReceipt, readRiderRow } from './rider-sql.js';
 import { riderNotFound } from './rider-store.js';
 import { ts } from './sql-time.js';
+import { taxRatesOf, type TaxColumns } from './tax-sql.js';
 
 /**
  * "Payment received" (docs/engineering/pos-4-contract.md 2.4, 6.7, 8; R-61,
  * PKQ-09a, PKQ-42, PKQ-43): at ANY POS, into the RECEIVING cashier's own open
  * shift: each ticked unpaid hand-over gets its bill there (one part, the
- * slip's amount), each ticked change slip a RIDER_CHANGE_BACK entry; the
+ * slip's amount; Mahir 11.3: its digital total for a digital method), each ticked change slip a RIDER_CHANGE_BACK entry; the
  * hand-overs SETTLED and their "rider late" alerts resolved; the live rows
  * LAST. Lock order (2.4): shift -> rider -> orders -> hand-overs -> slips ->
  * document counter (RIDER_RECEIPT before BILL).
@@ -38,9 +39,9 @@ type Db = Pick<PoolClient, 'query'>;
 
 export interface ReceiptAnswer { receipt: RiderReceipt; rider: RiderRow; orders: PosOrderRow[]; replay: boolean }
 
-interface LockedHandover {
+interface LockedHandover extends TaxColumns {
   id: string; rider_id: string; order_id: string; status: string; paid_before: boolean; subtotal: string | null; delivery_charge: string | null;
-  tax_mode: TaxSetting['mode'] | null; tax_rate: string | null; tax_label: string | null; tax_amount: string | null; amount_due: string;
+  amount_due: string; digital_due: string | null;
   order_number: string; cancelled_total: string; discount_total: string;
 }
 interface LockedSlip { id: string; slip_number: number; rider_id: string; change_amount: string; change_settlement_id: string | null; written_off: boolean }
@@ -109,9 +110,9 @@ export async function receiveFromRider(pool: Pool, auth: AuthContext, riderId: s
     for (const orderId of orderIds) markRecordLocked(client, 'POS_ORDER', orderId);
     // (6) the hand-overs, in id order: this rider, OUT.
     const handovers = (await client.query<LockedHandover>({
-      name: 'pos4-lock-handovers',
+      name: 'mahir113-lock-handovers',
       text: `SELECT h.id, h.rider_id, h.order_id, h.status, h.paid_before, h.subtotal::text AS subtotal, h.delivery_charge::text AS delivery_charge,
-                    h.tax_mode, h.tax_rate::text AS tax_rate, h.tax_label, h.tax_amount::text AS tax_amount, h.amount_due::text AS amount_due,
+                    h.tax_mode, h.tax_rate::text AS tax_rate, h.tax_label, h.digital_tax_rate::text AS digital_tax_rate, h.amount_due::text AS amount_due, h.digital_due::text AS digital_due,
                     o.order_number::text AS order_number, h.cancelled_total::text AS cancelled_total, h.discount_total::text AS discount_total
              FROM pos_rider_handover h JOIN pos_order o ON o.id = h.order_id WHERE h.id = ANY($1::uuid[]) ORDER BY h.id FOR UPDATE OF h`,
       values: [handoverIds],
@@ -138,7 +139,7 @@ export async function receiveFromRider(pool: Pool, auth: AuthContext, riderId: s
       });
     }
     // (8) the methods (no lock): the branch's CASH by default; CASH / CARD / ONLINE only; a reference where required.
-    const methods = (await readBillContext(client, auth.branchId)).methods;
+    const { methods, settings } = await readBillContext(client, auth.branchId);
     const cashMethod = [...methods.values()].find(m => m.kind === 'CASH' && m.active) ?? [...methods.values()].find(m => m.kind === 'CASH');
     const byId = new Map(handovers.map(h => [h.id, h]));
     const issues: ReturnType<typeof issue>[] = [];
@@ -168,14 +169,17 @@ export async function receiveFromRider(pool: Pool, auth: AuthContext, riderId: s
     if (noReference) {
       throw new AppError(409, 'REFERENCE_REQUIRED', `${planned.get(noReference.id)!.method.name} needs a reference`, { handover_id: noReference.id });
     }
-    const ordersTotal = handovers.reduce((sum, h) => sum + paisa(h.amount_due), 0n);
+    // Mahir 11.3: each order at the total of its method's group; the locked OUT rows keep the rates and groups as on the slip.
+    const groupOf = (h: LockedHandover): TaxGroup => (h.digital_due !== null && planned.get(h.id)?.method.tax_group === 'DIGITAL' ? 'DIGITAL' : 'CASH');
+    const received = (h: LockedHandover): string => (groupOf(h) === 'DIGITAL' ? h.digital_due! : h.amount_due);
+    const ordersTotal = handovers.reduce((sum, h) => sum + paisa(received(h)), 0n);
     const changeTotal = slips.reduce((sum, s) => sum + paisa(s.change_amount), 0n);
     if (ordersTotal + changeTotal !== paisa(input.expected_total)) {
       throw new AppError(409, 'RIDER_TOTAL_CHANGED', "What the rider owes changed; check the list again", {
         outstanding: await readOutstanding(client, auth.branchId, riderId),
       });
     }
-    const cashParts = handovers.filter(h => planned.get(h.id)?.method.kind === 'CASH').reduce((sum, h) => sum + paisa(h.amount_due), 0n);
+    const cashParts = handovers.filter(h => planned.get(h.id)?.method.kind === 'CASH').reduce((sum, h) => sum + paisa(received(h)), 0n);
     // (9) the receipt (RIDER_RECEIPT before BILL), then per hand-over (order id order) its bill and SETTLED; per slip the change back.
     const receiptNumber = await drawDocNumber(client, auth.branchId, 'RIDER_RECEIPT');
     const receiptId = randomUUID();
@@ -193,17 +197,21 @@ export async function receiveFromRider(pool: Pool, auth: AuthContext, riderId: s
       let billNumber: number | null = null;
       const plan = planned.get(handover.id) ?? null;
       if (!handover.paid_before) {
-        const parts: PlannedPart[] = plan && paisa(handover.amount_due) > 0n ? [{
-          part_no: 1, method: plan.method, amount: handover.amount_due, tendered: plan.method.kind === 'CASH' ? handover.amount_due : null,
+        const amount = received(handover);
+        const parts: PlannedPart[] = plan && paisa(amount) > 0n ? [{
+          part_no: 1, method: plan.method, amount, tendered: plan.method.kind === 'CASH' ? amount : null,
           change_due: plan.method.kind === 'CASH' ? '0.00' : null, reference: plan.reference, customer_id: null,
         }] : [];
-        const tax: TaxSetting | null = handover.tax_mode ? { mode: handover.tax_mode, rate: handover.tax_rate!, label: handover.tax_label! } : null;
+        const tax = taxRatesOf(handover);
+        // POS-5 (2.2 notes): the bill from the hand-over's snapshot, with its cancelled value and discount.
+        const figures = { subtotal: handover.subtotal!, delivery_charge: handover.delivery_charge!, discount_total: handover.discount_total,
+          cancelled_total: handover.cancelled_total };
+        const digital = groupOf(handover) === 'DIGITAL';
+        const split = splitTax(taxBase(figures), tax, digital ? '0.00' : amount, digital ? amount : '0.00');
+        if (!split) throw new Error(`Hand-over ${handover.id}: ${amount} is not a total of its slip`);
         const written = await writeBill(client, auth, {
           cashierId: auth.userId, shift, orderId: handover.order_id,
-          // POS-5 (2.2 notes): the bill from the hand-over's snapshot, with its cancelled value and discount.
-          figures: { subtotal: handover.subtotal!, delivery_charge: handover.delivery_charge!, discount_total: handover.discount_total,
-            cancelled_total: handover.cancelled_total, tax_amount: handover.tax_amount!, total: handover.amount_due },
-          tax, plan: parts, riderSettlementId: receiptId,
+          bill: { figures: { ...figures, tax_amount: split.tax_amount, total: split.total }, split }, tax, settings, plan: parts, riderSettlementId: receiptId,
         });
         billNumber = written.bill_number;
       }
@@ -223,8 +231,8 @@ export async function receiveFromRider(pool: Pool, auth: AuthContext, riderId: s
       });
       auditLines.push({
         handover_id: handover.id, order_id: handover.order_id, order_number: Number(handover.order_number), paid_before: handover.paid_before,
-        amount: handover.amount_due, bill_number: billNumber, method_id: plan?.method.id ?? null, method_kind: plan?.method.kind ?? null,
-        reference: plan?.reference ?? null,
+        amount: handover.amount_due, received: received(handover), bill_number: billNumber, method_id: plan?.method.id ?? null, method_name: plan?.method.name ?? null,
+        method_kind: plan?.method.kind ?? null, reference: plan?.reference ?? null,
       });
     }
     for (const slip of slips) {

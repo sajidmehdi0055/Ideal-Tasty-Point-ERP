@@ -114,7 +114,8 @@ export interface ZSales {
   orders: number; items_sent: Money; cancelled: Money; items: Money; discounts: Money; delivery_charges: Money; tax: Money; sale: Money;
   share: string | null; average: Money | null;
 }
-export type PaymentRowKind = 'METHOD' | 'WITH_RIDER' | 'DUE' | 'WRITTEN_OFF' | 'CANCELLED_LATER' | 'EARLIER_ORDERS';
+/** TAX_DIFFERENCE: Mahir 11.3 (contract 6), an order handed over at the cash total and received digitally on a later day of the range. */
+export type PaymentRowKind = 'METHOD' | 'WITH_RIDER' | 'DUE' | 'WRITTEN_OFF' | 'CANCELLED_LATER' | 'EARLIER_ORDERS' | 'TAX_DIFFERENCE';
 export interface PaymentRow {
   kind: PaymentRowKind; name: string | null; method_kind: 'CASH' | 'CARD' | 'ONLINE' | 'BANK' | 'CREDIT' | null; count: number; amount: Money;
 }
@@ -146,6 +147,8 @@ export interface ZReport {
   payments: PaymentRow[];
   /** Orders of an open day without a bill: their items are in `items`, never in the sale. */
   not_paid: { orders: number; amount: Money } | null;
+  /** Mahir 11.3: the tax in `total.tax` that the bills do not have (slip at the cash rate, received by a digital payment on a later day of the range). */
+  slip_tax_difference: Money;
   cancelled: { whole: CancelRow; part: CancelRow; total: CancelRow };
   cash: CashParts & {
     expenses_by_head: { head_id: string; head_name: string; net: Money }[];

@@ -6,7 +6,7 @@ import { can } from '../../../lib/auth-types';
 import { formatDateTime, formatTime } from '../../../lib/format';
 import { decideApprovalRequest, getApprovalRequest } from '../api';
 import { BLACKLIST_APPROVAL_TEXT, describeBlacklistError, describePosError } from '../messages';
-import { formatMoney, formatRs } from '../money';
+import { billNumberText, formatMoney, formatRs } from '../money';
 import { orderHandle } from '../order/shared';
 import { orderNowOf, type ApprovalKind, type ApprovalRequest, type RefundInput } from '../types';
 import { KIND_LABELS, PrintedBillBanner, STAGE_TEXT } from './parts';
@@ -144,7 +144,7 @@ export function DecisionPanel({
       {order ? (
         <p className="text-[13.5px] text-ink">
           {orderHandle(order)} · #{order.order_number}
-          {request.bill_number !== null ? ` · Bill ${request.bill_number}` : ''} · {order.counter_name} · asked by <strong>{request.requested_by_name}</strong> at{' '}
+          {request.bill_number !== null ? ` · Bill ${billNumberText(request)}` : ''} · {order.counter_name} · asked by <strong>{request.requested_by_name}</strong> at{' '}
           {formatDateTime(request.created_at)}
         </p>
       ) : (

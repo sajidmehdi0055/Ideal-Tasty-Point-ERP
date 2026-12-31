@@ -118,8 +118,8 @@ function ZReportScreen() {
 
 function ZReportBody({ report }: { report: ZReport }) {
   const { total, cash, cancelled } = report;
-  // The counts add up to the orders, unless a bill was paid by two methods.
-  const partsCount = report.payments.reduce((sum, row) => sum + (row.kind === 'EARLIER_ORDERS' ? -row.count : row.count), 0);
+  // The counts add up to the orders, unless a bill was paid by two methods (the tax difference is of a bill counted already).
+  const partsCount = report.payments.reduce((sum, row) => sum + (row.kind === 'EARLIER_ORDERS' ? -row.count : row.kind === 'TAX_DIFFERENCE' ? 0 : row.count), 0);
   const earlier = report.payments.find(row => row.kind === 'EARLIER_ORDERS');
   const open = cash.open_shifts > 0;
   return (
@@ -161,6 +161,11 @@ function ZReportBody({ report }: { report: ZReport }) {
           {report.not_paid ? ` ${count(report.not_paid.orders)} order abhi paid nahi (items Rs ${amount(report.not_paid.amount)}): Items mein hain, Orders aur Sale mein nahi.` : ''}
           {isZero(taxInside(report)) ? '' : ` Tax mein se Rs ${amount(taxInside(report))} qeemat mein pehle se shamil hai.`}
         </Note>
+        {isZero(report.slip_tax_difference) ? null : (
+          <Note testId="slip-tax-note">
+            Tax mein Rs {amount(report.slip_tax_difference)} bills se zyada hai: rider ki slip cash rate par thi, paisa baad ke din digital rate par aaya. Dene wala tax Day report ki tax table mein hai.
+          </Note>
+        )}
       </Card>
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(340px,100%),1fr))] items-start gap-4 print:grid-cols-2 print:gap-2">
         <div className="flex min-w-0 flex-col gap-4 print:gap-2">

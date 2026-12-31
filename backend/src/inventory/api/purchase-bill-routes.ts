@@ -25,6 +25,8 @@ export function registerPurchaseBillRoutes(
     return sendPage(reply, page);
   });
 
+  app.get('/api/inventory/purchase-bills/payment-accounts', async request => service.paymentAccounts(requireAuthenticated(await authProvider(request))));
+
   registerFileRoutes(app, authProvider, files, {
     uploadPath: '/api/inventory/purchase-bills/:id/files',
     downloadPath: '/api/inventory/purchase-bills/:id/files/:fileId',

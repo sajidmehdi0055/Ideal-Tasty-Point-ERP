@@ -10,12 +10,12 @@ import { formatTime } from '../../../lib/format';
 import { downloadDayCsv, getBillSettings, getDayReport, listDays } from '../api';
 import { STAGE_TEXT } from '../approvals/parts';
 import { APPROVER_TEXT, BANK_TEXT, describePosError, TOP_BAR_TEXT, unpaidPrintText } from '../messages';
-import { bankRowsOf, formatMoney, paisaOf, sumMoney } from '../money';
+import { bankRowsOf, billNumberText, formatMoney, paisaOf, sumMoney } from '../money';
 import { ORDER_TYPE_LABELS } from '../order/shared';
 import { PrintPortal, usePrintOnce } from '../pay/receipt/print';
 import { cashOutSplit } from '../pay/receipt/Receipts';
 import type { BillSettings, BusinessDay, DayReport, DayReportSection, DayReportStockLinks, Money, SalesRow } from '../types';
-import { DaySummary80, longDate } from './DaySummary80';
+import { DaySummary80, longDate, taxRateName } from './DaySummary80';
 
 /**
  * The day-close report (`/pos/reports/day`, docs/engineering/pos-5-contract.md 9, 14.1; PKQ-11):
@@ -339,6 +339,7 @@ function ReportBody({ report, seesCustomers }: { report: DayReport; seesCustomer
   const { sales, money: cash, actions, items, outstanding } = report;
   const open = report.day.status === 'OPEN';
   const bankTotals = bankTotalCells(cash.by_method);
+  const taxes = cash.tax_by_rate ?? [];
   return (
     <div className="flex flex-col gap-5">
       <Card title="1 · Sales — by POS, cashier and order type" testId="report-sales">
@@ -421,6 +422,37 @@ function ReportBody({ report, seesCustomers }: { report: DayReport; seesCustomer
             <p className="text-[14px] font-bold text-ink">{money(cash.tax_collected)}</p>
           </div>
         </div>
+        {taxes.length > 0 ? (
+          <div data-testid="report-tax">
+            <Sub>Tax</Sub>
+            <table className="w-full max-w-[640px] text-[13.5px] tabular-nums text-ink" aria-label="Tax">
+              <thead className="bg-canvas-muted text-left text-[12px] font-semibold text-ink-secondary">
+                <tr>
+                  <th scope="col" className="px-3 py-2">Rate</th>
+                  <th scope="col" className="px-3 py-2 text-right">Tax se pehle ki sale</th>
+                  <th scope="col" className="px-3 py-2 text-right">Tax</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line">
+                {taxes.map(row => (
+                  <tr key={`${row.tax_group}:${row.rate}`}>
+                    <th scope="row" className="px-3 py-2 text-left font-semibold">{taxRateName(row)}</th>
+                    <td className="px-3 py-2 text-right">{money(row.sale_before_tax)}</td>
+                    <td className="px-3 py-2 text-right">{money(row.tax)}</td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot className="border-t border-line-strong font-extrabold">
+                <tr>
+                  <th scope="row" className="px-3 py-2 text-left">Kul</th>
+                  <td className="px-3 py-2 text-right">{money(sumMoney(taxes.map(row => row.sale_before_tax)))}</td>
+                  <td className="px-3 py-2 text-right">{money(sumMoney(taxes.map(row => row.tax)))}</td>
+                </tr>
+              </tfoot>
+            </table>
+            <p className="mt-1.5 text-[12.5px] text-ink-secondary">Wapsi (refund) ka tax isi rate se kam hota hai jis par liya tha.</p>
+          </div>
+        ) : null}
         <Sub>Shifts</Sub>
         <ReportTable
           label="Shifts"
@@ -586,7 +618,7 @@ function ReportBody({ report, seesCustomers }: { report: DayReport; seesCustomer
           rows={actions.refunds}
           rowKey={row => row.id}
           columns={[
-            { key: 'no', label: 'Refund', sort: row => row.refund_number, render: row => `REFUND ${row.refund_number} · Bill ${row.bill_number} (${row.business_date === report.day.business_date ? 'today' : longDate(row.business_date)})` },
+            { key: 'no', label: 'Refund', sort: row => row.refund_number, render: row => `REFUND ${row.refund_number} · Bill ${billNumberText(row)} (${row.business_date === report.day.business_date ? 'today' : longDate(row.business_date)})` },
             {
               key: 'parts',
               label: 'Parts',

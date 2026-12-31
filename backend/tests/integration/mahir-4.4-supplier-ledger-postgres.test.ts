@@ -33,9 +33,13 @@ const tried = async (who: string, method: 'GET' | 'POST', url: string, body?: un
 };
 const supplier = async (name = 'Supplier', type = 'CREDIT'): Promise<string> =>
   (await post('Owner', '/api/inventory/suppliers', { name: uniq(name), contact: '0300-7654321', type })).id;
-const pay = (supplierId: string, amount: string, extra: Json = {}): Json =>
-  ({ direction: 'TO_SUPPLIER', supplier_id: supplierId, amount, method: 'CASH', ...extra });
-const cheque = (supplierId: string, amount: string): Json => pay(supplierId, amount, { method: 'CHEQUE', bank_id: bank, reference: uniq('CHQ') });
+/** One part of the whole amount (the request shape of slice 10.4a); `part` gives another method, its account and reference. */
+const pay = (supplierId: string, amount: string, extra: Json = {}, part: Json = { method: 'CASH', cash_from: 'OFFICE' }): Json =>
+  ({ direction: 'TO_SUPPLIER', supplier_id: supplierId, amount, parts: [{ amount, ...part }], ...extra });
+/** The bill block's money given at receiving, in one part. */
+const given = (amount: string, method: string): Json => ({ amount_paid: amount, payments: [{ amount, method,
+  ...(method === 'CASH' ? { cash_from: 'COUNTER' } : { account_id: bank, reference: uniq('REF') }) }] });
+const cheque = (supplierId: string, amount: string): Json => pay(supplierId, amount, {}, { method: 'CHEQUE', account_id: bank, reference: uniq('CHQ') });
 const total = async (supplierId: string, who = 'Owner') => (await get(who, `${BAL}/${supplierId}/total`)).balance as string;
 const decide = (id: string, body: Json, who = 'Owner', headers: Record<string, string> = key()) => tried(who, 'POST', `${PAY}/${id}/decision`, body, headers);
 const approve = async (id: string) => post('Owner', `${PAY}/${id}/decision`, { decision: 'APPROVE' }, 200);
@@ -67,7 +71,7 @@ beforeAll(async () => {
   const pack = await post('Owner', '/api/inventory/pack-variants', { item_id: item.id, brand_id: brand.id, pack_uom_id: TIN, conversion_factor: '1' });
   product = { item, line: { item_id: item.id, brand_id: brand.id, pack_variant_id: pack.id } };
   const newBank = async (who: string) => (await post(who, '/api/pos/payment-methods',
-    { name: uniq('Meezan Bank'), kind: 'BANK', reference_required: true, account_no: '0123-4567890-01', sort_order: 5 })).id as string;
+    { name: uniq('Test Bank'), kind: 'BANK', reference_required: true, account_no: '0123-4567890-01', sort_order: 5 })).id as string;
   bank = await newBank('Owner');
   otherBank = await newBank('Other');
   today = (await h.admin.query(`SELECT to_char((now() AT TIME ZONE 'Asia/Karachi')::date, 'YYYY-MM-DD') AS d`)).rows[0].d;
@@ -99,8 +103,8 @@ describe('1. payment and the Owner\'s approval (D-1)', () => {
     // D-8: more than the balance is an advance; D-1: money back follows the same rule.
     await post('Owner', PAY, pay(s, '700'));
     expect(await total(s)).toBe('-100.00');
-    const back = await post('Manager', PAY, pay(s, '100', { direction: 'FROM_SUPPLIER', method: 'BANK', bank_id: bank, reference: 'TRX 1' }));
-    expect(back.bank_name).toContain('Meezan Bank');
+    const back = await post('Manager', PAY, pay(s, '100', { direction: 'FROM_SUPPLIER' }, { method: 'BANK', account_id: bank, reference: 'TRX 1' }));
+    expect(back.bank_name).toContain('Test Bank');
     expect(await total(s)).toBe('-100.00');
     await approve(back.id);
     expect(await total(s)).toBe('0.00');
@@ -127,17 +131,18 @@ describe('1. payment and the Owner\'s approval (D-1)', () => {
     await expect.poll(() => count('notification_action', `entity_type = 'SUPPLIER_PAYMENT' AND entity_id = $1 AND action = 'REJECT' AND outcome = 'APPLIED'`, [saved.id])).toBe(1);
     expect(await total(s)).toBe('0.00');
     const audit = await h.admin.query('SELECT action, actor_role, actor_id FROM supplier_ledger_audit WHERE supplier_id = $1 ORDER BY occurred_at', [s]);
-    expect(audit.rows).toEqual([{ action: 'PAYMENT_CREATE', actor_role: 'CASHIER', actor_id: h.users.Cashier!.id }, { action: 'PAYMENT_REJECT', actor_role: 'OWNER', actor_id: h.users.Owner!.id }]);
+    expect(audit.rows).toEqual([{ action: 'PAYMENT_CREATE', actor_role: 'CASHIER', actor_id: h.users.Cashier!.id },
+      { action: 'PAYMENT_PART', actor_role: 'CASHIER', actor_id: h.users.Cashier!.id }, { action: 'PAYMENT_REJECT', actor_role: 'OWNER', actor_id: h.users.Owner!.id }]);
   });
 
   it('refusals: method rules, bank of another branch, unknown and inactive supplier (D-6, D-7); a refused payment writes nothing', async () => {
     const s = await supplier();
     const before = await count('supplier_payment');
     const bad = async (body: Json) => { const r = await tried('Manager', 'POST', PAY, body); return [r.status, r.error, r.body.reason]; };
-    expect(await bad(pay(s, '5', { method: 'BANK', reference: 'x' }))).toEqual([400, 'INVALID_SUPPLIER_PAYMENT', 'BANK_REQUIRED']);
-    expect(await bad(pay(s, '5', { method: 'CHEQUE', bank_id: bank }))).toEqual([400, 'INVALID_SUPPLIER_PAYMENT', 'REFERENCE_REQUIRED']);
+    expect(await bad(pay(s, '5', {}, { method: 'BANK', reference: 'x' }))).toEqual([400, 'INVALID_SUPPLIER_PAYMENT', 'ACCOUNT_REQUIRED']);
+    expect(await bad(pay(s, '5', {}, { method: 'CHEQUE', account_id: bank }))).toEqual([400, 'INVALID_SUPPLIER_PAYMENT', 'REFERENCE_REQUIRED']);
     for (const wrong of [otherBank, NOWHERE]) {
-      expect(await bad(pay(s, '5', { method: 'BANK', bank_id: wrong, reference: 'x' }))).toEqual([400, 'INVALID_SUPPLIER_PAYMENT', 'BANK_INVALID']);
+      expect(await bad(pay(s, '5', {}, { method: 'BANK', account_id: wrong, reference: 'x' }))).toEqual([400, 'INVALID_SUPPLIER_PAYMENT', 'ACCOUNT_INVALID']);
     }
     expect((await bad(pay(NOWHERE, '5'))).slice(0, 2)).toEqual([404, 'SUPPLIER_NOT_FOUND']);
     expect((await bad(pay(s, '5.005'))).slice(0, 2)).toEqual([400, 'VALIDATION_ERROR']);
@@ -178,9 +183,9 @@ describe('2. cheques (PKQ-158, PKQ-167)', () => {
 
   it('a cheque given at receiving: no approval, shown in the payments list, counts when cleared; cheque_state on the bill; cash counts at once', async () => {
     const s = await supplier();
-    const a = await receive(s, '10', { amount_paid: '400', payment_method: 'CHEQUE' });
-    const b = await receive(s, '5', { amount_paid: '100', payment_method: 'CHEQUE' });
-    const c = await receive(s, '1', { amount_paid: '100', payment_method: 'CASH' });
+    const a = await receive(s, '10', { ...given('400', 'CHEQUE') });
+    const b = await receive(s, '5', { ...given('100', 'CHEQUE') });
+    const c = await receive(s, '1', { ...given('100', 'CASH') });
     expect([a.bill.cheque_state, c.bill.cheque_state]).toEqual(['TO_CLEAR', null]);
     expect(await total(s)).toBe('1500.00');
     const listed = (await get('Manager', `${PAY}?supplier_id=${s}`)) as Json[];
@@ -221,7 +226,7 @@ describe('3. approval with the Owner\'s password', () => {
     expect(await count('outbox_event', 'entity_id = $1', [saved.id])).toBe(0);
     const again = await post('Cashier', PAY, { ...body, approver: { username: h.users.Owner!.username } }, 201, headers);
     expect(again.id).toBe(saved.id);
-    expect((await tried('Cashier', 'POST', PAY, { ...body, amount: '61', approver: { username: h.users.Owner!.username } }, headers)).error).toBe('IDEMPOTENCY_CONFLICT');
+    expect((await tried('Cashier', 'POST', PAY, { ...pay(s, '61'), approver: { username: h.users.Owner!.username } }, headers)).error).toBe('IDEMPOTENCY_CONFLICT');
     const audit = (await h.admin.query(`SELECT details FROM identity_audit WHERE event_type = 'APPROVER_VERIFIED' AND details->>'supplier_id' = $1`, [s])).rows;
     expect(audit).toEqual([{ details: expect.objectContaining({ purpose: 'SUPPLIER_PAYMENT', supplier_id: s }) }]);
     // Nowhere is the password (nor a hash of a body with it) kept.
@@ -292,7 +297,7 @@ describe('4. reversal (D-4)', () => {
     const open = await post('Owner', PAY, cheque(s, '20'));
     expect(await statuses([tried('Manager', 'POST', `${PAY}/${open.id}/cheque`, { outcome: 'CLEARED' }), tried('Accountant', 'POST', `${PAY}/${open.id}/cheque`, { outcome: 'BOUNCED', reason: 'x' })]))
       .toEqual(['SUPPLIER_CHEQUE_NOT_WAITING', 'ok']);
-    const bill = await receive(s, '1', { amount_paid: '50', payment_method: 'CHEQUE' });
+    const bill = await receive(s, '1', { ...given('50', 'CHEQUE') });
     expect(await statuses(['Manager', 'Accountant', 'Owner'].map(who => tried(who, 'POST', `${PAY}/receiving/${bill.bill.id}/cheque`, { outcome: 'CLEARED' }))))
       .toEqual(['SUPPLIER_CHEQUE_NOT_WAITING', 'SUPPLIER_CHEQUE_NOT_WAITING', 'ok']);
     // The same key at the same time: one payment, one number.
@@ -310,10 +315,10 @@ describe('5. statement = list = total over mixed data', () => {
     s = await supplier('=Mixed');
     const [d10, d5, d3] = [await day(10), await day(5), await day(3)];
     await post('Owner', `${BAL}/${s}/opening`, { side: 'WE_OWE', amount: '500', as_of_date: d10, note: 'Old book', expected_version: 0 });
-    const a = await receive(s, '10', { amount_paid: '200', payment_method: 'CASH', tax_amount: '50' }, d5);
-    const b = await receive(s, '6', { amount_paid: '300', payment_method: 'CHEQUE' }, d3);
+    const a = await receive(s, '10', { ...given('200', 'CASH'), tax_amount: '50' }, d5);
+    const b = await receive(s, '6', { ...given('300', 'CHEQUE') }, d3);
     const back = await post('Manager', '/api/inventory/purchase-returns', { receipt_id: a.id, lines: [{ goods_receipt_line_id: a.lines[0].id, pack_quantity: '2', reason: 'Bad' }] });
-    const paid = await post('Owner', PAY, pay(s, '250', { method: 'BANK', bank_id: bank, reference: '=1+1' }));
+    const paid = await post('Owner', PAY, pay(s, '250', {}, { method: 'BANK', account_id: bank, reference: '=1+1' }));
     await post('Manager', `${PAY}/receiving/${b.bill.id}/cheque`, { outcome: 'CLEARED' }, 200);
     await post('Owner', `${PAY}/${paid.id}/reversal`, { reason: 'Twice' });
     const waiting = await post('Cashier', PAY, pay(s, '40'));
@@ -434,9 +439,9 @@ describe('5. statement = list = total over mixed data', () => {
     expect(await csv(`${BAL}/export.csv?filter=ALL`)).toContain("'=Mixed");
     const lines = (await csv(`${BAL}/${s}/statement.csv`)).trim().split('\r\n');
     expect(lines.slice(-6)).toEqual([',Total,,,2400.00,985.00,1415.00', 'Not in the balance yet,State,Number,Details,Amount',
-      expect.stringMatching(/^\d{4}-\d{2}-\d{2},Waiting for the Owner,SP-\d{6},Cash,40\.00$/), expect.stringMatching(/,Cheque to clear,SP-\d{6},Cheque · .*,60\.00$/),
+      expect.stringMatching(/^\d{4}-\d{2}-\d{2},Waiting for the Owner,SP-\d{6},Cash · Office,40\.00$/), expect.stringMatching(/,Cheque to clear,SP-\d{6},Cheque · .*,60\.00$/),
       'Reversal waiting for the Owner (still in the balance),State,Number,Details,Amount',
-      expect.stringMatching(/,Reversal waiting for the Owner,SP-\d{6},Cash,25\.00$/)]);
+      expect.stringMatching(/,Reversal waiting for the Owner,SP-\d{6},Cash · Office,25\.00$/)]);
     const kindCsv = (await csv(`${BAL}/${s}/statement.csv?kind=BILL`)).trim().split('\r\n');
     expect(kindCsv).toContain(',Total,,,1650.00,0.00,1415.00');
   });
@@ -445,11 +450,11 @@ describe('5. statement = list = total over mixed data', () => {
 describe('6. and 7. what the Cashier and the Accountant see', () => {
   it('Cashier: options without contact or balance, the one total (off by permission), only his own payments, no balances or statement', async () => {
     const s = await supplier();
-    await receive(s, '3', { amount_paid: '100', payment_method: 'CHEQUE' });
+    await receive(s, '3', { ...given('100', 'CHEQUE') });
     const options = await get('Cashier', `${PAY}/options`);
     expect(options.today).toBe(today);
     expect(options.suppliers.find((x: Json) => x.id === s)).toEqual({ id: s, name: expect.any(String) });
-    expect(options.banks).toEqual([{ id: bank, name: expect.any(String), account_last4: '9001' }]);
+    expect(options.accounts).toEqual([{ id: bank, name: expect.any(String), kind: 'BANK', account_last4: '9001' }]);
     expect(JSON.stringify(options)).not.toMatch(/0300|0123|balance|contact/);
     expect(await get('Cashier', `${BAL}/${s}/total`)).toEqual({ balance: '300.00' });
     expect((await tried('Cashier2', 'GET', `${BAL}/${s}/total`)).status).toBe(403);
@@ -520,7 +525,7 @@ describe('6. and 7. what the Cashier and the Accountant see', () => {
 describe('8. branch isolation, retries, audit', () => {
   it('another branch: 404 for a payment, its decision, reversal and cheque and a bill\'s cheque; its figures are its own', async () => {
     const s = await supplier();
-    const bill = await receive(s, '3', { amount_paid: '100', payment_method: 'CHEQUE' });
+    const bill = await receive(s, '3', { ...given('100', 'CHEQUE') });
     const waiting = await post('Manager', PAY, pay(s, '5'));
     const counted = await post('Owner', PAY, pay(s, '6'));
     const open = await post('Owner', PAY, cheque(s, '7'));
@@ -538,7 +543,7 @@ describe('8. branch isolation, retries, audit', () => {
     expect([theirs.lines, theirs.pending, theirs.opening, theirs.closing_balance]).toEqual([[], [], null, '0.00']);
     expect((await get('Other', `${BAL}?filter=ALL`)).totals).toEqual({ we_owe: '0.00', we_owe_count: 0, they_owe: '0.00', they_owe_count: 0, waiting: { count: 0, amount: '0.00' }, cheques: { count: 0, amount: '0.00' } });
     expect(await get('Other', PAY)).toEqual([]);
-    expect((await get('Other', `${PAY}/options`)).banks.map((b: Json) => b.id)).toEqual([otherBank]);
+    expect((await get('Other', `${PAY}/options`)).accounts.map((b: Json) => b.id)).toEqual([otherBank]);
     // Its numbers are its own series and its payment does not touch this branch.
     expect((await post('Other', PAY, pay(s, '1000'))).number).toBe('SP-000001');
     expect(await total(s)).toBe('294.00');
@@ -566,12 +571,13 @@ describe('8. branch isolation, retries, audit', () => {
     await replay('Accountant', `${PAY}/${paid.id}/cheque`, { outcome: 'CLEARED' }, 200, 'supplier_cheque_event', { outcome: 'BOUNCED', reason: 'x' });
     const asked = await replay('Manager', `${PAY}/${paid.id}/reversal`, { reason: 'a' }, 201, 'supplier_payment_reversal', { reason: 'b' });
     await replay('Owner', `${PAY}/${paid.id}/reversal/${asked.reversal.id}/decision`, { decision: 'APPROVE' }, 200, 'supplier_payment_decision', { decision: 'REJECT', reason: 'x' });
-    const bill = await receive(s, '3', { amount_paid: '100', payment_method: 'CHEQUE' });
+    const bill = await receive(s, '3', { ...given('100', 'CHEQUE') });
     await replay('Manager', `${PAY}/receiving/${bill.bill.id}/cheque`, { outcome: 'BOUNCED', reason: 'a' }, 200, 'supplier_cheque_event', { outcome: 'CLEARED' });
     const audit = (await h.admin.query('SELECT action FROM supplier_ledger_audit WHERE supplier_id = $1 ORDER BY occurred_at', [s])).rows.map(r => r.action);
-    expect(audit).toEqual(['OPENING_SET', 'PAYMENT_CREATE', 'PAYMENT_APPROVE', 'CHEQUE_CLEAR', 'REVERSAL_CREATE', 'REVERSAL_APPROVE', 'CHEQUE_BOUNCE']);
+    expect(audit).toEqual(['OPENING_SET', 'PAYMENT_CREATE', 'PAYMENT_PART', 'PAYMENT_APPROVE', 'CHEQUE_CLEAR', 'REVERSAL_CREATE', 'REVERSAL_APPROVE', 'CHEQUE_BOUNCE']);
     const written = await h.admin.query(`SELECT (SELECT count(*) FROM supplier_payment) + (SELECT count(*) FROM supplier_payment_reversal)
-      + (SELECT count(*) FROM supplier_payment_decision) + (SELECT count(*) FROM supplier_cheque_event) + (SELECT count(*) FROM supplier_opening_balance) AS writes,
+      + (SELECT count(*) FROM supplier_payment_decision) + (SELECT count(*) FROM supplier_cheque_event) + (SELECT count(*) FROM supplier_opening_balance)
+      + (SELECT count(*) FROM supplier_payment_part WHERE payment_id IS NOT NULL) AS writes,
       (SELECT count(*) FROM supplier_ledger_audit) AS audits`);
     expect(written.rows[0].writes).toBe(written.rows[0].audits);
     // The same key of another user is another request.

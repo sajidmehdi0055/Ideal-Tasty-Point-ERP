@@ -1,6 +1,7 @@
 import type { PoolClient } from 'pg';
 import { hasPermission, type AuthContext } from '../../auth/context.js';
 import type { Run } from '../../platform/db/pg-lanes.js';
+import type { ClosedDayCache } from '../domain/closed-day-cache.js';
 import { APPROVAL_KINDS, APPROVE_CODE, type ApprovalKind } from '../domain/approval-types.js';
 import type { OrderType } from '../domain/order-types.js';
 import {
@@ -23,7 +24,7 @@ import { openShiftsOfDay, readFigures } from '../persistence/shift-sql.js';
  */
 type Money = string;
 
-export type DashboardPaymentKind = 'CASH' | 'CARD' | 'BANK' | 'CREDIT' | 'WITH_RIDER' | 'DUE' | 'WRITTEN_OFF' | 'CANCELLED_LATER' | 'EARLIER_ORDERS';
+export type DashboardPaymentKind = 'CASH' | 'CARD' | 'BANK' | 'CREDIT' | 'WITH_RIDER' | 'DUE' | 'WRITTEN_OFF' | 'CANCELLED_LATER' | 'EARLIER_ORDERS' | 'TAX_DIFFERENCE';
 
 export interface PosToday {
   server_time: string;
@@ -56,13 +57,6 @@ const changes = (now: DayTotals, before: DayTotals | null) => {
   };
 };
 
-/** Full figures of CLOSED days (as at their close; they do not change). Memory only, keyed by day id. */
-export class ClosedDayCache {
-  private readonly days = new Map<string, DayTotals>();
-  get(id: string): DayTotals | undefined { return this.days.get(id); }
-  set(id: string, value: DayTotals): void { this.days.set(id, value); }
-}
-
 /** The hour bars: today's days against the comparison days, matched by hours since the midnight of their business date. */
 function hourBars(rows: readonly HourRow[], todayIds: ReadonlySet<string>, hasPrevious: boolean) {
   const sold = rows.filter(x => x.hour_no !== null && rupees(m(x.sales_total)).top !== 0n);
@@ -86,7 +80,7 @@ function paymentRows(payments: Awaited<ReturnType<typeof zSalesOfDays>>['payment
     { kind: 'CASH', amount: method('CASH') }, { kind: 'CARD', amount: method('CARD') }, { kind: 'BANK', amount: method('ONLINE', 'BANK') },
     { kind: 'CREDIT', amount: method('CREDIT') }, { kind: 'WITH_RIDER', amount: of(x => x.kind === 'WITH_RIDER') },
   ];
-  for (const kind of ['DUE', 'WRITTEN_OFF', 'CANCELLED_LATER', 'EARLIER_ORDERS'] as const) {
+  for (const kind of ['DUE', 'WRITTEN_OFF', 'CANCELLED_LATER', 'EARLIER_ORDERS', 'TAX_DIFFERENCE'] as const) {
     const amount = of(x => x.kind === kind);
     if (rupees(amount).top !== 0n) rows.push({ kind, amount });
   }
@@ -271,7 +265,7 @@ export async function readPosApprovals(client: PoolClient, auth: AuthContext) {
 export interface TrendPoint { date: string; previous_date: string | null; amount: Money | null; previous: Money | null }
 
 /** Week (from Monday) or month (from the 1st) to today against the same days before; no business day = no bar. */
-export async function readTrendPoints(client: PoolClient, auth: AuthContext, period: 'week' | 'month', cache: ClosedDayCache) {
+export async function readTrendPoints(client: PoolClient, auth: AuthContext, period: 'week' | 'month', cache: ClosedDayCache<DayTotals>) {
   const today = await readPosToday(client, auth);
   const date = today.business_date;
   const weekday = (new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7;

@@ -30,6 +30,8 @@ Paths below without a folder are `backend/src/pos/persistence/`; migrations by t
 0820 re-creates `pos_guard_bill`, `pos_guard_rider_handover`, `pos_guard_bill_rider`, `pos_guard_setting_riders`, `pos_order_fingerprint`, `pos_accounts_day_read`, `acc_counter_day_lines` and adds `pos_guard_method_tax_group`. 0850 re-creates none: it patches the text that is in the database, and stops if a place is not found exactly. Proved in the order 0760, 0770, 0790, 0800, 0820, 0850. **A database that already has 0850 must not get 0820 afterwards**: 0820 would wipe the patches of four functions. If 0850 merges first, 11.3 must be renumbered after it and re-create those functions from the patched text. 10.4, 11.1 and CRM-3/4/5 re-create nothing used here; `activity_log` (11.1) shows DUE_ORDER by itself, its screen needs a label.
 With 11.3, a Due order paid at the digital rate has another total; its `EARLIER_TAX` lines cover that, because they read the view too.
 
+Taken in with main 48bb4ee8 (4th joint merge, PKQ-378 confirmed by the owner on 2026-12-31): the row of `pos_order_due` keeps the cash total; the digital total of a Due order is worked out live and cannot move, because the tax setting is locked (both rates and which payment carries which). The day reports' `TAX_DIFFERENCE` and `slip_tax_difference` read `pos_order_slip`, so they hold for a Due order as for a rider's. Activity (11.1) says "Due mein dala / Due se nikala"; it does not name the rider the order left. Test: "two tax rates" in the integration file.
+
 ## 3. What each action does
 | Action | Own day open | Own day closed |
 |---|---|---|
@@ -90,7 +92,7 @@ Writes: the row; if a rider had it, RIDER_OVERDUE_RESOLVED (outcome DUE) and his
 
 ## 8. Tests
 Integration: who may press (403 without `pos.payment.take`; other branch 404); names (own, typed, missing); every refusal of 7; rider's order today and carried over; receipt with a Due order in it; each action of 3 in both days; close with Due / with plain unpaid / with Due not Done; pay in a later day and shift; undo and Due again; two sessions for each race of 6; day report, Z, Sale report, dashboard and accounts checks over the walk of 5 with 0 differences; floor; history. Migration: fresh, repeat, Down / Up identical, Down refused with data, existing chart, grants. Unit: due rows, live row, report text, chart seed.
-`pos5-migration-postgres.test.ts` pins the list of migrations: add 0850 (58 names).
+`pos5-migration-postgres.test.ts` pins the list of migrations: add 0850 (63 names after main 48bb4ee8).
 Mutations that must fail a test: `NOT pos_order_is_due` out of the day guard or the bill guard; the day lock out of the removal; `h.closed_at <= t.at` out of the day facts; the view back to `pos_rider_handover` in R1; WRITTEN_OFF for DUE in history; the API's Due exception made for every order.
 
 ## 9. Screens

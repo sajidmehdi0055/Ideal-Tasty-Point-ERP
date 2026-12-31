@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { getBreadcrumb } from '../../../../app/shell/breadcrumbs';
 import { ApiError, saveDownload } from '../../../../lib/api-client';
@@ -64,6 +64,17 @@ afterEach(() => {
 });
 
 describe('Food cost', () => {
+  it('opens at the item its address names (Mahir 8.7), at most as long as the field; without one everything', async () => {
+    const page = renderWithAuth(<FoodCostPage />, { route: `/stock/reports/food-cost?search=${'x'.repeat(120)}`, permissions: VIEW });
+    await screen.findByTestId('food-m');
+    expect(lastFilters()).toEqual({ price_type: 'DINE_IN', search: 'x'.repeat(100) });
+    expect(screen.getByRole('searchbox', { name: 'Food item' })).toHaveValue('x'.repeat(100));
+    page.unmount();
+    open();
+    await screen.findByTestId('food-m');
+    expect(lastFilters()).toEqual({ price_type: 'DINE_IN' });
+  });
+
   it('every state, the columns and the cards of the server; Dine-in first', async () => {
     open();
     expect(cells(await screen.findByTestId('food-m'))).toEqual(['Pizza · Medium', 'Pizza', '1,250', '329.60', '26.4%', '30%', '920.40', '332', 'Theek']);
@@ -79,6 +90,18 @@ describe('Food cost', () => {
     expect(within(select('Price')).getAllByRole('option').map(option => option.textContent)).toEqual(['Dine-in', 'Delivery', 'Takeaway']);
     expect(screen.queryByTestId('food-line-m-ch')).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Target %' })).toHaveAttribute('href', '/stock/reports/food-cost/targets');
+  });
+
+  it('Mahir 11.3: the price without tax has a column only while a tax is inside a price', async () => {
+    open();
+    await screen.findByTestId('food-m');
+    expect(screen.queryByRole('columnheader', { name: 'Price (tax ke baghair)' })).not.toBeInTheDocument();
+    cleanup();
+    vi.mocked(reportsApi.getFoodCost).mockResolvedValue({ ...REPORT, rows: REPORT.rows.map(entry => ({ ...entry, price_before_tax: entry.price === '1250.00' ? '1086.96' : entry.price })) });
+    open();
+    expect(cells(await screen.findByTestId('food-m')).slice(2, 5)).toEqual(['1,250', '1,086.96', '329.60']);
+    expect(screen.getByRole('columnheader', { name: 'Price (tax ke baghair)' })).toBeInTheDocument();
+    for (const line of screen.getAllByTestId(/^food-line-/)) expect(line.children).toHaveLength(screen.getAllByRole('columnheader').length);
   });
 
   it('every filter and the ingredient toggle ask the server; ingredient rows with the mark of a never purchased one', async () => {

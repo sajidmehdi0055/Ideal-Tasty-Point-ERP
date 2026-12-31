@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Pool, PoolClient } from 'pg';
+import { holdClient } from '../../platform/db/held-client.js';
 import { flushPendingLiveChanges } from '../../platform/outbox/live-flush.js';
 import { clearRecordLocks, setBulkMode } from '../../platform/outbox/record-locks.js';
 import { applyKitchenLevelAlerts } from './kitchen-levels.js';
@@ -23,7 +24,8 @@ export async function withTransaction<T>(pool: Pool, work: (client: PoolClient) 
     if (current.pool !== pool) throw new Error('A shared transaction is open on a different connection pool');
     return work(current.client);
   }
-  const client = await pool.connect();
+  const held = await holdClient(pool);
+  const { client } = held;
   let rollbackFailed = false;
   try {
     await client.query('BEGIN');
@@ -48,7 +50,7 @@ export async function withTransaction<T>(pool: Pool, work: (client: PoolClient) 
     throw error;
   } finally {
     clearRecordLocks(client);
-    client.release(rollbackFailed);
+    held.release(rollbackFailed);
   }
 }
 

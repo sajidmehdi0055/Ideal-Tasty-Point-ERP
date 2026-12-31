@@ -5,7 +5,7 @@
  * microseconds); money is a decimal string; live_version a decimal string.
  */
 import { AppError } from '../../errors.js';
-import type { BillSettings, CreditRequest, CreditRequestRef, PaymentMethod, ShiftSummary } from './pay-types.js';
+import type { ReadBillSettings, CreditRequest, CreditRequestRef, PaymentMethod, ShiftSummary } from './pay-types.js';
 import type { DeliveryArea, DeliveryChargeChange, DeliveryCorrection, RiderHandoverBrief, RiderHandoverRef, RiderRow, RidersCarried } from './rider-types.js';
 import type {
   ActionMode, ApprovalKind, ApprovalRequest, ApprovalRequestRef, Cancellation, Discount, OrderFigures, RefundBrief, Spare, UnpaidBillPrinted,
@@ -116,6 +116,8 @@ export interface PosOrderListRow extends PosOrderRow {
   delivery_area_id: string | null; area_name: string | null; area_name_ur: string | null;
   subtotal: Money; cancelled_total: Money; discount_total: Money; tax_amount: Money; delivery_charge: Money;
   paid: Money; due: Money;
+  /** Mahir 11.3: `due` when it is paid digitally (two rates; else null); the bill's number as printed. */
+  digital_total: Money | null; bill_label: string | null;
 }
 
 /**
@@ -170,7 +172,7 @@ export interface PosOrder extends PosOrderRow {
   lines: (OrderLine & { cancelled_quantity: number; left_quantity: number })[];
   tickets: OrderTicket[];
   /** POS-3 (pos-3-contract.md 6.2): the bill summary, and the PENDING credit request (else the newest). */
-  bill: { id: string; bill_number: number; total: Money; paid_at: string } | null;
+  bill: { id: string; bill_number: number; bill_label: string; total: Money; paid_at: string } | null;
   /** The full request, or only `{ id, request_number, status }` for a caller without `customer.view` (MINOR-3). */
   credit_request: CreditRequest | CreditRequestRef | null;
   /** POS-4 (6.2): the delivery area, the area's charge the order took, the charge now, its changes (PKQ-41), the hand-over. */
@@ -269,7 +271,7 @@ export interface PosStart {
   /** POS-3 (6.3): the caller's OPEN shift (no figures), active methods, bill settings, unpaid orders of the open day. */
   my_shift: ShiftSummary | null;
   payment_methods: PaymentMethod[];
-  bill_settings: BillSettings;
+  bill_settings: ReadBillSettings;
   unpaid_count: number;
   /** POS-4 (6.3): active delivery areas (sort order); riders only for a holder of pos.rider.view (key absent otherwise). */
   delivery_areas: DeliveryArea[];

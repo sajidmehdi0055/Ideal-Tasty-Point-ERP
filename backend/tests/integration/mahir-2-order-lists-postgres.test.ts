@@ -237,11 +237,11 @@ describe('GET /api/pos/orders/export.csv', () => {
     expect(response.headers['content-disposition']).toBe('attachment; filename="orders.csv"');
     const lines = response.body.replace(/^\ufeff/, '').split('\r\n');
     expect(lines[0]).toBe('order_number,bill_number,token,order_type,reference,kitchen_status,payment_state,order_time,paid_time,counter,table,waiter,covers,'
-      + 'customer,placed_by,received_by,payment_methods,rider,area,subtotal,cancelled,discount,tax,delivery_charge,grand_total,paid,due');
+      + 'customer,placed_by,received_by,payment_methods,rider,area,subtotal,cancelled,discount,tax,delivery_charge,grand_total,paid,due,bill_label');
     expect(lines).toHaveLength(1 + 7 + 1);
     const lineA = lines.find(l => l.startsWith(`${o.A.order_number},`))!;
     expect(lineA).toContain(`"'=Zeenat, ""VIP"""`);
-    expect(lineA.endsWith(',300.00,0.00,0.00,48.00,0.00,348.00,348.00,0.00')).toBe(true);
+    expect(lineA).toMatch(new RegExp(`,300.00,0.00,0.00,48.00,0.00,348.00,348.00,0.00,${lineA.split(',')[1]}$`)); // Mahir 11.3: + bill_label, last
     expect(response.body).not.toContain('0321 5550001');
     expect(response.body).not.toContain('Zeenat other');
     const narrow = await h.ok('Manager', 'GET', `/api/pos/orders/export.csv?${range}&payment_state=CANCELLED`);

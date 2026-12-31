@@ -255,7 +255,7 @@ describe('the address follows the filters (contract 1.4)', () => {
   };
   const SALES = '/api/pos/reports/sales';
   const empty = { orders: 1, items: '10.00', discounts: '0.00', delivery_charges: '0.00', tax: '0.00', sale: '10.00', average: '10.00', sale_per_day: '10.00', cash: '10.00', card: '0.00', credit: '0.00',
-    with_rider: '0.00', due: '0.00', written_off: '0.00', cancelled_later: '0.00', earlier_orders: '0.00', not_paid: '0.00', name: null, shift: null, days: 1, shifts: null, open: false,
+    with_rider: '0.00', due: '0.00', written_off: '0.00', cancelled_later: '0.00', earlier_orders: '0.00', tax_difference: '0.00', not_paid: '0.00', name: null, shift: null, days: 1, shifts: null, open: false,
     by_type: { DINE_IN: '0.00', TAKEAWAY: '10.00', DELIVERY: '0.00', MARKET_DELIVERY: '0.00', CAR_SERVICE: '0.00' } };
   const saleReport = (params: URLSearchParams): SaleReport => {
     const by = params.get('by') as SaleReport['by'];

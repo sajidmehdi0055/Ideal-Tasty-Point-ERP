@@ -12,7 +12,9 @@ import { PosPage } from '../order/PosPage';
 import type { DeliveryCounts, DeliveryListRow } from '../types';
 import { listRow, SUMMARY } from './mahir2-fixtures';
 import { deliveryOrder, handover, IMRAN, outstanding, riderReceipt, slip } from './pos4-fixtures';
-import { bill as paidBillFixture, CASH, json, orderRow, payRoutes, payStart, receipt } from './pos3-fixtures';
+import { bill as paidBillFixture, CASH, JAZZ, json, NO_TAX, orderRow, payRoutes, payStart, receipt } from './pos3-fixtures';
+import { payAmount, payJobs } from '../lists/bulk-payment';
+import { onTop } from '../money';
 
 /* UI Counter 5 (docs/engineering/ui-counter-5-delivery-table-contract.md): the Delivery orders table. */
 
@@ -95,6 +97,13 @@ describe('the table', () => {
     expect(tr('o22').getByTestId('delivery-clock')).toHaveAttribute('data-tone', 'yellow');
     expect(tr('o22').getByText('B-409')).toBeInTheDocument();
     expect(screen.getByTestId('delivery-total')).toHaveTextContent('64 orders');
+  });
+
+  it('a bill with a mark is written as printed (Mahir 11.3): "ITP-409", not "B-409"', async () => {
+    await openTable({}, undefined, [row({ ...BACK, bill_label: 'ITP-409' }), row({ ...BACK, id: 'o23', bill_number: 410, bill_label: '410' })]);
+    expect(tr('o22').getByText('ITP-409')).toBeInTheDocument();
+    expect(tr('o22').queryByText('B-409')).not.toBeInTheDocument();
+    expect(tr('o23').getByText('B-410')).toBeInTheDocument();
   });
 
   it('an order taken from the counter (paid, Done, no rider): its times stop at Done', async () => {
@@ -446,6 +455,76 @@ describe('bulk actions (UI Counter 6)', () => {
     const dialog = within(await screen.findByRole('dialog', { name: 'Bulk payment' }));
     expect(dialog.queryByTestId('bulk-pay-m1x')).not.toBeInTheDocument();
     expect(dialog.getByText(/1 ticked order is not in this payment/)).toBeInTheDocument();
+  });
+
+  describe('two tax rates, cash 15 % and digital 8 % (Mahir 11.3, contract 10 pass B 4)', () => {
+    // Before tax 100, 600 and 250.50: `due` is the cash total, `digital_total` the same bill paid digitally.
+    const A2 = row({ ...A, due: '115.00', digital_total: '108.00' });
+    const B2 = row({ ...B, due: '690.00', digital_total: '648.00' });
+    const C2 = row({ ...C, due: '288.08', digital_total: '270.54' });
+    const twoRates = {
+      'GET /api/pos/start': () =>
+        json(payStart({ riders: [IMRAN], payment_methods: [{ ...CASH, tax_group: 'CASH' }, { ...JAZZ, tax_group: 'DIGITAL' }], bill_settings: { ...NO_TAX, tax: { mode: 'EXCLUSIVE', rate: '15.00', digital_rate: '8.00', label: 'GST' } } })),
+      'POST /api/pos/orders/a1x/payments': () => paidBill('a1x'),
+      'POST /api/pos/riders/r1/receipts': received,
+    };
+
+    it('the fixture figures are the two rates on the same amounts', () => {
+      for (const [before, bill] of [['100.00', A2], ['600.00', B2], ['250.50', C2]] as const) {
+        expect([onTop(before, 'EXCLUSIVE', '15.00').amount, onTop(before, 'EXCLUSIVE', '8.00').amount]).toEqual([bill.due, bill.digital_total]);
+      }
+    });
+
+    it('a digital method takes each bill at its digital total: the lines, the total, the bill payment and the rider receipt', async () => {
+      const { api, user } = await openTable(twoRates, undefined, [A2, B2, C2]);
+      await user.click(bulk('Select all'));
+      await user.click(bulk('Bulk payment (3)'));
+      const dialog = within(await screen.findByRole('dialog', { name: 'Bulk payment' }));
+      // Cash is chosen first: the cash totals.
+      expect(dialog.getByTestId('bulk-total')).toHaveTextContent('1,093.08');
+      expect(dialog.getByTestId('bulk-pay-c1x')).toHaveTextContent('288.08');
+      await user.click(dialog.getByRole('radio', { name: 'JazzCash' }));
+      expect(dialog.getByTestId('bulk-total')).toHaveTextContent('1,026.54');
+      expect(dialog.getByTestId('bulk-pay-a1x')).toHaveTextContent('108');
+      expect(dialog.getByTestId('bulk-pay-c1x')).toHaveTextContent('270.54');
+      expect(dialog.getByRole('button', { name: /^Receive/ })).toHaveTextContent('1,026.54');
+      expect(dialog.getByText(/Check that Rs 1,026.54 has come into JazzCash/)).toBeInTheDocument();
+      await user.click(dialog.getByRole('button', { name: /^Receive/ }));
+      await waitFor(() => expect(dialog.getByTestId('bulk-pay-c1x')).toHaveAttribute('data-status', 'paid'));
+      expect(api.calls('POST', '/api/pos/orders/a1x/payments').map(call => call.body)).toEqual([
+        { expected_bill_total: '108.00', parts: [{ method_id: 'm-jazz', amount: '108.00' }] },
+      ]);
+      expect(api.calls('POST', '/api/pos/riders/r1/receipts').map(call => call.body)).toEqual([
+        { handovers: [{ handover_id: 'hb', method_id: 'm-jazz' }, { handover_id: 'hc', method_id: 'm-jazz' }], change_slip_ids: [], expected_total: '918.54' },
+      ]);
+      // What was received is the digital money.
+      expect(dialog.getByTestId('bulk-total')).toHaveTextContent('1,026.54');
+    });
+
+    it('cash takes the cash totals (`due`), as before', async () => {
+      const { api, user } = await openTable(twoRates, undefined, [A2, B2, C2]);
+      await user.click(bulk('Select all'));
+      await user.click(bulk('Bulk payment (3)'));
+      const dialog = within(await screen.findByRole('dialog', { name: 'Bulk payment' }));
+      await user.click(dialog.getByRole('button', { name: /^Receive/ }));
+      await waitFor(() => expect(dialog.getByTestId('bulk-pay-c1x')).toHaveAttribute('data-status', 'paid'));
+      expect(api.calls('POST', '/api/pos/orders/a1x/payments').map(call => call.body)).toEqual([
+        { expected_bill_total: '115.00', parts: [{ method_id: CASH.id, amount: '115.00', tendered: '115.00' }] },
+      ]);
+      expect((api.calls('POST', '/api/pos/riders/r1/receipts')[0]!.body as { expected_total: string }).expected_total).toBe('978.08');
+      expect(dialog.getByTestId('bulk-total')).toHaveTextContent('1,093.08');
+    });
+
+    it('payAmount: the digital total only for a digital method that has one; tax off or one rate: always `due`', () => {
+      const bill = { due: '115.00', digital_total: '108.00' };
+      expect(payAmount(bill, { tax_group: 'DIGITAL' })).toBe('108.00');
+      expect(payAmount(bill, { tax_group: 'CASH' })).toBe('115.00');
+      expect(payAmount(bill, {})).toBe('115.00');
+      // One rate or no tax: the server sends no digital total.
+      expect(payAmount({ due: '116.00', digital_total: null }, { tax_group: 'DIGITAL' })).toBe('116.00');
+      expect(payAmount({ due: '100.00' }, { tax_group: 'DIGITAL' })).toBe('100.00');
+      expect(payJobs([{ row: row({ ...A, due: '0.00', digital_total: '0.00' }), way: 'BILL' }], { ...JAZZ, tax_group: 'DIGITAL' }, '')[0]!.total).toBe('0.00');
+    });
   });
 
   it('JazzCash with one reference goes to every bill; a card needs its reference first; the & print button prints once', async () => {

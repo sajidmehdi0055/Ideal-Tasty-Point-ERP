@@ -1,5 +1,5 @@
-import { computeBill, fromPaisa, paisaOf, taxPaisa } from '../money';
-import type { Discount, Money, OrderFigures, PayKind, PosOrder, TaxSetting } from '../types';
+import { computeBill, fromPaisa, paisaOf, splitRefundTax, taxPaisa } from '../money';
+import type { Bill, Discount, Money, OrderFigures, PayKind, PosOrder, TaxGroup, TaxSetting } from '../types';
 
 /**
  * POS-5 money in the browser (docs/engineering/pos-5-contract.md 5.1 – 5.4):
@@ -160,19 +160,6 @@ export function previewCancel(order: Pick<PosOrder, 'figures' | 'discounts' | 'l
   return { amount: fromPaisa(value), newTotal: billTotalWith(figures, cancelled, lineDiscounts + counted) };
 }
 
-/**
- * 5.4: the tax inside a refund = amount × bill tax / bill total, half up to the paisa; the refund that completes
- * the bill takes the rest of the bill's tax (500 of 1 305 with tax 180 → 68.97; then 805 → 111.03).
- */
-export function refundTax(amount: Money, billTax: Money, billTotal: Money, taxRefundedBefore: Money = '0.00', completes = false): Money {
-  const tax = paisaOf(billTax);
-  if (tax <= 0n) return '0.00';
-  if (completes) return fromPaisa(tax - paisaOf(taxRefundedBefore));
-  const total = paisaOf(billTotal);
-  if (total <= 0n) return '0.00';
-  return fromPaisa((2n * paisaOf(amount) * tax + total) / (2n * total));
-}
-
 export interface RefundablePart {
   payment_id: string;
   method_kind: PayKind;
@@ -195,11 +182,50 @@ export function proposeRefundSplit(parts: readonly RefundablePart[], amount: big
 }
 
 /**
+ * Mahir 11.3 (contract 7.4): the proposed split of a bill paid at both tax rates — each part in proportion to what is left
+ * of it, so that both taxes go back as they were taken; odd paisa to the first parts.
+ */
+export function spreadRefund(parts: readonly RefundablePart[], amount: bigint): Map<string, bigint> {
+  const all = parts.reduce((sum, part) => sum + part.left, 0n);
+  const wanted = amount < all ? amount : all;
+  const split = new Map(parts.map(part => [part.payment_id, all > 0n ? (wanted * part.left) / all : 0n]));
+  let odd = wanted - [...split.values()].reduce((sum, take) => sum + take, 0n);
+  for (const part of parts) {
+    const take = split.get(part.payment_id)!;
+    if (odd <= 0n || take >= part.left) continue;
+    split.set(part.payment_id, take + 1n);
+    odd -= 1n;
+  }
+  return split;
+}
+
+/** A bill that was paid at both tax rates (Mahir 11.3). */
+export const paidAtTwoRates = (bill: Pick<Bill, 'tax_lines'>): boolean => (bill.tax_lines ?? []).length > 1;
+
+/** The money of a refund of such a bill per tax group, for `splitRefundTax`: what is given back now, the bill, the refunds before. */
+export function refundTaxTwoRates(bill: Pick<Bill, 'payments' | 'tax_lines' | 'refunds'>, amounts: ReadonlyMap<string, bigint>): Money {
+  const sum = (group: TaxGroup, of: (payment: Bill['payments'][number]) => bigint) =>
+    fromPaisa(bill.payments.filter(payment => payment.tax_group === group).reduce((total, payment) => total + of(payment), 0n));
+  const taxOf = (group: TaxGroup) => bill.tax_lines?.find(line => line.tax_group === group)?.amount ?? '0.00';
+  const now = (payment: Bill['payments'][number]) => amounts.get(payment.id) ?? 0n;
+  const amount = (payment: Bill['payments'][number]) => paisaOf(payment.amount);
+  const refunded = (payment: Bill['payments'][number]) => paisaOf(payment.refunded);
+  const digitalBefore = bill.refunds.reduce((total, refund) => total + paisaOf(refund.digital_tax_amount ?? '0.00'), 0n);
+  const taxBefore = bill.refunds.reduce((total, refund) => total + paisaOf(refund.tax_amount), 0n);
+  return splitRefundTax({
+    cash: sum('CASH', now), digital: sum('DIGITAL', now),
+    bill: { cash: sum('CASH', amount), cash_tax: taxOf('CASH'), digital: sum('DIGITAL', amount), digital_tax: taxOf('DIGITAL') },
+    before: { cash: sum('CASH', refunded), cash_tax: fromPaisa(taxBefore - digitalBefore), digital: sum('DIGITAL', refunded), digital_tax: fromPaisa(digitalBefore) },
+  }).tax_amount;
+}
+
+/**
  * 14.4: the default refund for returned items — their value less their discount share (the line's own discount
  * when the whole line comes back; the order discount in proportion), plus the exclusive tax on it, at most the
- * refundable. The cashier may lower it.
+ * refundable. The cashier may lower it. Mahir 11.3 (contract 7.4): `twoRates` = the bill was paid at both tax rates; then the
+ * items carry the bill's average tax, value × bill total / base.
  */
-export function returnedItemsRefund(order: Pick<PosOrder, 'figures' | 'discounts' | 'lines'>, picks: readonly CancelPick[]): Money {
+export function returnedItemsRefund(order: Pick<PosOrder, 'figures' | 'discounts' | 'lines'>, picks: readonly CancelPick[], twoRates = false): Money {
   const figures = order.figures;
   const value = cancelValuePaisa(order, picks);
   if (value <= 0n) return '0.00';
@@ -217,7 +243,12 @@ export function returnedItemsRefund(order: Pick<PosOrder, 'figures' | 'discounts
   let net = value - lineShare - orderShare;
   if (net < 0n) net = 0n;
   const tax = taxSettingOf(figures);
-  const gross = tax && tax.mode === 'EXCLUSIVE' ? net + taxPaisa(net, tax) : net;
+  let gross = net;
+  if (tax && tax.mode === 'EXCLUSIVE') {
+    const total = paisaOf(figures.bill_total);
+    const taxed = total - paisaOf(figures.tax?.amount);
+    gross = !twoRates ? net + taxPaisa(net, tax) : taxed > 0n ? (2n * net * total + taxed) / (2n * taxed) : 0n;
+  }
   const refundable = paisaOf(figures.refundable);
   return fromPaisa(gross < refundable ? gross : refundable);
 }

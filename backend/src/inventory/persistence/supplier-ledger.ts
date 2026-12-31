@@ -1,6 +1,7 @@
 import type { PoolClient } from 'pg';
 import { AppError } from '../../errors.js';
 import { likePattern } from '../domain/paging.js';
+import type { PaymentPart, ShownPaymentMethod } from '../domain/payment-parts.js';
 import { formatGrNumber } from '../domain/purchase-bill.js';
 import {
   formatPaymentNumber, ledgerNumberOf, MAX_STATEMENT_LINES, OPEN_STATES, STATEMENT_KINDS_OF, statementDetails, statementNumber,
@@ -8,11 +9,13 @@ import {
   type SupplierBalances, type SupplierOpenings, type SupplierPaymentFilters, type SupplierPaymentRecord, type SupplierPaymentSummary,
   type SupplierStatementData, type SupplierStatementQuery,
 } from '../domain/supplier-ledger.js';
+import { PARTS_JSON, partsOf } from './payment-parts.js';
 
 /**
  * Mahir parity slice 4.4, supplier ledger reads (docs/engineering/mahir-4.4-supplier-ledger-contract.md 3, 5). A payment's
  * state comes only from the view supplier_payment_state, a balance only from Σ supplier_ledger_line.balance_delta; every
- * sum is made by PostgreSQL. Queries take the branch as `$1`.
+ * sum is made by PostgreSQL. Queries take the branch as `$1`. Slice 10.4a: a sum over payments (tiles, last payment, "if all
+ * count") is taken from supplier_payment_part_state, because only some parts of a payment may count yet.
  */
 type Db = Pick<PoolClient, 'query'>;
 
@@ -20,8 +23,21 @@ const OPEN = OPEN_STATES.map(state => `'${state}'`).join(', ');
 /** What waits for the Owner (a payment or a reversal) and what waits for the bank: one definition for every tile and row. */
 const WAITING = "state IN ('WAITING_APPROVAL', 'REVERSAL_WAITING')";
 const TO_CLEAR = "state = 'CHEQUE_TO_CLEAR'";
-const countAndAmount = (name: string, condition: string) =>
-  `count(*) FILTER (WHERE ${condition})::int AS ${name}_count, COALESCE(sum(amount) FILTER (WHERE ${condition}), 0.00)::text AS ${name}_amount`;
+/**
+ * Rows of supplier_payment_part_state: Σ of the parts and how many payments they are of (`what` 'id'), or how many parts
+ * ('part_id', for the cheques: each is cleared on its own).
+ */
+const countAndAmount = (name: string, condition: string, what: 'id' | 'part_id' = 'id') =>
+  `count(DISTINCT ${what}) FILTER (WHERE ${condition})::int AS ${name}_count, COALESCE(sum(amount) FILTER (WHERE ${condition}), 0.00)::text AS ${name}_amount`;
+const WAITING_AND_CHEQUES = `${countAndAmount('waiting', WAITING)}, ${countAndAmount('cheques', TO_CLEAR, 'part_id')}`;
+/** The parts a row of the payments list is made of: every part of a payment, of a bill only its cheques. */
+const LISTED_PART = "(source = 'PAYMENT' OR method = 'CHEQUE')";
+/**
+ * The list's rows with a part of which `condition` holds (`g`: supplier_payment_leg). An array, looked up once: as a join the
+ * planner took the state view into a nested loop and the filter ran for minutes over 20,000 payments.
+ */
+const withPart = (condition: string) =>
+  `s.id = ANY (ARRAY(SELECT COALESCE(g.payment_id, g.purchase_bill_id) FROM supplier_payment_leg g WHERE (g.payment_id IS NOT NULL OR g.method = 'CHEQUE') AND ${condition}))`;
 const ymd = (column: string) => `to_char(${column}, 'YYYY-MM-DD')`;
 const karachiDay = (column: string) => `(${column} AT TIME ZONE 'Asia/Karachi')::date`;
 
@@ -38,14 +54,15 @@ interface PaymentDbRow {
   counted_on: string | null; decision_reason: string | null; decided_by_name: string | null; decided_at: Date | null; decided_via_password: boolean;
   cheque_outcome: 'CLEARED' | 'BOUNCED' | null; cheque_reason: string | null; cheque_by_name: string | null; cheque_at: Date | null;
   reversal_id: string | null; reversal_reason: string | null; reversal_by_name: string | null; reversal_at: Date | null; reversed_at: Date | null;
-  receipt_id: string | null;
+  receipt_id: string | null; counted_amount: string; to_clear_amount: string; parts: PaymentPart[] | null;
 }
 
 const PAYMENT_SELECT = `SELECT s.source, s.id, s.doc_number::text AS doc_number, s.direction, s.supplier_id, sm.name AS supplier_name, s.amount::text AS amount,
     s.method, s.bank_name, s.reference, s.note, ${ymd('s.doc_date')} AS date, uc.display_name AS created_by_name, s.created_role, s.created_at,
     s.created_at::text AS created_at_text, s.state, ${ymd(karachiDay('s.counted_at'))} AS counted_on, s.decision_reason, ud.display_name AS decided_by_name,
     s.decided_at, s.decided_via_password, s.cheque_outcome, s.cheque_reason, uq.display_name AS cheque_by_name, s.cheque_at, s.reversal_id,
-    s.reversal_reason, ur.display_name AS reversal_by_name, s.reversal_at, s.reversed_at, pb.goods_receipt_id AS receipt_id
+    s.reversal_reason, ur.display_name AS reversal_by_name, s.reversal_at, s.reversed_at, pb.goods_receipt_id AS receipt_id,
+    s.counted_amount::text AS counted_amount, s.to_clear_amount::text AS to_clear_amount
   FROM supplier_payment_state s JOIN supplier_master sm ON sm.id = s.supplier_id
   LEFT JOIN purchase_bill pb ON s.source = 'RECEIVING' AND pb.id = s.id
   LEFT JOIN app_user uc ON uc.id::text = s.created_by LEFT JOIN app_user ud ON ud.id = s.decided_by
@@ -55,6 +72,7 @@ function toPayment(row: PaymentDbRow): SupplierPaymentRecord {
   return {
     source: row.source, id: row.id, number: row.source === 'PAYMENT' ? formatPaymentNumber(row.doc_number) : formatGrNumber(row.doc_number),
     direction: row.direction, supplier: { id: row.supplier_id, name: row.supplier_name }, amount: row.amount, method: row.method,
+    parts: partsOf(row.parts), counted_amount: row.counted_amount, to_clear_amount: row.to_clear_amount,
     bank_name: row.bank_name, reference: row.reference, note: row.note, date: row.date, created_by_name: row.created_by_name,
     created_role: row.created_role, created_at: row.created_at.toISOString(), state: row.state, counted_on: row.counted_on,
     decision: row.decided_at ? {
@@ -95,19 +113,26 @@ export async function paymentRows(db: Db, branchId: string, query: PaymentRowsQu
   if (query.supplier_id) where.push(`s.supplier_id = ${at(query.supplier_id)}::uuid`);
   if (query.state === 'OPEN') where.push(`s.state IN (${OPEN})`);
   else if (query.state) where.push(`s.state = ${at(query.state)}`);
-  if (query.method) where.push(`s.method = ${at(query.method)}`);
+  if (query.method) where.push(withPart(`g.method = ${at(query.method)}`));
   if (query.date_from) where.push(`s.doc_date >= ${at(query.date_from)}::date`);
   if (query.date_to) where.push(`s.doc_date <= ${at(query.date_to)}::date`);
   if (query.search) {
     const pattern = at(likePattern(query.search));
     const number = ledgerNumberOf(query.search);
     const byNumber = number === null ? '' : ` OR (s.doc_number = ${at(number.number)}::bigint${number.source ? ` AND s.source = ${at(number.source)}` : ''})`;
-    where.push(`(sm.name ILIKE ${pattern} OR s.reference ILIKE ${pattern}${byNumber})`);
+    where.push(`(sm.name ILIKE ${pattern} OR ${withPart(`g.reference ILIKE ${pattern}`)}${byNumber})`);
   }
   if (query.cursor) where.push(`(s.created_at, s.id) < (${at(query.cursor[0])}::timestamptz, ${at(query.cursor[1])}::uuid)`);
   const order = query.oldestFirst ? 'ASC' : 'DESC';
   const result = await db.query<PaymentDbRow>(
-    `${PAYMENT_SELECT} WHERE ${where.join(' AND ')} ORDER BY s.created_at ${order}, s.id ${order}${query.limit === undefined ? '' : ` LIMIT ${at(query.limit)}`}`,
+    // One statement, so a payment and its parts are of one moment.
+    `WITH page AS MATERIALIZED (
+       ${PAYMENT_SELECT} WHERE ${where.join(' AND ')} ORDER BY s.created_at ${order}, s.id ${order}${query.limit === undefined ? '' : ` LIMIT ${at(query.limit)}`}
+     ), part AS (
+       SELECT t.id, ${PARTS_JSON} AS parts FROM supplier_payment_part_state t LEFT JOIN app_user cu ON cu.id = t.cheque_by
+       WHERE t.branch_id = $1 AND t.id = ANY (ARRAY(SELECT id FROM page)) AND ${LISTED_PART} GROUP BY t.id
+     )
+     SELECT page.*, part.parts FROM page LEFT JOIN part ON part.id = page.id ORDER BY page.created_at ${order}, page.id ${order}`,
     params,
   );
   return result.rows.map(row => ({ key: [row.created_at_text, row.id], row: toPayment(row) }));
@@ -132,9 +157,9 @@ const pair = (count: number, amount: string): CountAndAmount => ({ count, amount
 export async function paymentSummary(db: Db, branchId: string): Promise<SupplierPaymentSummary> {
   const thisMonth = `date_trunc('month', s.counted_at AT TIME ZONE 'Asia/Karachi') = date_trunc('month', now() AT TIME ZONE 'Asia/Karachi')`;
   const row = (await db.query<CountColumns<'waiting'> & CountColumns<'cheques'> & CountColumns<'month'>>(
-    `SELECT ${countAndAmount('waiting', WAITING)}, ${countAndAmount('cheques', TO_CLEAR)},
+    `SELECT ${WAITING_AND_CHEQUES},
             ${countAndAmount('month', `s.direction = 'TO_SUPPLIER' AND s.state <> 'REVERSED' AND ${thisMonth}`)}
-     FROM supplier_payment_state s WHERE s.branch_id = $1`,
+     FROM supplier_payment_part_state s WHERE s.branch_id = $1 AND ${LISTED_PART}`,
     [branchId],
   )).rows[0]!;
   return {
@@ -159,8 +184,7 @@ export async function supplierBalances(db: Db, query: SupplierBalanceQuery, bran
     & CountColumns<'waiting'> & CountColumns<'cheques'>>(
     `SELECT t.we_owe::text AS we_owe, t.we_owe_count, t.they_owe::text AS they_owe, t.they_owe_count, o.*
      FROM (${SUPPLIER_TOTALS_SQL}) t
-     CROSS JOIN (SELECT ${countAndAmount('waiting', WAITING)}, ${countAndAmount('cheques', TO_CLEAR)}
-                 FROM supplier_payment_state WHERE branch_id = $1) o`,
+     CROSS JOIN (SELECT ${WAITING_AND_CHEQUES} FROM supplier_payment_part_state WHERE branch_id = $1) o`,
     [branchId],
   )).rows[0]!;
   const params: unknown[] = [branchId];
@@ -169,25 +193,26 @@ export async function supplierBalances(db: Db, query: SupplierBalanceQuery, bran
   if (query.filter === 'OWES_US') where.push('bal.balance < 0');
   if (query.type) where.push(`sm.type = $${params.push(query.type)}`);
   if (query.search) where.push(`sm.name ILIKE $${params.push(likePattern(query.search))}`);
-  // "Last payment": the newest money to the supplier that counts (given at receiving included), a reversed one left out.
+  // "Last payment": the newest money to the supplier that counts (given at receiving included), a reversed one left out; the
+  // parts of one payment that began to count on the same day are one.
   const rows = (await db.query<{
     id: string; name: string; type: SupplierBalanceRow['supplier']['type']; active: boolean; balance: string; rows_balance: string;
-    bill_date: string | null; bill_amount: string | null; paid_date: string | null; paid_method: SupplierPaymentRecord['method'] | null; paid_amount: string | null;
+    bill_date: string | null; bill_amount: string | null; paid_date: string | null; paid_method: ShownPaymentMethod | null; paid_amount: string | null;
   } & CountColumns<'waiting'> & CountColumns<'cheques'>>(
     `WITH bal AS (
        SELECT supplier_id, sum(balance_delta) AS balance FROM supplier_ledger_line WHERE branch_id = $1 GROUP BY supplier_id
      ), pay AS MATERIALIZED (
-       SELECT source, id, supplier_id, amount, method, state FROM supplier_payment_state WHERE branch_id = $1
+       SELECT source, id, part_id, supplier_id, direction, amount, method, state, entry_date, counted_at FROM supplier_payment_part_state WHERE branch_id = $1
      ), open AS (
-       SELECT supplier_id, ${countAndAmount('waiting', WAITING)}, ${countAndAmount('cheques', TO_CLEAR)} FROM pay GROUP BY supplier_id
+       SELECT supplier_id, ${WAITING_AND_CHEQUES} FROM pay GROUP BY supplier_id
      ), bill AS (
        SELECT DISTINCT ON (supplier_id) supplier_id, receipt_date, bill_total FROM purchase_bill WHERE branch_id = $1
        ORDER BY supplier_id, receipt_date DESC, created_at DESC, id DESC
      ), paid AS (
-       SELECT DISTINCT ON (l.supplier_id) l.supplier_id, l.entry_date, -l.balance_delta AS amount, COALESCE(p.method, pb.payment_method) AS method
-       FROM supplier_ledger_line l LEFT JOIN pay p ON p.id = l.source_id LEFT JOIN purchase_bill pb ON pb.id = l.source_id
-       WHERE l.branch_id = $1 AND l.kind IN ('PAYMENT', 'PAID_AT_RECEIVING') AND l.balance_delta < 0 AND p.state IS DISTINCT FROM 'REVERSED'
-       ORDER BY l.supplier_id, l.entry_date DESC, l.happened_at DESC, l.source_id DESC
+       SELECT DISTINCT ON (supplier_id) supplier_id, entry_date, sum(amount) AS amount, CASE count(*) WHEN 1 THEN min(method) ELSE 'PARTS' END AS method
+       FROM pay WHERE direction = 'TO_SUPPLIER' AND counted_at IS NOT NULL AND state <> 'REVERSED'
+       GROUP BY supplier_id, source, id, entry_date
+       ORDER BY supplier_id, entry_date DESC, max(counted_at) DESC, id DESC
      )
      SELECT sm.id, sm.name, sm.type, sm.active, COALESCE(bal.balance, 0.00)::text AS balance, (sum(COALESCE(bal.balance, 0.00)) OVER ())::text AS rows_balance,
             ${ymd('bill.receipt_date')} AS bill_date, bill.bill_total::text AS bill_amount, ${ymd('paid.entry_date')} AS paid_date, paid.method AS paid_method,
@@ -230,11 +255,13 @@ export async function supplierStatement(db: Db, supplierId: string, query: Suppl
   const result = await db.query<StatementHead & StatementDbLine>(
     `WITH pay AS MATERIALIZED (
        SELECT * FROM supplier_payment_state WHERE branch_id = $1 AND supplier_id = $2
+     ), part AS MATERIALIZED (
+       SELECT * FROM supplier_payment_part_state WHERE branch_id = $1 AND supplier_id = $2
      ), line AS (
        SELECT l.*, row_number() OVER ordered AS n, sum(l.balance_delta) OVER ordered AS running,
               CASE WHEN l.kind_order = 0 THEN min(l.entry_date) OVER () ELSE l.entry_date END AS range_date
        FROM supplier_ledger_line l WHERE l.branch_id = $1 AND l.supplier_id = $2
-       WINDOW ordered AS (ORDER BY (l.kind_order = 0) DESC, l.entry_date, l.happened_at, l.kind_order, l.source_id ROWS UNBOUNDED PRECEDING)
+       WINDOW ordered AS (ORDER BY (l.kind_order = 0) DESC, l.entry_date, l.happened_at, l.kind_order, l.source_id, l.part_no ROWS UNBOUNDED PRECEDING)
      ), ranged AS (
        SELECT *, ($3::date IS NOT NULL AND range_date < $3::date) AS before, ($4::date IS NOT NULL AND range_date > $4::date) AS after,
               ($5::text[] IS NULL OR kind = ANY ($5::text[])) AS in_kind FROM line
@@ -246,7 +273,7 @@ export async function supplierStatement(db: Db, supplierId: string, query: Suppl
               COALESCE(sum(balance_delta) FILTER (WHERE shown AND balance_delta > 0), 0.00)::text AS total_up,
               COALESCE(-sum(balance_delta) FILTER (WHERE shown AND balance_delta < 0), 0.00)::text AS total_down,
               (COALESCE(sum(balance_delta), 0.00)
-                + COALESCE((SELECT sum(CASE state WHEN 'REVERSAL_WAITING' THEN -balance_delta ELSE balance_delta END) FROM pay WHERE state IN (${OPEN})), 0.00))::text AS if_all
+                + COALESCE((SELECT sum(CASE state WHEN 'REVERSAL_WAITING' THEN -balance_delta ELSE balance_delta END) FROM part WHERE state IN (${OPEN})), 0.00))::text AS if_all
        FROM marked
      ), shown AS (
        SELECT * FROM marked WHERE shown ORDER BY n LIMIT ${MAX_STATEMENT_LINES + 1}
@@ -254,13 +281,14 @@ export async function supplierStatement(db: Db, supplierId: string, query: Suppl
      SELECT head.*, l.kind, ${ymd('l.entry_date')} AS date, l.doc_number::text AS doc_number, l.running::text AS balance,
             CASE WHEN l.balance_delta >= 0 THEN l.balance_delta::text END AS up, CASE WHEN l.balance_delta < 0 THEN (-l.balance_delta)::text END AS down,
             COALESCE(pb.goods_receipt_id, r.goods_receipt_id) AS receipt_id, gr.supplier_bill_no, rb.bill_number::text AS of_bill_number,
-            p.direction, COALESCE(p.method, pb.payment_method) AS method, p.bank_name, p.reference, COALESCE(p.note, o.note) AS note,
-            v.reversal_reason AS reason, ou.display_name AS by,
+            t.direction, t.method, t.cash_from, t.account_name AS bank_name, t.reference, COALESCE(p.note, o.note) AS note,
+            v.reversal_reason AS reason, COALESCE(v.part_count, 1) > 1 AS in_parts, ou.display_name AS by,
             CASE WHEN p.doc_date <> l.entry_date
               THEN to_char(p.doc_date, CASE WHEN extract(year FROM p.doc_date) = extract(year FROM l.entry_date) THEN 'DD Mon' ELSE 'DD Mon YYYY' END) END AS written_on
      FROM head LEFT JOIN shown l ON true
      LEFT JOIN purchase_bill pb ON l.kind IN ('BILL', 'PAID_AT_RECEIVING') AND pb.id = l.source_id LEFT JOIN goods_receipt gr ON gr.id = pb.goods_receipt_id
      LEFT JOIN purchase_return r ON l.kind = 'RETURN' AND r.id = l.source_id LEFT JOIN purchase_bill rb ON rb.id = r.purchase_bill_id
+     LEFT JOIN part t ON t.part_id = l.part_id
      LEFT JOIN pay p ON l.kind_order = 4 AND p.id = l.source_id LEFT JOIN pay v ON l.kind_order = 5 AND v.reversal_id = l.source_id
      LEFT JOIN supplier_opening_balance o ON l.kind = 'OPENING' AND o.id = l.source_id LEFT JOIN app_user ou ON ou.id = o.created_by
      ORDER BY l.n`,

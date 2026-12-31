@@ -409,3 +409,55 @@ describe('the opening balances take the Due orders over', () => {
     expect(await b.checks(start)).toMatchObject({ differences: 0 });
   }, 120_000);
 });
+
+describe('two tax rates (Mahir 11.3)', () => {
+  const s3 = salesDays('uic7c');
+  const c = accountsDays(s3.h, s3.f, index => s3.days[index]!);
+  afterAll(async () => { await s3.h.tearDown(); });
+
+  it('put in Due at the cash total, paid by card on a later day at the digital rate: every rupee once in the report and the books', async () => {
+    const { h: h3, f: f3 } = s3;
+    await h3.setUp();
+    await h3.addUser('Manager', 'MANAGER');
+    await h3.addUser('Cashier', 'CASHIER');
+    const { m: menu } = await f3.setUpMenu();
+    s3.days.push((await s3.get('/api/pos/start', 'Owner')).day.id);
+    const tax = (digital_rate: string) => ({ tax: { mode: 'EXCLUSIVE', rate: '10', digital_rate, label: 'GST' }, receipt_header: null, receipt_footer: null });
+    await h3.ok('Owner', 'PUT', '/api/pos/bill-settings', tax('5'));
+    const sent = () => f3.send('Cashier', f3.takeaway([ITEM(menu.mango.size, 1, '300.00')], '300.00', menu.counter, { customer_name: 'Hina Shah' }));
+    const [card, cash] = [await sent(), await sent()];
+    for (const order of [card, cash]) await h3.ok('Cashier', 'POST', `/api/pos/orders/${order.id}/due`, {}, 200);
+    // Neither rate moves, nor which payment carries which.
+    const locked = await h3.call('Owner', 'PUT', '/api/pos/bill-settings', tax('6'));
+    expect(answer(locked)).toEqual({ status: 409, error: 'TAX_LOCKED_DUE_ORDERS' });
+    const method = f3.card('1').method_id;
+    expect(answer(await h3.call('Owner', 'PUT', '/api/pos/bill-settings', { ...tax('5'), method_groups: [{ method_id: method, tax_group: 'CASH' }] }))).toEqual({ status: 409, error: 'TAX_LOCKED_DUE_ORDERS' });
+    await expect(h3.admin.query(`UPDATE pos_payment_method SET tax_group = 'CASH' WHERE id = $1`, [method])).rejects.toThrow(/tax setting cannot change/);
+    await c.closeDay(s3.days[0]!, []);
+    await c.moveDay(s3.days[0]!, addDays(today, -1));
+
+    s3.days.push((await s3.post('Owner', '/api/pos/days/start', {})).json().id);
+    await f3.openShift('Cashier', menu.counter, '0');
+    // The card takes the digital total only; cash the other.
+    expect((await f3.payLater('Cashier', card.id, f3.payment('330.00', [f3.card('330.00', 'A1')]))).statusCode).toBe(409);
+    expect((await f3.payLater('Cashier', card.id, f3.payment('315.00', [f3.card('315.00', 'A1')]))).statusCode).toBe(201);
+    expect((await f3.payLater('Cashier', cash.id, f3.payment('330.00', [f3.cash('330.00')]))).statusCode).toBe(201);
+    await c.closeDay(s3.days[1]!, ['Cashier']);
+
+    const z = await s3.get(`/api/pos/reports/z?from=${addDays(today, -1)}&to=${today}`);
+    const money = Object.fromEntries((z.payments as Json[]).map(x => [x.kind === 'METHOD' ? x.method_kind : x.kind, x.amount]));
+    expect(money).toMatchObject({ CARD: '315.00', CASH: '330.00', TAX_DIFFERENCE: '15.00' });
+    expect(z.total).toMatchObject({ sale: '660.00', tax: '60.00' });
+    expect(z.slip_tax_difference).toBe('15.00');
+    expect((Object.values(money) as string[]).reduce((n, x) => n + Number(x), 0)).toBe(660);
+
+    const start = `${addDays(`${today.slice(0, 8)}01`, -1).slice(0, 8)}01`;
+    await s3.post('Owner', '/api/accounts/setup', { start_date: start });
+    await c.saveOpening({ 1110: '1000' });
+    await c.run();
+    expect((await c.perAccount(0))['1240']).toEqual([660, 0]);
+    const two = await c.perAccount(1);
+    expect(two['1240']![1] - two['1240']![0]).toBe(660);
+    for (const month of new Set([addDays(today, -1), today].map(x => x.slice(0, 7)))) expect(await c.checks(`${month}-01`)).toMatchObject({ differences: 0 });
+  }, 120_000);
+});

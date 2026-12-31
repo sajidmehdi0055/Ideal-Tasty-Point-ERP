@@ -45,7 +45,7 @@ beforeAll(async () => {
   await h.addUser('Manager', 'MANAGER');
   await h.addUser('Cashier', 'CASHIER');
   await h.addUser('Other', 'OWNER', { branch: 'branch-other' });
-  await h.addUser('Bare', 'CASHIER', { overrides: ['pos.order.view', 'complaint.view', 'review.view', 'booking.view'].map(code => [code, 'DENY']) });
+  await h.addUser('Bare', 'CASHIER', { overrides: ['crm.followup.view', 'pos.order.view', 'complaint.view', 'review.view', 'booking.view'].map(code => [code, 'DENY']) });
   ({ m } = await f.setUpMenu());
   await h.addUser('Screen', 'STATION', { department: m.pizzaDept });
   await f.openShift('Manager', m.counter2, '50000');
@@ -57,7 +57,7 @@ describe('AC-2, AC-6: figures and orders', () => {
     const { id } = await customer();
     expect(await summary(id)).toEqual({
       orders: { order_count: 0, spend: '0.00', average: null, first_order_at: null, last_order_at: null, dishes: [] },
-      complaints: { count: 0 }, reviews: { count: 0 }, bookings: { count: 0 },
+      complaints: { count: 0 }, reviews: { count: 0 }, bookings: { count: 0 }, calls: { count: 0 },
     });
     expect(await orders(id)).toEqual([]);
   });
@@ -210,7 +210,7 @@ describe('AC-4, AC-5, AC-7: rights, branches, the present lists', () => {
     await paid(id);
     const seen = await summary(id, '', 'Cashier');
     expect(Object.keys(seen.orders).sort()).toEqual(['dishes', 'first_order_at', 'last_order_at', 'order_count']);
-    expect(await summary(id, '', 'Bare')).toEqual({ orders: null, complaints: null, reviews: null, bookings: null });
+    expect(await summary(id, '', 'Bare')).toEqual({ orders: null, complaints: null, reviews: null, bookings: null, calls: null });
     expect(await status('Bare', page(id, 'orders'))).toEqual([403, 'FORBIDDEN']);
     for (const part of ['summary', 'orders']) expect((await h.call('Screen', 'GET', page(id, part))).statusCode).toBe(403);
   });

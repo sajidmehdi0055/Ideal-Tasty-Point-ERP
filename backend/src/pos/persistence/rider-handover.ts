@@ -10,7 +10,8 @@ import { markRecordLocked } from '../../platform/outbox/record-locks.js';
 import { computeBill, money } from '../domain/bill-math.js';
 import { kdsTicketFields, posOrderFields } from '../domain/order-live.js';
 import { isDeliveryLike, type KdsTicket, type OrderType, type PosOrderRow } from '../domain/order-types.js';
-import type { Receipt, TaxSetting } from '../domain/pay-types.js';
+import { digitalTotal } from '../domain/bill-tax.js';
+import type { Receipt } from '../domain/pay-types.js';
 import { RIDER_OVERDUE, riderOverdueFacts } from '../domain/rider-events.js';
 import { posRiderFields } from '../domain/rider-live.js';
 import type { HandoverInput } from '../domain/rider-schemas.js';
@@ -27,6 +28,7 @@ import { mapRiderRace, riderInactive } from './rider-race.js';
 import { brief, readHandoversOfOrders, readRiderRow, readSlip } from './rider-sql.js';
 import { riderNotFound } from './rider-store.js';
 import { ts } from './sql-time.js';
+import { taxRatesOf, type TaxColumns } from './tax-sql.js';
 
 /**
  * The hand-over (docs/engineering/pos-4-contract.md 2.4, 6.6, 7): one or more
@@ -181,10 +183,10 @@ export async function handOver(pool: Pool, auth: AuthContext, riderId: string, i
       name: 'pos4-share-areas', text: 'SELECT id, name, return_minutes FROM pos_delivery_area WHERE id = ANY($1::uuid[]) ORDER BY id FOR SHARE', values: [areaIds],
     })).rows.map(a => [a.id, a]));
     // (8) the tax setting FOR SHARE; each unpaid order's bill of this moment (5.1, charge read after the order lock).
-    const setting = (await client.query<{ tax_mode: TaxSetting['mode'] | null; tax_rate: string | null; tax_label: string | null }>({
-      name: 'pos4-share-setting', text: 'SELECT tax_mode, tax_rate::text AS tax_rate, tax_label FROM pos_setting WHERE branch_id = $1 FOR SHARE', values: [auth.branchId],
+    const setting = (await client.query<TaxColumns>({
+      name: 'mahir113-share-setting', text: 'SELECT tax_mode, tax_rate::text AS tax_rate, tax_label, digital_tax_rate::text AS digital_tax_rate FROM pos_setting WHERE branch_id = $1 FOR SHARE', values: [auth.branchId],
     })).rows[0];
-    const tax: TaxSetting | null = setting?.tax_mode ? { mode: setting.tax_mode, rate: setting.tax_rate!, label: setting.tax_label! } : null;
+    const tax = setting ? taxRatesOf(setting) : null;
     const bills = new Map<string, ReturnType<typeof computeBill>>();
     for (const order of orders.filter(o => !o.paid)) {
       // POS-5 (2.2 notes): the snapshot is the bill after cancellations and discount, read after the order lock.
@@ -222,15 +224,19 @@ export async function handOver(pool: Pool, auth: AuthContext, riderId: string, i
       }
       const area = areas.get(order.delivery_area_id!)!;
       const bill = bills.get(order.id) ?? null;
+      // Mahir 11.3: with two rates the slip also keeps what the customer pays digitally; the rider owes the cash total.
+      const digital = bill && digitalTotal(bill, tax);
       const handoverId = randomUUID();
       const dueAt = (await client.query<{ due_at: string }>({
-        name: 'pos5-insert-handover',
+        name: 'mahir113-insert-handover',
         text: `INSERT INTO pos_rider_handover (id, branch_id, slip_id, rider_id, order_id, business_day_id, delivery_area_id, return_minutes, paid_before,
-                 subtotal, delivery_charge, tax_mode, tax_rate, tax_label, tax_amount, amount_due, cancelled_total, discount_total)
-               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18) RETURNING ${ts('due_at')} AS due_at`,
+                 subtotal, delivery_charge, tax_mode, tax_rate, tax_label, tax_amount, amount_due, cancelled_total, discount_total,
+                 digital_tax_rate, digital_due)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20) RETURNING ${ts('due_at')} AS due_at`,
         values: [handoverId, auth.branchId, slipId, riderId, order.id, day.id, area.id, area.return_minutes, order.paid,
           bill?.subtotal ?? null, bill?.delivery_charge ?? null, bill ? tax?.mode ?? null : null, bill ? tax?.rate ?? null : null,
-          bill ? tax?.label ?? null : null, bill?.tax_amount ?? null, bill?.total ?? '0.00', bill?.cancelled_total ?? '0.00', bill?.discount_total ?? '0.00'],
+          bill ? tax?.label ?? null : null, bill?.tax_amount ?? null, bill?.total ?? '0.00', bill?.cancelled_total ?? '0.00', bill?.discount_total ?? '0.00',
+          digital === null ? null : tax!.digital_rate, digital],
       })).rows[0]!.due_at;
       // 9.1 / 9.2: the "rider late" alert, not due before due_at (the time comes from the database).
       await appendOutboxEvent(client, {

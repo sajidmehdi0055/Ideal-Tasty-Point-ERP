@@ -19,6 +19,7 @@ import {
   type SupplierStatementQuery,
 } from '../domain/supplier-ledger.js';
 import { readActor, type ActorRow } from './actor-row.js';
+import { checkPartsInDatabase, insertParts, moneyAccounts } from './payment-parts.js';
 import { nextDocNumber } from './purchase-bill.js';
 import {
   openingOf, paymentRows, paymentSummary, rejectedReversals, supplierBalances, supplierOpenings, supplierStatement, supplierTotal,
@@ -40,6 +41,7 @@ const notWaiting = () => new AppError(409, 'SUPPLIER_PAYMENT_NOT_WAITING', 'This
 const notCounted = () => new AppError(409, 'SUPPLIER_PAYMENT_NOT_COUNTED', 'Only a payment that counts in the balance can be reversed');
 const reversalExists = () => new AppError(409, 'SUPPLIER_PAYMENT_REVERSAL_EXISTS', 'This payment already has a reversal');
 const chequeNotWaiting = () => new AppError(409, 'SUPPLIER_CHEQUE_NOT_WAITING', 'This is not a cheque that is waiting to clear');
+const chequePartRequired = () => new AppError(400, 'CHEQUE_PART_REQUIRED', 'More than one cheque of this payment is waiting; say which one (part_id)');
 const ownerOnly = () => new AppError(403, 'FORBIDDEN', 'Only an Owner can do this');
 const dateInFuture = () => new AppError(400, 'OPENING_DATE_IN_FUTURE', 'The date of the opening balance cannot be after today');
 const afterFirstEntry = (firstEntry: string | null) => new AppError(409, 'OPENING_AFTER_FIRST_ENTRY',
@@ -48,7 +50,6 @@ const afterFirstEntry = (firstEntry: string | null) => new AppError(409, 'OPENIN
 /** The guards' message prefixes (migration 202612310390 part 11) as the API's errors; the raw text is never sent. */
 const GUARD_ERRORS: Readonly<Record<string, (message: string) => AppError>> = {
   SUPPLIER_INACTIVE: supplierInactive,
-  BANK_INVALID: () => invalidPayment('BANK_INVALID'),
   SUPPLIER_PAYMENT_NOT_WAITING: notWaiting,
   SUPPLIER_PAYMENT_NOT_COUNTED: notCounted,
   SUPPLIER_PAYMENT_REVERSAL_EXISTS: reversalExists,
@@ -71,7 +72,8 @@ export function mapLedgerGuard(error: unknown): unknown {
 const REPLAY_SUBJECT = {
   supplier_payment: 'id', supplier_payment_reversal: 'payment_id', supplier_opening_balance: 'supplier_id',
   supplier_payment_decision: 'COALESCE(payment_id, (SELECT r.payment_id FROM supplier_payment_reversal r WHERE r.id = reversal_id))',
-  supplier_cheque_event: 'COALESCE(payment_id, purchase_bill_id)',
+  supplier_cheque_event: `COALESCE(payment_id, purchase_bill_id,
+    (SELECT COALESCE(t.payment_id, t.purchase_bill_id) FROM supplier_payment_part t WHERE t.id = payment_part_id))`,
 } as const;
 type LedgerTable = keyof typeof REPLAY_SUBJECT;
 
@@ -99,7 +101,8 @@ const clip = (value: string) => (value.length <= 120 ? value : `${value.slice(0,
 async function tellOwners(client: Db, auth: AuthContext, actor: ActorRow, kind: 'PAYMENT' | 'REVERSAL', entityId: string, payment: SupplierPaymentRecord) {
   const facts = supplierPaymentNeededFacts.parse({
     payment_id: payment.id, kind, payment_number: payment.number, supplier_name: clip(payment.supplier.name), direction: payment.direction,
-    method: payment.method, amount: payment.amount, written_by_name: clip(actor.display_name), written_role: actor.role,
+    // A reversal takes back only what counts (10.4a, A-6): the same as `amount` unless a cheque of it bounced.
+    method: payment.method, amount: kind === 'REVERSAL' ? payment.counted_amount : payment.amount, written_by_name: clip(actor.display_name), written_role: actor.role,
   });
   await appendOutboxEvent(client, {
     eventType: SUPPLIER_PAYMENT_APPROVAL_NEEDED, branchId: auth.branchId, entityType: 'SUPPLIER_PAYMENT', entityId, locationId: null, facts,
@@ -143,10 +146,9 @@ export class PgSupplierLedgerRepository implements SupplierLedgerRepository {
   async options(auth: AuthContext): Promise<SupplierPaymentOptions> {
     const db = readerFor(this.pool);
     const suppliers = await db.query<SupplierPaymentOptions['suppliers'][number]>('SELECT id, name FROM supplier_master WHERE active ORDER BY lower(name), id');
-    const banks = await db.query<SupplierPaymentOptions['banks'][number]>(
-      'SELECT id, name, account_last4 FROM pos_bank_account_read WHERE branch_id = $1 AND active ORDER BY sort_order, lower(name), id', [auth.branchId]);
+    const accounts = await moneyAccounts(db, auth.branchId);
     const today = await db.query<{ today: string }>("SELECT to_char(now() AT TIME ZONE 'Asia/Karachi', 'YYYY-MM-DD') AS today");
-    return { suppliers: suppliers.rows, banks: banks.rows, today: today.rows[0]!.today };
+    return { suppliers: suppliers.rows, accounts, today: today.rows[0]!.today };
   }
 
   async listPayments(query: PaymentPageQuery, scope: PaymentScope, auth: AuthContext): Promise<Page<SupplierPaymentRecord>> {
@@ -179,19 +181,15 @@ export class PgSupplierLedgerRepository implements SupplierLedgerRepository {
       const supplier = (await client.query<{ active: boolean }>('SELECT active FROM supplier_master WHERE id = $1 FOR SHARE', [input.supplier_id])).rows[0];
       if (!supplier) throw supplierNotFound();
       if (!supplier.active) throw supplierInactive();
-      if (input.bank_id !== undefined) {
-        const bank = await client.query('SELECT 1 FROM pos_bank_account_read WHERE id = $1 AND branch_id = $2 AND active', [input.bank_id, auth.branchId]);
-        if (bank.rowCount === 0) throw invalidPayment('BANK_INVALID');
-      }
+      await checkPartsInDatabase(client, auth.branchId, input.amount, input.parts, invalidPayment);
       const number = await nextDocNumber(client, auth.branchId, 'SUPPLIER_PAYMENT');
       const id = randomUUID();
       await client.query(
-        `INSERT INTO supplier_payment (id, branch_id, payment_number, direction, supplier_id, amount, method, bank_method_id, reference, note, created_by,
-           request_key, request_hash)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
-        [id, auth.branchId, number, input.direction, input.supplier_id, input.amount, input.method, input.bank_id ?? null, input.reference ?? null,
-          input.note ?? null, actor.id, retry.key, retry.hash],
+        `INSERT INTO supplier_payment (id, branch_id, payment_number, direction, supplier_id, amount, note, created_by, request_key, request_hash)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+        [id, auth.branchId, number, input.direction, input.supplier_id, input.amount, input.note ?? null, actor.id, retry.key, retry.hash],
       );
+      await insertParts(client, auth.branchId, { payment_id: id }, input.parts, invalidPayment);
       if (approvedBy !== null) {
         await insertDecision(client, auth, { subject: { payment_id: id }, decision: 'APPROVED', reason: null, by: approvedBy, retry: null });
       } else {
@@ -259,11 +257,18 @@ export class PgSupplierLedgerRepository implements SupplierLedgerRepository {
       await lockLedger(client, paymentId !== null ? `supplier_payment:${paymentId}` : `supplier_bill_cheque:${id}`);
       const payment = (await paymentRows(client, auth.branchId, { id }))[0]?.row;
       if (!payment || (payment.source === 'PAYMENT') !== (paymentId !== null)) return null;
-      if (payment.state !== 'CHEQUE_TO_CLEAR') throw chequeNotWaiting();
+      const waiting = payment.parts.filter(part => part.state === 'CHEQUE_TO_CLEAR');
+      const partId = input.part_id;
+      if (partId !== undefined && !payment.parts.some(part => part.id === partId)) return null;
+      if (partId === undefined && waiting.length > 1) throw chequePartRequired();
+      const cheque = partId === undefined ? waiting[0] : waiting.find(part => part.id === partId);
+      if (!cheque) throw chequeNotWaiting();
+      // A cheque before slice 10.4a has no part of its own: its event names the payment or bill.
+      const old = cheque.id === id;
       await client.query(
-        `INSERT INTO supplier_cheque_event (id, branch_id, payment_id, purchase_bill_id, outcome, reason, created_by, request_key, request_hash)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-        [randomUUID(), auth.branchId, paymentId, billId, input.outcome, input.reason ?? null, actor.id, retry.key, retry.hash],
+        `INSERT INTO supplier_cheque_event (id, branch_id, payment_id, purchase_bill_id, payment_part_id, outcome, reason, created_by, request_key, request_hash)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+        [randomUUID(), auth.branchId, old ? paymentId : null, old ? billId : null, old ? null : cheque.id, input.outcome, input.reason ?? null, actor.id, retry.key, retry.hash],
       );
       return id;
     });
@@ -273,9 +278,12 @@ export class PgSupplierLedgerRepository implements SupplierLedgerRepository {
     return supplierTotal(readerFor(this.pool), supplierId, auth.branchId);
   }
 
-  /** Several figures of one moment: one read-only snapshot, so list, tiles, lines and pending entries always agree. */
+  /**
+   * Several figures of one moment: one read-only snapshot, so list, tiles, lines and pending entries always agree. Without
+   * JIT: it took 7 of the 8 seconds of a statement over 20,000 payments (as in the variance and customer figures).
+   */
   private snapshot<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
-    return inTransaction(this.pool, 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY', work, undefined, true);
+    return inTransaction(this.pool, 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY; SET LOCAL jit = off', work, undefined, true);
   }
 
   balances(query: SupplierBalanceQuery, auth: AuthContext) {

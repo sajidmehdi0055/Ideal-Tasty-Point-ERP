@@ -527,6 +527,7 @@ describe('payment received at any POS (6.7, 8; R-61, R-64, PKQ-42; 15.2 rows 2 â
     expect(out.handovers.map((x: Json) => x.order_id)).toEqual([orderB.id]);
     // Audit: RIDER_RECEIPT / RECEIVE and BILL / PAY with the receipt.
     expect((await audit('RIDER_RECEIPT', receipt1.id)).map(r => r.action)).toEqual(['RECEIVE']);
+    expect((await h.admin.query(`SELECT important FROM activity_log WHERE entity_type = 'RIDER_RECEIPT' AND entity_id = $1`, [receipt1.id])).rows).toEqual([{ important: false }]);
     expect((await audit('BILL', bill.bill.id))[0].after_data.rider_receipt_id).toBe(receipt1.id);
     // Resolve events for both hand-overs.
     expect(await h.count(`SELECT count(*) AS n FROM outbox_event WHERE event_type = 'pos.rider_overdue_resolved' AND entity_id = ANY($1::uuid[])`,
@@ -888,7 +889,7 @@ describe('review fixes (22)', () => {
     // Mahir 1.11 (B5): the board row + the area, address and charge now.
     expect(rows.find(o => o.id === done.id)).toEqual({
       ...(await h.ok('Cashier', 'GET', '/api/pos/orders?state=DONE&limit=500')).json().find((o: Json) => o.id === done.id),
-      delivery_area_id: dha.id, delivery_area_name: dha.name, delivery_address: done.delivery_address, delivery_charge: '200.00',
+      digital_total: null, delivery_area_id: dha.id, delivery_area_name: dha.name, delivery_address: done.delivery_address, delivery_charge: '200.00',
     });
     // A Done order offered here is handed over (7.1: already Done skips the Done write), then leaves the list.
     await handed('Cashier', imran, { order_ids: [done.id, ready.id] });

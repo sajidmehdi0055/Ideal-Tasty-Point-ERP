@@ -13,7 +13,7 @@ import { assertMarketDeliveryPlan, type OrderType, type PosOrder, type PosOrderR
 import type { PaymentInput, UnpaidQuery } from '../domain/pay-schemas.js';
 import type { Bill, CreditRequest, Receipt } from '../domain/pay-types.js';
 import {
-  checkBill, lockCustomer, lockOwnOpenShift, overBy, readBillContext, validatePlan, writeBill,
+  checkBill, lockCustomer, lockOwnOpenShift, overBy, readBillContext, settingsFor, validatePlan, writeBill,
   type BillContext, type PlannedPart, type ShiftRow, type WrittenBill,
 } from './bill-write.js';
 import { readCreditRequest } from './credit-request-sql.js';
@@ -45,7 +45,7 @@ const orderNotFound = () => new AppError(404, 'POS_ORDER_NOT_FOUND', 'Order not 
  * a method switched off, the tax setting changed, the shift closed by a
  * Manager -> the clean 409; anything else stays a 500.
  */
-async function mapPaymentRace<T>(pool: Pool, branchId: string, work: () => Promise<T>): Promise<T> {
+async function mapPaymentRace<T>(pool: Pool, auth: AuthContext, work: () => Promise<T>): Promise<T> {
   try {
     return await work();
   } catch (error) {
@@ -55,8 +55,8 @@ async function mapPaymentRace<T>(pool: Pool, branchId: string, work: () => Promi
       throw new AppError(409, 'PAYMENT_METHOD_INACTIVE', 'A payment method of this payment was switched off', { method_ids: [] });
     }
     if (/takes the tax setting of the moment/.test(message)) {
-      const context = await readBillContext(pool, branchId);
-      throw new AppError(409, 'BILL_TOTAL_CHANGED', 'The bill settings changed; check the new total', { bill_settings: context.settings });
+      const context = await readBillContext(pool, auth.branchId);
+      throw new AppError(409, 'BILL_TOTAL_CHANGED', 'The bill settings changed; check the new total', { bill_settings: settingsFor(context.settings, auth) });
     }
     if (/is paid only in an open shift|go only into an open shift/.test(message)) {
       throw new AppError(409, 'NO_OPEN_SHIFT', 'Your shift was closed; open your shift to take payments');
@@ -73,11 +73,11 @@ type Settled = { kind: 'PAID'; bill: WrittenBill } | { kind: 'REQUEST'; request:
 
 /** Steps (5) – (7) of 2.4 for an order the caller has locked (or just created). */
 async function settle(client: Db, auth: AuthContext, input: {
-  shift: ShiftRow; orderId: string; itemsTotal: string; deliveryCharge: string; payment: PaymentInput; context: BillContext; plan: PlannedPart[];
-  pending: { id: string; request_number: number } | null; cancelled: string; discount: string;
+  shift: ShiftRow; orderId: string; itemsTotal: string; payment: PaymentInput; context: BillContext; plan: PlannedPart[];
+  pending: { id: string; request_number: number } | null; money: { delivery: string; cancelled: string; discount: string };
 }): Promise<Settled> {
   // POS-5 (5.1): the value cancelled before payment and the discount, read after the order lock.
-  const figures = checkBill(input.itemsTotal, input.payment, input.plan, input.context.settings, input.deliveryCharge, input.cancelled, input.discount);
+  const bill = checkBill(auth, input.itemsTotal, input.payment, input.plan, input.context.settings, input.money);
   const credit = input.plan.find(part => part.method.kind === 'CREDIT');
   if (credit) {
     const customer = await lockCustomer(client, auth.branchId, credit.customer_id!);
@@ -92,7 +92,7 @@ async function settle(client: Db, auth: AuthContext, input: {
           });
         }
         const request = await writeCreditRequest(client, auth, {
-          shift: input.shift, orderId: input.orderId, customer, plan: input.plan, figures, note: input.payment.credit_note ?? null,
+          shift: input.shift, orderId: input.orderId, customer, plan: input.plan, figures: bill.figures, note: input.payment.credit_note ?? null,
         });
         return { kind: 'REQUEST', request };
       }
@@ -103,17 +103,17 @@ async function settle(client: Db, auth: AuthContext, input: {
     }
   }
   if (input.pending) await cancelPaidOtherwise(client, auth, input.pending);
-  const bill = await writeBill(client, auth, {
-    cashierId: auth.userId, shift: input.shift, orderId: input.orderId, figures, tax: input.context.settings.tax, plan: input.plan,
+  const written = await writeBill(client, auth, {
+    cashierId: auth.userId, shift: input.shift, orderId: input.orderId, bill, tax: input.context.settings.tax, settings: input.context.settings, plan: input.plan,
   });
-  return { kind: 'PAID', bill };
+  return { kind: 'PAID', bill: written };
 }
 
 export interface PayAndSendAnswer {
   order: PosOrder; bill: Bill | null; receipt: Receipt | null; credit_request?: CreditRequest; menuVersion: string; replay: boolean;
 }
 
-const billSummary = (bill: Bill | null) => (bill ? { id: bill.id, bill_number: bill.bill_number, total: bill.total, paid_at: bill.paid_at } : null);
+const billSummary = (bill: Bill | null) => (bill ? { id: bill.id, bill_number: bill.bill_number, bill_label: bill.bill_label, total: bill.total, paid_at: bill.paid_at } : null);
 
 async function payAndSendReplay(client: Db, auth: AuthContext, orderId: string): Promise<PayAndSendAnswer> {
   const order = await readOrder(client, auth.branchId, orderId);
@@ -136,7 +136,7 @@ export async function findPayAndSendReplay(pool: Pool, auth: AuthContext, retry:
 /** `approvedBy`: Mahir 1.8, the approver of a Cashier's order discount, checked by Identity before this transaction. */
 export async function payAndSend(pool: Pool, auth: AuthContext, body: { order: CreateOrderInput; payment: PaymentInput }, retry: RetryIdentity,
   mapMenuRace: <T>(work: () => Promise<T>) => Promise<T>, approvedBy: string | null = null): Promise<PayAndSendAnswer> {
-  return mapPaymentRace(pool, auth.branchId, () => mapDeliveryAreaRace(pool, auth.branchId, body.order.delivery_area_id, () => mapMenuRace(() => withRetriedTransaction(pool, async client => {
+  return mapPaymentRace(pool, auth, () => mapDeliveryAreaRace(pool, auth.branchId, body.order.delivery_area_id, () => mapMenuRace(() => withRetriedTransaction(pool, async client => {
     const stored = await claimRetryIdentity(client, auth, retry);
     if (stored) return payAndSendReplay(client, auth, stored);
     const shift = await lockOwnOpenShift(client, auth);
@@ -155,8 +155,8 @@ export async function payAndSend(pool: Pool, auth: AuthContext, body: { order: C
     // POS-5 (5.2): and the order discount given with it.
     const money = await readOrderMoney(client, created.order.id);
     const settled = await settle(client, auth, {
-      shift, orderId: created.order.id, itemsTotal: created.order.items_total, deliveryCharge: money.delivery, payment: body.payment,
-      context, plan, pending: null, cancelled: money.cancelled, discount: money.discount,
+      shift, orderId: created.order.id, itemsTotal: created.order.items_total, payment: body.payment,
+      context, plan, pending: null, money,
     });
     // Mahir 1.11 (D-4): a credit request (another customer's credit over his limit) leaves the order unpaid: a blacklisted
     // customer's DELIVERY is then refused here, before the deferred check would refuse the COMMIT.
@@ -193,7 +193,7 @@ export type PayLaterAnswer =
 
 /** 2.4 "Pay later": retry identity -> shift -> order -> its pending request -> bill or request -> retry row -> live. */
 export async function payLater(pool: Pool, auth: AuthContext, orderId: string, payment: PaymentInput, retry: RetryIdentity): Promise<PayLaterAnswer> {
-  return mapPaymentRace(pool, auth.branchId, () => withRetriedTransaction(pool, async client => {
+  return mapPaymentRace(pool, auth, () => withRetriedTransaction(pool, async client => {
     await client.query({
       name: 'pos3-payment-lock', text: 'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
       values: [`pos-payment:${auth.branchId}:${auth.userId}:${retry.key}`],
@@ -264,7 +264,7 @@ export async function payLater(pool: Pool, auth: AuthContext, orderId: string, p
     assertMarketDeliveryPlan(order, plan);
     const money = await readOrderMoney(client, orderId);
     const settled = await settle(client, auth, {
-      shift, orderId, itemsTotal: order.items_total, deliveryCharge: money.delivery, payment, context, plan, pending, cancelled: money.cancelled, discount: money.discount,
+      shift, orderId, itemsTotal: order.items_total, payment, context, plan, pending, money,
     });
     await client.query({
       name: 'pos3-insert-payment-request',

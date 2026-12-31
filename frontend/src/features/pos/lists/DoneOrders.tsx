@@ -9,7 +9,7 @@ import { RefundDialog } from '../approvals/RefundDialog';
 import { orderClosed } from '../approvals/OrderMoney';
 import { describePosError } from '../messages';
 import { rangeErrors, rangeQuery, todayRange } from '../time-range';
-import { formatMoney, formatRs, paisaOf } from '../money';
+import { billNumberText, formatMoney, formatRs, isBillNumber, paisaOf } from '../money';
 import { offeredOrderTypes, ORDER_TYPES } from '../order-types';
 import { ResizableHeader } from '../order/OrderBoard';
 import { ORDER_TYPE_LABELS, orderHandle, PaymentBadge, PendingApprovalBadge, ReferenceNote } from '../order/shared';
@@ -124,9 +124,11 @@ const NUMBER = /^[0-9]{1,15}$/;
 /** The form's mistakes (field → message); none means it can be shown. */
 export function draftErrors(draft: DoneFilterDraft): Partial<Record<keyof DoneFilterDraft, string>> {
   const errors: Partial<Record<keyof DoneFilterDraft, string>> = rangeErrors(draft);
-  for (const key of ['token', 'billNo', 'orderNo'] as const) {
+  for (const key of ['token', 'orderNo'] as const) {
     if (draft[key].trim() !== '' && !NUMBER.test(draft[key].trim())) errors[key] = 'Numbers only.';
   }
+  // Mahir 11.3: a bill number also with its mark.
+  if (draft.billNo.trim() !== '' && !isBillNumber(draft.billNo)) errors.billNo = 'A number like 15240 or ITP-15240.';
   return errors;
 }
 
@@ -465,7 +467,7 @@ export function DoneOrders({
             {select('placedBy', 'Placed by', peopleOptions('placed'))}
             {select('area', 'Area', idName(options.areas))}
             <Input label="Token" inputMode="numeric" value={draft.token} onChange={event => set('token', event.target.value)} error={error('token')} />
-            <Input label="Bill no." inputMode="numeric" value={draft.billNo} onChange={event => set('billNo', event.target.value)} error={error('billNo')} />
+            <Input label="Bill no." value={draft.billNo} onChange={event => set('billNo', event.target.value)} error={error('billNo')} />
             <Input label="Order no." inputMode="numeric" value={draft.orderNo} onChange={event => set('orderNo', event.target.value)} error={error('orderNo')} />
             <Input label="Reference" value={draft.reference} maxLength={30} onChange={event => set('reference', event.target.value)} />
           </div>
@@ -572,7 +574,7 @@ function printText(row: PosOrderListRow, id: ColumnId, shiftName: (id: string | 
     case 'order':
       return `#${row.order_number}`;
     case 'bill':
-      return row.bill_number !== null ? `B-${row.bill_number}` : '—';
+      return row.bill_number !== null ? billNumberText(row, 'B-') : '—';
     case 'token':
       return orderHandle(row);
     case 'order_time':

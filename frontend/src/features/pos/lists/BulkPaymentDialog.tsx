@@ -9,7 +9,7 @@ import { BillReceipt } from '../pay/receipt/Receipts';
 import { RiderReceiptPrint } from '../riders/receipt/RiderReceipt';
 import { receiveMethods, sumMoney } from '../riders/rider-math';
 import type { PaymentMethod, PosOrderRow, RiderRow } from '../types';
-import { payJobs, type BulkItem, type PaidAnswer, type PayJob } from './bulk-payment';
+import { payAmount, payJobs, type BulkItem, type PaidAnswer, type PayJob } from './bulk-payment';
 import { PrintPages, type ReceiptText } from './order-actions';
 
 /** The server's limit of a payment reference. */
@@ -73,7 +73,9 @@ export function BulkPaymentDialog({
   }, []);
 
   const method = offered.find(entry => entry.id === methodId) ?? null;
-  const total = sumMoney(items.map(item => item.row.due));
+  // Mahir 11.3: a digital method takes each bill's digital total (two tax rates); otherwise this is `due` as before.
+  const amountOf = (row: BulkItem['row']) => (method ? payAmount(row, method) : row.due);
+  const total = sumMoney(items.map(item => amountOf(item.row)));
   const trimmed = reference.trim();
   const jobOf = new Map((jobs ?? []).flatMap(job => job.rows.map(row => [row.id, job] as const)));
   const received = sumMoney((jobs ?? []).filter(job => outcomes.get(job.key)?.status === 'paid').map(job => job.total));
@@ -171,7 +173,7 @@ export function BulkPaymentDialog({
                 <span className="w-20 font-extrabold text-ink">{orderHandle(row)}</span>
                 <span className="min-w-0 flex-1 truncate text-ink">{row.customer_name ?? '—'}</span>
                 <span className="text-ink-secondary">{row.rider_name ?? 'Not with a rider'}</span>
-                <span className="w-24 text-right font-extrabold tabular-nums text-ink">{formatRs(row.due)}</span>
+                <span className="w-24 text-right font-extrabold tabular-nums text-ink">{formatRs(amountOf(row))}</span>
                 {outcome || finished ? (
                   <span className={`w-full text-[12px] font-semibold ${outcome?.status === 'paid' ? 'text-success-700' : 'text-danger-700'}`}>
                     {!outcome

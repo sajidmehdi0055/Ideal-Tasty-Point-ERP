@@ -2,6 +2,7 @@ import type { Pool } from 'pg';
 import type { AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import { toPage } from '../../inventory/domain/paging.js';
+import { billLabel } from '../domain/bill-tax.js';
 import { ORDER_TYPES, type OrderType } from '../domain/order-types.js';
 import type { SalesRow } from '../domain/report-types.js';
 import {
@@ -51,6 +52,7 @@ const ALL = '';
 const NO_SHIFT = 'NO_SHIFT';
 const UNPAID_KEY: Record<string, SaleAmount> = {
   NOT_PAID: 'not_paid', WITH_RIDER: 'with_rider', DUE: 'due', WRITTEN_OFF: 'written_off', CANCELLED_LATER: 'cancelled_later', EARLIER_ORDERS: 'earlier_orders',
+  TAX_DIFFERENCE: 'tax_difference',
 };
 const AMOUNTS: readonly SaleAmount[] = [...SALE_FIGURES, ...SALE_MONEY, 'not_paid'];
 
@@ -178,8 +180,9 @@ function billsFrom(branchId: string, dayIds: string[], query: BillsQuery) {
   if (query.cashier_id !== undefined) where.push(`s.cashier_id = ${p(query.cashier_id)}::uuid`);
   if (query.method !== undefined) where.push(`EXISTS (SELECT 1 FROM pos_payment fp WHERE fp.bill_id = b.id AND fp.method_id = ${p(query.method)}::uuid)`);
   if (query.number !== undefined) {
-    const number = p(query.number);
-    where.push(`(b.bill_number = ${number}::bigint OR o.order_number = ${number}::bigint)`);
+    const number = p(query.number.number);
+    where.push(query.number.mark === null ? `(b.bill_number = ${number}::bigint OR o.order_number = ${number}::bigint)`
+      : `b.bill_number = ${number}::bigint AND b.bill_mark = ${p(query.number.mark)}`);
   }
   const text = `FROM t JOIN pos_bill b ON b.business_day_id = t.id AND b.paid_at <= t.at JOIN pos_order o ON o.id = b.order_id JOIN pos_shift s ON s.id = b.shift_id
     WHERE ${['b.branch_id = $1', ...where].join(' AND ')}`;
@@ -190,15 +193,15 @@ function billsFrom(branchId: string, dayIds: string[], query: BillsQuery) {
 async function readBills(db: Db, branchId: string, dayIds: string[], query: BillsQuery, limit: number): Promise<(BillRow & { sort_text: string })[]> {
   const { text, values, p } = billsFrom(branchId, dayIds, query);
   const after = query.cursor === undefined ? '' : `AND (b.paid_at, b.id) > (${p(query.cursor[0])}::timestamptz, ${p(query.cursor[1])}::uuid)`;
-  return (await db.query<BillRow & { sort_text: string }>(`WITH ${T_DAYS},
+  return (await db.query<Omit<BillRow, 'bill_label'> & { bill_mark: string | null; sort_text: string }>(`WITH ${T_DAYS},
 page AS (SELECT b.*, o.order_number::int AS order_number, o.token_no, o.order_type, s.cashier_id ${text} ${after} ORDER BY b.paid_at, b.id LIMIT ${p(limit)})
-SELECT b.id, b.order_id, b.bill_number::int AS bill_number, to_char(d.business_date, 'YYYY-MM-DD') AS business_date, ${ts('b.paid_at')} AS paid_at,
+SELECT b.id, b.order_id, b.bill_number::int AS bill_number, b.bill_mark, to_char(d.business_date, 'YYYY-MM-DD') AS business_date, ${ts('b.paid_at')} AS paid_at,
        b.paid_at::text AS sort_text, b.order_number, b.token_no, b.order_type, u.display_name AS cashier_name,
        ${BILL_AMOUNTS.map(key => `${m2(BILL_AMOUNT_SQL[key])} AS ${key}`).join(', ')},
        (SELECT jsonb_agg(jsonb_build_object('name', pp.method_name, 'kind', pp.method_kind, 'amount', pp.amount::text) ORDER BY pp.part_no)
         FROM pos_payment pp WHERE pp.bill_id = b.id) AS payments
 FROM page b JOIN pos_business_day d ON d.id = b.business_day_id JOIN app_user u ON u.id = b.cashier_id ORDER BY b.paid_at, b.id`, values)).rows
-    .map(row => ({ ...row, payments: row.payments ?? [] }));
+    .map(({ bill_mark: mark, ...row }) => ({ ...row, bill_label: billLabel(mark, row.bill_number), payments: row.payments ?? [] }));
 }
 
 /** GET /api/pos/reports/bills (one page), and with `limit` the rows of the CSV. */

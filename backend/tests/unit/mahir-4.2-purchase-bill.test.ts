@@ -29,6 +29,7 @@ const ids = { supplier: '44444444-4444-4444-8444-444444444444', location: 'a1a1a
 const line = { item_id: ids.item, brand_id: ids.brand, pack_variant_id: ids.pack, pack_quantity: '2', rate: '100' };
 const receiptBody = (bill?: unknown) => ({ supplier_id: ids.supplier, location_id: ids.location, receipt_date: '2026-12-01', lines: [line], ...(bill ? { bill } : {}) });
 const zero = { discount_type: 'AMOUNT', discount_value: '0', tax_amount: '0', other_charges: '0', amount_paid: '0' };
+const cash = (amount: string) => ({ amount, method: 'CASH', cash_from: 'COUNTER' });
 const BILL_ID = '55555555-5555-4555-8555-555555555555';
 
 const saved: GoodsReceiptView = {
@@ -39,7 +40,7 @@ const saved: GoodsReceiptView = {
     pack_uom_name: 'TIN', amount: '200.000000', returned_pack_quantity: '0.000000', cost: { unit_rate: '100.000000', avg_before: null, avg_after: '100.000000' },
     bill_shares: { discount_share: '0.00', tax_share: '0.00', charges_share: '0.00', landed_amount: '200.000000' } }],
   bill: { id: BILL_ID, gr_number: 'GR-000001', items_amount: '200.000000', discount_type: 'AMOUNT', discount_value: '0.00', discount_amount: '0.00',
-    tax_amount: '0.00', other_charges: '0.00', bill_total: '200.00', amount_paid: '0.00', payment_method: null, payment_status: 'UNPAID', balance: '200.00',
+    tax_amount: '0.00', other_charges: '0.00', bill_total: '200.00', amount_paid: '0.00', payments: [], payment_status: 'UNPAID', balance: '200.00',
     returned_value: '0.00', net_balance: '200.00', cheque_state: null, files: [] },
 };
 
@@ -74,6 +75,7 @@ function setup(auth: AuthContext, billFiles?: Parameters<typeof buildApp>[0]['bi
   const bills = {
     list: vi.fn<PurchaseBillRepository['list']>().mockResolvedValue({ rows: [], next_cursor: null }),
     summary: vi.fn<PurchaseBillRepository['summary']>().mockResolvedValue({ month_total: '0.00', we_owe: '0.00', without_files: 0 }),
+    paymentAccounts: vi.fn<PurchaseBillRepository['paymentAccounts']>().mockResolvedValue([]),
     addFile: vi.fn<PurchaseBillRepository['addFile']>().mockResolvedValue(null),
     file: vi.fn<PurchaseBillRepository['file']>().mockResolvedValue(null),
   } satisfies PurchaseBillRepository;
@@ -88,15 +90,15 @@ function setup(auth: AuthContext, billFiles?: Parameters<typeof buildApp>[0]['bi
 
 describe('bill block (5.1): strict, decimal strings, early checks', () => {
   it('accepts rupees with up to 2 decimals, refuses numbers, 3 decimals, 1e12 and unknown keys', () => {
-    expect(billInputSchema.parse({ ...zero, discount_value: '10.5', amount_paid: '5', payment_method: 'CASH' })).toMatchObject({ discount_value: '10.5' });
+    expect(billInputSchema.parse({ ...zero, discount_value: '10.5', amount_paid: '5', payments: [cash('5')] })).toMatchObject({ discount_value: '10.5' });
     for (const bad of [{ ...zero, tax_amount: 5 }, { ...zero, tax_amount: '1.234' }, { ...zero, tax_amount: '1000000000000' }, { ...zero, tax_amount: '-1' },
-      { ...zero, note: 'x' }, { ...zero, payment_method: 'UPI' }, { discount_type: 'AMOUNT' }]) {
+      { ...zero, note: 'x' }, { ...zero, payment_method: 'CASH' }, { discount_type: 'AMOUNT' }]) {
       expect(billInputSchema.safeParse(bad).success).toBe(false);
     }
     expect(goodsReceiptInputSchema.parse(receiptBody(zero)).bill).toEqual(zero);
   });
 
-  it('percent over 100, a payment without a method, a method without a payment: 400 INVALID_BILL with the reason', () => {
+  it('percent over 100, money without a part, a part without money, the fault of one part: 400 INVALID_BILL with the reason', () => {
     const reason = (bill: unknown) => {
       try {
         checkBillInput(billInputSchema.parse(bill));
@@ -107,9 +109,11 @@ describe('bill block (5.1): strict, decimal strings, early checks', () => {
     };
     expect(reason({ ...zero, discount_type: 'PERCENT', discount_value: '100.01' })).toBe('PERCENT_OVER_100');
     expect(reason({ ...zero, discount_type: 'PERCENT', discount_value: '100' })).toBeNull();
-    expect(reason({ ...zero, amount_paid: '0.01' })).toBe('METHOD_REQUIRED');
-    expect(reason({ ...zero, amount_paid: '0.00', payment_method: 'CARD' })).toBe('METHOD_WITHOUT_PAYMENT');
-    expect(reason({ ...zero, amount_paid: '10', payment_method: 'BANK' })).toBeNull();
+    expect(reason({ ...zero, amount_paid: '0.01' })).toBe('PARTS_NOT_EQUAL');
+    expect(reason({ ...zero, amount_paid: '0.00', payments: [cash('5')] })).toBe('PARTS_NOT_EQUAL');
+    expect(reason({ ...zero, amount_paid: '10', payments: [cash('6'), { amount: '4', method: 'BANK', account_id: BILL_ID }] })).toBe('REFERENCE_REQUIRED');
+    expect(reason({ ...zero, amount_paid: '10', payments: [cash('10')] })).toBeNull();
+    expect(reason({ ...zero, payments: [] })).toBeNull();
   });
 
   it('GR numbers: shown GR-000123; searched as GR-123, gr000123 or 123', () => {
@@ -157,7 +161,7 @@ describe('permissions (D-8) over the receipt routes', () => {
     expect(created.json().lines[0]).not.toHaveProperty('cost');
     const bad = await app.inject({ method: 'POST', url: '/api/inventory/receipts', payload: receiptBody({ ...zero, amount_paid: '5' }) });
     expect(bad.statusCode).toBe(400);
-    expect(bad.json()).toMatchObject({ error: 'INVALID_BILL', reason: 'METHOD_REQUIRED' });
+    expect(bad.json()).toMatchObject({ error: 'INVALID_BILL', reason: 'PARTS_NOT_EQUAL' });
     expect(receipts.create).toHaveBeenCalledTimes(1);
     expect((await app.inject({ method: 'GET', url: '/api/inventory/receipts' })).json()[0]).toMatchObject({ gr_number: 'GR-000001', payment_status: 'UNPAID' });
   });

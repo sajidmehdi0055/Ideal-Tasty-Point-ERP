@@ -8,7 +8,7 @@ import type {
   CashEntryWrite, ExpenseHeadCreateInput, ExpenseHeadPatchInput, ExpensesQuery, MethodCreateInput, MethodPatchInput, PaymentInput, ShiftsQuery, UnpaidQuery,
 } from '../domain/pay-schemas.js';
 import type {
-  Bill, BillSettings, Collection, CollectionReceipt, CounterCustomer, CreditRequest, CustomerAddress, CustomerDetail, CustomerExportRow, CustomerHistory,
+  Bill, BillSettings, ReadBillSettings, Collection, CollectionReceipt, CounterCustomer, CreditRequest, CustomerAddress, CustomerDetail, CustomerExportRow, CustomerHistory,
   CustomerLabels, CustomerLevelRow, CustomerListRow, CustomerRow, ExpenseHead, ExpenseRow,
   ExpenseTotals, LedgerEntry, PaymentMethod, Receipt, ShiftDetail, ShiftSummary,
 } from '../domain/pay-types.js';
@@ -60,8 +60,8 @@ export interface PosPaymentRepository {
   listShifts(query: ShiftsQuery, auth: AuthContext): Promise<{ page: Page<ShiftSummary>; notReviewed: number }>;
 
   /** Mahir 9.4: `withSpend` = the caller may see what a customer spent. */
-  listCustomers(query: CustomersQuery, auth: AuthContext, withSpend: boolean): Promise<Page<CustomerListRow>>;
-  customer(id: string, auth: AuthContext, withSpend: boolean): Promise<CustomerDetail>;
+  listCustomers(query: CustomersQuery, auth: AuthContext, withSpend: boolean, withCalls: boolean): Promise<Page<CustomerListRow>>;
+  customer(id: string, auth: AuthContext, withSpend: boolean, withCalls: boolean): Promise<CustomerDetail>;
   /* Mahir parity 9.4 (mahir-9.4-groups-levels-contract.md 6): the customer file, the labels, a customer's group, the levels. */
   exportCustomers(query: CustomersFilter, auth: AuthContext): Promise<CustomerExportRow[]>;
   customerLabels(auth: AuthContext): Promise<CustomerLabels>;
@@ -97,7 +97,7 @@ export interface PosPaymentRepository {
   /** Amendment 1 (E-1): a Cashier's blacklist waits for a Manager / Owner (202; the customer unchanged). */
   requestBlacklist(customerId: string, reason: string, auth: AuthContext): Promise<{ approval_request: ApprovalRequest; customer: CounterCustomer }>;
 
-  billSettings(auth: AuthContext): Promise<BillSettings>;
+  billSettings(auth: AuthContext): Promise<ReadBillSettings>;
   putBillSettings(input: BillSettingsInput, auth: AuthContext): Promise<BillSettings>;
   methods(active: boolean | undefined, auth: AuthContext): Promise<PaymentMethod[]>;
   createMethod(input: MethodCreateInput, auth: AuthContext): Promise<PaymentMethod>;

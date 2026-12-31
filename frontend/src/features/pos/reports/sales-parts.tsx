@@ -16,9 +16,10 @@ import { A4Print } from './DayReportPage';
  * Mahir 8.1 (docs/engineering/mahir-8.1-z-report-contract.md): the parts the Z-report, Registers and Din ka pack
  * share: the permission gate, the range filter, the cards and tables of the approved design, Print / PDF and CSV.
  */
-export function ReportGate({ title, children }: { title: string; children: ReactNode }) {
+/** `withCost`: the report shows recipe costs too (Mahir 8.7): `item.cost.view` as well, never a kitchen login, as Food cost. */
+export function ReportGate({ title, withCost = false, children }: { title: string; withCost?: boolean; children: ReactNode }) {
   const user = useCurrentUser();
-  if (!can(user, 'pos.report.view')) {
+  if (!can(user, 'pos.report.view') || (withCost && (!can(user, 'item.cost.view') || user.role === 'KITCHEN' || user.role === 'STATION'))) {
     return <NoAccessState title={`You don't have access to ${title}`} who="an Owner or Manager" message={NO_PERMISSION_MESSAGE} />;
   }
   return children;
@@ -431,11 +432,18 @@ export function Sheet<T>({ label, columns, rows, rowKey, total, minWidth = '', p
     </div>
   );
 }
-/** `long`: on paper it starts right after what is above it and runs over the pages (a table longer than a page), with its total once, at its end. */
-export function Card({ title, long = false, children }: { title: string; long?: boolean; children: ReactNode }) {
+/** `long`: on paper it starts right after what is above it and runs over the pages (a table longer than a page), with its total once, at its end. `aside`: figures beside the title. */
+export function Card({ title, aside, long = false, children }: { title: string; aside?: string; long?: boolean; children: ReactNode }) {
   return (
     <section aria-label={title} className={`${CARD} print:p-2 ${long ? 'print:[&_tfoot]:table-row-group' : ''}`} style={long ? { breakInside: 'auto' } : undefined}>
-      <h3 className="mb-2.5 text-[16px] font-extrabold text-ink print:mb-1 print:text-[12px]">{title}</h3>
+      {aside ? (
+        <div className="mb-1 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+          <h3 className="text-[16px] font-extrabold text-ink print:text-[12px]">{title}</h3>
+          <span className="font-semibold text-ink-secondary print:text-[9.5px]">{aside}</span>
+        </div>
+      ) : (
+        <h3 className="mb-2.5 text-[16px] font-extrabold text-ink print:mb-1 print:text-[12px]">{title}</h3>
+      )}
       {children}
     </section>
   );

@@ -12,7 +12,7 @@ import { ownerManagerOnly, PgFoodCostRepository } from '../persistence/pg-food-c
 import { tooLarge } from './stock-report-service.js';
 
 const CSV_COLUMNS = ['item_code', 'item_name', 'size', 'category', 'department', 'ingredient', 'unit', 'quantity', 'rate', 'rate_source', 'price',
-  'recipe_cost', 'food_cost_pct', 'target_pct', 'margin', 'state', 'lines_without_rate'] as const;
+  'recipe_cost', 'food_cost_pct', 'target_pct', 'margin', 'state', 'lines_without_rate', 'price_before_tax'] as const;
 /** Only with purchase.view, as in the JSON answer. */
 const CSV_LAST_COLUMNS = ['last_rate', 'last_cost', 'last_is_fallback'] as const;
 const names = (row: FoodCostRow): Cell[] => [
@@ -20,12 +20,12 @@ const names = (row: FoodCostRow): Cell[] => [
 ];
 const itemCells = (row: FoodCostRow, withLast: boolean): Cell[] => [
   ...names(row), text(null), text(null), num(null), num(null), text(null), num(row.price), num(row.recipe_cost), num(row.food_cost_pct),
-  num(row.target_pct), num(row.margin), text(row.state), num(row.lines_without_rate),
+  num(row.target_pct), num(row.margin), text(row.state), num(row.lines_without_rate), num(row.price_before_tax),
   ...(withLast ? [num(null), num(row.last_cost), text(null)] : []),
 ];
 const ingredientCells = (row: FoodCostRow, line: FoodCostIngredient, withLast: boolean): Cell[] => [
   ...names(row), text(line.item_name), text(line.base_uom), num(line.quantity), num(line.rate), text(line.rate_source), num(null), num(line.line_cost),
-  num(null), num(null), num(null), text(null), num(null),
+  num(null), num(null), num(null), text(null), num(null), num(null),
   ...(withLast ? [num(line.last_rate), num(line.last_line_cost), text(line.last_is_fallback ? 'yes' : 'no')] : []),
 ];
 

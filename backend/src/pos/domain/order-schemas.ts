@@ -2,11 +2,14 @@ import { z } from 'zod';
 import { cursorParam, limitParam, PAGE_DEFAULT_LIMIT, searchParam, timestampText } from '../../inventory/domain/paging.js';
 import { AppError } from '../../errors.js';
 import { idSchema, normaliseMoney } from './schemas.js';
+import { parseBillNo } from './bill-tax.js';
 import { DATE_KINDS, DELIVERY_STEPS, isDeliveryLike, KITCHEN_STEPS, ORDER_TYPES, type PaymentState } from './order-types.js';
 import { approverSchema, type ApproverInput } from '../../auth/approver-check.js';
 
 export { stripVariationSelectors, freeText } from '../../platform/text/plain-text.js';
 import { codePoints, freeText } from '../../platform/text/plain-text.js';
+import { checkRange, instant, ORDER_LIST_MAX_RANGE_DAYS } from '../../platform/validation/time-range.js';
+export { checkRange, instant, ORDER_LIST_MAX_RANGE_DAYS };
 
 /**
  * Request schemas of POS-2 (docs/engineering/pos-2-contract.md 6.1, 6.4 –
@@ -269,35 +272,22 @@ export const boardQuerySchema = z.object({ department_id: idSchema.optional() })
 export const ORDER_STATES = ['IN_KITCHEN', 'READY', 'DONE'] as const;
 export const PAYMENT_STATES = ['UNPAID', 'APPROVAL_PENDING', 'WITH_RIDER', 'PAID', 'CANCELLED', 'WRITTEN_OFF'] as const satisfies readonly PaymentState[];
 
-/**
- * Mahir parity 2.3 (docs/engineering/mahir-2-order-lists-contract.md 4): a time range of the order lists is at most
- * 31 days (the POS-6 sales-usage range).
- */
-export const ORDER_LIST_MAX_RANGE_DAYS = 31;
-const MAX_RANGE_MS = ORDER_LIST_MAX_RANGE_DAYS * 24 * 60 * 60 * 1000;
-export const instant = z.iso.datetime({ offset: true });
 /** A repeated parameter (`?x=A&x=B`) or a comma list (`?x=A,B`) of allowed values, each once. */
 function listParam<T extends readonly [string, ...string[]]>(values: T) {
   return z.union([z.string(), z.array(z.string()).max(values.length)])
     .transform(value => (Array.isArray(value) ? value : [value]).flatMap(part => part.split(',')).map(part => part.trim()))
     .pipe(z.array(z.enum(values)).min(1).max(values.length).refine(list => new Set(list).size === list.length, 'each value once'));
 }
-/** A whole number as typed in a filter box (token, bill or order number). */
+/** A whole number as typed in a filter box (token or order number). */
 const numberParam = z.string().trim().regex(/^[0-9]{1,15}$/, 'must be a whole number').transform(Number);
+/** Mahir 11.3: a bill number, with or without its mark. */
+export const billNoParam = z.string().max(40).transform((value, ctx) => {
+  const billNo = parseBillNo(value);
+  if (billNo) return billNo;
+  ctx.addIssue({ code: 'custom', message: 'must be a bill number, such as 15240 or ITP-15240' });
+  return z.NEVER;
+});
 const textParam = (max: number) => z.string().trim().min(1).max(max).refine(value => !value.includes('\u0000'), 'NUL characters are invalid');
-
-/** from / to: both or neither; from before to; at most 31 days apart (else 400 VALIDATION_ERROR). */
-export function checkRange(value: { from?: string | undefined; to?: string | undefined }, ctx: z.RefinementCtx) {
-  if ((value.from === undefined) !== (value.to === undefined)) {
-    ctx.addIssue({ code: 'custom', path: [value.from === undefined ? 'from' : 'to'], message: 'Send from and to together' });
-    return;
-  }
-  if (value.from === undefined || value.to === undefined) return;
-  const span = new Date(value.to).getTime() - new Date(value.from).getTime();
-  if (!(span > 0) || span > MAX_RANGE_MS) {
-    ctx.addIssue({ code: 'custom', path: ['to'], message: `from must be before to, at most ${ORDER_LIST_MAX_RANGE_DAYS} days apart` });
-  }
-}
 
 /**
  * The filters of the order lists (Mahir 2.3; contract 4): every one optional and ANDed. `from` / `to` are the order
@@ -322,7 +312,7 @@ const orderFilters = {
   placed_by: idSchema.optional(),
   area_id: idSchema.optional(),
   token: numberParam.optional(),
-  bill_no: numberParam.optional(),
+  bill_no: billNoParam.optional(),
   order_no: numberParam.optional(),
   reference: textParam(30).optional(),
   /** UI Counter 5 (ui-counter-5-delivery-table-contract.md 3): the Delivery orders table. */
