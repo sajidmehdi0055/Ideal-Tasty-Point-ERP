@@ -70,6 +70,9 @@ export function lockScreenText(row: PushNotificationRow): { title: string; body:
       return { title: 'Rider written off', body: `${s(p.rider_name)} · W-${n(p.writeoff_number)}` };
     case 'pos.day_closed':
       return { title: 'Day closed', body: `${s(p.business_date)} by ${s(p.closed_by_name)}` };
+    case 'staff.left_login_open':
+      // Mahir 11.5: the name only, as for a rider; no phone, no login name.
+      return { title: 'Login band karein', body: `${s(p.name)} chhor gaya` };
     default:
       return { title: 'New notification', body: 'Open the ERP to see it' };
   }

@@ -27,7 +27,8 @@ export interface PosRiderRepository {
   patchArea(id: string, patch: AreaPatchInput, auth: AuthContext): Promise<DeliveryArea>;
   riders(active: boolean | undefined, auth: AuthContext): Promise<RiderRow[]>;
   createRider(input: RiderCreateInput, auth: AuthContext): Promise<RiderRow>;
-  patchRider(id: string, patch: RiderPatchInput, auth: AuthContext): Promise<RiderRow>;
+  /** Mahir 11.5 (contract 3): `settledOnly` refuses with 409 RIDER_NOT_SETTLED while he has orders or money out (also when he is already off). */
+  patchRider(id: string, patch: RiderPatchInput, auth: AuthContext, options?: { settledOnly?: boolean }): Promise<RiderRow>;
   handOver(riderId: string, input: HandoverInput, retry: RetryKey, auth: AuthContext): Promise<HandoverResult>;
   receive(riderId: string, input: ReceiptInput, retry: RetryKey, auth: AuthContext): Promise<ReceiptResult>;
   changeDeliveryCharge(orderId: string, input: ChargeChangeInput, auth: AuthContext): Promise<PosOrderFull>;

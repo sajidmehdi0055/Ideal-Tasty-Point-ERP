@@ -16,6 +16,7 @@ import {
   dayClosedFacts,
   refundCashPayoutFacts, riderWrittenOffFacts,
 } from '../../pos/domain/approval-events.js';
+import { staffLeftFacts } from '../../staff/domain/staff.js';
 
 /**
  * Event types the Notifications module consumes, with their recipients, kind,
@@ -531,6 +532,20 @@ export const EVENT_DEFINITIONS: Readonly<Record<string, EventDefinition>> = {
       });
     },
   },
+  /* Mahir 11.5 (contract 6, PKQ-387): a Manager wrote that someone left; only an Owner switches the login off. No phone. */
+  'staff.left_login_open': {
+    role: 'INFO', kind: 'INFO', requiredPermission: 'users.manage', kitchenOnly: false,
+    render: (raw) => {
+      const f = staffLeftFacts.parse(raw);
+      const date = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(`${f.left_on}T00:00:00Z`));
+      const what = ' chhor gaya, login band karein';
+      return finish({
+        title: `${clip(f.name, MAX_TITLE - what.length)}${what}`, body: `Manager ne likha, ${date}`,
+        payload: { staff_id: f.staff_id, name: f.name, by_name: f.by_name, left_on: f.left_on },
+        link: `/admin/staff?open=${f.staff_id}`, actions: [],
+      });
+    },
+  },
 };
 
 /**
@@ -574,6 +589,8 @@ export const PAYLOAD_ALLOW_LIST: Readonly<Record<string, readonly string[]>> = {
   'pos.rider_written_off': ['writeoff_id', 'writeoff_number', 'rider_name', 'written_by_name', 'orders_count', 'total', 'before_due_confirmed', 'reason'],
   'pos.refund_cash_payout': ['refund_id', 'refund_number', 'bill_number', 'order_number', 'counter_name', 'refunded_by_name', 'approved_by_name',
     'approval_request_number', 'parts', 'parts.method_name', 'parts.amount', 'cash_paid_out', 'reason'],
+  // Mahir 11.5: who left, when, and who wrote it; no phone.
+  'staff.left_login_open': ['staff_id', 'name', 'by_name', 'left_on'],
 };
 
 export function definitionOf(eventType: string): EventDefinition | undefined {

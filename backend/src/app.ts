@@ -129,6 +129,10 @@ import { DashboardService } from './dashboard/application/dashboard-service.js';
 import { registerActivityRoutes } from './activity/api/register-activity.js';
 import { ActivityService } from './activity/application/activity-service.js';
 import { OrderService } from './pos/application/order-service.js';
+import { registerStaffRoutes } from './staff/api/register-staff.js';
+import { StaffService } from './staff/application/staff-service.js';
+import { PgIdentityTransaction } from './identity/persistence/pg-identity-repository.js';
+import { pushDeviceSql } from './notifications/persistence/push-device-sql.js';
 import {
   registerNotifications, type NotificationModuleOptions, type NotificationRuntime,
 } from './notifications/api/register-notifications.js';
@@ -469,6 +473,14 @@ export function buildApp(options: AppOptions) {
   }
   if (options.posRiderRepository) {
     registerPosRiderRoutes(app, options.posRiderRepository, authProvider);
+  }
+  if (options.posRepository && options.posRiderRepository && options.identity && identity && options.notifications) {
+    // Mahir 11.5: the staff record. Its writes are one transaction with Identity's and POS's, so all are on this pool.
+    const users = options.identity.repository;
+    registerStaffRoutes(app, new StaffService({
+      pool: options.notifications.pool, pos: options.posRepository, riders: options.posRiderRepository, copy: options.copy !== undefined,
+      logins: { list: () => users.listUsers(), on: client => new PgIdentityTransaction(client, pushDeviceSql), updateIn: identity.updateUserIn },
+    }), authProvider);
   }
   if (options.posDraftRepository) {
     registerPosDraftRoutes(app, options.posDraftRepository, authProvider);

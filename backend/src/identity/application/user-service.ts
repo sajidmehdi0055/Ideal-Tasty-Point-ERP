@@ -248,65 +248,72 @@ export class UserService {
   }
 
   async update(context: unknown, id: unknown, body: unknown, meta: RequestMeta): Promise<UserSummary> {
+    requireUserManager(context);
+    const attempt = (ownersFirst: true | null) => this.repository.transaction(tx => this.updateIn(tx, context, id, body, meta, ownersFirst));
+    const user = await attempt(null) ?? await attempt(true);
+    if (!user) throw new Error('User update was not decided with the Owners locked');
+    return user;
+  }
+
+  /**
+   * The body of `update` in the caller's transaction (Mahir 11.5: "Kaam chhor diya" switches the login off together with
+   * the staff record, the rider and the waiter). Lock order (Mahir 7.4): the active Owners, then the person, then
+   * custom_role, then user_session. The Owners are locked, in one fixed order, only to change an active Owner (the
+   * last-Owner rule: concurrent demotions cannot both succeed or deadlock). A change of anyone else holds no Owner's row:
+   * a write of another module that locks its own user and then the Owner who approved it would wait for that row while this
+   * change waits for that user (F-2). `ownersFirst` null: decided from a read without a lock; the answer null: that read
+   * was overtaken, so the caller runs its whole transaction again with true.
+   */
+  async updateIn(tx: IdentityTransaction, context: unknown, id: unknown, body: unknown, meta: RequestMeta, ownersFirst: true | null): Promise<UserSummary | null> {
     const actor = requireUserManager(context);
     const userId = parseUserId(id);
     const input = patchUserSchema.parse(body);
     const now = this.clock();
-    // Lock order (Mahir 7.4): the active Owners, then the person, then custom_role, then user_session. The Owners are
-    // locked, in one fixed order, only to change an active Owner (the last-Owner rule: concurrent demotions cannot both
-    // succeed or deadlock). A change of anyone else holds no Owner's row: a write of another module that locks its own
-    // user and then the Owner who approved it would wait for that row while this change waits for that user (F-2).
-    // `ownersFirst` null: decided from a read without a lock; the answer null: that read was overtaken, so again.
-    const attempt = (ownersFirst: true | null) => this.repository.transaction(async tx => {
-      const lockOwners = ownersFirst ?? isActiveOwner(await tx.findUserById(userId));
-      const activeOwnerIds = lockOwners ? await tx.lockActiveOwnerIds() : [];
-      const before = await tx.lockUser(userId);
-      if (!before) throw userNotFound();
-      if (!lockOwners && isActiveOwner(before)) return null;
-      let patch = input;
-      if (typeof input.custom_role_id === 'string') {
-        const known = await tx.findCustomRole(input.custom_role_id);
-        if (!known) throw roleNotFound();
-        checkRoleMatchesBase(input.role, known.base_role);
-        // The stored id: the same role written in capitals is not a role change (which would clear Allow / Block).
-        patch = { ...input, role: known.base_role, custom_role_id: known.id };
-      }
-      const changes = planUserUpdate(actor.userId, before, patch, activeOwnerIds);
-      // Given a custom role, or coming back on the one they kept: it must be active.
-      const customRoleId = changes.custom_role_id ?? (changes.active === true && !isRoleChange(changes) ? before.custom_role_id : null);
-      if (customRoleId) await lockCustomRoleToUse(tx, customRoleId);
-      const linkToCheck = planKitchenLink(before, patch, changes);
-      if (linkToCheck) await checkKitchenLocation(tx, linkToCheck, before.branch_id);
-      const departmentToCheck = planStationLink(before, patch, changes);
-      if (departmentToCheck) await checkStationDepartment(tx, departmentToCheck, before.branch_id);
-      if (Object.keys(changes).length === 0) return before;
-      const after = await tx.updateUser(userId, changes, now);
-      let sessionsRevoked = changes.active === false ? await tx.revokeUserSessions(userId, 'USER_DEACTIVATED', now) : 0;
-      // pos-2-contract.md 5.2: a role change to or from STATION, or a new department, ends every open session
-      // in the same transaction (DB backstop: deferred identity_check_station_change).
-      if (isStationChange(before, changes)) sessionsRevoked += await tx.revokeUserSessions(userId, 'STATION_CHANGED', now);
-      // A new role (also another custom role of the same base) starts from that role's permissions: personal Allow/Block settings are cleared.
-      const roleChange = isRoleChange(changes);
-      const overridesCleared = roleChange ? await tx.findOverrides(userId) : [];
-      if (overridesCleared.length > 0) await tx.setOverrides(userId, overridesCleared.map(o => o.code), [], actor.userId, now);
-      // 4.5: a role change away from Owner / Manager (or losing every approver code with it, approver.ts) ends approval phones now.
-      if (roleChange) await tx.endIneligibleApprovalPhones({ userId }, 'ROLE_CHANGED', now, this.standard);
-      const customRoleName = (user: UserRecord) => (changes.custom_role_id !== undefined ? { custom_role_name: user.custom_role_name } : {});
-      const changed = Object.keys(changes) as (keyof typeof changes)[];
-      await tx.appendAudit({
-        event_type: 'USER_UPDATED', actor, target_user_id: userId, ip: meta.ip,
-        details: {
-          before: { ...Object.fromEntries(changed.map(key => [key, before[key]])), ...customRoleName(before) },
-          after: { ...Object.fromEntries(changed.map(key => [key, after[key]])), ...customRoleName(after) },
-          sessions_revoked: sessionsRevoked,
-          ...(roleChange ? { overrides_cleared: overridesCleared } : {}),
-        },
-      });
-      return after;
+    const lockOwners = ownersFirst ?? isActiveOwner(await tx.findUserById(userId));
+    const activeOwnerIds = lockOwners ? await tx.lockActiveOwnerIds() : [];
+    const before = await tx.lockUser(userId);
+    if (!before) throw userNotFound();
+    if (!lockOwners && isActiveOwner(before)) return null;
+    let patch = input;
+    if (typeof input.custom_role_id === 'string') {
+      const known = await tx.findCustomRole(input.custom_role_id);
+      if (!known) throw roleNotFound();
+      checkRoleMatchesBase(input.role, known.base_role);
+      // The stored id: the same role written in capitals is not a role change (which would clear Allow / Block).
+      patch = { ...input, role: known.base_role, custom_role_id: known.id };
+    }
+    const changes = planUserUpdate(actor.userId, before, patch, activeOwnerIds);
+    // Given a custom role, or coming back on the one they kept: it must be active.
+    const customRoleId = changes.custom_role_id ?? (changes.active === true && !isRoleChange(changes) ? before.custom_role_id : null);
+    if (customRoleId) await lockCustomRoleToUse(tx, customRoleId);
+    const linkToCheck = planKitchenLink(before, patch, changes);
+    if (linkToCheck) await checkKitchenLocation(tx, linkToCheck, before.branch_id);
+    const departmentToCheck = planStationLink(before, patch, changes);
+    if (departmentToCheck) await checkStationDepartment(tx, departmentToCheck, before.branch_id);
+    if (Object.keys(changes).length === 0) return toUserSummary(before, now);
+    const after = await tx.updateUser(userId, changes, now);
+    let sessionsRevoked = changes.active === false ? await tx.revokeUserSessions(userId, 'USER_DEACTIVATED', now) : 0;
+    // pos-2-contract.md 5.2: a role change to or from STATION, or a new department, ends every open session
+    // in the same transaction (DB backstop: deferred identity_check_station_change).
+    if (isStationChange(before, changes)) sessionsRevoked += await tx.revokeUserSessions(userId, 'STATION_CHANGED', now);
+    // A new role (also another custom role of the same base) starts from that role's permissions: personal Allow/Block settings are cleared.
+    const roleChange = isRoleChange(changes);
+    const overridesCleared = roleChange ? await tx.findOverrides(userId) : [];
+    if (overridesCleared.length > 0) await tx.setOverrides(userId, overridesCleared.map(o => o.code), [], actor.userId, now);
+    // 4.5: a role change away from Owner / Manager (or losing every approver code with it, approver.ts) ends approval phones now.
+    if (roleChange) await tx.endIneligibleApprovalPhones({ userId }, 'ROLE_CHANGED', now, this.standard);
+    const customRoleName = (user: UserRecord) => (changes.custom_role_id !== undefined ? { custom_role_name: user.custom_role_name } : {});
+    const changed = Object.keys(changes) as (keyof typeof changes)[];
+    await tx.appendAudit({
+      event_type: 'USER_UPDATED', actor, target_user_id: userId, ip: meta.ip,
+      details: {
+        before: { ...Object.fromEntries(changed.map(key => [key, before[key]])), ...customRoleName(before) },
+        after: { ...Object.fromEntries(changed.map(key => [key, after[key]])), ...customRoleName(after) },
+        sessions_revoked: sessionsRevoked,
+        ...(roleChange ? { overrides_cleared: overridesCleared } : {}),
+      },
     });
-    const user = await attempt(null) ?? await attempt(true);
-    if (!user) throw new Error('User update was not decided with the Owners locked');
-    return toUserSummary(user, now);
+    return toUserSummary(after, now);
   }
 
   async resetPassword(context: unknown, id: unknown, body: unknown, meta: RequestMeta): Promise<UserSummary> {

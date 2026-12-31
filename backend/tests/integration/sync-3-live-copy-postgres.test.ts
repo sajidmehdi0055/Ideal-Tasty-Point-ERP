@@ -35,6 +35,7 @@ describe.skipIf(!replicaUrl)('two-server sync, stage 3: the ERP on the copy', ()
   let cookie = '';
   let backToNoTax = async () => { /* set by the test with two rates */ };
   let paidOrder = '';
+  let staff = '';
   const alarms: string[] = [];
   let now: Date | null = null;
 
@@ -168,6 +169,9 @@ describe.skipIf(!replicaUrl)('two-server sync, stage 3: the ERP on the copy', ()
     expect((await there(`/api/pos/riders/${rider}/outstanding`)).handovers).toMatchObject([{ amount_due: '1150.00', digital_total: '1080.00' }]);
     expect((await there('/api/pos/reports/day')).money.tax_by_rate).toEqual((await h.ok('Owner', 'GET', '/api/pos/reports/day')).json().money.tax_by_rate);
     expect((await there(`/api/activity/order-trail?number=ITP-${bill.bill_number}`)).order.id).toBe(bill.order_id);
+    // Mahir 11.5: someone of the staff with that rider, so the lists below hold him too.
+    const positions = (await h.ok('Manager', 'GET', '/api/staff/positions')).json() as { id: string }[];
+    staff = (await h.ok('Manager', 'POST', '/api/staff', { name: 'Imran', phone: '0300 1112223', position_id: positions[0]!.id, rider }, 201, { 'idempotency-key': key() })).json().id as string;
     // The next test compares every list and report with these records in them.
   });
 
@@ -207,7 +211,7 @@ describe.skipIf(!replicaUrl)('two-server sync, stage 3: the ERP on the copy', ()
     }
     process.stderr.write(`[sync-3] ${routes.length} GET routes, ${answered} answers with data compared\n`);
     expect(different).toEqual([]);
-    for (const path of [`/api/pos/orders/${paidOrder}`, `/api/pos/orders/${paidOrder}/bill`, `/api/pos/menu/items/${m.pizza.id}`, '/api/activity?section=all', '/api/activity/order-trail?number=1']) {
+    for (const path of [`/api/staff/${staff}`, `/api/pos/orders/${paidOrder}`, `/api/pos/orders/${paidOrder}/bill`, `/api/pos/menu/items/${m.pizza.id}`, '/api/activity?section=all', '/api/activity/order-trail?number=1']) {
       const there = await onCopy('GET', path);
       expect([path, there.statusCode, JSON.parse(steady(there.body))]).toEqual([path, 200, JSON.parse(steady((await h.call('Owner', 'GET', path)).body))]);
     }
@@ -216,7 +220,8 @@ describe.skipIf(!replicaUrl)('two-server sync, stage 3: the ERP on the copy', ()
 
   it('refuses every change with a clear answer, and the database login could not make one either', async () => {
     for (const [method, url] of [['POST', '/api/pos/orders/pay-and-send'], ['POST', '/api/users'], ['PATCH', `/api/pos/menu/items/${m.pizza.id}`],
-      ['PUT', '/api/permissions/roles/MANAGER'], ['POST', '/api/auth/change-password'], ['POST', '/api/auth/login/../../users'], ['POST', '/api/notifications/push/action']] as const) {
+      ['PUT', '/api/permissions/roles/MANAGER'], ['POST', '/api/auth/change-password'], ['POST', '/api/auth/login/../../users'], ['POST', '/api/notifications/push/action'],
+      ['POST', '/api/staff'], ['PATCH', `/api/staff/${staff}`], ['POST', `/api/staff/${staff}/leave`], ['POST', '/api/staff/positions']] as const) {
       const response = await onCopy(method, url, {});
       expect([url, response.statusCode, response.json().error]).toEqual([url, 503, 'COPY_READ_ONLY']);
     }
@@ -244,7 +249,7 @@ describe.skipIf(!replicaUrl)('two-server sync, stage 3: the ERP on the copy', ()
         await client.query(`INSERT INTO stock_movement (id, item_id, location_id, movement_type, quantity_delta, created_at, ledger_seq)
           VALUES (gen_random_uuid(), $1, $2, 'RECEIPT', 5, clock_timestamp() - make_interval(days => $3), nextval(pg_get_serial_sequence('stock_movement', 'ledger_seq')))`, [goods.id, store.id, day]);
       }
-      await client.query('DELETE FROM stock_day_snapshot; DELETE FROM stock_snapshot_day; DELETE FROM stock_adjustment_reason; DELETE FROM stock_count_reason');
+      await client.query('DELETE FROM stock_day_snapshot; DELETE FROM stock_snapshot_day; DELETE FROM stock_adjustment_reason; DELETE FROM stock_count_reason; DELETE FROM staff_member; DELETE FROM staff_position');
       await client.query('SET LOCAL session_replication_role = origin');
       const order = (await client.query<{ id: string }>(`INSERT INTO repeat_order (id, branch_id, supplier_id, created_by, created_at) VALUES (gen_random_uuid(), 'branch-main', $1, $2, clock_timestamp() - interval '8 days') RETURNING id`, [supplier.id, owner])).rows[0]!.id;
       const version = (await client.query<{ id: string }>(`INSERT INTO repeat_order_version (id, repeat_order_id, branch_id, version_no, days_mask, created_by, created_at, request_key, request_hash)
@@ -265,7 +270,7 @@ describe.skipIf(!replicaUrl)('two-server sync, stage 3: the ERP on the copy', ()
     const before = await contents();
     // The copy is asked first: at the restaurant these same reads write.
     const urls = ['/api/inventory/repeating-orders', '/api/inventory/stock-adjustments/reasons', '/api/inventory/counts/reasons',
-      `/api/inventory/reports/daily-movement?item_id=${goods.id}&date_from=${weekAgo}&date_to=${today}`];
+      `/api/inventory/reports/daily-movement?item_id=${goods.id}&date_from=${weekAgo}&date_to=${today}`, '/api/staff/positions'];
     for (const url of urls) {
       const there = await onCopy('GET', url);
       expect([url, there.statusCode, there.statusCode === 200 ? '' : there.body]).toEqual([url, 200, '']);
@@ -278,7 +283,7 @@ describe.skipIf(!replicaUrl)('two-server sync, stage 3: the ERP on the copy', ()
     expect(await h.count('SELECT count(*) AS n FROM repeat_order_draft')).toBe(1);
     expect(await h.count('SELECT count(*) AS n FROM stock_snapshot_day')).toBeGreaterThan(0);
     await caughtUp();
-    for (const table of ['stock_snapshot_day', 'stock_day_snapshot', 'repeat_order_draft', 'stock_adjustment_reason', 'stock_count_reason']) {
+    for (const table of ['stock_snapshot_day', 'stock_day_snapshot', 'repeat_order_draft', 'stock_adjustment_reason', 'stock_count_reason', 'staff_position']) {
       expect([table, (await vps.query<{ n: number }>(`SELECT count(*)::int AS n FROM ${schema}.${table}`)).rows[0]!.n]).toEqual([table, await h.count(`SELECT count(*) AS n FROM ${table}`)]);
     }
     const functions = (await vps.query<{ f: string }>(

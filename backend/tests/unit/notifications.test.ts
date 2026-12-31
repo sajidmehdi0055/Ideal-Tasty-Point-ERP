@@ -1,5 +1,6 @@
 import { gunzipSync, gzipSync } from 'node:zlib';
 import Fastify from 'fastify';
+import { staffLeftFacts } from '../../src/staff/domain/staff.js';
 import { describe, expect, it, vi } from 'vitest';
 import { AppError } from '../../src/errors.js';
 import { rememberContexts, type AuthContext } from '../../src/auth/context.js';
@@ -109,6 +110,7 @@ const SAMPLE_FACTS: Record<string, Record<string, unknown>> = {
   'pos.refund_cash_payout': { refund_id: id(23), day_id: id(21), refund_number: 12, bill_number: 1201, order_number: 1043, counter_name: 'POS 1',
     refunded_by_name: 'Ahmed', approved_by_name: null, approval_request_number: null, parts: [{ method_name: 'Card', amount: '850.00' }],
     cash_paid_out: '850.00', reason: 'Customer returned the pizza' },
+  'staff.left_login_open': { staff_id: id(25), name: 'Ali Raza', left_on: '2026-12-31', by_name: 'Kashif' },
 };
 /** The POS facts schemas, by event type. */
 const POS_EVENTS: Record<string, { facts: { safeParse: (v: unknown) => { success: boolean } } }> = {
@@ -139,6 +141,7 @@ const POS_EVENTS: Record<string, { facts: { safeParse: (v: unknown) => { success
   'pos.day_closed': { facts: dayClosedFacts },
   'pos.rider_written_off': { facts: riderWrittenOffFacts },
   'pos.refund_cash_payout': { facts: refundCashPayoutFacts },
+  'staff.left_login_open': { facts: staffLeftFacts },
 };
 
 function keysOf(value: unknown, prefix = ''): string[] {
@@ -230,6 +233,19 @@ describe('P1a event and template rules (2.3, 6.1)', () => {
     expect(recipeChangeNeededFacts.safeParse({ ...facts, change_note: null }).success).toBe(true);
     expect(recipeChangeNeededFacts.safeParse({ ...facts, quantity: '0.18' }).success).toBe(false);
     expect(recipeChangeNeededFacts.safeParse({ ...facts, cost: '43.50' }).success).toBe(false);
+  });
+
+  it('Mahir 11.5 "left, login still open": to users.manage holders, no phone anywhere, a long name keeps what to do', () => {
+    const need = EVENT_DEFINITIONS['staff.left_login_open']!;
+    if (need.role === 'RESOLVE') throw new Error('unexpected');
+    expect(need).toMatchObject({ requiredPermission: 'users.manage', kind: 'INFO' });
+    const facts = SAMPLE_FACTS['staff.left_login_open']!;
+    const rendered = need.render(facts);
+    expect(rendered).toEqual({ title: 'Ali Raza chhor gaya, login band karein', body: 'Manager ne likha, 31 Dec 2026', payload: facts, link: `/admin/staff?open=${id(25)}`, actions: [] });
+    expect(need.render({ ...facts, name: 'x'.repeat(100) }).title).toMatch(/^x+… chhor gaya, login band karein$/);
+    expect(lockScreenText({ id: id(13), event_type: 'staff.left_login_open', kind: 'INFO', link: rendered.link, actions: [], change_seq: '1', payload: rendered.payload }))
+      .toEqual({ title: 'Login band karein', body: 'Ali Raza chhor gaya' });
+    expect(staffLeftFacts.safeParse({ ...facts, phone: '0300-0000101' }).success).toBe(false);
   });
 
   it('POS-3 credit approval (9.2, O-10): title and body without amounts, payload with them, Approve / Reject; resolve facts outcome and who only', () => {

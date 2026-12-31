@@ -30,7 +30,9 @@ export class PgPosRiderRepository implements PosRiderRepository {
   patchArea(id: string, patch: AreaPatchInput, auth: AuthContext) { return patchArea(this.pool, auth, id, patch); }
   riders(active: boolean | undefined, auth: AuthContext) { return riders(this.pool, auth, active); }
   createRider(input: RiderCreateInput, auth: AuthContext) { return createRider(this.pool, auth, input); }
-  patchRider(id: string, patch: RiderPatchInput, auth: AuthContext) { return patchRider(this.pool, auth, id, patch); }
+  patchRider(id: string, patch: RiderPatchInput, auth: AuthContext, options: { settledOnly?: boolean } = {}) {
+    return patchRider(this.pool, auth, id, patch, options);
+  }
 
   handOver(riderId: string, input: HandoverInput, retry: { key: string; hash: string }, auth: AuthContext) {
     return handOver(this.pool, auth, riderId, input, retry);

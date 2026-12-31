@@ -53,6 +53,8 @@ export interface RegisteredIdentity {
   standard: { idleMinutes: number; maxHours: number };
   /** Mahir 1.8 (mahir-1.8-discount-popup-contract.md 7): an approver's password checked on the caller's screen; no session or token. */
   verifyApprover: (check: ApproverCheck, meta: RequestMeta) => Promise<VerifiedApprover>;
+  /** Mahir 11.5: PATCH /api/users/:id inside another module's transaction (UserService.updateIn: same checks, locks and audit). */
+  updateUserIn: UserService['updateIn'];
 }
 
 /**
@@ -135,5 +137,6 @@ export function registerIdentity(app: FastifyInstance, options: IdentityOptions)
     provider, resolveSession, stationRefusals, streamAuth, sessionOf, sessionById,
     standard: { idleMinutes: options.config.sessionIdleMinutes, maxHours: options.config.sessionMaxHours },
     verifyApprover: (check, meta) => auth.verifyApprover(check, meta),
+    updateUserIn: (...args) => users.updateIn(...args),
   };
 }

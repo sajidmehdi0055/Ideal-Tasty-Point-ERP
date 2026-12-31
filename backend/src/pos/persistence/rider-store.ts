@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import type { AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
+import { paisa } from '../../platform/text/money.js';
 import { readerFor, withRetriedTransaction } from '../../inventory/persistence/transaction.js';
 import { appendPosChanges } from '../../platform/outbox/data-change-writer.js';
 import { markRecordLocked } from '../../platform/outbox/record-locks.js';
@@ -143,13 +144,25 @@ export async function createRider(pool: Pool, auth: AuthContext, input: RiderCre
   }));
 }
 
-export async function patchRider(pool: Pool, auth: AuthContext, id: string, patch: RiderPatchInput): Promise<RiderRow> {
+/** Mahir 11.5 (contract 3, PKQ-387): the caller holds the rider's row lock, which a hand-over takes too, so no order slips in between. */
+async function checkSettled(client: PoolClient, branchId: string, id: string): Promise<void> {
+  const rider = (await readRiderRow(client, branchId, id))!;
+  if (rider.out_orders === 0 && paisa(rider.outstanding) <= 0n) return;
+  throw new AppError(409, 'RIDER_NOT_SETTLED', 'This rider still has orders or money out; settle them first', {
+    rider: { id: rider.id, name: rider.name }, out_orders: rider.out_orders, outstanding: rider.outstanding, debt: rider.debt,
+  });
+}
+
+export async function patchRider(
+  pool: Pool, auth: AuthContext, id: string, patch: RiderPatchInput, options: { settledOnly?: boolean } = {},
+): Promise<RiderRow> {
   return mapNameRace(pool, auth.branchId, patch.name, () => withRetriedTransaction(pool, async client => {
     const before = (await client.query<{ name: string; phone: string; note: string | null; active: boolean }>({
       name: 'pos4-lock-rider-edit', text: 'SELECT name, phone, note, active FROM pos_rider WHERE id = $1 AND branch_id = $2 FOR UPDATE', values: [id, auth.branchId],
     })).rows[0];
     if (!before) throw riderNotFound();
     markRecordLocked(client, 'POS_RIDER', id);
+    if (options.settledOnly) await checkSettled(client, auth.branchId, id);
     const next = {
       name: patch.name ?? before.name, phone: patch.phone ?? before.phone, note: patch.note !== undefined ? patch.note : before.note,
       active: patch.active ?? before.active,
