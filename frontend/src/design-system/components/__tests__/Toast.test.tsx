@@ -75,6 +75,7 @@ describe('Toast', () => {
     renderWithProvider('error', { title: 'Could not save' });
     fireEvent.click(screen.getByRole('button', { name: 'Show error' }));
     expect(screen.getAllByRole('alert')).toHaveLength(2);
+    expect(screen.getAllByRole('alert')[0]!.className).toContain('pointer-events-auto');
   });
 
   it('is a harmless no-op outside a ToastProvider', () => {
@@ -85,9 +86,9 @@ describe('Toast', () => {
     warn.mockRestore();
   });
 
-  it('useToastPlacement("top"): toasts show at the top, only the newest success stays, errors all stay; back to bottom-right after unmount (MINOR-2)', () => {
+  it('useToastPlacement("bottom-left"): toasts show there (a success lets clicks through), only the newest success stays, errors all stay; back to bottom-right after unmount (MINOR-2)', () => {
     function TopScreen() {
-      useToastPlacement('top');
+      useToastPlacement('bottom-left');
       return null;
     }
     function Harness({ top }: { top: boolean }) {
@@ -121,13 +122,15 @@ describe('Toast', () => {
       </ToastProvider>,
     );
     expect(screen.getAllByRole('status')).toHaveLength(1);
-    expect(container()).toHaveAttribute('data-toast-placement', 'top');
-    expect(container().className).toContain('top-3');
+    expect(container()).toHaveAttribute('data-toast-placement', 'bottom-left');
+    expect(screen.getByRole('status').className).not.toContain('pointer-events-auto');
+    expect(screen.getByRole('button', { name: 'Dismiss notification' }).className).toContain('pointer-events-auto');
     for (let i = 0; i < 3; i += 1) fireEvent.click(screen.getByRole('button', { name: 'Success' }));
     fireEvent.click(screen.getByRole('button', { name: 'Error' }));
     fireEvent.click(screen.getByRole('button', { name: 'Error' }));
     expect(screen.getAllByRole('status')).toHaveLength(1);
     expect(screen.getAllByRole('alert')).toHaveLength(2);
+    expect(screen.getAllByRole('alert')[0]!.className).toContain('pointer-events-auto');
 
     view.rerender(
       <ToastProvider>

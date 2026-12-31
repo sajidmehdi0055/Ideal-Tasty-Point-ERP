@@ -221,7 +221,8 @@ describe('A6: history', () => {
     const firstOrder = (await createOrder('Cashier', deliveryOf(c.id))).json();
     const withAddon = [{ ...ITEM(m.pizza.medium, 1, '1350.00'), addon_ids: [m.cheese], instruction: 'Well done' }];
     await createOrder('Cashier', order({ customer_id: c.id }, withAddon, '1350.00'));
-    await createOrder('Cashier', deliveryOf(c.id));
+    const area = await h.deliveryAreaFixture('150');
+    const third = (await createOrder('Cashier', { ...deliveryOf(c.id), ...area.fields })).json();
     const last = (await createOrder('Cashier', deliveryOf(c.id))).json();
     const cancelled = await h.call('Manager', 'POST', `/api/pos/orders/${last.id}/cancellations`, { scope: 'ORDER', reason: 'Customer left', expected_amount: '300' },
       { 'idempotency-key': key() });
@@ -230,6 +231,11 @@ describe('A6: history', () => {
     expect(history.stats).toMatchObject({ order_count: 3, first_order_at: firstOrder.created_at });
     expect(history.stats.last_order_at < last.created_at).toBe(true);
     expect(history.last_orders.map((o: Json) => [o.order_id, o.cancelled_whole])).toEqual([[last.id, true], [expect.any(String), false], [expect.any(String), false]]);
+    // The amount shown is the bill's (delivery charge in it), the same as the order's own screen.
+    for (const shown of history.last_orders as Json[]) {
+      expect(shown.bill_total).toBe((await h.ok('Cashier', 'GET', `/api/pos/orders/${shown.order_id}`)).json().figures.bill_total);
+    }
+    expect(history.last_orders[1]).toMatchObject({ order_id: third.id, items_total: '300.00', bill_total: '450.00' });
     const pizzaOrder = history.last_orders[2];
     expect(pizzaOrder).toMatchObject({ order_type: 'TAKEAWAY', items_total: '1350.00', lines: [{ line_kind: 'ITEM', menu_item_id: m.pizza.id,
       menu_item_size_id: m.pizza.medium, quantity: 1, unit_price: '1200.00', instruction: 'Well done', addons: [{ addon_id: m.cheese, unit_price: '150.00' }] }] });

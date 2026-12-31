@@ -106,7 +106,7 @@ export function RegisterDetailDialog({ ownShift, canManage, onClose }: { ownShif
   return (
     <Modal
       open
-      size="lg"
+      size="medium"
       title={TOP_BAR_TEXT.detailTitle}
       onClose={onClose}
       footer={

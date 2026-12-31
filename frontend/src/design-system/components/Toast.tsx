@@ -8,8 +8,9 @@ import { CheckIcon, CircleAlertIcon, XIcon } from '../icons';
  * Error: stays until the user closes it. Title = what happened; detail = the
  * record and the change in plain words (callers never pass codes or SQL).
  * A screen whose main button sits bottom-right (the POS Counter's "Send to
- * kitchen") asks for the top placement with useToastPlacement('top'): toasts
- * then show at the top centre and only the newest success toast is kept
+ * kitchen") asks for useToastPlacement('bottom-left'): toasts then
+ * show at the bottom left, over the status bar's day text, where neither its tabs (top) nor its send buttons (bottom
+ * right) are; on a phone at the top. A success toast there lets clicks through, except its close button. Only the newest success toast is kept
  * (errors all stay), so a burst of "sent" toasts never covers that button
  * (review fix MINOR-2, pos-2-contract 20).
  */
@@ -36,7 +37,7 @@ interface ToastRecord extends ToastInput {
 
 const ToastContext = createContext<ToastApi | null>(null);
 
-export type ToastPlacement = 'bottom-right' | 'top';
+export type ToastPlacement = 'bottom-right' | 'bottom-left';
 /** Registers a placement while a screen is mounted; returns the unregister function. */
 const ToastPlacementContext = createContext<((placement: ToastPlacement) => () => void) | null>(null);
 
@@ -85,8 +86,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     const id = nextPlacement.current;
     placementsRef.current = [...placementsRef.current, { id, placement }];
     setPlacements(placementsRef.current);
-    // Top placement keeps only the newest success toast (errors all stay).
-    if (placement === 'top') setToasts(current => keepNewestSuccess(current));
+    // The bottom-left placement keeps only the newest success toast (errors all stay).
+    if (placement === 'bottom-left') setToasts(current => keepNewestSuccess(current));
     return () => {
       placementsRef.current = placementsRef.current.filter(entry => entry.id !== id);
       setPlacements(placementsRef.current);
@@ -104,7 +105,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       const id = `toast-${nextId.current}`;
       setToasts(current => {
         const next = [...current, { ...input, id, kind }];
-        return placementsRef.current.at(-1)?.placement === 'top' ? keepNewestSuccess(next) : next;
+        return placementsRef.current.at(-1)?.placement === 'bottom-left' ? keepNewestSuccess(next) : next;
       });
       return id;
     };
@@ -122,13 +123,13 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         <div
           data-toast-placement={placement}
           className={
-            placement === 'top'
-              ? 'pointer-events-none fixed inset-x-4 top-3 z-50 flex flex-col gap-2 md:inset-x-auto md:left-1/2 md:w-[380px] md:-translate-x-1/2'
+            placement === 'bottom-left'
+              ? 'pointer-events-none fixed inset-x-4 top-3 z-50 flex flex-col gap-2 md:inset-x-auto md:top-auto md:bottom-3 md:left-[92px] md:w-[380px]'
               : 'pointer-events-none fixed inset-x-4 bottom-4 z-50 flex flex-col gap-2 md:inset-x-auto md:bottom-6 md:right-6 md:w-[380px]'
           }
         >
           {toasts.map(toast => (
-            <ToastItem key={toast.id} toast={toast} onDismiss={dismiss} />
+            <ToastItem key={toast.id} toast={toast} onDismiss={dismiss} clickThrough={placement === 'bottom-left' && toast.kind === 'success'} />
           ))}
         </div>
       </ToastPlacementContext.Provider>
@@ -145,7 +146,7 @@ function keepNewestSuccess(toasts: ToastRecord[]): ToastRecord[] {
   return next.length === toasts.length ? toasts : next;
 }
 
-function ToastItem({ toast, onDismiss }: { toast: ToastRecord; onDismiss: (id: string) => void }) {
+function ToastItem({ toast, onDismiss, clickThrough }: { toast: ToastRecord; onDismiss: (id: string) => void; clickThrough: boolean }) {
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const isSuccess = toast.kind === 'success';
@@ -166,7 +167,7 @@ function ToastItem({ toast, onDismiss }: { toast: ToastRecord; onDismiss: (id: s
       onBlur={event => {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocused(false);
       }}
-      className="pointer-events-auto flex items-start gap-3 rounded-card border border-line bg-canvas p-3.5 shadow-modal"
+      className={`${clickThrough ? '' : 'pointer-events-auto '}flex items-start gap-3 rounded-card border border-line bg-canvas p-3.5 shadow-modal`}
     >
       <span
         aria-hidden="true"
@@ -182,7 +183,7 @@ function ToastItem({ toast, onDismiss }: { toast: ToastRecord; onDismiss: (id: s
         type="button"
         onClick={() => onDismiss(toast.id)}
         aria-label="Dismiss notification"
-        className="shrink-0 rounded-control p-0.5 text-ink-muted hover:bg-canvas-hover hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus"
+        className="pointer-events-auto shrink-0 rounded-control p-0.5 text-ink-muted hover:bg-canvas-hover hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus"
       >
         <XIcon className="h-4 w-4" />
       </button>
