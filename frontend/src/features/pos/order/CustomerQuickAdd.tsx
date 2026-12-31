@@ -138,12 +138,15 @@ export function ProfileFields({
   onChange,
   errors,
   blacklistNeedsApproval = false,
+  withDateOfBirth = true,
 }: {
   draft: ProfileDraft;
   onChange: (change: Partial<ProfileDraft>) => void;
   errors: ProfileErrors;
   /** Mahir 1.11 amendment 1 (E-1, E-5): a Cashier's tick raises a request that a Manager / Owner approves. */
   blacklistNeedsApproval?: boolean;
+  /** CRM-4: the Customers form asks for the birthday with the special days. */
+  withDateOfBirth?: boolean;
 }) {
   return (
     <div className="flex flex-col gap-3">
@@ -151,7 +154,7 @@ export function ProfileFields({
         <Input label="Doosra number" value={draft.altPhone} inputMode="tel" placeholder="03xx-xxxxxxx" onChange={event => onChange({ altPhone: event.target.value })} error={errors.altPhone} autoComplete="off" />
         <Input label="Landline" value={draft.landline} inputMode="tel" placeholder="021-xxxxxxx" onChange={event => onChange({ landline: event.target.value })} error={errors.landline} autoComplete="off" />
         <Input label="Email" value={draft.email} maxLength={EMAIL_MAX + 10} placeholder="naam@example.com" onChange={event => onChange({ email: event.target.value })} error={errors.email} autoComplete="off" />
-        <Input label="Date of birth" type="date" value={draft.dateOfBirth} onChange={event => onChange({ dateOfBirth: event.target.value })} error={errors.dateOfBirth} />
+        {withDateOfBirth ? <Input label="Date of birth" type="date" value={draft.dateOfBirth} onChange={event => onChange({ dateOfBirth: event.target.value })} error={errors.dateOfBirth} /> : null}
         <Input label="City" value={draft.city} maxLength={CITY_MAX + 10} onChange={event => onChange({ city: event.target.value })} error={errors.city} autoComplete="off" />
         <Input label="NTN (business)" value={draft.ntn} maxLength={30} placeholder="Sirf business ke liye" onChange={event => onChange({ ntn: event.target.value })} error={errors.ntn} autoComplete="off" />
       </div>

@@ -160,6 +160,7 @@ const EXTRA: { key: SaleAmount; label: string; kind: keyof typeof KIND_NAMES }[]
   { key: 'written_off', label: 'Write-off', kind: 'WRITTEN_OFF' },
   { key: 'cancelled_later', label: 'Baad mein cancel', kind: 'CANCELLED_LATER' },
   { key: 'earlier_orders', label: 'Pehle ke din', kind: 'EARLIER_ORDERS' },
+  { key: 'tax_difference', label: 'Tax ka farq', kind: 'TAX_DIFFERENCE' },
 ];
 
 /** The figures of a line, in the order of the design. The one place for this table's columns. */

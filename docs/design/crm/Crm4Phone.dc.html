@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="ur-Latn">
+<head>
+<meta charset="utf-8">
+<title>CRM-4: phone par</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<style>
+body{margin:0}a{color:#3346d3}a:hover{color:#2a3bb8}
+.pg{font:14px/1.45 Inter,system-ui,sans-serif;color:#0f172a;background:#f6f7fb;padding:24px;box-sizing:border-box;min-height:600px}
+.pg *{box-sizing:border-box}
+.card{background:#fff;border:1px solid #e6e9f0;border-radius:10px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.btn{font:600 14px Inter,sans-serif;height:44px;padding:0 16px;border-radius:8px;border:1px solid #cfd5e0;background:#fff;color:#0f172a}
+.pri{background:#3346d3;border-color:#3346d3;color:#fff}
+.in{font:14px Inter,sans-serif;height:44px;padding:0 12px;border-radius:8px;border:1px solid #cfd5e0;background:#fff;color:#0f172a}
+.mut{color:#5f6b7e;font-size:13px}
+.chip{display:inline-block;padding:3px 9px;border-radius:99px;font-size:12px;font-weight:600;white-space:nowrap}
+.red{background:#fde8e8;color:#a31f25}.amb{background:#fff2dc;color:#8a4f00}.grn{background:#e3f6ec;color:#0a6b42}.blu{background:#eef2ff;color:#3346d3}.gry{background:#f1f3f8;color:#475569}
+.t{width:100%;border-collapse:separate;border-spacing:0;overflow:clip}
+.t th{font-size:12px;font-weight:600;color:#475569;text-align:left;padding:10px 12px;background:#fafbfd;border-bottom:1px solid #e6e9f0}
+.t td,.t tbody th{padding:11px 12px;border-bottom:1px solid #e6e9f0;text-align:left;font-size:14px;font-weight:400;color:#0f172a;vertical-align:top}
+.t tbody tr:last-child>*{border-bottom:0}
+.opt{display:flex;align-items:center;gap:10px;min-height:44px;padding:8px 12px;border:1px solid #cfd5e0;border-radius:8px;background:#fff}
+.osel{border-color:#3346d3;background:#eef2ff}
+.tab{font:600 14px Inter,sans-serif;min-height:44px;padding:0 12px;border:0;border-bottom:2px solid transparent;background:transparent;color:#475569}
+.on{border-bottom-color:#3346d3;color:#0f172a}
+.dlg{background:#fff;border:1px solid #cfd5e0;border-radius:12px;box-shadow:0 12px 32px rgba(15,23,42,.16);padding:16px;display:flex;flex-direction:column;gap:12px}
+.lb{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600;color:#475569}
+.num{font-size:22px;font-weight:700}
+</style>
+</helmet>
+<div class="pg" style="width: 390px; min-height: 700px; padding: 16px">
+<div class="mut">Customers › Special days</div>
+<h1 style="margin: 2px 0 12px; font-size: 22px; line-height: 1.2">Special days</h1>
+<select class="in" aria-label="Muddat" style="width: 100%; margin-bottom: 12px"><option>Agle 7 din</option></select>
+<div style="display: flex; flex-direction: column; gap: 12px"><div class="card" style="padding: 12px; display: flex; flex-direction: column; gap: 10px"><div class="row" style="justify-content: space-between"><strong style="font-size: 16px">Customer H</strong><span class="chip amb">Aaj</span></div><div class="mut">Salgirah, 35 saal · Silver · aakhri order 18 Dec</div><div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px"><a href="tel:03000000008" class="btn" style="display: flex; align-items: center; justify-content: center; text-decoration: none">0300-0000008</a><button class="btn pri">Call banayein</button></div></div><div class="card" style="padding: 12px; display: flex; flex-direction: column; gap: 10px"><div class="row" style="justify-content: space-between"><strong style="font-size: 16px">Customer W</strong><span class="chip amb">Aaj</span></div><div class="mut">Shadi ki salgirah · aakhri order 9 Dec</div><div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px"><a href="tel:03000000023" class="btn" style="display: flex; align-items: center; justify-content: center; text-decoration: none">0300-0000023</a><div style="display: flex; align-items: center; justify-content: center; text-align: center"><span class="chip blu">Call pehle se baqi hai</span></div></div></div><div class="card" style="padding: 12px; display: flex; flex-direction: column; gap: 10px"><div class="row" style="justify-content: space-between"><strong style="font-size: 16px">Customer P</strong><span class="chip gry">Kal, 1 Jan</span></div><div class="mut">Shadi ki salgirah · Gold · aakhri order 30 Dec</div><div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px"><a href="tel:03000000014" class="btn" style="display: flex; align-items: center; justify-content: center; text-decoration: none">0300-0000014</a><div style="display: flex; align-items: center; justify-content: center; text-align: center"><span class="chip grn">Baat ho chuki</span></div></div></div></div>
+<p class="mut" style="margin: 12px 0 0">Customer ko koi message nahi jata.</p>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":700}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

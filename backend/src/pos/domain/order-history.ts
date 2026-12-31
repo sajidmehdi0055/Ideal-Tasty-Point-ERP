@@ -22,7 +22,7 @@ export type OrderHistoryKind = typeof ORDER_HISTORY_KINDS[number];
  * - CANCELLED: scope, reason, amount, approved_by_name, lines[{ item_name, size_name, quantity, amount, stage, spare_state }]
  * - APPROVAL_REQUESTED: request_number, approval_kind (+ amount, reason); APPROVAL_DECIDED: request_number, approval_kind, status (+ note)
  * - CREDIT_REQUESTED: request_number (+ customer_name, credit_amount, credit_limit); CREDIT_DECIDED: request_number, status (+ note)
- * - PAID: bill_id, bill_number, total, by_rider_receipt, reprint_count, parts[{ method_name, method_kind, amount }] (+ credit_customers)
+ * - PAID: bill_id, bill_number, bill_label, total, by_rider_receipt, reprint_count, parts[{ method_name, method_kind, amount }] (+ credit_customers)
  * - REFUNDED: refund_number, amount, reason, approved_by_name, parts[{ method_name, payout_kind, amount }]
  * - UNPAID_BILL_PRINTED: printed_total; DELIVERY_CHARGE_CHANGED: old_charge, new_charge, reason
  * - RIDER_HANDOVER: slip_number, due_at (+ rider_name, paid_before, amount_due); RIDER_DELIVERED: (+ rider_name);

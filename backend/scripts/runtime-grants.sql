@@ -822,6 +822,43 @@ GRANT SELECT ON pos_money_account_read, supplier_payment_part, supplier_payment_
 GRANT INSERT (id, branch_id, payment_id, purchase_bill_id, part_no, amount, method, cash_from, account_method_id, reference) ON supplier_payment_part TO :"runtime_role";
 GRANT INSERT (payment_part_id) ON supplier_cheque_event TO :"runtime_role";
 
+-- Mahir parity slice 11.1 (migration 202612310790_activity_log_read, docs/engineering/mahir-11.1-activity-contract.md 2).
+-- The Activity screen reads audit rows only through these SECURITY DEFINER functions (one branch, at most 31 days, a row
+-- limit, personal values hidden). No SELECT on the view activity_log or on any audit table; the audit tables stay
+-- insert-only. activity_hide(), activity_deal_extras() and activity_check_range() are called by them only (no grant).
+GRANT EXECUTE ON FUNCTION
+  activity_log_page(text, timestamptz, timestamptz, text[], text[], text[], boolean, text, uuid[], timestamptz, uuid, integer),
+  activity_log_counts(text, timestamptz, timestamptz, text[], text[], text[], text), activity_order_events(text, uuid) TO :"runtime_role";
+
+-- Mahir parity slice 11.3 (migration 202612310820_pos_tax_by_payment_method, docs/engineering/mahir-11.3-tax-bill-number-contract.md).
+-- The second tax rate, the bill mark and the tax invoice lines are written once, with their row: no UPDATE of them on a bill, a
+-- payment, a hand-over or a refund. pos_bill_tax and the other functions of the CHECKs run as before.
+GRANT UPDATE (digital_tax_rate, bill_mark, tax_invoice_on, tax_invoice_authority, tax_registered_name, tax_registration_no) ON pos_setting TO :"runtime_role";
+GRANT INSERT (tax_group), UPDATE (tax_group) ON pos_payment_method TO :"runtime_role";
+GRANT INSERT (tax_group, digital_tax_rate, digital_amount, digital_tax_amount, bill_mark, tax_invoice_authority, tax_registered_name,
+  tax_registration_no) ON pos_bill TO :"runtime_role";
+GRANT INSERT (tax_group) ON pos_payment TO :"runtime_role";
+GRANT INSERT (digital_tax_rate, digital_due) ON pos_rider_handover TO :"runtime_role";
+GRANT INSERT (digital_amount, digital_tax_amount) ON pos_refund TO :"runtime_role";
+GRANT SELECT ON pos_tax_line TO :"runtime_role";
+GRANT EXECUTE ON FUNCTION pos_price_before_tax(text, numeric) TO :"runtime_role";
+
+-- CRM-3 (migration 202612310760_pos_follow_up_call, docs/engineering/crm-3-follow-up-calls-contract.md 3). A call changes only
+-- together with a step (checked at COMMIT); steps are insert-only. Stamped by triggers (no grant): created_at, no_contact_at.
+-- No DELETE or TRUNCATE.
+GRANT SELECT ON pos_follow_up_call, pos_follow_up_event TO :"runtime_role";
+GRANT INSERT (id, branch_id, customer_id, kind, subject, assigned_to, due_date, request_key, request_hash, created_by),
+  UPDATE (assigned_to, due_date, status, version) ON pos_follow_up_call TO :"runtime_role";
+GRANT INSERT (id, branch_id, call_id, event_no, action, answer, note, status, assigned_to, due_date, created_by)
+  ON pos_follow_up_event TO :"runtime_role";
+GRANT UPDATE (no_contact_via, no_contact_by) ON pos_customer TO :"runtime_role";
+
+-- CRM-4 (migration 202612310800_pos_customer_special_days, docs/engineering/crm-4-special-days-contract.md 3). The special
+-- days of a customer; a call keeps the special day it was made for (INSERT only).
+GRANT INSERT (birthday, special_day_1, special_day_1_name, special_day_2, special_day_2_name),
+  UPDATE (birthday, special_day_1, special_day_1_name, special_day_2, special_day_2_name) ON pos_customer TO :"runtime_role";
+GRANT INSERT (special_date) ON pos_follow_up_call TO :"runtime_role";
+
 -- Mahir parity slice 10.4b (migration 202612310830_accounts_purchase_stock_entries, docs/engineering/mahir-10.4-purchase-stock-entries-contract.md 3 to 5).
 -- As 10.3: entries are written by acc_post_event and acc_close_month (SECURITY DEFINER) only. No EXECUTE on inventory_accounts_event_read and acc_event_lines, which they
 -- call inside, no write on acc_month_close, and still none on the source columns, acc_entry_line.rule and acc_source_skip.

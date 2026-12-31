@@ -79,7 +79,7 @@ describe('ordersQuerySchema (contract 4: widened, strict)', () => {
 
   it('ids are uuids; token / bill / order numbers whole numbers; texts trimmed and bounded', () => {
     expect(ordersQuerySchema.parse({ state: 'DONE', token: ' 12 ', bill_no: '7', order_no: '1001', customer: ' 0300 ', reference: 'LEA-1' }))
-      .toMatchObject({ token: 12, bill_no: 7, order_no: 1001, customer: '0300', reference: 'LEA-1' });
+      .toMatchObject({ token: 12, bill_no: { mark: null, number: '7' }, order_no: 1001, customer: '0300', reference: 'LEA-1' });
     for (const key of ['method', 'shift_id', 'item_id', 'table_id', 'waiter_id', 'rider_id', 'received_by', 'placed_by', 'area_id', 'day_id']) {
       expect(ordersQuerySchema.safeParse({ state: 'DONE', [key]: 'not-a-uuid' }).success, key).toBe(false);
     }
@@ -97,7 +97,7 @@ const listRow = (extra: Partial<PosOrderListRow> = {}): PosOrderListRow => ({
   waiter_id: null, waiter_name: null, covers: null, planned_rider_id: null, live_version: '3', pos_table_id: null, placed_by: ID, placed_by_name: 'Ali', bill_id: ID,
   bill_number: 55, paid_at: '2026-12-18T10:05:00.000000Z', shift_id: ID, received_by: ID, received_by_name: 'Ali', payment_methods: ['Cash', 'Card'],
   rider_name: null, delivery_area_id: null, area_name: null, area_name_ur: null, subtotal: '850.00', cancelled_total: '0.00', discount_total: '0.00',
-  tax_amount: '0.00', delivery_charge: '0.00', grand_total: '850.00', paid: '850.00', due: '0.00', ...extra,
+  tax_amount: '0.00', delivery_charge: '0.00', grand_total: '850.00', paid: '850.00', due: '0.00', digital_total: null, bill_label: '55', ...extra,
 });
 
 describe('ordersCsv (report-csv.ts rules)', () => {
@@ -106,13 +106,13 @@ describe('ordersCsv (report-csv.ts rules)', () => {
     expect(csv.startsWith('\ufeff')).toBe(true);
     const [header, line = '', end] = csv.slice(1).split('\r\n');
     expect(header).toBe(ORDER_CSV_COLUMNS.join(','));
-    expect(ORDER_CSV_COLUMNS).toHaveLength(27);
+    expect(ORDER_CSV_COLUMNS).toHaveLength(28); // Mahir 11.3: + bill_label
     expect(end).toBe('');
     expect(line).toContain(`"'=HYPERLINK(""x"")"`);
     expect(line).toContain(`'+92 300`);
     expect(line).toContain(`"A, ""B"""`);
     expect(line).toContain('Cash; Card');
-    expect(line.endsWith(',850.00,0.00,0.00,0.00,0.00,850.00,850.00,0.00')).toBe(true);
+    expect(line.endsWith(',850.00,0.00,0.00,0.00,0.00,850.00,850.00,0.00,55')).toBe(true);
     expect(ordersCsv([listRow()], false).split('\r\n')[1]).not.toContain('Sara');
     expect(ordersCsv([], true)).toBe(`\ufeff${ORDER_CSV_COLUMNS.join(',')}\r\n`);
   });

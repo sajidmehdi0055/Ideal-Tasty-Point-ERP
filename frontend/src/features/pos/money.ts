@@ -1,5 +1,5 @@
 import { formatMoney, fromPaisa, paisaOf, toPaisa } from '../../lib/money';
-import type { BillSettings, Money, TaxSetting } from './types';
+import type { BillSettings, Money, TaxGroup, TaxLine, TaxRatesSetting, TaxSetting } from './types';
 
 /**
  * Menu money (contract 5.1, 8.4): decimal strings with two decimals on the
@@ -88,6 +88,8 @@ export interface BillFigures {
   cancelled_total?: Money;
   discount_total?: Money;
   tax: (TaxSetting & { amount: Money }) | null;
+  /** Mahir 11.3: `tax.amount` per rate, on a bill paid at two rates. */
+  tax_lines?: TaxLine[];
   total: Money;
 }
 
@@ -137,3 +139,88 @@ export function taxLineText(tax: TaxSetting & { amount: Money }): { label: strin
     ? { label: `${tax.label} ${rate}%`, amount: formatMoney(tax.amount) }
     : { label: `Includes ${tax.label} ${rate}%`, amount: formatMoney(tax.amount) };
 }
+
+/** The tax lines a bill shows: one as ever, or one per rate ("GST 8% (500 par)") when it was paid at both rates (Mahir 11.3). */
+export function taxLineTexts(tax: TaxSetting & { amount: Money }, lines: readonly TaxLine[] = []): { label: string; amount: string }[] {
+  if (lines.length < 2) return [taxLineText(tax)];
+  return [...lines]
+    .sort((a, b) => Number(a.tax_group === 'CASH') - Number(b.tax_group === 'CASH'))
+    .map(line => {
+      const text = taxLineText({ ...tax, rate: line.rate, amount: line.amount });
+      return { ...text, label: `${text.label} (${formatMoney(line.base)} par)` };
+    });
+}
+
+/** The bill's number as it is printed: with its mark "ITP-15240", without one the plain number (with the screen's own prefix). */
+export function billNumberText(bill: { bill_number: number | null; bill_label?: string | null }, prefix = ''): string {
+  const plain = String(bill.bill_number ?? '');
+  return bill.bill_label && bill.bill_label !== plain ? bill.bill_label : `${prefix}${plain}`;
+}
+
+/** A bill number as the server reads one that is typed: 15240, #15240, ITP-15240, itp15240 (Mahir 11.3). */
+export const isBillNumber = (typed: string): boolean => /^#?(?:[A-Za-z][A-Za-z0-9]{0,7}-|[A-Za-z]{1,8})?[0-9]{1,15}$/.test(typed.trim());
+
+// ---------------------------------------------------------------------------
+// Mahir 11.3 (docs/engineering/mahir-11.3-tax-bill-number-contract.md 3): tax by payment method. THE ONE COPY of
+// backend/src/pos/domain/tax-split.ts, function by function; __tests__/tax-split.test.ts runs both on the same bills.
+// A change there is made here in the same commit.
+// ---------------------------------------------------------------------------
+
+export interface TaxRates { mode: TaxSetting['mode']; rate: Money; digital_rate: Money | null }
+export interface GroupFigures { amount: Money; base: Money; tax: Money }
+
+const plus = (a: Money, b: Money) => fromPaisa(paisaOf(a) + paisaOf(b));
+const minus = (a: Money, b: Money) => fromPaisa(paisaOf(a) - paisaOf(b));
+const wire = (value: Money) => fromPaisa(paisaOf(value));
+const taxOf = (base: Money, mode: TaxSetting['mode'], rate: Money) => fromPaisa(taxPaisa(paisaOf(base), { mode, rate, label: '' }));
+
+/** An amount that holds its tax → base and tax. */
+export function taxInside(amount: Money, rate: Money): GroupFigures {
+  const tax = taxOf(amount, 'INCLUSIVE', rate);
+  return { amount: wire(amount), base: minus(amount, tax), tax };
+}
+
+/** A base → what one group pays for it. */
+export function onTop(base: Money, mode: TaxSetting['mode'], rate: Money): GroupFigures {
+  if (mode === 'INCLUSIVE') return taxInside(base, rate);
+  const tax = taxOf(base, mode, rate);
+  return { amount: plus(base, tax), base: wire(base), tax };
+}
+
+/** The other group's money when `typed` is what one group pays; null: more than the bill, or the whole base without being the group's full total. */
+export function restOfBill(base: Money, rates: TaxRates, typedGroup: TaxGroup, typed: Money): { typed: GroupFigures; rest: GroupFigures } | null {
+  const digital = rates.digital_rate ?? rates.rate;
+  const [typedRate, restRate] = typedGroup === 'DIGITAL' ? [digital, rates.rate] : [rates.rate, digital];
+  if (paisaOf(typed) === 0n) return { typed: { amount: '0.00', base: '0.00', tax: '0.00' }, rest: onTop(base, rates.mode, restRate) };
+  const part = taxInside(typed, typedRate);
+  const left = paisaOf(base) - paisaOf(rates.mode === 'EXCLUSIVE' ? part.base : part.amount);
+  if (left < 0n) return null;
+  if (left === 0n) return part.amount === onTop(base, rates.mode, typedRate).amount ? { typed: part, rest: { amount: '0.00', base: '0.00', tax: '0.00' } } : null;
+  return { typed: part, rest: onTop(fromPaisa(left), rates.mode, restRate) };
+}
+
+/**
+ * pos-5-contract 5.4 (the copy of `refundTax` in bill-math.ts): the tax inside a refund = amount × tax / total, half up; the refund
+ * that completes the total takes the rest (500 of 1 305 with tax 180 → 68.97; then 805 → 111.03).
+ */
+export function refundTax(amount: Money, total: Money, tax: Money, refundedBefore: Money, taxRefundedBefore: Money): Money {
+  const [a, all, whole] = [paisaOf(amount), paisaOf(total), paisaOf(tax)];
+  const rest = whole > paisaOf(taxRefundedBefore) ? whole - paisaOf(taxRefundedBefore) : 0n;
+  if (whole <= 0n || all <= 0n) return '0.00';
+  if (paisaOf(refundedBefore) + a >= all) return fromPaisa(rest);
+  const share = (2n * a * whole + all) / (2n * all);
+  return fromPaisa(share < rest ? share : rest);
+}
+
+export interface GroupMoney { cash: Money; cash_tax: Money; digital: Money; digital_tax: Money }
+/** The tax inside a refund of a two-rate bill: per group its own share, and the refund that empties a group takes its rest. */
+export function splitRefundTax(input: { cash: Money; digital: Money; bill: GroupMoney; before: GroupMoney }): { tax_amount: Money; digital_tax_amount: Money } {
+  const { bill, before } = input;
+  const cashTax = refundTax(input.cash, bill.cash, bill.cash_tax, before.cash, before.cash_tax);
+  const digitalTax = refundTax(input.digital, bill.digital, bill.digital_tax, before.digital, before.digital_tax);
+  return { tax_amount: plus(cashTax, digitalTax), digital_tax_amount: digitalTax };
+}
+
+/** True when the two groups pay a different rate; only then does anything on a screen or a slip differ from one rate. */
+export const twoRates = (tax: TaxRatesSetting | null | undefined): tax is TaxRatesSetting & { digital_rate: Money } =>
+  !!tax && tax.digital_rate !== undefined && paisaOf(tax.digital_rate) !== paisaOf(tax.rate);

@@ -48,6 +48,8 @@ export function registerPosOrderRoutes(
   app.get('/api/pos/orders', async (request, reply) => sendPage(reply, await orders.listOrders(await auth(request), request.query)));
   /* Mahir parity 2.2 / 2.3 (mahir-2-order-lists-contract.md 4): read-only list totals, CSV and cancellations (static paths before /:id). */
   app.get('/api/pos/orders/summary', async request => orders.orderSummary(await auth(request), request.query));
+  /* UI Counter 5: the chips of the Delivery orders table. */
+  app.get('/api/pos/orders/delivery-counts', async request => orders.deliveryCounts(await auth(request), request.query));
   app.get('/api/pos/orders/export.csv', async (request, reply) => {
     return sendCsv(reply, await orders.exportOrders(await auth(request), request.query));
   });

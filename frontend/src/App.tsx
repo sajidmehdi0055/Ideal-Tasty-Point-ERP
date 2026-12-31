@@ -169,6 +169,9 @@ function SignedInApp() {
           <Route path="/admin/permissions/roles/:role" element={<Screens.RoleEditorPage />} />
           {/* Mahir 7.3 (docs/engineering/mahir-7.3-devices-and-logins-contract.md 2). */}
           <Route path="/admin/devices" element={<Screens.DevicesPage />} />
+          {/* Mahir 11.1 (docs/engineering/mahir-11.1-activity-contract.md 11). */}
+          <Route path="/admin/activity" element={<Screens.ActivityPage />} />
+          <Route path="/admin/activity/order-trail" element={<Screens.OrderTrailPage />} />
           <Route path="/admin/import" element={<Screens.DataImportPage />} />
 
           {/* POS-1 (docs/engineering/pos-1-contract.md 8.1): POS setup. */}
@@ -202,6 +205,8 @@ function SignedInApp() {
           {/* POS-3 (docs/engineering/pos-3-contract.md 13.1). */}
           <Route path="/pos/shift" element={<Screens.PosMyShiftPage />} />
           <Route path="/pos/shifts" element={<Screens.PosShiftsPage />} />
+          <Route path="/pos/follow-up-calls" element={<Screens.PosFollowUpCallsPage />} />
+          <Route path="/pos/special-days" element={<Screens.PosSpecialDaysPage />} />
           <Route path="/pos/customer-lists" element={<Screens.PosCustomerListsPage />} />
           <Route path="/pos/customers" element={<Screens.PosCustomersPage />} />
           <Route path="/pos/customers/:id" element={<Screens.PosCustomerPage />} />
@@ -228,6 +233,7 @@ function SignedInApp() {
           <Route path="/pos/reports/waiters" element={<Screens.PosWaiterSalePage />} />
           <Route path="/pos/reports/cancellations" element={<Screens.PosCancellationsPage />} />
           <Route path="/pos/reports/discounts" element={<Screens.PosDiscountsPage />} />
+          <Route path="/pos/reports/menu-engineering" element={<Screens.PosMenuEngineeringPage />} />
           {/* Mahir 9.1 (docs/engineering/mahir-9.1-complaints-reviews-contract.md 6). */}
           <Route path="/pos/complaints" element={<Screens.PosComplaintsPage />} />
           <Route path="/pos/complaints/new" element={<Screens.PosNewComplaintPage />} />

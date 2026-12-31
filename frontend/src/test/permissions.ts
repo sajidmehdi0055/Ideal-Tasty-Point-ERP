@@ -72,6 +72,9 @@ export const REQUIRES: Record<PermissionCode, PermissionCode[]> = {
   'customer.credit.collect': ['customer.view', 'pos.shift.own'],
   // Mahir 9.4 (docs/engineering/mahir-9.4-groups-levels-contract.md 5).
   'customer.export': ['customer.credit.manage'],
+  // CRM-3 (docs/engineering/crm-3-follow-up-calls-contract.md 2).
+  'crm.followup.view': ['customer.view'],
+  'crm.followup.manage': ['crm.followup.view'],
   // POS-4 (docs/engineering/pos-4-contract.md 4.1).
   'pos.rider.view': ['pos.order.view'],
   'pos.rider.manage': ['pos.rider.view'],
@@ -205,6 +208,9 @@ export const PERMISSION_CATALOG: CatalogEntry[] = [
   entry('Customers and credit', 'customer.credit.collect', "Receive a credit customer's payment at the counter (into my own shift)"),
   // Mahir 9.4 (contract 5): seeded to no role.
   entry('Customers and credit', 'customer.export', 'Take out the customer list as a file, with every phone number'),
+  // CRM-3 (contract 2, PKQ-366).
+  entry('Customers and credit', 'crm.followup.view', 'See and answer the follow-up calls given to me'),
+  entry('Customers and credit', 'crm.followup.manage', 'See all follow-up calls, make, change and cancel them, and set or remove "do not contact"'),
   // Mahir 9.1 (docs/engineering/mahir-9.1-complaints-reviews-contract.md 4).
   entry('Complaints and reviews', 'complaint.view', 'See customer complaints, with CSV'),
   entry('Complaints and reviews', 'complaint.manage', 'Write, assign, work on, close and reopen complaints'),
@@ -248,12 +254,14 @@ export const PERMISSION_CATALOG: CatalogEntry[] = [
   entry('Dashboard', 'dashboard.supplier.view', 'See what is owed to suppliers on the dashboard'),
   entry('Administration', 'users.manage', 'Users, password resets, permissions', true),
   entry('Administration', 'data.import', 'Import master data and opening stock from CSV files', true),
+  // Mahir 11.1 (docs/engineering/mahir-11.1-activity-contract.md 6): grantable, no role starts with it.
+  entry('Administration', 'activity.view', 'See the activity log (who did what) and the order trail'),
 ];
 
 export const ALL_CODES: PermissionCode[] = PERMISSION_CATALOG.map(item => item.code);
 export const GRANTABLE_CODES: PermissionCode[] = PERMISSION_CATALOG.filter(item => !item.owner_only).map(item => item.code);
 /** Mahir 10.1 (contract status block, PKQ-192): grantable codes the Manager does not start with (backend MANAGER_NOT_STARTING_CODES). */
-export const MANAGER_NOT_STARTING_CODES: readonly PermissionCode[] = ['accounts.ledger.view', 'accounts.chart.manage', 'accounts.period.lock', 'dashboard.supplier.view', 'customer.export'];
+export const MANAGER_NOT_STARTING_CODES: readonly PermissionCode[] = ['accounts.ledger.view', 'accounts.chart.manage', 'accounts.period.lock', 'dashboard.supplier.view', 'customer.export', 'activity.view'];
 export const MANAGER_CODES: PermissionCode[] = GRANTABLE_CODES.filter(code => !MANAGER_NOT_STARTING_CODES.includes(code));
 
 /** ADR-0019 D-02 Kitchen starting values (migrations 202612090020 + 202612090050), RCP-1 4.1 adds production.batch.view only (m-1). */
@@ -285,6 +293,8 @@ export const STORE_KEEPER_CODES: PermissionCode[] = [
 export const CASHIER_CODES: PermissionCode[] = [
   'menu.view', 'pos.order.view', 'pos.order.create', 'pos.order.done', 'pos.day.manage',
   'pos.shift.own', 'pos.cash.inout', 'pos.payment.take', 'pos.payment.credit', 'pos.bill.reprint', 'customer.view', 'customer.credit.collect',
+  // CRM-3 (contract 2).
+  'crm.followup.view',
   'pos.rider.view', 'pos.delivery.handover', 'pos.rider.receive', 'pos.delivery.charge.edit',
   // POS-5 4.1 (PKQ-10: a Cashier always asks).
   'pos.discount.request', 'pos.cancel.request', 'pos.refund.request',

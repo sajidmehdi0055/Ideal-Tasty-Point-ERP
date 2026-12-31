@@ -1,6 +1,6 @@
 # Mahir parity slice 10.4: entries from purchase and stock
 
-Status: **CONTRACT for the build; screens of section 6 need the owner's OK before they are coded.** Branch `feat/mahir-10.4-purchase-stock-entries`, on top of 10.3. Owner answers: PKQ-155 to 168, 192, 251 to 260 ([OWNER-QUESTIONS](OWNER-QUESTIONS.md)). Builds on [10.1](mahir-10.1-ledger-core-contract.md), [10.2](mahir-10.2-opening-balances-contract.md), [10.3](mahir-10.3-counter-entries-contract.md), [4.2](mahir-4.2-purchase-bill-contract.md), [4.4](mahir-4.4-supplier-ledger-contract.md); where this text differs from them, this text holds. **Money and stock value: two separate reviewers for each part.**
+Status: **BUILT and reviewed (sections 11 and 12); the owner approved the screens (boards 13 to 19).** Branch `feat/mahir-10.4-purchase-stock-entries`, on top of 10.3. Owner answers: PKQ-155 to 168, 192, 251 to 260 ([OWNER-QUESTIONS](OWNER-QUESTIONS.md)). Builds on [10.1](mahir-10.1-ledger-core-contract.md), [10.2](mahir-10.2-opening-balances-contract.md), [10.3](mahir-10.3-counter-entries-contract.md), [4.2](mahir-4.2-purchase-bill-contract.md), [4.4](mahir-4.4-supplier-ledger-contract.md); where this text differs from them, this text holds. **Money and stock value: two separate reviewers for each part.**
 
 ## 1. Split
 | Part | Builds | Module | Migration |
@@ -202,6 +202,8 @@ Fresh from zero, re-run no-op, Down = schema of 0750 exactly, Up again the same,
 ## 12. Reviews of 10.4b (2026-12-31)
 - 0ff1de53 (backend and screens): Security PASS WITH NOTES; QA **FAIL**: a late paper made the food cost of an earlier month wrong, and `inventory-settings-postgres` was not adapted to 0830.
 - Fixed in 0626c1fc: a month could be closed around `acc_close_month` by direct SQL, lines added later to a saved bill, receipt or return, a paper posted while it was still being written. Fixed in c62d8d49: closing stock and books of a month hold the same papers, a late paper without an entry holds up the lock, places with goods of the last day written later are listed as not counted, words of the print, six missing tests.
+- 6c693edc: Security PASS, QA PASS WITH NOTES. When a late bill explains stock that was below zero, reopening its month gives the true usage and the closing stock of that month can show below zero; the sums hold.
+- Then main 48bb4ee8 (fourth joint merge) was merged in: lists, grants and reference docs joined, and the Activity screen (11.1) got the words of the purchase tax setting (`PURCHASE_TAX_SET`).
 - Left as they are: if an earlier month really changes after a later one was closed, the later month shows a difference on Checks until it is reopened and closed again.
 - Not from this slice: `mahir-4.7-closing` ("two DAILY starts") and `mahir-7.4-identity-lock-order` fail now and then by timing.
 - Deploy: after 10.4a; API, migration 202612310830 and screens together, backup first, then `runtime-grants.sql`; the first run writes every paper since the start day. The full suites are run by the Master at the merge.

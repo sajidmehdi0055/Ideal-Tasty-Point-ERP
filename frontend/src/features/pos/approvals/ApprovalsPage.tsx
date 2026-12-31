@@ -9,7 +9,7 @@ import { usePagedList } from '../../../lib/paging';
 import { useNotifications } from '../../notifications/NotificationsProvider';
 import { listApprovalRequests } from '../api';
 import { describePosError } from '../messages';
-import { formatRs } from '../money';
+import { billNumberText, formatRs } from '../money';
 import { orderHandle } from '../order/shared';
 import type { ApprovalRequest, ApprovalStatus } from '../types';
 import { actionValue, DecisionDialog } from './DecisionDialog';
@@ -99,7 +99,7 @@ function ApprovalsScreen() {
                   {request.order ? (
                     <>
                       {orderHandle(request.order)} · #{request.order.order_number}
-                      {request.bill_number !== null ? ` · Bill ${request.bill_number}` : ''} · {request.order.counter_name}
+                      {request.bill_number !== null ? ` · Bill ${billNumberText(request)}` : ''} · {request.order.counter_name}
                     </>
                   ) : (
                     // Mahir 1.11 (13.4): a BLACKLIST request has no order — the customer's phone instead.

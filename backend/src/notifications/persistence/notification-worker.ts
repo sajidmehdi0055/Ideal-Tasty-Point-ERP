@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
+import { holdClient } from '../../platform/db/held-client.js';
 import type { Recipient, RecipientDirectory } from '../application/ports.js';
 import { definitionOf, type Rendered, type Resolution } from '../domain/templates.js';
 import { drawSeqs, lockCursors, notifyUsers } from './cursor.js';
@@ -60,11 +61,8 @@ export class NotificationEventProcessor {
 
   /** Claims and processes one due event of this node; false when none is due. */
   async processOne(): Promise<boolean> {
-    const client = await this.pool.connect();
-    // A connection lost while checked out (server restart, terminated backend) must
-    // fail this attempt, not crash the process with an unhandled 'error' event.
-    const onError = () => { broken = true; };
-    client.on('error', onError);
+    const held = await holdClient(this.pool);
+    const { client } = held;
     let broken = false;
     try {
       await client.query('BEGIN');
@@ -106,8 +104,7 @@ export class NotificationEventProcessor {
       try { await client.query('ROLLBACK'); } catch { /* connection already gone */ }
       throw error;
     } finally {
-      client.off('error', onError);
-      client.release(broken);
+      held.release(broken);
     }
   }
 
