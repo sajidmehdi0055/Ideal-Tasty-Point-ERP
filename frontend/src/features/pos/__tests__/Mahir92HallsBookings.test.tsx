@@ -80,11 +80,11 @@ describe('Mahir 9.2: permissions, menu and routes (AC-1)', () => {
   it('without the code no screen opens and nothing is read', () => {
     const api = stubApi({});
     renderWithAuth(<FloorPage />, { role: 'CASHIER', permissions: withoutCode('booking.view', 'booking.manage') });
-    expect(screen.getByText('Hall status dekhne ki ijazat nahi')).toBeInTheDocument();
+    expect(screen.getByText("You don't have access to Hall status")).toBeInTheDocument();
     renderWithAuth(<BookingsPage />, { role: 'CASHIER', permissions: withoutCode('booking.view', 'booking.manage') });
-    expect(screen.getByText('Bookings dekhne ki ijazat nahi')).toBeInTheDocument();
+    expect(screen.getByText("You don't have access to Bookings")).toBeInTheDocument();
     renderWithAuth(<BookingFormPage />, { role: 'CASHIER', permissions: withoutCode('booking.manage') });
-    expect(screen.getByText('Booking likhne ki ijazat nahi')).toBeInTheDocument();
+    expect(screen.getByText("You don't have access to New booking")).toBeInTheDocument();
     expect(api.fetchMock).not.toHaveBeenCalled();
   });
 

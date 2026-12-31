@@ -195,6 +195,8 @@ const POS_TAB_TITLES: Record<string, string> = {
   'prep-times': 'Preparation time',
   preview: 'Preview',
   changes: 'Menu changes',
+  bulk: 'Bulk edit',
+  'price-groups': 'Price groups',
 };
 
 /** POS-1: "POS setup › Menu", "POS setup › Menu › New item" … */

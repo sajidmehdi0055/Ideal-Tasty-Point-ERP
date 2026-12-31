@@ -356,6 +356,12 @@ describe('card content (contract 3.20, 11.4; owner O-5)', () => {
     // The STATION screen shows no department name on the cards (its header names it).
     expect(within(dine).queryByText('Pizza')).not.toBeInTheDocument();
 
+    // Readable header text (4.5:1): black on the Takeaway green and the Dine-in orange, white on the Delivery red.
+    expect(card('Token 23').querySelector('header')).toHaveClass('bg-pos-type-takeaway', 'text-black');
+    expect(dine.querySelector('header')).toHaveClass('bg-pos-type-dine-in', 'text-black');
+    expect(card('Delivery 17').querySelector('header')).toHaveClass('bg-pos-type-delivery', 'text-on-action');
+    expect(card('Token 23').querySelector('header')).not.toHaveClass('text-on-action');
+
     const text = document.body.textContent ?? '';
     expect(text).not.toMatch(/Rs\.?\s?\d|PKR|\d+\.\d{2}\b/);
     expect(text).not.toMatch(/customer|phone|address/i);

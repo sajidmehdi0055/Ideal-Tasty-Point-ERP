@@ -322,7 +322,7 @@ function MenuChangesScreen() {
           value={search}
           onChange={event => setSearch(event.target.value)}
           onClear={() => setSearch('')}
-          className="w-[280px]"
+          className="w-[300px] max-w-full"
         />
       </div>
       {body}

@@ -355,6 +355,115 @@ describe('Closing Inventory (Mahir 4.7)', () => {
       expect(screen.getByTestId('sheet-line-l-chicken')).toBeInTheDocument();
     });
 
+    it('"Jama karein" in one click: the field just typed is saved first, then the count is submitted', async () => {
+      const saved = { ...COUNTING, lines: [COUNTING.lines[0]!, { ...COUNTING.lines[1]!, counted_quantity: '12.500000', counted_by_name: 'Asad Ali', counted_at: T }] };
+      const order: string[] = [];
+      let finishSave!: () => void;
+      vi.mocked(api.getCount).mockResolvedValue(COUNTING);
+      vi.mocked(api.saveCountEntries).mockImplementation(async () => {
+        order.push('save start');
+        await new Promise<void>(resolve => (finishSave = resolve));
+        order.push('save end');
+        return saved;
+      });
+      vi.mocked(api.submitCount).mockImplementation(async () => {
+        order.push('submit');
+        return { ...saved, status: 'SUBMITTED', submitted_at: T };
+      });
+      renderCount(COUNTER);
+      await userEvent.type(await screen.findByRole('textbox', { name: 'Gini hui miqdar Chicken' }), '12.5');
+      // The click itself leaves the field (blur), which starts the save.
+      await userEvent.click(screen.getByRole('button', { name: 'Jama karein' }));
+      await waitFor(() => expect(order).toEqual(['save start']));
+      expect(api.submitCount).not.toHaveBeenCalled();
+      finishSave();
+      await waitFor(() => expect(order).toEqual(['save start', 'save end', 'submit']));
+      expect(api.saveCountEntries).toHaveBeenCalledTimes(1);
+      expect(api.saveCountEntries).toHaveBeenCalledWith('cnt-1', [{ line_id: 'l-chicken', counted_quantity: '12.5' }]);
+      expect(api.submitCount).toHaveBeenCalledTimes(1);
+      expect(api.submitCount).toHaveBeenCalledWith('cnt-1');
+    });
+
+    it('"Jama karein" in one click: a field that fails to save stops the submit and shows its error', async () => {
+      vi.mocked(api.getCount).mockResolvedValue(COUNTING);
+      vi.mocked(api.saveCountEntries).mockRejectedValue(new ApiError(500, 'INTERNAL_ERROR', 'Operation failed'));
+      renderCount(COUNTER);
+      await userEvent.type(await screen.findByRole('textbox', { name: 'Gini hui miqdar Chicken' }), '12.5');
+      await userEvent.click(screen.getByRole('button', { name: 'Jama karein' }));
+      expect(await screen.findByText(/Ek line save nahi ho saki/)).toBeInTheDocument();
+      expect(within(screen.getByTestId('sheet-line-l-chicken')).getByRole('alert')).toBeInTheDocument();
+      expect(api.saveCountEntries).toHaveBeenCalledTimes(1);
+      expect(api.submitCount).not.toHaveBeenCalled();
+    });
+
+    it('"Jama karein" again after a save the server failed: the save is tried again, and the count is submitted when it succeeds', async () => {
+      const saved = { ...COUNTING, lines: [COUNTING.lines[0]!, { ...COUNTING.lines[1]!, counted_quantity: '12.500000', counted_by_name: 'Asad Ali', counted_at: T }] };
+      vi.mocked(api.getCount).mockResolvedValue(COUNTING);
+      vi.mocked(api.saveCountEntries).mockRejectedValueOnce(new ApiError(500, 'INTERNAL_ERROR', 'Operation failed')).mockResolvedValue(saved);
+      vi.mocked(api.submitCount).mockResolvedValue({ ...saved, status: 'SUBMITTED', submitted_at: T });
+      renderCount(COUNTER);
+      await userEvent.type(await screen.findByRole('textbox', { name: 'Gini hui miqdar Chicken' }), '12.5');
+      await userEvent.click(screen.getByRole('button', { name: 'Jama karein' }));
+      expect(await screen.findByText(/Ek line save nahi ho saki.*Dobara "Jama karein" dabayein\./)).toBeInTheDocument();
+      expect(screen.queryByText(/Theek kar ke/)).not.toBeInTheDocument();
+      expect(api.saveCountEntries).toHaveBeenCalledTimes(1);
+      expect(api.submitCount).not.toHaveBeenCalled();
+      // The second click: nothing was typed again, the same value is sent again, then the submit.
+      await userEvent.click(screen.getByRole('button', { name: 'Jama karein' }));
+      await waitFor(() => expect(api.submitCount).toHaveBeenCalledTimes(1));
+      expect(api.saveCountEntries).toHaveBeenCalledTimes(2);
+      expect(api.saveCountEntries).toHaveBeenLastCalledWith('cnt-1', [{ line_id: 'l-chicken', counted_quantity: '12.5' }]);
+      expect(vi.mocked(api.saveCountEntries).mock.invocationCallOrder[1]!).toBeLessThan(vi.mocked(api.submitCount).mock.invocationCallOrder[0]!);
+    });
+
+    it('"Jama karein" again while the server still fails: no submit, the text stays', async () => {
+      vi.mocked(api.getCount).mockResolvedValue(COUNTING);
+      vi.mocked(api.saveCountEntries).mockRejectedValue(new ApiError(500, 'INTERNAL_ERROR', 'Operation failed'));
+      renderCount(COUNTER);
+      await userEvent.type(await screen.findByRole('textbox', { name: 'Gini hui miqdar Chicken' }), '12.5');
+      await userEvent.click(screen.getByRole('button', { name: 'Jama karein' }));
+      expect(await screen.findByText(/Ek line save nahi ho saki/)).toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: 'Jama karein' }));
+      await waitFor(() => expect(api.saveCountEntries).toHaveBeenCalledTimes(2));
+      expect(await screen.findByText(/Ek line save nahi ho saki/)).toBeInTheDocument();
+      expect(api.submitCount).not.toHaveBeenCalled();
+    });
+
+    it('a quantity refused on the screen is not sent by a second "Jama karein"; correcting it lifts the block and clears the text at once', async () => {
+      const saved = { ...COUNTING, lines: [COUNTING.lines[0]!, { ...COUNTING.lines[1]!, counted_quantity: '4.000000', counted_by_name: 'Asad Ali', counted_at: T }] };
+      vi.mocked(api.getCount).mockResolvedValue(COUNTING);
+      vi.mocked(api.saveCountEntries).mockResolvedValue(saved);
+      vi.mocked(api.submitCount).mockResolvedValue({ ...saved, status: 'SUBMITTED', submitted_at: T });
+      renderCount(COUNTER);
+      const input = await screen.findByRole('textbox', { name: 'Gini hui miqdar Chicken' });
+      await userEvent.type(input, '-4');
+      await userEvent.click(screen.getByRole('button', { name: 'Jama karein' }));
+      expect(await screen.findByText(/Ek line save nahi hui.*Theek kar ke/)).toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: 'Jama karein' }));
+      expect(await screen.findByText(/Ek line save nahi hui.*Theek kar ke/)).toBeInTheDocument();
+      expect(api.saveCountEntries).not.toHaveBeenCalled();
+      expect(api.submitCount).not.toHaveBeenCalled();
+      // Corrected and saved by leaving the field: the text goes without another click on "Jama karein".
+      await userEvent.clear(input);
+      await userEvent.type(input, '4');
+      await userEvent.tab();
+      await waitFor(() => expect(api.saveCountEntries).toHaveBeenCalledWith('cnt-1', [{ line_id: 'l-chicken', counted_quantity: '4' }]));
+      await waitFor(() => expect(screen.queryByText(/Ek line save nahi/)).not.toBeInTheDocument());
+      expect(api.submitCount).not.toHaveBeenCalled();
+      await userEvent.click(screen.getByRole('button', { name: 'Jama karein' }));
+      await waitFor(() => expect(api.submitCount).toHaveBeenCalledTimes(1));
+    });
+
+    it('"Jama karein": a quantity refused on the screen stops the submit too', async () => {
+      vi.mocked(api.getCount).mockResolvedValue(COUNTING);
+      renderCount(COUNTER);
+      await userEvent.type(await screen.findByRole('textbox', { name: 'Gini hui miqdar Chicken' }), '-3');
+      await userEvent.click(screen.getByRole('button', { name: 'Jama karein' }));
+      expect(await screen.findByText(/Ek line save nahi hui/)).toBeInTheDocument();
+      expect(api.saveCountEntries).not.toHaveBeenCalled();
+      expect(api.submitCount).not.toHaveBeenCalled();
+    });
+
     it('the sheet warns about transfers still on the way to the location', async () => {
       vi.mocked(api.getCount).mockResolvedValue(COUNTING);
       vi.mocked(api.listPendingTransfersIn).mockResolvedValue([{ id: 't-9', transfer_number: 'TR-000311', from_location_name: 'Second Store', created_at: T }]);

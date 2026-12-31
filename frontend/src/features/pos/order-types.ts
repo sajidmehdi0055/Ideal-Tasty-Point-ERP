@@ -35,6 +35,18 @@ export const ORDER_TYPE_COLOURS: Record<OrderType, string> = {
   CAR_SERVICE: 'bg-pos-type-car',
 };
 
+/**
+ * The text colour that reads at 4.5:1 or more on the type's colour (same in Light and Dark, as the colours are):
+ * white is about 3.5:1 on the Takeaway green and 3:1 on the Dine-in orange, black is 6.1:1 and 7:1.
+ */
+export const ORDER_TYPE_TEXT_COLOURS: Record<OrderType, string> = {
+  TAKEAWAY: 'text-black',
+  DINE_IN: 'text-black',
+  DELIVERY: 'text-on-action',
+  MARKET_DELIVERY: 'text-on-action',
+  CAR_SERVICE: 'text-on-action',
+};
+
 /** Delivery and Market Delivery: customer, address, area, charge, rider (D-2). */
 export function isDeliveryLike(type: OrderType): boolean {
   return type === 'DELIVERY' || type === 'MARKET_DELIVERY';

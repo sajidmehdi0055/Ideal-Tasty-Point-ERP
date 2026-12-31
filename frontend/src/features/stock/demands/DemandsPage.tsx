@@ -276,7 +276,7 @@ function DemandsContent({ canApprove, canFulfil, canCreate }: { canApprove: bool
           role="tablist"
           aria-label="Demand lists"
           onKeyDown={handleTabKeyDown}
-          className={isWide ? 'flex gap-6 border-b border-line px-4' : 'flex rounded-card border border-line bg-canvas-sunken p-1'}
+          className={isWide ? 'flex gap-6 border-b border-line px-4' : 'flex gap-1 overflow-x-auto rounded-card border border-line bg-canvas-sunken p-1'}
         >
           {tabs.map(entry => {
             const selected = tab === entry;
@@ -295,7 +295,7 @@ function DemandsContent({ canApprove, canFulfil, canCreate }: { canApprove: bool
                     ? `-mb-px flex items-center gap-1.5 border-b-2 pb-2.5 pt-3 text-[13px] leading-[normal] transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus ${
                         selected ? 'border-action font-semibold text-ink' : 'border-transparent font-medium text-ink-muted hover:text-ink'
                       }`
-                    : `flex h-9 flex-1 items-center justify-center gap-1.5 rounded-control text-[13px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus ${
+                    : `flex h-9 flex-1 shrink-0 items-center justify-center gap-1.5 rounded-control text-[13px] whitespace-nowrap focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus ${
                         selected ? 'bg-canvas font-semibold text-ink shadow-card' : 'font-medium text-ink-secondary'
                       }`
                 }

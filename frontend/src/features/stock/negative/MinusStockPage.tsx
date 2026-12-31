@@ -38,7 +38,7 @@ export const MINUS_STOCK_COLUMNS: readonly ColumnDef[] = [
 
 const PAGE_TITLE = 'Minus stock';
 const PAGE_DESCRIPTION =
-  'Items whose balance went below zero through a transfer. A balance comes back up by itself when the missing stock is entered, for example with a goods receipt.';
+  'Items whose balance went below zero through a transfer, a production or a sale by recipe. A balance comes back up by itself when the missing stock is entered, for example with a goods receipt.';
 
 /**
  * Minus stock (ADR-0018 D-03): every item + location of the branch below
@@ -236,8 +236,9 @@ function MinusStockContent() {
       <p className={`flex gap-1.5 text-xs text-ink-muted ${isWide ? 'border-t border-line px-4 py-3' : 'px-1'}`}>
         <InfoIcon className="mt-px h-3.5 w-3.5 shrink-0" />
         <span>
-          Only transfers can take a balance below zero (sending more than the store shows, or receiving more than was
-          sent). Quantities in each item’s base unit.
+          A balance can go below zero through a transfer (sending more than the store shows, or receiving more than
+          was sent), a production that uses more of an ingredient than the location shows, or a sale made by recipe.
+          Quantities in each item’s base unit.
         </span>
       </p>
     ) : null;

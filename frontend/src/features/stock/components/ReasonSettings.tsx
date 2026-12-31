@@ -130,7 +130,7 @@ export function ReasonSettings<R extends SettingsReason>(props: ReasonSettingsPr
         <TableBody>
           {state.reasons.map(reason => (
             <TableRow key={reason.id}>
-              <TableCell className="font-semibold" data-testid={`reason-${reason.id}`}>
+              <TableCell className="min-w-[160px] font-semibold" data-testid={`reason-${reason.id}`}>
                 {reason.name}
                 {reason.note_required ? <span className="font-normal text-ink-muted"> (note lazmi)</span> : null}
               </TableCell>
@@ -140,7 +140,7 @@ export function ReasonSettings<R extends SettingsReason>(props: ReasonSettingsPr
               </TableCell>
               <TableCell className="text-right tabular-nums">{reason.used_count}</TableCell>
               <TableCell>
-                <span className="flex flex-wrap justify-end gap-1.5">
+                <span className="flex justify-end gap-1.5 whitespace-nowrap">
                   {(reason.can_rename ?? reason.used_count === 0) ? (
                     <Button size="xs" variant="secondary" onClick={() => setEditing(reason)} aria-label={`Badlein ${reason.name}`}>
                       Badlein

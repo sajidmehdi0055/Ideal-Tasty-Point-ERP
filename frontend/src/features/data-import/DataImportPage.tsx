@@ -400,7 +400,7 @@ function StepList({ current, onChoose }: { current: ImportKind; onChoose: (kind:
                 >
                   {entry.label}
                 </button>
-                <p className="truncate text-xs text-ink-muted" title={entry.hint}>
+                <p className="text-xs text-ink-muted" title={entry.hint}>
                   {entry.hint}
                 </p>
               </div>

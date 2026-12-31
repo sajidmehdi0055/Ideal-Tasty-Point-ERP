@@ -37,7 +37,7 @@ import { useFreshRead } from './use-fresh-read';
  * docs/design/mahir-9.2/Reservations.dc.html): the bookings of a day or a few, by start. `booking.view`.
  */
 export function BookingsPage() {
-  if (!useCan()('booking.view')) return <NoAccessState title="Bookings dekhne ki ijazat nahi" who="" message={NO_PERMISSION_MESSAGE} />;
+  if (!useCan()('booking.view')) return <NoAccessState title="You don't have access to Bookings" who="" message={NO_PERMISSION_MESSAGE} />;
   return <BookingsScreen />;
 }
 

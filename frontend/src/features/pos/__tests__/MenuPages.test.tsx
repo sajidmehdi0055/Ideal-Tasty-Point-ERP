@@ -43,9 +43,11 @@ describe('Menu and Deals lists (contract 8.2)', () => {
     stubPosApi({ 'GET /api/pos/menu/categories': () => posJson([long, CAT_DEALS, CAT_DRINKS]) });
     renderWithAuth(<PosMenuPage />, { route: '/pos-setup/menu', permissions: ALL_POS });
     const row = await screen.findByTestId('category-c1');
-    // jsdom has no layout: check the classes that keep the buttons in view (min-w-0 + flex-1 on the select button, truncate on the Urdu).
+    // jsdom has no layout: check the classes that keep the buttons in view and the name readable (the select button keeps
+    // 140 px and takes the rest, the row wraps the buttons under it in a narrow panel, the Urdu truncates).
     const select = within(row).getByRole('button', { pressed: false, name: /Pizza/ });
-    expect(select).toHaveClass('min-w-0', 'flex-1');
+    expect(select).toHaveClass('min-w-[140px]', 'flex-1');
+    expect(row).toHaveClass('flex-wrap');
     expect(within(row).getByText(long.name_ur)).toHaveClass('truncate');
     expect(within(row).getByRole('button', { name: 'Edit Pizza' })).toBeEnabled();
     expect(within(row).getByRole('button', { name: 'Switch off Pizza' })).toBeEnabled();

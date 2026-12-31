@@ -45,13 +45,14 @@ type DialogState =
 /** Users table columns (screenId 'admin-users'). Name and Actions can never be hidden. */
 export const USER_COLUMNS: readonly ColumnDef[] = [
   { id: 'name', label: 'Name', required: true, minWidth: 180 },
-  { id: 'username', label: 'Username', minWidth: 110, defaultWidth: 150 },
-  { id: 'role', label: 'Role', minWidth: 130, defaultWidth: 230 },
+  // The smallest widths together fit a 1280 px screen (1158 px for the table): a username and "Department screen" stay whole.
+  { id: 'username', label: 'Username', minWidth: 140, defaultWidth: 150 },
+  { id: 'role', label: 'Role', minWidth: 165, defaultWidth: 230 },
   { id: 'status', label: 'Status', minWidth: 150, defaultWidth: 250 },
   { id: 'last_login', label: 'Last login', minWidth: 130, defaultWidth: 160 },
   // Review fix M-1 (pos-2-contract 20): 560 px holds all five buttons in one line; on a narrower screen the column
-  // shrinks (to 480) and the buttons wrap to a second line inside the cell, never under the Last login cell.
-  { id: 'actions', label: 'Actions', required: true, minWidth: 480, defaultWidth: 560, align: 'right', resizable: false },
+  // shrinks (to 340) and the buttons wrap to a second line inside the cell, never under the Last login cell.
+  { id: 'actions', label: 'Actions', required: true, minWidth: 340, defaultWidth: 560, align: 'right', resizable: false },
 ];
 
 /** Users screen (Identity 1A, `/admin/users`). Needs `users.manage` (Owner only); others see the no-access state and no API call is made. */
