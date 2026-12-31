@@ -143,7 +143,7 @@ describe('Purchase bills page', () => {
         other_charges: '500.00',
         bill_total: '52760.00',
         amount_paid: '30000.00',
-        payment_method: 'CASH',
+        payments: [],
         payment_status: 'PARTLY',
         balance: '22760.00',
         files: [],

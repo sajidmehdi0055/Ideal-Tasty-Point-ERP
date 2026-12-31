@@ -46,6 +46,10 @@ export function RiderSlipPrint({ slip, header = null, footer = null }: { slip: R
               {handover.delivery_charge && paisaOf(handover.delivery_charge) > 0n ? (
                 <span style={{ fontWeight: 400, fontSize: '11px' }}> (incl. delivery {formatMoney(handover.delivery_charge)})</span>
               ) : null}
+              {/* Mahir 11.3: the customer may pay digitally instead, at the other rate. */}
+              {handover.digital_total && handover.digital_total !== handover.amount_due ? (
+                <div data-testid="rider-slip-digital">Card / online: Rs {formatMoney(handover.digital_total)}</div>
+              ) : null}
             </div>
           )}
           <hr style={S.rule} />

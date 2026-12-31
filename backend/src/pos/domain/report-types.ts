@@ -3,6 +3,7 @@
  * contract; the frontend copies it). Money is a decimal string.
  */
 import type { OrderType } from './order-types.js';
+import type { TaxGroup } from './tax-split.js';
 import type { ApprovalKind, ApprovalStatus, Cancellation, Discount, Refund, RiderWriteoff, Spare } from './approval-types.js';
 
 type Money = string;
@@ -32,6 +33,8 @@ export interface DayReport {
     rider_debt_received: { rider_id: string; name: string; amount: Money; count: number }[];             // PKQ-70: cash of this day
     collections: { method_name: string; kind: string; amount: Money; count: number }[];
     tax_collected: Money;                                                                // Σ bills' tax − Σ refunds' tax of the day
+    /** Mahir 11.3: tax_collected per rate and what was sold at it, bills less refunds; empty without tax. */
+    tax_by_rate: { tax_group: TaxGroup | null; rate: string; sale_before_tax: Money; tax: Money }[];
     shifts: { shift_id: string; counter_name: string; cashier_name: string; status: 'OPEN' | 'CLOSED';
               opening_float: Money; cash_sales: Money; cash_collections: Money; cash_in: Money; cash_out: Money;
               rider_change_out: Money; rider_change_back: Money; rider_debt_received: Money; cash_refunds: Money;

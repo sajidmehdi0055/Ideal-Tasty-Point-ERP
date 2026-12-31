@@ -48,6 +48,11 @@ export class PurchaseBillService {
     return { page, summary };
   }
 
+  /** Mahir 10.4a (contract 2): the accounts to choose from at receiving, for whoever may write the bill of a receipt. */
+  async paymentAccounts(context: unknown) {
+    return { accounts: await this.repository.paymentAccounts(requireBillFileAdd(context)) };
+  }
+
   async addFile(billId: unknown, upload: BillFileUpload, context: unknown, storage: FileStorage, minFreeBytes: number,
     onOrphan?: (storagePath: string, removed: boolean) => void) {
     const auth = requireBillFileAdd(context);

@@ -9,7 +9,7 @@ import { ApproverDialog } from '../approvals/ApproverDialog';
 import { cartDiscountSummary, type ApproverCredentials, type ApproverSummary } from '../approvals/use-approver-entry';
 import { BANK_TEXT, describeApproverError, describePosError, maskedAccount } from '../messages';
 import { orderHandle } from '../order-types';
-import { computeBill, formatMoney, formatPlain, formatRs, paisaOf, taxLineText, type BillFigures } from '../money';
+import { billNumberText, computeBill, formatMoney, formatPlain, formatRs, paisaOf, taxLineTexts, twoRates, type BillFigures } from '../money';
 import { clearPendingSend, savePendingSend, withoutApproverPassword, type PendingPay } from '../order/send-store';
 import { retryable, withTimeout } from '../order/send-utils';
 import type {
@@ -42,6 +42,7 @@ import {
   type PartDraft,
 } from './pay-plan';
 import { autoPrintEnabled, setAutoPrint } from './receipt/print';
+import { addPartTwoRates, figuresOfParts, twoRatesOf, sameTotals, typeAmount, wholeBill, withRest, type TwoRates } from './two-rates';
 import { BillReceipt } from './receipt/Receipts';
 
 /**
@@ -62,6 +63,9 @@ import { BillReceipt } from './receipt/Receipts';
  * a Market Delivery bill is one Credit part of the whole bill for the order's
  * own customer — no part can be added, changed or removed, and the over-limit,
  * waiting and rejected panels offer no cash / card.
+ *
+ * Mahir 11.3 (mahir-11.3-tax-bill-number-contract.md 7.2): while cash and digital payments carry a different tax
+ * (`two`) the total follows the parts (two-rates.ts). Tax off or one rate: `two` is null and nothing differs.
  */
 export const RESULT_PANEL_MS = 15_000;
 
@@ -193,10 +197,11 @@ export function PayDialog(props: PayDialogProps) {
   }, [creditCustomerId]);
   /** The default plan: Cash first (13.4), or in credit-only mode one Credit part of the whole bill for the order's customer. */
   const planFor = useCallback(
-    (billTotal: Money, customer: CustomerRow | null): PartDraft[] => {
-      if (!creditMode) return initialPlan(billTotal, offered);
-      const credit = offered[0];
-      return credit ? singleMethodPlan(credit, billTotal).map(part => ({ ...part, customer })) : [];
+    (bill: BillFigures, rates: TwoRates | null, customer: CustomerRow | null): PartDraft[] => {
+      const first = creditMode ? offered[0] : (offered.find(method => method.kind === 'CASH') ?? offered[0]);
+      const billTotal = rates && first ? wholeBill(rates, first) : bill.total;
+      if (!creditMode) return following(rates, initialPlan(billTotal, offered));
+      return first ? following(rates, singleMethodPlan(first, billTotal)).map(part => ({ ...part, customer })) : [];
     },
     [creditMode, offered],
   );
@@ -215,8 +220,11 @@ export function PayDialog(props: PayDialogProps) {
   );
   const [orderFigures, setOrderFigures] = useState<BillFigures | null>(null);
   const [changedFigures, setChangedFigures] = useState<BillFigures | null>(null);
-  const figures = changedFigures ?? cartFigures ?? orderFigures;
-  const total = figures?.total ?? '0.00';
+  const billNow = changedFigures ?? cartFigures ?? orderFigures;
+  /** Mahir 11.3: the setting a refusal carried, until the start data are read again. */
+  const [changedSettings, setChangedSettings] = useState<BillSettings | null>(null);
+  const settings = changedSettings ?? billSettings;
+  const two = useMemo(() => twoRatesOf(settings, billNow, methods), [settings, billNow, methods]);
 
   const [state, setState] = useState<Phase>(() => {
     if (props.resume?.phase === 'paid') return { phase: 'paid', bill: props.resume.bill, receipt: props.resume.receipt, already: false };
@@ -228,12 +236,14 @@ export function PayDialog(props: PayDialogProps) {
       ? []
       : bankMode
         ? offered[0]
-          ? bankPlan(cartFigures.total, offered[0])
+          ? following(two, bankPlan(two ? wholeBill(two, offered[0]) : cartFigures.total, offered[0]))
           : []
         : quick
           ? exactCashPlan(cartFigures.total, offered)
-          : planFor(cartFigures.total, creditCustomer),
+          : planFor(cartFigures, two, creditCustomer),
   );
+  const figures = useMemo(() => (two && billNow ? figuresOfParts(two, billNow, parts) : billNow), [two, billNow, parts]);
+  const total = figures?.total ?? '0.00';
   const [partErrors, setPartErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -258,6 +268,11 @@ export function PayDialog(props: PayDialogProps) {
       return null;
     });
   }, []);
+
+  const nowRef = useRef({ settings, methods, onStartChanged });
+  useEffect(() => {
+    nowRef.current = { settings, methods, onStartChanged };
+  }, [settings, methods, onStartChanged]);
 
   // The unpaid order's bill (one request, 13.4).
   const loadOrderId = target.kind === 'ORDER' && state.phase === 'loading' ? target.orderId : null;
@@ -285,7 +300,11 @@ export function PayDialog(props: PayDialogProps) {
             : {}),
         };
         setOrderFigures(next);
-        setPartsState(planFor(next.total, creditCustomerRef.current));
+        const { settings: known, methods: groups, onStartChanged: readStart } = nowRef.current;
+        const rates = twoRatesOf(known, next, groups);
+        // Mahir 11.3: another tax than this screen knows (the server's bill has a digital total, or none): read it again.
+        if (!sameTotals(rates, receipt)) readStart();
+        setPartsState(planFor(next, rates, creditCustomerRef.current));
         setState({ phase: 'form' });
       },
       (failure: unknown) => {
@@ -474,18 +493,29 @@ export function PayDialog(props: PayDialogProps) {
         return;
       case 'BILL_TOTAL_CHANGED': {
         // 13.4: show the new total, keep the parts, a new key at the next Pay.
-        const subtotal = typeof details.subtotal === 'string' ? details.subtotal : figures?.subtotal;
+        const subtotal = typeof details.subtotal === 'string' ? details.subtotal : billNow?.subtotal;
+        const nowSettings = details.bill_settings as BillSettings | undefined;
+        const nowTwo = twoRates(nowSettings?.tax);
+        if (nowSettings) setChangedSettings(nowSettings);
+        // One rate until now: the parts stay, and one of them takes the rest from here on.
+        if (nowTwo && !two) setPartsState(current => withRest(current));
         const newTotal = typeof details.total === 'string' ? details.total : null;
         if (subtotal && newTotal) {
           const tax = (details.tax as BillFigures['tax'] | undefined) ?? null;
           // POS-4 (19.2 item 5): the refusal carries the delivery charge now (another POS may have lowered it, PKQ-41).
           const charge = typeof details.delivery_charge === 'string' ? details.delivery_charge : undefined;
-          const chargeMoved = charge !== undefined && figures?.delivery_charge !== undefined && charge !== figures.delivery_charge;
-          const label = figures?.delivery_label && chargeMoved && !figures.delivery_label.includes('(changed)')
-            ? figures.delivery_label.replace(/^Delivery charge/, 'Delivery charge (changed)')
-            : figures?.delivery_label;
+          const chargeMoved = charge !== undefined && billNow?.delivery_charge !== undefined && charge !== billNow.delivery_charge;
+          const label = billNow?.delivery_label && chargeMoved && !billNow.delivery_label.includes('(changed)')
+            ? billNow.delivery_label.replace(/^Delivery charge/, 'Delivery charge (changed)')
+            : billNow?.delivery_label;
+          const { cancelled_total: cancelledBefore, discount_total: discountBefore, ...kept } = billNow ?? {};
+          // Two rates: the total is worked out here from these, so they are the server's as well.
+          const taken = (now: unknown, before: Money | undefined) => (nowTwo && typeof now === 'string' ? now : (before ?? '0.00'));
+          const [cancelled, discount] = [taken(details.cancelled_total, cancelledBefore), taken(details.discount_total, discountBefore)];
           setChangedFigures({
-            ...(figures ?? {}), subtotal, tax, total: newTotal,
+            ...kept, subtotal, tax, total: newTotal,
+            ...(paisaOf(cancelled) > 0n ? { cancelled_total: cancelled } : {}),
+            ...(paisaOf(discount) > 0n ? { discount_total: discount } : {}),
             ...(charge !== undefined ? { delivery_charge: charge } : {}),
             ...(label ? { delivery_label: label } : {}),
           });
@@ -766,7 +796,7 @@ export function PayDialog(props: PayDialogProps) {
   } else if (bankMode) {
     // Mahir 1.9 (F-2): the compact Pay in Bank body; everything after `pay()` is the Pay & Send flow above.
     title = BANK_TEXT.payInBank;
-    body = <BankForm figures={figures} parts={parts} offered={offered} total={total} partErrors={partErrors} onParts={setParts} />;
+    body = <BankForm figures={figures} parts={parts} offered={offered} total={total} two={two} partErrors={partErrors} onParts={setParts} />;
     footer = (
       <div className="flex w-full flex-wrap items-center justify-end gap-2">
         <span className="mr-auto">
@@ -802,6 +832,7 @@ export function PayDialog(props: PayDialogProps) {
         partErrors={partErrors}
         offered={offered}
         total={total}
+        two={two}
         adding={adding}
         onAdding={setAdding}
         onParts={setParts}
@@ -899,13 +930,18 @@ function noteLengthOk(note: string): boolean {
   return length === 0 || (length >= NOTE_MIN && length <= CREDIT_NOTE_MAX);
 }
 
+/** Mahir 11.3: with two rates the one part of a whole-bill plan follows the total, whatever its method. */
+function following(two: TwoRates | null, parts: PartDraft[]): PartDraft[] {
+  return two ? parts.map(part => ({ ...part, auto: true })) : parts;
+}
+
 function kindOrder(method: PaymentMethod): number {
   return method.kind === 'CASH' ? 0 : method.kind === 'CREDIT' ? 2 : 1;
 }
 
 function Figures({ figures, aside = null }: { figures: BillFigures | null; /** UI Counter 4: a box beside the total (change due, or what remains). */ aside?: ReactNode }) {
   if (!figures) return null;
-  const tax = figures.tax ? taxLineText(figures.tax) : null;
+  const taxes = figures.tax ? taxLineTexts(figures.tax, figures.tax_lines) : [];
   return (
     <div className="flex items-stretch gap-2">
     <div className="flex min-w-0 flex-1 flex-col justify-center rounded-control border border-line bg-canvas-muted px-4 py-2" data-testid="pay-figures">
@@ -933,24 +969,28 @@ function Figures({ figures, aside = null }: { figures: BillFigures | null; /** U
           <span className="tabular-nums">−{formatMoney(figures.discount_total)}</span>
         </p>
       ) : null}
-      {tax && figures.tax?.mode === 'EXCLUSIVE' ? (
-        <p className="flex justify-between text-[13.5px] text-ink-secondary" data-testid="pay-tax">
-          <span>{tax.label}</span>
-          <span className="tabular-nums">{tax.amount}</span>
-        </p>
-      ) : null}
+      {figures.tax?.mode === 'EXCLUSIVE'
+        ? taxes.map(tax => (
+            <p key={tax.label} className="flex justify-between text-[13.5px] text-ink-secondary" data-testid="pay-tax">
+              <span>{tax.label}</span>
+              <span className="tabular-nums">{tax.amount}</span>
+            </p>
+          ))
+        : null}
       <p className="flex items-baseline justify-between gap-3 text-[26px] font-extrabold text-ink">
         <span className="text-[14px]">TOTAL</span>
         <span className="tabular-nums" data-testid="pay-total">
           {formatRs(figures.total)}
         </span>
       </p>
-      {tax && figures.tax?.mode === 'INCLUSIVE' ? (
-        <p className="flex justify-between text-[12.5px] text-ink-secondary" data-testid="pay-tax">
-          <span>{tax.label}</span>
-          <span className="tabular-nums">{tax.amount}</span>
-        </p>
-      ) : null}
+      {figures.tax?.mode === 'INCLUSIVE'
+        ? taxes.map(tax => (
+            <p key={tax.label} className="flex justify-between text-[12.5px] text-ink-secondary" data-testid="pay-tax">
+              <span>{tax.label}</span>
+              <span className="tabular-nums">{tax.amount}</span>
+            </p>
+          ))
+        : null}
     </div>
     {aside}
     </div>
@@ -964,6 +1004,7 @@ function PlanForm({
   partErrors,
   offered,
   total,
+  two,
   adding,
   onAdding,
   onParts,
@@ -975,6 +1016,8 @@ function PlanForm({
   partErrors: Record<string, string>;
   offered: PaymentMethod[];
   total: Money;
+  /** Mahir 11.3: two tax rates in force, else null. */
+  two: TwoRates | null;
   adding: boolean;
   onAdding: (adding: boolean) => void;
   onParts: (update: (current: PartDraft[]) => PartDraft[]) => void;
@@ -982,7 +1025,8 @@ function PlanForm({
   focusPay?: boolean;
 }) {
   const single = parts.length === 1 ? parts[0] : undefined;
-  const update = (key: string, change: Partial<PartDraft>) => onParts(current => current.map(part => (part.key === key ? { ...part, ...change } : part)));
+  const update = (key: string, change: Partial<PartDraft>) =>
+    onParts(current => (two && change.amount !== undefined ? typeAmount(two, current, key, change.amount) : current.map(part => (part.key === key ? { ...part, ...change } : part))));
   const addable = offered.filter(method => canAdd(parts, method));
   const owes = paisaOf(total) > 0n;
   const remaining = (
@@ -1010,7 +1054,7 @@ function PlanForm({
                 key={method.id}
                 type="button"
                 aria-pressed={single?.methodId === method.id}
-                onClick={() => onParts(() => singleMethodPlan(method, total))}
+                onClick={() => onParts(() => following(two, singleMethodPlan(method, two ? wholeBill(two, method) : total)))}
                 className={`pos-3d min-h-10 rounded-control border px-1 text-[13px] leading-tight font-bold focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus ${
                   single?.methodId === method.id ? 'border-action bg-action text-on-action' : 'border-line-strong bg-canvas text-ink hover:bg-canvas-hover'
                 }`}
@@ -1038,7 +1082,7 @@ function PlanForm({
                   onParts(current => {
                     const left = current.filter(entry => entry.key !== part.key);
                     // The cash part takes the rest again when another part goes.
-                    return left.map(entry => (entry.kind === 'CASH' ? { ...entry, auto: true } : entry));
+                    return two ? withRest(left) : left.map(entry => (entry.kind === 'CASH' ? { ...entry, auto: true } : entry));
                   })
                 }
               />
@@ -1052,7 +1096,7 @@ function PlanForm({
                     key={method.id}
                     variant="secondary"
                     onClick={() => {
-                      onParts(current => addPart(current, method, total));
+                      onParts(current => (two ? addPartTwoRates(two, current, method) : addPart(current, method, total)));
                       onAdding(false);
                     }}
                     className="min-h-9"
@@ -1086,6 +1130,7 @@ function BankForm({
   parts,
   offered,
   total,
+  two,
   partErrors,
   onParts,
 }: {
@@ -1093,6 +1138,7 @@ function BankForm({
   parts: PartDraft[];
   offered: PaymentMethod[];
   total: Money;
+  two: TwoRates | null;
   partErrors: Record<string, string>;
   onParts: (update: (current: PartDraft[]) => PartDraft[]) => void;
 }) {
@@ -1119,7 +1165,7 @@ function BankForm({
                   key={method.id}
                   type="button"
                   aria-pressed={chosen}
-                  onClick={() => onParts(() => bankPlan(total, method))}
+                  onClick={() => onParts(() => following(two, bankPlan(two ? wholeBill(two, method) : total, method)))}
                   className={`flex min-h-12 flex-col items-start justify-center rounded-control border px-3 py-1.5 text-left text-[14px] font-bold focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus ${
                     chosen ? 'border-action bg-action text-on-action' : 'border-line-strong bg-canvas text-ink hover:bg-canvas-hover'
                   }`}
@@ -1300,7 +1346,7 @@ function PaidPanel({ bill, already, onTap }: { bill: Bill; already: boolean; onT
   return (
     <button type="button" onClick={onTap} className="flex w-full flex-col items-center gap-2 rounded-control bg-success-50 px-4 py-6 text-center" data-testid="pay-result">
       <span className="text-[16px] font-bold text-success-700">
-        {already ? 'Already paid' : 'Paid'} · Bill {bill.bill_number}
+        {already ? 'Already paid' : 'Paid'} · Bill {billNumberText(bill)}
         {handle ? ` · ${handle}` : ''}
       </span>
       {!already && change > 0n ? (

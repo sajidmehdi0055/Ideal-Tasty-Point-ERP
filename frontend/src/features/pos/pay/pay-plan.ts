@@ -20,7 +20,7 @@ export interface PartDraft {
   kind: MethodKind;
   name: string;
   referenceRequired: boolean;
-  /** The typed amount; ignored while `auto` (the cash part takes the rest). */
+  /** The typed amount; ignored while `auto` (the part takes the rest: the cash part; with two tax rates any part, two-rates.ts). */
   amount: string;
   /** The cash part follows total − the other parts until the cashier types its amount. */
   auto: boolean;
@@ -32,7 +32,7 @@ export interface PartDraft {
 let counter = 0;
 const newKey = () => `part-${(counter += 1)}`;
 
-function draftOf(method: PaymentMethod, amount: bigint, auto = false): PartDraft {
+export function draftOf(method: PaymentMethod, amount: bigint, auto = false): PartDraft {
   return {
     key: newKey(),
     methodId: method.id,
@@ -142,7 +142,7 @@ export function checkPlan(parts: readonly PartDraft[], total: Money): PlanCheck 
     let partChange: bigint | null = null;
     let overBy: bigint | null = null;
     if (amount === null) problem = part.amount.trim() === '' ? 'Enter the amount.' : 'Enter an amount like 1700 or 1700.50.';
-    else if (amount === 0n && !part.auto) problem = 'Enter the amount, or remove this part.';
+    else if (amount === 0n && !(part.auto && part.kind === 'CASH')) problem = 'Enter the amount, or remove this part.';
     if (amount !== null) sum += amount;
     if (part.kind === 'CASH' && amount !== null && amount > 0n) {
       cashAmount = amount;
@@ -225,6 +225,7 @@ export function quickTenders(amount: bigint): bigint[] {
 /** The plan without its credit part (Pay by cash / card instead): the cash part takes the rest again. */
 export function withoutCredit(parts: readonly PartDraft[], methods: readonly PaymentMethod[], total: Money): PartDraft[] {
   const left = parts.filter(part => part.kind !== 'CREDIT');
+  if (left.some(part => part.auto)) return left;
   const cashIndex = left.findIndex(part => part.kind === 'CASH');
   if (cashIndex >= 0) return left.map((part, index) => (index === cashIndex ? { ...part, auto: true } : part));
   const cash = methods.find(method => method.kind === 'CASH');

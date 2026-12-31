@@ -8,6 +8,7 @@ import {
   ClipboardListIcon,
   ClipboardPenIcon,
   ClockIcon,
+  Columns3Icon,
   HistoryIcon,
   KeyRoundIcon,
   LayoutDashboardIcon,
@@ -172,6 +173,8 @@ export const NAV_SECTIONS: NavSection[] = [
       // Mahir 8.6: what was cancelled, and the discounts.
       { to: '/pos/reports/cancellations', label: 'Cancellations', pending: false, icon: CircleAlertIcon, permissions: ['pos.report.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
       { to: '/pos/reports/discounts', label: 'Discounts', pending: false, icon: TrendingDownIcon, permissions: ['pos.report.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
+      // Mahir 8.7: how each item sells and earns; it shows recipe costs, so Food cost's permission as well.
+      { to: '/pos/reports/menu-engineering', label: 'Menu engineering', pending: false, icon: Columns3Icon, permissions: ['pos.report.view'], alsoRequires: ['item.cost.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
       // Mahir 8.5: kitchen and delivery time, and the waiters.
       { to: '/pos/reports/timing', label: 'Kitchen & delivery time', pending: false, icon: TruckIcon, permissions: ['pos.report.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
       { to: '/pos/reports/waiters', label: 'Waiter', pending: false, icon: UsersIcon, permissions: ['pos.report.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
@@ -385,6 +388,17 @@ export const NAV_SECTIONS: NavSection[] = [
       },
       // Mahir 7.3: every login of every user.
       { to: '/admin/devices', label: 'Devices and logins', pending: false, icon: KeyRoundIcon, permissions: ['users.manage'] },
+      // Mahir 11.1 (mahir-11.1-activity-contract.md 6, 11): the Owner; no other role starts with the code.
+      {
+        to: '/admin/activity',
+        label: 'Activity',
+        pending: false,
+        icon: HistoryIcon,
+        permissions: ['activity.view'],
+        hiddenForKitchen: true,
+        hiddenForRoles: ['STATION'],
+        notLanding: true,
+      },
     ],
   },
 ];
@@ -414,6 +428,12 @@ export function navPathFor(pathname: string): string | null {
   return NAV_SECTIONS.flatMap(section => section.items.map(item => item.to))
     .filter(to => pathname === to || pathname.startsWith(`${to}/`))
     .reduce<string | null>((best, to) => (best === null || to.length > best.length ? to : best), null);
+}
+
+/** The main category a page belongs to, of those this user has. */
+export function categoryOf(sections: readonly NavSection[], pathname: string): string | null {
+  const path = navPathFor(pathname);
+  return sections.find(section => section.items.some(item => item.to === path))?.label ?? null;
 }
 
 /** The entries the signed-in user may see; a section with none left is not shown. */

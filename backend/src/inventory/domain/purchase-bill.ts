@@ -4,6 +4,7 @@ import { loadFileStorageConfig, type FileStorageConfig, type FileStorageDefaults
 import { UPLOAD_FILE_TYPES, type UploadFileType } from '../../platform/files/file-types.js';
 import { rupees } from '../../platform/validation/schemas.js';
 import { cursorParam, dateParam, limitParam, searchParam, timestampText } from './paging.js';
+import { checkPaymentParts, INVALID_PART_MESSAGES, paymentPartsSchema, type InvalidPartReason, type PaymentPart } from './payment-parts.js';
 
 /**
  * Mahir parity slice 4.2, purchase bill (docs/engineering/mahir-4.2-purchase-bill-contract.md 2, 5): the bill block
@@ -13,8 +14,6 @@ import { cursorParam, dateParam, limitParam, searchParam, timestampText } from '
 
 export { rupees };
 
-export const PAYMENT_METHODS = ['CASH', 'BANK', 'CHEQUE', 'CARD'] as const;
-export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 export const PAYMENT_STATUSES = ['UNPAID', 'PARTLY', 'PAID'] as const;
 export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
 
@@ -26,7 +25,8 @@ export const billInputSchema = z.object({
   tax_amount: rupees('tax_amount'),
   other_charges: rupees('other_charges'),
   amount_paid: rupees('amount_paid'),
-  payment_method: z.enum(PAYMENT_METHODS).optional(),
+  /** Mahir 10.4a (contract 2): how it was paid, 1 … 10 parts that add up to amount_paid; empty or absent when nothing was given. */
+  payments: paymentPartsSchema.optional(),
 }).strict();
 export type BillInput = z.infer<typeof billInputSchema>;
 
@@ -34,19 +34,19 @@ export type BillInput = z.infer<typeof billInputSchema>;
 export const ZERO_BILL: BillInput = { discount_type: 'AMOUNT', discount_value: '0', tax_amount: '0', other_charges: '0', amount_paid: '0' };
 
 export type InvalidBillReason =
-  | 'DISCOUNT_NOT_BELOW_ITEMS' | 'PERCENT_OVER_100' | 'PAID_OVER_TOTAL' | 'METHOD_REQUIRED' | 'METHOD_WITHOUT_PAYMENT'
-  | 'LINE_NOT_POSITIVE' | 'ALLOCATION_NOT_POSSIBLE' | 'TOTAL_NOT_POSITIVE' | 'AMOUNT_TOO_LARGE';
+  | 'DISCOUNT_NOT_BELOW_ITEMS' | 'PERCENT_OVER_100' | 'PAID_OVER_TOTAL'
+  | 'LINE_NOT_POSITIVE' | 'ALLOCATION_NOT_POSSIBLE' | 'TOTAL_NOT_POSITIVE' | 'AMOUNT_TOO_LARGE'
+  | InvalidPartReason;
 
 const MESSAGES: Record<InvalidBillReason, string> = {
   DISCOUNT_NOT_BELOW_ITEMS: 'The discount must be less than the items amount',
   PERCENT_OVER_100: 'A discount percentage must be from 0 to 100',
   PAID_OVER_TOTAL: 'The amount paid cannot be more than the bill total',
-  METHOD_REQUIRED: 'Choose how the supplier was paid (cash, bank, cheque or card)',
-  METHOD_WITHOUT_PAYMENT: 'A payment method is only given when an amount is paid',
   LINE_NOT_POSITIVE: 'After the discount, every line must still cost more than 0',
   ALLOCATION_NOT_POSSIBLE: 'The discount, tax or charges are too small to be spread over these lines; change them by a few paisa',
   TOTAL_NOT_POSITIVE: 'The bill total must be more than 0',
   AMOUNT_TOO_LARGE: 'The items amount must be below 1,000,000,000,000',
+  ...INVALID_PART_MESSAGES,
 };
 
 export function invalidBill(reason: InvalidBillReason, details: Record<string, unknown> = {}): AppError {
@@ -55,11 +55,13 @@ export function invalidBill(reason: InvalidBillReason, details: Record<string, u
 
 const isZero = (value: string) => /^0+(\.0+)?$/.test(value);
 
-/** The checks that need no line amounts (percent, method); the rest are in the receipt transaction (computeBill). */
+/** The checks that need no line amounts (percent, what each part needs); the rest are in the receipt transaction (computeBill, the sum of the parts). */
 export function checkBillInput(bill: BillInput): void {
   if (bill.discount_type === 'PERCENT' && Number(bill.discount_value) > 100) throw invalidBill('PERCENT_OVER_100');
-  if (!isZero(bill.amount_paid) && bill.payment_method === undefined) throw invalidBill('METHOD_REQUIRED');
-  if (isZero(bill.amount_paid) && bill.payment_method !== undefined) throw invalidBill('METHOD_WITHOUT_PAYMENT');
+  const parts = bill.payments ?? [];
+  // A part is always more than 0, so money without a part, or a part without money, can never add up.
+  if (isZero(bill.amount_paid) !== (parts.length === 0)) throw invalidBill('PARTS_NOT_EQUAL');
+  checkPaymentParts(parts, invalidBill);
 }
 
 /** 5.2: a bill file (photo or PDF of the supplier's bill). */
@@ -86,13 +88,17 @@ export interface PurchaseBillView {
   other_charges: string;
   bill_total: string;
   amount_paid: string;
-  payment_method: PaymentMethod | null;
+  /** Mahir 10.4a: every part of the money given at receiving, with its state; empty when nothing was given. */
+  payments: PaymentPart[];
   payment_status: PaymentStatus;
   balance: string;
   /** Mahir 4.3 (5.4, D-12): Σ return value of this bill; net_balance = balance − returned_value (below 0: the supplier owes us). */
   returned_value: string;
   net_balance: string;
-  /** Mahir 4.4 (contract 5, PKQ-167): the cheque given at receiving; null when the bill was not paid by cheque. */
+  /**
+   * Mahir 4.4 (contract 5, PKQ-167), 10.4a: the cheques given at receiving. TO_CLEAR while one waits, else CLEARED if one
+   * cleared, else BOUNCED; null when none was given.
+   */
   cheque_state: BillChequeState | null;
   files: BillFile[];
 }

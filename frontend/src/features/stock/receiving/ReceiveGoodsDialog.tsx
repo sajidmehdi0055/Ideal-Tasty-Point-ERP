@@ -17,13 +17,14 @@ import {
   createReceipt,
   getItemWithLevels,
   getPurchaseOrder,
+  getPaymentAccounts,
   getRateComparison,
   getSupplierBalance,
   listPurchaseOrders,
   listSuppliers,
 } from './api';
 import { BillFilePicker, PHOTO_NOT_SAVED_MESSAGE, uploadBillFiles } from './components/BillFiles';
-import { BillTotalsPanel, type SupplierBalanceState } from './components/BillTotalsPanel';
+import { BillTotalsPanel, type PaymentAccountsState, type SupplierBalanceState } from './components/BillTotalsPanel';
 import { useCan } from '../../../lib/auth';
 import {
   checkPositiveDecimal,
@@ -31,14 +32,17 @@ import {
   EMPTY_BILL_FORM,
   formatPlainDate,
   formatRs,
+  givenParts,
   lineAmount,
   lineIndexFromMessage,
   multiplyQuantities,
+  PAID_OVER_TOTAL,
   RATE_LOOKUP_DEBOUNCE_MS,
   type BillErrors,
   type BillForm,
 } from './helpers';
 import { newIdempotencyKey } from '../../../lib/idempotency';
+import { serverPartErrors } from '../../purchasing/payment-parts/parts-form';
 import type { PackLookup } from './pack-lookup';
 import { PurchaseOrderSelect } from './PurchaseOrderSelect';
 import { SupplierSelect } from './SupplierSelect';
@@ -171,6 +175,25 @@ export function ReceiveGoodsDialog({
   const [billFiles, setBillFiles] = useState<File[]>([]);
   const [supplierBalance, setSupplierBalance] = useState<(SupplierBalanceState & { supplierId: string }) | null>(null);
 
+  // Mahir 10.4a: the own banks and wallets, for the money given now.
+  const [accounts, setAccounts] = useState<PaymentAccountsState>({ status: 'loading' });
+  const [accountsRetry, setAccountsRetry] = useState(0);
+  useEffect(() => {
+    if (!canBill) return;
+    let ignore = false;
+    getPaymentAccounts().then(
+      list => {
+        if (!ignore) setAccounts({ status: 'live', accounts: list });
+      },
+      (error: unknown) => {
+        if (!ignore) setAccounts({ status: 'error', message: describeStockError(error) });
+      },
+    );
+    return () => {
+      ignore = true;
+    };
+  }, [canBill, accountsRetry]);
+
   const ensureItems = items.ensure;
 
   useEffect(() => {
@@ -259,7 +282,7 @@ export function ReceiveGoodsDialog({
   const dirty =
     locationId !== '' ||
     billFiles.length > 0 ||
-    (canBill && (billForm.discount.trim() !== '' || billForm.tax.trim() !== '' || billForm.charges.trim() !== '' || billForm.payment !== 'UNPAID')) ||
+    (canBill && (billForm.discount.trim() !== '' || billForm.tax.trim() !== '' || billForm.charges.trim() !== '' || givenParts(billForm).length > 0 || billForm.parts.length > 1)) ||
     billNo.trim() !== '' ||
     receiptDate !== today ||
     (mode === 'direct' && (supplierId !== '' || directLines.some(line => line.item || line.quantity.trim() || line.rate.trim()))) ||
@@ -365,7 +388,7 @@ export function ReceiveGoodsDialog({
     for (const line of typed) total += lineAmount(line.quantity, line.rate) ?? 0n;
     return total;
   }, [mode, directLines, poInputs]);
-  const bill = useMemo(() => computeBill(itemsAmount, billForm), [itemsAmount, billForm]);
+  const bill = useMemo(() => computeBill(itemsAmount, billForm, accounts.status === 'live' ? accounts.accounts : []), [itemsAmount, billForm, accounts]);
 
   function changeBill(patch: Partial<BillForm>) {
     setBillForm(current => ({ ...current, ...patch }));
@@ -374,9 +397,9 @@ export function ReceiveGoodsDialog({
       const next = { ...current.bill };
       for (const field of Object.keys(patch)) {
         if (field === 'discount' || field === 'discountType') delete next.discount;
-        else if (field === 'payment') {
+        else if (field === 'parts') {
           delete next.paid;
-          delete next.method;
+          delete next.parts;
         } else delete next[field as keyof BillErrors];
       }
       return { ...current, bill: next };
@@ -544,11 +567,11 @@ export function ReceiveGoodsDialog({
         return;
       case 'INVALID_BILL': {
         const reason = error.details?.reason;
-        if (reason === 'DISCOUNT_NOT_BELOW_ITEMS') setErrors({ bill: { discount: `The discount must be less than the items amount. ${suffix}` } });
+        const atParts = serverPartErrors(error, givenParts(billForm), ['bill', 'payments']);
+        if (atParts) setErrors({ bill: { parts: atParts } });
+        else if (reason === 'DISCOUNT_NOT_BELOW_ITEMS') setErrors({ bill: { discount: `The discount must be less than the items amount. ${suffix}` } });
         else if (reason === 'PERCENT_OVER_100') setErrors({ bill: { discount: `A discount percent cannot be over 100. ${suffix}` } });
-        else if (reason === 'PAID_OVER_TOTAL') setErrors({ bill: { paid: `The amount paid cannot be more than the bill total. ${suffix}` } });
-        else if (reason === 'METHOD_REQUIRED') setErrors({ bill: { method: `Choose how it was paid. ${suffix}` } });
-        else if (reason === 'METHOD_WITHOUT_PAYMENT') setErrors({ bill: { method: `No method without an amount paid. ${suffix}` } });
+        else if (reason === 'PAID_OVER_TOTAL') setErrors({ bill: { paid: `${PAID_OVER_TOTAL} ${suffix}` } });
         else if (reason === 'LINE_NOT_POSITIVE') {
           const lineNo = Number(error.details?.line_no);
           const key = Number.isInteger(lineNo) && lineNo >= 1 ? keys[lineNo - 1] : undefined;
@@ -568,6 +591,8 @@ export function ReceiveGoodsDialog({
       const mapped: FieldErrors = {};
       const lineMap: Record<string, LineErrors> = {};
       const unmatched: string[] = [];
+      const atParts = serverPartErrors(error, givenParts(billForm), ['bill', 'payments']);
+      if (atParts) mapped.bill = { parts: atParts };
       for (const issue of error.issues) {
         const [field, position, lineField] = issue.path;
         if (field === 'supplier_id') mapped.supplier = issue.message;
@@ -575,6 +600,7 @@ export function ReceiveGoodsDialog({
         else if (field === 'receipt_date') mapped.date = issue.message;
         else if (field === 'supplier_bill_no') mapped.billNo = issue.message;
         else if (field === 'purchase_order_id') mapped.po = issue.message;
+        else if (field === 'bill' && position === 'payments' && atParts) continue;
         else if (field === 'bill') {
           const billField = position;
           const target: keyof BillErrors =
@@ -584,9 +610,7 @@ export function ReceiveGoodsDialog({
                 ? 'tax'
                 : billField === 'other_charges'
                   ? 'charges'
-                  : billField === 'payment_method'
-                    ? 'method'
-                    : 'paid';
+                  : 'paid';
           mapped.bill = { ...mapped.bill, [target]: issue.message };
         }
         else if (field === 'lines' && typeof position === 'number' && keys[position]) {
@@ -916,6 +940,11 @@ export function ReceiveGoodsDialog({
               sums={bill.sums}
               errors={errors.bill ?? {}}
               supplierBalance={seesBalance && supplierId ? (supplierBalance?.supplierId === supplierId ? supplierBalance : { status: 'loading' }) : null}
+              accounts={accounts}
+              onRetryAccounts={() => {
+                setAccounts({ status: 'loading' });
+                setAccountsRetry(value => value + 1);
+              }}
               disabled={submitting}
               onChange={changeBill}
             />

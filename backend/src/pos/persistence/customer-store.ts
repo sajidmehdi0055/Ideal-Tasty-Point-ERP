@@ -7,6 +7,7 @@ import { assertSameRequest } from '../../platform/idempotency/idempotency.js';
 import { likePattern, toPage, type Page } from '../../inventory/domain/paging.js';
 import { readerFor, withRetriedTransaction } from '../../inventory/persistence/transaction.js';
 import { money, signedPaisa, splitBalance } from '../domain/bill-math.js';
+import { withLabel } from '../domain/bill-tax.js';
 import type { CustomerListLimits, CustomerListsOverview } from '../domain/customer-lists.js';
 import type {
   BlacklistTarget, CollectionInput, CustomerCreateInput, CustomerPatchInput, CustomersFilter, CustomersQuery, LedgerQuery,
@@ -25,6 +26,7 @@ import { readListLimits } from './customer-list-settings-store.js';
 import { readContact, readCustomerFollowUps } from './follow-up-sql.js';
 import { readCustomerDays } from './special-days-sql.js';
 import { appendMoneyAudit, drawDocNumber } from './money-audit.js';
+import { shareOpenDayIfAny } from './pos5-common.js';
 import { ts } from './sql-time.js';
 
 /**
@@ -233,8 +235,9 @@ export async function exportCustomers(pool: Pool, branchId: string, query: Custo
   });
 }
 
+type LedgerDb = Omit<LedgerEntry, 'bill_label'> & { bill_mark: string | null };
 const LEDGER_SELECT = `SELECT l.entry_no, l.kind, l.amount::text AS amount, l.balance_after::text AS balance_after,
-  b.bill_number::int AS bill_number, o.order_number::int AS order_number, k.collection_number::int AS collection_number,
+  b.bill_number::int AS bill_number, b.bill_mark, o.order_number::int AS order_number, k.collection_number::int AS collection_number,
   r.request_number::int AS credit_request_number, l.note, u.display_name AS created_by_name, ${ts('l.created_at')} AS created_at
 FROM pos_customer_ledger l
 JOIN app_user u ON u.id = l.created_by
@@ -245,11 +248,11 @@ LEFT JOIN pos_credit_collection k ON k.id = l.collection_id
 LEFT JOIN pos_credit_request r ON r.id = l.credit_request_id`;
 
 export async function readLedger(db: Db, customerId: string, limit: number, beforeEntry: number | null): Promise<LedgerEntry[]> {
-  return (await db.query<LedgerEntry>({
+  return (await db.query<LedgerDb>({
     name: 'pos3-ledger',
     text: `${LEDGER_SELECT} WHERE l.customer_id = $1 AND ($2::int IS NULL OR l.entry_no < $2) ORDER BY l.entry_no DESC LIMIT $3`,
     values: [customerId, beforeEntry, limit],
-  })).rows;
+  })).rows.map(withLabel);
 }
 
 export async function customerLedger(pool: Pool, branchId: string, id: string, query: LedgerQuery): Promise<Page<LedgerEntry>> {
@@ -517,11 +520,13 @@ export async function updateCustomer(pool: Pool, auth: AuthContext, id: string, 
 /** Opening balance (9.4): once, only as the customer's first ledger entry (review MINOR-1), with a note. */
 export async function openingBalance(pool: Pool, auth: AuthContext, id: string, input: { amount: string; note: string }): Promise<CustomerRow> {
   return withRetriedTransaction(pool, async client => {
+    // The OPEN day before the customer and the entry's time stamp (POS-5 2.4, PKQ-359): the day close counts it, or it is after closed_at.
+    await shareOpenDayIfAny(client, auth.branchId);
     const locked = await lockCustomer(client, auth.branchId, id);
     if (!locked) throw customerNotFound();
-    const first = (await client.query<LedgerEntry>({
+    const first = (await client.query<LedgerDb>({
       name: 'pos3-ledger-first', text: `${LEDGER_SELECT} WHERE l.customer_id = $1 AND l.entry_no = 1`, values: [id],
-    })).rows[0];
+    })).rows.map(withLabel)[0];
     if (first?.kind === 'OPENING') throw new AppError(409, 'OPENING_BALANCE_EXISTS', 'This customer already has an opening balance', { entry: first });
     if (first) {
       throw new AppError(409, 'CUSTOMER_LEDGER_STARTED', 'An opening balance can be entered only before any other entry of the customer', { first_entry: first });

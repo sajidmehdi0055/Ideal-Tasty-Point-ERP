@@ -23,7 +23,7 @@ beforeAll(async () => {
   await a.asOwner(async q => {
     await q(`INSERT INTO pos_counter (id, branch_id, name, sort_order) SELECT gen_random_uuid(), 'branch-main', 'C' || i, i FROM generate_series(1, 2) i`);
     await q(`DELETE FROM pos_payment_method WHERE branch_id = 'branch-main'`);
-    await q(`INSERT INTO pos_payment_method (id, branch_id, name, kind, sort_order) SELECT gen_random_uuid(), 'branch-main', k, k, n FROM unnest(ARRAY['CASH', 'CARD', 'ONLINE', 'CREDIT']) WITH ORDINALITY t(k, n)`);
+    await q(`INSERT INTO pos_payment_method (id, branch_id, name, kind, sort_order, tax_group) SELECT gen_random_uuid(), 'branch-main', k, k, n, CASE WHEN k IN ('CASH', 'CREDIT') THEN 'CASH' ELSE 'DIGITAL' END FROM unnest(ARRAY['CASH', 'CARD', 'ONLINE', 'CREDIT']) WITH ORDINALITY t(k, n)`);
     await q(`INSERT INTO pos_customer (id, branch_id, name, phone, credit_allowed, credit_limit, created_by)
       SELECT gen_random_uuid(), 'branch-main', 'Customer ' || i, '0300' || lpad(i::text, 7, '0'), true, 1000000, $1 FROM generate_series(1, 600) i`, [cashier]);
     await q(`INSERT INTO pos_business_day (id, branch_id, business_date, status, opened_by, opened_at, closed_by, closed_at)

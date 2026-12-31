@@ -99,7 +99,7 @@ describe('row 3: recipe cost without floating point', () => {
 
 describe('row 2: supplier ledger free text follows the plain-text rule', () => {
   const payment = (extra: Record<string, unknown>) =>
-    supplierPaymentInputSchema.safeParse({ direction: 'TO_SUPPLIER', supplier_id: ID, amount: '100', method: 'CASH', ...extra });
+    supplierPaymentInputSchema.safeParse({ direction: 'TO_SUPPLIER', supplier_id: ID, amount: '100', parts: [{ amount: '100', method: 'CASH', cash_from: 'OFFICE' }], ...extra });
 
   it('note: the text-reversing character and other hidden characters are refused, as in reference', () => {
     for (const bad of ['paid \u202Egnp.exe', 'a\u200Bb', 'a\u0000b', 'a\u0007b', '\u2800', ' ', 'x'.repeat(501)]) expect(payment({ note: bad }).success, JSON.stringify(bad)).toBe(false);

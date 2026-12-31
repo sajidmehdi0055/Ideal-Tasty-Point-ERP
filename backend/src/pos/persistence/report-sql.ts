@@ -73,3 +73,11 @@ SELECT s.id AS shift_id,
                        WHERE x.shift_id = s.id AND x.kind = 'CASH_OUT' AND x.handover_to IS NOT NULL GROUP BY x.handover_to) y), '[]'::jsonb) AS by_receiver
 FROM t JOIN pos_shift s ON s.business_day_id = t.id LEFT JOIN ce e ON e.shift_id = s.id
 GROUP BY s.id ORDER BY s.opened_at, s.id`;
+
+/**
+ * Mahir 11.3 (mahir-11.3-tax-bill-number-contract.md 5): the tax of the day per rate, bills less refunds, as at the report's moment; its sum is
+ * `tax_collected`. $1 = the day. Beside REPORT_SQL, whose text is fixed by the POS-5 contract.
+ */
+export const TAX_BY_RATE_SQL = `SELECT l.tax_group, l.tax_rate::text AS rate, sum(l.amount - l.tax_amount)::text AS sale_before_tax, sum(l.tax_amount)::text AS tax
+FROM pos_business_day d JOIN pos_tax_line l ON l.business_day_id = d.id AND l.at <= COALESCE(d.closed_at, clock_timestamp())
+WHERE d.id = $1 AND l.amount <> 0 GROUP BY l.tax_group, l.tax_rate ORDER BY l.tax_group NULLS FIRST, l.tax_rate DESC`;

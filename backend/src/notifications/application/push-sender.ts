@@ -1,6 +1,7 @@
 import { definitionOf } from '../domain/templates.js';
 import { createHash, randomBytes } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
+import { holdClient } from '../../platform/db/held-client.js';
 import { allowedEndpoint } from '../push/endpoint.js';
 import { encryptPayload } from '../push/encrypt.js';
 import { pushPayload, topicOf, type PushNotificationRow } from '../push/lock-screen.js';
@@ -135,7 +136,9 @@ export class PushSender {
   }
 
   private async claim(): Promise<{ kind: 'DONE' } | { kind: 'SEND'; row: Claimed; payload: string } | null> {
-    const client = await this.pool.connect();
+    const held = await holdClient(this.pool);
+    const { client } = held;
+    let broken = false;
     try {
       await client.query('BEGIN');
       const found = await client.query<Claimed>(
@@ -191,10 +194,10 @@ export class PushSender {
       await client.query('COMMIT');
       return { kind: 'SEND', row, payload: pushPayload(row, { actionToken: token }) };
     } catch (error) {
-      try { await client.query('ROLLBACK'); } catch { /* connection gone */ }
+      try { await client.query('ROLLBACK'); } catch { broken = true; }
       throw error;
     } finally {
-      client.release();
+      held.release(broken);
     }
   }
 
@@ -266,7 +269,9 @@ export class PushSender {
 
   /** 201 → SENT; 404 / 410 → GONE (device disabled); 413 → FAILED; 429 / 5xx / network → retry with back-off. */
   private async record(row: Claimed, result: SendResult): Promise<void> {
-    const client = await this.pool.connect();
+    const held = await holdClient(this.pool);
+    const { client } = held;
+    let broken = false;
     try {
       await client.query('BEGIN');
       const status = result.status;
@@ -307,10 +312,10 @@ export class PushSender {
       }
       await client.query('COMMIT');
     } catch (error) {
-      try { await client.query('ROLLBACK'); } catch { /* connection gone */ }
+      try { await client.query('ROLLBACK'); } catch { broken = true; }
       throw error;
     } finally {
-      client.release();
+      held.release(broken);
     }
   }
 }

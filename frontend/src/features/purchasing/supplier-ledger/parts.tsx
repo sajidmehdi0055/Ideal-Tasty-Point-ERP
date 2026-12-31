@@ -51,45 +51,6 @@ export function TileButton({ label, onClick, children }: { label: string; onClic
   );
 }
 
-/** Pressed / not pressed buttons of the payment form ("Kya hua", "Tareeqa"). */
-export function ChoiceGroup<T extends string>({
-  label,
-  value,
-  options,
-  onChange,
-  disabled,
-}: {
-  label: string;
-  value: T;
-  options: { value: T; label: string }[];
-  onChange: (value: T) => void;
-  disabled: boolean;
-}) {
-  return (
-    <div role="group" aria-label={label} className="flex flex-col gap-1.5">
-      <span aria-hidden="true" className="text-xs font-semibold text-ink">
-        {label}
-      </span>
-      <div className="flex flex-wrap gap-2">
-        {options.map(option => (
-          <button
-            key={option.value}
-            type="button"
-            aria-pressed={value === option.value}
-            disabled={disabled}
-            onClick={() => onChange(option.value)}
-            className={`min-h-10 rounded-control border px-4 text-[13px] font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-50 ${
-              value === option.value ? 'border-info-700 bg-info-50 text-info-700' : 'border-line-strong bg-canvas text-ink hover:bg-canvas-hover'
-            }`}
-          >
-            {option.label}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 export interface PrintTable {
   heading?: string;
   columns: { label: string; right?: boolean }[];

@@ -1,17 +1,25 @@
 import { describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import type { ComponentProps } from 'react';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { SidebarPanel, SidebarRail, type SidebarPanelVariant } from '../Sidebar';
+import { useOpenCategory } from '../sidebar-prefs';
 import { navSectionsFor } from '../nav-items';
 import type { Role } from '../../../lib/auth-types';
 import { defaultPermissions } from '../../../test/permissions';
 import { setNavBadge } from '../../../lib/nav-badges';
 
+/** SidebarPanel with the open category it gets from AppShell. */
+function Panel(props: Omit<ComponentProps<typeof SidebarPanel>, 'openCategory' | 'onOpenCategory'>) {
+  const [openCategory, onOpenCategory] = useOpenCategory(props.sections, useLocation().pathname);
+  return <SidebarPanel {...props} openCategory={openCategory} onOpenCategory={onOpenCategory} />;
+}
+
 function renderPanel(variant: SidebarPanelVariant, role: Role = 'MANAGER', path = '/items') {
   return render(
     <MemoryRouter initialEntries={[path]}>
-      <SidebarPanel
+      <Panel
         variant={variant}
         sections={navSectionsFor(defaultPermissions(role))}
         navLabel="Primary"
@@ -71,7 +79,7 @@ describe('SidebarPanel', () => {
   it('a category with one entry for this user is a direct link with the name of the entry', () => {
     render(
       <MemoryRouter>
-        <SidebarPanel variant="pinned" sections={navSectionsFor(['wastage.view', 'pos.rider.view'])} navLabel="Primary" />
+        <Panel variant="pinned" sections={navSectionsFor(['wastage.view', 'pos.rider.view'])} navLabel="Primary" />
         <SidebarRail sections={navSectionsFor(['wastage.view', 'pos.rider.view'])} onExpand={vi.fn()} expandLabel="Pin sidebar" />
       </MemoryRouter>,
     );
@@ -208,7 +216,7 @@ describe('Sidebar visibility by permission (Identity 1B)', () => {
   function renderWith(permissions: string[]) {
     return render(
       <MemoryRouter initialEntries={['/items']}>
-        <SidebarPanel
+        <Panel
           variant="pinned"
           sections={navSectionsFor(permissions)}
           navLabel="Primary"

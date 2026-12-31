@@ -24,7 +24,8 @@ import type { PurchaseOrder } from '../domain/purchase-order.js';
 import { lockStockPair } from './pair-lock.js';
 import { applyReceiptLineCost, lockItemCosts } from './item-cost.js';
 import { computeBill, loadReceiptBill, writeBill } from './purchase-bill.js';
-import { formatGrNumber, ZERO_BILL, type PaymentStatus } from '../domain/purchase-bill.js';
+import { checkPartsInDatabase } from './payment-parts.js';
+import { formatGrNumber, invalidBill, ZERO_BILL, type PaymentStatus } from '../domain/purchase-bill.js';
 
 /**
  * Business date for "not in the future" and "not before opening stock"
@@ -225,6 +226,9 @@ export class PgGoodsReceiptRepository implements GoodsReceiptRepository {
       });
       // Mahir 4.2 (B-1, D-2..D-4): the bill (line amounts, discount, shares, landed amounts, total), before any write.
       const bill = await computeBill(client, input.lines, input.bill ?? ZERO_BILL);
+      // Mahir 10.4a (contract 2): the parts of the money given add up to it, each on an active account of the branch.
+      const payments = input.bill?.payments ?? [];
+      await checkPartsInDatabase(client, auth.branchId, bill.amount_paid, payments, invalidBill);
 
       // 5. Serialise against every other writer of these item+location pairs
       // (same advisory lock as S-04 and the ledger trigger), in a fixed order.
@@ -286,9 +290,9 @@ export class PgGoodsReceiptRepository implements GoodsReceiptRepository {
       }
       const receipt: GoodsReceipt = { ...iso(headerRow), lines };
       // Mahir 4.2 (B-3): the GR number and the bill with its lines, in this transaction.
-      const saved = await writeBill(client, auth, receipt.id, input.supplier_id, input.receipt_date, lines, bill);
+      const saved = await writeBill(client, auth, receipt.id, input.supplier_id, input.receipt_date, lines, bill, payments);
       if (po && poBefore) await refreshPurchaseOrderAfterReceipt(client, po, poBefore, receipt.id, auth);
-      await appendGoodsReceiptAudit(client, auth, receipt, { id: saved.id, gr_number: formatGrNumber(saved.bill_number), ...bill });
+      await appendGoodsReceiptAudit(client, auth, receipt, { id: saved.id, gr_number: formatGrNumber(saved.bill_number), ...bill, payments: saved.payments });
       if (idempotencyKey !== undefined) {
         await client.query('INSERT INTO goods_receipt_request (branch_id, actor_id, request_key, request_hash, receipt_id) VALUES ($1,$2,$3,$4,$5)',
           [auth.branchId, auth.userId, idempotencyKey, requestHash, receipt.id]);

@@ -109,7 +109,8 @@ describe('receipts (10.3)', () => {
 });
 
 describe('Billing setup (13.10)', () => {
-  it('No tax by default; choosing a tax warns "Changes the total of every new bill", asks to confirm, and the preview shows the tax line', async () => {
+  // Mahir 11.3 (approved design): "Exclusive" is "Added to the price", "Rate (%)" is the cash and the digital rate, the warning is in Roman Urdu.
+  it('No tax by default; choosing a tax warns that every new bill changes, asks to confirm, and the preview shows the tax line', async () => {
     const api = stubApi({
       'GET /api/pos/bill-settings': () => json(NO_TAX),
       'GET /api/pos/payment-methods': () => json(METHODS),
@@ -126,16 +127,16 @@ describe('Billing setup (13.10)', () => {
     expect(screen.getByText('Cash is always on: every counter takes cash.')).toBeInTheDocument();
     await user.click(within(screen.getByRole('dialog', { name: 'Edit Cash' })).getByRole('button', { name: 'Cancel' }));
 
-    await user.click(screen.getByRole('radio', { name: /Exclusive/ }));
-    await user.type(screen.getByLabelText(/Rate/), '16');
-    expect(screen.getByTestId('tax-warning')).toHaveTextContent('Changes the total of every new bill.');
+    await user.click(screen.getByRole('radio', { name: /Added to the price/ }));
+    await user.type(screen.getByLabelText(/^Cash rate/), '16');
+    expect(screen.getByTestId('tax-warning')).toHaveTextContent('Is se har naye bill ka total badlega.');
     expect(within(preview).getByText('GST 16%')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Save billing settings' }));
     expect(screen.getByTestId('tax-confirm')).toHaveTextContent('GST 16.00% will be added to every new bill');
     expect(api.calls('PUT', '/api/pos/bill-settings')).toHaveLength(0);
     await user.click(screen.getByRole('button', { name: 'Yes, save' }));
     await waitFor(() => expect(api.calls('PUT', '/api/pos/bill-settings')).toHaveLength(1));
-    expect(api.calls('PUT', '/api/pos/bill-settings')[0]!.body).toEqual({ ...NO_TAX, tax: { mode: 'EXCLUSIVE', rate: '16.00', label: 'GST' } });
+    expect(api.calls('PUT', '/api/pos/bill-settings')[0]!.body).toEqual({ ...NO_TAX, tax: { mode: 'EXCLUSIVE', rate: '16.00', digital_rate: '16.00', label: 'GST' } });
   });
 });
 

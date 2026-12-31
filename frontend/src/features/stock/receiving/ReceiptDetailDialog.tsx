@@ -1,3 +1,4 @@
+import { PartsTable } from '../../purchasing/payment-parts/PartsTable';
 import { useEffect, useRef, useState } from 'react';
 import { Badge, Button, ErrorState, LoadingState, Modal, type BadgeTone } from '../../../design-system/components';
 import { InfoIcon } from '../../../design-system/icons';
@@ -13,7 +14,6 @@ import { parseQuantity } from '../quantity';
 import { formatGrNumber, formatPlainDate, formatRsText } from './helpers';
 import type { PackLookup } from './pack-lookup';
 import {
-  PAYMENT_METHOD_LABELS,
   PAYMENT_STATUS_LABELS,
   type ChequeState,
   type BillFile,
@@ -373,9 +373,14 @@ function BillBlock({ bill }: { bill: PurchaseBillView }) {
           </dd>
         </div>
         {row('Maal lete waqt diya', formatRsText(bill.amount_paid))}
-        {row('Kaise', bill.payment_method ? PAYMENT_METHOD_LABELS[bill.payment_method] : '—')}
         {bill.returned_value !== undefined && parseQuantity(bill.returned_value) ? row('Maal wapas (returns)', formatRsText(bill.returned_value)) : null}
       </dl>
+      {bill.payments.length > 0 ? (
+        <div className="flex min-w-0 flex-col gap-1.5 sm:col-span-2">
+          <h3 className="text-[13px] font-bold text-ink">Maal lete waqt diya, kahan se</h3>
+          <PartsTable label="Maal lete waqt diya" parts={bill.payments} />
+        </div>
+      ) : null}
     </section>
   );
 }

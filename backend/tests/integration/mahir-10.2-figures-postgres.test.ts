@@ -281,11 +281,12 @@ describe('suppliers and stock', () => {
   it('suppliers: bills dated before the start day, written up to the cut-off; a cheque only when cleared; the newest old balance whatever its day', async () => {
     const item = await product();
     const [bills, cheque, paid, owesUs] = [await supplier(), await supplier(), await supplier(), await supplier()];
+    const bank = (await save('/api/pos/payment-methods', { name: uniq('Bank'), kind: 'BANK', reference_required: true, account_no: '0123-4567890-01', sort_order: 9 })).id;
     await receive(bills, eve, [item.line('10', '100')]); // dated before, written after the beginning of the start day
     await receive(bills, start, [item.line('5', '100')]); // dated on the start day
-    const chequeBill = await receive(cheque, eve, [item.line('10', '100')], { amount_paid: '400', payment_method: 'CHEQUE' });
-    await receive(paid, eve, [item.line('10', '100')], { amount_paid: '400', payment_method: 'CASH' });
-    await save('/api/inventory/supplier-payments', { direction: 'TO_SUPPLIER', supplier_id: paid, amount: '50', method: 'CASH' }); // counted today
+    const chequeBill = await receive(cheque, eve, [item.line('10', '100')], { amount_paid: '400', payments: [{ amount: '400', method: 'CHEQUE', account_id: bank, reference: 'CHQ-1' }] });
+    await receive(paid, eve, [item.line('10', '100')], { amount_paid: '400', payments: [{ amount: '400', method: 'CASH', cash_from: 'COUNTER' }] });
+    await save('/api/inventory/supplier-payments', { direction: 'TO_SUPPLIER', supplier_id: paid, amount: '50', parts: [{ amount: '50', method: 'CASH', cash_from: 'OFFICE' }] }); // counted today
     await save(`/api/inventory/supplier-balances/${owesUs}/opening`, { side: 'WE_OWE', amount: '500', as_of_date: s.today, expected_version: 0 });
     const first = await preview();
     const mine = (from: Json) => { const all = parts(from, '2010'); return [bills, cheque, paid, owesUs].map(id => all[id]); };
@@ -303,7 +304,7 @@ describe('suppliers and stock', () => {
     expect(mine(await preview())[1]).toBe('-1000.00');
     // Written and cleared on the evening before instead: it counts.
     await asOwner('UPDATE purchase_bill SET created_at = $2 WHERE id = $1', [chequeBill.bill.id, `${eve}T17:00:00+05:00`]);
-    await asOwner('UPDATE supplier_cheque_event SET created_at = $2 WHERE purchase_bill_id = $1', [chequeBill.bill.id, `${eve}T18:00:00+05:00`]);
+    await asOwner('UPDATE supplier_cheque_event SET created_at = $2 WHERE payment_part_id = (SELECT id FROM supplier_payment_part WHERE purchase_bill_id = $1)', [chequeBill.bill.id, `${eve}T18:00:00+05:00`]);
     expect(mine(await preview())[1]).toBe('-600.00');
     // The same supplier totals per name as the supplier's own list, once every record is dated before p_start.
     const own = await get(`/api/inventory/supplier-balances/${bills}/total`, 'Owner');

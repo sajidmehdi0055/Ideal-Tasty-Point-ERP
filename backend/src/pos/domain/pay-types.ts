@@ -8,15 +8,31 @@ import type { CustomerFollowUp, NoContactMark } from './follow-up-calls.js';
 import type { TaxMode } from './bill-math.js';
 import type { RidersOut } from './rider-types.js';
 import type { ApprovalRequest, PendingApprovalBrief, RefundBrief, Spare } from './approval-types.js';
+import type { TaxLine } from './bill-tax.js';
+import type { TaxGroup } from './tax-split.js';
 
 export type { PaymentState } from './order-types.js';
 export type MethodKind = 'CASH' | 'CARD' | 'ONLINE' | 'CREDIT' | 'BANK';
 
 export interface TaxSetting { mode: TaxMode; rate: Money; label: string }
-export interface BillSettings { tax: TaxSetting | null; receipt_header: string | null; receipt_footer: string | null }
+/** Mahir 11.3 (contract 2, 5): `rate` is the cash rate; `digital_rate` = `rate` while one rate is in force. */
+export interface TaxRatesSetting extends TaxSetting { digital_rate: Money }
+/** Mahir 11.3: the lines a tax invoice prints, as on the original. */
+export interface TaxInvoice { authority: string; registered_name: string; registration_no: string }
+export interface TaxInvoiceSetting { on: boolean; authority: string | null; registered_name: string | null; registration_no: string | null }
+/** What the setup screen may change. */
+export interface StoredBillSettings {
+  tax: TaxRatesSetting | null; receipt_header: string | null; receipt_footer: string | null;
+  bill_mark: string | null; tax_invoice: TaxInvoiceSetting;
+}
+export interface BillSettings extends StoredBillSettings { next_bill_number: number }
+/** What a caller reads: the registered name and number only with pos.bill.setup (else the keys are absent). They print from the bill's own copy. */
+export type ReadBillSettings = Omit<BillSettings, 'tax_invoice'> & { tax_invoice: Pick<TaxInvoiceSetting, 'on' | 'authority'> & Partial<TaxInvoiceSetting> };
 
 export interface PaymentMethod {
   id: string; name: string; kind: MethodKind; reference_required: boolean; sort_order: number; active: boolean;
+  /** Mahir 11.3: which of the two rates its payments carry (without effect while one rate is in force). */
+  tax_group: TaxGroup;
   /** Mahir 1.9 (mahir-1.9-pay-in-bank-contract.md 6, D-7): last 4 letters / digits of a BANK's account number, else null. */
   account_last4: string | null;
   /** The full account number (BANK, else null): only on the setup routes and only for a holder of pos.bill.setup (key absent otherwise). */
@@ -28,6 +44,8 @@ export interface BillPayment {
   id: string; refunded: Money;
   part_no: number; method_id: string; method_name: string; method_kind: MethodKind; amount: Money;
   reference: string | null; tendered: Money | null; change_due: Money | null;
+  /** Mahir 11.3: the group its money was taxed in; null on a bill of one rate. */
+  tax_group: TaxGroup | null;
   /** Left out for a caller without `customer.view` (MINOR-3). */
   customer?: { id: string; name: string; phone: string } | null;
 }
@@ -46,6 +64,8 @@ export interface Bill {
   discounts: { label: string; amount: Money }[];
   refunded_total: Money;
   refunds: RefundBrief[];
+  /** Mahir 11.3: `tax.amount` per rate; the number as printed; the tax invoice lines, null when it was off. */
+  tax_lines: TaxLine[]; bill_label: string; tax_invoice: TaxInvoice | null;
 }
 
 export interface CreditRequestPart { method_name: string; method_kind: MethodKind; amount: Money; tendered: Money | null; reference: string | null }
@@ -168,6 +188,8 @@ export interface LedgerEntry {
   balance_after: Money;
   bill_number: number | null; order_number: number | null; collection_number: number | null; credit_request_number: number | null;
   note: string | null; created_by_name: string; created_at: string;
+  /** Mahir 11.3: the bill's number as printed. */
+  bill_label: string | null;
 }
 export interface Collection {
   id: string; collection_number: number; customer: { id: string; name: string; phone: string };
@@ -198,6 +220,8 @@ export interface CashEntry {
   id: string; kind: 'FLOAT' | 'SALE' | 'COLLECTION' | 'CASH_IN' | 'CASH_OUT' | 'RIDER_CHANGE' | 'RIDER_CHANGE_BACK' | 'REFUND' | 'RIDER_DEBT';
   amount: Money; reason: string | null;
   bill_number: number | null; collection_number: number | null; created_at: string;
+  /** Mahir 11.3: the bill's number as printed. */
+  bill_label: string | null;
   rider_slip_number: number | null; rider_receipt_number: number | null;
   /** POS-5 (5.6). */
   refund_number: number | null; debt_payment_number: number | null; rider_name: string | null;
@@ -259,7 +283,7 @@ export interface Receipt {
   discounts: { label: string; amount: Money }[];
   subtotal: Money; discount_total: Money; tax: (TaxSetting & { amount: Money }) | null; total: Money;
   payments: { method_name: string; method_kind: MethodKind; amount: Money; reference: string | null;
-    tendered: Money | null; change_due: Money | null; customer_name: string | null }[];
+    tendered: Money | null; change_due: Money | null; customer_name: string | null; tax_group: TaxGroup | null }[];
   change_due: Money; paid_at: string | null;
   /** Left out for a caller without `customer.view` (MINOR-3): the receipt prints without the credit block. */
   credit?: { customer_name: string; customer_phone: string; outstanding_after: Money; advance_after: Money; approved_by_name: string | null } | null;
@@ -269,6 +293,10 @@ export interface Receipt {
   rider_name: string | null;
   /** Build note 19.2 item 17: the rider receipt that paid the bill ("Rider receipt 45"); null otherwise (and on an UNPAID_BILL). */
   rider_receipt_number: number | null;
+  /** Mahir 11.3, as on the bill. UNPAID_BILL: the line of the cash total, no label, no invoice; `digital_total`: paid digitally instead (two rates only). */
+  tax_lines: TaxLine[]; bill_label: string | null; tax_invoice: TaxInvoice | null; digital_total: Money | null;
+  /** The rate of `digital_total` (null with it). */
+  digital_rate: string | null;
 }
 
 /**

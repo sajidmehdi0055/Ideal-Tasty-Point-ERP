@@ -1,4 +1,5 @@
-import type { Notification as PgNotification, Pool, PoolClient } from 'pg';
+import type { Notification as PgNotification, Pool } from 'pg';
+import { holdClient, type HeldClient } from '../../platform/db/held-client.js';
 import type { WorkerLog } from './notification-worker.js';
 
 /**
@@ -9,7 +10,7 @@ import type { WorkerLog } from './notification-worker.js';
  * whatever it missed; polling covers the gap meanwhile.
  */
 export class PgChannelListener {
-  private client: PoolClient | null = null;
+  private held: HeldClient | null = null;
   private stopped = false;
   private retryTimer: NodeJS.Timeout | null = null;
   private failures = 0;
@@ -29,26 +30,40 @@ export class PgChannelListener {
 
   private async connect(isReconnect: boolean): Promise<void> {
     if (this.stopped) return;
-    let client: PoolClient | null = null;
+    let held: HeldClient | null = null;
     try {
-      client = await this.pool.connect();
-      client.on('notification', (message: PgNotification) => this.onNotify(message.channel, message.payload ?? ''));
-      client.on('error', () => this.lost(client!));
-      client.on('end', () => this.lost(client!));
-      for (const channel of this.channels) await client.query(`LISTEN ${channel}`);
-      this.client = client;
-      this.failures = 0;
-      if (isReconnect) this.onReconnect();
+      held = await holdClient(this.pool, () => this.lost());
+      held.client.on('notification', this.notified);
+      for (const channel of this.channels) await held.client.query(`LISTEN ${channel}`);
+      // Lost right after the last LISTEN was answered (no statement fails any more), or stopped meanwhile.
+      if (held.lost) throw held.lost;
+      if (this.stopped) {
+        this.giveBack(held, true);
+        return;
+      }
     } catch {
-      if (client) client.release(true);
+      if (held) this.giveBack(held, true);
       this.scheduleReconnect();
+      return;
     }
+    this.held = held;
+    this.failures = 0;
+    if (isReconnect) this.onReconnect();
   }
 
-  private lost(client: PoolClient): void {
-    if (this.client !== client) return;
-    this.client = null;
-    try { client.release(true); } catch { /* already released */ }
+  private readonly notified = (message: PgNotification) => this.onNotify(message.channel, message.payload ?? '');
+
+  private giveBack(held: HeldClient, broken: boolean): void {
+    held.client.off('notification', this.notified);
+    held.release(broken);
+  }
+
+  /** The LISTEN connection was lost; while it is still being set up (`held` not set) connect() sees that itself. */
+  private lost(): void {
+    const held = this.held;
+    if (!held) return;
+    this.held = null;
+    this.giveBack(held, true);
     if (!this.stopped) {
       this.log.warn({ channels: this.channels }, 'NOTIFICATION_LISTENER_LOST');
       this.scheduleReconnect();
@@ -68,28 +83,29 @@ export class PgChannelListener {
 
   /** The backend pid of the LISTEN connection (tests end it to prove the reconnect). */
   async backendPid(): Promise<number | null> {
-    if (!this.client) return null;
-    const result = await this.client.query<{ pid: number }>('SELECT pg_backend_pid() AS pid');
+    if (!this.held) return null;
+    const result = await this.held.client.query<{ pid: number }>('SELECT pg_backend_pid() AS pid');
     return result.rows[0]?.pid ?? null;
   }
 
   get connected(): boolean {
-    return this.client !== null;
+    return this.held !== null;
   }
 
   async stop(): Promise<void> {
     this.stopped = true;
     if (this.retryTimer) clearTimeout(this.retryTimer);
     this.retryTimer = null;
-    const client = this.client;
-    this.client = null;
-    if (client) {
+    const held = this.held;
+    this.held = null;
+    if (held) {
+      let broken = false;
       try {
-        await client.query('UNLISTEN *');
-        client.release();
+        await held.client.query('UNLISTEN *');
       } catch {
-        client.release(true);
+        broken = true;
       }
+      this.giveBack(held, broken);
     }
   }
 }

@@ -1,6 +1,7 @@
 import { MONTHS } from '../../../lib/format';
 import { formatQuantityValue, parseQuantity, QUANTITY_DECIMALS, QUANTITY_INPUT_PATTERN, toDecimalString } from '../quantity';
-import type { DiscountType, PaymentMethod, PaymentStatus, PurchaseBillInput } from './types';
+import { checkParts, isBlank, newPart, sumOfParts, type PartDraft, type PartErrors } from '../../purchasing/payment-parts/parts-form';
+import type { DiscountType, MoneyAccount, PurchaseBillInput } from './types';
 
 const SCALE = 10n ** BigInt(QUANTITY_DECIMALS);
 const PLAIN_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -90,28 +91,24 @@ export function formatGrNumber(value: string | number): string {
   return /^\d+$/.test(text) ? `GR-${text.padStart(6, '0')}` : text;
 }
 
-/** Payment choice of the form (D-5 statuses). */
-export type PaymentChoice = PaymentStatus;
-
 export interface BillForm {
   discountType: DiscountType;
   discount: string;
   tax: string;
   charges: string;
-  payment: PaymentChoice;
-  /** Typed amount for PARTLY; PAID uses the total, UNPAID 0. */
-  paid: string;
-  method: PaymentMethod | '';
+  /** The money given now, in parts (Mahir 10.4a); an untouched one is no part. */
+  parts: readonly PartDraft[];
 }
 
-export const EMPTY_BILL_FORM: BillForm = { discountType: 'AMOUNT', discount: '', tax: '', charges: '', payment: 'UNPAID', paid: '', method: '' };
+export const EMPTY_BILL_FORM: BillForm = { discountType: 'AMOUNT', discount: '', tax: '', charges: '', parts: [newPart(1)] };
 
 export interface BillErrors {
   discount?: string | undefined;
   tax?: string | undefined;
   charges?: string | undefined;
+  /** About the money given as a whole. */
   paid?: string | undefined;
-  method?: string | undefined;
+  parts?: PartErrors | undefined;
 }
 
 export interface BillSums {
@@ -131,12 +128,16 @@ function money(text: string): { value: bigint } | { error: string } {
   return { value: parseQuantity(trimmed) ?? 0n };
 }
 
+/** The parts to send: what was left empty is none. */
+export const givenParts = (form: Pick<BillForm, 'parts'>) => form.parts.filter(part => !isBlank(part));
+export const PAID_OVER_TOTAL = 'Jitna diya woh bill ke total se zyada nahi ho sakta.';
+
 /**
  * The bill's sums and the client checks of contract 5.1 (the server stays the
  * final guard). `input` is the `bill` block to send when nothing is wrong.
  * With no items amount yet (no valid line) only the field formats are checked.
  */
-export function computeBill(items: bigint, form: BillForm): { sums: BillSums; errors: BillErrors; input?: PurchaseBillInput } {
+export function computeBill(items: bigint, form: BillForm, accounts: readonly MoneyAccount[] = []): { sums: BillSums; errors: BillErrors; input?: PurchaseBillInput } {
   const errors: BillErrors = {};
   const sums: BillSums = { items, discount: null, tax: null, charges: null, total: null, paid: null, balance: null };
 
@@ -164,19 +165,15 @@ export function computeBill(items: bigint, form: BillForm): { sums: BillSums; er
     sums.total = roundToPaisa(items - sums.discount + sums.tax + sums.charges);
   }
 
-  if (form.payment === 'UNPAID') sums.paid = 0n;
-  else if (form.payment === 'PAID') sums.paid = sums.total;
-  else {
-    const typed = money(form.paid);
-    if ('error' in typed) errors.paid = typed.error;
-    else if (typed.value <= 0n) errors.paid = 'Enter the amount paid, above zero.';
-    else if (sums.total !== null && typed.value >= sums.total) errors.paid = 'Kuch diya is less than the bill total; choose Poora diya for the whole bill.';
-    else sums.paid = typed.value;
-  }
-  if (sums.paid !== null && sums.total !== null) sums.balance = sums.total - sums.paid;
-  if (sums.paid !== null && sums.paid > 0n && !form.method) errors.method = 'Choose how it was paid.';
+  const given = givenParts(form);
+  // Whole paisa to millionths, the unit of the other sums.
+  sums.paid = sumOfParts(given) * PAISA_STEP;
+  const checked = checkParts(given, accounts, null);
+  if ('errors' in checked) errors.parts = checked.errors;
+  else if (sums.total !== null && sums.paid > sums.total) errors.paid = PAID_OVER_TOTAL;
+  if (sums.total !== null) sums.balance = sums.total - sums.paid;
 
-  if (Object.keys(errors).length > 0 || sums.discount === null || sums.tax === null || sums.charges === null || sums.paid === null) {
+  if (Object.keys(errors).length > 0 || sums.discount === null || sums.tax === null || sums.charges === null || 'errors' in checked) {
     return { sums, errors };
   }
   const discountText = 'value' in discountValue ? toDecimalString(discountValue.value) : '0';
@@ -186,7 +183,7 @@ export function computeBill(items: bigint, form: BillForm): { sums: BillSums; er
     tax_amount: toDecimalString(sums.tax),
     other_charges: toDecimalString(sums.charges),
     amount_paid: toDecimalString(sums.paid),
-    ...(sums.paid > 0n && form.method ? { payment_method: form.method } : {}),
+    payments: checked.parts,
   };
   return { sums, errors, input };
 }

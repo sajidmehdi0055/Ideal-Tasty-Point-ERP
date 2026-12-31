@@ -3,6 +3,7 @@ import { boolParam } from '../../platform/validation/schemas.js';
 import { cursorParam, dateParam, limitParam, PAGE_DEFAULT_LIMIT, searchParam, timestampText } from '../../inventory/domain/paging.js';
 import { CUSTOMER_LISTS } from './customer-lists.js';
 import { approverSchema, createOrderSchema, freeText, requireDeliveryCustomer } from './order-schemas.js';
+import { BILL_MARK } from './bill-tax.js';
 import { idSchema, nameText, noRefused, normaliseMoney, refusedMessage } from './schemas.js';
 import { karachiToday } from '../../platform/text/karachi-date.js';
 import { codePoints } from '../../platform/text/plain-text.js';
@@ -352,15 +353,21 @@ const receiptText = (max: number, field: string) => z.string().max(4 * max)
 const noRefusedLine = (line: string) => noRefused(line);
 
 const RATE = /^[0-9]{1,2}(\.[0-9]{1,2})?$/;
+const taxRate = z.string().regex(RATE, 'rate: 0.01 … 99.99').transform(normaliseMoney).transform(value => value.replace(/^0(?=[0-9])/, ''))
+  .refine(value => value !== '0.00', 'rate: 0.01 … 99.99');
+/** Empty -> null. */
+const emptyIsNull = z.string().trim().transform(value => (value === '' ? null : value));
+const invoiceText = (max: number) => emptyIsNull.pipe(nameText(max).nullable()).nullable().optional();
+/** Mahir 11.3 (contract 5): the keys that slice added are optional; one that is missing keeps what is stored. */
 export const billSettingsSchema = z.object({
-  tax: z.object({
-    mode: z.enum(['EXCLUSIVE', 'INCLUSIVE']),
-    rate: z.string().regex(RATE, 'rate: 0.01 … 99.99').transform(normaliseMoney).transform(value => value.replace(/^0(?=[0-9])/, ''))
-      .refine(value => value !== '0.00', 'rate: 0.01 … 99.99'),
-    label: nameText(20),
-  }).strict().nullable(),
+  tax: z.object({ mode: z.enum(['EXCLUSIVE', 'INCLUSIVE']), rate: taxRate, digital_rate: taxRate.optional(), label: nameText(20) }).strict().nullable(),
   receipt_header: receiptText(300, 'Receipt header'),
   receipt_footer: receiptText(200, 'Receipt footer'),
+  bill_mark: emptyIsNull.transform(value => value?.toUpperCase() ?? null)
+    .refine(value => value === null || BILL_MARK.test(value), 'bill_mark: 1 … 8 letters or digits, starting with a letter').nullable().optional(),
+  tax_invoice: z.object({ on: z.boolean().optional(), authority: invoiceText(20), registered_name: invoiceText(100), registration_no: invoiceText(30) }).strict().optional(),
+  method_groups: z.array(z.object({ method_id: idSchema, tax_group: z.enum(['CASH', 'DIGITAL']) }).strict()).max(200)
+    .refine(list => new Set(list.map(x => x.method_id)).size === list.length, 'each payment method once').optional(),
 }).strict();
 export type BillSettingsInput = z.infer<typeof billSettingsSchema>;
 

@@ -279,6 +279,8 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = Object.freeze
   p('Dashboard', 'dashboard.supplier.view', 'See what is owed to suppliers on the dashboard'),
   p('Administration', 'users.manage', 'Users, password resets, permissions', true),
   p('Administration', 'data.import', 'Import master data and opening stock from CSV files', true),
+  // Mahir 11.1 (mahir-11.1-activity-contract.md 6; PKQ-274): each section of the log also needs the person's own view code; no role starts with it.
+  p('Administration', 'activity.view', 'See the activity log (who did what) and the order trail'),
 ].map(definition => Object.freeze({ ...definition, requires: Object.freeze([...definition.requires]) })));
 
 export type PermissionCode = string;
@@ -305,8 +307,9 @@ export function isOwnerManagerOnly(code: string): boolean {
  * may tick them for a role or a person. Seeded by no migration for MANAGER (202612310500 seeds only accounts.entry.record).
  * DASH-1 (PKQ-280): nor the dashboard's supplier figure (202612310650 seeds only dashboard.view for MANAGER).
  * Mahir 9.4 (contract 5): nor the customer list as a file; no role starts with that one.
+ * Mahir 11.1 (contract 6): nor the activity log; no role starts with that one either.
  */
-export const MANAGER_NOT_STARTING_CODES: ReadonlySet<string> = new Set(['accounts.ledger.view', 'accounts.chart.manage', 'accounts.period.lock', 'dashboard.supplier.view', 'customer.export']);
+export const MANAGER_NOT_STARTING_CODES: ReadonlySet<string> = new Set(['accounts.ledger.view', 'accounts.chart.manage', 'accounts.period.lock', 'dashboard.supplier.view', 'customer.export', 'activity.view']);
 /** Manager starting permissions: every grantable code except MANAGER_NOT_STARTING_CODES. */
 export const MANAGER_STARTING_CODES: readonly string[] = Object.freeze(GRANTABLE_CODES.filter(code => !MANAGER_NOT_STARTING_CODES.has(code)));
 

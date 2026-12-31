@@ -577,7 +577,7 @@ function RecipeForm({ detail, mode, initial, onSaved, onStale, onPending }: Reci
           <thead>
             <tr className="border-b border-line bg-canvas-sunken text-left text-[11.5px] font-semibold uppercase tracking-wide text-ink-muted">
               <th className="w-8 px-3 py-2">#</th>
-              <th className="px-2 py-2">Stock item</th>
+              <th className="min-w-60 px-2 py-2">Stock item</th>
               <th className="w-56 px-2 py-2">Unit</th>
               <th className="w-28 px-2 py-2">Quantity</th>
               <th className="w-32 px-2 py-2">= Base</th>

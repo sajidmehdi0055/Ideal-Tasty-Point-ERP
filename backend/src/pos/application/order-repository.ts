@@ -3,7 +3,7 @@ import type { Page } from '../../inventory/domain/paging.js';
 import type { AddLinesInput, CancellationsQuery, CreateOrderInput, DaysQuery, OrderFilters, OrdersQuery, SettingsInput } from '../domain/order-schemas.js';
 import type { DayCloseInput } from '../domain/rider-schemas.js';
 import type {
-  BusinessDay, KdsBoard, KdsTicket, OrderCancellationRow, OrderListSummary, OrderSettings, PosOrder, PosOrderListRow, PosOrderRow, PosStart,
+  BusinessDay, DeliveryCounts, DeliveryListRow, KdsBoard, KdsTicket, OrderCancellationRow, OrderListSummary, OrderSettings, PosOrder, PosOrderListRow, PosOrderRow, PosStart,
 } from '../domain/order-types.js';
 import type { MenuItemRow, Versioned } from '../domain/types.js';
 import type { Spare } from '../domain/approval-types.js';
@@ -49,9 +49,11 @@ export interface PosOrderRepository {
   addLines(orderId: string, body: AddLinesInput, retry: { key: string; hash: string }, auth: AuthContext): Promise<OrderAnswer>;
   done(orderId: string, confirmNotReady: boolean, auth: AuthContext): Promise<PosOrder>;
   /** POS-2 board rows; Mahir 2.3 (mahir-2-order-lists-contract.md 4): widened filters, `view=full` rows are PosOrderListRow. */
-  listOrders(query: OrdersQuery, auth: AuthContext): Promise<Page<PosOrderRow | PosOrderListRow>>;
+  listOrders(query: OrdersQuery, auth: AuthContext): Promise<Page<PosOrderRow | PosOrderListRow | DeliveryListRow>>;
   /** Mahir 2.3: the totals of every order the filters match. */
   orderSummary(filters: OrderFilters, auth: AuthContext): Promise<OrderListSummary>;
+  /** UI Counter 5: the chips' counts; null when the branch has no business day. */
+  deliveryCounts(filters: OrderFilters, auth: AuthContext): Promise<DeliveryCounts | null>;
   /** Mahir 2.3: at most `cap + 1` full rows in list order (the service refuses more than `cap`). */
   exportOrders(filters: OrderFilters, cap: number, auth: AuthContext): Promise<PosOrderListRow[]>;
   /** Mahir 2.2: whole-order and line cancellations with their order and spare states, newest first. */

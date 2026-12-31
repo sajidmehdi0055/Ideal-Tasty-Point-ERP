@@ -1,6 +1,8 @@
 interface Breadcrumb {
   title: string;
   crumbs: string[];
+  /** The address of a crumb above the page, where the design makes it a link (Mahir 11.1). */
+  links?: Readonly<Record<string, string>>;
 }
 
 export function getBreadcrumb(pathname: string): Breadcrumb {
@@ -89,6 +91,9 @@ export function getBreadcrumb(pathname: string): Breadcrumb {
   }
   // Mahir 7.3.
   if (pathname === '/admin/devices') return { title: 'Devices and logins', crumbs: ['Users', 'Devices and logins'] };
+  // Mahir 11.1.
+  if (pathname === '/admin/activity') return { title: 'Activity', crumbs: ['Users', 'Activity'] };
+  if (pathname === '/admin/activity/order-trail') return { title: 'Order trail', crumbs: ['Users', 'Activity', 'Order trail'], links: { Activity: '/admin/activity' } };
   // Mahir 7.1 (mahir-7.1-custom-roles-contract 7).
   if (pathname === '/admin/permissions/compare') {
     return { title: 'Compare all roles', crumbs: ['Users', 'Roles & permissions', 'Compare all roles'] };
@@ -143,6 +148,7 @@ export function getBreadcrumb(pathname: string): Breadcrumb {
   if (pathname === '/pos/reports/hours') return { title: 'Hourly sales', crumbs: ['Sale reports', 'Hourly sales'] };
   if (pathname === '/pos/reports/cancellations') return { title: 'Cancellations', crumbs: ['Sale reports', 'Cancellations'] };
   if (pathname === '/pos/reports/discounts') return { title: 'Discounts', crumbs: ['Sale reports', 'Discounts'] };
+  if (pathname === '/pos/reports/menu-engineering') return { title: 'Menu engineering', crumbs: ['Sale reports', 'Menu engineering'] };
   if (pathname === '/pos/reports/timing') return { title: 'Kitchen & delivery time', crumbs: ['Sale reports', 'Kitchen & delivery time'] };
   if (pathname === '/pos/reports/waiters') return { title: 'Waiter', crumbs: ['Sale reports', 'Waiter'] };
   if (pathname === '/pos/reports/day') return { title: 'Day report', crumbs: ['Sale reports', 'Day report'] };

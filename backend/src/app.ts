@@ -130,6 +130,9 @@ import { registerPosRoutes } from './pos/api/register-pos.js';
 import { registerStaticFrontend } from './http/static-frontend.js';
 import { registerDashboardRoutes } from './dashboard/api/register-dashboard.js';
 import { DashboardService } from './dashboard/application/dashboard-service.js';
+import { registerActivityRoutes } from './activity/api/register-activity.js';
+import { ActivityService } from './activity/application/activity-service.js';
+import { OrderService } from './pos/application/order-service.js';
 import {
   registerNotifications, type NotificationModuleOptions, type NotificationRuntime,
 } from './notifications/api/register-notifications.js';
@@ -469,6 +472,8 @@ export function buildApp(options: AppOptions) {
     registerPosOrderRoutes(app, options.posOrderRepository, authProvider, stationRefusal, approverVerifier);
     // DASH-1: the owner's dashboard, read only, on the shared pool.
     registerDashboardRoutes(app, new DashboardService(options.notifications?.pool), authProvider);
+    // Mahir 11.1: the activity log and the order trail, read only, on the shared pool.
+    registerActivityRoutes(app, new ActivityService(options.notifications?.pool, new OrderService(options.posOrderRepository)), authProvider);
   }
   if (options.posRiderRepository) {
     registerPosRiderRoutes(app, options.posRiderRepository, authProvider);

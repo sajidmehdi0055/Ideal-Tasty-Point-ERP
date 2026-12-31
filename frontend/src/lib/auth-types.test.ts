@@ -37,7 +37,7 @@ describe('fakeUser defaults follow ADR-0015 starting values', () => {
   it('Manager has every grantable code but the three accounting codes he does not start with (Mahir 10.1), and none of the Owner-only ones', () => {
     const manager = fakeUser('MANAGER');
     expect(manager.permissions).toEqual(GRANTABLE_CODES.filter(code => !MANAGER_NOT_STARTING_CODES.includes(code)));
-    expect(MANAGER_NOT_STARTING_CODES).toEqual(['accounts.ledger.view', 'accounts.chart.manage', 'accounts.period.lock', 'dashboard.supplier.view', 'customer.export']);
+    expect(MANAGER_NOT_STARTING_CODES).toEqual(['accounts.ledger.view', 'accounts.chart.manage', 'accounts.period.lock', 'dashboard.supplier.view', 'customer.export', 'activity.view']);
     expect(can(manager, 'accounts.entry.record')).toBe(true);
     for (const ownerOnly of PERMISSION_CATALOG.filter(item => item.owner_only)) {
       expect(can(manager, ownerOnly.code)).toBe(false);
@@ -59,9 +59,9 @@ describe('fakeUser defaults follow ADR-0015 starting values', () => {
     expect(userWith(['item.view']).role).toBe('STORE_KEEPER');
   });
 
-  it('the catalog fixture has the 117 codes (2 DASH-1 dashboard codes + ADR-0015 + ADR-0018 + data.import ADR-0017 + 5 requisition codes and 3 count codes ADR-0019 + 4 POS-1 codes + 7 POS-2 codes + 11 POS-3 codes + 7 POS-4 codes + 5 RCP-1 / PRD-0 codes + 10 POS-5 codes + 3 Mahir 5.5 wastage codes + 8 Mahir 4.4 supplier ledger codes + 2 Mahir 4.4 Part B price list codes + 2 Mahir 4.6 stock adjustment codes + 1 Mahir 4.7 count reason code + 6 Mahir 10.1 accounting codes + 4 Mahir 9.1 complaint and review codes + 2 Mahir 9.2 booking codes + customer.export of Mahir 9.4 + 2 CRM-3 follow-up codes; the 7 PUR-1 codes were removed with the Purchaser module), 13 of them Owner only', () => {
-    expect(ALL_CODES).toHaveLength(117);
-    expect(new Set(ALL_CODES).size).toBe(117);
+  it('the catalog fixture has the 118 codes (2 DASH-1 dashboard codes + ADR-0015 + ADR-0018 + data.import ADR-0017 + 5 requisition codes and 3 count codes ADR-0019 + 4 POS-1 codes + 7 POS-2 codes + 11 POS-3 codes + 7 POS-4 codes + 5 RCP-1 / PRD-0 codes + 10 POS-5 codes + 3 Mahir 5.5 wastage codes + 8 Mahir 4.4 supplier ledger codes + 2 Mahir 4.4 Part B price list codes + 2 Mahir 4.6 stock adjustment codes + 1 Mahir 4.7 count reason code + 6 Mahir 10.1 accounting codes + 4 Mahir 9.1 complaint and review codes + 2 Mahir 9.2 booking codes + customer.export of Mahir 9.4 + activity.view of Mahir 11.1 + 2 CRM-3 follow-up codes; the 7 PUR-1 codes were removed with the Purchaser module), 13 of them Owner only', () => {
+    expect(ALL_CODES).toHaveLength(118);
+    expect(new Set(ALL_CODES).size).toBe(118);
     expect(PERMISSION_CATALOG.filter(item => item.owner_only).map(item => item.code)).toEqual([
       'supplier.deactivate',
       // Mahir 4.4 (contract 6).

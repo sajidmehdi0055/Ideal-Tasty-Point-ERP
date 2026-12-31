@@ -16,6 +16,7 @@ import type { Approver } from '../application/approver-port.js';
 import {
   createExpenseHead, createMethod, listExpenseHeads, listMethods, patchExpenseHead, patchMethod, putBillSettings, readBillSettings,
 } from './bill-settings-store.js';
+import { settingsFor } from './bill-write.js';
 import { decideCreditRequest, getCreditRequest, listCreditRequests, withdrawCreditRequest } from './credit-request-store.js';
 import {
   collect, createCustomer, customerDetail, customerLedger, customerListsOverview, exportCustomers, listCustomers, openingBalance, updateCustomer,
@@ -92,7 +93,7 @@ export class PgPosPaymentRepository implements PosPaymentRepository {
   }
   requestBlacklist(customerId: string, reason: string, auth: AuthContext) { return requestCustomerBlacklist(this.pool, auth, customerId, reason); }
 
-  billSettings(auth: AuthContext) { return readBillSettings(readerFor(this.pool), auth.branchId); }
+  async billSettings(auth: AuthContext) { return settingsFor(await readBillSettings(readerFor(this.pool), auth.branchId), auth); }
   putBillSettings(input: BillSettingsInput, auth: AuthContext) { return putBillSettings(this.pool, auth, input); }
   methods(active: boolean | undefined, auth: AuthContext) { return listMethods(this.pool, auth.branchId, active); }
   createMethod(input: MethodCreateInput, auth: AuthContext) {

@@ -1,7 +1,7 @@
 import { safeStorageGet, safeStorageSet } from '../../../lib/safe-storage';
 import { computeBill, fromPaisa, paisaOf } from '../money';
 import { shortDate } from '../order/shared';
-import type { BillSettings, ChangeOut, Money, PosOrder, RiderHandover, RiderRow } from '../types';
+import type { BillSettings, ChangeOut, Money, PaymentMethod, PosOrder, RiderHandover, RiderRow, TaxGroup } from '../types';
 
 /**
  * Rider sums on the screen (docs/engineering/pos-4-contract.md 5.2 – 5.4,
@@ -23,6 +23,13 @@ export function isLate(dueAt: string | null, offsetMs: number, now: number = Dat
   if (!dueAt) return false;
   const at = Date.parse(dueAt);
   return !Number.isNaN(at) && at < now + offsetMs;
+}
+
+/** The methods a rider's money (and a bulk payment) may be taken by: active, not credit; cash first. */
+export function receiveMethods(methods: readonly PaymentMethod[]): PaymentMethod[] {
+  return methods
+    .filter(method => method.active && method.kind !== 'CREDIT')
+    .sort((a, b) => (a.kind === 'CASH' ? -1 : b.kind === 'CASH' ? 1 : a.sort_order - b.sort_order));
 }
 
 /** A rider who owes or has orders out. */
@@ -72,12 +79,20 @@ export type ReceiveMethodKind = 'CASH' | 'CARD' | 'ONLINE' | 'BANK';   // Mahir 
 
 /** One ticked line of the receive dialog. */
 export interface ReceiveLine {
-  handover: Pick<RiderHandover, 'id' | 'amount_due' | 'paid_before'>;
+  handover: Pick<RiderHandover, 'id' | 'amount_due' | 'digital_total' | 'paid_before'>;
   kind: ReceiveMethodKind;
+  /** Mahir 11.3: the group of the method (without effect while one tax rate is in force). */
+  group?: TaxGroup | undefined;
+}
+
+/** What is received for a hand-over: the slip's cash total, or its digital total when it was paid digitally (Mahir 11.3). */
+export function receivedFor({ handover, group }: Pick<ReceiveLine, 'handover' | 'group'>): Money {
+  if (handover.paid_before) return '0.00';
+  return group === 'DIGITAL' && handover.digital_total ? handover.digital_total : handover.amount_due;
 }
 
 export interface ReceiveTotals {
-  orders: Money; // Σ amount_due ticked
+  orders: Money; // Σ received for the ticked orders (amount_due; paid digitally the digital total)
   change: Money; // Σ change ticked
   cash: Money; // cash parts + change: what the cashier takes from the rider
   nonCash: Money; // card / online parts: "check the reference"
@@ -90,7 +105,7 @@ export function receiveTotals(lines: readonly ReceiveLine[], change: readonly Pi
   let cash = 0n;
   let nonCash = 0n;
   for (const line of lines) {
-    const amount = line.handover.paid_before ? 0n : paisaOf(line.handover.amount_due);
+    const amount = paisaOf(receivedFor(line));
     orders += amount;
     if (line.kind === 'CASH') cash += amount;
     else nonCash += amount;
