@@ -112,7 +112,7 @@ describe('AC-2, AC-3: the cost', () => {
     const r = await report(today);
     // 2 x 580 + 1 x (500 + 2 x 60) + 2 x 580 = 2 940; sale 2 000 + 1 100 + 2 000.
     expect(brief(r, combo.sizes[0].id)).toEqual([5, '5100.00', '588.00', '432.00', '2160.00']);
-    expect(rowOf(r, combo.sizes[0].id)).toMatchObject({ kind: 'DEAL', category_id: DEALS, category: 'Deals', cost_pct: '57.6', group: 'STAR', alone: true });
+    expect(rowOf(r, combo.sizes[0].id)).toMatchObject({ kind: 'DEAL', category_id: DEALS, category: 'Deals', cost_pct: '57.6', group: 'ALONE' });
     expect(r.addons).toMatchObject({ sale: '150.00', cost: '70.00', profit: '80.00', without_cost: 0, rows: [{ key: m.cheese, name: 'Extra cheese', quantity: 1, cost: '70.00', state: 'KNOWN' }] });
     // The two deals stand in two item categories of the menu and are one group here, never in those.
     const all = await report(DAY1, today);
@@ -140,7 +140,7 @@ describe('AC-2, AC-3: the cost', () => {
 describe('AC-4: a cost that is not known', () => {
   it('no recipe is apart and in no average; a rate missing on one order type only counts where that type was sold', async () => {
     const r = await report(today);
-    expect(rowOf(r, formula.sizes[0].id)).toMatchObject({ state: 'NO_RECIPE', group: null, cost: null, cost_pct: null, profit: null, profit_each: null, share: null, price: '200.00', sale: '200.00', alone: false });
+    expect(rowOf(r, formula.sizes[0].id)).toMatchObject({ state: 'NO_RECIPE', group: null, cost: null, cost_pct: null, profit: null, profit_each: null, share: null, price: '200.00', sale: '200.00' });
     expect(r).toMatchObject({ apart: { items: 1, sale: '200.00' }, totals: { no_recipe: 1, no_rate: 0 } });
     expect(brief(r, wrap.sizes[0].id)).toEqual([3, '1200.00', '150.00', '250.00', '750.00']);
     // The wrap alone is compared in its category: 3 pieces, not 4.
@@ -184,7 +184,7 @@ describe('AC-5, AC-6: groups, filters and the period before', () => {
     // Pepsi 2, mango 1, medium 3 of today: average 2 a row, 70 % = 1.4; profit (120 + 210 + 2 068) / 6 = 399.67.
     expect(r.categories.find((x: Json) => x.key === baseCategory)).toMatchObject({ items: 3, quantity: 6, sells_from: 2, earns_from: '399.67', profit_each: '399.67', counts: { STAR: 1, SELLS: 1, EARNS: 0, NEITHER: 1 } });
     expect([m.pizza.medium, m.pepsi.size, m.mango.size].map(id => rowOf(r, id)!.group)).toEqual(['STAR', 'SELLS', 'NEITHER']);
-    for (const more of [`&category_id=${baseCategory}`, `&category_id=${DEALS}`, '&group=STAR', '&group=APART', `&group=SELLS&category_id=${baseCategory}`]) {
+    for (const more of [`&category_id=${baseCategory}`, `&category_id=${DEALS}`, '&group=STAR', '&group=ALONE', '&group=APART', `&group=SELLS&category_id=${baseCategory}`]) {
       const one = await report(today, today, more);
       const keys = one.rows.map((x: Json) => x.key);
       expect([more, one.rows]).toEqual([more, r.rows.filter((x: Json) => keys.includes(x.key))]);
@@ -279,11 +279,11 @@ describe('AC-8: the closed days in memory', () => {
     await recipe(m.mango.size, [rs(90), BOX()]);
     await asOwner('UPDATE menu_item SET name = $2, category_id = $3 WHERE id = $1', [m.mango.id, 'Aam ras', comboCategory]);
     try {
-      expect(await mango()).toMatchObject({ name: 'Aam ras', category_id: comboCategory, cost: '90.00', alone: true, group: 'STAR' });
-      // PKQ-358: at a loss the only item of its category is no star, and the line of good profit does not go below 0.
+      expect(await mango()).toMatchObject({ name: 'Aam ras', category_id: comboCategory, cost: '90.00', group: 'ALONE' });
+      // PKQ-360: the only item of its category is compared with nothing, also at a loss; the line of good profit does not go below 0.
       await recipe(m.mango.size, [rs(9000), BOX()]);
-      expect(await mango()).toMatchObject({ alone: true, group: 'SELLS', profit_each: expect.stringMatching(/^-/) });
-      expect((await report(DAY2)).categories.find((x: Json) => x.key === comboCategory)).toMatchObject({ earns_from: '0.00', profit_each: expect.stringMatching(/^-/), counts: { STAR: 0, SELLS: 1, EARNS: 0, NEITHER: 0 } });
+      expect(await mango()).toMatchObject({ group: 'ALONE', profit_each: expect.stringMatching(/^-/) });
+      expect((await report(DAY2)).categories.find((x: Json) => x.key === comboCategory)).toMatchObject({ earns_from: '0.00', profit_each: expect.stringMatching(/^-/), counts: { STAR: 0, SELLS: 0, EARNS: 0, NEITHER: 0, ALONE: 1 } });
       await recipe(m.mango.size, [rs(90), BOX()]);
     } finally { await asOwner('UPDATE menu_item SET name = $2, category_id = $3 WHERE id = $1', [m.mango.id, name, baseCategory]); }
     expect((await mango()).category).toBe(category);
