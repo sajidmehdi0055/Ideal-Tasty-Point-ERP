@@ -26,7 +26,7 @@ Module: POS reports, with one new read contract offered by Inventory. Screen lis
 - **M-9** Sells: `10 x q x N >= 7 x Q`. Earns: `p >= 0` and `p x Q >= P x q` (a loss never earns: PKQ-358). Whole numbers and paisa in `bigint`, no division, no floating point; equal counts as yes. STAR both; SELLS; EARNS; NEITHER. Rows apart are in neither average (requirement: "apart from the groups and the averages").
 - **M-10** The groups follow days and order type. Category and group choose what is **shown** and never move an average or a share. "% munafa" = of the whole report's profit; "—" when that is 0 or less.
 - **M-11** Chart lines: quantity = the smallest whole number that sells, `ceil(7Q / 10N)`; profit = P / Q in Rs, or 0 when that is a loss. Both come from the server. Price, cost and profit each are rounded each by itself (2 decimals, half away from zero), so they can differ by 0.01; the group uses the unrounded figures.
-- **M-12** A loss shows with a minus, in red. It never counts as good profit (PKQ-358), so it is SELLS or NEITHER. A category with one item: STAR, or SELLS at a loss, with a note "is category mein ek hi item hai". DEFAULT, Q-2.
+- **M-12** A loss shows with a minus, in red. It never counts as good profit (PKQ-358), so it is SELLS or NEITHER. The only item its category compares (also when others there have no known cost, also at a loss) is ALONE, "Muqabla nahi": in none of the four (PKQ-360).
 
 **The period before**
 - **M-13** k = different business dates held in the range (an open day counts); before = the last k business dates held before `from`. Closed days have no row, so they are skipped. Fewer than k: those there are, and the page says how many; none: "—".
@@ -57,7 +57,7 @@ GET only: `/api/pos/reports/menu-engineering?view=summary|items&from&to&order_ty
 
 - **Both `pos.report.view` and `item.cost.view`** on both routes, before the query is parsed: 401, else 403 `FORBIDDEN`. Kitchen and Station logins 403 even with both, as Food cost. With only one of the two: no menu entry (`alsoRequires`), the address shows the no-permission page, and Item sale or Food cost stay as they are. By the starting rights: Owner and Manager; the Accountant has only the first. No new permission.
 - Branch from the AuthContext in every statement of both modules; another branch's category gives an empty list. Errors as 8.1 to 8.6, no new code.
-- Answer: head as 8.3's; `previous: { from, to, days, wanted } | null`; `totals { items, no_recipe, no_rate, sale, cost, cost_pct, profit, profit_pct }`; `groups[]` (items, profit, share; its rows); `categories[]` (figures, counts per group, `sells_from`, `earns_from`); `rows[]` (key, kind, names, quantity, price, cost, cost_pct, profit each, sale, profit, share, group or null, state, `previous_group`, `alone`); `apart { items, sale }`; `addons { sale, cost, profit, without_cost }`; `server_time`. Money and % as text.
+- Answer: head as 8.3's; `previous: { from, to, days, wanted } | null`; `totals { items, no_recipe, no_rate, sale, cost, cost_pct, profit, profit_pct }`; `groups[]` (items, profit, share; its rows); `categories[]` (figures, counts per group, `sells_from`, `earns_from`); `rows[]` (key, kind, names, quantity, price, cost, cost_pct, profit each, sale, profit, share, group or `ALONE` or null, state, `previous_group`); `apart { items, sale }`; `addons { sale, cost, profit, without_cost }`; `server_time`. Money and % as text.
 
 ## 5. Not touched
 
@@ -83,7 +83,7 @@ Figures and answers of 8.1 to 8.6, Item sale and Food cost (but 1.3); recipes, r
 | # | Question | Recommended | Until he answers |
 |---|---|---|---|
 | Q-1 | An item sold at a loss can still be "Star" when its category earns even less. May a loss count as "achha munafa"? | No: a loss never counts as good profit | **Answered 2026-12-31 (PKQ-358): "Nuqsan mein bikne wala item kabhi Star na ho."** |
-| Q-2 | A category with one item: that item is always "Star". Leave it, or "Muqabla nahi"? | "Muqabla nahi" | Star, with the note |
+| Q-2 | A category with one item: that item is always "Star". Leave it, or "Muqabla nahi"? | "Muqabla nahi" | **Answered 2026-12-31 (PKQ-360): "Muqabla nahi".** |
 | Q-3 | Add-ons: a line of their own, or their profit inside the cards? | A line of their own | The same |
 
 Told to the owner, not asked: M-8 (today's cost for both periods), M-15, discounts are not taken off (M-1).
@@ -130,3 +130,5 @@ After the review of `b1fd9927` (PASS WITH NOTES), each with a test that fails wi
 - Star: a red line when an item of the group (also one below the five) is sold at a loss, with the rule that put it there. The rule is unchanged (Q-1).
 
 After the owner's answer to Q-1 (2026-12-31, PKQ-358): a loss (below 0, unrounded) never earns; no profit and no loss is compared as before. So an item at a loss moves from Star to "Bikta hai, munafa kam", and from "Munafa hai, bikta kam" to "Dono kam" (the same rule, told to the owner). The chart's lying line does not go below 0, so that a point stands in the part of its group. The red line under Star is gone: nothing is left to warn of. The period before follows the same rule.
+
+After the owner's answer to Q-2 (2026-12-31, PKQ-360): the only item its category compares is "Muqabla nahi" in the list, the CSV, the filter "Kahan hai" and the period before; the field `alone` is gone, the group `ALONE` says it. Khulasa names these items in one line under the category table, and the table has a fifth count when there are any; they stay in every total and share. Such a category shows a sentence in place of the chart. An item alone at a loss is "Muqabla nahi" too, its loss in red.

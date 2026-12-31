@@ -5,7 +5,9 @@ import type { Money } from '../types';
 export type MenuView = 'summary' | 'items';
 /** Sells and earns; sells only; earns only; neither. */
 export type MenuGroup = 'STAR' | 'SELLS' | 'EARNS' | 'NEITHER';
-export type GroupFilter = MenuGroup | 'APART';
+/** ALONE: the only item its category compares, so it is in none of the four. */
+export type MenuPlace = MenuGroup | 'ALONE';
+export type GroupFilter = MenuPlace | 'APART';
 export interface MenuEngineeringFilters {
   view: MenuView;
   from: string;
@@ -47,16 +49,14 @@ export interface MenuRow {
   profit: Money | null;
   share: string | null;
   /** Null = apart. */
-  group: MenuGroup | null;
-  previous_group: MenuGroup | 'NEW' | 'NOT_SOLD' | null;
-  /** The only item its category compares. */
-  alone: boolean;
+  group: MenuPlace | null;
+  previous_group: MenuPlace | 'NEW' | 'NOT_SOLD' | null;
 }
 export interface MenuCategory extends MenuFigures {
   key: string;
   name: string;
   items: number;
-  counts: Record<MenuGroup, number>;
+  counts: Record<MenuPlace, number>;
   /** The lines of the chart. */
   sells_from: number;
   earns_from: Money;
@@ -76,7 +76,7 @@ export interface MenuEngineeringReport {
   /** Of the rows with a known cost. */
   totals: MenuFigures & { items: number; no_recipe: number; no_rate: number; profit_pct: string | null };
   /** `rows`: the keys of its rows, most profit first. */
-  groups: { key: MenuGroup; items: number; profit: Money; share: string | null; rows: string[] }[];
+  groups: { key: MenuPlace; items: number; profit: Money; share: string | null; rows: string[] }[];
   categories: MenuCategory[];
   rows: MenuRow[];
   apart: { items: number; sale: Money };

@@ -6,8 +6,8 @@ import { money } from '../domain/bill-math.js';
 import type { ClosedDayCache } from '../domain/closed-day-cache.js';
 import { DEALS, type ItemRow } from '../domain/item-sales.js';
 import {
-  categorySum, earnsFrom, figuresOf, groupOf, MENU_GROUPS, profitOf, sellsFrom, type CategorySum, type MenuAddon, type MenuCostState, type MenuEngineeringQuery,
-  type MenuEngineeringReport, type MenuGroup, type MenuRow, type Sold,
+  categorySum, earnsFrom, figuresOf, groupOf, MENU_PLACES, profitOf, sellsFrom, type CategorySum, type MenuAddon, type MenuCostState, type MenuEngineeringQuery,
+  type MenuEngineeringReport, type MenuPlace, type MenuRow, type Sold,
 } from '../domain/menu-engineering.js';
 import { ORDER_TYPES, type OrderType } from '../domain/order-types.js';
 import { average, share, type ReportDay } from '../domain/sales-report.js';
@@ -90,7 +90,7 @@ function costOf(entries: readonly Row[], names: Names, costs: Costs): { state: M
   return { state: states.has('NO_RECIPE') ? 'NO_RECIPE' : states.has('NO_RATE') ? 'NO_RATE' : 'KNOWN', cost };
 }
 
-interface Measured extends Sold { row: ItemRow; category_id: string; state: MenuCostState; group: MenuGroup | null }
+interface Measured extends Sold { row: ItemRow; category_id: string; state: MenuCostState; group: MenuPlace | null }
 /** The items and deals of a period with their group (M-9), and the sums each category compares with. */
 function measure(entries: readonly Row[], names: Names, costs: Costs) {
   const own = groupBy(entries.filter(x => x.addon_id === null), x => String(x.size_id));
@@ -174,7 +174,7 @@ export async function menuEngineeringReport(pool: Pool, auth: AuthContext, query
       && (query.group === undefined || (x.group ?? 'APART') === query.group)).sort(byProfit);
     const compared = shown.filter(x => x.group !== null);
     const apart = shown.filter(x => x.group === null);
-    const inGroup = (list: readonly Measured[], group: MenuGroup) => list.filter(x => x.group === group);
+    const inGroup = (list: readonly Measured[], group: MenuPlace) => list.filter(x => x.group === group);
     const categoryName = new Map([...names.categories.map(x => [x.id, x.name] as const), [DEALS, 'Deals'] as const]);
     const totals = figuresOf(compared, whole);
     const { category_options, days: held, open } = head(query, days, names, frame(entries));
@@ -186,7 +186,7 @@ export async function menuEngineeringReport(pool: Pool, auth: AuthContext, query
         ...totals, items: compared.length, no_recipe: apart.filter(x => x.state === 'NO_RECIPE').length, no_rate: apart.filter(x => x.state === 'NO_RATE').length,
         profit_pct: share(totals.profit, totals.sale),
       },
-      groups: MENU_GROUPS.map(key => {
+      groups: MENU_PLACES.map(key => {
         const list = inGroup(compared, key);
         const { profit, share: part } = figuresOf(list, whole);
         return { key, items: list.length, profit, share: part, rows: list.map(x => x.row.key) };
@@ -195,7 +195,7 @@ export async function menuEngineeringReport(pool: Pool, auth: AuthContext, query
         const list = compared.filter(x => x.category_id === key);
         return {
           key, name: categoryName.get(key)!, items: list.length, ...figuresOf(list, whole),
-          counts: Object.fromEntries(MENU_GROUPS.map(group => [group, inGroup(list, group).length])) as Record<MenuGroup, number>,
+          counts: Object.fromEntries(MENU_PLACES.map(group => [group, inGroup(list, group).length])) as Record<MenuPlace, number>,
           sells_from: sellsFrom(sum), earns_from: earnsFrom(sum),
         };
       }).sort((a, b) => Number(signedPaisa(b.profit) - signedPaisa(a.profit)) || a.name.localeCompare(b.name) || a.key.localeCompare(b.key)),
@@ -205,7 +205,7 @@ export async function menuEngineeringReport(pool: Pool, auth: AuthContext, query
           key: x.row.key, kind: x.row.kind as MenuRow['kind'], category_id: x.category_id, category: categoryName.get(x.category_id)!, name: x.row.name, size: x.row.size,
           only_size: x.row.only_size, state: x.state, quantity: x.quantity, sale: x.row.amount, price: x.row.price, cost: known && average(known.cost, x.quantity),
           cost_pct: known && known.cost_pct, profit_each: known && known.profit_each, profit: known && known.profit, share: known && known.share,
-          group: x.group, previous_group: previousGroup(x), alone: x.group !== null && sums.get(x.category_id)!.items === 1,
+          group: x.group, previous_group: previousGroup(x),
         };
       }),
       apart: { items: apart.length, sale: money(apart.reduce((sum, x) => sum + x.sale, 0n)) },

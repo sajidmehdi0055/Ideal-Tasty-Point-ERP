@@ -8,7 +8,7 @@ import { renderWithAuth } from '../../../test/auth';
 import { json, stubApi } from '../../catalog-settings/__tests__/fetch-routes';
 import { axis } from '../reports/MenuChart';
 import { MenuEngineeringPage } from '../reports/MenuEngineeringPage';
-import type { MenuCategory, MenuEngineeringReport, MenuGroup, MenuRow } from '../reports/menu-engineering-types';
+import type { MenuCategory, MenuEngineeringReport, MenuGroup, MenuPlace, MenuRow } from '../reports/menu-engineering-types';
 import { wholeRupees } from '../reports/sales-format';
 import { DAY } from './pos2-fixtures';
 
@@ -31,9 +31,9 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const row = (key: string, name: string, size: string | null, quantity: number, price: number, cost: number, group: MenuGroup, change: Partial<MenuRow> = {}): MenuRow => ({
+const row = (key: string, name: string, size: string | null, quantity: number, price: number, cost: number, group: MenuPlace, change: Partial<MenuRow> = {}): MenuRow => ({
   key, kind: 'ITEM', category_id: 'pizza', category: 'Pizza', name, size, only_size: false, state: 'KNOWN', quantity, sale: `${quantity * price}.00`, price: `${price}.00`, cost: `${cost}.00`,
-  cost_pct: ((cost / price) * 100).toFixed(1), profit_each: `${price - cost}.00`, profit: `${quantity * (price - cost)}.00`, share: '8.5', group, previous_group: group, alone: false, ...change,
+  cost_pct: ((cost / price) * 100).toFixed(1), profit_each: `${price - cost}.00`, profit: `${quantity * (price - cost)}.00`, share: '8.5', group, previous_group: group, ...change,
 });
 const none = { cost: null, cost_pct: null, profit_each: null, profit: null, share: null, group: null, previous_group: null } as const;
 const PIZZA = [
@@ -41,12 +41,12 @@ const PIZZA = [
   row('fl', 'Fajita Pizza', 'Large', 95, 1550, 690, 'EARNS', { previous_group: 'NEITHER' }), row('fm', 'Fajita Pizza', 'Medium', 150, 1050, 600, 'NEITHER', { previous_group: 'NEW' }), row('fs', 'Fajita Pizza', 'Small', 120, 690, 410, 'NEITHER', { previous_group: 'NOT_SOLD' }),
 ];
 const OTHERS = [
-  row('d', 'Family feast', null, 10, 100, 130, 'SELLS', { kind: 'DEAL', size: 'Deal', category_id: 'deals', category: 'Deals', alone: true, profit: '-300.00', profit_each: '-30.00', share: '-0.1', previous_group: null }),
+  row('d', 'Family feast', null, 10, 100, 130, 'ALONE', { kind: 'DEAL', size: 'Deal', category_id: 'deals', category: 'Deals', profit: '-300.00', profit_each: '-30.00', share: '-0.1', previous_group: null }),
   row('k', 'Chicken Karahi', 'Regular', 65, 1100, 1, 'STAR', { ...none, category_id: 'karahi', category: 'Karahi', only_size: true, state: 'NO_RECIPE' }),
   row('r', 'Egg rice', 'Full', 5, 200, 1, 'STAR', { ...none, category_id: 'karahi', category: 'Karahi', state: 'NO_RATE' }),
 ];
 const category = (key: string, name: string, change: Partial<MenuCategory> = {}): MenuCategory => ({
-  key, name, items: 6, quantity: 1335, sale: '1298250.00', cost: '696550.00', cost_pct: '53.7', profit: '601700.00', share: '100.0', profit_each: '450.71', counts: { STAR: 2, SELLS: 1, EARNS: 1, NEITHER: 2 },
+  key, name, items: 6, quantity: 1335, sale: '1298250.00', cost: '696550.00', cost_pct: '53.7', profit: '601700.00', share: '100.0', profit_each: '450.71', counts: { STAR: 2, SELLS: 1, EARNS: 1, NEITHER: 2, ALONE: 0 },
   sells_from: 156, earns_from: '450.71', ...change,
 });
 function answer(params: URLSearchParams, change: Partial<MenuEngineeringReport> = {}): MenuEngineeringReport {
@@ -58,8 +58,8 @@ function answer(params: URLSearchParams, change: Partial<MenuEngineeringReport> 
     category_options: [{ id: 'pizza', name: 'Pizza' }, { id: 'karahi', name: 'Karahi' }], previous: { from: '2026-11-02', to: '2026-11-30', days: 29, wanted: 29 },
     totals: { quantity: 1345, sale: '1299250.00', cost: '697850.00', cost_pct: '53.7', profit: '601400.00', share: '100.0', profit_each: '447.14', profit_pct: '46.3', items: rows.length - apart.length,
       no_recipe: apart.filter(x => x.state === 'NO_RECIPE').length, no_rate: apart.filter(x => x.state === 'NO_RATE').length },
-    groups: (['STAR', 'SELLS', 'EARNS', 'NEITHER'] as const).map(key => { const own = rows.filter(x => x.group === key); return { key, items: own.length, profit: '309700.00', share: '50.3', rows: own.map(x => x.key) }; }),
-    categories: [category('pizza', 'Pizza'), category('deals', 'Deals', { items: 1, profit: '-300.00', profit_each: '-30.00', share: '-0.1', counts: { STAR: 0, SELLS: 1, EARNS: 0, NEITHER: 0 }, earns_from: '0.00', sells_from: 7 })].filter(x => id === null || x.key === id),
+    groups: (['STAR', 'SELLS', 'EARNS', 'NEITHER', 'ALONE'] as const).map(key => { const own = rows.filter(x => x.group === key); return { key, items: own.length, profit: '309700.00', share: '50.3', rows: own.map(x => x.key) }; }),
+    categories: [category('pizza', 'Pizza'), category('deals', 'Deals', { items: 1, profit: '-300.00', profit_each: '-30.00', share: '-0.1', counts: { STAR: 0, SELLS: 0, EARNS: 0, NEITHER: 0, ALONE: 1 }, earns_from: '0.00', sells_from: 7 })].filter(x => id === null || x.key === id),
     rows, apart: { items: apart.length, sale: '155500.00' }, addons: { sale: '900.00', cost: '400.00', profit: '500.00', without_cost: 0, rows: [{ key: 'a', name: 'Cheese' }] }, server_time: 'now', ...change,
   };
 }
@@ -88,15 +88,16 @@ describe('Khulasa', () => {
     expect(screen.getByRole('region', { name: 'Star' })).toHaveTextContent('2 items · munafa Rs 309,700 · 50.3%Zyada bikta hai aur achha kamata hai. Aise hi rakhein.');
     expect(heads('Star')).toEqual(['Item', 'Bika', 'Bachat fi item', 'Munafa Rs']);
     expect(lines('Star')).toEqual([['Chicken Tikka Pizza · Medium', '340', '460', '156,400'], ['Chicken Tikka Pizza · Large', '210', '730', '153,300']]);
-    // A loss is never a star (PKQ-358): with its minus, in red; the only item of its category says so; a deal has no size and no link.
-    expect(lines('Bikta hai, munafa kam')).toEqual([['Chicken Tikka Pizza · Small', '420', '260', '109,200'],
-      ['Family feastmuqable ke liye is category mein ek hi item hai', '10', '−30', '−300']]);
-    expect(within(table('Bikta hai, munafa kam')).getByText('−300')).toHaveClass('text-danger-700');
-    expect(within(table('Bikta hai, munafa kam')).queryByRole('link', { name: /Family feast/ })).not.toBeInTheDocument();
+    // The only item of its category (PKQ-360) is in no box: a line and a column of their own.
+    expect(lines('Bikta hai, munafa kam')).toEqual([['Chicken Tikka Pizza · Small', '420', '260', '109,200']]);
+    expect(screen.queryByRole('region', { name: 'Muqabla nahi' })).not.toBeInTheDocument();
+    expect(screen.getByTestId('alone')).toHaveTextContent('Muqabla nahi1 item (munafa Rs 309,700) apni category mein muqable ke liye akela hai, is liye kisi khane mein nahi.');
+    expect(within(screen.getByTestId('alone')).getByRole('link')).toHaveAttribute('href', `/pos/reports/menu-engineering?view=items&${RANGE}&group=ALONE`);
+    expect(heads('Category ke hisaab se').slice(-2)).toEqual(['Dono kam', 'Muqabla nahi']);
     expect(within(table('Star')).getByRole('link', { name: 'Chicken Tikka Pizza · Large' })).toHaveAttribute('href', '/stock/reports/food-cost?search=Chicken+Tikka+Pizza');
-    expect(lines('Category ke hisaab se')).toEqual([['Pizza', '6', '1,335', '1,298,250', '53.7', '601,700', '100.0', '451', '2', '1', '1', '2'],
-      ['Deals', '1', '1,335', '1,298,250', '53.7', '−300', '−0.1', '−30', '0', '1', '0', '0']]);
-    expect([...table('Category ke hisaab se').querySelectorAll('tfoot th, tfoot td')].map(x => x.textContent)).toEqual(['Total', '7', '1,345', '1,299,250', '53.7', '601,400', '100', '447', '2', '2', '1', '2']);
+    expect(lines('Category ke hisaab se')).toEqual([['Pizza', '6', '1,335', '1,298,250', '53.7', '601,700', '100.0', '451', '2', '1', '1', '2', '0'],
+      ['Deals', '1', '1,335', '1,298,250', '53.7', '−300', '−0.1', '−30', '0', '0', '0', '0', '1']]);
+    expect([...table('Category ke hisaab se').querySelectorAll('tfoot th, tfoot td')].map(x => x.textContent)).toEqual(['Total', '7', '1,345', '1,299,250', '53.7', '601,400', '100', '447', '2', '1', '1', '2', '1']);
     expect(screen.getByTestId('no-recipe')).toHaveTextContent('Recipe nahi2 items (sale Rs 155,500) ki recipe poori nahi likhi ya kisi cheez ka rate nahi, is liye un ka munafa nahi nikal sakta');
     expect(within(screen.getByTestId('no-recipe')).getByRole('link')).toHaveAttribute('href', `/pos/reports/menu-engineering?view=items&${RANGE}&group=APART`);
     expect(screen.getByTestId('addons')).toHaveTextContent('sale Rs 900 · lagat Rs 400 · munafa Rs 500.');
@@ -144,17 +145,30 @@ describe('Khulasa', () => {
   });
 
   it('a category at a loss: its item below the zero line, on which the line of good profit lies, and the note says why; a category without any known cost has no chart', async () => {
-    stub();
+    const deal = OTHERS[0]!;
+    stub({ rows: [{ ...deal, group: 'SELLS' }, { ...deal, key: 'd2', name: 'Office deal', group: 'SELLS' }],
+      categories: [category('deals', 'Deals', { items: 2, profit: '-600.00', profit_each: '-30.00', earns_from: '0.00', sells_from: 7 })] });
     const first = open(`?view=summary&${RANGE}&category_id=deals`);
     const zero = Number((await screen.findByTestId('zero-line')).getAttribute('y1'));
     expect(Number(screen.getByTestId('point-d').querySelector('circle')!.getAttribute('cy'))).toBeGreaterThan(zero);
     expect(Number(screen.getByTestId('earns-line').getAttribute('y1'))).toBeCloseTo(zero, 5);
     expect(screen.getByTestId('lines-note')).toHaveTextContent('Leti line = Rs 0 fi item bachat (category ki ausat nuqsan mein hai, aur nuqsan achha munafa nahi).');
     first.unmount();
+    stub();
     open(`?view=summary&${RANGE}&category_id=karahi`);
     expect(await screen.findByText(/Is category ke kisi item ki lagat maloom nahi/)).toBeInTheDocument();
     expect(screen.queryByRole('img')).not.toBeInTheDocument();
     expect(lines('Karahi ke items').map(x => x[9])).toEqual(['Recipe nahi', 'Rate nahi']);
+  });
+
+  it('a category with one item to compare: a sentence in place of the chart, "Muqabla nahi" in its table, its loss in red', async () => {
+    stub();
+    open(`?view=summary&${RANGE}&category_id=deals`);
+    expect(await screen.findByTestId('alone-category')).toHaveTextContent('Is category mein muqable ke liye ek hi item hai, is liye naqsha nahi banta.');
+    expect(screen.queryByRole('img')).not.toBeInTheDocument();
+    expect(lines('Deals ke items')[0]![9]).toBe('Muqabla nahimuqable ke liye is category mein ek hi item hai');
+    expect(within(table('Deals ke items')).getByText('−300')).toHaveClass('text-danger-700');
+    expect(within(table('Deals ke items')).queryByRole('link', { name: /Family feast/ })).not.toBeInTheDocument();
   });
 });
 
@@ -224,14 +238,14 @@ describe('Items ki list', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Items ki list' }));
     await screen.findByRole('table', { name: 'Sab items' });
     expect(within(field('Category')).getAllByRole('option').map(x => x.textContent)).toEqual(['Sab', 'Pizza', 'Karahi', 'Deals']);
-    expect(within(field('Kahan hai')).getAllByRole('option').map(x => x.textContent)).toEqual(['Sab', 'Star', 'Bikta hai, munafa kam', 'Munafa hai, bikta kam', 'Dono kam', 'Recipe nahi']);
-    await userEvent.selectOptions(field('Kahan hai'), 'Bikta hai, munafa kam');
+    expect(within(field('Kahan hai')).getAllByRole('option').map(x => x.textContent)).toEqual(['Sab', 'Star', 'Bikta hai, munafa kam', 'Munafa hai, bikta kam', 'Dono kam', 'Muqabla nahi', 'Recipe nahi']);
+    await userEvent.selectOptions(field('Kahan hai'), 'Muqabla nahi');
     await userEvent.selectOptions(field('Category'), 'Deals');
     await userEvent.selectOptions(field('Order type'), 'Delivery');
-    const asked = { view: 'items', from: '2026-12-01', to: '2026-12-29', order_type: 'DELIVERY', category_id: 'deals', group: 'SELLS' };
+    const asked = { view: 'items', from: '2026-12-01', to: '2026-12-29', order_type: 'DELIVERY', category_id: 'deals', group: 'ALONE' };
     await waitFor(() => expect(last(api)).toEqual(asked));
     await waitFor(() => expect(Object.fromEntries(new URLSearchParams(window.location.search))).toEqual(asked));
-    await screen.findByRole('table', { name: 'Deals · Bikta hai, munafa kam' });
+    await screen.findByRole('table', { name: 'Deals · Muqabla nahi' });
     await userEvent.click(screen.getByRole('button', { name: /CSV/ }));
     await waitFor(() => expect(last(api, `${API}.csv`)).toEqual(asked));
     await userEvent.click(screen.getByRole('button', { name: 'Khulasa' }));

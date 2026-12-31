@@ -16,25 +16,27 @@ type Money = string;
 export const CLOSED_DAYS_KEPT = 400;
 
 /** M-9 to M-11, M-1: on the page, in its print and in its CSV. */
-export const RULE_NOTE = 'Har item ka muqabla apni category ke items se hota hai. "Zyada bikta hai" = category ki ausat bikri ke 70% ya us se zyada. "Achha munafa" = fi item bachat category ki ausat bachat ke barabar ya zyada; nuqsan mein bikne wala item kabhi Star nahi hota. Bachat = bikri ki ausat qeemat − recipe ki lagat. Discount (bill ya item ka), delivery charge aur tax is mein nahi.';
+export const RULE_NOTE = 'Har item ka muqabla apni category ke items se hota hai. "Zyada bikta hai" = category ki ausat bikri ke 70% ya us se zyada. "Achha munafa" = fi item bachat category ki ausat bachat ke barabar ya zyada; nuqsan mein bikne wala item kabhi Star nahi hota. Jis category mein muqable ke liye ek hi item ho, us par "Muqabla nahi" likha hai. Bachat = bikri ki ausat qeemat − recipe ki lagat. Discount (bill ya item ka), delivery charge aur tax is mein nahi.';
 /** M-8 (PKQ-185). */
 export const COST_NOTE = 'Lagat aaj ki recipe aur aaj ke average rate se hai, bikne wale din ki nahi; pichli muddat bhi isi lagat se hai.';
 
 /** Sells and earns; sells only; earns only; neither (M-9). */
 export const MENU_GROUPS = ['STAR', 'SELLS', 'EARNS', 'NEITHER'] as const;
-export type MenuGroup = (typeof MENU_GROUPS)[number];
-export const GROUP_NAMES: Readonly<Record<MenuGroup, string>> = {
-  STAR: 'Star', SELLS: 'Bikta hai, munafa kam', EARNS: 'Munafa hai, bikta kam', NEITHER: 'Dono kam',
+/** ALONE: the only item its category compares, so it is in none of the four (M-12, PKQ-360). */
+export const MENU_PLACES = [...MENU_GROUPS, 'ALONE'] as const;
+export type MenuPlace = (typeof MENU_PLACES)[number];
+export const GROUP_NAMES: Readonly<Record<MenuPlace, string>> = {
+  STAR: 'Star', SELLS: 'Bikta hai, munafa kam', EARNS: 'Munafa hai, bikta kam', NEITHER: 'Dono kam', ALONE: 'Muqabla nahi',
 };
 
 export const menuEngineeringQuerySchema = range({
   view: z.enum(['summary', 'items']), order_type: z.enum(ORDER_TYPES).optional(), category_id: z.union([z.literal(DEALS), idSchema]).optional(),
-  group: z.enum([...MENU_GROUPS, 'APART']).optional(),
+  group: z.enum([...MENU_PLACES, 'APART']).optional(),
 }).superRefine((value, ctx) => {
   if (value.group !== undefined && value.view !== 'items') ctx.addIssue({ code: 'custom', path: ['group'], message: 'group goes with view=items only' });
 });
 export interface MenuEngineeringQuery {
-  view: 'summary' | 'items'; from: string; to: string; order_type?: OrderType | undefined; category_id?: string | undefined; group?: MenuGroup | 'APART' | undefined;
+  view: 'summary' | 'items'; from: string; to: string; order_type?: OrderType | undefined; category_id?: string | undefined; group?: MenuPlace | 'APART' | undefined;
 }
 
 /** M-7: why a row has no cost; NOTHING_LEFT = everything was cancelled and only Rs of an old cancellation are left (M-4). */
@@ -55,15 +57,13 @@ export interface MenuRow {
   /** Rs ÷ quantity, cost ÷ quantity, profit ÷ quantity: each rounded by itself (M-11). Null without a known cost, as profit and share. */
   price: Money | null; cost: Money | null; cost_pct: string | null; profit_each: Money | null; profit: Money | null; share: string | null;
   /** Null = apart (M-4, M-7). */
-  group: MenuGroup | null;
+  group: MenuPlace | null;
   /** M-15: its group in the period before; null = none to show (no such period, or no known cost then). */
-  previous_group: MenuGroup | 'NEW' | 'NOT_SOLD' | null;
-  /** The only item its category compares (M-12). */
-  alone: boolean;
+  previous_group: MenuPlace | 'NEW' | 'NOT_SOLD' | null;
 }
 export interface MenuAddon { key: string; name: string; state: MenuCostState; quantity: number; sale: Money; price: Money | null; cost: Money | null; profit_each: Money | null; profit: Money | null }
 export interface MenuCategory extends MenuFigures {
-  key: string; name: string; items: number; counts: Record<MenuGroup, number>;
+  key: string; name: string; items: number; counts: Record<MenuPlace, number>;
   /** M-11, the lines of the chart: the smallest quantity that sells, and the profit per piece that earns (the average, never below 0). */
   sells_from: number; earns_from: Money;
 }
@@ -74,8 +74,8 @@ export interface MenuEngineeringReport {
   previous: { from: string; to: string; days: number; wanted: number } | null;
   /** Of the rows shown that have a known cost; `no_recipe` and `no_rate` count the others. */
   totals: MenuFigures & { items: number; no_recipe: number; no_rate: number; profit_pct: string | null };
-  /** Of the rows shown; `rows` = their keys, most profit first. */
-  groups: { key: MenuGroup; items: number; profit: Money; share: string | null; rows: string[] }[];
+  /** Of the rows shown, the four and ALONE last; `rows` = their keys, most profit first. */
+  groups: { key: MenuPlace; items: number; profit: Money; share: string | null; rows: string[] }[];
   /** With a known cost, most profit first. */
   categories: MenuCategory[];
   /** Most profit first, the ones apart last. */
@@ -97,8 +97,9 @@ export interface CategorySum { items: number; quantity: number; profit: bigint }
 export function categorySum(rows: readonly Sold[]): CategorySum {
   return { items: rows.length, quantity: rows.reduce((sum, x) => sum + x.quantity, 0), profit: rows.reduce((sum, x) => sum + profitOf(x), 0n) };
 }
-/** At least 70 % of the average quantity; at least the average profit per piece, and never a loss (PKQ-358). Compared unrounded; equal counts. */
-export function groupOf(x: Sold, all: CategorySum): MenuGroup {
+/** At least 70 % of the average quantity; at least the average profit per piece, and never a loss (PKQ-358). Compared unrounded; equal counts. A single item is compared with nothing (PKQ-360). */
+export function groupOf(x: Sold, all: CategorySum): MenuPlace {
+  if (all.items === 1) return 'ALONE';
   const sells = 10n * BigInt(x.quantity) * BigInt(all.items) >= 7n * BigInt(all.quantity);
   const earns = profitOf(x) >= 0n && profitOf(x) * BigInt(all.quantity) >= all.profit * BigInt(x.quantity);
   return sells ? (earns ? 'STAR' : 'SELLS') : earns ? 'EARNS' : 'NEITHER';

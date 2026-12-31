@@ -31,7 +31,7 @@ describe('the group of an item inside its category (M-9)', () => {
     expect(groups([sold(69, 10, 5), sold(131, 10, 5)])).toEqual(['EARNS', 'STAR']);
     expect(sellsFrom({ items: 2, quantity: 200, profit: 0n })).toBe(70);
     expect(sellsFrom({ items: 2, quantity: 201, profit: 0n })).toBe(71); // 70.35
-    for (const [items, quantity] of [[3, 10], [7, 1000], [6, 1335], [1, 1]] as const) {
+    for (const [items, quantity] of [[3, 10], [7, 1000], [6, 1335]] as const) {
       const from = sellsFrom({ items, quantity, profit: 0n });
       const sells = (q: number) => ['STAR', 'SELLS'].includes(groupOf(sold(q, 1, 0), { items, quantity, profit: 0n }));
       expect([sells(from), from > 0 && sells(from - 1)]).toEqual([true, false]);
@@ -46,9 +46,11 @@ describe('the group of an item inside its category (M-9)', () => {
     expect(groups([{ quantity: 3, sale: 1n, cost: 0n }, { quantity: 6, sale: 2n, cost: 0n }])).toEqual(['EARNS', 'STAR']);
   });
 
-  it('a loss never earns, so it is never a star (PKQ-358): alone, the smaller of two, by a paisa; no profit and no loss is compared as any other; price 0; equal items', () => {
-    expect(groups([sold(1, 100, 50)])).toEqual(['STAR']);
-    expect(groups([sold(1, 100, 150)])).toEqual(['SELLS']);
+  it('a single item is compared with nothing (PKQ-360), also at a loss or without a profit', () => {
+    for (const one of [sold(1, 100, 50), sold(1, 100, 150), sold(500, 100, 100)]) expect(groups([one])).toEqual(['ALONE']);
+  });
+
+  it('a loss never earns, so it is never a star (PKQ-358): the smaller of two, by a paisa; no profit and no loss is compared as any other; price 0; equal items', () => {
     // -50 and -10 a piece, average -30: above the average, but a loss. The same where it sells little.
     expect(groups([sold(10, 100, 150), sold(10, 100, 110)])).toEqual(['SELLS', 'SELLS']);
     expect(groups([sold(100, 100, 150), sold(1, 100, 110)])).toEqual(['SELLS', 'NEITHER']);
@@ -69,7 +71,7 @@ describe('the group of an item inside its category (M-9)', () => {
     let seed = 7;
     const next = (max: number) => { seed = (seed * 48271) % 2147483647; return seed % max; };
     for (let round = 0; round < 300; round += 1) {
-      const rows = Array.from({ length: 1 + next(6) }, () => sold(1 + next(40), next(60), next(50)));
+      const rows = Array.from({ length: 2 + next(6) }, () => sold(1 + next(40), next(60), next(50)));
       expect(groups(rows).map(x => NAMES[x])).toEqual(plain(rows));
     }
   });
@@ -86,7 +88,7 @@ describe('the query', () => {
   it('31 days, one view, a category or "deals", a group only in the list', () => {
     const ok = (value: object) => menuEngineeringQuerySchema.safeParse({ from: '2026-12-01', to: '2026-12-31', ...value }).success;
     const id = '00000000-0000-4000-8000-000000000001';
-    for (const good of [{ view: 'summary' }, { view: 'items', group: 'APART' }, { view: 'items', group: 'STAR', category_id: 'deals', order_type: 'DELIVERY' }, { view: 'summary', category_id: id }]) expect([good, ok(good)]).toEqual([good, true]);
+    for (const good of [{ view: 'summary' }, { view: 'items', group: 'APART' }, { view: 'items', group: 'ALONE' }, { view: 'items', group: 'STAR', category_id: 'deals', order_type: 'DELIVERY' }, { view: 'summary', category_id: id }]) expect([good, ok(good)]).toEqual([good, true]);
     for (const bad of [{}, { view: 'chart' }, { view: 'summary', group: 'STAR' }, { view: 'items', group: 'star' }, { view: 'items', category_id: 'DEALS' }, { view: 'items', order_type: 'X' }, { view: 'items', branch_id: 'b' },
       { view: 'items', to: '2027-01-01' }, { view: 'items', from: undefined }]) expect([bad, ok(bad)]).toEqual([bad, false]);
   });
@@ -106,14 +108,14 @@ describe('the closed days in memory', () => {
 describe('the CSV', () => {
   const row = (extra: Partial<MenuRow>): MenuRow => ({
     key: 'k', kind: 'ITEM', category_id: 'c', category: 'Pizza', name: 'Tikka', size: 'Large', only_size: false, state: 'KNOWN', quantity: 2, sale: '20.00', price: '10.00', cost: '4.00',
-    cost_pct: '40.0', profit_each: '6.00', profit: '12.00', share: '100.0', group: 'STAR', previous_group: 'NEW', alone: true, ...extra,
+    cost_pct: '40.0', profit_each: '6.00', profit: '12.00', share: '100.0', group: 'STAR', previous_group: 'NEW', ...extra,
   });
   const none = { cost: null, cost_pct: null, profit_each: null, profit: null, share: null, group: null };
   const report = (extra: Partial<MenuEngineeringReport> = {}): MenuEngineeringReport => ({
     view: 'items', from: '2026-12-01', to: '2026-12-01', order_type: null, category_id: null, group: null, days: 1, open: false, category_options: [], previous: null,
     totals: { quantity: 2, sale: '20.00', cost: '8.00', cost_pct: '40.0', profit: '12.00', share: '100.0', profit_each: '6.00', items: 1, no_recipe: 1, no_rate: 1, profit_pct: '60.0' },
     groups: [], categories: [], rows: [row({}), row({ name: '=1+1', category: '@x', size: '+S', ...none, state: 'NO_RECIPE', previous_group: null }), row({ ...none, state: 'NO_RATE', previous_group: 'NOT_SOLD' }),
-      row({ ...none, state: 'NOTHING_LEFT', quantity: 0, previous_group: 'SELLS' })],
+      row({ ...none, state: 'NOTHING_LEFT', quantity: 0, previous_group: 'SELLS' }), row({ group: 'ALONE', previous_group: 'ALONE' })],
     apart: { items: 3, sale: '60.00' }, server_time: 'now',
     addons: { sale: '5.00', cost: null, profit: null, without_cost: 1, rows: [{ key: 'a', name: '-Dip', state: 'NO_RECIPE', quantity: 1, sale: '5.00', price: '5.00', cost: null, profit_each: null, profit: null }] }, ...extra,
   });
@@ -121,18 +123,19 @@ describe('the CSV', () => {
 
   it('the rows, the total, the add-ons, the notes; a name that is a formula is text', () => {
     const all = lines(report());
-    expect(all.slice(0, 8)).toEqual([
+    expect(all.slice(0, 9)).toEqual([
       'line,category,item,size,quantity,price,cost,cost_percent,profit_each,amount,profit,profit_percent,group,group_before',
       'ITEM,Pizza,Tikka,Large,2,10.00,4.00,40.0,6.00,20.00,12.00,100.0,Star,Naya item',
       "ITEM,'@x,'=1+1,'+S,2,10.00,,,,20.00,,,Recipe nahi,",
       'ITEM,Pizza,Tikka,Large,2,10.00,,,,20.00,,,Rate nahi,Nahi bika',
       'ITEM,Pizza,Tikka,Large,0,10.00,,,,20.00,,,Sab cancel,"Bikta hai, munafa kam"',
+      'ITEM,Pizza,Tikka,Large,2,10.00,4.00,40.0,6.00,20.00,12.00,100.0,Muqabla nahi,Muqabla nahi',
       'TOTAL,,,,2,,,40.0,6.00,20.00,12.00,100.0,,',
       'APART,,"3 items, lagat maloom nahi",,4,,,,,60.00,,,,',
       "ADDON,,'-Dip,,1,5.00,,,,5.00,,,Recipe nahi,",
     ]);
-    expect(all.slice(8).map(x => x.slice(0, 5))).toEqual(['NOTE,', 'NOTE,', 'NOTE,']);
-    expect(all[8]).toContain('nuqsan mein bikne wala item kabhi Star nahi hota');
+    expect(all.slice(9).map(x => x.slice(0, 5))).toEqual(['NOTE,', 'NOTE,', 'NOTE,']);
+    expect(all[9]).toContain('nuqsan mein bikne wala item kabhi Star nahi hota. Jis category mein muqable ke liye ek hi item ho');
   });
   it('no row for items without a cost when there are none', () => {
     expect(lines(report({ rows: [row({})], apart: { items: 0, sale: '0.00' } })).some(x => x.startsWith('APART'))).toBe(false);

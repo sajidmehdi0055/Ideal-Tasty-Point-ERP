@@ -7,7 +7,7 @@ import { ORDER_TYPE_LABELS, type OrderType } from '../order-types';
 import { GroupGrid, Mark, MarkedLine, sized, Strong, Under } from './cancel-discount-parts';
 import { averageText, CategoryNote, DEALS, DEALS_NAME, FilterChoice, labelOf, percent, useOptions, wholePercent } from './item-sales-parts';
 import { MenuChart } from './MenuChart';
-import type { GroupFilter, MenuCategory, MenuEngineeringFilters, MenuEngineeringReport, MenuGroup, MenuRow, MenuView } from './menu-engineering-types';
+import type { GroupFilter, MenuCategory, MenuEngineeringFilters, MenuEngineeringReport, MenuGroup, MenuPlace, MenuRow, MenuView } from './menu-engineering-types';
 import { downloadMenuEngineeringCsv, getMenuEngineering } from './sales-api';
 import { amount, count, isNegative, spanText } from './sales-format';
 import {
@@ -42,8 +42,11 @@ const GROUPS: Record<MenuGroup, { label: string; about: string }> = {
 };
 const GROUP_KEYS = Object.keys(GROUPS) as MenuGroup[];
 const NO_RECIPE = 'Recipe nahi';
+/** The only item its category compares (PKQ-360): in none of the four boxes. */
+const ALONE = 'Muqabla nahi';
+const placeName = (place: MenuPlace) => (place === 'ALONE' ? ALONE : GROUPS[place].label);
 const GROUP_FILTER: { value: GroupFilter | ''; label: string }[] = [
-  { value: '', label: 'Sab' }, ...GROUP_KEYS.map(value => ({ value, label: GROUPS[value].label })), { value: 'APART', label: NO_RECIPE },
+  { value: '', label: 'Sab' }, ...GROUP_KEYS.map(value => ({ value, label: GROUPS[value].label })), { value: 'ALONE', label: ALONE }, { value: 'APART', label: NO_RECIPE },
 ];
 /** A box shows this many of its group; the rest are in the list. */
 const BOX_ROWS = 5;
@@ -129,7 +132,7 @@ function Body({ report, addressOf }: BodyProps) {
       {report.view === 'items' ? <ItemsView {...props} /> : report.category_id !== null ? <CategoryView {...props} /> : <SummaryView {...props} />}
       <Card title="Yeh hisaab kaise bana">
         <p className="leading-relaxed text-ink-secondary print:text-[9.5px]" data-testid="rule-note">
-          Har item ka muqabla apni category ke items se hota hai. "Zyada bikta hai" = category ki ausat bikri ke 70% ya us se zyada. "Achha munafa" = fi item bachat category ki ausat bachat ke barabar ya zyada; nuqsan mein bikne wala item kabhi Star nahi hota. Bachat =
+          Har item ka muqabla apni category ke items se hota hai. "Zyada bikta hai" = category ki ausat bikri ke 70% ya us se zyada. "Achha munafa" = fi item bachat category ki ausat bachat ke barabar ya zyada; nuqsan mein bikne wala item kabhi Star nahi hota. Jis category mein muqable ke liye ek hi item ho, us par "Muqabla nahi" likha hai. Bachat =
           bikri ki ausat qeemat − recipe ki lagat. Discount (bill ya item ka), delivery charge aur tax is mein nahi.
         </p>
         <Note testId="cost-note">Lagat aaj ki recipe aur aaj ke average rate se hai, bikne wale din ki nahi; pichli muddat bhi isi lagat se hai.</Note>
@@ -148,13 +151,17 @@ const ItemName = ({ row, linked }: { row: MenuRow; linked: boolean }) => (
   </span>
 );
 const Rs = ({ value }: { value: string | null }) => <Signed value={value} text={amount(value)} />;
-const Alone = ({ row }: { row: MenuRow }) => (row.alone ? <span className="block text-[12.5px] font-medium whitespace-normal text-ink-secondary print:text-[length:inherit]">muqable ke liye is category mein ek hi item hai</span> : null);
+const Alone = ({ row }: { row: MenuRow }) => (row.group === 'ALONE' ? <span className="block text-[12.5px] font-medium whitespace-normal text-ink-secondary print:text-[length:inherit]">muqable ke liye is category mein ek hi item hai</span> : null);
 
 function SummaryView({ report, addressOf }: BodyProps) {
   const { totals, apart, addons, rows, categories } = report;
   const byKey = new Map(rows.map(row => [row.key, row]));
   const withoutRecipe = totals.no_recipe + totals.no_rate;
-  const countColumn = (key: MenuGroup): SheetColumn<MenuCategory> => ({ label: GROUPS[key].label, numeric: true, render: row => count(row.counts[key]) });
+  const boxes = report.groups.flatMap(({ key, ...group }) => (key === 'ALONE' ? [] : [{ key, ...group }]));
+  const alone = report.groups.find(group => group.key === 'ALONE')!;
+  /** The fifth column only when it holds something. */
+  const countKeys: MenuPlace[] = alone.items > 0 ? [...GROUP_KEYS, 'ALONE'] : GROUP_KEYS;
+  const countColumn = (key: MenuPlace): SheetColumn<MenuCategory> => ({ label: placeName(key), numeric: true, render: row => count(row.counts[key]) });
   return (
     <>
       <KpiGrid>
@@ -172,7 +179,7 @@ function SummaryView({ report, addressOf }: BodyProps) {
         </Kpi>
       </KpiGrid>
       <GroupGrid>
-        {report.groups.map(group => (
+        {boxes.map(group => (
           <Card key={group.key} title={GROUPS[group.key].label} aside={`${itemsText(group.items)} · munafa Rs ${amount(group.profit)}${group.share === null ? '' : ` · ${percent(group.share)}%`}`}>
             <p className="mb-2.5 leading-normal text-ink-secondary print:text-[9.5px]">{GROUPS[group.key].about}</p>
             {group.items === 0 ? (
@@ -186,12 +193,7 @@ function SummaryView({ report, addressOf }: BodyProps) {
                 columns={[
                   {
                     label: 'Item',
-                    render: row => (
-                      <>
-                        <ItemName row={row} linked={addressOf !== null} />
-                        <Alone row={row} />
-                      </>
-                    ),
+                    render: row => <ItemName row={row} linked={addressOf !== null} />,
                   },
                   { label: 'Bika', numeric: true, render: row => count(row.quantity) },
                   { label: 'Bachat fi item', numeric: true, render: row => <Rs value={row.profit_each} /> },
@@ -224,15 +226,21 @@ function SummaryView({ report, addressOf }: BodyProps) {
               { label: 'Munafa Rs', numeric: true, render: row => <Strong><Rs value={row.profit} /></Strong> },
               { label: '% munafa', numeric: true, render: row => percent(row.share) },
               { label: 'Bachat fi item', numeric: true, render: row => <Signed value={row.profit_each} text={averageText(row.profit_each)} /> },
-              ...GROUP_KEYS.map(countColumn),
+              ...countKeys.map(countColumn),
             ]}
             total={[
               'Total', count(totals.items), count(totals.quantity), amount(totals.sale), percent(totals.cost_pct), <Rs key="profit" value={totals.profit} />, wholePercent(totals.share),
-              <Signed key="each" value={totals.profit_each} text={averageText(totals.profit_each)} />, ...report.groups.map(group => count(group.items)),
+              <Signed key="each" value={totals.profit_each} text={averageText(totals.profit_each)} />, ...countKeys.map(key => count(report.groups.find(group => group.key === key)!.items)),
             ]}
           />
           {addressOf ? <Note>Category dabayein to us ka naqsha khulta hai.</Note> : null}
         </Card>
+      ) : null}
+      {alone.items > 0 ? (
+        <MarkedLine mark={<Mark>{ALONE}</Mark>} testId="alone">
+          {itemsText(alone.items)} (munafa Rs {amount(alone.profit)}) apni category mein muqable ke liye {alone.items === 1 ? 'akela hai' : 'akele hain'}, is liye kisi khane mein nahi. Sale, lagat aur munafe mein shamil {alone.items === 1 ? 'hai' : 'hain'}.{' '}
+          {addressOf ? <To to={addressOf({ view: 'items', group: 'ALONE' })}>Dekhein</To> : null}
+        </MarkedLine>
       ) : null}
       {withoutRecipe > 0 ? (
         <MarkedLine mark={<Mark tone="warning">{NO_RECIPE}</Mark>} testId="no-recipe">
@@ -253,7 +261,7 @@ function SummaryView({ report, addressOf }: BodyProps) {
 }
 
 const STATE: Record<MenuRow['state'], string> = { KNOWN: '', NO_RECIPE, NO_RATE: 'Rate nahi', NOTHING_LEFT: 'Sab cancel' };
-const beforeText = (group: MenuRow['previous_group']) => (group === null ? '—' : group === 'NEW' ? 'Naya item' : group === 'NOT_SOLD' ? 'Nahi bika' : GROUPS[group].label);
+const beforeText = (group: MenuRow['previous_group']) => (group === null ? '—' : group === 'NEW' ? 'Naya item' : group === 'NOT_SOLD' ? 'Nahi bika' : placeName(group));
 
 function ItemTable({ label, rows, linked, withCategory }: { label: string; rows: readonly MenuRow[]; linked: boolean; withCategory: boolean }) {
   return (
@@ -278,7 +286,7 @@ function ItemTable({ label, rows, linked, withCategory }: { label: string; rows:
           label: 'Kahan hai',
           render: row => (
             <>
-              {row.group === null ? <Mark tone={row.state === 'NOTHING_LEFT' ? 'neutral' : 'warning'}>{STATE[row.state]}</Mark> : <Mark>{GROUPS[row.group].label}</Mark>}
+              {row.group === null ? <Mark tone={row.state === 'NOTHING_LEFT' ? 'neutral' : 'warning'}>{STATE[row.state]}</Mark> : <Mark>{placeName(row.group)}</Mark>}
               <Alone row={row} />
             </>
           ),
@@ -306,7 +314,9 @@ function CategoryView({ report, addressOf }: BodyProps) {
   return (
     <>
       <Card title={`${name}: kaunsa item kahan hai`}>
-        {category ? (
+        {category?.counts.ALONE ? (
+          <p className="text-ink-secondary" data-testid="alone-category">Is category mein muqable ke liye ek hi item hai, is liye naqsha nahi banta.</p>
+        ) : category ? (
           <>
             <MenuChart
               label={`${name}: kitna bika aur fi item kitni bachat`}
