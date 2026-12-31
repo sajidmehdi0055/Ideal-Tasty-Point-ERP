@@ -506,7 +506,7 @@ export function describePos4(error: ApiError): string | null {
     case 'NOT_A_DELIVERY_ORDER':
       return 'Only delivery orders go to a rider or have a delivery charge.';
     case 'ALREADY_HANDED_OVER':
-      return 'This order was already handed to a rider.';
+      return 'This order went with a rider: its amount stays as on his slip, and it goes with no second rider.';
     case 'CHANGE_EXCEEDS_DRAWER':
       return `There is not that much cash in your drawer${money(details.expected_cash)}. Give less change.`;
     case 'ORDER_WITH_RIDER':

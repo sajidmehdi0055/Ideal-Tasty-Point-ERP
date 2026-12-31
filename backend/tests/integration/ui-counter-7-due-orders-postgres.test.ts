@@ -120,7 +120,16 @@ describe('the button', () => {
     await putIn(two);
     expect(answer(await send('Manager', `/api/pos/orders/${two.id}/cancellations`, { scope: 'LINES', lines: [{ line_id: two.lines[0].id, quantity: 1 }], reason: 'Too much', expected_amount: '300' }))).toEqual(refused);
     expect(answer(await h.call('Owner', 'PUT', '/api/pos/bill-settings', { tax: null, receipt_header: null, receipt_footer: null }))).toEqual({ status: 409, error: 'TAX_LOCKED_DUE_ORDERS' });
+    const other = await h.deliveryAreaFixture('0');
+    expect(answer(await h.call('Cashier', 'PUT', `/api/pos/orders/${order.id}/delivery`, {
+      delivery_area_id: other.id, delivery_address: 'House 9', reason: 'Ghalat area', expected_new_area_charge: '0',
+      expected: { delivery_area_id: order.delivery_area.id, delivery_address: order.delivery_address, delivery_charge: '0' },
+    }))).toEqual(refused);
     // The database keeps the same rules by itself.
+    await expect(h.admin.query(`UPDATE pos_setting SET tax_rate = 12 WHERE branch_id = 'branch-main'`)).rejects.toThrow();
+    await expect(h.admin.query(`INSERT INTO pos_order_delivery_correction (id, branch_id, order_id, old_area_id, new_area_id, old_area_charge, new_area_charge,
+      old_delivery_charge, old_address, new_address, reason, corrected_by) VALUES (gen_random_uuid(), 'branch-main', $1, $2, $3, 0, 0, 0, $4, 'House 9', 'Ghalat area', $5)`,
+    [order.id, order.delivery_area.id, other.id, order.delivery_address, h.users.Cashier!.id])).rejects.toThrow(/ORDER_IS_DUE/);
     await expect(h.runtime.query('UPDATE pos_order_due SET removed_by = marked_by, amount_due = 1 WHERE order_id = $1', [order.id])).rejects.toThrow(/permission denied/);
     await expect(h.admin.query('DELETE FROM pos_order_due WHERE order_id = $1', [order.id])).rejects.toThrow();
     await expect(h.admin.query(`UPDATE pos_order SET last_batch_no = last_batch_no + 1, items_total = items_total + 300 WHERE id = $1`, [order.id])).rejects.toThrow(/ORDER_IS_DUE/);
@@ -241,7 +250,7 @@ describe('the button', () => {
 });
 
 describe('over the day close (PKQ-378)', () => {
-  const o = {} as Record<'A' | 'B' | 'C' | 'D' | 'E', Json>;
+  const o = {} as Record<'A' | 'B' | 'C' | 'D' | 'E' | 'F', Json>;
   let slip: Json;
   const close = (id: string, confirm?: Json) => h.call('Manager', 'POST', `/api/pos/days/${id}/close`, confirm ? { riders_out_confirm: confirm } : {});
   const reports = async (id: string) => (await s.get(`/api/pos/reports/day?day_id=${id}`)).sales.total as Json;
@@ -254,6 +263,8 @@ describe('over the day close (PKQ-378)', () => {
     o.C = await delivery();
     o.D = await takeaway({ customer_name: 'Pak Traders' });
     o.E = await delivery();
+    o.F = await takeaway({ customer_name: 'Rana Store' });
+    await putIn(o.F);
     slip = await handOver([o.B, o.C, o.E]);
     await putIn(o.A);
     await putIn(o.B);
@@ -267,7 +278,7 @@ describe('over the day close (PKQ-378)', () => {
     const blocked = await close(day, confirm);
     expect(answer(blocked)).toEqual({ status: 409, error: 'DAY_HAS_UNPAID_ORDERS' });
     expect(blocked.json().blockers.unpaid_orders.orders.map((x: Json) => x.id)).toEqual([o.D.id]);
-    expect(blocked.json().blockers.due_orders).toEqual({ count: 2, amount: '660.00' });
+    expect(blocked.json().blockers.due_orders).toEqual({ count: 3, amount: '990.00' });
     await putIn(o.D);
     for (const who of ['Cashier', 'Cashier2']) await a.closeShift(who);
     // The guard says the same without the API: with D taken out of Due by SQL the day does not close.
@@ -279,9 +290,9 @@ describe('over the day close (PKQ-378)', () => {
     expect((await close(day, confirm)).statusCode).toBe(200);
     await a.moveDay(day, addDays(today, -2));
     dayOne = await reports(day);
-    expect(dayOne).toMatchObject({ due_unpaid: '990.00', with_rider_unpaid: '660.00' });
-    expect(await zOf(addDays(today, -2))).toMatchObject({ DUE: '990.00', WITH_RIDER: '660.00' });
-    expect((await listed()).size).toBe(5);
+    expect(dayOne).toMatchObject({ due_unpaid: '1320.00', with_rider_unpaid: '660.00' });
+    expect(await zOf(addDays(today, -2))).toMatchObject({ DUE: '1320.00', WITH_RIDER: '660.00' });
+    expect((await listed()).size).toBe(6);
   });
 
   it('day 2: paid into the drawer of whoever takes it; cancelled; the rider\'s old bill put in Due; no way out of Due', async () => {
@@ -304,13 +315,22 @@ describe('over the day close (PKQ-378)', () => {
     expect(await riderRow()).toMatchObject({ outstanding: '330.00' });
     expect(answer(await out('Cashier2', o.C))).toEqual({ status: 409, error: 'ORDER_DAY_CLOSED' });
     expect((await listed()).get(o.C.id)).toMatchObject({ due: '330.00', due_by_name: 'Cashier2 Person' });
+    // Of a closed day also by SQL.
+    await expect(h.runtime.query('UPDATE pos_order_due SET removed_by = $2 WHERE order_id = $1', [o.F.id, h.users.Cashier!.id])).rejects.toThrow(/ORDER_DAY_CLOSED/);
+    // On credit over the limit, with a Manager's approval.
+    const debtor = await f.customer({ credit_limit: '100' });
+    const asked = await f.payLater('Cashier2', o.F.id, f.payment('330.00', [f.credit('330.00', debtor.id)], { credit_over_limit: 'REQUEST_APPROVAL' }));
+    expect(asked.statusCode).toBe(202);
+    await h.ok('Manager', 'POST', `/api/pos/credit-requests/${asked.json().credit_request.id}/decision`, { decision: 'APPROVE' }, 200);
+    expect((await listed()).has(o.F.id)).toBe(false);
+    expect((await f.customerRow(debtor.id)).outstanding).toBe('330.00');
     const day = days[1]!;
     await a.closeDay(day, ['Cashier2']);
     await a.moveDay(day, addDays(today, -1));
     expect(await reports(day)).toMatchObject({ orders: 0, sales_total: '0.00', due_unpaid: '0.00' });
     // Day 1 reads the same after day 2: the sale is counted once, in the order's day.
     expect(await reports(days[0]!)).toEqual(dayOne);
-    expect(await zOf(addDays(today, -1))).toMatchObject({ CASH: '660.00', EARLIER_ORDERS: '-660.00' });
+    expect(await zOf(addDays(today, -1))).toMatchObject({ CASH: '660.00', CREDIT: '330.00', EARLIER_ORDERS: '-990.00' });
     // Both days together: received, cancelled later, still due, still with the rider.
     const z = await zOf(addDays(today, -2), addDays(today, -1));
     expect(z).toMatchObject({ DUE: '330.00', WITH_RIDER: '330.00', CANCELLED_LATER: '330.00' });
@@ -339,11 +359,12 @@ describe('over the day close (PKQ-378)', () => {
     await a.saveOpening({ 1110: '1000' });
     expect(await a.run()).toMatchObject({ posted: 3 });
     const one = await a.perAccount(0);
-    expect(one['1240']).toEqual([990, 0]);
+    expect(one['1240']).toEqual([1320, 0]);
     expect(one['1140']![0] - one['1140']![1]).toBe(660);
     const two = await a.perAccount(1);
-    // A and B paid (660), C from the rider to Due (330), D cancelled (330).
-    expect(two['1240']).toEqual([330, 990]);
+    // A and B paid (660), F on credit (330), C from the rider to Due (330), D cancelled (330).
+    expect(two['1240']).toEqual([330, 1320]);
+    expect(two['1210']).toEqual([330, 0]);
     expect(two['1140']).toEqual([0, 330]);
     expect(two['1010']![0]).toBeGreaterThanOrEqual(660);
     expect((await a.perAccount(2))['1240']).toEqual([0, 330]);

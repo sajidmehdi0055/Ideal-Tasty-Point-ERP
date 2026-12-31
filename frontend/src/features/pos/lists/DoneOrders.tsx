@@ -343,8 +343,8 @@ export function DoneOrders({
     if (onRider && riderAssignable(row)) items.push({ label: 'Rider chunein', onSelect: () => onRider(row) });
     items.push({ label: 'Item history', onSelect: () => setHistoryOf(row) });
     if (refund && refundOffered(row)) items.push({ label: refund.mode === 'DIRECT' ? 'Refund' : 'Ask for refund', onSelect: () => void openRefund(row) });
-    if (onEdit && editable(row) && row.kitchen_status !== 'DONE') items.push({ label: 'Edit order', onSelect: () => onEdit(row) });
-    if (canCancel && editable(row)) items.push({ label: 'Cancel items', onSelect: () => onView(row) });
+    if (onEdit && editable(row) && !row.in_due_since && row.kitchen_status !== 'DONE') items.push({ label: 'Edit order', onSelect: () => onEdit(row) });
+    if (canCancel && editable(row) && !row.in_due_since) items.push({ label: 'Cancel items', onSelect: () => onView(row) });
     return items;
   }
 

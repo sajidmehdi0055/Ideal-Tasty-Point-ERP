@@ -113,7 +113,7 @@ export function DineInList({
                 </span>
               </div>
               <div className="flex flex-wrap gap-1.5">
-                {canAddItems && order && row.kitchen_status !== 'DONE' && row.payment_state === 'UNPAID' ? (
+                {canAddItems && order && row.kitchen_status !== 'DONE' && row.payment_state === 'UNPAID' && !row.in_due_since ? (
                   <Button size="xs" variant="secondary" onClick={() => onAddItems(order)} aria-label={`Add items: ${name}`}>
                     + Items
                   </Button>

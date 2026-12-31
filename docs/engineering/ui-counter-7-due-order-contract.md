@@ -14,7 +14,7 @@ Paths below without a folder are `backend/src/pos/persistence/`; migrations by t
 | D-5 | The day closes over Due orders; any other unpaid order blocks it as today | PKQ-378 |
 | D-6 | Paid by the existing route, any day, into the paying cashier's open shift | owner |
 | D-7 | "Due se nikalein" only while the order's own day is open; the bill does not go back to the rider | DEFAULT |
-| D-8 | The amount is fixed while in Due, as on a rider's slip: no items, discount, charge or area change, part cancellation or hand-over. Take it out first (own day open) | DEFAULT |
+| D-8 | The amount is fixed while in Due, as on a rider's slip: no items, discount, charge or area change, part cancellation or hand-over. Take it out first (own day open); an order that was out with a rider keeps the amount of his slip also then (its hand-over stays, ended), as every order handed over | DEFAULT |
 | D-9 | Whole cancellation as today, also in a closed day | owner |
 | D-10 | The sale counts in the **order's** day, the money in the day it is paid: the rule for riders' orders (PKQ-43, pos-5 5.7) | DEFAULT |
 
@@ -100,4 +100,5 @@ Deploy: API, migration 0850 and screens together, then `runtime-grants.sql`; the
 ## 10. Left open
 - Inherent to the owner's rule, told to him: a cashier who took cash can press Due (trace: audit, history, "Due kis ne kiya", the reports' Due line); Due has no credit limit; a rider's bill leaves him without a Manager.
 - A name typed in the Due window is not found by the order search (it is in Due orders).
+- The Counter's number on "Unpaid" can stay one too high after a rider's order of an earlier day is put in Due, until the next read. A planned rider can still be set on a Due order; it is not handed over.
 - No daily accounts check compares account 1240 with the Due list; the tests do.

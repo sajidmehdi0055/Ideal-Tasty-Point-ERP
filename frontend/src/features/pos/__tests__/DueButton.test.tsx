@@ -11,11 +11,13 @@ import { DueOrders, howLong } from '../lists/DueOrders';
 import { timesOf } from '../lists/delivery-times';
 import { dueOffered } from '../lists/order-actions';
 import { riderCanTake } from '../order-types';
+import { CloseDayDialog } from '../order/DayDialogs';
+import { OrderDetail } from '../order/OrderDetail';
 import { PosPage } from '../order/PosPage';
 import { receivedElsewhere } from '../riders/ReceiveDialog';
 import type { DeliveryListRow, DueOpenOrder } from '../types';
 import { listRow, SUMMARY } from './mahir2-fixtures';
-import { IMRAN } from './pos4-fixtures';
+import { deliveryOrder, IMRAN } from './pos4-fixtures';
 import { json, orderRow, payRoutes, payStart } from './pos3-fixtures';
 
 /* UI Counter 7 (docs/engineering/ui-counter-7-due-order-contract.md): the "Due" button, its window and the Orders tab. */
@@ -143,6 +145,50 @@ describe('Due orders → Orders', () => {
     renderWithAuth(<DueOrders print={() => {}} />, { role: 'CASHIER', permissions: CASHIER });
     expect(await screen.findByRole('button', { name: /^Paisay lo/ })).toBeDisabled();
     expect(screen.queryByRole('button', { name: /^Due se nikalein/ })).not.toBeInTheDocument();
+  });
+});
+
+describe('the order detail and the day close', () => {
+  const detail = async (change: Parameters<typeof deliveryOrder>[0], onDue = vi.fn()) => {
+    stubApi({ 'GET /api/pos/orders/o9': () => json(deliveryOrder({ payment_state: 'UNPAID', ...change })) });
+    const none = () => undefined;
+    const view = renderWithAuth(
+      <OrderDetail orderId="o9" row={undefined} canAddItems canHandOver={false} handOverBusy={false} onAddItems={none} onHandOver={none} onClose={none}
+        payment={{ canPay: true, payBlocked: null, canReprint: false, onPay: none, onDue, print: none }}
+        delivery={{ canEditCharge: true, onHandOverRider: none, onSaved: none }}
+        pos5={{ can: { discount: 'DIRECT', cancel: 'DIRECT', refund: null }, hasShift: true, openDate: null, print: none, onSaved: none }} />,
+      { role: 'CASHIER', permissions: CASHIER },
+    );
+    await screen.findByTestId('payment-block');
+    const names = screen.getAllByRole('button').map(button => button.textContent?.trim());
+    return { ...view, names };
+  };
+  const CHANGES = ['Add items', 'Discount', 'Cancel items', 'Hand over to rider'];
+
+  it('an unpaid order: Due opens the window, everything may change; in Due: only its payment and the whole cancellation', async () => {
+    const onDue = vi.fn();
+    const { names, unmount } = await detail({ in_due_since: null }, onDue);
+    for (const name of [...CHANGES, 'Due', 'Cancel order', 'Pay']) expect(names).toContain(name);
+    const charge = names.filter(name => /charge/i.test(name ?? '')).length;
+    expect(charge).toBe(1);
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Due' }));
+    expect(onDue).toHaveBeenCalledWith(expect.objectContaining({ id: 'o9' }));
+    unmount();
+    const due = await detail({ in_due_since: '2026-12-13T12:00:00.000Z' });
+    for (const name of [...CHANGES, 'Due']) expect(due.names).not.toContain(name);
+    expect(due.names.filter(name => /charge/i.test(name ?? ''))).toEqual([]);
+    for (const name of ['Cancel order', 'Pay']) expect(due.names).toContain(name);
+    expect(screen.getByTestId('detail-due')).toHaveTextContent('pehle Due se nikalein');
+  });
+
+  it('the day close names the Due orders that stay', async () => {
+    const day = payStart().day!;
+    stubApi({ [`POST /api/pos/days/${day.id}/close`]: () => apiError(409, 'DAY_HAS_UNPAID_ORDERS', 'unpaid', { blockers: {
+      open_orders: { count: 0, orders: [] }, unpaid_orders: { count: 1, orders: [orderRow({ id: 'o3', order_number: 1039, token_no: 19, kitchen_status: 'DONE' })] },
+      due_orders: { count: 2, amount: '1770.00' }, open_shifts: [], pending_approvals: { count: 0, requests: [] }, open_spares: { count: 0, spares: [] } } }) });
+    renderWithAuth(<CloseDayDialog day={day} onClosed={() => undefined} onClose={() => undefined} />, { role: 'MANAGER' });
+    await userEvent.setup().click(await screen.findByRole('button', { name: /^Close (the )?day/ }));
+    expect(await screen.findByTestId('due-stays')).toHaveTextContent('2 Due orders (Rs 1,770): Due orders mein rahenge');
   });
 });
 

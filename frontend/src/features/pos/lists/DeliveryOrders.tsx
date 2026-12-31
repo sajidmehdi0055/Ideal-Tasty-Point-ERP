@@ -423,7 +423,8 @@ export function DeliveryOrders({
             </button>
           );
         }
-        if (row.handover_status === 'DUE') return open('Due');
+        // He brought nothing for it: the customer owes it, or paid it himself since.
+        if (row.handover_status === 'DUE') return row.in_due_since ? open('Due') : '—';
         return row.back_at ? <span className="font-bold">{formatTime(row.back_at)}</span> : times.known ? open('Not entered') : '—';
       case 'rtt':
         return row.handed_at && row.handover_status !== 'DUE' ? <Minutes from={row.handed_at} to={row.back_at} offsetMs={offsetMs} /> : '—';

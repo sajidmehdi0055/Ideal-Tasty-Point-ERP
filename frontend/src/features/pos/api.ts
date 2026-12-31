@@ -828,7 +828,6 @@ export function markHandoverDelivered(handoverId: string, idempotencyKey: string
 export function getDispatcher(dayId?: string | null): Promise<Dispatcher> {
   return apiClient.get<Dispatcher>(`/api/pos/dispatcher${queryString(dayId ? { day_id: dayId } : {})}`);
 }
-/** Mahir 2.5: Due orders (customer.view + pos.order.view; read only). */
 /** UI Counter 7: an unpaid order into Due orders (a name is needed when the order has none), and out of it. */
 export function putOrderInDue(orderId: string, body: { customer_name?: string; customer_phone?: string }): Promise<{ order: PosOrderRow }> {
   return apiClient.post<{ order: PosOrderRow }>(`/api/pos/orders/${id(orderId)}/due`, body);
@@ -836,6 +835,7 @@ export function putOrderInDue(orderId: string, body: { customer_name?: string; c
 export function takeOrderOutOfDue(orderId: string): Promise<{ order: PosOrderRow }> {
   return apiClient.post<{ order: PosOrderRow }>(`/api/pos/orders/${id(orderId)}/due/remove`, {});
 }
+/** Mahir 2.5: Due orders (customer.view + pos.order.view; read only). */
 export function getDueSummary(): Promise<DueSummary> {
   return apiClient.get<DueSummary>('/api/pos/due-orders/summary');
 }

@@ -160,7 +160,7 @@ export async function assertNotDue(client: Db, orderIds: readonly string[]): Pro
 }
 export const orderWrittenOff = () => new AppError(409, 'ORDER_WRITTEN_OFF', 'This order was written off with its rider; it is not paid or changed');
 export async function alreadyHandedOver(client: Db, orderId: string): Promise<AppError> {
-  return new AppError(409, 'ALREADY_HANDED_OVER', 'This order was handed to a rider: the rider collects the amount on his slip', {
+  return new AppError(409, 'ALREADY_HANDED_OVER', 'This order went with a rider: its amount stays as on his slip', {
     handovers: (await readHandoversOfOrders(client, [orderId])).map(brief),
   });
 }

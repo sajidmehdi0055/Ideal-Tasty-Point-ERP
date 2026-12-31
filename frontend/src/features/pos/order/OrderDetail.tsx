@@ -675,7 +675,7 @@ function PaymentBlock({
           </div>
           {order.in_due_since ? (
             <p className="text-[12.5px] font-medium text-ink-secondary" data-testid="detail-due">
-              {formatDateTime(order.in_due_since)} se Due orders mein. Items, discount ya charge badalne ho to pehle Due se nikalein.
+              {formatDateTime(order.in_due_since)} se Due orders mein.{order.rider_id ? ' Rider ki parchi wali raqam hi rahegi.' : ' Items, discount ya charge badalne ho to pehle Due se nikalein.'}
             </p>
           ) : null}
           {actions.canPay && actions.payBlocked ? <p className="text-[12.5px] font-medium text-warning-700">{actions.payBlocked}</p> : null}
