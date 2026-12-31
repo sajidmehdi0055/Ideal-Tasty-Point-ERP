@@ -119,7 +119,7 @@ export function SellPanel({
             onClear={() => setSearch('')}
             onKeyDown={onSearchKey}
             shortcutHint="/"
-            className="min-w-[230px] flex-1"
+            className="min-w-[230px] flex-1 max-sm:min-w-0 max-sm:basis-full"
           />
         </div>
         {search.trim() ? (

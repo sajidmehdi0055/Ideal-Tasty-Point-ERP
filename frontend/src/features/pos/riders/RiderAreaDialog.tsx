@@ -216,9 +216,9 @@ export function RiderAreaDialog({
   } else {
     body = (
       <div className="max-h-[420px] overflow-auto rounded-control border border-line">
-        {/* On a phone (below sm) each row stacks: order and food, customer, the rider, then the buttons (bug 51). */}
-        <table className="w-full text-[13.5px] max-sm:block" aria-label={T.riderAreaTitle}>
-          <thead className="max-sm:hidden sticky top-0 bg-canvas-muted text-left text-[12px] font-bold uppercase tracking-wide text-ink-secondary">
+        {/* On a phone (below md) each row stacks: order and food, customer, the rider, then the buttons (bug 51). */}
+        <table className="w-full text-[13.5px] max-md:block" aria-label={T.riderAreaTitle}>
+          <thead className="max-md:hidden sticky top-0 bg-canvas-muted text-left text-[12px] font-bold uppercase tracking-wide text-ink-secondary">
             <tr>
               <th className="px-3 py-2">{T.colOrder}</th>
               <th className="px-3 py-2">{T.colCustomerArea}</th>
@@ -229,21 +229,21 @@ export function RiderAreaDialog({
               </th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-line max-sm:block">
+          <tbody className="divide-y divide-line max-md:block">
             {rows.map(row => {
               const value = edits.get(row.id) ?? row.planned_rider_id ?? '';
               const error = rowErrors.get(row.id);
               return (
-                <tr key={row.id} data-testid={`rider-area-row-${row.id}`} className={`max-sm:block max-sm:px-3 max-sm:py-2.5 ${error ? 'bg-danger-50' : ''}`}>
-                  <td className="px-3 py-2 font-bold text-ink max-sm:inline-block max-sm:p-0 max-sm:pr-3">{orderLabel(row)}</td>
-                  <td className="px-3 py-2 text-ink max-sm:block max-sm:px-0 max-sm:py-1">
+                <tr key={row.id} data-testid={`rider-area-row-${row.id}`} className={`max-md:block max-md:px-3 max-md:py-2.5 ${error ? 'bg-danger-50' : ''}`}>
+                  <td className="px-3 py-2 font-bold text-ink max-md:inline-block max-md:p-0 max-md:pr-3">{orderLabel(row)}</td>
+                  <td className="px-3 py-2 text-ink max-md:block max-md:px-0 max-md:py-1">
                     {[row.customer_name, row.delivery_area_name].filter(Boolean).join(' · ') || '—'}
                     {row.delivery_charge !== undefined ? <span className="block text-[12px] tabular-nums text-ink-secondary">{formatRs(row.delivery_charge)}</span> : null}
                   </td>
-                  <td className="px-3 py-2 max-sm:inline-block max-sm:p-0">
+                  <td className="px-3 py-2 max-md:inline-block max-md:p-0">
                     <KitchenStatusBadge status={row.kitchen_status} />
                   </td>
-                  <td className="px-3 py-2 max-sm:block max-sm:px-0 max-sm:py-1">
+                  <td className="px-3 py-2 max-md:block max-md:px-0 max-md:py-1">
                     <select
                       aria-label={`${T.colPlan}: ${orderLabel(row)}`}
                       value={value}
@@ -266,7 +266,7 @@ export function RiderAreaDialog({
                       </p>
                     ) : null}
                   </td>
-                  <td className="px-3 py-2 max-sm:block max-sm:px-0 max-sm:pb-0 max-sm:pt-1">
+                  <td className="px-3 py-2 max-md:block max-md:px-0 max-md:pb-0 max-md:pt-1">
                     <div className="flex flex-wrap justify-end gap-1.5">
                       {canCorrect && correctable(row) ? (
                         <Button size="xs" variant="secondary" className="whitespace-nowrap" onClick={() => setCorrecting(row)} disabled={saving}>

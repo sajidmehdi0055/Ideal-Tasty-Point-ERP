@@ -79,7 +79,8 @@ const SEND_OUTLINE = `${SEND_BASE} border-2 border-pos-pay text-success-700!`;
 const PLACE_BASE = 'pos-3d h-auto! min-h-8 gap-x-1.5! whitespace-nowrap rounded-control! border-2 px-2! text-[13px]! font-extrabold! leading-tight disabled:opacity-50';
 const PRINT_OUTLINE = `${PLACE_BASE} border-info-700 text-info-700!`;
 const CASH_OUTLINE = `${PLACE_BASE} border-pos-pay text-success-700!`;
-const KEY_HINT = 'text-[10.5px] font-semibold opacity-80';
+/** No keyboard on a phone, and with the keys the three send buttons were wider than it. */
+const KEY_HINT = 'text-[10.5px] font-semibold opacity-80 max-sm:hidden';
 
 /** UI Counter 3: size of a field inside a `.pos-inline-field` box (the box itself is 40 px). */
 const INLINE_FIELD = 'h-[38px]! text-[14px]!';
