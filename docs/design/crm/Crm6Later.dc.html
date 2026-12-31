@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="ur-Latn">
+<head>
+<meta charset="utf-8">
+<title>CRM-6: bheje hue order par customer</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<style>
+body{margin:0}a{color:#3346d3}a:hover{color:#2a3bb8}
+.pg{font:14px/1.45 Inter,system-ui,sans-serif;color:#0f172a;background:#f6f7fb;padding:24px;box-sizing:border-box;min-height:600px}
+.pg *{box-sizing:border-box}
+.card{background:#fff;border:1px solid #e6e9f0;border-radius:10px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.btn{font:600 14px Inter,sans-serif;height:44px;padding:0 16px;border-radius:8px;border:1px solid #cfd5e0;background:#fff;color:#0f172a}
+.pri{background:#3346d3;border-color:#3346d3;color:#fff}
+.in{font:14px Inter,sans-serif;height:44px;padding:0 12px;border-radius:8px;border:1px solid #cfd5e0;background:#fff;color:#0f172a}
+.mut{color:#5f6b7e;font-size:13px}
+.chip{display:inline-block;padding:3px 9px;border-radius:99px;font-size:12px;font-weight:600;white-space:nowrap}
+.red{background:#fde8e8;color:#a31f25}.amb{background:#fff2dc;color:#8a4f00}.grn{background:#e3f6ec;color:#0a6b42}.blu{background:#eef2ff;color:#3346d3}.gry{background:#f1f3f8;color:#475569}
+.t{width:100%;border-collapse:separate;border-spacing:0;overflow:clip}
+.t th{font-size:12px;font-weight:600;color:#475569;text-align:left;padding:10px 12px;background:#fafbfd;border-bottom:1px solid #e6e9f0}
+.t td,.t tbody th{padding:11px 12px;border-bottom:1px solid #e6e9f0;text-align:left;font-size:14px;font-weight:400;color:#0f172a;vertical-align:top}
+.t tbody tr:last-child>*{border-bottom:0}
+.opt{display:flex;align-items:center;gap:10px;min-height:44px;padding:8px 12px;border:1px solid #cfd5e0;border-radius:8px;background:#fff}
+.osel{border-color:#3346d3;background:#eef2ff}
+.tab{font:600 14px Inter,sans-serif;min-height:44px;padding:0 12px;border:0;border-bottom:2px solid transparent;background:transparent;color:#475569}
+.on{border-bottom-color:#3346d3;color:#0f172a}
+.dlg{background:#fff;border:1px solid #cfd5e0;border-radius:12px;box-shadow:0 12px 32px rgba(15,23,42,.16);padding:16px;display:flex;flex-direction:column;gap:12px}
+.lb{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600;color:#475569}
+.t td.r{text-align:right;font-variant-numeric:tabular-nums}
+.lnk{color:#3346d3;font-weight:700;text-decoration:underline;background:none;border:0;font:inherit;font-weight:700;cursor:pointer;padding:0}
+.tot th,.tot td{background:#fafbfd;font-weight:700;border-top:1px solid #cfd5e0}
+.num{font-size:22px;font-weight:700}
+.cart{flex:0 0 420px;padding:14px;display:flex;flex-direction:column;gap:10px}
+.step{font-size:12px;font-weight:700;color:#475569;margin-bottom:8px}
+.f{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:600;min-width:0}
+.f .in,.f select{height:40px;width:100%;padding:0 10px;font-weight:400}
+.ty{height:40px;border-radius:8px;border:0;color:#fff;font:700 14px Inter,sans-serif;padding:0 6px;width:112px;box-shadow:0 2px 3px rgba(15,23,42,.35)}
+.alg{background:#c62828;color:#fff;border-radius:8px;padding:8px 12px}
+.pas{background:#fff8ea;border:1px solid #f0d9a8;border-radius:8px;padding:8px 12px;color:#5c3d00;display:flex;flex-direction:column;gap:8px}
+.st{background:#f1f3f8;border-radius:8px;padding:6px 10px;font-size:12px;display:flex;justify-content:space-between;color:#475569}
+.st b{color:#0f172a}
+.item{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid #e6e9f0}
+.kd{width:340px;border:2px solid #cfd5e0;border-radius:10px;overflow:hidden;background:#fff}
+.kh{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 12px;color:#fff}
+.kh strong{font-size:28px;line-height:1.2;font-weight:800}
+.kh span{background:rgba(0,0,0,.18);border-radius:8px;padding:0 8px;font-size:20px;font-weight:700}
+.ks{background:#f1f3f8;padding:6px 12px;font-size:15px}
+.ka{background:#c62828;color:#fff;padding:8px 12px;font-size:22px;font-weight:800;line-height:1.25}
+.kr{margin:6px 8px;border:2px solid #b45309;background:#fff8ea;color:#8a4f00;border-radius:8px;padding:4px 8px;font-size:20px;font-weight:700}
+.kl{display:flex;gap:10px;padding:8px 12px;border-bottom:1px solid #e6e9f0;font-size:20px;font-weight:600}
+.slip{width:280px;background:#fff;border:1px solid #cfd5e0;padding:16px 14px;color:#000;font-size:14px}
+</style>
+</helmet>
+<div class="pg" style="">
+<div style="margin-bottom: 16px"><div class="mut">Counter › Orders › Table 4 › Add items &nbsp;·&nbsp; namoona data</div><h1 style="margin: 2px 0 0; font-size: 24px; line-height: 1.2">Order bhejne ke baad customer lagana</h1><div class="mut" style="margin-top: 4px; max-width: 980px">Mehman aksar number baad mein deta hai. Jaise aaj waiter aur logon ki tadaad badalti hai, waise hi.</div></div><div class="row" style="align-items: flex-start; gap: 24px"><div style="flex: 0 0 420px"><div class="step">A · ORDER CHAL RAHA HAI, BILL ADA NAHI HUA</div><section class="card cart"><div class="row" style="justify-content: space-between"><strong style="font-size: 17px">Table 4 · #1482</strong><span class="chip gry">Add items</span></div><label class="f">Customer<input class="in" style="" placeholder="Phone (marzi se)"></label><div class="row" style="flex-wrap: nowrap; gap: 8px"><label class="f" style="flex: 1">Waiter<select class="in"><option>Waiter 2</option></select></label><label class="f" style="width: 72px">Covers<input class="in" value="4"></label></div><div><div class="item"><span>Pehle bheja: 1 × BBQ Platter</span><span>Rs 2,650</span></div><div class="item"><span>Naya: 2 × Raita</span><span>Rs 200</span></div></div><button class="btn pri">Add items bhejein</button></section><div class="mut" style="padding: 8px 4px 0">Naya item na ho to bhi sirf customer save ho sakta hai.</div></div><div style="flex: 0 0 420px"><div class="step">B · CUSTOMER LAGAYA, US KI ALLERGY HAI</div><section class="card cart"><div class="row" style="justify-content: space-between"><strong style="font-size: 17px">Table 4 · #1482</strong><span class="chip gry">Add items</span></div><label class="f">Customer<input class="in" style="font-weight: 700; background: #f1f3f8" value="Customer A · 0300-0000001"></label><div class="alg row" style="justify-content: space-between; flex-wrap: nowrap"><div><div style="font-size: 12px; font-weight: 700">ALLERGY</div><div style="font-size: 17px; font-weight: 700">Mungphali (peanut)</div><div style="font-size: 12px">Save karte hi kitchen ke khule card par bhi aa jayegi</div></div></div><div class="row" style="flex-wrap: nowrap; gap: 8px"><label class="f" style="flex: 1">Waiter<select class="in"><option>Waiter 2</option></select></label><label class="f" style="width: 72px">Covers<input class="in" value="4"></label></div><button class="btn pri">Save</button></section></div><section class="card" style="flex: 1 1 320px; padding: 16px; display: flex; flex-direction: column; gap: 10px"><h2 style="margin: 0; font-size: 16px">Kab tak</h2><div>Sirf dine-in par, aur sirf jab tak bill ada nahi hua aur order Done nahi hua.</div><div>Ghalat customer lag gaya to isi jagah badla ya hataya ja sakta hai. Kis ne kab badla, yeh record mein rehta hai.</div><div>Bill ada hone ke baad order kisi customer par nahi lagta.</div><div>Purane dine-in orders khud kisi customer par nahi lagenge.</div></section></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1360,"height":600}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

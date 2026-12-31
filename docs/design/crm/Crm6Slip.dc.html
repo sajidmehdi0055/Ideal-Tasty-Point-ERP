@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="ur-Latn">
+<head>
+<meta charset="utf-8">
+<title>CRM-6: kitchen slip aur order</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<style>
+body{margin:0}a{color:#3346d3}a:hover{color:#2a3bb8}
+.pg{font:14px/1.45 Inter,system-ui,sans-serif;color:#0f172a;background:#f6f7fb;padding:24px;box-sizing:border-box;min-height:600px}
+.pg *{box-sizing:border-box}
+.card{background:#fff;border:1px solid #e6e9f0;border-radius:10px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.btn{font:600 14px Inter,sans-serif;height:44px;padding:0 16px;border-radius:8px;border:1px solid #cfd5e0;background:#fff;color:#0f172a}
+.pri{background:#3346d3;border-color:#3346d3;color:#fff}
+.in{font:14px Inter,sans-serif;height:44px;padding:0 12px;border-radius:8px;border:1px solid #cfd5e0;background:#fff;color:#0f172a}
+.mut{color:#5f6b7e;font-size:13px}
+.chip{display:inline-block;padding:3px 9px;border-radius:99px;font-size:12px;font-weight:600;white-space:nowrap}
+.red{background:#fde8e8;color:#a31f25}.amb{background:#fff2dc;color:#8a4f00}.grn{background:#e3f6ec;color:#0a6b42}.blu{background:#eef2ff;color:#3346d3}.gry{background:#f1f3f8;color:#475569}
+.t{width:100%;border-collapse:separate;border-spacing:0;overflow:clip}
+.t th{font-size:12px;font-weight:600;color:#475569;text-align:left;padding:10px 12px;background:#fafbfd;border-bottom:1px solid #e6e9f0}
+.t td,.t tbody th{padding:11px 12px;border-bottom:1px solid #e6e9f0;text-align:left;font-size:14px;font-weight:400;color:#0f172a;vertical-align:top}
+.t tbody tr:last-child>*{border-bottom:0}
+.opt{display:flex;align-items:center;gap:10px;min-height:44px;padding:8px 12px;border:1px solid #cfd5e0;border-radius:8px;background:#fff}
+.osel{border-color:#3346d3;background:#eef2ff}
+.tab{font:600 14px Inter,sans-serif;min-height:44px;padding:0 12px;border:0;border-bottom:2px solid transparent;background:transparent;color:#475569}
+.on{border-bottom-color:#3346d3;color:#0f172a}
+.dlg{background:#fff;border:1px solid #cfd5e0;border-radius:12px;box-shadow:0 12px 32px rgba(15,23,42,.16);padding:16px;display:flex;flex-direction:column;gap:12px}
+.lb{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600;color:#475569}
+.t td.r{text-align:right;font-variant-numeric:tabular-nums}
+.lnk{color:#3346d3;font-weight:700;text-decoration:underline;background:none;border:0;font:inherit;font-weight:700;cursor:pointer;padding:0}
+.tot th,.tot td{background:#fafbfd;font-weight:700;border-top:1px solid #cfd5e0}
+.num{font-size:22px;font-weight:700}
+.cart{flex:0 0 420px;padding:14px;display:flex;flex-direction:column;gap:10px}
+.step{font-size:12px;font-weight:700;color:#475569;margin-bottom:8px}
+.f{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:600;min-width:0}
+.f .in,.f select{height:40px;width:100%;padding:0 10px;font-weight:400}
+.ty{height:40px;border-radius:8px;border:0;color:#fff;font:700 14px Inter,sans-serif;padding:0 6px;width:112px;box-shadow:0 2px 3px rgba(15,23,42,.35)}
+.alg{background:#c62828;color:#fff;border-radius:8px;padding:8px 12px}
+.pas{background:#fff8ea;border:1px solid #f0d9a8;border-radius:8px;padding:8px 12px;color:#5c3d00;display:flex;flex-direction:column;gap:8px}
+.st{background:#f1f3f8;border-radius:8px;padding:6px 10px;font-size:12px;display:flex;justify-content:space-between;color:#475569}
+.st b{color:#0f172a}
+.item{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid #e6e9f0}
+.kd{width:340px;border:2px solid #cfd5e0;border-radius:10px;overflow:hidden;background:#fff}
+.kh{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 12px;color:#fff}
+.kh strong{font-size:28px;line-height:1.2;font-weight:800}
+.kh span{background:rgba(0,0,0,.18);border-radius:8px;padding:0 8px;font-size:20px;font-weight:700}
+.ks{background:#f1f3f8;padding:6px 12px;font-size:15px}
+.ka{background:#c62828;color:#fff;padding:8px 12px;font-size:22px;font-weight:800;line-height:1.25}
+.kr{margin:6px 8px;border:2px solid #b45309;background:#fff8ea;color:#8a4f00;border-radius:8px;padding:4px 8px;font-size:20px;font-weight:700}
+.kl{display:flex;gap:10px;padding:8px 12px;border-bottom:1px solid #e6e9f0;font-size:20px;font-weight:600}
+.slip{width:280px;background:#fff;border:1px solid #cfd5e0;padding:16px 14px;color:#000;font-size:14px}
+</style>
+</helmet>
+<div class="pg" style="">
+<div style="margin-bottom: 16px"><div class="mut">Chhapi hui parchi aur order ki tafseel &nbsp;·&nbsp; namoona data</div><h1 style="margin: 2px 0 0; font-size: 24px; line-height: 1.2">Kitchen slip aur order par allergy</h1></div><div class="row" style="align-items: flex-start; gap: 24px"><div style="flex: 0 0 280px"><div class="step">A · KITCHEN SLIP (80 MM)</div><div class="slip"><div style="font-size: 28px; font-weight: 800; line-height: 1.2">Token 48</div><div>#1482 · Takeaway</div><div style="margin: 8px 0; padding: 6px; border: 3px solid #000; font-weight: 800; font-size: 19px; line-height: 1.25">ALLERGY:<br>Mungphali (peanut)</div><div style="border: 1px solid #000; padding: 3px; font-weight: 700; font-size: 16px">Remarks: Chicken Karahi: kam mirch</div><div style="font-size: 18px; font-weight: 700; margin: 6px 0 0">Karahi</div><div style="font-size: 12px; border-bottom: 1px solid #000; padding-bottom: 4px">Sent 8:42 pm</div><div style="font-size: 17px; font-weight: 700; padding-top: 6px">1 × Chicken Karahi (half)</div><div style="font-size: 17px; font-weight: 700; padding-top: 6px">4 × Naan</div></div></div><div style="flex: 0 0 440px"><div class="step">B · COUNTER PAR ORDER KHOLA</div><section class="card" style="padding: 16px; display: flex; flex-direction: column; gap: 10px"><strong style="font-size: 18px">Token 48 · #1482</strong><div class="mut">Takeaway · Customer A · Cashier 2</div><div class="alg row" style="justify-content: space-between; flex-wrap: nowrap"><div><div style="font-size: 12px; font-weight: 700">ALLERGY</div><div style="font-size: 17px; font-weight: 700">Mungphali (peanut)</div><div style="font-size: 12px">Order bhejte waqt yeh likhi thi</div></div></div><div><span class="mut">Kitchen remarks</span><div>Chicken Karahi: kam mirch</div></div><div><div class="item"><span>1 × Chicken Karahi (half)</span><span>Rs 1,240</span></div><div class="item"><span>4 × Naan</span><span>Rs 400</span></div></div></section></div><section class="card" style="flex: 1 1 360px; padding: 16px; display: flex; flex-direction: column; gap: 10px"><h2 style="margin: 0; font-size: 16px">Qaiday</h2><div>Allergy order ke saath mehfooz hoti hai. Baad mein record badla to purana order aur us ki parchi nahi badalti.</div><div>Chalte order mein items barhaye ya customer lagaya to us waqt ki allergy kitchen ko jati hai.</div><div>Customer ke bill aur rider ki parchi par allergy nahi chhapti.</div><div>Dine-in ke bill par customer ka naam aur number waise hi aate hain jaise takeaway ke bill par.</div><div class="mut">Jis order par customer nahi, us ki allergy cashier aaj ki tarah remarks mein likhega.</div></section></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1360,"height":600}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>
