@@ -58,10 +58,10 @@ describe('Accounting in the activity log', () => {
   });
 
   it('the purchase tax setting of 10.4b is told in words, with what was chosen', async () => {
-    await h.ok('Owner', 'PUT', `${API}/purchase-tax`, { claimed_back: true }, 200);
+    await h.ok('Owner', 'PUT', `${API}/purchase-tax`, { claimed_back: false }, 200);
     const row = (await log()).find(r => /ki setting badli/.test(r.text));
     expect(row).toMatchObject({ kind: 'CHANGE', text: 'ne "Kharid ka tax" ki setting badli' });
-    expect(changes(row)).toEqual([['Sarkar se wapas lena hai', null, 'Haan']]);
+    expect(changes(row)).toEqual([['Sarkar se wapas lena hai', null, 'Nahi']]);
   });
 
   it('without accounts.ledger.view there is no Accounting', async () => {
