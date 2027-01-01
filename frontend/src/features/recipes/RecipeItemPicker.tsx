@@ -52,6 +52,7 @@ export function RecipeItemPicker({
   excludeId,
   excludeIds,
   accept,
+  badgeBelow = false,
 }: {
   value: PickedItem | null;
   onChange: (item: PickedItem | null) => void;
@@ -66,6 +67,8 @@ export function RecipeItemPicker({
   excludeIds?: readonly string[] | undefined;
   /** Mahir 5.5: only items of these types are offered (wastage: WIP only, or everything but WIP). */
   accept?: ((type: PickedItem['type']) => boolean) | undefined;
+  /** The type badge under the box, not beside it: the box keeps the whole width for a long name (recipe editor lines). */
+  badgeBelow?: boolean;
 }) {
   const listId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -132,7 +135,7 @@ export function RecipeItemPicker({
 
   return (
     <div className="relative">
-      <div className="flex items-center gap-1.5">
+      <div className={badgeBelow ? 'flex flex-col items-start gap-1' : 'flex items-center gap-1.5'}>
         <input
           ref={inputRef}
           type="text"
@@ -145,6 +148,8 @@ export function RecipeItemPicker({
           autoComplete="off"
           placeholder="Search stock item…"
           value={text}
+          // The chosen item's whole name and code, should the box still be too narrow for them.
+          title={value ? text : undefined}
           disabled={disabled}
           onChange={event => {
             setText(event.target.value);

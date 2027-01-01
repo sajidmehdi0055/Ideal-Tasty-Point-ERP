@@ -150,7 +150,6 @@ export function ReceiptDetailDialog({ summary, locationLabel, items, packs, onUn
     const showShares = receipt.lines.some(line => line.bill_shares);
     const showReturned = receipt.lines.some(line => line.returned_pack_quantity !== undefined);
     const { bill } = receipt;
-    const extraColumns = (showAmount ? 1 : 0) + (showShares ? 3 : 0) + (showCost ? 2 : 0) + (showReturned ? 1 : 0);
     body = (
       <div className="flex flex-col gap-4">
         <dl className="grid grid-cols-[130px_1fr] gap-x-2 gap-y-2 rounded-control bg-canvas-sunken px-3.5 py-3 text-xs leading-[normal]">
@@ -172,8 +171,10 @@ export function ReceiptDetailDialog({ summary, locationLabel, items, packs, onUn
 
         {bill ? <BillBlock bill={bill} /> : null}
 
+        {/* No forced table width: the item name wraps in its column and the figures keep one line, so item, packs and stock
+            are in view at once; the money columns to the right scroll sideways when the window is narrower than they are. */}
         <div className="overflow-x-auto rounded-control border border-line">
-          <table className="w-full text-left text-xs" style={{ minWidth: `${540 + extraColumns * 100}px` }}>
+          <table className="w-full text-left text-xs [&_td]:whitespace-nowrap [&_th]:align-bottom">
             <caption className="sr-only">Receipt lines</caption>
             <thead className="bg-canvas-sunken text-[11px] font-semibold uppercase tracking-wide text-ink-muted">
               <tr>
@@ -186,7 +187,7 @@ export function ReceiptDetailDialog({ summary, locationLabel, items, packs, onUn
                 <th scope="col" className="px-3 py-2 text-right">
                   Packs
                 </th>
-                <th scope="col" className="px-3 py-2 text-right">
+                <th scope="col" className="whitespace-nowrap px-3 py-2 text-right">
                   In stock
                 </th>
                 {showReturned ? (
@@ -194,7 +195,7 @@ export function ReceiptDetailDialog({ summary, locationLabel, items, packs, onUn
                     Returned
                   </th>
                 ) : null}
-                <th scope="col" className="px-3 py-2 text-right">
+                <th scope="col" className="whitespace-nowrap px-3 py-2 text-right">
                   Rate / pack
                 </th>
                 {showAmount ? (
@@ -233,9 +234,9 @@ export function ReceiptDetailDialog({ summary, locationLabel, items, packs, onUn
                 return (
                   <tr key={line.id}>
                     <td className="px-3 py-2 tabular-nums text-ink-muted">{line.line_no}</td>
-                    <td className="max-w-0 px-3 py-2">
-                      <span className="block truncate text-[13px] font-semibold text-ink">{lineName(line, items)}</span>
-                      <span className="block truncate text-ink-muted">
+                    <td className="min-w-44 px-3 py-2 whitespace-normal!">
+                      <span className="block break-words text-[13px] font-semibold text-ink">{lineName(line, items)}</span>
+                      <span className="block break-words text-ink-muted">
                         {line.brand_name && line.pack_uom_name
                           ? `${line.brand_name} · ${line.pack_uom_name} of ${formatQuantity(line.conversion_factor).text}${unit ? ` ${unit}` : ''}`
                           : packs.state.status === 'live'

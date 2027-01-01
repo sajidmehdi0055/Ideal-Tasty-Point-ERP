@@ -242,6 +242,8 @@ describe('Production form — Recipe se', () => {
     await u.type(within(form).getByLabelText('Asal laga Basmati rice'), '16.5');
     const finalize = within(form).getByRole('button', { name: 'Finalize' });
     expect(finalize).toBeDisabled(); // the actual output is still empty
+    // The unit beside it is never squeezed (it was about 11 px wide inside at 1366).
+    expect(within(form).getByRole('combobox', { name: 'Asal output unit' })).toHaveClass('min-w-28');
     await u.type(within(form).getByRole('textbox', { name: 'Asal output' }), '39.5');
     expect(finalize).toBeEnabled();
     await u.click(finalize);

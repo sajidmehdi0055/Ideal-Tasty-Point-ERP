@@ -35,6 +35,23 @@ describe('Adjustment reasons', () => {
     expect(screen.getAllByRole('row')).toHaveLength(ALL_REASONS.length + 1);
   });
 
+  it('on a phone the row buttons stand under the reason, with no column of their own (nothing to scroll sideways for)', async () => {
+    const matches = (query: string) => query.includes('max-width: 639px');
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: matches(query), media: query, addEventListener: () => {}, removeEventListener: () => {} }));
+    const api = stubApi(adjustmentRoutes({ [`PATCH ${BASE}/reasons/${R_FOUND.id}`]: () => json({ ...R_FOUND, active: false }) }));
+    renderAt(owner(), PATH);
+    const name = await screen.findByTestId(`reason-${R_FOUND.id}`);
+    // Four columns, and both buttons inside the reason's own cell; each button is there once.
+    expect(screen.getAllByRole('columnheader').map(cell => cell.textContent)).toEqual(['Wajah', 'Taraf', 'Chalu', 'Kitni dafa']);
+    expect(rowOf(R_FOUND.id).getAllByRole('cell')).toHaveLength(4);
+    expect(within(name).getByRole('button', { name: 'Badlein Purana maal mil gaya' })).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Band karein Purana maal mil gaya' })).toHaveLength(1);
+    // They work as on a wide screen.
+    await userEvent.click(within(name).getByRole('button', { name: 'Band karein Purana maal mil gaya' }));
+    await waitFor(() => expect(api.calls('PATCH', `${BASE}/reasons/${R_FOUND.id}`)).toHaveLength(1));
+    expect(api.calls('PATCH', `${BASE}/reasons/${R_FOUND.id}`)[0]!.body).toEqual({ active: false });
+  });
+
   it('Band karein / Chalu karein change only `active`, and the row shows the answer', async () => {
     const api = stubApi(
       adjustmentRoutes({

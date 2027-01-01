@@ -114,7 +114,8 @@ export function CountSheet({ count, editable, onChanged }: CountSheetProps) {
       : stillBlocking.every(row => row?.state === 'error' && row.server)
         ? 'Ek line save nahi ho saki: wajah line par likhi hai. Dobara "Jama karein" dabayein.'
         : 'Ek line save nahi hui: us ki ghalti line par likhi hai. Theek kar ke dobara "Jama karein" dabayein.';
-  const visible = onlyOpen ? count.lines.filter(line => line.counted_quantity === null) : count.lines;
+  // "Sirf jo abhi nahi likhe" never hides a line that is not saved: its error is on the line, and "Jama karein" waits for it.
+  const visible = onlyOpen ? count.lines.filter(line => line.counted_quantity === null || rows[line.id]?.state === 'error') : count.lines;
 
   function save(lineId: string) {
     const line = linesById.get(lineId);

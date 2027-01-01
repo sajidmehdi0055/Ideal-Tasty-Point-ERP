@@ -22,6 +22,7 @@ import {
 import { CircleAlertIcon } from '../../../design-system/icons';
 import { ApiError } from '../../../lib/api-client';
 import { upsertRow } from '../../../lib/paging';
+import { useMediaQuery } from '../../../lib/use-media-query';
 
 /**
  * The reason list pattern of Mahir 4.6 (adjustment reasons) and 4.7 (count
@@ -94,6 +95,8 @@ export function ReasonSettings<R extends SettingsReason>(props: ReasonSettingsPr
   const { state, retry, patch } = useReasonList<R>(props.load, props.describe, true);
   const [editing, setEditing] = useState<R | 'new' | null>(null);
   const [toggling, setToggling] = useState<string | null>(null);
+  // Below Tailwind's `sm`: the row's buttons go under the reason's name.
+  const phone = useMediaQuery('(max-width: 639px)');
 
   const saved = (reason: R) => patch(rows => (rows.some(row => row.id === reason.id) ? upsertRow(rows, reason) : [...rows, reason]));
 
@@ -122,49 +125,56 @@ export function ReasonSettings<R extends SettingsReason>(props: ReasonSettingsPr
             <TableHeaderCell>Taraf</TableHeaderCell>
             <TableHeaderCell>Chalu</TableHeaderCell>
             <TableHeaderCell className="text-right">Kitni dafa</TableHeaderCell>
-            <TableHeaderCell>
-              <span className="sr-only">Actions</span>
-            </TableHeaderCell>
+            {phone ? null : (
+              <TableHeaderCell>
+                <span className="sr-only">Actions</span>
+              </TableHeaderCell>
+            )}
           </tr>
         </TableHead>
         <TableBody>
-          {state.reasons.map(reason => (
-            <TableRow key={reason.id}>
-              <TableCell className="min-w-[160px] font-semibold" data-testid={`reason-${reason.id}`}>
-                {reason.name}
-                {reason.note_required ? <span className="font-normal text-ink-muted"> (note lazmi)</span> : null}
-              </TableCell>
-              <TableCell>{REASON_DIRECTION_TEXT[reason.direction]}</TableCell>
-              <TableCell>
-                <Badge tone={reason.active ? 'success' : 'neutral'}>{reason.active ? 'Haan' : 'Nahi'}</Badge>
-              </TableCell>
-              <TableCell className="text-right tabular-nums">{reason.used_count}</TableCell>
-              <TableCell>
-                <span className="flex justify-end gap-1.5 whitespace-nowrap">
-                  {(reason.can_rename ?? reason.used_count === 0) ? (
-                    <Button size="xs" variant="secondary" onClick={() => setEditing(reason)} aria-label={`Badlein ${reason.name}`}>
-                      Badlein
-                    </Button>
-                  ) : reason.used_count === 0 ? (
-                    <span className="self-center text-[12px] text-ink-muted" title="Yeh wajah ek jama ginti par chuni hui hai; naam, taraf aur note ka qaida ab nahi badal sakta.">
-                      Ginti par chuni hui
-                    </span>
-                  ) : null}
-                  {reason.active && reason.can_close === false ? null : (
-                    <Button
-                      size="xs"
-                      variant={reason.active ? 'danger-text' : 'secondary'}
-                      loading={toggling === reason.id}
-                      onClick={() => void toggle(reason)}
-                      aria-label={`${reason.active ? 'Band karein' : 'Chalu karein'} ${reason.name}`}
-                    >
-                      {reason.active ? 'Band karein' : 'Chalu karein'}
-                    </Button>
-                  )}
-                </span>
-              </TableCell>
-            </TableRow>
-          ))}
+          {state.reasons.map(reason => {
+            const actions = (
+              <span className={`flex gap-1.5 whitespace-nowrap ${phone ? 'mt-1.5 font-normal' : 'justify-end'}`} data-testid={`reason-actions-${reason.id}`}>
+                {(reason.can_rename ?? reason.used_count === 0) ? (
+                  <Button size="xs" variant="secondary" onClick={() => setEditing(reason)} aria-label={`Badlein ${reason.name}`}>
+                    Badlein
+                  </Button>
+                ) : reason.used_count === 0 ? (
+                  <span className="self-center text-[12px] text-ink-muted" title="Yeh wajah ek jama ginti par chuni hui hai; naam, taraf aur note ka qaida ab nahi badal sakta.">
+                    Ginti par chuni hui
+                  </span>
+                ) : null}
+                {reason.active && reason.can_close === false ? null : (
+                  <Button
+                    size="xs"
+                    variant={reason.active ? 'danger-text' : 'secondary'}
+                    loading={toggling === reason.id}
+                    onClick={() => void toggle(reason)}
+                    aria-label={`${reason.active ? 'Band karein' : 'Chalu karein'} ${reason.name}`}
+                  >
+                    {reason.active ? 'Band karein' : 'Chalu karein'}
+                  </Button>
+                )}
+              </span>
+            );
+            return (
+              <TableRow key={reason.id}>
+                <TableCell className="min-w-[160px] font-semibold" data-testid={`reason-${reason.id}`}>
+                  {reason.name}
+                  {reason.note_required ? <span className="font-normal text-ink-muted"> (note lazmi)</span> : null}
+                  {/* On a phone the buttons stand under the reason: in their own column they were out of view until the table was scrolled sideways. */}
+                  {phone ? actions : null}
+                </TableCell>
+                <TableCell>{REASON_DIRECTION_TEXT[reason.direction]}</TableCell>
+                <TableCell>
+                  <Badge tone={reason.active ? 'success' : 'neutral'}>{reason.active ? 'Haan' : 'Nahi'}</Badge>
+                </TableCell>
+                <TableCell className="text-right tabular-nums">{reason.used_count}</TableCell>
+                {phone ? null : <TableCell>{actions}</TableCell>}
+              </TableRow>
+            );
+          })}
         </TableBody>
       </Table>
     );

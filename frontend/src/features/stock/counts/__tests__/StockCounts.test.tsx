@@ -464,6 +464,47 @@ describe('Closing Inventory (Mahir 4.7)', () => {
       expect(api.submitCount).not.toHaveBeenCalled();
     });
 
+    it('"Sirf jo abhi nahi likhe" never hides a counted line that is not saved: its error stays in view while "Jama karein" is stopped', async () => {
+      vi.mocked(api.getCount).mockResolvedValue(COUNTING);
+      renderCount(COUNTER);
+      const only = await screen.findByRole('checkbox', { name: 'Sirf jo abhi nahi likhe' });
+      // A counted line without an error is hidden by the tick, as before.
+      await userEvent.click(only);
+      expect(screen.queryByTestId('sheet-line-l-rice')).not.toBeInTheDocument();
+      expect(screen.getByTestId('sheet-line-l-chicken')).toBeInTheDocument();
+      await userEvent.click(only);
+      // The counted line gets a quantity the screen refuses, then the tick is set.
+      const rice = screen.getByRole('textbox', { name: 'Gini hui miqdar Basmati Rice' });
+      await userEvent.clear(rice);
+      await userEvent.type(rice, '-4');
+      await userEvent.tab();
+      await userEvent.click(only);
+      expect(only).toBeChecked();
+      expect(within(screen.getByTestId('sheet-line-l-rice')).getByRole('alert')).toHaveTextContent('0 ya zyada likhein');
+      await userEvent.click(screen.getByRole('button', { name: 'Jama karein' }));
+      expect(await screen.findByText(/Ek line save nahi hui: us ki ghalti line par likhi hai/)).toBeInTheDocument();
+      expect(within(screen.getByTestId('sheet-line-l-rice')).getByRole('alert')).toBeInTheDocument();
+      // Nothing else is saved or submitted because of the tick.
+      expect(api.saveCountEntries).not.toHaveBeenCalled();
+      expect(api.submitCount).not.toHaveBeenCalled();
+    });
+
+    it('"Sirf jo abhi nahi likhe" keeps a counted line whose save the server refused', async () => {
+      vi.mocked(api.getCount).mockResolvedValue(COUNTING);
+      vi.mocked(api.saveCountEntries).mockRejectedValue(new ApiError(500, 'INTERNAL_ERROR', 'Operation failed'));
+      renderCount(COUNTER);
+      const rice = await screen.findByRole('textbox', { name: 'Gini hui miqdar Basmati Rice' });
+      await userEvent.clear(rice);
+      await userEvent.type(rice, '7');
+      await userEvent.tab();
+      expect(await within(screen.getByTestId('sheet-line-l-rice')).findByRole('alert')).toBeInTheDocument();
+      await userEvent.click(screen.getByRole('checkbox', { name: 'Sirf jo abhi nahi likhe' }));
+      expect(within(screen.getByTestId('sheet-line-l-rice')).getByRole('alert')).toBeInTheDocument();
+      // Only the typed value was ever sent (leaving the line's fields tries it again, as before); nothing is submitted.
+      for (const call of vi.mocked(api.saveCountEntries).mock.calls) expect(call).toEqual(['cnt-1', [{ line_id: 'l-rice', counted_quantity: '7' }]]);
+      expect(api.submitCount).not.toHaveBeenCalled();
+    });
+
     it('the sheet warns about transfers still on the way to the location', async () => {
       vi.mocked(api.getCount).mockResolvedValue(COUNTING);
       vi.mocked(api.listPendingTransfersIn).mockResolvedValue([{ id: 't-9', transfer_number: 'TR-000311', from_location_name: 'Second Store', created_at: T }]);

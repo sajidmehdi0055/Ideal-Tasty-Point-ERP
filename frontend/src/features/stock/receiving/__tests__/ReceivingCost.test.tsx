@@ -154,6 +154,12 @@ describe('Goods receiving — rate badge and average cost (Mahir 4.1)', () => {
       expect(within(lines).getByRole('columnheader', { name: 'Avg cost: pehle → baad' })).toBeInTheDocument();
       expect(within(lines).getByRole('columnheader', { name: 'Asal qeemat / unit' })).toBeInTheDocument();
       const rows = within(lines).getAllByRole('row');
+      // With every money column shown the table has no forced width, and the item name wraps in full (it was cut to 72 px).
+      expect(lines.style.minWidth).toBe('');
+      const itemCell = within(rows[1]!).getAllByRole('cell')[1]!;
+      expect(itemCell).toHaveClass('min-w-44', 'whitespace-normal!');
+      expect(itemCell).not.toHaveClass('max-w-0');
+      expect(itemCell.querySelector('.truncate')).toBeNull();
       expect(rows[1]).toHaveTextContent('300 → 312.5');
       expect(rows[2]).toHaveTextContent('none → 290');
     });

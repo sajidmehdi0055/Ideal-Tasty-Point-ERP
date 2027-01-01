@@ -37,14 +37,27 @@ export const ORDER_TYPE_COLOURS: Record<OrderType, string> = {
 
 /**
  * The text colour that reads at 4.5:1 or more on the type's colour (same in Light and Dark, as the colours are):
- * white is about 3.5:1 on the Takeaway green and 3:1 on the Dine-in orange, black is 6.1:1 and 7:1.
+ * white is about 3.5:1 on the Takeaway green, 3:1 on the Dine-in orange, 4.2:1 on the Delivery red and 3.8:1 on the
+ * Car Service teal; black is 6.1:1, 7:1, 5:1 and 5.5:1. White on the Market Delivery purple is 5.4:1.
  */
 export const ORDER_TYPE_TEXT_COLOURS: Record<OrderType, string> = {
   TAKEAWAY: 'text-black',
   DINE_IN: 'text-black',
-  DELIVERY: 'text-on-action',
+  DELIVERY: 'text-black',
   MARKET_DELIVERY: 'text-on-action',
-  CAR_SERVICE: 'text-on-action',
+  CAR_SERVICE: 'text-black',
+};
+
+/**
+ * The ground of a small chip drawn on the type's colour in that text colour (the kitchen card's timer). A darker chip
+ * keeps 4.5:1 except under black on the red and the teal (3.8:1 and 4.2:1): there the chip is lighter (6.8:1 and 7.9:1).
+ */
+export const ORDER_TYPE_CHIP_COLOURS: Record<OrderType, string> = {
+  TAKEAWAY: 'bg-black/15',
+  DINE_IN: 'bg-black/15',
+  DELIVERY: 'bg-white/25',
+  MARKET_DELIVERY: 'bg-black/15',
+  CAR_SERVICE: 'bg-white/25',
 };
 
 /** Delivery and Market Delivery: customer, address, area, charge, rider (D-2). */

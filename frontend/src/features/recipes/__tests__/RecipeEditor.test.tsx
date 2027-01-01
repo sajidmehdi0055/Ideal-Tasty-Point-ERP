@@ -62,6 +62,12 @@ describe('Recipe editor (12.2)', () => {
     const options = await within(await screen.findByRole('listbox', { name: 'Stock items' })).findAllByRole('option');
     expect(within(options[0]!).getByTestId('type-WIP_SEMI_FINISHED')).toHaveClass('bg-primary-600');
     await user.click(screen.getByRole('option', { name: /Pizza box/ }));
+    // A long name is readable: a wider column, the type badge under the box (the box keeps the whole width), the whole text as its tooltip.
+    expect(screen.getByRole('columnheader', { name: 'Stock item' })).toHaveClass('min-w-72');
+    expect(input.parentElement).toHaveClass('flex-col');
+    expect(input.nextElementSibling).toHaveAttribute('data-testid', expect.stringMatching(/^type-/));
+    expect((input as HTMLInputElement).value).toMatch(/^Pizza box/);
+    expect(input).toHaveAttribute('title', (input as HTMLInputElement).value);
     await user.selectOptions(await screen.findByRole('combobox', { name: 'Unit, line 1' }), 'pv-box10');
     await user.type(screen.getByRole('textbox', { name: 'Quantity, line 1' }), '0.1');
     expect(screen.getByTestId('base-0')).toHaveTextContent('= 1 pcs');

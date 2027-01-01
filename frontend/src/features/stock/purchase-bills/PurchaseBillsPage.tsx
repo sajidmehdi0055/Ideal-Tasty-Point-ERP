@@ -341,7 +341,7 @@ function PurchaseBillsContent({ canCreate, canViewPurchaseOrders, canViewPacks }
             onChange={event => setSearch(event.target.value)}
             onClear={() => setSearch('')}
             shortcutHint="/"
-            className="w-[260px] [&_input]:h-9"
+            className="w-[300px] [&_input]:h-9"
           />
           <ToolbarSelect label="Payment status" value={status} options={STATUS_OPTIONS} onChange={setStatus} className="w-[190px]" />
           <ToolbarSelect label="Supplier" value={supplierId} options={supplierOptions} onChange={setSupplierId} className="w-[180px]" />

@@ -1,7 +1,7 @@
 import { memo, useState } from 'react';
 import { Modal } from '../../design-system/components';
 import { formatDateTime, formatTime } from '../../lib/format';
-import { ORDER_TYPE_COLOURS, ORDER_TYPE_TEXT_COLOURS } from '../pos/order-types';
+import { ORDER_TYPE_CHIP_COLOURS, ORDER_TYPE_COLOURS, ORDER_TYPE_TEXT_COLOURS } from '../pos/order-types';
 import { CheckIcon } from '../../design-system/icons';
 import type { KdsAction, KdsBoardStore } from './board-store';
 import { useMinutesSince } from './clock';
@@ -106,9 +106,11 @@ function LineBody({ line, onRed = false }: { line: CardLine; onRed?: boolean }) 
   );
 }
 
-/** K-3: the item table's columns — Sr# · Food · Qty · Status. */
-// Sr# and Status are only as wide as they need, so Food keeps the rest of a 260 px card (three cards in a row at 1280 px).
-const LINE_GRID = 'grid grid-cols-[1.5rem_minmax(0,1fr)_auto_5.5rem] items-start gap-1.5';
+/**
+ * K-3: the item table's columns — Sr# · Food · Qty. The Status mark stands on the line's second row, beside its time
+ * (owner 2027-01-01, PKQ-302), so Food keeps the width of a 260 px card (three cards in a row at 1280 px).
+ */
+const LINE_GRID = 'grid grid-cols-[1.5rem_minmax(0,1fr)_auto] items-start gap-1.5';
 
 function TicketLine({
   line,
@@ -153,12 +155,13 @@ function TicketLine({
       </span>
     );
   // K-3: the status pill — Processing (blue) / Ready (green); a cancelled line shows CANCELLED.
+  // In Dark the blue and the green are light colours: the text is black there (white was about 2:1).
   const pill = cancelled ? (
-    <span className="rounded-full bg-danger-solid px-2 py-1 text-center text-[13px] font-bold text-on-action">{KDS_TEXT.cancelled}</span>
+    <span className="shrink-0 rounded-full bg-danger-solid px-2 py-1 text-center text-[13px] font-bold text-on-action">{KDS_TEXT.cancelled}</span>
   ) : (
     <span
-      className={`flex items-center justify-center gap-1 rounded-full px-1.5 py-1 text-center text-[13px] font-bold ${
-        late ? 'bg-canvas text-danger-700' : ready ? 'bg-success-600 text-on-action' : 'bg-info-600 text-on-action'
+      className={`flex shrink-0 items-center justify-center gap-1 rounded-full px-2 py-1 text-center text-[13px] font-bold ${
+        late ? 'bg-canvas text-danger-700' : ready ? 'bg-success-600 text-on-action dark:text-black' : 'bg-info-600 text-on-action dark:text-black'
       } [&>svg]:h-4 [&>svg]:w-4`}
       data-testid="line-status"
     >
@@ -175,13 +178,15 @@ function TicketLine({
         {line.from_spare ? <span className="text-[15px] font-bold text-info-700">{KDS_TEXT.fromSpare}</span> : null}
       </span>
       {quantity}
-      {pill}
-      {timeText ? (
-        // Its own row over the whole card: the Food column is too narrow for it on five cards in a row.
-        <span className="col-span-full whitespace-nowrap text-[15px] font-bold leading-tight tabular-nums" data-testid="line-time">
-          {timeText}
-        </span>
-      ) : null}
+      {/* The second row over the whole card: the line's time, then its status (on a row of its own when both do not fit). */}
+      <span className="col-span-full flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+        {timeText ? (
+          <span className="whitespace-nowrap text-[15px] font-bold leading-tight tabular-nums" data-testid="line-time">
+            {timeText}
+          </span>
+        ) : null}
+        {pill}
+      </span>
     </span>
   );
   const tone = `${ready ? 'opacity-60' : ''} ${cancelled ? 'line-through opacity-50' : ''} ${pending ? 'animate-pulse motion-reduce:animate-none' : ''}`;
@@ -287,7 +292,7 @@ function TicketCardImpl({
       >
         <h3 className="min-w-0 flex-1 truncate text-[30px] font-extrabold leading-tight tracking-tight">{title}</h3>
         <span
-          className={`shrink-0 rounded-control px-2 text-[20px] font-bold tabular-nums ${late ? 'bg-canvas text-danger-700' : 'bg-black/15'}`}
+          className={`shrink-0 rounded-control px-2 text-[20px] font-bold tabular-nums ${late ? 'bg-canvas text-danger-700' : ORDER_TYPE_CHIP_COLOURS[ticket.order_type]}`}
           aria-label={`Waiting ${minutesLabel(minutes)}`}
         >
           {minutesLabel(minutes)}
@@ -358,7 +363,6 @@ function TicketCardImpl({
             <span>Sr#</span>
             <span>Food</span>
             <span>Qty</span>
-            <span className="text-center">Status</span>
           </div>
           <ul className={`flex flex-col divide-y divide-line ${cancelledTicket ? 'opacity-60 grayscale' : ''}`} data-testid="ticket-lines">
             {ticket.lines.map((line, index) => (
