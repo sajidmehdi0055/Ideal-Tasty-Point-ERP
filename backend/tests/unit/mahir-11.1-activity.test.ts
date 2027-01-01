@@ -245,14 +245,16 @@ describe('who may see which rows (contract 6)', () => {
   it('all codes: nothing is hidden; one code less hides what it guards and no more', () => {
     expect(accessOf(() => true)).toMatchObject({ hidden: null });
     const without = (...codes: string[]) => accessOf(code => !codes.includes(code)).hidden;
+    const unsearched = (...codes: string[]) => accessOf(code => !codes.includes(code)).unsearched;
     expect(without('complaint.view')).toEqual(['CUSTOMERS:COMPLAINT']);
     expect(without('booking.view')).toEqual(['CUSTOMERS:BOOKING']);
+    for (const code of ['crm.followup.view', 'crm.followup.manage']) expect(without(code)).toEqual(['CUSTOMERS:FOLLOW_UP_CALL']);
+    expect(unsearched('crm.followup.manage')).toEqual(['follow_up_call']);
     expect(without('count.finalise')).toEqual(['STOCK:STOCK_COUNT:FINALISE']);
     expect(without('recipe.view')).toEqual(['STOCK:RECIPE', 'STOCK:RECIPE_GROUP']);
     expect(without('supplier.balance.view')).toEqual(['PURCHASES:SUPPLIER_LEDGER:OPENING_SET', 'PURCHASES:SUPPLIER_LEDGER:OPENING_CORRECT']);
-    const unsearched = (...codes: string[]) => accessOf(code => !codes.includes(code)).unsearched;
     expect(unsearched()).toEqual([]);
-    expect(unsearched('customer.view')).toEqual(['credit_request', 'complaint', 'customer']);
+    expect(unsearched('customer.view')).toEqual(['credit_request', 'complaint', 'follow_up_call', 'customer']);
     expect(unsearched('po.view')).toEqual([]);
     expect(unsearched('po.view', 'receipt.view')).toEqual(['purchase_order', 'purchase_bill', 'purchase_return']);
     // One of two codes is enough where the module's own screen asks for either.

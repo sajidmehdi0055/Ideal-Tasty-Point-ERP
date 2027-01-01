@@ -34,6 +34,7 @@ const NAMES: Readonly<Record<string, string>> = {
                    JOIN pos_order o ON o.id = r.order_id JOIN pos_customer c ON c.id = r.customer_id WHERE r.branch_id = $1 AND r.id = ANY($2::uuid[])`,
   complaint: `SELECT k.id, k.complaint_number::text AS name, o.order_number::text AS order_number, COALESCE(c.name, k.contact_name) AS customer FROM pos_complaint k
               LEFT JOIN pos_order o ON o.id = k.order_id LEFT JOIN pos_customer c ON c.id = k.customer_id WHERE k.branch_id = $1 AND k.id = ANY($2::uuid[])`,
+  follow_up_call: `SELECT k.id, c.name AS customer FROM pos_follow_up_call k JOIN pos_customer c ON c.id = k.customer_id WHERE k.branch_id = $1 AND k.id = ANY($2::uuid[])`,
   spare: `SELECT p.id, ${sizeName} AS name FROM pos_spare p JOIN menu_item_size s ON s.id = p.menu_item_size_id JOIN menu_item i ON i.id = s.menu_item_id
           WHERE p.branch_id = $1 AND p.id = ANY($2::uuid[])`,
   size: `SELECT s.id, ${sizeName} AS name FROM menu_item_size s JOIN menu_item i ON i.id = s.menu_item_id WHERE s.branch_id = $1 AND s.id = ANY($2::uuid[])`,
@@ -86,6 +87,7 @@ export async function idsFor(client: Db, branchId: string, term: SearchTerm, hid
       SELECT id, created_at AS at, 'menu_item' FROM i UNION ALL SELECT s.id, s.created_at, 'menu_item' FROM menu_item_size s JOIN i ON i.id = s.menu_item_id
       UNION ALL SELECT a.id, a.created_at, 'menu_item' FROM menu_addon a WHERE a.branch_id = $1 AND a.name ILIKE $2
       UNION ALL SELECT id, created_at, 'customer' FROM c UNION ALL SELECT k.id, k.created_at, 'complaint' FROM pos_complaint k JOIN c ON c.id = k.customer_id
+      UNION ALL SELECT k.id, k.created_at, 'follow_up_call' FROM pos_follow_up_call k JOIN c ON c.id = k.customer_id WHERE k.branch_id = $1
       UNION ALL SELECT r.id, r.created_at, 'rider' FROM pos_rider r WHERE r.branch_id = $1 AND r.name ILIKE $2`),
     values: [branchId, term.pattern, hidden],
   })).rows;

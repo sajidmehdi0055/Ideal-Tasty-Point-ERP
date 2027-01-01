@@ -67,6 +67,6 @@ it('dump, restore without an error, and the same page, counts, trail events and 
     const indexes = async (db: { query: Client['query'] }) => (await db.query(`SELECT c.relname AS name, i.indisvalid AS valid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
       WHERE c.relnamespace = $1::regnamespace AND c.relname LIKE '%\\_activity\\_idx' ORDER BY 1`, [h.schema])).rows;
     expect(await indexes(copy)).toEqual(await indexes(h.admin as never));
-    expect((await indexes(copy)).filter(row => row.valid)).toHaveLength(11);
+    expect((await indexes(copy)).filter(row => row.valid)).toHaveLength(12);
   } finally { await copy.end(); }
 }, 120_000);

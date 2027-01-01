@@ -1,6 +1,6 @@
 import { formatRs } from '../../platform/text/money.js';
 import {
-  created, date, dateText, hidden, HIDDEN_CHANGED, named, qty, rowsOf, rs, scalar, txt, words, yesNo, type ActionEntry, type Field, type RowView,
+  created, date, dateText, hidden, HIDDEN_CHANGED, NAME_MISSING, named, qty, rowsOf, rs, scalar, txt, words, yesNo, type ActionEntry, type Field, type RowView,
 } from './row-view.js';
 import {
   ADDRESS_LABEL_WORDS, BOOKING_STATUS_WORDS, COMPLAINT_PRIORITY_WORDS, COMPLAINT_STATUS_WORDS, CUSTOMER_TYPE_WORDS, ENTRY_KIND_WORDS, MONEY_KIND_WORDS, MONTH_STATUS_WORDS,
@@ -48,6 +48,15 @@ const complaintFields: Field[] = [
   words('status', 'Haal', COMPLAINT_STATUS_WORDS), words('priority', 'Kitni zaroori', COMPLAINT_PRIORITY_WORDS), named('assigned_to', 'Kis ke zimme', 'person'),
   date('due_at', 'Kab tak'), txt('note', 'Note'),
 ];
+/** CRM-3 (PKQ-390): what was done with a call, to whom it was given and its day. Which answer, the note and the reason are not in the row. */
+const callPerson = named('assigned_to', 'Kis ko di', 'person');
+const callDay = date('due_date', 'Kab tak');
+const call = (text: ActionEntry['text'], fields: readonly Field[] = []): ActionEntry => ({ text, where: x => x.info('follow_up_call', x.row.entity_id)?.customer ?? null, fields });
+function callChanged(x: RowView): string {
+  const given = x.before('assigned_to') === x.after('assigned_to') ? null : `${x.person(x.after('assigned_to')) ?? NAME_MISSING} ko di`;
+  const moved = x.before('due_date') === x.after('due_date') ? null : 'tareekh badli';
+  return given === null ? `ne follow-up call ki ${moved ?? 'tafseel badli'}` : `ne follow-up call ${[given, moved].filter(Boolean).join(' aur ')}`;
+}
 const complaintOrder = (x: RowView) => x.info('complaint', x.row.entity_id)?.order_number ?? null;
 
 export const CUSTOMER_ENTRIES: Readonly<Record<string, ActionEntry>> = {
@@ -95,6 +104,12 @@ export const CUSTOMER_ENTRIES: Readonly<Record<string, ActionEntry>> = {
   'BOOKING RELEASED': booking('ki table chhori'),
   'COMPLAINT CREATE': { text: x => `ne shikayat #${x.self('complaint')} likhi`, where: complaintWhere, order: complaintOrder, fields: complaintFields },
   'COMPLAINT UPDATE': { text: x => `ne shikayat #${x.self('complaint')} badli`, where: complaintWhere, order: complaintOrder, fields: complaintFields },
+  'FOLLOW_UP_CALL MADE': call(x => `ne follow-up call banayi aur ${x.person(x.after('assigned_to')) ?? NAME_MISSING} ko di`, [callPerson, callDay]),
+  'FOLLOW_UP_CALL CHANGED': call(callChanged, [callPerson, callDay]),
+  'FOLLOW_UP_CALL ANSWERED': call(() => 'ne follow-up call ka jawab likha'),
+  'FOLLOW_UP_CALL CANCELLED': call(() => 'ne follow-up call cancel ki'),
+  // "Rabta na karein" on the customer's page closes his open call.
+  'FOLLOW_UP_CALL STOPPED': call(() => 'ne follow-up call band ki, customer se rabta na karein'),
 };
 function complaintWhere(x: RowView): string | null {
   return x.info('complaint', x.row.entity_id)?.customer ?? null;

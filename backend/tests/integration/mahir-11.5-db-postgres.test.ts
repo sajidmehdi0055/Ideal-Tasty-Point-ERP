@@ -51,6 +51,7 @@ beforeAll(async () => {
   await h.setUp();
   // "main before this slice": real rows are written at 0870, then the migration runs over them (no further back: the Downs of 0850 and
   // 0860 refuse once a chart of accounts or an approved wastage exists).
+  await runAuthoritativeMigrateDownTo(url, h.schema, MIGRATION);
   await runAuthoritativeMigrateDown(url, h.schema);
   await h.addUser('Manager', 'MANAGER');
   await h.addUser('Cashier', 'CASHIER');
@@ -287,6 +288,7 @@ describe('backup, Down', () => {
   it('unused, the Down leaves the schema of before; a held permission or a changed position refuses it; Up again works', async () => {
     const empty = createHarness('mahir115down');
     await empty.setUp();
+    await runAuthoritativeMigrateDownTo(url, empty.schema, MIGRATION);
     try {
       const view = async () => (await empty.admin.query(`SELECT pg_get_viewdef('activity_log'::regclass) AS v`)).rows[0].v as string;
       const leftovers = async () => (await empty.admin.query(`SELECT (SELECT count(*)::int FROM pg_class WHERE relnamespace = $1::regnamespace AND relname LIKE 'staff\\_%')
@@ -302,6 +304,7 @@ describe('backup, Down', () => {
       expect(without).not.toContain('staff_audit');
       expect(withStaff.startsWith(without.replace(/;\s*$/, ''))).toBe(true);
       await runAuthoritativeMigrate(url, empty.schema);
+      await runAuthoritativeMigrateDownTo(url, empty.schema, MIGRATION);
       expect(await view()).toBe(withStaff);
       await empty.admin.query(`UPDATE staff_position SET active = false, updated_by = $1 WHERE name = 'Guard'`, [owner]);
       await refused(runAuthoritativeMigrateDown(url, empty.schema), /Rollback of slice 11\.5 refused/);

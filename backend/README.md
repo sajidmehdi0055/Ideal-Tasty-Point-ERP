@@ -324,6 +324,8 @@ Contract: [mahir-11.1-activity-contract.md](../docs/engineering/mahir-11.1-activ
 
 **Upgrading to 11.1:** stop the API with the shop closed, take a backup, run `npm run migrate` (migration `202612310790_activity_log_read`; owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (without the new grants the two pages answer 500; nothing else changes), then start the new build and the new frontend together. The Down migration refuses while anyone holds `activity.view`.
 
+**Follow-up calls in the Activity (PKQ-390):** run `npm run migrate` (migration `202612310930_activity_follow_up_calls`; owner approval needed for `erp_local`) before the new build starts; no new grants. Shown to who holds `crm.followup.view` and `crm.followup.manage`; the answer, note, reason and phone never leave the database through the log.
+
 ## Follow-up calls (CRM-3)
 
 Contract: [crm-3-follow-up-calls-contract.md](../docs/engineering/crm-3-follow-up-calls-contract.md). `/api/pos/follow-up-calls` (list, `/summary`, `/history`, `/staff`, one call, make with an `Idempotency-Key`, `/answer`, `/change`, `/cancel`) and `PUT /api/pos/customers/:id/no-contact`. `crm.followup.view`: the calls given to me; `crm.followup.manage` (Owner and Manager only): all of them, making them, "do not contact". A call changes only together with an insert-only step; no message is ever sent.

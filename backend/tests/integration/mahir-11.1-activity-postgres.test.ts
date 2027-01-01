@@ -713,11 +713,11 @@ describe('the day close and the CSV (acceptance 2, 7)', () => {
 describe('the sources and the field map (contract 3, acceptance 5)', () => {
   /** Every audit-like table of the ERP: read by the view, or left out for the reason in the contract. */
   const IN_VIEW = ['acc_audit', 'brand_audit', 'goods_receipt_audit', 'identity_audit', 'inventory_audit', 'inventory_setting_audit', 'item_category_audit', 'menu_audit',
-    'menu_recipe_audit', 'pack_variant_audit', 'pos_booking_event', 'pos_complaint_event', 'pos_money_audit', 'pos_order_audit', 'production_audit', 'purchase_demand_audit',
+    'menu_recipe_audit', 'pack_variant_audit', 'pos_booking_event', 'pos_complaint_event', 'pos_follow_up_event', 'pos_money_audit', 'pos_order_audit', 'production_audit', 'purchase_demand_audit',
     'purchase_order_audit', 'purchase_record_audit', 'purchase_return_audit', 'recipe_group_audit', 'repeat_order_audit', 'staff_audit', 'stock_adjustment_reason_audit', 'stock_count_audit',
     'stock_count_setup_audit', 'stock_location_audit', 'stock_movement_audit', 'stock_requisition_audit', 'stock_transfer_audit', 'supplier_audit', 'supplier_ledger_audit',
     'supplier_price_audit', 'uom_audit', 'wastage_audit'];
-  const LEFT_OUT = ['data_change', 'item_cost_history', 'kds_ticket_audit', 'menu_price_history', 'outbox_event', 'pos_delivery_charge_change', 'pos_follow_up_event', 'role_permission_change',
+  const LEFT_OUT = ['data_change', 'item_cost_history', 'kds_ticket_audit', 'menu_price_history', 'outbox_event', 'pos_delivery_charge_change', 'role_permission_change',
     'supplier_cheque_event', 'user_session_refresh_history'];
 
   it('no audit, event, change or history table is unknown to the activity log', async () => {
@@ -742,7 +742,7 @@ describe('the sources and the field map (contract 3, acceptance 5)', () => {
     const add = (entity: string, actions: string[], out: string[] = []) => { for (const action of actions) if (!out.includes(action)) accepted.add(`${entity} ${action}`); };
     // One entity per table: the name the view gives it, and the actions it leaves out (contract 3).
     const SINGLE: [string, string, string[]][] = [['acc_audit', 'ACCOUNTS', []], ['brand_audit', 'BRAND', []], ['goods_receipt_audit', 'GOODS_RECEIPT', []], ['inventory_audit', 'STOCK_ITEM', []],
-      ['item_category_audit', 'ITEM_CATEGORY', []], ['menu_recipe_audit', 'RECIPE', []], ['pack_variant_audit', 'PACK', []], ['pos_booking_event', 'BOOKING', []], ['production_audit', 'PRODUCTION', []],
+      ['item_category_audit', 'ITEM_CATEGORY', []], ['menu_recipe_audit', 'RECIPE', []], ['pack_variant_audit', 'PACK', []], ['pos_booking_event', 'BOOKING', []], ['pos_follow_up_event', 'FOLLOW_UP_CALL', []], ['production_audit', 'PRODUCTION', []],
       ['purchase_demand_audit', 'PURCHASE_DEMAND', []], ['purchase_order_audit', 'PURCHASE_ORDER', ['RECEIPT']], ['purchase_record_audit', 'PURCHASE', []], ['purchase_return_audit', 'PURCHASE_RETURN', []],
       ['recipe_group_audit', 'RECIPE_GROUP', []], ['repeat_order_audit', 'REPEATING_ORDER', []], ['stock_adjustment_reason_audit', 'ADJUSTMENT_REASON', ['SEED']],
       ['stock_count_audit', 'STOCK_COUNT', ['ADD_LINES', 'SAVE', 'SET_REASONS']], ['stock_location_audit', 'LOCATION', []], ['stock_requisition_audit', 'KITCHEN_DEMAND', ['SEND', 'TRANSFER_CANCELLED']],
