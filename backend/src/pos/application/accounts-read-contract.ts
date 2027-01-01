@@ -1,11 +1,17 @@
 import type { Pool, PoolClient } from 'pg';
+import { money, paisa } from '../../platform/text/money.js';
 import { listExpenseHeads, listMethods } from '../persistence/bill-settings-store.js';
+import { readDueNames } from '../persistence/due-orders-sql.js';
+import { readUnpaidDues } from '../persistence/order-list-sql.js';
 import { m, runReportStatement } from '../persistence/report-store.js';
 
 /**
  * Mahir 10.3 (docs/engineering/mahir-10.3-counter-entries-contract.md 7, 8): what Accounts reads of POS besides the
  * database functions pos_accounts_*. Read only. It says what POS has, never which account it goes to.
  */
+
+/** Who may see the names and phones of the Due orders: the permissions of their own list. */
+export { DUE_ORDERS_VIEW } from './due-order-service.js';
 
 export interface AccountsHead { id: string; name: string; active: boolean }
 export interface AccountsMethod { id: string; name: string; kind: string; active: boolean }
@@ -53,4 +59,29 @@ export async function readPartyNames(client: PoolClient, branchId: string, ids: 
     `SELECT id, name FROM pos_customer WHERE branch_id = $1 AND id = ANY ($2::uuid[]) UNION ALL SELECT id, name FROM pos_rider WHERE branch_id = $1 AND id = ANY ($2::uuid[])`,
     [branchId, ids])).rows;
   return new Map(rows.map(row => [row.id, row.name]));
+}
+
+export interface AccountsDueOrder {
+  order_id: string; order_number: number;
+  /** The order's business day, 'YYYY-MM-DD'. */
+  business_date: string;
+  customer_name: string | null; customer_phone: string | null;
+  /** Who put it in Due orders. */
+  due_by_name: string | null;
+  due: string;
+}
+export interface AccountsDueOrders { count: number; total: string; rows: AccountsDueOrder[] }
+
+/**
+ * The orders waiting in Due orders now whose business day is not after `endDate`, with the names and amounts of the Due
+ * orders screen; by business day and order number, all of them. On the caller's client, so of its snapshot.
+ */
+export async function readDueOrdersUpTo(client: PoolClient, branchId: string, endDate: string): Promise<AccountsDueOrders> {
+  const unpaid = await readUnpaidDues(client, branchId, endDate);
+  const who = await readDueNames(client, branchId, unpaid.map(row => row.customer_id));
+  const rows = unpaid.map((row): AccountsDueOrder => {
+    const { customer_name, customer_phone } = who(row.customer_id, row.customer_name, row.due_phone);
+    return { order_id: row.id, order_number: Number(row.order_number), business_date: row.business_date, customer_name, customer_phone, due_by_name: row.due_by_name, due: row.due };
+  }).sort((a, b) => a.business_date.localeCompare(b.business_date) || a.order_number - b.order_number);
+  return { count: rows.length, total: money(rows.reduce((sum, row) => sum + paisa(row.due), 0n)), rows };
 }

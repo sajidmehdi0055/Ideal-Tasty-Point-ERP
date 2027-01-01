@@ -273,7 +273,7 @@ describe('the checks (7; 11 points 2, 10)', () => {
     expect(first.counter_cash.counters).toHaveLength(3);
     const csv = (await h.ok('Accountant', 'GET', `${API}/checks/export.csv?month=${start.slice(0, 7)}`)).body.split('\r\n');
     expect(csv).toHaveLength((await a.checks(start)).days.length + 2);
-    expect(csv[1]).toMatch(new RegExp(`^${start},.+,AE-000001,POSTED(,0\\.00){9},0,0\\.00,0\\.00,0(,0\\.00){3}$`));
+    expect(csv[1]).toMatch(new RegExp(`^${start},.+,AE-000001,POSTED(,0\\.00){10},0,0\\.00,0\\.00,0(,0\\.00){3}$`));
     expect(await get('Other', `${API}/checks?month=${start.slice(0, 7)}`)).toMatchObject({ days: [], pending: [], start_date: null });
   });
 

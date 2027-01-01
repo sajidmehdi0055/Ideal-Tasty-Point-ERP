@@ -6,14 +6,31 @@ import { ts } from './sql-time.js';
 
 type Db = Pick<PoolClient, 'query'>;
 
+interface CustomerDb { id: string; name: string; phone: string; customer_type: CustomerType; credit_limit: string }
+
+/** Who owes: the customer's record, else the name and phone the order or its Due row holds (the fallbacks). */
+export async function readDueNames(db: Db, branchId: string, customerIds: readonly (string | null)[]) {
+  const ids = [...new Set(customerIds.filter(id => id !== null))];
+  const customers = new Map(ids.length === 0 ? [] : (await db.query<CustomerDb>({
+    name: 'mahir25-due-customers',
+    text: `SELECT id, name, phone, customer_type, credit_limit::text AS credit_limit FROM pos_customer WHERE branch_id = $1 AND id = ANY($2::uuid[])`,
+    values: [branchId, ids],
+  })).rows.map(row => [row.id, row]));
+  return (id: string | null, fallbackName: string | null, fallbackPhone: string | null = null) => {
+    const c = id ? customers.get(id) : undefined;
+    return {
+      customer_id: c ? c.id : null, customer_name: c ? c.name : fallbackName, customer_phone: c ? c.phone : fallbackPhone,
+      customer_type: c ? c.customer_type : null, credit_limit: c ? c.credit_limit : null,
+    };
+  };
+}
+
 /**
  * Mahir parity 2.5: the due items of the caller's branch (what counts is written in domain/due-orders.ts). Unpaid
  * orders through order-list-sql.ts (the Done list's money); the credit part from the customer ledger: per customer,
  * each OPENING / CHARGE entry (a CHARGE less the REVERSALs of its own refunds) and the customer's COLLECTIONs taken
  * against the oldest entries first; what is left of each entry is due. Read only; branch from the session ($1).
  */
-interface CustomerDb { id: string; name: string; phone: string; customer_type: CustomerType; credit_limit: string }
-
 export async function readDueItems(db: Db, branchId: string): Promise<{ items: DueItem[]; server_time: string }> {
   const now = (await db.query<{ t: string }>({ name: 'pos4-server-time', text: `SELECT ${ts('clock_timestamp()')} AS t` })).rows[0]!.t;
   const unpaid = await readUnpaidDues(db, branchId);
@@ -44,19 +61,7 @@ export async function readDueItems(db: Db, branchId: string): Promise<{ items: D
            ORDER BY f.created_at, f.customer_id, f.entry_no`,
     values: [branchId],
   })).rows;
-  const ids = [...new Set([...unpaid.flatMap(row => (row.customer_id ? [row.customer_id] : [])), ...credit.map(row => row.customer_id)])];
-  const customers = new Map(ids.length === 0 ? [] : (await db.query<CustomerDb>({
-    name: 'mahir25-due-customers',
-    text: `SELECT id, name, phone, customer_type, credit_limit::text AS credit_limit FROM pos_customer WHERE branch_id = $1 AND id = ANY($2::uuid[])`,
-    values: [branchId, ids],
-  })).rows.map(row => [row.id, row]));
-  const who = (id: string | null, fallbackName: string | null, fallbackPhone: string | null = null) => {
-    const c = id ? customers.get(id) : undefined;
-    return {
-      customer_id: c ? c.id : null, customer_name: c ? c.name : fallbackName, customer_phone: c ? c.phone : fallbackPhone,
-      customer_type: c ? c.customer_type : null, credit_limit: c ? c.credit_limit : null,
-    };
-  };
+  const who = await readDueNames(db, branchId, [...unpaid.map(row => row.customer_id), ...credit.map(row => row.customer_id)]);
   const items: DueItem[] = [
     ...unpaid.map(row => ({
       kind: 'UNPAID_ORDER' as const, order_id: row.id, order_number: Number(row.order_number), order_type: row.order_type,

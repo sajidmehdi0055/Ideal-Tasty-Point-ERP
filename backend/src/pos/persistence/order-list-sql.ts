@@ -256,20 +256,23 @@ export async function readOrderSummary(db: Db, branchId: string, dayId: string |
 /**
  * Mahir 2.5 (due orders): every order of the branch with no bill (any business day), not cancelled whole and not
  * written off, with its amount still to receive > 0: exactly the Done list's `due` (DUE above, the same money), its
- * age in whole days from the order's time.
+ * age in whole days from the order's time. `inDueUpTo`: only the orders in Due orders now whose business day is not after it.
  */
-export async function readUnpaidDues(db: Db, branchId: string): Promise<(Pick<PosOrderRow, 'id' | 'order_type' | 'token_no'
+export async function readUnpaidDues(db: Db, branchId: string, inDueUpTo?: string): Promise<(Pick<PosOrderRow, 'id' | 'order_type' | 'token_no'
   | 'table_name' | 'customer_id' | 'customer_name' | 'created_at' | 'payment_state' | 'pending_approval' | 'rider_id' | 'in_due_since' | 'business_day_id'>
-  & { order_number: string; days: number; due: string; due_phone: string | null; due_by_name: string | null })[]> {
+  & { order_number: string; business_date: string; days: number; due: string; due_phone: string | null; due_by_name: string | null })[]> {
+  const inDue = inDueUpTo === undefined ? [] : ['od.id IS NOT NULL', '(SELECT d.business_date FROM pos_business_day d WHERE d.id = o.business_day_id) <= $2::date'];
   return (await db.query({
-    name: 'mahir25-unpaid-dues',
+    name: inDueUpTo === undefined ? 'mahir25-unpaid-dues' : 'accounts-in-due',
     text: `SELECT x.id, x.order_number, x.order_type, x.token_no, x.table_name, x.customer_id, x.customer_name, x.created_at,
                   x.payment_state, x.pending_approval, x.rider_id, x.business_day_id, x.in_due_since, od.customer_phone AS due_phone, mu.display_name AS due_by_name,
+                  to_char(bd.business_date, 'YYYY-MM-DD') AS business_date,
                   floor(extract(epoch FROM clock_timestamp() - x.sort_at) / 86400)::int AS days, ${m2(DUE)} AS due
-           FROM (${innerSql(true, 'o.created_at', ['o.branch_id = $1', 'o.paid_at IS NULL'])}) x
+           FROM (${innerSql(true, 'o.created_at', ['o.branch_id = $1', 'o.paid_at IS NULL', ...inDue])}) x
+           JOIN pos_business_day bd ON bd.id = x.business_day_id
            LEFT JOIN pos_order_due od ON od.order_id = x.id AND od.removed_at IS NULL LEFT JOIN app_user mu ON mu.id = od.marked_by
            WHERE ${DUE} > 0 ORDER BY x.sort_at, x.id`,
-    values: [branchId],
+    values: inDueUpTo === undefined ? [branchId] : [branchId, inDueUpTo],
   })).rows;
 }
 

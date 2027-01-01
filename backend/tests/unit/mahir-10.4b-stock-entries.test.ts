@@ -118,7 +118,7 @@ describe('the comparisons S-6 and S-9 (contract 5)', () => {
     expect(result.closing_stock).toEqual({ ledger: '50.00', source: '50.00', difference: '0.00', report_value: '49.00' });
     const all = joinChecks(counter(), result);
     expect(all.differences).toBe(1);
-    expect(csvFile(['Date'], checksRows(all)).split('\r\n').slice(1)).toEqual([`2027-01-02${','.repeat(15)}0.00,0,-2.00,0.00,0.00`,
+    expect(csvFile(['Date'], checksRows(all)).split('\r\n').slice(1)).toEqual([`2027-01-02${','.repeat(16)}0.00,0,-2.00,0.00,0.00`,
       'Stock at the end of the locked month,Ledger,Closing stock,Difference,Stock value report', '2027-01,50.00,50.00,0.00,49.00',
       'Not written yet,Kind,Number,Supplier,Reason', '2027-02-04,SUPPLIER_OPENING,,Supplier A,WAITING', 'Wastage without a rate,Number,Items,Written', `2027-01-03,WST-000001,"'=Herb 2.5 KG, Oil 10 LITRE",Partly`, '']);
   });
@@ -144,7 +144,8 @@ describe('over HTTP without a database', () => {
   };
   const place = { location_id: uuid(7), name: 'Store', items: 2, open_counts: 0 };
   const preview = (extra: Partial<ClosePreviewData> = {}): ClosePreviewData => ({ id: uuid(1), start_date: '2027-01-01', end_date: '2027-01-31', status: 'OPEN', blocked_by: [], waiting_entries: 0,
-    unposted_days: [], unposted_events: [], earlier_month: null, figures: null, uncounted: [], unvalued: [], ...extra });
+    unposted_days: [], unposted_events: [], earlier_month: null, figures: null, uncounted: [], unvalued: [],
+    due_orders: { count: 0, total: '0.00', rows: [] }, ...extra });
   function setup(auth: AuthContext, options: { worker?: boolean } = {}) {
     const tax = { claimed_back: true, changed_by: null, changed_at: null, claim_balance: '0.00' };
     const repository = {
@@ -205,5 +206,22 @@ describe('over HTTP without a database', () => {
     const closer = as('MANAGER', ['accounts.period.lock']);
     expect([await seen(closer, preview()), await seen(closer, preview({ uncounted: [place] })), await seen(as('OWNER'), preview({ uncounted: [place] })), await seen(as('OWNER'), preview({ blocked_by: ['MONTH_HAS_UNPOSTED'] }))])
       .toEqual([[true, false], [false, true], [true, true], [false, false]]);
+  });
+
+  it('Due orders (PKQ-265) keep nothing closed; name and phone only with customer.view and pos.order.view together, the rest for everyone', async () => {
+    const order = { order_id: uuid(9), order_number: 1042, business_date: '2027-01-12', customer_name: 'Customer A', customer_phone: '0300-0000001', due_by_name: 'Cashier 1', due: '1850.00' };
+    const due_orders = { count: 1, total: '1850.00', rows: [order] };
+    const seen = async (without: string[]) => {
+      const auth = as('MANAGER', ['accounts.period.lock']);
+      const { repository, call } = setup({ ...auth, permissions: new Set([...auth.permissions!].filter(code => !without.includes(code))) });
+      repository.closePreview.mockResolvedValue(preview({ due_orders }));
+      return (await call('GET', `/months/${uuid(1)}/close-preview`)).body;
+    };
+    expect(await seen([])).toMatchObject({ can_lock: true, needs_owner: false, blocked_by: [], due_orders });
+    for (const without of ['customer.view', 'pos.order.view']) {
+      const body = await seen([without]);
+      expect(body.can_lock).toBe(true);
+      expect(body.due_orders).toEqual({ ...due_orders, rows: [{ ...order, customer_name: null, customer_phone: null }] });
+    }
   });
 });

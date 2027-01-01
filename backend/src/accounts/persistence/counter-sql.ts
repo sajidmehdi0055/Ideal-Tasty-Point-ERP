@@ -109,7 +109,7 @@ export async function sortTargets(db: Db, branchId: string, lineIds: readonly st
 
 /* ---------- checks ---------- */
 
-const BALANCE_KEYS: readonly BalanceKey[] = ['COUNTER_CASH', 'RIDER_CASH', 'RIDER_DEBT', 'CUSTOMERS'];
+const BALANCE_KEYS: readonly BalanceKey[] = ['COUNTER_CASH', 'RIDER_CASH', 'RIDER_DEBT', 'CUSTOMERS', 'DUE_ORDERS'];
 
 /** Contract 7: both sides of every comparison of the month, in the caller's one read-only snapshot. */
 export async function checkFigures(client: PoolClient, branchId: string, month: string, books: { start_date: string; cut_off_at: Date } | null): Promise<CheckFigures> {

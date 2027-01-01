@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { AccountsDueOrders } from '../../pos/application/accounts-read-contract.js';
 import { num, text, type Cell } from '../../platform/text/csv.js';
 import { money, signedPaisa } from '../../platform/text/money.js';
 import { checkCells, CHECKS_CSV_COLUMNS, compared, type Compared, type CounterChecks, type PartyCheck, type PendingDay, type ToSortLine } from './counter.js';
@@ -109,6 +110,8 @@ export interface ClosePreviewData extends MonthState {
   figures: FoodFigures | null;
   uncounted: UncountedPlace[];
   unvalued: UnvaluedItem[];
+  /** PKQ-265: orders of the month and earlier still in Due orders. A warning only: it never keeps the month open. Names null: hidden from the caller. */
+  due_orders: AccountsDueOrders;
 }
 export interface ClosePreview extends ClosePreviewData {
   /** The caller may lock it now (with `accept_uncounted` when `needs_owner`). */
