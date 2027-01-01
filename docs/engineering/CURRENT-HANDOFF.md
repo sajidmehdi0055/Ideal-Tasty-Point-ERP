@@ -1,8 +1,8 @@
-# Current Handoff — Fifth joint merge (main e6c30ca7)
+# Current Handoff — Sixth joint merge (main 96f2f7e5)
 
 ## Project status at a glance (read this first — no need to read old chats)
 
-_Updated by the Master after every merge. Last update: 2027-01-01 early morning (fifth joint merge, e6c30ca7; before it the fourth joint merge, a2562307, 2026-12-31; the third joint merge, 4b9476fe, 2026-12-30; the side menu, 2350fe05, 6.6 Daily variance, ec417c04, UI Counter 1, b3ce4ff5; earlier joint merges 02551bff, 2026-12-26, and 6ca5c20, 2026-12-25)._
+_Updated by the Master after every merge. Last update: 2027-01-01 night (sixth joint merge, 96f2f7e5; before it the fifth joint merge, e6c30ca7, 2027-01-01 early morning; the fourth joint merge, a2562307, 2026-12-31; the third joint merge, 4b9476fe, 2026-12-30; the side menu, 2350fe05, 6.6 Daily variance, ec417c04, UI Counter 1, b3ce4ff5; earlier joint merges 02551bff, 2026-12-26, and 6ca5c20, 2026-12-25)._
 
 **On main (done, pushed to GitHub):**
 - Platform: users, login, roles, per-user permissions; notifications (in-app + phone push); data import; demo data; local-server install scripts; nightly backup + restore test; laptop test copy (`deploy/laptop-test`, `Run-Laptop-Test.cmd` on the owner's laptop).
@@ -100,63 +100,50 @@ _Updated by the Master after every merge. Last update: 2027-01-01 early morning 
 
 ---
 
-## Fifth joint merge — fast-forwarded to main e6c30ca7
+## Sixth joint merge — fast-forwarded to main 96f2f7e5
 
-Date: 2027-01-01 (work of 2026-12-31). Authority: owner in the Master chat, 2026-12-31 19:31 PKT, "han kr do", to the Master's question whether to join all ready pieces, the Due button and the Master's small UI fixes named, after two reviewers and full tests, and push (PKQ-300, to be written into OWNER-QUESTIONS.md by the next branch; PKQ-296 to 299 are on main now). Joined on `integration/2026-12-31-joint-2`, base main 48bb4ee8. Main had not moved.
+Date: 2027-01-01 (night). Authority: owner in the Master chat, 2027-01-01 17:17 PKT, yes to the Master's question whether the work in hand may be finished, reviewed, fully tested, merged and pushed without waiting at each step, without CRM-6 (PKQ-395). Joined on `integration/2027-01-01-joint-3`, base main 56b27e13. Main had not moved.
 
 ## What
 
 | Slice | Branch head | Migration (2026123...) | Contract / record |
 |---|---|---|---|
-| Mahir 10.4b entries from purchase and stock, purchase tax setting, month close with food cost | 4c673b6c | 10830 | 10.4b contract |
-| UI Counter 7 Due button (PKQ-378), with counter bugs 1 (bug rows 1, 2, 3, 9) | cbfafe84 | 10850 | `ui-counter-7-due-order-contract.md`, `fix-counter-bugs-1-contract.md` |
-| Counter bugs 2 (rows 7, 13, 15 to 20, 27, 28 part, 30 to 33, 35, 51) | 77c42c48 | none | `fix-counter-bugs-2-contract.md` |
-| Stock cost on the average rate, Item Master stock columns (rows 5, 6, 22; PKQ-313, 314) | 30156bdb | 10860 | `fix-average-cost-and-item-list-contract.md` |
-| Activity: cheque of a payment in parts, customer day fields | 6cf895de | 10870 | 11.1 contract |
-| CSV times in Karachi time, Bill wise order number and token, Day report on a phone (rows 4, 8, 37) | 472558e1 | none | `fix-bill-wise-order-number-and-time.md` |
-| Mahir 8.7 "Muqabla nahi" (PKQ-360) | 96e3b8cd | none | 8.7 contract |
-| CRM-5 five reports (PKQ-368) | c4d8525b | none | `crm-5-reports-contract.md` |
-| Small UI fixes by the Master (rows 11, 12, 14, 21, 24, 25, 26, 28 part, 29, 36, 38, 39, 41 to 45, 47, 50, 52, POS setup category names; PKQ-297) | 13a3f672 | none | `fix-ui-small-fixes-contract.md` |
+| Mahir 11.5 Staff record (Users, Staff; codes `staff.view`, `staff.manage`) | 66891081 | 10900 | `mahir-11.5-staff-contract.md` |
+| Follow-up calls in the Activity (PKQ-390) | 855c7714 | 10930 | `OWNER-QUESTIONS.md` PKQ-390, 11.1 contract |
+| UI Counter 8 "Rider wapas": return time without the payment (PKQ-379) | 8f50e39a | 10950 | `ui-counter-8-rider-return-contract.md` |
+| Menu engineering without the tax included in the bills (PKQ-298, 361) | f2fad757 | none | `mahir-8.7-menu-engineering-contract.md` section 10 |
+| Due orders at the month close and in Checks (PKQ-264 to 266) | 98c42668 | none | `month-close-due-orders-contract.md` |
+| Small UI fixes, rounds 2 and 3 (bug rows 23, 48, 54 to 60, the rest of 17, 21, 39, 45; Counter on a phone; recipe item list; purchase bill amounts) | b154b7f2, 208e0138 | none | `fix-ui-small-fixes-2-contract.md`, `fix-ui-small-fixes-3-contract.md` |
 
-By the join, on top:
+By the join, on top: `mahir-11.5-db` test set-up (rows are written by today's program, then the schema goes back), one test awaits its badge, `DoneOrders` must be given the business day, reference documents regenerated, PKQ-395.
 
-- 1031f5b3: the chart of accounts has both new accounts (40 accounts, 24 system keys: `DUE_ORDERS` 1240 from 0850, `PURCHASE_TAX_CLAIM` 1320 from 0830). Migration 0850 was not edited.
-- 0f4b41bb, e10efa78: tests only (migration Down order of 0830 / 0850; a Due order beside bulk payment and the rider's slip).
-- 911d4037: one `moment` cell in `platform/text/csv.ts` (chat 8 and CRM-5 had each added it).
-- c3a756b9: reference documents regenerated.
-- 8d555200, e6c30ca7: tests only, after the calendar turned to 2027-01-01 during the review: three backend test files assumed "not the first days of a month" or December 2026; eighteen frontend tests assumed 2027 was not the running year. Six of each kind failed the same way on main 48bb4ee8. No product fault: probed at 01:41 PKT (day start, bills, close, month lock all on the right date).
-
-**Highest migration on main: 202612310870.** Given out: 0880 CRM-6, 0890 UI Counter (rider's return time), 0900 chat 11's 11.5 (was 0840, now below main); next free 0910. No new dependency. Permission codes unchanged in number (123; 110 grantable).
-
-**After taking this main in:** `npm ci` in backend and frontend, `npm run migrate`, `runtime-grants.sql` again (without it "Due" fails). Deploy API, database and screens together, backup first.
-
-**FORWARD ONLY once a chart of accounts exists:** 0850's Down refuses when the chart holds the Due account, used or not, so 0830's Down cannot be reached either; a refused Down changes nothing. The first posting run after 0830 writes an entry for every purchase paper since the start day of the books; a NaN amount in old data stops the migration. After the restaurant server is updated, rebuild the VPS live copy (0850 and 0860). `backend/README.md` has no "Upgrading to" note for 0850 / 0860 / 0870 yet (Security MINOR): the next branch adds it.
+**Highest migration on main: 202612310950.** Numbers below it that are not used: 0840, 0880, 0890, 0910, 0920, 0940. Next free 0960 (CRM-6 renumbers from 0880). New grants: the staff block and `UPDATE (returned_by)` on `pos_rider_handover`. New permission codes: `staff.view`, `staff.manage` (Owner, Manager). No new dependency.
+**After taking this main in:** `npm ci` in backend and frontend, `npm run migrate`, `runtime-grants.sql` again; add 0900, 0930, 0950 to the migration lists. Deploy API, database and screens together, backup first; the live copy needs a fresh full copy. The Down of 0950 refuses once a rider's return is written; still forward only once a chart of accounts exists.
 
 ## Verification and review
 
-- Two independent reviewers, both Claude like the implementers (no outside review), on exactly c3a756b9: Security / Review **PASS WITH NOTES**, QA **PASS WITH NOTES**; no BLOCKER or MAJOR. After it only test files changed: one independent combined re-check, FAIL on 8d555200 for the 2027 frontend tests (backend clean), then **PASS on exactly e6c30ca7**.
-- Full suites: backend on 8d555200 (no backend file changed after it): unit 1972 passed; integration, run alone, 2310 passed, 0 failed, 17 skipped; typecheck, lint, build, `migrate:check`, `db:reference --check` clean. Frontend on e6c30ca7: 231 files, 3088 passed, 0 failed (run as two halves); typecheck, lint, build clean; no dev identity in the build.
-- Earlier runs on c3a756b9: QA's full integration run exited 1 (four files stopped in teardown with "out of shared memory" while two suites shared the server, and the known timing test `mahir-7.4-identity-lock-order:214`); all five passed alone three times. The Master's own run after midnight showed the seven date failures named above.
-- Skipped (opt-in), NOT run by anyone on this commit: sync-0 (5), sync-3 (10); the speed tests of 6.3 and 6.6.
-- Proved by hand (QA, real browser): Due button with and without tax (cash 15 %, digital 8 %), paid next day by another cashier into his drawer, never twice, closed day unchanged, books balanced; counter rows 1, 2, 3, 9; 10.4b month close with an uncounted place (Owner only), food cost equal to a hand figure, a late bill leaves a closed month alone; one average rate on wastage, recipe, production, Stock value and Food cost; CSV times; CRM reports rights; Activity cheque line; the small UI fixes at 1366, 1280 and 390; upgrade of a main database with a closed day, supplier payments in parts, an approved wastage and posted entries: no figure changed.
-- Proved by Security: a Due order cannot be paid twice or at a wrong total, lands in the payer's shift and day; routes refused for the roles that may not; fresh install equals upgrade; grants only added.
+- Every slice had its own reviewers on its own head (two for the money pieces; see the contracts). On the join: independent combined QA + Security review PASS WITH NOTES on c64d9678 (everything but UI Counter 8), then the final gate, another independent combined reviewer: **PASS WITH NOTES on exactly 96f2f7e5**, no BLOCKER, MAJOR or MINOR. The reviewers are Claude, like the implementers.
+- Full suites on exactly 96f2f7e5, one after the other, nothing else running: backend unit 1982 passed; integration 2402 passed, 0 failed, 17 skipped (15 of them, the two-server tests, run afterwards on two servers of their own: passed; the other two are the opt-in speed tests 6.3 and 6.6, not run); frontend 233 files, 3147 passed; typecheck, lint, builds, migrate from empty (104), `migrate:check`, `db:reference` clean; no dev identity in the build.
+- Down of 0950, 0930 and 0900 puts the schema back exactly (`pg_dump` compared at each step). No bill, receipt, drawer, debt or day-close calculation file is in the diff; a probe showed that a rider who is back but owes bills cannot be marked left, and that his Due order shows in the month-close window until it is paid.
+- "Rider wapas" was seen on screen at 1366 and 390. The gate's reviewer had no picture of the approved design; the Master compared the list and the window with boards RiderWapas / RiderWapasBaad.
+- NOTES: at 1280 the fixed Action column probably covers part of "Rider wapas" until the table is scrolled (calculated, not seen); no permanent test for "back but unpaid rider cannot leave" across Staff and POS; `quick-login-postgres.test.ts` leaves one test server running per run.
 
 ## Notes / later
 
-- OPEN, owner: a month can be locked while Due orders are unpaid (money on account 1240), as with customer credit: right, or should the lock warn? No daily check compares 1240 with the Due list: wanted? PKQ-298 (Menu engineering with included tax) and PKQ-299 (follow-up calls in the Activity) stay open. PKQ-315 (who may see the average rate) open, not urgent.
-- Tests that will fail on a known date, to fix before it: the 10.4b test family builds books with literal 2026 dates, its only year ends 2027-06-30 (`mahir-10.4b-months:217` certain, `-rules:136`, `-migration:178` probable from 2027-07-01); `mahir-10.3-rules` on 1 to 3 July and `mahir-11.3-tax-riders` on 1 to 6 July unverified.
-- 10.3-rules and 11.3-tax-riders do not themselves guard the day-start date rule (`pos-approvals-postgres.test.ts:556` does).
-- The integration suite leaves runtime roles (`inv_s01_app_…` and similar) and one `src/server.ts` process behind per run; it cannot run clean beside another suite on one PostgreSQL server (`max_locks_per_transaction` 64).
-- NOTE: `GET /api/pos/orders/:id` of an unpaid delivery order cancelled whole still returns `delivery_charge` with `grand_total` 0.00 (screens show 0); the month lock accepts `accept_uncounted` with an extra place that holds no stock; 0850 aborts with an unhelpful message if codes 1240 to 1299 are all taken; batch items are wasted at the batch-recipe cost but valued at their own average (chat 6 contract Q-3).
-- Count sheet: with "Sirf jo abhi nahi likhe" ticked, a counted line in error is hidden while the submit is blocked.
-- Kitchen ticket at 1280: ordinary words still break inside the food column; needs a layout decision (asked 2026-12-31, no answer yet). Kitchen screen Delivery / Car Service text contrast below 4.5:1. Dashboard's no-access title is still Roman Urdu.
-- Left for after this merge (files were in waiting branches): recipe editors cut names over about 20 letters; Wastage list buttons not pinned; Production "Asal output unit" too narrow; receipt window's item column; Purchase bills search hint. Bug row 49 (report headers fill a laptop's first screen) needs a design; row 46 (grey box for the logo) needs the logo file.
-- Frontend permission fixture holds 118 of the 123 codes (also before this merge).
+- OPEN, money, next piece of work: bug 53 (`claude/BUG-LIST-2.md`): opening stock entered after the start day of the books is missing in the month's food cost, which can fall below zero. Asked in chat 10; the Master's advice: Owner's capital, with a warning.
+- CRM-6 (`feat/crm-6-counter-kitchen` 7b6024aa) is not on main: owner's separate yes, main merged in, a number from 0960, its own review; a remark taken over by "Lagayein" stays when the customer is changed.
+- Two slips given one after the other to a rider who has not left yet: the second writes the return of the first (contract section 9); put to the owner.
+- Purchase bills at 1366: amounts are whole, so Status, Photo and Actions are reached by a side scroll.
+- Left of the bug lists: 46 (logo file), 49 (report headers, needs a design), unchosen kitchen tabs' contrast.
 - Known, not fixed, money, need an owner of the fix: second cashier in another tab of one browser; direct SQL as the runtime role can commit a bill whose parts do not add up; 500 instead of 409 APPROVAL_PENDING on a rider receipt.
-- Not checked: PostgreSQL 17, a real `itp-erp deploy`, the two-server sync tests, print on paper, a real phone.
-- PKQ-209 stays open.
+- Tests that do not hold in July (the next financial year): nine of 10.3 / 10.4b, literal 2026 dates.
+- Not checked: PostgreSQL 17, a real `itp-erp deploy`, print on paper, a real phone.
 
-## Previous handoff — Fourth joint merge — fast-forwarded to main a2562307
+## Previous handoff — Fifth joint merge — fast-forwarded to main e6c30ca7
+
+Full record: HANDOFF-ARCHIVE.md, first section.
+
+## Older — Fourth joint merge — fast-forwarded to main a2562307
 
 Full record: HANDOFF-ARCHIVE.md, first section.
 
