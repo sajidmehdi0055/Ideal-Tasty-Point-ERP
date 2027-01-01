@@ -147,6 +147,8 @@ Contract: [mahir-10.4-purchase-stock-entries-contract.md](../docs/engineering/ma
 
 - Stop the API, take a backup, run `npm run migrate` (owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (without it "Due" fails), start the new API and screens together.
 - 0850 is forward-only once a chart of accounts exists: its Down refuses when the chart holds the Due account, used or not (a refused Down changes nothing), so the Down of 0830 cannot be reached either. Go forward with a new migration.
+- 0850's Down also refuses once any order was put in Due, with or without a chart of accounts.
+- 0860's Down refuses once a wastage or production line was priced at the average rate or the default price.
 - After the restaurant server is updated, rebuild the VPS live copy (0850 and 0860).
 
 ## Live notifications (ADR-0020 D-03, slice P1a)

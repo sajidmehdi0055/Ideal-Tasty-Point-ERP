@@ -117,6 +117,8 @@ describe('Mahir 2.1 KDS board', () => {
     expect(within(card).getByRole('button', { name: /^Prepared: Token 23/ })).toHaveTextContent('Prepared 🔔 0');
     await userEvent.click(within(card.querySelector('[data-line-id="ticket-1-l1"]') as HTMLElement).getByRole('button'));
     await waitFor(() => expect(within(card).getAllByTestId('line-status')[0]).toHaveTextContent('Ready'));
+    // In Dark the Ready green is a light colour: black text there.
+    expect(within(card).getAllByTestId('line-status')[0]).toHaveClass('bg-success-600', 'dark:text-black');
     expect(within(card).getByRole('button', { name: /^Prepared: Token 23/ })).toHaveTextContent('Prepared 🔔 1');
   });
 

@@ -487,6 +487,17 @@ describe('Closing Inventory (Mahir 4.7)', () => {
       // Nothing else is saved or submitted because of the tick.
       expect(api.saveCountEntries).not.toHaveBeenCalled();
       expect(api.submitCount).not.toHaveBeenCalled();
+      // Corrected and saved with the tick still on: the line is written now, so it leaves the list.
+      vi.mocked(api.saveCountEntries).mockResolvedValue({ ...COUNTING, lines: [{ ...COUNTING.lines[0]!, counted_quantity: '50.000000' }, COUNTING.lines[1]!] });
+      const again = screen.getByRole('textbox', { name: 'Gini hui miqdar Basmati Rice' });
+      await userEvent.clear(again);
+      await userEvent.type(again, '50');
+      await userEvent.tab();
+      await waitFor(() => expect(api.saveCountEntries).toHaveBeenCalledWith('cnt-1', [{ line_id: 'l-rice', counted_quantity: '50' }]));
+      await waitFor(() => expect(screen.queryByText(/Ek line save nahi/)).not.toBeInTheDocument());
+      expect(only).toBeChecked();
+      expect(screen.queryByTestId('sheet-line-l-rice')).not.toBeInTheDocument();
+      expect(screen.getByTestId('sheet-line-l-chicken')).toBeInTheDocument();
     });
 
     it('"Sirf jo abhi nahi likhe" keeps a counted line whose save the server refused', async () => {

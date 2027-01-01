@@ -458,8 +458,8 @@ export function ProductionForm({ draft, locations, kitchen, onSaved, onConflict 
       </div>
       <p className="rounded-control bg-canvas-muted px-3 py-2 text-[13px] text-ink-secondary">{MODE_TEXT[mode].help}</p>
 
-      {/* The fourth field is a quantity with its unit: wider, so both are readable at 1280 px. */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-[repeat(3,minmax(0,1fr))_minmax(0,1.5fr)]">
+      {/* Place · item · how much · output with its unit. "Kitna banana hai" holds only a number, so it gives its room to the output and its unit. */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,0.7fr)_minmax(0,1.3fr)]">
         {kitchen || fixed ? (
           <div className="flex flex-col gap-1">
             <span className="text-xs font-semibold text-ink">{PRODUCTION_TEXT.location[1]} ({PRODUCTION_TEXT.location[0]})</span>
