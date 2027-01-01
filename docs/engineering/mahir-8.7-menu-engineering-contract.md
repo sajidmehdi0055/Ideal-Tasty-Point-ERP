@@ -14,7 +14,7 @@ Module: POS reports, with one new read contract offered by Inventory. Screen lis
 - **M-1** Quantity and Rs are Item sale's (8.3 I-1 to I-7) for the same days and order type, from the same SQL parts (`O_ORDERS`, `NET_LINES`). A row = one menu item and size, or one deal. Rs is before **every** discount, the item's own included, and before delivery and tax. The design's sentence says only "Poore bill ka discount"; write "Discount (bill ya item ka), delivery charge aur tax is mein nahi". So a free (muft) order counts at its menu price, as in Item sale. An item with menu price 0 has sale 0 and its cost is a loss.
 - **M-2 Add-ons** (PKQ-226) stand apart: in no group, average, card or category row. One line under the tables gives their sale, recipe cost and profit, or how many have no complete recipe; the CSV lists them. DEFAULT, Q-3.
 - **M-3 Deals** are one group of their own, "Deals", whatever menu category they stand in (approved design: "Deals alag category ki tarah aati hain"); `category_id=deals`. Sale = I-3 (deal price plus the options' extra amounts, without add-ons).
-- **M-4** Item rows with cost + rows apart + add-ons = Item sale's total, always. A row with quantity 0 but Rs left (old cancellations) is apart. Items with nothing sold are not listed.
+- **M-4** Item rows with cost + rows apart + add-ons = Item sale's total, always (less the tax included in the bills: section 10). A row with quantity 0 but Rs left (old cancellations) is apart. Items with nothing sold are not listed.
 
 **Cost**
 - **M-5** Recipe cost of one unit = the Food cost report's: recipe in force, today's average rate, F-3 to F-8 of the [6.5 contract](mahir-6.5-food-cost-contract.md). It is taken **per order type sold**, so a delivery box costs only on the orders that had it. Cost of a row = sum over order types of net quantity x unit cost; "Lagat fi item" = that / quantity.
@@ -65,7 +65,7 @@ Figures and answers of 8.1 to 8.6, Item sale and Food cost (but 1.3); recipes, r
 
 ## 6. Acceptance
 
-- AC-1 M-4 equals Item sale for one day, 31 days, each order type, an open day; every row's quantity and Rs equal Item sale's row.
+- AC-1 M-4 equals Item sale for one day, 31 days, each order type, an open day; every row's quantity and Rs equal Item sale's row (with no tax included in the bills; else section 10).
 - AC-2 Unit cost equals the Food cost report for every size and its three order types; a box only on Delivery with a mix of types; batch, nested batch.
 - AC-3 Deals by hand: two options of different cost, an extra amount, an add-on on a part, part and whole cancellations, a deal in an item category.
 - AC-4 M-7: no recipe, a waiting recipe only, uses no stock, average 0, no rate, no rate inside a batch, missing on one order type only, one deal part missing; the averages without them.
@@ -155,3 +155,4 @@ Branch `feat/menu-engineering-without-tax`, from main `56b27e13`. Figures change
 - **Other callers:** the texts and values of 45 calls of `readEntries` without tax, main against branch: byte-identical. AC-T3 on the demo data, no tax and tax on top: JSON (but for the two keys) and CSV identical to main for 31 days, one day and ten days of Delivery.
 - **AC-T7** (demo copy, 450 orders a day, 31 days and the 31 before, in the process, median): in memory 20 to 23 ms, main 18 to 20; the open last day 17 to 20 ms, main 15 to 16. First opening after a start, nothing in memory: main 511 to 563 ms; branch 719 ms without tax, 757 on top, 1 007 with every bill's tax included.
 - **Not run:** the full integration and frontend suites (reviewer, before the merge); HTTP time; AC-T6 has no Market Delivery order with a tax.
+- **Reviews (2027-01-01):** QA and Security each PASS WITH NOTES on `8ec5d8d2`. Added after them: the test of a Due slip with the tax on top, and the two notes at M-4 and AC-1. Known: the line names the tax on the items only, not that on a delivery charge (T-3), so it can be less than the bills' whole tax; the period before follows the rule also where the shown period has no tax and so no line.

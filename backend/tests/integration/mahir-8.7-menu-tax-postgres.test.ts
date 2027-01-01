@@ -158,6 +158,14 @@ describe('day 1, open', () => {
     expect((await cash()).tax).toBe('90.91');
     await set(tax('15', '8', 'EXCLUSIVE'));
     expect(await added(async () => pay(await send(plates(1)), [f.cash('1150.00')]))).toEqual({ tax: '0.00', item_sale: '1000.00' });
+    // In Due too, where the slip and not a bill says the tax.
+    let waiting: Json = {};
+    expect(await added(async () => {
+      waiting = await send(plates(1));
+      await h.ok('Cashier', 'POST', `/api/pos/orders/${waiting.id}/due`, { customer_name: 'Farhan Ali', customer_phone: '0312 0001064' }, 200);
+    })).toEqual({ tax: '0.00', item_sale: '1000.00' });
+    expect((await h.admin.query(`SELECT tax_mode, tax_amount::text FROM pos_order_slip WHERE order_id = $1`, [waiting.id])).rows).toEqual([{ tax_mode: 'EXCLUSIVE', tax_amount: '150.00' }]);
+    await pay(waiting, [f.cash('1150.00')]);
     await set(null);
     expect(await cash()).toEqual({ tax: '0.00', item_sale: '1000.00' });
     await set(tax());
