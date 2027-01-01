@@ -49,10 +49,6 @@ const refused = (work: Promise<unknown>, message: RegExp) => expect(work).reject
 
 beforeAll(async () => {
   await h.setUp();
-  // "main before this slice": real rows are written at 0870, then the migration runs over them (no further back: the Downs of 0850 and
-  // 0860 refuse once a chart of accounts or an approved wastage exists).
-  await runAuthoritativeMigrateDownTo(url, h.schema, MIGRATION);
-  await runAuthoritativeMigrateDown(url, h.schema);
   await h.addUser('Manager', 'MANAGER');
   await h.addUser('Cashier', 'CASHIER');
   await h.addUser('Gone', 'CASHIER');
@@ -68,6 +64,11 @@ beforeAll(async () => {
   const order = (await f.send('Cashier', f.delivery([ITEM(m.burger, 1, '850.00')], '850.00'))).id as string;
   await h.ok('Cashier', 'POST', `/api/pos/riders/${ids.Babar}/handovers`, { order_ids: [order], change_amount: '0', confirm_not_ready: true }, 201, { 'idempotency-key': key() });
   await h.ok('Cashier', 'POST', `/api/pos/orders/${order}/due`, {}, 200);
+  // "main before this slice": the program of today writes the real rows (it needs the newest schema: UI Counter 8 reads 0950's columns),
+  // then the schema goes back to 0870 and the migration runs over them (no further back: the Downs of 0850 and 0860 refuse once a chart
+  // of accounts or an approved wastage exists).
+  await runAuthoritativeMigrateDownTo(url, h.schema, MIGRATION);
+  await runAuthoritativeMigrateDown(url, h.schema);
   activityBefore = await activity();
   expect((await rows('SELECT name FROM pgmigrations ORDER BY run_on DESC, id DESC LIMIT 1'))[0]!.name).toBe('202612310870_activity_hide_customer_days');
   await runAuthoritativeMigrate(url, h.schema);
