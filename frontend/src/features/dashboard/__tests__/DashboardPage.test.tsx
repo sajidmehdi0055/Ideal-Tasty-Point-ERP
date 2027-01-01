@@ -232,7 +232,10 @@ describe('DASH-1 dashboard screen', () => {
 
   it('without a dashboard permission: says so, and asks the server for nothing', async () => {
     const api = open(full(), { role: 'CASHIER' });
-    expect(await screen.findByText('Aap ko Dashboard ki ijazat nahi')).toBeInTheDocument();
+    // The shared no-access wording of every screen (not Roman Urdu).
+    expect(await screen.findByText("You don't have access to the Dashboard")).toBeInTheDocument();
+    expect(screen.getByText(/An Owner can give it to you in Users → Roles & permissions\./)).toBeInTheDocument();
+    expect(screen.queryByText(/ijazat/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
     expect([api.reads(), api.alerts()]).toEqual([0, 0]);
   });

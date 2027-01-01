@@ -203,6 +203,10 @@ describe('Decide (contract 1.2, 5)', () => {
     );
     renderPage(owner());
     const row = await screen.findByTestId('wastage-row-w1');
+    // The buttons' column is pinned to the right edge (as Item Master's Actions), header and cell: in view at 1280 and 1366.
+    expect(screen.getByRole('columnheader', { name: 'Actions' })).toHaveClass('sticky', 'right-0');
+    expect(within(row).getByRole('button', { name: 'Approve WST-000001' }).closest('td')).toHaveClass('sticky', 'right-0');
+    expect(within(row).getByRole('button', { name: 'Reject WST-000001' }).closest('td')).toHaveClass('sticky', 'right-0');
     await userEvent.click(within(row).getByRole('button', { name: 'Approve WST-000001' }));
     await waitFor(() => expect(row).toHaveTextContent('Manzoor'));
     expect(within(row).queryByRole('button', { name: /Approve/ })).toBeNull();

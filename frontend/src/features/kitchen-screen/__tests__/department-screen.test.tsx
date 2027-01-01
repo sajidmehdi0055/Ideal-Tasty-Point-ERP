@@ -356,11 +356,23 @@ describe('card content (contract 3.20, 11.4; owner O-5)', () => {
     // The STATION screen shows no department name on the cards (its header names it).
     expect(within(dine).queryByText('Pizza')).not.toBeInTheDocument();
 
-    // Readable header text (4.5:1): black on the Takeaway green and the Dine-in orange, white on the Delivery red.
+    // Readable header text (4.5:1): black on the Takeaway green, the Dine-in orange and the Delivery red (white was 4.2:1).
     expect(card('Token 23').querySelector('header')).toHaveClass('bg-pos-type-takeaway', 'text-black');
     expect(dine.querySelector('header')).toHaveClass('bg-pos-type-dine-in', 'text-black');
-    expect(card('Delivery 17').querySelector('header')).toHaveClass('bg-pos-type-delivery', 'text-on-action');
+    expect(card('Delivery 17').querySelector('header')).toHaveClass('bg-pos-type-delivery', 'text-black');
     expect(card('Token 23').querySelector('header')).not.toHaveClass('text-on-action');
+    // The timer chip under black text: darker on green and orange, lighter on the red (a darker red is 3.8:1 under black).
+    expect(card('Token 23').querySelector('header [aria-label^="Waiting"]')).toHaveClass('bg-black/15');
+    expect(card('Delivery 17').querySelector('header [aria-label^="Waiting"]')).toHaveClass('bg-white/25');
+
+    // PKQ-302: the Status mark stands on the line's second row, after its time, not on the food line (Sr# · Food · Qty).
+    const firstLine = card('Token 23').querySelector<HTMLElement>('[data-line-id]')!;
+    const status = within(firstLine).getByTestId('line-status');
+    expect(status.parentElement).toBe(within(firstLine).getByTestId('line-time').parentElement);
+    expect(status.parentElement).toHaveClass('col-span-full');
+    expect(status.previousElementSibling).toBe(within(firstLine).getByTestId('line-time'));
+    // In Dark the pill's blue is a light colour: black text there.
+    expect(status).toHaveClass('bg-info-600', 'text-on-action', 'dark:text-black');
 
     const text = document.body.textContent ?? '';
     expect(text).not.toMatch(/Rs\.?\s?\d|PKR|\d+\.\d{2}\b/);

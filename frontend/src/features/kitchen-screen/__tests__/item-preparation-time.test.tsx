@@ -111,10 +111,13 @@ describe('the card', () => {
     expect(state(2)).toEqual([false, [true, '5 min tha · 3 min upar'], [false, 'Waqt 20 min']]);
     expect(state(3)).toEqual([true, [true, '5 min tha · 18 min upar'], [true, '20 min tha · 3 min upar']]);
     expect(state(4)).toEqual([true, [false, 'Tayyar'], [true, '20 min tha · 3 min upar']]);
-    // The time has its own row over the whole card, not the narrow Food column; it is not struck through with a Ready line.
+    // The time is on a row over the whole card, not in the narrow Food column, with the line's Status mark after it (PKQ-302);
+    // it is not struck through with a Ready line.
     for (const time of screen.getAllByTestId('line-time')) {
-      expect(time).toHaveClass('col-span-full', 'whitespace-nowrap');
-      expect(time.parentElement).toHaveClass('grid');
+      expect(time).toHaveClass('whitespace-nowrap');
+      expect(time.parentElement).toHaveClass('col-span-full');
+      expect(time.parentElement!.parentElement).toHaveClass('grid');
+      expect(time.nextElementSibling).toHaveAttribute('data-testid', 'line-status');
       expect(time.closest('.line-through')).toBeNull();
     }
     // What is drawn follows: the red ground of a late line and of a late card, the normal ground of its Ready line.

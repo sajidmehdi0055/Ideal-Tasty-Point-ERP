@@ -76,6 +76,11 @@ describe('Mahir 1.3: kitchen labels', () => {
     const car = screen.getByRole('article', { name: /^Car Service 31,/ });
     expect(within(car).getByTestId('ticket-reference')).toHaveTextContent('Car no.: LEA-1234');
     expect(within(car).getByTestId('ticket-reference')).toHaveClass('font-extrabold');
+    // Readable on the teal (4.5:1): black text, and a lighter timer chip under it.
+    expect(car.querySelector('header')).toHaveClass('bg-pos-type-car', 'text-black');
+    expect(car.querySelector('header')).not.toHaveClass('text-on-action');
+    expect(car.querySelector('header [aria-label^="Waiting"]')).toHaveClass('bg-white/25');
+    expect(car.querySelector('header [aria-label^="Waiting"]')).not.toHaveClass('bg-black/15');
     const market = screen.getByRole('article', { name: /^Market Delivery 30,/ });
     expect(within(market).getByTestId('ticket-reference')).toHaveTextContent('Ref: Shop 4');
     expect(within(screen.getByRole('article', { name: /^Token 23,/ })).queryByTestId('ticket-reference')).not.toBeInTheDocument();

@@ -74,9 +74,11 @@ const BASE_COLUMNS: ColumnDef[] = [
   { id: 'location', label: 'Jagah', minWidth: 90, defaultWidth: 130 },
   { id: 'reason', label: 'Wajah', minWidth: 90, defaultWidth: 120 },
 ];
-const COST_COLUMN: ColumnDef = { id: 'value', label: 'Rs*', minWidth: 128, defaultWidth: 128, align: 'right' };
-const STATUS_COLUMN: ColumnDef = { id: 'status', label: 'Status', required: true, minWidth: 80, defaultWidth: 96 };
-const ACTIONS_COLUMN: ColumnDef = { id: 'actions', label: 'Actions', required: true, hideLabel: true, minWidth: 150, defaultWidth: 160, resizable: false };
+// Wide enough for an estimate in lakhs with paisa ("≈ Rs 363,435.28").
+const COST_COLUMN: ColumnDef = { id: 'value', label: 'Rs*', minWidth: 152, defaultWidth: 152, align: 'right' };
+const STATUS_COLUMN: ColumnDef = { id: 'status', label: 'Status', required: true, minWidth: 96, defaultWidth: 96 };
+// Pinned to the right edge (as Item Master's Actions): Manzoor / Rad stay in view, whole, while the other columns scroll under them.
+const ACTIONS_COLUMN: ColumnDef = { id: 'actions', label: 'Actions', required: true, hideLabel: true, minWidth: 172, defaultWidth: 172, resizable: false, pin: 'right' };
 
 /** Rs stands right after the quantity, so whole amounts are in view at 1280 px with the side menu open. */
 const COST_COLUMNS = BASE_COLUMNS.flatMap(column => (column.id === 'quantity' ? [column, COST_COLUMN] : [column]));
@@ -322,7 +324,7 @@ function WastageScreen() {
       }
       case 'actions':
         return (
-          <DataCell key={id} className="text-right">
+          <DataCell key={id} className="text-right" pin="right">
             {!spare && row.status === 'PENDING' && row.can_decide ? (
               <span className="inline-flex gap-1.5">
                 <Button size="xs" onClick={() => void approveRow(row)} aria-label={`Approve ${row.wastage_number ?? thingName(row)}`}>

@@ -458,7 +458,8 @@ export function ProductionForm({ draft, locations, kitchen, onSaved, onConflict 
       </div>
       <p className="rounded-control bg-canvas-muted px-3 py-2 text-[13px] text-ink-secondary">{MODE_TEXT[mode].help}</p>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      {/* Place · item · how much · output with its unit. "Kitna banana hai" holds only a number, so it gives its room to the output and its unit. */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,0.7fr)_minmax(0,1.3fr)]">
         {kitchen || fixed ? (
           <div className="flex flex-col gap-1">
             <span className="text-xs font-semibold text-ink">{PRODUCTION_TEXT.location[1]} ({PRODUCTION_TEXT.location[0]})</span>
@@ -882,7 +883,7 @@ function OutputQuantity({
 }) {
   const unit = output.item ? unitLabel(output.item.base_uom) : 'Unit';
   return (
-    <div className="flex items-start gap-1.5">
+    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-1.5">
       <Input label={label} inputMode="decimal" value={output.quantity} onChange={event => onChange({ quantity: event.target.value })} disabled={disabled} error={error} className="w-full" />
       <Select
         label={`${label} unit`}
@@ -890,6 +891,8 @@ function OutputQuantity({
         options={[{ value: '', label: unit }, ...packs.map(pack => ({ value: pack.id, label: pack.label }))]}
         onChange={event => onChange({ packId: event.target.value || null })}
         disabled={disabled}
+        // Never squeezed by the quantity beside it: room for "kg", "LITER", "PCS" and the label on one line.
+        className="min-w-28"
       />
     </div>
   );
