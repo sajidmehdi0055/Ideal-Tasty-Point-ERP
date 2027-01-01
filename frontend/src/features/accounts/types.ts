@@ -456,7 +456,7 @@ export interface UncountedPlace {
   open_counts: number;
 }
 export type UnvaluedItem = Omit<UnvaluedStock, 'item_code'> & { unit: string | null };
-/** food_used = opening + purchases - returned + returned_lost - wasted - closing = adjusted + count_difference + returned_lost + other_used. */
+/** food_used = opening + purchases - returned + returned_lost - wasted + late_opening - closing = adjusted + count_difference + returned_lost + other_used. */
 export interface FoodFigures {
   opening_stock: string;
   purchases: string;
@@ -466,6 +466,8 @@ export interface FoodFigures {
   adjusted: string;
   count_difference: string;
   other_used: string;
+  /** Opening stock written after the books began: to the Owner's capital. */
+  late_opening: string;
   closing_stock: string;
   food_used: string;
   /** Food used + wastage. */
@@ -536,6 +538,14 @@ export interface UnratedWastage {
   /** Some items had a rate and are in an entry. */
   partly: boolean;
 }
+/** Opening stock of a locked month that its close does not hold; closing it again puts it right. */
+export interface UnbookedOpening {
+  item_name: string;
+  location_name: string;
+  date: string;
+  quantity: string;
+  unit: string;
+}
 export interface Checks extends CounterChecks {
   suppliers: SupplierCheck[];
   stock: StockCheck[];
@@ -543,6 +553,8 @@ export interface Checks extends CounterChecks {
   closing_stock: (Compared & { report_value: string }) | null;
   late: LateEntry[];
   unrated_wastage: UnratedWastage[];
+  /** Not counted in `differences`. */
+  unbooked_opening: UnbookedOpening[];
   /** Every event without its entry, of any month. */
   pending_events: NamedPendingEvent[];
 }

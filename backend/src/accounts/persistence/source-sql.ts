@@ -10,7 +10,7 @@ import { money } from './sql-text.js';
  */
 type Db = Pick<PoolClient, 'query'>;
 
-const FIGURES = ['opening_stock', 'purchases', 'returned', 'returned_lost', 'wasted', 'adjusted', 'count_difference', 'closing_stock', 'food_used'] as const;
+const FIGURES = ['opening_stock', 'purchases', 'returned', 'returned_lost', 'wasted', 'adjusted', 'count_difference', 'late_opening', 'closing_stock', 'food_used'] as const;
 /** The figures of `row` (acc_month_close, or acc_month_figures with its food_used) as one JSON object of decimal strings. */
 export const figuresJson = (row: string) => `json_build_object(${FIGURES.map(name => `'${name}', ${money(`${row}.${name}`)}`).join(', ')},
   'other_used', ${money(`${row}.food_used - ${row}.returned_lost - ${row}.adjusted - ${row}.count_difference`)}, 'food_cost', ${money(`${row}.food_used + ${row}.wasted`)})`;

@@ -239,7 +239,7 @@ describe('over HTTP without a database', () => {
     const empty = { heads: [], methods: [] };
     const repository = {
       links: vi.fn().mockResolvedValue(empty), setLink: vi.fn().mockResolvedValue(empty), toSort: vi.fn().mockResolvedValue({ totals: [], lines: [], next_cursor: null }),
-      exportToSort: vi.fn().mockResolvedValue([]), sortEntry: vi.fn().mockResolvedValue({ id: uuid(9), state: 'WAITING', kind: 'SORT', file_count: 0 }), checks: vi.fn().mockResolvedValue({ month: '2027-01', days: [], suppliers: [], stock: [], closing_stock: null, late: [], unrated_wastage: [], pending_events: [] }),
+      exportToSort: vi.fn().mockResolvedValue([]), sortEntry: vi.fn().mockResolvedValue({ id: uuid(9), state: 'WAITING', kind: 'SORT', file_count: 0 }), checks: vi.fn().mockResolvedValue({ month: '2027-01', days: [], suppliers: [], stock: [], closing_stock: null, late: [], unrated_wastage: [], unbooked_opening: [], pending_events: [] }),
       booksBegun: vi.fn().mockResolvedValue(true), postingBranches: vi.fn().mockResolvedValue([]), pendingDays: vi.fn().mockResolvedValue([]), postDay: vi.fn(), pendingEvents: vi.fn().mockResolvedValue([]), postEvent: vi.fn(),
     };
     const unused = {} as never;

@@ -9,6 +9,7 @@ import {
   buildPurchaseChecks, checksRows, joinChecks, type ClosePreviewData, type EventAnswer, type NamedPendingEvent, type PendingEvent, type PurchaseCheckFigures,
 } from '../../src/accounts/domain/stock-entries.js';
 import { mapAccountsGuard } from '../../src/accounts/persistence/pg-accounts-repository.js';
+import { figuresJson } from '../../src/accounts/persistence/source-sql.js';
 import { buildApp } from '../../src/app.js';
 import type { AuthContext } from '../../src/auth/context.js';
 import { AppError } from '../../src/errors.js';
@@ -80,7 +81,7 @@ const counter = (extra: Partial<CounterChecks> = {}): CounterChecks => ({
 });
 const figures = (extra: Partial<PurchaseCheckFigures> = {}): PurchaseCheckFigures => ({
   dates: ['2027-01-01', '2027-01-02', '2027-01-03'], pending: [], supplier_ledger: [], supplier_list: [], names: new Map(), stock_ledger: [], stock_list: [], closing_stock: null, late: [],
-  unrated_wastage: [], ...extra,
+  unrated_wastage: [], unbooked_opening: [], ...extra,
 });
 
 describe('the comparisons S-6 and S-9 (contract 5)', () => {
@@ -121,6 +122,25 @@ describe('the comparisons S-6 and S-9 (contract 5)', () => {
     expect(csvFile(['Date'], checksRows(all)).split('\r\n').slice(1)).toEqual([`2027-01-02${','.repeat(16)}0.00,0,-2.00,0.00,0.00`,
       'Stock at the end of the locked month,Ledger,Closing stock,Difference,Stock value report', '2027-01,50.00,50.00,0.00,49.00',
       'Not written yet,Kind,Number,Supplier,Reason', '2027-02-04,SUPPLIER_OPENING,,Supplier A,WAITING', 'Wastage without a rate,Number,Items,Written', `2027-01-03,WST-000001,"'=Herb 2.5 KG, Oil 10 LITRE",Partly`, '']);
+  });
+});
+
+describe('opening stock written after the books began (late-opening-stock-contract.md, T-8)', () => {
+  const row = { item_name: '=Oil', location_name: 'Main Store', date: '2027-01-20', quantity: '20.000000', unit: 'KG' };
+  it('a locked month without it in its close is not "all equal", counts no difference and is named in the CSV', () => {
+    const none = joinChecks(counter(), buildPurchaseChecks('2027-01-01', figures()));
+    expect(none).toMatchObject({ all_equal: true, differences: 0, unbooked_opening: [] });
+    const some = joinChecks(counter(), buildPurchaseChecks('2027-01-01', figures({ unbooked_opening: [row] })));
+    expect(some).toMatchObject({ all_equal: false, differences: 0, unbooked_opening: [row] });
+    const csv = (checks: typeof none) => csvFile(['Date'], checksRows(checks)).split('\r\n').slice(1);
+    expect(csv(none)).toEqual(['']);
+    expect(csv(some)).toEqual(['Opening stock not in the books,Item,Place,Quantity,Unit', "2027-01-20,'=Oil,Main Store,20,KG", '']);
+  });
+
+  it('the figures carry it; what was used keeps its formulas', () => {
+    const sql = figuresJson('f');
+    expect(sql).toContain(`'late_opening', (f.late_opening)::numeric(18,2)::text`);
+    expect(sql).toContain(`'other_used', (f.food_used - f.returned_lost - f.adjusted - f.count_difference)::numeric(18,2)::text, 'food_cost', (f.food_used + f.wasted)::numeric(18,2)::text)`);
   });
 });
 

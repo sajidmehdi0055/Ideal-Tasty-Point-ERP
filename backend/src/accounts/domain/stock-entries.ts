@@ -62,7 +62,7 @@ export interface UnvaluedItem {
   unit: string | null;
   reason: 'NO_RATE' | 'MINUS';
 }
-/** Food used = opening + purchases − returned + returned_lost − wasted − closing = adjusted + count_difference + returned_lost + other_used. */
+/** Food used = opening + purchases − returned + returned_lost − wasted + late_opening − closing = adjusted + count_difference + returned_lost + other_used. */
 export interface FoodFigures {
   opening_stock: string;
   /** Bills without tax. */
@@ -74,6 +74,8 @@ export interface FoodFigures {
   adjusted: string;
   count_difference: string;
   other_used: string;
+  /** Opening stock written after the books began, at the rate of the closing stock: P12, to the Owner's capital (late-opening-stock-contract.md). */
+  late_opening: string;
   closing_stock: string;
   food_used: string;
   /** Food used + wastage. */
@@ -136,6 +138,8 @@ export interface UnratedWastage {
   /** Some items had a rate and are in an entry; false: no entry at all. */
   partly: boolean;
 }
+/** Opening stock of a locked month that its last close does not know: closed before 202612310960. `quantity` in the item's base unit. */
+export interface UnbookedOpening { item_name: string; location_name: string; date: string; quantity: string; unit: string }
 export interface PurchaseChecks {
   suppliers: SupplierCheck[];
   stock: StockCheck[];
@@ -143,6 +147,8 @@ export interface PurchaseChecks {
   closing_stock: (Compared & { report_value: string }) | null;
   late: LateEntry[];
   unrated_wastage: UnratedWastage[];
+  /** Put right by closing the month again; no difference of an amount, so not in `differences`. */
+  unbooked_opening: UnbookedOpening[];
   /** S-8: every event without its entry, of any month. */
   pending_events: NamedPendingEvent[];
 }
@@ -161,6 +167,7 @@ export interface PurchaseCheckFigures {
   closing_stock: { ledger: string; closed: string; report: string } | null;
   late: LateEntry[];
   unrated_wastage: UnratedWastage[];
+  unbooked_opening: UnbookedOpening[];
 }
 
 function byDate<Row extends { date: string | null }>(rows: readonly Row[]): Map<string | null, Row[]> {
@@ -210,17 +217,17 @@ export function buildPurchaseChecks(startDate: string, f: PurchaseCheckFigures):
   return {
     suppliers, stock,
     closing_stock: f.closing_stock && { ...compared(signedPaisa(f.closing_stock.ledger), signedPaisa(f.closing_stock.closed)), report_value: money(signedPaisa(f.closing_stock.report)) },
-    late: f.late, unrated_wastage: f.unrated_wastage, pending_events: f.pending,
+    late: f.late, unrated_wastage: f.unrated_wastage, unbooked_opening: f.unbooked_opening, pending_events: f.pending,
   };
 }
 
-/** The checks of the counter and of purchase and stock as one answer; `all_equal` also needs every event to have its entry. */
+/** The checks of the counter and of purchase and stock as one answer; `all_equal` also needs every event to have its entry and the month's opening stock in its close. */
 export function joinChecks(counter: CounterChecks, purchase: PurchaseChecks): Checks {
   const amounts = [...purchase.stock.flatMap(x => [x.purchases, x.returned, x.wasted]), purchase.closing_stock];
   const differences = amounts.filter(x => x !== null && x.difference !== '0.00').length + purchase.suppliers.filter(x => x.suppliers !== null && !x.suppliers.equal).length;
   return {
     ...counter, ...purchase, differences: counter.differences + differences,
-    all_equal: counter.all_equal && differences === 0 && purchase.pending_events.length === 0,
+    all_equal: counter.all_equal && differences === 0 && purchase.pending_events.length === 0 && purchase.unbooked_opening.length === 0,
   };
 }
 
@@ -232,7 +239,7 @@ const EMPTY_DAY: Cell[] = CHECKS_CSV_COLUMNS.map(() => text(null));
 /**
  * A row for every business day, the figures of purchase and stock on the last one of a date; a date without a business day has a
  * row only when one of them differs. Below, each under its own heading and only when there are any: the closing stock of a locked
- * month, the events without an entry and the wastage without a rate.
+ * month, the events without an entry, the wastage without a rate and the opening stock that is not in the books.
  */
 export function checksRows(checks: Checks): Cell[][] {
   const suppliers = new Map(checks.suppliers.map(x => [x.date, x.suppliers]));
@@ -256,5 +263,6 @@ export function checksRows(checks: Checks): Cell[][] {
     ? [[text(checks.month), num(checks.closing_stock.ledger), num(checks.closing_stock.source), num(checks.closing_stock.difference), num(checks.closing_stock.report_value)]] : []);
   section(['Not written yet', 'Kind', 'Number', 'Supplier', 'Reason'], checks.pending_events.map(x => [text(x.event_date), text(x.kind), text(x.number), text(x.supplier_name), text(x.reason)]));
   section(['Wastage without a rate', 'Number', 'Items', 'Written'], checks.unrated_wastage.map(x => [text(x.date), text(x.number), text(x.items.map(item => `${item.name} ${plain(item.quantity)} ${item.unit}`).join(', ')), text(x.partly ? 'Partly' : 'No')]));
+  section(['Opening stock not in the books', 'Item', 'Place', 'Quantity', 'Unit'], checks.unbooked_opening.map(x => [text(x.date), text(x.item_name), text(x.location_name), num(plain(x.quantity)), text(x.unit)]));
   return result;
 }

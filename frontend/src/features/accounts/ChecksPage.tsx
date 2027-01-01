@@ -11,10 +11,10 @@ import { useAnswer, useRefetchOnFocus } from '../purchasing/supplier-ledger/hook
 import { amountText, shortDay } from '../purchasing/supplier-ledger/messages';
 import { ExportButtons } from '../purchasing/supplier-ledger/parts';
 import { downloadChecksCsv, getChecks, runPosting } from './api';
-import { cellView, CHECK_COLUMNS, checkRows, dayName, differencePlaces, differs, headline, isLate, lateIn, METHOD_LABELS, needsMonthBefore, rowName, runningDifferences, stockParts, unwritten, type CheckColumn, type CheckRow, type Place, type Running } from './checks';
+import { cellView, CHECK_COLUMNS, checkRows, dayName, differencePlaces, differs, headline, isLate, lateIn, METHOD_LABELS, needsMonthBefore, rowName, runningDifferences, stockParts, UNBOOKED_OPENING, unwritten, type CheckColumn, type CheckRow, type Place, type Running } from './checks';
 import { ACCOUNTS_PATHS, balanceText, dayReportPath, describeAccountsError, eventName, EVENT_REASONS, figure, monthName, PENDING_LABELS } from './messages';
 import { Block, Footnote, Hidden, Notice, NotSetUp } from './parts';
-import type { Checks, Compared, LateEntry, PartyCheck, PendingDay, NamedPendingEvent, UnratedWastage } from './types';
+import type { Checks, Compared, LateEntry, PartyCheck, PendingDay, NamedPendingEvent, UnbookedOpening, UnratedWastage } from './types';
 
 const LATE_TEXT = 'Ab tak likh jana chahiye tha';
 const num = 'text-right tabular-nums';
@@ -118,6 +118,7 @@ function ChecksView() {
         <LinesBlock id="checks-papers" lines={paperLines(checks.pending_events)} />
         <LinesBlock id="checks-unrated" lines={unratedLines(checks.unrated_wastage)} />
         <LinesBlock id="checks-late" lines={lateLines(checks.late)} />
+        <LinesBlock id="checks-opening" lines={openingLines(checks.unbooked_opening)} />
         {checks.closing_stock ? <ClosingBlock month={checks.month} value={checks.closing_stock} /> : null}
         <WholeBlock checks={checks} />
       </>
@@ -478,6 +479,8 @@ interface Lines {
   heading: string;
   columns: string[];
   rows: { key: string; cells: string[]; to?: string }[];
+  /** What to do, under the heading. */
+  note?: string;
 }
 const paperLines = (events: readonly NamedPendingEvent[]): Lines => ({
   heading: 'Kharid ke kaghaz jo abhi nahi likhe gaye',
@@ -494,11 +497,19 @@ const lateLines = (list: readonly LateEntry[]): Lines => ({
   columns: ['Entry', 'Kaghaz', 'Kaghaz ki tareekh', 'Hisaab mein laga'],
   rows: list.map(entry => ({ key: entry.id, cells: [entry.number, entry.narration, shortDay(entry.event_date), shortDay(entry.entry_date)], to: `${ACCOUNTS_PATHS.entries}?open=${encodeURIComponent(entry.id)}` })),
 });
+/** Of a month closed before its late opening stock went to the Owner's capital (late-opening-stock-contract.md 6, 7). */
+const openingLines = (list: readonly UnbookedOpening[]): Lines => ({
+  heading: UNBOOKED_OPENING,
+  columns: ['Item', 'Jagah', 'Din', 'Kitna'],
+  rows: list.map((row, index) => ({ key: String(index), cells: [row.item_name, row.location_name, shortDay(row.date), `${formatQuantity(row.quantity).text} ${unitLabel(row.unit)}`] })),
+  note: 'Owner yeh mahina dobara khol kar band kare, phir theek ho jayega.',
+});
 
 function LinesBlock({ id, lines }: { id: string; lines: Lines }) {
   if (lines.rows.length === 0) return null;
   return (
     <Block heading={lines.heading} id={id}>
+      {lines.note ? <p className="px-4 pb-3 text-[13.5px] text-ink-secondary">{lines.note}</p> : null}
       <div className="overflow-x-auto">
         <table aria-labelledby={id} className="w-full min-w-[560px] text-left text-sm">
           <TableHead>
@@ -601,7 +612,7 @@ function WholeBlock({ checks }: { checks: Checks }) {
 }
 
 function printOf(checks: Checks, rows: readonly CheckRow[], running: Running, top: string) {
-  const purchase = [paperLines(checks.pending_events), unratedLines(checks.unrated_wastage), lateLines(checks.late)].filter(lines => lines.rows.length > 0);
+  const purchase = [paperLines(checks.pending_events), unratedLines(checks.unrated_wastage), lateLines(checks.late), openingLines(checks.unbooked_opening)].filter(lines => lines.rows.length > 0);
   return {
     title: 'Checks',
     lines: [monthName(`${checks.month}-01`), top, ...(unwritten(checks.pending, checks.pending_events) ? [`Abhi likhe nahi gaye: ${unwritten(checks.pending, checks.pending_events)}.`] : [])],
@@ -628,7 +639,7 @@ function printOf(checks: Checks, rows: readonly CheckRow[], running: Running, to
             rows: checks.pending.map(day => [dayName(day, checks.pending), day.closed_at ? formatDateTime(day.closed_at) : 'Abhi khula hai', reasonText(day, checks.checked_at)]),
           }]
         : []),
-      ...purchase.map(lines => ({ heading: lines.heading, columns: lines.columns.map(label => ({ label })), rows: lines.rows.map(row => row.cells) })),
+      ...purchase.map(lines => ({ heading: [lines.heading, lines.note].filter(Boolean).join('. '), columns: lines.columns.map(label => ({ label })), rows: lines.rows.map(row => row.cells) })),
       ...(checks.closing_stock ? [{ heading: closingHeading(checks.month), columns: [{ label: 'Kya' }, { label: 'Rs', right: true }], rows: closingRows(checks.closing_stock) }] : []),
       { heading: 'Poore hisaab ki jaanch', columns: [{ label: 'Kya' }, { label: 'Halat' }], rows: wholeRows(checks) },
     ],

@@ -17,12 +17,13 @@ const READ_AGAIN: readonly string[] = ['MONTH_COUNT_MISSING', 'MONTH_HAS_UNPOSTE
 const num = 'text-right tabular-nums';
 const card = 'overflow-hidden rounded-card border border-line';
 
-/** Picture MonthClose. The part of returned goods the supplier did not credit is shown only when there is one: without it the sum would not be right. */
+/** Picture MonthClose. The part of returned goods the supplier did not credit and opening stock written late are shown only when there is some: without them the sum would not be right. */
 export function FoodTable({ figures, name }: { figures: FoodFigures; name: string }) {
   const lost = figure(figures.returned_lost) !== '';
   const rows: [text: string, amount: string, look?: 'sum' | 'part'][] = [
     ['Mahine ke shuru mein stock', figures.opening_stock],
     ['+ Kharid (tax ke baghair)', figures.purchases],
+    ...(figure(figures.late_opening) !== '' ? [['+ Shuru ka stock jo baad mein likha', figures.late_opening] as [string, string]] : []),
     ['− Supplier ko wapas', figures.returned],
     ...(lost ? [['+ Wapsi mein jo supplier ne kam diya', figures.returned_lost] as [string, string]] : []),
     ['− Zaya maal', figures.wasted],
@@ -56,6 +57,24 @@ export function FoodTable({ figures, name }: { figures: FoodFigures; name: strin
         </TableBody>
       </table>
     </div>
+  );
+}
+
+/** PKQ-267: the food used came out below zero (the server's figure, its sign only). A warning: it never keeps the month open. */
+export const foodBelowZero = (figures: FoodFigures) => figures.food_used.startsWith('-');
+const BELOW_ZERO_REASONS = ['Kisi supplier ka bill nahi likha gaya', 'Ginti mein maal zyada likha gaya', 'Stock adjustment se maal barhaya gaya', 'Kisi item ka rate badla'];
+function BelowZeroNotice({ reasons = BELOW_ZERO_REASONS, children }: { reasons?: readonly string[]; children: ReactNode }) {
+  return (
+    <Notice tone="warning">
+      <p>Khane ka kharcha minus mein hai. Aakhri stock, shuru ke stock aur kharid se zyada nikal raha hai.</p>
+      <p>Aam wajah:</p>
+      <ul aria-label="Khane ka kharcha minus mein kyun" className="list-disc pl-5">
+        {reasons.map(reason => (
+          <li key={reason}>{reason}</li>
+        ))}
+      </ul>
+      <p>{children}</p>
+    </Notice>
   );
 }
 
@@ -118,6 +137,8 @@ function UnvaluedTable({ items }: { items: readonly UnvaluedItem[] }) {
   );
 }
 
+const dueLeftText = ({ count }: DueOrdersLeft) => `${count} Due ${count === 1 ? 'order' : 'orders'} ke paise abhi baqi hain`;
+
 /**
  * PKQ-265 (docs/engineering/month-close-due-orders-contract.md 5; picture MonthDue): a warning with nothing to tick. About ten
  * orders are seen at once; the rest scroll between the headings and the total.
@@ -125,7 +146,7 @@ function UnvaluedTable({ items }: { items: readonly UnvaluedItem[] }) {
 function DueOrdersSection({ due, blocked }: { due: DueOrdersLeft; blocked: boolean }) {
   const can = useCan();
   const seesOrders = can('customer.view') && can('pos.order.view');
-  const heading = `${due.count} Due ${due.count === 1 ? 'order' : 'orders'} ke paise abhi baqi hain: Rs ${balanceText(due.total)}`;
+  const heading = `${dueLeftText(due)}: Rs ${balanceText(due.total)}`;
   return (
     <section aria-labelledby="month-due" className="flex flex-col gap-3 rounded-card border border-warning-700 pb-3.5">
       <h3 id="month-due" className="px-4 pt-3.5 text-[15px] font-bold text-warning-700">
@@ -280,6 +301,7 @@ export function MonthCloseDialog({ month, onClose, onLocked, onStale }: { month:
   else {
     body = (
       <>
+        {showsDue ? <Notice tone="warning">{dueLeftText(preview.due_orders)}. List neeche hai.</Notice> : null}
         {preview.blocked_by.length > 0 ? (
           <Notice tone="warning">
             <ul aria-label="Mahina abhi kyun band nahi hota" className="flex flex-col gap-1.5">
@@ -292,6 +314,10 @@ export function MonthCloseDialog({ month, onClose, onLocked, onStale }: { month:
         {preview.figures ? (
           <>
             <p>Band karne se pehle software khane ki laagat dikhata hai.</p>
+            {/* With an entry missing or an earlier month open the figure is not complete, and that reason stands above. */}
+            {foodBelowZero(preview.figures) && !preview.blocked_by.some(blocker => blocker === 'EARLIER_MONTH_OPEN' || blocker === 'MONTH_HAS_UNPOSTED') ? (
+              <BelowZeroNotice>Pehle yeh dekh lein.{refusal === null ? ' Mahina phir bhi band ho sakta hai.' : ''}</BelowZeroNotice>
+            ) : null}
             <FoodTable figures={preview.figures} name={name} />
           </>
         ) : (
@@ -387,6 +413,9 @@ export function MonthFiguresDialog({ month, onClose }: { month: Month; onClose: 
                 </>
               ) : null}
             </p>
+            {foodBelowZero(close.figures) ? (
+              <BelowZeroNotice reasons={[...BELOW_ZERO_REASONS, 'Shuru ka stock hisaab shuru hone ke baad likha gaya tha']}>Theek karne ke liye Owner mahina dobara khole aur phir band kare.</BelowZeroNotice>
+            ) : null}
             <FoodTable figures={close.figures} name={name} />
             {close.uncounted.length > 0 ? (
               <section aria-labelledby="month-uncounted" className="rounded-card border border-warning-700 pb-1">

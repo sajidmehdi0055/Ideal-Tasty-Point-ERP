@@ -11,7 +11,7 @@ import { shortDay } from '../purchasing/supplier-ledger/messages';
 import { formatPlainDate } from '../stock/receiving/helpers';
 import { createYear, getYears, reopenMonth, setUpAccounts } from './api';
 import { balanceText, describeAccountsError, isStale, monthName, REASON_LABELS } from './messages';
-import { MonthCloseDialog, MonthFiguresDialog } from './MonthClose';
+import { foodBelowZero, MonthCloseDialog, MonthFiguresDialog } from './MonthClose';
 import { OpeningBalances, useSeesOpening } from './OpeningBalances';
 import { Block, Footnote, NotSetUp } from './parts';
 import type { Month, Year } from './types';
@@ -183,6 +183,7 @@ function Years() {
                           <span className="flex flex-wrap gap-1.5">
                             {stateBadge(month.status === 'OPEN')}
                             {month.close && month.close.uncounted.length > 0 ? <Badge tone="warning">Ginti poori nahi</Badge> : null}
+                            {month.close && foodBelowZero(month.close.figures) ? <Badge tone="warning">Kharcha minus mein</Badge> : null}
                           </span>
                         </TableCell>
                         <TableCell className="text-right tabular-nums">

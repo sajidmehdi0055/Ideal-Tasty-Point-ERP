@@ -308,7 +308,7 @@ export function checkedDay(date: string, patch: Partial<CheckedDay> = {}): Check
 const notCompared = { entry: null, sales: null, methods: null, counter_cash: null, rider_cash: null, rider_debt: null, customers: null, due_orders: null };
 const supplierDay = (date: string, value: Checks['suppliers'][number]['suppliers'] = party('64700.00')) => ({ date, suppliers: value });
 const stockDay = (date: string, patch: Partial<Checks['stock'][number]> = {}) => ({ date, purchases: compare('9800.00', '9800.00'), returned: compare('0.00', '0.00'), wasted: compare('0.00', '0.00'), ...patch });
-const NO_PURCHASE = { closing_stock: null, late: [], unrated_wastage: [], pending_events: [] };
+const NO_PURCHASE = { closing_stock: null, late: [], unrated_wastage: [], unbooked_opening: [], pending_events: [] };
 export const EQUAL_CHECKS: Checks = {
   ...NO_PURCHASE, suppliers: [supplierDay('2027-01-05')], stock: [stockDay('2027-01-05')],
   month: '2027-01', start_date: '2027-01-01', checked_at: '2027-01-08T05:00:00.000Z', differences: 0, all_equal: true, days: [checkedDay('2027-01-05')], pending: [],
@@ -371,7 +371,7 @@ export const REVERSED_PAIR: SortPair = {
 };
 
 export const FIGURES: FoodFigures = {
-  opening_stock: '620000.00', purchases: '1130000.00', returned: '45000.00', returned_lost: '0.00', wasted: '18000.00', adjusted: '9000.00', count_difference: '20000.00', other_used: '1098000.00',
+  opening_stock: '620000.00', purchases: '1130000.00', returned: '45000.00', returned_lost: '0.00', wasted: '18000.00', adjusted: '9000.00', count_difference: '20000.00', other_used: '1098000.00', late_opening: '0.00',
   closing_stock: '560000.00', food_used: '1127000.00', food_cost: '1145000.00',
 };
 export const STORE_2 = { location_id: 'loc-2', name: 'Store 2', items: 14, open_counts: 0 };

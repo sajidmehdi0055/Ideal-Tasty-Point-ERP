@@ -14,7 +14,7 @@ import { AutomaticEntriesPage, ChecksPage, EntriesPage, ToSortPage, YearsPage } 
 import { describeAccountsError } from '../messages';
 import type { Checks, EntryRow, SourceRef } from '../types';
 import {
-  checkedDay, CLOSE_PREVIEW, COUNTER_ACCOUNTS, detail, DUE_LEFT, entry, EQUAL_CHECKS, FEBRUARY, JANUARY, KITCHEN, LINKS, MONTH_CLOSE, namedPaper, PAIR, pendingPaper, PURCHASE_CHECKS, REVERSED_PAIR, SAVED, STORE_2, TAX, TO_SORT, TO_SORT_BANK, UNCOUNTED_PREVIEW,
+  checkedDay, CLOSE_PREVIEW, COUNTER_ACCOUNTS, detail, DUE_LEFT, entry, EQUAL_CHECKS, FEBRUARY, FIGURES, JANUARY, KITCHEN, LINKS, MONTH_CLOSE, namedPaper, PAIR, pendingPaper, PURCHASE_CHECKS, REVERSED_PAIR, SAVED, STORE_2, TAX, TO_SORT, TO_SORT_BANK, UNCOUNTED_PREVIEW,
   YEAR, YEARS,
 } from './fixtures';
 
@@ -368,6 +368,30 @@ describe('Checks, suppliers and stock', () => {
     await waitFor(() => expect(printed).toBe(2));
   });
 
+  it('opening stock that a closed month does not hold: named with what to do, never green on top, on paper too', async () => {
+    vi.mocked(api.getChecks).mockResolvedValue({ ...EQUAL_CHECKS, all_equal: false, unbooked_opening: [{ item_name: 'Item A', location_name: 'Store 2', date: '2027-01-20', quantity: '20.000000', unit: 'KG' }] });
+    const shown = open('/accounts/checks', 'ACCOUNTANT');
+    const table = await screen.findByRole('table', { name: 'Shuru ka stock jo hisaab mein nahi laga' });
+    const cells = [['Item', 'Jagah', 'Din', 'Kitna'], ['Item A', 'Store 2', shortDays('20 Jan 2027'), '20 kg']];
+    const read = (from: Element) => [...from.querySelectorAll('tr')].map(row => [...row.children].map(cell => cell.textContent));
+    expect(read(table)).toEqual(cells);
+    expect(screen.getByText('Owner yeh mahina dobara khol kar band kare, phir theek ho jayega.')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(/^Shuru ka stock jo hisaab mein nahi laga$/);
+    expect(screen.queryByText('Sab barabar')).not.toBeInTheDocument();
+    let printed: unknown;
+    vi.spyOn(window, 'print').mockImplementation(() => {
+      const heading = [...document.querySelectorAll('h2')].find(entry => entry.textContent === 'Shuru ka stock jo hisaab mein nahi laga. Owner yeh mahina dobara khol kar band kare, phir theek ho jayega.');
+      printed = heading && read(heading.parentElement!);
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'Print / PDF' }));
+    await waitFor(() => expect(printed).toEqual(cells));
+    shown.unmount();
+    vi.mocked(api.getChecks).mockResolvedValue(EQUAL_CHECKS);
+    open('/accounts/checks', 'ACCOUNTANT');
+    expect(await screen.findByText('Sab barabar')).toBeInTheDocument();
+    expect(screen.queryByText(/Shuru ka stock jo/)).not.toBeInTheDocument();
+  });
+
   it('without differences the papers not written yet are named on top, never green', async () => {
     vi.mocked(api.getChecks).mockResolvedValue({ ...PURCHASE_CHECKS, differences: 0, suppliers: [], stock: [], pending_events: [namedPaper(), namedPaper({ source_id: 'w-1', kind: 'WASTAGE', number: 'WST-000009', supplier_name: null, reason: 'NO_YEAR' })] });
     open('/accounts/checks', 'OWNER');
@@ -550,6 +574,96 @@ describe('Years & months, closing a month', () => {
     vi.mocked(api.getClosePreview).mockResolvedValue({ ...CLOSE_PREVIEW, figures: { ...CLOSE_PREVIEW.figures!, returned_lost: '30.00' } });
     const dialog = await openClose('OWNER');
     expect(await within(dialog).findByRole('row', { name: /^\+ Wapsi mein jo supplier ne kam diya/ })).toHaveTextContent('30');
+  });
+
+  /* docs/engineering/late-opening-stock-contract.md 7 (PKQ-267, PKQ-268). */
+  const shownWith = async (patch: Partial<typeof CLOSE_PREVIEW>, role: Role = 'OWNER') => {
+    vi.mocked(api.getClosePreview).mockResolvedValue({ ...CLOSE_PREVIEW, ...patch });
+    const shown = open('/accounts/years', role, role === 'OWNER' ? undefined : CLOSER);
+    await userEvent.click(await screen.findByRole('button', { name: 'Mahina band karein: February 2027' }));
+    const dialog = await dialogOf();
+    await within(dialog).findByText(/^Band hone ke baad is mahine mein/);
+    return { dialog, unmount: shown.unmount };
+  };
+  const figuresWith = (patch: Partial<typeof FIGURES>) => ({ figures: { ...FIGURES, ...patch } });
+  const before = (first: HTMLElement, second: HTMLElement) => Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);
+  const BELOW = 'Khane ka kharcha minus mein hai. Aakhri stock, shuru ke stock aur kharid se zyada nikal raha hai.';
+  const REASONS = ['Kisi supplier ka bill nahi likha gaya', 'Ginti mein maal zyada likha gaya', 'Stock adjustment se maal barhaya gaya', 'Kisi item ka rate badla'];
+
+  it('Due orders: one line first in the window, above what blocks the month; none without them or when the month is locked', async () => {
+    const line = (dialog: HTMLElement) => within(dialog).queryByText(/List neeche hai\.$/);
+    const three = await shownWith({ due_orders: DUE_LEFT, blocked_by: ['MONTH_NOT_OVER'], can_lock: false });
+    expect(line(three.dialog)).toHaveTextContent(/^3 Due orders ke paise abhi baqi hain\. List neeche hai\.$/);
+    expect(before(line(three.dialog)!, within(three.dialog).getByRole('list', { name: 'Mahina abhi kyun band nahi hota' }))).toBe(true);
+    expect(before(line(three.dialog)!, within(three.dialog).getByRole('region', { name: /^3 Due orders/ }))).toBe(true);
+    expect(line(three.dialog)!.previousElementSibling).toBeNull();
+    three.unmount();
+    const one = await shownWith({ due_orders: { count: 1, total: '600.00', rows: DUE_LEFT.rows.slice(2) } });
+    expect(line(one.dialog)).toHaveTextContent(/^1 Due order ke paise abhi baqi hain\. List neeche hai\.$/);
+    one.unmount();
+    for (const patch of [{}, { status: 'LOCKED', blocked_by: ['MONTH_LOCKED'], can_lock: false, due_orders: DUE_LEFT } as const]) {
+      const none = await shownWith(patch as Partial<typeof CLOSE_PREVIEW>);
+      expect(line(none.dialog)).toBeNull();
+      none.unmount();
+    }
+  });
+
+  it('opening stock written late has its row after the purchases, only when there is some', async () => {
+    const some = await shownWith(figuresWith({ late_opening: '10000.00' }));
+    const names = (dialog: HTMLElement) => within(within(dialog).getByRole('table', { name: 'Khane ki laagat, February 2027' })).getAllByRole('rowheader').map(row => row.textContent);
+    expect(names(some.dialog).slice(1, 4)).toEqual(['+ Kharid (tax ke baghair)', '+ Shuru ka stock jo baad mein likha', '− Supplier ko wapas']);
+    expect(within(some.dialog).getByRole('row', { name: /^\+ Shuru ka stock jo baad mein likha/ })).toHaveTextContent('10,000');
+    some.unmount();
+    expect(names((await shownWith({})).dialog)).not.toContain('+ Shuru ka stock jo baad mein likha');
+  });
+
+  it('food used below zero: a warning with the usual reasons right above the figures; the month closes all the same', async () => {
+    vi.mocked(api.lockMonth).mockResolvedValue(YEAR);
+    for (const [patch, warned] of [[{ food_used: '0.00' }, false], [{ food_used: '0.00', other_used: '-500.00' }, false], [{ food_used: '-0.01', food_cost: '17999.99' }, true]] as const) {
+      const { dialog, unmount } = await shownWith(figuresWith(patch));
+      expect(within(dialog).queryByText(BELOW) !== null).toBe(warned);
+      if (!warned) { unmount(); continue; }
+      const reasons = within(dialog).getByRole('list', { name: 'Khane ka kharcha minus mein kyun' });
+      expect(within(reasons).getAllByRole('listitem').map(item => item.textContent)).toEqual(REASONS);
+      expect(reasons.previousElementSibling).toHaveTextContent(/^Aam wajah:$/);
+      expect(reasons.nextElementSibling).toHaveTextContent(/^Pehle yeh dekh lein\. Mahina phir bhi band ho sakta hai\.$/);
+      const table = within(dialog).getByRole('table', { name: 'Khane ki laagat, February 2027' });
+      expect(table.parentElement!.previousElementSibling).toBe(reasons.parentElement);
+      expect(within(dialog).queryByRole('checkbox')).not.toBeInTheDocument();
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Mahina band karein' }));
+      expect(api.lockMonth).toHaveBeenCalledExactlyOnceWith('m-2', [], key);
+      unmount();
+    }
+  });
+
+  it('the warning waits while an entry is missing or an earlier month is open; who cannot close does not read that he can', async () => {
+    const minus = figuresWith({ food_used: '-10000.00' });
+    for (const [patch, said] of [[{ blocked_by: ['MONTH_HAS_UNPOSTED'], can_lock: false }, null], [{ blocked_by: ['MONTH_NOT_OVER', 'EARLIER_MONTH_OPEN'], can_lock: false, earlier_month: '2027-01-01' }, null],
+      [{ blocked_by: ['MONTH_NOT_OVER'], can_lock: false }, 'Pehle yeh dekh lein.'], [{ can_lock: false }, 'Pehle yeh dekh lein.'], [{ uncounted: [STORE_2], needs_owner: true, can_lock: false }, 'Pehle yeh dekh lein.']] as [Partial<typeof CLOSE_PREVIEW>, string | null][]) {
+      const { dialog, unmount } = await shownWith({ ...minus, ...patch }, 'ACCOUNTANT');
+      expect(within(dialog).queryByText(/^Pehle yeh dekh lein\./)?.textContent ?? null).toBe(said);
+      expect(within(dialog).queryByText(BELOW) !== null).toBe(said !== null);
+      unmount();
+    }
+  });
+
+  it('a saved month below zero: badge in the list, the notice with one more reason and the way to put it right', async () => {
+    const close = { ...MONTH_CLOSE, uncounted: [], figures: { ...FIGURES, late_opening: '250.00', food_used: '-10000.00', food_cost: '8000.00' } };
+    vi.mocked(api.getYears).mockResolvedValue({ ...YEARS, years: [{ ...YEAR, months: [{ ...JANUARY, close }, FEBRUARY] }] });
+    const shown = open('/accounts/years?month=m-1', 'OWNER');
+    const dialog = await screen.findByRole('dialog', { name: 'January 2027: khane ki laagat' });
+    expect(within(dialog).getByText(BELOW)).toBeInTheDocument();
+    expect(within(dialog).getByRole('row', { name: /^\+ Shuru ka stock jo baad mein likha/ })).toHaveTextContent('250');
+    const reasons = within(dialog).getByRole('list', { name: 'Khane ka kharcha minus mein kyun' });
+    expect(within(reasons).getAllByRole('listitem').map(item => item.textContent)).toEqual([...REASONS, 'Shuru ka stock hisaab shuru hone ke baad likha gaya tha']);
+    expect(reasons.nextElementSibling).toHaveTextContent(/^Theek karne ke liye Owner mahina dobara khole aur phir band kare\.$/);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Wapas' }));
+    expect(screen.getByRole('row', { name: /January 2027/ })).toHaveTextContent('January 2027BandKharcha minus mein8,000');
+    shown.unmount();
+    vi.mocked(api.getYears).mockResolvedValue({ ...YEARS, years: [{ ...YEAR, months: [{ ...JANUARY, close: { ...close, figures: { ...FIGURES, food_used: '0.00', other_used: '-5.00' } } }, FEBRUARY] }] });
+    open('/accounts/years?month=m-1', 'OWNER');
+    expect(within(await screen.findByRole('dialog', { name: 'January 2027: khane ki laagat' })).queryByText(BELOW)).not.toBeInTheDocument();
+    expect(screen.queryByText('Kharcha minus mein')).not.toBeInTheDocument();
   });
 
   it('the list: food cost and "Ginti poori nahi" of locked months, what is not written of open ones; a failed preview', async () => {

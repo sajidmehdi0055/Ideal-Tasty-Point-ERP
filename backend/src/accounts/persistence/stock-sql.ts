@@ -3,7 +3,7 @@ import { readEventSuppliers, readItemUnits, readSupplierNames, readUnratedWastag
 import type { SystemKey } from '../domain/chart.js';
 import { formatEntryNumber } from '../domain/ledger.js';
 import type {
-  ClosePreviewData, FoodFigures, LateEntry, MonthBlocker, MonthState, PendingEvent, PurchaseCheckFigures, PurchaseTax, UncountedPlace,
+  ClosePreviewData, FoodFigures, LateEntry, MonthBlocker, MonthState, PendingEvent, PurchaseCheckFigures, PurchaseTax, UnbookedOpening, UncountedPlace,
 } from '../domain/stock-entries.js';
 import { booksStart, pendingDays } from './counter-sql.js';
 import { figuresJson, withUnits, type StoredUnvalued } from './source-sql.js';
@@ -80,6 +80,19 @@ export async function sortPairs(db: Db, branchId: string): Promise<{ lines: [str
 
 /* ---------- checks ---------- */
 
+/** Opening stock written in the month (`YYYY-MM`) after the books began, which its last lock did not take: only of a locked month of the books. */
+async function unbookedOpening(db: Db, branchId: string, month: string, booksFrom: string): Promise<UnbookedOpening[]> {
+  const rows = (await db.query<Omit<UnbookedOpening, 'unit'> & { item_id: string }>(
+    `SELECT r.item_id, r.item_name, r.location_name, ${ymd('r.day')} AS date, r.quantity::text AS quantity
+     FROM acc_month m CROSS JOIN LATERAL inventory_accounts_late_opening_read($1, m.start_date, m.end_date, now(), NULL) r
+     WHERE m.branch_id = $1 AND m.start_date = $2::date AND m.start_date >= $3::date AND m.status = 'LOCKED'
+       AND NOT EXISTS (SELECT 1 FROM (SELECT c.late_items FROM acc_month_close c WHERE c.month_id = m.id ORDER BY c.close_no DESC LIMIT 1) c
+         CROSS JOIN LATERAL jsonb_array_elements(c.late_items) x WHERE (x->>'movement_id')::uuid = r.movement_id)
+     ORDER BY r.day, r.item_name, r.location_name, r.movement_id`, [branchId, `${month}-01`, booksFrom])).rows;
+  const units = await readItemUnits(db, branchId, rows.map(row => row.item_id));
+  return rows.map(({ item_id: id, ...row }) => ({ ...row, unit: units.get(id)! }));
+}
+
 /** S-6 and S-9 of the month in the caller's snapshot (contract 5); `reportValue`: the Stock value report at the end of a locked month. */
 export async function purchaseCheckFigures(client: PoolClient, branchId: string, month: string, reportValue: string | null): Promise<PurchaseCheckFigures | null> {
   const books = await booksStart(client, branchId);
@@ -90,7 +103,7 @@ export async function purchaseCheckFigures(client: PoolClient, branchId: string,
   const events = await pendingEvents(client, branchId);
   const suppliers = await readEventSuppliers(client, branchId, events);
   const pending = events.map(event => ({ ...event, supplier_name: suppliers.get(`${event.kind}:${event.source_id}`) ?? null }));
-  const nothing = { dates, pending, supplier_ledger: [], supplier_list: [], names: new Map<string, string>(), stock_ledger: [], stock_list: [], closing_stock: null, late: [], unrated_wastage: [] };
+  const nothing = { dates, pending, supplier_ledger: [], supplier_list: [], names: new Map<string, string>(), stock_ledger: [], stock_list: [], closing_stock: null, late: [], unrated_wastage: [], unbooked_opening: [] };
   const [from, to] = [dates[0], dates.at(-1)];
   if (from === undefined || to === undefined) return nothing;
 
@@ -126,5 +139,6 @@ export async function purchaseCheckFigures(client: PoolClient, branchId: string,
     closing_stock: closed && reportValue !== null ? { ...closed, report: reportValue } : null,
     late: late.map(({ series, entry_number: number, ...entry }) => ({ ...entry, number: formatEntryNumber(series, number) })),
     unrated_wastage: await readUnratedWastage(client, branchId, from, to),
+    unbooked_opening: await unbookedOpening(client, branchId, month, books.start_date),
   };
 }

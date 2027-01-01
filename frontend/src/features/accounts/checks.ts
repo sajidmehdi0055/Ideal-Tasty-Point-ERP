@@ -225,6 +225,9 @@ function countOf(checks: Checks, rows: readonly CheckRow[], running: Running): n
   return checks.differences - repeated + running.all.length;
 }
 
+/** The heading of its block, and the line on top when nothing else is wrong: the page is then not "Sab barabar". */
+export const UNBOOKED_OPENING = 'Shuru ka stock jo hisaab mein nahi laga';
+
 /** The line on top of the page. */
 export function headline(checks: Checks, rows: readonly CheckRow[], places: readonly Place[], running: Running): { tone: 'success' | 'warning' | 'danger'; text: string } {
   const count = countOf(checks, rows, running);
@@ -237,6 +240,7 @@ export function headline(checks: Checks, rows: readonly CheckRow[], places: read
   }
   const waiting = unwritten(checks.pending, checks.pending_events);
   if (waiting) return { tone: 'warning', text: `Jo likha gaya hai woh barabar hai, ${waiting} abhi likhe nahi gaye` };
+  if (checks.unbooked_opening.length > 0) return { tone: 'warning', text: UNBOOKED_OPENING };
   return { tone: 'success', text: 'Sab barabar' };
 }
 

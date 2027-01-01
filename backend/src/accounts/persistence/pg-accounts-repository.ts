@@ -648,7 +648,7 @@ export class PgAccountsRepository implements AccountsRepository {
       const counter = buildChecks(month, books?.start_date ?? null, new Date().toISOString(), await checkFigures(client, auth.branchId, month, books), names);
       const purchase = await purchaseCheckFigures(client, auth.branchId, month, reportValue);
       return joinChecks(counter, books === null || purchase === null
-        ? { suppliers: [], stock: [], closing_stock: null, late: [], unrated_wastage: [], pending_events: [] } : buildPurchaseChecks(books.start_date, purchase));
+        ? { suppliers: [], stock: [], closing_stock: null, late: [], unrated_wastage: [], unbooked_opening: [], pending_events: [] } : buildPurchaseChecks(books.start_date, purchase));
     });
   }
 
