@@ -452,6 +452,8 @@ function PosScreen() {
     const change = withDefaultWaiter(fields);
     // A new area takes its own charge: a charge changed for the old area does not carry over (14.2).
     if (change.areaId !== undefined && change.areaId !== customer.areaId) setChargeChange(null);
+    // CRM-6 (R-12): a name or number typed while nobody is picked (a held order whose customer is gone) is another customer.
+    if (fields.customerId === undefined && !counterCustomer && (fields.name !== undefined || fields.phone !== undefined)) dropApplied();
     restoreSeq.current += 1;
     setCustomer(current => ({ ...current, ...change }));
     setCustomerErrors(current => {
@@ -469,14 +471,17 @@ function PosScreen() {
     return { ...change, waiterId: tables.find(table => table.id === change.tableId)?.default_waiter_id ?? '' };
   }
 
+  /** CRM-6 (R-12): another (or no) customer: the earlier one's "Lagayein" texts leave the kitchen remark. */
+  function dropApplied() {
+    if (!applied) return;
+    setRemarks(current => ({ ...current, kitchen: withoutApplied(current.kitchen, applied.texts) }));
+    setApplied(null);
+  }
+
   /** Mahir 1.2 (contract 6.1): picking fills name, phone, the first address (+ landmark) and its area; × removes the customer. */
   function pickCustomer(picked: CounterCustomer | null) {
     setCounterCustomer(picked);
-    // CRM-6 (R-12): another (or no) customer: the earlier one's "Lagayein" texts leave the kitchen remark.
-    if (applied && applied.customerId !== picked?.id) {
-      setRemarks(current => ({ ...current, kitchen: withoutApplied(current.kitchen, applied.texts) }));
-      setApplied(null);
-    }
+    if (applied?.customerId !== picked?.id) dropApplied();
     if (!picked) {
       changeCustomer({ customerId: '', name: '', phone: '', addressId: '', address: '', areaId: '' });
       return;

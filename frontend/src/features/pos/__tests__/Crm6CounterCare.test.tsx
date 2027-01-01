@@ -8,6 +8,7 @@ import { apiError, stubApi, type RouteHandler } from '../../catalog-settings/__t
 import { withoutApplied } from '../order/applied-remarks';
 import { CUSTOMER_NOT_PICKED, validateCustomer } from '../order/cart';
 import { appendRemark, CARE_TEXT, CustomerCareStrip } from '../order/CustomerCare';
+import { HOLD_TEXT } from '../messages';
 import { lastSaid } from '../order/CustomerHistory';
 import { KitchenSlip } from '../order/KitchenSlip';
 import { PosPage } from '../order/PosPage';
@@ -386,11 +387,12 @@ describe('CRM-6 R-5: allergy, "Pichli dafa kaha tha" and "Hamesha ki pasand" in 
       expect(screen.getByTestId('cart-remark-kitchen').textContent).toBe('Kitchen: Extra chutney');
     });
 
-    it('a held order that comes back still knows which text was added', async () => {
+    it.each([['picked again and removed', false], ['gone: another name is typed over his', true]])('a held order that comes back still knows which text was added; its customer %s', async (_case, gone) => {
       const T = '2026-12-13T11:30:00.000Z';
       const list: PosDraft[] = [];
       let held: PosDraft | null = null;
       twoCustomers({
+        'GET /api/pos/customers/lookup': () => json({ items: gone && held ? [{ ...ALI_CARE, active: false }] : [ALI_CARE, SARA] }),
         'GET /api/pos/drafts': () => json({ items: list }),
         'POST /api/pos/drafts': ({ body }: { body?: unknown }) => {
           const { lines, ...fields } = body as Record<string, unknown> & { lines: Record<string, unknown>[] };
@@ -412,9 +414,11 @@ describe('CRM-6 R-5: allergy, "Pichli dafa kaha tha" and "Hamesha ki pasand" in 
       await waitFor(() => expect(search()).toHaveValue(''));
       await user.click(await screen.findByTestId('hold-orders-button'));
       await user.click(await within(await screen.findByRole('dialog', { name: 'Hold orders' })).findByRole('button', { name: 'Wapas laayen' }));
-      await waitFor(() => expect(search()).toHaveValue('Ali Khan · 0300 1234567'));
+      if (gone) await screen.findByText(new RegExp(HOLD_TEXT.customerGone.slice(0, 20)));
+      else await waitFor(() => expect(search()).toHaveValue('Ali Khan · 0300 1234567'));
       expect(screen.getByTestId('cart-remark-kitchen').textContent).toBe('Kitchen: Jaldi chahiye, Extra chutney');
-      await removeCustomer(user);
+      if (gone) await user.type(search(), 'x');
+      else await removeCustomer(user);
       expect(screen.getByTestId('cart-remark-kitchen').textContent).toBe('Kitchen: Jaldi chahiye');
     });
 
@@ -424,6 +428,11 @@ describe('CRM-6 R-5: allergy, "Pichli dafa kaha tha" and "Hamesha ki pasand" in 
       expect(withoutApplied('Extra chutney. Jaldi', ['Extra chutney'])).toBe('Jaldi');
       expect(withoutApplied('Jaldi\nExtra chutney\nno onion', ['Extra chutney'])).toBe('Jaldi, no onion');
       expect(withoutApplied('Extra chutney zyada', ['Extra chutney'])).toBe('Extra chutney zyada');
+      expect(withoutApplied('Karahi ke sath: Extra chutney', ['Extra chutney'])).toBe('Karahi ke sath: Extra chutney');
+      expect(withoutApplied('No. Extra chutney', ['Extra chutney'])).toBe('No. Extra chutney');
+      expect(withoutApplied('kam mirch, jaldi, kam mirch', ['kam mirch'])).toBe('kam mirch, jaldi');
+      expect(withoutApplied('جلدی، کم مرچ، پیاز نہیں', ['کم مرچ'])).toBe('جلدی, پیاز نہیں');
+      expect(withoutApplied('Karahi: kam mirch, Extra chutney', ['Extra chutney', 'Karahi: kam mirch, Extra chutney'])).toBe('');
       expect(withoutApplied('Extra chutney, Karahi: kam mirch, Extra chutney', ['Extra chutney', 'Karahi: kam mirch, Extra chutney'])).toBe('');
     });
   });

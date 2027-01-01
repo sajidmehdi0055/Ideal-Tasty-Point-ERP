@@ -11,16 +11,17 @@ export interface AppliedRemarks {
 }
 
 const DRAFT_KEY = (draftId: string) => `itp-pos-draft-applied:${draftId}`;
-const SEPARATOR = /[,.;:|]/;
+/** What stands between two parts of a remark, Urdu comma and full stop too. A ":" or "." before a text leads into it ("Karahi ke sath: …"). */
+const ENDS_BEFORE = /(^|[,;|،۔\n])\s*$/;
+const STARTS_AFTER = /^\s*($|[,.;|،۔\n])/;
 
-/** Where `text` stands on its own (between separators), or -1: a text the cashier wrote on ("Extra chutney zyada") is his. */
+/**
+ * Where `text` stands on its own, or -1: a text the cashier wrote on to ("Extra chutney zyada") is his. The last one,
+ * because "Lagayein" adds at the end.
+ */
 function partAt(remark: string, text: string): number {
-  for (let at = remark.indexOf(text); at !== -1; at = remark.indexOf(text, at + 1)) {
-    const before = remark.slice(0, at).trimEnd();
-    const after = remark.slice(at + text.length).trimStart();
-    const startsPart = before === '' || SEPARATOR.test(before.at(-1)!) || /\n\s*$/.test(remark.slice(0, at));
-    const endsPart = after === '' || SEPARATOR.test(after[0]!) || /^\s*\n/.test(remark.slice(at + text.length));
-    if (startsPart && endsPart) return at;
+  for (let at = remark.lastIndexOf(text); at !== -1; at = at === 0 ? -1 : remark.lastIndexOf(text, at - 1)) {
+    if (ENDS_BEFORE.test(remark.slice(0, at)) && STARTS_AFTER.test(remark.slice(at + text.length))) return at;
   }
   return -1;
 }
@@ -32,8 +33,8 @@ export function withoutApplied(remark: string, texts: readonly string[]): string
     .reduce((rest, text) => {
       const at = text === '' ? -1 : partAt(rest, text);
       if (at === -1) return rest;
-      const before = rest.slice(0, at).replace(/[\s,;]+$/, '');
-      const after = rest.slice(at + text.length).replace(/^[\s,.;:|]+/, '');
+      const before = rest.slice(0, at).replace(/[\s,;|،۔]+$/, '');
+      const after = rest.slice(at + text.length).replace(/^[\s,.;|،۔]+/, '');
       return before && after ? `${before}, ${after}` : before || after;
     }, remark);
 }
