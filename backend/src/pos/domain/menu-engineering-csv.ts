@@ -1,12 +1,12 @@
 import { num, text, type Cell } from '../../platform/text/csv.js';
 import { file } from './item-sales-csv.js';
 import { CATEGORY_NOTE } from './item-sales.js';
-import { COST_NOTE, GROUP_NAMES, RULE_NOTE, type MenuEngineeringReport, type MenuRow } from './menu-engineering.js';
+import { COST_NOTE, GROUP_NAMES, RULE_NOTE, taxNote, type MenuEngineeringReport, type MenuRow } from './menu-engineering.js';
 
 /**
  * Mahir 8.7: the CSV file of "Menu engineering": the whole list of the filters, its total, then the add-ons and the notes.
  * `line` says what a row is: ITEM, DEAL, TOTAL (the rows with a known cost), APART (the listed rows without one),
- * ADDON or NOTE; TOTAL + APART + ADDON = Item sale's total (M-4). Every cell through platform/text/csv.ts.
+ * ADDON or NOTE; TOTAL + APART + ADDON = Item sale's total (M-4), less the bills' tax, which the first note then says (T-6). Every cell through platform/text/csv.ts.
  */
 const blank = text(null);
 const COLUMNS = ['line', 'category', 'item', 'size', 'quantity', 'price', 'cost', 'cost_percent', 'profit_each', 'amount', 'profit', 'profit_percent', 'group', 'group_before'];
@@ -15,6 +15,7 @@ const before = (group: MenuRow['previous_group']) => text(group === null ? null 
 
 export function menuEngineeringCsv(report: MenuEngineeringReport): string {
   const { totals, apart, addons, rows } = report;
+  const tax = taxNote(report);
   /** The add-ons are of the whole report: only in the file of the whole report. */
   const everything = report.category_id === null && report.group === null;
   return file(COLUMNS, [
@@ -25,5 +26,5 @@ export function menuEngineeringCsv(report: MenuEngineeringReport): string {
       num(rows.reduce((sum, x) => sum + (x.group === null ? x.quantity : 0), 0)), blank, blank, blank, blank, num(apart.sale), blank, blank, blank, blank] satisfies Cell[]]),
     ...(everything ? addons.rows : []).map((x): Cell[] => [text('ADDON'), blank, text(x.name), blank, num(x.quantity), num(x.price), num(x.cost), blank, num(x.profit_each), num(x.sale), num(x.profit),
       blank, text(STATE_NAMES[x.state]), blank]),
-  ], [RULE_NOTE, COST_NOTE, CATEGORY_NOTE]);
+  ], [...(tax === null ? [] : [tax]), RULE_NOTE, COST_NOTE, CATEGORY_NOTE]);
 }

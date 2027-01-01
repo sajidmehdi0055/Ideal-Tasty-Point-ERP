@@ -60,7 +60,7 @@ function answer(params: URLSearchParams, change: Partial<MenuEngineeringReport> 
       no_recipe: apart.filter(x => x.state === 'NO_RECIPE').length, no_rate: apart.filter(x => x.state === 'NO_RATE').length },
     groups: (['STAR', 'SELLS', 'EARNS', 'NEITHER', 'ALONE'] as const).map(key => { const own = rows.filter(x => x.group === key); return { key, items: own.length, profit: '309700.00', share: '50.3', rows: own.map(x => x.key) }; }),
     categories: [category('pizza', 'Pizza'), category('deals', 'Deals', { items: 1, profit: '-300.00', profit_each: '-30.00', share: '-0.1', counts: { STAR: 0, SELLS: 0, EARNS: 0, NEITHER: 0, ALONE: 1 }, earns_from: '0.00', sells_from: 7 })].filter(x => id === null || x.key === id),
-    rows, apart: { items: apart.length, sale: '155500.00' }, addons: { sale: '900.00', cost: '400.00', profit: '500.00', without_cost: 0, rows: [{ key: 'a', name: 'Cheese' }] }, server_time: 'now', ...change,
+    rows, apart: { items: apart.length, sale: '155500.00' }, addons: { sale: '900.00', cost: '400.00', profit: '500.00', without_cost: 0, rows: [{ key: 'a', name: 'Cheese' }] }, item_sale: '1455650.00', tax: '0.00', server_time: 'now', ...change,
   };
 }
 const stub = (change: Partial<MenuEngineeringReport> = {}) => stubApi({
@@ -74,6 +74,27 @@ const table = (name: string) => screen.getByRole('table', { name });
 const lines = (name: string) => [...table(name).querySelectorAll('tbody tr')].map(tr => [...tr.children].map(cell => cell.textContent?.trim()));
 const heads = (name: string) => within(table(name)).getAllByRole('columnheader').map(cell => cell.textContent);
 const field = (name: string) => screen.getByRole('combobox', { name });
+
+describe('the tax of the bills (contract 10, T-6, T-7)', () => {
+  const VIEWS = [`?view=summary&${RANGE}`, `?view=summary&${RANGE}&category_id=pizza`, `?view=items&${RANGE}`];
+  it.each(VIEWS)('%s: one line on the page and its print when there was some', async query => {
+    stub({ item_sale: '2000.00', tax: '204.50' });
+    open(query);
+    const line = 'Item sale Rs 2,000.00 − bill ka tax Rs 204.50 = Rs 1,795.50 (poori report)';
+    expect((await screen.findByTestId('tax-note')).textContent).toBe(line);
+    await userEvent.click(screen.getByRole('button', { name: /Print/ }));
+    await waitFor(() => expect(printed.at(-1)).toContain(line));
+  });
+  it.each(VIEWS)('%s: no line without', async query => {
+    stub();
+    open(query);
+    await screen.findByTestId('rule-note');
+    expect(screen.queryByTestId('tax-note')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /Print/ }));
+    await waitFor(() => expect(printed.at(-1)).toContain('Yeh hisaab kaise bana'));
+    expect(printed.at(-1)).not.toContain('bill ka tax');
+  });
+});
 
 describe('Khulasa', () => {
   it('opens on this month: the cards, the four groups, the categories, the items apart, the add-ons and the notes', async () => {
