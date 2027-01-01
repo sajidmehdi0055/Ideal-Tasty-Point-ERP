@@ -54,7 +54,7 @@ export async function runAuthoritativeMigrateDown(connectionString: string, sche
   });
 }
 
-const RIDER_RETURN = '202612310920_pos_rider_return';
+const RIDER_RETURN = '202612310950_pos_rider_return';
 /** UI Counter 8: a second hand-over to a rider writes his return, so older slices' tests hold that data without meaning to; its Down refuses it. */
 async function forgetRiderReturns(pool: Pool): Promise<void> {
   const client = await pool.connect();

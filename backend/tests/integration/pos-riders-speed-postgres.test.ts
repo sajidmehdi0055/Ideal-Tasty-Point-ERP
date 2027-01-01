@@ -217,7 +217,8 @@ describe('POS-4 speed (15.4)', () => {
   it('"rider late" after the due time, by the worker polling every 5 s as in production (no wake-up): within one poll (≤ 5 s, target ≤ 1 minute)', async () => {
     const runtime = notificationRuntimeOf(h.app)!;
     while (await runtime.processor.processOne()) { /* drain what is due */ }
-    const out = (await h.admin.query(`SELECT id FROM pos_rider_handover WHERE status = 'OUT' ORDER BY id LIMIT 5`)).rows.map(r => r.id as string);
+    // The first rider left three times: the returns of his earlier trips are written (UI Counter 8), so they give no alert.
+    const out = (await h.admin.query(`SELECT id FROM pos_rider_handover WHERE status = 'OUT' AND returned_at IS NULL ORDER BY id LIMIT 5`)).rows.map(r => r.id as string);
     const runner = new NotificationWorkerRunner(runtime.processor, { error: () => undefined }, 5000);
     runner.start();
     await sleep(100);

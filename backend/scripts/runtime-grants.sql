@@ -874,6 +874,6 @@ GRANT EXECUTE ON FUNCTION acc_purchase_tax_claimed(text, timestamptz), acc_event
 GRANT SELECT ON pos_order_due, pos_order_slip TO :"runtime_role";
 GRANT INSERT (id, branch_id, order_id, customer_name, customer_phone, marked_by), UPDATE (removed_by) ON pos_order_due TO :"runtime_role";
 
--- UI Counter 8 (migration 202612310920_pos_rider_return, docs/engineering/ui-counter-8-rider-return-contract.md). Who wrote a rider's
+-- UI Counter 8 (migration 202612310950_pos_rider_return, docs/engineering/ui-counter-8-rider-return-contract.md). Who wrote a rider's
 -- return; the time is stamped by the guard (no grant).
 GRANT UPDATE (returned_by) ON pos_rider_handover TO :"runtime_role";

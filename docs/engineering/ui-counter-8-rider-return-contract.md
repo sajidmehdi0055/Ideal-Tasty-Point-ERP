@@ -1,6 +1,6 @@
 # UI Counter 8: the rider's return without the payment ("Rider wapas")
 
-Authority: owner PKQ-379 (2027-01-01), PKQ-336. Module: POS only. Rider records: two reviewers. Migration `202612310920_pos_rider_return.sql`.
+Authority: owner PKQ-379 (2027-01-01), PKQ-336. Module: POS only. Rider records: two reviewers. Migration `202612310950_pos_rider_return.sql`.
 No new permission, dependency, table or view. DEFAULT = decided by the architect, open to change. Files without a folder: `backend/src/pos/persistence/`.
 
 ## 1. Rules
@@ -72,12 +72,12 @@ The window reads `GET /riders/:id/outstanding`, lists the hand-overs without `re
 `activity_log` shows it as it is (ORDERS, CHANGE; seen), so the view is not re-created. `map-orders.ts` `RIDER UPDATE`: with `after.returned_at` the text "ne rider X ki wapsi likhi", order by `onlyOrder(x, 'orders')`, field `date('returned_at', 'Kab')`. `access.ts`: RIDER needs `pos.rider.view` already.
 
 ## 7. Migration facts
-- **Order:** node-pg-migrate refuses a number below one that has run. 0900 and 0910 must reach a database before 0920, or be renumbered if this slice merges first. 0930 and 0940 come after it.
-- **No overlap allowed:** another branch must not touch the `pos_rider_handover_*guard` triggers or re-create `pos_guard_rider_handover`. 0900 (staff) and 0930 (view) do not; 0910 and 0940 are not pushed and were not read.
+- **Order:** node-pg-migrate refuses a number below one that has run. The Master's register (2027-01-01 17:17) moved this slice from 0920 to 0950, because 0900 (staff) and 0930 (follow-up calls) already wait on her branch. Whatever lands after it takes a higher number (CRM-6 holds 0910).
+- **No overlap allowed:** another branch must not touch the `pos_rider_handover_*guard` triggers or re-create `pos_guard_rider_handover`. 0900 (staff) and 0930 (view) do not; 0910 was not read.
 - **Down** refuses once a return is written; else it puts the schema back exactly.
 - **Lock:** ACCESS EXCLUSIVE on hand-overs, no table rewrite; CHECK and foreign key read the table once (0.2 s on a copy with 1,000,000 rows).
 - **Live copy:** the table is copied whole and its triggers do not fire there; a fresh full copy after the release, as after every migration.
-- Deploy: migration, grants, API and screens together. Add 0920 to the pinned lists (`item`, `uom-brand-pack`, `pos5-migration`, `pos6-db` tests) and run `npm run db:reference`.
+- Deploy: migration, grants, API and screens together. Add 0950 to the pinned lists (`item`, `uom-brand-pack`, `pos5-migration`, `pos6-db` tests) and run `npm run db:reference`.
 
 ## 8. Tests
 Integration `ui-counter-8-rider-return-postgres.test.ts`: `one press, one time, all days`; `money, digest and day close are the same before and after`; `repeat press writes nothing`; `a new order since the window: 409, nothing written`; `new hand-over writes the return, not on its own rows`; `no return for a rider who is not out`; `delivered before yes, after 409`; `receipt, Due, cancel, write-off after the return keep its time`; `without a press the return is settled_at`; `late ends in row, list, Dispatcher, alert; one resolve event only`; `late alert not yet sent is never sent`; `two presses / press and receipt / press and Due / press and hand-over at once`; `403, 404 other branch, runtime role cannot write returned_at`; `counts and filter without pos.rider.view`; `history, audit, activity text`; `carried order, closed day`. Migration: Down / Up identical, Down refused with data, grants. Unit: live row at most 1 KB, rider-math, hub-math, delivery times, trail text. Screens: the two approved pictures, and back but unpaid (no late, not counted out, Receive still there).

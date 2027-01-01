@@ -195,6 +195,12 @@ describe('the other steps on an order that came back', () => {
       const rows = await a.rows(`SELECT h.returned_at = s.handed_at AS same FROM pos_rider_handover h JOIN pos_rider_slip s ON s.id = h.slip_id WHERE h.id = ANY($1::uuid[])`, [ids]);
       expect(rows).toEqual(ids.map(() => ({ same: true })));
     }
+    // Set back after "Delivered": not before that either.
+    const third = await out();
+    expect((await delivered(third.ids[0]!)).statusCode).toBe(200);
+    await a.asOwner(q => q(`UPDATE pos_rider_handover SET delivered_at = delivered_at + interval '5 minutes' WHERE id = $1`, [third.ids[0]]));
+    expect((await press('Cashier', third.rider, third.ids)).statusCode).toBe(200);
+    expect(await a.rows('SELECT returned_at = delivered_at AS same FROM pos_rider_handover WHERE id = $1', [third.ids[0]])).toEqual([{ same: true }]);
   });
 
   it('a hand-over cannot start with a return written', async () => {
@@ -382,7 +388,7 @@ describe('over the day close', () => {
 });
 
 describe('the migration', () => {
-  const MIGRATION = '202612310920_pos_rider_return';
+  const MIGRATION = '202612310950_pos_rider_return';
   const connectionString = process.env.TEST_DATABASE_URL!;
   const schema = `uic8m_${Date.now()}`;
   const admin = new Pool({ connectionString, options: `-c search_path=${schema}` });
