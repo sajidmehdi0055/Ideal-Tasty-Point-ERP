@@ -13,7 +13,7 @@ import { ExportButtons } from '../purchasing/supplier-ledger/parts';
 import { downloadChecksCsv, getChecks, runPosting } from './api';
 import { cellView, CHECK_COLUMNS, checkRows, dayName, differencePlaces, differs, headline, isLate, lateIn, METHOD_LABELS, needsMonthBefore, rowName, runningDifferences, stockParts, unwritten, type CheckColumn, type CheckRow, type Place, type Running } from './checks';
 import { ACCOUNTS_PATHS, balanceText, dayReportPath, describeAccountsError, eventName, EVENT_REASONS, figure, monthName, PENDING_LABELS } from './messages';
-import { Block, Footnote, Notice, NotSetUp } from './parts';
+import { Block, Footnote, Hidden, Notice, NotSetUp } from './parts';
 import type { Checks, Compared, LateEntry, PartyCheck, PendingDay, NamedPendingEvent, UnratedWastage } from './types';
 
 const LATE_TEXT = 'Ab tak likh jana chahiye tha';
@@ -167,7 +167,7 @@ function DaysTable({ rows, checks, running, open, onOpen }: { rows: readonly Che
         <p className="px-4 pb-8 pt-4 text-center text-[13.5px] text-ink-secondary">{monthName(`${checks.month}-01`)} mein koi business day nahi.</p>
       ) : (
         <div className="overflow-x-auto">
-          <table aria-labelledby="checks-days" className="w-full min-w-[880px] text-left text-sm">
+          <table aria-labelledby="checks-days" className="w-full min-w-[980px] text-left text-sm">
             <TableHead>
               <tr>
                 <TableHeaderCell>Din</TableHeaderCell>
@@ -314,6 +314,8 @@ function Detail({ row, name, column, focus }: { row: CheckRow; name: string; col
         {can('customer.view') ? null : <Hidden who="Customers" />}
       </>
     );
+  } else if (column === 'due_orders' && day.due_orders) {
+    body = <TwoFigures head="Due orders ka paisa, din ke aakhir mein" rows={[['Due orders ki list mein', day.due_orders.source]]} value={day.due_orders} />;
   }
   return (
     <div ref={ref} tabIndex={-1} className="rounded-card outline-none focus-visible:outline-2 focus-visible:outline-focus">
@@ -324,9 +326,6 @@ function Detail({ row, name, column, focus }: { row: CheckRow; name: string; col
   );
 }
 
-const Hidden = ({ who }: { who: string }) => (
-  <p className="border-t border-line px-4 py-3 text-[13px] text-ink-secondary">{who} ke naam yahan nahi dikhte: aap ke login ko {who.toLowerCase()} dekhne ki ijazat nahi.</p>
-);
 
 /** Picture Checks: the counter's figures one under the other, then the ledger's and the difference. */
 function TwoFigures({ head, rows, value }: { head: string; rows: [string, string][]; value: Compared }) {

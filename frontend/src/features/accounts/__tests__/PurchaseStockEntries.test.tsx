@@ -14,7 +14,7 @@ import { AutomaticEntriesPage, ChecksPage, EntriesPage, ToSortPage, YearsPage } 
 import { describeAccountsError } from '../messages';
 import type { Checks, EntryRow, SourceRef } from '../types';
 import {
-  checkedDay, CLOSE_PREVIEW, COUNTER_ACCOUNTS, detail, entry, EQUAL_CHECKS, FEBRUARY, JANUARY, KITCHEN, LINKS, MONTH_CLOSE, namedPaper, PAIR, pendingPaper, PURCHASE_CHECKS, REVERSED_PAIR, SAVED, STORE_2, TAX, TO_SORT, TO_SORT_BANK, UNCOUNTED_PREVIEW,
+  checkedDay, CLOSE_PREVIEW, COUNTER_ACCOUNTS, detail, DUE_LEFT, entry, EQUAL_CHECKS, FEBRUARY, JANUARY, KITCHEN, LINKS, MONTH_CLOSE, namedPaper, PAIR, pendingPaper, PURCHASE_CHECKS, REVERSED_PAIR, SAVED, STORE_2, TAX, TO_SORT, TO_SORT_BANK, UNCOUNTED_PREVIEW,
   YEAR, YEARS,
 } from './fixtures';
 
@@ -200,7 +200,7 @@ describe('Checks, suppliers and stock', () => {
     open('/accounts/checks', 'ACCOUNTANT');
     expect(await screen.findByText('2 farq mile. Sab se naya: 6 January se, suppliers')).toBeInTheDocument();
     const days = screen.getByRole('table', { name: 'Din ke hisab se' });
-    expect(within(days).getAllByRole('columnheader').map(head => head.textContent)).toEqual(['Din', 'Sale', 'Counter cash', 'Payment', 'Riders', 'Customers', 'Suppliers', 'Stock']);
+    expect(within(days).getAllByRole('columnheader').map(head => head.textContent)).toEqual(['Din', 'Sale', 'Counter cash', 'Payment', 'Riders', 'Customers', 'Due orders', 'Suppliers', 'Stock']);
     const rows = within(days).getAllByRole('row').slice(1);
     expect(rows).toHaveLength(4);
     expect(rows[0]).toHaveTextContent(shortDays('07 Jan 2027Koi business day nahiAbhi nahiAbhi nahi'));
@@ -229,7 +229,7 @@ describe('Checks, suppliers and stock', () => {
       printed = [...row.children].map(cell => cell.textContent ?? '');
     });
     await userEvent.click(screen.getByRole('button', { name: 'Print / PDF' }));
-    await waitFor(() => expect(printed).toEqual([shortDays('07 Jan 2027'), '', ...Array<string>(5).fill('Koi business day nahi'), 'Abhi nahi', 'Abhi nahi']));
+    await waitFor(() => expect(printed).toEqual([shortDays('07 Jan 2027'), '', ...Array<string>(6).fill('Koi business day nahi'), 'Abhi nahi', 'Abhi nahi']));
   });
 
   type Party = [id: string, difference: string];
@@ -347,6 +347,27 @@ describe('Checks, suppliers and stock', () => {
     await waitFor(() => expect(printed).toBe(4));
   });
 
+  it('Due orders (PKQ-266): the cell is red, opens both figures and a lasting difference counts once, on paper too', async () => {
+    const lost = { ledger: '1650.00', source: '1980.00', difference: '-330.00' };
+    vi.mocked(api.getChecks).mockResolvedValue({
+      ...EQUAL_CHECKS, days: [checkedDay('2027-01-04'), checkedDay('2027-01-05', { due_orders: lost }), checkedDay('2027-01-06', { due_orders: lost }), checkedDay('2027-01-07', { due_orders: null })],
+      suppliers: [], stock: [], differences: 2, all_equal: false,
+    });
+    const since = shortDays('Wahi farq, 05 Jan 2027 se');
+    let printed = 0;
+    vi.spyOn(window, 'print').mockImplementation(() => {
+      printed = screen.getAllByText(since).length;
+    });
+    open('/accounts/checks', 'ACCOUNTANT');
+    expect(await screen.findByText('1 farq mila: 5 January se, due orders')).toBeInTheDocument();
+    const table = screen.getByRole('table', { name: 'Din ke hisab se' });
+    expect(within(table).getAllByRole('columnheader').map(head => head.textContent)).toEqual(['Din', 'Sale', 'Counter cash', 'Payment', 'Riders', 'Customers', 'Due orders', 'Suppliers', 'Stock']);
+    expect(within(table).getAllByRole('row').slice(1).map(row => within(row).getAllByRole('cell')[5]!.textContent)).toEqual(['Abhi nahi', since, 'Farq −330', 'Barabar']);
+    expect(screen.getByRole('table', { name: shortDays('05 Jan 2027, due orders') })).toHaveTextContent('Due orders ka paisa, din ke aakhir meinRsDue orders ki list mein1,980Hisaab mein1,650Farq−330');
+    await userEvent.click(screen.getByRole('button', { name: 'Print / PDF' }));
+    await waitFor(() => expect(printed).toBe(2));
+  });
+
   it('without differences the papers not written yet are named on top, never green', async () => {
     vi.mocked(api.getChecks).mockResolvedValue({ ...PURCHASE_CHECKS, differences: 0, suppliers: [], stock: [], pending_events: [namedPaper(), namedPaper({ source_id: 'w-1', kind: 'WASTAGE', number: 'WST-000009', supplier_name: null, reason: 'NO_YEAR' })] });
     open('/accounts/checks', 'OWNER');
@@ -394,6 +415,67 @@ describe('Years & months, closing a month', () => {
     expect(await screen.findByText('February 2027 band ho gaya')).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(vi.mocked(api.lockMonth).mock.calls.at(-1)).toEqual(['m-2', ['loc-2', 'loc-k'], key]);
+  });
+
+  it('Due orders still unpaid (PKQ-265; picture MonthDue): named with their total and the way to them; the month closes all the same', async () => {
+    vi.mocked(api.getClosePreview).mockResolvedValue({ ...CLOSE_PREVIEW, due_orders: DUE_LEFT });
+    vi.mocked(api.lockMonth).mockResolvedValue(YEAR);
+    const dialog = await openClose('OWNER');
+    const section = await within(dialog).findByRole('region', { name: '3 Due orders ke paise abhi baqi hain: Rs 4,850' });
+    const table = within(section).getByRole('table');
+    expect(within(table).getAllByRole('row').map(row => [...row.children].map(cell => cell.textContent))).toEqual([
+      ['Order ka din', 'Order', 'Naam', 'Phone', 'Due mein kis ne dala', 'Baqi Rs'],
+      [shortDays('12 Jan 2027'), '#1042', 'Customer A', '0300-0000001', 'Cashier 1', '1,850'],
+      [shortDays('27 Feb 2027'), '#1391', 'Customer B', '', 'Cashier 2', '2,400'],
+      [shortDays('28 Feb 2027'), '#1467', 'Customer C', '0300-0000003', 'Cashier 1', '600'],
+      ['Kul', '4,850'],
+    ]);
+    expect(section).toHaveTextContent('Mahina phir bhi band ho sakta hai. Yeh orders Due mein hi rahenge. Jab paisa aayega to usi mahine ke hisaab mein lagega jis mein aaya.');
+    expect(section).not.toHaveTextContent('ijazat nahi');
+    expect(within(section).getByRole('link', { name: 'Due orders kholein' })).toHaveAttribute('href', '/pos?view=due');
+    // It asks for nothing: no tick, and the same request as without them.
+    expect(within(dialog).queryByRole('checkbox')).not.toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Mahina band karein' }));
+    expect(api.lockMonth).toHaveBeenCalledExactlyOnceWith('m-2', [], key);
+  });
+
+  it('one Due order; none, or a locked month: no section; a blocked month does not say that it can be closed', async () => {
+    const section = (dialog: HTMLElement) => within(dialog).queryByRole('region', { name: /ke paise abhi baqi/ });
+    const again = async (patch: Partial<typeof CLOSE_PREVIEW>) => {
+      vi.mocked(api.getClosePreview).mockResolvedValue({ ...CLOSE_PREVIEW, ...patch });
+      const shown = open('/accounts/years', 'OWNER');
+      await userEvent.click(await screen.findByRole('button', { name: 'Mahina band karein: February 2027' }));
+      const dialog = await dialogOf();
+      await within(dialog).findByText(/^Band hone ke baad is mahine mein/);
+      return { dialog, close: shown.unmount };
+    };
+    const one = await again({ due_orders: { count: 1, total: '600.00', rows: DUE_LEFT.rows.slice(2) } });
+    expect(section(one.dialog)).toHaveAccessibleName('1 Due order ke paise abhi baqi hain: Rs 600');
+    one.close();
+    const none = await again({});
+    expect(section(none.dialog)).toBeNull();
+    none.close();
+    const locked = await again({ status: 'LOCKED', blocked_by: ['MONTH_LOCKED'], can_lock: false, due_orders: DUE_LEFT });
+    expect(section(locked.dialog)).toBeNull();
+    locked.close();
+    const blocked = await again({ blocked_by: ['MONTH_NOT_OVER'], can_lock: false, due_orders: DUE_LEFT });
+    expect(section(blocked.dialog)).toHaveTextContent('Yeh orders Due mein hi rahenge.');
+    expect(section(blocked.dialog)).not.toHaveTextContent('Mahina phir bhi band ho sakta hai');
+  });
+
+  it('a login without one of the two rights sees the amounts, no names and no link; 200 orders are all there', async () => {
+    const rows = Array.from({ length: 200 }, (_, n) => ({ ...DUE_LEFT.rows[0]!, order_id: `o-${n}`, order_number: 2000 + n, customer_name: null, customer_phone: null, due: '100.00' }));
+    vi.mocked(api.getClosePreview).mockResolvedValue({ ...CLOSE_PREVIEW, due_orders: { count: 200, total: '20000.00', rows } });
+    for (const right of ['customer.view', 'pos.order.view'] as const) {
+      const shown = open('/accounts/years', 'ACCOUNTANT', [...CLOSER, right]);
+      await userEvent.click(await screen.findByRole('button', { name: 'Mahina band karein: February 2027' }));
+      const section = await within(await dialogOf()).findByRole('region', { name: '200 Due orders ke paise abhi baqi hain: Rs 20,000' });
+      expect(within(section).getAllByRole('row')).toHaveLength(202);
+      expect(within(section).getByRole('region', { name: 'Due orders, list' })).toHaveAttribute('tabindex', '0');
+      expect(section).toHaveTextContent('Customers ke naam yahan nahi dikhte: aap ke login ko customers dekhne ki ijazat nahi.');
+      expect(within(section).queryByRole('link')).not.toBeInTheDocument();
+      shown.unmount();
+    }
   });
 
   it('a tick given while the places are read again holds only for the places it was given for', async () => {

@@ -302,10 +302,10 @@ export function checkedDay(date: string, patch: Partial<CheckedDay> = {}): Check
     sales: { ...compare('90000.00', '90000.00'), cancelled_later: '0.00' },
     methods: (['CASH', 'CARD', 'BANK', 'CREDIT'] as const).map(kind => ({ kind, ...compare('100.00', '100.00') })),
     counter_cash: { ...compare('40500.00', '40500.00'), counters: [{ id: 'k-1', name: 'Counter 1', counted: '25000.00' }, { id: 'k-2', name: 'Counter 2', counted: '15500.00' }] },
-    rider_cash: party('700.00'), rider_debt: party(), customers: party('5000.00'), ...patch,
+    rider_cash: party('700.00'), rider_debt: party(), customers: party('5000.00'), due_orders: compare('990.00', '990.00'), ...patch,
   };
 }
-const notCompared = { entry: null, sales: null, methods: null, counter_cash: null, rider_cash: null, rider_debt: null, customers: null };
+const notCompared = { entry: null, sales: null, methods: null, counter_cash: null, rider_cash: null, rider_debt: null, customers: null, due_orders: null };
 const supplierDay = (date: string, value: Checks['suppliers'][number]['suppliers'] = party('64700.00')) => ({ date, suppliers: value });
 const stockDay = (date: string, patch: Partial<Checks['stock'][number]> = {}) => ({ date, purchases: compare('9800.00', '9800.00'), returned: compare('0.00', '0.00'), wasted: compare('0.00', '0.00'), ...patch });
 const NO_PURCHASE = { closing_stock: null, late: [], unrated_wastage: [], pending_events: [] };
@@ -378,7 +378,16 @@ export const STORE_2 = { location_id: 'loc-2', name: 'Store 2', items: 14, open_
 export const KITCHEN = { location_id: 'loc-k', name: 'Kitchen', items: 3, open_counts: 1 };
 export const CLOSE_PREVIEW: ClosePreview = {
   id: 'm-2', start_date: '2027-02-01', end_date: '2027-02-28', status: 'OPEN', blocked_by: [], waiting_entries: 0, unposted_days: [], unposted_events: [], earlier_month: null,
-  figures: FIGURES, uncounted: [], unvalued: [], can_lock: true, needs_owner: false,
+  figures: FIGURES, uncounted: [], unvalued: [], due_orders: { count: 0, total: '0.00', rows: [] }, can_lock: true, needs_owner: false,
+};
+/** Board 20, picture MonthDue. */
+export const DUE_LEFT: ClosePreview['due_orders'] = {
+  count: 3, total: '4850.00',
+  rows: [
+    { order_id: 'o-1', order_number: 1042, business_date: '2027-01-12', customer_name: 'Customer A', customer_phone: '0300-0000001', due_by_name: 'Cashier 1', due: '1850.00' },
+    { order_id: 'o-2', order_number: 1391, business_date: '2027-02-27', customer_name: 'Customer B', customer_phone: null, due_by_name: 'Cashier 2', due: '2400.00' },
+    { order_id: 'o-3', order_number: 1467, business_date: '2027-02-28', customer_name: 'Customer C', customer_phone: '0300-0000003', due_by_name: 'Cashier 1', due: '600.00' },
+  ],
 };
 export const UNCOUNTED_PREVIEW: ClosePreview = {
   ...CLOSE_PREVIEW, uncounted: [STORE_2, KITCHEN], needs_owner: true,

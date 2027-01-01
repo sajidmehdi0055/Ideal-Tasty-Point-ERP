@@ -86,3 +86,8 @@ export function Notice({ tone, children }: { tone: 'info' | 'warning' | 'danger'
   const color = { info: 'bg-info-50 text-info-700', warning: 'bg-warning-50 text-warning-700', danger: 'bg-danger-50 text-danger-700', success: 'bg-success-50 text-success-700' }[tone];
   return <div className={`rounded-card px-4 py-3 text-[13.5px] font-semibold leading-relaxed ${color}`}>{children}</div>;
 }
+
+/** In the place of names this login may not see. */
+export const Hidden = ({ who }: { who: string }) => (
+  <p className="border-t border-line px-4 py-3 text-[13px] text-ink-secondary">{who} ke naam yahan nahi dikhte: aap ke login ko {who.toLowerCase()} dekhne ki ijazat nahi.</p>
+);
