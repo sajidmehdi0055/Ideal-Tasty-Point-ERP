@@ -203,7 +203,7 @@ export function DoneOrders({
   refund,
 }: {
   /** The business day: after midnight the list still opens on the open day's orders. */
-  day?: Pick<BusinessDay, 'status' | 'opened_at'> | null;
+  day: Pick<BusinessDay, 'status' | 'opened_at'> | null;
   options: DoneOrdersOptions;
   carServiceEnabled?: boolean;
   myShift: ShiftSummary | null;

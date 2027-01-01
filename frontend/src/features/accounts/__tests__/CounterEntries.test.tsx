@@ -178,7 +178,7 @@ describe('To sort', () => {
     expect(screen.getByTestId('to-sort-total')).toHaveTextContent('Kul22,00010,0002,00012,0008,000 gaya10,000 aaya');
     expect(box(/Supplier ko diya/)).toBeDisabled();
     expect(within(table).queryByRole('link')).not.toBeInTheDocument();
-    expect(setNavBadge).toHaveBeenCalledWith('/accounts/to-sort', 6);
+    await waitFor(() => expect(setNavBadge).toHaveBeenCalledWith('/accounts/to-sort', 6));
 
     await userEvent.click(box(/Gas cylinder/));
     await userEvent.click(box(/Float pichli/));

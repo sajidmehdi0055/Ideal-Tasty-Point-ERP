@@ -589,6 +589,7 @@ function renderDone(props: Partial<Parameters<typeof DoneOrders>[0]> = {}) {
   const onView = vi.fn();
   renderWithAuth(
     <DoneOrders
+      day={null}
       options={{ methods: [], tables: [], waiters: [], riders: null, areas: [], items: [] }}
       myShift={null}
       canListShifts={false}

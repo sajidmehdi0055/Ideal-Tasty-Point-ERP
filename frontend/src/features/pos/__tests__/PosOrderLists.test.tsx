@@ -54,6 +54,7 @@ function renderDone(permissions: PermissionCode[] = defaultPermissions('CASHIER'
   const onPay = vi.fn();
   const view = renderWithAuth(
     <DoneOrders
+      day={null}
       options={{
         methods: [{ id: 'pm1', name: 'Cash' }],
         tables: [{ id: 't1', name: 'T1' }],
