@@ -452,8 +452,8 @@ function PosScreen() {
     const change = withDefaultWaiter(fields);
     // A new area takes its own charge: a charge changed for the old area does not carry over (14.2).
     if (change.areaId !== undefined && change.areaId !== customer.areaId) setChargeChange(null);
-    // CRM-6 (R-12): a name or number typed while nobody is picked (a held order whose customer is gone) is another customer.
-    if (fields.customerId === undefined && !counterCustomer && (fields.name !== undefined || fields.phone !== undefined)) dropApplied();
+    // CRM-6 (R-12): a name or number typed or emptied while nobody is picked (a held order whose customer is gone) is another customer.
+    if (!fields.customerId && !counterCustomer && (fields.name !== undefined || fields.phone !== undefined)) dropApplied();
     restoreSeq.current += 1;
     setCustomer(current => ({ ...current, ...change }));
     setCustomerErrors(current => {

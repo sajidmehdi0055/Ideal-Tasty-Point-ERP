@@ -387,12 +387,13 @@ describe('CRM-6 R-5: allergy, "Pichli dafa kaha tha" and "Hamesha ki pasand" in 
       expect(screen.getByTestId('cart-remark-kitchen').textContent).toBe('Kitchen: Extra chutney');
     });
 
-    it.each([['picked again and removed', false], ['gone: another name is typed over his', true]])('a held order that comes back still knows which text was added; its customer %s', async (_case, gone) => {
+    it.each([['picked again and removed', false], ['gone: another name is typed over his', 'type'], ['gone: "Khali karein" at Send', 'empty'], ['gone, then the same one picked: the text stays', 'same']])('a held order that comes back still knows which text was added; its customer %s', async (_case, gone) => {
       const T = '2026-12-13T11:30:00.000Z';
       const list: PosDraft[] = [];
       let held: PosDraft | null = null;
+      let back = false;
       twoCustomers({
-        'GET /api/pos/customers/lookup': () => json({ items: gone && held ? [{ ...ALI_CARE, active: false }] : [ALI_CARE, SARA] }),
+        'GET /api/pos/customers/lookup': () => json({ items: gone && held && !back ? [{ ...ALI_CARE, active: false }] : [ALI_CARE, SARA] }),
         'GET /api/pos/drafts': () => json({ items: list }),
         'POST /api/pos/drafts': ({ body }: { body?: unknown }) => {
           const { lines, ...fields } = body as Record<string, unknown> & { lines: Record<string, unknown>[] };
@@ -417,8 +418,18 @@ describe('CRM-6 R-5: allergy, "Pichli dafa kaha tha" and "Hamesha ki pasand" in 
       if (gone) await screen.findByText(new RegExp(HOLD_TEXT.customerGone.slice(0, 20)));
       else await waitFor(() => expect(search()).toHaveValue('Ali Khan · 0300 1234567'));
       expect(screen.getByTestId('cart-remark-kitchen').textContent).toBe('Kitchen: Jaldi chahiye, Extra chutney');
-      if (gone) await user.type(search(), 'x');
-      else await removeCustomer(user);
+      if (gone === 'same') {
+        back = true;
+        await user.click(search());
+        await user.click(await screen.findByRole('button', { name: /Ali Khan/ }));
+        expect(screen.getByTestId('cart-remark-kitchen').textContent).toBe('Kitchen: Jaldi chahiye, Extra chutney');
+      }
+      if (gone === 'type') await user.type(search(), 'x');
+      else if (gone === 'empty') {
+        await user.selectOptions(orderType(), 'DINE_IN');
+        await user.click(sendButton());
+        await user.click(await within(cart()).findByRole('button', { name: 'Khali karein' }));
+      } else await removeCustomer(user);
       expect(screen.getByTestId('cart-remark-kitchen').textContent).toBe('Kitchen: Jaldi chahiye');
     });
 
