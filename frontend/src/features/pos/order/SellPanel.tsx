@@ -63,9 +63,9 @@ export function SellPanel({
   }, []);
 
   return (
-    <div className="flex min-h-0 gap-3.5">
+    <div className="flex min-h-0 gap-3.5 max-sm:flex-col">
       {showCategories ? (
-        <nav aria-label="Menu categories" className="flex w-[190px] shrink-0 flex-col gap-1.5 overflow-y-auto">
+        <nav aria-label="Menu categories" className="flex w-[190px] shrink-0 flex-col gap-1.5 overflow-y-auto max-sm:w-full max-sm:flex-row max-sm:overflow-x-auto max-sm:pb-2">
           {categories.map(category => {
             const selected = search.trim() === '' && category.id === activeCategory?.id;
             return (
@@ -77,7 +77,7 @@ export function SellPanel({
                   setCategoryId(category.id);
                   setSearch('');
                 }}
-                className={`pos-3d flex min-h-12 items-center gap-3 rounded-[12px] border px-3.5 py-1.5 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus ${
+                className={`pos-3d flex min-h-12 items-center gap-3 rounded-[12px] max-sm:shrink-0 border px-3.5 py-1.5 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus ${
                   selected ? 'border-action bg-action text-on-action' : 'border-line bg-canvas text-ink hover:bg-canvas-hover'
                 }`}
               >

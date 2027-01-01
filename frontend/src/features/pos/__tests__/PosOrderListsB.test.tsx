@@ -173,9 +173,9 @@ describe('Due orders (2.5)', () => {
     stubApi(dueRoutes());
     renderDue();
     const totals = await screen.findByLabelText('Due totals');
-    expect(totals).toHaveTextContent('Due orders27');
+    expect(totals).toHaveTextContent('Unpaid bills27unpaid, Due and udhaar');
     expect(totals).toHaveTextContent('Customers11');
-    expect(totals).toHaveTextContent('Total dueRs 48,350');
+    expect(totals).toHaveTextContent('Total dueRs 48,350unpaid, Due and udhaar, till now');
     expect(totals).toHaveTextContent('Older than 30 daysRs 9,8004 bills');
     expect(totals).toHaveTextContent('Oldest bill52 days#871 · Faisal Store');
     const row = await screen.findByTestId('due-row-cu1');
@@ -534,6 +534,10 @@ describe('Dispatcher (2.8)', () => {
     expect(onRiderBack).toHaveBeenCalledWith({ id: 'r1', name: 'Imran' });
     const waiting = await screen.findByTestId('dispatch-waiting-o9');
     expect(screen.getByRole('heading', { name: 'Ready, rider ka intezar (1)' })).toBeInTheDocument();
+    // The customer's name has a line of its own and is never cut.
+    const name = within(waiting).getByText(ROW_DELIVERY.customer_name!);
+    expect(name).toHaveClass('basis-full');
+    expect(name).not.toHaveClass('truncate');
     await user.click(within(waiting).getByRole('button', { name: 'Rider out: Token 23' }));
     expect(onRiderOut).toHaveBeenCalledWith(expect.objectContaining({ id: 'o9' }));
   });

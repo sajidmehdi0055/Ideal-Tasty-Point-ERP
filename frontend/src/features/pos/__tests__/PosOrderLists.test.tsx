@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderWithAuth } from '../../../test/auth';
 import { defaultPermissions } from '../../../test/permissions';
@@ -109,6 +109,31 @@ describe('Done orders: filters (2.3)', () => {
     expect(query.get('limit')).toBe('50');
     expect(query.get('state')).toBeNull();
     expect(lastQuery(api, '/api/pos/orders/summary').get('from')).toBe(`${day}T00:00:00+05:00`);
+  });
+
+  it('after midnight it opens from the open business day, as the Delivery tab; a closed day: today; Saaf karo goes back to it', async () => {
+    const api = stubApi(doneRoutes());
+    const user = userEvent.setup();
+    const today = karachiDayKey(new Date());
+    const opened = new Date(Date.now() - 86_400_000).toISOString();
+    const first = renderDone(undefined, { day: { status: 'OPEN', opened_at: opened } });
+    await screen.findByTestId('done-row-o20');
+    const from = `${karachiDayKey(new Date(opened))}T00:00:00+05:00`;
+    expect(lastQuery(api).get('from')).toBe(from);
+    expect(lastQuery(api).get('to')).toBe(`${today}T23:59:59.999+05:00`);
+    expect(lastQuery(api, '/api/pos/orders/summary').get('from')).toBe(from);
+    // The user's own dates stay until he clears them.
+    await user.click(screen.getByRole('button', { name: /^Filters/ }));
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: `${today}T00:00` } });
+    await user.click(screen.getByRole('button', { name: 'Dikhao' }));
+    await waitFor(() => expect(lastQuery(api).get('from')).toBe(`${today}T00:00:00+05:00`));
+    await user.click(screen.getByRole('button', { name: 'Saaf karo' }));
+    await waitFor(() => expect(lastQuery(api).get('from')).toBe(from));
+    first.unmount();
+
+    renderDone(undefined, { day: { status: 'CLOSED', opened_at: opened } });
+    await screen.findByTestId('done-row-o20');
+    expect(lastQuery(api).get('from')).toBe(`${today}T00:00:00+05:00`);
   });
 
   it('Dikhao sends every filter set (lists as comma lists); Saaf karo goes back to today', async () => {

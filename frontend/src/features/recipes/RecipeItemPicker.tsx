@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type RefObject } from 'react';
 import { unitLabel } from '../../lib/format';
 import { listItems } from '../items/api';
 import { describeStockError } from '../stock/format';
@@ -37,6 +37,34 @@ export function TypeBadge({ type }: { type: RecipeLine['item_type'] }) {
 
 const LIMIT = 20;
 const DELAY_MS = 250;
+/** The list's height at most (its `max-h-56` and the status line), to choose below or above the box. */
+const LIST_PX = 260;
+
+/**
+ * The list's place on the window, under the box (above it near the bottom), followed while the page or the table
+ * scrolls: `fixed`, because a table that scrolls sideways (`overflow-x-auto`) also cuts what hangs out below it.
+ */
+function useListPlace(box: RefObject<HTMLElement | null>, open: boolean): CSSProperties {
+  const [place, setPlace] = useState<CSSProperties>({});
+  useLayoutEffect(() => {
+    if (!open) return undefined;
+    const update = () => {
+      const rect = box.current?.getBoundingClientRect();
+      if (!rect) return;
+      const below = window.innerHeight - rect.bottom;
+      const side = { left: rect.left, width: rect.width };
+      setPlace(below < LIST_PX && rect.top > below ? { ...side, bottom: window.innerHeight - rect.top + 4 } : { ...side, top: rect.bottom + 4 });
+    };
+    update();
+    window.addEventListener('scroll', update, true);
+    window.addEventListener('resize', update);
+    return () => {
+      window.removeEventListener('scroll', update, true);
+      window.removeEventListener('resize', update);
+    };
+  }, [box, open]);
+  return place;
+}
 
 /**
  * Stock item picker of a recipe line: `GET /api/inventory/items?search=&active=true`
@@ -77,6 +105,7 @@ export function RecipeItemPicker({
   }, [autoFocus]);
   const [text, setText] = useState(value ? `${value.name} · ${value.code}` : '');
   const [open, setOpen] = useState(false);
+  const place = useListPlace(inputRef, open);
   const [active, setActive] = useState(-1);
   const [answer, setAnswer] = useState<{ term: string; items: PickedItem[]; error?: string } | null>(null);
   const term = value ? '' : text.trim().slice(0, 100);
@@ -167,7 +196,7 @@ export function RecipeItemPicker({
         {value ? <TypeBadge type={value.type} /> : null}
       </div>
       {open ? (
-        <div onMouseDown={event => event.preventDefault()} className="absolute inset-x-0 top-full z-20 mt-1 overflow-hidden rounded-control border border-line bg-canvas shadow-modal">
+        <div onMouseDown={event => event.preventDefault()} style={place} data-testid="item-list" className="fixed z-20 overflow-hidden rounded-control border border-line bg-canvas shadow-modal">
           <ul id={listId} role="listbox" aria-label="Stock items" className="max-h-56 overflow-y-auto py-1">
             {items.map((item, index) => (
               <li

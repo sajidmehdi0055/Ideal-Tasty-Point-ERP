@@ -176,6 +176,7 @@ describe('Registers', () => {
     expect(cells('Shifts', 'Total').slice(3)).toEqual(['164,000', '26,000', '7,000', '197,000']);
     expect(cells('Galle ka cash', 'POS 2')).toEqual(['5,000', '58,000', '2,000', '500', '1,000', '52,000', '11,500', '11,400', '−100']);
     expect(screen.getByTestId('differences')).toHaveTextContent('POS 2 · Bilal: Rs 11,400 gine, Rs 11,500 hone chahiye thay. Note: "Khulla dene mein ghalti". Abhi Manager ne check nahi kiya.');
+    expect(screen.getByTestId('registers-note')).toHaveTextContent('(pehle ke dinon ke orders ka rider ya Due ka paisa bhi)');
     expect(screen.getByTestId('registers-note')).toHaveTextContent('Rs 3,000 abhi riders ke paas hai');
     expect(screen.getByRole('link', { name: /Bilal ki shift kholein/ })).toHaveAttribute('href', '/pos/shifts?open=s2');
   });

@@ -183,7 +183,7 @@ function LateLine({ late }: { late: CancelSummary['late'] }) {
   const one = late.orders === 1;
   return (
     <MarkedLine mark={<Mark tone="warning">Din band hone ke baad</Mark>} testId="late">
-      {ordersText(late.orders)}, Rs {amount(late.amount)}. {one ? 'Order' : 'Yeh orders'} {late.dates.map(dayShort).join(', ')} {one ? 'ka tha' : 'ke thay'} (rider ke paas),{' '}
+      {ordersText(late.orders)}, Rs {amount(late.amount)}. {one ? 'Order' : 'Yeh orders'} {late.dates.map(dayShort).join(', ')} {one ? 'ka tha' : 'ke thay'} (rider ke paas ya Due mein),{' '}
       {one ? 'us din ke band hone ke baad cancel hua. Is liye Day report mein nahi aata' : 'apne din ke band hone ke baad cancel hue. Is liye Day report mein nahi aate'}; yahan us din mein{' '}
       {one ? 'gina gaya hai' : 'gine gaye hain'} jis din cancel {one ? 'hua' : 'hue'}.
     </MarkedLine>

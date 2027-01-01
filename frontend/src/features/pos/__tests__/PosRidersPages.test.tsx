@@ -145,7 +145,7 @@ describe('Day close with riders out (10.2, 14.8; PKQ-43)', () => {
 
   it('the four lists: riders out beside unpaid orders and open shifts; a confirmed carry is sent again with the next Close', async () => {
     let attempt = 0;
-    const four = { ...blockers(true), unpaid_orders: { count: 1, orders: [{ ...H1, id: 'o5', order_number: 1030, token_no: 12, business_day_id: 'day1', order_type: 'TAKEAWAY', table_name: null, customer_name: null, counter_name: 'POS 1', kitchen_status: 'DONE', tickets_total: 1, tickets_ready: 1, items_total: '240.00', created_at: DAY.opened_at, ready_at: null, done_at: null, live_version: '3', payment_state: 'UNPAID', rider_id: null }] } };
+    const four = { ...blockers(true), unpaid_orders: { count: 1, orders: [{ ...H1, id: 'o5', order_number: 1030, token_no: 12, business_day_id: 'day1', order_type: 'TAKEAWAY', table_name: null, customer_name: null, counter_name: 'POS 1', kitchen_status: 'DONE', tickets_total: 1, tickets_ready: 1, items_total: '240.00', grand_total: '240.00', created_at: DAY.opened_at, ready_at: null, done_at: null, live_version: '3', payment_state: 'UNPAID', rider_id: null }] } };
     const api = stubApi({
       'GET /api/pos/days': () => json([DAY]),
       'POST /api/pos/days/day1/close': () => {

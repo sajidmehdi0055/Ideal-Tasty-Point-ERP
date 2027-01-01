@@ -229,9 +229,9 @@ export function DueOrders({
   const tiles =
     summary.status === 'live'
       ? [
-          { id: 'orders', label: 'Due orders', value: summary.data.orders_due, note: 'bills still due' },
+          { id: 'orders', label: 'Unpaid bills', value: summary.data.orders_due, note: 'unpaid, Due and udhaar' },
           { id: 'customers', label: 'Customers', value: summary.data.customers_due, note: 'with money due' },
-          { id: 'amount', label: 'Total due', value: formatRs(summary.data.amount_due), note: 'till now' },
+          { id: 'amount', label: 'Total due', value: formatRs(summary.data.amount_due), note: 'unpaid, Due and udhaar, till now' },
           { id: 'old', label: 'Older than 30 days', value: formatRs(summary.data.older_than_30_amount), note: `${summary.data.older_than_30_count} bills` },
           {
             id: 'oldest',

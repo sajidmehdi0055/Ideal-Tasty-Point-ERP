@@ -568,8 +568,8 @@ describe('the board: Unpaid tab, badges, paid orders (13.5)', () => {
       'POST /api/pos/days/day1/close': () =>
         apiError(409, 'DAY_HAS_OPEN_ORDERS', 'open', {
           blockers: {
-            open_orders: { count: 1, orders: [orderRow({ id: 'o1', order_number: 1041, token_no: 21 })] },
-            unpaid_orders: { count: 1, orders: [orderRow({ id: 'o3', order_number: 1039, token_no: 19, kitchen_status: 'DONE' })] },
+            open_orders: { count: 1, orders: [orderRow({ id: 'o1', order_number: 1041, token_no: 21, items_total: '1000.00', grand_total: '1150.00' })] },
+            unpaid_orders: { count: 1, orders: [orderRow({ id: 'o3', order_number: 1039, token_no: 19, kitchen_status: 'DONE', order_type: 'DELIVERY', items_total: '2400.00', grand_total: '2550.00' })] },
             // 21 (N-2): another cashier's cash out total is null for a closer without pos.shift.manage.
             open_shifts: [MY_SHIFT, { ...MY_SHIFT, id: 'sh2', cashier_id: 'user-ali', cashier_name: 'Ali', counter_name: 'POS 2', cash_out_total: null }],
           },
@@ -581,6 +581,10 @@ describe('the board: Unpaid tab, badges, paid orders (13.5)', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Close day' }));
     expect(await within(dialog).findByRole('list', { name: 'Orders not Done' })).toHaveTextContent('Token 21 · #1041');
     const unpaid = within(dialog).getByRole('list', { name: 'Unpaid orders' });
+    // The bill's amount, with the delivery charge (2,400 + 150), in both lists.
+    expect(within(dialog).getByRole('list', { name: 'Orders not Done' })).toHaveTextContent('· 1,150');
+    expect(unpaid).toHaveTextContent('· 2,550');
+    expect(unpaid).not.toHaveTextContent('2,400');
     expect(within(unpaid).getByRole('button', { name: 'Pay Token 19 · #1039' })).toBeInTheDocument();
     const shifts = within(dialog).getByRole('region', { name: 'Open shifts' });
     expect(within(shifts).getByRole('link', { name: 'Close my shift' })).toHaveAttribute('href', '/pos/shift');

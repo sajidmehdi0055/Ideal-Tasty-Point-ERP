@@ -97,7 +97,7 @@ describe('Cancellations', () => {
     expect(screen.getByTestId('kpi-Orders')).toHaveTextContent('Orders82 poore · 6 mein kuch items');
     expect(screen.getByTestId('kpi-Khana ban chuka tha')).toHaveTextContent('Rs 3,91055.1% cancel');
     expect(screen.getByTestId('kpi-Kul orders mein se')).toHaveTextContent('1.0%812 orders likhe gaye');
-    expect(screen.getByTestId('late')).toHaveTextContent('Din band hone ke baad1 order, Rs 1,850. Order Sat 19 Dec ka tha (rider ke paas), us din ke band hone ke baad cancel hua. Is liye Day report mein nahi aata');
+    expect(screen.getByTestId('late')).toHaveTextContent('Din band hone ke baad1 order, Rs 1,850. Order Sat 19 Dec ka tha (rider ke paas ya Due mein), us din ke band hone ke baad cancel hua. Is liye Day report mein nahi aata');
     expect(screen.queryByTestId('pending')).not.toBeInTheDocument();
     expect(heads('Kis ne cancel kiya')).toEqual(['Naam', 'Orders', 'Items', 'Rs', '%']);
     expect(cells('Kis ne cancel kiya', 'Cashier A')).toEqual(['2', '7', '2,850', '40.1']);
@@ -113,7 +113,7 @@ describe('Cancellations', () => {
     const pending = { orders: 2, amount: '950.00' };
     stubApi(routes(() => cancelSummary({ late: { orders: 3, amount: '2000.00', dates: ['2026-12-18', '2026-12-19'] }, pending })));
     const first = cancelPage(WEEK);
-    expect(await screen.findByTestId('late')).toHaveTextContent('3 orders, Rs 2,000. Yeh orders Fri 18 Dec, Sat 19 Dec ke thay (rider ke paas), apne din ke band hone ke baad cancel hue.');
+    expect(await screen.findByTestId('late')).toHaveTextContent('3 orders, Rs 2,000. Yeh orders Fri 18 Dec, Sat 19 Dec ke thay (rider ke paas ya Due mein), apne din ke band hone ke baad cancel hue.');
     expect(screen.getByTestId('pending')).toHaveTextContent('Agle din mein2 orders, Rs 950. Din band hone ke baad cancel hue aur agla din abhi nahi khula');
     first.unmount();
     stubApi(routes(() => cancelSummary({ total: totals(0, 0, '0.00', null, null), pending })));

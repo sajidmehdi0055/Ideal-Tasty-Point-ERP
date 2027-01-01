@@ -320,6 +320,23 @@
   header:has(.pos-counter-tabs) h1 {
     font-size: 15px;
   }
+
+  /* The title is never cut by the tabs: they scroll sideways (no bar drawn) when they do not fit. */
+  header:has(.pos-counter-tabs) .app-header-title {
+    flex: 1 0 auto;
+  }
+}
+
+/* Below the width of the larger tabs (1536 px): the path above the title and the user's name (still in his menu and on the Register bar) give the tabs their room. */
+@media (min-width: 768px) and (max-width: 1535px) {
+  header:has(.pos-counter-tabs) {
+    gap: 8px;
+  }
+
+  header:has(.pos-counter-tabs) .app-header-title nav,
+  header:has(.pos-counter-tabs) .app-header-user-name {
+    display: none;
+  }
 }
 
 /*

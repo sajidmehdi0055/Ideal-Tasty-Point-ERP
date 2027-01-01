@@ -57,7 +57,7 @@ export function Header({ showMenuButton, onOpenNav, triggerRef, slotRef }: Heade
         </Tooltip>
       ) : null}
       {/* Clipped: with the Counter's tabs in the slot there is no room left, and the path must not show behind them. */}
-      <div className="min-w-0 flex-1 overflow-hidden">
+      <div className="app-header-title min-w-0 flex-1 overflow-hidden">
         {crumbs.length > 1 ? (
           <nav aria-label="Breadcrumb" className="hidden md:block">
             <ol className="flex items-center gap-1 text-xs font-medium text-ink-muted">
@@ -82,7 +82,7 @@ export function Header({ showMenuButton, onOpenNav, triggerRef, slotRef }: Heade
         {/* UI-REFRESH-001 (Direction A): 20px / 800 title on tablet and desktop. */}
         <h1 className="truncate text-base font-extrabold leading-tight tracking-tight text-ink md:text-[20px]">{title}</h1>
       </div>
-      <div ref={slotRef} data-testid="header-slot" className="flex min-w-0 shrink items-center overflow-x-auto empty:hidden" />
+      <div ref={slotRef} data-testid="header-slot" className="flex min-w-0 shrink items-center overflow-x-auto [scrollbar-width:none] empty:hidden [&::-webkit-scrollbar]:hidden" />
       <div className="flex shrink-0 items-center gap-2 md:gap-3">
         <NotificationBell />
         <ThemeToggle />

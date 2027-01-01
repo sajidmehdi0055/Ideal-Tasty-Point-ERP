@@ -138,13 +138,13 @@ function RidersScreen() {
               <div className="flex flex-wrap items-center gap-3">
                 <button
                   type="button"
-                  className="flex min-h-12 min-w-0 flex-1 flex-col items-start text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus"
+                  className="flex min-h-12 min-w-0 flex-1 flex-col items-start text-left max-sm:basis-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus"
                   aria-expanded={open}
                   onClick={() => setExpanded(open ? null : row.id)}
                 >
                   <span className="flex flex-wrap items-center gap-2">
                     <span className="text-[16px] font-bold text-ink">{row.name}</span>
-                    <span className="text-[12.5px] text-ink-muted">{row.phone}</span>
+                    <span className="whitespace-nowrap text-[12.5px] text-ink-muted">{row.phone}</span>
                     {!row.active ? <Badge tone="neutral">Switched off</Badge> : null}
                     {late ? (
                       <Badge tone="danger" dot>
@@ -159,7 +159,7 @@ function RidersScreen() {
                     </span>
                   ) : null}
                 </button>
-                <span className="text-[18px] font-extrabold tabular-nums text-ink">{formatRs(row.outstanding)}</span>
+                <span className="text-[18px] font-extrabold tabular-nums text-ink max-sm:mr-auto">{formatRs(row.outstanding)}</span>
                 {isOut(row) && canReceive ? (
                   <Button onClick={() => setReceiveFor(row)} className="min-h-11">
                     Receive

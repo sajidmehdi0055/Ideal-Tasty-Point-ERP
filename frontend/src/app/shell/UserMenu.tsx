@@ -88,7 +88,7 @@ export function UserMenu({ onChangePassword, onLogout }: UserMenuProps) {
         >
           {initials(user.display_name)}
         </span>
-        <span aria-hidden="true" className="hidden min-w-0 flex-col leading-tight md:flex">
+        <span aria-hidden="true" className="app-header-user-name hidden min-w-0 flex-col leading-tight md:flex">
           <span className="max-w-[180px] truncate text-[13px] font-semibold text-ink">{user.display_name}</span>
           <span className="max-w-[180px] truncate text-[11px] font-medium text-ink-muted">{roleLabel}</span>
         </span>

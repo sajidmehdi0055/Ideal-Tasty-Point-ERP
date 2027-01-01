@@ -1417,6 +1417,7 @@ function PosScreen() {
         sellArea
       ) : view === 'DONE' ? (
         <DoneOrders
+          day={day}
           options={{
             methods: liveStart.payment_methods ?? [],
             tables: liveStart.tables,

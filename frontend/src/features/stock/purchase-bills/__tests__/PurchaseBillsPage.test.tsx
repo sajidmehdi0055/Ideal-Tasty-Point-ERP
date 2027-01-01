@@ -10,7 +10,7 @@ import { LOCATIONS } from '../../__tests__/fixtures';
 import * as receivingApi from '../../receiving/api';
 import { AL_REHMAN, RECEIPT_DIRECT_DETAIL, SUPPLIERS } from '../../receiving/__tests__/fixtures';
 import * as api from '../api';
-import { PurchaseBillsPage } from '../PurchaseBillsPage';
+import { PURCHASE_BILL_COLUMNS, PurchaseBillsPage } from '../PurchaseBillsPage';
 import type { PurchaseBillSummary } from '../types';
 
 vi.mock('../api');
@@ -74,6 +74,14 @@ describe('Purchase bills page', () => {
     renderPage(['receipt.view', 'supplier.view']);
     expect(screen.getByText("You don't have access to Purchase bills")).toBeInTheDocument();
     expect(api.listPurchaseBillPage).not.toHaveBeenCalled();
+  });
+
+  it('the amount columns are never narrower than a lakh with paisa (they were cut at 1366 px)', () => {
+    const min = (id: string) => PURCHASE_BILL_COLUMNS.find(column => column.id === id)!.minWidth;
+    for (const id of ['tax', 'paid', 'returned']) expect(min(id)).toBeGreaterThanOrEqual(104);
+    for (const id of ['discount', 'charges']) expect(min(id)).toBeGreaterThanOrEqual(96);
+    expect(min('items')).toBeGreaterThanOrEqual(116);
+    expect(min('total')).toBeGreaterThanOrEqual(124);
   });
 
   it('shows the tiles, the columns and each bill with what was given at receiving and its photo', async () => {
