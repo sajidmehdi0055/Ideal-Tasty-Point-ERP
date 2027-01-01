@@ -8,7 +8,7 @@ import { billNumberText, fromPaisa, isBillNumber, paisaOf } from '../money';
 import { ORDER_TYPE_LABELS, type OrderType } from '../order-types';
 import { Pager, useOrderOpener, usePages } from './list-parts';
 import { downloadBillsCsv, getBills } from './sales-api';
-import { amount, clock, count, dayMonth, spanText } from './sales-format';
+import { amount, clock, count, dayMonth, orderAndToken, spanText } from './sales-format';
 import type { BillRow, BillsFilters, BillsReport } from './sales-list-types';
 import { Card, Choice, Field, FIELD, FilterBar, Note, OrderTypeChoice, orderTypeOf, ReportGate, ReportHeader, Sheet, useDayRange, useReport, type SheetColumn } from './sales-parts';
 
@@ -127,9 +127,8 @@ const billColumns = (onOpen: ((row: BillRow) => void) | undefined): SheetColumn<
       ),
   },
   { label: 'Waqt', width: '14%', render: row => <span className="whitespace-nowrap">{`${dayMonth(row.paid_at)}, ${clock(row.paid_at)}`}</span> },
-  // The token; an order without one (a table's) by its order number, which the search finds too.
-  { label: 'Order', width: '8%', render: row => <span className="whitespace-nowrap">{row.token_no === null ? `Order ${row.order_number}` : `#${row.token_no}`}</span> },
-  { label: 'Type', width: '12%', render: row => ORDER_TYPE_LABELS[row.order_type] },
+  { label: 'Order', width: '11%', render: row => <span className="whitespace-nowrap">{orderAndToken(row)}</span> },
+  { label: 'Type', width: '9%', render: row => ORDER_TYPE_LABELS[row.order_type] },
   { label: 'Cashier', width: '10%', render: row => row.cashier_name },
   { label: 'Paisa kaise aaya', width: '15%', render: paymentText },
   { label: 'Items', numeric: true, render: row => amount(row.items) },

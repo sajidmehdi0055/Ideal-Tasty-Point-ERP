@@ -19,7 +19,7 @@ import type { RiderRow, RiderSlip } from '../domain/rider-types.js';
 import { paisa } from '../domain/schemas.js';
 import { lockOwnOpenShift, type ShiftRow } from './bill-write.js';
 import { readOrderMoney } from './pos5-sql.js';
-import { approvalPending } from './pos5-common.js';
+import { approvalPending, assertNotDue } from './pos5-common.js';
 import { appendMoneyAudit, drawDocNumber } from './money-audit.js';
 import { readOrderCards, readOrderRow } from './order-sql.js';
 import { consumeReadyLines, lockOrderTickets, markDoneInTransaction, openTicketsOf } from './order-write.js';
@@ -135,6 +135,7 @@ export async function handOver(pool: Pool, auth: AuthContext, riderId: string, i
       throw new AppError(409, 'ORDER_HAS_NO_DELIVERY_AREA', 'This delivery order was taken before delivery areas; it cannot be handed to a rider',
         { order_ids: noArea });
     }
+    await assertNotDue(client, ids);
     const already = await readHandoversOfOrders(client, ids);
     if (already.length > 0) {
       throw new AppError(409, 'ALREADY_HANDED_OVER', 'An order is already handed to a rider', { handovers: already.map(brief) });

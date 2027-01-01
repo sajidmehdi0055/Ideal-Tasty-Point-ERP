@@ -218,11 +218,11 @@ export async function payLater(pool: Pool, auth: AuthContext, orderId: string, p
     if (!known) throw orderNotFound();
     const shift = await lockOwnOpenShift(client, auth);
     const order = (await client.query<{
-      items_total: string; paid: boolean; day_status: string; business_date: string; order_type: OrderType; customer_id: string | null;
+      items_total: string; paid: boolean; day_status: string; business_date: string; order_type: OrderType; customer_id: string | null; is_due: boolean;
     }>({
       name: 'mahir13-lock-order-to-pay',
       text: `SELECT o.items_total::text AS items_total, o.paid_at IS NOT NULL AS paid, d.status AS day_status,
-                    to_char(d.business_date, 'YYYY-MM-DD') AS business_date, o.order_type, o.customer_id
+                    to_char(d.business_date, 'YYYY-MM-DD') AS business_date, o.order_type, o.customer_id, pos_order_is_due(o.id) AS is_due
              FROM pos_order o JOIN pos_business_day d ON d.id = o.business_day_id WHERE o.id = $1 AND o.branch_id = $2 FOR UPDATE OF o`,
       values: [orderId, auth.branchId],
     })).rows[0];
@@ -251,7 +251,8 @@ export async function payLater(pool: Pool, auth: AuthContext, orderId: string, p
         rider_name: out.rider_name, handover_id: out.id,
       });
     }
-    if (order.day_status !== 'OPEN') {
+    // UI Counter 7 (PKQ-378): a Due order is paid any day, into the shift of today.
+    if (order.day_status !== 'OPEN' && !order.is_due) {
       throw new AppError(409, 'ORDER_DAY_CLOSED', 'This order belongs to a business day that is closed; it cannot be paid here', {
         business_date: order.business_date,
       });

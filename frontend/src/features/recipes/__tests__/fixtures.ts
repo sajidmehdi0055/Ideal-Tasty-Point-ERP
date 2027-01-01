@@ -64,7 +64,7 @@ export const BOX_LINE = line({
 
 /** With purchase.view the lines carry their cost (5.5). */
 export function withCost(value: RecipeLine, rate: string | null, lineCost: string | null): RecipeLine {
-  return { ...value, cost: { rate_per_base: rate, rate_date: rate ? '2026-12-03' : null, line_cost: lineCost, rate_source: rate ? 'PURCHASE' : null } };
+  return { ...value, cost: { rate: rate && `${rate}0000`, rate_per_base: rate, line_cost: lineCost, rate_source: rate ? 'AVERAGE' : null } };
 }
 
 export function version(overrides: Partial<RecipeVersion> = {}): RecipeVersion {
@@ -135,9 +135,9 @@ export const CHANGE_V4: RecipeChangeRow = {
 };
 
 export const RATES: RecipeRate[] = [
-  { item_id: 'item-cheese', rate_per_base: '1450.00', rate_date: '2026-12-03' },
-  { item_id: 'item-dough', rate_per_base: null, rate_date: null },
-  { item_id: 'item-box', rate_per_base: '25.00', rate_date: '2026-12-01' },
+  { item_id: 'item-cheese', rate: '1450.000000', rate_per_base: '1450.00', rate_source: 'AVERAGE' },
+  { item_id: 'item-dough', rate: null, rate_per_base: null, rate_source: null },
+  { item_id: 'item-box', rate: '25.000000', rate_per_base: '25.00', rate_source: 'DEFAULT' },
 ];
 
 export function stockItem(id: string, code: string, name: string, type: Item['primary_item_type'], uom: string): Item {

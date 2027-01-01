@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { money } from './bill-math.js';
-import type { Money, OrderType } from './order-types.js';
+import type { Money, OrderType, PosOrderRow } from './order-types.js';
+import { customerNameField } from './order-schemas.js';
+import { optionalPhone } from './pay-schemas.js';
 import { paisa } from './schemas.js';
 
 /**
@@ -25,11 +27,19 @@ import { paisa } from './schemas.js';
 export type DueKind = 'UNPAID_ORDER' | 'CREDIT_BILL' | 'OPENING_BALANCE';
 export type CustomerType = 'INDIVIDUAL' | 'BUSINESS';
 
+/** What the screen needs to lead an unpaid order to its own payment (Receive bill, or the rider's return). */
+interface OpenOrder extends Pick<PosOrderRow, 'token_no' | 'table_name' | 'payment_state' | 'pending_approval' | 'rider_id' | 'in_due_since' | 'business_day_id'> {
+  /** UI Counter 7: who put the order in Due orders (`in_due_since` set). */
+  due_by_name: string | null;
+}
+
 /** One due item (from due-orders-sql.ts). `days`: whole days since `at` (rounded down). */
 export interface DueItem {
   kind: DueKind; order_id: string | null; order_number: number | null; order_type: OrderType | null;
   customer_id: string | null; customer_name: string | null; customer_phone: string | null; customer_type: CustomerType | null;
   credit_limit: Money | null; at: string; days: number; amount: Money;
+  /** An UNPAID_ORDER only. */
+  open?: OpenOrder;
 }
 
 export const DUE_BUCKETS = [
@@ -50,11 +60,18 @@ export interface DueSummary {
   server_time: string;
 }
 
+/** An unpaid order of a customer row: paid as an order, never as a credit collection. */
+export interface DueOpenOrder extends OpenOrder { id: string; order_number: number; order_type: OrderType; customer_id: string | null;
+  customer_name: string | null; customer_phone: string | null; at: string; due: Money;
+}
+
 /** One row of GET /api/pos/due-orders?group=… (customer: the customer's phone, type and credit limit; else null). */
 export interface DueGroupRow {
   key: string | null; label: string | null;
   customer_id: string | null; phone: string | null; customer_type: CustomerType | null; credit_limit: Money | null;
   orders: number; amount_due: Money; oldest_days: number; aging: DueAgingAmounts;
+  /** group=customer: what a credit collection may settle (bills on credit, the opening balance), and the unpaid orders, oldest first. */
+  credit_due?: Money; unpaid_orders?: DueOpenOrder[];
 }
 export interface DueGroups {
   group: DueGroup; rows: DueGroupRow[]; total: { orders: number; amount_due: Money }; server_time: string;
@@ -66,6 +83,9 @@ export interface DueAging { buckets: DueBucket[]; total: Money; count: number; s
 export const DUE_GROUPS = ['customer', 'order_type', 'customer_type'] as const;
 export type DueGroup = typeof DUE_GROUPS[number];
 export const dueGroupsQuerySchema = z.object({ group: z.enum(DUE_GROUPS).default('customer') }).strict();
+/** UI Counter 7, POST /api/pos/orders/:id/due: the name (needed when the order has none) and phone of who owes it. */
+export const putInDueSchema = z.object({ customer_name: customerNameField, customer_phone: optionalPhone }).strict();
+export type PutInDueInput = z.infer<typeof putInDueSchema>;
 export const dueEmptyQuerySchema = z.object({}).strict();
 
 const sum = (items: DueItem[]) => items.reduce((total, item) => total + paisa(item.amount), 0n);
@@ -99,6 +119,10 @@ export function dueAging(items: DueItem[], serverTime: string): DueAging {
   };
 }
 
+const openOrder = (item: DueItem): DueOpenOrder[] => (item.open && item.order_id && item.order_number !== null && item.order_type
+  ? [{ id: item.order_id, order_number: item.order_number, order_type: item.order_type, customer_id: item.customer_id,
+    customer_name: item.customer_name, customer_phone: item.customer_phone, at: item.at, due: item.amount, ...item.open }] : []);
+
 /** Rows by the group's key (no customer / no type / an opening balance's order type: key null), largest amount first. */
 export function dueGroups(items: DueItem[], group: DueGroup, serverTime: string): DueGroups {
   const keyOf = (item: DueItem): string | null =>
@@ -113,6 +137,7 @@ export function dueGroups(items: DueItem[], group: DueGroup, serverTime: string)
       customer_id: customer ? key : null, phone: customer ? first.customer_phone : null,
       customer_type: customer ? first.customer_type : null, credit_limit: customer ? first.credit_limit : null,
       orders: mine.length, amount_due: money(sum(mine)), oldest_days: Math.max(...mine.map(item => item.days)), aging: agingOf(mine),
+      ...(group === 'customer' ? { credit_due: money(sum(mine.filter(item => item.kind !== 'UNPAID_ORDER'))), unpaid_orders: mine.flatMap(openOrder) } : {}),
     };
   });
   rows.sort((a, b) => {

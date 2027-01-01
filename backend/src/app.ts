@@ -16,6 +16,8 @@ import { registerPosDraftRoutes } from './pos/api/register-pos-drafts.js';
 import type { PosFeedbackRepository } from './pos/application/feedback-service.js';
 import type { FollowUpRepository } from './pos/application/follow-up-service.js';
 import { registerPosFollowUpRoutes } from './pos/api/register-pos-follow-up.js';
+import type { CrmReportRepository } from './pos/application/crm-report-service.js';
+import { registerPosCrmReportRoutes } from './pos/api/register-pos-crm-reports.js';
 import { registerPosFeedbackRoutes } from './pos/api/register-pos-feedback.js';
 import type { PosBookingRepository } from './pos/application/booking-service.js';
 import { registerPosBookingRoutes } from './pos/api/register-pos-bookings.js';
@@ -174,8 +176,8 @@ export interface AppOptions {
    */
   accountsRepository?: AccountsRepository;
   /**
-   * Mahir 10.3: true = this process posts the closed business days by itself (server.ts, ACCOUNTS_WORKER=on); false = a copy:
-   * neither that nor "Run now". Absent (tests): only "Run now".
+   * Mahir 10.3, 10.4b: true = this process posts business days, purchases and wastage by itself (server.ts, ACCOUNTS_WORKER=on); false = a copy:
+   * neither that nor "Run now" nor the lock of a month. Absent (tests): all but the first.
    */
   accountsWorker?: boolean;
   /** Mahir 4.4 Part B (contract 4): registers /api/inventory/supplier-prices*. */
@@ -259,6 +261,8 @@ export interface AppOptions {
   posFeedbackRepository?: PosFeedbackRepository;
   /** Registers the CRM-3 routes (follow-up calls; docs/engineering/crm-3-follow-up-calls-contract.md 4); people as above. */
   followUpRepository?: FollowUpRepository;
+  /** CRM-5 (docs/engineering/crm-5-reports-contract.md). */
+  crmReportRepository?: CrmReportRepository;
   /** Registers the Mahir 9.2 routes (floor and bookings; docs/engineering/mahir-9.2-halls-bookings-contract.md 7). Same pool as POS-1 and POS-2. */
   posBookingRepository?: PosBookingRepository;
   /** Injected trusted provider (tests). When absent and `identity` is given, the real login provider is used. */
@@ -496,6 +500,7 @@ export function buildApp(options: AppOptions) {
   if (options.posFeedbackRepository) {
     registerPosFeedbackRoutes(app, options.posFeedbackRepository, options.identity?.repository ?? noPeople, authProvider);
   }
+  if (options.crmReportRepository) registerPosCrmReportRoutes(app, options.crmReportRepository, authProvider);
   if (options.followUpRepository) {
     registerPosFollowUpRoutes(app, options.followUpRepository, options.identity?.repository ?? noPeople, authProvider);
   }

@@ -269,7 +269,7 @@ describe('levels, rates, value and permissions (5.2, 5.3; D-5, D-6, D-9, D-13)',
     expect(owner.levels).toMatchObject({ avg_cost: '50.000000', cost_source: 'AVERAGE', stock_value: '500.00', last_rate: '50.000000' });
     const keeper = await get('Keeper', `/api/inventory/items/${v.item.id}?levels=true`);
     expect('default_price' in keeper).toBe(false);
-    for (const key of ['avg_cost', 'cost_source', 'stock_value']) expect(key in keeper.levels).toBe(false);
+    for (const key of ['avg_cost', 'unit_cost', 'cost_source', 'stock_value']) expect(key in keeper.levels).toBe(false);
     expect(keeper.levels.last_rate).toBe('50.000000');
     const viewer = await get('Viewer', `/api/inventory/items/${v.item.id}?levels=true`);
     for (const key of ['last_rate', 'min_rate', 'max_rate', 'last_purchase_date', 'avg_cost']) expect(key in viewer.levels).toBe(false);

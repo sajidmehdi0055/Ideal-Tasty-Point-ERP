@@ -297,7 +297,7 @@ export function NewDemandDialog({ onCreated, onClose }: NewDemandDialogProps) {
                     </Button>
                   ) : null}
                 </div>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1.6fr_0.8fr_1.2fr]">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,0.9fr)_minmax(0,1.1fr)]">
                   <ItemPicker value={line.item} onChange={item => updateLine(line.key, { item })} error={lineError?.item} disabled={submitting} />
                   <Input
                     label={`Quantity${unit ? ` (${unit})` : ''}`}

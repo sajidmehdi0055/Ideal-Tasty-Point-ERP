@@ -74,16 +74,18 @@ const BASE_COLUMNS: ColumnDef[] = [
   { id: 'location', label: 'Jagah', minWidth: 90, defaultWidth: 130 },
   { id: 'reason', label: 'Wajah', minWidth: 90, defaultWidth: 120 },
 ];
-const COST_COLUMN: ColumnDef = { id: 'value', label: 'Rs*', minWidth: 80, defaultWidth: 100, align: 'right' };
+const COST_COLUMN: ColumnDef = { id: 'value', label: 'Rs*', minWidth: 128, defaultWidth: 128, align: 'right' };
 const STATUS_COLUMN: ColumnDef = { id: 'status', label: 'Status', required: true, minWidth: 80, defaultWidth: 96 };
 const ACTIONS_COLUMN: ColumnDef = { id: 'actions', label: 'Actions', required: true, hideLabel: true, minWidth: 150, defaultWidth: 160, resizable: false };
 
+/** Rs stands right after the quantity, so whole amounts are in view at 1280 px with the side menu open. */
+const COST_COLUMNS = BASE_COLUMNS.flatMap(column => (column.id === 'quantity' ? [column, COST_COLUMN] : [column]));
 /** The four column sets (with / without Rs and decide buttons): stable arrays for the table settings. */
 const COLUMN_SETS: Record<string, ColumnDef[]> = {
   '00': [...BASE_COLUMNS, STATUS_COLUMN],
-  '10': [...BASE_COLUMNS, COST_COLUMN, STATUS_COLUMN],
+  '10': [...COST_COLUMNS, STATUS_COLUMN],
   '01': [...BASE_COLUMNS, STATUS_COLUMN, ACTIONS_COLUMN],
-  '11': [...BASE_COLUMNS, COST_COLUMN, STATUS_COLUMN, ACTIONS_COLUMN],
+  '11': [...COST_COLUMNS, STATUS_COLUMN, ACTIONS_COLUMN],
 };
 
 const KIND_OPTIONS: { value: WastageKind | ''; label: string }[] = [{ value: '', label: 'All kinds' }, ...KINDS.map(kind => ({ value: kind, label: KIND_SHORT[kind] }))];
@@ -457,7 +459,7 @@ function WastageScreen() {
               </div>
             ) : null}
             <p className="border-t border-line px-4 py-3 text-[12px] leading-5 text-ink-muted">
-              {showCost ? '* Rs = last purchase rate (abhi); Phase 4 ke baad average cost. ' : ''}
+              {showCost ? '* Rs = average rate (average na ho to default price), manzoori ke waqt ka. Purani entries aakhri khareed ke rate par hain. ' : ''}
               &quot;Spare (cancel)&quot; POS-5 ki purani entries hain, yahan sirf nazar aati hain. Din ki ginti ka farq alag rahega: wastage likhne se woh farq kam ho
               jayega, double nahi katega.
             </p>

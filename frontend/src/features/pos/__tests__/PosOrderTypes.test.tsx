@@ -88,6 +88,7 @@ describe('Mahir 1.3: the one order type list (contract 4)', () => {
     expect(riderCanTake('MARKET_DELIVERY', 'APPROVAL_PENDING')).toBe(false);
     expect(riderCanTake('MARKET_DELIVERY', 'PAID')).toBe(true);
     expect(riderCanTake('CAR_SERVICE', 'PAID')).toBe(false);
+    for (const state of ['CANCELLED', 'WRITTEN_OFF', 'WITH_RIDER', 'APPROVAL_PENDING']) expect(riderCanTake('DELIVERY', state)).toBe(false);
     expect(ORDER_TYPE_LABELS.MARKET_DELIVERY).toBe('Market Delivery');
     expect(ORDER_TYPE_LABELS.CAR_SERVICE).toBe('Car Service');
     expect(ORDER_TYPE_COLOURS.MARKET_DELIVERY).toBe('bg-pos-type-market');
@@ -483,6 +484,7 @@ describe('Mahir 1.3: the reference on the lists, detail and prints (8.3); hand-o
     await user.click(screen.getByRole('tab', { name: 'Done orders' }));
     expect(await screen.findByTestId('done-row-m1')).toHaveTextContent('Ref: Shop 4');
     // Car Service is switched off: no Car Service choice in the type filter.
+    await user.click(screen.getByRole('button', { name: /^Filters/ }));
     const types = screen.getByRole('group', { name: 'Order type' });
     expect(within(types).queryByRole('button', { name: 'Car Service' })).not.toBeInTheDocument();
     await user.click(within(types).getByRole('button', { name: 'Market Delivery' }));

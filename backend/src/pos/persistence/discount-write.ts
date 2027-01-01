@@ -14,7 +14,7 @@ import { appendMoneyAudit } from './money-audit.js';
 import { publishOrderRow } from './order-publish.js';
 import { readOrder } from './order-sql.js';
 import {
-  activeDiscountOf, alreadyHandedOver, approvalPending, claimActionRetry, creditApprovalPending, findActionRetry, insertActionRetry, lockOrder, mapPos5Race,
+  activeDiscountOf, alreadyHandedOver, approvalPending, claimActionRetry, creditApprovalPending, findActionRetry, insertActionRetry, lockOrder, mapPos5Race, orderIsDue,
   orderAlreadyPaid, orderCancelled, orderOfBranch, shareOpenDay, type LockedOrder, type RetryKey, type StoredAction,
 } from './pos5-common.js';
 import {
@@ -42,6 +42,7 @@ export const unpaidBillPrinted = (print: UnpaidBillPrinted) => new AppError(409,
 export async function checkDiscount(client: PoolClient, auth: AuthContext, order: LockedOrder, target: DiscountTarget, deciding: boolean) {
   if (order.paid) throw await orderAlreadyPaid(client, order.id, 'This order is paid: after payment use a refund');
   if (order.cancelled_whole) throw orderCancelled();
+  if (order.is_due) throw orderIsDue();
   if (order.handover) throw await alreadyHandedOver(client, order.id);
   if (order.pending_credit_id) throw await creditApprovalPending(client, auth.branchId, order.pending_credit_id);
   if (!deciding && order.pending_approval_id) throw await approvalPending(client, order.pending_approval_id);
@@ -195,6 +196,7 @@ export async function removeDiscount(pool: Pool, auth: AuthContext, discountId: 
     if (order.paid) throw await orderAlreadyPaid(client, order.id, 'This order is paid: after payment use a refund');
     // Build review fix (pos-5-contract.md 21.5, Security MINOR-2): the same order of refusals as giving a discount.
     if (order.cancelled_whole) throw orderCancelled();
+    if (order.is_due) throw orderIsDue();
     if (order.handover) throw await alreadyHandedOver(client, order.id);
     if (order.pending_credit_id) throw await creditApprovalPending(client, auth.branchId, order.pending_credit_id);
     if (order.pending_approval_id) throw await approvalPending(client, order.pending_approval_id);

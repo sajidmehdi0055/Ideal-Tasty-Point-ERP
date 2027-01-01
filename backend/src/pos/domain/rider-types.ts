@@ -52,7 +52,7 @@ export interface RiderHandover {
   /** Mahir 11.3: what the order comes to when the customer pays digitally; null with one rate. He owes `amount_due`, the cash total. */
   digital_total: Money | null;
   /** POS-5 (6.9): + CANCELLED (its order cancelled whole), WRITTEN_OFF (a write-off). */
-  status: 'OUT' | 'SETTLED' | 'CANCELLED' | 'WRITTEN_OFF'; settled_at: string | null;
+  status: 'OUT' | 'SETTLED' | 'CANCELLED' | 'WRITTEN_OFF' | 'DUE'; settled_at: string | null;
   business_date: string;
   receipt: { id: string; receipt_number: number; received_by_name: string; counter_name: string } | null;
   /** Mahir parity 2.8 (owner answer 4): when the rider delivered the order and who marked it; null until then. Changes no money. */

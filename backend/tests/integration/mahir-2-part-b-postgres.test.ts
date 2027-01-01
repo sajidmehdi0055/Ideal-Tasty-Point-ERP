@@ -236,6 +236,12 @@ describe('2.5 Due orders', () => {
     expect(byCustomer.find(r => r.key === c2.id)).toMatchObject({ orders: 1, amount_due: '200.00' });
     expect(byCustomer.find(r => r.key === null)).toMatchObject({ label: null, orders: 1, amount_due: '850.00' });
     expect(byCustomer.find(r => r.key === f.deliveryCustomer())).toMatchObject({ orders: 1, amount_due: '950.00' });
+    // "Paisay lo": the credit part goes to a collection, an unpaid order to its own payment.
+    expect(byCustomer.find(r => r.key === c1.id)).toMatchObject({ credit_due: '800.00', unpaid_orders: [] });
+    expect(byCustomer.find(r => r.key === null)).toMatchObject({ credit_due: '0.00',
+      unpaid_orders: [{ id: o.U.id, order_number: o.U.order_number, token_no: o.U.token_no, payment_state: 'UNPAID', pending_approval: null, rider_id: null, due: '850.00' }] });
+    expect(byCustomer.find(r => r.key === f.deliveryCustomer())).toMatchObject({ credit_due: '0.00',
+      unpaid_orders: [{ id: o.D3.id, payment_state: 'WITH_RIDER', rider_id: asif, due: '950.00' }] });
     const byType = (await h.ok('Cashier', 'GET', '/api/pos/due-orders?group=order_type')).json().rows as Json[];
     expect(Object.fromEntries(byType.map(r => [r.key ?? 'none', r.amount_due]))).toEqual({ TAKEAWAY: '1650.00', DELIVERY: '950.00', none: '200.00' });
     const byCustomerType = (await h.ok('Cashier', 'GET', '/api/pos/due-orders?group=customer_type')).json().rows as Json[];

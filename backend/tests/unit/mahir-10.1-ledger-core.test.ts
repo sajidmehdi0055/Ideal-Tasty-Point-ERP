@@ -29,14 +29,14 @@ const line = (accountId: string, side: 'debit' | 'credit', amount: string) => ({
 const base = { kind: 'EXPENSE', entry_date: '2027-01-04', narration: 'Bijli ka bill', lines: [line(A1, 'debit', '310000'), line(A2, 'credit', '310000')] };
 
 describe('the chart of the set-up (contract 3.1, design screen 1)', () => {
-  it('38 accounts in six groups with unique codes and names; the 22 system keys once each', () => {
-    expect(CHART_SEED).toHaveLength(38);
-    expect(new Set(CHART_SEED.map(a => a.code)).size).toBe(38);
-    expect(new Set(CHART_SEED.map(a => a.name.toLowerCase())).size).toBe(38);
+  it('40 accounts in six groups with unique codes and names; the 24 system keys once each', () => {
+    expect(CHART_SEED).toHaveLength(40);
+    expect(new Set(CHART_SEED.map(a => a.code)).size).toBe(40);
+    expect(new Set(CHART_SEED.map(a => a.name.toLowerCase())).size).toBe(40);
     expect(CHART_SEED.map(a => a.code)).toEqual([...CHART_SEED.map(a => a.code)].sort());
     expect(new Set(CHART_SEED.map(a => a.group))).toEqual(new Set(ACCOUNT_GROUPS));
     expect(CHART_SEED.map(a => a.system_key).filter(Boolean).sort()).toEqual([...SYSTEM_KEYS].sort());
-    expect(SYSTEM_KEYS).toHaveLength(22);
+    expect(SYSTEM_KEYS).toHaveLength(24);
     for (const account of CHART_SEED) {
       expect(accountInputSchema.safeParse({ code: account.code, name: account.name, account_group: account.group }).success).toBe(true);
       // The first digit of a design code is its group.
@@ -46,12 +46,12 @@ describe('the chart of the set-up (contract 3.1, design screen 1)', () => {
 
   it('system keys have the codes of contract 3.1; only the four name-list accounts ask for a name; they and the other "Khud" accounts take no hand entry', () => {
     const byKey = Object.fromEntries(CHART_SEED.filter(a => a.system_key).map(a => [a.system_key, a.code]));
-    expect(byKey).toEqual({ COUNTER_CASH: '1010', OFFICE_CASH: '1020', CARD_CLEARING: '1130', RIDER_CASH: '1140', CUSTOMERS: '1210', RIDER_DEBT: '1220', STOCK: '1310',
+    expect(byKey).toEqual({ COUNTER_CASH: '1010', OFFICE_CASH: '1020', CARD_CLEARING: '1130', RIDER_CASH: '1140', CUSTOMERS: '1210', RIDER_DEBT: '1220', DUE_ORDERS: '1240', STOCK: '1310',
       CASH_TO_SORT: '1910', BANK_TO_SORT: '1920', SUPPLIERS: '2010', SALES_TAX: '2110', OWNER_CAPITAL: '3010', OWNER_DRAWINGS: '3020', PAST_PROFIT: '3030', SALES: '4010',
-      DELIVERY_INCOME: '4020', DISCOUNT: '4030', REFUND: '4040', FOOD_USED: '5010', WASTAGE: '5020', PURCHASE_TAX: '6100', CASH_DIFFERENCE: '6110' });
+      DELIVERY_INCOME: '4020', DISCOUNT: '4030', REFUND: '4040', FOOD_USED: '5010', WASTAGE: '5020', PURCHASE_TAX: '6100', CASH_DIFFERENCE: '6110', PURCHASE_TAX_CLAIM: '1320' });
     expect(Object.fromEntries(CHART_SEED.filter(a => a.party_kind).map(a => [a.system_key, a.party_kind])))
       .toEqual({ RIDER_CASH: 'RIDER', CUSTOMERS: 'CUSTOMER', RIDER_DEBT: 'RIDER', SUPPLIERS: 'SUPPLIER' });
-    expect(CHART_SEED.filter(a => !a.hand_allowed).map(a => a.code)).toEqual(['1010', '1140', '1210', '1220', '1310', '2010', '2110', '3030', '4010', '4020', '4030', '4040',
+    expect(CHART_SEED.filter(a => !a.hand_allowed).map(a => a.code)).toEqual(['1010', '1140', '1210', '1220', '1240', '1310', '2010', '2110', '3030', '4010', '4020', '4030', '4040',
       '5010', '5020', '6100', '6110']);
     expect(CHART_SEED.filter(a => !a.hand_allowed).every(a => a.system_key !== null)).toBe(true);
     // Banks and wallets are ordinary accounts (the brief: one "Bank", one "JazzCash / Easypaisa").
@@ -59,11 +59,17 @@ describe('the chart of the set-up (contract 3.1, design screen 1)', () => {
       { name: 'JazzCash / Easypaisa', system_key: null, hand_allowed: true }]);
   });
 
-  it('the migration knows exactly the same groups and system keys', () => {
+  it('the migrations know exactly the same groups and system keys (DUE_ORDERS: 202612310850)', () => {
     const up = readFileSync(resolve('migrations', '202612310500_accounts_ledger_core.sql'), 'utf8').split('-- Down Migration')[0]!;
-    const list = (after: string) => [...up.slice(up.indexOf(after)).split(')')[0]!.matchAll(/'([A-Z_]+)'/g)].map(m => m[1]);
+    const claim = readFileSync(resolve('migrations', '202612310830_accounts_purchase_stock_entries.sql'), 'utf8');
+    const list = (after: string, text = up) => [...text.slice(text.indexOf(after)).split(')')[0]!.matchAll(/'([A-Z_]+)'/g)].map(m => m[1]);
     expect(list('account_group IN (')).toEqual([...ACCOUNT_GROUPS]);
-    expect(list('system_key IN (')).toEqual([...SYSTEM_KEYS]);
+    // The list as slice 10.4b (0830) wrote it; UI Counter 7 (0850) adds DUE_ORDERS to whatever list stands, and its Down takes only that one out.
+    expect(list('system_key IN (', claim)).toEqual(SYSTEM_KEYS.filter(key => key !== 'DUE_ORDERS'));
+    const due = readFileSync(resolve('migrations', '202612310850_pos_due_orders.sql'), 'utf8');
+    expect(due).not.toContain('PURCHASE_TAX_CLAIM');
+    expect(due.split("uic7_value('acc_account', 'acc_account_system_key_check', 'DUE_ORDERS', true)")).toHaveLength(2);
+    expect(due.split("uic7_value('acc_account', 'acc_account_system_key_check', 'DUE_ORDERS', false)")).toHaveLength(2);
   });
 });
 
@@ -162,7 +168,7 @@ describe('CSV files and guard messages', () => {
     const entry = { id: ENTRY, number: 'JV-000003', kind: 'EXPENSE', entry_date: '2027-01-04', narration: '+92 300', reference: null, state: 'POSTED', amount: '310000.00',
       created_by_name: 'Ali', created_role: 'ACCOUNTANT', created_at: '2027-01-04T05:00:00.000Z', posted_at: null,
       decision: { outcome: 'APPROVED', reason: null, by: 'Owner', at: '2027-01-04T06:00:00.000Z' }, reverses: null, reversal: null, file_count: 0 } as const;
-    expect(csvFile(['x'], [entryCells(entry)]).split('\r\n')[1]).toBe(`JV-000003,2027-01-04,EXPENSE,'+92 300,,310000.00,POSTED,Ali,2027-01-04T05:00:00.000Z,Owner,`);
+    expect(csvFile(['x'], [entryCells(entry)]).split('\r\n')[1]).toBe(`JV-000003,2027-01-04,EXPENSE,'+92 300,,310000.00,POSTED,Ali,2027-01-04 10:00:00,Owner,`);
     const ledger: Ledger = { account, date_from: '2027-01-01', date_to: null, opening_balance: '-620000.00', closing_balance: '-930000.00', totals: { debit: '0.00', credit: '310000.00' },
       lines: [{ entry_id: ENTRY, number: 'JV-000003', kind: 'EXPENSE', date: '2027-01-04', narration: 'Bijli', remark: null, debit: '0.00', credit: '310000.00', balance: '-930000.00' }] };
     expect(csvFile(['x'], ledgerCells(ledger)).split('\r\n').slice(1, 4)).toEqual(['2027-01-01,,Opening balance,,,,-620000.00', '2027-01-04,JV-000003,Bijli,,0.00,310000.00,-930000.00',
@@ -269,6 +275,13 @@ describe('over HTTP without a database', () => {
       postingBranches: vi.fn<AccountsRepository['postingBranches']>(),
       pendingDays: vi.fn<AccountsRepository['pendingDays']>(),
       postDay: vi.fn<AccountsRepository['postDay']>(),
+      // Mahir 10.4b, tested in mahir-10.4b-stock-entries.test.ts.
+      closePreview: vi.fn<AccountsRepository['closePreview']>(),
+      purchaseTax: vi.fn<AccountsRepository['purchaseTax']>(),
+      setPurchaseTax: vi.fn<AccountsRepository['setPurchaseTax']>(),
+      sortPairs: vi.fn<AccountsRepository['sortPairs']>(),
+      pendingEvents: vi.fn<AccountsRepository['pendingEvents']>(),
+      postEvent: vi.fn<AccountsRepository['postEvent']>(),
     } satisfies AccountsRepository;
     const app = buildApp({ ...unused, accountsRepository: accounts, authProvider: async () => auth });
     apps.push(app);

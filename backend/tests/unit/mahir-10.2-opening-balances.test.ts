@@ -107,7 +107,7 @@ describe('the opening entry (2, 11 point 1)', () => {
 describe('typed accounts and money accounts (3, 7)', () => {
   it('what is typed, what needs an answer; the set-up marks the bank and the wallet', () => {
     expect(CHART_SEED.filter(a => a.money_kind).map(a => [a.code, a.money_kind])).toEqual([['1110', 'BANK'], ['1120', 'WALLET']]);
-    expect(typedAccounts(chart).map(a => a.code)).toEqual(['1020', '1110', '1120', '1130', '1230', '1510', '2110', '2120']);
+    expect(typedAccounts(chart).map(a => a.code)).toEqual(['1020', '1110', '1120', '1130', '1230', '1320', '1510', '2110', '2120']);
     expect(typedAccounts(chart).filter(a => a.required).map(a => a.code)).toEqual(['1020', '1110', '1120']);
     const off = chart.map(a => a.code === '1120' ? { ...a, active: false } : a);
     expect(typedAccounts(off).filter(a => a.required).map(a => a.code)).toEqual(['1020', '1110']);

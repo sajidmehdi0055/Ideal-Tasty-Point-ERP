@@ -12,6 +12,7 @@ import type { Item } from '../../items/types';
 import { formatRs } from '../../pos/money';
 import { cleanFreeText, freeTextError } from '../../recipes/text';
 import { listLocations } from '../api';
+import { NoRateNote, RateSourceNote } from '../components/RateNotes';
 import { SendTransferDialog } from '../transfers/SendTransferDialog';
 import type { StockLocation } from '../types';
 import { getProduction, listProductions, reverseProduction } from './api';
@@ -477,7 +478,12 @@ function ProductionView({
                     <td className="px-2 py-1.5 text-ink-secondary">{line.planned_quantity_base ? `${formatQuantity(line.planned_quantity_base).text} ${unitLabel(line.item.base_uom)}` : 'extra'}</td>
                   ) : null}
                   <td className="px-2 py-1.5">{qtyLabel(line.quantity, line.pack_label, line.item.base_uom)}</td>
-                  {showCost ? <td className="px-2 py-1.5 text-right tabular-nums">{line.cost ? formatRs(line.cost) : line.cost === null ? 'no rate' : '—'}</td> : null}
+                  {showCost ? (
+                    <td className="px-2 py-1.5 text-right tabular-nums">
+                      {line.cost ? formatRs(line.cost) : line.cost === null ? 'no rate' : '—'}
+                      {detail.status === 'FINALIZED' ? <RateSourceNote source={line.rate_source} /> : null}
+                    </td>
+                  ) : null}
                 </tr>
               ))}
             </tbody>
@@ -492,6 +498,7 @@ function ProductionView({
             : `${detail.costs.unpriced_lines} ${detail.costs.unpriced_lines === 1 ? 'line' : 'lines'} without rate — no cost.`}
         </p>
       ) : null}
+      {showCost && detail.lines.some(line => line.cost === null) ? <NoRateNote stored={detail.status === 'FINALIZED'} /> : null}
       {detail.note ? (
         <p dir="auto" className="text-[13px] text-ink-secondary">
           Note: {detail.note}

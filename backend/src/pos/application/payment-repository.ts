@@ -1,6 +1,6 @@
 import type { AuthContext } from '../../auth/context.js';
 import type { Page } from '../../inventory/domain/paging.js';
-import type { DueItem } from '../domain/due-orders.js';
+import type { DueItem, PutInDueInput } from '../domain/due-orders.js';
 import type { CreateOrderInput } from '../domain/order-schemas.js';
 import type { PosOrder, PosOrderRow } from '../domain/order-types.js';
 import type {
@@ -38,6 +38,8 @@ export interface PosPaymentRepository {
   /** Mahir 1.8 (B-6): the stored answer of this key and hash, read-only, or null. */
   findPayAndSendReplay(retry: RetryKey, auth: AuthContext): Promise<PayAndSendResult | null>;
   payLater(orderId: string, payment: PaymentInput, retry: RetryKey, auth: AuthContext): Promise<PayLaterResult>;
+  putInDue(orderId: string, input: PutInDueInput, auth: AuthContext): Promise<PosOrderRow>;
+  takeOutOfDue(orderId: string, auth: AuthContext): Promise<PosOrderRow>;
   orderBill(orderId: string, auth: AuthContext): Promise<{ bill: Bill | null; receipt: Receipt }>;
   getBill(id: string, auth: AuthContext): Promise<{ bill: Bill; receipt: Receipt }>;
   reprint(id: string, auth: AuthContext): Promise<{ bill: Bill; receipt: Receipt }>;

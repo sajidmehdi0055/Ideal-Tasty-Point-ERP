@@ -12,7 +12,7 @@ const ADJUSTMENTS: Codes = [['stock.adjust', 'stock.adjust.request']];
 
 export const ENTITY_CODES: Readonly<Record<Section, Readonly<Record<string, Codes>>>> = {
   ORDERS: {
-    ORDER: [], BILL: [], DISCOUNT: [], CANCELLATION: [], REFUND: [], SPARE: [], DELIVERY_AREA: [], PAYMENT_METHOD: [],
+    ORDER: [], BILL: [], DISCOUNT: [], DUE_ORDER: [], CANCELLATION: [], REFUND: [], SPARE: [], DELIVERY_AREA: [], PAYMENT_METHOD: [],
     // The row names the rider.
     'ORDER:DELIVERED': RIDERS, RIDER: RIDERS, RIDER_SLIP: RIDERS, RIDER_RECEIPT: RIDERS, RIDER_WRITEOFF: RIDERS, RIDER_DEBT_PAYMENT: RIDERS,
     // The amount and reason of a request: only who may approve its kind (credit-view.ts, viewApprovalRequest); a row can be of any kind.

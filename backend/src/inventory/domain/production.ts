@@ -3,7 +3,7 @@ import { AppError } from '../../errors.js';
 import { idSchema } from '../../platform/validation/schemas.js';
 import { cursorParam, dateParam, timestampText } from './paging.js';
 import { plainText } from '../../platform/text/plain-text.js';
-import { MAX_QUANTITY, quantitySchema, RECIPE_PAGE_DEFAULT, recipeLimitParam, type Money, type Person, type Qty } from './recipe.js';
+import { MAX_QUANTITY, quantitySchema, RECIPE_PAGE_DEFAULT, recipeLimitParam, type Money, type Person, type Qty, type StoredRateSource } from './recipe.js';
 import { toMicro } from './recipe-totals.js';
 import type { ShelfLifeUnit } from './shelf-life.js';
 
@@ -266,7 +266,7 @@ export interface ProductionDetailLine {
   /** Drafts, stock.view. */
   stock_now?: Qty;
   /** purchase.view. */
-  rate?: string | null; rate_source?: 'PURCHASE' | 'BATCH_RECIPE' | null; cost?: Money | null;
+  rate?: string | null; rate_source?: StoredRateSource | null; cost?: Money | null;
 }
 
 export interface ProductionDetail extends Omit<ProductionRow, 'outputs'> {

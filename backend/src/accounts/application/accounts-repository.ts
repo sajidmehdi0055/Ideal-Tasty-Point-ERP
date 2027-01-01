@@ -7,7 +7,8 @@ import type {
   Account, AccountInput, AccountListQuery, AccountPatch, DecisionInput, EntryDetailData, EntryFile, EntryFilters, EntryInput, EntryRecord,
   Ledger, LedgerQuery, TrialBalance, TrialBalanceQuery, YearData, YearsData,
 } from '../domain/ledger.js';
-import type { Checks, Links, LinkSource, SortInput, ToSortCursor, ToSortFilters, ToSortLine, ToSortPage } from '../domain/counter.js';
+import type { Links, LinkSource, SortInput, ToSortCursor, ToSortFilters, ToSortLine, ToSortPage } from '../domain/counter.js';
+import type { Checks, ClosePreviewData, PurchaseTax, SortPair } from '../domain/stock-entries.js';
 import type { OpeningBalances, OpeningInput, OpeningPreview } from '../domain/opening.js';
 
 /** The caller's Idempotency-Key and the request hash. */
@@ -37,8 +38,18 @@ export interface AccountsRepository extends PostingStore {
   years(auth: AuthContext): Promise<YearsData>;
   /** The year after the last one. Throws 409 NOT_SET_UP, YEAR_OVERLAP; 400 YEAR_NOT_NEXT. */
   createYear(startDate: string, auth: AuthContext): Promise<YearData>;
-  /** Throws 409 MONTH_STATE_CHANGED, YEAR_CLOSED, MONTH_NOT_OVER, MONTH_HAS_WAITING, MONTH_HAS_UNPOSTED, MONTH_BEFORE_START; 403 for a reopening by anyone but an Owner. */
-  setMonthState(monthId: string, action: 'LOCK' | 'REOPEN', reason: string | null, auth: AuthContext): Promise<YearData | null>;
+  /**
+   * LOCK posts the food cost of the month and locks it (10.4b); `acceptUncounted`: the places the Owner locks without a count.
+   * Throws 409 MONTH_STATE_CHANGED, YEAR_CLOSED, MONTH_NOT_OVER, MONTH_HAS_WAITING, MONTH_HAS_UNPOSTED, EARLIER_MONTH_OPEN,
+   * MONTH_COUNT_MISSING, TRY_AGAIN, MONTH_BEFORE_START; 403 for a reopening, or places accepted, by anyone but an Owner.
+   */
+  setMonthState(monthId: string, action: 'LOCK' | 'REOPEN', reason: string | null, auth: AuthContext, acceptUncounted?: readonly string[]): Promise<YearData | null>;
+  /** Null when the month is missing or of another branch. Throws 409 NOT_SET_UP. */
+  closePreview(monthId: string, auth: AuthContext): Promise<ClosePreviewData | null>;
+  /** Mahir 10.4b (PKQ-256). Throws 409 NOT_SET_UP. */
+  purchaseTax(auth: AuthContext): Promise<PurchaseTax>;
+  /** The choice in force again writes nothing. Throws 409 NOT_SET_UP; 403 for anyone but an Owner. */
+  setPurchaseTax(claimedBack: boolean, auth: AuthContext): Promise<PurchaseTax>;
   /** Throws 404 ACCOUNT_NOT_FOUND, PARTY_NOT_FOUND; 409 MONTH_LOCKED, NO_YEAR, YEAR_CLOSED, ACCOUNT_INACTIVE, ACCOUNT_NOT_BY_HAND; 400 ENTRY_NOT_BALANCED, PARTY_REQUIRED. */
   createEntry(input: EntryInput, retry: EntryRetry, auth: AuthContext): Promise<EntryDetailData>;
   /** Mahir 10.2: the live opening entry per account and the start day; both null before the set-up. */
@@ -69,6 +80,8 @@ export interface AccountsRepository extends PostingStore {
   toSort(query: ToSortPageQuery, auth: AuthContext): Promise<ToSortPage>;
   /** At most `max + 1` lines, oldest first. */
   exportToSort(filters: ToSortFilters, max: number, auth: AuthContext): Promise<ToSortLine[]>;
+  /** Mahir 10.4b: lines that are very likely the same money, exactly as the list shows them. */
+  sortPairs(auth: AuthContext): Promise<SortPair[]>;
   /** Throws the codes of contract 10.3 section 8. */
   sortEntry(input: SortInput, retry: EntryRetry, auth: AuthContext): Promise<EntryDetailData>;
   /** Throws 409 NOT_SET_UP. */

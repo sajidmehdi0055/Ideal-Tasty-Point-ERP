@@ -25,6 +25,11 @@ export function createPurchaseReturn(input: PurchaseReturnInput, idempotencyKey:
   return apiClient.post<PurchaseReturnView>(PURCHASE_RETURNS_PATH, input, { headers: { 'Idempotency-Key': idempotencyKey } });
 }
 
+/** `GET …/:id` (receipt.view + purchase.view): one saved return. */
+export function getPurchaseReturn(id: string): Promise<PurchaseReturnView> {
+  return apiClient.get<PurchaseReturnView>(`${PURCHASE_RETURNS_PATH}/${encodeURIComponent(id)}`);
+}
+
 /** `GET /api/inventory/purchase-returns` (receipt.view + purchase.view) — one page, newest first. */
 export async function listPurchaseReturnPage(
   query: PurchaseReturnListQuery = {},

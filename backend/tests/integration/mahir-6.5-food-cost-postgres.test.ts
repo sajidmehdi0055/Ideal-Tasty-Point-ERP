@@ -168,10 +168,11 @@ describe('the report (F-1 to F-11)', () => {
     await saveTax(null);
   });
 
-  it('the recipe screen keeps the last purchase rate: its pack factor of today (unchanged by 6.5)', async () => {
+  it('the recipe screen shows the rates of the report, not the last purchase (PKQ-313)', async () => {
     const shown = (await get('Owner', `/api/inventory/recipes/${pizza.Medium}`)).active.lines;
-    expect(shown.find((l: Json) => l.item_id === mozz.id).cost).toMatchObject({ rate_per_base: '775.00', rate_source: 'PURCHASE' });
-    expect(shown.find((l: Json) => l.item_id === dough.id).cost.rate_per_base).toBeNull();
+    expect(shown.find((l: Json) => l.item_id === mozz.id).cost).toMatchObject({ rate_per_base: '1500.00', rate_source: 'AVERAGE', line_cost: '180.00' });
+    expect(shown.find((l: Json) => l.item_id === dough.id).cost).toMatchObject({ rate_per_base: '42.00', rate_source: 'DEFAULT' });
+    expect(shown.find((l: Json) => l.item_id === topping.id).cost).toMatchObject({ rate: '125.375000', rate_source: 'BATCH_RECIPE', line_cost: '12.54' });
   });
 
   it('a batch without a figure: the typed rate, marked, also nested; without one no rate (PKQ-212)', async () => {

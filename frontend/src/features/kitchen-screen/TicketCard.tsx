@@ -1,7 +1,7 @@
 import { memo, useState } from 'react';
 import { Modal } from '../../design-system/components';
 import { formatDateTime, formatTime } from '../../lib/format';
-import { ORDER_TYPE_COLOURS } from '../pos/order-types';
+import { ORDER_TYPE_COLOURS, ORDER_TYPE_TEXT_COLOURS } from '../pos/order-types';
 import { CheckIcon } from '../../design-system/icons';
 import type { KdsAction, KdsBoardStore } from './board-store';
 import { useMinutesSince } from './clock';
@@ -78,7 +78,7 @@ function LineBody({ line, onRed = false }: { line: CardLine; onRed?: boolean }) 
     ? `${line.item_name_ur}${showSize && line.size_name_ur ? ` · ${line.size_name_ur}` : ''}`
     : null;
   return (
-    <span className="flex min-w-0 flex-1 flex-col gap-0.5 text-start">
+    <span className="flex min-w-0 flex-1 flex-col gap-0.5 text-start break-words">
       {urduName ? <Urdu className="block text-[28px] font-bold leading-snug">{urduName}</Urdu> : null}
       <span className={urduName ? `text-[20px] font-medium ${second}` : 'text-[24px] font-bold'}>
         {line.item_name}
@@ -107,7 +107,8 @@ function LineBody({ line, onRed = false }: { line: CardLine; onRed?: boolean }) 
 }
 
 /** K-3: the item table's columns — Sr# · Food · Qty · Status. */
-const LINE_GRID = 'grid grid-cols-[2.2rem_minmax(0,1fr)_auto_6.5rem] items-start gap-2';
+// Sr# and Status are only as wide as they need, so Food keeps the rest of a 260 px card (three cards in a row at 1280 px).
+const LINE_GRID = 'grid grid-cols-[1.5rem_minmax(0,1fr)_auto_5.5rem] items-start gap-1.5';
 
 function TicketLine({
   line,
@@ -156,7 +157,7 @@ function TicketLine({
     <span className="rounded-full bg-danger-solid px-2 py-1 text-center text-[13px] font-bold text-on-action">{KDS_TEXT.cancelled}</span>
   ) : (
     <span
-      className={`flex items-center justify-center gap-1 rounded-full px-2 py-1 text-center text-[13px] font-bold ${
+      className={`flex items-center justify-center gap-1 rounded-full px-1.5 py-1 text-center text-[13px] font-bold ${
         late ? 'bg-canvas text-danger-700' : ready ? 'bg-success-600 text-on-action' : 'bg-info-600 text-on-action'
       } [&>svg]:h-4 [&>svg]:w-4`}
       data-testid="line-status"
@@ -281,7 +282,9 @@ function TicketCardImpl({
       } ${compact ? '' : 'min-h-[300px]'} ${pending ? 'opacity-80' : ''} ${cancelledTicket ? 'bg-canvas-sunken' : ''}`}
     >
       {/* K-3: the header in the order type's colour; on a late card it is red and the timer white. */}
-      <header className={`flex items-center gap-2 px-3 py-1.5 text-on-action ${late ? 'bg-danger-solid' : ORDER_TYPE_COLOURS[ticket.order_type]}`}>
+      <header
+        className={`flex items-center gap-2 px-3 py-1.5 ${late ? 'bg-danger-solid text-on-action' : `${ORDER_TYPE_COLOURS[ticket.order_type]} ${ORDER_TYPE_TEXT_COLOURS[ticket.order_type]}`}`}
+      >
         <h3 className="min-w-0 flex-1 truncate text-[30px] font-extrabold leading-tight tracking-tight">{title}</h3>
         <span
           className={`shrink-0 rounded-control px-2 text-[20px] font-bold tabular-nums ${late ? 'bg-canvas text-danger-700' : 'bg-black/15'}`}

@@ -88,6 +88,9 @@ describe(`migration ${MIGRATION}`, () => {
 });
 
 describe('the database repeats the rules (contract 3.1, 3.2)', () => {
+  // PKQ-313: the fixture's typed purchase gives no rate; after the Downs above, which refuse a default price, cheese costs Rs 1 450 / kg.
+  beforeAll(() => h.ok('Owner', 'PATCH', `/api/inventory/items/${f.cheese.id}`, { default_price: '1450' }, 200));
+
   it('grants: stamped columns refused, no DELETE; only a draft changes; outputs / lines insert-only after finalize', async () => {
     const made = (await h.ok('Owner', 'POST', '/api/inventory/productions', { location_id: f.upper.id, mode: 'MANUAL',
       outputs: [{ item_id: f.sauce.id, quantity: '2', share_pct: '60' }, { item_id: f.dough.id, quantity: '2', share_pct: '40' }],

@@ -28,7 +28,7 @@ afterEach(() => {
 
 const line = (key: string, change: Partial<SaleLine> = {}): SaleLine => ({
   key, name: null, shift: null, days: null, shifts: null, open: false, orders: 0, items: '0.00', discounts: '0.00', delivery_charges: '0.00', tax: '0.00', sale: '0.00', average: null,
-  sale_per_day: null, cash: '0.00', card: '0.00', credit: '0.00', with_rider: '0.00', written_off: '0.00', cancelled_later: '0.00', earlier_orders: '0.00', tax_difference: '0.00', not_paid: '0.00',
+  sale_per_day: null, cash: '0.00', card: '0.00', credit: '0.00', with_rider: '0.00', due: '0.00', written_off: '0.00', cancelled_later: '0.00', earlier_orders: '0.00', tax_difference: '0.00', not_paid: '0.00',
   by_type: { DINE_IN: '0.00', TAKEAWAY: '0.00', DELIVERY: '0.00', MARKET_DELIVERY: '0.00', CAR_SERVICE: '0.00' }, ...change,
 });
 const SAT = line('2026-12-19', { days: 1, orders: 215, items: '212600.00', discounts: '3100.00', delivery_charges: '5000.00', sale: '214500.00', average: '997.67', cash: '177500.00', card: '28000.00',
@@ -91,7 +91,7 @@ describe('Sale report', () => {
     await screen.findByRole('table', { name: 'Din ke hisaab se sale' });
     expect(heads('Din ke hisaab se sale').slice(-2)).toEqual(['Pehle ke din', 'Tax ka farq']);
     expect(cells('Din ke hisaab se sale', 'Total').at(-1)).toBe('70');
-    expect(screen.getByTestId('extra-note')).toHaveTextContent('Tax ka farq (rider, digital payment)');
+    expect(screen.getByTestId('extra-note')).toHaveTextContent('Tax ka farq (rider ya Due, digital payment)');
   });
 
   it('by month: six months to this one; daily average; a month without days is "—"; a month opens its days', async () => {
@@ -193,8 +193,8 @@ describe('Bill wise', () => {
     expect(await screen.findByText('Mon 14 se Sun 20 Dec 2026 · 1,328 bills')).toBeInTheDocument();
     expect(last(stub)).toEqual({ from: '2026-12-20', to: '2026-12-20' });
     expect(heads('Bills')).toEqual(['Bill', 'Waqt', 'Order', 'Type', 'Cashier', 'Paisa kaise aaya', 'Items', 'Discount', 'Delivery', 'Tax', 'Total']);
-    expect(billCells(4821)).toEqual(['14 Dec, 9:12 AM', 'Order 13821', 'Dine-in', 'Ali', 'Cash', '850', '0', '0', '0', '850']);
-    expect(billCells(4828).slice(1, 5)).toEqual(['#9', 'Takeaway', 'Ali', 'Cash 1,000 + Card 850']);
+    expect(billCells(4821)).toEqual(['14 Dec, 9:12 AM', '#13821', 'Dine-in', 'Ali', 'Cash', '850', '0', '0', '0', '850']);
+    expect(billCells(4828).slice(1, 5)).toEqual(['#13828 · T9', 'Takeaway', 'Ali', 'Cash 1,000 + Card 850']);
     expect(billCells(4826)[4]).toBe('Udhaar');
     expect(cells('Bills', 'Sab 1,328 bills').slice(-5)).toEqual(['1,282,900', '17,200', '30,300', '0', '1,296,000']);
     expect(screen.getByTestId('bills-shown')).toHaveTextContent('1 se 3, kul 1,328');

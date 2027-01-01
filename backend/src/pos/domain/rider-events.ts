@@ -36,8 +36,8 @@ export type RiderOverdueFacts = z.infer<typeof riderOverdueFacts>;
  */
 export const riderOverdueResolvedFacts = z.object({
   handover_id: id,
-  /** POS-5 (pos-5-contract.md 11): a cancelled or written-off hand-over resolves its alert too (counter_name null). */
-  outcome: z.enum(['RECEIVED', 'CANCELLED', 'WRITTEN_OFF']),
+  /** POS-5 (pos-5-contract.md 11): a cancelled or written-off hand-over, or (UI Counter 7) one whose order was put in Due, resolves its alert too (counter_name null). */
+  outcome: z.enum(['RECEIVED', 'CANCELLED', 'WRITTEN_OFF', 'DUE']),
   by_name: name.nullable(),
   at,
   counter_name: name.nullable(),

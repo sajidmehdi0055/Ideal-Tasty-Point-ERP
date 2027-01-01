@@ -49,7 +49,8 @@ const refused = (work: Promise<unknown>, message: RegExp) => expect(work).reject
 
 beforeAll(async () => {
   await h.setUp();
-  // "main before this slice": real rows are written at 0820, then the migration runs over them.
+  // "main before this slice": real rows are written at 0870, then the migration runs over them (no further back: the Downs of 0850 and
+  // 0860 refuse once a chart of accounts or an approved wastage exists).
   await runAuthoritativeMigrateDown(url, h.schema);
   await h.addUser('Manager', 'MANAGER');
   await h.addUser('Cashier', 'CASHIER');
@@ -62,7 +63,12 @@ beforeAll(async () => {
   await f.send('Cashier', f.dineIn([ITEM(m.burger, 2, '1700.00')], '1700.00'));
   for (const name of ['Babar', 'Bilal']) ids[name] = (await h.ok('Manager', 'POST', '/api/pos/riders', { name, phone: '0300-0000102' })).json().id;
   for (const name of ['Kashif', 'Waseem']) ids[name] = (await h.ok('Manager', 'POST', '/api/pos/waiters', { name })).json().id;
+  // UI Counter 7: an order that was out with Babar and was put in Due; his hand-over ended as DUE, the customer owes it.
+  const order = (await f.send('Cashier', f.delivery([ITEM(m.burger, 1, '850.00')], '850.00'))).id as string;
+  await h.ok('Cashier', 'POST', `/api/pos/riders/${ids.Babar}/handovers`, { order_ids: [order], change_amount: '0', confirm_not_ready: true }, 201, { 'idempotency-key': key() });
+  await h.ok('Cashier', 'POST', `/api/pos/orders/${order}/due`, {}, 200);
   activityBefore = await activity();
+  expect((await rows('SELECT name FROM pgmigrations ORDER BY run_on DESC, id DESC LIMIT 1'))[0]!.name).toBe('202612310870_activity_hide_customer_days');
   await runAuthoritativeMigrate(url, h.schema);
   await applyRuntimeGrants(h.admin, h.role, h.schema);
   position = (await rows(`SELECT id FROM staff_position WHERE branch_id = 'branch-main' AND name = 'Rider'`))[0]!.id;
@@ -192,7 +198,7 @@ describe('leaving and coming back (PKQ-387)', () => {
       }
       const links = (await client.query('SELECT rider_id, waiter_id FROM staff_member WHERE id = $1', [staff])).rows[0] as Json;
       if (links.waiter_id) await new PgPosRepository(h.runtime).updateSetup('WAITER', links.waiter_id, { active: false }, ctx[who]!);
-      if (links.rider_id) await new PgPosRiderRepository(h.runtime).patchRider(links.rider_id, { active: false }, ctx[who]!);
+      if (links.rider_id) await new PgPosRiderRepository(h.runtime).patchRider(links.rider_id, { active: false }, ctx[who]!, { settledOnly: true });
       await after?.();
     }, { liveDataBulk: false });
   const state = async () => ({
@@ -211,6 +217,8 @@ describe('leaving and coming back (PKQ-387)', () => {
     // A refusal at the very end (as a rider who still has orders out) undoes the record, the login, the sessions and the waiter.
     await refused(leave(ids.babar!, 'Owner', id('Gone'), () => Promise.reject(new Error('RIDER_NOT_SETTLED'))), /RIDER_NOT_SETTLED/);
     expect(await state()).toEqual(before);
+    // His one hand-over is DUE: settled for POS, and the check at COMMIT agrees.
+    expect(await rows('SELECT status FROM pos_rider_handover WHERE rider_id = $1', [ids.Babar])).toEqual([{ status: 'DUE' }]);
     await leave(ids.babar!, 'Manager', null);
     await leave(ids.gone, 'Owner', id('Gone'));
     expect(await state()).toMatchObject({ staff: [true, true], rider: false, waiter: false, login: false, sessions: 0 });

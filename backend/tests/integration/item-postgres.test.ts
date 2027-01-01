@@ -162,6 +162,10 @@ describe('S-01 real PostgreSQL migration and persistence', () => {
       '202612310790_activity_log_read',
       '202612310800_pos_customer_special_days',
       '202612310820_pos_tax_by_payment_method',
+      '202612310830_accounts_purchase_stock_entries',
+      '202612310850_pos_due_orders',
+      '202612310860_inventory_average_rate_source',
+      '202612310870_activity_hide_customer_days',
       '202612310900_staff_record',
     ]);
     // Re-running the same authoritative command against an up-to-date schema

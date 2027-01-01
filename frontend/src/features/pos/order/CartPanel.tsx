@@ -79,7 +79,8 @@ const SEND_OUTLINE = `${SEND_BASE} border-2 border-pos-pay text-success-700!`;
 const PLACE_BASE = 'pos-3d h-auto! min-h-8 gap-x-1.5! whitespace-nowrap rounded-control! border-2 px-2! text-[13px]! font-extrabold! leading-tight disabled:opacity-50';
 const PRINT_OUTLINE = `${PLACE_BASE} border-info-700 text-info-700!`;
 const CASH_OUTLINE = `${PLACE_BASE} border-pos-pay text-success-700!`;
-const KEY_HINT = 'text-[10.5px] font-semibold opacity-80';
+/** No keyboard on a phone, and with the keys the three send buttons were wider than it. */
+const KEY_HINT = 'text-[10.5px] font-semibold opacity-80 max-sm:hidden';
 
 /** UI Counter 3: size of a field inside a `.pos-inline-field` box (the box itself is 40 px). */
 const INLINE_FIELD = 'h-[38px]! text-[14px]!';
@@ -358,18 +359,20 @@ export function CartPanel({
             <span className="flex items-baseline gap-2" data-testid="cart-discount">
               <span>DISCOUNT{discountLine?.label ? ` ${discountLine.label}` : ''} (RS):</span>
               <span className="text-[15px] text-ink tabular-nums">{discountLine ? `−${formatMoney(discountLine.amount ?? '0.00')}` : '0'}</span>
-              {discountLine?.approvalNeeded ? (
-                <Badge tone="warning" dot className="self-center tracking-normal">
-                  <span data-testid="cart-discount-approval">{APPROVER_TEXT.cartBadge}</span>
-                </Badge>
-              ) : null}
             </span>
             <span className="flex min-w-0 flex-1 items-baseline justify-between gap-2 border-l border-line-strong pl-3.5">
-              <span>SUB TOTAL</span>
+              <span className="whitespace-nowrap">SUB TOTAL</span>
               <span className="text-[16px] text-ink tabular-nums" data-testid="cart-subtotal">
                 {formatMoney(total)}
               </span>
             </span>
+            {discountLine?.approvalNeeded ? (
+              <span className="-mt-2 basis-full">
+                <Badge tone="warning" dot className="tracking-normal">
+                  <span data-testid="cart-discount-approval">{APPROVER_TEXT.cartBadge}</span>
+                </Badge>
+              </span>
+            ) : null}
           </div>
         ) : null}
         {tax && bill?.tax?.mode === 'EXCLUSIVE' ? (
@@ -581,9 +584,12 @@ function CartLineRow({
   const problem = serverProblem ?? (view.problem ? ENTRY_PROBLEM_TEXT[view.problem] : null);
   // Mahir 3.4 (D-6): outside its time (marked here or refused by the server) — sold anyway only with `menu.availability`.
   const outsideTime = problem === ENTRY_PROBLEM_TEXT.OUTSIDE_TIME;
+  // Bug list 30: a deal or an item with add-ons shows its whole name and, under it, everything that was chosen.
+  const choices = [...(view.entry.kind === 'DEAL' ? view.detail : []), ...(view.addonNames.length > 0 ? [`+ ${view.addonNames.join(', ')}`] : [])];
+  const twoLines = choices.length > 0;
   return (
     <li className={`flex flex-col gap-0.5 py-1 ${problem ? 'rounded-control bg-danger-50 px-2' : ''}`} data-testid={`cart-line-${view.entry.key}`} data-problem={problem ? 'true' : undefined}>
-      {/* UI Counter 1: one row — name, then size, add-ons and instruction on the same line (cut with "…"; the full text is the tooltip). */}
+      {/* UI Counter 1: one row — name, then size and instruction on the same line (cut with "…"; the full text is the tooltip). */}
       <div className="flex items-center gap-1.5">
         <button
           type="button"
@@ -592,14 +598,13 @@ function CartLineRow({
           className="flex min-w-0 flex-1 items-baseline gap-x-1.5 overflow-hidden text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus"
           aria-label={`Change ${view.name}`}
         >
-          <span className="min-w-0 truncate text-[15px] font-bold text-ink">{view.name}</span>
+          <span className={`min-w-0 text-[15px] font-bold text-ink ${twoLines ? 'shrink-0 max-w-full' : 'truncate'}`}>{view.name}</span>
           <Urdu className="min-w-0 shrink-[2] truncate text-[12px] text-ink-secondary">{view.nameUr}</Urdu>
-          {view.detail.map(text => (
+          {(view.entry.kind === 'DEAL' ? [] : view.detail).map(text => (
             <span key={text} className="min-w-0 shrink-[3] truncate text-[12px] text-ink-secondary">
               {text}
             </span>
           ))}
-          {view.addonNames.length > 0 ? <span className="min-w-0 shrink-[3] truncate text-[12px] text-ink-secondary">+ {view.addonNames.join(', ')}</span> : null}
           {view.instruction ? <span className="min-w-0 shrink-[3] truncate text-[12px] font-medium text-warning-700">“{view.instruction}”</span> : null}
           {view.entry.outsideTime ? (
             <span className="inline-flex shrink-0 items-center gap-1 self-center rounded-full bg-warning-50 px-2 text-[11px] font-semibold text-warning-700" data-testid="outside-time-mark">
@@ -628,6 +633,11 @@ function CartLineRow({
           <XIcon className="h-3.5 w-3.5" />
         </button>
       </div>
+      {twoLines ? (
+        <p className="text-[12px] leading-4 text-ink-secondary" data-testid="line-choices">
+          {choices.join(' · ')}
+        </p>
+      ) : null}
       {!view.scalable ? <span className="text-[11.5px] text-ink-muted">Tap the deal to change it</span> : null}
       {view.priceNote ? (
         <p className="text-[12.5px] font-semibold text-warning-700" data-testid="price-note">
@@ -697,7 +707,13 @@ function OrderTypeFields({
             {dineInCartLabel(tables.find(table => table.id === customer.tableId)?.name)}
           </p>
         ) : (
-          <div className={`${TOP_ROW_PAD} flex min-w-0 flex-1 items-start gap-2`}>
+          <div className={`${TOP_ROW_PAD} relative flex min-w-0 flex-1 items-start gap-2`}>
+            {picked ? (
+              // The whole name above the field (it has the room of History too); the phone stands in the field.
+              <p className="absolute inset-x-0 top-0 truncate text-[13.5px] font-bold leading-5 text-ink" title={picked.name} data-testid="picked-customer-name">
+                {picked.name}
+              </p>
+            ) : null}
             <CustomerSearch
               text={customer.phone || customer.name}
               picked={picked}
@@ -736,7 +752,7 @@ function OrderTypeFields({
             required={isCar}
             autoComplete="off"
             data-testid="order-reference"
-            className={`${FIELD} px-2! ${isCar && !errors.reference ? 'border-action!' : ''}`}
+            className={`${FIELD} px-2! placeholder:text-[12px] ${isCar && !errors.reference ? 'border-action!' : ''}`}
           />
         </div>
         <OrderTypeSelect value={orderType} onChange={onOrderType} carServiceEnabled={carServiceEnabled} marketBlocked={blacklist.marketDelivery} />
@@ -791,11 +807,11 @@ function OrderTypeFields({
                 </div>
               </div>
               <div className="flex items-start gap-1.5">
-                <div className="min-w-0 flex-[1.4]">
+                <div className="min-w-0 flex-[1.1]">
                   <AreaPicker areas={areas} selected={customer.areaId ?? ''} onSelect={areaId => onCustomer({ areaId })} error={errors.areaId} />
                 </div>
                 {/* Read-only: the area's charge, or the cashier's changed one (POS-4 14.2, 14.2a; changed through "Change delivery charge"). */}
-                <div className="pos-inline-field pos-inline-field--muted w-[132px] shrink-0" style={inlineLabel('CHARGE')}>
+                <div className="pos-inline-field pos-inline-field--muted w-[116px] shrink-0" style={inlineLabel('CHARGE')}>
                   <Input label="Delivery charge" value={delivery?.area ? formatRs(delivery.charge) : ''} readOnly tabIndex={-1} className={`${INLINE_FIELD} text-right`} />
                 </div>
                 {delivery?.plan ? (
@@ -809,7 +825,7 @@ function OrderTypeFields({
                     value={delivery.plan.riderId}
                     onChange={event => delivery.plan?.onChange(event.target.value)}
                     data-testid="cart-plan"
-                    className={INLINE_FIELD}
+                    className={`${INLINE_FIELD} text-[13px]!`}
                   />
                 </div>
               ) : null}
@@ -1066,7 +1082,7 @@ function AreaPicker({ areas, selected, onSelect, error }: { areas: DeliveryArea[
       <div className="pos-inline-field" style={inlineLabel('AREA')}>
       <Select
         label="Delivery area"
-        placeholder="Choose the area"
+        placeholder="Choose area"
         options={shown.map(area => ({
           value: area.id,
           // UI Counter 3: the chosen area shows its name only (its charge is in the box beside it), so the narrow

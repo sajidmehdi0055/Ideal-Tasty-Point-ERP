@@ -7,11 +7,12 @@ import type { PermissionCode, Role } from '../../../lib/auth-types';
 import { karachiToday } from '../../../lib/format';
 import { IDEMPOTENCY_KEY_PATTERN } from '../../../lib/idempotency';
 import { renderWithAuth } from '../../../test/auth';
+import { shortDays } from '../../../test/dates';
 import { stubMatchMedia } from '../../../test/media';
 import * as api from '../api';
 import { ChartPage, EntriesPage, LedgerPage, TrialBalancePage, YearsPage } from '..';
 import { ACCOUNTS_ERROR_CODES, describeAccountsError, NOT_SET_UP_TITLE } from '../messages';
-import { ACCOUNTS, BANK, DRAWINGS, ENTRIES, LEDGER, NOT_SAVED, OFFICE, POSTED, POWER, PREVIEW, TRIAL, WAITING, YEAR, YEARS, detail, entry } from './fixtures';
+import { ACCOUNTS, BANK, CLOSE_PREVIEW, DRAWINGS, ENTRIES, LEDGER, NOT_SAVED, OFFICE, POSTED, POWER, PREVIEW, TRIAL, WAITING, YEAR, YEARS, detail, entry } from './fixtures';
 
 /* Mahir 10.1 (docs/engineering/mahir-10.1-ledger-core-contract.md 7, 9, 11; pictures docs/design/mahir-10). */
 vi.mock('../api');
@@ -626,24 +627,25 @@ describe('Years & months', () => {
 
   it('shows the year and its months; locks a finished month and says why another cannot be locked', async () => {
     vi.mocked(api.lockMonth).mockRejectedValueOnce(refuse(409, 'MONTH_HAS_WAITING')).mockResolvedValue(YEAR);
+    vi.mocked(api.getClosePreview).mockResolvedValue(CLOSE_PREVIEW);
     open('/accounts/years', 'OWNER');
     const years = await screen.findByRole('table', { name: 'Financial saal' });
     expect(within(years).getByRole('row', { name: /2026-27/ })).toHaveTextContent('2026-2701 Jan 202730 Jun 2027Khula');
     // "Saal band karein" is a later slice: no dead button.
     expect(screen.queryByRole('button', { name: /Saal band/ })).not.toBeInTheDocument();
     const months = screen.getByRole('table', { name: 'Mahine' });
-    for (const name of ['Mahina', 'Halat', 'Kis ne band kiya', 'Kaam']) expect(within(months).getByRole('columnheader', { name })).toBeInTheDocument();
-    expect(within(months).getByRole('row', { name: /January 2027/ })).toHaveTextContent('January 2027BandImran Ahmed, 05 Feb 2027Dobara kholein');
-    expect(within(months).getByRole('row', { name: /March 2027/ })).toHaveTextContent('Khula2 entry Owner ki OK ke intezar mein');
-    expect(within(months).getByRole('row', { name: /April 2027/ })).toHaveTextContent('KhulaMahina abhi khatam nahi hua');
+    for (const name of ['Mahina', 'Halat', 'Khane ki laagat', 'Kis ne band kiya', 'Kaam']) expect(within(months).getByRole('columnheader', { name })).toBeInTheDocument();
+    expect(within(months).getByRole('row', { name: /January 2027/ })).toHaveTextContent(shortDays('January 2027Band–Imran Ahmed, 05 Feb 2027Dobara kholein'));
+    expect(within(months).getByRole('row', { name: /March 2027/ })).toHaveTextContent('KhulaAbhi nahi2 entry Owner ki OK ke intezar mein');
+    expect(within(months).getByRole('row', { name: /April 2027/ })).toHaveTextContent('Khula–Mahina abhi khatam nahi hua');
 
     await userEvent.click(screen.getByRole('button', { name: 'Mahina band karein: February 2027' }));
-    const dialog = screen.getByRole('dialog', { name: 'February 2027 band karein?' });
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Haan, band karein' }));
+    const dialog = screen.getByRole('dialog', { name: 'February 2027 band karein' });
+    await userEvent.click(await within(dialog).findByRole('button', { name: 'Mahina band karein' }));
     expect(await within(dialog).findByText(/Is mahine ki koi entry abhi Owner ki OK ka intezar kar rahi hai.*\(409 · MONTH_HAS_WAITING\)/)).toBeInTheDocument();
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Haan, band karein' }));
+    await userEvent.click(await within(dialog).findByRole('button', { name: 'Mahina band karein' }));
     expect(await screen.findByText('February 2027 band ho gaya')).toBeInTheDocument();
-    expect(api.lockMonth).toHaveBeenLastCalledWith('m-2', key);
+    expect(api.lockMonth).toHaveBeenLastCalledWith('m-2', [], key);
     await waitFor(() => expect(api.getYears).toHaveBeenCalledTimes(2));
   });
 
@@ -710,6 +712,8 @@ describe('Error texts', () => {
     // Mahir 10.3 contract 8.
     'MONTH_HAS_UNPOSTED', 'LINE_IS_SORTED', 'ALREADY_SORTED', 'SORT_BEFORE_LINE', 'LINE_NOT_FOUND', 'LINK_ACCOUNT_NOT_ALLOWED', 'METHOD_NOT_LINKABLE', 'EXPENSE_HEAD_NOT_FOUND',
     'PAYMENT_METHOD_NOT_FOUND', 'NO_OPENING', 'POSTING_OFF_HERE',
+    // Mahir 10.4b contract 5.
+    'MONTH_COUNT_MISSING', 'EARLIER_MONTH_OPEN', 'TRY_AGAIN',
     'NOT_SET_UP', 'YEAR_NOT_NEXT', 'ENTRY_IS_REVERSAL', 'ACCOUNT_NOT_FOUND', 'ENTRY_NOT_FOUND', 'MONTH_NOT_FOUND', 'PARTY_NOT_FOUND', 'IDEMPOTENCY_CONFLICT',
     'BILL_FILE_TOO_LARGE', 'BILL_FILE_TYPE_NOT_ALLOWED', 'BILL_FILE_INVALID', 'BILL_FILE_LIMIT', 'BILL_FILE_RATE_LIMITED', 'BILL_FILE_STORAGE_UNAVAILABLE',
     'BILL_FILE_NOT_FOUND', 'BILL_FILE_MISSING', 'BILL_FILE_INTEGRITY',

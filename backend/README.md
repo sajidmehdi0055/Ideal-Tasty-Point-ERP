@@ -137,6 +137,12 @@ Endpoints, response fields and error codes: [docs/engineering/stock-count-contra
 
 Contract: [mahir-10.3-counter-entries-contract.md](../docs/engineering/mahir-10.3-counter-entries-contract.md). Every API process posts the closed business days that have no entry yet: at start, then 60 s after each run ends (`src/accounts/application/counter-posting.ts`); several processes are safe. Setting `ACCOUNTS_WORKER` (`on` / `off`, default `on`): **`off` on every copy of the restaurant server**, where "Run now" is refused too. A day that fails is logged as `ACCOUNTS_DAY_NOT_POSTED` with its id and error code and tried again by the next run; POS and the day close never wait for it. At shutdown the day in progress commits or rolls back. A long write transaction in any database of the same PostgreSQL server delays the posting (the check for unfinished writers is server-wide). The migration needs `scripts/runtime-grants.sql` again.
 
+## Automatic entries from purchase and stock, month close (Mahir 10.4b)
+
+Contract: [mahir-10.4-purchase-stock-entries-contract.md](../docs/engineering/mahir-10.4-purchase-stock-entries-contract.md) sections 3 to 5. After the business days the same worker posts every bill, return, supplier payment part, changed old balance and approved wastage that has no entry yet, by the time it was written, one transaction each (`acc_post_event`). An event that fails is logged as `ACCOUNTS_EVENT_NOT_POSTED` with its kind, id and error code and tried again by the next run. A month of the books is locked only by `POST /api/accounts/months/:id/lock`: it posts the food cost from the month-end count and keeps its figures (`acc_month_close`). It waits up to 3 s for records that are just being saved, then answers `TRY_AGAIN`, and is refused with `ACCOUNTS_WORKER=off` like "Run now".
+
+**Upgrading to 10.4b:** stop the API, take a backup, run `npm run migrate` (migration `202612310830_accounts_purchase_stock_entries`; owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql`, start the new API and screens together. The migration stops, changes nothing and names table and row when an old amount is not a number (NaN), and when a branch with a chart has no active Owner. A NaN is corrected only with the Owner's decision, in one transaction as superuser: `BEGIN; SET LOCAL session_replication_role = replica; UPDATE ... WHERE id = ...; COMMIT;`, never with `DISABLE TRIGGER`. No audit row is written then: record who, when, table, id, old and new amount by hand, and run the migration again. A chart that exists gets the account "Kharid ka tax, wapas lena hai" (1320 or the next free code). The first run posts everything since the start day. Down is refused once such an entry, a closed month or a tax setting exists; then go forward with a new migration.
+
 ## Live notifications (ADR-0020 D-03, slice P1a)
 
 Endpoints, events, the stream and error codes: [docs/engineering/notifications-p1a-contract.md](../docs/engineering/notifications-p1a-contract.md). Design: [phase-p1-notifications-design.md](../docs/engineering/phase-p1-notifications-design.md) revision 3. Code: `src/platform/outbox/` (the writer), `src/inventory/domain/events.ts` (fact schemas), `src/inventory/persistence/outbox-events.ts` (producer hooks), `src/notifications/{domain,application,persistence,api}`.
@@ -321,6 +327,16 @@ Contract: [crm-3-follow-up-calls-contract.md](../docs/engineering/crm-3-follow-u
 Contract: [crm-4-special-days-contract.md](../docs/engineering/crm-4-special-days-contract.md). `GET /api/pos/special-days` (next 7 or 30 days, `crm.followup.manage`), `birthday` (MM-DD, without a year) and `special_days` on `POST` / `PATCH /api/pos/customers` and on one customer's answer, `special_date` on a follow-up call. The named days are written and read only with `crm.followup.manage`; no message is ever sent.
 
 **Upgrading to CRM-4:** stop the API, take a backup, run `npm run migrate` (migration `202612310800_pos_customer_special_days`; owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (without the new grants no customer can be saved and no call made), then start the new build and the new frontend together. The Down migration refuses once a birthday without a year, a named day or a call made for a special day exists.
+
+## CRM reports (CRM-5)
+
+Contract: [crm-5-reports-contract.md](../docs/engineering/crm-5-reports-contract.md). `GET /api/pos/crm-reports/{returning,returning/customers,top,calls,feedback,lists}` with `crm.followup.manage`, and the five reports as `.csv` with `customer.export` too. Reads only: no migration, no grant. The CSV of customers, complaints and reviews now gives the restaurant's time instead of UTC.
+
+## Due orders, average rate, Activity of customer days (0850, 0860, 0870)
+
+Contracts: [ui-counter-7-due-order-contract.md](../docs/engineering/ui-counter-7-due-order-contract.md), [fix-average-cost-and-item-list-contract.md](../docs/engineering/fix-average-cost-and-item-list-contract.md), [mahir-11.1-activity-contract.md](../docs/engineering/mahir-11.1-activity-contract.md) 5.
+
+**Upgrading:** stop the API, take a backup, run `npm run migrate` (migrations `202612310850_pos_due_orders`, `202612310860_inventory_average_rate_source`, `202612310870_activity_hide_customer_days`; owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (without it "Due" fails), then start the new build and the new frontend together. Forward only: the Down of 0850 refuses once a chart of accounts exists, the Down of 0860 once a wastage or production line was priced at the average rate or the default price. Rebuild the VPS live copy afterwards.
 
 ## Staff record (Mahir 11.5)
 

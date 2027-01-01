@@ -26,6 +26,8 @@ import { readDueItems } from './due-orders-sql.js';
 import {
   addAddress, createCounterCustomer, customerHistory, listAddresses, lookupCustomers, requestCustomerBlacklist, setCustomerBlacklist, updateAddress,
 } from './customer-address-store.js';
+import type { PutInDueInput } from '../domain/due-orders.js';
+import { putInDue, takeOutOfDue } from './due-write.js';
 import { findPayAndSendReplay, getBill, orderBill, payAndSend, payLater, reprintBill, unpaidOrders } from './pay-and-send.js';
 import { mapMenuRace } from './pg-pos-order-repository.js';
 import {
@@ -41,6 +43,8 @@ export class PgPosPaymentRepository implements PosPaymentRepository {
   }
   findPayAndSendReplay(retry: RetryKey, auth: AuthContext) { return findPayAndSendReplay(this.pool, auth, retry); }
   payLater(orderId: string, payment: PaymentInput, retry: RetryKey, auth: AuthContext) { return payLater(this.pool, auth, orderId, payment, retry); }
+  putInDue(orderId: string, input: PutInDueInput, auth: AuthContext) { return putInDue(this.pool, auth, orderId, input); }
+  takeOutOfDue(orderId: string, auth: AuthContext) { return takeOutOfDue(this.pool, auth, orderId); }
   orderBill(orderId: string, auth: AuthContext) { return orderBill(this.pool, auth, orderId); }
   getBill(id: string, auth: AuthContext) { return getBill(this.pool, auth, id); }
   reprint(id: string, auth: AuthContext) { return reprintBill(this.pool, auth, id); }

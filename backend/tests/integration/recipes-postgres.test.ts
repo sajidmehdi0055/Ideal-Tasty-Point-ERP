@@ -216,16 +216,20 @@ describe('recipes: refusals, idempotency, cost, lists, history (13.2 items 6 –
     expect((await save('Owner', size, body, headers)).json().version.status).toBe('REPLACED');
   });
 
-  it('8. cost with purchase.view (last purchase ÷ pack factor; WIP without price); without it the cost fields are absent on every recipe route', async () => {
+  it('8. cost with purchase.view (the average of the receipts, PKQ-313; a purchase record alone and a WIP item without a batch recipe: no rate); without it the cost fields are absent on every recipe route', async () => {
+    const before = (await h.ok('Owner', 'GET', `/api/inventory/recipes/${f.menu.pizza.large}`)).json();
+    expect(before.active.cost_total).toEqual({ known: '0.00', lines_without_price: 2 });
+    await f.receiveCheese();
     const detail = (await h.ok('Owner', 'GET', `/api/inventory/recipes/${f.menu.pizza.large}`)).json();
     const cheese = detail.active.lines.find((l: { item_id: string }) => l.item_id === f.cheese.id);
-    expect(cheese.cost).toEqual({ rate_per_base: '1450.00', rate_date: '2026-12-03', line_cost: '261.00', rate_source: 'PURCHASE' });
+    expect(cheese.cost).toEqual({ rate: '1450.000000', rate_per_base: '1450.00', line_cost: '261.00', rate_source: 'AVERAGE' });
     const dough = detail.active.lines.find((l: { item_id: string }) => l.item_id === f.dough.id);
-    expect(dough.cost).toEqual({ rate_per_base: null, rate_date: null, line_cost: null, rate_source: null });
+    expect(dough.cost).toEqual({ rate: null, rate_per_base: null, line_cost: null, rate_source: null });
     expect(detail.active.cost_total).toEqual({ known: '261.00', lines_without_price: 1 });
     const rates = (await h.ok('Owner', 'GET', `/api/inventory/recipe-rates?item_ids=${f.cheese.id},${f.dough.id}`)).json();
     expect(rates).toEqual(expect.arrayContaining([
-      { item_id: f.cheese.id, rate_per_base: '1450.00', rate_date: '2026-12-03' }, { item_id: f.dough.id, rate_per_base: null, rate_date: null },
+      { item_id: f.cheese.id, rate: '1450.000000', rate_per_base: '1450.00', rate_source: 'AVERAGE' },
+      { item_id: f.dough.id, rate: null, rate_per_base: null, rate_source: null },
     ]));
     // The Head may see and change recipes but not purchase rates.
     const head = (await h.ok('Head', 'GET', `/api/inventory/recipes/${f.menu.pizza.large}`)).json();

@@ -170,6 +170,24 @@ describe('Demand detail (ADR-0019 D-03)', () => {
     await waitFor(() => expect(api.sendFromDemand).toHaveBeenLastCalledWith('req-7', expect.objectContaining({ confirmNegative: true })));
   });
 
+  it('send dialog: 409 NO_STOCK_RECORD names the item of the refused line', async () => {
+    const line = DEMAND.lines[0]!;
+    vi.mocked(api.sendFromDemand).mockRejectedValue(
+      new ApiError(409, 'NO_STOCK_RECORD', 'lines[0]: Enter opening stock for this item at this location first', undefined, {
+        lines: [{ line_no: 1, item_id: line.item_id, location_id: MAIN_STORE.id }],
+      }),
+    );
+    render('STORE_KEEPER');
+    await userEvent.click(await screen.findByRole('button', { name: /Send from demand/ }));
+    const dialog = screen.getByRole('dialog', { name: 'Send from REQ-000007' });
+    const from = within(dialog).getByRole('combobox', { name: /From/ });
+    await waitFor(() => expect(within(from).getAllByRole('option').length).toBeGreaterThan(1));
+    await userEvent.selectOptions(from, MAIN_STORE.name);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Send transfer' }));
+    expect(await within(dialog).findByText(new RegExp(`^${line.item_name} has no stock entry at Main Store yet\\.`))).toBeInTheDocument();
+    expect(within(dialog).queryByText(/An item has no stock entry/)).not.toBeInTheDocument();
+  });
+
   it('send dialog: a demand changed meanwhile (409 QUANTITY_EXCEEDS_OPEN) asks to reload', async () => {
     vi.mocked(api.sendFromDemand).mockRejectedValue(new ApiError(409, 'QUANTITY_EXCEEDS_OPEN', 'A line sends more than may still be sent on the demand'));
     render('STORE_KEEPER');

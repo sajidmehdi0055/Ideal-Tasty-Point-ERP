@@ -1,6 +1,6 @@
 import type { Change, Json } from './activity-types.js';
 import {
-  created, date, dateText, hidden, isObject, named, qty, qtyText, rowsOf, rs, rsText, scalar, txt, words, yesNo, type ActionEntry, type DerivedField, type EachField, type ListField, type RowView,
+  created, date, dateText, hidden, isObject, NAME_MISSING, named, qty, qtyText, rowsOf, rs, rsText, scalar, txt, words, yesNo, type ActionEntry, type DerivedField, type EachField, type ListField, type RowView,
 } from './row-view.js';
 import { APPROVAL_WORDS, ORDER_TYPE_WORDS, PAY_KIND_WORDS, TAX_GROUP_WORDS, TAX_MODE_WORDS } from './words.js';
 
@@ -9,7 +9,7 @@ const ofSelf = (x: RowView) => x.text('order_number') ?? x.self('order');
 const ofOrderId = (x: RowView) => x.text('order_number') ?? x.name('order', x.after('order_id'));
 const ofBill = (x: RowView) => x.self('bill', 'order_number');
 /** "#15240", with its mark as printed "ITP-15240" (Mahir 11.3; `label` is built by POS). */
-const billNo = (number: string | null, label: string | null) => (label === null || label === number ? `#${number}` : label);
+const billNo = (number: string | null, label: string | null) => (label === null || label === number ? `#${number ?? NAME_MISSING}` : label);
 const billOf: DerivedField = { derive: x => [{ label: 'Bill', kind: 'text', before: null, after: billNo(x.text('bill_number'), x.text('bill_label')) }] };
 const ofRequest = (x: RowView) => x.info('approval', x.row.entity_id)?.order_number ?? null;
 const counterOf = (x: RowView) => x.name('shift', x.after('shift_id'));
@@ -190,6 +190,11 @@ export const ORDER_ENTRIES: Readonly<Record<string, ActionEntry>> = {
   'DISCOUNT REMOVE': {
     text: x => `ne order #${ofOrderId(x)} se discount hataya`, order: ofOrderId, fields: [rs('amount', 'Discount'), txt('remove_reason', 'Wajah')],
   },
+  // UI Counter 7 (contract 7). The rider it left and the customer's name are not shown: this row needs no right to see riders or customers.
+  'DUE_ORDER CREATE': {
+    text: x => `ne order #${ofOrderId(x)} Due mein dala, ${x.rs('amount_due')}`, order: ofOrderId, fields: [rs('amount_due', 'Lene hain')],
+  },
+  'DUE_ORDER UPDATE': { text: x => `ne order #${ofOrderId(x)} Due se nikala`, order: ofOrderId, fields: [] },
   'CANCELLATION CANCEL': {
     text: cancelText, where: approvalNote, order: ofOrderId,
     fields: [

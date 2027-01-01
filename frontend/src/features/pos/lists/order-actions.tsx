@@ -16,12 +16,8 @@ import type { OrderTicket, PosOrder, PosOrderRow } from '../types';
  * bill), Kitchen slip print (the department slip), and the rules of "Receive bill" and "Rider chunein".
  */
 
-/**
- * "Rider chunein": a delivery order not yet with a rider — the hand-over dialog's own rule for the orders it takes —
- * and not cancelled or written off (review MINOR: the server would refuse those).
- */
+/** "Rider chunein": a delivery order not yet with a rider — the hand-over dialog's own rule for the orders it takes. */
 export function riderAssignable(row: PosOrderRow): boolean {
-  if (row.payment_state === 'CANCELLED' || row.payment_state === 'WRITTEN_OFF') return false;
   return handoverCandidates([row], new Set()).length > 0;
 }
 
@@ -49,6 +45,11 @@ export function receivable(row: Pick<PosOrderRow, 'payment_state' | 'pending_app
  */
 export function editable(row: Pick<PosOrderRow, 'payment_state' | 'pending_approval'>): boolean {
   return row.payment_state === 'UNPAID' && !row.pending_approval;
+}
+
+/** UI Counter 7 "Due" (lock): `pos.payment.take`, unpaid at the counter or with a rider, no approval waiting; Market Delivery is on its customer's account only. */
+export function dueOffered(row: Pick<PosOrderRow, 'payment_state' | 'pending_approval' | 'order_type' | 'in_due_since'>, canTakePayment: boolean): boolean {
+  return canTakePayment && (row.payment_state === 'UNPAID' || row.payment_state === 'WITH_RIDER') && !row.pending_approval && !row.in_due_since && row.order_type !== 'MARKET_DELIVERY';
 }
 
 /** Mahir 2.4 "Refund": a paid order with no request waiting (the refund dialog's own rules decide the rest). */

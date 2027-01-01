@@ -3,6 +3,7 @@ import { Input } from '../../design-system/components';
 import { paisaOf } from '../pos/money';
 import { formatQuantity, unitLabel } from '../../lib/format';
 import type { BatchForm } from './editor-model';
+import { NoRateNote } from '../stock/components/RateNotes';
 import { costText, INSTRUCTIONS_MAX, quantityLabel, unitCostPaisa, type CostTotal } from './lines';
 
 /**
@@ -166,8 +167,9 @@ export function BatchCostCard({
               {total.withoutPrice} {total.withoutPrice === 1 ? 'line' : 'lines'} without rate
             </p>
           ) : null}
+          {total.withoutPrice > 0 ? <NoRateNote /> : null}
           <p className="text-[11.5px] text-ink-muted">
-            Rate = last purchase rate (abhi). Phase 4 ke baad average cost. &quot;Stock se kam hoga&quot; = Qty + Waste %.
+            Rate = aaj ka average rate (average na ho to default price). &quot;Stock se kam hoga&quot; = Qty + Waste %.
           </p>
         </>
       ) : (

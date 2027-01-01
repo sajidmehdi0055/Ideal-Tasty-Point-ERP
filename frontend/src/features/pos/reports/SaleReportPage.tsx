@@ -157,6 +157,7 @@ function aboutText({ by, from, to, total, lines }: SaleReport): string {
 }
 
 const EXTRA: { key: SaleAmount; label: string; kind: keyof typeof KIND_NAMES }[] = [
+  { key: 'due', label: 'Due orders', kind: 'DUE' },
   { key: 'written_off', label: 'Write-off', kind: 'WRITTEN_OFF' },
   { key: 'cancelled_later', label: 'Baad mein cancel', kind: 'CANCELLED_LATER' },
   { key: 'earlier_orders', label: 'Pehle ke din', kind: 'EARLIER_ORDERS' },

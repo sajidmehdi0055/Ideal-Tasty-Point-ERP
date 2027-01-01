@@ -282,7 +282,8 @@ function BulkEditScreen() {
           Only the first 1,000 items are shown. Pick a category or department to see the rest.
         </p>
       ) : null}
-      <div className="flex flex-col gap-4 xl:flex-row xl:items-start">
+      {/* Beside the grid only from 1536 px: at 1280 and 1366 the grid needs the whole width to keep the price in view, and the check sits above it. */}
+      <div className="flex flex-col-reverse gap-4 2xl:flex-row 2xl:items-start">
         <div className="min-w-0 flex-1 overflow-x-auto">{body}</div>
         <MenuCheckPanel reloadToken={checkToken} onFixed={() => reload.current()} />
       </div>
@@ -412,14 +413,14 @@ function BulkGrid({ rows, canPrice, categories, departments, drafts, conflicts, 
     <Table>
       <TableHead>
         <TableRow>
-          <TableHeaderCell className="w-28">Code</TableHeaderCell>
+          <TableHeaderCell className="min-w-[96px]">Code</TableHeaderCell>
           <TableHeaderCell className="min-w-[180px]">Item</TableHeaderCell>
           <TableHeaderCell className="min-w-[150px]">Urdu</TableHeaderCell>
           <TableHeaderCell className="min-w-[140px]">Category</TableHeaderCell>
           <TableHeaderCell className="min-w-[140px]">Department</TableHeaderCell>
           <TableHeaderCell className="w-14">Item on</TableHeaderCell>
           <TableHeaderCell className="min-w-[110px]">Size</TableHeaderCell>
-          <TableHeaderCell className="w-32 text-right">Rs</TableHeaderCell>
+          <TableHeaderCell className="min-w-[144px] text-right">Rs</TableHeaderCell>
           <TableHeaderCell className="w-14">On</TableHeaderCell>
         </TableRow>
       </TableHead>

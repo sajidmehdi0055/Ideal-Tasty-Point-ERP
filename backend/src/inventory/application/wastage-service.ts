@@ -1,7 +1,7 @@
 import { hasPermission, requireAuthenticated, requirePermission, type AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import { idempotencyKeyOf, requestHash } from '../../platform/idempotency/idempotency.js';
-import { csvFile, CSV_EXPORT_MAX_ROWS, num, text, type Cell } from '../../platform/text/csv.js';
+import { csvFile, CSV_EXPORT_MAX_ROWS, moment, num, text, type Cell } from '../../platform/text/csv.js';
 import { idSchema } from '../../platform/validation/schemas.js';
 import { hasVisible } from '../../platform/text/plain-text.js';
 import {
@@ -19,11 +19,11 @@ const given = (note: string | null | undefined) => (note === undefined || note =
 /** One export row as cells (the order export's cell rules, platform/text/csv.ts); value cells only with purchase.view. */
 function exportCells(row: WastageRow, withValue: boolean): Cell[] {
   const cells: Cell[] = [
-    text(row.at), text(row.business_date), text(row.source), text(row.wastage_number), text(row.kind), text(row.status), text(row.location?.name),
+    moment(row.at), text(row.business_date), text(row.source), text(row.wastage_number), text(row.kind), text(row.status), text(row.location?.name),
     text(row.department_name), text(row.item?.code), text(row.item?.name ?? row.size?.item_name), text(row.size?.size_name), text(row.order_type),
     num(row.quantity), text(row.pack_label ?? row.item?.base_uom ?? (row.size ? 'plate' : null)), num(row.quantity_base), text(row.item?.base_uom),
     text(row.reason), text(row.note), text(row.spare_reason), num(row.order_number), text(row.recorded_by?.name), text(row.decided_by?.name),
-    text(row.decided_at), text(row.decision_note),
+    moment(row.decided_at), text(row.decision_note),
   ];
   if (withValue) cells.push(num(row.value), text(row.value === undefined || row.value === null ? null : row.value_is_estimate ? 'ESTIMATE' : 'STORED'));
   return cells;

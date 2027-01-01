@@ -3,7 +3,7 @@ import { Badge, Button, Checkbox } from '../../design-system/components';
 import { ORDER_TYPE_LABELS, ORDER_TYPES, type OrderType } from '../pos/order-types';
 import { fitsOrderType, normaliseOrderTypes, orderTypesText } from './line-order-types';
 import { quantityLabel, totalCost, totalText } from './lines';
-import type { Money } from './types';
+import type { Qty } from './types';
 
 /**
  * Mahir 5.1 (mahir-5.1-packing-order-type-contract.md 1.5): the order-type
@@ -102,7 +102,7 @@ export interface PreviewRow {
   baseUom: string;
   base: bigint | null;
   orderTypes: OrderType[] | null;
-  rate: Money | null | undefined;
+  rate: Qty | null | undefined;
 }
 
 /** "Ready par kya kam hoga": per order type, the lines Ready would deduct and (with rates) their cost. */

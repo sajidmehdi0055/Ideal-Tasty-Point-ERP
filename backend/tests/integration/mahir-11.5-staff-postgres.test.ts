@@ -474,6 +474,35 @@ describe('"Kaam chhor diya" and "Wapas kaam par" (PKQ-387)', () => {
     expect((await leave('Owner', staff)).statusCode).toBe(200);
   });
 
+  it('an order put in Due is no longer with the rider; what else he has still stops him, and taking it out of Due does not give it back (UI Counter 7)', async () => {
+    const r = await rider();
+    const staff = await add('Manager', { rider: r.id });
+    const { orders } = await out(r.id, 2, '100');
+    const due = (order: string, more = '') => h.ok('Cashier', 'POST', `/api/pos/orders/${order}/due${more}`, {}, 200);
+    await due(orders[0]!);
+    expect((await leave('Manager', staff)).json()).toMatchObject({ error: 'RIDER_NOT_SETTLED', out_orders: 1, outstanding: '950.00' });
+    await due(orders[1]!);
+    expect((await h.call('Manager', 'PATCH', `/api/staff/${staff.id}`, { version: 1, rider: null })).json()).toMatchObject({ error: 'RIDER_NOT_SETTLED', out_orders: 0, outstanding: '100.00' });
+    expect((await settle(r.id)).statusCode).toBe(201);
+    const left = (await leave('Manager', staff)).json();
+    expect(left).toMatchObject({ done: { rider: 'OFF' }, staff: { rider: { active: false, out_orders: 0, outstanding: '0.00', debt: '0.00' } } });
+    await due(orders[0]!, '/remove');
+    expect(await riderRow(r.id)).toMatchObject({ active: false, out_orders: 0, outstanding: '0.00' });
+    // The customer pays either of them as before.
+    for (const order of orders) expect((await f.payLater('Cashier', order, f.payment('850.00', [f.cash('850.00')]))).statusCode).toBe(201);
+    expect((await back('Manager', left.staff)).json().staff.still_open).toEqual([]);
+  });
+
+  it('a waiter with an open and a Due order may leave, as he may be switched off: the orders keep his name', async () => {
+    const w = await waiter();
+    const staff = await add('Manager', { waiter: w.id });
+    const orders: string[] = [];
+    for (let i = 0; i < 2; i += 1) orders.push((await f.send('Cashier', { ...f.takeaway(f.burger(), '850.00'), order_type: 'DINE_IN', waiter_id: w.id })).id as string);
+    await h.ok('Cashier', 'POST', `/api/pos/orders/${orders[1]}/due`, { customer_name: 'Sara' }, 200);
+    expect((await leave('Manager', staff)).json().done.waiter).toBe('OFF');
+    for (const order of orders) expect(JSON.stringify((await h.ok('Manager', 'GET', `/api/pos/orders/${order}`)).json())).toContain(w.name);
+  });
+
   it('only change out still blocks; an old written-off debt does not, and is named', async () => {
     const r = await rider();
     const staff = await add('Manager', { rider: r.id });

@@ -49,6 +49,7 @@ describe('Minus stock (ADR-0018 D-03)', () => {
   it('lists every balance below zero in red, with since-when and the last movement', async () => {
     renderWithAuth(<MinusStockPage />, { route: '/stock/negative', permissions: NEGATIVE_VIEW });
     expect(screen.getByText('Loading minus stock…')).toBeInTheDocument();
+    expect(screen.getByText(/^Items whose balance went below zero through a transfer, a production or a sale by recipe\./)).toBeInTheDocument();
     const table = await screen.findByRole('table', { name: 'Minus stock' });
     const ghee = within(table).getByTestId('minus-row-item-ghee-loc-main-store');
     expect(ghee).toHaveTextContent('Ghee');
@@ -64,6 +65,9 @@ describe('Minus stock (ADR-0018 D-03)', () => {
     expect(lastChange).toHaveClass('text-danger-700');
     expect(rice).toHaveTextContent('Transfer extra out');
     expect(screen.getByText('2 balances below zero')).toBeInTheDocument();
+    // ADR-0025 and Mahir 5.4 (PKQ-122): not only transfers.
+    expect(screen.getByText(/through a transfer .*, a production that uses more of an ingredient than the location shows, or a sale made by recipe\./)).toBeInTheDocument();
+    expect(screen.queryByText(/Only transfers can take a balance below zero/)).not.toBeInTheDocument();
     expect(stockApi.listNegativeBalances).toHaveBeenCalledTimes(1);
 
     await userEvent.type(screen.getByRole('searchbox', { name: 'Search item or location' }), 'kitchen');

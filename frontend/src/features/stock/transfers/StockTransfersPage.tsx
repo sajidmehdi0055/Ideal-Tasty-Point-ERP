@@ -458,7 +458,7 @@ function StockTransfersContent({ canSend, canReceive, canCancel, canViewStock, c
       onChange={event => setSearch(event.target.value)}
       onClear={() => setSearch('')}
       {...(isWide ? { shortcutHint: '/' } : {})}
-      className={isWide ? 'w-[280px] [&_input]:h-9' : 'min-w-0 flex-1'}
+      className={isWide ? 'w-[320px] [&_input]:h-9' : 'min-w-0 flex-1'}
     />
   );
   const demandSelect = !isEmpty ? (

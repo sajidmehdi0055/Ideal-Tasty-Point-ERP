@@ -24,6 +24,11 @@ describe('the menu (UI-MENU-001)', () => {
     expect(crumbs[crumbs.length - 1]).toBe(label);
   });
 
+  it('Bulk edit and Price groups have their path above the page, under Settings and POS setup', () => {
+    expect(getBreadcrumb('/pos-setup/bulk')).toEqual({ title: 'Bulk edit', crumbs: ['Settings', 'POS setup', 'Bulk edit'] });
+    expect(getBreadcrumb('/pos-setup/price-groups')).toEqual({ title: 'Price groups', crumbs: ['Settings', 'POS setup', 'Price groups'] });
+  });
+
   it('finds the entry a page belongs to by its longest address', () => {
     expect(navPathFor('/pos')).toBe('/pos');
     expect(navPathFor('/pos/reports/day')).toBe('/pos/reports/day');

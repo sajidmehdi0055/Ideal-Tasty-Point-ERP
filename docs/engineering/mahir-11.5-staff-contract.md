@@ -110,7 +110,7 @@ New tests through the API: each row of section 8; rights of all roles and a cust
 
 ## 10. Migration proof (PostgreSQL 16)
 
-Fresh; second run a no-op; Up over real rows of 0820 with every activity row equal; Down gives the schema of 0820 again (dump compared) and refuses with a staff row, a changed position, a notification or an extra holder of a code; Up again; backup and restore with equal rows. The staff part is **appended to `activity_log` as it stands**, and the Down cuts off exactly that part, so 0830 (10.4b) may change the view without either losing the other's work. 0830 must be in before 0900 runs on a database that stays.
+Fresh; second run a no-op; Up over real rows of 0870 with every activity row equal; Down gives the schema of 0870 again (dump compared) and refuses with a staff row, a changed position, a notification or an extra holder of a code; Up again; backup and restore with equal rows. The staff part is **appended to `activity_log` as it stands**, and the Down cuts off exactly that part, so 0830 (10.4b) may change the view without either losing the other's work. 0830 must be in before 0900 runs on a database that stays.
 
 ## 11. Out of scope, open points
 
@@ -150,3 +150,10 @@ Everything above is built as written, with these points decided while building:
 Still for the Master at the merge: the record of section 1 into MODULE-BOUNDARIES.md.
 
 **Main 48bb4ee8 (fourth joint merge) taken in, 2026-12-31.** 0900 adds its part to main's `activity_log` as it stands (without `PAYMENT_PART`) and the Down gives main's schema back; proved from main's 0820. Bulk deliver and bulk payment (UI Counter 6) use the existing requests: a ticked bill's receipt leaves the other bills and the change on the rider, so he is still refused until all is settled (tested). 125 permission codes, 112 grantable.
+
+**Renumbered, 2027-01-01 (owner):** the migration was 202612310840 until the fifth joint merge; it is 202612310900_staff_record, so that it runs after main's 0830 to 0870. The text did not change. A database that ran it as 0840 must be rebuilt (only test copies of this branch).
+
+**Main 56b27e13 (fifth joint merge) taken in, 2027-01-01.**
+- 0900 adds its part to `activity_log` as main leaves it after 0870, and the Down gives main's schema and rows back. No Down goes further than 0870 in our tests: 0850 and 0860 refuse once a chart of accounts or an approved wastage exists.
+- "Due" (UI Counter 7): a hand-over that ended as `DUE` is no longer with the rider, so it does not stop him from leaving; his other orders and the change still do. Taking the order out of Due does not give it back to him. No code changed: POS counts only hand-overs that are `OUT`.
+- A waiter with open or Due orders may leave, as he may be switched off on the Waiters screen; the orders keep his name.

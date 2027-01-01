@@ -32,6 +32,7 @@ import { byName } from '../catalog-settings/shared';
 import { listItems, useItemLevelsRefresh } from './api';
 import { forgetItemList, heldItemList, holdItemList } from './list-store';
 import { itemColumns, ItemTable, type ItemColumnAccess } from './components/ItemTable';
+import { hasNoPrice } from './components/PricesLevelsTab';
 import { NEEDS_REORDER, type Item, type ItemValueSummary, type PrimaryItemType } from './types';
 
 /** Mahir 4.1 filter pills (client-side on the loaded list). */
@@ -99,7 +100,7 @@ function buildStockTiles(items: Item[] | null, summary: ItemValueSummary | null)
     tiles.push({ id: 'below_reorder', label: 'Below reorder', value: below, note: 'on the Reorder list' });
   }
   if (summary) {
-    tiles.push({ id: 'no_price', label: 'No price', value: summary.items_without_price, note: 'no receipt and no default price', tone: 'neutral' });
+    tiles.push({ id: 'no_price', label: 'No price', value: summary.items_without_price, note: 'only active items', tone: 'neutral' });
   }
   return tiles;
 }
@@ -244,7 +245,7 @@ function ItemListContent({ canCreate, canEdit, access }: { canCreate: boolean; c
   const shownItems = useMemo(() => {
     let list = showInactive ? items : items.filter(item => item.active);
     if (levelFilter === 'reorder') list = list.filter(item => item.levels && NEEDS_REORDER.includes(item.levels.status));
-    if (levelFilter === 'no_price') list = list.filter(item => item.levels && 'avg_cost' in item.levels && !item.levels.avg_cost);
+    if (levelFilter === 'no_price') list = list.filter(item => item.levels && hasNoPrice(item.levels));
     return list;
   }, [items, showInactive, levelFilter]);
 
@@ -360,6 +361,12 @@ function ItemListContent({ canCreate, canEdit, access }: { canCreate: boolean; c
             </>
           }
         />
+
+        {status === 'live' && levelFilter === 'no_price' && shownItems.some(item => !item.active) ? (
+          <p role="status" className="px-4 pb-3 text-xs text-ink-secondary">
+            Inactive items are included in this list; the “No price” card counts active items only.
+          </p>
+        ) : null}
 
         {status === 'live' && truncated ? <TruncationBanner className="mx-4 mb-3" /> : null}
 

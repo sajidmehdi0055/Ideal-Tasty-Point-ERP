@@ -5,7 +5,8 @@ import { CircleAlertIcon, InfoIcon, PlusIcon } from '../../design-system/icons';
 import { ApiError } from '../../lib/api-client';
 import { useCan } from '../../lib/auth';
 import { NO_PERMISSION_MESSAGE } from '../../lib/auth-types';
-import { formatDate, formatQuantity, unitLabel } from '../../lib/format';
+import { formatQuantity, unitLabel } from '../../lib/format';
+import { NoRateNote } from '../stock/components/RateNotes';
 import { newIdempotencyKey } from '../stock/receiving/idempotency';
 import { useNotifications } from '../notifications/NotificationsProvider';
 import { getRecipe, getRecipeRates, listItemPacks, saveRecipe, setRecipeGroup, type RecipeMode } from './api';
@@ -29,7 +30,6 @@ import {
   type FormErrors,
   type LineErrors,
   type PackOption,
-  type Rate,
 } from './editor-model';
 import {
   checkExtraCost,
@@ -53,7 +53,7 @@ import { OrderTypeCell, ReadyPreview } from './OrderTypePicker';
 import { RecipeReviewDialog } from './RecipeReview';
 import { groupChoiceOptions, groupLabel, useRecipeGroups } from './RecipeGroups';
 import { ScaleDialog } from './ScaleDialog';
-import type { RecipeDetail, RecipeGroupRef, RecipeLine } from './types';
+import type { LineRate, RecipeDetail, RecipeGroupRef, RecipeLine } from './types';
 
 /**
  * Recipe editor `/stock/recipes/:targetId` (docs/engineering/rcp-1-prd-0-contract.md
@@ -308,12 +308,12 @@ function RecipeForm({ detail, mode, initial, onSaved, onStale, onPending }: Reci
   const [knownPacks, setKnownPacks] = useState<Map<string, { factor: string; label: string }>>(() => packsOfLines(active?.lines ?? []));
   const savedFactors = useMemo(() => new Map([...knownPacks].map(([id, pack]) => [id, pack.factor])), [knownPacks]);
   const [packs, setPacks] = useState<Map<string, PackOption[]>>(new Map());
-  const [rates, setRates] = useState<Map<string, Rate>>(
+  const [rates, setRates] = useState<Map<string, LineRate>>(
     () =>
       new Map(
         (active?.lines ?? [])
           .filter(line => line.cost)
-          .map(line => [line.item_id, { rate_per_base: line.cost?.rate_per_base ?? null, rate_date: line.cost?.rate_date ?? null, source: line.cost?.rate_source ?? null }]),
+          .map(line => [line.item_id, line.cost!]),
       ),
   );
   const requested = useRef<{ packs: Set<string>; rates: Set<string> }>({ packs: new Set(), rates: new Set() });
@@ -340,7 +340,7 @@ function RecipeForm({ detail, mode, initial, onSaved, onStale, onPending }: Reci
         getRecipeRates(missing).then(
           list => setRates(current => {
             const next = new Map(current);
-            for (const rate of list) next.set(rate.item_id, { rate_per_base: rate.rate_per_base, rate_date: rate.rate_date });
+            for (const rate of list) next.set(rate.item_id, rate);
             return next;
           }),
           () => missing.forEach(itemId => requested.current.rates.delete(itemId)),
@@ -527,7 +527,7 @@ function RecipeForm({ detail, mode, initial, onSaved, onStale, onPending }: Reci
     const stock = base === null ? null : isBatch ? stockBaseOf(base, line.waste) : base;
     return { line, base, stock, rate, packChange };
   });
-  const total = totalCost(costRows.filter(row => row.line.item).map(row => ({ base: row.stock, rate: row.rate?.rate_per_base })));
+  const total = totalCost(costRows.filter(row => row.line.item).map(row => ({ base: row.stock, rate: row.rate?.rate })));
   const headerErrors = { output: errors.output, extraCost: errors.extraCost, instructions: errors.instructions };
   const outputValue = checkLineQuantity(batchForm.output);
   const extraValue = checkExtraCost(batchForm.extraCost);
@@ -719,12 +719,12 @@ function RecipeForm({ detail, mode, initial, onSaved, onStale, onPending }: Reci
                   {showCost ? (
                     <td className="px-2 py-2 text-[12.5px]" data-testid={`cost-${index}`}>
                       {line.item ? (
-                        rate?.rate_per_base ? (
+                        rate?.rate && rate.rate_per_base ? (
                           <span>
                             {rateText(rate.rate_per_base, line.item.base_uom)}
-                            {rate.rate_date ? <span className="text-ink-muted"> ({formatDate(rate.rate_date).slice(0, 6)})</span> : null}
-                            {rate.source === 'BATCH_RECIPE' ? <span className="text-ink-muted"> (batch)</span> : null}
-                            {stock !== null ? <strong> → {costText(lineCostPaisa(stock, rate.rate_per_base))}</strong> : null}
+                            {rate.rate_source === 'BATCH_RECIPE' ? <span className="text-ink-muted"> (batch)</span> : null}
+                            {rate.rate_source === 'DEFAULT' ? <span className="text-ink-muted"> (default)</span> : null}
+                            {stock !== null ? <strong> → {costText(lineCostPaisa(stock, rate.rate))}</strong> : null}
                           </span>
                         ) : rate ? (
                           <span className="text-ink-muted">{isBatch ? 'no rate' : 'no price'}</span>
@@ -782,11 +782,12 @@ function RecipeForm({ detail, mode, initial, onSaved, onStale, onPending }: Reci
               baseUom: row.line.item?.base_uom ?? '',
               base: row.base,
               orderTypes: row.line.orderTypes,
-              rate: row.rate?.rate_per_base,
+              rate: row.rate?.rate,
             }))}
         />
       ) : null}
       </div>
+      {showCost && !isBatch && total.withoutPrice > 0 ? <NoRateNote /> : null}
 
       {editable ? (
         <>
@@ -858,7 +859,7 @@ function RecipeForm({ detail, mode, initial, onSaved, onStale, onPending }: Reci
             setKnownPacks(current => new Map([...current, ...packsOfLines(source.active?.lines ?? [])]));
             setRates(current => {
               const next = new Map(current);
-              for (const line of source.active?.lines ?? []) if (line.cost) next.set(line.item_id, { rate_per_base: line.cost.rate_per_base, rate_date: line.cost.rate_date });
+              for (const line of source.active?.lines ?? []) if (line.cost) next.set(line.item_id, line.cost);
               return next;
             });
             setErrors({});

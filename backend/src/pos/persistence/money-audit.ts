@@ -13,7 +13,9 @@ export type MoneyAuditEntity = 'SHIFT' | 'BILL' | 'CUSTOMER' | 'PAYMENT_METHOD' 
   /* Mahir parity 1.2 (mahir-1.2-customer-address-contract.md 2.4). */
   | 'CUSTOMER_ADDRESS'
   /* Mahir parity 1.10 (mahir-1.10-top-bar-contract.md 5.1). */
-  | 'EXPENSE_HEAD';
+  | 'EXPENSE_HEAD'
+  /* UI Counter 7. */
+  | 'DUE_ORDER';
 
 /** One pos_money_audit row (pos-3-contract.md 12): append-only, same transaction; actor, role, session. */
 export async function appendMoneyAudit(client: Db, auth: AuthContext, entry: {

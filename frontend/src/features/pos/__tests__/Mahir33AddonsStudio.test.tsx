@@ -56,11 +56,11 @@ describe('Mahir 3.3: Add-ons studio (D-1, D-2)', () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  it('rule text: "0 se 3 · ikhtiyari", "1 · lazmi", no limit "0 se koi had nahi · ikhtiyari"', () => {
+  it('rule text: "0 se 3 · ikhtiyari", "1 · lazmi", no limit "Marzi se, jitne chahein · ikhtiyari"', () => {
     expect(ruleText(addonRule({ min_select: 0, max_select: 3 }))).toBe('0 se 3 · ikhtiyari');
     expect(ruleText(addonRule({ min_select: 1, max_select: 1 }))).toBe('1 · lazmi');
-    expect(ruleText(addonRule({}))).toBe('0 se koi had nahi · ikhtiyari');
-    expect(ruleText(addonRule({ min_select: 2, max_select: null }))).toBe('2 se koi had nahi · lazmi');
+    expect(ruleText(addonRule({}))).toBe('Marzi se, jitne chahein · ikhtiyari');
+    expect(ruleText(addonRule({ min_select: 2, max_select: null }))).toBe('Kam se kam 2 · lazmi');
   });
 
   it('lists the groups with their rule; the first group opens in the studio with its rule and ticked items', async () => {
@@ -69,7 +69,7 @@ describe('Mahir 3.3: Add-ons studio (D-1, D-2)', () => {
     const extras = await screen.findByTestId('addon-group-f1');
     expect(within(extras).getByTestId('addon-rule-text')).toHaveTextContent('0 se 3 · ikhtiyari');
     expect(within(screen.getByTestId('addon-group-f3')).getByTestId('addon-rule-text')).toHaveTextContent('1 · lazmi');
-    expect(within(screen.getByTestId('addon-group-f7')).getByTestId('addon-rule-text')).toHaveTextContent('0 se koi had nahi · ikhtiyari');
+    expect(within(screen.getByTestId('addon-group-f7')).getByTestId('addon-rule-text')).toHaveTextContent('Marzi se, jitne chahein · ikhtiyari');
     expect(screen.getByRole('button', { name: 'Open Extras in the studio' })).toHaveAttribute('aria-pressed', 'true');
     expect(within(studio()).getByLabelText('Kam se kam')).toHaveValue('0');
     expect(within(studio()).getByLabelText('Zyada se zyada')).toHaveValue('3');
@@ -228,7 +228,7 @@ describe('Mahir 3.3: Counter item window (D-3)', () => {
     const user = userEvent.setup();
     render(<ItemSheet item={old.items.get('a1')!} index={old} onAdd={() => undefined} onClose={() => undefined} />);
     expect(screen.queryByText('Lazmi')).not.toBeInTheDocument();
-    expect(screen.getByTestId('addon-rule')).toHaveTextContent('0 se koi had nahi');
+    expect(screen.getByTestId('addon-rule')).toHaveTextContent('Marzi se, jitne chahein');
     await user.click(screen.getByRole('button', { name: 'Medium 1,200' }));
     expect(screen.getByRole('button', { name: 'Add' })).toBeEnabled();
   });

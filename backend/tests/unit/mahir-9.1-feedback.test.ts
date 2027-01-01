@@ -106,7 +106,9 @@ describe('CSV', () => {
   };
   it('one row per entry, formulas guarded, empty cells for nothing', () => {
     expect(complaintsCsv([row]).split('\r\n')[1])
-      .toBe(`SH-0001,2026-12-24T05:00:00.000000Z,7,"'=HYPERLINK(""x"")",'+92 300 1234567,OTHER,"Kuch, aur",LOW,OPEN,true,,`);
-    expect(reviewsCsv([review]).split('\r\n')[1]).toBe("2026-12-24T05:00:00.000000Z,,Ali,,2,,5,true,'@x,Sana,true,");
+      .toBe(`SH-0001,2026-12-24 10:00:00,7,"'=HYPERLINK(""x"")",'+92 300 1234567,OTHER,"Kuch, aur",LOW,OPEN,true,,`);
+    // The restaurant's time, not UTC (bug list 8).
+    expect(complaintsCsv([{ ...row, due_at: '2026-12-30T21:26:00.000000Z' }])).toMatch(/,2026-12-31 02:26:00\r\n$/);
+    expect(reviewsCsv([review]).split('\r\n')[1]).toBe("2026-12-24 10:00:00,,Ali,,2,,5,true,'@x,Sana,true,");
   });
 });

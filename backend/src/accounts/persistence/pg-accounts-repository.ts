@@ -13,13 +13,17 @@ import { UPLOAD_FILE_EXTENSION } from '../../platform/files/file-types.js';
 import { assertSameRequest } from '../../platform/idempotency/idempotency.js';
 import { paisa } from '../../platform/text/money.js';
 import { fieldOf, isUniqueViolation } from '../../platform/pg-errors.js';
+import { readStockValueAt } from '../../inventory/application/accounts-read-contract.js';
 import { readLinkSources } from '../../pos/application/accounts-read-contract.js';
 import type { AccountsRepository, CheckNames, EntryPageQuery, EntryRetry, EntryScope, ServableEntryFile, ToSortPageQuery } from '../application/accounts-repository.js';
 import { CHART_SEED, type SystemKey } from '../domain/chart.js';
 import {
-  alreadySorted, buildChecks, LINKABLE_METHOD_KINDS, sortBeforeLine, TO_SORT_KEYS, type Checks, type Links, type LinkSource, type PendingDay, type PostingAnswer,
+  alreadySorted, buildChecks, LINKABLE_METHOD_KINDS, sortBeforeLine, TO_SORT_KEYS, type Links, type LinkSource, type PendingDay, type PostingAnswer,
   type SortInput, type ToSortFilters, type ToSortLine, type ToSortPage,
 } from '../domain/counter.js';
+import {
+  buildPurchaseChecks, joinChecks, type Checks, type ClosePreviewData, type EventAnswer, type PendingEvent, type PurchaseTax, type SortPair,
+} from '../domain/stock-entries.js';
 import {
   checkBalanced, ENTRY_FILE_LIMIT, firstYearEnd, formatEntryNumber, notBalanced, partyRequired, yearName, type Account, type AccountInput, type AccountListQuery,
   type AccountPatch, type DecisionInput, type EntryDetailData, type EntryFile, type EntryFilters, type EntryInput, type EntryRecord, type LedgerQuery,
@@ -29,14 +33,16 @@ import {
   checkTypedLines, openingAccountNotTyped, openingLines, openingNarration, type OpeningBalances, type OpeningBlocker, type OpeningInput, type OpeningPreview,
   typedAccounts, withSaved,
 } from '../domain/opening.js';
-import { booksStart, checkFigures, LINK_COLUMN, linksOf, pendingDays, sortTargets, toSortExport, toSortPage } from './counter-sql.js';
+import { booksStart, checkFigures, LINK_COLUMN, linksOf, pendingDays, sortTargets, toSortExport, toSortLines, toSortPage } from './counter-sql.js';
+import { monthFigures, monthState, pendingEvents, purchaseCheckFigures, purchaseTaxOf, sortPairs } from './stock-sql.js';
 import { answeredZero, cutOffIsValid, newCutOff, openingBlockers, openingEntry, openingFiguresOf, openingPlace, type OpeningPlace } from './opening-sql.js';
 import { accountRows, entryDetail, entryFiles, entryRows, ledgerOf, trialBalanceOf, yearRows, yearsData } from './ledger-sql.js';
 
 /**
  * Mahir parity slices 10.1 (docs/engineering/mahir-10.1-ledger-core-contract.md 3, 4, 7) and 10.2 (opening balances,
  * mahir-10.2-opening-balances-contract.md 2 to 5; reads in opening-sql.ts) and 10.3 (entries from the counter,
- * mahir-10.3-counter-entries-contract.md 2, 5 to 8; reads in counter-sql.ts). Every write is one READ
+ * mahir-10.3-counter-entries-contract.md 2, 5 to 8; reads in counter-sql.ts) and 10.4b (entries from purchase and stock,
+ * mahir-10.4-purchase-stock-entries-contract.md 3 to 5; reads in stock-sql.ts). Every write is one READ
  * COMMITTED transaction. An entry, decision or reversal: request lock → the first record of the same key → the acting
  * user's row → the checks → the insert-only rows; the database guards take the locks in the order of contract 4
  * (month row FOR SHARE → the entry's lock → the counter row), repeat the checks, give the number and write the audit
@@ -71,7 +77,13 @@ const monthNotOver = () => new AppError(409, 'MONTH_NOT_OVER', 'A month can be l
 const monthHasWaiting = (details?: Record<string, unknown>) =>
   new AppError(409, 'MONTH_HAS_WAITING', 'An entry of this month still waits for the Owner; approve or reject it first', details);
 const monthHasUnposted = (details?: Record<string, unknown>) =>
-  new AppError(409, 'MONTH_HAS_UNPOSTED', 'A business day of this month is still open or has no entry yet', details);
+  new AppError(409, 'MONTH_HAS_UNPOSTED', 'A business day, bill, payment or wastage of this month has no entry yet', details);
+const monthCountMissing = (details?: Record<string, unknown>) =>
+  new AppError(409, 'MONTH_COUNT_MISSING', 'A place was not counted on the last day of this month; only the Owner may lock it nevertheless', details);
+const earlierMonthOpen = (details?: Record<string, unknown>) => new AppError(409, 'EARLIER_MONTH_OPEN', 'Months are locked in order; lock the earlier one first', details);
+const monthNotFound = () => new AppError(404, 'MONTH_NOT_FOUND', 'Month not found');
+const tryAgain = () => new AppError(409, 'TRY_AGAIN', 'Another record is just being saved; try again in a moment');
+const readOnlyCopy = () => new AppError(409, 'POSTING_OFF_HERE', 'Automatic entries are written on the restaurant server only, not on this copy');
 const lineIsSorted = () => new AppError(409, 'LINE_IS_SORTED', 'A line of this entry is already sorted; reverse the sorting first');
 const lineNotFound = (details?: Record<string, unknown>) => new AppError(404, 'LINE_NOT_FOUND', 'This line is not in the list to sort', details);
 const linkNotAllowed = () => new AppError(409, 'LINK_ACCOUNT_NOT_ALLOWED',
@@ -136,6 +148,10 @@ const GUARD_ERRORS: Readonly<Record<string, () => AppError>> = {
   LINE_NOT_FOUND: lineNotFound,
   ALREADY_SORTED: alreadySorted,
   SORT_BEFORE_LINE: sortBeforeLine,
+  // Migration 202612310830 (10.4b). MONTH_CLOSE_REQUIRED and PURCHASE_TAX_UNCHANGED cannot come from the API: a 500 with a log line.
+  MONTH_COUNT_MISSING: monthCountMissing,
+  EARLIER_MONTH_OPEN: earlierMonthOpen,
+  MONTH_NOT_FOUND: monthNotFound,
 };
 const BLOCKER_ERRORS: Readonly<Record<OpeningBlocker, (place: OpeningPlace) => AppError>> = {
   OPENING_TOO_EARLY: openingTooEarly,
@@ -350,33 +366,94 @@ export class PgAccountsRepository implements AccountsRepository {
     });
   }
 
-  setMonthState(monthId: string, action: 'LOCK' | 'REOPEN', reason: string | null, auth: AuthContext): Promise<YearData | null> {
+  setMonthState(monthId: string, action: 'LOCK' | 'REOPEN', reason: string | null, auth: AuthContext, acceptUncounted: readonly string[] = []): Promise<YearData | null> {
+    if (action === 'LOCK') return this.closeMonth(monthId, acceptUncounted, auth);
     return this.change(auth, async (client, actor) => {
-      if (action === 'REOPEN' && actor.role !== 'OWNER') throw ownerOnly();
-      // The month row is taken first: this waits for every posting that holds it, and the checks see what they committed.
-      const month = (await client.query<{ year_id: string; status: 'OPEN' | 'LOCKED'; year_status: string; over: boolean; start_date: string; end_date: string }>(
-        `SELECT m.year_id, m.status, y.status AS year_status, (m.end_date < acc_today()) AS over,
-                to_char(m.start_date, 'YYYY-MM-DD') AS start_date, to_char(m.end_date, 'YYYY-MM-DD') AS end_date
-         FROM acc_month m JOIN acc_year y ON y.id = m.year_id WHERE m.id = $1 AND m.branch_id = $2 FOR UPDATE OF m`,
+      if (actor.role !== 'OWNER') throw ownerOnly();
+      const month = (await client.query<{ year_id: string; status: 'OPEN' | 'LOCKED'; year_status: string }>(
+        `SELECT m.year_id, m.status, y.status AS year_status FROM acc_month m JOIN acc_year y ON y.id = m.year_id WHERE m.id = $1 AND m.branch_id = $2 FOR UPDATE OF m`,
         [monthId, auth.branchId])).rows[0];
       if (!month) return null;
-      const target = action === 'LOCK' ? 'LOCKED' : 'OPEN';
-      if (month.status === target) throw monthStateChanged();
+      if (month.status === 'OPEN') throw monthStateChanged();
       if (month.year_status === 'CLOSED') throw yearClosed();
-      if (action === 'LOCK') {
-        if (!month.over) throw monthNotOver();
-        // Its own statement, after the row lock: it sees the entries of the postings the lock waited for.
-        const waiting = (await client.query<{ n: number }>(
-          `SELECT count(*)::int AS n FROM acc_entry e JOIN acc_month m ON m.id = $1 AND e.branch_id = m.branch_id AND e.entry_date BETWEEN m.start_date AND m.end_date
-           WHERE e.needs_decision AND NOT EXISTS (SELECT 1 FROM acc_entry_decision d WHERE d.entry_id = e.id)`, [monthId])).rows[0]!.n;
-        if (waiting > 0) throw monthHasWaiting({ waiting_entries: waiting });
-        const unposted = (await pendingDays(client, auth.branchId)).filter(day => day.business_date >= month.start_date && day.business_date <= month.end_date);
-        if (unposted.length > 0) throw monthHasUnposted({ unposted_days: unposted.map(({ day_id, business_date, reason: why }) => ({ day_id, business_date, reason: why })) });
-      }
-      await client.query('UPDATE acc_month SET status = $3, changed_by = $4, reason = $5 WHERE id = $1 AND branch_id = $2',
-        [monthId, auth.branchId, target, actor.id, reason]);
+      await client.query(`UPDATE acc_month SET status = 'OPEN', changed_by = $3, reason = $4 WHERE id = $1 AND branch_id = $2`, [monthId, auth.branchId, actor.id, reason]);
       return (await yearRows(client, auth.branchId, month.year_id))[0]!;
     });
+  }
+
+  /**
+   * Contract 10.4, 4: acc_close_month posts the food cost and locks, as the first statement of its transaction (nothing of
+   * ours is locked before, or it could never settle). NOT_SETTLED: a record is just being saved; begun again for up to SETTLE_MS.
+   */
+  private async closeMonth(monthId: string, accepted: readonly string[], auth: AuthContext): Promise<YearData> {
+    for (const until = Date.now() + SETTLE_MS; ;) {
+      const year = await this.tryClose(monthId, accepted, auth);
+      if (year) return year;
+      if (Date.now() >= until) throw tryAgain();
+      await sleep(SETTLE_POLL_MS);
+    }
+  }
+
+  private async tryClose(monthId: string, accepted: readonly string[], auth: AuthContext): Promise<YearData | null> {
+    try {
+      return await inTransaction(this.pool, 'BEGIN', async client => {
+        const answer = (await client.query<{ answer: 'LOCKED' | 'NOT_SETTLED' | 'READ_ONLY_COPY' }>(
+          'SELECT acc_close_month($1, $2, $3, $4::uuid[]) AS answer', [auth.branchId, monthId, auth.userId, accepted])).rows[0]!.answer;
+        if (answer === 'READ_ONLY_COPY') throw readOnlyCopy();
+        if (answer === 'NOT_SETTLED') return null;
+        const { year_id: yearId } = (await client.query<{ year_id: string }>('SELECT year_id FROM acc_month WHERE id = $1', [monthId])).rows[0]!;
+        return (await yearRows(client, auth.branchId, yearId))[0]!;
+      });
+    } catch (error) {
+      const mapped = mapAccountsGuard(error);
+      throw mapped instanceof AppError ? await this.withMonthDetails(mapped, monthId, auth) : mapped;
+    }
+  }
+
+  /** The refusal with what the page names: read after the rolled-back try, so in the rarest case it is already less. */
+  private async withMonthDetails(refusal: AppError, monthId: string, auth: AuthContext): Promise<AppError> {
+    const NAMED: Readonly<Record<string, (details: Record<string, unknown>) => AppError>> = {
+      MONTH_HAS_WAITING: monthHasWaiting, MONTH_HAS_UNPOSTED: monthHasUnposted, EARLIER_MONTH_OPEN: earlierMonthOpen, MONTH_COUNT_MISSING: monthCountMissing,
+    };
+    const named = Object.hasOwn(NAMED, refusal.code) ? NAMED[refusal.code] : undefined;
+    if (!named) return refusal;
+    return this.snapshot(async client => {
+      if (refusal.code === 'MONTH_COUNT_MISSING') return named({ places: (await monthFigures(client, auth.branchId, monthId)).uncounted });
+      const state = (await monthState(client, auth.branchId, monthId))!;
+      if (refusal.code === 'MONTH_HAS_WAITING') return named({ waiting_entries: state.waiting_entries });
+      if (refusal.code === 'EARLIER_MONTH_OPEN') return named({ earlier_month: state.earlier_month });
+      return named({ unposted_days: state.unposted_days, unposted_events: state.unposted_events });
+    });
+  }
+
+  closePreview(monthId: string, auth: AuthContext): Promise<ClosePreviewData | null> {
+    return this.snapshot(async client => {
+      if (!await isSetUp(client, auth.branchId)) throw notSetUp();
+      const state = await monthState(client, auth.branchId, monthId);
+      if (!state) return null;
+      const { of_books: ofBooks, ...month } = state;
+      return { ...month, ...(ofBooks ? await monthFigures(client, auth.branchId, monthId) : { figures: null, uncounted: [], unvalued: [] }) };
+    });
+  }
+
+  purchaseTax(auth: AuthContext): Promise<PurchaseTax> {
+    return this.snapshot(async client => {
+      if (!await isSetUp(client, auth.branchId)) throw notSetUp();
+      return purchaseTaxOf(client, auth.branchId);
+    });
+  }
+
+  async setPurchaseTax(claimedBack: boolean, auth: AuthContext): Promise<PurchaseTax> {
+    await this.change(auth, async (client, actor) => {
+      if (actor.role !== 'OWNER') throw ownerOnly();
+      if (!await isSetUp(client, auth.branchId)) throw notSetUp();
+      // The guard's own lock, taken before the comparison: the same choice again writes nothing.
+      await lock(client, `acc_purchase_tax:${auth.branchId}`);
+      const inForce = (await client.query<{ claimed: boolean }>('SELECT acc_purchase_tax_claimed($1, clock_timestamp()) AS claimed', [auth.branchId])).rows[0]!.claimed;
+      if (inForce === claimedBack) return;
+      await client.query('INSERT INTO acc_purchase_tax_setting (id, branch_id, claimed_back, created_by) VALUES ($1, $2, $3, $4)', [randomUUID(), auth.branchId, claimedBack, actor.id]);
+    });
+    return this.purchaseTax(auth);
   }
 
   async createEntry(input: EntryInput, retry: EntryRetry, auth: AuthContext): Promise<EntryDetailData> {
@@ -560,10 +637,25 @@ export class PgAccountsRepository implements AccountsRepository {
   }
 
   async checks(month: string, names: CheckNames, auth: AuthContext): Promise<Checks> {
+    const lockedEnd = (await this.pool.query<{ last_day: string }>(
+      `SELECT to_char(end_date, 'YYYY-MM-DD') AS last_day FROM acc_month WHERE branch_id = $1 AND start_date = $2::date AND status = 'LOCKED'`, [auth.branchId, `${month}-01`])).rows[0]?.last_day;
+    // Only for information beside S-9b, so not of the snapshot below.
+    const reportValue = lockedEnd === undefined ? null : await readStockValueAt(this.pool, auth, lockedEnd);
     return this.snapshot(async client => {
       if (!await isSetUp(client, auth.branchId)) throw notSetUp();
       const books = await booksStart(client, auth.branchId);
-      return buildChecks(month, books?.start_date ?? null, new Date().toISOString(), await checkFigures(client, auth.branchId, month, books), names);
+      const counter = buildChecks(month, books?.start_date ?? null, new Date().toISOString(), await checkFigures(client, auth.branchId, month, books), names);
+      const purchase = await purchaseCheckFigures(client, auth.branchId, month, reportValue);
+      return joinChecks(counter, books === null || purchase === null
+        ? { suppliers: [], stock: [], closing_stock: null, late: [], unrated_wastage: [], pending_events: [] } : buildPurchaseChecks(books.start_date, purchase));
+    });
+  }
+
+  sortPairs(auth: AuthContext): Promise<SortPair[]> {
+    return this.snapshot(async client => {
+      const pairs = await sortPairs(client, auth.branchId);
+      const lines = new Map((await toSortLines(client, auth.branchId, pairs.flatMap(pair => pair.lines))).map(line => [line.line_id, line]));
+      return pairs.map(({ lines: [cash, supplier], amount }) => ({ lines: [lines.get(cash)!, lines.get(supplier)!], amount }));
     });
   }
 
@@ -579,12 +671,24 @@ export class PgAccountsRepository implements AccountsRepository {
     return pendingDays(this.pool, branchId);
   }
 
+  pendingEvents(branchId: string): Promise<PendingEvent[]> {
+    return pendingEvents(this.pool, branchId);
+  }
+
+  postDay(branchId: string, dayId: string, waitMs: number, stopped: () => boolean): Promise<PostingAnswer> {
+    return this.ask('SELECT acc_post_counter_day($1, $2) AS answer', [branchId, dayId], waitMs, stopped);
+  }
+
+  postEvent(branchId: string, event: PendingEvent, waitMs: number, stopped: () => boolean): Promise<EventAnswer> {
+    return this.ask('SELECT acc_post_event($1, $2, $3, $4) AS answer', [branchId, event.kind, event.source_id, event.step], waitMs, stopped);
+  }
+
   /**
    * Asks again in the same transaction: its id is fixed by the first try, so only writers older than that are waited for
-   * and later ones cannot put the day off for ever. The deferred check of both sides runs at COMMIT.
+   * and later ones cannot put it off for ever. The deferred check of both sides runs at COMMIT.
    */
-  async postDay(branchId: string, dayId: string, waitMs: number, stopped: () => boolean): Promise<PostingAnswer> {
-    // A connection lost meanwhile (database restart) fails this day only: without a listener it would end the API process,
+  private async ask<Answer extends string>(sql: string, params: unknown[], waitMs: number, stopped: () => boolean): Promise<Answer> {
+    // A connection lost meanwhile (database restart) fails this day or event only: without a listener it would end the API process,
     // POS too. The listener covers the connection from the moment it is taken until it is given back, BEGIN and ROLLBACK too.
     // By callback, not await: the server's last word can come in the same packet as "ready", before an awaited step goes on.
     const lost = () => {};
@@ -599,7 +703,7 @@ export class PgAccountsRepository implements AccountsRepository {
     try {
       return await inTransaction({ connect } as Pick<Pool, 'connect'> as Pool, 'BEGIN', async client => {
         for (const until = Date.now() + waitMs; ;) {
-          const answer = (await client.query<{ answer: PostingAnswer }>('SELECT acc_post_counter_day($1, $2) AS answer', [branchId, dayId])).rows[0]!.answer;
+          const answer = (await client.query<{ answer: Answer }>(sql, params)).rows[0]!.answer;
           if (answer !== 'NOT_SETTLED' || stopped() || Date.now() >= until) return answer;
           await sleep(SETTLE_POLL_MS);
         }

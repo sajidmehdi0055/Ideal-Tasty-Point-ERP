@@ -6,6 +6,7 @@
  * conversion_factor }` as the old `batch-items` row. A shape change needs the Master.
  */
 import type { ShelfLifeUnit } from '../../items/shelf-life';
+import type { RateSource } from '../components/RateNotes';
 
 export type Qty = string; // decimal string, up to 6 decimals
 export type Money = string; // 2 decimals
@@ -118,7 +119,7 @@ export interface DetailLine {
   quantity_base: Qty;
   stock_now?: Qty; // drafts, stock.view
   rate?: Money | null;
-  rate_source?: 'PURCHASE' | 'BATCH_RECIPE' | null;
+  rate_source?: RateSource | null;
   cost?: Money | null;
 }
 

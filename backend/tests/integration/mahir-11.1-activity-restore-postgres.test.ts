@@ -29,6 +29,7 @@ beforeAll(async () => {
   await f.openShift('Cashier', m.counter, '5000');
   const order = await f.send('Cashier', f.dineIn([ITEM(m.burger, 2, '1700.00')], '1700.00'));
   await h.ok('Manager', 'POST', `/api/pos/orders/${order.id}/discounts`, { line_id: null, kind: 'PERCENT', value: '10', reason: 'Dost', expected_amount: '170' }, 201, { 'idempotency-key': key() });
+  await h.ok('Manager', 'POST', '/api/pos/customers', { name: 'Nasreen', phone: '0321 4440001', credit_allowed: false, credit_limit: '0', birthday: '02-29', special_days: [{ name: 'Shaadi Raaz', day: '07-19' }] }, 201);
   folder = await mkdtemp(join(tmpdir(), 'itp-restore-'));
   maintenance = new Client({ connectionString: url });
   await maintenance.connect();
@@ -60,6 +61,9 @@ it('dump, restore without an error, and the same page, counts, trail events and 
     expect(here[0]!.length).toBeGreaterThan(10);
     expect(here[0]!.some((row: { entity_type: string }) => row.entity_type === 'DISCOUNT')).toBe(true);
     expect(there).toEqual(here);
+    // Migration 0870: the days of a customer are hidden in the restored copy too.
+    const made = there[0]!.find((row: { entity_type: string }) => row.entity_type === 'CUSTOMER') as { after_data: Record<string, unknown> };
+    expect(made.after_data).toMatchObject({ name: 'Nasreen', birthday: '(hidden)', special_days: '(hidden)' });
     const indexes = async (db: { query: Client['query'] }) => (await db.query(`SELECT c.relname AS name, i.indisvalid AS valid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
       WHERE c.relnamespace = $1::regnamespace AND c.relname LIKE '%\\_activity\\_idx' ORDER BY 1`, [h.schema])).rows;
     expect(await indexes(copy)).toEqual(await indexes(h.admin as never));

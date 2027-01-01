@@ -133,7 +133,7 @@ What 7.1 custom roles do with it: a custom role's login role is its base.
 | F-11 | **Cards:** *Ausat food cost* = plain average of the shown % over rows that have one, 1 decimal (so it can be checked by hand), "–" if none; *Target se upar* = `ABOVE` rows; *Recipe nahi* = `NO_RECIPE` rows, with "+ n mein rate nahi" under it when there are any. Cards follow price, department, category and search, **not** the "Dikhao" select; otherwise "Sirf target se upar" would show an average of only the bad rows. |
 | F-12 | Rounding is half away from zero, in exact integers (bigint paisa / micro-units) or SQL numeric. The one float left is the inside of `batchUnitCosts`, as today; its result is fixed to 6 decimals before use, as 5.4 does. |
 
-The recipe screen, production and wastage keep the last purchase rate (their contracts), so a recipe's cost there can differ from this report. The page note says which rate it uses.
+The recipe screen, production and wastage keep the last purchase rate (their contracts), so a recipe's cost there can differ from this report. The page note says which rate it uses. **Replaced by PKQ-313 (2026-12-31): they now use F-4 and F-5 as this report does.** [contract](fix-average-cost-and-item-list-contract.md)
 
 ## 6. API
 

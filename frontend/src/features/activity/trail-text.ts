@@ -109,6 +109,10 @@ export function trailLine(event: TrailEvent, all: readonly TrailEvent[]): TrailL
       return line('Rider ka hisaab maaf kiya', join(text(d.rider_name), rs(d.amount), why(d.reason)), { tone: 'danger' });
     case 'RIDER_HANDOVER_CANCELLED':
       return line('Rider ko dena cancel', join(text(d.rider_name), rs(d.amount), why(d.reason)), { tone: 'danger' });
+    case 'DUE_MARKED':
+      return line('Due mein dala', join(rs(d.amount), text(d.customer_name)), { tone: 'warning' });
+    case 'DUE_REMOVED':
+      return line('Due se nikala', '');
     default:
       return line('Aur kaam', '');
   }

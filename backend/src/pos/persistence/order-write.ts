@@ -9,6 +9,7 @@ import type { AddLinesInput, CreateOrderInput } from '../domain/order-schemas.js
 import { isDeliveryLike, type KdsTicket, type OrderLine, type OrderTicket, type OrderType, type PosOrder, type PosOrderRow } from '../domain/order-types.js';
 import { paisa } from '../domain/schemas.js';
 import { readCartMenu } from './order-menu-read.js';
+import { assertNotDue } from './pos5-common.js';
 import { readCreditRequest } from './credit-request-sql.js';
 import { assertCustomerMayTakeCredit, customerBlacklisted } from './customer-store.js';
 import { insertRiderPlan } from './rider-store.js';
@@ -310,7 +311,7 @@ export async function createOrderInTransaction(
     grand_total: figures.bill_total,
     created_at: inserted.created_at, ready_at: null, done_at: null, payment_state: 'UNPAID', rider_id: null, pending_approval: null,
     order_reference: orderReference, customer_id: customer?.id ?? null, waiter_id: waiter?.id ?? null, waiter_name: waiter?.name ?? null, covers,
-    planned_rider_id: plannedRiderId, live_version: '0',
+    planned_rider_id: plannedRiderId, in_due_since: null, live_version: '0',
   };
   return {
     order: {
@@ -360,6 +361,7 @@ export async function addLinesInTransaction(
       credit_request: await readCreditRequest(client, branch, pending.id),
     });
   }
+  await assertNotDue(client, [input.orderId]);
   if (locked.kitchen_status === 'DONE') throw new AppError(409, 'ORDER_DONE', 'This order is Done; take a new order instead');
   if (locked.last_batch_no >= 99) throw new AppError(409, 'BATCH_LIMIT', 'An order can have at most 99 batches of added items');
   // Mahir 1.4 (5.3, D-6): the waiter and covers of a dine-in order, changed only with "Add items" (absent = unchanged, null = cleared).
@@ -410,7 +412,7 @@ export function rowOf(order: PosOrder): PosOrderRow {
     ready_at: order.ready_at, done_at: order.done_at, payment_state: order.payment_state, rider_id: order.rider_id,
     pending_approval: order.pending_approval, order_reference: order.order_reference, customer_id: order.customer_id,
     waiter_id: order.waiter_id, waiter_name: order.waiter_name, covers: order.covers, planned_rider_id: order.planned_rider_id,
-    live_version: order.live_version,
+    in_due_since: order.in_due_since, live_version: order.live_version,
   };
 }
 

@@ -230,10 +230,34 @@ export function CategoriesPanel<T extends NamedListRow = ItemCategory>({
     );
   }
 
+  const filters = (
+    <>
+      <SearchField
+        ref={searchRef}
+        shortcutHint="/"
+        label={`Search ${plural} by name`}
+        placeholder={`Search ${plural}`}
+        value={search}
+        onChange={event => setSearch(event.target.value)}
+        onClear={() => setSearch('')}
+        className="w-full max-w-[280px] [&_input]:h-9"
+      />
+      <Checkbox label="Show inactive" checked={showInactive} onChange={setShowInactive} />
+    </>
+  );
+
   return (
     <div className="flex flex-col gap-5">
       {embedded ? (
-        <p className="text-[13.5px] text-ink-secondary">{config.description}</p>
+        // In a dialog the toolbar is narrow: the "New …" button sits beside the description, so search and count keep their own line.
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <p className="min-w-0 flex-1 basis-64 text-[13.5px] text-ink-secondary">{config.description}</p>
+          {canManage ? (
+            <Button size="sm" onClick={openCreate}>
+              New {singular}
+            </Button>
+          ) : null}
+        </div>
       ) : (
         <PageIntro
           title={capitalise(plural)}
@@ -244,30 +268,13 @@ export function CategoriesPanel<T extends NamedListRow = ItemCategory>({
 
       <div className="rounded-card border border-line bg-canvas shadow-card">
         {tabs}
+        {/* In a dialog the toolbar is too narrow for both halves: search and "Show inactive" get a line of their own above the count. */}
+        {embedded ? <div className="flex flex-wrap items-center gap-3 px-4 pt-3">{filters}</div> : null}
         <DataTableToolbar
-          start={
-            <>
-              <SearchField
-                ref={searchRef}
-                shortcutHint="/"
-                label={`Search ${plural} by name`}
-                placeholder={`Search ${plural}`}
-                value={search}
-                onChange={event => setSearch(event.target.value)}
-                onClear={() => setSearch('')}
-                className="w-full max-w-[280px] [&_input]:h-9"
-              />
-              <Checkbox label="Show inactive" checked={showInactive} onChange={setShowInactive} />
-            </>
-          }
+          {...(embedded ? {} : { start: filters })}
           end={
             <>
               {status === 'live' ? <ResultCount>{countText}</ResultCount> : null}
-              {embedded && canManage ? (
-                <Button size="sm" onClick={openCreate}>
-                  New {singular}
-                </Button>
-              ) : null}
               <ColumnsMenu settings={settings} />
               <DensityToggle settings={settings} />
             </>

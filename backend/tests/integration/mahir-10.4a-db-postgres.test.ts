@@ -168,6 +168,10 @@ describe('upgrade with old payments (contract 7, points 4 and 8)', () => {
       .toEqual([{ payment_id: old.cheque, purchase_bill_id: null, payment_part_id: null }, { payment_id: null, purchase_bill_id: old.billCheque, payment_part_id: null }]);
     await post('Owner', `${PAY}/${old.asked}/reversal`, { reason: 'x' });
     expect(await total()).toBe('1850.00');
+    // Mahir 11.1: the Activity names an old cheque by its payment or purchase too; an old purchase has no cheque number.
+    const texts = ((await h.ok('Owner', 'GET', '/api/activity?section=PURCHASES&limit=100')).json() as Json[]).map(r => r.text as string).filter(text => text.includes('cheque'));
+    expect(texts.slice(0, 2)).toEqual([expect.stringMatching(/^ne purchase GR-\d+ ka cheque \(Rs 400\) clear likha$/), expect.stringMatching(/^ne supplier payment SP-\d+ ka cheque CHQ-1 \(Rs 140\) clear likha$/)]);
+    expect(texts.filter(text => /null|undefined|naam nahi mila/.test(text))).toEqual([]);
   });
 });
 
@@ -190,9 +194,9 @@ describe('the runtime role (contract 7, point 7)', () => {
     await refused(() => make('100', [{ amount: '99.99' }]), /PAYMENT_PARTS_NOT_EQUAL/);
     await refused(() => tx(h.runtime, async c => parts(c, { payment_id: await payment(c, '100') }, [{}], 2)), /PAYMENT_PARTS_NOT_EQUAL/);
     // Security review: NaN is "greater than 0" for PostgreSQL; neither a part nor its payment or bill can be one.
-    await refused(() => make('NaN', [{ amount: 'NaN' }]), /supplier_payment_part_amount_check/);
+    await refused(() => make('NaN', [{ amount: 'NaN' }]), /supplier_payment_no_nan/);
     await refused(() => make('100', [{}, { amount: 'NaN' }]), /supplier_payment_part_amount_check/);
-    await refused(() => make('NaN', [{}]), /PAYMENT_PARTS_NOT_EQUAL/);
+    await refused(() => make('NaN', [{}]), /supplier_payment_no_nan/);
     await refused(() => tx(h.runtime, async c => parts(c, { purchase_bill_id: await bill(c, '100') }, [{ amount: 'NaN' }])), /supplier_payment_part_amount_check/);
     for (const amount of ['Infinity', '-Infinity']) await refused(() => make('100', [{ amount }]), /numeric field overflow/);
     await refused(() => make('1100', Array(11).fill({})), /part_no_check/);

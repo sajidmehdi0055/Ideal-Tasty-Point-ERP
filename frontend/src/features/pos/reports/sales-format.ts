@@ -44,6 +44,9 @@ export function dayMonth(iso: string): string {
   return `${Number(key.slice(8))} ${MONTHS[Number(key.slice(5, 7)) - 1] ?? ''}`;
 }
 
+/** "#6 · T5": the order number as on every other screen, then its token when it has one. */
+export const orderAndToken = (row: { order_number: number; token_no: number | null }) => `#${row.order_number}${row.token_no === null ? '' : ` · T${row.token_no}`}`;
+
 /** "200,000", "−100", "0"; "—" for none. */
 export function amount(value: Money | null | undefined): string {
   if (value === null || value === undefined) return '—';

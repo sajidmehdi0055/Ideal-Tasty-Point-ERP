@@ -337,7 +337,7 @@ describe('Mahir 1.6: the Hold orders window (7.3 – 7.5)', () => {
     expect(screen.getByTestId('cart-notice')).toHaveTextContent('Aaj menu par nahi, chhor diya: Zinger Burger.');
     expect(screen.getByTestId('cart-remark-kitchen')).toHaveTextContent('Kam mirch');
     expect(screen.getByTestId('cart-remark-bill')).toHaveTextContent('Gift');
-    await waitFor(() => expect(within(cart()).getByLabelText('Customer naam ya phone')).toHaveValue('Sara Ahmed · 0321 0000101'));
+    await waitFor(() => expect(within(cart()).getByLabelText('Customer naam ya phone')).toHaveValue('0321 0000101'));
     expect(within(cart()).getByRole('combobox', { name: /^Address/ })).toHaveValue('ad1');
     expect(within(cart()).getByLabelText(/^Delivery area/)).toHaveValue('ar1');
     expect(screen.queryByText(HOLD_TEXT.customerGone)).not.toBeInTheDocument();

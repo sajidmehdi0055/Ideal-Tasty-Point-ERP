@@ -1180,6 +1180,8 @@ The rule (database function `inventory_recipe_direct_allowed`, checked again in 
 
 ### 5.5 Cost preview (read-only)
 
+**Replaced by PKQ-313 (2026-12-31): the rate is the average, else the default price; a WIP line costs its batch recipe; no rate date.** [contract](fix-average-cost-and-item-list-contract.md)
+
 - Only for a caller holding `purchase.view` (Owner always; Manager starts with it) [DEFAULT]; otherwise the `cost` fields are omitted (not `null`), so a Kitchen head who may edit recipes does not learn purchase rates.
 - **Rate per base unit** of a stock item = the **last purchase record** of that item (any supplier, brand or pack: newest `purchase_date`, then `created_at`, then id) ÷ its pack's `conversion_factor`. Line cost = base quantity × rate, 2 decimals. Shown with the rate's date ("Rs 1 450 / kg, 3 Dec").
 - **No price:** a WIP item (made, never bought) or a raw item never purchased has no rate: the line shows "no price"; the total is the **known part** with "n lines without price" [DEFAULT; WIP costing comes with the Production module].

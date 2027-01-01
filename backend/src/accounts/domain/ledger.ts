@@ -2,10 +2,11 @@ import { z } from 'zod';
 import { AppError } from '../../errors.js';
 import { cursorParam, dateParam, limitParam, searchParam, timestampText } from '../../platform/validation/paging.js';
 import type { UploadFileType } from '../../platform/files/file-types.js';
-import { num, text, type Cell } from '../../platform/text/csv.js';
+import { moment, num, text, type Cell } from '../../platform/text/csv.js';
 import { money, paisa } from '../../platform/text/money.js';
 import { hasVisible, plainText, VISIBLE_MESSAGE } from '../../platform/text/plain-text.js';
 import { boolParam, idSchema, requiredTextMax, rupees } from '../../platform/validation/schemas.js';
+import type { MonthClose, SourceRef } from './stock-entries.js';
 import { ACCOUNT_GROUPS, MONEY_KINDS, type AccountGroup, type MoneyKind, type PartyKind, type SystemKey } from './chart.js';
 
 /**
@@ -59,7 +60,10 @@ const monthStart = dateParam.refine(value => value.endsWith('-01'), 'must be the
   .refine(value => value >= YEAR_EARLIEST_START && value <= YEAR_LATEST_START, `must be between ${YEAR_EARLIEST_START} and ${YEAR_LATEST_START}`);
 export const setupSchema = z.object({ start_date: monthStart }).strict();
 export const yearInputSchema = z.object({ start_date: monthStart }).strict();
-export const monthLockSchema = z.object({}).strict();
+export const monthLockSchema = z.object({
+  /** Mahir 10.4b (PKQ-261), Owner only: the places without a count he was shown and locks nevertheless. */
+  accept_uncounted: z.array(idSchema).max(1000).optional(),
+}).strict();
 /** Free text of a person: trimmed, 1 … 500 characters, at least one visible character (as the database CHECKs). */
 const sentence = requiredTextMax(500).refine(hasVisible, VISIBLE_MESSAGE);
 export const monthReopenSchema = z.object({ reason: sentence }).strict();
@@ -90,6 +94,10 @@ export interface MonthData {
   waiting_entries: number;
   /** Mahir 10.3: business days of the month that are open or have no entry yet; the month is not locked before. */
   unposted_days?: number;
+  /** Mahir 10.4b: bills, supplier money, returns and wastage whose entry would stand in the month and is not written yet. */
+  unposted_events?: number;
+  /** Mahir 10.4b: the food cost figures of its lock; null while it is open and for a month before the books begin. */
+  close?: MonthClose | null;
 }
 /** `before_start`: the books begin after it (a live opening entry), so it is never reopened; not part of the answer. */
 export interface StoredMonth extends MonthData { before_start?: boolean }
@@ -237,6 +245,8 @@ export interface EntryRecord {
   file_count: number;
   /** Mahir 10.3: the business day of an automatic counter entry (its day report); else null. */
   source_day_id?: string | null;
+  /** Mahir 10.4b: the paper an automatic entry was made from; else null. */
+  source_ref?: SourceRef | null;
 }
 export interface EntryDetailData extends EntryRecord { lines: EntryLine[]; files: EntryFile[] }
 export interface EntryAllowed { decide: boolean; reverse: boolean; add_file: boolean }
@@ -308,7 +318,7 @@ export const accountCells = (account: Account): Cell[] => [
 export const ENTRY_CSV_COLUMNS = ['Number', 'Date', 'Kind', 'Narration', 'Reference', 'Amount', 'State', 'Written by', 'Written at', 'Decided by', 'Reason'] as const;
 export const entryCells = (entry: EntryRecord): Cell[] => [
   text(entry.number), text(entry.entry_date), text(entry.kind), text(entry.narration), text(entry.reference), num(entry.amount), text(entry.state),
-  text(entry.created_by_name), text(entry.created_at), text(entry.decision?.by), text(entry.decision?.reason),
+  text(entry.created_by_name), moment(entry.created_at), text(entry.decision?.by), text(entry.decision?.reason),
 ];
 
 export const LEDGER_CSV_COLUMNS = ['Date', 'Number', 'Narration', 'Remark', 'Debit', 'Credit', 'Balance'] as const;

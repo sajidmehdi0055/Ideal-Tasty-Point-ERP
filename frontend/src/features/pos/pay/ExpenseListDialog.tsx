@@ -182,7 +182,7 @@ export function ExpenseListDialog({
                     {row.corrected ? <span className="block text-[12px]">Wapas: {row.corrected.reason}</span> : null}
                   </td>
                   <td className="px-3 py-2">{row.cashier_name}</td>
-                  <td className={`px-3 py-2 text-right font-bold tabular-nums ${row.corrected ? 'text-ink-muted line-through' : 'text-ink'}`}>{formatRs(row.amount.replace(/^-/, ''))}</td>
+                  <td className={`whitespace-nowrap px-3 py-2 text-right font-bold tabular-nums ${row.corrected ? 'text-ink-muted line-through' : 'text-ink'}`}>{formatRs(row.amount.replace(/^-/, ''))}</td>
                   <td className="px-3 py-2 text-right">
                     {row.corrected ? (
                       <Badge tone="warning">{TOP_BAR_TEXT.corrected}</Badge>
@@ -190,6 +190,7 @@ export function ExpenseListDialog({
                       <Button
                         size="xs"
                         variant="secondary"
+                        className="whitespace-nowrap"
                         onClick={() => onCorrect({ entry_id: row.entry_id, head_name: row.head_name, amount: row.amount.replace(/^-/, ''), reason: row.reason })}
                       >
                         {TOP_BAR_TEXT.undo}
@@ -242,7 +243,7 @@ export function ExpenseListDialog({
   return (
     <Modal
       open
-      size="lg"
+      size="medium"
       title={TOP_BAR_TEXT.listTitle}
       onClose={onClose}
       footer={

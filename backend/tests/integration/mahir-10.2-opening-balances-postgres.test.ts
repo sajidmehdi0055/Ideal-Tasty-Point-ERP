@@ -162,7 +162,7 @@ describe('preview and save (1, 3, 4, 5, 6)', () => {
     expect(software(from, '1010').parts).toEqual([{ id: expect.any(String), name: counterName, debit: '45000.00', credit: '0.00', counted_at: expect.stringMatching(/^\d{4}-.*Z$/) }]);
     expect(from.saved_entry).toBeNull();
     expect(from.typed_accounts.every((a: Json) => a.saved === null)).toBe(true);
-    expect(from.typed_accounts.map((a: Json) => [a.code, a.required])).toEqual([['1020', true], ['1110', true], ['1120', true], ['1130', false], ['1230', false], ['1510', false], ['2110', false], ['2120', false]]);
+    expect(from.typed_accounts.map((a: Json) => [a.code, a.required])).toEqual([['1020', true], ['1110', true], ['1120', true], ['1130', false], ['1230', false], ['1320', false], ['1510', false], ['2110', false], ['2120', false]]);
     const lines = await typed(EXAMPLE);
     const refusals: [Json, number, string][] = [
       [bodyOf(from, lines.slice(1)), 400, 'OPENING_MONEY_MISSING'],
@@ -390,7 +390,9 @@ describe('5. correction', () => {
     expect(before.allowed.reopen).toBe(false);
     expect(await tried('Owner', 'POST', `/months/${before.id}/reopen`, { reason: 'x' })).toMatchObject({ status: 409, error: 'MONTH_BEFORE_START' });
     const startMonth = await monthOf(start);
-    await post('Owner', `${API}/months/${startMonth.id}/lock`, {}, 200);
+    // Slice 10.4b: a month of the books is locked with its food cost; the Owner names the places without a count.
+    const { uncounted } = await get('Owner', `/months/${startMonth.id}/close-preview`);
+    await post('Owner', `${API}/months/${startMonth.id}/lock`, { accept_uncounted: uncounted.map((x: Json) => x.location_id) }, 200);
     const from = await preview();
     expect(from).toMatchObject({ start_date: start, blocked_by: ['MONTH_LOCKED'], replaces_entry_id: live });
     const body = bodyOf(from, await typed(EXAMPLE), { accept_unvalued_stock: true, replaces_entry_id: live, reason: 'Stock' });
@@ -465,7 +467,7 @@ describe('the date of a reversal before and after the books begin (2, 5; PKQ-259
 
   it('the preview of a correction: a money account without a line was answered 0; one made or changed since is asked again', async () => {
     const saved = async () => Object.fromEntries((await preview('Early')).typed_accounts.map((a: Json) => [a.code, a.saved && `${a.saved.debit} ${a.saved.credit}`]));
-    expect(await saved()).toEqual({ 1020: '0.00 0.00', 1110: '0.00 0.00', 1120: '0.00 0.00', 1130: null, 1230: null, 1510: '5.00 0.00', 2110: null, 2120: null });
+    expect(await saved()).toEqual({ 1020: '0.00 0.00', 1110: '0.00 0.00', 1120: '0.00 0.00', 1130: null, 1230: null, 1320: null, 1510: '5.00 0.00', 2110: null, 2120: null });
     await post('Early', `${API}/accounts`, { code: '1111', name: 'Bank Do', account_group: 'ASSET', money_kind: 'BANK' });
     await h.ok('Early', 'PATCH', `${API}/accounts/${await accountId('1230', 'branch-early')}`, { money_kind: 'WALLET' });
     expect(await saved()).toMatchObject({ 1020: '0.00 0.00', 1110: '0.00 0.00', 1111: null, 1230: null });

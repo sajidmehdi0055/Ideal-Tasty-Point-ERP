@@ -6,10 +6,11 @@ import { ApiError } from '../../../../lib/api-client';
 import { karachiToday } from '../../../../lib/format';
 import type { PermissionCode, Role } from '../../../../lib/auth-types';
 import { renderWithAuth } from '../../../../test/auth';
+import { pinToday, shortDays } from '../../../../test/dates';
 import { stubMatchMedia } from '../../../../test/media';
 import * as api from '../api';
 import { SupplierBalancesPage, SupplierPaymentsPage, SupplierStatementPage } from '..';
-import { OPENING_AFTER_FIRST } from '../messages';
+import { OPENING_AFTER_FIRST, shortDay } from '../messages';
 import { BALANCES, CHEQUE, COUNTED, IN_PARTS, KARACHI, OLD, part, REVERSAL_WAITING, NO_OPENING, OPENING, OPTIONS, payment, RECEIVING_CHEQUE, REJECTED, STATEMENT, SUMMARY, WAITING } from './fixtures';
 
 /* Mahir 4.4 (docs/engineering/mahir-4.4-supplier-ledger-contract.md 5–8; pictures Main, Statement, Payment, Payments, Opening). */
@@ -112,7 +113,7 @@ describe('Statement', () => {
     for (const name of ['Tareekh', 'Kya hua', 'Number', 'Tafseel', 'Barha (Rs)', 'Kam hua (Rs)', 'Baqaya (Rs)']) expect(within(table).getByRole('columnheader', { name })).toBeInTheDocument();
     expect(screen.getByTestId('brought-forward')).toHaveTextContent('Pichla baqaya');
     const lines = screen.getAllByTestId('statement-line');
-    expect(lines[0]).toHaveTextContent('12 DecBillGR-000139Bill no. 446788,400138,400');
+    expect(lines[0]).toHaveTextContent(shortDays('12 Dec 2026BillGR-000139Bill no. 446788,400138,400'));
     // The server's cash source in the words of the picture; a note that looks alike is left alone.
     expect(lines[1]).toHaveTextContent('Maal lete waqt diyaGR-000139Cash, Galla20,000');
     expect(lines[2]).toHaveTextContent('Cash, Office cash · Cash · Counter wala note');
@@ -590,7 +591,7 @@ describe('Supplier payments', () => {
     await userEvent.click(within(row).getByRole('button', { name: 'SP-000061' }));
     const dialog = within(await screen.findByRole('dialog', { name: /SP-000061/ }));
     const parts = await dialog.findByRole('table', { name: 'Hisse' });
-    expect(parts).toHaveTextContent('1Bank transferBank AlifTRX 552106,000Lag gaya, 20 Dec2CashGalla1,500Lag gaya, 20 Dec3ChequeBank AlifCHQ 0045122,500Clear hona baqi');
+    expect(parts).toHaveTextContent(shortDays('1Bank transferBank AlifTRX 552106,000Lag gaya, 20 Dec 20262CashGalla1,500Lag gaya, 20 Dec 20263ChequeBank AlifCHQ 0045122,500Clear hona baqi'));
     expect(parts).toHaveTextContent('Kul10,0007,500 lag gaye, 2,500 baqi');
     await userEvent.click(within(parts).getByRole('button', { name: 'Bounce: SP-000061, cheque CHQ 004512' }));
     const bounce = within(screen.getByRole('dialog', { name: 'SP-000061: cheque bounce?' }));
@@ -611,5 +612,20 @@ describe('Supplier payments', () => {
     open('/supplier-payments', 'STORE_KEEPER');
     expect(screen.getByText("You don't have access to Supplier payments")).toBeInTheDocument();
     expect(api.listPayments).not.toHaveBeenCalled();
+  });
+});
+
+describe('A short day', () => {
+  it('leaves the year out for a date of this year only, by the Karachi calendar', () => {
+    pinToday('2027-06-15');
+    expect(shortDay('2027-02-05')).toBe('05 Feb');
+    expect(shortDay('2027-02-05T06:00:00.000Z')).toBe('05 Feb');
+    expect(shortDay('2026-12-31')).toBe('31 Dec 2026');
+    expect(shortDay('2028-01-01')).toBe('01 Jan 2028');
+    expect(shortDay('2026-12-20T09:00:00.000Z')).toBe('20 Dec 2026');
+    // 00:30 on 1 January 2028 in Karachi is still 31 December 2027 in UTC.
+    vi.setSystemTime(new Date('2027-12-31T19:30:00.000Z'));
+    expect(shortDay('2028-01-01')).toBe('01 Jan');
+    expect(shortDay('2027-12-31')).toBe('31 Dec 2027');
   });
 });

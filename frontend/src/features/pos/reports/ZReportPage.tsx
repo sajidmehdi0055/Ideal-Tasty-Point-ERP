@@ -163,7 +163,7 @@ function ZReportBody({ report }: { report: ZReport }) {
         </Note>
         {isZero(report.slip_tax_difference) ? null : (
           <Note testId="slip-tax-note">
-            Tax mein Rs {amount(report.slip_tax_difference)} bills se zyada hai: rider ki slip cash rate par thi, paisa baad ke din digital rate par aaya. Dene wala tax Day report ki tax table mein hai.
+            Tax mein Rs {amount(report.slip_tax_difference)} bills se zyada hai: rider ki slip ya Due cash rate par tha, paisa baad ke din digital rate par aaya. Dene wala tax Day report ki tax table mein hai.
           </Note>
         )}
       </Card>
@@ -182,7 +182,7 @@ function ZReportBody({ report }: { report: ZReport }) {
               total={['Total sale', count(total.orders), amount(total.sale)]}
             />
             {earlier ? (
-              <Note testId="earlier-note">Upar ke tareeqon mein Rs {amount(earlier.amount).replace('−', '')} pehle ke dinon ke orders ka hai (rider ne baad mein diya), is liye ghataya gaya.</Note>
+              <Note testId="earlier-note">Upar ke tareeqon mein Rs {amount(earlier.amount).replace('−', '')} pehle ke dinon ke orders ka hai (rider ya Due ka paisa baad mein aaya), is liye ghataya gaya.</Note>
             ) : null}
             {partsCount > total.orders ? <Note>Jo bill do tareeqon se paid hua, woh dono mein gina hai.</Note> : null}
             {report.not_paid ? (

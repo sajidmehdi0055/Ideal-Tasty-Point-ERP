@@ -56,8 +56,8 @@ export interface BillsQuery {
 
 /* ---------- the Sale report ---------- */
 
-/** S-2: what the sale is made of, so that every line adds up; the last five are "not in the drawer" (8.1 D-4; `tax_difference`: Mahir 11.3). */
-export const SALE_MONEY = ['cash', 'card', 'credit', 'with_rider', 'written_off', 'cancelled_later', 'earlier_orders', 'tax_difference'] as const;
+/** S-2: what the sale is made of, so that every line adds up; the last six are "not in the drawer" (8.1 D-4; `tax_difference`: Mahir 11.3). */
+export const SALE_MONEY = ['cash', 'card', 'credit', 'with_rider', 'due', 'written_off', 'cancelled_later', 'earlier_orders', 'tax_difference'] as const;
 /** S-1: the figures of the day report's sales statement. */
 export const SALE_FIGURES = ['items', 'discounts', 'delivery_charges', 'tax', 'sale'] as const;
 export type SaleAmount = (typeof SALE_MONEY)[number] | (typeof SALE_FIGURES)[number] | 'not_paid';

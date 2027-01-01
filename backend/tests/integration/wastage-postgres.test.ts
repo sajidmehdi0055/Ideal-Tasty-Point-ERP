@@ -37,16 +37,8 @@ const raw = (name: string, base = f.kg) => h.ok('Owner', 'POST', '/api/inventory
   { item_name: uniq(name), primary_item_type: 'RAW_MATERIAL', base_uom: base.name, brand: 'House' }).then(r => r.json() as { id: string });
 const opening = (itemId: string, locationId: string, quantity: string) =>
   h.ok('Owner', 'POST', '/api/inventory/stock/opening', { item_id: itemId, location_id: locationId, quantity });
-let bag: { id: string };
-let supplier: string;
-/** The last purchase of `itemId`: one pack of factor 1 at `rate` (Rs per base unit). */
-async function priced(itemId: string, rate: string) {
-  const pack = (await h.ok('Owner', 'POST', '/api/inventory/pack-variants',
-    { item_id: itemId, brand_id: f.brand.id, pack_uom_id: bag.id, conversion_factor: '1' })).json().id as string;
-  await h.admin.query(
-    `INSERT INTO purchase_record (id, supplier_id, item_id, brand_id, pack_variant_id, quantity, rate, purchase_date) VALUES ($1, $2, $3, $4, $5, 1, $6, DATE '2026-12-01')`,
-    [randomUUID(), supplier, itemId, f.brand.id, pack, rate]);
-}
+/** The rate of `itemId` in Rs per base unit: its default price (PKQ-313: no average yet). */
+const priced = (itemId: string, rate: string) => h.ok('Owner', 'PATCH', `/api/inventory/items/${itemId}`, { default_price: rate }, 200);
 const recipeLine = (item_id: string, quantity: string, order_types?: string[]) => ({ item_id, pack_variant_id: null, quantity, ...(order_types ? { order_types } : {}) });
 async function saveRecipe(sizeId: string, lines: Json[]) {
   const current = (await h.ok('Owner', 'GET', `/api/inventory/recipes/${sizeId}`)).json().active?.id ?? null;
@@ -59,9 +51,6 @@ async function saveRecipe(sizeId: string, lines: Json[]) {
 beforeAll(async () => {
   await h.setUp();
   f = await rcp1Fixtures(h);
-  bag = (await h.ok('Owner', 'POST', '/api/inventory/uoms', { name: uniq('BAG'), unit_type: 'PACKAGING' })).json();
-  supplier = randomUUID();
-  await h.admin.query(`INSERT INTO supplier_master (id, name, type) VALUES ($1, $2, 'CASH')`, [supplier, uniq('Supplier')]);
   chicken = await raw('Chicken');
   rice = await raw('Rice');
   box = await raw('Box', f.pcs);
@@ -69,6 +58,7 @@ beforeAll(async () => {
     { item_name: uniq('Raita'), primary_item_type: 'WIP_SEMI_FINISHED', base_uom: f.kg.name, brand: 'House' })).json();
   await priced(chicken.id, '100');
   await priced(box.id, '0.5');
+  await priced(f.cheese.id, '1450');
   for (const [item, qty] of [[chicken.id, '10'], [rice.id, '10'], [box.id, '50']] as const) await opening(item, f.upper.id, qty);
   await opening(raita.id, f.freezer.id, '5');
   await opening(f.cheese.id, f.store.id, '20');
@@ -115,7 +105,7 @@ describe('write: kinds, locations, rules (contract 1, 2)', () => {
     // The Manager (approver) sees it with the Rs estimate and the stock now.
     const seen = (await h.ok('Manager', 'GET', `/api/inventory/wastage/${row.id}`)).json();
     expect(seen).toMatchObject({ can_decide: true, value: '200.00', value_is_estimate: true, unpriced_lines: 0,
-      lines: [{ quantity_base: '2', stock_now: '10', rate: '100.00', rate_source: 'PURCHASE', cost: '200.00' }] });
+      lines: [{ quantity_base: '2', stock_now: '10', rate: '100.00', rate_source: 'DEFAULT', cost: '200.00' }] });
   });
 
   it('WIP at its freezer; a pack; refusals: other kitchen / Store (404), kinds (409), note, plates, food locations, no location', async () => {
@@ -178,7 +168,7 @@ describe('decide (contract 1.2, 1.3, 2)', () => {
     expect(response.statusCode).toBe(200);
     expect(response.json()).toMatchObject({
       status: 'APPROVED', decided_by: { id: h.users.Manager!.id, role: 'MANAGER' }, value: '200.00', value_is_estimate: false, unpriced_lines: 0,
-      can_decide: false, lines: [{ line_no: 1, quantity_base: '2', rate: '100.00', rate_source: 'PURCHASE', cost: '200.00', covered_by_count: null }],
+      can_decide: false, lines: [{ line_no: 1, quantity_base: '2', rate: '100.00', rate_source: 'DEFAULT', cost: '200.00', covered_by_count: null }],
     });
     expect(response.json().lines[0]).not.toHaveProperty('stock_now');
     expect(Number(await balance(chicken.id, f.upper.id))).toBe(Number(before) - 2);
@@ -436,6 +426,11 @@ describe('lists, summary, export, scope (contract 1.7, 2)', () => {
     const lines = csv.body.replace(/^\ufeff/, '').trim().split('\r\n');
     expect(lines[0]).toMatch(/,value,value_is_estimate$/);
     expect(lines).toHaveLength(all.length + 1);
+    // Both times in Karachi time, as the database gives them; no UTC instant anywhere.
+    const local = (await h.admin.query(`SELECT to_char(created_at AT TIME ZONE 'Asia/Karachi', 'YYYY-MM-DD HH24:MI:SS') AS at,
+      to_char(decided_at AT TIME ZONE 'Asia/Karachi', 'YYYY-MM-DD HH24:MI:SS') AS decided FROM wastage_entry WHERE status = 'APPROVED' LIMIT 1`)).rows[0];
+    expect(lines.some(line => line.startsWith(`${local.at},`) && line.includes(`,${local.decided},`))).toBe(true);
+    expect(csv.body).not.toMatch(/\dT\d\d:\d\d/);
     const keeperCsv = await h.ok('Keeper', 'GET', '/api/inventory/wastage/export.csv');
     expect(keeperCsv.body.split('\r\n')[0]).not.toContain('value');
     expect((await h.call('Owner', 'GET', '/api/inventory/wastage?date_from=2026-12-10&date_to=2026-12-01')).json().error).toBe('VALIDATION_ERROR');

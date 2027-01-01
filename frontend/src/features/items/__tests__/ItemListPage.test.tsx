@@ -283,10 +283,10 @@ describe('ItemListPage', () => {
         expect(box).toBeChecked();
         expect(box).toBeDisabled();
       }
-      const type = screen.getByRole('checkbox', { name: /^Primary type/ });
-      expect(type).toBeEnabled();
-      await userEvent.click(type);
-      expect(screen.queryByRole('columnheader', { name: 'Primary type' })).not.toBeInTheDocument();
+      const stock = screen.getByRole('checkbox', { name: /^Store stock/ });
+      expect(stock).toBeEnabled();
+      await userEvent.click(stock);
+      expect(screen.queryByRole('columnheader', { name: 'Store stock' })).not.toBeInTheDocument();
       expect(screen.getByRole('columnheader', { name: 'Item' })).toBeInTheDocument();
       expect(screen.getByRole('columnheader', { name: 'Actions' })).toBeInTheDocument();
     });
@@ -298,7 +298,7 @@ describe('ItemListPage', () => {
       await screen.findByText('Flour');
       expect(screen.queryByRole('columnheader', { name: 'Brand' })).not.toBeInTheDocument();
       expect(screen.queryByText('Generic / No Brand')).not.toBeInTheDocument();
-      expect(screen.getByRole('button', { name: /^Columns/ })).toHaveTextContent('2 hidden'); // Brand and (Mahir 4.1) Kitchen approval
+      expect(screen.getByRole('button', { name: /^Columns/ })).toHaveTextContent('9 hidden'); // Brand, Kitchen approval and the seven that start in the Columns menu (PKQ-314)
 
       await userEvent.click(screen.getByRole('button', { name: /^Columns/ }));
       await userEvent.click(screen.getByRole('checkbox', { name: /^Brand/ }));

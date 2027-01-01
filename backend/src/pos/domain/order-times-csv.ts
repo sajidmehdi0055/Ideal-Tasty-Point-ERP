@@ -1,4 +1,4 @@
-import { num, text, type Cell } from '../../platform/text/csv.js';
+import { moment, num, text, type Cell } from '../../platform/text/csv.js';
 import { file } from './item-sales-csv.js';
 import { BAND_EDGES, LATE_NOTE, LIMITS_NOTE, MINUTES_NOTE, type DeliveryRow, type DepartmentRow, type TimingGroups, type TimingOrders, type TimingReport, type TimingSummary } from './order-times.js';
 
@@ -49,7 +49,7 @@ function groupsCsv(report: TimingGroups): string {
 function ordersCsv(report: TimingOrders): string {
   const columns = ['line', 'order_number', 'token', 'order_type', 'written_at', 'kitchen', 'wait', 'road', 'total', 'area', 'rider', 'late_department'];
   return file(columns, [
-    ...report.rows.map(x => [text('ORDER'), num(x.order_number), num(x.token_no), text(x.order_type), text(x.written_at), num(x.kitchen), num(x.wait), num(x.road), num(x.total),
+    ...report.rows.map(x => [text('ORDER'), num(x.order_number), num(x.token_no), text(x.order_type), moment(x.written_at), num(x.kitchen), num(x.wait), num(x.road), num(x.total),
       text(x.area), text(x.rider), text(x.late_department)]),
     [text('LISTED'), text(`${report.stage}: minutes reached (blank = this stage has no limit: nothing listed)`), num(report.over), num(report.listed), ...Array.from({ length: columns.length - 4 }, () => blank)],
     ...headRows(report, columns.length),

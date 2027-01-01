@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
-  average, buildPack, change, monthBefore, monthToDate, packDates, packQuerySchema, perDay, registersQuerySchema, rupees, share, whole, yearBefore,
-  zReportQuerySchema, type DateSales,
+  CASH_PARTS, average, buildPack, change, monthBefore, monthToDate, packDates, packQuerySchema, perDay, registersQuerySchema, rupees, share, whole, yearBefore,
+  zReportQuerySchema, type CashParts, type DateSales, type RegistersReport,
 } from '../../src/pos/domain/sales-report.js';
-import { packCsv } from '../../src/pos/domain/sales-report-csv.js';
+import { packCsv, registersCsv } from '../../src/pos/domain/sales-report-csv.js';
 
 /** Mahir 8.1 (docs/engineering/mahir-8.1-z-report-contract.md 2): D-7 dates and percentages, D-8 rounding, D-9 range. */
 const sales = (sale: string, orders: Partial<Record<'DINE_IN' | 'TAKEAWAY' | 'DELIVERY' | 'MARKET_DELIVERY' | 'CAR_SERVICE', number>>): DateSales =>
@@ -84,4 +84,15 @@ describe('queries (3, D-9)', () => {
     expect(registersQuerySchema.parse({ from: '2026-12-01', to: '2026-12-01' }).only_difference).toBe(false);
     expect(packQuerySchema.safeParse({ date: '2026-13-01' }).success).toBe(false);
   });
+});
+
+it('Registers: opened and closed in Karachi time in the CSV, an open shift without a closing time', () => {
+  const parts = Object.fromEntries(CASH_PARTS.map(key => [key, '0.00'])) as unknown as CashParts;
+  const sums = { ...parts, sale_cash: '0.00', sale_card: '0.00', sale_credit: '0.00', sale: '0.00', counted: null, difference: null };
+  const row: RegistersReport['rows'][number] = { ...sums, shift_id: 's', business_date: '2026-12-30', counter_id: 'c', counter_name: 'Counter 1', cashier_id: 'u', cashier_name: 'Ali', status: 'CLOSED',
+    opened_at: '2026-12-30T05:00:00.000001Z', closed_at: '2026-12-30T21:26:05.5Z', closed_by_name: null, close_note: null, reviewed_by_name: null, review_note: null };
+  const report: RegistersReport = { from: '2026-12-30', to: '2026-12-30', days: [], rows: [row, { ...row, status: 'OPEN', closed_at: null }], totals: sums, shift_options: [],
+    with_rider: { orders: 0, amount: '0.00' }, server_time: 'now' };
+  expect(registersCsv(report).split('\r\n').slice(1, 3).map(line => line.split(',').slice(3, 6))).toEqual([
+    ['CLOSED', '2026-12-30 10:00:00', '2026-12-31 02:26:05'], ['OPEN', '2026-12-30 10:00:00', '']]);
 });

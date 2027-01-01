@@ -573,7 +573,7 @@ describe('AC-10, AC-11: rights and the file', () => {
       .toEqual([200, 'text/csv; charset=utf-8', 'attachment; filename="customers.csv"']);
     const [head, first, second, end] = response.body.split('\r\n');
     expect(head).toBe('\ufeffname,phone,type,group,level,orders,spend,last_order,customer_since,active');
-    expect(first).toMatch(new RegExp(`^"'=SUM\\(1,2\\) ${tag}",'\\+92 311 5550001,INDIVIDUAL,Office ${tag},Gold,1,20000\\.00,[^,]+Z,[^,]+Z,true$`));
+    expect(first).toMatch(new RegExp(`^"'=SUM\\(1,2\\) ${tag}",'\\+92 311 5550001,INDIVIDUAL,Office ${tag},Gold,1,20000\\.00,\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d:\\d\\d,\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d:\\d\\d,true$`));
     expect(second).toMatch(new RegExp(`^Two ${tag},0311 5550002,INDIVIDUAL,,,2,200\\.00,`));
     expect(end).toBe('');
     expect(response.body).not.toMatch(/secret|Private/);

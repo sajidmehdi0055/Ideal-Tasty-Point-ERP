@@ -35,6 +35,18 @@ export const ORDER_TYPE_COLOURS: Record<OrderType, string> = {
   CAR_SERVICE: 'bg-pos-type-car',
 };
 
+/**
+ * The text colour that reads at 4.5:1 or more on the type's colour (same in Light and Dark, as the colours are):
+ * white is about 3.5:1 on the Takeaway green and 3:1 on the Dine-in orange, black is 6.1:1 and 7:1.
+ */
+export const ORDER_TYPE_TEXT_COLOURS: Record<OrderType, string> = {
+  TAKEAWAY: 'text-black',
+  DINE_IN: 'text-black',
+  DELIVERY: 'text-on-action',
+  MARKET_DELIVERY: 'text-on-action',
+  CAR_SERVICE: 'text-on-action',
+};
+
 /** Delivery and Market Delivery: customer, address, area, charge, rider (D-2). */
 export function isDeliveryLike(type: OrderType): boolean {
   return type === 'DELIVERY' || type === 'MARKET_DELIVERY';
@@ -45,9 +57,12 @@ export function paysFirst(type: OrderType): boolean {
   return type === 'TAKEAWAY' || type === 'CAR_SERVICE';
 }
 
-/** Can the order go with a rider now? A Market Delivery order only after its bill is on credit (D-6, F-9, F-10). */
-export function riderCanTake(type: OrderType, paymentState: string): boolean {
-  return isDeliveryLike(type) && (type !== 'MARKET_DELIVERY' || paymentState === 'PAID');
+/**
+ * Can the order go with a rider now? Paid or unpaid only: not in Due orders, not cancelled, written off, with a rider already or waiting for a
+ * credit approval. A Market Delivery order only after its bill is on credit (D-6, F-9, F-10).
+ */
+export function riderCanTake(type: OrderType, paymentState: string, dueAt?: string | null): boolean {
+  return isDeliveryLike(type) && !dueAt && (paymentState === 'PAID' || (paymentState === 'UNPAID' && type !== 'MARKET_DELIVERY'));
 }
 
 /** The Reference / Token / Car no. box (D-9): 1 to 30 characters, one line. */

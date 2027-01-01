@@ -4,7 +4,7 @@ import { ApiError } from '../../../lib/api-client';
 import { useCurrentUser } from '../../../lib/auth';
 import { can } from '../../../lib/auth-types';
 import { useLiveRows } from '../../../lib/live';
-import { listHandoverCandidates, setPlannedRider } from '../api';
+import { listHandoverCandidates, listOrderRows, setPlannedRider } from '../api';
 import { CUSTOMER_DELIVERY_TEXT as T, describePosError } from '../messages';
 import { formatRs } from '../money';
 import { riderCanTake } from '../order-types';
@@ -42,9 +42,12 @@ export function correctable(row: HandoverCandidate): boolean {
  */
 export function waitingInKitchen(rows: readonly PosOrderRow[]): HandoverCandidate[] {
   return rows.filter(
-    row => row.kitchen_status === 'IN_KITCHEN' && riderCanTake(row.order_type, row.payment_state) && !row.rider_id && (row.payment_state === 'UNPAID' || row.payment_state === 'PAID'),
+    row => row.kitchen_status === 'IN_KITCHEN' && riderCanTake(row.order_type, row.payment_state, row.in_due_since) && !row.rider_id,
   );
 }
+
+/** The order list's largest page. */
+const KITCHEN_ROWS_MAX = 500;
 
 /** A row's change after a save, kept while its source row is still the version that was shown (`base`). */
 interface Override {
@@ -88,8 +91,15 @@ export function RiderAreaDialog({
   const [correcting, setCorrecting] = useState<HandoverCandidate | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
+  /** Area and charge of the orders still in the kitchen: the board's rows do not carry them (without an answer the row shows the customer only). */
+  const [kitchenAreas, setKitchenAreas] = useState<ReadonlyMap<string, Pick<HandoverCandidate, 'delivery_area_name' | 'delivery_charge'>>>(new Map());
+
   useEffect(() => {
     let ignore = false;
+    listOrderRows({ state: 'IN_KITCHEN', order_type: ['DELIVERY', 'MARKET_DELIVERY'] }, { limit: KITCHEN_ROWS_MAX }).then(
+      page => !ignore && setKitchenAreas(new Map(page.rows.map(row => [row.id, { delivery_area_name: row.area_name, delivery_charge: row.delivery_charge }]))),
+      () => undefined,
+    );
     listHandoverCandidates().then(
       rows => !ignore && setLoad({ status: 'live', rows }),
       // A failed live re-read keeps the rows shown; only the first read shows the error.
@@ -121,14 +131,14 @@ export function RiderAreaDialog({
   const rows = useMemo(() => {
     if (load.status !== 'live') return [];
     const fromServer = new Set(load.rows.map(row => row.id));
-    const merged = [...load.rows, ...waitingInKitchen(inKitchen).filter(row => !fromServer.has(row.id))].sort(
+    const merged = [...load.rows, ...waitingInKitchen(inKitchen).filter(row => !fromServer.has(row.id)).map(row => ({ ...row, ...kitchenAreas.get(row.id) }))].sort(
       (a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id),
     );
     return merged.map(row => {
       const override = overrides.get(row.id);
       return override && override.base === row.live_version ? { ...row, ...override.change } : row;
     });
-  }, [load, inKitchen, overrides]);
+  }, [load, inKitchen, overrides, kitchenAreas]);
   const riderName = (riderId: string | null | undefined) => (riderId ? (riders.find(rider => rider.id === riderId)?.name ?? '—') : null);
 
   /** `row` is the shown row; an override never carries `live_version`, so the shown version is the source's. */
@@ -206,8 +216,9 @@ export function RiderAreaDialog({
   } else {
     body = (
       <div className="max-h-[420px] overflow-auto rounded-control border border-line">
-        <table className="w-full text-[13.5px]" aria-label={T.riderAreaTitle}>
-          <thead className="sticky top-0 bg-canvas-muted text-left text-[12px] font-bold uppercase tracking-wide text-ink-secondary">
+        {/* On a phone (below md) each row stacks: order and food, customer, the rider, then the buttons (bug 51). */}
+        <table className="w-full text-[13.5px] max-md:block" aria-label={T.riderAreaTitle}>
+          <thead className="max-md:hidden sticky top-0 bg-canvas-muted text-left text-[12px] font-bold uppercase tracking-wide text-ink-secondary">
             <tr>
               <th className="px-3 py-2">{T.colOrder}</th>
               <th className="px-3 py-2">{T.colCustomerArea}</th>
@@ -218,21 +229,21 @@ export function RiderAreaDialog({
               </th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-line">
+          <tbody className="divide-y divide-line max-md:block">
             {rows.map(row => {
               const value = edits.get(row.id) ?? row.planned_rider_id ?? '';
               const error = rowErrors.get(row.id);
               return (
-                <tr key={row.id} data-testid={`rider-area-row-${row.id}`} className={error ? 'bg-danger-50' : undefined}>
-                  <td className="px-3 py-2 font-bold text-ink">{orderLabel(row)}</td>
-                  <td className="px-3 py-2 text-ink">
+                <tr key={row.id} data-testid={`rider-area-row-${row.id}`} className={`max-md:block max-md:px-3 max-md:py-2.5 ${error ? 'bg-danger-50' : ''}`}>
+                  <td className="px-3 py-2 font-bold text-ink max-md:inline-block max-md:p-0 max-md:pr-3">{orderLabel(row)}</td>
+                  <td className="px-3 py-2 text-ink max-md:block max-md:px-0 max-md:py-1">
                     {[row.customer_name, row.delivery_area_name].filter(Boolean).join(' · ') || '—'}
                     {row.delivery_charge !== undefined ? <span className="block text-[12px] tabular-nums text-ink-secondary">{formatRs(row.delivery_charge)}</span> : null}
                   </td>
-                  <td className="px-3 py-2">
+                  <td className="px-3 py-2 max-md:inline-block max-md:p-0">
                     <KitchenStatusBadge status={row.kitchen_status} />
                   </td>
-                  <td className="px-3 py-2">
+                  <td className="px-3 py-2 max-md:block max-md:px-0 max-md:py-1">
                     <select
                       aria-label={`${T.colPlan}: ${orderLabel(row)}`}
                       value={value}
@@ -255,10 +266,10 @@ export function RiderAreaDialog({
                       </p>
                     ) : null}
                   </td>
-                  <td className="px-3 py-2">
+                  <td className="px-3 py-2 max-md:block max-md:px-0 max-md:pb-0 max-md:pt-1">
                     <div className="flex flex-wrap justify-end gap-1.5">
                       {canCorrect && correctable(row) ? (
-                        <Button size="xs" variant="secondary" onClick={() => setCorrecting(row)} disabled={saving}>
+                        <Button size="xs" variant="secondary" className="whitespace-nowrap" onClick={() => setCorrecting(row)} disabled={saving}>
                           {T.fixDelivery}
                         </Button>
                       ) : null}
@@ -282,7 +293,7 @@ export function RiderAreaDialog({
     <>
       <Modal
         open={!correcting}
-        size="medium"
+        size="wide"
         title={T.riderAreaTitle}
         onClose={onClose}
         dismissible={!saving}
@@ -312,6 +323,10 @@ export function RiderAreaDialog({
           orderId={correcting.id}
           areas={areas}
           onSaved={result => {
+            // The order's next live row drops the patch below: the kitchen list must hold the new area by then.
+            setKitchenAreas(current =>
+              new Map(current).set(correcting.id, { delivery_area_name: result.correction.new_area_name, delivery_charge: result.delivery_charge }),
+            );
             patchRow(correcting, {
               ...result.order,
               delivery_area_id: result.correction.new_area_id,

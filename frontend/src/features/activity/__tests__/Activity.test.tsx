@@ -304,6 +304,16 @@ describe('Order trail', () => {
     ]);
   });
 
+  it('Due orders (UI Counter 7): put in with the amount and the name, taken out', async () => {
+    const events = [event('DUE_MARKED', '10:10', { amount: '330.00', customer_name: 'Farhan Ali' }), event('DUE_REMOVED', '10:12', {})];
+    answer = url => (url.pathname.endsWith('/order-trail') ? json({ ...TRAIL, events }) : usual(url));
+    renderAt();
+    const [first] = await items();
+    await userEvent.click(within(first!).getByRole('link', { name: '#1042' }));
+    const lines = within(await screen.findByRole('table', { name: 'Order trail' })).getAllByRole('row').slice(1).map(line => [...line.children].slice(2).map(cell => cell.textContent));
+    expect(lines).toEqual([['Due mein dala', 'Rs 330. Farhan Ali'], ['Due se nikala', '']]);
+  });
+
   it('the number typed: digits, before them the mark of a bill (Mahir 11.3); the bill of another order is offered; an unknown number says so', async () => {
     answer = () => json({ ...TRAIL, bill_match: { order_number: 1038 } });
     const router = renderAt('/admin/activity/order-trail');

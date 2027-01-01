@@ -1,15 +1,28 @@
 import { formatRs } from '../../platform/text/money.js';
 import {
-  created, date, dateText, hidden, named, qty, rowsOf, rs, scalar, txt, words, yesNo, type ActionEntry, type Field, type RowView,
+  created, date, dateText, hidden, HIDDEN_CHANGED, named, qty, rowsOf, rs, scalar, txt, words, yesNo, type ActionEntry, type Field, type RowView,
 } from './row-view.js';
 import {
   ADDRESS_LABEL_WORDS, BOOKING_STATUS_WORDS, COMPLAINT_PRIORITY_WORDS, COMPLAINT_STATUS_WORDS, CUSTOMER_TYPE_WORDS, ENTRY_KIND_WORDS, MONEY_KIND_WORDS, MONTH_STATUS_WORDS,
 } from './words.js';
 
-/** Mahir 11.1: the sections Customers and Accounting. The customer's name is shown; phone, address, email, birth date, allergy and preference never (contract 5.5). */
+/** Mahir 11.1: the sections Customers and Accounting. The customer's name is shown; phone, address, email, birthday, special days, allergy and preference never (contract 5.5). */
+
+/** With its year in `date_of_birth`, without it in `birthday` (CRM-4): one line, also when it moves from one to the other. */
+const birthday: Field = {
+  derive: x => (x.row.before_data !== null && ['date_of_birth', 'birthday'].some(key => (x.before(key) ?? x.after(key) ?? null) !== null)
+    ? [{ label: 'Salgirah', kind: 'hidden', before: null, after: HIDDEN_CHANGED }] : []),
+};
+/** CRM-3: set (on a call or on the page) or empty; there is no reason beside it. */
+const noContact: Field = {
+  derive: x => {
+    const [before, after] = [x.before('no_contact_via'), x.after('no_contact_via')].map(via => (via === undefined ? null : via === null ? 'Nahi' : 'Haan'));
+    return after === before ? [] : [{ label: 'Rabta na karein', kind: 'yes_no', before: before ?? null, after: after ?? null }];
+  },
+};
 const customerFields: Field[] = [
   txt('name', 'Naam'), hidden('phone', 'Phone'), hidden('alt_phone', 'Doosra phone'), hidden('landline', 'Landline'), hidden('email', 'Email'),
-  hidden('date_of_birth', 'Salgirah'), hidden('ntn', 'NTN'), hidden('allergy', 'Allergy'), hidden('preference', 'Pasand'), txt('city', 'Shehar'), words('customer_type', 'Qism', CUSTOMER_TYPE_WORDS), txt('group_name', 'Group'),
+  birthday, hidden('special_days', 'Khaas din'), noContact, hidden('ntn', 'NTN'), hidden('allergy', 'Allergy'), hidden('preference', 'Pasand'), txt('city', 'Shehar'), words('customer_type', 'Qism', CUSTOMER_TYPE_WORDS), txt('group_name', 'Group'),
   yesNo('credit_allowed', 'Udhaar ki ijazat'), rs('credit_limit', 'Udhaar ki had'), yesNo('blacklisted', 'Blacklist'), txt('blacklist_reason', 'Blacklist ki wajah'),
   named('blacklist_approved_by', 'Kis ne manzoor kiya', 'person'), txt('note', 'Note'), yesNo('active', 'Chalu'),
 ];
@@ -126,5 +139,7 @@ export const ACCOUNT_ENTRIES: Readonly<Record<string, ActionEntry>> = {
   'ACCOUNTS LINK_UPDATE': link('badla'),
   'ACCOUNTS ENTRY_APPROVE': entry('manzoor ki', [txt('reason', 'Wajah')]),
   'ACCOUNTS ENTRY_REJECT': entry('radd ki', [txt('reason', 'Wajah')]),
+  // 10.4b: every save of the setting is a row of its own (no before).
+  'ACCOUNTS PURCHASE_TAX_SET': { text: () => 'ne "Kharid ka tax" ki setting badli', fields: [yesNo('claimed_back', 'Sarkar se wapas lena hai')] },
   'ACCOUNTS FILE_ADD': entry('ke saath photo lagayi', []),
 };

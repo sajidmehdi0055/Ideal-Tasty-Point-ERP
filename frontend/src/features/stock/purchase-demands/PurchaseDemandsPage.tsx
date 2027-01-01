@@ -218,7 +218,7 @@ function PurchaseDemandsContent({ canCreate }: { canCreate: boolean }) {
         }
       />
       <section aria-label="Demands" className="rounded-card border border-line bg-canvas shadow-card">
-        <div role="tablist" aria-label="Demand lists" onKeyDown={handleTabKeyDown} className="flex flex-wrap gap-x-6 border-b border-line px-4">
+        <div role="tablist" aria-label="Demand lists" onKeyDown={handleTabKeyDown} className="flex gap-x-6 overflow-x-auto border-b border-line px-4">
           {TABS.map(entry => {
             const selected = entry === tab;
             const count = countOf(entry);
@@ -232,7 +232,7 @@ function PurchaseDemandsContent({ canCreate }: { canCreate: boolean }) {
                 aria-controls={selected ? `${tabsId}-${entry}-panel` : undefined}
                 tabIndex={selected ? 0 : -1}
                 onClick={() => setTab(entry)}
-                className={`-mb-px flex items-center gap-1.5 border-b-2 pb-2.5 pt-3 text-[13px] leading-[normal] transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus ${
+                className={`-mb-px flex shrink-0 items-center gap-1.5 border-b-2 pb-2.5 pt-3 text-[13px] whitespace-nowrap leading-[normal] transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus ${
                   selected ? 'border-action font-semibold text-ink' : 'border-transparent font-medium text-ink-muted hover:text-ink'
                 }`}
               >

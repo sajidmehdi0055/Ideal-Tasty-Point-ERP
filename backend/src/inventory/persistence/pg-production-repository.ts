@@ -16,6 +16,7 @@ import {
   type ProductionStatus,
 } from '../domain/production.js';
 import { fromMicro, toMicro } from '../domain/recipe-totals.js';
+import type { StoredRateSource } from '../domain/recipe.js';
 import { APPROVAL_ITEM_KITCHEN_OWNER_MANAGER_ONLY_MESSAGE } from '../domain/stock.js';
 import { centsText, lineCostCents } from '../domain/wastage.js';
 import { useBeforeSql, type ShelfLifeUnit } from '../domain/shelf-life.js';
@@ -137,7 +138,7 @@ async function readOutputs(db: Db, batchIds: readonly string[]): Promise<Map<str
 interface LineDbRow {
   id: string; line_no: number; item_id: string; item_code: string; item_name: string; item_name_ur: string | null; base_uom: string; is_wip: boolean;
   recipe_line_no: number | null; recipe_line_id: string | null; planned_quantity_base: string | null; pack_variant_id: string | null;
-  pack_label: string | null; quantity: string; quantity_base: string; rate: string | null; rate_source: 'PURCHASE' | 'BATCH_RECIPE' | null;
+  pack_label: string | null; quantity: string; quantity_base: string; rate: string | null; rate_source: StoredRateSource | null;
   cost: string | null; stock_movement_id: string | null;
 }
 
@@ -608,7 +609,7 @@ export class PgProductionRepository implements ProductionRepository {
   /**
    * Finalize of the locked draft (contract 1.4, 1.5, 3.3) in the caller's transaction: every output has a quantity
    * and (MANUAL) the shares total 100.00; at least one used input; location active; output items active; an
-   * output needing kitchen approval at a kitchen only by an Owner / Manager (Q-046); then rates, pair locks,
+   * output needing kitchen approval at a kitchen only by an Owner / Manager (Q-046); then pair locks, rates,
    * movements, line / output / header UPDATEs (the database stamps costs) and the FINALIZE audit.
    */
   private async finalizeLocked(client: PoolClient, auth: AuthContext, actor: ActorRow, header: HeaderDbRow, retry: RetryIdentity | null) {
@@ -635,12 +636,13 @@ export class PgProductionRepository implements ProductionRepository {
       throw approvalOnly();
     }
     await lockedPacks(client, [{ item_id: header.item_id, pack_variant_id: header.pack_variant_id }, ...others, ...lines], false);
-    const rates = await readLineRates(client, auth.branchId, used.map(line => line.item_id));
     const moves = [
       ...outputs.map(output => ({ itemId: output.item_id, type: 'PRODUCTION_OUTPUT' as const, delta: output.quantity_base! })),
       ...used.map(line => ({ itemId: line.item_id, type: 'PRODUCTION_INPUT' as const, delta: `-${line.quantity_base}` })),
     ].sort((a, b) => (a.itemId < b.itemId ? -1 : 1));
     await lockStockPairs(client, moves.map(move => ({ itemId: move.itemId, locationId: header.location_id })));
+    // Under the pair locks, as the wastage approval: a receipt of these goods at this place is either in the average or comes after.
+    const rates = await readLineRates(client, auth.branchId, used.map(line => line.item_id));
     // PKQ-122: inputs may go below zero (the one switch shared with wastage); a no-op while it allows it.
     await checkOutflowStock(client, header.location_id, used.map(line => ({ itemId: line.item_id, quantityBase: line.quantity_base })),
       short => new AppError(409, 'PRODUCTION_STOCK_SHORT', 'Not enough stock at this location for this production', { lines: short }));

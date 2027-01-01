@@ -45,7 +45,7 @@ export async function rcp1Fixtures(h: Harness) {
   const pizzaLoc = await location('Pizza', 'KITCHEN');
   const biryaniLoc = await location('Biryani', 'KITCHEN');
   const freezer = await location('Upper freezer', 'FREEZER', upper.id);
-  // The last purchase of cheese: a 2 kg block at Rs 2 900 -> Rs 1 450 / kg (5.5).
+  // Two purchases of cheese typed on the Purchases screen (a 2 kg block at Rs 2 600, then 2 900): they start no average (PKQ-313, D-2).
   const supplier = randomUUID();
   await h.admin.query(`INSERT INTO supplier_master (id, name, type) VALUES ($1, $2, 'CASH')`, [supplier, uniq('Supplier')]);
   await h.admin.query(
@@ -62,13 +62,19 @@ export async function rcp1Fixtures(h: Harness) {
   await h.addUser('Head', 'KITCHEN', { kitchen: lower.id, overrides: headGrants });
   await h.addUser('Keeper', 'STORE_KEEPER', { overrides: [['production.batch.view', 'GRANT'], ['production.batch.record', 'GRANT']] });
   const menu = await h.menuFixtures();
+  /** Goods receipt of one 2 kg block of cheese at Rs 2 900 into the store: its average becomes Rs 1 450 / kg. */
+  async function receiveCheese() {
+    const today = (await h.admin.query(`SELECT to_char((now() AT TIME ZONE 'Asia/Karachi')::date, 'YYYY-MM-DD') AS d`)).rows[0].d as string;
+    await owner('POST', '/api/inventory/receipts', { supplier_id: supplier, location_id: store.id, receipt_date: today,
+      lines: [{ item_id: cheese.id, brand_id: brand.id, pack_variant_id: cheeseBlock, pack_quantity: '1', rate: '2900' }] });
+  }
   async function drainOutbox() {
     const runtime = notificationRuntimeOf(h.app)!;
     while (await runtime.processor.processOne()) { /* drain */ }
   }
   return {
     kg, pcs, brand, cheese, dough, sauce, chicken, oil, retired, cheeseBlock, doughTray, store, upper, lower, pizzaLoc, biryaniLoc, freezer, menu,
-    drainOutbox,
+    drainOutbox, receiveCheese,
   };
 }
 

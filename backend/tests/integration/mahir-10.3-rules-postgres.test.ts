@@ -8,7 +8,8 @@ import type { Json } from './helpers/sales-days.js';
 /**
  * Mahir parity slice 10.3 (docs/engineering/mahir-10.3-counter-entries-contract.md 3, 4 and 11 points 1 to 3): examples A and B
  * of 10.1, every rule, its borders, and after every day the checks against the day report, all made through the POS API.
- * The business days are moved to the first days of this month, day 0 to the day before (it is inside the opening entry).
+ * The business days are moved to the first four days of a month, day 0 to the day before (it is inside the opening entry): this
+ * month, or on its first three days the month before, because a business day does not start on a date before the latest one.
  */
 const h = createHarness('mahir103rules');
 const f = pos3(h);
@@ -16,7 +17,7 @@ const days: string[] = [];
 const a = accountsDays(h, f, index => days[index]!);
 const { post, get, rows, asOwner, run, perAccount, entryLines } = a;
 const today = new Date(Date.now() + 5 * 3_600_000).toISOString().slice(0, 10);
-const start = `${today.slice(0, 8)}01`;
+const start = `${addDays(today, -3).slice(0, 8)}01`;
 const PASSWORD = 'pos2-integration-password-1';
 let size: Record<'thousand' | 'fifteen' | 'nine' | 'five' | 'inside', string>;
 let heads: Record<'gas' | 'repair' | 'chai', string>;

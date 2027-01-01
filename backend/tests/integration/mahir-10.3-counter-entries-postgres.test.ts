@@ -35,6 +35,9 @@ const reasons = async () => Object.fromEntries((await rows('SELECT day_id, reaso
 const link = async (source: 'heads' | 'methods', id: string, code: string | null, who = 'Owner') =>
   tried(who, 'PUT', `/links/${source}/${id}`, { account_id: code === null ? null : await accountId(code) });
 const monthOf = async (date: string): Promise<Json> => ((await get('Owner', `${API}/years`)).years as Json[]).flatMap(y => y.months as Json[]).find(m => m.start_date === date)!;
+/** Slice 10.4b: the Owner locks a month of the books with the places that were not counted. */
+const uncounted = async (id: string): Promise<string[]> => (await get('Owner', `${API}/months/${id}/close-preview`)).uncounted.map((x: Json) => x.location_id);
+const lockMonth = async (id: string) => post('Owner', `${API}/months/${id}/lock`, { accept_uncounted: await uncounted(id) }, 200);
 /** A posting that fails (or sleeps) on one day, planted by the schema owner. */
 const plant = (index: number, work: string) => h.admin.query(`CREATE FUNCTION test_fault() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN ${work}; RETURN NEW; END $$;
   GRANT EXECUTE ON FUNCTION test_fault() TO PUBLIC; CREATE TRIGGER test_fault AFTER INSERT ON acc_entry FOR EACH ROW WHEN (NEW.source_id = '${days[index]}') EXECUTE FUNCTION test_fault()`);
@@ -231,7 +234,7 @@ describe('the worker on real days (2; 11 points 3 to 6)', () => {
   it('a locked month: the day waits; reopened it is posted on its own date; an open day keeps the month open', async () => {
     const { id } = await monthOf(start);
     expect(await monthOf(start)).toMatchObject({ unposted_days: 0, allowed: { lock: true } });
-    await post('Owner', `${API}/months/${id}/lock`, {}, 200);
+    await lockMonth(id);
     const index = await sellAndClose(addDays(start, 5));
     expect(await run()).toMatchObject({ posted: 0, pending: [{ day_id: days[index], business_date: addDays(start, 5), reason: 'MONTH_LOCKED' }] });
     await expect(repository.postDay(B, days[index]!, 1000, never)).rejects.toMatchObject({ code: 'MONTH_LOCKED' });
@@ -270,7 +273,7 @@ describe('the checks (7; 11 points 2, 10)', () => {
     expect(first.counter_cash.counters).toHaveLength(3);
     const csv = (await h.ok('Accountant', 'GET', `${API}/checks/export.csv?month=${start.slice(0, 7)}`)).body.split('\r\n');
     expect(csv).toHaveLength((await a.checks(start)).days.length + 2);
-    expect(csv[1]).toMatch(new RegExp(`^${start},.+,AE-000001,POSTED(,0\\.00){9},0,0\\.00$`));
+    expect(csv[1]).toMatch(new RegExp(`^${start},.+,AE-000001,POSTED(,0\\.00){9},0,0\\.00,0\\.00,0(,0\\.00){3}$`));
     expect(await get('Other', `${API}/checks?month=${start.slice(0, 7)}`)).toMatchObject({ days: [], pending: [], start_date: null });
   });
 
@@ -465,8 +468,9 @@ describe('to sort (6; 11 point 8)', () => {
     const line = await lineOf('Khulla');
     const entryIds: string[] = [];
     for (let n = 0; n < 4; n += 1) entryIds.push((await post('Owner', `${API}/entries`, { kind: 'JOURNAL', entry_date: s.today, narration: 'x', lines: [{ account_id: await accountId('1110'), debit: '1' }, { account_id: await accountId('4090'), credit: '1' }] })).id);
+    const places = await uncounted(id);
     const results = await Promise.all(entryIds.flatMap(entryId => [
-      tried('Owner', 'POST', `/entries/${entryId}/reversal`, { reason: 'x' }), sort('Owner', [[line.line_id, '1']], [['4090', 'credit', '1']], { entry_date: start }), tried('Owner', 'POST', `/months/${id}/lock`, {}),
+      tried('Owner', 'POST', `/entries/${entryId}/reversal`, { reason: 'x' }), sort('Owner', [[line.line_id, '1']], [['4090', 'credit', '1']], { entry_date: start }), tried('Owner', 'POST', `/months/${id}/lock`, { accept_uncounted: places }),
     ]));
     for (const [index, result] of results.entries()) {
       if (index % 3 === 0) expect(result.status).toBe(201);

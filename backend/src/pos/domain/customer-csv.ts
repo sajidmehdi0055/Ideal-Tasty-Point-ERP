@@ -1,4 +1,4 @@
-import { csvFile, num, text } from '../../platform/text/csv.js';
+import { csvFile, moment, num, text } from '../../platform/text/csv.js';
 import type { CustomerExportRow } from './pay-types.js';
 
 /** The customer list as a file (Mahir 9.4, contract 6): no address, email, note or credit. */
@@ -10,5 +10,5 @@ export function customersCsv(rows: readonly CustomerExportRow[], withPeriod = fa
   return csvFile(columns, rows.map(row => [
     text(row.name), text(row.phone), text(row.customer_type), text(row.group_name), text(row.level_name), num(row.order_count), num(row.spend),
     ...(withPeriod ? [num(row.spend_in_period ?? null)] : []),
-    text(row.last_order_at), text(row.created_at), text(String(row.active))]));
+    moment(row.last_order_at), moment(row.created_at), text(String(row.active))]));
 }

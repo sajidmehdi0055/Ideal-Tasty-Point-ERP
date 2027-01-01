@@ -9,7 +9,7 @@ import type { ShiftBrief } from './sales-types';
 export type SaleBy = 'day' | 'month' | 'order_type' | 'shift' | 'cashier';
 export type SaleAmount =
   | 'items' | 'discounts' | 'delivery_charges' | 'tax' | 'sale'
-  | 'cash' | 'card' | 'credit' | 'with_rider' | 'written_off' | 'cancelled_later' | 'earlier_orders' | 'not_paid'
+  | 'cash' | 'card' | 'credit' | 'with_rider' | 'due' | 'written_off' | 'cancelled_later' | 'earlier_orders' | 'not_paid'
   /** Mahir 11.3: slip − bill of the orders a rider brought back paid digitally on a later day. */
   | 'tax_difference';
 export interface SaleLine extends Record<SaleAmount, Money> {

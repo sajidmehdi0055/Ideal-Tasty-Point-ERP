@@ -859,6 +859,21 @@ GRANT INSERT (birthday, special_day_1, special_day_1_name, special_day_2, specia
   UPDATE (birthday, special_day_1, special_day_1_name, special_day_2, special_day_2_name) ON pos_customer TO :"runtime_role";
 GRANT INSERT (special_date) ON pos_follow_up_call TO :"runtime_role";
 
+-- Mahir parity slice 10.4b (migration 202612310830_accounts_purchase_stock_entries, docs/engineering/mahir-10.4-purchase-stock-entries-contract.md 3 to 5).
+-- As 10.3: entries are written by acc_post_event and acc_close_month (SECURITY DEFINER) only. No EXECUTE on inventory_accounts_event_read and acc_event_lines, which they
+-- call inside, no write on acc_month_close, and still none on the source columns, acc_entry_line.rule and acc_source_skip.
+GRANT SELECT ON acc_purchase_tax_setting, acc_month_close TO :"runtime_role";
+GRANT INSERT (id, branch_id, claimed_back, created_by) ON acc_purchase_tax_setting TO :"runtime_role";
+GRANT EXECUTE ON FUNCTION acc_purchase_tax_claimed(text, timestamptz), acc_event_day(text, date, date), acc_pending_events(text), acc_post_event(text, text, uuid, text),
+  acc_sort_pairs(text), acc_month_figures(text, uuid, timestamptz), acc_check_month_lock(text, date, date), acc_close_month(text, uuid, uuid, uuid[]),
+  inventory_accounts_events_read(text, date, timestamptz), inventory_accounts_month_read(text, date, date, timestamptz),
+  inventory_accounts_supplier_days_read(text, date, date, timestamptz), inventory_accounts_stock_days_read(text, date, date) TO :"runtime_role";
+
+-- UI Counter 7 (migration 202612310850_pos_due_orders, docs/engineering/ui-counter-7-due-order-contract.md). A press of "Due" and its
+-- end: the amounts and both times are stamped by the guard (no grant). No DELETE or TRUNCATE.
+GRANT SELECT ON pos_order_due, pos_order_slip TO :"runtime_role";
+GRANT INSERT (id, branch_id, order_id, customer_name, customer_phone, marked_by), UPDATE (removed_by) ON pos_order_due TO :"runtime_role";
+
 -- Mahir parity slice 11.5 (migration 202612310900_staff_record, docs/engineering/mahir-11.5-staff-contract.md 2). Staff and
 -- positions are never deleted. Stamped by triggers (no grant): version, created_at, updated_at and, on a new row, updated_by.
 -- staff_audit is written by the database and read through the activity functions only (no grant). No DELETE or TRUNCATE.

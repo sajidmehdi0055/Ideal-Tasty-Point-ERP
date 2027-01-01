@@ -2,7 +2,7 @@ import { likePattern } from '../../inventory/domain/paging.js';
 import type { CustomerPeriod } from '../domain/customer-page.js';
 import type { CancellationsQuery, OrderFilters } from '../domain/order-schemas.js';
 import { DELIVERY_STEPS, KITCHEN_STEPS, type DeliveryCounts, type DeliveryListRow, type DeliveryStep, type OrderCancellationRow, type OrderListSummary,
-  type OrderType, type PosOrderListRow } from '../domain/order-types.js';
+  type OrderType, type PosOrderListRow, type PosOrderRow } from '../domain/order-types.js';
 import { orderDays } from './customer-figures-sql.js';
 import { billLabel, parseBillNo } from '../domain/bill-tax.js';
 import { ORDER_DIGITAL, ORDER_GRAND, ORDER_ROW_FROM, ORDER_ROW_SELECT, toOrderRow, ts, type Db, type OrderRowDb } from './order-sql.js';
@@ -40,7 +40,7 @@ const DATE_COLUMN = { ORDER: 'o.created_at', DELIVERED: 'rh.delivered_at', PAID:
 const STEP_COLUMNS = `, CASE WHEN o.kitchen_status = 'DONE' THEN 'SERVED' WHEN o.kitchen_status = 'READY' THEN 'READY'
        WHEN EXISTS (SELECT 1 FROM kds_ticket kt WHERE kt.order_id = o.id AND kt.batch_no > 1 AND kt.status = 'NEW') THEN 'ITEM_UPDATE'
        WHEN tk.ready > 0 THEN 'PARTIAL' ELSE 'PROCESSING' END AS kitchen_step,
-  rh.id IS NOT NULL AS step_out, rh.delivered_at IS NOT NULL AS step_delivered, COALESCE(rh.status = 'SETTLED', false) AS step_entered`;
+  rh.id IS NOT NULL AS step_out, rh.delivered_at IS NOT NULL AS step_delivered, COALESCE(rh.status IN ('SETTLED', 'DUE'), false) AS step_entered`;
 const STEP_IS: Record<DeliveryStep, string> = {
   AWAITING_RIDER: '(NOT x.step_out AND x.planned_rider_id IS NULL)', RIDER_ASSIGNED: '(NOT x.step_out AND x.planned_rider_id IS NOT NULL)',
   NOT_HANDED_OVER: 'NOT x.step_out', HANDED_OVER: 'x.step_out', NOT_DELIVERED: 'NOT x.step_delivered', DELIVERED: 'x.step_delivered',
@@ -258,13 +258,16 @@ export async function readOrderSummary(db: Db, branchId: string, dayId: string |
  * written off, with its amount still to receive > 0: exactly the Done list's `due` (DUE above, the same money), its
  * age in whole days from the order's time.
  */
-export async function readUnpaidDues(db: Db, branchId: string): Promise<{ id: string; order_number: string; order_type: OrderType;
-  customer_id: string | null; customer_name: string | null; created_at: string; days: number; due: string }[]> {
+export async function readUnpaidDues(db: Db, branchId: string): Promise<(Pick<PosOrderRow, 'id' | 'order_type' | 'token_no'
+  | 'table_name' | 'customer_id' | 'customer_name' | 'created_at' | 'payment_state' | 'pending_approval' | 'rider_id' | 'in_due_since' | 'business_day_id'>
+  & { order_number: string; days: number; due: string; due_phone: string | null; due_by_name: string | null })[]> {
   return (await db.query({
     name: 'mahir25-unpaid-dues',
-    text: `SELECT x.id, x.order_number, x.order_type, x.customer_id, x.customer_name, x.created_at,
+    text: `SELECT x.id, x.order_number, x.order_type, x.token_no, x.table_name, x.customer_id, x.customer_name, x.created_at,
+                  x.payment_state, x.pending_approval, x.rider_id, x.business_day_id, x.in_due_since, od.customer_phone AS due_phone, mu.display_name AS due_by_name,
                   floor(extract(epoch FROM clock_timestamp() - x.sort_at) / 86400)::int AS days, ${m2(DUE)} AS due
            FROM (${innerSql(true, 'o.created_at', ['o.branch_id = $1', 'o.paid_at IS NULL'])}) x
+           LEFT JOIN pos_order_due od ON od.order_id = x.id AND od.removed_at IS NULL LEFT JOIN app_user mu ON mu.id = od.marked_by
            WHERE ${DUE} > 0 ORDER BY x.sort_at, x.id`,
     values: [branchId],
   })).rows;

@@ -10,6 +10,7 @@ import { safeStorageGet, safeStorageSet } from '../../../lib/safe-storage';
 import { formatRs } from '../../pos/money';
 import { RecipeItemPicker, type PickedItem } from '../../recipes/RecipeItemPicker';
 import { cleanFreeText, freeTextError } from '../../recipes/text';
+import { NoRateNote } from '../components/RateNotes';
 import { parseQuantity, toDecimalString } from '../quantity';
 import { usePackLookup } from '../receiving/pack-lookup';
 import type { StockLocation } from '../types';
@@ -759,6 +760,8 @@ export function ProductionForm({ draft, locations, kitchen, onSaved, onConflict 
           </div>
         ) : null}
       </div>
+
+      {showCost && mode === 'RECIPE' && lines.some(line => line.lineCost === null) ? <NoRateNote /> : null}
 
       <Input label={`${PRODUCTION_TEXT.note[1]}`} value={note} maxLength={NOTE_MAX + 20} dir="auto" onChange={event => { setNote(event.target.value); changed(); }} disabled={busy} error={noteError ?? undefined} />
 

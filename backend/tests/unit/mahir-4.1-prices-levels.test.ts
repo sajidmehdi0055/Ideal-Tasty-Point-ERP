@@ -33,8 +33,8 @@ const KEEPER = ctx(['item.view', 'item.edit', 'stock.view', 'purchase.view', 'po
 const NO_RATES = ctx(['item.view', 'stock.view', 'po.view']);
 
 const LEVELS: ItemLevels = {
-  store_stock: '10.000000', branch_stock: '20.000000', status: 'LOW', suggested_qty: '40.000000', last_rate: '50.000000', min_rate: '40.000000',
-  max_rate: '70.000000', last_purchase_date: '2026-12-18', avg_cost: '60.000000', cost_source: 'AVERAGE', stock_value: '1200.00',
+  store_stock: '10.000000', kitchen_stock: '7.000000', in_transit: '3.000000', branch_stock: '20.000000', status: 'LOW', suggested_qty: '40.000000', last_rate: '50.000000', min_rate: '40.000000',
+  max_rate: '70.000000', last_purchase_date: '2026-12-18', avg_cost: '60.000000', unit_cost: '60.000000', cost_source: 'AVERAGE', stock_value: '1200.00',
 };
 const ITEM: Item = {
   id: ID, item_code: 'ITM-000001', branch_id: 'branch-1', item_name: 'Ghee', primary_item_type: 'RAW_MATERIAL', base_uom: 'KG', brand: 'Generic / No Brand',
@@ -99,9 +99,9 @@ describe('bodies and queries (5.1, 5.2)', () => {
   });
 
   it('visibleLevels removes the cost keys and the rate keys (absent, not null)', () => {
-    expect(Object.keys(visibleLevels(LEVELS, { cost: false, rates: false })).sort()).toEqual(['branch_stock', 'status', 'store_stock', 'suggested_qty']);
+    expect(Object.keys(visibleLevels(LEVELS, { cost: false, rates: false })).sort()).toEqual(['branch_stock', 'in_transit', 'kitchen_stock', 'status', 'store_stock', 'suggested_qty']);
     expect(Object.keys(visibleLevels(LEVELS, { cost: true, rates: false })).sort())
-      .toEqual(['avg_cost', 'branch_stock', 'cost_source', 'status', 'stock_value', 'store_stock', 'suggested_qty']);
+      .toEqual(['avg_cost', 'branch_stock', 'cost_source', 'in_transit', 'kitchen_stock', 'status', 'stock_value', 'store_stock', 'suggested_qty', 'unit_cost']);
   });
 });
 
@@ -126,7 +126,7 @@ describe('items (5.2, D-9)', () => {
     const response = await app.inject({ method: 'GET', url: '/api/inventory/items?levels=true' });
     const item = response.json()[0];
     expect('default_price' in item).toBe(false);
-    expect(Object.keys(item.levels).sort()).toEqual(['branch_stock', 'last_purchase_date', 'last_rate', 'max_rate', 'min_rate', 'status', 'store_stock',
+    expect(Object.keys(item.levels).sort()).toEqual(['branch_stock', 'in_transit', 'kitchen_stock', 'last_purchase_date', 'last_rate', 'max_rate', 'min_rate', 'status', 'store_stock',
       'suggested_qty']);
     expect(response.headers['x-item-value-summary']).toBeUndefined();
     expect(repo.valueSummary).not.toHaveBeenCalled();
