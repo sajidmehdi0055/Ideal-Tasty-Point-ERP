@@ -8,6 +8,7 @@ import { SECTION_CODES, SECTIONS, type Codes, type Section } from './activity-ty
 const MENU_CHANGES: Codes = [['menu.manage', 'menu.price']];
 const RIDERS: Codes = ['pos.rider.view'];
 const SETUP: Codes = ['pos.setup'];
+const FOLLOW_UPS: Codes = ['crm.followup.view', 'crm.followup.manage'];
 const ADJUSTMENTS: Codes = [['stock.adjust', 'stock.adjust.request']];
 
 export const ENTITY_CODES: Readonly<Record<Section, Readonly<Record<string, Codes>>>> = {
@@ -41,6 +42,8 @@ export const ENTITY_CODES: Readonly<Record<Section, Readonly<Record<string, Code
   CUSTOMERS: {
     CUSTOMER: [], CUSTOMER_ADDRESS: [], COLLECTION: [], CUSTOMER_GROUP: [], CUSTOMER_LEVEL: SETUP, CREDIT_REQUEST: ['pos.credit.approve'],
     BOOKING: ['booking.view'], COMPLAINT: ['complaint.view'],
+    // Without "manage" a person opens only the calls given to him (CRM-3, R-3); the log cannot tell those apart, so it shows him none.
+    FOLLOW_UP_CALL: FOLLOW_UPS,
   },
   ACCOUNTING: { ACCOUNTS: [] },
   USERS: { LOGIN: [] },
@@ -53,7 +56,7 @@ export const ENTITY_CODES: Readonly<Record<Section, Readonly<Record<string, Code
  */
 export const SEARCH_CODES: Readonly<Record<string, Codes>> = {
   order: ['pos.order.view'], bill: ['pos.order.view'], approval: ['pos.order.view', ...ENTITY_CODES.ORDERS.APPROVAL_REQUEST!],
-  credit_request: ['customer.view', ...ENTITY_CODES.CUSTOMERS.CREDIT_REQUEST!], complaint: ['customer.view', 'complaint.view'],
+  credit_request: ['customer.view', ...ENTITY_CODES.CUSTOMERS.CREDIT_REQUEST!], complaint: ['customer.view', 'complaint.view'], follow_up_call: ['customer.view', ...FOLLOW_UPS],
   menu_item: [['menu.view', 'pos.order.view']], customer: ['customer.view'], rider: ['pos.rider.view'],
   purchase_order: [['po.view', 'receipt.view']], stock_transfer: ['transfer.view'], stock_requisition: [['requisition.view', 'transfer.view']], stock_count: ['count.view'],
   production_batch: ['production.batch.view'], wastage_entry: ['wastage.view'], purchase_bill: ['receipt.view'], purchase_demand: ['purchase.demand.view'],

@@ -140,13 +140,13 @@ describe('the customer fields of CRM-3 and CRM-4', () => {
     const [on] = await mark(true);
     expect(on).toMatchObject({ section: 'CUSTOMERS', text: 'ne customer Nasreen badla', who: { name: 'Manager Person' }, changes: [{ label: 'Rabta na karein', kind: 'yes_no', before: 'Nahi', after: 'Haan' }] });
     expect(changes((await mark(false))[0])).toEqual([['Rabta na karein', 'Haan', 'Nahi']]);
-    // Said on a follow-up call: the customer's row; the steps and the note of the call are not in the log.
+    // Said on a follow-up call: the customer's row beside the steps of the call (PKQ-390), which never have the note.
     const rows = await newRows(async () => {
       const due_date = new Date(Date.now() + 5 * 3_600_000).toISOString().slice(0, 10);
       const { calls } = await post('Manager', '/api/pos/follow-up-calls', { customer_ids: [id], kind: 'OTHER', subject: 'Raaz ki baat', assigned_to: h.users.Manager!.id, due_date });
       await h.ok('Manager', 'POST', `/api/pos/follow-up-calls/${calls[0].id}/answer`, { expected_version: 1, answer: 'NO_CONTACT', note: 'Raaz: phone na karein' }, 200);
     });
-    expect(rows.map(changes)).toEqual([[['Rabta na karein', 'Nahi', 'Haan']]]);
+    expect(rows.filter(row => !/follow-up call/.test(row.text)).map(changes)).toEqual([[['Rabta na karein', 'Nahi', 'Haan']]]);
     expect(JSON.stringify([await page(), await log()]) + await csv()).not.toMatch(/Raaz ki baat|Raaz: phone/);
   });
 });
