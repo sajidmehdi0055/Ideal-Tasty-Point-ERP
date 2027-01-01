@@ -75,7 +75,7 @@ const PHOTO_OPTIONS: { value: PhotoFilter; label: string }[] = [
 /** Columns of the Purchase bills table (screenId `purchase-bills`). GR no + View can never be hidden. The amounts' minimums hold "112,500.50" (items and total "2,681,250.50"): never cut, the table scrolls instead. */
 export const PURCHASE_BILL_COLUMNS: readonly ColumnDef[] = [
   { id: 'gr', label: 'GR no.', required: true, minWidth: 120, defaultWidth: 110 },
-  { id: 'date', label: 'Date', minWidth: 94, defaultWidth: 110 },
+  { id: 'date', label: 'Date', minWidth: 116, defaultWidth: 116 },
   { id: 'supplier', label: 'Supplier', required: true, minWidth: 130 },
   { id: 'bill', label: 'Bill no.', minWidth: 80, defaultWidth: 100 },
   { id: 'items', label: 'Items', minWidth: 116, defaultWidth: 116, align: 'right' },
